@@ -25,6 +25,13 @@
 // column rose and the spray speckles it as it falls back. How wide and how long is by the kind, from the size and the
 // times of the game's own effect (kLife below; the renderer's shader has the rest).
 //
+// And it is pocked by the rain. The game plays a mission's rain as one more effect of its own, which follows the
+// player (rain_heavy_lc.bpe at Eilendorf: the mission's script starts it out of doors and stops it indoors). It is
+// one of the client's effects: a slot of 0x1C bytes in the table at [0x95F6E4] (240 of them; +4 the effect, cleared
+// when it is stopped), and the slots not in use are listed from 0x988814 (their count at 0x988810, a slot's number
+// the high half of an entry). The same hook sees it made (ebp the slot, esi the effect); while that slot still holds
+// that effect it rains, and the renderer is told how hard.
+//
 // The renderer needs the frame's view before the water is drawn: the hook is in nglRenderSceneTree (0x74330) ahead of
 // the scene's solid list (the call at 0x743F6; src/game/ambient_occlusion.cpp's comes after it). A scene: +0x10 its
 // camera to screen matrix, +0x150 its world to camera matrix (row vectors, the world's up its third row), +0x300 1
@@ -81,6 +88,14 @@ constexpr float kEase = 2.0f;        // the colours go to another water's or sky
 constexpr int kKinds = 9;
 constexpr float kLife[kKinds] = {0, 3.0f, 3.5f, 4.5f, 4.5f, 5.5f, 5.0f, 6.5f, 10.0f};
 
+// the rain: the client's effect slots, the list of the free ones
+constexpr uint32_t kFxSlots = 0x95F6E4, kFxFree = 0x988810, kFxSlotSize = 0x1C, kFxMost = 0xF0;
+struct Rain {
+    uint32_t table = 0, slot = 0, effect = 0;  // slot 0: none
+    float hard = 0;                            // to 1
+};
+Rain g_rain;  // the game's thread alone
+
 struct Splash {
     float at[3] = {};
     int kind = 0;     // 0 none
@@ -91,6 +106,17 @@ Splash g_splashes[d3d::kWaterSplashes];  // the game's thread alone
 double Seconds() {
     static const auto start = std::chrono::steady_clock::now();
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+// How hard it rains now, 0 when it does not: the rain's effect is still in its slot.
+float RainNow() {
+    using namespace kernel;
+    if (!g_rain.slot) return 0;
+    bool there = R32(kFxSlots) == g_rain.table && R32(g_rain.slot + 4) == g_rain.effect;
+    uint32_t number = (g_rain.slot - g_rain.table) / kFxSlotSize, spare = std::min(R32(kFxFree), kFxMost);
+    for (uint32_t i = 0; there && i < spare; i++) there = G<uint16_t>(kFxFree + 6 + i * 4) != number;
+    if (!there) g_rain.slot = 0;
+    return there ? g_rain.hard : 0.0f;
 }
 
 // What kind of splash an effect of that name is (kLife's kinds): 0 none (the bow waves and drips that run on and on
@@ -268,6 +294,10 @@ bool NewWater(const float* fog, d3d::Water& out) {
     float bright = 0.3f * now[4] + 0.59f * now[5] + 0.11f * now[6];
     out.glint = SunForWater(out.sun) ? std::min(bright * kGlint, kMostGlint) : 0.0f;
     if (!(out.glint > 0)) out.sun[0] = out.sun[1] = 0, out.sun[2] = 1;
+    // the rain comes on and goes off over a second or so
+    static float rain = 0;
+    rain += (RainNow() - rain) * step;
+    out.rain = rain > 0.01f ? rain : 0.0f;
     // what fell in it and has not died away
     double seconds = Seconds();
     for (int i = 0; i < d3d::kWaterSplashes; i++) {
@@ -331,12 +361,12 @@ void WaterReflections(X86Context&, uint8_t*) {
                      is_new ? &whole : nullptr);
 }
 
-// The game has made an effect: ebx its definition, [esp+0x24] the matrix it is placed by. New water keeps the place
-// of one that is a splash.
+// The game has made an effect: ebx its definition, [esp+0x24] the matrix it is placed by, ebp its slot, esi the
+// effect. New water keeps the place of one that is a splash, and knows the rain by its effect.
 void WaterSplash(X86Context& ctx, uint8_t*) {
     using namespace kernel;
-    if (game::Opt().water < 2) return;
-    uint32_t def = ctx.ebx, matrix = R32(ctx.esp + 0x24);
+    uint32_t def = ctx.ebx, matrix = R32(ctx.esp + 0x24), slot = ctx.ebp;
+    if (slot && slot == game::g_rain.slot) game::g_rain.slot = 0;  // the rain's slot has another effect now
     if (!def || !matrix) return;
     char name[48];
     size_t n = 0;
@@ -346,6 +376,16 @@ void WaterSplash(X86Context& ctx, uint8_t*) {
         name[n] = char(std::tolower(static_cast<unsigned char>(c)));
     }
     name[n] = 0;
+    if (slot && (!std::strncmp(name, "rain", 4) || std::strstr(name, "_rain"))) {
+        if (game::RainNow() > 0) return;  // the one that is playing stays the one that is followed
+        float hard = std::strstr(name, "heavy") ? 1.0f : std::strstr(name, "light") ? 0.5f : 0.75f;
+        game::g_rain = {R32(game::kFxSlots), slot, ctx.esi, hard};
+        static bool told = false;
+        if (!told) LOGR("water: it rains (the effect %s)", name);
+        told = true;
+        return;
+    }
+    if (game::Opt().water < 2) return;
     int kind = game::SplashKind(name);
     if (kind < 0) {
         // told once each, so that a log names the splashes this does not know yet
