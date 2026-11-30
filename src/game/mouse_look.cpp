@@ -13,6 +13,7 @@
 #include "common/cheats.h"
 #include "common/menu_state.h"
 #include "common/mouse_keyboard.h"
+#include "common/options.h"
 #include "core/input.h"
 #include "core/log.h"
 #include "cpu/x86_ops.h"
@@ -149,6 +150,38 @@ void RemapToLayout(const input::Pad& from, input::Pad& to) {
         }
         if (v && target) Press(to, *target, v);
     }
+}
+
+// Aim Down Sights as a toggle (the Gameplay tab) on the controller, each poll of port 0's: the button the layout in
+// use aims with (the one bound to +speed, the left trigger in the default layout) brings the gun up on a press and
+// lowers it on the next, and is held for the game while the gun is up.
+void AimTogglePad(input::Pad& pad) {
+    bool on = Opt().aim_toggle && pad.connected;
+    const PadControl* aim = &kPadControls[6];
+    if (on) {
+        bool any = false;
+        const PadControl* bound_to = nullptr;
+        for (const PadControl& c : kPadControls) {
+            char bound[64];
+            Binding(c.key_code, bound);
+            any = any || bound[0];
+            if (SameCommand(bound, "+speed")) bound_to = &c;
+        }
+        if (any) aim = bound_to;  // (no bindings yet: the default layout)
+    }
+    if (!on || !aim) {
+        input::PadAimToggled(false, false);
+        return;
+    }
+    // a trigger counts as pressed well in and as let go nearly out, so one squeeze is one press
+    constexpr uint8_t kPressed = 0x60, kReleased = 0x30;
+    static bool down = false;
+    down = Value(pad, *aim) > (down ? kReleased : kPressed);
+    bool aiming = input::PadAimToggled(down, true);
+    if (!input::Playing()) return;  // menus read the button as it is
+    if (aim->digital) pad.buttons &= uint16_t(~aim->digital);
+    else pad.analog[aim->analog] = 0;
+    if (aiming) Press(pad, *aim, 0xFF);
 }
 
 // where RemapToLayout sends default control i (kPadControls' order: A B X Y black white LT RT, right and left stick

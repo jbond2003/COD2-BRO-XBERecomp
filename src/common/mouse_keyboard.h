@@ -13,6 +13,9 @@ void ReleaseCursor();            // the window lost the focus: the clip goes, he
 void Keyboard(Pad& pad);         // held keys onto port 0's pad
 void SeenPad(const Pad& pad);    // a controller's report before the keys join it: its input hands over to it
 bool KeyboardActive();           // keyboard or mouse used last, not a controller
+// Aim Down Sights as a toggle, for the controller's aim button (down: held now; on: the setting): whether the gun is
+// up. The keys' toggle and this one raise and lower the same gun.
+bool PadAimToggled(bool down, bool on);
 uint32_t GameActions();          // the game's own actions the keys hold in play, bit per action id
 bool SkipHeld();                 // a left click, Enter, Space, Escape or a controller face button held: skips a movie
 bool Playing();                  // the game took mouse counts in the last moment: the player has the view

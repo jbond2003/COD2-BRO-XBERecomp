@@ -567,7 +567,7 @@ void SetDefaults(Settings& s, game::Options& o, int parts) {
     }
     if (parts & kMousePart) {
         // the controller's lines are on the same tab
-        for (int i : {game::kGoInvert, game::kGoVibration, game::kGoAdsToggle}) o.game_options[size_t(i)] = game::kGameOptionDefaults[i];
+        for (int i : {game::kGoInvert, game::kGoVibration}) o.game_options[size_t(i)] = game::kGameOptionDefaults[i];
         o.look_sensitivity_x = o.look_sensitivity_y = game::kLookSensitivityDefault;
         o.modern_layout = true;
         o.mouse_sensitivity = 1.0f;
@@ -1069,7 +1069,7 @@ constexpr TabRow kTabRows[] = {
     {kGameplayTab, kGTags, "Friendly Tags", "Shows names above your allies.", ""},
     {kGameplayTab, kGSubtitles, "Subtitles", "Shows spoken lines as text.", ""},
     {kGameplayTab, kGTank, "Alternate Tank Control", "A second tank layout, with the turret on the right stick.", ""},
-    {kGameplayTab, kAimToggle, "Aim Down Sights", "Hold or toggle to aim. Keyboard and mouse only.", "cg_aimToggle"},
+    {kGameplayTab, kAimToggle, "Aim Down Sights", "Hold or toggle to aim.", "cg_aimToggle"},
     {kGameplayTab, kLeanToggle, "Leaning", "Hold or toggle to lean.", "cg_leanToggle"},
     {kGameplayTab, kSection, "Menus", "", ""},
     {kGameplayTab, kQwerty, "Profile Name Keys", "The letter layout on the profile name screen.", "cg_qwertyNames"},
@@ -1088,7 +1088,6 @@ constexpr TabRow kTabRows[] = {
     // the Controller tab is the game's Controller screen: these in two columns of three, the picture under them
     {kControllerTab, kGInvert, "Invert Aim", "Pushing the right stick up looks down.", ""},
     {kControllerTab, kGVibration, "Vibration", "Controller rumble.", ""},
-    {kControllerTab, kGAdsToggle, "Aim Down Sights", "Hold or toggle to aim.", ""},
     {kControllerTab, kGSensX, "Horizontal Sensitivity", "How fast the right stick turns you left and right.", ""},
     {kControllerTab, kGSensY, "Vertical Sensitivity", "How fast the right stick looks up and down.", ""},
     {kControllerTab, kGLayout, "Controller Configuration", "The button layout. A to D are the originals, Modern is new.", ""},
@@ -1245,7 +1244,7 @@ void BuildPad(ui::modern::Page& page) {
     int layout = 0;
     for (int i = 0; i < 5; i++)
         if (picked == kLayoutNames[i]) layout = i;
-    bool toggle = PanelText(kGAdsToggle, 0) == "TOGGLE";
+    bool toggle = PanelText(kAimToggle, 0) == "TOGGLE";
     page.pad = true;
     page.pad_modern = layout == 4;
     for (int i = 0; i < ui::modern::kPadLabels; i++) {
