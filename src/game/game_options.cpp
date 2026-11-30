@@ -6,6 +6,10 @@
 // CL_ApplyProfileSettings (0x332E20, edi the profile), which is run here again after a change.
 // The game writes its profile only now and then (making it, finishing a mission), so the values are kept in the
 // settings file as well and put back whenever a profile is applied (src/game/pad_layout.cpp).
+// The ADS toggle is kept off. With it set the game runs "toggle cl_run" in place of the +speed its aim button is
+// bound to (0x2C1CE4), and in the harness the gun was still up only while the button was held, as with it off.
+// The Gameplay tab's Aim Down Sights (Options::aim_toggle) toggles for the keys and the controller instead
+// (src/common/mouse_keyboard.cpp, AimTogglePad in src/game/mouse_look.cpp).
 
 #include <atomic>
 
@@ -59,6 +63,7 @@ void KeepGameOptions() {
     for (int i = 0; i < kGameOptions; i++) {
         int32_t v = Read(kProfile, i);
         if (i == kGoLayout && (v < 0 || v >= kModern)) continue;  // Modern is modern_layout's (src/game/pad_layout.cpp)
+        if (i == kGoAdsToggle) continue;
         if (v != o.game_options[size_t(i)]) o.game_options[size_t(i)] = v, changed = true;
     }
     int32_t x = int32_t(R32(kProfile + 0x44)), y = int32_t(R32(kProfile + 0x48));
@@ -75,6 +80,7 @@ void PutGameOptions(uint32_t profile) {
     for (int i = 0; i < kGameOptions; i++) {
         int32_t v = o.game_options[size_t(i)];
         if (i == kGoLayout && o.modern_layout) v = kModern;
+        if (i == kGoAdsToggle) v = 0;
         if (v >= 0) Write(profile, i, v);
     }
     if (o.look_sensitivity_x >= 0) W32(profile + 0x44, uint32_t(o.look_sensitivity_x));
@@ -86,6 +92,8 @@ void PutGameOptions(uint32_t profile) {
 void UpdateGameOptions(X86Context& ctx) {
     if (!Loaded()) return;
     Options& o = Opt();
+    o.game_options[kGoAdsToggle] = 0;
+    if (Read(kProfile, kGoAdsToggle)) Write(kProfile, kGoAdsToggle, 0);
     for (int i = 0; i < kGameOptions; i++) {
         if (o.game_options[size_t(i)] >= 0) continue;
         int32_t v = Read(kProfile, i);

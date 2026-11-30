@@ -244,14 +244,14 @@ struct Held {
 // pause again. 0 not down, 1 pressed in play, 2 pressed in a menu
 int g_escape_from = 0;
 
-// Aim Down Sights as a toggle (the Gameplay tab): a press of its key brings the gun up and the next one lowers it.
-// Out of play (a menu, a cutscene's pause) the gun is let down.
-bool AimToggled(bool down, bool play) {
-    static bool was_down = false, aiming = false;
-    if (!play) aiming = false;
-    else if (down && !was_down) aiming = !aiming;
+// Aim Down Sights as a toggle (the Gameplay tab): a press of its key or of the controller's aim button brings the gun
+// up and the next one, on either, lowers it. Out of play (a menu, a cutscene's pause) the gun is let down.
+bool g_aiming = false;
+bool AimToggled(bool down, bool play, bool& was_down) {
+    if (!play) g_aiming = false;
+    else if (down && !was_down) g_aiming = !g_aiming;
     was_down = down;
-    return aiming;
+    return g_aiming;
 }
 
 Held PressActions(const Binds& binds, bool play, Pad& p) {
@@ -270,9 +270,14 @@ Held PressActions(const Binds& binds, bool play, Pad& p) {
     for (size_t i = 0; i < kCount; i++) {
         int b = kActions[i].button;
         bool down = std::any_of(binds[i].begin(), binds[i].end(), [&](int vk) { return pressed(i, vk); });
-        if (game::Opt().aim_toggle && std::strcmp(kActions[i].action.id, "aim") == 0) down = AimToggled(down, play);
+        // (the gun kept up by the toggle is not a key in use: the controller may have raised it)
+        bool key_down = down;
+        if (game::Opt().aim_toggle && std::strcmp(kActions[i].action.id, "aim") == 0) {
+            static bool was_down = false;
+            down = AimToggled(down, play, was_down);
+        }
         if (!down) continue;
-        held.used = true;
+        held.used = held.used || key_down;
         if (b == kWalk) {
             held.walk = true;
         } else if (b == kCommand) {
@@ -441,6 +446,11 @@ void SeenPad(const Pad& p) {
 }
 
 bool KeyboardActive() { return g_keyboard; }
+bool PadAimToggled(bool down, bool on) {
+    static bool was_down = false;
+    if (!on) return g_aiming = was_down = false;
+    return AimToggled(down, Playing(), was_down);
+}
 uint32_t GameActions() { return g_game_actions; }
 bool ShiftHeld() { return Active() && Down(VK_SHIFT); }
 // a toggle key's state is the window thread's to read
@@ -631,6 +641,7 @@ void OnRawInput(void*) {}
 void ReleaseCursor() {}
 void Keyboard(Pad&) {}
 void SeenPad(const Pad&) {}
+bool PadAimToggled(bool, bool) { return false; }
 // harness test: COD2_KBM plays as a keyboard player, for the key prompts
 bool KeyboardActive() { return std::getenv("COD2_KBM") != nullptr; }
 // the harness tests' clock: seconds since the process started, as the log stamps

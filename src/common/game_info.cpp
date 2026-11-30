@@ -33,6 +33,7 @@ void InitPrompts();  // src/game/prompts.cpp
 void InitReflections();  // src/game/reflections.cpp
 void OptionsPad(input::Pad& pad);  // src/game/menu_mouse.cpp: PC OPTIONS in the Options menu
 void ModernPad(input::Pad& pad);  // src/game/pad_layout.cpp: B to crouch, held to go prone
+void AimTogglePad(input::Pad& pad);  // src/game/mouse_look.cpp: the aim button as a toggle
 
 namespace {
 
@@ -127,6 +128,7 @@ void Pad(int port, input::Pad& pad) {
     }
     // the keys press the default layout's controls; in play they follow the layout picked in the game's options
     ModernPad(pad);
+    AimTogglePad(pad);
     input::Pad keys;
     input::Keyboard(keys);
     input::Pad out = keys;

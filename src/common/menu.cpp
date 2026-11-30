@@ -556,7 +556,7 @@ void SetDefaults(Settings& s, game::Options& o, int parts) {
     }
     if (parts & kMousePart) {
         // the controller's lines are on the same tab
-        for (int i : {game::kGoInvert, game::kGoVibration, game::kGoAdsToggle}) o.game_options[size_t(i)] = game::kGameOptionDefaults[i];
+        for (int i : {game::kGoInvert, game::kGoVibration}) o.game_options[size_t(i)] = game::kGameOptionDefaults[i];
         o.look_sensitivity_x = o.look_sensitivity_y = game::kLookSensitivityDefault;
         o.modern_layout = true;
         o.mouse_sensitivity = 1.0f;
@@ -1054,7 +1054,7 @@ constexpr TabRow kTabRows[] = {
     {kGameplayTab, kGTags, "Friendly Tags", "The names over the men of your own side.", ""},
     {kGameplayTab, kGSubtitles, "Subtitles", "What is said, written at the foot of the screen.", ""},
     {kGameplayTab, kGTank, "Alternate Tank Control", "The tank's other way of steering, with the turret on the right stick alone.", ""},
-    {kGameplayTab, kAimToggle, "Aim Down Sights", "Hold: you aim while the key is down. Toggle: a press brings the gun up and the next one lowers it. For the keyboard and mouse.", "cg_aimToggle"},
+    {kGameplayTab, kAimToggle, "Aim Down Sights", "Hold: you aim while the key or button is down. Toggle: a press brings the gun up and the next one lowers it.", "cg_aimToggle"},
     {kGameplayTab, kLeanToggle, "Leaning", "Hold: you lean while the key is down. Toggle: a press leans and the next one straightens you.", "cg_leanToggle"},
     {kGameplayTab, kSection, "Menus", "", ""},
     {kGameplayTab, kQwerty, "Profile Name Keys", "The order of the letters on the screen where a profile is named.", "cg_qwertyNames"},
@@ -1073,7 +1073,6 @@ constexpr TabRow kTabRows[] = {
     // the Controller tab is the game's Controller screen: these in two columns of three, the picture under them
     {kControllerTab, kGInvert, "Invert Aim", "Pushing the right stick away looks down.", ""},
     {kControllerTab, kGVibration, "Vibration", "The controller shakes with gunfire and explosions.", ""},
-    {kControllerTab, kGAdsToggle, "Aim Down Sights", "Hold the button to aim, or press it once to bring the gun up.", ""},
     {kControllerTab, kGSensX, "Horizontal Sensitivity", "How fast the right stick turns you left and right.", ""},
     {kControllerTab, kGSensY, "Vertical Sensitivity", "How fast the right stick looks up and down.", ""},
     {kControllerTab, kGLayout, "Controller Configuration", "Which button does what. A to D are the game's, Modern is this port's.", ""},
@@ -1230,7 +1229,7 @@ void BuildPad(ui::modern::Page& page) {
     int layout = 0;
     for (int i = 0; i < 5; i++)
         if (picked == kLayoutNames[i]) layout = i;
-    bool toggle = PanelText(kGAdsToggle, 0) == "TOGGLE";
+    bool toggle = PanelText(kAimToggle, 0) == "TOGGLE";
     page.pad = true;
     page.pad_modern = layout == 4;
     for (int i = 0; i < ui::modern::kPadLabels; i++) {
