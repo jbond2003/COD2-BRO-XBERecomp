@@ -86,6 +86,11 @@ void ProfileSettings(const std::string& profile) {
     s.display_mode = before.display_mode;
     s.width = before.width;
     s.height = before.height;
+    // and so is the display the HDR settings were made for
+    s.hdr = before.hdr;
+    s.hdr_peak = before.hdr_peak;
+    s.hdr_paper = before.hdr_paper;
+    s.hdr_black = before.hdr_black;
     o.settings_profile = profile;
     input::LoadBindings();
     app::Save();

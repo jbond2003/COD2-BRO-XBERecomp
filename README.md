@@ -20,6 +20,10 @@ An unofficial native PC port of the original Xbox version of Call of Duty 2: Big
   more at the sides, nothing is stretched, and the HUD keeps its shape and its distance from the screen's edges. An
   Aspect Ratio setting picks a shape yourself (4:3, 16:10, 16:9, 21:9, 32:9), with black bars where the screen's is
   another.
+- **HDR.** On an HDR display with HDR switched on in Windows, an HDR setting shows a mission's brightest parts (the
+  sky, sunlit ground, fire, explosions, muzzle flashes) brighter than white, as HDR10, while the HUD, the menus and
+  the movies keep their brightness. Peak Brightness, Paper White and Black Level settings fit it to your display. Off
+  by default, and it switches without a restart.
 - **Sprint in the campaign**, which the Xbox game only had in multiplayer.
 
 ## Features
