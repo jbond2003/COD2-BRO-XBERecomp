@@ -80,7 +80,9 @@ std::string Spaced(const std::string& text) {
     return out;
 }
 
-float RowHeight(const Row& r) { return r.kind == Row::kHeading ? 13.0f : r.kind == Row::kText ? 15.0f : 19.0f; }
+// a heading's red line: how far over the heading's lower edge its middle is, and half its thickness
+constexpr float kHeadingHeight = 13.0f, kHeadingRule = 4.5f, kRuleHalf = 0.2f;
+float RowHeight(const Row& r) { return r.kind == Row::kHeading ? kHeadingHeight : r.kind == Row::kText ? 15.0f : 19.0f; }
 
 // a key's cap, or a controller's button, on the line along the bottom of the screen; returns its width
 float Cap(ImDrawList* dl, ImVec2 at, float h, const char* text, ImU32 fill, ImU32 ink, bool round) {
@@ -282,11 +284,11 @@ void Draw(const Page& page, float& scroll, Hits& hits) {
         bool on = i == page.selected;
         float a = on ? 1.0f : kIdle;
         if (r.kind == Row::kHeading) {
-            float ty = y + h - 4.5f;
+            float ty = y + h - kHeadingRule;
             // (in line with the settings' names under it)
             c.Text(6.4f, list_left + 4, ty, Red(0.95f), Spaced(r.label));
             float tw = c.Measure(6.4f, Spaced(r.label)).x / c.sx;
-            c.Fill(list_left + 4 + tw + 4, ty - 0.2f, list_right, ty + 0.2f, Red(0.5f));
+            c.Fill(list_left + 4 + tw + 4, ty - kRuleHalf, list_right, ty + kRuleHalf, Red(0.5f));
             y += h;
             continue;
         }
@@ -404,7 +406,9 @@ void Draw(const Page& page, float& scroll, Hits& hits) {
     }
     // a scroll mark when the list is longer than the page
     if (shown < count && !page.pad) {
-        float x = list_right + 3.5f, top = list_top + 2, bottom = list_bottom - 2;
+        // (it begins level with the red line of a heading at the list's top, his ask: not above it)
+        float x = list_right + 3.5f, bottom = list_bottom - 2;
+        float top = list_top + kHeadingHeight - kHeadingRule - kRuleHalf;
         c.Fill(x - 0.3f, top, x + 0.3f, bottom, Ink(0.25f));
         float len = (bottom - top) * float(shown) / float(count);
         float at = top + (bottom - top - len) * float(first) / float(std::max(1, count - shown));
