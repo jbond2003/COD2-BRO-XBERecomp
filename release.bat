@@ -43,6 +43,8 @@ copy /y assets\README.txt "%STAGE%\assets\" >nul || goto :fail
 copy /y "%OUT%\%GAME_EXE%.exe" "%STAGE%\" >nul || goto :fail
 for %%f in (msvcp140 vcruntime140 vcruntime140_1) do copy /y "%VCRUNTIME%\%%f.dll" "%STAGE%\" >nul || goto :fail
 if exist "%D3DCOMPILER%" copy /y "%D3DCOMPILER%" "%STAGE%\" >nul
+rem the Vulkan renderer builds its shaders with these two (the build puts them beside the executable)
+for %%f in (dxcompiler dxil) do if exist "%OUT%\%%f.dll" (copy /y "%OUT%\%%f.dll" "%STAGE%\" >nul) else (echo WARNING: %OUT%\%%f.dll not found: the Vulkan renderer will not start from this zip.)
 copy /y README.md "%STAGE%\" >nul || goto :fail
 copy /y LICENSE "%STAGE%\LICENSE.txt" >nul || goto :fail
 copy /y THIRD_PARTY_NOTICES.md "%STAGE%\" >nul || goto :fail

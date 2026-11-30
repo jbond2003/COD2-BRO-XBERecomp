@@ -17,6 +17,7 @@
 #include <system_error>
 
 #include "app/app.h"
+#include "audio/audio.h"
 #include "common/mouse_keyboard.h"
 #include "common/options.h"
 #include "core/log.h"
@@ -91,6 +92,10 @@ void ProfileSettings(const std::string& profile) {
     s.hdr_peak = before.hdr_peak;
     s.hdr_paper = before.hdr_paper;
     s.hdr_black = before.hdr_black;
+    // and the graphics card's renderer and the speakers
+    s.renderer = before.renderer;
+    s.audio_output = before.audio_output;
+    audio::SetOutputMode(s.audio_output);
     o.settings_profile = profile;
     input::LoadBindings();
     app::Save();

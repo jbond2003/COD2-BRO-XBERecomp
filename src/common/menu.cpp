@@ -133,7 +133,7 @@ enum RowId { kSection, kDisplayMode, kResolution, kRenderResolution, kFov, kMaxF
              kTextureReplacement, kTextureDumping, kDumpFormat, kMouseX, kMouseY, kInvertY, kInvertX, kQwerty, kPrompts,
              kBrightness, kAimAssist, kHints, kHideHud, kViewDistance, kKeepBodies, kCutsceneBars, kLeanToggle,
              kMusicVolume, kMenuMusicVolume, kEffectsVolume, kVoiceVolume, kMsaa, kSmaa, kAmbientOcclusion, kAdsDof, kGunBlur, kAimToggle, kPreset, kShadows, kReflections, kAspect,
-             kHdr, kHdrPeak, kHdrPaper, kHdrBlack,
+             kHdr, kHdrPeak, kHdrPaper, kHdrBlack, kRenderer,
              // the game's own options (options.h's GameOption, src/game/game_options.cpp)
              kGSubtitles, kGCrosshair, kGTags, kGTank, kGAdsToggle, kGInvert, kGVibration, kGVolume, kGLayout,
              kGSensX, kGSensY };
@@ -162,6 +162,7 @@ constexpr Row kRows[] = {
     {kHdrPeak, "HDR PEAK BRIGHTNESS"},
     {kHdrPaper, "HDR PAPER WHITE"},
     {kHdrBlack, "HDR BLACK LEVEL"},
+    {kRenderer, "GRAPHICS API"},
     {kCutsceneBars, "CUTSCENE BLACK BARS"},
     {kSection, "GRAPHICS"},
     {kAniso, "ANISOTROPIC FILTERING"},
@@ -398,6 +399,16 @@ std::string RowText(RowId id, int step, Settings& s) {
         case kHdr:
             if (step) s.hdr = !s.hdr;
             return OnOff(s.hdr);
+        case kRenderer: {
+            // in the order they are offered: the one the port was made on first
+            static constexpr Renderer kOrder[] = {Renderer::D3D12, Renderer::D3D11, Renderer::Vulkan};
+            static const char* const kNames[] = {"DIRECTX 12", "DIRECTX 11", "VULKAN"};
+            int at = 0;
+            for (int i = 0; i < int(std::size(kOrder)); i++)
+                if (kOrder[i] == s.renderer) at = i;
+            if (step) s.renderer = kOrder[at = StepIndex(at, step, int(std::size(kOrder)))];
+            return kNames[at];
+        }
         case kHdrPeak: {
             // Auto tells what it is taken as, once the display has told
             uint32_t nits = kHdrPeaks[StepNits(kHdrPeaks, s.hdr_peak, step)];
@@ -588,6 +599,7 @@ void CopyRows(Settings& s, game::Options& o, const Settings& from, const game::O
     s.hdr_peak = from.hdr_peak;
     s.hdr_paper = from.hdr_paper;
     s.hdr_black = from.hdr_black;
+    s.renderer = from.renderer;
     o.fps_counter = from_o.fps_counter;
     o.fov = from_o.fov;
     o.mouse_sensitivity = from_o.mouse_sensitivity;
@@ -628,7 +640,7 @@ bool RowsDiffer(const Settings& a, const game::Options& c, const Settings& b, co
     return a.display_mode != b.display_mode || a.width != b.width || a.height != b.height ||
            a.render_percent != b.render_percent || a.fps_cap != b.fps_cap || a.vsync != b.vsync || a.aniso != b.aniso ||
            a.msaa != b.msaa || a.smaa != b.smaa || a.hdr != b.hdr || a.hdr_peak != b.hdr_peak ||
-           a.hdr_paper != b.hdr_paper || a.hdr_black != b.hdr_black ||
+           a.hdr_paper != b.hdr_paper || a.hdr_black != b.hdr_black || a.renderer != b.renderer ||
            a.custom_textures != b.custom_textures || a.dump_textures != b.dump_textures ||
            a.texture_dump_format != b.texture_dump_format || c.fps_counter != d.fps_counter || c.fov != d.fov ||
            c.mouse_sensitivity != d.mouse_sensitivity || c.mouse_vertical_sensitivity != d.mouse_vertical_sensitivity ||
@@ -1011,12 +1023,15 @@ struct TabRow {
 };
 // the HDR row's note on a display that has no HDR to show
 constexpr char kHdrOffNote[] = "For an HDR display. This display does not have HDR switched on: turn on \"Use HDR\" for it in Windows' display settings (Settings, System, Display) and this setting takes effect at once. Until then the picture is the ordinary one.";
+// the Graphics API row: what the other two renderers leave out is said here until they have it
+constexpr char kRendererNote[] = "How the game draws on your graphics card. DirectX 12 is the one this port is made on and the only one with every setting. DirectX 11 and Vulkan are for a PC that DirectX 12 gives trouble on, and Vulkan is the one for Linux and the Steam Deck. On those two the Aspect Ratio, HDR, MSAA, SMAA, Ambient Occlusion, Shadows at High, Water, Depth of Field When Aiming, Blur Gun Sight and replaced textures do nothing yet. The picture goes dark for a moment as it changes.";
 constexpr TabRow kTabRows[] = {
     {kDisplayTab, kSection, "Screen", "", ""},
     {kDisplayTab, kDisplayMode, "Display Mode", "Fullscreen, a borderless window the size of the desktop, or a window.", ""},
     {kDisplayTab, kResolution, "Resolution", "The size of the game's window or screen mode.", ""},
     {kDisplayTab, kVsync, "VSync", "Each frame waits for the monitor. No tearing, a little more delay on the mouse.", "r_swapInterval"},
     {kDisplayTab, kMaxFps, "Max Frame Rate", "The most frames a second.", "com_maxfps"},
+    {kDisplayTab, kRenderer, "Graphics API", kRendererNote, "r_renderer"},
     {kDisplayTab, kSection, "Picture", "", ""},
     {kDisplayTab, kFov, "Field of View", "How wide you see. Higher shows more of the battlefield and makes things look further away.", "cg_fov"},
     {kDisplayTab, kBrightness, "Brightness", "Lightens or darkens the whole picture.", "r_gamma"},
