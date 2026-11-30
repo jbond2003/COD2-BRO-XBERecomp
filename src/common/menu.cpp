@@ -1285,6 +1285,10 @@ void BuildModern(ui::modern::Page& page, std::vector<ModernRow>& rows) {
             heading(t.label);
             continue;
         }
+        // HDR's own settings are there only while HDR is set to On (his ask), the held setting counting as it is shown:
+        // they come as the row above them is switched, before Apply
+        bool of_hdr = t.id == kHdrPeak || t.id == kHdrPaper || t.id == kHdrBlack;
+        if (of_hdr && !(g_panel_pending ? g_panel_settings : Get()).hdr) continue;
         Row r;
         r.label = t.label;
         std::string text = PanelText(t.id, 0);
@@ -1302,8 +1306,8 @@ void BuildModern(ui::modern::Page& page, std::vector<ModernRow>& rows) {
             r.value = Sentence(text);
             const Settings& shown = g_panel_pending ? g_panel_settings : Get();
             r.fixed = t.id == kResolution && shown.display_mode == DisplayMode::Borderless;
-            // the HDR numbers have nothing to change while the picture is not an HDR one
-            if (t.id == kHdrPeak || t.id == kHdrPaper) r.fixed = !shown.hdr || !app::g_hdr_display.load(std::memory_order_relaxed);
+            // the HDR numbers have nothing to change on a display that shows no HDR
+            if (t.id == kHdrPeak || t.id == kHdrPaper) r.fixed = !app::g_hdr_display.load(std::memory_order_relaxed);
         }
         ModernRow m;
         m.kind = ModernRow::kSetting;
