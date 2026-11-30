@@ -187,6 +187,24 @@ and only the movies, drawn with a small shader of their own, appeared.
 **Fix.** The toolkit writes infinity by its bits (`asfloat(0x7F800000u)`), and `release.bat` puts Microsoft's
 redistributable `d3dcompiler_47.dll` beside the executable.
 
+## 13. Black bars at the sides on an ultrawide monitor (fix not yet tested on such a monitor)
+
+**Symptom.** On a 3440x1440 monitor the game is a 16:9 picture with black on both sides (issue #4).
+
+**Cause.** The console draws one 640 by 480 frame for a 4:3 or a 16:9 TV, and the port showed it as a 16:9 picture
+whatever the window's shape. The game's view and its HUD are both laid out for that shape.
+
+**Fix.** In a level the frame is drawn for the window's own shape and shown over all of it (`src/game/ultrawide.cpp`,
+the toolkit's `app::g_frame_shape`). The view's horizontal field of view (CG_CalcFov, 0x284A26) and the shape the
+renderer builds its projection with (the scene's +0x3BC, set from R_RenderView and by default for the gun's scene) are
+widened, so more is seen at the sides and nothing is stretched. The HUD, the pause menu and all text are written to
+the push buffer in 640 by 480 coordinates: their x is drawn in toward the middle, so they keep their shape inside
+the 16:9 middle of the picture, while a fade or a cutscene's bar that spans the frame still spans it. The menus, the
+movies, loading screens and a mission's start screen stay 16:9. Display > Fill Ultrawide Screens turns it off.
+
+**Lesson.** A wider picture needs three things changed together: what is culled (the field of view), the projection
+(the renderer's own aspect value, which was not derived from the field of view here) and the flat layer over it.
+
 ## Still open: tanks glitch in Desert Fox's minefield at high frame rates
 
 **Symptom.** In Desert Fox, at a frame rate limit above 60 (seen at 144), a tank in the minefield glitches: one of

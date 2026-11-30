@@ -476,3 +476,13 @@ call = "MarkedShadow"
 [[hook]]
 at = 0x00244415
 call = "BuriedShadow"
+
+# src/game/ultrawide.cpp: a window wider than 16:9 filled in a level. CG_CalcFov, the view's fov_x (xmm0) about to be
+# kept, and R_RenderView, back from giving the view's scene its shape (nglSetAspectRatio)
+[[hook]]
+at = 0x00284A26
+call = "WideFov"
+
+[[hook]]
+at = 0x002473CB
+call = "WideView"

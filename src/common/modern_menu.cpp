@@ -167,8 +167,10 @@ void Draw(const Page& page, float& scroll, Hits& hits) {
     hits.rows.assign(page.rows.size(), Hits::Line{});
     dl->AddRectFilled(ImVec2(0, 0), ds, ImGui::GetColorU32(ImVec4(0, 0, 0, 0.72f)));
 
-    // the sheet, nearly the whole screen, the line of keys under it
-    ImVec2 p0(ds.x * 0.045f, ds.y * 0.03f), p1(ds.x * 0.955f, ds.y * 0.905f);
+    // the sheet, nearly the whole screen, the line of keys under it; on a window wider than 16:9 it keeps to a 16:9
+    // middle, not drawn out to the sides
+    float wide = std::min(ds.x, ds.y * (16.0f / 9.0f)), left = (ds.x - wide) / 2;
+    ImVec2 p0(left + wide * 0.045f, ds.y * 0.03f), p1(left + wide * 0.955f, ds.y * 0.905f);
     Canvas c{dl, {}, (p1.x - p0.x) / (kSheetRight - kSheetLeft), (p1.y - p0.y) / (kSheetBottom - kSheetTop)};
     c.o = ImVec2(p0.x - kSheetLeft * c.sx, p0.y - kSheetTop * c.sy);
     ImTextureID texture{};

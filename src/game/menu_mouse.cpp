@@ -42,6 +42,7 @@
 #include "common/options.h"
 #include "core/log.h"
 #include "cpu/x86_ops.h"
+#include "game/ultrawide.h"
 #include "gpu/backend.h"
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
@@ -2086,7 +2087,10 @@ void MenuPointer(X86Context& ctx, uint32_t manager) {
     } else if (items.empty() && manager != R32(kFrontEnd) && !MissionStart(menu)) {
         return;  // in a level without a menu
     }
-    if (MissionStart(menu)) RefreshStartText(ctx, menu, StartPrompt());
+    if (MissionStart(menu)) {
+        RefreshStartText(ctx, menu, StartPrompt());
+        game::WideHold();  // (its picture is a 16:9 one: src/game/ultrawide.cpp)
+    }
     g_pointer_frame = frame;
     g_cursor = true;
     // a menu with something to point at, in a level (the pause menu, a mission's map, a dialog): play polls a
@@ -2279,6 +2283,7 @@ void MenuPointer(X86Context& ctx, uint32_t manager) {
 namespace game {
 
 void UpdateFrameBand() {
+    UpdateWideFrame();
     constexpr int64_t kLately = 250;  // ms: a movie or a level's load polls no screen, and has the whole frame
     bool front_end = NowMs() - g_front_end_ms.load(std::memory_order_relaxed) <= kLately;
     // and the front end has a screen up now: on the frame it hands over to a mission's map it was polled a moment

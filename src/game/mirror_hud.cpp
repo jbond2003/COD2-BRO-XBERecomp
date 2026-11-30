@@ -13,6 +13,7 @@
 #include "common/cheats.h"
 #include "common/mouse_keyboard.h"
 #include "cpu/x86_ops.h"
+#include "game/ultrawide.h"
 #include "kernel/kernel.h"
 
 namespace {
@@ -21,6 +22,7 @@ constexpr float kWidth = 640.0f;
 constexpr uint32_t kVertexWords = 6, kQuadWords = kVertexWords * 4;
 
 uint32_t g_start[2];
+bool g_mirror[2];
 
 bool Mirrored() {
     static const bool test = std::getenv("COD2_MIRROR") != nullptr;  // the harness: the menus, to look at it
@@ -55,8 +57,17 @@ void Mirror(uint32_t start, uint32_t end) {
 
 }  // namespace
 
-// just after the renderer's BeginPush (eax the buffer), and at its EndPush (the end is the argument)
-void MirrorBeginPicture(X86Context& ctx, uint8_t*) { g_start[0] = Mirrored() ? ctx.eax : 0; }
-void MirrorEndPicture(X86Context& ctx, uint8_t*) { Mirror(g_start[0], kernel::R32(ctx.esp)), g_start[0] = 0; }
-void MirrorBeginText(X86Context& ctx, uint8_t*) { g_start[1] = Mirrored() ? ctx.eax : 0; }
-void MirrorEndText(X86Context& ctx, uint8_t*) { Mirror(g_start[1], kernel::R32(ctx.esp)), g_start[1] = 0; }
+// just after the renderer's BeginPush (eax the buffer), and at its EndPush (the end is the argument). On a window
+// wider than 16:9 the run is first drawn in to the middle of the picture (src/game/ultrawide.cpp).
+void MirrorBeginPicture(X86Context& ctx, uint8_t*) { g_start[0] = ctx.eax, g_mirror[0] = Mirrored(); }
+void MirrorEndPicture(X86Context& ctx, uint8_t*) {
+    game::WideFlat(g_start[0], kernel::R32(ctx.esp), false);
+    if (g_mirror[0]) Mirror(g_start[0], kernel::R32(ctx.esp));
+    g_start[0] = 0;
+}
+void MirrorBeginText(X86Context& ctx, uint8_t*) { g_start[1] = ctx.eax, g_mirror[1] = Mirrored(); }
+void MirrorEndText(X86Context& ctx, uint8_t*) {
+    game::WideFlat(g_start[1], kernel::R32(ctx.esp), true);
+    if (g_mirror[1]) Mirror(g_start[1], kernel::R32(ctx.esp));
+    g_start[1] = 0;
+}

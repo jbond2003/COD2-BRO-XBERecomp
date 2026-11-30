@@ -11,6 +11,7 @@
 
 #include "common/options.h"
 #include "cpu/x86_ops.h"
+#include "game/ultrawide.h"
 #include "gpu/backend.h"
 #include "kernel/kernel.h"
 
@@ -57,6 +58,7 @@ float GunBlurEnd();  // src/game/sights.cpp
 
 // the client frame, once a frame from the main loop, in menus and in play
 X86_FUNC(sub_002F1E60) {
+    game::WideNextFrame();
     __imp__sub_002F1E60(ctx, base);
     X86HostFp host_fp;
     ApplyFov(ctx);
@@ -78,6 +80,7 @@ X86_FUNC(sub_002F1E60) {
 
 // R_RenderView, the gun scene's fov_y just loaded into ecx
 void GunFov(X86Context& ctx, uint8_t*) {
+    game::WideScene();  // (its scene has the frame's shape on a window wider than 16:9: src/game/ultrawide.cpp)
     float wanted = float(game::ClampFov(game::Opt().fov));
     if (wanted == kGameFov) return;
     X86HostFp host_fp;

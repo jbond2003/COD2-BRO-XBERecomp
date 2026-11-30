@@ -277,6 +277,7 @@ const app::GameInfo app::kGame = {
                 {"sun_shadows", &game::Opt().sun_shadows, nullptr},
                 {"shadow_distance", nullptr, &game::Opt().shadow_distance},
                 {"cutscene_bars", &game::Opt().cutscene_bars, nullptr},
+                {"ultrawide", &game::Opt().ultrawide, nullptr},
                 {"aim_assist", &game::Opt().aim_assist, nullptr},
                 {"hints", &game::Opt().hints, nullptr},
                 {"hide_hud", &game::Opt().hide_hud, nullptr},
