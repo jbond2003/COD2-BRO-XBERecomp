@@ -6,8 +6,8 @@
 //  - the view sees more at the sides on a wider picture and less on a narrower one, as much above and below as ever.
 //    CG_CalcFov's fov_x, just before it is kept (0x284A26, xmm0 in degrees; what is in view is told by it), and the
 //    shape the renderer makes the view's projection with: R_RenderView hands it 16:9 or 4:3 (nglSetAspectRatio 0x61CC0
-//    from 0x2473C6, the scene's +0x3BC), and the gun's scene begins with the same by default (set where
-//    src/game/fov.cpp's hook is);
+//    from 0x2473C6, the scene's +0x3BC), and the gun's scene, made after it, begins with the shape the world's
+//    scene has by then (set again where src/game/fov.cpp's hook is);
 //  - what is drawn flat over it (the HUD, the pause menu, every text) keeps its shape: the x of its vertices is
 //    drawn in toward the middle (out from it on a narrower picture) as they are written (the runs
 //    src/game/mirror_hud.cpp tells of), which leaves it in a 16:9 block in the middle of the picture. A picture that
@@ -97,7 +97,9 @@ void WideScene() {
     float factor = WideFactor();
     uint32_t scene = kernel::R32(kScene);
     if (factor == 1 || !scene) return;
-    kernel::G<float>(scene + 0x3BC) *= factor;
+    // (set, not multiplied: the gun's scene begins with the shape the world's scene was left with, not with 16:9
+    // anew, and multiplied a second time its gun was drawn too narrow)
+    kernel::G<float>(scene + 0x3BC) = kWide * factor;
     kernel::G<uint8_t>(scene + 0x3B8) = 1;
 }
 

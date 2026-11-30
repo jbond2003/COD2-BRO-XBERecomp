@@ -214,6 +214,11 @@ projection (the renderer's own aspect value, which was not derived from the fiel
 over it. And a flat layer scaled as a whole moves its corners' things away from the corners: they have to be moved
 by the piece.
 
+**Follow-up: the gun too narrow.** The gun's scene is made after the world's and begins with the shape the world's
+scene has by then, not with 16:9 anew. Multiplying each scene's shape by the picture's factor widened the gun's twice,
+and the gun was drawn too narrow, more so the wider the picture. The shape is now set outright (16:9 times the
+factor) for both scenes.
+
 ## Still open: tanks glitch in Desert Fox's minefield at high frame rates
 
 **Symptom.** In Desert Fox, at a frame rate limit above 60 (seen at 144), a tank in the minefield glitches: one of
