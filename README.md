@@ -22,8 +22,8 @@ An unofficial native PC port of the original Xbox version of Call of Duty 2: Big
   another.
 - **HDR.** On an HDR display with HDR switched on in Windows, an HDR setting shows a mission's brightest parts (the
   sky, sunlit ground, fire, explosions, muzzle flashes) brighter than white, as HDR10, while the HUD, the menus and
-  the movies keep their brightness. Off by default, and it switches without a restart. The console fits it to your
-  display: `r_hdrPeak` and `r_hdrPaperWhite` in nits, `r_hdrBlackLevel` from -10 to 10.
+  the movies keep their brightness. Peak Brightness, Paper White and Black Level settings fit it to your display. Off
+  by default, and it switches without a restart.
 - **Sprint in the campaign**, which the Xbox game only had in multiplayer.
 
 ## Features
