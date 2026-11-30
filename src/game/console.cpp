@@ -35,6 +35,7 @@
 #include "common/options.h"
 #include "core/log.h"
 #include "cpu/x86_ops.h"
+#include "gpu/backend.h"
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
 
@@ -213,6 +214,10 @@ const PortVariable kPortVariables[] = {
     {"cg_cutsceneBars", "Cutscene Black Bars", "0 or 1", 0, 1, 1, 1, PORT_BOOL(Opt().cutscene_bars)},
     {"cg_aimAssist", "Controller Aim Assist", "0 or 1", 0, 1, 1, 1, PORT_BOOL(Opt().aim_assist)},
     {"cg_hints", "Tutorial Hints", "0 or 1", 0, 1, 1, 1, PORT_BOOL(Opt().hints)},
+    // not saved: to compare play with and without new shaders compiled on other threads
+    {"r_backgroundShaders", "New shaders compiled in the background",
+     "1 a surface seen for the first time shows a moment late, 0 the game stops for it", 0, 1, 1, 1,
+     [] { return double(gpu::g_late_shaders.load()); }, [](double v) { gpu::g_late_shaders = v != 0; }},
     // not saved: a look at the PlayStation prompts without a PlayStation pad
     {"playstation", "PlayStation button prompts (Modern layout)", "1 a PlayStation pad's, 0 the pad in use", 0, 1, 0, 1,
      [] { return double(g_playstation_prompts.load()); }, [](double v) { g_playstation_prompts = v != 0; }},
