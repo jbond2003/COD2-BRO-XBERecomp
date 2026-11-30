@@ -1024,7 +1024,7 @@ struct TabRow {
 // the HDR row's note on a display that has no HDR to show
 constexpr char kHdrOffNote[] = "HDR is off for this display. Turn it on in Windows under Settings, System, Display.";
 // the Graphics API row: what the other two renderers leave out is said here until they have it
-constexpr char kRendererNote[] = "The renderer the game runs on. DirectX 12 is recommended. DirectX 11 and Vulkan do not have every setting yet.";
+constexpr char kRendererNote[] = "The renderer the game runs on. DirectX 11 and Vulkan do not have every setting yet.";
 constexpr TabRow kTabRows[] = {
     {kDisplayTab, kSection, "Screen", "", ""},
     {kDisplayTab, kDisplayMode, "Display Mode", "Fullscreen, borderless window or windowed.", ""},
