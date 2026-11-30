@@ -132,7 +132,7 @@ const std::vector<Mode>& Modes() {
 enum RowId { kSection, kDisplayMode, kResolution, kRenderResolution, kFov, kMaxFps, kVsync, kFpsCounter, kAniso,
              kTextureReplacement, kTextureDumping, kDumpFormat, kMouseX, kMouseY, kInvertY, kInvertX, kQwerty, kPrompts,
              kBrightness, kAimAssist, kHints, kHideHud, kViewDistance, kKeepBodies, kCutsceneBars, kLeanToggle,
-             kMusicVolume, kMenuMusicVolume, kEffectsVolume, kVoiceVolume, kMsaa, kSmaa, kAmbientOcclusion, kAdsDof, kGunBlur, kAimToggle, kPreset, kShadows, kReflections, kAspect,
+             kMusicVolume, kMenuMusicVolume, kEffectsVolume, kVoiceVolume, kMsaa, kSmaa, kAmbientOcclusion, kAdsDof, kGunBlur, kAimToggle, kPreset, kShadows, kReflections, kSky, kAspect,
              kGunFov, kAdsFov,
              kHdr, kHdrPeak, kHdrPaper, kHdrBlack, kRenderer,
              // the game's own options (options.h's GameOption, src/game/game_options.cpp)
@@ -344,15 +344,15 @@ std::string RowText(RowId id, int step, Settings& s) {
             // smoothing by SMAA. The settings themselves say which it is: any of them changed by hand shows Custom.
             // A step goes to the other one.
             game::Options& o = O();
-            // (Water is in neither yet: Original turns it back to the game's, Remastered leaves it as it is)
-            bool original = !o.ads_dof && !o.gun_blur && !o.sun_shadows && !o.shadow_distance && !o.ambient_occlusion && !o.keep_bodies && !o.water &&
+            // (Water and Sky are in neither yet: Original turns them back to the game's, Remastered leaves them as they are)
+            bool original = !o.ads_dof && !o.gun_blur && !o.sun_shadows && !o.shadow_distance && !o.ambient_occlusion && !o.keep_bodies && !o.water && !o.sky &&
                             DetailLevel(o.view_distance) == 0 && s.aniso == 0 && s.msaa == 0 && !s.smaa;
             bool remastered = o.ads_dof && o.gun_blur && o.sun_shadows && o.shadow_distance == 2 && o.ambient_occlusion == 2 && o.keep_bodies &&
                               DetailLevel(o.view_distance) == 2 && s.aniso == 16 && s.msaa == 0 && s.smaa;
             if (step) {
                 bool to = original ? true : remastered ? false : step > 0;  // to Remastered
                 o.ads_dof = o.gun_blur = o.sun_shadows = o.keep_bodies = s.smaa = to;
-                if (!to) o.water = 0;
+                if (!to) o.water = o.sky = 0;
                 o.ambient_occlusion = to ? 2 : 0;
                 o.shadow_distance = to ? 2 : 0;
                 o.view_distance = to ? 8 : 1;
@@ -380,6 +380,11 @@ std::string RowText(RowId id, int step, Settings& s) {
             if (step) v = (v + (step > 0 ? 1 : 2)) % 3;
             return kNames[v];
         }
+        case kSky:
+            // the game's painted sky, or the port's clouds, sun, moon glow and stars over its dome
+            if (step) O().sky = !O().sky;
+            if (O().sky > 1) O().sky = 1;
+            return O().sky ? "NEW" : "ORIGINAL";
         case kShadows: {
             // Low is the game's own: a blot straight down under each soldier, near the camera. High: shadows fall
             // away from the sun, vehicles cast them too, and they reach six times as far (src/game/shadows.cpp).
@@ -574,6 +579,7 @@ void SetDefaults(Settings& s, game::Options& o, int parts) {
         o.ads_dof = false;
         o.gun_blur = false;
         o.water = 0;
+        o.sky = 0;
         o.sun_shadows = false;
         o.shadow_distance = 0;
         s.custom_textures = d.custom_textures;
@@ -642,6 +648,7 @@ void CopyRows(Settings& s, game::Options& o, const Settings& from, const game::O
     o.ads_dof = from_o.ads_dof;
     o.gun_blur = from_o.gun_blur;
     o.water = from_o.water;
+    o.sky = from_o.sky;
     o.sun_shadows = from_o.sun_shadows;
     o.shadow_distance = from_o.shadow_distance;
     o.cutscene_bars = from_o.cutscene_bars;
@@ -666,7 +673,7 @@ bool RowsDiffer(const Settings& a, const game::Options& c, const Settings& b, co
            c.qwerty_typewriter != d.qwerty_typewriter || c.button_prompts != d.button_prompts ||
            c.brightness != d.brightness || c.aim_assist != d.aim_assist || c.hints != d.hints ||
            c.hide_hud != d.hide_hud || c.lean_toggle != d.lean_toggle || c.game_options != d.game_options || c.look_sensitivity_x != d.look_sensitivity_x ||
-           c.look_sensitivity_y != d.look_sensitivity_y || c.modern_layout != d.modern_layout || c.aim_toggle != d.aim_toggle || c.view_distance != d.view_distance || c.keep_bodies != d.keep_bodies || c.ambient_occlusion != d.ambient_occlusion || c.ads_dof != d.ads_dof || c.gun_blur != d.gun_blur || c.water != d.water || c.sun_shadows != d.sun_shadows || c.shadow_distance != d.shadow_distance ||
+           c.look_sensitivity_y != d.look_sensitivity_y || c.modern_layout != d.modern_layout || c.aim_toggle != d.aim_toggle || c.view_distance != d.view_distance || c.keep_bodies != d.keep_bodies || c.ambient_occlusion != d.ambient_occlusion || c.ads_dof != d.ads_dof || c.gun_blur != d.gun_blur || c.water != d.water || c.sky != d.sky || c.sun_shadows != d.sun_shadows || c.shadow_distance != d.shadow_distance ||
            c.cutscene_bars != d.cutscene_bars || c.aspect != d.aspect || c.music_volume != d.music_volume ||
            c.menu_music_volume != d.menu_music_volume || c.effects_volume != d.effects_volume ||
            c.voice_volume != d.voice_volume;
@@ -1075,6 +1082,7 @@ constexpr TabRow kTabRows[] = {
     {kGraphicsTab, kGunBlur, "Blur Gun Sight", "Blurs the part of the gun closest to your eye while you aim down sights.", "r_blurGunSight"},
     {kGraphicsTab, kShadows, "Shadows", "Low is the original, shadows fall straight down. High casts them from the sun, further out, and vehicles cast them too.", "r_sunShadows"},
     {kGraphicsTab, kReflections, "Water", "Reflections adds reflections to the original water. New is a new water shader with waves and reflections.", "r_water"},
+    {kGraphicsTab, kSky, "Sky", "New is a sky shader with moving clouds, the sun or moon's glow and stars, matching each mission's time of day.", "r_sky"},
     {kGraphicsTab, kViewDistance, "Level of Detail", "How far away models keep their full detail.", "cg_viewDistance"},
     {kGraphicsTab, kKeepBodies, "Bodies Stay", "Dead bodies do not disappear.", "cg_bodiesStay"},
     {kGraphicsTab, kSection, "Textures", "", ""},
