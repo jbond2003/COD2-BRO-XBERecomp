@@ -41,7 +41,7 @@ struct Page {
     int selected = -1;
     bool follow = false;  // move the scroll so the selection is in view
     // the note about the selected line
-    std::string note_title, note_text, note_command, note_change;
+    std::string note_title, note_text, note_command;
     int changes = 0;       // lines waiting for Apply
     bool not_defaults = false;  // a setting (as shown, Apply or not) is not its default: Reset to Defaults is lit
     bool controller = false;  // the bottom line shows the controller's buttons, else the keys

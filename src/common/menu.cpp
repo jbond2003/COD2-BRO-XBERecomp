@@ -1745,8 +1745,6 @@ void DrawModern() {
     page.note_title = row.kind == ModernRow::kBind ? "Key Bindings" : sel.label;
     page.note_text = row.note;
     page.note_command = row.variable;
-    if (row.kind == ModernRow::kSetting && sel.changed)
-        page.note_change = "Now " + Sentence(LiveText(row.row)) + ", after Apply " + Sentence(PanelText(row.row, 0));
     if (p.tab == kControllerTab) {
         BuildPad(page);
         page.hint = row.note;  // no slip on this tab: its words go over the foot

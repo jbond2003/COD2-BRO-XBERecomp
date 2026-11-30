@@ -237,6 +237,9 @@ void Draw(const Page& page, float& scroll, Hits& hits) {
     // the list, scrolled by whole rows to keep the selection in view
     // (the Controller tab: no scrolling, the lines in two columns across the sheet, three to a column)
     const float list_top = 171.0f, list_bottom = 376.0f;
+    // the height of the red line of a heading at the list's top: the scroll bar and the note's slip begin level with
+    // it (his asks)
+    const float rule_top = list_top + kHeadingHeight - kHeadingRule - kRuleHalf;
     const int pad_rows = 3;
     const float pad_gap = 6.0f, pad_mid = (kFrameLeft + kFrameRight) / 2;
     float list_left = kFrameLeft + 5, list_right = page.pad ? pad_mid - pad_gap : 302.0f;
@@ -406,9 +409,7 @@ void Draw(const Page& page, float& scroll, Hits& hits) {
     }
     // a scroll mark when the list is longer than the page
     if (shown < count && !page.pad) {
-        // (it begins level with the red line of a heading at the list's top, his ask: not above it)
-        float x = list_right + 3.5f, bottom = list_bottom - 2;
-        float top = list_top + kHeadingHeight - kHeadingRule - kRuleHalf;
+        float x = list_right + 3.5f, top = rule_top, bottom = list_bottom - 2;
         c.Fill(x - 0.3f, top, x + 0.3f, bottom, Ink(0.25f));
         float len = (bottom - top) * float(shown) / float(count);
         float at = top + (bottom - top - len) * float(first) / float(std::max(1, count - shown));
@@ -418,11 +419,10 @@ void Draw(const Page& page, float& scroll, Hits& hits) {
     // the note about the selected line, a slip on the sheet
     if (page.pad) DrawPad(dl, page, c.o.x + pad_mid * c.sx, c.Y(list_top + float(pad_rows) * 19.0f + 3.0f), c.Y(list_bottom));
     if (!page.note_title.empty() && !page.pad) {
-        const float n0 = 314.0f, n1 = kFrameRight - 5, top = 176.0f, pad = 8.0f;
+        const float n0 = 314.0f, n1 = kFrameRight - 5, top = rule_top, pad = 8.0f;
         float wrap = (n1 - n0 - pad * 2) * c.sx, text_px = 9.6f * c.sy;
         ImVec2 body = paper::Face()->CalcTextSizeA(text_px, 1e9f, wrap, page.note_text.c_str());
-        float height = 30.0f + body.y / c.sy + (page.note_change.empty() ? 0.0f : 12.0f) +
-                       (page.note_command.empty() ? 0.0f : 26.0f) + 6.0f;
+        float height = 30.0f + body.y / c.sy + (page.note_command.empty() ? 0.0f : 26.0f) + 6.0f;
         float bottom = std::min(top + height, list_bottom);
         dl->AddRectFilled(ImVec2(c.X(n0) + c.Line(1.2f), c.Y(top) + c.Line(1.8f)),
                           ImVec2(c.X(n1) + c.Line(1.2f), c.Y(bottom) + c.Line(1.8f)), IM_COL32(0, 0, 0, 70));
@@ -435,10 +435,6 @@ void Draw(const Page& page, float& scroll, Hits& hits) {
         dl->AddText(paper::Face(), text_px, at, Ink(0.88f), page.note_text.c_str(), nullptr, wrap);
         if (!paper::FaceBold()) dl->AddText(paper::Face(), text_px, ImVec2(at.x + 1, at.y), Ink(0.88f), page.note_text.c_str(), nullptr, wrap);
         float ny = ty + 13.0f + body.y / c.sy + 7.0f;
-        if (!page.note_change.empty()) {
-            c.Text(6.0f, n0 + pad, ny, Red(0.95f), Spaced(page.note_change), 0.0f, n1 - n0 - pad * 2);
-            ny += 12.0f;
-        }
         if (!page.note_command.empty()) {
             c.Text(5.6f, n0 + pad, ny, Ink(0.6f), Spaced("Console"));
             // in Hack, as the console shows it; ImGui's own font (pixel sharp at multiples of 13) if none
