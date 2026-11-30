@@ -66,6 +66,8 @@ std::vector<std::pair<std::string, std::vector<uint8_t>>> ReadPackFiles(const ch
                                                                         const std::vector<std::string>& starts);
 bool SkyTone(float tone[3]);     // sky.cpp: the colour of the sky last drawn
 bool SunForWater(float way[3]);  // shadows.cpp: the way to the level's sun
+uint8_t SkyMarks(const gpu::TextureDesc& d, const uint8_t* guest);  // sky_shader.cpp: the pictures of a mission's sky
+void SkyScene();  // sky_shader.cpp: a scene about to be drawn
 
 namespace {
 
@@ -257,6 +259,7 @@ void Read() {
 // render thread: what the renderer is to know of a texture's bytes
 uint8_t Mark(const gpu::TextureDesc& d, const uint8_t* guest) {
     std::call_once(g_read, [] { std::thread(Read).detach(); });
+    if (uint8_t sky = SkyMarks(d, guest)) return sky;
     if (!g_ready.load() || d.cube || d.depth > 1) return 0;
     for (size_t i = 0; i < g_waters.size(); i++) {
         const Water& w = g_waters[i];
@@ -336,6 +339,7 @@ void InitReflections() { gpu::texture_override::SetMarker(Mark); }
 // nglRenderSceneTree, the scene's solid list about to be drawn
 void WaterReflections(X86Context&, uint8_t*) {
     using namespace kernel;
+    game::SkyScene();
     uint32_t water = game::Opt().water;
     if (!water || R32(game::kFrontEnd)) return;
     uint32_t scene = R32(game::kScene);

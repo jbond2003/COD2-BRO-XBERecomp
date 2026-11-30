@@ -480,6 +480,8 @@ constexpr float kSunKeep = 0.3f;
 constexpr float kSunShadeBias = 6.0f;  // units: the view's depth read back is rougher than the world's own
 
 namespace game {
+void SkyClouds(uint32_t mesh);  // sky_shader.cpp
+
 // the way to the level's sun, the one last found (src/game/reflections.cpp: its glint in the water); false before any
 bool SunForWater(float way[3]) {
     if (!(g_sun.sun[2] < 0)) return false;
@@ -700,6 +702,7 @@ X86_FUNC(sub_00068850) {
         ctx.esp += 4;  // the return
         return;
     }
+    if (back == 0x2474EC) game::SkyClouds(mesh);  // R_RenderView, the mission's sky going into its scene
     __imp__sub_00068850(ctx, base);
     if ((back != 0x244668 && back != 0x24539E) || int32_t(ctx.eax) > 0 || !mesh || !matrix) return;
     if (!game::Opt().sun_shadows) return;
