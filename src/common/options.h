@@ -32,6 +32,8 @@ struct Options {
     }
     bool fps_counter = false;     // frames a second in the picture's top right corner
     uint32_t fov = kDefaultFov;   // cg_fov, horizontal degrees on a 4:3 picture
+    uint32_t gun_fov = kDefaultFov;  // the gun in hand's, from the hip, in the same measure (src/game/fov.cpp)
+    bool ads_fov_scaled = false;  // aiming narrows the chosen field of view as much as it narrows the game's 70 (src/game/fov.cpp)
     // keyboard and mouse (src/common/mouse_keyboard.cpp)
     float mouse_sensitivity = 1.0f;  // horizontal, 0.11 degrees a count at 1, times the game's own aim sensitivity
     float mouse_vertical_sensitivity = 1.0f;

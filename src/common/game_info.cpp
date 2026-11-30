@@ -205,6 +205,7 @@ void Load(const void* table) {
     const toml::table& t = *static_cast<const toml::table*>(table);
     Options& o = Opt();
     o.fov = ClampFov(o.fov);
+    o.gun_fov = ClampGunFov(o.gun_fov);
     o.mouse_sensitivity = ReadFloat(t, "mouse_sensitivity", o.mouse_sensitivity);
     o.mouse_vertical_sensitivity = ReadFloat(t, "mouse_vertical_sensitivity", o.mouse_vertical_sensitivity);
     o.look_sensitivity_x = int32_t(t["look_sensitivity_x"].value_or(int64_t(-1)));
@@ -273,6 +274,8 @@ const app::GameInfo app::kGame = {
     .images = {{"default.xbe", "CoD2BRO"}},  // each recompiled xbe and its exe, for title launches
     .options = {{"fps_counter", &game::Opt().fps_counter, nullptr},
                 {"fov", nullptr, &game::Opt().fov},
+                {"view_model_fov", nullptr, &game::Opt().gun_fov},
+                {"ads_fov_scaled", &game::Opt().ads_fov_scaled, nullptr},
                 {"invert_mouse", &game::Opt().invert_mouse, nullptr},
                 {"invert_mouse_x", &game::Opt().invert_mouse_x, nullptr},
                 {"qwerty_typewriter", &game::Opt().qwerty_typewriter, nullptr},

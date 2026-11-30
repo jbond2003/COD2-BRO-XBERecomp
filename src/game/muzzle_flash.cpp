@@ -34,7 +34,8 @@ X86_FUNC(sub_0005EC20) {
     {
         X86HostFp host_fp;
         float near_plane = G<float>(ctx.esp + 16), y_scale = G<float>(ctx.esp + 12);
-        if (near_plane > 0.3f && near_plane < 1.0f) g_gun_scale = y_scale;
+        // (half a unit, less by up to the widest View Model Field of View's 2.5: src/game/fov.cpp)
+        if (near_plane > 0.15f && near_plane < 1.0f) g_gun_scale = y_scale;
         else if (near_plane > 2.0f) g_world_scale = y_scale;
     }
     __imp__sub_0005EC20(ctx, base);
