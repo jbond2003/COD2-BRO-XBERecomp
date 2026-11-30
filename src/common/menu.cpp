@@ -114,7 +114,7 @@ const std::vector<Mode>& Modes() {
 enum RowId { kSection, kDisplayMode, kResolution, kRenderResolution, kFov, kMaxFps, kVsync, kFpsCounter, kAniso,
              kTextureReplacement, kTextureDumping, kDumpFormat, kMouseX, kMouseY, kInvertY, kInvertX, kQwerty, kPrompts,
              kBrightness, kAimAssist, kHints, kHideHud, kViewDistance, kKeepBodies, kCutsceneBars, kLeanToggle,
-             kMusicVolume, kMenuMusicVolume, kEffectsVolume, kVoiceVolume, kMsaa, kSmaa, kAmbientOcclusion, kAdsDof, kGunBlur, kAimToggle, kPreset, kShadows, kReflections, kUltrawide,
+             kMusicVolume, kMenuMusicVolume, kEffectsVolume, kVoiceVolume, kMsaa, kSmaa, kAmbientOcclusion, kAdsDof, kGunBlur, kAimToggle, kPreset, kShadows, kReflections, kAspect,
              // the game's own options (options.h's GameOption, src/game/game_options.cpp)
              kGSubtitles, kGCrosshair, kGTags, kGTank, kGAdsToggle, kGInvert, kGVibration, kGVolume, kGLayout,
              kGSensX, kGSensY };
@@ -138,7 +138,7 @@ constexpr Row kRows[] = {
     {kVsync, "VSYNC"},
     {kFpsCounter, "FPS COUNTER"},
     {kBrightness, "BRIGHTNESS"},
-    {kUltrawide, "FILL ULTRAWIDE SCREENS"},
+    {kAspect, "ASPECT RATIO"},
     {kCutsceneBars, "CUTSCENE BLACK BARS"},
     {kSection, "GRAPHICS"},
     {kAniso, "ANISOTROPIC FILTERING"},
@@ -366,9 +366,12 @@ std::string RowText(RowId id, int step, Settings& s) {
         case kCutsceneBars:
             if (step) O().cutscene_bars = !O().cutscene_bars;
             return OnOff(O().cutscene_bars);
-        case kUltrawide:
-            if (step) O().ultrawide = !O().ultrawide;
-            return OnOff(O().ultrawide);
+        case kAspect: {
+            static const char* const kShapes[] = {"AUTO", "4:3", "16:10", "16:9", "21:9", "32:9"};
+            int count = int(std::size(kShapes));
+            if (step) O().aspect = uint32_t(StepIndex(int(std::min<uint32_t>(O().aspect, count - 1)), step, count));
+            return kShapes[std::min<uint32_t>(O().aspect, count - 1)];
+        }
         case kAniso:
             std::snprintf(text, sizeof(text), "%s", kAnisoNames[StepTable(kAnisoValues, s.aniso, step)]);
             break;
@@ -465,7 +468,7 @@ void SetDefaults(Settings& s, game::Options& o, int parts) {
         o.fov = game::kDefaultFov;
         o.brightness = 100;
         o.cutscene_bars = true;
-        o.ultrawide = true;
+        o.aspect = 0;
     }
     if (parts & kGameplayPart) {
         o.aim_assist = true;
@@ -555,7 +558,7 @@ void CopyRows(Settings& s, game::Options& o, const Settings& from, const game::O
     o.sun_shadows = from_o.sun_shadows;
     o.shadow_distance = from_o.shadow_distance;
     o.cutscene_bars = from_o.cutscene_bars;
-    o.ultrawide = from_o.ultrawide;
+    o.aspect = from_o.aspect;
     o.music_volume = from_o.music_volume;
     o.menu_music_volume = from_o.menu_music_volume;
     o.effects_volume = from_o.effects_volume;
@@ -575,7 +578,7 @@ bool RowsDiffer(const Settings& a, const game::Options& c, const Settings& b, co
            c.brightness != d.brightness || c.aim_assist != d.aim_assist || c.hints != d.hints ||
            c.hide_hud != d.hide_hud || c.lean_toggle != d.lean_toggle || c.game_options != d.game_options || c.look_sensitivity_x != d.look_sensitivity_x ||
            c.look_sensitivity_y != d.look_sensitivity_y || c.modern_layout != d.modern_layout || c.aim_toggle != d.aim_toggle || c.view_distance != d.view_distance || c.keep_bodies != d.keep_bodies || c.ambient_occlusion != d.ambient_occlusion || c.ads_dof != d.ads_dof || c.gun_blur != d.gun_blur || c.water != d.water || c.sun_shadows != d.sun_shadows || c.shadow_distance != d.shadow_distance ||
-           c.cutscene_bars != d.cutscene_bars || c.ultrawide != d.ultrawide || c.music_volume != d.music_volume ||
+           c.cutscene_bars != d.cutscene_bars || c.aspect != d.aspect || c.music_volume != d.music_volume ||
            c.menu_music_volume != d.menu_music_volume || c.effects_volume != d.effects_volume ||
            c.voice_volume != d.voice_volume;
 }
@@ -956,7 +959,7 @@ constexpr TabRow kTabRows[] = {
     {kDisplayTab, kSection, "Picture", "", ""},
     {kDisplayTab, kFov, "Field of View", "How wide you see. Higher shows more of the battlefield and makes things look further away.", "cg_fov"},
     {kDisplayTab, kBrightness, "Brightness", "Lightens or darkens the whole picture.", "r_gamma"},
-    {kDisplayTab, kUltrawide, "Fill Ultrawide Screens", "On a monitor wider than 16:9 a mission fills the screen and you see more at the sides. Off keeps a 16:9 picture with black beside it.", "r_ultrawide"},
+    {kDisplayTab, kAspect, "Aspect Ratio", "The shape of the picture. Auto fills the screen in a mission whatever its shape, and a wider screen shows more at the sides. A fixed shape has black bars where the screen's shape is another.", "r_aspect"},
     {kDisplayTab, kCutsceneBars, "Cutscene Black Bars", "The black bars the game puts over its cutscenes.", "cg_cutsceneBars"},
     {kDisplayTab, kFpsCounter, "FPS Counter", "The frame rate, at the top right of the screen.", "cg_drawFPS"},
     {kGraphicsTab, kSection, "Preset", "", ""},
@@ -1737,8 +1740,8 @@ struct PageSpec {
 const PageSpec& Spec(int page) {
     static const PageSpec specs[] = {
         {"PC Options", kEveryPart, {}, false},
-        {"Display", kDisplayPart, {kDisplayMode, kResolution, kRenderResolution, kBrightness, kFov, kMaxFps, kVsync,
-          kFpsCounter, kUltrawide, kCutsceneBars},
+        {"Display", kDisplayPart, {kDisplayMode, kResolution, kAspect, kRenderResolution, kBrightness, kFov, kMaxFps, kVsync,
+          kFpsCounter, kCutsceneBars},
          false},
         {"Graphics", kGraphicsPart, {kAniso, kViewDistance, kKeepBodies, kTextureReplacement, kTextureDumping, kDumpFormat}, false},
         {"Mouse", kMousePart, {kMouseX, kMouseY, kInvertY, kInvertX}, false},

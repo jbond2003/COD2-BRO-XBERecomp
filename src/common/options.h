@@ -48,7 +48,7 @@ struct Options {
     bool gun_blur = false;       // the gun nearest the eye goes out of focus while aiming (src/game/fov.cpp)
     uint32_t water = 0;          // the sea, rivers and ponds: 0 the game's own, 1 it mirrors what stands over it, 2 the port's own water (src/game/reflections.cpp)
     bool keep_bodies = false;    // dead soldiers stay where they fell (src/game/bodies.cpp)
-    bool ultrawide = true;       // a window wider than 16:9 is filled in a level, not left black at its sides (src/game/ultrawide.cpp)
+    uint32_t aspect = 0;         // the picture's shape: 0 the window's own, 1 4:3, 2 16:10, 3 16:9, 4 21:9, 5 32:9 (src/game/ultrawide.cpp)
     bool cutscene_bars = true;   // the black bars the level scripts put over their cutscenes (src/game/bodies.cpp)
     bool aim_assist = true;     // the game's sticky aim on a controller (never on the keyboard and mouse)
     bool hints = true;          // the level scripts' tutorial hints

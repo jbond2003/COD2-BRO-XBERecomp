@@ -16,6 +16,10 @@ An unofficial native PC port of the original Xbox version of Call of Duty 2: Big
   resolutions.
 - **No more 4:3 menus.** The front end menus fill a widescreen window instead of sitting in a box with black bars.
 - **Higher resolutions and a field of view setting**, in a PC Options menu built in the game's own style.
+- **Any screen shape.** Missions fill 16:10, 21:9 ultrawide and 32:9 super ultrawide screens: a wider screen shows
+  more at the sides, nothing is stretched, and the HUD keeps its shape and its distance from the screen's edges. An
+  Aspect Ratio setting picks a shape yourself (4:3, 16:10, 16:9, 21:9, 32:9), with black bars where the screen's is
+  another.
 - **Sprint in the campaign**, which the Xbox game only had in multiplayer.
 
 ## Features
@@ -33,6 +37,7 @@ Direct3D 12, and adds a few things of its own:
 - Sprint in the campaign, which the Xbox game only had in multiplayer: hold Shift or click the left stick.
 - Tutorial hints for sprinting, leaning and hiding the HUD, and the others reworded for the keyboard.
 - H hides the HUD and brings it back (the key can be changed).
+- F12 saves a screenshot at the window's own resolution, as a PNG in a `screenshots` folder beside the exe.
 - The M1 Garand can be reloaded before its clip is empty.
 - A PC settings menu on the game's own paper, opened by PC Options in the game's menus or by F10, with a tab each
   for display (with brightness, and cutscenes without black bars), graphics (with MSAA and SMAA anti-aliasing, depth of field when aiming, level of detail, and bodies that

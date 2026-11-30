@@ -24,6 +24,7 @@
 #include "common/paper_page.h"
 #include "common/software_cursor.h"
 #include "core/input.h"
+#include "gpu/backend.h"
 
 namespace game {
 
@@ -36,12 +37,13 @@ void ModernPad(input::Pad& pad);  // src/game/pad_layout.cpp: B to crouch, held 
 namespace {
 
 #ifdef _WIN32
-bool BacktickBound() {
+// the player has bound the key (by its name in the bindings) to something
+bool KeyBound(const char* key) {
     size_t count;
     input::Actions(&count);
     for (size_t i = 0; i < count; i++)
         for (int slot = 0; slot < 2; slot++)
-            if (input::Binding(i, slot) == "Backtick") return true;
+            if (input::Binding(i, slot) == key) return true;
     return false;
 }
 #endif
@@ -57,7 +59,7 @@ bool Message(void*, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result) {
         // a profile is signed in
         constexpr intptr_t kUnderEscape = 0x29;
         if (((lp >> 16) & 0x1FF) == kUnderEscape && !app::Capturing() && !input::TextEntry() &&
-            (app::console::Open() || (app::console::Allowed() && !BacktickBound()))) {
+            (app::console::Open() || (app::console::Allowed() && !KeyBound("Backtick")))) {
             app::console::Toggle();
             if (app::console::Open()) input::ReleaseCursor();
             *result = 0;
@@ -65,6 +67,13 @@ bool Message(void*, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result) {
         }
         if (wp == VK_ESCAPE && app::console::Open()) {
             app::console::Toggle();
+            *result = 0;
+            return true;
+        }
+        // F12 saves a picture of the screen (screenshots\ beside the exe), unless the player has bound it or a key
+        // box waits for a key
+        if (wp == VK_F12 && !app::Capturing() && !KeyBound("F12")) {
+            gpu::g_screenshot = true;
             *result = 0;
             return true;
         }
@@ -277,7 +286,7 @@ const app::GameInfo app::kGame = {
                 {"sun_shadows", &game::Opt().sun_shadows, nullptr},
                 {"shadow_distance", nullptr, &game::Opt().shadow_distance},
                 {"cutscene_bars", &game::Opt().cutscene_bars, nullptr},
-                {"ultrawide", &game::Opt().ultrawide, nullptr},
+                {"aspect_ratio", nullptr, &game::Opt().aspect},
                 {"aim_assist", &game::Opt().aim_assist, nullptr},
                 {"hints", &game::Opt().hints, nullptr},
                 {"hide_hud", &game::Opt().hide_hud, nullptr},

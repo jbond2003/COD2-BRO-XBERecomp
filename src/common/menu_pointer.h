@@ -22,13 +22,12 @@ struct Rect {
     }
 };
 
-// Invert BlitFrame's fitted picture: 16:9 on a widescreen output (app::Widescreen), else 4:3, with the guest's 640
-// wide frame, menus and all, stretched across it. Coordinates coming from the FEng drawing hooks already include
+// Invert BlitFrame's fitted picture: of the shape given (app::ShownShape: 16:9 on a widescreen output, else 4:3, or
+// the one a level's frame is drawn for), with the guest's 640 wide frame, menus and all, stretched across it. Coordinates coming from the FEng drawing hooks already include
 // animation, font justification, parent transforms and the game's safe area.
 inline bool MapPointer(float client_x, float client_y, float client_w, float client_h,
-                       float guest_w, float guest_h, bool wide, float& x, float& y) {
-    if (client_w <= 0 || client_h <= 0 || guest_w <= 0 || guest_h <= 0) return false;
-    float aspect = wide ? 16.0f / 9.0f : 4.0f / 3.0f;
+                       float guest_w, float guest_h, float aspect, float& x, float& y) {
+    if (client_w <= 0 || client_h <= 0 || guest_w <= 0 || guest_h <= 0 || !(aspect > 0)) return false;
     float w = std::min(client_w, client_h * aspect), h = w / aspect;
     float left = (client_w - w) * 0.5f, top = (client_h - h) * 0.5f;
     if (client_x < left || client_x >= left + w || client_y < top || client_y >= top + h) return false;

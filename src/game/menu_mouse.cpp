@@ -486,8 +486,12 @@ Pointer TakePointer() {
         if (p.x < view.x || p.x >= view.x + view.w || p.y < view.y || p.y >= view.y + view.h) return out;
         x = (view.u + (p.x - view.x) / view.w * view.uw) * 640.0f;
         y = (view.v + (p.y - view.y) / view.h * view.vh) * 480.0f;
-    } else if (!game::menu::MapPointer(p.x, p.y, p.width, p.height, 640, 480, app::Widescreen(), x, y)) {
-        return out;
+    } else {
+        if (!game::menu::MapPointer(p.x, p.y, p.width, p.height, 640, 480, app::ShownShape(), x, y)) return out;
+        // (a level's frame drawn for a picture of another shape than 16:9 has its flat things, a menu among them, in
+        // a 16:9 block in its middle: src/game/ultrawide.cpp)
+        x = 320.0f + (x - 320.0f) * game::WideFactor();
+        if (x < 0.0f || x >= 640.0f) return out;
     }
     out.inside = true;
     out.x = x, out.y = y;
@@ -2549,6 +2553,67 @@ bool HudHidden() {
            !(g_dialog_shown && Frame() - g_dialog_frame <= 2);
 }
 
+// On a picture of another shape than 16:9 the HUD's things keep their distance from its sides (src/game/ultrawide.cpp):
+// how far a widget of it is moved for its draw. In a level with no menu up: a menu stays in the middle. A widget
+// drawn inside another's draw goes with that one.
+int g_hud_draw = 0;
+bool HudInPlay() {
+    return !R32(kFrontEnd) && R32(kInGame) && Frame() - g_pointer_frame > 2 &&
+           !(g_dialog_shown && Frame() - g_dialog_frame <= 2);
+}
+
+float WideTextShift(X86Context& ctx, uint32_t widget) {
+    if (g_hud_draw || g_foot_draw || game::WideFactor() == 1 || !HudInPlay()) return 0.0f;
+    if (R32(widget) == 0x82A450) {  // a button prompt: its pieces
+        uint32_t pieces = R32(widget + 0x80), count = std::min<uint32_t>(R32(widget + 0x78), 256);
+        float left = 1e9f, right = -1e9f;
+        for (uint32_t i = 0; pieces && i < count; i++) {
+            float px = RF(pieces + i * 0x20 + 4), pw = RF(pieces + i * 0x20 + 0x10);
+            if (!std::isfinite(px) || !std::isfinite(pw) || pw < 0) continue;
+            left = std::min(left, px), right = std::max(right, px + pw);
+        }
+        return game::WideEdgeShift(left, right);
+    }
+    // a text that begins near the left side or ends near the right is that side's, however long it is
+    uint8_t align = R8(widget + 0x5C);
+    float x = RF(widget + 0x2C);
+    if (!std::isfinite(x)) return 0.0f;
+    if ((align & 0x30) == 0x10 && x <= 200.0f) return game::WideEdgeShift(x, x);
+    if ((align & 0x20) && x >= 440.0f) return game::WideEdgeShift(x, x);
+    X86Context kept = ctx;
+    game::menu::Rect box;
+    bool known = WidgetBox(ctx, widget, box);
+    ctx = kept;
+    return known ? game::WideEdgeShift(box.left + 3.0f, box.right - 3.0f) : game::WideEdgeShift(x, x);
+}
+
+// (a picture widget's pictures: list +0x20, count +0x28, corners x, y at +0x40, 0x14 apart)
+float WidePictureShift(uint32_t widget) {
+    if (g_hud_draw || g_foot_draw || game::WideFactor() == 1 || !HudInPlay()) return 0.0f;
+    uint32_t pictures = R32(widget + 0x20), count = R32(widget + 0x28);
+    if (!pictures || count > 64) return 0.0f;
+    float left = 1e9f, right = -1e9f;
+    for (uint32_t p = 0; p < count; p++) {
+        uint32_t corners = R32(pictures + p * 4) + 0x40;
+        if (corners == 0x40) continue;
+        for (uint32_t c = 0; c < 4; c++) {
+            float x = RF(corners + c * 0x14);
+            if (std::isfinite(x)) left = std::min(left, x), right = std::max(right, x);
+        }
+    }
+    return game::WideEdgeShift(left, right);
+}
+
+void MovePictures(uint32_t widget, float dx) {
+    if (dx == 0.0f) return;
+    uint32_t pictures = R32(widget + 0x20), count = R32(widget + 0x28);
+    for (uint32_t p = 0; pictures && p < count && count <= 64; p++) {
+        uint32_t corners = R32(pictures + p * 4) + 0x40;
+        if (corners == 0x40) continue;
+        for (uint32_t c = 0; c < 4; c++) kernel::G<float>(corners + c * 0x14) += dx;
+    }
+}
+
 // The black bar under a level's menus (the pause menu, its yes or no boxes) is a picture across the screen that ends at
 // 477 of the 480 lines: on a television the last lines were never seen, on a monitor the level shows under it. Its
 // lower corners go to the bottom edge. (pictures: list +0x20, count +0x28, corners x, y at +0x40, 0x14 apart)
@@ -2580,7 +2645,13 @@ X86_FUNC(sub_00316DD0) {
         ctx.esp += 4;  // its ret, skipped with it
         return;
     }
+    uint32_t widget = ctx.ecx;
+    float wide = WidePictureShift(widget);
+    MovePictures(widget, wide);
+    g_hud_draw++;
     __imp__sub_00316DD0(ctx, base);
+    g_hud_draw--;
+    MovePictures(widget, -wide);
 }
 X86_EXTERN_FUNC(__imp__sub_00325980);
 
@@ -2641,8 +2712,30 @@ X86_FUNC(sub_0030F900) {
         }
     }
     Foot foot = R32(prompt) == 0x82A450 ? FootBegin(ctx, prompt, 0x30F900) : Foot{};
+    float wide = R32(prompt) == 0x82A450 ? WideTextShift(ctx, prompt) : 0.0f;
+    if (wide != 0.0f) FootMove(prompt, wide, 0.0f);
+    g_hud_draw++;
     __imp__sub_0030F900(ctx, base);
+    g_hud_draw--;
+    if (wide != 0.0f) FootMove(prompt, -wide, 0.0f);
     FootEnd(prompt, foot);
+}
+
+// nglListAddString (font, text, x, y, z, colour, scale x, scale y). A line the game draws itself and not as one of
+// the HUD's widgets (a checkpoint's "Checkpoint Reached", "Objectives updated.", a soldier's name by the crosshair, a
+// mission's titles) comes from one place, 0x23F75A, which has just measured it: its width is in that frame, 0x18
+// above where its stack was before the eight arguments. One that begins at the frame's left keeps its distance from
+// the screen's left side on a picture of another shape than 16:9 (src/game/ultrawide.cpp).
+X86_EXTERN_FUNC(__imp__sub_000661C0);
+X86_FUNC(sub_000661C0) {
+    constexpr uint32_t kGameLine = 0x23F75F, kLineWidth = 4 + 0x20 + 0x18;
+    if (R32(ctx.esp) == kGameLine && !g_hud_draw && game::WideFactor() != 1 && HudInPlay()) {
+        float x = RF(ctx.esp + 0xC);
+        int32_t width = int32_t(R32(ctx.esp + kLineWidth));
+        if (std::isfinite(x) && width > 0 && width <= 640)
+            kernel::G<float>(ctx.esp + 0xC) = x + game::WideLineShift(x, x + float(width));
+    }
+    __imp__sub_000661C0(ctx, base);
 }
 
 // a text widget's draw (ecx widget)
@@ -2703,7 +2796,12 @@ X86_FUNC(sub_00321160) {
         ctx.esp += 4;  // the draw's own ret, skipped with it
     } else {
         Foot foot = FootBegin(ctx, widget, 0x321160);
+        float wide = WideTextShift(ctx, widget);
+        if (wide != 0.0f) FootMove(widget, wide, 0.0f);
+        g_hud_draw++;
         __imp__sub_00321160(ctx, base);
+        g_hud_draw--;
+        if (wide != 0.0f) FootMove(widget, -wide, 0.0f);
         FootEnd(widget, foot);
     }
     if (dimmed || swap) W32(widget + 0x50, color);
