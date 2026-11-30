@@ -150,7 +150,11 @@ double Nearest(const double* values, size_t count, double v) {
 const PortVariable kPortVariables[] = {
     {"sv_cheats", "Console cheats", "1 the cheat commands and variables can be typed, 0 they are locked", 0, 1, 0, 1,
      [] { return double(g_cheats || cheats::Unlocked()); }, [](double v) { g_cheats = v != 0; }},
-    {"cg_fov", "Field of View", "60 to 110", kMinFov, kMaxFov, kDefaultFov, 1, PORT_NUMBER(Opt().fov, uint32_t)},
+    {"cg_fov", "Field of View", "60 to 120", kMinFov, kMaxFov, kDefaultFov, 1, PORT_NUMBER(Opt().fov, uint32_t)},
+    {"cg_viewModelFov", "View Model Field of View", "60 to 120", kMinFov, kMaxFov, kDefaultFov, 1,
+     PORT_NUMBER(Opt().gun_fov, uint32_t)},
+    {"cg_adsFovScaled", "Aim Down Sights Zoom", "1 scaled with the Field of View, 0 the game's own", 0, 1, 0, 1,
+     PORT_BOOL(Opt().ads_fov_scaled)},
     {"cg_drawFPS", "FPS Counter", "0 or 1", 0, 1, 0, 1, PORT_BOOL(Opt().fps_counter)},
     // any whole rate from 5 to 999 (his ask), not only the menu's six; 0 is no limit
     {"com_maxfps", "Max Frame Rate", "5 to 999, or 0 for no limit", 0, 999, 60, 1,

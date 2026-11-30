@@ -133,6 +133,7 @@ enum RowId { kSection, kDisplayMode, kResolution, kRenderResolution, kFov, kMaxF
              kTextureReplacement, kTextureDumping, kDumpFormat, kMouseX, kMouseY, kInvertY, kInvertX, kQwerty, kPrompts,
              kBrightness, kAimAssist, kHints, kHideHud, kViewDistance, kKeepBodies, kCutsceneBars, kLeanToggle,
              kMusicVolume, kMenuMusicVolume, kEffectsVolume, kVoiceVolume, kMsaa, kSmaa, kAmbientOcclusion, kAdsDof, kGunBlur, kAimToggle, kPreset, kShadows, kReflections, kAspect,
+             kGunFov, kAdsFov,
              kHdr, kHdrPeak, kHdrPaper, kHdrBlack, kRenderer,
              // the game's own options (options.h's GameOption, src/game/game_options.cpp)
              kGSubtitles, kGCrosshair, kGTags, kGTank, kGAdsToggle, kGInvert, kGVibration, kGVolume, kGLayout,
@@ -153,6 +154,8 @@ constexpr Row kRows[] = {
     {kResolution, "RESOLUTION"},
     {kRenderResolution, "RENDER RESOLUTION"},
     {kFov, "FIELD OF VIEW"},
+    {kGunFov, "VIEW MODEL FIELD OF VIEW"},
+    {kAdsFov, "AIM DOWN SIGHTS ZOOM"},
     {kMaxFps, "MAX FRAME RATE"},
     {kVsync, "VSYNC"},
     {kFpsCounter, "FPS COUNTER"},
@@ -258,6 +261,16 @@ std::string RowText(RowId id, int step, Settings& s) {
             std::snprintf(text, sizeof(text), fov == game::kDefaultFov ? "%u (DEFAULT)" : "%u", fov);
         }
             break;
+        case kGunFov:
+        {
+            uint32_t& fov = O().gun_fov;
+            if (step) fov = uint32_t(StepRange(int(fov), int(game::kMinFov), int(game::kMaxFov), 1, step));
+            std::snprintf(text, sizeof(text), fov == game::kDefaultFov ? "%u (DEFAULT)" : "%u", fov);
+        }
+            break;
+        case kAdsFov:
+            if (step) O().ads_fov_scaled = !O().ads_fov_scaled;
+            return O().ads_fov_scaled ? "SCALED WITH FOV" : "ORIGINAL";
         case kVsync:
             if (step) s.vsync = !s.vsync;
             return OnOff(s.vsync);
@@ -527,6 +540,8 @@ void SetDefaults(Settings& s, game::Options& o, int parts) {
         s.vsync = false;
         o.fps_counter = false;
         o.fov = game::kDefaultFov;
+        o.gun_fov = game::kDefaultFov;
+        o.ads_fov_scaled = false;
         o.brightness = 100;
         o.cutscene_bars = true;
         o.aspect = 0;
@@ -602,6 +617,8 @@ void CopyRows(Settings& s, game::Options& o, const Settings& from, const game::O
     s.renderer = from.renderer;
     o.fps_counter = from_o.fps_counter;
     o.fov = from_o.fov;
+    o.gun_fov = from_o.gun_fov;
+    o.ads_fov_scaled = from_o.ads_fov_scaled;
     o.mouse_sensitivity = from_o.mouse_sensitivity;
     o.mouse_vertical_sensitivity = from_o.mouse_vertical_sensitivity;
     o.invert_mouse = from_o.invert_mouse;
@@ -643,6 +660,7 @@ bool RowsDiffer(const Settings& a, const game::Options& c, const Settings& b, co
            a.hdr_paper != b.hdr_paper || a.hdr_black != b.hdr_black || a.renderer != b.renderer ||
            a.custom_textures != b.custom_textures || a.dump_textures != b.dump_textures ||
            a.texture_dump_format != b.texture_dump_format || c.fps_counter != d.fps_counter || c.fov != d.fov ||
+           c.gun_fov != d.gun_fov || c.ads_fov_scaled != d.ads_fov_scaled ||
            c.mouse_sensitivity != d.mouse_sensitivity || c.mouse_vertical_sensitivity != d.mouse_vertical_sensitivity ||
            c.invert_mouse != d.invert_mouse || c.invert_mouse_x != d.invert_mouse_x ||
            c.qwerty_typewriter != d.qwerty_typewriter || c.button_prompts != d.button_prompts ||
@@ -1034,6 +1052,8 @@ constexpr TabRow kTabRows[] = {
     {kDisplayTab, kRenderer, "Graphics API", kRendererNote, "r_renderer"},
     {kDisplayTab, kSection, "Picture", "", ""},
     {kDisplayTab, kFov, "Field of View", "How wide your view is.", "cg_fov"},
+    {kDisplayTab, kGunFov, "View Model Field of View", "How wide the gun in your hands is drawn. Higher makes it smaller and further away.", "cg_viewModelFov"},
+    {kDisplayTab, kAdsFov, "Aim Down Sights Zoom", "Original: aiming zooms in to the same view at any Field of View. Scaled with FOV: a higher Field of View stays wider when you aim.", "cg_adsFovScaled"},
     {kDisplayTab, kBrightness, "Brightness", "Makes the picture lighter or darker.", "r_gamma"},
     {kDisplayTab, kAspect, "Aspect Ratio", "The shape of the picture. Auto fills your screen. The others add black bars if they do not match it.", "r_aspect"},
     {kDisplayTab, kCutsceneBars, "Cutscene Black Bars", "Shows or hides the black bars in cutscenes.", "cg_cutsceneBars"},
@@ -1143,7 +1163,8 @@ struct SliderRange {
 };
 bool Slider(RowId id, SliderRange& r) {
     switch (id) {
-        case kFov: r = {float(game::kMinFov), float(game::kMaxFov), 1}; return true;
+        case kFov:
+        case kGunFov: r = {float(game::kMinFov), float(game::kMaxFov), 1}; return true;
         case kBrightness: r = {50, 200, 1}; return true;
         case kRenderResolution: r = {20, 200, 1}; return true;
         case kHdrBlack: r = {0, float(app::kHdrBlackLevels), 1}; return true;
@@ -1162,6 +1183,7 @@ bool Slider(RowId id, SliderRange& r) {
 float SliderValue(RowId id, const Settings& s, const game::Options& o) {
     switch (id) {
         case kFov: return float(o.fov);
+        case kGunFov: return float(o.gun_fov);
         case kBrightness: return float(o.brightness);
         case kRenderResolution: return float(s.render_percent);
         case kHdrBlack: return float(std::min(s.hdr_black, app::kHdrBlackLevels));
@@ -1194,6 +1216,7 @@ void DragSlider(RowId id, float place) {
     uint32_t whole = uint32_t(value + 0.5f);
     switch (id) {
         case kFov: o.fov = whole; break;
+        case kGunFov: o.gun_fov = whole; break;
         case kBrightness: o.brightness = whole; break;
         case kRenderResolution: s.render_percent = whole; break;
         case kHdrBlack: s.hdr_black = whole; break;
