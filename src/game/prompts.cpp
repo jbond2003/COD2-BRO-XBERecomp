@@ -724,12 +724,14 @@ void SetLabels(const std::optional<Labels>& labels) {
 // The buttons' pictures are a controller's, and have been long enough for the renderer to have taken them: it draws
 // the new ones a few frames after the input in use changes. The title screen's "Press (A) to start" showed the Enter
 // key in place of the button for a moment (a player's report): it draws its button only once this holds.
+namespace game {
 bool PadPromptsReady() {
     constexpr auto kTaken = std::chrono::milliseconds(150);
     std::lock_guard lock(g_lock);
     if (g_labels && (*g_labels)[kA] != kControllerSet) return false;
     return std::chrono::steady_clock::now() - g_labels_at >= kTaken;
 }
+}  // namespace game
 
 namespace {
 
