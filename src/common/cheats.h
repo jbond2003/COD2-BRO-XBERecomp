@@ -35,5 +35,10 @@ void Tick(X86Context& ctx);  // the game's thread, each client frame
 
 // the cutscene bars as the setting has them now (src/game/bodies.cpp); the game's thread, each client frame
 void CutsceneBars(X86Context& ctx);
+bool CutsceneBarsUp();  // a cutscene has its black bars on the picture now (src/game/bodies.cpp)
 
 }  // namespace game::cheats
+
+namespace game {
+bool LetterboxOn();  // a cutscene has the picture letterboxed now (src/game/console.cpp)
+}

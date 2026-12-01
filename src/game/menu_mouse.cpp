@@ -37,6 +37,7 @@
 #include "app/app.h"
 #include "common/menu.h"
 #include "common/menu_pointer.h"
+#include "common/cheats.h"
 #include "common/menu_state.h"
 #include "common/mouse_keyboard.h"
 #include "common/options.h"
@@ -2666,12 +2667,37 @@ void BarToTheBottom(uint32_t widget) {
 
 // a picture widget drawn (0x316DD0, vtable slot +0x44, ecx the widget): the sliders of the lines PC Options puts aside
 // are not
+// The pause menu's two black bands, over the picture's rows 0 to 65 and 412 to 480 (a picture widget each, across the
+// whole frame). They are left out, so pausing keeps the whole picture behind the menu (a player's ask), but in a
+// cutscene: the pause hides the cutscene's own bars, which lie where these do (src/game/bodies.cpp), and without
+// either the picture would grow as the menu opens.
+bool PauseBand(uint32_t widget) {
+    uint32_t menu = ActiveScreen(kInGame);
+    if (!menu || R32(menu) != kPauseVtable || game::cheats::CutsceneBarsUp()) return false;
+    uint32_t pictures = R32(widget + 0x20), count = R32(widget + 0x28);
+    if (!pictures || !count || count > 8) return false;
+    for (uint32_t p = 0; p < count; p++) {
+        uint32_t corners = R32(pictures + p * 4) + 0x40;
+        if (corners == 0x40) return false;
+        float left = 1e9f, right = -1e9f, top = 1e9f, bottom = -1e9f;
+        for (uint32_t c = 0; c < 4; c++) {
+            float x = RF(corners + c * 0x14), y = RF(corners + c * 0x14 + 4);
+            if (!std::isfinite(x) || !std::isfinite(y)) return false;
+            left = std::min(left, x), right = std::max(right, x), top = std::min(top, y), bottom = std::max(bottom, y);
+        }
+        bool band = left < 4.0f && right > 636.0f &&
+                    ((top < 2.0f && bottom > 55.0f && bottom < 75.0f) || (bottom > 476.0f && top > 400.0f && top < 420.0f));
+        if (!band) return false;
+    }
+    return true;
+}
+
 X86_FUNC(sub_00316DD0) {
     BarToTheBottom(ctx.ecx);
     PcScreenTakeBeforeDraw(ctx);
     PauseBeforeDraw();
     PcScreenDrawMarks(ctx, ctx.ecx);
-    if (PcScreenHidesPicture(ctx.ecx) || HudHidden()) {
+    if (PcScreenHidesPicture(ctx.ecx) || HudHidden() || PauseBand(ctx.ecx)) {
         ctx.esp += 4;  // its ret, skipped with it
         return;
     }
