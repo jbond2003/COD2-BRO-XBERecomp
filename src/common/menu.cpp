@@ -1041,73 +1041,73 @@ struct TabRow {
     const char* variable;
 };
 // the HDR row's note on a display that has no HDR to show
-constexpr char kHdrOffNote[] = "For an HDR display. This display does not have HDR switched on: turn on \"Use HDR\" for it in Windows' display settings (Settings, System, Display) and this setting takes effect at once. Until then the picture is the ordinary one.";
+constexpr char kHdrOffNote[] = "HDR is off for this display. Turn it on in Windows under Settings, System, Display.";
 constexpr TabRow kTabRows[] = {
     {kDisplayTab, kSection, "Screen", "", ""},
-    {kDisplayTab, kDisplayMode, "Display Mode", "Fullscreen, a borderless window the size of the desktop, or a window.", ""},
-    {kDisplayTab, kResolution, "Resolution", "The size of the game's window or screen mode.", ""},
-    {kDisplayTab, kVsync, "VSync", "Each frame waits for the monitor. No tearing, a little more delay on the mouse.", "r_swapInterval"},
-    {kDisplayTab, kMaxFps, "Max Frame Rate", "The most frames a second.", "com_maxfps"},
+    {kDisplayTab, kDisplayMode, "Display Mode", "Fullscreen, borderless window or windowed.", ""},
+    {kDisplayTab, kResolution, "Resolution", "The size of the screen or window.", ""},
+    {kDisplayTab, kVsync, "VSync", "Syncs frames to the monitor. Stops tearing, adds a little input delay.", "r_swapInterval"},
+    {kDisplayTab, kMaxFps, "Max Frame Rate", "Caps the frame rate.", "com_maxfps"},
     {kDisplayTab, kSection, "Picture", "", ""},
-    {kDisplayTab, kFov, "Field of View", "How wide you see. Higher shows more of the battlefield and makes things look further away.", "cg_fov"},
+    {kDisplayTab, kFov, "Field of View", "How wide your view is.", "cg_fov"},
     {kDisplayTab, kGunFov, "View Model Field of View", "How wide the gun in your hands is drawn. Higher makes it smaller and further away.", "cg_viewModelFov"},
     {kDisplayTab, kAdsFov, "Aim Down Sights Zoom", "Original: aiming zooms in to the same view at any Field of View. Scaled with FOV: a higher Field of View stays wider when you aim.", "cg_adsFovScaled"},
-    {kDisplayTab, kBrightness, "Brightness", "Lightens or darkens the whole picture.", "r_gamma"},
-    {kDisplayTab, kAspect, "Aspect Ratio", "The shape of the picture. Auto fills the screen in a mission whatever its shape, and a wider screen shows more at the sides. A fixed shape has black bars where the screen's shape is another.", "r_aspect"},
-    {kDisplayTab, kCutsceneBars, "Cutscene Black Bars", "The black bars the game puts over its cutscenes.", "cg_cutsceneBars"},
-    {kDisplayTab, kFpsCounter, "FPS Counter", "The frame rate, at the top right of the screen.", "cg_drawFPS"},
+    {kDisplayTab, kBrightness, "Brightness", "Makes the picture lighter or darker.", "r_gamma"},
+    {kDisplayTab, kAspect, "Aspect Ratio", "The shape of the picture. Auto fills your screen. The others add black bars if they do not match it.", "r_aspect"},
+    {kDisplayTab, kCutsceneBars, "Cutscene Black Bars", "Shows or hides the black bars in cutscenes.", "cg_cutsceneBars"},
+    {kDisplayTab, kFpsCounter, "FPS Counter", "Shows the frame rate in the top right.", "cg_drawFPS"},
     {kDisplayTab, kSection, "HDR", "", ""},
-    {kDisplayTab, kHdr, "HDR", "For an HDR display. In a mission the brightest things, such as the sky, sunlit ground, fire, explosions and muzzle flashes, are shown brighter than white, up to the display's peak. The HUD, the menus and the movies keep their brightness. Needs HDR switched on for the display in Windows' display settings.", "r_hdr"},
-    {kDisplayTab, kHdrPeak, "Peak Brightness", "The brightest your display can show, in nits. Auto is what the display tells Windows. Set your display's real peak here if the brightest parts of the picture lose their detail or look dull.", "r_hdrPeak"},
-    {kDisplayTab, kHdrPaper, "Paper White", "How bright white is in the HUD, the menus and the ordinary parts of the picture, in nits. Auto follows the SDR content brightness slider in Windows' HDR settings. Higher makes the whole picture brighter.", "r_hdrPaperWhite"},
-    {kDisplayTab, kHdrBlack, "Black Level", "Makes the darkest parts of the picture darker (below 0) or lighter (above 0), to suit your display and your room. 0 leaves them as they are.", "r_hdrBlackLevel"},
+    {kDisplayTab, kHdr, "HDR", "Brighter highlights on an HDR display. Needs HDR turned on in Windows.", "r_hdr"},
+    {kDisplayTab, kHdrPeak, "Peak Brightness", "The brightest your display can go, in nits. Auto uses what the display reports.", "r_hdrPeak"},
+    {kDisplayTab, kHdrPaper, "Paper White", "How bright white is, in nits. Auto follows the SDR content brightness slider in Windows.", "r_hdrPaperWhite"},
+    {kDisplayTab, kHdrBlack, "Black Level", "Makes dark areas darker or lighter. 0 leaves them unchanged.", "r_hdrBlackLevel"},
     {kGraphicsTab, kSection, "Preset", "", ""},
-    {kGraphicsTab, kPreset, "Graphics Preset", "Original is the game as it shipped. Remastered turns on SMAA, Ambient Occlusion (GTAO), Shadows at High, the New Water and Sky, Depth of Field When Aiming, Blur Gun Sight and Bodies Stay, with Level of Detail at High and Anisotropic Filtering at 16x. Change any of these yourself and it reads Custom.", ""},
+    {kGraphicsTab, kPreset, "Graphics Preset", "Original is the game as it shipped. Remastered turns on the new effects. Custom is your own mix.", ""},
     {kGraphicsTab, kSection, "Quality", "", ""},
-    {kGraphicsTab, kRenderResolution, "Render Resolution", "The size the game is drawn at, as a share of the window. Over 100 is sharper and costs frame rate, under it is the other way.", "r_renderScale"},
-    {kGraphicsTab, kAniso, "Anisotropic Filtering", "Keeps the ground and walls sharp at a shallow angle.", "r_anisotropy"},
-    {kGraphicsTab, kMsaa, "MSAA", "Smooths the jagged edges of soldiers, buildings and the ground. Higher is smoother and costs frame rate.", "r_msaa"},
-    {kGraphicsTab, kSmaa, "SMAA", "Smooths jagged edges across the whole picture without making it blurry. Can be used with MSAA.", "r_smaa"},
-    {kGraphicsTab, kAmbientOcclusion, "Ambient Occlusion", "Soft shade where surfaces meet: in corners, under ledges and around objects. SSAO is the lighter of the two, GTAO the more exact.", "r_ambientOcclusion"},
-    {kGraphicsTab, kAdsDof, "Depth of Field When Aiming", "While you aim down the sights, what is in the sight picture stays sharp and everything around it goes out of focus.", "r_dof"},
-    {kGraphicsTab, kGunBlur, "Blur Gun Sight", "While you aim down the sights, the part of the gun nearest your eye goes softly out of focus.", "r_blurGunSight"},
-    {kGraphicsTab, kShadows, "Shadows", "Low is the game's own: a dark patch straight down under each soldier. High: shadows fall away from the sun, tanks and trucks cast them too, and they reach six times as far.", "r_sunShadows"},
-    {kGraphicsTab, kReflections, "Water", "The sea, rivers and ponds. Reflections: the game's water mirrors the sky, the shore and what stands over it. New: a new water in its place, with moving waves, deeper colour, reflections and the sun's glint.", "r_water"},
-    {kGraphicsTab, kSky, "Sky", "New: a sky shader in place of the painted clouds, with moving clouds, the sun or the moon's glow and stars, in each mission's own colours and time of day.", "r_sky"},
+    {kGraphicsTab, kRenderResolution, "Render Resolution", "The resolution the game renders at, as a percent of the screen. Higher is sharper but slower.", "r_renderScale"},
+    {kGraphicsTab, kAniso, "Anisotropic Filtering", "Keeps textures sharp at an angle.", "r_anisotropy"},
+    {kGraphicsTab, kMsaa, "MSAA", "Smooths jagged edges on objects. Higher is smoother but slower.", "r_msaa"},
+    {kGraphicsTab, kSmaa, "SMAA", "Smooths jagged edges across the whole picture.", "r_smaa"},
+    {kGraphicsTab, kAmbientOcclusion, "Ambient Occlusion", "Soft shading in corners and around objects. SSAO is faster, GTAO is more accurate.", "r_ambientOcclusion"},
+    {kGraphicsTab, kAdsDof, "Depth of Field When Aiming", "Blurs the edges of the screen while you aim down sights.", "r_dof"},
+    {kGraphicsTab, kGunBlur, "Blur Gun Sight", "Blurs the part of the gun closest to your eye while you aim down sights.", "r_blurGunSight"},
+    {kGraphicsTab, kShadows, "Shadows", "Low is the original, shadows fall straight down. High casts them from the sun, further out, and vehicles cast them too.", "r_sunShadows"},
+    {kGraphicsTab, kReflections, "Water", "Reflections adds reflections to the original water. New is a new water shader with waves and reflections.", "r_water"},
+    {kGraphicsTab, kSky, "Sky", "New is a sky shader with moving clouds, the sun or moon's glow and stars, matching each mission's time of day.", "r_sky"},
     {kGraphicsTab, kCloudShadows, "Cloud Shadows", "With Sky set to New, the clouds cast soft moving shadows on the ground.", "r_cloudShadows"},
-    {kGraphicsTab, kViewDistance, "Level of Detail", "How far away soldiers and objects keep their detailed models.", "cg_viewDistance"},
-    {kGraphicsTab, kKeepBodies, "Bodies Stay", "The fallen stay where they fell and are not cleared away.", "cg_bodiesStay"},
+    {kGraphicsTab, kViewDistance, "Level of Detail", "How far away models keep their full detail.", "cg_viewDistance"},
+    {kGraphicsTab, kKeepBodies, "Bodies Stay", "Dead bodies do not disappear.", "cg_bodiesStay"},
     {kGraphicsTab, kSection, "Textures", "", ""},
-    {kGraphicsTab, kTextureReplacement, "Texture Replacement", "Pictures in textures\\replacement beside the game take the place of the game's own.", "r_customTextures"},
-    {kGraphicsTab, kTextureDumping, "Texture Dumping", "Writes each texture the game uses into textures\\dumps beside the game, once.", "r_dumpTextures"},
-    {kGraphicsTab, kDumpFormat, "Dump Format", "The kind of file the dumped textures are written as.", ""},
+    {kGraphicsTab, kTextureReplacement, "Texture Replacement", "Loads custom textures from textures\\replacement.", "r_customTextures"},
+    {kGraphicsTab, kTextureDumping, "Texture Dumping", "Saves the game's textures to textures\\dumps.", "r_dumpTextures"},
+    {kGraphicsTab, kDumpFormat, "Dump Format", "The file type for dumped textures.", ""},
     {kGameplayTab, kSection, "Play", "", ""},
-    {kGameplayTab, kAimAssist, "Controller Aim Assist", "The game's pull towards an enemy under the sight, on a controller.", "cg_aimAssist"},
-    {kGameplayTab, kHints, "Tutorial Hints", "The lines that tell you how to crouch, lean, throw and the like.", "cg_hints"},
-    {kGameplayTab, kHideHud, "Hide the HUD", "Takes the compass, the health and the ammunition off the screen.", "cg_drawHud"},
-    {kGameplayTab, kGCrosshair, "Crosshair", "The crosshair in the middle of the screen when you fire from the hip.", ""},
-    {kGameplayTab, kGTags, "Friendly Tags", "The names over the men of your own side.", ""},
-    {kGameplayTab, kGSubtitles, "Subtitles", "What is said, written at the foot of the screen.", ""},
-    {kGameplayTab, kGTank, "Alternate Tank Control", "The tank's other way of steering, with the turret on the right stick alone.", ""},
-    {kGameplayTab, kAimToggle, "Aim Down Sights", "Hold: you aim while the key or button is down. Toggle: a press brings the gun up and the next one lowers it.", "cg_aimToggle"},
-    {kGameplayTab, kLeanToggle, "Leaning", "Hold: you lean while the key is down. Toggle: a press leans and the next one straightens you.", "cg_leanToggle"},
+    {kGameplayTab, kAimAssist, "Controller Aim Assist", "Helps your aim stick to enemies on a controller.", "cg_aimAssist"},
+    {kGameplayTab, kHints, "Tutorial Hints", "Shows tips on how to play.", "cg_hints"},
+    {kGameplayTab, kHideHud, "Hide the HUD", "Hides the compass, health and ammo.", "cg_drawHud"},
+    {kGameplayTab, kGCrosshair, "Crosshair", "Shows the crosshair when firing from the hip.", ""},
+    {kGameplayTab, kGTags, "Friendly Tags", "Shows names above your allies.", ""},
+    {kGameplayTab, kGSubtitles, "Subtitles", "Shows spoken lines as text.", ""},
+    {kGameplayTab, kGTank, "Alternate Tank Control", "A second tank layout, with the turret on the right stick.", ""},
+    {kGameplayTab, kAimToggle, "Aim Down Sights", "Hold or toggle to aim.", "cg_aimToggle"},
+    {kGameplayTab, kLeanToggle, "Leaning", "Hold or toggle to lean.", "cg_leanToggle"},
     {kGameplayTab, kSection, "Menus", "", ""},
-    {kGameplayTab, kQwerty, "Profile Name Keys", "The order of the letters on the screen where a profile is named.", "cg_qwertyNames"},
-    {kGameplayTab, kPrompts, "Button Prompts", "Whether the game shows keys or a controller's buttons. Automatic follows what you last used.", "cg_buttonPrompts"},
+    {kGameplayTab, kQwerty, "Profile Name Keys", "The letter layout on the profile name screen.", "cg_qwertyNames"},
+    {kGameplayTab, kPrompts, "Button Prompts", "Shows keyboard or controller prompts. Automatic follows what you last used.", "cg_buttonPrompts"},
     {kAudioTab, kSection, "Volume", "", ""},
-    {kAudioTab, kGVolume, "Master Volume", "How loud the whole game is.", ""},
-    {kAudioTab, kMusicVolume, "Music", "How loud the music is in a mission.", "snd_musicVolume"},
-    {kAudioTab, kMenuMusicVolume, "Main Menu Music", "How loud the music is in the menus.", "snd_menuMusicVolume"},
-    {kAudioTab, kEffectsVolume, "Sound Effects", "Gunfire, explosions, vehicles and the menus' own sounds.", "snd_effectsVolume"},
-    {kAudioTab, kVoiceVolume, "Dialogue", "The voices of your squad and the enemy.", "snd_voiceVolume"},
+    {kAudioTab, kGVolume, "Master Volume", "Overall volume.", ""},
+    {kAudioTab, kMusicVolume, "Music", "Music volume in missions.", "snd_musicVolume"},
+    {kAudioTab, kMenuMusicVolume, "Main Menu Music", "Music volume in the menus.", "snd_menuMusicVolume"},
+    {kAudioTab, kEffectsVolume, "Sound Effects", "Volume of gunfire, explosions, vehicles and menu sounds.", "snd_effectsVolume"},
+    {kAudioTab, kVoiceVolume, "Dialogue", "Volume of voices.", "snd_voiceVolume"},
     {kControlsTab, kSection, "Mouse", "", ""},
-    {kControlsTab, kMouseX, "Horizontal Sensitivity", "How far a move of the mouse turns you left and right.", "m_sensitivityX"},
-    {kControlsTab, kMouseY, "Vertical Sensitivity", "How far a move of the mouse looks up and down.", "m_sensitivityY"},
-    {kControlsTab, kInvertY, "Invert Vertical Look", "Pushing the mouse away looks down.", "m_invertMouse"},
+    {kControlsTab, kMouseX, "Horizontal Sensitivity", "How fast the mouse turns you left and right.", "m_sensitivityX"},
+    {kControlsTab, kMouseY, "Vertical Sensitivity", "How fast the mouse looks up and down.", "m_sensitivityY"},
+    {kControlsTab, kInvertY, "Invert Vertical Look", "Moving the mouse up looks down.", "m_invertMouse"},
     {kControlsTab, kInvertX, "Invert Horizontal Look", "Moving the mouse left looks right.", "m_invertMouseX"},
     // the Controller tab is the game's Controller screen: these in two columns of three, the picture under them
-    {kControllerTab, kGInvert, "Invert Aim", "Pushing the right stick away looks down.", ""},
-    {kControllerTab, kGVibration, "Vibration", "The controller shakes with gunfire and explosions.", ""},
+    {kControllerTab, kGInvert, "Invert Aim", "Pushing the right stick up looks down.", ""},
+    {kControllerTab, kGVibration, "Vibration", "Controller rumble.", ""},
     {kControllerTab, kGSensX, "Horizontal Sensitivity", "How fast the right stick turns you left and right.", ""},
     {kControllerTab, kGSensY, "Vertical Sensitivity", "How fast the right stick looks up and down.", ""},
     {kControllerTab, kGLayout, "Controller Configuration", "", ""},
@@ -1118,11 +1118,11 @@ constexpr struct {
     const char* label;
     const char* note;
 } kCheatRows[] = {
-    {game::cheats::kGod, "God Mode", "Nothing hurts you."},
-    {game::cheats::kNoTarget, "Enemies Ignore You", "The enemy does not see you."},
-    {game::cheats::kLowGravity, "Low Gravity", "You fall slowly. The world keeps its own."},
-    {game::cheats::kFastRun, "Run Fast", "Twice your speed."},
-    {game::cheats::kBackwards, "sdrawkcaB", "Moving, looking and the HUD are turned round."},
+    {game::cheats::kGod, "God Mode", "You take no damage."},
+    {game::cheats::kNoTarget, "Enemies Ignore You", "Enemies cannot see you."},
+    {game::cheats::kLowGravity, "Low Gravity", "You fall slowly."},
+    {game::cheats::kFastRun, "Run Fast", "Double run speed."},
+    {game::cheats::kBackwards, "sdrawkcaB", "Reverses movement, looking and the HUD."},
 };
 
 // what each line of the menu's page is
@@ -1369,8 +1369,7 @@ void BuildModern(ui::modern::Page& page, std::vector<ModernRow>& rows) {
             ModernRow m;
             m.kind = ModernRow::kBind;
             m.action = i;
-            m.note = "Click a box or press Enter, then press the new key. Delete or a right click empties a box. The keys do "
-                     "the same whichever controller layout is picked in the game's options.";
+            m.note = "Click a box or press Enter, then press the new key. Delete or right click clears it.";
             add(r, m);
         }
         Row r;
@@ -1378,11 +1377,11 @@ void BuildModern(ui::modern::Page& page, std::vector<ModernRow>& rows) {
         r.label = "Reset Controls";
         ModernRow m;
         m.kind = ModernRow::kResetKeys;
-        m.note = "Every key back to the one it came with, at once.";
+        m.note = "Resets every key to its default.";
         add(r, m);
     }
     if (tab == kCheatsTab) {
-        const char* risk = "Cheats are on until the game is closed. They can break missions: use them at your own risk.";
+        const char* risk = "Cheats stay on until you close the game. They can break missions.";
         if (!cheats::Unlocked()) {
             words("Cheats are locked. Type the password.");
             Row r;
@@ -1417,7 +1416,7 @@ void BuildModern(ui::modern::Page& page, std::vector<ModernRow>& rows) {
         ammo.changed = ammo.on != cheats::UnlimitedAmmo();
         ModernRow m;
         m.kind = ModernRow::kAmmo;
-        m.note = "Your rounds never go down.";
+        m.note = "Unlimited ammo.";
         add(ammo, m);
         Row heal;
         heal.kind = Row::kToggle;
@@ -1425,7 +1424,7 @@ void BuildModern(ui::modern::Page& page, std::vector<ModernRow>& rows) {
         heal.on = held.pending && held.heal;
         heal.changed = heal.on;
         m.kind = ModernRow::kHeal;
-        m.note = "Your health back to full, once, when you pick Apply Changes.";
+        m.note = "Restores your health once, when you apply.";
         add(heal, m);
         words(risk);
     }
