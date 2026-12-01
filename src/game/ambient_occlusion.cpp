@@ -4,7 +4,7 @@
 // The game draws through NGL scenes: nglRenderSceneTree (0x74330) draws the current scene's ([0x90259C]) solid list
 // (the call at 0x743F6), then its translucent one (0x7446D): smoke, glass, the glow. The shade goes in between, so
 // it lies on the world, the soldiers and the vehicles and under everything see-through; the gun's own scene (shaded
-// the same way, on a smaller scale) and the HUD come later still. The world's scene is the one in perspective that sees far (8192 units in the prologue; the
+// by the renderer's pass for what is held near the eye, d3d::OcclusionNear) and the HUD come later still. The world's scene is the one in perspective that sees far (8192 units in the prologue; the
 // gun's sees 128, the sky's has no solid nodes, a shadow's is not in perspective). Counting its solid nodes instead
 // lost the shade wherever few were in view: facing a wall inside a room.
 // A scene: +0x10 its camera to screen matrix (nglMatrixPerspective 0x5EC20, D3D's row vectors), +0x300 1 for
@@ -31,6 +31,10 @@ constexpr uint32_t kFrontEnd = 0x95F8F8;
 constexpr float kWorldFar = 500.0f;  // a scene that sees less far is not the world's
 constexpr float kGunFar = 32.0f;     // nor is one that sees less far than this the gun's
 constexpr float kGunRadius = 3.0f;   // the gun and the hands are shaded from this near: a finger is about one unit thick
+// The gun's shade is stronger than the world's. Shaded the world's way the hands were streaked and patched along their
+// model's sides and the gun got next to none (his words: weird within the lines of the hands, not showing on the
+// weapon as much as he would like).
+constexpr float kGunStrength = 2.4f;
 constexpr float kRadius = 28.0f;      // how far a surface is shaded from: the game's units are about an inch
 constexpr float kStrength = 1.69f;    // 1.4, 15% more and 5% more (his asks): times the shade the shaders work out; grass and other thin things are left unshaded by the shader (Thin)
 
@@ -51,10 +55,11 @@ void AmbientOcclusion(X86Context&, uint8_t*) {
     if (!solid || !(G<float>(scene + 0x3C8) > kWorldFar)) {
         shaded = false;
         // The gun's scene (it sees 128 units): its depth holds the gun and the hands alone, the world's cleared away,
-        // so they shade themselves and nothing behind them. No fog is drawn on them.
+        // so they shade themselves and nothing behind them. No fog is drawn on them. SSAO or GTAO, the gun's pass is
+        // the same one.
         if (solid && G<float>(scene + 0x3C8) > kGunFar) {
             const float none[3] = {};
-            if (mode) d3d::Occlusion(&G<float>(scene + 0x10), mode == 2, kGunRadius, kStrength, none, none);
+            if (mode) d3d::OcclusionNear(&G<float>(scene + 0x10), kGunRadius, kGunStrength);
             if (sky) game::SkyShade(scene, none, mode != 0, true);
         }
         return;
