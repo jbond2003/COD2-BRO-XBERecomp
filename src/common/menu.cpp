@@ -343,15 +343,15 @@ std::string RowText(RowId id, int step, Settings& s) {
             // smoothing by SMAA. The settings themselves say which it is: any of them changed by hand shows Custom.
             // A step goes to the other one.
             game::Options& o = O();
-            // (Water and Sky are in neither yet: Original turns them back to the game's, Remastered leaves them as they are)
             bool original = !o.ads_dof && !o.gun_blur && !o.sun_shadows && !o.shadow_distance && !o.ambient_occlusion && !o.keep_bodies && !o.water && !o.sky &&
                             DetailLevel(o.view_distance) == 0 && s.aniso == 0 && s.msaa == 0 && !s.smaa;
             bool remastered = o.ads_dof && o.gun_blur && o.sun_shadows && o.shadow_distance == 2 && o.ambient_occlusion == 2 && o.keep_bodies &&
-                              DetailLevel(o.view_distance) == 2 && s.aniso == 16 && s.msaa == 0 && s.smaa;
+                              DetailLevel(o.view_distance) == 2 && s.aniso == 16 && s.msaa == 0 && s.smaa && o.water == 2 && o.sky == 1;
             if (step) {
                 bool to = original ? true : remastered ? false : step > 0;  // to Remastered
                 o.ads_dof = o.gun_blur = o.sun_shadows = o.keep_bodies = s.smaa = to;
-                if (!to) o.water = o.sky = 0;
+                o.water = to ? 2 : 0;
+                o.sky = to ? 1 : 0;
                 o.ambient_occlusion = to ? 2 : 0;
                 o.shadow_distance = to ? 2 : 0;
                 o.view_distance = to ? 8 : 1;
@@ -1062,7 +1062,7 @@ constexpr TabRow kTabRows[] = {
     {kDisplayTab, kHdrPaper, "Paper White", "How bright white is in the HUD, the menus and the ordinary parts of the picture, in nits. Auto follows the SDR content brightness slider in Windows' HDR settings. Higher makes the whole picture brighter.", "r_hdrPaperWhite"},
     {kDisplayTab, kHdrBlack, "Black Level", "Makes the darkest parts of the picture darker (below 0) or lighter (above 0), to suit your display and your room. 0 leaves them as they are.", "r_hdrBlackLevel"},
     {kGraphicsTab, kSection, "Preset", "", ""},
-    {kGraphicsTab, kPreset, "Graphics Preset", "Original is the game as it shipped. Remastered turns on SMAA, Ambient Occlusion (GTAO), Shadows at High, Depth of Field When Aiming, Blur Gun Sight and Bodies Stay, with Level of Detail at High and Anisotropic Filtering at 16x. Change any of these yourself and it reads Custom.", ""},
+    {kGraphicsTab, kPreset, "Graphics Preset", "Original is the game as it shipped. Remastered turns on SMAA, Ambient Occlusion (GTAO), Shadows at High, the New Water and Sky, Depth of Field When Aiming, Blur Gun Sight and Bodies Stay, with Level of Detail at High and Anisotropic Filtering at 16x. Change any of these yourself and it reads Custom.", ""},
     {kGraphicsTab, kSection, "Quality", "", ""},
     {kGraphicsTab, kRenderResolution, "Render Resolution", "The size the game is drawn at, as a share of the window. Over 100 is sharper and costs frame rate, under it is the other way.", "r_renderScale"},
     {kGraphicsTab, kAniso, "Anisotropic Filtering", "Keeps the ground and walls sharp at a shallow angle.", "r_anisotropy"},
