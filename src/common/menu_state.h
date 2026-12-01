@@ -34,6 +34,7 @@ struct ModernPadLabel {
 // the Modern layout's button prompts are a PlayStation pad's: one is in use, or the console's playstation 1 (the
 // switch, not saved) asked for them (src/game/prompts.cpp)
 bool PlayStationPrompts();
+bool PadPromptsReady();    // the button pictures drawn are a controller's by now (src/game/prompts.cpp)
 extern std::atomic<bool> g_playstation_prompts;
 
 }  // namespace game

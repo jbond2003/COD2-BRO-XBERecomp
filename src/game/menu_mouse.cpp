@@ -2822,7 +2822,8 @@ X86_FUNC(sub_00321160) {
         kernel::G<float>(widget + 0x30) = own_y + kTitlePromptDrop;
     }
     // (on a controller the button's picture stands for its letter)
-    if (shown && shown == PressAToStart() && TitlePadPrompt(ctx, widget)) {
+    // (and until the renderer has the controller's pictures the prompt is left out: src/game/prompts.cpp)
+    if (shown && shown == PressAToStart() && (!game::PadPromptsReady() || TitlePadPrompt(ctx, widget))) {
         ctx.esp += 4;  // the draw's own ret, skipped with it
     } else {
         Foot foot = FootBegin(ctx, widget, 0x321160);

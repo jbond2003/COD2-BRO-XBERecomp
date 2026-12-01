@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -128,6 +129,7 @@ bool g_have_font = false;
 
 std::mutex g_lock;
 std::optional<Labels> g_labels;  // under g_lock
+std::chrono::steady_clock::time_point g_labels_at{};  // when g_labels last changed, under g_lock
 std::map<std::pair<const IconTexture*, int>, std::shared_ptr<const Picture>> g_cache;  // under g_lock
 
 // --- The pack ("KAPF"): its tables come before the first chunk at 0x8000. From 0x28 one 24-byte record a section:
@@ -712,9 +714,24 @@ void SetLabels(const std::optional<Labels>& labels) {
             LOGR("button prompts: %s", pad(labels) ? "controller" : "keyboard and mouse");
         g_labels = labels;
         g_cache.clear();
+        g_labels_at = std::chrono::steady_clock::now();
     }
     gpu::texture_override::Changed();
 }
+
+}  // namespace
+
+// The buttons' pictures are a controller's, and have been long enough for the renderer to have taken them: it draws
+// the new ones a few frames after the input in use changes. The title screen's "Press (A) to start" showed the Enter
+// key in place of the button for a moment (a player's report): it draws its button only once this holds.
+bool PadPromptsReady() {
+    constexpr auto kTaken = std::chrono::milliseconds(150);
+    std::lock_guard lock(g_lock);
+    if (g_labels && (*g_labels)[kA] != kControllerSet) return false;
+    return std::chrono::steady_clock::now() - g_labels_at >= kTaken;
+}
+
+namespace {
 
 // a key's name in the settings (mouse_keyboard.cpp) as a keycap shows it
 std::string CapLabel(const std::string& key) {
