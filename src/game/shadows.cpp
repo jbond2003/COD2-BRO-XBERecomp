@@ -62,7 +62,9 @@ constexpr float kLeastDrop = 0.6f;  // the sun is taken no lower than this (37 d
 struct {
     float sun[3] = {};  // the way its light travels (down: z below 0), 0 while none is known
     uint32_t grid = 0;  // the grid it was read from: another level's is another sun
-    float lean = 0;     // 0 straight down to 1 along the sun, eased
+    float lean = 0;     // 0 straight down (the game's own), 1 along the sun
+    float show = 0;     // how much of the sun's shadows is drawn, 0 to 1: they fade out before they go straight down
+    float lost = 0;     // seconds since the sun was last found where the player is
     float open = 1;     // 0 where no sun reaches the player (indoors) to 1 in it, eased
     std::chrono::steady_clock::time_point at;
     float height = 60;  // the eye over the ground, eased
@@ -169,12 +171,23 @@ void SunShadowCamera(X86Context& ctx, uint8_t*) {
     bool wanted = game::Opt().sun_shadows || game::Opt().water >= 2 || (game::Opt().sky && game::Opt().cloud_shadows);
     bool found = wanted && grid && FindSun(grid, &G<float>(kViewOrigin));
     bool lit = game::Opt().sun_shadows && found;
-    // Out of the sun (indoors, or the setting off) the shadows ease back to straight down, and out again in it.
+    // Out of the sun (indoors, or the setting off) the shadows go back to straight down, and out again in it.
     auto now = std::chrono::steady_clock::now();
     float passed = std::clamp(std::chrono::duration<float>(now - g_sun.at).count(), 0.0f, 0.1f);
     g_sun.at = now;
-    g_sun.lean += std::clamp((lit ? 1.0f : 0.0f) - g_sun.lean, -passed * 1.5f, passed * 1.5f);
-    if (g_sun.lean > 0.9999f) g_sun.lean = 1.0f;
+    // The shadows used to swing between the two over most of a second each time, and a doorway or an arch, where
+    // the level's light has no sun, set them swinging as the player walked through: his report, "the shadow position
+    // will reset itself". Now they stay along the sun until it has been lost for kStay seconds, then fade out before
+    // the picture goes straight down, and fade in along the sun again as soon as it is back.
+    constexpr float kStay = 1.5f, kFade = 4.0f;
+    g_sun.lost = lit ? 0.0f : std::min(g_sun.lost + passed, 60.0f);
+    bool along = lit || (game::Opt().sun_shadows && wanted && g_sun.sun[2] < 0 && g_sun.lean > 0 && g_sun.lost < kStay);
+    if (g_sun.lean > 0) {
+        g_sun.show = std::clamp(g_sun.show + (along ? passed : -passed) * kFade, 0.0f, 1.0f);
+        if (!along && g_sun.show <= 0) g_sun.lean = 0;
+    } else if (along) {
+        g_sun.lean = 1.0f, g_sun.show = 0;
+    }
     g_sun.open += std::clamp((found || !wanted ? 1.0f : 0.0f) - g_sun.open, -passed * 0.5f, passed * 0.5f);
     // How high the eye is over the ground (a soldier's 60 units, a tank's camera a few hundred, more over a slope):
     // a trace straight down from it, eased so that a wall's top passing under the eye does not make the shadows jump.
@@ -243,7 +256,7 @@ void SunShadowCamera(X86Context& ctx, uint8_t*) {
     // not move. With the picture's depth kept by the renderer, the camera is held where it is while the player stays
     // near (below), the level's part is drawn once for it and the renderer keeps that between frames. For that the
     // picture must not turn with the view: its up is level along the light instead.
-    bool keep = game::g_shadow_cache && lit && g_sun.lean >= 1.0f && g_read_set && g_read_frame + 1 == g_frame &&
+    bool keep = game::g_shadow_cache && g_sun.lean >= 1.0f && g_read_set && g_read_frame + 1 == g_frame &&
                 gpu::g_sun_depth_ok.load(std::memory_order_relaxed);
     // The game puts the camera, the picture's middle, ahead of the eye: kAhead of the width along its up and as far
     // back along its across, which is the way the player looks. The eye is then just inside the picture's corner.
@@ -455,7 +468,7 @@ void SunDepth(uint32_t projector) {
         g_sun_width = G<float>(kShadowWidth);
     }
     staged(g_sun_rows + 8, sun.from);
-    sun.gain = 1.0f / kSunWeight;
+    sun.gain = g_sun.show / kSunWeight;
     sun.shade = kSunShade;
     sun.bias = kSunBias * g_sun_p10;
     sun.slope = kSunSlope * g_sun_width * g_sun_p10;

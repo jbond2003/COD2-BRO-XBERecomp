@@ -20,6 +20,7 @@
 #include "kernel/kernel.h"
 
 #include "common/menu_state.h"
+#include "common/mouse_keyboard.h"
 
 namespace {
 
@@ -112,6 +113,16 @@ void ViewAngleStep(X86Context& ctx, uint8_t*) {
     X86HostFp host_fp;
     float steps = ctx.xmm[2].f[0];
     if (steps < 0.0f) ctx.xmm[2].f[0] = std::floor(steps);
+}
+
+// CG_CalcVehicleViewAngles goes on past its start while the player is in a vehicle (the handle at 0x9729B8 is one
+// of the table at 0x97A96C: slot in the low 12 bits, the slot's count above): the keys are told (src/common/
+// mouse_keyboard.cpp, two movement keys together)
+X86_EXTERN_FUNC(__imp__sub_002864A0);
+X86_FUNC(sub_002864A0) {
+    uint32_t handle = kernel::R32(0x9729B8), slot = handle & 0xFFF;
+    if (handle && slot < 0x540 && (handle >> 12) == kernel::R32(0x97A96C + slot * 8)) input::Driving();
+    __imp__sub_002864A0(ctx, base);
 }
 
 // A report from The Desert Fox at 144 frames a second (the engineers at the minefield): a tank went forward, jumped
