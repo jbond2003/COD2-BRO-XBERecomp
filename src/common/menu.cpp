@@ -264,7 +264,8 @@ std::string RowText(RowId id, int step, Settings& s) {
         case kGunFov:
         {
             uint32_t& fov = O().gun_fov;
-            if (step) fov = uint32_t(StepRange(int(fov), int(game::kMinFov), int(game::kMaxFov), 1, step));
+            fov = game::ClampGunFov(fov);  // (a value saved before the limit came down to 90)
+            if (step) fov = uint32_t(StepRange(int(fov), int(game::kMinFov), int(game::kMaxGunFov), 1, step));
             std::snprintf(text, sizeof(text), fov == game::kDefaultFov ? "%u (DEFAULT)" : "%u", fov);
         }
             break;
@@ -1180,7 +1181,7 @@ struct SliderRange {
 bool Slider(RowId id, SliderRange& r) {
     switch (id) {
         case kFov:
-        case kGunFov: r = {float(game::kMinFov), float(game::kMaxFov), 1}; return true;
+        case kGunFov: r = {float(game::kMinFov), float(game::kMaxGunFov), 1}; return true;
         case kBrightness: r = {50, 200, 1}; return true;
         case kRenderResolution: r = {20, 200, 1}; return true;
         case kHdrBlack: r = {0, float(app::kHdrBlackLevels), 1}; return true;
