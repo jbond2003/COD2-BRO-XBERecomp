@@ -42,6 +42,7 @@ constexpr float kHalfRadians = 3.14159265f / 360.0f;
 float F(uint32_t a) { return kernel::G<float>(a); }
 
 uint32_t g_set_frame = 0;
+float g_view_fov = 0.0f;   // the view's field of view as CG_GetViewFov last gave it (0: not yet)
 float g_aim_wider = 1.0f;  // how much wider than the game's own the view has been made while aiming (1: not)
 
 constexpr uint32_t kViewWeapon = 0x2BC750;  // the def of the weapon the view is of (the player's, a turret's)
@@ -121,7 +122,11 @@ X86_FUNC(sub_0027A7B0) {
     float wanted = F(kFovValue);
     bool scaled = game::Opt().ads_fov_scaled && wanted > 0 && wanted != kGameFov;
     g_aim_wider = 1.0f;
-    if (!scaled) return __imp__sub_0027A7B0(ctx, base);
+    if (!scaled) {
+        __imp__sub_0027A7B0(ctx, base);
+        g_view_fov = ctx.xmm[0].f[0];
+        return;
+    }
     kernel::G<float>(kFovValue) = kGameFov;
     __imp__sub_0027A7B0(ctx, base);
     kernel::G<float>(kFovValue) = wanted;
@@ -135,6 +140,7 @@ X86_FUNC(sub_0027A7B0) {
     else if (own == kGameFov) fov = wanted;
     else g_aim_wider = wider;
     ctx.xmm[0].f[0] = fov;
+    g_view_fov = fov;
 }
 
 // nglSetPerspective: the view of the scene being set up
@@ -157,8 +163,11 @@ void GunFov(X86Context& ctx, uint8_t*) {
     X86HostFp host_fp;
     float zoom = std::clamp(F(kZoom), 0.0f, 1.0f);
     float view = std::tan(F(kRefdefFovY) * kHalfRadians);
-    // from the hip the gun's own setting, whatever the view's; down the sights the view the game aims with
-    float hip = view / Widen(wanted) * Widen(gun), aimed = view / g_aim_wider;
+    // From the hip the gun's own setting, whatever the view's; down the sights the view the game aims with. The hip's
+    // is taken from the view as it is now, not as it is at rest: between an aim and rest the view is narrower than at
+    // rest, and by the resting view the gun was drawn too large for that moment (a player's report).
+    float now = g_view_fov > 1.0f && g_view_fov < 179.0f ? g_view_fov : wanted;
+    float hip = view / Widen(now) * Widen(gun), aimed = view / g_aim_wider;
     float fov_y = std::atan(hip * (1.0f - zoom) + aimed * zoom) / kHalfRadians;
     if (!std::isfinite(fov_y) || fov_y <= 0) return;
     std::memcpy(&ctx.ecx, &fov_y, 4);
