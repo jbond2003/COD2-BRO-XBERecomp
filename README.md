@@ -1,5 +1,7 @@
 # Call of Duty 2: Big Red One - XBE Recomp
 
+[![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/2062-call-of-duty-2-big-red-one/)
+
 An unofficial native PC port of the original Xbox version of Call of Duty 2: Big Red One, built with
 [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp).
 
