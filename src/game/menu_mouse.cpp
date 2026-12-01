@@ -1437,7 +1437,12 @@ void PauseBeforeDraw() {
     if (!menu || R32(menu) != kPauseVtable) return;
     // (the menu's first frame: the buttons' pictures get the menu's keys now, src/game/prompts.cpp)
     static uint32_t last = ~0u;
-    if (frame - last > 1) g_pause_opened = frame, game::MenuPromptsNow();
+    if (frame - last > 1) {
+        g_pause_opened = frame;
+        game::MenuPromptsNow();
+        static int said = 0;
+        if (said++ < 200) LOGR("pause menu opened");  // (with the pause button's lines: what opened it)
+    }
     last = done = frame;
     PauseMenu(menu);
     UpdatePcEntry(menu, g_exit);

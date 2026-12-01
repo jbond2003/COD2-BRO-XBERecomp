@@ -26,6 +26,7 @@
 #include "app/app.h"
 #include "common/menu.h"
 #include "common/options.h"
+#include "core/log.h"
 
 namespace input {
 
@@ -408,8 +409,22 @@ void Keyboard(Pad& p) {
             fixed_down = true;
         }
     }
-    if (NowMs() < g_resume_until) p.buttons |= 0x10;
+    bool resume_tap = NowMs() < g_resume_until;
+    uint16_t before_tap = p.buttons;
+    if (resume_tap) p.buttons |= 0x10;
     ApplyMenuTap(p);
+    // Each press of the pause button the keys make goes in the log with what made it (the first 200): a player saw
+    // the pause menu open on W and Space with one renderer, and nothing here says why.
+    {
+        static bool was = false;
+        static int said = 0;
+        bool now = (p.buttons & 0x10) != 0;
+        if (now && !was && said++ < 200)
+            LOGR("pause button from the keys: Escape %d (taken as %d), its key %d, resume tap %d, menu tap %d, in play %d",
+                 int(Down(VK_ESCAPE)), g_escape_from, int((before_tap & 0x10) != 0), int(resume_tap),
+                 int((p.buttons & 0x10) && !(before_tap & 0x10) && !resume_tap), int(play));
+        was = now;
+    }
     // the arrows, kFixed's first four, are the dpad's bits
     if (!play) {
         for (int i = 0; i < 4; i++) p.buttons |= uint16_t(Down(kFixed[i]) << i);

@@ -24,6 +24,7 @@
 #include "common/paper_page.h"
 #include "common/software_cursor.h"
 #include "core/input.h"
+#include "core/log.h"
 #include "gpu/backend.h"
 
 namespace game {
@@ -129,6 +130,13 @@ void Pad(int port, input::Pad& pad) {
     // the keys press the default layout's controls; in play they follow the layout picked in the game's options
     ModernPad(pad);
     AimTogglePad(pad);
+    {  // (each press of the controller's own pause button goes in the log, the first 200: see input::Keyboard)
+        static bool was = false;
+        static int said = 0;
+        bool now = (pad.buttons & 0x10) != 0;
+        if (now && !was && said++ < 200) LOGR("pause button from the controller");
+        was = now;
+    }
     input::Pad keys;
     input::Keyboard(keys);
     input::Pad out = keys;
