@@ -123,6 +123,13 @@ float RainNow() {
 
 // What kind of splash an effect of that name is (kLife's kinds): 0 none (the bow waves and drips that run on and on
 // are not), -1 a water effect this does not know.
+constexpr uint32_t kTracePoint = 0x286D00;   // CG_TracePoint: eax mask, ecx end; result, start, mins, maxs, skip
+constexpr uint32_t kClientNum = 0x9725CC;
+constexpr uint32_t kViewOrigin = 0x95E240;
+constexpr uint32_t kViewForward = 0x972BC0;
+constexpr uint32_t kWeaponDefs = 0x95F4D8;   // the loaded weapons' definitions, by index (the name at +8)
+constexpr uint32_t kWeaponInHand = 0x9725D0;
+
 int SplashKind(const char* name) {
     auto has = [name](const char* part) { return std::strstr(name, part) != nullptr; };
     if (!has("water")) return 0;
@@ -324,10 +331,66 @@ void AddSplash(const float* at, int kind) {
         float spent = s.kind ? float(seconds - s.born) / kLife[s.kind] + (s.kind <= 3 ? 0.5f : 0.0f) : 2.0f;
         if (spent > most) most = spent, slot = i;
     }
+    // a round's own splash where one was put a moment ago (ShotAtWater's, then the game's for the same round) is one
+    if (kind <= 3) {
+        for (const Splash& o : g_splashes) {
+            float dx = o.at[0] - at[0], dy = o.at[1] - at[1];
+            if (o.kind && o.kind <= 3 && seconds - o.born < 0.3 && dx * dx + dy * dy < 50.0f * 50.0f) return;
+        }
+    }
     Splash& s = g_splashes[slot];
     for (int k = 0; k < 3; k++) s.at[k] = at[k];
     s.kind = kind;
     s.born = seconds;
+}
+
+// How far along the line from one place to another the game's own trace stops (CG_TracePoint), 1 when at nothing
+float TraceTo(X86Context& ctx, const float* from, const float* to, uint32_t mask) {
+    using namespace kernel;
+    X86Context kept = ctx;
+    uint32_t top = R32(ctx.esp);
+    ctx.esp -= 0x80;  // start, end, a point for mins and maxs, the result (0x40)
+    uint32_t start = ctx.esp, end = ctx.esp + 0x10, zero = ctx.esp + 0x20, result = ctx.esp + 0x30;
+    for (uint32_t i = 0; i < 3; i++) G<float>(start + i * 4) = from[i], G<float>(end + i * 4) = to[i], W32(zero + i * 4, 0);
+    W32(result + 0x20, 0x3F800000);
+    ctx.eax = mask, ctx.ecx = end;
+    CallGuest(ctx, kTracePoint, {result, start, zero, zero, R32(kClientNum)});
+    float part = G<float>(result + 0x20);
+    ctx = kept;
+    W32(ctx.esp, top);
+    return part >= 0.0f && part <= 1.0f ? part : 1.0f;
+}
+
+// The player has fired (the flash at the muzzle was just made, at this place). The game makes no splash for a round
+// of a mounted gun into the sea (the boat's .50 at Gela: no effect at all), so the new water had nothing to answer.
+// The round is followed along the view: where it meets the water (the level's water volume answers a trace of
+// contents 0x800 and 0x20) before anything solid, a round's splash is put.
+void ShotAtWater(X86Context& ctx, const float* flash) {
+    using namespace kernel;
+    constexpr float kNear = 200.0f;    // a flash this near the eye is the player's own gun's
+    constexpr float kReach = 6000.0f;  // how far a round is followed
+    X86HostFp host_fp;
+    float eye[3], to[3], way[3], far2 = 0, length = 0;
+    for (uint32_t i = 0; i < 3; i++) {
+        eye[i] = G<float>(kViewOrigin + i * 4);
+        way[i] = G<float>(kViewForward + i * 4);
+        far2 += (flash[i] - eye[i]) * (flash[i] - eye[i]);
+        length += way[i] * way[i];
+    }
+    if (!(far2 < kNear * kNear) || !(length > 0.9f && length < 1.1f)) return;
+    for (int i = 0; i < 3; i++) to[i] = eye[i] + way[i] * kReach;
+    float wet = TraceTo(ctx, eye, to, 0x820);
+    if (!(wet > 0.0f && wet < 1.0f)) return;
+    float solid = TraceTo(ctx, eye, to, 0x11);
+    if (solid < wet) return;
+    float at[3];
+    for (int i = 0; i < 3; i++) at[i] = eye[i] + way[i] * kReach * wet;
+    // a machine gun's round (and a mounted gun's, with no gun in hand) throws up more than a rifle's
+    uint32_t defs = R32(kWeaponDefs), def = defs ? R32(defs + R32(kWeaponInHand) * 4) : 0, name = def ? R32(def + 8) : 0;
+    const char* gun = name ? static_cast<const char*>(HostPtr(name)) : "";
+    bool heavy = !*gun || !std::strncmp(gun, "none", 4) || !std::strncmp(gun, "mg", 2) || std::strstr(gun, "cal") ||
+                 std::strstr(gun, "lmg") || !std::strncmp(gun, "bar", 3);
+    AddSplash(at, heavy ? 2 : 1);
 }
 
 }  // namespace
@@ -390,6 +453,10 @@ void WaterSplash(X86Context& ctx, uint8_t*) {
         return;
     }
     if (game::Opt().water < 2) return;
+    if (!std::strncmp(name, "mf_", 3)) {
+        game::ShotAtWater(ctx, &G<float>(matrix + 0x30));
+        return;
+    }
     int kind = game::SplashKind(name);
     if (kind < 0) {
         // told once each, so that a log names the splashes this does not know yet
