@@ -405,6 +405,10 @@ void SkyClouds(uint32_t mesh) {
         }
     }
     // its scene is this one: what the camera shows of it is known once the scene is drawn (SkyScene)
+    // (the log says each time the setting turns it on or off in a mission)
+    static int said = -1;
+    int on = g_known.ok && Opt().sky ? 1 : 0;
+    if (on != said) said = on, LOGR(on ? "sky: the new sky is drawn" : "sky: the game's own sky is drawn");
     g_scene = g_known.ok && Opt().sky ? R32(kScene) : 0;
 }
 
