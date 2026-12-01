@@ -65,8 +65,8 @@ constexpr uint32_t kMostParts = 32, kMostVertices = 4096;
 // The shadows are small for clouds and dark, with a clear edge: at a cloud's own size (a few thousand units) one
 // shadow covered all that is in view, and soft at 30% they could not be told from no shadows at all (his word on the
 // first preview). Patches of sun and shade a few steps across can be seen moving.
-constexpr float kShadowSize = 500.0f;    // about the width of a patch of shade (the game's units are about an inch)
-constexpr float kShadowSoft = 0.10f;     // how wide its edge is, in the cloud's thickness
+constexpr float kShadowSize = 160.0f;    // about the width of a patch of shade (the game's units are about an inch)
+constexpr float kShadowSoft = 0.36f;     // how far a patch fades from its edge to its dark middle, in the cloud's thickness
 constexpr float kShadowDrift = 10.0f;    // the shadows' sheets drifted for each of the sky's: about 2 feet to 8 a second
 constexpr float kCloudsMost = 0.45f;     // how much a cloud's shadow darkens the ground in the open
 constexpr float kTintMost = 0.6f;        // how much of the sky's colour a full shade takes
