@@ -2,6 +2,7 @@
   "$schema": "https://recomp.fyi/schema/v1.json",
   "game": "Call of Duty 2: Big Red One",
   "wikidata": "Q784143",
+  "original": { "region": "World", "revision": "1", "serial": "AV-081" },
   "system": "Xbox",
   "type": "recomp",
   "project": "Call of Duty 2: Big Red One - XBE Recomp",
