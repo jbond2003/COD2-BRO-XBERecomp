@@ -251,6 +251,10 @@ void Save(void* table) {
 
 // after the settings load, before the window and boot
 void Init() {
+    // This version runs on DirectX 12 alone: whatever an earlier build's Graphics API row left in the settings, and
+    // no other renderer in its place if it cannot start.
+    gpu::g_d3d12_only = true;
+    app::Get().renderer = app::Renderer::D3D12;
     input::LoadBindings();
     InitPrompts();
     InitReflections();

@@ -1055,15 +1055,15 @@ struct TabRow {
 };
 // the HDR row's note on a display that has no HDR to show
 constexpr char kHdrOffNote[] = "HDR is off for this display. Turn it on in Windows under Settings, System, Display.";
-// the Graphics API row: what the other two renderers leave out is said here until they have it
-constexpr char kRendererNote[] = "The renderer the game runs on.";
+// (The Graphics API row, kRenderer, is not offered in this version: it runs on DirectX 12 alone, game_info.cpp.
+// Its line was {kDisplayTab, kRenderer, "Graphics API", "The renderer the game runs on.", "r_renderer"} after Max
+// Frame Rate.)
 constexpr TabRow kTabRows[] = {
     {kDisplayTab, kSection, "Screen", "", ""},
     {kDisplayTab, kDisplayMode, "Display Mode", "Fullscreen, borderless window or windowed.", ""},
     {kDisplayTab, kResolution, "Resolution", "The size of the screen or window.", ""},
     {kDisplayTab, kVsync, "VSync", "Syncs frames to the monitor. Stops tearing, adds a little input delay.", "r_swapInterval"},
     {kDisplayTab, kMaxFps, "Max Frame Rate", "Caps the frame rate.", "com_maxfps"},
-    {kDisplayTab, kRenderer, "Graphics API", kRendererNote, "r_renderer"},
     {kDisplayTab, kSection, "Picture", "", ""},
     {kDisplayTab, kFov, "Field of View", "How wide your view is.", "cg_fov"},
     {kDisplayTab, kGunFov, "View Model Field of View", "How wide the gun in your hands is drawn. Higher makes it smaller and further away.", "cg_viewModelFov"},

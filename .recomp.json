@@ -9,12 +9,11 @@
   "status": "released",
   "targets": ["Windows"],
   "toolchain": "Xboxxberecomp",
-  "approach": "Static recompilation of the original Xbox game with Xbox XBE Recomp, with Direct3D 12, Direct3D 11 and Vulkan renderers",
+  "approach": "Static recompilation of the original Xbox game with Xbox XBE Recomp, with a Direct3D 12 renderer",
   "maintainers": [{ "name": "jbond2003", "link": "https://github.com/jbond2003" }],
   "links": [{ "label": "Releases", "url": "https://github.com/jbond2003/COD2-BRO-XBERecomp/releases" }],
   "help": [
     "Testing on Nvidia and Intel graphics cards",
-    "Testing the Vulkan and Direct3D 11 renderers",
     "Testing on HDR displays",
     "Testing ultrawide monitors"
   ],
