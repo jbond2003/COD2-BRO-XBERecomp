@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <unordered_set>
 #include <cstring>
 #include <filesystem>
 #include <mutex>
@@ -37,7 +38,6 @@
 #include "app/app.h"
 #include "common/menu.h"
 #include "common/menu_pointer.h"
-#include "common/cheats.h"
 #include "common/menu_state.h"
 #include "common/mouse_keyboard.h"
 #include "common/options.h"
@@ -2577,10 +2577,28 @@ bool TitlePadPrompt(X86Context& ctx, uint32_t widget) {
 }
 
 // Hide the HUD (the Gameplay menu): in a level with no menu up, the HUD's pictures and texts are not drawn. (The
-// crosshair is left out in src/game/pc_settings.cpp; a mission's title card and the subtitles stay.)
-bool HudHidden() {
-    return game::Opt().hide_hud && !R32(kFrontEnd) && R32(kInGame) && Frame() - g_pointer_frame > 2 &&
-           !(g_dialog_shown && Frame() - g_dialog_frame <= 2);
+// crosshair is left out in src/game/pc_settings.cpp; a mission's title card and the subtitles stay.) The widgets
+// hidden in play are remembered and stay hidden while a menu is up: the game draws the HUD for a moment more as the
+// pause menu opens, and it was seen for a split second. And a menu's own widgets are drawn from its first frame: by
+// the pointer's frame alone the pause menu's black bands were missing in its first frame, a flash in a cutscene.
+constexpr uint32_t kHudVtable = 0x8295A0;  // the in game manager's screen in play: the HUD
+bool HudHidden(uint32_t widget) {
+    static std::unordered_set<uint32_t> hud;
+    static uint32_t manager = 0;
+    uint32_t now = R32(kInGame);
+    if (!game::Opt().hide_hud || R32(kFrontEnd) || !now || now != manager) {
+        hud.clear();
+        manager = now;
+        if (!game::Opt().hide_hud || R32(kFrontEnd) || !now) return false;
+    }
+    uint32_t screen = ActiveScreen(kInGame);
+    if (!screen) hud.clear();  // between screens (a level loading): the next level's HUD is another
+    bool play = Frame() - g_pointer_frame > 2 && !(g_dialog_shown && Frame() - g_dialog_frame <= 2);
+    if (play && screen && R32(screen) == kHudVtable) {
+        if (hud.size() < 4096) hud.insert(widget);
+        return true;
+    }
+    return hud.count(widget) != 0;
 }
 
 // On a picture of another shape than 16:9 the HUD's things keep their distance from its sides (src/game/ultrawide.cpp):
@@ -2667,37 +2685,12 @@ void BarToTheBottom(uint32_t widget) {
 
 // a picture widget drawn (0x316DD0, vtable slot +0x44, ecx the widget): the sliders of the lines PC Options puts aside
 // are not
-// The pause menu's two black bands, over the picture's rows 0 to 65 and 412 to 480 (a picture widget each, across the
-// whole frame). They are left out, so pausing keeps the whole picture behind the menu (a player's ask), but in a
-// cutscene: the pause hides the cutscene's own bars, which lie where these do (src/game/bodies.cpp), and without
-// either the picture would grow as the menu opens.
-bool PauseBand(uint32_t widget) {
-    uint32_t menu = ActiveScreen(kInGame);
-    if (!menu || R32(menu) != kPauseVtable || game::cheats::CutsceneBarsUp()) return false;
-    uint32_t pictures = R32(widget + 0x20), count = R32(widget + 0x28);
-    if (!pictures || !count || count > 8) return false;
-    for (uint32_t p = 0; p < count; p++) {
-        uint32_t corners = R32(pictures + p * 4) + 0x40;
-        if (corners == 0x40) return false;
-        float left = 1e9f, right = -1e9f, top = 1e9f, bottom = -1e9f;
-        for (uint32_t c = 0; c < 4; c++) {
-            float x = RF(corners + c * 0x14), y = RF(corners + c * 0x14 + 4);
-            if (!std::isfinite(x) || !std::isfinite(y)) return false;
-            left = std::min(left, x), right = std::max(right, x), top = std::min(top, y), bottom = std::max(bottom, y);
-        }
-        bool band = left < 4.0f && right > 636.0f &&
-                    ((top < 2.0f && bottom > 55.0f && bottom < 75.0f) || (bottom > 476.0f && top > 400.0f && top < 420.0f));
-        if (!band) return false;
-    }
-    return true;
-}
-
 X86_FUNC(sub_00316DD0) {
     BarToTheBottom(ctx.ecx);
     PcScreenTakeBeforeDraw(ctx);
     PauseBeforeDraw();
     PcScreenDrawMarks(ctx, ctx.ecx);
-    if (PcScreenHidesPicture(ctx.ecx) || HudHidden() || PauseBand(ctx.ecx)) {
+    if (PcScreenHidesPicture(ctx.ecx) || HudHidden(ctx.ecx)) {
         ctx.esp += 4;  // its ret, skipped with it
         return;
     }
@@ -2815,7 +2808,7 @@ X86_FUNC(sub_00321160) {
     bool live_corner = button && SameText(button, "ybutton") && RF(widget + 0x30) < 80;
     // (nor "Press START" on the title screen's picture: the splash)
     bool press_start = drawn_text && TitleWanted() && SameText(drawn_text, "Press START");
-    if (live_corner || press_start || (drawn_text && XboxLiveText(drawn_text)) || HudHidden()) {
+    if (live_corner || press_start || (drawn_text && XboxLiveText(drawn_text)) || HudHidden(widget)) {
         ctx.esp += 4;  // the draw's own ret, skipped with it
         return;
     }

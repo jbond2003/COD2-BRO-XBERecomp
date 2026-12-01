@@ -260,16 +260,6 @@ void BodyFreed(X86Context& ctx, uint8_t*) {
 void CutsceneBarTop(X86Context& ctx, uint8_t*) { Place(ctx, g_top); }
 void CutsceneBarBottom(X86Context& ctx, uint8_t*) { Place(ctx, g_bottom); }
 
-// A cutscene's bars are there, and shown: the picture is letterboxed now (the elements a cutscene placed stay held
-// after it) and the level scripts' object still holds them.
-bool game::cheats::CutsceneBarsUp() {
-    uint32_t level = R32(kLevel);
-    if (!level || !game::Opt().cutscene_bars || !game::LetterboxOn()) return false;
-    for (const Bar* bar : {&g_top, &g_bottom})
-        if (bar->element == kNoElement || R32(level + bar->field) != bar->element) return false;
-    return true;
-}
-
 void game::cheats::CutsceneBars(X86Context& ctx) {
     uint32_t level = R32(kLevel);
     bool show = game::Opt().cutscene_bars;

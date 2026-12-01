@@ -518,15 +518,6 @@ void Heard(std::string text) {
 
 }  // namespace
 
-// A cutscene has the picture letterboxed: the level scripts' variable letterbox_enabled, set by their
-// BroScr_LetterboxFade (src/game/bodies.cpp) and cleared as the cutscene ends. The variable is made by the first
-// cutscene of a mission.
-bool LetterboxOn() {
-    static uint32_t var = 0;
-    if (!var || Lower(Text(R32(var))) != "letterbox_enabled") var = FindVariable("letterbox_enabled");
-    return var && kernel::R32(var + 0x20) != 0;
-}
-
 // each client frame (RunCommands, src/game/pad_layout.cpp)
 void RunConsole(X86Context& ctx) {
     // a profile is signed in: the profile in use (the block at 0x8DCE30, its name first) has a name. It has none from
