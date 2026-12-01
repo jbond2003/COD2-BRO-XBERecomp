@@ -130,6 +130,9 @@ bool g_have_font = false;
 std::mutex g_lock;
 std::optional<Labels> g_labels;  // under g_lock
 std::chrono::steady_clock::time_point g_labels_at{};  // when g_labels last changed, under g_lock
+constexpr uint32_t kEngineFrame = 0x9028E0;
+std::atomic<uint32_t> g_labels_frame{0};  // the engine's frame in which g_labels last changed
+std::atomic<uint32_t> g_menu_frame{~0u};  // ... in which a menu in a level was last seen opening (MenuPromptsNow)
 std::map<std::pair<const IconTexture*, int>, std::shared_ptr<const Picture>> g_cache;  // under g_lock
 
 // --- The pack ("KAPF"): its tables come before the first chunk at 0x8000. From 0x28 one 24-byte record a section:
@@ -715,6 +718,7 @@ void SetLabels(const std::optional<Labels>& labels) {
         g_labels = labels;
         g_cache.clear();
         g_labels_at = std::chrono::steady_clock::now();
+        g_labels_frame.store(kernel::R32(kEngineFrame), std::memory_order_relaxed);
     }
     gpu::texture_override::Changed();
 }
@@ -807,7 +811,8 @@ void Update() {
     // (A menu in a level, the pause menu, counts from its first frame: play is only known to have ended a quarter of
     // a second after the mouse was last taken, and until then the menu's prompts were drawn with play's keys, then
     // changed size as the menu's took their place: a player's report, on Escape tapped quickly.)
-    bool menu = !input::Playing() || game::MenuHasPointer();
+    bool menu = !input::Playing() || game::MenuHasPointer() ||
+                kernel::R32(kEngineFrame) - g_menu_frame.load(std::memory_order_relaxed) <= 2;
     if (menu) {
         labels[kDpadUp] = "@up";
         labels[kDpadDown] = "@down";
@@ -967,5 +972,16 @@ bool MenuButtonPixels(int button, int set, std::vector<uint8_t>& rgba, uint32_t&
 
 // each client frame, in menus and in play
 void UpdatePrompts() { Update(); }
+
+// The pause menu's first frame is about to be drawn (src/game/menu_mouse.cpp): the menu's keys take play's place on
+// the buttons' pictures now, a frame before the client frame would see the menu.
+void MenuPromptsNow() {
+    g_menu_frame.store(kernel::R32(kEngineFrame), std::memory_order_relaxed);
+    Update();
+}
+
+// The pictures were changed in an earlier frame than this one: the renderer has taken them (it looks for new ones
+// between frames). In the frame of a change it still draws the old ones.
+bool PromptLabelsSettled() { return kernel::R32(kEngineFrame) != g_labels_frame.load(std::memory_order_relaxed); }
 
 }  // namespace game

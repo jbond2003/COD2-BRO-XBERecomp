@@ -35,6 +35,8 @@ struct ModernPadLabel {
 // switch, not saved) asked for them (src/game/prompts.cpp)
 bool PlayStationPrompts();
 bool PadPromptsReady();    // the button pictures drawn are a controller's by now (src/game/prompts.cpp)
+void MenuPromptsNow();       // a menu in a level opens this frame: its keys on the buttons at once (src/game/prompts.cpp)
+bool PromptLabelsSettled();  // the buttons' pictures did not change in this frame: the renderer draws the current ones
 extern std::atomic<bool> g_playstation_prompts;
 
 }  // namespace game

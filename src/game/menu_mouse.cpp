@@ -1428,13 +1428,17 @@ void PcScreenTakeBeforeDraw(X86Context& ctx) {
 // A widget is about to be drawn and the pause menu is up: its lines are named, sized and placed, and Exit to Desktop
 // is under them, before the first of them is drawn. Left to the frame's poll, the menu's first frame of a level was
 // drawn as the game has it (other names, larger, no sixth line) and the lines were seen to shift as it opened.
+uint32_t g_pause_opened = ~0u;  // the frame the pause menu was last first drawn in
 void PauseBeforeDraw() {
     static uint32_t done = ~0u;
     uint32_t frame = Frame();
     if (done == frame) return;
     uint32_t menu = ActiveScreen(kInGame);
     if (!menu || R32(menu) != kPauseVtable) return;
-    done = frame;
+    // (the menu's first frame: the buttons' pictures get the menu's keys now, src/game/prompts.cpp)
+    static uint32_t last = ~0u;
+    if (frame - last > 1) g_pause_opened = frame, game::MenuPromptsNow();
+    last = done = frame;
     PauseMenu(menu);
     UpdatePcEntry(menu, g_exit);
 }
@@ -2740,6 +2744,16 @@ X86_FUNC(sub_0030F900) {
         if (live_corner) g_live_frame = Frame();
         ctx.esp += 4;  // the draw's own ret, skipped with it
         return;
+    }
+    // The pause menu's prompts in its first frames, while the buttons' pictures still are play's keys (the renderer
+    // takes the menu's between frames): left out until they are the menu's. They were drawn with play's keys for a
+    // frame or two and changed size, seen when Escape was tapped quickly (a player's report and clip).
+    if (R32(prompt) == 0x82A450) {
+        PauseBeforeDraw();
+        if (Frame() - g_pause_opened < 3 && !game::PromptLabelsSettled()) {
+            ctx.esp += 4;  // the draw's own ret, skipped with it
+            return;
+        }
     }
     if (R32(prompt) == 0x82A450) {
         std::lock_guard lock(g_drawn_lock);
