@@ -476,9 +476,13 @@ Pointer TakePointer() {
     // a move is the mouse's own, in the window's pixels: where the pointer lies on the game's 640 x 480 screen also
     // changes when the picture's fit does (a mission's start screen after the menus), which is nobody's move and
     // must not make the mouse the input in use ("Click to start the game" for a player on a controller)
-    static float last_px = -1, last_py = -1;
-    bool moved = std::abs(p.x - last_px) > 0.5f || std::abs(p.y - last_py) > 0.5f;
-    last_px = p.x, last_py = p.y;
+    // Nor is the first place it is seen at a move, or its place in a window that has just changed its size (the
+    // window going borderless as the game starts): the title screen said Enter for a moment to a player on a
+    // controller, until the controller was next read as pushed.
+    static float last_px = -1, last_py = -1, last_w = -1, last_h = -1;
+    bool known = last_px >= 0 && p.width == last_w && p.height == last_h;
+    bool moved = known && (std::abs(p.x - last_px) > 0.5f || std::abs(p.y - last_py) > 0.5f);
+    last_px = p.x, last_py = p.y, last_w = p.width, last_h = p.height;
     float x, y;
     app::FrameView view;
     if (app::FrameBandView(p.width, p.height, view)) {
