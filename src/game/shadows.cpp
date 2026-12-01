@@ -32,6 +32,7 @@ void RigidShadowMatrix(X86Context& ctx, uint8_t*) {
 // the shadows ease back to straight down. Graphics, Sun Shadows: off unless chosen, on in the Remastered preset.
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <unordered_map>
@@ -64,7 +65,7 @@ struct {
     uint32_t grid = 0;  // the grid it was read from: another level's is another sun
     float lean = 0;     // 0 straight down (the game's own), 1 along the sun
     float show = 0;     // how much of the sun's shadows is drawn, 0 to 1: they fade out before they go straight down
-    float lost = 0;     // seconds since the sun was last found where the player is
+    bool fresh = true;  // a mission may have begun: the next cell with a sun says which sun it is
     float open = 1;     // 0 where no sun reaches the player (indoors) to 1 in it, eased
     std::chrono::steady_clock::time_point at;
     float height = 60;  // the eye over the ground, eased
@@ -111,7 +112,42 @@ float Farther() {
     return d == 1 ? 3.0f : d >= 2 ? 6.0f : 1.0f;
 }
 
-// the directional light with the most weight in the sample nearest the point; false where none reaches
+// A cell's sun: of the directional lights in its light grid the one with the most weight over the whole of it; false
+// where it has none. (It used to be the heaviest one in the sample at the player, found again every frame.)
+bool CellSun(uint32_t grid, float* sun) {
+    uint32_t lights = R32(grid), samples = R32(grid + 8), refs = R32(grid + 0x10), areas = R32(grid + 0x18);
+    uint32_t count = R32(grid + 0x1C);
+    if (!lights || !samples || !refs || !areas || count > 4096) return false;
+    std::unordered_map<uint32_t, uint64_t> total;
+    uint64_t seen = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t a = areas + i * 0x20;
+        uint32_t w = G<uint16_t>(a + 0x14), h = G<uint16_t>(a + 0x16), first_sample = R32(a + 0x18);
+        if (!(G<float>(a + 0xC) > 0) || !(G<float>(a + 0x10) > 0) || !w || !h) continue;
+        if ((seen += uint64_t(w) * h) > (16u << 20)) break;  // (no level's grid is near this)
+        for (uint32_t j = 0; j < w * h; j++) {
+            uint32_t sample = R32(samples + (first_sample + j) * 4);
+            uint32_t n = (sample >> 15) & 3, first = sample >> 17;
+            for (uint32_t r = 0; r < n; r++) {
+                uint32_t index = G<uint16_t>(refs + (first + r) * 4), light = lights + index * 0x1C;
+                if (G<float>(light + 0xC) != 0 || !(G<float>(light + 8) < 0)) continue;
+                total[index] += G<uint16_t>(refs + (first + r) * 4 + 2);
+            }
+        }
+    }
+    uint64_t best = 0;
+    for (const auto& [index, weight] : total) {
+        uint32_t light = lights + index * 0x1C;
+        float x = G<float>(light), y = G<float>(light + 4), z = G<float>(light + 8);
+        float len = std::sqrt(x * x + y * y + z * z);
+        if (weight <= best || !(len > 0.001f)) continue;
+        best = weight;
+        sun[0] = x / len, sun[1] = y / len, sun[2] = z / len;
+    }
+    return best != 0;
+}
+
+// whether a directional light reaches the sample nearest the point: the player stands in the level's sunlight
 bool FindSun(uint32_t grid, const float* at) {
     uint32_t lights = R32(grid), samples = R32(grid + 8), refs = R32(grid + 0x10), areas = R32(grid + 0x18);
     uint32_t count = R32(grid + 0x1C);
@@ -124,18 +160,11 @@ bool FindSun(uint32_t grid, const float* at) {
         float fx = (at[0] - G<float>(a)) / sx, fy = (at[1] - G<float>(a + 4)) / sy;
         if (fx < 0 || fy < 0 || fx > float(w - 1) || fy > float(h - 1)) continue;
         uint32_t sample = R32(samples + (R32(a + 0x18) + uint32_t(fy + 0.5f) * w + uint32_t(fx + 0.5f)) * 4);
-        uint32_t n = (sample >> 15) & 3, first = sample >> 17, best = 0;
+        uint32_t n = (sample >> 15) & 3, first = sample >> 17;
         for (uint32_t r = 0; r < n; r++) {
             uint32_t light = lights + G<uint16_t>(refs + (first + r) * 4) * 0x1C;
-            uint32_t weight = G<uint16_t>(refs + (first + r) * 4 + 2);
-            if (G<float>(light + 0xC) != 0 || weight <= best) continue;
-            float x = G<float>(light), y = G<float>(light + 4), z = G<float>(light + 8);
-            float len = std::sqrt(x * x + y * y + z * z);
-            if (!(len > 0.001f) || !(z < 0)) continue;
-            best = weight;
-            g_sun.sun[0] = x / len, g_sun.sun[1] = y / len, g_sun.sun[2] = z / len;
+            if (G<float>(light + 0xC) == 0 && G<float>(light + 8) < 0 && G<uint16_t>(refs + (first + r) * 4 + 2)) return true;
         }
-        if (best) return true;
     }
     return false;
 }
@@ -155,7 +184,35 @@ void SunShadowCamera(X86Context& ctx, uint8_t*) {
         ctx = kept;
         W32(ctx.esp, top);
     }
-    if (grid != g_sun.grid) g_sun = {}, g_sun.grid = grid, g_held.set = false;
+    // The mission's sun. R_GetCellLighting gives the light grid of the CELL the eye is in, and every cell of a level
+    // has its own: all that is known of the sun used to be dropped whenever that pointer changed, so the shadows went
+    // straight down and came back each time the player crossed from one cell into the next (his "when leaving or
+    // entering an area the shadow position will reset itself", and "the shadow reset still happens"). Now the first
+    // cell with a sun gives the mission's, and it is kept through every cell after. Another mission is told by the
+    // seconds without a frame of the world before it; a pause is such a gap too, and changes nothing where the cell
+    // has the sun already known.
+    auto now = std::chrono::steady_clock::now();
+    {
+        static std::unordered_map<uint32_t, std::array<float, 4>> cells;  // by grid: its sun, [3] 1 if it has one
+        constexpr float kGap = 3.0f;
+        if (std::chrono::duration<float>(now - g_sun.at).count() > kGap) g_sun.fresh = true, cells.clear();
+        if (grid && grid != g_sun.grid) {
+            auto [it, made] = cells.try_emplace(grid);
+            if (made) it->second[3] = CellSun(grid, it->second.data()) ? 1.0f : 0.0f;
+            const float* c = it->second.data();
+            if (c[3] > 0) {
+                float same = c[0] * g_sun.sun[0] + c[1] * g_sun.sun[1] + c[2] * g_sun.sun[2];
+                if (!(g_sun.sun[2] < 0) || (g_sun.fresh && same < 0.9998f)) {
+                    for (int k = 0; k < 3; k++) g_sun.sun[k] = c[k];
+                    g_sun.lean = g_sun.show = 0;
+                    g_held.set = false;
+                    LOGR("shadows: the mission's sun is at %.2f %.2f %.2f", -c[0], -c[1], -c[2]);
+                }
+                g_sun.fresh = false;
+            }
+        }
+        g_sun.grid = grid;
+    }
     g_keep = gpu::kSunWhole;
     // the width for the frames to come (this one has used it already), and the game's own depth unless leaning
     float used = G<float>(kShadowWidth);  // what this frame's camera was placed by
@@ -169,19 +226,15 @@ void SunShadowCamera(X86Context& ctx, uint8_t*) {
     // (new water wants the sun too, for its glint: SunForWater)
     // (and so do the clouds' shadows, to be fainter indoors: SunOnPlayer)
     bool wanted = game::Opt().sun_shadows || game::Opt().water >= 2 || (game::Opt().sky && game::Opt().cloud_shadows);
-    bool found = wanted && grid && FindSun(grid, &G<float>(kViewOrigin));
-    bool lit = game::Opt().sun_shadows && found;
-    // Out of the sun (indoors, or the setting off) the shadows go back to straight down, and out again in it.
-    auto now = std::chrono::steady_clock::now();
+    bool known = g_sun.sun[2] < 0;
+    bool found = wanted && grid && known && FindSun(grid, &G<float>(kViewOrigin));
     float passed = std::clamp(std::chrono::duration<float>(now - g_sun.at).count(), 0.0f, 0.1f);
     g_sun.at = now;
-    // The shadows used to swing between the two over most of a second each time, and a doorway or an arch, where
-    // the level's light has no sun, set them swinging as the player walked through: his report, "the shadow position
-    // will reset itself". Now they stay along the sun until it has been lost for kStay seconds, then fade out before
-    // the picture goes straight down, and fade in along the sun again as soon as it is back.
-    constexpr float kStay = 1.5f, kFade = 4.0f;
-    g_sun.lost = lit ? 0.0f : std::min(g_sun.lost + passed, 60.0f);
-    bool along = lit || (game::Opt().sun_shadows && wanted && g_sun.sun[2] < 0 && g_sun.lean > 0 && g_sun.lost < kStay);
+    // The shadows stay along the mission's sun wherever the player is, indoors and in a hill's shade too: going
+    // straight down where the level's light has no sun, and back, was each time a change he saw ("the shadow reset
+    // still happens"). Only the setting turns them, with a short fade.
+    constexpr float kFade = 4.0f;
+    bool along = game::Opt().sun_shadows && known;
     if (g_sun.lean > 0) {
         g_sun.show = std::clamp(g_sun.show + (along ? passed : -passed) * kFade, 0.0f, 1.0f);
         if (!along && g_sun.show <= 0) g_sun.lean = 0;
