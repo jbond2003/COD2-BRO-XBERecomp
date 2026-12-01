@@ -20,6 +20,12 @@
 // The renderer knows the parts by their pictures (gpu::texture_override's marker, asked on the render thread): each
 // picture's texels are hashed here, from the game's memory, when a mission's sky is first seen.
 //
+// The renderer also lays the clouds' shadows on the world (Graphics, Cloud Shadows; d3d::CloudShade, sent from the
+// ambient occlusion's place in the frame: after a scene's solid things, before the see-through ones): the sky's
+// first sheet of cloud laid over the ground, kShadowSize a cloud, drifting the way the sky's clouds do. In that same
+// draw shade takes a little of the sky's colour: the clouds' shade and the ambient occlusion's. The gun's scene gets
+// the shade of the place the player stands at.
+//
 // A mesh: +8 how many parts, +0xC their table (8 bytes a part, the part at +4). A part: +4 its material, +0x10 the
 // centre of the sphere round it, +0x40 how many vertices, +0x44 the vertices (24 bytes: the place, the picture's
 // coordinates, the colour as B G R A). A material: +0x18 the picture's name (a hash, then the text), +0x1C the
@@ -47,6 +53,8 @@
 
 namespace game {
 
+float SunOnPlayer();  // shadows.cpp: 0 where the level's sun does not reach the player to 1 in it
+
 namespace {
 
 using kernel::G;
@@ -54,6 +62,10 @@ using kernel::R32;
 
 constexpr uint32_t kWorld = 0x95E608, kWorldSky = 0x108, kScene = 0x90259C;
 constexpr uint32_t kMostParts = 32, kMostVertices = 4096;
+constexpr float kShadowSize = 2000.0f;   // about the width of a cloud's shadow (the game's units are about an inch)
+constexpr float kShadowDrift = 3.0f;     // the shadows' sheets drifted for each of the sky's: about 2 feet to 10 a second
+constexpr float kCloudsMost = 0.3f;      // how much a cloud's shadow darkens the ground in the open
+constexpr float kTintMost = 0.6f;        // how much of the sky's colour a full shade takes
 constexpr float kNightBelow = 0.19f, kNightOver = 0.07f;  // a dome this dark on the whole is a night's, all of it at 0.12
 
 enum Kind { kOther, kDome, kGlow, kMoon, kCloud, kStrip };
@@ -69,10 +81,14 @@ std::vector<Marked> g_marked;  // the pictures of the sky last seen, for the ren
 struct Known {
     uint32_t mesh = 0, texels = 0;  // what it is of: the mesh, and its first picture's texels
     bool ok = false;
+    bool sun = false;                // it has a sun by day
+    float tint[3] = {1, 1, 1};       // the dome's colour with its brightness taken out, made stronger
     d3d::Sky sky{};
 };
 Known g_known;       // the game's thread alone
 uint32_t g_scene = 0;  // the sky's scene of the frame being put together, until it is drawn
+bool g_sent = false;   // the renderer was told of this frame's sky (SkyScene)
+float g_drift[2] = {};  // how far the shadows' sheet had drifted then
 
 bool There(uint32_t va, uint32_t size) {
     return va >= 0x10000 && size && va + size > va && mem::IsCommitted(va) && mem::IsCommitted(va + size - 1);
@@ -177,7 +193,7 @@ bool Read(uint32_t mesh, Known& out, std::vector<Marked>& marked) {
     if (!parts || parts > kMostParts || !There(table, parts * 8)) return false;
     d3d::Sky& sky = out.sky;
     bool dome = false, sun = false, moon = false;
-    float dome_bright = 0.5f, sun_way[3] = {}, moon_way[3] = {};
+    float dome_bright = 0.5f, dome_colour[3] = {0.5f, 0.5f, 0.5f}, sun_way[3] = {}, moon_way[3] = {};
     struct Sample {
         float bright, rgb[3], weight;
     };
@@ -230,6 +246,7 @@ bool Read(uint32_t mesh, Known& out, std::vector<Marked>& marked) {
         if (kind == kDome) {
             dome = true;
             dome_bright = Bright(mean);
+            for (int k = 0; k < 3; k++) dome_colour[k] = mean[k];
         } else if (kind == kGlow || kind == kMoon) {
             if (!(away > 1)) continue;
             float* way = kind == kGlow ? sun_way : moon_way;
@@ -266,6 +283,10 @@ bool Read(uint32_t mesh, Known& out, std::vector<Marked>& marked) {
     }
     if (!dome) return false;
     sky.night = std::clamp((kNightBelow - dome_bright) / kNightOver, 0.0f, 1.0f);
+    out.sun = sun && sky.night <= 0.5f;
+    for (int k = 0; k < 3; k++) {
+        out.tint[k] = std::clamp(std::pow(std::max(dome_colour[k], 0.004f) / std::max(dome_bright, 0.004f), 2.5f), 0.8f, 1.25f);
+    }
     const float* way = sky.night > 0.5f ? (moon ? moon_way : nullptr) : (sun ? sun_way : nullptr);
     if (way) {
         for (int k = 0; k < 3; k++) sky.sun[k] = way[k];
@@ -394,6 +415,43 @@ void SkyScene() {
     d3d::Sky sky = g_known.sky;
     sky.seconds = float(std::fmod(Clock(), 16384.0));
     d3d::Clouds(&G<float>(scene + 0x10), &G<float>(scene + 0x150), sky);
+    g_sent = true;
+    for (int k = 0; k < 2; k++) g_drift[k] = sky.wind[k] * sky.seconds * kShadowDrift;
+}
+
+// The game's thread, a scene's solid things just drawn (src/game/ambient_occlusion.cpp's hook): the clouds' shadows
+// and the sky's colour in the shade. fog: as the ambient occlusion takes it; occluded: it was laid just before; gun:
+// the scene is the gun's, after the world's.
+void SkyShade(uint32_t scene, const float fog[3], bool occluded, bool gun) {
+    static bool world = false;  // this frame's world got it: its gun does too
+    static float view[16];      // the world's view: where the eye stands (the gun's scene has a view of its own)
+    if (!gun) {
+        world = g_sent;
+        g_sent = false;
+        if (scene) std::memcpy(view, &G<float>(scene + 0x150), sizeof(view));
+    }
+    bool go = world;
+    if (gun) world = false;
+    if (!go || !g_known.ok || !Opt().sky || !scene) return;
+    const d3d::Sky& sky = g_known.sky;
+    d3d::Shade shade{};
+    // by night there are none; a sky with no sun shades less, and so does one the player is out of (indoors the light
+    // comes in from outside)
+    if (Opt().cloud_shadows) {
+        shade.clouds = kCloudsMost * (1 - sky.night) * (g_known.sun ? 1.0f : 0.5f) * (0.3f + 0.7f * SunOnPlayer());
+    }
+    shade.size = kShadowSize;
+    shade.cover = sky.cover;
+    for (int k = 0; k < 2; k++) shade.drift[k] = g_drift[k];
+    for (int k = 0; k < 3; k++) {
+        shade.sun[k] = g_known.sun ? sky.sun[k] : 0;
+        shade.tint[k] = g_known.tint[k];
+        shade.fog[k] = fog[k];
+    }
+    shade.tint_most = kTintMost;
+    shade.occlusion = occluded;
+    shade.at_eye = gun;
+    d3d::CloudShade(&G<float>(scene + 0x10), view, shade);
 }
 
 }  // namespace game

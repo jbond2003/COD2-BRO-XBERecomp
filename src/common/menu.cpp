@@ -132,7 +132,7 @@ const std::vector<Mode>& Modes() {
 enum RowId { kSection, kDisplayMode, kResolution, kRenderResolution, kFov, kMaxFps, kVsync, kFpsCounter, kAniso,
              kTextureReplacement, kTextureDumping, kDumpFormat, kMouseX, kMouseY, kInvertY, kInvertX, kQwerty, kPrompts,
              kBrightness, kAimAssist, kHints, kHideHud, kViewDistance, kKeepBodies, kCutsceneBars, kLeanToggle,
-             kMusicVolume, kMenuMusicVolume, kEffectsVolume, kVoiceVolume, kMsaa, kSmaa, kAmbientOcclusion, kAdsDof, kGunBlur, kAimToggle, kPreset, kShadows, kReflections, kSky, kAspect,
+             kMusicVolume, kMenuMusicVolume, kEffectsVolume, kVoiceVolume, kMsaa, kSmaa, kAmbientOcclusion, kAdsDof, kGunBlur, kAimToggle, kPreset, kShadows, kReflections, kSky, kCloudShadows, kAspect,
              kGunFov, kAdsFov,
              kHdr, kHdrPeak, kHdrPaper, kHdrBlack, kRenderer,
              // the game's own options (options.h's GameOption, src/game/game_options.cpp)
@@ -385,6 +385,10 @@ std::string RowText(RowId id, int step, Settings& s) {
             if (step) O().sky = !O().sky;
             if (O().sky > 1) O().sky = 1;
             return O().sky ? "NEW" : "ORIGINAL";
+        case kCloudShadows:
+            // the new sky's clouds shade the ground under them
+            if (step) O().cloud_shadows = !O().cloud_shadows;
+            return OnOff(O().cloud_shadows);
         case kShadows: {
             // Low is the game's own: a blot straight down under each soldier, near the camera. High: shadows fall
             // away from the sun, vehicles cast them too, and they reach six times as far (src/game/shadows.cpp).
@@ -580,6 +584,7 @@ void SetDefaults(Settings& s, game::Options& o, int parts) {
         o.gun_blur = false;
         o.water = 0;
         o.sky = 0;
+        o.cloud_shadows = true;
         o.sun_shadows = false;
         o.shadow_distance = 0;
         s.custom_textures = d.custom_textures;
@@ -649,6 +654,7 @@ void CopyRows(Settings& s, game::Options& o, const Settings& from, const game::O
     o.gun_blur = from_o.gun_blur;
     o.water = from_o.water;
     o.sky = from_o.sky;
+    o.cloud_shadows = from_o.cloud_shadows;
     o.sun_shadows = from_o.sun_shadows;
     o.shadow_distance = from_o.shadow_distance;
     o.cutscene_bars = from_o.cutscene_bars;
@@ -673,7 +679,7 @@ bool RowsDiffer(const Settings& a, const game::Options& c, const Settings& b, co
            c.qwerty_typewriter != d.qwerty_typewriter || c.button_prompts != d.button_prompts ||
            c.brightness != d.brightness || c.aim_assist != d.aim_assist || c.hints != d.hints ||
            c.hide_hud != d.hide_hud || c.lean_toggle != d.lean_toggle || c.game_options != d.game_options || c.look_sensitivity_x != d.look_sensitivity_x ||
-           c.look_sensitivity_y != d.look_sensitivity_y || c.modern_layout != d.modern_layout || c.aim_toggle != d.aim_toggle || c.view_distance != d.view_distance || c.keep_bodies != d.keep_bodies || c.ambient_occlusion != d.ambient_occlusion || c.ads_dof != d.ads_dof || c.gun_blur != d.gun_blur || c.water != d.water || c.sky != d.sky || c.sun_shadows != d.sun_shadows || c.shadow_distance != d.shadow_distance ||
+           c.look_sensitivity_y != d.look_sensitivity_y || c.modern_layout != d.modern_layout || c.aim_toggle != d.aim_toggle || c.view_distance != d.view_distance || c.keep_bodies != d.keep_bodies || c.ambient_occlusion != d.ambient_occlusion || c.ads_dof != d.ads_dof || c.gun_blur != d.gun_blur || c.water != d.water || c.sky != d.sky || c.cloud_shadows != d.cloud_shadows || c.sun_shadows != d.sun_shadows || c.shadow_distance != d.shadow_distance ||
            c.cutscene_bars != d.cutscene_bars || c.aspect != d.aspect || c.music_volume != d.music_volume ||
            c.menu_music_volume != d.menu_music_volume || c.effects_volume != d.effects_volume ||
            c.voice_volume != d.voice_volume;
@@ -1083,6 +1089,7 @@ constexpr TabRow kTabRows[] = {
     {kGraphicsTab, kShadows, "Shadows", "Low is the original, shadows fall straight down. High casts them from the sun, further out, and vehicles cast them too.", "r_sunShadows"},
     {kGraphicsTab, kReflections, "Water", "Reflections adds reflections to the original water. New is a new water shader with waves and reflections.", "r_water"},
     {kGraphicsTab, kSky, "Sky", "New is a sky shader with moving clouds, the sun or moon's glow and stars, matching each mission's time of day.", "r_sky"},
+    {kGraphicsTab, kCloudShadows, "Cloud Shadows", "With Sky set to New, the clouds cast soft moving shadows on the ground.", "r_cloudShadows"},
     {kGraphicsTab, kViewDistance, "Level of Detail", "How far away models keep their full detail.", "cg_viewDistance"},
     {kGraphicsTab, kKeepBodies, "Bodies Stay", "Dead bodies do not disappear.", "cg_bodiesStay"},
     {kGraphicsTab, kSection, "Textures", "", ""},
@@ -1334,6 +1341,8 @@ void BuildModern(ui::modern::Page& page, std::vector<ModernRow>& rows) {
         // they come as the row above them is switched, before Apply
         bool of_hdr = t.id == kHdrPeak || t.id == kHdrPaper || t.id == kHdrBlack;
         if (of_hdr && !(g_panel_pending ? g_panel_settings : Get()).hdr) continue;
+        // and the clouds' shadows only with the new sky, the same way
+        if (t.id == kCloudShadows && !(g_panel_pending ? g_panel_options : game::Opt()).sky) continue;
         Row r;
         r.label = t.label;
         std::string text = PanelText(t.id, 0);

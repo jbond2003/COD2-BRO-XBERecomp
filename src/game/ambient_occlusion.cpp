@@ -20,6 +20,8 @@
 
 namespace game {
 void SunForOcclusion(uint32_t scene);  // shadows.cpp: lighter in the sun
+// sky_shader.cpp: the clouds' shadows and the sky's colour in the shade, laid at the same place in the frame
+void SkyShade(uint32_t scene, const float fog[3], bool occluded, bool gun);
 }
 
 namespace {
@@ -38,8 +40,9 @@ constexpr float kStrength = 1.69f;    // 1.4, 15% more and 5% more (his asks): t
 void AmbientOcclusion(X86Context&, uint8_t*) {
     using namespace kernel;
     uint32_t mode = game::Opt().ambient_occlusion;
+    bool sky = game::Opt().sky != 0;
     // not in the front end ([0x95F8F8], null in a level): its one 3D thing is the turning badge beside the menus
-    if (!mode || R32(kFrontEnd)) return;
+    if ((!mode && !sky) || R32(kFrontEnd)) return;
     uint32_t scene = R32(kScene);
     X86HostFp host_fp;
     bool solid = scene && R32(scene + 0x300) == 1 && R32(scene + 0x30C);
@@ -51,7 +54,8 @@ void AmbientOcclusion(X86Context&, uint8_t*) {
         // so they shade themselves and nothing behind them. No fog is drawn on them.
         if (solid && G<float>(scene + 0x3C8) > kGunFar) {
             const float none[3] = {};
-            d3d::Occlusion(&G<float>(scene + 0x10), mode == 2, kGunRadius, kStrength, none, none);
+            if (mode) d3d::Occlusion(&G<float>(scene + 0x10), mode == 2, kGunRadius, kStrength, none, none);
+            if (sky) game::SkyShade(scene, none, mode != 0, true);
         }
         return;
     }
@@ -68,6 +72,9 @@ void AmbientOcclusion(X86Context&, uint8_t*) {
             for (int i = 0; i < 3; i++) colour[i] = G<float>(scene + 0x3A0 + uint32_t(i) * 4);
         }
     }
-    game::SunForOcclusion(scene);
-    d3d::Occlusion(&G<float>(scene + 0x10), mode == 2, kRadius, kStrength, fog, colour);
+    if (mode) {
+        game::SunForOcclusion(scene);
+        d3d::Occlusion(&G<float>(scene + 0x10), mode == 2, kRadius, kStrength, fog, colour);
+    }
+    if (sky) game::SkyShade(scene, fog, mode != 0, false);
 }
