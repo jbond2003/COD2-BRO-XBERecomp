@@ -1125,7 +1125,7 @@ constexpr TabRow kTabRows[] = {
     {kControllerTab, kGVibration, "Vibration", "Controller rumble.", ""},
     {kControllerTab, kGSensX, "Horizontal Sensitivity", "How fast the right stick turns you left and right.", ""},
     {kControllerTab, kGSensY, "Vertical Sensitivity", "How fast the right stick looks up and down.", ""},
-    {kControllerTab, kGLayout, "Controller Configuration", "The button layout. A to D are the originals, Modern is new.", ""},
+    {kControllerTab, kGLayout, "Controller Configuration", "", ""},
 };
 
 constexpr struct {
