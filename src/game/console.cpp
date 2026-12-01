@@ -518,6 +518,14 @@ void Heard(std::string text) {
 
 }  // namespace
 
+// The game is paused: the engine's own cl_paused, set before the pause menu's first frame is drawn and cleared before
+// the first frame of play after it (seen frame by frame in the test build; it is set while a level loads too).
+bool ClientPaused() {
+    static uint32_t var = 0;
+    if (!var || Lower(Text(R32(var))) != "cl_paused") var = FindVariable("cl_paused");
+    return var && kernel::R32(var + 0x20) != 0;
+}
+
 // each client frame (RunCommands, src/game/pad_layout.cpp)
 void RunConsole(X86Context& ctx) {
     // a profile is signed in: the profile in use (the block at 0x8DCE30, its name first) has a name. It has none from

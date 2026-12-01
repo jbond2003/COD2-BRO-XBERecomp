@@ -1429,21 +1429,32 @@ void PcScreenTakeBeforeDraw(X86Context& ctx) {
 // is under them, before the first of them is drawn. Left to the frame's poll, the menu's first frame of a level was
 // drawn as the game has it (other names, larger, no sixth line) and the lines were seen to shift as it opened.
 uint32_t g_pause_opened = ~0u;  // the frame the pause menu was last first drawn in
+// The pause menu is on the screen. Its screen alone does not tell: once it has been up, the game keeps it as the in
+// game manager's screen through play, hidden (a player's log had 3 openings noticed in some 40). The engine's paused
+// flag goes with it.
+bool PauseShown() {
+    uint32_t menu = ActiveScreen(kInGame);
+    return menu && R32(menu) == kPauseVtable && game::ClientPaused();
+}
+
 void PauseBeforeDraw() {
     static uint32_t done = ~0u;
     uint32_t frame = Frame();
     if (done == frame) return;
     uint32_t menu = ActiveScreen(kInGame);
     if (!menu || R32(menu) != kPauseVtable) return;
+    done = frame;
     // (the menu's first frame: the buttons' pictures get the menu's keys now, src/game/prompts.cpp)
     static uint32_t last = ~0u;
-    if (frame - last > 1) {
-        g_pause_opened = frame;
-        game::MenuPromptsNow();
-        static int said = 0;
-        if (said++ < 200) LOGR("pause menu opened");  // (with the pause button's lines: what opened it)
+    if (game::ClientPaused()) {
+        if (frame - last > 1) {
+            g_pause_opened = frame;
+            game::MenuPromptsNow();
+            static int said = 0;
+            if (said++ < 200) LOGR("pause menu opened");  // (with the pause button's lines: what opened it)
+        }
+        last = frame;
     }
-    last = done = frame;
     PauseMenu(menu);
     UpdatePcEntry(menu, g_exit);
 }
@@ -2593,17 +2604,21 @@ bool TitlePadPrompt(X86Context& ctx, uint32_t widget) {
 constexpr uint32_t kHudVtable = 0x8295A0;  // the in game manager's screen in play: the HUD
 bool HudHidden(uint32_t widget) {
     static std::unordered_set<uint32_t> hud;
-    static uint32_t manager = 0;
-    uint32_t now = R32(kInGame);
-    if (!game::Opt().hide_hud || R32(kFrontEnd) || !now || now != manager) {
+    static uint32_t manager = 0, level = 0;
+    constexpr uint32_t kLevelScripts = 0x922EE0;  // the level scripts' object (src/game/bodies.cpp): another per level
+    uint32_t now = R32(kInGame), level_now = R32(kLevelScripts);
+    if (!game::Opt().hide_hud || R32(kFrontEnd) || !now || now != manager || level_now != level) {
         hud.clear();
         manager = now;
+        level = level_now;
         if (!game::Opt().hide_hud || R32(kFrontEnd) || !now) return false;
     }
     uint32_t screen = ActiveScreen(kInGame);
     if (!screen) hud.clear();  // between screens (a level loading): the next level's HUD is another
     bool play = Frame() - g_pointer_frame > 2 && !(g_dialog_shown && Frame() - g_dialog_frame <= 2);
-    if (play && screen && R32(screen) == kHudVtable) {
+    // (in play the manager's screen is the HUD's, or the pause menu's left there hidden once it has been up)
+    uint32_t vt = screen ? R32(screen) : 0;
+    if (play && (vt == kHudVtable || (vt == kPauseVtable && !game::ClientPaused()))) {
         if (hud.size() < 4096) hud.insert(widget);
         return true;
     }
@@ -2755,7 +2770,7 @@ X86_FUNC(sub_0030F900) {
     // frame or two and changed size, seen when Escape was tapped quickly (a player's report and clip).
     if (R32(prompt) == 0x82A450) {
         PauseBeforeDraw();
-        if (Frame() - g_pause_opened < 3 && !game::PromptLabelsSettled()) {
+        if (PauseShown() && Frame() - g_pause_opened < 3 && !game::PromptLabelsSettled()) {
             ctx.esp += 4;  // the draw's own ret, skipped with it
             return;
         }
