@@ -804,7 +804,10 @@ void Update() {
         if (!crouch.empty()) labels[kB] = CapLabel(crouch);
     }
     // in menus the arrows are the dpad, Enter A, Backspace B and Delete X (the profile screen's delete)
-    bool menu = !input::Playing();
+    // (A menu in a level, the pause menu, counts from its first frame: play is only known to have ended a quarter of
+    // a second after the mouse was last taken, and until then the menu's prompts were drawn with play's keys, then
+    // changed size as the menu's took their place: a player's report, on Escape tapped quickly.)
+    bool menu = !input::Playing() || game::MenuHasPointer();
     if (menu) {
         labels[kDpadUp] = "@up";
         labels[kDpadDown] = "@down";
