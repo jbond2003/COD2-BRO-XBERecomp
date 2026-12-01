@@ -1097,13 +1097,11 @@ constexpr TabRow kTabRows[] = {
     {kGraphicsTab, kTextureDumping, "Texture Dumping", "Saves the game's textures to textures\\dumps.", "r_dumpTextures"},
     {kGraphicsTab, kDumpFormat, "Dump Format", "The file type for dumped textures.", ""},
     {kGameplayTab, kSection, "Play", "", ""},
-    {kGameplayTab, kAimAssist, "Controller Aim Assist", "Helps your aim stick to enemies on a controller.", "cg_aimAssist"},
     {kGameplayTab, kHints, "Tutorial Hints", "Shows tips on how to play.", "cg_hints"},
     {kGameplayTab, kHideHud, "Hide the HUD", "Hides the compass, health and ammo.", "cg_drawHud"},
     {kGameplayTab, kGCrosshair, "Crosshair", "Shows the crosshair when firing from the hip.", ""},
     {kGameplayTab, kGTags, "Friendly Tags", "Shows names above your allies.", ""},
     {kGameplayTab, kGSubtitles, "Subtitles", "Shows spoken lines as text.", ""},
-    {kGameplayTab, kGTank, "Alternate Tank Control", "A second tank layout, with the turret on the right stick.", ""},
     {kGameplayTab, kAimToggle, "Aim Down Sights", "Hold or toggle to aim.", "cg_aimToggle"},
     {kGameplayTab, kLeanToggle, "Leaning", "Hold or toggle to lean.", "cg_leanToggle"},
     {kGameplayTab, kSection, "Menus", "", ""},
@@ -1120,9 +1118,11 @@ constexpr TabRow kTabRows[] = {
     {kControlsTab, kMouseY, "Vertical Sensitivity", "How fast the mouse looks up and down.", "m_sensitivityY"},
     {kControlsTab, kInvertY, "Invert Vertical Look", "Moving the mouse up looks down.", "m_invertMouse"},
     {kControlsTab, kInvertX, "Invert Horizontal Look", "Moving the mouse left looks right.", "m_invertMouseX"},
-    // the Controller tab is the game's Controller screen: these in two columns of three, the picture under them
+    // the Controller tab is the game's Controller screen: these in two columns of up to four, the picture under them
     {kControllerTab, kGInvert, "Invert Aim", "Pushing the right stick up looks down.", ""},
     {kControllerTab, kGVibration, "Vibration", "Controller rumble.", ""},
+    {kControllerTab, kAimAssist, "Controller Aim Assist", "Helps your aim stick to enemies on a controller.", "cg_aimAssist"},
+    {kControllerTab, kGTank, "Alternate Tank Control", "A second tank layout, with the turret on the right stick.", ""},
     // (the tab's rows fill its left column first: the two sensitivities one above the other in the right one)
     {kControllerTab, kGLayout, "Controller Configuration", "", ""},
     {kControllerTab, kGSensX, "Horizontal Sensitivity", "How fast the right stick turns you left and right.", ""},
@@ -1641,15 +1641,16 @@ void DrawModern() {
                 build();
             }
         }
-        // the Controller tab's lines are in two columns of three: left and right on a line not picked go across
+        // the Controller tab's lines are in two columns of four: left and right on a line not picked go across
         if (p.tab == kControllerTab && p.editing < 0 && step) {
             std::vector<int> stops;
             for (int i = 0; i < int(page.rows.size()); i++)
                 if (ModernStop(page.rows[size_t(i)])) stops.push_back(i);
             auto at = std::find(stops.begin(), stops.end(), p.selected);
             if (at != stops.end()) {
-                constexpr int kColumn = 3;
+                constexpr int kColumn = 4;  // (ui::modern's pad_rows)
                 int k = int(at - stops.begin()), across = k < kColumn ? k + kColumn : k - kColumn;
+                across = std::min(across, int(stops.size()) - 1);  // (the right column is the shorter)
                 if (across >= 0 && across < int(stops.size())) p.selected = stops[size_t(across)], p.follow = true;
             }
             step = 0;

@@ -235,12 +235,12 @@ void Draw(const Page& page, float& scroll, Hits& hits) {
     }
 
     // the list, scrolled by whole rows to keep the selection in view
-    // (the Controller tab: no scrolling, the lines in two columns across the sheet, three to a column)
+    // (the Controller tab: no scrolling, the lines in two columns across the sheet, four to a column)
     const float list_top = 171.0f, list_bottom = 376.0f;
     // the height of the red line of a heading at the list's top: the scroll bar and the note's slip begin level with
     // it (his asks)
     const float rule_top = list_top + kHeadingHeight - kHeadingRule - kRuleHalf;
-    const int pad_rows = 3;
+    const int pad_rows = 4;
     const float pad_gap = 6.0f, pad_mid = (kFrameLeft + kFrameRight) / 2;
     float list_left = kFrameLeft + 5, list_right = page.pad ? pad_mid - pad_gap : 302.0f;
     float value_w = page.pad ? 92.0f : 112.0f, value_x1 = list_right - 3, value_x0 = value_x1 - value_w;
