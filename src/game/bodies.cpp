@@ -228,16 +228,21 @@ constexpr uint32_t kSetElementY = 0x922A50;    // the script interface's (elemen
 constexpr uint32_t kNoElement = 0xFFFFFFFF;
 struct Bar {
     uint32_t field, hidden_y;
+    uint32_t game_y, pause_y;  // where the game places it, and where it meets the pause menu's band (70 high)
     uint32_t element = kNoElement, y = 0;
     bool shown = true;
 };
-Bar g_top{0x79C, uint32_t(-400)}, g_bottom{0x270, 880};
+Bar g_top{0x79C, uint32_t(-400), 0, uint32_t(-5)}, g_bottom{0x270, 880, 410, 412};
 
 void Place(X86Context& ctx, Bar& bar) {
     bar.element = R32(ctx.esp);
     bar.y = R32(ctx.esp + 4);
+    // The pause menu hides these bars and draws its own bands, over rows 0 to 65 and 412 to 480: a cutscene's picture
+    // was seen to jump by those few rows each time the game was paused in it (a player's report). The bars are placed
+    // where the pause menu's bands end.
+    if (bar.y == bar.game_y) bar.y = bar.pause_y;
     bar.shown = game::Opt().cutscene_bars;
-    if (!bar.shown) W32(ctx.esp + 4, bar.hidden_y);
+    W32(ctx.esp + 4, bar.shown ? bar.y : bar.hidden_y);
 }
 }  // namespace
 
