@@ -22,7 +22,7 @@
 //
 // The renderer also lays the clouds' shadows on the world (Graphics, Cloud Shadows; d3d::CloudShade, sent from the
 // ambient occlusion's place in the frame: after a scene's solid things, before the see-through ones): the sky's
-// first sheet of cloud laid over the ground, kShadowSize a cloud, drifting the way the sky's clouds do. In that same
+// first sheet of cloud laid over the ground, kShadowSize a patch, drifting the way the sky's clouds do. In that same
 // draw shade takes a little of the sky's colour: the clouds' shade and the ambient occlusion's. The gun's scene gets
 // the shade of the place the player stands at.
 //
@@ -62,9 +62,13 @@ using kernel::R32;
 
 constexpr uint32_t kWorld = 0x95E608, kWorldSky = 0x108, kScene = 0x90259C;
 constexpr uint32_t kMostParts = 32, kMostVertices = 4096;
-constexpr float kShadowSize = 2000.0f;   // about the width of a cloud's shadow (the game's units are about an inch)
-constexpr float kShadowDrift = 3.0f;     // the shadows' sheets drifted for each of the sky's: about 2 feet to 10 a second
-constexpr float kCloudsMost = 0.3f;      // how much a cloud's shadow darkens the ground in the open
+// The shadows are small for clouds and dark, with a clear edge: at a cloud's own size (a few thousand units) one
+// shadow covered all that is in view, and soft at 30% they could not be told from no shadows at all (his word on the
+// first preview). Patches of sun and shade a few steps across can be seen moving.
+constexpr float kShadowSize = 500.0f;    // about the width of a patch of shade (the game's units are about an inch)
+constexpr float kShadowSoft = 0.10f;     // how wide its edge is, in the cloud's thickness
+constexpr float kShadowDrift = 10.0f;    // the shadows' sheets drifted for each of the sky's: about 2 feet to 8 a second
+constexpr float kCloudsMost = 0.45f;     // how much a cloud's shadow darkens the ground in the open
 constexpr float kTintMost = 0.6f;        // how much of the sky's colour a full shade takes
 constexpr float kNightBelow = 0.19f, kNightOver = 0.07f;  // a dome this dark on the whole is a night's, all of it at 0.12
 
@@ -442,6 +446,7 @@ void SkyShade(uint32_t scene, const float fog[3], bool occluded, bool gun) {
     }
     shade.size = kShadowSize;
     shade.cover = sky.cover;
+    shade.soft = kShadowSoft;
     for (int k = 0; k < 2; k++) shade.drift[k] = g_drift[k];
     for (int k = 0; k < 3; k++) {
         shade.sun[k] = g_known.sun ? sky.sun[k] : 0;
