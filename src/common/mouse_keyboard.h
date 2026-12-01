@@ -26,6 +26,10 @@ bool TakeMouse(float& dx, float& dy);
 // controller layout has no button for. Any thread
 void QueueCommand(const std::string& command);
 bool TakeCommand(std::string& command);
+// The player drives a vehicle (the game says so each frame he does, any thread): two movement keys held together
+// are then one push of the stick's full reach, as a controller's stick held to a corner is, not one and a half
+void Driving();
+bool DrivingNow();
 
 struct MenuPointer {
     bool active = false;

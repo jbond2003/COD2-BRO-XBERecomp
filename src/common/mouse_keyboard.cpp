@@ -416,6 +416,10 @@ void Keyboard(Pad& p) {
     }
     const int* stick = held.stick;
     float speed = held.walk ? float(std::clamp(game::Opt().walk_speed, 10u, 100u)) / 100.0f : 1.0f;
+    // A vehicle takes the two axes as they come: forward and a strafe key together drove a tank 1.4 times as fast as
+    // either alone (a player's report), where a controller's stick held to a corner gives 0.7 of each. On foot the
+    // game brings two keys down to one push itself.
+    if (play && (stick[3] - stick[2]) && (stick[0] - stick[1]) && DrivingNow()) speed *= 0.70710678f;
     if (int x = stick[3] - stick[2]) p.lx = int16_t(float(x) * speed * float(kStickMax));
     if (int y = stick[0] - stick[1]) p.ly = int16_t(float(y) * speed * float(kStickMax));
     if (int x = stick[7] - stick[6]) p.rx = int16_t(x * kStickMax);
@@ -795,6 +799,16 @@ namespace {
 std::mutex g_command_lock;
 std::vector<std::string> g_commands;  // under g_command_lock, oldest first
 }  // namespace
+
+namespace {
+std::atomic<int64_t> g_driving_ms{-1000000};
+int64_t SteadyMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+}  // namespace
+
+void Driving() { g_driving_ms.store(SteadyMs(), std::memory_order_relaxed); }
+bool DrivingNow() { return SteadyMs() - g_driving_ms.load(std::memory_order_relaxed) < 250; }
 
 void QueueCommand(const std::string& command) {
     std::lock_guard lock(g_command_lock);
