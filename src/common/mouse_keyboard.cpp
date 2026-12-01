@@ -26,6 +26,7 @@
 #include "app/app.h"
 #include "common/menu.h"
 #include "common/options.h"
+#include "core/log.h"
 
 namespace input {
 
@@ -92,9 +93,7 @@ constexpr Target kActions[] = {
     {{"melee", "V,MMB"}, 4},              // black
     {{"grenade", "G"}, 5},                // white
     {{"sprint", "Shift"}, 14},            // left stick click
-    {{"right_stick", "X"}, 15},           // right stick click
     {{"next_weapon", "1,Wheel Up,Wheel Down"}, 8},  // dpad up
-    {{"dpad_down", "2"}, 9},
     {{"lean_left", "Q"}, 10},             // dpad left
     {{"lean_right", "E"}, 11},            // dpad right
     {{"objectives", "Tab"}, 13},          // back
@@ -241,22 +240,45 @@ struct Held {
     int stick[8] = {};  // move forward back left right, look up down left right
 };
 
+// Escape backs out of a menu as Backspace does, and in play does what it is bound to (pause). One press is one or
+// the other: held from play into the pause menu it does not back out of it, held from a menu into play it does not
+// pause again. 0 not down, 1 pressed in play, 2 pressed in a menu
+int g_escape_from = 0;
+
+// Aim Down Sights as a toggle (the Gameplay tab): a press of its key or of the controller's aim button brings the gun
+// up and the next one, on either, lowers it. Out of play (a menu, a cutscene's pause) the gun is let down.
+bool g_aiming = false;
+bool AimToggled(bool down, bool play, bool& was_down) {
+    if (!play) g_aiming = false;
+    else if (down && !was_down) g_aiming = !g_aiming;
+    was_down = down;
+    return g_aiming;
+}
+
 Held PressActions(const Binds& binds, bool play, Pad& p) {
     Held held;
-    // in a menu the wheel and the mouse buttons do nothing, a bound key presses its button, and Enter and Backspace
-    // are the menu's own (A and B) whatever they are bound to
+    // in a menu the wheel and the mouse buttons do nothing, a bound key presses its button, and Enter, Backspace and
+    // Escape are the menu's own (A, B and B) whatever they are bound to
     auto pressed = [&](size_t action, int vk) {
         constexpr int buttons[] = {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2};
         uint32_t mask = 0;
         for (int i = 0; i < 5; i++) if (buttons[i] == vk) mask = 1u << i;
         bool mouse = Wheel(vk) || mask;
-        bool menu_own = vk == VK_RETURN || vk == VK_BACK;
+        bool menu_own = vk == VK_RETURN || vk == VK_BACK || vk == VK_ESCAPE;
+        if (vk == VK_ESCAPE && g_escape_from != 1) return false;
         return Down(vk) && (play || !(mouse || menu_own)) && !(mask & g_block_mouse.load());
     };
     for (size_t i = 0; i < kCount; i++) {
         int b = kActions[i].button;
-        if (!std::any_of(binds[i].begin(), binds[i].end(), [&](int vk) { return pressed(i, vk); })) continue;
-        held.used = true;
+        bool down = std::any_of(binds[i].begin(), binds[i].end(), [&](int vk) { return pressed(i, vk); });
+        // (the gun kept up by the toggle is not a key in use: the controller may have raised it)
+        bool key_down = down;
+        if (game::Opt().aim_toggle && std::strcmp(kActions[i].action.id, "aim") == 0) {
+            static bool was_down = false;
+            down = AimToggled(down, play, was_down);
+        }
+        if (!down) continue;
+        held.used = held.used || key_down;
         if (b == kWalk) {
             held.walk = true;
         } else if (b == kCommand) {
@@ -365,6 +387,8 @@ void Keyboard(Pad& p) {
     }
     bool play = Playing();
     bool fixed_down = std::any_of(std::begin(kFixed), std::end(kFixed), Down);
+    if (!Down(VK_ESCAPE)) g_escape_from = 0;
+    else if (!g_escape_from) g_escape_from = play ? 1 : 2;
     Held held = PressActions(binds, play, p);
     g_game_actions = held.game;
     static uint32_t commands_held = 0;
@@ -378,21 +402,39 @@ void Keyboard(Pad& p) {
         if (NowMs() < g_accept_until) p.analog[0] = 0xFF;
     } else {
         if (!play && Down(VK_RETURN)) p.analog[0] = 0xFF;
-        if (!play && Down(VK_BACK)) p.analog[1] = 0xFF;
+        if (!play && (Down(VK_BACK) || g_escape_from == 2)) p.analog[1] = 0xFF;
         // and Delete X, the profile screen's delete
         if (!play && Down(VK_DELETE)) {
             p.analog[2] = 0xFF;
             fixed_down = true;
         }
     }
-    if (NowMs() < g_resume_until) p.buttons |= 0x10;
+    bool resume_tap = NowMs() < g_resume_until;
+    uint16_t before_tap = p.buttons;
+    if (resume_tap) p.buttons |= 0x10;
     ApplyMenuTap(p);
+    // Each press of the pause button the keys make goes in the log with what made it (the first 200): a player saw
+    // the pause menu open on W and Space with one renderer, and nothing here says why.
+    {
+        static bool was = false;
+        static int said = 0;
+        bool now = (p.buttons & 0x10) != 0;
+        if (now && !was && said++ < 200)
+            LOGR("pause button from the keys: Escape %d (taken as %d), its key %d, resume tap %d, menu tap %d, in play %d",
+                 int(Down(VK_ESCAPE)), g_escape_from, int((before_tap & 0x10) != 0), int(resume_tap),
+                 int((p.buttons & 0x10) && !(before_tap & 0x10) && !resume_tap), int(play));
+        was = now;
+    }
     // the arrows, kFixed's first four, are the dpad's bits
     if (!play) {
         for (int i = 0; i < 4; i++) p.buttons |= uint16_t(Down(kFixed[i]) << i);
     }
     const int* stick = held.stick;
     float speed = held.walk ? float(std::clamp(game::Opt().walk_speed, 10u, 100u)) / 100.0f : 1.0f;
+    // A vehicle takes the two axes as they come: forward and a strafe key together drove a tank 1.4 times as fast as
+    // either alone (a player's report), where a controller's stick held to a corner gives 0.7 of each. On foot the
+    // game brings two keys down to one push itself.
+    if (play && (stick[3] - stick[2]) && (stick[0] - stick[1]) && DrivingNow()) speed *= 0.70710678f;
     if (int x = stick[3] - stick[2]) p.lx = int16_t(float(x) * speed * float(kStickMax));
     if (int y = stick[0] - stick[1]) p.ly = int16_t(float(y) * speed * float(kStickMax));
     if (int x = stick[7] - stick[6]) p.rx = int16_t(x * kStickMax);
@@ -400,17 +442,34 @@ void Keyboard(Pad& p) {
     if (fixed_down || held.used) SetKeyboard(true);
 }
 
+// The controller takes over on a fresh push only: a button going down, or a trigger or stick going well over having
+// been near rest. A stick or trigger that does not rest at nothing (a worn pad on the desk) hovers about the line, and
+// counting it each time it went over took the input back from a moving mouse many times a second, so the menus'
+// pointer hid.
 void SeenPad(const Pad& p) {
-    constexpr int16_t kStickPushed = 16000;
-    constexpr uint8_t kAnalogPushed = 0x20;
-    auto pushed = [](int16_t v) { return v > kStickPushed || v < -kStickPushed; };
-    auto pressed = [](uint8_t a) { return a > kAnalogPushed; };
-    bool analog = std::any_of(std::begin(p.analog), std::end(p.analog), pressed);
-    bool sticks = pushed(p.lx) || pushed(p.ly) || pushed(p.rx) || pushed(p.ry);
-    if (p.buttons || analog || sticks) SetKeyboard(false);
+    constexpr int kStickPushed = 16000, kStickRest = 8000;
+    constexpr int kAnalogPushed = 0x20, kAnalogRest = 0x10;
+    static uint16_t last_buttons = 0;
+    static bool armed[8 + 4] = {true, true, true, true, true, true, true, true, true, true, true, true};
+    bool fresh = (p.buttons & ~last_buttons) != 0;
+    last_buttons = p.buttons;
+    auto check = [&](int i, int v, int pushed, int rest) {
+        v = std::abs(v);
+        if (v < rest) armed[i] = true;
+        else if (v > pushed && armed[i]) armed[i] = false, fresh = true;
+    };
+    for (int i = 0; i < 8; i++) check(i, p.analog[i], kAnalogPushed, kAnalogRest);
+    const int16_t axes[4] = {p.lx, p.ly, p.rx, p.ry};
+    for (int i = 0; i < 4; i++) check(8 + i, axes[i], kStickPushed, kStickRest);
+    if (fresh) SetKeyboard(false);
 }
 
 bool KeyboardActive() { return g_keyboard; }
+bool PadAimToggled(bool down, bool on) {
+    static bool was_down = false;
+    if (!on) return g_aiming = was_down = false;
+    return AimToggled(down, Playing(), was_down);
+}
 uint32_t GameActions() { return g_game_actions; }
 bool ShiftHeld() { return Active() && Down(VK_SHIFT); }
 // a toggle key's state is the window thread's to read
@@ -503,8 +562,8 @@ namespace {
 // the F10 panel's names for the actions, in kActions' order
 constexpr const char* kLabels[] = {
     "MOVE FORWARD", "MOVE BACK", "STRAFE LEFT", "STRAFE RIGHT", "WALK", "FIRE", "AIM DOWN SIGHTS", "USE",
-    "CROUCH", "PRONE", "RELOAD", "JUMP / STAND", "MELEE", "THROW GRENADE", "SPRINT", "RIGHT STICK CLICK",
-    "NEXT WEAPON", "D-PAD DOWN", "LEAN LEFT", "LEAN RIGHT", "OBJECTIVES", "PAUSE", "HIDE HUD", "LOOK UP",
+    "CROUCH", "PRONE", "RELOAD", "JUMP / STAND", "MELEE", "THROW GRENADE", "SPRINT",
+    "NEXT WEAPON", "LEAN LEFT", "LEAN RIGHT", "OBJECTIVES", "PAUSE", "HIDE HUD", "LOOK UP",
     "LOOK DOWN",
     "LOOK LEFT", "LOOK RIGHT",
 };
@@ -601,6 +660,7 @@ void OnRawInput(void*) {}
 void ReleaseCursor() {}
 void Keyboard(Pad&) {}
 void SeenPad(const Pad&) {}
+bool PadAimToggled(bool, bool) { return false; }
 // harness test: COD2_KBM plays as a keyboard player, for the key prompts
 bool KeyboardActive() { return std::getenv("COD2_KBM") != nullptr; }
 // the harness tests' clock: seconds since the process started, as the log stamps
@@ -754,6 +814,16 @@ namespace {
 std::mutex g_command_lock;
 std::vector<std::string> g_commands;  // under g_command_lock, oldest first
 }  // namespace
+
+namespace {
+std::atomic<int64_t> g_driving_ms{-1000000};
+int64_t SteadyMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+}  // namespace
+
+void Driving() { g_driving_ms.store(SteadyMs(), std::memory_order_relaxed); }
+bool DrivingNow() { return SteadyMs() - g_driving_ms.load(std::memory_order_relaxed) < 250; }
 
 void QueueCommand(const std::string& command) {
     std::lock_guard lock(g_command_lock);

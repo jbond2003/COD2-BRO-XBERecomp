@@ -187,6 +187,38 @@ and only the movies, drawn with a small shader of their own, appeared.
 **Fix.** The toolkit writes infinity by its bits (`asfloat(0x7F800000u)`), and `release.bat` puts Microsoft's
 redistributable `d3dcompiler_47.dll` beside the executable.
 
+## 13. Black bars on a monitor that is not 16:9 (fix not yet tested on such a monitor)
+
+**Symptom.** On a 3440x1440 monitor the game is a 16:9 picture with black on both sides (issue #4). On a 16:10 one
+it has black above and below.
+
+**Cause.** The console draws one 640 by 480 frame for a 4:3 or a 16:9 TV, and the port showed it as a 16:9 picture
+whatever the window's shape. The game's view and its HUD are both laid out for that shape.
+
+**Fix.** In a level the frame is drawn for the picture's own shape, from 16:10 to 32:9, and shown as a picture of
+that shape (`src/game/ultrawide.cpp`, the toolkit's `app::g_frame_shape`). The view's horizontal field of view
+(CG_CalcFov, 0x284A26) and the shape the renderer builds its projection with (the scene's +0x3BC, set from
+R_RenderView and by default for the gun's scene) follow it, so a wider picture shows more at the sides, the height
+of the view stays, and nothing is stretched. The HUD, the pause menu and all text are written to the push buffer in
+640 by 480 coordinates: their x is scaled about the middle, so they keep their shape, while a fade or a cutscene's
+bar that spans the frame still spans it. The HUD's own things are first moved out by as much as the scaling takes
+them in, each widget as one piece (`WideEdgeShift`, from the widget draws in `src/game/menu_mouse.cpp`), so the
+compass and the ammunition are as far from the screen's edges as on a 16:9 screen. The menus, the movies, loading
+screens and a mission's start screen stay 16:9 pictures. Display > Aspect Ratio picks the shape: Auto is the
+window's own, and 4:3, 16:10, 16:9, 21:9 and 32:9 give that picture with black bars where the window's shape is
+another. With 4:3 the game is told it has a 4:3 TV (`app::g_asked_shape`, and its own flag at 0x948F64 each frame)
+and draws its own 4:3 picture.
+
+**Lesson.** A picture of another shape needs three things changed together: what is culled (the field of view), the
+projection (the renderer's own aspect value, which was not derived from the field of view here) and the flat layer
+over it. And a flat layer scaled as a whole moves its corners' things away from the corners: they have to be moved
+by the piece.
+
+**Follow-up: the gun too narrow.** The gun's scene is made after the world's and begins with the shape the world's
+scene has by then, not with 16:9 anew. Multiplying each scene's shape by the picture's factor widened the gun's twice,
+and the gun was drawn too narrow, more so the wider the picture. The shape is now set outright (16:9 times the
+factor) for both scenes.
+
 ## Still open: tanks glitch in Desert Fox's minefield at high frame rates
 
 **Symptom.** In Desert Fox, at a frame rate limit above 60 (seen at 144), a tank in the minefield glitches: one of

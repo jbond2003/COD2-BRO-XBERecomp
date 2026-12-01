@@ -16,6 +16,7 @@
 
 #include "app/app.h"
 #include "common/cheats.h"
+#include "common/console.h"
 #include "common/menu.h"
 #include "common/menu_state.h"
 #include "common/mouse_keyboard.h"
@@ -23,15 +24,31 @@
 #include "common/paper_page.h"
 #include "common/software_cursor.h"
 #include "core/input.h"
+#include "core/log.h"
+#include "gpu/backend.h"
 
 namespace game {
 
 void RemapToLayout(const input::Pad& from, input::Pad& to);  // src/game/mouse_look.cpp
 void InitPrompts();  // src/game/prompts.cpp
+void InitReflections();  // src/game/reflections.cpp
 void OptionsPad(input::Pad& pad);  // src/game/menu_mouse.cpp: PC OPTIONS in the Options menu
 void ModernPad(input::Pad& pad);  // src/game/pad_layout.cpp: B to crouch, held to go prone
+void AimTogglePad(input::Pad& pad);  // src/game/mouse_look.cpp: the aim button as a toggle
 
 namespace {
+
+#ifdef _WIN32
+// the player has bound the key (by its name in the bindings) to something
+bool KeyBound(const char* key) {
+    size_t count;
+    input::Actions(&count);
+    for (size_t i = 0; i < count; i++)
+        for (int slot = 0; slot < 2; slot++)
+            if (input::Binding(i, slot) == key) return true;
+    return false;
+}
+#endif
 
 // window thread, each message after ImGui's
 bool Message(void*, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result) {
@@ -39,8 +56,32 @@ bool Message(void*, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result) {
     constexpr intptr_t kKeyWasDown = 1 << 30;
     // F10 arrives as a system key: it would open the window menu
     if ((msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && !(lp & kKeyWasDown)) {
+        // the console (console.h) on the key under Escape, by its place on the keyboard whatever it types there;
+        // not when the player has bound that key to something, nor while a key box waits or a name is typed, nor before
+        // a profile is signed in
+        constexpr intptr_t kUnderEscape = 0x29;
+        if (((lp >> 16) & 0x1FF) == kUnderEscape && !app::Capturing() && !input::TextEntry() &&
+            (app::console::Open() || (app::console::Allowed() && !KeyBound("Backtick")))) {
+            app::console::Toggle();
+            if (app::console::Open()) input::ReleaseCursor();
+            *result = 0;
+            return true;
+        }
+        if (wp == VK_ESCAPE && app::console::Open()) {
+            app::console::Toggle();
+            *result = 0;
+            return true;
+        }
+        // F12 saves a picture of the screen (screenshots\ beside the exe), unless the player has bound it or a key
+        // box waits for a key
+        if (wp == VK_F12 && !app::Capturing() && !KeyBound("F12")) {
+            gpu::g_screenshot = true;
+            *result = 0;
+            return true;
+        }
         if (wp == VK_F10 || (wp == VK_ESCAPE && app::MenuOpen() && !app::Capturing())) {
-            app::ToggleMenu();
+            if (app::PanelOpen()) app::CloseSettings();
+            else app::ToggleMenu();
             *result = 0;
             return true;
         }
@@ -88,6 +129,14 @@ void Pad(int port, input::Pad& pad) {
     }
     // the keys press the default layout's controls; in play they follow the layout picked in the game's options
     ModernPad(pad);
+    AimTogglePad(pad);
+    {  // (each press of the controller's own pause button goes in the log, the first 200: see input::Keyboard)
+        static bool was = false;
+        static int said = 0;
+        bool now = (pad.buttons & 0x10) != 0;
+        if (now && !was && said++ < 200) LOGR("pause button from the controller");
+        was = now;
+    }
     input::Pad keys;
     input::Keyboard(keys);
     input::Pad out = keys;
@@ -143,11 +192,17 @@ void Ui(double fps) {
     game::UpdateFrameBand();
 #ifdef _WIN32
     app::DrawUi(fps);
-    if (!app::MenuOpen() || app::PcOptionsOpen()) cursor::Draw();
+    if ((!app::MenuOpen() || app::PanelOpen()) && !app::PanelOnController()) cursor::Draw();
 #else
     (void)fps;
 #endif
 }
+
+// the game's own options (options.h's GameOption), as the settings file names them
+constexpr const char* kGameOptionKeys[kGameOptions] = {
+    "game_subtitles", "game_crosshair", "game_friendly_tags", "game_alternate_tank_control", "game_ads_toggle",
+    "game_invert_aim", "game_vibration", "game_volume", "game_controller_configuration",
+};
 
 float ReadFloat(const toml::table& t, const char* key, float fallback) {
     return float(t[key].value_or(double(fallback)));
@@ -158,10 +213,14 @@ void Load(const void* table) {
     const toml::table& t = *static_cast<const toml::table*>(table);
     Options& o = Opt();
     o.fov = ClampFov(o.fov);
+    o.gun_fov = ClampGunFov(o.gun_fov);
     o.mouse_sensitivity = ReadFloat(t, "mouse_sensitivity", o.mouse_sensitivity);
     o.mouse_vertical_sensitivity = ReadFloat(t, "mouse_vertical_sensitivity", o.mouse_vertical_sensitivity);
     o.look_sensitivity_x = int32_t(t["look_sensitivity_x"].value_or(int64_t(-1)));
     o.look_sensitivity_y = int32_t(t["look_sensitivity_y"].value_or(int64_t(-1)));
+    for (int i = 0; i < kGameOptions; i++) o.game_options[size_t(i)] = int32_t(t[kGameOptionKeys[i]].value_or(int64_t(-1)));
+    o.master_volume = int32_t(t["game_volume_percent"].value_or(int64_t(-1)));
+    o.settings_profile = t["profile"].value_or(std::string());
     o.keys.clear();
     if (const toml::table* keys = t["keys"].as_table())
         for (auto&& [id, value] : *keys)
@@ -174,8 +233,12 @@ void Save(void* table) {
     const Options& o = Opt();
     t.insert_or_assign("mouse_sensitivity", double(o.mouse_sensitivity));
     t.insert_or_assign("mouse_vertical_sensitivity", double(o.mouse_vertical_sensitivity));
+    if (o.master_volume >= 0) t.insert_or_assign("game_volume_percent", int64_t(o.master_volume));
     if (o.look_sensitivity_x >= 0) t.insert_or_assign("look_sensitivity_x", int64_t(o.look_sensitivity_x));
     if (o.look_sensitivity_y >= 0) t.insert_or_assign("look_sensitivity_y", int64_t(o.look_sensitivity_y));
+    for (int i = 0; i < kGameOptions; i++)
+        if (o.game_options[size_t(i)] >= 0) t.insert_or_assign(kGameOptionKeys[i], int64_t(o.game_options[size_t(i)]));
+    t.insert_or_assign("profile", o.settings_profile);
     size_t count;
     const input::Action* actions = input::Actions(&count);
     toml::table keys;
@@ -188,14 +251,18 @@ void Save(void* table) {
 
 // after the settings load, before the window and boot
 void Init() {
+    // This version runs on DirectX 12 alone: whatever an earlier build's Graphics API row left in the settings, and
+    // no other renderer in its place if it cannot start.
+    gpu::g_d3d12_only = true;
+    app::Get().renderer = app::Renderer::D3D12;
     input::LoadBindings();
     InitPrompts();
-    // the frame rate is one of the menu's (30, 60, 120, 144, 240 or 0 for no limit), whatever an older settings file
-    // says. (The game takes each frame's time from the clock, Com_Frame 0x2A70C0, as the engine it comes from does:
-    // nothing of it counts frames. Movies keep their own 30: src/game/movies.cpp.)
+    InitReflections();
+    // the frame rate is one of the menu's (30, 60, 120, 144, 240 or 0 for no limit) or any other the console's
+    // com_maxfps set, 5 to 999. (The game takes each frame's time from the clock, Com_Frame 0x2A70C0, as the engine
+    // it comes from does: nothing of it counts frames. Movies keep their own 30: src/game/movies.cpp.)
     app::Settings& s = app::Get();
-    constexpr uint32_t kCaps[] = {0, 30, 60, 120, 144, 240};
-    if (std::find(std::begin(kCaps), std::end(kCaps), s.fps_cap) == std::end(kCaps)) s.fps_cap = 60;
+    if ((s.fps_cap && s.fps_cap < 5) || s.fps_cap > 999) s.fps_cap = 60;
 }
 
 }  // namespace
@@ -219,6 +286,8 @@ const app::GameInfo app::kGame = {
     .images = {{"default.xbe", "CoD2BRO"}},  // each recompiled xbe and its exe, for title launches
     .options = {{"fps_counter", &game::Opt().fps_counter, nullptr},
                 {"fov", nullptr, &game::Opt().fov},
+                {"view_model_fov", nullptr, &game::Opt().gun_fov},
+                {"ads_fov_scaled", &game::Opt().ads_fov_scaled, nullptr},
                 {"invert_mouse", &game::Opt().invert_mouse, nullptr},
                 {"invert_mouse_x", &game::Opt().invert_mouse_x, nullptr},
                 {"qwerty_typewriter", &game::Opt().qwerty_typewriter, nullptr},
@@ -226,9 +295,26 @@ const app::GameInfo app::kGame = {
                 {"modern_layout", &game::Opt().modern_layout, nullptr},
                 {"brightness", nullptr, &game::Opt().brightness},
                 {"view_distance", nullptr, &game::Opt().view_distance},
+                {"keep_bodies", &game::Opt().keep_bodies, nullptr},
+                {"ambient_occlusion", nullptr, &game::Opt().ambient_occlusion},
+                {"ads_depth_of_field", &game::Opt().ads_dof, nullptr},
+                {"blur_gun_sight", &game::Opt().gun_blur, nullptr},
+                {"water", nullptr, &game::Opt().water},
+                {"sky", nullptr, &game::Opt().sky},
+                {"cloud_shadows", &game::Opt().cloud_shadows, nullptr},
+                {"sun_shadows", &game::Opt().sun_shadows, nullptr},
+                {"shadow_distance", nullptr, &game::Opt().shadow_distance},
+                {"cutscene_bars", &game::Opt().cutscene_bars, nullptr},
+                {"aspect_ratio", nullptr, &game::Opt().aspect},
                 {"aim_assist", &game::Opt().aim_assist, nullptr},
                 {"hints", &game::Opt().hints, nullptr},
                 {"hide_hud", &game::Opt().hide_hud, nullptr},
+                {"lean_toggle", &game::Opt().lean_toggle, nullptr},
+                {"aim_toggle", &game::Opt().aim_toggle, nullptr},
+                {"music_volume", nullptr, &game::Opt().music_volume},
+                {"menu_music_volume", nullptr, &game::Opt().menu_music_volume},
+                {"effects_volume", nullptr, &game::Opt().effects_volume},
+                {"voice_volume", nullptr, &game::Opt().voice_volume},
                 {"walk_speed", nullptr, &game::Opt().walk_speed}},  // game settings kept in the settings file
     .load = game::Load,  // reads more from the settings file's toml::table: mouse sensitivities, [keys]
     .save = game::Save,  // writes more into it

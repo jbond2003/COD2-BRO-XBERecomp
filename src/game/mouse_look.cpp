@@ -13,6 +13,7 @@
 #include "common/cheats.h"
 #include "common/menu_state.h"
 #include "common/mouse_keyboard.h"
+#include "common/options.h"
 #include "core/input.h"
 #include "core/log.h"
 #include "cpu/x86_ops.h"
@@ -151,6 +152,38 @@ void RemapToLayout(const input::Pad& from, input::Pad& to) {
     }
 }
 
+// Aim Down Sights as a toggle (the Gameplay tab) on the controller, each poll of port 0's: the button the layout in
+// use aims with (the one bound to +speed, the left trigger in the default layout) brings the gun up on a press and
+// lowers it on the next, and is held for the game while the gun is up.
+void AimTogglePad(input::Pad& pad) {
+    bool on = Opt().aim_toggle && pad.connected;
+    const PadControl* aim = &kPadControls[6];
+    if (on) {
+        bool any = false;
+        const PadControl* bound_to = nullptr;
+        for (const PadControl& c : kPadControls) {
+            char bound[64];
+            Binding(c.key_code, bound);
+            any = any || bound[0];
+            if (SameCommand(bound, "+speed")) bound_to = &c;
+        }
+        if (any) aim = bound_to;  // (no bindings yet: the default layout)
+    }
+    if (!on || !aim) {
+        input::PadAimToggled(false, false);
+        return;
+    }
+    // a trigger counts as pressed well in and as let go nearly out, so one squeeze is one press
+    constexpr uint8_t kPressed = 0x60, kReleased = 0x30;
+    static bool down = false;
+    down = Value(pad, *aim) > (down ? kReleased : kPressed);
+    bool aiming = input::PadAimToggled(down, true);
+    if (!input::Playing()) return;  // menus read the button as it is
+    if (aim->digital) pad.buttons &= uint16_t(~aim->digital);
+    else pad.analog[aim->analog] = 0;
+    if (aiming) Press(pad, *aim, 0xFF);
+}
+
 // where RemapToLayout sends default control i (kPadControls' order: A B X Y black white LT RT, right and left stick
 // clicks, dpad up down left right): the index of the control it presses now, -1 for none
 int PadTarget(size_t i) {
@@ -174,6 +207,16 @@ int PadTarget(size_t i) {
     return -1;
 }
 
+// two controls (kPadControls' order) bound to one command in the layout in use, as the Modern layout's two shoulder
+// buttons both throw a grenade: a hint may draw either, so a key's cap goes on both
+bool PadSameBinding(size_t a, size_t b) {
+    if (a >= std::size(kPadControls) || b >= std::size(kPadControls)) return false;
+    char first[64], second[64];
+    Binding(kPadControls[a].key_code, first);
+    Binding(kPadControls[b].key_code, second);
+    return first[0] && std::strcmp(first, second) == 0;
+}
+
 }  // namespace game
 
 X86_EXTERN_FUNC(__imp__sub_002B39E0);
@@ -183,7 +226,7 @@ X86_FUNC(sub_002B39E0) {
     {
         X86HostFp host_fp;
         MouseLook();
-        game::WatchVehicles();
+        game::WatchVehicles(ctx);
     }
     __imp__sub_002B39E0(ctx, base);
 }
