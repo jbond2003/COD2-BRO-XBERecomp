@@ -289,6 +289,7 @@ const app::GameInfo app::kGame = {
                 {"blur_gun_sight", &game::Opt().gun_blur, nullptr},
                 {"water", nullptr, &game::Opt().water},
                 {"sky", nullptr, &game::Opt().sky},
+                {"cloud_shadows", &game::Opt().cloud_shadows, nullptr},
                 {"sun_shadows", &game::Opt().sun_shadows, nullptr},
                 {"shadow_distance", nullptr, &game::Opt().shadow_distance},
                 {"cutscene_bars", &game::Opt().cutscene_bars, nullptr},

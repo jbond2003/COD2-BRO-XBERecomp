@@ -49,6 +49,7 @@ struct Options {
     bool sun_shadows = false;    // shadows fall away from the sun (src/game/shadows.cpp)
     bool gun_blur = false;       // the gun nearest the eye goes out of focus while aiming (src/game/fov.cpp)
     uint32_t sky = 0;            // a mission's sky: 0 the game's own, 1 with the port's clouds, sun and stars drawn over its dome (src/game/sky_shader.cpp)
+    bool cloud_shadows = true;   // with sky 1: the clouds' shadows move over the ground (src/game/sky_shader.cpp)
     uint32_t water = 0;          // the sea, rivers and ponds: 0 the game's own, 1 it mirrors what stands over it, 2 the port's own water (src/game/reflections.cpp)
     bool keep_bodies = false;    // dead soldiers stay where they fell (src/game/bodies.cpp)
     uint32_t aspect = 0;         // the picture's shape: 0 the window's own, 1 4:3, 2 16:10, 3 16:9, 4 21:9, 5 32:9 (src/game/ultrawide.cpp)

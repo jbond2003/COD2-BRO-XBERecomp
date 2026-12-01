@@ -63,6 +63,7 @@ struct {
     float sun[3] = {};  // the way its light travels (down: z below 0), 0 while none is known
     uint32_t grid = 0;  // the grid it was read from: another level's is another sun
     float lean = 0;     // 0 straight down to 1 along the sun, eased
+    float open = 1;     // 0 where no sun reaches the player (indoors) to 1 in it, eased
     std::chrono::steady_clock::time_point at;
     float height = 60;  // the eye over the ground, eased
 } g_sun;
@@ -164,7 +165,8 @@ void SunShadowCamera(X86Context& ctx, uint8_t*) {
     if (g_own_width > 0) G<float>(kShadowWidth) = g_own_width * farther;
     G<float>(kShadowDepth) = kOwnDepth;
     // (new water wants the sun too, for its glint: SunForWater)
-    bool wanted = game::Opt().sun_shadows || game::Opt().water >= 2;
+    // (and so do the clouds' shadows, to be fainter indoors: SunOnPlayer)
+    bool wanted = game::Opt().sun_shadows || game::Opt().water >= 2 || (game::Opt().sky && game::Opt().cloud_shadows);
     bool found = wanted && grid && FindSun(grid, &G<float>(kViewOrigin));
     bool lit = game::Opt().sun_shadows && found;
     // Out of the sun (indoors, or the setting off) the shadows ease back to straight down, and out again in it.
@@ -173,6 +175,7 @@ void SunShadowCamera(X86Context& ctx, uint8_t*) {
     g_sun.at = now;
     g_sun.lean += std::clamp((lit ? 1.0f : 0.0f) - g_sun.lean, -passed * 1.5f, passed * 1.5f);
     if (g_sun.lean > 0.9999f) g_sun.lean = 1.0f;
+    g_sun.open += std::clamp((found || !wanted ? 1.0f : 0.0f) - g_sun.open, -passed * 0.5f, passed * 0.5f);
     // How high the eye is over the ground (a soldier's 60 units, a tank's camera a few hundred, more over a slope):
     // a trace straight down from it, eased so that a wall's top passing under the eye does not make the shadows jump.
     {
@@ -488,6 +491,8 @@ bool SunForWater(float way[3]) {
     for (int k = 0; k < 3; k++) way[k] = -g_sun.sun[k];
     return true;
 }
+
+float SunOnPlayer() { return std::clamp(g_sun.open, 0.0f, 1.0f); }
 
 void SunForOcclusion(uint32_t scene) {
     if (!g_sun_rows_set || !scene || !gpu::g_sun_depth_ok.load(std::memory_order_relaxed)) return;
