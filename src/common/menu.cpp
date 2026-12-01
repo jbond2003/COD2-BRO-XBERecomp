@@ -1123,9 +1123,10 @@ constexpr TabRow kTabRows[] = {
     // the Controller tab is the game's Controller screen: these in two columns of three, the picture under them
     {kControllerTab, kGInvert, "Invert Aim", "Pushing the right stick up looks down.", ""},
     {kControllerTab, kGVibration, "Vibration", "Controller rumble.", ""},
+    // (the tab's rows fill its left column first: the two sensitivities one above the other in the right one)
+    {kControllerTab, kGLayout, "Controller Configuration", "", ""},
     {kControllerTab, kGSensX, "Horizontal Sensitivity", "How fast the right stick turns you left and right.", ""},
     {kControllerTab, kGSensY, "Vertical Sensitivity", "How fast the right stick looks up and down.", ""},
-    {kControllerTab, kGLayout, "Controller Configuration", "", ""},
 };
 
 constexpr struct {
