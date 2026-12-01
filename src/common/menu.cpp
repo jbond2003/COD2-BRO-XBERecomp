@@ -344,15 +344,15 @@ std::string RowText(RowId id, int step, Settings& s) {
             // smoothing by SMAA. The settings themselves say which it is: any of them changed by hand shows Custom.
             // A step goes to the other one.
             game::Options& o = O();
-            // (Water and Sky are in neither yet: Original turns them back to the game's, Remastered leaves them as they are)
             bool original = !o.ads_dof && !o.gun_blur && !o.sun_shadows && !o.shadow_distance && !o.ambient_occlusion && !o.keep_bodies && !o.water && !o.sky &&
                             DetailLevel(o.view_distance) == 0 && s.aniso == 0 && s.msaa == 0 && !s.smaa;
             bool remastered = o.ads_dof && o.gun_blur && o.sun_shadows && o.shadow_distance == 2 && o.ambient_occlusion == 2 && o.keep_bodies &&
-                              DetailLevel(o.view_distance) == 2 && s.aniso == 16 && s.msaa == 0 && s.smaa;
+                              DetailLevel(o.view_distance) == 2 && s.aniso == 16 && s.msaa == 0 && s.smaa && o.water == 2 && o.sky == 1;
             if (step) {
                 bool to = original ? true : remastered ? false : step > 0;  // to Remastered
                 o.ads_dof = o.gun_blur = o.sun_shadows = o.keep_bodies = s.smaa = to;
-                if (!to) o.water = o.sky = 0;
+                o.water = to ? 2 : 0;
+                o.sky = to ? 1 : 0;
                 o.ambient_occlusion = to ? 2 : 0;
                 o.shadow_distance = to ? 2 : 0;
                 o.view_distance = to ? 8 : 1;
