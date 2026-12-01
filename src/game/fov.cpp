@@ -137,8 +137,13 @@ X86_FUNC(sub_0027A7B0) {
     bool keeps = def && F(def + kDefOwnFov) > 0;
     float fov = std::atan(std::tan(own * kHalfRadians) * wider) / kHalfRadians;
     if (keeps || !std::isfinite(fov) || !(own > 0 && own < 179.0f)) fov = own;
-    else if (own == kGameFov) fov = wanted;
-    else g_aim_wider = wider;
+    else {
+        // (At rest the answer is the game's 70. It is so for the first half of the way into an aim too, the view
+        // narrowing only from halfway: the gun's scene is told of the widening there as well, or it was drawn by the
+        // whole wide view until halfway and jumped, small then growing back on the way out: a player's report.)
+        if (own == kGameFov) fov = wanted;
+        g_aim_wider = wider;
+    }
     ctx.xmm[0].f[0] = fov;
     g_view_fov = fov;
 }
