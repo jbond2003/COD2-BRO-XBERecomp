@@ -37,16 +37,20 @@ struct Sight {
     float yaw;           // degrees to the left
     float pitch;         // degrees down
     float blur = 0;      // where Blur Gun Sight ends, in near planes of the gun's scene (0: the usual)
+    bool ring = false;   // aimed through a ring by the eye: Blur Gun Sight blurs the ring and the sight shows through it
 };
+// Blur Gun Sight on a gun with no ring: its notch or ladder stands in the middle of the picture, nearer the eye than
+// the blur's start, and all of it went out of focus. The blur starts this far from the middle, in half heights
+constexpr float kClear = 0.12f;
 constexpr float kUsual = 0.09f;  // for a gun not measured: the mean of those that are
 constexpr Sight kSights[] = {
     // harness: 0.09 right, 0.34 high; set from the Windows recording
-    {"m1carbine", 0.15f, 0.31f},
-    {"m1garand", 0.09f, -0.04f},  // 0.03 right, 0.01 low
-    {"m1garand_medic", 0.09f, -0.04f},
-    {"m1garand_engineer", 0.09f, -0.04f},
-    {"thompson", 0.05f, -0.10f},  // 0.01 left, 0.07 low
-    {"bar", 0.11f, -0.11f},       // 0.05 right, 0.08 low
+    {"m1carbine", 0.15f, 0.31f, 0, true},
+    {"m1garand", 0.09f, -0.04f, 0, true},  // 0.03 right, 0.01 low
+    {"m1garand_medic", 0.09f, -0.04f, 0, true},
+    {"m1garand_engineer", 0.09f, -0.04f, 0, true},
+    {"thompson", 0.05f, -0.10f, 0, true},  // 0.01 left, 0.07 low
+    {"bar", 0.11f, -0.11f, 0, true},     // 0.05 right, 0.08 low
     {"mp40", 0.14f, -0.35f},      // 0.08 right, 0.32 low (the post in its hood)
     {"kar98", 0.19f, 0.26f},      // 0.13 right, 0.29 high
     {"gewehr43", 0.09f, -0.15f},  // 0.03 right, 0.12 low
@@ -57,6 +61,7 @@ constexpr Sight kSights[] = {
 
 float g_pitch = 0;  // with Yaw()'s answer: the gun in hand's turn down
 float g_blur = 0;   // and where its blur ends
+float g_clear = 0;  // and how far from the middle its blur starts (0: anywhere)
 
 // the turn for the weapon in hand
 float Yaw() {
@@ -69,6 +74,7 @@ float Yaw() {
     yaw = 0;
     g_pitch = 0;
     g_blur = 0;
+    g_clear = 0;
     uint32_t name = def ? R32(def + 8) : 0;
     if (!name) return yaw;
     // a gun aimed through its own sights: one that aims (aimDownSight, +0x6DC) with no scope picture over the screen
@@ -78,12 +84,14 @@ float Yaw() {
     bool scoped = scope >= 0x10000 && mem::IsCommitted(scope) && kernel::G<uint8_t>(scope) != 0;
     if (!R32(def + 0x6DC) || scoped) return yaw;
     yaw = kUsual;
+    g_clear = kClear;
     const char* text = static_cast<const char*>(kernel::HostPtr(name));
     for (const Sight& s : kSights) {
         if (strncmp(text, s.weapon, 32) == 0) {
             yaw = s.yaw;
             g_pitch = s.pitch;
             g_blur = s.blur;
+            g_clear = s.ring ? 0.0f : kClear;
         }
     }
     return yaw;
@@ -96,6 +104,11 @@ namespace game {
 float GunBlurEnd() {
     Yaw();
     return g_blur;
+}
+// How far from the middle of the picture its blur starts (gpu::g_gun_clear), 0 for a gun aimed through a ring
+float GunBlurClear() {
+    Yaw();
+    return g_clear;
 }
 }  // namespace game
 
