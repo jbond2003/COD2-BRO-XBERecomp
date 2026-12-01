@@ -41,7 +41,6 @@ Sun shadows:
 **Extras**
 - New PC options menu, with settings saved per profile.
 - Sharp text and widescreen menus.
-- Texture packs.
 - Developer console with commands, on the tilde key (~).
 - F12 screenshots.
 
