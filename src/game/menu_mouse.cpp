@@ -2484,6 +2484,9 @@ X86_EXTERN_FUNC(__imp__sub_00316DD0);
 // pictures in it. The button prompts draw theirs as letters of font 2 (0x320CE0: '"' is A, and src/game/prompts.cpp
 // gives that letter the picture of the buttons in use), at that font's own size, in white, their middle on the line's.
 // So the text (ecx, placed and coloured for this frame) is drawn three times: the words each side, and the letter.
+// Under the front end's art it is drawn higher, in the rows a widescreen window shows, the words with their black
+// edge, as FootBegin does for the plain prompt (drawn where the game has it, it was below the window's last row: no
+// prompt at all on a controller, his report).
 // False when the parts cannot be measured: nothing is drawn.
 bool TitlePadPrompt(X86Context& ctx, uint32_t widget) {
     static uint32_t press = GameString("Press"), to_start = GameString("to start");
@@ -2516,21 +2519,29 @@ bool TitlePadPrompt(X86Context& ctx, uint32_t widget) {
         float left = x - ((align & 0x20) ? total : (align & 0x10) ? 0.0f : total / 2);
         // a part's place for the widget's own alignment, its left edge at `at`
         auto place = [&](float at, float w) { return at + ((align & 0x20) ? w : (align & 0x10) ? 0.0f : w / 2); };
-        auto draw = [&](uint32_t str, float at, float w, float py) {
+        float up = FootLift(widget);
+        auto draw = [&](uint32_t str, float at, float w, float py, bool edge) {
+            constexpr float kEdge = 1.1f, kSlant = 0.78f;
+            constexpr float kAround[9][2] = {{kEdge, 0}, {-kEdge, 0}, {0, kEdge}, {0, -kEdge}, {kSlant, kSlant},
+                                             {-kSlant, kSlant}, {kSlant, -kSlant}, {-kSlant, -kSlant}, {0, 0}};
             W32(widget + 0x1C, str);
-            kernel::G<float>(widget + 0x2C) = place(at, w);
-            kernel::G<float>(widget + 0x30) = py;
-            ctx.ecx = widget;
+            uint32_t own = R32(widget + 0x50);
             bool was = g_foot_draw;
             g_foot_draw = true;  // straight to the game's draw
-            kernel::CallGuest(ctx, 0x321160, {});
+            for (int i = edge && up > 0.0f ? 0 : 8; i < 9; i++) {
+                W32(widget + 0x50, i < 8 ? own & 0xFF000000 : own);
+                kernel::G<float>(widget + 0x2C) = place(at, w) + kAround[i][0];
+                kernel::G<float>(widget + 0x30) = py - up + kAround[i][1];
+                ctx.ecx = widget;
+                kernel::CallGuest(ctx, 0x321160, {});
+            }
             g_foot_draw = was;
         };
-        draw(press, left, w_press, y);
-        draw(to_start, left + w_press + gap + w_button + gap, w_start, y);
+        draw(press, left, w_press, y, true);
+        draw(to_start, left + w_press + gap + w_button + gap, w_start, y, true);
         float lift = (align & 0x80) ? (h_button - h) / 2 : (align & 0x40) ? (h - h_button) / 2 : 0.0f;
         as_button(true);
-        draw(button, left + w_press + gap, w_button, y + lift);
+        draw(button, left + w_press + gap, w_button, y + lift, false);
         as_button(false);
         static bool told = false;
         if (!told) {
