@@ -1,0 +1,14 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Call of Duty 2: Big Red One",
+  "system": "Xbox",
+  "type": "recomp",
+  "project": "Call of Duty 2: Big Red One - XBE Recomp",
+  "status": "released",
+  "targets": ["Windows"],
+  "toolchain": "Xboxxberecomp",
+  "approach": "Static recompilation of the original Xbox game with Xbox XBE Recomp, with Direct3D 12, Direct3D 11 and Vulkan renderers",
+  "maintainers": [{ "name": "jbond2003", "link": "https://github.com/jbond2003" }],
+  "links": [{ "label": "Releases", "url": "https://github.com/jbond2003/COD2-BRO-XBERecomp/releases" }],
+  "notes": "The single player campaign on Windows, with keyboard and mouse, a modern controller layout, high frame rates, widescreen and ultrawide, HDR and a PC settings menu. You need your own copy of the game."
+}
