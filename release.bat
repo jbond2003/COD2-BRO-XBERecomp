@@ -46,12 +46,15 @@ if exist "%D3DCOMPILER%" copy /y "%D3DCOMPILER%" "%STAGE%\" >nul
 rem the Vulkan renderer builds its shaders with these two (the build puts them beside the executable)
 for %%f in (dxcompiler dxil) do if exist "%OUT%\%%f.dll" (copy /y "%OUT%\%%f.dll" "%STAGE%\" >nul) else (echo WARNING: %OUT%\%%f.dll not found: the Vulkan renderer will not start from this zip.)
 copy /y README.md "%STAGE%\" >nul || goto :fail
-copy /y LICENSE "%STAGE%\LICENSE.txt" >nul || goto :fail
+rem the notices stay beside the README, which links to them; the licence texts have a folder of their own
 copy /y THIRD_PARTY_NOTICES.md "%STAGE%\" >nul || goto :fail
-copy /y "%SDK%\THIRD_PARTY.txt" "%STAGE%\" >nul || goto :fail
-if exist "%SDK%\LICENSE" copy /y "%SDK%\LICENSE" "%STAGE%\LICENSE-XboxXBE-Recomp.txt" >nul
-mkdir "%STAGE%\font-licenses" || goto :fail
-copy /y fonts\licenses\*.txt "%STAGE%\font-licenses\" >nul || goto :fail
+mkdir "%STAGE%\licenses\fonts" || goto :fail
+copy /y LICENSE "%STAGE%\licenses\LICENSE.txt" >nul || goto :fail
+copy /y "%SDK%\THIRD_PARTY.txt" "%STAGE%\licenses\" >nul || goto :fail
+if exist "%SDK%\LICENSE" copy /y "%SDK%\LICENSE" "%STAGE%\licenses\LICENSE-XboxXBE-Recomp.txt" >nul
+copy /y fonts\licenses\*.txt "%STAGE%\licenses\fonts\" >nul || goto :fail
+rem the Hack font's licence is a .md file: packed with the others as a .txt
+copy /y fonts\licenses\Hack-LICENSE.md "%STAGE%\licenses\fonts\Hack-LICENSE.txt" >nul || goto :fail
 rem the compiler folder without its work folder (the build's game code); xbe_recomp.exe needs its own runtime copy,
 rem Windows only looks beside the exe it starts
 robocopy "%OUT%\compiler" "%STAGE%\compiler" /e /xd "%CD%\%OUT%\compiler\work" /xf *.dll /njh /njs /nfl /ndl >nul

@@ -1180,7 +1180,7 @@ struct SliderRange {
 };
 bool Slider(RowId id, SliderRange& r) {
     switch (id) {
-        case kFov:
+        case kFov: r = {float(game::kMinFov), float(game::kMaxFov), 1}; return true;
         case kGunFov: r = {float(game::kMinFov), float(game::kMaxGunFov), 1}; return true;
         case kBrightness: r = {50, 200, 1}; return true;
         case kRenderResolution: r = {20, 200, 1}; return true;

@@ -901,8 +901,10 @@ void PauseMenu(uint32_t menu) {
 
 // (locked or not: a click right after the hover that selected it finds the screen still moving its highlight, and
 // its A is ours all the same; PC Options then opens once the screen is still)
+// Only while the game is paused: the pause screen stays the in-game manager's current one through play, hidden, with
+// its selection where it was left, and the jump button there (A) opened PC Options from play.
 bool PausePcSelected() {
-    return g_pause.screen && g_pause.index >= 0 && Frame() - g_pause.frame <= 2 &&
+    return g_pause.screen && g_pause.index >= 0 && Frame() - g_pause.frame <= 2 && game::ClientPaused() &&
            R16s(g_pause.screen + 0x22) == g_pause.index;
 }
 
@@ -2437,7 +2439,7 @@ void OptionsPad(input::Pad& pad) {
     if (asking) {
         if (b_edge && g_exit_ask == ExitAsk::kUp) g_exit_ask_back = true;
         if (b) hidden |= 8;
-    } else if (PcEntryUp(g_exit)) {
+    } else if (PcEntryUp(g_exit) && game::ClientPaused()) {  // (in play the pause screen is still current, hidden)
         uint32_t menu = g_exit.screen;
         bool last = R16s(menu + 0x22) == R16s(menu + 0x26) - 1, locked = R8(menu + 0x30);
         if (!g_exit.selected) {
