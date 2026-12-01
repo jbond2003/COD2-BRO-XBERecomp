@@ -171,3 +171,47 @@ void WideFov(X86Context& ctx, uint8_t*) {
 
 // R_RenderView, the view's scene just given its shape
 void WideView(X86Context&, uint8_t*) { game::WideScene(); }
+
+// The renderer takes the view's four edge planes for what it leaves out (R_SetupFrustum's copy of them, 0x95E518 on,
+// 0x14 bytes each: a normal pointing into the view and its distance). The game makes the two at the sides from a
+// fov_x it holds to 121.3 degrees, and the picture is wider than that from a field of view of about 105 on 16:9 (133
+// degrees at 120): walls and things near the left and right edges were left out as the player turned. The side planes
+// are turned out to where the picture ends, by the planes above and below (which are right) and the picture's shape.
+X86_EXTERN_FUNC(__imp__sub_00237940);
+X86_FUNC(sub_00237940) {
+    {
+        X86HostFp host_fp;
+        constexpr uint32_t kOrigin = 0x95E3A0, kForward = 0x95E3AC, kLeft = 0x95E3B8, kPlanes = 0x95E518;
+        constexpr float kMargin = 0.035f;  // radians over the edge (2 degrees)
+        constexpr float kMost = 1.48f;     // 85 degrees
+        const float* o = &kernel::G<float>(kOrigin);
+        const float* f = &kernel::G<float>(kForward);
+        const float* l = &kernel::G<float>(kLeft);
+        auto dot = [](const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+        // the half angle up and down: from a plane with nothing of the view's left in its normal
+        float half_y = 0;
+        for (int i = 0; i < 4; i++) {
+            const float* n = &kernel::G<float>(kPlanes + i * 0x14);
+            float s = dot(n, f);
+            if (std::fabs(dot(n, l)) < 0.05f && s > 0.01f && s < 0.999f) half_y = std::max(half_y, std::asin(s));
+        }
+        float shape = kernel::R32(0x948F64) ? 16.0f / 9.0f * game::WideFactor() : 4.0f / 3.0f;
+        if (half_y > 0 && std::isfinite(shape)) {
+            float half_x = std::min(std::atan(std::tan(half_y) * shape) + kMargin, kMost);
+            for (int i = 0; i < 4; i++) {
+                float* n = &kernel::G<float>(kPlanes + i * 0x14);
+                float s = dot(n, f), side = dot(n, l);
+                if (std::fabs(side) < 0.2f || !(s > 0.01f) || !(s < 0.999f) || std::asin(s) >= half_x) continue;
+                // the part of the normal across the view, kept; more of the view's forward in it
+                float across[3], len = 0;
+                for (int k = 0; k < 3; k++) across[k] = n[k] - s * f[k], len += across[k] * across[k];
+                len = std::sqrt(len);
+                if (!(len > 0.001f)) continue;
+                float c = std::cos(half_x), sn = std::sin(half_x);
+                for (int k = 0; k < 3; k++) n[k] = across[k] / len * c + f[k] * sn;
+                n[3] = dot(n, o);
+            }
+        }
+    }
+    __imp__sub_00237940(ctx, base);
+}
