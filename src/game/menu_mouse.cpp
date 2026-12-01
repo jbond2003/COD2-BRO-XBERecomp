@@ -1420,6 +1420,20 @@ void PcScreenTakeBeforeDraw(X86Context& ctx) {
     PcScreenPoll(ctx, R32(want->manager), screen);
 }
 
+// A widget is about to be drawn and the pause menu is up: its lines are named, sized and placed, and Exit to Desktop
+// is under them, before the first of them is drawn. Left to the frame's poll, the menu's first frame of a level was
+// drawn as the game has it (other names, larger, no sixth line) and the lines were seen to shift as it opened.
+void PauseBeforeDraw() {
+    static uint32_t done = ~0u;
+    uint32_t frame = Frame();
+    if (done == frame) return;
+    uint32_t menu = ActiveScreen(kInGame);
+    if (!menu || R32(menu) != kPauseVtable) return;
+    done = frame;
+    PauseMenu(menu);
+    UpdatePcEntry(menu, g_exit);
+}
+
 // On the pause menu the asking moves the game's selection from PC Options to the line that opens the screen: the two
 // lines are drawn in each other's colour meanwhile, so the highlight stays on PC Options. The other line's widget, or 0.
 uint32_t PausePendingSwap(uint32_t widget) {
@@ -2651,6 +2665,7 @@ void BarToTheBottom(uint32_t widget) {
 X86_FUNC(sub_00316DD0) {
     BarToTheBottom(ctx.ecx);
     PcScreenTakeBeforeDraw(ctx);
+    PauseBeforeDraw();
     PcScreenDrawMarks(ctx, ctx.ecx);
     if (PcScreenHidesPicture(ctx.ecx) || HudHidden()) {
         ctx.esp += 4;  // its ret, skipped with it
@@ -2752,7 +2767,7 @@ X86_FUNC(sub_000661C0) {
 // a text widget's draw (ecx widget)
 X86_FUNC(sub_00321160) {
     uint32_t widget = ctx.ecx;
-    if (!g_foot_draw) PcScreenTakeBeforeDraw(ctx);
+    if (!g_foot_draw) PcScreenTakeBeforeDraw(ctx), PauseBeforeDraw();
     game::ModernPadLabel modern_place(widget);  // the Controller screen's labels follow the Modern picture
     if (g_foot_draw) {  // (a copy for the black edge, or part of a moved one)
         __imp__sub_00321160(ctx, base);
