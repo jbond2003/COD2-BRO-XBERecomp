@@ -1073,7 +1073,7 @@ constexpr TabRow kTabRows[] = {
     {kGraphicsTab, kGunBlur, "Blur Gun Sight", "Blurs the part of the gun closest to your eye while you aim down sights.", "r_blurGunSight"},
     {kGraphicsTab, kShadows, "Shadows", "Low is the original, shadows fall straight down. High casts them from the sun, further out, and vehicles cast them too.", "r_sunShadows"},
     {kGraphicsTab, kReflections, "Water", "Reflections adds reflections to the original water. New is a new water shader with waves and reflections.", "r_water"},
-    {kGraphicsTab, kSky, "Sky", "New is a sky shader with moving clouds, the sun or moon's glow and stars, matching each mission's time of day.", "r_sky"},
+    {kGraphicsTab, kSky, "Sky", "New is a sky shader with moving clouds, the sun or moon's glow and stars.", "r_sky"},
     {kGraphicsTab, kCloudShadows, "Cloud Shadows", "With Sky set to New, the clouds cast soft moving shadows on the ground.", "r_cloudShadows"},
     {kGraphicsTab, kViewDistance, "Level of Detail", "How far away models keep their full detail.", "cg_viewDistance"},
     {kGraphicsTab, kKeepBodies, "Bodies Stay", "Dead bodies do not disappear.", "cg_bodiesStay"},
