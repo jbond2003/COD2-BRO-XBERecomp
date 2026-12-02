@@ -6,6 +6,7 @@
 // The pictures are in each mission's pack (D:\sp\<mission>\<mission>.cod). Each is given to the renderer (the texture
 // override of src/game/prompts.cpp) enlarged four times through a smooth curve instead of the sampler's straight
 // lines, in 8 bits a colour with a dither, so the blocks and the steps go. Nothing is added to the pictures.
+// Only with Sky set to New: on Original the game's own pictures are drawn as they are.
 
 #include <algorithm>
 #include <atomic>
@@ -17,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/options.h"
 #include "core/log.h"
 #include "gpu/texture.h"
 #include "gpu/texture_override.h"
@@ -108,7 +110,8 @@ std::vector<float> Decode(const Sky& s) {
                 pal[2][k] = four ? (2 * pal[0][k] + pal[1][k]) / 3 : (pal[0][k] + pal[1][k]) / 2;
                 pal[3][k] = four ? (pal[0][k] + 2 * pal[1][k]) / 3 : 0.0f;
             }
-            pal[2][3] = pal[3][3] = 1.0f;  // (DXT1's one transparent colour is not used by a sky: drawn black, opaque)
+            pal[2][3] = 1.0f;
+            pal[3][3] = four ? 1.0f : 0.0f;  // DXT1's transparent colour (the moon's picture has it round the moon)
             float alpha[8] = {1, 1, 1, 1, 1, 1, 1, 1};
             uint64_t alpha_bits = 0;
             if (s.dxt5) {
@@ -131,7 +134,7 @@ std::vector<float> Decode(const Sky& s) {
                 o[0] = p[0];
                 o[1] = p[1];
                 o[2] = p[2];
-                o[3] = s.dxt5 ? alpha[(alpha_bits >> (3 * i)) & 7] : 1.0f;
+                o[3] = s.dxt5 ? alpha[(alpha_bits >> (3 * i)) & 7] : p[3];
             }
         }
     }
@@ -225,6 +228,7 @@ std::shared_ptr<const Picture> SmoothSky(const gpu::TextureDesc& d, const uint8_
             for (int k = 0; k < 3; k++) tone |= uint32_t(std::clamp(sum[k] / count, 0.0, 1.0) * 255.0 + 0.5) << (8 * k);
             g_tone.store(tone, std::memory_order_relaxed);
         }
+        if (!Opt().sky) return nullptr;  // Original: the game's own picture
         if (!s.smooth) {
             s.smooth = Enlarge(s);
             LOGR("sky: %s drawn smooth, %ux%u from %ux%u", s.name.c_str(), s.smooth->width, s.smooth->height, s.width,

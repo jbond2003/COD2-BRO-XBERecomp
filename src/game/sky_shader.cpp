@@ -354,7 +354,7 @@ double Clock() {
 
 // render thread: what the renderer is to know of a texture's bytes, for the sky
 uint8_t SkyMarks(const gpu::TextureDesc& d, const uint8_t* guest) {
-    if (d.cube || d.depth > 1) return 0;
+    if (!Opt().sky || d.cube || d.depth > 1) return 0;  // Original: the game's sky is left as it is
     std::lock_guard lock(g_lock);
     if (g_marked.empty()) return 0;
     uint32_t size = uint32_t(gpu::LevelSize(d, 0));
@@ -407,6 +407,12 @@ void SkyClouds(uint32_t mesh) {
     // its scene is this one: what the camera shows of it is known once the scene is drawn (SkyScene)
     // (the log says each time the setting turns it on or off in a mission)
     static int said = -1;
+    // the sky's pictures are drawn smooth with New alone (sky.cpp): every texture is asked again when it changes
+    static uint32_t smooth = UINT32_MAX;
+    if (Opt().sky != smooth) {
+        if (smooth != UINT32_MAX) gpu::texture_override::Changed();
+        smooth = Opt().sky;
+    }
     int on = g_known.ok && Opt().sky ? 1 : 0;
     if (on != said) said = on, LOGR(on ? "sky: the new sky is drawn" : "sky: the game's own sky is drawn");
     g_scene = g_known.ok && Opt().sky ? R32(kScene) : 0;

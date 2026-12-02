@@ -374,12 +374,12 @@ std::string RowText(RowId id, int step, Settings& s) {
             if (step) O().gun_blur = !O().gun_blur;
             return OnOff(O().gun_blur);
         case kReflections: {
-            // the game's own water; the same with a mirror laid over it; or the port's water in its place
-            static const char* const kNames[] = {"ORIGINAL", "REFLECTIONS", "NEW"};
+            // the game's own water, or the port's water in its place (2; the old Reflections choice, 1, is New now)
             uint32_t& v = O().water;
             if (v > 2) v = 0;
-            if (step) v = (v + (step > 0 ? 1 : 2)) % 3;
-            return kNames[v];
+            if (v == 1) v = 2;
+            if (step) v = v ? 0 : 2;
+            return v ? "NEW" : "ORIGINAL";
         }
         case kSky:
             // the game's painted sky, or the port's clouds, sun, moon glow and stars over its dome
@@ -1088,7 +1088,7 @@ constexpr TabRow kTabRows[] = {
     {kGraphicsTab, kAdsDof, "Depth of Field When Aiming", "Blurs the edges of the screen while you aim down sights.", "r_dof"},
     {kGraphicsTab, kGunBlur, "Blur Gun Sight", "Blurs the part of the gun closest to your eye while you aim down sights.", "r_blurGunSight"},
     {kGraphicsTab, kShadows, "Shadows", "Low is the original, shadows fall straight down. High casts them from the sun, further out, and vehicles cast them too.", "r_sunShadows"},
-    {kGraphicsTab, kReflections, "Water", "Reflections adds reflections to the original water. New is a new water shader with waves and reflections.", "r_water"},
+    {kGraphicsTab, kReflections, "Water", "New is a new water shader with waves and reflections.", "r_water"},
     {kGraphicsTab, kSky, "Sky", "New is a sky shader with moving clouds, the sun or moon's glow and stars.", "r_sky"},
     {kGraphicsTab, kCloudShadows, "Cloud Shadows", "With Sky set to New, the clouds cast soft moving shadows on the ground.", "r_cloudShadows"},
     {kGraphicsTab, kViewDistance, "Level of Detail", "How far away models keep their full detail.", "cg_viewDistance"},

@@ -267,7 +267,8 @@ void Read() {
 uint8_t Mark(const gpu::TextureDesc& d, const uint8_t* guest) {
     std::call_once(g_read, [] { std::thread(Read).detach(); });
     if (uint8_t sky = SkyMarks(d, guest)) return sky;
-    if (!g_ready.load() || d.cube || d.depth > 1) return 0;
+    // Original: the game's water is left as it is, not even marked
+    if (!game::Opt().water || !g_ready.load() || d.cube || d.depth > 1) return 0;
     for (size_t i = 0; i < g_waters.size(); i++) {
         const Water& w = g_waters[i];
         if (w.width == d.width && w.height == d.height && gpu::LevelSize(d, 0) == w.level0.size() &&
@@ -403,7 +404,14 @@ void InitReflections() { gpu::texture_override::SetMarker(Mark); }
 void WaterReflections(X86Context&, uint8_t*) {
     using namespace kernel;
     game::SkyScene();
+    if (game::Opt().water == 1) game::Opt().water = 2;  // Reflections is no longer a choice: New in its place
     uint32_t water = game::Opt().water;
+    // the water's pictures are marked with Reflections or New alone: every texture is asked again when that changes
+    static int marked = -1;
+    if (int(water != 0) != marked) {
+        if (marked >= 0) gpu::texture_override::Changed();
+        marked = int(water != 0);
+    }
     if (!water || R32(game::kFrontEnd)) return;
     uint32_t scene = R32(game::kScene);
     X86HostFp host_fp;
