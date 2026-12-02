@@ -50,6 +50,7 @@ Sun shadows:
 - Blurred sights when aiming: the sight picture may be buggy on some guns.
 - PlayStation prompts are visible, but the touchpad is not yet supported and I have no DualShock controller to test it with.
 - Prologue mission might quickly flash a still image for a frame just before the intro text.
+- Sky and Water are bugged when to set to original, use new as a workaround for now.
 
 More in [ISSUES.md](ISSUES.md).
 
