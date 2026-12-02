@@ -49,6 +49,7 @@ Sun shadows:
 - Shaders are loaded in the background. This should eliminate stutters, but may cause a grey flicker or two on some objects.
 - Blurred sights when aiming: the sight picture may be buggy on some guns.
 - PlayStation prompts are visible, but the touchpad is not yet supported and I have no DualShock controller to test it with.
+- Prologue mission might quickly flash a still image for a frame just before the intro text.
 
 More in [ISSUES.md](ISSUES.md).
 
