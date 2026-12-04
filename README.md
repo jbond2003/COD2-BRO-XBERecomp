@@ -81,3 +81,10 @@ Made from the "World" disc (title ID 41560051, version 1). Other builds are not 
 - **Every mission unlocked:** name a profile `thereisacow1337`.
 
 </details>
+
+## Support
+
+Tipping is completely optional. I'd much prefer you support the original creator of the toolkit,
+[TGP482 on Ko-fi](https://ko-fi.com/tgp482): he's doing amazing work, and I'm just building a project off the back of it.
+
+If you like what I've done, feel free to [buy me a sausage roll](https://ko-fi.com/jaybee2003) to help my Greggs addiction.
