@@ -19,6 +19,8 @@
 | CG_DrawHudElemClock (the stopwatch face and its turning needle) | 0x0027F1F0 | cg_hud.cpp | instruction by instruction; in the same picture test |
 | CG_ScreenFade (the scripts' fade to or from a colour) | 0x00277ED0 | cgame.cpp | instruction by instruction; picture identical to the original mid-fade and at its end |
 | CG_DrawScreenBlackout (the black-out over the screen) | 0x00277E70 | cgame.cpp | instruction by instruction |
+| CG_ShellShockScreenParams (shell shock blur and blend as it wears off) | 0x00278ED0 | cg_view.cpp | instruction by instruction; bit-identical to the original over 20,000 random cases |
+| CG_StartShakeCamera (a new camera shake from an explosion or script, into a free or the weakest slot) | 0x0027FE10 | cg_view.cpp | instruction by instruction; same 4 shake slots as the original over 3,000 random cases |
 
 ## Log
 
@@ -39,3 +41,4 @@
 - `decomp.h`: `Wrap` for integer sums that wrap at 32 bits as the game's do (C++ leaves signed overflow undefined);
   the timers, size and position fades and the screen fade use it.
 - CG_DrawHudElem, CG_DrawHudElemClock.
+- Camera and view begun: CG_ShellShockScreenParams, CG_StartShakeCamera (`cg_view.cpp`).
