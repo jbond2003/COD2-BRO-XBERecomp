@@ -25,6 +25,8 @@
 | CG_ShakeCamera (this frame's camera shake: random view offset, angles on three sine waves) | 0x0027FC40 | cg_view.cpp | instruction by instruction (x87 part at the game's precision); same view, angles, slots and random state as the original over 20,000 random cases |
 | CG_TiltViewAxis (the view tilted by shell shock) | 0x00278FA0 | cg_view.cpp | instruction by instruction; same view axis as the original over 20,000 random cases (infinite and not-a-number inputs give not-a-number on both sides, its sign aside) |
 | CG_ReadShellShockCvars (the shell shock parameters from the shellshock cvars) | 0x002770F0 | cg_view.cpp | instruction by instruction; same parameters as the original over 3,000 random cvar values |
+| CG_ShellShockViewKick (shell shock's wandering view kick, easing out) | 0x00276F70 | cg_view.cpp | instruction by instruction; same kick as the original over 20,000 random cases |
+| CG_UpdateShellShock (shell shock each frame: sound, screen, view kick, or all reset) | 0x0027E540 | cg_view.cpp | instruction by instruction; same screen, kick and state as the original over 2,000 cases with the game's own parameters |
 
 ## Log
 
@@ -49,3 +51,4 @@
 - CG_CalcCameraShakeSlot, CG_ShakeCamera, CG_TiltViewAxis, CG_ReadShellShockCvars. `decomp.h`: `X87` for x87 sums at
   the precision the game set. Tests now count two not-a-number results as the same: the sign of a not-a-number is not
   kept by the recompiled code either (the C++ compiler may swap the two sides of a sum).
+- CG_ShellShockViewKick, CG_UpdateShellShock.

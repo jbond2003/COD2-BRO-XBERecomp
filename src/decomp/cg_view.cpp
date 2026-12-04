@@ -12,6 +12,9 @@ namespace {
 constexpr uint32_t kShakes = 0x0097300C;  // the 4 camera shakes, 0x24 bytes each
 constexpr uint32_t kCrtSqrt = 0x0033ACF4;  // the C library's __CIsqrt: its argument and result on the x87 stack
 constexpr uint32_t kRand = 0x001EFCC0;     // the C library's rand()
+constexpr uint32_t kSetSceneCallback = 0x0005E5C0;       // nglSetSceneCallback(slot, function, data)
+constexpr uint32_t kStopShellShockSound = 0x0027B860;    // CG_StopShellShockSound()
+constexpr uint32_t kUpdateShellShockSound = 0x0027C5C0;  // CG_UpdateShellShockSound(ebx params, elapsed, duration)
 
 // a square root through the game's C library, as the game's own code takes it
 float CrtSqrt(float x) {
@@ -50,6 +53,8 @@ int32_t MsAtLeast1(uint32_t value) {
 
 }  // namespace
 
+void CG_ShellShockScreenParams(int32_t elapsed, uint32_t params, int32_t duration);
+
 // the shell shock parameters from the shellshock cvars (their values read straight from the cvars' value fields):
 // times in ms, the blends kept from 0 to 1, the sound alias name (14 characters at most)
 void CG_ReadShellShockCvars(uint32_t out) {
@@ -79,6 +84,68 @@ void CG_ReadShellShockCvars(uint32_t out) {
     at<float>(out, 0x74) = g(0x0094B4B8);
     at<float>(out, 0x78) = g(0x00947B20);
     at<float>(out, 0x70) = g(0x0094C710);
+}
+
+// shell shock's view kick (0x00973a5c sideways, 0x00973a60 up): a smooth random wander through the kick table
+// (0x0082f4a0, 2 floats a step; Catmull-Rom between steps) at params +0x04 steps a ms and params +0x08 strength,
+// easing out (3 - 2 s) s s over the last params +0x00 ms
+void CG_ShellShockViewKick(int32_t duration, uint32_t params, int32_t elapsed) {
+    const int32_t remaining = Wrap(uint32_t(duration) - uint32_t(elapsed));
+    if (remaining <= 0) {
+        Call(kSetSceneCallback, {2, 0, 0});
+        title_global<float>(0x00973A5C) = 0.0f;
+        title_global<float>(0x00973A60) = 0.0f;
+        return;
+    }
+    float s = g(0x0083EB20);
+    const int32_t fade = at<int32_t>(params, 0x00);
+    if (remaining < fade) s = float(remaining) / float(fade);
+    const float twice = s * g(0x0083EBA8);
+    float amplitude = g(0x0083EC9C) - twice;
+    amplitude = amplitude * s;
+    amplitude = amplitude * s;
+    amplitude = amplitude * at<float>(params, 0x08);
+    const float t = float(elapsed) * at<float>(params, 0x04);
+    const int32_t whole = sse_cvtt(t);
+    const float f = t - float(whole);
+    const uint32_t step = (uint32_t(duration) * 0x3D + uint32_t(whole)) & 0x7F;
+    const uint32_t table = 0x0082F4A0 + step * 8;
+    for (uint32_t axis = 0; axis < 2; axis++) {
+        const float p0 = at<float>(table, axis * 4);
+        const float p1 = at<float>(table, 0x08 + axis * 4);
+        const float p2 = at<float>(table, 0x10 + axis * 4);
+        const float p3 = at<float>(table, 0x18 + axis * 4);
+        const float c3 = ((p3 - p2) + p1) - p0;
+        const float c2 = (p0 - p1) - c3;
+        const float c3f = c3 * f;
+        float v = c2 + c3f;
+        v = v * f;
+        v = v + (p2 - p0);
+        v = v * f;
+        v = v + p1;
+        title_global<float>(0x00973A5C + axis * 4) = v * amplitude;
+    }
+}
+
+// shell shock this frame, for a shock that started at start (0: none) and lasts duration ms: its sound, the screen's
+// blur and blend, the view kick, and whether it is still on (0x00961770); outside it, all of them reset
+void CG_UpdateShellShock(int32_t start, int32_t duration, uint32_t params) {
+    const int32_t elapsed = Wrap(title_global<uint32_t>(0x0097253C) - uint32_t(start));
+    if (start != 0 && elapsed >= 0 && elapsed <= duration) {
+        CallReg(&X86Context::ebx, params, kUpdateShellShockSound, {uint32_t(elapsed), uint32_t(duration)});
+        CG_ShellShockScreenParams(elapsed, params, duration);
+        CG_ShellShockViewKick(duration, params, elapsed);
+        title_global<uint32_t>(0x00961770) = elapsed < duration;
+        return;
+    }
+    Call(kStopShellShockSound, {});
+    title_global<float>(0x00973A58) = g(0x0083EB20);
+    title_global<float>(0x00961778) = 0.0f;
+    title_global<float>(0x0096177C) = 0.0f;
+    Call(kSetSceneCallback, {2, 0, 0});
+    title_global<float>(0x00973A5C) = 0.0f;
+    title_global<float>(0x00973A60) = 0.0f;
+    title_global<uint32_t>(0x00961770) = 0;
 }
 
 // the view axis (0x00972bc0, 3 rows) tilted by the shell shock's tilt (0x00973a5c sideways, 0x00973a60 up): a frame
@@ -293,6 +360,18 @@ DECOMP_FUNC(0027FE10) {
 // the parameters' address in esi
 DECOMP_FUNC(002770F0) {
     decomp::CG_ReadShellShockCvars(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the duration in eax, the parameters in edx, the time since the start in edi
+DECOMP_FUNC(00276F70) {
+    decomp::CG_ShellShockViewKick(int32_t(ctx.eax), ctx.edx, int32_t(ctx.edi));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the start in eax, the duration in esi, the parameters on the stack
+DECOMP_FUNC(0027E540) {
+    decomp::CG_UpdateShellShock(int32_t(ctx.eax), int32_t(ctx.esi), decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
