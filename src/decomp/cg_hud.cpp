@@ -10,6 +10,12 @@ constexpr uint32_t kCvarGet = 0x0029C2D0;        // Cvar_Get(name, default, flag
 constexpr uint32_t kLocHashKey = 0x00024440;     // Loc_HashKey(eax text)
 constexpr uint32_t kZoneFindByHash = 0x002984F0;  // Zone_FindByHash(eax zone, key)
 constexpr uint32_t kVa = 0x002A93D0;             // va(format, ...)
+constexpr uint32_t kGetHudElemText = 0x0027CC80;   // CG_GetHudElemText(eax index)
+constexpr uint32_t kSubstituteLabel = 0x00275B60;  // HudElem_SubstituteLabel(edx size, edi layout, buffer)
+constexpr uint32_t kLocCountChars = 0x002C0120;    // Loc_CountChars(edx text)
+constexpr uint32_t kTextWidth = 0x0023FC70;        // RE_TextWidth(text, font, scale, 0, 0)
+constexpr uint32_t kTextHeightFn = 0x00928574;     // the renderer's text height, a function pointer
+constexpr uint32_t kEmpty = 0x0082DFEB;            // ""
 constexpr uint32_t kDrawTextFn = 0x00928578;     // the renderer's text draw, a function pointer
 
 // (x, y, font 4, scale 1/3, colour, text, 16, 0, style 3)
@@ -24,16 +30,16 @@ void DrawText(float x, float y, const float color[4], uint32_t text) {
 // a timer element's value in ms (+0x5c its end or start time against cg.time 0x0097253c): types 4, 6, 8 count down
 // (+999, +99 or exact, for the display's rounding), 5, 7, 9 count up; never below 0
 int32_t HudElem_GetTimerValue(uint32_t elem) {
-    const int32_t now = title_global<int32_t>(0x0097253C);
-    const int32_t time = at<int32_t>(elem, 0x5C);
+    const uint32_t now = title_global<uint32_t>(0x0097253C);
+    const uint32_t time = at<uint32_t>(elem, 0x5C);
     int32_t value;
     switch (at<uint32_t>(elem, 0)) {
-    case 4: value = time - now + 999; break;
-    case 6: value = time - now + 99; break;
-    case 8: value = time - now; break;
+    case 4: value = Wrap(time - now + 999); break;
+    case 6: value = Wrap(time - now + 99); break;
+    case 8: value = Wrap(time - now); break;
     case 5:
     case 7:
-    case 9: value = now - time; break;
+    case 9: value = Wrap(now - time); break;
     default: return 0;
     }
     return value >= 0 ? value : 0;
@@ -79,7 +85,7 @@ float HudElemScaledSize(uint32_t elem, uint32_t to_offset, uint32_t from_offset,
     const float to = HudElemSize(elem, to_offset, layout);
     const int32_t duration = at<int32_t>(elem, 0x48);
     if (duration <= 0) return to;
-    const int32_t t = title_global<int32_t>(0x0097253C) - at<int32_t>(elem, 0x44);
+    const int32_t t = Wrap(title_global<uint32_t>(0x0097253C) - at<uint32_t>(elem, 0x44));
     if (t >= duration) return to;
     const float from = HudElemSize(elem, from_offset, layout);
     const float step = g(0x0083EB20) / float(duration) * float(t);  // each step rounded as the game does
@@ -108,6 +114,116 @@ float HudElem_GetHeight(uint32_t elem, uint32_t layout) {
         return 0.0f;
     if (at<uint32_t>(layout, 0x10) && font_height > height) return font_height;
     return height;
+}
+
+// The layout CG_DrawHudElemText fills for an element: +0 x, +4 y, +8 width, +0xc height, +0x10 label text,
+// +0x14 its width, +0x18 value text, +0x1c its width, +0x20 font, +0x24 scale, +0x28 font height, +0x2c fixed
+// character width (0 for the font's own), +0x30 colour (4 floats, 0..1).
+
+namespace {
+
+// a text's width: printable characters times the fixed width, or the font's measure
+float LayoutTextWidth(uint32_t layout, uint32_t text, float zero) {
+    const float fixed = at<float>(layout, 0x2C);
+    if (!(fixed == zero)) return float(int32_t(CallReg(&X86Context::edx, text, kLocCountChars, {}))) * fixed;
+    return float(int32_t(Call(kTextWidth, {text, at<uint32_t>(layout, 0x20), at<uint32_t>(layout, 0x24), 0, 0})));
+}
+
+// a position moving from +from to +to over +0x58 ms from +0x54, then aligned by +align (1 centred, 2 right / bottom)
+float LayoutPosition(uint32_t elem, uint32_t to, uint32_t from, uint32_t align, float extent, float one, float half) {
+    const int32_t move = at<int32_t>(elem, 0x58);
+    float v;
+    int32_t t;
+    if (move > 0 && (t = Wrap(title_global<uint32_t>(0x0097253C) - at<uint32_t>(elem, 0x54))) < move) {
+        const float per_ms = one / float(move);
+        const float moved = float(Wrap((at<uint32_t>(elem, to) - at<uint32_t>(elem, from)) * uint32_t(t))) * per_ms;
+        v = moved + float(at<int32_t>(elem, from));
+    } else {
+        v = float(at<int32_t>(elem, to));
+    }
+    switch (at<int32_t>(elem, align)) {
+    case 1: v = v - extent * half; break;
+    case 2: v = v - extent; break;
+    default: break;
+    }
+    return v;
+}
+
+}  // namespace
+
+// a HUD element's layout: its font, label and value texts with their widths, size, position and colour
+void CG_DrawHudElemText(uint32_t layout, uint32_t elem, uint32_t buffer, uint32_t size) {
+    const float font_scale = at<float>(elem, 0x0C);
+    switch (at<int32_t>(elem, 0x10)) {
+    case 0: {
+        at<int32_t>(layout, 0x20) = 0;
+        const float scale = font_scale * g(0x0083EC24);
+        at<float>(layout, 0x24) = scale;
+        at<float>(layout, 0x28) = float(int32_t(Call(title_global<uint32_t>(kTextHeightFn), {0, Bits(scale)})));
+        at<float>(layout, 0x2C) = 0.0f;
+        break;
+    }
+    case 1:
+        at<int32_t>(layout, 0x20) = 4;
+        at<float>(layout, 0x24) = font_scale * g(0x0083ED74);
+        at<float>(layout, 0x28) = g(0x0083EBB8);
+        at<float>(layout, 0x2C) = g(0x0083EBB8);
+        break;
+    case 2:
+        at<int32_t>(layout, 0x20) = 5;
+        at<float>(layout, 0x24) = font_scale * g(0x0083ED74);
+        at<float>(layout, 0x28) = g(0x0083EBB8);
+        at<float>(layout, 0x2C) = g(0x0083ED78);
+        break;
+    default: break;
+    }
+    const uint32_t label = at<uint32_t>(elem, 0x2C);
+    at<uint32_t>(layout, 0x10) = label ? CallEax(kGetHudElemText, label, {}) : kEmpty;
+    uint32_t value = kEmpty;
+    switch (at<int32_t>(elem, 0)) {
+    case 1:
+        if (at<uint32_t>(elem, 0x68)) value = CallEax(kGetHudElemText, at<uint32_t>(elem, 0x68), {});
+        break;
+    case 2: {
+        const uint64_t number = std::bit_cast<uint64_t>(double(at<float>(elem, 0x64)));
+        value = Call(kVa, {0x008324D4, uint32_t(number), uint32_t(number >> 32)});  // "%g"
+        break;
+    }
+    case 4:
+    case 5: value = CallReg(&X86Context::ecx, elem, 0x002778E0, {}); break;  // HudElem_FormatTimer
+    case 6:
+    case 7: value = CallReg(&X86Context::ecx, elem, 0x00277850, {}); break;  // HudElem_FormatTenthsTimer
+    default: break;
+    }
+    at<uint32_t>(layout, 0x18) = value;
+    if (at<char>(at<uint32_t>(layout, 0x10), 0) && at<char>(at<uint32_t>(layout, 0x18), 0))
+        CallRegs(kSubstituteLabel, {{&X86Context::edx, size}, {&X86Context::edi, layout}}, {buffer});
+    const uint32_t label_text = at<uint32_t>(layout, 0x10);
+    at<float>(layout, 0x14) = at<char>(label_text, 0) ? LayoutTextWidth(layout, label_text, g(0x0083EAFC)) : 0.0f;
+    const uint32_t value_text = at<uint32_t>(layout, 0x18);
+    at<float>(layout, 0x1C) = at<char>(value_text, 0) ? LayoutTextWidth(layout, value_text, 0.0f) : 0.0f;
+    const float w = HudElem_GetWidth(elem, layout);
+    at<float>(layout, 0x08) = w;
+    const float h = HudElem_GetHeight(elem, layout);
+    at<float>(layout, 0x0C) = h;
+    const float one = g(0x0083EB20), half = g(0x0083EB24);
+    at<float>(layout, 0x00) = LayoutPosition(elem, 0x04, 0x4C, 0x14, w, one, half);
+    at<float>(layout, 0x04) = LayoutPosition(elem, 0x08, 0x50, 0x18, h, one, half);
+    // the colour from the bytes +0x1c, fading from +0x20 over +0x28 ms from +0x24
+    const float to_unit = g(0x0083EB30);  // 1/255
+    const int32_t fade = at<int32_t>(elem, 0x28);
+    int32_t t;
+    if (fade > 0 && (t = Wrap(title_global<uint32_t>(0x0097253C) - at<uint32_t>(elem, 0x24))) < fade && t >= 0) {
+        const float frac = float(t) / float(fade);
+        for (uint32_t i = 0; i < 4; i++) {
+            const int32_t to = at<uint8_t>(elem, 0x1C + i), from = at<uint8_t>(elem, 0x20 + i);
+            const float moved = float(to - from) * frac;
+            const float c = moved + float(from);
+            at<float>(layout, 0x30 + i * 4) = c * to_unit;
+        }
+    } else {
+        for (uint32_t i = 0; i < 4; i++) at<float>(layout, 0x30 + i * 4) = float(at<uint8_t>(elem, 0x1C + i)) * to_unit;
+    }
 }
 
 void CG_FillRect(uint32_t color, float x, float y, float w, float h);  // cgame.cpp
@@ -252,5 +368,11 @@ DECOMP_FUNC(00279750) {
 
 DECOMP_FUNC(002796A0) {
     ctx.xmm[0].f[0] = decomp::HudElem_GetHeight(ctx.eax, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the layout in eax, the element in ebx; the label buffer and its size on the stack
+DECOMP_FUNC(0027F460) {
+    decomp::CG_DrawHudElemText(ctx.eax, ctx.ebx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }

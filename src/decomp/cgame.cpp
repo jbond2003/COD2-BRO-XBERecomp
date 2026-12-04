@@ -84,7 +84,7 @@ void CG_ScreenFade() {
     if (rate == 0.0f) return;
     float* current = &title_global<float>(0x00972E8C);
     const float* target = &title_global<float>(0x00972E9C);
-    const int32_t left = title_global<int32_t>(0x00972E84) - title_global<int32_t>(0x0097253C);
+    const int32_t left = Wrap(title_global<uint32_t>(0x00972E84) - title_global<uint32_t>(0x0097253C));
     if (left <= 0) {
         for (int i = 0; i < 4; i++) current[i] = target[i];
         if (current[3] == 0.0f) {

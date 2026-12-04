@@ -14,6 +14,7 @@
 | CG_ParseObjective (an objective's state, text, map position and marker from its configstring) | 0x0027ADE0 | cgame.cpp | instruction by instruction; same objective record as the original in 24 cases (made-up objectives: completed, active, cleared, no state, text over 127 characters, partial position) |
 | CG_SetObjectiveMessage (the "objective updated" style message and its 3 s timer) | 0x002775F0 | cgame.cpp | instruction by instruction; same text and timer as the original, new and repeated messages |
 | HudElem_GetWidth, HudElem_GetHeight (a HUD element's size, including its scale-over-time) | 0x00279750, 0x002796A0 | cg_hud.cpp | instruction by instruction; bit-identical results to the original over 20,000 random elements |
+| CG_DrawHudElemText (a HUD element's layout: font, label and value text, widths, size, moving position, fading colour) | 0x0027F460 | cg_hud.cpp | instruction by instruction; identical layout, texts and label substitution to the original over 5,000 random elements |
 | CG_ScreenFade (the scripts' fade to or from a colour) | 0x00277ED0 | cgame.cpp | instruction by instruction; picture identical to the original mid-fade and at its end |
 | CG_DrawScreenBlackout (the black-out over the screen) | 0x00277E70 | cgame.cpp | instruction by instruction |
 
@@ -32,3 +33,6 @@
 - Fix in `decomp.h`: a call that passes arguments in registers now gives the caller its registers back, as the game's
   code does (CG_CalcVrect left ebx changed when it reset an out of range cg_viewsize).
 - HudElem_GetWidth, HudElem_GetHeight.
+- CG_DrawHudElemText.
+- `decomp.h`: `Wrap` for integer sums that wrap at 32 bits as the game's do (C++ leaves signed overflow undefined);
+  the timers, size and position fades and the screen fade use it.

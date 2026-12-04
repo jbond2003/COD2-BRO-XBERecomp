@@ -44,6 +44,9 @@ inline T& at(uint32_t addr, uint32_t offset) {
     return kernel::G<T>(addr + offset);
 }
 
+// integer arithmetic the way the game's code does it, wrapping at 32 bits: do it on uint32_t, then Wrap the result
+inline int32_t Wrap(uint32_t v) { return int32_t(v); }
+
 inline uint32_t Bits(float f) { return std::bit_cast<uint32_t>(f); }
 
 inline uint32_t Call(uint32_t fn, std::initializer_list<uint32_t> args) {
