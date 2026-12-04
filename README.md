@@ -67,8 +67,10 @@ Made from the "World" disc (title ID 41560051, version 1). Other builds are not 
 ## Credits
 
 - [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp) by TGP482: the recompiler and runtime.
-- [CoD2 BRO Native Loader](https://github.com/SmokeDoggy044/CoD2-BRO-Native-Loader) by SmokeDoggy044: the guide for
-  this port's features, and the source of its sharp text. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- [CoD2 BRO custom engine](https://github.com/SmokeDoggy044/CoD2-BRO-Native-Loader) and
+  [decompilation](https://github.com/SmokeDoggy044/cod2-bro-decomp) by SmokeDoggy044: the guide for this port's
+  features, the source of its sharp text, and the reference for its decompiled code. See
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - jojo8479: the Modern layout's controller picture.
 - Nicolae Xelu Berbece (@xelubest): the controller button prompts (CC0).
 - Made with the help of [Claude](https://claude.ai).

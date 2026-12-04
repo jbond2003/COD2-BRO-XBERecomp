@@ -42,6 +42,13 @@ or (at your option) any later version, used here under version 3 like the rest o
 `src/game/font_atlas.h` (the game's font sheets drawn again from font files) follows `text/sharp_text.cpp` of
 CoD2-BRO-Native-Loader by SmokeDoggy044, GPL-2.0-or-later, used here under GPL-3.0.
 
+## CoD2 BRO decompilation
+
+The decompiled game code in `src/decomp` is adapted from the C++ of SmokeDoggy044's CoD2 BRO custom engine
+(https://github.com/SmokeDoggy044/CoD2-BRO-Native-Loader) and decompilation
+(https://github.com/SmokeDoggy044/cod2-bro-decomp), licensed under the GNU General Public License version 2 or (at
+your option) any later version, used here under version 3 like the rest of this project.
+
 ## Fonts
 
 `fonts/` holds EB Garamond Bold, Jost Medium and Anton, unmodified, each under the SIL Open Font License 1.1; the
