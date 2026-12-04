@@ -21,6 +21,10 @@
 | CG_DrawScreenBlackout (the black-out over the screen) | 0x00277E70 | cgame.cpp | instruction by instruction |
 | CG_ShellShockScreenParams (shell shock blur and blend as it wears off) | 0x00278ED0 | cg_view.cpp | instruction by instruction; bit-identical to the original over 20,000 random cases |
 | CG_StartShakeCamera (a new camera shake from an explosion or script, into a free or the weakest slot) | 0x0027FE10 | cg_view.cpp | instruction by instruction; same 4 shake slots as the original over 3,000 random cases |
+| CG_CalcCameraShakeSlot (one camera shake's strength now, by time and distance) | 0x0027D2F0 | cg_view.cpp | instruction by instruction; same answer and slot as the original over 20,000 random shakes |
+| CG_ShakeCamera (this frame's camera shake: random view offset, angles on three sine waves) | 0x0027FC40 | cg_view.cpp | instruction by instruction (x87 part at the game's precision); same view, angles, slots and random state as the original over 20,000 random cases |
+| CG_TiltViewAxis (the view tilted by shell shock) | 0x00278FA0 | cg_view.cpp | instruction by instruction; same view axis as the original over 20,000 random cases (infinite and not-a-number inputs give not-a-number on both sides, its sign aside) |
+| CG_ReadShellShockCvars (the shell shock parameters from the shellshock cvars) | 0x002770F0 | cg_view.cpp | instruction by instruction; same parameters as the original over 3,000 random cvar values |
 
 ## Log
 
@@ -42,3 +46,6 @@
   the timers, size and position fades and the screen fade use it.
 - CG_DrawHudElem, CG_DrawHudElemClock.
 - Camera and view begun: CG_ShellShockScreenParams, CG_StartShakeCamera (`cg_view.cpp`).
+- CG_CalcCameraShakeSlot, CG_ShakeCamera, CG_TiltViewAxis, CG_ReadShellShockCvars. `decomp.h`: `X87` for x87 sums at
+  the precision the game set. Tests now count two not-a-number results as the same: the sign of a not-a-number is not
+  kept by the recompiled code either (the C++ compiler may swap the two sides of a sum).

@@ -4,13 +4,213 @@
 // keeps the game's behaviour.
 #include "decomp/decomp.h"
 
+#include <cmath>
+
 namespace decomp {
 namespace {
 
-constexpr uint32_t kCalcCameraShakeSlot = 0x0027D2F0;  // CG_CalcCameraShakeSlot(eax shake)
-constexpr uint32_t kShakes = 0x0097300C;               // the 4 camera shakes, 0x24 bytes each
+constexpr uint32_t kShakes = 0x0097300C;  // the 4 camera shakes, 0x24 bytes each
+constexpr uint32_t kCrtSqrt = 0x0033ACF4;  // the C library's __CIsqrt: its argument and result on the x87 stack
+constexpr uint32_t kRand = 0x001EFCC0;     // the C library's rand()
+
+// a square root through the game's C library, as the game's own code takes it
+float CrtSqrt(float x) {
+    X86Context& ctx = *t_ctx;
+    x87_push(ctx, double(x));
+    Call(kCrtSqrt, {});
+    const float result = float(X87_ST(0));
+    x87_pop(ctx);
+    return result;
+}
+
+// a random float from -1 to 1 (rand() / 16383.5 - 1)
+float Random() {
+    const float r = float(int32_t(Call(kRand, {}))) * g(0x0083ECF8);
+    return r - g(0x0083EB20);
+}
+
+// a value kept from 0 to 1 (not a number stays as it is)
+float Clamp01(float x) {
+    if (0.0f > x) return 0.0f;
+    if (x > 1.0f) return 1.0f;
+    return x;
+}
+
+// a cvar's seconds as milliseconds, rounded
+int32_t Ms(uint32_t value) {
+    const float ms = g(value) * g(0x0083EB9C);
+    return sse_cvtt(ms + g(0x0083EB24));
+}
+
+// the same, at least 1 ms
+int32_t MsAtLeast1(uint32_t value) {
+    const int32_t ms = Ms(value);
+    return ms < 1 ? 1 : ms;
+}
 
 }  // namespace
+
+// the shell shock parameters from the shellshock cvars (their values read straight from the cvars' value fields):
+// times in ms, the blends kept from 0 to 1, the sound alias name (14 characters at most)
+void CG_ReadShellShockCvars(uint32_t out) {
+    at<int32_t>(out, 0x0C) = MsAtLeast1(0x0094A580);
+    at<int32_t>(out, 0x10) = MsAtLeast1(0x0094AFA8);
+    at<int32_t>(out, 0x00) = MsAtLeast1(0x009480C0);
+    const float least = g(0x0083EB4C);
+    const float rate = g(0x0094A610);
+    at<float>(out, 0x04) = least / (least > rate ? least : rate);
+    at<float>(out, 0x08) = g(0x0094B6F8);
+    at<int32_t>(out, 0x14) = title_global<int32_t>(0x00949114) != 0;
+    at<int32_t>(out, 0x18) = MsAtLeast1(0x009484B0);
+    at<int32_t>(out, 0x1C) = MsAtLeast1(0x0094C680);
+    at<int32_t>(out, 0x60) = MsAtLeast1(0x0094B038);
+    at<int32_t>(out, 0x64) = Ms(0x0094AE80);
+    Call(0x001EED80, {out + 0x24, 0x0094C2D0, 0x0F});  // strncpy
+    at<uint8_t>(out, 0x33) = 0;
+    at<float>(out, 0x20) = Clamp01(g(0x00948D20));
+    at<int32_t>(out, 0x5C) = Ms(0x009498F0);
+    static constexpr uint32_t kBlends[][2] = {{0x34, 0x00948420}, {0x38, 0x0094B398}, {0x44, 0x00947BB0},
+                                              {0x48, 0x00947C40}, {0x40, 0x0094BED8}, {0x3C, 0x0094A850},
+                                              {0x4C, 0x0094A730}, {0x50, 0x0094B0C8}, {0x54, 0x00948270},
+                                              {0x58, 0x00948150}};
+    for (const auto& blend : kBlends) at<float>(out, blend[0]) = Clamp01(g(blend[1]));
+    at<int32_t>(out, 0x68) = title_global<int32_t>(0x0094C35C) != 0;
+    at<int32_t>(out, 0x6C) = MsAtLeast1(0x00948B70);
+    at<float>(out, 0x74) = g(0x0094B4B8);
+    at<float>(out, 0x78) = g(0x00947B20);
+    at<float>(out, 0x70) = g(0x0094C710);
+}
+
+// the view axis (0x00972bc0, 3 rows) tilted by the shell shock's tilt (0x00973a5c sideways, 0x00973a60 up): a frame
+// built from the direction (1, x, y) and the up axis, turned into the view's axis
+void CG_TiltViewAxis() {
+    const float kx = g(0x00973A5C);
+    const float ky = g(0x00973A60);
+    if (kx == 0.0f && ky == 0.0f) return;
+    const float one = g(0x0083EB20);
+    const float zero = 0.0f;
+    // a: the tilted forward, made unit length
+    float a0 = one, a1 = kx, a2 = ky;
+    const float yy = ky * ky;
+    const float xx = kx * kx;
+    const float sum = yy + xx;
+    float length = CrtSqrt(sum + one);
+    if (!(length == g(0x0083EAFC))) {
+        const float inverse = one / length;
+        a0 = inverse;
+        a1 = inverse * kx;
+        a2 = inverse * ky;
+    }
+    // b: a crossed with up (0, 0, 1), with its products by zero kept (they matter for infinities), made unit length
+    const float a2z = a2 * zero;
+    float b0 = a2z - a1;
+    float b1 = a0 - a2z;
+    const float a1z = a1 * zero;
+    const float a0z = a0 * zero;
+    float b2 = a1z - a0z;
+    const float b22 = b2 * b2;
+    const float b11 = b1 * b1;
+    const float b00 = b0 * b0;
+    const float s2 = b22 + b11;
+    length = CrtSqrt(s2 + b00);
+    if (!(length == g(0x0083EAFC))) {
+        const float inverse = one / length;
+        b1 = b1 * inverse;
+        b0 = b0 * inverse;
+        b2 = b2 * inverse;
+    }
+    // c: b crossed with a
+    const auto minus = [](float p, float q) { return p - q; };
+    const float c0 = minus(b2 * a1, b1 * a2);
+    const float c1 = minus(b0 * a2, b2 * a0);
+    const float c2 = minus(b1 * a0, b0 * a1);
+    float m[9];
+    std::memcpy(m, kernel::HostPtr(0x00972BC0), sizeof m);
+    const float rows[3][3] = {{a0, a1, a2}, {b0, b1, b2}, {c0, c1, c2}};
+    for (int r = 0; r < 3; r++) {
+        for (int k = 0; k < 3; k++) {
+            const float p2 = m[6 + k] * rows[r][2];
+            const float p1 = m[3 + k] * rows[r][1];
+            const float p0 = m[k] * rows[r][0];
+            const float s = p2 + p1;
+            title_global<float>(0x00972BC0 + (r * 3 + k) * 4) = s + p0;
+        }
+    }
+}
+
+// a camera shake's strength now at the view (+0x1c) and over time (+0x20): it fades with the time since it started
+// (+0x00) over its duration (+0x08) and with the distance from its origin (+0x10) over its radius (+0x0c); false
+// when it has not started or has ended
+bool CG_CalcCameraShakeSlot(uint32_t shake) {
+    if (!title_global<uint32_t>(0x009496B4)) return false;
+    const int32_t elapsed = Wrap(title_global<uint32_t>(0x0097253C) - at<uint32_t>(shake, 0));
+    if (elapsed < 0) return false;
+    const float t = float(elapsed);
+    if (t >= at<float>(shake, 0x08)) return false;
+    const float dx = at<float>(shake, 0x10) - g(0x00972BB0);
+    const float dy = at<float>(shake, 0x14) - g(0x00972BB4);
+    const float dz = at<float>(shake, 0x18) - g(0x00972BB8);
+    const float xx = dx * dx;
+    const float yy = dy * dy;
+    const float zz = dz * dz;
+    const float xy = xx + yy;
+    const float length2 = xy + zz;
+    float distance = length2;
+    if (!(length2 == 0.0f || length2 != length2)) {
+        // the game's sqrt by rsqrtss and one Newton step; the recompiled rsqrtss is exact, and so is this one
+        const float r = 1.0f / std::sqrt(length2);
+        const float lr = length2 * r;
+        const float lrr = lr * r;
+        const float step = g(0x0082E660) - lrr;  // 3 - l r r
+        const float half = step * lr;
+        distance = half * g(0x0082E670);  // / 2
+    }
+    const float one = g(0x0083EB20);
+    const float near = distance / at<float>(shake, 0x0C);
+    const float done = t / at<float>(shake, 0x08);
+    const float falloff = one - near;
+    const float left = one - done;
+    const float time_part = left * at<float>(shake, 0x04);
+    at<float>(shake, 0x1C) = falloff >= g(0x0083EAFC) ? time_part * falloff : falloff / time_part;
+    at<float>(shake, 0x20) = time_part;
+    return true;
+}
+
+// this frame's camera shake: the strongest shake now (or the scripts' earthquake at 0x009730a0), at most 1, moves
+// the view's origin (0x00972bb0) at random and swings its angles (0x00972bf0) on three sine waves; with no shake a
+// new random phase (0x0097309c) is picked
+void CG_ShakeCamera() {
+    if (title_global<uint32_t>(0x0094C7A4) || !title_global<uint32_t>(0x009496B4)) return;
+    const float time = float(title_global<int32_t>(0x0097253C)) * g(0x0083F07C);
+    float scale = 0.0f;
+    for (uint32_t shake = kShakes; shake < kShakes + 4 * 0x24; shake += 0x24) {
+        if (CG_CalcCameraShakeSlot(shake) && at<float>(shake, 0x04) > scale) scale = at<float>(shake, 0x1C);
+    }
+    if (g(0x009730A0) > scale) scale = g(0x009730A0);
+    if (!(0.0f < scale || scale != scale)) {
+        title_global<float>(0x0097309C) = Random() * g(0x0083ED00);
+        return;
+    }
+    const float one = g(0x0083EB20);
+    if (scale > one) scale = one;
+    const float amplitude = scale * g(0x0083ECA0);
+    float offset[3];
+    for (float& o : offset) o = Random() * amplitude;
+    for (int i = 0; i < 3; i++) title_global<float>(0x00972BB0 + i * 4) = g(0x00972BB0 + i * 4) + offset[i];
+    // x87: sin(time * speed + phase) * scale * scale * size, added to each angle
+    static constexpr uint32_t kWaves[3][2] = {{0x0083F078, 0x0083EB00}, {0x0083F074, 0x0083EBB8},
+                                              {0x0083F070, 0x0083EB98}};
+    for (int i = 0; i < 3; i++) {
+        double v = X87(double(time) * double(g(kWaves[i][0])));
+        v = X87(v + double(g(0x0097309C)));
+        v = std::sin(v);
+        v = X87(v * double(scale));
+        v = X87(v * double(scale));
+        v = X87(v * double(g(kWaves[i][1])));
+        v = X87(v + double(g(0x00972BF0 + i * 4)));
+        title_global<float>(0x00972BF0 + i * 4) = float(v);
+    }
+}
 
 // shell shock's screen blend (0x00973a58) and the two blurs (0x00961778, 0x0096177c) from the shell shock parameters:
 // full strength until the last +0x6c ms of duration, then easing back to none; nothing without +0x68
@@ -50,7 +250,7 @@ void CG_StartShakeCamera(uint32_t origin, float scale, int32_t duration, float r
     const int32_t now = title_global<int32_t>(0x0097253C);
     GuestArray<uint32_t, 9> shake({uint32_t(now), Bits(scale), Bits(float(duration)), Bits(radius),
                                    at<uint32_t>(origin, 0), at<uint32_t>(origin, 4), at<uint32_t>(origin, 8)});
-    CallEax(kCalcCameraShakeSlot, shake.addr(), {});
+    CG_CalcCameraShakeSlot(shake.addr());
     int32_t slot = 0;
     for (; slot < 4; slot++) {
         const uint32_t s = kShakes + slot * 0x24;
@@ -87,5 +287,27 @@ DECOMP_FUNC(00278ED0) {
 // the origin in eax, the scale in xmm0; the duration and radius on the stack
 DECOMP_FUNC(0027FE10) {
     decomp::CG_StartShakeCamera(ctx.eax, ctx.xmm[0].f[0], int32_t(decomp::Arg(ctx, 0)), decomp::ArgF(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the parameters' address in esi
+DECOMP_FUNC(002770F0) {
+    decomp::CG_ReadShellShockCvars(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00278FA0) {
+    decomp::CG_TiltViewAxis();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the shake in eax; the answer in eax
+DECOMP_FUNC(0027D2F0) {
+    ctx.eax = decomp::CG_CalcCameraShakeSlot(ctx.eax) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0027FC40) {
+    decomp::CG_ShakeCamera();
     decomp::ReturnCdecl(ctx);
 }
