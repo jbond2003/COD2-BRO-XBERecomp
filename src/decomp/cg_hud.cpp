@@ -16,6 +16,13 @@ constexpr uint32_t kLocCountChars = 0x002C0120;    // Loc_CountChars(edx text)
 constexpr uint32_t kTextWidth = 0x0023FC70;        // RE_TextWidth(text, font, scale, 0, 0)
 constexpr uint32_t kTextHeightFn = 0x00928574;     // the renderer's text height, a function pointer
 constexpr uint32_t kEmpty = 0x0082DFEB;            // ""
+constexpr uint32_t kAlignedText = 0x00277700;      // CG_DrawHudElemAlignedText
+constexpr uint32_t kDrawMaterial = 0x0027F040;     // CG_DrawHudElemMaterial
+constexpr uint32_t kLoadingIcon = 0x002960A0;      // SCR_UpdateLoadingIcon
+constexpr uint32_t kRegisterShader = 0x0023EC30;   // RE_RegisterShader(edx name)
+constexpr uint32_t kDrawRotatedPic = 0x0027CF40;   // CG_DrawRotatedPic(x, y, w, h, shader; xmm0 angle)
+constexpr uint32_t kSetColorFn = 0x0092852C;       // the renderer's SetColor, a function pointer
+constexpr uint32_t kStretchPicFn = 0x00928530;     // the renderer's DrawStretchPic, a function pointer
 constexpr uint32_t kDrawTextFn = 0x00928578;     // the renderer's text draw, a function pointer
 
 // (x, y, font 4, scale 1/3, colour, text, 16, 0, style 3)
@@ -226,6 +233,87 @@ void CG_DrawHudElemText(uint32_t layout, uint32_t elem, uint32_t buffer, uint32_
     }
 }
 
+// a clock element (types 8 and 9): its material (+0x38) as the face, and "<material name>needle" turned by the timer
+// (a full turn per +0x60 ms, else 65536 / 1.09227 ms), sized like a material element and aligned by +0x18
+void CG_DrawHudElemClock(uint32_t elem, uint32_t layout) {
+    const uint32_t material = at<uint32_t>(elem, 0x38);
+    if (!material) return;
+    GuestArray<char, 0x80> name({});
+    char* n = static_cast<char*>(kernel::HostPtr(name.addr()));
+    const char* source = static_cast<const char*>(kernel::HostPtr(material + 0x58));
+    uint32_t len = 0;
+    while ((n[len] = source[len]) != 0) len++;
+    std::memcpy(n + len, kernel::HostPtr(0x0083993C), 7);  // "needle"
+    const uint32_t needle = CallReg(&X86Context::edx, name.addr(), kRegisterShader, {});
+    const float value = float(HudElem_GetTimerValue(elem));
+    const int32_t period = at<int32_t>(elem, 0x60);
+    int32_t turn;
+    if (period) {
+        const float turns = value * g(0x0083EBCC) / float(period);
+        turn = sse_cvtt(turns * g(0x0083EBD8)) & 0xFFFF;
+    } else {
+        turn = sse_cvtt(value * g(0x0083F06C)) & 0xFFFF;
+    }
+    const float angle = float(turn) * g(0x0083EBD4);
+    const float w = HudElemScaledSize(elem, 0x30, 0x3C, layout);
+    const float h = HudElemScaledSize(elem, 0x34, 0x40, layout);
+    const float x = at<float>(layout, 0x00), top = at<float>(layout, 0x04), box_h = at<float>(layout, 0x0C);
+    float y;
+    switch (at<int32_t>(elem, 0x18)) {
+    case 0: y = top; break;
+    case 1: {
+        const float space = (box_h - h) * g(0x0083EB24);
+        y = space + top;
+        break;
+    }
+    case 2: y = (box_h + top) - h; break;
+    default: y = 0.0f; break;
+    }
+    const uint32_t set_color = title_global<uint32_t>(kSetColorFn);
+    Call(set_color, {layout + 0x30});
+    const float xs = g(0x009758B8), ys = g(0x009758BC);
+    Call(title_global<uint32_t>(kStretchPicFn), {Bits(xs * x), Bits(ys * y), Bits(xs * w), Bits(ys * h), 0, 0,
+                                                 Bits(1.0f), Bits(1.0f), material});
+    t_ctx->xmm[0].f[0] = angle;  // CG_DrawRotatedPic takes the angle in xmm0
+    Call(kDrawRotatedPic, {Bits(x), Bits(y), Bits(w), Bits(h), needle});
+    Call(set_color, {0});
+}
+
+// one script HUD element on screen: its layout (CG_DrawHudElemText), then the label and the value text, its material
+// or its clock; an element at sort -777 ([0x0083ebb4]) also turns the loading icon while the game is not paused
+void CG_DrawHudElem(uint32_t elem) {
+    GuestArray<uint8_t, 0x2040> frame({});  // the layout (0x40 bytes), then the text buffer (0x2000)
+    const uint32_t layout = frame.addr(), buffer = frame.addr() + 0x40;
+    CG_DrawHudElemText(layout, elem, buffer, 0x2000);
+    const auto aligned_text = [&](uint32_t text) {  // CG_DrawHudElemAlignedText(eax layout, text, elem)
+        CallRegs(kAlignedText, {{&X86Context::eax, layout}, {&X86Context::esi, elem}, {&X86Context::ebx, elem}},
+                 {text, elem});
+    };
+    const uint32_t label = at<uint32_t>(layout, 0x10);
+    if (at<char>(label, 0)) {
+        aligned_text(label);
+        at<float>(layout, 0x00) = at<float>(layout, 0x00) + at<float>(layout, 0x14);
+    }
+    switch (at<int32_t>(elem, 0)) {
+    case 1:
+    case 2:
+    case 4:
+    case 5:
+    case 6:
+    case 7:
+        if (at<char>(at<uint32_t>(layout, 0x18), 0)) aligned_text(at<uint32_t>(layout, 0x18));
+        break;
+    case 3:  // CG_DrawHudElemMaterial(esi elem, ebx layout)
+        CallRegs(kDrawMaterial, {{&X86Context::esi, elem}, {&X86Context::ebx, layout}}, {});
+        break;
+    case 8:
+    case 9: CG_DrawHudElemClock(elem, layout); break;
+    default: break;
+    }
+    const uint32_t paused = Call(kCvarGet, {0x0082CA00, 0x0082E098, 0});  // "cl_paused", "0"
+    if (at<float>(elem, 0x6C) == g(0x0083EBB4) && !at<uint32_t>(paused, 0x20)) Call(kLoadingIcon, {0});
+}
+
 void CG_FillRect(uint32_t color, float x, float y, float w, float h);  // cgame.cpp
 
 // a bar filled to fraction (flags: 4 vertical, 1 filled from the far end, 2 centred; 0x10 a background in back_color,
@@ -374,5 +462,17 @@ DECOMP_FUNC(002796A0) {
 // the layout in eax, the element in ebx; the label buffer and its size on the stack
 DECOMP_FUNC(0027F460) {
     decomp::CG_DrawHudElemText(ctx.eax, ctx.ebx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the element in ecx
+DECOMP_FUNC(002820F0) {
+    decomp::CG_DrawHudElem(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the element in eax, its layout in ebx
+DECOMP_FUNC(0027F1F0) {
+    decomp::CG_DrawHudElemClock(ctx.eax, ctx.ebx);
     decomp::ReturnCdecl(ctx);
 }

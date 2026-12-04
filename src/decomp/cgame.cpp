@@ -48,7 +48,7 @@ void CG_CalcVrect() {
     else if (size > 100)
         size = clamp_to(0x00834298, 100);  // "100"
     int32_t height_size = size;
-    if (title_global<uint32_t>(0x0094AD64)) height_size = int32_t(float(size) * g(0x0083F008));
+    if (title_global<uint32_t>(0x0094AD64)) height_size = sse_cvtt(float(size) * g(0x0083F008));
     const int32_t width = title_global<int32_t>(0x0097589C), height = title_global<int32_t>(0x009758A0);
     const int32_t w = (width * size / 100) & ~1;
     const int32_t h = (height * height_size / 100) & ~1;

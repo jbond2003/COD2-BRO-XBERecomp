@@ -15,6 +15,8 @@
 | CG_SetObjectiveMessage (the "objective updated" style message and its 3 s timer) | 0x002775F0 | cgame.cpp | instruction by instruction; same text and timer as the original, new and repeated messages |
 | HudElem_GetWidth, HudElem_GetHeight (a HUD element's size, including its scale-over-time) | 0x00279750, 0x002796A0 | cg_hud.cpp | instruction by instruction; bit-identical results to the original over 20,000 random elements |
 | CG_DrawHudElemText (a HUD element's layout: font, label and value text, widths, size, moving position, fading colour) | 0x0027F460 | cg_hud.cpp | instruction by instruction; identical layout, texts and label substitution to the original over 5,000 random elements |
+| CG_DrawHudElem (one script HUD element on screen: label, value, material or clock) | 0x002820F0 | cg_hud.cpp | instruction by instruction; 8 forced elements (text, number, timers, material, clocks; every font and alignment) drew the same picture as the original |
+| CG_DrawHudElemClock (the stopwatch face and its turning needle) | 0x0027F1F0 | cg_hud.cpp | instruction by instruction; in the same picture test |
 | CG_ScreenFade (the scripts' fade to or from a colour) | 0x00277ED0 | cgame.cpp | instruction by instruction; picture identical to the original mid-fade and at its end |
 | CG_DrawScreenBlackout (the black-out over the screen) | 0x00277E70 | cgame.cpp | instruction by instruction |
 
@@ -36,3 +38,4 @@
 - CG_DrawHudElemText.
 - `decomp.h`: `Wrap` for integer sums that wrap at 32 bits as the game's do (C++ leaves signed overflow undefined);
   the timers, size and position fades and the screen fade use it.
+- CG_DrawHudElem, CG_DrawHudElemClock.
