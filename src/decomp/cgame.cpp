@@ -12,6 +12,13 @@ constexpr uint32_t kCvarUpdate = 0x00296EC0;  // the cgame's cvar copy update (e
 constexpr uint32_t kSetColor = 0x0092852C;    // the renderer's SetColor, a function pointer
 constexpr uint32_t kStretchPic = 0x00928530;  // the renderer's DrawStretchPic, a function pointer
 
+constexpr uint32_t kInfoValueForKey = 0x002B8F50;  // Info_ValueForKey(ecx string, edi key)
+constexpr uint32_t kAtol = 0x001EEB81;
+constexpr uint32_t kStrncpy = 0x001EED80;
+constexpr uint32_t kSscanf = 0x001F07E1;
+constexpr uint32_t kScriptStringEquals = 0x0011D7C0;  // (string, text)
+constexpr uint32_t kScriptStringAssign = 0x0011DD20;  // thiscall (ecx string, text)
+
 constexpr uint32_t kViewSize = 0x0094C1A0;  // vmCvar cg_viewsize: handle +0, integer +0xC
 
 void SetViewSize(int32_t delta) {
@@ -100,7 +107,83 @@ void CG_ScreenFade() {
     CG_FillRect(c.addr(), 0.0f, 0.0f, g(0x0083EC0C), g(0x0083EC08));  // 640 x 480
 }
 
+// the objective message (the ScriptString 0x00975810) shown for 3 s ([0x0083ec9c], timer 0x0095f65c); the same text
+// while it still shows does not start it again
+void CG_SetObjectiveMessage(uint32_t text) {
+    float& timer = title_global<float>(0x0095F65C);
+    if (!(0.0f >= timer) && (Call(kScriptStringEquals, {0x00975810, text}) & 0xFF)) return;
+    timer = g(0x0083EC9C);
+    CallReg(&X86Context::ecx, 0x00975810, kScriptStringAssign, {text});
+}
+
+// objective configstring index into the objective record 0x00972748 + index * 0x98: "state" (+0; turning 4 stamps
+// +0x10 with cg.time), "str" (+0x18, up to 0x7f characters), "org" (+4, three floats) and "ring" (+0x14; a change
+// stamps +0x10); an empty string or state 0 clears the record (+0x10 = -1)
+void CG_ParseObjective(int32_t index) {
+    uint32_t text = 0;  // an index out of range reads address 0, as the game does
+    if (index >= 0 && index < 0x400) {
+        const uint32_t string = title_global<uint32_t>(0x009606B8 + uint32_t(index) * 4);
+        if (string) text = string + 6;
+    }
+    const uint32_t objective = 0x00972748 + uint32_t(index) * 0x98;
+    int32_t& state = at<int32_t>(objective, 0);
+    const auto value_for = [text](uint32_t key) {
+        return CallRegs(kInfoValueForKey, {{&X86Context::ecx, text}, {&X86Context::edi, key}}, {});
+    };
+    const auto number = [](uint32_t v) { return at<char>(v, 0) ? int32_t(Call(kAtol, {v})) : 0; };
+    bool clear;
+    if (!at<char>(text, 0)) {
+        state = 0;
+        clear = true;
+    } else {
+        const int32_t old_state = state;
+        state = number(value_for(0x00831B30));  // "state"
+        if (old_state != 4 && state == 4) at<int32_t>(objective, 0x10) = title_global<int32_t>(0x0097253C);
+        clear = state == 0;
+    }
+    if (clear) {
+        at<float>(objective, 0x0C) = 0.0f;
+        at<float>(objective, 0x08) = 0.0f;
+        at<float>(objective, 0x04) = 0.0f;
+        at<uint8_t>(objective, 0x18) = 0;
+        at<int32_t>(objective, 0x10) = -1;
+        at<int32_t>(objective, 0x14) = 0;
+        return;
+    }
+    uint32_t v = value_for(0x00831A78);  // "str"
+    if (!at<char>(v, 0)) {
+        at<uint8_t>(objective, 0x18) = 0;
+    } else {
+        Call(kStrncpy, {objective + 0x18, v, 0x7F});
+        at<uint8_t>(objective, 0x18 + 0x7F) = 0;
+    }
+    v = value_for(0x00831A2C);  // "org"
+    if (!at<char>(v, 0)) {
+        at<float>(objective, 0x0C) = 0.0f;
+        at<float>(objective, 0x08) = 0.0f;
+        at<float>(objective, 0x04) = 0.0f;
+    } else {
+        Call(kSscanf, {v, 0x00838C70, objective + 4, objective + 8, objective + 0x0C});  // "%f %f %f"
+    }
+    const int32_t old_ring = at<int32_t>(objective, 0x14);
+    const int32_t ring = number(value_for(0x00831A24));  // "ring"
+    at<int32_t>(objective, 0x14) = ring;
+    if (old_ring != ring) at<int32_t>(objective, 0x10) = title_global<int32_t>(0x0097253C);
+}
+
 }  // namespace decomp
+
+// the text in esi
+DECOMP_FUNC(002775F0) {
+    decomp::CG_SetObjectiveMessage(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the index in eax
+DECOMP_FUNC(0027ADE0) {
+    decomp::CG_ParseObjective(int32_t(ctx.eax));
+    decomp::ReturnCdecl(ctx);
+}
 
 DECOMP_FUNC(00277E70) {
     decomp::CG_DrawScreenBlackout();

@@ -7,7 +7,7 @@
 //   title_global<T>(va)  a global of the game, by its address
 //   g(va)                a float constant of the game
 //   at<T>(addr, off)     a field of a structure in game memory
-//   Call / CallEax       a function still recompiled (cdecl arguments; CallEax also sets eax, CallReg another register)
+//   Call / CallEax       a function still recompiled (cdecl arguments; CallEax, CallReg, CallRegs set registers)
 //   Arg / ArgF           a stack argument of the overridden function
 //   GuestArray           a few values the game reads through a pointer, kept on the guest stack
 #pragma once
@@ -50,19 +50,30 @@ inline uint32_t Call(uint32_t fn, std::initializer_list<uint32_t> args) {
     return kernel::CallGuest(*t_ctx, fn, args);
 }
 
-// a function taking its first argument in eax (the game's register calls)
-inline uint32_t CallEax(uint32_t fn, uint32_t eax, std::initializer_list<uint32_t> args) {
-    uint32_t saved = t_ctx->eax;
-    t_ctx->eax = eax;
-    uint32_t r = kernel::CallGuest(*t_ctx, fn, args);
-    t_ctx->eax = saved;
-    return r;
+// a function taking arguments in registers (the game's register calls): each {register, value} is set for the call
+// only, so the overridden function hands its caller back the registers it was given
+struct RegArg {
+    uint32_t X86Context::*reg;
+    uint32_t value;
+};
+inline uint32_t CallRegs(uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[7] = {c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi, c.ebp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    const uint32_t result = kernel::CallGuest(c, fn, args);
+    c.eax = saved[0], c.ecx = saved[1], c.edx = saved[2], c.ebx = saved[3];
+    c.esi = saved[4], c.edi = saved[5], c.ebp = saved[6];
+    return result;
 }
 
-// a function taking an argument in another register (the game's register calls: ebx, esi, ...)
+// a function taking its first argument in eax
+inline uint32_t CallEax(uint32_t fn, uint32_t eax, std::initializer_list<uint32_t> args) {
+    return CallRegs(fn, {{&X86Context::eax, eax}}, args);
+}
+
+// a function taking an argument in another register (ebx, esi, ...)
 inline uint32_t CallReg(uint32_t X86Context::*reg, uint32_t value, uint32_t fn, std::initializer_list<uint32_t> args) {
-    t_ctx->*reg = value;  // CallGuest puts every register back after the call
-    return kernel::CallGuest(*t_ctx, fn, args);
+    return CallRegs(fn, {{reg, value}}, args);
 }
 
 // the i-th stack argument of the function being overridden (cdecl: past the return address)
