@@ -9,6 +9,7 @@ namespace {
 constexpr uint32_t kCvarGet = 0x0029C2D0;        // Cvar_Get(name, default, flags)
 constexpr uint32_t kLocHashKey = 0x00024440;     // Loc_HashKey(eax text)
 constexpr uint32_t kZoneFindByHash = 0x002984F0;  // Zone_FindByHash(eax zone, key)
+constexpr uint32_t kVa = 0x002A93D0;             // va(format, ...)
 constexpr uint32_t kDrawTextFn = 0x00928578;     // the renderer's text draw, a function pointer
 
 // (x, y, font 4, scale 1/3, colour, text, 16, 0, style 3)
@@ -19,6 +20,49 @@ void DrawText(float x, float y, const float color[4], uint32_t text) {
 }
 
 }  // namespace
+
+// a timer element's value in ms (+0x5c its end or start time against cg.time 0x0097253c): types 4, 6, 8 count down
+// (+999, +99 or exact, for the display's rounding), 5, 7, 9 count up; never below 0
+int32_t HudElem_GetTimerValue(uint32_t elem) {
+    const int32_t now = title_global<int32_t>(0x0097253C);
+    const int32_t time = at<int32_t>(elem, 0x5C);
+    int32_t value;
+    switch (at<uint32_t>(elem, 0)) {
+    case 4: value = time - now + 999; break;
+    case 6: value = time - now + 99; break;
+    case 8: value = time - now; break;
+    case 5:
+    case 7:
+    case 9: value = now - time; break;
+    default: return 0;
+    }
+    return value >= 0 ? value : 0;
+}
+
+// the timer as text, "m:ss" or "h:mm:ss"
+uint32_t HudElem_FormatTimer(uint32_t elem) {
+    const int32_t seconds = HudElem_GetTimerValue(elem) / 1000;
+    const int32_t hours = seconds / 3600;
+    const int32_t rest = seconds - hours * 3600;
+    const int32_t minutes = rest / 60;
+    const int32_t secs = rest - minutes * 60;
+    if (hours) return Call(kVa, {0x00839968, uint32_t(hours), uint32_t(minutes), uint32_t(secs)});  // "%i:%02i:%02i"
+    return Call(kVa, {0x00839960, uint32_t(minutes), uint32_t(secs)});                           // "%i:%02i"
+}
+
+// the timer as text with tenths, "m:ss.t" or "h:mm:ss.t"
+uint32_t HudElem_FormatTenthsTimer(uint32_t elem) {
+    const int32_t total = HudElem_GetTimerValue(elem) / 100;
+    const int32_t hours = total / 36000;
+    const int32_t rest = total - hours * 36000;
+    const int32_t minutes = rest / 600;
+    const int32_t rest2 = rest - minutes * 600;
+    const int32_t secs = rest2 / 10;
+    const int32_t tenths = rest2 - secs * 10;
+    if (hours)
+        return Call(kVa, {0x00839950, uint32_t(hours), uint32_t(minutes), uint32_t(secs), uint32_t(tenths)});  // "%i:%02i:%02i.%i"
+    return Call(kVa, {0x00839944, uint32_t(minutes), uint32_t(secs), uint32_t(tenths)});  // "%i:%02i.%i"
+}
 
 void CG_FillRect(uint32_t color, float x, float y, float w, float h);  // cgame.cpp
 
@@ -136,4 +180,20 @@ DECOMP_FUNC(00279900) {
     CG_DrawBar(ArgF(ctx, 0), ArgF(ctx, 1), ArgF(ctx, 2), ArgF(ctx, 3), Arg(ctx, 4), ArgF(ctx, 5), ctx.ebx, ctx.ecx,
                ctx.edx);
     ReturnCdecl(ctx);
+}
+
+// the element in ecx; the value or text in eax
+DECOMP_FUNC(00275D00) {
+    ctx.eax = uint32_t(decomp::HudElem_GetTimerValue(ctx.ecx));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002778E0) {
+    ctx.eax = decomp::HudElem_FormatTimer(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00277850) {
+    ctx.eax = decomp::HudElem_FormatTenthsTimer(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
 }
