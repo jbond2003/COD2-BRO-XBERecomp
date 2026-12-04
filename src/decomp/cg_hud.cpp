@@ -64,6 +64,52 @@ uint32_t HudElem_FormatTenthsTimer(uint32_t elem) {
     return Call(kVa, {0x00839944, uint32_t(minutes), uint32_t(secs), uint32_t(tenths)});  // "%i:%02i.%i"
 }
 
+// HUD element types: 1 label, 2 value, 4-7 timers are text; 3 a material, 8 and 9 clocks have a size
+bool HudElemIsText(int32_t type) { return type == 1 || type == 2 || (type >= 4 && type <= 7); }
+bool HudElemIsSized(int32_t type) { return type == 3 || type == 8 || type == 9; }
+
+// a size field of the element, or the layout's font height (+0x28) when it is 0
+float HudElemSize(uint32_t elem, uint32_t offset, uint32_t layout) {
+    const int32_t v = at<int32_t>(elem, offset);
+    return v ? float(v) : at<float>(layout, 0x28);
+}
+
+// a size scaling from its old value (from_offset) to its new one (to_offset) over +0x48 ms from +0x44
+float HudElemScaledSize(uint32_t elem, uint32_t to_offset, uint32_t from_offset, uint32_t layout) {
+    const float to = HudElemSize(elem, to_offset, layout);
+    const int32_t duration = at<int32_t>(elem, 0x48);
+    if (duration <= 0) return to;
+    const int32_t t = title_global<int32_t>(0x0097253C) - at<int32_t>(elem, 0x44);
+    if (t >= duration) return to;
+    const float from = HudElemSize(elem, from_offset, layout);
+    const float step = g(0x0083EB20) / float(duration) * float(t);  // each step rounded as the game does
+    const float change = step * (to - from);
+    return change + from;
+}
+
+// the element's width: a text's (layout +0x1c) or its size, plus the label's width (layout +0x14)
+float HudElem_GetWidth(uint32_t elem, uint32_t layout) {
+    const int32_t type = at<int32_t>(elem, 0);
+    if (HudElemIsText(type)) return at<float>(layout, 0x1C) + at<float>(layout, 0x14);
+    if (!HudElemIsSized(type)) return 0.0f;
+    return at<float>(layout, 0x14) + HudElemScaledSize(elem, 0x30, 0x3C, layout);
+}
+
+// the element's height: a text's font height or its size; never below the font height when it has a label (+0x10)
+float HudElem_GetHeight(uint32_t elem, uint32_t layout) {
+    const int32_t type = at<int32_t>(elem, 0);
+    const float font_height = at<float>(layout, 0x28);
+    float height;
+    if (HudElemIsText(type))
+        height = font_height;
+    else if (HudElemIsSized(type))
+        height = HudElemScaledSize(elem, 0x34, 0x40, layout);
+    else
+        return 0.0f;
+    if (at<uint32_t>(layout, 0x10) && font_height > height) return font_height;
+    return height;
+}
+
 void CG_FillRect(uint32_t color, float x, float y, float w, float h);  // cgame.cpp
 
 // a bar filled to fraction (flags: 4 vertical, 1 filled from the far end, 2 centred; 0x10 a background in back_color,
@@ -195,5 +241,16 @@ DECOMP_FUNC(002778E0) {
 
 DECOMP_FUNC(00277850) {
     ctx.eax = decomp::HudElem_FormatTenthsTimer(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the element in eax, its layout in esi; the size in xmm0
+DECOMP_FUNC(00279750) {
+    ctx.xmm[0].f[0] = decomp::HudElem_GetWidth(ctx.eax, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002796A0) {
+    ctx.xmm[0].f[0] = decomp::HudElem_GetHeight(ctx.eax, ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
