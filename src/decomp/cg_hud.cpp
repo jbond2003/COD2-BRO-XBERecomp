@@ -20,6 +20,74 @@ void DrawText(float x, float y, const float color[4], uint32_t text) {
 
 }  // namespace
 
+void CG_FillRect(uint32_t color, float x, float y, float w, float h);  // cgame.cpp
+
+// a bar filled to fraction (flags: 4 vertical, 1 filled from the far end, 2 centred; 0x10 a background in back_color,
+// or white at 0.25 without one, with the bar inset by 2, or 6 / 12 with 0x20, not at all with 0x40; 0x100 the fill
+// blended towards full_color by fraction; without 8 every alpha times the HUD alpha 0x0094b5d8)
+void CG_DrawBar(float x, float y, float w, float h, uint32_t color, float fraction, uint32_t flags, uint32_t back_color,
+                uint32_t full_color) {
+    const float one = g(0x0083EB20);
+    float back[4] = {one, one, one, g(0x0083EC24)};
+    float fill[4] = {at<float>(color, 0), at<float>(color, 4), at<float>(color, 8), at<float>(color, 12)};
+    const bool has_back = flags & 0x10;
+    if (has_back && back_color) {
+        for (uint32_t i = 0; i < 4; i++) back[i] = at<float>(back_color, i * 4);
+    }
+    if (!(flags & 8)) {
+        const float alpha = g(0x0094B5D8);
+        fill[3] = alpha * fill[3];
+        if (full_color) at<float>(full_color, 12) = at<float>(full_color, 12) * alpha;
+        back[3] = g(0x0094B5D8) * back[3];
+    }
+    const bool blended = flags & 0x100;
+    float blend[4] = {};
+    if (blended) {
+        const float rest = one - fraction;
+        for (uint32_t i = 0; i < 4; i++) {
+            const float to = at<float>(full_color, i * 4) * fraction;  // two steps, as the game rounds them
+            const float from = rest * fill[i];
+            blend[i] = to + from;
+        }
+    }
+    if (has_back) {
+        GuestArray<float, 4> b({back[0], back[1], back[2], back[3]});
+        CG_FillRect(b.addr(), x, y, w, h);
+        if (!(flags & 0x40)) {
+            if (flags & 0x20) {
+                y = y + g(0x0083ECD0);
+                h = h - g(0x0083ECCC);
+            } else {
+                x = x + g(0x0083EBA8);
+                y = y + g(0x0083EBA8);
+                w = w - g(0x0083100C);
+                h = h - g(0x0083100C);
+            }
+        }
+    }
+    const float* c = blended ? blend : fill;
+    GuestArray<float, 4> bar({c[0], c[1], c[2], c[3]});
+    if (flags & 4) {
+        if (flags & 1) {
+            const float empty = (one - fraction) * h;
+            y = empty + y;
+        } else if (flags & 2) {
+            const float empty = (one - fraction) * h * g(0x0083EB24);
+            y = empty + y;
+        }
+        CG_FillRect(bar.addr(), x, y, w, h * fraction);
+    } else {
+        if (flags & 1) {
+            const float empty = (one - fraction) * w;
+            x = empty + x;
+        } else if (flags & 2) {
+            const float empty = (one - fraction) * w * g(0x0083EB24);
+            x = empty + x;
+        }
+        CG_FillRect(bar.addr(), x, y, w * fraction, h);
+    }
+}
+
 // HUD notices: the timed message configstring (0x00975810, green, fading with its timer 0x0095f65c / 3) unless
 // letterboxed, "Quad Speed" while 0x0095bd54 > 190, and "INGAME_CHECKPOINT_REACHED" (localized) while the checkpoint
 // timer (+0x34c of 0x0095f4e0) runs; the timers count down by the frame time 0x008ddaa0.
@@ -60,4 +128,12 @@ void CG_DrawCheckpointReached() {
 DECOMP_FUNC(0027BD90) {
     decomp::CG_DrawCheckpointReached();
     decomp::ReturnCdecl(ctx);
+}
+
+// x, y, w, h, colour, fraction on the stack; flags in ebx, background colour in ecx, full colour in edx
+DECOMP_FUNC(00279900) {
+    using namespace decomp;
+    CG_DrawBar(ArgF(ctx, 0), ArgF(ctx, 1), ArgF(ctx, 2), ArgF(ctx, 3), Arg(ctx, 4), ArgF(ctx, 5), ctx.ebx, ctx.ecx,
+               ctx.edx);
+    ReturnCdecl(ctx);
 }

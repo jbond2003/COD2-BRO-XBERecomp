@@ -8,6 +8,7 @@
 | CG_CalcVrect (the 3D view's area on screen, cutscene letterbox height) | 0x0027C3F0 | cgame.cpp | instruction by instruction; same result as the original in play and in 14 edge cases |
 | CG_SizeDown_f, CG_SizeUp_f (view size commands) | 0x0027BF50, 0x0027BF80 | cgame.cpp | instruction by instruction |
 | CG_FillRect (a filled rectangle on the HUD) | 0x00277BD0 | cgame.cpp | instruction by instruction; picture identical to the original (through the screen fade) |
+| CG_DrawBar (a bar filled to a fraction: across, upright, centred, with or without a background, blended colour) | 0x00279900 | cg_hud.cpp | instruction by instruction; 17 forced bars covering every flag drawn identical to the original |
 | CG_ScreenFade (the scripts' fade to or from a colour) | 0x00277ED0 | cgame.cpp | instruction by instruction; picture identical to the original mid-fade and at its end |
 | CG_DrawScreenBlackout (the black-out over the screen) | 0x00277E70 | cgame.cpp | instruction by instruction |
 
@@ -20,3 +21,4 @@
   original pixel for pixel.
 - CG_CalcVrect, CG_SizeDown_f, CG_SizeUp_f, CG_FillRect.
 - CG_ScreenFade, CG_DrawScreenBlackout.
+- CG_DrawBar.
