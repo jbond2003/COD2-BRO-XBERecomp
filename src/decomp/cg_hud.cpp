@@ -57,8 +57,7 @@ void CG_DrawCheckpointReached() {
 
 }  // namespace decomp
 
-X86_FUNC(sub_0027BD90) {
-    decomp::Entry entry(ctx);
+DECOMP_FUNC(0027BD90) {
     decomp::CG_DrawCheckpointReached();
     decomp::ReturnCdecl(ctx);
 }

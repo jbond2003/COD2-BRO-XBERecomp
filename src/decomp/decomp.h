@@ -7,11 +7,13 @@
 //   title_global<T>(va)  a global of the game, by its address
 //   g(va)                a float constant of the game
 //   at<T>(addr, off)     a field of a structure in game memory
-//   Call / CallEax       a function still recompiled (cdecl arguments; CallEax also sets eax)
+//   Call / CallEax       a function still recompiled (cdecl arguments; CallEax also sets eax, CallReg another register)
+//   Arg / ArgF           a stack argument of the overridden function
 //   GuestArray           a few values the game reads through a pointer, kept on the guest stack
 #pragma once
 #include <bit>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 
@@ -57,6 +59,16 @@ inline uint32_t CallEax(uint32_t fn, uint32_t eax, std::initializer_list<uint32_
     return r;
 }
 
+// a function taking an argument in another register (the game's register calls: ebx, esi, ...)
+inline uint32_t CallReg(uint32_t X86Context::*reg, uint32_t value, uint32_t fn, std::initializer_list<uint32_t> args) {
+    t_ctx->*reg = value;  // CallGuest puts every register back after the call
+    return kernel::CallGuest(*t_ctx, fn, args);
+}
+
+// the i-th stack argument of the function being overridden (cdecl: past the return address)
+inline uint32_t Arg(const X86Context& ctx, uint32_t i) { return kernel::R32(ctx.esp + 4 + i * 4); }
+inline float ArgF(const X86Context& ctx, uint32_t i) { return std::bit_cast<float>(Arg(ctx, i)); }
+
 // N values on the guest stack below the caller's frame, for the life of the scope; addr() is what the game gets
 template <typename T, uint32_t N>
 class GuestArray {
@@ -83,4 +95,22 @@ private:
 // the end of an override of a cdecl function: its ret (the caller removes the arguments)
 inline void ReturnCdecl(X86Context& ctx) { ctx.esp += 4; }
 
+// DECOMP_OFF=1 in the environment runs the recompiled code instead of every decompiled function, to compare the two
+inline bool Off() {
+    static const bool off = std::getenv("DECOMP_OFF") != nullptr;
+    return off;
+}
+
 }  // namespace decomp
+
+// DECOMP_FUNC(0027BD90) { ... }: the decompiled function in place of the recompiled one at that address; the body
+// gets the guest thread as ctx and ends with its return (ReturnCdecl)
+#define DECOMP_FUNC(addr)                                       \
+    X86_EXTERN_FUNC(__imp__sub_##addr);                         \
+    static void decomp_##addr(X86Context& ctx);                 \
+    X86_FUNC(sub_##addr) {                                      \
+        if (decomp::Off()) return __imp__sub_##addr(ctx, base); \
+        decomp::Entry entry(ctx);                               \
+        decomp_##addr(ctx);                                     \
+    }                                                           \
+    static void decomp_##addr(X86Context& ctx)
