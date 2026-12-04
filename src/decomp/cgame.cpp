@@ -61,7 +61,56 @@ void CG_FillRect(uint32_t color, float x, float y, float w, float h) {
     Call(set_color, {0});
 }
 
+// the black-out (cg.blackout alpha 0x00972f70, over 0x0083ed20) over the whole screen while 0x00971aa8 is set
+void CG_DrawScreenBlackout() {
+    const float alpha = g(0x00972F70);
+    if (g(0x0083ED20) >= alpha || !title_global<uint32_t>(0x00971AA8)) return;
+    GuestArray<float, 4> color({0.0f, 0.0f, 0.0f, alpha});
+    CG_FillRect(color.addr(), 0.0f, 0.0f, 640.0f, 480.0f);
+}
+
+// the script's screen fade: from the colour 0x00972e8c to the colour 0x00972e9c, at rate 0x00972e88 per millisecond
+// left until 0x00972e84 (cg.time 0x0097253c); at the end the fade colour stays, or the fade stops if it is clear
+void CG_ScreenFade() {
+    CG_DrawScreenBlackout();
+    const float rate = g(0x00972E88);
+    if (rate == 0.0f) return;
+    float* current = &title_global<float>(0x00972E8C);
+    const float* target = &title_global<float>(0x00972E9C);
+    const int32_t left = title_global<int32_t>(0x00972E84) - title_global<int32_t>(0x0097253C);
+    if (left <= 0) {
+        for (int i = 0; i < 4; i++) current[i] = target[i];
+        if (current[3] == 0.0f) {
+            title_global<float>(0x00972E88) = 0.0f;
+            return;
+        }
+        CG_FillRect(0x00972E8C, 0.0f, 0.0f, 640.0f, 480.0f);
+        return;
+    }
+    const float f = float(left) * rate;
+    const float inv = g(0x0083EB20) - f;
+    float color[4];
+    for (int i = 0; i < 4; i++) {
+        const float to = target[i] * inv;  // two steps, as the game rounds them (never fused)
+        const float from = current[i] * f;
+        color[i] = to + from;
+    }
+    if (color[3] == 0.0f) return;
+    GuestArray<float, 4> c({color[0], color[1], color[2], color[3]});
+    CG_FillRect(c.addr(), 0.0f, 0.0f, g(0x0083EC0C), g(0x0083EC08));  // 640 x 480
+}
+
 }  // namespace decomp
+
+DECOMP_FUNC(00277E70) {
+    decomp::CG_DrawScreenBlackout();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00277ED0) {
+    decomp::CG_ScreenFade();
+    decomp::ReturnCdecl(ctx);
+}
 
 DECOMP_FUNC(0027BF50) {
     decomp::CG_SizeDown_f();
