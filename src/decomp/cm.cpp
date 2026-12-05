@@ -19,6 +19,12 @@ constexpr uint32_t kTraceBoxThroughBrush = 0x002CBCA0;      // (eax trace work; 
 constexpr uint32_t kTraceCapsuleThroughBrush = 0x002CB890;  // (ecx trace work; brush)
 constexpr uint32_t kFindModel = 0x0001CFC0;
 constexpr uint32_t kGatherTree = 0x002C6840;
+constexpr uint32_t kStrncpyz = 0x001EED80;            // (dst, src, size)
+constexpr uint32_t kDvarRegister = 0x0029C2D0;        // (name, default, flags)
+constexpr uint32_t kClipSegmentToBrush = 0x002CC0E0;  // (start, end, brush, fraction in/out), a hit in al
+constexpr uint32_t kRayHitsTriangle = 0x002CAF70;     // (eax a, ecx c; origin, dir, b, max fraction, fraction out)
+constexpr uint32_t kStoreLeafs = 0x002AAFC0;          // CM_StoreLeafs(list, leaf)
+constexpr uint32_t kBoxLeafnums_r = 0x002C73A0;       // (list, node, nearest plane distance in/out)
 constexpr uint32_t kVec4Normalize = 0x002A3240;      // (eax vector, esi out), the length on the x87
 constexpr uint32_t kBoxTreeStackPush = 0x0001BEF0;   // CM_BoxTreeStack_Push(node, count, axis)
 constexpr uint32_t kQuadTreeLeaf = 0x000B15C0;   // the cell of a quad tree holding a point (ecx tree; point, center, size)
@@ -30,6 +36,12 @@ constexpr uint32_t kCrtSqrt = 0x0033ACF4;        // the C library's __CIsqrt (it
 constexpr uint32_t kBreak = 0x002938F0;      // __break(level, text)
 
 uint32_t ClipMap() { return title_global<uint32_t>(kClipMap); }
+
+// t_ctx->esp put back on return, for functions that make their calls at the game's own stack depth
+struct KeepEsp {
+    uint32_t entry = t_ctx->esp;
+    ~KeepEsp() { t_ctx->esp = entry; }
+};
 
 // the C library's sqrt of a float, its result stored as a float
 float CrtSqrt(float x) {
@@ -348,11 +360,6 @@ uint32_t CapsuleTempBoxSetup(uint32_t work, bool sizes, uint32_t& base) {
     kernel::G<uint32_t>(base - 4) = contents;
     return at<uint32_t>(box, 4);
 }
-
-struct KeepEsp {
-    uint32_t entry = t_ctx->esp;
-    ~KeepEsp() { t_ctx->esp = entry; }
-};
 
 // the start test of a capsule trace against the temporary box model: the setup, then CM_TestBoxInBrush with the box
 // model's arguments still on the stack
@@ -801,6 +808,136 @@ uint32_t CM_VerticalCylinderBlocksSight(uint32_t work, uint32_t origin, float he
     return 0;
 }
 
+// CM_LoadMap's start: a missing or empty name is __break 1; the name copied (0x001eed80, at most 0x7f characters) into
+// the game's frame, cm_noCurves and cm_playerCurveClip registered (0x0029c2d0; 0x00928360, 0x0092effc), and unless
+// the client load flag is set the name kept as the map's (0x009355d8, 0x80 bytes); the calls made at the game's stack
+// depth with the earlier calls' arguments still on it, as the game leaves them
+void CM_LoadMap(uint32_t name, uint32_t client_load) {
+    KeepEsp keep;
+    const uint32_t buf = t_ctx->esp - 0x80;
+    t_ctx->esp = buf;
+    if (!name || !at<uint8_t>(name, 0)) name = Call(kBreak, {1, 0x00833F64});
+    Call(kStrncpyz, {buf, name, 0x7F});
+    for (uint32_t i = 0; i < 3; i++) kernel::G<uint32_t>(buf - 0x0C + i * 4) = (i == 0 ? buf : i == 1 ? name : 0x7F);
+    t_ctx->esp = buf - 0x0C;
+    at<uint8_t>(buf, 0x7F) = 0;
+    title_global<uint32_t>(0x00928360) = Call(kDvarRegister, {0x00833F58, 0x0082E098, 0x200});
+    for (uint32_t i = 0; i < 3; i++) kernel::G<uint32_t>(buf - 0x18 + i * 4) = (i == 0 ? 0x00833F58 : i == 1 ? 0x0082E098 : 0x200);
+    t_ctx->esp = buf - 0x18;
+    title_global<uint32_t>(0x0092EFFC) = Call(kDvarRegister, {0x00833F44, 0x0082E058, 0x201});
+    for (uint32_t i = 0; i < 3; i++) kernel::G<uint32_t>(buf - 0x24 + i * 4) = (i == 0 ? 0x00833F44 : i == 1 ? 0x0082E058 : 0x201);
+    if (!client_load) {
+        t_ctx->esp = buf;
+        Call(kStrncpyz, {0x009355D8, buf, 0x7F});
+        title_global<uint8_t>(0x00935657) = 0;
+    }
+}
+
+// the points attached to an object (+0xbf0, count +0xc44) move their owners back: each owner's origin (+0x124 -> +0x70,
+// 16 bytes) plus the point's offset (+0x110) negated by the sign mask 0x0082e0b0, its w lane what the game's frame held
+// at that slot (never set)
+void CM_DetachPointOwners(uint32_t object) {
+    const uint32_t top = (t_ctx->esp - 4) & ~15u;
+    const float w = kernel::G<float>(top - 4);
+    const uint32_t first = object + 0xBF0;
+    const uint32_t end = first + at<uint32_t>(object, 0xC44) * 4;
+    for (uint32_t p = first; p != end; p += 4) {
+        const uint32_t point = at<uint32_t>(p, 0);
+        float off[4];
+        for (uint32_t k = 0; k < 3; k++)
+            off[k] = std::bit_cast<float>(at<uint32_t>(0x0082E0B0, k * 4) ^ at<uint32_t>(point, 0x110 + k * 4));
+        off[3] = w;
+        const uint32_t origin = at<uint32_t>(point, 0x124) + 0x70;
+        for (uint32_t k = 0; k < 4; k++) at<float>(origin, k * 4) = at<float>(origin, k * 4) + off[k];
+    }
+}
+
+// the segment from start along delta against the listed brushes (0x008fcee0, count 0x008fcee4; CM_ClipSegmentToBrush,
+// 0x002cc0e0) and the front-facing listed triangles (0x008fd3f0, count 0x008fd3f4, records {a, c, b, plane}; the
+// plane . delta below 0; CM_RayHitsTriangle), the fraction (from 1) lowered by each hit; whether any hit (al, over
+// the delta's address); the end point in the game's frame, which the brush clip reads
+uint32_t CM_RayHitsListedObjects(uint32_t fraction, uint32_t start, uint32_t delta) {
+    KeepEsp keep;
+    const uint32_t base = ((t_ctx->esp - 4) & ~15u) - 0x30;
+    t_ctx->esp = base;
+    const uint32_t end = base + 0x20;
+    at<float>(fraction, 0) = g(0x0083EB20);
+    for (uint32_t k = 0; k < 4; k++) at<float>(end, k * 4) = at<float>(start, k * 4) + at<float>(delta, k * 4);
+    uint8_t hit = 0;
+    const uint32_t brushes = title_global<uint32_t>(0x008FCEE0);
+    const uint32_t brushes_end = brushes + title_global<uint32_t>(0x008FCEE4) * 4;
+    for (uint32_t b = brushes; b != brushes_end; b += 4) {
+        if (Call(kClipSegmentToBrush, {start, end, at<uint32_t>(b, 0), fraction}) & 0xFF) hit = 1;
+    }
+    const uint32_t tris = title_global<uint32_t>(0x008FD3F0);
+    const uint32_t tris_end = tris + (title_global<uint32_t>(0x008FD3F4) << 4);
+    for (uint32_t r = tris; r != tris_end; r += 16) {
+        const uint32_t plane = at<uint32_t>(r, 0x0C);
+        const float px = at<float>(delta, 0) * at<float>(plane, 0);
+        const float py = at<float>(delta, 4) * at<float>(plane, 4);
+        const float pz = at<float>(delta, 8) * at<float>(plane, 8);
+        const float pxy = px + py;
+        const float dot = pxy + pz;
+        if (!(0.0f > dot)) continue;
+        const uint32_t got = CallRegs(kRayHitsTriangle, {{&X86Context::eax, at<uint32_t>(r, 0)}, {&X86Context::ecx, at<uint32_t>(r, 4)}},
+                                      {start, delta, at<uint32_t>(r, 8), at<uint32_t>(fraction, 0), fraction});
+        hit = hit | uint8_t(got);
+    }
+    return (delta & ~0xFFu) | hit;
+}
+
+// Q3's CM_BoxLeafnums with a one-leaf cache (cache +0x120 center, its w +0x12c the radius, +0x130 the leaf, +0x140 the
+// box center to test): the checkcount (+0x60) bumped; within the radius less 0x0083ece8 of the cached center the
+// cached leaf is stored; else the tree walk (CM_BoxLeafnums_r, 0x002c73a0) from 0x0082eed0, and a box in one leaf caches
+// it with its distance to the nearest plane. The leafList_t lives in the game's frame (the walk gets its address).
+// Returns the count; the last leaf out
+uint32_t CM_BoxLeafnums(uint32_t maxs, uint32_t mins, uint32_t cache, uint32_t list, uint32_t size, uint32_t last) {
+    KeepEsp keep;
+    const uint32_t base = ((t_ctx->esp - 4) & ~15u) - 0x60;
+    t_ctx->esp = base;
+    const uint32_t ll = base + 0x20, distance = base + 0x0C;
+    const uint32_t cm = ClipMap();
+    at<uint32_t>(cm, 0x60) = at<uint32_t>(cm, 0x60) + 1;
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(ll, 0x10 + k * 4) = at<uint32_t>(mins, k * 4);
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(ll, 0x20 + k * 4) = at<uint32_t>(maxs, k * 4);
+    at<uint32_t>(ll, 0) = 0;
+    at<uint32_t>(ll, 4) = size;
+    at<uint32_t>(ll, 0x0C) = list;
+    at<uint32_t>(ll, 0x34) = 0x002AAFC0;
+    at<uint32_t>(ll, 0x30) = 0;
+    at<uint32_t>(ll, 8) = 0;
+    const float near = at<float>(cache, 0x12C) - g(0x0083ECE8);
+    at<float>(distance, 0) = near;
+    if (near > g(0x0083EAFC)) {
+        float d[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            const float diff = at<float>(cache, 0x120 + k * 4) - at<float>(cache, 0x140 + k * 4);
+            d[k] = diff * diff;
+        }
+        const float dxy = d[0] + d[1];
+        const float sq = dxy + d[2];
+        const float rr = near * near;
+        if (rr > sq) {
+            Call(kStoreLeafs, {ll, at<uint32_t>(cache, 0x130)});
+            const uint32_t count = at<uint32_t>(ll, 0);
+            at<uint32_t>(last, 0) = at<uint32_t>(ll, 0x30);
+            return count;
+        }
+    }
+    at<float>(distance, 0) = g(0x0082EED0);
+    Call(kBoxLeafnums_r, {ll, 0, distance});
+    const uint32_t count = at<uint32_t>(ll, 0);
+    const float kept = count == 1 ? at<float>(distance, 0) : 0.0f;
+    at<float>(cache, 0x12C) = kept;
+    if (kept > g(0x0083EAFC)) {
+        at<uint32_t>(cache, 0x130) = at<uint32_t>(list, 0);
+        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(cache, 0x120 + k * 4) = at<uint32_t>(cache, 0x140 + k * 4);
+        at<float>(cache, 0x12C) = kept;
+    }
+    at<uint32_t>(last, 0) = at<uint32_t>(ll, 0x30);
+    return count;
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -1003,6 +1140,30 @@ DECOMP_FUNC(0001BF40) {
 // the trace work in edi; the origin, the height and the extra radius on the stack
 DECOMP_FUNC(002D4050) {
     ctx.eax = decomp::CM_VerticalCylinderBlocksSight(ctx.edi, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name in eax; the client load flag on the stack
+DECOMP_FUNC(002C1AE0) {
+    decomp::CM_LoadMap(ctx.eax, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the object in eax
+DECOMP_FUNC(0002AB10) {
+    decomp::CM_DetachPointOwners(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the fraction out in edi; the start and the delta on the stack
+DECOMP_FUNC(00227160) {
+    ctx.eax = decomp::CM_RayHitsListedObjects(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the maxs in eax, the mins in ecx, the leaf cache in esi; the list, its size and the last leaf out on the stack
+DECOMP_FUNC(002D5320) {
+    ctx.eax = decomp::CM_BoxLeafnums(ctx.eax, ctx.ecx, ctx.esi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     decomp::ReturnCdecl(ctx);
 }
 
