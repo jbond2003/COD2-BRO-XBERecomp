@@ -21,3 +21,14 @@
 | AnimScriptState_Clear (counts and 0x400 references) | 0x1D1B0 | anim_script.cpp | play check, bad 0 |
 | AnimScriptNames_Clear (two short strings emptied) | 0x1DAF0 | anim_script.cpp | fork test, bad 0 |
 | AnimScriptObject_Construct (strings, lists, init) | 0x1D930 | anim_script.cpp | play check, bad 0 |
+| AnimScript_Destroy (handler, entity flags, references, free) | 0x1EB40 | anim_script.cpp | fork test, bad 0 |
+| NAL_Clip_FindPosOriChannel (a clip channel by names and type) | 0x22EB0 | anim_script.cpp | play check + fork test, bad 0 |
+| NAL_Clip_FindFloat3Channel (a clip channel by names and type) | 0x23000 | anim_script.cpp | play check + fork test, bad 0 |
+| AnimTree_Rightmost (right-most tree node) | 0x22840 | anim_script.cpp | fork test, bad 0 |
+| AnimTree_Leftmost (left-most tree node) | 0x22860 | anim_script.cpp | fork test, bad 0 |
+| AnimMapNode_Construct (map node with a copied value) | 0x22880 | anim_script.cpp | fork test, bad 0 |
+| AnimNameNode_Construct (string-keyed map node) | 0x228B0 | anim_script.cpp | fork test, bad 0 |
+| AnimFill32 (fill dwords from a value) | 0x23290 | anim_script.cpp | fork test, bad 0 |
+| AnimStrings_FillFrom (assign strings from one) | 0x232D0 | anim_script.cpp | fork test, bad 0 |
+| AnimStrings_CopyBackward (copy strings backward) | 0x232F0 | anim_script.cpp | fork test, bad 0 |
+| AnimObject_Release (back to its pool or freed) | 0x231B0 | anim_script.cpp | play check, bad 0 |

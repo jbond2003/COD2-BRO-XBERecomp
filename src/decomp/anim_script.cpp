@@ -197,6 +197,156 @@ uint32_t AnimScriptObject_Construct(uint32_t self) {
     return self;
 }
 
+// AnimScript_Destroy: the script (ecx): deletes its handler (+0xc8, virtual deleting destructor), clears the
+// script flags of its entity (+0x2c handle) in +0x2a4, destroys its references (+0x30, a counted array of 0xc
+// bytes) and frees it; eax as the free leaves it
+uint32_t AnimScript_Destroy(uint32_t self) {
+    const uint32_t handler = at<uint32_t>(self, 0xC8);
+    if (handler != 0)
+        CallRegs(at<uint32_t>(at<uint32_t>(handler, 0), 4), {{&X86Context::ecx, handler}, {&X86Context::ebx, self}}, {1});
+    const uint32_t handle = at<uint32_t>(self, 0x2C);
+    const uint32_t slot = handle & 0xFFF;
+    if (int32_t(slot) < 0x540 && (handle >> 12) == title_global<uint32_t>(0x0097A96C + slot * 8)) {
+        const uint32_t ent = title_global<uint32_t>(0x0097A968 + slot * 8);
+        if (ent != 0) at<uint32_t>(ent, 0x2A4) &= 0x3BFFFFFFu;
+    }
+    const uint32_t refs = at<uint32_t>(self, 0x30);
+    if (refs != 0) {
+        const int32_t n = at<int32_t>(refs, uint32_t(-4));
+        uint32_t ref = refs + uint32_t(n) * 0xC;
+        for (int32_t i = n; i > 0; i--) {
+            ref -= 0xC;
+            CallRegs(0x0011D640, {{&X86Context::ecx, ref}, {&X86Context::ebx, self}, {&X86Context::esi, ref},
+                                  {&X86Context::ebp, refs - 4}, {&X86Context::edi, uint32_t(i)}},
+                     {});
+        }
+        Call(kFree, {refs - 4});
+    }
+    at<uint32_t>(self, 0x30) = 0;
+    return Call(kFree, {self});
+}
+
+// NAL_Clip_FindPosOriChannel / NAL_Clip_FindFloat3Channel: the channel of the clip (esi) whose names match (the
+// bone name, 8 dwords, against the channel's +0; the parent name against the clip's name table +0x74 by the
+// channel's +0x20) and whose group's object is of the type (0x00909824 or 0x00909820). out gets {clip, group, index
+// in the group, ...}; the last three words start as what lies on the stack below the call, as in the game, and the
+// game returns the last of them when found; else eax ends at the group count
+uint32_t NAL_Clip_FindChannel(uint32_t clip, uint32_t out, uint32_t parent, uint32_t bone, uint32_t type) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t e = ctx.esp;
+    const uint32_t stale0 = title_global<uint32_t>(e - 0xC), stale1 = title_global<uint32_t>(e - 8),
+                   stale2 = title_global<uint32_t>(e - 4);
+    at<uint32_t>(out, 0) = 0;
+    at<uint32_t>(out, 4) = stale0;
+    at<uint32_t>(out, 8) = stale1;
+    at<uint32_t>(out, 0xC) = stale2;
+    const int32_t groups = at<int32_t>(clip, 0x84);
+    if (groups <= 0) return 0;
+    uint32_t channel = 0;
+    int32_t i = 0;
+    for (; i < groups; i++) {
+        const uint32_t group = at<uint32_t>(clip, 0x88) + uint32_t(i) * 0x30;
+        for (int32_t k = 0; k < at<int32_t>(group, 0x28); k++, channel++) {
+            const uint32_t ch = at<uint32_t>(clip, 0x80) + channel * 0x28;
+            bool same = true;
+            for (uint32_t w = 0; w < 8 && same; w++) same = at<uint32_t>(bone, w * 4) == at<uint32_t>(ch, w * 4);
+            if (!same) continue;
+            const uint32_t name = at<uint32_t>(clip, 0x74) + at<uint32_t>(ch, 0x20) * 0x30;
+            for (uint32_t w = 0; w < 8 && same; w++) same = at<uint32_t>(parent, w * 4) == at<uint32_t>(name, w * 4);
+            if (!same) continue;
+            const uint32_t object = at<uint32_t>(group, 0x20);
+            if (CallRegs(at<uint32_t>(at<uint32_t>(object, 0), 0), {{&X86Context::ecx, object}, {&X86Context::esi, clip}}, {}) != type)
+                continue;
+            at<uint32_t>(out, 0) = clip;
+            at<uint32_t>(out, 4) = at<uint32_t>(clip, 0x88) + uint32_t(i) * 0x30;
+            at<uint32_t>(out, 8) = uint32_t(k);
+            at<uint32_t>(out, 0xC) = stale2;
+            return stale2;
+        }
+    }
+    return uint32_t(i);
+}
+
+// the right-most node of a tree below node (the +8 links until a nil node, flag +0x29)
+uint32_t AnimTree_Rightmost(uint32_t node) {
+    while (at<uint8_t>(at<uint32_t>(node, 8), 0x29) == 0) node = at<uint32_t>(node, 8);
+    return node;
+}
+
+// the left-most node of a tree below node (the +0 links until a nil node, flag +0x29)
+uint32_t AnimTree_Leftmost(uint32_t node) {
+    while (at<uint8_t>(at<uint32_t>(node, 0), 0x29) == 0) node = at<uint32_t>(node, 0);
+    return node;
+}
+
+// a map node (esi) with links (eax, ecx, edx), a value copied from value (0x00022900) and its colour; the node in eax
+uint32_t AnimMapNode_Construct(uint32_t node, uint32_t left, uint32_t parent, uint32_t right, uint32_t value, uint8_t colour) {
+    at<uint32_t>(node, 0) = left;
+    at<uint32_t>(node, 4) = parent;
+    at<uint32_t>(node, 8) = right;
+    CallRegs(0x00022900, {{&X86Context::eax, value}, {&X86Context::edi, node + 0xC}, {&X86Context::esi, node}}, {});
+    at<uint8_t>(node, 0x64) = colour;
+    at<uint8_t>(node, 0x65) = 0;
+    return node;
+}
+
+// a string-keyed map node (esi) with links (eax, ecx, edx), the key copied from key with its +0x1c, and its colour;
+// the node in eax
+uint32_t AnimNameNode_Construct(uint32_t node, uint32_t left, uint32_t parent, uint32_t right, uint32_t key, uint8_t colour) {
+    at<uint32_t>(node, 4) = parent;
+    at<uint32_t>(node, 0) = left;
+    at<uint32_t>(node, 8) = right;
+    const uint32_t str = node + 0xC;
+    at<uint32_t>(str, 0x18) = 0x0F;
+    at<uint32_t>(str, 0x14) = 0;
+    at<uint8_t>(str, 4) = 0;
+    CallRegs(0x00014CE0, {{&X86Context::ecx, str}, {&X86Context::edi, str}, {&X86Context::esi, node}, {&X86Context::ebp, key}},
+             {key, 0, 0xFFFFFFFFu});
+    at<uint32_t>(str, 0x1C) = at<uint32_t>(key, 0x1C);
+    at<uint8_t>(node, 0x2C) = colour;
+    at<uint8_t>(node, 0x2D) = 0;
+    return node;
+}
+
+// fills the dwords from first up to last with *value; eax ends at last
+uint32_t AnimFill32(uint32_t first, uint32_t last, uint32_t value) {
+    for (; first != last; first += 4) at<uint32_t>(first, 0) = at<uint32_t>(value, 0);
+    return first;
+}
+
+// the strings (0x1c bytes) from first (eax) up to last (edi) each assigned from source (ebx); eax as the last
+// assignment leaves it
+uint32_t AnimStrings_FillFrom(uint32_t first, uint32_t last, uint32_t source) {
+    uint32_t eax = first;
+    for (uint32_t s = first; s != last; s += 0x1C)
+        eax = CallRegs(0x00014CE0, {{&X86Context::ecx, s}, {&X86Context::esi, s}}, {source, 0, 0xFFFFFFFFu});
+    return eax;
+}
+
+// copies the strings (0x1c bytes) of [first (ebx), last (eax)) backward to end at dest (ecx); the new start in eax
+uint32_t AnimStrings_CopyBackward(uint32_t first, uint32_t last, uint32_t dest) {
+    while (first != last) {
+        last -= 0x1C;
+        dest -= 0x1C;
+        CallRegs(0x00014CE0, {{&X86Context::ecx, dest}, {&X86Context::esi, last}, {&X86Context::edi, dest}}, {last, 0, 0xFFFFFFFFu});
+    }
+    return dest;
+}
+
+// releases an anim object (edi) with its slot index (esi): 0x0023cea0, then back to its pool (0x0028bfc0, the pool
+// of slot esi below 0x63 at 0x0095f638 +0x38) or, when that refuses or there is no slot, freed; eax as the last
+// call leaves it
+uint32_t AnimObject_Release(uint32_t object, uint32_t slot, uint32_t eax) {
+    if (object == 0) return eax;
+    eax = CallRegs(0x0023CEA0, {{&X86Context::edi, object}, {&X86Context::esi, slot}}, {object});
+    if (slot != 0xFFFFFFFFu) {
+        const uint32_t pool = (int32_t(slot) >= 0 && int32_t(slot) < 0x63) ? at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x38 + slot * 4) : 0;
+        eax = CallRegs(0x0028BFC0, {{&X86Context::ecx, pool}, {&X86Context::edi, object}, {&X86Context::esi, slot}}, {object});
+        if (eax & 0xFF) return eax;
+    }
+    return CallRegs(kFree, {{&X86Context::edi, object}, {&X86Context::esi, slot}}, {object});
+}
+
 }  // namespace decomp
 
 // the weights in esi, the tree in eax; this in eax
@@ -315,5 +465,74 @@ DECOMP_FUNC(0001DAF0) {
 // this in esi; this in eax
 DECOMP_FUNC(0001D930) {
     ctx.eax = decomp::AnimScriptObject_Construct(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the script in ecx
+DECOMP_FUNC(0001EB40) {
+    ctx.eax = decomp::AnimScript_Destroy(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the clip in esi; out, the parent and bone names popped by the callee
+DECOMP_FUNC(00022EB0) {
+    ctx.eax = decomp::NAL_Clip_FindChannel(ctx.esi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 0x00909824);
+    ctx.esp += 16;
+}
+
+// the clip in esi; out, the parent and bone names popped by the callee
+DECOMP_FUNC(00023000) {
+    ctx.eax = decomp::NAL_Clip_FindChannel(ctx.esi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 0x00909820);
+    ctx.esp += 16;
+}
+
+// the node in eax; the right-most in eax
+DECOMP_FUNC(00022840) {
+    ctx.eax = decomp::AnimTree_Rightmost(ctx.eax);
+    ctx.ecx = decomp::at<uint32_t>(ctx.eax, 8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the node in eax; the left-most in eax
+DECOMP_FUNC(00022860) {
+    ctx.eax = decomp::AnimTree_Leftmost(ctx.eax);
+    ctx.ecx = decomp::at<uint32_t>(ctx.eax, 0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the node in esi, links in eax, ecx, edx; the value and colour popped by the callee
+DECOMP_FUNC(00022880) {
+    ctx.eax = decomp::AnimMapNode_Construct(ctx.esi, ctx.eax, ctx.ecx, ctx.edx, decomp::Arg(ctx, 0), uint8_t(decomp::Arg(ctx, 1)));
+    ctx.esp += 12;
+}
+
+// the node in esi, links in eax, ecx, edx; the key and colour popped by the callee
+DECOMP_FUNC(000228B0) {
+    ctx.eax = decomp::AnimNameNode_Construct(ctx.esi, ctx.eax, ctx.ecx, ctx.edx, decomp::Arg(ctx, 0), uint8_t(decomp::Arg(ctx, 1)));
+    ctx.ecx = (ctx.ecx & ~0xFFu) | uint8_t(decomp::Arg(ctx, 1));
+    ctx.esp += 12;
+}
+
+// first and last on the stack, the value in edx
+DECOMP_FUNC(00023290) {
+    ctx.eax = decomp::AnimFill32(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// first in eax, last in edi, the source in ebx
+DECOMP_FUNC(000232D0) {
+    ctx.eax = decomp::AnimStrings_FillFrom(ctx.eax, ctx.edi, ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// first in ebx, last in eax, the destination's end in ecx; the new start in eax
+DECOMP_FUNC(000232F0) {
+    ctx.eax = decomp::AnimStrings_CopyBackward(ctx.ebx, ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the object in edi, its slot in esi
+DECOMP_FUNC(000231B0) {
+    ctx.eax = decomp::AnimObject_Release(ctx.edi, ctx.esi, ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
