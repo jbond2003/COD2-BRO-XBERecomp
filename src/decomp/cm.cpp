@@ -2430,6 +2430,133 @@ uint32_t CM_PushSphereOutOfListedObjects(uint32_t center, uint32_t out, float ra
     return (oend & ~0xFFu) | pushed;
 }
 
+// CM_RayTraceCandidates: a ray (start on the stack, end in eax) through gathered triangles and brushes: the
+// 0x170-byte trace work in the game's frame (cleared, extents from 0x0082e290, the clip mask, the box around both
+// ends widened by 0x0082e290), the nearest hit from 0x002d37f0's caller 0x002d3360 (point, plane, surface flags and
+// contents in the frame), and when the hit's distance over the ray's length (each by rsqrtss and one Newton step, a
+// zero or NaN square kept as is) is below the fraction, the fraction from the start's and end's distances to the
+// plane less the epsilon 0x0083ec68. The 0x40-byte result (end position, plane, fraction, flags) copied out. eax is
+// what the game leaves: the start's third word
+uint32_t CM_RayTraceCandidates(uint32_t end, uint32_t triangles, uint32_t brushes, uint32_t results, uint32_t start,
+                               uint32_t mask) {
+    KeepEsp keep;
+    const uint32_t S = ((t_ctx->esp - 4) & ~15u) - 0x1F0;
+    t_ctx->esp = S;
+    auto w = [&](uint32_t off) -> uint32_t& { return at<uint32_t>(S, off); };
+    auto f = [&](uint32_t off) -> float& { return at<float>(S, off); };
+    w(0x1B0) = 0;
+    w(0x1B4) = 0;
+    Call(0x002971A0, {S + 0x80, 0, 0x170});
+    const float one = g(0x0083EB20);
+    at<float>(results, 0x20) = one;
+    const uint32_t e0 = title_global<uint32_t>(0x0082E290), e1 = title_global<uint32_t>(0x0082E294);
+    const uint32_t e2 = title_global<uint32_t>(0x0082E298), e3 = title_global<uint32_t>(0x0082E29C);
+    w(0xC0) = e0, w(0xD0) = e0, w(0x178) = mask, w(0xC4) = e1, w(0xD4) = e1, w(0xD8) = e2, w(0xC8) = e2;
+    for (uint32_t k = 0; k < 4; k++) w(0x80 + k * 4) = at<uint32_t>(start, k * 4);
+    f(0x1A0) = one;
+    for (uint32_t k = 0; k < 4; k++) w(0x90 + k * 4) = at<uint32_t>(end, k * 4);
+    float a[4], b[4], d[4], sq[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        a[k] = f(0x80 + k * 4), b[k] = f(0x90 + k * 4);
+        d[k] = b[k] - a[k];
+        f(0x160 + k * 4) = d[k];
+        sq[k] = d[k] * d[k];
+    }
+    {
+        const float xy = sq[0] + sq[1];
+        sq[0] = xy + sq[2];
+    }
+    for (uint32_t k = 0; k < 4; k++) f(0x10 + k * 4) = sq[k];
+    f(0x170) = sq[0];
+    f(0x1E4) = 0.0f, f(0x1E8) = 0.0f, f(0x1C0) = 0.0f, f(0x1C4) = 0.0f;
+    w(0x1C8) = w(0xD8);
+    for (uint32_t k = 0; k < 4; k++) {
+        const float lo = a[k] < b[k] ? a[k] : b[k];
+        const float hi = a[k] > b[k] ? a[k] : b[k];
+        const float ek = title_global<float>(0x0082E290 + k * 4);
+        f(0xA0 + k * 4) = lo + ek;
+        f(0xB0 + k * 4) = hi + ek;
+    }
+    w(0xCC) = e3, w(0xDC) = e3, w(0x1E0) = 0;
+    // a squared length into a frame vector: kept as is when zero or NaN, else rsqrtss and one Newton step in lane 0
+    // with 0x0082e660's other lanes
+    auto length = [&](uint32_t to, const float* p, const float* q) {
+        float v[4];
+        for (uint32_t k = 0; k < 4; k++) {
+            const float dk = p[k] - q[k];
+            v[k] = dk * dk;
+        }
+        const float xy = v[0] + v[1];
+        v[0] = xy + v[2];
+        for (uint32_t k = 0; k < 4; k++) f(0x10 + k * 4) = v[k];
+        if (v[0] == g(0x0082E680) || v[0] != v[0]) {
+            for (uint32_t k = 0; k < 4; k++) f(to + k * 4) = v[k];
+            return;
+        }
+        const float r = 1.0f / std::sqrt(v[0]);
+        f(0x10) = r;
+        const float m = v[0] * r;
+        const float n = m * r;
+        float c = g(0x0082E660) - n;
+        c = c * m;
+        f(to) = c * g(0x0082E670);
+        for (uint32_t k = 1; k < 4; k++) w(to + k * 4) = title_global<uint32_t>(0x0082E660 + k * 4);
+    };
+    for (uint32_t k = 0; k < 4; k++) w(0x20 + k * 4) = at<uint32_t>(start, k * 4), w(0x50 + k * 4) = at<uint32_t>(end, k * 4);
+    float s0[4], e[4];
+    for (uint32_t k = 0; k < 4; k++) s0[k] = f(0x20 + k * 4), e[k] = f(0x50 + k * 4);
+    length(0x40, e, s0);
+    const uint32_t hit = CallRegs(0x002D3360, {{&X86Context::ecx, S + 0x80}},
+                            {triangles, brushes, S + 0x20, S + 0x50, S + 0x60, S + 0x38, S + 0x3C});
+    float frac;
+    if ((hit & 0xFF) == 0) {
+        frac = f(0x1A0);
+    } else {
+        float p[4], A[4];
+        for (uint32_t k = 0; k < 4; k++) p[k] = f(0x60 + k * 4), A[k] = f(0x20 + k * 4);
+        w(0x1A4) = w(0x38);
+        w(0x1A8) = w(0x3C);
+        length(0x20, p, A);
+        const float ratio = f(0x20) / f(0x40);
+        frac = f(0x1A0);
+        if (frac > ratio) {
+            float n[4], pn[4], an[4], bn[4];
+            for (uint32_t k = 0; k < 4; k++) {
+                n[k] = f(0x70 + k * 4);
+                pn[k] = p[k] * n[k];
+                an[k] = A[k] * n[k];
+                bn[k] = f(0x50 + k * 4) * n[k];
+            }
+            const float pxy = pn[0] + pn[1];
+            pn[0] = pxy + pn[2];
+            for (uint32_t k = 0; k < 4; k++)
+                w(0x10 + k * 4) = title_global<uint32_t>(0x0082E620 + k * 4) ^ std::bit_cast<uint32_t>(pn[k]);
+            const float neg = f(0x10);
+            const float axy = an[0] + an[1];
+            const float adot = axy + an[2];
+            an[0] = adot + neg;
+            for (uint32_t k = 0; k < 4; k++) f(0x10 + k * 4) = an[k];
+            const float bxy = bn[0] + bn[1];
+            const float bdot = bxy + bn[2];
+            bn[0] = bdot + neg;
+            for (uint32_t k = 0; k < 4; k++) f(0x40 + k * 4) = bn[k];
+            const float num = an[0] - g(0x0083EC68);
+            const float den = an[0] - bn[0];
+            for (uint32_t k = 0; k < 3; k++) w(0x190 + k * 4) = w(0x70 + k * 4);
+            frac = num / den;
+            f(0x1A0) = frac;
+            w(0x19C) = w(0x7C);
+        }
+    }
+    for (uint32_t k = 0; k < 4; k++) {
+        w(0x10 + k * 4) = at<uint32_t>(start, k * 4);
+        const float m = f(0x160 + k * 4) * frac;
+        f(0x180 + k * 4) = f(0x10 + k * 4) + m;
+    }
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(results, i) = w(0x180 + i);
+    return at<uint32_t>(start, 8);
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -2822,6 +2949,13 @@ DECOMP_FUNC(002D5D50) {
 // eax center, ebx out, the radius on the stack; the answer in al
 DECOMP_FUNC(002299A0) {
     ctx.eax = decomp::CM_PushSphereOutOfListedObjects(ctx.eax, ctx.ebx, decomp::ArgF(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// eax end; the triangles, brushes, results, start and clip mask on the stack
+DECOMP_FUNC(002D4A60) {
+    ctx.eax = decomp::CM_RayTraceCandidates(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                            decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
     decomp::ReturnCdecl(ctx);
 }
 
