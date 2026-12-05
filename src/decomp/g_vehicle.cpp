@@ -618,6 +618,204 @@ void Vehicle_GetBodyRock(X86Context& c) {
     at<float>(out, 8) = float(z);
 }
 
+// Vehicle_HasDefType1: 1 when the entity is a vehicle (+0x248) whose def is of type 1; ecx the def's index and edx
+// the def as the game leaves them
+uint32_t Vehicle_HasDefType1(uint32_t ent) {
+    X86Context& c = *t_ctx;
+    const uint32_t rec = at<uint32_t>(ent, 0x248);
+    if (!rec) return 0;
+    c.ecx = uint32_t(int32_t(at<int16_t>(rec, 0x178)));
+    c.edx = title_global<uint32_t>(kVehicleDefs + c.ecx * 4);
+    return at<uint16_t>(c.edx, 0x20) == 1 ? 1 : 0;
+}
+
+// G_EntityWeaponRecordFlag: for an entity of type 2, 1 when its weapon record (+0x3b0, one of the 0x34-byte records
+// from 0x0096bd10) has +0x24 equal to 1; the index found by the game's division by 0x34. ecx and edx as it leaves them
+uint32_t G_EntityWeaponRecordFlag(uint32_t ent) {
+    X86Context& c = *t_ctx;
+    if (at<uint8_t>(ent, 0) != 2) return 0;
+    const int32_t offset = Wrap(at<uint32_t>(ent, 0x3B0) - 0x0096BD10);
+    const int32_t high = int32_t(uint64_t(int64_t(offset) * 0x4EC4EC4F) >> 32) >> 4;
+    const uint32_t index = uint32_t(high) + (uint32_t(high) >> 31);
+    c.ecx = index * 0x34;
+    c.edx = title_global<uint32_t>(c.ecx + 0x0096BD34);
+    return c.edx == 1 ? 1 : 0;
+}
+
+// G_CheckOtherClientField100: 1 when ent (+0x29c set) is not other, both are clients (+0x23c) and ent's client has
+// +0x100 above 0; ecx and edx as the game leaves them
+uint32_t G_CheckOtherClientField100(uint32_t ent, uint32_t other) {
+    X86Context& c = *t_ctx;
+    c.edx = at<uint32_t>(ent, 0x29C);
+    if (!c.edx || ent == other) return 0;
+    const uint32_t client = at<uint32_t>(ent, 0x23C);
+    if (!client) return 0;
+    c.edx = at<uint32_t>(other, 0x23C);
+    if (!c.edx) return 0;
+    c.edx = at<uint32_t>(client, 0x100);
+    c.ecx = int32_t(c.edx) > 0 ? 1 : 0;
+    return c.ecx;
+}
+
+// Vehicle_TakesDamageFromMod: whether a vehicle takes damage from a means of death (1..0x1b, through the game's
+// byte table at 0x0024868c into its jump table at 0x00248678): 1 for a mod outside them, 0 for those the table says,
+// else 1 when the def's word +0x30, +0x34 or +0x38 is 0. ecx the def and edx as the game leaves them
+uint32_t Vehicle_TakesDamageFromMod(uint32_t ent, uint32_t mod) {
+    X86Context& c = *t_ctx;
+    const uint32_t rec = at<uint32_t>(ent, 0x248);
+    c.edx = uint32_t(int32_t(at<int16_t>(rec, 0x178)));
+    c.ecx = title_global<uint32_t>(kVehicleDefs + c.edx * 4);
+    const uint32_t i = mod - 1;
+    if (i > 0x1A) return 1;
+    const uint32_t target = title_global<uint32_t>(0x00248678 + uint32_t(title_global<uint8_t>(0x0024868C + i)) * 4);
+    switch (target) {
+    case 0x0024864C: c.edx = at<uint32_t>(c.ecx, 0x30); return c.edx == 0;
+    case 0x00248657: c.edx = at<uint32_t>(c.ecx, 0x34); return c.edx == 0;
+    case 0x00248662: c.edx = at<uint32_t>(c.ecx, 0x38); return c.edx == 0;
+    case 0x0024866D: return 0;
+    default: return 1;
+    }
+}
+
+// VehPath_GetFlagBlend: how much of a path node's flag (0x30000000 of +0x3c) applies along the segment at edi (its
+// node a short at +0, the fraction at +4) to the next node (the low 14 bits of +0x3c, signed): with no next node
+// (bit 13) 1 when the node has the flag, else 0; 1 when both have it, the fraction when only the next has it (the
+// node's two flag bits 0), 1 - fraction when only the node has it, else 0. In xmm0; eax, ecx, edx as the game leaves
+void VehPath_GetFlagBlend(uint32_t seg) {
+    X86Context& c = *t_ctx;
+    constexpr uint32_t kNodes = 0x0095C228;
+    const uint32_t node = title_global<uint32_t>(kNodes + uint32_t(int32_t(at<int16_t>(seg, 0))) * 4);
+    c.eax = node;
+    c.edx = at<uint32_t>(node, 0x3C);
+    c.ecx = c.edx << 18;
+    float result = 0.0f;
+    uint32_t copied = 0;
+    bool copy = false;
+    if (int32_t(c.ecx) < 0) {
+        if (c.edx & 0x30000000) result = g(0x0083EB20);
+    } else {
+        c.eax = at<uint32_t>(node, 0x3C);
+        const int32_t next = int32_t(c.eax << 18) >> 18;
+        c.ecx = title_global<uint32_t>(kNodes + uint32_t(next) * 4);
+        const bool next_flag = (at<uint32_t>(c.ecx, 0x3C) & 0x30000000) != 0;
+        if ((c.eax & 0x30000000) && next_flag) {
+            result = g(0x0083EB20);
+        } else {
+            c.eax = uint32_t(int32_t(c.edx << 2) >> 30);
+            if (c.eax == 0) {
+                if (next_flag) copied = at<uint32_t>(seg, 4), copy = true;
+            } else if (!next_flag) {
+                result = g(0x0083EB20) - at<float>(seg, 4);
+            }
+        }
+    }
+    c.xmm[0] = X86Xmm{};
+    c.xmm[0].f[0] = result;
+    if (copy) c.xmm[0].u[0] = copied;
+}
+
+// Player_GetViewOrigin: a player's eye position into out (edi): the origin (+0x140) raised by the client's view
+// height (+0xac), moved by the lean (0x002d9cc0: the client's lean +0x4c in xmm1, its yaw +0xa0, 16 and 20 on the
+// stack, the point at esi), then the client's view offset (+0x5c8). eax, ecx, edx end as the client
+void Player_GetViewOrigin(uint32_t ent, uint32_t out) {
+    X86Context& c = *t_ctx;
+    at<uint32_t>(out, 0) = at<uint32_t>(ent, 0x140);
+    at<uint32_t>(out, 4) = at<uint32_t>(ent, 0x144);
+    at<uint32_t>(out, 8) = at<uint32_t>(ent, 0x148);
+    uint32_t client = at<uint32_t>(ent, 0x23C);
+    at<float>(out, 8) = at<float>(client, 0xAC) + at<float>(out, 8);
+    // the point in the game's locals (below its sub esp, 0x0c), the call made at its esp (ebx and esi pushed)
+    const uint32_t e = c.esp;
+    const uint32_t v = e - 0xC;
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(v, i) = at<uint32_t>(out, i);
+    c.xmm[0] = X86Xmm{};
+    c.xmm[0].u[0] = at<uint32_t>(out, 8);
+    c.xmm[1] = X86Xmm{};
+    c.xmm[1].u[0] = at<uint32_t>(client, 0x4C);
+    at<uint32_t>(e - 0x10, 0) = c.ebx;
+    at<uint32_t>(e - 0x14, 0) = c.esi;
+    c.esp = e - 0x14;
+    CallReg(&X86Context::esi, v, 0x002D9CC0, {at<uint32_t>(client, 0xA0), 0x41800000, 0x41A00000});
+    c.esp = e;
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(out, i) = at<uint32_t>(v, i);
+    client = at<uint32_t>(ent, 0x23C);
+    at<float>(out, 0) = at<float>(client, 0x5C8) + at<float>(out, 0);
+    client = at<uint32_t>(ent, 0x23C);
+    at<float>(out, 4) = at<float>(client, 0x5CC) + at<float>(out, 4);
+    client = at<uint32_t>(ent, 0x23C);
+    const float z = at<float>(client, 0x5D0) + at<float>(out, 8);
+    c.xmm[0] = X86Xmm{};
+    c.xmm[0].f[0] = z;
+    at<float>(out, 8) = z;
+    c.eax = c.ecx = c.edx = client;
+}
+
+// Player_GetViewOriginAndAxis: a player's view (out: the axis from the client's view angles +0x5c0, +0x5c4 and
+// +0xa4 through AnglesToAxis 0x002a2af0, then the eye position from Player_GetViewOrigin at +0x24); the game's
+// aligned frame keeps the angles where the eye position then goes. xmm0 the position's z, eax, ecx, edx the client
+void Player_GetViewOriginAndAxis(uint32_t ent, uint32_t out) {
+    X86Context& c = *t_ctx;
+    AlignedFrame frame(0x14);
+    const uint32_t a = frame.base();
+    const uint32_t client = at<uint32_t>(ent, 0x23C);
+    at<uint32_t>(a - 0x8, 0) = at<uint32_t>(client, 0xA4);
+    at<uint32_t>(a - 0x10, 0) = at<uint32_t>(client, 0x5C0);
+    at<uint32_t>(a - 0xC, 0) = at<uint32_t>(client, 0x5C4);
+    at<uint32_t>(a - 0x18, 0) = c.ebx;
+    at<uint32_t>(a - 0x1C, 0) = c.esi;
+    at<uint32_t>(a - 0x20, 0) = c.edi;
+    c.esp = a - 0x20;
+    c.xmm[0] = X86Xmm{};
+    c.xmm[0].u[0] = at<uint32_t>(client, 0x5C4);
+    CallRegs(0x002A2AF0, {{&X86Context::eax, client}, {&X86Context::esi, out + 0x18}, {&X86Context::edi, out + 0xC},
+                          {&X86Context::ecx, a - 0x10}}, {a - 0x10, out});
+    CallRegs(0x00259090, {{&X86Context::esi, out + 0x18}, {&X86Context::edi, a - 0x10}}, {ent});
+    at<uint32_t>(out, 0x24) = at<uint32_t>(a - 0x10, 0);
+    at<uint32_t>(out, 0x28) = at<uint32_t>(a - 0xC, 0);
+    at<uint32_t>(out, 0x2C) = at<uint32_t>(a - 0x8, 0);
+    c.xmm[0] = X86Xmm{};
+    c.xmm[0].u[0] = at<uint32_t>(a - 0x8, 0);
+    c.eax = c.ecx = c.edx = at<uint32_t>(ent, 0x23C);
+}
+
+// G_DObjGetWorldTagMatrix: a bone's world matrix into out: the skeleton brought up to date (0x002d7210, edi the
+// entity), the entity's axis from its angles (+0x150; forward, then the right negated, then up) and its origin
+// (+0x140) as a matrix in the game's locals, times the bone's matrix (64 bytes a bone from +0x30 of the skeleton,
+// past the dobj's root bones) through 0x00295060 (eax the local matrix, ecx the bone's, edx out). eax as it returns
+uint32_t G_DObjGetWorldTagMatrix(uint32_t ent, uint32_t bone, uint32_t out) {
+    X86Context& c = *t_ctx;
+    const uint32_t e = c.esp;
+    // sub esp, 0x3c, then ebx, ebp, esi and edi pushed
+    at<uint32_t>(e - 0x40, 0) = c.ebx;
+    at<uint32_t>(e - 0x44, 0) = c.ebp;
+    at<uint32_t>(e - 0x48, 0) = c.esi;
+    at<uint32_t>(e - 0x4C, 0) = c.edi;
+    c.esp = e - 0x4C;
+    CallReg(&X86Context::edi, ent, 0x002D7210, {});
+    const uint32_t dobj = at<uint32_t>(ent, 0x22C);
+    const uint32_t skel = at<uint32_t>(dobj, 0x20);
+    const uint32_t base = skel ? (uint32_t(at<uint8_t>(dobj, 0x60)) << 6) + skel + 0x30 : 0;
+    // the axis: forward at e-0x30, right at e-0x3c, up at e-0x18
+    const uint32_t m = e - 0x30, right = e - 0x3C;
+    CallRegs(0x002A2AF0, {{&X86Context::esi, e - 0x18}, {&X86Context::edi, right}, {&X86Context::ecx, m}},
+             {ent + 0x150, m});
+    at<float>(m, 0xC) = 0.0f - at<float>(right, 0);
+    at<float>(m, 0x14) = 0.0f - at<float>(right, 8);
+    const float ry = 0.0f - at<float>(right, 4);
+    at<uint32_t>(m, 0x24) = at<uint32_t>(ent, 0x140);
+    at<uint32_t>(m, 0x28) = at<uint32_t>(ent, 0x144);
+    at<float>(m, 0x10) = ry;
+    at<uint32_t>(m, 0x2C) = at<uint32_t>(ent, 0x148);
+    c.xmm[0] = X86Xmm{};
+    c.xmm[0].u[0] = at<uint32_t>(ent, 0x148);
+    c.xmm[1] = X86Xmm{};
+    c.xmm[1].f[0] = ry;
+    const uint32_t eax = CallRegs(0x00295060, {{&X86Context::eax, m}, {&X86Context::ecx, (bone << 6) + base},
+                                               {&X86Context::edx, out}}, {});
+    c.esp = e;
+    return eax;
+}
+
 }  // namespace decomp
 
 // the answer in eax
@@ -750,5 +948,53 @@ DECOMP_FUNC(00249F60) {
 // the entity in eax, the angles in ecx
 DECOMP_FUNC(00249EB0) {
     decomp::Vehicle_GetBodyRock(ctx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax
+DECOMP_FUNC(00248850) {
+    ctx.eax = decomp::Vehicle_HasDefType1(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00248E10) {
+    ctx.eax = decomp::G_EntityWeaponRecordFlag(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax, the other in ecx
+DECOMP_FUNC(00247AD0) {
+    ctx.eax = decomp::G_CheckOtherClientField100(ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax, the means of death on the stack
+DECOMP_FUNC(00248620) {
+    ctx.eax = decomp::Vehicle_TakesDamageFromMod(ctx.eax, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the segment in edi
+DECOMP_FUNC(00247D50) {
+    decomp::VehPath_GetFlagBlend(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity on the stack, out in edi
+DECOMP_FUNC(00259090) {
+    decomp::Player_GetViewOrigin(decomp::Arg(ctx, 0), ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity and out on the stack
+DECOMP_FUNC(0025B780) {
+    decomp::Player_GetViewOriginAndAxis(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity, the bone and out on the stack
+DECOMP_FUNC(002E3780) {
+    using decomp::Arg;
+    ctx.eax = decomp::G_DObjGetWorldTagMatrix(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
     decomp::ReturnCdecl(ctx);
 }
