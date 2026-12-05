@@ -300,3 +300,33 @@ DECOMP_FUNC(00250CF0) {
     decomp::G_Trigger(ctx.eax, decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
+
+// the entity in esi; the last hash in eax
+DECOMP_FUNC(002FB310) {
+    ctx.eax = decomp::G_UpdateEntityStringHashes(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in edx
+DECOMP_FUNC(002B7780) {
+    decomp::G_ClearEntityReferences(ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name in esi; the module in eax
+DECOMP_FUNC(002F54C0) {
+    ctx.eax = decomp::G_FindLevelScriptModule(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the angles in esi, the move direction in edi
+DECOMP_FUNC(002D70A0) {
+    decomp::G_SetMovedir(ctx.esi, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity and out on the stack (the function pops them); out in eax
+DECOMP_FUNC(002DE120) {
+    ctx.eax = decomp::G_GetEntityMatrix(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 12;
+}

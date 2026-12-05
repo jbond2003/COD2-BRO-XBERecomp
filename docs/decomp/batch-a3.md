@@ -29,3 +29,8 @@
 | G_RunThink (runs a due think) | 0x24AC50 | g_script.cpp | play, bad 0 (300 calls); real entities in a fork (59 cases, bad 0) |
 | G_KillEntityOutright (kills an entity through its die callback) | 0x225B30 | g_script.cpp | real entities in a fork, xmm0 compared (80 cases, bad 0) |
 | G_Trigger (records a frame's trigger pair, or notifies when full) | 0x250CF0 | g_script.cpp | real entities, made-up pair lists in a fork (120 cases, bad 0) |
+| G_UpdateEntityStringHashes (the script-string fields' name hashes) | 0x2FB310 | g_script.cpp | play, bad 0 (50 calls) |
+| G_ClearEntityReferences (clears references to an entity) | 0x2B7780 | g_script.cpp | play, bad 0; real entities in a fork (60 cases, bad 0) |
+| G_FindLevelScriptModule (a level's script module by name) | 0x2F54C0 | g_script.cpp | play, bad 0 (1 call); made-up names in a fork (150 cases, bad 0) |
+| G_SetMovedir (the move direction of angles) | 0x2D70A0 | g_script.cpp | made-up angles in a fork, xmm0-4 compared (200 cases, bad 0) |
+| G_GetEntityMatrix (an entity's 4x4 matrix) | 0x2DE120 | g_script.cpp | play, bad 0 (300 calls); made-up angles in a fork, xmm0-4 compared (150 cases, bad 0) |
