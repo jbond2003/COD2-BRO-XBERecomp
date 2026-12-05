@@ -32,3 +32,7 @@
 | XModel_ResolveBoneNames | 0x241EA0 | dobj.cpp | play check (10), fork test (200) |
 | DObj_Free | 0x240CE0 | dobj.cpp | play check (10), fork test (217) |
 | DObj_Ctor | 0x23AFF0 | dobj.cpp | fork test (100) |
+| AnimTree_FindHeaviestLeaf_r | 0x2AEDB0 | xanim.cpp | fork test (400) |
+| AnimTree_SyncChildTimes_r | 0x2B7A30 | xanim.cpp | play check (10), fork test (400) |
+| AnimTree_ProcessNotetracks_r | 0x2C9B80 | xanim.cpp | play check (10) |
+| AnimTree_FlushClearLists | 0x2CED30 | xanim.cpp | fork test (300) |

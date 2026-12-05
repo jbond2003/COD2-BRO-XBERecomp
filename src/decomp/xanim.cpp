@@ -418,6 +418,110 @@ uint32_t AnimTree_Free(uint32_t info) {
     return Call(0x000428D0, {info});
 }
 
+// AnimTree_FindHeaviestLeaf_r (cdecl: node; the tree info at 0x928588): the node for a leaf, else the leaf found
+// under the heaviest child (weight +0x10 of the 0x965d00 entry) with one; 0 for none. The best weight is kept in the
+// argument's slot; xmm0 and xmm1 as the game leaves them
+uint32_t AnimTree_FindHeaviestLeaf_r(uint32_t index, uint32_t slot) {
+    auto& x = t_ctx->xmm;
+    const uint32_t node = InfoNode(title_global<uint32_t>(0x00928588), index);
+    if (at<uint16_t>(node, 0x20) == 0) return index;
+    for (int i = 0; i < 4; i++) x[0].u[i] = 0;
+    uint32_t best = 0;
+    at<uint32_t>(slot, 0) = x[0].u[0];
+    for (uint32_t j = 0; j < at<uint16_t>(node, 0x20); j++) {
+        const uint32_t child = at<uint16_t>(node, 0x36) + j;
+        const uint32_t info = title_global<uint32_t>(0x00928588);
+        SetScalar(1, at<float>(slot, 0));
+        const uint32_t w = at<uint32_t>(uint32_t(at<uint16_t>(info + child * 2, 0x18)) * 0x30 + 0x00965D10, 0);
+        SetScalar(0, std::bit_cast<float>(w));
+        if (x[1].f[0] >= x[0].f[0]) continue;
+        uint32_t r;
+        {
+            GuestArray<uint32_t, 1> s({child});
+            r = AnimTree_FindHeaviestLeaf_r(child, s.addr());
+        }
+        if (r != 0) {
+            SetScalar(0, std::bit_cast<float>(w));
+            at<uint32_t>(slot, 0) = w;
+            best = r;
+        }
+    }
+    return best;
+}
+
+// AnimTree_SyncChildTimes_r (cdecl: node, source anim): each child's anim takes the source's rate and times (+0x10,
+// +0x14, +0x18, +0x1a), its note index updated, then its children's. eax the node, or its child count
+uint32_t AnimTree_SyncChildTimes_r(uint32_t index, uint32_t src) {
+    const uint32_t node = InfoNode(title_global<uint32_t>(0x00928588), index);
+    if (at<uint16_t>(node, 0x20) == 0) return node;
+    for (uint32_t j = 0; j < at<uint16_t>(node, 0x20); j++) {
+        const uint32_t child = at<uint16_t>(node, 0x36) + j;
+        const uint16_t a = at<uint16_t>(title_global<uint32_t>(0x00928588) + child * 2, 0x18);
+        if (a == 0) continue;
+        const uint32_t e = uint32_t(a) * 0x30 + 0x00965CF0;
+        at<uint32_t>(e, 0x10) = at<uint32_t>(src, 0x10);
+        at<uint16_t>(e, 0x18) = at<uint16_t>(src, 0x18);
+        at<uint32_t>(e, 0x14) = at<uint32_t>(src, 0x14);
+        at<uint16_t>(e, 0x1A) = at<uint16_t>(src, 0x1A);
+        AnimTree_UpdateNoteIndex(child);
+        AnimTree_SyncChildTimes_r(child, src);
+    }
+    return at<uint16_t>(node, 0x20);
+}
+
+// AnimTree_ProcessNotetracks_r (cdecl: anim, node): the anim's notetracks through 0x2c45f0, then each child's with
+// an anim of weight (+0x24) and goal weight (+0x20) other than 0, each call at the game's stack depth (esp the
+// function's own). eax as the game's lahf and calls leave it
+uint32_t AnimTree_ProcessNotetracks_r(uint32_t anim, uint32_t node, uint32_t esp) {
+    auto& x = t_ctx->xmm;
+    uint32_t eax;
+    {
+        GameEsp at_game(esp - 8);
+        eax = Call(0x002C45F0, {anim, node});
+    }
+    if (at<uint16_t>(node, 0x20) == 0) return eax;
+    uint32_t info = title_global<uint32_t>(0x00928588);
+    for (uint32_t j = 0; j < at<uint16_t>(node, 0x20); j++) {
+        const uint32_t child = at<uint16_t>(node, 0x36) + j;
+        const uint16_t a = at<uint16_t>(info + child * 2, 0x18);
+        eax = (eax & 0xFFFF0000u) | a;
+        if (a == 0) continue;
+        for (int i = 0; i < 4; i++) x[0].u[i] = 0;
+        eax = a;
+        const uint32_t e = uint32_t(a) * 0x30 + 0x00965CF0;
+        SetScalar(1, at<float>(e, 0x24));
+        eax = LahfCompare(eax, x[1].f[0], x[0].f[0]);
+        if (x[1].f[0] == x[0].f[0]) continue;
+        SetScalar(1, at<float>(e, 0x20));
+        eax = LahfCompare(eax, x[1].f[0], x[0].f[0]);
+        if (x[1].f[0] == x[0].f[0]) continue;
+        eax = AnimTree_ProcessNotetracks_r(e, InfoNode(info, child), esp - 0x1C);
+        info = title_global<uint32_t>(0x00928588);
+    }
+    return eax;
+}
+
+// AnimTree_FlushClearLists: the trees queued at 0x987074 (count 0x987070) cleared and freed, those at 0x987878
+// (count 0x987874) cleared; both counts to 0. eax the second count as last read
+uint32_t AnimTree_FlushClearLists() {
+    for (int32_t i = 0; i < int32_t(title_global<uint32_t>(0x00987070)); i++) {
+        const uint32_t info = at<uint32_t>(0x00987074 + uint32_t(i) * 4, 0);
+        GuestArray<uint32_t, 2> s({info, 0});
+        AnimTree_ClearNode_r(info, 0, s.addr());
+        AnimTree_Free(info);
+    }
+    title_global<uint32_t>(0x00987070) = 0;
+    uint32_t eax = title_global<uint32_t>(0x00987874);
+    for (int32_t i = 0; i < int32_t(eax); i++) {
+        const uint32_t info = at<uint32_t>(0x00987878 + uint32_t(i) * 4, 0);
+        GuestArray<uint32_t, 2> s({info, 0});
+        AnimTree_ClearNode_r(info, 0, s.addr());
+        eax = title_global<uint32_t>(0x00987874);
+    }
+    title_global<uint32_t>(0x00987874) = 0;
+    return eax;
+}
+
 }  // namespace decomp
 
 // AnimTree_CheckLeafNotes: xmm0 1 (the notes checks it reads are gone from this build)
@@ -531,5 +635,25 @@ DECOMP_FUNC(002BFAA0) {
 // the tree info in esi
 DECOMP_FUNC(002AF200) {
     ctx.eax = decomp::AnimTree_Free(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002AEDB0) {
+    ctx.eax = decomp::AnimTree_FindHeaviestLeaf_r(decomp::Arg(ctx, 0), ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002B7A30) {
+    ctx.eax = decomp::AnimTree_SyncChildTimes_r(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002C9B80) {
+    ctx.eax = decomp::AnimTree_ProcessNotetracks_r(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002CED30) {
+    ctx.eax = decomp::AnimTree_FlushClearLists();
     decomp::ReturnCdecl(ctx);
 }
