@@ -3574,6 +3574,71 @@ uint32_t FxEmitter_EndParticles(uint32_t emitter) {
     return last;
 }
 
+// ---- effect loading (fx_load) ----
+
+// an effect's flag (+0xc0) cleared or set
+void FxEffect_SetFlagC0(uint32_t effect, uint32_t on) { at<uint32_t>(effect, 0xC0) = on; }
+
+// the global pool set (0x909f08) released of a block (0x9bc50); eax what that leaves
+uint32_t FxPools_ReleaseGlobal(uint32_t block) {
+    const uint32_t pools = title_global<uint32_t>(0x00909F08);
+    return CallRegs(0x0009BC50, {{&X86Context::eax, block}, {&X86Context::ecx, pools}}, {block});
+}
+
+// a parameter block's (ecx) slot (its array +0xc) set; eax the array, ecx the value, edx the index
+void FxParamBlock_SetSlot(uint32_t block, uint32_t index, uint32_t value) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t array = at<uint32_t>(block, 0xC);
+    at<uint32_t>(array, index * 4) = value;
+    ctx.eax = array;
+    ctx.ecx = value;
+    ctx.edx = index;
+}
+
+// a system's (ecx) parameter (its table +0x5c, 12 bytes each, the value at +8) set to a float; eax the index
+// times 3, ecx the table, xmm0 the value
+void FxSystem_SetParamFloat(uint32_t system, uint32_t index, uint32_t value) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t table = at<uint32_t>(system, 0x5C);
+    const uint32_t i3 = index * 3;
+    ctx.xmm[0].u[0] = value;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    at<uint32_t>(table, i3 * 4 + 8) = value;
+    ctx.eax = i3;
+    ctx.ecx = table;
+}
+
+// a vertex format (ecx: its bits +0) given more bits, and its layout worked out again (0xa07f0)
+uint32_t FxVertexFormat_Add(uint32_t format, uint32_t bits) {
+    const uint32_t v = at<uint32_t>(format, 0) | bits;
+    at<uint32_t>(format, 0) = v;
+    return CallRegs(0x000A07F0, {{&X86Context::eax, bits}, {&X86Context::ecx, format}, {&X86Context::edx, v}}, {});
+}
+
+// an element list (ecx) emptied: data, capacity and count words, and +8; eax the list, ecx 0
+void FxElementList_Init(uint32_t list) {
+    X86Context& ctx = *t_ctx;
+    at<uint32_t>(list, 0) = 0;
+    at<uint16_t>(list, 4) = 0;
+    at<uint16_t>(list, 6) = 0;
+    at<uint32_t>(list, 8) = 0;
+    ctx.eax = list;
+    ctx.ecx = 0;
+}
+
+// a vertex format (ecx) with no bits, its layout worked out (0xa07f0); eax the format
+void FxVertexFormat_Init(uint32_t format) {
+    StackDepth push_esi(4);
+    at<uint32_t>(format, 0) = 0;
+    CallRegs(0x000A07F0, {{&X86Context::ecx, format}, {&X86Context::esi, format}}, {});
+}
+
+// the simple shader's name: the string `out` given the text at 0x7c6718 (0x11060); eax `out`
+void FxSimpleShader_GetName(uint32_t out) {
+    StackDepth push_esi(4);
+    CallRegs(0x00011060, {{&X86Context::ecx, out}, {&X86Context::esi, out}}, {0x007C6718});
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -4463,4 +4528,61 @@ DECOMP_FUNC(00095E80) {
 DECOMP_FUNC(000979D0) {
     ctx.eax = decomp::FxEmitter_EndParticles(ctx.ecx);
     decomp::ReturnCdecl(ctx);
+}
+
+// the effect in ecx
+DECOMP_FUNC(00096420) {
+    decomp::FxEffect_SetFlagC0(ctx.ecx, 0);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00096430) {
+    decomp::FxEffect_SetFlagC0(ctx.ecx, 1);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the block on the stack
+DECOMP_FUNC(0009BEA0) {
+    ctx.eax = decomp::FxPools_ReleaseGlobal(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the block in ecx, the index and the value on the stack (ret 8)
+DECOMP_FUNC(0009C350) {
+    decomp::FxParamBlock_SetSlot(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the system in ecx, the index and the value on the stack (ret 8)
+DECOMP_FUNC(00094920) {
+    decomp::FxSystem_SetParamFloat(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the format in ecx, the bits on the stack (ret 4)
+DECOMP_FUNC(000A0860) {
+    ctx.eax = decomp::FxVertexFormat_Add(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the list in ecx
+DECOMP_FUNC(0009CA70) {
+    decomp::FxElementList_Init(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the format in ecx; eax the format
+DECOMP_FUNC(000A0840) {
+    const uint32_t format = ctx.ecx;
+    decomp::FxVertexFormat_Init(format);
+    ctx.eax = format;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the string on the stack (ret 4); eax the string
+DECOMP_FUNC(0009CED0) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    decomp::FxSimpleShader_GetName(out);
+    ctx.eax = out;
+    ctx.esp += 4 + 4;
 }

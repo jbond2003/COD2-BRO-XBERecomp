@@ -16,3 +16,12 @@
 | Effects on an entity killed (FX_KillEffectsOnEntity) | 0x23B5C0 | src/decomp/fx.cpp | play check, 1 call, bad 0; made-up tests: handles of the entity and others, free list with room and full |
 | Emitter drawn (FxEmitter_Draw) | 0x95E80 | src/decomp/fx.cpp | play check, 300 calls, bad 0; made-up tests: no definition, no particles, not shown, hidden |
 | Emitter particle update ended (FxEmitter_EndParticles) | 0x979D0 | src/decomp/fx.cpp | play check, 300 calls, bad 0; made-up tests: no block, nothing to kill, three killed with and without a matrix |
+| Effect flag cleared (FxEffect_ClearFlagC0) | 0x96420 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Effect flag set (FxEffect_SetFlagC0) | 0x96430 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Global pool set released of a block (FxPools_ReleaseGlobal) | 0x9BEA0 | src/decomp/fx.cpp | play check, 200 calls, bad 0 |
+| Parameter block slot set (FxParamBlock_SetSlot) | 0x9C350 | src/decomp/fx.cpp | play check, 100 calls, bad 0 |
+| System parameter set to a float (FxSystem_SetParamFloat) | 0x94920 | src/decomp/fx.cpp | play check, 300 calls, bad 0 |
+| Vertex format bits added (FxVertexFormat_Add) | 0xA0860 | src/decomp/fx.cpp | play check, 300 calls, bad 0 |
+| Element list emptied (FxElementList_Init) | 0x9CA70 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Vertex format set up (FxVertexFormat_Init) | 0xA0840 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Simple shader name (FxSimpleShader_GetName) | 0x9CED0 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
