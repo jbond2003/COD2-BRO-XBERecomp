@@ -22,4 +22,8 @@
 | NAL_Packed8EntropyFloat3_DecodeChannelBlock | 0x7E550 | nal_codec.cpp | fork test (300) |
 | NAL_Packed8EntropyFloat4_DecodeChannelBlock | 0x80590 | nal_codec.cpp | fork test (300) |
 | NAL_Packed16EntropyFloat4_DecodeChannelBlock | 0x81290 | nal_codec.cpp | fork test (300) |
-| NAL_EntropyReader_DecodeFloats | 0x7CB10 | nal_entropy.cpp | fork test (600) |
+| NAL_EntropyReader_DecodeFloats | 0x7CB10 | nal_entropy.cpp | play check (10), fork test (600) |
+| NAL_QuatReader_Init | 0x843C0 | nal_entropy.cpp | play check (10), fork test (600; planted mutation caught) |
+| NAL_QuatReader_DecodeFloatFrames | 0x84970 | nal_entropy.cpp | fork test (600) |
+| NAL_QuatReader_DecodeFrames | 0x86280 | nal_entropy.cpp | play check (10), fork test (600) |
+| NAL_QuatReader_DecodeByteFrames | 0x85BA0 | nal_entropy.cpp | fork test (600) |
