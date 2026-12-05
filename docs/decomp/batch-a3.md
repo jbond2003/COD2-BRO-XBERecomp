@@ -18,3 +18,12 @@
 | NAL_EntropyMode38 (raw 9-bit) | 0x929E0 | nal_entropy.cpp | fork test (300) |
 | NAL_EntropyMode39 (raw 10-bit) | 0x92B00 | nal_entropy.cpp | fork test (300) |
 | NAL_EntropyMode3A (raw 11-bit) | 0x92C20 | nal_entropy.cpp | fork test (300) |
+| NAL_EntropyMode3B (raw 16-bit) | 0x92D40 | nal_entropy.cpp | fork test (300) |
+| NAL_EntropyMode3C (raw 24-bit) | 0x92E60 | nal_entropy.cpp | fork test (300) |
+| NAL_EntropyMode03 | 0x8F770 | nal_entropy.cpp | play check (10), fork test (300) |
+| NAL_EntropyMode04 | 0x8F8F0 | nal_entropy.cpp | play check (10), fork test (300) |
+| NAL_EntropyMode06 | 0x8FC10 | nal_entropy.cpp | play check (10), fork test (300) |
+| NAL_EntropyMode07 | 0x8FD10 | nal_entropy.cpp | play check (10), fork test (300) |
+| NAL_EntropyMode0B | 0x90200 | nal_entropy.cpp | play check (10), fork test (300) |
+| NAL_EntropyMode08 | 0x8FDF0 | nal_entropy.cpp | play check (10), fork test (300) |
+| NAL_EntropyMode0D | 0x90420 | nal_entropy.cpp | play check (10), fork test (300) |
