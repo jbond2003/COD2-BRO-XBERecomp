@@ -1021,6 +1021,70 @@ uint32_t Anim_InitManagers(uint32_t allocator) {
     return allocator;
 }
 
+// NAL_GenericAnim_Init: the anim's (ecx) tables laid out after its header (from +0xe4, 4-aligned: frame table of
+// +0x60 entries of 0x14 bytes, two blobs sized by the table's +4 and +8, +0x70 channels of 0x30, +0x78 entries of
+// 0x28, +0x84 channels of 0x30, data blocks of +0x8c, +0x98, +0xa0 channels of 0x30, +0xa8 and +0xb4 bytes, three of
+// them aligned to +0x90, +0xac and +0xc0); each channel of the two channel sets given its class (0x00093f10 of the
+// registry 0x00903ff4 by the channel's name: its +0x20) and its init virtual (+0x10) with the two cursors over its
+// data, kept in the game's locals (frame: its esp past the locals). eax as the game leaves it
+uint32_t NAL_GenericAnim_Init(uint32_t self, uint32_t frame) {
+    const uint32_t first = frame + 0x0C, second = frame + 0x10;
+    const uint32_t base = (self + 0xE3) & ~3u;
+    const uint32_t frames = base + at<uint32_t>(self, 0x60) * 20;
+    at<uint32_t>(self, 0x64) = base;
+    at<uint32_t>(self, 0x68) = frames;
+    const uint32_t blob = frames + at<uint32_t>(base, 0x04);
+    at<uint32_t>(self, 0x6C) = blob;
+    const uint32_t a = (at<uint32_t>(base, 0x08) + blob + 3) & ~3u;
+    at<uint32_t>(self, 0x74) = a;
+    const uint32_t b = (at<uint32_t>(self, 0x70) * 48 + a + 3) & ~3u;
+    at<uint32_t>(self, 0x80) = b;
+    const uint32_t c = (b + at<uint32_t>(self, 0x78) * 40 + 3) & ~3u;
+    at<uint32_t>(self, 0x88) = c;
+    uint32_t align = at<uint32_t>(self, 0x90);
+    const uint32_t d = (at<uint32_t>(self, 0x84) * 48 + c + align - 1) & ~(align - 1);
+    at<uint32_t>(self, 0x94) = d;
+    const uint32_t e = (at<uint32_t>(self, 0x8C) + d + 3) & ~3u;
+    at<uint32_t>(self, 0x9C) = e;
+    const uint32_t f = (at<uint32_t>(self, 0x98) + e + 3) & ~3u;
+    at<uint32_t>(self, 0xA4) = f;
+    align = at<uint32_t>(self, 0xAC);
+    const uint32_t g = (at<uint32_t>(self, 0xA0) * 48 + f + align - 1) & ~(align - 1);
+    at<uint32_t>(self, 0xB0) = g;
+    const uint32_t h = (at<uint32_t>(self, 0xA8) + g + 3) & ~3u;
+    at<uint32_t>(self, 0xB8) = h;
+    align = at<uint32_t>(self, 0xC0);
+    const uint32_t k = (at<uint32_t>(self, 0xB4) + h + align - 1) & ~(align - 1);
+    at<uint32_t>(self, 0xC4) = k;
+    at<uint32_t>(self, 0xC8) = self;
+    at<uint32_t>(self, 0xD0) = at<uint32_t>(self, 0x94);
+    const uint32_t sets[2][2] = {{0x84, 0x88}, {0xA0, 0xA4}};
+    for (const auto& set : sets) {
+        uint32_t eax = at<uint32_t>(self, set[0]);
+        for (uint32_t q = 0; int32_t(q) < int32_t(eax); q++) {
+            const uint32_t channel = at<uint32_t>(self, set[1]) + q * 0x30;
+            const uint32_t type = CallRegs(0x00093F10, {{&X86Context::ecx, 0x00903FF4}, {&X86Context::eax, eax}}, {channel});
+            at<uint32_t>(at<uint32_t>(self, set[1]) + q * 0x30, 0x20) = at<uint32_t>(type, 0x20);
+            eax = at<uint32_t>(self, set[0]);
+        }
+    }
+    const uint32_t cursors[2][4] = {{0x84, 0x88, 0x94, 0x9C}, {0xA0, 0xA4, 0xB0, 0xB8}};
+    uint32_t eax = 0;
+    for (int set = 0; set < 2; set++) {
+        const auto& cs = cursors[set];
+        at<uint32_t>(second, 0) = at<uint32_t>(self, cs[2]);
+        at<uint32_t>(first, 0) = at<uint32_t>(self, cs[3]);
+        uint32_t channel = at<uint32_t>(self, cs[1]);
+        eax = at<uint32_t>(self, cs[0]);
+        for (uint32_t q = 0; int32_t(q) < int32_t(at<uint32_t>(self, cs[0])); q++, channel += 0x30) {
+            const uint32_t cls = at<uint32_t>(channel, 0x20);
+            eax = VirtualEax(cls, 0x10, set == 0 ? at<uint32_t>(cls, 0) : second, {channel, second, first});
+            eax = at<uint32_t>(self, cs[0]);
+        }
+    }
+    return eax;
+}
+
 }  // namespace decomp
 
 // the name on the stack
@@ -1266,9 +1330,43 @@ DECOMP_FUNC(00087BB0) {
     ctx.esp = ret + 12;
 }
 
+// the pose in ecx, out and the bone popped by the callee; out in eax
+DECOMP_FUNC(00087CB0) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    decomp::NAL_Skeleton_BoneTransform(ctx.ecx, out, decomp::Arg(ctx, 1));
+    ctx.eax = out;
+    ctx.edx = out;
+    ctx.ecx = decomp::at<uint32_t>(out, 0x0C);
+    ctx.esp += 12;
+}
+
+// this in ecx, the file, the filter and the context popped by the callee; this in eax
+DECOMP_FUNC(0008F0D0) {
+    ctx.eax = decomp::NAL_ClipSetPlayer_Init(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0x0C;
+}
+
+// NalManagerKey8_ForEachPass: this in ecx, notify, the context and the passes popped by the callee
+DECOMP_FUNC(00025230) {
+    ctx.eax = decomp::ForEachPass(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 12);
+    ctx.esp += 4 + 0x0C;
+}
+
+// AnimManager_ForEachPass: this in ecx, notify, the context and the passes popped by the callee
+DECOMP_FUNC(00025750) {
+    ctx.eax = decomp::ForEachPass(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 12);
+    ctx.esp += 4 + 0x0C;
+}
+
 // this in ecx
 DECOMP_FUNC(0008E480) {
     ctx.eax = decomp::NAL_StreamedAnim_Setup(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the file on the stack
+DECOMP_FUNC(0008DD40) {
+    ctx.eax = decomp::NAL_GroupedAnimFile_Fixup(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1286,6 +1384,15 @@ DECOMP_FUNC(00087890) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the blender in ecx, out, a and b popped by the callee; the weights cursor is the game's local below the return
+DECOMP_FUNC(000879A0) {
+    const uint32_t ret = ctx.esp;
+    const uint32_t out = decomp::Arg(ctx, 0), a = decomp::Arg(ctx, 1), b = decomp::Arg(ctx, 2);
+    ctx.esp -= 0x18;
+    ctx.eax = decomp::NAL_AnimState_BlendWeighted(ctx.ecx, out, a, b, ret - 8, ret + 4, ret + 8, ret + 12);
+    ctx.esp = ret + 4 + 0x0C;
+}
+
 // this in ecx; its locals below the return address, the stack kept clear of them for the calls
 DECOMP_FUNC(000872E0) {
     const uint32_t ret = ctx.esp;
@@ -1298,4 +1405,12 @@ DECOMP_FUNC(000872E0) {
 DECOMP_FUNC(0007BAC0) {
     ctx.eax = decomp::Anim_InitManagers(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
+}
+
+// this in ecx; its two cursors are the game's locals below the return address, the stack kept clear for the calls
+DECOMP_FUNC(00087030) {
+    const uint32_t ret = ctx.esp;
+    ctx.esp = ret - 0x14;
+    ctx.eax = decomp::NAL_GenericAnim_Init(ctx.ecx, ret - 0x14);
+    ctx.esp = ret + 4;
 }

@@ -119,6 +119,16 @@ DECOMP_FUNC(0008D730) {
     ctx.esp += 8;
 }
 
+// the matrix in ecx, out popped by the callee; out in eax
+DECOMP_FUNC(00086AE0) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    decomp::Mat44_InverseRigid(ctx.ecx, out);
+    ctx.eax = out;
+    ctx.ecx = out + 0x30;
+    ctx.edx = decomp::at<uint32_t>(out, 0x3C);
+    ctx.esp += 8;
+}
+
 // out, the transform and the power on the stack; out in eax
 DECOMP_FUNC(0008D7E0) {
     const uint32_t out = decomp::Arg(ctx, 0);

@@ -20,3 +20,11 @@
 | NAL_GenericAnim_Unload (decoded blocks released, offsets made relative) | 0x872E0 | nal_anim.cpp | play check ok 10 bad 0 |
 | NAL_AnimState_Blend (two states blended by a weight) | 0x87890 | nal_anim.cpp | play check ok 300 bad 0 |
 | NAL_BlockCache_Alloc (a block and its pieces for a clip's frames) | 0x8F280 | nal_anim.cpp | play check ok 10 bad 0 |
+| Mat44_InverseRigid (rotation transposed, translation negated) | 0x86AE0 | nal_math.cpp | not reached in play; fork test 300 cases bad 0 (eax, xmm0-4) |
+| NAL_Skeleton_BoneTransform (a bone's transform through its parents) | 0x87CB0 | nal_anim.cpp | not reached in play; fork test 300 cases bad 0 (eax, xmm0-4) |
+| NAL_ClipSetPlayer_Init (a binding for each clip the filter gives an anim) | 0x8F0D0 | nal_anim.cpp | not reached in play; fork test 200 cases bad 0 (eax, xmm0) |
+| NalManagerKey8_ForEachPass (each item per pass, notify on 0) | 0x25230 | nal_anim.cpp | not reached in play; fork test 100 made-up + 100 real-manager cases bad 0 (eax) |
+| AnimManager_ForEachPass (each item per pass, notify on 0) | 0x25750 | nal_anim.cpp | not reached in play; fork test 100 made-up + 100 real-manager cases bad 0 (eax) |
+| NAL_GroupedAnimFile_Fixup (skeletons, groups and clips made pointers) | 0x8DD40 | nal_anim.cpp | not reached in play; fork test 200 cases bad 0 (eax) |
+| NAL_AnimState_BlendWeighted (two states blended by per-channel weights) | 0x879A0 | nal_anim.cpp | not reached in play; fork test 300 cases bad 0 (eax) |
+| NAL_GenericAnim_Init (tables laid out, channels typed and initialised) | 0x87030 | nal_anim.cpp | not reached in play; fork test 300 cases bad 0 (eax) |
