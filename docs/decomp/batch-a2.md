@@ -20,3 +20,9 @@
 | Script string find last | 0x11D730 | src/decomp/script_string.cpp | made-up tests (found at the end and at 0, missing, longer text, empty text, no rep), bad 0; the planted mutation was caught here |
 | Script string equals text | 0x11D7C0 | src/decomp/script_string.cpp | play and made-up tests, bad 0 |
 | Script string equals string | 0x11D820 | src/decomp/script_string.cpp | play and made-up tests, bad 0 |
+| Parameter list add | 0x23710 | src/decomp/param_set.cpp | play and made-up tests (flag on and off, both words), bad 0 |
+| Parameter list delete | 0x23840 | src/decomp/param_set.cpp | made-up tests (kept, freed), bad 0 |
+| Parameter set delete | 0x238B0 | src/decomp/param_set.cpp | made-up tests (kept, freed), bad 0 |
+| Parameter node collect choices | 0x296E50 | src/decomp/param_set.cpp | play and made-up tests (none, priorities, the 64 limits), bad 0 |
+| Parameter set add string | 0x24630 | src/decomp/param_set.cpp | play and made-up tests (full, unknown id with and without the flag, aligned fill, no entries), bad 0 |
+| Parameter set add value | 0x24730 | src/decomp/param_set.cpp | play and made-up tests (the same cases), bad 0 |
