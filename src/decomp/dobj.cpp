@@ -1,4 +1,4 @@
-// The drawn objects (DObj): their level of detail.
+// The drawn objects (DObj) and their models (XModel).
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -65,10 +65,323 @@ void DObj_SetLod(uint32_t obj, uint32_t lod, uint32_t& eax, uint32_t& ecx, uint3
     } while (int32_t(eax) < 5);
 }
 
+// a model's first level of detail with parts (+0x24 on), from the first
+uint32_t XModel_FirstLod(uint32_t model) {
+    uint32_t k = 0;
+    while (at<uint32_t>(model + k * 4, 0x24) == 0) k++;
+    return k;
+}
+
+// XModel_GetBoneCount (cdecl: model): the bone count (+0x10) of the first level's parts' skeleton (+8), 0 without one
+uint32_t XModel_GetBoneCount(uint32_t model) {
+    const uint32_t k = XModel_FirstLod(model);
+    if (at<uint32_t>(at<uint32_t>(model + k * 4, 0x24), 8) == 0) return 0;
+    return at<uint32_t>(at<uint32_t>(at<uint32_t>(model + k * 4, 0x24), 8), 0x10);
+}
+
+// XModel_GetLodParts (level in eax, model in edx): the parts (+8) of that level, or of the first one with parts for a
+// negative level
+uint32_t XModel_GetLodParts(uint32_t model, int32_t lod) {
+    const uint32_t k = lod >= 0 ? uint32_t(lod) : XModel_FirstLod(model);
+    return at<uint32_t>(at<uint32_t>(model + k * 4, 0x24), 8);
+}
+
+// XModelParts_FindBoneByName (parts in edx, name in ebx): the index of the bone (12-byte entries at +0x14, the name
+// at +4; +0x10 of them) with that name, or -1
+uint32_t XModelParts_FindBoneByName(uint32_t parts, uint32_t name) {
+    const uint32_t n = at<uint32_t>(parts, 0x10);
+    for (uint32_t i = 0; i < n; i++)
+        if (at<uint32_t>(at<uint32_t>(parts, 0x14) + i * 12, 4) == name) return i;
+    return 0xFFFFFFFF;
+}
+
+// DObj_AnyModelHasFlags (object in ecx, flags in edi): 1 when any of its models (+0x38, count +0x2e) has one of the
+// flags (+0x40)
+uint32_t DObj_AnyModelHasFlags(uint32_t obj, uint32_t flags) {
+    const uint32_t n = at<uint8_t>(obj, 0x2E);
+    for (uint32_t i = 0; i < n; i++)
+        if ((at<uint32_t>(at<uint32_t>(obj + i * 4, 0x38), 0x40) & flags) != 0) return 1;
+    return 0;
+}
+
+// DObj_CalcBasePose (cdecl: object, its slot written): each model's (+0x38, count +0x2e) base pose through
+// 0x23df00, from its bone (+0x60, 0x40 bytes each from +0x20's +0x30) and its parent's (+0x58, 0xff none)
+uint32_t DObj_CalcBasePose(uint32_t obj, uint32_t slot, uint32_t eax) {
+    const uint8_t n = at<uint8_t>(obj, 0x2E);
+    const uint32_t bones = at<uint32_t>(obj, 0x20);
+    if (n == 0) return eax & ~0xFFu;
+    // the game keeps -0x60 - object in the argument's slot (its loop counter's base)
+    at<uint32_t>(slot, 0) = 0xFFFFFFA0u - obj;
+    // the calls at the game's stack depth
+    const uint32_t saved = t_ctx->esp;
+    t_ctx->esp = saved - 0x10;
+    int32_t i = 0;
+    do {
+        const uint8_t p = at<uint8_t>(obj + uint32_t(i), 0x58);
+        const uint32_t parent = p == 0xFF ? 0 : (uint32_t(p) << 6) + bones + 0x30;
+        const uint32_t bone = (uint32_t(at<uint8_t>(obj + uint32_t(i), 0x60)) << 6) + bones + 0x30;
+        eax = Call(0x0023DF00, {at<uint32_t>(obj + uint32_t(i) * 4, 0x38), bone, parent});
+        i++;
+    } while (i < int32_t(at<uint8_t>(obj, 0x2E)));
+    t_ctx->esp = saved;
+    return eax;
+}
+
+// DObj_SetMinLod (level in eax, object in edx): the object's lowest level (+0x98) to that level when its model
+// (+0x38) has it, else the nearest above, else the nearest below, else -1. eax as the game leaves it
+uint32_t DObj_SetMinLod(uint32_t obj, uint32_t lod) {
+    at<uint32_t>(obj, 0x98) = 0xFFFFFFFF;
+    if (int32_t(lod) < 5) {
+        const uint32_t model = at<uint32_t>(obj, 0x38);
+        if (at<uint32_t>(model + lod * 4, 0x24) != 0) {
+            at<uint32_t>(obj, 0x98) = lod;
+            return model;
+        }
+    }
+    uint32_t c = lod + 1;
+    if (int32_t(c) < 5) {
+        uint32_t off = c * 4 + 0x24;
+        while (int32_t(off) < 0x38) {
+            if (at<uint32_t>(off + at<uint32_t>(obj, 0x38), 0) != 0) {
+                at<uint32_t>(obj, 0x98) = c;
+                return off;
+            }
+            off += 4;
+            c++;
+        }
+    }
+    uint32_t e = lod - 1;
+    if (int32_t(e) < 0) return e;
+    uint32_t off = e * 4 + 0x24;
+    do {
+        if (int32_t(e) < 5 && at<uint32_t>(off + at<uint32_t>(obj, 0x38), 0) != 0) {
+            at<uint32_t>(obj, 0x98) = e;
+            return e;
+        }
+        e--;
+        off -= 4;
+    } while (int32_t(e) >= 0);
+    return e;
+}
+
+// Bounds_AddPoints8 (box in edi: min +0, max +0x10; axis in esi; cdecl: bounds): the box's 8 corners turned by the
+// axis, each added to the bounds through 0x29380 from the game's aligned frame. xmm3 and xmm4 as the game leaves them
+uint32_t Bounds_AddPoints8(uint32_t box, uint32_t axis, uint32_t bounds, uint32_t esp) {
+    auto& x = t_ctx->xmm;
+    const uint32_t frame = (esp - 4) & ~0x0Fu;
+    const uint32_t point = frame - 0x10;
+    uint32_t eax = bounds;
+    for (uint32_t k = 0; k < 8; k++) {
+        const float x2 = at<float>(box, (k & 4) != 0 ? 0x00 : 0x10);
+        const float x0 = at<float>(box, (k & 2) != 0 ? 0x04 : 0x14);
+        const float x1 = at<float>(box, (k & 1) != 0 ? 0x08 : 0x18);
+        float t = at<float>(axis, 0x00) * x2;
+        float u = x1 * at<float>(axis, 0x18);
+        t = t + u;
+        u = x0 * at<float>(axis, 0x0C);
+        t = t + u;
+        at<float>(point, 0) = t;
+        t = at<float>(axis, 0x10) * x0;
+        const float x0b = x0 * at<float>(axis, 0x14);
+        u = at<float>(axis, 0x1C) * x1;
+        t = t + u;
+        u = at<float>(axis, 0x04) * x2;
+        t = t + u;
+        at<float>(point, 4) = t;
+        t = at<float>(axis, 0x20) * x1;
+        const float x1b = at<float>(axis, 0x08) * x2;
+        t = t + x1b;
+        t = t + x0b;
+        at<float>(point, 8) = t;
+        x[3].f[0] = t;
+        x[3].u[1] = x[3].u[2] = x[3].u[3] = 0;
+        x[4].f[0] = u;
+        x[4].u[1] = x[4].u[2] = x[4].u[3] = 0;
+        const uint32_t saved = t_ctx->esp;
+        t_ctx->esp = frame - 0x20;
+        eax = CallRegs(0x00029380, {{&X86Context::eax, bounds}, {&X86Context::ecx, point}}, {});
+        t_ctx->esp = saved;
+    }
+    return eax;
+}
+
+// DObj_GetTagIndex (object in eax, name in esi): the bone index of the name, or -1; 0 for the "tag_origin" name
+// (hashed once into 0x98b83c, guard bit 0 of 0x98b840) when the object has no such bone
+uint32_t DObj_GetTagIndex(uint32_t obj, uint32_t name) {
+    const uint32_t index = name != 0 ? CallEax(0x0023A440, obj, {name}) : 0xFFFFFFFF;
+    if ((title_global<uint8_t>(0x0098B840) & 1) == 0) {
+        const uint32_t guard = title_global<uint32_t>(0x0098B840) | 1;
+        title_global<uint32_t>(0x0098B840) = guard;
+        title_global<uint32_t>(0x0098B83C) = CallRegs(0x00292FE0,
+                                                      {{&X86Context::eax, 1},
+                                                       {&X86Context::ecx, guard},
+                                                       {&X86Context::edx, 0x00832B04},
+                                                       {&X86Context::edi, index}},
+                                                      {});
+    }
+    if (int32_t(index) < 0 && name == title_global<uint32_t>(0x0098B83C)) return 0;
+    return index;
+}
+
+// XModel_ResolveBoneNames (parts in esi): once (the first bone's +4 still 0), each bone's name (12-byte entries at
+// +0x14, +0x10 of them) looked up (0x2f5470) and added to the name map (0x300b30), the result in its +4. eax as the
+// game leaves it
+uint32_t XModel_ResolveBoneNames(uint32_t parts, uint32_t eax, uint32_t esp) {
+    if (parts == 0) return eax;
+    eax = at<uint32_t>(parts, 0x14);
+    if (at<uint32_t>(eax, 4) != 0) return eax;
+    eax = at<uint32_t>(parts, 0x10);
+    if (eax == 0) return eax;
+    const uint32_t saved = t_ctx->esp;
+    t_ctx->esp = esp - 0x0C;
+    for (uint32_t i = 0; i < at<uint32_t>(parts, 0x10); i++) {
+        const uint32_t k = i < at<uint32_t>(parts, 0x10) ? i : 0;
+        const uint32_t name = at<uint32_t>(at<uint32_t>(parts, 0x14) + k * 12, 0);
+        uint32_t v = 0;
+        if (name != 0) {
+            v = Call(0x002F5470, {name});
+            // the name's first push stays under the call's two arguments
+            Call(0x00300B30, {v, name, name});
+        }
+        const uint32_t k2 = i < at<uint32_t>(parts, 0x10) ? i : 0;
+        at<uint32_t>(at<uint32_t>(parts, 0x14) + k2 * 12, 4) = v;
+    }
+    t_ctx->esp = saved;
+    return at<uint32_t>(parts, 0x10);
+}
+
+// DObj_Free (object in edi; cdecl: free the trees): the skeleton (+0x20) freed to its memory context (+0x34) or the
+// heap, each tree (+0, count +0x2e) cleared and freed when asked, the tree slots emptied, the flags word (+0x2c) to 0
+uint32_t DObj_Free(uint32_t obj, uint32_t free_trees, uint32_t esp) {
+    const uint32_t saved = t_ctx->esp;
+    t_ctx->esp = esp - 0x0C;
+    const uint32_t id = at<uint32_t>(obj, 0x34);
+    const uint32_t bones = at<uint32_t>(obj, 0x20);
+    uint32_t eax = 0;
+    bool freed = false;
+    if (id != 0xFFFFFFFF) {
+        const bool known = int32_t(id) >= 0 && int32_t(id) < 0x63;
+        const uint32_t context = known ? at<uint32_t>(title_global<uint32_t>(0x0095F638) + id * 4, 0x38) : 0;
+        eax = CallRegs(0x0028BFC0, {{&X86Context::ecx, context}, {&X86Context::esi, bones}}, {bones});
+        freed = (eax & 0xFF) != 0;
+    }
+    if (!freed) eax = CallReg(&X86Context::esi, bones, 0x000428D0, {bones});
+    const uint8_t n = at<uint8_t>(obj, 0x2E);
+    eax = (eax & ~0xFFu) | n;
+    if (n != 0) {
+        int32_t i = 0;
+        do {
+            const uint32_t tree = at<uint32_t>(obj + uint32_t(i) * 4, 0);
+            if (tree != 0) {
+                if (free_trees != 0) {
+                    CallReg(&X86Context::esi, tree, 0x002C3AE0, {tree, 0});
+                    eax = CallReg(&X86Context::esi, tree, 0x002AF200, {});
+                }
+                at<uint32_t>(obj + uint32_t(i) * 4, 0) = 0;
+            }
+            i++;
+        } while (i < int32_t(at<uint8_t>(obj, 0x2E)));
+    }
+    if (at<uint16_t>(obj, 0x2C) != 0) at<uint16_t>(obj, 0x2C) = 0;
+    t_ctx->esp = saved;
+    return eax;
+}
+
+// DObj_Ctor (object in esi, memory context in eax): the object's fields cleared, the levels (+0x94, +0x98) to -1,
+// a handle (+0x8c) taken from the free bits at 0x981370 (0x27f30, into the game's local) and the object registered
+// under it at 0x981418. eax the object
+uint32_t DObj_Ctor(uint32_t obj, uint32_t context, uint32_t esp) {
+    at<uint32_t>(obj, 0x34) = context;
+    for (uint32_t o = 0x38; o <= 0x54; o += 4) at<uint32_t>(obj, o) = 0;
+    at<uint32_t>(obj, 0x88) = 0;
+    at<uint32_t>(obj, 0x8C) = 0;
+    at<uint32_t>(obj, 0x94) = 0xFFFFFFFF;
+    at<uint32_t>(obj, 0x98) = 0xFFFFFFFF;
+    at<uint32_t>(obj, 0x90) = 0;
+    at<uint32_t>(obj, 0x9C) = 0;
+    const uint32_t local = esp - 4;
+    const uint32_t saved = t_ctx->esp;
+    t_ctx->esp = esp - 0x0C;
+    const uint32_t r = CallRegs(0x00027F30, {{&X86Context::eax, 0x00981370}, {&X86Context::ebx, local}}, {});
+    t_ctx->esp = saved;
+    const uint32_t handle = at<uint32_t>(r, 0);
+    at<uint32_t>(obj, 0x8C) = handle;
+    if (int32_t(handle & 0xFFF) < 0x540) at<uint32_t>((handle & 0xFFF) * 8, 0x00981418) = obj;
+    for (uint32_t o = 0; o < 0x20; o += 4) {
+        at<uint32_t>(obj, o) = 0;
+        at<uint32_t>(obj, 0x68 + o) = 0;
+    }
+    return obj;
+}
+
 }  // namespace decomp
 
 // the object in edi, the level in esi
 DECOMP_FUNC(0001D0F0) {
     decomp::DObj_SetLod(ctx.edi, ctx.esi, ctx.eax, ctx.ecx, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0023B1E0) {
+    ctx.eax = decomp::XModel_GetBoneCount(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the level in eax, the model in edx
+DECOMP_FUNC(00014260) {
+    ctx.eax = decomp::XModel_GetLodParts(ctx.edx, int32_t(ctx.eax));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the parts in edx, the name in ebx
+DECOMP_FUNC(000291D0) {
+    ctx.eax = decomp::XModelParts_FindBoneByName(ctx.edx, ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the object in ecx, the flags in edi
+DECOMP_FUNC(0023A560) {
+    ctx.eax = decomp::DObj_AnyModelHasFlags(ctx.ecx, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00240F00) {
+    ctx.eax = decomp::DObj_CalcBasePose(decomp::Arg(ctx, 0), ctx.esp + 4, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the level in eax, the object in edx
+DECOMP_FUNC(00029490) {
+    ctx.eax = decomp::DObj_SetMinLod(ctx.edx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the box in edi, the axis in esi
+DECOMP_FUNC(0023C400) {
+    ctx.eax = decomp::Bounds_AddPoints8(ctx.edi, ctx.esi, decomp::Arg(ctx, 0), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the object in eax, the name in esi
+DECOMP_FUNC(0023AEA0) {
+    ctx.eax = decomp::DObj_GetTagIndex(ctx.eax, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the parts in esi
+DECOMP_FUNC(00241EA0) {
+    ctx.eax = decomp::XModel_ResolveBoneNames(ctx.esi, ctx.eax, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the object in edi
+DECOMP_FUNC(00240CE0) {
+    ctx.eax = decomp::DObj_Free(ctx.edi, decomp::Arg(ctx, 0), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the object in esi, the memory context in eax
+DECOMP_FUNC(0023AFF0) {
+    ctx.eax = decomp::DObj_Ctor(ctx.esi, ctx.eax, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
