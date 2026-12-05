@@ -3727,6 +3727,40 @@ uint32_t FxSystems_FreeBlock(uint32_t systems) {
     return r;
 }
 
+// an op's draw: the op (ecx) kept in a local whose address is passed on in ecx to the op kind's draw; ecx what that
+// local holds afterwards, eax what the draw leaves
+uint32_t FxOp_Draw(uint32_t op, uint32_t draw) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, op);
+    StackDepth push_ecx(4);
+    const uint32_t r = CallRegs(draw, {{&X86Context::ecx, entry - 4}}, {});
+    ctx.ecx = kernel::R32(entry - 4);
+    return r;
+}
+
+// an action (ecx) destroyed (0x9c470) and, with flag 1, freed (0x11050); eax the action
+void FxAction_DeletingDtor(uint32_t action, uint32_t flags) {
+    StackDepth push_esi(4);
+    CallRegs(0x0009C470, {{&X86Context::ecx, action}, {&X86Context::esi, action}}, {});
+    if (flags & 1) CallRegs(0x00011050, {{&X86Context::esi, action}}, {action});
+}
+
+// the 0x31 op (ecx, table 0x7c6724) set up from a source's two words (+0 to +0x10, +4 to +0xc); eax the op, ecx and
+// edx the words
+void FxOp31_Init(uint32_t op, uint32_t src) {
+    X86Context& ctx = *t_ctx;
+    at<uint32_t>(op, 4) = 0;
+    at<uint32_t>(op, 8) = 0;
+    at<uint32_t>(op, 0) = 0x007C6724;
+    ctx.edx = at<uint32_t>(src, 4);
+    at<uint32_t>(op, 0xC) = ctx.edx;
+    ctx.ecx = at<uint32_t>(src, 0);
+    at<uint32_t>(op, 0x10) = ctx.ecx;
+    at<uint32_t>(op, 4) = 0x31;
+    ctx.eax = op;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -4758,4 +4792,42 @@ DECOMP_FUNC(0009D5A0) {
     ctx.eax = decomp::Arg(ctx, 0);
     decomp::title_global<uint32_t>(0x008BB990) = ctx.eax;
     decomp::ReturnCdecl(ctx);
+}
+
+// the op in ecx drawn through its kind's draw (FxOpGrid_Draw)
+DECOMP_FUNC(000A8DA0) {
+    ctx.eax = decomp::FxOp_Draw(ctx.ecx, 0x000A8DB0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// an op in ecx drawn (FxOp1dd_Draw)
+DECOMP_FUNC(000A98A0) {
+    ctx.eax = decomp::FxOp_Draw(ctx.ecx, 0x000A98B0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// an op in ecx drawn (FxOp9d5_Draw)
+DECOMP_FUNC(000AA370) {
+    ctx.eax = decomp::FxOp_Draw(ctx.ecx, 0x000AA380);
+    decomp::ReturnCdecl(ctx);
+}
+
+// an op in ecx drawn (FxOp15b_Draw)
+DECOMP_FUNC(000AB8E0) {
+    ctx.eax = decomp::FxOp_Draw(ctx.ecx, 0x000AB8F0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the action in ecx, the flags on the stack (ret 4); eax the action
+DECOMP_FUNC(000A4D10) {
+    const uint32_t action = ctx.ecx;
+    decomp::FxAction_DeletingDtor(action, decomp::Arg(ctx, 0));
+    ctx.eax = action;
+    ctx.esp += 4 + 4;
+}
+
+// the op in ecx, the source on the stack (ret 4)
+DECOMP_FUNC(0009CCD0) {
+    decomp::FxOp31_Init(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
 }
