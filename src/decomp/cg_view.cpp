@@ -84,6 +84,26 @@ float AtanSeries(float x, bool quarter) {
     return quarter ? g(0x0083ED0C) - r : r;
 }
 
+// atan2(y, x) in the game's inlined series with the C library's square roots (CG_OffsetViewForward,
+// CG_OffsetThirdPersonView): 0 when |x| + |y| is 0
+float Atan2Crt(float y, float x) {
+    const float across = std::fabs(x);
+    const float up = std::fabs(y);
+    if (title_global<double>(0x0083ED20) == X87(double(across) + double(up))) return 0.0f;
+    const double xx = X87(double(x) * double(x));
+    const double yy = X87(double(y) * double(y));
+    const float r = float(CrtSqrtX87(X87(xx + yy)));
+    const float inverse = float(X87(double(g(0x0083EB20)) / double(r)));
+    float angle;
+    if (up > across)
+        angle = AtanSeries(inverse * across, true);
+    else
+        angle = AtanSeries(inverse * up, false);
+    if (0.0f > x) angle = g(0x0083ED00) - angle;
+    if (0.0f > y) angle = 0.0f - angle;
+    return angle;
+}
+
 // atan2(y, x) in the game's inlined series with x87 square roots (CG_CalcCubemapViewValues, CG_DrawSkyBoxPortal):
 // 0 when |x| + |y| is 0
 float Atan2X87(float y, float x) {
@@ -292,6 +312,7 @@ bool WeaponLagAxis(float& angle, float& velocity, float max, float dt, float pus
 }  // namespace
 
 void CG_ShellShockScreenParams(int32_t elapsed, uint32_t params, int32_t duration);
+void CG_OffsetThirdPersonView();
 
 // the shell shock parameters from the shellshock cvars (their values read straight from the cvars' value fields):
 // times in ms, the blends kept from 0 to 1, the sound alias name (14 characters at most)
@@ -1179,6 +1200,95 @@ void CG_StopShellShockSound() {
     title_global<uint32_t>(0x00973A6C) = 0;
 }
 
+// the shell shock's sounds (ebx params): the looping sound 0x00973a68 started when its volume is not 0 and faded out
+// with the effect's end, the second one 0x00973a6c set up once and played when the effect has run out
+void CG_UpdateShellShockSound(uint32_t params, int32_t elapsed, int32_t duration) {
+    if (!at<uint32_t>(params, 0x14)) {
+        CG_StopShellShockSound();
+        return;
+    }
+    const int32_t fade_in = at<int32_t>(params, 0x1C);
+    const int32_t left = Wrap(uint32_t(at<int32_t>(params, 0x5C)) - uint32_t(elapsed) + uint32_t(fade_in) +
+                              uint32_t(duration));
+    float frac = g(0x0083EB20);
+    bool divide = true;
+    float num = 0.0f, den = 0.0f;
+    if (left < fade_in) {
+        num = float(left);
+        den = float(fade_in);
+    } else if (elapsed < at<int32_t>(params, 0x18)) {
+        num = float(elapsed);
+        den = float(at<int32_t>(params, 0x18));
+    } else {
+        divide = false;
+    }
+    if (divide) {
+        frac = num / den;
+        if (0.0f > frac) frac = 0.0f;
+    }
+    // (the game blends ten values from params+0x34 by frac into its frame here and never reads them)
+    const int32_t fade_out = at<int32_t>(params, 0x60);
+    const int32_t remaining = Wrap(uint32_t(at<int32_t>(params, 0x64)) - uint32_t(elapsed) + uint32_t(fade_out) +
+                                   uint32_t(duration));
+    if (remaining > 0) {
+        float out = frac;  // as the game has it: with no fade out time the blend above stands in for it
+        if (fade_out != 0) {
+            const float part = float(remaining) / float(fade_out);
+            out = g(0x0083EB20) - part;
+            if (0.0f > out) out = 0.0f;
+        }
+        const float volume = g(0x0083EB20) - out;
+        const uint32_t loop = title_global<uint32_t>(0x00973A68);
+        uint32_t sound = loop ? SoundObject(loop) : 0;
+        bool set_volume = sound != 0;
+        if (!set_volume && volume != 0.0f) {
+            GuestArray<uint32_t, 4> first({title_global<uint32_t>(0x0082E110), title_global<uint32_t>(0x0082E114),
+                                           title_global<uint32_t>(0x0082E118), title_global<uint32_t>(0x0082E11C)});
+            GuestArray<uint32_t, 4> second({title_global<uint32_t>(0x0082E290), title_global<uint32_t>(0x0082E294),
+                                            title_global<uint32_t>(0x0082E298), title_global<uint32_t>(0x0082E29C)});
+            GuestArray<uint32_t, 1> handle({0});
+            const uint32_t alias = Call(0x000C5810, {0x00838B0C});
+            uint32_t started = 0;
+            if (alias != 0xFFFFFFFFu) {
+                const uint32_t m1 = Bits(-1.0f);
+                CallRegs(0x002C30A0, {{&X86Context::eax, alias}, {&X86Context::ecx, title_global<uint32_t>(0x0095F4C4)},
+                                      {&X86Context::esi, 0}, {&X86Context::edi, title_global<uint32_t>(0x0095F4C4)}},
+                         {handle.addr(), 0, 1, 0, second.addr(), first.addr(), m1, m1, m1, m1});
+                started = at<uint32_t>(handle.addr(), 0);
+            }
+            title_global<uint32_t>(0x00973A68) = started;
+            sound = SoundObject(started);
+            set_volume = sound != 0;
+        }
+        if (set_volume) {
+            const uint32_t voice = at<uint32_t>(sound, 0);
+            if (voice != 0xFFFFFFFFu) {
+                const float level = at<float>(sound, 0x1C) * volume;
+                Call(0x000C44F0, {voice, 0, Bits(level)});
+                at<float>(sound, 0x10) = volume;
+            }
+        }
+        if (!title_global<uint32_t>(0x00973A6C)) {
+            GuestArray<uint32_t, 1> handle({0});
+            const uint32_t result = CallEax(0x00025F70, title_global<uint32_t>(0x0095F4C4),
+                                            {handle.addr(), 0x00838B00, 0, 1});
+            title_global<uint32_t>(0x00973A6C) = at<uint32_t>(result, 0);
+        }
+    }
+    const uint32_t after = title_global<uint32_t>(0x00973A6C);
+    const int32_t end = Wrap(uint32_t(at<int32_t>(params, 0x64)) - uint32_t(elapsed) +
+                             title_global<uint32_t>(0x0097253C) + uint32_t(duration));
+    if (title_global<int32_t>(0x0097253C) < end) {
+        if (title_global<uint32_t>(0x00973A54)) title_global<uint32_t>(0x00973A54) = 0;
+        return;
+    }
+    if (uint32_t(end) == title_global<uint32_t>(0x00973A54)) return;
+    title_global<uint32_t>(0x00973A54) = uint32_t(end);
+    if (!after) return;
+    const uint32_t sound = SoundObject(after);
+    if (sound && at<uint32_t>(sound, 0) != 0xFFFFFFFFu) Call(0x000C3FF0, {at<uint32_t>(sound, 0)});
+}
+
 // the view's origin (0x00972bb0) moved distance along its forward axis (0x00972bc0), and the view's pitch made the
 // pitch of the view's forward stretched by 0x008fef74 (an inlined atan2 in the game's own series); the length it
 // finds is left in the argument's slot (at least 1)
@@ -1201,24 +1311,7 @@ void CG_OffsetViewForward(uint32_t slot) {
     float length = float(CrtSqrtX87(X87(d11 + d00)));
     at<float>(slot, 0) = length;
     if (g(0x0083EB20) > length) at<float>(slot, 0) = length = g(0x0083EB20);
-    const float across = std::fabs(length);
-    const float up = std::fabs(d[2]);
-    if (title_global<double>(0x0083ED20) == X87(double(across) + double(up))) {
-        title_global<float>(0x00972BF0) = 0.0f * g(0x0083F0E0);
-        return;
-    }
-    const double ll = X87(double(length) * double(length));
-    const double zz = X87(double(d[2]) * double(d[2]));
-    const float r = float(CrtSqrtX87(X87(ll + zz)));
-    const float inverse = float(X87(double(g(0x0083EB20)) / double(r)));
-    float angle;
-    if (up > across)
-        angle = AtanSeries(inverse * across, true);
-    else
-        angle = AtanSeries(inverse * up, false);
-    if (0.0f > length) angle = g(0x0083ED00) - angle;
-    if (0.0f > d[2]) angle = 0.0f - angle;
-    title_global<float>(0x00972BF0) = angle * g(0x0083F0E0);
+    title_global<float>(0x00972BF0) = Atan2Crt(d[2], length) * g(0x0083F0E0);
 }
 
 // in a vehicle (0x009729bc its angles), its turn since the last frame (its axis then at 0x008fef7c, by columns)
@@ -1563,7 +1656,7 @@ uint32_t CG_CalcViewValues() {
     Call(0x00286340, {});
     if (!title_global<uint8_t>(0x00935538)) {
         if (title_global<uint32_t>(0x00972548))
-            Call(0x002873E0, {});  // CG_OffsetThirdPersonView
+            CG_OffsetThirdPersonView();
         else if (title_global<uint32_t>(0x009481E4) && title_global<int32_t>(0x00972A38) == 2 &&
                  (title_global<uint32_t>(0x00972610) & 0x100000) && title_global<uint32_t>(0x009729B8))
             Call(0x00286DA0, {});  // CG_OffsetAltTankCamView
@@ -1574,6 +1667,90 @@ uint32_t CG_CalcViewValues() {
     CallRegs(kAngleVectors, {{&X86Context::edi, right.addr()}, {&X86Context::esi, 0x00972BD8}}, {0x00972BF0, 0x00972BC0});
     for (uint32_t i = 0; i < 3; i++) title_global<float>(0x00972BCC + i * 4) = 0.0f - at<float>(right.addr(), i * 4);
     return Call(0x002843E0, {});  // CG_CalcFov
+}
+
+// Quake III's CG_OffsetThirdPersonView, as this game has it: the eye raised by the view height, a focus point 512
+// ahead (pitch at most 45; a dead player looks along the stat at 0x00972654), the view pulled back by
+// cg_thirdPersonRange at cg_thirdPersonAngle and traced against the world (a 0x98ee80..0x98ee70 box; on a hit traced
+// again, a little higher), the pitch made to look at the focus point (the game's inlined atan2) and the yaw turned
+void CG_OffsetThirdPersonView() {
+    uint32_t init = title_global<uint32_t>(0x0098EE90);
+    if (!(init & 1)) {
+        init |= 1;
+        for (uint32_t i = 0; i < 4; i++) title_global<float>(0x0098EE80 + i * 4) = g(0x0083F184);
+        title_global<uint32_t>(0x0098EE90) = init;
+    }
+    if (!(init & 2)) {
+        init |= 2;
+        for (uint32_t i = 0; i < 4; i++) title_global<float>(0x0098EE70 + i * 4) = g(0x0083100C);
+        title_global<uint32_t>(0x0098EE90) = init;
+    }
+    title_global<float>(0x00972BB8) = g(0x00972BB8) + g(0x009725FC);
+    const float pitch = g(0x00972BF0);
+    float focus_pitch = pitch;
+    float yaw = g(0x00972BF4);
+    if (title_global<int32_t>(0x00972574) >= 4) {
+        yaw = float(title_global<int32_t>(0x00972654));
+        title_global<float>(0x00972BF4) = yaw;
+    }
+    if (pitch > g(0x0083EF1C)) focus_pitch = g(0x0083EF1C);
+    GuestArray<float, 4> sc({});  // sin, cos of the yaw, then of the focus pitch
+    const uint32_t a = sc.addr();
+    CallRegs(kSinCos, {{&X86Context::eax, a}, {&X86Context::ecx, a + 4}}, {Bits(yaw * g(0x0083EDD8))});
+    CallRegs(kSinCos, {{&X86Context::eax, a + 8}, {&X86Context::ecx, a + 12}},
+             {Bits(focus_pitch * g(0x0083EDD8))});
+    const float sy = at<float>(a, 0), cy = at<float>(a, 4), sp = at<float>(a, 8), cp = at<float>(a, 12);
+    title_global<float>(0x00972BF0) = float(X87(double(g(0x00972BF0)) * title_global<double>(0x0083ECB0)));
+    const float distance = g(0x0083EBF4);
+    const float forward[3] = {cp * cy, cp * sy, 0.0f - sp};
+    float focus[3];
+    for (uint32_t i = 0; i < 3; i++) {
+        const float f = forward[i] * distance;
+        focus[i] = f + g(0x00972BB0 + i * 4);
+    }
+    float view[3] = {g(0x00972BB0), g(0x00972BB4), g(0x00972BB8) + g(0x0083ED78)};
+    GuestArray<float, 9> vectors({});  // forward, right, up of the halved angles
+    const uint32_t v = vectors.addr();
+    CallRegs(kAngleVectors, {{&X86Context::edi, v + 12}, {&X86Context::esi, v + 24}}, {0x00972BF0, v});
+    const float angle = g(0x0094C8C0) / g(0x0083EB60) * g(0x0083ED00);
+    CallRegs(kSinCos, {{&X86Context::eax, a}, {&X86Context::ecx, a + 4}}, {Bits(angle)});
+    const float range = g(0x0094ADF0);
+    const float forward_scale = range * at<float>(a, 4);
+    const float side_scale = range * at<float>(a, 0);
+    const float back = 0.0f - forward_scale;
+    const float side = 0.0f - side_scale;
+    for (uint32_t i = 0; i < 3; i++) {
+        const float f = back * at<float>(v, i * 4);
+        const float moved = f + view[i];
+        const float s = side * at<float>(v, 12 + i * 4);
+        view[i] = s + moved;
+    }
+    // the view pulled back no further than the world allows (CG_TracePoint: mask 0x11 in eax, the end in ecx)
+    GuestArray<float, 3> end({view[0], view[1], view[2]});
+    GuestArray<float, 16> trace({});
+    const auto trace_to_end = [&] {
+        CallRegs(0x00286D00, {{&X86Context::eax, 0x11}, {&X86Context::ecx, end.addr()}},
+                 {trace.addr(), 0x00972BB0, 0x0098EE80, 0x0098EE70, title_global<uint32_t>(0x009725CC)});
+    };
+    trace_to_end();
+    if (!(title_global<double>(0x0083EB10) == double(at<float>(trace.addr(), 0x20)))) {
+        at<float>(end.addr(), 0) = at<float>(trace.addr(), 0);
+        at<float>(end.addr(), 4) = at<float>(trace.addr(), 4);
+        const float up = (g(0x0083EB20) - at<float>(trace.addr(), 0x20)) * g(0x0083EEAC);
+        at<float>(end.addr(), 8) = up + at<float>(trace.addr(), 8);
+        trace_to_end();
+        for (uint32_t i = 0; i < 3; i++) view[i] = at<float>(trace.addr(), i * 4);
+    }
+    const float d0 = float(X87(double(focus[0]) - double(view[0])));
+    for (uint32_t i = 0; i < 3; i++) title_global<float>(0x00972BB0 + i * 4) = view[i];
+    const float d2 = focus[2] - view[2];
+    const float d1 = float(X87(double(focus[1]) - double(view[1])));
+    const double d11 = X87(double(d1) * double(d1));
+    const double d00 = X87(double(d0) * double(d0));
+    float length = float(CrtSqrtX87(X87(d11 + d00)));
+    if (g(0x0083EB20) > length) length = g(0x0083EB20);
+    title_global<float>(0x00972BF0) = Atan2Crt(d2, length) * g(0x0083F0E0);
+    title_global<float>(0x00972BF4) = g(0x00972BF4) - g(0x0094C8C0);
 }
 
 }  // namespace decomp
@@ -1719,6 +1896,11 @@ DECOMP_FUNC(0027B860) {
     decomp::ReturnCdecl(ctx);
 }
 
+DECOMP_FUNC(0027C5C0) {
+    decomp::CG_UpdateShellShockSound(ctx.ebx, int32_t(decomp::Arg(ctx, 0)), int32_t(decomp::Arg(ctx, 1)));
+    decomp::ReturnCdecl(ctx);
+}
+
 // the distance on the stack (its slot gets the length found)
 DECOMP_FUNC(002803D0) {
     decomp::CG_OffsetViewForward(ctx.esp + 4);
@@ -1755,5 +1937,10 @@ DECOMP_FUNC(0027AFD0) {
 // the answer in eax
 DECOMP_FUNC(002880A0) {
     ctx.eax = decomp::CG_CalcViewValues();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002873E0) {
+    decomp::CG_OffsetThirdPersonView();
     decomp::ReturnCdecl(ctx);
 }
