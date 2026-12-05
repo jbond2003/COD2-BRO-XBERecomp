@@ -2620,6 +2620,168 @@ uint32_t NAL_PackedEntropyFloat_DecodeChannelBlock(uint32_t esp, uint32_t n, uin
     return count != 0 ? at<uint32_t>(stream, 0) : length;
 }
 
+// the byte channel blends (stdcall: count, dst, a, b, t or &weights; `esp` the entry esp): count bytes a * (1 - t)
+// + b * t (x87, the byte loaded through the count's or dst's argument slot), plus 0.5 when rounded, to int by _ftol
+// (at the game's esp, `pushes` below the entry) into dst. The weighted ones take t from the weights' cursor (on by 4
+// per byte) and count down in the count's slot. The plain ones keep 1 - t (SSE) in xmm0 and a local. eax as the game
+// leaves it
+uint32_t NAL_Byte_Blend(uint32_t esp, uint32_t eax, bool weighted, bool round) {
+    auto& x = t_ctx->xmm;
+    const int32_t count = int32_t(at<uint32_t>(esp, 4));
+    const uint32_t dst = at<uint32_t>(esp, 8), a = at<uint32_t>(esp, 0x0C), b = at<uint32_t>(esp, 0x10);
+    float omt = 0.0f;
+    if (!weighted) {
+        x[0].f[0] = g(0x0083EB20);
+        x[0].u[1] = x[0].u[2] = x[0].u[3] = 0;
+        omt = x[0].f[0] - at<float>(esp, 0x14);
+        x[0].f[0] = omt;
+        at<float>(esp - 4, 0) = omt;
+    }
+    if (count <= 0) return weighted ? uint32_t(count) : eax;
+    const uint32_t slot = weighted ? 8 : 4;
+    const uint32_t ftol_esp = esp - (weighted ? 0x10 : 0x14);
+    for (int32_t i = 0; i < count; i++) {
+        const uint32_t av = at<uint8_t>(a + uint32_t(i), 0), bv = at<uint8_t>(b + uint32_t(i), 0);
+        double s;
+        if (weighted) {
+            const uint32_t w = at<uint32_t>(esp, 0x14);
+            const uint32_t p = at<uint32_t>(w, 0);
+            const double t = double(at<float>(p, 0));
+            if (round) at<uint32_t>(w, 0) = p + 4;
+            at<uint32_t>(esp, slot) = av;
+            at<uint32_t>(esp, slot) = bv;
+            const double omw = X87(double(g(0x0083EB20)) - t);
+            const double pa = X87(double(av) * omw);
+            const double pb = X87(double(bv) * t);
+            s = X87(pa + pb);
+        } else {
+            at<uint32_t>(esp, slot) = av;
+            const double pa = X87(double(av) * double(omt));
+            at<uint32_t>(esp, slot) = bv;
+            const double pb = X87(double(bv) * double(at<float>(esp, 0x14)));
+            s = X87(pa + pb);
+        }
+        if (round) s = X87(s + double(g(0x0083EB24)));
+        x87_push(*t_ctx, s);
+        const uint32_t saved = t_ctx->esp;
+        t_ctx->esp = ftol_esp;
+        eax = Call(0x001F0BF4, {});  // _ftol
+        t_ctx->esp = saved;
+        at<uint8_t>(dst + uint32_t(i), 0) = uint8_t(eax);
+        if (weighted) {
+            if (!round) {
+                const uint32_t w = at<uint32_t>(esp, 0x14);
+                at<uint32_t>(w, 0) += 4;
+            }
+            eax = uint32_t(count - i - 1);
+            at<uint32_t>(esp, 4) = eax;
+        }
+    }
+    return eax;
+}
+
+// the byte channel's nearest blend (stdcall: count, dst, a, b, t): a for t < 0.5, else b (imul by 0 and 1, the sum
+// truncated to a byte); t's slot counts down. xmm0 0.5; eax as the game leaves it
+uint32_t NAL_Byte_BlendNearest(uint32_t esp) {
+    auto& x = t_ctx->xmm;
+    x[0].f[0] = g(0x0083EB24);
+    x[0].u[1] = x[0].u[2] = x[0].u[3] = 0;
+    const uint8_t pick_b = x[0].f[0] > at<float>(esp, 0x14) ? 0 : 1;
+    const uint8_t pick_a = uint8_t(1 - pick_b);
+    const int32_t count = int32_t(at<uint32_t>(esp, 4));
+    if (count <= 0) return uint32_t(count);
+    const uint32_t dst = at<uint32_t>(esp, 8), a = at<uint32_t>(esp, 0x0C), b = at<uint32_t>(esp, 0x10);
+    for (int32_t i = 0; i < count; i++) {
+        const uint8_t va = uint8_t(int8_t(at<uint8_t>(a + uint32_t(i), 0)) * int8_t(pick_a));
+        const uint8_t vb = uint8_t(int8_t(at<uint8_t>(b + uint32_t(i), 0)) * int8_t(pick_b));
+        at<uint8_t>(dst + uint32_t(i), 0) = uint8_t(va + vb);
+        at<uint32_t>(esp, 0x14) = uint32_t(count - i - 1);
+    }
+    return 0;
+}
+
+// NAL_Float1_Blend / NAL_Float1_BlendWeighted (stdcall: count, dst, a, b, t or &weights; `esp` the entry esp): count
+// floats a * (1 - t) + b * t (SSE) into dst, t from the weights' cursor (on by 4 per float) for the weighted one.
+// From four on the game unrolls by four, its loop state in the argument slots. xmm0 1 - t (weighted: 1), xmm1 t
+// (weighted: the last sum), then the last sum and term in xmm2 and xmm3 as the game leaves them. eax as the game
+// leaves it
+uint32_t NAL_Float1_Blend(uint32_t esp, bool weighted) {
+    auto& x = t_ctx->xmm;
+    auto set = [&](int r, float v) {
+        x[r].f[0] = v;
+        x[r].u[1] = x[r].u[2] = x[r].u[3] = 0;
+    };
+    const int32_t count = int32_t(at<uint32_t>(esp, 4));
+    const uint32_t dst = at<uint32_t>(esp, 8), a = at<uint32_t>(esp, 0x0C), b = at<uint32_t>(esp, 0x10);
+    const uint32_t weights = at<uint32_t>(esp, 0x14);
+    float t = 0.0f, omt = 0.0f;
+    set(0, g(0x0083EB20));
+    if (!weighted) {
+        t = at<float>(esp, 0x14);
+        set(1, t);
+        omt = x[0].f[0] - t;
+        set(0, omt);
+    }
+    uint32_t passes = 0;
+    if (count >= 4) {
+        passes = ((uint32_t(count) - 4) >> 2) + 1;
+        if (weighted) {
+            at<uint32_t>(esp, 0x14) = dst - b;
+            at<uint32_t>(esp, 0x0C) = a - dst;
+            at<uint32_t>(esp, 0x10) = a - b;
+        } else {
+            at<uint32_t>(esp, 0x10) = a - dst;
+        }
+        at<uint32_t>(esp, 8) = passes * 4;
+    }
+    for (int32_t i = 0; i < count; i++) {
+        const uint32_t o = uint32_t(i) * 4;
+        const bool first = uint32_t(i) >= passes * 4 || (i & 3) == 0;
+        float sum;
+        if (weighted) {
+            const uint32_t p = at<uint32_t>(weights, 0);
+            const float wb = at<float>(p, 0) * at<float>(b + o, 0);
+            const float omw = x[0].f[0] - at<float>(p, 0);
+            const float wa = omw * at<float>(a + o, 0);
+            sum = wa + wb;
+            at<float>(dst + o, 0) = sum;
+            at<uint32_t>(weights, 0) += 4;
+            set(1, sum);
+            set(2, wb);
+        } else {
+            const float bt = at<float>(b + o, 0) * t;
+            const float at_ = omt * at<float>(a + o, 0);
+            sum = bt + at_;
+            at<float>(dst + o, 0) = sum;
+            set(2, sum);
+            set(3, first ? at_ : bt);
+        }
+    }
+    if (weighted) return weights;
+    return b + uint32_t(count > 0 ? count : 0) * 4;
+}
+
+// the byte channel's weighted nearest blend (stdcall: count, dst, a, b, &weights): per byte a for a weight < 0.5,
+// else b, the weights' cursor on by 4. xmm0 0.5, xmm1 the last weight; eax dst's end
+uint32_t NAL_Byte_BlendNearestWeighted(uint32_t esp) {
+    auto& x = t_ctx->xmm;
+    x[0].f[0] = g(0x0083EB24);
+    x[0].u[1] = x[0].u[2] = x[0].u[3] = 0;
+    const int32_t count = int32_t(at<uint32_t>(esp, 4));
+    const uint32_t dst = at<uint32_t>(esp, 8), a = at<uint32_t>(esp, 0x0C), b = at<uint32_t>(esp, 0x10);
+    const uint32_t weights = at<uint32_t>(esp, 0x14);
+    if (count >= 4) at<uint32_t>(esp, 8) = (((uint32_t(count) - 4) >> 2) + 1) * 4;
+    for (int32_t i = 0; i < count; i++) {
+        const uint32_t p = at<uint32_t>(weights, 0);
+        x[1].f[0] = at<float>(p, 0);
+        x[1].u[1] = x[1].u[2] = x[1].u[3] = 0;
+        at<uint32_t>(weights, 0) = p + 4;
+        const uint8_t v = x[0].f[0] > x[1].f[0] ? at<uint8_t>(a + uint32_t(i), 0) : at<uint8_t>(b + uint32_t(i), 0);
+        at<uint8_t>(dst + uint32_t(i), 0) = v;
+    }
+    return dst + uint32_t(count > 0 ? count : 0);
+}
+
 }  // namespace decomp
 
 // Byte3_ToQuat (in in ecx, out popped by the callee): the game's frame aligned to 16 below the saved ebp, 0x20 down
@@ -2923,4 +3085,51 @@ DECOMP_FUNC(00080590) {
 DECOMP_FUNC(00081290) {
     ctx.eax = decomp::NAL_PackedEntropyFloat_DecodeChannelBlock(ctx.esp, 4, 2);
     decomp::ReturnCdecl(ctx);
+}
+
+// the byte channel blends (stdcall: count, dst, a, b, t or &weights)
+DECOMP_FUNC(0008B500) {  // a * (1 - t) + b * t
+    ctx.eax = decomp::NAL_Byte_Blend(ctx.esp, ctx.eax, false, false);
+    ctx.esp += 4 + 0x14;
+}
+DECOMP_FUNC(0008B570) {  // weighted
+    ctx.eax = decomp::NAL_Byte_Blend(ctx.esp, ctx.eax, true, false);
+    ctx.esp += 4 + 0x14;
+}
+DECOMP_FUNC(0008B740) {  // rounded
+    ctx.eax = decomp::NAL_Byte_Blend(ctx.esp, ctx.eax, false, true);
+    ctx.esp += 4 + 0x14;
+}
+DECOMP_FUNC(0008B7B0) {  // weighted, rounded
+    ctx.eax = decomp::NAL_Byte_Blend(ctx.esp, ctx.eax, true, true);
+    ctx.esp += 4 + 0x14;
+}
+DECOMP_FUNC(0008B5E0) {  // nearest
+    ctx.eax = decomp::NAL_Byte_BlendNearest(ctx.esp);
+    ctx.esp += 4 + 0x14;
+}
+
+// NAL_AnimTrack_Sample (0x881c0, track in ecx) with flags 0 (stdcall: time, previous, dst, src, min level)
+DECOMP_FUNC(0008B4A0) {
+    ctx.eax = decomp::Call(0x000881C0, {decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3),
+                                        decomp::Arg(ctx, 4), 0});
+    ctx.esp += 4 + 0x14;
+}
+
+// NAL_Float1_Blend (stdcall: count, dst, a, b, t)
+DECOMP_FUNC(0008B830) {
+    ctx.eax = decomp::NAL_Float1_Blend(ctx.esp, false);
+    ctx.esp += 4 + 0x14;
+}
+
+// NAL_Float1_BlendWeighted (stdcall: count, dst, a, b, &weights)
+DECOMP_FUNC(0008B950) {
+    ctx.eax = decomp::NAL_Float1_Blend(ctx.esp, true);
+    ctx.esp += 4 + 0x14;
+}
+
+// the byte channel's weighted nearest blend (stdcall: count, dst, a, b, &weights)
+DECOMP_FUNC(0008B650) {
+    ctx.eax = decomp::NAL_Byte_BlendNearestWeighted(ctx.esp);
+    ctx.esp += 4 + 0x14;
 }

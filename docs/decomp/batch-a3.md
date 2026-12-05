@@ -27,3 +27,12 @@
 | NAL_QuatReader_DecodeFloatFrames | 0x84970 | nal_entropy.cpp | fork test (600) |
 | NAL_QuatReader_DecodeFrames | 0x86280 | nal_entropy.cpp | play check (10), fork test (600) |
 | NAL_QuatReader_DecodeByteFrames | 0x85BA0 | nal_entropy.cpp | fork test (600) |
+| Byte channel blend | 0x8B500 | nal_codec.cpp | fork test (300) |
+| Byte channel blend, weighted | 0x8B570 | nal_codec.cpp | fork test (300) |
+| Byte channel blend, rounded | 0x8B740 | nal_codec.cpp | fork test (300) |
+| Byte channel blend, weighted and rounded | 0x8B7B0 | nal_codec.cpp | fork test (300) |
+| Byte channel blend, nearest | 0x8B5E0 | nal_codec.cpp | fork test (300) |
+| Byte channel blend, weighted nearest | 0x8B650 | nal_codec.cpp | fork test (300) |
+| NAL_Float1_Blend | 0x8B830 | nal_codec.cpp | fork test (300) |
+| NAL_Float1_BlendWeighted | 0x8B950 | nal_codec.cpp | fork test (300) |
+| NAL_AnimTrack_Sample with flags 0 | 0x8B4A0 | nal_codec.cpp | play check (10) |
