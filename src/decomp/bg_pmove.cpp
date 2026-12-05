@@ -2784,6 +2784,235 @@ void PM_Footsteps() {
     if (fmove == 0 && smove == 0) return;
     step_event(old, at<uint32_t>(at<uint32_t>(pm, 0), 0x28), step);
 }
+
+// the free fly (Q3 PM_NoclipMove): the view height and its target from 0x009341c4; friction (stopping below
+// 0x0083eb20, control at least 0x0083eb90, by 0x0083ef90); the wish velocity from the command's three moves along
+// pml's forward and right (unflattened), its speed by PM_CmdScale (0x002b62f0); accelerated (by 0x0083eef8, on the
+// ground divided by ps +0x478); the origin moved by the velocity over the frame
+void PM_NoclipMove() {
+    const uint32_t pm = Pm();
+    at<uint32_t>(at<uint32_t>(pm, 0), 0xA8) = title_global<uint32_t>(0x009341C4);
+    at<uint32_t>(at<uint32_t>(pm, 0), 0x428) = title_global<uint32_t>(0x009341C4);
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    {
+        float sq = at<float>(ps, 0x10) * at<float>(ps, 0x10);
+        const float yy = at<float>(ps, 0x14) * at<float>(ps, 0x14);
+        sq = sq + yy;
+        const float zz = at<float>(ps, 0x18) * at<float>(ps, 0x18);
+        sq = sq + zz;
+        const float speed = CrtSqrt(sq);
+        if (g(0x0083EB20) > speed) {
+            at<float>(ps, 0x10) = 0.0f;
+            at<float>(at<uint32_t>(pm, 0), 0x14) = 0.0f;
+            at<float>(at<uint32_t>(pm, 0), 0x18) = 0.0f;
+        } else {
+            float control = g(0x0083EB90);
+            if (!(control > speed)) control = speed;
+            float drop = title_global<float>(0x0095FFA4) * control;
+            drop = drop * g(0x0083EF90);
+            drop = drop + 0.0f;
+            float now = speed - drop;
+            if (0.0f > now) now = 0.0f;
+            now = now / speed;
+            at<float>(ps, 0x10) = at<float>(ps, 0x10) * now;
+            uint32_t p = at<uint32_t>(pm, 0);
+            at<float>(p, 0x14) = at<float>(p, 0x14) * now;
+            p = at<uint32_t>(pm, 0);
+            at<float>(p, 0x18) = at<float>(p, 0x18) * now;
+        }
+    }
+    CallReg(&X86Context::eax, pm + 4, 0x002B62F0, {});
+    const float scale = t_ctx->xmm[0].f[0];
+    const float f = float(at<int8_t>(pm, 0x18));
+    const float r = float(at<int8_t>(pm, 0x19));
+    const float u = float(at<int8_t>(pm, 0x1A));
+    const float ax = title_global<float>(0x0095FF80) * f;
+    float wx = title_global<float>(0x0095FF8C) * r;
+    wx = wx + ax;
+    const float ay = title_global<float>(0x0095FF84) * f;
+    float wy = title_global<float>(0x0095FF90) * r;
+    wy = wy + ay;
+    float wz = title_global<float>(0x0095FF94) * r;
+    const float az = title_global<float>(0x0095FF88) * f;
+    wz = wz + az;
+    wz = u + wz;
+    float sq = wy * wy;
+    const float xx = wx * wx;
+    sq = sq + xx;
+    const float zz = wz * wz;
+    sq = sq + zz;
+    const float len = CrtSqrt(sq);
+    float dx = wx, dy = wy, dz = wz;
+    if (!(len == g(0x0083EAFC))) {
+        const float inv = g(0x0083EB20) / len;
+        dx = inv * wx;
+        dy = inv * wy;
+        dz = inv * wz;
+    }
+    float wish = len * scale;
+    uint32_t p = at<uint32_t>(pm, 0);
+    const float cy = at<float>(p, 0x14) * dy;
+    float cur = at<float>(p, 0x18) * dz;
+    cur = cur + cy;
+    const float cx = at<float>(p, 0x10) * dx;
+    cur = cur + cx;
+    const float add = wish - cur;
+    if (!(0.0f >= add)) {
+        if (g(0x0083EB90) > wish) wish = g(0x0083EB90);
+        float accel = title_global<float>(0x0095FFA4) * wish;
+        accel = accel * g(0x0083EEF8);
+        if (accel > add) accel = add;
+        if (at<uint32_t>(p, 0x60)) {
+            float k = g(0x0083EB20) / at<float>(p, 0x478);
+            k = k * accel;
+            accel = k;
+        }
+        if (accel > add) accel = add;
+        const float mx = accel * dx;
+        at<float>(p, 0x10) = mx + at<float>(p, 0x10);
+        p = at<uint32_t>(pm, 0);
+        const float my = accel * dy;
+        at<float>(p, 0x14) = my + at<float>(p, 0x14);
+        p = at<uint32_t>(pm, 0);
+        const float mz = accel * dz;
+        at<float>(p, 0x18) = mz + at<float>(p, 0x18);
+    }
+    const float frametime = title_global<float>(0x0095FFA4);
+    for (int i = 0; i < 3; i++) {
+        p = at<uint32_t>(pm, 0);
+        const float step = at<float>(p, 0x10 + i * 4) * frametime;
+        at<float>(p, i * 4) = step + at<float>(p, i * 4);
+    }
+}
+
+// the friction of a free fly: speed slowed by frametime * control (at least 0x0083eb90) * 0x0083ef90
+static void FlyFriction(uint32_t pm, float speed, float control) {
+    float drop = title_global<float>(0x0095FFA4) * control;
+    drop = drop * g(0x0083EF90);
+    drop = drop + 0.0f;
+    float now = speed - drop;
+    if (0.0f > now) now = 0.0f;
+    now = now / speed;
+    for (int i = 0; i < 3; i++) {
+        const uint32_t p = at<uint32_t>(pm, 0);
+        at<float>(p, 0x10 + i * 4) = at<float>(p, 0x10 + i * 4) * now;
+    }
+}
+
+// the flying move (0x002c8110, beside PM_NoclipMove): the view height from 0x009341c4; the jump and crouch
+// buttons (pm +0x9 0x10 up, 0x20 down) add +-127 (as bytes) to the up move; still in the plane the velocity is the up
+// move alone, slowed as from a speed of 0x0083ed88; else friction as for noclip; the wish velocity from the right
+// (0x0095ff8c) and its turn to forward in the plane, the up move by 0x0083eba8; accelerated by 0x0083eef8 (on the
+// ground divided by ps +0x478); the origin moved by the velocity over the frame
+void PM_FlyMove() {
+    const uint32_t pm = Pm();
+    at<uint32_t>(at<uint32_t>(pm, 0), 0xA8) = title_global<uint32_t>(0x009341C4);
+    at<uint32_t>(at<uint32_t>(pm, 0), 0x428) = title_global<uint32_t>(0x009341C4);
+    const uint8_t buttons = at<uint8_t>(pm, 0x09);
+    const uint8_t dir = uint8_t((buttons & 0x10) - (buttons & 0x20));
+    const uint8_t push = uint8_t(int16_t(int8_t(dir)) * 0x7F);
+    const uint8_t up = uint8_t(at<uint8_t>(pm, 0x1A) + push);
+    at<uint8_t>(pm, 0x1A) = up;
+    if (at<uint8_t>(pm, 0x18) == 0 && at<uint8_t>(pm, 0x19) == 0) {
+        if (float(int8_t(up)) == 0.0f) {
+            for (int i = 0; i < 3; i++) at<float>(at<uint32_t>(pm, 0), 0x10 + i * 4) = 0.0f;
+        } else {
+            const float speed = g(0x0083ED88);
+            at<float>(at<uint32_t>(pm, 0), 0x14) = 0.0f;
+            at<float>(at<uint32_t>(pm, 0), 0x10) = 0.0f;
+            at<float>(at<uint32_t>(pm, 0), 0x18) = float(at<int8_t>(pm, 0x1A));
+            FlyFriction(pm, speed, speed);
+        }
+    } else {
+        const uint32_t ps = at<uint32_t>(pm, 0);
+        float sq = at<float>(ps, 0x10) * at<float>(ps, 0x10);
+        const float yy = at<float>(ps, 0x14) * at<float>(ps, 0x14);
+        sq = sq + yy;
+        const float zz = at<float>(ps, 0x18) * at<float>(ps, 0x18);
+        sq = sq + zz;
+        const float speed = CrtSqrt(sq);
+        if (g(0x0083EB20) > speed) {
+            for (int i = 0; i < 3; i++) at<float>(at<uint32_t>(pm, 0), 0x10 + i * 4) = 0.0f;
+        } else {
+            float control = g(0x0083EB90);
+            if (!(control > speed)) control = speed;
+            FlyFriction(pm, speed, control);
+        }
+    }
+    CallReg(&X86Context::eax, pm + 4, 0x002B62F0, {});
+    const float scale = t_ctx->xmm[0].f[0];
+    const float r = float(at<int8_t>(pm, 0x19));
+    const float f = float(at<int8_t>(pm, 0x18));
+    const int32_t u = at<int8_t>(pm, 0x1A);
+    const float rx = title_global<float>(0x0095FF8C);
+    const float ry = title_global<float>(0x0095FF90);
+    const float rz = title_global<float>(0x0095FF94);
+    const float a = rz * 0.0f;
+    float ty = a - ry;
+    float tx = rx - a;
+    const float b = ry * 0.0f;
+    ty = ty * f;
+    const float c = rx * 0.0f;
+    float tz = b - c;
+    tz = tz * f;
+    float wx = rx * r;
+    wx = wx + ty;
+    const float zr = rz * r;
+    tz = tz + zr;
+    tx = tx * f;
+    float wz = float(u) * g(0x0083EBA8);
+    wz = wz + tz;
+    const float yr = ry * r;
+    const float wy = tx + yr;
+    float sq = wy * wy;
+    const float xx = wx * wx;
+    sq = sq + xx;
+    const float zz = wz * wz;
+    sq = sq + zz;
+    const float len = CrtSqrt(sq);
+    float dx = wx, dy = wy, dz = wz;
+    if (!(len == g(0x0083EAFC))) {
+        const float inv = g(0x0083EB20) / len;
+        dx = inv * wx;
+        dy = inv * wy;
+        dz = inv * wz;
+    }
+    const float wish = len * scale;
+    uint32_t p = at<uint32_t>(pm, 0);
+    const float cy = at<float>(p, 0x14) * dy;
+    float cur = at<float>(p, 0x18) * dz;
+    cur = cur + cy;
+    const float cx = at<float>(p, 0x10) * dx;
+    cur = cur + cx;
+    const float add = wish - cur;
+    if (!(0.0f >= add)) {
+        float accel = g(0x0083EB90);
+        if (!(accel > wish)) accel = wish;
+        accel = accel * title_global<float>(0x0095FFA4);
+        accel = accel * g(0x0083EEF8);
+        if (accel > add) accel = add;
+        if (at<uint32_t>(p, 0x60)) {
+            float k = g(0x0083EB20) / at<float>(p, 0x478);
+            k = k * accel;
+            accel = k;
+        }
+        if (accel > add) accel = add;
+        const float mx = accel * dx;
+        at<float>(p, 0x10) = mx + at<float>(p, 0x10);
+        p = at<uint32_t>(pm, 0);
+        const float my = accel * dy;
+        at<float>(p, 0x14) = my + at<float>(p, 0x14);
+        p = at<uint32_t>(pm, 0);
+        const float mz = accel * dz;
+        at<float>(p, 0x18) = mz + at<float>(p, 0x18);
+    }
+    const float frametime = title_global<float>(0x0095FFA4);
+    for (int i = 0; i < 3; i++) {
+        p = at<uint32_t>(pm, 0);
+        const float step = at<float>(p, 0x10 + i * 4) * frametime;
+        at<float>(p, i * 4) = step + at<float>(p, i * 4);
+    }
+}
 }  // namespace decomp
 
 // the player state in ecx, the height in eax, fast on the stack
@@ -3138,6 +3367,16 @@ DECOMP_FUNC(002ED650) {
 
 DECOMP_FUNC(002ECC80) {
     decomp::PM_Footsteps();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002C84E0) {
+    decomp::PM_NoclipMove();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002C8110) {
+    decomp::PM_FlyMove();
     decomp::ReturnCdecl(ctx);
 }
 
