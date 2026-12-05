@@ -1133,6 +1133,105 @@ void BodySink(uint32_t ent) {
     c.xmm[0].f[0] = z;
 }
 
+// G_FreeFieldStrings: each string field (type 0x10) of a field table ({offset, type} pairs, ending at type 0) of the
+// structure at base released (ScriptStringRep_Release 0x0011d5b0, the string in ecx) and cleared. eax ends 0, ecx
+// and edx as the game leaves them
+void G_FreeFieldStrings(uint32_t fields, uint32_t base) {
+    X86Context& c = *t_ctx;
+    for (uint32_t f = fields; at<uint32_t>(f, 4) != 0; f += 8) {
+        if (at<uint32_t>(f, 4) != 0x10) continue;
+        const uint32_t slot = at<uint32_t>(f, 0) + base;
+        c.ecx = at<uint32_t>(slot, 0);
+        if (c.ecx == 0) continue;
+        kernel::CallGuest(c, 0x0011D5B0, {});  // the string in ecx; ecx and edx as it leaves them
+        at<uint32_t>(slot, 0) = 0;
+    }
+}
+
+// Com_HashKeyNoCase: a name's hash, lower case: each character (A-Z made a-z, signed) xored into the hash rotated left
+// by 5; 0 for no name. ecx's low byte and edx as the game leaves them (the last character read, the name's end)
+uint32_t Com_HashKeyNoCase(uint32_t name) {
+    X86Context& c = *t_ctx;
+    if (name == 0) return 0;
+    uint32_t hash = 0;
+    int8_t ch = at<int8_t>(name, 0);
+    c.ecx = (c.ecx & ~0xFFu) | uint8_t(ch);
+    if (ch == 0) return 0;
+    for (;;) {
+        if (ch >= 0x41 && ch <= 0x5A) ch = int8_t(ch + 0x20);
+        hash = ((hash << 5) | (hash >> 27)) ^ uint32_t(int32_t(ch));
+        ch = at<int8_t>(name, 1);
+        name++;
+        if (ch == 0) break;
+    }
+    c.ecx = c.ecx & ~0xFFu;
+    c.edx = name;
+    return hash;
+}
+
+constexpr uint32_t kSpawnVarCharCount = 0x00985624;  // level.numSpawnVarChars, then the characters (0x800)
+constexpr uint32_t kSpawnVarChars = 0x00985628;
+
+// G_AddSpawnVarToken: a spawn var's text copied after the others in level.spawnVarChars (G_Error 0x00248af0 when it
+// does not fit); its copy is returned, ecx the old count and edx the new one
+uint32_t G_AddSpawnVarToken(uint32_t text) {
+    X86Context& c = *t_ctx;
+    const uint32_t length = uint32_t(std::strlen(static_cast<const char*>(kernel::HostPtr(text))));
+    if (int32_t(title_global<uint32_t>(kSpawnVarCharCount) + length + 1) > 0x800) Call(0x00248AF0, {0x00839D74});
+    const uint32_t copy = title_global<uint32_t>(kSpawnVarCharCount) + kSpawnVarChars;
+    for (uint32_t i = 0; i <= length; i++) at<uint8_t>(copy, i) = at<uint8_t>(text, i);
+    c.ecx = title_global<uint32_t>(kSpawnVarCharCount);
+    c.edx = c.ecx + length + 1;
+    title_global<uint32_t>(kSpawnVarCharCount) = c.edx;
+    return copy;
+}
+
+// Q_strncpySubLen: up to count characters of src from start copied into dest (stopping at src's end, and at max - 1
+// characters from the start of src), dest ended with 0 and the copied count written to *length; nothing at all when
+// start is not below max. Returns length (start when nothing was done); ecx as the game leaves it
+uint32_t Q_strncpySubLen(uint32_t dest, uint32_t length, uint32_t src, int32_t start, int32_t count, int32_t max) {
+    X86Context& c = *t_ctx;
+    c.edx = uint32_t(max);
+    if (start >= max) return uint32_t(start);
+    c.ecx = uint32_t(count) + uint32_t(start);
+    int32_t end = max - 1;
+    if (end >= int32_t(c.ecx)) end = int32_t(c.ecx);
+    uint32_t copied = 0;
+    for (int32_t i = start; i < end; i++) {
+        const uint8_t ch = at<uint8_t>(src, uint32_t(i));
+        c.ecx = (c.ecx & ~0xFFu) | ch;
+        if (ch == 0) break;
+        at<uint8_t>(dest, uint32_t(i - start)) = ch;
+        copied++;
+    }
+    c.edx = copied;
+    at<uint32_t>(length, 0) = copied;
+    at<uint8_t>(dest, copied) = 0;
+    return length;
+}
+
+constexpr uint32_t kVaBuffer = 0x0092F148;   // va's format buffer (0x400)
+constexpr uint32_t kVaStrings = 0x00927F60;  // the ring its results are kept in (0x400), the next place at 0x0098ad2c
+constexpr uint32_t kVaNext = 0x0098AD2C;
+
+// va: the format with the arguments (args: their address on the stack) printed (_vsnprintf 0x001efce2) into a buffer,
+// an error (Com_Error 0x002938f0) when it does not fit, then copied into the next place of a ring of 0x400 characters
+// (from its start when it would not fit before 0x3ff) and returned; ecx 0, edx the copy
+uint32_t va(uint32_t format, uint32_t args) {
+    X86Context& c = *t_ctx;
+    const int32_t length = int32_t(Call(0x001EFCE2, {kVaBuffer, 0x400, format, args}));
+    title_global<uint8_t>(kVaBuffer + 0x3FF) = 0;
+    if (length < 0 || length >= 0x400) Call(0x002938F0, {1, 0x00833830});
+    uint32_t next = title_global<uint32_t>(kVaNext);
+    if (int32_t(next + uint32_t(length)) >= 0x3FF) next = 0;
+    const uint32_t copy = kVaStrings + next;
+    for (uint32_t i = 0; i <= uint32_t(length); i++) at<uint8_t>(copy, i) = at<uint8_t>(kVaBuffer, i);
+    title_global<uint32_t>(kVaNext) = next + uint32_t(length) + 1;
+    c.ecx = 0;
+    c.edx = copy;
+    return copy;
+}
+
 }  // namespace decomp
 
 // the handle's address in eax; the entity in eax
@@ -1547,5 +1646,38 @@ DECOMP_FUNC(0024CF70) {
 // the entity on the stack
 DECOMP_FUNC(0024D4D0) {
     decomp::BodySink(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the field table in eax, the structure in ebx
+DECOMP_FUNC(0024C5A0) {
+    decomp::G_FreeFieldStrings(ctx.eax, ctx.ebx);
+    ctx.eax = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name in edx
+DECOMP_FUNC(00292FE0) {
+    ctx.eax = decomp::Com_HashKeyNoCase(ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the text in eax
+DECOMP_FUNC(00249C00) {
+    ctx.eax = decomp::G_AddSpawnVarToken(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// dest, the length's address, src, start, count and max on the stack
+DECOMP_FUNC(000443E0) {
+    using decomp::Arg;
+    ctx.eax = decomp::Q_strncpySubLen(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), int32_t(Arg(ctx, 3)), int32_t(Arg(ctx, 4)),
+                                      int32_t(Arg(ctx, 5)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the format, then its arguments, on the stack
+DECOMP_FUNC(002A93D0) {
+    ctx.eax = decomp::va(decomp::Arg(ctx, 0), ctx.esp + 8);
     decomp::ReturnCdecl(ctx);
 }
