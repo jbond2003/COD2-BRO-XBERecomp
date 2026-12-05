@@ -881,6 +881,25 @@ float CrtSqrt(double x) {
     return result;
 }
 
+// an angle from `from` towards `to` by f the short way round (the difference brought within -180..180 first)
+float LerpAngle(float to, float from, float f) {
+    float a = to;
+    const float d1 = a - from;
+    if (d1 > g(0x0083EB60)) a = a - g(0x0083EBCC);  // 180, 360
+    const float d2 = a - from;
+    if (g(0x0083EBD0) > d2) a = a + g(0x0083EBCC);  // -180
+    a = a - from;
+    a = a * f;
+    return a + from;
+}
+
+// a float field between two snapshots by f
+float LerpField(uint32_t next, uint32_t snap, uint32_t off, float f) {
+    float v = at<float>(next, off) - at<float>(snap, off);
+    v = v * f;
+    return v + at<float>(snap, off);
+}
+
 // a solid entity's cent from its handle in cg_solidEntities, 0 when the handle is stale or out of range
 uint32_t SolidEntityCent(uint32_t i) {
     const uint32_t handle = title_global<uint32_t>(0x00974810 + i * 4);
@@ -1399,6 +1418,50 @@ void CG_SpawnTracer(uint32_t end, uint32_t start, uint32_t weapon) {
     at<float>(le, 0x30) = g(0x0094A330) * dz;
 }
 
+// Q3's CG_InterpolatePlayerState: cg.predictedPlayerState (0x972550) from the next snapshot's player state, with the
+// weapon's def (0x972acc); with grab_angles the latest user command's view angles applied (PM_UpdateViewAngles, with
+// CG_Trace); then, while the next snapshot is later than the current one, the bob cycle (wrapping at 256), +0x500,
+// the origin, velocity, the delta angles (+0x47c..) and, unless grabbed, the view angles (+0xac..) lerped between them
+// by how far cg.time is between their server times
+void CG_InterpolatePlayerState(uint32_t grab_angles) {
+    const uint32_t entry = t_ctx->esp;
+    const uint32_t snap = title_global<uint32_t>(kSnap), next = title_global<uint32_t>(0x00971AAC);
+    constexpr uint32_t ps = 0x00972550;
+    for (uint32_t i = 0; i < 0x148; i++) title_global<uint32_t>(ps + i * 4) = at<uint32_t>(next, 0x10 + i * 4);
+    title_global<uint32_t>(0x00972ACC) =
+        title_global<uint32_t>(title_global<uint32_t>(0x0095F4D8) + title_global<uint32_t>(0x009725D0) * 4);
+    if (grab_angles != 0) {
+        StackDepth frame_depth(0x3C);  // locals, ebx, ebp, esi, edi
+        const uint32_t cmd = entry - 0x2C;  // the game's local: left as it was when there is no such command
+        CallRegs(0x002AC630, {{&X86Context::eax, title_global<uint32_t>(0x009622AC)}, {&X86Context::edx, cmd}},
+                 {});  // trap_GetUserCmd(eax number, edx out)
+        CallRegs(0x002E5530,  // PM_UpdateViewAngles(eax ps; cmd, cmd, the trace)
+                 {{&X86Context::eax, ps}, {&X86Context::ecx, cmd}, {&X86Context::edx, cmd}, {&X86Context::ebx, snap},
+                  {&X86Context::ebp, next}, {&X86Context::esi, grab_angles}, {&X86Context::edi, ps + 0x520}},
+                 {cmd, cmd, 0x00286C60});
+    }
+    const int32_t snap_time = at<int32_t>(snap, 4);
+    if (at<int32_t>(next, 4) <= snap_time) return;
+    const int32_t span = Wrap(at<uint32_t>(next, 4) - uint32_t(snap_time));
+    const int32_t into = Wrap(title_global<uint32_t>(kTime) - uint32_t(snap_time));
+    const float f = float(into) / float(span);
+    int32_t to_bob = at<int32_t>(next, 0x38);
+    if (to_bob < at<int32_t>(snap, 0x38)) to_bob += 0x100;
+    const int32_t bob = at<int32_t>(snap, 0x38);
+    const float bob_step = float(Wrap(uint32_t(to_bob) - uint32_t(bob))) * f;
+    title_global<int32_t>(0x00972578) = Wrap(uint32_t(sse_cvtt(bob_step)) + uint32_t(bob));
+    title_global<float>(0x00972A40) = LerpField(next, snap, 0x500, f);
+    for (uint32_t k = 0; k < 3; k++) {
+        title_global<float>(ps + k * 4) = LerpField(next, snap, 0x10 + k * 4, f);  // origin
+        if (grab_angles == 0)
+            title_global<float>(0x009725EC + k * 4) =
+                LerpAngle(at<float>(next, 0xAC + k * 4), at<float>(snap, 0xAC + k * 4), f);  // view angles
+        title_global<float>(0x00972560 + k * 4) = LerpField(next, snap, 0x20 + k * 4, f);  // velocity
+        title_global<float>(0x009729BC + k * 4) =
+            LerpAngle(at<float>(next, 0x47C + k * 4), at<float>(snap, 0x47C + k * 4), f);
+    }
+}
+
 }  // namespace decomp
 
 // the record in edx; the answer in eax
@@ -1648,5 +1711,11 @@ DECOMP_FUNC(00288620) {
 // the end in eax, the start in ecx; the weapon on the stack
 DECOMP_FUNC(0027A000) {
     decomp::CG_SpawnTracer(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// grab_angles on the stack
+DECOMP_FUNC(00287D60) {
+    decomp::CG_InterpolatePlayerState(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
