@@ -439,6 +439,175 @@ void CG_AddPacketEntities() {
     }
 }
 
+// The entity events: a cent's queue is its sequence (+0xb0) with 4 events (+0xb4) and their parms (+0xb8), one byte
+// each; how far it was handled is +0x420 (events) or +0x424 (pre-events). An event entity (type above 0x11) fires its
+// type - 0x11 once. Each event is handled with its parm in the cent's +4, which is put back afterwards.
+
+namespace {
+
+// how far to start in the queue: from the handled count, not past the sequence and at most 4 back
+int32_t EventStart(uint32_t cent, uint32_t handled) {
+    const int32_t sequence = at<int32_t>(cent, 0xB0);
+    if (Wrap(uint32_t(sequence) - at<uint32_t>(cent, handled)) < 0) at<int32_t>(cent, handled) = 0;
+    if (Wrap(uint32_t(sequence) - at<uint32_t>(cent, handled)) > 4)
+        at<int32_t>(cent, handled) = Wrap(uint32_t(sequence) - 4);
+    return at<int32_t>(cent, handled);
+}
+
+}  // namespace
+
+// Q3's CG_CheckEvents, through CG_EntityEvent (ebx 0, esi the cent, edi the queue position)
+void CG_CheckEvents(uint32_t cent, uint32_t edi) {
+    const uint8_t type = at<uint8_t>(cent, 0);
+    if (type > 0x11) {
+        if (at<uint32_t>(cent, 0x420) != 0) return;
+        at<uint32_t>(cent, 0x420) = 1;
+        CallRegs(kEntityEvent, {{&X86Context::eax, type - 0x11u}, {&X86Context::ecx, cent}, {&X86Context::ebx, 0},
+                                {&X86Context::esi, cent}, {&X86Context::edi, edi}}, {});
+        return;
+    }
+    const int32_t sequence = at<int32_t>(cent, 0xB0);
+    if (sequence == 0) {
+        at<uint32_t>(cent, 0x420) = 0;
+        return;
+    }
+    int32_t i = EventStart(cent, 0x420);
+    if (i >= sequence) {
+        at<int32_t>(cent, 0x420) = sequence;
+        return;
+    }
+    const uint8_t parm = at<uint8_t>(cent, 4);
+    do {
+        const uint32_t slot = uint32_t(i) & 3;
+        at<uint8_t>(cent, 4) = at<uint8_t>(cent, 0xB8 + slot);
+        CallRegs(kEntityEvent, {{&X86Context::eax, at<uint8_t>(cent, 0xB4 + slot)}, {&X86Context::ecx, cent},
+                                {&X86Context::ebx, 0}, {&X86Context::esi, cent}, {&X86Context::edi, uint32_t(i)}}, {});
+        i = Wrap(uint32_t(i) + 1);
+    } while (i != at<int32_t>(cent, 0xB0));
+    at<uint8_t>(cent, 4) = parm;
+    at<int32_t>(cent, 0x420) = at<int32_t>(cent, 0xB0);
+}
+
+// the same before the snapshot is taken in, through CG_EntityPreEvent (ebx: the caller's, its low byte the saved
+// parm in the loop)
+void CG_CheckEntityPreEvents(uint32_t cent, uint32_t ebx, uint32_t edi) {
+    const uint8_t type = at<uint8_t>(cent, 0);
+    if (type > 0x11) {
+        if (at<uint32_t>(cent, 0x424) != 0) return;
+        at<uint32_t>(cent, 0x424) = 1;
+        CallRegs(kEntityPreEvent, {{&X86Context::eax, type - 0x11u}, {&X86Context::ecx, cent}, {&X86Context::ebx, ebx},
+                                   {&X86Context::esi, cent}, {&X86Context::edi, edi}}, {});
+        return;
+    }
+    const int32_t sequence = at<int32_t>(cent, 0xB0);
+    if (sequence == 0) {
+        at<uint32_t>(cent, 0x424) = 0;
+        return;
+    }
+    int32_t i = EventStart(cent, 0x424);
+    if (i >= sequence) {
+        at<int32_t>(cent, 0x424) = sequence;
+        return;
+    }
+    const uint8_t parm = at<uint8_t>(cent, 4);
+    const uint32_t loop_ebx = (ebx & 0xFFFFFF00u) | parm;
+    do {
+        const uint32_t slot = uint32_t(i) & 3;
+        at<uint8_t>(cent, 4) = at<uint8_t>(cent, 0xB8 + slot);
+        CallRegs(kEntityPreEvent, {{&X86Context::eax, at<uint8_t>(cent, 0xB4 + slot)}, {&X86Context::ecx, cent},
+                                   {&X86Context::ebx, loop_ebx}, {&X86Context::esi, cent},
+                                   {&X86Context::edi, uint32_t(i)}}, {});
+        i = Wrap(uint32_t(i) + 1);
+    } while (i != at<int32_t>(cent, 0xB0));
+    at<int32_t>(cent, 0x424) = at<int32_t>(cent, 0xB0);
+    at<uint8_t>(cent, 4) = parm;
+}
+
+// Q3's CG_CheckPlayerstateEvents: the new player state's events (ps: sequence, 4 events, 4 parms) that the old one
+// (ops) had not, handled on the player's cent (ebx 1) and counted (0x00972ae4); a teleport (flag 4 changed) forgets
+// the old ones
+void CG_CheckPlayerstateEvents(uint32_t flags, uint32_t old_flags, uint32_t ops, uint32_t ps) {
+    int32_t old_sequence = 0;
+    int32_t old_events[4] = {0, 0, 0, 0};
+    if (!((flags ^ old_flags) & 4)) {
+        old_sequence = at<int32_t>(ops, 0);
+        for (uint32_t k = 0; k < 4; k++) old_events[k] = at<int32_t>(ops, 4 + k * 4);
+    }
+    const uint32_t cent = at<uint32_t>(title_global<uint32_t>(kPredictedPlayer), 4);
+    uint32_t i = at<uint32_t>(ps, 0) - 4;
+    if (i == at<uint32_t>(ps, 0)) return;
+    do {
+        const uint32_t k = i & 3;
+        const bool fire = Wrap(i - uint32_t(old_sequence)) >= 0 ||
+                          (Wrap(uint32_t(old_sequence) - i) < 4 && at<int32_t>(ps, 4 + k * 4) != old_events[k]);
+        if (fire) {
+            at<uint8_t>(cent, 4) = at<uint8_t>(ps, 0x14 + k * 4);
+            CallRegs(kEntityEvent, {{&X86Context::eax, at<uint32_t>(ps, 4 + k * 4)}, {&X86Context::ecx, cent},
+                                    {&X86Context::ebx, 1}, {&X86Context::esi, i}, {&X86Context::edi, ps},
+                                    {&X86Context::ebp, cent}}, {});
+            title_global<int32_t>(0x00972AE4) = title_global<int32_t>(0x00972AE4) + 1;
+        }
+        i = i + 1;
+    } while (i != at<uint32_t>(ps, 0));
+}
+
+// a tracer local entity (le): a streak from its trajectory's position (+0x10) now along its direction (+0x28),
+// length 0x0083ed04 and width 0x00830f60 for kind 0x20 (+0xa), else the cvars 0x0094ca78 and 0x0094bb78 (nothing
+// when either is below 0x0083f02c)
+void CG_AddTracerLocalEntity(uint32_t le) {
+    float length, width;
+    if (at<uint16_t>(le, 0x0A) == 0x20) {
+        length = g(0x0083ED04);
+        width = g(0x00830F60);
+    } else {
+        length = g(0x0094CA78);
+        width = g(0x0094BB78);
+        const float least = g(0x0083F02C);
+        if (least > length || least > width) return;
+    }
+    GuestArray<float, 12> v({});  // start +0, direction +0x10, end +0x20
+    EvaluateTrajectory(title_global<int32_t>(kTime), le + 0x10, v.addr());
+    CallRegs(0x002975C0, {{&X86Context::esi, le + 0x28}, {&X86Context::edi, v.addr() + 0x10}}, {});  // VectorNormalize2
+    for (uint32_t i = 0; i < 3; i++) {
+        const float d = at<float>(v.addr(), 0x10 + i * 4) * length;
+        at<float>(v.addr(), 0x20 + i * 4) = d + at<float>(v.addr(), i * 4);
+    }
+    // CG_Tracer(edx start, ecx end, width)
+    CallRegs(0x0027D850,
+             {{&X86Context::eax, Bits(width)}, {&X86Context::ecx, v.addr() + 0x20}, {&X86Context::edx, v.addr()}},
+             {Bits(width)});
+}
+
+// Q3's CG_AddLocalEntities: each active local entity (the list at 0x0095f748) that has ended (+0xc) goes back on the
+// free list (0x0094c9d8); the others are added by kind (+8): 0 a model (refEntity +0x3c), 1 culled by distance, 2 a
+// tracer
+void CG_AddLocalEntities() {
+    title_global<float>(0x00972F70) = 0.0f;
+    constexpr uint32_t kActive = 0x0095F748;
+    uint32_t le = title_global<uint32_t>(kActive);
+    if (le == kActive) return;
+    uint32_t next;
+    do {
+        next = at<uint32_t>(le, 0);
+        if (title_global<int32_t>(kTime) >= at<int32_t>(le, 0x0C)) {
+            if (next == 0) Call(kError, {0x00839910});
+            at<uint32_t>(at<uint32_t>(le, 0), 4) = at<uint32_t>(le, 4);
+            at<uint32_t>(at<uint32_t>(le, 4), 0) = at<uint32_t>(le, 0);
+            at<uint32_t>(le, 4) = title_global<uint32_t>(0x0094C9D8);
+            title_global<uint32_t>(0x0094C9D8) = le;
+        } else {
+            const int32_t kind = at<int16_t>(le, 8);
+            switch (kind) {
+                case 0: AddRefEntityToScene(le + 0x3C); break;
+                case 1: CallRegs(0x00279530, {{&X86Context::edi, le}, {&X86Context::eax, 0}}, {}); break;
+                case 2: CallEax(0x0027EF60, le, {}); break;  // CG_AddTracerLocalEntity
+                default: Call(kError, {0x00839900, uint32_t(kind)}); break;
+            }
+        }
+        le = next;
+    } while (next != kActive);
+}
+
 }  // namespace decomp
 
 // the record in edx; the answer in eax
@@ -522,5 +691,34 @@ DECOMP_FUNC(0028A250) {
 
 DECOMP_FUNC(0028A760) {
     decomp::CG_AddPacketEntities();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the cent in esi (edi is handed on to CG_EntityEvent)
+DECOMP_FUNC(0028A510) {
+    decomp::CG_CheckEvents(ctx.esi, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the cent in esi (ebx and edi are handed on to CG_EntityPreEvent)
+DECOMP_FUNC(0028A9E0) {
+    decomp::CG_CheckEntityPreEvents(ctx.esi, ctx.ebx, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the flags in eax, the old flags in edx, the old player state's events in ecx, the new one's in edi
+DECOMP_FUNC(0028A440) {
+    decomp::CG_CheckPlayerstateEvents(ctx.eax, ctx.edx, ctx.ecx, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the local entity in eax
+DECOMP_FUNC(0027EF60) {
+    decomp::CG_AddTracerLocalEntity(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00282040) {
+    decomp::CG_AddLocalEntities();
     decomp::ReturnCdecl(ctx);
 }
