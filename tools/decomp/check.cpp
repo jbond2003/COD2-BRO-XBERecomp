@@ -187,6 +187,15 @@ std::unordered_map<uint32_t, Stats> g_stats;
 std::set<uint32_t> g_skip, g_only;
 thread_local bool t_in_check = false;
 
+// Words the host's sound thread and clock change while the two runs happen, never the decomp's doing: the sound
+// clock (ms) and its copy, which advance a millisecond or two between the runs, and the DirectSound packet status
+// words (0, E_PENDING 0x8000000A, E_ABORT 0x80004004) in the sound system's block.
+bool HostNoise(uint32_t va, uint32_t a, uint32_t b) {
+    if (va == 0x0092082Cu || va == 0x0090A8ACu) return a - b + 2u <= 4u;
+    auto status = [](uint32_t v) { return v == 0 || v == 0x8000000Au || v == 0x80004004u; };
+    return va >= 0x0090A800u && va < 0x0090B000u && status(a) && status(b);
+}
+
 bool SameWord(uint32_t a, uint32_t b) {
     if (a == b) return true;
     const bool na = (a & 0x7F800000) == 0x7F800000 && (a & 0x7FFFFF);
@@ -266,7 +275,7 @@ void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn origin
             uint32_t a, b;
             std::memcpy(&a, want + o, 4);
             std::memcpy(&b, got + o, 4);
-            if (!SameWord(a, b)) note("mem %08X orig %08X decomp %08X", va, a, b);
+            if (!SameWord(a, b) && !HostNoise(va, a, b)) note("mem %08X orig %08X decomp %08X", va, a, b);
         }
     }
     // compared before other threads may write again
