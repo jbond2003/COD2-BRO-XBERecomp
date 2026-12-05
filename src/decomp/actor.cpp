@@ -2583,3 +2583,51 @@ DECOMP_FUNC(001FA6E0) {
     ctx.eax = decomp::Actor_GetBoundaryPlanes(ctx.ecx, ctx.edx, ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
+
+// the actor in ecx, the next state in edx
+DECOMP_FUNC(00201300) {
+    ctx.eax = decomp::Actor_Exposed_Finish(ctx.ecx, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the spawner index in eax
+DECOMP_FUNC(00200360) {
+    ctx.eax = decomp::Actor_Alloc(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in edi
+DECOMP_FUNC(00202C40) {
+    ctx.eax = decomp::Actor_StopAnimScript(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in edx
+DECOMP_FUNC(001FFF80) {
+    decomp::Actor_InitPhysics(ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in eax
+DECOMP_FUNC(00203130) {
+    ctx.eax = decomp::Actor_ResetSentientInfo(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the iterator in edx
+DECOMP_FUNC(00014BD0) {
+    ctx.eax = decomp::EntBits_IterNext(ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor on the stack (ret 4)
+DECOMP_FUNC(001FC360) {
+    ctx.eax = decomp::Actor_ClearSentientThreatTimes(Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the actor in eax (kept there), the state in ecx
+DECOMP_FUNC(00200150) {
+    decomp::Actor_PopBlockingStates(ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
