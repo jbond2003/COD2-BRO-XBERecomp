@@ -2080,6 +2080,332 @@ uint32_t BG_RemoveWeaponFromSlot(uint32_t weapon, uint32_t ps) {
     }
     return 1;
 }
+
+// a reload's start animation over (0x002c27e0, a part of PM_CheckWeaponReload): when the player's animation (ps
+// +0x90) is still listed in 0x0095f5b4 and not done (0x00293410), only the reload time (ps +0x34: def +0x5f4 from
+// empty, ps +0x8c, else +0x5f0); else the animation stopped (0x00296ab0), dropped for a def with a start animation
+// (+0x708), legs 0xb (0xc from empty), that time, state 5 (6 from state 8) and the reload delay (PM_SetReloadDelay)
+void PM_ReloadStartDone() {
+    const uint32_t list = title_global<uint32_t>(0x0095F5B4);
+    const uint32_t count = at<uint32_t>(list, 0);
+    if (count) {
+        const uint32_t anim = at<uint32_t>(at<uint32_t>(Pm(), 0), 0x90);
+        for (uint32_t i = 0; i < count; i++) {
+            if (at<uint32_t>(at<uint32_t>(list, 4 + i * 4), 0x4C) != anim) continue;
+            const uint32_t item = at<uint32_t>(list, 4 + i * 4);
+            if (item && (CallReg(&X86Context::ebx, item, 0x00293410, {}) & 0xFF) == 0) {
+                const uint32_t ps = at<uint32_t>(Pm(), 0);
+                const uint32_t def = title_global<uint32_t>(kWeaponDef);
+                at<uint32_t>(ps, 0x34) = at<uint32_t>(def, at<uint8_t>(ps, 0x8C) ? 0x5F4 : 0x5F0);
+                return;
+            }
+            break;
+        }
+    }
+    CallRegs(0x00296AB0, {{&X86Context::eax, at<uint32_t>(at<uint32_t>(Pm(), 0), 0x90)}, {&X86Context::ecx, list}}, {});
+    uint32_t def = title_global<uint32_t>(kWeaponDef);
+    const uint32_t pm = Pm();
+    if (at<uint32_t>(def, 0x708)) {
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x90) = 0;
+        def = title_global<uint32_t>(kWeaponDef);
+    }
+    const bool empty = at<uint8_t>(at<uint32_t>(pm, 0), 0x8C) != 0;
+    const uint32_t time = at<uint32_t>(def, empty ? 0x5F4 : 0x5F0);
+    CallReg(&X86Context::ecx, empty ? 0x0C : 0x0B, kStartLegsAnim, {});
+    at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = time;
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    at<uint32_t>(ps, 0x84) = (at<uint32_t>(ps, 0x84) == 8 ? 1 : 0) + 5;
+    PM_SetReloadDelay();
+}
+
+// the reload button and automatic reloads: with a start animation (def +0x708), the attack button (pm +0x8 1, not
+// with pm +0x34 1) in states 7 and 5 asks to stop (8 and 6); none for a bipod weapon (type 3) while 0x0095f4dc is set
+// unless set up and aimed (ps +0x2c 0x20, ps +0x88 at least 0x0083ed08), nor with ps +0x2c 0x10000; then by the state
+// (the jump tables 0x002f0698 and 0x002f068c): nothing, the start animation's end (PM_ReloadStartDone), or a reload
+// begun (PM_BeginWeaponReload) for the reload button (pm +0x9 8) when one is due (0x002bbdc0), or an empty clip with
+// ammo left, not firing (state 3), not on a ladder with a move
+void PM_CheckWeaponReload() {
+    const uint32_t def = title_global<uint32_t>(kWeaponDef);
+    const uint32_t pm = Pm();
+    const uint32_t button = at<uint8_t>(pm, 0x09) & 8;
+    bool reload = false;
+    if (at<uint32_t>(def, 0x708)) {
+        const uint32_t ps = at<uint32_t>(pm, 0);
+        const uint32_t state = at<uint32_t>(ps, 0x84);
+        if ((state == 7 || state == 5) && (at<uint8_t>(pm, 0x08) & 1) && !(at<uint8_t>(pm, 0x34) & 1)) {
+            at<uint32_t>(ps, 0x84) = state == 7 ? 8 : 6;
+        }
+    }
+    if (title_global<uint8_t>(0x0095F4DC) && at<uint32_t>(title_global<uint32_t>(kWeaponDef), 0x98) == 3) {
+        const uint32_t ps = at<uint32_t>(pm, 0);
+        if (!(at<uint8_t>(ps, 0x2C) & 0x20)) return;
+        if (g(0x0083ED08) > at<float>(ps, 0x88)) return;
+    }
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    const uint32_t flags = at<uint32_t>(ps, 0x2C);
+    if (flags & 0x10000) return;
+    const uint32_t state = at<uint32_t>(ps, 0x84);
+    uint32_t target = 0x002F060D;
+    if (state - 1 <= 0x0D) target = title_global<uint32_t>(0x002F068C + title_global<uint8_t>(0x002F0698 + state - 1) * 4);
+    if (target == 0x002F0686) return;
+    if (target == 0x002F0603) {
+        PM_ReloadStartDone();
+        return;
+    }
+    const uint32_t wdef = at<uint32_t>(title_global<uint32_t>(kWeaponDefs), at<uint32_t>(ps, 0x80) * 4);
+    const uint32_t ammo_slot = at<uint32_t>(wdef, 0x598);
+    const uint32_t clip_slot = at<uint32_t>(wdef, 0x5A0);
+    if (button && Call(0x002BBDC0, {})) reload = true;
+    if (at<uint32_t>(ps, 0x280 + clip_slot * 4) == 0 && at<uint32_t>(ps, 0x110 + ammo_slot * 4) != 0 && state != 3) {
+        if (!(flags & 1) || (at<uint8_t>(pm, 0x18) == 0 && at<uint8_t>(pm, 0x19) == 0)) {
+            PM_BeginWeaponReload();
+            return;
+        }
+    }
+    if (reload) PM_BeginWeaponReload();
+}
+
+// a lean's eye offset (0x002d9cc0): for a lean amount (0x0083eafc none) the point moved sideways from the yaw by
+// (0x0083eba8 - |lean|) * lean * dist, with the roll of that times roll (both by 0x0083edd8 into radians, SinCos)
+void PM_LeanOffset(uint32_t point, float lean, float yaw, float roll, float dist) {
+    if (lean == g(0x0083EAFC)) return;
+    const float size = std::bit_cast<float>(Bits(lean) & 0x7FFFFFFFu);
+    float t = g(0x0083EBA8) - size;
+    t = t * lean;
+    const float tilt = t * roll;
+    GuestArray<float, 4> sc({});
+    const uint32_t a = sc.addr();
+    const float yaw_r = yaw * g(0x0083EDD8);
+    CallRegs(0x000110F0, {{&X86Context::eax, a}, {&X86Context::ecx, a + 4}}, {Bits(yaw_r)});
+    const float tilt_r = tilt * g(0x0083EDD8);
+    CallRegs(0x000110F0, {{&X86Context::eax, a + 8}, {&X86Context::ecx, a + 12}}, {Bits(tilt_r)});
+    const float sin1 = at<float>(a, 0), cos1 = at<float>(a, 4), sin2 = at<float>(a, 8), cos2 = at<float>(a, 12);
+    const float fx = cos2 * sin1;
+    const float cc = cos2 * cos1;
+    const float fy = 0.0f - cc;
+    const float fz = 0.0f - sin2;
+    const float s = t * dist;
+    const float dx = fx * s;
+    const float x = dx + at<float>(point, 0);
+    const float dy = fy * s;
+    const float y = dy + at<float>(point, 4);
+    const float dz = fz * s;
+    const float z = dz + at<float>(point, 8);
+    at<float>(point, 0) = x;
+    at<float>(point, 4) = y;
+    at<float>(point, 8) = z;
+}
+
+// the lean (ps +0x4c): the command's lean buttons (byte 5: 0x10 left, 0x20 right, not with ps +0x2c 0x400000 or
+// 0x800000 for each, 0x4000 for both) standing or crouched on the ground or on a ladder; none in a scripted view or
+// a set-up bipod; moved at msec times 0x0083f0a0 out or 0x0083f0a4 back, by 0x0083ec24 standing (else 0x0083eb24)
+// up to that; then off a ladder a trace (the function given) from the eye to its lean offset (16, 20) cuts it to
+// 1 - sqrt(1 - fraction)
+void PM_UpdateLean(uint32_t cmd, uint32_t ps, uint32_t trace_fn) {
+    const uint8_t buttons = at<uint8_t>(cmd, 0x05);
+    int32_t dir = 0;
+    if (buttons & 0x30) {
+        const uint32_t flags = at<uint32_t>(ps, 0x2C);
+        const int32_t stance = at<int32_t>(ps, 0x24);
+        if (!(flags & 0x4000) && stance < 4 && (at<uint32_t>(ps, 0x60) != 0 || stance == 1)) {
+            if ((buttons & 0x10) && !(flags & 0x400000)) dir = -1;
+            if ((buttons & 0x20) && !(flags & 0x800000)) dir++;
+        }
+    }
+    if (at<uint32_t>(ps, 0xC0) & 0x106000) {
+        dir = 0;
+    } else if (at<uint8_t>(ps, 0x2C) & 0x20) {
+        const uint32_t wdef = at<uint32_t>(title_global<uint32_t>(kWeaponDefs), at<uint32_t>(ps, 0x80) * 4);
+        if (at<uint32_t>(wdef, 0x98) == 3) dir = 0;
+    }
+    const uint32_t height = at<uint32_t>(ps, 0xA8);
+    float scale = g(0x0083EB24);
+    if (height != at<uint32_t>(ps, 0x424) && height == at<uint32_t>(ps, 0x420)) scale = g(0x0083EC24);
+    float lean = at<float>(ps, 0x4C);
+    const float msec = float(title_global<int32_t>(kPmlMsec));
+    if (dir == 0) {
+        if (lean > 0.0f) {
+            float step = msec * g(0x0083F0A4);
+            step = step * scale;
+            lean = lean - step;
+            if (0.0f > lean) lean = 0.0f;
+        } else if (0.0f > lean) {
+            float step = msec * g(0x0083F0A4);
+            step = step * scale;
+            lean = step + lean;
+            if (lean > 0.0f) lean = 0.0f;
+        }
+    } else if (dir > 0) {
+        if (scale > lean) {
+            float step = msec * g(0x0083F0A0);
+            step = step * scale;
+            lean = step + lean;
+        }
+        if (lean > scale) lean = scale;
+    } else {
+        const float low = 0.0f - scale;
+        if (lean > low) {
+            float step = msec * g(0x0083F0A0);
+            step = step * scale;
+            lean = lean - step;
+        }
+        if (low > lean) lean = low;
+    }
+    at<float>(ps, 0x4C) = lean;
+    if (lean == 0.0f || at<int32_t>(ps, 0x24) == 1) return;
+    const float side = float(1 - (int32_t(Bits(lean)) < 0 ? 2 : 0));
+    GuestArray<float, 8> start({});
+    GuestArray<float, 4> end({});
+    GuestArray<float, 4> mins({});
+    GuestArray<float, 4> maxs({});
+    GuestArray<uint32_t, 14> trace({});
+    at<uint32_t>(trace.addr(), 0x30) = 0;
+    at<uint32_t>(trace.addr(), 0x34) = 0;
+    const float eye = at<float>(ps, 0xAC) + at<float>(ps, 0x08);
+    at<float>(start.addr(), 0) = at<float>(ps, 0);
+    at<float>(start.addr(), 4) = at<float>(ps, 4);
+    at<float>(start.addr(), 8) = eye;
+    at<float>(end.addr(), 0) = at<float>(ps, 0);
+    at<float>(end.addr(), 4) = at<float>(ps, 4);
+    at<float>(end.addr(), 8) = eye;
+    PM_LeanOffset(end.addr(), side, std::bit_cast<float>(at<uint32_t>(ps, 0xA0)), 16.0f, 20.0f);
+    at<uint32_t>(start.addr(), 12) = at<uint32_t>(start.addr(), 0);
+    at<uint32_t>(end.addr(), 12) = at<uint32_t>(end.addr(), 0);
+    for (int i = 0; i < 4; i++) {
+        at<uint32_t>(mins.addr(), i * 4) = title_global<uint32_t>(0x003F48AC);
+        at<uint32_t>(maxs.addr(), i * 4) = title_global<uint32_t>(0x0083ED78);
+    }
+    Call(trace_fn, {trace.addr(), start.addr(), mins.addr(), maxs.addr(), end.addr(), at<uint32_t>(ps, 0x7C), 0x0381C011});
+    const double gap = X87(double(g(0x0083EB20)) - double(at<float>(trace.addr(), 0x20)));
+    const double root = X87(std::sqrt(gap));
+    const float most = float(X87(double(g(0x0083EB20)) - root));
+    const float size = float(std::fabs(double(at<float>(ps, 0x4C))));
+    if (size > most) {
+        const float sign = float(1 - (int32_t(at<uint32_t>(ps, 0x4C)) < 0 ? 2 : 0));
+        at<float>(ps, 0x4C) = sign * most;
+    }
+}
+
+// the scale of the velocity after a hard landing: 0x0083eb24 up to 500 ms of slowdown, 0x0083eca0 from 1500, else
+// lerped down by (ms - 0x0083ebec) * 0x0083eb4c * 0x0083066c
+static float CrashLandScale(int32_t ms, float scale) {
+    if (ms >= 0x5DC) return g(0x0083ECA0);
+    float x = float(ms) - g(0x0083EBEC);
+    x = x * g(0x0083EB4C);
+    x = x * g(0x0083066C);
+    return scale - x;
+}
+
+// a landing (Q3 PM_CrashLand), not underwater (pm +0x121 3): the fall's speed from pml's previous velocity
+// (0x00960018), the height fallen (0x0096000c) and gravity (ps +0x48) on the x87, as delta^2 / 2g; damage 0..100
+// between the thresholds 0x00934be0 and 0x0092bd68 (none on surface flag 1 or prone, halved at water level 2) and a
+// view dip (0..24) above 0x0083eccc; with damage below 100 (not on surface flag 2) a slowdown (ps +0x30, 500 + 35 per
+// point up to 2000, flag 0x100) scaling the velocity, else 0x0083ec3c; the fall event 0x74 plus the surface with
+// the damage; without damage the step events for falls over 0x0083100c, or the land event with the dip
+void PM_CrashLand() {
+    const uint32_t pm = Pm();
+    const uint8_t water = at<uint8_t>(pm, 0x121);
+    if (water == 3) return;
+    const float half = g(0x0083EB24);
+    const float four = g(0x0083100C);
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    const float vel = title_global<float>(0x00960018);
+    const float gravity = float(at<int32_t>(ps, 0x48));
+    const float a = 0.0f - gravity;
+    float dist = title_global<float>(0x0096000C) - at<float>(ps, 0x08);
+    const float acc = a * half;
+    dist = dist * acc;
+    float den = vel * vel;
+    dist = dist * four;
+    den = den - dist;
+    if (0.0f > den) return;
+    const float low = title_global<float>(0x00934BE0);
+    const float high = title_global<float>(0x0092BD68);
+    const double neg = -double(vel);
+    const double root = X87(std::sqrt(double(den)));
+    const double num = X87(neg - root);
+    const double twice = X87(double(acc) + double(acc));
+    const double t = X87(num / twice);
+    const double ta = X87(t * double(a));
+    const double v = X87(ta + double(vel));
+    const double delta = X87(v * double(g(0x0083EB34)));
+    const double sq = X87(delta * delta);
+    const double g2 = X87(double(gravity) + double(gravity));
+    const float fall = float(X87(sq / g2));
+    const uint8_t surface = title_global<uint8_t>(0x0095FFE4);
+    int32_t damage = 0;
+    if (!(low >= high) && !(0.0f > low) && !(low >= fall) && !(surface & 1) && at<int32_t>(ps, 0x24) < 4) {
+        if (fall >= high) {
+            damage = 100;
+        } else {
+            float x = fall - low;
+            const float range = high - low;
+            x = x / range;
+            x = x * g(0x0083EB90);
+            damage = sse_cvtt(x);
+            if (damage < 0) damage = 0;
+            else if (damage > 100) damage = 100;
+        }
+    }
+    if (water == 2) damage = sse_cvtt(float(damage) * half);
+    const float dip_at = g(0x0083ECCC);
+    int32_t dip = 0;
+    if (!(dip_at >= fall)) {
+        float s = fall - dip_at;
+        s = s * g(0x0083EE7C);
+        s = s + g(0x0083EB20);
+        s = s * four;
+        dip = sse_cvtt(s);
+        if (dip > 0x18) dip = 0x18;
+    }
+    if (damage != 0) {
+        if (damage < 100 && !(surface & 2)) {
+            int32_t ms = damage * 0x23 + 0x1F4;
+            float scale = half;
+            if (ms > 0x7D0) {
+                scale = g(0x0083ECA0);
+                ms = 0x7D0;
+            } else if (ms > 0x1F4) {
+                scale = CrashLandScale(ms, scale);
+            }
+            at<int32_t>(ps, 0x30) = ms;
+            uint32_t p = at<uint32_t>(pm, 0);
+            at<uint32_t>(p, 0x2C) = at<uint32_t>(p, 0x2C) | 0x100;
+            for (int i = 0; i < 3; i++) {
+                p = at<uint32_t>(pm, 0);
+                at<float>(p, 0x10 + i * 4) = at<float>(p, 0x10 + i * 4) * scale;
+            }
+        } else {
+            const float slow = g(0x0083EC3C);
+            at<float>(ps, 0x10) = at<float>(ps, 0x10) * slow;
+            for (int i = 1; i < 3; i++) {
+                const uint32_t p = at<uint32_t>(pm, 0);
+                at<float>(p, 0x10 + i * 4) = at<float>(p, 0x10 + i * 4) * slow;
+            }
+        }
+        const uint32_t flags = title_global<uint32_t>(0x0095FFE4);
+        const uint32_t ev = 0x74 + ((flags & 0x2000) ? 0 : (uint32_t(int32_t(flags) >> 20) & 0x1F));
+        CallRegs(0x002AD700, {{&X86Context::eax, at<uint32_t>(pm, 0)}, {&X86Context::ecx, ev}}, {uint32_t(damage)});
+        return;
+    }
+    if (!(fall > four)) return;
+    if (g(0x0083ED78) > fall) {
+        CallReg(&X86Context::ecx, Call(0x002B6000, {}), 0x002B63F0, {});
+        return;
+    }
+    if (dip_at > fall) {
+        CallReg(&X86Context::ecx, Call(0x002B5FE0, {}), 0x002B63F0, {});
+        return;
+    }
+    const float slow = g(0x0083EC3C);
+    at<float>(ps, 0x10) = at<float>(ps, 0x10) * slow;
+    for (int i = 1; i < 3; i++) {
+        const uint32_t p = at<uint32_t>(pm, 0);
+        at<float>(p, 0x10 + i * 4) = at<float>(p, 0x10 + i * 4) * slow;
+    }
+    const uint32_t ev = Call(0x002B5FC0, {});
+    CallRegs(0x002AD700, {{&X86Context::eax, at<uint32_t>(pm, 0)}, {&X86Context::ecx, ev}}, {uint32_t(dip)});
+}
 }  // namespace decomp
 
 // the player state in ecx, the height in eax, fast on the stack
@@ -2397,6 +2723,28 @@ DECOMP_FUNC(002E27D0) {
 // the weapon in eax, the player state in ecx; 1 when it was owned
 DECOMP_FUNC(002B5530) {
     ctx.eax = decomp::BG_RemoveWeaponFromSlot(ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002F0530) {
+    decomp::PM_CheckWeaponReload();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the command in eax, the player state in edi, the trace function on the stack
+DECOMP_FUNC(002DC3B0) {
+    decomp::PM_UpdateLean(ctx.eax, ctx.edi, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the point in esi, the lean in xmm1; the yaw, the roll and the distance on the stack
+DECOMP_FUNC(002D9CC0) {
+    decomp::PM_LeanOffset(ctx.esi, ctx.xmm[1].f[0], decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002BC990) {
+    decomp::PM_CrashLand();
     decomp::ReturnCdecl(ctx);
 }
 
