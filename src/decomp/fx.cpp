@@ -198,6 +198,150 @@ uint32_t FxEmitter_FreeParticles(uint32_t emitter) {
     return r;
 }
 
+// a shake/rumble description (eax) destroyed: its two names (+0x38, +0x18) freed (0x11d640, thiscall); eax as the
+// last of those leaves it
+uint32_t ShakeRumbleDesc_Destroy(uint32_t desc) {
+    StackDepth pushes(8);  // esi, edi
+    uint32_t r = 0;
+    for (uint32_t i = 0; i < 2; i++) {
+        const uint32_t name = desc + 0x38 - i * 0x20;
+        r = CallRegs(0x0011D640, {{&X86Context::ecx, name}, {&X86Context::esi, name}, {&X86Context::edi, 2 - i}}, {});
+    }
+    return r;
+}
+
+// a memory pool's (ecx) slot table (+0x1c) freed unless it is the pool's own (+0x24), the slots cleared; eax the
+// table, or what the allocator left
+uint32_t apsMemoryPool_FreeSlots(uint32_t pool) {
+    StackDepth push_esi(4);
+    const uint32_t slots = at<uint32_t>(pool, 0x1C);
+    uint32_t r = slots;
+    if (slots != 0) {
+        if (slots != pool + 0x24) {
+            const uint32_t allocator = title_global<uint32_t>(0x008BB760);
+            r = CallRegs(at<uint32_t>(at<uint32_t>(allocator, 0), 8),
+                         {{&X86Context::eax, slots}, {&X86Context::ecx, allocator}, {&X86Context::esi, pool}}, {slots});
+        }
+        at<uint32_t>(pool, 0x1C) = 0;
+    }
+    at<uint32_t>(pool, 0x18) = 0;
+    return r;
+}
+
+// an effect instance (eax) set up for an owner (ecx), with the next serial number (0x95f5b8, never 0 in it)
+void FxInstance_Init(uint32_t instance, uint32_t owner) {
+    at<uint32_t>(instance, 0x44) = owner;
+    const uint32_t serial = title_global<uint32_t>(0x0095F5B8) + 1;
+    at<uint32_t>(instance, 0x4C) = serial;
+    title_global<uint32_t>(0x0095F5B8) = serial;
+    at<uint32_t>(instance, 0) = 0;
+    at<uint32_t>(instance, 0x48) = 0;
+    at<uint32_t>(instance, 0x50) = 0;
+    at<uint32_t>(instance, 0x50) = 2;
+    if (at<uint32_t>(instance, 0x4C) == 0) at<uint32_t>(instance, 0x4C) = 1;
+}
+
+// a shake/rumble component (ecx) stopped: its shake (+0x60) ended (0x298ca0, eax 0x95f5c4) and its rumble (+0x64)
+// let go; eax the rumble
+uint32_t FxShakeRumbleComponent_Stop(uint32_t component) {
+    StackDepth push_esi(4);
+    const uint32_t shake = at<uint32_t>(component, 0x60);
+    if (shake != 0) {
+        CallRegs(0x00298CA0, {{&X86Context::eax, title_global<uint32_t>(0x0095F5C4)}, {&X86Context::esi, component}},
+                 {shake});  // pops its argument
+        at<uint32_t>(component, 0x60) = 0;
+    }
+    const uint32_t rumble = at<uint32_t>(component, 0x64);
+    if (rumble != 0) {
+        at<uint32_t>(rumble, 0x3C) = 0;
+        at<uint32_t>(component, 0x64) = 0;
+    }
+    return rumble;
+}
+
+// whether a component's (ecx) owner is gone: its owner (+0x2c) not in use (+0xc), else when it follows its owner
+// (bit 1 of +0x2a) FxComponent_OwnerGone (0x29b0b0); the answer in al, the rest of eax as the game leaves it
+uint32_t FxComponentB_IsOwnerGone(uint32_t component) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t owner = at<uint32_t>(component, 0x2C);
+    const uint8_t used = at<uint8_t>(owner, 0xC);
+    if (used == 0) {
+        ctx.edx = (ctx.edx & ~0xFFu) | used;
+        return (owner & ~0xFFu) | 1;
+    }
+    const uint8_t follows = uint8_t(at<uint8_t>(component, 0x2A) >> 1);
+    ctx.edx = (ctx.edx & ~0xFFu) | follows;
+    if ((follows & 1) == 0) return owner & ~0xFFu;
+    const uint32_t r = CallRegs(0x0029B0B0, {{&X86Context::eax, owner}, {&X86Context::edx, ctx.edx}}, {});
+    return (r & ~0xFFu) | ((r & 0xFF) != 0 ? 1 : 0);
+}
+
+// an item freed back to a memory pool (ecx): its slot (from the base +0x18, size +0x14) pushed on the free list
+// (+0x20, the entries +0x1c of 8 bytes), the use count (+4) down; eax the slot
+uint32_t apsMemoryPool_Free(uint32_t pool, uint32_t item) {
+    if (item == 0) return 0;
+    const int32_t slot = Wrap(item - at<uint32_t>(pool, 0x18)) / at<int32_t>(pool, 0x14);
+    const uint32_t entry = at<uint32_t>(pool, 0x1C) + uint32_t(slot) * 8;
+    at<uint16_t>(entry, 2) = at<uint16_t>(pool, 0x20);
+    at<uint16_t>(pool, 0x20) = uint16_t(slot);
+    at<uint32_t>(entry, 4) &= 0xFF000000u;
+    at<uint8_t>(entry, 7) = 0;
+    at<uint32_t>(pool, 4) -= 1;
+    return uint32_t(slot);
+}
+
+// an effect stopped (marked for at once, flag 4 of +0x4e, when asked), its systems stopped (0x94ad0) and the effect
+// given back to the effect pool (0x909994 + 8)
+uint32_t FX_StopEffect(uint32_t effect, uint32_t immediate) {
+    StackDepth push_esi(4);
+    if (effect == 0) return t_ctx->eax;
+    if (immediate != 0) at<uint16_t>(effect, 0x4E) |= 4;
+    CallRegs(0x00094AD0, {{&X86Context::ecx, effect}, {&X86Context::esi, effect}}, {});
+    return CallRegs(0x0009B770, {{&X86Context::ecx, title_global<uint32_t>(0x00909994) + 8}, {&X86Context::esi, effect}},
+                    {effect});
+}
+
+// an array of `count` pointers from the allocator 0x8bb760 (its +4: size, alignment 4), with its tag (0x8bb764)
+// and the effects flag (0x909948) set for the call
+uint32_t apsPtrArray_Alloc(uint32_t count) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t allocator = title_global<uint32_t>(0x008BB760);
+    const uint32_t tag = title_global<uint32_t>(0x008BB764), flag = title_global<uint32_t>(0x00909948);
+    kernel::W32(entry - 4, ctx.esi);
+    kernel::W32(entry - 8, ctx.edi);
+    StackDepth pushes(8);
+    title_global<uint32_t>(0x008BB764) = 0xFFFFFFFF;
+    title_global<uint32_t>(0x00909948) = 1;
+    const uint32_t r = CallRegs(at<uint32_t>(at<uint32_t>(allocator, 0), 4),
+                                {{&X86Context::eax, at<uint32_t>(allocator, 0)}, {&X86Context::ecx, allocator},
+                                 {&X86Context::edx, count * 4}, {&X86Context::esi, tag}, {&X86Context::edi, flag}},
+                                {count * 4, 4});
+    title_global<uint32_t>(0x00909948) = flag;
+    title_global<uint32_t>(0x008BB764) = tag;
+    return r;
+}
+
+// a box (ecx: mins, maxs as four lanes each) grown by r on every side; xmm0..2 as the game leaves them
+void FxBox_Expand(uint32_t box, float r) {
+    X86Context& ctx = *t_ctx;
+    kernel::W32(ctx.esp - 4, ctx.ebp);
+    for (uint32_t i = 0; i < 4; i++) {
+        float v = at<float>(box, i * 4);
+        v = v - r;
+        at<float>(box, i * 4) = v;
+    }
+    for (uint32_t i = 0; i < 4; i++) {
+        const float old = at<float>(box, 0x10 + i * 4);
+        float v = r;
+        v = v + old;
+        at<float>(box, 0x10 + i * 4) = v;
+        ctx.xmm[0].f[i] = r;
+        ctx.xmm[1].f[i] = old;
+        ctx.xmm[2].f[i] = v;
+    }
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -342,5 +486,68 @@ DECOMP_FUNC(00094890) {
 // the emitter in ecx, an unused argument on the stack (ret 4)
 DECOMP_FUNC(000971A0) {
     ctx.eax = decomp::FxEmitter_FreeParticles(ctx.ecx);
+    ctx.esp += 4 + 4;
+}
+
+// the description in eax
+DECOMP_FUNC(00014710) {
+    ctx.eax = decomp::ShakeRumbleDesc_Destroy(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the pool in ecx
+DECOMP_FUNC(0009BEE0) {
+    ctx.eax = decomp::apsMemoryPool_FreeSlots(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the instance in eax, the owner in ecx
+DECOMP_FUNC(00296D80) {
+    decomp::FxInstance_Init(ctx.eax, ctx.ecx);
+    ctx.ecx = 2;
+    ctx.edx = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the component in ecx
+DECOMP_FUNC(0029AE90) {
+    ctx.eax = decomp::FxShakeRumbleComponent_Stop(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the component in ecx; the answer in al
+DECOMP_FUNC(0029D620) {
+    ctx.eax = decomp::FxComponentB_IsOwnerGone(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the pool in ecx, the item on the stack (ret 4)
+DECOMP_FUNC(0009B770) {
+    const uint32_t pool = ctx.ecx, item = decomp::Arg(ctx, 0);
+    if (item != 0) {
+        const uint32_t entries = decomp::at<uint32_t>(pool, 0x1C);
+        ctx.eax = decomp::apsMemoryPool_Free(pool, item);
+        ctx.edx = entries + ctx.eax * 8;
+    } else {
+        ctx.eax = 0;
+    }
+    ctx.esp += 4 + 4;
+}
+
+// the effect and whether at once on the stack
+DECOMP_FUNC(00095210) {
+    ctx.eax = decomp::FX_StopEffect(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the count and an unused argument on the stack (ret 8); the array in eax
+DECOMP_FUNC(00095830) {
+    ctx.eax = decomp::apsPtrArray_Alloc(decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 8;
+}
+
+// the box in ecx, r on the stack (ret 4)
+DECOMP_FUNC(00097B60) {
+    decomp::FxBox_Expand(ctx.ecx, decomp::ArgF(ctx, 0));
     ctx.esp += 4 + 4;
 }

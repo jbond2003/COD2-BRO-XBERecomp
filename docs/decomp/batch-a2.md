@@ -23,3 +23,12 @@
 | FxComponent_GetEntity (a component's entity from its handle) | 0x000241D0 | fx.cpp | instruction by instruction; checked in play (300 calls, identical) and 2 made-up out-of-range handles |
 | FX_HasParticleRoom (whether there is room for a definition's particles) | 0x00094890 | fx.cpp | instruction by instruction; checked in play (50 calls, identical) |
 | FxEmitter_FreeParticles (an emitter's particles freed) | 0x000971A0 | fx.cpp | instruction by instruction; checked in play (250 calls, identical) and 1 made-up call with no block |
+| ShakeRumbleDesc_Destroy (a shake/rumble description's two names freed) | 0x00014710 | fx.cpp | instruction by instruction; checked in play (10 calls, identical) |
+| apsMemoryPool_FreeSlots (a memory pool's slot table freed) | 0x0009BEE0 | fx.cpp | instruction by instruction; the play does not reach it; 3 made-up calls (no table, the pool's own, an allocated one) |
+| FxInstance_Init (an effect instance set up with the next serial number) | 0x00296D80 | fx.cpp | instruction by instruction; checked in play (50 calls, identical) |
+| FxShakeRumbleComponent_Stop (a shake/rumble component's shake ended and rumble let go) | 0x0029AE90 | fx.cpp | instruction by instruction; the play does not reach it; 2 made-up calls (with and without a rumble); the shake path is not tested |
+| FxComponentB_IsOwnerGone (whether a component's owner is gone) | 0x0029D620 | fx.cpp | instruction by instruction, eax and dl as the game leaves them; checked in play (1 call, identical) and 2 made-up calls (owner unused, owner used and not followed) |
+| apsMemoryPool_Free (an item freed back to a memory pool) | 0x0009B770 | fx.cpp | instruction by instruction; checked in play (200 calls, identical) |
+| FX_StopEffect (an effect stopped and given back to the effect pool) | 0x00095210 | fx.cpp | instruction by instruction; checked in play (50 calls, identical) |
+| apsPtrArray_Alloc (an array of pointers from the allocator) | 0x00095830 | fx.cpp | instruction by instruction, the saved registers on the stack; checked in play (50 calls, identical) |
+| FxBox_Expand (a box grown on every side) | 0x00097B60 | fx.cpp | instruction by instruction, one float operation per lane; checked in play (300 calls, identical) and 1 made-up call |
