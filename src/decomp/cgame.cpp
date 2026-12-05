@@ -19,6 +19,10 @@ constexpr uint32_t kSscanf = 0x001F07E1;
 constexpr uint32_t kScriptStringEquals = 0x0011D7C0;  // (string, text)
 constexpr uint32_t kScriptStringAssign = 0x0011DD20;  // thiscall (ecx string, text)
 
+constexpr uint32_t kStricmp = 0x001F1443;          // _stricmp
+constexpr uint32_t kTranslateString = 0x0027B9F0;  // CG_TranslateString(eax text, context)
+constexpr uint32_t kComError = 0x002938F0;         // Com_Error(code, format, ...)
+
 constexpr uint32_t kViewSize = 0x0094C1A0;  // vmCvar cg_viewsize: handle +0, integer +0xC
 
 void SetViewSize(int32_t delta) {
@@ -171,6 +175,42 @@ void CG_ParseObjective(int32_t index) {
     if (old_ring != ring) at<int32_t>(objective, 0x10) = title_global<int32_t>(0x0097253C);
 }
 
+
+// whether the player has the weapon: its bit in the weapon bits 0x972940 (the index's sign kept in the word index)
+uint32_t CG_HasWeapon(int32_t weapon) {
+    return (title_global<uint32_t>(0x00972940 + uint32_t(weapon >> 5) * 4) & (1u << (weapon & 0x1F))) != 0 ? 1 : 0;
+}
+
+// the weapon slot (0..6) whose name (the table 0x8d23a8) the text is, ignoring case; 0 when none is
+uint32_t CG_WeaponSlotFromName(uint32_t name) {
+    for (uint32_t slot = 0; slot < 7; slot++)
+        if (Call(kStricmp, {name, title_global<uint32_t>(0x008D23A8 + slot * 4)}) == 0) return slot;
+    return 0;
+}
+
+// a HUD element's text: "" for index 0, else its config string (0x293 on, the text past its 6-byte header; address 0
+// when out of range or unset) translated (0x27b9f0, eax the text, with the context 0x838cfc)
+uint32_t CG_GetHudElemText(int32_t index) {
+    if (index == 0) return 0x0082DFEB;
+    const int32_t slot = Wrap(uint32_t(index) + 0x293);
+    uint32_t text = 0;
+    if (slot >= 0 && slot < 0x400) {
+        const uint32_t string = title_global<uint32_t>(0x009606B8 + uint32_t(slot) * 4);
+        if (string != 0) text = string + 6;
+    }
+    return CallEax(kTranslateString, text, {0x00838CFC});
+}
+
+// every weapon in use (bg_lastWeaponIndex 0x95f4d4 of them, 0xc4 bytes each from 0x97606c, +0x84 set) must have its
+// view model's anim tree (+0): a Com_Error (ERR_DROP) otherwise
+void CG_SaveViewModelAnimTrees() {
+    const int32_t count = title_global<int32_t>(0x0095F4D4);
+    if (count < 1) return;
+    uint32_t model = 0x0097606C;
+    for (int32_t i = count; i != 0; i--, model += 0xC4)
+        if (at<uint8_t>(model, 0x84) && at<uint32_t>(model, 0) == 0) Call(kComError, {1, 0x008387F8});
+}
+
 }  // namespace decomp
 
 // the text in esi
@@ -213,5 +253,28 @@ DECOMP_FUNC(0027C3F0) {
 // colour in eax, then x, y, w, h
 DECOMP_FUNC(00277BD0) {
     decomp::CG_FillRect(ctx.eax, decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2), decomp::ArgF(ctx, 3));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the weapon in edx; the answer in eax
+DECOMP_FUNC(00276900) {
+    ctx.eax = decomp::CG_HasWeapon(int32_t(ctx.edx));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name in edi; the slot in eax
+DECOMP_FUNC(002ACB40) {
+    ctx.eax = decomp::CG_WeaponSlotFromName(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the index in eax; the text in eax
+DECOMP_FUNC(0027CC80) {
+    ctx.eax = decomp::CG_GetHudElemText(int32_t(ctx.eax));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00276B90) {
+    decomp::CG_SaveViewModelAnimTrees();
     decomp::ReturnCdecl(ctx);
 }

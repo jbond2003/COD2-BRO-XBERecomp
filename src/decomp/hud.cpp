@@ -36,6 +36,9 @@ uint32_t Element(uint32_t self, uint32_t offset) { return at<uint32_t>(self, off
 
 }  // namespace
 
+// a component shown or hidden (+4)
+void HudComponent_SetVisible(uint32_t self, uint32_t on) { at<uint8_t>(self, 4) = uint8_t(on); }
+
 // the tank icon: its two pictures (+8, +0xc)
 void HudCompTankIcon_Draw(uint32_t self) {
     Pushed esi(self);
@@ -57,6 +60,18 @@ void HudCompTankHealth_Draw(uint32_t self) {
     Draw(Element(self, 0xC));
     Draw(Element(self, 8));
     Draw(Element(self, 0x10));
+}
+
+// the tank's reticle (+8) while the player is in a vehicle (pm_flags 0x972610 bit 0x100000) and not in its third
+// person view (0x972a38 == 1); with a lock (+0x40 >= 0) the four corner pictures (+0xc..+0x18) too
+void HudCompTankReticle_Draw(uint32_t self) {
+    Pushed esi(self);
+    if (!Visible(self) || Element(self, 8) == 0) return;
+    if (!(title_global<uint32_t>(0x00972610) & 0x100000) || title_global<int32_t>(0x00972A38) == 1) return;
+    Draw(Element(self, 8));
+    if (at<int32_t>(self, 0x40) < 0) return;
+    Pushed edi(0);
+    for (uint32_t i = 0; i < 4; i++) Draw(Element(self, 0xC + i * 4));
 }
 
 // the weapon's name (a text, +8) and its picture (+0xc) while shown and not hidden by +0x14
@@ -125,7 +140,75 @@ void HudCompGrenadeCook_Draw(uint32_t self) {
     Draw(Element(self, 0x20));
 }
 
+// the compass: with only the objectives shown (+0x3c) their markers alone (0x311270, edi the compass); else its three
+// pictures (+8, +0xc, +0x10), the actors' markers (0x317e50, ebx), the firing enemies' (0x317f00, ebx; while
+// 0x94d7d4 == 1), the tanks' (0x317d90, eax) and the objectives'
+void HudCompCompass_Draw(uint32_t self) {
+    Pushed edi(self);
+    if (!Visible(self)) return;
+    if (at<uint8_t>(self, 0x3C)) {
+        CallReg(&X86Context::edi, self, 0x00311270, {});
+        return;
+    }
+    Pushed ebx(t_ctx->ebx);
+    Draw(Element(self, 8));
+    Draw(Element(self, 0xC));
+    Draw(Element(self, 0x10));
+    CallRegs(0x00317E50, {{&X86Context::ebx, self}, {&X86Context::edi, self}}, {});
+    if (title_global<int32_t>(0x0094D7D4) == 1)
+        CallRegs(0x00317F00, {{&X86Context::ebx, self}, {&X86Context::edi, self}}, {});
+    CallRegs(0x00317D90, {{&X86Context::eax, self}, {&X86Context::ebx, self}, {&X86Context::edi, self}}, {});
+    CallRegs(0x00311270, {{&X86Context::eax, self}, {&X86Context::ebx, self}, {&X86Context::edi, self}}, {});
+}
+
+// the compass's update: unless only the objectives show (+0x3c), the needle (0x3180a0, esi), the actors' markers
+// (0x339830, eax), the firing enemies' (0x337b70, the compass on the stack; while 0x94d7d4 == 1) and the tanks'
+// (0x339450, eax); then the objectives' (0x3379b0, eax)
+void HudCompCompass_Update(uint32_t self) {
+    Pushed esi(self);
+    if (!Visible(self)) return;
+    if (!at<uint8_t>(self, 0x3C)) {
+        CallRegs(0x003180A0, {{&X86Context::esi, self}}, {});
+        CallRegs(0x00339830, {{&X86Context::eax, self}, {&X86Context::esi, self}}, {});
+        if (title_global<int32_t>(0x0094D7D4) == 1) CallRegs(0x00337B70, {{&X86Context::esi, self}}, {self});
+        CallRegs(0x00339450, {{&X86Context::eax, self}, {&X86Context::esi, self}}, {});
+    }
+    CallRegs(0x003379B0, {{&X86Context::eax, self}, {&X86Context::esi, self}}, {});
+}
+
+// a meter of 12 pips (pairs of on and off pictures from +0xc): the first `count` on (vtable +0x34 with 1 on the first,
+// 0 on the second), the rest off. The game stores each flag byte into the count's own argument word (arg) and passes
+// the whole word, so the upper bytes are the count's.
+void HudCompMeter_SetCount(uint32_t self, uint32_t arg) {
+    Pushed ebp(t_ctx->ebp), edi(t_ctx->edi);
+    if (Element(self, 8) == 0) return;
+    const int32_t count = int32_t(kernel::R32(arg));
+    Pushed ebx(t_ctx->ebx), esi(t_ctx->esi);
+    for (int32_t i = 0; i < 12; i++) {
+        const uint8_t on = i < count ? 1 : 0;
+        at<uint8_t>(arg, 0) = on;
+        const uint32_t word = kernel::R32(arg);
+        VCall(Element(self, 0xC + uint32_t(i) * 8), 0x34, {word});
+        VCall(Element(self, 0x10 + uint32_t(i) * 8), 0x34, {(word & 0xFFFFFF00u) | (on ? 0u : 1u)});
+    }
+}
+
+// the attached component (+0x3c) destroyed (its deleting destructor, vtable +0, with 1) and let go, +0x44 cleared
+void HudManager_Detach(uint32_t self) {
+    Pushed esi(self);
+    const uint32_t component = Element(self, 0x3C);
+    at<uint32_t>(self, 0x44) = 0;
+    if (component != 0) VCall(component, 0, {1});
+    at<uint32_t>(self, 0x3C) = 0;
+}
+
 }  // namespace decomp
+
+// the component in ecx, the flag on the stack (ret 4)
+DECOMP_FUNC(00011FC0) {
+    decomp::HudComponent_SetVisible(ctx.ecx, decomp::Arg(ctx, 0) & 0xFF);
+    ctx.esp += 4 + 4;
+}
 
 // the component in ecx in each of these
 DECOMP_FUNC(00311330) {
@@ -140,6 +223,11 @@ DECOMP_FUNC(003113A0) {
 
 DECOMP_FUNC(003113D0) {
     decomp::HudCompTankHealth_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00311350) {
+    decomp::HudCompTankReticle_Draw(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -176,4 +264,27 @@ DECOMP_FUNC(00311670) {
 DECOMP_FUNC(003115B0) {
     decomp::HudCompGrenadeCook_Draw(ctx.ecx);
     decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00318040) {
+    decomp::HudCompCompass_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the compass in ecx, the frame time on the stack unused (ret 4)
+DECOMP_FUNC(00339C30) {
+    decomp::HudCompCompass_Update(ctx.ecx);
+    ctx.esp += 4 + 4;
+}
+
+// the meter in eax, the count on the stack (ret 4)
+DECOMP_FUNC(00311090) {
+    decomp::HudCompMeter_SetCount(ctx.eax, ctx.esp + 4);
+    ctx.esp += 4 + 4;
+}
+
+// the manager in ecx, one unused stack argument (ret 4)
+DECOMP_FUNC(00311AE0) {
+    decomp::HudManager_Detach(ctx.ecx);
+    ctx.esp += 4 + 4;
 }
