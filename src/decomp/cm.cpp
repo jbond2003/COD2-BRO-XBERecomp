@@ -15,10 +15,25 @@ constexpr uint32_t kClipMap = 0x0095F6B8;  // the clip map (clipMap_t *)
 constexpr uint32_t kTestBoxInBrush = 0x002CB1A0;      // CM_TestBoxInBrush(ecx trace work; brush)
 constexpr uint32_t kTraceBoxThroughBrush = 0x002CBCA0;      // (eax trace work; brush), a hit in al
 constexpr uint32_t kTraceCapsuleThroughBrush = 0x002CB890;  // (ecx trace work; brush)
-constexpr uint32_t kFindModel = 0x0001CFC0;  // the model of a key in one list (ecx list, edi key)
+constexpr uint32_t kFindModel = 0x0001CFC0;
+constexpr uint32_t kGatherTree = 0x002C6840;     // the quad tree walk for a box
+constexpr uint32_t kTempBoxModel = 0x002CCC50;   // CM_TempBoxModel(eax maxs, edx capsule; mins, contents)
+constexpr uint32_t kAngleVectors = 0x002A2AF0;   // the axes of angles (angles, forward; esi, edi the other two)
+constexpr uint32_t kPointContents = 0x002CC480;  // CM_PointContents(eax point, ecx model)
+constexpr uint32_t kCrtSqrt = 0x0033ACF4;        // the C library's __CIsqrt (its argument and result on the x87)  // the model of a key in one list (ecx list, edi key)
 constexpr uint32_t kBreak = 0x002938F0;      // __break(level, text)
 
 uint32_t ClipMap() { return title_global<uint32_t>(kClipMap); }
+
+// the C library's sqrt of a float, its result stored as a float
+float CrtSqrt(float x) {
+    X86Context& ctx = *t_ctx;
+    x87_push(ctx, double(x));
+    Call(kCrtSqrt, {});
+    const float result = float(X87_ST(0));
+    x87_pop(ctx);
+    return result;
+}
 
 }  // namespace
 
@@ -74,7 +89,7 @@ void CM_StoreLeafs(uint32_t list, uint32_t leafnum) {
 
 // pushes a triple of words on the box tree walk stack (0x0090a020, its depth a word at 0x0090a620); returns the new
 // depth
-uint16_t CM_BoxStackPush(uint16_t a, uint16_t b, uint16_t c) {
+uint16_t CM_BoxTreeStack_Push(uint16_t a, uint16_t b, uint16_t c) {
     uint16_t depth = title_global<uint16_t>(0x0090A620);
     title_global<uint16_t>(0x0090A020 + depth * 2u) = a;
     depth++;
@@ -87,7 +102,7 @@ uint16_t CM_BoxStackPush(uint16_t a, uint16_t b, uint16_t c) {
 }
 
 // the transpose of a 3x3 held in 16-byte rows: out row i = {row0[i], row1[i], row2[i]} (copied as bits)
-void CM_TransposeAxis(uint32_t out, uint32_t rows) {
+void Mat34_Transpose3(uint32_t out, uint32_t rows) {
     for (uint32_t i = 0; i < 3; i++) {
         at<uint32_t>(out, i * 16 + 0) = at<uint32_t>(rows, i * 4);
         at<uint32_t>(out, i * 16 + 4) = at<uint32_t>(rows, 0x10 + i * 4);
@@ -97,7 +112,7 @@ void CM_TransposeAxis(uint32_t out, uint32_t rows) {
 
 // a vector turned by the rows of a 3x3 (16-byte rows), in place: v = {row0 . v, row1 . v, row2 . v}, each dot product
 // summed x, y, z; returns the last component (left in xmm0)
-float CM_RotateVector(uint32_t v, uint32_t rows) {
+float Mat34_RotateVector(uint32_t v, uint32_t rows) {
     const float x = at<float>(v, 0), y = at<float>(v, 4), z = at<float>(v, 8);
     float last = 0.0f;
     for (uint32_t i = 0; i < 3; i++) {
@@ -133,7 +148,7 @@ int32_t CM_PointLeafnum_r(uint32_t num, uint32_t point) {
 
 // CM_TestBoxInBrush on each brush of a model ({count, brushes of 0x40 bytes}) until the trace work (+0x13c) starts
 // solid
-void CM_TestBoxInModelBrushes(uint32_t model, uint32_t work) {
+void CM_TestInBrushes(uint32_t model, uint32_t work) {
     if (!model) return;
     for (int32_t i = 0; i < at<int32_t>(model, 0); i++) {
         CallReg(&X86Context::ecx, work, kTestBoxInBrush, {at<uint32_t>(model, 4) + uint32_t(i) * 0x40});
@@ -142,7 +157,7 @@ void CM_TestBoxInModelBrushes(uint32_t model, uint32_t work) {
 }
 
 // the sight version: the first brush of the model in the trace's content mask (+0xf8) the box trace hits; its result
-uint32_t CM_SightTraceModelBrushes(uint32_t model, uint32_t work) {
+uint32_t CM_ModelBrushesBlockSight(uint32_t model, uint32_t work) {
     if (!model) return 0;
     for (int32_t i = 0; i < at<int32_t>(model, 0); i++) {
         const uint32_t brush = at<uint32_t>(model, 4) + uint32_t(i) * 0x40;
@@ -155,7 +170,7 @@ uint32_t CM_SightTraceModelBrushes(uint32_t model, uint32_t work) {
 
 // each brush of the model in the trace's content mask (+0xf8) through the box trace, or the capsule trace with +0x160
 // set, until the fraction (+0x120) is 0
-void CM_TraceThroughModelBrushes(uint32_t model, uint32_t work) {
+void CM_TraceThroughBrushes(uint32_t model, uint32_t work) {
     if (!model) return;
     for (int32_t i = 0; i < at<int32_t>(model, 0); i++) {
         const uint32_t brush = at<uint32_t>(model, 4) + uint32_t(i) * 0x40;
@@ -170,7 +185,7 @@ void CM_TraceThroughModelBrushes(uint32_t model, uint32_t work) {
 
 // the 0x50-byte model whose key (+0x48) is key in model list `index` (lists + 4 + index * 4), else in the list indexed
 // by +0x34 of 0x0095f638 (0x0001cfc0), else null
-uint32_t CM_FindModel(uint32_t key, uint32_t index, uint32_t lists) {
+uint32_t CM_FindInlineModel(uint32_t key, uint32_t index, uint32_t lists) {
     const uint32_t list = at<uint32_t>(lists, 4 + index * 4);
     const uint32_t other = at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x34);
     if (list) {
@@ -206,6 +221,201 @@ void CM_FloodArea_r(uint32_t area_num, uint32_t flood_num) {
             cm = ClipMap();
         }
     }
+}
+
+// the server's sector tree (0x00935664): every entry of the sector's list (+0x14, next at +0xdc) owned (+0xe0) by
+// owner unlinked, the sector's contents (+4) rebuilt from the entries that stay (+0x68 -> +0x40) and from its children
+// (+0x1c, +0x20) done the same way; returns the contents
+uint32_t CM_SectorTree_UnlinkOwner_r(uint32_t owner, uint32_t sector) {
+    at<uint32_t>(sector, 4) = 0;
+    uint32_t prev = 0;
+    for (uint32_t e = at<uint32_t>(sector, 0x14); e; e = at<uint32_t>(e, 0xDC)) {
+        if (at<uint32_t>(e, 0xE0) == owner) {
+            const uint32_t next = at<uint32_t>(e, 0xDC);
+            if (prev)
+                at<uint32_t>(prev, 0xDC) = next;
+            else
+                at<uint32_t>(sector, 0x14) = next;
+        } else {
+            at<uint32_t>(sector, 4) |= at<uint32_t>(at<uint32_t>(e, 0x68), 0x40);
+            prev = e;
+        }
+    }
+    for (uint32_t child : {0x1Cu, 0x20u}) {
+        const uint32_t c = at<uint32_t>(sector, child);
+        if (!c) continue;
+        const uint32_t contents = CM_SectorTree_UnlinkOwner_r(owner, c);
+        at<uint32_t>(sector, 4) = at<uint32_t>(sector, 4) | contents;
+    }
+    return at<uint32_t>(sector, 4);
+}
+
+// a 16-byte vector normalized into out: all four lanes times 1 / its length (the squares summed x, y, z, the length
+// through the C library's sqrt and kept as a float); a zero length clears out's x, y and z. Returns the length (0 for
+// zero) and 1 / length in xmm0 (all lanes; 0 for zero)
+float Vec4Normalize(uint32_t v, uint32_t out, float& inverse) {
+    const float x = at<float>(v, 0), y = at<float>(v, 4), z = at<float>(v, 8), w = at<float>(v, 12);
+    const float xx = x * x, yy = y * y, zz = z * z;
+    const float xy = xx + yy;
+    const float sum = xy + zz;
+    if (sum == 0.0f) {
+        inverse = 0.0f;
+        at<float>(out, 8) = 0.0f;
+        at<float>(out, 4) = 0.0f;
+        at<float>(out, 0) = 0.0f;
+        return g(0x0083EAFC);
+    }
+    const float length = CrtSqrt(sum);
+    inverse = g(0x0083EB20) / length;
+    at<float>(out, 0) = x * inverse;
+    at<float>(out, 4) = y * inverse;
+    at<float>(out, 8) = z * inverse;
+    at<float>(out, 12) = w * inverse;
+    return length;
+}
+
+// the world quad trees (record 0x0095f4fc: count +0xc, trees from +0x10) whose bounds (+0x40 mins, +0x50 maxs) meet
+// the box: both candidate lists cleared (triangles +0x1004, brushes +0x804), the clip map's checkcount (+0x60) bumped,
+// and each such tree walked (0x002c6840); returns the tree count (the clip map when there are none), as the game leaves
+// it in eax
+uint32_t CM_GatherBoxCandidates(uint32_t mins, uint32_t triangles, uint32_t brushes, uint32_t maxs) {
+    at<uint32_t>(triangles, 0x1004) = 0;
+    const uint32_t cm = ClipMap();
+    at<uint32_t>(brushes, 0x804) = 0;
+    at<uint32_t>(cm, 0x60) = at<uint32_t>(cm, 0x60) + 1;
+    uint32_t trees = title_global<uint32_t>(0x0095F4FC);
+    uint32_t result = cm;
+    for (int32_t i = 0; i < at<int32_t>(trees, 0x0C); i++) {
+        const uint32_t tree = at<uint32_t>(trees, 0x10 + uint32_t(i) * 4);
+        uint32_t mask = 0;
+        for (uint32_t k = 0; k < 3; k++) {
+            const float below = at<float>(tree, 0x40 + k * 4) - at<float>(maxs, k * 4);
+            const float above = at<float>(mins, k * 4) - at<float>(tree, 0x50 + k * 4);
+            const float gap = below > above ? below : above;
+            if (gap < at<float>(0x0082E3C0, k * 4)) mask |= 1u << k;
+        }
+        if (mask == 7) {
+            Call(kGatherTree, {tree, uint32_t(i), at<uint32_t>(tree, 4), tree + 0x10, at<uint32_t>(tree, 0x20), mins,
+                               maxs, triangles, brushes});
+            trees = title_global<uint32_t>(0x0095F4FC);
+        }
+        result = at<uint32_t>(trees, 0x0C);
+    }
+    return result;
+}
+
+// the start test of a capsule trace against the temporary box model (0x0095f504): start and end (+0, +0x10, all four
+// lanes) moved to the box center, the radius (+0x164) the smaller of the half x and half z sizes (half x unless half x
+// is larger), the half height (+0x168), the axis offset {0, 0, half z - radius} (+0x140), capsule mode (+0x160); then
+// the box model of the trace bounds (+0x40, +0x50; 0x002ccc50) tested with CM_TestBoxInBrush
+void CM_TestCapsuleInTempBox(uint32_t work) {
+    // the calls made at the game's depth (aligned to 16, 0x3c bytes and one register): the box model reads stack it
+    // never set (its w lanes), so that must be the same stack as the game's
+    struct Frame {
+        uint32_t entry = t_ctx->esp;
+        ~Frame() { t_ctx->esp = entry; }
+    } frame;
+    const uint32_t base = ((frame.entry - 4) & ~15u) - 0x40;
+    t_ctx->esp = base;
+    const uint32_t box = title_global<uint32_t>(0x0095F504);
+    const float half = g(0x0083EB24);
+    float center[4], extent[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        const float sum = at<float>(box, 0x10 + k * 4) + at<float>(box, 0x20 + k * 4);
+        center[k] = sum * half;
+        extent[k] = at<float>(box, 0x20 + k * 4) - center[k];
+    }
+    for (uint32_t k = 0; k < 4; k++) at<float>(work, k * 4) = at<float>(work, k * 4) - center[k];
+    for (uint32_t k = 0; k < 4; k++) at<float>(work, 0x10 + k * 4) = at<float>(work, 0x10 + k * 4) - center[k];
+    at<uint32_t>(work, 0x160) = 1;
+    const float radius = extent[0] > extent[2] ? extent[2] : extent[0];
+    at<float>(work, 0x164) = radius;
+    at<float>(work, 0x168) = extent[2];
+    at<float>(work, 0x140) = 0.0f;
+    at<float>(work, 0x144) = 0.0f;
+    at<float>(work, 0x148) = extent[2] - at<float>(work, 0x164);
+    const uint32_t contents = at<uint32_t>(at<uint32_t>(box, 4), 8);
+    CallRegs(kTempBoxModel, {{&X86Context::eax, work + 0x50}, {&X86Context::edx, 0}}, {work + 0x40, contents});
+    // the test with the box model's two arguments still on the stack
+    t_ctx->esp = base - 8;
+    kernel::G<uint32_t>(base - 8) = work + 0x40;
+    kernel::G<uint32_t>(base - 4) = contents;
+    CallReg(&X86Context::ecx, work, kTestBoxInBrush, {at<uint32_t>(box, 4)});
+}
+
+// whether a point (16-byte aligned) is outside a brush's bounds (+0x10 center, +0x20 half size; per axis the larger of
+// center - half - p and p - center - half not below 0x0082e680) or behind every side plane (+0x30 count, +0x34 sides
+// {normal, dist}, the dot product summed x, y, z): 1; 0 at the first side with p . normal - dist at or above 0. The
+// game leaves the answer in al over what eax held (the point, or the side index)
+uint32_t CM_BrushPointTest(uint32_t brush, uint32_t point) {
+    uint32_t mask = 0;
+    for (uint32_t k = 0; k < 3; k++) {
+        const float c = at<float>(brush, 0x10 + k * 4), h = at<float>(brush, 0x20 + k * 4), p = at<float>(point, k * 4);
+        const float top = c + h;
+        const float low = c - h;
+        const float below = low - p;
+        const float above = p - top;
+        const float gap = below > above ? below : above;
+        if (gap < at<float>(0x0082E680, k * 4)) mask |= 1u << k;
+    }
+    if (mask != 7) return (point & ~0xFFu) | 1;
+    const uint32_t count = at<uint32_t>(brush, 0x30);
+    if (!count) return 1;
+    const uint32_t sides = at<uint32_t>(brush, 0x34);
+    uint32_t i = 0;
+    for (; i < count; i++) {
+        const uint32_t side = sides + i * 16;
+        const float dx = at<float>(point, 0) * at<float>(side, 0);
+        const float dy = at<float>(point, 4) * at<float>(side, 4);
+        const float dz = at<float>(point, 8) * at<float>(side, 8);
+        const float dxy = dx + dy;
+        const float dot = dxy + dz;
+        const float d = dot - at<float>(side, 0x0C);
+        if (d >= 0.0f) return i & ~0xFFu;
+    }
+    return (i & ~0xFFu) | 1;
+}
+
+// CM_PointContents (0x002cc480) of a point moved into a model's frame: the point less the origin, turned by the
+// angles' axes (0x002a2af0; x = p . forward, y = 0 - p . right, z = p . up) unless the model is the temporary box
+// (+0x48 0x1ff) or every angle is 0; the point and the axes at their places in the game's frame, which the callees
+// read
+uint32_t CM_TransformedPointContents(uint32_t origin, uint32_t angles, uint32_t model, uint32_t point) {
+    struct Frame {
+        uint32_t entry = t_ctx->esp;
+        ~Frame() { t_ctx->esp = entry; }
+    } frame;
+    const uint32_t top = (frame.entry - 4) & ~15u;
+    const uint32_t base = top - 0x40;
+    t_ctx->esp = base;
+    const uint32_t local = top - 0x10, forward = top - 0x34, right = top - 0x28, up = top - 0x1C;
+    at<float>(local, 0) = at<float>(point, 0) - at<float>(origin, 0);
+    at<float>(local, 4) = at<float>(point, 4) - at<float>(origin, 4);
+    at<float>(local, 8) = at<float>(point, 8) - at<float>(origin, 8);
+    const bool rotate = at<uint32_t>(model, 0x48) != 0x1FF &&
+                        !(at<float>(angles, 0) == 0.0f && at<float>(angles, 4) == 0.0f && at<float>(angles, 8) == 0.0f);
+    if (rotate) {
+        CallRegs(kAngleVectors, {{&X86Context::esi, up}, {&X86Context::edi, right}}, {angles, forward});
+        const float dx = at<float>(local, 0), dy = at<float>(local, 4), dz = at<float>(local, 8);
+        const float fy = dy * at<float>(forward, 4);
+        const float fx = dx * at<float>(forward, 0);
+        const float fz = dz * at<float>(forward, 8);
+        const float fzy = fz + fy;
+        const float nx = fzy + fx;
+        const float ry = dy * at<float>(right, 4);
+        const float rz = dz * at<float>(right, 8);
+        const float uy = at<float>(up, 4) * dy;
+        const float uz = dz * at<float>(up, 8);
+        const float rzy = rz + ry;
+        const float rx = at<float>(right, 0) * dx;
+        const float rsum = rzy + rx;
+        at<float>(local, 4) = 0.0f - rsum;
+        const float uzy = uz + uy;
+        const float ux = at<float>(up, 0) * dx;
+        at<float>(local, 0) = nx;
+        at<float>(local, 8) = uzy + ux;
+    }
+    return CallRegs(kPointContents, {{&X86Context::eax, local}, {&X86Context::ecx, model}}, {});
 }
 
 }  // namespace decomp
@@ -244,7 +454,7 @@ DECOMP_FUNC(002AAFC0) {
 // the three words on the stack; the depth is left in ax, the last word in dx
 DECOMP_FUNC(0001BEF0) {
     const uint16_t c = uint16_t(decomp::Arg(ctx, 2));
-    const uint16_t depth = decomp::CM_BoxStackPush(uint16_t(decomp::Arg(ctx, 0)), uint16_t(decomp::Arg(ctx, 1)), c);
+    const uint16_t depth = decomp::CM_BoxTreeStack_Push(uint16_t(decomp::Arg(ctx, 0)), uint16_t(decomp::Arg(ctx, 1)), c);
     ctx.eax = (ctx.eax & 0xFFFF0000u) | depth;
     ctx.ecx = uint16_t(depth - 1);
     ctx.edx = (ctx.edx & 0xFFFF0000u) | c;
@@ -253,7 +463,7 @@ DECOMP_FUNC(0001BEF0) {
 
 // the output in eax, the rows in ecx
 DECOMP_FUNC(002BA8E0) {
-    decomp::CM_TransposeAxis(ctx.eax, ctx.ecx);
+    decomp::Mat34_Transpose3(ctx.eax, ctx.ecx);
     ctx.eax += 0x38;
     ctx.ecx += 0x2C;
     ctx.edx = 0;
@@ -263,7 +473,7 @@ DECOMP_FUNC(002BA8E0) {
 // the vector in eax (returned), the rows in ecx
 DECOMP_FUNC(002C7220) {
     ctx.edx = kernel::R32(ctx.eax + 0x0C);
-    const float last = decomp::CM_RotateVector(ctx.eax, ctx.ecx);
+    const float last = decomp::Mat34_RotateVector(ctx.eax, ctx.ecx);
     ctx.xmm[0].u[0] = std::bit_cast<uint32_t>(last);
     ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
     decomp::ReturnCdecl(ctx);
@@ -277,25 +487,25 @@ DECOMP_FUNC(002C1060) {
 
 // the model in esi, the trace work in ecx
 DECOMP_FUNC(002CB560) {
-    decomp::CM_TestBoxInModelBrushes(ctx.esi, ctx.ecx);
+    decomp::CM_TestInBrushes(ctx.esi, ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
 // the model in esi, the trace work on the stack
 DECOMP_FUNC(002D41F0) {
-    ctx.eax = decomp::CM_SightTraceModelBrushes(ctx.esi, decomp::Arg(ctx, 0));
+    ctx.eax = decomp::CM_ModelBrushesBlockSight(ctx.esi, decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
 // the model in edi, the trace work in esi
 DECOMP_FUNC(002D4F10) {
-    decomp::CM_TraceThroughModelBrushes(ctx.edi, ctx.esi);
+    decomp::CM_TraceThroughBrushes(ctx.edi, ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
 
 // the key in eax, the list index in ecx, the model lists in ebx
 DECOMP_FUNC(002AFB10) {
-    ctx.eax = decomp::CM_FindModel(ctx.eax, ctx.ecx, ctx.ebx);
+    ctx.eax = decomp::CM_FindInlineModel(ctx.eax, ctx.ecx, ctx.ebx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -304,3 +514,43 @@ DECOMP_FUNC(002AAF00) {
     decomp::CM_FloodArea_r(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
+// the owner and the sector on the stack
+DECOMP_FUNC(002AB010) {
+    ctx.eax = decomp::CM_SectorTree_UnlinkOwner_r(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the vector in eax, the output in esi; the length on the x87
+DECOMP_FUNC(002A3240) {
+    float inverse = 0.0f;
+    const float length = decomp::Vec4Normalize(ctx.eax, ctx.esi, inverse);
+    for (int k = 0; k < 4; k++) ctx.xmm[0].f[k] = inverse;
+    x87_push(ctx, double(length));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the maxs in edi; the mins and the two lists on the stack
+DECOMP_FUNC(002CB0F0) {
+    ctx.eax = decomp::CM_GatherBoxCandidates(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the trace work in esi, left in ecx
+DECOMP_FUNC(002D4250) {
+    decomp::CM_TestCapsuleInTempBox(ctx.esi);
+    ctx.ecx = ctx.esi;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the brush in ecx, the point on the stack
+DECOMP_FUNC(002CB420) {
+    ctx.eax = decomp::CM_BrushPointTest(ctx.ecx, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the origin in eax, the angles in edx, the model in ebx, the point on the stack
+DECOMP_FUNC(002DB500) {
+    ctx.eax = decomp::CM_TransformedPointContents(ctx.eax, ctx.edx, ctx.ebx, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
