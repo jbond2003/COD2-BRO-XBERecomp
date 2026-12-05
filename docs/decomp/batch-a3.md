@@ -29,3 +29,13 @@
 | NAL_Quat_Fixup | 0x81C80 | nal_codec.cpp | fork test (60) |
 | NAL_PosOri_Fixup | 0x829C0 | nal_codec.cpp | fork test (60) |
 | NAL_Packed8Float1_SkipStatic | 0x7D650 | nal_codec.cpp | fork test (60) |
+| NAL_Int1_CopyState | 0x7C8E0 | nal_codec.cpp | fork test (60) |
+| NAL_Float4_CopyChannels | 0x80CB0 | nal_codec.cpp | fork test (60) |
+| NAL_PosOri_CopyState | 0x82960 | nal_codec.cpp | play check (300), fork test (60) |
+| NAL_Packed16EntropyIKSpin copy (cdecl) | 0x83BB0 | nal_codec.cpp | fork test (60) |
+| PosOri CopyState slot wrapper | 0x82940 | nal_codec.cpp | play check (300) |
+| Packed16EntropyIKSpin CopyState slot wrapper | 0x83B90 | nal_codec.cpp | fork test (60) |
+| NAL_Float3_SkipFixedBlock | 0x80C60 | nal_codec.cpp | fork test (60) |
+| NAL_Entropy_SkipStatic4 | 0x81E60 | nal_codec.cpp | play check (10) |
+| NAL_SignalCounter_SkipStatic | 0x7C570 | nal_codec.cpp | fork test (200) |
+| NAL_SkipPrefixedStreams4 | 0x809D0 | nal_codec.cpp | play check (1) |
