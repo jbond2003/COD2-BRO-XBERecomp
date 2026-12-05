@@ -485,6 +485,78 @@
 | PM_UpdateAimDownSightFlag (move flag 0x10000 set each frame while the aim button is held and the player can aim) | 0x00002AD430 | bg_pmove.cpp | instruction by instruction; checked in play, 100 calls, all identical, and 20,000 made-up cases identical |
 | PM_ProneUndoBlockedMove (prone: the move undone where the feet do not fit) | 0x00002E2A30 | bg_pmove.cpp | instruction by instruction; checked in play (one call), and 2,000 forced calls (prone or not, origins moved up to 8 units), over 50 of them checked by the checker, all identical |
 | PM_StartReload (a reload begun: plain or from empty, its third person animation, time and state) | 0x00002EC2E0 | bg_pmove.cpp | instruction by instruction; 1,000 forced calls with made-up clip and def type, about 40 of them checked by the checker, all identical |
+| CG_PredictPlayerState (the local player's state run forward through the unacknowledged user commands, the mover error decayed) | 0x0028ACC0 | cg_ents.cpp | instruction by instruction, its aligned frame and locals at the game's addresses, the x87 error length one operation per statement; checked in play (300 calls, identical) and 12 made-up calls: no prediction, pmove_fixed at two rates, error decay off, the 0x94a974 command clean-up, the first-call copy, an old command time, and the mover error path with large, small and long-decayed errors |
+| FxSystem_Stop (a system told to stop) | 0x00094800 | fx.cpp | instruction by instruction; checked in play (200 calls, identical) and 1 made-up call |
+| FxRandom_Reset (the effects' random index back to 0) | 0x0009B9C0 | fx.cpp | instruction by instruction; checked in play (300 calls, identical) |
+| FxRandom_Restore (the effects' random index restored) | 0x0009BEC0 | fx.cpp | instruction by instruction; checked in play (300 calls, identical) and 1 made-up call |
+| FxParamBlock_Set (a value of a parameter block set) | 0x0009C330 | fx.cpp | instruction by instruction, registers as the game leaves them; checked in play (300 calls, identical) and 2 made-up calls |
+| FxEffectDef_SetElementValue (an element's value of an effect definition set) | 0x00096460 | fx.cpp | instruction by instruction; the play does not reach it; 3 made-up calls |
+| FxSystemDef_IsEmitterVisible (whether an emitter of a system definition is visible) | 0x000965A0 | fx.cpp | instruction by instruction; checked in play (300 calls, identical) and 4 made-up calls |
+| apsAlloc (an allocation from the aps memory manager) | 0x0009BE80 | fx.cpp | instruction by instruction; checked in play (200 calls, identical) |
+| apsAddPool (a pool registered with the aps memory manager) | 0x0009C050 | fx.cpp | instruction by instruction; checked in play (1 call, identical) |
+| FxComponent_DelayDone (whether a component's delay has run out) | 0x00024200 | fx.cpp | instruction by instruction; the play does not reach it; 12 made-up calls (flag off and on, delays below, at and above the limit, negative, NaN) |
+| apsPool_HasRoom (whether the particle pool has room for a count) | 0x0009F220 | fx.cpp | instruction by instruction; checked in play (50 calls, identical) and 4 made-up counts |
+| FxSystem_UpdateBounds (a system's bounds updated through an aligned local) | 0x00094AB0 | fx.cpp | instruction by instruction, the aligned frame as the game's; the play does not reach it; 1 made-up call on a live system |
+| apsActionSource_Count (the particles a source action spawns this step, its fraction carried) | 0x000A0E50 | fx.cpp | instruction by instruction, one float operation per statement; checked in play (300 calls, identical) and 3 made-up calls |
+| apsActionBurst_Count (a burst action's count, once) | 0x000A0E90 | fx.cpp | instruction by instruction; checked in play (300 calls, identical) and 3 made-up calls (spent, fresh, part way) |
+| FxEmitter_QueueParticleKill (a particle queued in the kill ring) | 0x000971D0 | fx.cpp | instruction by instruction; checked in play (300 calls, identical) and 6 made-up calls (ring start, end and wrap, with and without particles) |
+| FxSystem_FindEmitterByName (a system's emitter by name) | 0x00094810 | fx.cpp | instruction by instruction, its key local at the game's address; checked in play (300 calls, identical) |
+| FxBuffers_Flip (the effects' draw buffers flipped) | 0x0009D2F0 | fx.cpp | instruction by instruction; checked in play (300 calls, identical) |
+| FX_FreeEffect (an effect freed and its slot put on the free list) | 0x00238540 | fx.cpp | instruction by instruction; the play does not reach it; 4 made-up calls (none, a free list with room, full, one short of full) |
+| FxComponent_GetEntity (a component's entity from its handle) | 0x000241D0 | fx.cpp | instruction by instruction; checked in play (300 calls, identical) and 2 made-up out-of-range handles |
+| FX_HasParticleRoom (whether there is room for a definition's particles) | 0x00094890 | fx.cpp | instruction by instruction; checked in play (50 calls, identical) |
+| FxEmitter_FreeParticles (an emitter's particles freed) | 0x000971A0 | fx.cpp | instruction by instruction; checked in play (250 calls, identical) and 1 made-up call with no block |
+| ShakeRumbleDesc_Destroy (a shake/rumble description's two names freed) | 0x00014710 | fx.cpp | instruction by instruction; checked in play (10 calls, identical) |
+| apsMemoryPool_FreeSlots (a memory pool's slot table freed) | 0x0009BEE0 | fx.cpp | instruction by instruction; the play does not reach it; 3 made-up calls (no table, the pool's own, an allocated one) |
+| FxInstance_Init (an effect instance set up with the next serial number) | 0x00296D80 | fx.cpp | instruction by instruction; checked in play (50 calls, identical) |
+| FxShakeRumbleComponent_Stop (a shake/rumble component's shake ended and rumble let go) | 0x0029AE90 | fx.cpp | instruction by instruction; the play does not reach it; 2 made-up calls (with and without a rumble); the shake path is not tested |
+| FxComponentB_IsOwnerGone (whether a component's owner is gone) | 0x0029D620 | fx.cpp | instruction by instruction, eax and dl as the game leaves them; checked in play (1 call, identical) and 2 made-up calls (owner unused, owner used and not followed) |
+| apsMemoryPool_Free (an item freed back to a memory pool) | 0x0009B770 | fx.cpp | instruction by instruction; checked in play (200 calls, identical) |
+| FX_StopEffect (an effect stopped and given back to the effect pool) | 0x00095210 | fx.cpp | instruction by instruction; checked in play (50 calls, identical) |
+| apsPtrArray_Alloc (an array of pointers from the allocator) | 0x00095830 | fx.cpp | instruction by instruction, the saved registers on the stack; checked in play (50 calls, identical) |
+| FxBox_Expand (a box grown on every side) | 0x00097B60 | fx.cpp | instruction by instruction, one float operation per lane; checked in play (300 calls, identical) and 1 made-up call |
+| AnimScript_LoadNotetracks (a clip's notetracks as hashed name/time refs, then the player) | 0x1DE20 | anim_script.cpp | play check, ok 10 bad 0 |
+| AnimQuat_ToMatrix (unit quaternion to 3x4 rows, SSE) | 0x1C890 | anim_script.cpp | play check, ok 300 bad 0 |
+| AnimMatrix_TransformPoint (point through a 3x4 matrix, SSE) | 0x1C9F0 | anim_script.cpp | play check, ok 300 bad 0 |
+| AnimTransform_Multiply (quaternion+translation product) | 0x1CAE0 | anim_script.cpp | play check, ok 300 bad 0 |
+| AnimQuatPos_ToMatrix (quaternion+translation to 3x4 matrix) | 0x1CBE0 | anim_script.cpp | play check, ok 300 bad 0 |
+| Mat44_MultiplyInPlace (matrix rows times b, into m and out) | 0x1C5B0 | anim_script.cpp | play check, ok 300 bad 0 |
+| Anim_CreateClipState (clip state in a client's memory context) | 0x1DB80 | anim_script.cpp | play check, ok 10 bad 0 |
+| CM_WorldMesh_Fixup (a mesh's four arrays placed at the cursor) | 0x1BE40 | cm_reloc.cpp | fork test 100 bad 0 (also through 0x1CFF0 in play) |
+| CM_WorldTreeNodes_Fixup (node, leaf and plane arrays) | 0x1CE30 | cm_reloc.cpp | fork test 100 bad 0 (also through 0x1CFF0 in play) |
+| Dcg_RelocateModel (an inline model's brushes) | 0x1CED0 | cm_reloc.cpp | fork test 100 bad 0 |
+| Dcg_RelocateModels (the inline model list) | 0x1CF50 | cm_reloc.cpp | play check ok 1 bad 0; fork test 100 bad 0 |
+| CM_WorldTree_Fixup (meshes, brushes and nodes of the world tree) | 0x1CFF0 | cm_reloc.cpp | play check ok 1 bad 0; fork test 100 bad 0 |
+| DObj_SetLod (the object's level of detail, nearest the model has) | 0x1D0F0 | dobj.cpp | play check ok 300 bad 0; fork test 300 bad 0 |
+| nglMeshBuilder_AddStrip (an index strip joined to the last) | 0x1D280 | ngl_mesh.cpp | play check ok 10 bad 0; fork test 300 bad 0 |
+| NAL_FindClip (the clip manager's lookup) | 0x8D950 | nal_anim.cpp | play check ok 50 bad 0 |
+| NAL_FindSkeleton (the skeleton manager's lookup) | 0x8E0D0 | nal_anim.cpp | fork test 10 bad 0 |
+| NAL_PtrField4 (p's +4, or 0) | 0x8D9A0 | nal_anim.cpp | play check ok 10 bad 0 |
+| NAL_AnimFile_Release (handed back to its manager) | 0x8DCB0 | nal_anim.cpp | play check ok 1 bad 0 |
+| NAL_Manager828_Release (handed back to its manager) | 0x8E060 | nal_anim.cpp | fork test 10 bad 0 |
+| NAL_Skeleton_Release (handed back to its manager) | 0x8E2C0 | nal_anim.cpp | fork test 10 bad 0 |
+| NAL_InitRegisteredTypes (each registered type's first virtual) | 0x8ED30 | nal_anim.cpp | play check ok 1 bad 0 |
+| NAL_ChannelClass_Register (class into the channel registry by name) | 0x8B4D0 | nal_anim.cpp | fork test 20 bad 0 |
+| NAL_GenericAnim_GetRootTransform (root transform, or the identity) | 0x86D30 | nal_anim.cpp | play check ok 300 bad 0 |
+| NAL_AnimPlayer_AddBinding (binding appended to the player's list) | 0x8EDA0 | nal_anim.cpp | play check ok 1 bad 0 |
+| NAL_GenericAnim_DestroyState (state destroyed and freed) | 0x7BD20 | nal_anim.cpp | fork test 100 bad 0 |
+| NAL_AnimTrack_DeletingDtor (destructor, free on flag) | 0x8B480 | nal_anim.cpp | play check ok 10 bad 0; fork test 100 bad 0 |
+| NAL_AnimPlayer_DeletingDtor (destructor, free on flag) | 0x8E330 | nal_anim.cpp | fork test 100 bad 0 |
+| NAL_StreamedAnim_DeletingDtor (destructor, free on flag) | 0x8E350 | nal_anim.cpp | fork test 100 bad 0 |
+| NAL_GenericAnim_DeletingDtor (state destroyed, base vtable, free on flag) | 0x7BD40 | nal_anim.cpp | fork test 100 bad 0 |
+| NAL_AnimTrackBase_DeletingDtor (clip user count dropped, free on flag) | 0x86CB0 | nal_anim.cpp | fork test 50 bad 0 |
+| NAL_AnimPlayer_Dtor (bindings released and freed) | 0x8ED50 | nal_anim.cpp | fork test 100 bad 0 |
+| NAL_AnimState_Destroy (channels freed, data freed or back to the pool) | 0x86DA0 | nal_anim.cpp | play check ok 300 bad 0; fork test 300 bad 0 |
+| NAL_AnimTrack_Dtor (shared table entry released, state destroyed) | 0x87420 | nal_anim.cpp | play check ok 10 bad 0; fork test 300 bad 0 |
+| NAL_StreamedAnim_Dtor (requests released, buffers freed, then the player's) | 0x8E370 | nal_anim.cpp | fork test 100 bad 0 |
+| NAL_ClipSetPlayer_Create (clip set player allocated and initialised) | 0x8EE40 | nal_anim.cpp | fork test 20 bad 0 |
+| NAL_BlockCache_FreeAll (each cached block back to its allocator) | 0x8F170 | nal_anim.cpp | fork test 100 bad 0 |
+| NAL_GroupedAnimFile_ForEachClip (each clip of each group) | 0x8DE20 | nal_anim.cpp | fork test 100 bad 0 |
+| NAL_AnimState_Copy (channels copied at the source's frame) | 0x86E50 | nal_anim.cpp | play check ok 300 bad 0; fork test 200 bad 0 |
+| NAL_AnimState_CopyRange (channels copied at a given frame) | 0x86EC0 | nal_anim.cpp | play check ok 300 bad 0; fork test 200 bad 0 |
+| NAL_Skeleton_Register (found and counted, or typed and added) | 0x8E130 | nal_anim.cpp | play check ok 10 bad 0 |
+| NAL_StreamedAnim_Create (streamed anim allocated, fields cleared) | 0x8E3F0 | nal_anim.cpp | play check ok 1 bad 0; fork test 20 bad 0 |
+| NAL_BlockCache_Touch (block moved to the front of the cache) | 0x8F220 | nal_anim.cpp | play check ok 300 bad 0; fork test 300 bad 0 |
 
 ## Log
 
@@ -551,3 +623,12 @@
 - Player movement (Pmove): view height, footstep and land events by surface, fire spread, button flags, weapon state
   ends and timers, aim and melee states, jump start, accelerate, friction, the lerp curve, ammo check, prone undo,
   reload start (30 functions, `bg_pmove.cpp`). Play reaches little of Pmove, so most rest on made-up state.
+- Client player state prediction, and the effects system's helpers: stopping systems and effects, random state,
+  parameter blocks, emitter lookup and visibility, particle pools and buffers, bounds, shake and rumble stop
+  (30 functions, `cg_ents.cpp`, `fx.cpp`).
+- Animation: notetrack loading, quaternion and matrix helpers, clip state; world and model relocation after load;
+  model LOD; mesh strips; the NAL animation manager's lookups, registration, destructors, copies and block cache
+  (42 functions, `anim_script.cpp`, `cm_reloc.cpp`, `dobj.cpp`, `ngl_mesh.cpp`, `nal_anim.cpp`). AnimScript_Construct
+  0x1DC10 left out: it copies leftover stack words into the object when a channel is missing.
+- `hooked.py` also lists functions already decompiled (and other worktrees' via DECOMP_ALSO), and addresses with no
+  recompiled function of their own.

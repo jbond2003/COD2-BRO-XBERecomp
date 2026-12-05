@@ -4,6 +4,8 @@
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
 
+#include <vector>
+
 namespace decomp {
 namespace {
 
@@ -17,6 +19,71 @@ constexpr uint32_t kSetRef = 0x0011D5D0;    // a script reference set to the arg
 uint32_t DeleteIf(uint32_t self, uint32_t flags) {
     if (flags & 1) Call(kFree, {self});
     return self;
+}
+
+
+// packed SSE values as the game's code handles them, lane by lane, with the instructions it uses
+struct V4 {
+    uint32_t u[4] = {};
+    float f(int i) const { return std::bit_cast<float>(u[i]); }
+    static V4 Load(uint32_t addr) {
+        V4 v;
+        for (int i = 0; i < 4; i++) v.u[i] = at<uint32_t>(addr, uint32_t(i) * 4);
+        return v;
+    }
+    static V4 Reg(int r) {
+        V4 v;
+        for (int i = 0; i < 4; i++) v.u[i] = t_ctx->xmm[r].u[i];
+        return v;
+    }
+    void Store(uint32_t addr) const {
+        for (int i = 0; i < 4; i++) at<uint32_t>(addr, uint32_t(i) * 4) = u[i];
+    }
+    void ToReg(int r) const {
+        for (int i = 0; i < 4; i++) t_ctx->xmm[r].u[i] = u[i];
+    }
+};
+V4 Scalar(float x) {
+    V4 v;
+    v.u[0] = Bits(x);
+    return v;
+}
+V4 Shufps(const V4& d, const V4& s, uint32_t imm) {
+    V4 r;
+    r.u[0] = d.u[imm & 3];
+    r.u[1] = d.u[(imm >> 2) & 3];
+    r.u[2] = s.u[(imm >> 4) & 3];
+    r.u[3] = s.u[(imm >> 6) & 3];
+    return r;
+}
+V4 Addps(const V4& a, const V4& b) {
+    V4 r;
+    for (int i = 0; i < 4; i++) {
+        const float x = a.f(i) + b.f(i);
+        r.u[i] = Bits(x);
+    }
+    return r;
+}
+V4 Subps(const V4& a, const V4& b) {
+    V4 r;
+    for (int i = 0; i < 4; i++) {
+        const float x = a.f(i) - b.f(i);
+        r.u[i] = Bits(x);
+    }
+    return r;
+}
+V4 Mulps(const V4& a, const V4& b) {
+    V4 r;
+    for (int i = 0; i < 4; i++) {
+        const float x = a.f(i) * b.f(i);
+        r.u[i] = Bits(x);
+    }
+    return r;
+}
+V4 Xorps(const V4& a, const V4& b) {
+    V4 r;
+    for (int i = 0; i < 4; i++) r.u[i] = a.u[i] ^ b.u[i];
+    return r;
 }
 
 }  // namespace
@@ -405,6 +472,350 @@ uint32_t AnimLoader_SkipOffsets(uint32_t loader) {
     return block;
 }
 
+namespace {
+// the anim name hash with ASCII-only folding (A-Z to lower case, as the notetrack loader inlines it)
+uint32_t HashNameAscii(uint32_t s) {
+    uint32_t h = 0;
+    if (s == 0) return 0;
+    for (; at<uint8_t>(s, 0) != 0; s++) {
+        int8_t c = at<int8_t>(s, 0);
+        if (c >= 0x41 && c <= 0x5A) c = int8_t(c + 0x20);
+        h = ((h >> 27) | (h << 5)) ^ uint32_t(int32_t(c));
+    }
+    return h;
+}
+
+// a 32-byte anim name built from a string (0x00011060)
+void MakeName(uint32_t dst, uint32_t str) { CallRegs(0x00011060, {{&X86Context::ecx, dst}}, {str}); }
+}  // namespace
+
+// AnimScript_LoadNotetracks: the script's (ecx) notetrack references (+0x30, a counted array of 0xc bytes) rebuilt
+// from the clip (the argument, when it is of type 0x00903f98): the notetracks of its "notetrack" channel (0x00022be0,
+// then 0x00022d10) by name hash and time over the clip's frame count (+0x44), or two empty ones; then the "end"
+// note at 1.0 and a terminator at 0x0083ee54, with the allocator's flags (0x0095f5d0) off meanwhile. The clip's
+// player (0x00087dd0, 0x30 bytes) in eax, or 0
+uint32_t AnimScript_LoadNotetracks(uint32_t self, uint32_t arg) {
+    const uint8_t saved = title_global<uint8_t>(0x0095F5D0);
+    title_global<uint8_t>(0x0095F5D1) = 0;
+    title_global<uint8_t>(0x0095F5D0) = 0;
+    const uint32_t clip = (arg != 0 && at<uint32_t>(arg, 0) == title_global<uint32_t>(0x00903F98)) ? arg : 0;
+    const uint32_t old = at<uint32_t>(self, 0x30);
+    if (old != 0) {
+        const int32_t n = at<int32_t>(old, uint32_t(-4));
+        uint32_t ref = old + uint32_t(n) * 0xC;
+        for (int32_t i = n; i > 0; i--) {
+            ref -= 0xC;
+            CallRegs(0x0011D640, {{&X86Context::ecx, ref}, {&X86Context::esi, ref}, {&X86Context::ebx, old - 4},
+                                  {&X86Context::ebp, self}, {&X86Context::edi, uint32_t(i)}},
+                     {});
+        }
+        Call(kFree, {old - 4});
+    }
+    at<uint32_t>(self, 0x30) = 0;
+    uint32_t refs = 0, cursor = 0;
+    uint32_t notes = 0;
+    bool timed = false;
+    float frames = 0.0f, last = 0.0f;
+    {
+        GuestArray<uint32_t, 8> a({}), b({});
+        GuestArray<uint32_t, 4> record({});
+        MakeName(a.addr(), 0x00832B1C);
+        MakeName(b.addr(), 0x00832B10);
+        CallRegs(0x00022BE0, {{&X86Context::edi, at<uint32_t>(clip, 0x30)}, {&X86Context::ebp, self}},
+                 {record.addr(), b.addr(), a.addr()});
+        if (at<uint32_t>(record.addr(), 0) == 0) {
+            MakeName(b.addr(), 0x00832B1C);
+            MakeName(a.addr(), 0x00832B04);
+            CallRegs(0x00022BE0, {{&X86Context::edi, at<uint32_t>(clip, 0x30)}, {&X86Context::ebp, self}},
+                     {record.addr(), a.addr(), b.addr()});
+        }
+        if (at<uint32_t>(record.addr(), 0) != 0)
+            notes = CallRegs(0x00022D10, {{&X86Context::ebx, clip}, {&X86Context::ebp, self}}, {record.addr()});
+    }
+    if (notes != 0) {
+        const int32_t strings = at<int32_t>(notes, 8);
+        std::vector<uint32_t> names(strings > 0 ? size_t(strings) : 0);
+        uint32_t str = notes + at<uint32_t>(notes, 4) * 8 + 0xC;
+        for (int32_t i = 0; i < strings; i++) {
+            names[size_t(i)] = str;
+            uint32_t len = 0;
+            while (at<uint8_t>(str, len) != 0) len++;
+            str += len + 1;
+        }
+        const uint32_t m = at<uint32_t>(notes, 4) + 2;
+        const uint32_t block = Call(0x00042C30, {m * 12 + 4});
+        if (block != 0) {
+            at<uint32_t>(block, 0) = m;
+            for (uint32_t k = 0; k < m; k++)
+                CallRegs(kSetRef, {{&X86Context::ecx, block + 4 + k * 0xC}, {&X86Context::esi, block + 4 + k * 0xC},
+                                   {&X86Context::ebx, notes}, {&X86Context::ebp, block + 4}, {&X86Context::edi, m - k}},
+                         {0});
+            refs = block + 4;
+        }
+        at<uint32_t>(self, 0x30) = refs;
+        cursor = refs;
+        if (at<uint32_t>(notes, 8) != 0) {
+            for (int32_t j = 0; j < at<int32_t>(notes, 4); j++) {
+                const uint32_t idx = at<uint32_t>(notes, 0xC + uint32_t(j) * 8);
+                const uint32_t name = idx < names.size() ? names[idx] : 0;
+                CallRegs(0x0011DD20, {{&X86Context::ecx, cursor}, {&X86Context::esi, cursor}, {&X86Context::ebx, notes},
+                                      {&X86Context::edi, uint32_t(j)}},
+                         {name});
+                at<uint32_t>(cursor, 4) = HashNameAscii(name);
+                const float t = float(at<int32_t>(notes, 0x10 + uint32_t(j) * 8));
+                frames = float(at<int32_t>(clip, 0x44));
+                last = t / frames;
+                timed = true;
+                at<float>(cursor, 8) = last;
+                cursor += 0xC;
+            }
+        }
+    } else {
+        const uint32_t block = Call(0x00042C30, {0x1C});
+        if (block != 0) {
+            at<uint32_t>(block, 0) = 2;
+            refs = block + 4;
+            CallRegs(0x00011240, {{&X86Context::esi, refs}, {&X86Context::ebp, self}}, {refs, 0x0C, 2, 0x0001DC00});
+        }
+        at<uint32_t>(self, 0x30) = refs;
+        cursor = refs;
+    }
+    CallRegs(0x0011DD20, {{&X86Context::ecx, cursor}, {&X86Context::esi, cursor}}, {0x00832B28});
+    if (!(title_global<uint8_t>(0x0098BB70) & 1)) {
+        title_global<uint32_t>(0x0098BB70) |= 1;
+        title_global<uint32_t>(0x0098BB6C) = HashNameAscii(0x00832B28);
+    }
+    at<uint32_t>(cursor, 4) = title_global<uint32_t>(0x0098BB6C);
+    at<float>(cursor, 8) = g(0x0083EB20);
+    const uint32_t name = at<uint32_t>(cursor, 0xC);
+    cursor += 0xC;
+    if (name != 0) {
+        CallRegs(0x0011D5B0, {{&X86Context::ecx, name}, {&X86Context::esi, cursor}}, {});
+        at<uint32_t>(cursor, 0) = 0;
+    }
+    at<uint32_t>(cursor, 4) = 0;
+    at<float>(cursor, 8) = g(0x0083EE54);
+    X86Context& ctx = *t_ctx;
+    const X86Xmm zero{};
+    ctx.xmm[0] = zero;
+    ctx.xmm[0].u[0] = Bits(g(0x0083EE54));
+    if (timed) {
+        ctx.xmm[1] = zero;
+        ctx.xmm[1].u[0] = Bits(frames);
+    }
+    const uint32_t data = at<uint32_t>(clip, 0x30);
+    uint32_t eax = 0;
+    const uint32_t player = CallRegs(kAlloc, {{&X86Context::esi, data}, {&X86Context::edi, clip}}, {0x30, 4, 0});
+    if (player != 0)
+        eax = CallRegs(0x00087DD0, {{&X86Context::ecx, player}, {&X86Context::esi, data}, {&X86Context::edi, clip}}, {clip, data});
+    title_global<uint8_t>(0x0095F5D1) = 0;
+    title_global<uint8_t>(0x0095F5D0) = saved;
+    return eax;
+}
+
+namespace {
+
+// the rotation rows of a unit quaternion (16-byte aligned: x, y, z, w) into m +0, +0x10, +0x20, the shared SSE
+// steps of 0x1C890 and 0x1CBE0; xmm0..xmm7 as the game leaves them
+void QuatRows(uint32_t m, uint32_t quat) {
+    V4 x0 = V4::Load(quat);
+    V4 x5 = V4::Load(0x0082E6B0);
+    V4 x1 = Addps(x0, x0);
+    V4 x2 = Shufps(x1, x1, 0xFF);
+    V4 x3 = x2;
+    x2 = Mulps(x0, x3);
+    x3 = Xorps(V4::Load(0x0082E0B0), x2);
+    V4 x4 = Shufps(x2, x2, 0xFF);
+    x4 = Subps(x4, x5);
+    V4 x6 = Shufps(x0, x0, 0x00);
+    V4 x7 = Mulps(x1, x6);
+    x5 = Shufps(x4, x3, 0x20);
+    x5 = Shufps(x5, x2, 0x58);
+    x5 = Addps(x5, x7);
+    const V4 row0tmp = x5;
+    x5 = Shufps(x2, x4, 0x02);
+    x6 = Shufps(x5, x3, 0x08);
+    x3 = Shufps(x3, x2, 0x01);
+    x2 = Shufps(x0, x0, 0xAA);
+    x5 = Shufps(x0, x0, 0x55);
+    x0 = row0tmp;
+    x7 = x1;
+    x1 = Mulps(x1, x2);
+    x2 = x0;
+    x3 = Shufps(x3, x4, 0x08);
+    x3 = Addps(x3, x1);
+    x1 = V4::Load(0x0082E6A0);
+    x2 = Shufps(x2, x1, 0x0A);
+    x0 = Shufps(x0, x2, 0x84);
+    x0.Store(m);
+    x7 = Mulps(x7, x5);
+    x6 = Addps(x6, x7);
+    x0 = Shufps(x6, x1, 0x0A);
+    x6 = Shufps(x6, x0, 0x84);
+    x6.Store(m + 0x10);
+    x0 = Shufps(x3, x1, 0x0A);
+    x3 = Shufps(x3, x0, 0x84);
+    x3.Store(m + 0x20);
+    x0.ToReg(0), x1.ToReg(1), x2.ToReg(2), x3.ToReg(3), x4.ToReg(4), x5.ToReg(5), x6.ToReg(6), x7.ToReg(7);
+}
+
+}  // namespace
+
+// a unit quaternion (the argument, 16-byte aligned: x, y, z, w) as the rows of a 3x4 matrix (ecx; rows 16 bytes,
+// the fourth column 0 and +0x3c 1), in the game's SSE steps
+void AnimQuat_ToMatrix(uint32_t m, uint32_t quat) {
+    at<float>(m, 0x1C) = 0.0f;
+    at<float>(m, 0x0C) = 0.0f;
+    at<float>(m, 0x38) = 0.0f;
+    at<float>(m, 0x34) = 0.0f;
+    at<float>(m, 0x30) = 0.0f;
+    at<float>(m, 0x2C) = 0.0f;
+    at<float>(m, 0x3C) = g(0x0083EB20);
+    QuatRows(m, quat);
+}
+
+// a rotation (quaternion at src) and translation (src+0x10, 3 floats) as a 3x4 matrix (out, the fourth column 0
+// and +0x3c 1)
+void AnimQuatPos_ToMatrix(uint32_t out, uint32_t src) {
+    at<float>(out, 0x1C) = 0.0f;
+    at<float>(out, 0x0C) = 0.0f;
+    at<float>(out, 0x2C) = 0.0f;
+    at<float>(out, 0x3C) = g(0x0083EB20);
+    QuatRows(out, src);
+    at<uint32_t>(out, 0x30) = at<uint32_t>(src, 0x10);
+    at<uint32_t>(out, 0x34) = at<uint32_t>(src, 0x14);
+    at<uint32_t>(out, 0x38) = at<uint32_t>(src, 0x18);
+}
+
+// the point (second argument, 4 floats) through the matrix (third argument: rows at +0, +0x10, +0x20, the
+// translation at +0x30) into out (first argument, 3 floats); xmm0..xmm3 as the game leaves them
+void AnimMatrix_TransformPoint(uint32_t out, uint32_t point, uint32_t m) {
+    V4 x0 = V4::Load(point);
+    V4 x2 = V4::Load(m);
+    V4 x3 = V4::Load(m + 0x10);
+    V4 x1 = Shufps(x0, x0, 0x00);
+    x2 = Mulps(x2, x1);
+    x1 = Addps(V4::Load(m + 0x30), x2);
+    x2 = Shufps(x0, x0, 0x55);
+    x3 = Mulps(x3, x2);
+    x2 = Shufps(x0, x0, 0xAA);
+    x0 = Mulps(V4::Load(m + 0x20), x2);
+    x1 = Addps(x1, x3);
+    x1 = Addps(x1, x0);
+    at<uint32_t>(out, 0) = x1.u[0];
+    at<uint32_t>(out, 4) = x1.u[1];
+    at<uint32_t>(out, 8) = x1.u[2];
+    Scalar(x1.f(2)).ToReg(0);
+    x1.ToReg(1), x2.ToReg(2), x3.ToReg(3);
+}
+
+
+// two rotation+translation transforms (16-byte aligned quaternion, then translation at +0x10) combined into out:
+// the quaternion product of a and b, and a's translation turned by b's rotation plus b's translation
+void AnimTransform_Multiply(uint32_t out, uint32_t a, uint32_t b) {
+    const V4 x0in = V4::Load(b);
+    const V4 x1 = V4::Load(a);
+    V4 x2 = Mulps(x1, x0in);
+    V4 x3 = Shufps(x2, x2, 0x4E);
+    x3 = Addps(x3, x2);
+    x2 = Shufps(x1, x1, 0xC9);
+    const V4 x4a = Mulps(x2, x0in);
+    x2 = Shufps(x0in, x0in, 0xC9);
+    V4 x5 = Mulps(x1, x2);
+    x2 = Subps(x5, x4a);
+    V4 x4 = V4::Load(0x008375D0);
+    x5 = Shufps(x3, x3, 0x11);
+    x5 = Addps(x5, x3);
+    x3 = Shufps(x2, x2, 0xC9);
+    x2 = Shufps(x0in, x0in, 0xFF);
+    x5 = Mulps(x5, x4);
+    x4 = Mulps(x1, x2);
+    x2 = Shufps(x1, x1, 0xFF);
+    V4 x0 = Mulps(x0in, x2);
+    x0 = Addps(x0, x4);
+    x0 = Addps(x0, x3);
+    x0 = Subps(x0, x5);
+    GuestArray<uint32_t, 4> quat({x0.u[0], x0.u[1], x0.u[2], x0.u[3]});
+    GuestArray<uint32_t, 16> matrix({});
+    GuestArray<uint32_t, 4> point({});
+    AnimQuat_ToMatrix(matrix.addr(), b);
+    AnimMatrix_TransformPoint(point.addr(), a + 0x10, matrix.addr());
+    float s0 = at<float>(point.addr(), 0);
+    float s1 = at<float>(point.addr(), 4);
+    float s2 = at<float>(point.addr(), 8);
+    s0 = s0 + at<float>(b, 0x10);
+    s1 = s1 + at<float>(b, 0x14);
+    s2 = s2 + at<float>(b, 0x18);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = at<uint32_t>(quat.addr(), i * 4);
+    at<float>(out, 0x10) = s0;
+    at<float>(out, 0x14) = s1;
+    at<float>(out, 0x18) = s2;
+    Scalar(s0).ToReg(0), Scalar(s1).ToReg(1), Scalar(s2).ToReg(2);
+}
+
+
+// Mat44_MultiplyInPlace: m (ecx; four rows of 4 floats, the last the translation) times b (second argument): each
+// row of m becomes x * b0 + y * b1 + z * b2 (the last also + b3), written back to m and copied to out (first
+// argument); xmm0..xmm6 as the game leaves them
+void Mat44_MultiplyInPlace(uint32_t out, uint32_t b, uint32_t m) {
+    const V4 b0 = V4::Load(b);
+    const V4 b1 = V4::Load(b + 0x10);
+    const V4 b2 = V4::Load(b + 0x20);
+    const V4 m0 = V4::Load(m);
+    const V4 m1 = V4::Load(m + 0x10);
+    const V4 m2 = V4::Load(m + 0x20);
+    const V4 m3 = V4::Load(m + 0x30);
+    V4 row[3];
+    V4 x5, x6;
+    const V4* in[3] = {&m0, &m1, &m2};
+    for (int i = 0; i < 3; i++) {
+        V4 r = Mulps(b0, Shufps(*in[i], *in[i], 0x00));
+        x6 = Mulps(b1, Shufps(*in[i], *in[i], 0x55));
+        r = Addps(r, x6);
+        x5 = Shufps(*in[i], *in[i], 0xAA);
+        r = Addps(r, Mulps(b2, x5));
+        row[i] = r;
+    }
+    const V4 b3 = V4::Load(b + 0x30);
+    V4 x1 = Mulps(b0, Shufps(m3, m3, 0x00));
+    x1 = Addps(b3, x1);
+    const V4 x4 = Shufps(m3, m3, 0x55);
+    x1 = Addps(x1, Mulps(b1, x4));
+    const V4 x3 = Shufps(m3, m3, 0xAA);
+    const V4 x0 = Mulps(b2, x3);
+    x1 = Addps(x1, x0);
+    row[0].Store(m);
+    row[1].Store(m + 0x10);
+    row[2].Store(m + 0x20);
+    x1.Store(m + 0x30);
+    row[0].Store(out);
+    row[1].Store(out + 0x10);
+    row[2].Store(out + 0x20);
+    x1.Store(out + 0x30);
+    x0.ToReg(0), x1.ToReg(1), m3.ToReg(2), x3.ToReg(3), x4.ToReg(4), x5.ToReg(5), x6.ToReg(6);
+}
+
+// Anim_CreateClipState: a clip's state object (0x10 bytes, NAL_AnimState_Init with the clip), allocated in the
+// client's memory context (index, -1 for the current one); the state, or 0
+uint32_t Anim_CreateClipState(uint32_t context, uint32_t clip) {
+    uint8_t saved = 0;
+    if (context != 0xFFFFFFFFu) {
+        saved = title_global<uint8_t>(0x0095F5D0);
+        const uint32_t stack = title_global<uint32_t>(0x0095F638);
+        title_global<uint8_t>(0x0095F5D1) = 0;
+        title_global<uint8_t>(0x0095F5D0) = 1;
+        CallRegs(0x0028F6C0, {{&X86Context::esi, stack}, {&X86Context::edi, context}}, {});
+    }
+    const uint32_t p = Call(kAlloc, {0x10, 4, 0});
+    const uint32_t state = p != 0 ? CallRegs(0x00087AD0, {{&X86Context::ecx, p}}, {clip, 0}) : 0;
+    if (context != 0xFFFFFFFFu) {
+        const uint32_t stack = title_global<uint32_t>(0x0095F638);
+        title_global<uint8_t>(0x0095F5D1) = 0;
+        title_global<uint8_t>(0x0095F5D0) = saved;
+        CallRegs(0x0028C690, {{&X86Context::edx, stack}, {&X86Context::edi, context}}, {});
+    }
+    return state;
+}
 }  // namespace decomp
 
 // the weights in esi, the tree in eax; this in eax
@@ -617,4 +1028,61 @@ DECOMP_FUNC(00022A00) {
 DECOMP_FUNC(00022A60) {
     ctx.eax = decomp::AnimLoader_SkipOffsets(decomp::Arg(ctx, 0));
     ctx.esp += 4 + 0x1C;
+}
+
+// the script in ecx, the clip popped by the callee; the player in eax
+DECOMP_FUNC(0001DE20) {
+    ctx.eax = decomp::AnimScript_LoadNotetracks(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the matrix in ecx, the quaternion popped by the callee
+DECOMP_FUNC(0001C890) {
+    decomp::AnimQuat_ToMatrix(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.eax = ctx.ecx;
+    ctx.ecx = decomp::at<uint32_t>(ctx.eax, 0x2C);
+    ctx.edx = ctx.eax + 0x20;
+    ctx.esp += 8;
+}
+
+// out, the point and the matrix on the stack; out in eax
+DECOMP_FUNC(0001C9F0) {
+    decomp::AnimMatrix_TransformPoint(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.eax = decomp::Arg(ctx, 0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// out in eax, the source in ecx
+DECOMP_FUNC(0001CBE0) {
+    decomp::AnimQuatPos_ToMatrix(ctx.eax, ctx.ecx);
+    const uint32_t src = ctx.ecx;
+    ctx.ecx = decomp::at<uint32_t>(src, 0x18);
+    ctx.edx = decomp::at<uint32_t>(src, 0x14);
+    decomp::ReturnCdecl(ctx);
+}
+
+// out, a and b on the stack; out in eax
+DECOMP_FUNC(0001CAE0) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    decomp::AnimTransform_Multiply(out, decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.eax = out;
+    ctx.ecx = out;
+    ctx.edx = decomp::at<uint32_t>(out, 0x0C);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the memory context in eax, the clip on the stack
+DECOMP_FUNC(0001DB80) {
+    ctx.eax = decomp::Anim_CreateClipState(ctx.eax, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the matrix in ecx; out and b popped by the callee; out in eax
+DECOMP_FUNC(0001C5B0) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    decomp::Mat44_MultiplyInPlace(out, decomp::Arg(ctx, 1), ctx.ecx);
+    ctx.eax = out;
+    ctx.ecx = out + 0x30;
+    ctx.edx = decomp::at<uint32_t>(out, 0x3C);
+    ctx.esp += 12;
 }
