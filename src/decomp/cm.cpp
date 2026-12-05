@@ -3391,6 +3391,175 @@ uint32_t CM_TraceBoxThroughBrush(uint32_t tw, uint32_t brush) {
     return (count & ~0xFFu) | 1;
 }
 
+// CM_CapsuleSphereHitsTriangle: the moving lower sphere of a capsule trace against one triangle (corners ecx, a3,
+// a4; plane a5) from the start (edx) along the direction a1 to the end a0, radius a2; the hit point goes to a0 and
+// a start inside to *a6. A short move (squared below 0x0083effc), or a start within the radius in front, asks
+// CM_SphereTouchesTriangle (start solid). Else a sphere moving toward the plane and not behind it: the start backed
+// off by 0x0083ec30 along the direction reaches the plane (at the radius when farther) at a point inside the edges:
+// the hit is that point out by the radius plus 0x0083ed50; otherwise the nearest triangle point (0x000b0190) to the
+// point on the plane is met along the move by solving the quadratic (the x87 root), the hit backed off along the move
+// or the start itself. al 1 on a hit; the rest of eax the game's
+uint32_t CM_CapsuleSphereHitsTriangle(uint32_t v0, uint32_t start, uint32_t end, uint32_t dir, float r, uint32_t v1,
+                                      uint32_t v2, uint32_t plane, uint32_t solid) {
+    KeepEsp keep;
+    const uint32_t S = ((t_ctx->esp - 4) & ~15u) - 0x54 - 12;
+    t_ctx->esp = S;
+    at<uint8_t>(solid, 0) = 0;
+    auto dot3 = [](const float* x, const float* y) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = x[k] * y[k];
+        const float xy = m[0] + m[1];
+        return xy + m[2];
+    };
+    // (a x b) as the game's shuffles make it, dotted with the plane
+    auto edge = [&](const float* a, const float* b, const float* n) {
+        float w[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            const uint32_t k1 = (k + 1) % 3;
+            const float u = a[k] * b[k1];
+            const float v = a[k1] * b[k];
+            w[k] = u - v;
+        }
+        const float q[3] = {w[1], w[2], w[0]};
+        return dot3(q, n);
+    };
+    auto touches = [&]() {
+        return CallRegs(kSphereTouchesTriangle, {{&X86Context::eax, v2}, {&X86Context::ecx, v1},
+                                                 {&X86Context::esi, start}, {&X86Context::edi, v0}},
+                        {std::bit_cast<uint32_t>(r), plane});
+    };
+    float E[4], St[4], P[4], D[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        E[k] = at<float>(end, k * 4);
+        St[k] = at<float>(start, k * 4);
+        P[k] = at<float>(plane, k * 4);
+        D[k] = at<float>(dir, k * 4);
+    }
+    float m0[3];
+    for (uint32_t k = 0; k < 3; k++) m0[k] = E[k] - St[k];
+    if (g(0x0083EFFC) > dot3(m0, m0)) {
+        const uint32_t res = touches();
+        if (res & 0xFF) {
+            at<uint8_t>(solid, 0) = 1;
+            return (solid & ~0xFFu) | 1;
+        }
+        return res & ~0xFFu;
+    }
+    const float ds = dot3(P, St) + P[3];
+    const float de = dot3(P, E) + P[3];
+    if (r >= ds && ds >= de) {
+        const uint32_t res = touches();
+        if (res & 0xFF) {
+            at<uint8_t>(solid, 0) = 1;
+            return (res & ~0xFFu) | 1;
+        }
+    }
+    const float t = dot3(D, P);
+    if (t >= 0.0f) return dir & ~0xFFu;
+    const float nr = 0.0f - r;
+    if (nr >= ds) return dir & ~0xFFu;
+    const float back = g(0x0083EC30);
+    float S0[4], H[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        const float m = D[k] * back;
+        S0[k] = St[k] - m;
+    }
+    const float p = dot3(P, S0) + P[3];
+    float* pt = H;
+    float mid[4];
+    bool edges = false;
+    if (p > g(0x0083EAFC)) {
+        if (p > r) {
+            float S1[4];
+            for (uint32_t k = 0; k < 4; k++) {
+                const float m = P[k] * r;
+                S1[k] = S0[k] - m;
+            }
+            const float q = dot3(S1, P) + P[3];
+            const float inv = g(0x0083EB34) / t;
+            const float f = inv * q;
+            for (uint32_t k = 0; k < 4; k++) {
+                const float m = D[k] * f;
+                H[k] = S1[k] + m;
+            }
+        } else {
+            for (uint32_t k = 0; k < 4; k++) {
+                const float m = P[k] * p;
+                H[k] = S0[k] - m;
+            }
+        }
+        float c0[3], c1[3], c2[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            c0[k] = at<float>(v0, k * 4);
+            c1[k] = at<float>(v1, k * 4);
+            c2[k] = at<float>(v2, k * 4);
+        }
+        float a[3], b[3];
+        for (uint32_t k = 0; k < 3; k++) a[k] = c0[k] - c1[k], b[k] = H[k] - c1[k];
+        const float e1 = edge(a, b, P);
+        for (uint32_t k = 0; k < 3; k++) a[k] = c1[k] - c2[k], b[k] = H[k] - c2[k];
+        const float e2 = edge(a, b, P);
+        for (uint32_t k = 0; k < 3; k++) a[k] = c2[k] - c0[k], b[k] = H[k] - c0[k];
+        const float e3 = edge(a, b, P);
+        const float cs[3] = {e3, e2, e1};
+        bool out = false;
+        for (uint32_t k = 0; k < 3; k++) out |= cs[k] < title_global<float>(0x0082E680 + k * 4);
+        if (!out) {
+            const float reach = r + g(0x0083ED50);
+            for (uint32_t k = 0; k < 4; k++) {
+                const float m = P[k] * reach;
+                at<float>(end, k * 4) = H[k] + m;
+            }
+            return 1;
+        }
+        edges = true;
+    } else {
+        for (uint32_t k = 0; k < 4; k++) {
+            const float m = P[k] * p;
+            mid[k] = S0[k] + m;
+        }
+        pt = mid;
+    }
+    (void)edges;
+    for (uint32_t k = 0; k < 4; k++) at<float>(S, 0x20 + k * 4) = pt[k];
+    const float rr = r * r;
+    float mv[4], mm[3];
+    for (uint32_t k = 0; k < 4; k++) mv[k] = S0[k] - at<float>(end, k * 4);
+    for (uint32_t k = 0; k < 3; k++) mm[k] = mv[k] * mv[k];
+    const float mxy = mm[0] + mm[1];
+    const float len2 = mxy + mm[2];
+    const uint32_t res = Call(0x000B0190, {S + 0x50, v0, v1, v2, S + 0x20});
+    float w[3];
+    for (uint32_t k = 0; k < 3; k++) w[k] = at<float>(S, 0x50 + k * 4) - S0[k];
+    const float a = dot3(mv, w);
+    const float ww = dot3(w, w);
+    const float c = rr - ww;
+    const float cl = c * len2;
+    const float aa = a * a;
+    const float disc = aa + cl;
+    if (0.0f >= disc) return res & ~0xFFu;
+    const float sq = float(X87(std::sqrt(double(disc))));
+    const float an = a * g(0x0083EB34);
+    const float t0 = an - sq;
+    const float t1 = sq + an;
+    if (!(t1 >= 0.0f)) return res & ~0xFFu;
+    if (!(len2 >= t0)) return res & ~0xFFu;
+    const float l2 = len2 * len2;
+    const float lim = l2 + g(0x0083ED50);
+    if (!(lim > t0)) return res & ~0xFFu;
+    const float tt = t0 / len2;
+    const float nt = 0.0f - tt;
+    if (0.0f > nt) {
+        for (uint32_t k = 0; k < 4; k++) {
+            const float m = nt * mv[k];
+            at<float>(end, k * 4) = S0[k] + m;
+        }
+        return (res & ~0xFFu) | 1;
+    }
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(end, k * 4) = at<uint32_t>(start, k * 4);
+    return (at<uint32_t>(start, 4) & ~0xFFu) | 1;
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -3842,6 +4011,15 @@ DECOMP_FUNC(002CB890) {
 // eax trace work, the brush on the stack; the answer in al
 DECOMP_FUNC(002CBCA0) {
     ctx.eax = decomp::CM_TraceBoxThroughBrush(ctx.eax, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// ecx first corner, edx start; end (hit, in and out), direction, radius, the other corners, plane and the start-solid
+// flag on the stack; the answer in al
+DECOMP_FUNC(002DAE30) {
+    ctx.eax = decomp::CM_CapsuleSphereHitsTriangle(ctx.ecx, ctx.edx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1),
+                                                   decomp::ArgF(ctx, 2), decomp::Arg(ctx, 3), decomp::Arg(ctx, 4),
+                                                   decomp::Arg(ctx, 5), decomp::Arg(ctx, 6));
     decomp::ReturnCdecl(ctx);
 }
 
