@@ -80,6 +80,41 @@ uint32_t ReleaseClaimedNode(uint32_t actor) {
     return CallRegs(kSetClaimedNode, {{&X86Context::eax, value}, {&X86Context::ecx, sentient}}, {sentient, value});
 }
 
+// fmod through the game's C library (__CIfmod: x and y on the x87 stack, the result left there), as the game takes it
+// (eax as the helper leaves it in *eax)
+double CrtFmod(double x, double y, uint32_t* eax = nullptr) {
+    X86Context& ctx = *t_ctx;
+    x87_push(ctx, x);
+    x87_push(ctx, y);
+    const uint32_t r = Call(0x0033ACDA, {});
+    if (eax) *eax = r;
+    const double result = X87_ST(0);
+    x87_pop(ctx);
+    return result;
+}
+
+// a square root through the game's C library (__CIsqrt), as the game takes it
+double CrtSqrt(double x, uint32_t* eax = nullptr) {
+    X86Context& ctx = *t_ctx;
+    x87_push(ctx, x);
+    const uint32_t r = Call(0x0033ACF4, {});
+    if (eax) *eax = r;
+    const double result = X87_ST(0);
+    x87_pop(ctx);
+    return result;
+}
+
+// AngleDelta's wrap: fmod(a - b, 360) as a float, then into (-180, 180] by the game's compare
+float AngleWrap(float a, float b, float& full, uint32_t* eax = nullptr, float* raw = nullptr) {
+    const double d = X87(double(a) - double(b));
+    float v = float(CrtFmod(d, title_global<double>(0x0083ED40), eax));
+    if (raw) *raw = v;
+    full = g(0x0083EBCC);
+    if (v > g(0x0083EB60)) v = v - full;
+    if (g(0x0083EBD0) > v) v = v + full;
+    return v;
+}
+
 }  // namespace
 
 // records where the sentient is now in the actor's record of it: the time (+0x18), the sentient entity's origin
@@ -2051,6 +2086,1215 @@ int32_t Actor_MainCharacterPriority(uint32_t ent) {
     return priority;
 }
 
+// the yaw is within the sentient's goal arc: no goal yaw (+0x20 is -1), or the yaw's difference from it within
+// +-(+0x24); xmm0..xmm2 as the game leaves them
+bool Sentient_IsYawInGoalArc(uint32_t sentient, uint32_t yaw_slot) {
+    const float goal = at<float>(sentient, 0x20);
+    SetXmmScalar(0, Bits(goal));
+    if (goal == g(0x0083EB34)) return true;
+    float full;
+    float raw;
+    const float v = AngleWrap(goal, title_global<float>(yaw_slot), full, nullptr, &raw);
+    title_global<float>(yaw_slot) = raw;  // the game keeps fmod's answer in its argument's slot
+    SetXmmScalar(0, Bits(v));
+    SetXmmScalar(2, Bits(g(0x0083EBD0)));
+    const float arc = at<float>(sentient, 0x24);
+    const float low = 0.0f - arc;
+    SetXmmScalar(1, Bits(low));
+    if (!(v >= low)) return false;
+    SetXmmScalar(1, Bits(arc));
+    return arc >= v;
+}
+
+// turns the actor's entity toward its desired yaw (+0x14c on a node, else +0x138, kept at +0x154) by at most the
+// turn rate (0x0083ec44, or 0x00830c08 while a timed turn of +0x19c/+0x1a0 runs) times the frame time; the yaw goes
+// through a 16-bit angle; eax and xmm0..xmm3 as the game leaves them
+uint32_t Actor_UpdateYaw(uint32_t actor, int32_t msec) {
+    X86Context& ctx = *t_ctx;
+    at<uint32_t>(actor, 0x154) = at<uint32_t>(actor, at<uint32_t>(actor, 0x140) != 0 ? 0x14C : 0x138);
+    const uint32_t ent = at<uint32_t>(actor, 0);
+    uint32_t eax;
+    float full;
+    float delta = AngleWrap(at<float>(actor, 0x154), at<float>(ent, 0x154), full, &eax);
+    bool fast = true;
+    const uint32_t start = at<uint32_t>(actor, 0x19C);
+    if (start != 0) {
+        eax = at<uint32_t>(actor, 0x198);
+        if (eax == 0) {
+            eax = at<uint32_t>(actor, 0x1A0);
+            fast = false;
+            if (int32_t(eax) < 0) {
+                if (Wrap(start - eax) < int32_t(title_global<uint32_t>(kLevelTime))) {
+                    at<uint32_t>(actor, 0x19C) = 0;
+                    fast = true;
+                }
+            } else if (eax != 0) {
+                eax = eax + start;
+                if (int32_t(eax) < int32_t(title_global<uint32_t>(kLevelTime))) at<uint32_t>(actor, 0x1A0) = 0;
+            }
+        }
+    }
+    float rate = g(fast ? 0x0083EC44 : 0x00830C08);
+    float step = float(msec);
+    step = step * rate;
+    if (delta > step) {
+        delta = step;
+    } else {
+        rate = 0.0f - step;
+        if (rate > delta) delta = rate;
+    }
+    float yaw = at<float>(ent, 0x154) + delta;
+    yaw = yaw * g(0x0083EBD8);
+    const uint32_t s = uint32_t(sse_cvtt(yaw)) & 0xFFFF;
+    at<float>(ent, 0x150) = 0.0f;
+    yaw = float(int32_t(s)) * g(0x0083EBD4);
+    at<float>(ent, 0x154) = yaw;
+    at<float>(ent, 0x158) = 0.0f;
+    SetXmmScalar(0, Bits(yaw));
+    SetXmmScalar(1, Bits(delta));
+    SetXmmScalar(2, Bits(rate));
+    X86Xmm& x3 = ctx.xmm[3];
+    x3.u[0] = 0, x3.u[1] = 0, x3.u[2] = 0, x3.u[3] = 0;
+    ctx.edx = s;
+    return eax;
+}
+
+// the move history slot from the actor's move: by the frame's blend f (0x0083eb9c / frame time * the argument, less
+// 0x0083ee28, over it) the old move (+0x75c) for f <= 0, the new one (+0x768) for f >= 1, else their blend scaled
+// to unit length; then Actor_AdvanceMoveHistory; eax as that leaves it
+uint32_t Actor_RecordMoveHistoryBlended(uint32_t actor, float frac) {
+    X86Context& ctx = *t_ctx;
+    float f = g(0x0083EB9C) / float(title_global<int32_t>(0x008DDA9C));
+    const float k = g(0x0083EE28);
+    f = f * frac;
+    f = f - k;
+    f = f / k;
+    const uint32_t slot = actor + at<uint32_t>(actor, 0x1394) * 8;
+    SetXmmScalar(0, Bits(f));
+    X86Xmm& x1 = ctx.xmm[1];
+    if (0.0f >= f) {
+        x1.u[0] = 0, x1.u[1] = 0, x1.u[2] = 0, x1.u[3] = 0;
+        at<uint32_t>(slot, 0x1398) = at<uint32_t>(actor, 0x75C);
+        at<uint32_t>(slot, 0x139C) = at<uint32_t>(actor, 0x760);
+    } else if (f >= g(0x0083EB20)) {
+        x1.u[0] = 0, x1.u[1] = 0, x1.u[2] = 0, x1.u[3] = 0;
+        SetXmmScalar(2, Bits(g(0x0083EB20)));
+        at<uint32_t>(slot, 0x1398) = at<uint32_t>(actor, 0x768);
+        at<uint32_t>(slot, 0x139C) = at<uint32_t>(actor, 0x76C);
+    } else {
+        const float a = at<float>(actor, 0x768) * f;
+        const float rest = g(0x0083EB20) - f;
+        const float b = at<float>(actor, 0x76C) * f;
+        float x = at<float>(actor, 0x75C) * rest;
+        x = x + a;
+        float y = at<float>(actor, 0x760) * rest;
+        y = y + b;
+        const float yy = y * y;
+        const float xx = x * x;
+        const float sum = yy + xx;
+        const float len = float(CrtSqrt(double(sum)));
+        title_global<float>(ctx.esp + 4) = len;  // the game keeps the length in its argument's slot
+        float ox = x, oy = y;
+        if (!(len == g(0x0083EAFC))) {
+            const float inv = g(0x0083EB20) / len;
+            ox = inv * x;
+            oy = inv * y;
+        }
+        at<float>(slot, 0x1398) = ox;
+        at<float>(slot, 0x139C) = oy;
+        SetXmmScalar(0, Bits(oy));
+        SetXmmScalar(1, Bits(ox));
+        SetXmmScalar(2, Bits(sum));
+        SetXmmScalar(3, Bits(b));
+    }
+    return CallRegs(0x001FB8B0, {{&X86Context::eax, actor}, {&X86Context::ebx, actor}}, {});
+}
+
+// ages the move history: from the slot after the current one round to the one before it, each slot's move is
+// scaled by c / (c + 1) for c = 1, 2, ...; the current slot (+0x1394) moves on by one (of 10); eax as the game
+// leaves it
+uint32_t Actor_AdvanceMoveHistory(uint32_t actor) {
+    X86Context& ctx = *t_ctx;
+    const int32_t current = at<int32_t>(actor, 0x1394);
+    const float one = g(0x0083EB20);
+    float c = one;
+    float w = 0.0f, last_x = 0.0f, last_y = 0.0f;
+    bool any = false;
+    auto scale = [&](int32_t k) {
+        w = c;
+        c = c + one;
+        w = w / c;
+        last_x = at<float>(actor, 0x1398 + uint32_t(k) * 8) * w;
+        at<float>(actor, 0x1398 + uint32_t(k) * 8) = last_x;
+        last_y = at<float>(actor, 0x139C + uint32_t(k) * 8) * w;
+        at<float>(actor, 0x139C + uint32_t(k) * 8) = last_y;
+        any = true;
+    };
+    for (int32_t k = current + 1; k < 10; k++) scale(k);
+    for (int32_t k = 0; k < current; k++) scale(k);
+    SetXmmScalar(0, Bits(c));
+    SetXmmScalar(1, Bits(one));
+    if (any) {
+        // the second loop's one-slot tail keeps the x product in xmm3 and the y product in xmm2
+        if (current > 0 && current % 4 != 0) {
+            SetXmmScalar(2, Bits(last_y));
+            SetXmmScalar(3, Bits(last_x));
+        } else {
+            SetXmmScalar(2, Bits(w));
+            SetXmmScalar(3, Bits(last_y));
+        }
+    }
+    const int32_t next = current + 1;
+    at<int32_t>(actor, 0x1394) = next % 10;
+    ctx.ecx = 10;
+    ctx.edx = uint32_t(next % 10);
+    return uint32_t(next / 10);
+}
+
+// moves the path's current point (+0x3cc, the leg left +0x3c8) along toward the origin's projection on the path's
+// direction (+0x39c): back to the last point still ahead (from point +0x380 - 2 down to +0x386), then onto its leg
+// by the ratio of the two projections; the point indexes +0x380 and +0x384 follow
+void Path_AdvanceAlong(uint32_t path, uint32_t origin) {
+    X86Context& ctx = *t_ctx;
+    int32_t i = int32_t(at<int16_t>(path, 0x380)) - 2;
+    const int32_t first = at<int16_t>(path, 0x386);
+    if (i < first) return;
+    bool at_start = true;
+    const float dx = at<float>(path, 0x39C), dy = at<float>(path, 0x3A0);
+    float dot;
+    uint32_t p;
+    for (;;) {
+        p = path + uint32_t(i) * 0x1C;
+        float y = at<float>(p, 4) - at<float>(origin, 4);
+        float x = at<float>(p, 0) - at<float>(origin, 0);
+        y = y * dy;
+        x = x * dx;
+        dot = y + x;
+        SetXmmScalar(0, Bits(dot));
+        SetXmmScalar(1, Bits(x));
+        X86Xmm& x2 = ctx.xmm[2];
+        x2.u[0] = 0, x2.u[1] = 0, x2.u[2] = 0, x2.u[3] = 0;
+        if (!(0.0f >= dot)) break;
+        i--;
+        at_start = false;
+        if (i < at<int16_t>(path, 0x386)) return;
+    }
+    const uint32_t q = p + 0x1C;
+    float ex = at_start ? at<float>(path, 0x3CC) : at<float>(q, 0);
+    float ey = at_start ? at<float>(path, 0x3D0) : at<float>(q, 4);
+    const float len = at_start ? at<float>(path, 0x3C8) : at<float>(p, 0x14);
+    ex = ex - at<float>(origin, 0);
+    ey = ey - at<float>(origin, 4);
+    ex = ex * dx;
+    ey = ey * dy;
+    float dot2 = ey + ex;
+    const float span = dot2 - dot;
+    const float t = dot2 / span;
+    const float along = t * len;
+    SetXmmScalar(0, Bits(along));
+    SetXmmScalar(1, Bits(t));
+    SetXmmScalar(2, Bits(span));
+    SetXmmScalar(3, Bits(len));
+    if (along >= len) {
+        if (i <= first) return;
+        for (uint32_t k = 0; k < 12; k += 4) at<uint32_t>(path, 0x3CC + k) = at<uint32_t>(p, k);
+        i--;
+        at<uint32_t>(path, 0x3C8) = at<uint32_t>(path, uint32_t(i) * 0x1C + 0x14);
+    } else {
+        const uint32_t base = at_start ? path + 0x3CC : q;
+        float v = at<float>(p, 0x0C) * along;
+        v = v + at<float>(base, 0);
+        at<float>(path, 0x3CC) = v;
+        v = at<float>(p, 0x10) * along;
+        v = v + at<float>(base, 4);
+        at<float>(path, 0x3D0) = v;
+        v = at<float>(p, 8) - at<float>(base, 8);
+        v = v * t;
+        v = v + at<float>(base, 8);
+        float rest = at_start ? at<float>(path, 0x3C8) : at<float>(p, 0x14);
+        at<float>(path, 0x3D4) = v;
+        rest = rest - along;
+        at<float>(path, 0x3C8) = rest;
+        SetXmmScalar(1, Bits(rest));
+        SetXmmScalar(2, Bits(v));
+    }
+    const uint16_t points = uint16_t(i + 2);
+    if (at<int16_t>(path, 0x384) < 0) {
+        at<uint16_t>(path, 0x380) = points;
+        return;
+    }
+    at<uint16_t>(path, 0x384) = uint16_t(at<uint16_t>(path, 0x384) - at<uint16_t>(path, 0x380));
+    at<uint16_t>(path, 0x384) = uint16_t(at<uint16_t>(path, 0x384) + points);
+    at<uint16_t>(path, 0x380) = points;
+    if (at<int16_t>(path, 0x384) < 0) at<uint16_t>(path, 0x384) = 0;
+}
+
+// finds another live actor (+0x1360 >= 0) whose entity is near this one's (height squared under 0x0083eb6c, ground
+// distance squared under 0x0083ee3c) and keeps its entity at +0x1390; unless this actor's +0x250 is 0x00987bc8, or
+// 0x00201d40 says otherwise, only one whose +0x39c entity has a sentient counts. Kept from before if +0x1390 is set.
+// eax and xmm0..xmm2 as the game leaves them
+uint32_t Actor_FindNearbyActor(uint32_t actor) {
+    uint32_t eax = at<uint32_t>(actor, 0x1390);
+    if (eax != 0) return eax;
+    const uint32_t ent = at<uint32_t>(actor, 0);
+    const float ox = at<float>(ent, 0x140), oy = at<float>(ent, 0x144), oz = at<float>(ent, 0x148);
+    uint32_t any = at<uint32_t>(actor, 0x250) == 0x00987BC8u ? 1 : 0;
+    eax = any;
+    float x0 = oz, x1 = 0.0f, x2 = 0.0f;
+    bool set0 = true, set1 = false, set2 = false;
+    if (any == 0) {
+        any = eax = CallRegs(0x00201D40, {{&X86Context::edx, actor}}, {});
+        set0 = false;
+    }
+    for (uint32_t s = kActors; s < kActors + 0x80; s += 4) {
+        const uint32_t other = title_global<uint32_t>(s);
+        if (other == 0) continue;
+        eax = at<uint32_t>(other, 0x1360);
+        if (int32_t(eax) < 0 || other == actor) continue;
+        eax = at<uint32_t>(at<uint32_t>(other, 4), 0);
+        const float dz = oz - at<float>(eax, 0x148);
+        const float zz = dz * dz;
+        x0 = dz, x1 = zz, set0 = set1 = true;
+        if (zz >= g(0x0083EB6C)) continue;
+        const float dy = at<float>(eax, 0x144) - oy;
+        const float dx = at<float>(eax, 0x140) - ox;
+        const float yy = dy * dy;
+        const float xx = dx * dx;
+        const float sum = yy + xx;
+        x0 = dx, x1 = xx, x2 = sum, set2 = true;
+        if (sum >= g(0x0083EE3C)) continue;
+        eax = any;
+        if (eax != 0) {
+            eax = other + 0x39C;
+            if (at<uint32_t>(other, 0x39C) == 0) continue;
+            eax = CallRegs(0x00013860, {{&X86Context::eax, other + 0x39C}}, {});
+            if (at<uint32_t>(eax, 0x244) == 0) continue;
+        }
+        at<uint32_t>(actor, 0x1390) = at<uint32_t>(other, 0);
+        break;
+    }
+    if (set0) SetXmmScalar(0, Bits(x0));
+    if (set1) SetXmmScalar(1, Bits(x1));
+    if (set2) SetXmmScalar(2, Bits(x2));
+    return eax;
+}
+
+// notes that the sentient (the argument) is suppressing the actor (ecx) from the line through point (eax) and
+// point (ebx): for an actor that counts suppressions (+0x1308 not 0), and unless the sentient's entity has no
+// client and its team is not the one the actor's team is wary of (0 -> none, 1 -> 2, 2 -> 1), a slot of the
+// actor's 4 (0x001fa950) gets the time (+0x12a8), the sentient (+0x12ac) and the line's plane facing away from the
+// actor's entity (+0x12b0, d at +0x12b8). A teammate's (+0x12bc = 1) clears the actor's path when it has one and
+// tells the AI events (0x002b75c0); an enemy's goes to 0x000265a0 with its entity's +0x224 in the argument's slot.
+// xmm0..xmm5 as the game leaves them; eax as the last call leaves it (not a result: a notify the entity has
+// callbacks for leaves a stack address there, which differs from the game's)
+uint32_t Actor_RegisterSuppression(uint32_t actor, uint32_t from, uint32_t to, uint32_t sentient) {
+    X86Context& ctx = *t_ctx;
+    const float count = float(at<int32_t>(actor, 0x1308));
+    ctx.xmm[0].u[0] = Bits(count);  // cvtsi2ss: the other lanes stay
+    X86Xmm& x3 = ctx.xmm[3];
+    x3.u[0] = 0, x3.u[1] = 0, x3.u[2] = 0, x3.u[3] = 0;
+    if (count == 0.0f) return (from & 0xFFFF00FFu) | 0x4200u;
+    if (at<uint32_t>(at<uint32_t>(sentient, 0), 0x23C) == 0) {
+        static constexpr uint32_t kWary[5] = {0, 2, 1, 0, 0};
+        const uint32_t team = at<uint32_t>(at<uint32_t>(actor, 4), 4);
+        if (at<uint32_t>(sentient, 4) != kWary[team]) return team;
+    }
+    const uint32_t slot = CallRegs(0x001FA950, {{&X86Context::edi, actor}}, {sentient});
+    at<uint8_t>(at<uint32_t>(actor, 4), 0x5A) = 0;
+    const uint32_t rec = actor + slot * 0x18;
+    at<uint32_t>(rec, 0x12A8) = title_global<uint32_t>(kLevelTime);
+    at<uint32_t>(rec, 0x12AC) = sentient;
+    float nx = at<float>(from, 4) - at<float>(to, 4);
+    float ny = at<float>(to, 0) - at<float>(from, 0);
+    const uint32_t ent = at<uint32_t>(actor, 0);
+    const float ex = at<float>(ent, 0x140);
+    const float a = at<float>(from, 0) * nx;
+    float d = at<float>(from, 4) * ny;
+    d = d + a;
+    float side = at<float>(ent, 0x144) * ny;
+    const float b = ex * nx;
+    side = side + b;
+    float x3v = 0.0f;
+    if (side > d) {
+        nx = 0.0f - nx;
+        side = 0.0f - ny;
+        x3v = 0.0f - d;
+        ny = side;
+        d = x3v;
+    }
+    at<float>(rec, 0x12B0) = nx;
+    at<float>(rec, 0x12B4) = ny;
+    at<float>(rec, 0x12B8) = d;
+    SetXmmScalar(0, Bits(nx));
+    SetXmmScalar(1, Bits(ny));
+    SetXmmScalar(2, Bits(d));
+    SetXmmScalar(3, Bits(x3v));
+    SetXmmScalar(4, Bits(side));
+    SetXmmScalar(5, Bits(b));
+    if (at<uint32_t>(at<uint32_t>(actor, 4), 4) == at<uint32_t>(sentient, 4)) {
+        at<uint32_t>(rec, 0x12BC) = 1;
+        if (at<int16_t>(actor, 0x740) > 0)
+            CallRegs(0x001FFDB0, {{&X86Context::edi, actor}, {&X86Context::esi, from}, {&X86Context::ebp, sentient}}, {});
+        return CallRegs(0x002B75C0, {{&X86Context::esi, ent}, {&X86Context::edi, actor}, {&X86Context::ebp, sentient}},
+                        {title_global<uint32_t>(0x0097A730)});
+    }
+    title_global<uint32_t>(ctx.esp + 4) = at<uint32_t>(at<uint32_t>(sentient, 0), 0x224);
+    return CallRegs(0x000265A0, {{&X86Context::edi, ent}, {&X86Context::esi, from}, {&X86Context::ebp, sentient}},
+                    {title_global<uint32_t>(0x0097A7F4), ctx.esp + 4});
+}
+
+// the node at the other end of the path's current negotiation: the node of the current corner (+0x386, 0x1c
+// bytes each, handle at +0x18) has a name (+0x38, compared from its 7th byte); the first linked node of type 0x11
+// whose target name (+0x30, also from its 7th byte) is the same; 0 for none
+uint32_t Path_GetNegotiationEndNode(uint32_t path) {
+    const uint32_t table = title_global<uint32_t>(kPathNodeBlocks);
+    const uint32_t node = PathNode_FromHandleInTable(path + uint32_t(int32_t(at<int16_t>(path, 0x386)) * 0x1C) + 0x18, table);
+    uint32_t name = at<uint32_t>(node, 0x38);
+    if (name == 0) return 0;
+    name += 6;
+    if (name == 0) return 0;
+    const int32_t count = at<int16_t>(node, 0x62);
+    const uint32_t links = at<uint32_t>(node, 0x64);
+    for (int32_t i = 0; i < count; i++) {
+        const uint32_t other = PathNode_FromHandleInTable(links + uint32_t(i) * 0xC, title_global<uint32_t>(kPathNodeBlocks));
+        if (other == 0 || at<uint32_t>(other, 0x28) != 0x11) continue;
+        uint32_t target = at<uint32_t>(other, 0x30);
+        if (target == 0) continue;
+        target += 6;
+        if (target == 0) continue;
+        uint32_t p = name, q = target;
+        while (at<uint8_t>(p, 0) == at<uint8_t>(q, 0) && at<uint8_t>(p, 0) != 0) p++, q++;
+        if (at<uint8_t>(p, 0) == at<uint8_t>(q, 0)) return other;
+    }
+    return 0;
+}
+
+// adds to the path's trim (+0x3b4) how far the origin (ebx) lies off the path's last legs: from the next-to-last
+// corner (+0x380 - 1, corners 0x1c bytes) on to +0x382, while the sum of each leg's sideways offset times its length
+// (+0x14) stays within 0x0083ebc8, the sum at the corner nearest the origin, plus the last leg's offset times its
+// length less +0x3c8. Nothing when the current corner (+0x386) is at or past the next-to-last. eax and xmm0..xmm2
+// as the game leaves them
+uint32_t Path_AccumulateTrim(uint32_t path, uint32_t origin) {
+    const int32_t cur = at<int16_t>(path, 0x386);
+    int32_t i = int32_t(at<int16_t>(path, 0x380)) - 1;
+    if (i <= cur) return uint32_t(cur);
+    const float ox = at<float>(origin, 0), oy = at<float>(origin, 4);
+    float dx = float(X87(double(ox) - double(at<float>(path + uint32_t(i - 1) * 0x1C, 0))));
+    float dy = float(X87(double(oy) - double(at<float>(path + uint32_t(i - 1) * 0x1C, 4))));
+    float best = float(CrtSqrt(X87(X87(double(dy) * double(dy)) + X87(double(dx) * double(dx)))));
+    float sum = 0.0f, best_sum = 0.0f;
+    for (uint32_t corner = path + uint32_t(i) * 0x1C;;) {
+        dx = float(X87(double(at<float>(corner, 0)) - double(ox)));
+        dy = float(X87(double(at<float>(corner, 4)) - double(oy)));
+        const float d = float(CrtSqrt(X87(X87(double(dy) * double(dy)) + X87(double(dx) * double(dx)))));
+        if (!(best < d)) {
+            best = d;
+            best_sum = sum;
+        }
+        i++;
+        if (i >= at<int16_t>(path, 0x382)) break;
+        float side = at<float>(corner, 0xC) * dy;
+        const float b = at<float>(corner, 0x10) * dx;
+        side = side - b;
+        float w = at<float>(corner, 0x14) * std::bit_cast<float>(Bits(side) & 0x7FFFFFFFu);
+        w = w + sum;
+        sum = w;
+        if (!(g(0x0083EBC8) >= w)) break;
+        corner += 0x1C;
+    }
+    const uint32_t last = path + uint32_t(int32_t(at<int16_t>(path, 0x380)) - 2) * 0x1C;
+    const float ly = at<float>(last, 4) - oy;
+    const float lx = at<float>(last, 0) - ox;
+    float side = at<float>(last, 0xC) * ly;
+    const float b = at<float>(last, 0x10) * lx;
+    float w = at<float>(last, 0x14) - at<float>(path, 0x3C8);
+    side = side - b;
+    w = w * std::bit_cast<float>(Bits(side) & 0x7FFFFFFFu);
+    w = w + best_sum;
+    const float trim = at<float>(path, 0x3B4) + w;
+    at<float>(path, 0x3B4) = trim;
+    SetXmmScalar(0, Bits(w));
+    SetXmmScalar(1, Bits(trim));
+    SetXmmScalar(2, Bits(side));
+    return last;
+}
+
+namespace {
+// xmm registers a function leaves behind (lane 0 only, the rest cleared), set when it returns
+struct XmmOut {
+    float v[8] = {};
+    bool set[8] = {};
+    float& operator[](int i) { set[i] = true; return v[i]; }
+    uint32_t Done(uint32_t eax) {
+        for (int i = 0; i < 8; i++) if (set[i]) SetXmmScalar(uint32_t(i), Bits(v[i]));
+        return eax;
+    }
+};
+}  // namespace
+
+// the point (esi) is within sqrt(xmm4) of the path (ecx): near the lookahead's end (the position eax plus the
+// lookahead direction +0x39c times its length +0x3b0) and level with or behind it along the lookahead; near the
+// current leg (+0x388, when the lookahead's leg length +0x3b8 is not 0); or near any leg before it (corner at +0,
+// direction +0xc, length +0x14, 0x1c bytes each). xmm0..xmm3, xmm5 and xmm6 as the game leaves them
+uint32_t Path_IsPointNearPath(uint32_t path, uint32_t pos, uint32_t point, float r2) {
+    XmmOut x;
+    const float px = at<float>(point, 0), py = at<float>(point, 4);
+    const float dirx = at<float>(path, 0x39C), diry = at<float>(path, 0x3A0), len = at<float>(path, 0x3B0);
+    x[0] = dirx * len;
+    x[0] = x[0] + at<float>(pos, 0);
+    x[1] = diry * len;
+    x[1] = x[1] + at<float>(pos, 4);
+    x[5] = 0.0f;
+    x[3] = py - x[1];
+    x[2] = px - x[0];
+    x[1] = diry * x[2];
+    x[0] = dirx * x[3];
+    x[0] = x[0] - x[1];
+    x[1] = x[0] * x[0];
+    if (r2 > x[1]) {
+        x[0] = diry * x[3];
+        x[1] = dirx * x[2];
+        x[0] = x[0] + x[1];
+        if (0.0f > x[0]) {
+            x[0] = x[3] * x[3];
+            x[1] = x[2] * x[2];
+            x[0] = x[0] + x[1];
+            if (r2 > x[0]) return x.Done(1);
+        } else {
+            x[1] = len;
+            if (x[1] >= x[0]) return x.Done(1);
+            x[1] = at<float>(pos, 4) - py;
+            x[0] = at<float>(pos, 0) - px;
+            x[2] = x[1] * x[1];
+            x[1] = x[0] * x[0];
+            x[2] = x[2] + x[1];
+            if (r2 > x[2]) return x.Done(1);
+        }
+    }
+    x[3] = at<float>(path, 0x3B8);
+    const int32_t current = at<int16_t>(path, 0x388);
+    if (!(x[3] == 0.0f)) {
+        const uint32_t e = path + uint32_t(current) * 0x1C;
+        x[1] = px - at<float>(e, 0);
+        x[2] = py - at<float>(e, 4);
+        x[0] = at<float>(e, 0xC);
+        x[6] = at<float>(e, 0x10);
+        x[6] = x[6] * x[1];
+        x[0] = x[0] * x[2];
+        x[0] = x[0] - x[6];
+        x[6] = x[0] * x[0];
+        if (r2 > x[6]) {
+            x[0] = at<float>(e, 0x10) * x[2];
+            x[6] = at<float>(e, 0xC) * x[1];
+            x[0] = x[0] + x[6];
+            if (0.0f > x[0]) {
+                x[0] = x[2] * x[2];
+                x[2] = x[1] * x[1];
+                x[0] = x[0] + x[2];
+                if (r2 > x[0]) return x.Done(1);
+            } else {
+                if (x[3] >= x[0]) return x.Done(1);
+                x[0] = at<float>(e, 0xC) * x[3];
+                x[0] = x[0] + x[1];
+                x[1] = at<float>(e, 0x10) * x[3];
+                x[1] = x[1] + x[2];
+                x[2] = x[1] * x[1];
+                x[1] = x[0] * x[0];
+                x[2] = x[2] + x[1];
+                if (r2 > x[2]) return x.Done(1);
+            }
+        }
+    }
+    for (int32_t i = current - 1; i >= 0; i--) {
+        const uint32_t c = path + uint32_t(i) * 0x1C;
+        x[2] = px - at<float>(c, 0);
+        x[3] = py - at<float>(c, 4);
+        x[0] = at<float>(c, 0xC);
+        x[1] = x[2] * at<float>(c, 0x10);
+        x[0] = x[0] * x[3];
+        x[0] = x[0] - x[1];
+        x[1] = x[0] * x[0];
+        if (x[1] >= r2) continue;
+        x[0] = at<float>(c, 0xC);
+        x[1] = x[3] * at<float>(c, 0x10);
+        x[0] = x[0] * x[2];
+        x[0] = x[0] + x[1];
+        if (0.0f > x[0]) {
+            x[0] = x[3] * x[3];
+            x[1] = x[2] * x[2];
+            x[0] = x[0] + x[1];
+            if (r2 > x[0]) return x.Done(1);
+            continue;
+        }
+        x[1] = at<float>(c, 0x14);
+        if (x[1] >= x[0]) return x.Done(1);
+        x[0] = at<float>(c, 0xC) * x[1];
+        x[1] = x[1] * at<float>(c, 0x10);
+        x[0] = x[0] + x[2];
+        x[1] = x[1] + x[3];
+        x[2] = x[1] * x[1];
+        x[1] = x[0] * x[0];
+        x[2] = x[2] + x[1];
+        if (r2 > x[2]) return x.Done(1);
+    }
+    return x.Done(0);
+}
+
+namespace {
+float Abs(float v) { return std::bit_cast<float>(Bits(v) & 0x7FFFFFFFu); }
+
+// the end of Path_StepBack: the trim (+0x3b4) grows by the step (times 0x0083eb58 unless flag 2 of +0x3bc is
+// set) when it is above 0, at most to 0x0083eb40
+void AddTrim(uint32_t path, XmmOut& x, int step) {
+    const int other = 1 - step;
+    if (!(at<uint8_t>(path, 0x3BC) & 2)) x[step] = x[step] * g(0x0083EB58);
+    x[other] = at<float>(path, 0x3B4) + x[step];
+    x[step] = g(0x0083EB40);
+    at<float>(path, 0x3B4) = x[other];
+    if (x[other] > x[step]) at<float>(path, 0x3B4) = x[step];
+}
+}  // namespace
+
+// steps the path's end back toward the origin (edi): walks the legs from the next-to-last corner (+0x380 - 1) on
+// to +0x382, adding each leg's sideways offset from the origin times its length to the trim, until the trim
+// reaches +0x3b4 times 0x0083ece0 (the end is then put that far along the leg), the leg turns away from the
+// lookahead (+0x39c), or a corner lies more than sqrt(0x0083eb40) away (flag 0x20 of +0x3bc). The new end goes to
+// +0x3cc, its leg's length to +0x3c8 and its count to +0x380, and the trim (+0x3b4) grows by what is left. eax (the
+// path) and xmm0..xmm7 as the game leaves them
+uint32_t Path_StepBack(uint32_t path, uint32_t origin) {
+    XmmOut x;
+    const float ox = at<float>(origin, 0), oy = at<float>(origin, 4);
+    int32_t i = int32_t(at<int16_t>(path, 0x380)) - 1;
+    x[6] = 0.0f;
+    x[5] = at<float>(path, 0x3B4) * g(0x0083ECE0);
+    uint32_t edx = path + uint32_t(i) * 0x1C;
+    uint32_t ecx = edx - 0x1C;
+    uint32_t ebx;
+    x[1] = at<float>(edx, -0x18) - oy;
+    x[2] = at<float>(edx, -0x10);
+    x[0] = at<float>(edx, -0x1C) - ox;
+    x[2] = x[2] * x[1];
+    x[1] = at<float>(edx, -0x0C);
+    x[1] = x[1] * x[0];
+    x[2] = x[2] - x[1];
+    x[1] = at<float>(path, 0x3C8);
+    x[7] = Abs(x[2]);
+    x[2] = at<float>(edx, 4) - oy;
+    x[1] = x[1] * x[7];
+    x[0] = x[6] - x[1];
+    x[1] = at<float>(edx, 0) - ox;
+    x[3] = x[2] * x[2];
+    x[4] = x[1] * x[1];
+    x[3] = x[3] + x[4];
+    if (x[3] > g(0x0083EB40)) goto far;
+    ebx = edx;
+step:
+    x[3] = x[2] * at<float>(path, 0x3A0);
+    x[4] = x[1] * at<float>(path, 0x39C);
+    x[3] = x[3] + x[4];
+    if (!(x[3] > x[6])) goto turned;
+    x[4] = at<float>(ecx, 0x14) * x[7];
+    x[3] = x[4] + x[0];
+    x[0] = x[3];
+    if (x[0] >= x[5]) goto reached;
+    i++;
+    ebx += 0x1C;
+    if (i >= at<int16_t>(path, 0x382)) goto last;
+    x[3] = at<float>(edx, 0xC) * x[2];
+    x[2] = at<float>(edx, 0x10) * x[1];
+    x[1] = at<float>(ebx, 0) - ox;
+    x[3] = x[3] - x[2];
+    x[2] = at<float>(ebx, 4) - oy;
+    ecx = edx;
+    x[7] = Abs(x[3]);
+    x[3] = x[2] * x[2];
+    x[4] = x[1] * x[1];
+    x[3] = x[3] + x[4];
+    edx = ebx;
+    if (!(x[3] > g(0x0083EB40))) goto step;
+far:
+    at<uint32_t>(path, 0x3BC) |= 0x20;
+stop:
+    at<uint32_t>(path, 0x3CC) = at<uint32_t>(ecx, 0);
+    at<uint32_t>(path, 0x3D0) = at<uint32_t>(ecx, 4);
+    at<uint32_t>(path, 0x3D4) = at<uint32_t>(ecx, 8);
+    if (i <= int32_t(at<int16_t>(path, 0x386)) + 1) x[1] = x[6];
+    else x[1] = at<float>(path + uint32_t(i) * 0x1C, -0x24);
+    at<float>(path, 0x3C8) = x[1];
+    x[1] = at<float>(ecx, 0x14) * x[7];
+    x[1] = x[1] + x[0];
+    at<int16_t>(path, 0x380) = int16_t(i);
+    if (!(x[6] >= x[1])) AddTrim(path, x, 1);
+    return x.Done(path);
+reached:
+    x[3] = x[0] - x[5];
+    x[3] = x[3] / x[4];
+    x[0] = x[0] - x[4];
+    goto part;
+last:
+    at<uint32_t>(path, 0x3C8) = at<uint32_t>(ecx, 0x14);
+    at<uint32_t>(path, 0x3CC) = at<uint32_t>(edx, 0);
+    at<uint32_t>(path, 0x3D0) = at<uint32_t>(edx, 4);
+    at<uint32_t>(path, 0x3D4) = at<uint32_t>(edx, 8);
+    at<uint16_t>(path, 0x380) = at<uint16_t>(path, 0x382);
+    if (!(x[6] >= x[0])) AddTrim(path, x, 0);
+    return x.Done(path);
+turned:
+    x[2] = at<float>(ecx, 0);
+    x[1] = at<float>(ecx, 4) - oy;
+    x[2] = x[2] - ox;
+    x[1] = x[1] * at<float>(path, 0x3A0);
+    x[2] = x[2] * at<float>(path, 0x39C);
+    x[1] = x[1] + x[2];
+    if (!(x[1] > x[6])) goto stop;
+    x[2] = x[3] - x[1];
+    x[3] = x[3] / x[2];
+part:
+    x[2] = at<float>(ecx, 0x14) * x[3];
+    if (!(x[2] >= at<float>(ecx, 0x14))) {
+        x[1] = at<float>(ecx, 0x14) - x[2];
+        at<float>(path, 0x3C8) = x[1];
+        x[1] = x[1] * x[7];
+        x[1] = x[1] + x[0];
+        x[0] = x[1];
+        x[1] = at<float>(ecx, 0xC) * x[2];
+        x[1] = x[1] + at<float>(edx, 0);
+        at<float>(path, 0x3CC) = x[1];
+        x[1] = at<float>(ecx, 0x10) * x[2];
+        x[1] = x[1] + at<float>(edx, 4);
+        at<float>(path, 0x3D0) = x[1];
+        x[1] = at<float>(ecx, 8) - at<float>(edx, 8);
+        x[1] = x[1] * x[3];
+        x[1] = x[1] + at<float>(edx, 8);
+        at<float>(path, 0x3D4) = x[1];
+    } else {
+        i--;
+        if (i <= at<int16_t>(path, 0x386)) return x.Done(path);
+        at<uint32_t>(path, 0x3CC) = at<uint32_t>(ecx, 0);
+        at<uint32_t>(path, 0x3D0) = at<uint32_t>(ecx, 4);
+        at<uint32_t>(path, 0x3D4) = at<uint32_t>(ecx, 8);
+        at<uint32_t>(path, 0x3C8) = at<uint32_t>(path + uint32_t(i) * 0x1C, -0x08);
+    }
+    i++;
+    at<int16_t>(path, 0x380) = int16_t(i);
+    if (!(x[6] >= x[0])) AddTrim(path, x, 0);
+    return x.Done(path);
+}
+
+namespace {
+// eax after a compare of a with b and lahf (ah: ZF, PF, bit 1, CF)
+uint32_t LahfCompare(uint32_t eax, float a, float b) {
+    const bool nan = a != a || b != b;
+    const uint32_t ah = ((nan || a == b) ? 0x40u : 0u) | (nan ? 4u : 0u) | 2u | ((nan || a < b) ? 1u : 0u);
+    return (eax & 0xFFFF00FFu) | (ah << 8);
+}
+
+// the end of Path_RefreshForwardLookahead: the lookahead direction (+0x3a8) to unit length unless its length is
+// already 0x0083eafc; eax as the square root and the game's lahf leave it
+uint32_t NormalizeLookahead(uint32_t path, XmmOut& x, bool last) {
+    uint32_t eax;
+    const float len = float(CrtSqrt(double(x[2]), &eax));
+    const uint32_t r = LahfCompare(eax, len, g(0x0083EAFC));
+    if (len == g(0x0083EAFC)) return r;
+    x[0] = g(0x0083EB20) / len;
+    x[1] = at<float>(path, 0x3A8) * x[0];
+    if (last) {
+        x[0] = x[0] * at<float>(path, 0x3AC);
+        at<float>(path, 0x3A8) = x[1];
+        at<float>(path, 0x3AC) = x[0];
+        return r;
+    }
+    at<float>(path, 0x3A8) = x[1];
+    x[1] = at<float>(path, 0x3AC) * x[0];
+    at<float>(path, 0x3AC) = x[1];
+    return r;
+}
+}  // namespace
+
+// the path's forward lookahead direction (+0x3a8): the lookahead (+0x39c) itself for a path of one leg, flag 1 of
+// +0x3bc, or an end (+0x3cc) ahead along it from the origin (ecx) moved on by the lookahead length (+0x3b0, at most
+// 0x0083eb3c); otherwise toward the point on the legs behind, from the last corner ahead of that point back to the
+// current one (+0x386), where the sideways offsets times the leg lengths add up to the trim (+0x3b4), as a unit
+// vector. eax and xmm0..xmm7 as the game leaves them
+uint32_t Path_RefreshForwardLookahead(uint32_t path, uint32_t origin) {
+    XmmOut x;
+    const int32_t n = at<int16_t>(path, 0x380);
+    uint32_t eax;
+    if (n <= 1 || (at<uint8_t>(path, 0x3BC) & 1)) {
+        eax = at<uint32_t>(path, 0x39C);
+        at<uint32_t>(path, 0x3A8) = eax;
+        at<uint32_t>(path, 0x3AC) = at<uint32_t>(path, 0x3A0);
+        return eax;
+    }
+    x[1] = at<float>(path, 0x3B0);
+    x[0] = g(0x0083EB3C);
+    if (x[1] > x[0]) {
+        x[2] = at<float>(path, 0x39C) * x[0];
+        x[3] = at<float>(path, 0x3A0);
+        x[2] = x[2] + at<float>(origin, 0);
+        x[3] = x[3] * x[0];
+    } else {
+        x[2] = at<float>(path, 0x3B0) * at<float>(path, 0x39C);
+        x[3] = at<float>(path, 0x3B0);
+        x[2] = x[2] + at<float>(origin, 0);
+        x[3] = x[3] * at<float>(path, 0x3A0);
+    }
+    x[3] = x[3] + at<float>(origin, 4);
+    x[6] = at<float>(path, 0x3CC) - x[2];
+    x[5] = at<float>(path, 0x3D0) - x[3];
+    x[4] = at<float>(path, 0x39C);
+    x[7] = 0.0f;
+    x[1] = x[6];
+    x[0] = x[5] * at<float>(path, 0x3A0);
+    x[4] = x[4] * x[1];
+    x[4] = x[4] + x[0];
+    if (x[4] > x[7]) {
+        at<uint32_t>(path, 0x3A8) = at<uint32_t>(path, 0x39C);
+        eax = at<uint32_t>(path, 0x3A0);
+        at<uint32_t>(path, 0x3AC) = eax;
+        return x.Done(eax);
+    }
+    const int32_t current = at<int16_t>(path, 0x386);
+    int32_t i = n - 2;
+    bool first = true;
+    uint32_t c = path + uint32_t(i) * 0x1C;
+    for (;; first = false) {
+        if (i < current) {
+            eax = at<uint32_t>(path, 0x39C);
+            at<uint32_t>(path, 0x3A8) = eax;
+            at<uint32_t>(path, 0x3AC) = at<uint32_t>(path, 0x3A0);
+            return x.Done(eax);
+        }
+        x[1] = at<float>(c, 0) - x[2];
+        x[0] = at<float>(c, 4) - x[3];
+        x[4] = at<float>(path, 0x39C);
+        x[0] = x[0] * at<float>(path, 0x3A0);
+        x[4] = x[4] * x[1];
+        x[4] = x[4] + x[0];
+        if (!(x[7] >= x[4])) break;
+        i--;
+        c -= 0x1C;
+    }
+    if (first) {
+        x[0] = at<float>(path, 0x3C8);
+    } else {
+        x[6] = at<float>(c, 0x1C) - x[2];
+        x[5] = at<float>(c, 0x20) - x[3];
+        x[0] = at<float>(c, 0x14);
+    }
+    x[5] = x[5] * at<float>(path, 0x3A0);
+    x[1] = at<float>(path, 0x39C);
+    x[7] = at<float>(c, 0xC);
+    x[1] = x[1] * x[6];
+    x[6] = at<float>(c, 4);
+    x[1] = x[1] + x[5];
+    x[5] = x[1];
+    x[5] = x[5] - x[4];
+    x[4] = at<float>(path, 0x3B4);
+    x[1] = x[1] / x[5];
+    x[5] = at<float>(c, 0);
+    x[6] = x[6] - x[3];
+    x[7] = x[7] * x[6];
+    x[6] = at<float>(c, 0x10);
+    x[5] = x[5] - x[2];
+    x[6] = x[6] * x[5];
+    x[7] = x[7] - x[6];
+    x[1] = x[1] * x[0];
+    x[0] = x[0] - x[1];
+    x[1] = std::bit_cast<float>(Bits(x[7]) & 0x7FFFFFFFu);
+    x[0] = x[0] * x[1];
+    if (x[0] >= x[4]) {
+        x[0] = x[0] - x[4];
+        x[4] = at<float>(c, 0);
+        x[0] = x[0] / x[1];
+    } else {
+        for (;;) {
+            if (i <= current) {
+                c = path + uint32_t(current) * 0x1C;
+                x[0] = at<float>(c, 0) - x[2];
+                at<float>(path, 0x3A8) = x[0];
+                x[0] = at<float>(c, 4) - x[3];
+                at<float>(path, 0x3AC) = x[0];
+                x[1] = at<float>(path, 0x3A8);
+                x[2] = x[1] * x[1];
+                x[1] = x[0];
+                x[1] = x[1] * x[0];
+                x[2] = x[2] + x[1];
+                return x.Done(NormalizeLookahead(path, x, true));
+            }
+            const uint32_t prev = c - 0x1C;
+            x[5] = at<float>(prev, 0) - x[2];
+            x[1] = at<float>(prev, 4) - x[3];
+            x[6] = at<float>(prev, 0x10);
+            x[1] = x[1] * at<float>(prev, 0xC);
+            x[6] = x[6] * x[5];
+            x[5] = at<float>(prev, 0x14);
+            x[1] = x[1] - x[6];
+            x[1] = std::bit_cast<float>(Bits(x[1]) & 0x7FFFFFFFu);
+            x[5] = x[5] * x[1];
+            x[5] = x[5] + x[0];
+            i--;
+            c = prev;
+            x[0] = x[5];
+            if (!(x[4] > x[0])) break;
+        }
+        x[0] = x[0] - x[4];
+        x[4] = at<float>(c, 0);
+        x[0] = x[0] / x[1];
+    }
+    x[1] = at<float>(c, 0xC) * x[0];
+    x[4] = x[4] - x[1];
+    x[4] = x[4] - x[2];
+    at<float>(path, 0x3A8) = x[4];
+    x[1] = at<float>(c, 0x10) * x[0];
+    x[0] = at<float>(c, 4);
+    x[0] = x[0] - x[1];
+    x[1] = x[4];
+    x[2] = x[1];
+    x[0] = x[0] - x[3];
+    x[2] = x[2] * x[1];
+    x[1] = x[0];
+    x[1] = x[1] * x[0];
+    x[2] = x[2] + x[1];
+    at<float>(path, 0x3AC) = x[0];
+    return x.Done(NormalizeLookahead(path, x, false));
+}
+
+namespace {
+// atan(t) for t in [0, 0x0083eb24] by the game's odd polynomial (t + c3 t^3 + c5 t^5 + c7 t^7)
+void AtanSmall(XmmOut& x, float t) {
+    x[2] = t * t;
+    x[0] = x[2] * t;
+    x[1] = x[0];
+    x[0] = x[0] * g(0x0083EE9C);
+    x[1] = x[1] * x[2];
+    x[3] = x[1];
+    x[1] = x[1] * g(0x0083EE98);
+    x[3] = x[3] * x[2];
+    x[3] = x[3] * g(0x0083EE94);
+    x[1] = x[1] + x[3];
+    x[0] = x[0] + x[1];
+    x[0] = x[0] + t;
+}
+
+// the same above it, from s = sqrt(|(1 - t) * 0x0083eb24|), into xmm4
+void AtanLarge(XmmOut& x, float t) {
+    float u = float(X87(X87(double(g(0x0083EB20)) - double(t)) * double(g(0x0083EB24))));
+    u = std::bit_cast<float>(Bits(u) & 0x7FFFFFFFu);
+    const float s = float(CrtSqrt(double(u)));
+    x[2] = s;
+    x[3] = s * s;
+    x[0] = x[3] * s;
+    x[2] = x[2] * g(0x0083EBA8);
+    x[1] = x[0];
+    x[0] = x[0] * g(0x0083EE90);
+    x[1] = x[1] * x[3];
+    x[4] = x[1];
+    x[1] = x[1] * g(0x0083ED2C);
+    x[4] = x[4] * x[3];
+    x[4] = x[4] * g(0x0083EE8C);
+    x[4] = x[4] - x[1];
+    x[4] = x[4] - x[0];
+    x[4] = x[4] - x[2];
+    x[4] = x[4] + g(0x0083EE88);
+}
+
+// by cover node type 2 to 11: the sentient record the check notes, the yaw arc's two ends and the distance squared
+// within which any yaw is fine
+struct CoverArc {
+    uint32_t record, high, low, near;
+};
+constexpr CoverArc kCoverArcs[10] = {
+    {0x00987B18, 0x0083EFAC, 0x0083EF1C, 0x0083EFA8}, {0x00987AD8, 0x0083EFAC, 0x0083EF1C, 0x0083EFA8},
+    {0x00987AF8, 0x0083EFB4, 0x0083EE38, 0x0083EFB0}, {0x00987B08, 0x0083EFAC, 0x0083EE38, 0x0083EFA8},
+    {0x00987AE8, 0x0083EFB4, 0x0083EF1C, 0x0083EFA8}, {0x00987B38, 0x0083EFAC, 0x0083EE38, 0x0083EFA8},
+    {0x00987B28, 0x0083EFB4, 0x0083EF1C, 0x0083EFA8}, {0x00987AC8, 0x0083EFAC, 0x0083EF1C, 0x0083EFA8},
+    {0x00987AA8, 0x0083EFAC, 0x0083EF1C, 0x0083EFA8}, {0x00987AB8, 0x0083EFB4, 0x0083EE38, 0x0083EFA8},
+};
+}  // namespace
+
+// the cover node (eax, or the node of the actor's sentient +0x48) covers the actor (edx) against the enemy (the
+// first argument, else the actor's +0x1310 at +0x2c0): the enemy is more than its type's near distance away and its
+// yaw from the node, less the node's yaw (+0x50) as a 16-bit angle, is inside the type's arc. The type's record
+// goes to *second argument when that is not 0; the arc's ends are kept in the argument slots (esp+8 the high end,
+// esp+4 the low). eax and xmm0..xmm4 as the game leaves them
+uint32_t Actor_IsCoverValidAgainst(uint32_t node, uint32_t actor, uint32_t enemy, uint32_t out, uint32_t args) {
+    XmmOut x;
+    uint32_t record = 0;
+    uint32_t eax = 0;
+    if (node == 0) node = PathNode_FromHandleInTable(at<uint32_t>(actor, 4) + 0x48, title_global<uint32_t>(kPathNodeBlocks));
+    const uint32_t type = node ? at<uint32_t>(node, 0x28) - 2 : 10;
+    if (type <= 9) {
+        const CoverArc& arc = kCoverArcs[type];
+        record = arc.record;
+        const float high = g(arc.high), low = g(arc.low);
+        title_global<float>(args + 4) = high;
+        title_global<float>(args) = low;
+        x[0] = low;
+        x[2] = g(arc.near);
+        uint32_t pos = 0;
+        if (enemy != 0) pos = at<uint32_t>(enemy, 0) + 0x140;
+        else if (at<uint32_t>(actor, 0x1310) != 0) pos = at<uint32_t>(actor, 0x1310) + 0x2C0;
+        if (pos != 0) {
+            const float dx = at<float>(pos, 0) - at<float>(node, 0x44);
+            x[3] = at<float>(pos, 4) - at<float>(node, 0x48);
+            x[4] = at<float>(pos, 8) - at<float>(node, 0x4C);
+            const float dy = x[3];
+            x[1] = dx * dx;
+            x[3] = x[4] * x[4];
+            x[0] = dy * dy;
+            x[3] = x[3] + x[1];
+            x[3] = x[3] + x[0];
+            if (!(x[2] > x[3])) {
+                const float ax = std::bit_cast<float>(Bits(dx) & 0x7FFFFFFFu);
+                const float ay = std::bit_cast<float>(Bits(dy) & 0x7FFFFFFFu);
+                const double sum = X87(double(ay) + double(ax));
+                if (double(g(0x0083ED20)) == sum) {
+                    x[0] = 0.0f;
+                } else {
+                    const float len = float(CrtSqrt(X87(double(x[1]) + double(x[0]))));
+                    const float inv = float(X87(double(g(0x0083EB20)) / double(len)));
+                    x[0] = ay;
+                    x[1] = ax;
+                    x[4] = inv;
+                    if (ay > ax) {
+                        x[4] = x[4] * ax;
+                        const float t = x[4];
+                        if (g(0x0083EB24) > t) {
+                            AtanSmall(x, t);
+                            x[4] = x[0];
+                        } else {
+                            AtanLarge(x, t);
+                        }
+                        x[0] = g(0x0083ED0C) - x[4];
+                    } else {
+                        x[4] = x[4] * ay;
+                        const float t = x[4];
+                        if (g(0x0083EB24) > t) {
+                            AtanSmall(x, t);
+                        } else {
+                            AtanLarge(x, t);
+                            x[0] = x[4];
+                        }
+                    }
+                    x[1] = 0.0f;
+                    if (0.0f > dx) {
+                        x[2] = g(0x0083ED00) - x[0];
+                        x[0] = x[2];
+                    }
+                    if (0.0f > dy) {
+                        x[1] = 0.0f - x[0];
+                        x[0] = x[1];
+                    }
+                }
+                x[0] = x[0] * g(0x0083EFA4);
+                x[0] = x[0] - at<float>(node, 0x50);
+                x[0] = x[0] * g(0x0083EBD8);
+                x[1] = high;
+                x[2] = low;
+                const uint32_t yaw = uint32_t(sse_cvtt(x[0])) & 0xFFFF;
+                x[0] = float(int32_t(yaw));
+                x[0] = x[0] * g(0x0083EBD4);
+                if (high > low) eax = (high > x[0] && x[0] > low) ? 0 : 1;
+                else eax = (high > x[0] || x[0] > low) ? 0 : 1;
+            }
+        }
+    }
+    if (out != 0) at<uint32_t>(out, 0) = record;
+    return x.Done(eax);
+}
+
+// asks the other live actors (+0x1360 >= 0, not the one at +0x1390) standing within sqrt(0x0083ee3c) of the
+// actor's goal point (+0x290) but not that close to the actor's own entity to move aside: each one's +0x1390 gets
+// this actor's entity unless it already has one. 1 in eax when none was asked; xmm0..xmm3 as the game leaves them
+uint32_t Actor_AskActorsToMoveAside(uint32_t actor) {
+    const float k = g(0x0083EE3C);
+    XmmOut x;
+    x[0] = k;
+    uint32_t eax = 1;
+    const float gx = at<float>(actor, 0x290), gy = at<float>(actor, 0x294);
+    for (uint32_t slot = kActors; slot < kActors + 0x80; slot += 4) {
+        const uint32_t other = title_global<uint32_t>(slot);
+        if (other == 0 || at<int32_t>(other, 0x1360) < 0 || other == actor) continue;
+        const uint32_t ent = at<uint32_t>(other, 0);
+        if (ent == at<uint32_t>(actor, 0x1390)) continue;
+        float dy = at<float>(ent, 0x144) - gy;
+        x[1] = at<float>(ent, 0x140) - gx;
+        x[3] = dy * dy;
+        x[2] = x[1] * x[1];
+        x[3] = x[3] + x[2];
+        if (x[3] >= k) continue;
+        const uint32_t self = at<uint32_t>(actor, 0);
+        dy = at<float>(ent, 0x144) - at<float>(self, 0x144);
+        x[1] = at<float>(ent, 0x140) - at<float>(self, 0x140);
+        x[3] = dy * dy;
+        x[2] = x[1] * x[1];
+        x[3] = x[3] + x[2];
+        if (k > x[3]) continue;
+        if (at<uint32_t>(other, 0x1390) == 0) at<uint32_t>(other, 0x1390) = self;
+        eax = 0;
+    }
+    return x.Done(eax);
+}
+
+// the cached candidates (eax: +0x430 mins, +0x440 maxs, the lists at +0x450 and +0x454) cover the box from the two
+// corners (the first two arguments, 16 bytes each, either order) grown by the radius (the third; its height by
+// the radius times 0x0083eba8) within the slack at 0x0082e3c0 on x, y and z: then 0x002c6630 filters them into the
+// box for the last three arguments, and al is 1. xmm0..xmm3 as the game leaves them
+uint32_t G_FilterCachedCandidates(uint32_t cache, uint32_t a, uint32_t b, float radius, uint32_t mask, uint32_t out,
+                                  uint32_t list) {
+    X86Context& ctx = *t_ctx;
+    if (cache == 0) return 0;
+    const uint32_t first = at<uint32_t>(cache, 0x450);
+    if (first == 0) return cache & ~0xFFu;
+    const uint32_t second = at<uint32_t>(cache, 0x454);
+    if (second == 0) return cache & ~0xFFu;
+    float lo[4], hi[4], wide[4], over[4];
+    uint32_t inside = 0;
+    const float h = radius * g(0x0083EBA8);
+    for (uint32_t i = 0; i < 4; i++) {
+        const float p = at<float>(a, i * 4), q = at<float>(b, i * 4);
+        const float grow = i == 2 ? h : radius;
+        hi[i] = p > q ? p : q;
+        lo[i] = p < q ? p : q;
+        lo[i] = lo[i] - (i == 2 ? 0.0f : radius);
+        hi[i] = hi[i] + grow;
+        wide[i] = hi[i] - at<float>(cache, 0x440 + i * 4);
+        over[i] = at<float>(cache, 0x430 + i * 4) - lo[i];
+        over[i] = over[i] > wide[i] ? over[i] : wide[i];
+        if (over[i] < at<float>(0x0082E3C0, i * 4)) inside |= 1u << i;
+    }
+    for (uint32_t i = 0; i < 4; i++) {
+        ctx.xmm[0].u[i] = at<uint32_t>(0x0082E3C0, i * 4);
+        ctx.xmm[1].u[i] = Bits(lo[i]);
+        ctx.xmm[2].u[i] = Bits(wide[i]);
+        ctx.xmm[3].u[i] = (inside >> i) & 1 ? 0xFFFFFFFFu : 0;
+    }
+    if ((inside & 7) != 7) return 0;
+    GuestArray<float, 4> box_lo({lo[0], lo[1], lo[2], lo[3]});
+    GuestArray<float, 4> box_hi({hi[0], hi[1], hi[2], hi[3]});
+    const uint32_t eax = CallRegs(0x002C6630, {{&X86Context::eax, list}, {&X86Context::ecx, second}},
+                                  {box_lo.addr(), box_hi.addr(), mask, first, out});
+    return (eax & ~0xFFu) | 1;
+}
+
+// flag 0x10 of the path's +0x3bc, as 0 or 1
+uint32_t Path_Flag10(uint32_t path) { return (at<uint32_t>(path, 0x3BC) >> 4) & 1; }
+
+// flag 0x40 of the path's +0x3bc, as 0 or 1
+uint32_t Path_Flag40(uint32_t path) { return (at<uint32_t>(path, 0x3BC) >> 6) & 1; }
+
+// flag 1 of the path's +0x3bc
+uint32_t Path_Flag1(uint32_t path) { return at<uint32_t>(path, 0x3BC) & 1; }
+
+// the path's current corner (+0x386) is past the first
+uint32_t Path_PastFirstCorner(uint32_t path) { return at<int16_t>(path, 0x386) > 0 ? 1 : 0; }
+
+// the path has corners (+0x380)
+uint32_t Path_HasCorners(uint32_t path) { return at<int16_t>(path, 0x380) > 0 ? 1 : 0; }
+
+// empties the path: no corners (+0x380) and no end (+0x382)
+void Path_Clear(uint32_t path) {
+    at<uint16_t>(path, 0x380) = 0;
+    at<uint16_t>(path, 0x382) = 0;
+}
+
+// the path's lookahead direction (+0x39c, 2 floats) into out
+void Path_GetLookaheadDir(uint32_t path, uint32_t out) {
+    at<uint32_t>(out, 0) = at<uint32_t>(path, 0x39C);
+    at<uint32_t>(out, 4) = at<uint32_t>(path, 0x3A0);
+}
+
+// the path's +0x390 point (3 floats) into out
+void Path_GetPoint390(uint32_t path, uint32_t out) {
+    at<uint32_t>(out, 0) = at<uint32_t>(path, 0x390);
+    at<uint32_t>(out, 4) = at<uint32_t>(path, 0x394);
+    at<uint32_t>(out, 8) = at<uint32_t>(path, 0x398);
+}
+
+// for a path with corners: out gets the corner count plus one and -2, and the answer is 1; else 0
+uint32_t Path_GetCornerRange(uint32_t path, uint32_t out) {
+    if (at<int16_t>(path, 0x380) == 0) return 0;
+    at<int32_t>(out, 4) = -2;
+    at<int32_t>(out, 0) = int32_t(at<int16_t>(path, 0x380)) + 1;
+    return 1;
+}
+
+// clears the actor's +0x1e8 and takes value as its +0x200 when it is above 0x0083eb5c
+void Actor_SetValue200(uint32_t actor, float value) {
+    at<uint32_t>(actor, 0x1E8) = 0;
+    if (value > g(0x0083EB5C)) at<float>(actor, 0x200) = value;
+}
+
+// keeps value at 0x00926d4c
+uint32_t AI_SetGlobal926D4C(uint32_t value) {
+    title_global<uint32_t>(0x00926D4C) = value;
+    return value;
+}
+
+// sets +4 of the object to value when it differs
+void Sentient_SetField4(uint32_t object, uint32_t value) {
+    if (at<uint32_t>(object, 4) != value) at<uint32_t>(object, 4) = value;
+}
+
+// the entry of the table at 0x008ff02c
+uint32_t AI_TableEntry8FF02C(uint32_t index) { return title_global<uint32_t>(0x008FF02C + index * 4); }
+
+// clears the sentient's goal yaw (+0x20) to 0x0083eb34; xmm0 as the game leaves it
+void Sentient_ClearGoalYaw(uint32_t sentient) {
+    const float v = g(0x0083EB34);
+    SetXmmScalar(0, Bits(v));
+    at<float>(sentient, 0x20) = v;
+}
+
+// the radius (xmm0, at least 0x0083100c) at +0x18 and its square at +0x1c; xmm0 and xmm1 as the game leaves them
+void Sentient_SetRadius(uint32_t sentient) {
+    X86Context& ctx = *t_ctx;
+    const float minimum = g(0x0083100C);
+    if (minimum > std::bit_cast<float>(ctx.xmm[0].u[0])) SetXmmScalar(0, Bits(minimum));
+    const float r = std::bit_cast<float>(ctx.xmm[0].u[0]);
+    ctx.xmm[1] = ctx.xmm[0];
+    const float sq = r * r;
+    ctx.xmm[1].u[0] = Bits(sq);
+    at<float>(sentient, 0x18) = r;
+    at<float>(sentient, 0x1C) = sq;
+}
+
+// clears the sentient's byte +0x5a
+void Sentient_ClearByte5A(uint32_t sentient) { at<uint8_t>(sentient, 0x5A) = 0; }
+
+// clears +8 of the object when it is value; ecx as the game leaves it
+uint32_t AI_ClearField8If(uint32_t object, uint32_t value) {
+    const uint32_t ecx = at<uint32_t>(object, 8);
+    if (ecx == value) at<uint32_t>(object, 8) = 0;
+    return ecx;
+}
+
+// +8 of the object becomes +8 of other when its +4 is value, else 0
+void AI_CopyField8If(uint32_t object, uint32_t value, uint32_t other) {
+    at<uint32_t>(object, 8) = at<uint32_t>(object, 4) == value ? at<uint32_t>(other, 8) : 0;
+}
+
+// xmm0 times 0x0083eb38 as an integer from -500 to 1000; xmm0 as the game leaves it
+uint32_t AI_ScaleToClampedInt(float value) {
+    const float v = value * g(0x0083EB38);
+    t_ctx->xmm[0].u[0] = Bits(v);  // mulss: the other lanes stay
+    int32_t r = sse_cvtt(v);
+    if (r < -500) return uint32_t(-500);
+    if (r > 1000) r = 1000;
+    return uint32_t(r);
+}
+
+// a sort compare by +4, highest first: b's +4 less a's
+uint32_t AI_CompareField4Descending(uint32_t a, uint32_t b) { return uint32_t(Wrap(at<uint32_t>(b, 4) - at<uint32_t>(a, 4))); }
+
+// clears a node reference: the word +4, the dword +0 and the word +6
+void AI_ClearNodeRef(uint32_t ref) {
+    at<uint16_t>(ref, 4) = 0;
+    at<uint32_t>(ref, 0) = 0;
+    at<uint16_t>(ref, 6) = 0;
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -2761,5 +4005,235 @@ DECOMP_FUNC(001FCEF0) {
 
 DECOMP_FUNC(001FFAC0) {
     ctx.eax = uint32_t(decomp::Actor_MainCharacterPriority(Arg(ctx, 0)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the sentient in esi, the yaw on the stack (ret 4; the slot gets the difference)
+DECOMP_FUNC(001FDE90) {
+    ctx.eax = decomp::Sentient_IsYawInGoalArc(ctx.esi, ctx.esp + 4) ? 1 : 0;
+    ctx.esp += 8;
+}
+
+// the actor in eax, the frame time on the stack (ret 4)
+DECOMP_FUNC(00201B90) {
+    ctx.eax = decomp::Actor_UpdateYaw(ctx.eax, int32_t(Arg(ctx, 0)));
+    ctx.esp += 8;
+}
+
+// the actor in eax, the blend on the stack (ret 4)
+DECOMP_FUNC(001FFBA0) {
+    ctx.eax = decomp::Actor_RecordMoveHistoryBlended(ctx.eax, decomp::ArgF(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the actor in ebx
+DECOMP_FUNC(001FB8B0) {
+    ctx.eax = decomp::Actor_AdvanceMoveHistory(ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in eax (kept there), the origin in ebx
+DECOMP_FUNC(001FAC60) {
+    decomp::Path_AdvanceAlong(ctx.eax, ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in ebx; eax as the game leaves it
+DECOMP_FUNC(00202F10) {
+    ctx.eax = decomp::Actor_FindNearbyActor(ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in ecx, the line's points in eax and ebx; the sentient's argument popped by the callee
+DECOMP_FUNC(00203610) {
+    ctx.eax = decomp::Actor_RegisterSuppression(ctx.ecx, ctx.eax, ctx.ebx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the path in eax; the node in eax
+DECOMP_FUNC(001FE3C0) {
+    ctx.eax = decomp::Path_GetNegotiationEndNode(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in esi, the origin in ebx
+DECOMP_FUNC(001FEE70) {
+    ctx.eax = decomp::Path_AccumulateTrim(ctx.esi, ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in ecx, the position in eax, the point in esi, the distance squared in xmm4; the answer in eax
+DECOMP_FUNC(001FCBF0) {
+    ctx.eax = decomp::Path_IsPointNearPath(ctx.ecx, ctx.eax, ctx.esi, std::bit_cast<float>(ctx.xmm[4].u[0]));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in eax (kept there), the origin in edi
+DECOMP_FUNC(001FC750) {
+    ctx.eax = decomp::Path_StepBack(ctx.eax, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in esi, the origin in ecx
+DECOMP_FUNC(001FE820) {
+    ctx.eax = decomp::Path_RefreshForwardLookahead(ctx.esi, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the node in eax, the actor in edx; the enemy and the record's out pointer the arguments, popped by the callee
+DECOMP_FUNC(002038B0) {
+    ctx.eax = decomp::Actor_IsCoverValidAgainst(ctx.eax, ctx.edx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 4);
+    ctx.esp += 12;
+}
+
+// the actor in ecx; the answer in eax
+DECOMP_FUNC(00202010) {
+    ctx.eax = decomp::Actor_AskActorsToMoveAside(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the cache in eax, the box, radius, mask, output and list on the stack; the answer in al
+DECOMP_FUNC(00203F60) {
+    ctx.eax = decomp::G_FilterCachedCandidates(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::ArgF(ctx, 2),
+                                               decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in eax; the flag in eax
+DECOMP_FUNC(001FB000) {
+    ctx.eax = decomp::Path_Flag10(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in ecx; the answer in eax
+DECOMP_FUNC(001FB010) {
+    ctx.eax = decomp::Path_PastFirstCorner(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in eax; the flag in eax
+DECOMP_FUNC(001FB020) {
+    ctx.eax = decomp::Path_Flag40(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in eax; the flag in eax
+DECOMP_FUNC(001FB030) {
+    ctx.eax = decomp::Path_Flag1(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in ecx; the answer in eax
+DECOMP_FUNC(001FB040) {
+    ctx.eax = decomp::Path_HasCorners(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in eax; ecx 0
+DECOMP_FUNC(001FB050) {
+    decomp::Path_Clear(ctx.eax);
+    ctx.ecx = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in ecx, out in eax
+DECOMP_FUNC(001FAFC0) {
+    decomp::Path_GetLookaheadDir(ctx.ecx, ctx.eax);
+    ctx.edx = decomp::at<uint32_t>(ctx.eax, 0);
+    ctx.ecx = decomp::at<uint32_t>(ctx.eax, 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in ecx, out in eax
+DECOMP_FUNC(001FAFE0) {
+    decomp::Path_GetPoint390(ctx.ecx, ctx.eax);
+    ctx.edx = decomp::at<uint32_t>(ctx.eax, 4);
+    ctx.ecx = decomp::at<uint32_t>(ctx.eax, 8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in ecx, out in eax; the answer in eax
+DECOMP_FUNC(001FB0B0) {
+    const uint32_t out = ctx.eax;
+    ctx.eax = decomp::Path_GetCornerRange(ctx.ecx, out);
+    if (ctx.eax) ctx.ecx = decomp::at<uint32_t>(out, 0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in eax, the value in xmm0
+DECOMP_FUNC(001FB0E0) {
+    decomp::Actor_SetValue200(ctx.eax, std::bit_cast<float>(ctx.xmm[0].u[0]));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the value on the stack, also in eax
+DECOMP_FUNC(001FA100) {
+    ctx.eax = decomp::AI_SetGlobal926D4C(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the object in ecx, the value in eax
+DECOMP_FUNC(001FA4F0) {
+    decomp::Sentient_SetField4(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the index in eax; the entry in eax
+DECOMP_FUNC(001FA500) {
+    ctx.eax = decomp::AI_TableEntry8FF02C(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the sentient in eax
+DECOMP_FUNC(001FA5D0) {
+    decomp::Sentient_ClearGoalYaw(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the sentient in eax, the radius in xmm0
+DECOMP_FUNC(001FA5E0) {
+    decomp::Sentient_SetRadius(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the sentient in eax
+DECOMP_FUNC(001FA610) {
+    decomp::Sentient_ClearByte5A(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the object in eax, the value in edx
+DECOMP_FUNC(001FA620) {
+    ctx.ecx = decomp::AI_ClearField8If(ctx.eax, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the object in eax, the value in edx, the other on the stack
+DECOMP_FUNC(001FA630) {
+    const uint32_t ecx = decomp::at<uint32_t>(ctx.eax, 4);
+    const bool same = ecx == ctx.edx;
+    decomp::AI_CopyField8If(ctx.eax, ctx.edx, decomp::Arg(ctx, 0));
+    ctx.ecx = same ? decomp::at<uint32_t>(ctx.eax, 8) : ecx;
+    if (same) ctx.edx = decomp::Arg(ctx, 0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the value in xmm0; the integer in eax
+DECOMP_FUNC(001FA650) {
+    ctx.eax = decomp::AI_ScaleToClampedInt(std::bit_cast<float>(ctx.xmm[0].u[0]));
+    decomp::ReturnCdecl(ctx);
+}
+
+// a and b on the stack; the difference in eax, a in ecx
+DECOMP_FUNC(001FA990) {
+    ctx.eax = decomp::AI_CompareField4Descending(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.ecx = decomp::Arg(ctx, 0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the reference in eax; ecx 0
+DECOMP_FUNC(001FAB30) {
+    decomp::AI_ClearNodeRef(ctx.eax);
+    ctx.ecx = 0;
     decomp::ReturnCdecl(ctx);
 }
