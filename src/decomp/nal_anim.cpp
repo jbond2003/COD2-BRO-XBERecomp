@@ -390,6 +390,42 @@ DECOMP_FUNC(0008E2C0) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the state popped by the callee
+DECOMP_FUNC(0007BD20) {
+    decomp::NAL_GenericAnim_DestroyState(decomp::Arg(ctx, 0), ctx.eax);
+    ctx.esp += 8;
+}
+
+// NAL_AnimTrack_DeletingDtor: this in ecx, the flags popped by the callee
+DECOMP_FUNC(0008B480) {
+    ctx.eax = decomp::NAL_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00087420);
+    ctx.esp += 8;
+}
+
+// NAL_AnimPlayer_DeletingDtor: this in ecx, the flags popped by the callee
+DECOMP_FUNC(0008E330) {
+    ctx.eax = decomp::NAL_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x0008ED50);
+    ctx.esp += 8;
+}
+
+// NAL_StreamedAnim_DeletingDtor: this in ecx, the flags popped by the callee
+DECOMP_FUNC(0008E350) {
+    ctx.eax = decomp::NAL_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x0008E370);
+    ctx.esp += 8;
+}
+
+// this in ecx, the flags popped by the callee
+DECOMP_FUNC(0007BD40) {
+    ctx.eax = decomp::NAL_GenericAnim_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+// this in ecx, the flags popped by the callee
+DECOMP_FUNC(00086CB0) {
+    ctx.eax = decomp::NAL_AnimTrackBase_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
 DECOMP_FUNC(0008ED30) {
     decomp::NAL_InitRegisteredTypes(ctx.eax);
     decomp::ReturnCdecl(ctx);
@@ -412,4 +448,30 @@ DECOMP_FUNC(00086D30) {
 DECOMP_FUNC(0008EDA0) {
     ctx.eax = decomp::NAL_AnimPlayer_AddBinding(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     ctx.esp += 12;
+}
+
+// this in ecx
+DECOMP_FUNC(0008ED50) {
+    decomp::NAL_AnimPlayer_Dtor(ctx.ecx);
+    ctx.eax = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// this in ecx
+DECOMP_FUNC(00086DA0) {
+    decomp::NAL_AnimState_Destroy(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// this in ecx
+DECOMP_FUNC(00087420) {
+    decomp::NAL_AnimTrack_Dtor(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// this in ecx
+DECOMP_FUNC(0008E370) {
+    decomp::NAL_StreamedAnim_Dtor(ctx.ecx);
+    ctx.eax = 0;
+    decomp::ReturnCdecl(ctx);
 }

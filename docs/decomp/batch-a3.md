@@ -26,3 +26,13 @@
 | NAL_ChannelClass_Register (class into the channel registry by name) | 0x8B4D0 | nal_anim.cpp | fork test 20 bad 0 |
 | NAL_GenericAnim_GetRootTransform (root transform, or the identity) | 0x86D30 | nal_anim.cpp | play check ok 300 bad 0 |
 | NAL_AnimPlayer_AddBinding (binding appended to the player's list) | 0x8EDA0 | nal_anim.cpp | play check ok 1 bad 0 |
+| NAL_GenericAnim_DestroyState (state destroyed and freed) | 0x7BD20 | nal_anim.cpp | fork test 100 bad 0 |
+| NAL_AnimTrack_DeletingDtor (destructor, free on flag) | 0x8B480 | nal_anim.cpp | play check ok 10 bad 0; fork test 100 bad 0 |
+| NAL_AnimPlayer_DeletingDtor (destructor, free on flag) | 0x8E330 | nal_anim.cpp | fork test 100 bad 0 |
+| NAL_StreamedAnim_DeletingDtor (destructor, free on flag) | 0x8E350 | nal_anim.cpp | fork test 100 bad 0 |
+| NAL_GenericAnim_DeletingDtor (state destroyed, base vtable, free on flag) | 0x7BD40 | nal_anim.cpp | fork test 100 bad 0 |
+| NAL_AnimTrackBase_DeletingDtor (clip user count dropped, free on flag) | 0x86CB0 | nal_anim.cpp | fork test 50 bad 0 |
+| NAL_AnimPlayer_Dtor (bindings released and freed) | 0x8ED50 | nal_anim.cpp | fork test 100 bad 0 |
+| NAL_AnimState_Destroy (channels freed, data freed or back to the pool) | 0x86DA0 | nal_anim.cpp | play check ok 300 bad 0; fork test 300 bad 0 |
+| NAL_AnimTrack_Dtor (shared table entry released, state destroyed) | 0x87420 | nal_anim.cpp | play check ok 10 bad 0; fork test 300 bad 0 |
+| NAL_StreamedAnim_Dtor (requests released, buffers freed, then the player's) | 0x8E370 | nal_anim.cpp | fork test 100 bad 0 |
