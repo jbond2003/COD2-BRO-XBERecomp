@@ -739,6 +739,201 @@ uint32_t G_FindConfigstringIndex(uint32_t name, uint32_t start, int32_t max, uin
     return uint32_t(i);
 }
 
+// G_EntHandleToEnt as the game calls it (0x00013860, the handle's address in eax): the entity, with ecx and edx left
+// as that function leaves them (ecx the slot, edx the handle's generation when the slot is in range)
+uint32_t HandleToEntRegs(uint32_t handle) {
+    X86Context& c = *t_ctx;
+    c.edx = at<uint32_t>(handle, 0);
+    c.ecx = c.edx & 0xFFF;
+    const uint32_t ent = G_EntHandleToEnt(handle);
+    if (int32_t(c.ecx) < 0x540) c.edx >>= 12;
+    return ent;
+}
+
+// the vehicle def of a vehicle record (+0x178, a short index into the defs at 0x00950a28)
+uint32_t VehicleDef(uint32_t rec) {
+    return title_global<uint32_t>(0x00950A28 + uint32_t(int32_t(at<int16_t>(rec, 0x178))) * 4);
+}
+
+// the client of a player entity (+0x23c) has the vehicle flag (0x100000 in +0xc0) without 0x400000, and the entity
+// it rides (its handle at +0x1a0) is a vehicle (+0x248)
+uint32_t RidingVehicle(uint32_t ent) {
+    const uint32_t client = at<uint32_t>(ent, 0x23C);
+    if (!client) return 0;
+    const uint32_t flags = at<uint32_t>(client, 0xC0);
+    if (!(flags & 0x100000) || (flags & 0x400000)) return 0;
+    return 1;
+}
+
+// G_ClientInVehicle: 1 when the player rides a vehicle whose def is not of type 5 and has no open seat (+0x3c 0);
+// ecx and edx as the game leaves them
+uint32_t G_ClientInVehicle(uint32_t ent) {
+    X86Context& c = *t_ctx;
+    if (!RidingVehicle(ent)) return 0;
+    if (at<uint32_t>(ent, 0x1A0) == 0) return 0;
+    const uint32_t veh = HandleToEntRegs(ent + 0x1A0);
+    const uint32_t rec = at<uint32_t>(veh, 0x248);
+    if (!rec) return 0;
+    const uint32_t def = VehicleDef(rec);
+    if (at<uint16_t>(def, 0x20) == 5) return 0;
+    c.ecx = at<uint32_t>(def, 0x3C);
+    if (c.ecx) return 0;
+    return 1;
+}
+
+// G_ClientInOpenVehicle: 1 when the player rides a vehicle whose def has an open seat (+0x3c set); ecx (the def) and
+// edx (its +0x3c) as the game leaves them
+uint32_t G_ClientInOpenVehicle(uint32_t ent) {
+    X86Context& c = *t_ctx;
+    if (!RidingVehicle(ent)) return 0;
+    if (!HandleToEntRegs(ent + 0x1A0)) return 0;
+    const uint32_t rec = at<uint32_t>(HandleToEntRegs(ent + 0x1A0), 0x248);
+    if (!rec) return 0;
+    c.ecx = VehicleDef(rec);
+    c.edx = at<uint32_t>(c.ecx, 0x3C);
+    return c.edx != 0 ? 1 : 0;
+}
+
+// G_VehicleCountRider: the vehicle record's rider count (+0x2fc of +0x248) up or down by one, unless the entity's
+// rider handle (+0x1a0) names the player (0x0095f534 +4); returns the new count, or that pointer when skipped.
+// ecx and edx as the game leaves them (the handle's generation, the entity it names)
+uint32_t G_VehicleCountRider(uint32_t ent, uint32_t add) {
+    X86Context& c = *t_ctx;
+    c.ecx = at<uint32_t>(ent, 0x1A0);
+    const uint32_t rec = at<uint32_t>(ent, 0x248);
+    const uint32_t slot = c.ecx & 0xFFF;
+    c.edx = 0;
+    if (int32_t(slot) < 0x540) {
+        const uint32_t gen = title_global<uint32_t>(kHandleSlots + 4 + slot * 8);
+        c.ecx >>= 12;
+        if (c.ecx == gen) c.edx = title_global<uint32_t>(kHandleSlots + slot * 8);
+    }
+    const uint32_t player = title_global<uint32_t>(0x0095F534);
+    if (c.edx == at<uint32_t>(player, 4)) return player;
+    uint32_t count = at<uint32_t>(rec, 0x2FC);
+    count = add ? count + 1 : count - 1;
+    at<uint32_t>(rec, 0x2FC) = count;
+    return count;
+}
+
+// G_GetTouchTypeFlag: the contents flag an entity touches as: 8 for a vehicle, 0x400000 with no +0x244 record,
+// 0x40000000 for a client, else by the record's type (+4) 1, 2, 3: 0x40000, 0x80000, 0x100000, other 0; edx as the
+// game leaves it
+uint32_t G_GetTouchTypeFlag(uint32_t ent) {
+    X86Context& c = *t_ctx;
+    if (at<uint32_t>(ent, 0x248)) return 8;
+    const uint32_t rec = at<uint32_t>(ent, 0x244);
+    if (!rec) return 0x400000;
+    c.edx = at<uint32_t>(ent, 0x23C);
+    if (c.edx) return 0x40000000;
+    switch (at<uint32_t>(rec, 4)) {
+    case 1: return 0x40000;
+    case 2: return 0x80000;
+    case 3: return 0x100000;
+    default: return 0;
+    }
+}
+
+// Vehicle_GetTankEntityNum: into out the entity number (+0x224) of the tank a vehicle slot (0x340 bytes each from
+// 0x0098537c) holds: a def of type 2 with a crew (+0x190), its entity a live vehicle (+0x248, health +0x350 above 0)
+// without a rider (+0x1a0 0); else 0. Returns out, ecx and edx as the game leaves them
+uint32_t Vehicle_GetTankEntityNum(uint32_t index, uint32_t out) {
+    X86Context& c = *t_ctx;
+    const uint32_t slot = Wrap(index * 0x340 + title_global<uint32_t>(0x0098537C));
+    const uint32_t ent = [&]() -> uint32_t {
+        c.edx = at<uint32_t>(slot, 0x170);
+        c.ecx = slot + 0x170;
+        if (!c.edx) return 0;
+        c.edx = VehicleDef(slot);
+        if (at<uint16_t>(c.edx, 0x20) != 2) return 0;
+        c.edx = at<uint32_t>(slot, 0x190);
+        if (!c.edx) return 0;
+        const uint32_t e = HandleToEntRegs(slot + 0x170);
+        c.ecx = at<uint32_t>(e, 0x248);
+        if (!c.ecx) return 0;
+        c.ecx = at<uint32_t>(e, 0x350);
+        if (int32_t(c.ecx) <= 0) return 0;
+        c.ecx = at<uint32_t>(e, 0x1A0);
+        if (c.ecx) return 0;
+        return e;
+    }();
+    at<uint32_t>(out, 0) = ent ? at<uint32_t>(ent, 0x224) : 0;
+    return out;
+}
+
+// G_DObjGetTagMatrixPtr: the address of an entity's bone matrix for a tag name (its index through 0x0023aea0, esi
+// the name), after the skeleton is brought up to date (0x002d7210, edi the entity): 64 bytes a bone from +0x30 of the
+// skeleton (+0x20 of the dobj +0x22c), past the dobj's root bones (+0x60), or the bone's offset alone without a
+// skeleton; 0 with no dobj or no such tag. ecx as the game leaves it
+uint32_t G_DObjGetTagMatrixPtr(uint32_t ent, uint32_t tag) {
+    X86Context& c = *t_ctx;
+    const uint32_t dobj = at<uint32_t>(ent, 0x22C);
+    if (!dobj) return 0;
+    const int32_t bone = int32_t(CallRegs(0x0023AEA0, {{&X86Context::eax, dobj}, {&X86Context::esi, tag}, {&X86Context::edi, ent}}, {}));
+    if (bone < 0) return 0;
+    CallRegs(0x002D7210, {{&X86Context::esi, uint32_t(bone)}, {&X86Context::edi, ent}}, {});
+    const uint32_t d = at<uint32_t>(ent, 0x22C);
+    c.ecx = at<uint32_t>(d, 0x20);
+    const uint32_t base = c.ecx ? (uint32_t(at<uint8_t>(d, 0x60)) << 6) + c.ecx + 0x30 : 0;
+    return (uint32_t(bone) << 6) + base;
+}
+
+// G_EntityArray_FindByStringField: the first entity pointer from begin to end (0 entries skipped) whose script
+// string field (at offset ebx) is set, not empty and equal to name (0x0011d820); its place goes to out and out is
+// returned. The game keeps the field's copy in out's own argument slot and releases it, then name (passed by value)
+uint32_t G_EntityArray_FindByStringField(uint32_t field) {
+    X86Context& c = *t_ctx;
+    const uint32_t e = c.esp;  // the return address
+    const uint32_t out = at<uint32_t>(e, 4);
+    const uint32_t temp = e + 4, name = e + 8;
+    const uint32_t end = at<uint32_t>(e, 0x10);
+    c.esp = e - 0xC;  // ebp, esi and edi pushed
+    CallReg(&X86Context::ecx, temp, 0x0011D5D0, {0});
+    uint32_t p = at<uint32_t>(e, 0xC);
+    for (; p != end; p += 4) {
+        const uint32_t ent = at<uint32_t>(p, 0);
+        if (!ent) continue;
+        CallReg(&X86Context::ecx, temp, 0x0011D600, {ent + field});
+        const uint32_t s = at<uint32_t>(temp, 0);
+        if (!s || s + 6 == 0 || !at<uint8_t>(s, 6)) continue;
+        if (Call(0x0011D820, {temp, name}) & 0xFF) break;
+    }
+    CallReg(&X86Context::ecx, temp, 0x0011D640, {});
+    at<uint32_t>(out, 0) = p;
+    CallReg(&X86Context::ecx, name, 0x0011D640, {});
+    c.esp = e;
+    return out;
+}
+
+// G_FindEntityByStringField: the entity of the list (esi: its count at +0x2aac, the pointers from +0x2ab0) whose
+// script string field at offset (on the stack) equals the script string at name (edx), or 0. The game keeps the
+// found place in its argument slot. ecx and edx end as the count and the list's end
+uint32_t G_FindEntityByStringField(uint32_t list, uint32_t name, uint32_t field) {
+    X86Context& c = *t_ctx;
+    const uint32_t e = c.esp;
+    const uint32_t begin = list + 0x2AB0;
+    // the game's pushes: ebx, end, begin, then the name's copy (0x0011d5e0) in the next word
+    at<uint32_t>(e - 4, 0) = c.ebx;
+    at<uint32_t>(e - 8, 0) = Wrap(list + at<uint32_t>(list, 0x2AAC) * 4 + 0x2AB0);
+    at<uint32_t>(e - 0xC, 0) = begin;
+    at<uint32_t>(e - 0x10, 0) = begin;
+    c.esp = e - 0x10;
+    CallReg(&X86Context::ecx, e - 0x10, 0x0011D5E0, {name});
+    // G_EntityArray_FindByStringField(out = the argument slot, name, begin, end), ebx the field
+    c.esp = e - 0x14;
+    at<uint32_t>(c.esp, 0) = e + 4;
+    c.esp -= 4;
+    const uint32_t saved_ebx = c.ebx;
+    c.ebx = field;
+    G_EntityArray_FindByStringField(field);
+    c.ebx = saved_ebx;
+    c.esp = e;
+    c.ecx = at<uint32_t>(list, 0x2AAC);
+    c.edx = Wrap(list + c.ecx * 4 + 0x2AB0);
+    const uint32_t found = at<uint32_t>(e, 4);
+    return found == c.edx ? 0 : at<uint32_t>(found, 0);
+}
+
 }  // namespace decomp
 
 // the handle's address in eax; the entity in eax
@@ -1038,4 +1233,51 @@ DECOMP_FUNC(002C39A0) {
     using decomp::Arg;
     ctx.eax = decomp::G_FindConfigstringIndex(Arg(ctx, 0), Arg(ctx, 1), int32_t(ctx.ebx), Arg(ctx, 2), Arg(ctx, 3));
     decomp::ReturnCdecl(ctx);
+}
+
+// the entity in ecx
+DECOMP_FUNC(0024BAD0) {
+    ctx.eax = decomp::G_ClientInVehicle(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0024BA60) {
+    ctx.eax = decomp::G_ClientInOpenVehicle(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax, add on the stack
+DECOMP_FUNC(0024BCE0) {
+    ctx.eax = decomp::G_VehicleCountRider(ctx.eax, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in ecx
+DECOMP_FUNC(00248EE0) {
+    ctx.eax = decomp::G_GetTouchTypeFlag(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the slot index in eax, out in esi
+DECOMP_FUNC(0024DAD0) {
+    ctx.eax = decomp::Vehicle_GetTankEntityNum(ctx.eax, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax, the tag name in ecx
+DECOMP_FUNC(002E3720) {
+    ctx.eax = decomp::G_DObjGetTagMatrixPtr(ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// out, name, begin and end on the stack (the function pops them), the field's offset in ebx
+DECOMP_FUNC(0024D630) {
+    ctx.eax = decomp::G_EntityArray_FindByStringField(ctx.ebx);
+    ctx.esp += 4 + 0x10;
+}
+
+// the list in esi, the name in edx, the field's offset on the stack (the function pops it)
+DECOMP_FUNC(0024D6B0) {
+    ctx.eax = decomp::G_FindEntityByStringField(ctx.esi, ctx.edx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
 }
