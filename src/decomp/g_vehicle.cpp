@@ -121,7 +121,7 @@ void Vehicle_FreeDefs() {
 
 // a new weapon def at index (0x870 bytes, zeroed) in bg_weaponDefs: its index (+0), name hash of 0x0082dfeb (+4) and
 // name (+8) "", and each string field (fields of 12 bytes: +4 offset, +8 type 0) set to ""; returns it
-uint32_t BG_CreateWeaponDef(uint32_t index, uint32_t fields, int32_t count) {
+uint32_t BG_AllocWeaponDef(uint32_t index, uint32_t fields, int32_t count) {
     uint32_t def = Call(0x00042C10, {0x870});
     if (def != 0) {
         at<uint32_t>(def, 0xAC) = 0;
@@ -156,7 +156,7 @@ void Vehicle_PhysicsPreFrame() {
 // whether the player can use the turret: its def (+0x24c) allows it (flag 0x10 of byte +3), it is no vehicle
 // (+0x297 0), it has a use target (+0x29c), the player is in its arc (0x00254bd0, esi turret, edi player) and the
 // player's client is free (+0x3c 0) with +0x60 set
-bool Vehicle_TurretUsable(uint32_t player, uint32_t turret) {
+bool Turret_IsUsableBy(uint32_t player, uint32_t turret) {
     const uint32_t info = at<uint32_t>(turret, 0x24C);
     if (!(at<uint8_t>(info, 3) & 0x10)) return false;
     if (at<uint8_t>(turret, 0x297) != 0) return false;
@@ -185,7 +185,7 @@ void Vehicle_Use(uint32_t self, uint32_t other) {
 // a turret entity's use this frame: while its user (+0x1a0) is on a turret (+0x297 1) with health (+0x350), the
 // turret's frame through 0x00271b60 (ebx the turret, the user its argument); returns false when the game goes on to
 // G_ClientStopUsingTurret (0x0025b3f0, a jump, the turret in eax) instead
-bool G_PlayerTurretFrame(uint32_t turret) {
+bool Player_UpdateTurretUse(uint32_t turret) {
     const uint32_t user = HandleEnt(at<uint32_t>(turret, 0x1A0));
     if (at<uint8_t>(user, 0x297) == 1 && at<int32_t>(user, 0x350) > 0) {
         Pushed ebx(t_ctx->ebx);
@@ -198,7 +198,7 @@ bool G_PlayerTurretFrame(uint32_t turret) {
 
 // runs the think of every vehicle slot's entity (+0x170 handle) that is a vehicle (+0x297 2), with 0x0095f684 set
 // meanwhile; G_RunThink gets the caller's ebx pushed as its stack word, as in the game
-void Vehicle_RunThinks() {
+void G_RunPlayerVehicleThinks() {
     title_global<uint32_t>(0x0095F684) = 1;
     if (title_global<uint16_t>(kVehicleCount) == 0) {
         title_global<uint32_t>(0x0095F684) = 0;
@@ -316,7 +316,7 @@ void Vehicle_InitBrushModels() {
 
 // the turret's user (+0x1a0) stops using it: a client through 0x0025b3f0 (eax the turret), an actor (+0x240)
 // through 0x00205ef0 (esi the actor); then the turret is free (+0x297 0, its info byte and pointer +0x24c cleared)
-void G_ClientStopUsingTurret(uint32_t turret) {
+void G_ReleaseTurretUser(uint32_t turret) {
     const uint32_t user = HandleEnt(at<uint32_t>(turret, 0x1A0));
     if (user != 0) {
         if (at<uint32_t>(user, 0x23C) != 0) {
@@ -389,7 +389,7 @@ void Vehicle_Controller(uint32_t self) {
 // gives the player state the weapon and its alternates (+0x718 chain, until one it has): each registered
 // (G_RegisterWeapon, precache), its bit set in +0x3f0 and the weapon's own bit cleared in +0x400, the weapon into a
 // free slot by its slot type (the game's jump table); false when it has it or it is a turret or class 9
-bool G_GivePlayerWeapon(uint32_t ps, uint32_t weapon) {
+bool BG_GivePlayerWeapon(uint32_t ps, uint32_t weapon) {
     const uint32_t bit = 1u << (weapon & 31);
     const uint32_t word = uint32_t(int32_t(weapon) >> 5) * 4;
     if (at<uint32_t>(ps, 0x3F0 + word) & bit) return false;
@@ -442,7 +442,7 @@ DECOMP_FUNC(00249E70) {
 
 // the index in ebx, the fields and their count on the stack; the def in eax
 DECOMP_FUNC(002B5DF0) {
-    ctx.eax = decomp::BG_CreateWeaponDef(ctx.ebx, decomp::Arg(ctx, 0), int32_t(decomp::Arg(ctx, 1)));
+    ctx.eax = decomp::BG_AllocWeaponDef(ctx.ebx, decomp::Arg(ctx, 0), int32_t(decomp::Arg(ctx, 1)));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -453,7 +453,7 @@ DECOMP_FUNC(002314C0) {
 
 // the player in eax, the turret in ecx; the answer in eax
 DECOMP_FUNC(00258A10) {
-    ctx.eax = decomp::Vehicle_TurretUsable(ctx.eax, ctx.ecx) ? 1 : 0;
+    ctx.eax = decomp::Turret_IsUsableBy(ctx.eax, ctx.ecx) ? 1 : 0;
     decomp::ReturnCdecl(ctx);
 }
 
@@ -465,7 +465,7 @@ DECOMP_FUNC(00266470) {
 
 // the turret in eax; the game's jump to 0x0025b3f0 runs it in place of this function's own return
 DECOMP_FUNC(00272360) {
-    if (decomp::G_PlayerTurretFrame(ctx.eax)) {
+    if (decomp::Player_UpdateTurretUse(ctx.eax)) {
         decomp::ReturnCdecl(ctx);
         return;
     }
@@ -473,7 +473,7 @@ DECOMP_FUNC(00272360) {
 }
 
 DECOMP_FUNC(0024BB70) {
-    decomp::Vehicle_RunThinks();
+    decomp::G_RunPlayerVehicleThinks();
     decomp::ReturnCdecl(ctx);
 }
 
@@ -503,7 +503,7 @@ DECOMP_FUNC(00259D60) {
 
 // the turret in edi
 DECOMP_FUNC(0025CC60) {
-    decomp::G_ClientStopUsingTurret(ctx.edi);
+    decomp::G_ReleaseTurretUser(ctx.edi);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -521,6 +521,6 @@ DECOMP_FUNC(0025B950) {
 
 // the weapon in eax, the player state in esi; whether it was given in eax
 DECOMP_FUNC(002B5690) {
-    ctx.eax = decomp::G_GivePlayerWeapon(ctx.esi, ctx.eax) ? 1 : 0;
+    ctx.eax = decomp::BG_GivePlayerWeapon(ctx.esi, ctx.eax) ? 1 : 0;
     decomp::ReturnCdecl(ctx);
 }

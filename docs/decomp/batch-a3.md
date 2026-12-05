@@ -15,17 +15,17 @@
 | Vehicle_CountActive (vehicle slots in use) | 0x2FD650 | g_vehicle.cpp | made-up inputs in a fork of the game, all memory compared (150 cases, bad 0) |
 | Vehicle_FindDefIndex (a vehicle def's index by name) | 0x2487D0 | g_vehicle.cpp | play, bad 0 |
 | Vehicle_FreeDefs (frees the vehicle defs) | 0x249E70 | g_vehicle.cpp | real allocations in a fork, all memory compared (40 cases, bad 0) |
-| BG_CreateWeaponDef (a new zeroed weapon def with empty strings) | 0x2B5DF0 | g_vehicle.cpp | play, bad 0 |
+| BG_AllocWeaponDef (a new zeroed weapon def with empty strings) | 0x2B5DF0 | g_vehicle.cpp | play, bad 0 |
 | Vehicle_PhysicsPreFrame (physics vehicles' pose to their entities) | 0x2314C0 | g_vehicle.cpp | play, bad 0 (100 calls) |
 | Turret_IsUsableBy (whether a player can use a turret) | 0x258A10 | g_vehicle.cpp | made-up inputs in a fork, all memory compared (137 cases, bad 0) |
 | Vehicle_Use (a client gets in or out of a vehicle) | 0x266470 | g_vehicle.cpp | real vehicles in a fork (in, out, no client), all memory compared (67 cases, bad 0) |
 | Player_UpdateTurretUse (a turret's use frame, or stop using it) | 0x272360 | g_vehicle.cpp | made-up turret, real player, in a fork, all memory compared (80 cases, bad 0) |
-| Vehicle_RunThinks (each vehicle slot's entity think) | 0x24BB70 | g_vehicle.cpp | play, bad 0 (100 calls) |
+| G_RunPlayerVehicleThinks (each vehicle slot's entity think) | 0x24BB70 | g_vehicle.cpp | play, bad 0 (100 calls) |
 | Vehicle_ApplyPush (a push on a vehicle along its axes, scaled) | 0x25A400 | g_vehicle.cpp | made-up inputs in a fork, all memory compared (150 cases, bad 0) |
 | Vehicle_Pain (bullets and grenades push a vehicle) | 0x25B810 | g_vehicle.cpp | made-up inputs in a fork, all memory compared (150 cases, bad 0) |
 | Vehicle_Die (a vehicle's death: effects, driver out, push) | 0x266390 | g_vehicle.cpp | play, bad 0 (1 call); real vehicles in a fork, with and without a driver (75 cases, bad 0) |
 | Vehicle_InitBrushModels (each vehicle's collision brush model) | 0x259D60 | g_vehicle.cpp | play, bad 0 (1 call) |
-| G_ClientStopUsingTurret (a turret's user stops using it) | 0x25CC60 | g_vehicle.cpp | play, bad 0 (1 call); made-up turret in a fork (60 cases, bad 0) |
+| G_ReleaseTurretUser (a turret's user stops using it) | 0x25CC60 | g_vehicle.cpp | play, bad 0 (1 call); made-up turret in a fork (60 cases, bad 0) |
 | Vehicle_UpdateTurret (a vehicle turret's trigger and fire delay) | 0x270F90 | g_vehicle.cpp | play, bad 0 (300 calls); real vehicles in a fork (60 cases, bad 0) |
 | Vehicle_Controller (a vehicle's body and turret bone angles) | 0x25B950 | g_vehicle.cpp | real vehicles in a fork, all memory compared (80 cases, bad 0) |
-| G_GivePlayerWeapon (gives a weapon and its alternates, into a slot) | 0x2B5690 | g_vehicle.cpp | play, bad 0 (1 call); made-up player states in a fork (150 cases, bad 0) |
+| BG_GivePlayerWeapon (gives a weapon and its alternates, into a slot) | 0x2B5690 | g_vehicle.cpp | play, bad 0 (1 call); made-up player states in a fork (150 cases, bad 0) |
