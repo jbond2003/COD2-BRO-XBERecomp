@@ -3123,6 +3123,280 @@ void PM_Weapon() {
     if (Call(0x002D5BA0, {})) return;
     Call(0x002F0D40, {held});
 }
+// a bounce off the plane (Q3 PM_ClipVelocity's backoff): the dot product scaled by 0x0083f1bc when below 0, else
+// by 0x0083f1b8
+static float OverClip(float dot) {
+    if (0.0f > dot) return dot * g(0x0083F1BC);
+    return dot * g(0x0083F1B8);
+}
+
+// the player slid along what it hits in this frame's move (Q3 PM_SlideMove): with gravity the end velocity falls by
+// ps +0x48 times pml.frametime (0x0095ffa4) and the velocity by half that, clipped to pml.groundPlane's normal
+// (0x0095ffd0); up to 4 traces (0x002ea190) from the origin by velocity times the time left, each touch reported
+// (0x002bcda0), each plane hit (up to 8, the first the ground's and the velocity's direction) clipped against in
+// turn, a crease of two planes followed along their cross product and a third plane stopping the player; the end
+// velocity kept with gravity, the first velocity with a move timer (ps +0x30); nonzero when it hit something
+uint32_t PM_SlideMove(uint32_t gravity) {
+    // the game's own frame (aligned to 16, 0x164 bytes and three registers): the trace, its end and the planes at
+    // their places in it and the calls made at its depth, since the traces keep pointers into the frames
+    struct Frame {
+        uint32_t entry = t_ctx->esp;
+        ~Frame() { t_ctx->esp = entry; }
+    } frame;
+    const uint32_t base = ((frame.entry - 4) & ~15u) - 0x170;
+    t_ctx->esp = base;
+    const uint32_t trace = base + 0x90, end = base + 0xD0, planes = base + 0xF0;
+    uint32_t pm = Pm();
+    at<uint32_t>(trace, 0x30) = 0;
+    at<uint32_t>(trace, 0x34) = 0;
+    uint32_t ps = at<uint32_t>(pm, 0);
+    float primal[3] = {at<float>(ps, 0x10), at<float>(ps, 0x14), at<float>(ps, 0x18)};
+    float endv[3] = {0.0f, 0.0f, 0.0f};
+    if (gravity) {
+        const float fall = float(int32_t(at<uint32_t>(ps, 0x48))) * title_global<float>(0x0095FFA4);
+        endv[0] = at<float>(ps, 0x10);
+        endv[1] = at<float>(ps, 0x14);
+        endv[2] = at<float>(ps, 0x18) - fall;
+        const float sum = at<float>(ps, 0x18) + endv[2];
+        at<float>(ps, 0x18) = sum * g(0x0083EB24);
+        primal[2] = endv[2];
+        if (title_global<uint32_t>(0x0095FFB0)) {
+            ps = at<uint32_t>(pm, 0);
+            const float nx = title_global<float>(0x0095FFD0);
+            const float ny = title_global<float>(0x0095FFD4);
+            const float nz = title_global<float>(0x0095FFD8);
+            const float yy = at<float>(ps, 0x14) * ny;
+            const float xx = at<float>(ps, 0x10) * nx;
+            const float xy = xx + yy;
+            const float zz = at<float>(ps, 0x18) * nz;
+            const float back = OverClip(xy + zz);
+            const float bx = back * nx;
+            at<float>(ps, 0x10) = at<float>(ps, 0x10) - bx;
+            const float by = back * ny;
+            at<float>(ps, 0x14) = at<float>(ps, 0x14) - by;
+            const float bz = back * nz;
+            at<float>(ps, 0x18) = at<float>(ps, 0x18) - bz;
+        }
+    }
+    float time_left = title_global<float>(0x0095FFA4);
+    int32_t numplanes = 0;
+    if (title_global<uint32_t>(0x0095FFB0)) {
+        at<float>(planes, 0) = title_global<float>(0x0095FFD0);
+        at<float>(planes, 4) = title_global<float>(0x0095FFD4);
+        at<float>(planes, 8) = title_global<float>(0x0095FFD8);
+        numplanes = 1;
+    }
+    CallRegs(0x002A3240, {{&X86Context::eax, at<uint32_t>(pm, 0) + 0x10}, {&X86Context::esi, planes + uint32_t(numplanes) * 16}},
+             {});
+    x87_pop(*t_ctx);
+    numplanes++;
+    auto plane = [&](int32_t i, uint32_t off) -> float& { return at<float>(planes + uint32_t(i) * 16, off); };
+    uint32_t bump = 0;
+    for (; bump < 4; bump++) {
+        for (uint32_t k = 0; k < 3; k++) {
+            ps = at<uint32_t>(pm, 0);
+            const float move = at<float>(ps, 0x10 + k * 4) * time_left;
+            at<float>(end, k * 4) = move + at<float>(ps, k * 4);
+        }
+        ps = at<uint32_t>(pm, 0);
+        Call(0x002EA190, {trace, ps, pm + 0x100, pm + 0x110, end, at<uint32_t>(ps, 0x7C), at<uint32_t>(pm, 0x5C)});
+        if (at<uint8_t>(trace, 0x3C)) {
+            at<float>(at<uint32_t>(Pm(), 0), 0x18) = 0.0f;
+            return 1;
+        }
+        pm = Pm();
+        if (at<float>(trace, 0x20) > 0.0f) {
+            for (uint32_t k = 0; k < 3; k++) at<float>(at<uint32_t>(pm, 0), k * 4) = at<float>(trace, k * 4);
+        }
+        if (at<float>(trace, 0x20) == g(0x0083EB20)) break;
+        Call(0x002BCDA0, {at<uint32_t>(trace, 0x30)});
+        const float lost = at<float>(trace, 0x20) * time_left;
+        time_left = time_left - lost;
+        if (numplanes >= 8) {
+            ps = at<uint32_t>(pm, 0);
+            at<float>(ps, 0x18) = 0.0f;
+            at<float>(at<uint32_t>(pm, 0), 0x14) = 0.0f;
+            at<float>(at<uint32_t>(pm, 0), 0x10) = 0.0f;
+            return 1;
+        }
+        const float nx = at<float>(trace, 0x10), ny = at<float>(trace, 0x14), nz = at<float>(trace, 0x18);
+        // the same plane hit again: nudged out along its normal
+        bool same = false;
+        for (int32_t i = 0; i < numplanes; i++) {
+            const float a = plane(i, 4) * ny;
+            const float b = plane(i, 0) * nx;
+            const float ab = b + a;
+            const float c = nz * plane(i, 8);
+            const float d = ab + c;
+            if (d > g(0x0083EE20)) {
+                same = true;
+                break;
+            }
+        }
+        if (same) {
+            ps = at<uint32_t>(pm, 0);
+            at<float>(ps, 0x10) = nx + at<float>(ps, 0x10);
+            ps = at<uint32_t>(pm, 0);
+            at<float>(ps, 0x14) = at<float>(ps, 0x14) + ny;
+            ps = at<uint32_t>(pm, 0);
+            at<float>(ps, 0x18) = at<float>(ps, 0x18) + nz;
+            continue;
+        }
+        plane(numplanes, 0) = nx;
+        plane(numplanes, 4) = ny;
+        plane(numplanes, 8) = nz;
+        numplanes++;
+        ps = at<uint32_t>(pm, 0);
+        for (int32_t i = 0; i < numplanes; i++) {
+            const double zz = X87(double(plane(i, 8)) * double(at<float>(ps, 0x18)));
+            const double xx = X87(double(plane(i, 0)) * double(at<float>(ps, 0x10)));
+            const double zx = X87(zz + xx);
+            const double yy = X87(double(plane(i, 4)) * double(at<float>(ps, 0x14)));
+            const double into = X87(zx + yy);
+            if (!(into < title_global<double>(0x0083F1B0) || into != into)) continue;
+            const float hit = 0.0f - float(into);
+            if (hit > title_global<float>(0x00960000)) title_global<float>(0x00960000) = hit;
+            ps = at<uint32_t>(pm, 0);
+            const float px = plane(i, 0), py = plane(i, 4), pz = plane(i, 8);
+            // the velocity and the end velocity clipped to plane i
+            const float vz = at<float>(ps, 0x18) * pz;
+            const float vx = at<float>(ps, 0x10) * px;
+            const float vzx = vz + vx;
+            const float vy = at<float>(ps, 0x14) * py;
+            float back = OverClip(vzx + vy);
+            const float bx = px * back;
+            const float by = back * py;
+            const float bz = pz * back;
+            float cx = at<float>(ps, 0x10) - bx;
+            float cy = at<float>(ps, 0x14) - by;
+            float cz = at<float>(ps, 0x18) - bz;
+            const float ex0 = endv[0] * px;
+            const float ey0 = endv[1] * py;
+            const float exy = ex0 + ey0;
+            const float ez0 = endv[2] * pz;
+            back = OverClip(exy + ez0);
+            const float ebx = back * px;
+            float ex = endv[0] - ebx;
+            const float eby = back * py;
+            const float ebz = back * pz;
+            float ey = endv[1] - eby;
+            float ez = endv[2] - ebz;
+            for (int32_t j = 0; j < numplanes; j++) {
+                if (j == i) continue;
+                const double dx = X87(double(cx) * double(plane(j, 0)));
+                const double dy = X87(double(cy) * double(plane(j, 4)));
+                const double dxy = X87(dx + dy);
+                const double dz = X87(double(cz) * double(plane(j, 8)));
+                const double d = X87(dxy + dz);
+                if (!(d < title_global<double>(0x0083F1B0) || d != d)) continue;
+                const float qx = plane(j, 0), qy = plane(j, 4), qz = plane(j, 8);
+                // clipped again to plane j
+                const float tx = cx * qx;
+                const float ty = cy * qy;
+                const float txy = tx + ty;
+                const float tz = cz * qz;
+                back = OverClip(txy + tz);
+                const float cbx = back * qx;
+                cx = cx - cbx;
+                const float cby = qy * back;
+                cy = cy - cby;
+                const float cbz = qz * back;
+                cz = cz - cbz;
+                const float sx = ex * qx;
+                const float sy = ey * qy;
+                const float sxy = sx + sy;
+                const float sz = ez * qz;
+                back = OverClip(sxy + sz);
+                const float sbx = back * qx;
+                ex = ex - sbx;
+                const float sbz = back * qz;
+                const float sby = back * qy;
+                ez = ez - sbz;
+                ey = ey - sby;
+                // still into plane i: along the crease of the two planes
+                const float uy = cy * py;
+                const float uz = cz * pz;
+                const float uyz = uy + uz;
+                const float ux = cx * px;
+                const float u = uyz + ux;
+                if (u >= 0.0f) continue;
+                const float l1a = py * qz, l1b = pz * qy;
+                const float l2a = pz * qx, l2b = px * qz;
+                const float l0a = px * qy, l0b = py * qx;
+                float dirx = l1a - l1b;
+                float diry = l2a - l2b;
+                float dirz = l0a - l0b;
+                const float xx2 = dirx * dirx, yy2 = diry * diry, zz2 = dirz * dirz;
+                const float xy2 = xx2 + yy2;
+                const float sq = xy2 + zz2;
+                float len = sq;
+                if (!(sq == g(0x0082E680) || sq != sq)) {
+                    // the game's sqrt by rsqrtss and one Newton step; the recompiled rsqrtss is exact, and so is this one
+                    const float r = 1.0f / std::sqrt(sq);
+                    const float a = sq * r;
+                    const float b = a * r;
+                    float c = g(0x0082E660) - b;
+                    c = c * a;
+                    len = c * g(0x0082E670);
+                }
+                if (!(len == 0.0f)) {
+                    dirx = dirx / len;
+                    diry = diry / len;
+                    dirz = dirz / len;
+                }
+                ps = at<uint32_t>(pm, 0);
+                const float wy = at<float>(ps, 0x14) * diry;
+                const float wz = at<float>(ps, 0x18) * dirz;
+                const float wyz = wy + wz;
+                const float wx = dirx * at<float>(ps, 0x10);
+                const float w = wyz + wx;
+                cx = dirx * w;
+                cy = diry * w;
+                cz = dirz * w;
+                const float fy = diry * endv[1];
+                const float fz = dirz * endv[2];
+                const float fyz = fy + fz;
+                const float fx = dirx * endv[0];
+                const float f = fyz + fx;
+                ex = dirx * f;
+                ey = diry * f;
+                ez = dirz * f;
+                // a third plane: stopped
+                for (int32_t k = 0; k < numplanes; k++) {
+                    if (k == i || k == j) continue;
+                    const float kx = plane(k, 0) * cx;
+                    const float ky = plane(k, 4) * cy;
+                    const float kxy = kx + ky;
+                    const float kz = cz * plane(k, 8);
+                    const float kd = kxy + kz;
+                    if (!(kd >= g(0x0083EBF8))) {
+                        ps = at<uint32_t>(pm, 0);
+                        at<float>(ps, 0x18) = 0.0f;
+                        at<float>(at<uint32_t>(pm, 0), 0x14) = 0.0f;
+                        at<float>(at<uint32_t>(pm, 0), 0x10) = 0.0f;
+                        return 1;
+                    }
+                }
+            }
+            at<float>(at<uint32_t>(pm, 0), 0x10) = cx;
+            at<float>(at<uint32_t>(pm, 0), 0x14) = cy;
+            at<float>(at<uint32_t>(pm, 0), 0x18) = cz;
+            endv[0] = ex;
+            endv[1] = ey;
+            endv[2] = ez;
+            break;
+        }
+    }
+    if (gravity) {
+        for (uint32_t k = 0; k < 3; k++) at<float>(at<uint32_t>(pm, 0), 0x10 + k * 4) = endv[k];
+    }
+    ps = at<uint32_t>(pm, 0);
+    if (at<uint32_t>(ps, 0x30)) {
+        for (uint32_t k = 0; k < 3; k++) at<float>(at<uint32_t>(pm, 0), 0x10 + k * 4) = primal[k];
+    }
+    return bump != 0;
+}
+
 }  // namespace decomp
 
 // the player state in ecx, the height in eax, fast on the stack
@@ -3492,6 +3766,12 @@ DECOMP_FUNC(002C8110) {
 
 DECOMP_FUNC(002F1220) {
     decomp::PM_Weapon();
+    decomp::ReturnCdecl(ctx);
+}
+
+// gravity on the stack
+DECOMP_FUNC(002EAC90) {
+    ctx.eax = decomp::PM_SlideMove(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
