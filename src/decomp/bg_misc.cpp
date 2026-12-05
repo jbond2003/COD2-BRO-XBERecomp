@@ -444,3 +444,47 @@ DECOMP_FUNC(002AC7E0) {
     decomp::PM_StartLegsAnim(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
+
+// the entity state in eax (kept), the player state in ecx
+DECOMP_FUNC(002BCF90) {
+    const uint32_t ps = ctx.ecx;
+    decomp::BG_PlayerStateToEntityState(ctx.eax, ps);
+    ctx.ecx = decomp::at<uint32_t>(ps, 0x60);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the usercmd in eax; the answer in xmm0
+DECOMP_FUNC(002B62F0) {
+    ctx.xmm[0].f[0] = decomp::PM_CmdScale(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the weapon in eax, the player state in ebx; the answer in eax
+DECOMP_FUNC(002B5120) {
+    ctx.eax = uint32_t(decomp::BG_AmmoRoomForWeapon(ctx.eax, ctx.ebx));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the player state in edi, the weapon and follow on the stack; the slot in eax
+DECOMP_FUNC(002B5400) {
+    ctx.eax = decomp::BG_GetWeaponSlot(ctx.edi, int32_t(decomp::Arg(ctx, 0)), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the preferred slot in eax, the weapon in ecx, the player state in esi; the slot in eax
+DECOMP_FUNC(002B52B0) {
+    ctx.eax = decomp::BG_ChooseWeaponSlot(ctx.eax, ctx.ecx, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the time in edx, the result in ecx, the trajectory on the stack
+DECOMP_FUNC(002B6710) {
+    decomp::BG_EvaluateTrajectoryDelta(decomp::Arg(ctx, 0), int32_t(ctx.edx), ctx.ecx, ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the weapon in edx, the player state in ecx, the time and ads on the stack; the answer in xmm0
+DECOMP_FUNC(002B4D80) {
+    ctx.xmm[0].f[0] = decomp::BG_GetWeaponSpread(ctx.edx, ctx.ecx, int32_t(decomp::Arg(ctx, 0)), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
