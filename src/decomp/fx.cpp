@@ -712,6 +712,142 @@ uint32_t ArrayResize(uint32_t array, uint32_t count, uint32_t size) {
     return r;
 }
 
+// a memory pool's slot table: `count` 8-byte slots from the allocator (its +4, with the given alignment), each one's
+// links set to none (0xffff) and its flags and owner cleared
+uint32_t apsMemoryPool_AllocSlots(int32_t count, uint32_t align) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t allocator = title_global<uint32_t>(0x008BB760);
+    StackDepth push_esi(4);
+    const uint32_t table = CallRegs(at<uint32_t>(at<uint32_t>(allocator, 0), 4),
+                                    {{&X86Context::eax, at<uint32_t>(allocator, 0)}, {&X86Context::ecx, allocator},
+                                     {&X86Context::edx, uint32_t(count) * 8}, {&X86Context::esi, uint32_t(count)}},
+                                    {uint32_t(count) * 8, align});
+    if (count <= 0) return table;
+    uint32_t p = table + 4;
+    for (int32_t n = count; n != 0; n--, p += 8) {
+        if (p - 4 == 0) continue;
+        at<uint32_t>(p, 0) &= 0xFF000000u;
+        at<uint16_t>(p - 4, 0) = 0xFFFF;
+        at<uint16_t>(p - 2, 0) = 0xFFFF;
+        at<uint8_t>(p + 3, 0) = 0;
+    }
+    ctx.ecx = p;
+    ctx.edx = 0xFFFFFFFF;
+    return table;
+}
+
+// a system's (ecx) saved parameters (+0x5c, 12-byte entries: block, index, value; count +0x62) swapped with their
+// blocks' values through FxParamBlock_Set; ecx left with the last value (the slot it was pushed from), eax as the
+// game leaves it
+uint32_t FxSystem_SwapParams(uint32_t system) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ecx);
+    StackDepth pushes(12);  // ecx (the local), esi, edi
+    uint32_t eax = uint32_t(int32_t(at<int16_t>(system, 0x62))) * 3;
+    const uint32_t begin = at<uint32_t>(system, 0x5C);
+    const uint32_t end = begin + eax * 4;
+    for (uint32_t e = begin; e != end; e += 0xC) {
+        const uint32_t block = at<uint32_t>(e, 0);
+        const uint32_t index = at<uint32_t>(e, 4);
+        const uint32_t old = at<uint32_t>(at<uint32_t>(block, 4) + index * 4, 0);
+        title_global<uint32_t>(entry - 4) = old;
+        ctx.xmm[0].u[0] = old;
+        ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+        eax = CallRegs(0x0009C330, {{&X86Context::eax, index}, {&X86Context::ecx, block},
+                                    {&X86Context::edx, at<uint32_t>(e, 8)}, {&X86Context::esi, e},
+                                    {&X86Context::edi, end}},
+                       {index, at<uint32_t>(e, 8)});  // pops its arguments
+        at<uint32_t>(e, 8) = title_global<uint32_t>(entry - 4);
+        ctx.xmm[0].u[0] = title_global<uint32_t>(entry - 4);
+        ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    }
+    ctx.ecx = title_global<uint32_t>(entry - 4);
+    return eax;
+}
+
+// the global effect systems (0x9099ac, count 0x909b8c) drawn: the list prepared (0x95250 on 0x9099a8 with
+// 0x95f6e0), the lights (0x6f7c0) set to 0.4 grey (0x6f8d0) and each system drawn with them (FxSystem_Draw); eax
+// the count
+uint32_t FX_DrawGlobalSystems() {
+    StackDepth pushes(8);  // esi, edi
+    CallReg(&X86Context::ecx, 0x009099A8, 0x00095250, {title_global<uint32_t>(0x0095F6E0)});  // pops its argument
+    const uint32_t lights = Call(0x0006F7C0, {});
+    CallReg(&X86Context::edi, lights, 0x0006F8D0, {0x3ECCCCCD, 0x3ECCCCCD, 0x3ECCCCCD});
+    for (int32_t i = 0; i < title_global<int32_t>(0x00909B8C); i++)
+        CallRegs(0x00094F60, {{&X86Context::ecx, title_global<uint32_t>(0x009099AC + uint32_t(i) * 4)},
+                                  {&X86Context::esi, uint32_t(i)}, {&X86Context::edi, lights}},
+                     {lights});  // pops its argument
+    return title_global<uint32_t>(0x00909B8C);
+}
+
+// an effect handle (ecx) released: its effect (+4) stopped (FX_StopEffect), with its memory tag (+0x18) set and
+// the random index kept around the stop when it has one; eax as the last call leaves it
+uint32_t FX_ReleaseEffectHandle(uint32_t handle) {
+    StackDepth push_esi(4);
+    const uint32_t effect = at<uint32_t>(handle, 4);
+    if (effect == 0) return t_ctx->eax;
+    const uint32_t tag = at<uint32_t>(handle, 0x18);
+    if (tag == 0xFFFFFFFF) {
+        const uint32_t r = CallRegs(0x00095210, {{&X86Context::ecx, effect}, {&X86Context::esi, handle}}, {effect, 0});
+        at<uint32_t>(handle, 4) = 0;
+        return r;
+    }
+    title_global<uint32_t>(0x008BB764) = tag;
+    title_global<uint32_t>(0x00909948) = 1;
+    CallRegs(0x0009B9C0, {{&X86Context::eax, tag}, {&X86Context::ecx, effect}, {&X86Context::esi, handle}}, {});
+    CallRegs(0x00095210, {{&X86Context::ecx, effect}, {&X86Context::esi, handle}}, {at<uint32_t>(handle, 4), 0});
+    const uint32_t r = CallReg(&X86Context::esi, handle, 0x0009BEC0, {});
+    at<uint32_t>(handle, 4) = 0;
+    title_global<uint32_t>(0x008BB764) = 0xFFFFFFFF;
+    title_global<uint32_t>(0x00909948) = 0;
+    return r;
+}
+
+// a system's (ecx) matrix set (0x95fd0 with its definition +0x48) and passed to each of its emitters (+0x54, count
+// +0x5a) through FxEmitter_SetMatrix; eax as the last call leaves it
+uint32_t FxSystem_SetMatrix(uint32_t system, uint32_t matrix) {
+    StackDepth pushes(12);  // ebx, esi, edi
+    uint32_t r = CallRegs(0x00095FD0, {{&X86Context::eax, matrix}, {&X86Context::ecx, at<uint32_t>(system, 0x48)},
+                                       {&X86Context::edi, system}},
+                          {system, at<uint32_t>(system, 0x48), matrix});
+    const uint32_t begin = at<uint32_t>(system, 0x54);
+    const uint32_t count = uint32_t(int32_t(at<int16_t>(system, 0x5A)));
+    const uint32_t end = begin + count * 4;
+    r = begin;
+    for (uint32_t p = begin; p != end; p += 4) {
+        const uint32_t emitter = at<uint32_t>(p, 0);
+        if (emitter == 0) continue;
+        r = CallRegs(0x000972C0, {{&X86Context::eax, r}, {&X86Context::ecx, emitter}, {&X86Context::edx, count},
+                                  {&X86Context::ebx, end}, {&X86Context::esi, p}, {&X86Context::edi, system}},
+                     {system});  // pops its argument
+    }
+    t_ctx->edx = count;
+    return r;
+}
+
+// a box's (ecx: mins, maxs as four lanes each) centre into out, through aligned locals as the game does
+void FxBox_Center(uint32_t box, uint32_t out) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t local = ((entry - 4) & ~15u) - 0x20;
+    for (uint32_t i = 0; i < 0x20; i += 4) title_global<uint32_t>(local + i) = at<uint32_t>(box, i);
+    const float half = g(0x0083EB24);
+    for (uint32_t i = 0; i < 4; i++) {
+        const float lo = title_global<float>(local + i * 4);
+        float v = title_global<float>(local + 0x10 + i * 4);
+        v = v + lo;
+        v = v * half;
+        at<float>(out, i * 4) = v;
+        ctx.xmm[0].f[i] = v;
+        ctx.xmm[1].f[i] = half;
+    }
+    ctx.eax = out;
+    ctx.ecx = box + 0x10;
+    ctx.edx = at<uint32_t>(box, 0x18);
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -1042,4 +1178,39 @@ DECOMP_FUNC(00095880) {
 DECOMP_FUNC(00095930) {
     ctx.eax = decomp::ArrayResize(ctx.ecx, decomp::Arg(ctx, 0), 12);
     ctx.esp += 4 + 8;
+}
+
+// the count and the alignment on the stack; the table in eax
+DECOMP_FUNC(0009C210) {
+    ctx.eax = decomp::apsMemoryPool_AllocSlots(int32_t(decomp::Arg(ctx, 0)), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the system in ecx
+DECOMP_FUNC(00094990) {
+    ctx.eax = decomp::FxSystem_SwapParams(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00236AE0) {
+    ctx.eax = decomp::FX_DrawGlobalSystems();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the handle in ecx
+DECOMP_FUNC(00029560) {
+    ctx.eax = decomp::FX_ReleaseEffectHandle(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the system in ecx, the matrix on the stack (ret 4)
+DECOMP_FUNC(00095600) {
+    ctx.eax = decomp::FxSystem_SetMatrix(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the box in ecx, out on the stack (ret 4)
+DECOMP_FUNC(00095990) {
+    decomp::FxBox_Center(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
 }

@@ -22,3 +22,9 @@
 | FxComponent_GetEntityOrigin (a component's entity's origin) | 0x0029AF30 | fx.cpp | instruction by instruction; checked in play (300 calls, identical) |
 | apsPtrArray_Resize (a pointer array resized through the allocator) | 0x00095880 | fx.cpp | instruction by instruction, the saved registers on the stack; checked in play (50 calls, identical) |
 | apsParamArray_Resize (a parameter array resized through the allocator) | 0x00095930 | fx.cpp | as above; checked in play (10 calls, identical) |
+| apsMemoryPool_AllocSlots (a memory pool's slot table allocated and cleared) | 0x0009C210 | fx.cpp | instruction by instruction; checked in play (1 call, identical) |
+| FxSystem_SwapParams (a system's saved parameters swapped with their blocks' values) | 0x00094990 | fx.cpp | instruction by instruction, ecx left with the pushed slot as the game does; checked in play (300 calls, identical) |
+| FX_DrawGlobalSystems (the global effect systems drawn with grey lights) | 0x00236AE0 | fx.cpp | instruction by instruction; checked in play (300 calls identical in memory; eax made the system count as the game leaves it, then 10 calls identical in a full run) |
+| FX_ReleaseEffectHandle (an effect handle released, its effect stopped) | 0x00029560 | fx.cpp | instruction by instruction; checked in play (50 calls, identical) |
+| FxSystem_SetMatrix (a system's matrix set and passed to its emitters) | 0x00095600 | fx.cpp | instruction by instruction; checked in play (300 calls, identical) |
+| FxBox_Center (a box's centre, through aligned locals) | 0x00095990 | fx.cpp | instruction by instruction, one float operation per lane; checked in play (300 calls, identical) |
