@@ -16,3 +16,13 @@
 | CM_WorldTree_Fixup (meshes, brushes and nodes of the world tree) | 0x1CFF0 | cm_reloc.cpp | play check ok 1 bad 0; fork test 100 bad 0 |
 | DObj_SetLod (the object's level of detail, nearest the model has) | 0x1D0F0 | dobj.cpp | play check ok 300 bad 0; fork test 300 bad 0 |
 | nglMeshBuilder_AddStrip (an index strip joined to the last) | 0x1D280 | ngl_mesh.cpp | play check ok 10 bad 0; fork test 300 bad 0 |
+| NAL_FindClip (the clip manager's lookup) | 0x8D950 | nal_anim.cpp | play check ok 50 bad 0 |
+| NAL_FindSkeleton (the skeleton manager's lookup) | 0x8E0D0 | nal_anim.cpp | fork test 10 bad 0 |
+| NAL_PtrField4 (p's +4, or 0) | 0x8D9A0 | nal_anim.cpp | play check ok 10 bad 0 |
+| NAL_AnimFile_Release (handed back to its manager) | 0x8DCB0 | nal_anim.cpp | play check ok 1 bad 0 |
+| NAL_Manager828_Release (handed back to its manager) | 0x8E060 | nal_anim.cpp | fork test 10 bad 0 |
+| NAL_Skeleton_Release (handed back to its manager) | 0x8E2C0 | nal_anim.cpp | fork test 10 bad 0 |
+| NAL_InitRegisteredTypes (each registered type's first virtual) | 0x8ED30 | nal_anim.cpp | play check ok 1 bad 0 |
+| NAL_ChannelClass_Register (class into the channel registry by name) | 0x8B4D0 | nal_anim.cpp | fork test 20 bad 0 |
+| NAL_GenericAnim_GetRootTransform (root transform, or the identity) | 0x86D30 | nal_anim.cpp | play check ok 300 bad 0 |
+| NAL_AnimPlayer_AddBinding (binding appended to the player's list) | 0x8EDA0 | nal_anim.cpp | play check ok 1 bad 0 |
