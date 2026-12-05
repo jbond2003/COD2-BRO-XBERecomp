@@ -155,6 +155,180 @@ uint32_t ParamSet_AddValue(uint32_t set, uint32_t id, uint32_t value, uint32_t f
                             [](uint32_t node, uint32_t v) { at<uint32_t>(node, 4) = at<uint32_t>(v, 0); });
 }
 
+namespace {
+// a parameter's node in a set's list (eax: the place by id +0x110, the nodes +0x10)
+uint32_t NodeOf(uint32_t list, uint32_t id) {
+    return at<uint32_t>(list + uint32_t(at<uint8_t>(list + id, 0x110)) * 4, 0x10);
+}
+
+// the game's inline strcmp (two bytes a step): 0 equal, else -1 or 1 by the first differing byte (unsigned) as the
+// code's sbb pair gives it
+int32_t InlineStrcmp(uint32_t a, uint32_t b) {
+    for (;;) {
+        const uint8_t x = at<uint8_t>(a, 0), y = at<uint8_t>(b, 0);
+        if (x != y) return x < y ? -1 : 1;
+        if (x == 0) return 0;
+        a++, b++;
+    }
+}
+
+// xmm0 as movss leaves it
+void SetXmm0(float f) {
+    X86Context& ctx = *t_ctx;
+    ctx.xmm[0].f[0] = f;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+}
+
+// ah as lahf leaves it after a ucomiss of a against b
+uint32_t LahfUcomiss(float a, float b) {
+    if (a != a || b != b) return 0x47;
+    if (a < b) return 0x03;
+    if (a == b) return 0x42;
+    return 0x02;
+}
+}  // namespace
+
+// a parameter's value (eax: the set's list, edx: the id) compared with a value (ecx: its address) by the node's type
+// (its jump table 0x2995c0/0x2995b0): integers and floats -1, 0 or 1 (the node's less than the value: -1 for
+// floats, the value's less: -1 for integers), strings by strcmp negated (stricmp, 0x1f1443, for subtype 9); any
+// other type a debug break (0x42460) and 0
+uint32_t ParamSet_CompareValue(uint32_t list, uint32_t id, uint32_t value) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(4);  // esi
+    const uint32_t node = NodeOf(list, id);
+    const uint32_t type = at<uint8_t>(node, 0);
+    const uint32_t sub = at<uint8_t>(node, 1);
+    uint32_t target = 0x002995A5;
+    if (type <= 0xB) target = title_global<uint32_t>(0x002995B0 + uint32_t(title_global<uint8_t>(0x002995C0 + type)) * 4);
+    switch (target) {
+    case 0x0029951B: {
+        const float v = at<float>(value, 0), r = at<float>(node, 4);
+        SetXmm0(v);
+        ctx.xmm[1].f[0] = r;
+        ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+        if (r > v) return 0xFFFFFFFFu;
+        return v > r ? 1 : 0;
+    }
+    case 0x00299535: {
+        const int32_t v = at<int32_t>(value, 0), r = at<int32_t>(node, 4);
+        if (v < r) return 0xFFFFFFFFu;
+        return v > r ? 1 : 0;
+    }
+    case 0x0029954E:
+        if (sub == 9) return 0u - Call(0x001F1443, {node + 4, at<uint32_t>(value, 0)});
+        return uint32_t(-InlineStrcmp(node + 4, at<uint32_t>(value, 0)));
+    default:
+        Call(0x00042460, {});
+        return 0;
+    }
+}
+
+// whether a parameter's value (eax: the set's list, edx: the id) meets a value (ecx: its address) by the node's type
+// (0x299498/0x299484) and its comparison (the subtype; integers 0x2994a4, floats 0x2994c8): equal, less, greater and
+// so on, a plain equality, or strings equal (strcmp, or stricmp 0x1f1443 for subtype 9). eax as the code leaves it,
+// the answer in al
+uint32_t ParamSet_TestCondition(uint32_t list, uint32_t id, uint32_t value) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(4);  // esi
+    const uint32_t node = NodeOf(list, id);
+    const uint32_t sub = at<uint8_t>(node, 1);
+    const uint32_t type = at<uint8_t>(node, 0);
+    auto al = [](uint32_t eax, bool b) { return (eax & ~0xFFu) | (b ? 1u : 0u); };
+    uint32_t target = 0x0029947B;
+    if (type <= 0xB) target = title_global<uint32_t>(0x00299484 + uint32_t(title_global<uint8_t>(0x00299498 + type)) * 4);
+    switch (target) {
+    case 0x0029933B: {
+        if (sub > 8) return al(node, false);
+        const uint32_t op = title_global<uint32_t>(0x002994A4 + sub * 4);
+        const int32_t r = at<int32_t>(node, 4), v = at<int32_t>(value, 0);
+        switch (op) {
+        case 0x0029934B: return al(uint32_t(r), r == v);
+        case 0x00299355: return al(node, r < v);
+        case 0x0029935F: return al(uint32_t(r), r > v);
+        case 0x00299369: return al(node, r <= v);
+        case 0x00299373: return al(uint32_t(r), r >= v);
+        case 0x0029937D: return al(node, r != v);
+        default: return al(node, false);
+        }
+    }
+    case 0x00299387: {
+        if (sub > 8) return al(node, false);
+        const uint32_t op = title_global<uint32_t>(0x002994C8 + sub * 4);
+        const float r = at<float>(node, 4), v = at<float>(value, 0);
+        switch (op) {
+        case 0x00299397: {
+            SetXmm0(r);
+            const uint32_t ah = LahfUcomiss(r, v);
+            return al((node & ~0xFF00u) | (ah << 8), ah == 0x42);
+        }
+        case 0x002993AD: SetXmm0(v); return al(node, v > r);
+        case 0x002993BF: SetXmm0(r); return al(node, r > v);
+        case 0x002993D1: SetXmm0(v); return al(node, v >= r);
+        case 0x002993E3: SetXmm0(r); return al(node, r >= v);
+        case 0x002993F5: {
+            SetXmm0(r);
+            const uint32_t ah = LahfUcomiss(r, v);
+            return al((node & ~0xFF00u) | (ah << 8), ah != 0x42);
+        }
+        default: return al(node, false);
+        }
+    }
+    case 0x00299407:
+        if (sub != 0) return al(node, false);
+        return al(node, at<uint32_t>(node, 4) == at<uint32_t>(value, 0));
+    case 0x00299417: {
+        const uint32_t text = node + 4;
+        if (sub == 0) {
+            const int32_t r = InlineStrcmp(text, at<uint32_t>(value, 0));
+            return al(uint32_t(r), r == 0);
+        }
+        if (sub != 9) return al(text, false);
+        const uint32_t r = 0u - Call(0x001F1443, {text, at<uint32_t>(value, 0)});
+        return al(r, r == 0);
+    }
+    default: {
+        const uint32_t eax = Call(0x00042460, {});
+        (void)ctx;
+        return al(eax, false);
+    }
+    }
+}
+
+// an effect's parameter overrides (eax: a mask +0, the flags +0xc, the values from +0x18) added to a set (edi): each
+// parameter whose mask bit is set, as a string (ParamSet_AddString) or a value (ParamSet_AddValue) with the same bit
+// of the flags. eax as the code leaves it
+uint32_t ParamSet_AddFxOverrides(uint32_t over, uint32_t set) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(4);  // esi
+    struct Override {
+        uint32_t bit, offset;
+        bool text;
+    };
+    static constexpr Override kOverrides[10] = {{7, 0x18, true},   {4, 0x98, false},  {5, 0x9C, false},
+                                                 {11, 0xA0, false}, {2, 0xA4, false},  {8, 0xA8, true},
+                                                 {9, 0x128, false}, {10, 0x12C, false}, {1, 0x130, false},
+                                                 {6, 0x134, true}};
+    uint32_t eax = ctx.eax;
+    auto add = [&](uint32_t fn, uint32_t eax_in, uint32_t id, uint32_t offset, uint32_t flag) {
+        return CallRegs(fn, {{&X86Context::eax, eax_in}, {&X86Context::edx, set}}, {id, over + offset, flag});
+    };
+    for (const Override& o : kOverrides) {
+        eax = at<uint32_t>(over, 0) >> o.bit;
+        if (eax & 1)
+            eax = add(o.text ? 0x00024630 : 0x00024730, eax, o.bit, o.offset,
+                      (at<uint32_t>(over, 0xC) >> o.bit) & 0xFFFFFF01u);
+    }
+    if (at<uint8_t>(over, 0) & 1) {
+        eax = at<uint8_t>(over, 0xC) & 1;
+        eax = add(0x00024730, eax, 0, 0x1B4, eax);
+    }
+    if ((at<uint32_t>(over, 0) >> 3) & 1) {
+        eax = (at<uint32_t>(over, 0xC) >> 3) & 0xFFFFFF01u;
+        eax = add(0x00024730, eax, 3, 0x1B8, eax);
+    }
+    return eax;
+}
+
 }  // namespace decomp
 
 // the list in eax (left there), the node in esi, the flag in cl
@@ -191,4 +365,22 @@ DECOMP_FUNC(00024630) {
 DECOMP_FUNC(00024730) {
     ctx.eax = decomp::ParamSet_AddValue(ctx.edx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     ctx.esp += 4 + 12;
+}
+
+// the set's list in eax, the id in edx, the value's address in ecx; cdecl
+DECOMP_FUNC(002994F0) {
+    ctx.eax = decomp::ParamSet_CompareValue(ctx.eax, ctx.edx, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the set's list in eax, the id in edx, the value's address in ecx; cdecl
+DECOMP_FUNC(00299310) {
+    ctx.eax = decomp::ParamSet_TestCondition(ctx.eax, ctx.edx, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the overrides in eax, the set in edi
+DECOMP_FUNC(00023B20) {
+    ctx.eax = decomp::ParamSet_AddFxOverrides(ctx.eax, ctx.edi);
+    decomp::ReturnCdecl(ctx);
 }

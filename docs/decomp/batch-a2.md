@@ -26,3 +26,6 @@
 | Parameter node collect choices | 0x296E50 | src/decomp/param_set.cpp | play and made-up tests (none, priorities, the 64 limits), bad 0 |
 | Parameter set add string | 0x24630 | src/decomp/param_set.cpp | play and made-up tests (full, unknown id with and without the flag, aligned fill, no entries), bad 0 |
 | Parameter set add value | 0x24730 | src/decomp/param_set.cpp | play and made-up tests (the same cases), bad 0 |
+| Parameter set compare value | 0x2994F0 | src/decomp/param_set.cpp | play and made-up tests (every type through the jump table: integers, floats with NaN, strings with strcmp and stricmp), bad 0 |
+| Parameter set test condition | 0x299310 | src/decomp/param_set.cpp | made-up tests (every type and comparison through the jump tables, NaN, strings with strcmp and stricmp), bad 0 |
+| Parameter set add effect overrides | 0x23B20 | src/decomp/param_set.cpp | play and made-up tests (no mask, all, mixed, the two last, a full set), bad 0 |
