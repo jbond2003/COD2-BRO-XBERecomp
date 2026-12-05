@@ -1966,6 +1966,248 @@ uint32_t Music_Play(uint32_t ref, uint32_t name) {
     return done(eax);
 }
 
+// the listener's axes rebuilt from its forward (mix state +0xc0) and up (+0xcc) vectors: right = up x forward, then
+// up' = right x forward... each normalized (Snd_NormalizeVector) into 0x91f654 (right), 0x91f660, 0x91f66c, and the
+// two speaker direction vectors (0x8bd668, 0x8bd688) put into listener space (0x8bd678, 0x8bd698). eax 0x91f66c, xmm0
+// as the code leaves it
+uint32_t Snd_UpdateListenerAxis() {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_esi(4);
+    const uint32_t M = Call(0x000C6390, {});
+    auto f = [&](uint32_t off) { return at<float>(M, off); };
+    auto G = [](uint32_t va) -> float& { return title_global<float>(va); };
+    float x, y;
+    x = f(0xD0) * f(0xC8);
+    y = f(0xD4) * f(0xC4);
+    G(0x0091F654) = x - y;
+    x = f(0xD4) * f(0xC0);
+    y = f(0xC8) * f(0xCC);
+    G(0x0091F658) = x - y;
+    x = f(0xCC) * f(0xC4);
+    y = f(0xD0) * f(0xC0);
+    G(0x0091F65C) = x - y;
+    auto normalize = [&](uint32_t v) {
+        return CallRegs(0x000C7EA0, {{&X86Context::eax, v}, {&X86Context::ecx, v}, {&X86Context::esi, M + 8}}, {});
+    };
+    normalize(0x0091F654);
+    float r0, r1 = G(0x0091F658), r2 = G(0x0091F65C);
+    x = r2 * f(0xC4);
+    y = r1 * f(0xC8);
+    G(0x0091F660) = x - y;
+    r0 = G(0x0091F654);
+    float t = f(0xC0) * r2;
+    y = r0 * f(0xC8);
+    G(0x0091F664) = y - t;
+    x = f(0xC0) * r1;
+    y = r0 * f(0xC4);
+    G(0x0091F668) = x - y;
+    normalize(0x0091F660);
+    float b2 = G(0x0091F668), b1 = G(0x0091F664);
+    r2 = G(0x0091F65C);
+    r1 = G(0x0091F658);
+    t = b1 * r2;
+    x = b2 * r1;
+    G(0x0091F66C) = x - t;
+    float b0 = G(0x0091F660);
+    t = b0 * r2;
+    r0 = G(0x0091F654);
+    float m = b2 * r0;
+    y = b1 * r0;
+    t = t - m;
+    x = b0 * r1;
+    y = y - x;
+    G(0x0091F670) = t;
+    G(0x0091F674) = y;
+    const uint32_t eax = normalize(0x0091F66C);
+    const float c0 = G(0x0091F66C), bb0 = G(0x0091F660);
+    const float p6c = G(0x008BD66C), p70 = G(0x008BD670), p68 = G(0x008BD668);
+    float s = c0 * p70;
+    float u = bb0 * p6c;
+    s = s + u;
+    u = G(0x0091F654) * p68;
+    s = s + u;
+    float w = G(0x0091F664) * p6c;
+    G(0x008BD678) = s;
+    const float c1 = G(0x0091F670);
+    u = c1 * p70;
+    u = u + w;
+    w = G(0x0091F658) * p68;
+    u = u + w;
+    G(0x008BD67C) = u;
+    const float c2 = G(0x0091F674);
+    w = c2 * p70;
+    float v5 = G(0x0091F668) * p6c;
+    const float rr2 = G(0x0091F65C);
+    w = w + v5;
+    v5 = rr2 * p68;
+    const float q88 = G(0x008BD688);
+    w = w + v5;
+    const float q8c = G(0x008BD68C);
+    G(0x008BD680) = w;
+    const float q90 = G(0x008BD690);
+    float a = c0 * q90;
+    float b = bb0 * q8c;
+    a = a + b;
+    b = G(0x0091F654) * q88;
+    a = a + b;
+    G(0x008BD698) = a;
+    float z = G(0x0091F664) * q8c;
+    float c = c1 * q90;
+    c = c + z;
+    z = G(0x0091F658) * q88;
+    c = c + z;
+    z = G(0x0091F668);
+    float d = c2 * q90;
+    z = z * q8c;
+    d = d + z;
+    float e = rr2 * q88;
+    d = d + e;
+    G(0x008BD69C) = c;
+    G(0x008BD6A0) = d;
+    ctx.xmm[0].f[0] = z;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    return eax;
+}
+
+// a sound menu's (eax) volume slider updated: the volume (+0x40, 0..50) as a fraction (times 0x830670, clamped to
+// 0..1 for the slider; the knob's quad (slider +0x3c, its +0x20 -> quad) moved along the track by the slider's
+// length (+0x34), its corners (0x5df30) and texture coordinates (0x5df60) set the way round the track runs; then the
+// music volume (S_SetHandleVolume on 0x95f4cc, unclamped), the game's music level (0x95f4c4 +0x6018, clamped) and
+// the master volume (S_SetMasterVolume, 1 - (1 - level)^2). eax as S_SetMasterVolume leaves it
+uint32_t SoundMenu_UpdateSliders(uint32_t menu) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t E = ctx.esp;
+    StackDepth locals(0x28);
+    const float one = g(0x0083EB20);
+    float v = float(int32_t(at<uint32_t>(menu, 0x40)));
+    v = v * g(0x00830670);
+    float vc = v;
+    if (0.0f > v) vc = 0.0f;
+    else if (v > one) vc = one;
+    kernel::W32(E - 0x24, Bits(v));
+    const uint32_t slider = at<uint32_t>(menu, 0x3C);
+    const float len = at<float>(slider, 0x34);
+    const uint32_t Q = at<uint32_t>(at<uint32_t>(slider, 0x20), 0);
+    bool flip;
+    {
+    StackDepth pushes(16);  // ebx, ebp, esi, edi
+    float k = vc;
+    if (vc > one) k = g(0x0083EBA8) - vc;
+    kernel::W32(E - 0x28, Bits(k));
+    auto q = [&](uint32_t off) { return at<float>(Q, off); };
+    float pos = q(0x24) - q(0);
+    const float q40 = q(0x40), q48 = q(0x48), q44 = q(0x44), q80 = q(0x80), q5c = q(0x5C);
+    pos = pos * len;
+    pos = pos * k;
+    pos = pos + q40;
+    auto W = [&](uint32_t off, float f) { kernel::W32(E - off, Bits(f)); };
+    W(0x10, q40);
+    W(4, pos);
+    W(0x20, q44);
+    W(0x14, q80);
+    float d;
+    if (q48 < q5c || q48 != q48 || q5c != q5c) {
+        d = q5c - q48;
+        flip = g(0x0083EB4C) > d;
+    } else {
+        d = q48 - q5c;
+        flip = g(0x0083EB4C) > d;
+    }
+    if (flip) {
+        W(0xC, q40);
+        W(8, pos);
+        W(0x18, q44);
+        W(0x1C, q80);
+    } else {
+        W(0xC, pos);
+        W(8, q40);
+        W(0x18, q80);
+        W(0x1C, q44);
+    }
+    for (uint32_t i = 0; i < 4; i++)
+        Call(0x0005DF30, {Q + 0x40, i, kernel::R32(E - 0x10 + i * 4), kernel::R32(E - 0x20 + i * 4)});
+    const float r48 = q(0x48), r4c = q(0x4C), r88 = q(0x88);
+    float kk = k + r48;
+    W(0x20, r48);
+    W(0x14, kk);
+    W(0x10, r4c);
+    W(4, r88);
+    if (flip) {
+        W(0x1C, r48);
+        W(0x18, kk);
+        W(8, r4c);
+        W(0xC, r88);
+    } else {
+        W(0x1C, kk);
+        W(0x18, r48);
+        W(8, r88);
+        W(0xC, r4c);
+    }
+    for (uint32_t i = 0; i < 4; i++)
+        Call(0x0005DF60, {Q + 0x40, i, kernel::R32(E - 0x20 + i * 4), kernel::R32(E - 0x10 + i * 4)});
+    ctx.xmm[0].u[0] = kernel::R32(E - 0x24);
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    CallRegs(0x002BD140, {{&X86Context::eax, title_global<uint32_t>(0x0095F4CC)}, {&X86Context::ebp, Q + 0x40},
+                          {&X86Context::edi, Q}, {&X86Context::esi, 4}, {&X86Context::ebx, flip ? 1u : 0u}},
+             {});
+    }
+    const uint32_t music = title_global<uint32_t>(0x0095F4C4);
+    float m = std::bit_cast<float>(kernel::R32(E - 0x24));
+    at<float>(music, 0x6018) = m;
+    if (!(0.0f < m)) at<float>(music, 0x6018) = 0.0f;
+    if (!(at<float>(music, 0x6018) < one)) at<float>(music, 0x6018) = one;
+    float t = one - at<float>(music, 0x6018);
+    ctx.xmm[0].f[0] = t;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    float t2 = t * t;
+    t = one - t2;
+    return Call(0x000C6490, {Bits(t)});
+}
+
+// empty sound system stubs (a lone ret)
+void SndArena_EmptyStub() {}
+void SndSys_EmptyStub() {}
+void Snd_Printf() {}
+
+// the sound menu (ecx) drawn: its slider list (+0x34, esi) updated (0x310010), its title (+0x38, vtable +0x6c) set to
+// the sound or the music string by the selection (+0x22 below 1), the title drawn (+0x3c), the menu's items drawn
+// (0x314c30); then, unless the menu is hidden (0x95f916), the menu background (0x95f454, vtable +8) and the cursor
+// (0x30fca0) drawn and the background's colour (+0x30, 0xcf100) given to the overlay (0x95f458 +0x60) queued with
+// 0x5e270. eax as the code leaves it
+uint32_t SoundMenu_Draw(uint32_t menu) {
+    X86Context& ctx = *t_ctx;
+    using R = X86Context;
+    uint32_t eax = ctx.eax;  // carried through the callees that leave it
+    {
+        StackDepth pushes(8);  // esi, edi
+        const uint32_t list = at<uint32_t>(menu, 0x34);
+        if (list != 0) eax = CallRegs(0x00310010, {{&R::eax, eax}, {&R::ecx, menu}, {&R::esi, list}, {&R::edi, menu}}, {});
+        const uint32_t title = at<uint32_t>(menu, 0x38);
+        const uint32_t vt = at<uint32_t>(title, 0);
+        uint32_t str = 0x0082C37C;
+        if (int16_t(at<uint16_t>(menu, 0x22)) < 1) {
+            str = 0x0082C560;
+            eax = vt;
+        }
+        eax = CallRegs(at<uint32_t>(vt, 0x6C), {{&R::eax, eax}, {&R::ecx, title}, {&R::esi, list}, {&R::edi, menu}}, {str});
+        const uint32_t t2 = at<uint32_t>(menu, 0x38);
+        const uint32_t vt2 = at<uint32_t>(t2, 0);
+        eax = CallRegs(at<uint32_t>(vt2, 0x3C), {{&R::eax, vt2}, {&R::ecx, t2}, {&R::esi, list}, {&R::edi, menu}}, {});
+        eax = CallRegs(0x00314C30, {{&R::eax, eax}, {&R::ecx, menu}, {&R::esi, list}, {&R::edi, menu}}, {});
+    }
+    const uint8_t hidden = title_global<uint8_t>(0x0095F916);
+    eax = (eax & ~0xFFu) | hidden;
+    if (hidden != 0) return eax;
+    const uint32_t bg = title_global<uint32_t>(0x0095F454);
+    if (bg == 0) return eax;
+    eax = CallRegs(at<uint32_t>(at<uint32_t>(bg, 0), 8), {{&R::eax, eax}, {&R::ecx, bg}}, {});
+    CallEax(0x0030FCA0, eax, {});
+    const uint32_t colour = CallReg(&R::ecx, title_global<uint32_t>(0x0095F454), 0x000CF100, {});
+    const uint32_t ov = title_global<uint32_t>(0x0095F458);
+    at<uint32_t>(ov, 0x60) = colour;
+    return CallEax(0x0005E270, colour, {ov});
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(000C6390) {
@@ -2541,4 +2783,37 @@ DECOMP_FUNC(002C31A0) {
 DECOMP_FUNC(002CE520) {
     ctx.eax = decomp::Music_Play(ctx.eax, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(000C85C0) {
+    ctx.eax = decomp::Snd_UpdateListenerAxis();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in eax
+DECOMP_FUNC(0031E3B0) {
+    ctx.eax = decomp::SoundMenu_UpdateSliders(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(000C7010) {
+    decomp::SndArena_EmptyStub();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(000C72F0) {
+    decomp::SndSys_EmptyStub();
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl, arguments ignored
+DECOMP_FUNC(000CB0F0) {
+    decomp::Snd_Printf();
+    decomp::ReturnCdecl(ctx);
+}
+
+// thiscall: the menu in ecx
+DECOMP_FUNC(0031E710) {
+    ctx.eax = decomp::SoundMenu_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
 }

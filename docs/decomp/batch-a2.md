@@ -25,3 +25,9 @@
 | Sound find sound by name | 0xC5810 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
 | Sound play local sound by name | 0x25F70 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
 | Sound approximate angle 2D | 0xC8090 | src/decomp/snd.cpp | made-up tests, bad 0 (each region, the origin, NaN) |
+| Sound update listener axis | 0xC85C0 | src/decomp/snd.cpp | play, bad 0 |
+| Sound menu update sliders | 0x31E3B0 | src/decomp/snd.cpp | made-up tests, bad 0 (a made-up menu, slider and knob quad; each volume clamp and both track directions) |
+| Sound menu draw | 0x31E710 | src/decomp/snd.cpp | made-up tests, bad 0 (a made-up menu; each title, hidden, no background, a made-up background and overlay) |
+| Sound arena empty stub | 0xC7010 | src/decomp/snd.cpp | made-up tests, bad 0 |
+| Sound system empty stub | 0xC72F0 | src/decomp/snd.cpp | play, bad 0 |
+| Sound printf stub | 0xCB0F0 | src/decomp/snd.cpp | made-up tests, bad 0 |
