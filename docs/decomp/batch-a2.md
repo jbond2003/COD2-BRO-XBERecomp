@@ -12,3 +12,13 @@
 | Effect command placement init | 0x23A70 | src/decomp/fx.cpp | play (ok 10) |
 | 32-byte string format | 0x244F0 | src/decomp/fx.cpp | made-up calls, short, overlong and empty formats |
 | Effect lights all freed | 0x236AA0 | src/decomp/fx.cpp | play (ok 1) |
+| Camera shake slot alloc | 0x2A7F70 | src/decomp/fx.cpp | play (ok 1); made-up calls, none free, fourth free, first free |
+| Effect command record constructor | 0x23CF0 | src/decomp/fx.cpp | play (ok 10); made-up call on filled memory |
+| Effect command queue constructor | 0x29FBD0 | src/decomp/fx.cpp | play (ok 1) |
+| Shake/rumble description init | 0x146A0 | src/decomp/fx.cpp | play (ok 10) |
+| System list bounds update | 0x95060 | src/decomp/fx.cpp | made-up calls, empty list and a list with a null and two systems |
+| Systems array alloc | 0x95F20 | src/decomp/fx.cpp | play (ok 1); made-up calls, 3, 0 and 1 systems |
+| System pool init | 0x951C0 | src/decomp/fx.cpp | play (ok 1); the out-of-memory path not reached |
+| System pool destroy | 0x95F80 | src/decomp/fx.cpp | made-up calls on a made-up pool with allocated systems, 2 and 0 of them |
+| System draw | 0x94F60 | src/decomp/fx.cpp | play (ok 300) |
+| System list destroy all | 0x95300 | src/decomp/fx.cpp | made-up calls into a made-up pool, empty list and two systems with a null |

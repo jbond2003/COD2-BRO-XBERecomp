@@ -1080,6 +1080,297 @@ uint32_t FX_FreeAllEffectLights() {
     return CallRegs(0x00013970, {{&X86Context::ebx, 0}, {&X86Context::esi, 0x00988714}, {&X86Context::edi, end}}, {});
 }
 
+// a free camera-shake slot of a set (edx): the first of its five 0x40-byte slots (from +0xc) whose in-use flag
+// (+0x3c) is clear, zeroed and marked in use; 0 when none is free
+uint32_t CameraShake_AllocSlot(uint32_t set) {
+    StackDepth push_edi(4);
+    X86Context& ctx = *t_ctx;
+    uint32_t i = 0;
+    for (; i < 5; i++)
+        if (at<uint32_t>(set, 0x48 + i * 0x40) == 0) break;
+    if (i == 5) {
+        ctx.ecx = set + 0x48 + 5 * 0x40;
+        return 0;
+    }
+    const uint32_t slot = Wrap(i * 0x40 + set + 0xC);
+    ctx.edx = slot;
+    if (slot == 0) {
+        ctx.ecx = set + 0x48 + i * 0x40;
+        return 0;
+    }
+    for (uint32_t k = 0; k < 0x40; k += 4) at<uint32_t>(slot, k) = 0;
+    at<uint32_t>(slot, 0) = 0;
+    at<uint32_t>(slot, 0x3C) = 1;
+    ctx.ecx = 0;
+    return slot;
+}
+
+// an effect command record (ecx) constructed: counts and flags cleared, its placement (+0x1c0) set up, its name
+// (+0x1fc, 0x11d5d0) emptied, its ids (+0x204, +0x208, +0x20e) none
+uint32_t FXCmd_RecordCtor(uint32_t record) {
+    StackDepth pushes(8);  // ebx, esi
+    at<uint32_t>(record, 8) = 0;
+    at<uint32_t>(record, 4) = 0;
+    at<uint32_t>(record, 0) = 0;
+    at<uint32_t>(record, 0x14) = 0;
+    at<uint32_t>(record, 0x10) = 0;
+    at<uint32_t>(record, 0xC) = 0;
+    at<uint8_t>(record, 0x18) = 0;
+    at<uint8_t>(record, 0xA8) = 0;
+    at<uint8_t>(record, 0x134) = 0;
+    FXCmd_InitPlacement(record + 0x1C0);
+    at<uint32_t>(record, 0x1F0) = 0;
+    CallRegs(0x0011D5D0, {{&X86Context::eax, record + 0x1C0}, {&X86Context::ecx, record + 0x1FC},
+                          {&X86Context::ebx, 0}, {&X86Context::esi, record}},
+             {0});
+    at<uint16_t>(record, 0x20C) = 0;
+    at<uint32_t>(record, 8) = 0;
+    at<uint32_t>(record, 4) = 0;
+    at<uint32_t>(record, 0) = 0;
+    at<uint32_t>(record, 0x14) = 0;
+    at<uint32_t>(record, 0x10) = 0;
+    at<uint32_t>(record, 0xC) = 0;
+    at<uint32_t>(record, 0x1F0) = 0;
+    at<uint32_t>(record, 0x204) = 0xFFFFFFFF;
+    at<uint16_t>(record, 0x20E) = 0xFFFF;
+    at<uint32_t>(record, 0x208) = 0xFFFFFFFF;
+    at<uint32_t>(record, 0x1F8) = 0;
+    at<uint16_t>(record, 0x20C) = 0;
+    at<uint32_t>(record, 0x200) = 0;
+    return record;
+}
+
+// an effect command queue (esi) constructed: its counts cleared, its 64 records (from +0x920, 0x210 bytes each)
+// constructed (0x23cf0) and its 32 pairs (from +0x8d2c) cleared
+uint32_t FXCmdQueue_Ctor(uint32_t queue) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(12);  // ebx, ebp, edi
+    at<uint32_t>(queue, 0) = 0;
+    at<uint32_t>(queue, 0x804) = 0;
+    at<uint32_t>(queue, 0x910) = 0;
+    for (uint32_t i = 0; i < 0x40; i++) {
+        const uint32_t record = queue + 0x920 + i * 0x210;
+        CallRegs(0x00023CF0, {{&X86Context::ecx, record}, {&X86Context::edi, record}, {&X86Context::ebx, 0x40 - i},
+                              {&X86Context::ebp, 0}},
+                 {});
+    }
+    at<uint32_t>(queue, 0x8D20) = 0;
+    at<uint32_t>(queue, 0x8D28) = 0;
+    for (uint32_t i = 0; i < 0x20; i++) {
+        at<uint32_t>(queue, 0x8D2C + i * 8) = 0;
+        at<uint32_t>(queue, 0x8D30 + i * 8) = 0;
+    }
+    at<uint32_t>(queue, 0x8D24) = 0;
+    ctx.ecx = 0;
+    return queue;
+}
+
+// a shake/rumble description (esi) set up: its two names (+0x18, +0x38) emptied (0x11d5d0), flags cleared and its
+// two ranges 0 to 0x83eb20; xmm0 0 and xmm1 the constant after
+uint32_t ShakeRumbleDesc_Init(uint32_t desc) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(8);  // ebp, edi
+    for (uint32_t i = 0; i < 2; i++) {
+        const uint32_t name = desc + 0x18 + i * 0x20;
+        CallRegs(0x0011D5D0, {{&X86Context::ecx, name}, {&X86Context::edi, name}, {&X86Context::ebp, 2 - i}}, {0});
+    }
+    const float one = g(0x0083EB20);
+    at<uint8_t>(desc, 0) = 0;
+    at<float>(desc, 4) = 0.0f;
+    at<float>(desc, 8) = one;
+    at<float>(desc, 0xC) = 0.0f;
+    at<float>(desc, 0x10) = one;
+    at<float>(desc, 0x14) = 0.0f;
+    at<uint8_t>(desc, 0x1C) = 0;
+    at<uint8_t>(desc, 0x20) = 0;
+    at<float>(desc, 0x24) = 0.0f;
+    at<float>(desc, 0x28) = one;
+    at<float>(desc, 0x2C) = 0.0f;
+    at<float>(desc, 0x30) = one;
+    at<float>(desc, 0x34) = 0.0f;
+    at<uint8_t>(desc, 0x3C) = 0;
+    ctx.xmm[0].u[0] = ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    ctx.xmm[1].f[0] = one;
+    ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+    return desc;
+}
+
+// every system in a list (ecx: count +0x1e4, systems from +4) has its bounds updated (0x949e0, ret 4), with a
+// 16-byte aligned local for the result; eax the count
+uint32_t FxSystemList_UpdateBounds(uint32_t list) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, ebp = ctx.ebp;
+    kernel::W32(entry - 4, ebp);
+    const uint32_t frame = (entry - 4) & ~15u;
+    kernel::W32(frame - 0x28, ctx.ebx);
+    kernel::W32(frame - 0x2C, ctx.esi);
+    kernel::W32(frame - 0x30, ctx.edi);
+    ctx.ebp = entry - 4;
+    ctx.esp = frame - 0x30;
+    const uint32_t local = frame - 0x20;
+    int32_t i = 0;
+    uint32_t count = at<uint32_t>(list, 0x1E4);
+    for (; i < int32_t(count); i++) {
+        const uint32_t system = at<uint32_t>(list, 4 + i * 4);
+        if (system != 0)
+            CallRegs(0x000949E0, {{&X86Context::eax, local}, {&X86Context::ecx, system}, {&X86Context::ebx, list},
+                                  {&X86Context::esi, list + 4 + i * 4}, {&X86Context::edi, uint32_t(i)}},
+                     {local});
+        count = at<uint32_t>(list, 0x1E4);
+    }
+    ctx.esp = entry;
+    ctx.ebp = ebp;
+    return count;
+}
+
+// `count` systems (0x70 bytes each) from the allocator (its +4, with the given alignment), each one's lists and
+// counts cleared and its id (+0x64) none
+uint32_t FxSystem_AllocArray(int32_t count, uint32_t align) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t allocator = title_global<uint32_t>(0x008BB760);
+    StackDepth push_esi(4);
+    const uint32_t array = CallRegs(at<uint32_t>(at<uint32_t>(allocator, 0), 4),
+                                    {{&X86Context::eax, at<uint32_t>(allocator, 0)}, {&X86Context::ecx, allocator},
+                                     {&X86Context::edx, uint32_t(count) * 0x70}, {&X86Context::esi, uint32_t(count)}},
+                                    {uint32_t(count) * 0x70, align});
+    ctx.edx = 0;
+    if (count <= 0) return array;
+    uint32_t p = array + 0x5A;
+    for (int32_t n = count; n != 0; n--, p += 0x70) {
+        if (p - 0x5A == 0) continue;
+        at<uint32_t>(p - 0x12, 0) = 0;
+        at<uint32_t>(p - 6, 0) = 0;
+        at<uint16_t>(p - 2, 0) = 0;
+        at<uint16_t>(p, 0) = 0;
+        at<uint32_t>(p + 2, 0) = 0;
+        at<uint16_t>(p + 6, 0) = 0;
+        at<uint16_t>(p + 8, 0) = 0;
+        at<uint32_t>(p + 0xA, 0) = 0xFFFFFFFF;
+    }
+    ctx.ecx = p;
+    return array;
+}
+
+// the system pool (0x909994) made: 0x2c bytes from the allocator, its memory manager (+8) set up (0x9b6e0), `count`
+// systems (0x95f20) at +0 and registered with the manager (0x9b9d0); eax what that leaves, 0 when out of memory
+uint32_t FxSystemPool_Init(uint32_t count) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t allocator = title_global<uint32_t>(0x008BB760);
+    kernel::W32(entry - 4, ctx.esi);
+    StackDepth push_esi(4);
+    const uint32_t pool = CallRegs(at<uint32_t>(at<uint32_t>(allocator, 0), 4),
+                                   {{&X86Context::eax, at<uint32_t>(allocator, 0)}, {&X86Context::ecx, allocator}},
+                                   {0x2C, 0x10});
+    if (pool == 0) return 0;
+    kernel::W32(entry - 8, ctx.ebx);
+    kernel::W32(entry - 12, ctx.edi);
+    StackDepth pushes(8);  // ebx, edi
+    const uint32_t manager = pool + 8;
+    title_global<uint32_t>(0x00909994) = pool;
+    CallRegs(0x0009B6E0, {{&X86Context::ecx, manager}, {&X86Context::esi, pool}, {&X86Context::edi, manager}}, {0});
+    at<uint32_t>(pool, 4) = count;
+    const uint32_t systems = CallRegs(0x00095F20, {{&X86Context::ebx, count}, {&X86Context::esi, pool},
+                                                    {&X86Context::edi, manager}},
+                                      {count, 0x10});
+    at<uint32_t>(pool, 0) = systems;
+    return CallRegs(0x0009B9D0, {{&X86Context::eax, systems}, {&X86Context::ecx, manager}, {&X86Context::ebx, count},
+                                 {&X86Context::esi, pool}, {&X86Context::edi, manager}},
+                    {count, 0x70, systems});
+}
+
+// the system pool (ecx) destroyed: its manager (+8) cleared (0x9ba60), every system (0x94ad0) destroyed, the array
+// freed, the manager torn down (0x9bee0) and 0x909994 cleared; eax what the last call left
+uint32_t FxSystemPool_Destroy(uint32_t pool) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebx);
+    kernel::W32(entry - 8, ctx.ebp);
+    kernel::W32(entry - 12, ctx.esi);
+    StackDepth pushes(12);
+    const uint32_t manager = pool + 8;
+    CallRegs(0x0009BA60, {{&X86Context::ecx, manager}, {&X86Context::esi, pool}, {&X86Context::ebp, manager}}, {});
+    const uint32_t systems = at<uint32_t>(pool, 0);
+    const int32_t count = int32_t(at<uint32_t>(pool, 4));
+    if (count > 0) {
+        kernel::W32(entry - 16, ctx.edi);
+        StackDepth push_edi(4);
+        for (int32_t i = 0; i < count; i++) {
+            const uint32_t system = systems + uint32_t(i) * 0x70;
+            CallRegs(0x00094AD0, {{&X86Context::ecx, system}, {&X86Context::edi, system},
+                                  {&X86Context::esi, uint32_t(count - i)}, {&X86Context::ebx, systems},
+                                  {&X86Context::ebp, manager}},
+                     {});
+        }
+    }
+    const uint32_t allocator = title_global<uint32_t>(0x008BB760);
+    CallRegs(at<uint32_t>(at<uint32_t>(allocator, 0), 8),
+             {{&X86Context::eax, at<uint32_t>(allocator, 0)}, {&X86Context::ecx, allocator},
+              {&X86Context::ebx, systems}, {&X86Context::ebp, manager}, {&X86Context::esi, count > 0 ? 0 : uint32_t(count)}},
+             {systems});
+    const uint32_t r = CallRegs(0x0009BEE0, {{&X86Context::ecx, manager}, {&X86Context::ebx, systems},
+                                             {&X86Context::ebp, manager}},
+                                {});
+    title_global<uint32_t>(0x00909994) = 0;
+    return r;
+}
+
+// a system (ecx) drawn: each of its emitters (+0x54, count +0x5a) drawn (0x95e80, ret 4) with the argument, flag 2
+// of +0x4e set when one says 1; eax as the last step leaves it
+uint32_t FxSystem_Draw(uint32_t system, uint32_t arg) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(12);  // ebx, esi, edi
+    uint32_t eax = uint32_t(at<uint16_t>(system, 0x4E)) & 0xFFFFFFFDu;
+    at<uint16_t>(system, 0x4E) = uint16_t(eax);
+    const uint32_t begin = at<uint32_t>(system, 0x54);
+    const uint32_t end = begin + uint32_t(int32_t(at<int16_t>(system, 0x5A))) * 4;
+    ctx.edx = begin;
+    ctx.ecx = uint32_t(int32_t(at<int16_t>(system, 0x5A)));
+    if (begin == end) return eax;
+    StackDepth push_ebp(4);
+    for (uint32_t p = begin; p != end; p += 4) {
+        const uint32_t emitter = at<uint32_t>(p, 0);
+        ctx.ecx = emitter;
+        if (emitter == 0) continue;
+        eax = CallRegs(0x00095E80, {{&X86Context::ecx, emitter}, {&X86Context::esi, p}, {&X86Context::edi, system},
+                                    {&X86Context::ebx, end}, {&X86Context::ebp, arg}},
+                       {arg});
+        if (eax == 1) {
+            eax = (eax & 0xFFFF0000u) | uint16_t(at<uint16_t>(system, 0x4E) | 2);
+            at<uint16_t>(system, 0x4E) = uint16_t(eax);
+        }
+    }
+    return eax;
+}
+
+// every system in a list (ecx) destroyed: flagged (4 of +0x4e), destroyed (0x94ad0) and handed back to the pool's
+// manager (0x909994 +8, 0x9b770), its entry and the count cleared; eax the count as last read
+uint32_t FxSystemList_DestroyAll(uint32_t list) {
+    StackDepth pushes(8);  // ebx, ebp
+    uint32_t count = at<uint32_t>(list, 0x1E4);
+    if (int32_t(count) > 0) {
+        StackDepth more(8);  // esi, edi
+        for (int32_t i = 0; i < int32_t(count); i++) {
+            const uint32_t slot = list + 4 + uint32_t(i) * 4;
+            const uint32_t system = at<uint32_t>(slot, 0);
+            if (system != 0) {
+                at<uint16_t>(system, 0x4E) |= 4;
+                CallRegs(0x00094AD0, {{&X86Context::ecx, system}, {&X86Context::esi, system}, {&X86Context::edi, slot},
+                                      {&X86Context::ebx, uint32_t(i)}, {&X86Context::ebp, list}},
+                         {});
+                CallRegs(0x0009B770, {{&X86Context::ecx, title_global<uint32_t>(0x00909994) + 8},
+                                      {&X86Context::esi, system}, {&X86Context::edi, slot},
+                                      {&X86Context::ebx, uint32_t(i)}, {&X86Context::ebp, list}},
+                         {system});
+            }
+            at<uint32_t>(slot, 0) = 0;
+            count = at<uint32_t>(list, 0x1E4);
+        }
+    }
+    at<uint32_t>(list, 0x1E4) = 0;
+    return count;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -1529,5 +1820,66 @@ DECOMP_FUNC(000244F0) {
 
 DECOMP_FUNC(00236AA0) {
     ctx.eax = decomp::FX_FreeAllEffectLights();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the set in edx; the slot in eax
+DECOMP_FUNC(002A7F70) {
+    ctx.eax = decomp::CameraShake_AllocSlot(ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the record in ecx; the record in eax
+DECOMP_FUNC(00023CF0) {
+    ctx.eax = decomp::FXCmd_RecordCtor(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the queue in esi; the queue in eax
+DECOMP_FUNC(0029FBD0) {
+    ctx.eax = decomp::FXCmdQueue_Ctor(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the description in esi; the description in eax
+DECOMP_FUNC(000146A0) {
+    ctx.eax = decomp::ShakeRumbleDesc_Init(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list in ecx
+DECOMP_FUNC(00095060) {
+    ctx.eax = decomp::FxSystemList_UpdateBounds(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the count and the alignment on the stack; the array in eax
+DECOMP_FUNC(00095F20) {
+    ctx.eax = decomp::FxSystem_AllocArray(int32_t(decomp::Arg(ctx, 0)), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the count on the stack
+DECOMP_FUNC(000951C0) {
+    ctx.eax = decomp::FxSystemPool_Init(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the pool in ecx
+DECOMP_FUNC(00095F80) {
+    ctx.eax = decomp::FxSystemPool_Destroy(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the system in ecx, the argument on the stack (ret 4)
+DECOMP_FUNC(00094F60) {
+    const uint32_t system = ctx.ecx;
+    ctx.eax = decomp::FxSystem_Draw(system, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the list in ecx
+DECOMP_FUNC(00095300) {
+    ctx.eax = decomp::FxSystemList_DestroyAll(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
