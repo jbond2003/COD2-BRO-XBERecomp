@@ -34,3 +34,11 @@
 | NAL_RLE8Int1_SkipBlock | 0x7C7A0 | nal_codec.cpp | fork test (200) |
 | NAL_SignalCounter_SkipBlock | 0x7C360 | nal_codec.cpp | fork test (200) |
 | NAL_Packed8Float1_SkipBlock | 0x7D480 | nal_codec.cpp | fork test (100) |
+| NAL_Packed8Quat_SkipBlock | 0x81FB0 | nal_codec.cpp | fork test (200) |
+| NAL_Packed16EntropyIKSpin_ApplyStatic | 0x83A30 | nal_codec.cpp | fork test (100) |
+| NAL_Packed16EntropyIKSpin_ApplyWraps (cdecl body) | 0x83AE0 | nal_codec.cpp | fork test (100) |
+| NAL_Packed16EntropyIKSpin_SkipBlock | 0x83690 | nal_codec.cpp | fork test (100) |
+| NAL_Packed8_DequantizeFloat4 | 0x80B30 | nal_codec.cpp | fork test (300, xmm0-4) |
+| NAL_Packed16_DequantizeFloat4 | 0x81840 | nal_codec.cpp | fork test (300, xmm0-4) |
+| NAL_Quat_Blend | 0x8C8E0 | nal_codec.cpp | play check (200) |
+| NAL_Quat_BlendWeighted | 0x8C950 | nal_codec.cpp | fork test (200, real slerp) |

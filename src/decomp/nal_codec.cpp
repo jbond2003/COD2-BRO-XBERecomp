@@ -579,6 +579,15 @@ uint32_t ForActiveChannels(uint32_t context, A&& active) {
     return ForActiveChannels(context, active, [] {});
 }
 
+// stream B (the context's +0x0c slot) aligned to 4 plus 4, stream A (+0x08) aligned to 4. Stream A's slot
+uint32_t AlignStaticAB(uint32_t context) {
+    const uint32_t b = at<uint32_t>(context, 0x0C);
+    const uint32_t a = at<uint32_t>(context, 0x08);
+    at<uint32_t>(b, 0) = Align(at<uint32_t>(b, 0), 4) + 4;
+    AlignSlot(a, 4);
+    return a;
+}
+
 }  // namespace
 
 // NAL_SkipActiveChannelBlocks: stream B aligned to 4, then each active channel's block (its first word the size)
@@ -692,6 +701,123 @@ uint32_t NAL_Packed8Float1_SkipBlock(uint32_t context, uint32_t dst, uint32_t st
         at<uint32_t>(stream, 0) = Align(at<uint32_t>(stream, 0), 4) + bytes;
         at<uint32_t>(dst, 0) += 1;
     }, [&] { at<uint32_t>(a, 0) += 8; });
+}
+
+// NAL_Packed8Quat_SkipBlock: the static streams aligned (B + 4); per active channel one byte-length-prefixed
+// stream skipped at the stream cursor, the dst cursor on by 3; stream A 4 per channel. The group
+uint32_t NAL_Packed8Quat_SkipBlock(uint32_t context, uint32_t dst, uint32_t stream) {
+    const uint32_t a = AlignStaticAB(context);
+    return ForActiveChannels(context, [&] {
+        const uint32_t p = at<uint32_t>(stream, 0);
+        at<uint32_t>(stream, 0) = at<uint8_t>(p, 0) + p + 1;
+        at<uint32_t>(dst, 0) += 3;
+    }, [&] { at<uint32_t>(a, 0) += 4; });
+}
+
+// NAL_Packed16EntropyIKSpin_ApplyStatic / ApplyWraps / SkipBlock (with a cursor): the static streams aligned (B +
+// 4; the cursor aligned to 2 before them), the context's argument slot set to &stream B; per active channel the
+// cursor on by 0x1a and stream B by one; stream A 0x14 per channel. The group
+uint32_t NAL_Packed16EntropyIKSpin_SkipStatic(uint32_t context, uint32_t context_slot, uint32_t cursor) {
+    if (cursor) {
+        const uint32_t aligned = Align(at<uint32_t>(cursor, 0), 2);
+        const uint32_t b = at<uint32_t>(context, 0x0C);
+        const uint32_t a = at<uint32_t>(context, 0x08);
+        at<uint32_t>(cursor, 0) = aligned;
+        at<uint32_t>(b, 0) = Align(at<uint32_t>(b, 0), 4) + 4;
+        AlignSlot(a, 4);
+    } else {
+        AlignStaticAB(context);
+    }
+    const uint32_t b = at<uint32_t>(context, 0x0C), a = at<uint32_t>(context, 0x08);
+    at<uint32_t>(context_slot, 0) = b;
+    return ForActiveChannels(context, [&] {
+        if (cursor) at<uint32_t>(cursor, 0) += 0x1A;
+        at<uint32_t>(at<uint32_t>(context_slot, 0), 0) += 1;
+    }, [&] { at<uint32_t>(a, 0) += 0x14; });
+}
+
+// NAL_Packed16_DequantizeFloat4 / NAL_Packed8_DequantizeFloat4 (int16 here): four shorts times the scale plus the
+// bias (the parameters' +8 and +4) into out; xmm0-xmm7 as the game leaves them
+void NAL_Packed16_DequantizeFloat4(uint32_t out, uint32_t in, uint32_t params) {
+    auto& x = t_ctx->xmm;
+    auto s = [&](uint32_t i) { return float(int32_t(int16_t(at<uint16_t>(in, i * 2)))); };
+    x[1].f[0] = at<float>(params, 8);
+    ClearUpper(1);
+    x[5].f[0] = at<float>(params, 4);
+    ClearUpper(5);
+    x[7].f[0] = s(0);
+    x[2].f[0] = s(1);
+    x[3].f[0] = s(2);
+    const float s3 = s(3);
+    x[0] = x[1];
+    x[0].f[0] = x[0].f[0] * x[7].f[0];
+    x[0].f[0] = x[0].f[0] + x[5].f[0];
+    at<float>(out, 0) = x[0].f[0];
+    x[6] = x[5];
+    x[4].f[0] = s3;
+    x[2].f[0] = x[2].f[0] * x[1].f[0];
+    x[2].f[0] = x[2].f[0] + x[6].f[0];
+    x[0] = x[5];
+    x[3].f[0] = x[3].f[0] * x[1].f[0];
+    at<float>(out, 4) = x[2].f[0];
+    x[3].f[0] = x[3].f[0] + x[0].f[0];
+    x[4].f[0] = x[4].f[0] * x[1].f[0];
+    x[4].f[0] = x[4].f[0] + x[0].f[0];
+    at<float>(out, 8) = x[3].f[0];
+    at<float>(out, 0x0C) = x[4].f[0];
+}
+
+// NAL_Packed8_DequantizeFloat4: four signed bytes times the scale, plus the bias by NAL_Float4_AddTo, in the game's
+// frame (frame: the bias at +0, the products at +0x10, the sum at +0x20) and copied to out
+void NAL_Packed8_DequantizeFloat4(uint32_t frame, uint32_t out, uint32_t in, uint32_t params) {
+    auto& x = t_ctx->xmm;
+    auto b = [&](uint32_t i) { return float(int32_t(int8_t(at<uint8_t>(in, i)))); };
+    x[0].f[0] = at<float>(params, 4);
+    ClearUpper(0);
+    x[4].f[0] = b(0);
+    x[1].f[0] = b(1);
+    x[2].f[0] = b(2);
+    const float b3 = b(3);
+    for (uint32_t i = 0; i < 4; i++) at<float>(frame, i * 4) = x[0].f[0];
+    x[0].f[0] = at<float>(params, 8);
+    ClearUpper(0);
+    x[3].f[0] = b3;
+    x[5] = x[0];
+    x[5].f[0] = x[5].f[0] * x[4].f[0];
+    x[1].f[0] = x[1].f[0] * x[0].f[0];
+    x[2].f[0] = x[2].f[0] * x[0].f[0];
+    x[3].f[0] = x[3].f[0] * x[0].f[0];
+    at<float>(frame, 0x10) = x[5].f[0];
+    at<float>(frame, 0x14) = x[1].f[0];
+    at<float>(frame, 0x18) = x[2].f[0];
+    at<float>(frame, 0x1C) = x[3].f[0];
+    NAL_Float4_AddTo(frame + 0x10, frame + 0x20, frame);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = at<uint32_t>(frame + 0x20, i * 4);
+}
+
+// NAL_Quat_Blend / NAL_Quat_BlendWeighted: count quaternions slerped (Quat_Slerp, into the 16-byte local at `tmp`)
+// from a to b by t or (weighted) by the next float at the weights' cursor, into dst. The count's local counts
+// down; eax as the game leaves it
+uint32_t NAL_Quat_Blend(uint32_t count, uint32_t dst, uint32_t a, uint32_t b, uint32_t t, bool weighted, uint32_t weights,
+                        uint32_t counter, uint32_t tmp, uint32_t call_esp) {
+    if (int32_t(count) <= 0) return count;
+    at<uint32_t>(counter, 0) = count;
+    uint32_t eax = count;
+    for (uint32_t i = 0; eax != 0; i += 0x10) {
+        uint32_t w = t;
+        if (weighted) {
+            const uint32_t p = at<uint32_t>(weights, 0);
+            w = at<uint32_t>(p, 0);
+            at<uint32_t>(counter, 8) = w;
+            at<uint32_t>(weights, 0) = p + 4;
+        }
+        t_ctx->esp = call_esp;
+        const uint32_t r = Call(0x0001C3B0, {tmp, a + i, b + i, w});
+        for (uint32_t k = 0; k < 0x10; k += 4) at<uint32_t>(dst + i, k) = at<uint32_t>(r, k);
+        eax = at<uint32_t>(counter, 0) - 1;
+        at<uint32_t>(counter, 0) = eax;
+    }
+    return eax;
 }
 
 }  // namespace decomp
@@ -838,4 +964,68 @@ DECOMP_FUNC(0007C360) {
 DECOMP_FUNC(0007D480) {
     ctx.eax = decomp::NAL_Packed8Float1_SkipBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
     ctx.esp += 4 + 0x10;
+}
+
+// NAL_Packed8Quat_SkipBlock (stdcall: context, &cursor, &stream, -)
+DECOMP_FUNC(00081FB0) {
+    ctx.eax = decomp::NAL_Packed8Quat_SkipBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0x10;
+}
+
+// NAL_Packed16EntropyIKSpin_ApplyStatic (stdcall, four arguments), ApplyWraps (cdecl) and SkipBlock (stdcall:
+// context, &cursor, -, -)
+DECOMP_FUNC(00083A30) {
+    ctx.eax = decomp::NAL_Packed16EntropyIKSpin_SkipStatic(decomp::Arg(ctx, 0), ctx.esp + 4, 0);
+    ctx.esp += 4 + 0x10;
+}
+
+DECOMP_FUNC(00083AE0) {
+    ctx.eax = decomp::NAL_Packed16EntropyIKSpin_SkipStatic(decomp::Arg(ctx, 0), ctx.esp + 4, 0);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00083690) {
+    ctx.eax = decomp::NAL_Packed16EntropyIKSpin_SkipStatic(decomp::Arg(ctx, 0), ctx.esp + 4, decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 0x10;
+}
+
+// NAL_Packed8_DequantizeFloat4 (cdecl: out, in, -, -, record): the game's frame 0x30 bytes below the return
+// address; eax, ecx and edx as it leaves them
+DECOMP_FUNC(00080B30) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    decomp::NAL_Packed8_DequantizeFloat4(ctx.esp - 0x30, out, decomp::Arg(ctx, 1), decomp::Arg(ctx, 4));
+    ctx.eax = decomp::at<uint32_t>(out, 0x0C);
+    ctx.ecx = out;
+    ctx.edx = decomp::at<uint32_t>(out, 8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// NAL_Packed16_DequantizeFloat4 (cdecl: out, in, -, -, record)
+DECOMP_FUNC(00081840) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    decomp::NAL_Packed16_DequantizeFloat4(out, decomp::Arg(ctx, 1), decomp::Arg(ctx, 4));
+    ctx.eax = decomp::at<uint32_t>(out, 8);
+    ctx.ecx = decomp::at<uint32_t>(out, 0x0C);
+    ctx.edx = out;
+    decomp::ReturnCdecl(ctx);
+}
+
+// NAL_Quat_Blend (stdcall: count, dst, a, b, t): the game's frame aligned to 16 below the saved ebp (the counter at
+// +0x0c, the slerp's result at +0x10)
+DECOMP_FUNC(0008C8E0) {
+    const uint32_t esp = ctx.esp;
+    const uint32_t frame = ((esp - 4) & ~0x0Fu) - 0x20;
+    ctx.eax = decomp::NAL_Quat_Blend(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3),
+                                     decomp::Arg(ctx, 4), false, 0, frame + 0x0C, frame + 0x10, frame);
+    ctx.esp = esp + 4 + 0x14;
+}
+
+// NAL_Quat_BlendWeighted (stdcall: count, dst, a, b, &weights): the counter at +0x14, the weight at +0x1c, the
+// slerp's result at +0x20
+DECOMP_FUNC(0008C950) {
+    const uint32_t esp = ctx.esp;
+    const uint32_t frame = ((esp - 4) & ~0x0Fu) - 0x30;
+    ctx.eax = decomp::NAL_Quat_Blend(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3), 0, true,
+                                     decomp::Arg(ctx, 4), frame + 0x14, frame + 0x20, frame);
+    ctx.esp = esp + 4 + 0x14;
 }
