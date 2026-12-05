@@ -1765,31 +1765,35 @@ void PM_FootstepEvent(uint32_t old, uint32_t now, uint32_t step) {
             return;
         }
         if (!step || !(at<uint8_t>(ps, 0x2C) & 0x10)) return;
+        // the game's own aligned frame (0x80 bytes): the box, end and trace at their places, the trace at its depth
+        struct Frame {
+            uint32_t entry = t_ctx->esp;
+            ~Frame() { t_ctx->esp = entry; }
+        } frame;
+        const uint32_t base = ((frame.entry - 4) & ~15u) - 0x80;
+        t_ctx->esp = base;
+        const uint32_t maxs = base + 0x10, mins = base + 0x20, end = base + 0x30, trace = base + 0x40;
         const float shrink = g(0x0083ECD0);
         const float floor = g(0x0083ED78);
-        GuestArray<uint32_t, 4> mins({});
-        GuestArray<uint32_t, 4> maxs({});
-        GuestArray<float, 3> end({});
-        GuestArray<uint32_t, 14> trace({});
-        at<uint32_t>(trace.addr(), 0x30) = 0;
-        at<uint32_t>(trace.addr(), 0x34) = 0;
-        for (int i = 0; i < 4; i++) at<uint32_t>(mins.addr(), i * 4) = at<uint32_t>(pm, 0x100 + i * 4);
-        for (int i = 0; i < 4; i++) at<uint32_t>(maxs.addr(), i * 4) = at<uint32_t>(pm, 0x110 + i * 4);
-        at<float>(mins.addr(), 0) = at<float>(mins.addr(), 0) + shrink;
-        at<float>(mins.addr(), 4) = at<float>(mins.addr(), 4) + shrink;
-        at<float>(maxs.addr(), 0) = at<float>(maxs.addr(), 0) - shrink;
-        at<float>(maxs.addr(), 4) = at<float>(maxs.addr(), 4) - shrink;
-        at<float>(mins.addr(), 8) = floor;
-        if (floor > at<float>(maxs.addr(), 8)) at<float>(maxs.addr(), 8) = floor;
+        at<uint32_t>(trace, 0x30) = 0;
+        at<uint32_t>(trace, 0x34) = 0;
+        for (int i = 0; i < 4; i++) at<uint32_t>(mins, i * 4) = at<uint32_t>(pm, 0x100 + i * 4);
+        for (int i = 0; i < 4; i++) at<uint32_t>(maxs, i * 4) = at<uint32_t>(pm, 0x110 + i * 4);
+        at<float>(mins, 0) = at<float>(mins, 0) + shrink;
+        at<float>(mins, 4) = at<float>(mins, 4) + shrink;
+        at<float>(maxs, 0) = at<float>(maxs, 0) - shrink;
+        at<float>(maxs, 4) = at<float>(maxs, 4) - shrink;
+        at<float>(mins, 8) = floor;
+        if (floor > at<float>(maxs, 8)) at<float>(maxs, 8) = floor;
         const float back = g(0x0083F1C0);
         for (int i = 0; i < 3; i++) {
             const float v = at<float>(ps, 0x64 + i * 4) * back;
-            at<float>(end.addr(), i * 4) = at<float>(ps, i * 4) - v;
+            at<float>(end, i * 4) = at<float>(ps, i * 4) - v;
         }
         const uint32_t mask = at<uint32_t>(pm, 0x5C) & 0xFDFEFFFFu;
-        Call(0x002EA190, {trace.addr(), ps, mins.addr(), maxs.addr(), end.addr(), at<uint32_t>(ps, 0x7C), mask});
-        uint32_t surface = uint32_t(at<int32_t>(trace.addr(), 0x24) >> 20) & 0x1F;
-        if (at<float>(trace.addr(), 0x20) == g(0x0083EB20) || surface == 0) surface = 0x0D;
+        Call(0x002EA190, {trace, ps, mins, maxs, end, at<uint32_t>(ps, 0x7C), mask});
+        uint32_t surface = uint32_t(at<int32_t>(trace, 0x24) >> 20) & 0x1F;
+        if (at<float>(trace, 0x20) == g(0x0083EB20) || surface == 0) surface = 0x0D;
         CallReg(&X86Context::ecx, surface + 1, 0x002B63F0, {});
         return;
     }
@@ -2639,6 +2643,147 @@ void PM_AirMove() {
     PM_SetMovementDir();
     Call(0x002E6260, {});
 }
+
+// the view height lerp's fraction between two heights (0x002b5ed0: a in eax, b in ecx)
+static float ViewHeightFrac(uint32_t a, uint32_t b) {
+    CallRegs(0x002B5ED0, {{&X86Context::eax, a}, {&X86Context::ecx, b}}, {});
+    return t_ctx->xmm[0].f[0];
+}
+
+// the bob cycle (ps +0x28, a byte) moved on by msec times rate
+static uint32_t BobCycle(uint32_t ps, float rate) {
+    float x = float(title_global<int32_t>(kPmlMsec));
+    x = x * rate;
+    const float old = float(at<int32_t>(ps, 0x28));
+    x = x + old;
+    return uint32_t(sse_cvtt(x)) & 0xFF;
+}
+
+// the footsteps (Q3 PM_Footsteps), not for a dead player (ps +0x24 4 or more): the speed along the ground (pm
+// +0x124, on the x87); none in a scripted view; mantling in the air the cycle runs from the climb speed, otherwise in
+// the air it waits for the stance to change; standing still (below 0x0083eb98) or on a ladder it is cleared below
+// 0x0083eb20; else the cycle runs by the speed over the move's speed (strafe and backward scales, the stance's speed
+// lerped while the view height moves) by a rate for the stance and crouch, with step events (PM_FootstepEvent)
+void PM_Footsteps() {
+    // the step events are called at the game's stack depth (its frame and saved registers, 0x14 bytes), as their
+    // traces keep pointers into their frames
+    struct Frame {
+        uint32_t entry = t_ctx->esp;
+        ~Frame() { t_ctx->esp = entry; }
+    } frame;
+    auto step_event = [&](uint32_t old, uint32_t now, uint32_t step) {
+        t_ctx->esp = frame.entry - 0x14;
+        CallRegs(0x002EBC80, {{&X86Context::eax, old}, {&X86Context::edx, step}}, {now});
+        t_ctx->esp = frame.entry;
+    };
+    uint32_t pm = Pm();
+    uint32_t ps = at<uint32_t>(pm, 0);
+    if (at<int32_t>(ps, 0x24) >= 4) return;
+    {
+        const double vy = at<float>(ps, 0x14), vx = at<float>(ps, 0x10);
+        const double xx = X87(vx * vx);
+        const double yy = X87(vy * vy);
+        const double s = X87(xx + yy);
+        at<float>(pm, 0x124) = float(X87(std::sqrt(s)));
+    }
+    if (at<uint32_t>(ps, 0xC0) & 0x106000) return;
+    const uint32_t height = at<uint32_t>(ps, 0xA8);
+    const uint32_t stance = height == at<uint32_t>(ps, 0x424) ? 2 : (height == at<uint32_t>(ps, 0x420) ? 1 : 0);
+    if (at<uint32_t>(ps, 0x60) == 0 && at<int32_t>(ps, 0x24) != 1) {
+        const uint32_t flags = at<uint32_t>(ps, 0x2C);
+        if (flags & 0x10) {
+            if (Wrap(at<uint32_t>(pm, 0x04) - at<uint32_t>(ps, 0x70)) < 0x12C) return;
+            const float vz = at<float>(ps, 0x18);
+            float rate;
+            if (!(flags & 0x80) && at<float>(ps, 0x4C) == g(0x0083EAFC)) {
+                const float d = at<float>(ps, 0x434) * g(0x0083F21C);
+                rate = vz / d;
+                rate = rate * g(0x0083F034);
+            } else {
+                const float d = at<float>(ps, 0x430) * g(0x0083F21C);
+                rate = vz / d;
+                rate = rate * g(0x0083F064);
+            }
+            const uint32_t old = at<uint32_t>(ps, 0x28);
+            at<uint32_t>(ps, 0x28) = BobCycle(ps, rate);
+            step_event(old, at<uint32_t>(at<uint32_t>(Pm(), 0), 0x28), 1);
+            pm = Pm();
+        }
+        if (stance == (at<uint32_t>(at<uint32_t>(pm, 0), 0x2C) & 3)) return;
+    }
+    ps = at<uint32_t>(pm, 0);
+    const uint32_t flags = at<uint32_t>(ps, 0x2C);
+    const uint32_t duck = flags & 0x80;
+    const uint32_t prone = flags & 0x10000;
+    if (g(0x0083EB98) > at<float>(pm, 0x124) || at<int32_t>(ps, 0x24) == 1) {
+        if (g(0x0083EB20) > at<float>(pm, 0x124)) at<uint32_t>(ps, 0x28) = 0;
+        return;
+    }
+    const int8_t fmove = at<int8_t>(pm, 0x18);
+    const int8_t smove = at<int8_t>(pm, 0x19);
+    float speed = float(at<int32_t>(ps, 0x50));
+    const float one = g(0x0083EB20);
+    if (fmove != 0) {
+        if (smove != 0) {
+            const float half = g(0x0083EB24);
+            float x = at<float>(ps, 0x444) - one;
+            x = x * g(0x0083EB58);
+            x = x + one;
+            x = x + one;
+            x = x * speed;
+            x = x * half;
+            speed = x;
+            if (fmove < 0) {
+                float y = at<float>(ps, 0x448) + one;
+                y = y * speed;
+                y = y * half;
+                speed = y;
+            }
+        } else if (fmove < 0) {
+            speed = at<float>(ps, 0x448) * speed;
+        }
+    } else if (smove != 0) {
+        float x = at<float>(ps, 0x444) - one;
+        x = x * g(0x0083EB58);
+        x = x + one;
+        speed = x * speed;
+    }
+    float scale = at<float>(ps, duck ? 0x430 : (prone ? 0x438 : 0x434));
+    scale = scale * speed;
+    const uint32_t stand = at<uint32_t>(ps, 0x420), crouch = at<uint32_t>(ps, 0x424);
+    const float f1 = ViewHeightFrac(crouch, stand);
+    uint32_t kind = stance;  // 1 standing, 2 crouched, else lerping
+    if (!(f1 == 0.0f)) {
+        float a = one - f1;
+        a = a * at<float>(ps, 0x440);
+        const float b = at<float>(ps, 0x43C) * f1;
+        a = a + b;
+        scale = a * scale;
+    } else {
+        const float f2 = ViewHeightFrac(stand, crouch);
+        if (!(f2 == 0.0f)) {
+            float a = one - f2;
+            a = a * at<float>(ps, 0x43C);
+            const float b = at<float>(ps, 0x440) * f2;
+            a = a + b;
+            scale = a * scale;
+        } else if (stance == 1) {
+            scale = at<float>(ps, 0x43C) * scale;
+        } else if (stance == 2) {
+            scale = at<float>(ps, 0x440) * scale;
+        }
+    }
+    float rate = at<float>(pm, 0x124) / scale;
+    if (kind == 1) rate = rate * g(duck ? 0x0083F218 : 0x0083EC24);
+    else if (kind == 2) rate = rate * g(duck ? 0x0083F214 : 0x0083F0C8);
+    else if (at<uint8_t>(ps, 0x2C) & 0x40) rate = rate * g(duck ? 0x0083F210 : 0x0083F20C);
+    else rate = rate * g(duck ? 0x0083F208 : 0x0083F204);
+    const uint32_t step = Call(0x002B5EA0, {});
+    const uint32_t old = at<uint32_t>(ps, 0x28);
+    at<uint32_t>(ps, 0x28) = BobCycle(ps, rate);
+    if (fmove == 0 && smove == 0) return;
+    step_event(old, at<uint32_t>(at<uint32_t>(pm, 0), 0x28), step);
+}
 }  // namespace decomp
 
 // the player state in ecx, the height in eax, fast on the stack
@@ -2988,6 +3133,11 @@ DECOMP_FUNC(002EBEF0) {
 
 DECOMP_FUNC(002ED650) {
     decomp::PM_AirMove();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002ECC80) {
+    decomp::PM_Footsteps();
     decomp::ReturnCdecl(ctx);
 }
 
