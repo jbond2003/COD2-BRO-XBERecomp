@@ -268,6 +268,106 @@ uint32_t CG_TranslateString(uint32_t text, uint32_t context) {
     return out;
 }
 
+// the save game: for each client (1..0x95f4d4, records of 0xc4 bytes from 0x9760ec) its byte at +4 and dword at +0,
+// then 0x972f00 (0x60 bytes) and 0x97300c (0x90 bytes), through the save writer (0x2a84e0: edx the interface
+// 0x95f50c; 0x14, data, size)
+void CG_WriteSaveState() {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    constexpr uint32_t kSaveWrite = 0x002A84E0;
+    title_global<uint32_t>(entry - 4) = ctx.edi;
+    StackDepth push_edi(4);
+    if (title_global<int32_t>(0x0095F4D4) >= 1) {
+        title_global<uint32_t>(entry - 8) = ctx.esi;
+        StackDepth push_esi(4);
+        uint32_t record = 0x009760EC;
+        for (uint32_t i = 1; int32_t(i) <= title_global<int32_t>(0x0095F4D4); i++, record += 0xC4) {
+            CallRegs(kSaveWrite, {{&X86Context::eax, record + 4}, {&X86Context::edx, title_global<uint32_t>(0x0095F50C)},
+                                  {&X86Context::esi, record}, {&X86Context::edi, i}},
+                     {0x14, record + 4, 1});
+            StackDepth first_arguments(12);  // both calls' arguments are popped together
+            CallRegs(kSaveWrite, {{&X86Context::edx, title_global<uint32_t>(0x0095F50C)}, {&X86Context::esi, record},
+                                  {&X86Context::edi, i}},
+                     {0x14, record, 4});
+        }
+    }
+    CallReg(&X86Context::edx, title_global<uint32_t>(0x0095F50C), kSaveWrite, {0x14, 0x00972F00, 0x60});
+    StackDepth first_arguments(12);
+    CallReg(&X86Context::edx, title_global<uint32_t>(0x0095F50C), kSaveWrite, {0x14, 0x0097300C, 0x90});
+}
+
+// the save game copied to hunk memory (0x42c20: size, name, file, line): for each client whether its entity (+0x40
+// of its record) is in use (the byte at +4) and its dword at +0, then 0x972f00 (0x60 bytes) and 0x97300c (0x90 bytes)
+void CG_CopySaveState() {
+    constexpr uint32_t kAlloc = 0x00042C20;
+    StackDepth pushes(8);  // esi, edi
+    uint32_t record = 0x009760F0;
+    for (uint32_t i = 1; int32_t(i) <= title_global<int32_t>(0x0095F4D4); i++, record += 0xC4) {
+        const uint32_t e = title_global<uint32_t>(record - 0x84);
+        title_global<uint8_t>(record) = (e != 0 && at<uint32_t>(e, 0) != 0) ? 1 : 0;
+        const uint32_t p = CallRegs(kAlloc, {{&X86Context::eax, e}, {&X86Context::esi, record}, {&X86Context::edi, i}},
+                                    {1, 0x0083534C, 0x00835354, 0x88});
+        at<uint8_t>(p, 0) = title_global<uint8_t>(record);
+        StackDepth first_arguments(16);
+        const uint32_t q =
+            CallRegs(kAlloc, {{&X86Context::esi, record}, {&X86Context::edi, i}}, {4, 0x0083534C, 0x00835354, 0x88});
+        at<uint32_t>(q, 0) = title_global<uint32_t>(record - 4);
+    }
+    const uint32_t p = Call(kAlloc, {0x60, 0x0083534C, 0x00835354, 0x88});
+    for (uint32_t i = 0; i < 0x60; i += 4) at<uint32_t>(p, i) = title_global<uint32_t>(0x00972F00 + i);
+    StackDepth first_arguments(16);
+    const uint32_t q = CallRegs(kAlloc, {{&X86Context::ecx, 0}, {&X86Context::esi, 0x00972F60}, {&X86Context::edi, p + 0x60}},
+                                {0x90, 0x0083534C, 0x00835354, 0x88});
+    for (uint32_t i = 0; i < 0x90; i += 4) at<uint32_t>(q, i) = title_global<uint32_t>(0x0097300C + i);
+}
+
+// a config string changed (index in eax): the parts of the client game that read it updated
+void CG_ConfigStringModified(int32_t index) {
+    const uint32_t entry = t_ctx->esp;
+    StackDepth frame(0x94);  // 0x90 of locals, esi
+    const uint32_t text = index >= 0 && index < 0x400 ? ConfigStringAt(kConfigStrings + uint32_t(index) * 4) : 0;
+    const uint32_t i = uint32_t(index);
+    const auto call = [&](uint32_t fn, uint32_t eax) { CallRegs(fn, {{&X86Context::eax, eax}, {&X86Context::esi, i}}, {}); };
+    if (index == 8) return call(0x00286290, text);  // CG_RegisterItems
+    if (index == 3) return call(0x0027AF30, text);  // CG_ParseInfoValueT
+    if (index == 0) return call(0x0027ADA0, text);  // CG_ParseServerinfo
+    if (index == 9) return call(0x0027AD70, text);  // CG_ParseConfigStringFloat9
+    if (index >= 0x20 && index < 0xA0) {
+        const uint32_t local = entry - 0x90;
+        const uint32_t r = CallRegs(0x00243FB0,
+                                    {{&X86Context::eax, text},
+                                     {&X86Context::ecx, at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x34)},
+                                     {&X86Context::edx, local}, {&X86Context::esi, i}},
+                                    {local, text, at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x34), 7});
+        title_global<uint32_t>(0x009758C4 + i * 4) = at<uint32_t>(r, 0);
+        return;
+    }
+    if (index >= 0xE0 && index < 0x130) return;
+    if (index >= 0x230 && index < 0x232) {
+        if (at<uint8_t>(text, 0) == 0) return;
+        const uint32_t r = CallRegs(0x0027C8F0, {{&X86Context::eax, text}, {&X86Context::esi, i}}, {});
+        if (r == 0) return;
+        CallRegs(0x002770F0, {{&X86Context::eax, r}, {&X86Context::esi, 0x00975B44 + (i - 0x230) * 0x7C}}, {});
+        return;
+    }
+    if (index >= 0x10 && index < 0x20) return call(0x0027ADE0, i);
+    if (index >= 0x272 && index < 0x273) return;
+    if (index >= 0x2D3 && index < 0x3D3) return call(0x0027AD40, i);  // CG_PrecacheConfigStringAsset
+    if (index == 0xB) return call(0x0027ABB0, text);                  // CG_ParseConfigStringFloat11
+    if (index != 0xC) return;
+    // config string 12 copied to the local at entry-0x80 and read as four numbers (dropped)
+    const uint32_t buffer = entry - 0x80;
+    for (uint32_t from = ConfigStringAt(kConfigStrings + 12 * 4), to = buffer;; from++, to++) {
+        const uint8_t c = at<uint8_t>(from, 0);
+        at<uint8_t>(to, 0) = c;
+        if (c == 0) break;
+    }
+    CallRegs(0x001F07E1,
+             {{&X86Context::eax, entry - 0x88}, {&X86Context::ecx, entry - 0x8C}, {&X86Context::edx, buffer},
+              {&X86Context::esi, i}},
+             {buffer, 0x00838C64, entry - 0x8C, entry - 0x88, entry - 0x84, entry - 0x90});  // sscanf
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002766A0) {
@@ -359,3 +459,20 @@ DECOMP_FUNC(0027B9F0) {
     ctx.eax = decomp::CG_TranslateString(ctx.eax, decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
+
+DECOMP_FUNC(00276B10) {
+    decomp::CG_WriteSaveState();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00278CB0) {
+    decomp::CG_CopySaveState();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the index in eax
+DECOMP_FUNC(002867A0) {
+    decomp::CG_ConfigStringModified(int32_t(ctx.eax));
+    decomp::ReturnCdecl(ctx);
+}
+
