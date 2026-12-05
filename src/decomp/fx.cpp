@@ -1987,6 +1987,150 @@ uint32_t apsMemoryPool_Init(uint32_t pool, uint32_t count, uint32_t size, uint32
     return table;
 }
 
+// an effect to evict for a new one (its priority +0x68): from the newest of the live effects (0x988804, count
+// 0x98880c) back to the oldest (none when there is one), the first whose definition's priority (+0x50 >> 25) is
+// above it and which may be evicted (bit 0x1000000); 0 when one of no higher priority comes first
+uint32_t FX_FindEvictableEffect(uint32_t effect) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_ebx(4);
+    const uint32_t count = title_global<uint32_t>(0x0098880C);
+    const uint32_t begin = title_global<uint32_t>(0x00988804);
+    if (count == 0) return 0;
+    uint32_t p = begin + count * 4 - 4;
+    ctx.edx = p;
+    if (p == begin) return 0;
+    StackDepth pushes(12);  // ebp, esi, edi
+    const int32_t priority = int32_t(at<uint32_t>(effect, 0x68));
+    for (;;) {
+        const uint32_t live = at<uint32_t>(p, 0);
+        const uint32_t def = at<uint32_t>(live, 4);
+        ctx.ecx = def;
+        if (def != 0) {
+            const uint32_t flags = at<uint32_t>(def, 0x50);
+            ctx.ecx = flags;
+            ctx.edx = p;
+            if (int32_t(flags >> 25) <= priority) return 0;
+            if (flags & 0x1000000) return live;
+        }
+        ctx.ecx = p;
+        p -= 4;
+        ctx.edx = p;
+        if (ctx.ecx == begin) return 0;
+    }
+}
+
+// an effect's components (count +0, from +4) let go: those to be recycled (bit 3 of +0x10) told so (their table's
+// +0x1c with 0x40000000) and kept in the recycle list of 0x95f5b4 (+0x808, count +0x804, at most 64), the others
+// deleted (their table's +0, flags 1); eax the count
+uint32_t FX_FreeEffectComponents(uint32_t effect) {
+    StackDepth pushes(8);  // ebx, ebp
+    uint32_t count = at<uint32_t>(effect, 0);
+    if (count == 0) return 0;
+    StackDepth more(8);  // esi, edi
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t component = at<uint32_t>(effect, 4 + i * 4);
+        if ((at<uint32_t>(component, 0x10) >> 3) & 1) {
+            const uint32_t recycle = title_global<uint32_t>(0x0095F5B4);
+            const uint32_t table = at<uint32_t>(component, 0);
+            CallRegs(at<uint32_t>(table, 0x1C), {{&X86Context::eax, (at<uint32_t>(component, 0x10) >> 3)},
+                                                 {&X86Context::ecx, component}, {&X86Context::edx, table},
+                                                 {&X86Context::ebx, effect + 4 + i * 4}, {&X86Context::ebp, i},
+                                                 {&X86Context::esi, component}, {&X86Context::edi, recycle}},
+                     {0x40000000});
+            const int32_t n = int32_t(at<uint32_t>(recycle, 0x804));
+            if (n < 0x40) {
+                at<uint32_t>(recycle + uint32_t(n) * 4, 0x808) = component;
+                at<uint32_t>(recycle, 0x804) += 1;
+            }
+        } else if (component != 0) {
+            const uint32_t table = at<uint32_t>(component, 0);
+            CallRegs(at<uint32_t>(table, 0), {{&X86Context::eax, table}, {&X86Context::ecx, component},
+                                              {&X86Context::ebx, effect + 4 + i * 4}, {&X86Context::ebp, i},
+                                              {&X86Context::esi, component}},
+                     {1});
+        }
+        count = at<uint32_t>(effect, 0);
+        t_ctx->ecx = effect;
+    }
+    return count;
+}
+
+// every effect handle (0x988ce8, count 0x988cf0) released (0x29560) and its slot put back on the free list
+// (0x988814, count 0x988810, at most 240); both effect vectors emptied (0x13970) and freed (0x939b0), and cleared
+uint32_t FX_ClearEffects() {
+    StackDepth pushes(16);  // ebx, ebp, esi, edi
+    const uint32_t begin = title_global<uint32_t>(0x00988CE8);
+    const uint32_t end = begin + title_global<uint32_t>(0x00988CF0) * 4;
+    for (uint32_t p = begin; p != end; p += 4) {
+        const uint32_t handle = at<uint32_t>(p, 0);
+        if (handle == 0) continue;
+        CallRegs(0x00029560, {{&X86Context::ecx, handle}, {&X86Context::ebx, end}, {&X86Context::ebp, 0},
+                              {&X86Context::esi, handle}, {&X86Context::edi, p}},
+                 {});
+        at<uint16_t>(handle, 0) = uint16_t(title_global<uint32_t>(0x00988810));
+        const int32_t n = int32_t(title_global<uint32_t>(0x00988810));
+        if (n < 0xF0) {
+            title_global<uint32_t>(0x00988814 + uint32_t(n) * 4) = at<uint32_t>(handle, 0);
+            title_global<uint32_t>(0x00988810) += 1;
+        }
+    }
+    CallRegs(0x00013970, {{&X86Context::ebx, 0}, {&X86Context::ebp, 0}, {&X86Context::esi, 0x00988CE8},
+                          {&X86Context::edi, end}},
+             {});
+    CallRegs(0x00013970, {{&X86Context::ebx, 0}, {&X86Context::ebp, 0}, {&X86Context::esi, 0x00988804},
+                          {&X86Context::edi, end}},
+             {});
+    const uint32_t handles = title_global<uint32_t>(0x00988CE8);
+    if (handles != 0)
+        CallRegs(0x000939B0, {{&X86Context::eax, handles}, {&X86Context::ebx, 0}, {&X86Context::ebp, 0},
+                              {&X86Context::esi, 0x00988804}, {&X86Context::edi, end}},
+                 {handles});
+    const uint32_t live = title_global<uint32_t>(0x00988804);
+    title_global<uint32_t>(0x00988CE8) = 0;
+    title_global<uint32_t>(0x00988CEC) = 0;
+    title_global<uint32_t>(0x00988CF0) = 0;
+    uint32_t r = live;
+    if (live != 0)
+        r = CallRegs(0x000939B0, {{&X86Context::eax, live}, {&X86Context::ebx, 0}, {&X86Context::ebp, 0},
+                                  {&X86Context::esi, 0x00988804}, {&X86Context::edi, end}},
+                     {live});
+    title_global<uint32_t>(0x00988804) = 0;
+    title_global<uint32_t>(0x00988808) = 0;
+    title_global<uint32_t>(0x0098880C) = 0;
+    return r;
+}
+
+// every effect in a list (esi: count +0, from +4) freed (0x296d10, then the small heap 0x95f5bc), every recycled
+// component (+0x808, count +0x804) deleted, then all effects cleared (0x23b6d0)
+uint32_t FX_FreeAllEffects(uint32_t list) {
+    if (at<uint32_t>(list, 0) != 0) {
+        StackDepth push_edi(4);
+        while (at<uint32_t>(list, 0) != 0) {
+            const uint32_t effect = at<uint32_t>(list, 4);
+            if (effect != 0) {
+                CallRegs(0x00296D10, {{&X86Context::esi, list}, {&X86Context::edi, effect}}, {effect});
+                CallRegs(0x00044910, {{&X86Context::ecx, title_global<uint32_t>(0x0095F5BC)},
+                                      {&X86Context::esi, list}, {&X86Context::edi, effect}},
+                         {effect});
+            }
+            at<uint32_t>(list, 4) = at<uint32_t>(list, at<uint32_t>(list, 0) * 4);
+            if (at<uint32_t>(list, 0) != 0) at<uint32_t>(list, 0) -= 1;
+        }
+    }
+    while (at<uint32_t>(list, 0x804) != 0) {
+        const uint32_t component = at<uint32_t>(list, 0x808);
+        if (component != 0) {
+            const uint32_t table = at<uint32_t>(component, 0);
+            CallRegs(at<uint32_t>(table, 0), {{&X86Context::ecx, component}, {&X86Context::edx, table},
+                                              {&X86Context::esi, list}},
+                     {1});
+        }
+        at<uint32_t>(list, 0x808) = at<uint32_t>(list, 0x804 + at<uint32_t>(list, 0x804) * 4);
+        if (at<uint32_t>(list, 0x804) != 0) at<uint32_t>(list, 0x804) -= 1;
+    }
+    return CallRegs(0x0023B6D0, {{&X86Context::esi, list}}, {});
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -2652,5 +2796,28 @@ DECOMP_FUNC(0009CB00) {
 DECOMP_FUNC(0009B9D0) {
     ctx.eax = decomp::apsMemoryPool_Init(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     ctx.esp += 4 + 0xC;
+}
+
+// the effect on the stack; the one to evict in eax
+DECOMP_FUNC(00236B40) {
+    ctx.eax = decomp::FX_FindEvictableEffect(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the effect on the stack (ret 4)
+DECOMP_FUNC(00296D10) {
+    ctx.eax = decomp::FX_FreeEffectComponents(decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(0023B6D0) {
+    ctx.eax = decomp::FX_ClearEffects();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list in esi
+DECOMP_FUNC(0029B860) {
+    ctx.eax = decomp::FX_FreeAllEffects(ctx.esi);
+    decomp::ReturnCdecl(ctx);
 }
 
