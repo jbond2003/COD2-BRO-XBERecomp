@@ -28,3 +28,7 @@
 | FX_ReleaseEffectHandle (an effect handle released, its effect stopped) | 0x00029560 | fx.cpp | instruction by instruction; checked in play (50 calls, identical) |
 | FxSystem_SetMatrix (a system's matrix set and passed to its emitters) | 0x00095600 | fx.cpp | instruction by instruction; checked in play (300 calls, identical) |
 | FxBox_Center (a box's centre, through aligned locals) | 0x00095990 | fx.cpp | instruction by instruction, one float operation per lane; checked in play (300 calls, identical) |
+| apsActionExpScale_Apply (a particle size scaled exponentially) | 0x000A11E0 | fx.cpp | instruction by instruction, the x87 log and series as the game's, the factor left in the argument slot; the play does not reach it; 5 made-up rates (including 1, 0 and an empty range) |
+| apsActionExpScaleWidth_Apply (a particle width scaled exponentially) | 0x000A12B0 | fx.cpp | as above, the same code at another field; 5 made-up rates |
+| apsActionExpScaleHeight_Apply (a particle height scaled exponentially) | 0x000A1380 | fx.cpp | as above; 5 made-up rates |
+| apsActionRandomSpawn_Count (the particles a random spawn action counts this step) | 0x000A0EC0 | fx.cpp | instruction by instruction, the argument slots reused as the game does; checked in play (300 calls, identical) |

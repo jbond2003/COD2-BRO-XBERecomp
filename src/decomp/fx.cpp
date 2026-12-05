@@ -4,6 +4,8 @@
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
 
+#include <cmath>
+
 namespace decomp {
 namespace {
 
@@ -848,6 +850,71 @@ void FxBox_Center(uint32_t box, uint32_t out) {
     ctx.edx = at<uint32_t>(box, 0x18);
 }
 
+// an exponential scale action (ecx: its rate +4 → +8): the float at byte `offset` of each particle from `begin` to
+// `end` (the stride the data's +0x88) multiplied by e^(ln(rate) * time), taken as 1 + x + x*x/2 on the x87 stack as
+// the game does; the factor is left in the data argument's slot
+void ExpScale(uint32_t action, uint32_t begin, uint32_t end, uint32_t data, uint32_t data_slot, float time,
+              uint32_t offset_at) {
+    X86Context& ctx = *t_ctx;
+    const double rate = double(at<float>(at<uint32_t>(action, 4), 8));
+    const uint32_t offset = at<uint8_t>(data, offset_at);
+    const uint32_t stride = at<uint32_t>(data, 0x88);
+    double x = 0.693147180559945309417 * std::log2(rate);  // fldln2, fyl2x
+    x = X87(x * double(time));
+    double f = X87(double(g(0x0083EB24)) * x);
+    f = X87(f + double(g(0x0083EB20)));
+    f = X87(f * x);
+    f = X87(f + double(g(0x0083EB20)));
+    title_global<float>(data_slot) = float(f);
+    const uint32_t stop = offset + end;
+    uint32_t p = begin + offset;
+    ctx.eax = p;
+    ctx.ecx = stop;
+    ctx.edx = stride;
+    if (p == stop) return;
+    const float factor = title_global<float>(data_slot);
+    ctx.xmm[0].f[0] = factor;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    for (; p != stop; p += stride) {
+        float v = at<float>(p, 0);
+        v = v * factor;
+        at<float>(p, 0) = v;
+        ctx.xmm[1].f[0] = v;
+        ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+    }
+    ctx.eax = p;
+}
+
+// a random spawn action (ecx: its generator +0xc → +0x40): the time left (the data's +0x80) run down by `time`, and
+// one particle counted per interval the generator draws (its table +4: 1, the time slot) until it is above 0; the
+// two argument slots reused for the running values, as the game does; the count in eax
+uint32_t apsActionRandomSpawn_Count(uint32_t action, uint32_t data, uint32_t data_slot, uint32_t time_slot) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t generator = at<uint32_t>(at<uint32_t>(action, 0xC), 0x40);
+    StackDepth pushes(12);  // ebx, esi, edi
+    float left = at<float>(data, 0x80);
+    left = left - title_global<float>(time_slot);
+    title_global<float>(data_slot) = left;
+    ctx.xmm[1].u[0] = ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+    uint32_t count = 0;
+    if (!(0.0f < left || left != left)) {
+        do {
+            count++;
+            CallRegs(at<uint32_t>(at<uint32_t>(generator, 0), 4),
+                     {{&X86Context::eax, time_slot}, {&X86Context::ecx, generator}, {&X86Context::edx, at<uint32_t>(generator, 0)},
+                      {&X86Context::ebx, data}, {&X86Context::esi, generator}, {&X86Context::edi, count}},
+                     {1, time_slot});  // pops its arguments
+            left = title_global<float>(time_slot);
+            left = left + title_global<float>(data_slot);
+            title_global<float>(data_slot) = left;
+        } while (0.0f >= left);
+    }
+    ctx.xmm[0].f[0] = left;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    at<float>(data, 0x80) = left;
+    return count;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -1213,4 +1280,29 @@ DECOMP_FUNC(00095600) {
 DECOMP_FUNC(00095990) {
     decomp::FxBox_Center(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
+}
+
+// the action in ecx; begin, end, the data, two unused and the time on the stack (ret 0x18)
+DECOMP_FUNC(000A11E0) {
+    decomp::ExpScale(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), ctx.esp + 0xC,
+                     decomp::ArgF(ctx, 5), 0x8D);
+    ctx.esp += 4 + 0x18;
+}
+
+DECOMP_FUNC(000A12B0) {
+    decomp::ExpScale(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), ctx.esp + 0xC,
+                     decomp::ArgF(ctx, 5), 0x8E);
+    ctx.esp += 4 + 0x18;
+}
+
+DECOMP_FUNC(000A1380) {
+    decomp::ExpScale(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), ctx.esp + 0xC,
+                     decomp::ArgF(ctx, 5), 0x93);
+    ctx.esp += 4 + 0x18;
+}
+
+// the action in ecx, the data and the time on the stack (ret 8); the count in eax
+DECOMP_FUNC(000A0EC0) {
+    ctx.eax = decomp::apsActionRandomSpawn_Count(ctx.ecx, decomp::Arg(ctx, 0), ctx.esp + 4, ctx.esp + 8);
+    ctx.esp += 4 + 8;
 }
