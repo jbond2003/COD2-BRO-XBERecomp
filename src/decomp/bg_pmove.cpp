@@ -1765,31 +1765,35 @@ void PM_FootstepEvent(uint32_t old, uint32_t now, uint32_t step) {
             return;
         }
         if (!step || !(at<uint8_t>(ps, 0x2C) & 0x10)) return;
+        // the game's own aligned frame (0x80 bytes): the box, end and trace at their places, the trace at its depth
+        struct Frame {
+            uint32_t entry = t_ctx->esp;
+            ~Frame() { t_ctx->esp = entry; }
+        } frame;
+        const uint32_t base = ((frame.entry - 4) & ~15u) - 0x80;
+        t_ctx->esp = base;
+        const uint32_t maxs = base + 0x10, mins = base + 0x20, end = base + 0x30, trace = base + 0x40;
         const float shrink = g(0x0083ECD0);
         const float floor = g(0x0083ED78);
-        GuestArray<uint32_t, 4> mins({});
-        GuestArray<uint32_t, 4> maxs({});
-        GuestArray<float, 3> end({});
-        GuestArray<uint32_t, 14> trace({});
-        at<uint32_t>(trace.addr(), 0x30) = 0;
-        at<uint32_t>(trace.addr(), 0x34) = 0;
-        for (int i = 0; i < 4; i++) at<uint32_t>(mins.addr(), i * 4) = at<uint32_t>(pm, 0x100 + i * 4);
-        for (int i = 0; i < 4; i++) at<uint32_t>(maxs.addr(), i * 4) = at<uint32_t>(pm, 0x110 + i * 4);
-        at<float>(mins.addr(), 0) = at<float>(mins.addr(), 0) + shrink;
-        at<float>(mins.addr(), 4) = at<float>(mins.addr(), 4) + shrink;
-        at<float>(maxs.addr(), 0) = at<float>(maxs.addr(), 0) - shrink;
-        at<float>(maxs.addr(), 4) = at<float>(maxs.addr(), 4) - shrink;
-        at<float>(mins.addr(), 8) = floor;
-        if (floor > at<float>(maxs.addr(), 8)) at<float>(maxs.addr(), 8) = floor;
+        at<uint32_t>(trace, 0x30) = 0;
+        at<uint32_t>(trace, 0x34) = 0;
+        for (int i = 0; i < 4; i++) at<uint32_t>(mins, i * 4) = at<uint32_t>(pm, 0x100 + i * 4);
+        for (int i = 0; i < 4; i++) at<uint32_t>(maxs, i * 4) = at<uint32_t>(pm, 0x110 + i * 4);
+        at<float>(mins, 0) = at<float>(mins, 0) + shrink;
+        at<float>(mins, 4) = at<float>(mins, 4) + shrink;
+        at<float>(maxs, 0) = at<float>(maxs, 0) - shrink;
+        at<float>(maxs, 4) = at<float>(maxs, 4) - shrink;
+        at<float>(mins, 8) = floor;
+        if (floor > at<float>(maxs, 8)) at<float>(maxs, 8) = floor;
         const float back = g(0x0083F1C0);
         for (int i = 0; i < 3; i++) {
             const float v = at<float>(ps, 0x64 + i * 4) * back;
-            at<float>(end.addr(), i * 4) = at<float>(ps, i * 4) - v;
+            at<float>(end, i * 4) = at<float>(ps, i * 4) - v;
         }
         const uint32_t mask = at<uint32_t>(pm, 0x5C) & 0xFDFEFFFFu;
-        Call(0x002EA190, {trace.addr(), ps, mins.addr(), maxs.addr(), end.addr(), at<uint32_t>(ps, 0x7C), mask});
-        uint32_t surface = uint32_t(at<int32_t>(trace.addr(), 0x24) >> 20) & 0x1F;
-        if (at<float>(trace.addr(), 0x20) == g(0x0083EB20) || surface == 0) surface = 0x0D;
+        Call(0x002EA190, {trace, ps, mins, maxs, end, at<uint32_t>(ps, 0x7C), mask});
+        uint32_t surface = uint32_t(at<int32_t>(trace, 0x24) >> 20) & 0x1F;
+        if (at<float>(trace, 0x20) == g(0x0083EB20) || surface == 0) surface = 0x0D;
         CallReg(&X86Context::ecx, surface + 1, 0x002B63F0, {});
         return;
     }
@@ -2080,6 +2084,1586 @@ uint32_t BG_RemoveWeaponFromSlot(uint32_t weapon, uint32_t ps) {
     }
     return 1;
 }
+
+// a reload's start animation over (0x002c27e0, a part of PM_CheckWeaponReload): when the player's animation (ps
+// +0x90) is still listed in 0x0095f5b4 and not done (0x00293410), only the reload time (ps +0x34: def +0x5f4 from
+// empty, ps +0x8c, else +0x5f0); else the animation stopped (0x00296ab0), dropped for a def with a start animation
+// (+0x708), legs 0xb (0xc from empty), that time, state 5 (6 from state 8) and the reload delay (PM_SetReloadDelay)
+void PM_ReloadStartDone() {
+    const uint32_t list = title_global<uint32_t>(0x0095F5B4);
+    const uint32_t count = at<uint32_t>(list, 0);
+    if (count) {
+        const uint32_t anim = at<uint32_t>(at<uint32_t>(Pm(), 0), 0x90);
+        for (uint32_t i = 0; i < count; i++) {
+            if (at<uint32_t>(at<uint32_t>(list, 4 + i * 4), 0x4C) != anim) continue;
+            const uint32_t item = at<uint32_t>(list, 4 + i * 4);
+            if (item && (CallReg(&X86Context::ebx, item, 0x00293410, {}) & 0xFF) == 0) {
+                const uint32_t ps = at<uint32_t>(Pm(), 0);
+                const uint32_t def = title_global<uint32_t>(kWeaponDef);
+                at<uint32_t>(ps, 0x34) = at<uint32_t>(def, at<uint8_t>(ps, 0x8C) ? 0x5F4 : 0x5F0);
+                return;
+            }
+            break;
+        }
+    }
+    CallRegs(0x00296AB0, {{&X86Context::eax, at<uint32_t>(at<uint32_t>(Pm(), 0), 0x90)}, {&X86Context::ecx, list}}, {});
+    uint32_t def = title_global<uint32_t>(kWeaponDef);
+    const uint32_t pm = Pm();
+    if (at<uint32_t>(def, 0x708)) {
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x90) = 0;
+        def = title_global<uint32_t>(kWeaponDef);
+    }
+    const bool empty = at<uint8_t>(at<uint32_t>(pm, 0), 0x8C) != 0;
+    const uint32_t time = at<uint32_t>(def, empty ? 0x5F4 : 0x5F0);
+    CallReg(&X86Context::ecx, empty ? 0x0C : 0x0B, kStartLegsAnim, {});
+    at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = time;
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    at<uint32_t>(ps, 0x84) = (at<uint32_t>(ps, 0x84) == 8 ? 1 : 0) + 5;
+    PM_SetReloadDelay();
+}
+
+// the reload button and automatic reloads: with a start animation (def +0x708), the attack button (pm +0x8 1, not
+// with pm +0x34 1) in states 7 and 5 asks to stop (8 and 6); none for a bipod weapon (type 3) while 0x0095f4dc is set
+// unless set up and aimed (ps +0x2c 0x20, ps +0x88 at least 0x0083ed08), nor with ps +0x2c 0x10000; then by the state
+// (the jump tables 0x002f0698 and 0x002f068c): nothing, the start animation's end (PM_ReloadStartDone), or a reload
+// begun (PM_BeginWeaponReload) for the reload button (pm +0x9 8) when one is due (0x002bbdc0), or an empty clip with
+// ammo left, not firing (state 3), not on a ladder with a move
+void PM_CheckWeaponReload() {
+    const uint32_t def = title_global<uint32_t>(kWeaponDef);
+    const uint32_t pm = Pm();
+    const uint32_t button = at<uint8_t>(pm, 0x09) & 8;
+    bool reload = false;
+    if (at<uint32_t>(def, 0x708)) {
+        const uint32_t ps = at<uint32_t>(pm, 0);
+        const uint32_t state = at<uint32_t>(ps, 0x84);
+        if ((state == 7 || state == 5) && (at<uint8_t>(pm, 0x08) & 1) && !(at<uint8_t>(pm, 0x34) & 1)) {
+            at<uint32_t>(ps, 0x84) = state == 7 ? 8 : 6;
+        }
+    }
+    if (title_global<uint8_t>(0x0095F4DC) && at<uint32_t>(title_global<uint32_t>(kWeaponDef), 0x98) == 3) {
+        const uint32_t ps = at<uint32_t>(pm, 0);
+        if (!(at<uint8_t>(ps, 0x2C) & 0x20)) return;
+        if (g(0x0083ED08) > at<float>(ps, 0x88)) return;
+    }
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    const uint32_t flags = at<uint32_t>(ps, 0x2C);
+    if (flags & 0x10000) return;
+    const uint32_t state = at<uint32_t>(ps, 0x84);
+    uint32_t target = 0x002F060D;
+    if (state - 1 <= 0x0D) target = title_global<uint32_t>(0x002F068C + title_global<uint8_t>(0x002F0698 + state - 1) * 4);
+    if (target == 0x002F0686) return;
+    if (target == 0x002F0603) {
+        PM_ReloadStartDone();
+        return;
+    }
+    const uint32_t wdef = at<uint32_t>(title_global<uint32_t>(kWeaponDefs), at<uint32_t>(ps, 0x80) * 4);
+    const uint32_t ammo_slot = at<uint32_t>(wdef, 0x598);
+    const uint32_t clip_slot = at<uint32_t>(wdef, 0x5A0);
+    if (button && Call(0x002BBDC0, {})) reload = true;
+    if (at<uint32_t>(ps, 0x280 + clip_slot * 4) == 0 && at<uint32_t>(ps, 0x110 + ammo_slot * 4) != 0 && state != 3) {
+        if (!(flags & 1) || (at<uint8_t>(pm, 0x18) == 0 && at<uint8_t>(pm, 0x19) == 0)) {
+            PM_BeginWeaponReload();
+            return;
+        }
+    }
+    if (reload) PM_BeginWeaponReload();
+}
+
+// a lean's eye offset (0x002d9cc0): for a lean amount (0x0083eafc none) the point moved sideways from the yaw by
+// (0x0083eba8 - |lean|) * lean * dist, with the roll of that times roll (both by 0x0083edd8 into radians, SinCos)
+void PM_LeanOffset(uint32_t point, float lean, float yaw, float roll, float dist) {
+    if (lean == g(0x0083EAFC)) return;
+    const float size = std::bit_cast<float>(Bits(lean) & 0x7FFFFFFFu);
+    float t = g(0x0083EBA8) - size;
+    t = t * lean;
+    const float tilt = t * roll;
+    GuestArray<float, 4> sc({});
+    const uint32_t a = sc.addr();
+    const float yaw_r = yaw * g(0x0083EDD8);
+    CallRegs(0x000110F0, {{&X86Context::eax, a}, {&X86Context::ecx, a + 4}}, {Bits(yaw_r)});
+    const float tilt_r = tilt * g(0x0083EDD8);
+    CallRegs(0x000110F0, {{&X86Context::eax, a + 8}, {&X86Context::ecx, a + 12}}, {Bits(tilt_r)});
+    const float sin1 = at<float>(a, 0), cos1 = at<float>(a, 4), sin2 = at<float>(a, 8), cos2 = at<float>(a, 12);
+    const float fx = cos2 * sin1;
+    const float cc = cos2 * cos1;
+    const float fy = 0.0f - cc;
+    const float fz = 0.0f - sin2;
+    const float s = t * dist;
+    const float dx = fx * s;
+    const float x = dx + at<float>(point, 0);
+    const float dy = fy * s;
+    const float y = dy + at<float>(point, 4);
+    const float dz = fz * s;
+    const float z = dz + at<float>(point, 8);
+    at<float>(point, 0) = x;
+    at<float>(point, 4) = y;
+    at<float>(point, 8) = z;
+}
+
+// the lean (ps +0x4c): the command's lean buttons (byte 5: 0x10 left, 0x20 right, not with ps +0x2c 0x400000 or
+// 0x800000 for each, 0x4000 for both) standing or crouched on the ground or on a ladder; none in a scripted view or
+// a set-up bipod; moved at msec times 0x0083f0a0 out or 0x0083f0a4 back, by 0x0083ec24 standing (else 0x0083eb24)
+// up to that; then off a ladder a trace (the function given) from the eye to its lean offset (16, 20) cuts it to
+// 1 - sqrt(1 - fraction)
+void PM_UpdateLean(uint32_t cmd, uint32_t ps, uint32_t trace_fn) {
+    const uint8_t buttons = at<uint8_t>(cmd, 0x05);
+    int32_t dir = 0;
+    if (buttons & 0x30) {
+        const uint32_t flags = at<uint32_t>(ps, 0x2C);
+        const int32_t stance = at<int32_t>(ps, 0x24);
+        if (!(flags & 0x4000) && stance < 4 && (at<uint32_t>(ps, 0x60) != 0 || stance == 1)) {
+            if ((buttons & 0x10) && !(flags & 0x400000)) dir = -1;
+            if ((buttons & 0x20) && !(flags & 0x800000)) dir++;
+        }
+    }
+    if (at<uint32_t>(ps, 0xC0) & 0x106000) {
+        dir = 0;
+    } else if (at<uint8_t>(ps, 0x2C) & 0x20) {
+        const uint32_t wdef = at<uint32_t>(title_global<uint32_t>(kWeaponDefs), at<uint32_t>(ps, 0x80) * 4);
+        if (at<uint32_t>(wdef, 0x98) == 3) dir = 0;
+    }
+    const uint32_t height = at<uint32_t>(ps, 0xA8);
+    float scale = g(0x0083EB24);
+    if (height != at<uint32_t>(ps, 0x424) && height == at<uint32_t>(ps, 0x420)) scale = g(0x0083EC24);
+    float lean = at<float>(ps, 0x4C);
+    const float msec = float(title_global<int32_t>(kPmlMsec));
+    if (dir == 0) {
+        if (lean > 0.0f) {
+            float step = msec * g(0x0083F0A4);
+            step = step * scale;
+            lean = lean - step;
+            if (0.0f > lean) lean = 0.0f;
+        } else if (0.0f > lean) {
+            float step = msec * g(0x0083F0A4);
+            step = step * scale;
+            lean = step + lean;
+            if (lean > 0.0f) lean = 0.0f;
+        }
+    } else if (dir > 0) {
+        if (scale > lean) {
+            float step = msec * g(0x0083F0A0);
+            step = step * scale;
+            lean = step + lean;
+        }
+        if (lean > scale) lean = scale;
+    } else {
+        const float low = 0.0f - scale;
+        if (lean > low) {
+            float step = msec * g(0x0083F0A0);
+            step = step * scale;
+            lean = lean - step;
+        }
+        if (low > lean) lean = low;
+    }
+    at<float>(ps, 0x4C) = lean;
+    if (lean == 0.0f || at<int32_t>(ps, 0x24) == 1) return;
+    const float side = float(1 - (int32_t(Bits(lean)) < 0 ? 2 : 0));
+    GuestArray<float, 8> start({});
+    GuestArray<float, 4> end({});
+    GuestArray<float, 4> mins({});
+    GuestArray<float, 4> maxs({});
+    GuestArray<uint32_t, 14> trace({});
+    at<uint32_t>(trace.addr(), 0x30) = 0;
+    at<uint32_t>(trace.addr(), 0x34) = 0;
+    const float eye = at<float>(ps, 0xAC) + at<float>(ps, 0x08);
+    at<float>(start.addr(), 0) = at<float>(ps, 0);
+    at<float>(start.addr(), 4) = at<float>(ps, 4);
+    at<float>(start.addr(), 8) = eye;
+    at<float>(end.addr(), 0) = at<float>(ps, 0);
+    at<float>(end.addr(), 4) = at<float>(ps, 4);
+    at<float>(end.addr(), 8) = eye;
+    PM_LeanOffset(end.addr(), side, std::bit_cast<float>(at<uint32_t>(ps, 0xA0)), 16.0f, 20.0f);
+    at<uint32_t>(start.addr(), 12) = at<uint32_t>(start.addr(), 0);
+    at<uint32_t>(end.addr(), 12) = at<uint32_t>(end.addr(), 0);
+    for (int i = 0; i < 4; i++) {
+        at<uint32_t>(mins.addr(), i * 4) = title_global<uint32_t>(0x003F48AC);
+        at<uint32_t>(maxs.addr(), i * 4) = title_global<uint32_t>(0x0083ED78);
+    }
+    Call(trace_fn, {trace.addr(), start.addr(), mins.addr(), maxs.addr(), end.addr(), at<uint32_t>(ps, 0x7C), 0x0381C011});
+    const double gap = X87(double(g(0x0083EB20)) - double(at<float>(trace.addr(), 0x20)));
+    const double root = X87(std::sqrt(gap));
+    const float most = float(X87(double(g(0x0083EB20)) - root));
+    const float size = float(std::fabs(double(at<float>(ps, 0x4C))));
+    if (size > most) {
+        const float sign = float(1 - (int32_t(at<uint32_t>(ps, 0x4C)) < 0 ? 2 : 0));
+        at<float>(ps, 0x4C) = sign * most;
+    }
+}
+
+// the scale of the velocity after a hard landing: 0x0083eb24 up to 500 ms of slowdown, 0x0083eca0 from 1500, else
+// lerped down by (ms - 0x0083ebec) * 0x0083eb4c * 0x0083066c
+static float CrashLandScale(int32_t ms, float scale) {
+    if (ms >= 0x5DC) return g(0x0083ECA0);
+    float x = float(ms) - g(0x0083EBEC);
+    x = x * g(0x0083EB4C);
+    x = x * g(0x0083066C);
+    return scale - x;
+}
+
+// a landing (Q3 PM_CrashLand), not underwater (pm +0x121 3): the fall's speed from pml's previous velocity
+// (0x00960018), the height fallen (0x0096000c) and gravity (ps +0x48) on the x87, as delta^2 / 2g; damage 0..100
+// between the thresholds 0x00934be0 and 0x0092bd68 (none on surface flag 1 or prone, halved at water level 2) and a
+// view dip (0..24) above 0x0083eccc; with damage below 100 (not on surface flag 2) a slowdown (ps +0x30, 500 + 35 per
+// point up to 2000, flag 0x100) scaling the velocity, else 0x0083ec3c; the fall event 0x74 plus the surface with
+// the damage; without damage the step events for falls over 0x0083100c, or the land event with the dip
+void PM_CrashLand() {
+    const uint32_t pm = Pm();
+    const uint8_t water = at<uint8_t>(pm, 0x121);
+    if (water == 3) return;
+    const float half = g(0x0083EB24);
+    const float four = g(0x0083100C);
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    const float vel = title_global<float>(0x00960018);
+    const float gravity = float(at<int32_t>(ps, 0x48));
+    const float a = 0.0f - gravity;
+    float dist = title_global<float>(0x0096000C) - at<float>(ps, 0x08);
+    const float acc = a * half;
+    dist = dist * acc;
+    float den = vel * vel;
+    dist = dist * four;
+    den = den - dist;
+    if (0.0f > den) return;
+    const float low = title_global<float>(0x00934BE0);
+    const float high = title_global<float>(0x0092BD68);
+    const double neg = -double(vel);
+    const double root = X87(std::sqrt(double(den)));
+    const double num = X87(neg - root);
+    const double twice = X87(double(acc) + double(acc));
+    const double t = X87(num / twice);
+    const double ta = X87(t * double(a));
+    const double v = X87(ta + double(vel));
+    const double delta = X87(v * double(g(0x0083EB34)));
+    const double sq = X87(delta * delta);
+    const double g2 = X87(double(gravity) + double(gravity));
+    const float fall = float(X87(sq / g2));
+    const uint8_t surface = title_global<uint8_t>(0x0095FFE4);
+    int32_t damage = 0;
+    if (!(low >= high) && !(0.0f > low) && !(low >= fall) && !(surface & 1) && at<int32_t>(ps, 0x24) < 4) {
+        if (fall >= high) {
+            damage = 100;
+        } else {
+            float x = fall - low;
+            const float range = high - low;
+            x = x / range;
+            x = x * g(0x0083EB90);
+            damage = sse_cvtt(x);
+            if (damage < 0) damage = 0;
+            else if (damage > 100) damage = 100;
+        }
+    }
+    if (water == 2) damage = sse_cvtt(float(damage) * half);
+    const float dip_at = g(0x0083ECCC);
+    int32_t dip = 0;
+    if (!(dip_at >= fall)) {
+        float s = fall - dip_at;
+        s = s * g(0x0083EE7C);
+        s = s + g(0x0083EB20);
+        s = s * four;
+        dip = sse_cvtt(s);
+        if (dip > 0x18) dip = 0x18;
+    }
+    if (damage != 0) {
+        if (damage < 100 && !(surface & 2)) {
+            int32_t ms = damage * 0x23 + 0x1F4;
+            float scale = half;
+            if (ms > 0x7D0) {
+                scale = g(0x0083ECA0);
+                ms = 0x7D0;
+            } else if (ms > 0x1F4) {
+                scale = CrashLandScale(ms, scale);
+            }
+            at<int32_t>(ps, 0x30) = ms;
+            uint32_t p = at<uint32_t>(pm, 0);
+            at<uint32_t>(p, 0x2C) = at<uint32_t>(p, 0x2C) | 0x100;
+            for (int i = 0; i < 3; i++) {
+                p = at<uint32_t>(pm, 0);
+                at<float>(p, 0x10 + i * 4) = at<float>(p, 0x10 + i * 4) * scale;
+            }
+        } else {
+            const float slow = g(0x0083EC3C);
+            at<float>(ps, 0x10) = at<float>(ps, 0x10) * slow;
+            for (int i = 1; i < 3; i++) {
+                const uint32_t p = at<uint32_t>(pm, 0);
+                at<float>(p, 0x10 + i * 4) = at<float>(p, 0x10 + i * 4) * slow;
+            }
+        }
+        const uint32_t flags = title_global<uint32_t>(0x0095FFE4);
+        const uint32_t ev = 0x74 + ((flags & 0x2000) ? 0 : (uint32_t(int32_t(flags) >> 20) & 0x1F));
+        CallRegs(0x002AD700, {{&X86Context::eax, at<uint32_t>(pm, 0)}, {&X86Context::ecx, ev}}, {uint32_t(damage)});
+        return;
+    }
+    if (!(fall > four)) return;
+    if (g(0x0083ED78) > fall) {
+        CallReg(&X86Context::ecx, Call(0x002B6000, {}), 0x002B63F0, {});
+        return;
+    }
+    if (dip_at > fall) {
+        CallReg(&X86Context::ecx, Call(0x002B5FE0, {}), 0x002B63F0, {});
+        return;
+    }
+    const float slow = g(0x0083EC3C);
+    at<float>(ps, 0x10) = at<float>(ps, 0x10) * slow;
+    for (int i = 1; i < 3; i++) {
+        const uint32_t p = at<uint32_t>(pm, 0);
+        at<float>(p, 0x10 + i * 4) = at<float>(p, 0x10 + i * 4) * slow;
+    }
+    const uint32_t ev = Call(0x002B5FC0, {});
+    CallRegs(0x002AD700, {{&X86Context::eax, at<uint32_t>(pm, 0)}, {&X86Context::ecx, ev}}, {uint32_t(dip)});
+}
+
+// the ground trace's box trace (0x002ea190) from start to end with pm's box and mask, into trace
+static void GroundTraceBox(uint32_t pm, uint32_t trace, uint32_t start, uint32_t end, uint32_t mask) {
+    Call(0x002EA190, {trace, start, pm + 0x100, pm + 0x110, end, at<uint32_t>(at<uint32_t>(pm, 0), 0x7C), mask});
+}
+
+// the start (the origin up by 0x0083ef10) and end (down by 0x0083eb20) of the ground trace, copied from ps
+static void GroundTracePoints(uint32_t ps, uint32_t start, uint32_t end) {
+    for (int i = 0; i < 4; i++) at<uint32_t>(start, i * 4) = at<uint32_t>(ps, i * 4);
+    at<float>(start, 8) = at<float>(start, 8) + g(0x0083EF10);
+    for (int i = 0; i < 4; i++) at<uint32_t>(end, i * 4) = at<uint32_t>(ps, i * 4);
+    at<float>(end, 8) = at<float>(end, 8) - g(0x0083EB20);
+}
+
+// the player in the air: no ground entity (ps +0x60), pml.groundPlane (0x0095ffb0) and pml.walking (0x0095ffac)
+static void GroundTraceAir(uint32_t ps, uint32_t plane) {
+    at<uint32_t>(ps, 0x60) = 0;
+    title_global<uint32_t>(0x0095FFB0) = plane;
+    title_global<uint32_t>(0x0095FFAC) = 0;
+}
+
+// the ground under the player (Q3 PM_GroundTrace): a trace down from the origin into pml.groundTrace (0x0095ffc0);
+// stuck in solid (+0x3c) the player is nudged up (0x002e2f50) by steps of 0x0083eba8 from 0x0083ec78 and traced
+// again, given up past 0x0083ebc4 (in the air, flag 0x2000 and ps +0x74 cleared); a trace that starts in solid
+// (+0x3d) is retried from 0x0083eba8 above the origin and leaves the player in the air when it still does; nothing
+// hit, moving away from a sloped plane (not mantling) or a plane steeper than 0x0083ed28 is the air; else walking,
+// a landing (PM_CrashLand) from the air, the ground entity (+0x30) and its touch (0x002bcda0)
+void PM_GroundTrace() {
+    // the game's own frame (aligned to 16, 0x70 bytes): the trace, its start and end at their places in it and the
+    // calls made at its depth, since the traces keep pointers into the frames
+    struct Frame {
+        uint32_t entry = t_ctx->esp;
+        ~Frame() { t_ctx->esp = entry; }
+    } frame;
+    const uint32_t base = ((frame.entry - 4) & ~15u) - 0x70;
+    t_ctx->esp = base;
+    const uint32_t start = base + 0x10, end = base + 0x20, trace = base + 0x30;
+    const uint32_t pm = Pm();
+    const uint32_t mask = at<uint32_t>(pm, 0x5C);
+    at<uint32_t>(trace, 0x30) = 0;
+    at<uint32_t>(trace, 0x34) = 0;
+    GroundTracePoints(at<uint32_t>(pm, 0), start, end);
+    GroundTraceBox(pm, trace, start, end, mask);
+    auto keep = [&]() {
+        for (int i = 0; i < 16; i++) title_global<uint32_t>(0x0095FFC0 + i * 4) = at<uint32_t>(trace, i * 4);
+    };
+    keep();
+    if (at<uint8_t>(trace, 0x3C)) {
+        float height = g(0x0083EC78);
+        while (true) {
+            height = height + g(0x0083EBA8);
+            at<float>(base, 0x0C) = height;
+            Call(0x002E2F50, {Pm(), Bits(height)});
+            const uint32_t p = Pm();
+            GroundTracePoints(at<uint32_t>(p, 0), start, end);
+            t_ctx->esp = base - 8;  // the nudge's two arguments are still on the stack
+            kernel::G<uint32_t>(base - 8) = p;
+            kernel::G<uint32_t>(base - 4) = Bits(height);
+            GroundTraceBox(p, trace, start, end, mask);
+            t_ctx->esp = base;
+            keep();
+            if (height > g(0x0083EBC4)) {
+                const uint32_t q = Pm();
+                GroundTraceAir(at<uint32_t>(q, 0), 0);
+                at<uint32_t>(at<uint32_t>(q, 0), 0x2C) = at<uint32_t>(at<uint32_t>(q, 0), 0x2C) & 0xFFFFDFFFu;
+                at<float>(at<uint32_t>(q, 0), 0x74) = 0.0f;
+                break;
+            }
+            if (!at<uint8_t>(trace, 0x3C)) break;
+        }
+    }
+    const uint32_t p = Pm();
+    if (at<uint8_t>(trace, 0x3D)) {
+        at<float>(start, 8) = at<float>(at<uint32_t>(p, 0), 0x08) + g(0x0083EBA8);
+        GroundTraceBox(p, trace, start, end, at<uint32_t>(p, 0x5C));
+        if (at<uint8_t>(trace, 0x3D)) {
+            GroundTraceAir(at<uint32_t>(Pm(), 0), 0);
+            return;
+        }
+        keep();
+    }
+    const uint32_t ps = at<uint32_t>(p, 0);
+    if (at<float>(trace, 0x20) == g(0x0083EB20)) {
+        GroundTraceAir(ps, 0);
+        return;
+    }
+    const float nz = at<float>(trace, 0x18);
+    if (!(at<uint8_t>(ps, 0x2C) & 0x10) && at<float>(ps, 0x18) > g(0x0083EAFC)) {
+        float dot = at<float>(ps, 0x10) * at<float>(trace, 0x10);
+        const float y = at<float>(ps, 0x14) * at<float>(trace, 0x14);
+        dot = dot + y;
+        const float z = at<float>(ps, 0x18) * nz;
+        dot = dot + z;
+        if (dot > g(0x0083EB98)) {
+            GroundTraceAir(ps, 0);
+            return;
+        }
+    }
+    if (g(0x0083ED28) > nz) {
+        GroundTraceAir(ps, 1);
+        at<uint32_t>(at<uint32_t>(p, 0), 0x2C) = at<uint32_t>(at<uint32_t>(p, 0), 0x2C) & 0xFFFFDFFFu;
+        at<float>(at<uint32_t>(p, 0), 0x74) = 0.0f;
+        return;
+    }
+    title_global<uint32_t>(0x0095FFB0) = 1;
+    title_global<uint32_t>(0x0095FFAC) = 1;
+    if (at<uint32_t>(at<uint32_t>(p, 0), 0x60) == 0) PM_CrashLand();
+    at<uint32_t>(at<uint32_t>(p, 0), 0x60) = at<uint32_t>(trace, 0x30);
+    Call(0x002BCDA0, {at<uint32_t>(trace, 0x30)});
+}
+
+// the move in the air (Q3 PM_AirMove): friction, the flattened and normalized forward and right of pml (0x0095ff80,
+// 0x0095ff8c), the wish direction from the command's moves, its speed by PM_CmdScale (0x002b62f0); accelerated
+// toward it (rate at least 0x0083eb90, at most what is missing, on the ground divided by ps +0x478); clipped to the
+// ground plane (overbounce 0x0083f1bc) when there is one; then PM_StepSlideMove with gravity, PM_SetMovementDir and
+// 0x002e6260
+void PM_AirMove() {
+    // the calls are made at the game's own stack depth (its frame is 0x64 bytes): the slide move's traces keep
+    // pointers into their frames, which must come out the same
+    const uint32_t entry = t_ctx->esp;
+    GuestArray<uint32_t, 12> cmd({});
+    t_ctx->esp = entry - 0x64;
+    Call(0x002C2F60, {});
+    const uint32_t pm = Pm();
+    const float fmove = float(at<int8_t>(pm, 0x18));
+    const float smove = float(at<int8_t>(pm, 0x19));
+    for (int i = 0; i < 11; i++) at<uint32_t>(cmd.addr(), i * 4) = at<uint32_t>(pm, 4 + i * 4);
+    CallReg(&X86Context::eax, cmd.addr(), 0x002B62F0, {});
+    const float scale = t_ctx->xmm[0].f[0];
+    const float zero = 0.0f;
+    title_global<float>(0x0095FF88) = zero;
+    title_global<float>(0x0095FF94) = zero;
+    {
+        const float fy = title_global<float>(0x0095FF84);
+        const float fx = title_global<float>(0x0095FF80);
+        float sq = fy * fy;
+        const float xx = fx * fx;
+        sq = sq + xx;
+        sq = sq + zero * zero;
+        const float len = CrtSqrt(sq);
+        if (!(len == g(0x0083EAFC))) {
+            const float inv = g(0x0083EB20) / len;
+            title_global<float>(0x0095FF80) = title_global<float>(0x0095FF80) * inv;
+            const float y = title_global<float>(0x0095FF84) * inv;
+            const float z = inv * g(0x0083EAFC);
+            title_global<float>(0x0095FF84) = y;
+            title_global<float>(0x0095FF88) = z;
+        }
+    }
+    float rx = title_global<float>(0x0095FF8C);
+    float ry = title_global<float>(0x0095FF90);
+    {
+        const double yy = X87(double(ry) * double(ry));
+        const double xx = X87(double(rx) * double(rx));
+        const double s = X87(yy + xx);
+        const float sq = float(X87(s + double(zero * zero)));
+        const float len = CrtSqrt(sq);
+        if (!(len == g(0x0083EAFC))) {
+            const float inv = g(0x0083EB20) / len;
+            rx = rx * inv;
+            ry = ry * inv;
+            const float z = inv * g(0x0083EAFC);
+            title_global<float>(0x0095FF8C) = rx;
+            title_global<float>(0x0095FF90) = ry;
+            title_global<float>(0x0095FF94) = z;
+        }
+    }
+    const float ax = title_global<float>(0x0095FF80) * fmove;  // the forward and right as they now are
+    float wx = rx * smove;
+    wx = wx + ax;
+    const float ay = title_global<float>(0x0095FF84) * fmove;
+    float wy = ry * smove;
+    wy = wy + ay;
+    float sq = wy * wy;
+    const float xx = wx * wx;
+    sq = sq + xx;
+    sq = sq + zero * zero;
+    const float wishspeed = CrtSqrt(sq);
+    float dx = wx, dy = wy, dz = 0.0f;
+    if (!(wishspeed == g(0x0083EAFC))) {
+        const float inv = g(0x0083EB20) / wishspeed;
+        dx = inv * wx;
+        dy = inv * wy;
+        dz = inv * 0.0f;
+    }
+    float wish = wishspeed * scale;
+    uint32_t ps = at<uint32_t>(pm, 0);
+    const float cy = at<float>(ps, 0x14) * dy;
+    float cur = at<float>(ps, 0x18) * dz;
+    cur = cur + cy;
+    const float cx = at<float>(ps, 0x10) * dx;
+    cur = cur + cx;
+    const float add = wish - cur;
+    if (!(0.0f >= add)) {
+        if (g(0x0083EB90) > wish) wish = g(0x0083EB90);
+        float accel = title_global<float>(0x0095FFA4) * wish;
+        if (accel > add) accel = add;
+        if (at<uint32_t>(ps, 0x60)) {
+            float k = g(0x0083EB20) / at<float>(ps, 0x478);
+            k = k * accel;
+            accel = k;
+        }
+        if (accel > add) accel = add;
+        const float mx = accel * dx;
+        at<float>(ps, 0x10) = mx + at<float>(ps, 0x10);
+        ps = at<uint32_t>(pm, 0);
+        const float my = accel * dy;
+        at<float>(ps, 0x14) = my + at<float>(ps, 0x14);
+        ps = at<uint32_t>(pm, 0);
+        const float mz = accel * dz;
+        at<float>(ps, 0x18) = mz + at<float>(ps, 0x18);
+    }
+    if (title_global<uint32_t>(0x0095FFB0)) {
+        ps = at<uint32_t>(pm, 0);
+        const float nx = title_global<float>(0x0095FFD0);
+        const float ny = title_global<float>(0x0095FFD4) * at<float>(ps, 0x14);
+        float back = nx * at<float>(ps, 0x10);
+        back = back + ny;
+        const float nz = title_global<float>(0x0095FFD8) * at<float>(ps, 0x18);
+        back = back + nz;
+        if (0.0f > back) back = back * g(0x0083F1BC);
+        else back = back / g(0x0083F1BC);
+        const float bx = nx * back;
+        at<float>(ps, 0x10) = at<float>(ps, 0x10) - bx;
+        const float by = title_global<float>(0x0095FFD4) * back;
+        at<float>(ps, 0x14) = at<float>(ps, 0x14) - by;
+        const float bz = title_global<float>(0x0095FFD8) * back;
+        at<float>(ps, 0x18) = at<float>(ps, 0x18) - bz;
+    }
+    Call(0x002EC330, {1});
+    PM_SetMovementDir();
+    Call(0x002E6260, {});
+}
+
+// the view height lerp's fraction between two heights (0x002b5ed0: a in eax, b in ecx)
+static float ViewHeightFrac(uint32_t a, uint32_t b) {
+    CallRegs(0x002B5ED0, {{&X86Context::eax, a}, {&X86Context::ecx, b}}, {});
+    return t_ctx->xmm[0].f[0];
+}
+
+// the bob cycle (ps +0x28, a byte) moved on by msec times rate
+static uint32_t BobCycle(uint32_t ps, float rate) {
+    float x = float(title_global<int32_t>(kPmlMsec));
+    x = x * rate;
+    const float old = float(at<int32_t>(ps, 0x28));
+    x = x + old;
+    return uint32_t(sse_cvtt(x)) & 0xFF;
+}
+
+// the footsteps (Q3 PM_Footsteps), not for a dead player (ps +0x24 4 or more): the speed along the ground (pm
+// +0x124, on the x87); none in a scripted view; mantling in the air the cycle runs from the climb speed, otherwise in
+// the air it waits for the stance to change; standing still (below 0x0083eb98) or on a ladder it is cleared below
+// 0x0083eb20; else the cycle runs by the speed over the move's speed (strafe and backward scales, the stance's speed
+// lerped while the view height moves) by a rate for the stance and crouch, with step events (PM_FootstepEvent)
+void PM_Footsteps() {
+    // the step events are called at the game's stack depth (its frame and saved registers, 0x14 bytes), as their
+    // traces keep pointers into their frames
+    struct Frame {
+        uint32_t entry = t_ctx->esp;
+        ~Frame() { t_ctx->esp = entry; }
+    } frame;
+    auto step_event = [&](uint32_t old, uint32_t now, uint32_t step) {
+        t_ctx->esp = frame.entry - 0x14;
+        CallRegs(0x002EBC80, {{&X86Context::eax, old}, {&X86Context::edx, step}}, {now});
+        t_ctx->esp = frame.entry;
+    };
+    uint32_t pm = Pm();
+    uint32_t ps = at<uint32_t>(pm, 0);
+    if (at<int32_t>(ps, 0x24) >= 4) return;
+    {
+        const double vy = at<float>(ps, 0x14), vx = at<float>(ps, 0x10);
+        const double xx = X87(vx * vx);
+        const double yy = X87(vy * vy);
+        const double s = X87(xx + yy);
+        at<float>(pm, 0x124) = float(X87(std::sqrt(s)));
+    }
+    if (at<uint32_t>(ps, 0xC0) & 0x106000) return;
+    const uint32_t height = at<uint32_t>(ps, 0xA8);
+    const uint32_t stance = height == at<uint32_t>(ps, 0x424) ? 2 : (height == at<uint32_t>(ps, 0x420) ? 1 : 0);
+    if (at<uint32_t>(ps, 0x60) == 0 && at<int32_t>(ps, 0x24) != 1) {
+        const uint32_t flags = at<uint32_t>(ps, 0x2C);
+        if (flags & 0x10) {
+            if (Wrap(at<uint32_t>(pm, 0x04) - at<uint32_t>(ps, 0x70)) < 0x12C) return;
+            const float vz = at<float>(ps, 0x18);
+            float rate;
+            if (!(flags & 0x80) && at<float>(ps, 0x4C) == g(0x0083EAFC)) {
+                const float d = at<float>(ps, 0x434) * g(0x0083F21C);
+                rate = vz / d;
+                rate = rate * g(0x0083F034);
+            } else {
+                const float d = at<float>(ps, 0x430) * g(0x0083F21C);
+                rate = vz / d;
+                rate = rate * g(0x0083F064);
+            }
+            const uint32_t old = at<uint32_t>(ps, 0x28);
+            at<uint32_t>(ps, 0x28) = BobCycle(ps, rate);
+            step_event(old, at<uint32_t>(at<uint32_t>(Pm(), 0), 0x28), 1);
+            pm = Pm();
+        }
+        if (stance == (at<uint32_t>(at<uint32_t>(pm, 0), 0x2C) & 3)) return;
+    }
+    ps = at<uint32_t>(pm, 0);
+    const uint32_t flags = at<uint32_t>(ps, 0x2C);
+    const uint32_t duck = flags & 0x80;
+    const uint32_t prone = flags & 0x10000;
+    if (g(0x0083EB98) > at<float>(pm, 0x124) || at<int32_t>(ps, 0x24) == 1) {
+        if (g(0x0083EB20) > at<float>(pm, 0x124)) at<uint32_t>(ps, 0x28) = 0;
+        return;
+    }
+    const int8_t fmove = at<int8_t>(pm, 0x18);
+    const int8_t smove = at<int8_t>(pm, 0x19);
+    float speed = float(at<int32_t>(ps, 0x50));
+    const float one = g(0x0083EB20);
+    if (fmove != 0) {
+        if (smove != 0) {
+            const float half = g(0x0083EB24);
+            float x = at<float>(ps, 0x444) - one;
+            x = x * g(0x0083EB58);
+            x = x + one;
+            x = x + one;
+            x = x * speed;
+            x = x * half;
+            speed = x;
+            if (fmove < 0) {
+                float y = at<float>(ps, 0x448) + one;
+                y = y * speed;
+                y = y * half;
+                speed = y;
+            }
+        } else if (fmove < 0) {
+            speed = at<float>(ps, 0x448) * speed;
+        }
+    } else if (smove != 0) {
+        float x = at<float>(ps, 0x444) - one;
+        x = x * g(0x0083EB58);
+        x = x + one;
+        speed = x * speed;
+    }
+    float scale = at<float>(ps, duck ? 0x430 : (prone ? 0x438 : 0x434));
+    scale = scale * speed;
+    const uint32_t stand = at<uint32_t>(ps, 0x420), crouch = at<uint32_t>(ps, 0x424);
+    const float f1 = ViewHeightFrac(crouch, stand);
+    uint32_t kind = stance;  // 1 standing, 2 crouched, else lerping
+    if (!(f1 == 0.0f)) {
+        float a = one - f1;
+        a = a * at<float>(ps, 0x440);
+        const float b = at<float>(ps, 0x43C) * f1;
+        a = a + b;
+        scale = a * scale;
+    } else {
+        const float f2 = ViewHeightFrac(stand, crouch);
+        if (!(f2 == 0.0f)) {
+            float a = one - f2;
+            a = a * at<float>(ps, 0x43C);
+            const float b = at<float>(ps, 0x440) * f2;
+            a = a + b;
+            scale = a * scale;
+        } else if (stance == 1) {
+            scale = at<float>(ps, 0x43C) * scale;
+        } else if (stance == 2) {
+            scale = at<float>(ps, 0x440) * scale;
+        }
+    }
+    float rate = at<float>(pm, 0x124) / scale;
+    if (kind == 1) rate = rate * g(duck ? 0x0083F218 : 0x0083EC24);
+    else if (kind == 2) rate = rate * g(duck ? 0x0083F214 : 0x0083F0C8);
+    else if (at<uint8_t>(ps, 0x2C) & 0x40) rate = rate * g(duck ? 0x0083F210 : 0x0083F20C);
+    else rate = rate * g(duck ? 0x0083F208 : 0x0083F204);
+    const uint32_t step = Call(0x002B5EA0, {});
+    const uint32_t old = at<uint32_t>(ps, 0x28);
+    at<uint32_t>(ps, 0x28) = BobCycle(ps, rate);
+    if (fmove == 0 && smove == 0) return;
+    step_event(old, at<uint32_t>(at<uint32_t>(pm, 0), 0x28), step);
+}
+
+// the free fly (Q3 PM_NoclipMove): the view height and its target from 0x009341c4; friction (stopping below
+// 0x0083eb20, control at least 0x0083eb90, by 0x0083ef90); the wish velocity from the command's three moves along
+// pml's forward and right (unflattened), its speed by PM_CmdScale (0x002b62f0); accelerated (by 0x0083eef8, on the
+// ground divided by ps +0x478); the origin moved by the velocity over the frame
+void PM_NoclipMove() {
+    const uint32_t pm = Pm();
+    at<uint32_t>(at<uint32_t>(pm, 0), 0xA8) = title_global<uint32_t>(0x009341C4);
+    at<uint32_t>(at<uint32_t>(pm, 0), 0x428) = title_global<uint32_t>(0x009341C4);
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    {
+        float sq = at<float>(ps, 0x10) * at<float>(ps, 0x10);
+        const float yy = at<float>(ps, 0x14) * at<float>(ps, 0x14);
+        sq = sq + yy;
+        const float zz = at<float>(ps, 0x18) * at<float>(ps, 0x18);
+        sq = sq + zz;
+        const float speed = CrtSqrt(sq);
+        if (g(0x0083EB20) > speed) {
+            at<float>(ps, 0x10) = 0.0f;
+            at<float>(at<uint32_t>(pm, 0), 0x14) = 0.0f;
+            at<float>(at<uint32_t>(pm, 0), 0x18) = 0.0f;
+        } else {
+            float control = g(0x0083EB90);
+            if (!(control > speed)) control = speed;
+            float drop = title_global<float>(0x0095FFA4) * control;
+            drop = drop * g(0x0083EF90);
+            drop = drop + 0.0f;
+            float now = speed - drop;
+            if (0.0f > now) now = 0.0f;
+            now = now / speed;
+            at<float>(ps, 0x10) = at<float>(ps, 0x10) * now;
+            uint32_t p = at<uint32_t>(pm, 0);
+            at<float>(p, 0x14) = at<float>(p, 0x14) * now;
+            p = at<uint32_t>(pm, 0);
+            at<float>(p, 0x18) = at<float>(p, 0x18) * now;
+        }
+    }
+    CallReg(&X86Context::eax, pm + 4, 0x002B62F0, {});
+    const float scale = t_ctx->xmm[0].f[0];
+    const float f = float(at<int8_t>(pm, 0x18));
+    const float r = float(at<int8_t>(pm, 0x19));
+    const float u = float(at<int8_t>(pm, 0x1A));
+    const float ax = title_global<float>(0x0095FF80) * f;
+    float wx = title_global<float>(0x0095FF8C) * r;
+    wx = wx + ax;
+    const float ay = title_global<float>(0x0095FF84) * f;
+    float wy = title_global<float>(0x0095FF90) * r;
+    wy = wy + ay;
+    float wz = title_global<float>(0x0095FF94) * r;
+    const float az = title_global<float>(0x0095FF88) * f;
+    wz = wz + az;
+    wz = u + wz;
+    float sq = wy * wy;
+    const float xx = wx * wx;
+    sq = sq + xx;
+    const float zz = wz * wz;
+    sq = sq + zz;
+    const float len = CrtSqrt(sq);
+    float dx = wx, dy = wy, dz = wz;
+    if (!(len == g(0x0083EAFC))) {
+        const float inv = g(0x0083EB20) / len;
+        dx = inv * wx;
+        dy = inv * wy;
+        dz = inv * wz;
+    }
+    float wish = len * scale;
+    uint32_t p = at<uint32_t>(pm, 0);
+    const float cy = at<float>(p, 0x14) * dy;
+    float cur = at<float>(p, 0x18) * dz;
+    cur = cur + cy;
+    const float cx = at<float>(p, 0x10) * dx;
+    cur = cur + cx;
+    const float add = wish - cur;
+    if (!(0.0f >= add)) {
+        if (g(0x0083EB90) > wish) wish = g(0x0083EB90);
+        float accel = title_global<float>(0x0095FFA4) * wish;
+        accel = accel * g(0x0083EEF8);
+        if (accel > add) accel = add;
+        if (at<uint32_t>(p, 0x60)) {
+            float k = g(0x0083EB20) / at<float>(p, 0x478);
+            k = k * accel;
+            accel = k;
+        }
+        if (accel > add) accel = add;
+        const float mx = accel * dx;
+        at<float>(p, 0x10) = mx + at<float>(p, 0x10);
+        p = at<uint32_t>(pm, 0);
+        const float my = accel * dy;
+        at<float>(p, 0x14) = my + at<float>(p, 0x14);
+        p = at<uint32_t>(pm, 0);
+        const float mz = accel * dz;
+        at<float>(p, 0x18) = mz + at<float>(p, 0x18);
+    }
+    const float frametime = title_global<float>(0x0095FFA4);
+    for (int i = 0; i < 3; i++) {
+        p = at<uint32_t>(pm, 0);
+        const float step = at<float>(p, 0x10 + i * 4) * frametime;
+        at<float>(p, i * 4) = step + at<float>(p, i * 4);
+    }
+}
+
+// the friction of a free fly: speed slowed by frametime * control (at least 0x0083eb90) * 0x0083ef90
+static void FlyFriction(uint32_t pm, float speed, float control) {
+    float drop = title_global<float>(0x0095FFA4) * control;
+    drop = drop * g(0x0083EF90);
+    drop = drop + 0.0f;
+    float now = speed - drop;
+    if (0.0f > now) now = 0.0f;
+    now = now / speed;
+    for (int i = 0; i < 3; i++) {
+        const uint32_t p = at<uint32_t>(pm, 0);
+        at<float>(p, 0x10 + i * 4) = at<float>(p, 0x10 + i * 4) * now;
+    }
+}
+
+// the flying move (0x002c8110, beside PM_NoclipMove): the view height from 0x009341c4; the jump and crouch
+// buttons (pm +0x9 0x10 up, 0x20 down) add +-127 (as bytes) to the up move; still in the plane the velocity is the up
+// move alone, slowed as from a speed of 0x0083ed88; else friction as for noclip; the wish velocity from the right
+// (0x0095ff8c) and its turn to forward in the plane, the up move by 0x0083eba8; accelerated by 0x0083eef8 (on the
+// ground divided by ps +0x478); the origin moved by the velocity over the frame
+void PM_FlyMove() {
+    const uint32_t pm = Pm();
+    at<uint32_t>(at<uint32_t>(pm, 0), 0xA8) = title_global<uint32_t>(0x009341C4);
+    at<uint32_t>(at<uint32_t>(pm, 0), 0x428) = title_global<uint32_t>(0x009341C4);
+    const uint8_t buttons = at<uint8_t>(pm, 0x09);
+    const uint8_t dir = uint8_t((buttons & 0x10) - (buttons & 0x20));
+    const uint8_t push = uint8_t(int16_t(int8_t(dir)) * 0x7F);
+    const uint8_t up = uint8_t(at<uint8_t>(pm, 0x1A) + push);
+    at<uint8_t>(pm, 0x1A) = up;
+    if (at<uint8_t>(pm, 0x18) == 0 && at<uint8_t>(pm, 0x19) == 0) {
+        if (float(int8_t(up)) == 0.0f) {
+            for (int i = 0; i < 3; i++) at<float>(at<uint32_t>(pm, 0), 0x10 + i * 4) = 0.0f;
+        } else {
+            const float speed = g(0x0083ED88);
+            at<float>(at<uint32_t>(pm, 0), 0x14) = 0.0f;
+            at<float>(at<uint32_t>(pm, 0), 0x10) = 0.0f;
+            at<float>(at<uint32_t>(pm, 0), 0x18) = float(at<int8_t>(pm, 0x1A));
+            FlyFriction(pm, speed, speed);
+        }
+    } else {
+        const uint32_t ps = at<uint32_t>(pm, 0);
+        float sq = at<float>(ps, 0x10) * at<float>(ps, 0x10);
+        const float yy = at<float>(ps, 0x14) * at<float>(ps, 0x14);
+        sq = sq + yy;
+        const float zz = at<float>(ps, 0x18) * at<float>(ps, 0x18);
+        sq = sq + zz;
+        const float speed = CrtSqrt(sq);
+        if (g(0x0083EB20) > speed) {
+            for (int i = 0; i < 3; i++) at<float>(at<uint32_t>(pm, 0), 0x10 + i * 4) = 0.0f;
+        } else {
+            float control = g(0x0083EB90);
+            if (!(control > speed)) control = speed;
+            FlyFriction(pm, speed, control);
+        }
+    }
+    CallReg(&X86Context::eax, pm + 4, 0x002B62F0, {});
+    const float scale = t_ctx->xmm[0].f[0];
+    const float r = float(at<int8_t>(pm, 0x19));
+    const float f = float(at<int8_t>(pm, 0x18));
+    const int32_t u = at<int8_t>(pm, 0x1A);
+    const float rx = title_global<float>(0x0095FF8C);
+    const float ry = title_global<float>(0x0095FF90);
+    const float rz = title_global<float>(0x0095FF94);
+    const float a = rz * 0.0f;
+    float ty = a - ry;
+    float tx = rx - a;
+    const float b = ry * 0.0f;
+    ty = ty * f;
+    const float c = rx * 0.0f;
+    float tz = b - c;
+    tz = tz * f;
+    float wx = rx * r;
+    wx = wx + ty;
+    const float zr = rz * r;
+    tz = tz + zr;
+    tx = tx * f;
+    float wz = float(u) * g(0x0083EBA8);
+    wz = wz + tz;
+    const float yr = ry * r;
+    const float wy = tx + yr;
+    float sq = wy * wy;
+    const float xx = wx * wx;
+    sq = sq + xx;
+    const float zz = wz * wz;
+    sq = sq + zz;
+    const float len = CrtSqrt(sq);
+    float dx = wx, dy = wy, dz = wz;
+    if (!(len == g(0x0083EAFC))) {
+        const float inv = g(0x0083EB20) / len;
+        dx = inv * wx;
+        dy = inv * wy;
+        dz = inv * wz;
+    }
+    const float wish = len * scale;
+    uint32_t p = at<uint32_t>(pm, 0);
+    const float cy = at<float>(p, 0x14) * dy;
+    float cur = at<float>(p, 0x18) * dz;
+    cur = cur + cy;
+    const float cx = at<float>(p, 0x10) * dx;
+    cur = cur + cx;
+    const float add = wish - cur;
+    if (!(0.0f >= add)) {
+        float accel = g(0x0083EB90);
+        if (!(accel > wish)) accel = wish;
+        accel = accel * title_global<float>(0x0095FFA4);
+        accel = accel * g(0x0083EEF8);
+        if (accel > add) accel = add;
+        if (at<uint32_t>(p, 0x60)) {
+            float k = g(0x0083EB20) / at<float>(p, 0x478);
+            k = k * accel;
+            accel = k;
+        }
+        if (accel > add) accel = add;
+        const float mx = accel * dx;
+        at<float>(p, 0x10) = mx + at<float>(p, 0x10);
+        p = at<uint32_t>(pm, 0);
+        const float my = accel * dy;
+        at<float>(p, 0x14) = my + at<float>(p, 0x14);
+        p = at<uint32_t>(pm, 0);
+        const float mz = accel * dz;
+        at<float>(p, 0x18) = mz + at<float>(p, 0x18);
+    }
+    const float frametime = title_global<float>(0x0095FFA4);
+    for (int i = 0; i < 3; i++) {
+        p = at<uint32_t>(pm, 0);
+        const float step = at<float>(p, 0x10 + i * 4) * frametime;
+        at<float>(p, i * 4) = step + at<float>(p, i * 4);
+    }
+}
+
+// the cooked grenade's bar (0x0095f8f0 +0x34): the time left and the whole fuse, both less 0x008fef44
+static void CookBar(uint32_t ps, uint32_t def, int32_t shift) {
+    const float whole = float(int32_t(at<uint32_t>(def, 0x618) - uint32_t(shift)));
+    const uint32_t bar = at<uint32_t>(title_global<uint32_t>(0x0095F8F0), 0x34);
+    if (!bar) return;
+    at<float>(bar, 0x24) = float(int32_t(at<uint32_t>(ps, 0x3C) - uint32_t(shift)));
+    at<float>(bar, 0x28) = whole;
+}
+
+// the weapon for a command (Q3 PM_Weapon), not while ps +0x2c 0x800: none for a dead player; nothing while ps +0xc0
+// 0x6000; in a scripted view (0x100000) the ADS fraction and back to ready, the torso to idle; else the ADS fraction,
+// the bar's full mark, a cooked grenade's fuse (def +0x94 1 with +0x6e4: event 0xb7 when lit, counting down by msec
+// to the throw (ammo used, event 0xc6, PM_CheckWeaponEmptied), the fire time kept with the button held); then the
+// state machine: button flag, ADS transition, weapon change, reload, melee, rechamber, full spread while moving on a
+// ladder or prone or in states 0xa and 0xb, and the first of reload end, weapon timers, change end, grenade throw,
+// three state pieces (0x002b4b30, 0x002b4ab0, 0x002b4a30), fire release, the check 0x002d5ba0 (not with
+// 0x0095bf9c) and the fire itself
+void PM_Weapon() {
+    const uint32_t pm = Pm();
+    uint32_t ps = at<uint32_t>(pm, 0);
+    if (at<uint32_t>(ps, 0x2C) & 0x800) return;
+    const bool no_fire = title_global<uint32_t>(0x0095BF9C) != 0;
+    if (at<int32_t>(ps, 0x24) >= 4) {
+        at<uint32_t>(ps, 0x80) = 0;
+        return;
+    }
+    const uint32_t view = at<uint32_t>(ps, 0xC0);
+    if (view & 0x6000) return;
+    if (view & 0x106000) {
+        PM_UpdateAimDownSightFrac();
+        if (at<uint32_t>(at<uint32_t>(pm, 0), 0x84) != 0) CallReg(&X86Context::ecx, 0, kStartLegsAnim, {});
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = 0;
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x38) = 0;
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x84) = 0;
+        if (at<uint8_t>(pm, 0x0A) == 0) return;
+        const uint32_t p = at<uint32_t>(pm, 0);
+        const uint32_t anim = IdleLegsAnim(p);
+        if ((at<uint32_t>(p, 0x4EC) & 0xFFFFFDFFu) == anim) return;
+        CallReg(&X86Context::ecx, anim, kStartLegsAnim, {});
+        return;
+    }
+    PM_UpdateAimDownSightFrac();
+    {
+        const uint32_t bar = at<uint32_t>(title_global<uint32_t>(0x0095F8F0), 0x34);
+        if (bar) {
+            at<float>(bar, 0x24) = g(0x0083EB34);
+            at<float>(bar, 0x28) = g(0x0083EB34);
+        }
+    }
+    uint32_t def = title_global<uint32_t>(kWeaponDef);
+    if (at<uint32_t>(def, 0x94) == 1) {
+        const int32_t shift = title_global<int32_t>(0x008FEF44);
+        ps = at<uint32_t>(pm, 0);
+        if (at<uint32_t>(def, 0x6E4) && at<int32_t>(ps, 0x3C) >= at<int32_t>(def, 0x618)) {
+            at<uint32_t>(ps, 0x3C) = at<uint32_t>(ps, 0x3C) - 10;
+            CookBar(at<uint32_t>(pm, 0), title_global<uint32_t>(kWeaponDef), shift);
+            AddEvent(at<uint32_t>(pm, 0), 0xB7);
+            def = title_global<uint32_t>(kWeaponDef);
+        }
+        ps = at<uint32_t>(pm, 0);
+        const int32_t left = at<int32_t>(ps, 0x3C);
+        if (left > 0) {
+            if (at<uint32_t>(def, 0x6E4) && left < at<int32_t>(def, 0x618)) {
+                at<uint32_t>(ps, 0x3C) = uint32_t(left) - title_global<uint32_t>(kPmlMsec);
+                CookBar(at<uint32_t>(pm, 0), title_global<uint32_t>(kWeaponDef), shift);
+                def = title_global<uint32_t>(kWeaponDef);
+            }
+            ps = at<uint32_t>(pm, 0);
+            if (at<int32_t>(ps, 0x3C) <= 0) {
+                CallReg(&X86Context::ecx, at<uint32_t>(ps, 0x80), 0x002BC630, {1});
+                AddEvent(at<uint32_t>(pm, 0), 0xC6);
+                at<uint32_t>(at<uint32_t>(pm, 0), 0x38) = 0;
+                at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = 0x640;
+                PM_CheckWeaponEmptied();
+                return;
+            }
+            if ((at<uint8_t>(pm, 0x08) & 1) && at<uint32_t>(def, 0x9C) != 4) {
+                const uint32_t msec = title_global<uint32_t>(kPmlMsec);
+                if (Wrap(at<uint32_t>(ps, 0x38) - msec) <= 0) at<uint32_t>(ps, 0x38) = msec + 1;
+            }
+        }
+    }
+    const uint32_t held = Call(0x002C24D0, {});
+    Call(0x002C25E0, {});
+    Call(0x002C2380, {});
+    Call(0x002F0530, {});
+    Call(0x002DB680, {held});
+    if (Call(0x002C28F0, {held})) return;
+    const uint32_t now = Pm();
+    ps = at<uint32_t>(now, 0);
+    const uint32_t flags = at<uint32_t>(ps, 0x2C);
+    const bool moving = at<uint8_t>(now, 0x18) != 0 || at<uint8_t>(now, 0x19) != 0;
+    const uint32_t state = at<uint32_t>(ps, 0x84);
+    if (((flags & 1) && moving) || ((flags & 0x10000) && moving) || state == 0x0A || state == 0x0B)
+        at<uint32_t>(ps, 0x4F0) = title_global<uint32_t>(0x0083EB8C);
+    if (held == 0 && (at<uint32_t>(ps, 0x34) != 0 || at<uint32_t>(ps, 0x38) != 0)) return;
+    if (Call(0x002EE6A0, {held})) return;
+    if (Call(0x002C20E0, {})) return;
+    if (Call(0x002BBE40, {})) return;
+    if (Call(0x002F0AE0, {})) return;
+    if (Call(0x002B4B30, {})) return;
+    if (Call(0x002B4AB0, {})) return;
+    if (Call(0x002B4A30, {})) return;
+    if (at<uint32_t>(at<uint32_t>(Pm(), 0), 0x80) == 0) return;
+    if (Call(0x002F0EF0, {held})) return;
+    if (no_fire) return;
+    if (Call(0x002D5BA0, {})) return;
+    Call(0x002F0D40, {held});
+}
+// a bounce off the plane (Q3 PM_ClipVelocity's backoff): the dot product scaled by 0x0083f1bc when below 0, else
+// by 0x0083f1b8
+static float OverClip(float dot) {
+    if (0.0f > dot) return dot * g(0x0083F1BC);
+    return dot * g(0x0083F1B8);
+}
+
+// the player slid along what it hits in this frame's move (Q3 PM_SlideMove): with gravity the end velocity falls by
+// ps +0x48 times pml.frametime (0x0095ffa4) and the velocity by half that, clipped to pml.groundPlane's normal
+// (0x0095ffd0); up to 4 traces (0x002ea190) from the origin by velocity times the time left, each touch reported
+// (0x002bcda0), each plane hit (up to 8, the first the ground's and the velocity's direction) clipped against in
+// turn, a crease of two planes followed along their cross product and a third plane stopping the player; the end
+// velocity kept with gravity, the first velocity with a move timer (ps +0x30); nonzero when it hit something
+uint32_t PM_SlideMove(uint32_t gravity) {
+    // the game's own frame (aligned to 16, 0x164 bytes and three registers): the trace, its end and the planes at
+    // their places in it and the calls made at its depth, since the traces keep pointers into the frames
+    struct Frame {
+        uint32_t entry = t_ctx->esp;
+        ~Frame() { t_ctx->esp = entry; }
+    } frame;
+    const uint32_t base = ((frame.entry - 4) & ~15u) - 0x170;
+    t_ctx->esp = base;
+    const uint32_t trace = base + 0x90, end = base + 0xD0, planes = base + 0xF0;
+    uint32_t pm = Pm();
+    at<uint32_t>(trace, 0x30) = 0;
+    at<uint32_t>(trace, 0x34) = 0;
+    uint32_t ps = at<uint32_t>(pm, 0);
+    float primal[3] = {at<float>(ps, 0x10), at<float>(ps, 0x14), at<float>(ps, 0x18)};
+    float endv[3] = {0.0f, 0.0f, 0.0f};
+    if (gravity) {
+        const float fall = float(int32_t(at<uint32_t>(ps, 0x48))) * title_global<float>(0x0095FFA4);
+        endv[0] = at<float>(ps, 0x10);
+        endv[1] = at<float>(ps, 0x14);
+        endv[2] = at<float>(ps, 0x18) - fall;
+        const float sum = at<float>(ps, 0x18) + endv[2];
+        at<float>(ps, 0x18) = sum * g(0x0083EB24);
+        primal[2] = endv[2];
+        if (title_global<uint32_t>(0x0095FFB0)) {
+            ps = at<uint32_t>(pm, 0);
+            const float nx = title_global<float>(0x0095FFD0);
+            const float ny = title_global<float>(0x0095FFD4);
+            const float nz = title_global<float>(0x0095FFD8);
+            const float yy = at<float>(ps, 0x14) * ny;
+            const float xx = at<float>(ps, 0x10) * nx;
+            const float xy = xx + yy;
+            const float zz = at<float>(ps, 0x18) * nz;
+            const float back = OverClip(xy + zz);
+            const float bx = back * nx;
+            at<float>(ps, 0x10) = at<float>(ps, 0x10) - bx;
+            const float by = back * ny;
+            at<float>(ps, 0x14) = at<float>(ps, 0x14) - by;
+            const float bz = back * nz;
+            at<float>(ps, 0x18) = at<float>(ps, 0x18) - bz;
+        }
+    }
+    float time_left = title_global<float>(0x0095FFA4);
+    int32_t numplanes = 0;
+    if (title_global<uint32_t>(0x0095FFB0)) {
+        at<float>(planes, 0) = title_global<float>(0x0095FFD0);
+        at<float>(planes, 4) = title_global<float>(0x0095FFD4);
+        at<float>(planes, 8) = title_global<float>(0x0095FFD8);
+        numplanes = 1;
+    }
+    CallRegs(0x002A3240, {{&X86Context::eax, at<uint32_t>(pm, 0) + 0x10}, {&X86Context::esi, planes + uint32_t(numplanes) * 16}},
+             {});
+    x87_pop(*t_ctx);
+    numplanes++;
+    auto plane = [&](int32_t i, uint32_t off) -> float& { return at<float>(planes + uint32_t(i) * 16, off); };
+    uint32_t bump = 0;
+    for (; bump < 4; bump++) {
+        for (uint32_t k = 0; k < 3; k++) {
+            ps = at<uint32_t>(pm, 0);
+            const float move = at<float>(ps, 0x10 + k * 4) * time_left;
+            at<float>(end, k * 4) = move + at<float>(ps, k * 4);
+        }
+        ps = at<uint32_t>(pm, 0);
+        Call(0x002EA190, {trace, ps, pm + 0x100, pm + 0x110, end, at<uint32_t>(ps, 0x7C), at<uint32_t>(pm, 0x5C)});
+        if (at<uint8_t>(trace, 0x3C)) {
+            at<float>(at<uint32_t>(Pm(), 0), 0x18) = 0.0f;
+            return 1;
+        }
+        pm = Pm();
+        if (at<float>(trace, 0x20) > 0.0f) {
+            for (uint32_t k = 0; k < 3; k++) at<float>(at<uint32_t>(pm, 0), k * 4) = at<float>(trace, k * 4);
+        }
+        if (at<float>(trace, 0x20) == g(0x0083EB20)) break;
+        Call(0x002BCDA0, {at<uint32_t>(trace, 0x30)});
+        const float lost = at<float>(trace, 0x20) * time_left;
+        time_left = time_left - lost;
+        if (numplanes >= 8) {
+            ps = at<uint32_t>(pm, 0);
+            at<float>(ps, 0x18) = 0.0f;
+            at<float>(at<uint32_t>(pm, 0), 0x14) = 0.0f;
+            at<float>(at<uint32_t>(pm, 0), 0x10) = 0.0f;
+            return 1;
+        }
+        const float nx = at<float>(trace, 0x10), ny = at<float>(trace, 0x14), nz = at<float>(trace, 0x18);
+        // the same plane hit again: nudged out along its normal
+        bool same = false;
+        for (int32_t i = 0; i < numplanes; i++) {
+            const float a = plane(i, 4) * ny;
+            const float b = plane(i, 0) * nx;
+            const float ab = b + a;
+            const float c = nz * plane(i, 8);
+            const float d = ab + c;
+            if (d > g(0x0083EE20)) {
+                same = true;
+                break;
+            }
+        }
+        if (same) {
+            ps = at<uint32_t>(pm, 0);
+            at<float>(ps, 0x10) = nx + at<float>(ps, 0x10);
+            ps = at<uint32_t>(pm, 0);
+            at<float>(ps, 0x14) = at<float>(ps, 0x14) + ny;
+            ps = at<uint32_t>(pm, 0);
+            at<float>(ps, 0x18) = at<float>(ps, 0x18) + nz;
+            continue;
+        }
+        plane(numplanes, 0) = nx;
+        plane(numplanes, 4) = ny;
+        plane(numplanes, 8) = nz;
+        numplanes++;
+        ps = at<uint32_t>(pm, 0);
+        for (int32_t i = 0; i < numplanes; i++) {
+            const double zz = X87(double(plane(i, 8)) * double(at<float>(ps, 0x18)));
+            const double xx = X87(double(plane(i, 0)) * double(at<float>(ps, 0x10)));
+            const double zx = X87(zz + xx);
+            const double yy = X87(double(plane(i, 4)) * double(at<float>(ps, 0x14)));
+            const double into = X87(zx + yy);
+            if (!(into < title_global<double>(0x0083F1B0) || into != into)) continue;
+            const float hit = 0.0f - float(into);
+            if (hit > title_global<float>(0x00960000)) title_global<float>(0x00960000) = hit;
+            ps = at<uint32_t>(pm, 0);
+            const float px = plane(i, 0), py = plane(i, 4), pz = plane(i, 8);
+            // the velocity and the end velocity clipped to plane i
+            const float vz = at<float>(ps, 0x18) * pz;
+            const float vx = at<float>(ps, 0x10) * px;
+            const float vzx = vz + vx;
+            const float vy = at<float>(ps, 0x14) * py;
+            float back = OverClip(vzx + vy);
+            const float bx = px * back;
+            const float by = back * py;
+            const float bz = pz * back;
+            float cx = at<float>(ps, 0x10) - bx;
+            float cy = at<float>(ps, 0x14) - by;
+            float cz = at<float>(ps, 0x18) - bz;
+            const float ex0 = endv[0] * px;
+            const float ey0 = endv[1] * py;
+            const float exy = ex0 + ey0;
+            const float ez0 = endv[2] * pz;
+            back = OverClip(exy + ez0);
+            const float ebx = back * px;
+            float ex = endv[0] - ebx;
+            const float eby = back * py;
+            const float ebz = back * pz;
+            float ey = endv[1] - eby;
+            float ez = endv[2] - ebz;
+            for (int32_t j = 0; j < numplanes; j++) {
+                if (j == i) continue;
+                const double dx = X87(double(cx) * double(plane(j, 0)));
+                const double dy = X87(double(cy) * double(plane(j, 4)));
+                const double dxy = X87(dx + dy);
+                const double dz = X87(double(cz) * double(plane(j, 8)));
+                const double d = X87(dxy + dz);
+                if (!(d < title_global<double>(0x0083F1B0) || d != d)) continue;
+                const float qx = plane(j, 0), qy = plane(j, 4), qz = plane(j, 8);
+                // clipped again to plane j
+                const float tx = cx * qx;
+                const float ty = cy * qy;
+                const float txy = tx + ty;
+                const float tz = cz * qz;
+                back = OverClip(txy + tz);
+                const float cbx = back * qx;
+                cx = cx - cbx;
+                const float cby = qy * back;
+                cy = cy - cby;
+                const float cbz = qz * back;
+                cz = cz - cbz;
+                const float sx = ex * qx;
+                const float sy = ey * qy;
+                const float sxy = sx + sy;
+                const float sz = ez * qz;
+                back = OverClip(sxy + sz);
+                const float sbx = back * qx;
+                ex = ex - sbx;
+                const float sbz = back * qz;
+                const float sby = back * qy;
+                ez = ez - sbz;
+                ey = ey - sby;
+                // still into plane i: along the crease of the two planes
+                const float uy = cy * py;
+                const float uz = cz * pz;
+                const float uyz = uy + uz;
+                const float ux = cx * px;
+                const float u = uyz + ux;
+                if (u >= 0.0f) continue;
+                const float l1a = py * qz, l1b = pz * qy;
+                const float l2a = pz * qx, l2b = px * qz;
+                const float l0a = px * qy, l0b = py * qx;
+                float dirx = l1a - l1b;
+                float diry = l2a - l2b;
+                float dirz = l0a - l0b;
+                const float xx2 = dirx * dirx, yy2 = diry * diry, zz2 = dirz * dirz;
+                const float xy2 = xx2 + yy2;
+                const float sq = xy2 + zz2;
+                float len = sq;
+                if (!(sq == g(0x0082E680) || sq != sq)) {
+                    // the game's sqrt by rsqrtss and one Newton step; the recompiled rsqrtss is exact, and so is this one
+                    const float r = 1.0f / std::sqrt(sq);
+                    const float a = sq * r;
+                    const float b = a * r;
+                    float c = g(0x0082E660) - b;
+                    c = c * a;
+                    len = c * g(0x0082E670);
+                }
+                if (!(len == 0.0f)) {
+                    dirx = dirx / len;
+                    diry = diry / len;
+                    dirz = dirz / len;
+                }
+                ps = at<uint32_t>(pm, 0);
+                const float wy = at<float>(ps, 0x14) * diry;
+                const float wz = at<float>(ps, 0x18) * dirz;
+                const float wyz = wy + wz;
+                const float wx = dirx * at<float>(ps, 0x10);
+                const float w = wyz + wx;
+                cx = dirx * w;
+                cy = diry * w;
+                cz = dirz * w;
+                const float fy = diry * endv[1];
+                const float fz = dirz * endv[2];
+                const float fyz = fy + fz;
+                const float fx = dirx * endv[0];
+                const float f = fyz + fx;
+                ex = dirx * f;
+                ey = diry * f;
+                ez = dirz * f;
+                // a third plane: stopped
+                for (int32_t k = 0; k < numplanes; k++) {
+                    if (k == i || k == j) continue;
+                    const float kx = plane(k, 0) * cx;
+                    const float ky = plane(k, 4) * cy;
+                    const float kxy = kx + ky;
+                    const float kz = cz * plane(k, 8);
+                    const float kd = kxy + kz;
+                    if (!(kd >= g(0x0083EBF8))) {
+                        ps = at<uint32_t>(pm, 0);
+                        at<float>(ps, 0x18) = 0.0f;
+                        at<float>(at<uint32_t>(pm, 0), 0x14) = 0.0f;
+                        at<float>(at<uint32_t>(pm, 0), 0x10) = 0.0f;
+                        return 1;
+                    }
+                }
+            }
+            at<float>(at<uint32_t>(pm, 0), 0x10) = cx;
+            at<float>(at<uint32_t>(pm, 0), 0x14) = cy;
+            at<float>(at<uint32_t>(pm, 0), 0x18) = cz;
+            endv[0] = ex;
+            endv[1] = ey;
+            endv[2] = ez;
+            break;
+        }
+    }
+    if (gravity) {
+        for (uint32_t k = 0; k < 3; k++) at<float>(at<uint32_t>(pm, 0), 0x10 + k * 4) = endv[k];
+    }
+    ps = at<uint32_t>(pm, 0);
+    if (at<uint32_t>(ps, 0x30)) {
+        for (uint32_t k = 0; k < 3; k++) at<float>(at<uint32_t>(pm, 0), 0x10 + k * 4) = primal[k];
+    }
+    return bump != 0;
+}
+
+// a velocity clipped to a trace's plane (+0x10) with PM_ClipVelocity's overclip, the dot product summed x, y, z
+static void StepClipXYZ(uint32_t ps, uint32_t trace) {
+    const float nx = at<float>(trace, 0x10), ny = at<float>(trace, 0x14), nz = at<float>(trace, 0x18);
+    const float yy = ny * at<float>(ps, 0x14);
+    const float xx = nx * at<float>(ps, 0x10);
+    const float xy = xx + yy;
+    const float zz = nz * at<float>(ps, 0x18);
+    const float back = OverClip(xy + zz);
+    const float bx = nx * back;
+    at<float>(ps, 0x10) = at<float>(ps, 0x10) - bx;
+    const float by = ny * back;
+    at<float>(ps, 0x14) = at<float>(ps, 0x14) - by;
+    const float bz = nz * back;
+    at<float>(ps, 0x18) = at<float>(ps, 0x18) - bz;
+}
+
+// the same, the dot product summed y, z, x
+static void StepClipYZX(uint32_t ps, uint32_t trace) {
+    const float nx = at<float>(trace, 0x10), ny = at<float>(trace, 0x14), nz = at<float>(trace, 0x18);
+    const float yy = ny * at<float>(ps, 0x14);
+    const float zz = nz * at<float>(ps, 0x18);
+    const float yz = yy + zz;
+    const float xx = at<float>(ps, 0x10) * nx;
+    const float back = OverClip(yz + xx);
+    const float bx = nx * back;
+    at<float>(ps, 0x10) = at<float>(ps, 0x10) - bx;
+    const float by = ny * back;
+    at<float>(ps, 0x14) = at<float>(ps, 0x14) - by;
+    const float bz = nz * back;
+    at<float>(ps, 0x18) = at<float>(ps, 0x18) - bz;
+}
+
+// the move with steps (Q3 PM_StepSlideMove): PM_SlideMove; when it hit something on the ground, or mantling
+// (flag 0x2000, up to ps +0x74 plus 0x0083f05c), the move is tried again from a step up (0x0083eb00, 0x0083eb98
+// with flag 1) and stepped back down (and 0x0083eef8 more on the ground), kept when it went further (by
+// 0x0083eb88) than the plain one or the mantle is not done; a step onto an entity with +0x23c set is undone; a
+// mantle's rise is limited to its height (the speed of a jump to it); a step of more than half a unit, unless
+// prone or blocked (0x002e2a30), is the event 0x91 with its height clamped to -16..24, slows the velocity and with
+// more than 3 units on the ground and a footstep sound advances the bob cycle (ps +0x28) with its footstep event
+void PM_StepSlideMove(uint32_t gravity) {
+    // the game's own frame (aligned to 16, 0xb4 bytes and three registers): the trace, the points and velocities
+    // at their places in it and the calls made at its depth, since the traces keep pointers into the frames
+    struct Frame {
+        uint32_t entry = t_ctx->esp;
+        ~Frame() { t_ctx->esp = entry; }
+    } frame;
+    const uint32_t base = ((frame.entry - 4) & ~15u) - 0xC0;
+    t_ctx->esp = base;
+    const uint32_t start_o = base + 0x20, down_o = base + 0x30, down_v = base + 0x40, down = base + 0x50;
+    const uint32_t start_v = base + 0x60, trace = base + 0x70, up = base + 0xB0;
+    uint32_t pm = Pm();
+    uint32_t ps = at<uint32_t>(pm, 0);
+    at<uint32_t>(trace, 0x30) = 0;
+    at<uint32_t>(trace, 0x34) = 0;
+    float delta = 0.0f;
+    bool ground;
+    const uint32_t flags0 = at<uint32_t>(ps, 0x2C);
+    if (flags0 & 0x10) {
+        at<uint32_t>(ps, 0x2C) = flags0 & 0xFFFFDFFFu;
+        ground = false;
+        at<float>(at<uint32_t>(pm, 0), 0x74) = 0.0f;
+    } else if (title_global<uint32_t>(0x0095FFB0)) {
+        ground = true;
+    } else {
+        ground = false;
+        if ((flags0 & 0x2000) && at<uint32_t>(ps, 0x30)) {
+            at<uint32_t>(ps, 0x2C) = at<uint32_t>(ps, 0x2C) & 0xFFFFDFFFu;
+            at<float>(at<uint32_t>(pm, 0), 0x74) = 0.0f;
+        }
+    }
+    ps = at<uint32_t>(pm, 0);
+    for (int i = 0; i < 3; i++) at<float>(start_o, i * 4) = at<float>(ps, i * 4);
+    for (int i = 0; i < 3; i++) at<float>(start_v, i * 4) = at<float>(ps, 0x10 + i * 4);
+    const uint32_t hit = Call(0x002EAC90, {gravity});
+    pm = Pm();
+    ps = at<uint32_t>(pm, 0);
+    const uint32_t flags = at<uint32_t>(ps, 0x2C);
+    float step_size = (flags & 1) ? g(0x0083EB98) : g(0x0083EB00);
+    bool mantle = false;
+    const float start_z = at<float>(start_o, 8);
+    if (!at<uint32_t>(ps, 0x60)) {
+        if ((flags & 0x2000) && at<uint32_t>(ps, 0x30)) {
+            at<uint32_t>(ps, 0x2C) = at<uint32_t>(ps, 0x2C) & 0xFFFFDFFFu;
+            at<float>(at<uint32_t>(pm, 0), 0x74) = 0.0f;
+        }
+        bool up_ok = false;
+        if (hit) {
+            ps = at<uint32_t>(pm, 0);
+            if (at<uint32_t>(ps, 0x2C) & 0x2000) {
+                const float top = at<float>(ps, 0x74) + g(0x0083F05C);
+                if (top > start_z) {
+                    const float full = start_z + g(0x0083EB00);
+                    step_size = g(0x0083EB00);
+                    if (full > top) {
+                        step_size = top - start_z;
+                        if (g(0x0083EB20) > step_size) return;
+                    }
+                    mantle = true;
+                    up_ok = true;
+                }
+            }
+        }
+        if (!up_ok) {
+            ps = at<uint32_t>(pm, 0);
+            if (!(at<uint8_t>(ps, 0x2C) & 0x10)) return;
+            if (!(at<float>(ps, 0x18) > g(0x0083EAFC))) return;
+        }
+    }
+    ps = at<uint32_t>(pm, 0);
+    at<float>(down_o, 8) = at<float>(ps, 8);
+    for (int i = 0; i < 3; i++) at<float>(down_v, i * 4) = at<float>(ps, 0x10 + i * 4);
+    at<float>(down_o, 0) = at<float>(ps, 0);
+    at<float>(down_o, 4) = at<float>(ps, 4);
+    const float dx = at<float>(ps, 0) - at<float>(start_o, 0);
+    const float dy = at<float>(ps, 4) - at<float>(start_o, 4);
+    if (hit) {
+        const float raised = start_z + step_size;
+        at<float>(up, 0) = at<float>(start_o, 0);
+        at<float>(up, 4) = at<float>(start_o, 4);
+        at<float>(up, 8) = raised + g(0x0083EB20);
+        Call(0x002EA190, {trace, start_o, pm + 0x100, pm + 0x110, up, at<uint32_t>(ps, 0x7C), at<uint32_t>(pm, 0x5C)});
+        const float one = g(0x0083EB20);
+        const float room = step_size + one;
+        const float went = room * at<float>(trace, 0x20);
+        delta = went - one;
+        if (one > delta) {
+            delta = 0.0f;
+        } else {
+            pm = Pm();
+            at<float>(at<uint32_t>(pm, 0), 0) = at<float>(up, 0);
+            at<float>(at<uint32_t>(pm, 0), 4) = at<float>(up, 4);
+            const float z = at<float>(start_o, 8) + delta;
+            at<float>(at<uint32_t>(pm, 0), 8) = z;
+            for (int i = 0; i < 3; i++) at<float>(at<uint32_t>(pm, 0), 0x10 + i * 4) = at<float>(start_v, i * 4);
+            Call(0x002EAC90, {gravity});
+        }
+        pm = Pm();
+    }
+    if (ground || !(delta == 0.0f)) {
+        at<float>(down, 0) = at<float>(at<uint32_t>(pm, 0), 0);
+        at<float>(down, 4) = at<float>(at<uint32_t>(pm, 0), 4);
+        float z = at<float>(at<uint32_t>(pm, 0), 8) - delta;
+        if (ground) z = z - g(0x0083EEF8);
+        at<float>(down, 8) = z;
+        ps = at<uint32_t>(pm, 0);
+        Call(0x002EA190, {trace, ps, pm + 0x100, pm + 0x110, down, at<uint32_t>(ps, 0x7C), at<uint32_t>(pm, 0x5C)});
+        const uint32_t num = at<uint32_t>(trace, 0x30);
+        if (num) {
+            const uint32_t index = num & 0xFFF;
+            uint32_t ent = 0;
+            if (int32_t(index) < 0x540 && (num >> 12) == title_global<uint32_t>(0x0097A96C + index * 8))
+                ent = title_global<uint32_t>(0x0097A968 + index * 8);
+            if (at<uint32_t>(ent, 0x23C)) {
+                pm = Pm();
+                for (int i = 0; i < 3; i++) at<float>(at<uint32_t>(pm, 0), i * 4) = at<float>(down_o, i * 4);
+                for (int i = 0; i < 3; i++) at<float>(at<uint32_t>(pm, 0), 0x10 + i * 4) = at<float>(down_v, i * 4);
+                return;
+            }
+        }
+        pm = Pm();
+        if (g(0x0083EB20) > at<float>(trace, 0x20)) {
+            for (int i = 0; i < 3; i++) at<float>(at<uint32_t>(pm, 0), i * 4) = at<float>(trace, i * 4);
+            StepClipXYZ(at<uint32_t>(pm, 0), trace);
+        } else if (!(delta == 0.0f)) {
+            ps = at<uint32_t>(pm, 0);
+            at<float>(ps, 8) = at<float>(ps, 8) - delta;
+        }
+    }
+    ps = at<uint32_t>(pm, 0);
+    // the stepped move against the plain one, along the velocity
+    const float ox = at<float>(ps, 0) - at<float>(start_o, 0);
+    const float oy = at<float>(ps, 4) - at<float>(start_o, 4);
+    const float sx = ox * at<float>(ps, 0x10);
+    const float sy = at<float>(ps, 0x14) * oy;
+    const float stepped = sy + sx;
+    const float py = at<float>(ps, 0x14) * dy;
+    const float px = dx * at<float>(ps, 0x10);
+    const float pxy = py + px;
+    const float plain = pxy + g(0x0083EB88);
+    bool use_down = plain >= stepped;
+    if (!use_down) {
+        if (!mantle) goto event;
+        const float top = at<float>(ps, 0x74) + g(0x0083F05C);
+        use_down = at<float>(ps, 8) >= top;
+    }
+    if (use_down) {
+        for (int i = 0; i < 3; i++) at<float>(at<uint32_t>(pm, 0), i * 4) = at<float>(down_o, i * 4);
+        for (int i = 0; i < 3; i++) at<float>(at<uint32_t>(pm, 0), 0x10 + i * 4) = at<float>(down_v, i * 4);
+        if (ground) {
+            at<float>(down, 0) = at<float>(at<uint32_t>(pm, 0), 0);
+            at<float>(down, 4) = at<float>(at<uint32_t>(pm, 0), 4);
+            at<float>(down, 8) = at<float>(at<uint32_t>(pm, 0), 8) - g(0x0083EEF8);
+            ps = at<uint32_t>(pm, 0);
+            Call(0x002EA190, {trace, ps, pm + 0x100, pm + 0x110, down, at<uint32_t>(ps, 0x7C), at<uint32_t>(pm, 0x5C)});
+            pm = Pm();
+            if (g(0x0083EB20) > at<float>(trace, 0x20)) {
+                for (int i = 0; i < 3; i++) at<float>(at<uint32_t>(pm, 0), i * 4) = at<float>(trace, i * 4);
+                StepClipYZX(at<uint32_t>(pm, 0), trace);
+            }
+        }
+    }
+    if (mantle) {
+        ps = at<uint32_t>(pm, 0);
+        const float rise = at<float>(ps, 8) - at<float>(down_o, 8);
+        if (rise > 0.0f) {
+            const float above = at<float>(ps, 0x74) + g(0x0083F05C);
+            const float left = above - at<float>(ps, 8);
+            if (g(0x0083EBF8) > left) {
+                at<float>(ps, 0x18) = 0.0f;
+            } else {
+                const double grav = double(int32_t(at<uint32_t>(ps, 0x48)));
+                const double twice = X87(double(left) + double(left));
+                const double product = X87(grav * twice);
+                const double speed = X87(std::sqrt(product));
+                if (double(at<float>(ps, 0x18)) > speed) at<float>(ps, 0x18) = float(speed);
+            }
+        }
+    }
+event:
+    if (!ground) return;
+    pm = Pm();
+    ps = at<uint32_t>(pm, 0);
+    if (at<int32_t>(ps, 0x24) >= 4) return;
+    if (!CallRegs(0x002E2A30, {{&X86Context::eax, start_o}, {&X86Context::esi, start_v}}, {})) return;
+    pm = Pm();
+    ps = at<uint32_t>(pm, 0);
+    const double rose = X87(double(at<float>(ps, 8)) - double(at<float>(down_o, 8)));
+    const float rose_f = float(rose);
+    const double size = std::fabs(rose);
+    if (!(size > double(g(0x0083EB24)))) return;
+    const float rounded = rose_f + g(0x0083EB24);
+    int32_t height = sse_cvtt(rounded);
+    if (height == 0) return;
+    if (height < -16) height = -16;
+    else if (height > 24) height = 24;
+    const uint32_t slot = at<uint32_t>(ps, 0xC4) & 3;
+    at<uint32_t>(ps, 0xC8 + slot * 4) = 0x91;
+    at<uint32_t>(ps, 0xD8 + (at<uint32_t>(ps, 0xC4) & 3) * 4) = uint32_t(height + 0x80) & 0xFF;
+    at<uint32_t>(ps, 0xC4) = at<uint32_t>(ps, 0xC4) + 1;
+    ps = at<uint32_t>(pm, 0);
+    const float climbed = at<float>(ps, 8) - at<float>(start_o, 8);
+    const float climb = std::bit_cast<float>(std::bit_cast<uint32_t>(climbed) & 0x7FFFFFFFu);
+    const float part = climb / step_size;
+    float scale = g(0x0083EB20) - part;
+    scale = scale * g(0x0083EBC0);
+    scale = scale + g(0x0083F200);
+    at<float>(ps, 0x10) = scale * at<float>(ps, 0x10);
+    ps = at<uint32_t>(pm, 0);
+    at<float>(ps, 0x14) = at<float>(ps, 0x14) * scale;
+    ps = at<uint32_t>(pm, 0);
+    at<float>(ps, 0x18) = at<float>(ps, 0x18) * scale;
+    const int32_t steps = height < 0 ? -height : height;
+    if (steps <= 3) return;
+    ps = at<uint32_t>(pm, 0);
+    if (!at<uint32_t>(ps, 0x60)) return;
+    if (!Call(0x002B5EA0, {})) return;
+    int32_t half = steps / 2;
+    if (half > 4) half = 4;
+    const int32_t old = at<int32_t>(ps, 0x28);
+    float bob = float(half) * g(0x0083F1FC);
+    bob = bob + g(0x0083F1F8);
+    bob = bob + float(old);
+    at<uint32_t>(ps, 0x28) = uint32_t(sse_cvtt(bob)) & 0xFF;
+    CallRegs(0x002EBC80, {{&X86Context::eax, uint32_t(old)}, {&X86Context::edx, 1}},
+             {at<uint32_t>(at<uint32_t>(Pm(), 0), 0x28)});
+}
+
 }  // namespace decomp
 
 // the player state in ecx, the height in eax, fast on the stack
@@ -2397,6 +3981,70 @@ DECOMP_FUNC(002E27D0) {
 // the weapon in eax, the player state in ecx; 1 when it was owned
 DECOMP_FUNC(002B5530) {
     ctx.eax = decomp::BG_RemoveWeaponFromSlot(ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002F0530) {
+    decomp::PM_CheckWeaponReload();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the command in eax, the player state in edi, the trace function on the stack
+DECOMP_FUNC(002DC3B0) {
+    decomp::PM_UpdateLean(ctx.eax, ctx.edi, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the point in esi, the lean in xmm1; the yaw, the roll and the distance on the stack
+DECOMP_FUNC(002D9CC0) {
+    decomp::PM_LeanOffset(ctx.esi, ctx.xmm[1].f[0], decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002BC990) {
+    decomp::PM_CrashLand();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002EBEF0) {
+    decomp::PM_GroundTrace();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002ED650) {
+    decomp::PM_AirMove();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002ECC80) {
+    decomp::PM_Footsteps();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002C84E0) {
+    decomp::PM_NoclipMove();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002C8110) {
+    decomp::PM_FlyMove();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002F1220) {
+    decomp::PM_Weapon();
+    decomp::ReturnCdecl(ctx);
+}
+
+// gravity on the stack
+DECOMP_FUNC(002EAC90) {
+    ctx.eax = decomp::PM_SlideMove(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// gravity on the stack
+DECOMP_FUNC(002EC330) {
+    decomp::PM_StepSlideMove(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
