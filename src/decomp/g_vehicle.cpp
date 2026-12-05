@@ -539,6 +539,85 @@ uint32_t Turret_TrackUserView(uint32_t turret, uint32_t user) {
                                  {&X86Context::edi, turret}}, {});
 }
 
+// Vehicle_ApproachProportional: the value in xmm0 moved toward the goal in xmm3 by the difference times the
+// frame time (stack 1, ms, times 0.001) times the rate (stack 0); xmm0 left alone when the difference is within
+// 0.001 or the step is the longer. The step is left in the frame time's slot, the difference in ecx (the game's
+// pop of its scratch slot), xmm1 and xmm2 as the game leaves them
+void Vehicle_ApproachProportional(X86Context& c) {
+    const uint32_t sp = c.esp;
+    X86Xmm x1 = c.xmm[1];
+    x1.f[0] = float(Wrap(at<uint32_t>(sp, 8)));
+    x1.f[0] = x1.f[0] * g(0x0083EB4C);
+    X86Xmm x2 = c.xmm[0];
+    x2.f[0] = x2.f[0] - c.xmm[3].f[0];
+    const float diff = x2.f[0];
+    at<float>(sp - 4, 0) = diff;
+    x1.f[0] = x1.f[0] * diff;
+    x1.f[0] = x1.f[0] * at<float>(sp, 4);
+    at<float>(sp, 8) = x1.f[0];
+    c.xmm[1] = x1;
+    c.xmm[2] = x2;
+    c.ecx = Bits(diff);
+    const double away = std::fabs(double(diff));
+    if (!(away > double(g(0x0083EB88)))) return;
+    if (std::fabs(double(x1.f[0])) > away) return;
+    c.xmm[0] = x1;
+    c.xmm[0].f[0] = x1.f[0] + c.xmm[3].f[0];
+}
+
+// Vehicle_ApproachAtRate: the value in xmm0 moved toward the goal in xmm3 by the rate (stack 0) times the frame
+// time (0x008ddaa0); xmm0 left alone when the difference is within 0.001 or the step is the longer. xmm1 and xmm2
+// as the game leaves them
+void Vehicle_ApproachAtRate(X86Context& c) {
+    const uint32_t sp = c.esp;
+    X86Xmm x2{};
+    X86Xmm x1 = c.xmm[0];
+    x1.f[0] = x1.f[0] - c.xmm[3].f[0];
+    const float diff = x1.f[0];
+    at<float>(sp - 4, 0) = diff;
+    if (diff > 0.0f) {
+        x2.f[0] = g(0x008DDAA0);
+        x2.f[0] = x2.f[0] * ArgF(c, 0);
+    } else {
+        x1 = X86Xmm{};
+        x1.f[0] = g(0x008DDAA0);
+        x1.f[0] = x1.f[0] * ArgF(c, 0);
+        x2.f[0] = x2.f[0] - x1.f[0];
+    }
+    at<float>(sp - 8, 0) = x2.f[0];
+    c.xmm[1] = x1;
+    c.xmm[2] = x2;
+    const double away = std::fabs(double(diff));
+    if (!(away > double(g(0x0083EB88)))) return;
+    if (std::fabs(double(x2.f[0])) > away) return;
+    c.xmm[0] = x2;
+    c.xmm[0].f[0] = x2.f[0] + c.xmm[3].f[0];
+}
+
+// Vehicle_GetBodyRock: with a rock amplitude (+0x1f0 of the vehicle record at +0x248) above 0, sin(phase +0x1f4
+// in degrees) times the amplitude squared, times the direction (+0x1e8, +0x1ec), added to x and z of the angles in
+// ecx (on the x87). eax is the record, xmm0 its amplitude
+void Vehicle_GetBodyRock(X86Context& c) {
+    const uint32_t rec = at<uint32_t>(c.eax, 0x248);
+    c.eax = rec;
+    const float amp = at<float>(rec, 0x1F0);
+    SetXmmScalar(0, Bits(amp));
+    if (!(amp > g(0x0083EAFC))) return;
+    double s = X87(double(at<float>(rec, 0x1F4)) * double(g(0x0083ED00)));
+    s = X87(s * double(g(0x0083ECFC)));
+    s = std::sin(s);
+    c.fsw &= ~0x400;
+    s = X87(s * double(at<float>(rec, 0x1F0)));
+    s = X87(s * double(at<float>(rec, 0x1F0)));
+    const uint32_t out = c.ecx;
+    double x = X87(s * double(at<float>(rec, 0x1E8)));
+    x = X87(x + double(at<float>(out, 0)));
+    at<float>(out, 0) = float(x);
+    double z = X87(s * double(at<float>(rec, 0x1EC)));
+    z = X87(z + double(at<float>(out, 8)));
+    at<float>(out, 8) = float(z);
+}
+
 }  // namespace decomp
 
 // the answer in eax
@@ -653,5 +732,23 @@ DECOMP_FUNC(00271B60) {
 // the turret in eax, the user on the stack
 DECOMP_FUNC(0026CE50) {
     ctx.eax = decomp::Turret_TrackUserView(ctx.eax, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the value in xmm0, the goal in xmm3; the rate and the frame time on the stack
+DECOMP_FUNC(00249F00) {
+    decomp::Vehicle_ApproachProportional(ctx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the value in xmm0, the goal in xmm3; the rate on the stack
+DECOMP_FUNC(00249F60) {
+    decomp::Vehicle_ApproachAtRate(ctx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax, the angles in ecx
+DECOMP_FUNC(00249EB0) {
+    decomp::Vehicle_GetBodyRock(ctx);
     decomp::ReturnCdecl(ctx);
 }
