@@ -4,6 +4,8 @@
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
 
+#include <optional>
+
 namespace decomp {
 namespace {
 
@@ -48,6 +50,38 @@ void ArgvToBuffer(uint32_t n) {
 // a config string's asset (a non-empty text) precached through the import at 0x9284f8 (text, 5)
 void PrecacheAsset(uint32_t text) {
     if (at<uint8_t>(text, 0) != 0) Call(title_global<uint32_t>(0x009284F8), {text, 5});
+}
+
+// CallRegs with the game's own return address on the stack instead of the host's marker
+uint32_t CallRegsFrom(uint32_t ret, uint32_t fn, std::initializer_list<RegArg> regs,
+                      std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[8] = {c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, ret);
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    const uint32_t result = c.eax;
+    c.eax = saved[0], c.ecx = saved[1], c.edx = saved[2], c.ebx = saved[3];
+    c.esi = saved[4], c.edi = saved[5], c.ebp = saved[6], c.esp = saved[7];
+    return result;
+}
+
+// a jump to another function in place of a return (the frame popped): it runs on the caller's return address
+uint32_t TailJump(uint32_t entry, uint32_t fn, std::initializer_list<RegArg> regs) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved = c.esp;
+    c.esp = entry + 4;
+    const uint32_t r = CallRegsFrom(title_global<uint32_t>(entry), fn, regs, {});
+    c.esp = saved;
+    return r;
 }
 
 }  // namespace
@@ -520,6 +554,111 @@ int32_t CG_vmMain(const X86Context& caller) {
     }
 }
 
+// a server command (its words in the command buffer): "cs" a config string changed, game and bold game messages,
+// "print", "snd_fade", "scr_fade", "cp", "object_update"/"object_complete", the dead and victory screens,
+// "clientLevelShot", "saveshot", "mu_play"/"mu_stop"; others but "ls" and the popups reported as unknown. Its result
+// is the eax of a function it jumps to in place of returning, else none
+std::optional<uint32_t> CG_ServerCommand() {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    constexpr uint32_t kArgv = 0x002794B0, kAtoi = 0x001EEB81, kGameMessage = 0x002D03C0;
+    const auto hash = [](uint32_t slot) { return title_global<uint32_t>(slot); };
+    std::optional<StackDepth> push_ecx(std::in_place, 4);
+    ArgvToBuffer(0);
+    if (title_global<uint8_t>(0x0098B958) == 0) return std::nullopt;
+    std::optional<StackDepth> push_edi(std::in_place, 4);
+    const uint32_t h = CallReg(&X86Context::edx, 0x0098B958, 0x00292FE0, {});  // Com_HashKey
+    if (h == hash(0x0094C50C)) {  // "cs": CG_ConfigStringModified(atoi(argv 1))
+        push_edi.reset();
+        push_ecx.reset();
+        ArgvToBuffer(1);
+        int32_t index;
+        {
+            StackDepth strncpy_arguments(12);
+            index = int32_t(Call(kAtoi, {0x0098B958}));
+        }
+        return TailJump(entry, 0x002867A0, {{&X86Context::eax, uint32_t(index)}});
+    }
+    if (h == hash(0x0094C518)) {  // "gmb"
+        Call(kGameMessage, {CallEax(kArgv, 1, {}), 0x00838BA4, 0});
+        return std::nullopt;
+    }
+    if (h == hash(0x0094C510)) {  // "print"
+        const uint32_t text = Call(kGameMessage, {CallEax(kArgv, 1, {}), 0x00838B94, 0});
+        StackDepth first_arguments(12);
+        Call(kPrintf, {0x008325CC, text});
+        return std::nullopt;
+    }
+    if (h == hash(0x0094C53C)) {  // "snd_fade"
+        const float v = Atof(CallEax(kArgv, 1, {}));
+        title_global<float>(entry - 4) = v;
+        StackDepth atof_argument(4);
+        Call(0x000C5390, {Bits(v)});
+        return std::nullopt;
+    }
+    StackDepth push_esi(4);
+    if (h == hash(0x0094C540)) {  // "scr_fade": CG_SetFade(eax argv 3, ecx argv 2, argv 1 * 255)
+        const int32_t a3 = int32_t(Call(kAtoi, {CallEax(kArgv, 3, {})}));
+        StackDepth a3_argument(4);
+        const int32_t a2 = int32_t(CallRegs(kAtoi, {{&X86Context::esi, uint32_t(a3)}}, {CallEax(kArgv, 2, {})}));
+        StackDepth a2_argument(4);
+        const uint32_t a1 = CallRegs(kArgv, {{&X86Context::eax, 1}, {&X86Context::esi, uint32_t(a3)}, {&X86Context::edi, uint32_t(a2)}}, {});
+        CallRegs(kAtof, {{&X86Context::esi, uint32_t(a3)}, {&X86Context::edi, uint32_t(a2)}}, {a1});
+        StackDepth a1_argument(4);
+        X87_ST(0) = X87(X87_ST(0) * double(g(0x0083EB8C)));
+        const uint32_t alpha = CallRegs(0x001F0BF4, {{&X86Context::esi, uint32_t(a3)}, {&X86Context::edi, uint32_t(a2)}}, {});  // _ftol
+        CallRegs(0x002765B0, {{&X86Context::eax, uint32_t(a3)}, {&X86Context::ecx, uint32_t(a2)}, {&X86Context::esi, uint32_t(a3)},
+                              {&X86Context::edi, uint32_t(a2)}},
+                 {alpha});
+        return std::nullopt;
+    }
+    if (h == hash(0x0094C508)) {  // "cp": a centre print
+        CallRegs(0x002800A0, {{&X86Context::eax, 0}}, {CallEax(kArgv, 1, {}), 0x43B40000, 8});
+        return std::nullopt;
+    }
+    if (h == hash(0x0094C514)) {  // "gm"
+        Call(kGameMessage, {CallEax(kArgv, 1, {}), 0x00838B84, 0});
+        return std::nullopt;
+    }
+    if (h == hash(0x0094C51C) || h == hash(0x0094C520)) {  // "object_update", "object_complete"
+        const uint32_t text = Call(kGameMessage, {CallEax(kArgv, 1, {}), 0x00838B84, 0});
+        CallReg(&X86Context::esi, text, 0x002775F0, {});
+        return std::nullopt;
+    }
+    if (h == hash(0x0094C524) || h == hash(0x0094C528)) {  // "opendeadscreen", "openvictoryscreen"
+        return TailJump(entry, 0x000C53B0, {});
+    }
+    if (h == hash(0x0094C52C)) {  // "clientLevelShot"
+        title_global<uint32_t>(0x00971A88) = 1;
+        return std::nullopt;
+    }
+    if (h == hash(0x0094C530)) {  // "saveshot": "screenshotHigh savegame <name>"
+        const uint32_t text = Call(0x002A93D0, {0x00838B68, CallEax(kArgv, 1, {})});  // va
+        uint32_t length = 0;
+        if (text != 0) {
+            while (at<uint8_t>(text, length) != 0) length++;
+            title_global<uint32_t>(entry - 4) = length;
+        }
+        if (text == 0 || length == 0) return TailJump(entry, 0x002C62B0, {});
+        StackDepth push_ebx(4);
+        CallRegs(0x002C6140, {{&X86Context::eax, text}, {&X86Context::ebx, text}, {&X86Context::ecx, length},
+                              {&X86Context::esi, text + 1}},
+                 {});
+        return std::nullopt;
+    }
+    if (h == hash(0x0094C534)) {  // "mu_play" (the callee pops its argument)
+        const uint32_t music = title_global<uint32_t>(0x0095F4CC);
+        const uint32_t name = CallRegs(kArgv, {{&X86Context::eax, 1}, {&X86Context::esi, music}}, {});
+        CallRegs(0x002CE520, {{&X86Context::eax, music}, {&X86Context::esi, music}}, {name});
+        return std::nullopt;
+    }
+    if (h == hash(0x0094C538))  // "mu_stop", then reported as unknown unless its hash is also one of the three below
+        CallReg(&X86Context::esi, title_global<uint32_t>(0x0095F4CC), 0x002C8BC0, {});
+    if (h != hash(0x0094C548) && h != hash(0x0094C54C) && h != hash(0x0094C550))
+        Call(kPrintf, {0x00838B44, 0x0098B958});
+    return std::nullopt;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002766A0) {
@@ -642,5 +781,11 @@ DECOMP_FUNC(002867A0) {
 // the command and its arguments on the stack; the result in eax
 DECOMP_FUNC(0028B960) {
     ctx.eax = uint32_t(decomp::CG_vmMain(ctx));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the result in eax only when it jumps to another function in place of returning
+DECOMP_FUNC(00287AB0) {
+    if (const auto r = decomp::CG_ServerCommand()) ctx.eax = *r;
     decomp::ReturnCdecl(ctx);
 }
