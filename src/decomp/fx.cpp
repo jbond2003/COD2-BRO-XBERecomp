@@ -3739,6 +3739,17 @@ uint32_t FxOp_Draw(uint32_t op, uint32_t draw) {
     return r;
 }
 
+// an op kind's shaders made: the vertex shader (0x761f0 into `vertex`, from the declaration `decl` and the program
+// at `vertex_src`) and the pixel shader (0x76210 into `pixel`, from the program at `pixel_src`); the first call's
+// arguments stay on the stack under the second's
+uint32_t FxOp_InitShaders(uint32_t vertex, uint32_t decl, uint32_t vertex_src, uint32_t pixel, uint32_t pixel_src) {
+    const uint32_t v = title_global<uint32_t>(vertex_src);
+    const uint32_t r = CallRegs(0x000761F0, {{&X86Context::eax, v}}, {vertex, decl, v});
+    StackDepth left(12);
+    const uint32_t p = title_global<uint32_t>(pixel_src);
+    return CallRegs(0x00076210, {{&X86Context::eax, r}, {&X86Context::ecx, p}}, {pixel, p});
+}
+
 // an action (ecx) destroyed (0x9c470) and, with flag 1, freed (0x11050); eax the action
 void FxAction_DeletingDtor(uint32_t action, uint32_t flags) {
     StackDepth push_esi(4);
@@ -4815,6 +4826,66 @@ DECOMP_FUNC(000AA370) {
 // an op in ecx drawn (FxOp15b_Draw)
 DECOMP_FUNC(000AB8E0) {
     ctx.eax = decomp::FxOp_Draw(ctx.ecx, 0x000AB8F0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the FxOp31 shaders made
+DECOMP_FUNC(0009CCA0) {
+    ctx.eax = decomp::FxOp_InitShaders(0x00909F7C, 0x008BBC90, 0x008BBEB4, 0x00909F84, 0x008BBFA8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the FxOp1d5 shaders made
+DECOMP_FUNC(0009E190) {
+    ctx.eax = decomp::FxOp_InitShaders(0x00909F8C, 0x008BBFE0, 0x008BC1C4, 0x00909F94, 0x008BC2B8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the FxOpdd shaders made
+DECOMP_FUNC(0009E500) {
+    ctx.eax = decomp::FxOp_InitShaders(0x00909FA0, 0x008BBFE0, 0x008BC3D4, 0x00909F9C, 0x008BC4C8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the FxOp1dd shaders made
+DECOMP_FUNC(0009E690) {
+    ctx.eax = decomp::FxOp_InitShaders(0x00909FB0, 0x008BBFE0, 0x008BC614, 0x00909FAC, 0x008BC708);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the FxOp9d5 shaders made
+DECOMP_FUNC(0009E7D0) {
+    ctx.eax = decomp::FxOp_InitShaders(0x00909FBC, 0x008BBFE0, 0x008BC854, 0x00909FC4, 0x008BC948);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the FxOpd5 shaders made
+DECOMP_FUNC(0009E910) {
+    ctx.eax = decomp::FxOp_InitShaders(0x00909FD0, 0x008BBFE0, 0x008BCA64, 0x00909FCC, 0x008BCB58);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the FxOp15b shaders made
+DECOMP_FUNC(0009EA50) {
+    ctx.eax = decomp::FxOp_InitShaders(0x00909FE0, 0x008BBFE0, 0x008BCC74, 0x00909FDC, 0x008BCD68);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the FxOp5b shaders made
+DECOMP_FUNC(0009EB90) {
+    ctx.eax = decomp::FxOp_InitShaders(0x00909FF0, 0x008BBFE0, 0x008BCE84, 0x00909FEC, 0x008BCF78);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the FxOpGrid shaders made
+DECOMP_FUNC(0009ECE0) {
+    ctx.eax = decomp::FxOp_InitShaders(0x0090A000, 0x008BBFE0, 0x008BD094, 0x00909FFC, 0x008BD188);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the FxOp53 shaders made
+DECOMP_FUNC(0009EED0) {
+    ctx.eax = decomp::FxOp_InitShaders(0x0090A00C, 0x008BBFE0, 0x008BD274, 0x0090A014, 0x008BD368);
     decomp::ReturnCdecl(ctx);
 }
 

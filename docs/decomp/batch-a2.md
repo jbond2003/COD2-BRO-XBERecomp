@@ -14,3 +14,13 @@
 | Op 15b drawn (FxOp15b_Draw) | 0xAB8E0 | src/decomp/fx.cpp | play check, 300 calls, bad 0 |
 | Action destroyed and maybe freed (FxAction_DeletingDtor) | 0xA4D10 | src/decomp/fx.cpp | not reached in play; made-up tests: kept and freed |
 | Op 31 set up (FxOp31_Init) | 0x9CCD0 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Op 31 shaders made (FxOp31_InitShaders) | 0x9CCA0 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Op 1d5 shaders made (FxOp1d5_InitShaders) | 0x9E190 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Op dd shaders made (FxOpdd_InitShaders) | 0x9E500 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Op 1dd shaders made (FxOp1dd_InitShaders) | 0x9E690 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Op 9d5 shaders made (FxOp9d5_InitShaders) | 0x9E7D0 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Op d5 shaders made (FxOpd5_InitShaders) | 0x9E910 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Op 15b shaders made (FxOp15b_InitShaders) | 0x9EA50 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Op 5b shaders made (FxOp5b_InitShaders) | 0x9EB90 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Op Grid shaders made (FxOpGrid_InitShaders) | 0x9ECE0 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Op 53 shaders made (FxOp53_InitShaders) | 0x9EED0 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
