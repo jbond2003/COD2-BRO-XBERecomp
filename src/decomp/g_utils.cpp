@@ -716,6 +716,29 @@ uint32_t G_TempEntity(uint32_t origin, uint8_t event) {
     return ent;
 }
 
+// G_FindConfigstringIndex: the index (from 1) of a name among the configstrings from start + 1 (0x00964ce0, script
+// strings, their text at +6), compared without case, up to max (ebx); when it is missing and create is set, the
+// first empty slot is given the name (0x002bfd80) and 0x0098601c set for the model and the 0xe0 ranges. 0 for no
+// name, when it is missing and not created (the error text built through va and dropped), or when there is no room
+uint32_t G_FindConfigstringIndex(uint32_t name, uint32_t start, int32_t max, uint32_t create, uint32_t error) {
+    if (!name || !at<uint8_t>(name, 0)) return 0;
+    int32_t i = 1;
+    for (; i < max; i++) {
+        const uint32_t cs = title_global<uint32_t>(0x00964CE0 + (start + uint32_t(i)) * 4);
+        const uint32_t text = cs ? cs + 6 : 0;
+        if (!at<uint8_t>(text, 0)) break;
+        if (!Call(kStricmp, {text, name})) return uint32_t(i);
+    }
+    if (!create) {
+        if (error) Call(0x002A93D0, {0x0083289C, error, name});
+        return 0;
+    }
+    if (i == max) return 0;
+    Call(0x002BFD80, {start + uint32_t(i), name});
+    if (start == 0x20 || start == 0xE0) title_global<uint32_t>(0x0098601C) = 1;
+    return uint32_t(i);
+}
+
 }  // namespace decomp
 
 // the handle's address in eax; the entity in eax
@@ -1008,5 +1031,11 @@ DECOMP_FUNC(002D7030) {
 // the origin and the event on the stack
 DECOMP_FUNC(002DE2D0) {
     ctx.eax = decomp::G_TempEntity(decomp::Arg(ctx, 0), uint8_t(decomp::Arg(ctx, 1)));
+    decomp::ReturnCdecl(ctx);
+}
+// the name, the start, create and the error text on the stack, the count in ebx
+DECOMP_FUNC(002C39A0) {
+    using decomp::Arg;
+    ctx.eax = decomp::G_FindConfigstringIndex(Arg(ctx, 0), Arg(ctx, 1), int32_t(ctx.ebx), Arg(ctx, 2), Arg(ctx, 3));
     decomp::ReturnCdecl(ctx);
 }
