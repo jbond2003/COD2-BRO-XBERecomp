@@ -4722,3 +4722,40 @@ DECOMP_FUNC(0009D0E0) {
     ctx.eax = decomp::FxSystems_FreeBlock(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
+
+// the null query: eax 0 (ret 0xc)
+DECOMP_FUNC(00094150) {
+    ctx.eax = 0;
+    ctx.esp += 4 + 0xC;
+}
+
+// settings stored from the stack: a word, three half-words (eax's low half), a word
+DECOMP_FUNC(0009B680) {
+    ctx.eax = decomp::Arg(ctx, 0);
+    decomp::title_global<uint32_t>(0x008BB860) = ctx.eax;
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0009B690) {
+    ctx.eax = (ctx.eax & 0xFFFF0000u) | (decomp::Arg(ctx, 0) & 0xFFFFu);
+    decomp::title_global<uint16_t>(0x008BB864) = uint16_t(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0009B6A0) {
+    ctx.eax = (ctx.eax & 0xFFFF0000u) | (decomp::Arg(ctx, 0) & 0xFFFFu);
+    decomp::title_global<uint16_t>(0x008BB866) = uint16_t(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0009B6B0) {
+    ctx.eax = (ctx.eax & 0xFFFF0000u) | (decomp::Arg(ctx, 0) & 0xFFFFu);
+    decomp::title_global<uint16_t>(0x008BB868) = uint16_t(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0009D5A0) {
+    ctx.eax = decomp::Arg(ctx, 0);
+    decomp::title_global<uint32_t>(0x008BB990) = ctx.eax;
+    decomp::ReturnCdecl(ctx);
+}
