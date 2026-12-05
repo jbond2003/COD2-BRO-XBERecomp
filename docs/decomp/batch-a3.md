@@ -11,3 +11,12 @@
 | Actor_ClearAll (actor slots cleared) | 0x1FC130 | src/decomp/actor.cpp | play: 1 call bad 0; fork: 3 cases bad 0 |
 | ActorMove_AddTouchEnt (touch list append) | 0x1FE370 | src/decomp/actor.cpp | play: 10 calls bad 0; fork: 40 cases bad 0 |
 | BadPlace_FindByName (bad place by name) | 0x1FB4E0 | src/decomp/actor.cpp | fork: 30 cases bad 0 |
+| Sentient_FirstOfTeams (first sentient of a team mask) | 0x1FA570 | src/decomp/actor.cpp | play: 300 calls bad 0; fork: 30 cases bad 0 |
+| Sentient_NextOfTeams (next sentient of a team mask) | 0x1FA510 | src/decomp/actor.cpp | play: 100 calls bad 0; fork: 30 cases bad 0 |
+| PathNode_HandleIsValid (a node handle names a node) | 0x14480 | src/decomp/actor.cpp | play: 300 calls bad 0; fork: 40 cases bad 0 |
+| Actor_IsStatePushAllowed (state push allowed by the table) | 0x1FBF10 | src/decomp/actor.cpp | fork: 80 cases bad 0 |
+| Actor_PushState (state pushed) | 0x202770 | src/decomp/actor.cpp | play: 10 calls bad 0; fork: 40 cases bad 0 |
+| Actor_ForceState (state stack unwound and set) | 0x2026F0 | src/decomp/actor.cpp | fork: 40 cases bad 0 |
+| Actor_FindSentientSlot (suppression slot of a sentient) | 0x1FA950 | src/decomp/actor.cpp | fork: 60 cases bad 0 |
+| Actor_CallStateSlot5 (current state's slot 5 callback) | 0x2F9020 | src/decomp/actor.cpp | fork: 40 cases bad 0 |
+| Actor_MergeStateTransitions (queued transitions merged) | 0x1FD860 | src/decomp/actor.cpp | play: 1 call bad 0 (13 in an earlier run); fork: 80 cases bad 0 |

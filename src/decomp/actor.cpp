@@ -1378,6 +1378,18 @@ DECOMP_FUNC(001FC130) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the team mask in esi
+DECOMP_FUNC(001FA570) {
+    ctx.eax = decomp::Sentient_FirstOfTeams(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the previous sentient in eax, the team mask in edi
+DECOMP_FUNC(001FA510) {
+    ctx.eax = decomp::Sentient_NextOfTeams(ctx.eax, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
 DECOMP_FUNC(001FE370) {
     ctx.eax = decomp::ActorMove_AddTouchEnt(Arg(ctx, 0), ctx.eax);
     decomp::ReturnCdecl(ctx);
@@ -1386,5 +1398,45 @@ DECOMP_FUNC(001FE370) {
 // the name in ebx
 DECOMP_FUNC(001FB4E0) {
     ctx.eax = decomp::BadPlace_FindByName(ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the handle pointer in eax
+DECOMP_FUNC(00014480) {
+    ctx.eax = decomp::PathNode_HandleIsValid(ctx.eax) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the state in eax, the actor in ecx
+DECOMP_FUNC(001FBF10) {
+    ctx.eax = decomp::Actor_IsStatePushAllowed(ctx.ecx, ctx.eax) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in esi, the state in edi
+DECOMP_FUNC(00202770) {
+    ctx.eax = decomp::Actor_PushState(ctx.esi, ctx.edi) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002026F0) {
+    ctx.eax = decomp::Actor_ForceState(ctx.esi, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in edi, the sentient on the stack (ret 4)
+DECOMP_FUNC(001FA950) {
+    ctx.eax = decomp::Actor_FindSentientSlot(ctx.edi, Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+DECOMP_FUNC(002F9020) {
+    ctx.eax = decomp::Actor_CallStateSlot5(Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in eax (kept there)
+DECOMP_FUNC(001FD860) {
+    decomp::Actor_MergeStateTransitions(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
