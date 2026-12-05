@@ -1,0 +1,21 @@
+# Large functions left for a dedicated agent
+
+| Address | Name | Instructions | Why it is hard |
+|---|---|---|---|
+| 0x002D62C0 | BG_EvaluateTrajectory | 278 | every trajectory type in one switch, x87 and SSE math (sin, gravity, sine and delta moves) to be matched bit for bit |
+| 0x002A0850 | vectoangles | 368 | x87 atan2 through the C library, many precision-sensitive branches; called everywhere |
+| 0x002D6BA0 | G_InitGentity | 225 | the entity's whole initial state, handle slots, pools and the script object; mostly reached at level load |
+| 0x00044EE0 | Water_GetHeight | 305 | packed SSE math over the water grid in an aligned frame |
+| 0x00267E10 | Player_UpdateCursorHints | 312 | many traces and entity cases each frame |
+| 0x00254060 | Vehicle_PlayerInputToMove | 345 | vehicle controls, float math with many branches |
+| 0x0026F0A0 | Bullet_Trace_r | 349 | recursive bullet trace with penetration, surface types |
+| 0x00267020 | G_TryPushingEntity | 351 | mover push with backup and restore of entity state |
+| 0x002EDA30 | G_FreeEntityContents | 363 | frees an entity's every subsystem; hard to test without freeing live entities |
+| 0x0025BD10 | Vehicle_SlideMove | 382 | trace and clip loop, float exactness |
+| 0x00259DF0 | Vehicle_ClipAgainstEntities | 415 | entity gathering and clipping |
+| 0x00265C10 | Weapon_MeleeTrace | 449 | several traces and damage paths |
+| 0x0026FCB0 | Weapon_BulletTrace_r | 499 | recursive trace, damage and effects |
+| 0x002611E0 | Vehicle_PlaneSlideMove | 533 | plane clipping loop, float exactness |
+| 0x00264060 | Player_GetUseList | 635 | gathering and sorting usable entities |
+| 0x002DE420 | Vehicle_Controller (G_DObjSetBoneRotation) | 1056 | very large bone and controller math |
+| 0x0014D0A0 | BroScr_PanzerIVSetDifficultyHealth | 1102 | very large script builtin |
