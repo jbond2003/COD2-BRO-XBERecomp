@@ -17,3 +17,10 @@
 | Constant vector made (FxConstVector_New) | 0x9A400 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
 | Value equal to a constant (FxConst_Within) | 0x99560 | src/decomp/fx.cpp | not reached in play; made-up tests: counts 0, 1, 5; values equal and not |
 | Value equal to a constant vector (FxConstVector_Within) | 0x99640 | src/decomp/fx.cpp | not reached in play; made-up tests: counts 0, 1, 5; values equal and not |
+| Systems block made (FxSystems_New) | 0x9F1D0 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Array of 16-byte entries made (FxArray16_New) | 0x29A40 | src/decomp/fx.cpp | play check, 100 calls, bad 0 |
+| Global pool set stats reset (FxPools_ResetGlobalStats, with FxPools_ResetStats inline) | 0x9BD80 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Segment op set up (FxSegmentOp_Init) | 0xA52F0 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Effect pool released (FxEffectPool_Release) | 0x9F660 | src/decomp/fx.cpp | not reached in play; made-up tests: two allocated systems, none |
+| Effect name set (FxEffect_SetName) | 0x96370 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| System bounds set up (FxSystem_InitBounds) | 0x97500 | src/decomp/fx.cpp | play check, 10 calls, bad 0; made-up test |
