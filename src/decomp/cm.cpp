@@ -25,6 +25,8 @@ constexpr uint32_t kClipSegmentToBrush = 0x002CC0E0;  // (start, end, brush, fra
 constexpr uint32_t kSphereTouchesTriangle = 0x002D4F80;  // (eax v2, ecx v1, esi center, edi v0; radius, plane)
 constexpr uint32_t kTraceThroughSphere = 0x002D47D0;  // (eax start, ecx origin, edi trace work; end, extra radius)
 constexpr uint32_t kTraceThroughVerticalCylinder = 0x002D44B0;  // (edi trace work; origin, height, extra radius)
+constexpr uint32_t kTestInCandidates = 0x002DA830;  // (eax trace work; triangle list, brush list)
+constexpr uint32_t kCandidateCapsuleTrace = 0x002E20E0;  // (eax maxs, ecx mins, ebx start; lists, results, end, mask)
 constexpr uint32_t kRayHitsTriangle = 0x002CAF70;     // (eax a, ecx c; origin, dir, b, max fraction, fraction out)
 constexpr uint32_t kStoreLeafs = 0x002AAFC0;          // CM_StoreLeafs(list, leaf)
 constexpr uint32_t kBoxLeafnums_r = 0x002C73A0;       // (list, node, nearest plane distance in/out)
@@ -2010,6 +2012,134 @@ uint32_t CM_PointContents(uint32_t point, uint32_t model) {
     return contents;
 }
 
+// CM_CandidateCapsuleTrace: CM_BoxTrace's setup for an always-capsule trace over gathered candidate lists, without
+// corner rows or checkcount: the 0x170-byte trace work in the game's frame cleared (Com_Memset), the brush mask
+// (+0xf8), fraction 1, the box centered (offset (mins + maxs) / 2, local mins +0x40 and maxs +0x50), start, end and
+// delta (+0, +0x10, +0xe0, its squared length +0xf0), the capsule (+0x160 1, radius min(maxs x, z) +0x164, offset z
+// +0x148, maxs z +0x168), the swept bounds (+0x20, +0x30, extent +0x150) and the ray flag (+0xfc: maxs y + z + x is 0).
+// Then CM_TestInCandidates (start == end) or CM_TraceThroughCandidates (0x002e1150); endpos (+0x100) is start + delta
+// times the fraction and the 0x40-byte results are copied out. eax is the start's y
+uint32_t CM_CandidateCapsuleTrace(uint32_t maxs, uint32_t mins, uint32_t start, uint32_t triangles, uint32_t brushes,
+                                  uint32_t results, uint32_t end, uint32_t mask) {
+    KeepEsp keep;
+    const uint32_t s0 = ((t_ctx->esp - 4) & ~15u) - 0x1A0;
+    const uint32_t tw = s0 + 0x30;
+    at<float>(results, 0x20) = g(0x0083EB20);
+    t_ctx->esp = s0;
+    Call(0x002971A0, {tw, 0, 0x170});
+    at<uint32_t>(tw, 0xF8) = mask;
+    at<float>(tw, 0x120) = at<float>(results, 0x20);
+    float offs[4], lmax[4], ss[4], ee[4], delta[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        const float sum = at<float>(mins, k * 4) + at<float>(maxs, k * 4);
+        offs[k] = sum * g(0x0083EB24);
+        at<float>(tw, 0x40 + k * 4) = at<float>(mins, k * 4) - offs[k];
+        lmax[k] = at<float>(maxs, k * 4) - offs[k];
+        at<float>(tw, 0x50 + k * 4) = lmax[k];
+        ss[k] = at<float>(start, k * 4) + offs[k];
+        ee[k] = at<float>(end, k * 4) + offs[k];
+        delta[k] = ee[k] - ss[k];
+        at<float>(tw, 0xE0 + k * 4) = delta[k];
+        at<float>(tw, k * 4) = ss[k];
+        at<float>(tw, 0x10 + k * 4) = ee[k];
+    }
+    float m[3];
+    for (uint32_t k = 0; k < 3; k++) m[k] = delta[k] * delta[k];
+    const float xy = m[0] + m[1];
+    at<float>(tw, 0xF0) = xy + m[2];
+    at<uint32_t>(tw, 0x160) = 1;
+    const float mx = lmax[0], my = lmax[1], mz = lmax[2];
+    const float r = mx > mz ? mz : mx;
+    at<float>(tw, 0x148) = mz - r;
+    at<float>(tw, 0x164) = r;
+    at<float>(tw, 0x140) = 0.0f;
+    at<float>(tw, 0x144) = 0.0f;
+    for (uint32_t k = 0; k < 4; k++) {
+        const float a = std::bit_cast<float>(at<uint32_t>(tw, 0x140 + k * 4) & ~title_global<uint32_t>(0x0082E0B0 + k * 4));
+        const float ext = a + r;
+        const float lo = ss[k] < ee[k] ? ss[k] : ee[k];
+        const float hi = ss[k] > ee[k] ? ss[k] : ee[k];
+        at<float>(tw, 0x20 + k * 4) = lo - ext;
+        at<float>(tw, 0x30 + k * 4) = hi + ext;
+        at<float>(tw, 0x150 + k * 4) = ext;
+    }
+    const float ym = my + mz;
+    const float sum = ym + mx;
+    at<uint32_t>(tw, 0xFC) = sum == 0.0f ? 1 : 0;
+    at<float>(tw, 0x168) = mz;
+    bool same = true;
+    for (uint32_t k = 0; k < 3; k++)
+        if (!(at<float>(start, k * 4) == at<float>(end, k * 4))) same = false;
+    if (same)
+        CallEax(kTestInCandidates, tw, {triangles, brushes});
+    else
+        CallReg(&X86Context::edi, tw, 0x002E1150, {triangles, brushes});
+    const float frac = at<float>(tw, 0x120);
+    for (uint32_t k = 0; k < 4; k++) {
+        const float step = at<float>(tw, 0xE0 + k * 4) * frac;
+        at<float>(tw, 0x100 + k * 4) = at<float>(start, k * 4) + step;
+    }
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(results, i) = at<uint32_t>(tw, 0x100 + i);
+    return at<uint32_t>(start, 4);
+}
+
+// SV_CapsuleTrace (actor movement and path traces): the world part through CM_CandidateCapsuleTrace into a local
+// 0x40-byte result in the game's frame, its entity number the world's (0x0095f534 +8, +0x224) unless the fraction is
+// 1. A fraction of 0 is the answer; else SV_Trace's entity part: a move clip block in the frame (half-size box -hs, hs,
+// hs + 0x0082e640, the centered start and end, the trace, the pass entity, its owner (+0x1a0 of its record, read
+// without a null check), the content mask, capsule 1) through 0x002e88d0 over the sector tree 0x00935664; a nearer
+// entity hit moves endpos to start + (end - start) times its fraction. The clip's trace is the answer
+void SV_CapsuleTrace(uint32_t arg0, uint32_t arg1, uint32_t results, uint32_t start, uint32_t mins, uint32_t maxs,
+                     uint32_t end, uint32_t pass, uint32_t mask) {
+    KeepEsp keep;
+    const uint32_t sp = ((t_ctx->esp - 4) & ~15u) - 0x110;
+    const uint32_t world = sp + 0xD0, clip = sp + 0x30, trace = sp + 0x80;
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(world, i) = 0;
+    t_ctx->esp = sp;
+    CallRegs(kCandidateCapsuleTrace, {{&X86Context::eax, maxs}, {&X86Context::ecx, mins}, {&X86Context::ebx, start}},
+             {arg0, arg1, world, end, mask});
+    const float frac = at<float>(world, 0x20);
+    at<uint32_t>(world, 0x30) =
+        frac == g(0x0083EB20) ? 0 : at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F534), 8), 0x224);
+    if (frac == g(0x0083EAFC)) {
+        for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(results, i) = at<uint32_t>(world, i);
+        return;
+    }
+    at<uint32_t>(clip, 0x94) = 0;
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(trace, i) = at<uint32_t>(world, i);
+    at<uint32_t>(clip, 0x98) = mask;
+    at<uint32_t>(clip, 0x90) = pass;
+    at<uint32_t>(clip, 0x9C) = 1;
+    if (pass) {
+        const uint32_t index = pass & 0xFFF;
+        uint32_t ent = 0;
+        if (int32_t(index) < 0x540 && (pass >> 12) == title_global<uint32_t>(0x0097A96C + index * 8))
+            ent = title_global<uint32_t>(0x0097A968 + index * 8);
+        at<uint32_t>(clip, 0x94) = at<uint32_t>(ent, 0x1A0);
+    }
+    for (uint32_t k = 0; k < 4; k++) {
+        const float size = at<float>(maxs, k * 4) - at<float>(mins, k * 4);
+        const float hs = size * g(0x0083EB24);
+        at<float>(clip, k * 4) = std::bit_cast<float>(Bits(hs) ^ title_global<uint32_t>(0x0082E0B0 + k * 4));
+        at<float>(clip, 0x10 + k * 4) = hs;
+        at<float>(clip, 0x20 + k * 4) = hs + g(0x0082E640 + k * 4);
+        const float sum = at<float>(maxs, k * 4) + at<float>(mins, k * 4);
+        const float offs = sum * g(0x0083EB24);
+        at<float>(clip, 0x30 + k * 4) = at<float>(start, k * 4) + offs;
+        at<float>(clip, 0x40 + k * 4) = at<float>(end, k * 4) + offs;
+    }
+    Call(0x002E88D0, {clip, 0x00935664, 0, at<uint32_t>(trace, 0x20), clip + 0x30, clip + 0x40});
+    const float hit = at<float>(trace, 0x20);
+    if (at<float>(world, 0x20) > hit) {
+        for (uint32_t k = 0; k < 4; k++) {
+            const float d = at<float>(end, k * 4) - at<float>(start, k * 4);
+            const float step = hit * d;
+            at<float>(trace, k * 4) = at<float>(start, k * 4) + step;
+        }
+    }
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(results, i) = at<uint32_t>(trace, i);
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -2358,6 +2488,22 @@ DECOMP_FUNC(002DA1D0) {
 // the point in eax, the model in ecx (or none); the contents in eax
 DECOMP_FUNC(002CC480) {
     ctx.eax = decomp::CM_PointContents(ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// maxs in eax, mins in ecx, the start in ebx; the triangle and brush lists, results, end and brush mask on the
+// stack; eax the start's y
+DECOMP_FUNC(002E20E0) {
+    ctx.eax = decomp::CM_CandidateCapsuleTrace(ctx.eax, ctx.ecx, ctx.ebx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1),
+                                               decomp::Arg(ctx, 2), decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
+
+// all on the stack: two words for the world part, results, start, mins, maxs, end, pass entity, content mask
+DECOMP_FUNC(002E95B0) {
+    decomp::SV_CapsuleTrace(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3),
+                            decomp::Arg(ctx, 4), decomp::Arg(ctx, 5), decomp::Arg(ctx, 6), decomp::Arg(ctx, 7),
+                            decomp::Arg(ctx, 8));
     decomp::ReturnCdecl(ctx);
 }
 
