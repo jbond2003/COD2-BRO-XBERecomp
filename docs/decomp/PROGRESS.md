@@ -1407,6 +1407,8 @@
 | XModel_TransformBones | 0x242540 | dobj.cpp | fork test (338 of 400; the original crashed on the rest) |
 | XAnim_BuildNotetracks | 0x2B7E40 | xanim.cpp | play check (50, real notetracks), fork test (100, no data) |
 | AnimTree_AdvanceTimeForModel | 0x2D7F20 | xanim.cpp | play check (100), fork test (338 of 400; the original crashed on the rest) |
+| AnimTree_NextNoteFraction_r | 0x2BF7D0 | xanim.cpp | play check (300), fork test (400) |
+| AnimTree_AdvanceTime_r | 0x2CF580 | xanim.cpp | play check (295 + final), fork test (400) |
 
 ## Log
 
@@ -1570,3 +1572,4 @@
 - Bone transforms, notetrack building, anim time advance (3 functions, `dobj.cpp`, `xanim.cpp`). eax audit of agent 3's
   13 functions with a differing eax: 7 proven unused by a flow scan; 6 fixed to return the game's eax (three script
   builtins called through the function table, and the trace wrappers G_TraceCapsule, G_LocationalTrace, G_Trace).
+- Anim tree next note fraction and time advance (2 functions, `xanim.cpp`).
