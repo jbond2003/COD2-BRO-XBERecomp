@@ -10,3 +10,9 @@
 | Scr_ThreadHandleIsValid (a handle names a live thread) | 0x2F6270 | g_scr_runtime.cpp | real and made-up handles in a fork (150 cases, bad 0) |
 | Scr_EntityHandleIsValid (a handle names a live entity) | 0x2FAE90 | g_scr_runtime.cpp | play, bad 0 (200 calls) |
 | Scr_TerminateThread (flags a live thread to end) | 0x2F6220 | g_scr_runtime.cpp | play, bad 0 |
+| Scr_Alloc (script memory from the small-block or large heap) | 0x2FB3D0 | g_scr_runtime.cpp | play, bad 0 (300 calls) |
+| Scr_Free (script memory back to its heap) | 0x2F5E10 | g_scr_runtime.cpp | play, bad 0 (300 calls) |
+| Scr_QueueNotifyCallback26 (a queued notify with a value, kind 0x8317D8) | 0x2FBD70 | g_scr_runtime.cpp | made-up inputs in a fork, all memory compared (60 cases, bad 0) |
+| Scr_QueueNotifyCallback29 (the same, kind 0x8317EC) | 0x2FBC40 | g_scr_runtime.cpp | made-up inputs in a fork, all memory compared (60 cases, bad 0) |
+| Scr_GetCurrentThreadHandle (the running thread's handle, given on first use) | 0x2FDBF0 | g_scr_runtime.cpp | play, bad 0 |
+| Scr_TeamFromString (a team name's mask) | 0x2F5250 | g_scr_runtime.cpp | play, bad 0 (1 call); real strings in a fork (80 cases, bad 0) |

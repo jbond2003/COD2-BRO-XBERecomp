@@ -342,3 +342,39 @@ DECOMP_FUNC(002F6220) {
     decomp::Scr_TerminateThread(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
+
+// the size and alignment on the stack; the block in eax
+DECOMP_FUNC(002FB3D0) {
+    ctx.eax = decomp::Scr_Alloc(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002F5E10) {
+    ctx.eax = decomp::Scr_Free(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// Scr_QueueNotifyCallback26: a1, a2 and the value on the stack (kind 0x008317d8)
+DECOMP_FUNC(002FBD70) {
+    using decomp::Arg;
+    ctx.eax = decomp::Scr_QueueNotifyValue(0x008317D8, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// Scr_QueueNotifyCallback29: the same with kind 0x008317ec
+DECOMP_FUNC(002FBC40) {
+    using decomp::Arg;
+    ctx.eax = decomp::Scr_QueueNotifyValue(0x008317EC, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002FDBF0) {
+    ctx.eax = decomp::Scr_GetCurrentThreadHandle();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name (a script string) in esi; the mask in eax
+DECOMP_FUNC(002F5250) {
+    ctx.eax = decomp::Scr_TeamFromString(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
