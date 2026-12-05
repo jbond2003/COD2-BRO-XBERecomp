@@ -17,15 +17,45 @@ constexpr uint32_t kStringRelease = 0x0011D640;    // ScriptString_Release (this
 constexpr uint32_t kStopChannel = 0x002C3400;      // S_StopChannel (edi the channel)
 constexpr uint32_t kPtrVectorResize = 0x00013970;  // a pointer vector resized (esi the vector, ebx the size)
 constexpr uint32_t kLayoutButtons = 0x0031F4B0;    // Dialog_LayoutButtons (al the flag, edi the dialog)
+constexpr uint32_t kStrncpy = 0x001EED80;          // _strncpy (cdecl)
+constexpr uint32_t kFindFont = 0x0030F2B0;         // R_FindFont (eax the name; the flag on the stack, ret 4)
+constexpr uint32_t kStickHeld = 0x0030EA00;        // whether the active pad points in a UI direction bit (cdecl)
 
 constexpr uint32_t kMenuVtable = 0x0082A628;      // UIMenu
 constexpr uint32_t kMenuItemVtable = 0x008290C8;  // UIMenuItem
 constexpr uint32_t kOptionVtable = 0x00829680;    // UIOptionItem
 constexpr uint32_t kScreenMgrVtable = 0x0082A5F8; // UIScreenMgr
 
+// the game's stack depth for the life of the scope with one register pushed there, as the game's push does, so that
+// the calls made meanwhile run as deep as the game's own (some callees keep stack addresses)
+struct Pushed {
+    uint32_t saved;
+    explicit Pushed(uint32_t value) : saved(t_ctx->esp) {
+        t_ctx->esp -= 4;
+        kernel::W32(t_ctx->esp, value);
+    }
+    ~Pushed() { t_ctx->esp = saved; }
+};
+
+// a menu's item i (+4)
+uint32_t MenuItem(uint32_t menu, int32_t i) { return at<uint32_t>(at<uint32_t>(menu, 4), uint32_t(i) * 4); }
+
+// the font index of a name, through a 31-character copy of it on the stack; 8 when there is none
+uint32_t FontIndex(uint32_t name) {
+    GuestArray<uint8_t, 0x20> copy({});
+    Call(kStrncpy, {copy.addr(), name, 0x1F});
+    at<uint8_t>(copy.addr(), 0x1F) = 0;
+    return CallEax(kFindFont, copy.addr(), {1});
+}
+
 // a method of a game object by its vtable slot (thiscall: the object in ecx)
 uint32_t VCall(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> args = {}) {
     return CallReg(&X86Context::ecx, object, at<uint32_t>(at<uint32_t>(object, 0), slot), args);
+}
+
+// the same with eax as the game's code leaves it at the call (some of these methods hand back eax with only al set)
+uint32_t VCallEax(uint32_t object, uint32_t slot, uint32_t eax, std::initializer_list<uint32_t> args = {}) {
+    return CallRegs(at<uint32_t>(at<uint32_t>(object, 0), slot), {{&X86Context::ecx, object}, {&X86Context::eax, eax}}, args);
 }
 
 // an object's deleting destructor (vtable slot 0) with flags 1: destroyed and freed
@@ -281,6 +311,103 @@ uint32_t UI_DialogLayoutButtons(uint32_t mgr, uint8_t flag) {
     return CallRegs(kLayoutButtons, {{&X86Context::eax, (mgr & ~0xFFu) | flag}, {&X86Context::edi, dialog}}, {});
 }
 
+// a menu's selected item (+0x22) accepted: when the item does not take it itself (its vtable +0x24 returns 0), the
+// menu's own accept (+0x38) with the index; eax the last call's, else the caller's
+uint32_t UIMenu_OnAccept(uint32_t menu, uint32_t eax) {
+    Pushed esi(t_ctx->esi);
+    const int16_t selected = at<int16_t>(menu, 0x22);
+    if (selected < 0) return eax;
+    eax = VCallEax(MenuItem(menu, selected), 0x24, uint32_t(int32_t(selected)));
+    if (eax & 0xFF) return eax;
+    return VCallEax(menu, 0x38, at<uint32_t>(menu, 0), {uint32_t(int32_t(selected))});
+}
+
+// the first item that does not refuse selection (vtable +0x24 returning 0 stops the walk) selected through the
+// menu's +0x88 (index, 0); eax the last call's, the count, or the caller's
+uint32_t UIMenu_SelectFirst(uint32_t menu, uint32_t eax) {
+    int32_t i = 0;
+    for (; i < at<int16_t>(menu, 0x26); i++) {
+        eax = VCallEax(MenuItem(menu, i), 0x24, at<uint32_t>(menu, 4));
+        if (!(eax & 0xFF)) break;
+        eax = uint32_t(int32_t(at<int16_t>(menu, 0x26)));
+    }
+    if (i < at<int16_t>(menu, 0x26)) eax = VCallEax(menu, 0x88, eax, {uint32_t(i), 0});
+    return eax;
+}
+
+// every item's layer set (vtable +0x60 with both arguments); eax the count, else the caller's
+uint32_t UIMenu_SetItemsLayer(uint32_t menu, uint32_t a, uint32_t b, uint32_t eax) {
+    for (int32_t i = 0; i < at<int16_t>(menu, 0x26); i++) {
+        VCallEax(MenuItem(menu, i), 0x60, at<uint32_t>(menu, 4), {a, b});
+        eax = uint32_t(int32_t(at<int16_t>(menu, 0x26)));
+    }
+    return eax;
+}
+
+// every item's scale set (vtable +0x5c); eax the count, else the caller's
+uint32_t UIMenu_SetItemsScale(uint32_t menu, uint32_t scale, uint32_t eax) {
+    for (int32_t i = 0; i < at<int16_t>(menu, 0x26); i++) {
+        VCallEax(MenuItem(menu, i), 0x5C, at<uint32_t>(menu, 4), {scale});
+        eax = uint32_t(int32_t(at<int16_t>(menu, 0x26)));
+    }
+    return eax;
+}
+
+// a screen manager's frame: the active screen's update (vtable +0x30, the argument passed on), then the manager's
+// own (+0x14); the in-game screens' update is the same code
+uint32_t UIScreenMgr_Update(uint32_t mgr, uint32_t arg) {
+    const int32_t active = at<int32_t>(mgr, 0xC);
+    uint32_t eax = uint32_t(active);
+    if (active >= 0) {
+        if (const uint32_t screen = at<uint32_t>(at<uint32_t>(mgr, 4), uint32_t(active) * 4))
+            eax = VCallEax(screen, 0x30, arg, {arg});
+    }
+    return VCallEax(mgr, 0x14, eax);
+}
+
+// the manager's layout (vtable +0x18), then each screen's (+0x1c); eax the count
+uint32_t UIScreenMgr_LayoutAll(uint32_t mgr) {
+    VCallEax(mgr, 0x18, at<uint32_t>(mgr, 0));
+    for (int32_t i = 0; i < at<int32_t>(mgr, 0x14); i++)
+        VCallEax(at<uint32_t>(at<uint32_t>(mgr, 4), uint32_t(i) * 4), 0x1C, uint32_t(at<int32_t>(mgr, 0x14)));
+    return uint32_t(at<int32_t>(mgr, 0x14));
+}
+
+// the stick's UI directions (bits 4 to 32) read into the manager's held bits (+0x18, a short); eax the last read's,
+// or the last bit's mask
+uint32_t UIScreenMgr_ReadStickDirections(uint32_t mgr) {
+    uint32_t eax = 0;
+    for (uint32_t bit = 4; bit <= 0x20; bit <<= 1) {
+        eax = Call(kStickHeld, {bit});
+        if (eax & 0xFF) {
+            at<uint16_t>(mgr, 0x18) |= uint16_t(bit);
+        } else {
+            eax = ~bit;
+            at<uint16_t>(mgr, 0x18) &= uint16_t(eax);
+        }
+    }
+    return eax;
+}
+
+// a font table's entry for a name (eax) set to a font (esi): the font (+4, 4 bytes an entry) and whether it is
+// loaded (+0x3c, a byte an entry); the table in edi. Returns the index (8: no such font, nothing set)
+uint32_t UIFontTable_SetByName(uint32_t table, uint32_t name, uint32_t font) {
+    const uint32_t index = FontIndex(name);
+    if (index == 8) return index;
+    at<uint32_t>(table, index * 4 + 4) = font;
+    at<uint8_t>(table, index + 0x3C) = font != 0;
+    return index;
+}
+
+// the same on the UI's own font table (ui_fonts 0x95f8d4, ui_fontLoaded 0x95f90c)
+uint32_t UI_SetFontByName(uint32_t name, uint32_t font) {
+    const uint32_t index = FontIndex(name);
+    if (index == 8) return index;
+    title_global<uint32_t>(0x0095F8D4 + index * 4) = font;
+    title_global<uint8_t>(0x0095F90C + index) = font != 0;
+    return index;
+}
+
 }  // namespace decomp
 
 // the panel in eax
@@ -417,4 +544,60 @@ DECOMP_FUNC(00012370) {
 DECOMP_FUNC(00012390) {
     ctx.eax = decomp::UI_DialogLayoutButtons(ctx.eax, uint8_t(decomp::Arg(ctx, 0)));
     ctx.esp += 4 + 4;
+}
+
+// the menu in ecx, one unused stack argument (ret 4)
+DECOMP_FUNC(0030EF20) {
+    ctx.eax = decomp::UIMenu_OnAccept(ctx.ecx, ctx.eax);
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(0030EF50) {
+    ctx.eax = decomp::UIMenu_SelectFirst(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in ecx, two stack arguments (ret 8)
+DECOMP_FUNC(0030EF90) {
+    ctx.eax = decomp::UIMenu_SetItemsLayer(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.eax);
+    ctx.esp += 4 + 8;
+}
+
+// the menu in ecx, the scale on the stack (ret 4)
+DECOMP_FUNC(0030EFD0) {
+    ctx.eax = decomp::UIMenu_SetItemsScale(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax);
+    ctx.esp += 4 + 4;
+}
+
+// the manager in ecx, the argument on the stack (ret 4)
+DECOMP_FUNC(0030EEA0) {
+    ctx.eax = decomp::UIScreenMgr_Update(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00313CE0) {
+    ctx.eax = decomp::UIScreenMgr_Update(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(0030EED0) {
+    ctx.eax = decomp::UIScreenMgr_LayoutAll(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00314750) {
+    ctx.eax = decomp::UIScreenMgr_ReadStickDirections(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the table in edi, the name in eax, the font in esi
+DECOMP_FUNC(0030F380) {
+    ctx.eax = decomp::UIFontTable_SetByName(ctx.edi, ctx.eax, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name in eax, the font in esi
+DECOMP_FUNC(00315360) {
+    ctx.eax = decomp::UI_SetFontByName(ctx.eax, ctx.esi);
+    decomp::ReturnCdecl(ctx);
 }
