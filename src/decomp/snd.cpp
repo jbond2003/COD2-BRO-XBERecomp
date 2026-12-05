@@ -390,6 +390,112 @@ uint32_t SndBank_IsLoading(uint32_t handle) {
     return ctx.ecx;
 }
 
+// a load request set up: its file (+4, flag 2 when it has a slot), offsets (+0x10, +0x14), no handles (+8, +0xc), the
+// shared 4 KB buffer (0x91f780, +0x18, filled with 0xbf) and its slot (+0x20); its state (+0) 0. eax the fill word
+uint32_t Snd_InitRequest(uint32_t req, uint32_t file, uint32_t a, uint32_t b, uint32_t slot) {
+    at<uint32_t>(req, 0x14) = b;
+    at<uint32_t>(req, 0x10) = a;
+    at<uint32_t>(req, 8) = 0xFFFFFFFFu;
+    at<uint32_t>(req, 0xC) = 0xFFFFFFFFu;
+    at<uint32_t>(req, 0x18) = 0x0091F780;
+    at<uint32_t>(req, 4) = file;
+    at<uint32_t>(req, 0x20) = slot;
+    if (slot != 0xFFFFFFFFu) at<uint32_t>(req, 4) = file | 2;
+    for (uint32_t i = 0; i < 0x400; i++) title_global<uint32_t>(0x0091F780 + i * 4) = 0xBFBFBFBFu;
+    t_ctx->ecx = 0;
+    at<uint32_t>(req, 0) = 0;
+    return 0xBFBFBFBFu;
+}
+
+// a sound format's (eax) channel count: the bits set in its channel mask (+6), 1 for no mask, 0 for no format
+uint32_t SndFormat_GetChannelCount(uint32_t fmt) {
+    if (fmt == 0) return 0;
+    const uint8_t mask = at<uint8_t>(fmt, 6);
+    if (mask == 0) return 1;
+    uint8_t al = uint8_t(((mask >> 1) & 0x55) + (mask & 0x55));
+    const uint32_t c = uint8_t(((al >> 2) & 0x33) + (al & 0x33));
+    return (c >> 4) + (c & 0xF);
+}
+
+// `size` bytes of the sound arena (used 0x90a894 past its base 0x90a890, limit 0x90a898) taken at an `align` (ecx)
+// boundary: eax the aligned offset, 0 when past the limit, 1 while the arena has no base. The used size grows by
+// size + align - 1 as the code does
+uint32_t SndArena_Alloc(uint32_t align, uint32_t size) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(8);  // esi, edi
+    const uint32_t used = title_global<uint32_t>(0x0090A894);
+    const uint32_t base = title_global<uint32_t>(0x0090A890);
+    const uint32_t q = (used + base + align - 1) / align;
+    ctx.edx = size + align;
+    const uint32_t off = q * align;
+    const uint32_t end = used + ctx.edx - 1;
+    title_global<uint32_t>(0x0090A894) = end;
+    if (base == 0) {
+        ctx.ecx = end;
+        return 1;
+    }
+    ctx.ecx = title_global<uint32_t>(0x0090A898) < end ? 0 : off;
+    return ctx.ecx;
+}
+
+// the index of a 64-bit mask's (lo, hi) lowest bit among the bits of a 64-bit set (eax), counted by population
+// (0xc8c10) below it; -1 when the mask is not all in the set
+uint32_t Snd_MaskBitIndex64(uint32_t set, uint32_t lo, uint32_t hi) {
+    StackDepth pushes(12);  // ebx, esi, edi
+    const uint32_t s0 = at<uint32_t>(set, 0);
+    const uint32_t s1 = at<uint32_t>(set, 4);
+    if ((s0 & lo) != lo || (s1 & hi) != hi) return 0xFFFFFFFFu;
+    const uint64_t below = ((uint64_t(hi) << 32 | lo) * 2) - 1;
+    return Call(0x000C8C10, {uint32_t(below) & s0, uint32_t(below >> 32) & s1}) - 1;
+}
+
+// a bank load request added for `file` (-1: eax -1) in the first free slot of the 12 at 0x8bd770: its handle the
+// slot's next generation (a multiple of 12 above the old one, plus the slot) << 16 | 0xffff, the owner, file, offset
+// and callback kept, the request number from 0x90a93c, state 1; eax the handle, -1 when no slot is free
+uint32_t SndBank_AddLoadRequest(uint32_t owner, uint32_t file, uint32_t offset, uint32_t callback) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_edi(4);
+    if (file == 0xFFFFFFFFu) return ctx.eax | file;
+    StackDepth push_esi(4);
+    uint32_t s = 0x008BD770, i = 0;
+    for (; s < 0x008BD8F0; s += 0x20, i++)
+        if (at<uint32_t>(s, 4) == 0) break;
+    if (s >= 0x008BD8F0) {
+        ctx.ecx = s;
+        return 0xFFFFFFFFu;
+    }
+    const uint32_t gen = at<uint16_t>(s, 2);
+    const uint32_t next = gen / 12 + 1;
+    uint32_t handle = ((next * 3) << 18) & 0x7FFF0000u;
+    at<uint32_t>(s, 8) = owner;
+    at<uint32_t>(s, 0x10) = offset;
+    handle = (handle + (i << 16)) | 0xFFFF;
+    const uint32_t n = title_global<uint32_t>(0x0090A93C);
+    at<uint32_t>(s, 0x14) = n;
+    title_global<uint32_t>(0x0090A93C) = n + 1;
+    at<uint32_t>(s, 0xC) = file;
+    at<uint32_t>(s, 0) = handle;
+    at<uint32_t>(s, 4) = 1;
+    at<uint32_t>(s, 0x18) = 0;
+    at<uint32_t>(s, 0x1C) = callback;
+    ctx.ecx = s;
+    ctx.edx = callback;
+    return handle;
+}
+
+// the number of bits set in a 64-bit value (lo, hi), by the code's pairwise sums; eax the count
+uint32_t Snd_PopCount64(uint32_t lo, uint32_t hi) {
+    StackDepth pushes(8);  // esi, edi
+    uint64_t v = uint64_t(hi) << 32 | lo;
+    v = ((v >> 1) & 0x5555555555555555ull) + (v & 0x5555555555555555ull);
+    v = ((v >> 2) & 0x3333333333333333ull) + (v & 0x3333333333333333ull);
+    v = ((v >> 4) & 0x0F0F0F0F0F0F0F0Full) + (v & 0x0F0F0F0F0F0F0F0Full);
+    v = ((v >> 8) & 0x00FF00FF00FF00FFull) + (v & 0x00FF00FF00FF00FFull);
+    v = ((v >> 16) & 0x0000FFFF0000FFFFull) + (v & 0x0000FFFF0000FFFFull);
+    t_ctx->ecx = uint32_t(v);
+    return uint32_t(v >> 32) + uint32_t(v);
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(000C6390) {
@@ -621,5 +727,51 @@ DECOMP_FUNC(0001EEE0) {
 // cdecl: the request handle
 DECOMP_FUNC(000C5C20) {
     ctx.eax = decomp::SndBank_IsLoading(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the request, its file, two offsets, its slot
+DECOMP_FUNC(000C8D80) {
+    ctx.eax = decomp::Snd_InitRequest(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3),
+                                      decomp::Arg(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the format in eax
+DECOMP_FUNC(000C6710) {
+    ctx.eax = decomp::SndFormat_GetChannelCount(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the alignment in ecx; cdecl: the size
+DECOMP_FUNC(000C3550) {
+    ctx.eax = decomp::SndArena_Alloc(ctx.ecx, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the set in eax; cdecl: the mask's low and high halves
+DECOMP_FUNC(000C8D30) {
+    ctx.eax = decomp::Snd_MaskBitIndex64(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the owner, the file, the offset, the callback
+DECOMP_FUNC(000C5B90) {
+    ctx.eax = decomp::SndBank_AddLoadRequest(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                             decomp::Arg(ctx, 3));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the value's low and high halves (three copies of the same code)
+DECOMP_FUNC(000C39A0) {
+    ctx.eax = decomp::Snd_PopCount64(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(000C5560) {
+    ctx.eax = decomp::Snd_PopCount64(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(000C8C10) {
+    ctx.eax = decomp::Snd_PopCount64(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }

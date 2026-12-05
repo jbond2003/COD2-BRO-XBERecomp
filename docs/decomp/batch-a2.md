@@ -2,3 +2,11 @@
 
 | Function | Address | File | Checked |
 |---|---|---|---|
+| Sound format channel count | 0xC6710 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound load request init | 0xC8D80 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 (with and without a slot) |
+| Sound arena alloc | 0xC3550 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound 64-bit bit count (copy 1) | 0xC39A0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound 64-bit bit count (copy 2) | 0xC5560 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound 64-bit bit count (copy 3) | 0xC8C10 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound mask bit index (64-bit) | 0xC8D30 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound bank add load request | 0xC5B90 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 (no file, no free slot, a free slot) |
