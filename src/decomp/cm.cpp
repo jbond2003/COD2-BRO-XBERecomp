@@ -19,6 +19,8 @@ constexpr uint32_t kTraceBoxThroughBrush = 0x002CBCA0;      // (eax trace work; 
 constexpr uint32_t kTraceCapsuleThroughBrush = 0x002CB890;  // (ecx trace work; brush)
 constexpr uint32_t kFindModel = 0x0001CFC0;
 constexpr uint32_t kGatherTree = 0x002C6840;
+constexpr uint32_t kVec4Normalize = 0x002A3240;      // (eax vector, esi out), the length on the x87
+constexpr uint32_t kBoxTreeStackPush = 0x0001BEF0;   // CM_BoxTreeStack_Push(node, count, axis)
 constexpr uint32_t kQuadTreeLeaf = 0x000B15C0;   // the cell of a quad tree holding a point (ecx tree; point, center, size)
 constexpr uint32_t kTestInLeaf = 0x002DA4D0;     // the position test against a quad tree leaf (work, tree, leaf)     // the quad tree walk for a box
 constexpr uint32_t kTempBoxModel = 0x002CCC50;   // CM_TempBoxModel(eax maxs, edx capsule; mins, contents)
@@ -653,6 +655,94 @@ uint32_t CM_RayHitsTriangle(uint32_t a, uint32_t c, uint32_t origin, uint32_t di
     return miss | 1;
 }
 
+// the sight test of a trace against a sphere (CM_TraceThroughSphere's quadratic): radius the trace's (+0x164) plus the
+// extra; a start inside (c = |start - origin|^2 - r^2 at or below 0) blocks (0); moving away (b = dir (+0xe0) . (start
+// - origin) at or above 0) or missing (b^2 - c a below 0, a at +0xf0) does not (1); else the entry fraction ((-b -
+// sqrt) / a, plus b * 0x0083ec68 / |start - origin|, on the x87) blocks when it lands below the trace's fraction
+// (+0x120). The difference is normalized in the game's frame (Vec4Normalize), at its depth
+uint32_t CM_SphereBlocksSight(uint32_t origin, uint32_t start, uint32_t work, float extra) {
+    KeepEsp keep;
+    const uint32_t base = ((t_ctx->esp - 4) & ~15u) - 0x40;
+    t_ctx->esp = base;
+    const uint32_t delta = base + 0x20, unit = base + 0x30;
+    for (uint32_t k = 0; k < 4; k++) at<float>(delta, k * 4) = at<float>(start, k * 4) - at<float>(origin, k * 4);
+    const float dx = at<float>(delta, 0), dy = at<float>(delta, 4), dz = at<float>(delta, 8);
+    const float xx = dx * dx, yy = dy * dy, zz = dz * dz;
+    const float xy = xx + yy;
+    const float sq = xy + zz;
+    float r = at<float>(work, 0x164) + extra;
+    r = r * r;
+    const float c = sq - r;
+    if (0.0f >= c) return 0;
+    const float bx = at<float>(work, 0xE0) * dx, by = at<float>(work, 0xE4) * dy, bz = at<float>(work, 0xE8) * dz;
+    const float bxy = bx + by;
+    const float b = bxy + bz;
+    if (b >= 0.0f) return 1;
+    const float a = at<float>(work, 0xF0);
+    const float bb = b * b;
+    const float ca = c * a;
+    const float disc = bb - ca;
+    if (0.0f > disc) return 1;
+    const float nudge_num = float(X87(double(b) * double(g(0x0083EC68))));
+    X86Context& ctx = *t_ctx;
+    CallRegs(kVec4Normalize, {{&X86Context::eax, delta}, {&X86Context::esi, unit}}, {});
+    const double length = X87_ST(0);
+    x87_pop(ctx);
+    const double nudge = X87(double(nudge_num) / length);
+    const double root = X87(std::sqrt(double(disc)));
+    const double near = X87(-double(b) - root);
+    const double frac = X87(near / double(a));
+    const double sum = X87(nudge + frac);
+    return double(at<float>(work, 0x120)) > sum ? 0 : 1;
+}
+
+// the next node of a tree's box walk (Q3 style bounding box tree, stack of triples {node, count, axis} at 0x0090a020,
+// depth 0x0090a620): triples popped until one whose node's split plane (rows at tree +0x34, indexed by tree +0x3c
+// flags & 0x3f, component axis) the box straddles; the node's remaining siblings (counts from the byte pairs at tree
+// +0x4c) and the side the box reaches pushed back with the next axis; returns the node, 0xffff when the stack runs
+// empty, in ax over what eax held (the game's register garbage, passed in and out)
+uint32_t CM_BoxTreeStack_Next(uint32_t tree, uint32_t mins, uint32_t maxs, uint32_t eax, uint32_t ebx, uint32_t ebp) {
+    uint16_t si = title_global<uint16_t>(0x0090A620);
+    auto slot = [](uint16_t i) -> uint16_t& { return title_global<uint16_t>(0x0090A020 + uint32_t(i) * 2); };
+    while (si) {
+        si--;
+        const uint16_t axis = slot(si);
+        si--;
+        const uint16_t count = slot(si);
+        si--;
+        const uint16_t node = slot(si);
+        const uint32_t pairs = at<uint32_t>(tree, 0x4C);
+        const uint16_t before = at<uint8_t>(pairs, node * 2u);
+        const uint16_t after = at<uint8_t>(pairs, node * 2u + 1);
+        const uint32_t plane =
+            at<uint32_t>(tree, 0x34) + ((at<uint32_t>(at<uint32_t>(tree, 0x3C), node * 4u) & 0x3F) << 4);
+        const uint16_t rest = uint16_t(count - before - after - 1);
+        const uint16_t next_axis = uint16_t((axis + 1) % 3);
+        if (rest) {
+            slot(si++) = uint16_t(after + before + node + 1);
+            slot(si++) = rest;
+            slot(si++) = next_axis;
+        }
+        if (at<float>(plane, axis * 4u) > at<float>(mins, axis * 4u) && before) {
+            slot(si++) = uint16_t(node + 1);
+            slot(si++) = before;
+            slot(si++) = next_axis;
+        }
+        eax = axis;
+        if (at<float>(maxs, axis * 4u) > at<float>(plane, axis * 4u)) {
+            title_global<uint16_t>(0x0090A620) = si;
+            if (after) {
+                const uint32_t first = ((ebx & 0xFFFF0000u) | before) + ((ebp & 0xFFFF0000u) | node) + 1;
+                eax = CallEax(kBoxTreeStackPush, first, {first, after, next_axis});
+                eax = (first & 0xFFFF0000u) | (eax & 0xFFFFu);
+            }
+            return (eax & 0xFFFF0000u) | node;
+        }
+    }
+    title_global<uint16_t>(0x0090A620) = si;
+    return eax | 0xFFFFu;
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -837,5 +927,18 @@ DECOMP_FUNC(002D3E10) {
 DECOMP_FUNC(002DA9D0) {
     decomp::CM_TestInWorldTrees(ctx.edi);
     decomp::ReturnCdecl(ctx);
+}
+
+// the sphere origin in eax, the start in ecx, the trace work in edi; the extra radius on the stack
+DECOMP_FUNC(002D3F40) {
+    ctx.eax = decomp::CM_SphereBlocksSight(ctx.eax, ctx.ecx, ctx.edi, decomp::ArgF(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the tree in ecx; the mins and maxs on the stack, which it pops
+DECOMP_FUNC(0001BF40) {
+    ctx.eax = decomp::CM_BoxTreeStack_Next(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.eax, ctx.ebx, ctx.ebp);
+    decomp::ReturnCdecl(ctx);
+    ctx.esp += 8;
 }
 
