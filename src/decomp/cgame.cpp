@@ -23,6 +23,16 @@ constexpr uint32_t kStricmp = 0x001F1443;          // _stricmp
 constexpr uint32_t kTranslateString = 0x0027B9F0;  // CG_TranslateString(eax text, context)
 constexpr uint32_t kComError = 0x002938F0;         // Com_Error(code, format, ...)
 
+constexpr uint32_t kSinCos = 0x000110F0;          // SinCos(eax sin, ecx cos, radians)
+constexpr uint32_t kDrawQuadFn = 0x0092853C;       // the renderer's quad draw (vertices, texture corners, material)
+
+// the game's stack depth for the life of the scope, so that the calls made meanwhile run as deep as the game's own
+struct StackDepth {
+    uint32_t saved;
+    explicit StackDepth(uint32_t bytes) : saved(t_ctx->esp) { t_ctx->esp -= bytes; }
+    ~StackDepth() { t_ctx->esp = saved; }
+};
+
 constexpr uint32_t kViewSize = 0x0094C1A0;  // vmCvar cg_viewsize: handle +0, integer +0xC
 
 void SetViewSize(int32_t delta) {
@@ -211,6 +221,61 @@ void CG_SaveViewModelAnimTrees() {
         if (at<uint8_t>(model, 0x84) && at<uint32_t>(model, 0) == 0) Call(kComError, {1, 0x008387F8});
 }
 
+// CG_DrawRotatedPic (xmm0: the angle in degrees): the rectangle x, y, w, h (640x480 units, scaled to the screen by
+// 0x9758b8 / 0x9758bc) turned about its centre (sine and cosine from 0x110f0 of the angle x 0x83ed00 x 0x83ecfc) and
+// drawn by the renderer's quad (0x92853c) with the texture corners 0x839a3c. The locals sit where the game has them.
+uint32_t CG_DrawRotatedPic(float x, float y, float w, float h, uint32_t shader, float angle_deg) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t L = entry - 0x44;  // the game's esp after its sub esp, 0x40 and push ecx
+    const float a0 = angle_deg * g(0x0083ED00);
+    const float angle = a0 * g(0x0083ECFC);
+    {
+        StackDepth frame(0x40);  // the pushed ecx is the angle argument
+        CallRegs(kSinCos, {{&X86Context::ecx, L + 4}, {&X86Context::eax, L + 8}}, {Bits(angle)});
+    }
+    const float sx = g(0x009758B8), sy = g(0x009758BC), half = g(0x0083EB24);
+    const float s = at<float>(L, 8), c = at<float>(L, 4);
+    const float sxw = sx * w;
+    const float hw = sxw * half;
+    const float sxx = sx * x;
+    const float cx = sxx + hw;
+    const float syh = sy * h;
+    const float hh = syh * half;
+    const float syy = sy * y;
+    const float cy = syy + hh;
+    const float ws = hw * s;
+    const float wc = hw * c;
+    const float hs = hh * s;
+    const float hc = hh * c;
+    const float m1 = g(0x0083EB34);
+    const float wc1 = wc * g(0x0083EB20);
+    const float left = cx - wc1;
+    const float wsn = ws * m1;
+    const float right = wc + cx;
+    const float hcn = hc * m1;
+    const float hsn = hs * m1;
+    at<float>(L, 0x0C) = cx;
+    at<float>(L, 0x18) = ws;
+    at<float>(L, 0x20) = hc;
+    const float v1a = hsn + hcn;
+    const float v3a = hs + hcn;
+    const float v5a = hc + hs;
+    const float v7a = hc + hsn;
+    at<float>(L, 0x24) = left - wsn;
+    at<float>(L, 0x28) = v1a + cy;
+    at<float>(L, 0x2C) = right - wsn;
+    at<float>(L, 0x30) = v3a + cy;
+    at<float>(L, 0x34) = right - ws;
+    at<float>(L, 0x38) = v5a + cy;
+    at<float>(L, 0x3C) = left - ws;
+    const float last = v7a + cy;
+    at<float>(L, 0x40) = last;
+    ctx.xmm[0].u[0] = Bits(last), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    StackDepth frame(0x44);
+    return CallEax(title_global<uint32_t>(kDrawQuadFn), shader, {L + 0x24, 0x00839A3C, shader});
+}
+
 }  // namespace decomp
 
 // the text in esi
@@ -276,5 +341,12 @@ DECOMP_FUNC(0027CC80) {
 
 DECOMP_FUNC(00276B90) {
     decomp::CG_SaveViewModelAnimTrees();
+    decomp::ReturnCdecl(ctx);
+}
+
+// x, y, w, h and the material on the stack, the angle in xmm0; eax as the renderer's quad left it
+DECOMP_FUNC(0027CF40) {
+    ctx.eax = decomp::CG_DrawRotatedPic(decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2),
+                                        decomp::ArgF(ctx, 3), decomp::Arg(ctx, 4), ctx.xmm[0].f[0]);
     decomp::ReturnCdecl(ctx);
 }

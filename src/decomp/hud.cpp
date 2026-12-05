@@ -202,6 +202,70 @@ void HudManager_Detach(uint32_t self) {
     at<uint32_t>(self, 0x3C) = 0;
 }
 
+// a picture's x for the screen's aspect (0x3166a0: al wide or not, edx the picture, xmm0 the centre x; only al is read)
+uint32_t ScaleXForAspect(uint32_t wide_byte, uint32_t picture, float center_x) {
+    X86Context& ctx = *t_ctx;
+    ctx.xmm[0].u[0] = Bits(center_x), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    return CallRegs(0x003166A0, {{&X86Context::eax, wide_byte}, {&X86Context::edx, picture}}, {});
+}
+
+// the tank's shells for a wide screen or not: both pictures (+8, +0xc) about the centre x
+uint32_t HudCompTankShells_SetWidescreen(uint32_t self, uint32_t wide, float center_x) {
+    X86Context& ctx = *t_ctx;
+    Pushed push_ebx(ctx.ebx), push_esi(self);
+    ctx.xmm[3].u[0] = Bits(center_x), ctx.xmm[3].u[1] = 0, ctx.xmm[3].u[2] = 0, ctx.xmm[3].u[3] = 0;
+    ScaleXForAspect(wide & 0xFF, Element(self, 8), center_x);
+    return ScaleXForAspect(wide & 0xFF, Element(self, 0xC), center_x);
+}
+
+// an icon with a count for a wide screen or not: both pictures (+8, +0xc) about the centre x, when it has +0xc
+uint32_t HudCompIconCount_SetWidescreen(uint32_t self, uint32_t wide, float center_x) {
+    X86Context& ctx = *t_ctx;
+    Pushed push_esi(self);
+    if (Element(self, 0xC) == 0) return 0;
+    Pushed push_ebx(ctx.ebx);
+    ctx.xmm[3].u[0] = Bits(center_x), ctx.xmm[3].u[1] = 0, ctx.xmm[3].u[2] = 0, ctx.xmm[3].u[3] = 0;
+    ScaleXForAspect(wide & 0xFF, Element(self, 8), center_x);
+    return ScaleXForAspect(wide & 0xFF, Element(self, 0xC), center_x);
+}
+
+// HudCompMeter's constructor: visible, its vtable 0x8299b8, no panel (+8), the 12 pip pairs (+0xc..) empty,
+// +0xe4, +0xe8 and the float +0xec zero
+void HudCompMeter_Ctor(uint32_t self) {
+    at<uint8_t>(self, 4) = 1;
+    at<uint32_t>(self, 0) = 0x008299B8;
+    at<uint32_t>(self, 8) = 0;
+    for (uint32_t i = 0; i < 12; i++) {
+        at<uint32_t>(self, 0xC + i * 8) = 0;
+        at<uint32_t>(self, 0x10 + i * 8) = 0;
+    }
+    at<uint32_t>(self, 0xE4) = 0;
+    at<uint32_t>(self, 0xE8) = 0;
+    at<float>(self, 0xEC) = 0.0f;
+}
+
+// a panel's picture by name (0x321650: eax the panel, the name on the stack)
+uint32_t FindPicture(uint32_t panel, uint32_t name) { return CallEax(0x00321650, panel, {name}); }
+
+// the tank's shells from the panel: the loaded (0x82dd8c) and empty (0x82dd7c) pictures
+uint32_t HudCompTankShells_Setup(uint32_t self, uint32_t panel) {
+    Pushed push_esi(self), push_edi(panel);
+    at<uint32_t>(self, 8) = FindPicture(panel, 0x0082DD8C);
+    const uint32_t empty = FindPicture(panel, 0x0082DD7C);
+    at<uint32_t>(self, 0xC) = empty;
+    return empty;
+}
+
+// the grenades from the panel: two pictures (0x82dec8, 0x82deb8) and the count's text (0x3215c0, ebx the name 0x82dea8)
+uint32_t HudCompGrenades_Setup(uint32_t self, uint32_t panel) {
+    Pushed push_ebx(t_ctx->ebx), push_esi(self), push_edi(panel);
+    at<uint32_t>(self, 8) = FindPicture(panel, 0x0082DEC8);
+    at<uint32_t>(self, 0xC) = FindPicture(panel, 0x0082DEB8);
+    const uint32_t count = CallRegs(0x003215C0, {{&X86Context::ebx, 0x0082DEA8}}, {panel});
+    at<uint32_t>(self, 0x10) = count;
+    return count;
+}
+
 }  // namespace decomp
 
 // the component in ecx, the flag on the stack (ret 4)
@@ -286,5 +350,34 @@ DECOMP_FUNC(00311090) {
 // the manager in ecx, one unused stack argument (ret 4)
 DECOMP_FUNC(00311AE0) {
     decomp::HudManager_Detach(ctx.ecx);
+    ctx.esp += 4 + 4;
+}
+
+// the component in ecx; the flag and the centre x on the stack (ret 8); eax as the last call left it
+DECOMP_FUNC(00318750) {
+    ctx.eax = decomp::HudCompTankShells_SetWidescreen(ctx.ecx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+DECOMP_FUNC(00317550) {
+    ctx.eax = decomp::HudCompIconCount_SetWidescreen(ctx.ecx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the meter in eax, which it returns; xmm0 left zero
+DECOMP_FUNC(00317BD0) {
+    decomp::HudCompMeter_Ctor(ctx.eax);
+    ctx.xmm[0].u[0] = 0, ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the component in ecx, the panel on the stack (ret 4); eax the last element found
+DECOMP_FUNC(003242B0) {
+    ctx.eax = decomp::HudCompTankShells_Setup(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00324480) {
+    ctx.eax = decomp::HudCompGrenades_Setup(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
 }
