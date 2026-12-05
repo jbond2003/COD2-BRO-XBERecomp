@@ -7243,6 +7243,70 @@ uint32_t FxAxis_Frame(uint32_t dir, uint32_t forward, uint32_t right, uint32_t u
     return up;
 }
 
+// the quad op renderers (0x40 bytes of the allocator, aligned 16, set up by `ctor`) and the grid op renderers (0x50
+// bytes) from a parameter block (`params`: rows +0 of 16 bytes, count word +6): a description in locals of the rows'
+// second values, the third and fourth of one row, four 1s and three slots for up to three optional rows (by the
+// count: one row to the first slot; two to the last two; three or four to all three, a fourth row then given by value
+// to 0x99100). The compiler's other copies go to locals no result reads. eax the renderer, or 0
+static uint32_t FxRenderer_NewDescribed(uint32_t params, uint32_t ctor, bool grid) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t rows = at<uint32_t>(params, 0);
+    auto y = [&](uint32_t k) { return at<uint32_t>(rows + k * 16, 4); };
+    const uint32_t one = title_global<uint32_t>(0x0083EB20);
+    const uint32_t D = grid ? entry - 0x38 : entry - 0x30;
+    const uint32_t first = grid ? 5 : 3, axis_row = grid ? 4 : 2;
+    StackDepth frame(grid ? 0x54 : 0x48);  // the locals, then esi and edi (and ebx first for a grid)
+    kernel::W32(D + 0, y(0));
+    kernel::W32(D + 4, y(1));
+    for (uint32_t i = 0; i < 3; i++) kernel::W32(D + 8 + i * 4, at<uint32_t>(rows + axis_row * 16, 4 + i * 4));
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(D + 0x14 + i * 4, one);
+    for (uint32_t i = 0; i < 3; i++) kernel::W32(D + 0x24 + i * 4, 0);
+    if (grid) {
+        kernel::W32(D + 0x30, y(2));
+        kernel::W32(D + 0x34, y(3));
+    }
+    const uint32_t extra = uint32_t(int32_t(at<int16_t>(params, 6))) - (first + 1);
+    X86Xmm x0 = SsScalar(0);
+    for (uint32_t i = 1; i < 4; i++) x0.u[i] = 0;
+    if (extra == 0) {
+        kernel::W32(D + 0x24, y(first));
+    } else if (extra == 1) {
+        kernel::W32(D + 0x28, y(first));
+        kernel::W32(D + 0x2C, y(first + 1));
+        x0 = SsScalar(y(first + 1));
+    } else if (extra <= 3) {
+        kernel::W32(D + 0x24, y(first));
+        kernel::W32(D + 0x28, y(first + 1));
+        kernel::W32(D + 0x2C, y(first + 2));
+        x0 = SsScalar(y(first + 2));
+    }
+    ctx.xmm[0] = x0;
+    ctx.xmm[1] = SsScalar(one);
+    if (extra == 3) {
+        const uint32_t row = rows + (first + 3) * 16;
+        CallRegs(0x00099100, {{&X86Context::eax, at<uint32_t>(row, 0xC)}, {&X86Context::ecx, D},
+                              {&X86Context::edx, at<uint32_t>(row, 8)}},
+                 {at<uint32_t>(row, 0), at<uint32_t>(row, 4), at<uint32_t>(row, 8), at<uint32_t>(row, 0xC)});
+    }
+    const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+    const uint32_t r = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 4), {{&X86Context::eax, at<uint32_t>(alloc, 0)},
+                                                                         {&X86Context::ecx, alloc},
+                                                                         {&X86Context::edx, at<uint32_t>(alloc, 0)}},
+                                {grid ? 0x50u : 0x40u, 0x10});
+    if (r == 0) return 0;
+    return CallRegs(ctor, {{&X86Context::eax, r}, {&X86Context::ecx, r}}, {D});
+}
+
+uint32_t FxRenderer_NewOp53(uint32_t params) { return FxRenderer_NewDescribed(params, 0x0009EF00, false); }
+uint32_t FxRenderer_NewOp5b(uint32_t params) { return FxRenderer_NewDescribed(params, 0x0009EBC0, false); }
+uint32_t FxRenderer_NewOpd5(uint32_t params) { return FxRenderer_NewDescribed(params, 0x0009E940, false); }
+uint32_t FxRenderer_NewOpdd(uint32_t params) { return FxRenderer_NewDescribed(params, 0x0009E530, false); }
+uint32_t FxRenderer_NewOpGrid(uint32_t params) { return FxRenderer_NewDescribed(params, 0x0009ED10, true); }
+uint32_t FxRenderer_NewOp15b(uint32_t params) { return FxRenderer_NewDescribed(params, 0x0009EA80, true); }
+uint32_t FxRenderer_NewOp9d5(uint32_t params) { return FxRenderer_NewDescribed(params, 0x0009E800, true); }
+uint32_t FxRenderer_NewOp1dd(uint32_t params) { return FxRenderer_NewDescribed(params, 0x0009E6C0, true); }
+
 }  // namespace decomp
 
 // the system in ecx
@@ -9044,5 +9108,53 @@ DECOMP_FUNC(000A5F20) {
 // cdecl: the direction and the forward, right and up outputs
 DECOMP_FUNC(0009DDB0) {
     ctx.eax = decomp::FxAxis_Frame(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the parameter block (FxRenderer_NewOp53)
+DECOMP_FUNC(00099CE0) {
+    ctx.eax = decomp::FxRenderer_NewOp53(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// FxRenderer_NewOp5b
+DECOMP_FUNC(0009A5A0) {
+    ctx.eax = decomp::FxRenderer_NewOp5b(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// FxRenderer_NewOpd5
+DECOMP_FUNC(0009A850) {
+    ctx.eax = decomp::FxRenderer_NewOpd5(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// FxRenderer_NewOpdd
+DECOMP_FUNC(0009AB00) {
+    ctx.eax = decomp::FxRenderer_NewOpdd(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// FxRenderer_NewOpGrid
+DECOMP_FUNC(00099F90) {
+    ctx.eax = decomp::FxRenderer_NewOpGrid(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// FxRenderer_NewOp15b
+DECOMP_FUNC(0009ADB0) {
+    ctx.eax = decomp::FxRenderer_NewOp15b(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// FxRenderer_NewOp9d5
+DECOMP_FUNC(0009B0A0) {
+    ctx.eax = decomp::FxRenderer_NewOp9d5(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// FxRenderer_NewOp1dd
+DECOMP_FUNC(0009B390) {
+    ctx.eax = decomp::FxRenderer_NewOp1dd(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }

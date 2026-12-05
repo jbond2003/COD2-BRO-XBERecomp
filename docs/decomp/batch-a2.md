@@ -28,3 +28,11 @@
 | Disc domain set up (FxDiscDomain_Init) | 0xA5A80 | src/decomp/fx.cpp | play check, 10 calls, bad 0; made-up tests: general normal, along x, along z, zero |
 | Circle domain set up (FxCircleDomain_Init) | 0xA5F20 | src/decomp/fx.cpp | play check, 10 calls, bad 0; made-up tests: general normal, along x, along z, zero |
 | Axis frame from a direction (FxAxis_Frame) | 0x9DDB0 | src/decomp/fx.cpp | not reached in play; made-up tests: general, along z, near z, zero |
+| Op 53 renderer made (FxRenderer_NewOp53) | 0x99CE0 | src/decomp/fx.cpp | play check, 1 call, bad 0 (same code as the 5b, d5 and dd ones) |
+| Op 5b renderer made (FxRenderer_NewOp5b) | 0x9A5A0 | src/decomp/fx.cpp | not reached in play; made-up tests: 3 to 8 rows |
+| Op d5 renderer made (FxRenderer_NewOpd5) | 0x9A850 | src/decomp/fx.cpp | not reached in play; made-up tests: 3 to 8 rows |
+| Op dd renderer made (FxRenderer_NewOpdd) | 0x9AB00 | src/decomp/fx.cpp | not reached in play; made-up tests: 3 to 8 rows |
+| Grid op renderer made (FxRenderer_NewOpGrid) | 0x99F90 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Op 15b renderer made (FxRenderer_NewOp15b) | 0x9ADB0 | src/decomp/fx.cpp | play check, 10 calls, bad 0; made-up tests: 5 to 10 rows |
+| Op 9d5 renderer made (FxRenderer_NewOp9d5) | 0x9B0A0 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Op 1dd renderer made (FxRenderer_NewOp1dd) | 0x9B390 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
