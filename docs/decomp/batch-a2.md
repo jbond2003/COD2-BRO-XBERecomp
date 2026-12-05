@@ -19,3 +19,12 @@
 | Sound voice state | 0xC4400 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
 | Sound voice for each | 0xC40C0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
 | Sound count busy voices | 0x293310 | src/decomp/snd.cpp | play, bad 0 |
+| Sound bank sound entry by id | 0xC58B0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound parameter by id (x87) | 0xC59B0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound bank find sound by name | 0xC57B0 | src/decomp/snd.cpp | made-up tests, bad 0 (a made-up bank of three) |
+| Sound format voice type | 0xC6FB0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound sources commit dirty bits | 0xC5100 | src/decomp/snd.cpp | play, bad 0 |
+| Sound set listener orientation | 0xC6640 | src/decomp/snd.cpp | play, bad 0 |
+| Sound normalize vector (copy 1) | 0xC6240 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound normalize vector (copy 2) | 0xC7EA0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound volume group by name | 0xC62E0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 (none, known, new, full) |

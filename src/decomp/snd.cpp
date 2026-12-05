@@ -439,6 +439,19 @@ uint32_t SndVoice_SetVector(uint32_t handle, uint32_t vec, uint32_t off, uint32_
     return v;
 }
 
+// the listener's forward (0x8bdad8) and up (0x8bdae4) axes set and normalized (0xc6240), and the listener's dirty bits
+// (0x8bda1c) marked; eax the dirty word
+uint32_t Snd_SetListenerOrientation(uint32_t forward, uint32_t up) {
+    for (uint32_t i = 0; i < 12; i += 4) title_global<uint32_t>(0x008BDAE4 + i) = at<uint32_t>(up, i);
+    for (uint32_t i = 0; i < 12; i += 4) title_global<uint32_t>(0x008BDAD8 + i) = at<uint32_t>(forward, i);
+    CallRegs(0x000C6240, {{&X86Context::eax, 0x008BDAD8}, {&X86Context::ecx, 0x008BDAD8}}, {});
+    CallRegs(0x000C6240, {{&X86Context::eax, 0x008BDAE4}, {&X86Context::ecx, 0x008BDAE4}}, {});
+    const uint32_t dirty = title_global<uint32_t>(0x008BDA1C) | 0xFC000;
+    title_global<uint32_t>(0x008BDA18) = title_global<uint32_t>(0x008BDA18);
+    title_global<uint32_t>(0x008BDA1C) = dirty;
+    return dirty;
+}
+
 // how many hardware slots' voices (+0xcc) are in a state other than 0 (SndVoice_GetState)
 uint32_t Snd_CountBusyVoices() {
     StackDepth pushes(12);  // ebx, esi, edi
@@ -486,6 +499,19 @@ uint32_t SndVoice_Pause(uint32_t handle) {
     return v;
 }
 
+// a sound's index by name (eax, "" for none) in a bank (esi: count +0x40, entries of 0x28 bytes +0x44), by binary
+// search (0x1f123f with the name compare 0xc5790); -1 when it is missing
+uint32_t SndBank_FindSound(uint32_t name, uint32_t bank) {
+    X86Context& ctx = *t_ctx;
+    StackDepth locals(0x28);
+    const uint32_t key = ctx.esp;
+    kernel::W32(key, name != 0 ? name : 0x0082DFEB);
+    const uint32_t found =
+        Call(0x001F123F, {key, at<uint32_t>(bank, 0x44), at<uint32_t>(bank, 0x40), 0x28, 0x000C5790});
+    if (found == 0) return 0xFFFFFFFFu;
+    return uint32_t(int32_t(found - at<uint32_t>(bank, 0x44)) / 40);
+}
+
 // a voice's (by handle) parameter `index` (below 0x2e) set (+0x10 + index*4) and marked dirty (bit `index` of the
 // 64-bit word +8); eax the dirty word's high half, or the voice (-1, 0) when nothing was set
 uint32_t SndVoice_SetParam(uint32_t handle, uint32_t index, uint32_t value_bits) {
@@ -521,6 +547,21 @@ uint32_t SndVoice_GetState(uint32_t handle) {
     return s;
 }
 
+// a sound entry by id: its bank's load request ((id >> 16) % 12 of 0x8bd770, matching id | 0xffff and loaded, state
+// 3), then entry (id & 0xffff) of the bank (+0x18: count +0x40, 0x28-byte entries +0x44, the count itself let
+// through); 0 otherwise
+uint32_t SndBank_GetSoundEntry(uint32_t id) {
+    StackDepth pushes(8);  // esi, edi
+    const uint32_t index = id & 0xFFFF;
+    const uint32_t key = id | 0xFFFF;
+    const uint32_t slot = ((key >> 16) % 12) * 32 + 0x008BD770;
+    const uint32_t req = at<uint32_t>(slot, 0) != key ? 0 : slot;
+    if (req == 0 || at<uint32_t>(req, 4) != 3) return 0;
+    const uint32_t bank = at<uint32_t>(req, 0x18);
+    if (index > at<uint32_t>(bank, 0x40)) return 0;
+    return at<uint32_t>(bank, 0x44) + index * 40;
+}
+
 // a voice (by handle) whose sound is loaded resumed: its pause count (+0xd2) lowered, and on the last resume the voice
 // marked to start (+0xd4 5: bit 2 of +0xd7) or unpaused (bit 1 of +0xd7 cleared). eax as the code leaves it
 uint32_t SndVoice_Resume(uint32_t handle) {
@@ -550,6 +591,114 @@ uint32_t Snd_MaskBitIndex64(uint32_t set, uint32_t lo, uint32_t hi) {
     if ((s0 & lo) != lo || (s1 & hi) != hi) return 0xFFFFFFFFu;
     const uint64_t below = ((uint64_t(hi) << 32 | lo) * 2) - 1;
     return Call(0x000C8C10, {uint32_t(below) & s0, uint32_t(below >> 32) & s1}) - 1;
+}
+
+// a sound's (by id) parameter `index` from its parameter set (+0x14: SndParams_Find 0xc56b0 of the index's bit, the
+// values +8), else `def`; on the x87 stack (through a local), xmm0 the value. eax as the code leaves it
+void SndVoice_GetParam(uint32_t id, uint32_t index, uint32_t def_bits) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    StackDepth push_ecx(4);
+    const uint32_t e = Call(kGetSound, {id});
+    ctx.eax = e;
+    uint32_t v = def_bits;
+    if (e != 0 && index < 0x2E) {
+        StackDepth push_esi(4);
+        const uint32_t params = at<uint32_t>(e, 0x14);
+        if (params != 0) {
+            const uint64_t bit = uint64_t(1) << index;
+            const uint32_t k = CallRegs(0x000C56B0, {{&X86Context::eax, params}, {&X86Context::esi, params}},
+                                        {uint32_t(bit), uint32_t(bit >> 32)});
+            ctx.eax = k;
+            if (k != 0xFFFFFFFFu) v = at<uint32_t>(params + k * 4, 8);
+        }
+    }
+    ctx.xmm[0].u[0] = v;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    kernel::W32(entry - 4, v);
+    x87_push(ctx, double(std::bit_cast<float>(v)));
+}
+
+// a vector (ecx) normalized into `out` (eax): its length on the x87 stack (kept as a float in a local), the vector
+// scaled by 1 / length (SSE), or zeroed when the length is not above 0x7ce5c8 (FLT_EPSILON); copied first, so `out`
+// may be the vector itself
+void Snd_NormalizeVector(uint32_t v, uint32_t out) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t local = ctx.esp - 4;
+    const double x = at<float>(v, 0);
+    const double y = at<float>(v, 4);
+    const double z = at<float>(v, 8);
+    double s = X87(x * x);
+    const double yy = X87(y * y);
+    s = X87(s + yy);
+    const double zz = X87(z * z);
+    s = X87(s + zz);
+    const double len = X87(std::sqrt(s));
+    const float lenf = float(len);
+    kernel::W32(local, Bits(lenf));
+    if (double(g(0x007CE5C8)) >= len) {
+        ctx.xmm[0].u[0] = ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+        at<uint32_t>(out, 0) = 0;
+        at<uint32_t>(out, 4) = 0;
+        at<uint32_t>(out, 8) = 0;
+        return;
+    }
+    at<uint32_t>(out, 0) = at<uint32_t>(v, 0);
+    const float inv = g(0x0083EB20) / lenf;
+    ctx.xmm[0].f[0] = inv;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    ctx.edx = at<uint32_t>(v, 4);
+    float r = at<float>(out, 0) * inv;
+    at<uint32_t>(out, 4) = ctx.edx;
+    ctx.ecx = at<uint32_t>(v, 8);
+    at<float>(out, 0) = r;
+    r = inv * at<float>(out, 4);
+    at<uint32_t>(out, 8) = ctx.ecx;
+    at<float>(out, 4) = r;
+    r = at<float>(out, 8) * inv;
+    at<float>(out, 8) = r;
+    ctx.xmm[1].f[0] = r;
+}
+
+// a sound format's (by pointer) voice type: 2 for type 6 (+4), else from its flags (+5) and channel count: 1 for 6
+// channels, 7 or 8 for stereo above or not above 24000 Hz (+0x20), else 3 or 4 (bit 0) for flag 2, 5 or 6 without it;
+// al only, the other bytes as the code leaves them
+uint32_t SndFormat_GetVoiceType(uint32_t fmt) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_esi(4);
+    if (at<uint8_t>(fmt, 4) == 6) return (ctx.eax & 0xFFFFFF00u) | 2;
+    const uint8_t flags = at<uint8_t>(fmt, 5);
+    ctx.edx = (ctx.edx & 0xFFFFFF00u) | flags;
+    if ((flags & 2) == 0) {
+        ctx.edx = (flags & 1) != 0 ? 5 : 6;
+        return (ctx.eax & 0xFFFFFF00u) | ctx.edx;
+    }
+    if (CallEax(0x000C6710, fmt, {}) == 6) return 1;
+    const uint32_t n = CallEax(0x000C6710, fmt, {});
+    if (n == 2) return 0x5DC0 < at<uint16_t>(fmt, 0x20) ? 7 : 8;
+    ctx.edx = (flags & 1) != 0 ? 3 : 4;
+    return (n & 0xFFFFFF00u) | ctx.edx;
+}
+
+// every sound source (list 0x90a8e4, sources of 0xc8 bytes from 0x90a910) given its pending dirty bits (+8, +0xc)
+// into its dirty word (+0, +4), the pending ones cleared; eax the last source, -1 for none
+uint32_t SndSource_CommitDirty() {
+    StackDepth push_esi(4);
+    uint32_t h = Call(0x000CB5E0, {0x0090A8E4});
+    if (h == 0xFFFFFFFFu) return h;
+    StackDepth pushes(8);  // ebx, edi
+    uint32_t s = 0;
+    while (h != 0xFFFFFFFFu) {
+        const uint32_t cur = h;
+        h = Call(0x000CB600, {0x0090A8E4, cur});
+        const uint32_t i = Call(kVoiceFind, {0x0090A8E4, cur});
+        s = i != 0xFFFFFFFFu ? i * 0xC8 + title_global<uint32_t>(0x0090A910) : 0;
+        at<uint32_t>(s, 0) |= at<uint32_t>(s, 8);
+        at<uint32_t>(s, 4) |= at<uint32_t>(s, 0xC);
+        at<uint32_t>(s, 8) = 0;
+        at<uint32_t>(s, 0xC) = 0;
+    }
+    return s;
 }
 
 // every voice (handle list 0x90a8b4) given to `fn` (when there is one) by handle; eax the smallest state (+0xd4) of
@@ -620,6 +769,33 @@ uint32_t Snd_PopCount64(uint32_t lo, uint32_t hi) {
     v = ((v >> 16) & 0x0000FFFF0000FFFFull) + (v & 0x0000FFFF0000FFFFull);
     t_ctx->ecx = uint32_t(v);
     return uint32_t(v >> 32) + uint32_t(v);
+}
+
+// a volume group by name (0 for no name): one of the groups at 0x8bd8f0 (0x128 bytes each, their count 0x8beb70, the
+// name +0x108, compared on 32 characters), or a new one (no ids +0, +4, both volumes 1.0 +8 +0xc) while there are
+// fewer than 15; 0 when they are full
+uint32_t SndGroup_FindByName(uint32_t name) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_ebx(4);
+    if (name == 0) return 0;
+    StackDepth pushes(8);  // esi, edi
+    int32_t n = int32_t(title_global<uint32_t>(0x008BEB70));
+    for (int32_t i = 0; i < n; i++) {
+        const uint32_t grp = 0x008BD8F0 + uint32_t(i) * 0x128;
+        if (Call(0x001F1486, {name, grp + 0x108, 0x20}) == 0) return grp;
+        n = int32_t(title_global<uint32_t>(0x008BEB70));
+    }
+    if (n == 0x0F) return 0;
+    const uint32_t grp = uint32_t(n) * 0x128 + 0x008BD8F0;
+    ctx.xmm[0].u[0] = title_global<uint32_t>(0x0083EB20);
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    title_global<uint32_t>(0x008BEB70) = uint32_t(n + 1);
+    at<uint32_t>(grp, 0) = 0xFFFFFFFFu;
+    at<uint32_t>(grp, 4) = 0xFFFFFFFFu;
+    at<uint32_t>(grp, 8) = ctx.xmm[0].u[0];
+    at<uint32_t>(grp, 0xC) = ctx.xmm[0].u[0];
+    Call(0x001EED80, {grp + 0x108, name, 0x20});
+    return grp;
 }
 
 }  // namespace decomp
@@ -887,6 +1063,12 @@ DECOMP_FUNC(000C47D0) {
     decomp::ReturnCdecl(ctx);
 }
 
+// cdecl: the forward and up axes
+DECOMP_FUNC(000C6640) {
+    ctx.eax = decomp::Snd_SetListenerOrientation(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
 DECOMP_FUNC(00293310) {
     ctx.eax = decomp::Snd_CountBusyVoices();
     decomp::ReturnCdecl(ctx);
@@ -904,6 +1086,12 @@ DECOMP_FUNC(000C41B0) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the name in eax, the bank in esi
+DECOMP_FUNC(000C57B0) {
+    ctx.eax = decomp::SndBank_FindSound(ctx.eax, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
 // cdecl: the voice handle, the index, the value (a float)
 DECOMP_FUNC(000C44F0) {
     ctx.eax = decomp::SndVoice_SetParam(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
@@ -916,6 +1104,12 @@ DECOMP_FUNC(000C4400) {
     decomp::ReturnCdecl(ctx);
 }
 
+// cdecl: the sound id
+DECOMP_FUNC(000C58B0) {
+    ctx.eax = decomp::SndBank_GetSoundEntry(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
 // cdecl: the voice handle
 DECOMP_FUNC(000C4220) {
     ctx.eax = decomp::SndVoice_Resume(decomp::Arg(ctx, 0));
@@ -925,6 +1119,33 @@ DECOMP_FUNC(000C4220) {
 // the set in eax; cdecl: the mask's low and high halves
 DECOMP_FUNC(000C8D30) {
     ctx.eax = decomp::Snd_MaskBitIndex64(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the sound id, the index, the default (a float); the value on the x87 stack
+DECOMP_FUNC(000C59B0) {
+    decomp::SndVoice_GetParam(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the vector in ecx, the result in eax (two copies of the same code)
+DECOMP_FUNC(000C6240) {
+    decomp::Snd_NormalizeVector(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(000C7EA0) {
+    decomp::Snd_NormalizeVector(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the format
+DECOMP_FUNC(000C6FB0) {
+    ctx.eax = decomp::SndFormat_GetVoiceType(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(000C5100) {
+    ctx.eax = decomp::SndSource_CommitDirty();
     decomp::ReturnCdecl(ctx);
 }
 
@@ -952,5 +1173,11 @@ DECOMP_FUNC(000C5560) {
 }
 DECOMP_FUNC(000C8C10) {
     ctx.eax = decomp::Snd_PopCount64(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the name
+DECOMP_FUNC(000C62E0) {
+    ctx.eax = decomp::SndGroup_FindByName(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
