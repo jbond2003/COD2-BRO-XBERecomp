@@ -26,3 +26,10 @@
 | PathNode_CanSee (node visibility bit) | 0x2B0D10 | src/decomp/actor.cpp | fork: 60 cases bad 0 |
 | Actor_EventLearnFromActor (records learnt from another sentient) | 0x202BD0 | src/decomp/actor.cpp | fork: 60 cases bad 0 (9 made-up inputs crash the original too) |
 | Actor_RotateOrient (actor turned by deltas) | 0x205930 | src/decomp/actor.cpp | fork: 40 cases bad 0, xmm0-4 |
+| ActorMove_ProjectVelocity (velocity against a plane) | 0x1FE270 | src/decomp/actor.cpp | play: 10 calls bad 0; fork: 60 cases bad 0, xmm0-4 |
+| Actor_Noncombat_NodeClaimRevoked (noncombat state) | 0x200CD0 | src/decomp/actor.cpp | fork: 60 cases bad 0, xmm0-4 |
+| Actor_SumMoveHistory (move history sum) | 0x1FBAF0 | src/decomp/actor.cpp | play: 10 calls bad 0 |
+| Actor_ApplyStateTransitions (queued state transitions run) | 0x2001F0 | src/decomp/actor.cpp | play: 10 calls bad 0; fork: 40 cases bad 0 |
+| Actor_IsOnClaimedNode (on its claimed node) | 0x201520 | src/decomp/actor.cpp | fork: 60 cases bad 0, xmm0-4 |
+| Actor_ExpirePathPlanes (suppression slots expired) | 0x1FA860 | src/decomp/actor.cpp | play: 300 calls bad 0 |
+| Actor_ThinkStateMachine (state machine frame) | 0x2025C0 | src/decomp/actor.cpp | play: 300 calls bad 0 |

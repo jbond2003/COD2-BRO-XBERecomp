@@ -2679,3 +2679,46 @@ DECOMP_FUNC(00205930) {
     ctx.eax = decomp::Actor_RotateOrient(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
+
+// the normal in ecx, out in edx, the velocity and the overbounce on the stack; the velocity in eax
+DECOMP_FUNC(001FE270) {
+    decomp::ActorMove_ProjectVelocity(ctx.ecx, ctx.edx, Arg(ctx, 0), decomp::ArgF(ctx, 1));
+    ctx.eax = Arg(ctx, 0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in ecx
+DECOMP_FUNC(00200CD0) {
+    ctx.eax = decomp::Actor_Noncombat_NodeClaimRevoked(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// out in eax (kept there), the actor in ecx
+DECOMP_FUNC(001FBAF0) {
+    decomp::Actor_SumMoveHistory(ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in eax
+DECOMP_FUNC(002001F0) {
+    ctx.eax = decomp::Actor_ApplyStateTransitions(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in eax
+DECOMP_FUNC(00201520) {
+    ctx.eax = decomp::Actor_IsOnClaimedNode(ctx.eax) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in eax (kept there)
+DECOMP_FUNC(001FA860) {
+    decomp::Actor_ExpirePathPlanes(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in esi, the Think's argument on the stack (ret 4)
+DECOMP_FUNC(002025C0) {
+    ctx.eax = decomp::Actor_ThinkStateMachine(ctx.esi, Arg(ctx, 0));
+    ctx.esp += 8;
+}
