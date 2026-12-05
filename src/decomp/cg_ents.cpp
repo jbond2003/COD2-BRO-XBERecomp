@@ -1462,6 +1462,173 @@ void CG_InterpolatePlayerState(uint32_t grab_angles) {
     }
 }
 
+// CG_PredictPlayerState: the local player's state (cg.predictedPlayerState 0x972550) run forward from the latest
+// snapshot through the user commands not yet acknowledged (Pmove 0x2e5530 on pm 0x9746d0), the error from a moving
+// platform decayed (cg_errorDecay 0x94b9c8), then the damage feedback, ammo check and the state's transition
+void CG_PredictPlayerState() {
+    X86Context& ctx = *t_ctx;
+    const AlignedFrame f(0xB4, {ctx.ebx, ctx.esi, ctx.edi});
+    constexpr uint32_t kPs = 0x00972550, kGetUserCmd = 0x002AC630, kPmove = 0x002E5530,
+                       kInterpolate = 0x00287D60, kAdjustForMover = 0x0027FAC0;
+    const auto copy = [](uint32_t to, uint32_t from, uint32_t dwords) {
+        for (uint32_t i = 0; i < dwords * 4; i += 4) title_global<uint32_t>(to + i) = title_global<uint32_t>(from + i);
+    };
+    const auto weapon_def = [] {
+        title_global<uint32_t>(0x00972ACC) =
+            title_global<uint32_t>(title_global<uint32_t>(0x0095F4D8) + title_global<uint32_t>(0x009725D0) * 4);
+    };
+    if (title_global<uint32_t>(0x00972AD0) == 0) {
+        title_global<uint32_t>(0x00972AD0) = 1;
+        copy(kPs, title_global<uint32_t>(0x00971AA8) + 0x10, 0x148);
+        weapon_def();
+    }
+    if (title_global<uint32_t>(0x0094B66C) != 0) {  // cg_nopredict / synchronous clients: interpolated instead
+        Call(kInterpolate, {1});
+        return;
+    }
+    const int32_t pm_type = title_global<int32_t>(0x00972574);
+    title_global<uint32_t>(0x00974800) = 0x00286C60;
+    title_global<uint32_t>(0x00974804) = 0x00286C60;
+    title_global<uint32_t>(0x00974808) = 0x00286C60;
+    const uint32_t current = title_global<uint32_t>(0x009622AC);
+    const uint32_t latest = f.at(0x94);  // the latest user command
+    title_global<uint32_t>(0x009746D0) = kPs;
+    title_global<uint32_t>(0x0097480C) = 0x00281FA0;
+    title_global<uint32_t>(f.at(0x1C)) = current;
+    title_global<uint32_t>(0x0097472C) = Wrap((((pm_type < 4 ? 1u : 0u) - 1u) & 0xFDFF4000u) + 0x0381C011u);
+    if (CallRegs(kGetUserCmd, {{&X86Context::eax, current}, {&X86Context::edx, latest}, {&X86Context::ebx, current}},
+                 {}) == 0)
+        return;
+    const uint32_t old_command_time = title_global<uint32_t>(0x00972570);
+    title_global<uint32_t>(f.at(0x30)) = old_command_time;
+    copy(f.at(0x58), 0x00972614, 0x0F);
+    title_global<uint32_t>(f.at(0x20)) = title_global<uint32_t>(kPs);
+    title_global<uint32_t>(f.at(0x24)) = title_global<uint32_t>(kPs + 4);
+    title_global<uint32_t>(f.at(0x28)) = title_global<uint32_t>(kPs + 8);
+    title_global<uint32_t>(f.at(0x2C)) = title_global<uint32_t>(0x00972610);
+    copy(kPs, title_global<uint32_t>(0x00971AAC) + 0x10, 0x148);
+    title_global<uint32_t>(0x00972544) = at<uint32_t>(title_global<uint32_t>(0x00971AAC), 4);
+    {
+        const int32_t t = title_global<int32_t>(0x00972574);
+        if (t == 1 || t == 5) Call(kInterpolate, {0});
+    }
+    weapon_def();
+    const int32_t fps = title_global<int32_t>(0x00948AE4);  // pmove_fps
+    if (fps < 8) {
+        Call(0x0029C030, {title_global<uint32_t>(0x00940A10 + title_global<uint32_t>(0x00948AD8) * 0x2C), 0x00839454, 1});
+        CallReg(&X86Context::ebx, 0x00948AD8, 0x00296EC0, {});  // Cvar_Update
+    } else if (fps > 0x21) {
+        CallRegs(0x0029FE40, {{&X86Context::eax, 0x00838CA4}, {&X86Context::ebx, current}}, {0x00948AD8});
+    }
+    title_global<uint32_t>(0x009747F8) = title_global<uint32_t>(0x0094BE4C);  // pmove_fixed
+    title_global<uint32_t>(0x009747FC) = title_global<uint32_t>(0x00948AE4);
+    const uint32_t flag = f.at(0x0C);  // "predicted", in a local the error's length is also stored in
+    title_global<uint32_t>(flag) = 0;
+    int32_t number = Wrap(current - 0x3F);
+    if (number > int32_t(current)) return;
+    for (; number <= title_global<int32_t>(f.at(0x1C)); number++) {
+        const uint32_t n = uint32_t(number);
+        const auto regs_call = [&](uint32_t fn, uint32_t eax, std::initializer_list<uint32_t> args) {
+            return CallRegs(fn, {{&X86Context::eax, eax}, {&X86Context::ebx, n}}, args);
+        };
+        const int32_t now = title_global<int32_t>(0x009622AC);
+        if (number > now)
+            CallReg(&X86Context::ebx, n, 0x002938F0, {1, 0x00835374, n, uint32_t(now)});  // a warning
+        if (number <= Wrap(title_global<uint32_t>(0x009622AC) - 0x40) || number <= 0) continue;
+        copy(0x009746D4, 0x009617AC + (n & 0x3F) * 0x2C, 0x0B);
+        if (title_global<uint32_t>(0x009747F8) != 0)
+            regs_call(kPmove, title_global<uint32_t>(0x009746D0), {0x009746D4, 0x00974700, 0x00286C60});
+        const int32_t server_time = title_global<int32_t>(0x009746D4);
+        if (server_time <= title_global<int32_t>(0x00972570)) continue;
+        if (server_time > title_global<int32_t>(latest)) continue;
+        if (CallRegs(kGetUserCmd, {{&X86Context::eax, n - 1}, {&X86Context::edx, 0x00974700}, {&X86Context::ebx, n}},
+                     {}) == 0)
+            continue;
+        if (title_global<uint32_t>(0x00972570) == title_global<uint32_t>(f.at(0x30))) {
+            // the old state adjusted for its mover; the difference is the prediction error
+            CallRegs(kAdjustForMover, {{&X86Context::ebx, n}, {&X86Context::esi, f.at(0x40)}},
+                     {kPs, title_global<uint32_t>(0x009725B0), title_global<uint32_t>(0x00972544),
+                      title_global<uint32_t>(0x00972540), f.at(0x34)});
+            const double dx = X87(double(title_global<float>(f.at(0x20))) - double(title_global<float>(f.at(0x40))));
+            float yaw = title_global<float>(f.at(0x38));
+            yaw = yaw * g(0x0083EBD8);
+            title_global<float>(f.at(0x10)) = float(dx);
+            const uint32_t delta = uint32_t(sse_cvtt(yaw)) & 0xFFFF;
+            const double dy = X87(double(title_global<float>(f.at(0x24))) - double(title_global<float>(f.at(0x44))));
+            title_global<uint32_t>(0x009725A8) = title_global<uint32_t>(0x009725A8) + delta;
+            title_global<float>(f.at(0x14)) = float(dy);
+            const double dz = X87(double(title_global<float>(f.at(0x28))) - double(title_global<float>(f.at(0x48))));
+            title_global<float>(f.at(0x18)) = float(dz);
+            const float ex = title_global<float>(f.at(0x10)), ey = title_global<float>(f.at(0x14)),
+                        ez = title_global<float>(f.at(0x18));
+            double sum = X87(double(ez) * double(ez));
+            const double yy = X87(double(ey) * double(ey));
+            sum = X87(sum + yy);
+            const double xx = X87(double(ex) * double(ex));
+            sum = X87(sum + xx);
+            const float length = CrtSqrt(sum);
+            title_global<float>(flag) = length;
+            if (double(length) > double(g(0x0083EBF8))) {
+                float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+                if (title_global<uint32_t>(0x0094B9CC) != 0) {
+                    const float decay = g(0x0094B9C8);
+                    const float since = float(Wrap(title_global<uint32_t>(kTime) - title_global<uint32_t>(0x00972AD4)));
+                    float k = decay - since;
+                    k = k / decay;
+                    if (0.0f > k) k = 0.0f;
+                    sx = title_global<float>(0x00972AD8) * k;
+                    sy = title_global<float>(0x00972ADC) * k;
+                    sz = title_global<float>(0x00972AE0) * k;
+                }
+                sx = sx + ex;
+                sy = sy + ey;
+                sz = sz + ez;
+                title_global<float>(0x00972AD8) = sx;
+                title_global<float>(0x00972ADC) = sy;
+                title_global<float>(0x00972AE0) = sz;
+                title_global<uint32_t>(0x00972AD4) = title_global<uint32_t>(0x00972540);
+            }
+        }
+        int32_t t = title_global<int32_t>(0x009746D4);
+        if (title_global<uint32_t>(0x009747F8) != 0) {  // rounded up to a whole frame of pmove_fps
+            const int32_t step = title_global<int32_t>(0x00948AE4);
+            t = Wrap(uint32_t(t) + uint32_t(step) - 1) / step;
+            t = Wrap(uint32_t(t) * uint32_t(step));
+            title_global<int32_t>(0x009746D4) = t;
+        }
+        if (title_global<uint32_t>(0x0094A974) != 0) {
+            title_global<uint8_t>(0x009746D9) &= 0xC0;
+            title_global<uint32_t>(0x009746DC) = title_global<uint32_t>(0x00974708);
+            title_global<uint32_t>(0x009746E4) = title_global<uint32_t>(0x00974710);
+            const uint32_t command_time = title_global<uint32_t>(0x00972570);
+            title_global<uint8_t>(0x009746D8) = 0;
+            title_global<uint8_t>(0x009746E8) = 0;
+            title_global<uint8_t>(0x009746E9) = 0;
+            title_global<uint8_t>(0x009746EA) = 0;
+            title_global<uint32_t>(0x009746E0) = title_global<uint32_t>(0x0097470C);
+            if (Wrap(uint32_t(t) - command_time) > 1) title_global<uint32_t>(0x009746D4) = command_time + 1;
+        }
+        regs_call(kPmove, title_global<uint32_t>(0x009746D0), {0x009746D4, 0x00974700, 0x00286C60});
+        title_global<uint32_t>(flag) = 1;
+    }
+    if (title_global<uint32_t>(flag) == 0) return;
+    CallReg(&X86Context::esi, kPs, kAdjustForMover,
+            {kPs, title_global<uint32_t>(0x009725B0), title_global<uint32_t>(0x00972544), title_global<uint32_t>(kTime),
+             f.at(0x34)});
+    const uint32_t ps_0x610 = title_global<uint32_t>(0x00972610);
+    if (title_global<uint32_t>(0x0097263C) != title_global<uint32_t>(f.at(0x80)) &&
+        title_global<uint32_t>(0x00972648) != 0)
+        CallRegs(0x0027EB80, {{&X86Context::eax, title_global<uint32_t>(0x00972640)},
+                              {&X86Context::ecx, title_global<uint32_t>(0x00972644)}, {&X86Context::esi, ps_0x610}},
+                 {title_global<uint32_t>(0x00972648)});  // CG_DamageFeedback
+    CallReg(&X86Context::esi, ps_0x610, 0x002793F0, {});  // CG_CheckAmmo
+    CallRegs(0x0028A440, {{&X86Context::eax, ps_0x610}, {&X86Context::ecx, f.at(0x58)},
+                          {&X86Context::edx, title_global<uint32_t>(f.at(0x2C))}, {&X86Context::esi, ps_0x610},
+                          {&X86Context::edi, 0x00972614}},
+             {});
+    weapon_def();
+}
+
 }  // namespace decomp
 
 // the record in edx; the answer in eax
@@ -1717,5 +1884,10 @@ DECOMP_FUNC(0027A000) {
 // grab_angles on the stack
 DECOMP_FUNC(00287D60) {
     decomp::CG_InterpolatePlayerState(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0028ACC0) {
+    decomp::CG_PredictPlayerState();
     decomp::ReturnCdecl(ctx);
 }
