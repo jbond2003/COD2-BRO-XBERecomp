@@ -7547,10 +7547,10 @@ uint32_t FXCmd_Type9(uint32_t cmd) {
     return CallRegs(0x00298E90, {{&R::esi, fx}}, {});
 }
 
-// a particle action (apsParseActions) by four-character id (*id, when id is set and the id nonzero) or, failing that, by
-// class name: a 0x1c-byte object from the effect allocator (0x8bb760, its +4 with 0x1c and 4) made into the action (the
-// constructor the game jumps to: FxAction_Init with four fixed words, then the vtable) and returned. 0 for an unknown
-// id or name, or when the allocation fails
+// a particle action (apsParseActions) by four-character id (*id, when id is set and the id nonzero) or, failing that,
+// by class name: a 0x1c-byte object from the effect allocator (0x8bb760, its +4 with 0x1c and 4) made into the action
+// (the constructor the game jumps to: FxAction_Init with four fixed words, then the vtable) and returned. 0 for an
+// unknown id or name, or when the allocation fails
 namespace {
 
 struct FxActionKind {
@@ -7685,8 +7685,8 @@ uint32_t FX_LoadEffectFile(uint32_t stream, uint32_t name, uint32_t zone) {
         ctx.ebp = saved_ebp;
         return eax;
     };
-    // an emitter's or a value's name: at most 0x7f characters into +0xb0, the length (word at len_off) kept as a byte at
-    // +0x12f, then terminated
+    // an emitter's or a value's name: at most 0x7f characters into +0xb0, the length (word at len_off) kept as a byte
+    // at +0x12f, then terminated
     auto ReadName = [&](uint32_t len_off) {
         at<uint8_t>(B, 0x12F) = 0;
         at<uint8_t>(B, 0xB0) = 0;

@@ -18,3 +18,8 @@
 | Shell shock save command (CG_ShellShockSave_f) | 0x27D6D0 | src/decomp/cg_main.cpp | made-up tests of the usage line bad 0 (the save itself writes a file, not run) |
 | Objectives during their fade (CG_DrawObjectives) | 0x281F30 | src/decomp/cg_main.cpp | play 10 calls bad 0; made-up tests (scoreboard, late state, no fade, running fade, no colour, over) bad 0 |
 | Damage blend (CG_DrawDamageBlend) | 0x2780A0 | src/decomp/cg_main.cpp | play 10 calls bad 0; made-up tests (off, over, small, capped, NaN and negative scale) bad 0 |
+| Progress bar (CG_DrawProgressBar) | 0x27ABE0 | src/decomp/cg_main.cpp | made-up tests (two bars, fractions 0.5 and 1) bad 0 |
+| Scaled text (CG_DrawTextScaled; size in xmm1) | 0x276060 | src/decomp/cg_main.cpp | made-up tests (style on and off, own and default colour, screen scaling on and off) bad 0 |
+| Shell shock command (CG_ShellShock_f) | 0x27D780 | src/decomp/cg_main.cpp | made-up tests (usage, missing file, a duration) bad 0 |
+| Screen flash fade (CG_DrawFlashFade) | 0x278150 | src/decomp/cg_main.cpp | play 10 calls bad 0; made-up tests (fade over, equal, stepping down and up, clamped, frame too far, clock reset, not drawn) bad 0 |
+| Rotated quad pic (CG_DrawRotatedQuadPic) | 0x27CDC0 | src/decomp/cg_main.cpp | made-up tests (two sizes, two angles) bad 0 |
