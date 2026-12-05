@@ -29,3 +29,9 @@
 | Parameter set compare value | 0x2994F0 | src/decomp/param_set.cpp | play and made-up tests (every type through the jump table: integers, floats with NaN, strings with strcmp and stricmp), bad 0 |
 | Parameter set test condition | 0x299310 | src/decomp/param_set.cpp | made-up tests (every type and comparison through the jump tables, NaN, strings with strcmp and stricmp), bad 0 |
 | Parameter set add effect overrides | 0x23B20 | src/decomp/param_set.cpp | play and made-up tests (no mask, all, mixed, the two last, a full set), bad 0 |
+| Script interface lookup (first slot) | 0x11DBA0 | src/decomp/script_string.cpp | made-up tests (no lookup, one that finds nothing, the game's own), bad 0 |
+| Script interface lookup (second slot) | 0x11DBE0 | src/decomp/script_string.cpp | made-up tests (the same), bad 0 |
+| Script interface lookup (third slot) | 0x11DC20 | src/decomp/script_string.cpp | made-up tests (the same), bad 0 |
+| Script interface lookup (fourth slot) | 0x11DC60 | src/decomp/script_string.cpp | made-up tests (the same), bad 0 |
+| Script string rep alloc buffer | 0x11DCA0 | src/decomp/script_string.cpp | made-up tests (sizes across the rounding), bad 0 |
+| Script string rep create | 0x11DCD0 | src/decomp/script_string.cpp | play and made-up tests (with and without room, no text), bad 0 |

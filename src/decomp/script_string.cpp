@@ -244,6 +244,49 @@ uint32_t ScriptString_EqualsString(uint32_t a, uint32_t b) {
     return (p & ~0xFFu) | 1;
 }
 
+// a script interface function looked up by name through the host's lookup (0x922e70: the name and four out slots,
+// cdecl), the one of the four slots `slot` asked for (a local cleared first), or the given stand-in when there is no
+// lookup or it finds nothing
+uint32_t ScriptInterface_Lookup(uint32_t name, uint32_t slot, uint32_t fallback) {
+    const uint32_t lookup = title_global<uint32_t>(0x00922E70);
+    if (lookup == 0) return fallback;
+    StackDepth local(4);  // push ecx: the out slot
+    const uint32_t out = t_ctx->esp;
+    at<uint32_t>(out, 0) = 0;
+    uint32_t args[5] = {name, 0, 0, 0, 0};
+    args[1 + slot] = out;
+    Call(lookup, {args[0], args[1], args[2], args[3], args[4]});
+    const uint32_t f = at<uint32_t>(out, 0);
+    return f != 0 ? f : fallback;
+}
+
+// a rep's storage from script memory (0x2fb3d0, 4-aligned): the size plus the header and the terminator rounded to
+// 32 bytes; the block and the room for text (that size less 6) kept in `out`; returns out
+uint32_t ScriptStringRep_AllocBuffer(uint32_t out, uint32_t size) {
+    StackDepth pushes(4);  // esi
+    const uint32_t bytes = (size + 0x26) & ~0x1Fu;
+    const uint32_t block = Call(0x002FB3D0, {bytes, 4});
+    at<uint32_t>(out, 0) = block;
+    at<uint32_t>(out, 4) = bytes - 6;
+    return out;
+}
+
+// a rep made from a text of `length` with room for `capacity` (or the length when 0): script memory rounded as
+// above, set up by ScriptStringRep_Init with the room as its short; 0 when memory runs out
+uint32_t ScriptStringRep_Create(uint32_t text, uint32_t length, uint32_t capacity) {
+    StackDepth push_edi(4);
+    const uint32_t room = capacity != 0 ? capacity + 1 : length + 1;
+    uint32_t bytes;
+    uint32_t block;
+    {
+        StackDepth push_esi(4);
+        bytes = (room + 0x26) & ~0x1Fu;
+        block = Call(0x002FB3D0, {bytes, 4});
+    }
+    if (block == 0) return 0;
+    return CallReg(&X86Context::ecx, block, 0x0011D540, {bytes - 6, length, text});
+}
+
 }  // namespace decomp
 
 // the character on the stack; cdecl
@@ -351,5 +394,41 @@ DECOMP_FUNC(0011D7C0) {
 // cdecl: the two strings
 DECOMP_FUNC(0011D820) {
     ctx.eax = decomp::ScriptString_EqualsString(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name on the stack; cdecl
+DECOMP_FUNC(0011DBA0) {
+    ctx.eax = decomp::ScriptInterface_Lookup(decomp::Arg(ctx, 0), 0, 0x0011DAE0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name on the stack; cdecl
+DECOMP_FUNC(0011DBE0) {
+    ctx.eax = decomp::ScriptInterface_Lookup(decomp::Arg(ctx, 0), 1, 0x0011DAF0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name on the stack; cdecl
+DECOMP_FUNC(0011DC20) {
+    ctx.eax = decomp::ScriptInterface_Lookup(decomp::Arg(ctx, 0), 2, 0x0011DB10);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name on the stack; cdecl
+DECOMP_FUNC(0011DC60) {
+    ctx.eax = decomp::ScriptInterface_Lookup(decomp::Arg(ctx, 0), 3, 0x0011DB00);
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the out pair and the size
+DECOMP_FUNC(0011DCA0) {
+    ctx.eax = decomp::ScriptStringRep_AllocBuffer(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the text, its length and the room
+DECOMP_FUNC(0011DCD0) {
+    ctx.eax = decomp::ScriptStringRep_Create(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     decomp::ReturnCdecl(ctx);
 }
