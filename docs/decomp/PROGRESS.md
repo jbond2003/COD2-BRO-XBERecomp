@@ -1265,6 +1265,40 @@
 | G_PushAwayFromEntities (an actor of a radius pushed off the entities its box touches: the box gathered into the game's statics, then each other entity near enough set the origin away from it) | 0x002D5D50 | cm.cpp | instruction by instruction, the box and list in the game's statics, the gather at the game's depth; checked in play, 1 call, identical, and 2,000 made-up actors around the real entities (sometimes one of them itself) through the checker, every page compared, all identical, eax too |
 | CM_PushSphereOutOfListedObjects (a sphere pushed out of the listed brushes and triangles, then out of each placed object's brushes in its own frame, turned there and back) | 0x002299A0 | cm.cpp | instruction by instruction, the rows turned as the game's shuffles do (the fourth lane included); not reached in play: 20,000 made-up cases (listed brushes, triangles and up to two placed objects with made-up rows) identical, eax too, and 200 of them with every page compared identical |
 | CM_RayTraceCandidates (a ray through gathered triangles and brushes: the trace work in the game's frame, the nearest hit, and the fraction from the plane distances when the hit is nearer; the 0x40-byte result copied out) | 0x002D4A60 | cm.cpp | instruction by instruction, every local the hit test reads or writes at its game offset; checked through the checker (every page compared) on 200 calls from made-up rays among the real triangles and brushes around the player (many hitting), all identical, eax too |
+| XModel_GetBoneCount | 0x23B1E0 | dobj.cpp | fork test (300) |
+| XModel_GetLodParts | 0x14260 | dobj.cpp | play check (50), fork test (300) |
+| XModelParts_FindBoneByName | 0x291D0 | dobj.cpp | play check (10), fork test (300) |
+| DObj_AnyModelHasFlags | 0x23A560 | dobj.cpp | play check (10), fork test (300) |
+| DObj_CalcBasePose | 0x240F00 | dobj.cpp | fork test (227) |
+| AnimTree_CheckLeafNotes | 0x2AF080 | xanim.cpp | play check (10), fork test (200) |
+| AnimTree_IsLeafOrSynced | 0x2AECD0 | xanim.cpp | fork test (300) |
+| AnimTree_ParentsActive | 0x2AEEF0 | xanim.cpp | play check (1), fork test (372) |
+| AnimData_FindNotetrack | 0x2A8330 | xanim.cpp | play check (10), fork test (400) |
+| XAnim_HasNotetrack | 0x24B700 | xanim.cpp | fork test (398) |
+| AnimTree_HasAnimEnded | 0x249AE0 | xanim.cpp | play check (10), fork test (400) |
+| AnimTree_HasActiveLeaf_r | 0x2AEE60 | xanim.cpp | play check (10), fork test (400) |
+| AnimTree_SetTime_r | 0x2AEFE0 | xanim.cpp | play check (10), fork test (400) |
+| AnimTree_UpdateNoteIndex | 0x2AEBF0 | xanim.cpp | play check (10), fork test (400) |
+| AnimTree_ClearGoalWeight | 0x2BE720 | xanim.cpp | play check (100), fork test (400) |
+| AnimTree_ClearGoalWeight_r | 0x2C3E60 | xanim.cpp | play check (1), fork test (400) |
+| AnimTree_ClearChildGoalWeights | 0x2C9A90 | xanim.cpp | play check (1), fork test (400) |
+| AnimTree_ClearNode_r | 0x2C3AE0 | xanim.cpp | fork test (400) |
+| AnimTree_FreeInfo | 0x2BFAD0 | xanim.cpp | play check (10), fork test (400) |
+| AnimData_EnsureLoaded | 0x2BFB90 | xanim.cpp | play check (200) |
+| AnimTree_EnsureAnimLoaded | 0x250E70 | xanim.cpp | fork test (396) |
+| AnimTree_BlendWeightsForModel | 0x2CF530 | xanim.cpp | play check (100) |
+| AnimTree_NotifyNotetrack | 0x2BFAA0 | xanim.cpp | play check (10) |
+| AnimTree_Free | 0x2AF200 | xanim.cpp | fork test (236) |
+| DObj_SetMinLod | 0x29490 | dobj.cpp | fork test (400) |
+| Bounds_AddPoints8 | 0x23C400 | dobj.cpp | play check (1), fork test (400) |
+| DObj_GetTagIndex | 0x23AEA0 | dobj.cpp | play check (200), fork test (344) |
+| XModel_ResolveBoneNames | 0x241EA0 | dobj.cpp | play check (10), fork test (200) |
+| DObj_Free | 0x240CE0 | dobj.cpp | play check (10), fork test (217) |
+| DObj_Ctor | 0x23AFF0 | dobj.cpp | fork test (100) |
+| AnimTree_FindHeaviestLeaf_r | 0x2AEDB0 | xanim.cpp | fork test (400) |
+| AnimTree_SyncChildTimes_r | 0x2B7A30 | xanim.cpp | play check (10), fork test (400) |
+| AnimTree_ProcessNotetracks_r | 0x2C9B80 | xanim.cpp | play check (10) |
+| AnimTree_FlushClearLists | 0x2CED30 | xanim.cpp | fork test (300) |
 
 ## Log
 
@@ -1406,3 +1440,6 @@
   traces and tests, world traces, point contents, sight traces, pushing out of brushes and away from entities,
   candidate gathering and ray traces (30 functions, `cm.cpp`). Agent 1's made-up tests can now go through the
   checker's whole-memory compare (proven by a planted mutation); all 71 earlier ones re-run that way, 0 bad.
+- Skeletons and animation trees: bone counts and lookups, LOD parts, base pose, tags, bounds, DObj create and free;
+  anim tree notetracks, leaf and parent checks, times, goal weights, clearing, freeing, loading, blend weights
+  (34 functions, `dobj.cpp`, `xanim.cpp`).
