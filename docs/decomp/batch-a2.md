@@ -23,3 +23,8 @@
 | Log set up (FxLog_Init) | 0x9D040 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
 | Action vector compacted (FxAction_Compact) | 0x9C3C0 | src/decomp/fx.cpp | not reached in play; made-up tests: entries with nulls, all null, empty |
 | Pointer vector reserved (apsPtrVector_Reserve) | 0x9F4C0 | src/decomp/fx.cpp | not reached in play; made-up tests: big enough, grown with two pointers, grown from nothing |
+| Vector turned by a matrix (FxMatrix_RotateVector) | 0x9E0C0 | src/decomp/fx.cpp | not reached in play; made-up tests |
+| Effect stage set (FxEffect_SetStage) | 0x96AF0 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Effect definition released (FxEffectDef_Release) | 0x96800 | src/decomp/fx.cpp | not reached in play; made-up tests: two stages and an emitter table, nothing |
+| Array of 16-byte entries reserved (FxArray16_Reserve) | 0x29760 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Effect view depth (FxEffect_ViewDepth) | 0x9CF00 | src/decomp/fx.cpp | play check, 300 calls, bad 0 (x87 result compared) |

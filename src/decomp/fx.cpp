@@ -5314,6 +5314,246 @@ uint32_t apsPtrVector_Reserve(uint32_t vec, uint32_t capacity) {
     return 1;
 }
 
+// a vector turned by a matrix's three rows (through 16-byte aligned locals): row 0 times x plus row 1 times y plus
+// row 2 times z, its fourth lane replaced by the first of 0x7c6c70, into `out`; eax `out`, ecx and edx the third
+// row's last two values
+void FxMatrix_RotateVector(uint32_t out, uint32_t m, uint32_t v) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t L = ((entry - 4) & ~15u) - 0x30;
+    for (uint32_t i = 0; i < 0x30; i += 4) kernel::W32(L + i, at<uint32_t>(m, i));
+    X86Xmm r, y;
+    const float vx = at<float>(v, 0), vy = at<float>(v, 4), vz = at<float>(v, 8);
+    for (uint32_t i = 0; i < 4; i++) {
+        float a = std::bit_cast<float>(kernel::R32(L + i * 4));
+        a = a * vx;
+        float b = std::bit_cast<float>(kernel::R32(L + 0x10 + i * 4));
+        b = b * vy;
+        float c = std::bit_cast<float>(kernel::R32(L + 0x20 + i * 4));
+        c = c * vz;
+        y.f[i] = b;
+        a = a + b;
+        a = a + c;
+        r.f[i] = a;
+    }
+    const uint32_t c0 = title_global<uint32_t>(0x007C6C70);
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[1].u[i] = title_global<uint32_t>(0x007C6C70 + i * 4);
+    ctx.xmm[2].u[0] = r.u[2];
+    ctx.xmm[2].u[1] = r.u[2];
+    ctx.xmm[2].u[2] = c0;
+    ctx.xmm[2].u[3] = c0;
+    ctx.xmm[3] = y;
+    r.u[3] = c0;
+    ctx.xmm[0] = r;
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = r.u[i];
+    ctx.eax = out;
+    ctx.ecx = at<uint32_t>(m, 0x28);
+    ctx.edx = at<uint32_t>(m, 0x2C);
+}
+
+// a stage of an effect (ecx: stages +0x50, 0x3c bytes each) set: its count (+0), two floats (+4, +8), flag 2 of +0xc
+// from `flag`, its renderer (+0x10) and action list (+0x14), the old ones destroyed (the renderer's table +0 with 0,
+// 0x9ca90) and given back to the allocator (its table +8); the stage sizes worked out again (0x96630)
+uint32_t FxEffect_SetStage(uint32_t effect, uint32_t index, uint32_t count, uint32_t a, uint32_t b, uint32_t renderer,
+                           uint32_t list, uint32_t flag) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(8);  // esi, edi
+    const uint32_t off = index * 0x3C;
+    at<uint32_t>(at<uint32_t>(effect, 0x50) + off, 0) = count;
+    at<uint32_t>(at<uint32_t>(effect, 0x50) + off, 4) = a;
+    ctx.xmm[0].u[0] = b;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    at<uint32_t>(at<uint32_t>(effect, 0x50) + off, 8) = b;
+    const uint32_t s = at<uint32_t>(effect, 0x50) + off;
+    at<uint32_t>(s, 0xC) = (flag != 0 ? 2u : 0u) | (at<uint32_t>(s, 0xC) & ~2u);
+    const uint32_t old = at<uint32_t>(at<uint32_t>(effect, 0x50) + off, 0x10);
+    if (old != 0) {
+        const uint32_t table = at<uint32_t>(old, 0);
+        CallRegs(at<uint32_t>(table, 0), {{&X86Context::ecx, old}, {&X86Context::edx, table}, {&X86Context::esi, off},
+                                          {&X86Context::edi, effect}},
+                 {0});
+        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+        const uint32_t r = at<uint32_t>(at<uint32_t>(effect, 0x50) + off, 0x10);
+        CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, at<uint32_t>(alloc, 0)},
+                                                          {&X86Context::ecx, alloc}, {&X86Context::edx, r},
+                                                          {&X86Context::esi, off}, {&X86Context::edi, effect}},
+                 {r});
+    }
+    at<uint32_t>(at<uint32_t>(effect, 0x50) + off, 0x10) = renderer;
+    const uint32_t stages = at<uint32_t>(effect, 0x50);
+    if (at<uint32_t>(stages + off, 0x14) != 0) {
+        CallRegs(0x0009CA90, {{&X86Context::eax, stages}, {&X86Context::ecx, at<uint32_t>(stages + off, 0x14)},
+                              {&X86Context::edx, stages}, {&X86Context::esi, off}, {&X86Context::edi, effect}},
+                 {});
+        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+        const uint32_t l = at<uint32_t>(at<uint32_t>(effect, 0x50) + off, 0x14);
+        CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, l}, {&X86Context::ecx, alloc},
+                                                          {&X86Context::edx, at<uint32_t>(alloc, 0)},
+                                                          {&X86Context::esi, off}, {&X86Context::edi, effect}},
+                 {l});
+    }
+    at<uint32_t>(at<uint32_t>(effect, 0x50) + off, 0x14) = list;
+    return CallRegs(0x00096630, {{&X86Context::ecx, effect}, {&X86Context::esi, off}, {&X86Context::edi, effect}}, {});
+}
+
+// an effect definition (ecx) released: each stage's renderer and action list destroyed and given back (as in
+// FxEffectStage_Release), then the emitter table (+0x58) and the stage table (+0x50) given back to the allocator
+// with its flag (0x909948) off around each and cleared; eax what the last free leaves
+uint32_t FxEffectDef_Release(uint32_t def) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    StackDepth pushes(16);  // ecx (the local), ebp, esi, edi
+    uint32_t eax = uint32_t(int32_t(at<int16_t>(def, 0x56)));
+    if (int32_t(eax) > 0) {
+        StackDepth push_ebx(4);
+        kernel::W32(entry - 4, eax);
+        for (uint32_t off = 0;; off += 0x3C) {
+            const uint32_t stage = at<uint32_t>(def, 0x50) + off;
+            const uint32_t renderer = at<uint32_t>(stage, 0x10);
+            if (renderer != 0) {
+                const uint32_t table = at<uint32_t>(renderer, 0);
+                CallRegs(at<uint32_t>(table, 0), {{&X86Context::eax, table}, {&X86Context::ecx, renderer},
+                                                  {&X86Context::ebx, off}, {&X86Context::ebp, 0},
+                                                  {&X86Context::esi, stage}, {&X86Context::edi, def}},
+                         {0});
+                const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+                CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8),
+                         {{&X86Context::eax, at<uint32_t>(stage, 0x10)}, {&X86Context::ecx, alloc},
+                          {&X86Context::edx, at<uint32_t>(alloc, 0)}, {&X86Context::ebx, off}, {&X86Context::ebp, 0},
+                          {&X86Context::esi, stage}, {&X86Context::edi, def}},
+                         {at<uint32_t>(stage, 0x10)});
+            }
+            const uint32_t list = at<uint32_t>(stage, 0x14);
+            if (list != 0) {
+                CallRegs(0x0009CA90, {{&X86Context::ecx, list}, {&X86Context::ebx, off}, {&X86Context::ebp, 0},
+                                      {&X86Context::esi, stage}, {&X86Context::edi, def}},
+                         {});
+                const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+                CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8),
+                         {{&X86Context::eax, at<uint32_t>(stage, 0x14)}, {&X86Context::ecx, alloc},
+                          {&X86Context::edx, at<uint32_t>(alloc, 0)}, {&X86Context::ebx, off}, {&X86Context::ebp, 0},
+                          {&X86Context::esi, stage}, {&X86Context::edi, def}},
+                         {at<uint32_t>(stage, 0x14)});
+            }
+            eax = kernel::R32(entry - 4) - 1;
+            kernel::W32(entry - 4, eax);
+            if (eax == 0) break;
+        }
+    }
+    for (uint32_t field : {0x58u, 0x50u}) {
+        if (at<uint32_t>(def, field) == 0) continue;
+        const uint32_t flag = title_global<uint32_t>(0x00909948);
+        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+        title_global<uint32_t>(0x00909948) = 0;
+        eax = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, at<uint32_t>(def, field)},
+                                                                {&X86Context::ecx, alloc},
+                                                                {&X86Context::edx, at<uint32_t>(alloc, 0)},
+                                                                {&X86Context::ebp, 0}, {&X86Context::esi, flag},
+                                                                {&X86Context::edi, def}},
+                       {at<uint32_t>(def, field)});
+        title_global<uint32_t>(0x00909948) = flag;
+        at<uint32_t>(def, field) = 0;
+        at<uint16_t>(def, field + 4) = 0;
+        at<uint16_t>(def, field + 6) = 0;
+    }
+    (void)ctx;
+    return eax;
+}
+
+// an array of 16-byte entries (ecx: data +0, capacity and count words +4, +6) given room for `capacity`: a new array
+// (0x29a40 with the count) with the entries copied and the old data given back to the allocator (its table +8, the
+// allocator's flag 0x909948 off around it); 1, or 0 when out of memory. ecx the array when nothing was needed, else
+// the count (kept in the slot of the pushed ecx)
+uint32_t FxArray16_Reserve(uint32_t array, uint32_t capacity) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    StackDepth pushes(8);  // ecx (the local), esi
+    kernel::W32(entry - 4, array);
+    if (!(int32_t(capacity) > int32_t(at<int16_t>(array, 4)))) {
+        ctx.ecx = kernel::R32(entry - 4);
+        return 1;
+    }
+    StackDepth pushes2(8);  // ebx, edi
+    const uint32_t count = uint32_t(int32_t(at<int16_t>(array, 6)));
+    kernel::W32(entry - 4, count);
+    const uint32_t p = CallRegs(0x00029A40, {{&X86Context::eax, capacity}, {&X86Context::ecx, array},
+                                             {&X86Context::ebx, count}, {&X86Context::esi, array}},
+                                {capacity, count});
+    if (p == 0) {
+        ctx.ecx = kernel::R32(entry - 4);
+        return 0;
+    }
+    StackDepth push_ebp(4);
+    for (uint32_t i = 0; int32_t(i) < int32_t(count); i++)
+        for (uint32_t k = 0; k < 16; k += 4) at<uint32_t>(p, i * 16 + k) = at<uint32_t>(at<uint32_t>(array, 0), i * 16 + k);
+    if (at<uint32_t>(array, 0) != 0) {
+        const uint32_t flag = title_global<uint32_t>(0x00909948);
+        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+        title_global<uint32_t>(0x00909948) = 0;
+        CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, at<uint32_t>(array, 0)},
+                                                          {&X86Context::ecx, alloc},
+                                                          {&X86Context::edx, at<uint32_t>(alloc, 0)},
+                                                          {&X86Context::ebx, count}, {&X86Context::ebp, flag},
+                                                          {&X86Context::esi, array}, {&X86Context::edi, p}},
+                 {at<uint32_t>(array, 0)});
+        title_global<uint32_t>(0x00909948) = flag;
+        at<uint32_t>(array, 0) = 0;
+        at<uint16_t>(array, 4) = 0;
+        at<uint16_t>(array, 6) = 0;
+    }
+    at<uint32_t>(array, 0) = p;
+    at<uint16_t>(array, 6) = uint16_t(count);
+    at<uint16_t>(array, 4) = uint16_t(capacity);
+    ctx.ecx = kernel::R32(entry - 4);
+    return 1;
+}
+
+// an effect's (ecx) view depth, on the x87 stack: its position (+0x50) through the view matrix (0x90259c, rows
+// +0x150 to +0x180, through 16-byte aligned locals), the third lane; eax the view's +0x180, ecx and edx its +0x188
+// and +0x18c, xmm0 to xmm3 as the code leaves them
+void FxEffect_ViewDepth(uint32_t effect) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t L = ((entry - 4) & ~15u) - 0x50;
+    const uint32_t view = title_global<uint32_t>(0x0090259C);
+    for (uint32_t i = 0; i < 16; i += 4) {
+        kernel::W32(L + i, at<uint32_t>(effect, 0x50 + i));
+        kernel::W32(L + 0x10 + i, at<uint32_t>(view, 0x150 + i));
+        kernel::W32(L + 0x30 + i, at<uint32_t>(view, 0x160 + i));
+        kernel::W32(L + 0x40 + i, at<uint32_t>(view, 0x170 + i));
+        kernel::W32(L + 0x20 + i, at<uint32_t>(view, 0x180 + i));
+    }
+    auto lane = [&](uint32_t base, uint32_t i) { return std::bit_cast<float>(kernel::R32(L + base + i * 4)); };
+    const float px = lane(0, 0), py = lane(0, 1), pz = lane(0, 2);
+    X86Xmm sum, b, c;
+    for (uint32_t i = 0; i < 4; i++) {
+        float a = lane(0x10, i);
+        a = a * px;
+        float s = lane(0x20, i);
+        s = s + a;
+        float y = lane(0x30, i);
+        y = y * py;
+        float z = lane(0x40, i);
+        z = z * pz;
+        s = s + y;
+        s = s + z;
+        sum.f[i] = s;
+        b.f[i] = y;
+        c.f[i] = z;
+    }
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(L + 0x40 + i * 4, sum.u[i]);
+    ctx.xmm[0] = c;
+    ctx.xmm[1] = sum;
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[2].f[i] = pz;
+    ctx.xmm[3] = b;
+    ctx.eax = view + 0x180;
+    ctx.ecx = at<uint32_t>(view, 0x188);
+    ctx.edx = at<uint32_t>(view, 0x18C);
+    x87_push(ctx, double(sum.f[2]));
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -6866,4 +7106,37 @@ DECOMP_FUNC(0009C3C0) {
 DECOMP_FUNC(0009F4C0) {
     ctx.eax = decomp::apsPtrVector_Reserve(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
+}
+
+// the output, the matrix and the vector on the stack
+DECOMP_FUNC(0009E0C0) {
+    decomp::FxMatrix_RotateVector(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the effect in ecx; the index, the count, two floats, the renderer, the action list and the flag on the stack
+// (ret 0x1c)
+DECOMP_FUNC(00096AF0) {
+    ctx.eax = decomp::FxEffect_SetStage(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                        decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5),
+                                        decomp::Arg(ctx, 6));
+    ctx.esp += 4 + 0x1C;
+}
+
+// the definition in ecx
+DECOMP_FUNC(00096800) {
+    ctx.eax = decomp::FxEffectDef_Release(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the array in ecx, the capacity on the stack (ret 4)
+DECOMP_FUNC(00029760) {
+    ctx.eax = decomp::FxArray16_Reserve(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the effect in ecx; the depth on the x87 stack
+DECOMP_FUNC(0009CF00) {
+    decomp::FxEffect_ViewDepth(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
 }
