@@ -314,6 +314,45 @@ uint32_t DObj_Ctor(uint32_t obj, uint32_t context, uint32_t esp) {
     return obj;
 }
 
+// the model of the object's bone (bone indices run on through the models, +0x38, count +0x2e): its parts, and the
+// bone's index in them; false past the last. The count is written to the bone's argument slot, as the game does
+bool DObj_FindBoneModel(uint32_t obj, uint32_t bone, uint32_t slot, uint32_t& parts, uint32_t& base, uint32_t& model) {
+    const uint32_t n = at<uint8_t>(obj, 0x2E);
+    at<uint32_t>(slot, 0) = n;
+    base = 0;
+    for (model = 0; int32_t(model) < int32_t(at<uint32_t>(slot, 0)); model++) {
+        const uint32_t m = at<uint32_t>(obj + model * 4, 0x38);
+        parts = at<uint32_t>(at<uint32_t>(m + XModel_FirstLod(m) * 4, 0x24), 8);
+        const uint32_t count = at<uint32_t>(parts, 0x10);
+        if (int32_t(bone - base) < int32_t(count)) return true;
+        base += count;
+    }
+    return false;
+}
+
+// DObj_GetBoneParent (stdcall: object, bone): the bone's parent: for a later model's first bone the model's parent
+// bone (+0x58), else the bone's own (+8 of its 12-byte entry at parts +0x14; an index out of range taken as 0); -1
+// past the last bone
+uint32_t DObj_GetBoneParent(uint32_t obj, uint32_t bone, uint32_t slot) {
+    uint32_t parts = 0, base = 0, model = 0;
+    if (!DObj_FindBoneModel(obj, bone, slot, parts, base, model)) return 0xFFFFFFFF;
+    if (int32_t(model) > 0 && bone == base) return at<uint8_t>(model + obj, 0x58);
+    uint32_t i = bone - base;
+    if (i >= at<uint32_t>(parts, 0x10)) i = 0;
+    return at<uint32_t>(at<uint32_t>(parts, 0x14) + i * 12, 8);
+}
+
+// DObj_GetBoneBasePose (stdcall: object, bone): the bone's base pose (0x30 bytes each at parts +4, count +0; an
+// index out of range taken as 0); past the last bone the first model's skeleton's (+0x20) +4
+uint32_t DObj_GetBoneBasePose(uint32_t obj, uint32_t bone, uint32_t slot) {
+    uint32_t parts = 0, base = 0, model = 0;
+    if (!DObj_FindBoneModel(obj, bone, slot, parts, base, model))
+        return at<uint32_t>(at<uint32_t>(at<uint32_t>(obj, 0x38), 0x20), 4);
+    uint32_t i = bone - base;
+    if (i >= at<uint32_t>(parts, 0)) i = 0;
+    return i * 0x30 + at<uint32_t>(parts, 4);
+}
+
 }  // namespace decomp
 
 // the object in edi, the level in esi
@@ -384,4 +423,14 @@ DECOMP_FUNC(00240CE0) {
 DECOMP_FUNC(0023AFF0) {
     ctx.eax = decomp::DObj_Ctor(ctx.esi, ctx.eax, ctx.esp);
     decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0023A2A0) {
+    ctx.eax = decomp::DObj_GetBoneParent(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 8);
+    ctx.esp += 4 + 8;
+}
+
+DECOMP_FUNC(00237CD0) {
+    ctx.eax = decomp::DObj_GetBoneBasePose(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 8);
+    ctx.esp += 4 + 8;
 }

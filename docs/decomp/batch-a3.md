@@ -4,3 +4,13 @@
 |---|---|---|---|
 | Scr_Notify (returns eax as the game does) | 0x2B75C0 | g_scr_runtime.cpp | play check (50) |
 | AnimTree_NotifyNotetrack (plain call to 0x2B75C0) | 0x2BFAA0 | xanim.cpp | play check (10) |
+| DObj_GetBoneParent | 0x23A2A0 | dobj.cpp | fork test (400) |
+| DObj_GetBoneBasePose | 0x237CD0 | dobj.cpp | fork test (400) |
+| AnimTree_SetSyncFlag_r | 0x2AED00 | xanim.cpp | fork test (214) |
+| AnimTree_MarkSync_r | 0x2B7AD0 | xanim.cpp | play check (10), fork test (297) |
+| AnimTree_CheckNotes_r | 0x2B7C60 | xanim.cpp | play check (10), fork test (400) |
+| AnimTree_ActivateParents | 0x2CF220 | xanim.cpp | play check (10), fork test (378) |
+| AnimTree_CopyInfos | 0x2C9890 | xanim.cpp | fork test (101) |
+| AnimTree_SetGoalWeightInternal | 0x2C9940 | xanim.cpp | play check (10), fork test (374) |
+| AnimTree_SetGoalWeightClamped | 0x2D7D40 | xanim.cpp | fork test (359) |
+| AnimTree_SetKnob | 0x2D7DB0 | xanim.cpp | fork test (364) |
