@@ -1874,6 +1874,142 @@ void Phys_MoveAttachedPoint(uint32_t obj) {
     for (uint32_t k = 0; k < 4; k++) at<float>(obj, 0x100 + k * 4) = world[k] + at<float>(obj, 0x110 + k * 4);
 }
 
+// CM_CapsuleBlocksSight: CM_TraceCapsuleThroughCapsule's setup and order (all its vectors in the game's frame) with
+// the sight tests (0x002d3f40 for the spheres, 0x002d4050 for the cylinder): -1 as soon as one blocks, else 0
+int32_t CM_CapsuleBlocksSight(uint32_t tw) {
+    KeepEsp keep;
+    const uint32_t sp = ((t_ctx->esp - 4) & ~15u) - 0xB0;
+    const uint32_t box = title_global<uint32_t>(0x0095F504);
+    const float one = g(0x0083EB20);
+    for (uint32_t k = 0; k < 3; k++) {
+        const float lo = at<float>(tw, 0x20 + k * 4) - one;
+        const float above = lo - at<float>(box, 0x20 + k * 4);
+        const float hi = at<float>(tw, 0x30 + k * 4) + one;
+        const float below = at<float>(box, 0x10 + k * 4) - hi;
+        const float gap = below > above ? below : above;
+        if (!(gap < g(0x0082E3C0 + k * 4))) return 0;
+    }
+    const uint32_t mid = sp + 0x10, bottom = sp + 0x20, ext = sp + 0x30, top = sp + 0x50;
+    const uint32_t sb = sp + 0x70, st = sp + 0x80, eb = sp + 0x90, et = sp + 0xA0;
+    for (uint32_t k = 0; k < 4; k++) {
+        const float off = at<float>(tw, 0x140 + k * 4);
+        at<float>(st, k * 4) = at<float>(tw, k * 4) + off;
+        at<float>(sb, k * 4) = at<float>(tw, k * 4) - off;
+        at<float>(et, k * 4) = at<float>(tw, 0x10 + k * 4) + off;
+        at<float>(eb, k * 4) = at<float>(tw, 0x10 + k * 4) - off;
+    }
+    for (uint32_t k = 0; k < 4; k++) {
+        const float sum = at<float>(box, 0x10 + k * 4) + at<float>(box, 0x20 + k * 4);
+        const float m = sum * g(0x0083EB24);
+        at<float>(mid, k * 4) = m;
+        at<float>(ext, k * 4) = at<float>(box, 0x20 + k * 4) - m;
+    }
+    const float ex = at<float>(ext, 0), ez = at<float>(ext, 8);
+    const float r = ex > ez ? ez : ex;
+    const float hz = ez - r;
+    const float mz = at<float>(mid, 8);
+    const float top_z = mz + hz;
+    const float bottom_z = mz - hz;
+    at<float>(sp, 0x4C) = r;
+    at<float>(sp, 0x6C) = hz;
+    for (uint32_t k = 0; k < 4; k++) {
+        at<uint32_t>(top, k * 4) = at<uint32_t>(mid, k * 4);
+        at<uint32_t>(bottom, k * 4) = at<uint32_t>(mid, k * 4);
+    }
+    at<float>(top, 8) = top_z;
+    at<float>(bottom, 8) = bottom_z;
+    t_ctx->esp = sp;
+    auto sphere = [&](uint32_t origin, uint32_t start) {
+        return CallRegs(0x002D3F40, {{&X86Context::eax, origin}, {&X86Context::ecx, start}, {&X86Context::edi, tw}},
+                        {Bits(r)});
+    };
+    if (at<float>(sb, 8) > top_z) {
+        if (sphere(top, sb) == 0) return -1;
+        if (at<float>(tw, 0xE8) >= g(0x0083EAFC)) return 0;
+    } else if (bottom_z > at<float>(st, 8)) {
+        if (sphere(bottom, st) == 0) return -1;
+        if (0.0f >= at<float>(tw, 0xE8)) return 0;
+    }
+    if (CallRegs(0x002D4050, {{&X86Context::edi, tw}}, {mid, Bits(hz), Bits(r)}) == 0) return -1;
+    if (at<float>(eb, 8) > top_z) {
+        if (top_z < at<float>(sb, 8) || top_z != top_z || at<float>(sb, 8) != at<float>(sb, 8)) return 0;
+        return sphere(top, sb) ? 0 : -1;
+    }
+    if (!(bottom_z > at<float>(et, 8))) return 0;
+    if (at<float>(st, 8) < bottom_z || bottom_z != bottom_z || at<float>(st, 8) != at<float>(st, 8)) return 0;
+    return sphere(bottom, st) ? 0 : -1;
+}
+
+// Q3's CM_PointContents: with a model, the contents (+8) of every brush (count +0, 0x40-byte brushes from +4) that
+// CM_BrushPointTest (0x002cb420) accepts, the point's w lane the game's never-set slot; without, each world quad tree
+// (count +0xc of 0x0095f4fc, trees from +0x10) whose bounds (+0x40 mins, +0x50 maxs) hold the packed point {x, y, z, x}:
+// the leaf's objects (index below +0x30: 0x50-byte records at +0x34, else 0x40-byte brushes at +0x3c) whose vtable
+// slot 8 says 9, inside their bounds and in front of no side, add their contents. The leaf's half size is written
+// over the packed point in the game's frame (+0x7c over +0x80), and the game reads the point back from there
+uint32_t CM_PointContents(uint32_t point, uint32_t model) {
+    KeepEsp keep;
+    const uint32_t sp = ((t_ctx->esp - 4) & ~15u) - 0xB0;
+    t_ctx->esp = sp;
+    uint32_t contents = 0;
+    if (model) {
+        const uint32_t p = sp + 0x30;
+        for (uint32_t k = 0; k < 3; k++) at<uint32_t>(p, k * 4) = at<uint32_t>(point, k * 4);
+        const int32_t count = at<int32_t>(model, 0);
+        uint32_t brush = at<uint32_t>(model, 4);
+        for (int32_t i = 0; i < count; i++, brush += 0x40)
+            if (CallRegs(0x002CB420, {{&X86Context::ecx, brush}}, {p}) & 0xFF) contents |= at<uint32_t>(brush, 8);
+        return contents;
+    }
+    const uint32_t packed = sp + 0x80, center = sp + 0xA0, size = sp + 0x7C;
+    for (uint32_t k = 0; k < 3; k++) at<uint32_t>(sp + 0x20, k * 4) = at<uint32_t>(point, k * 4);
+    at<uint32_t>(sp + 0x2C, 0) = at<uint32_t>(point, 0);
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(packed, k * 4) = at<uint32_t>(sp + 0x20, k * 4);
+    auto mx = [](float a, float b) { return a > b ? a : b; };
+    for (int32_t i = 0; i < at<int32_t>(title_global<uint32_t>(0x0095F4FC), 0x0C); i++) {
+        const uint32_t tree = at<uint32_t>(title_global<uint32_t>(0x0095F4FC), 0x10 + uint32_t(i) * 4);
+        bool in = true;
+        for (uint32_t k = 0; k < 3; k++) {
+            const float pk = at<float>(packed, k * 4);
+            const float above = pk - at<float>(tree, 0x50 + k * 4);
+            const float below = at<float>(tree, 0x40 + k * 4) - pk;
+            if (!(mx(below, above) < g(0x0082E680 + k * 4))) in = false;
+        }
+        if (!in) continue;
+        const uint32_t leaf = CallRegs(kQuadTreeLeaf, {{&X86Context::ecx, tree}}, {packed, center, size});
+        const int32_t n = at<int32_t>(leaf, 0);
+        for (int32_t j = 0; j < n; j++) {
+            const uint32_t index = at<uint16_t>(at<uint32_t>(leaf, 4), uint32_t(j) * 2);
+            const int32_t records = at<int32_t>(tree, 0x30);
+            const uint32_t obj = int32_t(index) < records ? at<uint32_t>(tree, 0x34) + index * 0x50
+                                                          : at<uint32_t>(tree, 0x3C) + (index - uint32_t(records)) * 0x40;
+            if (CallRegs(at<uint32_t>(at<uint32_t>(obj, 0), 0x20), {{&X86Context::ecx, obj}}, {}) != 9) continue;
+            bool inside = true;
+            for (uint32_t k = 0; k < 3; k++) {
+                const float c = at<float>(obj, 0x10 + k * 4), h = at<float>(obj, 0x20 + k * 4);
+                const float lo = c - h;
+                const float hi = c + h;
+                const float pk = at<float>(packed, k * 4);
+                const float below = lo - pk;
+                const float above = pk - hi;
+                if (!(mx(below, above) < g(0x0082E680 + k * 4))) inside = false;
+            }
+            if (!inside) continue;
+            const int32_t nsides = at<int32_t>(obj, 0x30);
+            int32_t s = 0;
+            for (; s < nsides; s++) {
+                const uint32_t side = at<uint32_t>(obj, 0x34) + uint32_t(s) * 16;
+                float m[3];
+                for (uint32_t k = 0; k < 3; k++) m[k] = at<float>(packed, k * 4) * at<float>(side, k * 4);
+                const float xy = m[0] + m[1];
+                const float d = xy + m[2];
+                if (d > at<float>(side, 12)) break;
+            }
+            if (s == nsides) contents |= at<uint32_t>(obj, 8);
+        }
+    }
+    return contents;
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -2210,6 +2346,18 @@ DECOMP_FUNC(002CB5A0) {
 // the object in eax
 DECOMP_FUNC(0002A340) {
     decomp::Phys_MoveAttachedPoint(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the trace work in eax; -1 when blocked
+DECOMP_FUNC(002DA1D0) {
+    ctx.eax = uint32_t(decomp::CM_CapsuleBlocksSight(ctx.eax));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the point in eax, the model in ecx (or none); the contents in eax
+DECOMP_FUNC(002CC480) {
+    ctx.eax = decomp::CM_PointContents(ctx.eax, ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
