@@ -3639,6 +3639,94 @@ void FxSimpleShader_GetName(uint32_t out) {
     CallRegs(0x00011060, {{&X86Context::ecx, out}, {&X86Context::esi, out}}, {0x007C6718});
 }
 
+// an effect's (ecx) matrix (+0, 16 values) copied from `matrix`; ecx 0
+void FxEffect_SetMatrix(uint32_t effect, uint32_t matrix) {
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(effect, i) = at<uint32_t>(matrix, i);
+    t_ctx->ecx = 0;
+}
+
+// an effect's (ecx) emitter table (+0x58) resized (0x96f00) and the most emitters any effect has (0x909b94) kept;
+// eax what the resize leaves
+uint32_t FxEffect_SetEmitterCount(uint32_t effect, uint32_t count) {
+    StackDepth push_esi(4);
+    const uint32_t r = CallRegs(0x00096F00, {{&X86Context::ecx, effect + 0x58}, {&X86Context::esi, count}}, {count});
+    if (int32_t(count) > int32_t(title_global<uint32_t>(0x00909B94))) title_global<uint32_t>(0x00909B94) = count;
+    return r;
+}
+
+// a constant (table 0x7c5af0, its value +4) made from 8 bytes of the allocator (0x8bb760, its table +4); 0 when
+// out of memory. xmm0 the value when made
+uint32_t FxConst_New(uint32_t value) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+    const uint32_t p = CallReg(&X86Context::ecx, alloc, at<uint32_t>(at<uint32_t>(alloc, 0), 4), {8, 4});
+    if (p == 0) return 0;
+    ctx.xmm[0].u[0] = value;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    at<uint32_t>(p, 0) = 0x007C5AF0;
+    at<uint32_t>(p, 4) = value;
+    return p;
+}
+
+// three words from `src` + 4 copied to `out`; eax and edx `out`, ecx the last word
+void FxVec3_FromWords1(uint32_t out, uint32_t src) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_esi(4);
+    at<uint32_t>(out, 0) = at<uint32_t>(src, 4);
+    at<uint32_t>(out, 4) = at<uint32_t>(src, 8);
+    ctx.ecx = at<uint32_t>(src, 0xC);
+    at<uint32_t>(out, 8) = ctx.ecx;
+    ctx.eax = ctx.edx = out;
+}
+
+// a system's (ecx) emitter parameter, on the x87 stack: its definition (+0x48) has the parameters (+0x58, 0x2c
+// bytes each: stage +0x20, list +0x24, slot +0x28) and the stages (+0x50, 0x3c bytes each, the lists +0x14)
+void FxSystem_GetEmitterParam(uint32_t system, uint32_t index) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t def = at<uint32_t>(system, 0x48);
+    const uint32_t param = index * 0x2C + at<uint32_t>(def, 0x58);
+    const uint32_t stages = at<uint32_t>(def, 0x50);
+    const uint32_t lists = at<uint32_t>(at<uint32_t>(param, 0x20) * 0x3C + stages, 0x14);
+    const uint32_t entry = at<uint32_t>(at<uint32_t>(lists, 0), at<uint32_t>(param, 0x24) * 4);
+    const uint32_t slot = at<uint32_t>(param, 0x28);
+    const uint32_t values = at<uint32_t>(entry, 4);
+    ctx.eax = values;
+    ctx.ecx = entry;
+    ctx.edx = slot;
+    x87_push(ctx, double(at<float>(values, slot * 4)));
+}
+
+// a stage or emitter added to an effect (ecx): its array (stages +0x50, count +0x56; emitters +0x58, count +0x5e)
+// grown by one (0x96df0 / 0x96f00), the most any effect has (0x909b90 / 0x909b94) kept; eax the new one's index
+uint32_t FxEffect_AddEntry(uint32_t effect, uint32_t array, uint32_t resize, uint32_t most) {
+    StackDepth pushes(8);  // esi, edi
+    const uint32_t n = uint32_t(int32_t(at<int16_t>(effect, array + 6)));
+    CallRegs(resize, {{&X86Context::eax, n + 1}, {&X86Context::ecx, effect + array}, {&X86Context::esi, effect},
+                      {&X86Context::edi, n}},
+             {n + 1});
+    const uint32_t now = uint32_t(int32_t(at<int16_t>(effect, array + 6)));
+    if (int32_t(now) > int32_t(title_global<uint32_t>(most))) title_global<uint32_t>(most) = now;
+    return n;
+}
+
+// a systems block (ecx: +4) given back to the allocator (its table +8) and the current pool (0x909908) cleared;
+// eax what the free leaves, or 0
+uint32_t FxSystems_FreeBlock(uint32_t systems) {
+    StackDepth push_esi(4);
+    const uint32_t block = at<uint32_t>(systems, 4);
+    uint32_t r = block;
+    if (block != 0) {
+        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+        r = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, block}, {&X86Context::ecx, alloc},
+                                                                  {&X86Context::edx, at<uint32_t>(alloc, 0)},
+                                                                  {&X86Context::esi, systems}},
+                     {block});
+        at<uint32_t>(systems, 4) = 0;
+    }
+    title_global<uint32_t>(0x00909908) = 0;
+    return r;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -4585,4 +4673,52 @@ DECOMP_FUNC(0009CED0) {
     decomp::FxSimpleShader_GetName(out);
     ctx.eax = out;
     ctx.esp += 4 + 4;
+}
+
+// the effect in ecx, the matrix on the stack (ret 4)
+DECOMP_FUNC(00096400) {
+    decomp::FxEffect_SetMatrix(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the effect in ecx, the count on the stack (ret 4)
+DECOMP_FUNC(00096BB0) {
+    ctx.eax = decomp::FxEffect_SetEmitterCount(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the value on the stack
+DECOMP_FUNC(0009A3D0) {
+    ctx.eax = decomp::FxConst_New(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the output and the source on the stack
+DECOMP_FUNC(00097C90) {
+    decomp::FxVec3_FromWords1(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the system in ecx, the index on the stack (ret 4); the value on the x87 stack
+DECOMP_FUNC(00094960) {
+    decomp::FxSystem_GetEmitterParam(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the effect in ecx; eax the new stage's index
+DECOMP_FUNC(00096960) {
+    ctx.eax = decomp::FxEffect_AddEntry(ctx.ecx, 0x50, 0x00096DF0, 0x00909B90);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the effect in ecx; eax the new emitter's index
+DECOMP_FUNC(00096BD0) {
+    ctx.eax = decomp::FxEffect_AddEntry(ctx.ecx, 0x58, 0x00096F00, 0x00909B94);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the systems in ecx
+DECOMP_FUNC(0009D0E0) {
+    ctx.eax = decomp::FxSystems_FreeBlock(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
 }

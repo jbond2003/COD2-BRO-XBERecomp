@@ -25,3 +25,11 @@
 | Element list emptied (FxElementList_Init) | 0x9CA70 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
 | Vertex format set up (FxVertexFormat_Init) | 0xA0840 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
 | Simple shader name (FxSimpleShader_GetName) | 0x9CED0 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Effect matrix set (FxEffect_SetMatrix) | 0x96400 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Effect emitter count set (FxEffect_SetEmitterCount) | 0x96BB0 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Constant made (FxConst_New) | 0x9A3D0 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Three words copied (FxVec3_FromWords1) | 0x97C90 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| System emitter parameter read (FxSystem_GetEmitterParam) | 0x94960 | src/decomp/fx.cpp | play check, 300 calls, bad 0 (x87 result compared) |
+| Effect stage added (FxEffect_AddStage) | 0x96960 | src/decomp/fx.cpp | not reached in play; made-up tests: empty array, two of four, below and above the most so far |
+| Effect emitter added (FxEffect_AddEmitter) | 0x96BD0 | src/decomp/fx.cpp | not reached in play; made-up tests: empty array, two of four, below and above the most so far |
+| Systems block freed (FxSystems_FreeBlock) | 0x9D0E0 | src/decomp/fx.cpp | not reached in play; made-up tests: allocated block, none |
