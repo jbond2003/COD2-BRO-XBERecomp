@@ -3784,6 +3784,80 @@ void FxOp_InitKind(uint32_t op, uint32_t src, uint32_t base, uint32_t table, uin
     ctx.eax = op;
 }
 
+// a vector op (ecx) given its table and a vector (three lanes to +0x10, the 16 bytes copied through the stack below
+// esp first) and a float (+0x1c); eax the op, ecx the vector, edx the copy, xmm0 the float
+void FxVectorOp_Init(uint32_t op, uint32_t vec, uint32_t value, uint32_t table) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    at<uint32_t>(op, 0) = table;
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(entry - 0x10 + i, at<uint32_t>(vec, i));
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(op, 0x10 + i) = kernel::R32(entry - 0x10 + i);
+    ctx.xmm[0].u[0] = value;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    at<uint32_t>(op, 0x1C) = value;
+    ctx.eax = op;
+    ctx.ecx = vec;
+    ctx.edx = entry - 0x10;
+}
+
+// four lanes made from a source's +4, +8, +0xc and +4 again (through a 16-byte aligned local) into `out`; eax `out`,
+// xmm0 the lanes, xmm1 the source's +8
+void FxVec4_FromWords1(uint32_t out, uint32_t src) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t A = (entry - 4) & ~15u, L = A - 0x10;
+    const uint32_t w1 = at<uint32_t>(src, 4), w2 = at<uint32_t>(src, 8), w3 = at<uint32_t>(src, 0xC);
+    kernel::W32(L + 8, w3);
+    kernel::W32(L + 0xC, w1);
+    kernel::W32(L + 4, w2);
+    kernel::W32(L + 0, w1);
+    for (uint32_t i = 0; i < 4; i++) {
+        ctx.xmm[0].u[i] = kernel::R32(L + i * 4);
+        at<uint32_t>(out, i * 4) = ctx.xmm[0].u[i];
+    }
+    ctx.xmm[1].u[0] = w2;
+    ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+    ctx.eax = out;
+}
+
+// a random number (seed 0x909f6c: 0x3039 - seed * 0x3e39b193, 31 bits) in [low, high), on the x87 stack: its top
+// 23 bits as a float in [1, 2), less 1, times high - low, plus low; eax and ecx the float's bits
+void FxRandom_Range(uint32_t low, uint32_t high) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t seed = (0x3039u - title_global<uint32_t>(0x00909F6C) * 0x3E39B193u) & 0x7FFFFFFFu;
+    title_global<uint32_t>(0x00909F6C) = seed;
+    const uint32_t bits = (seed >> 8) | 0x3F800000u;
+    kernel::W32(entry - 4, bits);
+    const double f = X87(double(std::bit_cast<float>(bits)) - double(g(0x0083EB20)));
+    const double span = X87(double(std::bit_cast<float>(high)) - double(std::bit_cast<float>(low)));
+    const double m = X87(f * span);
+    x87_push(ctx, X87(m + double(std::bit_cast<float>(low))));
+    ctx.eax = bits;
+    ctx.ecx = bits;
+}
+
+// a range (table `table`, low +4, high +8) made from 12 bytes of the allocator (0x8bb760, its table +4), its two
+// ends put in order; 0 when out of memory. xmm0 and xmm1 the two ends as given
+uint32_t FxRange_New(uint32_t table, uint32_t a, uint32_t b) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+    const uint32_t p = CallReg(&X86Context::ecx, alloc, at<uint32_t>(at<uint32_t>(alloc, 0), 4), {12, 4});
+    if (p == 0) return 0;
+    ctx.xmm[0].u[0] = a;
+    ctx.xmm[1].u[0] = b;
+    for (int i = 1; i < 4; i++) ctx.xmm[0].u[i] = ctx.xmm[1].u[i] = 0;
+    at<uint32_t>(p, 0) = table;
+    at<uint32_t>(p, 4) = a;
+    at<uint32_t>(p, 8) = b;
+    if (std::bit_cast<float>(a) > std::bit_cast<float>(b)) {
+        at<uint32_t>(p, 4) = b;
+        at<uint32_t>(p, 8) = a;
+    }
+    return p;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -4949,4 +5023,51 @@ DECOMP_FUNC(0009EA80) {
 DECOMP_FUNC(0009EBC0) {
     decomp::FxOp_InitKind(ctx.ecx, decomp::Arg(ctx, 0), 0x0009EF00, 0x007C7FA0, 0x5B, 0x85B);
     ctx.esp += 4 + 4;
+}
+
+// the vector op in ecx, the vector and the float on the stack (ret 8)
+DECOMP_FUNC(000A4ED0) {
+    decomp::FxVectorOp_Init(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 0x007C9330);
+    ctx.esp += 4 + 8;
+}
+
+// the vector op in ecx, the vector and the float on the stack (ret 8)
+DECOMP_FUNC(000A4FD0) {
+    decomp::FxVectorOp_Init(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 0x007C9348);
+    ctx.esp += 4 + 8;
+}
+
+// the vector op in ecx, the vector and the float on the stack (ret 8)
+DECOMP_FUNC(000A50E0) {
+    decomp::FxVectorOp_Init(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 0x007C9360);
+    ctx.esp += 4 + 8;
+}
+
+// the vector op in ecx, the vector and the float on the stack (ret 8)
+DECOMP_FUNC(000A51F0) {
+    decomp::FxVectorOp_Init(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 0x007C9378);
+    ctx.esp += 4 + 8;
+}
+
+// the output and the source on the stack
+DECOMP_FUNC(000990C0) {
+    decomp::FxVec4_FromWords1(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// low and high on the stack; the number on the x87 stack
+DECOMP_FUNC(00099290) {
+    decomp::FxRandom_Range(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the two ends on the stack
+DECOMP_FUNC(0009A2A0) {
+    ctx.eax = decomp::FxRange_New(0x007C5AC0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0009A470) {
+    ctx.eax = decomp::FxRange_New(0x007C5B20, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
 }

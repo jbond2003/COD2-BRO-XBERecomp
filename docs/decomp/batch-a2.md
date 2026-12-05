@@ -30,3 +30,11 @@
 | Op d5 set up (FxOpd5_Init) | 0x9E940 | src/decomp/fx.cpp | not reached in play; made-up tests: source +0x24 clear and set |
 | Op 15b set up (FxOp15b_Init) | 0x9EA80 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
 | Op 5b set up (FxOp5b_Init) | 0x9EBC0 | src/decomp/fx.cpp | not reached in play; made-up tests: source +0x24 clear and set |
+| Vector op set up, table 0x7c9330 (FxVectorOp_Init9330) | 0xA4ED0 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Vector op set up, table 0x7c9348 (FxVectorOp_Init9348) | 0xA4FD0 | src/decomp/fx.cpp | not reached in play; made-up test |
+| Vector op set up, table 0x7c9360 (FxVectorOp_Init9360) | 0xA50E0 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Vector op set up, table 0x7c9378 (FxVectorOp_Init9378) | 0xA51F0 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Four lanes from words (FxVec4_FromWords1) | 0x990C0 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Random number in a range (FxRandom_Range) | 0x99290 | src/decomp/fx.cpp | play check, 300 calls, bad 0 (x87 result compared) |
+| Range made, table 0x7c5ac0 (FxRange_New5ac0) | 0x9A2A0 | src/decomp/fx.cpp | play check, 50 calls, bad 0 |
+| Range made, table 0x7c5b20 (FxRange_New5b20) | 0x9A470 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
