@@ -938,6 +938,97 @@ uint32_t CM_BoxLeafnums(uint32_t maxs, uint32_t mins, uint32_t cache, uint32_t l
     return count;
 }
 
+// Q3's CM_FloodAreaConnections (no function of its own in the game: the tail of CM_AdjustAreaPortalState): a new
+// floodvalid (+0x5c), then every area not flooded in this pass floods the next flood number
+void CM_FloodAreaConnections() {
+    const uint32_t cm = ClipMap();
+    at<uint32_t>(cm, 0x5C) = at<uint32_t>(cm, 0x5C) + 1;
+    uint32_t flood = 0;
+    for (uint32_t i = 0; i < at<uint32_t>(cm, 0x38); i++) {
+        const uint32_t index = i < at<uint32_t>(cm, 0x38) ? i : 0;
+        if (at<uint32_t>(at<uint32_t>(cm, 0x3C), index * 8 + 4) == at<uint32_t>(cm, 0x5C)) continue;
+        flood++;
+        CM_FloodArea_r(i, flood);
+    }
+}
+
+// Q3's CM_AdjustAreaPortalState: a portal between two areas opened or closed (both directions of the counts at +0x44,
+// numAreas per row, out of range entries reading entry 0), then the areas flooded again; a negative area does
+// nothing, an area out of range is __break 1 (the game goes on with its answer in place of the clip map), closing
+// below 0 too
+void CM_AdjustAreaPortalState(int32_t area1, int32_t area2, uint32_t open) {
+    if (area1 < 0 || area2 < 0) return;
+    uint32_t cm = ClipMap();
+    const uint32_t a1 = uint32_t(area1), a2 = uint32_t(area2);
+    if (!(a1 < at<uint32_t>(cm, 0x38)) || !(a2 < at<uint32_t>(cm, 0x38))) cm = Call(kBreak, {1, 0x00833D70});
+    auto portal = [&](uint32_t row, uint32_t col) -> int32_t& {
+        uint32_t index = at<uint32_t>(cm, 0x38) * row + col;
+        if (!(index < at<uint32_t>(cm, 0x40))) index = 0;
+        return at<int32_t>(at<uint32_t>(cm, 0x44), index * 4);
+    };
+    if (open) {
+        portal(a1, a2)++;
+        portal(a2, a1)++;
+    } else if (portal(a2, a1) != 0) {
+        portal(a1, a2)--;
+        portal(a2, a1)--;
+        if (portal(a2, a1) < 0) Call(kBreak, {1, 0x00833D3C});
+    }
+    CM_FloodAreaConnections();
+}
+
+// Q3's CM_BoxLeafnums_r on packed SSE: down from node num, each node's plane {normal, dist} against the box (list +0x10
+// mins, +0x20 maxs; per axis the maxs where the normal is at or above 0 for the far corner, at or below 0 for the
+// near one), the positive distance past the plane kept in *min_distance when smaller; both sides recursed into the
+// first child, else the side the box is on (side 0, only with NaN, reads the plane pointer as the game does); a leaf
+// goes to the list's store callback (+0x34)
+void CM_BoxLeafnums_r(uint32_t list, uint32_t num, uint32_t min_distance) {
+    uint32_t cm = ClipMap();
+    const uint32_t nodes = at<uint32_t>(cm, 0x0C);
+    while (true) {
+        const uint32_t index = num < at<uint32_t>(cm, 8) ? num : 0;
+        const uint32_t node = at<uint32_t>(cm, 0x0C) + index * 16;
+        if (at<uint16_t>(node, 0) != 0xFFFF) {
+            Call(at<uint32_t>(list, 0x34), {list, num});
+            return;
+        }
+        const uint32_t plane = at<uint32_t>(node, 4);
+        float far_sum = 0.0f, near_sum = 0.0f;
+        float prod_far[3], prod_near[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            const float p = at<float>(plane, k * 4), zero = at<float>(0x0082E680, k * 4);
+            const bool ge = zero <= p, le = p <= zero;
+            const float far = ge ? at<float>(list, 0x20 + k * 4) : at<float>(list, 0x10 + k * 4);
+            const float near = le ? at<float>(list, 0x20 + k * 4) : at<float>(list, 0x10 + k * 4);
+            prod_far[k] = far * p;
+            prod_near[k] = near * p;
+        }
+        far_sum = prod_far[0] + prod_far[1];
+        far_sum = far_sum + prod_far[2];
+        near_sum = prod_near[0] + prod_near[1];
+        near_sum = near_sum + prod_near[2];
+        const float dist = at<float>(plane, 0x0C);
+        uint32_t side = 0;
+        float gap = 0.0f;
+        if (dist > far_sum)
+            gap = dist - far_sum;
+        else
+            side = 1;
+        if (near_sum > dist)
+            gap = near_sum - dist;
+        else
+            side |= 2;
+        if (gap > 0.0f && at<float>(min_distance, 0) > gap) at<float>(min_distance, 0) = gap;
+        if (side == 3) {
+            CM_BoxLeafnums_r(list, uint32_t(Wrap(at<uint32_t>(node, 8) - nodes) >> 4), min_distance);
+            num = uint32_t(Wrap(at<uint32_t>(node, 0x0C) - nodes) >> 4);
+            cm = ClipMap();
+        } else {
+            num = uint32_t(Wrap(at<uint32_t>(node, 4 + side * 4) - nodes) >> 4);
+        }
+    }
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -1164,6 +1255,18 @@ DECOMP_FUNC(00227160) {
 // the maxs in eax, the mins in ecx, the leaf cache in esi; the list, its size and the last leaf out on the stack
 DECOMP_FUNC(002D5320) {
     ctx.eax = decomp::CM_BoxLeafnums(ctx.eax, ctx.ecx, ctx.esi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// area1 in edx, area2 in edi; the open flag on the stack
+DECOMP_FUNC(002BAB30) {
+    decomp::CM_AdjustAreaPortalState(int32_t(ctx.edx), int32_t(ctx.edi), decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list, the node and the nearest plane distance on the stack
+DECOMP_FUNC(002C73A0) {
+    decomp::CM_BoxLeafnums_r(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     decomp::ReturnCdecl(ctx);
 }
 
