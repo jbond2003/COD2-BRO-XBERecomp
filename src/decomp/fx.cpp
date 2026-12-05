@@ -4003,6 +4003,146 @@ uint32_t FxPools_Destroy(uint32_t set) {
     return eax;
 }
 
+// an object's bounds (+0x60, four lanes) scaled by 0x83eaf4 into `out`, its fourth lane 1 (through a 16-byte aligned
+// local); eax and ecx `out`, edx the 1's bits, xmm0 1, xmm1 the scaled lanes
+void FxVec3_ScaledHalfExtent(uint32_t out, uint32_t src) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t L = ((entry - 4) & ~15u) - 0x10;
+    const float k = g(0x0083EAF4);
+    for (uint32_t i = 0; i < 4; i++) {
+        float v = at<float>(src, 0x60 + i * 4);
+        v = v * k;
+        ctx.xmm[1].f[i] = v;
+        kernel::W32(L + i * 4, std::bit_cast<uint32_t>(v));
+    }
+    const uint32_t one = std::bit_cast<uint32_t>(g(0x0083EB20));
+    ctx.xmm[0].u[0] = one;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(out, i) = kernel::R32(L + i);
+    kernel::W32(L + 0xC, one);
+    at<uint32_t>(out, 0xC) = one;
+    ctx.eax = ctx.ecx = out;
+    ctx.edx = one;
+}
+
+// a node added to the scene (0x90259c): with the op's (ecx) +8 negative, to the list +0x304 (count +0x30c) with
+// that negated as its +8; else to the list +0x308 (count +0x310) with the depth as its +8
+void FxNode_AddToScene(uint32_t op, uint32_t node, uint32_t depth) {
+    X86Context& ctx = *t_ctx;
+    const int32_t key = int32_t(at<uint32_t>(op, 8));
+    if (key < 0) {
+        at<uint32_t>(node, 8) = 0u - uint32_t(key);
+        ctx.edx = at<uint32_t>(title_global<uint32_t>(0x0090259C), 0x304);
+        at<uint32_t>(node, 4) = ctx.edx;
+        at<uint32_t>(title_global<uint32_t>(0x0090259C), 0x304) = node;
+        at<uint32_t>(title_global<uint32_t>(0x0090259C), 0x30C) += 1;
+        ctx.eax = title_global<uint32_t>(0x0090259C);
+        ctx.ecx = node;
+        return;
+    }
+    ctx.xmm[0].u[0] = depth;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    at<uint32_t>(node, 8) = depth;
+    ctx.edx = at<uint32_t>(title_global<uint32_t>(0x0090259C), 0x308);
+    at<uint32_t>(node, 4) = ctx.edx;
+    at<uint32_t>(title_global<uint32_t>(0x0090259C), 0x308) = node;
+    at<uint32_t>(title_global<uint32_t>(0x0090259C), 0x310) += 1;
+    ctx.eax = ctx.ecx = title_global<uint32_t>(0x0090259C);
+}
+
+// a vertex format's (ecx: bits +0) layout: each of its 0x1a parts present gets its offset (byte +8 + part, the sizes
+// in 0x8bbbe0), the others 0; the size (+4) rounded up to 16; eax the format, ecx 0x1a, edx the size
+void FxVertexFormat_Layout(uint32_t format) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(8);  // esi, edi
+    uint32_t offset = 0;
+    for (uint32_t i = 0; i < 0x1A; i++) {
+        if (at<uint32_t>(format, 0) & (1u << i)) {
+            at<uint8_t>(format, 8 + i) = uint8_t(offset);
+            offset += title_global<uint8_t>(0x008BBBE0 + i);
+        } else {
+            at<uint8_t>(format, 8 + i) = 0;
+        }
+    }
+    offset = (offset + 0xF) & ~0xFu;
+    at<uint32_t>(format, 4) = offset;
+    ctx.eax = format;
+    ctx.ecx = 0x1A;
+    ctx.edx = offset;
+}
+
+// whether a value (always the first one) lies within a range's (ecx) lanes (lows from +4, highs `high` further),
+// for up to `most` of `count` lanes; 1 or 0. edx the lane reached, xmm0 the last value read
+uint32_t FxRange_WithinN(uint32_t range, uint32_t count, uint32_t value, int32_t most, uint32_t high) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_esi(4);
+    int32_t n = int32_t(count);
+    if (n > most) n = most;
+    ctx.edx = 0;
+    if (n <= 0) return 1;
+    ctx.ecx = value;
+    auto load = [&](uint32_t bits) {
+        ctx.xmm[0].u[0] = bits;
+        ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    };
+    for (int32_t i = 0; i < n; i++) {
+        const uint32_t lo = range + 4 + uint32_t(i) * 4;
+        load(at<uint32_t>(lo, 0));
+        if (at<float>(lo, 0) > at<float>(value, 0)) return 0;
+        load(at<uint32_t>(value, 0));
+        if (at<float>(value, 0) > at<float>(lo + high, 0)) return 0;
+        ctx.edx = uint32_t(i + 1);
+    }
+    return 1;
+}
+
+// a constant vector (table 0x7c5b08, its three values +4) made from 16 bytes of the allocator (0x8bb760, its table
+// +4), the values copied through locals first; 0 when out of memory. xmm0 the third value when made
+uint32_t FxConstVector_New(uint32_t v) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    StackDepth locals(0xC);
+    const uint32_t L = entry - 0xC;
+    kernel::W32(L, at<uint32_t>(v, 0));
+    kernel::W32(L + 4, at<uint32_t>(v, 4));
+    kernel::W32(L + 8, at<uint32_t>(v, 8));
+    ctx.xmm[0].u[0] = kernel::R32(L + 8);
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+    const uint32_t p = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 4), {{&X86Context::eax, at<uint32_t>(alloc, 0)},
+                                                                         {&X86Context::ecx, alloc}},
+                                {0x10, 4});
+    if (p == 0) return 0;
+    ctx.xmm[0].u[0] = kernel::R32(L + 8);
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    at<uint32_t>(p, 0) = 0x007C5B08;
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(p, 4 + i) = kernel::R32(L + i);
+    return p;
+}
+
+// whether a value (always the first one) equals a constant's (ecx) lanes from +4, for up to `most` of `count`
+// lanes; 1 or 0. ecx the lane's address, edx its index, xmm0 the value
+uint32_t FxConst_WithinN(uint32_t constant, uint32_t count, uint32_t value, int32_t most) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(8);  // esi, edi
+    int32_t n = int32_t(count);
+    if (n > most) n = most;
+    ctx.edx = 0;
+    if (n <= 0) return 1;
+    uint32_t c = constant + 4;
+    for (int32_t i = 0; i < n; i++, c += 4) {
+        ctx.ecx = c;
+        ctx.xmm[0].u[0] = at<uint32_t>(value, 0);
+        ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+        if (!(at<float>(value, 0) == at<float>(c, 0))) return 0;
+        ctx.edx = uint32_t(i + 1);
+    }
+    ctx.ecx = c;
+    return 1;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -5257,4 +5397,52 @@ DECOMP_FUNC(000967C0) {
 DECOMP_FUNC(0009C120) {
     ctx.eax = decomp::FxPools_Destroy(ctx.ecx);
     decomp::ReturnCdecl(ctx);
+}
+
+// the output and the object on the stack
+DECOMP_FUNC(0009E420) {
+    decomp::FxVec3_ScaledHalfExtent(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the op in ecx, the node and the depth on the stack (ret 8)
+DECOMP_FUNC(0009E490) {
+    decomp::FxNode_AddToScene(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the format in ecx
+DECOMP_FUNC(000A07F0) {
+    decomp::FxVertexFormat_Layout(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the range in ecx, the count and the value on the stack (ret 8); one lane
+DECOMP_FUNC(000992E0) {
+    ctx.eax = decomp::FxRange_WithinN(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 1, 4);
+    ctx.esp += 4 + 8;
+}
+
+// the vector range in ecx, the count and the value on the stack (ret 8); three lanes
+DECOMP_FUNC(00099C90) {
+    ctx.eax = decomp::FxRange_WithinN(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 3, 0xC);
+    ctx.esp += 4 + 8;
+}
+
+// the vector on the stack
+DECOMP_FUNC(0009A400) {
+    ctx.eax = decomp::FxConstVector_New(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the constant in ecx, the count and the value on the stack (ret 8); one lane
+DECOMP_FUNC(00099560) {
+    ctx.eax = decomp::FxConst_WithinN(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 1);
+    ctx.esp += 4 + 8;
+}
+
+// the constant vector in ecx, the count and the value on the stack (ret 8); three lanes
+DECOMP_FUNC(00099640) {
+    ctx.eax = decomp::FxConst_WithinN(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 3);
+    ctx.esp += 4 + 8;
 }
