@@ -10,3 +10,12 @@
 | Sound 64-bit bit count (copy 3) | 0xC8C10 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
 | Sound mask bit index (64-bit) | 0xC8D30 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
 | Sound bank add load request | 0xC5B90 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 (no file, no free slot, a free slot) |
+| Sound voice free | 0xC3F50 | src/decomp/snd.cpp | play, bad 0 |
+| Sound voice set origin | 0xC4690 | src/decomp/snd.cpp | play, bad 0 |
+| Sound voice set velocity | 0xC47D0 | src/decomp/snd.cpp | play, bad 0 |
+| Sound voice pause | 0xC41B0 | src/decomp/snd.cpp | made-up tests, bad 0 (a live voice in each state) |
+| Sound voice resume | 0xC4220 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 (a live voice in each state) |
+| Sound voice set parameter | 0xC44F0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound voice state | 0xC4400 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound voice for each | 0xC40C0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound count busy voices | 0x293310 | src/decomp/snd.cpp | play, bad 0 |

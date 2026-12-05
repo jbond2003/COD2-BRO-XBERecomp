@@ -417,6 +417,41 @@ uint32_t SndFormat_GetChannelCount(uint32_t fmt) {
     return (c >> 4) + (c & 0xF);
 }
 
+// a voice (by handle) freed: its hardware slot released (SndHw_ReleaseSlot) and its handle given back (0xcb580)
+uint32_t SndVoice_Free(uint32_t handle) {
+    StackDepth push_esi(4);
+    const uint32_t v = VoiceByHandle(handle);
+    if (v == 0xFFFFFFFFu || v == 0) return v;
+    const uint16_t slot = at<uint16_t>(v, 0xD0);
+    if (slot != 0xFFFF) Call(0x000C8580, {uint32_t(int32_t(int16_t(slot)))});
+    return Call(0x000CB580, {kVoiceHandles, handle});
+}
+
+// a voice's (by handle) origin (+0x5c) or velocity (+0x68) set from a vector, and its dirty bits (+8) marked; eax the
+// voice, or -1 for an unknown handle
+uint32_t SndVoice_SetVector(uint32_t handle, uint32_t vec, uint32_t off, uint32_t dirty) {
+    const uint32_t v = VoiceByHandle(handle);
+    if (v == 0xFFFFFFFFu || v == 0) return v;
+    StackDepth push_esi(4);
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(v, off + i) = at<uint32_t>(vec, i);
+    at<uint32_t>(v, 8) |= dirty;
+    at<uint32_t>(v, 0xC) = at<uint32_t>(v, 0xC);
+    return v;
+}
+
+// how many hardware slots' voices (+0xcc) are in a state other than 0 (SndVoice_GetState)
+uint32_t Snd_CountBusyVoices() {
+    StackDepth pushes(12);  // ebx, esi, edi
+    const uint32_t n = Call(0x000C8450, {});
+    uint32_t busy = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        StackDepth arg(4);
+        const uint32_t slot = Call(0x000C8470, {i});
+        if (Call(kVoiceState, {at<uint32_t>(slot, 0xCC)}) != 0) busy++;
+    }
+    return busy;
+}
+
 // `size` bytes of the sound arena (used 0x90a894 past its base 0x90a890, limit 0x90a898) taken at an `align` (ecx)
 // boundary: eax the aligned offset, 0 when past the limit, 1 while the arena has no base. The used size grows by
 // size + align - 1 as the code does
@@ -438,6 +473,74 @@ uint32_t SndArena_Alloc(uint32_t align, uint32_t size) {
     return ctx.ecx;
 }
 
+// a voice (by handle) paused: its pause count (+0xd2) raised, and on the first pause the voice marked to stop when
+// stopping (+0xd4 5: bit 2 of +0xd7 cleared) or paused (bit 1 of +0xd7). eax the voice, or -1
+uint32_t SndVoice_Pause(uint32_t handle) {
+    const uint32_t v = VoiceByHandle(handle);
+    if (v == 0xFFFFFFFFu || v == 0) return v;
+    const uint16_t n = at<uint16_t>(v, 0xD2);
+    at<uint16_t>(v, 0xD2) = uint16_t(n + 1);
+    if (n != 0) return v;
+    if (at<uint8_t>(v, 0xD4) == 5) at<uint8_t>(v, 0xD7) &= 0xFB;
+    else at<uint8_t>(v, 0xD7) |= 2;
+    return v;
+}
+
+// a voice's (by handle) parameter `index` (below 0x2e) set (+0x10 + index*4) and marked dirty (bit `index` of the
+// 64-bit word +8); eax the dirty word's high half, or the voice (-1, 0) when nothing was set
+uint32_t SndVoice_SetParam(uint32_t handle, uint32_t index, uint32_t value_bits) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t v = VoiceByHandle(handle);
+    if (v == 0xFFFFFFFFu) return v;
+    StackDepth push_esi(4);
+    if (v == 0) return 0;
+    StackDepth push_edi(4);
+    if (index >= 0x2E) return v;
+    const uint64_t bit = uint64_t(1) << index;
+    ctx.ecx = at<uint32_t>(v, 8) | uint32_t(bit);
+    const uint32_t hi = at<uint32_t>(v, 0xC) | uint32_t(bit >> 32);
+    ctx.edx = uint32_t(bit >> 32);
+    ctx.xmm[0].u[0] = value_bits;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    at<uint32_t>(v, 8) = ctx.ecx;
+    at<uint32_t>(v, 0xC) = hi;
+    at<uint32_t>(v, 0x10 + index * 4) = value_bits;
+    return hi;
+}
+
+// a voice's (by handle) state: 0 none, 5 stopping (+0xd4 5) or paused (bit 1 of +0xd7), 4 playing (bit 1 of +0xd6),
+// 2 or 3 queued (bit 0 of +0xd6; 3 when +0xd4 is 3), otherwise +0xd4
+uint32_t SndVoice_GetState(uint32_t handle) {
+    const uint32_t v = VoiceByHandle(handle);
+    if (v == 0xFFFFFFFFu || v == 0) return 0;
+    const uint8_t s = at<uint8_t>(v, 0xD4);
+    if (s == 5 || (at<uint8_t>(v, 0xD7) & 2) != 0) return 5;
+    const uint8_t f = at<uint8_t>(v, 0xD6);
+    if (f & 2) return 4;
+    if (f & 1) return (s == 3 ? 1 : 0) + 2;
+    return s;
+}
+
+// a voice (by handle) whose sound is loaded resumed: its pause count (+0xd2) lowered, and on the last resume the voice
+// marked to start (+0xd4 5: bit 2 of +0xd7) or unpaused (bit 1 of +0xd7 cleared). eax as the code leaves it
+uint32_t SndVoice_Resume(uint32_t handle) {
+    const uint32_t v = VoiceByHandle(handle);
+    if (v == 0xFFFFFFFFu) return v;
+    StackDepth push_esi(4);
+    if (v == 0) return 0;
+    if (Call(kGetSound, {at<uint32_t>(v, 0xC8)}) == 0) return 0;
+    const uint16_t n = at<uint16_t>(v, 0xD2);
+    if (n == 0) return 0;
+    const uint32_t left = uint32_t(n) - 1;
+    at<uint16_t>(v, 0xD2) = uint16_t(left);
+    if (left != 0) return left;
+    uint8_t f = at<uint8_t>(v, 0xD7);
+    if (at<uint8_t>(v, 0xD4) == 5) f |= 4;
+    else f &= 0xFD;
+    at<uint8_t>(v, 0xD7) = f;
+    return f;
+}
+
 // the index of a 64-bit mask's (lo, hi) lowest bit among the bits of a 64-bit set (eax), counted by population
 // (0xc8c10) below it; -1 when the mask is not all in the set
 uint32_t Snd_MaskBitIndex64(uint32_t set, uint32_t lo, uint32_t hi) {
@@ -447,6 +550,29 @@ uint32_t Snd_MaskBitIndex64(uint32_t set, uint32_t lo, uint32_t hi) {
     if ((s0 & lo) != lo || (s1 & hi) != hi) return 0xFFFFFFFFu;
     const uint64_t below = ((uint64_t(hi) << 32 | lo) * 2) - 1;
     return Call(0x000C8C10, {uint32_t(below) & s0, uint32_t(below >> 32) & s1}) - 1;
+}
+
+// every voice (handle list 0x90a8b4) given to `fn` (when there is one) by handle; eax the smallest state (+0xd4) of
+// the voices and 0, which is 0
+uint32_t SndVoice_ForEach(uint32_t fn) {
+    StackDepth pushes(8);  // ebp, esi
+    uint32_t least = 0;
+    uint32_t h = Call(0x000CB5E0, {kVoiceHandles});
+    if (h == 0xFFFFFFFFu) return least;
+    StackDepth more(8);  // ebx, edi
+    while (h != 0xFFFFFFFFu) {
+        const uint32_t cur = h;
+        h = Call(0x000CB600, {kVoiceHandles, cur});
+        const uint32_t i = Call(kVoiceFind, {kVoiceHandles, cur});
+        const uint32_t v = i != 0xFFFFFFFFu ? i * 0xF8 + title_global<uint32_t>(kVoices) : 0;
+        if (fn != 0)
+            CallRegs(fn, {{&X86Context::eax, fn}, {&X86Context::ebx, v}, {&X86Context::esi, h}, {&X86Context::edi, cur},
+                          {&X86Context::ebp, least}},
+                     {cur});
+        const uint32_t st = at<uint8_t>(v, 0xD4);
+        if (least > st) least = st;
+    }
+    return least;
 }
 
 // a bank load request added for `file` (-1: eax -1) in the first free slot of the 12 at 0x8bd770: its handle the
@@ -743,15 +869,68 @@ DECOMP_FUNC(000C6710) {
     decomp::ReturnCdecl(ctx);
 }
 
+// cdecl: the voice handle
+DECOMP_FUNC(000C3F50) {
+    ctx.eax = decomp::SndVoice_Free(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the voice handle, the origin
+DECOMP_FUNC(000C4690) {
+    ctx.eax = decomp::SndVoice_SetVector(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 0x5C, 0x380000);
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the voice handle, the velocity
+DECOMP_FUNC(000C47D0) {
+    ctx.eax = decomp::SndVoice_SetVector(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 0x68, 0x1C00000);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00293310) {
+    ctx.eax = decomp::Snd_CountBusyVoices();
+    decomp::ReturnCdecl(ctx);
+}
+
 // the alignment in ecx; cdecl: the size
 DECOMP_FUNC(000C3550) {
     ctx.eax = decomp::SndArena_Alloc(ctx.ecx, decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
+// cdecl: the voice handle
+DECOMP_FUNC(000C41B0) {
+    ctx.eax = decomp::SndVoice_Pause(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the voice handle, the index, the value (a float)
+DECOMP_FUNC(000C44F0) {
+    ctx.eax = decomp::SndVoice_SetParam(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the voice handle
+DECOMP_FUNC(000C4400) {
+    ctx.eax = decomp::SndVoice_GetState(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the voice handle
+DECOMP_FUNC(000C4220) {
+    ctx.eax = decomp::SndVoice_Resume(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
 // the set in eax; cdecl: the mask's low and high halves
 DECOMP_FUNC(000C8D30) {
     ctx.eax = decomp::Snd_MaskBitIndex64(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the function (or 0)
+DECOMP_FUNC(000C40C0) {
+    ctx.eax = decomp::SndVoice_ForEach(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
