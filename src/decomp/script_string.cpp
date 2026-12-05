@@ -125,6 +125,125 @@ uint32_t ScriptStringRep_Init(uint32_t self, uint32_t first, uint32_t length, ui
     return self;
 }
 
+// a text appended to a rep (ecx): copied after its text ("(null)", 0x82350c, for none) and the given length added to
+// its length. eax as the code leaves it (the old length with its low byte cleared)
+uint32_t ScriptStringRep_Append(uint32_t self, uint32_t text, uint32_t length) {
+    if (text == 0) text = 0x0082350C;
+    const uint32_t old = at<uint16_t>(self, 2);
+    const uint32_t out = old + self + 6;
+    for (uint32_t i = 0;; i++) {
+        const uint8_t c = B(text + i);
+        at<uint8_t>(out + i, 0) = c;
+        if (c == 0) break;
+    }
+    at<uint16_t>(self, 2) = uint16_t(at<uint16_t>(self, 2) + uint16_t(length));
+    return old & ~0xFFu;
+}
+
+// the first index from `start` of a character in a string (ecx), or -1
+uint32_t ScriptString_FindChar(uint32_t self, uint32_t start, uint32_t c) {
+    const uint32_t rep = at<uint32_t>(self, 0);
+    for (uint32_t i = start; rep != 0 && i < at<uint16_t>(rep, 2); i++)
+        if (B(rep + i + 6) == uint8_t(c)) return i;
+    return 0xFFFFFFFFu;
+}
+
+// whether a key table (ecx: count +0, pairs at +8) holds a key. eax: the index reached, its low byte the answer
+uint32_t ScriptKeyTable_Has(uint32_t table, uint32_t key) {
+    const uint32_t n = at<uint32_t>(table, 0);
+    uint32_t i = 0;
+    if (n != 0) {
+        const uint32_t e = at<uint32_t>(table, 8);
+        for (; i < n; i++)
+            if (at<uint32_t>(e + i * 8, 0) == key) return (i & ~0xFFu) | 1;
+    }
+    return i & ~0xFFu;
+}
+
+// a key's value in a key table (ecx): the value's address, or 0
+uint32_t ScriptKeyTable_Find(uint32_t table, uint32_t key) {
+    const uint32_t n = at<uint32_t>(table, 0);
+    if (n == 0) return 0;
+    const uint32_t e = at<uint32_t>(table, 8);
+    for (uint32_t i = 0; i < n; i++)
+        if (at<uint32_t>(e + i * 8, 0) == key) return e + i * 8 + 4;
+    return 0;
+}
+
+// a text's first place in a string (ecx) from `start` (strstr, 0x1efb10), as an index, or -1 (also for a start past
+// the end)
+uint32_t ScriptString_Find(uint32_t self, uint32_t text, uint32_t start) {
+    StackDepth pushes(4);  // esi
+    const uint32_t rep = at<uint32_t>(self, 0);
+    const uint32_t len = rep != 0 ? at<uint16_t>(rep, 2) : 0;
+    if (start > len) return 0xFFFFFFFFu;
+    const uint32_t base = rep != 0 ? rep + 6 : 0;
+    const uint32_t found = Call(0x001EFB10, {base + start, text});
+    if (found == 0) return 0xFFFFFFFFu;
+    const uint32_t rep2 = at<uint32_t>(self, 0);
+    return found - (rep2 != 0 ? rep2 + 6 : 0);
+}
+
+// a text's last place in a string (ecx), as an index, or -1
+uint32_t ScriptString_FindLast(uint32_t self, uint32_t text) {
+    uint32_t count = 0;
+    while (B(text + count) != 0) count++;
+    const uint32_t rep = at<uint32_t>(self, 0);
+    const uint32_t len = rep != 0 ? at<uint16_t>(rep, 2) : 0;
+    int32_t at_ = int32_t(len - count);
+    if (at_ < 0) return 0xFFFFFFFFu;
+    for (;;) {
+        int32_t i = 0;
+        while (i < int32_t(count)) {
+            const uint32_t base = rep != 0 ? rep + 6 : 0;
+            if (B(base + i + at_) != B(text + i)) break;
+            i++;
+        }
+        if (i == int32_t(count)) return uint32_t(at_);
+        if (--at_ < 0) return 0xFFFFFFFFu;
+    }
+}
+
+// whether a string (cdecl: the string's address) holds the same text as a C string (none: false). eax as the code
+// leaves it, its low byte the answer
+uint32_t ScriptString_Equals(uint32_t self, uint32_t text) {
+    if (text == 0) return t_ctx->eax & ~0xFFu;
+    uint32_t n = 0;
+    while (B(text + n) != 0) n++;
+    const uint32_t rep = at<uint32_t>(self, 0);
+    const uint32_t len = rep != 0 ? at<uint16_t>(rep, 2) : 0;
+    if (len != n || rep == 0) return n & ~0xFFu;
+    uint32_t p = rep + 6;
+    const uint32_t d = text - p;
+    uint8_t c = B(p);
+    while (c != 0) {
+        if (c != B(d + p)) return p & ~0xFFu;
+        c = B(p + 1);
+        p++;
+    }
+    return (p & ~0xFFu) | 1;
+}
+
+// whether two strings (cdecl: their addresses) are the same text: the same length, both with a rep, compared to the
+// end of the first. eax as the code leaves it, its low byte the answer
+uint32_t ScriptString_EqualsString(uint32_t a, uint32_t b) {
+    const uint32_t ra = at<uint32_t>(a, 0);
+    const uint32_t la = ra != 0 ? at<uint16_t>(ra, 2) : 0;
+    const uint32_t rb = at<uint32_t>(b, 0);
+    const uint32_t lb = rb != 0 ? at<uint16_t>(rb, 2) : 0;
+    if (la != lb || ra == 0) return lb & ~0xFFu;
+    uint32_t p = ra + 6;
+    if (rb == 0) return p & ~0xFFu;
+    const uint32_t d = (rb + 6) - p;
+    uint8_t c = B(p);
+    while (c != 0) {
+        if (c != B(d + p)) return p & ~0xFFu;
+        c = B(p + 1);
+        p++;
+    }
+    return (p & ~0xFFu) | 1;
+}
+
 }  // namespace decomp
 
 // the character on the stack; cdecl
@@ -185,4 +304,52 @@ DECOMP_FUNC(0011D7A0) {
 DECOMP_FUNC(0011D540) {
     ctx.eax = decomp::ScriptStringRep_Init(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     ctx.esp += 4 + 12;
+}
+
+// thiscall: the rep in ecx, the text and the length (ret 8)
+DECOMP_FUNC(0011D580) {
+    ctx.eax = decomp::ScriptStringRep_Append(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// thiscall: the string in ecx, the start and the character (ret 8)
+DECOMP_FUNC(0011D700) {
+    ctx.eax = decomp::ScriptString_FindChar(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// thiscall: the table in ecx, the key (ret 4)
+DECOMP_FUNC(0011DB40) {
+    ctx.eax = decomp::ScriptKeyTable_Has(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// thiscall: the table in ecx, the key (ret 4)
+DECOMP_FUNC(0011DB70) {
+    ctx.eax = decomp::ScriptKeyTable_Find(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// thiscall: the string in ecx, the text and the start (ret 8)
+DECOMP_FUNC(0011D6A0) {
+    ctx.eax = decomp::ScriptString_Find(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// thiscall: the string in ecx, the text (ret 4)
+DECOMP_FUNC(0011D730) {
+    ctx.eax = decomp::ScriptString_FindLast(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// cdecl: the string and the text
+DECOMP_FUNC(0011D7C0) {
+    ctx.eax = decomp::ScriptString_Equals(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the two strings
+DECOMP_FUNC(0011D820) {
+    ctx.eax = decomp::ScriptString_EqualsString(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
 }
