@@ -66,10 +66,12 @@ uint32_t LinkNotify(uint32_t record) {
     return count;
 }
 
-// the handlers of the entity's script object (+0x234) for the notify, when it has one (0x002b6de0, ecx the object)
-void RunHandlers(uint32_t ent, uint32_t notify, uint32_t value) {
+// the handlers of the entity's script object (+0x234) for the notify, when it has one (0x002b6de0, ecx the object);
+// returns its result, or `none` without one
+uint32_t RunHandlers(uint32_t ent, uint32_t notify, uint32_t value, uint32_t none = 0) {
     const uint32_t object = at<uint32_t>(ent, 0x234);
-    if (object != 0) Method(0x002B6DE0, object, {ent, notify, value});
+    if (object != 0) return Method(0x002B6DE0, object, {ent, notify, value});
+    return none;
 }
 
 // the thread (or 0) a thread handle names: its slot in the low 8 bits and that slot's generation above
@@ -177,10 +179,12 @@ uint32_t Scr_QueueNotifyValue(uint32_t kind, uint32_t a1, uint32_t a2, uint32_t 
     return LinkNotify(record);
 }
 
-// Scr_Notify: queues the notify for the entity (its number +0x224, no value) and runs its script object's handlers
-void Scr_Notify(uint32_t ent, uint32_t notify) {
-    LinkNotify(NewNotify(notify, at<uint32_t>(ent, 0x224), 0));
-    RunHandlers(ent, notify, 0);
+// Scr_Notify: queues the notify for the entity (its number +0x224, no value) and runs its script object's handlers.
+// eax the handlers' result, or the record (0 when its allocation failed) without them
+uint32_t Scr_Notify(uint32_t ent, uint32_t notify) {
+    const uint32_t record = NewNotify(notify, at<uint32_t>(ent, 0x224), 0);
+    LinkNotify(record);
+    return RunHandlers(ent, notify, 0, record);
 }
 
 // the same with an entity argument: the value {0x007f964c, 0, 0, *number}, and the handlers get the 16-byte argument
@@ -399,7 +403,7 @@ DECOMP_FUNC(002F5250) {
 
 // the entity in esi, the notify on the stack (the function pops it)
 DECOMP_FUNC(002B75C0) {
-    decomp::Scr_Notify(ctx.esi, decomp::Arg(ctx, 0));
+    ctx.eax = decomp::Scr_Notify(ctx.esi, decomp::Arg(ctx, 0));
     ctx.esp += 8;
 }
 

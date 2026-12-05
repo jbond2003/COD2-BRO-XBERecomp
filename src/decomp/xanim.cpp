@@ -384,9 +384,7 @@ uint32_t AnimTree_BlendWeightsForModel(uint32_t obj, uint32_t eax) {
 uint32_t AnimTree_NotifyNotetrack(uint32_t eax, uint32_t name, uint32_t ent, uint32_t note) {
     GameEsp esp(t_ctx->esp - 8);
     CallRegs(0x00022DF0, {{&X86Context::ebx, ent}, {&X86Context::esi, ent}}, {at<uint32_t>(name, 0), eax});
-    // eax the argument's slot, as the game leaves it
-    return CallRegs(0x002B75C0, {{&X86Context::eax, t_ctx->esp - 4}, {&X86Context::ebx, ent}, {&X86Context::esi, ent}},
-                    {at<uint32_t>(note, 0)});
+    return CallRegs(0x002B75C0, {{&X86Context::ebx, ent}, {&X86Context::esi, ent}}, {at<uint32_t>(note, 0)});
 }
 
 // AnimTree_Free (tree info in esi): off the live list (0x8ddA40, count 0x8dda3c) when on it, then freed to its memory
