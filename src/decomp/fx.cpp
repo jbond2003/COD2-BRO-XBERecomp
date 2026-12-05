@@ -7466,6 +7466,87 @@ uint32_t FxDomain_Create(uint32_t name, uint32_t id, uint32_t params) {
     }
 }
 
+// empty effect stubs (a lone ret)
+void FxNop_97190() {}
+void FxNop_9B960() {}
+
+// the effect pools (0x909f08) cleared: a tail jump to 0x9bff0 with the pools in ecx
+uint32_t FxPools_Clear() { return CallReg(&X86Context::ecx, title_global<uint32_t>(0x00909F08), 0x0009BFF0, {}); }
+
+// an effect op's draw (ecx) passed on as a pointer to a local holding it (the op kind's own draw `fn`). eax as `fn`
+// leaves it
+uint32_t FxOp_DrawThroughLocal(uint32_t op, uint32_t fn) {
+    StackDepth local(4);  // push ecx
+    const uint32_t slot = t_ctx->esp;
+    at<uint32_t>(slot, 0) = op;
+    return CallReg(&X86Context::ecx, slot, fn, {});
+}
+
+// the queued effect spawns (eax: their count +0x910, 0x210 bytes each from +0x920) each spawned (0x2a5810, the queue in edi) and the
+// queue emptied. eax: the count as last read
+uint32_t FX_FlushSpawnQueue(uint32_t q) {
+    StackDepth pushes(8);  // esi, edi
+    uint32_t n = at<uint32_t>(q, 0x910);
+    if (n != 0) {
+        StackDepth push_ebx(4);
+        for (uint32_t i = 0; i < n; i++) {
+            const uint32_t entry = q + 0x920 + i * 0x210;
+            CallRegs(0x002A5810, {{&X86Context::ebx, entry}, {&X86Context::esi, i}, {&X86Context::edi, q}}, {entry});
+            n = at<uint32_t>(q, 0x910);
+        }
+    }
+    at<uint32_t>(q, 0x910) = 0;
+    return n;
+}
+
+// an effect command of type 2 at an origin (eax: the command, its 16 bytes at +0x20): a local of the origin and the
+// default vector (0x82e290) and the argument (the entity) in an aligned ebp frame, given to 0x2a6ab0. eax and xmm0
+// as that leaves them; stdcall
+uint32_t FXCmd_Type2AtOrigin(uint32_t cmd, uint32_t arg) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t E = ctx.esp;
+    const uint32_t saved_ebp = ctx.ebp;
+    const uint32_t F = E - 4;
+    kernel::W32(F, saved_ebp);
+    ctx.ebp = F;
+    const uint32_t L = (F & ~15u) - 0x30;
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(L + 0x10 + i, title_global<uint32_t>(0x0082E290 + i));
+    for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = at<uint32_t>(cmd, 0x20 + i * 4);
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(L + i, ctx.xmm[0].u[i / 4]);
+    kernel::W32(L + 0x20, arg);
+    ctx.esp = L;
+    const uint32_t eax = CallRegs(0x002A6AB0, {{&X86Context::eax, cmd}, {&X86Context::ecx, arg}, {&X86Context::edx, L}}, {L});
+    ctx.esp = E;
+    ctx.ebp = saved_ebp;
+    return eax;
+}
+
+// an effect command of type 9 (eax, the name a script string in the argument slot): the effect started (0x2a5a40 with
+// -1, the effects 0x95f5b4 in esi throughout), its flags set (bit 0 on, +0xc bit 0 off, kind 9 at +0x1b4; bit 9 on, +0xc bit 9 off), the argument kept at
+// +0x128, the name 0x971908 copied into the argument slot, assigned to the effect's +0x1fc and released there, +0x208
+// set to -1 and 0x298e90 called. eax as that leaves it
+uint32_t FXCmd_Type9(uint32_t cmd) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t slot = ctx.esp + 4;
+    StackDepth push_esi(4);
+    const uint32_t fx = title_global<uint32_t>(0x0095F5B4);
+    using R = X86Context;
+    CallRegs(0x002A5A40, {{&R::esi, fx}}, {cmd, 0xFFFFFFFFu});
+    uint32_t e = at<uint32_t>(fx, 0x8D20);
+    at<uint32_t>(e, 0) |= 1;
+    at<uint32_t>(e, 0xC) &= ~1u;
+    at<uint32_t>(e, 0x1B4) = 9;
+    e = at<uint32_t>(fx, 0x8D20);
+    at<uint32_t>(e, 0) |= 0x200;
+    at<uint32_t>(e, 0xC) &= ~0x200u;
+    at<uint32_t>(e, 0x128) = at<uint32_t>(slot, 0);
+    CallRegs(0x0011D5E0, {{&R::ecx, slot}, {&R::esi, fx}}, {0x00971908});
+    CallRegs(0x0011D600, {{&R::ecx, at<uint32_t>(fx, 0x8D20) + 0x1FC}, {&R::esi, fx}}, {slot});
+    CallRegs(0x0011D640, {{&R::ecx, slot}, {&R::esi, fx}}, {});
+    at<uint32_t>(at<uint32_t>(fx, 0x8D20), 0x208) = 0xFFFFFFFFu;
+    return CallRegs(0x00298E90, {{&R::esi, fx}}, {});
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -9321,5 +9402,48 @@ DECOMP_FUNC(0009B390) {
 // cdecl: the name, the id and the parameters
 DECOMP_FUNC(00098820) {
     ctx.eax = decomp::FxDomain_Create(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00097190) {
+    decomp::FxNop_97190();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0009B960) {
+    decomp::FxNop_9B960();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0009C180) {
+    ctx.eax = decomp::FxPools_Clear();
+    decomp::ReturnCdecl(ctx);
+}
+
+
+// thiscall: the op in ecx
+DECOMP_FUNC(000A7920) {
+    ctx.eax = decomp::FxOp_DrawThroughLocal(ctx.ecx, 0x000A7930);
+    decomp::ReturnCdecl(ctx);
+}
+
+
+
+
+// the queue in eax
+DECOMP_FUNC(002A5940) {
+    ctx.eax = decomp::FX_FlushSpawnQueue(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the command in eax, the entity (ret 4)
+DECOMP_FUNC(002EC280) {
+    ctx.eax = decomp::FXCmd_Type2AtOrigin(ctx.eax, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the command in eax, the name (a script string) in the argument slot; cdecl
+DECOMP_FUNC(002A5BB0) {
+    ctx.eax = decomp::FXCmd_Type9(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }

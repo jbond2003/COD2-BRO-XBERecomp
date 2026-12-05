@@ -329,6 +329,146 @@ uint32_t ParamSet_AddFxOverrides(uint32_t over, uint32_t set) {
     return eax;
 }
 
+namespace {
+// the value slot of a node's value `vi` (a short index; -1 none): the definition's entry for the node's id (found by
+// its short +0 among the +0x1e entries at +0x20, or the entry before the first when missing), its stride +4 times the
+// index plus its base +8
+uint32_t ResolveValueAddress(uint32_t def, uint32_t id_word, uint32_t vi) {
+    const uint32_t n = at<uint16_t>(def, 0x1E);
+    const uint32_t arr = at<uint32_t>(def, 0x20);
+    int32_t j = -1;
+    for (uint32_t k = 0; k < n; k++)
+        if (at<uint16_t>(at<uint32_t>(arr + k * 4, 0), 0) == uint16_t(id_word)) {
+            j = int32_t(k);
+            break;
+        }
+    const uint32_t ent = at<uint32_t>(arr + uint32_t(int32_t(int16_t(j))) * 4, 0);
+    return uint16_t(vi) * at<uint32_t>(ent, 4) + at<uint32_t>(ent, 8);
+}
+}  // namespace
+
+// a parameter set (ecx) resolved against its definition's decision tree (+4, root +0x2c) into a choice (`out`): a
+// stack of up to 0x80 nodes (locals of the game's frame) walked from the root; a leaf (its +0xc short with bit 15)
+// has its choices gathered (ParamNode_CollectChoices); a branch on a parameter (the short's low 15 bits) the set does
+// not hold takes all its children; otherwise each child (+4 children at +0, their value indexes at +8) is tested:
+// for a parameter of kind 0 or 9 (the definition's +0x30 table +8) by a binary search with ParamSet_CompareValue (the
+// one equal taken), else each by ParamSet_TestCondition (taken when it holds, a child with no value taken when the
+// set's +0x238 bit for the parameter is clear). The child states are the game's own frame locals, kept from earlier
+// calls where the search leaves them. eax as the code leaves it
+uint32_t ParamSet_Resolve(uint32_t set, uint32_t out) {
+    X86Context& ctx = *t_ctx;
+    if (at<uint8_t>(set, 0x258) != 0) return (ctx.eax & ~0xFFu) | at<uint8_t>(set, 0x258);
+    StackDepth frame(0x638);  // the 0x628 locals and ebx, ebp, esi, edi
+    const uint32_t P = ctx.esp;
+    const uint32_t stack = P + 0x38;
+    const uint32_t state = P + 0x238;
+    auto St = [&](uint32_t i) -> uint32_t& { return at<uint32_t>(state + i * 4, 0); };
+    at<uint32_t>(stack, 0) = at<uint32_t>(at<uint32_t>(set, 4), 0x2C);
+    uint32_t depth = 1;
+    uint32_t esi = 1;
+    uint32_t eax = 0;
+    do {
+        const int32_t top = int32_t(esi - 1);
+        const uint32_t node = at<uint32_t>(stack + uint32_t(top > 0 ? top : 0) * 4, 0);
+        if (esi != 0) depth = uint32_t(top);
+        const uint32_t w = at<uint16_t>(node, 0xC);
+        if (w & 0x8000) {
+            eax = CallRegs(0x00296E50, {{&X86Context::eax, out}, {&X86Context::ecx, node}}, {});
+            esi = depth;
+            continue;
+        }
+        const uint32_t id = w & 0x7FFF;
+        const uint32_t bit = 1u << (id & 0x1F);
+        const uint32_t word = uint32_t(int32_t(id) >> 5) * 4;
+        bool untested = false;
+        if ((at<uint32_t>(set + word, 0x210) & bit) == 0) {
+            untested = true;
+        } else {
+            const uint32_t count = at<uint16_t>(node, 4);
+            if (count != 0) {
+                const uint32_t def = at<uint32_t>(set, 4);
+                const uint32_t values = at<uint32_t>(node, 8);
+                uint32_t i = 0;
+                uint32_t k = 0;
+                do {
+                    const uint32_t vi = uint32_t(int32_t(at<int16_t>(values + (i & 0xFFFF) * 2, 0)));
+                    bool live = false;
+                    if (uint16_t(vi) != 0xFFFF) live = ResolveValueAddress(def, w, vi) != 0;
+                    if (live) St(k) = 2;
+                    else St(k) = (at<uint32_t>(set + word, 0x238) & bit) != 0 ? 0 : 1;
+                    i++;
+                    k = uint32_t(int32_t(int16_t(i)));
+                } while (int32_t(k) < int32_t(count));
+            }
+            const uint32_t kind = at<uint8_t>(at<uint32_t>(at<uint32_t>(at<uint32_t>(set, 4), 0x30), 8) + id, 0);
+            if (kind == 0 || kind == 9) {
+                uint32_t low = 0, high = count;
+                uint32_t mid = uint32_t(int32_t(count) / 2);
+                if (mid != 0xFFFFFFFFu) {
+                    for (;;) {
+                        const uint32_t def = at<uint32_t>(set, 4);
+                        const uint32_t vi =
+                            uint32_t(int32_t(at<int16_t>(at<uint32_t>(node, 8) + (mid & 0xFFFF) * 2, 0)));
+                        bool done = false;
+                        uint32_t v = 0;
+                        if (uint16_t(vi) != 0xFFFF) v = ResolveValueAddress(def, at<uint16_t>(node, 0xC), vi);
+                        if (v == 0) {
+                            high--;
+                        } else {
+                            const uint32_t r = CallRegs(0x002994F0,
+                                                        {{&X86Context::eax, set},
+                                                         {&X86Context::edx, at<uint16_t>(node, 0xC) & 0x7FFFu},
+                                                         {&X86Context::ecx, v}},
+                                                        {});
+                            if (r == 0) {
+                                St(mid) = 0;
+                                done = true;
+                            } else if (int32_t(r) > 0) {
+                                high = mid;
+                            } else {
+                                low = mid;
+                            }
+                        }
+                        if (done) break;
+                        const uint32_t next = uint32_t(int32_t(high + low) / 2);
+                        if (next == mid) break;
+                        mid = next;
+                    }
+                }
+            } else {
+                for (uint32_t k = 0; k < count; k = k + 1) {
+                    if (St(k) == 2) {
+                        const uint32_t vw = at<uint16_t>(at<uint32_t>(node, 8) + (k & 0xFFFF) * 2, 0);
+                        const uint32_t v =
+                            vw == 0xFFFF ? 0 : ResolveValueAddress(at<uint32_t>(set, 4), at<uint16_t>(node, 0xC), vw);
+                        const uint32_t r = CallRegs(0x00299310,
+                                                    {{&X86Context::eax, set},
+                                                     {&X86Context::edx, at<uint16_t>(node, 0xC) & 0x7FFFu},
+                                                     {&X86Context::ecx, v}},
+                                                    {});
+                        St(k) = uint8_t(r) != 0 ? 0 : 1;
+                    }
+                    if (k + 1 >= at<uint16_t>(node, 4)) break;
+                }
+            }
+        }
+        const uint32_t n = at<uint16_t>(node, 4);
+        eax = 0;
+        esi = depth;
+        for (uint32_t i = 0; i < n; i++) {
+            eax = i + 1;
+            if (!untested && St(i) != 0) continue;
+            if (int32_t(esi) < 0x80) {
+                at<uint32_t>(stack + esi * 4, 0) = at<uint32_t>(at<uint32_t>(node, 0) + (i & 0xFFFF) * 4, 0);
+                depth = depth + 1;
+                esi = depth;
+            }
+        }
+        eax = n;
+    } while (esi != 0);
+    return eax;
+}
+
 }  // namespace decomp
 
 // the list in eax (left there), the node in esi, the flag in cl
@@ -383,4 +523,10 @@ DECOMP_FUNC(00299310) {
 DECOMP_FUNC(00023B20) {
     ctx.eax = decomp::ParamSet_AddFxOverrides(ctx.eax, ctx.edi);
     decomp::ReturnCdecl(ctx);
+}
+
+// thiscall: the set in ecx, the choice (ret 4)
+DECOMP_FUNC(0029B9F0) {
+    ctx.eax = decomp::ParamSet_Resolve(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
 }
