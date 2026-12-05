@@ -12,12 +12,12 @@ constexpr uint32_t kClientNum = 0x009725CC;   // the entity the player's view fo
 constexpr uint32_t kWeaponDefs = 0x0095F4D8;  // bg_weaponDefs
 constexpr uint32_t kSnap = 0x00971AA8;        // cg.snap: +0x8c the player's client number
 
-constexpr uint32_t kTransformInit = 0x0001C360;  // FxTransform_Init(ecx rotation, edx origin; out, index), pops its 2
-constexpr uint32_t kFxType0 = 0x002A6C40;        // (eax cent; kind, transform)
-constexpr uint32_t kFxType1 = 0x002A6B70;        // (eax cent; kind, transform)
-constexpr uint32_t kFxType6 = 0x002A60E0;        // (eax cent; effect, transform)
-constexpr uint32_t kFxType7 = 0x002A5FD0;        // (eax cent; effect, transform)
-constexpr uint32_t kPlayWeaponSound = 0x002A62D0;      // (eax cent; sound, kind)
+constexpr uint32_t kTransformInit = 0x0001C360;    // FxTransform_Init(ecx rotation, edx origin; out, index), pops its 2
+constexpr uint32_t kFxType0 = 0x002A6C40;          // (eax cent; kind, transform)
+constexpr uint32_t kFxType1 = 0x002A6B70;          // (eax cent; kind, transform)
+constexpr uint32_t kFxType6 = 0x002A60E0;          // (eax cent; effect, transform)
+constexpr uint32_t kFxType7 = 0x002A5FD0;          // (eax cent; effect, transform)
+constexpr uint32_t kPlayWeaponSound = 0x002A62D0;  // (eax cent; sound, kind)
 constexpr uint32_t kPlayWeaponSoundLoop = 0x002A63D0;  // (eax cent; sound, kind, 0)
 constexpr uint32_t kPlaySoundAlias = 0x002A6990;       // (ecx cent; alias name, 0, -1, 0)
 constexpr uint32_t kFireWeapon = 0x002893B0;           // CG_FireWeapon(eax, ecx cent; event, which)
@@ -46,8 +46,8 @@ void IdentityRotation(const Frame& f) {
 void EntityEffects(const Frame& f, uint32_t cent, uint32_t kind, uint32_t index) {
     IdentityRotation(f);
     for (uint32_t i = 0; i < 4; i++) f.word(0x20 + i * 4) = at<uint32_t>(cent, 0x20 + i * 4);
-    uint32_t transform = CallRegs(kTransformInit, {{&X86Context::ecx, f.at(0x10)}, {&X86Context::edx, f.at(0x20)}},
-                                  {f.at(0x50), index});
+    uint32_t transform =
+        CallRegs(kTransformInit, {{&X86Context::ecx, f.at(0x10)}, {&X86Context::edx, f.at(0x20)}}, {f.at(0x50), index});
     CallEax(kFxType0, cent, {kind, transform});
     IdentityRotation(f);
     transform = CallRegs(kTransformInit, {{&X86Context::ecx, f.at(0x10)}, {&X86Context::edx, f.at(0x20)}},
@@ -150,10 +150,14 @@ void CG_EntityEvent(const Frame& f, int32_t event, uint32_t cent, uint32_t from_
         case 0x8B:  // moving through bushes
             if (!from_ps) SoundAlias(cent, 0x008399B8, parm, ent);  // "Body_Bushes"
             return;
-        case 0x8E: return Stance(0x0082E098);  // "0"
-        case 0x8F: return Stance(0x0082E058);  // "1"
-        case 0x90: return Stance(0x008351BC);  // "2"
-        case 0x91: return StepChange(parm, ent);
+        case 0x8E:
+            return Stance(0x0082E098);  // "0"
+        case 0x8F:
+            return Stance(0x0082E058);  // "1"
+        case 0x90:
+            return Stance(0x008351BC);  // "2"
+        case 0x91:
+            return StepChange(parm, ent);
         case 0x94:  // an item picked up: weapon, (0x95) other, ammo
         case 0x95:
         case 0x96: {
@@ -278,6 +282,215 @@ void CG_EntityEvent(const Frame& f, int32_t event, uint32_t cent, uint32_t from_
     }
 }
 
+// the events handled before the snapshot is taken in (entities only): firing (0xa3, 0xa4, 0xa6, 0xad one shot; 0xae
+// and 0xaf both of a pair, the second call's arguments pushed below the first's), the weapon's sound 0x0d (0xa7), an
+// empty click (0xa8), a bullet (0xb3: from +0x140 the parm's direction), a bullet's tracer and whiz-by (0xb4, 0xb5)
+// and a camera shake (0xc4: at +0x140, scale +0x90, duration +0xa0, radius +0x94). The frame is the game's (x its esp
+// inside), the bullet's direction built in it.
+void CG_EntityPreEvent(const Frame& f, int32_t event, uint32_t cent) {
+    const auto fire = [&](uint32_t which) {
+        CallRegs(kFireWeapon, {{&X86Context::eax, cent}, {&X86Context::ecx, cent}}, {uint32_t(event), which});
+    };
+    switch (event) {
+        case 0xA3:
+        case 0xA4:
+        case 0xA6:
+        case 0xAD:
+            fire(0);
+            return;
+        case 0xAE:
+        case 0xAF:
+            fire(event == 0xAF ? 2 : 0);
+            t_ctx->esp = f.at(0) - 8;
+            fire(event == 0xAF ? 3 : 1);
+            t_ctx->esp = f.at(0);
+            return;
+        case 0xA7:
+            CallEax(kPlayWeaponSound, cent, {WeaponDefSounds(cent), 0x0D});
+            return;
+        case 0xA8:
+            CallEax(0x002887F0, cent, {uint32_t(event)});  // CG_FireWeaponEmpty
+            return;
+        case 0xB3: {
+            CallRegs(kByteToDir, {{&X86Context::eax, at<uint8_t>(cent, 4)}, {&X86Context::ecx, f.at(0x08)}}, {});
+            // CG_Bullet(eax direction, ecx cent, edi weapon; start, +2)
+            CallRegs(
+                0x0028A370,
+                {{&X86Context::eax, f.at(0x08)}, {&X86Context::ecx, cent}, {&X86Context::edi, at<uint8_t>(cent, 3)}},
+                {cent + 0x140, at<uint8_t>(cent, 2)});
+            return;
+        }
+        case 0xB4:
+        case 0xB5:  // CG_BulletTracerAndWhizBy(eax 0x008da6e0; shooter +8, end +0x60, weapon)
+            CallRegs(0x00289270,
+                     {{&X86Context::eax, title_global<uint32_t>(0x008DA6E0)},
+                      {&X86Context::ecx, at<uint8_t>(cent, 3)},
+                      {&X86Context::esi, cent + 0x60}},
+                     {at<uint32_t>(cent, 0x08), cent + 0x60, at<uint8_t>(cent, 3)});
+            return;
+        case 0xC4: {  // CG_StartShakeCamera(eax origin, xmm0 scale; duration, radius)
+            t_ctx->xmm[0].f[0] = at<float>(cent, 0x90);
+            CallEax(0x0027FE10, cent + 0x140, {at<uint32_t>(cent, 0xA0), at<uint32_t>(cent, 0x94)});
+            return;
+        }
+        default:
+            return;
+    }
+}
+
+// a weapon's empty click (weapon def +8, kind 4 for event 0xa6, else 3) for a cent that has its info (+0x23c), below
+// type 0x11, with a weapon (+3); a weapon past bg_lastWeaponIndex is an error (the game jumps to CG_Error with its
+// own argument slot holding the message: slot)
+void CG_FireWeaponEmpty(uint32_t cent, int32_t event, uint32_t slot) {
+    if (at<uint32_t>(cent, 0x23C) == 0 || at<uint8_t>(cent, 0) >= 0x11) return;
+    const uint32_t weapon = at<uint8_t>(cent, 3);
+    if (weapon == 0) return;
+    if (int32_t(weapon) > title_global<int32_t>(0x0095F4D4)) {
+        at<uint32_t>(slot, 0) = 0x00838764;
+        Call(0x00277630, {0x00838764});  // CG_Error
+        return;
+    }
+    const uint32_t sounds = at<uint32_t>(title_global<uint32_t>(title_global<uint32_t>(kWeaponDefs) + weapon * 4), 8);
+    CallEax(kPlayWeaponSound, cent, {sounds, event == 0xA6 ? 4u : 3u});
+}
+
+// a weapon's fire sound (kind 1 for the player's own, else 2) and the FX command type 9 kind 2, on the cent
+void CG_PlayWeaponFireSound(uint32_t weapon, uint32_t own, uint32_t cent) {
+    const uint32_t sounds = at<uint32_t>(title_global<uint32_t>(title_global<uint32_t>(kWeaponDefs) + weapon * 4), 8);
+    CallRegs(kPlayWeaponSound, {{&X86Context::eax, cent}, {&X86Context::esi, cent}}, {sounds, own ? 1u : 2u});
+    CallRegs(0x002A5BB0, {{&X86Context::eax, cent}, {&X86Context::esi, cent}}, {2});
+}
+
+// Q3's CG_FireWeapon: es the entity state (type +0, weapon +3), cent the entity. A vehicle's (type 0x0e) main gun
+// (event 0xa4) fires the vehicle's weapon (+0x248 block, +0x1a4). The player's own weapon kicks (0x002766d0). The
+// shot is the player's own when cent is the player's, the vehicle the player rides (types 0x0a, 0x0e: snapshot
+// +0x478), or the one the player's cent links to (+0x3cc); its sounds and FX (own: kind 0x28 sound, FX type 0x0b
+// commands 9 or 7 with the barrel; others: 0x0a or 8), then a weapon without ammo use (def +0x6d8 0) clicks empty.
+void CG_FireWeapon(uint32_t es, uint32_t cent, int32_t event, uint32_t which, uint32_t frame) {
+    uint32_t weapon;
+    if (at<uint8_t>(es, 0) == 0x0E && event == 0xA4)
+        weapon = at<uint32_t>(at<uint32_t>(cent, 0x248), 0x1A4);
+    else
+        weapon = at<uint8_t>(es, 3);
+    if (weapon == 0) return;
+    if (int32_t(weapon) > title_global<int32_t>(0x0095F4D4)) {
+        Call(0x00277630, {0x00838738});  // CG_Error
+        return;
+    }
+    const uint32_t def = title_global<uint32_t>(title_global<uint32_t>(kWeaponDefs) + weapon * 4);
+    t_ctx->ebp = weapon;  // as the game's registers hold them from here
+    t_ctx->ebx = def;
+    if (at<uint32_t>(cent, 0x224) == at<uint32_t>(title_global<uint32_t>(kSnap), 0x8C)) Call(0x002766D0, {});
+    const uint8_t type = at<uint8_t>(es, 0);
+    const uint32_t player = at<uint32_t>(title_global<uint32_t>(0x0095F534), 4);
+    uint32_t own = 0;
+    if ((type == 0x0A || type == 0x0E) &&
+        at<uint32_t>(title_global<uint32_t>(kSnap), 0x478) == at<uint32_t>(cent, 0x224))
+        own = 1;
+    if (cent == player) {
+        own = 1;
+    } else if (!own) {
+        const uint32_t linked = at<uint32_t>(player, 0x3CC);
+        if (linked != 0 && at<uint32_t>(linked, 0) == cent) own = 1;
+    }
+    t_ctx->edi = own;
+    // the flash tag's name, kept in the game's frame though nothing reads it
+    uint32_t flash = title_global<uint32_t>(0x008DA6E0 + which * 4);
+    if (type == 0x0E && event == 0xA4) flash = 0x0083872C;
+    title_global<uint32_t>(frame + 0x10) = flash;
+    if (type < 0x11) {
+        CallRegs(0x00288DC0, {{&X86Context::eax, weapon}, {&X86Context::ecx, own}, {&X86Context::esi, cent}}, {});
+        const uint32_t sounds = at<uint32_t>(def, 8);
+        if (own) CallEax(kPlayWeaponSound, cent, {sounds, 0x28});
+        if (event == 0xA6) {
+            if (own)
+                CallEax(0x002A6600, sounds, {cent, sounds, 9, 0xFFFFFFFFu, which});
+            else
+                CallReg(&X86Context::ecx, sounds, 0x002A64E0, {cent, sounds, 0x0A, 0xFFFFFFFFu});
+        } else {
+            if (own)
+                CallEax(0x002A6600, sounds, {cent, sounds, 7, 0, which});
+            else
+                CallReg(&X86Context::ecx, sounds, 0x002A64E0, {cent, sounds, 8, 1});
+        }
+    }
+    t_ctx->esp = frame + 4;  // ebx popped
+    if (at<uint32_t>(title_global<uint32_t>(title_global<uint32_t>(kWeaponDefs) + weapon * 4), 0x6D8) == 0)
+        CallEax(0x002887F0, cent, {uint32_t(event)});  // CG_FireWeaponEmpty
+}
+
+// the chance of a tracer for a weapon: the cvar 0x0094a8e0, or 0x0083ed28 for weapon kinds 3 and 4 (def +0xa8)
+float TracerChance(uint32_t weapon) {
+    const uint32_t def = title_global<uint32_t>(title_global<uint32_t>(kWeaponDefs) + weapon * 4);
+    float chance = g(0x0094A8E0);
+    if (def != 0 && (at<uint32_t>(def, 0xA8) == 3 || at<uint32_t>(def, 0xA8) == 4)) chance = g(0x0083ED28);
+    return chance;
+}
+
+// a tracer from start to end, with that chance in 32 (rand() & 31 below chance * 32); CG_SpawnTracer(eax end... as
+// the game passes them: eax the second argument, ecx the first; weapon)
+void CG_MaybeSpawnTracer(uint32_t weapon, uint32_t a, uint32_t b) {
+    const float chance = TracerChance(weapon);
+    title_global<float>(t_ctx->esp) = chance;
+    const uint32_t r = Call(0x001EFCC0, {}) & 0x1F;  // rand()
+    const float limit = chance * g(0x0083EEAC);
+    if (limit > float(int32_t(r)))
+        CallRegs(0x0027A000, {{&X86Context::eax, b}, {&X86Context::ecx, a}, {&X86Context::esi, weapon}}, {weapon});
+}
+
+// a bullet: its impact effect (FX command 0x002a61f0 with the weapon def's kind +0xa8 and the block start, direction,
+// extra built in the frame at +0x20), then its tracer and whiz-by from the shooter's flash tag: "tag_flash" for a
+// vehicle's own weapon (+0x248 block +0x1a4), else the vehicle's tag by its +0x188, or the first
+void CG_Bullet(uint32_t dir, uint32_t cent, uint32_t weapon, uint32_t start, uint32_t extra, uint32_t frame) {
+    for (uint32_t i = 0; i < 4; i++) title_global<uint32_t>(frame + 0x10 + i * 4) = at<uint32_t>(dir, i * 4);
+    for (uint32_t i = 0; i < 4; i++) title_global<uint32_t>(frame + 0x20 + i * 4) = at<uint32_t>(start, i * 4);
+    for (uint32_t i = 0; i < 4; i++)
+        title_global<uint32_t>(frame + 0x30 + i * 4) = title_global<uint32_t>(frame + 0x10 + i * 4);
+    title_global<uint32_t>(frame + 0x40) = extra;
+    const uint32_t def = title_global<uint32_t>(title_global<uint32_t>(kWeaponDefs) + weapon * 4);
+    CallRegs(0x002A61F0, {{&X86Context::eax, cent}, {&X86Context::esi, cent}}, {at<uint32_t>(def, 0xA8), frame + 0x20});
+    const uint32_t vehicle = at<uint32_t>(cent, 0x248);
+    uint32_t tag;
+    if (vehicle != 0 && at<uint32_t>(vehicle, 0x1A4) == weapon)
+        tag = 0x00838714;
+    else if (vehicle != 0)
+        tag = title_global<uint32_t>(0x008DA6E0 + at<uint32_t>(vehicle, 0x188) * 4);
+    else
+        tag = title_global<uint32_t>(0x008DA6E0);
+    const uint32_t ent = at<uint32_t>(cent, 0x224);
+    CallRegs(0x00289270, {{&X86Context::eax, tag}, {&X86Context::esi, ent}}, {ent, start, weapon});
+}
+
+// a bullet's tracer (with the weapon's tracer chance in 100) from the shooter's eye or tag position to end, and its
+// whiz-by past the view; not for the player's own shots, nor without tracers (cvar 0x0094a8e0 not above 0)
+void CG_BulletTracerAndWhizBy(uint32_t tag, uint32_t shooter, uint32_t end, uint32_t weapon, uint32_t frame) {
+    if (0.0f >= g(0x0094A8E0)) return;
+    const uint32_t eye = frame + 0x14;
+    if (CallRegs(0x002860F0, {{&X86Context::edi, eye}}, {shooter, tag}) == 0) return;  // CG_GetEntityEyePosition
+    const uint32_t index = shooter & 0xFFF;
+    if (index >= 0x540 || (shooter >> 12) != title_global<uint32_t>(0x0097A96C + index * 8)) return;
+    const uint32_t cent = title_global<uint32_t>(0x0097A968 + index * 8);
+    if (cent == 0) return;
+    if (cent != at<uint32_t>(title_global<uint32_t>(0x0095F534), 4)) {
+        const float chance = TracerChance(weapon);
+        title_global<float>(frame + 0x10) = chance;
+        const int32_t r = int32_t(Call(0x001EFCC0, {})) % 100;  // rand() % 100
+        const float limit = chance * g(0x0083EB90);
+        if (limit > float(r)) {
+            const uint32_t x = title_global<uint32_t>(eye);
+            title_global<uint32_t>(frame + 0x28) = title_global<uint32_t>(eye + 8);
+            title_global<uint32_t>(frame + 0x2C) = x;
+            title_global<uint32_t>(frame + 0x24) = title_global<uint32_t>(eye + 4);
+            title_global<uint32_t>(frame + 0x20) = x;
+            CallRegs(0x0027A000,
+                     {{&X86Context::eax, end}, {&X86Context::ecx, frame + 0x20}, {&X86Context::edi, weapon}},
+                     {weapon});  // CG_SpawnTracer
+        }
+    }
+    if (cent != at<uint32_t>(title_global<uint32_t>(0x0095F534), 4))
+        CallRegs(0x00288620, {{&X86Context::eax, end}, {&X86Context::esi, eye}}, {shooter});  // CG_BulletWhizBy
+}
+
 }  // namespace decomp
 
 // the event in eax, the cent in ecx, ebx not 0 for a player state event. The body runs in the game's own frame: ebp,
@@ -295,6 +508,98 @@ DECOMP_FUNC(00289790) {
     decomp::CG_EntityEvent(decomp::Frame{top - 8}, int32_t(ctx.eax), ctx.ecx, ctx.ebx);
     ctx.esi = esi;
     ctx.edi = edi;
+    ctx.esp = entry;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the event in eax, the cent in ecx; the game's frame: 0x0c bytes, then esi and edi pushed (esi the cent and edi the
+// event there)
+DECOMP_FUNC(0028A5E0) {
+    const uint32_t entry = ctx.esp;
+    const uint32_t esi = ctx.esi, edi = ctx.edi;
+    decomp::title_global<uint32_t>(entry - 0x10) = esi;
+    decomp::title_global<uint32_t>(entry - 0x14) = edi;
+    ctx.esp = entry - 0x14;
+    ctx.esi = ctx.ecx;
+    ctx.edi = ctx.eax;
+    decomp::CG_EntityPreEvent(decomp::Frame{entry - 0x14}, int32_t(ctx.eax), ctx.ecx);
+    ctx.esi = esi;
+    ctx.edi = edi;
+    ctx.esp = entry;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the cent in eax, the event on the stack
+DECOMP_FUNC(002887F0) {
+    decomp::CG_FireWeaponEmpty(ctx.eax, int32_t(decomp::Arg(ctx, 0)), ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the weapon in eax, the player's own in ecx, the cent in esi
+DECOMP_FUNC(00288DC0) {
+    decomp::CG_PlayWeaponFireSound(ctx.eax, ctx.ecx, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity state in eax, the cent in ecx; the event and which barrel on the stack. The game's frame: ecx, ebp, esi,
+// edi and ebx pushed (its calls are made from below them)
+DECOMP_FUNC(002893B0) {
+    const uint32_t entry = ctx.esp;
+    const uint32_t es = ctx.eax, cent = ctx.ecx;
+    const int32_t event = int32_t(decomp::Arg(ctx, 0));
+    const uint32_t which = decomp::Arg(ctx, 1);
+    const uint32_t saved[4] = {ctx.ebp, ctx.esi, ctx.edi, ctx.ebx};
+    ctx.esp = entry - 0x14;
+    ctx.esi = cent, ctx.edi = es;
+    decomp::CG_FireWeapon(es, cent, event, which, entry - 0x14);
+    ctx.ebp = saved[0], ctx.esi = saved[1], ctx.edi = saved[2], ctx.ebx = saved[3];
+    ctx.esp = entry;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the weapon in esi; two points on the stack
+DECOMP_FUNC(0027AB40) {
+    const uint32_t entry = ctx.esp;
+    const uint32_t a = decomp::Arg(ctx, 0), b = decomp::Arg(ctx, 1);
+    ctx.esp = entry - 4;
+    decomp::CG_MaybeSpawnTracer(ctx.esi, a, b);
+    ctx.esp = entry;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the direction in eax, the cent in ecx, the weapon in edi; the start and extra on the stack. The game's frame:
+// ebp pushed, aligned to 16, 0x48 bytes, ebx and esi pushed
+DECOMP_FUNC(0028A370) {
+    const uint32_t entry = ctx.esp;
+    const uint32_t frame = ((entry - 4) & ~15u) - 0x48 - 8;
+    const uint32_t start = decomp::Arg(ctx, 0), extra = decomp::Arg(ctx, 1);
+    decomp::title_global<uint32_t>(entry - 4) = ctx.ebp;
+    decomp::title_global<uint32_t>(frame + 4) = ctx.ebx;
+    decomp::title_global<uint32_t>(frame) = ctx.esi;
+    const uint32_t ebx = ctx.ebx, esi = ctx.esi;
+    ctx.esp = frame;
+    ctx.ebx = start;
+    decomp::CG_Bullet(ctx.eax, ctx.ecx, ctx.edi, start, extra, frame);
+    ctx.ebx = ebx, ctx.esi = esi;
+    ctx.esp = entry;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the tag in eax; the shooter's entity handle, end and weapon on the stack. The game's frame: ebp pushed, aligned to
+// 16, 0x24 bytes, ebx, esi and edi pushed
+DECOMP_FUNC(00289270) {
+    const uint32_t entry = ctx.esp;
+    const uint32_t frame = ((entry - 4) & ~15u) - 0x24 - 12;
+    const uint32_t shooter = decomp::Arg(ctx, 0), end = decomp::Arg(ctx, 1), weapon = decomp::Arg(ctx, 2);
+    decomp::title_global<uint32_t>(entry - 4) = ctx.ebp;
+    decomp::title_global<uint32_t>(frame + 8) = ctx.ebx;
+    decomp::title_global<uint32_t>(frame + 4) = ctx.esi;
+    decomp::title_global<uint32_t>(frame) = ctx.edi;
+    const uint32_t saved[3] = {ctx.ebx, ctx.esi, ctx.edi};
+    ctx.esp = frame;
+    ctx.ebx = shooter;
+    decomp::CG_BulletTracerAndWhizBy(ctx.eax, shooter, end, weapon, frame);
+    ctx.ebx = saved[0], ctx.esi = saved[1], ctx.edi = saved[2];
     ctx.esp = entry;
     decomp::ReturnCdecl(ctx);
 }
