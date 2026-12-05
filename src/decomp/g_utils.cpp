@@ -1061,6 +1061,78 @@ void G_EntityList_Init(uint32_t list) {
     }
 }
 
+// G_GetPlayerTurret: the turret a player uses: the entity its handle +0x1a0 names when the client has the vehicle
+// flag (0x100000 in +0xc0) and that entity is a turret (0x200000 in +0x134), else 0; ecx the entity, edx as the
+// handle call leaves it
+uint32_t G_GetPlayerTurret(uint32_t ent) {
+    X86Context& c = *t_ctx;
+    const uint32_t client = at<uint32_t>(ent, 0x23C);
+    if (!client || !(at<uint32_t>(client, 0xC0) & 0x100000) || !at<uint32_t>(ent, 0x1A0)) return 0;
+    c.ecx = HandleToEntRegs(ent + 0x1A0);
+    return (at<uint32_t>(c.ecx, 0x134) & 0x200000) ? c.ecx : 0;
+}
+
+// G_ClientFreeHeldEntity: the entity a player holds (client +0x5f0) let go: its owner (+0x29c), flags (+0x134) and
+// handle (+0x1a0) cleared, its next think the next level time with think 0x0c, the client's slot cleared. Returns it;
+// ecx 0, edx the client when there was one
+uint32_t G_ClientFreeHeldEntity(uint32_t ent) {
+    X86Context& c = *t_ctx;
+    const uint32_t held = at<uint32_t>(at<uint32_t>(ent, 0x23C), 0x5F0);
+    c.ecx = 0;
+    if (!held) return 0;
+    at<uint32_t>(held, 0x29C) = 0;
+    at<uint32_t>(held, 0x134) = 0;
+    at<uint32_t>(held, 0x1A0) = 0;
+    at<uint32_t>(held, 0x328) = title_global<uint32_t>(kLevelTime) + 1;
+    at<uint32_t>(held, 0x32C) = 0x0C;
+    c.edx = at<uint32_t>(ent, 0x23C);
+    at<uint32_t>(c.edx, 0x5F0) = 0;
+    return held;
+}
+
+// Fill_Clip: a weapon's clip (the def's clip index +0x5a0 into the player state's clips at +0x280, the clip size from
+// 0x00935338) filled from its ammo (the def's ammo index +0x598, the ammo at +0x110), as much as there is; nothing
+// for a weapon index outside 1..the weapon count (0x0095f4d4). eax, ecx, edx as the game leaves them
+void Fill_Clip(uint32_t ps, uint32_t weapon) {
+    X86Context& c = *t_ctx;
+    const uint32_t def = at<uint32_t>(title_global<uint32_t>(kWeaponDefs), weapon * 4);
+    c.eax = def;
+    c.ecx = weapon;
+    c.edx = at<uint32_t>(def, 0x5A0);
+    const uint32_t ammo = at<uint32_t>(def, 0x598);
+    if (int32_t(weapon) <= 0 || int32_t(weapon) > title_global<int32_t>(0x0095F4D4)) return;
+    const uint32_t clip = ps + 0x280 + c.edx * 4, store = ps + 0x110 + ammo * 4;
+    c.eax = title_global<uint32_t>(0x00935338 + c.edx * 4) - at<uint32_t>(clip, 0);
+    c.ecx = at<uint32_t>(store, 0);
+    if (int32_t(c.eax) > int32_t(c.ecx)) c.eax = c.ecx;
+    if (!c.eax) return;
+    c.ecx -= c.eax;
+    at<uint32_t>(store, 0) = c.ecx;
+    at<uint32_t>(clip, 0) += c.eax;
+}
+
+// BodySink: a corpse's think: after 6500 ms from its time +0x2f0 it is unlinked (its link +0xd0 cleared, 0x002aacb0)
+// and +0x294 cleared; until then it sinks one unit a frame (+0x28 less 1) and thinks again next level time. eax and
+// ecx as the game leaves them on that path
+void BodySink(uint32_t ent) {
+    X86Context& c = *t_ctx;
+    const uint32_t time = title_global<uint32_t>(kLevelTime);
+    c.edx = at<uint32_t>(ent, 0x2F0);
+    c.ecx = time - c.edx;
+    if (int32_t(c.ecx) > 0x1964) {
+        at<uint32_t>(ent, 0xD0) = 0;
+        c.eax = CallRegs(0x002AACB0, {{&X86Context::eax, ent + 0xD0}, {&X86Context::esi, ent}}, {});
+        at<uint8_t>(ent, 0x294) = 0;
+        return;
+    }
+    const float z = at<float>(ent, 0x28) - g(0x0083EB20);
+    c.eax = time + 1;
+    at<uint32_t>(ent, 0x328) = c.eax;
+    at<float>(ent, 0x28) = z;
+    c.xmm[0] = X86Xmm{};
+    c.xmm[0].f[0] = z;
+}
+
 }  // namespace decomp
 
 // the handle's address in eax; the entity in eax
@@ -1451,5 +1523,29 @@ DECOMP_FUNC(0024E690) {
 // the list in eax (kept)
 DECOMP_FUNC(00028040) {
     decomp::G_EntityList_Init(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in ecx
+DECOMP_FUNC(0024BB30) {
+    ctx.eax = decomp::G_GetPlayerTurret(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in edx
+DECOMP_FUNC(0024D320) {
+    ctx.eax = decomp::G_ClientFreeHeldEntity(ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the player state in esi, the weapon in ecx
+DECOMP_FUNC(0024CF70) {
+    decomp::Fill_Clip(ctx.esi, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity on the stack
+DECOMP_FUNC(0024D4D0) {
+    decomp::BodySink(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
