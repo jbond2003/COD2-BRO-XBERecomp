@@ -38,3 +38,11 @@
 | Actor_HasPendingSentientSlot (a suppression slot is pending) | 0x1FA7C0 | actor.cpp | fork test on real actors/sentients, all memory compared (80 cases) |
 | Actor_FirstOfTeams (first actor of the teams) | 0x1FC0C0 | actor.cpp | play, bad 0 (300 calls) |
 | Actor_NextOfTeams (next actor of the teams) | 0x1FC060 | actor.cpp | play, bad 0 (300 calls) |
+| Path_LookaheadAtMinimum (lookahead at its minimum) | 0x1FAEC0 | actor.cpp | play, bad 0 (1 call); made-up distances in a fork (80 cases) |
+| Path_ShrinkLookaheadBy (shrinks the lookahead distance) | 0x1FAEE0 | actor.cpp | play, bad 0 |
+| Path_CopyToActor (a path into the actor) | 0x1FBD60 | actor.cpp | made-up paths in a fork, all memory compared (40 cases) |
+| Path_CopyFromActor (the actor's path out) | 0x1FBDA0 | actor.cpp | fork test on real actors/sentients, all memory compared (40 cases) |
+| Actor_NodeDistanceSquared (x87 squared distance to a node) | 0x1FD2B0 | actor.cpp | made-up nodes in a fork, x87 result compared, both precisions (100 cases) |
+| PathNode_FromHandleInTable (a node by handle in a block table) | 0x145D0 | actor.cpp | play, bad 0 (1 call); made-up handles in a fork (60 cases) |
+| PathNode_FromHandle (a node by handle) | 0x2B9F90 | actor.cpp | play, bad 0 |
+| PathNode_FromHandle2 (the same) | 0x2BA010 | actor.cpp | play, bad 0 (100 calls) |

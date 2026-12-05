@@ -499,6 +499,12 @@ DECOMP_FUNC(001FB280) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the path in eax
+DECOMP_FUNC(001FAEC0) {
+    ctx.eax = decomp::Path_LookaheadAtMinimum(ctx.eax) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
 // the actor in eax (kept there)
 DECOMP_FUNC(002000E0) {
     decomp::Actor_PopState(ctx.eax);
@@ -616,6 +622,12 @@ DECOMP_FUNC(001FB860) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the path in eax
+DECOMP_FUNC(001FAEE0) {
+    decomp::Path_ShrinkLookaheadBy(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
 // the actor in ecx, the next state in edx
 DECOMP_FUNC(002014F0) {
     ctx.eax = decomp::Actor_Cover_Finish(ctx.ecx, ctx.edx);
@@ -657,6 +669,23 @@ DECOMP_FUNC(001FB3F0) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the handle pointer in eax, the block table in edx; the node in eax
+DECOMP_FUNC(000145D0) {
+    ctx.eax = decomp::PathNode_FromHandleInTable(ctx.eax, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// PathNode_FromHandle and PathNode_FromHandle2 (identical bodies): the handle pointer in eax, g_pathNodeBlocks
+DECOMP_FUNC(002B9F90) {
+    ctx.eax = decomp::PathNode_FromHandleInTable(ctx.eax, decomp::title_global<uint32_t>(decomp::kPathNodeBlocks));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002BA010) {
+    ctx.eax = decomp::PathNode_FromHandleInTable(ctx.eax, decomp::title_global<uint32_t>(decomp::kPathNodeBlocks));
+    decomp::ReturnCdecl(ctx);
+}
+
 // eax and ecx end as the game's loop leaves them
 DECOMP_FUNC(001FA480) {
     decomp::Sentient_ClearAll();
@@ -683,8 +712,30 @@ DECOMP_FUNC(00201A10) {
     ctx.esp += 8;
 }
 
+// Path_CopyToActor: the path in eax, the actor in edx
+DECOMP_FUNC(001FBD60) {
+    ctx.edx += 0x3C0;
+    decomp::Path_Copy(ctx.eax, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// Path_CopyFromActor: the actor in eax, the path in edx; eax ends at the actor's path
+DECOMP_FUNC(001FBDA0) {
+    ctx.eax += 0x3C0;
+    decomp::Path_Copy(ctx.eax, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
 // the actor in esi, the state on the stack (the function pops it); the last Start's answer in eax
 DECOMP_FUNC(001FC020) {
     ctx.eax = decomp::Actor_StartState(ctx.esi, Arg(ctx, 0));
     ctx.esp += 8;
+}
+
+// the entity pointer in ecx, the node in edx; the answer on the x87 stack
+DECOMP_FUNC(001FD2B0) {
+    const double d = decomp::Actor_NodeDistanceSquared(ctx.ecx, ctx.edx);
+    ctx.eax = decomp::at<uint32_t>(ctx.ecx, 0) + 0x140;
+    x87_push(ctx, d);
+    decomp::ReturnCdecl(ctx);
 }
