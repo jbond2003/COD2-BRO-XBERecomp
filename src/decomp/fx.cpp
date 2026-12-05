@@ -5601,6 +5601,294 @@ uint32_t FxOp_AddToList(uint32_t op, uint32_t a0, uint32_t a1, uint32_t a2, uint
     return leave(1);
 }
 
+// an action (ecx) destroyed: its table set to the base one (0x7c6220), each object of its pointer vector (+0xc,
+// count word +0x12) destroyed (its table +0 with 0) and given back to the allocator (its table +8); the vector's data
+// (+0xc) and then the data at +4 given back with the allocator's flag (0x909948) off around each, their words
+// cleared. eax the last free's result, or the vector's end
+uint32_t FxAction_Destroy(uint32_t action) {
+    const uint32_t entry = t_ctx->esp;
+    StackDepth pushes(20);  // ecx (the local), ebx, ebp, esi, edi
+    const uint32_t begin = at<uint32_t>(action, 0xC);
+    at<uint32_t>(action, 0) = 0x007C6220;
+    const uint32_t end = begin + uint32_t(int32_t(at<int16_t>(action, 0x12))) * 4;
+    kernel::W32(entry - 4, end);
+    uint32_t eax = end;
+    for (uint32_t p = begin; p != end; p += 4) {
+        const uint32_t obj = at<uint32_t>(p, 0);
+        if (obj == 0) continue;
+        const uint32_t table = at<uint32_t>(obj, 0);
+        CallRegs(at<uint32_t>(table, 0), {{&X86Context::eax, eax}, {&X86Context::ecx, obj}, {&X86Context::edx, table},
+                                         {&X86Context::ebx, p}, {&X86Context::ebp, 0}, {&X86Context::esi, action},
+                                         {&X86Context::edi, obj}},
+                 {0});
+        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+        CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, at<uint32_t>(alloc, 0)},
+                                                          {&X86Context::ecx, alloc}, {&X86Context::ebx, p},
+                                                          {&X86Context::ebp, 0}, {&X86Context::esi, action},
+                                                          {&X86Context::edi, obj}},
+                 {obj});
+        eax = kernel::R32(entry - 4);
+    }
+    for (uint32_t off : {0xCu, 0x4u}) {
+        if (at<uint32_t>(action, off) == 0) continue;
+        const uint32_t flag = title_global<uint32_t>(0x00909948);
+        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+        title_global<uint32_t>(0x00909948) = 0;
+        const uint32_t data = at<uint32_t>(action, off);
+        eax = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, data}, {&X86Context::ecx, alloc},
+                                                                 {&X86Context::edx, at<uint32_t>(alloc, 0)},
+                                                                 {&X86Context::ebx, end}, {&X86Context::ebp, 0},
+                                                                 {&X86Context::esi, action}, {&X86Context::edi, flag}},
+                       {data});
+        title_global<uint32_t>(0x00909948) = flag;
+        at<uint32_t>(action, off) = 0;
+        at<uint16_t>(action, off + 4) = 0;
+        at<uint16_t>(action, off + 6) = 0;
+    }
+    return eax;
+}
+
+// the lights of a light set (cdecl `set`) that touch a sphere (x, y, z, radius) linked into the set's list (+0x20,
+// the set itself ending it): the set's ring is walked through the link at index (int8)[0x8bb993]-1; a light of kind
+// (+0x28) 1 is always linked, one of kind 0 (its point +0x2c: centre +0, radius +0x24) when its distance squared to
+// the sphere's centre (through a 16-byte aligned local) is not above the sum of the radii squared. eax the set,
+// xmm0 to xmm4 as the code leaves them
+uint32_t FxLightSet_SelectObjectLights(uint32_t set, uint32_t sphere) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t A = (entry - 4) & ~15u, L = A - 0x10;
+    StackDepth frame(entry - (A - 0x20));
+    const int32_t link = int32_t(int8_t(title_global<uint8_t>(0x008BB993))) - 1;
+    at<uint32_t>(set, 0x20) = set;
+    uint32_t node = at<uint32_t>(set + uint32_t(link) * 4, 0);
+    kernel::W32(L + 0, at<uint32_t>(sphere, 0));
+    kernel::W32(L + 4, at<uint32_t>(sphere, 4));
+    kernel::W32(L + 8, at<uint32_t>(sphere, 8));
+    ctx.xmm[0].u[0] = at<uint32_t>(sphere, 8);
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    if (node == set) return set;
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[2].u[i] = kernel::R32(L + i * 4);
+    while (node != set) {
+        const uint32_t kind = at<uint32_t>(node, 0x28);
+        bool keep = kind == 1;
+        if (kind == 0) {
+            const uint32_t light = at<uint32_t>(node, 0x2C);
+            float r = at<float>(light, 0x24);
+            r = r + at<float>(sphere, 0xC);
+            X86Xmm d;
+            for (uint32_t i = 0; i < 4; i++) {
+                float v = at<float>(light, i * 4);
+                v = v - ctx.xmm[2].f[i];
+                d.f[i] = v;
+            }
+            for (uint32_t i = 0; i < 4; i++) {
+                float v = d.f[i];
+                v = v * v;
+                d.f[i] = v;
+            }
+            for (uint32_t i = 0; i < 4; i++) ctx.xmm[3].f[i] = d.f[2];
+            for (uint32_t i = 0; i < 4; i++) ctx.xmm[4].f[i] = d.f[1];
+            float s = d.f[0];
+            s = s + d.f[1];
+            s = s + d.f[2];
+            d.f[0] = s;
+            for (uint32_t i = 0; i < 4; i++) kernel::W32(L + i * 4, d.u[i]);
+            float r2 = r;
+            r2 = r2 * r;
+            ctx.xmm[1].f[0] = r;
+            ctx.xmm[0].f[0] = r2;
+            for (uint32_t i = 1; i < 4; i++) ctx.xmm[0].u[i] = ctx.xmm[1].u[i] = 0;
+            keep = r2 >= s;
+        }
+        if (keep) {
+            at<uint32_t>(node, 0x20) = at<uint32_t>(set, 0x20);
+            at<uint32_t>(set, 0x20) = node;
+        }
+        node = at<uint32_t>(node + uint32_t(link) * 4, 0);
+    }
+    return set;
+}
+
+// the particle buffers set up for `quads` quads (0x909f34): two vertex buffers (12-byte objects of the allocator, +0
+// cleared, at 0x909f20; 0x66850 with quads*96 bytes and 0x208; their data +0 at 0x909f18), and an index buffer (a
+// 4-byte object, 0x909f28) of quads*12 bytes (0x7a3a0) filled from its start (0x7a400 with 0) with 0, 1, 2, 2, 1, 3
+// for each quad, +4 a quad. ecx the index buffer, eax past the last index
+uint32_t FxParticleBuffers_Init(uint32_t quads) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(12);  // ebx, esi, edi
+    const uint32_t bytes = quads * 96;
+    title_global<uint32_t>(0x00909F34) = quads;
+    for (uint32_t i = 0; i < 8; i += 4) {
+        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+        uint32_t obj = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 4), {{&X86Context::eax, at<uint32_t>(alloc, 0)},
+                                                                         {&X86Context::ecx, alloc},
+                                                                         {&X86Context::ebx, bytes},
+                                                                         {&X86Context::esi, i},
+                                                                         {&X86Context::edi, quads}},
+                                {0xC, 4});
+        if (obj != 0) at<uint32_t>(obj, 0) = 0;
+        title_global<uint32_t>(0x00909F20 + i) = obj;
+        CallRegs(0x00066850, {{&X86Context::eax, obj}, {&X86Context::ecx, obj}, {&X86Context::ebx, bytes},
+                              {&X86Context::esi, i}, {&X86Context::edi, quads}},
+                 {bytes, 0x208});
+        title_global<uint32_t>(0x00909F18 + i) = at<uint32_t>(title_global<uint32_t>(0x00909F20 + i), 0);
+    }
+    const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+    const uint32_t ib = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 4), {{&X86Context::eax, at<uint32_t>(alloc, 0)},
+                                                                          {&X86Context::ecx, alloc},
+                                                                          {&X86Context::ebx, bytes},
+                                                                          {&X86Context::esi, 8},
+                                                                          {&X86Context::edi, quads}},
+                                 {4, 4});
+    if (ib != 0) at<uint32_t>(ib, 0) = 0;
+    const uint32_t size = quads * 12;
+    title_global<uint32_t>(0x00909F28) = ib;
+    CallRegs(0x0007A3A0, {{&X86Context::eax, ib}, {&X86Context::ecx, ib}, {&X86Context::ebx, bytes},
+                          {&X86Context::esi, size}, {&X86Context::edi, quads}},
+             {size});
+    uint32_t p = CallRegs(0x0007A400, {{&X86Context::ecx, title_global<uint32_t>(0x00909F28)},
+                                       {&X86Context::ebx, bytes}, {&X86Context::esi, size},
+                                       {&X86Context::edi, quads}},
+                          {0, size});
+    uint32_t v = 0;
+    for (int32_t n = int32_t(quads); n > 0; n--, v += 4) {
+        static const uint16_t order[6] = {0, 1, 2, 2, 1, 3};
+        for (uint32_t k = 0; k < 6; k++, p += 2) at<uint16_t>(p, 0) = uint16_t(v + order[k]);
+        ctx.edx = v + 3;
+    }
+    ctx.ecx = title_global<uint32_t>(0x00909F28);
+    return p;
+}
+
+// an effect file read from a stream (eax, ecx: set up in a local by 0x554b0, closed by 0x554e0) by FX_LoadEffectFile
+// (with ebx and `name`); when that gives an effect, a slot is made for `name` (0x28eeb0, into a local) in the table
+// of `owner` at +0x5c+ebx*4 (0x25150) and the effect stored in it. eax as the close leaves it
+uint32_t FX_LoadEffectFromStream(uint32_t owner, uint32_t name) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t eax = ctx.eax, ecx = ctx.ecx, ebx = ctx.ebx;
+    StackDepth frame(0x3C);  // 0x34 of locals, esi, edi
+    const uint32_t stream = entry - 0x34, key = entry - 0x20;
+    CallRegs(0x000554B0, {{&X86Context::ecx, stream}, {&X86Context::edi, name}}, {ecx, eax});
+    const uint32_t effect = CallRegs(0x0023E6C0, {{&X86Context::eax, stream}, {&X86Context::edi, name}}, {name, ebx});
+    uint32_t eax_left = 0;
+    if (effect != 0) {
+        CallRegs(0x0028EEB0, {{&X86Context::eax, name}, {&X86Context::esi, effect}, {&X86Context::edi, key}}, {});
+        const uint32_t slot = CallRegs(0x00025150, {{&X86Context::eax, entry - 0x1C},
+                                                     {&X86Context::ecx, kernel::R32(key)},
+                                                     {&X86Context::edx, owner}, {&X86Context::esi, effect},
+                                                     {&X86Context::edi, at<uint32_t>(owner + ebx * 4, 0x5C)}},
+                                       {});
+        at<uint32_t>(slot, 0) = effect;
+        eax_left = slot;
+    }
+    return CallRegs(0x000554E0, {{&X86Context::eax, eax_left}, {&X86Context::ecx, stream}, {&X86Context::esi, effect}},
+                    {});
+}
+
+// whether an effect definition's (ecx) stages can be reused for another's (`other`): each of its stages' sizes
+// (+0x1c times +0, its stages +0x50 of 0x3c bytes, count word +0x56) put in a stack array (the stack probe 0x1f0fb0),
+// and each stage of `other` given the smallest unused one not below its own size (below 0x40000000; the frame's
+// argument slot holds the smallest so far), that one then marked used (-1). 1 when every stage found one, or when
+// `other` is the definition itself
+uint32_t FxEffectDef_CanReuseStages(uint32_t def, uint32_t other) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    if (other == def) return 1;
+    const uint32_t size = (uint32_t(int32_t(at<int16_t>(def, 0x56))) * 4 + 3) & ~3u;
+    const uint32_t below = entry - 0x18;  // ebp, 8 of locals, ebx, esi, edi
+    kernel::W32(below - 4, 0x00096708);
+    const uint32_t buf = below - size;
+    if (size != 0) kernel::W32(buf - 4, 0x00096708);
+    const uint32_t frame = entry - 4;
+    {
+        const uint32_t base = at<uint32_t>(def, 0x50);
+        const uint32_t end = uint32_t(int32_t(at<int16_t>(def, 0x56))) * 0x3C + base;
+        kernel::W32(frame - 8, buf);
+        uint32_t d = buf;
+        for (uint32_t s = base; s != end; s += 0x3C, d += 4) kernel::W32(d, at<uint32_t>(s, 0x1C) * at<uint32_t>(s, 0));
+    }
+    const int32_t n = int32_t(at<int16_t>(def, 0x56));
+    const uint32_t base = at<uint32_t>(other, 0x50);
+    const uint32_t end = uint32_t(int32_t(at<int16_t>(other, 0x56))) * 0x3C + base;
+    kernel::W32(frame - 4, uint32_t(n));
+    for (uint32_t s = base; s != end; s += 0x3C) {
+        const int32_t need = int32_t(at<uint32_t>(s, 0x1C) * at<uint32_t>(s, 0));
+        int32_t best = -1;
+        kernel::W32(frame + 8, 0x40000000);
+        if (n <= 0) return 0;
+        for (int32_t i = 0; i < n; i++) {
+            const int32_t v = int32_t(kernel::R32(buf + uint32_t(i) * 4));
+            if (v < need || v >= int32_t(kernel::R32(frame + 8))) continue;
+            kernel::W32(frame + 8, uint32_t(v));
+            best = i;
+        }
+        if (best < 0) return 0;
+        kernel::W32(buf + uint32_t(best) * 4, 0xFFFFFFFF);
+    }
+    return 1;
+}
+
+// a stage array (ecx: data +0 of 0x3c-byte stages, capacity word +4, count word +6) given `count` stages: within its
+// capacity, the new stages set up as FxStageTable_New does; above it, a new table (0x96cd0) with the old stages
+// copied in, the old data given back with the allocator's flag (0x909948) off around it, and the capacity set too.
+// 1, or 0 when out of memory
+uint32_t FxStageArray_Resize(uint32_t array, uint32_t count) {
+    StackDepth pushes(16);  // ebx, ebp, esi, edi
+    if (int32_t(count) <= int32_t(at<int16_t>(array, 4))) {
+        const int32_t old = int32_t(at<int16_t>(array, 6));
+        if (int32_t(count) > old) {
+            const uint32_t data = at<uint32_t>(array, 0);
+            const uint32_t end = count * 0x3C + data;
+            for (uint32_t e = uint32_t(old) * 0x3C + data; e != end; e += 0x3C) {
+                if (e == 0) continue;
+                at<float>(e, 4) = g(0x0083EB34);
+                t_ctx->xmm[0].f[0] = g(0x007C5000);
+                t_ctx->xmm[0].u[1] = t_ctx->xmm[0].u[2] = t_ctx->xmm[0].u[3] = 0;
+                at<uint32_t>(e, 0) = 0xA;
+                at<float>(e, 8) = t_ctx->xmm[0].f[0];
+                at<uint32_t>(e, 0xC) = 1;
+                at<uint32_t>(e, 0x10) = 0;
+                at<uint32_t>(e, 0x14) = 0;
+                CallRegs(0x000A0840, {{&X86Context::eax, 0}, {&X86Context::ecx, e + 0x18}, {&X86Context::ebx, array},
+                                      {&X86Context::ebp, 1}, {&X86Context::esi, e}, {&X86Context::edi, end}},
+                         {});
+            }
+        }
+        at<uint16_t>(array, 6) = uint16_t(count);
+        return 1;
+    }
+    const uint32_t table = CallRegs(0x00096CD0, {{&X86Context::eax, uint32_t(int32_t(at<int16_t>(array, 4)))},
+                                                 {&X86Context::ecx, array}, {&X86Context::ebx, array},
+                                                 {&X86Context::edi, count}},
+                                    {count});
+    if (table == 0) return 0;
+    for (int32_t i = 0; i < int32_t(at<int16_t>(array, 6)); i++)
+        for (uint32_t k = 0; k < 0x3C; k += 4)
+            at<uint32_t>(table + uint32_t(i) * 0x3C, k) = at<uint32_t>(at<uint32_t>(array, 0) + uint32_t(i) * 0x3C, k);
+    if (at<uint32_t>(array, 0) != 0) {
+        const uint32_t flag = title_global<uint32_t>(0x00909948);
+        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+        title_global<uint32_t>(0x00909948) = 0;
+        CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, at<uint32_t>(array, 0)},
+                                                          {&X86Context::ecx, alloc},
+                                                          {&X86Context::edx, at<uint32_t>(alloc, 0)},
+                                                          {&X86Context::ebx, array}, {&X86Context::ebp, table},
+                                                          {&X86Context::esi, flag}, {&X86Context::edi, count}},
+                 {at<uint32_t>(array, 0)});
+        title_global<uint32_t>(0x00909948) = flag;
+        at<uint32_t>(array, 0) = 0;
+        at<uint16_t>(array, 4) = 0;
+        at<uint16_t>(array, 6) = 0;
+    }
+    at<uint16_t>(array, 6) = uint16_t(count);
+    at<uint16_t>(array, 4) = uint16_t(count);
+    at<uint32_t>(array, 0) = table;
+    return 1;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -7242,4 +7530,40 @@ DECOMP_FUNC(0009F0F0) {
     ctx.eax = decomp::FxOp_AddToList(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                                      decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5), 0x007C733C);
     ctx.esp += 4 + 0x18;
+}
+
+// the action in ecx
+DECOMP_FUNC(0009C470) {
+    ctx.eax = decomp::FxAction_Destroy(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the light set and the sphere
+DECOMP_FUNC(0009D840) {
+    ctx.eax = decomp::FxLightSet_SelectObjectLights(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the quad count
+DECOMP_FUNC(0009D110) {
+    ctx.eax = decomp::FxParticleBuffers_Init(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the stream in eax and ecx, the index in ebx; the owner and the name on the stack (ret 8)
+DECOMP_FUNC(00291140) {
+    ctx.eax = decomp::FX_LoadEffectFromStream(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the definition in ecx, the other on the stack (ret 4)
+DECOMP_FUNC(000966E0) {
+    ctx.eax = decomp::FxEffectDef_CanReuseStages(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the array in ecx, the count on the stack (ret 4)
+DECOMP_FUNC(00096DF0) {
+    ctx.eax = decomp::FxStageArray_Resize(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
 }
