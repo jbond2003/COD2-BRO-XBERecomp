@@ -14,3 +14,12 @@
 | NAL_EntropyMode1B | 0x91940 | nal_entropy.cpp | play check (10), fork test (300) |
 | NAL_EntropyMode1C | 0x91B00 | nal_entropy.cpp | fork test (300) |
 | NAL_EntropyMode02 | 0x8F560 | nal_entropy.cpp | play check (10), fork test (300) |
+| NAL_Packed16EntropyIKSpin_BeginChannel | 0x86920 | nal_codec.cpp | fork test (300) |
+| NAL_Float3_Blend | 0x8BAB0 | nal_codec.cpp | play check (100), fork test (300) |
+| NAL_Float4_Blend | 0x8C0C0 | nal_codec.cpp | fork test (300) |
+| NAL_Float3_BlendWeighted | 0x8BD80 | nal_codec.cpp | fork test (300) |
+| NAL_Float4_BlendWeighted | 0x8C4A0 | nal_codec.cpp | fork test (300) |
+| NAL_Packed8EntropyFloat3_DecodeChannelBlock | 0x7E550 | nal_codec.cpp | fork test (300) |
+| NAL_Packed8EntropyFloat4_DecodeChannelBlock | 0x80590 | nal_codec.cpp | fork test (300) |
+| NAL_Packed16EntropyFloat4_DecodeChannelBlock | 0x81290 | nal_codec.cpp | fork test (300) |
+| NAL_EntropyReader_DecodeFloats | 0x7CB10 | nal_entropy.cpp | fork test (600) |

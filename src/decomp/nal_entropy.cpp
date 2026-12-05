@@ -261,6 +261,201 @@ uint32_t NAL_EntropyPrefixMode(uint32_t esp, uint32_t k, uint32_t counter, bool 
     return result;
 }
 
+// NAL_EntropyReader_DecodeFloats' header reader: the game's registers (cur edi, next esi, the word pointer ebp, the
+// bits left in cur eax), each read as the game does it. Shifts are x86 shifts (count & 31)
+struct HeaderBits {
+    uint32_t cur, next, ptr, left;
+    explicit HeaderBits(uint32_t reader) {
+        const uint32_t p = at<uint32_t>(reader, 0);
+        const uint32_t shift = uint32_t(at<uint8_t>(reader, 4)) + (p & 3) * 8;
+        ptr = p & ~3u;
+        cur = at<uint32_t>(ptr, 0) >> (shift & 31);
+        next = at<uint32_t>(ptr, 4);
+        ptr += 8;
+        left = 32 - shift;
+    }
+    // n bits (n < 32)
+    uint32_t Read(uint32_t n) {
+        const uint32_t mask = (1u << n) - 1;
+        if (left >= n) {
+            const uint32_t v = cur & mask;
+            cur >>= n;
+            left -= n;
+            return v;
+        }
+        const uint32_t v = ((next << (left & 31)) | cur) & mask;
+        cur = next >> ((n - left) & 31);
+        ptr += 4;
+        next = at<uint32_t>(ptr - 4, 0);
+        left += 32 - n;
+        return v;
+    }
+    // 32 bits
+    uint32_t Read32() {
+        if (left == 32) {
+            const uint32_t v = cur;
+            cur = 0;
+            left = 0;
+            return v;
+        }
+        const uint32_t v = (next << (left & 31)) | cur;
+        cur = (next >> 1) >> ((31 - left) & 31);
+        ptr += 4;
+        next = at<uint32_t>(ptr - 4, 0);
+        return v;
+    }
+    // the last read, which only moves the pointer and the bits left
+    void Skip(uint32_t n) {
+        if (left >= n) left -= n;
+        else ptr += 4, left += 32 - n;
+    }
+    uint32_t Peek(uint32_t n) const { return (left >= n ? cur : (next << (left & 31)) | cur) & ((1u << n) - 1); }
+};
+
+// NAL_EntropyReader_DecodeFloats (reader in ecx; stdcall: dst, stride, count, scale): count floats, stride bytes
+// apart. A fresh reader (mode 0xff) reads its header: five bits of mode (+0x20 when the scale is negative, which is
+// then negated in its slot), a base value (a flag bit, then 32 bits or 16 - 0x8000) kept at +8, and a delta to the
+// second value at +0xc (with +0x20: the same form; else a 12-bit prefix code); the base is the first float and the
+// second the next, or, for a count of 1, kept pending (mode | 0x80) for the next call. The rest are decoded as ints
+// by NAL_EntropyReader_Decode and turned into second differences from +8 and +0xc, times the scale. The count slot
+// counts what is left; eax as the game leaves it
+uint32_t NAL_EntropyReader_DecodeFloats(uint32_t reader, uint32_t esp) {
+    auto& x = t_ctx->xmm;
+    auto set = [&](int r, float v) {
+        x[r].f[0] = v;
+        x[r].u[1] = x[r].u[2] = x[r].u[3] = 0;
+    };
+    uint32_t count = at<uint32_t>(esp, 0x0C);
+    if (count == 0) return 0;
+    const uint32_t dst = at<uint32_t>(esp, 4), stride = at<uint32_t>(esp, 8);
+    uint32_t cur = dst;
+    // the scale made positive in its slot; xmm1 the positive scale
+    auto positive = [&]() {
+        set(0, 0.0f);
+        set(1, at<float>(esp, 0x10));
+        if (x[0].f[0] > x[1].f[0]) {
+            const float m = x[0].f[0] - x[1].f[0];
+            x[0].f[0] = m;
+            at<float>(esp, 0x10) = m;
+            set(1, m);
+            return true;
+        }
+        return false;
+    };
+    const uint8_t mode = at<uint8_t>(reader, 5);
+    if ((mode & 0x80) == 0) {
+        set(0, 0.0f);
+        set(1, at<float>(esp, 0x10));
+        if (x[0].f[0] > x[1].f[0]) {
+            const float m = x[0].f[0] - x[1].f[0];
+            x[0].f[0] = m;
+            at<float>(esp, 0x10) = m;
+        }
+    } else if (mode != 0xFF) {
+        positive();
+        x[0].f[0] = float(int32_t(at<uint32_t>(reader, 0x0C)));
+        const float v = x[0].f[0] * x[1].f[0];
+        x[0].f[0] = v;
+        at<float>(cur, 0) = v;
+        at<uint8_t>(reader, 5) = mode & 0x7F;
+        cur += stride;
+        count--;
+        at<uint32_t>(esp, 0x0C) = count;
+        if (count == 0) return 0;
+    } else {
+        HeaderBits b(reader);
+        uint8_t m = uint8_t(b.Read(5));
+        at<uint8_t>(reader, 5) = m;
+        set(0, 0.0f);
+        set(1, at<float>(esp, 0x10));
+        if (x[0].f[0] > x[1].f[0]) {
+            m = uint8_t(m + 0x20);
+            const float s = x[0].f[0] - x[1].f[0];
+            x[0].f[0] = s;
+            at<uint8_t>(reader, 5) = m;
+            at<float>(esp, 0x10) = s;
+            set(1, s);
+        }
+        uint32_t base;
+        if (b.Read(1)) base = b.Read32();
+        else base = b.Read(16) - 0x8000;
+        at<uint32_t>(reader, 8) = base;
+        uint32_t delta;
+        if ((at<uint8_t>(reader, 5) & 0x20) != 0) {
+            if (b.Read(1)) {
+                if (b.left == 32) {
+                    delta = b.cur;
+                    b.left = 0;
+                } else {
+                    delta = (b.next << (b.left & 31)) | b.cur;
+                    b.ptr += 4;
+                }
+            } else {
+                delta = b.Peek(16) - 0x8000;
+                b.Skip(16);
+            }
+        } else {
+            const uint32_t c = b.Peek(12);
+            if ((c & 0x1F) == 0) {
+                const uint32_t sh = ((c >> 5) & 0x0F) + 0x11;
+                int32_t t = int32_t(c) >> 9;
+                if ((t & 4) == 0) t -= 7;
+                delta = uint32_t(t) << (sh & 31);
+                b.Skip(12);
+            } else if ((c & 1) != 0) {
+                const uint32_t sh = ((c >> 1) & 0x0F) + 1;
+                int32_t t = int32_t((c >> 5) & 7);
+                if ((t & 4) == 0) t -= 7;
+                delta = uint32_t(t) << sh;
+                b.Skip(8);
+            } else {
+                delta = ((c >> 1) & 0x0F) - 8;
+                b.Skip(5);
+            }
+        }
+        const uint32_t base2 = at<uint32_t>(reader, 8);
+        at<uint32_t>(reader, 0x0C) = delta + base2;
+        at<uint32_t>(reader, 0) = ((32 - b.left) >> 3) + b.ptr - 8;
+        at<uint8_t>(reader, 4) = uint8_t(-uint8_t(b.left)) & 7;
+        x[0].f[0] = float(int32_t(base2));
+        const float v0 = x[0].f[0] * x[1].f[0];
+        x[0].f[0] = v0;
+        at<float>(cur, 0) = v0;
+        if (count == 1) {
+            const uint8_t pending = at<uint8_t>(reader, 5) | 0x80;
+            at<uint8_t>(reader, 5) = pending;
+            return pending;
+        }
+        x[0].f[0] = float(int32_t(at<uint32_t>(reader, 0x0C)));
+        const float v1 = x[0].f[0] * x[1].f[0];
+        x[0].f[0] = v1;
+        cur += stride;
+        at<float>(cur, 0) = v1;
+        cur += stride;
+        count -= 2;
+        at<uint32_t>(esp, 0x0C) = count;
+        if (count == 0) return 0;
+    }
+    const uint32_t saved = t_ctx->esp;
+    t_ctx->esp = esp - 0x10;
+    CallRegs(0x0007CEA0, {{&X86Context::ecx, reader}, {&X86Context::ebx, reader}, {&X86Context::esi, cur}, {&X86Context::edi, stride},
+                          {&X86Context::eax, count}}, {cur, stride, count});
+    t_ctx->esp = saved;
+    uint32_t n = at<uint32_t>(esp, 0x0C), prev = at<uint32_t>(reader, 8), last = at<uint32_t>(reader, 0x0C), eax = 0;
+    for (; n != 0; n--, cur += stride) {
+        eax = last + last - prev + at<uint32_t>(cur, 0);
+        x[0].f[0] = float(int32_t(eax));
+        const float v = x[0].f[0] * at<float>(esp, 0x10);
+        x[0].f[0] = v;
+        at<float>(cur, 0) = v;
+        prev = last;
+        last = eax;
+    }
+    at<uint32_t>(reader, 8) = prev;
+    at<uint32_t>(reader, 0x0C) = last;
+    return eax;
+}
+
 }  // namespace decomp
 
 // NAL_EntropyMode00: mode 0x00, only zeros
@@ -681,4 +876,10 @@ DECOMP_FUNC(0008F560) {  // NAL_EntropyMode02: 0 a run of 7; 01 a run of 2; 011 
         return {int32_t(b >> 2) - 2, 0, 4};
     });
     decomp::ReturnCdecl(ctx);
+}
+
+// NAL_EntropyReader_DecodeFloats: the reader in ecx; dst, stride, count and scale popped by the callee
+DECOMP_FUNC(0007CB10) {
+    ctx.eax = decomp::NAL_EntropyReader_DecodeFloats(ctx.ecx, ctx.esp);
+    ctx.esp += 4 + 0x10;
 }
