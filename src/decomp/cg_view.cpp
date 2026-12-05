@@ -84,6 +84,58 @@ float AtanSeries(float x, bool quarter) {
     return quarter ? g(0x0083ED0C) - r : r;
 }
 
+// atan2(y, x) in the game's inlined series with x87 square roots (CG_CalcCubemapViewValues, CG_DrawSkyBoxPortal):
+// 0 when |x| + |y| is 0
+float Atan2X87(float y, float x) {
+    const float a = std::fabs(x);
+    const float b = std::fabs(y);
+    if (title_global<double>(0x0083ED20) == X87(double(b) + double(a))) return 0.0f;
+    const double yy = X87(double(y) * double(y));
+    const double xx = X87(double(x) * double(x));
+    const double length = X87(std::sqrt(X87(yy + xx)));
+    const float inverse = float(X87(double(g(0x0083EB20)) / length));
+    // atan(t) for t from 0 to 1: a series below 0.5, else from asin of sqrt((1 - t) / 2)
+    const auto atan01 = [&](float t, bool quarter) {
+        float r;
+        if (g(0x0083EB24) > t) {
+            const float t2 = t * t;
+            const float t3 = t2 * t;
+            const float p0 = t3 * g(0x0083EE9C);
+            const float t5 = t3 * t2;
+            const float p1 = t5 * g(0x0083EE98);
+            const float t7 = t5 * t2;
+            r = t7 * g(0x0083EE94);
+            r = r + p1;
+            r = r + p0;
+            r = r + t;
+        } else {
+            const double h = std::fabs(X87(X87(double(g(0x0083EB20)) - double(t)) * double(g(0x0083EB24))));
+            const float z = float(X87(std::sqrt(h)));
+            const float z2 = z * z;
+            const float z3 = z2 * z;
+            const float p0 = z3 * g(0x0083EE90);
+            const float z5 = z3 * z2;
+            const float p1 = z5 * g(0x0083ED2C);
+            const float z7 = z5 * z2;
+            r = z7 * g(0x0083EE8C);
+            r = r - p1;
+            r = r - p0;
+            const float twice = z * g(0x0083EBA8);
+            r = r - twice;
+            r = r + g(0x0083EE88);
+        }
+        return quarter ? g(0x0083ED0C) - r : r;
+    };
+    float angle;
+    if (b > a)
+        angle = atan01(inverse * a, true);
+    else
+        angle = atan01(inverse * b, false);
+    if (0.0f > x) angle = g(0x0083ED00) - angle;
+    if (0.0f > y) angle = 0.0f - angle;
+    return angle;
+}
+
 // a random float from -1 to 1 (rand() / 16383.5 - 1)
 float Random() {
     const float r = float(int32_t(Call(kRand, {}))) * g(0x0083ECF8);
@@ -1257,57 +1309,11 @@ void CG_CalcCubemapViewValues() {
     const int32_t n = title_global<int32_t>(0x00971A90);
     const float size = float(n);
     const float wide = size + g(0x0083EBA8);
-    const float a = std::fabs(size);
-    const float b = std::fabs(wide);
     title_global<int32_t>(0x00972B90) = 0;
     title_global<int32_t>(0x00972B94) = 0;
     title_global<int32_t>(0x00972B98) = n + 2;
     title_global<int32_t>(0x00972B9C) = n + 2;
-    float angle = 0.0f;
-    if (!(title_global<double>(0x0083ED20) == X87(double(b) + double(a)))) {
-        const double ww = X87(double(wide) * double(wide));
-        const double ss = X87(double(size) * double(size));
-        const double length = X87(std::sqrt(X87(ww + ss)));
-        const float inverse = float(X87(double(g(0x0083EB20)) / length));
-        // atan(x) for x from 0 to 1: a series below 0.5, else from asin of sqrt((1 - x) / 2)
-        const auto atan01 = [&](float x, bool quarter) {
-            float r;
-            if (g(0x0083EB24) > x) {
-                const float x2 = x * x;
-                const float x3 = x2 * x;
-                const float t0 = x3 * g(0x0083EE9C);
-                const float x5 = x3 * x2;
-                const float t1 = x5 * g(0x0083EE98);
-                const float x7 = x5 * x2;
-                r = x7 * g(0x0083EE94);
-                r = r + t1;
-                r = r + t0;
-                r = r + x;
-            } else {
-                const double h = std::fabs(X87(X87(double(g(0x0083EB20)) - double(x)) * double(g(0x0083EB24))));
-                const float z = float(X87(std::sqrt(h)));
-                const float z2 = z * z;
-                const float z3 = z2 * z;
-                const float t0 = z3 * g(0x0083EE90);
-                const float z5 = z3 * z2;
-                const float t1 = z5 * g(0x0083ED2C);
-                const float z7 = z5 * z2;
-                r = z7 * g(0x0083EE8C);
-                r = r - t1;
-                r = r - t0;
-                const float twice = z * g(0x0083EBA8);
-                r = r - twice;
-                r = r + g(0x0083EE88);
-            }
-            return quarter ? g(0x0083ED0C) - r : r;
-        };
-        if (b > a)
-            angle = atan01(inverse * a, true);
-        else
-            angle = atan01(inverse * b, false);
-        if (0.0f > size) angle = g(0x0083ED00) - angle;
-        if (0.0f > wide) angle = 0.0f - angle;
-    }
+    const float angle = Atan2X87(wide, size);
     const double fov = X87(double(angle) * title_global<double>(0x0083EFC0));  // a double constant
     title_global<float>(0x00972BA0) = float(fov);
     title_global<float>(0x00972BA4) = float(fov);
@@ -1437,6 +1443,137 @@ void CG_Tracer(uint32_t start, uint32_t end, float width) {
     vertex(2, minus, s, 0.0f, 0.0f);
     vertex(3, width, s, 0.0f, one);
     Call(title_global<uint32_t>(0x00928518), {title_global<uint32_t>(0x00975C4C), 4, verts.addr()});
+}
+
+// Quake III's CG_DrawSkyBoxPortal: with a sky portal (configstring 0x009606e0, after its 6-character prefix: x y z
+// and a number), when the cvar 0x009493e4 is on, the scene drawn from the portal's origin at the view's field of view;
+// otherwise with the portal flag off; the view's refdef (0x00972b90) is kept around it
+void CG_DrawSkyBoxPortal(uint32_t entry_esp) {
+    X86Context& ctx = *t_ctx;
+    // the game's own frame on the guest stack: the renderer keeps pointers into it, so its calls are made from there
+    const uint32_t frame = ((entry_esp - 4) & ~15u) - 0x80;
+    const uint32_t saved_esp = ctx.esp;
+    ctx.esp = frame;
+    const uint32_t cursor = frame + 0x0C;
+    const uint32_t string = title_global<uint32_t>(0x009606E0);
+    title_global<uint32_t>(cursor) = string ? string + 6 : 0;
+    const uint32_t text = title_global<uint32_t>(cursor);
+    if (!text || !title_global<uint8_t>(text)) {
+        ctx.esp = saved_esp;
+        return;
+    }
+    uint8_t refdef[0x60];
+    std::memcpy(refdef, kernel::HostPtr(0x00972B90), sizeof refdef);
+    uint32_t flags;
+    if (title_global<uint32_t>(0x009493E4)) {
+        const auto token = [&] {
+            const uint32_t t = CallReg(&X86Context::ecx, cursor, 0x002B9080, {});  // COM_Parse
+            if (!t || !title_global<uint8_t>(t)) Call(0x00277630, {0x008389CC});      // CG_Error
+            return t;
+        };
+        for (uint32_t i = 0; i < 3; i++) {
+            Call(0x001EF056, {token()});  // atof, the answer on the x87 stack
+            title_global<float>(0x00972BB0 + i * 4) = float(X87_ST(0));
+            x87_pop(ctx);
+        }
+        Call(0x001EEB81, {token()});  // atoi, its answer unused
+        Call(0x0027A7B0, {});         // CG_GetViewFov, the answer in xmm0
+        const float fov_x = t_ctx->xmm[0].f[0];
+        const double width = double(title_global<int32_t>(0x00972B98));
+        const double t = std::tan(X87(double(fov_x) * double(g(0x0083ECF0))));
+        const float x = float(X87(width / t));
+        const float y = float(title_global<int32_t>(0x00972B9C));
+        const float fov_y = Atan2X87(y, x) * g(0x0083EFBC);
+        title_global<float>(0x00972BA0) = fov_x;
+        title_global<float>(0x00972BA4) = fov_y;
+        flags = title_global<uint32_t>(0x00972BE8) | 0x18;
+    } else {
+        flags = (title_global<uint32_t>(0x00972BE8) & ~0x10u) | 0x08;
+    }
+    title_global<uint32_t>(0x00972BE8) = flags;
+    title_global<uint32_t>(0x00972BE4) = title_global<uint32_t>(0x0097253C);
+    Call(title_global<uint32_t>(0x00928524), {0x00972B90});  // the renderer's RenderScene
+    std::memcpy(kernel::HostPtr(0x00972B90), refdef, sizeof refdef);
+    ctx.esp = saved_esp;
+}
+
+// Quake III's CG_CalcViewValues, as this game has it: the refdef (0x00972b90) cleared, then the cube map view, or the
+// view of a scripted camera (0x00935538: its matrix through the renderer's helpers), or the player's: the bob cycle and
+// speed, the vehicle's turn, the predicted origin and angles with the prediction error decaying, then the third person,
+// tank or first person view, the view axis from the angles and the field of view; the answer is CG_CalcFov's
+// (whether the view is under water)
+uint32_t CG_CalcViewValues() {
+    std::memset(kernel::HostPtr(0x00972B90), 0, 0x60);
+    if (title_global<uint32_t>(0x00971A8C)) {
+        CG_CalcCubemapViewValues();
+        return 0;
+    }
+    if (title_global<uint8_t>(0x00935538)) {
+        const float one = g(0x0083EB20), minus = g(0x0083EB34), zero = 0.0f;
+        // the four rows (0 0 0 1), (-1 0 0 0), (0 1 0 0), (0 0 -1 0); the matrix and the renderer's at 0x40, 0x80
+        GuestArray<float, 16> rows({zero, zero, zero, one, minus, zero, zero, zero, zero, one, zero, zero, zero, zero,
+                                    minus, zero});
+        GuestArray<float, 48> m({});
+        const uint32_t r = rows.addr();
+        CallReg(&X86Context::ecx, m.addr(), 0x000260D0, {r + 0x30, r + 0x10, r + 0x20, r});
+        CallRegs(0x0001CBE0, {{&X86Context::ecx, 0x00960040}, {&X86Context::eax, m.addr() + 0x40}}, {});
+        CallReg(&X86Context::ecx, m.addr(), 0x0001C5B0, {m.addr() + 0x80, m.addr() + 0x40});
+        for (uint32_t i = 0; i < 3; i++) {
+            for (uint32_t k = 0; k < 3; k++)
+                title_global<float>(0x00972BC0 + (i * 3 + k) * 4) = at<float>(m.addr(), i * 16 + k * 4);
+            title_global<float>(0x00972BB0 + i * 4) = at<float>(m.addr(), 0x30 + i * 4);
+        }
+        CallRegs(kAxisToAngles, {{&X86Context::eax, 0x00972BF0}, {&X86Context::ecx, 0x00972BC0}}, {});
+    }
+    Call(0x0027C3F0, {});  // CG_CalcVrect
+    const float cycle = float(int32_t(title_global<uint32_t>(0x00972578) & 0xFF)) / g(0x0083EB8C);
+    const float scaled = cycle * g(0x0083EDAC);
+    title_global<float>(0x00973A80) = scaled + g(0x0083EDAC);
+    if (title_global<uint8_t>(0x0097257C) & 0x10) {
+        const int32_t since = Wrap(title_global<uint32_t>(0x0097253C) - title_global<uint32_t>(0x009725C0));
+        title_global<float>(0x00973A84) = since < 500 ? 0.0f : g(0x00972568);
+    } else {
+        const float xx = g(0x00972560) * g(0x00972560);
+        const float yy = g(0x00972564) * g(0x00972564);
+        title_global<float>(0x00973A84) = CrtSqrt(xx + yy);
+    }
+    Call(0x002864A0, {});  // CG_CalcVehicleViewAngles
+    CG_ApplyVehicleTurnToView();
+    if (!title_global<uint8_t>(0x00935538)) {
+        for (uint32_t i = 0; i < 3; i++) {
+            title_global<float>(0x00972BB0 + i * 4) = g(0x00972550 + i * 4);
+            title_global<float>(0x00972BF0 + i * 4) = g(0x009725EC + i * 4);
+        }
+    }
+    // the prediction error (0x00972ad8, from 0x00972ad4) decaying over the cvar's ms
+    const int32_t pm_type = title_global<int32_t>(0x00972574);
+    const float decay = g(0x0094B9C8);
+    if (pm_type != 1 && pm_type != 5 && decay > 0.0f) {
+        const float since = float(Wrap(title_global<uint32_t>(0x0097253C) - title_global<uint32_t>(0x00972AD4)));
+        const float f = (decay - since) / decay;
+        if (f > 0.0f && g(0x0083EB20) > f) {
+            for (uint32_t i = 0; i < 3; i++) {
+                const float e = g(0x00972AD8 + i * 4) * f;
+                title_global<float>(0x00972BB0 + i * 4) = e + g(0x00972BB0 + i * 4);
+            }
+        } else {
+            title_global<uint32_t>(0x00972AD4) = 0;
+        }
+    }
+    Call(0x00286340, {});
+    if (!title_global<uint8_t>(0x00935538)) {
+        if (title_global<uint32_t>(0x00972548))
+            Call(0x002873E0, {});  // CG_OffsetThirdPersonView
+        else if (title_global<uint32_t>(0x009481E4) && title_global<int32_t>(0x00972A38) == 2 &&
+                 (title_global<uint32_t>(0x00972610) & 0x100000) && title_global<uint32_t>(0x009729B8))
+            Call(0x00286DA0, {});  // CG_OffsetAltTankCamView
+        else
+            CG_OffsetFirstPersonView();
+    }
+    GuestArray<float, 3> right({});
+    CallRegs(kAngleVectors, {{&X86Context::edi, right.addr()}, {&X86Context::esi, 0x00972BD8}}, {0x00972BF0, 0x00972BC0});
+    for (uint32_t i = 0; i < 3; i++) title_global<float>(0x00972BCC + i * 4) = 0.0f - at<float>(right.addr(), i * 4);
+    return Call(0x002843E0, {});  // CG_CalcFov
 }
 
 }  // namespace decomp
@@ -1606,5 +1743,17 @@ DECOMP_FUNC(00282340) {
 // the start in edx, the end in ecx, the width on the stack
 DECOMP_FUNC(0027D850) {
     decomp::CG_Tracer(ctx.edx, ctx.ecx, decomp::ArgF(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// its frame from the entry esp
+DECOMP_FUNC(0027AFD0) {
+    decomp::CG_DrawSkyBoxPortal(ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the answer in eax
+DECOMP_FUNC(002880A0) {
+    ctx.eax = decomp::CG_CalcViewValues();
     decomp::ReturnCdecl(ctx);
 }
