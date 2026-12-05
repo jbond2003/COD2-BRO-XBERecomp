@@ -73,13 +73,18 @@ void StayInPlace(uint32_t ent) {
 
 // SV_Trace from start to end with the bounds, as G_Trace and G_TraceCapsule call it: their saved ebx below the
 // caller's frame, then the eleven arguments
-void Trace(uint32_t results, uint32_t start, uint32_t mins, uint32_t maxs, uint32_t end, uint32_t pass, uint32_t mask,
-           uint32_t capsule) {
+// (the trace runs with maxs in eax, mins in ecx and results in edx, as the game calls it; its eax is returned)
+uint32_t Trace(uint32_t results, uint32_t start, uint32_t mins, uint32_t maxs, uint32_t end, uint32_t pass,
+               uint32_t mask, uint32_t capsule) {
     X86Context& ctx = *t_ctx;
     ctx.esp -= 4;
     title_global<uint32_t>(ctx.esp) = ctx.ebx;
-    CallReg(&X86Context::ebx, start, kSvTrace, {results, mins, maxs, end, pass, mask, capsule, 0, 0, 0, 0});
+    const uint32_t eax = CallRegs(kSvTrace,
+                                  {{&X86Context::eax, maxs}, {&X86Context::ecx, mins}, {&X86Context::edx, results},
+                                   {&X86Context::ebx, start}},
+                                  {results, mins, maxs, end, pass, mask, capsule, 0, 0, 0, 0});
     ctx.esp += 4;
+    return eax;
 }
 
 // the game's aligned frame (push ebp; mov ebp, esp; and esp, -16; sub esp, size; push ebx; push esi), built where the
@@ -243,12 +248,13 @@ void multi_wait(uint32_t ent) { at<uint32_t>(ent, 0x328) = 0; }
 
 // a trace of a box (mins, maxs) from start to end, skipping pass, through the contents of mask; and the same with
 // the box as a capsule
-void G_Trace(uint32_t results, uint32_t start, uint32_t mins, uint32_t maxs, uint32_t end, uint32_t pass, uint32_t mask) {
-    Trace(results, start, mins, maxs, end, pass, mask, 0);
+uint32_t G_Trace(uint32_t results, uint32_t start, uint32_t mins, uint32_t maxs, uint32_t end, uint32_t pass,
+                 uint32_t mask) {
+    return Trace(results, start, mins, maxs, end, pass, mask, 0);
 }
-void G_TraceCapsule(uint32_t results, uint32_t start, uint32_t mins, uint32_t maxs, uint32_t end, uint32_t pass,
-                    uint32_t mask) {
-    Trace(results, start, mins, maxs, end, pass, mask, 1);
+uint32_t G_TraceCapsule(uint32_t results, uint32_t start, uint32_t mins, uint32_t maxs, uint32_t end, uint32_t pass,
+                        uint32_t mask) {
+    return Trace(results, start, mins, maxs, end, pass, mask, 1);
 }
 
 // the entities whose int field at offset is value: their numbers (+0x224) into out, and how many; with no out, the
@@ -432,15 +438,19 @@ uint32_t G_FindAnimTreeByName(uint32_t name) {
 
 // a point trace (bounds {0, 0, 0, 1}, kept 16-byte aligned on the game's stack) from start to end through SV_Trace,
 // with the two arguments a5 and a6 that tell it how to treat hit locations
-void G_LocationalTrace(uint32_t results, uint32_t start, uint32_t end, uint32_t pass, uint32_t mask, uint32_t a5,
-                       uint32_t a6) {
+uint32_t G_LocationalTrace(uint32_t results, uint32_t start, uint32_t end, uint32_t pass, uint32_t mask, uint32_t a5,
+                           uint32_t a6) {
     AlignedFrame frame(0x28);
     const uint32_t a = frame.base();
     for (uint32_t i = 0; i < 16; i += 4) {
         title_global<uint32_t>(a - 0x20 + i) = title_global<uint32_t>(0x0082E290 + i);
         title_global<uint32_t>(a - 0x10 + i) = title_global<uint32_t>(0x0082E290 + i);
     }
-    CallReg(&X86Context::ebx, start, kSvTrace, {results, a - 0x10, a - 0x20, end, pass, mask, 0, 1, a5, 1, a6});
+    // the game's registers at the trace; its eax is returned
+    return CallRegs(kSvTrace,
+                    {{&X86Context::eax, a - 0x10}, {&X86Context::ecx, results}, {&X86Context::edx, a - 0x20},
+                     {&X86Context::ebx, start}, {&X86Context::esi, title_global<uint32_t>(0x0082E29C)}},
+                    {results, a - 0x10, a - 0x20, end, pass, mask, 0, 1, a5, 1, a6});
 }
 
 // the entity that blocks ent at origin: a trace of its box from origin to 16 above (as a capsule for type 1, past
@@ -734,13 +744,15 @@ DECOMP_FUNC(002482E0) {
 // the eleven arguments of G_Trace and G_TraceCapsule on the stack
 DECOMP_FUNC(002601E0) {
     using decomp::Arg;
-    decomp::G_Trace(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), Arg(ctx, 5), Arg(ctx, 6));
+    ctx.eax = decomp::G_Trace(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), Arg(ctx, 5),
+                              Arg(ctx, 6));
     decomp::ReturnCdecl(ctx);
 }
 
 DECOMP_FUNC(002601A0) {
     using decomp::Arg;
-    decomp::G_TraceCapsule(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), Arg(ctx, 5), Arg(ctx, 6));
+    ctx.eax = decomp::G_TraceCapsule(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), Arg(ctx, 5),
+                                     Arg(ctx, 6));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -855,7 +867,8 @@ DECOMP_FUNC(002F5790) {
 // the seven arguments on the stack
 DECOMP_FUNC(002600C0) {
     using decomp::Arg;
-    decomp::G_LocationalTrace(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), Arg(ctx, 5), Arg(ctx, 6));
+    ctx.eax = decomp::G_LocationalTrace(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), Arg(ctx, 5),
+                                        Arg(ctx, 6));
     decomp::ReturnCdecl(ctx);
 }
 

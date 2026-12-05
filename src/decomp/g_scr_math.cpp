@@ -151,9 +151,14 @@ double Scr_VectorDot(uint32_t a, uint32_t b) {
 double Scr_LengthSquared(uint32_t v) { return LengthSquared(v); }
 double Scr_Length(uint32_t v) { return X87(std::sqrt(LengthSquared(v))); }
 
-// |b - a|, rounded to a float (the game keeps it in b's argument slot, slot)
-float Scr_Distance(uint32_t a, uint32_t b, uint32_t slot) {
-    const float d = float(CrtSqrt(DistanceSquared(a, b)));
+// |b - a|, rounded to a float (the game keeps it in b's argument slot, slot). The square root runs with a in ecx and
+// b in eax, and its eax is the game's
+float Scr_Distance(uint32_t a, uint32_t b, uint32_t slot, uint32_t& eax) {
+    X86Context& ctx = *t_ctx;
+    x87_push(ctx, DistanceSquared(a, b));
+    eax = CallRegs(kCrtSqrt, {{&X86Context::eax, b}, {&X86Context::ecx, a}}, {});
+    const float d = float(X87_ST(0));
+    x87_pop(ctx);
     title_global<float>(slot) = d;
     return d;
 }
@@ -189,8 +194,8 @@ void Scr_VectorNormalize(uint32_t out, uint32_t v, uint32_t slot) {
 }
 
 // the angles of the direction v
-void Scr_VectorToAngles(uint32_t angles, uint32_t v) {
-    CallRegs(kVectoAngles, {{&X86Context::edi, angles}, {&X86Context::esi, v}}, {});
+uint32_t Scr_VectorToAngles(uint32_t angles, uint32_t v) {
+    return CallRegs(kVectoAngles, {{&X86Context::edi, angles}, {&X86Context::esi, v}}, {});
 }
 
 // sin and cos of degrees (degrees * pi * 1/180 in SSE, then SinCos); returns the radians the game leaves in ecx
@@ -396,7 +401,9 @@ DECOMP_FUNC(00013E70) {
 DECOMP_FUNC(00013EF0) {
     ctx.ecx = decomp::Arg(ctx, 0);
     ctx.eax = decomp::Arg(ctx, 1);
-    PushX87(ctx, decomp::Scr_Distance(ctx.ecx, ctx.eax, ctx.esp + 8));
+    uint32_t eax = 0;
+    PushX87(ctx, decomp::Scr_Distance(ctx.ecx, ctx.eax, ctx.esp + 8, eax));
+    ctx.eax = eax;
     decomp::ReturnCdecl(ctx);
 }
 
@@ -425,7 +432,7 @@ DECOMP_FUNC(00014030) {
 }
 
 DECOMP_FUNC(000140B0) {
-    decomp::Scr_VectorToAngles(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.eax = decomp::Scr_VectorToAngles(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
 

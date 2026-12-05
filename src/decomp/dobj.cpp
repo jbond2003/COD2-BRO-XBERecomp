@@ -571,6 +571,51 @@ uint32_t DObj_UpdateSkeleton(uint32_t obj, int32_t bone) {
     return obj;
 }
 
+// XModel_TransformBones (cdecl: model, bones, parent): the model's bones (the first level's count, 0x40 bytes each)
+// moved under the parent's matrix, row by row in packed SSE: rotation rows (x * p0 + y * p1) + z * p2, the
+// translation ((p3 + x * p0) + y * p1) + z * p2; the rows go through BoneMatrix_Load and BoneMatrix_Store
+void XModel_TransformBones(uint32_t model, uint32_t bones, uint32_t parent) {
+    const uint32_t k = XModel_FirstLod(model);
+    const int32_t n = int32_t(at<uint32_t>(at<uint32_t>(at<uint32_t>(model + k * 4, 0x24), 8), 0x10));
+    GuestArray<uint32_t, 48> rows({});
+    const uint32_t p = rows.addr(), b = p + 0x40, out = p + 0x80;
+    BoneMatrix_Load(parent, p);
+    for (int32_t i = 0; i < n; i++) {
+        const uint32_t bone = bones + uint32_t(i) * 0x40;
+        BoneMatrix_Load(bone, b);
+        for (uint32_t r = 0; r < 4; r++) {
+            const float x = at<float>(b, r * 0x10);
+            const float y = at<float>(b, r * 0x10 + 4);
+            const float z = at<float>(b, r * 0x10 + 8);
+            for (uint32_t l = 0; l < 4; l++) {
+                const float px = at<float>(p, l * 4) * x;
+                const float py = at<float>(p, 0x10 + l * 4) * y;
+                const float pz = at<float>(p, 0x20 + l * 4) * z;
+                float v;
+                if (r < 3) {
+                    v = px + py;
+                } else {
+                    v = at<float>(p, 0x30 + l * 4) + px;
+                    v = v + py;
+                }
+                v = v + pz;
+                at<float>(out, r * 0x10 + l * 4) = v;
+            }
+        }
+        BoneMatrix_Store(bone, out);
+        // the registers the game leaves: eax the bone, xmm3 the last row, xmm4 its x, xmm5 and xmm6 the third row's
+        // z and y terms
+        auto& c = *t_ctx;
+        c.eax = bone;
+        for (uint32_t l = 0; l < 4; l++) {
+            c.xmm[3].u[l] = at<uint32_t>(out, 0x30 + l * 4);
+            c.xmm[4].u[l] = at<uint32_t>(b, 0x30);
+            c.xmm[5].f[l] = at<float>(p, 0x20 + l * 4) * at<float>(b, 0x28);
+            c.xmm[6].f[l] = at<float>(p, 0x10 + l * 4) * at<float>(b, 0x24);
+        }
+    }
+}
+
 }  // namespace decomp
 
 // the object in edi, the level in esi
@@ -696,5 +741,10 @@ DECOMP_FUNC(00240C00) {
 
 DECOMP_FUNC(00240D70) {
     ctx.eax = decomp::DObj_UpdateSkeleton(decomp::Arg(ctx, 0), int32_t(decomp::Arg(ctx, 1)));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00242540) {
+    decomp::XModel_TransformBones(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     decomp::ReturnCdecl(ctx);
 }
