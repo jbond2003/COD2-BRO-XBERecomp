@@ -1133,6 +1133,290 @@ void BodySink(uint32_t ent) {
     c.xmm[0].f[0] = z;
 }
 
+// a call into recompiled code with no stack arguments and the registers as they are, leaving eax, ecx and edx as the
+// callee leaves them (ebx, esi, edi and ebp kept)
+void CallScratch(uint32_t fn) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);  // calls return through the host stack
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+}
+
+// G_FreeFieldStrings: each string field (type 0x10) of a field table ({offset, type} pairs, ending at type 0) of the
+// structure at base released (ScriptStringRep_Release 0x0011d5b0, the string in ecx) and cleared. eax ends 0, ecx
+// and edx as the game leaves them
+void G_FreeFieldStrings(uint32_t fields, uint32_t base) {
+    X86Context& c = *t_ctx;
+    for (uint32_t f = fields; at<uint32_t>(f, 4) != 0; f += 8) {
+        if (at<uint32_t>(f, 4) != 0x10) continue;
+        const uint32_t slot = at<uint32_t>(f, 0) + base;
+        c.ecx = at<uint32_t>(slot, 0);
+        if (c.ecx == 0) continue;
+        CallScratch(0x0011D5B0);  // the string in ecx
+        at<uint32_t>(slot, 0) = 0;
+    }
+}
+
+// Com_HashKeyNoCase: a name's hash, lower case: each character (A-Z made a-z, signed) xored into the hash rotated left
+// by 5; 0 for no name. ecx's low byte and edx as the game leaves them (the last character read, the name's end)
+uint32_t Com_HashKeyNoCase(uint32_t name) {
+    X86Context& c = *t_ctx;
+    if (name == 0) return 0;
+    uint32_t hash = 0;
+    int8_t ch = at<int8_t>(name, 0);
+    c.ecx = (c.ecx & ~0xFFu) | uint8_t(ch);
+    if (ch == 0) return 0;
+    for (;;) {
+        if (ch >= 0x41 && ch <= 0x5A) ch = int8_t(ch + 0x20);
+        hash = ((hash << 5) | (hash >> 27)) ^ uint32_t(int32_t(ch));
+        ch = at<int8_t>(name, 1);
+        name++;
+        if (ch == 0) break;
+    }
+    c.ecx = c.ecx & ~0xFFu;
+    c.edx = name;
+    return hash;
+}
+
+constexpr uint32_t kSpawnVarCharCount = 0x00985624;  // level.numSpawnVarChars, then the characters (0x800)
+constexpr uint32_t kSpawnVarChars = 0x00985628;
+
+// G_AddSpawnVarToken: a spawn var's text copied after the others in level.spawnVarChars (G_Error 0x00248af0 when it
+// does not fit); its copy is returned, ecx the old count and edx the new one
+uint32_t G_AddSpawnVarToken(uint32_t text) {
+    X86Context& c = *t_ctx;
+    const uint32_t length = uint32_t(std::strlen(static_cast<const char*>(kernel::HostPtr(text))));
+    if (int32_t(title_global<uint32_t>(kSpawnVarCharCount) + length + 1) > 0x800) Call(0x00248AF0, {0x00839D74});
+    const uint32_t copy = title_global<uint32_t>(kSpawnVarCharCount) + kSpawnVarChars;
+    for (uint32_t i = 0; i <= length; i++) at<uint8_t>(copy, i) = at<uint8_t>(text, i);
+    c.ecx = title_global<uint32_t>(kSpawnVarCharCount);
+    c.edx = c.ecx + length + 1;
+    title_global<uint32_t>(kSpawnVarCharCount) = c.edx;
+    return copy;
+}
+
+// Q_strncpySubLen: up to count characters of src from start copied into dest (stopping at src's end, and at max - 1
+// characters from the start of src), dest ended with 0 and the copied count written to *length; nothing at all when
+// start is not below max. Returns length (start when nothing was done); ecx as the game leaves it
+uint32_t Q_strncpySubLen(uint32_t dest, uint32_t length, uint32_t src, int32_t start, int32_t count, int32_t max) {
+    X86Context& c = *t_ctx;
+    c.edx = uint32_t(max);
+    if (start >= max) return uint32_t(start);
+    c.ecx = uint32_t(count) + uint32_t(start);
+    int32_t end = max - 1;
+    if (end >= int32_t(c.ecx)) end = int32_t(c.ecx);
+    uint32_t copied = 0;
+    for (int32_t i = start; i < end; i++) {
+        const uint8_t ch = at<uint8_t>(src, uint32_t(i));
+        c.ecx = (c.ecx & ~0xFFu) | ch;
+        if (ch == 0) break;
+        at<uint8_t>(dest, uint32_t(i - start)) = ch;
+        copied++;
+    }
+    c.edx = copied;
+    at<uint32_t>(length, 0) = copied;
+    at<uint8_t>(dest, copied) = 0;
+    return length;
+}
+
+constexpr uint32_t kVaBuffer = 0x0092F148;   // va's format buffer (0x400)
+constexpr uint32_t kVaStrings = 0x00927F60;  // the ring its results are kept in (0x400), the next place at 0x0098ad2c
+constexpr uint32_t kVaNext = 0x0098AD2C;
+
+// va: the format with the arguments (args: their address on the stack) printed (_vsnprintf 0x001efce2) into a buffer,
+// an error (Com_Error 0x002938f0) when it does not fit, then copied into the next place of a ring of 0x400 characters
+// (from its start when it would not fit before 0x3ff) and returned; ecx 0, edx the copy
+uint32_t va(uint32_t format, uint32_t args) {
+    X86Context& c = *t_ctx;
+    const int32_t length = int32_t(Call(0x001EFCE2, {kVaBuffer, 0x400, format, args}));
+    title_global<uint8_t>(kVaBuffer + 0x3FF) = 0;
+    if (length < 0 || length >= 0x400) Call(0x002938F0, {1, 0x00833830});
+    uint32_t next = title_global<uint32_t>(kVaNext);
+    if (int32_t(next + uint32_t(length)) >= 0x3FF) next = 0;
+    const uint32_t copy = kVaStrings + next;
+    for (uint32_t i = 0; i <= uint32_t(length); i++) at<uint8_t>(copy, i) = at<uint8_t>(kVaBuffer, i);
+    title_global<uint32_t>(kVaNext) = next + uint32_t(length) + 1;
+    c.ecx = 0;
+    c.edx = copy;
+    return copy;
+}
+
+// a 16-byte SSE value of the game's
+X86Xmm Xmm(uint32_t va) {
+    X86Xmm v;
+    for (uint32_t i = 0; i < 4; i++) v.u[i] = title_global<uint32_t>(va + i * 4);
+    return v;
+}
+
+// FastSinCos: the sine and cosine of an angle (radians) at once, as the game's packed SSE code computes them: the four
+// lanes {angle + c, angle, angle + c, angle} (c = 0x0083efe0, a quarter turn) reduced into one period by the rounding
+// constant 0x008febd0 and the masks and constants from 0x0082e0b0, then a polynomial of odd powers to the ninth. Lane 0
+// is the sine and lane 1 the cosine. xmm0 to xmm6 end as the game leaves them
+void FastSinCos(uint32_t sine, uint32_t cosine, float angle) {
+    X86Context& c = *t_ctx;
+    const float quarter = g(0x0083EFE0);
+    const X86Xmm mask = Xmm(0x0082E0B0), round = Xmm(0x008FEBD0);
+    const X86Xmm k1 = Xmm(0x0082E1E0), k3 = Xmm(0x0082E1F0), k4 = Xmm(0x0082E200), p1 = Xmm(0x0082E210),
+                 p3 = Xmm(0x0082E220), p5 = Xmm(0x0082E230), p7 = Xmm(0x0082E240), p9 = Xmm(0x0082E250);
+    X86Xmm x, x2, x3, x4, x5, x7, r;
+    for (int i = 0; i < 4; i++) {
+        const float a = (i & 1) ? angle + 0.0f : angle + quarter;
+        const uint32_t abs = ~mask.u[i] & std::bit_cast<uint32_t>(a);
+        float v = std::bit_cast<float>(mask.u[i] ^ abs);
+        v = v * k1.f[i];
+        float t = v - round.f[i];
+        t = t + round.f[i];
+        t = t - v;
+        t = t - k3.f[i];
+        float y = std::bit_cast<float>(~mask.u[i] & std::bit_cast<uint32_t>(t));
+        y = y - k4.f[i];
+        x.f[i] = y;
+        x2.f[i] = y * y;
+        x4.f[i] = x2.f[i] * x2.f[i];
+        x3.f[i] = y * x2.f[i];
+        x5.f[i] = y * x4.f[i];
+        float sum = x5.f[i] * x4.f[i];
+        sum = sum * p9.f[i];
+        x7.f[i] = x3.f[i] * x4.f[i];
+        x7.f[i] = x7.f[i] * p7.f[i];
+        sum = sum + x7.f[i];
+        x5.f[i] = x5.f[i] * p5.f[i];
+        sum = sum + x5.f[i];
+        x3.f[i] = x3.f[i] * p3.f[i];
+        sum = sum + x3.f[i];
+        x.f[i] = x.f[i] * p1.f[i];
+        sum = sum + x.f[i];
+        r.f[i] = sum;
+    }
+    title_global<float>(sine) = r.f[0];
+    title_global<float>(cosine) = r.f[1];
+    c.xmm[0] = X86Xmm{};
+    c.xmm[0].f[0] = r.f[1];
+    c.xmm[1] = p1;
+    c.xmm[2] = p3;
+    c.xmm[3] = p5;
+    c.xmm[4] = r;
+    c.xmm[5] = p7;
+    c.xmm[6] = x7;
+}
+
+// a scalar in an xmm register (its other lanes 0)
+X86Xmm Scalar(float f) {
+    X86Xmm v{};
+    v.f[0] = f;
+    return v;
+}
+
+// AnglesToAxis (the game's AngleVectors): forward, right and up from pitch, yaw and roll (degrees, made radians by
+// 0x0083edd8 on the x87): forward {cp*cy, cp*sy, -sp}, right and up with the sign constant 0x0083eb34. The game keeps
+// each angle in its second argument's slot (arg2 here: the address of that slot) and the sines of pitch and roll in
+// its argument slots; eax, ecx, edx and xmm0 to xmm7 end as the game leaves them (ecx is a local's address: entry
+// esp - 4)
+void AnglesToAxis(uint32_t angles, uint32_t forward, uint32_t right, uint32_t up, uint32_t arg0) {
+    X86Context& c = *t_ctx;
+    const uint32_t arg1 = arg0 + 4;
+    const uint32_t local = arg0 - 0x14;  // the game's locals: sy, cy, cp, cr at entry esp - 0x10..-4
+    const uint32_t sy = local, cy = local + 4, cp = local + 8, cr = local + 0x0C;
+    const double scale = double(g(0x0083EDD8));
+    title_global<float>(arg1) = float(X87(double(at<float>(angles, 4)) * scale));
+    FastSinCos(sy, cy, title_global<float>(arg1));
+    title_global<float>(arg1) = float(X87(double(at<float>(angles, 0)) * scale));
+    FastSinCos(arg0, cp, title_global<float>(arg1));
+    const float fsy = title_global<float>(sy), fcy = title_global<float>(cy), fcp = title_global<float>(cp);
+    at<float>(forward, 4) = fcp * fsy;
+    at<float>(forward, 0) = fcp * fcy;
+    at<float>(forward, 8) = 0.0f - title_global<float>(arg0);
+    const float roll = float(X87(double(at<float>(angles, 8)) * scale));
+    title_global<float>(arg1) = roll;
+    c.edx = Bits(roll);
+    FastSinCos(arg1, cr, roll);
+    const float sr = title_global<float>(arg1), sp = title_global<float>(arg0), fcr = title_global<float>(cr);
+    const float sign = g(0x0083EB34);
+    const float srsp = sr * sp;
+    const float srspcy = srsp * fcy;
+    const float crsy = fcr * fsy;
+    at<float>(right, 0) = crsy - srspcy;
+    const float srspsy = srsp * fsy;
+    float t = fcr * fcy;
+    t = t * sign;
+    at<float>(right, 4) = t - srspsy;
+    float rz = sr * fcp;
+    rz = rz * sign;
+    at<float>(right, 8) = rz;
+    const float crsp = fcr * sp;
+    const float crspcy = crsp * fcy;
+    const float srsy = sr * fsy;
+    const float crspsy = crsp * fsy;
+    const float srcy = sr * fcy;
+    const float u0 = crspcy + srsy;
+    const float u1 = crspsy - srcy;
+    const float u2 = fcr * fcp;
+    at<float>(up, 0) = u0;
+    at<float>(up, 4) = u1;
+    at<float>(up, 8) = u2;
+    c.eax = arg1;
+    c.ecx = cr;
+    c.xmm[0] = Scalar(u1);
+    c.xmm[1] = Scalar(srcy);
+    c.xmm[2] = Scalar(u2);
+    c.xmm[3] = Scalar(fcy);
+    c.xmm[4] = Scalar(fsy);
+    c.xmm[5] = Scalar(fcp);
+    c.xmm[6] = Scalar(u0);
+    c.xmm[7] = Scalar(srsy);
+}
+
+// G_SetModel: an entity's model by name (0x00241f40, the name in eax: from the model list 0x0095f6ac at the index,
+// else the entity's +0x220, else the level's default +0x34 of 0x0095f638) kept at +0x258. When the model's first
+// part names its type (a virtual call of the part's object) as the string at 0x0098c394 (made the first time from
+// 0x008329a0) and its info +0x1c is of kind 0xf, the entity's actor record (0x002be200, the entity in esi) gets a
+// random variant 1..count-1 (+0x4c) at +0xee. The game's frame is built where the game builds it (locals at entry
+// esp - 0x24); eax as the game leaves it
+uint32_t G_SetModel(uint32_t ent, uint32_t name, uint32_t index) {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    struct Restore {
+        X86Context& c;
+        uint32_t esp;
+        ~Restore() { c.esp = esp; }
+    } restore{c, entry};
+    c.esp = entry - 0x30;
+    const uint32_t out = c.esp + 0x0C, type = c.esp + 0x10;
+    uint32_t eax = 1;
+    if (!(title_global<uint8_t>(0x0098C3B4) & 1)) {
+        title_global<uint32_t>(0x0098C3B4) |= 1;
+        eax = CallReg(&X86Context::ecx, 0x0098C394, 0x00011060, {0x008329A0});
+    }
+    if (name == 0) return eax;
+    if (index == 0xFFFFFFFFu) {
+        index = at<uint32_t>(ent, 0x220);
+        if (index == 0xFFFFFFFFu) index = at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x34);
+    }
+    CallEax(0x00241F40, name, {title_global<uint32_t>(0x0095F6AC), out, index});
+    const uint32_t model = title_global<uint32_t>(out);
+    if (model == 0) return 0;
+    at<uint32_t>(ent, 0x258) = model;
+    const uint32_t part = at<uint32_t>(at<uint32_t>(at<uint32_t>(model, 0x20), 0x2C), 0);
+    if (part == 0) return 0;
+    const uint32_t info = at<uint32_t>(at<uint32_t>(at<uint32_t>(part, 0x0C), 4), 4);
+    const uint32_t obj = at<uint32_t>(info, 4);
+    const uint32_t got = CallReg(&X86Context::ecx, obj, at<uint32_t>(at<uint32_t>(obj, 0), 4), {type});
+    eax = CallReg(&X86Context::ecx, 0x0098C394, 0x0001B8F0, {got});
+    if (uint8_t(eax) == 0) return eax;
+    const uint32_t kind = at<uint32_t>(info, 0x1C);
+    if (at<uint32_t>(kind, 4) != 0x0F) return eax;
+    const uint32_t r = uint32_t(int32_t(Call(0x001EFCC0, {})) >> 2);
+    const uint8_t variant = uint8_t(uint8_t(r % (at<uint32_t>(kind, 0x4C) - 1)) + 1);
+    const uint32_t actor = CallReg(&X86Context::esi, ent, 0x002BE200, {});
+    at<uint8_t>(actor, 0xEE) = variant;
+    return actor;
+}
+
 }  // namespace decomp
 
 // the handle's address in eax; the entity in eax
@@ -1547,5 +1831,55 @@ DECOMP_FUNC(0024CF70) {
 // the entity on the stack
 DECOMP_FUNC(0024D4D0) {
     decomp::BodySink(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the field table in eax, the structure in ebx
+DECOMP_FUNC(0024C5A0) {
+    decomp::G_FreeFieldStrings(ctx.eax, ctx.ebx);
+    ctx.eax = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name in edx
+DECOMP_FUNC(00292FE0) {
+    ctx.eax = decomp::Com_HashKeyNoCase(ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the text in eax
+DECOMP_FUNC(00249C00) {
+    ctx.eax = decomp::G_AddSpawnVarToken(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// dest, the length's address, src, start, count and max on the stack
+DECOMP_FUNC(000443E0) {
+    using decomp::Arg;
+    ctx.eax = decomp::Q_strncpySubLen(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), int32_t(Arg(ctx, 3)), int32_t(Arg(ctx, 4)),
+                                      int32_t(Arg(ctx, 5)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the format, then its arguments, on the stack
+DECOMP_FUNC(002A93D0) {
+    ctx.eax = decomp::va(decomp::Arg(ctx, 0), ctx.esp + 8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the sine's address in eax, the cosine's in ecx, the angle on the stack
+DECOMP_FUNC(000110F0) {
+    decomp::FastSinCos(ctx.eax, ctx.ecx, decomp::ArgF(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the angles and forward on the stack, right in edi, up in esi
+DECOMP_FUNC(002A2AF0) {
+    decomp::AnglesToAxis(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.edi, ctx.esi, ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+// the index in eax (-1 for the entity's own), the name in ecx, the entity in edx
+DECOMP_FUNC(002D7C60) {
+    ctx.eax = decomp::G_SetModel(ctx.edx, ctx.ecx, ctx.eax);
     decomp::ReturnCdecl(ctx);
 }

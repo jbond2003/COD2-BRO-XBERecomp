@@ -816,6 +816,265 @@ uint32_t G_DObjGetWorldTagMatrix(uint32_t ent, uint32_t bone, uint32_t out) {
     return eax;
 }
 
+// a call into recompiled code with registers set for it, leaving eax, ecx and edx as the callee leaves them (the
+// caller's ebx, esi, edi and ebp kept)
+uint32_t CallScratch(uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);  // calls return through the host stack
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+    return c.eax;
+}
+
+// the first set entry of a model part's level-of-detail list (+0x24): its index
+uint32_t FirstLod(uint32_t part) {
+    uint32_t k = 0;
+    while (at<uint32_t>(part, 0x24 + k * 4) == 0) k++;
+    return k;
+}
+
+// DObj_FindBoneIndex2: a bone's index in a model by name: each of the model's parts (their count a byte at +0x2e,
+// pointers from +0x38) looked up by name (0x00029170: the part's bone names in esi, the name in ebx) in its first
+// level of detail; the index in that part plus the bones of the parts before it, or -1. The game keeps the part
+// pointer's place in the name's argument slot (name_slot); ecx and edx as the game leaves them
+int32_t DObj_FindBoneIndex2(uint32_t model, uint32_t name, uint32_t name_slot) {
+    X86Context& c = *t_ctx;
+    c.edx = (c.edx & ~0xFFu) | at<uint8_t>(model, 0x2E);
+    c.ecx = 0;
+    if (at<uint8_t>(model, 0x2E) == 0) return -1;
+    uint32_t total = 0;
+    uint32_t slot = model + 0x38;
+    title_global<uint32_t>(name_slot) = slot;
+    for (int32_t i = 0;;) {
+        const uint32_t part = at<uint32_t>(slot, 0);
+        uint32_t k = FirstLod(part);
+        c.ecx = at<uint32_t>(part, 0x24 + k * 4);
+        if (k != 0) c.edx = c.ecx;
+        const int32_t index = int32_t(CallScratch(0x00029170, {{&X86Context::ecx, c.ecx}, {&X86Context::esi, at<uint32_t>(c.ecx, 8)},
+                                                               {&X86Context::ebx, name}, {&X86Context::edi, part + 0x24},
+                                                               {&X86Context::ebp, part}, {&X86Context::eax, k}},
+                                                  {}));
+        if (index >= 0) {
+            c.ecx = total;
+            return int32_t(uint32_t(index) + total);
+        }
+        k = FirstLod(part);
+        uint32_t bones = 0;
+        if (at<uint32_t>(at<uint32_t>(part, 0x24 + k * 4), 8) != 0)
+            bones = at<uint32_t>(at<uint32_t>(at<uint32_t>(part, 0x24 + FirstLod(part) * 4), 8), 0x10);
+        total += bones;
+        slot += 4;
+        title_global<uint32_t>(name_slot) = slot;
+        i++;
+        c.ecx = model;
+        c.edx = at<uint8_t>(model, 0x2E);
+        if (i >= int32_t(c.edx)) return -1;
+    }
+}
+
+// Vehicle_InitWheelTags: the vehicle's eight wheel bones (+0..+0x1c) found by the names at 0x008db414 in its model
+// (the entity +0x440, its model +0x22c); for each found one the model's matrix of that wheel's number (0x00237cd0,
+// 12 words then 4 more) kept as a 4x4 at +0x220 + wheel * 0x40, the game's copy shifting its rows by one word
+void Vehicle_InitWheelTags(uint32_t veh) {
+    for (uint32_t i = 0; i < 8; i++) {
+        const uint32_t model = at<uint32_t>(at<uint32_t>(veh, 0x440), 0x22C);
+        at<uint32_t>(veh, i * 4) = Call(0x0023A340, {model, title_global<uint32_t>(0x008DB414 + i * 4)});
+    }
+    for (uint32_t i = 0; i < 8; i++) {
+        if (int32_t(at<uint32_t>(veh, i * 4)) < 0) continue;
+        const uint32_t m = Call(0x00237CD0, {at<uint32_t>(at<uint32_t>(veh, 0x440), 0x22C), i});
+        uint32_t w[9];
+        for (uint32_t k = 0; k < 9; k++) w[k] = at<uint32_t>(m, k * 4);
+        const uint32_t out = veh + 0x220 + i * 0x40;
+        const uint32_t rows[12] = {w[0], w[1], w[2], w[3], w[3], w[4], w[5], w[6], w[6], w[7], w[8], w[0]};
+        for (uint32_t k = 0; k < 12; k++) at<uint32_t>(out, k * 4) = rows[k];
+        for (uint32_t k = 0; k < 4; k++) {
+            t_ctx->xmm[0].u[k] = at<uint32_t>(m, 0x24 + k * 4);  // xmm0 as the game's copy leaves it
+            at<uint32_t>(out, 0x30 + k * 4) = t_ctx->xmm[0].u[k];
+        }
+    }
+}
+
+// Turret_UpdateTargetAngles: a turret's angles (+0x90 pitch and yaw, +0x98 the pitch offset first added in) turned
+// toward the target angles at most by its speeds a frame (the frame time 0x008ddaa0): with usespeed the weapon def's
+// pitch and yaw speeds (+0x828, +0x82c; the pitch speed scaled by 0x0083ec9c past the pitch 0x0083eed0, else both by
+// 0x0083eb24 unless the turret's owner +0xc has a record +0x244 without +0x30), else 0x0083ef08 for both; a turret with
+// both flags 0x300 in +2 turns its pitch at least at 0x0083ebcc. The pitch offset is then taken back out of the turned
+// pitch, within the pitch speed. When nothing was held back by a speed the turret is notified (0x0097a834) and 1
+// returned, else 0. The game keeps the last difference in the entity's argument slot (ent_slot)
+uint32_t Turret_UpdateTargetAngles(uint32_t ent, uint32_t target, bool usespeed, uint32_t ent_slot) {
+    X86Context& c = *t_ctx;
+    if (ent == 0 || at<uint32_t>(ent, 0x24C) == 0) return 0;
+    const uint32_t turret = at<uint32_t>(ent, 0x24C);
+    const uint32_t angles = ent + 0x90;
+    const float pitch0 = at<float>(ent, 0x90);
+    float x = pitch0 + at<float>(ent, 0x98);
+    at<float>(angles, 0) = x;
+    uint32_t done = 1;
+    float speed[2];
+    if (usespeed) {
+        const uint32_t def = at<uint32_t>(title_global<uint32_t>(0x0095F4D8), uint32_t(at<uint8_t>(ent, 3)) * 4);
+        x = at<float>(def, 0x828);
+        speed[0] = x;
+        speed[1] = at<float>(def, 0x82C);
+        const float pitch = std::fabs(at<float>(angles, 0));
+        if (pitch > g(0x0083EED0)) {
+            x = x * g(0x0083EC9C);
+            speed[0] = x;
+        } else {
+            const uint32_t owner = at<uint32_t>(turret, 0x0C);
+            const uint32_t rec = owner ? at<uint32_t>(owner, 0x244) : 0;
+            if (owner == 0 || (rec != 0 && at<uint32_t>(rec, 0x30) != 0)) {
+                const float k = g(0x0083EB24);
+                speed[1] = speed[1] * k;
+                x = x * k;
+                speed[0] = x;
+            }
+        }
+    } else {
+        x = g(0x0083EF08);
+        speed[1] = x;
+        speed[0] = x;
+    }
+    const uint16_t flags = at<uint16_t>(turret, 2);
+    if ((flags & 0x200) && (flags & 0x100) && g(0x0083EBCC) > x) speed[0] = g(0x0083EBCC);
+    for (uint32_t i = 0; i < 2; i++) {
+        const float step = speed[i] * g(0x008DDAA0);
+        speed[i] = step;
+        float d = AngleWrap360(at<float>(target, i * 4), at<float>(angles, i * 4));
+        if (d > step) {
+            d = step;
+            done = 0;
+        } else if (0.0f - step > d) {
+            d = 0.0f - step;
+            done = 0;
+        }
+        at<float>(angles, i * 4) = d + at<float>(angles, i * 4);
+    }
+    const float pitch = at<float>(angles, 0);
+    at<float>(ent, 0x98) = pitch;
+    float d = float(CrtFmod(X87(double(pitch) - double(pitch0)), title_global<double>(0x0083ED40)));
+    title_global<float>(ent_slot) = d;
+    if (d > g(0x0083EB60)) d = d - g(0x0083EBCC);
+    if (g(0x0083EBD0) > d) d = d + g(0x0083EBCC);
+    uint32_t result = done;
+    if (d > speed[0]) {
+        result = 0;
+        d = speed[0];
+    } else if (0.0f - speed[0] > d) {
+        result = 0;
+        d = 0.0f - speed[0];
+    }
+    const float turned = d + pitch0;
+    at<float>(angles, 0) = turned;
+    const float offset = at<float>(ent, 0x98) - turned;
+    at<float>(ent, 0x98) = offset;
+    SetXmmScalar(0, Bits(turned));
+    SetXmmScalar(1, Bits(offset));
+    SetXmmScalar(2, Bits(speed[0]));
+    if (result) CallReg(&X86Context::esi, ent, 0x002B75C0, {title_global<uint32_t>(0x0097A834)});
+    return result;
+}
+
+// Com_HashKeyNoCase as the game inlines it: a name's lower-case hash (each character xored into the hash rotated left
+// by 5)
+uint32_t HashNoCase(uint32_t name) {
+    uint32_t hash = 0;
+    for (int8_t ch = at<int8_t>(name, 0); ch != 0; ch = at<int8_t>(++name, 0)) {
+        if (ch >= 0x41 && ch <= 0x5A) ch = int8_t(ch + 0x20);
+        hash = ((hash << 5) | (hash >> 27)) ^ uint32_t(int32_t(ch));
+    }
+    return hash;
+}
+
+constexpr uint32_t kTagOriginHash = 0x0098B83C;  // the hash of the name at 0x00832b04, made once (bit 1 of 0x0098b840)
+constexpr uint32_t kTagOriginMade = 0x0098B840;
+
+// a bone of a model by its name's hash (0x0023a440, the model in eax), -1 when there is no model or name, and 0 for a
+// name not found that is the hash of 0x00832b04 (made the first time, Com_HashKeyNoCase 0x00292fe0)
+int32_t BoneByHash(uint32_t model, uint32_t name) {
+    if (model == 0) return -1;
+    const int32_t index = name ? int32_t(CallEax(0x0023A440, model, {name})) : -1;
+    if (!(title_global<uint32_t>(kTagOriginMade) & 1)) {
+        title_global<uint32_t>(kTagOriginMade) |= 1;
+        title_global<uint32_t>(kTagOriginHash) = HashNoCase(0x00832B04);
+    }
+    if (index < 0 && name == title_global<uint32_t>(kTagOriginHash)) return 0;
+    return index;
+}
+
+// Vehicle_CacheTags: the bones of a vehicle's model (+0x22c) kept in its vehicle record (+0x248): seven by fixed
+// names (+0x2b0..+0x2c8, their hashes made the first time and kept at 0x0098bc28 down to 0x0098bc10 with bits of
+// 0x0098bc2c; 0x0023aea0 finds each), then four by the names at 0x009886e8 (+0x2cc) and six by those at 0x009886f8
+// (+0x2dc); -1 for each when there is no model. Returns the last one
+uint32_t Vehicle_CacheTags(uint32_t ent) {
+    const uint32_t rec = at<uint32_t>(ent, 0x248);
+    static constexpr uint32_t kNames[7] = {0x00838A54, 0x00839FE0, 0x00839FD4, 0x0083A0E0, 0x00838A48, 0x00838A28, 0x0083872C};
+    uint32_t made = title_global<uint32_t>(0x0098BC2C);
+    for (uint32_t i = 0; i < 7; i++) {
+        const uint32_t hash = 0x0098BC28 - i * 4;
+        if (!(made & (1u << i))) {
+            made |= 1u << i;
+            title_global<uint32_t>(0x0098BC2C) = made;
+            title_global<uint32_t>(hash) = CallReg(&X86Context::edx, kNames[i], 0x00292FE0, {});
+        }
+        const uint32_t model = at<uint32_t>(ent, 0x22C);
+        at<uint32_t>(rec, 0x2B0 + i * 4) = model ? CallRegs(0x0023AEA0, {{&X86Context::eax, model}, {&X86Context::esi, title_global<uint32_t>(hash)}}, {})
+                                                 : 0xFFFFFFFFu;
+    }
+    uint32_t last = 0;
+    for (uint32_t i = 0; i < 10; i++) {
+        last = uint32_t(BoneByHash(at<uint32_t>(ent, 0x22C), title_global<uint32_t>(0x009886E8 + i * 4)));
+        at<uint32_t>(rec, 0x2CC + i * 4) = last;
+    }
+    return last;
+}
+
+// BG_InitDefaultWeapon: weapon def 0 made (BG_AllocWeaponDef 0x002b5df0, index 0 in ebx, the fields at 0x008d2440)
+// with the name 0x00832430 and its hash (made the first time: 0x0098bc4c, bit 1 of 0x0098bc50), the weapon count
+// (0x0095f4d4) cleared, then the name at 0x00835620 passed to 0x00024820 with the callback 0x002bc7d0, as the game
+// calls it: in the game's own frame, a local word made from ecx with its low byte cleared, passed both by address and
+// by value, and the text as {text, length, callback} on the stack
+uint32_t BG_InitDefaultWeapon() {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    struct Restore {
+        X86Context& c;
+        uint32_t esp;
+        ~Restore() { c.esp = esp; }
+    } restore{c, entry};
+    const uint32_t local = entry - 4;
+    title_global<uint32_t>(local) = c.ecx;
+    c.esp = entry - 0x10;
+    const uint32_t def = CallReg(&X86Context::ebx, 0, 0x002B5DF0, {0x008D2440, 0x10A});
+    at<uint32_t>(def, 8) = 0x00832430;
+    if (!(title_global<uint8_t>(0x0098BC50) & 1)) {
+        title_global<uint32_t>(0x0098BC50) |= 1;
+        title_global<uint32_t>(0x0098BC4C) = CallReg(&X86Context::edx, 0x00832430, 0x00292FE0, {});
+    }
+    at<uint32_t>(def, 4) = title_global<uint32_t>(0x0098BC4C);
+    title_global<uint32_t>(0x0095F4D4) = 0;
+    title_global<uint8_t>(local) = 0;
+    constexpr uint32_t kText = 0x00835620;
+    const uint32_t length = uint32_t(std::strlen(static_cast<const char*>(kernel::HostPtr(kText))));
+    const uint32_t level = title_global<uint32_t>(0x0095F638);
+    return CallRegs(0x00024820,
+                    {{&X86Context::eax, title_global<uint32_t>(0x0095F5D4)}, {&X86Context::ecx, level},
+                     {&X86Context::edx, at<uint32_t>(level, 0x34)}, {&X86Context::ebx, 0}, {&X86Context::esi, 0x002BC7D0},
+                     {&X86Context::edi, kText + 1}},
+                    {title_global<uint32_t>(0x0095F5D4), local, kText, length, 0x002BC7D0, title_global<uint32_t>(local)});
+}
+
 }  // namespace decomp
 
 // the answer in eax
@@ -996,5 +1255,32 @@ DECOMP_FUNC(0025B780) {
 DECOMP_FUNC(002E3780) {
     using decomp::Arg;
     ctx.eax = decomp::G_DObjGetWorldTagMatrix(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the model and the name on the stack (ret 8)
+DECOMP_FUNC(0023A340) {
+    ctx.eax = uint32_t(decomp::DObj_FindBoneIndex2(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 8));
+    ctx.esp += 12;
+}
+
+// the vehicle on the stack (ret 4)
+DECOMP_FUNC(00226720) {
+    decomp::Vehicle_InitWheelTags(decomp::Arg(ctx, 0));
+    ctx.eax = 8;
+    ctx.esp += 8;
+}
+// the entity and the target angles on the stack, usespeed in edx
+DECOMP_FUNC(0024E300) {
+    ctx.eax = decomp::Turret_UpdateTargetAngles(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.edx != 0, ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+// the entity on the stack
+DECOMP_FUNC(0024DC70) {
+    ctx.eax = decomp::Vehicle_CacheTags(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(002C2AA0) {
+    ctx.eax = decomp::BG_InitDefaultWeapon();
     decomp::ReturnCdecl(ctx);
 }
