@@ -3074,6 +3074,130 @@ uint32_t CM_RayHitCandidates(uint32_t tw, uint32_t triangles, uint32_t brushes, 
     return (uint32_t(nt) & ~0xFFu) | hit;
 }
 
+// CM_CapsuleTraceCandidates: a capsule trace (work edi) over gathered candidates: the brushes (a1 +0x800, count
+// +0x804) through 0x002cb890, a fraction of 0x0083eafc ending it at once and a nearer one taking the brush's flags
+// and contents; then the mesh triangles (a0 +0x1000, count +0x1004) for the capsule's lower sphere (start and end
+// lowered by the height less the radius, the radius widened by 0x0083eb4c): a triangle with either end within its
+// plane's reach goes to 0x002dae30 (corners, plane and the segment in the game's frame); a start inside makes the
+// fraction 0 (all of it starts solid), else the hit distance over the length (rsqrtss and one Newton step) less
+// 0x0083effc becomes the fraction when nearer, with the triangle's plane and the mesh's flags and contents. al 1
+// on a hit; the rest of eax the game's
+uint32_t CM_CapsuleTraceCandidates(uint32_t tw, uint32_t triangles, uint32_t brushes) {
+    KeepEsp keep;
+    const uint32_t S = ((t_ctx->esp - 4) & ~15u) - 0x140;
+    t_ctx->esp = S;
+    auto f = [&](uint32_t off) -> float& { return at<float>(S, off); };
+    auto w = [&](uint32_t off) -> uint32_t& { return at<uint32_t>(S, off); };
+    const int32_t nb = at<int32_t>(brushes, 0x804);
+    for (int32_t i = 0; i < nb; i++) {
+        const uint32_t brush = at<uint32_t>(at<uint32_t>(brushes, 0x800), uint32_t(i) * 4);
+        const float old = at<float>(tw, 0x120);
+        CallRegs(kTraceCapsuleThroughBrush, {{&X86Context::ecx, tw}, {&X86Context::eax, uint32_t(nb)}}, {brush});
+        const float now = at<float>(tw, 0x120);
+        if (now == g(0x0083EAFC)) {
+            at<uint32_t>(tw, 0x124) = at<uint32_t>(brush, 4);
+            at<uint32_t>(tw, 0x128) = at<uint32_t>(brush, 8);
+            return (at<uint32_t>(brush, 8) & ~0xFFu) | 1;
+        }
+        if (old > now) {
+            at<uint32_t>(tw, 0x124) = at<uint32_t>(brush, 4);
+            at<uint32_t>(tw, 0x128) = at<uint32_t>(brush, 8);
+        }
+    }
+    const float r = at<float>(tw, 0x164);
+    const float hr = at<float>(tw, 0x168) - r;
+    float st[4], en[4], d[4];
+    st[0] = at<float>(tw, 0), st[1] = at<float>(tw, 4), st[2] = at<float>(tw, 8) - hr, st[3] = st[0];
+    en[0] = at<float>(tw, 0x10), en[1] = at<float>(tw, 0x14), en[2] = at<float>(tw, 0x18) - hr, en[3] = en[0];
+    float sq[3];
+    for (uint32_t k = 0; k < 4; k++) d[k] = en[k] - st[k];
+    for (uint32_t k = 0; k < 3; k++) sq[k] = d[k] * d[k];
+    const float sxy = sq[0] + sq[1];
+    const float len2 = sxy + sq[2];
+    const float len = float(X87(std::sqrt(double(len2))));
+    const float reach = r + g(0x0083EB4C);
+    for (uint32_t k = 0; k < 4; k++) {
+        f(0xD0 + k * 4) = st[k];
+        f(0x60 + k * 4) = en[k];
+        f(0xE0 + k * 4) = reach;
+        f(0x110 + k * 4) = len;
+        f(0xF0 + k * 4) = d[k] / len;
+    }
+    const int32_t nt = at<int32_t>(triangles, 0x1004);
+    uint8_t hit = 0;
+    auto dot3 = [](const float* a, const float* b) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = a[k] * b[k];
+        const float xy = m[0] + m[1];
+        return xy + m[2];
+    };
+    for (int32_t i = 0; i < nt; i++) {
+        const uint32_t entry = at<uint32_t>(triangles, 0x1000) + uint32_t(i) * 8;
+        const uint32_t mesh = at<uint32_t>(entry, 0), tri = at<uint32_t>(entry, 4);
+        const uint32_t plane = at<uint32_t>(mesh, 0x44) + (tri << 4);
+        float P[4];
+        for (uint32_t k = 0; k < 4; k++) P[k] = at<float>(plane, k * 4), w(0x50 + k * 4) = at<uint32_t>(plane, k * 4);
+        const float de = dot3(P, en);
+        const float ds = dot3(P, st);
+        const float wr = P[3] - reach;
+        const float as = ds + wr;
+        const float ae = de + wr;
+        if (g(0x0082E680) < as && g(0x0082E684) < ae) continue;
+        const uint32_t idx = at<uint32_t>(at<uint32_t>(mesh, 0x3C), tri * 4);
+        const uint32_t corners = at<uint32_t>(mesh, 0x34);
+        for (uint32_t k = 0; k < 4; k++) {
+            w(0x80 + k * 4) = at<uint32_t>(corners + (idx & 0x3F) * 16, k * 4);
+            w(0xA0 + k * 4) = at<uint32_t>(corners + ((idx >> 6) & 0x3F) * 16, k * 4);
+            w(0x70 + k * 4) = at<uint32_t>(corners + ((idx >> 12) & 0x3F) * 16, k * 4);
+            f(0x40 + k * 4) = en[k];
+        }
+        const uint32_t got = CallRegs(0x002DAE30, {{&X86Context::ecx, S + 0x80}, {&X86Context::edx, S + 0xD0},
+                                                   {&X86Context::eax, std::bit_cast<uint32_t>(reach)},
+                                                   {&X86Context::ebx, at<uint32_t>(plane, 0)}},
+                                      {S + 0x40, S + 0xF0, std::bit_cast<uint32_t>(reach), S + 0xA0, S + 0x70, S + 0x50,
+                                       S + 0x17});
+        if (!(got & 0xFF)) continue;
+        auto take = [&](float fraction) {
+            for (uint32_t k = 0; k < 4; k++) at<uint32_t>(tw, 0x110 + k * 4) = w(0x50 + k * 4);
+            at<float>(tw, 0x120) = fraction;
+        };
+        if (at<uint8_t>(S, 0x17)) {
+            take(0.0f);
+            at<uint8_t>(tw, 0x13D) = 1;
+            at<uint32_t>(tw, 0x124) = at<uint32_t>(mesh, 4);
+            at<uint32_t>(tw, 0x128) = at<uint32_t>(mesh, 8);
+            return (std::bit_cast<uint32_t>(P[2]) & ~0xFFu) | 1;
+        }
+        float q[3];
+        for (uint32_t k = 0; k < 3; k++) q[k] = f(0x40 + k * 4) - st[k];
+        const float h2 = dot3(q, q);
+        float dist = h2;
+        if (!(h2 == g(0x0082E680) || h2 != h2)) {
+            const float rs = 1.0f / std::sqrt(h2);
+            const float m = h2 * rs;
+            const float n = m * rs;
+            float c = g(0x0082E660) - n;
+            c = c * m;
+            dist = c * g(0x0082E670);
+        }
+        const float frac = dist / len;
+        const float eps = g(0x0083EFFC);
+        if (eps >= frac) {
+            take(0.0f);
+            at<uint8_t>(tw, 0x13D) = 1;
+            at<uint32_t>(tw, 0x124) = at<uint32_t>(mesh, 4);
+            at<uint32_t>(tw, 0x128) = at<uint32_t>(mesh, 8);
+            return ((tw + 0x110) & ~0xFFu) | 1;
+        }
+        if (frac > at<float>(tw, 0x120)) continue;
+        take(frac - eps);
+        at<uint32_t>(tw, 0x124) = at<uint32_t>(mesh, 4);
+        at<uint32_t>(tw, 0x128) = at<uint32_t>(mesh, 8);
+        hit = 1;
+    }
+    return nt > 0 ? ((uint32_t(nt) & ~0xFFu) | hit) : 0u;
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -3507,6 +3631,12 @@ DECOMP_FUNC(002D3360) {
     ctx.eax = decomp::CM_RayHitCandidates(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                                           decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5),
                                           decomp::Arg(ctx, 6));
+    decomp::ReturnCdecl(ctx);
+}
+
+// edi trace work; the triangles and brushes on the stack; the answer in al
+DECOMP_FUNC(002E1150) {
+    ctx.eax = decomp::CM_CapsuleTraceCandidates(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
 
