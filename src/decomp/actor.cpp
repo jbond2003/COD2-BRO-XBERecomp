@@ -45,21 +45,30 @@ uint32_t SentientRecord(uint32_t actor, uint32_t sentient) {
 }
 
 // the state stack's transition queue (+0xa0 count, {kind, state} pairs from +0x38), merged
-void QueueTransition(uint32_t actor, uint32_t kind, uint32_t state) {
+uint32_t QueueTransition(uint32_t actor, uint32_t kind, uint32_t state) {
     at<uint32_t>(actor, at<uint32_t>(actor, 0xA0) * 8 + 0x38) = kind;
     at<uint32_t>(actor, at<uint32_t>(actor, 0xA0) * 8 + 0x3C) = state;
     at<uint32_t>(actor, 0xA0) += 1;
-    CallReg(&X86Context::eax, actor, kMergeTransitions, {});
+    return CallReg(&X86Context::eax, actor, kMergeTransitions, {});
 }
 
 // the path trimmed against the actor's entity origin and emptied (+0x380 and +0x382 words of the path at +0x3c0),
-// +0x7c4 cleared
-void ClearPath(uint32_t actor) {
-    CallRegs(kPathTrim, {{&X86Context::ebx, at<uint32_t>(actor, 0) + 0x140}, {&X86Context::esi, actor + 0x3C0},
+// +0x7c4 cleared; what the trim left in eax
+uint32_t ClearPath(uint32_t actor) {
+    const uint32_t eax = CallRegs(kPathTrim, {{&X86Context::ebx, at<uint32_t>(actor, 0) + 0x140}, {&X86Context::esi, actor + 0x3C0},
                          {&X86Context::edi, actor}}, {});
     at<uint16_t>(actor, 0x740) = 0;
     at<uint16_t>(actor, 0x742) = 0;
     at<uint32_t>(actor, 0x7C4) = 0;
+    return eax;
+}
+
+// the entity of a handle (index in the low 12 bits, the slot's use count above), 0 when stale
+uint32_t HandleEnt(uint32_t handle) {
+    const uint32_t index = handle & 0xFFF;
+    if (int32_t(index) >= 0x540) return 0;
+    if ((handle >> 12) != title_global<uint32_t>(0x0097A96C + index * 8)) return 0;
+    return title_global<uint32_t>(0x0097A968 + index * 8);
 }
 
 // Sentient_SetClaimedNode(sentient, a word whose low half is the null node handle) from the game's pushed slot
@@ -473,6 +482,593 @@ double Actor_NodeDistanceSquared(uint32_t entity, uint32_t node) {
     return X87(sum + x);
 }
 
+// the 20 move history floats (+0x1398) and their count (+0x1394) cleared; xmm0 zeroed
+void Actor_ClearMoveHistory(uint32_t actor) {
+    for (uint32_t i = 0; i < 0x50; i += 4) at<float>(actor, 0x1398 + i) = 0.0f;
+    at<uint32_t>(actor, 0x1394) = 0;
+    X86Xmm& x = t_ctx->xmm[0];
+    x.u[0] = 0, x.u[1] = 0, x.u[2] = 0, x.u[3] = 0;
+}
+
+// the suppression slots (+0x12a8, 0x18 bytes) of the sentient cleared (their +0, +4 and +0x14)
+void Actor_ClearSentientSlots(uint32_t actor, uint32_t sentient) {
+    for (uint32_t slot = actor + 0x12A8; slot < actor + 0x1308; slot += 0x18) {
+        if (at<uint32_t>(slot, 4) != sentient) continue;
+        at<uint32_t>(slot, 0) = 0;
+        at<uint32_t>(slot, 4) = 0;
+        at<uint32_t>(slot, 0x14) = 0;
+    }
+}
+
+// the actor's turret (+0x136c) is in use by the actor's entity (the turret's owner handle +0x1a0); edx the owner
+bool Actor_IsUsingTurret(uint32_t actor) {
+    const uint32_t turret = at<uint32_t>(actor, 0x136C);
+    if (turret == 0) return false;
+    const uint32_t owner = HandleEnt(at<uint32_t>(turret, 0x1A0));
+    t_ctx->edx = owner;
+    return owner == at<uint32_t>(actor, 0);
+}
+
+// the pain state's Start: +0xc0 = level time, the path cleared, the pain script (0x00987b78, mode 4), +0x26c = 1; 0
+uint32_t Actor_Pain_Start(uint32_t actor) {
+    at<uint32_t>(actor, 0xC0) = title_global<uint32_t>(kLevelTime);
+    ClearPath(actor);
+    at<uint32_t>(actor, 0x254) = 0x00987B78;
+    at<uint32_t>(actor, 0x27C) = 4;
+    at<uint8_t>(actor, 0x285) = 0;
+    at<uint8_t>(actor, 0x26C) = 1;
+    return 0;
+}
+
+// the noncombat state's Start: the path cleared, +0x28 = 500, +0x2c = level time + 1, +0x34 = level time + 2000
+// (first stored as + 501); 0
+uint32_t Actor_Noncombat_Start(uint32_t actor) {
+    ClearPath(actor);
+    at<uint32_t>(actor, 0x28) = 0x1F4;
+    at<uint32_t>(actor, 0x2C) = title_global<uint32_t>(kLevelTime) + 1;
+    at<uint32_t>(actor, 0x34) = title_global<uint32_t>(kLevelTime) + 0x1F5;
+    at<uint32_t>(actor, 0x34) = title_global<uint32_t>(kLevelTime) + 0x7D0;
+    return 0;
+}
+
+// the anim script to reacquire with: an axis actor's saved script (+0x270, mode +0x274, 1 made 2), else
+// 0x00987b88 (mode 2); +0x285 cleared
+void Actor_AnimReacquire(uint32_t actor) {
+    const uint32_t team = at<uint32_t>(at<uint32_t>(at<uint32_t>(actor, 0), 0x244), 4);
+    if (team == 2 && at<uint32_t>(actor, 0x270) != 0) {
+        at<uint32_t>(actor, 0x254) = at<uint32_t>(actor, 0x270);
+        const uint32_t mode = at<uint32_t>(actor, 0x274);
+        at<uint32_t>(actor, 0x27C) = mode == 1 ? 2 : mode;
+    } else {
+        at<uint32_t>(actor, 0x254) = 0x00987B88;
+        at<uint32_t>(actor, 0x27C) = 2;
+    }
+    at<uint8_t>(actor, 0x285) = 0;
+}
+
+// every actor slot cleared, 0x0095ee0c = 0x00987a94 (returned), 0x0095f44c = -1
+uint32_t Actor_ClearAll() {
+    for (uint32_t slot = kActors; slot < kActors + 0x80; slot += 4) title_global<uint32_t>(slot) = 0;
+    const uint32_t value = title_global<uint32_t>(0x00987A94);
+    title_global<uint32_t>(0x0095EE0C) = value;
+    title_global<uint32_t>(0x0095F44C) = 0xFFFFFFFFu;
+    return value;
+}
+
+// the first used sentient (+0x5c not negative) from index first whose team (+4) is in the mask; 0
+uint32_t Sentient_FromIndexOfTeams(int32_t first, uint32_t mask) {
+    const uint32_t base = title_global<uint32_t>(kSentients);
+    for (int32_t i = first; i < 0x21; i++) {
+        const uint32_t sentient = base + uint32_t(i) * 0x60;
+        if (at<int32_t>(sentient, 0x5C) < 0) continue;
+        if (mask & (1u << (at<uint32_t>(sentient, 4) & 31))) return sentient;
+    }
+    return 0;
+}
+
+uint32_t Sentient_FirstOfTeams(uint32_t mask) { return Sentient_FromIndexOfTeams(0, mask); }
+
+uint32_t Sentient_NextOfTeams(uint32_t previous, uint32_t mask) {
+    const int32_t index = int32_t(previous - title_global<uint32_t>(kSentients)) / 0x60;
+    return Sentient_FromIndexOfTeams(index + 1, mask);
+}
+
+// adds the entity to the move's touch list (0x0095f450: count +0x88, at most 32, entries +0x8c) once; eax the move
+// (as it came for no entity)
+uint32_t ActorMove_AddTouchEnt(uint32_t ent, uint32_t eax) {
+    if (ent == 0) return eax;
+    const uint32_t move = title_global<uint32_t>(0x0095F450);
+    const int32_t count = at<int32_t>(move, 0x88);
+    if (count == 0x20) return move;
+    for (int32_t i = 0; i < count; i++) {
+        if (at<uint32_t>(move, 0x8C + uint32_t(i) * 4) == ent) return move;
+    }
+    at<uint32_t>(move, 0x8C + uint32_t(count) * 4) = ent;
+    at<uint32_t>(move, 0x88) += 1;
+    return move;
+}
+
+// the bad place (32 of 0x28 bytes from 0x0098a574) with the name (a string compare), -1 for none
+uint32_t BadPlace_FindByName(uint32_t name) {
+    for (uint32_t i = 0; i < 0x20; i++) {
+        if (Call(0x0011D820, {0x0098A574 + i * 0x28, name}) & 0xFF) return i;
+    }
+    return 0xFFFFFFFFu;
+}
+
+// the handle (a word at ptr) names a path node
+bool PathNode_HandleIsValid(uint32_t handle) {
+    return PathNode_FromHandleInTable(handle, title_global<uint32_t>(kPathNodeBlocks)) != 0;
+}
+
+// the state may be pushed: none of the five states its row of 0x00830e40 lists (from state 8) is on the stack
+// above the bottom slot
+bool Actor_IsStatePushAllowed(uint32_t actor, uint32_t state) {
+    const int32_t top = at<int32_t>(actor, 0xBC);
+    const uint32_t table = (state * 5 - 0x28) * 4 + 0x00830E40;
+    for (int32_t i = 1; i <= top; i++) {
+        const uint32_t on = at<uint32_t>(actor, 0xA4 + uint32_t(i) * 4);
+        for (uint32_t k = 0; k < 5; k++) {
+            if (on == title_global<uint32_t>(table + k * 4)) return false;
+        }
+    }
+    return true;
+}
+
+// pushes the state when allowed (0x00200150 first, then a push transition, 2); whether it did
+bool Actor_PushState(uint32_t actor, uint32_t state) {
+    if (!Actor_IsStatePushAllowed(actor, state)) return false;
+    CallRegs(0x00200150, {{&X86Context::ecx, state}, {&X86Context::eax, actor}}, {});
+    QueueTransition(actor, 2, state);
+    at<uint32_t>(actor, 0xBC) += 1;
+    at<uint32_t>(actor, 0xA4 + at<uint32_t>(actor, 0xBC) * 4) = state;
+    return true;
+}
+
+// runs every state slot's Finish (0x00830c2c) from the top down to slot 1, then empties the stack and the queue and
+// sets the state; what the merge left in eax
+uint32_t Actor_ForceState(uint32_t actor, uint32_t state) {
+    while (at<int32_t>(actor, 0x20) > 0) {
+        const uint32_t row = at<uint32_t>(actor, at<uint32_t>(actor, 0x20) * 4 + 8) * 9;
+        CallRegs(title_global<uint32_t>(0x00830C2C + row * 4),
+                 {{&X86Context::eax, row}, {&X86Context::ecx, actor}, {&X86Context::edx, state}}, {});
+        at<uint32_t>(actor, 0x20) -= 1;
+    }
+    at<uint32_t>(actor, 0xA0) = 0;
+    at<uint32_t>(actor, 0xBC) = 0;
+    const uint32_t eax = QueueTransition(actor, 1, state);
+    at<uint32_t>(actor, 0xA4 + at<uint32_t>(actor, 0xBC) * 4) = state;
+    return eax;
+}
+
+// the suppression slot of the sentient, else the one with the earliest time (+0)
+uint32_t Actor_FindSentientSlot(uint32_t actor, uint32_t sentient) {
+    uint32_t best = 0, best_off = 0;
+    for (uint32_t i = 0; i < 4; i++) {
+        const uint32_t slot = actor + 0x12A8 + i * 0x18;
+        if (at<uint32_t>(slot, 4) == sentient) return i;
+        if (at<int32_t>(slot, 0) < at<int32_t>(actor, 0x12A8 + best_off)) best = i, best_off = i * 0x18;
+    }
+    return best;
+}
+
+// runs the actor's (by entity handle) current state's slot 5 callback (0x00830c3c) with 0x0095f704 set to its
+// entity; eax as the game leaves it
+uint32_t Actor_CallStateSlot5(uint32_t handle) {
+    const uint32_t index = handle & 0xFFF;
+    if (int32_t(index) >= 0x540) return index;
+    if ((handle >> 12) != title_global<uint32_t>(0x0097A96C + index * 8)) return index;
+    const uint32_t ent = title_global<uint32_t>(0x0097A968 + index * 8);
+    if (ent == 0) return 0;
+    const uint32_t actor = at<uint32_t>(ent, 0x240);
+    if (actor == 0) return ent;
+    title_global<uint32_t>(0x0095F704) = at<uint32_t>(actor, 0);
+    const uint32_t top = at<uint32_t>(actor, 0x20);
+    const uint32_t row = at<uint32_t>(actor, top * 4 + 8) * 9;
+    const uint32_t eax = CallRegs(title_global<uint32_t>(0x00830C3C + row * 4),
+                                  {{&X86Context::eax, row}, {&X86Context::ecx, actor}, {&X86Context::edx, top}}, {});
+    title_global<uint32_t>(0x0095F704) = 0;
+    return eax;
+}
+
+// a Touch: the actor's path is cleared when the toucher is the entity it is moving to (+0x39c) and that entity has
+// +0x23c; eax as the game leaves it
+uint32_t Actor_DefaultTouch(uint32_t actor, uint32_t other) {
+    const uint32_t number = at<uint32_t>(other, 0x224);
+    const uint32_t target = at<uint32_t>(actor, 0x39C);
+    if (number != target) return number;
+    const uint32_t ent = HandleEnt(target);
+    const uint32_t value = at<uint32_t>(ent, 0x23C);
+    if (value == 0) return 0;
+    return ClearPath(actor);
+}
+
+// the cover state's NodeClaimRevoked: the claimed node released; a cover actor (top state 1) is set to cover again; 1
+uint32_t Actor_Cover_NodeClaimRevoked(uint32_t actor) {
+    ReleaseClaimedNode(actor);
+    if (at<uint32_t>(actor, 0xA4 + at<uint32_t>(actor, 0xBC) * 4) == 1) {
+        QueueTransition(actor, 1, 1);
+        at<uint32_t>(actor, 0xA4 + at<uint32_t>(actor, 0xBC) * 4) = 1;
+    }
+    return 1;
+}
+
+// the exposed state's NodeClaimRevoked: the claimed node released, the path cleared; an exposed actor (bottom state
+// 2) in substate 0xd3 (+0x28) starts to reacquire (mode 1); 1
+uint32_t Actor_Exposed_NodeClaimRevoked(uint32_t actor) {
+    ReleaseClaimedNode(actor);
+    ClearPath(actor);
+    if (at<uint32_t>(actor, 0xA4) == 2 && at<uint32_t>(actor, 0x28) == 0xD3) {
+        CallRegs(0x00201380, {{&X86Context::eax, 1}, {&X86Context::ebx, at<uint32_t>(actor, 0) + 0x140},
+                              {&X86Context::esi, actor}, {&X86Context::edi, actor}, {&X86Context::ebp, 0}}, {});
+    }
+    return 1;
+}
+
+// the cover state's Pain: an allied actor hurt by other than an ally marks its claimed node (+0x48) unusable for its
+// team for 5 s; eax as the game leaves it
+uint32_t Actor_Cover_Pain(uint32_t actor, uint32_t attacker) {
+    const uint32_t sentient = at<uint32_t>(actor, 4);
+    if (at<uint32_t>(sentient, 4) != 1) return sentient;
+    const uint32_t by = at<uint32_t>(attacker, 0x244);
+    if (by != 0 && at<uint32_t>(by, 4) == 1) return sentient;
+    if (!PathNode_HandleIsValid(sentient + 0x48)) return 0;
+    const uint32_t until = title_global<uint32_t>(kLevelTime) + 0x1388;
+    const uint32_t s = at<uint32_t>(actor, 4);
+    const uint32_t node = PathNode_FromHandleInTable(s + 0x48, title_global<uint32_t>(kPathNodeBlocks));
+    at<uint32_t>(node, at<uint32_t>(s, 4) * 4 + 0x14) = until;
+    return node;
+}
+
+// the sentient's claimed node (+0x48) becomes the handle (its low word): the old node is unclaimed (0x002ba1c0),
+// the new one claimed (0x002ba360); eax as the game leaves it
+uint32_t Sentient_SetClaimedNode(uint32_t sentient, uint32_t handle, uint32_t eax) {
+    X86Context& ctx = *t_ctx;
+    const uint16_t word = uint16_t(handle);
+    if (word == at<uint16_t>(sentient, 0x48)) return eax;
+    const uint32_t slot = sentient + 0x48;
+    const uint32_t blocks = title_global<uint32_t>(kPathNodeBlocks);
+    const uint32_t edi = (ctx.edi & 0xFFFF0000u) | word;
+    uint32_t node = PathNode_FromHandleInTable(slot, blocks);
+    if (node != 0) {
+        CallRegs(0x002BA1C0, {{&X86Context::eax, node}, {&X86Context::edx, node}, {&X86Context::ebx, sentient},
+                              {&X86Context::esi, slot}, {&X86Context::edi, edi}}, {});
+    }
+    at<uint16_t>(slot, 0) = word;
+    node = PathNode_FromHandleInTable(slot, title_global<uint32_t>(kPathNodeBlocks));
+    if (node == 0) return 0;
+    return CallRegs(0x002BA360, {{&X86Context::eax, sentient}, {&X86Context::ecx, node}, {&X86Context::ebx, sentient},
+                                 {&X86Context::esi, slot}, {&X86Context::edi, edi}}, {});
+}
+
+// the path node is free for the sentient: not claimed by another (+4) within its time (+8), and no other axis
+// sentient (team mask 4) has it as its goal node (+0x50)
+bool PathNode_IsAvailableFor(uint32_t node, uint32_t sentient) {
+    if (at<uint32_t>(node, 4) != sentient && int32_t(title_global<uint32_t>(kLevelTime)) <= at<int32_t>(node, 8))
+        return false;
+    for (uint32_t s = Sentient_FirstOfTeams(4); s != 0; s = Sentient_NextOfTeams(s, 4)) {
+        if (s != sentient && at<uint16_t>(node, 0) == at<uint16_t>(s, 0x50)) return false;
+    }
+    return true;
+}
+
+// the sentient claims its goal node (+0x50) when it differs from the claimed one and is available; eax as the game
+// leaves it
+uint32_t Sentient_ClaimGoalNode(uint32_t sentient, uint32_t eax) {
+    const uint16_t claimed = at<uint16_t>(sentient, 0x48);
+    if (claimed == at<uint16_t>(sentient, 0x50)) return (eax & 0xFFFF0000u) | claimed;
+    const uint32_t goal = sentient + 0x50;
+    const uint32_t node = PathNode_FromHandleInTable(goal, title_global<uint32_t>(kPathNodeBlocks));
+    if (node == 0) return 0;
+    const uint32_t free = CallRegs(0x002B1240, {{&X86Context::eax, node}, {&X86Context::ebx, node}}, {sentient});
+    if (free == 0) return 0;
+    const uint32_t handle = at<uint16_t>(goal, 0);
+    t_ctx->ecx = handle;
+    return Call(kSetClaimedNode, {sentient, handle});
+}
+
+// whether the actor's cover at the node still holds against the threat (0x002038b0, which may change the node
+// argument); +0x820 = the node argument when it does, else 0; 1
+uint32_t Actor_UpdateCoverValidity(uint32_t actor, uint32_t threat, uint32_t node_arg) {
+    const uint32_t ok = CallRegs(0x002038B0, {{&X86Context::eax, title_global<uint32_t>(node_arg)}, {&X86Context::edx, actor}},
+                                 {threat, node_arg});
+    at<uint32_t>(actor, 0x820) = ok != 0 ? title_global<uint32_t>(node_arg) : 0;
+    return 1;
+}
+
+// the point the path looks ahead to: origin + the path's direction (+0x39c) times the lookahead distance (+0x3b0),
+// capped at 0x0083eb3c; none for a path of one point or with flag 1 (+0x3bc)
+bool Path_GetLookaheadPoint(uint32_t path, uint32_t out, uint32_t origin) {
+    if (at<int16_t>(path, 0x380) <= 1 || (at<uint8_t>(path, 0x3BC) & 1)) return false;
+    const float d = at<float>(path, 0x3B0);
+    const float cap = g(0x0083EB3C);
+    if (d > cap) {
+        float x = at<float>(path, 0x39C) * cap;
+        x = x + at<float>(origin, 0);
+        at<float>(out, 0) = x;
+        float y = at<float>(path, 0x3A0) * cap;
+        y = y + at<float>(origin, 4);
+        at<float>(out, 4) = y;
+        SetXmmScalar(0, Bits(cap));
+        SetXmmScalar(1, Bits(y));
+    } else {
+        float x = at<float>(path, 0x39C) * d;
+        x = x + at<float>(origin, 0);
+        at<float>(out, 0) = x;
+        float y = at<float>(path, 0x3A0) * d;
+        y = y + at<float>(origin, 4);
+        at<float>(out, 4) = y;
+        SetXmmScalar(0, Bits(y));
+        SetXmmScalar(1, Bits(d));
+    }
+    return true;
+}
+
+// the path no longer leads to the goal: its end (+0x390) is farther than the distance (+ 1) from it, or it is a
+// partial path (flag 4) with no more than a quarter of its points left
+bool Path_IsStale(uint32_t path, uint32_t goal, float distance) {
+    const float dz = at<float>(path, 0x398) - at<float>(goal, 8);
+    const float dy = at<float>(path, 0x394) - at<float>(goal, 4);
+    const float dx = at<float>(path, 0x390) - at<float>(goal, 0);
+    const float zz = dz * dz;
+    const float yy = dy * dy;
+    const float xx = dx * dx;
+    const float limit = distance + g(0x0083EB88);
+    float sum = zz + yy;
+    sum = sum + xx;
+    SetXmmScalar(0, Bits(limit));
+    SetXmmScalar(1, Bits(xx));
+    SetXmmScalar(2, Bits(yy));
+    SetXmmScalar(3, Bits(sum));
+    if (sum > limit) return true;
+    if (!(at<uint8_t>(path, 0x3BC) & 4)) return false;
+    return int32_t(at<int16_t>(path, 0x380)) * 4 <= int32_t(at<int16_t>(path, 0x382));
+}
+
+// Actor_FindNearbyActor, then the script to run standing (mode 7): as given when not making way (+0x1390), else
+// walk (0x00987be8) at a speed of at least 1; eax and ecx as the game leaves them
+uint32_t Actor_AnimStationary(uint32_t actor, uint32_t script) {
+    CallRegs(0x00202F10, {{&X86Context::eax, actor}, {&X86Context::ebx, actor}}, {});
+    t_ctx->ecx = 0;
+    uint32_t eax = at<uint32_t>(actor, 0x1390);
+    if (eax != 0) {
+        const float x = at<float>(actor, 0x2A0), y = at<float>(actor, 0x2A4);
+        const float xx = x * x;
+        const float yy = y * y;
+        const float one = g(0x0083EB20);
+        const float speed = xx + yy;
+        SetXmmScalar(0, Bits(one));
+        SetXmmScalar(1, Bits(yy));
+        SetXmmScalar(2, Bits(speed));
+        eax = one > speed ? script : 0x00987BE8;
+        script = eax;
+    }
+    at<uint32_t>(actor, 0x254) = script;
+    at<uint32_t>(actor, 0x27C) = 7;
+    at<uint8_t>(actor, 0x285) = 0;
+    return eax;
+}
+
+// the orientation from a direction (vectoangles, 0x002a0850): out +4 = the pitch, out +8 and +0xc = the yaw plus the
+// offset, each through a 16-bit angle (ANGLE2SHORT and back); xmm0..xmm3 and eax, ecx as the game leaves them
+void Actor_SetOrientFromDir(uint32_t out, uint32_t dir, float offset) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    ctx.esp -= 0x10;
+    const uint32_t angles = entry - 0x0C;
+    CallRegs(0x002A0850, {{&X86Context::edi, angles}, {&X86Context::esi, dir}}, {});
+    ctx.esp = entry;
+    const float k = g(0x0083EBD8);
+    float yaw = at<float>(angles, 4) + offset;
+    const float pitch_scaled = at<float>(angles, 0) * k;
+    yaw = yaw * k;
+    const uint32_t pitch_short = uint32_t(sse_cvtt(pitch_scaled)) & 0xFFFF;
+    const float c = g(0x0083EBD4);
+    const uint32_t yaw_short = uint32_t(sse_cvtt(yaw)) & 0xFFFF;
+    float pitch_out = float(int32_t(pitch_short));
+    float yaw_out = float(int32_t(yaw_short));
+    yaw_out = yaw_out * c;
+    pitch_out = pitch_out * c;
+    at<float>(out, 4) = pitch_out;
+    at<float>(out, 8) = yaw_out;
+    at<float>(out, 0x0C) = yaw_out;
+    SetXmmScalar(0, Bits(yaw_out));
+    SetXmmScalar(1, Bits(k));
+    SetXmmScalar(2, Bits(c));
+    ctx.xmm[3].f[0] = pitch_out;
+    ctx.eax = pitch_short;
+    ctx.ecx = yaw_short;
+}
+
+// the desired angles (+0x100 pitch, +0x104 yaw) through 16-bit angles, then the turn toward them (0x002a2af0: the
+// angles {pitch, yaw, 0}, +0x108; esi +0x120, edi +0x114); eax as the game leaves it
+uint32_t Actor_SetDesiredAngles(uint32_t actor, float pitch, float yaw) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const float k = g(0x0083EBD8);
+    const float c = g(0x0083EBD4);
+    const float p_scaled = pitch * k;
+    float p = float(int32_t(uint32_t(sse_cvtt(p_scaled)) & 0xFFFF));
+    p = p * c;
+    at<float>(actor, 0x100) = p;
+    const float y_scaled = yaw * k;
+    float y = float(int32_t(uint32_t(sse_cvtt(y_scaled)) & 0xFFFF));
+    y = y * c;
+    at<float>(actor, 0x104) = y;
+    ctx.esp -= 0x0C;
+    const uint32_t angles = ctx.esp;
+    title_global<float>(angles) = p;
+    title_global<float>(angles + 4) = y;
+    title_global<float>(angles + 8) = 0.0f;
+    ctx.esp -= 8;  // esi, edi
+    X86Xmm& x0 = ctx.xmm[0];
+    x0.u[0] = 0, x0.u[1] = 0, x0.u[2] = 0, x0.u[3] = 0;
+    SetXmmScalar(1, Bits(k));
+    SetXmmScalar(2, Bits(c));
+    const uint32_t eax = CallRegs(0x002A2AF0, {{&X86Context::eax, angles}, {&X86Context::esi, actor + 0x120},
+                                               {&X86Context::edi, actor + 0x114}}, {angles, actor + 0x108});
+    ctx.esp = entry;
+    return eax;
+}
+
+// the actor's defaults: the ranges and times its fields start with, states 5 in slot 0 and on the stack; xmm0 zeroed
+void Actor_InitDefaults(uint32_t actor) {
+    at<uint32_t>(actor, 0x828) = title_global<uint32_t>(0x0083EB94);
+    at<uint32_t>(actor, 0x82C) = title_global<uint32_t>(0x0083ECEC);
+    at<uint32_t>(actor, 0x824) = title_global<uint32_t>(0x0083EB24);
+    at<uint32_t>(actor, 0x7A4) = title_global<uint32_t>(0x0083EBE8);
+    at<uint32_t>(actor, 0x7B8) = title_global<uint32_t>(0x00830BF0);
+    at<uint32_t>(actor, 0x7BC) = title_global<uint32_t>(0x0083EC84);
+    at<uint32_t>(actor, 0x08) = 5;
+    at<uint32_t>(actor, 0xA4) = 5;
+    at<uint32_t>(actor, 0x130C) = title_global<uint32_t>(0x0083ECA4);
+    at<uint32_t>(actor, 0x830) = 0x7D0;
+    at<uint32_t>(actor, 0x268) = 2;
+    at<uint32_t>(actor, 0x12C) = 1;
+    at<uint32_t>(actor, 0x140) = 0;
+    at<uint32_t>(actor, 0x7EC) = 0x4E20;
+    at<uint32_t>(actor, 0x1308) = 0x1388;
+    at<uint32_t>(actor, 0x7B0) = 0xFFFFFFFBu;
+    at<uint32_t>(actor, 0x7B4) = 0xFFFFFFFFu;
+    at<uint32_t>(actor, 0x15C) = 0;
+    at<float>(actor, 0x158) = 0.0f;
+    X86Xmm& x = t_ctx->xmm[0];
+    x.u[0] = 0, x.u[1] = 0, x.u[2] = 0, x.u[3] = 0;
+}
+
+// a path node's constructor: its fields cleared, its four strings (+8..+0x14) constructed (0x0011d5d0, thiscall);
+// xmm0 zeroed
+void PathNode_Construct(uint32_t node) {
+    X86Context& ctx = *t_ctx;
+    Pushed edi(ctx.edi);
+    at<uint32_t>(node, 0) = 0;
+    at<uint16_t>(node, 4) = 0;
+    for (uint32_t off = 8; off <= 0x14; off += 4)
+        CallRegs(0x0011D5D0, {{&X86Context::ecx, node + off}, {&X86Context::edi, 0}}, {0});
+    at<uint32_t>(node, 0x18) = 0;
+    at<float>(node, 0x28) = 0.0f;
+    at<float>(node, 0x2C) = 0.0f;
+    for (uint32_t off = 0x30; off <= 0x3A; off += 2) at<uint16_t>(node, off) = 0;
+    at<uint32_t>(node, 0x3C) = 0;
+    at<float>(node, 0x24) = 0.0f;
+    at<float>(node, 0x20) = 0.0f;
+    at<float>(node, 0x1C) = 0.0f;
+    X86Xmm& x = ctx.xmm[0];
+    x.u[0] = 0, x.u[1] = 0, x.u[2] = 0, x.u[3] = 0;
+}
+
+// the bad places (32 of 0x28 bytes from 0x0098a570: +4 expiry time, +8 kind byte, +9 team byte, +0xc the area)
+// whose time has come: an area kind (1) is taken out of the path nodes (0x002d0db0), the kind cleared and the name
+// (+4, a script string) released (0x0011d660); eax as the game's loop leaves it
+uint32_t G_ExpireBadPlaces(uint32_t eax) {
+    X86Context& ctx = *t_ctx;
+    Pushed esi(ctx.esi);
+    Pushed edi(ctx.edi);
+    for (uint32_t p = 0x0098A579; p < 0x0098A579 + 0x20 * 0x28; p += 0x28) {
+        const uint8_t kind = title_global<uint8_t>(p - 1);
+        eax = (eax & ~0xFFu) | kind;
+        if (kind == 0) continue;
+        eax = title_global<uint32_t>(kLevelTime);
+        if (int32_t(eax) < title_global<int32_t>(p - 9)) continue;
+        eax = uint32_t(kind) - 1;
+        if (kind == 1)
+            eax = Call(0x002D0DB0, {title_global<uint32_t>(kPathNodeBlocks), p + 3, title_global<uint8_t>(p), 0xFFFFFFFFu});
+        title_global<uint8_t>(p - 1) = 0;
+        eax = CallRegs(0x0011D660, {{&X86Context::eax, eax}, {&X86Context::ecx, p - 5}}, {});
+    }
+    return eax;
+}
+
+// the walk script (+0x254): script within 200 ms of +0x798 (when set), else g_animScript_walk (0x00987be8); mode 1
+// (+0x27c), +0x285 cleared
+void Actor_AnimWalk(uint32_t actor, uint32_t script) {
+    const uint32_t since = at<uint32_t>(actor, 0x798);
+    const bool recent = since != 0 && Wrap(since - title_global<uint32_t>(kLevelTime)) < 0xC8;
+    at<uint32_t>(actor, 0x254) = recent ? script : 0x00987BE8;
+    at<uint32_t>(actor, 0x27C) = 1;
+    at<uint8_t>(actor, 0x285) = 0;
+}
+
+// Actor_AnimWalk when the actor is not moving (+0x1390), else as Actor_AnimMoveRun
+void Actor_AnimMoveWalk(uint32_t actor, uint32_t script) {
+    if (at<uint32_t>(actor, 0x1390) == 0) return Actor_AnimWalk(actor, script);
+    Actor_AnimMoveRun(actor, script);
+}
+
+// collapses the queued state transitions (+0xa0 count, {kind, state} from +0x38) by the merge table (0x00830e00, 4
+// by 4: the next to last kind, the last): -1 stops, 0 drops both, else the pair becomes one; with no state stack
+// (+0x2d0) one is kept
+void Actor_MergeStateTransitions(uint32_t actor) {
+    if (at<int32_t>(actor, 0xA0) < 2) return;
+    int32_t n;
+    do {
+        if (at<uint32_t>(actor, 0x2D0) == 0) {
+            at<uint32_t>(actor, 0xA0) = 1;
+            return;
+        }
+        n = at<int32_t>(actor, 0xA0);
+        const uint32_t first = actor + uint32_t(n) * 8 + 0x28;  // the next to last
+        const uint32_t merged =
+            title_global<uint32_t>((at<uint32_t>(first, 0) * 4 + at<uint32_t>(first, 8)) * 4 + 0x00830E00);
+        if (merged == 0xFFFFFFFFu) return;
+        if (merged == 0) {
+            n -= 2;
+        } else {
+            at<uint32_t>(first, 0) = merged;
+            at<uint32_t>(first, 4) = at<uint32_t>(first, 0x0C);
+            n = at<int32_t>(actor, 0xA0) - 1;
+        }
+        at<int32_t>(actor, 0xA0) = n;
+    } while (n >= 2);
+}
+
+// removes every 0x18-byte row (count +0x78) whose first or second pointer points at the entity, the last row moved
+// into its place; eax and edx as the game's last scan leaves them
+void ActorBlockList_RemoveEntity(uint32_t list, uint32_t ent) {
+    X86Context& ctx = *t_ctx;
+    for (;;) {
+        const int32_t n = at<int32_t>(list, 0x78);
+        int32_t i = 0;
+        uint32_t row = list;
+        for (; i < n; i++, row += 0x18) {
+            const uint32_t a = at<uint32_t>(row, 0), b = at<uint32_t>(row, 4);
+            if ((a != 0 && at<uint32_t>(a, 0) == ent) || (b != 0 && at<uint32_t>(b, 0) == ent)) break;
+        }
+        if (i >= n) {
+            ctx.eax = row;
+            ctx.edx = uint32_t(i);
+            return;
+        }
+        const uint32_t last = list + uint32_t(n) * 0x18 - 0x18;
+        for (uint32_t k = 0; k < 0x18; k += 4) at<uint32_t>(row, k) = at<uint32_t>(last, k);
+        at<uint32_t>(list, 0x78) -= 1;
+    }
+}
+
+// the enemy's score by distance: (k - d)^2 * 0.00125 minus the ms since it was last seen (0 while visible), rounded
+// toward zero; 0 beyond k (0x0083ecc8) or when the actor's entity has flag 0x10000000
+uint32_t Actor_ScoreEnemyByDistance(uint32_t sentient, uint32_t actor, float distance) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t ent = at<uint32_t>(actor, 0);
+    if (ent != 0 && (at<uint32_t>(ent, 0x2A4) & 0x10000000)) return 0;
+    const float range = g(0x0083ECC8);
+    SetXmmScalar(0, Bits(range));
+    if (distance >= range) return 0;
+    const int32_t index = int32_t(sentient - title_global<uint32_t>(kSentients)) / 0x60;
+    const uint32_t record = actor + uint32_t(index) * 0x50;
+    const uint32_t since = at<uint8_t>(record, 0x850) ? 0 : title_global<uint32_t>(kLevelTime) - at<uint32_t>(record, 0x868);
+    const float left = range - distance;
+    float score = left * left;
+    score = score * g(0x00831008);
+    const float seen = float(int32_t(since));
+    score = score - seen;
+    score = score + g(0x0083EB24);
+    SetXmmScalar(0, Bits(seen));
+    SetXmmScalar(1, Bits(score));
+    ctx.ecx = since;
+    return uint32_t(sse_cvtt(score));
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -737,5 +1333,58 @@ DECOMP_FUNC(001FD2B0) {
     const double d = decomp::Actor_NodeDistanceSquared(ctx.ecx, ctx.edx);
     ctx.eax = decomp::at<uint32_t>(ctx.ecx, 0) + 0x140;
     x87_push(ctx, d);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in eax (kept there)
+DECOMP_FUNC(001FBC50) {
+    decomp::Actor_ClearMoveHistory(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in eax, the sentient in edx; ecx ends 0
+DECOMP_FUNC(001FA7F0) {
+    decomp::Actor_ClearSentientSlots(ctx.eax, ctx.edx);
+    ctx.ecx = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in esi
+DECOMP_FUNC(001FE0C0) {
+    ctx.eax = decomp::Actor_IsUsingTurret(ctx.esi) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in ecx
+DECOMP_FUNC(00200C70) {
+    ctx.eax = decomp::Actor_Pain_Start(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00200DB0) {
+    ctx.eax = decomp::Actor_Noncombat_Start(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in eax (kept there)
+DECOMP_FUNC(001FB5C0) {
+    decomp::Actor_AnimReacquire(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(001FC130) {
+    ctx.eax = decomp::Actor_ClearAll();
+    ctx.ecx = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(001FE370) {
+    ctx.eax = decomp::ActorMove_AddTouchEnt(Arg(ctx, 0), ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name in ebx
+DECOMP_FUNC(001FB4E0) {
+    ctx.eax = decomp::BadPlace_FindByName(ctx.ebx);
     decomp::ReturnCdecl(ctx);
 }
