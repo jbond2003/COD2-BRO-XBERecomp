@@ -99,6 +99,71 @@ uint32_t SoundRef_GetParam(uint32_t ref, uint32_t param) {
 // 64-byte aligned bank memory (0x93950)
 uint32_t SndBank_AllocAligned64(uint32_t size) { return Call(0x00093950, {size, 0x40, 0}); }
 
+// a sound entry's alias name (+0), group name (+0x10 +0x108) and flag 3 (bit 3 of +5); 0 for an unknown sound
+uint32_t Snd_GetAliasName(uint32_t id) {
+    const uint32_t e = Call(kGetSound, {id});
+    return e != 0 ? at<uint32_t>(e, 0) : 0;
+}
+uint32_t SndBank_GetEntryGroupName(uint32_t id) {
+    const uint32_t e = Call(kGetSound, {id});
+    return e != 0 ? at<uint32_t>(e, 0x10) + 0x108 : 0;
+}
+uint32_t SndBank_GetEntryFlag3(uint32_t id) {
+    const uint32_t e = Call(kGetSound, {id});
+    return e != 0 ? (at<uint8_t>(e, 5) >> 3) & 1 : 0;
+}
+
+// a bank load request with no callback slot (-1)
+uint32_t SndBank_LoadFromFile(uint32_t a, uint32_t b, uint32_t c) {
+    return Call(0x000C5B90, {a, b, c, 0xFFFFFFFFu});
+}
+
+// the listener's origin (0x8bda6c) set and the mixer's listener flags (0x380000 in 0x8bda18) raised; eax the origin's
+// z, ecx the mixer's next word, edx its y
+uint32_t Snd_SetListenerOrigin(uint32_t origin) {
+    X86Context& ctx = *t_ctx;
+    title_global<uint32_t>(0x008BDA6C) = at<uint32_t>(origin, 0);
+    ctx.edx = at<uint32_t>(origin, 4);
+    ctx.ecx = title_global<uint32_t>(0x008BDA1C);
+    title_global<uint32_t>(0x008BDA70) = ctx.edx;
+    const uint32_t z = at<uint32_t>(origin, 8);
+    title_global<uint32_t>(0x008BDA74) = z;
+    title_global<uint32_t>(0x008BDA18) |= 0x380000;
+    title_global<uint32_t>(0x008BDA1C) = ctx.ecx;
+    return z;
+}
+
+// the sound menu (ecx) destroyed (0x12950 with eax), given back to the heap (0x428d0) when `flags` bit 0 is set
+uint32_t SoundMenu_DeletingDtor(uint32_t menu, uint32_t flags) {
+    StackDepth push_esi(4);
+    CallRegs(0x00012950, {{&X86Context::eax, menu}, {&X86Context::ecx, menu}, {&X86Context::esi, menu}}, {});
+    if (flags & 1) CallRegs(0x000428D0, {{&X86Context::esi, menu}}, {menu});
+    return menu;
+}
+
+// the sound bank manager (ecx) destroyed (0x2b6d60), given back to the heap (0x428d0) when `flags` bit 0 is set
+uint32_t SoundBankManager_DeletingDtor(uint32_t manager, uint32_t flags) {
+    StackDepth push_esi(4);
+    CallRegs(0x002B6D60, {{&X86Context::ecx, manager}, {&X86Context::esi, manager}}, {manager});
+    if (flags & 1) CallRegs(0x000428D0, {{&X86Context::esi, manager}}, {manager});
+    return manager;
+}
+
+// the master group's volume (+8), 0 without the group; on the x87 stack (through a local), ecx its bits, eax the group
+void Snd_GetMasterGroupVolume() {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    StackDepth push_ecx(4);
+    const uint32_t group = Call(kFindGroup, {kMasterGroup});
+    const uint32_t v = group != 0 ? at<uint32_t>(group, 8) : 0;
+    ctx.xmm[0].u[0] = v;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    kernel::W32(entry - 4, v);
+    x87_push(ctx, double(std::bit_cast<float>(v)));
+    ctx.ecx = v;
+    ctx.eax = group;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(000C6390) {
@@ -174,5 +239,53 @@ DECOMP_FUNC(00023E50) {
 // cdecl: the size
 DECOMP_FUNC(000C37F0) {
     ctx.eax = decomp::SndBank_AllocAligned64(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the sound id
+DECOMP_FUNC(000C5970) {
+    ctx.eax = decomp::Snd_GetAliasName(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the sound id
+DECOMP_FUNC(000C5990) {
+    ctx.eax = decomp::SndBank_GetEntryGroupName(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the sound id
+DECOMP_FUNC(000C5A80) {
+    ctx.eax = decomp::SndBank_GetEntryFlag3(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: three arguments passed on
+DECOMP_FUNC(000C6180) {
+    ctx.eax = decomp::SndBank_LoadFromFile(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the origin
+DECOMP_FUNC(000C65C0) {
+    ctx.eax = decomp::Snd_SetListenerOrigin(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in ecx, the flags on the stack (ret 4)
+DECOMP_FUNC(00012A60) {
+    ctx.eax = decomp::SoundMenu_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the manager in ecx, the flags on the stack (ret 4)
+DECOMP_FUNC(0001C320) {
+    ctx.eax = decomp::SoundBankManager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the volume on the x87 stack
+DECOMP_FUNC(000C64D0) {
+    decomp::Snd_GetMasterGroupVolume();
     decomp::ReturnCdecl(ctx);
 }

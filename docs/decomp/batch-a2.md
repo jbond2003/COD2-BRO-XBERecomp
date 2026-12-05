@@ -17,3 +17,11 @@
 | Sound reference parameter 0 | 0x1C340 | src/decomp/snd.cpp | play, bad 0 |
 | Sound reference parameter 0x1a | 0x23E50 | src/decomp/snd.cpp | play, bad 0 |
 | Sound bank 64-byte aligned alloc | 0xC37F0 | src/decomp/snd.cpp | play, bad 0 |
+| Sound alias name by id | 0xC5970 | src/decomp/snd.cpp | play, bad 0 |
+| Sound bank entry group name | 0xC5990 | src/decomp/snd.cpp | play, bad 0 |
+| Sound bank entry flag 3 | 0xC5A80 | src/decomp/snd.cpp | play, bad 0 |
+| Sound bank load from file | 0xC6180 | src/decomp/snd.cpp | play, bad 0 |
+| Sound set listener origin | 0xC65C0 | src/decomp/snd.cpp | play, bad 0 |
+| Sound menu deleting destructor | 0x12A60 | src/decomp/snd.cpp | play, bad 0 |
+| Sound bank manager deleting destructor | 0x1C320 | src/decomp/snd.cpp | made-up tests, bad 0 (flags 0 and 1) |
+| Sound master group volume (x87) | 0xC64D0 | src/decomp/snd.cpp | made-up tests, bad 0 |
