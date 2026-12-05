@@ -8,7 +8,7 @@ REPO=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$RUN"; cd "$RUN" || exit 1
 rm -rf cmd poke snap logs run.out hdd
 # the saved profile the menu presses expect (a copy of a run that has been through the front end once)
-cp -a "$REPO/.local/decomp_hdd" hdd
+cp -aL "$REPO/.local/decomp_hdd" hdd
 env DECOMP_CHECK=1 DECOMP_FORCE=1 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
 PID=$!
 press() { echo "$1" > cmd; sleep "$2"; }
