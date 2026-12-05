@@ -657,6 +657,142 @@ void CG_AddLocalEntities() {
     } while (next != kActive);
 }
 
+// the local entities (0x973a90, 20 of 0x9c bytes) zeroed and chained on the free list (0x94c9d8, the link at +4); the
+// active list (0x95f748) empty
+void CG_InitLocalEntities() {
+    for (uint32_t i = 0; i < 0x30C; i++) title_global<uint32_t>(0x00973A90 + i * 4) = 0;
+    title_global<uint32_t>(0x0095F74C) = 0x0095F748;
+    title_global<uint32_t>(0x0095F748) = 0x0095F748;
+    title_global<uint32_t>(0x0094C9D8) = 0x00973A90;
+    for (uint32_t link = 0x00973A94; link < 0x00974628; link += 0x9C) title_global<uint32_t>(link) = link + 0x98;
+}
+
+// a local entity taken off the active list (its links +0, +4) and put on the free list; one that is not active is an
+// error
+void CG_FreeLocalEntity(uint32_t le) {
+    if (at<uint32_t>(le, 0) == 0) Call(kError, {0x00839910});  // "CG_FreeLocalEntity: not active"
+    at<uint32_t>(at<uint32_t>(le, 0), 4) = at<uint32_t>(le, 4);
+    at<uint32_t>(at<uint32_t>(le, 4), 0) = at<uint32_t>(le, 0);
+    at<uint32_t>(le, 4) = title_global<uint32_t>(0x0094C9D8);
+    title_global<uint32_t>(0x0094C9D8) = le;
+}
+
+// a local entity that disappears once the view comes nearer than its distance (+0x34) to its origin (+0x78): freed
+// then, else its refEntity (+0x3c) is added to the scene
+void CG_AddNearCulledLocalEntity(uint32_t le) {
+    const double dz = X87(double(at<float>(le, 0x80)) - double(g(0x00972BB8)));
+    const double dy = X87(double(at<float>(le, 0x7C)) - double(g(0x00972BB4)));
+    const double dx = X87(double(at<float>(le, 0x78)) - double(g(0x00972BB0)));
+    double d = X87(dz * dz);
+    d = X87(d + X87(dy * dy));
+    d = X87(d + X87(dx * dx));
+    const double dist = X87(std::sqrt(d));
+    const double cull = double(at<float>(le, 0x34));
+    if (cull > dist) {  // jbe takes equal and unordered
+        CG_FreeLocalEntity(le);
+    } else {
+        AddRefEntityToScene(le + 0x3C);
+    }
+}
+
+// a zeroed local entity linked in at the active list's tail (0x95f74c); with none free, the one at the list's head
+// (the oldest) is freed for it
+uint32_t CG_AllocLocalEntity() {
+    uint32_t le = title_global<uint32_t>(0x0094C9D8);
+    if (le == 0) {
+        const uint32_t oldest = title_global<uint32_t>(0x0095F748);
+        if (at<uint32_t>(oldest, 0) == 0) {
+            Call(kError, {0x00839910});
+            le = title_global<uint32_t>(0x0094C9D8);
+        }
+        at<uint32_t>(at<uint32_t>(oldest, 0), 4) = at<uint32_t>(oldest, 4);
+        at<uint32_t>(at<uint32_t>(oldest, 4), 0) = at<uint32_t>(oldest, 0);
+        at<uint32_t>(oldest, 4) = le;
+        le = oldest;
+    }
+    title_global<uint32_t>(0x0094C9D8) = at<uint32_t>(le, 4);
+    for (uint32_t i = 0; i < 0x27; i++) at<uint32_t>(le, i * 4) = 0;
+    at<uint32_t>(le, 4) = title_global<uint32_t>(0x0095F74C);
+    at<uint32_t>(le, 0) = 0x0095F748;
+    at<uint32_t>(title_global<uint32_t>(0x0095F74C), 0) = le;
+    title_global<uint32_t>(0x0095F74C) = le;
+    return le;
+}
+
+// Q3's CG_BuildSolidList: the snapshot's entities (0x97d370, count 0x97d36c) that collide - a model (+0xac) other
+// than 0, not type 2, not the 0xffffff model with flag 2 - at most 0x400 of them into cg_solidEntities (0x974810,
+// count 0x94af98), as their cents (+0x224)
+void CG_BuildSolidList() {
+    const uint32_t end = 0x0097D370 + title_global<uint32_t>(0x0097D36C) * 4;
+    int32_t n = 0;
+    title_global<int32_t>(0x0094AF98) = 0;
+    if (end == 0x0097D370) return;
+    for (uint32_t p = 0x0097D370; p != end; p += 4) {
+        const uint32_t es = title_global<uint32_t>(p);
+        if (es == 0) continue;
+        const uint32_t model = at<uint32_t>(es, 0xAC);
+        if (model == 0x00FFFFFF && (at<uint8_t>(es, 0x10) & 2)) continue;
+        if (at<uint8_t>(es, 0) == 2 || model == 0 || n >= 0x400) continue;
+        title_global<uint32_t>(0x00974810 + uint32_t(n) * 4) = at<uint32_t>(es, 0x224);
+        n++;
+    }
+    title_global<int32_t>(0x0094AF98) = n;
+}
+
+// the server commands up to the latest one (cgs.serverCommandSequence 0x971a94 counts them) run in turn
+void CG_ExecuteNewServerCommands(int32_t latest) {
+    while (title_global<int32_t>(0x00971A94) < latest) {
+        const uint32_t sequence = title_global<uint32_t>(0x00971A94) + 1;
+        title_global<uint32_t>(0x00971A94) = sequence;
+        if (CallEax(0x002D59F0, sequence, {}) != 0) Call(0x00287AB0, {});  // trap_GetServerCommand, CG_ServerCommand
+    }
+}
+
+// a DObj's skeleton (+0x20), made when it has none: a hunk block of its bones' size (64 bytes each, +0x2f, and a
+// header) is allocated first and handed to DObj_CreateSkeleton
+void CG_DObjEnsureSkeleton(uint32_t obj) {
+    if (at<uint32_t>(obj, 0x20) != 0) return;
+    const uint32_t size = uint32_t(at<uint8_t>(obj, 0x2F)) * 64 + 0x30;
+    const uint32_t block = Call(0x00042C20, {size, 0x0083534C, 0x00835354, 0x21C});
+    Call(0x00240C00, {obj, block});
+}
+
+// the tag's matrix of a DObj drawn in the view model's space: the tag's bone matrix times the gun's axis and origin
+// (0x972fe4.., origin 0x972fd8) into out; 0 when the DObj has no such tag
+uint32_t CG_DObjGetTagMatrix(uint32_t tag, uint32_t obj, uint32_t out) {
+    const int32_t bone = int32_t(CallRegs(0x0023AEA0, {{&X86Context::eax, obj}, {&X86Context::esi, tag}}, {}));
+    if (bone < 0) return 0;
+    CG_DObjEnsureSkeleton(obj);
+    uint32_t bones = at<uint32_t>(obj, 0x20);
+    if (bones != 0) bones = uint32_t(at<uint8_t>(obj, 0x60)) * 64 + bones + 0x30;
+    GuestArray<float, 12> axis({});
+    for (uint32_t i = 0; i < 9; i++) at<float>(axis.addr(), i * 4) = g(0x00972FE4 + i * 4);
+    for (uint32_t i = 0; i < 3; i++) at<float>(axis.addr(), 0x24 + i * 4) = g(0x00972FD8 + i * 4);
+    CallRegs(0x00295060, {{&X86Context::eax, axis.addr()}, {&X86Context::ecx, uint32_t(bone) * 64 + bones},
+                          {&X86Context::edx, out}}, {});
+    return 1;
+}
+
+// an item's models (cg_items 0x949a98, 8 bytes each: registered, world model) registered once; a weapon's (type +0x24
+// 1) weapon too
+void CG_RegisterItemVisuals(int32_t item_num) {
+    const uint32_t info = 0x00949A98 + uint32_t(item_num) * 8;
+    if (at<uint8_t>(info, 0) != 0) return;
+    const uint32_t item = uint32_t(item_num) * 0x34 + 0x0096BD10;  // bg_itemlist
+    at<uint32_t>(info, 0) = 0;
+    at<uint32_t>(info, 4) = CallReg(&X86Context::edx, at<uint32_t>(item, 0x14), 0x0023EC30, {});  // R_RegisterModel
+    if (at<uint32_t>(item, 0x24) == 1) Call(0x002832B0, {at<uint32_t>(item, 0x28)});              // CG_RegisterWeapon
+    at<uint8_t>(info, 0) = 1;
+}
+
+// an effect transform: the quaternion and origin blocks (16 bytes each) and the scale
+uint32_t FxTransform_Init(uint32_t out, uint32_t quat, uint32_t origin, uint32_t scale) {
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = at<uint32_t>(quat, i * 4);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, 0x10 + i * 4) = at<uint32_t>(origin, i * 4);
+    at<uint32_t>(out, 0x20) = scale;
+    return out;
+}
+
 }  // namespace decomp
 
 // the record in edx; the answer in eax
@@ -782,4 +918,55 @@ DECOMP_FUNC(00284D00) {
 DECOMP_FUNC(00288510) {
     decomp::CG_UpdateFlashSound(ctx.esi);
     decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00275A30) {
+    decomp::CG_InitLocalEntities();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the local entity in edi
+DECOMP_FUNC(00279530) {
+    decomp::CG_AddNearCulledLocalEntity(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002795D0) {
+    ctx.eax = decomp::CG_AllocLocalEntity();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00279380) {
+    decomp::CG_BuildSolidList();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the latest sequence in esi
+DECOMP_FUNC(002884E0) {
+    decomp::CG_ExecuteNewServerCommands(int32_t(ctx.esi));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the DObj in esi
+DECOMP_FUNC(0027F860) {
+    decomp::CG_DObjEnsureSkeleton(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the tag in eax, the DObj in edi, out on the stack; the answer in eax
+DECOMP_FUNC(0027F920) {
+    ctx.eax = decomp::CG_DObjGetTagMatrix(ctx.eax, ctx.edi, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00285D50) {
+    decomp::CG_RegisterItemVisuals(int32_t(decomp::Arg(ctx, 0)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// stdcall: out on the stack, the quaternion in edx, the origin in ecx, the scale on the stack; out back in eax
+DECOMP_FUNC(0001C360) {
+    ctx.eax = decomp::FxTransform_Init(decomp::Arg(ctx, 0), ctx.edx, ctx.ecx, decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+    ctx.esp += 8;
 }
