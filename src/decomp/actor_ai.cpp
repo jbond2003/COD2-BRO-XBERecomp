@@ -1,0 +1,373 @@
+// The AI soldiers' choices of path nodes: the cover node candidates around a point (filtered, scored and sorted),
+// the score of a node by its type, the claims on it and its distance.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+#include "decomp/decomp.h"
+
+namespace decomp {
+namespace {
+
+constexpr uint32_t kLevelTime = 0x0098540C;       // level.time
+constexpr uint32_t kPathNodeBlocks = 0x0095F4F4;  // the path node blocks (+8 the block pointers)
+
+// an xmm register as a movss load (upper lanes zero) leaves it
+void SetXmmScalar(uint32_t i, uint32_t bits) {
+    X86Xmm& x = t_ctx->xmm[i];
+    x.u[0] = bits, x.u[1] = 0, x.u[2] = 0, x.u[3] = 0;
+}
+
+// the path node of a handle (0 and 0xffff are none): block (handle >> 9) - 1, node (handle & 0x1ff), 0x80 bytes each
+// from the block's +0x10; 0 when the block is missing
+uint32_t PathNode(uint16_t handle) {
+    if (handle == 0 || handle == 0xFFFF) return 0;
+    const uint32_t block = at<uint32_t>(title_global<uint32_t>(kPathNodeBlocks), uint32_t(uint16_t((handle >> 9) - 1)) * 4 + 8);
+    if (block == 0) return 0;
+    return ((uint32_t(handle) & 0x1FF) << 7) + at<uint32_t>(block, 0x10);
+}
+
+// a word pushed on the guest stack (the game's push), kept until the scope ends
+class Pushed {
+public:
+    explicit Pushed(uint32_t value) {
+        t_ctx->esp -= 4;
+        title_global<uint32_t>(t_ctx->esp) = value;
+    }
+    ~Pushed() { t_ctx->esp += 4; }
+    Pushed(const Pushed&) = delete;
+    Pushed& operator=(const Pushed&) = delete;
+    uint32_t addr() const { return addr_; }
+
+private:
+    uint32_t addr_ = t_ctx->esp - 4;
+};
+
+// the actor's path (+0x3c0) trimmed against its entity's origin (0x1fee70) and emptied: no points (+0x380, +0x382
+// words), +0x7c4 cleared
+void ClearPath(uint32_t actor) {
+    CallRegs(0x001FEE70, {{&X86Context::ebx, at<uint32_t>(actor, 0) + 0x140}, {&X86Context::esi, actor + 0x3C0},
+             {&X86Context::edi, actor}}, {});
+    at<uint16_t>(actor, 0x740) = 0;
+    at<uint16_t>(actor, 0x742) = 0;
+    at<uint32_t>(actor, 0x7C4) = 0;
+}
+
+}  // namespace
+
+// the score of a cover node for the actor (lower is better): the node type's weight (types 2 to 11; any other is
+// FLT_MAX), times 0.3 on the node the sentient has claimed and times 9 for each active boundary plane (+0x12a8, four
+// of 0x18 bytes) the node is beyond, times the node's squared distance from the actor's cover origin (+0x1350) plus
+// a penalty: 262144 while the node is held against the sentient's team, less twice its squared distance from the
+// claimed node. The score on the x87 stack; eax and xmm0 as the game leaves them
+double Actor_CoverNodeScore(uint32_t actor, uint32_t node, uint32_t& eax) {
+    const uint32_t type = at<uint32_t>(node, 0x28) - 2;
+    eax = type;
+    if (type > 9) return double(g(0x0082EED0));
+    static constexpr uint32_t kWeights[10] = {0x0083EB20, 0x0083EB20, 0x0083EB20, 0x0083EC44, 0x0083EC44,
+                                              0x0083EB24, 0x0083EB24, 0x0083100C, 0x0083EC9C, 0x0083EBA8};
+    float weight = g(kWeights[type]);
+    const uint32_t sentient = at<uint32_t>(actor, 4);
+    if (at<uint16_t>(sentient, 0x50) == at<uint16_t>(node, 0)) weight = weight * g(0x0083066C);
+    for (uint32_t plane = 0x12A8; plane <= 0x12F0; plane += 0x18) {
+        if (at<int32_t>(actor, plane) <= 0) continue;
+        const float y = at<float>(node, 0x48) * at<float>(actor, plane + 0x0C);
+        const float x = at<float>(node, 0x44) * at<float>(actor, plane + 0x08);
+        const float d = y + x;
+        if (d > at<float>(actor, plane + 0x10)) weight = weight * g(0x0083EEF8);
+    }
+    SetXmmScalar(0, Bits(weight));
+    const int32_t held = at<int32_t>(node, at<uint32_t>(sentient, 4) * 4 + 0x14);
+    float penalty = held > title_global<int32_t>(kLevelTime) ? g(0x00830F50) : 0.0f;
+    const uint16_t claimed = at<uint16_t>(sentient, 0x50);
+    eax = (uint32_t(held) & 0xFFFF0000u) | claimed;
+    const uint32_t claimed_node = PathNode(claimed);
+    const bool has_block = claimed != 0 && claimed != 0xFFFF &&
+                           at<uint32_t>(title_global<uint32_t>(kPathNodeBlocks), uint32_t(uint16_t((claimed >> 9) - 1)) * 4 + 8) != 0;
+    if (has_block) {
+        eax = claimed_node;
+        if (claimed_node != 0) {
+            const float dx = at<float>(node, 0x44) - at<float>(claimed_node, 0x44);
+            const float dy = at<float>(node, 0x48) - at<float>(claimed_node, 0x48);
+            const float dz = at<float>(node, 0x4C) - at<float>(claimed_node, 0x4C);
+            float sum = dz * dz;
+            const float yy = dy * dy;
+            sum = sum + yy;
+            const float xx = dx * dx;
+            sum = sum + xx;
+            sum = sum * g(0x0083EBA8);
+            penalty = penalty - sum;
+            SetXmmScalar(0, Bits(xx));
+        }
+    }
+    const double dx = X87(double(at<float>(node, 0x44)) - double(at<float>(actor, 0x1350)));
+    const double dy = X87(double(at<float>(node, 0x48)) - double(at<float>(actor, 0x1354)));
+    const double dz = X87(double(at<float>(node, 0x4C)) - double(at<float>(actor, 0x1358)));
+    double sum = X87(dz * dz);
+    sum = X87(sum + X87(dy * dy));
+    sum = X87(sum + X87(dx * dx));
+    sum = X87(sum + double(penalty));
+    return X87(sum * double(weight));
+}
+
+// gathers the cover nodes near a point into the actor's candidates: the path node tree's query (origin, the two
+// query arguments, up to 256 {node, score} pairs in a stack buffer, the query's mask in eax) keeps the nodes the
+// filter callback accepts (when there is one) that are the sentient's own or free of claims against its team and
+// in general; each kept node is scored by the score callback, the pairs sorted by score, and the first ten (at most)
+// stored from the last to the first at +0x7f0, their count at +0x818. The callbacks take the actor in ecx and the
+// node in edx; the buffer sits where the game's frame has it (the query keeps its address in a global)
+uint32_t Actor_GatherCoverNodes(uint32_t actor, uint32_t mask, uint32_t origin, uint32_t a1, uint32_t a2, uint32_t filter,
+                                uint32_t score) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t frame = entry - 0x804;  // the kept count, then the buffer
+    const uint32_t buf = frame + 4;
+    ctx.esp = frame - 0x0C;                // the game's three pushes
+    int32_t n = int32_t(CallRegs(0x002B1060, {{&X86Context::ecx, origin}, {&X86Context::edi, title_global<uint32_t>(kPathNodeBlocks)}},
+                                 {a1, a2, buf, 0x100, mask}));
+    int32_t kept = 0;
+    auto take = [&](uint32_t pair) {
+        const uint32_t node = at<uint32_t>(pair, 0);
+        CallRegs(score, {{&X86Context::ecx, actor}, {&X86Context::edx, node}}, {});
+        at<float>(pair, 4) = float(X87_ST(0));
+        x87_pop(ctx);
+        kept++;
+    };
+    auto drop = [&](uint32_t pair) {
+        n--;
+        at<uint32_t>(pair, 0) = at<uint32_t>(buf, uint32_t(n) * 8);
+        at<uint32_t>(pair, 4) = at<uint32_t>(buf, uint32_t(n) * 8 + 4);
+    };
+    auto unclaimed = [&](uint32_t node) {
+        const uint32_t sentient = at<uint32_t>(actor, 4);
+        if (at<uint32_t>(node, 4) == sentient) return true;
+        const int32_t now = title_global<int32_t>(kLevelTime);
+        return now > at<int32_t>(node, at<uint32_t>(sentient, 4) * 4 + 8) && now > at<int32_t>(node, 8);
+    };
+    while (kept < n) {
+        const uint32_t pair = buf + uint32_t(kept) * 8;
+        const uint32_t node = at<uint32_t>(pair, 0);
+        bool ok = true;
+        if (filter != 0) ok = CallRegs(filter, {{&X86Context::ecx, actor}, {&X86Context::edx, node}}, {}) != 0;
+        if (ok && unclaimed(node)) take(pair);
+        else drop(pair);
+    }
+    uint32_t eax = Call(0x001EF880, {buf, uint32_t(n), 8, 0x001FBE60});  // qsort by the scores (0x1fbe60)
+    uint32_t count = uint32_t(n);
+    if (count > 10) count = 10;
+    if (int32_t(count) > 0) {
+        for (uint32_t i = 0; i < count; i++) at<uint32_t>(actor, 0x7F0 + i * 4) = at<uint32_t>(buf, (count - 1 - i) * 8);
+        eax = actor + 0x7F0 + count * 4;
+    }
+    at<uint32_t>(actor, 0x818) = count;
+    ctx.esp = entry;
+    return eax;
+}
+
+
+// an angle through a short and back, as ANGLE2SHORT and SHORT2ANGLE do it: truncated, low 16 bits
+float AngleThroughShort(float angle, uint32_t& bits) {
+    const float scaled = angle * g(0x0083EBD8);
+    bits = uint32_t(sse_cvtt(scaled)) & 0xFFFF;
+    return float(int32_t(bits)) * g(0x0083EBD4);
+}
+
+// the entity's angles (+0x150) set to the yaw alone, through a short; xmm0 zero, xmm1 the yaw
+void Actor_SetEntityYaw(uint32_t ent_ptr, float yaw) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t ent = at<uint32_t>(ent_ptr, 0);
+    uint32_t bits = 0;
+    const float y = AngleThroughShort(yaw, bits);
+    at<float>(ent, 0x150) = 0.0f;
+    at<float>(ent, 0x154) = y;
+    at<float>(ent, 0x158) = 0.0f;
+    ctx.eax = ent;
+    ctx.ecx = bits;
+    for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = 0;
+    ctx.xmm[1].u[0] = Bits(y);
+}
+
+// angles +4 (a) and +8, +0xc (both b) through a short each
+void Actor_SetAnglesThroughShort(uint32_t out, float a, float b) {
+    X86Context& ctx = *t_ctx;
+    uint32_t ecx = 0, edx = 0;
+    const float qa = AngleThroughShort(a, ecx);
+    at<float>(out, 4) = qa;
+    const float qb = AngleThroughShort(b, edx);
+    at<float>(out, 8) = qb;
+    at<float>(out, 0x0C) = qb;
+    ctx.ecx = ecx;
+    ctx.edx = edx;
+    SetXmmScalar(0, Bits(qb));
+    SetXmmScalar(1, title_global<uint32_t>(0x0083EBD4));
+    SetXmmScalar(2, Bits(b * g(0x0083EBD8)));
+}
+
+// the actor's path (+0x3c0, 0xf7 words) cleared, its lookahead (+0x3b4) back to the default, +0x38c of the path and
+// +0x7c4 of the actor 0
+void Actor_ResetPath(uint32_t actor) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t path = actor + 0x3C0;
+    for (uint32_t i = 0; i < 0xF7 * 4; i += 4) at<uint32_t>(path, i) = 0;
+    at<uint32_t>(path, 0x3B4) = title_global<uint32_t>(0x0083EBC8);
+    at<uint32_t>(path, 0x38C) = 0;
+    at<uint32_t>(actor, 0x7C4) = 0;
+    SetXmmScalar(0, title_global<uint32_t>(0x0083EBC8));
+    ctx.eax = 0, ctx.ecx = 0, ctx.edx = path;
+}
+
+// the index of the entity's slot (by the entity's +0x224) in the 16 slots of 0x1c bytes at 0x9881c8, 0 when none;
+// the slot (or the end) in end
+uint32_t Actor_FindSlotIndex(uint32_t ent, uint32_t& end) {
+    const uint32_t key = at<uint32_t>(ent, 0x224);
+    uint32_t index = 0;
+    for (end = 0x009881C8; end < 0x00988388; end += 0x1C, index++)
+        if (title_global<uint32_t>(end) == key) return index;
+    return 0;
+}
+
+
+// releases the claim of the actor's sentient on its node: Sentient_SetClaimedNode (0x200a00, the sentient in ebx)
+// to the null handle, from the game's pushed slot (the actor in ecx with its low word cleared); its eax
+uint32_t Actor_ReleaseNodeClaim(uint32_t actor) {
+    Pushed slot(actor);
+    title_global<uint16_t>(slot.addr()) = 0;
+    const uint32_t value = title_global<uint32_t>(slot.addr());
+    Pushed ebx(t_ctx->ebx);
+    return CallRegs(0x00200A00, {{&X86Context::eax, value}, {&X86Context::ebx, at<uint32_t>(actor, 4)}}, {value});
+}
+
+// a new node (0x20 bytes, built by 0x2028a0 from a and b) appended to the list (a count, its sentinel at +8, the last
+// node at +0xc): node {next = the sentinel, prev = the old last}; the node in eax
+uint32_t List_AppendNew(uint32_t list, uint32_t a, uint32_t b, uint32_t& old_last) {
+    uint32_t node = Call(0x00042C10, {0x20});
+    if (node != 0) node = CallRegs(0x002028A0, {{&X86Context::ecx, b}, {&X86Context::edi, node}}, {a});
+    at<uint32_t>(node, 0) = list + 8;
+    old_last = at<uint32_t>(list, 0x0C);
+    at<uint32_t>(node, 4) = old_last;
+    at<uint32_t>(old_last, 0) = node;
+    at<uint32_t>(list, 0x0C) = node;
+    at<uint32_t>(list, 0) += 1;
+    return node;
+}
+
+// the actor's path is dropped unless it still ends at the sentient's goal (0x200e90: the goal +0xc, its radius +0x18
+// in xmm4, height 80); 0 when dropped, else what the check gave
+uint32_t Actor_TrimPathAtGoal(uint32_t actor) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t sentient = at<uint32_t>(actor, 4);
+    SetXmmScalar(4, at<uint32_t>(sentient, 0x18));
+    Pushed esi(ctx.esi);
+    const uint32_t r = CallRegs(0x00200E90, {{&X86Context::eax, actor + 0x3C0}, {&X86Context::edx, sentient + 0x0C},
+                                {&X86Context::esi, actor + 0x3C0}}, {0x42A00000});
+    if (r != 0) return r;
+    Pushed ebx(ctx.ebx);
+    ClearPath(actor);
+    return 0;
+}
+
+// every actor with a path whose path crosses the bad place of its sentient's team (0x200e20) has it dropped
+void BadPlace_ClearCrossingPaths() {
+    X86Context& ctx = *t_ctx;
+    Pushed ebp(ctx.ebp), esi(ctx.esi), edi(ctx.edi);
+    uint32_t actor = CallReg(&X86Context::esi, 0xFFFFFFFF, 0x001FC0C0, {});
+    if (actor == 0) return;
+    Pushed ebx(ctx.ebx);
+    while (actor != 0) {
+        if (at<int16_t>(actor, 0x740) > 0) {
+            const uint32_t team = at<uint32_t>(at<uint32_t>(actor, 4), 4);
+            if (CallRegs(0x00200E20, {{&X86Context::eax, actor + 0x3C0}, {&X86Context::esi, actor + 0x3C0}, {&X86Context::edi, actor}},
+                         {team}) != 0) {
+                ClearPath(actor);
+            }
+        }
+        actor = CallRegs(0x001FC060, {{&X86Context::eax, actor}, {&X86Context::esi, 0xFFFFFFFF}, {&X86Context::edi, actor}}, {});
+    }
+}
+
+
+}  // namespace decomp
+
+using decomp::Arg;
+using decomp::ArgF;
+
+// the actor in ecx, the node in edx; the score on the x87 stack
+DECOMP_FUNC(00201640) {
+    uint32_t eax = 0;
+    const double score = decomp::Actor_CoverNodeScore(ctx.ecx, ctx.edx, eax);
+    ctx.eax = eax;
+    x87_push(ctx, score);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in ebx, the query's mask in eax, origin, the two query arguments and the callbacks on the stack (the
+// function pops them)
+DECOMP_FUNC(001FFE10) {
+    ctx.eax = decomp::Actor_GatherCoverNodes(ctx.ebx, ctx.eax, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4));
+    ctx.esp += 0x18;
+}
+
+// the entity pointer's pointer in eax, the yaw in xmm1
+DECOMP_FUNC(001FFD10) {
+    decomp::Actor_SetEntityYaw(ctx.eax, ctx.xmm[1].f[0]);
+    decomp::ReturnCdecl(ctx);
+}
+
+// out in eax, a in xmm1, b on the stack (the function pops it)
+DECOMP_FUNC(001FFD50) {
+    decomp::Actor_SetAnglesThroughShort(ctx.eax, ctx.xmm[1].f[0], ArgF(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the actor in esi
+DECOMP_FUNC(001FFDE0) {
+    decomp::Actor_ResetPath(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in ecx; the index in eax, the slot in ecx
+DECOMP_FUNC(00200300) {
+    uint32_t end = 0;
+    ctx.edx = decomp::at<uint32_t>(ctx.ecx, 0x224);
+    ctx.eax = decomp::Actor_FindSlotIndex(ctx.ecx, end);
+    ctx.ecx = end;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax: its slot's first word cleared (slot 0 when none)
+DECOMP_FUNC(00200330) {
+    uint32_t end = 0;
+    ctx.edx = decomp::at<uint32_t>(ctx.eax, 0x224);
+    const uint32_t index = decomp::Actor_FindSlotIndex(ctx.eax, end);
+    ctx.eax = end;
+    ctx.ecx = index * 0x1C;
+    decomp::title_global<uint32_t>(0x009881C8 + ctx.ecx) = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in ecx (ecx ends as the game's slot pops it)
+DECOMP_FUNC(00201E70) {
+    const uint32_t actor = ctx.ecx;
+    ctx.eax = decomp::Actor_ReleaseNodeClaim(actor);
+    ctx.ecx = actor & 0xFFFF0000u;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list in esi, a and b on the stack (the function pops them); the node in eax
+DECOMP_FUNC(00203240) {
+    uint32_t old_last = 0;
+    ctx.eax = decomp::List_AppendNew(ctx.esi, Arg(ctx, 0), Arg(ctx, 1), old_last);
+    ctx.ecx = old_last;
+    ctx.edx = ctx.esi + 8;
+    ctx.esp += 12;
+}
+
+// the actor in edi
+DECOMP_FUNC(00201CF0) {
+    ctx.eax = decomp::Actor_TrimPathAtGoal(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00201E00) {
+    decomp::BadPlace_ClearCrossingPaths();
+    ctx.eax = 0;
+    decomp::ReturnCdecl(ctx);
+}
