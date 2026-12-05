@@ -1,0 +1,336 @@
+// The decomp checker, for harness builds on Linux only (sdk/harness/build.sh ... -e tools/decomp/check.cpp).
+//
+// With DECOMP_CHECK=1 every decompiled function is checked while the game plays: on a sample of its calls the
+// recompiled original runs first, then the guest state is put back and the decompiled version runs from the same
+// state, and the two results are compared. Guest memory is write-protected during both runs, so only the pages each
+// version wrote are saved, put back and compared; the guest stack below the caller's esp (each version's own
+// locals) is left out. Registers compared: ebx, esi, edi, ebp, esp and the x87 stack; eax and xmm0 are counted
+// apart, since a function that returns nothing in them leaves them as scratch (one that returns a value in eax or
+// xmm0 must show 0 there). Two not-a-number floats count as equal (the recompiled code does not
+// keep their sign either).
+//
+// Output lines on stderr, all starting "DCHECK ":
+//   DCHECK 0027BD90 ok 10 bad 0 eax 0 xmm0 0 skipped 0 (waited 0, full 0)     after 1, 10, 50, 100, 200 and 300 checks, and at every bad one
+//   DCHECK 0027BD90 BAD call 3: mem 00972BF0 orig 3F800000 decomp 00000000   (first 8 differences of a bad check)
+// Other guest threads that write memory during a check wait for it to end (a check is "skipped" when one waits
+// over 2 s). Env: DECOMP_CHECK=1 turns it on, DECOMP_CHECK_SKIP=addr,addr runs those functions unchecked,
+// DECOMP_CHECK_ONLY=addr,addr checks only those.
+#ifndef _WIN32
+#include <pthread.h>
+#include <sched.h>
+#include <signal.h>
+#include <sys/mman.h>
+#include <time.h>
+#include <unistd.h>
+#include <execinfo.h>
+
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "decomp/decomp.h"
+#include "kernel/memory.h"
+
+namespace {
+
+constexpr uint32_t kPages = 0x100000;  // 4 GB of 4 KB pages
+constexpr uint32_t kMaxDirty = 8192;   // pages saved per check (32 MB)
+
+struct Dirty {
+    uint32_t page;  // guest address, the contiguous view for physical memory
+    bool by_original, by_decomp;
+    uint8_t before[mem::kPage], after_original[mem::kPage];
+};
+
+uint8_t* g_base = nullptr;
+std::vector<Dirty> g_dirty;            // preallocated: the fault handler must not allocate
+std::vector<int32_t> g_index;          // page -> g_dirty slot, -1
+std::vector<uint8_t> g_protected;      // page -> 1 while write-protected
+std::vector<std::pair<uint32_t, uint32_t>> g_ranges;  // protected ranges this check
+uint32_t g_used = 0;
+std::atomic<int> g_phase{0};           // 0 idle, 1 original runs, 2 decomp runs
+std::atomic<pthread_t> g_owner{};
+std::atomic<bool> g_disturbed{false}, g_overflow{false};
+std::mutex g_check_lock;               // one check at a time
+struct sigaction g_previous;
+thread_local int t_retries = 0;
+
+bool Physical(uint32_t page) {
+    return (page >= mem::kContiguousBase && page < mem::kContiguousBase + mem::kPhysicalSize) ||
+           (page >= mem::kWriteCombineBase && page < mem::kWriteCombineBase + mem::kPhysicalSize);
+}
+uint32_t Canonical(uint32_t page) {
+    if (page >= mem::kWriteCombineBase && page < mem::kWriteCombineBase + mem::kPhysicalSize)
+        return page - mem::kWriteCombineBase + mem::kContiguousBase;
+    return page;
+}
+
+// a page and its other view; the protected mark is set before a page is protected and cleared after it is
+// unprotected, so a fault on a protected page always finds its mark
+void SetPage(uint32_t page, bool writable) {
+    const int prot = writable ? PROT_READ | PROT_WRITE : PROT_READ;
+    page = Canonical(page);
+    const bool physical = Physical(page);
+    const uint32_t other = page - mem::kContiguousBase + mem::kWriteCombineBase;
+    if (!writable) {
+        g_protected[page >> 12] = 1;
+        if (physical) g_protected[other >> 12] = 1;
+    }
+    mprotect(g_base + page, mem::kPage, prot);
+    if (physical) mprotect(g_base + other, mem::kPage, prot);
+    if (writable) {
+        g_protected[page >> 12] = 0;
+        if (physical) g_protected[other >> 12] = 0;
+    }
+}
+
+void ProtectAll() {
+    for (auto& r : g_ranges) {
+        std::memset(&g_protected[r.first >> 12], 1, (r.second - r.first) >> 12);
+        mprotect(g_base + r.first, size_t(r.second - r.first), PROT_READ);
+    }
+}
+
+void UnprotectAll() {
+    for (auto& r : g_ranges) {
+        mprotect(g_base + r.first, size_t(r.second - r.first), PROT_READ | PROT_WRITE);
+        std::memset(&g_protected[r.first >> 12], 0, (r.second - r.first) >> 12);
+    }
+}
+
+// the committed guest memory, as ranges
+void FindRanges() {
+    g_ranges.clear();
+    g_ranges.push_back({mem::kContiguousBase, mem::kContiguousBase + mem::kPhysicalSize});
+    g_ranges.push_back({mem::kWriteCombineBase, mem::kWriteCombineBase + mem::kPhysicalSize});
+    uint32_t start = 0;
+    bool in = false;
+    for (uint64_t p = 0; p < 0x100000000ull; p += mem::kPage) {
+        const uint32_t page = uint32_t(p);
+        const bool c = !Physical(page) && mem::IsCommitted(page);
+        if (c && !in) start = page, in = true;
+        if (!c && in) g_ranges.push_back({start, page}), in = false;
+    }
+    if (in) g_ranges.push_back({start, 0xFFFFF000u});
+}
+
+void OnFault(int sig, siginfo_t* info, void* uc) {
+    uint8_t* a = static_cast<uint8_t*>(info->si_addr);
+    if (g_base && a >= g_base && a < g_base + 0x100000000ull) {
+        const uint32_t page = uint32_t(a - g_base) & ~(mem::kPage - 1);
+        if (g_protected[page >> 12]) {
+            t_retries = 0;
+            if (!pthread_equal(pthread_self(), g_owner.load())) {
+                // another guest thread: wait for the check to end
+                timespec t{0, 200000};
+                for (int i = 0; i < 10000 && g_protected[page >> 12]; i++) nanosleep(&t, nullptr);
+                if (g_protected[page >> 12]) {
+                    if (g_phase.load() != 0) g_disturbed = true;
+                    SetPage(page, true);
+                }
+                return;
+            }
+            const uint32_t key = Canonical(page);
+            int32_t slot = g_index[key >> 12];
+            if (slot < 0) {
+                if (g_used == kMaxDirty) {
+                    g_overflow = true;
+                    SetPage(page, true);
+                    return;
+                }
+                slot = int32_t(g_used++);
+                g_index[key >> 12] = slot;
+                Dirty& d = g_dirty[size_t(slot)];
+                d.page = key;
+                d.by_original = d.by_decomp = false;
+                std::memcpy(d.before, g_base + key, mem::kPage);
+            }
+            (g_phase.load() == 1 ? g_dirty[size_t(slot)].by_original : g_dirty[size_t(slot)].by_decomp) = true;
+            SetPage(page, true);
+            return;
+        }
+    }
+    // a guest page just being protected or unprotected by the check: try again for a while
+    if (g_base && a >= g_base && a < g_base + 0x100000000ull && t_retries < 200) {
+        t_retries++;
+        timespec t{0, 500000};
+        nanosleep(&t, nullptr);
+        return;
+    }
+    // not ours
+    {
+        char m[160];
+        const int len = std::snprintf(m, sizeof m, "DCHECK fault at %p (guest %08lX) phase %d\n", info->si_addr,
+                                      (unsigned long)(a - g_base), g_phase.load());
+        (void)!write(2, m, size_t(len));
+        void* frames[32];
+        backtrace_symbols_fd(frames, backtrace(frames, 32), 2);
+    }
+    if (g_previous.sa_flags & SA_SIGINFO && g_previous.sa_sigaction) return g_previous.sa_sigaction(sig, info, uc);
+    if (g_previous.sa_handler != SIG_DFL && g_previous.sa_handler != SIG_IGN) return g_previous.sa_handler(sig);
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+struct Stats {
+    uint32_t calls = 0, ok = 0, bad = 0, eax = 0, xmm0 = 0, skipped = 0, waited = 0, overflow = 0;
+};
+std::mutex g_stats_lock;
+std::unordered_map<uint32_t, Stats> g_stats;
+std::set<uint32_t> g_skip, g_only;
+thread_local bool t_in_check = false;
+
+bool SameWord(uint32_t a, uint32_t b) {
+    if (a == b) return true;
+    const bool na = (a & 0x7F800000) == 0x7F800000 && (a & 0x7FFFFF);
+    const bool nb = (b & 0x7F800000) == 0x7F800000 && (b & 0x7FFFFF);
+    return na && nb;
+}
+
+bool SameDouble(double a, double b) { return std::memcmp(&a, &b, 8) == 0 || (std::isnan(a) && std::isnan(b)); }
+
+void Report(uint32_t addr, const Stats& s) {
+    std::fprintf(stderr, "DCHECK %08X ok %u bad %u eax %u xmm0 %u skipped %u (waited %u, full %u)\n", addr, s.ok, s.bad,
+                 s.eax, s.xmm0, s.skipped, s.waited, s.overflow);
+}
+
+void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn original, decomp::GuestFn run) {
+    if (t_in_check || g_skip.count(addr) || (!g_only.empty() && !g_only.count(addr))) return run(ctx, base);
+    uint32_t n;
+    {
+        std::lock_guard<std::mutex> lock(g_stats_lock);
+        n = ++g_stats[addr].calls;
+    }
+    const bool sample = n <= 20 || (n % 50 == 0 && n <= 14000);
+    if (!sample) return run(ctx, base);
+    std::lock_guard<std::mutex> one(g_check_lock);
+    t_in_check = true;
+    FindRanges();
+    g_used = 0;
+    g_disturbed = false;
+    g_overflow = false;
+    g_owner = pthread_self();
+    const X86Context before = ctx;
+
+    g_phase = 1;
+    ProtectAll();
+    original(ctx, base);
+    const X86Context after_original = ctx;
+    for (uint32_t i = 0; i < g_used; i++) {
+        Dirty& d = g_dirty[i];
+        if (!d.by_original) continue;
+        std::memcpy(d.after_original, g_base + d.page, mem::kPage);
+        std::memcpy(g_base + d.page, d.before, mem::kPage);
+        SetPage(d.page, false);
+    }
+    ctx = before;
+    g_phase = 2;
+    run(ctx, base);
+
+    // compare (other threads are still held)
+    char lines[8][160];
+    int nlines = 0;
+    const auto note = [&](const char* fmt, auto... v) {
+        if (nlines < 8) std::snprintf(lines[nlines], sizeof lines[0], fmt, v...);
+        nlines++;
+    };
+    const auto reg = [&](const char* name, uint32_t a, uint32_t b) {
+        if (a != b) note("reg %s orig %08X decomp %08X", name, a, b);
+    };
+    reg("ebx", after_original.ebx, ctx.ebx);
+    reg("esi", after_original.esi, ctx.esi);
+    reg("edi", after_original.edi, ctx.edi);
+    reg("ebp", after_original.ebp, ctx.ebp);
+    reg("esp", after_original.esp, ctx.esp);
+    reg("x87 top", after_original.top, ctx.top);
+    if (after_original.top == ctx.top && ctx.top != before.top) {
+        for (uint32_t i = ctx.top; i != before.top; i = (i + 1) & 7)
+            if (!SameDouble(after_original.st[i], ctx.st[i])) note("x87 st%u orig %a decomp %a", (i - ctx.top) & 7, after_original.st[i], ctx.st[i]);
+    }
+    const uint32_t stack_low = before.esp - 0x100000, stack_high = before.esp;
+    for (uint32_t i = 0; i < g_used; i++) {
+        const Dirty& d = g_dirty[i];
+        const uint8_t* want = d.by_original ? d.after_original : d.before;
+        const uint8_t* got = g_base + d.page;
+        for (uint32_t o = 0; o < mem::kPage; o += 4) {
+            const uint32_t va = d.page + o;
+            if (va >= stack_low && va < stack_high) continue;
+            uint32_t a, b;
+            std::memcpy(&a, want + o, 4);
+            std::memcpy(&b, got + o, 4);
+            if (!SameWord(a, b)) note("mem %08X orig %08X decomp %08X", va, a, b);
+        }
+    }
+    // compared before other threads may write again
+    UnprotectAll();
+    g_phase = 0;
+    for (uint32_t i = 0; i < g_used; i++) g_index[g_dirty[i].page >> 12] = -1;
+    const bool xmm0 = !SameWord(after_original.xmm[0].u[0], ctx.xmm[0].u[0]);
+    const bool eax = after_original.eax != ctx.eax;
+    t_in_check = false;
+
+    std::lock_guard<std::mutex> lock(g_stats_lock);
+    Stats& s = g_stats[addr];
+    const bool skipped = g_disturbed || g_overflow;
+    if (skipped) {
+        s.skipped++;
+        s.waited += g_disturbed;
+        s.overflow += g_overflow;
+    }
+    else if (nlines)
+        s.bad++;
+    else
+        s.ok++;
+    if (!skipped && xmm0) s.xmm0++;
+    if (!skipped && eax) s.eax++;
+    const uint32_t done = s.ok + s.bad + s.skipped;
+    if (!skipped && nlines) {
+        for (int i = 0; i < nlines && i < 8; i++) std::fprintf(stderr, "DCHECK %08X BAD call %u: %s\n", addr, n, lines[i]);
+        if (nlines > 8) std::fprintf(stderr, "DCHECK %08X BAD call %u: ... %d differences in all\n", addr, n, nlines);
+    }
+    if ((!skipped && nlines) || done == 1 || done == 10 || done == 50 || done == 100 || done == 200 || done == 300) Report(addr, s);
+}
+
+std::set<uint32_t> ParseList(const char* s) {
+    std::set<uint32_t> out;
+    while (s && *s) {
+        char* end;
+        const unsigned long v = std::strtoul(s, &end, 16);
+        if (end == s) break;
+        out.insert(uint32_t(v));
+        s = *end ? end + 1 : end;
+    }
+    return out;
+}
+
+struct Install {
+    Install() {
+        if (!std::getenv("DECOMP_CHECK")) return;
+        g_skip = ParseList(std::getenv("DECOMP_CHECK_SKIP"));
+        g_only = ParseList(std::getenv("DECOMP_CHECK_ONLY"));
+        g_dirty.resize(kMaxDirty);
+        g_index.assign(kPages, -1);
+        g_protected.assign(kPages, 0);
+        struct sigaction sa {};
+        sa.sa_sigaction = OnFault;
+        sa.sa_flags = SA_SIGINFO | SA_NODEFER;
+        sigemptyset(&sa.sa_mask);
+        sigaction(SIGSEGV, &sa, &g_previous);
+        decomp::g_check = [](X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn original,
+                             decomp::GuestFn run) {
+            if (!g_base) g_base = mem::Base();
+            Check(ctx, base, addr, original, run);
+        };
+        std::fprintf(stderr, "DCHECK on\n");
+    }
+} g_install;
+
+}  // namespace
+#endif

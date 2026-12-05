@@ -118,16 +118,25 @@ inline bool Off() {
     return off;
 }
 
+// a checker of decompiled functions (tools/decomp/check.cpp, in harness builds only) sets this: it runs the function,
+// usually by run, sometimes also the recompiled original beside it to compare the two
+using GuestFn = void (*)(X86Context&, uint8_t*);
+inline void (*g_check)(X86Context& ctx, uint8_t* base, uint32_t addr, GuestFn original, GuestFn run) = nullptr;
+
 }  // namespace decomp
 
 // DECOMP_FUNC(0027BD90) { ... }: the decompiled function in place of the recompiled one at that address; the body
 // gets the guest thread as ctx and ends with its return (ReturnCdecl)
-#define DECOMP_FUNC(addr)                                       \
-    X86_EXTERN_FUNC(__imp__sub_##addr);                         \
-    static void decomp_##addr(X86Context& ctx);                 \
-    X86_FUNC(sub_##addr) {                                      \
-        if (decomp::Off()) return __imp__sub_##addr(ctx, base); \
-        decomp::Entry entry(ctx);                               \
-        decomp_##addr(ctx);                                     \
-    }                                                           \
+#define DECOMP_FUNC(addr)                                                                               \
+    X86_EXTERN_FUNC(__imp__sub_##addr);                                                                 \
+    static void decomp_##addr(X86Context& ctx);                                                         \
+    static void decomp_run_##addr(X86Context& ctx, uint8_t*) {                                          \
+        decomp::Entry entry(ctx);                                                                       \
+        decomp_##addr(ctx);                                                                             \
+    }                                                                                                   \
+    X86_FUNC(sub_##addr) {                                                                              \
+        if (decomp::Off()) return __imp__sub_##addr(ctx, base);                                         \
+        if (decomp::g_check) return decomp::g_check(ctx, base, 0x##addr, __imp__sub_##addr, decomp_run_##addr); \
+        decomp_run_##addr(ctx, base);                                                                   \
+    }                                                                                                   \
     static void decomp_##addr(X86Context& ctx)

@@ -1,0 +1,27 @@
+#!/bin/bash
+# check_run.sh EXE RUN_DIR [SECONDS] [ENV=..]: plays the harness from the front end into Oran with every decompiled
+# function checked against the original (tools/decomp/check.cpp), then prints each function's last DCHECK line.
+# EXE is a harness built with -e tools/decomp/check.cpp; RUN_DIR is this run's own folder (one per parallel run).
+set -u
+EXE=$(realpath "$1"); RUN=$2; T=${3:-60}; shift 3 2>/dev/null || shift $#
+REPO=$(cd "$(dirname "$0")/../.." && pwd)
+mkdir -p "$RUN"; cd "$RUN" || exit 1
+rm -rf cmd poke snap logs run.out hdd
+# the saved profile the menu presses expect (a copy of a run that has been through the front end once)
+cp -a "$REPO/.local/decomp_hdd" hdd
+env DECOMP_CHECK=1 DECOMP_FORCE=1 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
+PID=$!
+press() { echo "$1" > cmd; sleep "$2"; }
+sleep 12
+# A through the front end until the mission plays (CG_CalcVrect 0x27C3F0 runs each frame of play), at most 3 minutes
+for i in $(seq 1 45); do
+    grep -aq "DCHECK 0027C3F0" run.out && break
+    press "A 200" 4
+done
+sleep 3
+# walk, look, fire, crouch, aim: exercise the view, weapons and player code
+for i in 1 2 3; do press "LS 120" 2; press "LSL 60" 1; press "RT 10" 1; press "LT 120" 2; press "B 10" 1; done
+sleep "$T"
+kill "$PID" 2>/dev/null; sleep 1; kill -9 "$PID" 2>/dev/null
+grep -a "^DCHECK" run.out | awk '$2 ~ /^[0-9A-F]+$/ && $3 == "ok" {last[$2]=$0} $3 == "BAD" {bad[$2]++} END {for (a in last) print last[a]}' | sort
+echo "bad lines: $(grep -ac 'DCHECK [0-9A-F]* BAD' run.out)  crashed: $(grep -aci 'segmentation\|abort\|terminate called\|crash' run.out)"
