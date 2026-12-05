@@ -14,3 +14,9 @@
 | AnimTree_SetGoalWeightInternal | 0x2C9940 | xanim.cpp | play check (10), fork test (374) |
 | AnimTree_SetGoalWeightClamped | 0x2D7D40 | xanim.cpp | fork test (359) |
 | AnimTree_SetKnob | 0x2D7DB0 | xanim.cpp | fork test (364) |
+| AnimTree_AllocInfo | 0x2C3ED0 | xanim.cpp | play check (10), fork test (164) |
+| AnimTree_FreeInactive_r | 0x2C48C0 | xanim.cpp | play check (10), fork test (400) |
+| AnimTree_SetGoalWeight | 0x2CF090 | xanim.cpp | play check (10), fork test (348) |
+| AnimTree_GetAvgFrequency_r | 0x2AF0A0 | xanim.cpp | play check (50), fork test (400) |
+| AnimTree_ResetTime | 0x2BE5A0 | xanim.cpp | play check (10), fork test (400) |
+| AnimTree_SetKnobAll | 0x2CF330 | xanim.cpp | play check (10), fork test (352) |
