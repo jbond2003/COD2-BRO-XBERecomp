@@ -2,3 +2,11 @@
 
 | Function | Address | File | Checked |
 |---|---|---|---|
+| Sound stop all sounds | 0x2C8D60 | src/decomp/snd.cpp | play, bad 0 (with the checker's sound clock and DirectSound noise filter) |
+| Sound free level sounds | 0x2C8ED0 | src/decomp/snd.cpp | made-up tests, bad 0 (made-up channels and owner pool entry) |
+| Sound stop channel | 0x2C3400 | src/decomp/snd.cpp | play, bad 0 |
+| Sound stop crossfade channels | 0x2CE6A0 | src/decomp/snd.cpp | made-up tests, bad 0 |
+| Sound update channels | 0x2C8C20 | src/decomp/snd.cpp | made-up tests, bad 0 (made-up channels, with and without a solo owner) |
+| Sound reapply channel parameters | 0x2C31A0 | src/decomp/snd.cpp | play, bad 0 |
+| Sound set handle volume | 0x2BD140 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Music play | 0x2CE520 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
