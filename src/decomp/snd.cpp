@@ -266,6 +266,130 @@ uint32_t SndHw_ReleaseSlot(uint32_t index) {
     return s;
 }
 
+// the channels (eax) that are not paused stopped (S_StopChannel with the channel in edi); eax as the code leaves it
+uint32_t S_StopUnpausedChannels(uint32_t channels) {
+    StackDepth pushes(8);  // esi, edi
+    uint32_t eax = channels;
+    uint32_t ch = channels;
+    for (uint32_t n = 0x200; n != 0; n--, ch += 0x30) {
+        eax = (eax & 0xFFFFFF00u) | at<uint8_t>(ch, 8);
+        if ((eax & 0xFF) == 0)
+            eax = CallRegs(0x002C3400, {{&X86Context::eax, eax}, {&X86Context::esi, n}, {&X86Context::edi, ch}}, {});
+    }
+    return eax;
+}
+
+// every channel (eax) with a voice resumed (SndVoice_Resume) and marked running, or paused (SndVoice_Pause) and marked
+// paused (+8); eax as the code leaves it
+uint32_t S_SetAllChannelsPaused(uint32_t channels, bool pause) {
+    StackDepth pushes(8);  // esi, edi
+    uint32_t eax = channels;
+    uint32_t ch = channels;
+    for (uint32_t n = 0x200; n != 0; n--, ch += 0x30) {
+        eax = at<uint32_t>(ch, 0);
+        if (eax == 0xFFFFFFFFu) continue;
+        eax = CallRegs(pause ? 0x000C41B0 : 0x000C4220, {{&X86Context::esi, ch}, {&X86Context::edi, n}}, {eax});
+        at<uint8_t>(ch, 8) = pause ? 1 : 0;
+    }
+    return eax;
+}
+
+// whether a sound reference (eax) is done: not paused (+8) and its voice (+0) gone or in none of the states 2 to 5;
+// al the answer, the other bytes of eax as the code leaves them
+uint32_t SoundRef_IsDone(uint32_t ref) {
+    const uint8_t paused = at<uint8_t>(ref, 8);
+    t_ctx->ecx = (t_ctx->ecx & 0xFFFFFF00u) | paused;
+    if (paused != 0) return ref & 0xFFFFFF00u;
+    const uint32_t voice = at<uint32_t>(ref, 0);
+    if (voice == 0xFFFFFFFFu) return 0xFFFFFF01u;
+    const uint32_t s = Call(kVoiceState, {voice});
+    if (s == 4 || s == 2 || s == 3 || s == 5) return s & 0xFFFFFF00u;
+    return (s & 0xFFFFFF00u) | 1;
+}
+
+// the sound reference's (ecx) source (eax) kept (+0x28) and its origin (+0x30, through a local) given to the voice
+// (SndVoice_SetOrigin)
+uint32_t SoundRef_SetSource(uint32_t ref, uint32_t source) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    at<uint32_t>(ref, 0x28) = source;
+    const uint32_t voice = at<uint32_t>(ref, 0);
+    ctx.ecx = voice;
+    if (voice == 0xFFFFFFFFu) return source;
+    StackDepth locals(0xC);
+    const uint32_t L = entry - 0xC;
+    for (uint32_t i = 0; i < 12; i += 4) kernel::W32(L + i, at<uint32_t>(source, 0x30 + i));
+    ctx.xmm[0].u[0] = at<uint32_t>(source, 0x38);
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    return CallRegs(0x000C4690, {{&X86Context::eax, L}, {&X86Context::ecx, voice}}, {voice, L});
+}
+
+// the sound memory's base and size from two sizes, each a whole number of 0x240-byte blocks (rounded up, and the
+// second less one block, both by the code's multiply by 0x38e38e39), and the bank allocator's words (0x8bed04 0x40,
+// 0x8bed08 -1); eax the multiply's low half, ecx the second size less 0x240, edx the second result
+uint32_t SndMem_Init(uint32_t a, uint32_t b) {
+    auto blocks = [](uint32_t x) {
+        const uint32_t hi = uint32_t((uint64_t(x) * 0x38E38E39u) >> 32) >> 7;
+        return (hi * 9) << 6;
+    };
+    title_global<uint32_t>(0x0091F648) = blocks(a + 0x23F);
+    const uint32_t r = blocks(b - 0x240);
+    const uint32_t low = (b - 0x240) * 0x38E38E39u;
+    title_global<uint32_t>(0x0091F64C) = r;
+    title_global<uint32_t>(0x008BED04) = 0x40;
+    title_global<uint32_t>(0x008BED08) = 0xFFFFFFFFu;
+    t_ctx->ecx = b - 0x240;
+    t_ctx->edx = r;
+    return low;
+}
+
+// an effect by id in a list (esi: count +0, effects +4) whose id (+0x4c) is `id` (edi); 0 when none
+uint32_t FX_FindEffectById(uint32_t list, uint32_t id) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t n = at<uint32_t>(list, 0);
+    ctx.ecx = n;
+    for (uint32_t i = 0; i < n; i++) {
+        ctx.edx = list + 4 + i * 4;
+        if (at<uint32_t>(at<uint32_t>(ctx.edx, 0), 0x4C) == id) return at<uint32_t>(list + i * 4, 4);
+    }
+    if (n != 0) ctx.edx = list + 4 + n * 4;
+    return 0;
+}
+
+// a sound handle (slot in the low 12 bits, generation above) given back to its manager (esi): when the slot is below
+// 0x200 and its generation (+0x44 + slot*8) matches, its free bit set (+0 bitmap), the generation raised and its
+// entry (+0x40) cleared. eax as the code leaves it
+uint32_t SoundHandle_Free(uint32_t manager, uint32_t handle) {
+    X86Context& ctx = *t_ctx;
+    if (handle == 0) return 0;
+    const uint32_t slot = handle & 0xFFF;
+    ctx.edx = slot;
+    if (int32_t(slot) >= 0x200) return handle;
+    ctx.ecx = at<uint32_t>(manager + slot * 8, 0x44);
+    if (ctx.ecx != handle >> 12) return handle >> 12;
+    ctx.ecx = slot & 0x1F;
+    const uint32_t word = uint32_t(int32_t(slot) >> 5);
+    at<uint32_t>(manager + word * 4, 0) |= 1u << (slot & 0x1F);
+    at<uint32_t>(manager + slot * 8, 0x44) += 1;
+    at<uint32_t>(manager + slot * 8, 0x40) = 0;
+    return word;
+}
+
+// a bank load request's state by handle (its slot (handle >> 16) % 12 of 0x8bd770, 0x20 bytes each): 1 while its
+// state (+4) is not 3, 0 once it is, -1 for a stale handle
+uint32_t SndBank_IsLoading(uint32_t handle) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t slot = ((handle >> 16) % 12) * 32 + 0x008BD770;
+    ctx.edx = slot;
+    if (at<uint32_t>(slot, 0) != handle) {
+        ctx.ecx = handle;
+        return 0xFFFFFFFFu;
+    }
+    ctx.edx = at<uint32_t>(slot, 4);
+    ctx.ecx = ctx.edx != 3 ? 1 : 0;
+    return ctx.ecx;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(000C6390) {
@@ -443,5 +567,59 @@ DECOMP_FUNC(000C6490) {
 // cdecl: the slot index
 DECOMP_FUNC(000C8580) {
     ctx.eax = decomp::SndHw_ReleaseSlot(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the channels in eax
+DECOMP_FUNC(002C8D30) {
+    ctx.eax = decomp::S_StopUnpausedChannels(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the channels in eax (S_ResumeAllChannels)
+DECOMP_FUNC(002B6BA0) {
+    ctx.eax = decomp::S_SetAllChannelsPaused(ctx.eax, false);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the channels in eax (S_PauseAllChannels)
+DECOMP_FUNC(002B6BE0) {
+    ctx.eax = decomp::S_SetAllChannelsPaused(ctx.eax, true);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the reference in eax
+DECOMP_FUNC(002B6CD0) {
+    ctx.eax = decomp::SoundRef_IsDone(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the reference in ecx, the source in eax
+DECOMP_FUNC(002BD4E0) {
+    ctx.eax = decomp::SoundRef_SetSource(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the two sizes
+DECOMP_FUNC(000C8320) {
+    ctx.eax = decomp::SndMem_Init(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list in esi, the id in edi
+DECOMP_FUNC(00296A80) {
+    ctx.eax = decomp::FX_FindEffectById(ctx.esi, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the manager in esi, the handle on the stack (ret 4)
+DECOMP_FUNC(0001EEE0) {
+    ctx.eax = decomp::SoundHandle_Free(ctx.esi, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// cdecl: the request handle
+DECOMP_FUNC(000C5C20) {
+    ctx.eax = decomp::SndBank_IsLoading(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }

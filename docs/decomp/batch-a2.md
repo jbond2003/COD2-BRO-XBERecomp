@@ -34,3 +34,12 @@
 | Sound reference set volume scale | 0x2ADEA0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
 | Sound set master volume | 0xC6490 | src/decomp/snd.cpp | play, bad 0 |
 | Sound hardware slot release | 0xC8580 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound stop unpaused channels | 0x2C8D30 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound resume all channels | 0x2B6BA0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound pause all channels | 0x2B6BE0 | src/decomp/snd.cpp | made-up tests, bad 0 |
+| Sound reference done | 0x2B6CD0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound reference set source | 0x2BD4E0 | src/decomp/snd.cpp | play, bad 0 |
+| Sound memory init | 0xC8320 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 (three sizes) |
+| Effect find by id | 0x296A80 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound handle free | 0x1EEE0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound bank loading | 0xC5C20 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
