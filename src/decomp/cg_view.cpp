@@ -12,6 +12,9 @@ namespace {
 constexpr uint32_t kShakes = 0x0097300C;  // the 4 camera shakes, 0x24 bytes each
 constexpr uint32_t kCrtSqrt = 0x0033ACF4;  // the C library's __CIsqrt: its argument and result on the x87 stack
 constexpr uint32_t kRand = 0x001EFCC0;     // the C library's rand()
+constexpr uint32_t kSinCos = 0x000110F0;       // SinCos(eax sin, ecx cos, radians)
+constexpr uint32_t kAngleVectors = 0x002A2AF0;  // AngleVectors(angles, forward, edi right, esi up)
+constexpr uint32_t kAxisToAngles = 0x002A27F0;  // AxisToAngles(ecx axis, eax angles)
 constexpr uint32_t kSetSceneCallback = 0x0005E5C0;       // nglSetSceneCallback(slot, function, data)
 constexpr uint32_t kStopShellShockSound = 0x0027B860;    // CG_StopShellShockSound()
 constexpr uint32_t kUpdateShellShockSound = 0x0027C5C0;  // CG_UpdateShellShockSound(ebx params, elapsed, duration)
@@ -49,6 +52,11 @@ int32_t Ms(uint32_t value) {
 int32_t MsAtLeast1(uint32_t value) {
     const int32_t ms = Ms(value);
     return ms < 1 ? 1 : ms;
+}
+
+// AngleVectors of the view's angles (0x00972bf0): forward, right, up, 3 floats each from addr
+void ViewVectors(uint32_t addr) {
+    CallRegs(kAngleVectors, {{&X86Context::edi, addr + 12}, {&X86Context::esi, addr + 24}}, {0x00972BF0, addr});
 }
 
 }  // namespace
@@ -146,6 +154,98 @@ void CG_UpdateShellShock(int32_t start, int32_t duration, uint32_t params) {
     title_global<float>(0x00973A5C) = 0.0f;
     title_global<float>(0x00973A60) = 0.0f;
     title_global<uint32_t>(0x00961770) = 0;
+}
+
+// a point given in view space (forward, left, up) to the world: turned by the view's angles and moved to the view's
+// origin (0x00972bb0)
+void CG_ViewToWorld(uint32_t v) {
+    const float v0 = at<float>(v, 0), v1 = at<float>(v, 4), v2 = at<float>(v, 8);
+    GuestArray<float, 9> axes({});
+    ViewVectors(axes.addr());
+    const auto axis = [&](int i) { return at<float>(axes.addr(), i * 4); };  // forward 0-2, right 3-5, up 6-8
+    const float minus1 = 0.0f - v1;
+    for (int i = 0; i < 3; i++) at<float>(v, i * 4) = g(0x00972BB0 + i * 4);
+    for (int i = 0; i < 3; i++) {
+        const float r = minus1 * axis(3 + i);
+        const float u = axis(6 + i) * v2;
+        const float f = axis(i) * v0;
+        const float ru = r + u;
+        const float ruf = ru + f;
+        at<float>(v, i * 4) = ruf + at<float>(v, i * 4);
+    }
+}
+
+// where the direction of the angles at 0x00972fa0 (pitch, yaw) falls on the 640x480 screen, from its middle (x to
+// out_x, y to out_y); 0, 0 when it points behind the view
+void CG_ProjectViewDirToScreen(uint32_t out_x, uint32_t out_y) {
+    const float to_radians = g(0x0083EDD8);
+    GuestArray<float, 4> sc({});  // sin yaw, cos yaw, sin pitch, cos pitch
+    const float yaw = g(0x00972FA4) * to_radians;
+    CallRegs(kSinCos, {{&X86Context::eax, sc.addr()}, {&X86Context::ecx, sc.addr() + 4}}, {Bits(yaw)});
+    const float pitch = g(0x00972FA0) * to_radians;
+    CallRegs(kSinCos, {{&X86Context::eax, sc.addr() + 8}, {&X86Context::ecx, sc.addr() + 12}}, {Bits(pitch)});
+    const float sin_yaw = at<float>(sc.addr(), 0), cos_yaw = at<float>(sc.addr(), 4);
+    const float sin_pitch = at<float>(sc.addr(), 8), cos_pitch = at<float>(sc.addr(), 12);
+    const float dir1 = cos_pitch * sin_yaw;
+    const float dir0 = cos_pitch * cos_yaw;
+    const float dir2 = 0.0f - sin_pitch;
+    const float d2 = g(0x00972BC8) * dir2;
+    const float d1 = g(0x00972BC4) * dir1;
+    const float d0 = g(0x00972BC0) * dir0;
+    const float d21 = d2 + d1;
+    const float depth = d21 + d0;
+    if (0.0f >= depth || 0.0f >= g(0x00972BA0) || 0.0f >= g(0x00972BA4)) {
+        at<float>(out_x, 0) = 0.0f;
+        at<float>(out_y, 0) = 0.0f;
+        return;
+    }
+    // x87: (axis row . dir) / (tan(fov * pi / 360) * depth) * -320 (x) or -240 (y)
+    const auto project = [&](uint32_t row, uint32_t fov, uint32_t size) {
+        double dot = X87(double(g(row + 8)) * double(dir2));
+        dot = X87(dot + X87(double(g(row + 4)) * double(dir1)));
+        dot = X87(dot + X87(double(g(row)) * double(dir0)));
+        double t = std::tan(X87(double(g(fov)) * double(g(0x0083ECF0))));
+        t = X87(t * double(depth));
+        return float(X87(X87(dot / t) * double(g(size))));
+    };
+    at<float>(out_x, 0) = project(0x00972BCC, 0x00972BA0, 0x0083F084);
+    at<float>(out_y, 0) = project(0x00972BD8, 0x00972BA4, 0x0083F080);
+}
+
+// angles given relative to the view turned into world angles: their axis (forward, left, up) times the view's axis
+void CG_RotateAnglesByView(uint32_t angles) {
+    GuestArray<float, 9> a1({});
+    CallRegs(kAngleVectors, {{&X86Context::edi, a1.addr() + 12}, {&X86Context::esi, a1.addr() + 24}},
+             {angles, a1.addr()});
+    float w1[3], left1[3], u1[3];
+    for (int i = 0; i < 3; i++) {
+        w1[i] = at<float>(a1.addr(), i * 4);
+        left1[i] = 0.0f - at<float>(a1.addr(), 12 + i * 4);
+        u1[i] = at<float>(a1.addr(), 24 + i * 4);
+    }
+    GuestArray<float, 9> a2({});
+    ViewVectors(a2.addr());
+    float w2[3], l[3], u2[3];
+    for (int i = 0; i < 3; i++) {
+        w2[i] = at<float>(a2.addr(), i * 4);
+        l[i] = 0.0f - at<float>(a2.addr(), 12 + i * 4);
+        u2[i] = at<float>(a2.addr(), 24 + i * 4);
+    }
+    // each sum in the game's order
+    const auto sum3 = [](float a, float b, float c) {
+        const float ab = a + b;
+        return ab + c;
+    };
+    GuestArray<float, 9> axis({});
+    float* m = static_cast<float*>(kernel::HostPtr(axis.addr()));
+    for (int k = 0; k < 3; k++) {
+        m[k] = sum3(u2[k] * w1[2], w1[1] * l[k], w1[0] * w2[k]);
+        m[3 + k] = k == 0 ? sum3(u2[0] * left1[2], l[0] * left1[1], w2[0] * left1[0])
+                          : sum3(u2[k] * left1[2], w2[k] * left1[0], l[k] * left1[1]);
+        m[6 + k] = k == 0 ? sum3(u1[2] * u2[0], u1[1] * l[0], u1[0] * w2[0])
+                          : sum3(u1[2] * u2[k], u1[0] * w2[k], u1[1] * l[k]);
+    }
+    CallRegs(kAxisToAngles, {{&X86Context::eax, angles}, {&X86Context::ecx, axis.addr()}}, {});
 }
 
 // the view axis (0x00972bc0, 3 rows) tilted by the shell shock's tilt (0x00973a5c sideways, 0x00973a60 up): a frame
@@ -372,6 +472,24 @@ DECOMP_FUNC(00276F70) {
 // the start in eax, the duration in esi, the parameters on the stack
 DECOMP_FUNC(0027E540) {
     decomp::CG_UpdateShellShock(int32_t(ctx.eax), int32_t(ctx.esi), decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the screen position's x to edi, y to esi
+DECOMP_FUNC(0027FF20) {
+    decomp::CG_ProjectViewDirToScreen(ctx.edi, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the point in ebx
+DECOMP_FUNC(002807A0) {
+    decomp::CG_ViewToWorld(ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the angles in ebx
+DECOMP_FUNC(00282EF0) {
+    decomp::CG_RotateAnglesByView(ctx.ebx);
     decomp::ReturnCdecl(ctx);
 }
 

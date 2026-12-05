@@ -27,6 +27,9 @@
 | CG_ReadShellShockCvars (the shell shock parameters from the shellshock cvars) | 0x002770F0 | cg_view.cpp | instruction by instruction; same parameters as the original over 3,000 random cvar values |
 | CG_ShellShockViewKick (shell shock's wandering view kick, easing out) | 0x00276F70 | cg_view.cpp | instruction by instruction; same kick as the original over 20,000 random cases |
 | CG_UpdateShellShock (shell shock each frame: sound, screen, view kick, or all reset) | 0x0027E540 | cg_view.cpp | instruction by instruction; same screen, kick and state as the original over 2,000 cases with the game's own parameters |
+| CG_ViewToWorld (a point in view space moved into the world) | 0x002807A0 | cg_view.cpp | instruction by instruction; same point as the original over 20,000 random views and points |
+| CG_RotateAnglesByView (angles relative to the view turned into world angles) | 0x00282EF0 | cg_view.cpp | instruction by instruction; same angles as the original over 20,000 random cases |
+| CG_ProjectViewDirToScreen (where a direction falls on the screen) | 0x0027FF20 | cg_view.cpp | instruction by instruction (x87 part at the game's precision); same screen position as the original over 20,000 random cases |
 
 ## Log
 
@@ -52,3 +55,4 @@
   the precision the game set. Tests now count two not-a-number results as the same: the sign of a not-a-number is not
   kept by the recompiled code either (the C++ compiler may swap the two sides of a sum).
 - CG_ShellShockViewKick, CG_UpdateShellShock.
+- CG_ViewToWorld, CG_RotateAnglesByView, CG_ProjectViewDirToScreen.
