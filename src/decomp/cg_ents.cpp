@@ -657,6 +657,748 @@ void CG_AddLocalEntities() {
     } while (next != kActive);
 }
 
+// the local entities (0x973a90, 20 of 0x9c bytes) zeroed and chained on the free list (0x94c9d8, the link at +4); the
+// active list (0x95f748) empty
+void CG_InitLocalEntities() {
+    for (uint32_t i = 0; i < 0x30C; i++) title_global<uint32_t>(0x00973A90 + i * 4) = 0;
+    title_global<uint32_t>(0x0095F74C) = 0x0095F748;
+    title_global<uint32_t>(0x0095F748) = 0x0095F748;
+    title_global<uint32_t>(0x0094C9D8) = 0x00973A90;
+    for (uint32_t link = 0x00973A94; link < 0x00974628; link += 0x9C) title_global<uint32_t>(link) = link + 0x98;
+}
+
+// a local entity taken off the active list (its links +0, +4) and put on the free list; one that is not active is an
+// error
+void CG_FreeLocalEntity(uint32_t le) {
+    if (at<uint32_t>(le, 0) == 0) Call(kError, {0x00839910});  // "CG_FreeLocalEntity: not active"
+    at<uint32_t>(at<uint32_t>(le, 0), 4) = at<uint32_t>(le, 4);
+    at<uint32_t>(at<uint32_t>(le, 4), 0) = at<uint32_t>(le, 0);
+    at<uint32_t>(le, 4) = title_global<uint32_t>(0x0094C9D8);
+    title_global<uint32_t>(0x0094C9D8) = le;
+}
+
+// a local entity that disappears once the view comes nearer than its distance (+0x34) to its origin (+0x78): freed
+// then, else its refEntity (+0x3c) is added to the scene
+void CG_AddNearCulledLocalEntity(uint32_t le) {
+    const double dz = X87(double(at<float>(le, 0x80)) - double(g(0x00972BB8)));
+    const double dy = X87(double(at<float>(le, 0x7C)) - double(g(0x00972BB4)));
+    const double dx = X87(double(at<float>(le, 0x78)) - double(g(0x00972BB0)));
+    double d = X87(dz * dz);
+    d = X87(d + X87(dy * dy));
+    d = X87(d + X87(dx * dx));
+    const double dist = X87(std::sqrt(d));
+    const double cull = double(at<float>(le, 0x34));
+    if (cull > dist) {  // jbe takes equal and unordered
+        CG_FreeLocalEntity(le);
+    } else {
+        AddRefEntityToScene(le + 0x3C);
+    }
+}
+
+// a zeroed local entity linked in at the active list's tail (0x95f74c); with none free, the one at the list's head
+// (the oldest) is freed for it
+uint32_t CG_AllocLocalEntity() {
+    uint32_t le = title_global<uint32_t>(0x0094C9D8);
+    if (le == 0) {
+        const uint32_t oldest = title_global<uint32_t>(0x0095F748);
+        if (at<uint32_t>(oldest, 0) == 0) {
+            Call(kError, {0x00839910});
+            le = title_global<uint32_t>(0x0094C9D8);
+        }
+        at<uint32_t>(at<uint32_t>(oldest, 0), 4) = at<uint32_t>(oldest, 4);
+        at<uint32_t>(at<uint32_t>(oldest, 4), 0) = at<uint32_t>(oldest, 0);
+        at<uint32_t>(oldest, 4) = le;
+        le = oldest;
+    }
+    title_global<uint32_t>(0x0094C9D8) = at<uint32_t>(le, 4);
+    for (uint32_t i = 0; i < 0x27; i++) at<uint32_t>(le, i * 4) = 0;
+    at<uint32_t>(le, 4) = title_global<uint32_t>(0x0095F74C);
+    at<uint32_t>(le, 0) = 0x0095F748;
+    at<uint32_t>(title_global<uint32_t>(0x0095F74C), 0) = le;
+    title_global<uint32_t>(0x0095F74C) = le;
+    return le;
+}
+
+// Q3's CG_BuildSolidList: the snapshot's entities (0x97d370, count 0x97d36c) that collide - a model (+0xac) other
+// than 0, not type 2, not the 0xffffff model with flag 2 - at most 0x400 of them into cg_solidEntities (0x974810,
+// count 0x94af98), as their handles (+0x224)
+void CG_BuildSolidList() {
+    const uint32_t end = 0x0097D370 + title_global<uint32_t>(0x0097D36C) * 4;
+    int32_t n = 0;
+    title_global<int32_t>(0x0094AF98) = 0;
+    if (end == 0x0097D370) return;
+    for (uint32_t p = 0x0097D370; p != end; p += 4) {
+        const uint32_t es = title_global<uint32_t>(p);
+        if (es == 0) continue;
+        const uint32_t model = at<uint32_t>(es, 0xAC);
+        if (model == 0x00FFFFFF && (at<uint8_t>(es, 0x10) & 2)) continue;
+        if (at<uint8_t>(es, 0) == 2 || model == 0 || n >= 0x400) continue;
+        title_global<uint32_t>(0x00974810 + uint32_t(n) * 4) = at<uint32_t>(es, 0x224);
+        n++;
+    }
+    title_global<int32_t>(0x0094AF98) = n;
+}
+
+// the server commands up to the latest one (cgs.serverCommandSequence 0x971a94 counts them) run in turn
+void CG_ExecuteNewServerCommands(int32_t latest) {
+    while (title_global<int32_t>(0x00971A94) < latest) {
+        const uint32_t sequence = title_global<uint32_t>(0x00971A94) + 1;
+        title_global<uint32_t>(0x00971A94) = sequence;
+        if (CallEax(0x002D59F0, sequence, {}) != 0) Call(0x00287AB0, {});  // trap_GetServerCommand, CG_ServerCommand
+    }
+}
+
+// a DObj's skeleton (+0x20), made when it has none: a hunk block of its bones' size (64 bytes each, +0x2f, and a
+// header) is allocated first and handed to DObj_CreateSkeleton
+void CG_DObjEnsureSkeleton(uint32_t obj) {
+    if (at<uint32_t>(obj, 0x20) != 0) return;
+    const uint32_t size = uint32_t(at<uint8_t>(obj, 0x2F)) * 64 + 0x30;
+    const uint32_t block = Call(0x00042C20, {size, 0x0083534C, 0x00835354, 0x21C});
+    Call(0x00240C00, {obj, block});
+}
+
+// the tag's matrix of a DObj drawn in the view model's space: the tag's bone matrix times the gun's axis and origin
+// (0x972fe4.., origin 0x972fd8) into out; 0 when the DObj has no such tag
+uint32_t CG_DObjGetTagMatrix(uint32_t tag, uint32_t obj, uint32_t out) {
+    const int32_t bone = int32_t(CallRegs(0x0023AEA0, {{&X86Context::eax, obj}, {&X86Context::esi, tag}}, {}));
+    if (bone < 0) return 0;
+    CG_DObjEnsureSkeleton(obj);
+    uint32_t bones = at<uint32_t>(obj, 0x20);
+    if (bones != 0) bones = uint32_t(at<uint8_t>(obj, 0x60)) * 64 + bones + 0x30;
+    GuestArray<float, 12> axis({});
+    for (uint32_t i = 0; i < 9; i++) at<float>(axis.addr(), i * 4) = g(0x00972FE4 + i * 4);
+    for (uint32_t i = 0; i < 3; i++) at<float>(axis.addr(), 0x24 + i * 4) = g(0x00972FD8 + i * 4);
+    CallRegs(0x00295060, {{&X86Context::eax, axis.addr()}, {&X86Context::ecx, uint32_t(bone) * 64 + bones},
+                          {&X86Context::edx, out}}, {});
+    return 1;
+}
+
+// an item's models (cg_items 0x949a98, 8 bytes each: registered, world model) registered once; a weapon's (type +0x24
+// 1) weapon too
+void CG_RegisterItemVisuals(int32_t item_num) {
+    const uint32_t info = 0x00949A98 + uint32_t(item_num) * 8;
+    if (at<uint8_t>(info, 0) != 0) return;
+    const uint32_t item = uint32_t(item_num) * 0x34 + 0x0096BD10;  // bg_itemlist
+    at<uint32_t>(info, 0) = 0;
+    at<uint32_t>(info, 4) = CallReg(&X86Context::edx, at<uint32_t>(item, 0x14), 0x0023EC30, {});  // R_RegisterModel
+    if (at<uint32_t>(item, 0x24) == 1) Call(0x002832B0, {at<uint32_t>(item, 0x28)});              // CG_RegisterWeapon
+    at<uint8_t>(info, 0) = 1;
+}
+
+// an effect transform: the quaternion and origin blocks (16 bytes each) and the scale
+uint32_t FxTransform_Init(uint32_t out, uint32_t quat, uint32_t origin, uint32_t scale) {
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = at<uint32_t>(quat, i * 4);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, 0x10 + i * 4) = at<uint32_t>(origin, i * 4);
+    at<uint32_t>(out, 0x20) = scale;
+    return out;
+}
+
+namespace {
+
+// the game's stack depth for the life of the scope (its pushes, or a call's return address), so that the calls made
+// meanwhile run as deep as the game's own (some keep pointers into their stack)
+struct StackDepth {
+    uint32_t saved;
+    explicit StackDepth(uint32_t bytes) : saved(t_ctx->esp) { t_ctx->esp -= bytes; }
+    ~StackDepth() { t_ctx->esp = saved; }
+};
+
+// the player's cent of a snapshot's player state (its client handle +0x8c), 0 when the handle is stale or out of range
+uint32_t SnapshotPlayerCent(uint32_t snap) {
+    const uint32_t handle = at<uint32_t>(snap, 0x8C);
+    const int32_t index = int32_t(handle & 0xFFF);
+    if (index >= 0x540) return 0;
+    if ((handle >> 12) != title_global<uint32_t>(kEntities + 4 + uint32_t(index) * 8)) return 0;
+    return title_global<uint32_t>(kEntities + uint32_t(index) * 8);
+}
+
+// cg.frameInterpolation (0x972530): how far cg.time is from the current snapshot to the next, 0 when they are at the
+// same server time or cg.time is before the current one
+void SetFrameInterpolation(uint32_t snap, uint32_t next) {
+    const int32_t span = Wrap(at<uint32_t>(next, 4) - at<uint32_t>(snap, 4));
+    if (span == 0) {
+        title_global<float>(kFrameInterpolation) = 0.0f;
+        return;
+    }
+    const float f = float(Wrap(title_global<uint32_t>(kTime) - at<uint32_t>(snap, 4))) / float(span);
+    title_global<float>(kFrameInterpolation) = f;
+    if (0.0f > f) title_global<float>(kFrameInterpolation) = 0.0f;
+}
+
+// the frame of a game function that aligns its stack (push ebp; mov ebp, esp; and esp, ~15; sub esp, locals; then
+// pushes): the pushed registers written where the game has them, esp at the frame's bottom for the calls made from
+// it (and ebp at the pushed ebp), all as it was again at the end. at(off) is the game's esp + off.
+struct AlignedFrame {
+    uint32_t entry, ebp, x;
+    AlignedFrame(uint32_t locals, std::initializer_list<uint32_t> pushes) : entry(t_ctx->esp), ebp(t_ctx->ebp) {
+        kernel::W32(entry - 4, ebp);
+        t_ctx->ebp = entry - 4;
+        x = ((entry - 4) & ~15u) - locals;
+        for (uint32_t v : pushes) {
+            x -= 4;
+            kernel::W32(x, v);
+        }
+        t_ctx->esp = x;
+    }
+    ~AlignedFrame() {
+        t_ctx->esp = entry;
+        t_ctx->ebp = ebp;
+    }
+    uint32_t at(uint32_t off) const { return x + off; }
+};
+
+// CallRegs with the game's own return address on the stack instead of the host's marker: the box traces copy 16-byte
+// blocks of their stack, the return address among them, into the caller's vectors' fourth lanes
+uint32_t CallRegsFrom(uint32_t ret, uint32_t fn, std::initializer_list<RegArg> regs,
+                      std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[8] = {c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, ret);
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    const uint32_t result = c.eax;
+    c.eax = saved[0], c.ecx = saved[1], c.edx = saved[2], c.ebx = saved[3];
+    c.esi = saved[4], c.edi = saved[5], c.ebp = saved[6], c.esp = saved[7];
+    return result;
+}
+
+// a square root through the game's C library (__CIsqrt, 0x33acf4: its argument and result on the x87 stack), stored as
+// a float as the game's code does
+float CrtSqrt(double x) {
+    X86Context& ctx = *t_ctx;
+    x87_push(ctx, x);
+    Call(0x0033ACF4, {});
+    const float result = float(X87_ST(0));
+    x87_pop(ctx);
+    return result;
+}
+
+// a solid entity's cent from its handle in cg_solidEntities, 0 when the handle is stale or out of range
+uint32_t SolidEntityCent(uint32_t i) {
+    const uint32_t handle = title_global<uint32_t>(0x00974810 + i * 4);
+    const int32_t index = int32_t(handle & 0xFFF);
+    if (index >= 0x540) return 0;
+    if ((handle >> 12) != title_global<uint32_t>(kEntities + 4 + uint32_t(index) * 8)) return 0;
+    return title_global<uint32_t>(kEntities + uint32_t(index) * 8);
+}
+
+}  // namespace
+
+// Q3's CG_SetNextSnap: the snapshot after the current one (cg.nextSnap 0x971aac), a new entity frame, the
+// interpolation fraction and its server commands; the player state copied into the current snapshot when the player's
+// cent has not been seen yet (+0x418) or is flagged 8, the view offsets (0x972ad8..) zeroed then; a weapon named in
+// the snapshot (+0xa8, then +0x48) looked up; the solid list rebuilt and each entity's pre-snapshot events run
+void CG_SetNextSnap(uint32_t snap) {
+    StackDepth frame_depth(12);  // ebx, esi, edi
+    title_global<uint32_t>(0x00971AAC) = snap;
+    uint32_t& frame = title_global<uint32_t>(0x0093FC28);
+    frame = frame + 1;
+    if (frame == 0) frame = 1;
+    SetFrameInterpolation(title_global<uint32_t>(kSnap), snap);
+    {
+        StackDepth call(4);
+        CG_ExecuteNewServerCommands(at<int32_t>(snap, 0x538));
+    }
+    const uint32_t cent = SnapshotPlayerCent(snap);
+    if (cent != 0 && (at<uint32_t>(cent, 0x418) == 0 || (at<uint8_t>(cent, 0x10) & 0x08))) {
+        const uint32_t to = title_global<uint32_t>(kSnap) + 0x10;
+        for (uint32_t i = 0; i < 0x148; i++) at<uint32_t>(to, i * 4) = at<uint32_t>(snap, 0x10 + i * 4);
+        title_global<float>(0x00972AE0) = 0.0f;
+        title_global<float>(0x00972ADC) = 0.0f;
+        title_global<float>(0x00972AD8) = 0.0f;
+    }
+    const uint32_t extra = at<uint32_t>(snap, 0xA8);
+    if (extra != 0) {
+        const uint32_t name = at<uint32_t>(extra, 0x48);
+        if (name != 0 && at<uint8_t>(name, 0) != 0) CallReg(&X86Context::ebx, name, 0x00285E00, {});
+    }
+    CG_BuildSolidList();
+    StackDepth call(4);
+    const uint32_t end = 0x0097D370 + title_global<uint32_t>(0x0097D36C) * 4;
+    for (uint32_t p = 0x0097D370; p != end; p += 4) {
+        const uint32_t es = title_global<uint32_t>(p);
+        if (es != 0) CG_CheckEntityPreEvents(es, end, p);
+    }
+}
+
+// Q3's CG_TransitionSnapshot: the next snapshot becomes the current one; when its player's cent is valid, that and
+// every entity of it are marked as seen (+0x418) and the entities' events run, and with 0x94b66c set the player
+// state's: a new damage (+0x28 against the old +0x28, with +0x2c/+0x30/+0x34), the ammo check, its events
+void CG_TransitionSnapshot() {
+    const uint32_t old = title_global<uint32_t>(kSnap);
+    const uint32_t snap = title_global<uint32_t>(0x00971AAC);
+    title_global<uint32_t>(kSnap) = snap;
+    const uint32_t cent = SnapshotPlayerCent(snap);
+    if (cent == 0) return;
+    StackDepth frame_depth(0x14);  // ecx, esi, ebx, ebp, edi
+    at<uint32_t>(cent, 0x418) = 1;
+    const uint32_t end = 0x0097D370 + title_global<uint32_t>(0x0097D36C) * 4;
+    for (uint32_t p = 0x0097D370; p != end; p += 4) {
+        const uint32_t es = title_global<uint32_t>(p);
+        if (es == 0) continue;
+        at<uint32_t>(es, 0x418) = 1;
+        StackDepth call(4);
+        CG_CheckEvents(es, p);
+    }
+    if (title_global<uint32_t>(0x0094B66C) == 0) return;
+    const uint32_t current = title_global<uint32_t>(kSnap);
+    const uint32_t old_flags = at<uint32_t>(old, 0xD0), flags = at<uint32_t>(current, 0xD0);
+    const uint32_t ops = old + 0xD4, ps = current + 0xD4;
+    if (at<uint32_t>(ps, 0x28) != at<uint32_t>(ops, 0x28) && at<uint32_t>(ps, 0x34) != 0) {
+        CallRegs(0x0027EB80,  // CG_DamageFeedback(eax yaw byte, ecx pitch byte; damage)
+                 {{&X86Context::eax, at<uint32_t>(ps, 0x2C)}, {&X86Context::ecx, at<uint32_t>(ps, 0x30)},
+                  {&X86Context::ebx, old_flags}, {&X86Context::ebp, flags}, {&X86Context::esi, ops},
+                  {&X86Context::edi, ps}},
+                 {at<uint32_t>(ps, 0x34)});
+    }
+    CallRegs(0x002793F0,  // CG_CheckAmmo
+             {{&X86Context::ebx, old_flags}, {&X86Context::ebp, flags}, {&X86Context::esi, ops},
+              {&X86Context::edi, ps}},
+             {});
+    StackDepth call(4);
+    CG_CheckPlayerstateEvents(flags, old_flags, ops, ps);
+}
+
+// Q3's CG_ReadNextSnapshot: the snapshots the client has after the last one read (cg.processedSnapshotNum 0x971a98,
+// up to cg.latestSnapshotNum 0x971a9c; a warning when more than 1000 behind), each read into the snapshot buffer
+// the current one is not in (0x971ab0 or 0x971ff0) until one is valid; with one and a current snapshot whose +0x90 is
+// set (and 0x947fa4 clear), that value and cg.time are stored as text in two vmCvars. The snapshot, or 0.
+uint32_t CG_ReadNextSnapshot() {
+    uint32_t processed = title_global<uint32_t>(0x00971A98);
+    int32_t latest = title_global<int32_t>(0x00971A9C);
+    if (latest > Wrap(processed + 1000)) {
+        Call(0x00277660, {0x00838AC4, uint32_t(latest), processed});  // CG_Printf("WARNING: ... way out of range")
+        processed = title_global<uint32_t>(0x00971A98);
+        latest = title_global<int32_t>(0x00971A9C);
+    }
+    if (int32_t(processed) >= latest) return 0;
+    StackDepth frame_depth(4);  // esi
+    uint32_t dest;
+    for (;;) {
+        dest = title_global<uint32_t>(kSnap) == 0x00971AB0 ? 0x00971FF0 : 0x00971AB0;
+        processed = processed + 1;
+        title_global<uint32_t>(0x00971A98) = processed;
+        const uint32_t ok =
+            CallRegs(0x002AC510, {{&X86Context::ecx, processed}, {&X86Context::edx, dest}}, {});  // trap_GetSnapshot
+        if (ok != 0) break;
+        processed = title_global<uint32_t>(0x00971A98);
+        if (int32_t(processed) >= title_global<int32_t>(0x00971A9C)) return 0;
+    }
+    const uint32_t current = title_global<uint32_t>(kSnap);
+    if (current != 0 && title_global<uint32_t>(0x00947FA4) == 0 && at<uint32_t>(current, 0x90) != 0) {
+        uint32_t text = Call(0x002A93D0, {0x0082DED4, at<uint32_t>(current, 0x90)});  // va("%i")
+        CallEax(0x0029FE40, text, {0x00947F98});                                    // the vmCvar set to it
+        text = Call(0x002A93D0, {0x0082DED4, title_global<uint32_t>(kTime)});
+        CallEax(0x0029FE40, text, {0x0094C230});
+    }
+    return dest;
+}
+
+// Q3's CG_ProcessSnapshots: the client's latest snapshot number (0x96016c; going back is an error) and time
+// (0x960168 into 0x971aa0); the first snapshot read and set up when there is none; then the interpolation fraction,
+// the next snapshot read when there is none after the current one (server time going back is an error), and
+// transitions while cg.time is past the next one (or before the current one)
+void CG_ProcessSnapshots() {
+    title_global<uint32_t>(0x00971AA0) = title_global<uint32_t>(0x00960168);
+    const int32_t n = title_global<int32_t>(0x0096016C);
+    if (n != title_global<int32_t>(0x00971A9C)) {
+        if (n < title_global<int32_t>(0x00971A9C)) Call(kError, {0x00838A94});  // "n < cg.latestSnapshotNum"
+        title_global<int32_t>(0x00971A9C) = n;
+    }
+    uint32_t snap = title_global<uint32_t>(kSnap);
+    if (snap == 0) {
+        {
+            StackDepth frame_depth(4);  // esi
+            uint32_t first;
+            {
+                StackDepth call(4);
+                first = CG_ReadNextSnapshot();
+            }
+            CallRegs(0x0027E2F0, {{&X86Context::eax, first}, {&X86Context::esi, first}}, {});  // CG_SetInitialSnapshot
+            StackDepth call(4);
+            CG_SetNextSnap(first);
+        }
+        CG_TransitionSnapshot();  // a jump, from the game's caller's depth
+        return;
+    }
+    StackDepth frame_depth(4);  // esi
+    SetFrameInterpolation(snap, title_global<uint32_t>(0x00971AAC));
+    for (;;) {
+        if (title_global<uint32_t>(0x00971AAC) == snap) {
+            uint32_t next;
+            {
+                StackDepth call(4);
+                next = CG_ReadNextSnapshot();
+            }
+            if (next == 0) return;
+            if (Wrap(at<uint32_t>(next, 4) - at<uint32_t>(title_global<uint32_t>(kSnap), 4)) < 0)
+                Call(kError, {0x00838A64});  // "Server time went backwards"
+            StackDepth call(4);
+            CG_SetNextSnap(next);
+            snap = title_global<uint32_t>(kSnap);
+        }
+        const uint32_t time = title_global<uint32_t>(kTime);
+        if (Wrap(time - at<uint32_t>(snap, 4)) >= 0 &&
+            Wrap(time - at<uint32_t>(title_global<uint32_t>(0x00971AAC), 4)) < 0)
+            return;
+        {
+            StackDepth call(4);
+            CG_TransitionSnapshot();
+        }
+        snap = title_global<uint32_t>(kSnap);
+    }
+}
+
+// Q3's CG_PointContents: the world's contents at the point, with those of every solid brush-model entity (model
+// 0xffffff, its clip model +0xdc, placed at +0x60/+0x70) but the one numbered pass, masked
+uint32_t CG_PointContents(uint32_t point, int32_t pass, uint32_t mask) {
+    StackDepth frame_depth(12);  // ebp, esi, edi
+    uint32_t contents = CallRegs(0x002CC480, {{&X86Context::eax, point}, {&X86Context::ecx, 0}}, {});
+    StackDepth push_ebx(4);
+    for (int32_t i = 0; i < title_global<int32_t>(0x0094AF98); i++) {
+        const uint32_t cent = SolidEntityCent(uint32_t(i));
+        if (cent == 0 || at<int32_t>(cent, 0x224) == pass || at<uint32_t>(cent, 0xAC) != 0x00FFFFFF) continue;
+        const uint32_t model = at<uint32_t>(cent, 0xDC);
+        if (model == 0) continue;
+        contents |= CallRegs(0x002DB500,  // CM_TransformedPointContents(point; eax origin, edx angles, ebx model)
+                             {{&X86Context::eax, cent + 0x60}, {&X86Context::edx, cent + 0x70},
+                              {&X86Context::ebx, model}, {&X86Context::ecx, uint32_t(pass)},
+                              {&X86Context::esi, uint32_t(i)}, {&X86Context::edi, contents}, {&X86Context::ebp, point}},
+                             {point});
+    }
+    return contents & mask;
+}
+
+// Q3's CG_ClipMoveToEntities: the trace tr clipped against every solid entity but skip: brush models (0xffffff) by
+// their clip model at their lerped origin and angles, the others as boxes made from their packed size (+0xac:
+// half-width, depth + 1, height + 32) that collide with the mask by type (1 0x2000000, 11 0x4000, 13 0x4000000, others
+// 1; flag 0x10 a capsule); a nearer or all-solid hit takes the entity's trace (with its number at +0x30), a start
+// inside one marks +0x3d; it stops once tr is all solid. The local trace and boxes live in the game's own frame, since
+// the box trace leaves some of the local trace as it was.
+void CG_ClipMoveToEntities(uint32_t start, uint32_t mins, uint32_t maxs, uint32_t end, int32_t skip, uint32_t mask,
+                           uint32_t capsule, uint32_t tr) {
+    const X86Context& c = *t_ctx;
+    const AlignedFrame f(0x94, {c.ebx, c.esi, c.edi});
+    const uint32_t local = f.at(0x60), origin = f.at(0x20), angles = f.at(0x30), box_mins = f.at(0x40),
+                   box_maxs = f.at(0x50);
+    kernel::W32(f.at(0x90), 0);
+    kernel::W32(f.at(0x94), 0);
+    kernel::W32(f.at(0x18), 0);
+    if (title_global<int32_t>(0x0094AF98) <= 0) return;
+    int32_t i = 0;
+    for (;;) {
+        const uint32_t cent = SolidEntityCent(uint32_t(i));
+        uint32_t model = 0;
+        bool clip = cent != 0 && at<int32_t>(cent, 0x224) != skip;
+        if (clip && at<uint32_t>(cent, 0xAC) == 0x00FFFFFF) {
+            model = at<uint32_t>(cent, 0xDC);
+            const uint32_t time = title_global<uint32_t>(0x00972544);  // cg.physicsTime
+            CallRegsFrom(0x002869EC, kEvaluateTrajectory,
+                         {{&X86Context::eax, time}, {&X86Context::edi, cent + 0x38}, {&X86Context::ecx, angles},
+                          {&X86Context::esi, model}, {&X86Context::ebx, cent}, {&X86Context::edx, uint32_t(i)}},
+                         {});
+            CallRegsFrom(0x002869FD, kEvaluateTrajectory,
+                         {{&X86Context::eax, title_global<uint32_t>(0x00972544)}, {&X86Context::edi, cent + 0x14},
+                          {&X86Context::ecx, origin}, {&X86Context::esi, model}, {&X86Context::ebx, cent},
+                          {&X86Context::edx, uint32_t(i)}},
+                         {});
+        } else if (clip) {
+            const uint32_t packed = at<uint32_t>(cent, 0xAC);
+            const float half = float(int32_t(packed & 0xFF));
+            const float neg_half = 0.0f - half;
+            kernel::W32(f.at(0x1C), packed);
+            at<float>(box_mins, 4) = neg_half;
+            at<float>(box_mins, 0) = neg_half;
+            at<float>(box_maxs, 4) = half;
+            at<float>(box_maxs, 0) = half;
+            const float depth = float(int32_t(((packed >> 8) & 0xFF) - 1));
+            at<float>(box_mins, 8) = 0.0f - depth;
+            at<float>(box_maxs, 8) = float(int32_t(((packed >> 16) & 0xFF) - 0x20));
+            const uint32_t type = at<uint8_t>(cent, 0);
+            const uint32_t contents = type == 1 ? 0x2000000 : type == 11 ? 0x4000 : type == 13 ? 0x4000000 : 1;
+            if (mask & contents) {
+                const uint32_t round = (at<uint8_t>(cent, 0x10) & 0x10) ? 1 : 0;
+                // CM_TempBoxModel(eax maxs, edx capsule; mins, contents)
+                model = CallRegsFrom(0x00286ABE, 0x002CCC50,
+                                     {{&X86Context::eax, box_maxs}, {&X86Context::edx, round},
+                                      {&X86Context::ebx, cent}, {&X86Context::edi, mask}},
+                                     {box_mins, contents});
+                for (uint32_t k = 0; k < 3; k++) at<uint32_t>(origin, k * 4) = at<uint32_t>(cent, 0x60 + k * 4);
+                for (uint32_t k = 0; k < 3; k++) at<float>(angles, k * 4) = 0.0f;
+            } else {
+                clip = false;
+            }
+        }
+        if (clip) {
+            at<float>(local, 0x20) = g(0x0083EB20);  // 1
+            // CM_TransformedBoxTrace(eax origin, ecx maxs; trace, start, end, mins, model, mask, angles, capsule)
+            CallRegsFrom(0x00286B50, 0x002E70C0,
+                         {{&X86Context::eax, origin}, {&X86Context::ecx, maxs}, {&X86Context::ebx, cent},
+                          {&X86Context::esi, model}, {&X86Context::edi, mask}},
+                         {local, start, end, mins, model, mask, angles, capsule ? 1u : 0u});
+            if (at<uint8_t>(local, 0x3C) != 0 || at<float>(tr, 0x20) > at<float>(local, 0x20)) {
+                at<uint32_t>(local, 0x30) = at<uint32_t>(cent, 0x224);
+                for (uint32_t k = 0; k < 16; k++) at<uint32_t>(tr, k * 4) = at<uint32_t>(local, k * 4);
+            } else if (at<uint8_t>(local, 0x3D) != 0) {
+                at<uint8_t>(tr, 0x3D) = 1;
+            }
+            if (at<uint8_t>(tr, 0x3C) != 0) return;
+            i = kernel::R32(f.at(0x18));
+        }
+        i = i + 1;
+        kernel::W32(f.at(0x18), uint32_t(i));
+        if (i >= title_global<int32_t>(0x0094AF98)) return;
+    }
+}
+
+// the world trace from start to end with the box, its entity the player's when it hits (fraction not 1), then the
+// solid entities clipped in (capsule as given) into result; ebx and edi are what the game holds in them, ret and
+// ret2 the game's return addresses of its two calls
+void TraceFrom(uint32_t result, uint32_t start, uint32_t mins, uint32_t maxs, uint32_t end, uint32_t skip,
+               uint32_t mask, uint32_t capsule, uint32_t ebx, uint32_t edi, uint32_t ret,
+               uint32_t ret2) {
+    const X86Context& c = *t_ctx;
+    const AlignedFrame f(0x44, {c.ebx, c.esi, c.edi});
+    const uint32_t trace = f.at(0x10);
+    at<uint32_t>(trace, 0x30) = 0;
+    at<uint32_t>(trace, 0x34) = 0;
+    CallRegsFrom(ret, 0x002E5030,  // CM_BoxTrace(ecx maxs; trace, start, end, mins, model 0, mask, capsule 0)
+                 {{&X86Context::eax, 0}, {&X86Context::ecx, maxs}, {&X86Context::ebx, ebx}, {&X86Context::esi, mask},
+                  {&X86Context::edi, edi}},
+                 {trace, start, end, mins, 0, mask, 0});
+    uint32_t entity = 0;
+    if (!(double(at<float>(trace, 0x20)) == title_global<double>(0x0083EB10)))  // 1.0, a double
+        entity = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F534), 8), 0x224);
+    at<uint32_t>(trace, 0x30) = entity;
+    CallRegsFrom(ret2, 0x00286950,  // CG_ClipMoveToEntities
+                 {{&X86Context::ebx, ebx}, {&X86Context::esi, mask}, {&X86Context::edi, edi}},
+                 {start, mins, maxs, end, skip, mask, capsule, trace});
+    for (uint32_t k = 0; k < 16; k++) at<uint32_t>(result, k * 4) = at<uint32_t>(trace, k * 4);
+}
+
+// Q3's CG_Trace: the world and the solid entities, entity boxes as capsules
+void CG_Trace(uint32_t result, uint32_t start, uint32_t mins, uint32_t maxs, uint32_t end, uint32_t skip,
+              uint32_t mask) {
+    TraceFrom(result, start, mins, maxs, end, skip, mask, 1, end, mins, 0x00286C97, 0x00286CE0);
+}
+
+// CG_Trace with the entity boxes square (the mask and end come in registers)
+void CG_TracePoint(uint32_t mask, uint32_t end, uint32_t result, uint32_t start, uint32_t mins, uint32_t maxs,
+                   uint32_t skip) {
+    TraceFrom(result, start, mins, maxs, end, skip, mask, 0, maxs, end, 0x00286D37, 0x00286D7F);
+}
+
+// an item picked up (ecx): cg.itemPickup (0x972ecc) and its times (0x972ed0, blend 0x972ed4) at cg.time; for a weapon
+// (type +0x24 1, unless 0x947fa4 is set) the time and the weapon's tag (+0x28) as text into two vmCvars
+void CG_ItemPickup(int32_t item_num) {
+    const uint32_t item = uint32_t(item_num) * 0x34 + 0x0096BD10;  // bg_itemlist
+    title_global<int32_t>(0x00972ECC) = item_num;
+    const uint32_t time = title_global<uint32_t>(kTime);
+    const uint32_t tag = at<uint32_t>(item, 0x28);
+    title_global<uint32_t>(0x00972ED0) = time;
+    title_global<uint32_t>(0x00972ED4) = time;
+    if (at<uint32_t>(item, 0x24) != 1 || title_global<uint32_t>(0x00947FA4) != 0) return;
+    StackDepth frame_depth(8);  // esi, ebx; the arguments below stay pushed until the end
+    uint32_t text;
+    {
+        text = Call(0x002A93D0, {0x0082DED4, time});  // va("%i")
+        StackDepth args(8);
+        // Cvar_Set2(the vmCvar's cvar name, text, force), then Cvar_Update(ebx vmCvar)
+        Call(0x0029C030, {title_global<uint32_t>(0x00940A10 + title_global<uint32_t>(0x0094C230) * 0x2C), text, 1});
+        StackDepth args2(12);
+        CallReg(&X86Context::ebx, 0x0094C230, 0x00296EC0, {});
+        text = Call(0x002A93D0, {0x0082DED4, tag});
+        StackDepth args3(8);
+        Call(0x0029C030, {title_global<uint32_t>(0x00940A10 + title_global<uint32_t>(0x00947F98) * 0x2C), text, 1});
+    }
+    CallReg(&X86Context::ebx, 0x00947F98, 0x00296EC0, {});
+}
+
+// where an entity's eyes are (into out): the player's from the snapshot (origin +0x10, plus the view height +0xbc,
+// leaned by +0x5c); another's at its DObj's tag (named by tag, its hash kept at 0x98ebd4 once made) when it has one,
+// else its origin (+0x20) raised by the stance height (prone 0x929b6c, crouched 0x9354b4, standing 0x9341c4) when
+// its client info (+0x23c) is set. Always 1; a stale handle leaves out as it was.
+uint32_t CG_GetEntityEyePosition(uint32_t out, uint32_t handle, uint32_t tag_name) {
+    const uint32_t entry = t_ctx->esp;
+    StackDepth frame_depth(0x48);  // locals, esi
+    const uint32_t snap = title_global<uint32_t>(kSnap);
+    if (handle == at<uint32_t>(snap, 0x8C)) {
+        at<uint32_t>(out, 0) = at<uint32_t>(snap, 0x10);
+        at<uint32_t>(out, 4) = at<uint32_t>(title_global<uint32_t>(kSnap), 0x14);
+        const float z = at<float>(title_global<uint32_t>(kSnap), 0x18);
+        at<float>(out, 8) = z;
+        at<float>(out, 8) = at<float>(title_global<uint32_t>(kSnap), 0xBC) + z;
+        t_ctx->xmm[1].f[0] = at<float>(title_global<uint32_t>(kSnap), 0x5C);  // the lean
+        CallReg(&X86Context::esi, out, 0x002D9CC0, {title_global<uint32_t>(0x00972BF4), 0x41800000, 0x41A00000});
+        return 1;
+    }
+    StackDepth push_ebx(4);
+    const int32_t index = int32_t(handle & 0xFFF);
+    if (index >= 0x540 || (handle >> 12) != title_global<uint32_t>(kEntities + 4 + uint32_t(index) * 8)) return 1;
+    const uint32_t cent = title_global<uint32_t>(kEntities + uint32_t(index) * 8);
+    if (cent == 0) return 1;
+    if (!(title_global<uint8_t>(0x0098EBD8) & 1)) {
+        const uint32_t made = title_global<uint32_t>(0x0098EBD8) | 1;
+        title_global<uint32_t>(0x0098EBD8) = made;
+        title_global<uint32_t>(0x0098EBD4) = CallRegs(  // Com_HashKey(edx name)
+            0x00292FE0, {{&X86Context::eax, made}, {&X86Context::ecx, handle >> 12}, {&X86Context::edx, tag_name}}, {});
+    }
+    const uint32_t obj = at<uint32_t>(cent, 0x22C);
+    if (obj != 0) {
+        const int32_t bone = int32_t(CallRegs(
+            0x0023AEA0, {{&X86Context::eax, obj}, {&X86Context::esi, title_global<uint32_t>(0x0098EBD4)}}, {}));
+        if (bone >= 0) {
+            const uint32_t matrix = entry - 0x40;  // the game's local
+            Call(0x002E3780, {cent, uint32_t(bone), matrix});  // the bone's world matrix
+            for (uint32_t k = 0; k < 3; k++) at<uint32_t>(out, k * 4) = at<uint32_t>(matrix, 0x30 + k * 4);  // origin
+            return 1;
+        }
+    }
+    at<uint32_t>(out, 0) = at<uint32_t>(cent, 0x20);
+    at<uint32_t>(out, 4) = at<uint32_t>(cent, 0x24);
+    const float z = at<float>(cent, 0x28);
+    kernel::W32(entry - 0x44, Bits(z));
+    at<float>(out, 8) = z;
+    const uint32_t info = CallEax(0x00013860, entry + 4, {});  // the cent of the handle in the argument
+    if (at<uint32_t>(info, 0x23C) == 0) return 1;
+    const uint32_t flags = at<uint32_t>(cent, 0x10);
+    const uint32_t height = (flags & 0x40) ? 0x00929B6C : (flags & 0x20) ? 0x009354B4 : 0x009341C4;
+    at<float>(out, 8) = float(title_global<int32_t>(height)) + z;
+    return 1;
+}
+
+// the whiz of a bullet passing the view: the view's nearest point on the line from start to end (at least 64 along it
+// and no more than 64 past its end), within 140 of the view, plays "WhizBySound" at the shooter (its handle the
+// argument)
+void CG_BulletWhizBy(uint32_t end, uint32_t start) {
+    const uint32_t entry = t_ctx->esp;
+    StackDepth frame_depth(0x10);
+    const float dz = at<float>(end, 8) - at<float>(start, 8);
+    const float dy = at<float>(end, 4) - at<float>(start, 4);
+    const float dx = at<float>(end, 0) - at<float>(start, 0);
+    float sq = dz * dz;
+    const float yy = dy * dy;
+    sq = sq + yy;
+    const float xx = dx * dx;
+    sq = sq + xx;
+    const float length = CrtSqrt(double(sq));
+    float nx = 0.0f, ny = 0.0f, nz = 0.0f;
+    if (!(double(length) == double(g(0x0083EAFC)))) {  // 0; a NaN length divides too
+        const float inv = g(0x0083EB20) / length;
+        nx = inv * dx;
+        ny = inv * dy;
+        nz = inv * dz;
+    }
+    const float view_x = g(0x00972BB0);
+    float vy = g(0x00972BB4) - at<float>(start, 4);
+    float along = nz * dz;
+    const float along_y = ny * dy;
+    along = along + along_y;
+    const float along_x = nx * dx;
+    along = along + along_x;
+    float t = g(0x00972BB8) - at<float>(start, 8);
+    float vx = view_x - at<float>(start, 0);
+    t = t * nz;
+    vy = vy * ny;
+    vx = vx * nx;
+    t = t + vy;
+    t = t + vx;
+    if (g(0x00830C1C) > t) return;  // 64
+    const float past = t - g(0x0083F1F4);  // -64
+    if (past > along) return;
+    float ez = t * nz;
+    ez = ez + at<float>(start, 8);
+    ez = ez - g(0x00972BB8);
+    float dist = ez * ez;
+    float ey = t * ny;
+    ey = ey + at<float>(start, 4);
+    ey = ey - g(0x00972BB4);
+    float ex = t * nx;
+    ex = ex + at<float>(start, 0);
+    const float eyy = ey * ey;
+    dist = dist + eyy;
+    ex = ex - view_x;
+    const float exx = ex * ex;
+    dist = dist + exx;
+    if (double(CrtSqrt(double(dist))) > double(g(0x0083EDCC))) return;  // 140
+    uint32_t shooter;
+    {
+        StackDepth args(0x10);  // the sound's arguments are pushed first
+        shooter = CallEax(0x00013860, entry + 4, {});  // the cent of the handle in the argument
+    }
+    CallReg(&X86Context::ecx, shooter, 0x002A6990, {0x00838720, 0, 0xFFFFFFFF, 0});  // CG_PlaySoundAlias
+}
+
+// a tracer local entity (type 2) for a shot from start (ecx) to end (eax): it starts a random 0..32 ms from now at
+// start, minus the time it takes to cover the distance from the end pulled back by cg_tracerLength (0x94ca78) at
+// cg_tracerSpeed (0x94a330) units a second, and moves along the shot at that speed; weapons of kind 3 or 4 (def
+// +0xa8) get flag 0x20. The argument slot keeps the last distance, as the game leaves it.
+void CG_SpawnTracer(uint32_t end, uint32_t start, uint32_t weapon) {
+    const uint32_t entry = t_ctx->esp;
+    StackDepth frame_depth(0x30);  // locals, ebx, esi, edi
+    const float sx = at<float>(start, 0), sy = at<float>(start, 4), sz = at<float>(start, 8);
+    const float ex = at<float>(end, 0), ey = at<float>(end, 4), ez = at<float>(end, 8);
+    float dz = ez - sz;
+    float dx = ex - sx;
+    float dy = ey - sy;
+    const uint32_t def = title_global<uint32_t>(title_global<uint32_t>(0x0095F4D8) + weapon * 4);
+    float sq = dz * dz;
+    const float yy = dy * dy;
+    sq = sq + yy;
+    const float xx = dx * dx;
+    sq = sq + xx;
+    at<float>(entry, 4) = sq;
+    const float length = CrtSqrt(double(sq));
+    at<float>(entry, 4) = length;
+    if (!(double(length) == double(g(0x0083EAFC)))) {  // 0
+        const float inv = g(0x0083EB20) / length;
+        dx = inv * dx;
+        dy = inv * dy;
+        dz = inv * dz;
+    }
+    const float back = 0.0f - g(0x0094CA78);
+    float px = back * dx;
+    px = px + ex;
+    px = px - sx;
+    float pz = back * dz;
+    pz = pz + ez;
+    float py = back * dy;
+    pz = pz - sz;
+    py = py + ey;
+    py = py - sy;
+    double d = X87(double(pz) * double(pz));
+    d = X87(d + X87(double(py) * double(py)));
+    d = X87(d + X87(double(px) * double(px)));
+    const float dist = CrtSqrt(d);
+    at<float>(entry, 4) = dist;
+    const uint32_t le = Call(0x002795D0, {});  // CG_AllocLocalEntity
+    at<int16_t>(le, 8) = 2;
+    const int32_t r = int32_t(Call(0x001EFCC0, {}));  // rand
+    double travel = X87(double(dist) * double(g(0x0083EC74)));  // -1000
+    const int32_t start_time = Wrap(uint32_t(r % 0x21) + title_global<uint32_t>(kTime));
+    travel = X87(travel / double(g(0x0094A330)));
+    x87_push(*t_ctx, travel);
+    const uint32_t ms = Call(0x001F0BF4, {});  // _ftol
+    at<uint32_t>(le, 0x0C) = uint32_t(start_time) - ms;
+    if (def != 0 && (at<uint32_t>(def, 0xA8) == 3 || at<uint32_t>(def, 0xA8) == 4)) at<int16_t>(le, 0x0A) = 0x20;
+    at<float>(le, 0x1C) = sx;
+    at<float>(le, 0x20) = sy;
+    at<float>(le, 0x24) = sz;
+    at<int32_t>(le, 0x14) = start_time;
+    at<uint32_t>(le, 0x10) = 2;
+    at<float>(le, 0x28) = g(0x0094A330) * dx;
+    at<float>(le, 0x2C) = g(0x0094A330) * dy;
+    at<float>(le, 0x30) = g(0x0094A330) * dz;
+}
+
 }  // namespace decomp
 
 // the record in edx; the answer in eax
@@ -781,5 +1523,130 @@ DECOMP_FUNC(00284D00) {
 // the cent in esi
 DECOMP_FUNC(00288510) {
     decomp::CG_UpdateFlashSound(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00275A30) {
+    decomp::CG_InitLocalEntities();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the local entity in edi
+DECOMP_FUNC(00279530) {
+    decomp::CG_AddNearCulledLocalEntity(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002795D0) {
+    ctx.eax = decomp::CG_AllocLocalEntity();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00279380) {
+    decomp::CG_BuildSolidList();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the latest sequence in esi
+DECOMP_FUNC(002884E0) {
+    decomp::CG_ExecuteNewServerCommands(int32_t(ctx.esi));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the DObj in esi
+DECOMP_FUNC(0027F860) {
+    decomp::CG_DObjEnsureSkeleton(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the tag in eax, the DObj in edi, out on the stack; the answer in eax
+DECOMP_FUNC(0027F920) {
+    ctx.eax = decomp::CG_DObjGetTagMatrix(ctx.eax, ctx.edi, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00285D50) {
+    decomp::CG_RegisterItemVisuals(int32_t(decomp::Arg(ctx, 0)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// stdcall: out on the stack, the quaternion in edx, the origin in ecx, the scale on the stack; out back in eax
+DECOMP_FUNC(0001C360) {
+    ctx.eax = decomp::FxTransform_Init(decomp::Arg(ctx, 0), ctx.edx, ctx.ecx, decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+    ctx.esp += 8;
+}
+
+// the snapshot in eax
+DECOMP_FUNC(0028AAA0) {
+    decomp::CG_SetNextSnap(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0028ABD0) {
+    decomp::CG_TransitionSnapshot();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the snapshot or 0 in eax
+DECOMP_FUNC(0027C4F0) {
+    ctx.eax = decomp::CG_ReadNextSnapshot();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0028B220) {
+    decomp::CG_ProcessSnapshots();
+    decomp::ReturnCdecl(ctx);
+}
+
+// point, pass entity and mask on the stack; the contents in eax
+DECOMP_FUNC(00281FA0) {
+    ctx.eax = decomp::CG_PointContents(decomp::Arg(ctx, 0), int32_t(decomp::Arg(ctx, 1)), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// start, mins, maxs, end, skip, mask, capsule and the trace on the stack
+DECOMP_FUNC(00286950) {
+    decomp::CG_ClipMoveToEntities(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3),
+                                  int32_t(decomp::Arg(ctx, 4)), decomp::Arg(ctx, 5), decomp::Arg(ctx, 6),
+                                  decomp::Arg(ctx, 7));
+    decomp::ReturnCdecl(ctx);
+}
+
+// result, start, mins, maxs, end, skip and mask on the stack
+DECOMP_FUNC(00286C60) {
+    decomp::CG_Trace(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3),
+                     decomp::Arg(ctx, 4), decomp::Arg(ctx, 5), decomp::Arg(ctx, 6));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the mask in eax, the end in ecx; result, start, mins, maxs and skip on the stack
+DECOMP_FUNC(00286D00) {
+    decomp::CG_TracePoint(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                          decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the item in ecx
+DECOMP_FUNC(0027CD20) {
+    decomp::CG_ItemPickup(int32_t(ctx.ecx));
+    decomp::ReturnCdecl(ctx);
+}
+
+// out in edi; the entity's handle and the tag's name on the stack; 1 in eax
+DECOMP_FUNC(002860F0) {
+    ctx.eax = decomp::CG_GetEntityEyePosition(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the end in eax, the start in esi; the shooter's handle on the stack
+DECOMP_FUNC(00288620) {
+    decomp::CG_BulletWhizBy(ctx.eax, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the end in eax, the start in ecx; the weapon on the stack
+DECOMP_FUNC(0027A000) {
+    decomp::CG_SpawnTracer(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
