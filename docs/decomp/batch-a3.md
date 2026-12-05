@@ -21,3 +21,10 @@
 | NAL_EntropyPosOri_SkipBlock | 0x82680 | nal_codec.cpp | fork test (100) |
 | NAL_EntropyFloat3_SkipBlock | 0x7DF70 | nal_codec.cpp | play check (10), fork test (100) |
 | NAL_EntropyTrajPosOri_SkipBlock | 0x83000 | nal_codec.cpp | play check (1), fork test (100) |
+| NAL_SignalCounter_DecodeBlock | 0x7C2B0 | nal_codec.cpp | fork test (200) |
+| NAL_Packed8Float1_DecodeBlock | 0x7D3E0 | nal_codec.cpp | fork test (200) |
+| NAL_EntropyFloat1_DecodeFrames | 0x7CA40 | nal_codec.cpp | fork test (179 of 200; real decoder) |
+| NAL_EntropyQuat_DecodeFrames | 0x848A0 | nal_codec.cpp | fork test (100, real decoder) |
+| NAL_Packed16Quat_DecodeFrames | 0x861B0 | nal_codec.cpp | fork test (100, real decoder) |
+| NAL_EntropyTrajPosOri_ApplyStatic | 0x83200 | nal_codec.cpp | play check (10), fork test (200) |
+| NAL_EntropyFloat1_Evaluate | 0x7D0B0 | nal_codec.cpp | fork test (200) |

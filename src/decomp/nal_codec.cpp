@@ -1071,6 +1071,49 @@ uint32_t NAL_Entropy_InitReaders(uint32_t readers, uint32_t stream, uint32_t n, 
     return stream;
 }
 
+// NAL_SignalCounter_DecodeBlock: per active channel its RLE run data ({length, bytes}, aligned to 4) read by a
+// reader in the game's frame (`reader`, its run cleared) into the dst cursor's byte column (count bytes, stride
+// apart), the stream moved past it, dst and stream B (a slot read once) on by one. The channel index in the frame
+// (`counter`). The group
+uint32_t NAL_SignalCounter_DecodeBlock(uint32_t context, uint32_t dst, uint32_t stream, uint32_t count, uint32_t stride,
+                                       uint32_t reader, uint32_t counter) {
+    const uint32_t b = at<uint32_t>(context, 0x0C);
+    at<uint32_t>(counter, 0) = 0;
+    return ForActiveChannels(context, [&] {
+        uint32_t s = Align(at<uint32_t>(stream, 0), 4);
+        at<uint32_t>(stream, 0) = s;
+        const uint32_t length = at<uint32_t>(s, 0);
+        const uint32_t d = at<uint32_t>(dst, 0);
+        s += 4;
+        at<uint32_t>(stream, 0) = s;
+        at<uint32_t>(reader, 0) = s;
+        at<uint8_t>(reader, 4) = 0;
+        NAL_RleReader_ReadBytes(reader, d, stride, count);
+        at<uint32_t>(stream, 0) += length;
+        at<uint32_t>(dst, 0) += 1;
+        at<uint32_t>(b, 0) += 1;
+    }, [&] { at<uint32_t>(counter, 0) += 1; });
+}
+
+// NAL_Packed8Float1_DecodeBlock: stream A aligned to 4 (its slot left in the context's argument slot); per active
+// channel `frames` bytes from the stream (aligned to 4 first) to the dst cursor's column, `stride` apart, and dst
+// on by one; stream A 8 per channel. The group
+uint32_t NAL_Packed8Float1_DecodeBlock(uint32_t context, uint32_t context_slot, uint32_t dst, uint32_t stream,
+                                       uint32_t frames, uint32_t stride) {
+    const uint32_t a = at<uint32_t>(context, 0x08);
+    AlignSlot(a, 4);
+    at<uint32_t>(context_slot, 0) = a;
+    return ForActiveChannels(context, [&] {
+        at<uint32_t>(stream, 0) = Align(at<uint32_t>(stream, 0), 4);
+        uint32_t d = at<uint32_t>(dst, 0);
+        for (int32_t n = int32_t(frames); n > 0; n--, d += stride) {
+            at<uint8_t>(d, 0) = at<uint8_t>(at<uint32_t>(stream, 0), 0);
+            at<uint32_t>(stream, 0) += 1;
+        }
+        at<uint32_t>(dst, 0) += 1;
+    }, [&] { at<uint32_t>(at<uint32_t>(context_slot, 0), 0) += 8; });
+}
+
 // the raw DecodeBlock slots: the data cursor aligned to `data_align`; per active channel the stream aligned to
 // `stream_align` and `frames` values of `size` bytes copied from it to the data cursor's column, `stride` apart,
 // then the data cursor on by `size`. The channel index in the data cursor's argument slot. The group
@@ -1141,6 +1184,66 @@ uint32_t NAL_EntropyFloat3_SkipBlock(uint32_t context, uint32_t context_slot, ui
     });
 }
 
+// NAL_EntropyFloat1_DecodeFrames / NAL_EntropyQuat_DecodeFrames: the readers' and dst cursors aligned to 4 (16), the static streams aligned (B + 4,
+// its first float the scale); per active channel `count` floats decoded by the reader at the readers' cursor
+// (`decoder`, NAL_EntropyReader_DecodeFloats or NAL_QuatReader_DecodeFloatFrames, scaled by stream A's value times
+// B's scale) to dst, `stride` apart, the readers' and dst cursors on; stream A 4 per channel. The channel index in the readers' argument slot. The group
+uint32_t NAL_EntropyFloat1_DecodeFrames(uint32_t context, uint32_t dst, uint32_t readers, uint32_t count,
+                                        uint32_t stride, uint32_t counter, uint32_t align, uint32_t decoder,
+                                        uint32_t reader_step, uint32_t dst_step) {
+    AlignSlot(readers, align);
+    AlignSlot(dst, align);
+    const uint32_t b = at<uint32_t>(context, 0x0C), a = at<uint32_t>(context, 0x08);
+    const uint32_t scale = Align(at<uint32_t>(b, 0), 4);
+    at<uint32_t>(b, 0) = scale + 4;
+    AlignSlot(a, 4);
+    at<uint32_t>(counter, 0) = 0;
+    return ForActiveChannels(context, [&] {
+        auto& x = t_ctx->xmm;
+        x[0].f[0] = at<float>(at<uint32_t>(a, 0), 0);
+        x[0].u[1] = x[0].u[2] = x[0].u[3] = 0;
+        const float v = x[0].f[0] * at<float>(scale, 0);
+        x[0].f[0] = v;
+        CallRegs(decoder, {{&X86Context::ecx, at<uint32_t>(readers, 0)}}, {at<uint32_t>(dst, 0), stride, count, Bits(v)});
+        at<uint32_t>(readers, 0) += reader_step;
+        at<uint32_t>(dst, 0) += dst_step;
+    }, [&] {
+        at<uint32_t>(a, 0) += 4;
+        at<uint32_t>(counter, 0) += 1;
+    });
+}
+
+// NAL_Packed16Quat_DecodeFrames: the readers' cursor aligned to 16, dst to 2, the static streams aligned (B + 4,
+// its first float the scale; the start left in dst's argument slot); per active channel `count` quaternions decoded
+// by the reader at the readers' cursor (NAL_QuatReader_DecodeFrames, scaled by stream A's value times B's scale,
+// with the deltas) to dst, `stride` apart, the readers' cursor on by 0x40 and dst by 8; stream A 4 per channel. The
+// channel index in the readers' argument slot. The group
+uint32_t NAL_Packed16Quat_DecodeFrames(uint32_t context, uint32_t dst, uint32_t readers, uint32_t deltas, uint32_t count,
+                                       uint32_t stride, uint32_t dst_slot, uint32_t counter) {
+    const uint32_t b = at<uint32_t>(context, 0x0C), a = at<uint32_t>(context, 0x08);
+    AlignSlot(readers, 0x10);
+    AlignSlot(dst, 2);
+    const uint32_t scale = Align(at<uint32_t>(b, 0), 4);
+    at<uint32_t>(dst_slot, 0) = scale;
+    at<uint32_t>(b, 0) = scale + 4;
+    AlignSlot(a, 4);
+    at<uint32_t>(counter, 0) = 0;
+    return ForActiveChannels(context, [&] {
+        auto& x = t_ctx->xmm;
+        x[0].f[0] = at<float>(at<uint32_t>(a, 0), 0);
+        x[0].u[1] = x[0].u[2] = x[0].u[3] = 0;
+        const float v = x[0].f[0] * at<float>(at<uint32_t>(dst_slot, 0), 0);
+        x[0].f[0] = v;
+        CallRegs(0x00086280, {{&X86Context::ecx, at<uint32_t>(readers, 0)}},
+                 {at<uint32_t>(dst, 0), stride, count, Bits(v), deltas});
+        at<uint32_t>(readers, 0) += 0x40;
+        at<uint32_t>(dst, 0) += 8;
+    }, [&] {
+        at<uint32_t>(a, 0) += 4;
+        at<uint32_t>(counter, 0) += 1;
+    });
+}
+
 // NAL_Float3_Evaluate / NAL_PositionOrientation_Evaluate: the cursor aligned to `align`; for each channel with an
 // offset (>= 0, from the group's first channel) the cached `size` bytes (active: at the cursor, which moves on) or
 // the defaults' at that offset copied to the pose at it (defaults + offset left in the context's argument slot); an
@@ -1168,6 +1271,29 @@ uint32_t NAL_Raw_Evaluate(uint32_t context, uint32_t context_slot, uint32_t pose
     return group;
 }
 
+// NAL_EntropyTrajPosOri_ApplyStatic: the static streams aligned (B + 4, then to 16); for each channel its offset
+// (from the group's first channel) left in the context's argument slot; an active one with an offset (>= 0) gets
+// the 0x20 bytes at B copied to the pose at it unless the flag is set; B on by 0x20 per active channel, stream A 8
+// per channel. The group
+uint32_t NAL_EntropyTrajPosOri_ApplyStatic(uint32_t context, uint32_t context_slot, uint32_t pose, uint8_t flag,
+                                           uint32_t offsets) {
+    const uint32_t a = at<uint32_t>(context, 0x08), b = at<uint32_t>(context, 0x0C);
+    at<uint32_t>(b, 0) = Align(at<uint32_t>(b, 0), 4) + 4;
+    AlignSlot(a, 4);
+    AlignSlot(b, 0x10);
+    uint32_t group = at<uint32_t>(context, 0x04);
+    for (int32_t i = 0; i < int32_t(at<uint32_t>(group, 0x28)); i++) {
+        const uint32_t ch = at<uint32_t>(group, 0x24) + uint32_t(i);
+        const uint32_t off = at<uint32_t>(offsets, ch * 4);
+        at<uint32_t>(context_slot, 0) = off;
+        if (int32_t(off) >= 0 && ChannelActive(context, ch) && flag == 0) CopyWords(off + pose, at<uint32_t>(b, 0), 0x20);
+        if (ChannelActive(context, at<uint32_t>(at<uint32_t>(context, 0x04), 0x24) + uint32_t(i))) at<uint32_t>(b, 0) += 0x20;
+        at<uint32_t>(a, 0) += 8;
+        group = at<uint32_t>(context, 0x04);
+    }
+    return group;
+}
+
 // NAL_EntropyTrajPosOri_SkipBlock: the cursor aligned to 16, the static streams aligned (B + 4, then B to 16); per
 // active channel four prefixed streams skipped at the stream cursor, the cursor and B on by 0x20; stream A 8 per
 // channel. The channel index at `counter`. The group
@@ -1186,6 +1312,38 @@ uint32_t NAL_EntropyTrajPosOri_SkipBlock(uint32_t context, uint32_t cursor, uint
         at<uint32_t>(a, 0) += 8;
         at<uint32_t>(counter, 0) += 1;
     });
+}
+
+// NAL_EntropyFloat1_Evaluate: the cursor aligned to 4, the static streams aligned (B + 4; stream A's slot left in
+// the context's argument slot); for each channel with an offset (>= 0) the cached float (active: at the cursor, which
+// moves on) or the default at that offset copied to the pose at it; an active channel without one only moves the
+// cursor; stream A 4 per channel. The group
+uint32_t NAL_EntropyFloat1_Evaluate(uint32_t context, uint32_t context_slot, uint32_t pose, uint32_t cursor,
+                                    uint32_t defaults, uint32_t offsets) {
+    const uint32_t aligned = Align(at<uint32_t>(cursor, 0), 4);
+    const uint32_t a = at<uint32_t>(context, 0x08), b = at<uint32_t>(context, 0x0C);
+    at<uint32_t>(cursor, 0) = aligned;
+    at<uint32_t>(b, 0) = Align(at<uint32_t>(b, 0), 4) + 4;
+    AlignSlot(a, 4);
+    at<uint32_t>(context_slot, 0) = a;
+    uint32_t group = at<uint32_t>(context, 0x04);
+    for (int32_t i = 0; i < int32_t(at<uint32_t>(group, 0x28)); i++) {
+        if (int32_t(at<uint32_t>(offsets, (at<uint32_t>(group, 0x24) + uint32_t(i)) * 4)) >= 0) {
+            const uint32_t ch = at<uint32_t>(at<uint32_t>(context, 0x04), 0x24) + uint32_t(i);
+            const uint32_t off = at<uint32_t>(offsets, ch * 4);
+            if (ChannelActive(context, ch)) {
+                at<uint32_t>(off + pose, 0) = at<uint32_t>(at<uint32_t>(cursor, 0), 0);
+                at<uint32_t>(cursor, 0) += 4;
+            } else {
+                at<uint32_t>(off + pose, 0) = at<uint32_t>(off + defaults, 0);
+            }
+        } else if (ChannelActive(context, at<uint32_t>(group, 0x24) + uint32_t(i))) {
+            at<uint32_t>(cursor, 0) += 4;
+        }
+        at<uint32_t>(at<uint32_t>(context_slot, 0), 0) += 4;
+        group = at<uint32_t>(context, 0x04);
+    }
+    return group;
 }
 
 }  // namespace decomp
@@ -1211,6 +1369,21 @@ DECOMP_FUNC(00081CB0) {
 DECOMP_FUNC(000820E0) {
     ctx.eax = decomp::NAL_QuatStream_SkipBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 2, 8);
     ctx.esp += 4 + 0x10;
+}
+
+// NAL_SignalCounter_DecodeBlock (stdcall: context, &dst, &stream, count, stride): the reader at esp-8, the channel
+// index at esp-0x0c (below the return address)
+DECOMP_FUNC(0007C2B0) {
+    ctx.eax = decomp::NAL_SignalCounter_DecodeBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                                    decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), ctx.esp - 8, ctx.esp - 0x0C);
+    ctx.esp += 4 + 0x14;
+}
+
+// NAL_Packed8Float1_DecodeBlock (stdcall: context, &dst, &stream, frames, stride)
+DECOMP_FUNC(0007D3E0) {
+    ctx.eax = decomp::NAL_Packed8Float1_DecodeBlock(decomp::Arg(ctx, 0), ctx.esp + 4, decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                                    decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
+    ctx.esp += 4 + 0x14;
 }
 
 // the DecodeBlock slots (stdcall: context, &data, &stream, frames, stride); the index in &data's slot
@@ -1271,11 +1444,49 @@ DECOMP_FUNC(0007DF70) {
     ctx.esp += 4 + 0x10;
 }
 
+// NAL_EntropyFloat1_DecodeFrames (stdcall: context, &dst, &readers, -, -, count, stride)
+DECOMP_FUNC(0007CA40) {
+    ctx.eax = decomp::NAL_EntropyFloat1_DecodeFrames(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                                     decomp::Arg(ctx, 5), decomp::Arg(ctx, 6), ctx.esp + 0x0C, 4, 0x0007CB10,
+                                                     0x10, 4);
+    ctx.esp += 4 + 0x1C;
+}
+
+// NAL_Packed16Quat_DecodeFrames (stdcall: context, &dst, &readers, deltas, -, count, stride)
+DECOMP_FUNC(000861B0) {
+    ctx.eax = decomp::NAL_Packed16Quat_DecodeFrames(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                                    decomp::Arg(ctx, 3), decomp::Arg(ctx, 5), decomp::Arg(ctx, 6),
+                                                    ctx.esp + 8, ctx.esp + 0x0C);
+    ctx.esp += 4 + 0x1C;
+}
+
+// NAL_EntropyQuat_DecodeFrames (stdcall: context, &dst, &readers, -, -, count, stride)
+DECOMP_FUNC(000848A0) {
+    ctx.eax = decomp::NAL_EntropyFloat1_DecodeFrames(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                                     decomp::Arg(ctx, 5), decomp::Arg(ctx, 6), ctx.esp + 0x0C, 0x10,
+                                                     0x00084970, 0x40, 0x10);
+    ctx.esp += 4 + 0x1C;
+}
+
 // NAL_EntropyTrajPosOri_SkipBlock (stdcall: context, &cursor, &stream, -); the index a local 8 below the return
 // address
 DECOMP_FUNC(00083000) {
     ctx.eax = decomp::NAL_EntropyTrajPosOri_SkipBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), ctx.esp - 8);
     ctx.esp += 4 + 0x10;
+}
+
+// NAL_EntropyTrajPosOri_ApplyStatic (stdcall: context, pose, flag, offsets)
+DECOMP_FUNC(00083200) {
+    ctx.eax = decomp::NAL_EntropyTrajPosOri_ApplyStatic(decomp::Arg(ctx, 0), ctx.esp + 4, decomp::Arg(ctx, 1),
+                                                        decomp::at<uint8_t>(ctx.esp + 0x0C, 0), decomp::Arg(ctx, 3));
+    ctx.esp += 4 + 0x10;
+}
+
+// NAL_EntropyFloat1_Evaluate (stdcall: context, pose, &cursor, defaults, offsets)
+DECOMP_FUNC(0007D0B0) {
+    ctx.eax = decomp::NAL_EntropyFloat1_Evaluate(decomp::Arg(ctx, 0), ctx.esp + 4, decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                                 decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
+    ctx.esp += 4 + 0x14;
 }
 
 // NAL_PositionOrientation_Evaluate (stdcall: context, pose, &cursor, defaults, offsets)
