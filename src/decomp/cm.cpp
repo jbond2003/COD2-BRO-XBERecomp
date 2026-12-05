@@ -2377,6 +2377,59 @@ uint32_t G_PushAwayFromEntities(uint32_t actor, float radius) {
     return (std::bit_cast<uint32_t>(cur[3]) & ~0xFFu) | moved;
 }
 
+// CM_PushSphereOutOfListedObjects: a sphere (center eax, the radius on the stack) pushed out of the listed objects
+// into ebx: the brushes at 0x008fcee0 (count 0x008fcee4, 0x002c6400), the triangles at 0x008fd3f0 (count 0x008fd3f4,
+// 0x002d1f30), then each 0x50-byte placed object at 0x008fd680 (count 0x008fd684: rows +0x00..+0x20, origin +0x30,
+// its model +0x40 whose +0xdc lists 0x40-byte brushes): the point turned into its frame, pushed out of its brushes
+// and turned back. al the OR of the answers (the rest of eax the object list's end)
+uint32_t CM_PushSphereOutOfListedObjects(uint32_t center, uint32_t out, float radius) {
+    KeepEsp keep;
+    t_ctx->esp = ((t_ctx->esp - 4) & ~15u) - 0xC0;
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(out, k * 4) = at<uint32_t>(center, k * 4);
+    uint8_t pushed = 0;
+    auto brush = [&](uint32_t b) {
+        t_ctx->xmm[2].f[0] = radius;
+        pushed |= uint8_t(CallRegs(0x002C6400, {{&X86Context::eax, b}, {&X86Context::esi, out}}, {out}));
+    };
+    const uint32_t blist = title_global<uint32_t>(0x008FCEE0);
+    const uint32_t bend = blist + title_global<uint32_t>(0x008FCEE4) * 4;
+    for (uint32_t p = blist; p != bend; p += 4) brush(at<uint32_t>(p, 0));
+    const uint32_t tlist = title_global<uint32_t>(0x008FD3F0);
+    const uint32_t tend = tlist + (title_global<uint32_t>(0x008FD3F4) << 4);
+    for (uint32_t p = tlist; p != tend; p += 16)
+        pushed |= uint8_t(CallRegs(0x002D1F30, {{&X86Context::eax, out}, {&X86Context::ecx, out}},
+                                   {std::bit_cast<uint32_t>(radius), at<uint32_t>(p, 0), at<uint32_t>(p, 4),
+                                    at<uint32_t>(p, 8), at<uint32_t>(p, 12)}));
+    const uint32_t olist = title_global<uint32_t>(0x008FD680);
+    const uint32_t oend = olist + title_global<uint32_t>(0x008FD684) * 0x50;
+    for (uint32_t o = olist; o != oend; o += 0x50) {
+        const uint32_t list = at<uint32_t>(at<uint32_t>(o, 0x40), 0xDC);
+        float r[3][4], d[4], q[4];
+        for (uint32_t i = 0; i < 3; i++)
+            for (uint32_t k = 0; k < 4; k++) r[i][k] = at<float>(o, i * 16 + k * 4);
+        for (uint32_t k = 0; k < 4; k++) d[k] = at<float>(out, k * 4) - at<float>(o, 0x30 + k * 4);
+        for (uint32_t k = 0; k < 4; k++) {
+            const uint32_t row = k < 3 ? k : 2;
+            const float x = r[row][0] * d[0];
+            const float y = r[row][1] * d[1];
+            const float z = r[row][2] * d[2];
+            const float xy = x + y;
+            at<float>(out, k * 4) = xy + z;
+        }
+        for (uint32_t j = 0; j < at<uint32_t>(list, 0); j++) brush(at<uint32_t>(list, 4) + j * 0x40);
+        for (uint32_t k = 0; k < 4; k++) q[k] = at<float>(out, k * 4);
+        for (uint32_t k = 0; k < 4; k++) {
+            const float x = r[0][k] * q[0];
+            const float y = r[1][k] * q[1];
+            const float z = r[2][k] * q[2];
+            const float a = at<float>(o, 0x30 + k * 4) + x;
+            const float b = a + y;
+            at<float>(out, k * 4) = b + z;
+        }
+    }
+    return (oend & ~0xFFu) | pushed;
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -2763,6 +2816,12 @@ DECOMP_FUNC(002CC0E0) {
 // esi actor, xmm3 radius
 DECOMP_FUNC(002D5D50) {
     ctx.eax = decomp::G_PushAwayFromEntities(ctx.esi, ctx.xmm[3].f[0]);
+    decomp::ReturnCdecl(ctx);
+}
+
+// eax center, ebx out, the radius on the stack; the answer in al
+DECOMP_FUNC(002299A0) {
+    ctx.eax = decomp::CM_PushSphereOutOfListedObjects(ctx.eax, ctx.ebx, decomp::ArgF(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
