@@ -301,9 +301,9 @@ uint32_t FX_StopEffect(uint32_t effect, uint32_t immediate) {
                     {effect});
 }
 
-// an array of `count` pointers from the allocator 0x8bb760 (its +4: size, alignment 4), with its tag (0x8bb764)
-// and the effects flag (0x909948) set for the call
-uint32_t apsPtrArray_Alloc(uint32_t count) {
+// a block of `size` bytes from the allocator 0x8bb760 (its +4: size, alignment 4), with its tag (0x8bb764) and the
+// effects flag (0x909948) set for the call, as the array allocations do
+uint32_t ArrayAlloc(uint32_t size) {
     X86Context& ctx = *t_ctx;
     const uint32_t entry = ctx.esp;
     const uint32_t allocator = title_global<uint32_t>(0x008BB760);
@@ -315,11 +315,45 @@ uint32_t apsPtrArray_Alloc(uint32_t count) {
     title_global<uint32_t>(0x00909948) = 1;
     const uint32_t r = CallRegs(at<uint32_t>(at<uint32_t>(allocator, 0), 4),
                                 {{&X86Context::eax, at<uint32_t>(allocator, 0)}, {&X86Context::ecx, allocator},
-                                 {&X86Context::edx, count * 4}, {&X86Context::esi, tag}, {&X86Context::edi, flag}},
-                                {count * 4, 4});
+                                 {&X86Context::edx, size}, {&X86Context::esi, tag}, {&X86Context::edi, flag}},
+                                {size, 4});
     title_global<uint32_t>(0x00909948) = flag;
     title_global<uint32_t>(0x008BB764) = tag;
     return r;
+}
+
+// an array of `count` pointers
+uint32_t apsPtrArray_Alloc(uint32_t count) { return ArrayAlloc(count * 4); }
+
+// an array of `count` 12-byte parameters
+uint32_t apsParamArray_Alloc(uint32_t count) { return ArrayAlloc(count * 12); }
+
+// an array (ecx: data, then two 16-bit counts) freed through the allocator's +8, tag and flag set for the call; eax
+// as the allocator leaves it
+void apsArray_Free(uint32_t array) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.esi);
+    StackDepth push_esi(4);
+    if (at<uint32_t>(array, 0) == 0) return;
+    const uint32_t allocator = title_global<uint32_t>(0x008BB760);
+    const uint32_t flag = title_global<uint32_t>(0x00909948), tag = title_global<uint32_t>(0x008BB764);
+    kernel::W32(entry - 8, ctx.ebx);
+    kernel::W32(entry - 12, ctx.edi);
+    StackDepth pushes(8);
+    title_global<uint32_t>(0x008BB764) = 0xFFFFFFFF;
+    title_global<uint32_t>(0x00909948) = 1;
+    const uint32_t data = at<uint32_t>(array, 0);
+    ctx.eax = CallRegs(at<uint32_t>(at<uint32_t>(allocator, 0), 8),
+                       {{&X86Context::eax, at<uint32_t>(allocator, 0)}, {&X86Context::ecx, allocator},
+                        {&X86Context::edx, data}, {&X86Context::ebx, flag}, {&X86Context::esi, array},
+                        {&X86Context::edi, tag}},
+                       {data});
+    title_global<uint32_t>(0x008BB764) = tag;
+    title_global<uint32_t>(0x00909948) = flag;
+    at<uint32_t>(array, 0) = 0;
+    at<uint16_t>(array, 4) = 0;
+    at<uint16_t>(array, 6) = 0;
 }
 
 // a box (ecx: mins, maxs as four lanes each) grown by r on every side; xmm0..2 as the game leaves them
@@ -340,6 +374,135 @@ void FxBox_Expand(uint32_t box, float r) {
         ctx.xmm[1].f[i] = old;
         ctx.xmm[2].f[i] = v;
     }
+}
+
+// whether a component's (ecx) owner entity is gone: its handle (+0xc) no longer naming a live entity of the table
+// 0x97a968, and the component not kept (bit 0 of +0x10); the answer in al, eax's other bits the handle's slot
+uint32_t FxComponent_OwnerGone(uint32_t component) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t handle = at<uint32_t>(component, 0xC);
+    const uint32_t slot = handle & 0xFFF;
+    uint32_t edx = handle;
+    if (slot < 0x540) {
+        edx = handle >> 12;
+        if (edx == title_global<uint32_t>(0x0097A96C + slot * 8)) {
+            edx = title_global<uint32_t>(0x0097A968 + slot * 8);
+            if (edx != 0) {
+                ctx.edx = edx;
+                return slot & ~0xFFu;
+            }
+        }
+    }
+    const uint8_t kept = at<uint8_t>(component, 0x10);
+    ctx.edx = (edx & ~0xFFu) | kept;
+    return (slot & ~0xFFu) | ((kept & 1) ? 0u : 1u);
+}
+
+// a curve (ecx: scale +0, value +4, four keys of (time, value) from +8, in use +0x28) at time t, on the x87 stack:
+// the value of the first key past t, else value times scale; 0x83eafc when not in use. eax the key, edx its address
+void FxCurve_Evaluate(uint32_t curve, float t) {
+    X86Context& ctx = *t_ctx;
+    if (at<uint32_t>(curve, 0x28) == 0) {
+        ctx.eax = 0;
+        x87_push(ctx, double(g(0x0083EAFC)));
+        return;
+    }
+    ctx.xmm[0].f[0] = t;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    uint32_t i = 0, key = curve + 8;
+    for (; i < 4; i++, key += 8) {
+        const float time = at<float>(key, 0);
+        ctx.xmm[1].f[0] = time;
+        ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+        if (time > t) {
+            ctx.eax = i;
+            ctx.edx = key;
+            x87_push(ctx, double(at<float>(curve, 0xC + i * 8)));
+            return;
+        }
+    }
+    ctx.eax = i;
+    ctx.edx = key;
+    x87_push(ctx, double(at<float>(curve, 4)));
+    X87_ST(0) = X87(X87_ST(0) * double(at<float>(curve, 0)));
+}
+
+// a linear scale action (ecx: its rate +4 → +8): the float at byte `offset` of each particle from `begin` to `end`
+// (the stride the data's +0x88) raised by rate times the time; eax and ecx left at the end, xmm0 the step
+void LinearScale(uint32_t action, uint32_t begin, uint32_t end, uint32_t data, float time, uint32_t offset_at) {
+    X86Context& ctx = *t_ctx;
+    float step = at<float>(at<uint32_t>(action, 4), 8);
+    step = step * time;
+    ctx.xmm[0].f[0] = step;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    const uint32_t offset = at<uint8_t>(data, offset_at);
+    const uint32_t stride = at<uint32_t>(data, 0x88);
+    const uint32_t stop = offset + end;
+    uint32_t p = begin + offset;
+    for (; p != stop; p += stride) {
+        float v = at<float>(p, 0);
+        v = v + step;
+        at<float>(p, 0) = v;
+        ctx.xmm[1].f[0] = v;
+        ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+    }
+    ctx.eax = p;
+    ctx.ecx = stop;
+    ctx.edx = stride;
+}
+
+// memory freed (edi, the tag in esi): back to the aps manager (0x9bea0), else the tag's pool (0x28bfc0, the
+// pools 0x95f638 + 0x38, 0..0x62), else the general heap 0x95f6d8 (0x42e30); eax as the last call leaves it
+uint32_t FxMem_Free(uint32_t memory, int32_t tag) {
+    if (memory == 0) return t_ctx->eax;
+    uint32_t r = CallRegs(0x0009BEA0, {{&X86Context::esi, uint32_t(tag)}, {&X86Context::edi, memory}}, {memory});
+    if (r != 0) return r;
+    if (tag != -1) {
+        const uint32_t pools = title_global<uint32_t>(0x0095F638);
+        const bool in_range = tag >= 0 && tag < 0x63;
+        const uint32_t pool = in_range ? at<uint32_t>(pools, 0x38 + uint32_t(tag) * 4) : 0;
+        r = CallRegs(0x0028BFC0, {{&X86Context::eax, in_range ? pools : 0}, {&X86Context::ecx, pool},
+                                  {&X86Context::esi, uint32_t(tag)}, {&X86Context::edi, memory}},
+                     {memory});  // pops its argument
+        if ((r & 0xFF) != 0) return r;
+    }
+    return CallRegs(0x00042E30, {{&X86Context::eax, r}, {&X86Context::ecx, title_global<uint32_t>(0x0095F6D8)},
+                                 {&X86Context::esi, uint32_t(tag)}, {&X86Context::edi, memory}},
+                    {memory});
+}
+
+// memory allocated (size esi, alignment edi, the tag in ebx): from the aps manager (apsAlloc), else the tag's pool
+// (0x28c0f0), else the general heap 0x95f6d8 (0x42de0)
+uint32_t FxMem_Alloc(uint32_t size, uint32_t align, int32_t tag) {
+    uint32_t r = Call(0x0009BE80, {size, align});
+    if (r != 0) return r;
+    if (tag != -1) {
+        const uint32_t pools = title_global<uint32_t>(0x0095F638);
+        const bool in_range = tag >= 0 && tag < 0x63;
+        const uint32_t pool = in_range ? at<uint32_t>(pools, 0x38 + uint32_t(tag) * 4) : 0;
+        r = CallRegs(0x0028C0F0, {{&X86Context::eax, in_range ? pools : 0}, {&X86Context::ecx, pool}}, {align, size});
+        if (r != 0) return r;
+    }
+    return CallRegs(0x00042DE0, {{&X86Context::eax, r}, {&X86Context::ecx, title_global<uint32_t>(0x0095F6D8)}},
+                    {size, align});
+}
+
+// an effect handle from the free list (0x988814, count 0x988810) over the effect array 0x95f6e4 (0x1c bytes each),
+// cleared; 0 when there is none
+uint32_t FX_AllocEffect() {
+    const uint32_t base = title_global<uint32_t>(0x0095F6E4);
+    if (base == 0 || title_global<uint32_t>(0x00988810) == 0) return 0;
+    const uint32_t count = title_global<uint32_t>(0x00988810) - 1;
+    title_global<uint32_t>(0x00988810) = count;
+    const uint32_t effect = uint32_t(int32_t(title_global<int16_t>(0x00988816 + count * 4))) * 0x1C + base;
+    if (effect == 0) return 0;
+    at<uint32_t>(effect, 0x0C) = 0;
+    at<uint32_t>(effect, 0x10) = 0;
+    at<uint16_t>(effect, 0x16) = 0;
+    at<uint32_t>(effect, 0x04) = 0;
+    at<uint32_t>(effect, 0x08) = 0;
+    at<uint32_t>(effect, 0x18) = 0xFFFFFFFF;
+    return effect;
 }
 
 }  // namespace decomp
@@ -550,4 +713,64 @@ DECOMP_FUNC(00095830) {
 DECOMP_FUNC(00097B60) {
     decomp::FxBox_Expand(ctx.ecx, decomp::ArgF(ctx, 0));
     ctx.esp += 4 + 4;
+}
+
+// the component in ecx; the answer in al
+DECOMP_FUNC(0029B0B0) {
+    ctx.eax = decomp::FxComponent_OwnerGone(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the curve in ecx, t on the stack (ret 4); the value on the x87 stack
+DECOMP_FUNC(0009C6E0) {
+    decomp::FxCurve_Evaluate(ctx.ecx, decomp::ArgF(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the action in ecx; begin, end, the data, two unused and the time on the stack (ret 0x18)
+DECOMP_FUNC(000A1190) {
+    decomp::LinearScale(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::ArgF(ctx, 5), 0x8D);
+    ctx.esp += 4 + 0x18;
+}
+
+DECOMP_FUNC(000A1260) {
+    decomp::LinearScale(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::ArgF(ctx, 5), 0x8E);
+    ctx.esp += 4 + 0x18;
+}
+
+DECOMP_FUNC(000A1330) {
+    decomp::LinearScale(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::ArgF(ctx, 5), 0x93);
+    ctx.esp += 4 + 0x18;
+}
+
+// the count and an unused argument on the stack (ret 8); the array in eax
+DECOMP_FUNC(000958E0) {
+    ctx.eax = decomp::apsParamArray_Alloc(decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 8;
+}
+
+// the array in ecx
+DECOMP_FUNC(000957D0) {
+    decomp::apsArray_Free(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the memory in edi, the tag in esi
+DECOMP_FUNC(00236BA0) {
+    ctx.eax = decomp::FxMem_Free(ctx.edi, int32_t(ctx.esi));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the size in esi, the alignment in edi, the tag in ebx; the memory in eax
+DECOMP_FUNC(00236BF0) {
+    ctx.eax = decomp::FxMem_Alloc(ctx.esi, ctx.edi, int32_t(ctx.ebx));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the effect in eax
+DECOMP_FUNC(0023B970) {
+    ctx.edx = decomp::title_global<uint32_t>(0x0095F6E4);
+    ctx.eax = decomp::FX_AllocEffect();
+    ctx.ecx = 0;
+    decomp::ReturnCdecl(ctx);
 }
