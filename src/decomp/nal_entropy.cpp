@@ -519,3 +519,75 @@ DECOMP_FUNC(000914D0) {  // NAL_EntropyMode18: 00000 a run of 5; xxxx0 -7..+7; e
     });
     decomp::ReturnCdecl(ctx);
 }
+DECOMP_FUNC(00092280) {  // NAL_EntropyMode32: two bits c != 0 c - 2; else five more bits, -17..-2 / +2..+17
+    ctx.eax = decomp::NAL_EntropyPrefixMode(ctx.esp, 7, 0x10, true, [](uint32_t b) -> decomp::Code {
+        if ((b & 3) != 0) return {int32_t(b & 3) - 2, 0, 2};
+        const int32_t t = int32_t(b) >> 2;
+        return {(t & 0x10) ? t - 14 : t - 17, 0, 7};
+    });
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00092660) {  // NAL_EntropyMode35: three bits c >= 3 c - 5; c = 2 then -3/+3; else five more bits, -35..-4 / +4..+35
+    ctx.eax = decomp::NAL_EntropyPrefixMode(ctx.esp, 8, 0x10, false, [](uint32_t b) -> decomp::Code {
+        const int32_t c = int32_t(b & 7);
+        if (c >= 3) return {c - 5, 0, 3};
+        if ((b & 2) != 0) return {(b & 8) ? 3 : -3, 0, 4};
+        const int32_t t = int32_t(b) >> 3;
+        return {(b & 1) ? t + 4 : -4 - t, 0, 8};
+    });
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(000917D0) {  // NAL_EntropyMode1A: bit 0 clear, five bits: 0 a run of 5, else -8..+7; set, a shift and three bits, -7..-4 / +4..+7
+    ctx.eax = decomp::NAL_EntropyPrefixMode(ctx.esp, 7, 0x10, false, [](uint32_t b) -> decomp::Code {
+        if ((b & 1) == 0) {
+            if ((b & 0x1F) == 0) return {0, 5, 5};
+            return {(int32_t(b & 0x1F) >> 1) - 8, 0, 5};
+        }
+        const uint32_t sh = ((b >> 1) & 7) + 1;
+        int32_t t = int32_t(b) >> 4;
+        if ((t & 4) == 0) t -= 7;
+        return {int32_t(uint32_t(t) << sh), 0, 7};
+    });
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00091CC0) {  // NAL_EntropyMode1D: five bits c: 2 a zero; 0/1 two more bits, -4..-1 / +1..+4; else a shift c - 3 and three bits
+    ctx.eax = decomp::NAL_EntropyPrefixMode(ctx.esp, 8, 0x10, false, [](uint32_t b) -> decomp::Code {
+        const uint32_t c = b & 0x1F;
+        if (c == 2) return {0, 0, 5};
+        if (c < 2) {
+            const int32_t t = int32_t((b >> 5) & 3);
+            return {(b & 1) ? t + 1 : -1 - t, 0, 7};
+        }
+        int32_t t = int32_t(b) >> 5;
+        if ((t & 4) == 0) t -= 7;
+        return {int32_t(uint32_t(t) << (c - 3)), 0, 8};
+    });
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00091F50) {  // NAL_EntropyMode30: 0 a run of 4; 01 a zero; 11 five more bits, -16..-1 / +1..+16
+    ctx.eax = decomp::NAL_EntropyPrefixMode(ctx.esp, 7, 0x10, false, [](uint32_t b) -> decomp::Code {
+        if ((b & 1) == 0) return {0, 4, 1};
+        if ((b & 2) == 0) return {0, 0, 2};
+        const int32_t s = int32_t(b) >> 2;
+        return {(s >> 4) + s - 0x10, 0, 7};
+    });
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00091640) {  // NAL_EntropyMode19: three bits c < 2, five bits: 0 a run of 5, else +-(0..3); else a shift c - 2 and three bits
+    ctx.eax = decomp::NAL_EntropyPrefixMode(ctx.esp, 6, 0x10, false, [](uint32_t b) -> decomp::Code {
+        const uint32_t c = b & 7;
+        if (c < 2) {
+            const int32_t v = int32_t(b & 0x1F);
+            if (v == 0) return {0, 5, 5};
+            return {(v & 1) ? v >> 3 : -(v >> 3), 0, 5};
+        }
+        int32_t t = int32_t(b) >> 3;
+        if ((t & 4) == 0) t -= 7;
+        return {int32_t(uint32_t(t) << (c - 2)), 0, 6};
+    });
+    decomp::ReturnCdecl(ctx);
+}
