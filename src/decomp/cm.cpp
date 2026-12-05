@@ -3295,6 +3295,102 @@ uint32_t CM_TraceCapsuleThroughBrush(uint32_t tw, uint32_t brush) {
     return ((count ? sides + count * 16 : brush) & ~0xFFu) | 1;
 }
 
+// CM_TraceBoxThroughBrush: Q3's trace through a brush for box traces (work eax): the six box faces (center +0x10,
+// half size +0x20; normal 0x0083eb34 on mins, then 0x0083eb20 on maxs) less the work's extents (+0x50), then the
+// side planes (+0x34, count +0x30) moved by the box corner (+0x60, picked by the normal's signs); enter and leave
+// fractions with the epsilon 0x0083ec68, leave from the work's fraction (+0x120). A facing plane sets the fraction
+// and plane (+0x110, else 0x0082e110); otherwise the start is solid (+0x13d), and all solid at fraction 0 when
+// inside every plane. al 0 on a miss, else 1; the rest of eax the game's
+uint32_t CM_TraceBoxThroughBrush(uint32_t tw, uint32_t brush) {
+    uint32_t plane[4];
+    for (uint32_t k = 0; k < 4; k++) plane[k] = title_global<uint32_t>(0x0082E110 + k * 4);
+    const float eps = g(0x0083EC68);
+    float enter = 0.0f, leave = at<float>(tw, 0x120);
+    bool hit = false, inside = true;
+    float st[4], en[4];
+    for (uint32_t k = 0; k < 4; k++) st[k] = at<float>(tw, k * 4), en[k] = at<float>(tw, 0x10 + k * 4);
+    auto clip = [&](float ds, float de, auto&& facing) {
+        if (ds > 0.0f) {
+            const float diff = ds - de;
+            if (de > 0.0f) {
+                if (0.0f >= diff || de >= eps) return false;
+                inside = false;
+            }
+            const float num = ds - eps;
+            const float lim = diff * enter;
+            if (num > lim) {
+                enter = num / diff;
+                if (enter >= leave) return false;
+                hit = true;
+                facing();
+            } else if (!hit) {
+                hit = true;
+                facing();
+            }
+        } else if (de > 0.0f) {
+            const float diff = ds - de;
+            const float lim = diff * leave;
+            inside = false;
+            if (ds > lim) {
+                leave = ds / diff;
+                if (enter >= leave) return false;
+            }
+        }
+        return true;
+    };
+    for (uint32_t pass = 0; pass < 2; pass++) {
+        const float n = pass ? g(0x0083EB20) : g(0x0083EB34);
+        for (uint32_t k = 0; k < 3; k++) {
+            const float c = at<float>(brush, 0x10 + k * 4), h = at<float>(brush, 0x20 + k * 4);
+            const float bound = pass ? c + h : c - h;
+            const float a = st[k] - bound;
+            const float b = en[k] - bound;
+            const float an = a * n;
+            const float ds = an - at<float>(tw, 0x50 + k * 4);
+            const float bn = b * n;
+            const float de = bn - at<float>(tw, 0x50 + k * 4);
+            if (!clip(ds, de, [&] { plane[k] = std::bit_cast<uint32_t>(n); }))
+                return pass ? at<uint32_t>(brush, 0x1C) & ~0xFFu : (brush + 0x10) & ~0xFFu;
+        }
+    }
+    const uint32_t count = at<uint32_t>(brush, 0x30), sides = at<uint32_t>(brush, 0x34);
+    auto dot3 = [](const float* x, const float* y) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = x[k] * y[k];
+        const float xy = m[0] + m[1];
+        return xy + m[2];
+    };
+    for (uint32_t j = 0; j < count; j++) {
+        const uint32_t side = sides + j * 16;
+        float N[4];
+        for (uint32_t k = 0; k < 4; k++) N[k] = at<float>(side, k * 4);
+        uint32_t index = 0;
+        if (0.0f > N[0]) index = 1;
+        if (0.0f > N[1]) index |= 2;
+        if (0.0f > N[2]) index |= 4;
+        const uint32_t corner = tw + 0x60 + index * 16;
+        const float cv[3] = {at<float>(corner, 0), at<float>(corner, 4), at<float>(corner, 8)};
+        const float dist = N[3] - dot3(cv, N);
+        const float ds = dot3(st, N) - dist;
+        const float de = dot3(en, N) - dist;
+        if (!clip(ds, de, [&] {
+                for (uint32_t k = 0; k < 4; k++) plane[k] = at<uint32_t>(side, k * 4);
+            }))
+            return ((index + 6) * 16) & ~0xFFu;
+    }
+    if (hit) {
+        at<float>(tw, 0x120) = enter;
+        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(tw, 0x110 + k * 4) = plane[k];
+        return (plane[1] & ~0xFFu) | 1;
+    }
+    at<uint8_t>(tw, 0x13D) = 1;
+    if (inside) {
+        at<uint8_t>(tw, 0x13C) = 1;
+        at<float>(tw, 0x120) = 0.0f;
+    }
+    return (count & ~0xFFu) | 1;
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -3740,6 +3836,12 @@ DECOMP_FUNC(002E1150) {
 // ecx trace work, the brush on the stack
 DECOMP_FUNC(002CB890) {
     ctx.eax = decomp::CM_TraceCapsuleThroughBrush(ctx.ecx, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// eax trace work, the brush on the stack; the answer in al
+DECOMP_FUNC(002CBCA0) {
+    ctx.eax = decomp::CM_TraceBoxThroughBrush(ctx.eax, decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
