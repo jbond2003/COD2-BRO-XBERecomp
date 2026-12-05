@@ -28,3 +28,10 @@
 | AnimTree_BlendWeights_r | 0x2C9C20 | xanim.cpp | play check (50), fork test (400) |
 | BoneMatrix_Load | 0x29C790 | dobj.cpp | play check (300), fork test (400) |
 | AnimData_Purge | 0x2C4AE0 | xanim.cpp | play check (1), fork test (400, no notetracks) |
+| BoneMatrix_Store | 0x29C9E0 | dobj.cpp | play check (300), fork test (400) |
+| AtExit_ReleaseScriptString_965ce8 | 0x379A30 | xanim.cpp | fork test (20) |
+| AtExit_ReleaseScriptStrings_965ce0 | 0x379A10 | xanim.cpp | fork test (20) |
+| AtExit_HashStrMap_903ff4 | 0x379DD0 | xanim.cpp | fork test (20) |
+| DObj_CreateSkeleton | 0x240C00 | dobj.cpp | play check (10), fork test (214 of 300; the original crashed on the rest) |
+| AnimTree_Create | 0x2C4A00 | xanim.cpp | play check (10), fork test (250 of 300; the original crashed on the rest) |
+| DObj_UpdateSkeleton | 0x240D70 | dobj.cpp | fork test (327 of 400; the original crashed on the rest) |

@@ -1318,6 +1318,37 @@ uint32_t AnimData_Purge(uint32_t data) {
     return eax;
 }
 
+// AnimTree_Create (cdecl: owner, anims): a tree info (0x18 bytes and a word per node of the anims' tree, cleared) from
+// the owner's memory context (+0x220; without an owner, or -1 there, the client's +0x34; -1 for none) or the heap,
+// 16-aligned: +8 the anims, +0x10 the context, +0xc the owner's +0x224. Every node's data loaded; linked at the end
+// of the live list (0x8dda44 ends it, 0x8dda48 its last, count 0x8dda3c)
+uint32_t AnimTree_Create(uint32_t owner, uint32_t anims) {
+    const uint32_t size = at<uint32_t>(anims, 4) * 2 + 0x18;
+    uint32_t eax = owner;
+    uint32_t id = 0xFFFFFFFF;
+    if (owner != 0) id = eax = at<uint32_t>(owner, 0x220);
+    if (id == 0xFFFFFFFF) id = at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x34);
+    uint32_t info = 0;
+    if (id != 0xFFFFFFFF) {
+        const bool known = int32_t(id) >= 0 && int32_t(id) < 0x63;
+        const uint32_t context = known ? at<uint32_t>(title_global<uint32_t>(0x0095F638) + id * 4, 0x38) : 0;
+        info = CallRegs(0x0028C0F0, {{&X86Context::eax, eax}, {&X86Context::ecx, context}}, {0x10, size});
+    }
+    if (info == 0) info = Call(0x00042C50, {0x10, size});
+    Call(0x002971A0, {info, 0, size});
+    at<uint32_t>(info, 8) = anims;
+    at<uint32_t>(info, 0x10) = id;
+    at<uint32_t>(info, 0xC) = owner != 0 ? at<uint32_t>(owner, 0x224) : 0;
+    for (uint32_t i = 0; i < at<uint32_t>(anims, 4); i++)
+        AnimData_EnsureLoaded(at<uint32_t>(anims, 8) + (i < at<uint32_t>(anims, 4) ? i : 0) * 0x38);
+    at<uint32_t>(info, 0) = 0x008DDA44;
+    at<uint32_t>(info, 4) = title_global<uint32_t>(0x008DDA48);
+    at<uint32_t>(title_global<uint32_t>(0x008DDA48), 0) = info;
+    title_global<uint32_t>(0x008DDA3C) = title_global<uint32_t>(0x008DDA3C) + 1;
+    title_global<uint32_t>(0x008DDA48) = info;
+    return info;
+}
+
 }  // namespace decomp
 
 // AnimTree_CheckLeafNotes: xmm0 1 (the notes checks it reads are gone from this build)
@@ -1546,5 +1577,29 @@ DECOMP_FUNC(002C9C20) {
 
 DECOMP_FUNC(002C4AE0) {
     ctx.eax = decomp::AnimData_Purge(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// atexit: the script string at 0x965ce8 released (a tail jump)
+DECOMP_FUNC(00379A30) {
+    ctx.eax = decomp::CallReg(&X86Context::ecx, 0x00965CE8, 0x0011D640, {});
+    decomp::ReturnCdecl(ctx);
+}
+
+// atexit: the 1024 script strings below 0x965ce0 released, last first
+DECOMP_FUNC(00379A10) {
+    for (uint32_t k = 1; k <= 0x400; k++)
+        ctx.eax = decomp::CallReg(&X86Context::ecx, 0x00965CE0 - k * 4, 0x0011D640, {});
+    decomp::ReturnCdecl(ctx);
+}
+
+// atexit: the hash map at 0x903ff4 cleared (a tail jump)
+DECOMP_FUNC(00379DD0) {
+    ctx.eax = decomp::CallReg(&X86Context::ecx, 0x00903FF4, 0x00094010, {});
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002C4A00) {
+    ctx.eax = decomp::AnimTree_Create(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }

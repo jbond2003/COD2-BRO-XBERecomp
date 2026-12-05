@@ -106,7 +106,7 @@ uint32_t DObj_AnyModelHasFlags(uint32_t obj, uint32_t flags) {
 
 // DObj_CalcBasePose (cdecl: object, its slot written): each model's (+0x38, count +0x2e) base pose through
 // 0x23df00, from its bone (+0x60, 0x40 bytes each from +0x20's +0x30) and its parent's (+0x58, 0xff none)
-uint32_t DObj_CalcBasePose(uint32_t obj, uint32_t slot, uint32_t eax) {
+uint32_t DObj_CalcBasePose(uint32_t obj, uint32_t slot, uint32_t eax, int32_t* calls = nullptr) {
     const uint8_t n = at<uint8_t>(obj, 0x2E);
     const uint32_t bones = at<uint32_t>(obj, 0x20);
     if (n == 0) return eax & ~0xFFu;
@@ -124,6 +124,7 @@ uint32_t DObj_CalcBasePose(uint32_t obj, uint32_t slot, uint32_t eax) {
         i++;
     } while (i < int32_t(at<uint8_t>(obj, 0x2E)));
     t_ctx->esp = saved;
+    if (calls != nullptr) *calls = i;
     return eax;
 }
 
@@ -499,6 +500,77 @@ void BoneMatrix_Load(uint32_t src, uint32_t dst) {
     c.ecx = dst + 0x30;
 }
 
+// BoneMatrix_Store (destination in eax, source in ecx): x y z of four 16-byte rows into a bone matrix, the fourth
+// dwords left. The game leaves the last row's z in xmm0 and edx, its w in ecx, {z, z, k, k} in xmm2 and k (16 bytes
+// at 0x82ecb0) in xmm1
+void BoneMatrix_Store(uint32_t dst, uint32_t src) {
+    for (uint32_t r = 0; r < 4; r++)
+        for (uint32_t k = 0; k < 3; k++) at<uint32_t>(dst, r * 0x10 + k * 4) = at<uint32_t>(src, r * 0x10 + k * 4);
+    auto& c = *t_ctx;
+    const uint32_t z = at<uint32_t>(src, 0x38);
+    for (uint32_t k = 0; k < 4; k++) c.xmm[1].u[k] = title_global<uint32_t>(0x0082ECB0 + k * 4);
+    c.xmm[2].u[0] = c.xmm[2].u[1] = z;
+    c.xmm[2].u[2] = c.xmm[2].u[3] = c.xmm[1].u[0];
+    c.xmm[0].u[0] = z;
+    c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
+    c.edx = z;
+    c.ecx = at<uint32_t>(src, 0x3C);
+}
+
+// DObj_CreateSkeleton (cdecl: object, its slot written): the bone matrices (+0x20: a 0x30-byte header cleared, then
+// 0x40 bytes per bone, count +0x2f) from the object's memory context (+0x34, -1 for none) or the heap, 16-aligned,
+// then every model's base pose (DObj_CalcBasePose); returns the model count
+uint32_t DObj_CreateSkeleton(uint32_t obj, uint32_t slot) {
+    const uint32_t id = at<uint32_t>(obj, 0x34);
+    const uint32_t size = (uint32_t(at<uint8_t>(obj, 0x2F)) << 6) + 0x30;
+    uint32_t mem = 0;
+    if (id != 0xFFFFFFFF) {
+        const bool known = int32_t(id) >= 0 && int32_t(id) < 0x63;
+        const uint32_t context = known ? at<uint32_t>(title_global<uint32_t>(0x0095F638) + id * 4, 0x38) : 0;
+        mem = CallRegs(0x0028C0F0, {{&X86Context::eax, context}, {&X86Context::ecx, context}}, {0x20, size});
+    }
+    if (mem == 0) mem = Call(0x00042C50, {0x20, size});
+    at<uint32_t>(obj, 0x20) = mem;
+    for (uint32_t k = 0; k < 12; k++) at<uint32_t>(mem, k * 4) = 0;
+    // the game counts the models in eax
+    int32_t calls = 0;
+    const uint32_t eax = DObj_CalcBasePose(obj, slot, mem, &calls);
+    return calls == 0 ? eax : uint32_t(calls);
+}
+
+// DObj_UpdateSkeleton (cdecl: object, bone): the skeleton again after a bone (counted over all models) changed. The
+// bone's model (one past the last counts as model 0) has the bone's descendants recomputed (0x23db60, with the
+// bone's index in that model), the models after it their whole skeletons (0x23df00), each hanging from its parent
+// bone (+0x58, 0xff none) of the matrices (+0x20, 0x40 bytes each from +0x30). eax as the game leaves it
+uint32_t DObj_UpdateSkeleton(uint32_t obj, int32_t bone) {
+    const uint32_t bones = at<uint32_t>(obj, 0x20);
+    const int32_t n = at<uint8_t>(obj, 0x2E);
+    if (n <= 0) return 0;
+    int32_t m = 0;
+    int32_t base = 0;
+    for (int32_t i = 0; i < n; i++) {
+        const int32_t count = int32_t(XModel_GetBoneCount(at<uint32_t>(obj + uint32_t(i) * 4, 0x38)));
+        if (bone < base + count) {
+            m = i;
+            break;
+        }
+        base += count;
+    }
+    // the calls at the game's stack depth
+    const uint32_t saved = t_ctx->esp;
+    t_ctx->esp = saved - 0x20;
+    for (int32_t j = m; j < int32_t(at<uint8_t>(obj, 0x2E)); j++) {
+        const uint8_t p = at<uint8_t>(obj + uint32_t(j), 0x58);
+        const uint32_t attach = p == 0xFF ? 0 : (uint32_t(p) << 6) + bones + 0x30;
+        const uint32_t matrices = (uint32_t(at<uint8_t>(obj + uint32_t(j), 0x60)) << 6) + bones + 0x30;
+        const uint32_t model = at<uint32_t>(obj + uint32_t(j) * 4, 0x38);
+        if (j == m) Call(0x0023DB60, {model, matrices, uint32_t(bone - base)});
+        else Call(0x0023DF00, {model, matrices, attach});
+    }
+    t_ctx->esp = saved;
+    return obj;
+}
+
 }  // namespace decomp
 
 // the object in edi, the level in esi
@@ -608,5 +680,21 @@ DECOMP_FUNC(0023A440) {
 // the source in eax, the destination in ecx
 DECOMP_FUNC(0029C790) {
     decomp::BoneMatrix_Load(ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the destination in eax (returned), the source in ecx
+DECOMP_FUNC(0029C9E0) {
+    decomp::BoneMatrix_Store(ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00240C00) {
+    ctx.eax = decomp::DObj_CreateSkeleton(decomp::Arg(ctx, 0), ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00240D70) {
+    ctx.eax = decomp::DObj_UpdateSkeleton(decomp::Arg(ctx, 0), int32_t(decomp::Arg(ctx, 1)));
     decomp::ReturnCdecl(ctx);
 }
