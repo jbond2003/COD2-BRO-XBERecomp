@@ -2,3 +2,11 @@
 
 | Function | Address | File | Checked |
 |---|---|---|---|
+| Scr_HashName (a name's key hash through the script interface) | 0x11D890 | g_scr_runtime.cpp | play, bad 0 |
+| Scr_HashScriptString (a script string's key hash) | 0x11D8B0 | g_scr_runtime.cpp | play, bad 0 |
+| Scr_EndOnString (Scr_EndOn with the name's hash) | 0x11D930 | g_scr_runtime.cpp | play, bad 0 |
+| Scr_AllocPtrArray (zeroed pointers of script memory) | 0x11F660 | g_scr_runtime.cpp | real allocations in a fork of the game, all memory compared (80 cases, bad 0) |
+| Scr_InThread (a script thread is running) | 0x2F62B0 | g_scr_runtime.cpp | play, bad 0 |
+| Scr_ThreadHandleIsValid (a handle names a live thread) | 0x2F6270 | g_scr_runtime.cpp | real and made-up handles in a fork (150 cases, bad 0) |
+| Scr_EntityHandleIsValid (a handle names a live entity) | 0x2FAE90 | g_scr_runtime.cpp | play, bad 0 (200 calls) |
+| Scr_TerminateThread (flags a live thread to end) | 0x2F6220 | g_scr_runtime.cpp | play, bad 0 |
