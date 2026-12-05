@@ -5,6 +5,8 @@
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
 
+#include <cmath>
+
 namespace decomp {
 namespace {
 
@@ -3295,6 +3297,210 @@ void AI_ClearNodeRef(uint32_t ref) {
     at<uint16_t>(ref, 6) = 0;
 }
 
+// the path (+0x3c0 of an actor) ends on a node (the word +0x18 of its last point) where the point before it has
+// none, without flag 0x20 (+0x3bc) and with a lookahead (+0x3b4) above 0.001; and it was cut short (+0x380 count
+// against +0x382) or its last point is not +0x3cc. xmm0 as the game leaves it
+bool Path_EndsOnNewNode(uint32_t path) {
+    const int16_t count = at<int16_t>(path, 0x380);
+    if (int32_t(count) - 1 <= int32_t(at<int16_t>(path, 0x386))) return false;
+    const uint32_t end = path + uint32_t(int32_t(count)) * 0x1C;  // just past the last point
+    const uint16_t last = at<uint16_t>(end - 4, 0);
+    if (last == 0 || last == 0xFFFF) return false;
+    const uint16_t before = at<uint16_t>(end - 0x20, 0);
+    if (before != 0 && before != 0xFFFF) return false;
+    if (at<uint8_t>(path, 0x3BC) & 0x20) return false;
+    const float minimum = g(0x0083EB4C);
+    SetXmmScalar(0, Bits(minimum));
+    if (minimum >= at<float>(path, 0x3B4)) return false;
+    if (count != at<int16_t>(path, 0x382)) return true;
+    for (uint32_t i = 0; i < 12; i += 4) {
+        const float v = at<float>(path, 0x3CC + i);
+        SetXmmScalar(0, Bits(v));
+        if (!(v == at<float>(end - 0x1C, i))) return true;
+    }
+    return false;
+}
+
+// the leader the actor follows (+0x7c8, with its entity +0x7cc), in move modes 1 and 7 (+0x278) only: up the chain
+// of leaders (+0x7c8) to the one that leads itself, kept while its time (+0x7c0, plus 0x008dda9c once the time at
+// +0x328 of its entity has come) has not run out and it does not follow this actor's entity; else none
+void Actor_UpdateFollowLeader(uint32_t actor) {
+    const uint32_t mode = at<uint32_t>(actor, 0x278);
+    if (mode == 1 || mode == 7) {
+        if (at<uint32_t>(actor, 0x7C8) == actor) return;
+        uint32_t lead = actor;
+        for (;;) {
+            lead = at<uint32_t>(lead, 0x7C8);
+            if (lead == 0) break;
+            if (at<uint32_t>(lead, 0x7C8) != lead) continue;
+            uint32_t until = at<uint32_t>(lead, 0x7C0);
+            const int32_t now = title_global<int32_t>(kLevelTime);
+            if (now >= at<int32_t>(at<uint32_t>(lead, 0), 0x328)) until += title_global<uint32_t>(0x008DDA9C);
+            if (now < Wrap(until) && at<uint32_t>(actor, 0) != at<uint32_t>(lead, 0x7CC)) {
+                at<uint32_t>(actor, 0x7C8) = lead;
+                at<uint32_t>(actor, 0x7CC) = at<uint32_t>(lead, 0x7CC);
+                return;
+            }
+            break;
+        }
+    }
+    at<uint32_t>(actor, 0x7C8) = 0;
+    at<uint32_t>(actor, 0x7CC) = 0;
+}
+
+// the list (a count +4, a hit counter +6, 0x1c-byte entries from +8) has an entry at exactly the point a (+0xc) and
+// within 0x0083eba8 of the point b (+0, each axis by the x87): its counter is counted up and the answer is 1
+bool AI_PointList_CountMatch(uint32_t list, uint32_t a, uint32_t b) {
+    for (int32_t i = 0; i < int32_t(at<int16_t>(list, 4)); i++) {
+        const uint32_t e = list + 8 + uint32_t(i) * 0x1C;
+        bool same = true;
+        for (uint32_t k = 0; k < 12 && same; k += 4) {
+            const float v = at<float>(a, k);
+            SetXmmScalar(0, Bits(v));
+            same = v == at<float>(e, 0x0C + k);
+        }
+        if (!same) continue;
+        bool near = true;
+        for (uint32_t k = 0; k < 12 && near; k += 4) {
+            const double d = std::fabs(X87(double(at<float>(b, k)) - double(at<float>(e, k))));
+            near = double(g(0x0083EBA8)) > d;
+        }
+        if (!near) continue;
+        at<uint16_t>(list, 6) += 1;
+        return true;
+    }
+    return false;
+}
+
+// the goal radius the actor keeps to (returned in xmm0): with an enemy (+0x3c of its sentient) outside state 5,
+// the sentient's goal radius (+0x18; with +0x1390 set, 0x0083ee38 when not above it); else 0x0083eb24 when the
+// entity it is sent to (+8) is a sentient not of the enemy team, its goal node (+0x50) is valid and +0x7de is 0;
+// else the goal radius with mode 1, +0x79c otherwise. esp and esi are the game's at entry (the enemy-team table is
+// read from the game's stack, as the game does); eax as the game leaves it
+float Actor_GetGoalRadius(uint32_t actor, uint32_t mode, uint32_t esp, uint32_t esi, uint32_t& eax) {
+    const uint32_t s = at<uint32_t>(actor, 4);
+    eax = at<uint32_t>(s, 0x3C);
+    if (eax != 0 && at<uint32_t>(actor, 0xA4) != 5) {
+        eax = at<uint32_t>(actor, 0x1390);
+        const float r = at<float>(s, 0x18);
+        if (eax != 0) {
+            const float minimum = g(0x0083EE38);
+            SetXmmScalar(1, Bits(r));
+            if (!(r > minimum)) return minimum;
+        }
+        return r;
+    }
+    eax = at<uint32_t>(s, 8);
+    if (eax != 0) {
+        eax = at<uint32_t>(eax, 0x244);
+        if (eax != 0) {
+            title_global<uint32_t>(esp - 0x18) = esi;
+            const uint32_t table[5] = {0, 2, 1, 0, 0};
+            for (uint32_t i = 0; i < 5; i++) title_global<uint32_t>(esp - 0x14 + i * 4) = table[i];
+            const uint32_t team = at<uint32_t>(s, 4);
+            if (at<uint32_t>(eax, 4) != title_global<uint32_t>(esp - 0x14 + team * 4)) {
+                eax = PathNode_HandleIsValid(s + 0x50) ? 1 : 0;
+                if (eax != 0) {
+                    eax = (eax & 0xFFFFFF00u) | at<uint8_t>(actor, 0x7DE);
+                    if ((eax & 0xFF) == 0) return g(0x0083EB24);
+                }
+            }
+        }
+    }
+    if (mode == 1) return at<float>(s, 0x18);
+    return at<float>(actor, 0x79C);
+}
+
+// the actor is at its goal: level with the sentient's goal (+0xc, the height difference squared at most
+// 0x0083eb6c) and within the goal radius on the ground; and with a path (+0x740) that ends at the goal (+0x750),
+// no longer than the goal radius (+0x18) times 0x0083eba8. eax goes to Actor_GetGoalRadius; esp, edi and esi are the
+// game's at entry; xmm0 as the game leaves it
+bool Actor_IsAtGoal(uint32_t actor, uint32_t eax, uint32_t esp, uint32_t edi, uint32_t esi) {
+    // the game's pushes for its call of Actor_GetGoalRadius: edi, the mode, the return address
+    title_global<uint32_t>(esp - 4) = edi;
+    title_global<uint32_t>(esp - 8) = eax;
+    title_global<uint32_t>(esp - 0xC) = 0x00203059;
+    uint32_t unused;
+    const float r = Actor_GetGoalRadius(actor, eax, esp - 0xC, esi, unused);
+    SetXmmScalar(0, Bits(r));
+    const uint32_t ent = at<uint32_t>(actor, 0), s = at<uint32_t>(actor, 4);
+    const float dz = at<float>(ent, 0x148) - at<float>(s, 0x14);
+    const float dx = at<float>(ent, 0x140) - at<float>(s, 0x0C);
+    const float dy = at<float>(ent, 0x144) - at<float>(s, 0x10);
+    if (dz * dz > g(0x0083EB6C)) return false;
+    const float yy = dy * dy;
+    const float xx = dx * dx;
+    if (yy + xx > r * r) return false;
+    if (at<int16_t>(actor, 0x740) <= 0) return true;
+    for (uint32_t i = 0; i < 12; i += 4) {
+        const float v = at<float>(actor, 0x750 + i);
+        if (i == 0) SetXmmScalar(0, Bits(v));
+        if (!(v == at<float>(s, 0x0C + i))) return true;
+    }
+    const float distance = at<float>(s, 0x18) * g(0x0083EBA8);
+    SetXmmScalar(1, Bits(distance));
+    return !Path_IsLongerThan(actor + 0x3C0, distance);
+}
+
+// the sentient's goal becomes the point (+0xc) and its goal yaw is cleared (+0x20 = -1): a new point drops the goal
+// node (+0x50, with the claim it held) and +8, and its actor (entity +0x240) clears its path, +0x834, and notes
+// whether it is at the goal already (+0x7df). esp is the game's at entry (its argument slot's low word is cleared,
+// as the game does); eax as the game leaves it
+uint32_t Sentient_SetGoalPoint(uint32_t point, uint32_t esp, uint32_t eax) {
+    const uint32_t arg = esp + 4;
+    const uint32_t s = title_global<uint32_t>(arg);
+    at<float>(s, 0x20) = g(0x0083EB34);
+    bool same = true;
+    for (uint32_t i = 0; i < 12 && same; i += 4) {
+        const float v = at<float>(point, i);
+        SetXmmScalar(0, Bits(v));
+        eax = LahfCompare(eax, v, at<float>(s, 0x0C + i));
+        same = v == at<float>(s, 0x0C + i);
+    }
+    if (same) return eax;
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(s, 0x0C + i) = at<uint32_t>(point, i);
+    at<uint32_t>(s, 8) = 0;
+    eax = at<uint32_t>(point, 8);
+    title_global<uint16_t>(arg) = 0;
+    {
+        Pushed slot(title_global<uint32_t>(arg));
+        eax = Sentient_SetGoalNode(s, slot.addr(), eax);
+    }
+    const uint32_t actor = at<uint32_t>(at<uint32_t>(s, 0), 0x240);
+    if (actor == 0) return eax;
+    ClearPath(actor);
+    at<uint32_t>(actor, 0x834) = 0;
+    // the game's pushes: ebx, ebp, edi, esi, the return address
+    const X86Context& ctx = *t_ctx;
+    const uint32_t pushed[5] = {ctx.ebx, ctx.ebp, ctx.edi, ctx.esi, 0x002035FB};
+    for (uint32_t i = 0; i < 5; i++) title_global<uint32_t>(esp - 4 - i * 4) = pushed[i];
+    const bool at_goal = Actor_IsAtGoal(actor, 1, esp - 0x14, actor, actor + 0x3C0);
+    at<uint8_t>(actor, 0x7DF) = at_goal ? 1 : 0;
+    return at_goal ? 1 : 0;
+}
+
+// the actor's entity is not on the node, the sentient's claimed node (+0x48), and is 0x0083ecf4 or more from it
+// (squared, by the node's origin +0x44); xmm0 as the game leaves it
+bool Actor_IsAwayFromNode(uint32_t actor, uint32_t node) {
+    const uint32_t claimed = PathNode_FromHandleInTable(at<uint32_t>(actor, 4) + 0x48, title_global<uint32_t>(kPathNodeBlocks));
+    if (node == claimed) return false;
+    const uint32_t ent = at<uint32_t>(actor, 0);
+    const float dz = at<float>(ent, 0x148) - at<float>(node, 0x4C);
+    const float dy = at<float>(ent, 0x144) - at<float>(node, 0x48);
+    const float dx = at<float>(ent, 0x140) - at<float>(node, 0x44);
+    float d = dz * dz;
+    const float yy = dy * dy;
+    const float xx = dx * dx;
+    const float limit = g(0x0083ECF4);
+    SetXmmScalar(0, Bits(limit));
+    d = d + yy;
+    d = d + xx;
+    SetXmmScalar(1, Bits(xx));
+    SetXmmScalar(2, Bits(yy));
+    SetXmmScalar(3, Bits(d));
+    return !(limit > d);
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -4235,5 +4441,50 @@ DECOMP_FUNC(001FA990) {
 DECOMP_FUNC(001FAB30) {
     decomp::AI_ClearNodeRef(ctx.eax);
     ctx.ecx = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in ecx
+DECOMP_FUNC(001FCB40) {
+    ctx.eax = decomp::Path_EndsOnNewNode(ctx.ecx) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in ecx
+DECOMP_FUNC(001FD6F0) {
+    decomp::Actor_UpdateFollowLeader(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list in edi, the point a in edx, the point b on the stack (the function pops it)
+DECOMP_FUNC(001FE670) {
+    ctx.eax = decomp::AI_PointList_CountMatch(ctx.edi, ctx.edx, Arg(ctx, 0)) ? 1 : 0;
+    ctx.esp += 8;
+}
+
+// the actor in edi, the mode on the stack (the function pops it); the radius in xmm0
+DECOMP_FUNC(00201E90) {
+    uint32_t eax = 0;
+    const float r = decomp::Actor_GetGoalRadius(ctx.edi, Arg(ctx, 0), ctx.esp, ctx.esi, eax);
+    decomp::SetXmmScalar(0, decomp::Bits(r));
+    ctx.eax = eax;
+    ctx.esp += 8;
+}
+
+// the actor in ecx, the mode in eax
+DECOMP_FUNC(00203050) {
+    ctx.eax = decomp::Actor_IsAtGoal(ctx.ecx, ctx.eax, ctx.esp, ctx.edi, ctx.esi) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the point in ecx, the sentient on the stack (the function pops it)
+DECOMP_FUNC(00203550) {
+    ctx.eax = decomp::Sentient_SetGoalPoint(ctx.ecx, ctx.esp, ctx.eax);
+    ctx.esp += 8;
+}
+
+// the actor in ecx, the node in edx
+DECOMP_FUNC(00201F60) {
+    ctx.eax = decomp::Actor_IsAwayFromNode(ctx.ecx, ctx.edx) ? 1 : 0;
     decomp::ReturnCdecl(ctx);
 }
