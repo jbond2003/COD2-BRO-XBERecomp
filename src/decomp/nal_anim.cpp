@@ -444,10 +444,29 @@ DECOMP_FUNC(00086D30) {
     ctx.esp += 12;
 }
 
+// the owner in ecx, a and b popped by the callee
+DECOMP_FUNC(0008EE40) {
+    ctx.eax = decomp::NAL_ClipSetPlayer_Create(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 12;
+}
+
+// this in ecx
+DECOMP_FUNC(0008F170) {
+    decomp::NAL_BlockCache_FreeAll(ctx.ecx);
+    ctx.eax = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
 // this in ecx, a and b popped by the callee
 DECOMP_FUNC(0008EDA0) {
     ctx.eax = decomp::NAL_AnimPlayer_AddBinding(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     ctx.esp += 12;
+}
+
+// the file on the stack
+DECOMP_FUNC(0008DE20) {
+    ctx.eax = decomp::NAL_GroupedAnimFile_ForEachClip(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
 }
 
 // this in ecx
@@ -455,6 +474,41 @@ DECOMP_FUNC(0008ED50) {
     decomp::NAL_AnimPlayer_Dtor(ctx.ecx);
     ctx.eax = 0;
     decomp::ReturnCdecl(ctx);
+}
+
+// this in ecx, src popped by the callee
+DECOMP_FUNC(00086E50) {
+    // the destination cursor is the game's local just below the return address, its frame kept clear of the calls
+    const uint32_t src = decomp::Arg(ctx, 0);
+    const uint32_t ret = ctx.esp;
+    ctx.esp -= 0x0C;
+    ctx.eax = decomp::NAL_AnimState_Copy(ctx.ecx, src, ret - 4, ret + 4);
+    ctx.esp = ret + 8;
+}
+
+// this in ecx, src and the frame popped by the callee
+DECOMP_FUNC(00086EC0) {
+    ctx.eax = decomp::NAL_AnimState_CopyRange(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 4, ctx.esp + 8);
+    ctx.esp += 12;
+}
+
+// the skeleton on the stack
+DECOMP_FUNC(0008E130) {
+    ctx.eax = decomp::NAL_Skeleton_Register(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// six arguments on the stack
+DECOMP_FUNC(0008E3F0) {
+    ctx.eax = decomp::NAL_StreamedAnim_Create(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                              decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the cache in ecx, the block popped by the callee
+DECOMP_FUNC(0008F220) {
+    ctx.eax = decomp::NAL_BlockCache_Touch(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
 }
 
 // this in ecx

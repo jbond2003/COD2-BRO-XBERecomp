@@ -36,3 +36,11 @@
 | NAL_AnimState_Destroy (channels freed, data freed or back to the pool) | 0x86DA0 | nal_anim.cpp | play check ok 300 bad 0; fork test 300 bad 0 |
 | NAL_AnimTrack_Dtor (shared table entry released, state destroyed) | 0x87420 | nal_anim.cpp | play check ok 10 bad 0; fork test 300 bad 0 |
 | NAL_StreamedAnim_Dtor (requests released, buffers freed, then the player's) | 0x8E370 | nal_anim.cpp | fork test 100 bad 0 |
+| NAL_ClipSetPlayer_Create (clip set player allocated and initialised) | 0x8EE40 | nal_anim.cpp | fork test 20 bad 0 |
+| NAL_BlockCache_FreeAll (each cached block back to its allocator) | 0x8F170 | nal_anim.cpp | fork test 100 bad 0 |
+| NAL_GroupedAnimFile_ForEachClip (each clip of each group) | 0x8DE20 | nal_anim.cpp | fork test 100 bad 0 |
+| NAL_AnimState_Copy (channels copied at the source's frame) | 0x86E50 | nal_anim.cpp | play check ok 300 bad 0; fork test 200 bad 0 |
+| NAL_AnimState_CopyRange (channels copied at a given frame) | 0x86EC0 | nal_anim.cpp | play check ok 300 bad 0; fork test 200 bad 0 |
+| NAL_Skeleton_Register (found and counted, or typed and added) | 0x8E130 | nal_anim.cpp | play check ok 10 bad 0 |
+| NAL_StreamedAnim_Create (streamed anim allocated, fields cleared) | 0x8E3F0 | nal_anim.cpp | play check ok 1 bad 0; fork test 20 bad 0 |
+| NAL_BlockCache_Touch (block moved to the front of the cache) | 0x8F220 | nal_anim.cpp | play check ok 300 bad 0; fork test 300 bad 0 |
