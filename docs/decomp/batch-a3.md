@@ -21,3 +21,11 @@
 | G_NotifyWithOwnHandle (notifies another entity with this one's number) | 0x24F570 | g_scr_runtime.cpp | real entities in a fork, all memory compared (80 cases, bad 0) |
 | G_SetSoundDoneNotify (sends the pending sound-done notify, sets the new one) | 0x2BE3E0 | g_scr_runtime.cpp | play, bad 0; real entities in a fork (80 cases, bad 0) |
 | Scr_QueueNotify (a notify by entity handle) | 0x2FBE00 | g_scr_runtime.cpp | play, bad 0; real and made-up handles in a fork (80 cases, bad 0) |
+| Scr_GetEntObjectOrEmpty (an entity's script object or the empty table) | 0x11C170 | g_script.cpp | real entities in a fork (80 cases, bad 0) |
+| SP_corona (spawn: frees the entity) | 0x24FDD0 | g_script.cpp | real entities in a fork, all memory compared (30 cases, bad 0) |
+| SP_misc_model (spawn: frees the entity) | 0x24FDE0 | g_script.cpp | real entities in a fork (30 cases, bad 0) |
+| SP_light (spawn: frees the entity) | 0x24FDF0 | g_script.cpp | real entities in a fork (30 cases, bad 0) |
+| SP_info_null (spawn: frees the entity) | 0x24FE00 | g_script.cpp | real entities in a fork (30 cases, bad 0) |
+| G_RunThink (runs a due think) | 0x24AC50 | g_script.cpp | play, bad 0 (300 calls); real entities in a fork (59 cases, bad 0) |
+| G_KillEntityOutright (kills an entity through its die callback) | 0x225B30 | g_script.cpp | real entities in a fork, xmm0 compared (80 cases, bad 0) |
+| G_Trigger (records a frame's trigger pair, or notifies when full) | 0x250CF0 | g_script.cpp | real entities, made-up pair lists in a fork (120 cases, bad 0) |
