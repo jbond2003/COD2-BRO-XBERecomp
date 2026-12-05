@@ -18,7 +18,9 @@ constexpr uint32_t kTestBoxInBrush = 0x002CB1A0;      // CM_TestBoxInBrush(ecx t
 constexpr uint32_t kTraceBoxThroughBrush = 0x002CBCA0;      // (eax trace work; brush), a hit in al
 constexpr uint32_t kTraceCapsuleThroughBrush = 0x002CB890;  // (ecx trace work; brush)
 constexpr uint32_t kFindModel = 0x0001CFC0;
-constexpr uint32_t kGatherTree = 0x002C6840;     // the quad tree walk for a box
+constexpr uint32_t kGatherTree = 0x002C6840;
+constexpr uint32_t kQuadTreeLeaf = 0x000B15C0;   // the cell of a quad tree holding a point (ecx tree; point, center, size)
+constexpr uint32_t kTestInLeaf = 0x002DA4D0;     // the position test against a quad tree leaf (work, tree, leaf)     // the quad tree walk for a box
 constexpr uint32_t kTempBoxModel = 0x002CCC50;   // CM_TempBoxModel(eax maxs, edx capsule; mins, contents)
 constexpr uint32_t kAngleVectors = 0x002A2AF0;   // the axes of angles (angles, forward; esi, edi the other two)
 constexpr uint32_t kPointContents = 0x002CC480;  // CM_PointContents(eax point, ecx model)
@@ -306,18 +308,14 @@ uint32_t CM_GatherBoxCandidates(uint32_t mins, uint32_t triangles, uint32_t brus
     return result;
 }
 
-// the start test of a capsule trace against the temporary box model (0x0095f504): start and end (+0, +0x10, all four
-// lanes) moved to the box center, the radius (+0x164) the smaller of the half x and half z sizes (half x unless half x
-// is larger), the half height (+0x168), the axis offset {0, 0, half z - radius} (+0x140), capsule mode (+0x160); then
-// the box model of the trace bounds (+0x40, +0x50; 0x002ccc50) tested with CM_TestBoxInBrush
-void CM_TestCapsuleInTempBox(uint32_t work) {
-    // the calls made at the game's depth (aligned to 16, 0x3c bytes and one register): the box model reads stack it
-    // never set (its w lanes), so that must be the same stack as the game's
-    struct Frame {
-        uint32_t entry = t_ctx->esp;
-        ~Frame() { t_ctx->esp = entry; }
-    } frame;
-    const uint32_t base = ((frame.entry - 4) & ~15u) - 0x40;
+// the capsule against the temporary box model (0x0095f504), as the game's three callers set it up: start and end
+// (+0, +0x10, all four lanes) moved to the box center, the radius (+0x164) the smaller of the half x and half z sizes
+// (half x unless half x is larger), the half height (+0x168), the axis offset {0, 0, half z - radius} (+0x140),
+// capsule mode (+0x160); with sizes also +0x150 = {radius, radius, half height}; then the box model of the trace bounds
+// (+0x40, +0x50; 0x002ccc50) at the game's stack depth (the box model reads stack it never set: its w lanes). Returns
+// the model's brush and the depth (base) of the game's frame (aligned to 16, 0x3c bytes and one register)
+uint32_t CapsuleTempBoxSetup(uint32_t work, bool sizes, uint32_t& base) {
+    base = ((t_ctx->esp - 4) & ~15u) - 0x40;
     t_ctx->esp = base;
     const uint32_t box = title_global<uint32_t>(0x0095F504);
     const float half = g(0x0083EB24);
@@ -336,13 +334,87 @@ void CM_TestCapsuleInTempBox(uint32_t work) {
     at<float>(work, 0x140) = 0.0f;
     at<float>(work, 0x144) = 0.0f;
     at<float>(work, 0x148) = extent[2] - at<float>(work, 0x164);
+    if (sizes) {
+        at<uint32_t>(work, 0x150) = at<uint32_t>(work, 0x164);
+        at<uint32_t>(work, 0x154) = at<uint32_t>(work, 0x164);
+        at<uint32_t>(work, 0x158) = at<uint32_t>(work, 0x168);
+    }
     const uint32_t contents = at<uint32_t>(at<uint32_t>(box, 4), 8);
     CallRegs(kTempBoxModel, {{&X86Context::eax, work + 0x50}, {&X86Context::edx, 0}}, {work + 0x40, contents});
-    // the test with the box model's two arguments still on the stack
-    t_ctx->esp = base - 8;
+    // the box model's two arguments as they stay on the game's stack
     kernel::G<uint32_t>(base - 8) = work + 0x40;
     kernel::G<uint32_t>(base - 4) = contents;
-    CallReg(&X86Context::ecx, work, kTestBoxInBrush, {at<uint32_t>(box, 4)});
+    return at<uint32_t>(box, 4);
+}
+
+struct KeepEsp {
+    uint32_t entry = t_ctx->esp;
+    ~KeepEsp() { t_ctx->esp = entry; }
+};
+
+// the start test of a capsule trace against the temporary box model: the setup, then CM_TestBoxInBrush with the box
+// model's arguments still on the stack
+void CM_TestCapsuleInTempBox(uint32_t work) {
+    KeepEsp keep;
+    uint32_t base = 0;
+    const uint32_t brush = CapsuleTempBoxSetup(work, false, base);
+    t_ctx->esp = base - 8;
+    CallReg(&X86Context::ecx, work, kTestBoxInBrush, {brush});
+}
+
+// Q3's CM_TraceCapsuleThroughTempBox: the setup with sizes, then the capsule trace (with +0x160, always set here) or
+// the box trace through the box model's brush
+void CM_TraceCapsuleThroughTempBox(uint32_t work) {
+    KeepEsp keep;
+    uint32_t base = 0;
+    const uint32_t brush = CapsuleTempBoxSetup(work, true, base);
+    if (at<uint32_t>(work, 0x160))
+        CallReg(&X86Context::ecx, work, kTraceCapsuleThroughBrush, {brush});
+    else
+        CallEax(kTraceBoxThroughBrush, work, {brush});
+}
+
+// the sight version: the setup with sizes, then always the box trace through the box model's brush (with the box
+// model's arguments still on the stack); whether it hit (al)
+uint32_t CM_TempBoxBlocksSight(uint32_t work) {
+    KeepEsp keep;
+    uint32_t base = 0;
+    const uint32_t brush = CapsuleTempBoxSetup(work, true, base);
+    t_ctx->esp = base - 8;
+    return CallEax(kTraceBoxThroughBrush, work, {brush}) & 0xFF;
+}
+
+// the start test against the world quad trees: each tree whose bounds (+0x40 mins, +0x50 maxs) meet the start box
+// (start + the trace bounds, widened by 0x0082e640) has the leaf at the start (CM_QuadTreeLeaf, its center and size
+// into the game's frame) tested (0x002da4d0), until the trace work starts solid (+0x13c)
+void CM_TestInWorldTrees(uint32_t work) {
+    KeepEsp keep;
+    const uint32_t base = ((t_ctx->esp - 4) & ~15u) - 0x40;
+    t_ctx->esp = base;
+    float lo[4], hi[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        const float one = at<float>(0x0082E640, k * 4);
+        const float a = at<float>(work, k * 4) + at<float>(work, 0x40 + k * 4);
+        lo[k] = a - one;
+        const float b = at<float>(work, k * 4) + at<float>(work, 0x50 + k * 4);
+        hi[k] = b + one;
+    }
+    uint32_t trees = title_global<uint32_t>(0x0095F4FC);
+    for (int32_t i = 0; i < at<int32_t>(trees, 0x0C); i++) {
+        const uint32_t tree = at<uint32_t>(trees, 0x10 + uint32_t(i) * 4);
+        uint32_t mask = 0;
+        for (uint32_t k = 0; k < 3; k++) {
+            const float above = lo[k] - at<float>(tree, 0x50 + k * 4);
+            const float below = at<float>(tree, 0x40 + k * 4) - hi[k];
+            const float gap = below > above ? below : above;
+            if (gap < at<float>(0x0082E3C0, k * 4)) mask |= 1u << k;
+        }
+        if (mask != 7) continue;
+        const uint32_t leaf = CallReg(&X86Context::ecx, tree, kQuadTreeLeaf, {work, base + 0x10, base + 0x0C});
+        Call(kTestInLeaf, {work, tree, leaf});
+        if (at<uint8_t>(work, 0x13C)) return;
+        trees = title_global<uint32_t>(0x0095F4FC);
+    }
 }
 
 // whether a point (16-byte aligned) is outside a brush's bounds (+0x10 center, +0x20 half size; per axis the larger of
@@ -746,6 +818,24 @@ DECOMP_FUNC(002C0D80) {
 DECOMP_FUNC(002CAF70) {
     ctx.eax = decomp::CM_RayHitsTriangle(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                                          decomp::ArgF(ctx, 3), decomp::Arg(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the trace work in esi
+DECOMP_FUNC(002D4360) {
+    decomp::CM_TraceCapsuleThroughTempBox(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the trace work in esi; whether it hit
+DECOMP_FUNC(002D3E10) {
+    ctx.eax = decomp::CM_TempBoxBlocksSight(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the trace work in edi
+DECOMP_FUNC(002DA9D0) {
+    decomp::CM_TestInWorldTrees(ctx.edi);
     decomp::ReturnCdecl(ctx);
 }
 
