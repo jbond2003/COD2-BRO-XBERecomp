@@ -22,3 +22,11 @@
 | Actor_IgnoreEnemyFor (the enemy ignored for a time and forgotten) | 0x001FE1A0 | actor_ai.cpp | instruction by instruction; not reached in play; 300 made-up cases, all identical |
 | Actor_FromHandle (the actor of an entity handle) | 0x001FE1F0 | actor_ai.cpp | instruction by instruction; not reached in play; 300 made-up cases with live, stale and random handles, all identical |
 | Global_AddVelocity (the object at 0x95f450 moved by its velocity) | 0x001FE230 | actor_ai.cpp | instruction by instruction; not reached in play; 50 made-up cases, all identical |
+| Path_Reset (a path cleared to the default lookahead) | 0x001FECF0 | actor_ai.cpp | instruction by instruction; no caller in the code; 50 made-up cases, all identical |
+| Actor_NameIndex (a name's index in the 19-entry name table at 0x8fedb0) | 0x001FF250 | actor_ai.cpp | instruction by instruction; no caller in the code; 300 made-up cases (table names, altered names, null), all identical |
+| Actor_SetMoveThink (the entity's think chosen by its horizontal speed) | 0x001FF290 | actor_ai.cpp | instruction by instruction; no caller in the code; 300 made-up cases, all identical |
+| Timer_Bump (a counter bumped with the next and half-second-on times) | 0x001FD300 | actor_ai.cpp | instruction by instruction; no caller in the code; 100 made-up cases, all identical |
+| Vec2_DirectionTo (the unit 2D direction between two points, the length on the x87 stack) | 0x001FD020 | actor_ai.cpp | instruction by instruction; not reached in play; 400 made-up cases including overlapping out, all identical; a planted change caught |
+| Actor_WeaponIsClass3 (the actor's weapon def has class 3) | 0x001FD1B0 | actor_ai.cpp | instruction by instruction; not reached in play; 300 made-up cases, all identical |
+| Entity_HasHandleObject (the entity's +0x24c handle names a live object) | 0x001FD350 | actor_ai.cpp | instruction by instruction; not reached in play; 300 made-up cases with live, stale and random handles, all identical |
+| Entity_HandleObjectFlag3Clear (that object exists without bit 3 of its +0x10) | 0x001FD390 | actor_ai.cpp | instruction by instruction; not reached in play; 300 made-up cases, all identical |

@@ -4,6 +4,8 @@
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
 
+#include <cmath>
+
 namespace decomp {
 namespace {
 
@@ -443,6 +445,106 @@ uint32_t Global_AddVelocity() {
     return p;
 }
 
+
+// a path (0xf7 words) cleared, its lookahead (+0x3b4) back to the default and +0x38c 0
+void Path_Reset(uint32_t path) {
+    X86Context& ctx = *t_ctx;
+    for (uint32_t i = 0; i < 0xF7 * 4; i += 4) at<uint32_t>(path, i) = 0;
+    at<uint32_t>(path, 0x3B4) = title_global<uint32_t>(0x0083EBC8);
+    at<uint32_t>(path, 0x38C) = 0;
+    SetXmmScalar(0, title_global<uint32_t>(0x0083EBC8));
+    ctx.eax = 0, ctx.ecx = 0;
+}
+
+// the index of a name in the 19 {name, value} pairs at 0x8fedb0 (Q_stricmpn, 99999 characters), 0 when none
+uint32_t Actor_NameIndex(uint32_t name) {
+    X86Context& ctx = *t_ctx;
+    Pushed esi(ctx.esi);
+    for (uint32_t i = 0; i < 0x13; i++) {
+        const uint32_t entry = title_global<uint32_t>(0x008FEDB0 + i * 8);
+        if (entry == 0 || name == 0) continue;
+        if (Call(0x000441C0, {name, entry, 0x1869F}) == 0) return i;
+    }
+    return 0;
+}
+
+// the entity's next think (+0x254) is the one in ecx while its velocity (+0x2a0) is under 1 across, else 0x987be8;
+// +0x27c = 7, byte +0x285 = 0; ecx as stored
+uint32_t Actor_SetMoveThink(uint32_t ent, uint32_t ecx) {
+    X86Context& ctx = *t_ctx;
+    const float vx = at<float>(ent, 0x2A0), vy = at<float>(ent, 0x2A4);
+    const float xx = vx * vx;
+    const float yy = vy * vy;
+    const float one = g(0x0083EB20);
+    const float sum = xx + yy;
+    SetXmmScalar(0, Bits(one));
+    SetXmmScalar(1, Bits(yy));
+    SetXmmScalar(2, Bits(sum));
+    if (!(one > sum)) ecx = 0x00987BE8;
+    at<uint32_t>(ent, 0x254) = ecx;
+    at<uint32_t>(ent, 0x27C) = 7;
+    at<uint8_t>(ent, 0x285) = 0;
+    ctx.ecx = ecx;
+    return ecx;
+}
+
+// a counter bumped (+0x28), +0x2c = the next millisecond and +0x34 = half a second on (0x1f5)
+void Timer_Bump(uint32_t obj) {
+    X86Context& ctx = *t_ctx;
+    at<uint32_t>(obj, 0x28) += 1;
+    ctx.ecx = title_global<uint32_t>(kLevelTime) + 1;
+    at<uint32_t>(obj, 0x2C) = ctx.ecx;
+    ctx.edx = title_global<uint32_t>(kLevelTime) + 0x1F5;
+    at<uint32_t>(obj, 0x34) = ctx.edx;
+}
+
+
+// out = the 2D direction from b to a, made unit (1 / the x87 length as a float); the length on the x87 stack, ecx its
+// float bits (the game's scratch slot)
+double Vec2_DirectionTo(uint32_t out, uint32_t a, uint32_t b, uint32_t& ecx) {
+    const float x = at<float>(a, 0) - at<float>(b, 0);
+    at<float>(out, 0) = x;
+    const double xx = X87(double(x) * double(x));
+    const float y = at<float>(a, 4) - at<float>(b, 4);
+    const double yy = X87(double(y) * double(y));
+    at<float>(out, 4) = y;
+    const double length = X87(std::sqrt(X87(xx + yy)));
+    const float lf = float(length);
+    ecx = Bits(lf);
+    const float inv = g(0x0083EB20) / lf;
+    at<float>(out, 0) = x * inv;
+    const float uy = y * inv;
+    at<float>(out, 4) = uy;
+    SetXmmScalar(0, Bits(inv));
+    SetXmmScalar(1, Bits(uy));
+    return length;
+}
+
+// the actor's weapon (+0xf0, its index by 0x2acb00) is of class 3 (+0x98 of the def); 0 without an actor or entity
+uint32_t Actor_WeaponIsClass3(uint32_t actor) {
+    X86Context& ctx = *t_ctx;
+    if (actor == 0 || at<uint32_t>(actor, 0) == 0) return 0;
+    uint32_t index;
+    {
+        Pushed esi(ctx.esi);
+        index = CallRegs(0x002ACB00, {{&X86Context::eax, actor}, {&X86Context::esi, at<uint32_t>(actor, 0xF0)}}, {}) & 0xFF;
+        ctx.ecx = title_global<uint32_t>(0x0095F4D8);
+    }
+    const uint32_t def = at<uint32_t>(ctx.ecx, index * 4);
+    return def != 0 && at<uint32_t>(def, 0x98) == 3 ? 1 : 0;
+}
+
+// the slot (0x8dd228, 8 bytes each: the object and its use count) of the entity's handle (+0x24c: slot in the low
+// byte, the count above), 0 when stale; ecx and edx as the game leaves them
+uint32_t Entity_HandleObject(uint32_t ent, uint32_t& ecx, uint32_t& edx) {
+    const uint32_t handle = at<uint32_t>(ent, 0x24C);
+    const uint32_t index = handle & 0xFF;
+    ecx = handle >> 8;
+    edx = title_global<uint32_t>(0x008DD22C + index * 8);
+    if (ecx != edx) return 0;
+    return title_global<uint32_t>(0x008DD228 + index * 8);
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -580,5 +682,64 @@ DECOMP_FUNC(001FE1F0) {
 
 DECOMP_FUNC(001FE230) {
     ctx.eax = decomp::Global_AddVelocity();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in edx
+DECOMP_FUNC(001FECF0) {
+    decomp::Path_Reset(ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name in edi; the index in eax
+DECOMP_FUNC(001FF250) {
+    ctx.eax = decomp::Actor_NameIndex(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax, the think in ecx
+DECOMP_FUNC(001FF290) {
+    decomp::Actor_SetMoveThink(ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the object in eax
+DECOMP_FUNC(001FD300) {
+    decomp::Timer_Bump(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// out in eax, a in ecx, b in edx; the length on the x87 stack
+DECOMP_FUNC(001FD020) {
+    uint32_t ecx = 0;
+    const double length = decomp::Vec2_DirectionTo(ctx.eax, ctx.ecx, ctx.edx, ecx);
+    ctx.ecx = ecx;
+    x87_push(ctx, length);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in eax; the answer in eax
+DECOMP_FUNC(001FD1B0) {
+    ctx.eax = decomp::Actor_WeaponIsClass3(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax: its handle's object is there (eax 1)
+DECOMP_FUNC(001FD350) {
+    uint32_t ecx = 0, edx = 0;
+    const uint32_t object = decomp::Entity_HandleObject(ctx.eax, ecx, edx);
+    ctx.ecx = ecx;
+    ctx.edx = object;
+    ctx.eax = object != 0 ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax: its handle's object is there without bit 3 of its +0x10 (eax 1)
+DECOMP_FUNC(001FD390) {
+    uint32_t ecx = 0, edx = 0;
+    const uint32_t object = decomp::Entity_HandleObject(ctx.eax, ecx, edx);
+    ctx.ecx = ecx;
+    ctx.edx = edx;
+    ctx.eax = object != 0 ? ((decomp::at<uint32_t>(object, 0x10) >> 3) & 1) ^ 1 : 0;
     decomp::ReturnCdecl(ctx);
 }
