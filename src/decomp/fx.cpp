@@ -1790,6 +1790,203 @@ uint32_t FX_FreeEffectsById(uint32_t list, uint32_t id) {
     return count;
 }
 
+// a system definition's (ecx) emitter by its 32-byte key: the index of the first of its emitters (+0x58, 0x2c
+// bytes each, count word +0x5e) whose first eight words match, else -1
+uint32_t FxSystemDef_FindEmitterByHash(uint32_t definition, uint32_t key) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(16);  // ebx, ebp, esi, edi
+    const int32_t count = at<int16_t>(definition, 0x5E);
+    uint32_t entry = at<uint32_t>(definition, 0x58);
+    for (int32_t i = 0; i < count; i++, entry += 0x2C) {
+        uint32_t k = 0;
+        while (k < 8 && at<uint32_t>(entry, k * 4) == at<uint32_t>(key, k * 4)) k++;
+        ctx.ecx = k;
+        ctx.edx = entry + k * 4;
+        if (k == 8) return uint32_t(i);
+    }
+    return 0xFFFFFFFF;
+}
+
+// a parameter choice (edi: its values +0, its parameter list +4) for the parameter named by the word in bx: the
+// list's entry (+0x20, count word +0x1e) with that name, and the value the choice picks in it (+8 of the entry,
+// the choice's word for it); 0 when the name or the choice is missing
+uint32_t ParamChoice_GetValue(uint32_t choice, uint16_t name) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(8);  // ebp, esi
+    const uint32_t list = at<uint32_t>(choice, 4);
+    const uint32_t count = at<uint16_t>(list, 0x1E);
+    ctx.ecx = count;
+    uint32_t i = 0;
+    bool found = false;
+    if (count != 0) {
+        const uint32_t names = at<uint32_t>(list, 0x20);
+        for (; i < count; i++) {
+            ctx.edx = names + i * 4;
+            if (at<uint16_t>(at<uint32_t>(names, i * 4), 0) == name) {
+                found = true;
+                break;
+            }
+        }
+    }
+    const int32_t index = found ? int32_t(int16_t(i)) : -1;
+    if (index == -1) return 0;
+    const int32_t pick = at<int16_t>(at<uint32_t>(choice, 0) + uint32_t(index) * 2, 0);
+    ctx.ecx = uint32_t(pick);
+    if (pick == -1) return 0;
+    const uint32_t entry = at<uint32_t>(at<uint32_t>(list, 0x20), (uint32_t(index) & 0xFFFF) * 4);
+    ctx.edx = entry;
+    ctx.ecx = at<uint32_t>(entry, 8);
+    return Wrap(ctx.ecx + (uint32_t(pick) & 0xFFFF) * 4);
+}
+
+// a spawn command (ebx) copied from another: its body and placement word for word, its name (+0x1fc) through the
+// script string copy (0x11d600), then its ids
+uint32_t FxSpawnCmd_Copy(uint32_t to, uint32_t from) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(12);  // ebp, esi, edi
+    for (uint32_t i = 0; i < 0x6F * 4; i += 4) at<uint32_t>(to, i) = at<uint32_t>(from, i);
+    for (uint32_t i = 0; i < 0xC * 4; i += 4) at<uint32_t>(to, 0x1C0 + i) = at<uint32_t>(from, 0x1C0 + i);
+    at<uint32_t>(to, 0x1F0) = at<uint32_t>(from, 0x1F0);
+    at<uint32_t>(to, 0x1F4) = at<uint32_t>(from, 0x1F4);
+    at<uint32_t>(to, 0x1F8) = at<uint32_t>(from, 0x1F8);
+    CallRegs(0x0011D600, {{&X86Context::eax, from + 0x1FC}, {&X86Context::ecx, to + 0x1FC},
+                          {&X86Context::edx, at<uint32_t>(from, 0x1F8)}, {&X86Context::esi, from + 0x1F0},
+                          {&X86Context::edi, to + 0x1F0}, {&X86Context::ebp, from}},
+             {from + 0x1FC});
+    at<uint32_t>(to, 0x200) = at<uint32_t>(from, 0x200);
+    at<uint32_t>(to, 0x204) = at<uint32_t>(from, 0x204);
+    at<uint32_t>(to, 0x208) = at<uint32_t>(from, 0x208);
+    at<uint16_t>(to, 0x20C) = at<uint16_t>(from, 0x20C);
+    at<uint16_t>(to, 0x20E) = at<uint16_t>(from, 0x20E);
+    ctx.ecx = (at<uint32_t>(from, 0x200) & 0xFFFF0000u) | at<uint16_t>(from, 0x20C);
+    ctx.edx = (at<uint32_t>(from, 0x204) & 0xFFFF0000u) | at<uint16_t>(from, 0x20E);
+    return to;
+}
+
+// an effect system made from a definition: a system from the pool (0x909994 +8, 0x9ba90) set up (0x95470); on
+// failure a log line (0x9d000 on 0x909908) and 0, the system destroyed when the set-up failed
+uint32_t apsEffect_Create(uint32_t definition, uint32_t arg) {
+    StackDepth pushes(8);  // esi, edi
+    const uint32_t system = CallRegs(0x0009BA90, {{&X86Context::ecx, title_global<uint32_t>(0x00909994) + 8}},
+                                     {0x70});
+    if (system == 0) {
+        CallRegs(0x0009D000, {{&X86Context::edx, title_global<uint32_t>(0x00909908)}, {&X86Context::esi, 0}},
+                 {title_global<uint32_t>(0x00909908), 1, 0x007C5030});
+        return 0;
+    }
+    const uint32_t r = CallRegs(0x00095470, {{&X86Context::eax, arg}, {&X86Context::ecx, system},
+                                             {&X86Context::esi, system}, {&X86Context::edi, definition}},
+                                {definition, arg});
+    if (r != 0) return system;
+    CallRegs(0x0009D000, {{&X86Context::ecx, title_global<uint32_t>(0x00909908)}, {&X86Context::esi, system},
+                          {&X86Context::edi, definition + 0x6C}},
+             {title_global<uint32_t>(0x00909908), 1, 0x007C504C, definition + 0x6C});
+    CallRegs(0x00094AD0, {{&X86Context::ecx, system}, {&X86Context::esi, system},
+                          {&X86Context::edi, definition + 0x6C}},
+             {});
+    return 0;
+}
+
+// a pool set (ecx: pools +0, count word +6) cleared: each pool's slot table freed (unless its own) and the pool
+// freed to the allocator, then the set's array resized to none (0x9c620)
+uint32_t apsPoolSet_Clear(uint32_t set) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, set);
+    kernel::W32(entry - 8, ctx.ebx);
+    kernel::W32(entry - 12, ctx.ebp);
+    kernel::W32(entry - 16, ctx.edi);
+    StackDepth pushes(16);  // ecx, ebx, ebp, edi
+    const uint32_t begin = at<uint32_t>(set, 0);
+    const uint32_t end = begin + uint32_t(int32_t(at<int16_t>(set, 6))) * 4;
+    if (begin != end) {
+        kernel::W32(entry - 20, ctx.esi);
+        StackDepth push_esi(4);
+        for (uint32_t p = begin; p != end; p += 4) {
+            const uint32_t pool = at<uint32_t>(p, 0);
+            const uint32_t table = at<uint32_t>(pool, 0x1C);
+            const uint32_t allocator = title_global<uint32_t>(0x008BB760);
+            if (table != 0) {
+                if (table != pool + 0x24)
+                    CallRegs(at<uint32_t>(at<uint32_t>(allocator, 0), 8),
+                             {{&X86Context::eax, table}, {&X86Context::ecx, allocator},
+                              {&X86Context::edx, at<uint32_t>(allocator, 0)}, {&X86Context::ebx, end},
+                              {&X86Context::ebp, 0}, {&X86Context::esi, pool}, {&X86Context::edi, p}},
+                             {table});
+                at<uint32_t>(pool, 0x1C) = 0;
+            }
+            at<uint32_t>(pool, 0x18) = 0;
+            CallRegs(at<uint32_t>(at<uint32_t>(allocator, 0), 8),
+                     {{&X86Context::eax, at<uint32_t>(allocator, 0)}, {&X86Context::ecx, allocator},
+                      {&X86Context::ebx, end}, {&X86Context::ebp, 0}, {&X86Context::esi, pool}, {&X86Context::edi, p}},
+                     {pool});
+        }
+    }
+    return CallRegs(0x0009C620, {{&X86Context::ecx, set}, {&X86Context::ebx, end}, {&X86Context::ebp, 0},
+                                 {&X86Context::edi, end}},
+                    {0});
+}
+
+// an element added to a list (ecx): by 0x9cb60, or 0x9f570 when the element has +0x14; an element whose type
+// (its table's +4) is 'SpDe' becomes the list's +8 (by the second way only when +8 is empty). The element is
+// passed by the address of the argument.
+uint32_t apsElementList_Add(uint32_t list, uint32_t element, uint32_t at_element) {
+    StackDepth pushes(12);  // ebx, esi, edi
+    const uint32_t type = CallRegs(at<uint32_t>(at<uint32_t>(element, 0), 4),
+                                   {{&X86Context::eax, at<uint32_t>(element, 0)}, {&X86Context::ecx, element},
+                                    {&X86Context::ebx, element}, {&X86Context::edi, list}},
+                                   {});
+    const uint32_t spawn = type == 0x53704465 ? element : 0;
+    if (at<uint32_t>(element, 0x14) == 0) {
+        const uint32_t r = CallRegs(0x0009CB60, {{&X86Context::eax, 0}, {&X86Context::ecx, list},
+                                                 {&X86Context::ebx, element}, {&X86Context::esi, spawn},
+                                                 {&X86Context::edi, list}},
+                                    {at_element});
+        if (spawn != 0) at<uint32_t>(list, 8) = spawn;
+        return r;
+    }
+    uint32_t r = CallRegs(0x0009F570, {{&X86Context::eax, at<uint32_t>(element, 0x14)}, {&X86Context::ecx, list},
+                                       {&X86Context::edx, at_element}, {&X86Context::ebx, element},
+                                       {&X86Context::esi, spawn}, {&X86Context::edi, list}},
+                          {at_element});
+    if (spawn != 0) {
+        r = at<uint32_t>(list, 8);
+        if (r == 0) at<uint32_t>(list, 8) = spawn;
+    }
+    return r;
+}
+
+// a memory pool (ecx) set up for `count` slots of `size` bytes at `base`: its slot table (0x9c210, 4-aligned) made
+// when it has none, the slots chained in order (the last one's next none) and the free list at 0; eax the table,
+// or 0 for no slots
+uint32_t apsMemoryPool_Init(uint32_t pool, uint32_t count, uint32_t size, uint32_t base) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_esi(4);
+    at<uint32_t>(pool, 0) = count;
+    at<uint32_t>(pool, 0x14) = size;
+    at<uint32_t>(pool, 0x18) = base;
+    ctx.ecx = size;
+    ctx.edx = base;
+    if (count == 0) return 0;
+    if (at<uint32_t>(pool, 0x1C) == 0)
+        at<uint32_t>(pool, 0x1C) = CallRegs(0x0009C210, {{&X86Context::ecx, 0}, {&X86Context::esi, pool}}, {count, 4});
+    int32_t i = 0;
+    for (; i < int32_t(at<uint32_t>(pool, 0)); i++) {
+        const uint32_t slot = at<uint32_t>(pool, 0x1C) + uint32_t(i) * 8;
+        at<uint16_t>(slot, 0) = uint16_t(i);
+        at<uint16_t>(at<uint32_t>(pool, 0x1C) + uint32_t(i) * 8, 2) = uint16_t(i + 1);
+        at<uint32_t>(at<uint32_t>(pool, 0x1C) + uint32_t(i) * 8, 4) &= 0xFF000000u;
+        at<uint8_t>(at<uint32_t>(pool, 0x1C) + uint32_t(i) * 8, 7) = 0;
+    }
+    const uint32_t n = at<uint32_t>(pool, 0);
+    const uint32_t table = at<uint32_t>(pool, 0x1C);
+    at<uint16_t>(table + n * 8 - 6, 0) = 0xFFFF;
+    at<uint16_t>(pool, 0x20) = 0;
+    ctx.ecx = n;
+    ctx.edx = n;
+    return table;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -2414,3 +2611,46 @@ DECOMP_FUNC(0029B620) {
     ctx.eax = decomp::FX_FreeEffectsById(ctx.esi, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
 }
+
+// the definition in ecx, the key on the stack (ret 4); the index in eax
+DECOMP_FUNC(000964B0) {
+    ctx.eax = decomp::FxSystemDef_FindEmitterByHash(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the choice in edi, the name in bx; the value's address in eax
+DECOMP_FUNC(00024940) {
+    ctx.eax = decomp::ParamChoice_GetValue(ctx.edi, uint16_t(ctx.ebx));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the command in ebx, the one copied on the stack (ret 4); the command in eax
+DECOMP_FUNC(00024520) {
+    ctx.eax = decomp::FxSpawnCmd_Copy(ctx.ebx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the definition and an argument on the stack; the system in eax
+DECOMP_FUNC(00095670) {
+    ctx.eax = decomp::apsEffect_Create(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the set in ecx
+DECOMP_FUNC(0009BFF0) {
+    ctx.eax = decomp::apsPoolSet_Clear(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list in ecx, the element on the stack (ret 4)
+DECOMP_FUNC(0009CB00) {
+    ctx.eax = decomp::apsElementList_Add(ctx.ecx, decomp::Arg(ctx, 0), ctx.esp + 4);
+    ctx.esp += 4 + 4;
+}
+
+// the pool in ecx; the count, slot size and base on the stack (ret 0xc); eax the table
+DECOMP_FUNC(0009B9D0) {
+    ctx.eax = decomp::apsMemoryPool_Init(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+
