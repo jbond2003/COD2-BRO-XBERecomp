@@ -6,6 +6,7 @@
 #include "decomp/decomp.h"
 
 #include <cmath>
+#include <utility>
 
 namespace decomp {
 namespace {
@@ -3856,6 +3857,416 @@ uint32_t Actor_ReleaseLinkedObjects(uint32_t actor) {
     }
 }
 
+// adds the points a (+0) and b (+0xc) with the level time as a float (+0x18) to the list (a counter +0, a count +4,
+// at most 15 entries of 0x1c bytes from +8): into the next free entry, or once full over the entry whose time is
+// farthest from now (by the x87, the first of equals; each distance goes through the game's argument slot of a,
+// which keeps the last). The counter is counted up. eax (the entry) and xmm0 as the game leaves them
+uint32_t AI_PointList_Add(uint32_t list, uint32_t b, uint32_t esp) {
+    const uint32_t a = title_global<uint32_t>(esp + 4);
+    const uint16_t count = at<uint16_t>(list, 4);
+    uint32_t entry;
+    if (int16_t(count) < 15) {
+        entry = uint32_t(int32_t(int16_t(count))) * 0x1C + list + 8;
+        at<uint16_t>(list, 4) = uint16_t(count + 1);
+    } else {
+        const float now = float(title_global<int32_t>(kLevelTime));
+        float best = 0.0f;
+        uint32_t pick = 0;
+        for (uint32_t i = 0; i < 15; i++) {
+            const float d = float(std::fabs(X87(double(now) - double(at<float>(list + i * 0x1C, 0x20)))));
+            title_global<float>(esp + 4) = d;
+            if (d > best) {
+                best = d;
+                pick = i;
+            }
+        }
+        SetXmmScalar(0, Bits(best));
+        entry = pick * 0x1C + list + 8;
+    }
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(entry, i) = at<uint32_t>(a, i);
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(entry, 0x0C + i) = at<uint32_t>(b, i);
+    const float t = float(title_global<int32_t>(kLevelTime));
+    t_ctx->xmm[0].f[0] = t;
+    at<float>(entry, 0x18) = t;
+    at<uint32_t>(list, 0) += 1;
+    return entry;
+}
+
+// a sentient goes away (esp is the game's at entry; the sentient is its argument): its enemy is cleared
+// (0x002184f0), its claimed node (+0x48) released (0x002ba2a0) and cleared, 0x002b0600 told; its team (+4) becomes
+// 4, the old one left in the argument slot (where the claimed node went before it). Every other sentient forgets
+// it: its actor's record of it (0x001fd920), the sentient it is sent to (+8, whose entity's +0x244 is this one:
+// this one's +8 when of the old team, else 0), its enemy (+0x3c). eax as the game leaves it
+uint32_t Sentient_Remove(uint32_t esp) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t s = title_global<uint32_t>(esp + 4);
+    CallRegs(0x002184F0, {{&X86Context::ecx, s}, {&X86Context::edx, 0}}, {0});
+    const uint32_t blocks = title_global<uint32_t>(kPathNodeBlocks);
+    const uint16_t h = at<uint16_t>(s, 0x48);
+    if (h != 0 && h != 0xFFFF) {
+        const uint32_t block = at<uint32_t>(blocks, uint32_t(uint16_t((h >> 9) - 1)) * 4 + 8);
+        if (block != 0) {
+            const uint32_t node = ((h & 0x1FFu) << 7) + at<uint32_t>(block, 0x10);
+            title_global<uint32_t>(esp + 4) = node;
+            if (node != 0) {
+                CallRegs(0x002BA2A0, {{&X86Context::eax, node}, {&X86Context::edx, node}, {&X86Context::ecx, block},
+                                      {&X86Context::esi, blocks}, {&X86Context::ebp, s}}, {});
+                at<uint16_t>(s, 0x48) = 0;
+            }
+        }
+    }
+    CallRegs(0x002B0600, {{&X86Context::ebx, s}, {&X86Context::esi, blocks}, {&X86Context::ebp, s}}, {blocks});
+    const uint32_t old = at<uint32_t>(s, 4);
+    title_global<uint32_t>(esp + 4) = old;
+    at<uint32_t>(s, 4) = 4;
+    uint32_t x = CallRegs(0x001FA570, {{&X86Context::esi, 0xFFFFFFFFu}, {&X86Context::ebx, s}, {&X86Context::ebp, s}}, {});
+    uint32_t esi = 0xFFFFFFFFu;
+    const uint32_t edi = ctx.edi;
+    while (x != 0) {
+        if (x != s) {
+            const uint32_t ent = at<uint32_t>(x, 0);
+            esi = at<uint32_t>(ent, 0x240);
+            if (esi != 0)
+                CallRegs(0x001FD920, {{&X86Context::ecx, ent}, {&X86Context::ebx, x}, {&X86Context::esi, esi},
+                                      {&X86Context::edi, s}, {&X86Context::ebp, s}}, {});
+            const uint32_t to = at<uint32_t>(x, 8);
+            if (to != 0 && at<uint32_t>(to, 0x244) == s) at<uint32_t>(x, 8) = at<uint32_t>(x, 4) == old ? at<uint32_t>(s, 8) : 0;
+            if (at<uint32_t>(x, 0x3C) == s) at<uint32_t>(x, 0x3C) = 0;
+        }
+        x = CallRegs(0x001FA510, {{&X86Context::eax, x}, {&X86Context::ebx, x}, {&X86Context::esi, esi},
+                                  {&X86Context::edi, 0xFFFFFFFFu}, {&X86Context::ebp, s}}, {});
+    }
+    (void)edi;
+    return 0;
+}
+
+// the path (esi) stays near the height of the point p (edi) ahead, looking along dir (2D, on the stack): 1 unless,
+// with at least 300 ms since +0x3c0 and the path longer than 0x0083ebe8, a window set by how far dir turns from the
+// lookahead direction (+0x39c; length 0x0083ecdc - k * 0x0083ecd8, height 0x0083eccc - k * 0x0083ecd0, time k *
+// 0x0083ecd4 + 0x0083ebec, k = (dot + 1) * 0.5) is within the lookahead (+0x3b0) and its time, and the path's points
+// inside that length along the lookahead (from the last back to the current +0x388; the lookahead end +0x3cc on the
+// last leg, interpolated where the length runs out) leave the height. xmm0 as the game leaves it
+bool Path_StaysLevelAhead(uint32_t path, uint32_t p, uint32_t dir) {
+    const int32_t since = Wrap(title_global<uint32_t>(kLevelTime) - at<uint32_t>(path, 0x3C0));
+    if (since < 0x12C) return true;
+    if (!Path_IsLongerThan(path, g(0x0083EBE8))) return true;
+    float k = at<float>(dir, 4) * at<float>(path, 0x3A0);
+    const float kx = at<float>(path, 0x39C) * at<float>(dir, 0);
+    k = k + kx;
+    k = k + g(0x0083EB20);
+    k = k * g(0x0083EB24);
+    SetXmmScalar(0, Bits(k));
+    const float lk = k * g(0x0083ECD8);
+    const float len = g(0x0083ECDC) - lk;
+    if (len > at<float>(path, 0x3B0)) return false;
+    float t = k * g(0x0083ECD4);
+    t = t + g(0x0083EBEC);
+    if (float(since) >= t) return false;
+    const int32_t last = int32_t(at<int16_t>(path, 0x380)) - 1;
+    const float hk = k * g(0x0083ECD0);
+    const int32_t current = at<int16_t>(path, 0x388);
+    const float h = g(0x0083ECCC) - hk;
+    float dz = at<float>(path, 0x3D4) - at<float>(p, 8);
+    const float h2 = h * h;
+    SetXmmScalar(0, Bits(dz));
+    if (current == last) {
+        dz = dz / at<float>(path, 0x3B0);
+        dz = dz * len;
+        dz = dz + at<float>(p, 8);
+        dz = dz - at<float>(p, 8);
+        SetXmmScalar(0, Bits(dz));
+        return !(dz * dz > h2);
+    }
+    if (dz * dz > h2) return false;
+    auto along = [&](int32_t i) {
+        const uint32_t pt = path + uint32_t(i) * 0x1C;
+        const float y = at<float>(pt, 4) - at<float>(p, 4);
+        const float x = at<float>(pt, 0) - at<float>(p, 0);
+        float a = at<float>(path, 0x3A0) * y;
+        const float b = at<float>(path, 0x39C) * x;
+        a = a + b;
+        a = a - len;
+        return std::pair<float, float>(a, x);
+    };
+    auto [prev, x0] = along(last);
+    SetXmmScalar(0, Bits(x0));
+    if (prev > 0.0f) return true;
+    for (int32_t i = last - 1; i >= current; i--) {
+        const float d = along(i).first;
+        SetXmmScalar(0, Bits(d));
+        const uint32_t pt = path + uint32_t(i) * 0x1C;
+        if (d > 0.0f) {
+            // the height where the length runs out, between this point and the next
+            float z = at<float>(pt, 8) - at<float>(pt, 0x24);
+            z = z * prev;
+            const float span = prev - d;
+            z = z / span;
+            z = z + at<float>(pt, 0x24);
+            z = z - at<float>(p, 8);
+            const float zz = z * z;
+            SetXmmScalar(0, Bits(zz));
+            return !(zz > h2);
+        }
+        const float z = at<float>(pt, 8) - at<float>(p, 8);
+        if (z * z > h2) return false;
+        prev = d;
+    }
+    return true;
+}
+
+// the entity (an actor's or not) is put on a free path node (+4 is 0) near the node given: a free linked node
+// (int16 count +0x62, 12-byte links from +0x64, the handle in each link's first word) of the node, else the walk
+// goes on from its first linked node, at most 8 steps in all (counted at 0x0095f70c, which the caller zeroes). The
+// entity's origins (+0x20, +0x140) become the node's (+0x44) and its +0x14 and +0x2c vectors 0; an actor's +0x2a0
+// and +0x2c4 vectors are zeroed, its path cleared and +0x7df set to 0; its sentient's +0x5a byte cleared. 1 when
+// placed; eax (only al is the answer) as the game leaves it
+uint32_t Actor_MoveToFreeNodeNear(uint32_t ent, uint32_t node) {
+    const uint32_t blocks = title_global<uint32_t>(kPathNodeBlocks);
+    auto resolve = [&](uint32_t link) {
+        const uint16_t h = at<uint16_t>(link, 0);
+        if (h == 0 || h == 0xFFFF) return 0u;
+        const uint32_t block = at<uint32_t>(blocks, uint32_t(uint16_t((h >> 9) - 1)) * 4 + 8);
+        if (block == 0) return 0u;
+        return ((h & 0x1FFu) << 7) + at<uint32_t>(block, 0x10);
+    };
+    if (title_global<int32_t>(0x0095F70C) > 8) return node & 0xFFFFFF00u;
+    uint32_t found = 0;
+    for (;;) {
+        title_global<int32_t>(0x0095F70C) += 1;
+        const int32_t n = at<int16_t>(node, 0x62);
+        for (int32_t i = 0; i < n && found == 0; i++) {
+            const uint32_t nb = resolve(at<uint32_t>(node, 0x64) + uint32_t(i) * 0x0C);
+            if (nb != 0 && at<uint32_t>(nb, 4) == 0) found = nb;
+        }
+        if (found != 0) break;
+        uint32_t next = 0;
+        for (int32_t i = 0; i < n && next == 0; i++) next = resolve(at<uint32_t>(node, 0x64) + uint32_t(i) * 0x0C);
+        if (next == 0) return node & 0xFFFFFF00u;
+        node = next;
+        if (title_global<int32_t>(0x0095F70C) > 8) return node & 0xFFFFFF00u;
+    }
+    const uint32_t o[3] = {at<uint32_t>(found, 0x44), at<uint32_t>(found, 0x48), at<uint32_t>(found, 0x4C)};
+    for (uint32_t i = 0; i < 3; i++) at<uint32_t>(ent, 0x20 + i * 4) = o[i];
+    for (uint32_t i = 0; i < 3; i++) at<uint32_t>(ent, 0x14 + i * 4) = 0;
+    for (uint32_t i = 0; i < 3; i++) at<uint32_t>(ent, 0x2C + i * 4) = 0;
+    for (uint32_t i = 0; i < 3; i++) at<uint32_t>(ent, 0x140 + i * 4) = o[i];
+    SetXmmScalar(0, 0);
+    for (uint32_t i = 0; i < 3; i++) SetXmmScalar(1 + i, o[i]);
+    const uint32_t actor = at<uint32_t>(ent, 0x240);
+    if (actor != 0) {
+        for (uint32_t i = 0; i < 3; i++) at<uint32_t>(actor, 0x2A0 + i * 4) = 0;
+        for (uint32_t i = 0; i < 3; i++) at<uint32_t>(actor, 0x2C4 + i * 4) = 0;
+        ClearPath(actor);
+        at<uint8_t>(at<uint32_t>(ent, 0x240), 0x7DF) = 0;
+    }
+    const uint32_t s = at<uint32_t>(ent, 0x244);
+    if (s != 0) at<uint8_t>(s, 0x5A) = 0;
+    return (s & 0xFFFFFF00u) | 1;
+}
+
+namespace {
+// a vector to unit length unless its length (by __CIsqrt, as a float) is 0x0083eafc; eax as the game's lahf leaves it
+uint32_t NormalizeBySqrt(float& x, float& y, float& z, float sum) {
+    uint32_t eax;
+    const float len = float(CrtSqrt(double(sum), &eax));
+    eax = LahfCompare(eax, len, g(0x0083EAFC));
+    if (len == g(0x0083EAFC)) return eax;
+    const float inv = g(0x0083EB20) / len;
+    x = inv * x;
+    y = inv * y;
+    z = inv * z;
+    return eax;
+}
+
+// a random spread factor: (rand / 0x0083ebc8 * 0x0083eba8 - 0x0083eb20) * 0x0083ed78
+float RandomSpread() {
+    float k = float(int32_t(Call(0x001EFCC0, {})));
+    k = k / g(0x0083EBC8);
+    k = k * g(0x0083EBA8);
+    k = k - g(0x0083EB20);
+    return k * g(0x0083ED78);
+}
+}  // namespace
+
+// a direction from the shooter's origin (+0x24) toward the target point, spread at random: the target moved along
+// the side vector (the shooter's axis +0x18 crossed with the direction to the target, both to unit length) and along
+// the axis by six rand() factors (x, y, z of each in turn), then the direction to it to unit length into out. xmm0
+// to xmm4 and eax as the game leaves them
+void AI_SpreadDirection(uint32_t target, uint32_t shooter, uint32_t out) {
+    float dz = at<float>(target, 8) - at<float>(shooter, 0x2C);
+    float dy = at<float>(target, 4) - at<float>(shooter, 0x28);
+    float dx = at<float>(target, 0) - at<float>(shooter, 0x24);
+    float sum = dz * dz;
+    float yy = dy * dy;
+    sum = sum + yy;
+    float xx = dx * dx;
+    sum = sum + xx;
+    NormalizeBySqrt(dx, dy, dz, sum);
+    const float ax = at<float>(shooter, 0x18), ay = at<float>(shooter, 0x1C), az = at<float>(shooter, 0x20);
+    float t = ay * dz;
+    float sx = az * dy;
+    sx = sx - t;
+    float sy = ax * dz;
+    t = az * dx;
+    sy = sy - t;
+    float sz = ay * dx;
+    t = ax * dy;
+    sz = sz - t;
+    sum = sz * sz;
+    yy = sy * sy;
+    sum = sum + yy;
+    xx = sx * sx;
+    sum = sum + xx;
+    NormalizeBySqrt(sx, sy, sz, sum);
+    float px = RandomSpread() * sx;
+    px = px + at<float>(target, 0);
+    float py = RandomSpread() * sy;
+    py = py + at<float>(target, 4);
+    float pz = RandomSpread() * sz;
+    pz = pz + at<float>(target, 8);
+    t = RandomSpread() * at<float>(shooter, 0x18);
+    px = t + px;
+    t = RandomSpread() * at<float>(shooter, 0x1C);
+    py = t + py;
+    const float k = RandomSpread();
+    at<float>(out, 0) = px - at<float>(shooter, 0x24);
+    t = k * at<float>(shooter, 0x20);
+    pz = t + pz;
+    const float ox = at<float>(out, 0);
+    at<float>(out, 4) = py - at<float>(shooter, 0x28);
+    const float oy = at<float>(out, 4);
+    const float oz = pz - at<float>(shooter, 0x2C);
+    at<float>(out, 8) = oz;
+    sum = ox * ox;
+    yy = oy * oy;
+    sum = sum + yy;
+    const float zz = oz * oz;
+    sum = sum + zz;
+    SetXmmScalar(2, Bits(yy));
+    SetXmmScalar(3, Bits(sum));
+    SetXmmScalar(4, Bits(dy));
+    uint32_t eax;
+    const float len = float(CrtSqrt(double(sum), &eax));
+    t_ctx->eax = LahfCompare(eax, len, g(0x0083EAFC));
+    if (len == g(0x0083EAFC)) {
+        SetXmmScalar(0, Bits(oz));
+        SetXmmScalar(1, Bits(zz));
+        return;
+    }
+    const float inv = g(0x0083EB20) / len;
+    at<float>(out, 0) = at<float>(out, 0) * inv;
+    const float y = at<float>(out, 4) * inv;
+    const float z = inv * at<float>(out, 8);
+    at<float>(out, 4) = y;
+    at<float>(out, 8) = z;
+    SetXmmScalar(0, Bits(z));
+    SetXmmScalar(1, Bits(y));
+}
+
+// a direction from the shooter's origin (+0x24) that misses the target point: the miss distance (0x008ff044, made
+// once from 0x0098a554 as sqrt(2 r^2 * 0x0083ec9c) while it is 0x0083ee24) to one side (the side vector, the
+// shooter's axis +0x18 crossed with the direction to the target, to unit length; the side picked by the game's own
+// generator 0x008db488 against the double 0x0083ecb0), from the target pulled back by 1 + 0x00984d00 along the
+// direction, and moved along the axis by a rand() factor; then to unit length into out. xmm0 to xmm6 and eax as the
+// game leaves them
+void AI_MissDirection(uint32_t target, uint32_t shooter, uint32_t out) {
+    X86Context& ctx = *t_ctx;
+    if (g(0x008FF044) == g(0x0083EE24)) {
+        const double r = double(g(0x0098A554));
+        double v = X87(r * r);
+        v = X87(v + v);
+        v = X87(v * double(g(0x0083EC9C)));
+        title_global<float>(0x008FF044) = float(CrtSqrt(double(float(v))));
+    }
+    float dz = at<float>(target, 8) - at<float>(shooter, 0x2C);
+    float dy = at<float>(target, 4) - at<float>(shooter, 0x28);
+    float dx = at<float>(target, 0) - at<float>(shooter, 0x24);
+    float sum = dz * dz;
+    float t = dy * dy;
+    sum = sum + t;
+    t = dx * dx;
+    sum = sum + t;
+    NormalizeBySqrt(dx, dy, dz, sum);
+    const float ax = at<float>(shooter, 0x18), ay = at<float>(shooter, 0x1C), az = at<float>(shooter, 0x20);
+    float c0 = dy * az;
+    t = dz * ay;
+    c0 = c0 - t;
+    float c1 = ax * dz;
+    t = dx * az;
+    c1 = c1 - t;
+    float c2 = dx * ay;
+    t = ax * dy;
+    c2 = c2 - t;
+    sum = c2 * c2;
+    t = c1 * c1;
+    sum = sum + t;
+    t = c0 * c0;
+    sum = sum + t;
+    NormalizeBySqrt(c0, c1, c2, sum);
+    const uint32_t seed = title_global<uint32_t>(0x008DB488) * 0x10DCDu + 1;
+    title_global<uint32_t>(0x008DB488) = seed;
+    const double q = X87(double(float(int32_t(seed & 0xFFFF))) / double(g(0x0083EB40)));
+    const int32_t side = q > title_global<double>(0x0083ECB0) ? 1 : -1;
+    float m = g(0x00984D00) + g(0x0083EB20);
+    m = 0.0f - m;
+    float px = m * dx;
+    px = px + at<float>(target, 0);
+    float py = m * dy;
+    float pz = m * dz;
+    py = py + at<float>(target, 4);
+    pz = pz + at<float>(target, 8);
+    float s = float(side);
+    s = s * g(0x008FF044);
+    c0 = c0 * s;
+    c1 = c1 * s;
+    c2 = c2 * s;
+    c0 = c0 + px;
+    c1 = c1 + py;
+    c2 = c2 + pz;
+    SetXmmScalar(4, Bits(c0));
+    SetXmmScalar(5, Bits(c1));
+    SetXmmScalar(6, Bits(c2));
+    float k = float(int32_t(Call(0x001EFCC0, {})));
+    k = k / g(0x0083EBC8);
+    k = k * g(0x0083EBA8);
+    k = k - g(0x0083EB20);
+    k = k * g(0x0083ECCC);
+    float ox = at<float>(shooter, 0x18) * k;
+    ox = ox + c0;
+    ox = ox - at<float>(shooter, 0x24);
+    float oy = at<float>(shooter, 0x1C) * k;
+    oy = oy + c1;
+    float oz = at<float>(shooter, 0x20) * k;
+    oz = oz + c2;
+    at<float>(out, 0) = ox;
+    oy = oy - at<float>(shooter, 0x28);
+    at<float>(out, 4) = oy;
+    oz = oz - at<float>(shooter, 0x2C);
+    sum = ox * ox;
+    const float yy = oy * oy;
+    const float zz = oz * oz;
+    sum = sum + yy;
+    sum = sum + zz;
+    at<float>(out, 8) = oz;
+    SetXmmScalar(2, Bits(sum));
+    SetXmmScalar(3, Bits(oz));
+    uint32_t eax;
+    const float len = float(CrtSqrt(double(sum), &eax));
+    ctx.eax = LahfCompare(eax, len, g(0x0083EAFC));
+    if (len == g(0x0083EAFC)) {
+        SetXmmScalar(0, Bits(zz));
+        SetXmmScalar(1, Bits(yy));
+        return;
+    }
+    const float inv = g(0x0083EB20) / len;
+    at<float>(out, 0) = at<float>(out, 0) * inv;
+    at<float>(out, 4) = inv * at<float>(out, 4);
+    const float z = at<float>(out, 8) * inv;
+    at<float>(out, 8) = z;
+    SetXmmScalar(0, Bits(inv));
+    SetXmmScalar(1, Bits(z));
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -4896,5 +5307,41 @@ DECOMP_FUNC(001FE710) {
 // the actor in esi
 DECOMP_FUNC(00201AF0) {
     ctx.eax = decomp::Actor_ReleaseLinkedObjects(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list in esi, b in edi, a on the stack (the function pops it); the entry in eax
+DECOMP_FUNC(001FE4F0) {
+    ctx.eax = decomp::AI_PointList_Add(ctx.esi, ctx.edi, ctx.esp);
+    ctx.esp += 8;
+}
+
+// the sentient on the stack
+DECOMP_FUNC(00200B50) {
+    ctx.eax = decomp::Sentient_Remove(ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in esi, p in edi, dir on the stack (the function pops it)
+DECOMP_FUNC(001FC540) {
+    ctx.eax = decomp::Path_StaysLevelAhead(ctx.esi, ctx.edi, Arg(ctx, 0)) ? 1 : 0;
+    ctx.esp += 8;
+}
+
+// the entity and the node on the stack; the answer in al
+DECOMP_FUNC(00202CE0) {
+    ctx.eax = decomp::Actor_MoveToFreeNodeNear(Arg(ctx, 0), Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the target in ebx, the shooter in esi, out in edi
+DECOMP_FUNC(001FF730) {
+    decomp::AI_SpreadDirection(ctx.ebx, ctx.esi, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the target in ebx, the shooter in esi, out in edi
+DECOMP_FUNC(001FF3A0) {
+    decomp::AI_MissDirection(ctx.ebx, ctx.esi, ctx.edi);
     decomp::ReturnCdecl(ctx);
 }
