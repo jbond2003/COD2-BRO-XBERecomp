@@ -1353,6 +1353,190 @@ int32_t CM_FilterBoxCandidates(uint32_t out_brushes, uint32_t in_brushes, uint32
     return ntris;
 }
 
+// Q3's CM_TestBoxInBrush: the brush's bounds (+0x10 center, +0x20 half size) against the trace's (+0x20 maxs, +0x30
+// mins) within the margins at 0x0082e3c0; then each side plane (+0x34, count +0x30, {normal, dist}): for a capsule
+// (+0x160) the start (+0) moved by the capsule offset (+0x140) away from the plane, against dist plus the radius
+// (+0x164); for a box the box's corner rows (+0x60, chosen by the normal's negative signs) and the start; any side
+// in front ends it. Inside all: startsolid, allsolid, fraction 0 and the brush's contents (+8 into +0x128)
+void CM_TestBoxInBrush(uint32_t tw, uint32_t brush) {
+    for (uint32_t k = 0; k < 3; k++) {
+        const float c = at<float>(brush, 0x10 + k * 4), h = at<float>(brush, 0x20 + k * 4);
+        const float top = c + h;
+        const float above = at<float>(tw, 0x20 + k * 4) - top;
+        const float bottom = c - h;
+        const float below = bottom - at<float>(tw, 0x30 + k * 4);
+        const float gap = below > above ? below : above;
+        if (!(gap < g(0x0082E3C0 + k * 4))) return;
+    }
+    auto dot3 = [](const float a[3], uint32_t n) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = a[k] * at<float>(n, k * 4);
+        const float xy = m[0] + m[1];
+        return xy + m[2];
+    };
+    const uint32_t count = at<uint32_t>(brush, 0x30), sides = at<uint32_t>(brush, 0x34);
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t side = sides + i * 16;
+        float v[3];
+        if (at<uint32_t>(tw, 0x160)) {
+            const float r = at<float>(side, 12) + at<float>(tw, 0x164);
+            float off[3];
+            for (uint32_t k = 0; k < 3; k++) off[k] = at<float>(tw, 0x140 + k * 4);
+            const bool facing = dot3(off, side) > 0.0f;
+            for (uint32_t k = 0; k < 3; k++)
+                v[k] = facing ? at<float>(tw, k * 4) - off[k] : at<float>(tw, k * 4) + off[k];
+            const float d = dot3(v, side);
+            if (d - r > 0.0f) return;
+        } else {
+            uint32_t index = 0;
+            if (0.0f > at<float>(side, 0)) index = 1;
+            if (0.0f > at<float>(side, 4)) index |= 2;
+            if (0.0f > at<float>(side, 8)) index |= 4;
+            float corner[3];
+            for (uint32_t k = 0; k < 3; k++) corner[k] = at<float>(tw + 0x60 + index * 16, k * 4);
+            const float dist = at<float>(side, 12) - dot3(corner, side);
+            for (uint32_t k = 0; k < 3; k++) v[k] = at<float>(tw, k * 4);
+            const float d = dot3(v, side);
+            if (d - dist > 0.0f) return;
+        }
+    }
+    at<uint8_t>(tw, 0x13C) = 1;
+    at<uint8_t>(tw, 0x13D) = 1;
+    at<float>(tw, 0x120) = 0.0f;
+    at<uint32_t>(tw, 0x128) = at<uint32_t>(brush, 8);
+}
+
+// CM_PushPointOutOfBrush: the shallowest way out of a brush for a sphere: per axis (half size + radius) less
+// |point - center| on the x87 (compared unrounded with 0x0083eafc, kept as a float), per side plane -((point . n -
+// dist) - radius); any depth below 0 is outside (0). Else out is the point pushed by depth + the skin 0x008fef1c
+// along the nearest plane (all four lanes) or, when no plane is nearer than the nearest axis, to that box face on
+// the point's side. The answer in al; the rest of eax is what the game left there on each path
+uint32_t CM_PushPointOutOfBrush(uint32_t brush, uint32_t point, float radius, uint32_t out) {
+    float ext[4], delta[4], c[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        ext[k] = at<float>(brush, 0x20 + k * 4) + radius;
+        c[k] = at<float>(brush, 0x10 + k * 4);
+        delta[k] = at<float>(point, k * 4) - c[k];
+    }
+    float best = 0.0f;
+    uint32_t axis = 0;
+    for (uint32_t k = 0; k < 3; k++) {
+        const double depth = X87(double(ext[k]) - std::fabs(double(delta[k])));
+        if (double(g(0x0083EAFC)) > depth) return k == 0 ? (brush + 0x10) & ~0xFFu : 0;
+        const float d = float(depth);
+        if (k == 0) {
+            best = d;
+        } else if (best > d) {
+            best = d;
+            axis = k;
+        }
+    }
+    const uint32_t count = at<uint32_t>(brush, 0x30), sides = at<uint32_t>(brush, 0x34);
+    int32_t plane = -1;
+    for (uint32_t j = 0; j < count; j++) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = at<float>(point, k * 4) * at<float>(sides + j * 16, k * 4);
+        const float xy = m[0] + m[1];
+        const float dot = xy + m[2];
+        const float off = dot - at<float>(sides + j * 16, 12);
+        const float in = off - radius;
+        const float depth = std::bit_cast<float>(Bits(in) ^ title_global<uint32_t>(0x0082E620));
+        if (0.0f > depth) return j & ~0xFFu;
+        if (best > depth) {
+            best = depth;
+            plane = int32_t(j);
+        }
+    }
+    if (plane != -1) {
+        const float push = g(0x008FEF1C) + best;
+        for (uint32_t k = 0; k < 4; k++) {
+            const float step = at<float>(sides + uint32_t(plane) * 16, k * 4) * push;
+            at<float>(out, k * 4) = at<float>(point, k * 4) + step;
+        }
+        return (at<uint32_t>(point, 12) & ~0xFFu) | 1;
+    }
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(out, k * 4) = at<uint32_t>(point, k * 4);
+    const float v = g(0x008FEF1C) + ext[axis];
+    const float neg = 0.0f - v;
+    const float move = 0.0f > delta[axis] ? neg : v;
+    at<float>(out, axis * 4) = c[axis] + move;
+    return (out & ~0xFFu) | 1;
+}
+
+// Q3's CM_TraceThroughSphere with the radius trace work +0x164 plus extra: a start inside gives fraction 0, allsolid,
+// the plane normal start - origin over its length (rsqrtss and one Newton step, not divided when 0), startsolid when
+// the end is inside too, and 0. Else with the trace delta (+0xe0, its squared length +0xf0): no hit is 1; a hit
+// (x87 quadratic at the game's precision, the length from Vec4Normalize on the x87 times the nudge) nearer than the
+// fraction stores the unit normal, the fraction (at least 0) and the temporary box model's contents, and 0
+uint32_t CM_TraceThroughSphere(uint32_t start, uint32_t origin, uint32_t tw, uint32_t end, float extra) {
+    KeepEsp keep;
+    const uint32_t sp = ((t_ctx->esp - 4) & ~15u) - 0x40;
+    const uint32_t v = sp + 0x10, unit = sp + 0x30;
+    float d[4];
+    for (uint32_t k = 0; k < 4; k++) d[k] = at<float>(start, k * 4) - at<float>(origin, k * 4);
+    for (uint32_t k = 0; k < 4; k++) at<float>(v, k * 4) = d[k];
+    const float r = at<float>(tw, 0x164) + extra;
+    const float r2 = r * r;
+    const float xx = d[0] * d[0], yy = d[1] * d[1], zz = d[2] * d[2];
+    const float xy = xx + yy;
+    const float sq = xy + zz;
+    const float c = sq - r2;
+    if (c <= 0.0f) {
+        at<float>(tw, 0x120) = 0.0f;
+        at<uint8_t>(tw, 0x13D) = 1;
+        float len = sq;
+        if (!(sq == g(0x0082E680) || sq != sq)) {
+            // the game's sqrt by rsqrtss and one Newton step; the recompiled rsqrtss is exact, and so is this one
+            const float q = 1.0f / std::sqrt(sq);
+            const float m = sq * q;
+            const float n = m * q;
+            float t = g(0x0082E660) - n;
+            t = t * m;
+            len = t * g(0x0082E670);
+        }
+        float normal[4];
+        for (uint32_t k = 0; k < 4; k++) normal[k] = len == 0.0f ? d[k] : d[k] / len;
+        for (uint32_t k = 0; k < 4; k++) at<float>(tw, 0x110 + k * 4) = normal[k];
+        float e[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            const float de = at<float>(end, k * 4) - at<float>(origin, k * 4);
+            e[k] = de * de;
+        }
+        const float exy = e[0] + e[1];
+        const float es = exy + e[2];
+        if (r2 >= es) at<uint8_t>(tw, 0x13C) = 1;
+        return 0;
+    }
+    float p[3];
+    for (uint32_t k = 0; k < 3; k++) p[k] = at<float>(tw, 0xE0 + k * 4) * d[k];
+    const float pxy = p[0] + p[1];
+    const float b = pxy + p[2];
+    if (b >= 0.0f) return 1;
+    const float a = at<float>(tw, 0xF0);
+    const float bb = b * b;
+    const float ca = c * a;
+    const float disc = bb - ca;
+    if (0.0f > disc) return 1;
+    X86Context& ctx = *t_ctx;
+    t_ctx->esp = sp;
+    CallRegs(kVec4Normalize, {{&X86Context::eax, v}, {&X86Context::esi, unit}}, {});
+    const double length = X87_ST(0);
+    x87_pop(ctx);
+    const double scaled = X87(length * double(g(0x0083EC68)));
+    const double nudge = X87(scaled / double(b));
+    const double root = X87(std::sqrt(double(disc)));
+    const double near = X87(-double(b) - root);
+    const double frac = X87(near / double(a));
+    const double sum = X87(nudge + frac);
+    if (!(double(at<float>(tw, 0x120)) > sum)) return 1;
+    float f = float(sum);
+    if (!(f > 0.0f)) f = 0.0f;
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(tw, 0x110 + k * 4) = at<uint32_t>(unit, k * 4);
+    at<float>(tw, 0x120) = f;
+    at<uint32_t>(tw, 0x128) = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F504), 4), 8);
+    return 0;
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -1639,6 +1823,24 @@ DECOMP_FUNC(002E4980) {
 DECOMP_FUNC(002C6630) {
     ctx.eax = uint32_t(decomp::CM_FilterBoxCandidates(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1),
                                                       decomp::Arg(ctx, 2), decomp::Arg(ctx, 3), decomp::Arg(ctx, 4)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the trace work in ecx (kept); the brush on the stack
+DECOMP_FUNC(002CB1A0) {
+    decomp::CM_TestBoxInBrush(ctx.ecx, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the brush in eax, the point in esi, the radius in xmm2; out on the stack; the answer in al
+DECOMP_FUNC(002C6400) {
+    ctx.eax = decomp::CM_PushPointOutOfBrush(ctx.eax, ctx.esi, ctx.xmm[2].f[0], decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the start in eax, the sphere's origin in ecx, the trace work in edi; the end and extra radius on the stack
+DECOMP_FUNC(002D47D0) {
+    ctx.eax = decomp::CM_TraceThroughSphere(ctx.eax, ctx.ecx, ctx.edi, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
 
