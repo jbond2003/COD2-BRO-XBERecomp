@@ -12,3 +12,13 @@
 | FxMem_Free (effects memory freed to the aps manager, the tag's pool or the heap) | 0x00236BA0 | fx.cpp | instruction by instruction; checked in play (200 calls, identical) |
 | FxMem_Alloc (effects memory from the aps manager, the tag's pool or the heap) | 0x00236BF0 | fx.cpp | instruction by instruction; checked in play (200 calls, identical) |
 | FX_AllocEffect (an effect handle from the free list, cleared) | 0x0023B970 | fx.cpp | instruction by instruction; checked in play (50 calls, identical) and 2 made-up calls (empty list, no effect array) |
+| FX_IsEffectActive (whether an effect with a serial is in a list and still playing) | 0x00299150 | fx.cpp | instruction by instruction, eax, ecx and edx as the game leaves them; the play does not reach it; 8 made-up calls (empty list; found playing, flagged, stopped; not found) |
+| FX_PlayEffectAlongDir (an effect played with an axis built from a direction) | 0x0023E620 | fx.cpp | instruction by instruction, the axis at the game's local addresses; checked in play (1 call, identical) |
+| FxSystem_Prewarm (a system run ahead in fixed steps) | 0x000240B0 | fx.cpp | instruction by instruction, ecx left with the pushed slot as the game does; the play does not reach it; 4 made-up calls on a live system (no time, negative, one and three steps) |
+| FX_RandomInOctaves (a random value around a base over 2^octaves) | 0x002969A0 | fx.cpp | instruction by instruction, pow through the game's x87 call, the argument slot reused as the game does, one float operation per statement; checked in play (50 calls, identical) |
+| FxBox_Sphere (a box's bounding sphere) | 0x00095E20 | fx.cpp | instruction by instruction, the aligned frame and local as the game's; checked in play (300 calls, identical) |
+| apsElementList_SpawnDeathEffect (an element list's death effect spawned at a position) | 0x0009C9E0 | fx.cpp | instruction by instruction; the play does not reach it; 2 made-up calls (no list, no effect); the spawn itself is not tested |
+| FX_EffectComponentsFinished (whether every component of an effect is finished) | 0x00293410 | fx.cpp | instruction by instruction; the play does not reach it; 3 made-up calls (none, all finished, the last not) through a stand-in table |
+| FxComponent_GetEntityOrigin (a component's entity's origin) | 0x0029AF30 | fx.cpp | instruction by instruction; checked in play (300 calls, identical) |
+| apsPtrArray_Resize (a pointer array resized through the allocator) | 0x00095880 | fx.cpp | instruction by instruction, the saved registers on the stack; checked in play (50 calls, identical) |
+| apsParamArray_Resize (a parameter array resized through the allocator) | 0x00095930 | fx.cpp | as above; checked in play (10 calls, identical) |

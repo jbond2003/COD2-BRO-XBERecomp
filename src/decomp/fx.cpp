@@ -505,6 +505,213 @@ uint32_t FX_AllocEffect() {
     return effect;
 }
 
+// whether an effect with serial `id` is in a list (esi: count, then the effects) and still playing (its +0 set or
+// flag 2 of +0x50); the answer in al, eax's other bits as the game leaves them
+uint32_t FX_IsEffectActive(uint32_t list, uint32_t id) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_ebx(4);
+    const uint32_t count = at<uint32_t>(list, 0);
+    for (uint32_t i = 0; i < count; i++) {
+        ctx.edx = list + 4 + i * 4;
+        if (at<uint32_t>(at<uint32_t>(list, 4 + i * 4), 0x4C) != id) continue;
+        const uint32_t effect = at<uint32_t>(list, 4 + i * 4);
+        ctx.ecx = at<uint32_t>(effect, 0x50) >> 1;
+        if ((ctx.ecx & 1) != 0 || at<uint32_t>(effect, 0) != 0) return (effect & ~0xFFu) | 1;
+        return effect & ~0xFFu;
+    }
+    ctx.ecx = count;
+    return count & ~0xFFu;
+}
+
+// an effect played along a direction (eax): an axis built from it (0x29a430: edi the direction, esi and ebx the
+// other two rows) and the effect played with it (0x23d5a0: eax the axis, ecx the second argument, the first on
+// the stack)
+uint32_t FX_PlayEffectAlongDir(uint32_t dir, uint32_t effect, uint32_t where) {
+    const uint32_t entry = t_ctx->esp;
+    StackDepth frame(0x30);  // 0x24 of locals, ebx, esi, edi
+    const uint32_t axis = entry - 0x24;
+    title_global<uint32_t>(entry - 0xC) = at<uint32_t>(dir, 0);
+    title_global<uint32_t>(entry - 8) = at<uint32_t>(dir, 4);
+    title_global<uint32_t>(entry - 4) = at<uint32_t>(dir, 8);
+    CallRegs(0x0029A430, {{&X86Context::eax, dir}, {&X86Context::ebx, entry - 0x18}, {&X86Context::esi, axis},
+                          {&X86Context::edi, entry - 0xC}},
+             {});
+    return CallRegs(0x0023D5A0, {{&X86Context::eax, axis}, {&X86Context::ecx, where}, {&X86Context::ebx, entry - 0x18},
+                                 {&X86Context::esi, axis}, {&X86Context::edi, entry - 0xC}},
+                    {effect});
+}
+
+// a system (esi) run ahead by `time` (its age +0x40 set back first) in steps of 0x83066c through 0x94c60; ecx
+// left with the last step's time (the slot it was pushed from), eax, xmm0 and xmm1 as the game leaves them
+void FxSystem_Prewarm(uint32_t system, float time) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ecx);
+    StackDepth push_ecx(4);
+    float age = at<float>(system, 0x40);
+    age = age - time;
+    at<float>(system, 0x40) = age;
+    ctx.xmm[1].f[0] = time;
+    ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+    ctx.xmm[0].u[0] = ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    if (!(time > 0.0f)) {
+        ctx.ecx = title_global<uint32_t>(entry - 4);
+        return;
+    }
+    float step = 0.0f;
+    for (;;) {
+        step = step + g(0x0083066C);
+        title_global<float>(entry - 4) = step;
+        float at_time = step;
+        at_time = at_time + at<float>(system, 0x40);
+        ctx.eax = CallReg(&X86Context::ecx, system, 0x00094C60, {Bits(at_time)});  // pops its argument
+        if (!(time > title_global<float>(entry - 4))) break;
+        step = title_global<float>(entry - 4);
+    }
+    ctx.xmm[0].f[0] = time;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    ctx.ecx = title_global<uint32_t>(entry - 4);
+}
+
+// a random value around `base` over 2^octaves (pow through the C library on the x87 stack, the game's own random
+// seed 0x8d5a70): base / s + (base * s - base / s) * r / 32768; the second argument's slot reused for the
+// intermediate values; the result in xmm0
+float FX_RandomInOctaves(float base, float octaves, uint32_t octaves_slot) {
+    X86Context& ctx = *t_ctx;
+    x87_push(ctx, kernel::G<double>(0x0083ED38));
+    x87_push(ctx, double(octaves));
+    Call(0x001F1A6C, {});  // pow
+    const float spread = float(X87_ST(0));
+    x87_pop(ctx);
+    const uint32_t seed = title_global<uint32_t>(0x008D5A70) * 0x343FDu + 0x269EC3u;
+    title_global<uint32_t>(0x008D5A70) = seed;
+    const uint32_t r = seed >> 17;
+    double rd = double(int32_t(r));
+    if (int32_t(r) < 0) rd = X87(rd + double(g(0x0083EB2C)));
+    const float rf = float(rd);
+    title_global<float>(octaves_slot) = rf;
+    float hi = spread;
+    hi = hi * base;
+    float lo = base;
+    lo = lo / spread;
+    hi = hi - lo;
+    hi = hi * rf;
+    hi = hi / g(0x0083EBC8);
+    hi = hi + lo;
+    ctx.xmm[1].f[0] = lo;
+    ctx.xmm[2].f[0] = spread;
+    ctx.xmm[2].u[1] = ctx.xmm[2].u[2] = ctx.xmm[2].u[3] = 0;
+    ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+    return hi;
+}
+
+// a box's (ecx) bounding sphere into out (centre, then the radius at +0xc): FxBox_Center (0x95990) into an aligned
+// local, FxBox_Radius (0x95d60) on the x87 stack
+void FxBox_Sphere(uint32_t box, uint32_t out) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, ebp = ctx.ebp;
+    kernel::W32(entry - 4, ebp);
+    ctx.ebp = entry - 4;
+    const uint32_t base = ((entry - 4) & ~15u) - 0x1C - 4;
+    kernel::W32(base, ctx.esi);
+    ctx.esp = base;
+    const uint32_t local = base + 0x10;
+    const uint32_t centre = CallRegs(0x00095990, {{&X86Context::eax, local}, {&X86Context::esi, box}}, {local});
+    uint32_t v[4];
+    for (uint32_t i = 0; i < 4; i++) v[i] = at<uint32_t>(centre, i * 4);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(local, i * 4) = v[i];
+    CallRegs(0x00095D60, {{&X86Context::ecx, box}, {&X86Context::esi, box}}, {});
+    at<float>(out, 0xC) = float(X87_ST(0));
+    x87_pop(ctx);
+    at<uint32_t>(out, 0) = at<uint32_t>(local, 0);
+    at<uint32_t>(out, 4) = at<uint32_t>(local, 4);
+    at<uint32_t>(out, 8) = at<uint32_t>(local, 8);
+    ctx.xmm[0].u[0] = at<uint32_t>(local, 8);
+    ctx.eax = out;
+    ctx.esp = entry;
+    ctx.ebp = ebp;
+}
+
+// an element list's (ecx) death effect (its +8 → +4 → +8) spawned (0x956e0) at a position (four floats copied to
+// an aligned local) for a particle, with the effects owner 0x909998
+uint32_t apsElementList_SpawnDeathEffect(uint32_t list, uint32_t particle, uint32_t position) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, ebp = ctx.ebp;
+    kernel::W32(entry - 4, ebp);
+    ctx.ebp = entry - 4;
+    const uint32_t local = ((entry - 4) & ~15u) - 0x10;
+    ctx.esp = local;
+    uint32_t r = at<uint32_t>(list, 8);
+    if (r != 0) {
+        r = at<uint32_t>(at<uint32_t>(r, 4), 8);
+        if (r != 0) {
+            for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(local, i) = at<uint32_t>(position, i);
+            for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].u[i] = at<uint32_t>(local, i * 4);
+            r = CallRegs(0x000956E0, {{&X86Context::eax, local}, {&X86Context::ecx, particle},
+                                      {&X86Context::edx, title_global<uint32_t>(0x00909998)}},
+                         {particle, local, r, title_global<uint32_t>(0x00909998)});
+        }
+    }
+    ctx.esp = entry;
+    ctx.ebp = ebp;
+    return r;
+}
+
+// whether every component of an effect (ebx: count, then the components) is finished (their table's +0x28); the
+// answer in al, eax's other bits as the game leaves them
+uint32_t FX_EffectComponentsFinished(uint32_t list) {
+    StackDepth pushes(8);  // esi, edi
+    uint32_t eax = at<uint32_t>(list, 0);
+    for (uint32_t i = 0; i < at<uint32_t>(list, 0); i++) {
+        const uint32_t component = at<uint32_t>(list, 4 + i * 4);
+        const uint32_t table = at<uint32_t>(component, 0);
+        const uint32_t r = CallRegs(at<uint32_t>(table, 0x28), {{&X86Context::eax, table}, {&X86Context::ecx, component},
+                                                                {&X86Context::esi, i}, {&X86Context::edi, list + 4 + i * 4}},
+                                    {});
+        if ((r & 0xFF) == 0) return r & ~0xFFu;
+        eax = at<uint32_t>(list, 0);
+    }
+    return (eax & ~0xFFu) | 1;
+}
+
+// a component's (ecx) entity's origin (+0x140, four dwords) into out (eax); with no entity, from address 0x140
+void FxComponent_GetEntityOrigin(uint32_t component, uint32_t out) {
+    const uint32_t handle = at<uint32_t>(component, 0xC);
+    const uint32_t slot = handle & 0xFFF;
+    uint32_t entity = 0;
+    if (slot < 0x540 && (handle >> 12) == title_global<uint32_t>(0x0097A96C + slot * 8))
+        entity = title_global<uint32_t>(0x0097A968 + slot * 8);
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(out, i) = at<uint32_t>(entity + 0x140, i);
+    t_ctx->ecx = at<uint32_t>(entity + 0x140, 0xC);
+    t_ctx->edx = out;
+}
+
+// an array (ecx) resized to `count` elements of `size` bytes through the allocator's +0xc (data, bytes, alignment
+// 4), tag and flag set for the call; 0 when it has no data. The array keeps its old pointer. (The two callers keep
+// the size and the allocator's table in edx and ebx the other way round.)
+uint32_t ArrayResize(uint32_t array, uint32_t count, uint32_t size) {
+    X86Context& ctx = *t_ctx;
+    if (at<uint32_t>(array, 0) == 0) return 0;
+    const uint32_t entry = ctx.esp;
+    const uint32_t allocator = title_global<uint32_t>(0x008BB760);
+    const uint32_t tag = title_global<uint32_t>(0x008BB764), flag = title_global<uint32_t>(0x00909948);
+    kernel::W32(entry - 4, ctx.ebx);
+    kernel::W32(entry - 8, ctx.esi);
+    kernel::W32(entry - 12, ctx.edi);
+    StackDepth pushes(12);
+    title_global<uint32_t>(0x008BB764) = 0xFFFFFFFF;
+    title_global<uint32_t>(0x00909948) = 1;
+    const uint32_t r = CallRegs(at<uint32_t>(at<uint32_t>(allocator, 0), 0xC),
+                                {{&X86Context::eax, allocator}, {&X86Context::ecx, allocator},
+                                 {&X86Context::edx, size == 4 ? at<uint32_t>(allocator, 0) : count * size},
+                                 {&X86Context::ebx, size == 4 ? count * size : at<uint32_t>(allocator, 0)},
+                                 {&X86Context::esi, tag}, {&X86Context::edi, flag}},
+                                {at<uint32_t>(array, 0), count * size, 4});
+    title_global<uint32_t>(0x00909948) = flag;
+    title_global<uint32_t>(0x008BB764) = tag;
+    return r;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -773,4 +980,66 @@ DECOMP_FUNC(0023B970) {
     ctx.eax = decomp::FX_AllocEffect();
     ctx.ecx = 0;
     decomp::ReturnCdecl(ctx);
+}
+
+// the list in esi, the serial in edi; the answer in al
+DECOMP_FUNC(00299150) {
+    ctx.eax = decomp::FX_IsEffectActive(ctx.esi, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the direction in eax, the effect and where on the stack
+DECOMP_FUNC(0023E620) {
+    ctx.eax = decomp::FX_PlayEffectAlongDir(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the system in esi, the time on the stack (ret 4)
+DECOMP_FUNC(000240B0) {
+    decomp::FxSystem_Prewarm(ctx.esi, decomp::ArgF(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the base and the octaves on the stack; the result in xmm0
+DECOMP_FUNC(002969A0) {
+    const float r = decomp::FX_RandomInOctaves(decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), ctx.esp + 8);
+    ctx.eax = decomp::title_global<uint32_t>(0x008D5A70) >> 17;
+    ctx.xmm[0].f[0] = r;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the box in ecx, out on the stack (ret 4)
+DECOMP_FUNC(00095E20) {
+    decomp::FxBox_Sphere(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the list in ecx, the particle and the position on the stack (ret 8)
+DECOMP_FUNC(0009C9E0) {
+    ctx.eax = decomp::apsElementList_SpawnDeathEffect(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the components in ebx; the answer in al
+DECOMP_FUNC(00293410) {
+    ctx.eax = decomp::FX_EffectComponentsFinished(ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the component in ecx, out in eax
+DECOMP_FUNC(0029AF30) {
+    decomp::FxComponent_GetEntityOrigin(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the array in ecx, the count and an unused argument on the stack (ret 8)
+DECOMP_FUNC(00095880) {
+    ctx.eax = decomp::ArrayResize(ctx.ecx, decomp::Arg(ctx, 0), 4);
+    ctx.esp += 4 + 8;
+}
+
+DECOMP_FUNC(00095930) {
+    ctx.eax = decomp::ArrayResize(ctx.ecx, decomp::Arg(ctx, 0), 12);
+    ctx.esp += 4 + 8;
 }
