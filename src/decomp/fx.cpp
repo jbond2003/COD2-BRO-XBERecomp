@@ -3772,6 +3772,18 @@ void FxOp31_Init(uint32_t op, uint32_t src) {
     ctx.eax = op;
 }
 
+// a quad op (ecx) set up by its base (0x9ef00 or the grid's 0x9ed10) from a source, then given its table and its
+// kind (+4): `kind`, or `kind_alt` when the source's +0x24 is set; eax the op, ecx the source's +0x24
+void FxOp_InitKind(uint32_t op, uint32_t src, uint32_t base, uint32_t table, uint32_t kind, uint32_t kind_alt) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(8);  // esi, edi
+    CallRegs(base, {{&X86Context::ecx, op}, {&X86Context::esi, op}, {&X86Context::edi, src}}, {src});
+    at<uint32_t>(op, 0) = table;
+    ctx.ecx = at<uint32_t>(src, 0x24);
+    at<uint32_t>(op, 4) = ctx.ecx != 0 ? kind_alt : kind;
+    ctx.eax = op;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -4900,5 +4912,41 @@ DECOMP_FUNC(000A4D10) {
 // the op in ecx, the source on the stack (ret 4)
 DECOMP_FUNC(0009CCD0) {
     decomp::FxOp31_Init(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the FxOpdd op in ecx, the source on the stack (ret 4)
+DECOMP_FUNC(0009E530) {
+    decomp::FxOp_InitKind(ctx.ecx, decomp::Arg(ctx, 0), 0x0009EF00, 0x007C7320, 0xDD, 0x8DD);
+    ctx.esp += 4 + 4;
+}
+
+// the FxOp1dd op in ecx, the source on the stack (ret 4)
+DECOMP_FUNC(0009E6C0) {
+    decomp::FxOp_InitKind(ctx.ecx, decomp::Arg(ctx, 0), 0x0009ED10, 0x007C75A0, 0x1DD, 0x9DD);
+    ctx.esp += 4 + 4;
+}
+
+// the FxOp9d5 op in ecx, the source on the stack (ret 4)
+DECOMP_FUNC(0009E800) {
+    decomp::FxOp_InitKind(ctx.ecx, decomp::Arg(ctx, 0), 0x0009ED10, 0x007C7820, 0x1D5, 0x9D5);
+    ctx.esp += 4 + 4;
+}
+
+// the FxOpd5 op in ecx, the source on the stack (ret 4)
+DECOMP_FUNC(0009E940) {
+    decomp::FxOp_InitKind(ctx.ecx, decomp::Arg(ctx, 0), 0x0009EF00, 0x007C7AA0, 0xD5, 0x8D5);
+    ctx.esp += 4 + 4;
+}
+
+// the FxOp15b op in ecx, the source on the stack (ret 4)
+DECOMP_FUNC(0009EA80) {
+    decomp::FxOp_InitKind(ctx.ecx, decomp::Arg(ctx, 0), 0x0009ED10, 0x007C7D20, 0x15B, 0x95B);
+    ctx.esp += 4 + 4;
+}
+
+// the FxOp5b op in ecx, the source on the stack (ret 4)
+DECOMP_FUNC(0009EBC0) {
+    decomp::FxOp_InitKind(ctx.ecx, decomp::Arg(ctx, 0), 0x0009EF00, 0x007C7FA0, 0x5B, 0x85B);
     ctx.esp += 4 + 4;
 }

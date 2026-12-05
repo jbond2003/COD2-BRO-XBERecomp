@@ -24,3 +24,9 @@
 | Op 5b shaders made (FxOp5b_InitShaders) | 0x9EB90 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
 | Op Grid shaders made (FxOpGrid_InitShaders) | 0x9ECE0 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
 | Op 53 shaders made (FxOp53_InitShaders) | 0x9EED0 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Op dd set up (FxOpdd_Init) | 0x9E530 | src/decomp/fx.cpp | not reached in play; made-up tests: source +0x24 clear and set |
+| Op 1dd set up (FxOp1dd_Init) | 0x9E6C0 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Op 9d5 set up (FxOp9d5_Init) | 0x9E800 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Op d5 set up (FxOpd5_Init) | 0x9E940 | src/decomp/fx.cpp | not reached in play; made-up tests: source +0x24 clear and set |
+| Op 15b set up (FxOp15b_Init) | 0x9EA80 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Op 5b set up (FxOp5b_Init) | 0x9EBC0 | src/decomp/fx.cpp | not reached in play; made-up tests: source +0x24 clear and set |
