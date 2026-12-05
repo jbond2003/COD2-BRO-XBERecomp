@@ -369,6 +369,62 @@ DECOMP_FUNC(00014470) {
     decomp::ReturnCdecl(ctx);
 }
 
+// a and b on the stack (eax, ecx hold them after, as in the game)
+DECOMP_FUNC(00013ED0) {
+    ctx.eax = decomp::Arg(ctx, 0);
+    ctx.ecx = decomp::Arg(ctx, 1);
+    PushX87(ctx, decomp::Scr_VectorDot(ctx.eax, ctx.ecx));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00013EA0) {
+    ctx.eax = decomp::Arg(ctx, 0);
+    PushX87(ctx, decomp::Scr_LengthSquared(ctx.eax));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00013E70) {
+    ctx.eax = decomp::Arg(ctx, 0);
+    PushX87(ctx, decomp::Scr_Length(ctx.eax));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00013EF0) {
+    ctx.ecx = decomp::Arg(ctx, 0);
+    ctx.eax = decomp::Arg(ctx, 1);
+    PushX87(ctx, decomp::Scr_Distance(ctx.ecx, ctx.eax, ctx.esp + 8));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00013F50) {
+    ctx.ecx = decomp::Arg(ctx, 0);
+    ctx.eax = decomp::Arg(ctx, 1);
+    PushX87(ctx, decomp::Scr_DistanceSquared(ctx.ecx, ctx.eax));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the answer in eax
+DECOMP_FUNC(00013FA0) {
+    const uint32_t a = decomp::Arg(ctx, 0);
+    ctx.ecx = decomp::Arg(ctx, 2);
+    ctx.eax = decomp::Scr_Closer(a, decomp::Arg(ctx, 1), ctx.ecx) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00014030) {
+    ctx.eax = decomp::Arg(ctx, 0);
+    const uint32_t v = decomp::Arg(ctx, 1);
+    ctx.ecx = decomp::at<uint32_t>(v, 8);
+    ctx.edx = ctx.eax;
+    decomp::Scr_VectorNormalize(ctx.eax, v, ctx.esp + 8);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(000140B0) {
+    decomp::Scr_VectorToAngles(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
 DECOMP_FUNC(00013A10) {
     const float v = decomp::Scr_Atan2(decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1));
     PushX87(ctx, v);
