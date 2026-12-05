@@ -2,3 +2,12 @@
 
 | Function | Address | File | Checked |
 |---|---|---|---|
+| BG_FindWeaponIndexForHash (the weapon index with a hash) | 0x002ACB00 | bg_misc.cpp | instruction by instruction; checked in play, 300 calls, all identical; 20,000 made-up cases, all identical |
+| PM_GetClipAmmo (the player's ammo in a weapon's clip) | 0x002BC610 | bg_misc.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |
+| PM_ClipIsEmpty (whether that clip is empty) | 0x002BC5E0 | bg_misc.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |
+| PM_WeaponUseAmmo (takes ammo from that clip) | 0x002BC630 | bg_misc.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |
+| PM_DropTimers (counts the move timer down) | 0x002AD5A0 | bg_misc.cpp | instruction by instruction; checked in play, 100 calls, all identical; 20,000 made-up cases, all identical |
+| BG_AddPredictableEventToPlayerstate (queues a player event) | 0x002AD700 | bg_misc.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |
+| PM_AddEvent (queues a player event without a parameter) | 0x002B63F0 | bg_misc.cpp | instruction by instruction; checked in play, 1 call, identical; 20,000 made-up cases, all identical |
+| PM_AddTouchEnt (adds an entity to the player's touch list) | 0x002BCDA0 | bg_misc.cpp | instruction by instruction; checked in play, 1 call, identical; 20,000 made-up cases, all identical |
+| PM_StartLegsAnim (sets the legs animation) | 0x002AC7E0 | bg_misc.cpp | instruction by instruction; not reached in play: 20,000 made-up cases (mode 5 included), all identical |
