@@ -11,3 +11,8 @@
 | Particle spawn on death action (apsActionSpawnOnDeath_Apply) | 0xA1850 | src/decomp/fx.cpp | not reached in play; made-up tests: not the last step, no effect, empty range, two particles with and without spawn data (system list full) |
 | Particle life action (apsActionLife_Apply) | 0xA0970 | src/decomp/fx.cpp | play check, 300 calls, bad 0 |
 | Particle random fade in and out action (apsActionRandomFadeInOut_Apply) | 0xA10A0 | src/decomp/fx.cpp | play check, 300 calls, bad 0; made-up tests: five particles across their life, empty range |
+| Shake or rumble falloff by distance (FxShakeRumble_GetFalloff) | 0x2A22D0 | src/decomp/fx.cpp | play check, 300 calls, bad 0; made-up tests: no entity slot, stale handle, no near distance, no proper range, inside, between and beyond |
+| Effect played with an axis (FX_PlayEffectWithAxis) | 0x23D5A0 | src/decomp/fx.cpp | play check, 1 call, bad 0 (one path) |
+| Effects on an entity killed (FX_KillEffectsOnEntity) | 0x23B5C0 | src/decomp/fx.cpp | play check, 1 call, bad 0; made-up tests: handles of the entity and others, free list with room and full |
+| Emitter drawn (FxEmitter_Draw) | 0x95E80 | src/decomp/fx.cpp | play check, 300 calls, bad 0; made-up tests: no definition, no particles, not shown, hidden |
+| Emitter particle update ended (FxEmitter_EndParticles) | 0x979D0 | src/decomp/fx.cpp | play check, 300 calls, bad 0; made-up tests: no block, nothing to kill, three killed with and without a matrix |

@@ -3337,6 +3337,243 @@ void apsActionRandomFadeInOut_Apply(uint32_t action, uint32_t begin, uint32_t en
     ctx.edx = end;
 }
 
+// a shake/rumble component's (esi) falloff for the player (0x95f534 → +4, its origin +0x140): 1 inside its near
+// distance (+0x44) and when it has no live entity (handle +0xc) or no proper range, falling to 0 at its far
+// distance (+0x48), and 0 beyond (both compared with the squared distance); the result in xmm0
+void FxShakeRumble_GetFalloff(uint32_t component) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, saved_ebp = ctx.ebp;
+    kernel::W32(entry - 4, saved_ebp);
+    const uint32_t A = (entry - 4) & ~15u;
+    X86Xmm& x0 = ctx.xmm[0];
+    const float one = g(0x0083EB20);
+    auto full = [&] {
+        x0.f[0] = one;
+        x0.u[1] = x0.u[2] = x0.u[3] = 0;
+    };
+    const uint32_t handle = at<uint32_t>(component, 0xC);
+    const uint32_t slot = handle & 0xFFF;
+    ctx.eax = slot;
+    ctx.ecx = handle;
+    if (int32_t(slot) >= 0x540) return full();
+    ctx.edx = title_global<uint32_t>(0x0097A96C + slot * 8);
+    ctx.ecx = handle >> 12;
+    if (handle >> 12 != ctx.edx) return full();
+    ctx.ecx = title_global<uint32_t>(0x0097A968 + slot * 8);
+    if (ctx.ecx == 0) return full();
+    const float near = at<float>(component, 0x44);
+    x0.u[0] = x0.u[1] = x0.u[2] = x0.u[3] = 0;
+    if (!(near > 0.0f)) return full();
+    if (!(at<float>(component, 0x48) > near)) return full();
+    ctx.ebp = entry - 4;
+    ctx.esp = A - 0x10;
+    const uint32_t pos = CallRegs(0x0029AF30, {{&X86Context::eax, A - 0x10}, {&X86Context::ecx, component},
+                                              {&X86Context::edx, ctx.edx}},
+                                  {});
+    ctx.esp = entry;
+    ctx.ebp = saved_ebp;
+    X86Xmm sq;
+    const uint32_t player = at<uint32_t>(title_global<uint32_t>(0x0095F534), 4);
+    for (uint32_t i = 0; i < 4; i++) {
+        float d = at<float>(player, 0x140 + i * 4);
+        d = d - at<float>(pos, i * 4);
+        d = d * d;
+        sq.f[i] = d;
+    }
+    float s = sq.f[0];
+    s = s + sq.f[1];
+    s = s + sq.f[2];
+    sq.f[0] = s;
+    for (uint32_t i = 0; i < 4; i++) at<float>(A - 0x10, i * 4) = sq.f[i];
+    ctx.eax = title_global<uint32_t>(0x0095F534);
+    ctx.ecx = player;
+    if (at<float>(component, 0x44) > s) return full();
+    const float far = at<float>(component, 0x48);
+    if (!(far > s)) return;  // xmm0 as the position call left it (0)
+    s = s - at<float>(component, 0x44);
+    float range = far;
+    range = range - at<float>(component, 0x44);
+    s = s / range;
+    float v = one;
+    v = v - s;
+    x0.f[0] = v;
+    x0.u[1] = x0.u[2] = x0.u[3] = 0;
+}
+
+// an effect played with an axis (eax, three rows) at an origin (ecx): the rows and the origin made a 4x4 matrix in
+// a 16-byte aligned local (each row's first value again in its fourth lane), then 0x23c040(effect, matrix, 0, 0,
+// -1, 0); eax what that leaves
+uint32_t FX_PlayEffectWithAxis(uint32_t effect, uint32_t axis, uint32_t origin) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, saved_ebp = ctx.ebp;
+    kernel::W32(entry - 4, saved_ebp);
+    const uint32_t A = (entry - 4) & ~15u;
+    const uint32_t matrix = A - 0x40;
+    auto row = [&](uint32_t from, uint32_t to) {
+        const uint32_t a = at<uint32_t>(from, 0), b = at<uint32_t>(from, 4), c = at<uint32_t>(from, 8);
+        kernel::W32(A - 0x44, a);
+        kernel::W32(A - 0x48, c);
+        kernel::W32(A - 0x4C, b);
+        kernel::W32(A - 0x50, a);
+        kernel::W32(to, a);
+        kernel::W32(to + 4, b);
+        kernel::W32(to + 8, c);
+        kernel::W32(to + 12, a);
+    };
+    row(axis, A - 0x40);
+    row(axis + 0xC, A - 0x30);
+    row(axis + 0x18, A - 0x20);
+    row(origin, A - 0x10);
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].u[i] = kernel::R32(A - 0x10 + i * 4);
+    ctx.xmm[1].u[0] = at<uint32_t>(origin, 8);
+    ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+    ctx.xmm[2].u[0] = at<uint32_t>(origin, 4);
+    ctx.xmm[2].u[1] = ctx.xmm[2].u[2] = ctx.xmm[2].u[3] = 0;
+    ctx.ebp = entry - 4;
+    ctx.esp = A - 0x50;
+    const uint32_t r = CallRegs(0x0023C040, {{&X86Context::eax, matrix}, {&X86Context::ecx, effect}},
+                                {effect, matrix, 0, 0, 0xFFFFFFFF, 0});
+    ctx.esp = entry;
+    ctx.ebp = saved_ebp;
+    return r;
+}
+
+// every effect on an entity let go: its effect handles (0x988ce8 whose +0x18 is the entity) released (0x29560),
+// put back on the free list and cleared, and its global systems (0x9099ac, count 0x909b8c, +0x64 the entity) freed
+// (0x95210) with the random numbers reset around it and replaced by the last; eax the system count
+uint32_t FX_KillEffectsOnEntity(uint32_t entity) {
+    StackDepth pushes(8);  // esi, edi
+    for (int32_t i = 0; i < int32_t(title_global<uint32_t>(0x00988CF0)); i++) {
+        const uint32_t handle = at<uint32_t>(title_global<uint32_t>(0x00988CE8), uint32_t(i) * 4);
+        if (handle == 0 || at<uint32_t>(handle, 0x18) != entity) continue;
+        CallRegs(0x00029560, {{&X86Context::ecx, handle}, {&X86Context::esi, handle}, {&X86Context::edi, uint32_t(i)}},
+                 {});
+        at<uint16_t>(handle, 0) = uint16_t(title_global<uint32_t>(0x00988810));
+        const int32_t n = int32_t(title_global<uint32_t>(0x00988810));
+        if (n < 0xF0) {
+            title_global<uint32_t>(0x00988814 + uint32_t(n) * 4) = at<uint32_t>(handle, 0);
+            title_global<uint32_t>(0x00988810) += 1;
+        }
+        at<uint32_t>(title_global<uint32_t>(0x00988CE8), uint32_t(i) * 4) = 0;
+    }
+    uint32_t count = title_global<uint32_t>(0x00909B8C);
+    for (int32_t i = 0; i < int32_t(count); i++) {
+        const uint32_t system = title_global<uint32_t>(0x009099AC + uint32_t(i) * 4);
+        if (at<uint32_t>(system, 0x64) != entity) continue;
+        title_global<uint32_t>(0x008BB764) = entity;
+        title_global<uint32_t>(0x00909948) = 1;
+        CallRegs(0x0009B9C0, {{&X86Context::ecx, entity}, {&X86Context::esi, uint32_t(i)}, {&X86Context::edi, system}}, {});
+        CallRegs(0x00095210, {{&X86Context::esi, uint32_t(i)}, {&X86Context::edi, system}}, {system, 1});
+        CallRegs(0x0009BEC0, {{&X86Context::esi, uint32_t(i)}, {&X86Context::edi, system}}, {});
+        const uint32_t n = title_global<uint32_t>(0x00909B8C) - 1;
+        title_global<uint32_t>(0x008BB764) = 0xFFFFFFFF;
+        title_global<uint32_t>(0x00909948) = 0;
+        title_global<uint32_t>(0x00909B8C) = n;
+        count = n;
+        if (uint32_t(i) != n) {
+            title_global<uint32_t>(0x009099AC + uint32_t(i) * 4) = title_global<uint32_t>(0x009099AC + n * 4);
+            count = title_global<uint32_t>(0x00909B8C);
+        }
+        i--;
+    }
+    return count;
+}
+
+// an emitter (ecx) drawn: 3 when it has no definition (+0), 2 when it has no particles (+0xc0) or is hidden (flag
+// 1 of +0xae clear or flag 4 set); else its bounding sphere (0x95e20 on its bounds +0x60, into a 16-byte aligned
+// local) and its definition's draw (its table's +4) with its block (+0xbc), count, render data (+0x84), the sphere,
+// its matrix (+0x10, when flag 2) and the view. The matrix and the view are pushed once for both calls: the
+// sphere call takes only its first argument off.
+uint32_t FxEmitter_Draw(uint32_t emitter, uint32_t view) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, saved_ebp = ctx.ebp;
+    kernel::W32(entry - 4, saved_ebp);
+    const uint32_t A = (entry - 4) & ~15u;
+    kernel::W32(A - 0x28, ctx.ebx);
+    kernel::W32(A - 0x2C, ctx.esi);
+    kernel::W32(A - 0x30, ctx.edi);
+    const uint32_t definition = at<uint32_t>(emitter, 0);
+    kernel::W32(A - 0x14, definition);
+    ctx.ecx = definition;
+    if (definition == 0) return 3;
+    const uint32_t count = at<uint32_t>(emitter, 0xC0);
+    kernel::W32(A - 0x18, count);
+    if (count == 0) return 2;
+    const uint16_t flags = at<uint16_t>(emitter, 0xAE);
+    if (!(flags & 1)) return 2;
+    ctx.edx = (ctx.edx & ~0xFFu) | ((flags & 0xFF) >> 2);
+    if ((flags >> 2) & 1) return 2;
+    const uint32_t matrix = (flags & 2) ? emitter + 0x10 : 0;
+    const uint32_t table = at<uint32_t>(definition, 0);
+    const uint32_t block = at<uint32_t>(emitter, 0xBC);
+    kernel::W32(A - 0x34, view);
+    kernel::W32(A - 0x38, matrix);
+    ctx.ebp = entry - 4;
+    ctx.esp = A - 0x38;
+    const uint32_t sphere = CallRegs(0x00095E20, {{&X86Context::eax, matrix}, {&X86Context::ecx, emitter + 0x60},
+                                                  {&X86Context::edx, A - 0x10}, {&X86Context::ebx, table},
+                                                  {&X86Context::esi, emitter}, {&X86Context::edi, block}},
+                                     {A - 0x10});
+    const uint32_t r = CallRegs(at<uint32_t>(table, 4), {{&X86Context::eax, count}, {&X86Context::ecx, definition},
+                                                         {&X86Context::ebx, table}, {&X86Context::esi, emitter + 0x84},
+                                                         {&X86Context::edi, block}},
+                                {block, count, emitter + 0x84, sphere});
+    ctx.esp = entry;
+    ctx.ebp = saved_ebp;
+    return r;
+}
+
+// an emitter's (ecx) particle update closed: its bounds (+0x60) taken from the running bounds (0x909ee0), moved
+// into place (0x97910) when it has a matrix (flag 2 of +0xae), and the particles queued to be killed (0x909ba0,
+// count 0x909ed4, the newest first) removed by moving the last live particle into each one's place, the counts
+// (+0xc0 and 0x909ec0) lowered; eax 0 when it has no block (+0xbc)
+uint32_t FxEmitter_EndParticles(uint32_t emitter) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    uint32_t eax = at<uint32_t>(emitter, 0xBC);
+    if (eax == 0) return 0;
+    {
+        StackDepth push_ebx(4);
+        for (uint32_t i = 0; i < 0x20; i += 4) at<uint32_t>(emitter, 0x60 + i) = title_global<uint32_t>(0x00909EE0 + i);
+        ctx.ecx = 0;
+        if (at<uint8_t>(emitter, 0xAE) & 2)
+            eax = CallRegs(0x00097910, {{&X86Context::eax, eax}, {&X86Context::ecx, emitter}, {&X86Context::ebx, emitter}},
+                           {});
+    }
+    // the compaction (0x97100, which has no function of its own)
+    ctx.ecx = emitter;
+    kernel::W32(entry - 4, emitter);
+    const uint32_t n = title_global<uint32_t>(0x00909ED4);
+    ctx.edx = n;
+    if (n == 0) return eax;
+    kernel::W32(entry - 8, ctx.ebx);
+    kernel::W32(entry - 12, ctx.ebp);
+    kernel::W32(entry - 16, ctx.esi);
+    kernel::W32(entry - 20, ctx.edi);
+    title_global<uint32_t>(0x00909ED4) = 0;
+    const uint32_t count = at<uint32_t>(emitter, 0xC0);
+    const uint32_t stride = at<uint32_t>(emitter, 0x88);
+    at<uint32_t>(emitter, 0xC0) = count - n;
+    title_global<uint32_t>(0x00909EC0) -= n;
+    uint32_t last = Wrap((count - 1) * stride + at<uint32_t>(emitter, 0xBC));
+    uint32_t queue = 0x00909B9C + n * 4;
+    kernel::W32(entry - 4, n);
+    for (uint32_t k = n; k != 0;) {
+        const uint32_t dead = title_global<uint32_t>(queue);
+        queue -= 4;
+        if (last != dead) {
+            for (uint32_t i = 0; i < stride; i++) at<uint8_t>(dead, i) = at<uint8_t>(last, i);
+            ctx.edx = stride;
+        }
+        last -= stride;
+        k--;
+        kernel::W32(entry - 4, k);
+    }
+    title_global<uint32_t>(queue) = 0;
+    ctx.ecx = 0;
+    return last;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -4196,4 +4433,34 @@ DECOMP_FUNC(000A0970) {
 DECOMP_FUNC(000A10A0) {
     decomp::apsActionRandomFadeInOut_Apply(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     ctx.esp += 4 + 0x18;
+}
+
+// the component in esi; the falloff in xmm0
+DECOMP_FUNC(002A22D0) {
+    decomp::FxShakeRumble_GetFalloff(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the effect on the stack, the axis in eax, the origin in ecx
+DECOMP_FUNC(0023D5A0) {
+    ctx.eax = decomp::FX_PlayEffectWithAxis(decomp::Arg(ctx, 0), ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity on the stack
+DECOMP_FUNC(0023B5C0) {
+    ctx.eax = decomp::FX_KillEffectsOnEntity(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the emitter in ecx, the view on the stack (ret 4)
+DECOMP_FUNC(00095E80) {
+    ctx.eax = decomp::FxEmitter_Draw(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the emitter in ecx
+DECOMP_FUNC(000979D0) {
+    ctx.eax = decomp::FxEmitter_EndParticles(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
 }
