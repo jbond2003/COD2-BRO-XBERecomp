@@ -21,3 +21,5 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x00264060 | Player_GetUseList | 635 | gathering and sorting usable entities |
 | 0x002DE420 | Vehicle_Controller (G_DObjSetBoneRotation) | 1056 | very large bone and controller math |
 | 0x0014D0A0 | BroScr_PanzerIVSetDifficultyHealth | 1102 | very large script builtin |
+| 0xA2E40 | apsActionEmitter_Apply | 683 | the particle emitter action: long packed-SSE loops over particle pools, spawns through the effect allocator |
+| 0xA2300 | apsActionFrenetMove_Apply | 341 | Frenet-frame particle motion: long packed-SSE vector code with many live xmm registers |
