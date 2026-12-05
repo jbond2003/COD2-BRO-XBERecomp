@@ -721,7 +721,7 @@ uint32_t CG_AllocLocalEntity() {
 
 // Q3's CG_BuildSolidList: the snapshot's entities (0x97d370, count 0x97d36c) that collide - a model (+0xac) other
 // than 0, not type 2, not the 0xffffff model with flag 2 - at most 0x400 of them into cg_solidEntities (0x974810,
-// count 0x94af98), as their cents (+0x224)
+// count 0x94af98), as their handles (+0x224)
 void CG_BuildSolidList() {
     const uint32_t end = 0x0097D370 + title_global<uint32_t>(0x0097D36C) * 4;
     int32_t n = 0;
@@ -793,6 +793,8 @@ uint32_t FxTransform_Init(uint32_t out, uint32_t quat, uint32_t origin, uint32_t
     return out;
 }
 
+namespace {
+
 // the game's stack depth for the life of the scope (its pushes, or a call's return address), so that the calls made
 // meanwhile run as deep as the game's own (some keep pointers into their stack)
 struct StackDepth {
@@ -822,6 +824,62 @@ void SetFrameInterpolation(uint32_t snap, uint32_t next) {
     title_global<float>(kFrameInterpolation) = f;
     if (0.0f > f) title_global<float>(kFrameInterpolation) = 0.0f;
 }
+
+// the frame of a game function that aligns its stack (push ebp; mov ebp, esp; and esp, ~15; sub esp, locals; then
+// pushes): the pushed registers written where the game has them, esp at the frame's bottom for the calls made from
+// it (and ebp at the pushed ebp), all as it was again at the end. at(off) is the game's esp + off.
+struct AlignedFrame {
+    uint32_t entry, ebp, x;
+    AlignedFrame(uint32_t locals, std::initializer_list<uint32_t> pushes) : entry(t_ctx->esp), ebp(t_ctx->ebp) {
+        kernel::W32(entry - 4, ebp);
+        t_ctx->ebp = entry - 4;
+        x = ((entry - 4) & ~15u) - locals;
+        for (uint32_t v : pushes) {
+            x -= 4;
+            kernel::W32(x, v);
+        }
+        t_ctx->esp = x;
+    }
+    ~AlignedFrame() {
+        t_ctx->esp = entry;
+        t_ctx->ebp = ebp;
+    }
+    uint32_t at(uint32_t off) const { return x + off; }
+};
+
+// CallRegs with the game's own return address on the stack instead of the host's marker: the box traces copy 16-byte
+// blocks of their stack, the return address among them, into the caller's vectors' fourth lanes
+uint32_t CallRegsFrom(uint32_t ret, uint32_t fn, std::initializer_list<RegArg> regs,
+                      std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[8] = {c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, ret);
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    const uint32_t result = c.eax;
+    c.eax = saved[0], c.ecx = saved[1], c.edx = saved[2], c.ebx = saved[3];
+    c.esi = saved[4], c.edi = saved[5], c.ebp = saved[6], c.esp = saved[7];
+    return result;
+}
+
+// a solid entity's cent from its handle in cg_solidEntities, 0 when the handle is stale or out of range
+uint32_t SolidEntityCent(uint32_t i) {
+    const uint32_t handle = title_global<uint32_t>(0x00974810 + i * 4);
+    const int32_t index = int32_t(handle & 0xFFF);
+    if (index >= 0x540) return 0;
+    if ((handle >> 12) != title_global<uint32_t>(kEntities + 4 + uint32_t(index) * 8)) return 0;
+    return title_global<uint32_t>(kEntities + uint32_t(index) * 8);
+}
+
+}  // namespace
 
 // Q3's CG_SetNextSnap: the snapshot after the current one (cg.nextSnap 0x971aac), a new entity frame, the
 // interpolation fraction and its server commands; the player state copied into the current snapshot when the player's
@@ -891,7 +949,8 @@ void CG_TransitionSnapshot() {
                  {at<uint32_t>(ps, 0x34)});
     }
     CallRegs(0x002793F0,  // CG_CheckAmmo
-             {{&X86Context::ebx, old_flags}, {&X86Context::ebp, flags}, {&X86Context::esi, ops}, {&X86Context::edi, ps}},
+             {{&X86Context::ebx, old_flags}, {&X86Context::ebp, flags}, {&X86Context::esi, ops},
+              {&X86Context::edi, ps}},
              {});
     StackDepth call(4);
     CG_CheckPlayerstateEvents(flags, old_flags, ops, ps);
@@ -985,6 +1044,145 @@ void CG_ProcessSnapshots() {
         }
         snap = title_global<uint32_t>(kSnap);
     }
+}
+
+// Q3's CG_PointContents: the world's contents at the point, with those of every solid brush-model entity (model
+// 0xffffff, its clip model +0xdc, placed at +0x60/+0x70) but the one numbered pass, masked
+uint32_t CG_PointContents(uint32_t point, int32_t pass, uint32_t mask) {
+    StackDepth frame_depth(12);  // ebp, esi, edi
+    uint32_t contents = CallRegs(0x002CC480, {{&X86Context::eax, point}, {&X86Context::ecx, 0}}, {});
+    StackDepth push_ebx(4);
+    for (int32_t i = 0; i < title_global<int32_t>(0x0094AF98); i++) {
+        const uint32_t cent = SolidEntityCent(uint32_t(i));
+        if (cent == 0 || at<int32_t>(cent, 0x224) == pass || at<uint32_t>(cent, 0xAC) != 0x00FFFFFF) continue;
+        const uint32_t model = at<uint32_t>(cent, 0xDC);
+        if (model == 0) continue;
+        contents |= CallRegs(0x002DB500,  // CM_TransformedPointContents(point; eax origin, edx angles, ebx model)
+                             {{&X86Context::eax, cent + 0x60}, {&X86Context::edx, cent + 0x70},
+                              {&X86Context::ebx, model}, {&X86Context::ecx, uint32_t(pass)},
+                              {&X86Context::esi, uint32_t(i)}, {&X86Context::edi, contents}, {&X86Context::ebp, point}},
+                             {point});
+    }
+    return contents & mask;
+}
+
+// Q3's CG_ClipMoveToEntities: the trace tr clipped against every solid entity but skip: brush models (0xffffff) by
+// their clip model at their lerped origin and angles, the others as boxes made from their packed size (+0xac:
+// half-width, depth + 1, height + 32) that collide with the mask by type (1 0x2000000, 11 0x4000, 13 0x4000000, others
+// 1; flag 0x10 a capsule); a nearer or all-solid hit takes the entity's trace (with its number at +0x30), a start
+// inside one marks +0x3d; it stops once tr is all solid. The local trace and boxes live in the game's own frame, since
+// the box trace leaves some of the local trace as it was.
+void CG_ClipMoveToEntities(uint32_t start, uint32_t mins, uint32_t maxs, uint32_t end, int32_t skip, uint32_t mask,
+                           uint32_t capsule, uint32_t tr) {
+    const X86Context& c = *t_ctx;
+    const AlignedFrame f(0x94, {c.ebx, c.esi, c.edi});
+    const uint32_t local = f.at(0x60), origin = f.at(0x20), angles = f.at(0x30), box_mins = f.at(0x40),
+                   box_maxs = f.at(0x50);
+    kernel::W32(f.at(0x90), 0);
+    kernel::W32(f.at(0x94), 0);
+    kernel::W32(f.at(0x18), 0);
+    if (title_global<int32_t>(0x0094AF98) <= 0) return;
+    int32_t i = 0;
+    for (;;) {
+        const uint32_t cent = SolidEntityCent(uint32_t(i));
+        uint32_t model = 0;
+        bool clip = cent != 0 && at<int32_t>(cent, 0x224) != skip;
+        if (clip && at<uint32_t>(cent, 0xAC) == 0x00FFFFFF) {
+            model = at<uint32_t>(cent, 0xDC);
+            const uint32_t time = title_global<uint32_t>(0x00972544);  // cg.physicsTime
+            CallRegsFrom(0x002869EC, kEvaluateTrajectory,
+                         {{&X86Context::eax, time}, {&X86Context::edi, cent + 0x38}, {&X86Context::ecx, angles},
+                          {&X86Context::esi, model}, {&X86Context::ebx, cent}, {&X86Context::edx, uint32_t(i)}},
+                         {});
+            CallRegsFrom(0x002869FD, kEvaluateTrajectory,
+                         {{&X86Context::eax, title_global<uint32_t>(0x00972544)}, {&X86Context::edi, cent + 0x14},
+                          {&X86Context::ecx, origin}, {&X86Context::esi, model}, {&X86Context::ebx, cent},
+                          {&X86Context::edx, uint32_t(i)}},
+                         {});
+        } else if (clip) {
+            const uint32_t packed = at<uint32_t>(cent, 0xAC);
+            const float half = float(int32_t(packed & 0xFF));
+            const float neg_half = 0.0f - half;
+            kernel::W32(f.at(0x1C), packed);
+            at<float>(box_mins, 4) = neg_half;
+            at<float>(box_mins, 0) = neg_half;
+            at<float>(box_maxs, 4) = half;
+            at<float>(box_maxs, 0) = half;
+            const float depth = float(int32_t(((packed >> 8) & 0xFF) - 1));
+            at<float>(box_mins, 8) = 0.0f - depth;
+            at<float>(box_maxs, 8) = float(int32_t(((packed >> 16) & 0xFF) - 0x20));
+            const uint32_t type = at<uint8_t>(cent, 0);
+            const uint32_t contents = type == 1 ? 0x2000000 : type == 11 ? 0x4000 : type == 13 ? 0x4000000 : 1;
+            if (mask & contents) {
+                const uint32_t round = (at<uint8_t>(cent, 0x10) & 0x10) ? 1 : 0;
+                // CM_TempBoxModel(eax maxs, edx capsule; mins, contents)
+                model = CallRegsFrom(0x00286ABE, 0x002CCC50,
+                                     {{&X86Context::eax, box_maxs}, {&X86Context::edx, round},
+                                      {&X86Context::ebx, cent}, {&X86Context::edi, mask}},
+                                     {box_mins, contents});
+                for (uint32_t k = 0; k < 3; k++) at<uint32_t>(origin, k * 4) = at<uint32_t>(cent, 0x60 + k * 4);
+                for (uint32_t k = 0; k < 3; k++) at<float>(angles, k * 4) = 0.0f;
+            } else {
+                clip = false;
+            }
+        }
+        if (clip) {
+            at<float>(local, 0x20) = g(0x0083EB20);  // 1
+            // CM_TransformedBoxTrace(eax origin, ecx maxs; trace, start, end, mins, model, mask, angles, capsule)
+            CallRegsFrom(0x00286B50, 0x002E70C0,
+                         {{&X86Context::eax, origin}, {&X86Context::ecx, maxs}, {&X86Context::ebx, cent},
+                          {&X86Context::esi, model}, {&X86Context::edi, mask}},
+                         {local, start, end, mins, model, mask, angles, capsule ? 1u : 0u});
+            if (at<uint8_t>(local, 0x3C) != 0 || at<float>(tr, 0x20) > at<float>(local, 0x20)) {
+                at<uint32_t>(local, 0x30) = at<uint32_t>(cent, 0x224);
+                for (uint32_t k = 0; k < 16; k++) at<uint32_t>(tr, k * 4) = at<uint32_t>(local, k * 4);
+            } else if (at<uint8_t>(local, 0x3D) != 0) {
+                at<uint8_t>(tr, 0x3D) = 1;
+            }
+            if (at<uint8_t>(tr, 0x3C) != 0) return;
+            i = kernel::R32(f.at(0x18));
+        }
+        i = i + 1;
+        kernel::W32(f.at(0x18), uint32_t(i));
+        if (i >= title_global<int32_t>(0x0094AF98)) return;
+    }
+}
+
+// the world trace from start to end with the box, its entity the player's when it hits (fraction not 1), then the
+// solid entities clipped in (capsule as given) into result; ebx and edi are what the game holds in them, ret and
+// ret2 the game's return addresses of its two calls
+void TraceFrom(uint32_t result, uint32_t start, uint32_t mins, uint32_t maxs, uint32_t end, uint32_t skip,
+               uint32_t mask, uint32_t capsule, uint32_t ebx, uint32_t edi, uint32_t ret,
+               uint32_t ret2) {
+    const X86Context& c = *t_ctx;
+    const AlignedFrame f(0x44, {c.ebx, c.esi, c.edi});
+    const uint32_t trace = f.at(0x10);
+    at<uint32_t>(trace, 0x30) = 0;
+    at<uint32_t>(trace, 0x34) = 0;
+    CallRegsFrom(ret, 0x002E5030,  // CM_BoxTrace(ecx maxs; trace, start, end, mins, model 0, mask, capsule 0)
+                 {{&X86Context::eax, 0}, {&X86Context::ecx, maxs}, {&X86Context::ebx, ebx}, {&X86Context::esi, mask},
+                  {&X86Context::edi, edi}},
+                 {trace, start, end, mins, 0, mask, 0});
+    uint32_t entity = 0;
+    if (!(double(at<float>(trace, 0x20)) == title_global<double>(0x0083EB10)))  // 1.0, a double
+        entity = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F534), 8), 0x224);
+    at<uint32_t>(trace, 0x30) = entity;
+    CallRegsFrom(ret2, 0x00286950,  // CG_ClipMoveToEntities
+                 {{&X86Context::ebx, ebx}, {&X86Context::esi, mask}, {&X86Context::edi, edi}},
+                 {start, mins, maxs, end, skip, mask, capsule, trace});
+    for (uint32_t k = 0; k < 16; k++) at<uint32_t>(result, k * 4) = at<uint32_t>(trace, k * 4);
+}
+
+// Q3's CG_Trace: the world and the solid entities, entity boxes as capsules
+void CG_Trace(uint32_t result, uint32_t start, uint32_t mins, uint32_t maxs, uint32_t end, uint32_t skip,
+              uint32_t mask) {
+    TraceFrom(result, start, mins, maxs, end, skip, mask, 1, end, mins, 0x00286C97, 0x00286CE0);
+}
+
+// CG_Trace with the entity boxes square (the mask and end come in registers)
+void CG_TracePoint(uint32_t mask, uint32_t end, uint32_t result, uint32_t start, uint32_t mins, uint32_t maxs,
+                   uint32_t skip) {
+    TraceFrom(result, start, mins, maxs, end, skip, mask, 0, maxs, end, 0x00286D37, 0x00286D7F);
 }
 
 }  // namespace decomp
@@ -1184,5 +1382,33 @@ DECOMP_FUNC(0027C4F0) {
 
 DECOMP_FUNC(0028B220) {
     decomp::CG_ProcessSnapshots();
+    decomp::ReturnCdecl(ctx);
+}
+
+// point, pass entity and mask on the stack; the contents in eax
+DECOMP_FUNC(00281FA0) {
+    ctx.eax = decomp::CG_PointContents(decomp::Arg(ctx, 0), int32_t(decomp::Arg(ctx, 1)), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// start, mins, maxs, end, skip, mask, capsule and the trace on the stack
+DECOMP_FUNC(00286950) {
+    decomp::CG_ClipMoveToEntities(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3),
+                                  int32_t(decomp::Arg(ctx, 4)), decomp::Arg(ctx, 5), decomp::Arg(ctx, 6),
+                                  decomp::Arg(ctx, 7));
+    decomp::ReturnCdecl(ctx);
+}
+
+// result, start, mins, maxs, end, skip and mask on the stack
+DECOMP_FUNC(00286C60) {
+    decomp::CG_Trace(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3),
+                     decomp::Arg(ctx, 4), decomp::Arg(ctx, 5), decomp::Arg(ctx, 6));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the mask in eax, the end in ecx; result, start, mins, maxs and skip on the stack
+DECOMP_FUNC(00286D00) {
+    decomp::CG_TracePoint(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                          decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
     decomp::ReturnCdecl(ctx);
 }
