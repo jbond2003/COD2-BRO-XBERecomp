@@ -16,3 +16,8 @@
 | Scr_QueueNotifyCallback29 (the same, kind 0x8317EC) | 0x2FBC40 | g_scr_runtime.cpp | made-up inputs in a fork, all memory compared (60 cases, bad 0) |
 | Scr_GetCurrentThreadHandle (the running thread's handle, given on first use) | 0x2FDBF0 | g_scr_runtime.cpp | play, bad 0 |
 | Scr_TeamFromString (a team name's mask) | 0x2F5250 | g_scr_runtime.cpp | play, bad 0 (1 call); real strings in a fork (80 cases, bad 0) |
+| Scr_Notify (queues an entity's notify and runs its handlers) | 0x2B75C0 | g_scr_runtime.cpp | play, bad 0 (300 calls); real entities in a fork (80 cases, bad 0) |
+| G_NotifyWithEntity (the same with an entity argument) | 0x265A0 | g_scr_runtime.cpp | play, bad 0; real entities in a fork, xmm0 compared (80 cases, bad 0) |
+| G_NotifyWithOwnHandle (notifies another entity with this one's number) | 0x24F570 | g_scr_runtime.cpp | real entities in a fork, all memory compared (80 cases, bad 0) |
+| G_SetSoundDoneNotify (sends the pending sound-done notify, sets the new one) | 0x2BE3E0 | g_scr_runtime.cpp | play, bad 0; real entities in a fork (80 cases, bad 0) |
+| Scr_QueueNotify (a notify by entity handle) | 0x2FBE00 | g_scr_runtime.cpp | play, bad 0; real and made-up handles in a fork (80 cases, bad 0) |

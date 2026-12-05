@@ -378,3 +378,33 @@ DECOMP_FUNC(002F5250) {
     ctx.eax = decomp::Scr_TeamFromString(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
+
+// the entity in esi, the notify on the stack (the function pops it)
+DECOMP_FUNC(002B75C0) {
+    decomp::Scr_Notify(ctx.esi, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the entity in edi, the notify and a pointer to the other entity's number on the stack (the function pops them)
+DECOMP_FUNC(000265A0) {
+    decomp::G_NotifyWithEntity(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 12;
+}
+
+// the entity in eax, the notified entity in edi, the notify on the stack
+DECOMP_FUNC(0024F570) {
+    decomp::G_NotifyWithOwnHandle(ctx.eax, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax, the new notify in ebx
+DECOMP_FUNC(002BE3E0) {
+    decomp::G_SetSoundDoneNotify(ctx.eax, ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the handle and the notify on the stack
+DECOMP_FUNC(002FBE00) {
+    decomp::Scr_QueueNotify(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
