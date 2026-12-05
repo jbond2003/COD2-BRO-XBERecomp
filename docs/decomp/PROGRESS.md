@@ -46,11 +46,11 @@
 | Scr_VectorDot (dot product of two vectors) | 0x00013ED0 | g_scr_math.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |
 | Scr_LengthSquared (a vector's length squared) | 0x00013EA0 | g_scr_math.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |
 | Scr_Length (a vector's length) | 0x00013E70 | g_scr_math.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |
-| Scr_Distance (distance between two points) | 0x00013EF0 | g_scr_math.cpp | instruction by instruction; checked in play, 100 calls, all identical; 20,000 made-up cases, all identical |
+| Scr_Distance (distance between two points) | 0x00013EF0 | g_scr_math.cpp | instruction by instruction; checked in play, 100 calls, all identical; 20,000 made-up cases, all identical; later: returns eax as the game does, play check (10, eax 0) |
 | Scr_DistanceSquared (distance squared between two points) | 0x00013F50 | g_scr_math.cpp | instruction by instruction; checked in play, 10 calls, all identical; 20,000 made-up cases, all identical |
 | Scr_Closer (whether one point is farther than another from a third) | 0x00013FA0 | g_scr_math.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |
 | Scr_VectorNormalize (a vector scaled to length 1) | 0x00014030 | g_scr_math.cpp | instruction by instruction; not reached in play: 22,000 made-up cases (2,000 in place), all identical |
-| Scr_VectorToAngles (a direction's angles) | 0x000140B0 | g_scr_math.cpp | instruction by instruction; checked in play, 100 calls, all identical; 20,000 made-up cases, all identical |
+| Scr_VectorToAngles (a direction's angles) | 0x000140B0 | g_scr_math.cpp | instruction by instruction; checked in play, 100 calls, all identical; 20,000 made-up cases, all identical; later: returns eax as the game does, play check (10, eax 0) |
 | Scr_AnglesToUp (the up vector of angles) | 0x000140D0 | g_scr_math.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |
 | Scr_AnglesToForward (the forward vector of angles) | 0x000141E0 | g_scr_math.cpp | instruction by instruction; checked in play, 10 calls, all identical; 20,000 made-up cases, all identical |
 | Scr_AnglesToRight (the right vector of angles) | 0x00014150 | g_scr_math.cpp | instruction by instruction; checked in play, 1 call, identical; 20,000 made-up cases, all identical |
@@ -112,8 +112,8 @@
 | BG_ChooseWeaponSlot (the slot a picked up weapon goes to) | 0x002B52B0 | bg_misc.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |
 | BG_EvaluateTrajectoryDelta (a trajectory's velocity at a time) | 0x002B6710 | bg_misc.cpp | instruction by instruction; checked in play, 1 call, identical; 20,000 made-up cases (every type), all identical |
 | BG_GetWeaponSpread (a weapon's spread for the stance, blended while it changes) | 0x002B4D80 | bg_misc.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |
-| G_Trace (a box trace through SV_Trace) | 0x002601E0 | g_utils.cpp | instruction by instruction; not reached in play: 3,000 made-up traces through the loaded level, all identical |
-| G_TraceCapsule (the same with a capsule) | 0x002601A0 | g_utils.cpp | instruction by instruction; checked in play, 10 calls, all identical; 3,000 made-up traces, all identical |
+| G_Trace (a box trace through SV_Trace) | 0x002601E0 | g_utils.cpp | instruction by instruction; not reached in play: 3,000 made-up traces through the loaded level, all identical; later: returns eax as the game does, play check (10, eax 0) |
+| G_TraceCapsule (the same with a capsule) | 0x002601A0 | g_utils.cpp | instruction by instruction; checked in play, 10 calls, all identical; 3,000 made-up traces, all identical; later: returns eax as the game does, play check (10, eax 0) |
 | G_FindEntsByField (the entities whose int field has a value) | 0x002F5CB0 | g_utils.cpp | instruction by instruction; checked in play, 10 calls, all identical; 5,000 made-up cases over the level's entities, all identical |
 | G_RegisterWeapon (marks a weapon and its alternates registered) | 0x0024ACC0 | g_utils.cpp | instruction by instruction; checked in play, 10 calls, all identical; 5,000 made-up cases, all identical |
 | SP_info_notnull (an entity that stays where it is) | 0x0024E620 | g_utils.cpp | instruction by instruction; not reached in play: 1,000 made-up cases, all identical |
@@ -130,7 +130,7 @@
 | hurt_use (trigger_hurt turned on or off) | 0x00248270 | g_utils.cpp | instruction by instruction; not reached in play: 5,000 made-up cases, all identical |
 | Use_trigger_use (trigger_use used) | 0x002488D0 | g_utils.cpp | instruction by instruction; not reached in play: 5,000 made-up cases, all identical |
 | G_FindAnimTreeByName (an anim tree by name, case ignored) | 0x002F5790 | g_utils.cpp | instruction by instruction; checked in play, 10 calls, all identical; 3,000 made-up cases over the level's 24 trees, all identical |
-| G_LocationalTrace (a box trace through SV_Trace with the location flag) | 0x2600C0 | g_utils.cpp | play, bad 0 (100 calls) |
+| G_LocationalTrace (a box trace through SV_Trace with the location flag) | 0x2600C0 | g_utils.cpp | play, bad 0 (100 calls); later: returns eax as the game does, play check (10, eax 0) |
 | G_TestEntityPosition (the entity blocking an entity at a point) | 0x262BE0 | g_utils.cpp | made-up inputs, real entities (150 cases, bad 0) |
 | G_MissileTrace (a missile's trace; start-solid handling) | 0x262CE0 | g_utils.cpp | made-up inputs, real world (147 cases, bad 0) |
 | Bullet_RandomSpread (a bullet's end point with random spread) | 0x253CB0 | g_utils.cpp | made-up inputs (150 cases, bad 0) |
@@ -171,11 +171,11 @@
 | Scr_QueueNotifyCallback29 (the same, kind 0x8317EC) | 0x2FBC40 | g_scr_runtime.cpp | made-up inputs in a fork, all memory compared (60 cases, bad 0) |
 | Scr_GetCurrentThreadHandle (the running thread's handle, given on first use) | 0x2FDBF0 | g_scr_runtime.cpp | play, bad 0 |
 | Scr_TeamFromString (a team name's mask) | 0x2F5250 | g_scr_runtime.cpp | play, bad 0 (1 call); real strings in a fork (80 cases, bad 0) |
-| Scr_Notify (queues an entity's notify and runs its handlers) | 0x2B75C0 | g_scr_runtime.cpp | play, bad 0 (300 calls); real entities in a fork (80 cases, bad 0) |
+| Scr_Notify (queues an entity's notify and runs its handlers) | 0x2B75C0 | g_scr_runtime.cpp | play, bad 0 (300 calls); real entities in a fork (80 cases, bad 0); later: returns eax as the game does, play check (50) |
 | G_NotifyWithEntity (the same with an entity argument) | 0x265A0 | g_scr_runtime.cpp | play, bad 0; real entities in a fork, xmm0 compared (80 cases, bad 0) |
 | G_NotifyWithOwnHandle (notifies another entity with this one's number) | 0x24F570 | g_scr_runtime.cpp | real entities in a fork, all memory compared (80 cases, bad 0) |
 | G_SetSoundDoneNotify (sends the pending sound-done notify, sets the new one) | 0x2BE3E0 | g_scr_runtime.cpp | play, bad 0; real entities in a fork (80 cases, bad 0) |
-| Scr_QueueNotify (a notify by entity handle) | 0x2FBE00 | g_scr_runtime.cpp | play, bad 0; real and made-up handles in a fork (80 cases, bad 0) |
+| Scr_QueueNotify (a notify by entity handle) | 0x2FBE00 | g_scr_runtime.cpp | play, bad 0; real and made-up handles in a fork (80 cases, bad 0); later: returns eax as the game does, play check (10, eax 0) |
 | Scr_GetEntObjectOrEmpty (an entity's script object or the empty table) | 0x11C170 | g_script.cpp | real entities in a fork (80 cases, bad 0) |
 | SP_corona (spawn: frees the entity) | 0x24FDD0 | g_script.cpp | real entities in a fork, all memory compared (30 cases, bad 0) |
 | SP_misc_model (spawn: frees the entity) | 0x24FDE0 | g_script.cpp | real entities in a fork (30 cases, bad 0) |
@@ -1287,7 +1287,7 @@
 | AnimData_EnsureLoaded | 0x2BFB90 | xanim.cpp | play check (200) |
 | AnimTree_EnsureAnimLoaded | 0x250E70 | xanim.cpp | fork test (396) |
 | AnimTree_BlendWeightsForModel | 0x2CF530 | xanim.cpp | play check (100) |
-| AnimTree_NotifyNotetrack | 0x2BFAA0 | xanim.cpp | play check (10) |
+| AnimTree_NotifyNotetrack | 0x2BFAA0 | xanim.cpp | play check (10); later: plain call to 0x2B75C0, play check (10) |
 | AnimTree_Free | 0x2AF200 | xanim.cpp | fork test (236) |
 | DObj_SetMinLod | 0x29490 | dobj.cpp | fork test (400) |
 | Bounds_AddPoints8 | 0x23C400 | dobj.cpp | play check (1), fork test (400) |
@@ -1328,8 +1328,6 @@
 | Sound arena empty stub | 0xC7010 | src/decomp/snd.cpp | made-up tests, bad 0 |
 | Sound system empty stub | 0xC72F0 | src/decomp/snd.cpp | play, bad 0 |
 | Sound printf stub | 0xCB0F0 | src/decomp/snd.cpp | made-up tests, bad 0 |
-| Scr_Notify (returns eax as the game does) | 0x2B75C0 | g_scr_runtime.cpp | play check (50) |
-| AnimTree_NotifyNotetrack (plain call to 0x2B75C0) | 0x2BFAA0 | xanim.cpp | play check (10) |
 | DObj_GetBoneParent | 0x23A2A0 | dobj.cpp | fork test (400) |
 | DObj_GetBoneBasePose | 0x237CD0 | dobj.cpp | fork test (400) |
 | AnimTree_SetSyncFlag_r | 0x2AED00 | xanim.cpp | fork test (214) |
@@ -1406,6 +1404,9 @@
 | SV_EndGameFrame (with a server static: VM_Call(gvm, 0x15), SV_SendClientMessages with the static in ebx, 0x0092f548 cleared; the saved ebx where the game keeps it) | 0x002E6D80 | sv.cpp | instruction by instruction, eax as the game leaves it; checked in play, 50 calls, all identical, eax too |
 | SV_SetSkillEasy, SV_SetSkillMedium, SV_SetSkillHard (g_player_maxhealth and g_gameskill set through Cvar_Set2 and va("%i"), and the 0x0082c89c cvar set to "2" while 0x0093f800 is on) | 0x002C5140, 0x002C51A0, 0x002C5200 | sv.cpp | one shared body, eax as the game leaves it; 0x002C51A0 checked in play (1 call), all three through the checker (every page compared) on 20 made-up calls each, all identical, eax too |
 | SV_ClipHandleForEntity (the entity's clip model, else the temporary box or capsule model of its bounds through 0x002ccc50) | 0x002CF830 | sv.cpp | instruction by instruction, eax and edx as the game passes them; checked in play, 50 calls, all identical, eax too |
+| XModel_TransformBones | 0x242540 | dobj.cpp | fork test (338 of 400; the original crashed on the rest) |
+| XAnim_BuildNotetracks | 0x2B7E40 | xanim.cpp | play check (50, real notetracks), fork test (100, no data) |
+| AnimTree_AdvanceTimeForModel | 0x2D7F20 | xanim.cpp | play check (100), fork test (338 of 400; the original crashed on the rest) |
 
 ## Log
 
@@ -1566,3 +1567,6 @@
   settings, entity clip handles (14 functions, `cm.cpp`, `sv.cpp`).
 - eax/xmm0 audit of agent 1's 49 functions with a differing register (bg_pmove, cm, cg_view, cg_hud, cgame): a flow
   check over the generated code found no caller that reads the register as a result; all are scratch.
+- Bone transforms, notetrack building, anim time advance (3 functions, `dobj.cpp`, `xanim.cpp`). eax audit of agent 3's
+  13 functions with a differing eax: 7 proven unused by a flow scan; 6 fixed to return the game's eax (three script
+  builtins called through the function table, and the trace wrappers G_TraceCapsule, G_LocationalTrace, G_Trace).
