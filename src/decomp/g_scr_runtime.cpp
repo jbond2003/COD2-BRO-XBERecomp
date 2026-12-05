@@ -242,8 +242,9 @@ void G_SetSoundDoneNotify(uint32_t ent, uint32_t notify) {
     at<uint32_t>(ent, 0x3C4) = notify;
 }
 
-// Scr_Notify by entity handle: the record keeps the handle; the handlers run when the handle names a live entity
-void Scr_QueueNotify(uint32_t handle, uint32_t notify) {
+// Scr_Notify by entity handle: the record keeps the handle; the handlers run when the handle names a live entity.
+// eax as the game leaves it: the slot, the entity or the handlers' result
+uint32_t Scr_QueueNotify(uint32_t handle, uint32_t notify) {
     const uint32_t record = Method(kHeapAlloc, title_global<uint32_t>(kNotifyPool), {0x14, 0});
     if (record != 0) {
         at<uint32_t>(record, 0) = 0;
@@ -259,10 +260,10 @@ void Scr_QueueNotify(uint32_t handle, uint32_t notify) {
     title_global<uint32_t>(kNotifyList + 4) = record;
     title_global<uint32_t>(kNotifyCount) += 1;
     const uint32_t slot = handle & 0xFFF;
-    if (int32_t(slot) >= 0x540 || (handle >> 12) != title_global<uint32_t>(kHandleSlots + 4 + slot * 8)) return;
+    if (int32_t(slot) >= 0x540 || (handle >> 12) != title_global<uint32_t>(kHandleSlots + 4 + slot * 8)) return slot;
     const uint32_t ent = title_global<uint32_t>(kHandleSlots + slot * 8);
-    if (ent == 0) return;
-    RunHandlers(ent, notify, 0);
+    if (ent == 0) return ent;
+    return RunHandlers(ent, notify, 0, ent);
 }
 
 // the running thread's handle (+0x14), given one from the handle pool (0x000147e0, eax the pool, ebx the slot it
@@ -427,7 +428,7 @@ DECOMP_FUNC(002BE3E0) {
 
 // the handle and the notify on the stack
 DECOMP_FUNC(002FBE00) {
-    decomp::Scr_QueueNotify(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.eax = decomp::Scr_QueueNotify(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
 
