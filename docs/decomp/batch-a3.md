@@ -20,3 +20,10 @@
 | NAL_Float4_SkipCachedFrame | 0x7F940 | nal_codec.cpp | fork test (100) |
 | NAL_Packed16_SkipCachedFrame | 0x81F50 | nal_codec.cpp | fork test (100) |
 | NAL_PosOri_SkipCachedFrame | 0x832F0 | nal_codec.cpp | play check (10) |
+| NAL_Float3_SkipBlock | 0x7D940 | nal_codec.cpp | fork test (100) |
+| NAL_Float4_SkipBlock | 0x7F760 | nal_codec.cpp | fork test (100) |
+| NAL_Quat_SkipBlock | 0x81B10 | nal_codec.cpp | fork test (100) |
+| NAL_PositionOrientation_SkipBlock | 0x82500 | nal_codec.cpp | fork test (100) |
+| trajectory PosOri SkipBlock | 0x82C30 | nal_codec.cpp | fork test (100) |
+| NAL_SkipActiveChannelBlocks (context in edi) | 0x23390 | nal_codec.cpp | fork test (200) |
+| NAL_SkipActiveChannelBlocks stdcall wrapper | 0x22BA0 | nal_codec.cpp | play check (50) |

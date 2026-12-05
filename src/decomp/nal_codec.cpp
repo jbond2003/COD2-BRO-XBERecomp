@@ -581,6 +581,17 @@ uint32_t ForActiveChannels(uint32_t context, A&& active) {
 
 }  // namespace
 
+// NAL_SkipActiveChannelBlocks: stream B aligned to 4, then each active channel's block (its first word the size)
+// skipped. The group
+uint32_t NAL_SkipActiveChannelBlocks(uint32_t context) {
+    const uint32_t b = at<uint32_t>(context, 0x0C);
+    AlignSlot(b, 4);
+    return ForActiveChannels(context, [&] {
+        const uint32_t p = at<uint32_t>(b, 0);
+        at<uint32_t>(b, 0) = at<uint32_t>(p, 0) + p;
+    });
+}
+
 // the SkipCachedFrame slots: the cursor aligned (align 1: not at all), then moved by `step` per active channel.
 // The group
 uint32_t NAL_SkipCachedFrame(uint32_t context, uint32_t cursor, uint32_t align, uint32_t step) {
@@ -588,7 +599,45 @@ uint32_t NAL_SkipCachedFrame(uint32_t context, uint32_t cursor, uint32_t align, 
     return ForActiveChannels(context, [&] { at<uint32_t>(cursor, 0) += step; });
 }
 
+// the SkipBlock slots: the cursor aligned to `cursor_align`; per active channel the stream aligned to
+// `stream_align` and moved over `frames` values of `size` bytes, then the cursor moved by `step`. The group
+uint32_t NAL_SkipBlock(uint32_t context, uint32_t cursor, uint32_t stream, uint32_t frames, uint32_t cursor_align,
+                       uint32_t stream_align, uint32_t size, uint32_t step) {
+    AlignSlot(cursor, cursor_align);
+    return ForActiveChannels(context, [&] {
+        at<uint32_t>(stream, 0) = Align(at<uint32_t>(stream, 0), stream_align) + frames * size;
+        at<uint32_t>(cursor, 0) += step;
+    });
+}
+
+// the trajectory position+orientation SkipBlock: as NAL_SkipBlock (16, 16, 0x20, 0x20) with stream B
+// aligned to 16 after the cursor and moved by 0x20 with it; the channel index kept in the context's argument slot
+uint32_t NAL_PosOriB_SkipBlock(uint32_t context, uint32_t context_slot, uint32_t cursor, uint32_t stream,
+                               uint32_t frames) {
+    const uint32_t b = at<uint32_t>(context, 0x0C);
+    AlignSlot(cursor, 0x10);
+    AlignSlot(b, 0x10);
+    at<uint32_t>(context_slot, 0) = 0;
+    return ForActiveChannels(context, [&] {
+        at<uint32_t>(stream, 0) = Align(at<uint32_t>(stream, 0), 0x10) + (frames << 5);
+        at<uint32_t>(cursor, 0) += 0x20;
+        at<uint32_t>(b, 0) += 0x20;
+    }, [&] { at<uint32_t>(context_slot, 0) += 1; });
+}
+
 }  // namespace decomp
+
+// NAL_SkipActiveChannelBlocks: the context in edi
+DECOMP_FUNC(00023390) {
+    ctx.eax = decomp::NAL_SkipActiveChannelBlocks(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// its stdcall wrapper (six arguments, the context first)
+DECOMP_FUNC(00022BA0) {
+    ctx.eax = decomp::NAL_SkipActiveChannelBlocks(decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 0x18;
+}
 
 // the stdcall slot wrappers (six arguments) around the cdecl bodies 0x83380 (NAL_EntropyTrajPosOri_ApplyWraps) and
 // 0x83ae0 (NAL_Packed16EntropyIKSpin_ApplyWraps)
@@ -659,3 +708,23 @@ NAL_SKIP_CACHED(0007F940, 4, 0x10)     // NAL_Float4_SkipCachedFrame
 NAL_SKIP_CACHED(00081F50, 0x10, 0x10)  // NAL_Packed16_SkipCachedFrame
 NAL_SKIP_CACHED(000832F0, 0x10, 0x20)  // NAL_PosOri_SkipCachedFrame
 #undef NAL_SKIP_CACHED
+
+// the SkipBlock slots (stdcall: context, &cursor, &stream, frames)
+#define NAL_SKIP_BLOCK(addr, cursor_align, stream_align, size, step)                                              \
+    DECOMP_FUNC(addr) {                                                                                           \
+        ctx.eax = decomp::NAL_SkipBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3), \
+                                        cursor_align, stream_align, size, step);                                  \
+        ctx.esp += 4 + 0x10;                                                                                      \
+    }
+NAL_SKIP_BLOCK(0007D940, 4, 4, 0x0C, 0x0C)        // NAL_Float3_SkipBlock
+NAL_SKIP_BLOCK(0007F760, 4, 4, 0x10, 0x10)        // NAL_Float4_SkipBlock
+NAL_SKIP_BLOCK(00081B10, 0x10, 4, 0x10, 0x10)     // NAL_Quat_SkipBlock
+NAL_SKIP_BLOCK(00082500, 0x10, 0x10, 0x20, 0x20)  // NAL_PositionOrientation_SkipBlock
+#undef NAL_SKIP_BLOCK
+
+// the trajectory position+orientation SkipBlock (stdcall: context, &cursor, &stream, frames)
+DECOMP_FUNC(00082C30) {
+    ctx.eax = decomp::NAL_PosOriB_SkipBlock(decomp::Arg(ctx, 0), ctx.esp + 4, decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                            decomp::Arg(ctx, 3));
+    ctx.esp += 4 + 0x10;
+}
