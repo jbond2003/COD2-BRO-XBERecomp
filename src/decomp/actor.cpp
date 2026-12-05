@@ -94,10 +94,11 @@ double CrtFmod(double x, double y, uint32_t* eax = nullptr) {
 }
 
 // a square root through the game's C library (__CIsqrt), as the game takes it
-double CrtSqrt(double x) {
+double CrtSqrt(double x, uint32_t* eax = nullptr) {
     X86Context& ctx = *t_ctx;
     x87_push(ctx, x);
-    Call(0x0033ACF4, {});
+    const uint32_t r = Call(0x0033ACF4, {});
+    if (eax) *eax = r;
     const double result = X87_ST(0);
     x87_pop(ctx);
     return result;
@@ -2384,11 +2385,12 @@ uint32_t Actor_FindNearbyActor(uint32_t actor) {
 // actor's 4 (0x001fa950) gets the time (+0x12a8), the sentient (+0x12ac) and the line's plane facing away from the
 // actor's entity (+0x12b0, d at +0x12b8). A teammate's (+0x12bc = 1) clears the actor's path when it has one and
 // tells the AI events (0x002b75c0); an enemy's goes to 0x000265a0 with its entity's +0x224 in the argument's slot.
-// eax and xmm0..xmm5 as the game leaves them
+// xmm0..xmm5 as the game leaves them; eax as the last call leaves it (not a result: a notify the entity has
+// callbacks for leaves a stack address there, which differs from the game's)
 uint32_t Actor_RegisterSuppression(uint32_t actor, uint32_t from, uint32_t to, uint32_t sentient) {
     X86Context& ctx = *t_ctx;
     const float count = float(at<int32_t>(actor, 0x1308));
-    SetXmmScalar(0, Bits(count));
+    ctx.xmm[0].u[0] = Bits(count);  // cvtsi2ss: the other lanes stay
     X86Xmm& x3 = ctx.xmm[3];
     x3.u[0] = 0, x3.u[1] = 0, x3.u[2] = 0, x3.u[3] = 0;
     if (count == 0.0f) return (from & 0xFFFF00FFu) | 0x4200u;
@@ -2788,9 +2790,10 @@ uint32_t LahfCompare(uint32_t eax, float a, float b) {
 }
 
 // the end of Path_RefreshForwardLookahead: the lookahead direction (+0x3a8) to unit length unless its length is
-// already 0x0083eafc; eax as the game's lahf leaves it
-uint32_t NormalizeLookahead(uint32_t path, XmmOut& x, uint32_t eax, bool last) {
-    const float len = float(CrtSqrt(double(x[2])));
+// already 0x0083eafc; eax as the square root and the game's lahf leave it
+uint32_t NormalizeLookahead(uint32_t path, XmmOut& x, bool last) {
+    uint32_t eax;
+    const float len = float(CrtSqrt(double(x[2]), &eax));
     const uint32_t r = LahfCompare(eax, len, g(0x0083EAFC));
     if (len == g(0x0083EAFC)) return r;
     x[0] = g(0x0083EB20) / len;
@@ -2917,7 +2920,7 @@ uint32_t Path_RefreshForwardLookahead(uint32_t path, uint32_t origin) {
                 x[1] = x[0];
                 x[1] = x[1] * x[0];
                 x[2] = x[2] + x[1];
-                return x.Done(NormalizeLookahead(path, x, c, true));
+                return x.Done(NormalizeLookahead(path, x, true));
             }
             const uint32_t prev = c - 0x1C;
             x[5] = at<float>(prev, 0) - x[2];
@@ -2954,7 +2957,7 @@ uint32_t Path_RefreshForwardLookahead(uint32_t path, uint32_t origin) {
     x[1] = x[1] * x[0];
     x[2] = x[2] + x[1];
     at<float>(path, 0x3AC) = x[0];
-    return x.Done(NormalizeLookahead(path, x, uint32_t(i), false));
+    return x.Done(NormalizeLookahead(path, x, false));
 }
 
 namespace {
@@ -3099,6 +3102,80 @@ uint32_t Actor_IsCoverValidAgainst(uint32_t node, uint32_t actor, uint32_t enemy
     }
     if (out != 0) at<uint32_t>(out, 0) = record;
     return x.Done(eax);
+}
+
+// asks the other live actors (+0x1360 >= 0, not the one at +0x1390) standing within sqrt(0x0083ee3c) of the
+// actor's goal point (+0x290) but not that close to the actor's own entity to move aside: each one's +0x1390 gets
+// this actor's entity unless it already has one. 1 in eax when none was asked; xmm0..xmm3 as the game leaves them
+uint32_t Actor_AskActorsToMoveAside(uint32_t actor) {
+    const float k = g(0x0083EE3C);
+    XmmOut x;
+    x[0] = k;
+    uint32_t eax = 1;
+    const float gx = at<float>(actor, 0x290), gy = at<float>(actor, 0x294);
+    for (uint32_t slot = kActors; slot < kActors + 0x80; slot += 4) {
+        const uint32_t other = title_global<uint32_t>(slot);
+        if (other == 0 || at<int32_t>(other, 0x1360) < 0 || other == actor) continue;
+        const uint32_t ent = at<uint32_t>(other, 0);
+        if (ent == at<uint32_t>(actor, 0x1390)) continue;
+        float dy = at<float>(ent, 0x144) - gy;
+        x[1] = at<float>(ent, 0x140) - gx;
+        x[3] = dy * dy;
+        x[2] = x[1] * x[1];
+        x[3] = x[3] + x[2];
+        if (x[3] >= k) continue;
+        const uint32_t self = at<uint32_t>(actor, 0);
+        dy = at<float>(ent, 0x144) - at<float>(self, 0x144);
+        x[1] = at<float>(ent, 0x140) - at<float>(self, 0x140);
+        x[3] = dy * dy;
+        x[2] = x[1] * x[1];
+        x[3] = x[3] + x[2];
+        if (k > x[3]) continue;
+        if (at<uint32_t>(other, 0x1390) == 0) at<uint32_t>(other, 0x1390) = self;
+        eax = 0;
+    }
+    return x.Done(eax);
+}
+
+// the cached candidates (eax: +0x430 mins, +0x440 maxs, the lists at +0x450 and +0x454) cover the box from the two
+// corners (the first two arguments, 16 bytes each, either order) grown by the radius (the third; its height by
+// the radius times 0x0083eba8) within the slack at 0x0082e3c0 on x, y and z: then 0x002c6630 filters them into the
+// box for the last three arguments, and al is 1. xmm0..xmm3 as the game leaves them
+uint32_t G_FilterCachedCandidates(uint32_t cache, uint32_t a, uint32_t b, float radius, uint32_t mask, uint32_t out,
+                                  uint32_t list) {
+    X86Context& ctx = *t_ctx;
+    if (cache == 0) return 0;
+    const uint32_t first = at<uint32_t>(cache, 0x450);
+    if (first == 0) return cache & ~0xFFu;
+    const uint32_t second = at<uint32_t>(cache, 0x454);
+    if (second == 0) return cache & ~0xFFu;
+    float lo[4], hi[4], wide[4], over[4];
+    uint32_t inside = 0;
+    const float h = radius * g(0x0083EBA8);
+    for (uint32_t i = 0; i < 4; i++) {
+        const float p = at<float>(a, i * 4), q = at<float>(b, i * 4);
+        const float grow = i == 2 ? h : radius;
+        hi[i] = p > q ? p : q;
+        lo[i] = p < q ? p : q;
+        lo[i] = lo[i] - (i == 2 ? 0.0f : radius);
+        hi[i] = hi[i] + grow;
+        wide[i] = hi[i] - at<float>(cache, 0x440 + i * 4);
+        over[i] = at<float>(cache, 0x430 + i * 4) - lo[i];
+        over[i] = over[i] > wide[i] ? over[i] : wide[i];
+        if (over[i] < at<float>(0x0082E3C0, i * 4)) inside |= 1u << i;
+    }
+    for (uint32_t i = 0; i < 4; i++) {
+        ctx.xmm[0].u[i] = at<uint32_t>(0x0082E3C0, i * 4);
+        ctx.xmm[1].u[i] = Bits(lo[i]);
+        ctx.xmm[2].u[i] = Bits(wide[i]);
+        ctx.xmm[3].u[i] = (inside >> i) & 1 ? 0xFFFFFFFFu : 0;
+    }
+    if ((inside & 7) != 7) return 0;
+    GuestArray<float, 4> box_lo({lo[0], lo[1], lo[2], lo[3]});
+    GuestArray<float, 4> box_hi({hi[0], hi[1], hi[2], hi[3]});
+    const uint32_t eax = CallRegs(0x002C6630, {{&X86Context::eax, list}, {&X86Context::ecx, second}},
+                                  {box_lo.addr(), box_hi.addr(), mask, first, out});
+    return (eax & ~0xFFu) | 1;
 }
 
 }  // namespace decomp
@@ -3850,14 +3927,57 @@ DECOMP_FUNC(00202F10) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the actor in ecx, the line's points in eax and ebx; the sentient's argument popped by the callee
+DECOMP_FUNC(00203610) {
+    ctx.eax = decomp::Actor_RegisterSuppression(ctx.ecx, ctx.eax, ctx.ebx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the path in eax; the node in eax
+DECOMP_FUNC(001FE3C0) {
+    ctx.eax = decomp::Path_GetNegotiationEndNode(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
 // the path in esi, the origin in ebx
 DECOMP_FUNC(001FEE70) {
     ctx.eax = decomp::Path_AccumulateTrim(ctx.esi, ctx.ebx);
     decomp::ReturnCdecl(ctx);
 }
 
+// the path in ecx, the position in eax, the point in esi, the distance squared in xmm4; the answer in eax
+DECOMP_FUNC(001FCBF0) {
+    ctx.eax = decomp::Path_IsPointNearPath(ctx.ecx, ctx.eax, ctx.esi, std::bit_cast<float>(ctx.xmm[4].u[0]));
+    decomp::ReturnCdecl(ctx);
+}
+
 // the path in eax (kept there), the origin in edi
 DECOMP_FUNC(001FC750) {
     ctx.eax = decomp::Path_StepBack(ctx.eax, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in esi, the origin in ecx
+DECOMP_FUNC(001FE820) {
+    ctx.eax = decomp::Path_RefreshForwardLookahead(ctx.esi, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the node in eax, the actor in edx; the enemy and the record's out pointer the arguments, popped by the callee
+DECOMP_FUNC(002038B0) {
+    ctx.eax = decomp::Actor_IsCoverValidAgainst(ctx.eax, ctx.edx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 4);
+    ctx.esp += 12;
+}
+
+// the actor in ecx; the answer in eax
+DECOMP_FUNC(00202010) {
+    ctx.eax = decomp::Actor_AskActorsToMoveAside(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the cache in eax, the box, radius, mask, output and list on the stack; the answer in al
+DECOMP_FUNC(00203F60) {
+    ctx.eax = decomp::G_FilterCachedCandidates(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::ArgF(ctx, 2),
+                                               decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5));
     decomp::ReturnCdecl(ctx);
 }
