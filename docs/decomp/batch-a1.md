@@ -11,6 +11,12 @@
 | CG_AddAdsGunOffset (the gun's pitch while aiming plus its movement turn) | 0x00278790 | cg_view.cpp | instruction by instruction; checked in play (a few calls), and 20,000 made-up cases identical |
 | CG_AddWeaponIdleSway (the gun's slow idle sway, three sine waves) | 0x002788B0 | cg_view.cpp | instruction by instruction; checked in play (a few calls), and 20,000 made-up cases identical |
 | CG_CalcWeaponSway (the view weapon's lag and sway behind the view's turn) | 0x0027A2B0 | cg_view.cpp | instruction by instruction; checked in play (a few calls), and 20,000 made-up cases identical |
+| CG_StopShellShockSound (the shell shock's sound undone: mix and default reverb back, its two loops stopped) | 0x0027B860 | cg_view.cpp | instruction by instruction; checked in play, 200 calls, all identical (no loops playing), and 300 made-up cases with live, stale and missing loop handles identical |
+| CG_OffsetViewForward (the view moved along its forward axis, its pitch found again by the game's inlined atan2) | 0x002803D0 | cg_view.cpp | instruction by instruction; 20,000 made-up cases identical (every branch of the atan2 series) |
+| CG_ApplyVehicleTurnToView (in a vehicle, its turn since the last frame carried into the view angles) | 0x002812D0 | cg_view.cpp | instruction by instruction; checked in play, 200 calls, all identical (on foot), and 20,000 made-up cases (in a vehicle, turning) identical |
+| CG_CalcCubemapViewValues (the cube map capture's square view, field of view and face axis) | 0x0027B3C0 | cg_view.cpp | instruction by instruction; 20,000 made-up cases (sizes, all six faces and bad ones) identical |
+| CG_DrawDamageDirectionIcons (the arrows towards recent hits, fading out) | 0x00282340 | cg_view.cpp | instruction by instruction; checked in play, 200 calls, all identical, and 3,000 forced calls with made-up hits (aiming or not), 300 of them checked by the checker, all identical |
+| CG_Tracer (a bullet tracer quad facing the view) | 0x0027D850 | cg_view.cpp | instruction by instruction; 3,000 forced calls on made-up lines (some pointing at the view, some of no length), about 80 of them checked by the checker, all identical |
 
 Left out:
 - CG_StoreQuantizedGunAngles 0x002782A0: not a function of its own in the recompiled code (only the tail jump of
