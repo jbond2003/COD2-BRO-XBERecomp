@@ -28,3 +28,9 @@
 | NAL_GroupedAnimFile_Fixup (skeletons, groups and clips made pointers) | 0x8DD40 | nal_anim.cpp | not reached in play; fork test 200 cases bad 0 (eax) |
 | NAL_AnimState_BlendWeighted (two states blended by per-channel weights) | 0x879A0 | nal_anim.cpp | not reached in play; fork test 300 cases bad 0 (eax) |
 | NAL_GenericAnim_Init (tables laid out, channels typed and initialised) | 0x87030 | nal_anim.cpp | not reached in play; fork test 300 cases bad 0 (eax) |
+| NAL_IK_TwoBoneAngles (joint point, target direction, clamped cosines and sines) | 0x930B0 | nal_math.cpp | not reached in play; fork test 400 cases bad 0 (eax, xmm0-4) |
+| NAL_AnimTrack_EvaluateFrame (state converted, frames given to the channel classes) | 0x87690 | nal_anim.cpp | play check ok 300 bad 0 |
+| Quat_Slerp (weights through the angle and sine polynomials) | 0x1C3B0 | anim_script.cpp | play check ok 300 bad 0; fork test 800 cases bad 0 (eax, xmm0-4) |
+| Quat_FromAxis3 (quaternion of a rotation matrix, four branches) | 0x262A0 | anim_script.cpp | play check ok 10 bad 0; fork test 600 cases bad 0 (eax, xmm0-4) |
+| NAL_AnimTrack_DecodeBlock (block extended or allocated, frames decoded) | 0x874B0 | nal_anim.cpp | play check ok 10 bad 0 |
+| NAL_ClipSetPlayer_Update (clip time advanced across clips and groups) | 0x8EE80 | nal_anim.cpp | not reached in play; fork test 600 cases bad 0 (eax, xmm0-4) |

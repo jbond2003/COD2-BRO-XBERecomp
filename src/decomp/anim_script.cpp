@@ -816,6 +816,245 @@ uint32_t Anim_CreateClipState(uint32_t context, uint32_t clip) {
     }
     return state;
 }
+
+// Quat_Slerp (cdecl): out (unaligned) the blend of the aligned quaternions a and b at t: weights (1-t, t), or
+// (1-t, -t) when their dot is negative; away from a dot of 1 ([0x0083efd8]) each weight w becomes sin(w*angle) /
+// sin(angle) from a polynomial for the angle (two ranges split at [0x0083eb24], the upper one through an x87 sqrt)
+// and a packed sine polynomial ([0x0082e850]); xmm0-xmm7 as the game leaves them
+void Quat_Slerp(uint32_t out, uint32_t qa, uint32_t qb, float t) {
+    V4 x[8];
+    for (int r = 0; r < 8; r++) x[r] = V4::Reg(r);
+    auto ss = [&](int d, char op, float s) {
+        const float a = x[d].f(0);
+        const float r = op == '+' ? a + s : op == '-' ? a - s : op == '*' ? a * s : a / s;
+        x[d].u[0] = Bits(r);
+    };
+    x[7] = V4::Load(qa);
+    x[6] = V4::Load(qb);
+    x[0] = Mulps(x[7], x[6]);
+    x[1] = Shufps(x[0], x[0], 0x0E);
+    x[0] = Addps(x[0], x[1]);
+    x[1] = Shufps(x[0], x[0], 0x01);
+    ss(0, '+', x[1].f(0));
+    x[1] = V4{};
+    const float dot = x[0].f(0);
+    x[4] = Scalar(dot);
+    const float one = g(0x0083EB20);
+    x[0] = Scalar(one);
+    V4 w;
+    if (0.0f > dot) {
+        x[2] = Scalar(t);
+        w.u[3] = x[1].u[0];
+        x[3] = x[1];
+        ss(0, '-', x[2].f(0));
+        ss(3, '-', x[2].f(0));
+        ss(1, '-', x[4].f(0));
+        w.u[2] = Bits(one);
+        w.u[1] = x[3].u[0];
+        w.u[0] = x[0].u[0];
+        x[4] = x[1];
+    } else {
+        w.u[3] = x[1].u[0];
+        x[1] = Scalar(t);
+        w.u[2] = x[0].u[0];
+        ss(0, '-', x[1].f(0));
+        w.u[1] = x[1].u[0];
+        w.u[0] = x[0].u[0];
+    }
+    x[0] = w;
+    x[1] = Scalar(g(0x0083EFD8));
+    if (x[1].f(0) > x[4].f(0)) {
+        x[1] = Scalar(g(0x0083EB24));
+        if (x[1].f(0) > x[4].f(0)) {
+            x[5] = x[4];
+            ss(5, '*', x[4].f(0));
+            x[2] = x[5];
+            ss(2, '*', x[4].f(0));
+            x[3] = x[2];
+            ss(2, '*', g(0x0083EE9C));
+            ss(3, '*', x[5].f(0));
+            x[1] = x[3];
+            ss(3, '*', g(0x0083EE98));
+            ss(1, '*', x[5].f(0));
+            ss(1, '*', g(0x0083EFD4));
+            ss(1, '-', x[3].f(0));
+            ss(1, '-', x[2].f(0));
+            ss(1, '-', x[4].f(0));
+            ss(1, '+', g(0x0083EE88));
+        } else {
+            const double d = X87(double(one) - double(x[4].f(0)));
+            const double m = X87(d * double(g(0x0083EB24)));
+            const float r = float(X87(std::sqrt(m)));
+            x[4] = Scalar(r);
+            x[5] = x[4];
+            ss(5, '*', x[4].f(0));
+            x[2] = x[5];
+            ss(2, '*', x[4].f(0));
+            ss(4, '*', g(0x0083EBA8));
+            x[3] = x[2];
+            ss(2, '*', g(0x0083EE90));
+            ss(3, '*', x[5].f(0));
+            x[1] = x[3];
+            ss(3, '*', g(0x0083ED2C));
+            ss(1, '*', x[5].f(0));
+            ss(1, '*', g(0x0083EFD0));
+            ss(1, '+', x[3].f(0));
+            ss(1, '+', x[2].f(0));
+            ss(1, '+', x[4].f(0));
+        }
+        x[4] = V4::Load(0x0082E850);
+        x[1] = Shufps(x[1], x[1], 0x00);
+        x[0] = Mulps(x[0], x[1]);
+        x[1] = Mulps(x[0], x[0]);
+        x[2] = x[1];
+        x[3] = x[1];
+        x[2] = Mulps(x[2], x[0]);
+        x[3] = Mulps(x[3], x[2]);
+        x[1] = Mulps(x[1], x[3]);
+        x[5] = Shufps(x[4], x[4], 0xAA);
+        x[1] = Mulps(x[1], x[5]);
+        x[0] = Addps(x[0], x[1]);
+        x[1] = Shufps(x[4], x[4], 0x55);
+        x[3] = Mulps(x[3], x[1]);
+        x[1] = Shufps(x[4], x[4], 0x00);
+        x[2] = Mulps(x[2], x[1]);
+        x[0] = Addps(x[0], x[3]);
+        x[0] = Addps(x[0], x[2]);
+        x[1] = Shufps(x[0], x[0], 0xAA);
+        for (int i = 0; i < 4; i++) {
+            const float q = x[0].f(i) / x[1].f(i);
+            x[0].u[i] = Bits(q);
+        }
+    }
+    x[1] = Shufps(x[0], x[0], 0x00);
+    x[7] = Mulps(x[7], x[1]);
+    x[2] = Shufps(x[0], x[0], 0x55);
+    x[1] = x[7];
+    x[6] = Mulps(x[6], x[2]);
+    x[1] = Addps(x[1], x[6]);
+    x[1].Store(out);
+    for (int r = 0; r < 8; r++) x[r].ToReg(r);
+}
+
+// Quat_FromAxis3 (cdecl): out (aligned) the quaternion of the rotation matrix m (three aligned rows), from its
+// trace past [0x0083efb8] or else its largest diagonal element: the root of 1 plus that sum (x87), the
+// differences and sums of the off-diagonal pairs scaled by [0x0083eb24] over the root; xmm0-xmm5 as the game
+// leaves them
+void Quat_FromAxis3(uint32_t out, uint32_t m) {
+    V4 x[6];
+    for (int r = 0; r < 6; r++) x[r] = V4::Reg(r);
+    auto ss = [&](int d, char op, float s) {
+        const float a = x[d].f(0);
+        const float r = op == '+' ? a + s : a - s;
+        x[d].u[0] = Bits(r);
+    };
+    auto root = [&](float v) {
+        const double sq = X87(std::sqrt(double(v)));
+        return float(X87(double(g(0x0083EB24)) / sq));
+    };
+    const float one = g(0x0083EB20);
+    x[2] = Scalar(at<float>(m, 0x28));
+    x[1] = Scalar(at<float>(m, 0x14));
+    x[0] = Scalar(at<float>(m, 0x00));
+    x[3] = x[2];
+    ss(3, '+', x[1].f(0));
+    ss(3, '+', x[0].f(0));
+    // comiss/jb: a NaN takes the diagonal branches
+    const float trace = x[3].f(0), bound = g(0x0083EFB8);
+    const bool by_trace = !(trace < bound) && trace == trace && bound == bound;
+    if (by_trace) {
+        ss(3, '+', one);
+        const float r = root(x[3].f(0));
+        x[1] = V4::Load(m);
+        x[4] = V4::Load(m + 0x10);
+        x[0] = Shufps(x[1], x[1], 0x55);
+        x[2] = x[0];
+        x[5] = Shufps(x[1], x[1], 0xAA);
+        x[0] = Subps(x[4], x[2]);
+        x[2] = V4::Load(m + 0x20);
+        x[1] = Subps(x[5], x[2]);
+        x[5] = Shufps(x[4], x[4], 0xAA);
+        x[2] = Subps(x[2], x[5]);
+        x[3] = Shufps(x[3], x[3], 0x00);
+        x[2] = Shufps(x[2], x[1], 0x01);
+        x[0] = Shufps(x[0], x[3], 0x00);
+        x[2] = Shufps(x[2], x[0], 0x88);
+        x[4] = Scalar(r);
+        x[4] = Shufps(x[4], x[4], 0x00);
+        x[2] = Mulps(x[2], x[4]);
+        x[2].Store(out);
+        for (int i = 0; i < 6; i++) x[i].ToReg(i);
+        return;
+    }
+    if (x[1].f(0) > x[0].f(0) && x[1].f(0) > x[2].f(0)) {
+        ss(1, '-', x[0].f(0));
+        ss(1, '-', x[2].f(0));
+        ss(1, '+', one);
+        const float r = root(x[1].f(0));
+        x[3] = V4::Load(m);
+        x[2] = V4::Load(m + 0x20);
+        x[0] = Shufps(x[3], x[3], 0xAA);
+        x[4] = x[0];
+        x[0] = V4::Load(m + 0x10);
+        x[5] = Shufps(x[0], x[0], 0xAA);
+        x[4] = Subps(x[4], x[2]);
+        x[2] = Addps(x[2], x[5]);
+        x[5] = Shufps(x[3], x[3], 0x55);
+        x[0] = Addps(x[0], x[5]);
+        x[2] = Shufps(x[2], x[4], 0x01);
+        x[1] = Shufps(x[1], x[1], 0x00);
+        x[3] = Scalar(r);
+    } else if (!(x[1].f(0) > x[0].f(0)) && x[0].f(0) > x[2].f(0)) {
+        ss(0, '-', x[1].f(0));
+        ss(0, '-', x[2].f(0));
+        ss(0, '+', one);
+        const float r = root(x[0].f(0));
+        x[1] = V4::Load(m + 0x10);
+        x[2] = V4::Load(m + 0x20);
+        x[3] = Shufps(x[1], x[1], 0xAA);
+        x[4] = Subps(x[2], x[3]);
+        x[3] = V4::Load(m);
+        x[5] = Shufps(x[3], x[3], 0xAA);
+        x[2] = Addps(x[2], x[5]);
+        x[5] = Shufps(x[3], x[3], 0x55);
+        x[1] = Addps(x[1], x[5]);
+        x[2] = Shufps(x[2], x[4], 0x10);
+        x[0] = Shufps(x[0], x[0], 0x00);
+        x[3] = Scalar(r);
+    } else {
+        ss(2, '-', x[0].f(0));
+        ss(2, '-', x[1].f(0));
+        ss(2, '+', one);
+        x[0] = x[2];
+        const float r = root(x[0].f(0));
+        x[1] = V4::Load(m);
+        x[4] = V4::Load(m + 0x10);
+        x[3] = V4::Load(m + 0x20);
+        x[2] = Shufps(x[1], x[1], 0x55);
+        x[5] = Subps(x[4], x[2]);
+        x[2] = Shufps(x[4], x[4], 0xAA);
+        x[4] = Addps(x[3], x[2]);
+        x[2] = Shufps(x[1], x[1], 0xAA);
+        x[3] = Addps(x[3], x[2]);
+        x[0] = Shufps(x[0], x[0], 0x00);
+        x[3] = Shufps(x[3], x[4], 0x10);
+        x[0] = Shufps(x[0], x[5], 0x00);
+        x[3] = Shufps(x[3], x[0], 0x88);
+        x[1] = Scalar(r);
+        x[1] = Shufps(x[1], x[1], 0x00);
+        x[3] = Mulps(x[3], x[1]);
+        x[3].Store(out);
+        for (int i = 0; i < 6; i++) x[i].ToReg(i);
+        return;
+    }
+    x[0] = Shufps(x[0], x[1], 0x00);
+    x[3] = Shufps(x[3], x[3], 0x00);
+    x[0] = Shufps(x[0], x[2], 0x88);
+    x[0] = Mulps(x[0], x[3]);
+    x[0].Store(out);
+    for (int i = 0; i < 6; i++) x[i].ToReg(i);
+}
+
 }  // namespace decomp
 
 // the weights in esi, the tree in eax; this in eax
@@ -1085,4 +1324,19 @@ DECOMP_FUNC(0001C5B0) {
     ctx.ecx = out + 0x30;
     ctx.edx = decomp::at<uint32_t>(out, 0x3C);
     ctx.esp += 12;
+}
+
+// out, a, b and t on the stack (cdecl); eax out, ecx a
+DECOMP_FUNC(0001C3B0) {
+    decomp::Quat_Slerp(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::ArgF(ctx, 3));
+    ctx.ecx = decomp::Arg(ctx, 1);
+    ctx.eax = decomp::Arg(ctx, 0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// out and the matrix on the stack (cdecl); eax out
+DECOMP_FUNC(000262A0) {
+    decomp::Quat_FromAxis3(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.eax = decomp::Arg(ctx, 0);
+    decomp::ReturnCdecl(ctx);
 }

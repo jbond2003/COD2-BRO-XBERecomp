@@ -97,6 +97,77 @@ void QuatTrans_Power(uint32_t out, uint32_t qt, uint32_t power) {
     t_ctx->xmm[0].u[0] = at<uint32_t>(out, 0x18);
 }
 
+// NAL_IK_TwoBoneAngles (cdecl, 13 arguments from args): the target (third) seen from the joint: the point (second)
+// through the matrix (first) into p (eighth), the direction to the target into dir (ninth) normalised, its length
+// over the eighth argument's slot; the cosines len*a + dir_scale*c (fourth to seventh floats: a b c d) into the
+// eleventh and thirteenth clamped to [-1, 1], their sines (x87) into the tenth and twelfth
+void NAL_IK_TwoBoneAngles(uint32_t args) {
+    auto arg = [&](uint32_t i) { return at<uint32_t>(args, i * 4); };
+    {
+        GuestArray<uint32_t, 3> local({});
+        AnimMatrix_TransformPoint(local.addr(), arg(1), arg(0));
+        const uint32_t p = arg(7);
+        for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(p, i) = at<uint32_t>(local.addr(), i);
+    }
+    const uint32_t t = arg(2), p = arg(7), dir = arg(8);
+    const float dx = at<float>(t, 0) - at<float>(p, 0);
+    const float dy = at<float>(t, 4) - at<float>(p, 4);
+    const float dz = at<float>(t, 8) - at<float>(p, 8);
+    at<float>(dir, 0) = dx;
+    at<float>(dir, 4) = dy;
+    at<float>(dir, 8) = dz;
+    const float z = at<float>(dir, 8);
+    const float y = at<float>(dir, 4);
+    const float x = at<float>(dir, 0);
+    const double xx = X87(double(x) * double(x));
+    const double yy = X87(double(y) * double(y));
+    double sum = X87(xx + yy);
+    const double zz = X87(double(z) * double(z));
+    sum = X87(sum + zz);
+    const double len = X87(std::sqrt(sum));
+    at<float>(args, 7 * 4) = float(len);
+    const float one = g(0x0083EB20);
+    const float lenf = at<float>(args, 7 * 4);
+    const float scale = one / lenf;
+    const float nx = at<float>(dir, 0) * scale;
+    const float ny = at<float>(dir, 4) * scale;
+    const float nz = at<float>(dir, 8) * scale;
+    at<float>(dir, 0) = nx;
+    at<float>(dir, 4) = ny;
+    at<float>(dir, 8) = nz;
+    const float c1a = lenf * at<float>(args, 3 * 4);
+    const float c2a = lenf * at<float>(args, 4 * 4);
+    const float c1b = scale * at<float>(args, 5 * 4);
+    const float c2b = scale * at<float>(args, 6 * 4);
+    const float c1 = c1a + c1b;
+    at<float>(arg(10), 0) = c1;
+    const float c2 = c2a + c2b;
+    at<float>(arg(12), 0) = c2;
+    const float lo = g(0x0083EB34);
+    // comiss: a NaN keeps its value
+    const float v1 = at<float>(arg(10), 0);
+    at<float>(arg(10), 0) = v1 > one ? one : lo > v1 ? lo : v1;
+    const float v2 = at<float>(arg(12), 0);
+    float xmm2 = one, xmm1;
+    if (v2 > one) xmm1 = one;
+    else {
+        xmm2 = v2;
+        xmm1 = lo > v2 ? lo : v2;
+    }
+    at<float>(arg(12), 0) = xmm1;
+    const double s1 = X87(double(at<float>(arg(10), 0)) * double(at<float>(arg(10), 0)));
+    at<float>(arg(9), 0) = float(X87(std::sqrt(X87(double(one) - s1))));
+    const double s2 = X87(double(at<float>(arg(12), 0)) * double(at<float>(arg(12), 0)));
+    at<float>(arg(11), 0) = float(X87(std::sqrt(X87(double(one) - s2))));
+    X86Context& c = *t_ctx;
+    for (int r = 0; r < 5; r++) for (int i = 1; i < 4; i++) c.xmm[r].u[i] = 0;
+    c.xmm[0].f[0] = v2;
+    c.xmm[1].f[0] = xmm1;
+    c.xmm[2].f[0] = xmm2;
+    c.xmm[3].f[0] = c1;
+    c.xmm[4].f[0] = c1b;
+}
+
 }  // namespace decomp
 
 // out in ecx, the four rows popped by the callee; out in eax
@@ -136,5 +207,14 @@ DECOMP_FUNC(0008D7E0) {
     ctx.eax = out;
     ctx.ecx = out;
     ctx.edx = decomp::at<uint32_t>(out, 0x0C);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the arguments on the stack (cdecl); eax, ecx and edx the cosine and sine pointers as the game leaves them
+DECOMP_FUNC(000930B0) {
+    decomp::NAL_IK_TwoBoneAngles(ctx.esp + 4);
+    ctx.eax = decomp::Arg(ctx, 11);
+    ctx.ecx = decomp::Arg(ctx, 12);
+    ctx.edx = decomp::Arg(ctx, 9);
     decomp::ReturnCdecl(ctx);
 }

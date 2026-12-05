@@ -980,6 +980,296 @@ uint32_t NAL_GenericAnim_Unload(uint32_t self, uint32_t frame) {
     return k;
 }
 
+// NAL_AnimTrack_EvaluateFrame: the track's (ecx) clip (+0x10) frames from the last down to the first wanted (sixth
+// argument), through its type (the clip's +0x30): first, when the track's state type (+0xc) differs, each of that
+// type's channels converted by its class's copy virtual (+0x38) with cursors from the first and fourth arguments;
+// then for each frame, its channels (the frame table +0x64: from its +0xc to the previous entry's, +0x84 below frame
+// 1) given to their class's +0x24 virtual with a request {clip, channel, &type's +0xc4, &clip's +0x50}, the first
+// argument, the frame cursor (a frame's size from the clip's +0x5c table times the stride, third argument, into the
+// block: the second argument past 0x20 for the last frame, then its pieces (+0x14, linked at +0) past 0x10), the
+// fourth and fifth. The cursors and the request live in the game's frame (its esp past the locals). eax the last
+// piece (the first frame's cursor when no frame is wanted)
+uint32_t NAL_AnimTrack_EvaluateFrame(uint32_t self, uint32_t frame, uint32_t a0, uint32_t block, uint32_t stride,
+                                     uint32_t a3, uint32_t a4, uint32_t first) {
+    const uint32_t piece_slot = frame + 0x10, type_slot = frame + 0x14, pos_slot = frame + 0x18,
+                   cursor = frame + 0x1C, field_c4 = frame + 0x20, field_50 = frame + 0x24, request = frame + 0x28;
+    const uint32_t clip = at<uint32_t>(self, 0x10);
+    uint32_t type = at<uint32_t>(clip, 0x30);
+    const uint32_t cur = at<uint32_t>(self, 0x0C);
+    at<uint32_t>(field_c4, 0) = at<uint32_t>(type, 0xC4);
+    at<uint32_t>(type_slot, 0) = type;
+    at<uint32_t>(field_50, 0) = at<uint32_t>(clip, 0x50);
+    if (cur != type) {
+        at<uint32_t>(piece_slot, 0) = a0;
+        uint32_t channel = at<uint32_t>(cur, 0x88);
+        at<uint32_t>(pos_slot, 0) = a3;
+        for (uint32_t q = 0; int32_t(q) < int32_t(at<uint32_t>(cur, 0x84)); q++, channel += 0x30)
+            VirtualEax(at<uint32_t>(channel, 0x20), 0x38, piece_slot, {channel, piece_slot, pos_slot});
+        type = at<uint32_t>(type_slot, 0);
+    }
+    const uint32_t n = at<uint32_t>(type, 0x60);
+    uint32_t eax = at<uint32_t>(at<uint32_t>(clip, 0x5C), n * 4 - 4) * stride + block + 0x20;
+    int32_t i = int32_t(n - 1);
+    at<uint32_t>(cursor, 0) = eax;
+    at<uint32_t>(piece_slot, 0) = 0;
+    uint32_t ecx = block;
+    if (i < int32_t(first)) {
+        t_ctx->ecx = ecx;
+        t_ctx->edx = type;
+        return eax;
+    }
+    uint32_t pos = uint32_t(i) * 20;
+    at<uint32_t>(pos_slot, 0) = pos;
+    do {
+        const uint32_t table = at<uint32_t>(type, 0x64);
+        const uint32_t start = at<uint32_t>(table + pos, 0x0C);
+        const uint32_t end = i >= 1 ? at<uint32_t>(table + pos, uint32_t(-8)) : at<uint32_t>(type, 0x84);
+        uint32_t channel = start * 0x30 + at<uint32_t>(type, 0x88);
+        if (int32_t(start) < int32_t(end)) {
+            uint32_t count = end - start;
+            do {
+                const uint32_t cls = at<uint32_t>(channel, 0x20);
+                at<uint32_t>(request, 0x0C) = field_50;
+                at<uint32_t>(request, 0x00) = clip;
+                at<uint32_t>(request, 0x04) = channel;
+                at<uint32_t>(request, 0x08) = field_c4;
+                VirtualEax(cls, 0x24, request, {request, a0, cursor, a3, a4});
+                channel += 0x30;
+            } while (--count != 0);
+            pos = at<uint32_t>(pos_slot, 0);
+            type = at<uint32_t>(type_slot, 0);
+        }
+        const uint32_t piece = at<uint32_t>(piece_slot, 0);
+        pos -= 0x14;
+        i--;
+        at<uint32_t>(pos_slot, 0) = pos;
+        eax = piece != 0 ? at<uint32_t>(piece, 0) : at<uint32_t>(block, 0x14);
+        at<uint32_t>(piece_slot, 0) = eax;
+        ecx = at<uint32_t>(at<uint32_t>(clip, 0x5C), uint32_t(i) * 4) * stride + eax + 0x10;
+        at<uint32_t>(cursor, 0) = ecx;
+    } while (i >= int32_t(first));
+    t_ctx->ecx = ecx;
+    t_ctx->edx = type;
+    return eax;
+}
+
+// NAL_AnimTrack_DecodeBlock: block i (the first argument) of the track's (ecx) anim (+0x10; its +0x60 table of
+// blocks of +0x68 frames, the last one short of the frame count +0x44) decoded from the first frame wanted (second
+// argument): the cached block extended down to it (NAL_BlockCache_Extend) or a new one allocated
+// (NAL_BlockCache_Alloc, the table's entry its owner) in the block cache 0x00903f9c, then frame by frame from the
+// last (the type's +0x64 table as NAL_AnimTrack_EvaluateFrame) each channel given to its class: frames the block
+// already held (from its +0x10) to the +0x20 virtual {request, cursor, &offset, frames}, the others to the +0x1c
+// virtual {request, cursor, &offset, frames, the frame's size}; the cursor walks the block (past 0x20) and its pieces
+// (+0x14, linked at +0, past 0x10) until they run out. The request {anim, channel, &type's +0xc4, &anim's +0x50}
+// and the cursors live in the game's frame (its esp past the locals); the first argument's slot keeps the block,
+// whose +0x10 becomes the first frame. eax that frame
+uint32_t NAL_AnimTrack_DecodeBlock(uint32_t self, uint32_t frame, uint32_t block_slot, uint32_t first) {
+    const uint32_t len_slot = frame + 0x10, piece_slot = frame + 0x14, pos_slot = frame + 0x18,
+                   cursor = frame + 0x1C, field_c4 = frame + 0x20, field_50 = frame + 0x24, offset = frame + 0x28,
+                   type_slot = frame + 0x2C, request_a = frame + 0x30, request_b = frame + 0x40;
+    const uint32_t idx = at<uint32_t>(block_slot, 0);
+    const uint32_t anim = at<uint32_t>(self, 0x10);
+    uint32_t len = at<uint32_t>(anim, 0x68);
+    const uint32_t total = at<uint32_t>(anim, 0x44);
+    uint32_t type = at<uint32_t>(anim, 0x30);
+    at<uint32_t>(type_slot, 0) = type;
+    at<uint32_t>(len_slot, 0) = len;
+    if (int32_t((idx + 1) * len) > int32_t(total)) {
+        len = total - len * idx;
+        at<uint32_t>(len_slot, 0) = len;
+    }
+    const uint32_t entry = at<uint32_t>(anim, 0x60) + idx * 4;
+    uint32_t block = at<uint32_t>(entry, 0);
+    at<uint32_t>(block_slot, 0) = block;
+    if (block != 0 && int32_t(first) < int32_t(at<uint32_t>(block, 0x10))) {
+        CallRegs(0x0008F380, {{&X86Context::ecx, 0x00903F9C}, {&X86Context::eax, entry}}, {block, anim + 0x58, first, len});
+    } else {
+        block = CallRegs(0x0008F280, {{&X86Context::ecx, 0x00903F9C}, {&X86Context::eax, entry}},
+                         {anim + 0x58, first, len, entry});
+        at<uint32_t>(block_slot, 0) = block;
+    }
+    at<uint32_t>(offset, 0) = at<uint32_t>(at<uint32_t>(anim, 0x6C), idx * 4);
+    at<uint32_t>(cursor, 0) = block + 0x20;
+    at<uint32_t>(field_c4, 0) = at<uint32_t>(type, 0xC4);
+    at<uint32_t>(field_50, 0) = at<uint32_t>(anim, 0x50);
+    int32_t i = int32_t(at<uint32_t>(type, 0x60) - 1);
+    at<uint32_t>(piece_slot, 0) = 0;
+    at<uint32_t>(pos_slot, 0) = uint32_t(i) * 20;
+    uint32_t piece;
+    do {
+        const uint32_t row = at<uint32_t>(type, 0x64) + at<uint32_t>(pos_slot, 0);
+        const uint32_t start = at<uint32_t>(row, 0x0C);
+        const uint32_t end = i >= 1 ? at<uint32_t>(row, uint32_t(-8)) : at<uint32_t>(type, 0x84);
+        uint32_t channel = start * 0x30 + at<uint32_t>(type, 0x88);
+        const int32_t held = int32_t(at<uint32_t>(at<uint32_t>(block_slot, 0), 0x10));
+        if (int32_t(start) < int32_t(end)) {
+            uint32_t count = end - start;
+            const bool decoded = held >= 0 && i >= held;
+            do {
+                const uint32_t cls = at<uint32_t>(channel, 0x20);
+                if (decoded) {
+                    at<uint32_t>(request_a, 0x08) = field_c4;
+                    at<uint32_t>(request_a, 0x0C) = field_50;
+                    at<uint32_t>(request_a, 0x00) = anim;
+                    at<uint32_t>(request_a, 0x04) = channel;
+                    VirtualEax(cls, 0x20, request_a, {request_a, cursor, offset, at<uint32_t>(len_slot, 0)});
+                } else {
+                    at<uint32_t>(request_b, 0x0C) = field_50;
+                    at<uint32_t>(request_b, 0x08) = field_c4;
+                    at<uint32_t>(request_b, 0x00) = anim;
+                    at<uint32_t>(request_b, 0x04) = channel;
+                    const uint32_t size = at<uint32_t>(at<uint32_t>(anim, 0x5C), uint32_t(i) * 4);
+                    Virtual(cls, 0x1C, {request_b, cursor, offset, at<uint32_t>(len_slot, 0), size});
+                }
+                channel += 0x30;
+            } while (--count != 0);
+            type = at<uint32_t>(type_slot, 0);
+        }
+        const uint32_t prev = at<uint32_t>(piece_slot, 0);
+        at<uint32_t>(pos_slot, 0) -= 0x14;
+        i--;
+        piece = prev != 0 ? at<uint32_t>(prev, 0) : at<uint32_t>(at<uint32_t>(block_slot, 0), 0x14);
+        at<uint32_t>(piece_slot, 0) = piece;
+        at<uint32_t>(cursor, 0) = piece + 0x10;
+    } while (piece != 0);
+    block = at<uint32_t>(block_slot, 0);
+    at<uint32_t>(block, 0x10) = first;
+    t_ctx->ecx = block;
+    t_ctx->edx = piece + 0x10;
+    return first;
+}
+
+// NAL_ClipSetPlayer_Update: the player (ecx) advanced by dt (the argument): unless its file (+4) loops (flags +4 bit
+// 1) and the time (+0x10) is past the file's end (+0x3c), the clip time (+0x14) grows by dt; while it reaches the
+// current clip's (+0x18 group's +8) length (+0x38) the bindings (+8, linked at +0xc; a state made by the anim's
+// first virtual when missing) are played to the clip's end through the anim's second virtual (state, to, from,
+// time, the previous time; fractions of the length, to at most 1), the time moved on, and the next group taken
+// (+0, or the first +0x1c when looping; none ends the loop) with the bindings rebound to its clips (states deleted);
+// then the rest of dt played the same way. The dt slot ends as the last scale; xmm0-xmm4 and eax as the game leaves
+// them
+uint32_t NAL_ClipSetPlayer_Update(uint32_t self, uint32_t dt_slot) {
+    auto& x = t_ctx->xmm;
+    auto ld = [&](int r, float v) {
+        x[r].f[0] = v;
+        x[r].u[1] = x[r].u[2] = x[r].u[3] = 0;
+    };
+    auto add = [&](int r, float v) { const float a = x[r].f[0] + v; x[r].f[0] = a; };
+    auto sub = [&](int r, float v) { const float a = x[r].f[0] - v; x[r].f[0] = a; };
+    auto mul = [&](int r, float v) { const float a = x[r].f[0] * v; x[r].f[0] = a; };
+    auto div = [&](int r, float v) { const float a = x[r].f[0] / v; x[r].f[0] = a; };
+    const float one = g(0x0083EB20);
+    const uint32_t file = at<uint32_t>(self, 0x04);
+    uint32_t eax = file;
+    if (((at<uint32_t>(file, 0x04) >> 1) & 1) == 0) {
+        ld(0, at<float>(self, 0x10));
+        if (x[0].f[0] >= at<float>(file, 0x3C)) return eax;
+    }
+    ld(0, at<float>(self, 0x10));
+    uint32_t prev_time = x[0].u[0];
+    ld(0, at<float>(self, 0x14));
+    uint32_t from = x[0].u[0];
+    add(0, at<float>(dt_slot, 0));
+    at<float>(self, 0x14) = x[0].f[0];
+    eax = at<uint32_t>(at<uint32_t>(self, 0x18), 0x08);
+    ld(2, at<float>(eax, 0x38));
+    uint32_t length = x[2].u[0];
+    bool again = x[0].f[0] >= x[2].f[0];
+    if (!again) ld(3, one);
+    while (again) {
+        ld(4, std::bit_cast<float>(from));
+        ld(1, at<float>(dt_slot, 0));
+        ld(3, one);
+        x[0] = x[2];
+        sub(0, x[4].f[0]);
+        sub(1, x[0].f[0]);
+        at<float>(dt_slot, 0) = x[1].f[0];
+        ld(1, at<float>(self, 0x10));
+        add(1, x[0].f[0]);
+        at<float>(self, 0x10) = x[1].f[0];
+        x[0] = x[3];
+        div(0, x[2].f[0]);
+        x[1] = x[0];
+        mul(1, at<float>(self, 0x14));
+        const uint32_t to = x[1].f[0] > x[3].f[0] ? x[3].u[0] : x[1].u[0];
+        uint32_t binding = at<uint32_t>(self, 0x08);
+        if (binding != 0) {
+            mul(0, x[4].f[0]);
+            const uint32_t scaled = x[0].u[0];
+            do {
+                if (at<uint32_t>(binding, 0x08) == 0) {
+                    const uint32_t clip = at<uint32_t>(binding, 0x04);
+                    at<uint32_t>(binding, 0x08) = VirtualEax(at<uint32_t>(binding, 0), 0x00, clip, {clip});
+                }
+                const uint32_t state = at<uint32_t>(binding, 0x08);
+                eax = VirtualEax(at<uint32_t>(binding, 0), 0x04, state,
+                                 {state, to, scaled, at<uint32_t>(self, 0x10), prev_time});
+                binding = at<uint32_t>(binding, 0x0C);
+            } while (binding != 0);
+            ld(3, one);
+            ld(2, std::bit_cast<float>(length));
+        }
+        const uint32_t group = at<uint32_t>(self, 0x18);
+        eax = group;
+        uint32_t next;
+        if (at<uint32_t>(group, 0) != 0) {
+            ld(0, at<float>(self, 0x14));
+            sub(0, x[2].f[0]);
+            at<float>(self, 0x14) = x[0].f[0];
+            next = at<uint32_t>(group, 0);
+        } else {
+            eax = at<uint32_t>(at<uint32_t>(self, 0x04), 0x04) >> 1;
+            if ((eax & 1) == 0) break;
+            ld(0, at<float>(self, 0x14));
+            next = at<uint32_t>(self, 0x1C);
+            sub(0, x[2].f[0]);
+            at<float>(self, 0x14) = x[0].f[0];
+        }
+        binding = at<uint32_t>(self, 0x08);
+        x[0] = {};
+        at<uint32_t>(self, 0x18) = next;
+        uint32_t clip = at<uint32_t>(next, 0x08);
+        from = 0;
+        if (binding != 0) {
+            do {
+                const uint32_t state = at<uint32_t>(binding, 0x08);
+                if (state != 0) eax = Virtual(state, 0x00, {1});
+                at<uint32_t>(binding, 0x04) = clip;
+                at<uint32_t>(binding, 0x08) = 0;
+                eax = Call(0x0008D9A0, {clip});
+                clip = eax;
+                binding = at<uint32_t>(binding, 0x0C);
+            } while (binding != 0);
+            ld(3, one);
+        }
+        ld(1, at<float>(self, 0x10));
+        ld(0, at<float>(at<uint32_t>(at<uint32_t>(self, 0x18), 0x08), 0x38));
+        prev_time = x[1].u[0];
+        ld(1, at<float>(self, 0x14));
+        length = x[0].u[0];
+        x[2] = x[0];
+        again = x[1].f[0] >= x[0].f[0];
+    }
+    ld(0, at<float>(self, 0x10));
+    uint32_t binding = at<uint32_t>(self, 0x08);
+    add(0, at<float>(dt_slot, 0));
+    at<float>(self, 0x10) = x[0].f[0];
+    if (binding == 0) return eax;
+    div(3, x[2].f[0]);
+    at<float>(dt_slot, 0) = x[3].f[0];
+    mul(3, std::bit_cast<float>(from));
+    const uint32_t scaled = x[3].u[0];
+    do {
+        if (at<uint32_t>(binding, 0x08) == 0)
+            at<uint32_t>(binding, 0x08) = Virtual(at<uint32_t>(binding, 0), 0x00, {at<uint32_t>(binding, 0x04)});
+        ld(0, at<float>(dt_slot, 0));
+        mul(0, at<float>(self, 0x14));
+        eax = Virtual(at<uint32_t>(binding, 0), 0x04,
+                      {at<uint32_t>(binding, 0x08), x[0].u[0], scaled, at<uint32_t>(self, 0x10), prev_time});
+        binding = at<uint32_t>(binding, 0x0C);
+    } while (binding != 0);
+    return eax;
+}
+
 // Anim_InitManagers: the animation system set up: the first call's pool (0x4000 bytes at 0x009098d0), the four
 // managers (file 0x0090982c, clip 0x00909830, 0x00909828, skeleton 0x00909838: 0x14 bytes each, a list from
 // 0x001efcc0, 7 and 0), the two registries (0x00903fe0, 0x00903ff4) and the registered types; the block cache
@@ -1413,4 +1703,31 @@ DECOMP_FUNC(00087030) {
     ctx.esp = ret - 0x14;
     ctx.eax = decomp::NAL_GenericAnim_Init(ctx.ecx, ret - 0x14);
     ctx.esp = ret + 4;
+}
+
+// the track in ecx, six arguments popped by the callee; the cursors and the request are the game's locals below the
+// return address
+DECOMP_FUNC(00087690) {
+    const uint32_t ret = ctx.esp;
+    const uint32_t a0 = decomp::Arg(ctx, 0), block = decomp::Arg(ctx, 1), stride = decomp::Arg(ctx, 2);
+    const uint32_t a3 = decomp::Arg(ctx, 3), a4 = decomp::Arg(ctx, 4), first = decomp::Arg(ctx, 5);
+    ctx.esp = ret - 0x38;
+    ctx.eax = decomp::NAL_AnimTrack_EvaluateFrame(ctx.ecx, ret - 0x38, a0, block, stride, a3, a4, first);
+    ctx.esp = ret + 4 + 0x18;
+}
+
+// the track in ecx, the block index and the first frame popped by the callee; the cursors and the requests are the
+// game's locals below the return address, the index's slot keeps the block
+DECOMP_FUNC(000874B0) {
+    const uint32_t ret = ctx.esp;
+    const uint32_t first = decomp::Arg(ctx, 1);
+    ctx.esp = ret - 0x50;
+    ctx.eax = decomp::NAL_AnimTrack_DecodeBlock(ctx.ecx, ret - 0x50, ret + 4, first);
+    ctx.esp = ret + 4 + 8;
+}
+
+// the player in ecx, dt popped by the callee (its slot reused)
+DECOMP_FUNC(0008EE80) {
+    ctx.eax = decomp::NAL_ClipSetPlayer_Update(ctx.ecx, ctx.esp + 4);
+    ctx.esp += 4 + 4;
 }
