@@ -2199,7 +2199,8 @@ uint32_t CM_TransformedSightTrace(uint32_t origin, uint32_t end, uint32_t start,
 // with normal 0x0083eb34, then maxs with 0x0083eb20, center +0x10 and half size +0x20) and the side planes (+0x34,
 // count +0x30), enter and leave fractions with the epsilon 0x0083ec68, leave starting at *fraction. A miss is 0;
 // else 1 with *fraction = enter after a facing plane, 0 when the start is inside, untouched otherwise. The answer is
-// in al; the rest of eax is the game's (a frame address in the box pass, the side index after)
+// in al; the rest of eax is the game's (a frame address in the box pass, the side index after, the fraction
+// pointer when inside)
 uint32_t CM_ClipSegmentToBrush(uint32_t start, uint32_t end, uint32_t brush, uint32_t fraction) {
     const uint32_t sp = ((t_ctx->esp - 4) & ~15u) - 0x60;
     const float eps = g(0x0083EC68);
@@ -2281,10 +2282,12 @@ uint32_t CM_ClipSegmentToBrush(uint32_t start, uint32_t end, uint32_t brush, uin
             }
         }
     }
-    if (hit)
+    if (hit) {
         at<float>(fraction, 0) = enter;
-    else if (inside)
+    } else if (inside) {
         at<float>(fraction, 0) = 0.0f;
+        return (fraction & ~0xFFu) | 1;
+    }
     return (count & ~0xFFu) | 1;
 }
 
