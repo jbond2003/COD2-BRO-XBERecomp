@@ -37,6 +37,14 @@ float Atof(uint32_t text) {
     return v;
 }
 
+// the n-th command word copied into the argument buffer 0x98b958 (255 bytes, terminated), as CG_Argv inlined does
+void ArgvToBuffer(uint32_t n) {
+    const uint32_t word =
+        title_global<uint32_t>(0x00934248) > n ? title_global<uint32_t>(0x0092DF90 + n * 4) : 0x0082DFEB;
+    Call(0x001EED80, {0x0098B958, word, 0xFF});  // strncpy
+    title_global<uint8_t>(0x0098BA57) = 0;
+}
+
 // a config string's asset (a non-empty text) precached through the import at 0x9284f8 (text, 5)
 void PrecacheAsset(uint32_t text) {
     if (at<uint8_t>(text, 0) != 0) Call(title_global<uint32_t>(0x009284F8), {text, 5});
@@ -129,6 +137,137 @@ int32_t CG_ParseInfoValueT() {
     return int32_t(CallRegs(0x001EEB81, {{&X86Context::esi, info}, {&X86Context::edi, 0x00838D28}}, {text}));  // atoi
 }
 
+// the client game's console commands (the table at 0x82f420: name, function) and five more names with no function
+// registered (Cmd_AddCommand)
+void CG_InitConsoleCommands() {
+    if (title_global<uint32_t>(0x0082F420) != 0) {
+        StackDepth push_esi(4);
+        for (uint32_t e = 0x0082F420; title_global<uint32_t>(e) != 0; e += 8)
+            Call(0x002BA5C0, {title_global<uint32_t>(e), 0});
+    }
+    const uint32_t names[] = {0x00839AF4, 0x00839AE8, 0x00839AD8, 0x00839ACC, 0x00839AC4};
+    for (uint32_t i = 0; i < 5; i++) {
+        StackDepth earlier_arguments(i * 8);  // popped only at the end
+        Call(0x002BA5C0, {names[i], 0});
+    }
+}
+
+// CG_ConsoleCommand: the command word (or "") into the argument buffer and the table's function of that name run;
+// whether there was one
+uint32_t CG_ConsoleCommand() {
+    StackDepth pushes(8);  // esi, edi
+    ArgvToBuffer(0);
+    for (uint32_t e = 0x0082F420, i = 0; title_global<uint32_t>(e) != 0; e += 8, i++) {
+        const uint32_t name = title_global<uint32_t>(e);
+        if (Call(0x000441C0, {0x0098B958, name, 0x1869F}) == 0) {  // Q_stricmpn
+            CallRegs(title_global<uint32_t>(0x0082F424 + i * 8), {{&X86Context::esi, e}, {&X86Context::edi, i}}, {});
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// "fade r g b a seconds": a screen fade (target 0x9730b8, start 0x9730c0, duration 0x9730c4) to alpha a / 255
+// (0x83eb30) over the seconds; with no duration the current alpha (0x9730bc) is set at once. The colour is read and
+// dropped.
+void CG_Fade_f() {
+    if (title_global<int32_t>(0x00934248) < 6) return;
+    StackDepth pushes(8);  // ebx, esi
+    int32_t alpha = 0, seconds = 0;
+    for (uint32_t n = 1; n <= 5; n++) {
+        ArgvToBuffer(n);
+        StackDepth strncpy_arguments(12);  // still pushed for atoi
+        const int32_t v = int32_t(Call(0x001EEB81, {0x0098B958}));  // atoi
+        if (n == 4) alpha = v;
+        if (n == 5) seconds = v;
+    }
+    const int32_t duration = Wrap(uint32_t(seconds) * 1000);
+    const uint32_t time = title_global<uint32_t>(kTime);
+    float target = float(alpha);
+    target = target * g(0x0083EB30);
+    title_global<int32_t>(0x009730C4) = duration;
+    title_global<float>(0x009730B8) = target;
+    title_global<uint32_t>(0x009730C0) = time;
+    if (Wrap(uint32_t(duration) + time) <= int32_t(time)) title_global<float>(0x009730BC) = target;
+}
+
+// the items named in config string 8 (a hex digit per four items, item 1 first) registered once each: the world model
+// (cg_items 0x949a98) and, for a weapon, the weapon. The string is copied to the game's local first.
+void CG_RegisterItems() {
+    const uint32_t entry = t_ctx->esp;
+    const uint32_t local = entry - 0x104;
+    for (uint32_t from = ConfigStringAt(kConfigStrings + 8 * 4), to = local;; from++, to++) {
+        const uint8_t c = at<uint8_t>(from, 0);
+        at<uint8_t>(to, 0) = c;
+        if (c == 0) break;
+    }
+    StackDepth frame_depth(0x110);  // local, ebx, esi, edi
+    for (uint32_t i = 1, item = 0x0096BD10 + 0x34; item + 0x24 < 0x0096D8D4; i++, item += 0x34) {
+        int32_t digit = int8_t(at<uint8_t>(local, i >> 2));
+        digit = digit <= 0x39 ? digit - 0x30 : digit - 0x57;
+        if (!(digit & (1 << (i & 3)))) continue;
+        const uint32_t info = 0x00949A98 + i * 8;
+        if (at<uint8_t>(info, 0) != 0) continue;
+        at<uint32_t>(info, 0) = 0;
+        at<uint32_t>(info, 4) = CallRegs(0x0023EC30,  // R_RegisterModel(edx name)
+                                         {{&X86Context::edx, at<uint32_t>(item, 0x14)}, {&X86Context::ebx, i},
+                                          {&X86Context::esi, item + 0x24}, {&X86Context::edi, info}},
+                                         {});
+        if (at<uint32_t>(item, 0x24) == 1)
+            CallRegs(0x002832B0, {{&X86Context::ebx, i}, {&X86Context::esi, item + 0x24}, {&X86Context::edi, info}},
+                     {at<uint32_t>(item, 0x28)});  // CG_RegisterWeapon
+        at<uint8_t>(info, 0) = 1;
+    }
+}
+
+// the hashes of the server commands' names (0x94c500, 21 of them)
+void CG_InitServerCommandHashes() {
+    static constexpr uint32_t names[21] = {0x00838C58, 0x00838C50, 0x00838C4C, 0x008352E8, 0x00838C44, 0x008325C0,
+                                           0x008325BC, 0x00838C34, 0x00838C24, 0x00838C14, 0x00838C00, 0x008352D8,
+                                           0x00838BF4, 0x00838BEC, 0x00838BE4, 0x00838BD8, 0x00838BCC, 0x00838BC8,
+                                           0x00838BC4, 0x00838BB8, 0x00831D88};
+    for (uint32_t i = 0; i < 21; i++) title_global<uint32_t>(0x0094C500 + i * 4) = 0;
+    StackDepth push_edi(4);
+    for (uint32_t i = 0; i < 21; i++)  // Com_HashKey
+        title_global<uint32_t>(0x0094C500 + i * 4) = CallReg(&X86Context::edx, names[i], 0x00292FE0, {});
+}
+
+// a localized string: the string table's text for a reference (the localization cvar 0x929b4c on, two characters or
+// more); a reference with none is copied into 0x98bd20 between the missing-text markers (0x833404.., 0x8333fc..) when
+// 0x949984 is set, with a warning naming it when 0x9491a4 is set, or as it is
+uint32_t CG_TranslateString(uint32_t text, uint32_t context) {
+    StackDepth push_esi(4);
+    uint32_t r = text;
+    const uint32_t loc = title_global<uint32_t>(0x00929B4C);
+    if (loc != 0 && at<uint32_t>(loc, 0x20) != 0 && at<uint8_t>(text, 0) != 0 && at<uint8_t>(text, 1) != 0)
+        r = CallRegs(0x0029D5F0, {{&X86Context::esi, text}, {&X86Context::eax, (loc & ~0xFFu) | at<uint8_t>(text, 1)},
+                                  {&X86Context::ecx, at<uint32_t>(loc, 0x20)}},
+                     {});  // SEH_StringEd_GetString
+    if (r != 0) return r;
+    constexpr uint32_t out = 0x0098BD20;
+    if (title_global<uint32_t>(0x00949984) == 0) {
+        for (uint32_t i = 0;; i++) {
+            const uint8_t c = at<uint8_t>(text, i);
+            at<uint8_t>(out, i) = c;
+            if (c == 0) break;
+        }
+        return out;
+    }
+    if (title_global<uint32_t>(0x009491A4) != 0) Call(0x002938F0, {7, 0x00838D04, context, text});  // a warning
+    for (uint32_t i = 0; i < 16; i += 4) title_global<uint32_t>(out + i) = title_global<uint32_t>(0x00833404 + i);
+    title_global<uint8_t>(out + 16) = title_global<uint8_t>(0x00833414);
+    uint32_t end = out;
+    while (at<uint8_t>(end, 0) != 0) end++;
+    uint32_t len = 0;
+    while (at<uint8_t>(text, len) != 0) len++;
+    for (uint32_t i = 0; i <= len; i++) at<uint8_t>(end, i) = at<uint8_t>(text, i);
+    end = out;
+    while (at<uint8_t>(end, 0) != 0) end++;
+    at<uint32_t>(end, 0) = title_global<uint32_t>(0x008333FC);
+    at<uint16_t>(end, 4) = title_global<uint16_t>(0x00833400);
+    return out;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002766A0) {
@@ -186,5 +325,37 @@ DECOMP_FUNC(0027ADA0) {
 // the number in eax
 DECOMP_FUNC(0027AF30) {
     ctx.eax = uint32_t(decomp::CG_ParseInfoValueT());
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0027ACB0) {
+    decomp::CG_InitConsoleCommands();
+    decomp::ReturnCdecl(ctx);
+}
+
+// whether the command was one of the client game's, in eax
+DECOMP_FUNC(00279DD0) {
+    ctx.eax = decomp::CG_ConsoleCommand();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00279E50) {
+    decomp::CG_Fade_f();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00286290) {
+    decomp::CG_RegisterItems();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002774A0) {
+    decomp::CG_InitServerCommandHashes();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the text in eax, the context on the stack; the translated text in eax
+DECOMP_FUNC(0027B9F0) {
+    ctx.eax = decomp::CG_TranslateString(ctx.eax, decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }

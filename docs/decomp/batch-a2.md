@@ -14,3 +14,9 @@
 | CG_PrecacheConfigStringAssets (the assets of config strings 0x2d4..0x3d3) | 0x0027B9A0 | cg_main.cpp | instruction by instruction; checked in play (1 call at load, identical) and 1 made-up call |
 | CG_ParseServerinfo (the map name from the server info) | 0x0027ADA0 | cg_main.cpp | instruction by instruction; checked in play (1 call, identical) and 1 made-up call |
 | CG_ParseInfoValueT (a number from config string 3's info) | 0x0027AF30 | cg_main.cpp | instruction by instruction; the play does not reach it; 1 made-up call |
+| CG_InitServerCommandHashes (the hashes of the 21 server command names) | 0x002774A0 | cg_main.cpp | instruction by instruction; checked in play (1 call, identical) and 1 made-up call |
+| CG_InitConsoleCommands (the client game's console commands registered) | 0x0027ACB0 | cg_main.cpp | instruction by instruction; checked in play (1 call, identical) and 1 made-up call |
+| CG_ConsoleCommand (a console command run if it is the client game's) | 0x00279DD0 | cg_main.cpp | instruction by instruction; checked in play (1 call, identical) and 4 made-up command lines: none, a known one, an unknown one, a known one in capitals |
+| CG_Fade_f (the "fade" command: a screen fade to an alpha over some seconds) | 0x00279E50 | cg_main.cpp | instruction by instruction; the play does not reach it; 4 made-up command lines: too few words, a timed fade, an instant one, negative numbers |
+| CG_RegisterItems (the items named in config string 8 registered) | 0x00286290 | cg_main.cpp | instruction by instruction; the string copied to the game's local; checked in play (1 call, identical) and 6 made-up item strings with registered items cleared |
+| CG_TranslateString (a localized string, or the reference marked as missing) | 0x0027B9F0 | cg_main.cpp | instruction by instruction; checked in play (10 calls, identical) and 20 made-up texts (empty, one character, missing and known references, plain text) with both missing-text flags each way |
