@@ -16,3 +16,13 @@
 | AnimTree_HasActiveLeaf_r | 0x2AEE60 | xanim.cpp | play check (10), fork test (400) |
 | AnimTree_SetTime_r | 0x2AEFE0 | xanim.cpp | play check (10), fork test (400) |
 | AnimTree_UpdateNoteIndex | 0x2AEBF0 | xanim.cpp | play check (10), fork test (400) |
+| AnimTree_ClearGoalWeight | 0x2BE720 | xanim.cpp | play check (100), fork test (400) |
+| AnimTree_ClearGoalWeight_r | 0x2C3E60 | xanim.cpp | play check (1), fork test (400) |
+| AnimTree_ClearChildGoalWeights | 0x2C9A90 | xanim.cpp | play check (1), fork test (400) |
+| AnimTree_ClearNode_r | 0x2C3AE0 | xanim.cpp | fork test (400) |
+| AnimTree_FreeInfo | 0x2BFAD0 | xanim.cpp | play check (10), fork test (400) |
+| AnimData_EnsureLoaded | 0x2BFB90 | xanim.cpp | play check (200) |
+| AnimTree_EnsureAnimLoaded | 0x250E70 | xanim.cpp | fork test (396) |
+| AnimTree_BlendWeightsForModel | 0x2CF530 | xanim.cpp | play check (100) |
+| AnimTree_NotifyNotetrack | 0x2BFAA0 | xanim.cpp | play check (10) |
+| AnimTree_Free | 0x2AF200 | xanim.cpp | fork test (236) |
