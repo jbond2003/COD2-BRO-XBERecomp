@@ -3397,6 +3397,273 @@ uint32_t PM_SlideMove(uint32_t gravity) {
     return bump != 0;
 }
 
+// a velocity clipped to a trace's plane (+0x10) with PM_ClipVelocity's overclip, the dot product summed x, y, z
+static void StepClipXYZ(uint32_t ps, uint32_t trace) {
+    const float nx = at<float>(trace, 0x10), ny = at<float>(trace, 0x14), nz = at<float>(trace, 0x18);
+    const float yy = ny * at<float>(ps, 0x14);
+    const float xx = nx * at<float>(ps, 0x10);
+    const float xy = xx + yy;
+    const float zz = nz * at<float>(ps, 0x18);
+    const float back = OverClip(xy + zz);
+    const float bx = nx * back;
+    at<float>(ps, 0x10) = at<float>(ps, 0x10) - bx;
+    const float by = ny * back;
+    at<float>(ps, 0x14) = at<float>(ps, 0x14) - by;
+    const float bz = nz * back;
+    at<float>(ps, 0x18) = at<float>(ps, 0x18) - bz;
+}
+
+// the same, the dot product summed y, z, x
+static void StepClipYZX(uint32_t ps, uint32_t trace) {
+    const float nx = at<float>(trace, 0x10), ny = at<float>(trace, 0x14), nz = at<float>(trace, 0x18);
+    const float yy = ny * at<float>(ps, 0x14);
+    const float zz = nz * at<float>(ps, 0x18);
+    const float yz = yy + zz;
+    const float xx = at<float>(ps, 0x10) * nx;
+    const float back = OverClip(yz + xx);
+    const float bx = nx * back;
+    at<float>(ps, 0x10) = at<float>(ps, 0x10) - bx;
+    const float by = ny * back;
+    at<float>(ps, 0x14) = at<float>(ps, 0x14) - by;
+    const float bz = nz * back;
+    at<float>(ps, 0x18) = at<float>(ps, 0x18) - bz;
+}
+
+// the move with steps (Q3 PM_StepSlideMove): PM_SlideMove; when it hit something on the ground, or mantling
+// (flag 0x2000, up to ps +0x74 plus 0x0083f05c), the move is tried again from a step up (0x0083eb00, 0x0083eb98
+// with flag 1) and stepped back down (and 0x0083eef8 more on the ground), kept when it went further (by
+// 0x0083eb88) than the plain one or the mantle is not done; a step onto an entity with +0x23c set is undone; a
+// mantle's rise is limited to its height (the speed of a jump to it); a step of more than half a unit, unless
+// prone or blocked (0x002e2a30), is the event 0x91 with its height clamped to -16..24, slows the velocity and with
+// more than 3 units on the ground and a footstep sound advances the bob cycle (ps +0x28) with its footstep event
+void PM_StepSlideMove(uint32_t gravity) {
+    // the game's own frame (aligned to 16, 0xb4 bytes and three registers): the trace, the points and velocities
+    // at their places in it and the calls made at its depth, since the traces keep pointers into the frames
+    struct Frame {
+        uint32_t entry = t_ctx->esp;
+        ~Frame() { t_ctx->esp = entry; }
+    } frame;
+    const uint32_t base = ((frame.entry - 4) & ~15u) - 0xC0;
+    t_ctx->esp = base;
+    const uint32_t start_o = base + 0x20, down_o = base + 0x30, down_v = base + 0x40, down = base + 0x50;
+    const uint32_t start_v = base + 0x60, trace = base + 0x70, up = base + 0xB0;
+    uint32_t pm = Pm();
+    uint32_t ps = at<uint32_t>(pm, 0);
+    at<uint32_t>(trace, 0x30) = 0;
+    at<uint32_t>(trace, 0x34) = 0;
+    float delta = 0.0f;
+    bool ground;
+    const uint32_t flags0 = at<uint32_t>(ps, 0x2C);
+    if (flags0 & 0x10) {
+        at<uint32_t>(ps, 0x2C) = flags0 & 0xFFFFDFFFu;
+        ground = false;
+        at<float>(at<uint32_t>(pm, 0), 0x74) = 0.0f;
+    } else if (title_global<uint32_t>(0x0095FFB0)) {
+        ground = true;
+    } else {
+        ground = false;
+        if ((flags0 & 0x2000) && at<uint32_t>(ps, 0x30)) {
+            at<uint32_t>(ps, 0x2C) = at<uint32_t>(ps, 0x2C) & 0xFFFFDFFFu;
+            at<float>(at<uint32_t>(pm, 0), 0x74) = 0.0f;
+        }
+    }
+    ps = at<uint32_t>(pm, 0);
+    for (int i = 0; i < 3; i++) at<float>(start_o, i * 4) = at<float>(ps, i * 4);
+    for (int i = 0; i < 3; i++) at<float>(start_v, i * 4) = at<float>(ps, 0x10 + i * 4);
+    const uint32_t hit = Call(0x002EAC90, {gravity});
+    pm = Pm();
+    ps = at<uint32_t>(pm, 0);
+    const uint32_t flags = at<uint32_t>(ps, 0x2C);
+    float step_size = (flags & 1) ? g(0x0083EB98) : g(0x0083EB00);
+    bool mantle = false;
+    const float start_z = at<float>(start_o, 8);
+    if (!at<uint32_t>(ps, 0x60)) {
+        if ((flags & 0x2000) && at<uint32_t>(ps, 0x30)) {
+            at<uint32_t>(ps, 0x2C) = at<uint32_t>(ps, 0x2C) & 0xFFFFDFFFu;
+            at<float>(at<uint32_t>(pm, 0), 0x74) = 0.0f;
+        }
+        bool up_ok = false;
+        if (hit) {
+            ps = at<uint32_t>(pm, 0);
+            if (at<uint32_t>(ps, 0x2C) & 0x2000) {
+                const float top = at<float>(ps, 0x74) + g(0x0083F05C);
+                if (top > start_z) {
+                    const float full = start_z + g(0x0083EB00);
+                    step_size = g(0x0083EB00);
+                    if (full > top) {
+                        step_size = top - start_z;
+                        if (g(0x0083EB20) > step_size) return;
+                    }
+                    mantle = true;
+                    up_ok = true;
+                }
+            }
+        }
+        if (!up_ok) {
+            ps = at<uint32_t>(pm, 0);
+            if (!(at<uint8_t>(ps, 0x2C) & 0x10)) return;
+            if (!(at<float>(ps, 0x18) > g(0x0083EAFC))) return;
+        }
+    }
+    ps = at<uint32_t>(pm, 0);
+    at<float>(down_o, 8) = at<float>(ps, 8);
+    for (int i = 0; i < 3; i++) at<float>(down_v, i * 4) = at<float>(ps, 0x10 + i * 4);
+    at<float>(down_o, 0) = at<float>(ps, 0);
+    at<float>(down_o, 4) = at<float>(ps, 4);
+    const float dx = at<float>(ps, 0) - at<float>(start_o, 0);
+    const float dy = at<float>(ps, 4) - at<float>(start_o, 4);
+    if (hit) {
+        const float raised = start_z + step_size;
+        at<float>(up, 0) = at<float>(start_o, 0);
+        at<float>(up, 4) = at<float>(start_o, 4);
+        at<float>(up, 8) = raised + g(0x0083EB20);
+        Call(0x002EA190, {trace, start_o, pm + 0x100, pm + 0x110, up, at<uint32_t>(ps, 0x7C), at<uint32_t>(pm, 0x5C)});
+        const float one = g(0x0083EB20);
+        const float room = step_size + one;
+        const float went = room * at<float>(trace, 0x20);
+        delta = went - one;
+        if (one > delta) {
+            delta = 0.0f;
+        } else {
+            pm = Pm();
+            at<float>(at<uint32_t>(pm, 0), 0) = at<float>(up, 0);
+            at<float>(at<uint32_t>(pm, 0), 4) = at<float>(up, 4);
+            const float z = at<float>(start_o, 8) + delta;
+            at<float>(at<uint32_t>(pm, 0), 8) = z;
+            for (int i = 0; i < 3; i++) at<float>(at<uint32_t>(pm, 0), 0x10 + i * 4) = at<float>(start_v, i * 4);
+            Call(0x002EAC90, {gravity});
+        }
+        pm = Pm();
+    }
+    if (ground || !(delta == 0.0f)) {
+        at<float>(down, 0) = at<float>(at<uint32_t>(pm, 0), 0);
+        at<float>(down, 4) = at<float>(at<uint32_t>(pm, 0), 4);
+        float z = at<float>(at<uint32_t>(pm, 0), 8) - delta;
+        if (ground) z = z - g(0x0083EEF8);
+        at<float>(down, 8) = z;
+        ps = at<uint32_t>(pm, 0);
+        Call(0x002EA190, {trace, ps, pm + 0x100, pm + 0x110, down, at<uint32_t>(ps, 0x7C), at<uint32_t>(pm, 0x5C)});
+        const uint32_t num = at<uint32_t>(trace, 0x30);
+        if (num) {
+            const uint32_t index = num & 0xFFF;
+            uint32_t ent = 0;
+            if (int32_t(index) < 0x540 && (num >> 12) == title_global<uint32_t>(0x0097A96C + index * 8))
+                ent = title_global<uint32_t>(0x0097A968 + index * 8);
+            if (at<uint32_t>(ent, 0x23C)) {
+                pm = Pm();
+                for (int i = 0; i < 3; i++) at<float>(at<uint32_t>(pm, 0), i * 4) = at<float>(down_o, i * 4);
+                for (int i = 0; i < 3; i++) at<float>(at<uint32_t>(pm, 0), 0x10 + i * 4) = at<float>(down_v, i * 4);
+                return;
+            }
+        }
+        pm = Pm();
+        if (g(0x0083EB20) > at<float>(trace, 0x20)) {
+            for (int i = 0; i < 3; i++) at<float>(at<uint32_t>(pm, 0), i * 4) = at<float>(trace, i * 4);
+            StepClipXYZ(at<uint32_t>(pm, 0), trace);
+        } else if (!(delta == 0.0f)) {
+            ps = at<uint32_t>(pm, 0);
+            at<float>(ps, 8) = at<float>(ps, 8) - delta;
+        }
+    }
+    ps = at<uint32_t>(pm, 0);
+    // the stepped move against the plain one, along the velocity
+    const float ox = at<float>(ps, 0) - at<float>(start_o, 0);
+    const float oy = at<float>(ps, 4) - at<float>(start_o, 4);
+    const float sx = ox * at<float>(ps, 0x10);
+    const float sy = at<float>(ps, 0x14) * oy;
+    const float stepped = sy + sx;
+    const float py = at<float>(ps, 0x14) * dy;
+    const float px = dx * at<float>(ps, 0x10);
+    const float pxy = py + px;
+    const float plain = pxy + g(0x0083EB88);
+    bool use_down = plain >= stepped;
+    if (!use_down) {
+        if (!mantle) goto event;
+        const float top = at<float>(ps, 0x74) + g(0x0083F05C);
+        use_down = at<float>(ps, 8) >= top;
+    }
+    if (use_down) {
+        for (int i = 0; i < 3; i++) at<float>(at<uint32_t>(pm, 0), i * 4) = at<float>(down_o, i * 4);
+        for (int i = 0; i < 3; i++) at<float>(at<uint32_t>(pm, 0), 0x10 + i * 4) = at<float>(down_v, i * 4);
+        if (ground) {
+            at<float>(down, 0) = at<float>(at<uint32_t>(pm, 0), 0);
+            at<float>(down, 4) = at<float>(at<uint32_t>(pm, 0), 4);
+            at<float>(down, 8) = at<float>(at<uint32_t>(pm, 0), 8) - g(0x0083EEF8);
+            ps = at<uint32_t>(pm, 0);
+            Call(0x002EA190, {trace, ps, pm + 0x100, pm + 0x110, down, at<uint32_t>(ps, 0x7C), at<uint32_t>(pm, 0x5C)});
+            pm = Pm();
+            if (g(0x0083EB20) > at<float>(trace, 0x20)) {
+                for (int i = 0; i < 3; i++) at<float>(at<uint32_t>(pm, 0), i * 4) = at<float>(trace, i * 4);
+                StepClipYZX(at<uint32_t>(pm, 0), trace);
+            }
+        }
+    }
+    if (mantle) {
+        ps = at<uint32_t>(pm, 0);
+        const float rise = at<float>(ps, 8) - at<float>(down_o, 8);
+        if (rise > 0.0f) {
+            const float above = at<float>(ps, 0x74) + g(0x0083F05C);
+            const float left = above - at<float>(ps, 8);
+            if (g(0x0083EBF8) > left) {
+                at<float>(ps, 0x18) = 0.0f;
+            } else {
+                const double grav = double(int32_t(at<uint32_t>(ps, 0x48)));
+                const double twice = X87(double(left) + double(left));
+                const double product = X87(grav * twice);
+                const double speed = X87(std::sqrt(product));
+                if (double(at<float>(ps, 0x18)) > speed) at<float>(ps, 0x18) = float(speed);
+            }
+        }
+    }
+event:
+    if (!ground) return;
+    pm = Pm();
+    ps = at<uint32_t>(pm, 0);
+    if (at<int32_t>(ps, 0x24) >= 4) return;
+    if (!CallRegs(0x002E2A30, {{&X86Context::eax, start_o}, {&X86Context::esi, start_v}}, {})) return;
+    pm = Pm();
+    ps = at<uint32_t>(pm, 0);
+    const double rose = X87(double(at<float>(ps, 8)) - double(at<float>(down_o, 8)));
+    const float rose_f = float(rose);
+    const double size = std::fabs(rose);
+    if (!(size > double(g(0x0083EB24)))) return;
+    const float rounded = rose_f + g(0x0083EB24);
+    int32_t height = sse_cvtt(rounded);
+    if (height == 0) return;
+    if (height < -16) height = -16;
+    else if (height > 24) height = 24;
+    const uint32_t slot = at<uint32_t>(ps, 0xC4) & 3;
+    at<uint32_t>(ps, 0xC8 + slot * 4) = 0x91;
+    at<uint32_t>(ps, 0xD8 + (at<uint32_t>(ps, 0xC4) & 3) * 4) = uint32_t(height + 0x80) & 0xFF;
+    at<uint32_t>(ps, 0xC4) = at<uint32_t>(ps, 0xC4) + 1;
+    ps = at<uint32_t>(pm, 0);
+    const float climbed = at<float>(ps, 8) - at<float>(start_o, 8);
+    const float climb = std::bit_cast<float>(std::bit_cast<uint32_t>(climbed) & 0x7FFFFFFFu);
+    const float part = climb / step_size;
+    float scale = g(0x0083EB20) - part;
+    scale = scale * g(0x0083EBC0);
+    scale = scale + g(0x0083F200);
+    at<float>(ps, 0x10) = scale * at<float>(ps, 0x10);
+    ps = at<uint32_t>(pm, 0);
+    at<float>(ps, 0x14) = at<float>(ps, 0x14) * scale;
+    ps = at<uint32_t>(pm, 0);
+    at<float>(ps, 0x18) = at<float>(ps, 0x18) * scale;
+    const int32_t steps = height < 0 ? -height : height;
+    if (steps <= 3) return;
+    ps = at<uint32_t>(pm, 0);
+    if (!at<uint32_t>(ps, 0x60)) return;
+    if (!Call(0x002B5EA0, {})) return;
+    int32_t half = steps / 2;
+    if (half > 4) half = 4;
+    const int32_t old = at<int32_t>(ps, 0x28);
+    float bob = float(half) * g(0x0083F1FC);
+    bob = bob + g(0x0083F1F8);
+    bob = bob + float(old);
+    at<uint32_t>(ps, 0x28) = uint32_t(sse_cvtt(bob)) & 0xFF;
+    CallRegs(0x002EBC80, {{&X86Context::eax, uint32_t(old)}, {&X86Context::edx, 1}},
+             {at<uint32_t>(at<uint32_t>(Pm(), 0), 0x28)});
+}
+
 }  // namespace decomp
 
 // the player state in ecx, the height in eax, fast on the stack
@@ -3772,6 +4039,12 @@ DECOMP_FUNC(002F1220) {
 // gravity on the stack
 DECOMP_FUNC(002EAC90) {
     ctx.eax = decomp::PM_SlideMove(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// gravity on the stack
+DECOMP_FUNC(002EC330) {
+    decomp::PM_StepSlideMove(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
