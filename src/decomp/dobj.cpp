@@ -448,6 +448,57 @@ uint32_t DObj_GetTransformedBounds(uint32_t axis, uint32_t obj, uint32_t mins, u
     return maxs;
 }
 
+// DObj_GetBoneIndex (object in eax; stdcall: name): the index, run on through the models (+0x38, count +0x2e), of
+// the first bone with that name (12-byte entries at parts +0x14, the name at +4), or -1. The game keeps its model
+// pointer in the name's argument slot
+uint32_t DObj_GetBoneIndex(uint32_t obj, uint32_t name, uint32_t slot) {
+    const int32_t n = at<uint8_t>(obj, 0x2E);
+    if (n <= 0) return 0xFFFFFFFF;
+    uint32_t base = 0;
+    uint32_t models = obj + 0x38;
+    at<uint32_t>(slot, 0) = models;
+    for (int32_t i = 0; i < n; i++) {
+        const uint32_t model = at<uint32_t>(models, 0);
+        const uint32_t parts = at<uint32_t>(at<uint32_t>(model + XModel_FirstLod(model) * 4, 0x24), 8);
+        const uint32_t count = at<uint32_t>(parts, 0x10);
+        for (uint32_t j = 0; j < count; j++) {
+            const uint32_t k = j < count ? j : 0;
+            if (at<uint32_t>(at<uint32_t>(parts, 0x14) + k * 12, 4) == name) {
+                if (int32_t(j) >= 0) return base + j;
+                break;
+            }
+        }
+        const uint32_t lod = at<uint32_t>(model + XModel_FirstLod(model) * 4, 0x24);
+        if (at<uint32_t>(lod, 8) != 0) base += at<uint32_t>(at<uint32_t>(lod, 8), 0x10);
+        models += 4;
+        at<uint32_t>(slot, 0) = models;
+    }
+    return 0xFFFFFFFF;
+}
+
+// BoneMatrix_Load (source in eax, destination in ecx): the four rows of a bone matrix (x y z, 16 bytes apart) into
+// four 16-byte rows {x, y, z, x}. The game leaves the last row in xmm0, its z and y in xmm1 and xmm2, its z in eax,
+// its x in edx and the last row's address in ecx
+void BoneMatrix_Load(uint32_t src, uint32_t dst) {
+    for (uint32_t r = 0; r < 4; r++) {
+        const uint32_t x = at<uint32_t>(src, r * 0x10);
+        const uint32_t y = at<uint32_t>(src, r * 0x10 + 4);
+        const uint32_t z = at<uint32_t>(src, r * 0x10 + 8);
+        at<uint32_t>(dst, r * 0x10) = x;
+        at<uint32_t>(dst, r * 0x10 + 4) = y;
+        at<uint32_t>(dst, r * 0x10 + 8) = z;
+        at<uint32_t>(dst, r * 0x10 + 12) = x;
+    }
+    auto& c = *t_ctx;
+    for (uint32_t k = 0; k < 4; k++) c.xmm[0].u[k] = at<uint32_t>(dst, 0x30 + k * 4);
+    c.xmm[1].u[0] = at<uint32_t>(src, 0x38);
+    c.xmm[2].u[0] = at<uint32_t>(src, 0x34);
+    for (uint32_t k = 1; k < 4; k++) c.xmm[1].u[k] = c.xmm[2].u[k] = 0;
+    c.eax = at<uint32_t>(src, 0x38);
+    c.edx = at<uint32_t>(src, 0x30);
+    c.ecx = dst + 0x30;
+}
+
 }  // namespace decomp
 
 // the object in edi, the level in esi
@@ -545,5 +596,17 @@ DECOMP_FUNC(002BE7C0) {
 DECOMP_FUNC(0023D7B0) {
     ctx.eax = decomp::DObj_GetTransformedBounds(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                                                 ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the object in eax
+DECOMP_FUNC(0023A440) {
+    ctx.eax = decomp::DObj_GetBoneIndex(ctx.eax, decomp::Arg(ctx, 0), ctx.esp + 4);
+    ctx.esp += 4 + 4;
+}
+
+// the source in eax, the destination in ecx
+DECOMP_FUNC(0029C790) {
+    decomp::BoneMatrix_Load(ctx.eax, ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }

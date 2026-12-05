@@ -24,3 +24,7 @@
 | XModel_Free | 0x23CEA0 | dobj.cpp | play check (10), fork test (300) |
 | XModel_FreeAnimStates | 0x2BE7C0 | dobj.cpp | fork test (300) |
 | DObj_GetTransformedBounds | 0x23D7B0 | dobj.cpp | fork test (300) |
+| DObj_GetBoneIndex | 0x23A440 | dobj.cpp | play check (200), fork test (400) |
+| AnimTree_BlendWeights_r | 0x2C9C20 | xanim.cpp | play check (50), fork test (400) |
+| BoneMatrix_Load | 0x29C790 | dobj.cpp | play check (300), fork test (400) |
+| AnimData_Purge | 0x2C4AE0 | xanim.cpp | play check (1), fork test (400, no notetracks) |
