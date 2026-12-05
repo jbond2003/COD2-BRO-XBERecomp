@@ -4544,6 +4544,196 @@ void FxLineDomain_Generate(uint32_t domain, uint32_t out) {
     ctx.edx = at<uint32_t>(domain, 0x14);
 }
 
+// the 0x53 quad op (ecx, table 0x7c8490) set up from a source: its +0x14 lanes to +0x20, +0 and +4 to +0x30, +0x28
+// and +0x2c to +0x38, its +8 lanes (through a 16-byte aligned local) to +0x10, and its kind (+4) 0x53, or 0x853
+// when the source's +0x24 is set; eax the op
+void FxOp53_Init(uint32_t op, uint32_t src) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t A = (entry - 4) & ~15u, L = A - 0x10;
+    at<uint32_t>(op, 4) = 0;
+    at<uint32_t>(op, 8) = 0;
+    at<uint32_t>(op, 0) = 0x007C8490;
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(op, 0x20 + i) = at<uint32_t>(src, 0x14 + i);
+    at<uint32_t>(op, 0x30) = at<uint32_t>(src, 0);
+    at<uint32_t>(op, 0x34) = at<uint32_t>(src, 4);
+    at<uint32_t>(op, 0x38) = at<uint32_t>(src, 0x28);
+    at<uint32_t>(op, 0x3C) = at<uint32_t>(src, 0x2C);
+    kernel::W32(A - 0x20, ctx.edi);
+    for (uint32_t i = 0; i < 4; i++) {
+        ctx.xmm[0].u[i] = at<uint32_t>(src, 8 + i * 4);
+        kernel::W32(L + i * 4, ctx.xmm[0].u[i]);
+    }
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(op, 0x10 + i) = kernel::R32(L + i);
+    ctx.edx = 0x53;
+    ctx.ecx = src;
+    if (at<uint32_t>(src, 0x24) != 0) {
+        ctx.ecx = 0x853;
+        at<uint32_t>(op, 4) = 0x853;
+    } else {
+        at<uint32_t>(op, 4) = 0x53;
+    }
+    ctx.eax = op;
+}
+
+// the grid op (ecx, table 0x7c8220) set up as a 0x53 op (0x9ef00), then its columns (source +0x30) and cells less one
+// (columns times rows +0x34) as floats (+0x40, +0x44), one over each (+0x48, +0x4c), its +8 lanes again to +0x10
+// (through a 16-byte aligned local) and its kind 0x153, or 0x953 when the source's +0x24 is set; eax the op
+void FxOpGrid_Init(uint32_t op, uint32_t src) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, saved_ebp = ctx.ebp;
+    kernel::W32(entry - 4, saved_ebp);
+    const uint32_t A = (entry - 4) & ~15u, L = A - 0x10;
+    kernel::W32(A - 0x1C, ctx.esi);
+    kernel::W32(A - 0x20, ctx.edi);
+    ctx.ebp = entry - 4;
+    ctx.esp = A - 0x20;
+    CallRegs(0x0009EF00, {{&X86Context::ecx, op}, {&X86Context::esi, op}, {&X86Context::edi, src}}, {src});
+    ctx.esp = entry;
+    ctx.ebp = saved_ebp;
+    at<uint32_t>(op, 0) = 0x007C8220;
+    const int32_t cols = int32_t(at<uint32_t>(src, 0x30)), rows = int32_t(at<uint32_t>(src, 0x34));
+    ctx.xmm[0].f[0] = float(cols);
+    at<float>(op, 0x40) = ctx.xmm[0].f[0];
+    const uint32_t cells = at<uint32_t>(src, 0x34) * at<uint32_t>(src, 0x30) - 1;
+    ctx.xmm[0].f[0] = float(int32_t(cells));
+    at<float>(op, 0x44) = ctx.xmm[0].f[0];
+    ctx.xmm[1].f[0] = float(cols);
+    const float one = g(0x0083EB20);
+    float inv = one;
+    inv = inv / ctx.xmm[1].f[0];
+    ctx.xmm[2].f[0] = inv;
+    ctx.xmm[2].u[1] = ctx.xmm[2].u[2] = ctx.xmm[2].u[3] = 0;
+    at<float>(op, 0x48) = inv;
+    ctx.xmm[1].f[0] = float(rows);
+    float inv2 = one;
+    inv2 = inv2 / ctx.xmm[1].f[0];
+    at<float>(op, 0x4C) = inv2;
+    for (uint32_t i = 0; i < 4; i++) {
+        ctx.xmm[0].u[i] = at<uint32_t>(src, 8 + i * 4);
+        kernel::W32(L + i * 4, ctx.xmm[0].u[i]);
+    }
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(op, 0x10 + i) = kernel::R32(L + i);
+    ctx.edx = kernel::R32(L + 8);
+    ctx.ecx = at<uint32_t>(src, 0x24);
+    at<uint32_t>(op, 4) = ctx.ecx != 0 ? 0x953 : 0x153;
+    ctx.eax = op;
+}
+
+// a pool slot's (ecx: slot size +0x14, base +0x18, slot table +0x1c, 8 bytes each) tag (low 24 bits of +4) set for
+// the slot holding `address`; 0 when the tag is above the slot size or already set, else the address
+uint32_t FxPool_SetSlotTag(uint32_t pool, uint32_t address, uint32_t tag) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(8);  // esi, edi
+    const int32_t size = int32_t(at<uint32_t>(pool, 0x14));
+    if (int32_t(tag) > size) return 0;
+    StackDepth push_ebx(4);
+    const int32_t delta = int32_t(address - at<uint32_t>(pool, 0x18));
+    const int32_t index = delta / size;
+    const uint32_t slot = at<uint32_t>(pool, 0x1C) + uint32_t(index) * 8;
+    ctx.ecx = slot;
+    const uint32_t old = at<uint32_t>(slot, 4);
+    ctx.edx = uint32_t(int32_t(old << 8) >> 8);
+    if (tag == ctx.edx) return 0;
+    ctx.edx = ((old ^ tag) & 0xFFFFFF) ^ old;
+    at<uint32_t>(slot, 4) = ctx.edx;
+    return address;
+}
+
+// an effect's (ecx: stages +0x50, count word +0x56, 0x3c bytes each) stage sizes: each stage's vertex format (+0x18)
+// collected as in FxEffectStage_CollectFormat, and the sum of each one's vertex size (+0x1c) times its count (+0)
+// kept in +0x64; eax what the last add leaves
+uint32_t FxEffect_ComputeStageSizes(uint32_t effect) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(16);  // ebx, ebp, esi, edi
+    const uint32_t begin = at<uint32_t>(effect, 0x50);
+    const uint32_t end = uint32_t(int32_t(at<int16_t>(effect, 0x56))) * 0x3C + begin;
+    uint32_t total = 0, eax = ctx.eax;
+    ctx.ecx = begin;
+    for (uint32_t s = begin; s != end; s += 0x3C) {
+        const uint32_t format = s + 0x18;
+        const uint32_t list = at<uint32_t>(s, 0x14);
+        if (list != 0)
+            CallRegs(0x0009C9B0, {{&X86Context::eax, format}, {&X86Context::ecx, list}, {&X86Context::ebx, total},
+                                  {&X86Context::ebp, effect}, {&X86Context::esi, s}, {&X86Context::edi, end}},
+                     {format});
+        eax = at<uint32_t>(s, 0x10);
+        if (eax != 0)
+            eax = CallRegs(0x000A0860, {{&X86Context::eax, eax}, {&X86Context::ecx, format}, {&X86Context::ebx, total},
+                                        {&X86Context::ebp, effect}, {&X86Context::esi, s}, {&X86Context::edi, end}},
+                           {at<uint32_t>(eax, 4)});
+        eax = CallRegs(0x000A0860, {{&X86Context::eax, eax}, {&X86Context::ecx, format}, {&X86Context::ebx, total},
+                                    {&X86Context::ebp, effect}, {&X86Context::esi, s}, {&X86Context::edi, end}},
+                       {0x600});
+        ctx.edx = at<uint32_t>(s, 0x1C) * at<uint32_t>(s, 0);
+        total += ctx.edx;
+    }
+    at<uint32_t>(effect, 0x64) = total;
+    return eax;
+}
+
+// a pointer array (ecx: data +0, capacity and count words +4, +6) made with `count` copies of a value: the data from
+// the allocator (its table +4, the allocator's flag 0x909948 off around it); both words 0 when out of memory; eax
+// the array
+void FxPtrArray_InitFill(uint32_t array, uint32_t count, uint32_t value) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(12);  // ebx, esi, edi
+    const uint32_t flag = title_global<uint32_t>(0x00909948);
+    const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+    title_global<uint32_t>(0x00909948) = 0;
+    const uint32_t p = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 4),
+                                {{&X86Context::eax, at<uint32_t>(alloc, 0)}, {&X86Context::ecx, alloc},
+                                 {&X86Context::edx, count * 4}, {&X86Context::ebx, flag}, {&X86Context::esi, array},
+                                 {&X86Context::edi, count}},
+                                {count * 4, 4});
+    title_global<uint32_t>(0x00909948) = flag;
+    at<uint32_t>(array, 0) = p;
+    if (p == 0) {
+        at<uint16_t>(array, 6) = 0;
+        at<uint16_t>(array, 4) = 0;
+        return;
+    }
+    at<uint16_t>(array, 6) = uint16_t(count);
+    at<uint16_t>(array, 4) = uint16_t(count);
+    if (int16_t(count) <= 0) return;
+    ctx.ecx = value;
+    for (int32_t i = 0; i < int32_t(at<int16_t>(array, 6)); i++) {
+        at<uint32_t>(at<uint32_t>(array, 0), uint32_t(i) * 4) = at<uint32_t>(value, 0);
+        ctx.edx = uint32_t(int32_t(at<int16_t>(array, 6)));
+    }
+}
+
+// an effect (ecx) set up: +0x40 the lanes of 0x7c50e0 (through locals) with 1 last, its stage and emitter arrays
+// (+0x50, +0x58) and +0x64 cleared, +0x68 0x40, its matrix set up (0x1c140), its name set (0x96370) and +0xac to
+// +0xc0 cleared; eax the effect
+void FxEffect_Init(uint32_t effect, uint32_t name) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t L = entry - 0x10;
+    StackDepth frame(0x18);  // the locals, esi, edi
+    for (uint32_t i = 0; i < 4; i++) {
+        ctx.xmm[0].u[i] = title_global<uint32_t>(0x007C50E0 + i * 4);
+        kernel::W32(L + i * 4, ctx.xmm[0].u[i]);
+    }
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(effect, 0x40 + i) = kernel::R32(L + i);
+    at<float>(effect, 0x4C) = g(0x0083EB20);
+    ctx.xmm[0].f[0] = g(0x0083EB20);
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    at<uint32_t>(effect, 0x50) = 0;
+    at<uint16_t>(effect, 0x54) = 0;
+    at<uint16_t>(effect, 0x56) = 0;
+    at<uint32_t>(effect, 0x58) = 0;
+    at<uint16_t>(effect, 0x5C) = 0;
+    at<uint16_t>(effect, 0x5E) = 0;
+    at<uint32_t>(effect, 0x64) = 0;
+    at<uint32_t>(effect, 0x68) = 0x40;
+    CallRegs(0x0001C140, {{&X86Context::eax, L}, {&X86Context::esi, effect}, {&X86Context::edi, 0}}, {effect});
+    CallRegs(0x00096370, {{&X86Context::ecx, effect}, {&X86Context::esi, effect}, {&X86Context::edi, 0}}, {name});
+    for (uint32_t i = 0; i < 0x18; i += 4) at<uint32_t>(effect, 0xAC + i) = 0;
+    ctx.eax = effect;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -5934,4 +6124,42 @@ DECOMP_FUNC(0009C520) {
 DECOMP_FUNC(000A5340) {
     decomp::FxLineDomain_Generate(ctx.ecx, decomp::Arg(ctx, 1));
     ctx.esp += 4 + 8;
+}
+
+// the op in ecx, the source on the stack (ret 4)
+DECOMP_FUNC(0009EF00) {
+    decomp::FxOp53_Init(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the op in ecx, the source on the stack (ret 4)
+DECOMP_FUNC(0009ED10) {
+    decomp::FxOpGrid_Init(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the pool in ecx, the address and the tag on the stack (ret 8)
+DECOMP_FUNC(0009B710) {
+    ctx.eax = decomp::FxPool_SetSlotTag(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the effect in ecx
+DECOMP_FUNC(00096630) {
+    ctx.eax = decomp::FxEffect_ComputeStageSizes(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the array in ecx, the count and the value on the stack (ret 8); eax the array
+DECOMP_FUNC(0009C5A0) {
+    const uint32_t array = ctx.ecx;
+    decomp::FxPtrArray_InitFill(array, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.eax = array;
+    ctx.esp += 4 + 8;
+}
+
+// the effect in ecx, the name on the stack (ret 4); eax the effect
+DECOMP_FUNC(00096C20) {
+    decomp::FxEffect_Init(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
 }

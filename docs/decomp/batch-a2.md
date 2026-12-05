@@ -31,3 +31,9 @@
 | Effect emitter entry set (FxEffect_SetEmitterEntry) | 0x96500 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
 | Action set up (FxAction_Init) | 0x9C520 | src/decomp/fx.cpp | play check, 50 calls, bad 0 |
 | Point on a line domain (FxLineDomain_Generate) | 0xA5340 | src/decomp/fx.cpp | play check, 300 calls, bad 0 |
+| Op 53 set up (FxOp53_Init) | 0x9EF00 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Grid op set up (FxOpGrid_Init) | 0x9ED10 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Pool slot tag set (FxPool_SetSlotTag) | 0x9B710 | src/decomp/fx.cpp | not reached in play; made-up tests: tag above size, already set, new, negative, address below base |
+| Effect stage sizes (FxEffect_ComputeStageSizes) | 0x96630 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Pointer array filled (FxPtrArray_InitFill) | 0x9C5A0 | src/decomp/fx.cpp | play check, 100 calls, bad 0 |
+| Effect set up (FxEffect_Init) | 0x96C20 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
