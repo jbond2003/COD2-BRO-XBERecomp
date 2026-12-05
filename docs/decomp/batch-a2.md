@@ -13,3 +13,8 @@
 | White text, font 4 (CG_DrawWhiteStringFont4) | 0x275FF0 | src/decomp/cg_main.cpp | made-up test bad 0 |
 | White flash colour (CG_UpdateWhiteFlashColor) | 0x2764C0 | src/decomp/cg_main.cpp | play 10 calls bad 0; made-up tests (off, no start, old, fresh, future, edge) bad 0 |
 | White flash colour, second copy | 0x276530 | src/decomp/cg_main.cpp | play 10 calls bad 0; made-up tests as above bad 0 |
+| Shell shock blur (CG_DrawShellShockBlur) | 0x277C50 | src/decomp/cg_main.cpp | play 10 calls bad 0; made-up tests (cvar off, no shock, zero and negative length, over, running) bad 0 |
+| Shell shock load command (CG_ShellShockLoad_f) | 0x27D730 | src/decomp/cg_main.cpp | made-up tests (usage with 0 and 2 arguments, a missing file) bad 0 |
+| Shell shock save command (CG_ShellShockSave_f) | 0x27D6D0 | src/decomp/cg_main.cpp | made-up tests of the usage line bad 0 (the save itself writes a file, not run) |
+| Objectives during their fade (CG_DrawObjectives) | 0x281F30 | src/decomp/cg_main.cpp | play 10 calls bad 0; made-up tests (scoreboard, late state, no fade, running fade, no colour, over) bad 0 |
+| Damage blend (CG_DrawDamageBlend) | 0x2780A0 | src/decomp/cg_main.cpp | play 10 calls bad 0; made-up tests (off, over, small, capped, NaN and negative scale) bad 0 |

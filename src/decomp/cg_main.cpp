@@ -878,6 +878,115 @@ void CG_UpdateWhiteFlashColor() {
     FillFadeColor(one, fraction);
 }
 
+// CG_DrawShellShockBlur: while shell shock (0x973a4c start, 0x973a50 length) is on and the blur cvar (0x949354) set,
+// the renderer's blur (import 0x928550) and 0x973a64 = 1; else 0x973a64 = 0 (left alone when the cvar is off). eax as
+// the game leaves it
+void CG_DrawShellShockBlur() {
+    X86Context& ctx = *t_ctx;
+    ctx.edx = 0;
+    ctx.eax = title_global<uint32_t>(0x00949354);
+    if (ctx.eax == 0) return;
+    ctx.eax = title_global<uint32_t>(0x00973A4C);
+    if (ctx.eax != 0) {
+        const uint32_t length = title_global<uint32_t>(0x00973A50);
+        ctx.ecx = length;
+        if (Wrap(length) > 0) {
+            ctx.eax = ctx.eax - title_global<uint32_t>(kTime) + length;
+            if (Wrap(ctx.eax) > 0) {
+                ctx.eax = Call(title_global<uint32_t>(0x00928550), {});
+                title_global<uint32_t>(0x00973A64) = 1;
+                return;
+            }
+        }
+    }
+    title_global<uint32_t>(0x00973A64) = 0;
+}
+
+// CG_ShellShockLoad_f / CG_ShellShockSave_f: with one argument (0x934248 == 2), its text (0x92df94; at most 127
+// characters, in the frame) to CG_ShellShock_LoadParams (0x27c8f0, eax) or CG_ShellShock_SaveParams (0x27c990,
+// stack); else the usage line (0x839bb8 / 0x839b94) printed. eax as they leave it
+uint32_t CG_ShellShockFile_f(bool save) {
+    X86Context& ctx = *t_ctx;
+    StackDepth frame(0x80);
+    const uint32_t text = ctx.esp;
+    if (title_global<uint32_t>(0x00934248) != 2) return Call(kPrintf, {save ? 0x00839B94u : 0x00839BB8u});
+    {
+        // the copy's arguments stay pushed for the save
+        StackDepth args(0xC);
+        Call(0x001EED80, {text, title_global<uint32_t>(0x0092DF94), 0x7F});
+        if (save) {
+            at<uint8_t>(text, 0x7F) = 0;
+            return Call(0x0027C990, {text});
+        }
+    }
+    at<uint8_t>(text, 0x7F) = 0;
+    return CallEax(0x0027C8F0, text, {});
+}
+
+// CG_DrawObjectives: unless the scoreboard (0x94c7a4 with 0x94bf6c) shows or the game state (0x972574) is 4 or more,
+// while the objectives fade (0x973a78 on, 0x973a7c start) runs: CG_DrawObjectiveList (0x27e630; eax the colour, the
+// alpha 1 - the fade's alpha, or 1 with the colour 0x82eb9c when CG_FadeColor gives none). 1 when drawn, else 0
+uint32_t CG_DrawObjectives() {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_ecx(4);
+    const uint32_t slot = ctx.esp;
+    kernel::W32(slot, ctx.ecx);
+    const bool scores = title_global<uint32_t>(0x0094C7A4) != 0 && title_global<uint32_t>(0x0094BF6C) != 0;
+    if (scores || Wrap(title_global<uint32_t>(0x00972574)) >= 4 || title_global<uint32_t>(0x00973A78) == 0) return 0;
+    uint32_t color =
+        CallRegs(0x00275E50, {{&X86Context::edx, title_global<uint32_t>(0x00973A7C)}, {&X86Context::ecx, 100}}, {});
+    float alpha = g(0x0083EB20);
+    if (color == 0) {
+        color = 0x0082EB9C;
+    } else {
+        alpha = alpha - at<float>(color, 0xC);
+        at<float>(color, 0xC) = alpha;
+    }
+    ctx.xmm[0].u[0] = Bits(alpha), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    at<float>(slot, 0) = alpha;
+    CallEax(0x0027E630, color, {Bits(alpha)});
+    return 1;
+}
+
+// CG_DrawDamageBlend: while damage shows (0x971aa8 set, 0x972f7c ahead of the time), the red blend (colour 0x83eca0,
+// 0, 0, alpha) over -10, -10, 650 x 490 through 0x277bd0: alpha = min(0x83ece8, |ms left x 0x83ec1c x 0x972f80|) (x87,
+// a NaN kept) x 0x83eca0 x 0x83ed28. eax as the game leaves it
+uint32_t CG_DrawDamageBlend() {
+    X86Context& ctx = *t_ctx;
+    StackDepth frame(0x14);
+    const uint32_t L = ctx.esp;
+    if (title_global<uint32_t>(0x00971AA8) == 0) return 0;
+    const uint32_t until = title_global<uint32_t>(0x00972F7C);
+    const uint32_t now = title_global<uint32_t>(kTime);
+    ctx.ecx = now;
+    if (!(Wrap(until) > Wrap(now))) return until;
+    float blend = g(0x0083ECE8);
+    at<uint32_t>(L, 0) = until - now;
+    x87_push(ctx, double(int32_t(at<uint32_t>(L, 0))));
+    X87_ST(0) = X87(X87_ST(0) * double(g(0x0083EC1C)));
+    X87_ST(0) = X87(X87_ST(0) * double(g(0x00972F80)));
+    X87_ST(0) = std::fabs(X87_ST(0));
+    at<float>(L, 0) = float(X87_ST(0));
+    x87_pop(ctx);
+    x87_push(ctx, double(g(0x0083ECE8)));
+    x87_push(ctx, double(at<float>(L, 0)));
+    const double v = X87_ST(0), cap = X87_ST(1);
+    x87_pop(ctx);
+    x87_pop(ctx);
+    if (!(v > cap)) blend = at<float>(L, 0);
+    const float red = g(0x0083ECA0);
+    const float scaled = blend * red;
+    const float alpha = scaled * g(0x0083ED28);
+    ctx.xmm[0].u[0] = Bits(alpha), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    ctx.xmm[1].u[0] = Bits(red), ctx.xmm[1].u[1] = 0, ctx.xmm[1].u[2] = 0, ctx.xmm[1].u[3] = 0;
+    for (int i = 0; i < 4; i++) ctx.xmm[2].u[i] = 0;
+    at<float>(L, 4) = red;
+    at<uint32_t>(L, 8) = 0;
+    at<uint32_t>(L, 0xC) = 0;
+    at<float>(L, 0x10) = alpha;
+    return CallEax(0x00277BD0, L + 4, {0xC1200000, 0xC1200000, 0x44228000, 0x43F50000});
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002766A0) {
@@ -1067,5 +1176,30 @@ DECOMP_FUNC(002764C0) {
 // the same code again
 DECOMP_FUNC(00276530) {
     decomp::CG_UpdateWhiteFlashColor();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00277C50) {
+    decomp::CG_DrawShellShockBlur();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0027D730) {
+    ctx.eax = decomp::CG_ShellShockFile_f(false);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0027D6D0) {
+    ctx.eax = decomp::CG_ShellShockFile_f(true);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00281F30) {
+    ctx.eax = decomp::CG_DrawObjectives();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002780A0) {
+    ctx.eax = decomp::CG_DrawDamageBlend();
     decomp::ReturnCdecl(ctx);
 }
