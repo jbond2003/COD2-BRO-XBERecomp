@@ -2643,6 +2643,101 @@ float Vec3_PitchDegrees(uint32_t v) {
     return r;
 }
 
+// CM_SegmentHitsMeshTriangle: a segment (start, end, its direction) against a mesh's triangles that the box (edi
+// mins, the last argument maxs) overlaps: the triangle walk (0x0001bf40, its stack of words at 0x0090a020 seeded
+// with the root +0x40) over the mesh esi; for each triangle facing the direction (plane +0x44) whose plane the
+// segment crosses and whose bounds (corner indices +0x3c, six bits each, into the corners +0x34) are within the
+// box by the margins 0x0082e3c0, the crossing point inside all three edges (cross products along the plane,
+// none below 0x0082e680) answers 1. Else 0 with the walk's leftover eax (the walk keeps the upper half of the eax
+// the game leaves before each call)
+uint32_t CM_SegmentHitsMeshTriangle(uint32_t mesh, uint32_t mins, uint32_t start, uint32_t end, uint32_t dir,
+                                    uint32_t maxs) {
+    KeepEsp keep;
+    t_ctx->esp = ((t_ctx->esp - 4) & ~15u) - 0x9C - 4;
+    title_global<uint16_t>(0x0090A022) = at<uint16_t>(mesh, 0x40);
+    title_global<uint16_t>(0x0090A020) = 0;
+    title_global<uint16_t>(0x0090A024) = 0;
+    title_global<uint16_t>(0x0090A620) = 3;
+    // the walk keeps the upper half of the eax it is given: the game's leftover at each call
+    uint32_t eax = maxs;
+    auto next = [&]() { return CallRegs(0x0001BF40, {{&X86Context::ecx, mesh}, {&X86Context::eax, eax}}, {maxs, mins}); };
+    auto vec = [&](uint32_t p, float* out) {
+        for (uint32_t k = 0; k < 4; k++) out[k] = at<float>(p, k * 4);
+    };
+    auto dot3 = [&](const float* a, const float* b) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = a[k] * b[k];
+        const float xy = m[0] + m[1];
+        return xy + m[2];
+    };
+    // (a x b) as the game's shuffles make it, dotted with the plane
+    auto edge = [&](const float* a, const float* b, const float* n) {
+        float w[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            const uint32_t k1 = (k + 1) % 3;
+            const float u = a[k] * b[k1];
+            const float v = a[k1] * b[k];
+            w[k] = u - v;
+        }
+        const float r[3] = {w[1], w[2], w[0]};
+        return dot3(r, n);
+    };
+    uint32_t r;
+    for (r = next(); (r & 0xFFFF) != 0xFFFF; r = next()) {
+        const uint32_t c = r & 0xFFFF;
+        float P[4], D[4], S[4], E[4];
+        vec(at<uint32_t>(mesh, 0x44) + c * 16, P);
+        vec(dir, D);
+        eax = std::bit_cast<uint32_t>(P[3]);
+        if (!(0.0f > dot3(D, P))) continue;
+        eax = start;
+        vec(start, S);
+        vec(end, E);
+        const float ds = dot3(P, S) + P[3];
+        const float de = dot3(P, E) + P[3];
+        const float side = ds * de;
+        if (!(0.0f > side)) continue;
+        eax = maxs;
+        const uint32_t idx = at<uint32_t>(at<uint32_t>(mesh, 0x3C), c * 4);
+        const uint32_t corners = at<uint32_t>(mesh, 0x34);
+        float v0[4], v1[4], v2[4];
+        vec(corners + (idx & 0x3F) * 16, v0);
+        vec(corners + ((idx >> 6) & 0x3F) * 16, v1);
+        vec(corners + ((idx >> 12) & 0x3F) * 16, v2);
+        uint32_t inside = 0;
+        for (uint32_t k = 0; k < 3; k++) {
+            float hi = v0[k] > v1[k] ? v0[k] : v1[k];
+            float lo = v0[k] < v1[k] ? v0[k] : v1[k];
+            hi = hi > v2[k] ? hi : v2[k];
+            lo = lo < v2[k] ? lo : v2[k];
+            const float over = at<float>(maxs, k * 4) - hi;
+            const float under = lo - at<float>(mins, k * 4);
+            const float m = under > over ? under : over;
+            if (m < title_global<float>(0x0082E3C0 + k * 4)) inside |= 1u << k;
+        }
+        if (inside != 7) continue;
+        const float span = ds - de;
+        const float f = ds / span;
+        float H[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            const float m = f * D[k];
+            H[k] = S[k] + m;
+        }
+        float a[3], b[3];
+        for (uint32_t k = 0; k < 3; k++) a[k] = v0[k] - v1[k], b[k] = H[k] - v1[k];
+        const float c1 = edge(a, b, P);
+        for (uint32_t k = 0; k < 3; k++) a[k] = v1[k] - v2[k], b[k] = H[k] - v2[k];
+        const float c2 = edge(a, b, P);
+        for (uint32_t k = 0; k < 3; k++) a[k] = v2[k] - v0[k], b[k] = H[k] - v0[k];
+        const float c3 = edge(a, b, P);
+        const float c4[4] = {c3, c2, c1, c1};
+        eax = 0;
+        for (uint32_t k = 0; k < 4; k++) eax |= (c4[k] < title_global<float>(0x0082E680 + k * 4) ? 1u : 0u) << k;
+        if (!(eax & 7)) return 1;
+    }
+    return r & ~0xFFu;
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -3048,6 +3143,13 @@ DECOMP_FUNC(002D4A60) {
 // esi the vector; the angle in xmm0
 DECOMP_FUNC(002A11F0) {
     ctx.xmm[0].f[0] = decomp::Vec3_PitchDegrees(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// esi mesh, edi mins; start, end, direction and maxs on the stack; the answer in al
+DECOMP_FUNC(002D1980) {
+    ctx.eax = decomp::CM_SegmentHitsMeshTriangle(ctx.esi, ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1),
+                                                 decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
     decomp::ReturnCdecl(ctx);
 }
 
