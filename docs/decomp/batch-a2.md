@@ -14,3 +14,12 @@
 | Point within a Z hemisphere domain (FxZ hemisphere domain_Within) | 0xA5130 | src/decomp/fx.cpp | not reached in play; made-up tests: points inside, outside, above and below the centre |
 | Emitter table made (FxEmitterTable_New) | 0x96D70 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
 | Emitters freed (FxEmitters_FreeAll) | 0x9F3C0 | src/decomp/fx.cpp | not reached in play; made-up tests: three, one, none, into a made-up global system pool |
+| Stage table made (FxStageTable_New) | 0x96CD0 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Vector range made, table 0x7c5ad8 (FxVectorRange_New5ad8) | 0x9A2F0 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Vector range made, table 0x7c5b38 (FxVectorRange_New5b38) | 0x9A4C0 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Effect stage count set (FxEffect_SetStageCount) | 0x968D0 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Block given back to a pool set (FxPools_Release) | 0x9BC50 | src/decomp/fx.cpp | play check, 200 calls, bad 0 |
+| Particle library set up (FX_InitParticleLibrary) | 0x9C070 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Log set up (FxLog_Init) | 0x9D040 | src/decomp/fx.cpp | play check, 1 call, bad 0 |
+| Action vector compacted (FxAction_Compact) | 0x9C3C0 | src/decomp/fx.cpp | not reached in play; made-up tests: entries with nulls, all null, empty |
+| Pointer vector reserved (apsPtrVector_Reserve) | 0x9F4C0 | src/decomp/fx.cpp | not reached in play; made-up tests: big enough, grown with two pointers, grown from nothing |
