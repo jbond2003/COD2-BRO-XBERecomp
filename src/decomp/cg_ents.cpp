@@ -1185,6 +1185,85 @@ void CG_TracePoint(uint32_t mask, uint32_t end, uint32_t result, uint32_t start,
     TraceFrom(result, start, mins, maxs, end, skip, mask, 0, maxs, end, 0x00286D37, 0x00286D7F);
 }
 
+// an item picked up (ecx): cg.itemPickup (0x972ecc) and its times (0x972ed0, blend 0x972ed4) at cg.time; for a weapon
+// (type +0x24 1, unless 0x947fa4 is set) the time and the weapon's tag (+0x28) as text into two vmCvars
+void CG_ItemPickup(int32_t item_num) {
+    const uint32_t item = uint32_t(item_num) * 0x34 + 0x0096BD10;  // bg_itemlist
+    title_global<int32_t>(0x00972ECC) = item_num;
+    const uint32_t time = title_global<uint32_t>(kTime);
+    const uint32_t tag = at<uint32_t>(item, 0x28);
+    title_global<uint32_t>(0x00972ED0) = time;
+    title_global<uint32_t>(0x00972ED4) = time;
+    if (at<uint32_t>(item, 0x24) != 1 || title_global<uint32_t>(0x00947FA4) != 0) return;
+    StackDepth frame_depth(8);  // esi, ebx; the arguments below stay pushed until the end
+    uint32_t text;
+    {
+        text = Call(0x002A93D0, {0x0082DED4, time});  // va("%i")
+        StackDepth args(8);
+        // Cvar_Set2(the vmCvar's cvar name, text, force), then Cvar_Update(ebx vmCvar)
+        Call(0x0029C030, {title_global<uint32_t>(0x00940A10 + title_global<uint32_t>(0x0094C230) * 0x2C), text, 1});
+        StackDepth args2(12);
+        CallReg(&X86Context::ebx, 0x0094C230, 0x00296EC0, {});
+        text = Call(0x002A93D0, {0x0082DED4, tag});
+        StackDepth args3(8);
+        Call(0x0029C030, {title_global<uint32_t>(0x00940A10 + title_global<uint32_t>(0x00947F98) * 0x2C), text, 1});
+    }
+    CallReg(&X86Context::ebx, 0x00947F98, 0x00296EC0, {});
+}
+
+// where an entity's eyes are (into out): the player's from the snapshot (origin +0x10, plus the view height +0xbc,
+// leaned by +0x5c); another's at its DObj's tag (named by tag, its hash kept at 0x98ebd4 once made) when it has one,
+// else its origin (+0x20) raised by the stance height (prone 0x929b6c, crouched 0x9354b4, standing 0x9341c4) when
+// its client info (+0x23c) is set. Always 1; a stale handle leaves out as it was.
+uint32_t CG_GetEntityEyePosition(uint32_t out, uint32_t handle, uint32_t tag_name) {
+    const uint32_t entry = t_ctx->esp;
+    StackDepth frame_depth(0x48);  // locals, esi
+    const uint32_t snap = title_global<uint32_t>(kSnap);
+    if (handle == at<uint32_t>(snap, 0x8C)) {
+        at<uint32_t>(out, 0) = at<uint32_t>(snap, 0x10);
+        at<uint32_t>(out, 4) = at<uint32_t>(title_global<uint32_t>(kSnap), 0x14);
+        const float z = at<float>(title_global<uint32_t>(kSnap), 0x18);
+        at<float>(out, 8) = z;
+        at<float>(out, 8) = at<float>(title_global<uint32_t>(kSnap), 0xBC) + z;
+        t_ctx->xmm[1].f[0] = at<float>(title_global<uint32_t>(kSnap), 0x5C);  // the lean
+        CallReg(&X86Context::esi, out, 0x002D9CC0, {title_global<uint32_t>(0x00972BF4), 0x41800000, 0x41A00000});
+        return 1;
+    }
+    StackDepth push_ebx(4);
+    const int32_t index = int32_t(handle & 0xFFF);
+    if (index >= 0x540 || (handle >> 12) != title_global<uint32_t>(kEntities + 4 + uint32_t(index) * 8)) return 1;
+    const uint32_t cent = title_global<uint32_t>(kEntities + uint32_t(index) * 8);
+    if (cent == 0) return 1;
+    if (!(title_global<uint8_t>(0x0098EBD8) & 1)) {
+        const uint32_t made = title_global<uint32_t>(0x0098EBD8) | 1;
+        title_global<uint32_t>(0x0098EBD8) = made;
+        title_global<uint32_t>(0x0098EBD4) = CallRegs(  // Com_HashKey(edx name)
+            0x00292FE0, {{&X86Context::eax, made}, {&X86Context::ecx, handle >> 12}, {&X86Context::edx, tag_name}}, {});
+    }
+    const uint32_t obj = at<uint32_t>(cent, 0x22C);
+    if (obj != 0) {
+        const int32_t bone = int32_t(CallRegs(
+            0x0023AEA0, {{&X86Context::eax, obj}, {&X86Context::esi, title_global<uint32_t>(0x0098EBD4)}}, {}));
+        if (bone >= 0) {
+            const uint32_t matrix = entry - 0x40;  // the game's local
+            Call(0x002E3780, {cent, uint32_t(bone), matrix});  // the bone's world matrix
+            for (uint32_t k = 0; k < 3; k++) at<uint32_t>(out, k * 4) = at<uint32_t>(matrix, 0x30 + k * 4);  // origin
+            return 1;
+        }
+    }
+    at<uint32_t>(out, 0) = at<uint32_t>(cent, 0x20);
+    at<uint32_t>(out, 4) = at<uint32_t>(cent, 0x24);
+    const float z = at<float>(cent, 0x28);
+    kernel::W32(entry - 0x44, Bits(z));
+    at<float>(out, 8) = z;
+    const uint32_t info = CallEax(0x00013860, entry + 4, {});  // the cent of the handle in the argument
+    if (at<uint32_t>(info, 0x23C) == 0) return 1;
+    const uint32_t flags = at<uint32_t>(cent, 0x10);
+    const uint32_t height = (flags & 0x40) ? 0x00929B6C : (flags & 0x20) ? 0x009354B4 : 0x009341C4;
+    at<float>(out, 8) = float(title_global<int32_t>(height)) + z;
+    return 1;
+}
+
 }  // namespace decomp
 
 // the record in edx; the answer in eax
@@ -1410,5 +1489,17 @@ DECOMP_FUNC(00286C60) {
 DECOMP_FUNC(00286D00) {
     decomp::CG_TracePoint(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                           decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the item in ecx
+DECOMP_FUNC(0027CD20) {
+    decomp::CG_ItemPickup(int32_t(ctx.ecx));
+    decomp::ReturnCdecl(ctx);
+}
+
+// out in edi; the entity's handle and the tag's name on the stack; 1 in eax
+DECOMP_FUNC(002860F0) {
+    ctx.eax = decomp::CG_GetEntityEyePosition(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
