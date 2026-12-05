@@ -33,3 +33,10 @@
 | Actor_IsOnClaimedNode (on its claimed node) | 0x201520 | src/decomp/actor.cpp | fork: 60 cases bad 0, xmm0-4 |
 | Actor_ExpirePathPlanes (suppression slots expired) | 0x1FA860 | src/decomp/actor.cpp | play: 300 calls bad 0 |
 | Actor_ThinkStateMachine (state machine frame) | 0x2025C0 | src/decomp/actor.cpp | play: 300 calls bad 0 |
+| Path_DropPassedPoints (passed path points dropped) | 0x1FED20 | src/decomp/actor.cpp | fork: 60 cases bad 0, xmm0-4 (4 made-up inputs crash the original too) |
+| Sentient_SetGoalNode (goal node and radius) | 0x200A00 | src/decomp/actor.cpp | play: 300 calls bad 0; fork: 60 cases bad 0, xmm0-4 |
+| Sentient_ClearNodeClaim (node claim let go) | 0x2BA2A0 | src/decomp/actor.cpp | fork: 40 cases bad 0 |
+| Sentient_ClaimNodeTimed (timed node claim) | 0x2BA1C0 | src/decomp/actor.cpp | fork: 40 cases bad 0 |
+| Sentient_ClaimNodeIndefinitely (node claimed for good) | 0x2BA360 | src/decomp/actor.cpp | fork: 40 cases bad 0 |
+| Path_ShrinkLookahead (lookahead shrunk by the turns left) | 0x1FCEF0 | src/decomp/actor.cpp | fork: 60 cases bad 0, xmm0-4 |
+| Actor_MainCharacterPriority (entity's priority to the AI) | 0x1FFAC0 | src/decomp/actor.cpp | fork: 40 cases bad 0 |

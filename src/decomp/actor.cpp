@@ -2722,3 +2722,44 @@ DECOMP_FUNC(002025C0) {
     ctx.eax = decomp::Actor_ThinkStateMachine(ctx.esi, Arg(ctx, 0));
     ctx.esp += 8;
 }
+
+// the count in eax, the path in esi
+DECOMP_FUNC(001FED20) {
+    ctx.eax = decomp::Path_DropPassedPoints(ctx.esi, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the sentient in ebx, the handle on the stack (ret 4; its low word is cleared when a claim is released)
+DECOMP_FUNC(00200A00) {
+    ctx.eax = decomp::Sentient_SetGoalNode(ctx.ebx, ctx.esp + 4, ctx.eax);
+    ctx.esp += 8;
+}
+
+// the node in edx
+DECOMP_FUNC(002BA2A0) {
+    ctx.eax = decomp::Sentient_ClearNodeClaim(ctx.edx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the node in edx
+DECOMP_FUNC(002BA1C0) {
+    ctx.eax = decomp::Sentient_ClaimNodeTimed(ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the node in ecx, the sentient in eax
+DECOMP_FUNC(002BA360) {
+    ctx.eax = decomp::Sentient_ClaimNodeIndefinitely(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in edx, the origin in ecx
+DECOMP_FUNC(001FCEF0) {
+    ctx.eax = decomp::Path_ShrinkLookahead(ctx.edx, ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(001FFAC0) {
+    ctx.eax = uint32_t(decomp::Actor_MainCharacterPriority(Arg(ctx, 0)));
+    decomp::ReturnCdecl(ctx);
+}
