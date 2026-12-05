@@ -476,3 +476,51 @@ DECOMP_FUNC(0024BB70) {
     decomp::Vehicle_RunThinks();
     decomp::ReturnCdecl(ctx);
 }
+
+// ent, push, scale, a3 and a4 on the stack (scale's slot kept clamped)
+DECOMP_FUNC(0025A400) {
+    using decomp::Arg;
+    decomp::Vehicle_ApplyPush(Arg(ctx, 0), Arg(ctx, 1), decomp::ArgF(ctx, 2), decomp::ArgF(ctx, 3), Arg(ctx, 4), ctx.esp + 12);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the pain callback's arguments on the stack: self, attacker, ..., the direction sixth
+DECOMP_FUNC(0025B810) {
+    decomp::Vehicle_Pain(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 5));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the die callback's arguments on the stack: self, inflictor, attacker, ..., the direction eighth
+DECOMP_FUNC(00266390) {
+    decomp::Vehicle_Die(decomp::Arg(ctx, 0), decomp::Arg(ctx, 2), decomp::Arg(ctx, 7));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00259D60) {
+    decomp::Vehicle_InitBrushModels();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the turret in edi
+DECOMP_FUNC(0025CC60) {
+    decomp::G_ClientStopUsingTurret(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity and msec on the stack
+DECOMP_FUNC(00270F90) {
+    decomp::Vehicle_UpdateTurret(decomp::Arg(ctx, 0), int32_t(decomp::Arg(ctx, 1)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// self on the stack
+DECOMP_FUNC(0025B950) {
+    decomp::Vehicle_Controller(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the weapon in eax, the player state in esi; whether it was given in eax
+DECOMP_FUNC(002B5690) {
+    ctx.eax = decomp::G_GivePlayerWeapon(ctx.esi, ctx.eax) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
