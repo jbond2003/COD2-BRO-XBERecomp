@@ -39,6 +39,10 @@ firing, aiming) and prints one line per function reached, for example
 returns its result there. A function missing from the list was not reached by the play. When the checker was
 built, a planted change of one part in ten thousand in one function was caught on every check.
 
+Recursive and nested calls: while the original runs, its calls to other decompiled functions (and to itself) go
+through `sub_` and so run the decompiled versions, and checks inside a check are skipped. Only the top level is
+original against decomp, so tests of a recursive function pick inputs that put each path at the top level.
+
 Known false alarms: a status word written by the host sound thread (a DirectSound packet, E_PENDING 0x8000000A or
 E_ABORT 0x80004004, for example at 0x0090AA50) can change between the two runs and show as one BAD in a function
 that happens to share its page; a repeat run is clean. CG_vmMain and CG_RegisterGraphics read the clock through the
