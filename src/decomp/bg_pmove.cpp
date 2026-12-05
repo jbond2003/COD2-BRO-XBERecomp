@@ -1019,6 +1019,422 @@ uint32_t PM_UpdateWeaponRechamber(uint32_t finish) {
     AddEvent(at<uint32_t>(pm, 0), 0xA7);
     return 0;
 }
+
+// the weapon delay of a reload (ps +0x38): in the reload start and its end states (7, 8) the def's +0x600 (at most
+// +0x5fc), else the reload's time (+0x5f0, from empty +0x5f4) or +0x5f8 when shorter; for a weapon that needs
+// rechambering (+0x6d8 and its bit in ps +0x400) at most +0x5e4 (the weapon time standing in for none), and 1 for 0;
+// left alone at 0 otherwise
+void PM_SetReloadDelay() {
+    const uint32_t ps = Ps();
+    const uint32_t state = at<uint32_t>(ps, 0x84);
+    const uint32_t def = title_global<uint32_t>(kWeaponDef);
+    int32_t delay;
+    if (state == 7 || state == 8) {
+        delay = at<int32_t>(def, 0x600);
+        if (delay != 0) {
+            if (!(delay < at<int32_t>(def, 0x5FC))) delay = at<int32_t>(def, 0x5FC);
+        }
+    } else {
+        const bool empty = ClipAmmo(ps, at<uint32_t>(ps, 0x80)) == 0 && at<uint32_t>(def, 0x94) == 0;
+        delay = at<int32_t>(def, empty ? 0x5F4 : 0x5F0);
+        const int32_t quick = at<int32_t>(def, 0x5F8);
+        if (quick != 0 && quick < delay) delay = quick;
+    }
+    if (at<uint32_t>(def, 0x6D8)) {
+        const uint32_t weapon = at<uint32_t>(ps, 0x80);
+        if (at<uint32_t>(ps, 0x400 + uint32_t(int32_t(weapon) >> 5) * 4) & (1u << (weapon & 0x1F))) {
+            if (delay == 0) delay = at<int32_t>(ps, 0x34);
+            const int32_t rechamber = at<int32_t>(def, 0x5E4);
+            if (rechamber < delay) delay = rechamber;
+            at<int32_t>(ps, 0x38) = delay == 0 ? 1 : delay;
+            return;
+        }
+    }
+    if (delay != 0) at<int32_t>(ps, 0x38) = delay;
+}
+
+// a reload begun from ready, firing or rechambering with a real weapon: with a reload start animation (def +0x708
+// and +0x5fc) legs 0xd, the start's time, state 7 and event 0x9b, then its delay; else PM_StartReload
+void PM_BeginWeaponReload() {
+    const uint32_t pm = Pm();
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    const uint32_t state = at<uint32_t>(ps, 0x84);
+    if (state != 0 && state != 3 && state != 4) return;
+    const int32_t weapon = at<int32_t>(ps, 0x80);
+    if (weapon == 0 || weapon > title_global<int32_t>(0x0095F4D4)) return;
+    const uint32_t def = title_global<uint32_t>(kWeaponDef);
+    if (!at<uint32_t>(def, 0x708) || !at<uint32_t>(def, 0x5FC)) {
+        PM_StartReload();
+        return;
+    }
+    CallReg(&X86Context::ecx, 0x0D, kStartLegsAnim, {});
+    at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = at<uint32_t>(title_global<uint32_t>(kWeaponDef), 0x5FC);
+    at<uint32_t>(at<uint32_t>(pm, 0), 0x84) = 7;
+    AddEvent(at<uint32_t>(pm, 0), 0x9B);
+    PM_SetReloadDelay();
+}
+
+// the jump: half a second after the last landing (ps +0x70), not with move flag 0x800, not heading for the crouched
+// or standing view height, not aiming a class 3 weapon, with an up move (pm +0x1a) of 10 or more (cleared instead
+// with flag 8): PM_StartJump(39); off a ladder (flag 0x10) the upward speed scaled by 0x0083eb58 and the velocity
+// (0x0083ebe8) along the flat forward (pml +0), first pushed off the ladder's plane (ps +0x64) when facing into it;
+// the jump event, and ps +0x4f0 raised by 0x00830c1c up to 0x0083eb8c; 1 when jumping
+uint32_t PM_CheckJump() {
+    const uint32_t pm = Pm();
+    uint32_t ps = at<uint32_t>(pm, 0);
+    if (Wrap(at<uint32_t>(pm, 0x04) - at<uint32_t>(ps, 0x70)) < 0x1F4) return 0;
+    const uint32_t flags = at<uint32_t>(ps, 0x2C);
+    if (flags & 0x800) return 0;
+    const int32_t height = at<int32_t>(ps, 0xA8);
+    if (height == at<int32_t>(ps, 0x424) || height == at<int32_t>(ps, 0x420)) return 0;
+    if ((flags & 0x20) &&
+        at<int32_t>(at<uint32_t>(title_global<uint32_t>(kWeaponDefs), at<uint32_t>(ps, 0x80) * 4), 0x98) == 3)
+        return 0;
+    if (at<int8_t>(pm, 0x1A) < 0x0A) return 0;
+    if (flags & 0x08) {
+        at<uint8_t>(pm, 0x1A) = 0;
+        return 0;
+    }
+    PM_StartJump(std::bit_cast<float>(0x421C0000u));
+    ps = at<uint32_t>(pm, 0);
+    if (at<uint8_t>(ps, 0x2C) & 0x10) {
+        at<float>(ps, 0x18) = at<float>(ps, 0x18) * g(0x0083EB58);
+        GuestArray<float, 3> dir({g(0x0095FF80), g(0x0095FF84), 0.0f});
+        const uint32_t v = dir.addr();
+        CallReg(&X86Context::esi, v, 0x00297770, {});
+        ps = at<uint32_t>(pm, 0);
+        const float a = at<float>(ps, 0x64) * g(0x0095FF80);
+        const float b = at<float>(ps, 0x6C) * g(0x0095FF88);
+        const float ab = a + b;
+        const float c = at<float>(ps, 0x68) * g(0x0095FF84);
+        const float facing = ab + c;
+        if (0.0f > facing) {
+            const float v0 = at<float>(v, 0), v1 = at<float>(v, 4), v2 = at<float>(v, 8);
+            const float p0 = at<float>(ps, 0x64) * v0;
+            const float p2 = at<float>(ps, 0x6C) * v2;
+            const float p02 = p0 + p2;
+            const float p1 = at<float>(ps, 0x68) * v1;
+            float into = p02 + p1;
+            into = into * g(0x0083EC5C);
+            const float d0 = at<float>(ps, 0x64) * into;
+            const float d1 = into * at<float>(ps, 0x68);
+            const float d2 = into * at<float>(ps, 0x6C);
+            at<float>(v, 0) = d0 + v0;
+            at<float>(v, 4) = d1 + v1;
+            at<float>(v, 8) = d2 + v2;
+            CallReg(&X86Context::esi, v, 0x00297770, {});
+        }
+        const float speed = g(0x0083EBE8);
+        at<float>(ps, 0x10) = at<float>(v, 0) * speed;
+        at<float>(at<uint32_t>(pm, 0), 0x14) = at<float>(v, 4) * speed;
+        const uint32_t now = at<uint32_t>(pm, 0);
+        at<uint32_t>(now, 0x2C) = at<uint32_t>(now, 0x2C) & 0xFFFFFFEFu;
+    }
+    CallReg(&X86Context::ecx, PM_JumpEventForSurface(), 0x002B63F0, {});
+    ps = at<uint32_t>(pm, 0);
+    at<float>(ps, 0x4F0) = at<float>(ps, 0x4F0) + g(0x00830C1C);
+    ps = at<uint32_t>(pm, 0);
+    if (at<float>(ps, 0x4F0) > g(0x0083EB8C)) at<float>(ps, 0x4F0) = g(0x0083EB8C);
+    return 1;
+}
+
+// a weapon change from the current weapon to another (in range, owned unless none), not while already dropping,
+// nor from an aimed (flag 0x20, or ps +0x88 above 0x0083ed50) class 3 weapon: delay cleared, state 2 (dropping),
+// rechamber count cleared, move flag 0x400 when prone; from a held weapon still owned and not rechambering: to its
+// alternate (def +0x718) event 0x9f, legs 0xf, the alternate's time +0x610 and its slot taken over; else, unless
+// an empty weapon of def +0x6ec, event 0x9e and legs 9, and the drop time +0x608
+void PM_BeginWeaponChange(int32_t from, int32_t to) {
+    if (to < 0 || to > title_global<int32_t>(0x0095F4D4)) return;
+    const uint32_t pm = Pm();
+    if (to != 0 && !Owns(at<uint32_t>(pm, 0), uint32_t(to))) return;
+    uint32_t ps = at<uint32_t>(pm, 0);
+    if (at<uint32_t>(ps, 0x84) == 2) return;
+    if (at<int32_t>(title_global<uint32_t>(kWeaponDef), 0x98) == 3) {
+        if (at<uint8_t>(ps, 0x2C) & 0x20) return;
+        if (at<float>(ps, 0x88) > g(0x0083ED50)) return;
+    }
+    at<uint32_t>(ps, 0x38) = 0;
+    bool plain = from == 0;
+    if (!plain) {
+        ps = at<uint32_t>(pm, 0);
+        if (!CallReg(&X86Context::edx, uint32_t(from), 0x002A9890, {ps + 0x3F0}) || at<int32_t>(ps, 0x3C) > 0)
+            plain = true;
+    }
+    if (plain) {
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = 0;
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x84) = 2;
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x3C) = 0;
+        PM_SetProneMeleeFlag();
+        return;
+    }
+    const uint32_t def = at<uint32_t>(title_global<uint32_t>(kWeaponDefs), uint32_t(from) * 4);
+    const bool alternate = to != 0 && to == at<int32_t>(def, 0x718);
+    const bool shown = !(at<uint32_t>(def, 0x6EC) && at<int32_t>(ps, 0x280 + at<uint32_t>(def, 0x5A0) * 4) == 0);
+    at<uint32_t>(ps, 0x3C) = 0;
+    if (alternate) {
+        AddEvent(at<uint32_t>(pm, 0), 0x9F);
+        CallReg(&X86Context::ecx, 0x0F, kStartLegsAnim, {});
+    } else if (shown) {
+        AddEvent(at<uint32_t>(pm, 0), 0x9E);
+        CallReg(&X86Context::ecx, 0x09, kStartLegsAnim, {});
+    }
+    at<uint32_t>(at<uint32_t>(pm, 0), 0x84) = 2;
+    PM_SetProneMeleeFlag();
+    if (!alternate) {
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = at<uint32_t>(def, 0x608);
+        return;
+    }
+    at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = at<uint32_t>(def, 0x610);
+    const uint32_t now = at<uint32_t>(pm, 0);
+    const uint32_t slot = CallReg(&X86Context::edi, now, 0x002B5400, {uint32_t(from), 1});
+    if (slot) PM_SetSlotWeapon(uint32_t(to), now, slot);
+}
+
+// the clip refilled from the reserve: as many rounds as it lacks of the clip size (0x00935338 by clip index) and the
+// reserve holds, at most the def's +0x70c (+0x710 in the reload start and end states 7 and 8, which need it) when
+// that is below the clip size
+void PM_ReloadClip() {
+    const uint32_t pm = Pm();
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    const uint32_t state = at<uint32_t>(ps, 0x84);
+    const bool ends = state == 7 || state == 8;
+    if (ends && !at<uint32_t>(title_global<uint32_t>(kWeaponDef), 0x710)) return;
+    const uint32_t def = at<uint32_t>(title_global<uint32_t>(kWeaponDefs), at<uint32_t>(ps, 0x80) * 4);
+    const uint32_t ammo = at<uint32_t>(def, 0x598);
+    const int32_t reserve = at<int32_t>(ps, 0x110 + ammo * 4);
+    const uint32_t clip = at<uint32_t>(def, 0x5A0);
+    const int32_t size = title_global<int32_t>(0x00935338 + clip * 4);
+    int32_t count = Wrap(uint32_t(size) - at<uint32_t>(ps, 0x280 + clip * 4));
+    if (count > reserve) count = reserve;
+    const int32_t limit = at<int32_t>(title_global<uint32_t>(kWeaponDef), ends ? 0x710 : 0x70C);
+    if ((ends || limit != 0) && limit < size && count > limit) count = limit;
+    if (count == 0) return;
+    at<uint32_t>(ps, 0x110 + ammo * 4) = at<uint32_t>(ps, 0x110 + ammo * 4) - uint32_t(count);
+    const uint32_t now = at<uint32_t>(pm, 0);
+    at<uint32_t>(now, 0x280 + clip * 4) = at<uint32_t>(now, 0x280 + clip * 4) + uint32_t(count);
+}
+
+// the rounds of a reload put in: for a weapon that needs rechambering (def +0x6d8 and its bit in ps +0x400) the bit
+// cleared with event 0xa8 and, while the reload's time runs, the delay set to the reload's time less the def's
+// +0x5e4 (or less 1) when that is 1 or more instead; else (and when it is not) the clip refilled; nothing more in
+// the reload start or end states without def +0x600
+void PM_ReloadAmmoAtTime() {
+    const uint32_t pm = Pm();
+    uint32_t def = title_global<uint32_t>(kWeaponDef);
+    if (at<uint32_t>(def, 0x6D8)) {
+        uint32_t ps = at<uint32_t>(pm, 0);
+        const uint32_t weapon = at<uint32_t>(ps, 0x80);
+        const uint32_t word = ps + 0x400 + uint32_t(int32_t(weapon) >> 5) * 4;
+        if (at<uint32_t>(word, 0) & (1u << (weapon & 0x1F))) {
+            at<uint32_t>(word, 0) = at<uint32_t>(word, 0) & ~(1u << (weapon & 0x1F));
+            AddEvent(at<uint32_t>(pm, 0), 0xA8);
+            ps = at<uint32_t>(pm, 0);
+            const uint32_t state = at<uint32_t>(ps, 0x84);
+            def = title_global<uint32_t>(kWeaponDef);
+            const bool ends = state == 7 || state == 8;
+            if (ends && !at<uint32_t>(def, 0x600)) return;
+            if (at<uint32_t>(ps, 0x34)) {
+                int32_t time;
+                if (ends) {
+                    time = at<int32_t>(def, 0x600);
+                    if (!(time < at<int32_t>(def, 0x5FC))) time = at<int32_t>(def, 0x5FC);
+                } else {
+                    const bool empty = ClipAmmo(ps, at<uint32_t>(ps, 0x80)) == 0 && at<uint32_t>(def, 0x94) == 0;
+                    time = at<int32_t>(def, empty ? 0x5F4 : 0x5F0);
+                    const int32_t quick = at<int32_t>(def, 0x5F8);
+                    if (quick != 0 && quick < time) time = quick;
+                }
+                int32_t point = at<int32_t>(def, 0x5E4);
+                if (!(point < time)) point = 1;
+                const int32_t delay = Wrap(uint32_t(time) - uint32_t(point));
+                if (delay >= 1) {
+                    at<int32_t>(ps, 0x38) = delay;
+                    return;
+                }
+            }
+        }
+    }
+    PM_ReloadClip();
+}
+
+// the walk's move scale of a command (Q3 PM_CmdScale for walking): the larger of the forward move (backward ones
+// scaled by ps +0x448) and the side move (scaled by ps +0x444), both on the x87; 0 for none; else the speed (ps +0x50)
+// times it over the move's length times 0x0083ed88, scaled by the stance speed: ps +0x430 crouched (flag 0x80), with
+// ps +0x4c set or in a class 3 weapon's ADS drop, else +0x438 aiming (0x10000) or +0x434; by 0x0083ec9c or 0x0083ecd0
+// for pm_type 2 and 3, else by the view height stance (+0x43c standing, +0x440 crouched, lerped while the view
+// height changes) and by 1 - pm +0x121 * 0x0083ed74 * 0x0083eb24; and by 0x0083ec44 with the command's 0x400 button
+float PM_WalkCmdScale(uint32_t cmd) {
+    const uint32_t pm = Pm();
+    const int8_t forward = at<int8_t>(cmd, 0x14);
+    double f = double(forward);
+    if (forward < 0) f = X87(f * double(at<float>(at<uint32_t>(pm, 0), 0x448)));
+    const float forward_size = float(std::fabs(f));
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    const double side = std::fabs(X87(double(at<int8_t>(cmd, 0x15)) * double(at<float>(ps, 0x444))));
+    const float largest = double(forward_size) > side ? forward_size : float(side);
+    if (largest == 0.0f) return 0.0f;
+    const int32_t r = at<int8_t>(cmd, 0x15);
+    const double speed = X87(double(at<int32_t>(ps, 0x50)) * double(largest));
+    const double ff = X87(double(at<int8_t>(cmd, 0x14)) * double(at<int8_t>(cmd, 0x14)));
+    const double length = X87(std::sqrt(X87(double(r * r) + ff)));
+    const double down = X87(length * double(g(0x0083ED88)));
+    const float scale = float(X87(speed / down));
+    const uint32_t flags = at<uint32_t>(ps, 0x2C);
+    float stance;
+    if ((flags & 0x80) || !(at<float>(ps, 0x4C) == 0.0f) ||
+        (at<uint32_t>(ps, 0x84) == 0x0D &&
+         at<int32_t>(at<uint32_t>(title_global<uint32_t>(kWeaponDefs), at<uint32_t>(ps, 0x80) * 4), 0x98) == 3))
+        stance = at<float>(ps, 0x430);
+    else
+        stance = at<float>(ps, (flags & 0x10000) ? 0x438 : 0x434);
+    float result = stance * scale;
+    const int32_t type = at<int32_t>(ps, 0x24);
+    if (type == 2) {
+        result = result * g(0x0083EC9C);
+    } else if (type == 3) {
+        result = result * g(0x0083ECD0);
+    } else {
+        const uint32_t view = PM_ViewHeightStance(ps);
+        const int32_t stand = at<int32_t>(ps, 0x420), crouch = at<int32_t>(ps, 0x424);
+        bool whole = false;
+        const float one = g(0x0083EB20);
+        float frac = PM_ViewHeightLerpFrac(crouch, stand, &whole);
+        if (!(frac == 0.0f)) {
+            const float from = (one - frac) * at<float>(ps, 0x440);
+            const float to = at<float>(ps, 0x43C) * frac;
+            const float mixed = from + to;
+            result = mixed * result;
+        } else {
+            frac = PM_ViewHeightLerpFrac(stand, crouch, &whole);
+            if (!(frac == 0.0f)) {
+                const float from = (one - frac) * at<float>(ps, 0x43C);
+                const float to = at<float>(ps, 0x440) * frac;
+                const float mixed = from + to;
+                result = mixed * result;
+            } else if (view == 1) {
+                result = at<float>(ps, 0x43C) * result;
+            } else if (view == 2) {
+                result = at<float>(ps, 0x440) * result;
+            }
+        }
+        const uint8_t extra = at<uint8_t>(Pm(), 0x121);
+        if (extra) {
+            float slow = float(extra) * g(0x0083ED74);
+            slow = slow * g(0x0083EB24);
+            const float keep = one - slow;
+            result = keep * result;
+        }
+    }
+    if (at<uint8_t>(cmd, 0x05) & 0x04) result = result * g(0x0083EC44);
+    return result;
+}
+
+// after a shot, a weapon of def +0x6ec whose clip and reserve are both empty (not class 8) leaves its slot
+// (BG_RemoveWeaponFromSlot 0x002b5530) with event 0x97
+void PM_CheckWeaponEmptied() {
+    const uint32_t pm = Pm();
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    const uint32_t weapon = at<uint32_t>(ps, 0x80);
+    const uint32_t def = at<uint32_t>(title_global<uint32_t>(kWeaponDefs), weapon * 4);
+    if (!at<uint32_t>(def, 0x6EC)) return;
+    if (at<int32_t>(title_global<uint32_t>(kWeaponDef), 0x98) == 8) return;
+    if (at<int32_t>(ps, 0x280 + at<uint32_t>(def, 0x5A0) * 4) != 0) return;
+    if (at<int32_t>(ps, 0x110 + at<uint32_t>(def, 0x598) * 4) != 0) return;
+    CallRegs(0x002B5530, {{&X86Context::eax, weapon}, {&X86Context::ecx, ps}}, {});
+    AddEvent(at<uint32_t>(pm, 0), 0x97);
+}
+
+// a shot: not while aiming in (flag 0x10000), nor for a rechambering weapon part way aimed (between 0x0083eb94 and
+// 0x0083ed08), nor a class 8 weapon unless aimed (flag 0x20) with def +0x6f4, nor (with 0x0095f4dc) a class 3 one
+// not fully aimed; the fire timers, the ammo check, and with no delay left: a round used (unless the clip is
+// endless, -1, or eFlags 0x106000), the weapon time for types 1 and 5, the reload legs, the fire event (0xa6 for
+// the last round, else 0xa3), the fire spread and the emptied weapon check
+void PM_WeaponFire(uint32_t held) {
+    uint32_t pm = Pm();
+    uint32_t ps = at<uint32_t>(pm, 0);
+    const uint32_t flags = at<uint32_t>(ps, 0x2C);
+    if (flags & 0x10000) return;
+    uint32_t def = title_global<uint32_t>(kWeaponDef);
+    const float aimed = g(0x0083ED08);
+    if (at<uint32_t>(def, 0x6D8) && aimed > at<float>(ps, 0x88) && at<float>(ps, 0x88) > g(0x0083EB94)) return;
+    const int32_t type = at<int32_t>(def, 0x98);
+    if (type == 8) {
+        if (!(flags & 0x20)) return;
+        if (!at<uint32_t>(def, 0x6F4)) return;
+    }
+    if (title_global<uint8_t>(0x0095F4DC) && type == 3) {
+        if (!(flags & 0x20)) return;
+        if (aimed > at<float>(ps, 0x88)) return;
+    }
+    PM_SetWeaponFireTimers(held);
+    if (!PM_WeaponCheckAmmo()) return;
+    pm = Pm();
+    ps = at<uint32_t>(pm, 0);
+    if (at<uint32_t>(ps, 0x38)) return;
+    const uint32_t weapon = at<uint32_t>(ps, 0x80);
+    if (ClipAmmo(ps, weapon) != -1 && !(at<uint32_t>(ps, 0xC0) & 0x106000))
+        CallReg(&X86Context::ecx, weapon, 0x002BC630, {1});
+    def = title_global<uint32_t>(kWeaponDef);
+    if (at<int32_t>(def, 0x94) == 1) {
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = at<uint32_t>(def, 0x5DC);
+        def = title_global<uint32_t>(kWeaponDef);
+    }
+    if (at<int32_t>(def, 0x94) == 5) at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = at<uint32_t>(def, 0x5DC);
+    PM_StartReloadLegsAnim();
+    ps = at<uint32_t>(pm, 0);
+    AddEvent(ps, ClipAmmo(ps, at<uint32_t>(ps, 0x80)) == 0 ? 0xA6 : 0xA3);
+    PM_AddFireSpread();
+    PM_CheckWeaponEmptied();
+}
+
+// whether a grenade is cooking: a def of type 1 with +0x6e4 and ps +0x3c counting below +0x618
+bool Cooking(uint32_t def, uint32_t ps) {
+    if (at<int32_t>(def, 0x94) != 1 || !at<uint32_t>(def, 0x6E4)) return false;
+    const int32_t count = at<int32_t>(ps, 0x3C);
+    return count < at<int32_t>(def, 0x618) && count != 0;
+}
+
+// the fire button let go (unless held back by the argument), not while cooking: a weapon fired with button 1 (slot
+// type not 4) back to ready (legs to idle when it was firing); an offhand (slot type 4) thrown with button 2:
+// delay +0x5dc, the ammo check (out of it the weapon leaves its slot), CG_SelectWeapon (0x002cde20) of ps +0x94,
+// ready, and for a def of type 1 the HUD's cook bar (0x0095f8f0 +0x34) reset to 0x0083eb34; 1 when handled
+uint32_t PM_CheckFireButtonRelease(uint32_t held) {
+    uint32_t def = title_global<uint32_t>(kWeaponDef);
+    const uint32_t pm = Pm();
+    const uint8_t buttons = at<uint8_t>(pm, 0x08);
+    const bool fire = (buttons & 1) != 0;
+    const bool offhand = at<int32_t>(def, 0x9C) == 4;
+    if (!fire && !offhand && Cooking(def, at<uint32_t>(pm, 0))) return 0;
+    if (!(buttons & 2) && offhand && Cooking(def, at<uint32_t>(pm, 0))) return 0;
+    if (!fire && !offhand && !held) {
+        const uint32_t ps = at<uint32_t>(pm, 0);
+        if (at<uint32_t>(ps, 0x84) == 3) IdleLegs(pm, ps);
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x84) = 0;
+        return 1;
+    }
+    if ((buttons & 2) || !offhand || held) return 0;
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    if (at<uint32_t>(ps, 0x84) == 3) IdleLegs(pm, ps);
+    def = title_global<uint32_t>(kWeaponDef);
+    at<uint32_t>(at<uint32_t>(pm, 0), 0x38) = at<uint32_t>(def, 0x5DC);
+    at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = 0;
+    const uint32_t ammo = PM_WeaponCheckAmmo();
+    const uint32_t now = Pm();
+    if (!ammo) {
+        const uint32_t p = at<uint32_t>(now, 0);
+        CallRegs(0x002B5530, {{&X86Context::eax, at<uint32_t>(p, 0x80)}, {&X86Context::ecx, p}}, {});
+    }
+    CallReg(&X86Context::esi, at<uint32_t>(at<uint32_t>(now, 0), 0x94), 0x002CDE20, {});
+    at<uint32_t>(at<uint32_t>(Pm(), 0), 0x84) = 0;
+    if (at<int32_t>(title_global<uint32_t>(kWeaponDef), 0x94) == 1) {
+        const uint32_t bar = at<uint32_t>(title_global<uint32_t>(0x0095F8F0), 0x34);
+        if (bar) {
+            at<float>(bar, 0x24) = g(0x0083EB34);
+            at<float>(bar, 0x28) = g(0x0083EB34);
+        }
+    }
+    return 1;
+}
 }  // namespace decomp
 
 // the player state in ecx, the height in eax, fast on the stack
@@ -1249,6 +1665,45 @@ DECOMP_FUNC(002C25E0) {
 
 DECOMP_FUNC(002C28F0) {
     ctx.eax = decomp::PM_UpdateWeaponRechamber(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002EE940) {
+    decomp::PM_BeginWeaponReload();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002C2C80) {
+    ctx.eax = decomp::PM_CheckJump();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002F0D40) {
+    decomp::PM_WeaponFire(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002F0EF0) {
+    ctx.eax = decomp::PM_CheckFireButtonRelease(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the current and the new weapon on the stack
+DECOMP_FUNC(002BC120) {
+    decomp::PM_BeginWeaponChange(int32_t(decomp::Arg(ctx, 0)), int32_t(decomp::Arg(ctx, 1)));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002C2690) {
+    decomp::PM_ReloadAmmoAtTime();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the command on the stack; the scale in xmm0
+DECOMP_FUNC(002B60A0) {
+    const float scale = decomp::PM_WalkCmdScale(decomp::Arg(ctx, 0));
+    ctx.xmm[0] = {};
+    ctx.xmm[0].f[0] = scale;
     decomp::ReturnCdecl(ctx);
 }
 
