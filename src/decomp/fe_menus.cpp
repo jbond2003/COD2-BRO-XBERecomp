@@ -100,6 +100,21 @@ uint32_t SpecialMaterialsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(men
 // panel +0x34 (cleared), child +0x38 (cleared)
 uint32_t SpecialConceptMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00829ED8, 0x34, true, {{0x38, true}}); }
 
+// panel +0x34, child +0x38
+uint32_t InGameLiveOptionsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0083C8E0, 0x34, false, {{0x38, false}}); }
+
+// panel +0x38, child +0x3C
+uint32_t CreateProfileMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0082A068, 0x38, false, {{0x3C, false}}); }
+
+// panel +0x34, child +0x38
+uint32_t BonusConceptsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828F98, 0x34, false, {{0x38, false}}); }
+
+// panel +0x34, child +0x38, child +0x44
+uint32_t BonusVehiclesMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00829AB8, 0x34, false, {{0x38, false}, {0x44, false}}); }
+
+// panel +0x34, child +0x38, child +0x6C, child +0x70
+uint32_t BonusCharactersMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00829728, 0x34, false, {{0x38, false}, {0x6C, false}, {0x70, false}}); }
+
 }  // namespace decomp
 
 // the destructors: the menu in eax
@@ -200,6 +215,31 @@ DECOMP_FUNC(000134E0) {
 
 DECOMP_FUNC(00013580) {
     ctx.eax = decomp::SpecialConceptMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00223E10) {
+    ctx.eax = decomp::InGameLiveOptionsMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00330980) {
+    ctx.eax = decomp::CreateProfileMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00330A40) {
+    ctx.eax = decomp::BonusConceptsMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00330B30) {
+    ctx.eax = decomp::BonusVehiclesMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00330CD0) {
+    ctx.eax = decomp::BonusCharactersMenu_Dtor(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -359,6 +399,46 @@ DECOMP_FUNC(00013560) {
 DECOMP_FUNC(00013650) {
     const uint32_t menu = ctx.ecx;
     decomp::SpecialConceptMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(000137C0) {
+    const uint32_t menu = ctx.ecx;
+    decomp::BonusCharactersMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(000137E0) {
+    const uint32_t menu = ctx.ecx;
+    decomp::BonusVehiclesMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00013800) {
+    const uint32_t menu = ctx.ecx;
+    decomp::BonusConceptsMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00013820) {
+    const uint32_t menu = ctx.ecx;
+    decomp::CreateProfileMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(0002BD30) {
+    const uint32_t menu = ctx.ecx;
+    decomp::InGameLiveOptionsMenu_Dtor(menu);
     if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
     ctx.eax = menu;
     ctx.esp += 4 + 4;
