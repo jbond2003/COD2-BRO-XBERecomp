@@ -743,6 +743,64 @@ uint32_t CM_BoxTreeStack_Next(uint32_t tree, uint32_t mins, uint32_t maxs, uint3
     return eax | 0xFFFFu;
 }
 
+// the vertical cylinder version: radius the trace's (+0x164) plus the extra, half height +0x168 - radius + height; a
+// start inside the circle blocks (0) when also within the half height of the origin, else not (1); outside, the 2D
+// quadratic as CM_SphereBlocksSight (the difference normalized with its z cleared, in the game's frame), and a hit
+// below the trace's fraction blocks (0) when the hit height (start z + (t - nudge) * dir z, less the origin's) is
+// within the half height
+uint32_t CM_VerticalCylinderBlocksSight(uint32_t work, uint32_t origin, float height, float extra) {
+    KeepEsp keep;
+    const uint32_t base = ((t_ctx->esp - 4) & ~15u) - 0x40;
+    t_ctx->esp = base;
+    const uint32_t delta = base + 0x20, unit = base + 0x30;
+    for (uint32_t k = 0; k < 4; k++) at<float>(delta, k * 4) = at<float>(work, k * 4) - at<float>(origin, k * 4);
+    const float dx = at<float>(delta, 0), dy = at<float>(delta, 4);
+    const float r = at<float>(work, 0x164) + extra;
+    const float xx = dx * dx, yy = dy * dy;
+    const float xy = xx + yy;
+    const float rr = r * r;
+    const float c = xy - rr;
+    if (!(0.0f < c || c != c)) {
+        const float body = at<float>(work, 0x168) - at<float>(work, 0x164);
+        const float h = body + height;
+        const float dz = at<float>(delta, 8);
+        if (dz > h) return 1;
+        if (0.0f - h > dz) return 1;
+        return 0;
+    }
+    const float bx = at<float>(work, 0xE0) * dx;
+    const float by = at<float>(work, 0xE4) * dy;
+    const float b = bx + by;
+    if (b >= 0.0f) return 1;
+    const float a = at<float>(work, 0xF0);
+    const float bb = b * b;
+    const float ac = a * c;
+    const float disc = bb - ac;
+    if (0.0f > disc) return 1;
+    const float nudge_num = float(X87(double(b) * double(g(0x0083EC68))));
+    at<float>(delta, 8) = 0.0f;
+    X86Context& ctx = *t_ctx;
+    CallRegs(kVec4Normalize, {{&X86Context::eax, delta}, {&X86Context::esi, unit}}, {});
+    const double length = X87_ST(0);
+    x87_pop(ctx);
+    const float nudge = float(X87(double(nudge_num) / length));
+    const double root = X87(std::sqrt(double(disc)));
+    const double near = X87(-double(b) - root);
+    const double frac = X87(near / double(a));
+    const double sum = X87(frac + double(nudge));
+    if (!(double(at<float>(work, 0x120)) > sum)) return 1;
+    const float t = float(sum);
+    const float along = t - nudge;
+    const float rise = along * at<float>(work, 0xE8);
+    const float body = at<float>(work, 0x168) - at<float>(work, 0x164);
+    const float at_start = rise + at<float>(work, 8);
+    const float h = body + height;
+    const float z = at_start - at<float>(origin, 8);
+    if (z > h) return 1;
+    if (0.0f - h > z) return 1;
+    return 0;
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -940,5 +998,11 @@ DECOMP_FUNC(0001BF40) {
     ctx.eax = decomp::CM_BoxTreeStack_Next(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.eax, ctx.ebx, ctx.ebp);
     decomp::ReturnCdecl(ctx);
     ctx.esp += 8;
+}
+
+// the trace work in edi; the origin, the height and the extra radius on the stack
+DECOMP_FUNC(002D4050) {
+    ctx.eax = decomp::CM_VerticalCylinderBlocksSight(ctx.edi, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2));
+    decomp::ReturnCdecl(ctx);
 }
 
