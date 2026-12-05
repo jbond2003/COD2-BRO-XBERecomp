@@ -12,3 +12,13 @@
 | NAL_EntropyFloat3_Evaluate | 0x7E030 | nal_codec.cpp | play check (200), fork test (200) |
 | NAL_EntropyTrajPosOri_Evaluate | 0x830E0 | nal_codec.cpp | play check (100), fork test (200) |
 | NAL_EntropyQuat_Evaluate | 0x81D40 | nal_codec.cpp | fork test (200) |
+| NAL_EntropyMode01 | 0x8F460 | nal_entropy.cpp | play check (10), fork test (300) |
+| NAL_EntropyMode3D | 0x92F80 | nal_entropy.cpp | fork test (300; planted mutation caught) |
+| NAL_Packed8EntropyFloat3_DecodeFrames | 0x7E1A0 | nal_codec.cpp | fork test (150, real decoder) |
+| NAL_Packed8EntropyFloat4_DecodeFrames | 0x80140 | nal_codec.cpp | fork test (150, real decoder) |
+| NAL_Packed16EntropyFloat4_DecodeFrames | 0x80E20 | nal_codec.cpp | fork test (150, real decoder) |
+| NAL_Packed16EntropyIKSpin_DecodeFrames | 0x83500 | nal_codec.cpp | fork test (150, real decoder) |
+| NAL_PosOri_Blend | 0x8C9E0 | nal_codec.cpp | play check (50), fork test (200) |
+| NAL_PosOri_BlendWeighted | 0x8CB10 | nal_codec.cpp | fork test (200) |
+| NAL_TrajPosOri_ApplyWraps | 0x82EE0 | nal_codec.cpp | fork test (200, real AccumulateRoot2) |
+| NAL_EntropyTrajPosOri_ApplyWraps | 0x83380 | nal_codec.cpp | play check (50), fork test (200) |

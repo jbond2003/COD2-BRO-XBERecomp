@@ -1845,6 +1845,155 @@ uint32_t NAL_EntropyFloat1_DecodeBlock(uint32_t context, uint32_t data, uint32_t
     });
 }
 
+// NAL_Packed8EntropyFloat3_DecodeFrames: the readers' cursor aligned to 4, the static streams aligned (B + 4, its
+// first float the block scale; stream A's unaligned start kept); per active channel NAL_Packed8EntropyFloat3_
+// DecodeChannelFrames (`channel`: reader, dst, buffer, arg5, count, stride, A's start, block scale, A, B), the readers'
+// cursor on by `reader_step` and dst by `dst_step`; stream A 12 per channel. The channel index in the readers' argument slot.
+// The int16 ones align dst to `dst_align` first and keep the block scale in dst's argument slot; the IK spin one
+// aligns the readers to 16, moves stream B on by `b_step` per active channel and A by `a_step`. The group
+uint32_t NAL_PackedEntropyFloat3_DecodeFrames(uint32_t context, uint32_t dst, uint32_t readers, uint32_t buffer,
+                                              uint32_t arg5, uint32_t count, uint32_t stride, uint32_t counter,
+                                              uint32_t channel, uint32_t dst_step, uint32_t reader_step = 0x30,
+                                              uint32_t dst_align = 1, uint32_t scale_slot = 0, uint32_t reader_align = 4,
+                                              uint32_t a_step = 0x0C, uint32_t b_step = 0) {
+    const uint32_t b = at<uint32_t>(context, 0x0C), a = at<uint32_t>(context, 0x08);
+    AlignSlot(readers, reader_align);
+    if (dst_align > 1) AlignSlot(dst, dst_align);
+    const uint32_t scale = Align(at<uint32_t>(b, 0), 4);
+    at<uint32_t>(b, 0) = scale;
+    const uint32_t a_start = at<uint32_t>(a, 0);
+    at<uint32_t>(b, 0) = scale + 4;
+    AlignSlot(a, 4);
+    if (scale_slot) at<uint32_t>(scale_slot, 0) = scale;
+    at<uint32_t>(counter, 0) = 0;
+    return ForActiveChannels(context, [&] {
+        Call(channel, {at<uint32_t>(readers, 0), at<uint32_t>(dst, 0), buffer, arg5, count, stride, a_start, scale,
+                       at<uint32_t>(a, 0), at<uint32_t>(b, 0)});
+        at<uint32_t>(readers, 0) += reader_step;
+        at<uint32_t>(dst, 0) += dst_step;
+        if (b_step) at<uint32_t>(b, 0) += b_step;
+    }, [&] {
+        at<uint32_t>(a, 0) += a_step;
+        at<uint32_t>(counter, 0) += 1;
+    });
+}
+
+// NAL_PosOri_Blend / NAL_PosOri_BlendWeighted (stdcall: count, dst, a, b, t or &weights; `esp` the entry esp):
+// per 32-byte value the position a * (1 - t) + b * t, the quaternion Quat_Slerp(a, b, t) into the game's frame (16
+// aligned) and copied; the a and b argument slots move on by 0x20, the weighted one takes t from *weights (on by 4).
+// eax as the game leaves it
+uint32_t NAL_PosOri_Blend(uint32_t esp, bool weighted) {
+    auto& x = t_ctx->xmm;
+    auto set = [&](int r, float v) {
+        x[r].f[0] = v;
+        x[r].u[1] = x[r].u[2] = x[r].u[3] = 0;
+    };
+    const int32_t count = int32_t(at<uint32_t>(esp, 4));
+    if (!weighted) {
+        const float t0 = at<float>(esp, 0x14);
+        const float omt0 = g(0x0083EB20) - t0;
+        set(2, omt0);
+        set(5, t0);
+    }
+    if (count <= 0) return uint32_t(count);
+    const uint32_t frame = ((esp - 4) & ~0x0Fu) - 0x40;  // the game's esp after its pushes
+    uint32_t dst = at<uint32_t>(esp, 8);
+    for (int32_t n = count; n != 0; n--) {
+        const uint32_t a = at<uint32_t>(esp, 0x0C), b = at<uint32_t>(esp, 0x10);
+        float t;
+        if (weighted) {
+            const uint32_t w = at<uint32_t>(esp, 0x14);
+            const uint32_t p = at<uint32_t>(w, 0);
+            t = at<float>(p, 0);
+            at<uint32_t>(w, 0) = p + 4;
+            const float omt = g(0x0083EB20) - t;
+            const float px = at<float>(a, 0x10) * omt;
+            const float qx = at<float>(b, 0x10) * t;
+            const float py = at<float>(a, 0x14) * omt;
+            const float pz = omt * at<float>(a, 0x18);
+            const float qy = at<float>(b, 0x14) * t;
+            const float x0 = px + qx;
+            const float qz = t * at<float>(b, 0x18);
+            const float y0 = py + qy;
+            const float z0 = pz + qz;
+            set(0, z0), set(1, qz), set(2, x0), set(3, y0), set(4, qx), set(5, qy);
+            at<float>(dst, 0x10) = x0;
+            at<float>(dst, 0x14) = y0;
+            at<float>(dst, 0x18) = z0;
+        } else {
+            t = at<float>(esp, 0x14);
+            const float omt = g(0x0083EB20) - t;
+            const float px = at<float>(a, 0x10) * omt;
+            const float qx = at<float>(b, 0x10) * t;
+            const float py = at<float>(a, 0x14) * omt;
+            const float pz = omt * at<float>(a, 0x18);
+            const float qy = at<float>(b, 0x14) * t;
+            const float qz = t * at<float>(b, 0x18);
+            const float x0 = px + qx;
+            const float y0 = py + qy;
+            const float z0 = pz + qz;
+            set(0, x0), set(1, y0), set(2, z0), set(3, qx), set(4, qy), set(5, qz);
+            at<float>(dst, 0x10) = x0;
+            at<float>(dst, 0x14) = y0;
+            at<float>(dst, 0x18) = z0;
+        }
+        const uint32_t saved = t_ctx->esp;
+        t_ctx->esp = frame;
+        const uint32_t q = Call(0x0001C3B0, {frame + 0x30, a, b, Bits(t)});
+        t_ctx->esp = saved;
+        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(dst, k * 4) = at<uint32_t>(q, k * 4);
+        at<uint32_t>(esp, 0x0C) = a + 0x20;
+        at<uint32_t>(esp, 0x10) = b + 0x20;
+        dst += 0x20;
+    }
+    return 0;
+}
+
+// NAL_TrajPosOri_ApplyWraps (cdecl: context, dst, current, wraps, skip, offsets; `esp` the entry esp): stream B
+// aligned to 16 (its and A's old cursors kept); per active channel with an offset (>= 0) NAL_Trajectory_
+// AccumulateRoot2 (dst + offset, current + offset, wraps, A's start, B's start, A, B, skip), then B on by 0x20 per
+// active channel. Stream A's slot left in the context's argument slot. The entropy one (NAL_EntropyTrajPosOri_
+// ApplyWraps) first aligns the static streams (B + 4: its aligned start passed for B's; A's start before its
+// alignment), calls NAL_Trajectory_AccumulateRoot and moves A on by 8 per channel. The group
+uint32_t NAL_TrajPosOri_ApplyWraps(uint32_t esp, bool entropy = false) {
+    const uint32_t context = at<uint32_t>(esp, 4);
+    const uint32_t a = at<uint32_t>(context, 0x08), b = at<uint32_t>(context, 0x0C);
+    uint32_t a_start, b_start;
+    if (entropy) {
+        b_start = Align(at<uint32_t>(b, 0), 4);
+        at<uint32_t>(b, 0) = b_start;
+        a_start = at<uint32_t>(a, 0);
+        at<uint32_t>(b, 0) = b_start + 4;
+        AlignSlot(a, 4);
+        at<uint32_t>(esp, 4) = a;
+    } else {
+        at<uint32_t>(esp, 4) = a;
+        a_start = at<uint32_t>(a, 0);
+        b_start = at<uint32_t>(b, 0);
+    }
+    at<uint32_t>(b, 0) = Align(at<uint32_t>(b, 0), 0x10);
+    at<uint32_t>(esp - 4, 0) = a_start;
+    at<uint32_t>(esp - 8, 0) = b_start;
+    const uint32_t offsets = at<uint32_t>(esp, 0x18);
+    uint32_t group = at<uint32_t>(context, 0x04);
+    for (int32_t i = 0; i < int32_t(at<uint32_t>(group, 0x28)); i++) {
+        const uint32_t ch = at<uint32_t>(group, 0x24) + uint32_t(i);
+        if (int32_t(at<uint32_t>(offsets, ch * 4)) >= 0 && ChannelActive(context, ch)) {
+            const uint32_t off = at<uint32_t>(offsets, (at<uint32_t>(at<uint32_t>(context, 0x04), 0x24) + uint32_t(i)) * 4);
+            // the game's esp (its frame's temporaries feed the callee's never-written w)
+            const uint32_t saved = t_ctx->esp;
+            t_ctx->esp = esp - 0x18;
+            Call(entropy ? 0x0008D3F0 : 0x0008D2D0, {at<uint32_t>(esp, 8) + off, at<uint32_t>(esp, 0x0C) + off, at<uint32_t>(esp, 0x10), a_start,
+                              b_start, at<uint32_t>(a, 0), at<uint32_t>(b, 0), at<uint32_t>(esp, 0x14)});
+            t_ctx->esp = saved;
+        }
+        if (ChannelActive(context, at<uint32_t>(at<uint32_t>(context, 0x04), 0x24) + uint32_t(i))) at<uint32_t>(b, 0) += 0x20;
+        if (entropy) at<uint32_t>(a, 0) += 8;
+        group = at<uint32_t>(context, 0x04);
+    }
+    return group;
+}
+
 }  // namespace decomp
 
 // Byte3_ToQuat (in in ecx, out popped by the callee): the game's frame aligned to 16 below the saved ebp, 0x20 down
@@ -1892,12 +2041,64 @@ DECOMP_FUNC(00081B90) {
     ctx.esp += 4 + 0x14;
 }
 
+// NAL_Packed8EntropyFloat3_DecodeFrames (stdcall: context, &dst, &readers, buffer, arg5, count, stride)
+DECOMP_FUNC(0007E1A0) {
+    ctx.eax = decomp::NAL_PackedEntropyFloat3_DecodeFrames(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                                           decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5),
+                                                           decomp::Arg(ctx, 6), ctx.esp + 0x0C, 0x0007E290, 3);
+    ctx.esp += 4 + 0x1C;
+}
+
+// NAL_Packed8EntropyFloat4_DecodeFrames: the Float3 one with NAL_Packed8EntropyFloat4_DecodeChannelFrames, readers 0x40
+DECOMP_FUNC(00080140) {
+    ctx.eax = decomp::NAL_PackedEntropyFloat3_DecodeFrames(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                                           decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5),
+                                                           decomp::Arg(ctx, 6), ctx.esp + 0x0C, 0x00080230, 4, 0x40);
+    ctx.esp += 4 + 0x1C;
+}
+
 // NAL_EntropyPosOri_Evaluate (stdcall: context, pose, &cursor, defaults, offsets); stream A's slot left in the
 // context's argument slot
 DECOMP_FUNC(00082750) {
     ctx.eax = decomp::NAL_Raw_Evaluate(decomp::Arg(ctx, 0), 0, decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3),
                                        decomp::Arg(ctx, 4), 0x10, 0x20, 8, ctx.esp + 4);
     ctx.esp += 4 + 0x14;
+}
+
+// NAL_PosOri_Blend (stdcall: count, dst, a, b, t)
+DECOMP_FUNC(0008C9E0) {
+    ctx.eax = decomp::NAL_PosOri_Blend(ctx.esp, false);
+    ctx.esp += 4 + 0x14;
+}
+
+// NAL_PosOri_BlendWeighted (stdcall: count, dst, a, b, &weights)
+DECOMP_FUNC(0008CB10) {
+    ctx.eax = decomp::NAL_PosOri_Blend(ctx.esp, true);
+    ctx.esp += 4 + 0x14;
+}
+
+// NAL_TrajPosOri_ApplyWraps (cdecl: context, dst, current, wraps, skip, offsets)
+DECOMP_FUNC(00082EE0) {
+    ctx.eax = decomp::NAL_TrajPosOri_ApplyWraps(ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// NAL_Packed16EntropyFloat4_DecodeFrames: the Float4 one with dst aligned to 2, the int16 decoder and dst 8 apart
+DECOMP_FUNC(00080E20) {
+    ctx.eax = decomp::NAL_PackedEntropyFloat3_DecodeFrames(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                                           decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5),
+                                                           decomp::Arg(ctx, 6), ctx.esp + 0x0C, 0x00080F20, 8, 0x40, 2,
+                                                           ctx.esp + 8);
+    ctx.esp += 4 + 0x1C;
+}
+
+// NAL_Packed16EntropyIKSpin_DecodeFrames (stdcall: context, &dst, &readers, deltas, -, count, stride)
+DECOMP_FUNC(00083500) {
+    ctx.eax = decomp::NAL_PackedEntropyFloat3_DecodeFrames(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                                           decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5),
+                                                           decomp::Arg(ctx, 6), ctx.esp + 0x0C, 0x0008D510, 0x1A, 0xC0, 2, 0,
+                                                           0x10, 0x14, 1);
+    ctx.esp += 4 + 0x1C;
 }
 
 // NAL_EntropyFloat3_Evaluate (stdcall: context, pose, &cursor, defaults, offsets); defaults + offset left in the
@@ -1922,4 +2123,10 @@ DECOMP_FUNC(00081D40) {
     ctx.eax = decomp::NAL_Raw_Evaluate(decomp::Arg(ctx, 0), ctx.esp + 4, decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                                        decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), 0x10, 0x10, 4);
     ctx.esp += 4 + 0x14;
+}
+
+// NAL_EntropyTrajPosOri_ApplyWraps (cdecl: context, dst, current, wraps, skip, offsets)
+DECOMP_FUNC(00083380) {
+    ctx.eax = decomp::NAL_TrajPosOri_ApplyWraps(ctx.esp, true);
+    decomp::ReturnCdecl(ctx);
 }
