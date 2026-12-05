@@ -12,3 +12,12 @@
 | Vehicle_FindCollmap (the script_vehicle_collmap with a targetname) | 0x24C2C0 | g_utils.cpp | play, bad 0 |
 | Vehicle_FromEntityHandle (the script_vehicle a handle names) | 0x24C330 | g_utils.cpp | made-up inputs, real handles (150 cases, bad 0) |
 | Path_BaseName (a path's file name, optionally without its extension) | 0x44500 | g_utils.cpp | play, bad 0 (100 calls) |
+| Vehicle_CountActive (vehicle slots in use) | 0x2FD650 | g_vehicle.cpp | made-up inputs in a fork of the game, all memory compared (150 cases, bad 0) |
+| Vehicle_FindDefIndex (a vehicle def's index by name) | 0x2487D0 | g_vehicle.cpp | play, bad 0 |
+| Vehicle_FreeDefs (frees the vehicle defs) | 0x249E70 | g_vehicle.cpp | real allocations in a fork, all memory compared (40 cases, bad 0) |
+| BG_CreateWeaponDef (a new zeroed weapon def with empty strings) | 0x2B5DF0 | g_vehicle.cpp | play, bad 0 |
+| Vehicle_PhysicsPreFrame (physics vehicles' pose to their entities) | 0x2314C0 | g_vehicle.cpp | play, bad 0 (100 calls) |
+| Turret_IsUsableBy (whether a player can use a turret) | 0x258A10 | g_vehicle.cpp | made-up inputs in a fork, all memory compared (137 cases, bad 0) |
+| Vehicle_Use (a client gets in or out of a vehicle) | 0x266470 | g_vehicle.cpp | real vehicles in a fork (in, out, no client), all memory compared (67 cases, bad 0) |
+| Player_UpdateTurretUse (a turret's use frame, or stop using it) | 0x272360 | g_vehicle.cpp | made-up turret, real player, in a fork, all memory compared (80 cases, bad 0) |
+| Vehicle_RunThinks (each vehicle slot's entity think) | 0x24BB70 | g_vehicle.cpp | play, bad 0 (100 calls) |

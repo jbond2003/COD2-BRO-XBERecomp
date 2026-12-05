@@ -1,0 +1,478 @@
+// The server game's vehicles: the vehicle slots (0x0095f694, 0x340 bytes each, g_vehicleSlotCount a word at
+// 0x00986000), the vehicle defs (0x00950a28, their count a word at 0x0095e228), the physics vehicles' frame, the
+// vehicle turrets and the use callback.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+#include "decomp/decomp.h"
+#include "kernel/memory.h"
+
+namespace decomp {
+namespace {
+
+constexpr uint32_t kHandleSlots = 0x0097A968;  // {entity, generation} for each of the 0x540 handle slots
+constexpr uint32_t kVehicleCount = 0x00986000;  // a word: the vehicle slots
+constexpr uint32_t kVehicles = 0x0095F694;     // a pointer to the vehicle slots
+constexpr uint32_t kVehicleDefs = 0x00950A28;  // the vehicle defs' pointers
+constexpr uint32_t kVehicleDefCount = 0x0095E228;  // a word
+constexpr uint32_t kStricmp = 0x001F1443;      // _stricmp
+constexpr uint32_t kRunThink = 0x0024AC50;     // G_RunThink(esi entity)
+constexpr uint32_t kEmptyString = 0x0095F4DD;  // ""
+
+// the entity a handle (a value) names, or 0
+uint32_t HandleEnt(uint32_t value) {
+    const uint32_t slot = value & 0xFFF;
+    if (int32_t(slot) >= 0x540) return 0;
+    if ((value >> 12) != title_global<uint32_t>(kHandleSlots + 4 + slot * 8)) return 0;
+    return title_global<uint32_t>(kHandleSlots + slot * 8);
+}
+
+// a word pushed on the guest stack for the life of the scope (the game's push before a call)
+class Pushed {
+public:
+    explicit Pushed(uint32_t value) {
+        t_ctx->esp -= 4;
+        title_global<uint32_t>(t_ctx->esp) = value;
+    }
+    ~Pushed() { t_ctx->esp += 4; }
+    Pushed(const Pushed&) = delete;
+    Pushed& operator=(const Pushed&) = delete;
+};
+
+// the game's aligned frame (push ebp; mov ebp, esp; and esp, -16; sub esp, size), built where the game builds it so
+// the stack its callees see is the same; Push then adds the registers the game saves below it
+class AlignedFrame {
+public:
+    explicit AlignedFrame(uint32_t size) {
+        X86Context& ctx = *t_ctx;
+        entry_esp_ = ctx.esp;
+        entry_ebp_ = ctx.ebp;
+        ctx.esp -= 4;
+        title_global<uint32_t>(ctx.esp) = ctx.ebp;
+        ctx.ebp = ctx.esp;
+        base_ = ctx.esp & ~15u;
+        ctx.esp = base_ - size;
+    }
+    ~AlignedFrame() {
+        t_ctx->esp = entry_esp_;
+        t_ctx->ebp = entry_ebp_;
+    }
+    AlignedFrame(const AlignedFrame&) = delete;
+    AlignedFrame& operator=(const AlignedFrame&) = delete;
+    void Push(uint32_t value) {
+        t_ctx->esp -= 4;
+        title_global<uint32_t>(t_ctx->esp) = value;
+    }
+    uint32_t base() const { return base_; }
+
+private:
+    uint32_t entry_esp_ = 0, entry_ebp_ = 0, base_ = 0;
+};
+
+// whether an attacker's weapon (its byte +3 in bg_weaponDefs) is of class 1 or 2 (+0x94: bullets and grenades)
+bool PushingWeapon(uint32_t attacker) {
+    if (attacker == 0) return false;
+    const uint8_t weapon = at<uint8_t>(attacker, 3);
+    if (weapon == 0) return false;
+    const uint32_t type = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F4D8), uint32_t(weapon) * 4), 0x94);
+    return type == 2 || type == 1;
+}
+
+// Vehicle_ApplyPush(self, push, 1, 0, 0) with the push {x, y, z, x} 16-byte aligned at base - 0x10, as the pain and
+// die callbacks build it
+void PushFromDir(uint32_t self, uint32_t dir, uint32_t base) {
+    const uint32_t x = at<uint32_t>(dir, 0), y = at<uint32_t>(dir, 4), z = at<uint32_t>(dir, 8);
+    title_global<uint32_t>(base - 0x10) = x;
+    title_global<uint32_t>(base - 0x0C) = y;
+    title_global<uint32_t>(base - 0x08) = z;
+    title_global<uint32_t>(base - 0x04) = x;
+    Call(0x0025A400, {self, base - 0x10, 0x3F800000, 0, 0});
+}
+
+}  // namespace
+
+// how many vehicle slots are in use (+0x170)
+uint32_t Vehicle_CountActive() {
+    uint32_t used = 0;
+    const uint32_t count = title_global<uint16_t>(kVehicleCount);
+    uint32_t vehicle = title_global<uint32_t>(kVehicles);
+    for (uint32_t i = 0; i < count; i++, vehicle += 0x340) {
+        if (at<uint32_t>(vehicle, 0x170) != 0) used++;
+    }
+    return used;
+}
+
+// the index of the vehicle def named name (_stricmp) in ax, -1 when none (or no name); eax is what the game leaves
+// there: its upper half from before (or the last _stricmp)
+uint32_t Vehicle_FindDefIndex(uint32_t name, uint32_t eax) {
+    if (name == 0 || at<uint8_t>(name, 0) == 0) return eax | 0xFFFF;
+    for (int16_t i = 0; i < title_global<int16_t>(kVehicleDefCount); i = int16_t(i + 1)) {
+        eax = Call(kStricmp, {name, title_global<uint32_t>(kVehicleDefs + uint32_t(int32_t(i)) * 4)});
+        if (eax == 0) return uint16_t(i);
+    }
+    return eax | 0xFFFF;
+}
+
+// frees the vehicle defs (Z_Free) and clears their count
+void Vehicle_FreeDefs() {
+    for (int32_t i = 0; i < int32_t(title_global<int16_t>(kVehicleDefCount)); i++)
+        Call(0x000428D0, {title_global<uint32_t>(kVehicleDefs + uint32_t(i) * 4)});
+    title_global<uint16_t>(kVehicleDefCount) = 0;
+}
+
+// a new weapon def at index (0x870 bytes, zeroed) in bg_weaponDefs: its index (+0), name hash of 0x0082dfeb (+4) and
+// name (+8) "", and each string field (fields of 12 bytes: +4 offset, +8 type 0) set to ""; returns it
+uint32_t BG_CreateWeaponDef(uint32_t index, uint32_t fields, int32_t count) {
+    uint32_t def = Call(0x00042C10, {0x870});
+    if (def != 0) {
+        at<uint32_t>(def, 0xAC) = 0;
+        at<uint32_t>(def, 0x1B0) = 0;
+        at<uint32_t>(def, 0x2B4) = 0;
+        at<uint32_t>(def, 0x3B8) = 0;
+    }
+    for (uint32_t i = 0; i < 0x870; i += 4) at<uint32_t>(def, i) = 0;
+    at<uint32_t>(title_global<uint32_t>(0x0095F4D8), index * 4) = def;
+    at<uint32_t>(def, 0) = index;
+    at<uint32_t>(def, 8) = kEmptyString;
+    at<uint32_t>(def, 4) = CallReg(&X86Context::edx, 0x0082DFEB, 0x00292FE0, {});
+    for (int32_t i = 0; i < count; i++) {
+        const uint32_t field = fields + uint32_t(i) * 12;
+        if (at<uint32_t>(field, 8) == 0) at<uint32_t>(def, at<uint32_t>(field, 4)) = kEmptyString;
+    }
+    return def;
+}
+
+// each physics vehicle (list 0x008feb70, count 0x008feb9c): its pose (16 words at +0x170) copied to its entity
+// (+0x154 -> +0x160), then the entity's physics frame (0x002ddf80, eax entity)
+void Vehicle_PhysicsPreFrame() {
+    const uint32_t count = title_global<uint32_t>(0x008FEB9C);
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t record = title_global<uint32_t>(0x008FEB70 + i * 4);
+        const uint32_t ent = at<uint32_t>(record, 0x154);
+        for (uint32_t j = 0; j < 0x40; j += 4) at<uint32_t>(ent, 0x160 + j) = at<uint32_t>(record, 0x170 + j);
+        CallReg(&X86Context::eax, at<uint32_t>(record, 0x154), 0x002DDF80, {});
+    }
+}
+
+// whether the player can use the turret: its def (+0x24c) allows it (flag 0x10 of byte +3), it is no vehicle
+// (+0x297 0), it has a use target (+0x29c), the player is in its arc (0x00254bd0, esi turret, edi player) and the
+// player's client is free (+0x3c 0) with +0x60 set
+bool Vehicle_TurretUsable(uint32_t player, uint32_t turret) {
+    const uint32_t info = at<uint32_t>(turret, 0x24C);
+    if (!(at<uint8_t>(info, 3) & 0x10)) return false;
+    if (at<uint8_t>(turret, 0x297) != 0) return false;
+    if (info == 0) return false;
+    const uint32_t target = at<uint32_t>(turret, 0x29C);
+    if (target == 0) return false;
+    if (CallRegs(0x00254BD0, {{&X86Context::esi, turret}, {&X86Context::edi, player}, {&X86Context::eax, target}}, {}) == 0)
+        return false;
+    const uint32_t client = at<uint32_t>(player, 0x23C);
+    if (at<uint32_t>(client, 0x3C) != 0) return false;
+    return at<uint32_t>(client, 0x60) != 0;
+}
+
+// a vehicle used by other: a client in a vehicle (+0xc0 flag 0x100000) gets out (0x00260480), else in (0x0025bb60);
+// both called on the game's stack (edi pushed)
+void Vehicle_Use(uint32_t self, uint32_t other) {
+    const uint32_t client = at<uint32_t>(other, 0x23C);
+    if (client == 0) return;
+    Pushed saved(t_ctx->edi);
+    if (at<uint32_t>(client, 0xC0) & 0x100000)
+        CallRegs(0x00260480, {{&X86Context::eax, client}, {&X86Context::edi, other}}, {});
+    else
+        CallRegs(0x0025BB60, {{&X86Context::eax, self}, {&X86Context::edi, other}}, {});
+}
+
+// a turret entity's use this frame: while its user (+0x1a0) is on a turret (+0x297 1) with health (+0x350), the
+// turret's frame through 0x00271b60 (ebx the turret, the user its argument); returns false when the game goes on to
+// G_ClientStopUsingTurret (0x0025b3f0, a jump, the turret in eax) instead
+bool G_PlayerTurretFrame(uint32_t turret) {
+    const uint32_t user = HandleEnt(at<uint32_t>(turret, 0x1A0));
+    if (at<uint8_t>(user, 0x297) == 1 && at<int32_t>(user, 0x350) > 0) {
+        Pushed ebx(t_ctx->ebx);
+        Pushed esi(t_ctx->esi);
+        CallRegs(0x00271B60, {{&X86Context::ebx, turret}, {&X86Context::eax, turret}, {&X86Context::esi, user}}, {user});
+        return true;
+    }
+    return false;
+}
+
+// runs the think of every vehicle slot's entity (+0x170 handle) that is a vehicle (+0x297 2), with 0x0095f684 set
+// meanwhile; G_RunThink gets the caller's ebx pushed as its stack word, as in the game
+void Vehicle_RunThinks() {
+    title_global<uint32_t>(0x0095F684) = 1;
+    if (title_global<uint16_t>(kVehicleCount) == 0) {
+        title_global<uint32_t>(0x0095F684) = 0;
+        return;
+    }
+    for (int32_t i = 0; i < int32_t(title_global<uint16_t>(kVehicleCount)); i++) {
+        const uint32_t handle = at<uint32_t>(title_global<uint32_t>(kVehicles), uint32_t(i) * 0x340 + 0x170);
+        if (handle == 0) continue;
+        const uint32_t ent = HandleEnt(handle);
+        if (at<uint8_t>(ent, 0x297) != 2) continue;
+        CallReg(&X86Context::esi, ent, kRunThink, {t_ctx->ebx});
+    }
+    title_global<uint32_t>(0x0095F684) = 0;
+}
+
+// a push on a vehicle entity (+0x248): the push against its forward and right axes (from its angles +0xe0) into
+// +0x1e8 / +0x1ec (normalised unless 0), +0x1f0 = 1, +0x1f4 = 0, then scaled by its def's +0x54 / +0x58 and by
+// scale (kept from 0 to 1, in its argument slot, slot); +0x1f8 = the entity's +0x2fc * a3, +0x1fc = a4
+void Vehicle_ApplyPush(uint32_t ent, uint32_t dir, float scale, float a3, uint32_t a4, uint32_t slot) {
+    const uint32_t v = at<uint32_t>(ent, 0x248);
+    if (v == 0) return;
+    const uint32_t def = title_global<uint32_t>(kVehicleDefs + uint32_t(int32_t(at<int16_t>(v, 0x178))) * 4);
+    if (0.0f > scale) {
+        scale = 0.0f;
+        title_global<float>(slot) = scale;
+    } else if (scale > g(0x0083EB20)) {
+        scale = g(0x0083EB20);
+        title_global<float>(slot) = scale;
+    }
+    GuestArray<float, 9> axes({});  // forward, right, up
+    const uint32_t forward = axes.addr(), right = axes.addr() + 12;
+    CallRegs(0x002A2AF0, {{&X86Context::edi, right}, {&X86Context::esi, axes.addr() + 24}}, {v + 0xE0, forward});
+    const float dx = at<float>(dir, 0), dy = at<float>(dir, 4), dz = at<float>(dir, 8);
+    float f = dz * g(forward + 8);
+    const float fy = dy * g(forward + 4);
+    f = f + fy;
+    const float fx = dx * g(forward);
+    f = f + fx;
+    at<float>(v, 0x1E8) = f;
+    const float rz = dz * (0.0f - g(right + 8));
+    const float ry = dy * (0.0f - g(right + 4));
+    const float rx = dx * (0.0f - g(right));
+    float r = rz + ry;
+    r = r + rx;
+    at<float>(v, 0x1EC) = 0.0f - r;
+    at<float>(v, 0x1F0) = g(0x0083EB20);
+    at<float>(v, 0x1F4) = 0.0f;
+    const float a = at<float>(v, 0x1E8), b = at<float>(v, 0x1EC);
+    const float aa = a * a;
+    const float bb = b * b;
+    const float sum = aa + bb;
+    X86Context& ctx = *t_ctx;
+    x87_push(ctx, double(sum));
+    Call(0x0033ACF4, {});
+    const float length = float(X87_ST(0));
+    x87_pop(ctx);
+    if (!(double(length) == double(g(0x0083EAFC)))) {
+        const float inverse = g(0x0083EB20) / length;
+        at<float>(v, 0x1E8) = at<float>(v, 0x1E8) * inverse;
+        at<float>(v, 0x1EC) = inverse * at<float>(v, 0x1EC);
+    }
+    float push = at<float>(def, 0x54) * at<float>(v, 0x1E8);
+    at<float>(v, 0x1E8) = push * scale;
+    push = at<float>(def, 0x58) * at<float>(v, 0x1EC);
+    at<float>(v, 0x1EC) = push * scale;
+    at<float>(v, 0x1F8) = at<float>(ent, 0x2FC) * a3;
+    at<uint32_t>(v, 0x1FC) = a4;
+}
+
+// a vehicle's pain: bullets and grenades push it along the damage direction (arg 5)
+void Vehicle_Pain(uint32_t self, uint32_t attacker, uint32_t dir) {
+    AlignedFrame frame(0x10);
+    if (!PushingWeapon(attacker)) return;
+    PushFromDir(self, dir, frame.base());
+}
+
+// a vehicle's death: its +0x200 cleared, its effects stopped, its driver (+0x1a0) put out (0x00260480, edi the
+// driver, esi the vehicle), and bullets and grenades push the wreck along the damage direction (arg 7)
+void Vehicle_Die(uint32_t self, uint32_t attacker, uint32_t dir) {
+    AlignedFrame frame(0x18);
+    frame.Push(t_ctx->esi);
+    at<uint32_t>(at<uint32_t>(self, 0x248), 0x200) = 0;
+    frame.Push(t_ctx->edi);
+    CallReg(&X86Context::eax, self, 0x002511C0, {});
+    const uint32_t driver = at<uint32_t>(self, 0x1A0);
+    if (driver != 0)
+        CallRegs(0x00260480, {{&X86Context::eax, driver & 0xFFF}, {&X86Context::edi, HandleEnt(driver)}, {&X86Context::esi, self}}, {});
+    if (!PushingWeapon(attacker)) return;
+    PushFromDir(self, dir, frame.base());
+}
+
+// each vehicle's collision brush model: the script_vehicle_collmap named by its def (+0x258 -> +0x48) gives the
+// entity its model (+6), it is linked (0x002d87a0) and its contents set (0x800000, 0xa00000 with spawnflag 1)
+void Vehicle_InitBrushModels() {
+    if (title_global<uint16_t>(kVehicleCount) == 0) return;
+    Pushed edi(t_ctx->edi);
+    Pushed esi(t_ctx->esi);
+    int16_t i = 0;
+    do {
+        const uint32_t handle = at<uint32_t>(title_global<uint32_t>(kVehicles), uint32_t(int32_t(i)) * 0x340 + 0x170);
+        if (handle != 0) {
+            const uint32_t ent = Call(0x0024C330, {handle});
+            Pushed arg(handle);
+            const uint32_t collmap = Call(0x0024C2C0, {at<uint32_t>(at<uint32_t>(ent, 0x258), 0x48)});
+            if (collmap != 0 && at<uint16_t>(collmap, 6) != 0) {
+                at<uint16_t>(ent, 6) = at<uint16_t>(collmap, 6);
+                CallReg(&X86Context::eax, ent, 0x002D87A0, {});
+                at<uint32_t>(ent, 0x134) = 0x800000;
+                if (at<uint8_t>(ent, 0x2A0) & 1) at<uint32_t>(ent, 0x134) = 0xA00000;
+            }
+        }
+        i = int16_t(i + 1);
+    } while (int32_t(i) < int32_t(title_global<uint16_t>(kVehicleCount)));
+}
+
+// the turret's user (+0x1a0) stops using it: a client through 0x0025b3f0 (eax the turret), an actor (+0x240)
+// through 0x00205ef0 (esi the actor); then the turret is free (+0x297 0, its info byte and pointer +0x24c cleared)
+void G_ClientStopUsingTurret(uint32_t turret) {
+    const uint32_t user = HandleEnt(at<uint32_t>(turret, 0x1A0));
+    if (user != 0) {
+        if (at<uint32_t>(user, 0x23C) != 0) {
+            CallReg(&X86Context::eax, turret, 0x0025B3F0, {});
+        } else if (at<uint32_t>(user, 0x240) != 0) {
+            Pushed esi(t_ctx->esi);
+            CallReg(&X86Context::esi, at<uint32_t>(user, 0x240), 0x00205EF0, {});
+        }
+    }
+    const uint32_t info = at<uint32_t>(turret, 0x24C);
+    at<uint8_t>(turret, 0x297) = 0;
+    at<uint8_t>(info, 0) = 0;
+    at<uint32_t>(turret, 0x24C) = 0;
+}
+
+// a vehicle's turret this frame: with a turret (+0x1a4), its trigger (+0x2fc) is the player driver's attack button
+// (client +0x528 bit 1, off while +0x2c has 0x4000; off without a driver); the fire delay (+0x184) counts down by
+// msec and at 0 fires (0x00270560) while triggered and not overheated (+0x19c)
+void Vehicle_UpdateTurret(uint32_t ent, int32_t msec) {
+    Pushed ebp(t_ctx->ebp);
+    Pushed esi(t_ctx->esi);
+    const uint32_t v = at<uint32_t>(ent, 0x248);
+    if (at<uint32_t>(v, 0x1A4) == 0) return;
+    const uint32_t handle = at<uint32_t>(ent, 0x1A0);
+    if (handle == 0) {
+        at<uint32_t>(v, 0x2FC) = 0;
+    } else if (HandleEnt(handle) == at<uint32_t>(title_global<uint32_t>(0x0095F534), 4)) {
+        const uint32_t driver = CallReg(&X86Context::eax, ent + 0x1A0, 0x00013860, {});
+        at<uint32_t>(v, 0x2FC) = at<uint8_t>(at<uint32_t>(driver, 0x23C), 0x528) & 2;
+        if (at<uint32_t>(at<uint32_t>(driver, 0x23C), 0x2C) & 0x4000) at<uint32_t>(v, 0x2FC) = 0;
+    }
+    const int32_t delay = Wrap(at<uint32_t>(v, 0x184) - uint32_t(msec));
+    at<int32_t>(v, 0x184) = delay;
+    if (delay > 0) return;
+    at<uint32_t>(v, 0x184) = 0;
+    if (at<uint32_t>(v, 0x2FC) == 0 || at<uint8_t>(v, 0x19C) != 0) return;
+    Call(0x00270560, {ent});
+}
+
+// a vehicle's bone controller: the body's pitch and roll (+0x280, +0x288) on tag +0x2bc, the turret's yaw (+0x294)
+// on tag +0x2c0 and pitch (+0x290) on tag +0x2c4 (DObj_SetControlTagAngles 0x002de420; tags below 0 skipped), the
+// angles in the game's own stack places
+void Vehicle_Controller(uint32_t self) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    ctx.esp -= 0x18;
+    const uint32_t body = ctx.esp, turret = ctx.esp + 0x0C;
+    ctx.esp -= 8;
+    title_global<uint32_t>(ctx.esp + 4) = ctx.esi;
+    title_global<uint32_t>(ctx.esp) = ctx.edi;
+    const uint32_t v = at<uint32_t>(self, 0x248);
+    title_global<float>(body) = at<float>(v, 0x280);
+    title_global<float>(body + 4) = 0.0f;
+    title_global<float>(body + 8) = at<float>(v, 0x288);
+    const int32_t body_tag = at<int32_t>(v, 0x2BC);
+    if (body_tag >= 0) Call(0x002DE420, {self, 0x0082EEC0, body, uint32_t(body_tag), 0});
+    title_global<float>(body + 4) = at<float>(v, 0x294);
+    title_global<float>(body) = 0.0f;
+    title_global<float>(body + 8) = 0.0f;
+    title_global<float>(turret) = at<float>(v, 0x290);
+    title_global<float>(turret + 4) = 0.0f;
+    title_global<float>(turret + 8) = 0.0f;
+    const int32_t yaw_tag = at<int32_t>(v, 0x2C0);
+    if (yaw_tag >= 0) Call(0x002DE420, {self, 0x0082EEC0, body, uint32_t(yaw_tag), 0});
+    const int32_t pitch_tag = at<int32_t>(v, 0x2C4);
+    if (pitch_tag >= 0) Call(0x002DE420, {self, 0x0082EEC0, turret, uint32_t(pitch_tag), 0});
+    ctx.esp = entry;
+}
+
+// gives the player state the weapon and its alternates (+0x718 chain, until one it has): each registered
+// (G_RegisterWeapon, precache), its bit set in +0x3f0 and the weapon's own bit cleared in +0x400, the weapon into a
+// free slot by its slot type (the game's jump table); false when it has it or it is a turret or class 9
+bool G_GivePlayerWeapon(uint32_t ps, uint32_t weapon) {
+    const uint32_t bit = 1u << (weapon & 31);
+    const uint32_t word = uint32_t(int32_t(weapon) >> 5) * 4;
+    if (at<uint32_t>(ps, 0x3F0 + word) & bit) return false;
+    const uint32_t def = at<uint32_t>(title_global<uint32_t>(0x0095F4D8), weapon * 4);
+    const uint32_t cls = at<uint32_t>(def, 0x98);
+    if (cls == 7 || cls == 9) return false;
+    CallReg(&X86Context::ecx, weapon, 0x0024ACC0, {1});
+    at<uint32_t>(ps, 0x3F0 + word) |= bit;
+    at<uint32_t>(ps, 0x400 + word) &= ~bit;
+    const uint32_t type = at<uint32_t>(def, 0x9C);
+    if (type - 1 <= 5) {
+        if (title_global<uint32_t>(0x002B57D0 + (type - 1) * 4) == 0x002B571C) {
+            if (at<uint8_t>(ps, 0x3F9) == 0) at<uint8_t>(ps, 0x3F9) = uint8_t(weapon);
+            else if (at<uint8_t>(ps, 0x3FA) == 0) at<uint8_t>(ps, 0x3FA) = uint8_t(weapon);
+        } else if (at<uint8_t>(ps, 0x3F8 + type) == 0) {
+            at<uint8_t>(ps, 0x3F8 + type) = uint8_t(weapon);
+        }
+    }
+    for (uint32_t alt = at<uint32_t>(def, 0x718); alt != 0;) {
+        const uint32_t alt_bit = 1u << (alt & 31);
+        const uint32_t alt_word = uint32_t(int32_t(alt) >> 5) * 4;
+        if (at<uint32_t>(ps, 0x3F0 + alt_word) & alt_bit) break;
+        CallReg(&X86Context::ecx, alt, 0x0024ACC0, {1});
+        at<uint32_t>(ps, 0x3F0 + alt_word) |= alt_bit;
+        at<uint32_t>(ps, 0x400 + word) &= ~bit;
+        alt = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F4D8), alt * 4), 0x718);
+    }
+    return true;
+}
+
+}  // namespace decomp
+
+// the answer in eax
+DECOMP_FUNC(002FD650) {
+    ctx.eax = decomp::Vehicle_CountActive();
+    ctx.edx = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name in edi; the index in ax
+DECOMP_FUNC(002487D0) {
+    ctx.eax = decomp::Vehicle_FindDefIndex(ctx.edi, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00249E70) {
+    decomp::Vehicle_FreeDefs();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the index in ebx, the fields and their count on the stack; the def in eax
+DECOMP_FUNC(002B5DF0) {
+    ctx.eax = decomp::BG_CreateWeaponDef(ctx.ebx, decomp::Arg(ctx, 0), int32_t(decomp::Arg(ctx, 1)));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002314C0) {
+    decomp::Vehicle_PhysicsPreFrame();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the player in eax, the turret in ecx; the answer in eax
+DECOMP_FUNC(00258A10) {
+    ctx.eax = decomp::Vehicle_TurretUsable(ctx.eax, ctx.ecx) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// self and other on the stack
+DECOMP_FUNC(00266470) {
+    decomp::Vehicle_Use(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the turret in eax; the game's jump to 0x0025b3f0 runs it in place of this function's own return
+DECOMP_FUNC(00272360) {
+    if (decomp::G_PlayerTurretFrame(ctx.eax)) {
+        decomp::ReturnCdecl(ctx);
+        return;
+    }
+    x86_icall(ctx, mem::Base(), 0x0025B3F0);
+}
+
+DECOMP_FUNC(0024BB70) {
+    decomp::Vehicle_RunThinks();
+    decomp::ReturnCdecl(ctx);
+}
