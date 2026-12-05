@@ -1,6 +1,8 @@
 // The animation trees (AnimTree) and their animations' data (XAnim).
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
+#include <vector>
+
 #include "decomp/decomp.h"
 
 namespace decomp {
@@ -1349,6 +1351,107 @@ uint32_t AnimTree_Create(uint32_t owner, uint32_t anims) {
     return info;
 }
 
+// a note name's hash as the game takes it inline: rotate left 5, xor the character (sign-extended, A-Z lowered);
+// 0 for no name
+uint32_t NoteHash(uint32_t name) {
+    uint32_t h = 0;
+    if (name == 0) return h;
+    for (uint32_t i = 0; at<uint8_t>(name, i) != 0; i++) {
+        int8_t c = at<int8_t>(name, i);
+        if (c >= 0x41 && c <= 0x5A) c = int8_t(c + 0x20);
+        h = ((h << 5) | (h >> 27)) ^ uint32_t(int32_t(c));
+    }
+    return h;
+}
+
+// XAnim_BuildNotetracks (cdecl: node): the node's notetracks (+0x28) from its data's (+0x24) "COD_Note" channel on
+// "fakeroot", else on "tag_origin" (0x22be0 over the data's +0x30, then 0x22d10): +4 notes, +8 names, then {name
+// index, frame} pairs and the names. A counted array of 12-byte records {script string, hash, frame / the data's
+// frames (+0x44)}, then "end" at 1 and a terminator (0x83ee54); without notes only those two. eax as the game leaves
+// it (the hash of "end")
+uint32_t XAnim_BuildNotetracks(uint32_t node) {
+    auto& ctx = *t_ctx;
+    uint32_t data = 0;
+    if (at<uint32_t>(node, 0x24) != 0) {
+        // the game's locals: the channel cursor at +0x10 (its first word cleared), two names at +0x20 and +0x40
+        GuestArray<uint32_t, 24> frame({});
+        const uint32_t cursor = frame.addr() + 0x10, a = frame.addr() + 0x20, b = frame.addr() + 0x40;
+        at<uint32_t>(cursor, 0) = 0;
+        CallReg(&X86Context::ecx, a, 0x00011060, {0x00832B1C});
+        CallReg(&X86Context::ecx, b, 0x00011060, {0x00832B10});
+        CallRegs(0x00022BE0,
+                 {{&X86Context::edi, at<uint32_t>(at<uint32_t>(node, 0x24), 0x30)}, {&X86Context::ebx, node}},
+                 {cursor, b, a});
+        if (at<uint32_t>(cursor, 0) == 0) {
+            CallReg(&X86Context::ecx, b, 0x00011060, {0x00832B1C});
+            CallReg(&X86Context::ecx, a, 0x00011060, {0x00832B04});
+            CallRegs(0x00022BE0,
+                     {{&X86Context::edi, at<uint32_t>(at<uint32_t>(node, 0x24), 0x30)}, {&X86Context::ebx, node}},
+                     {cursor, a, b});
+        }
+        if (at<uint32_t>(cursor, 0) != 0)
+            data = CallReg(&X86Context::ebx, at<uint32_t>(node, 0x24), 0x00022D10, {cursor});
+    }
+    uint32_t rec = 0;
+    if (data != 0) {
+        const int32_t strings = at<int32_t>(data, 8);
+        std::vector<uint32_t> names(strings > 0 ? size_t(strings) : 0);
+        uint32_t str = data + at<uint32_t>(data, 4) * 8 + 0xC;
+        for (int32_t i = 0; i < strings; i++) {
+            names[size_t(i)] = str;
+            uint32_t len = 0;
+            while (at<uint8_t>(str, len) != 0) len++;
+            str += len + 1;
+        }
+        const uint32_t m = at<uint32_t>(data, 4) + 2;
+        const uint32_t block = Call(0x00042C30, {m * 12 + 4});
+        if (block != 0) {
+            at<uint32_t>(block, 0) = m;
+            for (uint32_t k = 0; k < m; k++) CallReg(&X86Context::ecx, block + 4 + k * 0xC, 0x0011D5D0, {0});
+            rec = block + 4;
+        }
+        at<uint32_t>(node, 0x28) = rec;
+        if (at<uint32_t>(data, 8) != 0) {
+            for (int32_t j = 0; j < at<int32_t>(data, 4); j++) {
+                const uint32_t idx = at<uint32_t>(data, 0xC + uint32_t(j) * 8);
+                const uint32_t name = idx < names.size() ? names[idx] : 0;
+                CallRegs(0x0011DD20, {{&X86Context::ecx, rec}, {&X86Context::esi, rec}, {&X86Context::ebp, data},
+                                      {&X86Context::edi, uint32_t(j)}},
+                         {name});
+                at<uint32_t>(rec, 4) = NoteHash(name);
+                const float t = float(at<int32_t>(data, 0x10 + uint32_t(j) * 8));
+                const float frames = float(at<int32_t>(at<uint32_t>(node, 0x24), 0x44));
+                ctx.xmm[1].f[0] = frames;
+                at<float>(rec, 8) = t / frames;
+                rec += 0xC;
+            }
+        }
+    } else {
+        const uint32_t block = Call(0x00042C30, {0x1C});
+        if (block != 0) {
+            at<uint32_t>(block, 0) = 2;
+            rec = block + 4;
+            CallReg(&X86Context::esi, rec, 0x00011240, {rec, 0x0C, 2, 0x0001DC00});
+        }
+        at<uint32_t>(node, 0x28) = rec;
+    }
+    CallRegs(0x0011DD20, {{&X86Context::ecx, rec}, {&X86Context::esi, rec}}, {0x00832B28});
+    uint32_t eax = NoteHash(0x00832B28);
+    at<uint32_t>(rec, 4) = eax;
+    at<float>(rec, 8) = g(0x0083EB20);
+    const uint32_t ref = at<uint32_t>(rec, 0xC);
+    rec += 0xC;
+    if (ref != 0) {
+        eax = CallRegs(0x0011D5B0, {{&X86Context::ecx, ref}, {&X86Context::esi, rec}}, {});
+        at<uint32_t>(rec, 0) = 0;
+    }
+    at<uint32_t>(rec, 4) = 0;
+    at<float>(rec, 8) = g(0x0083EE54);
+    ctx.xmm[0].u[0] = title_global<uint32_t>(0x0083EE54);
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    return eax;
+}
+
 }  // namespace decomp
 
 // AnimTree_CheckLeafNotes: xmm0 1 (the notes checks it reads are gone from this build)
@@ -1601,5 +1704,10 @@ DECOMP_FUNC(00379DD0) {
 
 DECOMP_FUNC(002C4A00) {
     ctx.eax = decomp::AnimTree_Create(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002B7E40) {
+    ctx.eax = decomp::XAnim_BuildNotetracks(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
