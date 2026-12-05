@@ -30,3 +30,10 @@
 | Scr_RandomFloatRange (a random float between two floats) | 0x000143B0 | g_scr_math.cpp | instruction by instruction; checked in play, 50 calls, all identical; 20,000 made-up cases, all identical |
 | Scr_FloatToInt (a script float as an int, undefined kept undefined) | 0x0011A750 | g_scr_math.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |
 | Scr_IntToFloat (a script int as a float, undefined kept undefined) | 0x0011B470 | g_scr_math.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |
+| G_EntHandleToEnt (the entity an entity handle names, or none) | 0x00013860 | g_utils.cpp | instruction by instruction; checked in play, 300 calls, all identical; 20,000 made-up cases, all identical |
+| G_SetOrigin (an entity's origin and stopped position trajectory) | 0x002B76E0 | g_utils.cpp | instruction by instruction; checked in play, 10 calls, all identical; 2,000 made-up cases, all identical |
+| G_SetOrigin2 (the same, second copy in the game) | 0x002B7730 | g_utils.cpp | instruction by instruction; checked in play, 300 calls, all identical; 2,000 made-up cases, all identical |
+| G_SetAngle (an entity's angles and stopped angle trajectory) | 0x002B7640 | g_utils.cpp | instruction by instruction; checked in play, 10 calls, all identical; 2,000 made-up cases, all identical |
+| G_SetAngle2 (the same, second copy in the game) | 0x002B7690 | g_utils.cpp | instruction by instruction; checked in play, 300 calls, all identical; 2,000 made-up cases, all identical |
+| G_TriggerContentsFromSpawnflags (a trigger's contents from its spawnflags) | 0x002482F0 | g_utils.cpp | instruction by instruction; checked in play, 10 calls, all identical; 5,000 made-up cases, all identical |
+| multi_wait (a trigger's wait is over) | 0x002482E0 | g_utils.cpp | instruction by instruction; not reached in play: 1,000 made-up cases, all identical |
