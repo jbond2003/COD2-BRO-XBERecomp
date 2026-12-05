@@ -18,3 +18,13 @@
 | BG_ChooseWeaponSlot (the slot a picked up weapon goes to) | 0x002B52B0 | bg_misc.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |
 | BG_EvaluateTrajectoryDelta (a trajectory's velocity at a time) | 0x002B6710 | bg_misc.cpp | instruction by instruction; checked in play, 1 call, identical; 20,000 made-up cases (every type), all identical |
 | BG_GetWeaponSpread (a weapon's spread for the stance, blended while it changes) | 0x002B4D80 | bg_misc.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |
+| G_Trace (a box trace through SV_Trace) | 0x002601E0 | g_utils.cpp | instruction by instruction; not reached in play: 3,000 made-up traces through the loaded level, all identical |
+| G_TraceCapsule (the same with a capsule) | 0x002601A0 | g_utils.cpp | instruction by instruction; checked in play, 10 calls, all identical; 3,000 made-up traces, all identical |
+| G_FindEntsByField (the entities whose int field has a value) | 0x002F5CB0 | g_utils.cpp | instruction by instruction; checked in play, 10 calls, all identical; 5,000 made-up cases over the level's entities, all identical |
+| G_RegisterWeapon (marks a weapon and its alternates registered) | 0x0024ACC0 | g_utils.cpp | instruction by instruction; checked in play, 10 calls, all identical; 5,000 made-up cases, all identical |
+| SP_info_notnull (an entity that stays where it is) | 0x0024E620 | g_utils.cpp | instruction by instruction; not reached in play: 1,000 made-up cases, all identical |
+| SP_info_notnull_big (the same, second copy in the game) | 0x0024E5B0 | g_utils.cpp | instruction by instruction; not reached in play: 1,000 made-up cases, all identical |
+| SP_sound_blend (the sound_blend spawn) | 0x002489F0 | g_utils.cpp | instruction by instruction; not reached in play: 1,000 made-up cases, all identical |
+| SP_script_vehicle_collmap (the script_vehicle_collmap spawn) | 0x002485F0 | g_utils.cpp | instruction by instruction; checked in play, 1 call, identical; 1,000 made-up cases, all identical |
+| G_SpawnInt (a spawn var as an int, or a fallback) | 0x00249D40 | g_utils.cpp | instruction by instruction; not reached in play: 5,000 made-up cases, all identical |
+| G_SpawnFloat (a spawn var as a float, or a fallback) | 0x00249DA0 | g_utils.cpp | instruction by instruction; checked in play, 10 calls, all identical; 5,000 made-up cases, all identical |
