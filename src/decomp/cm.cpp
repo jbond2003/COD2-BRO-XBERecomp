@@ -1774,6 +1774,106 @@ void CM_TraceCapsuleThroughCapsule(uint32_t tw) {
     sphere(st, bottom, et);
 }
 
+// Q3's CM_TestCapsuleInCapsule against the temporary box model's capsule (its middle, radius min(x, z) of the half
+// size, end spheres hz = half z - radius above and below): each of the trace's end spheres (start +/- the capsule
+// offset +0x140) against each of the box's within the summed radius (+0x164 plus its own), then, when the start's
+// height is within the summed half heights (+0x168 + hz - +0x164), the flat distance of the upper sphere's center
+// to the box's axis. Each overlap sets startsolid, allsolid and fraction 0
+void CM_TestCapsuleInCapsule(uint32_t tw) {
+    const uint32_t box = title_global<uint32_t>(0x0095F504);
+    float st[3], sb[3], mid[3];
+    for (uint32_t k = 0; k < 3; k++) {
+        const float off = at<float>(tw, 0x140 + k * 4);
+        st[k] = at<float>(tw, k * 4) + off;
+        sb[k] = at<float>(tw, k * 4) - off;
+        const float sum = at<float>(box, 0x10 + k * 4) + at<float>(box, 0x20 + k * 4);
+        mid[k] = sum * g(0x0083EB24);
+    }
+    const float ex = at<float>(box, 0x20) - mid[0];
+    const float ez = at<float>(box, 0x28) - mid[2];
+    const float r = ex > ez ? ez : ex;
+    const float hz = ez - r;
+    const float big = at<float>(tw, 0x164) + r;
+    const float r2 = big * big;
+    auto dist2 = [](const float a[3], const float b[3]) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            const float d = a[k] - b[k];
+            m[k] = d * d;
+        }
+        const float xy = m[0] + m[1];
+        return xy + m[2];
+    };
+    auto hit = [&](float d2) {
+        if (r2 > d2) {
+            at<uint8_t>(tw, 0x13C) = 1;
+            at<uint8_t>(tw, 0x13D) = 1;
+            at<float>(tw, 0x120) = 0.0f;
+        }
+    };
+    float top[3] = {mid[0], mid[1], 0.0f}, bottom[3] = {mid[0], mid[1], 0.0f};
+    top[2] = mid[2] + hz;
+    bottom[2] = mid[2] - hz;
+    hit(dist2(top, st));
+    hit(dist2(top, sb));
+    hit(dist2(bottom, st));
+    hit(dist2(bottom, sb));
+    const float h = at<float>(tw, 0x168) + hz;
+    const float hc = h - at<float>(tw, 0x164);
+    const float dz = at<float>(tw, 8) - mid[2];
+    if (!(hc >= dz)) return;
+    const float low = 0.0f - hc;
+    if (!(dz >= low)) return;
+    const float flat_st[3] = {st[0], st[1], 0.0f}, flat_top[3] = {top[0], top[1], 0.0f};
+    hit(dist2(flat_st, flat_top));
+}
+
+// Phys_MoveAttachedPoint: the push (+0x110) cleared; the point's world position is its owner's (+0x124) frame (rows
+// +0x40, +0x50, +0x60, origin +0x70) times its local point (+0x90). When that is further than half the length (+0x120
+// times 0x0083eb24) from its position (+0x100), the segment scaled by (half + len) / len (x87) goes through
+// CM_RayHitsListedObjects from the position, and a hit sets the push to (fraction - 1) times that segment. The owner's
+// origin moves by the push and the position becomes the world position plus the push
+void Phys_MoveAttachedPoint(uint32_t obj) {
+    KeepEsp keep;
+    const uint32_t sp = ((t_ctx->esp - 4) & ~15u) - 0x70;
+    for (uint32_t k = 0; k < 4; k++) at<float>(obj, 0x110 + k * 4) = 0.0f;
+    const uint32_t owner = at<uint32_t>(obj, 0x124);
+    float local[4], world[4], seg[4];
+    for (uint32_t k = 0; k < 4; k++) local[k] = at<float>(obj, 0x90 + k * 4);
+    for (uint32_t k = 0; k < 4; k++) {
+        const float x = at<float>(owner, 0x40 + k * 4) * local[0];
+        const float a = at<float>(owner, 0x70 + k * 4) + x;
+        const float y = at<float>(owner, 0x50 + k * 4) * local[1];
+        const float b = a + y;
+        const float z = at<float>(owner, 0x60 + k * 4) * local[2];
+        world[k] = b + z;
+        seg[k] = world[k] - at<float>(obj, 0x100 + k * 4);
+    }
+    float m[3];
+    for (uint32_t k = 0; k < 3; k++) m[k] = seg[k] * seg[k];
+    const float xy = m[0] + m[1];
+    const float sq = xy + m[2];
+    const float half = at<float>(obj, 0x120) * g(0x0083EB24);
+    const float half2 = half * half;
+    if (sq > half2) {
+        const double len = X87(std::sqrt(double(sq)));
+        const double sum = X87(double(half) + len);
+        const float scale = float(X87(sum / len));
+        const uint32_t frac = sp + 0x18, delta = sp + 0x60;
+        at<float>(frac, 0) = scale;
+        for (uint32_t k = 0; k < 4; k++) at<float>(delta, k * 4) = seg[k] * scale;
+        t_ctx->esp = sp;
+        const uint32_t hit = CallRegs(0x00227160, {{&X86Context::edi, frac}}, {obj + 0x100, delta});
+        if (hit & 0xFF) {
+            const float back = at<float>(frac, 0) - g(0x0083EB20);
+            for (uint32_t k = 0; k < 4; k++) at<float>(obj, 0x110 + k * 4) = back * at<float>(delta, k * 4);
+        }
+    }
+    for (uint32_t k = 0; k < 4; k++)
+        at<float>(owner, 0x70 + k * 4) = at<float>(owner, 0x70 + k * 4) + at<float>(obj, 0x110 + k * 4);
+    for (uint32_t k = 0; k < 4; k++) at<float>(obj, 0x100 + k * 4) = world[k] + at<float>(obj, 0x110 + k * 4);
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -2098,6 +2198,18 @@ DECOMP_FUNC(002D44B0) {
 // the trace work in eax
 DECOMP_FUNC(002DAB20) {
     decomp::CM_TraceCapsuleThroughCapsule(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the trace work in eax
+DECOMP_FUNC(002CB5A0) {
+    decomp::CM_TestCapsuleInCapsule(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the object in eax
+DECOMP_FUNC(0002A340) {
+    decomp::Phys_MoveAttachedPoint(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
