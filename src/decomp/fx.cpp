@@ -5,6 +5,16 @@
 #include "decomp/decomp.h"
 
 namespace decomp {
+namespace {
+
+// the game's stack depth for the life of the scope (its pushes, or a call's return address)
+struct StackDepth {
+    uint32_t saved;
+    explicit StackDepth(uint32_t bytes) : saved(t_ctx->esp) { t_ctx->esp -= bytes; }
+    ~StackDepth() { t_ctx->esp = saved; }
+};
+
+}  // namespace
 
 // a system (ecx) told to stop: flag 1 of +0x4c
 void FxSystem_Stop(uint32_t system) { at<uint32_t>(system, 0x4C) |= 1; }
@@ -50,6 +60,142 @@ uint32_t FxComponent_DelayDone(uint32_t component) {
 uint32_t apsPool_HasRoom(int32_t count) {
     const uint32_t pool = title_global<uint32_t>(0x00909F64);
     return Wrap(at<uint32_t>(pool, 8) - at<uint32_t>(pool, 0xC)) >= count ? 1 : 0;
+}
+
+// a system's (ecx) bounds updated: 0x949e0 with a 32-byte aligned local for its result (the stack argument unused)
+uint32_t FxSystem_UpdateBounds(uint32_t system) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, ebp = ctx.ebp;
+    kernel::W32(entry - 4, ebp);
+    ctx.ebp = entry - 4;
+    ctx.esp = ((entry - 4) & ~15u) - 0x20;
+    const uint32_t local = ctx.esp;
+    const uint32_t r = CallRegs(0x000949E0, {{&X86Context::eax, local}, {&X86Context::ecx, system}}, {local});
+    ctx.esp = entry;
+    ctx.ebp = ebp;
+    return r;
+}
+
+// a source action (ecx): the particles to spawn this step, its rate (+4 → +8) times the time added to the fraction
+// carried in the particle data (+0x80); xmm0 left with the new fraction and xmm1 with the count as a float
+uint32_t apsActionSource_Count(uint32_t action, uint32_t data, float time) {
+    X86Context& ctx = *t_ctx;
+    float x = at<float>(at<uint32_t>(action, 4), 8);
+    x = x * time;
+    x = x + at<float>(data, 0x80);
+    const int32_t n = sse_cvtt(x);
+    const float whole = float(n);
+    x = x - whole;
+    at<float>(data, 0x80) = x;
+    ctx.xmm[0].f[0] = x;
+    ctx.xmm[1].f[0] = whole;
+    return uint32_t(n);
+}
+
+// a burst action (ecx): its count (+4 → +8) once, the data's +0x80 then set to 0x83eb34; none when that is below 0
+uint32_t apsActionBurst_Count(uint32_t action, uint32_t data) {
+    X86Context& ctx = *t_ctx;
+    if (0.0f > at<float>(data, 0x80)) {
+        ctx.xmm[0].u[0] = ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+        return 0;
+    }
+    const float v = g(0x0083EB34);
+    ctx.xmm[0].f[0] = v;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    at<float>(data, 0x80) = v;
+    return uint32_t(sse_cvtt(at<float>(at<uint32_t>(action, 4), 8)));
+}
+
+// a particle queued to be killed (a ring of 200 at 0x909ba0, next index 0x909ed4) when the emitter (ecx) has
+// particles (+0xbc); the next index in eax, else 0
+uint32_t FxEmitter_QueueParticleKill(uint32_t emitter, uint32_t particle) {
+    if (at<uint32_t>(emitter, 0xBC) == 0) return 0;
+    uint32_t i = title_global<uint32_t>(0x00909ED4);
+    if (i == 0xC8) i = 0;
+    title_global<uint32_t>(0x00909BA0 + i * 4) = particle;
+    title_global<uint32_t>(0x00909ED4) = i + 1;
+    return i + 1;
+}
+
+// a system's (ecx) emitter by name: the name made a 32-byte key in a local (0x11060), looked up in the system's
+// definition (+0x48) by 0x964b0
+uint32_t FxSystem_FindEmitterByName(uint32_t system, uint32_t name) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t definition = at<uint32_t>(system, 0x48);
+    kernel::W32(entry - 0x24, ctx.esi);
+    ctx.esp = entry - 0x24;
+    const uint32_t key = CallRegs(0x00011060, {{&X86Context::eax, name}, {&X86Context::ecx, entry - 0x20},
+                                               {&X86Context::esi, definition}},
+                                  {name});
+    const uint32_t r = CallRegs(0x000964B0, {{&X86Context::ecx, definition}, {&X86Context::esi, definition}}, {key});
+    ctx.esp = entry;
+    return r;
+}
+
+// the effects' draw buffers flipped (index 0x909f2c of two, the current one 0x909f18[i] into 0x909f3c, the counts
+// 0x909f38 and 0x909f48 cleared); the buffer in eax
+uint32_t FxBuffers_Flip() {
+    int32_t i = title_global<int32_t>(0x00909F2C) + 1;
+    title_global<int32_t>(0x00909F2C) = i;
+    if (i >= 2) {
+        i = 0;
+        title_global<int32_t>(0x00909F2C) = 0;
+    }
+    const uint32_t buffer = title_global<uint32_t>(0x00909F18 + uint32_t(i) * 4);
+    title_global<uint32_t>(0x00909F3C) = buffer;
+    title_global<uint32_t>(0x00909F38) = 0;
+    title_global<uint32_t>(0x00909F48) = 0;
+    return buffer;
+}
+
+// an effect (esi) freed: its handle released (0x29560) and its slot put on the free list (0x988814, count 0x988810,
+// at most 0xf0), the slot's first word the free count; the count in eax
+void FX_FreeEffect(uint32_t effect) {
+    X86Context& ctx = *t_ctx;
+    if (effect == 0) return;
+    CallReg(&X86Context::ecx, effect, 0x00029560, {});
+    at<uint16_t>(effect, 0) = title_global<uint16_t>(0x00988810);
+    const int32_t count = title_global<int32_t>(0x00988810);
+    ctx.eax = uint32_t(count);
+    if (count >= 0xF0) return;
+    title_global<uint32_t>(0x00988814 + uint32_t(count) * 4) = at<uint32_t>(effect, 0);
+    title_global<int32_t>(0x00988810) = count + 1;
+}
+
+// a component's (eax) entity: its handle (+0xc) checked against the entity table (0x97a968, 0x540 entries)
+uint32_t FxComponent_GetEntity(uint32_t component) {
+    const uint32_t handle = at<uint32_t>(component, 0xC);
+    const uint32_t slot = handle & 0xFFF;
+    if (slot >= 0x540) return 0;
+    if ((handle >> 12) != title_global<uint32_t>(0x0097A96C + slot * 8)) return 0;
+    return title_global<uint32_t>(0x0097A968 + slot * 8);
+}
+
+// whether there is room for a definition's particles (its count at +0x56): the pool 0x909994 not full and the
+// particle pool's apsPool_HasRoom (ecx 0x909f60)
+uint32_t FX_HasParticleRoom(uint32_t definition) {
+    const uint32_t pool = title_global<uint32_t>(0x00909994);
+    if (at<uint32_t>(pool, 8) == at<uint32_t>(pool, 0xC)) return 0;
+    const uint32_t r = CallRegs(0x0009F220, {{&X86Context::ecx, title_global<uint32_t>(0x00909F60)},
+                                             {&X86Context::edx, definition}},
+                                {uint32_t(int32_t(at<int16_t>(definition, 0x56)))});
+    return r != 0 ? 1 : 0;
+}
+
+// an emitter's (ecx) particles freed: its block (+0xbc) back to the allocator 0x8bb760 (its +8), its size (+0xc0)
+// taken off the use count 0x909ec0; eax the block, or what the allocator left
+uint32_t FxEmitter_FreeParticles(uint32_t emitter) {
+    StackDepth push_esi(4);
+    const uint32_t block = at<uint32_t>(emitter, 0xBC);
+    const uint32_t allocator = title_global<uint32_t>(0x008BB760);
+    uint32_t r = block;
+    if (block != 0)
+        r = CallRegs(at<uint32_t>(at<uint32_t>(allocator, 0), 8),
+                 {{&X86Context::eax, block}, {&X86Context::ecx, allocator}, {&X86Context::esi, emitter}}, {block});
+    const uint32_t size = at<uint32_t>(emitter, 0xC0);
+    if (size != 0) title_global<uint32_t>(0x00909EC0) -= size;
+    return r;
 }
 
 }  // namespace decomp
@@ -126,5 +272,75 @@ DECOMP_FUNC(0009F220) {
     ctx.eax = decomp::apsPool_HasRoom(int32_t(decomp::Arg(ctx, 0)));
     ctx.ecx = decomp::at<uint32_t>(pool, 8) - decomp::at<uint32_t>(pool, 0xC);
     ctx.edx = decomp::Arg(ctx, 0);
+    ctx.esp += 4 + 4;
+}
+
+// the system in ecx, an unused argument on the stack (ret 4)
+DECOMP_FUNC(00094AB0) {
+    ctx.eax = decomp::FxSystem_UpdateBounds(ctx.ecx);
+    ctx.esp += 4 + 4;
+}
+
+// the action in ecx, the data and the time on the stack (ret 8); the count in eax
+DECOMP_FUNC(000A0E50) {
+    const uint32_t data = decomp::Arg(ctx, 0);
+    const float time = decomp::ArgF(ctx, 1);
+    ctx.eax = decomp::apsActionSource_Count(ctx.ecx, data, time);
+    ctx.edx = data;
+    ctx.esp += 4 + 8;
+}
+
+// the action in ecx, the data and the time on the stack (ret 8); the count in eax
+DECOMP_FUNC(000A0E90) {
+    const uint32_t data = decomp::Arg(ctx, 0);
+    ctx.eax = decomp::apsActionBurst_Count(ctx.ecx, data);
+    ctx.esp += 4 + 8;
+}
+
+// the emitter in ecx, the particle on the stack (ret 4)
+DECOMP_FUNC(000971D0) {
+    const uint32_t particle = decomp::Arg(ctx, 0);
+    const bool has = decomp::at<uint32_t>(ctx.ecx, 0xBC) != 0;
+    ctx.eax = decomp::FxEmitter_QueueParticleKill(ctx.ecx, particle);
+    if (has) ctx.ecx = particle;
+    ctx.esp += 4 + 4;
+}
+
+// the system in ecx, the name on the stack (ret 4); the emitter in eax
+DECOMP_FUNC(00094810) {
+    ctx.eax = decomp::FxSystem_FindEmitterByName(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(0009D2F0) {
+    ctx.eax = decomp::FxBuffers_Flip();
+    ctx.ecx = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the effect in esi
+DECOMP_FUNC(00238540) {
+    decomp::FX_FreeEffect(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the component in eax; the entity in eax
+DECOMP_FUNC(000241D0) {
+    const uint32_t handle = decomp::at<uint32_t>(ctx.eax, 0xC);
+    ctx.eax = decomp::FxComponent_GetEntity(ctx.eax);
+    ctx.ecx = handle & 0xFFF;
+    ctx.edx = ctx.ecx < 0x540 ? handle >> 12 : handle;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the definition on the stack; the answer in eax
+DECOMP_FUNC(00094890) {
+    ctx.eax = decomp::FX_HasParticleRoom(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the emitter in ecx, an unused argument on the stack (ret 4)
+DECOMP_FUNC(000971A0) {
+    ctx.eax = decomp::FxEmitter_FreeParticles(ctx.ecx);
     ctx.esp += 4 + 4;
 }
