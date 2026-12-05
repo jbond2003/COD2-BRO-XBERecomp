@@ -2291,6 +2291,92 @@ uint32_t CM_ClipSegmentToBrush(uint32_t start, uint32_t end, uint32_t brush, uin
     return (count & ~0xFFu) | 1;
 }
 
+// G_PushAwayFromEntities: an actor (esi; its origin through its first pointer, the entity handle at +0x7c of it,
+// heights +0x108 and +0x118, clip mask +0x5c) of the radius in xmm3 pushed off the entities (table 0x0097a968, their
+// origins at +0x140) whose boxes its own touches: the box (the radius times 0x0083eba8 around the origin raised by
+// half the heights, z widened by 0x0083eb90) and the list gathered into the statics at 0x0098c160..0x0098c390
+// (0x002cc400), then each other entity near enough in z and x and within the radius times 0x0083100c in the plane
+// sets the origin to its own plus the direction away from it times the radius by 0x0083eba8 plus 0x008fef50. al 1
+// when one did (the rest of eax is the origin's fourth word)
+uint32_t G_PushAwayFromEntities(uint32_t actor, float radius) {
+    KeepEsp keep;
+    const uint32_t sp = ((t_ctx->esp - 4) & ~15u) - 0x70;
+    const uint32_t origin = at<uint32_t>(actor, 0);
+    const uint32_t handle = at<uint32_t>(origin, 0x7C);
+    const uint32_t index = handle & 0xFFF;
+    uint32_t self = 0;
+    if (int32_t(index) < 0x540 && (handle >> 12) == title_global<uint32_t>(0x0097A96C + index * 8))
+        self = title_global<uint32_t>(0x0097A968 + index * 8);
+    float cur[4], box[4];
+    for (uint32_t k = 0; k < 4; k++) cur[k] = box[k] = at<float>(origin, k * 4);
+    const float h = at<float>(actor, 0x108) + at<float>(actor, 0x118);
+    const float half = h * g(0x0083EB24);
+    box[2] = half + box[2];
+    const float scale = g(0x0083EBA8);
+    const float pad = scale * radius;
+    float mins[4], maxs[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        mins[k] = box[k] - pad;
+        maxs[k] = box[k] + pad;
+    }
+    const float tall = g(0x0083EB90);
+    mins[2] = mins[2] - tall;
+    maxs[2] = maxs[2] + tall;
+    if (!(title_global<uint32_t>(0x0098C390) & 1)) {
+        title_global<uint32_t>(0x0098C390) |= 1;
+        for (uint32_t i = 0; i < 0x80; i++) title_global<uint32_t>(0x0098C190 + i * 4) = 0;
+    }
+    for (uint32_t k = 0; k < 4; k++) {
+        title_global<float>(0x0098C170 + k * 4) = mins[k];
+        title_global<float>(0x0098C180 + k * 4) = maxs[k];
+    }
+    t_ctx->esp = sp;
+    title_global<uint32_t>(0x0098C160) = CallRegs(0x002CC400, {{&X86Context::ecx, 0x0098C170}, {&X86Context::eax, 0x0098C180}},
+                                                  {0x0098C190, 0x80, at<uint32_t>(actor, 0x5C)});
+    uint8_t moved = 0;
+    for (int32_t i = 0; i < title_global<int32_t>(0x0098C160); i++) {
+        const uint32_t hd = title_global<uint32_t>(0x0098C190 + uint32_t(i) * 4);
+        const uint32_t ix = hd & 0xFFF;
+        if (!(int32_t(ix) < 0x540) || (hd >> 12) != title_global<uint32_t>(0x0097A96C + ix * 8)) continue;
+        const uint32_t ent = title_global<uint32_t>(0x0097A968 + ix * 8);
+        if (!ent || ent == self) continue;
+        const uint32_t other = ent + 0x140;
+        const float top = at<float>(actor, 0x118) + cur[2];
+        const float reach = top + scale;
+        if (at<float>(other, 8) > reach) continue;
+        const float edge = at<float>(other, 0) + g(0x0083ECDC);
+        if (cur[0] > edge) continue;
+        float d[4];
+        for (uint32_t k = 0; k < 4; k++) d[k] = at<float>(other, k * 4) - cur[k];
+        d[2] = 0.0f;
+        float sq[3];
+        for (uint32_t k = 0; k < 3; k++) sq[k] = d[k] * d[k];
+        const float xy = sq[0] + sq[1];
+        const float dist2 = xy + sq[2];
+        const float rr = radius * radius;
+        const float lim = rr * g(0x0083100C);
+        if (!(lim > dist2)) continue;
+        const float len = std::sqrt(dist2);
+        float dir[4];
+        if (len > g(0x0083EB94)) {
+            for (uint32_t k = 0; k < 4; k++)
+                dir[k] = std::bit_cast<float>(at<uint32_t>(0x0082E0B0, k * 4) ^ std::bit_cast<uint32_t>(d[k])) / len;
+        } else {
+            dir[0] = dir[3] = g(0x0083EB20);
+            dir[1] = dir[2] = 0.0f;
+        }
+        const float rs = radius * scale;
+        const float push = rs + title_global<float>(0x008FEF50);
+        for (uint32_t k = 0; k < 4; k++) {
+            const float m = push * dir[k];
+            cur[k] = at<float>(other, k * 4) + m;
+        }
+        moved = 1;
+    }
+    for (uint32_t k = 0; k < 4; k++) at<float>(origin, k * 4) = cur[k];
+    return (std::bit_cast<uint32_t>(cur[3]) & ~0xFFu) | moved;
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -2671,6 +2757,12 @@ DECOMP_FUNC(002E6DC0) {
 DECOMP_FUNC(002CC0E0) {
     ctx.eax = decomp::CM_ClipSegmentToBrush(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                                             decomp::Arg(ctx, 3));
+    decomp::ReturnCdecl(ctx);
+}
+
+// esi actor, xmm3 radius
+DECOMP_FUNC(002D5D50) {
+    ctx.eax = decomp::G_PushAwayFromEntities(ctx.esi, ctx.xmm[3].f[0]);
     decomp::ReturnCdecl(ctx);
 }
 
