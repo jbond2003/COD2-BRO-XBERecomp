@@ -686,6 +686,9 @@
 | Effect stop by id | 0x296AB0 | src/decomp/fx.cpp | play (ok 1); made-up calls, empty list, no match, a match with two components |
 | Effect components prune | 0x296C90 | src/decomp/fx.cpp | made-up calls, empty list and five made-up components (done, not done, kept) |
 | Effects freed by id | 0x29B620 | src/decomp/fx.cpp | play (ok 10) |
+| NAL_AnimTrack_Construct (state, shared channel map by names) | 0x87DD0 | nal_anim.cpp | play check ok 10 bad 0; fork test 400 cases bad 0 (eax, xmm0-4; the map by names, which play does not reach) |
+| NAL_IK_BuildChainMatrices (the two-bone chain's upper and lower matrices) | 0x93250 | nal_pose.cpp | not reached in play; fork test 500 cases bad 0 (eax, xmm0-4) |
+| NAL_AnimTrack_Sample (the track's pose at two times, nearest or blended) | 0x881C0 | nal_anim.cpp | play check ok 300 bad 0 |
 
 ## Log
 
@@ -771,3 +774,5 @@
 - Effects system, third batch: component destructors, sound notify end, camera shake slots and amplitudes, effect
   lights, system pools, lists and drawing, command queue, angular drag, position move and UV frame actions, emitters,
   rumble scale, memory pools, parameter lists, stopping, pruning and freeing effects (38 functions, `fx.cpp`).
+- NAL track construction and sampling, two-bone IK chain matrices (3 functions, `nal_anim.cpp`, `nal_pose.cpp`).
+  `check_run.sh` also leaves NAL_StreamedAnim_RequestNext 0x8E560 out of the play compare (it passes the sound clock on).
