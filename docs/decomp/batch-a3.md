@@ -26,3 +26,9 @@
 | AnimTree_BlendWeightsForModel | 0x2CF530 | xanim.cpp | play check (100) |
 | AnimTree_NotifyNotetrack | 0x2BFAA0 | xanim.cpp | play check (10) |
 | AnimTree_Free | 0x2AF200 | xanim.cpp | fork test (236) |
+| DObj_SetMinLod | 0x29490 | dobj.cpp | fork test (400) |
+| Bounds_AddPoints8 | 0x23C400 | dobj.cpp | play check (1), fork test (400) |
+| DObj_GetTagIndex | 0x23AEA0 | dobj.cpp | play check (200), fork test (344) |
+| XModel_ResolveBoneNames | 0x241EA0 | dobj.cpp | play check (10), fork test (200) |
+| DObj_Free | 0x240CE0 | dobj.cpp | play check (10), fork test (217) |
+| DObj_Ctor | 0x23AFF0 | dobj.cpp | fork test (100) |
