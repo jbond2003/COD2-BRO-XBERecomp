@@ -20,3 +20,12 @@
 | Actor_Grenade_Resume (the grenade state resumes while no grenade) | 0x1FB280 | actor.cpp | fork test on real actors/sentients, all memory compared (30 cases) |
 | Actor_Noncombat_Finish (releases the claimed node) | 0x200D90 | actor.cpp | fork test on real actors/sentients, all memory compared, eax (40 cases) |
 | Actor_Cover_Finish (cover state Finish) | 0x2014F0 | actor.cpp | fork test on real actors/sentients, all memory compared, eax (60 cases) |
+| Actor_Turret_Touch (records a toucher's position) | 0x202A10 | actor.cpp | fork test on real actors/sentients, all memory compared, eax and xmm0-4 (40 cases) |
+| Actor_Noncombat_Touch (the same) | 0x202A30 | actor.cpp | play, bad 0 |
+| Actor_Lmg_Touch (the same) | 0x202A50 | actor.cpp | fork test on real actors/sentients, all memory compared, eax and xmm0-4 (40 cases) |
+| Actor_AnimScripted_Finish (frees the script memory) | 0x1FD320 | actor.cpp | play, bad 0 |
+| Actor_ClearPath (clears the actor's path) | 0x1FFDB0 | actor.cpp | play, bad 0 (1 call); fork test on real actors/sentients, all memory compared (40 cases) |
+| Actor_AnimCustom_Start (state Start: path cleared) | 0x201990 | actor.cpp | fork test on real actors/sentients, all memory compared (40 cases) |
+| Actor_AnimScripted_Start (state Start: path cleared) | 0x2019D0 | actor.cpp | play, bad 0 (1 call) |
+| Actor_ForgetGrenade (every actor forgets a grenade) | 0x1FD260 | actor.cpp | fork test on real actors/sentients, all memory compared (40 cases) |
+| Actor_GetAnimTree (the entity's anim tree, made on first use) | 0x204060 | actor.cpp | fork test on real actors/sentients, all memory compared (30 cases) |

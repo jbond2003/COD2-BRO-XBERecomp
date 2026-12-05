@@ -505,6 +505,22 @@ DECOMP_FUNC(002000E0) {
     decomp::ReturnCdecl(ctx);
 }
 
+// Actor_Turret_Touch, Actor_Noncombat_Touch and Actor_Lmg_Touch: the actor in ecx, the toucher in edx
+DECOMP_FUNC(00202A10) {
+    ctx.eax = decomp::Actor_StateTouch(ctx.ecx, ctx.edx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00202A30) {
+    ctx.eax = decomp::Actor_StateTouch(ctx.ecx, ctx.edx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00202A50) {
+    ctx.eax = decomp::Actor_StateTouch(ctx.ecx, ctx.edx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
 // the record in eax, visible in ecx (its low byte stored), the value in xmm0
 DECOMP_FUNC(001FC210) {
     decomp::Actor_SetSentientVisibility(ctx.eax, ctx.ecx, ctx.xmm[0].u[0]);
@@ -547,6 +563,18 @@ DECOMP_FUNC(001FA680) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the actor in ecx, the next state in edx
+DECOMP_FUNC(001FD320) {
+    ctx.eax = decomp::Actor_AnimScripted_Finish(ctx.ecx, ctx.edx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in edi; 0 in eax
+DECOMP_FUNC(001FFDB0) {
+    ctx.eax = decomp::Actor_ClearPath(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
 // the actor in eax, the attacker sentient in edi
 DECOMP_FUNC(00202BA0) {
     ctx.eax = decomp::Actor_EventAttacked(ctx.eax, ctx.edi);
@@ -562,6 +590,29 @@ DECOMP_FUNC(001FBFB0) {
 // the actor in ecx, the next state in edx
 DECOMP_FUNC(002014F0) {
     ctx.eax = decomp::Actor_Cover_Finish(ctx.ecx, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in ecx; 0 in eax
+DECOMP_FUNC(00201990) {
+    ctx.eax = decomp::Actor_AnimCustom_Start(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002019D0) {
+    ctx.eax = decomp::Actor_AnimScripted_Start(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in esi; the tree in eax
+DECOMP_FUNC(00204060) {
+    ctx.eax = decomp::Actor_GetAnimTree(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the grenade entity in edi
+DECOMP_FUNC(001FD260) {
+    decomp::Actor_ForgetGrenade(ctx.edi);
     decomp::ReturnCdecl(ctx);
 }
 
