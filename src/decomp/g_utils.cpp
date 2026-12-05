@@ -555,3 +555,50 @@ DECOMP_FUNC(00249DA0) {
     ctx.xmm[0].f[0] = value;
     decomp::ReturnCdecl(ctx);
 }
+
+// the entity in eax; the tree in eax
+DECOMP_FUNC(00252BD0) {
+    ctx.eax = decomp::G_GetEntAnimTree(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002C9780) {
+    ctx.eax = decomp::G_GetEntAnimTree(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in edx
+DECOMP_FUNC(0024BC00) {
+    decomp::Vehicle_ClearEntityRefs(ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list in eax (kept)
+DECOMP_FUNC(0024B140) {
+    decomp::G_EntityList_Compact(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in edx; the body in eax
+DECOMP_FUNC(002253B0) {
+    ctx.eax = decomp::Phys_FindBodyForEntity(ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// self on the stack
+DECOMP_FUNC(00248270) {
+    decomp::hurt_use(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// self and other on the stack
+DECOMP_FUNC(002488D0) {
+    decomp::Use_trigger_use(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name on the stack; the record in eax
+DECOMP_FUNC(002F5790) {
+    ctx.eax = decomp::G_FindAnimTreeByName(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
