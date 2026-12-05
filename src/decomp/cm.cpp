@@ -2557,6 +2557,1009 @@ uint32_t CM_RayTraceCandidates(uint32_t end, uint32_t triangles, uint32_t brushe
     return at<uint32_t>(start, 8);
 }
 
+// Vec3_PitchDegrees: the angle of a vector above the horizontal plane in degrees, by the game's arctangent: zero
+// x and y give 0x0083efcc (z above 0) or 0x0083eb64; else the horizontal length h (__CIsqrt), and with |z| + |h|
+// equal to 0x0083ed20 the angle is 0; else the smaller of |z| and |h| over the length is the tangent t: below
+// 0x0083eb24 by the odd series t + t^3*c1 + (t^5*c2 + t^7*c3), else by the series in sqrt((1 - t) / 2), and taken
+// from 0x0083ed0c when |z| is the larger; quadrants by the signs of h and z, then times 0x0083ebd0 over 0x0083ed00,
+// plus 0x0083ebcc when negative. The result in xmm0; eax as the game's lahf, z's bits and __CIsqrt leave it
+float Vec3_PitchDegrees(uint32_t v) {
+    X86Context& ctx = *t_ctx;
+    // lahf after a compare: ah holds ZF, PF, bit 1 and CF
+    auto lahf = [&](double a, double b) {
+        const bool nan = a != a || b != b;
+        const uint32_t ah = ((nan || a == b) ? 0x40u : 0u) | (nan ? 4u : 0u) | 2u | ((nan || a < b) ? 1u : 0u);
+        ctx.eax = (ctx.eax & 0xFFFF00FFu) | (ah << 8);
+    };
+    const float vy = at<float>(v, 4), vx = at<float>(v, 0);
+    lahf(vy, 0.0);
+    bool flat = vy == 0.0f;
+    if (flat) {
+        lahf(vx, 0.0);
+        flat = vx == 0.0f;
+    }
+    if (flat) return at<float>(v, 8) > 0.0f ? g(0x0083EFCC) : g(0x0083EB64);
+    auto sqrt87 = [&](double x) {
+        x87_push(ctx, x);
+        ctx.eax = Call(kCrtSqrt, {});
+        const float r = float(X87_ST(0));
+        x87_pop(ctx);
+        return r;
+    };
+    const float yy = vy * vy;
+    const float xx = vx * vx;
+    const float xy = yy + xx;
+    const float h = sqrt87(double(xy));
+    ctx.eax = at<uint32_t>(v, 8);
+    const float z = at<float>(v, 8);
+    const float ah = std::fabs(h), az = std::fabs(z);
+    float r;
+    const double sum = X87(double(az) + double(ah));
+    lahf(double(g(0x0083ED20)), sum);
+    if (sum == double(g(0x0083ED20))) {
+        r = 0.0f;
+    } else {
+        const double zz = X87(double(z) * double(z));
+        const double hh = X87(double(h) * double(h));
+        const float len = sqrt87(X87(zz + hh));
+        const float inv = float(X87(double(g(0x0083EB20)) / double(len)));
+        const bool steep = az > ah;
+        const float t = inv * (steep ? ah : az);
+        float a;
+        if (g(0x0083EB24) > t) {
+            const float t2 = t * t;
+            const float t3 = t2 * t;
+            const float p0 = t3 * g(0x0083EE9C);
+            const float t5 = t3 * t2;
+            const float p1 = t5 * g(0x0083EE98);
+            const float t7 = t5 * t2;
+            const float p2 = t7 * g(0x0083EE94);
+            const float s1 = p1 + p2;
+            const float s0 = p0 + s1;
+            a = s0 + t;
+        } else {
+            const float u = float(X87(X87(double(g(0x0083EB20)) - double(t)) * double(g(0x0083EB24))));
+            const float w = sqrt87(double(std::fabs(u)));
+            const float w2 = w * w;
+            const float w3 = w2 * w;
+            const float ws = w * g(0x0083EBA8);
+            const float q0 = w3 * g(0x0083EE90);
+            const float w5 = w3 * w2;
+            const float q1 = w5 * g(0x0083ED2C);
+            const float w7 = w5 * w2;
+            const float q2 = w7 * g(0x0083EE8C);
+            float x = q2 - q1;
+            x = x - q0;
+            x = x - ws;
+            a = x + g(0x0083EE88);
+        }
+        r = steep ? g(0x0083ED0C) - a : a;
+        if (0.0f > h) r = g(0x0083ED00) - r;
+        if (0.0f > z) r = 0.0f - r;
+    }
+    r = r * g(0x0083EBD0);
+    r = r / g(0x0083ED00);
+    if (0.0f > r) r = r + g(0x0083EBCC);
+    return r;
+}
+
+// CM_SegmentHitsMeshTriangle: a segment (start, end, its direction) against a mesh's triangles that the box (edi
+// mins, the last argument maxs) overlaps: the triangle walk (0x0001bf40, its stack of words at 0x0090a020 seeded
+// with the root +0x40) over the mesh esi; for each triangle facing the direction (plane +0x44) whose plane the
+// segment crosses and whose bounds (corner indices +0x3c, six bits each, into the corners +0x34) are within the
+// box by the margins 0x0082e3c0, the crossing point inside all three edges (cross products along the plane,
+// none below 0x0082e680) answers 1. Else 0 with the walk's leftover eax (the walk keeps the upper half of the eax
+// the game leaves before each call)
+uint32_t CM_SegmentHitsMeshTriangle(uint32_t mesh, uint32_t mins, uint32_t start, uint32_t end, uint32_t dir,
+                                    uint32_t maxs) {
+    KeepEsp keep;
+    t_ctx->esp = ((t_ctx->esp - 4) & ~15u) - 0x9C - 4;
+    title_global<uint16_t>(0x0090A022) = at<uint16_t>(mesh, 0x40);
+    title_global<uint16_t>(0x0090A020) = 0;
+    title_global<uint16_t>(0x0090A024) = 0;
+    title_global<uint16_t>(0x0090A620) = 3;
+    // the walk keeps the upper half of the eax it is given: the game's leftover at each call
+    uint32_t eax = maxs;
+    auto next = [&]() { return CallRegs(0x0001BF40, {{&X86Context::ecx, mesh}, {&X86Context::eax, eax}}, {maxs, mins}); };
+    auto vec = [&](uint32_t p, float* out) {
+        for (uint32_t k = 0; k < 4; k++) out[k] = at<float>(p, k * 4);
+    };
+    auto dot3 = [&](const float* a, const float* b) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = a[k] * b[k];
+        const float xy = m[0] + m[1];
+        return xy + m[2];
+    };
+    // (a x b) as the game's shuffles make it, dotted with the plane
+    auto edge = [&](const float* a, const float* b, const float* n) {
+        float w[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            const uint32_t k1 = (k + 1) % 3;
+            const float u = a[k] * b[k1];
+            const float v = a[k1] * b[k];
+            w[k] = u - v;
+        }
+        const float r[3] = {w[1], w[2], w[0]};
+        return dot3(r, n);
+    };
+    uint32_t r;
+    for (r = next(); (r & 0xFFFF) != 0xFFFF; r = next()) {
+        const uint32_t c = r & 0xFFFF;
+        float P[4], D[4], S[4], E[4];
+        vec(at<uint32_t>(mesh, 0x44) + c * 16, P);
+        vec(dir, D);
+        eax = std::bit_cast<uint32_t>(P[3]);
+        if (!(0.0f > dot3(D, P))) continue;
+        eax = start;
+        vec(start, S);
+        vec(end, E);
+        const float ds = dot3(P, S) + P[3];
+        const float de = dot3(P, E) + P[3];
+        const float side = ds * de;
+        if (!(0.0f > side)) continue;
+        eax = maxs;
+        const uint32_t idx = at<uint32_t>(at<uint32_t>(mesh, 0x3C), c * 4);
+        const uint32_t corners = at<uint32_t>(mesh, 0x34);
+        float v0[4], v1[4], v2[4];
+        vec(corners + (idx & 0x3F) * 16, v0);
+        vec(corners + ((idx >> 6) & 0x3F) * 16, v1);
+        vec(corners + ((idx >> 12) & 0x3F) * 16, v2);
+        uint32_t inside = 0;
+        for (uint32_t k = 0; k < 3; k++) {
+            float hi = v0[k] > v1[k] ? v0[k] : v1[k];
+            float lo = v0[k] < v1[k] ? v0[k] : v1[k];
+            hi = hi > v2[k] ? hi : v2[k];
+            lo = lo < v2[k] ? lo : v2[k];
+            const float over = at<float>(maxs, k * 4) - hi;
+            const float under = lo - at<float>(mins, k * 4);
+            const float m = under > over ? under : over;
+            if (m < title_global<float>(0x0082E3C0 + k * 4)) inside |= 1u << k;
+        }
+        if (inside != 7) continue;
+        const float span = ds - de;
+        const float f = ds / span;
+        float H[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            const float m = f * D[k];
+            H[k] = S[k] + m;
+        }
+        float a[3], b[3];
+        for (uint32_t k = 0; k < 3; k++) a[k] = v0[k] - v1[k], b[k] = H[k] - v1[k];
+        const float c1 = edge(a, b, P);
+        for (uint32_t k = 0; k < 3; k++) a[k] = v1[k] - v2[k], b[k] = H[k] - v2[k];
+        const float c2 = edge(a, b, P);
+        for (uint32_t k = 0; k < 3; k++) a[k] = v2[k] - v0[k], b[k] = H[k] - v0[k];
+        const float c3 = edge(a, b, P);
+        const float c4[4] = {c3, c2, c1, c1};
+        eax = 0;
+        for (uint32_t k = 0; k < 4; k++) eax |= (c4[k] < title_global<float>(0x0082E680 + k * 4) ? 1u : 0u) << k;
+        if (!(eax & 7)) return 1;
+    }
+    return r & ~0xFFu;
+}
+
+// CM_TestInLeafObjects: the position test of trace work a0 against a leaf's objects (a2: count, then a list of
+// words; below the model's +0x30 the 0x50-byte objects at +0x34, else the 0x40-byte ones at +0x3c), the clip
+// map's checkcount bumped: first the brushes (type 9 by the object's +0x20 method) not yet marked and in the clip
+// mask through CM_TestBoxInBrush, stopping once all solid; then, for a sphere test (work +0xfc 0), the meshes
+// (type 8): one whose box (+0x10 center, +0x20 half size) holds the sphere's box (the radius +0x164 around the
+// start) walks its triangles (0x0001bf40) through CM_SphereTouchesTriangle, a touch making it all solid at fraction
+// 0; one whose box misses stops the test unless its +0x10 sum with the half size is at least 0x0082e6a0. eax as
+// the game leaves it
+uint32_t CM_TestInLeafObjects(uint32_t tw, uint32_t model, uint32_t leaf) {
+    KeepEsp keep;
+    const uint32_t S = ((t_ctx->esp - 4) & ~15u) - 0x90;
+    t_ctx->esp = S;
+    const uint32_t cm = ClipMap();
+    at<uint32_t>(cm, 0x60) += 1;
+    const int32_t count = at<int32_t>(leaf, 0);
+    auto object = [&](int32_t i) {
+        const uint32_t n = at<uint16_t>(at<uint32_t>(leaf, 4), uint32_t(i) * 2);
+        const uint32_t split = at<uint32_t>(model, 0x30);
+        if (int32_t(n) < int32_t(split)) return at<uint32_t>(model, 0x34) + n * 0x50;
+        return at<uint32_t>(model, 0x3C) + ((n - split) << 6);
+    };
+    auto type = [&](uint32_t o) { return CallRegs(at<uint32_t>(at<uint32_t>(o, 0), 0x20), {{&X86Context::ecx, o}}, {}); };
+    for (int32_t i = 0; i < count; i++) {
+        const uint32_t o = object(i);
+        if (type(o) != 9) continue;
+        const uint32_t check = at<uint32_t>(cm, 0x60);
+        if (at<uint32_t>(o, 0x0C) == check) continue;
+        at<uint32_t>(o, 0x0C) = check;
+        if (!(at<uint32_t>(o, 8) & at<uint32_t>(tw, 0xF8))) continue;
+        const uint32_t r = CallRegs(kTestBoxInBrush, {{&X86Context::ecx, tw}, {&X86Context::eax, 9}}, {o});
+        const uint8_t solid = at<uint8_t>(tw, 0x13C);
+        if (solid) return (r & ~0xFFu) | solid;
+    }
+    if (at<uint32_t>(tw, 0xFC) != 0) return uint32_t(count);
+    const float rad = at<float>(tw, 0x164);
+    float lo[4], hi[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        const float c = at<float>(tw, k * 4);
+        lo[k] = c - rad;
+        hi[k] = c + rad;
+        at<float>(S, 0x70 + k * 4) = lo[k];
+        at<float>(S, 0x60 + k * 4) = hi[k];
+        at<uint32_t>(S, 0x20 + k * 4) = at<uint32_t>(tw, k * 4);
+    }
+    at<float>(S, 0x1C) = rad;
+    for (int32_t i = 0; i < count; i++) {
+        const uint32_t o = object(i);
+        if (type(o) != 8) continue;
+        const uint32_t check = at<uint32_t>(cm, 0x60);
+        if (at<uint32_t>(o, 0x0C) == check) continue;
+        if (!(at<uint32_t>(o, 8) & at<uint32_t>(tw, 0xF8))) continue;
+        at<uint32_t>(o, 0x0C) = check;
+        uint32_t holds = 0;
+        float v[4];
+        for (uint32_t k = 0; k < 4; k++) {
+            const float c = at<float>(o, 0x10 + k * 4);
+            const float a = lo[k] - c;
+            const float b = c - hi[k];
+            const float m = b > a ? b : a;
+            if (m < at<float>(o, 0x20 + k * 4)) holds |= 1u << k;
+            const float d = hi[k] - c;
+            v[k] = d + at<float>(o, 0x20 + k * 4);
+        }
+        if ((holds & 7) != 7) {
+            uint32_t mask = g(0x0082E6A0) <= v[0] ? 1u : 0u;
+            for (uint32_t k = 1; k < 4; k++) mask |= (std::bit_cast<uint32_t>(v[k]) >> 31) << k;
+            if ((mask ^ 0xFF) & 1) return mask ^ 0xFF;
+            continue;
+        }
+        title_global<uint16_t>(0x0090A020) = 0;
+        title_global<uint16_t>(0x0090A024) = 0;
+        title_global<uint16_t>(0x0090A022) = at<uint16_t>(o, 0x40);
+        title_global<uint16_t>(0x0090A620) = 3;
+        uint32_t eax = ((o + 0x20) & 0xFFFF0000u) | at<uint16_t>(o, 0x40);
+        for (;;) {
+            const uint32_t t = CallRegs(0x0001BF40, {{&X86Context::ecx, o}, {&X86Context::eax, eax}}, {S + 0x70, S + 0x60});
+            if ((t & 0xFFFF) == 0xFFFF) break;
+            const uint32_t tri = t & 0xFFFF;
+            const uint32_t idx = at<uint32_t>(at<uint32_t>(o, 0x3C), tri * 4);
+            const uint32_t corners = at<uint32_t>(o, 0x34);
+            const uint32_t plane = at<uint32_t>(o, 0x44) + tri * 16;
+            const uint32_t hit = CallRegs(kSphereTouchesTriangle,
+                                          {{&X86Context::eax, corners + ((idx >> 12) & 0x3F) * 16},
+                                           {&X86Context::ecx, corners + ((idx >> 6) & 0x3F) * 16},
+                                           {&X86Context::esi, S + 0x20},
+                                           {&X86Context::edi, corners + (idx & 0x3F) * 16}},
+                                          {at<uint32_t>(S, 0x1C), plane});
+            if (hit & 0xFF) {
+                at<uint8_t>(tw, 0x13C) = 1;
+                at<uint8_t>(tw, 0x13D) = 1;
+                at<float>(tw, 0x120) = 0.0f;
+                return tw;
+            }
+            eax = S + 0x60;
+        }
+    }
+    return uint32_t(count);
+}
+
+// CM_PushSphereOutOfTriangle: a sphere (center eax, radius a0) against a triangle (corners a1..a3, plane normal
+// a4), the result in ecx: the center's distance to the plane outside +-radius is a miss; else the closest point
+// of the triangle (vertex, edge or face regions, all relative to the center, as in Ericson's test). A face point
+// puts the center on the plane's front at the radius (center + (distance + radius) * normal); a vertex or edge
+// point nearer than the radius (squared distance above 0x0083ed50) with the center behind the plane pushes the
+// center away from it to the radius (the x87 square root). al 1 when pushed; the rest of eax the game's
+uint32_t CM_PushSphereOutOfTriangle(uint32_t center, uint32_t out, float r, uint32_t pa, uint32_t pb, uint32_t pc,
+                                    uint32_t pn) {
+    float P[4], a[4], b[4], c[4], N[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        P[k] = at<float>(center, k * 4);
+        N[k] = at<float>(pn, k * 4);
+        a[k] = at<float>(pa, k * 4) - P[k];
+    }
+    auto dot = [](const float* x, const float* y) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = x[k] * y[k];
+        const float xy = m[0] + m[1];
+        return xy + m[2];
+    };
+    const float dn = dot(a, N);
+    if (dn > r) return center & ~0xFFu;
+    const float nr = 0.0f - r;
+    if (nr > dn) return center & ~0xFFu;
+    for (uint32_t k = 0; k < 4; k++) {
+        b[k] = at<float>(pb, k * 4) - P[k];
+        c[k] = at<float>(pc, k * 4) - P[k];
+    }
+    const float d0 = dot(a, a), d1 = dot(a, b), d2 = dot(a, c);
+    float q[4], dist2;
+    uint32_t eax = center;
+    auto pick = [&](const float* v, float d) {
+        for (uint32_t k = 0; k < 4; k++) q[k] = v[k];
+        dist2 = d;
+        eax = std::bit_cast<uint32_t>(v[2]);
+    };
+    // two weighted corners: x * (inv * wx) + y * (inv * wy), inv = 1 / (wx + wy) (the sum's order as the game's)
+    auto blend = [&](const float* x, const float* y, float wx, float wy, float sum) {
+        const float inv = g(0x0083EB20) / sum;
+        const float sx = inv * wx;
+        const float sy = inv * wy;
+        for (uint32_t k = 0; k < 4; k++) {
+            const float u = sx * x[k];
+            const float v = sy * y[k];
+            q[k] = u + v;
+        }
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = q[k] * q[k];
+        const float xy = m[0] + m[1];
+        dist2 = xy + m[2];
+    };
+    bool face = false;
+    if (d1 >= d0 && d2 >= d0) {
+        pick(a, d0);
+    } else {
+        const float e = dot(b, b), f = dot(b, c);
+        if (d1 >= e && f >= e) {
+            pick(b, e);
+        } else {
+            const float g2 = dot(c, c);
+            bool done = false;
+            if (d2 >= g2 && f >= g2) {
+                pick(c, g2);
+                done = true;
+            }
+            if (!done && e >= d1 && d0 >= d1) {
+                const float t1 = d0 - d1;
+                const float x0 = f * t1;
+                const float t2 = e - d1;
+                const float x1 = d2 * t2;
+                const float x = x0 + x1;
+                const float y0 = e * d0;
+                const float y1 = d1 * d1;
+                const float y = y0 - y1;
+                if (x >= y) {
+                    blend(a, b, t2, t1, t1 + t2);
+                    done = true;
+                }
+            }
+            if (!done && g2 >= d2 && d0 >= d2) {
+                const float u1 = d0 - d2;
+                const float x0 = f * u1;
+                const float u2 = g2 - d2;
+                const float x1 = d1 * u2;
+                const float x = x0 + x1;
+                const float y0 = g2 * d0;
+                const float y1 = d2 * d2;
+                const float y = y0 - y1;
+                if (x >= y) {
+                    blend(a, c, u2, u1, u1 + u2);
+                    done = true;
+                }
+            }
+            if (!done) {
+                bool edge = false;
+                if (g2 >= f && e >= f) {
+                    const float v1 = g2 - f;
+                    const float y0 = e * g2;
+                    const float x1 = d1 * v1;
+                    const float v2 = e - f;
+                    const float x0 = d2 * v2;
+                    const float x = x0 + x1;
+                    const float y1 = f * f;
+                    const float y = y0 - y1;
+                    if (x >= y) {
+                        blend(b, c, v1, v2, v2 + v1);
+                        edge = true;
+                    }
+                }
+                face = !edge;
+            }
+        }
+    }
+    if (face) {
+        const float s = dn + r;
+        for (uint32_t k = 0; k < 4; k++) {
+            const float m = s * N[k];
+            at<float>(out, k * 4) = P[k] + m;
+        }
+        return (at<uint32_t>(center, 12) & ~0xFFu) | 1;
+    }
+    if (!(dist2 > g(0x0083ED50))) return eax & ~0xFFu;
+    const float rr = r * r;
+    if (!(rr >= dist2)) return eax & ~0xFFu;
+    if (!(0.0f > dn)) return eax & ~0xFFu;
+    const double len = X87(std::sqrt(double(dist2)));
+    const double gap = X87(double(r) - len);
+    const float s = float(X87(gap / len));
+    for (uint32_t k = 0; k < 4; k++) {
+        const float m = s * q[k];
+        at<float>(out, k * 4) = P[k] - m;
+    }
+    return (eax & ~0xFFu) | 1;
+}
+
+// CM_RayHitCandidates: the hit test behind CM_RayTraceCandidates: a segment (a2 start, a3 end) not shorter than
+// 0x0082e6a0 squared, first through the listed brushes (a1 +0x800, count +0x804) by 0x002cbca0 with the trace work
+// (ecx): a hit writes the point at the work's fraction, its plane (+0x110), and the brush's surface flags and
+// contents (+4, +8) to a4..a6; then the listed mesh triangles (a0 +0x1000: mesh and triangle pairs, count +0x1004):
+// one whose plane the start is in front of (above 0x0083ed50) and the end not (at most 0x0082e6a0), its crossing
+// nearer than the end and inside its three edges (as in CM_SegmentHitsMeshTriangle) writes its point, plane and
+// the mesh's flags and contents. al 1 after any hit (the rest of eax the triangle count)
+uint32_t CM_RayHitCandidates(uint32_t tw, uint32_t triangles, uint32_t brushes, uint32_t start, uint32_t end,
+                             uint32_t point, uint32_t flags, uint32_t contents) {
+    KeepEsp keep;
+    t_ctx->esp = ((t_ctx->esp - 4) & ~15u) - 0xC0;
+    float S[4], E[4], d[4];
+    for (uint32_t k = 0; k < 4; k++) S[k] = at<float>(start, k * 4), E[k] = at<float>(end, k * 4), d[k] = E[k] - S[k];
+    auto dot3 = [](const float* a, const float* b) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = a[k] * b[k];
+        const float xy = m[0] + m[1];
+        return xy + m[2];
+    };
+    const float len2 = dot3(d, d);
+    if (!(g(0x0082E6A0) <= len2)) return end & ~0xFFu;
+    uint8_t hit = 0;
+    const int32_t nb = at<int32_t>(brushes, 0x804);
+    for (int32_t i = 0; i < nb; i++) {
+        const uint32_t brush = at<uint32_t>(at<uint32_t>(brushes, 0x800), uint32_t(i) * 4);
+        if (!(CallRegs(0x002CBCA0, {{&X86Context::eax, tw}}, {brush}) & 0xFF)) continue;
+        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(point, 0x10 + k * 4) = at<uint32_t>(tw, 0x110 + k * 4);
+        const float f = at<float>(tw, 0x120);
+        for (uint32_t k = 0; k < 4; k++) {
+            const float s = at<float>(start, k * 4);
+            const float dk = at<float>(end, k * 4) - s;
+            const float m = f * dk;
+            at<float>(point, k * 4) = s + m;
+        }
+        at<uint32_t>(flags, 0) = at<uint32_t>(brush, 4);
+        at<uint32_t>(contents, 0) = at<uint32_t>(brush, 8);
+        hit = 1;
+    }
+    const int32_t nt = at<int32_t>(triangles, 0x1004);
+    // (a x b) as the game's shuffles make it, dotted with the plane
+    auto edge = [&](const float* a, const float* b, const float* n) {
+        float w[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            const uint32_t k1 = (k + 1) % 3;
+            const float u = a[k] * b[k1];
+            const float v = a[k1] * b[k];
+            w[k] = u - v;
+        }
+        const float r[3] = {w[1], w[2], w[0]};
+        return dot3(r, n);
+    };
+    for (int32_t i = 0; i < nt; i++) {
+        const uint32_t entry = at<uint32_t>(triangles, 0x1000) + uint32_t(i) * 8;
+        const uint32_t mesh = at<uint32_t>(entry, 0), tri = at<uint32_t>(entry, 4);
+        const uint32_t plane = at<uint32_t>(mesh, 0x44) + (tri << 4);
+        float P[4], st[4], en[4];
+        for (uint32_t k = 0; k < 4; k++)
+            P[k] = at<float>(plane, k * 4), st[k] = at<float>(start, k * 4), en[k] = at<float>(end, k * 4);
+        const float ds = dot3(P, st) + P[3];
+        const float de = dot3(P, en) + P[3];
+        if (!(ds > g(0x0083ED50))) continue;
+        if (!(de <= g(0x0082E6A0))) continue;
+        const float span = de - ds;
+        float H[4], off[4];
+        for (uint32_t k = 0; k < 4; k++) {
+            const float x = st[k] * de;
+            const float y = en[k] * ds;
+            const float z = x - y;
+            H[k] = z / span;
+            off[k] = st[k] - H[k];
+        }
+        if (!(len2 > dot3(off, off))) continue;
+        const uint32_t idx = at<uint32_t>(at<uint32_t>(mesh, 0x3C), tri * 4);
+        const uint32_t corners = at<uint32_t>(mesh, 0x34);
+        float v0[3], v1[3], v2[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            v0[k] = at<float>(corners + (idx & 0x3F) * 16, k * 4);
+            v1[k] = at<float>(corners + ((idx >> 6) & 0x3F) * 16, k * 4);
+            v2[k] = at<float>(corners + ((idx >> 12) & 0x3F) * 16, k * 4);
+        }
+        float a[3], b[3];
+        for (uint32_t k = 0; k < 3; k++) a[k] = v0[k] - v1[k], b[k] = H[k] - v1[k];
+        const float c1 = edge(a, b, P);
+        for (uint32_t k = 0; k < 3; k++) a[k] = v1[k] - v2[k], b[k] = H[k] - v2[k];
+        const float c2 = edge(a, b, P);
+        for (uint32_t k = 0; k < 3; k++) a[k] = v2[k] - v0[k], b[k] = H[k] - v0[k];
+        const float c3 = edge(a, b, P);
+        const float cs[3] = {c3, c2, c1};
+        bool out = false;
+        for (uint32_t k = 0; k < 3; k++) out |= cs[k] < title_global<float>(0x0082E680 + k * 4);
+        if (out) continue;
+        for (uint32_t k = 0; k < 4; k++) {
+            at<uint32_t>(point, 0x10 + k * 4) = at<uint32_t>(plane, k * 4);
+            at<float>(point, k * 4) = H[k];
+        }
+        at<uint32_t>(flags, 0) = at<uint32_t>(mesh, 4);
+        at<uint32_t>(contents, 0) = at<uint32_t>(mesh, 8);
+        hit = 1;
+    }
+    return (uint32_t(nt) & ~0xFFu) | hit;
+}
+
+// CM_CapsuleTraceCandidates: a capsule trace (work edi) over gathered candidates: the brushes (a1 +0x800, count
+// +0x804) through 0x002cb890, a fraction of 0x0083eafc ending it at once and a nearer one taking the brush's flags
+// and contents; then the mesh triangles (a0 +0x1000, count +0x1004) for the capsule's lower sphere (start and end
+// lowered by the height less the radius, the radius widened by 0x0083eb4c): a triangle with either end within its
+// plane's reach goes to 0x002dae30 (corners, plane and the segment in the game's frame); a start inside makes the
+// fraction 0 (all of it starts solid), else the hit distance over the length (rsqrtss and one Newton step) less
+// 0x0083effc becomes the fraction when nearer, with the triangle's plane and the mesh's flags and contents. al 1
+// on a hit; the rest of eax the game's
+uint32_t CM_CapsuleTraceCandidates(uint32_t tw, uint32_t triangles, uint32_t brushes) {
+    KeepEsp keep;
+    const uint32_t S = ((t_ctx->esp - 4) & ~15u) - 0x140;
+    t_ctx->esp = S;
+    auto f = [&](uint32_t off) -> float& { return at<float>(S, off); };
+    auto w = [&](uint32_t off) -> uint32_t& { return at<uint32_t>(S, off); };
+    const int32_t nb = at<int32_t>(brushes, 0x804);
+    for (int32_t i = 0; i < nb; i++) {
+        const uint32_t brush = at<uint32_t>(at<uint32_t>(brushes, 0x800), uint32_t(i) * 4);
+        const float old = at<float>(tw, 0x120);
+        CallRegs(kTraceCapsuleThroughBrush, {{&X86Context::ecx, tw}, {&X86Context::eax, uint32_t(nb)}}, {brush});
+        const float now = at<float>(tw, 0x120);
+        if (now == g(0x0083EAFC)) {
+            at<uint32_t>(tw, 0x124) = at<uint32_t>(brush, 4);
+            at<uint32_t>(tw, 0x128) = at<uint32_t>(brush, 8);
+            return (at<uint32_t>(brush, 8) & ~0xFFu) | 1;
+        }
+        if (old > now) {
+            at<uint32_t>(tw, 0x124) = at<uint32_t>(brush, 4);
+            at<uint32_t>(tw, 0x128) = at<uint32_t>(brush, 8);
+        }
+    }
+    const float r = at<float>(tw, 0x164);
+    const float hr = at<float>(tw, 0x168) - r;
+    float st[4], en[4], d[4];
+    st[0] = at<float>(tw, 0), st[1] = at<float>(tw, 4), st[2] = at<float>(tw, 8) - hr, st[3] = st[0];
+    en[0] = at<float>(tw, 0x10), en[1] = at<float>(tw, 0x14), en[2] = at<float>(tw, 0x18) - hr, en[3] = en[0];
+    float sq[3];
+    for (uint32_t k = 0; k < 4; k++) d[k] = en[k] - st[k];
+    for (uint32_t k = 0; k < 3; k++) sq[k] = d[k] * d[k];
+    const float sxy = sq[0] + sq[1];
+    const float len2 = sxy + sq[2];
+    const float len = float(X87(std::sqrt(double(len2))));
+    const float reach = r + g(0x0083EB4C);
+    for (uint32_t k = 0; k < 4; k++) {
+        f(0xD0 + k * 4) = st[k];
+        f(0x60 + k * 4) = en[k];
+        f(0xE0 + k * 4) = reach;
+        f(0x110 + k * 4) = len;
+        f(0xF0 + k * 4) = d[k] / len;
+    }
+    const int32_t nt = at<int32_t>(triangles, 0x1004);
+    uint8_t hit = 0;
+    auto dot3 = [](const float* a, const float* b) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = a[k] * b[k];
+        const float xy = m[0] + m[1];
+        return xy + m[2];
+    };
+    for (int32_t i = 0; i < nt; i++) {
+        const uint32_t entry = at<uint32_t>(triangles, 0x1000) + uint32_t(i) * 8;
+        const uint32_t mesh = at<uint32_t>(entry, 0), tri = at<uint32_t>(entry, 4);
+        const uint32_t plane = at<uint32_t>(mesh, 0x44) + (tri << 4);
+        float P[4];
+        for (uint32_t k = 0; k < 4; k++) P[k] = at<float>(plane, k * 4), w(0x50 + k * 4) = at<uint32_t>(plane, k * 4);
+        const float de = dot3(P, en);
+        const float ds = dot3(P, st);
+        const float wr = P[3] - reach;
+        const float as = ds + wr;
+        const float ae = de + wr;
+        if (g(0x0082E680) < as && g(0x0082E684) < ae) continue;
+        const uint32_t idx = at<uint32_t>(at<uint32_t>(mesh, 0x3C), tri * 4);
+        const uint32_t corners = at<uint32_t>(mesh, 0x34);
+        for (uint32_t k = 0; k < 4; k++) {
+            w(0x80 + k * 4) = at<uint32_t>(corners + (idx & 0x3F) * 16, k * 4);
+            w(0xA0 + k * 4) = at<uint32_t>(corners + ((idx >> 6) & 0x3F) * 16, k * 4);
+            w(0x70 + k * 4) = at<uint32_t>(corners + ((idx >> 12) & 0x3F) * 16, k * 4);
+            f(0x40 + k * 4) = en[k];
+        }
+        const uint32_t got = CallRegs(0x002DAE30, {{&X86Context::ecx, S + 0x80}, {&X86Context::edx, S + 0xD0},
+                                                   {&X86Context::eax, std::bit_cast<uint32_t>(reach)},
+                                                   {&X86Context::ebx, at<uint32_t>(plane, 0)}},
+                                      {S + 0x40, S + 0xF0, std::bit_cast<uint32_t>(reach), S + 0xA0, S + 0x70, S + 0x50,
+                                       S + 0x17});
+        if (!(got & 0xFF)) continue;
+        auto take = [&](float fraction) {
+            for (uint32_t k = 0; k < 4; k++) at<uint32_t>(tw, 0x110 + k * 4) = w(0x50 + k * 4);
+            at<float>(tw, 0x120) = fraction;
+        };
+        if (at<uint8_t>(S, 0x17)) {
+            take(0.0f);
+            at<uint8_t>(tw, 0x13D) = 1;
+            at<uint32_t>(tw, 0x124) = at<uint32_t>(mesh, 4);
+            at<uint32_t>(tw, 0x128) = at<uint32_t>(mesh, 8);
+            return (std::bit_cast<uint32_t>(P[2]) & ~0xFFu) | 1;
+        }
+        float q[3];
+        for (uint32_t k = 0; k < 3; k++) q[k] = f(0x40 + k * 4) - st[k];
+        const float h2 = dot3(q, q);
+        float dist = h2;
+        if (!(h2 == g(0x0082E680) || h2 != h2)) {
+            const float rs = 1.0f / std::sqrt(h2);
+            const float m = h2 * rs;
+            const float n = m * rs;
+            float c = g(0x0082E660) - n;
+            c = c * m;
+            dist = c * g(0x0082E670);
+        }
+        const float frac = dist / len;
+        const float eps = g(0x0083EFFC);
+        if (eps >= frac) {
+            take(0.0f);
+            at<uint8_t>(tw, 0x13D) = 1;
+            at<uint32_t>(tw, 0x124) = at<uint32_t>(mesh, 4);
+            at<uint32_t>(tw, 0x128) = at<uint32_t>(mesh, 8);
+            return ((tw + 0x110) & ~0xFFu) | 1;
+        }
+        if (frac > at<float>(tw, 0x120)) continue;
+        take(frac - eps);
+        at<uint32_t>(tw, 0x124) = at<uint32_t>(mesh, 4);
+        at<uint32_t>(tw, 0x128) = at<uint32_t>(mesh, 8);
+        hit = 1;
+    }
+    return nt > 0 ? ((uint32_t(nt) & ~0xFFu) | hit) : 0u;
+}
+
+// CM_TraceCapsuleThroughBrush: Q3's trace through a brush for the capsule trace (work ecx): the six box faces
+// (center +0x10, half size +0x20; normal 0x0083eb34 on mins, then 0x0083eb20 on maxs) less the work's extents
+// (+0x150), then the side planes (+0x34, count +0x30) pushed out by the radius (+0x164) with the capsule's offset
+// (+0x140) toward or away from each; enter and leave fractions with the epsilon 0x0083ec68, leave from the work's
+// fraction (+0x120). A facing plane sets the fraction and plane (+0x110, else 0x0082e110); otherwise the start is
+// solid (+0x13d), and all solid at fraction 0 when inside every plane. eax as the game leaves it
+uint32_t CM_TraceCapsuleThroughBrush(uint32_t tw, uint32_t brush) {
+    uint32_t plane[4];
+    for (uint32_t k = 0; k < 4; k++) plane[k] = title_global<uint32_t>(0x0082E110 + k * 4);
+    const float eps = g(0x0083EC68);
+    float enter = 0.0f, leave = at<float>(tw, 0x120);
+    bool hit = false, inside = true;
+    float st[4], en[4], off[4];
+    for (uint32_t k = 0; k < 4; k++)
+        st[k] = at<float>(tw, k * 4), en[k] = at<float>(tw, 0x10 + k * 4), off[k] = at<float>(tw, 0x140 + k * 4);
+    // one plane: start and end distances; false on a miss
+    auto clip = [&](float ds, float de, auto&& facing) {
+        if (ds > 0.0f) {
+            const float diff = ds - de;
+            if (de > 0.0f) {
+                if (0.0f >= diff || de >= eps) return false;
+                inside = false;
+            }
+            const float num = ds - eps;
+            const float lim = diff * enter;
+            if (num > lim) {
+                enter = num / diff;
+                if (enter >= leave) return false;
+                hit = true;
+                facing();
+            } else if (!hit) {
+                hit = true;
+                facing();
+            }
+        } else if (de > 0.0f) {
+            const float diff = ds - de;
+            const float lim = diff * leave;
+            inside = false;
+            if (ds > lim) {
+                const float l = ds / diff;
+                leave = l;
+                if (enter >= l) return false;
+            }
+        }
+        return true;
+    };
+    for (uint32_t pass = 0; pass < 2; pass++) {
+        const float n = pass ? g(0x0083EB20) : g(0x0083EB34);
+        for (uint32_t k = 0; k < 3; k++) {
+            const float c = at<float>(brush, 0x10 + k * 4), h = at<float>(brush, 0x20 + k * 4);
+            const float bound = pass ? c + h : c - h;
+            const float a = st[k] - bound;
+            const float b = en[k] - bound;
+            const float an = a * n;
+            const float ds = an - at<float>(tw, 0x150 + k * 4);
+            const float bn = b * n;
+            const float de = bn - at<float>(tw, 0x150 + k * 4);
+            if (!clip(ds, de, [&] { plane[k] = std::bit_cast<uint32_t>(n); })) return k * 4;
+        }
+    }
+    const uint32_t count = at<uint32_t>(brush, 0x30), sides = at<uint32_t>(brush, 0x34);
+    auto dot3 = [](const float* x, const float* y) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = x[k] * y[k];
+        const float xy = m[0] + m[1];
+        return xy + m[2];
+    };
+    for (uint32_t j = 0; j < count; j++) {
+        const uint32_t side = sides + j * 16;
+        float N[4], s2[4], e2[4];
+        for (uint32_t k = 0; k < 4; k++) N[k] = at<float>(side, k * 4);
+        const float dist = N[3] + at<float>(tw, 0x164);
+        const bool toward = dot3(N, off) > 0.0f;
+        for (uint32_t k = 0; k < 4; k++) {
+            s2[k] = toward ? st[k] - off[k] : st[k] + off[k];
+            e2[k] = toward ? en[k] - off[k] : en[k] + off[k];
+        }
+        const float ds = dot3(s2, N) - dist;
+        const float de = dot3(e2, N) - dist;
+        if (!clip(ds, de, [&] {
+                for (uint32_t k = 0; k < 4; k++) plane[k] = at<uint32_t>(side, k * 4);
+            }))
+            return side;
+    }
+    if (hit) {
+        at<float>(tw, 0x120) = enter;
+        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(tw, 0x110 + k * 4) = plane[k];
+        return plane[3];
+    }
+    at<uint8_t>(tw, 0x13D) = 1;
+    if (inside) {
+        at<uint8_t>(tw, 0x13C) = 1;
+        at<float>(tw, 0x120) = 0.0f;
+    }
+    return ((count ? sides + count * 16 : brush) & ~0xFFu) | 1;
+}
+
+// CM_TraceBoxThroughBrush: Q3's trace through a brush for box traces (work eax): the six box faces (center +0x10,
+// half size +0x20; normal 0x0083eb34 on mins, then 0x0083eb20 on maxs) less the work's extents (+0x50), then the
+// side planes (+0x34, count +0x30) moved by the box corner (+0x60, picked by the normal's signs); enter and leave
+// fractions with the epsilon 0x0083ec68, leave from the work's fraction (+0x120). A facing plane sets the fraction
+// and plane (+0x110, else 0x0082e110); otherwise the start is solid (+0x13d), and all solid at fraction 0 when
+// inside every plane. al 0 on a miss, else 1; the rest of eax the game's
+uint32_t CM_TraceBoxThroughBrush(uint32_t tw, uint32_t brush) {
+    uint32_t plane[4];
+    for (uint32_t k = 0; k < 4; k++) plane[k] = title_global<uint32_t>(0x0082E110 + k * 4);
+    const float eps = g(0x0083EC68);
+    float enter = 0.0f, leave = at<float>(tw, 0x120);
+    bool hit = false, inside = true;
+    float st[4], en[4];
+    for (uint32_t k = 0; k < 4; k++) st[k] = at<float>(tw, k * 4), en[k] = at<float>(tw, 0x10 + k * 4);
+    auto clip = [&](float ds, float de, auto&& facing) {
+        if (ds > 0.0f) {
+            const float diff = ds - de;
+            if (de > 0.0f) {
+                if (0.0f >= diff || de >= eps) return false;
+                inside = false;
+            }
+            const float num = ds - eps;
+            const float lim = diff * enter;
+            if (num > lim) {
+                enter = num / diff;
+                if (enter >= leave) return false;
+                hit = true;
+                facing();
+            } else if (!hit) {
+                hit = true;
+                facing();
+            }
+        } else if (de > 0.0f) {
+            const float diff = ds - de;
+            const float lim = diff * leave;
+            inside = false;
+            if (ds > lim) {
+                leave = ds / diff;
+                if (enter >= leave) return false;
+            }
+        }
+        return true;
+    };
+    for (uint32_t pass = 0; pass < 2; pass++) {
+        const float n = pass ? g(0x0083EB20) : g(0x0083EB34);
+        for (uint32_t k = 0; k < 3; k++) {
+            const float c = at<float>(brush, 0x10 + k * 4), h = at<float>(brush, 0x20 + k * 4);
+            const float bound = pass ? c + h : c - h;
+            const float a = st[k] - bound;
+            const float b = en[k] - bound;
+            const float an = a * n;
+            const float ds = an - at<float>(tw, 0x50 + k * 4);
+            const float bn = b * n;
+            const float de = bn - at<float>(tw, 0x50 + k * 4);
+            if (!clip(ds, de, [&] { plane[k] = std::bit_cast<uint32_t>(n); }))
+                return pass ? at<uint32_t>(brush, 0x1C) & ~0xFFu : (brush + 0x10) & ~0xFFu;
+        }
+    }
+    const uint32_t count = at<uint32_t>(brush, 0x30), sides = at<uint32_t>(brush, 0x34);
+    auto dot3 = [](const float* x, const float* y) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = x[k] * y[k];
+        const float xy = m[0] + m[1];
+        return xy + m[2];
+    };
+    for (uint32_t j = 0; j < count; j++) {
+        const uint32_t side = sides + j * 16;
+        float N[4];
+        for (uint32_t k = 0; k < 4; k++) N[k] = at<float>(side, k * 4);
+        uint32_t index = 0;
+        if (0.0f > N[0]) index = 1;
+        if (0.0f > N[1]) index |= 2;
+        if (0.0f > N[2]) index |= 4;
+        const uint32_t corner = tw + 0x60 + index * 16;
+        const float cv[3] = {at<float>(corner, 0), at<float>(corner, 4), at<float>(corner, 8)};
+        const float dist = N[3] - dot3(cv, N);
+        const float ds = dot3(st, N) - dist;
+        const float de = dot3(en, N) - dist;
+        if (!clip(ds, de, [&] {
+                for (uint32_t k = 0; k < 4; k++) plane[k] = at<uint32_t>(side, k * 4);
+            }))
+            return ((index + 6) * 16) & ~0xFFu;
+    }
+    if (hit) {
+        at<float>(tw, 0x120) = enter;
+        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(tw, 0x110 + k * 4) = plane[k];
+        return (plane[1] & ~0xFFu) | 1;
+    }
+    at<uint8_t>(tw, 0x13D) = 1;
+    if (inside) {
+        at<uint8_t>(tw, 0x13C) = 1;
+        at<float>(tw, 0x120) = 0.0f;
+    }
+    return (count & ~0xFFu) | 1;
+}
+
+// CM_CapsuleSphereHitsTriangle: the moving lower sphere of a capsule trace against one triangle (corners ecx, a3,
+// a4; plane a5) from the start (edx) along the direction a1 to the end a0, radius a2; the hit point goes to a0 and
+// a start inside to *a6. A short move (squared below 0x0083effc), or a start within the radius in front, asks
+// CM_SphereTouchesTriangle (start solid). Else a sphere moving toward the plane and not behind it: the start backed
+// off by 0x0083ec30 along the direction reaches the plane (at the radius when farther) at a point inside the edges:
+// the hit is that point out by the radius plus 0x0083ed50; otherwise the nearest triangle point (0x000b0190) to the
+// point on the plane is met along the move by solving the quadratic (the x87 root), the hit backed off along the move
+// or the start itself. al 1 on a hit; the rest of eax the game's
+uint32_t CM_CapsuleSphereHitsTriangle(uint32_t v0, uint32_t start, uint32_t end, uint32_t dir, float r, uint32_t v1,
+                                      uint32_t v2, uint32_t plane, uint32_t solid) {
+    KeepEsp keep;
+    const uint32_t S = ((t_ctx->esp - 4) & ~15u) - 0x54 - 12;
+    t_ctx->esp = S;
+    at<uint8_t>(solid, 0) = 0;
+    auto dot3 = [](const float* x, const float* y) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = x[k] * y[k];
+        const float xy = m[0] + m[1];
+        return xy + m[2];
+    };
+    // (a x b) as the game's shuffles make it, dotted with the plane
+    auto edge = [&](const float* a, const float* b, const float* n) {
+        float w[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            const uint32_t k1 = (k + 1) % 3;
+            const float u = a[k] * b[k1];
+            const float v = a[k1] * b[k];
+            w[k] = u - v;
+        }
+        const float q[3] = {w[1], w[2], w[0]};
+        return dot3(q, n);
+    };
+    auto touches = [&]() {
+        return CallRegs(kSphereTouchesTriangle, {{&X86Context::eax, v2}, {&X86Context::ecx, v1},
+                                                 {&X86Context::esi, start}, {&X86Context::edi, v0}},
+                        {std::bit_cast<uint32_t>(r), plane});
+    };
+    float E[4], St[4], P[4], D[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        E[k] = at<float>(end, k * 4);
+        St[k] = at<float>(start, k * 4);
+        P[k] = at<float>(plane, k * 4);
+        D[k] = at<float>(dir, k * 4);
+    }
+    float m0[3];
+    for (uint32_t k = 0; k < 3; k++) m0[k] = E[k] - St[k];
+    if (g(0x0083EFFC) > dot3(m0, m0)) {
+        const uint32_t res = touches();
+        if (res & 0xFF) {
+            at<uint8_t>(solid, 0) = 1;
+            return (solid & ~0xFFu) | 1;
+        }
+        return res & ~0xFFu;
+    }
+    const float ds = dot3(P, St) + P[3];
+    const float de = dot3(P, E) + P[3];
+    if (r >= ds && ds >= de) {
+        const uint32_t res = touches();
+        if (res & 0xFF) {
+            at<uint8_t>(solid, 0) = 1;
+            return (res & ~0xFFu) | 1;
+        }
+    }
+    const float t = dot3(D, P);
+    if (t >= 0.0f) return dir & ~0xFFu;
+    const float nr = 0.0f - r;
+    if (nr >= ds) return dir & ~0xFFu;
+    const float back = g(0x0083EC30);
+    float S0[4], H[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        const float m = D[k] * back;
+        S0[k] = St[k] - m;
+    }
+    const float p = dot3(P, S0) + P[3];
+    float* pt = H;
+    float mid[4];
+    bool edges = false;
+    if (p > g(0x0083EAFC)) {
+        if (p > r) {
+            float S1[4];
+            for (uint32_t k = 0; k < 4; k++) {
+                const float m = P[k] * r;
+                S1[k] = S0[k] - m;
+            }
+            const float q = dot3(S1, P) + P[3];
+            const float inv = g(0x0083EB34) / t;
+            const float f = inv * q;
+            for (uint32_t k = 0; k < 4; k++) {
+                const float m = D[k] * f;
+                H[k] = S1[k] + m;
+            }
+        } else {
+            for (uint32_t k = 0; k < 4; k++) {
+                const float m = P[k] * p;
+                H[k] = S0[k] - m;
+            }
+        }
+        float c0[3], c1[3], c2[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            c0[k] = at<float>(v0, k * 4);
+            c1[k] = at<float>(v1, k * 4);
+            c2[k] = at<float>(v2, k * 4);
+        }
+        float a[3], b[3];
+        for (uint32_t k = 0; k < 3; k++) a[k] = c0[k] - c1[k], b[k] = H[k] - c1[k];
+        const float e1 = edge(a, b, P);
+        for (uint32_t k = 0; k < 3; k++) a[k] = c1[k] - c2[k], b[k] = H[k] - c2[k];
+        const float e2 = edge(a, b, P);
+        for (uint32_t k = 0; k < 3; k++) a[k] = c2[k] - c0[k], b[k] = H[k] - c0[k];
+        const float e3 = edge(a, b, P);
+        const float cs[3] = {e3, e2, e1};
+        bool out = false;
+        for (uint32_t k = 0; k < 3; k++) out |= cs[k] < title_global<float>(0x0082E680 + k * 4);
+        if (!out) {
+            const float reach = r + g(0x0083ED50);
+            for (uint32_t k = 0; k < 4; k++) {
+                const float m = P[k] * reach;
+                at<float>(end, k * 4) = H[k] + m;
+            }
+            return 1;
+        }
+        edges = true;
+    } else {
+        for (uint32_t k = 0; k < 4; k++) {
+            const float m = P[k] * p;
+            mid[k] = S0[k] + m;
+        }
+        pt = mid;
+    }
+    (void)edges;
+    for (uint32_t k = 0; k < 4; k++) at<float>(S, 0x20 + k * 4) = pt[k];
+    const float rr = r * r;
+    float mv[4], mm[3];
+    for (uint32_t k = 0; k < 4; k++) mv[k] = S0[k] - at<float>(end, k * 4);
+    for (uint32_t k = 0; k < 3; k++) mm[k] = mv[k] * mv[k];
+    const float mxy = mm[0] + mm[1];
+    const float len2 = mxy + mm[2];
+    const uint32_t res = Call(0x000B0190, {S + 0x50, v0, v1, v2, S + 0x20});
+    float w[3];
+    for (uint32_t k = 0; k < 3; k++) w[k] = at<float>(S, 0x50 + k * 4) - S0[k];
+    const float a = dot3(mv, w);
+    const float ww = dot3(w, w);
+    const float c = rr - ww;
+    const float cl = c * len2;
+    const float aa = a * a;
+    const float disc = aa + cl;
+    if (0.0f >= disc) return res & ~0xFFu;
+    const float sq = float(X87(std::sqrt(double(disc))));
+    const float an = a * g(0x0083EB34);
+    const float t0 = an - sq;
+    const float t1 = sq + an;
+    if (!(t1 >= 0.0f)) return res & ~0xFFu;
+    if (!(len2 >= t0)) return res & ~0xFFu;
+    const float l2 = len2 * len2;
+    const float lim = l2 + g(0x0083ED50);
+    if (!(lim > t0)) return res & ~0xFFu;
+    const float tt = t0 / len2;
+    const float nt = 0.0f - tt;
+    if (0.0f > nt) {
+        for (uint32_t k = 0; k < 4; k++) {
+            const float m = nt * mv[k];
+            at<float>(end, k * 4) = S0[k] + m;
+        }
+        return (res & ~0xFFu) | 1;
+    }
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(end, k * 4) = at<uint32_t>(start, k * 4);
+    return (at<uint32_t>(start, 4) & ~0xFFu) | 1;
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -2956,6 +3959,67 @@ DECOMP_FUNC(002299A0) {
 DECOMP_FUNC(002D4A60) {
     ctx.eax = decomp::CM_RayTraceCandidates(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                                             decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
+
+// esi the vector; the angle in xmm0
+DECOMP_FUNC(002A11F0) {
+    ctx.xmm[0].f[0] = decomp::Vec3_PitchDegrees(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// esi mesh, edi mins; start, end, direction and maxs on the stack; the answer in al
+DECOMP_FUNC(002D1980) {
+    ctx.eax = decomp::CM_SegmentHitsMeshTriangle(ctx.esi, ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1),
+                                                 decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the trace work, model and leaf on the stack
+DECOMP_FUNC(002DA4D0) {
+    ctx.eax = decomp::CM_TestInLeafObjects(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// eax center, ecx out; the radius, three corners and the plane on the stack; the answer in al
+DECOMP_FUNC(002D1F30) {
+    ctx.eax = decomp::CM_PushSphereOutOfTriangle(ctx.eax, ctx.ecx, decomp::ArgF(ctx, 0), decomp::Arg(ctx, 1),
+                                                 decomp::Arg(ctx, 2), decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
+
+// ecx trace work; triangles, brushes, start, end, point, flags and contents on the stack; the answer in al
+DECOMP_FUNC(002D3360) {
+    ctx.eax = decomp::CM_RayHitCandidates(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                          decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5),
+                                          decomp::Arg(ctx, 6));
+    decomp::ReturnCdecl(ctx);
+}
+
+// edi trace work; the triangles and brushes on the stack; the answer in al
+DECOMP_FUNC(002E1150) {
+    ctx.eax = decomp::CM_CapsuleTraceCandidates(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// ecx trace work, the brush on the stack
+DECOMP_FUNC(002CB890) {
+    ctx.eax = decomp::CM_TraceCapsuleThroughBrush(ctx.ecx, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// eax trace work, the brush on the stack; the answer in al
+DECOMP_FUNC(002CBCA0) {
+    ctx.eax = decomp::CM_TraceBoxThroughBrush(ctx.eax, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// ecx first corner, edx start; end (hit, in and out), direction, radius, the other corners, plane and the start-solid
+// flag on the stack; the answer in al
+DECOMP_FUNC(002DAE30) {
+    ctx.eax = decomp::CM_CapsuleSphereHitsTriangle(ctx.ecx, ctx.edx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1),
+                                                   decomp::ArgF(ctx, 2), decomp::Arg(ctx, 3), decomp::Arg(ctx, 4),
+                                                   decomp::Arg(ctx, 5), decomp::Arg(ctx, 6));
     decomp::ReturnCdecl(ctx);
 }
 
