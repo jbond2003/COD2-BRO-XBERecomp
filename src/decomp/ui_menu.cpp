@@ -222,6 +222,65 @@ uint32_t MainMenu_DeletingDtor(uint32_t menu, uint32_t flags) {
     return menu;
 }
 
+// the UI root: its six screen managers deleted (+0x28, +0x2c, +0x30, +0x20, +0x24, +0x34); eax the last delete's, else
+// the caller's
+uint32_t UIRoot_Dtor(uint32_t root, uint32_t eax) {
+    at<uint32_t>(root, 0) = 0x0082A5F4;
+    for (uint32_t offset : {0x28u, 0x2Cu, 0x30u, 0x20u, 0x24u, 0x34u})
+        if (const uint32_t mgr = at<uint32_t>(root, offset)) eax = Delete(mgr);
+    return eax;
+}
+
+uint32_t UIRoot_DeletingDtor(uint32_t root, uint32_t flags, uint32_t eax) {
+    UIRoot_Dtor(root, eax);
+    if (flags & 1) Call(kFree, {root});
+    return root;
+}
+
+// the dialog manager's contents (the manager's data in edi): its six pictures and texts (+0x28, +0x2c, +0, +4, +8,
+// +0xc) deleted, its panel (+0x30) deleted, then +0x24; eax the last call's, else the caller's
+uint32_t DialogMgr_DestroyContents(uint32_t data, uint32_t eax) {
+    for (uint32_t offset : {0x28u, 0x2Cu, 0u, 4u, 8u, 0xCu})
+        if (const uint32_t element = at<uint32_t>(data, offset)) eax = Delete(element);
+    if (const uint32_t panel = at<uint32_t>(data, 0x30)) eax = Panel_Delete(panel);
+    if (const uint32_t element = at<uint32_t>(data, 0x24)) eax = Delete(element);
+    return eax;
+}
+
+// the dialog manager: its contents (+0x1c) destroyed and freed, its two dialogs (+4) deleted, then a screen
+// manager's destruction
+uint32_t DialogMgr_Dtor(uint32_t mgr, uint32_t eax) {
+    at<uint32_t>(mgr, 0) = 0x0082881C;
+    if (const uint32_t data = at<uint32_t>(mgr, 0x1C)) {
+        DialogMgr_DestroyContents(data, eax);
+        Call(kFree, {data});
+    }
+    for (uint32_t i = 0; i < 2; i++)
+        if (const uint32_t dialog = at<uint32_t>(at<uint32_t>(mgr, 4), i * 4)) Delete(dialog);
+    return UIScreenMgr_Dtor(mgr);
+}
+
+uint32_t DialogMgr_DeletingDtor(uint32_t mgr, uint32_t flags, uint32_t eax) {
+    DialogMgr_Dtor(mgr, eax);
+    if (flags & 1) Call(kFree, {mgr});
+    return mgr;
+}
+
+// the dialog manager's current dialog (+4, the second while +0xc is set): its default button (+0x22) set and its
+// layout marked dirty (+0x5a); the manager in eax; returns the dialog
+uint32_t UI_DialogSetDefaultButton(uint32_t mgr, uint16_t button) {
+    const uint32_t dialog = at<uint32_t>(at<uint32_t>(mgr, 4), at<uint32_t>(mgr, 0xC) != 0 ? 4 : 0);
+    at<uint16_t>(dialog, 0x22) = button;
+    at<uint8_t>(dialog, 0x5A) = 1;
+    return dialog;
+}
+
+// the current dialog's buttons laid out (Dialog_LayoutButtons: the flag in al, the dialog in edi); the manager in eax
+uint32_t UI_DialogLayoutButtons(uint32_t mgr, uint8_t flag) {
+    const uint32_t dialog = at<uint32_t>(at<uint32_t>(mgr, 4), at<uint32_t>(mgr, 0xC) != 0 ? 4 : 0);
+    return CallRegs(kLayoutButtons, {{&X86Context::eax, (mgr & ~0xFFu) | flag}, {&X86Context::edi, dialog}}, {});
+}
+
 }  // namespace decomp
 
 // the panel in eax
@@ -319,5 +378,43 @@ DECOMP_FUNC(00012520) {
 
 DECOMP_FUNC(00012590) {
     ctx.eax = decomp::MainMenu_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(0030F470) {
+    ctx.eax = decomp::UIRoot_Dtor(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00013670) {
+    ctx.eax = decomp::UIRoot_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax);
+    ctx.esp += 4 + 4;
+}
+
+// the manager's data in edi
+DECOMP_FUNC(0032A5C0) {
+    ctx.eax = decomp::DialogMgr_DestroyContents(ctx.edi, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0032DF40) {
+    ctx.eax = decomp::DialogMgr_Dtor(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(000137A0) {
+    ctx.eax = decomp::DialogMgr_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax);
+    ctx.esp += 4 + 4;
+}
+
+// the manager in eax, the button on the stack (ret 4)
+DECOMP_FUNC(00012370) {
+    ctx.eax = decomp::UI_DialogSetDefaultButton(ctx.eax, uint16_t(decomp::Arg(ctx, 0)));
+    ctx.esp += 4 + 4;
+}
+
+// the manager in eax, the flag on the stack (ret 4)
+DECOMP_FUNC(00012390) {
+    ctx.eax = decomp::UI_DialogLayoutButtons(ctx.eax, uint8_t(decomp::Arg(ctx, 0)));
     ctx.esp += 4 + 4;
 }
