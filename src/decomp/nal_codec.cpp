@@ -1109,6 +1109,38 @@ uint32_t NAL_DecodeFrames(uint32_t context, uint32_t dst, uint32_t readers, uint
     }, [&] { at<uint32_t>(counter, 0) += 1; });
 }
 
+// NAL_Packed8EntropyFloat4_SkipBlock / NAL_Packed16EntropyFloat4_SkipBlock / NAL_EntropyPosOri_SkipBlock: the
+// cursor aligned (align 1: not at all), the static streams aligned (B + 4); per active channel four prefixed streams
+// skipped at the stream cursor and the cursor on by `step`; stream A `a_step` per channel. The group
+uint32_t NAL_EntropyStreams4_SkipBlock(uint32_t context, uint32_t cursor, uint32_t stream, uint32_t align, uint32_t step,
+                                       uint32_t a_step) {
+    if (align > 1) AlignSlot(cursor, align);
+    const uint32_t a = AlignStaticAB(context);
+    return ForActiveChannels(context, [&] {
+        NAL_SkipPrefixedStreams4(stream);
+        at<uint32_t>(cursor, 0) += step;
+    }, [&] { at<uint32_t>(a, 0) += a_step; });
+}
+
+// NAL_EntropyFloat3_SkipBlock: the cursor aligned to 4, the static streams aligned (B + 4); per active channel
+// three prefixed streams skipped at the stream cursor and the cursor on by 0x0c; stream A 4 per channel. The
+// channel index in the context's argument slot. The group
+uint32_t NAL_EntropyFloat3_SkipBlock(uint32_t context, uint32_t context_slot, uint32_t cursor, uint32_t stream) {
+    AlignSlot(cursor, 4);
+    const uint32_t a = AlignStaticAB(context);
+    at<uint32_t>(context_slot, 0) = 0;
+    return ForActiveChannels(context, [&] {
+        for (int k = 0; k < 3; k++) {
+            const uint32_t p = at<uint32_t>(stream, 0);
+            at<uint32_t>(stream, 0) = at<uint8_t>(p, 0) + p + 1;
+        }
+        at<uint32_t>(cursor, 0) += 0x0C;
+    }, [&] {
+        at<uint32_t>(a, 0) += 4;
+        at<uint32_t>(context_slot, 0) += 1;
+    });
+}
+
 // NAL_Float3_Evaluate / NAL_PositionOrientation_Evaluate: the cursor aligned to `align`; for each channel with an
 // offset (>= 0, from the group's first channel) the cached `size` bytes (active: at the cursor, which moves on) or
 // the defaults' at that offset copied to the pose at it (defaults + offset left in the context's argument slot); an
@@ -1136,12 +1168,49 @@ uint32_t NAL_Raw_Evaluate(uint32_t context, uint32_t context_slot, uint32_t pose
     return group;
 }
 
+// NAL_EntropyTrajPosOri_SkipBlock: the cursor aligned to 16, the static streams aligned (B + 4, then B to 16); per
+// active channel four prefixed streams skipped at the stream cursor, the cursor and B on by 0x20; stream A 8 per
+// channel. The channel index at `counter`. The group
+uint32_t NAL_EntropyTrajPosOri_SkipBlock(uint32_t context, uint32_t cursor, uint32_t stream, uint32_t counter) {
+    AlignSlot(cursor, 0x10);
+    const uint32_t a = at<uint32_t>(context, 0x08), b = at<uint32_t>(context, 0x0C);
+    at<uint32_t>(b, 0) = Align(at<uint32_t>(b, 0), 4) + 4;
+    AlignSlot(a, 4);
+    AlignSlot(b, 0x10);
+    at<uint32_t>(counter, 0) = 0;
+    return ForActiveChannels(context, [&] {
+        NAL_SkipPrefixedStreams4(stream);
+        at<uint32_t>(cursor, 0) += 0x20;
+        at<uint32_t>(b, 0) += 0x20;
+    }, [&] {
+        at<uint32_t>(a, 0) += 8;
+        at<uint32_t>(counter, 0) += 1;
+    });
+}
+
 }  // namespace decomp
 
 // NAL_EntropyFloat3_InitReaders (cdecl: readers, &stream)
 DECOMP_FUNC(0007EB40) {
     ctx.eax = decomp::NAL_Entropy_InitReaders(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 3, 0);
     decomp::ReturnCdecl(ctx);
+}
+
+// NAL_Packed16EntropyIKSpin_DecodeBlock (stdcall: context, &data, -, -, -): as its SkipBlock
+DECOMP_FUNC(00083600) {
+    ctx.eax = decomp::NAL_Packed16EntropyIKSpin_SkipStatic(decomp::Arg(ctx, 0), ctx.esp + 4, decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 0x14;
+}
+
+// NAL_EntropyQuat_SkipBlock / NAL_Packed16Quat_SkipBlock (stdcall: context, &cursor, &stream, -)
+DECOMP_FUNC(00081CB0) {
+    ctx.eax = decomp::NAL_QuatStream_SkipBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 0x10, 0x10);
+    ctx.esp += 4 + 0x10;
+}
+
+DECOMP_FUNC(000820E0) {
+    ctx.eax = decomp::NAL_QuatStream_SkipBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 2, 8);
+    ctx.esp += 4 + 0x10;
 }
 
 // the DecodeBlock slots (stdcall: context, &data, &stream, frames, stride); the index in &data's slot
@@ -1168,10 +1237,45 @@ NAL_DECODE_FRAMES(00081990, 0x10, 0x10)  // NAL_Quat_DecodeFrames
 NAL_DECODE_FRAMES(000823A0, 0x10, 0x20)  // NAL_PositionOrientation_DecodeFrames
 #undef NAL_DECODE_FRAMES
 
+// NAL_Packed8EntropyFloat4_SkipBlock / NAL_Packed16EntropyFloat4_SkipBlock / NAL_EntropyPosOri_SkipBlock (stdcall:
+// context, &cursor, &stream, -)
+DECOMP_FUNC(00080910) {
+    ctx.eax = decomp::NAL_EntropyStreams4_SkipBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 1, 4, 0x0C);
+    ctx.esp += 4 + 0x10;
+}
+
+DECOMP_FUNC(00081630) {
+    ctx.eax = decomp::NAL_EntropyStreams4_SkipBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 2, 8, 0x0C);
+    ctx.esp += 4 + 0x10;
+}
+
+DECOMP_FUNC(0007FE20) {  // NAL_EntropyFloat4_SkipBlock
+    ctx.eax = decomp::NAL_EntropyStreams4_SkipBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 4, 0x10, 4);
+    ctx.esp += 4 + 0x10;
+}
+
+DECOMP_FUNC(00082680) {
+    ctx.eax = decomp::NAL_EntropyStreams4_SkipBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 0x10, 0x20, 8);
+    ctx.esp += 4 + 0x10;
+}
+
 // NAL_EntropyFloat4_InitReaders (cdecl: readers, &stream; the lengths in the second argument's low byte)
 DECOMP_FUNC(00080D60) {
     ctx.eax = decomp::NAL_Entropy_InitReaders(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 4, ctx.esp + 8);
     decomp::ReturnCdecl(ctx);
+}
+
+// NAL_EntropyFloat3_SkipBlock (stdcall: context, &cursor, &stream, -)
+DECOMP_FUNC(0007DF70) {
+    ctx.eax = decomp::NAL_EntropyFloat3_SkipBlock(decomp::Arg(ctx, 0), ctx.esp + 4, decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0x10;
+}
+
+// NAL_EntropyTrajPosOri_SkipBlock (stdcall: context, &cursor, &stream, -); the index a local 8 below the return
+// address
+DECOMP_FUNC(00083000) {
+    ctx.eax = decomp::NAL_EntropyTrajPosOri_SkipBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), ctx.esp - 8);
+    ctx.esp += 4 + 0x10;
 }
 
 // NAL_PositionOrientation_Evaluate (stdcall: context, pose, &cursor, defaults, offsets)

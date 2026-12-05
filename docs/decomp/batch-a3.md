@@ -12,3 +12,12 @@
 | NAL_PositionOrientation_DecodeFrames | 0x823A0 | nal_codec.cpp | fork test (200) |
 | NAL_PositionOrientation_Evaluate | 0x82580 | nal_codec.cpp | fork test (200) |
 | NAL_Float3_Evaluate | 0x7D9C0 | nal_codec.cpp | fork test (200) |
+| NAL_Packed16EntropyIKSpin_DecodeBlock | 0x83600 | nal_codec.cpp | fork test (100) |
+| NAL_EntropyQuat_SkipBlock | 0x81CB0 | nal_codec.cpp | fork test (100) |
+| NAL_Packed16Quat_SkipBlock | 0x820E0 | nal_codec.cpp | play check (10), fork test (100) |
+| NAL_Packed8EntropyFloat4_SkipBlock | 0x80910 | nal_codec.cpp | fork test (100) |
+| NAL_Packed16EntropyFloat4_SkipBlock | 0x81630 | nal_codec.cpp | fork test (100) |
+| NAL_EntropyFloat4_SkipBlock | 0x7FE20 | nal_codec.cpp | fork test (100) |
+| NAL_EntropyPosOri_SkipBlock | 0x82680 | nal_codec.cpp | fork test (100) |
+| NAL_EntropyFloat3_SkipBlock | 0x7DF70 | nal_codec.cpp | play check (10), fork test (100) |
+| NAL_EntropyTrajPosOri_SkipBlock | 0x83000 | nal_codec.cpp | play check (1), fork test (100) |
