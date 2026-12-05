@@ -1483,6 +1483,26 @@
 | Shell shock command (CG_ShellShock_f) | 0x27D780 | src/decomp/cg_main.cpp | made-up tests (usage, missing file, a duration) bad 0 |
 | Screen flash fade (CG_DrawFlashFade) | 0x278150 | src/decomp/cg_main.cpp | play 10 calls bad 0; made-up tests (fade over, equal, stepping down and up, clamped, frame too far, clock reset, not drawn) bad 0 |
 | Rotated quad pic (CG_DrawRotatedQuadPic) | 0x27CDC0 | src/decomp/cg_main.cpp | made-up tests (two sizes, two angles) bad 0 |
+| Path_EndsOnNewNode (the path ends on a node the point before has not, with lookahead left and cut short or off its end point) | 0x001FCB40 | actor.cpp | instruction by instruction; checked in play, 10 calls, all identical; 400 made-up paths (fork test, eax and xmm0) identical |
+| Actor_UpdateFollowLeader (the leader the actor follows, up the chain to the one leading itself, kept while its time lasts) | 0x001FD6F0 | actor.cpp | instruction by instruction; checked in play, 300 calls, all identical |
+| AI_PointList_CountMatch (an entry of the point list at exactly one point and near another gets counted) | 0x001FE670 | actor.cpp | instruction by instruction, x87 compares at the game's precision; checked in play, 10 calls; 400 made-up lists (fork test, eax and xmm0-4) identical |
+| Actor_GetGoalRadius (the goal radius the actor keeps to, by enemy, state and who it is sent to; xmm0) | 0x00201E90 | actor.cpp | instruction by instruction, the enemy-team table on the game's stack; checked in play, 300 calls, all identical, eax and xmm0 too |
+| Actor_IsAtGoal (level with the sentient's goal, inside its radius, and its path ends there short enough) | 0x00203050 | actor.cpp | instruction by instruction; checked in play, 300 calls, all identical, eax too |
+| Sentient_SetGoalPoint (a new goal point: goal node dropped, its actor's path cleared and at-goal noted) | 0x00203550 | actor.cpp | instruction by instruction, the argument slot's low word cleared as the game does; checked in play, 10 calls, all identical |
+| Actor_IsAwayFromNode (a node is not the claimed one and not near the entity) | 0x00201F60 | actor.cpp | instruction by instruction; not reached in play: 400 made-up cases (fork test, eax and xmm0-4) identical |
+| AI_SetLookAnglesOverTime (new look angles reached over a time: current angles from the last change, rates for the new) | 0x001FD080 | actor.cpp | instruction by instruction, xmm0-5 and eax as the game leaves them; not reached in play: 3,000 made-up cases (fork test, eax and xmm0-4) identical |
+| Sentient_AccuracyAtRange (accuracy at a distance: the actor's weapon falloff, or the player's near and far accuracy; xmm0) | 0x001FD3D0 | actor.cpp | instruction by instruction; not reached in play: 400 made-up cases (weapon lists, both kinds of sentient; fork test, eax and xmm0-4) identical |
+| Actor_NodeClaimRevoked (each state's NodeClaimRevoked from the top until one answers, then the goal node dropped) | 0x002027D0 | actor.cpp | instruction by instruction, eax and the popped ecx slot as the game leaves them; checked in play, 10 calls, all identical, eax too |
+| AI_OffsetInFacingFrame (a point offset in the frame facing from a to p, and one moved back toward a) | 0x001FF110 | actor.cpp | instruction by instruction, the length left in p's argument slot; not reached in play: 400 made-up cases (aliasing outputs too; fork test, eax and xmm0-4) identical |
+| Actor_ShotAt (an actor shot at notes the attacker and, unless quiet, the suppression line when its enemy is far or missing) | 0x00203780 | actor.cpp | instruction by instruction; checked in play, 1 call; 400 made-up cases (fork test, eax and xmm0), 334 run (the original faults on 66 made-up actors), all identical |
+| Path_AllowedStancesAtEnd (stances allowed at the last node point of the path, from its flags) | 0x001FE710 | actor.cpp | instruction by instruction; checked in play, 50 calls, all identical, eax too |
+| Actor_ReleaseLinkedObjects (the callback object told, the handle's object and the entity's list objects flagged) | 0x00201AF0 | actor.cpp | instruction by instruction, the game's tail jump into 0x29ABA0 (no function of its own) written out; checked in play, 10 calls, all identical |
+| AI_PointList_Add (two points and the time into the point list, over the entry farthest in time once full) | 0x001FE4F0 | actor.cpp | instruction by instruction, x87 distances at the game's precision through the argument slot; not reached in play: 400 made-up lists (fork test, eax and xmm0-4), 390 run (the original faults on 10 made-up counts), all identical |
+| Sentient_Remove (a sentient goes away: claim released, team 4, every other sentient forgets it) | 0x00200B50 | actor.cpp | instruction by instruction, the argument slot as the game leaves it; checked in play, 10 calls, all identical |
+| Path_StaysLevelAhead (the path ahead stays within a height window set by the turn) | 0x001FC540 | actor.cpp | instruction by instruction; not reached in play: 400 made-up paths (fork test, eax and xmm0) identical |
+| Actor_MoveToFreeNodeNear (the entity put on a free node found walking the links, at most 8 steps; al) | 0x00202CE0 | actor.cpp | instruction by instruction; not reached in play: 400 made-up cases on the level's real node graph (fork test, eax and xmm0-4), 369 run (the original faults on 31), all identical |
+| AI_SpreadDirection (a shot direction toward the target spread by six rand() factors) | 0x001FF730 | actor.cpp | instruction by instruction, __CIsqrt and its lahf as the game takes them; not reached in play: 400 made-up cases (fork test, eax and xmm0-4) identical |
+| AI_MissDirection (a shot direction that misses the target to a side picked by the game's own generator) | 0x001FF3A0 | actor.cpp | instruction by instruction (0x0083ECB0 read as the double the game loads); not reached in play: 400 made-up cases (fork test, eax and xmm0-4) identical; a planted change (the pull-back times 1.0001) was caught in 304 of 400 |
 
 ## Log
 
@@ -1661,3 +1681,7 @@
 - Effect file loader FX_LoadEffectFile and particle action parser (with the 35 action constructors), cgame fades,
   white flash, 2D draw wrappers, shell shock blur and commands, objectives, damage blend, progress bar, scaled text,
   flash fade, rotated quad (21 functions, `fx.cpp`, `cg_main.cpp`).
+- Actor goals, follow leader, path end checks, point lists, look angles, accuracy at range, node claims, shot at,
+  miss and spread directions, sentient remove (20 functions, `actor.cpp`).
+  Left out: 0x002028A0 (passes three never-written stack bytes as an argument), 0x00203E60 (answers in al on an
+  aligned frame its callee fills; not attempted), 0x00203280 (the other animscript event builder; not attempted).
