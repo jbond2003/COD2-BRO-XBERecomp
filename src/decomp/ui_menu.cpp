@@ -157,6 +157,71 @@ uint32_t UIOptionItem_DeletingDtor(uint32_t item, uint32_t flags) {
     return item;
 }
 
+// a screen manager: its screens deleted (all but slot 0x10) and their array freed
+uint32_t UIScreenMgr_Dtor(uint32_t mgr) {
+    at<uint32_t>(mgr, 0) = kScreenMgrVtable;
+    for (int32_t i = 0; i < at<int32_t>(mgr, 0x14); i++) {
+        if (i == 0x10) continue;
+        if (const uint32_t screen = at<uint32_t>(at<uint32_t>(mgr, 4), uint32_t(i) * 4)) Delete(screen);
+    }
+    return Call(kFree, {at<uint32_t>(mgr, 4)});
+}
+
+uint32_t UIScreenMgr_DeletingDtor(uint32_t mgr, uint32_t flags) {
+    UIScreenMgr_Dtor(mgr);
+    if (flags & 1) Call(kFree, {mgr});
+    return mgr;
+}
+
+// the in-game screens: a screen manager with its own vtable
+uint32_t InGameScreens_DeletingDtor(uint32_t mgr, uint32_t flags) {
+    at<uint32_t>(mgr, 0) = 0x008286CC;
+    UIScreenMgr_Dtor(mgr);
+    if (flags & 1) Call(kFree, {mgr});
+    return mgr;
+}
+
+// the root menu: its panel (+0x34) and its child (+0x38) deleted, then a menu's destruction; the menu in eax
+uint32_t UIRootMenu_Dtor(uint32_t menu) {
+    at<uint32_t>(menu, 0) = 0x00829280;
+    if (const uint32_t panel = at<uint32_t>(menu, 0x34)) Panel_Delete(panel);
+    if (const uint32_t child = at<uint32_t>(menu, 0x38)) Delete(child);
+    return UIMenu_Dtor(menu);
+}
+
+uint32_t UIRootMenu_DeletingDtor(uint32_t menu, uint32_t flags) {
+    UIRootMenu_Dtor(menu);
+    if (flags & 1) Call(kFree, {menu});
+    return menu;
+}
+
+// the title menu: its panel (+0x34) deleted, then a menu's destruction; the menu in eax
+uint32_t TitleMenu_Dtor(uint32_t menu) {
+    at<uint32_t>(menu, 0) = 0x008297F0;
+    if (const uint32_t panel = at<uint32_t>(menu, 0x34)) Panel_Delete(panel);
+    return UIMenu_Dtor(menu);
+}
+
+uint32_t TitleMenu_DeletingDtor(uint32_t menu, uint32_t flags) {
+    TitleMenu_Dtor(menu);
+    if (flags & 1) Call(kFree, {menu});
+    return menu;
+}
+
+// the main menu: its panel (+0x38) and its child (+0x34) deleted, then a menu's destruction; the menu in eax
+uint32_t MainMenu_Dtor(uint32_t menu) {
+    at<uint32_t>(menu, 0) = 0x00829B80;
+    if (const uint32_t panel = at<uint32_t>(menu, 0x38)) Panel_Delete(panel);
+    if (const uint32_t child = at<uint32_t>(menu, 0x34)) Delete(child);
+    return UIMenu_Dtor(menu);
+}
+
+uint32_t MainMenu_DeletingDtor(uint32_t menu, uint32_t flags) {
+    MainMenu_Dtor(menu);
+    if (flags & 1) Call(kFree, {menu});
+    return menu;
+}
+
 }  // namespace decomp
 
 // the panel in eax
@@ -206,5 +271,53 @@ DECOMP_FUNC(0032E5E0) {
 
 DECOMP_FUNC(000136C0) {
     ctx.eax = decomp::UIOptionItem_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00314790) {
+    ctx.eax = decomp::UIScreenMgr_Dtor(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00011F90) {
+    ctx.eax = decomp::UIScreenMgr_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(000122B0) {
+    ctx.eax = decomp::InGameScreens_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the menu in eax
+DECOMP_FUNC(00012140) {
+    ctx.eax = decomp::UIRootMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(000121B0) {
+    ctx.eax = decomp::UIRootMenu_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the menu in eax
+DECOMP_FUNC(00012220) {
+    ctx.eax = decomp::TitleMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00012290) {
+    ctx.eax = decomp::TitleMenu_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the menu in eax
+DECOMP_FUNC(00012520) {
+    ctx.eax = decomp::MainMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00012590) {
+    ctx.eax = decomp::MainMenu_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
 }
