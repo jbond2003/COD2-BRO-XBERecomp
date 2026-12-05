@@ -28,3 +28,10 @@
 | Sentient_ClaimGoalNode (goal node claimed when free) | 0x2009C0 | src/decomp/actor.cpp | play: 200 calls bad 0; fork: 80 cases bad 0 |
 | PathNode_IsAvailableFor (node free for a sentient) | 0x2B1240 | src/decomp/actor.cpp | fork: 80 cases bad 0 |
 | Actor_UpdateCoverValidity (cover against the threat) | 0x204610 | src/decomp/actor.cpp | fork: 60 cases bad 0, xmm0-4 (10 made-up inputs crash the original too) |
+| Path_GetLookaheadPoint (path lookahead point) | 0x1FABD0 | src/decomp/actor.cpp | play: 10 calls bad 0; fork: 60 cases bad 0, xmm0-4 |
+| Path_IsStale (path no longer leads to the goal) | 0x1FCE60 | src/decomp/actor.cpp | play: 10 calls bad 0; fork: 80 cases bad 0, xmm0-4 |
+| Actor_AnimStationary (standing anim script) | 0x203DE0 | src/decomp/actor.cpp | play: 200 calls bad 0; fork: 40 cases bad 0, xmm0-4 |
+| Actor_SetOrientFromDir (orientation from a direction) | 0x204850 | src/decomp/actor.cpp | play: 10 calls bad 0; fork: 60 cases bad 0, xmm0-4 |
+| Actor_SetDesiredAngles (desired angles and turn) | 0x2053B0 | src/decomp/actor.cpp | play: 200 calls bad 0; fork: 60 cases bad 0, xmm0-4 |
+| Actor_AnimMoveWalk (walk or move anim script) | 0x201A80 | src/decomp/actor.cpp | play: 10 calls bad 0; fork: 60 cases bad 0, xmm0-4 |
+| Actor_ScoreEnemyByDistance (enemy score by distance) | 0x1FC3F0 | src/decomp/actor.cpp | fork: 80 cases bad 0, xmm0-4 |

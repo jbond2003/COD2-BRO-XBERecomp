@@ -1482,8 +1482,50 @@ DECOMP_FUNC(00204610) {
     ctx.esp += 8;
 }
 
+// the path in ecx, out in edx, the origin in esi
+DECOMP_FUNC(001FABD0) {
+    ctx.eax = decomp::Path_GetLookaheadPoint(ctx.ecx, ctx.edx, ctx.esi) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in eax, the goal in ecx, the distance on the stack (ret 4)
+DECOMP_FUNC(001FCE60) {
+    ctx.eax = decomp::Path_IsStale(ctx.eax, ctx.ecx, decomp::ArgF(ctx, 0)) ? 1 : 0;
+    ctx.esp += 8;
+}
+
+// the actor in eax, the script in esi
+DECOMP_FUNC(00203DE0) {
+    ctx.eax = decomp::Actor_AnimStationary(ctx.eax, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the out angles in ebx, the direction in esi, the offset on the stack (ret 4)
+DECOMP_FUNC(00204850) {
+    decomp::Actor_SetOrientFromDir(ctx.ebx, ctx.esi, decomp::ArgF(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the actor in eax, the pitch in xmm0, the yaw on the stack (ret 4)
+DECOMP_FUNC(002053B0) {
+    ctx.eax = decomp::Actor_SetDesiredAngles(ctx.eax, ctx.xmm[0].f[0], decomp::ArgF(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the actor in eax (kept there), the script on the stack (ret 4)
+DECOMP_FUNC(00201A80) {
+    decomp::Actor_AnimMoveWalk(ctx.eax, Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
 // the actor in eax (kept there)
 DECOMP_FUNC(001FD860) {
     decomp::Actor_MergeStateTransitions(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the sentient in eax, the actor in esi, the distance in xmm1
+DECOMP_FUNC(001FC3F0) {
+    ctx.eax = decomp::Actor_ScoreEnemyByDistance(ctx.eax, ctx.esi, ctx.xmm[1].f[0]);
     decomp::ReturnCdecl(ctx);
 }
