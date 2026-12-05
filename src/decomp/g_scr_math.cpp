@@ -331,6 +331,10 @@ namespace {
 // the answer pushed on the x87 stack, as the game's builtins return it
 void PushX87(X86Context& ctx, double v) { x87_push(ctx, v); }
 
+// a float result the game stores and reloads: on the x87 stack, and in xmm0 where the game leaves it there
+void SetXmm0(X86Context& ctx, float v) {
+    ctx.xmm[0].f[0] = v;
+}
 
 }  // namespace
 
@@ -425,6 +429,38 @@ DECOMP_FUNC(000140B0) {
     decomp::ReturnCdecl(ctx);
 }
 
+// eax and ecx left as the game leaves them: the sine's address and the radians
+DECOMP_FUNC(00014440) {
+    const uint32_t sine = decomp::Arg(ctx, 1);
+    ctx.ecx = decomp::Bits(decomp::Scr_SinCosDegrees(decomp::ArgF(ctx, 0), sine, decomp::Arg(ctx, 2)));
+    ctx.eax = sine;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the answers in eax
+DECOMP_FUNC(000142F0) {
+    ctx.eax = uint32_t(decomp::Scr_RandomInt(int32_t(decomp::Arg(ctx, 0))));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00014370) {
+    ctx.eax = uint32_t(decomp::Scr_RandomIntRange(int32_t(decomp::Arg(ctx, 0)), int32_t(decomp::Arg(ctx, 1))));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00014320) {
+    PushX87(ctx, decomp::Scr_RandomFloat(decomp::ArgF(ctx, 0)));
+    ctx.eax = decomp::title_global<uint32_t>(decomp::kSeed) >> 17;
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(000143B0) {
+    PushX87(ctx, decomp::Scr_RandomFloatRange(decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1)));
+    ctx.eax = decomp::title_global<uint32_t>(decomp::kSeed) >> 17;
+    SetXmm0(ctx, decomp::ArgF(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
 DECOMP_FUNC(00013A10) {
     const float v = decomp::Scr_Atan2(decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1));
     PushX87(ctx, v);
@@ -438,5 +474,42 @@ DECOMP_FUNC(000139E0) {
 
 DECOMP_FUNC(000139F0) {
     decomp::Scr_Asin(decomp::ArgF(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// out in ecx, the value on the stack (the function pops it); the answer in eax
+DECOMP_FUNC(0011A750) {
+    ctx.eax = uint32_t(decomp::Scr_FloatToInt(ctx.ecx, decomp::ArgF(ctx, 0)));
+    ctx.esp += 8;
+}
+
+// out in ecx, the value on the stack (the function pops it); the answer on the x87 stack and in xmm0
+DECOMP_FUNC(0011B470) {
+    ctx.eax = decomp::Arg(ctx, 0);
+    const float f = decomp::Scr_IntToFloat(ctx.ecx, int32_t(ctx.eax), ctx.esp + 4);
+    SetXmm0(ctx, f);
+    PushX87(ctx, f);
+    ctx.esp += 8;
+}
+
+// out and angles on the stack; eax ends as out, xmm0 as the last product, as in the game
+DECOMP_FUNC(000140D0) {
+    ctx.eax = decomp::Arg(ctx, 0);
+    SetXmm0(ctx, decomp::Scr_AnglesToUp(ctx.eax, decomp::Arg(ctx, 1), ctx.esp + 8));
+    ctx.ecx = ctx.esp + 8;
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(000141E0) {
+    ctx.eax = decomp::Arg(ctx, 0);
+    SetXmm0(ctx, decomp::Scr_AnglesToForward(ctx.eax, decomp::Arg(ctx, 1), ctx.esp + 8));
+    ctx.ecx = ctx.esp + 8;
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00014150) {
+    ctx.eax = decomp::Arg(ctx, 0);
+    SetXmm0(ctx, decomp::Scr_AnglesToRight(ctx.eax, decomp::Arg(ctx, 1), ctx.esp + 8));
+    ctx.ecx = ctx.esp + 8;
     decomp::ReturnCdecl(ctx);
 }
