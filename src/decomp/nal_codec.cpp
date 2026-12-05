@@ -6,6 +6,18 @@
 
 namespace decomp {
 
+namespace {
+
+// a cursor (in its slot) aligned up to `align`, then moved by `step` for each of the group's channels (+0x28, read
+// again each time). The slot
+uint32_t AlignAndStep(uint32_t group, uint32_t slot, uint32_t align, uint32_t step) {
+    at<uint32_t>(slot, 0) = (at<uint32_t>(slot, 0) + align - 1) & ~(align - 1);
+    for (uint32_t i = 0; int32_t(i) < int32_t(at<uint32_t>(group, 0x28)); i++) at<uint32_t>(slot, 0) += step;
+    return slot;
+}
+
+}  // namespace
+
 // NAL_PosOri_InitState: the state space of a position+orientation group: the cursor (second argument's slot)
 // aligned to 16, then 0x20 per channel (the group's +0x28). The aligned cursor
 uint32_t NAL_PosOri_InitState(uint32_t group, uint32_t slot) {
@@ -30,6 +42,36 @@ DECOMP_FUNC(00082920) {
     ctx.ecx = slot;
     ctx.edx = decomp::at<uint32_t>(slot, 0);
     ctx.esp += 4 + 8;
+}
+
+// NAL_Float3_Fixup: group, cursor slot and one more popped; the cursor aligned to 4, then 12 per channel
+DECOMP_FUNC(0007D700) {
+    ctx.eax = decomp::AlignAndStep(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 4, 0x0C);
+    ctx.edx = decomp::Arg(ctx, 0);
+    ctx.esp += 4 + 0x0C;
+}
+
+// NAL_Quat_Fixup: as NAL_Float3_Fixup, aligned to 16, 16 per channel
+DECOMP_FUNC(00081C80) {
+    ctx.eax = decomp::AlignAndStep(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 0x10, 0x10);
+    ctx.edx = decomp::Arg(ctx, 0);
+    ctx.esp += 4 + 0x0C;
+}
+
+// NAL_PosOri_Fixup: as NAL_Float3_Fixup, aligned to 16, 0x20 per channel
+DECOMP_FUNC(000829C0) {
+    ctx.eax = decomp::AlignAndStep(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 0x10, 0x20);
+    ctx.edx = decomp::Arg(ctx, 0);
+    ctx.esp += 4 + 0x0C;
+}
+
+// NAL_Packed8Float1_SkipStatic: the context {-, group, &stream A} on the stack (cdecl): stream A aligned to 4, then
+// 8 per channel ({bias, scale} records); &stream A in eax
+DECOMP_FUNC(0007D650) {
+    const uint32_t context = decomp::Arg(ctx, 0);
+    ctx.eax = decomp::AlignAndStep(decomp::at<uint32_t>(context, 0x04), decomp::at<uint32_t>(context, 0x08), 4, 8);
+    ctx.edx = context;
+    decomp::ReturnCdecl(ctx);
 }
 
 // the channel classes' small slots: type tags and value sizes (no arguments)
@@ -94,6 +136,38 @@ DECOMP_FUNC(000834B0) {
     ctx.ecx = (decomp::at<uint32_t>(ctx.eax, 0) + 3) & ~3u;
     decomp::at<uint32_t>(ctx.eax, 0) = ctx.ecx;
     ctx.esp += 4 + 4;
+}
+
+// the FreeState / Fixup slots (stdcall: group, cursor slot[, -]): the cursor aligned, then stepped per channel;
+// the slot in eax
+DECOMP_FUNC(0007DAD0) {  // NAL_Float3_FreeState: aligned to 4, 12 per channel
+    ctx.eax = decomp::AlignAndStep(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 4, 0x0C);
+    ctx.edx = decomp::Arg(ctx, 0);
+    ctx.esp += 4 + 8;
+}
+
+DECOMP_FUNC(00081F00) {  // NAL_Quat_FreeState: aligned to 16, 16 per channel
+    ctx.eax = decomp::AlignAndStep(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 0x10, 0x10);
+    ctx.edx = decomp::Arg(ctx, 0);
+    ctx.esp += 4 + 8;
+}
+
+DECOMP_FUNC(00082E80) {  // the loop twin of NAL_PosOri_InitState: aligned to 16, 0x20 per channel
+    ctx.eax = decomp::AlignAndStep(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 0x10, 0x20);
+    ctx.edx = decomp::Arg(ctx, 0);
+    ctx.esp += 4 + 8;
+}
+
+DECOMP_FUNC(000834D0) {  // NAL_Packed16EntropyIKSpin_Fixup: aligned to 16, 0x50 per channel, three arguments
+    ctx.eax = decomp::AlignAndStep(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 0x10, 0x50);
+    ctx.edx = decomp::Arg(ctx, 0);
+    ctx.esp += 4 + 0x0C;
+}
+
+DECOMP_FUNC(00083B60) {  // NAL_Packed16EntropyIKSpin_FreeState: aligned to 16, 0x50 per channel
+    ctx.eax = decomp::AlignAndStep(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 0x10, 0x50);
+    ctx.edx = decomp::Arg(ctx, 0);
+    ctx.esp += 4 + 8;
 }
 
 // the InitState slots (stdcall: group, cursor slot): the cursor aligned, then moved over the channels' state at

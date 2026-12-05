@@ -20,3 +20,12 @@
 | NAL_Float3_InitState | 0x7DAB0 | nal_codec.cpp | play check (300) |
 | NAL_Quat_InitState | 0x81EE0 | nal_codec.cpp | play check (300) |
 | NAL_Packed16EntropyIKSpin_InitState | 0x83CE0 | nal_codec.cpp | fork test (60) |
+| NAL_Float3_FreeState | 0x7DAD0 | nal_codec.cpp | play check (300) |
+| NAL_Quat_FreeState | 0x81F00 | nal_codec.cpp | play check (300) |
+| PosOri InitState loop twin | 0x82E80 | nal_codec.cpp | play check (300) |
+| NAL_Packed16EntropyIKSpin_Fixup | 0x834D0 | nal_codec.cpp | fork test (60) |
+| NAL_Packed16EntropyIKSpin_FreeState | 0x83B60 | nal_codec.cpp | fork test (60) |
+| NAL_Float3_Fixup | 0x7D700 | nal_codec.cpp | fork test (60) |
+| NAL_Quat_Fixup | 0x81C80 | nal_codec.cpp | fork test (60) |
+| NAL_PosOri_Fixup | 0x829C0 | nal_codec.cpp | fork test (60) |
+| NAL_Packed8Float1_SkipStatic | 0x7D650 | nal_codec.cpp | fork test (60) |
