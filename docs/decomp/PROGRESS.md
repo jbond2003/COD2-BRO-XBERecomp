@@ -1529,6 +1529,31 @@
 | HudCompMeter_Ctor (the meter's constructor: visible, vtable, empty pips) | 0x00317BD0 | hud.cpp | instruction by instruction; checked in play, 1 call, and 2 made-up cases on filled memory, identical |
 | HudCompTankShells_Setup (the shell pictures found in the HUD panel by name) | 0x003242B0 | hud.cpp | instruction by instruction; checked in play, 1 call, and 2 made-up cases, identical, eax too |
 | HudCompGrenades_Setup (the grenade pictures and count text found in the HUD panel) | 0x00324480 | hud.cpp | instruction by instruction; checked in play, 1 call, and 2 made-up cases, identical, eax too |
+| Panel_FreeElements (a panel's pictures and texts deleted, both lists emptied) | 0x00316620 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| Panel_DeletingDtor (a panel cleared, its lists' storage freed, the panel freed on request) | 0x000121D0 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| UIMenu_FreeItems (a menu's items deleted, their array freed, its select sound stopped) | 0x0032EA00 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| UIMenu_Dtor (a menu destroyed) | 0x0032EAB0 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| UIMenu_DeletingDtor (a menu destroyed and freed on request) | 0x00013690 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| UIDialog_DeletingDtor (a dialog's two strings released, then destroyed as a menu) | 0x000122E0 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| UIMenuItem_DeletingDtor (a menu item and the element it owns deleted) | 0x00011E70 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| UIOptionItem_Dtor (an option item's choice strings released, its sound stopped, then destroyed as an item) | 0x0032E5E0 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| UIOptionItem_DeletingDtor (the same, freed on request) | 0x000136C0 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| UIScreenMgr_Dtor (a screen manager's screens deleted, all but slot 16, and their array freed) | 0x00314790 | ui_menu.cpp | instruction by instruction; checked in play (1 call) and instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| UIScreenMgr_DeletingDtor (the same, freed on request) | 0x00011F90 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| InGameScreens_DeletingDtor (the in-game screen manager destroyed and freed on request) | 0x000122B0 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| UIRootMenu_Dtor (the root menu's panel and child deleted, then destroyed as a menu) | 0x00012140 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| UIRootMenu_DeletingDtor (the same, freed on request) | 0x000121B0 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| TitleMenu_Dtor (the title menu's panel deleted, then destroyed as a menu) | 0x00012220 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| TitleMenu_DeletingDtor (the same, freed on request) | 0x00012290 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| MainMenu_Dtor (the main menu's panel and child deleted, then destroyed as a menu) | 0x00012520 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| MainMenu_DeletingDtor (the same, freed on request) | 0x00012590 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| UIRoot_Dtor (the UI root's six screen managers deleted) | 0x0030F470 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| UIRoot_DeletingDtor (the same, freed on request) | 0x00013670 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| DialogMgr_DestroyContents (the dialog manager's pictures, texts and panel deleted) | 0x0032A5C0 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| DialogMgr_Dtor (the dialog manager's contents and two dialogs deleted, then destroyed as a screen manager) | 0x0032DF40 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| DialogMgr_DeletingDtor (the same, freed on request) | 0x000137A0 | ui_menu.cpp | instruction by instruction; made-up objects (menus, items, panels, sounds stale, live and stopped), 540 made-up cases in all, all identical |
+| UI_DialogSetDefaultButton (the current dialog's default button set, its layout marked for redoing) | 0x00012370 | ui_menu.cpp | instruction by instruction; made-up buttons on the game's own dialog manager, both dialogs, all identical |
+| UI_DialogLayoutButtons (the current dialog's buttons laid out) | 0x00012390 | ui_menu.cpp | instruction by instruction; made-up flags on the game's own dialog manager, both dialogs, all identical |
 
 ## Log
 
@@ -1714,3 +1739,5 @@
 - HUD components (weapon name, stance, grenades, ammo, hint, health, grenade cook, tank parts, compass, meter) and
   manager detach and visibility, widescreen placement, cgame weapon checks, slot names, HUD element text, rotated
   picture (26 functions, `hud.cpp`, `cgame.cpp`).
+- Front-end destructors: menus, items, option items, dialogs, panels, screen managers, UI root, title and main menu,
+  dialog manager; dialog default button and layout (25 functions, `ui_menu.cpp`).
