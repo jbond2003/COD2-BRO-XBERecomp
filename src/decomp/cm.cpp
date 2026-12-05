@@ -23,6 +23,8 @@ constexpr uint32_t kStrncpyz = 0x001EED80;            // (dst, src, size)
 constexpr uint32_t kDvarRegister = 0x0029C2D0;        // (name, default, flags)
 constexpr uint32_t kClipSegmentToBrush = 0x002CC0E0;  // (start, end, brush, fraction in/out), a hit in al
 constexpr uint32_t kSphereTouchesTriangle = 0x002D4F80;  // (eax v2, ecx v1, esi center, edi v0; radius, plane)
+constexpr uint32_t kTraceThroughSphere = 0x002D47D0;  // (eax start, ecx origin, edi trace work; end, extra radius)
+constexpr uint32_t kTraceThroughVerticalCylinder = 0x002D44B0;  // (edi trace work; origin, height, extra radius)
 constexpr uint32_t kRayHitsTriangle = 0x002CAF70;     // (eax a, ecx c; origin, dir, b, max fraction, fraction out)
 constexpr uint32_t kStoreLeafs = 0x002AAFC0;          // CM_StoreLeafs(list, leaf)
 constexpr uint32_t kBoxLeafnums_r = 0x002C73A0;       // (list, node, nearest plane distance in/out)
@@ -1537,6 +1539,241 @@ uint32_t CM_TraceThroughSphere(uint32_t start, uint32_t origin, uint32_t tw, uin
     return 0;
 }
 
+// a triangle edge's side of a point: (u * yzx(w) - yzx(u) * w) with u = a - b and w = q - b, shuffled yzx again,
+// times the normal p, all four lanes; lane 0 then summed with lanes 1 and 2
+static void TriangleEdgeSide(uint32_t a, uint32_t b, const float q[4], const float p[4], float out[4]) {
+    static constexpr uint32_t yzx[4] = {1, 2, 0, 3};
+    float u[4], w[4], r[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        u[k] = at<float>(a, k * 4) - at<float>(b, k * 4);
+        w[k] = q[k] - at<float>(b, k * 4);
+    }
+    for (uint32_t k = 0; k < 4; k++) {
+        const float x = u[k] * w[yzx[k]];
+        const float y = u[yzx[k]] * w[k];
+        r[k] = x - y;
+    }
+    for (uint32_t k = 0; k < 4; k++) out[k] = r[yzx[k]] * p[k];
+    const float s01 = out[0] + out[1];
+    out[0] = s01 + out[2];
+}
+
+// CM_RetestCachedMeshTriangle: the mesh's cached triangle *triangle again: the start at least 0x0083ed50 in front of
+// its plane (+0x44 rows {normal, dist}), the end not in front of 0x0083eafc, the crossing point (start * de - end *
+// ds, times 1 / (de - ds)) inside all three edges (limits at 0x0082e680) -> out gets the point (+0) and the plane
+// (+0x10), al 1; else *triangle = -1, al 0. The rest of eax is what the game left there on each path
+uint32_t CM_RetestCachedMeshTriangle(uint32_t mesh_ref, uint32_t out, uint32_t start, uint32_t end, uint32_t triangle) {
+    const uint32_t mesh = at<uint32_t>(mesh_ref, 0);
+    const uint32_t index = at<uint32_t>(triangle, 0);
+    const uint32_t plane = at<uint32_t>(mesh, 0x44) + index * 16;
+    float p[4], st[4], en[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        p[k] = at<float>(plane, k * 4);
+        st[k] = at<float>(start, k * 4);
+        en[k] = at<float>(end, k * 4);
+    }
+    auto side = [&](const float v[4]) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = p[k] * v[k];
+        const float xy = m[0] + m[1];
+        const float d = xy + m[2];
+        return d + p[3];
+    };
+    const float ds = side(st), de = side(en);
+    if (g(0x0083ED50) > ds || de > g(0x0083EAFC)) {
+        at<uint32_t>(triangle, 0) = 0xFFFFFFFFu;
+        return index & ~0xFFu;
+    }
+    const float span = de - ds;
+    const float inv = g(0x0083EB20) / span;
+    float x[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        const float a = st[k] * de;
+        const float b = en[k] * ds;
+        const float diff = a - b;
+        x[k] = diff * inv;
+    }
+    const uint32_t corners = at<uint32_t>(at<uint32_t>(mesh, 0x3C), index * 4);
+    const uint32_t rows = at<uint32_t>(mesh, 0x34);
+    const uint32_t va = rows + (corners & 0x3F) * 16, vb = rows + ((corners >> 6) & 0x3F) * 16;
+    const uint32_t vc = rows + ((corners >> 12) & 0x3F) * 16;
+    float e0[4], e1[4], e2[4];
+    TriangleEdgeSide(va, vb, x, p, e0);
+    TriangleEdgeSide(vb, vc, x, p, e1);
+    TriangleEdgeSide(vc, va, x, p, e2);
+    if (e2[0] < g(0x0082E680) || e1[0] < g(0x0082E684) || e0[0] < g(0x0082E688)) {
+        at<uint32_t>(triangle, 0) = 0xFFFFFFFFu;
+        return 0;
+    }
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(out, 0x10 + k * 4) = at<uint32_t>(plane, k * 4);
+    for (uint32_t k = 0; k < 4; k++) at<float>(out, k * 4) = x[k];
+    return (Bits(x[2]) & ~0xFFu) | 1;
+}
+
+// Q3's CM_TraceThroughVerticalCylinder: CM_TraceThroughSphere in x and y with the radius +0x164 plus extra, the half
+// height (+0x168 - +0x164 + height) checked at the start (inside: fraction 0, allsolid, the flat normal over its
+// length, the box model's contents, startsolid when the end is inside too; 0) or at the hit (fraction at least 0, the
+// unit normal from Vec4Normalize, the contents; 0). No hit is 1. The vector and its unit are in the game's frame
+uint32_t CM_TraceThroughVerticalCylinder(uint32_t tw, uint32_t origin, float height, float extra) {
+    KeepEsp keep;
+    const uint32_t a16 = (t_ctx->esp - 4) & ~15u;
+    const uint32_t sp = a16 - 0x50, v = a16 - 0x30, unit = sp + 0x40;
+    for (uint32_t k = 0; k < 4; k++) at<float>(v, k * 4) = at<float>(tw, k * 4) - at<float>(origin, k * 4);
+    const float vx = at<float>(v, 0), vy = at<float>(v, 4);
+    const float r = at<float>(tw, 0x164) + extra;
+    const float yy = vy * vy;
+    const float xx = vx * vx;
+    const float flat = yy + xx;
+    const float r2 = r * r;
+    const float c = flat - r2;
+    auto half_height = [&]() {
+        const float h = at<float>(tw, 0x168) - at<float>(tw, 0x164);
+        return h + height;
+    };
+    auto contents = []() { return at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F504), 4), 8); };
+    if (c <= 0.0f) {
+        const float h = half_height();
+        const float vz = at<float>(v, 8);
+        if (vz > h) return 1;
+        const float low = 0.0f - h;
+        if (low > vz) return 1;
+        at<float>(v, 8) = 0.0f;
+        float d[4];
+        for (uint32_t k = 0; k < 4; k++) d[k] = at<float>(v, k * 4);
+        const float dx = d[0] * d[0], dy = d[1] * d[1], dz = d[2] * d[2];
+        const float dxy = dx + dy;
+        const float sq = dxy + dz;
+        at<float>(tw, 0x120) = 0.0f;
+        at<uint8_t>(tw, 0x13D) = 1;
+        float len = sq;
+        if (!(sq == g(0x0082E680) || sq != sq)) {
+            // the game's sqrt by rsqrtss and one Newton step; the recompiled rsqrtss is exact, and so is this one
+            const float q = 1.0f / std::sqrt(sq);
+            const float m = sq * q;
+            const float n = m * q;
+            float t = g(0x0082E660) - n;
+            t = t * m;
+            len = t * g(0x0082E670);
+        }
+        if (!(len == 0.0f))
+            for (uint32_t k = 0; k < 4; k++) d[k] = d[k] / len;
+        for (uint32_t k = 0; k < 4; k++) at<float>(tw, 0x110 + k * 4) = d[k];
+        at<uint32_t>(tw, 0x128) = contents();
+        for (uint32_t k = 0; k < 4; k++) at<float>(v, k * 4) = at<float>(tw, 0x10 + k * 4) - at<float>(origin, k * 4);
+        const float ez = at<float>(v, 8);
+        if (h >= ez && ez >= low) at<uint8_t>(tw, 0x13C) = 1;
+        return 0;
+    }
+    const float by = at<float>(tw, 0xE4) * vy;
+    const float bx = at<float>(tw, 0xE0) * vx;
+    const float b = by + bx;
+    if (b >= 0.0f) return 1;
+    const float ax = at<float>(tw, 0xE0) * at<float>(tw, 0xE0);
+    const float ay = at<float>(tw, 0xE4) * at<float>(tw, 0xE4);
+    const float a = ax + ay;
+    const float bb = b * b;
+    const float ac = a * c;
+    const float disc = bb - ac;
+    if (0.0f > disc) return 1;
+    at<float>(v, 8) = 0.0f;
+    X86Context& ctx = *t_ctx;
+    t_ctx->esp = sp;
+    CallRegs(kVec4Normalize, {{&X86Context::eax, v}, {&X86Context::esi, unit}}, {});
+    const double length = X87_ST(0);
+    x87_pop(ctx);
+    const double scaled = X87(length * double(g(0x0083EC68)));
+    const float nudge = float(X87(scaled / double(b)));
+    const double root = X87(std::sqrt(double(disc)));
+    const double near = X87(-double(b) - root);
+    const double q = X87(near / double(a));
+    const double sum = X87(q + double(nudge));
+    if (!(double(at<float>(tw, 0x120)) > sum)) return 1;
+    const float f = float(sum);
+    const float h = half_height();
+    const float back = f - nudge;
+    const float along = back * at<float>(tw, 0xE8);
+    const float z = along + at<float>(tw, 8);
+    const float dz = z - at<float>(origin, 8);
+    if (dz > h) return 1;
+    const float low = 0.0f - h;
+    if (low > dz) return 1;
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(tw, 0x110 + k * 4) = at<uint32_t>(unit, k * 4);
+    at<float>(tw, 0x120) = f > 0.0f ? f : 0.0f;
+    at<uint32_t>(tw, 0x128) = contents();
+    return 0;
+}
+
+// Q3's CM_TraceCapsuleThroughCapsule against the temporary box model (0x0095f504: +0x10 mins, +0x20 maxs): the
+// trace's bounds widened by 1 against the box within the margins at 0x0082e3c0; the box's capsule is its middle
+// with the radius min(x, z) of the half size and the end spheres hz = half z - radius above and below. The trace's
+// lower and upper spheres (start and end -/+ the capsule offset +0x140) go through CM_TraceThroughSphere against
+// the box's top or bottom sphere when they start above or below it (a hit, or moving away in z, ends it), then
+// CM_TraceThroughVerticalCylinder, then the sphere at the end it reaches past. All the vectors in the game's frame
+void CM_TraceCapsuleThroughCapsule(uint32_t tw) {
+    KeepEsp keep;
+    const uint32_t sp = ((t_ctx->esp - 4) & ~15u) - 0xB0;
+    const uint32_t box = title_global<uint32_t>(0x0095F504);
+    const float one = g(0x0083EB20);
+    for (uint32_t k = 0; k < 3; k++) {
+        const float lo = at<float>(tw, 0x20 + k * 4) - one;
+        const float above = lo - at<float>(box, 0x20 + k * 4);
+        const float hi = at<float>(tw, 0x30 + k * 4) + one;
+        const float below = at<float>(box, 0x10 + k * 4) - hi;
+        const float gap = below > above ? below : above;
+        if (!(gap < g(0x0082E3C0 + k * 4))) return;
+    }
+    const uint32_t mid = sp + 0x10, bottom = sp + 0x20, ext = sp + 0x30, top = sp + 0x50;
+    const uint32_t sb = sp + 0x70, st = sp + 0x80, eb = sp + 0x90, et = sp + 0xA0;
+    for (uint32_t k = 0; k < 4; k++) {
+        const float off = at<float>(tw, 0x140 + k * 4);
+        at<float>(st, k * 4) = at<float>(tw, k * 4) + off;
+        at<float>(sb, k * 4) = at<float>(tw, k * 4) - off;
+        at<float>(et, k * 4) = at<float>(tw, 0x10 + k * 4) + off;
+        at<float>(eb, k * 4) = at<float>(tw, 0x10 + k * 4) - off;
+    }
+    for (uint32_t k = 0; k < 4; k++) {
+        const float sum = at<float>(box, 0x10 + k * 4) + at<float>(box, 0x20 + k * 4);
+        const float m = sum * g(0x0083EB24);
+        at<float>(mid, k * 4) = m;
+        at<float>(ext, k * 4) = at<float>(box, 0x20 + k * 4) - m;
+    }
+    const float ex = at<float>(ext, 0), ez = at<float>(ext, 8);
+    const float r = ex > ez ? ez : ex;
+    const float hz = ez - r;
+    const float mz = at<float>(mid, 8);
+    const float top_z = mz + hz;
+    const float bottom_z = mz - hz;
+    at<float>(sp, 0x4C) = r;
+    at<float>(sp, 0x6C) = hz;
+    for (uint32_t k = 0; k < 4; k++) {
+        at<uint32_t>(top, k * 4) = at<uint32_t>(mid, k * 4);
+        at<uint32_t>(bottom, k * 4) = at<uint32_t>(mid, k * 4);
+    }
+    at<float>(top, 8) = top_z;
+    at<float>(bottom, 8) = bottom_z;
+    t_ctx->esp = sp;
+    auto sphere = [&](uint32_t start, uint32_t origin, uint32_t end) {
+        return CallRegs(kTraceThroughSphere, {{&X86Context::eax, start}, {&X86Context::ecx, origin}, {&X86Context::edi, tw}},
+                        {end, Bits(r)});
+    };
+    if (at<float>(sb, 8) > top_z) {
+        if (sphere(sb, top, eb) == 0) return;
+        if (at<float>(tw, 0xE8) >= g(0x0083EAFC)) return;
+    } else if (bottom_z > at<float>(st, 8)) {
+        if (sphere(st, bottom, et) == 0) return;
+        if (0.0f >= at<float>(tw, 0xE8)) return;
+    }
+    if (CallRegs(kTraceThroughVerticalCylinder, {{&X86Context::edi, tw}}, {mid, Bits(hz), Bits(r)}) == 0) return;
+    if (at<float>(eb, 8) > top_z) {
+        if (top_z < at<float>(sb, 8) || top_z != top_z || at<float>(sb, 8) != at<float>(sb, 8)) return;
+        sphere(sb, top, eb);
+        return;
+    }
+    if (!(bottom_z > at<float>(et, 8))) return;
+    if (at<float>(st, 8) < bottom_z || bottom_z != bottom_z || at<float>(st, 8) != at<float>(st, 8)) return;
+    sphere(st, bottom, et);
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -1841,6 +2078,26 @@ DECOMP_FUNC(002C6400) {
 // the start in eax, the sphere's origin in ecx, the trace work in edi; the end and extra radius on the stack
 DECOMP_FUNC(002D47D0) {
     ctx.eax = decomp::CM_TraceThroughSphere(ctx.eax, ctx.ecx, ctx.edi, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the mesh pointer's address in eax, out in ebx; the start, end and triangle on the stack; the answer in al
+DECOMP_FUNC(002D1CE0) {
+    ctx.eax = decomp::CM_RetestCachedMeshTriangle(ctx.eax, ctx.ebx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1),
+                                                  decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the trace work in edi; the origin, height and extra radius on the stack
+DECOMP_FUNC(002D44B0) {
+    ctx.eax = decomp::CM_TraceThroughVerticalCylinder(ctx.edi, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1),
+                                                      decomp::ArgF(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the trace work in eax
+DECOMP_FUNC(002DAB20) {
+    decomp::CM_TraceCapsuleThroughCapsule(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
