@@ -88,6 +88,31 @@ void PushFromDir(uint32_t self, uint32_t dir, uint32_t base) {
     Call(0x0025A400, {self, base - 0x10, 0x3F800000, 0, 0});
 }
 
+
+// an xmm register as a movss load (upper lanes zero) leaves it
+void SetXmmScalar(uint32_t i, uint32_t bits) {
+    X86Xmm& x = t_ctx->xmm[i];
+    x.u[0] = bits, x.u[1] = 0, x.u[2] = 0, x.u[3] = 0;
+}
+
+// fmod through the game's C library (__CIfmod: x and y on the x87 stack, the result left there), as the game takes it
+double CrtFmod(double x, double y) {
+    X86Context& ctx = *t_ctx;
+    x87_push(ctx, x);
+    x87_push(ctx, y);
+    Call(0x0033ACDA, {});
+    const double result = X87_ST(0);
+    x87_pop(ctx);
+    return result;
+}
+
+// fmod(a - b, 360) as a float, into (-180, 180] by the game's compares
+float AngleWrap360(float a, float b) {
+    float v = float(CrtFmod(X87(double(a) - double(b)), title_global<double>(0x0083ED40)));
+    if (v > g(0x0083EB60)) v = v - g(0x0083EBCC);
+    if (g(0x0083EBD0) > v) v = v + g(0x0083EBCC);
+    return v;
+}
 }  // namespace
 
 // how many vehicle slots are in use (+0x170)
@@ -456,6 +481,64 @@ uint32_t Turret_UpdateFire(uint32_t turret, uint32_t user) {
                                  {&X86Context::ebp, user}}, {});
 }
 
+// the used turret follows its user's view: each of pitch and yaw (the client's +0x9c against the turret's +0x150)
+// is kept within the turret info's limits (+0x2c min, +0x34 max) and turns from the turret's angles (+0x90) by at
+// most the frame's turn (0x008ddaa0 times 0x0083ed04); the client +0x464 = 1, +0x468 = the turret's number; flag
+// 0x800 of the info's +2 moves to the entity's +0x10 bit 8; when held back the user's view is set back
+// (0x0024ebf0); then 0x00288df0; eax as the game leaves it
+uint32_t Turret_TrackUserView(uint32_t turret, uint32_t user) {
+    const uint32_t info = at<uint32_t>(turret, 0x24C);
+    at<uint32_t>(at<uint32_t>(user, 0x23C), 0x464) = 1;
+    at<uint32_t>(at<uint32_t>(user, 0x23C), 0x468) = at<uint32_t>(turret, 0x224);
+    float rate = g(0x008DDAA0);
+    rate = rate * g(0x0083ED04);
+    const uint32_t client = at<uint32_t>(user, 0x23C);
+    bool held = false;
+    float angles[2];
+    for (uint32_t i = 0; i < 2; i++) {
+        float a = AngleWrap360(at<float>(client, 0x9C + i * 4), at<float>(turret, 0x150 + i * 4));
+        angles[i] = a;
+        const float max = at<float>(info, 0x34 + i * 4), min = at<float>(info, 0x2C + i * 4);
+        if (a > max) {
+            angles[i] = max;
+            held = true;
+        } else if (min > a) {
+            angles[i] = min;
+            held = true;
+        }
+        const float current = at<float>(turret, 0x90 + i * 4);
+        const float d = AngleWrap360(angles[i], current);
+        const float size = std::bit_cast<float>(Bits(d) & 0x7FFFFFFFu);
+        if (size > rate) {
+            held = true;
+            angles[i] = d > 0.0f ? rate + current : current - rate;
+        }
+    }
+    at<float>(turret, 0x90) = angles[0];
+    at<float>(turret, 0x94) = angles[1];
+    at<float>(turret, 0x98) = 0.0f;
+    SetXmmScalar(0, Bits(angles[0]));
+    SetXmmScalar(1, Bits(angles[1]));
+    SetXmmScalar(2, 0);
+    uint32_t eax = at<uint16_t>(info, 2);
+    if (eax & 0x800) {
+        eax &= 0xF7FF;
+        at<uint16_t>(info, 2) = uint16_t(eax);
+        at<uint32_t>(turret, 0x10) ^= 8;
+    }
+    if (held) {
+        const float pitch = at<float>(turret, 0x150) + angles[0];
+        const float yaw = at<float>(turret, 0x154) + angles[1];
+        GuestArray<float, 3> view({pitch, yaw, 0.0f});
+        SetXmmScalar(0, Bits(yaw));
+        SetXmmScalar(3, Bits(pitch));
+        eax = CallRegs(0x0024EBF0, {{&X86Context::eax, view.addr()}, {&X86Context::edx, user}, {&X86Context::ecx, info},
+                                    {&X86Context::edi, turret}}, {});
+    }
+    return CallRegs(0x00288DF0, {{&X86Context::eax, eax}, {&X86Context::edx, 1}, {&X86Context::ecx, info},
+                                 {&X86Context::edi, turret}}, {});
+}
+
 }  // namespace decomp
 
 // the answer in eax
@@ -564,5 +647,11 @@ DECOMP_FUNC(002B5690) {
 // the turret in ebx, the user on the stack
 DECOMP_FUNC(00271B60) {
     ctx.eax = decomp::Turret_UpdateFire(ctx.ebx, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the turret in eax, the user on the stack
+DECOMP_FUNC(0026CE50) {
+    ctx.eax = decomp::Turret_TrackUserView(ctx.eax, decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
