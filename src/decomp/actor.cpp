@@ -3178,6 +3178,123 @@ uint32_t G_FilterCachedCandidates(uint32_t cache, uint32_t a, uint32_t b, float 
     return (eax & ~0xFFu) | 1;
 }
 
+// flag 0x10 of the path's +0x3bc, as 0 or 1
+uint32_t Path_Flag10(uint32_t path) { return (at<uint32_t>(path, 0x3BC) >> 4) & 1; }
+
+// flag 0x40 of the path's +0x3bc, as 0 or 1
+uint32_t Path_Flag40(uint32_t path) { return (at<uint32_t>(path, 0x3BC) >> 6) & 1; }
+
+// flag 1 of the path's +0x3bc
+uint32_t Path_Flag1(uint32_t path) { return at<uint32_t>(path, 0x3BC) & 1; }
+
+// the path's current corner (+0x386) is past the first
+uint32_t Path_PastFirstCorner(uint32_t path) { return at<int16_t>(path, 0x386) > 0 ? 1 : 0; }
+
+// the path has corners (+0x380)
+uint32_t Path_HasCorners(uint32_t path) { return at<int16_t>(path, 0x380) > 0 ? 1 : 0; }
+
+// empties the path: no corners (+0x380) and no end (+0x382)
+void Path_Clear(uint32_t path) {
+    at<uint16_t>(path, 0x380) = 0;
+    at<uint16_t>(path, 0x382) = 0;
+}
+
+// the path's lookahead direction (+0x39c, 2 floats) into out
+void Path_GetLookaheadDir(uint32_t path, uint32_t out) {
+    at<uint32_t>(out, 0) = at<uint32_t>(path, 0x39C);
+    at<uint32_t>(out, 4) = at<uint32_t>(path, 0x3A0);
+}
+
+// the path's +0x390 point (3 floats) into out
+void Path_GetPoint390(uint32_t path, uint32_t out) {
+    at<uint32_t>(out, 0) = at<uint32_t>(path, 0x390);
+    at<uint32_t>(out, 4) = at<uint32_t>(path, 0x394);
+    at<uint32_t>(out, 8) = at<uint32_t>(path, 0x398);
+}
+
+// for a path with corners: out gets the corner count plus one and -2, and the answer is 1; else 0
+uint32_t Path_GetCornerRange(uint32_t path, uint32_t out) {
+    if (at<int16_t>(path, 0x380) == 0) return 0;
+    at<int32_t>(out, 4) = -2;
+    at<int32_t>(out, 0) = int32_t(at<int16_t>(path, 0x380)) + 1;
+    return 1;
+}
+
+// clears the actor's +0x1e8 and takes value as its +0x200 when it is above 0x0083eb5c
+void Actor_SetValue200(uint32_t actor, float value) {
+    at<uint32_t>(actor, 0x1E8) = 0;
+    if (value > g(0x0083EB5C)) at<float>(actor, 0x200) = value;
+}
+
+// keeps value at 0x00926d4c
+uint32_t AI_SetGlobal926D4C(uint32_t value) {
+    title_global<uint32_t>(0x00926D4C) = value;
+    return value;
+}
+
+// sets +4 of the object to value when it differs
+void Sentient_SetField4(uint32_t object, uint32_t value) {
+    if (at<uint32_t>(object, 4) != value) at<uint32_t>(object, 4) = value;
+}
+
+// the entry of the table at 0x008ff02c
+uint32_t AI_TableEntry8FF02C(uint32_t index) { return title_global<uint32_t>(0x008FF02C + index * 4); }
+
+// clears the sentient's goal yaw (+0x20) to 0x0083eb34; xmm0 as the game leaves it
+void Sentient_ClearGoalYaw(uint32_t sentient) {
+    const float v = g(0x0083EB34);
+    SetXmmScalar(0, Bits(v));
+    at<float>(sentient, 0x20) = v;
+}
+
+// the radius (xmm0, at least 0x0083100c) at +0x18 and its square at +0x1c; xmm0 and xmm1 as the game leaves them
+void Sentient_SetRadius(uint32_t sentient) {
+    X86Context& ctx = *t_ctx;
+    const float minimum = g(0x0083100C);
+    if (minimum > std::bit_cast<float>(ctx.xmm[0].u[0])) SetXmmScalar(0, Bits(minimum));
+    const float r = std::bit_cast<float>(ctx.xmm[0].u[0]);
+    ctx.xmm[1] = ctx.xmm[0];
+    const float sq = r * r;
+    ctx.xmm[1].u[0] = Bits(sq);
+    at<float>(sentient, 0x18) = r;
+    at<float>(sentient, 0x1C) = sq;
+}
+
+// clears the sentient's byte +0x5a
+void Sentient_ClearByte5A(uint32_t sentient) { at<uint8_t>(sentient, 0x5A) = 0; }
+
+// clears +8 of the object when it is value; ecx as the game leaves it
+uint32_t AI_ClearField8If(uint32_t object, uint32_t value) {
+    const uint32_t ecx = at<uint32_t>(object, 8);
+    if (ecx == value) at<uint32_t>(object, 8) = 0;
+    return ecx;
+}
+
+// +8 of the object becomes +8 of other when its +4 is value, else 0
+void AI_CopyField8If(uint32_t object, uint32_t value, uint32_t other) {
+    at<uint32_t>(object, 8) = at<uint32_t>(object, 4) == value ? at<uint32_t>(other, 8) : 0;
+}
+
+// xmm0 times 0x0083eb38 as an integer from -500 to 1000; xmm0 as the game leaves it
+uint32_t AI_ScaleToClampedInt(float value) {
+    const float v = value * g(0x0083EB38);
+    t_ctx->xmm[0].u[0] = Bits(v);  // mulss: the other lanes stay
+    int32_t r = sse_cvtt(v);
+    if (r < -500) return uint32_t(-500);
+    if (r > 1000) r = 1000;
+    return uint32_t(r);
+}
+
+// a sort compare by +4, highest first: b's +4 less a's
+uint32_t AI_CompareField4Descending(uint32_t a, uint32_t b) { return uint32_t(Wrap(at<uint32_t>(b, 4) - at<uint32_t>(a, 4))); }
+
+// clears a node reference: the word +4, the dword +0 and the word +6
+void AI_ClearNodeRef(uint32_t ref) {
+    at<uint16_t>(ref, 4) = 0;
+    at<uint32_t>(ref, 0) = 0;
+    at<uint16_t>(ref, 6) = 0;
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -3979,5 +4096,144 @@ DECOMP_FUNC(00202010) {
 DECOMP_FUNC(00203F60) {
     ctx.eax = decomp::G_FilterCachedCandidates(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::ArgF(ctx, 2),
                                                decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in eax; the flag in eax
+DECOMP_FUNC(001FB000) {
+    ctx.eax = decomp::Path_Flag10(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in ecx; the answer in eax
+DECOMP_FUNC(001FB010) {
+    ctx.eax = decomp::Path_PastFirstCorner(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in eax; the flag in eax
+DECOMP_FUNC(001FB020) {
+    ctx.eax = decomp::Path_Flag40(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in eax; the flag in eax
+DECOMP_FUNC(001FB030) {
+    ctx.eax = decomp::Path_Flag1(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in ecx; the answer in eax
+DECOMP_FUNC(001FB040) {
+    ctx.eax = decomp::Path_HasCorners(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in eax; ecx 0
+DECOMP_FUNC(001FB050) {
+    decomp::Path_Clear(ctx.eax);
+    ctx.ecx = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in ecx, out in eax
+DECOMP_FUNC(001FAFC0) {
+    decomp::Path_GetLookaheadDir(ctx.ecx, ctx.eax);
+    ctx.edx = decomp::at<uint32_t>(ctx.eax, 0);
+    ctx.ecx = decomp::at<uint32_t>(ctx.eax, 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in ecx, out in eax
+DECOMP_FUNC(001FAFE0) {
+    decomp::Path_GetPoint390(ctx.ecx, ctx.eax);
+    ctx.edx = decomp::at<uint32_t>(ctx.eax, 4);
+    ctx.ecx = decomp::at<uint32_t>(ctx.eax, 8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in ecx, out in eax; the answer in eax
+DECOMP_FUNC(001FB0B0) {
+    const uint32_t out = ctx.eax;
+    ctx.eax = decomp::Path_GetCornerRange(ctx.ecx, out);
+    if (ctx.eax) ctx.ecx = decomp::at<uint32_t>(out, 0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in eax, the value in xmm0
+DECOMP_FUNC(001FB0E0) {
+    decomp::Actor_SetValue200(ctx.eax, std::bit_cast<float>(ctx.xmm[0].u[0]));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the value on the stack, also in eax
+DECOMP_FUNC(001FA100) {
+    ctx.eax = decomp::AI_SetGlobal926D4C(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the object in ecx, the value in eax
+DECOMP_FUNC(001FA4F0) {
+    decomp::Sentient_SetField4(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the index in eax; the entry in eax
+DECOMP_FUNC(001FA500) {
+    ctx.eax = decomp::AI_TableEntry8FF02C(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the sentient in eax
+DECOMP_FUNC(001FA5D0) {
+    decomp::Sentient_ClearGoalYaw(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the sentient in eax, the radius in xmm0
+DECOMP_FUNC(001FA5E0) {
+    decomp::Sentient_SetRadius(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the sentient in eax
+DECOMP_FUNC(001FA610) {
+    decomp::Sentient_ClearByte5A(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the object in eax, the value in edx
+DECOMP_FUNC(001FA620) {
+    ctx.ecx = decomp::AI_ClearField8If(ctx.eax, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the object in eax, the value in edx, the other on the stack
+DECOMP_FUNC(001FA630) {
+    const uint32_t ecx = decomp::at<uint32_t>(ctx.eax, 4);
+    const bool same = ecx == ctx.edx;
+    decomp::AI_CopyField8If(ctx.eax, ctx.edx, decomp::Arg(ctx, 0));
+    ctx.ecx = same ? decomp::at<uint32_t>(ctx.eax, 8) : ecx;
+    if (same) ctx.edx = decomp::Arg(ctx, 0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the value in xmm0; the integer in eax
+DECOMP_FUNC(001FA650) {
+    ctx.eax = decomp::AI_ScaleToClampedInt(std::bit_cast<float>(ctx.xmm[0].u[0]));
+    decomp::ReturnCdecl(ctx);
+}
+
+// a and b on the stack; the difference in eax, a in ecx
+DECOMP_FUNC(001FA990) {
+    ctx.eax = decomp::AI_CompareField4Descending(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.ecx = decomp::Arg(ctx, 0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the reference in eax; ecx 0
+DECOMP_FUNC(001FAB30) {
+    decomp::AI_ClearNodeRef(ctx.eax);
+    ctx.ecx = 0;
     decomp::ReturnCdecl(ctx);
 }
