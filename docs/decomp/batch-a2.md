@@ -22,3 +22,9 @@
 | Draw node set up for an op (FxOp_SetupNode) | 0x9EF90 | src/decomp/fx.cpp | play check, 300 calls, bad 0 |
 | Op 31 added to the draw list (FxOp31_AddToList) | 0x9CD30 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
 | Op 1d5 added to the draw list (FxOp1d5_AddToList) | 0x9E240 | src/decomp/fx.cpp | play check, 300 calls, bad 0 |
+| Shrimp renderer made (FxRenderer_NewShrimp) | 0x98650 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Billboard axes from the view (FxCamera_BillboardAxes) | 0x9D900 | src/decomp/fx.cpp | play check, 300 calls, bad 0; made-up tests: view along z, along x, zero |
+| Renderer made by id or name (FX_CreateRenderer) | 0x98EC0 | src/decomp/fx.cpp | play check, 10 calls, bad 0; made-up tests: unknown id, unknown name |
+| Disc domain set up (FxDiscDomain_Init) | 0xA5A80 | src/decomp/fx.cpp | play check, 10 calls, bad 0; made-up tests: general normal, along x, along z, zero |
+| Circle domain set up (FxCircleDomain_Init) | 0xA5F20 | src/decomp/fx.cpp | play check, 10 calls, bad 0; made-up tests: general normal, along x, along z, zero |
+| Axis frame from a direction (FxAxis_Frame) | 0x9DDB0 | src/decomp/fx.cpp | not reached in play; made-up tests: general, along z, near z, zero |

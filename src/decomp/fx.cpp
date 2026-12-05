@@ -6736,6 +6736,513 @@ uint32_t FxOp1d5_AddToList(uint32_t op, uint32_t a0, uint32_t a1, uint32_t a2, u
     return FxOp_AddToSceneList(op, a0, a1, a2, sphere, matrix, a5, 0x007C70BC, 0x304, false);
 }
 
+// the "Shmp" renderer (0x40 bytes of the allocator, aligned 16, set up by 0x9e1c0) from a parameter block
+// (`params` +0: ten 16-byte rows): a description in locals (the rows' second values, then four 1s) filled by 0x991a0
+// with the tenth row passed by value; the locals the compiler used for the copies keep the last row's values. eax
+// the renderer, or 0
+uint32_t FxRenderer_NewShrimp(uint32_t params) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t src = at<uint32_t>(params, 0);
+    const uint32_t one = title_global<uint32_t>(0x0083EB20);
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(entry - 0x10 + i, one);
+    StackDepth frame(0x4C);  // 0x44 of locals, esi, edi
+    for (uint32_t i = 0; i < 0x24; i += 4) kernel::W32(entry - 0x34 + i, 0);
+    for (uint32_t k = 0; k < 9; k++) {
+        const uint32_t row = src + k * 0x10;
+        kernel::W32(entry - 0x44, at<uint32_t>(row, 0));
+        kernel::W32(entry - 0x34 + k * 4, at<uint32_t>(row, 4));
+        if (k != 0) kernel::W32(entry - 0x3C, at<uint32_t>(row - 0x10, 8));
+        kernel::W32(entry - 0x38, at<uint32_t>(row, 0xC));
+    }
+    const uint32_t last = src + 0x90;
+    kernel::W32(entry - 0x3C, at<uint32_t>(src + 0x80, 8));
+    CallRegs(0x000991A0, {{&X86Context::eax, at<uint32_t>(last, 0xC)}, {&X86Context::ecx, entry - 0x34},
+                          {&X86Context::edx, at<uint32_t>(last, 8)}, {&X86Context::esi, 0},
+                          {&X86Context::edi, at<uint32_t>(src + 0x80, 8)}},
+             {at<uint32_t>(last, 0), at<uint32_t>(last, 4), at<uint32_t>(last, 8), at<uint32_t>(last, 0xC)});
+    const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+    const uint32_t r = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 4), {{&X86Context::eax, at<uint32_t>(alloc, 0)},
+                                                                         {&X86Context::ecx, alloc},
+                                                                         {&X86Context::edx, at<uint32_t>(alloc, 0)},
+                                                                         {&X86Context::esi, 0},
+                                                                         {&X86Context::edi, at<uint32_t>(src + 0x80, 8)}},
+                                {0x40, 0x10});
+    if (r == 0) return 0;
+    return CallRegs(0x0009E1C0, {{&X86Context::eax, r}, {&X86Context::ecx, r}, {&X86Context::esi, 0},
+                                 {&X86Context::edi, at<uint32_t>(src + 0x80, 8)}},
+                    {entry - 0x34});
+}
+
+static X86Xmm PsShuffle(const X86Xmm& a, uint32_t i0, uint32_t i1, uint32_t i2, uint32_t i3) {
+    X86Xmm r;
+    r.u[0] = a.u[i0], r.u[1] = a.u[i1], r.u[2] = a.u[i2], r.u[3] = a.u[i3];
+    return r;
+}
+
+// the billboard axes from the view direction (0x90259c +0x260): `forward` that direction, `right` its x and y swapped
+// and signed (0x7c6de0) made unit length, scaled by 0x909984, `up` their cross product made unit length (unit
+// lengths by rsqrtss and one Newton step, 0x7c6bf0, 0x7c6c30, 0x7c6c40; 0x7c6c70 for a zero length), all through
+// 16-byte aligned locals. eax and edx the up axis' fourth and third values, xmm0 to xmm7 as the code leaves them
+uint32_t FxCamera_BillboardAxes(uint32_t forward, uint32_t right, uint32_t up) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t A = (entry - 4) & ~15u, V = A - 0x20, T = A - 0x10;
+    kernel::W32(A - 0x28, ctx.ebx);
+    kernel::W32(A - 0x2C, ctx.esi);
+    kernel::W32(A - 0x30, ctx.edi);
+    const uint32_t dir = title_global<uint32_t>(0x0090259C) + 0x260;
+    uint32_t d[4];
+    for (uint32_t i = 0; i < 4; i++) d[i] = at<uint32_t>(dir, i * 4);
+    X86Xmm x0 = PsLoad(0x007C6DE0), x6 = SsScalar(0), x5 = PsLoad(0x007C6C30), x7 = ctx.xmm[7];
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(V + i * 4, d[i]);
+    X86Xmm x2 = PsLoad(V);
+    X86Xmm x1 = PsMul(PsShuffle(x2, 1, 0, 2, 3), x0);
+    x0 = PsMul(x1, x1);
+    X86Xmm x3 = PsSplat(x0, 2), x4 = PsSplat(x0, 1);
+    float s = x0.f[0];
+    s = s + x4.f[0];
+    x4 = PsLoad(0x007C6BF0);
+    s = s + x3.f[0];
+    x0.f[0] = s;
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(T + i * 4, x0.u[i]);
+    x3 = SsScalar(kernel::R32(T));
+    uint32_t src = 0x007C6C70;
+    if (!(x3.f[0] == 0.0f)) {
+        x3 = PsAndn(x4, x0);
+        for (uint32_t i = 0; i < 4; i++) kernel::W32(T + i * 4, x3.u[i]);
+        float root = std::sqrt(x3.f[0]);
+        float rs = 1.0f / root;
+        x0.f[0] = rs;
+        kernel::W32(T, x0.u[0]);
+        x0 = PsLoad(T);
+        x7 = x0;
+        float e = x7.f[0];
+        e = e * x0.f[0];
+        e = e * x3.f[0];
+        x7.f[0] = e;
+        x3 = x5;
+        float n = x3.f[0];
+        n = n - e;
+        n = n * x0.f[0];
+        n = n * g(0x007C6C40);
+        x3.f[0] = n;
+        for (uint32_t i = 0; i < 4; i++) kernel::W32(T + i * 4, x3.u[i]);
+        src = T;
+    }
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(V + i, kernel::R32(src + i));
+    x0 = PsLoad(V);
+    x3 = PsSplat(x0, 0);
+    x1 = PsMul(x1, x3);
+    x3 = PsShuffle(x2, 1, 2, 0, 3);
+    x0 = PsMul(PsShuffle(x1, 1, 2, 0, 3), x2);
+    x2 = PsMul(x1, x3);
+    x2 = PsSub(x2, x0);
+    x2 = PsShuffle(x2, 1, 2, 0, 3);
+    x0 = PsMul(x2, x2);
+    x3 = PsSplat(x0, 2);
+    x7 = PsSplat(x0, 1);
+    s = x0.f[0];
+    s = s + x7.f[0];
+    s = s + x3.f[0];
+    x0.f[0] = s;
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(T + i * 4, x0.u[i]);
+    x3 = SsScalar(kernel::R32(T));
+    src = 0x007C6C70;
+    if (!(x3.f[0] == 0.0f)) {
+        x4 = PsAndn(x4, x0);
+        x0 = x4;
+        for (uint32_t i = 0; i < 4; i++) kernel::W32(T + i * 4, x0.u[i]);
+        float root = std::sqrt(x0.f[0]);
+        float rs = 1.0f / root;
+        x3.f[0] = rs;
+        kernel::W32(T, x3.u[0]);
+        x3 = PsLoad(T);
+        x4 = x3;
+        float e = x4.f[0];
+        e = e * x3.f[0];
+        e = e * x0.f[0];
+        x4.f[0] = e;
+        float n = x5.f[0];
+        n = n - e;
+        n = n * x3.f[0];
+        n = n * g(0x007C6C40);
+        x5.f[0] = n;
+        for (uint32_t i = 0; i < 4; i++) kernel::W32(T + i * 4, x5.u[i]);
+        src = T;
+    }
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(V + i, kernel::R32(src + i));
+    x0 = PsLoad(V);
+    x3 = PsSplat(x0, 0);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(forward, i * 4) = d[i];
+    x0 = PsSplat(SsScalar(title_global<uint32_t>(0x00909984)), 0);
+    x1 = PsMul(x1, x0);
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(V + i * 4, x1.u[i]);
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(right, i) = kernel::R32(V + i);
+    x2 = PsMul(x2, x3);
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(T + i * 4, x2.u[i]);
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(up, i) = kernel::R32(T + i);
+    ctx.xmm[0] = x0;
+    ctx.xmm[1] = x1;
+    ctx.xmm[2] = x2;
+    ctx.xmm[3] = x3;
+    ctx.xmm[4] = x4;
+    ctx.xmm[5] = x5;
+    ctx.xmm[6] = x6;
+    ctx.xmm[7] = x7;
+    ctx.ecx = up;
+    ctx.edx = kernel::R32(T + 8);
+    return kernel::R32(T + 0xC);
+}
+
+// a renderer made from its four-character id (`id` +0, when given and not 0) or its name (`name`, compared byte by
+// byte with each renderer's name, the terminator included, as repe cmpsb does), passing `params` on; 0 for an
+// unknown one
+uint32_t FX_CreateRenderer(uint32_t name, uint32_t id, uint32_t params) {
+    StackDepth pushes(8);  // esi, edi
+    auto make = [&](uint32_t fn) { return Call(fn, {params}); };
+    if (id != 0) {
+        const uint32_t four = at<uint32_t>(id, 0);
+        switch (four) {
+        case 0x52656374u: return make(0x0009A850);
+        case 0x43526374u: return make(0x0009AB00);
+        case 0x426C626Fu: return make(0x00099CE0);
+        case 0x43426C62u: return make(0x0009A5A0);
+        case 0x43555641u: return make(0x0009ADB0);
+        case 0x55564152u: return make(0x00099F90);
+        case 0x534D7368u: return make(0x000985D0);
+        case 0x53686D70u: return make(0x00098650);
+        case 0x55565265u: return make(0x0009B0A0);
+        case 0x63555672u: return make(0x0009B390);
+        case 0: break;
+        default: return 0;
+        }
+    }
+    auto same = [&](uint32_t text, uint32_t n) {
+        for (uint32_t i = 0; i < n; i++)
+            if (at<uint8_t>(name, i) != title_global<uint8_t>(text + i)) return false;
+        return true;
+    };
+    if (same(0x007C5D24, 0x12)) return make(0x00099CE0);
+    if (same(0x007C5D0C, 0x17)) return make(0x0009A5A0);
+    if (same(0x007C5CF8, 0x12)) return make(0x0009A850);
+    if (same(0x007C5CE0, 0x17)) return make(0x0009AB00);
+    if (same(0x007C5CD4, 0x0C)) return make(0x00099F90);
+    if (same(0x007C5CC0, 0x11)) return make(0x0009ADB0);
+    if (same(0x007C5CA8, 0x15)) return make(0x0009B0A0);
+    if (same(0x007C5C8C, 0x1A)) return make(0x0009B390);
+    if (same(0x007C5C78, 0x13)) return make(0x000985D0);
+    if (same(0x007C5C68, 0x0F)) return make(0x00098650);
+    return 0;
+}
+
+// the unit-length step of the domain code: a squared length `s` (sum in lane 0, already stored) made into a factor
+// by rsqrtss and one Newton step (sign mask 0x7c90c0, 0x7c9100, 0x7c9110) through 16-byte aligned locals: the
+// absolute value and the root in `L1`, the factor in `L2`. Returns where the factor is read from (0x7c9140 for a
+// zero length) and the steps' registers
+struct FxUnitStep {
+    uint32_t src;
+    X86Xmm abs, rs, e, n;
+};
+static FxUnitStep FxDomain_UnitStep(const X86Xmm& s, uint32_t L1, uint32_t L2) {
+    FxUnitStep u{};
+    u.src = 0x007C9140;
+    if (s.f[0] == 0.0f) return u;
+    u.abs = PsAndn(PsLoad(0x007C90C0), s);
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(L1 + i * 4, u.abs.u[i]);
+    X86Xmm r = s;
+    float root = std::sqrt(u.abs.f[0]);
+    float inv = 1.0f / root;
+    r.f[0] = inv;
+    kernel::W32(L1, r.u[0]);
+    u.rs = PsLoad(L1);
+    u.e = u.rs;
+    float e = u.e.f[0];
+    e = e * u.rs.f[0];
+    e = e * u.abs.f[0];
+    u.e.f[0] = e;
+    u.n = PsLoad(0x007C9100);
+    float n = u.n.f[0];
+    n = n - e;
+    n = n * u.rs.f[0];
+    n = n * g(0x007C9110);
+    u.n.f[0] = n;
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(L2 + i * 4, u.n.u[i]);
+    u.src = L2;
+    return u;
+}
+
+// a squared length as the domain code takes it: the vector squared, lanes 1 and 2 added to lane 0
+static X86Xmm FxDomain_LengthSq(const X86Xmm& v, X86Xmm& lane2, X86Xmm& lane1) {
+    X86Xmm s = PsMul(v, v);
+    lane2 = PsSplat(s, 2);
+    lane1 = PsSplat(s, 1);
+    float t = s.f[0];
+    t = t + lane1.f[0];
+    t = t + lane2.f[0];
+    s.f[0] = t;
+    return s;
+}
+
+// a disc or circle domain (ecx, table `table`) set up from a centre (+0x10), a normal and a radius (+0x1c): the
+// normal made unit length, the first axis (+0x20) the normal's lanes swapped (0xc6) and signed (0x7c92b0), or, when
+// that is shorter than 0x83eca0 squared, its x and y swapped and signed (0x7c92c0), made unit length; the second axis
+// (+0x30) their cross product made unit length (as FxDomain_UnitStep), all through 16-byte aligned locals. eax the
+// domain
+static void FxPlaneDomain_Init(uint32_t domain, uint32_t centre, uint32_t normal, uint32_t radius, uint32_t table) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t A = (entry - 4) & ~15u, L1 = A - 0x20, L2 = A - 0x10;
+    kernel::W32(A - 0x30, ctx.esi);
+    at<uint32_t>(domain, 0) = table;
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(L1 + i, at<uint32_t>(centre, i));
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(domain, 0x10 + i) = kernel::R32(L1 + i);
+    at<uint32_t>(domain, 0x1C) = radius;
+    X86Xmm x0 = PsLoad(normal), x1, x2, x3, x5 = ctx.xmm[5], x6 = ctx.xmm[6];
+    X86Xmm x4 = SsScalar(0);
+    // the normal
+    x1 = FxDomain_LengthSq(x0, x2, x3);
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(L1 + i * 4, x1.u[i]);
+    FxUnitStep u = FxDomain_UnitStep(x1, L1, L2);
+    if (u.src == L2) {
+        x2 = u.n;
+        x1 = u.rs;
+        x5 = u.e;
+        x3 = PsLoad(0x007C9110);
+    } else {
+        x2 = SsScalar(x1.u[0]);
+    }
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(L1 + i, kernel::R32(u.src + i));
+    x2 = PsSplat(PsLoad(L1), 0);
+    x0 = PsMul(x0, x2);
+    x2 = PsMul(PsShuffle(x0, 2, 1, 0, 3), PsLoad(0x007C92B0));
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(L1 + i * 4, x2.u[i]);
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(domain, 0x20 + i) = kernel::R32(L1 + i);
+    // the first axis
+    x1 = FxDomain_LengthSq(PsLoad(domain + 0x20), x2, x3);
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(L2 + i * 4, x1.u[i]);
+    x1 = SsScalar(title_global<uint32_t>(0x0083ECA0));
+    if (x1.f[0] > std::bit_cast<float>(kernel::R32(L2))) {
+        x1 = PsLoad(0x007C92C0);
+        x2 = PsMul(PsShuffle(x0, 1, 0, 2, 3), x1);
+        for (uint32_t i = 0; i < 4; i++) at<uint32_t>(domain, 0x20 + i * 4) = x2.u[i];
+    }
+    x2 = PsLoad(domain + 0x20);
+    x1 = FxDomain_LengthSq(x2, x3, x5);
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(L2 + i * 4, x1.u[i]);
+    u = FxDomain_UnitStep(x1, L1, L2);
+    if (u.src == L2) {
+        x3 = u.n;
+        x1 = u.rs;
+        x6 = u.e;
+        x5 = PsLoad(0x007C9110);
+    } else {
+        x3 = SsScalar(x1.u[0]);
+    }
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(L1 + i, kernel::R32(u.src + i));
+    x1 = PsLoad(L1);
+    x3 = PsSplat(x1, 0);
+    x2 = PsMul(x2, x3);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(domain, 0x20 + i * 4) = x2.u[i];
+    // the second axis
+    x1 = PsLoad(domain + 0x20);
+    x2 = PsMul(PsShuffle(x0, 1, 2, 0, 3), x1);
+    x3 = PsShuffle(x1, 1, 2, 0, 3);
+    x0 = PsMul(x0, x3);
+    x0 = PsSub(x0, x2);
+    x1 = PsShuffle(x0, 1, 2, 0, 3);
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(L1 + i * 4, x1.u[i]);
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(domain, 0x30 + i) = kernel::R32(L1 + i);
+    x1 = PsLoad(domain + 0x30);
+    x0 = FxDomain_LengthSq(x1, x2, x3);
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(L2 + i * 4, x0.u[i]);
+    u = FxDomain_UnitStep(x0, L1, L2);
+    if (u.src == L2) {
+        x2 = u.n;
+        x0 = u.rs;
+        x4 = u.e;
+        x3 = PsLoad(0x007C9110);
+    } else {
+        x2 = SsScalar(x0.u[0]);
+    }
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(L1 + i, kernel::R32(u.src + i));
+    x0 = PsLoad(L1);
+    x2 = PsSplat(x0, 0);
+    x1 = PsMul(x1, x2);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(domain, 0x30 + i * 4) = x1.u[i];
+    ctx.xmm[0] = x0;
+    ctx.xmm[1] = x1;
+    ctx.xmm[2] = x2;
+    ctx.xmm[3] = x3;
+    ctx.xmm[4] = x4;
+    ctx.xmm[5] = x5;
+    ctx.xmm[6] = x6;
+    ctx.eax = domain;
+}
+
+void FxDiscDomain_Init(uint32_t domain, uint32_t centre, uint32_t normal, uint32_t radius) {
+    FxPlaneDomain_Init(domain, centre, normal, radius, 0x007C93A8);
+}
+void FxCircleDomain_Init(uint32_t domain, uint32_t centre, uint32_t normal, uint32_t radius) {
+    FxPlaneDomain_Init(domain, centre, normal, radius, 0x007C93C0);
+}
+
+// an axis frame from a direction (`dir`, 16-byte aligned): `forward` the direction made unit length, `right` the
+// cross product with a helper axis (the forward's lanes turned (y, z, x) when its |z| is above 0x83f148, else
+// 0x7c6cb0 times 0x7c6c80) made unit length and scaled by 0x909984, `up` their cross product made unit length (unit
+// lengths by rsqrtss and one Newton step, 0x7c6bf0, 0x7c6c30, 0x7c6c40; 0x7c6c70 for a length squared equal to
+// 0x83eafc), all through 16-byte aligned locals. eax `up`, xmm0 to xmm7 as the code leaves them
+uint32_t FxAxis_Frame(uint32_t dir, uint32_t forward, uint32_t right, uint32_t up) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t A = (entry - 4) & ~15u, P = A - 0x30, Q = A - 0x20, T = A - 0x10;
+    const float zero = g(0x0083EAFC);
+    X86Xmm x0, x1, x3, x4, x7 = ctx.xmm[7];
+    X86Xmm x2 = PsLoad(dir), x5 = PsLoad(0x007C6BF0), x6 = PsLoad(0x007C6C30);
+    auto store = [](uint32_t a, const X86Xmm& v) {
+        for (uint32_t i = 0; i < 4; i++) kernel::W32(a + i * 4, v.u[i]);
+    };
+    auto copy = [](uint32_t to, uint32_t from) {
+        for (uint32_t i = 0; i < 16; i += 4) kernel::W32(to + i, kernel::R32(from + i));
+    };
+    // the forward axis
+    x0 = FxDomain_LengthSq(x2, x1, x3);
+    store(T, x0);
+    x1 = SsScalar(kernel::R32(T));
+    uint32_t src = 0x007C6C70;
+    if (!(x1.f[0] == zero)) {
+        x1 = PsAndn(x5, x0);
+        store(T, x1);
+        float root = std::sqrt(x1.f[0]);
+        float rs = 1.0f / root;
+        x0.f[0] = rs;
+        kernel::W32(T, x0.u[0]);
+        x0 = PsLoad(T);
+        x3 = x0;
+        float e = x3.f[0];
+        e = e * x0.f[0];
+        e = e * x1.f[0];
+        x3.f[0] = e;
+        x1 = x6;
+        float n = x1.f[0];
+        n = n - e;
+        n = n * x0.f[0];
+        n = n * g(0x007C6C40);
+        x1.f[0] = n;
+        store(T, x1);
+        src = T;
+    }
+    copy(P, src);
+    x0 = PsLoad(P);
+    x1 = PsSplat(x0, 0);
+    x2 = PsMul(x2, x1);
+    // the helper axis
+    x0 = PsSplat(x2, 2);
+    x1 = PsAndn(x5, x0);
+    store(T, x1);
+    x0 = SsScalar(kernel::R32(T));
+    store(Q, x2);
+    if (x0.f[0] > g(0x0083F148)) {
+        x0 = PsShuffle(x2, 1, 2, 0, 0);
+    } else {
+        x1 = PsSplat(PsLoad(0x007C6C80), 0);
+        x0 = PsMul(PsLoad(0x007C6CB0), x1);
+    }
+    // the right axis
+    x3 = PsShuffle(x2, 1, 2, 0, 3);
+    x4 = PsMul(x3, x0);
+    x1 = PsShuffle(x0, 1, 2, 0, 3);
+    x0 = PsMul(x2, x1);
+    x1 = PsSub(x0, x4);
+    x1 = PsShuffle(x1, 1, 2, 0, 3);
+    x0 = FxDomain_LengthSq(x1, x4, x7);
+    store(T, x0);
+    x4 = SsScalar(kernel::R32(T));
+    src = 0x007C6C70;
+    if (!(x4.f[0] == zero)) {
+        x4 = PsAndn(x5, x0);
+        store(T, x4);
+        float root = std::sqrt(x4.f[0]);
+        float rs = 1.0f / root;
+        x0.f[0] = rs;
+        kernel::W32(T, x0.u[0]);
+        x0 = PsLoad(T);
+        x7 = x0;
+        float e = x7.f[0];
+        e = e * x0.f[0];
+        e = e * x4.f[0];
+        x7.f[0] = e;
+        x4 = x6;
+        float n = x4.f[0];
+        n = n - e;
+        n = n * x0.f[0];
+        n = n * g(0x007C6C40);
+        x4.f[0] = n;
+        store(T, x4);
+        src = T;
+    }
+    copy(P, src);
+    x0 = PsLoad(P);
+    x4 = PsSplat(x0, 0);
+    x1 = PsMul(x1, x4);
+    // the up axis
+    x0 = PsMul(PsShuffle(x1, 1, 2, 0, 3), x2);
+    x2 = PsMul(x1, x3);
+    x2 = PsSub(x2, x0);
+    x2 = PsShuffle(x2, 1, 2, 0, 3);
+    x0 = FxDomain_LengthSq(x2, x3, x4);
+    store(T, x0);
+    x3 = SsScalar(kernel::R32(T));
+    src = 0x007C6C70;
+    if (!(x3.f[0] == zero)) {
+        x5 = PsAndn(x5, x0);
+        x0 = x5;
+        store(T, x0);
+        float root = std::sqrt(x0.f[0]);
+        float rs = 1.0f / root;
+        x3.f[0] = rs;
+        kernel::W32(T, x3.u[0]);
+        x3 = PsLoad(T);
+        x4 = x3;
+        float e = x4.f[0];
+        e = e * x3.f[0];
+        e = e * x0.f[0];
+        x4.f[0] = e;
+        float n = x6.f[0];
+        n = n - e;
+        n = n * x3.f[0];
+        n = n * g(0x007C6C40);
+        x6.f[0] = n;
+        store(T, x6);
+        src = T;
+    }
+    copy(P, src);
+    x0 = PsLoad(P);
+    x3 = PsSplat(x0, 0);
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(forward, i) = kernel::R32(Q + i);
+    x0 = PsSplat(SsScalar(title_global<uint32_t>(0x00909984)), 0);
+    x1 = PsMul(x1, x0);
+    store(P, x1);
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(right, i) = kernel::R32(P + i);
+    x2 = PsMul(x2, x3);
+    store(T, x2);
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(up, i) = kernel::R32(T + i);
+    ctx.xmm[0] = x0;
+    ctx.xmm[1] = x1;
+    ctx.xmm[2] = x2;
+    ctx.xmm[3] = x3;
+    ctx.xmm[4] = x4;
+    ctx.xmm[5] = x5;
+    ctx.xmm[6] = x6;
+    ctx.xmm[7] = x7;
+    ctx.ecx = kernel::R32(T + 8);
+    ctx.edx = kernel::R32(T + 0xC);
+    return up;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -8502,4 +9009,40 @@ DECOMP_FUNC(0009E240) {
     ctx.eax = decomp::FxOp1d5_AddToList(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                                         decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5));
     ctx.esp += 4 + 0x18;
+}
+
+// cdecl: the parameter block
+DECOMP_FUNC(00098650) {
+    ctx.eax = decomp::FxRenderer_NewShrimp(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the forward, right and up outputs
+DECOMP_FUNC(0009D900) {
+    ctx.eax = decomp::FxCamera_BillboardAxes(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the name, the id and the parameters
+DECOMP_FUNC(00098EC0) {
+    ctx.eax = decomp::FX_CreateRenderer(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the domain in ecx; the centre, the normal and the radius on the stack (ret 0xc)
+DECOMP_FUNC(000A5A80) {
+    decomp::FxDiscDomain_Init(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+
+// the domain in ecx; the centre, the normal and the radius on the stack (ret 0xc)
+DECOMP_FUNC(000A5F20) {
+    decomp::FxCircleDomain_Init(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+
+// cdecl: the direction and the forward, right and up outputs
+DECOMP_FUNC(0009DDB0) {
+    ctx.eax = decomp::FxAxis_Frame(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
+    decomp::ReturnCdecl(ctx);
 }
