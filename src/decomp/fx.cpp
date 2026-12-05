@@ -5889,6 +5889,362 @@ uint32_t FxStageArray_Resize(uint32_t array, uint32_t count) {
     return 1;
 }
 
+// four-lane SSE steps, one float operation per lane and statement
+static X86Xmm PsLoad(uint32_t address) {
+    X86Xmm r;
+    for (uint32_t i = 0; i < 4; i++) r.u[i] = kernel::R32(address + i * 4);
+    return r;
+}
+static X86Xmm PsSplat(const X86Xmm& a, uint32_t lane) {
+    X86Xmm r;
+    for (uint32_t i = 0; i < 4; i++) r.u[i] = a.u[lane];
+    return r;
+}
+static X86Xmm PsAdd(X86Xmm a, const X86Xmm& b) {
+    for (uint32_t i = 0; i < 4; i++) {
+        float v = a.f[i];
+        v = v + b.f[i];
+        a.f[i] = v;
+    }
+    return a;
+}
+static X86Xmm PsSub(X86Xmm a, const X86Xmm& b) {
+    for (uint32_t i = 0; i < 4; i++) {
+        float v = a.f[i];
+        v = v - b.f[i];
+        a.f[i] = v;
+    }
+    return a;
+}
+static X86Xmm PsMul(X86Xmm a, const X86Xmm& b) {
+    for (uint32_t i = 0; i < 4; i++) {
+        float v = a.f[i];
+        v = v * b.f[i];
+        a.f[i] = v;
+    }
+    return a;
+}
+static X86Xmm PsAndn(X86Xmm a, const X86Xmm& b) {
+    for (uint32_t i = 0; i < 4; i++) a.u[i] = ~a.u[i] & b.u[i];
+    return a;
+}
+static X86Xmm PsXor(X86Xmm a, const X86Xmm& b) {
+    for (uint32_t i = 0; i < 4; i++) a.u[i] ^= b.u[i];
+    return a;
+}
+static X86Xmm SsScalar(uint32_t bits) {
+    X86Xmm r;
+    r.u[0] = bits;
+    r.u[1] = r.u[2] = r.u[3] = 0;
+    return r;
+}
+
+// a point in a plane domain's frame (ecx: centre +0x10, axes +0x20 and +0x30) from two coordinates (lanes 0 and 1 of
+// `uv`) into `out` with its fourth value kept; xmm0 to xmm2 as the code leaves them
+static void FxDomain_PlanePoint(uint32_t domain, uint32_t out, const X86Xmm& uv, bool v_first) {
+    X86Context& ctx = *t_ctx;
+    const X86Xmm v = PsMul(PsLoad(domain + 0x30), PsSplat(uv, 1));
+    const X86Xmm u = PsMul(PsLoad(domain + 0x20), PsSplat(uv, 0));
+    X86Xmm p = PsAdd(PsLoad(domain + 0x10), u);
+    p = PsAdd(p, v);
+    const uint32_t keep = at<uint32_t>(out, 0xC);
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(out + i * 4, p.u[i]);
+    at<uint32_t>(out, 0xC) = keep;
+    ctx.xmm[0] = SsScalar(keep);
+    ctx.xmm[v_first ? 1 : 0] = v;
+    ctx.xmm[v_first ? 0 : 1] = u;
+    ctx.xmm[0] = SsScalar(keep);
+    ctx.xmm[2] = p;
+    ctx.eax = out;
+}
+
+// a point on a circle domain (ecx: centre +0x10, axes +0x20 and +0x30, radius +0x1c): an angle from a random number
+// (seed 0x909f6c as FxLineDomain_Generate; its float through a 16-byte aligned local, less 1, times 0x83edac) plus
+// the lane offsets 0x7c9290, the sine series of the code (0x7c90c0 to 0x7c9260, 0x8bbc80) on all four lanes, times
+// the radius, lanes 0 and 1 along the two axes from the centre; into `out` with its fourth value kept. eax `out`
+void FxCircleDomain_Generate(uint32_t domain, uint32_t out) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t L = ((entry - 4) & ~15u) - 0x10;
+    const uint32_t mul = title_global<uint32_t>(0x00909F6C) * 0x3E39B193u;
+    const uint32_t seed = (0x3039u - mul) & 0x7FFFFFFFu;
+    title_global<uint32_t>(0x00909F6C) = seed;
+    const uint32_t bits = (seed >> 8) | 0x3F800000u;
+    kernel::W32(L + 0xC, bits);
+    float f = std::bit_cast<float>(bits);
+    f = f - g(0x0083EB20);
+    f = f * g(0x0083EDAC);
+    X86Xmm x0 = SsScalar(std::bit_cast<uint32_t>(f));
+    x0 = PsAdd(PsSplat(x0, 0), PsLoad(0x007C9290));
+    const X86Xmm mask = PsLoad(0x007C90C0);
+    X86Xmm x2 = PsAndn(mask, x0);
+    X86Xmm x1 = PsXor(mask, x2);
+    x1 = PsMul(x1, PsLoad(0x007C91F0));
+    const X86Xmm magic = PsLoad(0x008BBC80);
+    x2 = PsSub(x1, magic);
+    x2 = PsAdd(x2, magic);
+    x2 = PsSub(x2, x1);
+    x2 = PsSub(x2, PsLoad(0x007C9200));
+    X86Xmm x = PsAndn(mask, x2);
+    x = PsSub(x, PsLoad(0x007C9210));
+    const X86Xmm x_2 = PsMul(x, x);
+    const X86Xmm x_4 = PsMul(x_2, x_2);
+    X86Xmm x_3 = PsMul(x, x_2);
+    X86Xmm x_5 = PsMul(x, x_4);
+    X86Xmm s = PsMul(x_5, x_4);
+    s = PsMul(s, PsLoad(0x007C9260));
+    X86Xmm x_7 = PsMul(x_3, x_4);
+    x_5 = PsMul(x_5, PsLoad(0x007C9240));
+    x_7 = PsMul(x_7, PsLoad(0x007C9250));
+    s = PsAdd(s, x_7);
+    s = PsAdd(s, x_5);
+    x_3 = PsMul(x_3, PsLoad(0x007C9230));
+    x = PsMul(x, PsLoad(0x007C9220));
+    s = PsAdd(s, x_3);
+    s = PsAdd(s, x);
+    const X86Xmm r = PsSplat(SsScalar(at<uint32_t>(domain, 0x1C)), 0);
+    const X86Xmm uv = PsMul(s, r);
+    ctx.xmm[3] = PsLoad(0x007C9240);
+    ctx.xmm[4] = s;
+    ctx.xmm[5] = PsLoad(0x007C9250);
+    ctx.xmm[6] = x_7;
+    FxDomain_PlanePoint(domain, out, uv, true);
+    ctx.edx = mul;
+}
+
+// a point on a disc domain (ecx: centre +0x10, axes +0x20 and +0x30, radius +0x1c): up to 100 tries of two random
+// numbers (seed 0x909f6c as FxLineDomain_Generate, stored once at the end) each giving a coordinate in [-r, r)
+// (through a 16-byte aligned local starting as 0x7c9120), until one lies within the radius; along the two axes from
+// the centre into `out` with its fourth value kept. eax `out`, edx the tries
+void FxDiscDomain_Generate(uint32_t domain, uint32_t out) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t A = (entry - 4) & ~15u, V = A - 0x20, S = A - 0x10, W = A - 0x28, B = A - 0x24;
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(V + i, title_global<uint32_t>(0x007C9120 + i));
+    kernel::W32(A - 0x30, ctx.esi);
+    const float r = at<float>(domain, 0x1C);
+    float lo = 0.0f;
+    lo = lo - r;
+    float w = r;
+    w = w - lo;
+    float r2 = r;
+    r2 = r2 * r;
+    kernel::W32(W, std::bit_cast<uint32_t>(w));
+    const float one = g(0x0083EB20);
+    uint32_t seed = title_global<uint32_t>(0x00909F6C);
+    uint32_t tries = 0;
+    X86Xmm vec, sq, x6, x7;
+    for (;;) {
+        const uint32_t s1 = (0x3039u - seed * 0x3E39B193u) & 0x7FFFFFFFu;
+        const uint32_t s2 = (0x3039u - s1 * 0x3E39B193u) & 0x7FFFFFFFu;
+        seed = s2;
+        const uint32_t b1 = (s1 >> 8) | 0x3F800000u;
+        kernel::W32(B, b1);
+        float t = std::bit_cast<float>(b1);
+        t = t - one;
+        float x = r;
+        x = x - lo;
+        x = x * t;
+        x = x + lo;
+        kernel::W32(V, std::bit_cast<uint32_t>(x));
+        const uint32_t b2 = (s2 >> 8) | 0x3F800000u;
+        kernel::W32(B, b2);
+        float t2 = std::bit_cast<float>(b2);
+        t2 = t2 - one;
+        float y = t2;
+        y = y * std::bit_cast<float>(kernel::R32(W));
+        y = y + lo;
+        kernel::W32(V + 4, std::bit_cast<uint32_t>(y));
+        vec = PsLoad(V);
+        sq = PsMul(vec, vec);
+        x6 = PsSplat(sq, 2);
+        x7 = PsSplat(sq, 1);
+        float d = sq.f[0];
+        d = d + x7.f[0];
+        d = d + x6.f[0];
+        sq.f[0] = d;
+        for (uint32_t i = 0; i < 4; i++) kernel::W32(S + i * 4, sq.u[i]);
+        if (r2 >= d) break;
+        if (++tries >= 100) break;
+    }
+    title_global<uint32_t>(0x00909F6C) = seed;
+    ctx.xmm[3] = SsScalar(std::bit_cast<uint32_t>(one));
+    ctx.xmm[4] = SsScalar(std::bit_cast<uint32_t>(r2));
+    ctx.xmm[5] = SsScalar(std::bit_cast<uint32_t>(r));
+    ctx.xmm[6] = x6;
+    ctx.xmm[7] = x7;
+    FxDomain_PlanePoint(domain, out, vec, false);
+    ctx.edx = tries;
+}
+
+// a point in a sphere domain (ecx: centre +0x10, radius +0x1c): up to `tries` tries of three random numbers (seed
+// 0x909f6c as FxLineDomain_Generate, stored once at the end), x and one of y, z in [-r, r), the other (lane `half`)
+// in [0, r), through a 16-byte aligned local (its fourth value what the stack holds), until one is not outside the
+// radius (cmpss: a NaN distance ends the tries too); the centre added, into `out` with its fourth value kept. eax
+// `out`, esi the tries, ecx and edx the centre's fourth and second values
+static void FxSphereVolume_Generate(uint32_t domain, uint32_t out, uint32_t half, uint32_t tries_max) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t A = (entry - 4) & ~15u, V = A - 0x20, S = A - 0x10, W = A - 0x28, B = A - 0x24;
+    kernel::W32(A - 0x30, ctx.esi);
+    const float r = at<float>(domain, 0x1C);
+    const float one = g(0x0083EB20);
+    float r2 = r;
+    r2 = r2 * r;
+    float lo = 0.0f;
+    lo = lo - r;
+    float w = r;
+    w = w - lo;
+    kernel::W32(W, std::bit_cast<uint32_t>(w));
+    uint32_t seed = title_global<uint32_t>(0x00909F6C);
+    uint32_t tries = 0;
+    X86Xmm vec, x6, x7;
+    for (;;) {
+        const uint32_t s1 = (0x3039u - seed * 0x3E39B193u) & 0x7FFFFFFFu;
+        const uint32_t s2 = (0x3039u - s1 * 0x3E39B193u) & 0x7FFFFFFFu;
+        const uint32_t s3 = (0x3039u - s2 * 0x3E39B193u) & 0x7FFFFFFFu;
+        seed = s3;
+        const uint32_t b1 = (s1 >> 8) | 0x3F800000u, b2 = (s2 >> 8) | 0x3F800000u, b3 = (s3 >> 8) | 0x3F800000u;
+        kernel::W32(B, b1);
+        float t1 = std::bit_cast<float>(kernel::R32(B));
+        t1 = t1 - one;
+        float x = r;
+        x = x - lo;
+        x = x * t1;
+        x = x + lo;
+        kernel::W32(V, std::bit_cast<uint32_t>(x));
+        const uint32_t bits[2] = {b2, b3};
+        float c[2];
+        for (uint32_t k = 0; k < 2; k++) {
+            float t = std::bit_cast<float>(bits[k]);
+            t = t - one;
+            if (k + 1 == half) {
+                t = t * r;
+            } else {
+                t = t * std::bit_cast<float>(kernel::R32(W));
+                t = t + lo;
+            }
+            c[k] = t;
+        }
+        kernel::W32(B, b3);
+        kernel::W32(V + 4, std::bit_cast<uint32_t>(c[0]));
+        kernel::W32(V + 8, std::bit_cast<uint32_t>(c[1]));
+        vec = PsLoad(V);
+        X86Xmm sq = PsMul(vec, vec);
+        x6 = PsSplat(sq, 2);
+        x7 = PsSplat(sq, 1);
+        float d = sq.f[0];
+        d = d + x7.f[0];
+        d = d + x6.f[0];
+        sq.f[0] = d;
+        x6 = PsSplat(SsScalar(std::bit_cast<uint32_t>(r2)), 0);
+        x6.u[0] = r2 <= d ? 0xFFFFFFFFu : 0;
+        for (uint32_t i = 0; i < 4; i++) kernel::W32(S + i * 4, sq.u[i]);
+        kernel::W32(S, x6.u[0]);
+        if (!(r2 <= d)) break;
+        if (++tries >= tries_max) break;
+    }
+    title_global<uint32_t>(0x00909F6C) = seed;
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(V + i, at<uint32_t>(domain, 0x10 + i));
+    const X86Xmm p = PsAdd(vec, PsLoad(V));
+    const uint32_t keep = at<uint32_t>(out, 0xC);
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(out + i * 4, p.u[i]);
+    at<uint32_t>(out, 0xC) = keep;
+    ctx.xmm[0] = SsScalar(keep);
+    ctx.xmm[1] = SsScalar(std::bit_cast<uint32_t>(r));
+    ctx.xmm[2] = SsScalar(std::bit_cast<uint32_t>(one));
+    ctx.xmm[3] = p;
+    ctx.xmm[4] = PsSplat(SsScalar(std::bit_cast<uint32_t>(r2)), 0);
+    ctx.xmm[5] = SsScalar(std::bit_cast<uint32_t>(lo));
+    ctx.xmm[6] = x6;
+    ctx.xmm[7] = x7;
+    ctx.eax = out;
+    ctx.ecx = at<uint32_t>(domain, 0x1C);
+    ctx.edx = at<uint32_t>(domain, 0x14);
+}
+
+void FxSphereDomain_Generate(uint32_t domain, uint32_t out) { FxSphereVolume_Generate(domain, out, 2, 30); }
+void FxZHemisphereDomain_Generate(uint32_t domain, uint32_t out) { FxSphereVolume_Generate(domain, out, 2, 100); }
+void FxYHemisphereDomain_Generate(uint32_t domain, uint32_t out) { FxSphereVolume_Generate(domain, out, 1, 100); }
+
+// a point on a sphere domain's surface (ecx: centre +0x10, radius +0x1c): three random numbers (seed 0x909f6c as
+// FxLineDomain_Generate) each times 0x83eba8 less 1, through 16-byte aligned locals, made unit length by rsqrtss and
+// one Newton step (0x7c90c0, 0x7c9100, 0x7c9110; 0x7c9140 when the length squared is 0), times the radius, the centre
+// added; into `out` with its fourth value kept. eax `out`, xmm0 the point
+void FxSphereSurfaceDomain_Generate(uint32_t domain, uint32_t out) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t A = (entry - 4) & ~15u, V = A - 0x20, T = A - 0x10, B = A - 0x24;
+    const float one = g(0x0083EB20), scale = g(0x0083EBA8);
+    uint32_t seed = title_global<uint32_t>(0x00909F6C);
+    for (uint32_t k = 0; k < 3; k++) {
+        seed = (0x3039u - seed * 0x3E39B193u) & 0x7FFFFFFFu;
+        if (k == 2) title_global<uint32_t>(0x00909F6C) = seed;
+        const uint32_t b = (seed >> 8) | 0x3F800000u;
+        kernel::W32(B, b);
+        float v = std::bit_cast<float>(b);
+        v = v - one;
+        v = v * scale;
+        v = v - one;
+        kernel::W32(V + k * 4, std::bit_cast<uint32_t>(v));
+    }
+    const float r = at<float>(domain, 0x1C);
+    const X86Xmm vec = PsLoad(V);
+    X86Xmm sq = PsMul(vec, vec);
+    X86Xmm x2 = PsSplat(sq, 2);
+    X86Xmm x4 = PsSplat(sq, 1);
+    float d = sq.f[0];
+    d = d + x4.f[0];
+    d = d + x2.f[0];
+    sq.f[0] = d;
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(V + i * 4, sq.u[i]);
+    uint32_t src = 0x007C9140;
+    if (!(d == g(0x0083EAFC))) {
+        x2 = PsAndn(PsLoad(0x007C90C0), sq);
+        x4 = PsLoad(0x007C9110);
+        for (uint32_t i = 0; i < 4; i++) kernel::W32(V + i * 4, x2.u[i]);
+        float root = std::sqrt(x2.f[0]);
+        float rs = 1.0f / root;
+        kernel::W32(V, std::bit_cast<uint32_t>(rs));
+        const X86Xmm x0 = PsLoad(V);
+        X86Xmm x5 = x0;
+        float e = x5.f[0];
+        e = e * x0.f[0];
+        e = e * x2.f[0];
+        x5.f[0] = e;
+        x2 = PsLoad(0x007C9100);
+        float n = x2.f[0];
+        n = n - e;
+        n = n * x0.f[0];
+        n = n * x4.f[0];
+        x2.f[0] = n;
+        for (uint32_t i = 0; i < 4; i++) kernel::W32(T + i * 4, x2.u[i]);
+        ctx.xmm[5] = x5;
+        src = T;
+    }
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(V + i, kernel::R32(src + i));
+    x2 = PsSplat(PsLoad(V), 0);
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(V + i, at<uint32_t>(domain, 0x10 + i));
+    X86Xmm x1 = PsMul(vec, x2);
+    x1 = PsMul(x1, PsSplat(SsScalar(std::bit_cast<uint32_t>(r)), 0));
+    const X86Xmm p = PsAdd(PsLoad(V), x1);
+    const uint32_t keep = at<uint32_t>(out, 0xC);
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(out + i * 4, p.u[i]);
+    at<uint32_t>(out, 0xC) = keep;
+    ctx.xmm[0] = p;
+    ctx.xmm[1] = SsScalar(keep);
+    ctx.xmm[2] = x2;
+    ctx.xmm[3] = SsScalar(std::bit_cast<uint32_t>(r));
+    ctx.xmm[4] = x4;
+    ctx.eax = out;
+    ctx.ecx = at<uint32_t>(domain, 0x18);
+    ctx.edx = at<uint32_t>(domain, 0x1C);
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -7566,4 +7922,40 @@ DECOMP_FUNC(000966E0) {
 DECOMP_FUNC(00096DF0) {
     ctx.eax = decomp::FxStageArray_Resize(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
+}
+
+// the domain in ecx; an unused value and the output on the stack (ret 8)
+DECOMP_FUNC(000A6250) {
+    decomp::FxCircleDomain_Generate(ctx.ecx, decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the domain in ecx; an unused value and the output on the stack (ret 8)
+DECOMP_FUNC(000A5DB0) {
+    decomp::FxDiscDomain_Generate(ctx.ecx, decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the domain in ecx; an unused value and the output on the stack (ret 8)
+DECOMP_FUNC(000A53D0) {
+    decomp::FxSphereDomain_Generate(ctx.ecx, decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the domain in ecx; an unused value and the output on the stack (ret 8)
+DECOMP_FUNC(000A5710) {
+    decomp::FxZHemisphereDomain_Generate(ctx.ecx, decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the domain in ecx; an unused value and the output on the stack (ret 8)
+DECOMP_FUNC(000A5570) {
+    decomp::FxYHemisphereDomain_Generate(ctx.ecx, decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the domain in ecx; an unused value and the output on the stack (ret 8)
+DECOMP_FUNC(000A58B0) {
+    decomp::FxSphereSurfaceDomain_Generate(ctx.ecx, decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
 }
