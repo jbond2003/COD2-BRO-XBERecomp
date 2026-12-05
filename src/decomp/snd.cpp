@@ -164,6 +164,108 @@ void Snd_GetMasterGroupVolume() {
     ctx.eax = group;
 }
 
+// whether a sound reference's (eax) voice (+0) is in state 3; al 0 with eax's other bytes -1 for no voice
+uint32_t SoundRef_IsState3(uint32_t ref) {
+    const uint32_t voice = at<uint32_t>(ref, 0);
+    if (voice == 0xFFFFFFFFu) return 0xFFFFFF00u;
+    return Call(kVoiceState, {voice}) == 3 ? 1 : 0;
+}
+
+// a voice (by handle) queued (flag 1 of +0xd6), played (flags 3), its attenuation (+0xf4) cleared; eax the voice, or
+// -1 for an unknown handle
+uint32_t SndVoice_Queue(uint32_t handle) {
+    const uint32_t v = VoiceByHandle(handle);
+    if (v != 0xFFFFFFFFu && v != 0) at<uint8_t>(v, 0xD6) |= 1;
+    return v;
+}
+uint32_t SndVoice_Play(uint32_t handle) {
+    const uint32_t v = VoiceByHandle(handle);
+    if (v != 0xFFFFFFFFu && v != 0) at<uint8_t>(v, 0xD6) |= 3;
+    return v;
+}
+uint32_t SndVoice_ClearAttenuation(uint32_t handle) {
+    const uint32_t v = VoiceByHandle(handle);
+    if (v != 0xFFFFFFFFu && v != 0) at<uint32_t>(v, 0xF4) = 0;
+    return v;
+}
+
+// a voice's sound entry (SndBank_GetSoundEntry of its +0xc8, through the caller's argument slot); eax the voice or -1
+// when there is none
+uint32_t SndVoice_GetSound(uint32_t handle) {
+    const uint32_t v = VoiceByHandle(handle);
+    if (v == 0xFFFFFFFFu || v == 0) return v;
+    const uint32_t id = at<uint32_t>(v, 0xC8);
+    t_ctx->ecx = id;
+    kernel::W32(t_ctx->esp + 4, id);
+    return Call(kGetSound, {id});
+}
+
+// a voice's hardware slot (+0xd0, a word, -1 for none) released (SndHw_ReleaseSlot) and cleared; eax as the code
+// leaves it
+uint32_t SndVoice_ReleaseHwSlot(uint32_t handle) {
+    const uint32_t v = VoiceByHandle(handle);
+    if (v == 0xFFFFFFFFu) return v;
+    StackDepth push_esi(4);
+    if (v == 0) return 0;
+    const uint16_t slot = at<uint16_t>(v, 0xD0);
+    if (slot == 0xFFFF) return (v & 0xFFFF0000u) | slot;
+    const uint32_t r = CallRegs(0x000C8580, {{&X86Context::esi, v}}, {uint32_t(int32_t(int16_t(slot)))});
+    at<uint16_t>(v, 0xD0) = 0xFFFF;
+    return r;
+}
+
+// a sound reference's (esi) volume scale: its voice (+0, -1 for none) given its base volume (+0x1c) times `scale` as
+// parameter 0 (SndVoice_SetParam, through a local), and the scale kept at +0x10
+void SoundRef_SetVolumeScale(uint32_t ref, uint32_t scale_bits) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t voice = at<uint32_t>(ref, 0);
+    ctx.eax = voice;
+    if (voice == 0xFFFFFFFFu) return;
+    float v = at<float>(ref, 0x1C);
+    v = v * std::bit_cast<float>(scale_bits);
+    ctx.xmm[0].f[0] = v;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    kernel::W32(entry - 4, std::bit_cast<uint32_t>(v));
+    StackDepth push_ecx(4);
+    ctx.eax = CallRegs(0x000C44F0, {{&X86Context::eax, voice}}, {voice, 0, std::bit_cast<uint32_t>(v)});
+    const uint32_t s = kernel::R32(entry + 4);
+    ctx.xmm[0].u[0] = s;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    at<uint32_t>(ref, 0x10) = s;
+}
+
+// the master group's volume set (flag 1 of +0, +8) and the master attenuation set again from the speaker mode
+// (through the caller's argument slot)
+uint32_t S_SetMasterVolume(uint32_t volume_bits) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t group = Call(kFindGroup, {kMasterGroup});
+    if (group != 0) {
+        at<uint32_t>(group, 0) |= 1;
+        at<uint32_t>(group, 4) = at<uint32_t>(group, 4);
+        ctx.xmm[0].u[0] = volume_bits;
+        ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+        at<uint32_t>(group, 8) = volume_bits;
+    }
+    const uint32_t mode = Call(0x000C34F0, {});
+    kernel::W32(ctx.esp + 4, mode);
+    return Call(0x000C3500, {mode});
+}
+
+// a hardware slot released: its sound (+0xc8) to -1, and its state (+0xc0) 1 back to 0, or any other nonzero state
+// flagged 8 in +0xc1. eax the slot (the index when out of range), cl the state
+uint32_t SndHw_ReleaseSlot(uint32_t index) {
+    if (index >= title_global<uint32_t>(0x008BED00)) return index;
+    const uint32_t s = index * 0xE0 + 0x00911548;
+    const uint8_t state = at<uint8_t>(s, 0xC0);
+    t_ctx->ecx = (t_ctx->ecx & 0xFFFFFF00u) | state;
+    at<uint32_t>(s, 0xC8) = 0xFFFFFFFFu;
+    if (state == 0) return s;
+    if (state == 1) at<uint8_t>(s, 0xC0) = 0;
+    else at<uint8_t>(s, 0xC1) |= 8;
+    return s;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(000C6390) {
@@ -287,5 +389,59 @@ DECOMP_FUNC(0001C320) {
 // the volume on the x87 stack
 DECOMP_FUNC(000C64D0) {
     decomp::Snd_GetMasterGroupVolume();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the reference in eax
+DECOMP_FUNC(002ADD40) {
+    ctx.eax = decomp::SoundRef_IsState3(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the voice handle
+DECOMP_FUNC(000C3FB0) {
+    ctx.eax = decomp::SndVoice_Queue(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the voice handle
+DECOMP_FUNC(000C3FF0) {
+    ctx.eax = decomp::SndVoice_Play(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the voice handle
+DECOMP_FUNC(000C52B0) {
+    ctx.eax = decomp::SndVoice_ClearAttenuation(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the voice handle
+DECOMP_FUNC(000C5400) {
+    ctx.eax = decomp::SndVoice_GetSound(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the voice handle
+DECOMP_FUNC(000C3F00) {
+    ctx.eax = decomp::SndVoice_ReleaseHwSlot(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the reference in esi, the scale on the stack (ret 4)
+DECOMP_FUNC(002ADEA0) {
+    decomp::SoundRef_SetVolumeScale(ctx.esi, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// cdecl: the volume (a float)
+DECOMP_FUNC(000C6490) {
+    ctx.eax = decomp::S_SetMasterVolume(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the slot index
+DECOMP_FUNC(000C8580) {
+    ctx.eax = decomp::SndHw_ReleaseSlot(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }

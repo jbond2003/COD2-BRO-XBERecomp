@@ -25,3 +25,12 @@
 | Sound menu deleting destructor | 0x12A60 | src/decomp/snd.cpp | play, bad 0 |
 | Sound bank manager deleting destructor | 0x1C320 | src/decomp/snd.cpp | made-up tests, bad 0 (flags 0 and 1) |
 | Sound master group volume (x87) | 0xC64D0 | src/decomp/snd.cpp | made-up tests, bad 0 |
+| Sound reference in state 3 | 0x2ADD40 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound voice queue | 0xC3FB0 | src/decomp/snd.cpp | play, bad 0 |
+| Sound voice play | 0xC3FF0 | src/decomp/snd.cpp | play, bad 0 |
+| Sound voice clear attenuation | 0xC52B0 | src/decomp/snd.cpp | play, bad 0 |
+| Sound voice sound entry | 0xC5400 | src/decomp/snd.cpp | play, bad 0 |
+| Sound voice release hardware slot | 0xC3F00 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound reference set volume scale | 0x2ADEA0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound set master volume | 0xC6490 | src/decomp/snd.cpp | play, bad 0 |
+| Sound hardware slot release | 0xC8580 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
