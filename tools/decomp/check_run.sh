@@ -9,7 +9,9 @@ mkdir -p "$RUN"; cd "$RUN" || exit 1
 rm -rf cmd poke snap logs run.out hdd
 # the saved profile the menu presses expect (a copy of a run that has been through the front end once)
 cp -aL "$REPO/.local/decomp_hdd" hdd
-env DECOMP_CHECK=1 DECOMP_FORCE=1 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
+# not compared in play (an ENV argument can replace the list): CG_vmMain and CG_RegisterGraphics run the loading
+# screen, which reads the clock, so the original and the second run see different times; checked by made-up calls
+env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=0028B960,0028B6A0 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
 PID=$!
 press() { echo "$1" > cmd; sleep "$2"; }
 sleep 12
