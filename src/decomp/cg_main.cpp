@@ -736,6 +736,528 @@ std::optional<uint32_t> CG_SetInitialSnapshot(uint32_t snap) {
     return TailJump(entry, 0x002D57C0, {{&X86Context::eax, flags}});
 }
 
+namespace {
+
+constexpr uint32_t kDrawStretchPic = 0x00928530;  // the renderer's DrawStretchPic (import slot)
+constexpr uint32_t kDrawRotatedPic = 0x00928538;  // the renderer's rotated stretch pic (import slot)
+constexpr uint32_t kDrawText = 0x00928578;        // the renderer's text draw (import slot)
+constexpr uint32_t kFadeColor = 0x0098AD68;       // the fade colour CG_FadeColor and the white flash fill (rgba)
+
+void SetXmm(uint32_t reg, float lane0) {
+    X86Context& ctx = *t_ctx;
+    ctx.xmm[reg].u[0] = Bits(lane0);
+    ctx.xmm[reg].u[1] = 0;
+    ctx.xmm[reg].u[2] = 0;
+    ctx.xmm[reg].u[3] = 0;
+}
+
+// the white fade colour (1, 1, 1, alpha 0x94b5d8 times `fraction`) into 0x98ad68
+void FillFadeColor(float one, float fraction) {
+    const float alpha = fraction * g(0x0094B5D8);
+    title_global<float>(kFadeColor + 8) = one;
+    title_global<float>(kFadeColor + 4) = one;
+    title_global<float>(kFadeColor) = one;
+    title_global<float>(kFadeColor + 0xC) = alpha;
+}
+
+// the fraction left of the last 100 ms (`left` ms of them): left / 100 (0x83eb94) under 100, else 1 (in `one`'s
+// register, as the game moves it)
+float LastTenthFraction(int32_t left, float one, uint32_t reg) {
+    if (left < 100) {
+        const float n = float(left);
+        const float fraction = n * g(0x0083EB94);
+        t_ctx->xmm[reg].u[0] = Bits(fraction);
+        return fraction;
+    }
+    SetXmm(reg, one);
+    return one;
+}
+
+}  // namespace
+
+// the fade (CG_SetFade; ecx start time, eax duration, the target alpha in 1/255 on the stack): times kept at
+// 0x9730c0/0x9730c4, the target alpha (x 0x83eb30) at 0x9730b8 and, when the fade is already over, at 0x9730bc too
+void CG_SetFade(uint32_t start, uint32_t duration, int32_t alpha) {
+    X86Context& ctx = *t_ctx;
+    const float a = float(alpha);
+    const float target = a * g(0x0083EB30);
+    ctx.xmm[0].u[0] = Bits(target);
+    title_global<uint32_t>(0x009730C0) = start;
+    title_global<uint32_t>(0x009730C4) = duration;
+    const uint32_t end = start + duration;
+    ctx.ecx = end;
+    title_global<float>(0x009730B8) = target;
+    if (!(Wrap(end) > Wrap(title_global<uint32_t>(kTime)))) title_global<float>(0x009730BC) = target;
+}
+
+// CG_R_DrawStretchPic (the material in eax, eight stack words): the renderer's stretch pic with the words, then the
+// material
+uint32_t CG_R_DrawStretchPic(uint32_t material, uint32_t args) {
+    return Call(title_global<uint32_t>(kDrawStretchPic),
+                {at<uint32_t>(args, 0), at<uint32_t>(args, 4), at<uint32_t>(args, 8), at<uint32_t>(args, 0xC),
+                 at<uint32_t>(args, 0x10), at<uint32_t>(args, 0x14), at<uint32_t>(args, 0x18), at<uint32_t>(args, 0x1C),
+                 material});
+}
+
+// CG_DrawPic (the material in eax; x, y, w, h): the rectangle scaled to the screen (0x9758b8 x, 0x9758bc y), texture
+// coordinates 0..1
+uint32_t CG_DrawPic(uint32_t material, float x, float y, float w, float h) {
+    const float sy = g(0x009758BC);
+    const float y_h = sy * h;
+    const float y_y = sy * y;
+    const float sx = g(0x009758B8);
+    const float x_w = sx * w;
+    const float x_x = sx * x;
+    SetXmm(0, y_y);
+    SetXmm(1, x_x);
+    SetXmm(2, x_w);
+    return Call(title_global<uint32_t>(kDrawStretchPic),
+                {Bits(x_x), Bits(y_y), Bits(x_w), Bits(y_h), 0, 0, 0x3F800000, 0x3F800000, material});
+}
+
+// CG_StretchPicRotate (the material in eax, nine stack words): the renderer's rotated pic with the words, then the
+// material
+uint32_t CG_StretchPicRotate(uint32_t material, uint32_t args) {
+    return Call(title_global<uint32_t>(kDrawRotatedPic),
+                {at<uint32_t>(args, 0), at<uint32_t>(args, 4), at<uint32_t>(args, 8), at<uint32_t>(args, 0xC),
+                 at<uint32_t>(args, 0x10), at<uint32_t>(args, 0x14), at<uint32_t>(args, 0x18), at<uint32_t>(args, 0x1C),
+                 at<uint32_t>(args, 0x20), material});
+}
+
+// CG_FadeColor (edx start time, ecx total ms): 0 when not started or over; else the white fade colour 0x98ad68 with
+// the alpha falling over the last 100 ms
+uint32_t CG_FadeColor(uint32_t start, uint32_t total) {
+    X86Context& ctx = *t_ctx;
+    if (start == 0) return 0;
+    const uint32_t t = title_global<uint32_t>(kTime) - start;
+    if (!(Wrap(t) < Wrap(total))) return 0;
+    const float one = g(0x0083EB20);
+    const uint32_t left = total - t;
+    ctx.ecx = left;
+    const float fraction = LastTenthFraction(Wrap(left), one, 1);
+    FillFadeColor(one, fraction);
+    SetXmm(0, fraction * g(0x0094B5D8));
+    return kFadeColor;
+}
+
+// CG_DrawWhiteStringFont5 / 4 (eax and three stack words: x, y, alpha): white text (colour 1, 1, 1, alpha in the
+// frame) at scale 1/3 (0x3eaaaaab), y moved by 0x83ebb8 - 0x83eba8, font 5 (size 8, style 0) or 4 (size 16, style 3)
+uint32_t CG_DrawWhiteString(uint32_t text, uint32_t x, float y, uint32_t alpha, uint32_t font, uint32_t size,
+                            uint32_t style) {
+    X86Context& ctx = *t_ctx;
+    StackDepth frame(0x10);
+    const uint32_t color = ctx.esp;
+    const float one = g(0x0083EB20);
+    at<float>(color, 0) = one;
+    at<float>(color, 4) = one;
+    at<float>(color, 8) = one;
+    at<uint32_t>(color, 0xC) = alpha;
+    const float moved = y + g(0x0083EBB8);
+    const float top = moved - g(0x0083EBA8);
+    SetXmm(0, top);
+    return Call(title_global<uint32_t>(kDrawText), {x, Bits(top), font, 0x3EAAAAAB, color, text, size, 0, style});
+}
+
+// CG_UpdateWhiteFlashColor (and its copy): while a flash (0x973a78 on, started at 0x973a7c) is in its first 100 ms,
+// the white fade colour 0x98ad68 with the alpha falling over them. eax as the game leaves it
+void CG_UpdateWhiteFlashColor() {
+    X86Context& ctx = *t_ctx;
+    ctx.eax = title_global<uint32_t>(0x00973A78);
+    if (ctx.eax == 0) return;
+    const uint32_t start = title_global<uint32_t>(0x00973A7C);
+    ctx.ecx = start;
+    if (start == 0) return;
+    ctx.eax = title_global<uint32_t>(kTime) - start;
+    if (!(Wrap(ctx.eax) < 100)) return;
+    const float one = g(0x0083EB20);
+    SetXmm(1, one);
+    ctx.ecx = 100 - ctx.eax;
+    const float fraction = LastTenthFraction(Wrap(ctx.ecx), one, 0);
+    const float alpha = fraction * g(0x0094B5D8);
+    ctx.xmm[0].u[0] = Bits(alpha);
+    FillFadeColor(one, fraction);
+}
+
+// CG_DrawShellShockBlur: while shell shock (0x973a4c start, 0x973a50 length) is on and the blur cvar (0x949354) set,
+// the renderer's blur (import 0x928550) and 0x973a64 = 1; else 0x973a64 = 0 (left alone when the cvar is off). eax as
+// the game leaves it
+void CG_DrawShellShockBlur() {
+    X86Context& ctx = *t_ctx;
+    ctx.edx = 0;
+    ctx.eax = title_global<uint32_t>(0x00949354);
+    if (ctx.eax == 0) return;
+    ctx.eax = title_global<uint32_t>(0x00973A4C);
+    if (ctx.eax != 0) {
+        const uint32_t length = title_global<uint32_t>(0x00973A50);
+        ctx.ecx = length;
+        if (Wrap(length) > 0) {
+            ctx.eax = ctx.eax - title_global<uint32_t>(kTime) + length;
+            if (Wrap(ctx.eax) > 0) {
+                ctx.eax = Call(title_global<uint32_t>(0x00928550), {});
+                title_global<uint32_t>(0x00973A64) = 1;
+                return;
+            }
+        }
+    }
+    title_global<uint32_t>(0x00973A64) = 0;
+}
+
+// CG_ShellShockLoad_f / CG_ShellShockSave_f: with one argument (0x934248 == 2), its text (0x92df94; at most 127
+// characters, in the frame) to CG_ShellShock_LoadParams (0x27c8f0, eax) or CG_ShellShock_SaveParams (0x27c990,
+// stack); else the usage line (0x839bb8 / 0x839b94) printed. eax as they leave it
+uint32_t CG_ShellShockFile_f(bool save) {
+    X86Context& ctx = *t_ctx;
+    StackDepth frame(0x80);
+    const uint32_t text = ctx.esp;
+    if (title_global<uint32_t>(0x00934248) != 2) return Call(kPrintf, {save ? 0x00839B94u : 0x00839BB8u});
+    {
+        // the copy's arguments stay pushed for the save
+        StackDepth args(0xC);
+        Call(0x001EED80, {text, title_global<uint32_t>(0x0092DF94), 0x7F});
+        if (save) {
+            at<uint8_t>(text, 0x7F) = 0;
+            return Call(0x0027C990, {text});
+        }
+    }
+    at<uint8_t>(text, 0x7F) = 0;
+    return CallEax(0x0027C8F0, text, {});
+}
+
+// CG_DrawObjectives: unless the scoreboard (0x94c7a4 with 0x94bf6c) shows or the game state (0x972574) is 4 or more,
+// while the objectives fade (0x973a78 on, 0x973a7c start) runs: CG_DrawObjectiveList (0x27e630; eax the colour, the
+// alpha 1 - the fade's alpha, or 1 with the colour 0x82eb9c when CG_FadeColor gives none). 1 when drawn, else 0
+uint32_t CG_DrawObjectives() {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_ecx(4);
+    const uint32_t slot = ctx.esp;
+    kernel::W32(slot, ctx.ecx);
+    const bool scores = title_global<uint32_t>(0x0094C7A4) != 0 && title_global<uint32_t>(0x0094BF6C) != 0;
+    if (scores || Wrap(title_global<uint32_t>(0x00972574)) >= 4 || title_global<uint32_t>(0x00973A78) == 0) return 0;
+    uint32_t color =
+        CallRegs(0x00275E50, {{&X86Context::edx, title_global<uint32_t>(0x00973A7C)}, {&X86Context::ecx, 100}}, {});
+    float alpha = g(0x0083EB20);
+    if (color == 0) {
+        color = 0x0082EB9C;
+    } else {
+        alpha = alpha - at<float>(color, 0xC);
+        at<float>(color, 0xC) = alpha;
+    }
+    ctx.xmm[0].u[0] = Bits(alpha), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    at<float>(slot, 0) = alpha;
+    CallEax(0x0027E630, color, {Bits(alpha)});
+    return 1;
+}
+
+// CG_DrawDamageBlend: while damage shows (0x971aa8 set, 0x972f7c ahead of the time), the red blend (colour 0x83eca0,
+// 0, 0, alpha) over -10, -10, 650 x 490 through 0x277bd0: alpha = min(0x83ece8, |ms left x 0x83ec1c x 0x972f80|) (x87,
+// a NaN kept) x 0x83eca0 x 0x83ed28. eax as the game leaves it
+uint32_t CG_DrawDamageBlend() {
+    X86Context& ctx = *t_ctx;
+    StackDepth frame(0x14);
+    const uint32_t L = ctx.esp;
+    if (title_global<uint32_t>(0x00971AA8) == 0) return 0;
+    const uint32_t until = title_global<uint32_t>(0x00972F7C);
+    const uint32_t now = title_global<uint32_t>(kTime);
+    ctx.ecx = now;
+    if (!(Wrap(until) > Wrap(now))) return until;
+    float blend = g(0x0083ECE8);
+    at<uint32_t>(L, 0) = until - now;
+    x87_push(ctx, double(int32_t(at<uint32_t>(L, 0))));
+    X87_ST(0) = X87(X87_ST(0) * double(g(0x0083EC1C)));
+    X87_ST(0) = X87(X87_ST(0) * double(g(0x00972F80)));
+    X87_ST(0) = std::fabs(X87_ST(0));
+    at<float>(L, 0) = float(X87_ST(0));
+    x87_pop(ctx);
+    x87_push(ctx, double(g(0x0083ECE8)));
+    x87_push(ctx, double(at<float>(L, 0)));
+    const double v = X87_ST(0), cap = X87_ST(1);
+    x87_pop(ctx);
+    x87_pop(ctx);
+    if (!(v > cap)) blend = at<float>(L, 0);
+    const float red = g(0x0083ECA0);
+    const float scaled = blend * red;
+    const float alpha = scaled * g(0x0083ED28);
+    ctx.xmm[0].u[0] = Bits(alpha), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    ctx.xmm[1].u[0] = Bits(red), ctx.xmm[1].u[1] = 0, ctx.xmm[1].u[2] = 0, ctx.xmm[1].u[3] = 0;
+    for (int i = 0; i < 4; i++) ctx.xmm[2].u[i] = 0;
+    at<float>(L, 4) = red;
+    at<uint32_t>(L, 8) = 0;
+    at<uint32_t>(L, 0xC) = 0;
+    at<float>(L, 0x10) = alpha;
+    return CallEax(0x00277BD0, L + 4, {0xC1200000, 0xC1200000, 0x44228000, 0x43F50000});
+}
+
+namespace {
+
+void SetXmmFull(uint32_t reg, float lane0) {
+    X86Context& ctx = *t_ctx;
+    ctx.xmm[reg].u[0] = Bits(lane0);
+    ctx.xmm[reg].u[1] = 0;
+    ctx.xmm[reg].u[2] = 0;
+    ctx.xmm[reg].u[3] = 0;
+}
+
+}  // namespace
+
+// CG_DrawProgressBar (x, y, w, h, fraction): the frame (colour 0x83eb24 x3, alpha 0x83066c) over the box, then the
+// bar (white, the same alpha) inset by 0x83eba8 at the top left and 0x83100c at the far sides, its width times the
+// fraction; both through 0x277bd0 (the colour in eax). eax as the second leaves it
+uint32_t CG_DrawProgressBar(uint32_t args) {
+    X86Context& ctx = *t_ctx;
+    StackDepth frame(0x20);
+    const uint32_t L = ctx.esp;
+    const float x = at<float>(args, 0), y = at<float>(args, 4), w = at<float>(args, 8), h = at<float>(args, 0xC);
+    const float fraction = at<float>(args, 0x10);
+    const float white = g(0x0083EB20);
+    const float alpha = g(0x0083066C);
+    at<float>(L, 0x10) = white;
+    at<float>(L, 0x14) = white;
+    at<float>(L, 0x18) = white;
+    const float frame_color = g(0x0083EB24);
+    at<float>(L, 0x1C) = alpha;
+    at<float>(L, 0) = frame_color;
+    at<float>(L, 4) = frame_color;
+    at<float>(L, 8) = frame_color;
+    at<float>(L, 0xC) = alpha;
+    SetXmmFull(0, frame_color);
+    SetXmmFull(1, alpha);
+    CallEax(0x00277BD0, L, {Bits(x), Bits(y), Bits(w), Bits(h)});
+    const float far_inset = g(0x0083100C);
+    const float bar_h = h - far_inset;
+    const float inner_w = w - far_inset;
+    const float bar_w = inner_w * fraction;
+    const float near_inset = g(0x0083EBA8);
+    const float bar_y = y + near_inset;
+    const float bar_x = x + near_inset;
+    SetXmmFull(0, near_inset);
+    SetXmmFull(1, bar_x);
+    return CallEax(0x00277BD0, L + 0x10, {Bits(bar_x), Bits(bar_y), Bits(bar_w), Bits(bar_h)});
+}
+
+// CG_DrawTextScaled (eax: style 3 when set; ecx: the colour, or white in the frame; edx: 0 to scale to the screen;
+// xmm1: the size; the stack: x, y, text, max chars, font... as the renderer's text draw takes them): y moved down by
+// size x 0x83ebc0, scale size x 0x83ebbc; unscaled (edx 0) x, y, the fourth word and the scale divided by the screen
+// scale (0x9758b8, 0x9758bc) in place. The adjusted words are written back over the caller's arguments, as the game
+// does
+uint32_t CG_DrawTextScaled(uint32_t style, uint32_t color, uint32_t keep_scale) {
+    X86Context& ctx = *t_ctx;
+    StackDepth frame(0x14);
+    const uint32_t L = ctx.esp;
+    const uint32_t A = L + 0x18;  // the stack arguments
+    const X86Xmm size = ctx.xmm[1];
+    const float one = g(0x0083EB20);
+    X86Xmm x2 = size, x1 = size, x3;
+    const float drop = std::bit_cast<float>(size.u[0]) * g(0x0083EBC0);
+    const float scale = std::bit_cast<float>(size.u[0]) * g(0x0083EBBC);
+    const float y = drop + at<float>(A, 4);
+    x2.u[0] = Bits(y);
+    x1.u[0] = Bits(scale);
+    x3 = x1;
+    at<float>(L, 4) = one;
+    at<float>(L, 8) = one;
+    at<float>(L, 0xC) = one;
+    at<float>(L, 0x10) = one;
+    at<float>(A, 4) = y;
+    at<float>(L, 0) = scale;
+    SetXmmFull(0, one);
+    if (keep_scale == 0) {
+        const float inv_x = one / g(0x009758B8);
+        const float inv_y = one / g(0x009758BC);
+        const float new_x = inv_x * at<float>(A, 0);
+        const float new_w = inv_x * at<float>(A, 0xC);
+        at<float>(A, 0) = new_x;
+        const float new_y = inv_y * y;
+        const float new_scale = inv_y * scale;
+        at<float>(A, 4) = new_y;
+        at<float>(A, 0xC) = new_w;
+        at<float>(L, 0) = new_scale;
+        SetXmmFull(0, new_scale);
+        SetXmmFull(1, new_w);
+        SetXmmFull(4, new_y);
+    } else {
+        ctx.xmm[1] = x1;
+    }
+    ctx.xmm[2] = x2;
+    ctx.xmm[3] = x3;
+    if (color == 0) color = L + 4;
+    return Call(title_global<uint32_t>(kDrawText),
+                {at<uint32_t>(A, 0), at<uint32_t>(A, 4), 5, at<uint32_t>(L, 0), color, at<uint32_t>(A, 8),
+                 at<uint32_t>(A, 0xC), at<uint32_t>(A, 0x10), style != 0 ? 3u : 0u});
+}
+
+// CG_ShellShock_f ([name] duration): with a name (3 words, 0x92df98) its parameters loaded first (CG_ShellShock_
+// LoadParams, 0x27c8f0; nothing more when that fails); with 2 or 3 words: the duration (atof of 0x92df94, x 0x83eb9c)
+// through 0x2770f0 (esi 0x975b44), the start time 0x973a70 and the length (the duration + 0x83eb24, _ftol) 0x973a74;
+// else the usage line 0x839bdc. eax as the game leaves it
+uint32_t CG_ShellShock_f() {
+    X86Context& ctx = *t_ctx;
+    StackDepth frame(0x104);
+    const uint32_t L = ctx.esp;
+    const uint32_t buffer = L + 4;
+    const uint32_t argc = title_global<uint32_t>(0x00934248);
+    if (argc != 2) {
+        if (argc != 3) return Call(kPrintf, {0x00839BDC});
+        Call(0x001EED80, {buffer, title_global<uint32_t>(0x0092DF98), 0xFF});
+        at<uint8_t>(buffer, 0xFF) = 0;
+        if (CallEax(0x0027C8F0, buffer, {}) == 0) return 0;
+    }
+    const uint32_t text = title_global<uint32_t>(0x00934248) > 1 ? title_global<uint32_t>(0x0092DF94) : 0x0082DFEB;
+    StackDepth push_esi(4);
+    kernel::W32(ctx.esp, ctx.esi);
+    {
+        StackDepth args(0xC);
+        Call(0x001EED80, {buffer, text, 0xFF});
+        at<uint8_t>(buffer, 0xFF) = 0;
+        Call(0x001EF056, {buffer});
+    }
+    X87_ST(0) = X87(X87_ST(0) * double(g(0x0083EB9C)));
+    at<float>(L, 0) = float(X87_ST(0));
+    x87_pop(ctx);
+    CallReg(&X86Context::esi, 0x00975B44, 0x002770F0, {});
+    x87_push(ctx, double(at<float>(L, 0)));
+    const uint32_t now = title_global<uint32_t>(kTime);
+    X87_ST(0) = X87(X87_ST(0) + double(g(0x0083EB24)));
+    title_global<uint32_t>(0x00973A70) = now;
+    const uint32_t length = CallReg(&X86Context::esi, 0x00975B44, 0x001F0BF4, {});
+    title_global<uint32_t>(0x00973A74) = length;
+    return length;
+}
+
+// CG_DrawFlashFade: the screen fade (0x9730bc toward 0x9730b8 at (now - last frame 0x98ad54) / duration 0x9730c4 per
+// frame, frames over 500 ms apart skipped; jumped to the target once the fade 0x9730c0 + 0x9730c4 is over), then, when
+// above 0x83ed20, a black full-screen quad of that alpha (0x975c3c, 0x83ec0c x 0x83ec08 virtual units). eax as the game
+// leaves it
+uint32_t CG_DrawFlashFade() {
+    X86Context& ctx = *t_ctx;
+    StackDepth frame(0x10);
+    const uint32_t L = ctx.esp;
+    uint32_t last = title_global<uint32_t>(0x0098AD54);
+    const uint32_t now = title_global<uint32_t>(kTime);
+    if (Wrap(last) > Wrap(now)) {
+        last = 0;
+        title_global<uint32_t>(0x0098AD54) = 0;
+    }
+    const uint32_t duration = title_global<uint32_t>(0x009730C4);
+    uint32_t eax = title_global<uint32_t>(0x009730C0) + duration;
+    X86Xmm& x0 = ctx.xmm[0];
+    X86Xmm& x2 = ctx.xmm[2];
+    if (Wrap(eax) < Wrap(now)) {
+        SetXmmFull(0, g(0x009730B8));
+        title_global<uint32_t>(0x009730BC) = x0.u[0];
+    } else {
+        const float current = g(0x009730BC);
+        const float target = g(0x009730B8);
+        SetXmmFull(0, current);
+        SetXmmFull(1, target);
+        // lahf after the ucomiss: ah = the flags (zf, pf, cf, bit 1 set); only kept when the two are equal
+        if (current == target) eax = (eax & 0xFFFF00FFu) | (0x42u << 8);
+        if (!(current == target)) {
+            eax = now - last;
+            title_global<uint32_t>(0x0098AD54) = now;
+            if (Wrap(eax) < 500 && Wrap(eax) > 0) {
+                const float d = float(Wrap(duration));
+                ctx.xmm[3].u[0] = Bits(d);
+                const float n = float(Wrap(eax));
+                const float step = n / d;
+                x2.u[0] = Bits(step);
+                float value;
+                bool clamp;
+                if (current > target) {
+                    value = current - step;
+                    x0.u[0] = Bits(value);
+                    clamp = target > value;
+                } else {
+                    value = step + current;
+                    x2.u[0] = Bits(value);
+                    x0 = x2;
+                    clamp = value > target;
+                }
+                title_global<float>(0x009730BC) = value;
+                if (clamp) {
+                    SetXmmFull(0, target);
+                    title_global<float>(0x009730BC) = target;
+                }
+            }
+        }
+    }
+    const double cap = double(g(0x0083ED20));
+    const double alpha = double(g(0x009730BC));
+    x87_push(ctx, cap);
+    x87_push(ctx, alpha);
+    x87_pop(ctx);
+    x87_pop(ctx);
+    if (!(alpha > cap)) return eax;
+    for (int i = 0; i < 4; i++) ctx.xmm[1].u[i] = 0;
+    at<uint32_t>(L, 0) = 0;
+    at<uint32_t>(L, 4) = 0;
+    at<uint32_t>(L, 8) = 0;
+    at<uint32_t>(L, 0xC) = x0.u[0];
+    // each call gets the eax the one before left (the renderer's colour call can hand it back)
+    ctx.eax = eax;
+    ctx.eax = Call(title_global<uint32_t>(0x0092852C), {L});
+    const uint32_t material = title_global<uint32_t>(0x00975C3C);
+    const float sy = g(0x009758BC);
+    const float h = sy * g(0x0083EC08);
+    const float sx = g(0x009758B8);
+    const float w = sx * g(0x0083EC0C);
+    const float zero = 0.0f;
+    const float y = sy * zero;
+    const float x = sx * zero;
+    SetXmmFull(0, y);
+    SetXmmFull(1, x);
+    SetXmmFull(2, zero);
+    ctx.eax = Call(title_global<uint32_t>(kDrawStretchPic),
+                   {Bits(x), Bits(y), Bits(w), Bits(h), 0, 0, 0, 0x3F800000, material});
+    StackDepth args(0x24);
+    return Call(title_global<uint32_t>(0x0092852C), {0});
+}
+
+// CG_DrawRotatedQuadPic (esi: four corners, x y pairs; xmm0: the angle in degrees; x, y, the material and a word on
+// the stack): the corners turned by the angle (x 0x83ed00 x 0x83ecfc, sine and cosine from 0x110f0), scaled to the
+// screen (0x9758b8, 0x9758bc) and moved to x, y, then drawn by the renderer's quad (0x92853c)
+uint32_t CG_DrawRotatedQuadPic(uint32_t corners, uint32_t args) {
+    X86Context& ctx = *t_ctx;
+    StackDepth frame(0x28);
+    const uint32_t L = ctx.esp;
+    const float a0 = std::bit_cast<float>(ctx.xmm[0].u[0]) * g(0x0083ED00);
+    const float angle = a0 * g(0x0083ECFC);
+    ctx.xmm[0].u[0] = Bits(angle);
+    // the angle goes in the slot of a pushed ecx, which stays to the end
+    CallRegs(0x000110F0, {{&X86Context::ecx, L}, {&X86Context::eax, L + 4}}, {Bits(angle)});
+    const float sx = g(0x009758B8), sy = g(0x009758BC);
+    const float c = at<float>(L, 4), s = at<float>(L, 0);
+    auto P = [corners](uint32_t i) { return at<float>(corners, i * 4); };
+    const float sxc = sx * c;
+    const float syc = sy * c;
+    const float sxs = sx * s;
+    const float ox = sx * at<float>(args, 0);
+    const float sys = sy * s;
+    const float oy = sy * at<float>(args, 4);
+    float out[8];
+    for (uint32_t k = 0; k < 4; k++) {
+        const float px = P(k * 2), py = P(k * 2 + 1);
+        const float t0 = px * sxs;
+        const float t1 = t0 + ox;
+        const float t2 = sxc * py;
+        out[k * 2] = t1 - t2;
+        const float u0 = px * syc;
+        const float u1 = py * sys;
+        const float u2 = u0 + u1;
+        out[k * 2 + 1] = u2 + oy;
+    }
+    for (uint32_t k = 0; k < 8; k++) at<float>(L, 8 + k * 4) = out[k];
+    SetXmmFull(0, out[7]);
+    SetXmmFull(1, P(6) * syc);
+    SetXmmFull(2, syc);
+    SetXmmFull(3, sys);
+    SetXmmFull(4, ox);
+    SetXmmFull(5, oy);
+    SetXmmFull(6, out[6]);
+    SetXmmFull(7, P(4) * syc);
+    StackDepth angle_slot(4);
+    return Call(title_global<uint32_t>(0x0092853C), {L + 8, at<uint32_t>(args, 8), at<uint32_t>(args, 0xC)});
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002766A0) {
@@ -870,5 +1392,113 @@ DECOMP_FUNC(00287AB0) {
 // the snapshot in eax; the result in eax only when it jumps to another function in place of returning
 DECOMP_FUNC(0027E2F0) {
     if (const auto r = decomp::CG_SetInitialSnapshot(ctx.eax)) ctx.eax = *r;
+    decomp::ReturnCdecl(ctx);
+}
+
+// ecx start, eax duration, the alpha on the stack; cdecl
+DECOMP_FUNC(002765B0) {
+    decomp::CG_SetFade(ctx.ecx, ctx.eax, int32_t(decomp::Arg(ctx, 0)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the material in eax, eight stack words; cdecl
+DECOMP_FUNC(00234B50) {
+    ctx.eax = decomp::CG_R_DrawStretchPic(ctx.eax, ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the material in eax; x, y, w, h; cdecl
+DECOMP_FUNC(002779E0) {
+    ctx.eax = decomp::CG_DrawPic(ctx.eax, decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2),
+                                 decomp::ArgF(ctx, 3));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the material in eax, nine stack words; cdecl
+DECOMP_FUNC(002757D0) {
+    ctx.eax = decomp::CG_StretchPicRotate(ctx.eax, ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// edx start time, ecx total; the colour or 0 in eax
+DECOMP_FUNC(00275E50) {
+    ctx.eax = decomp::CG_FadeColor(ctx.edx, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the text in eax; x, y, alpha; cdecl
+DECOMP_FUNC(00275F40) {
+    ctx.eax = decomp::CG_DrawWhiteString(ctx.eax, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1), decomp::Arg(ctx, 2), 5,
+                                         0x41000000, 0);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00275FF0) {
+    ctx.eax = decomp::CG_DrawWhiteString(ctx.eax, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1), decomp::Arg(ctx, 2), 4,
+                                         0x41800000, 3);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002764C0) {
+    decomp::CG_UpdateWhiteFlashColor();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the same code again
+DECOMP_FUNC(00276530) {
+    decomp::CG_UpdateWhiteFlashColor();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00277C50) {
+    decomp::CG_DrawShellShockBlur();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0027D730) {
+    ctx.eax = decomp::CG_ShellShockFile_f(false);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0027D6D0) {
+    ctx.eax = decomp::CG_ShellShockFile_f(true);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00281F30) {
+    ctx.eax = decomp::CG_DrawObjectives();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002780A0) {
+    ctx.eax = decomp::CG_DrawDamageBlend();
+    decomp::ReturnCdecl(ctx);
+}
+
+// x, y, w, h, fraction; cdecl
+DECOMP_FUNC(0027ABE0) {
+    ctx.eax = decomp::CG_DrawProgressBar(ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// eax style, ecx colour, edx keep scale, xmm1 size, five stack words; cdecl
+DECOMP_FUNC(00276060) {
+    ctx.eax = decomp::CG_DrawTextScaled(ctx.eax, ctx.ecx, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0027D780) {
+    ctx.eax = decomp::CG_ShellShock_f();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00278150) {
+    ctx.eax = decomp::CG_DrawFlashFade();
+    decomp::ReturnCdecl(ctx);
+}
+
+// esi the corners, xmm0 the angle; x, y, material, word; cdecl
+DECOMP_FUNC(0027CDC0) {
+    ctx.eax = decomp::CG_DrawRotatedQuadPic(ctx.esi, ctx.esp + 4);
     decomp::ReturnCdecl(ctx);
 }

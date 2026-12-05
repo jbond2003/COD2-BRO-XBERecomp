@@ -7547,6 +7547,299 @@ uint32_t FXCmd_Type9(uint32_t cmd) {
     return CallRegs(0x00298E90, {{&R::esi, fx}}, {});
 }
 
+// a particle action (apsParseActions) by four-character id (*id, when id is set and the id nonzero) or, failing that,
+// by class name: a 0x1c-byte object from the effect allocator (0x8bb760, its +4 with 0x1c and 4) made into the action
+// (the constructor the game jumps to: FxAction_Init with four fixed words, then the vtable) and returned. 0 for an
+// unknown id or name, or when the allocation fails
+namespace {
+
+struct FxActionKind {
+    uint32_t id;    // the four-character id the effect files use
+    uint32_t name;  // the class name the game compares (length with its terminator)
+    uint32_t length;
+    // the constructor the game jumps to: FxAction_Init (0x9c520) with these four words, then the action's vtable
+    uint32_t floats, words, c, bits, vtable;
+};
+
+// in the order the game compares the names
+constexpr FxActionKind kFxActions[] = {
+    {0x53726341, 0x007C5AB0, 13, 0x3, 0x10, 0, 0x200, 0x007C8DF0},
+    {0x42727374, 0x007C5AA4, 12, 0x3, 0x10, 0, 0x200, 0x007C8E08},
+    {0x4C696665, 0x007C5A94, 15, 0x2, 0x0, 1, 0x600, 0x007C8E38},
+    {0x416C4664, 0x007C5A84, 16, 0x4, 0x0, 1, 0x610, 0x007C8E4C},
+    {0x4146494F, 0x007C5A6C, 21, 0x5, 0x0, 1, 0x610, 0x007C8E60},
+    {0x5246494F, 0x007C5A50, 27, 0x4, 0x0, 1, 0x1610, 0x007C8E74},
+    {0x4C6E5363, 0x007C5A3C, 18, 0x3, 0x0, 1, 0x2, 0x007C8E88},
+    {0x45785363, 0x007C5A24, 23, 0x3, 0x0, 1, 0x2, 0x007C8E9C},
+    {0x4C536357, 0x007C5A0C, 23, 0x3, 0x0, 1, 0x4, 0x007C8EB0},
+    {0x45536357, 0x007C59F0, 28, 0x3, 0x0, 1, 0x4, 0x007C8EC4},
+    {0x4C536348, 0x007C59D8, 24, 0x3, 0x0, 1, 0x80, 0x007C8ED8},
+    {0x45536348, 0x007C59B8, 29, 0x3, 0x0, 1, 0x80, 0x007C8EEC},
+    {0x50734D76, 0x007C59A4, 19, 0x2, 0x0, 1, 0x801, 0x007C8F28},
+    {0x4F4D6F76, 0x007C5990, 17, 0x2, 0x0, 1, 0x4821, 0x007C8F14},
+    {0x4D6F7665, 0x007C5984, 11, 0x2, 0x0, 1, 0x2840, 0x007C8F00},
+    {0x4D467856, 0x007C5968, 26, 0x6, 0x0, 1, 0x1, 0x007C8F3C},
+    {0x466F7263, 0x007C595C, 12, 0x6, 0x0, 1, 0x800, 0x007C8F50},
+    {0x436C5368, 0x007C5948, 17, 0xA, 0x0, 1, 0x608, 0x007C8F64},
+    {0x566C4472, 0x007C5934, 19, 0x3, 0x0, 1, 0x800, 0x007C8F78},
+    {0x41564472, 0x007C5918, 26, 0x3, 0x0, 1, 0x2000, 0x007C8F8C},
+    {0x56415644, 0x007C58F8, 32, 0x3, 0x0, 1, 0x4000, 0x007C8FA0},
+    {0x57505266, 0x007C58DC, 27, 0x9, 0x0, 1, 0x801, 0x007C8FB4},
+    {0x55564672, 0x007C58C8, 19, 0x5, 0x0, 1, 0x100, 0x007C8FC8},
+    {0x416E6754, 0x007C58AC, 25, 0x2, 0x0, 1, 0x840, 0x007C8FDC},
+    {0x41544558, 0x007C5890, 25, 0x2, 0x0, 1, 0x40, 0x007C8FF0},
+    {0x41544559, 0x007C5874, 25, 0x2, 0x0, 1, 0x40, 0x007C9004},
+    {0x4154455A, 0x007C5858, 25, 0x2, 0x0, 1, 0x40, 0x007C9018},
+    {0x50417472, 0x007C5840, 21, 0x6, 0x0, 1, 0x801, 0x007C902C},
+    {0x4C417472, 0x007C582C, 20, 0x9, 0x0, 1, 0x801, 0x007C9040},
+    {0x444C4174, 0x007C5810, 25, 0x9, 0x0, 1, 0x801, 0x007C9054},
+    {0x4B546175, 0x007C5800, 15, 0xB, 0x0, 1, 0xF8800, 0x007C9068},
+    {0x53704163, 0x007C57F4, 12, 0x5, 0x0, 1, 0x500001, 0x007C907C},
+    {0x53704465, 0x007C57E0, 19, 0x3, 0x0, 1, 0x200001, 0x007C9090},
+    {0x5472616A, 0x007C57CC, 17, 0x4, 0x0, 1, 0x3800041, 0x007C90A4},
+    {0x5253706E, 0x007C57B8, 18, 0x3, 0x11, 0, 0x200, 0x007C8E20},
+};
+
+// repe cmpsb over `length` bytes: equal when every byte is
+bool FxNameIs(uint32_t name, uint32_t text, uint32_t length) {
+    for (uint32_t i = 0; i < length; i++) {
+        if (at<uint8_t>(name, i) != at<uint8_t>(text, i)) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+uint32_t apsParseActions(uint32_t name, uint32_t id_ptr) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t E = ctx.esp;
+    kernel::W32(E - 4, ctx.esi);
+    kernel::W32(E - 8, ctx.edi);
+    const uint32_t id = id_ptr != 0 ? at<uint32_t>(id_ptr, 0) : 0;
+    const FxActionKind* found = nullptr;
+    for (const FxActionKind& kind : kFxActions) {
+        if (id != 0 ? kind.id == id : FxNameIs(name, kind.name, kind.length)) {
+            found = &kind;
+            break;
+        }
+    }
+    if (found == nullptr) return 0;
+    uint32_t object = 0;
+    {
+        StackDepth pushes(8);
+        const uint32_t allocator = title_global<uint32_t>(0x008BB760);
+        object = CallReg(&X86Context::ecx, allocator, at<uint32_t>(at<uint32_t>(allocator, 0), 4), {0x1C, 4});
+    }
+    if (object == 0) return 0;
+    // the constructor (reached by a jump, so at the caller's depth): esi pushed, FxAction_Init, the vtable
+    kernel::W32(E - 4, ctx.esi);
+    {
+        StackDepth push_esi(4);
+        CallRegs(0x0009C520, {{&X86Context::ecx, object}, {&X86Context::esi, object}},
+                 {found->floats, found->words, found->c, found->bits});
+    }
+    at<uint32_t>(object, 0) = found->vtable;
+    return object;
+}
+
+// an effect file (FX_LoadEffectFile; the stream in eax, the name and zone on the stack): the effect object (0xd0 bytes,
+// 16-aligned, 0x96c20) with its matrix, three floats (+0x40..+0x48) and scale (+0x4c), from version 1.02 on (0x83f000)
+// the particle limit (+0x68 its absolute value), then each stage (count, two floats, flag, renderer by id with its
+// parameter list, actions by id with their values and domains), then each emitter (name, three words), and 0x96630.
+// Returns the effect, or 0 (nothing freed) when an action value has an unknown type.
+// Every local lives in the game's frame at the original's offsets (aligned ebp frame, 0x174 bytes, then ebx, esi and
+// edi pushed): the parameter buffers keep what earlier parameters left in them, and the word handed to 0x290150 has
+// three bytes of whatever its slot held.
+uint32_t FX_LoadEffectFile(uint32_t stream, uint32_t name, uint32_t zone) {
+    X86Context& ctx = *t_ctx;
+    using R = X86Context;
+    const uint32_t E = ctx.esp;
+    const uint32_t saved_ebp = ctx.ebp, saved_ebx = ctx.ebx, saved_esi = ctx.esi, saved_edi = ctx.edi;
+    const uint32_t F = E - 4;
+    kernel::W32(F, saved_ebp);
+    ctx.ebp = F;
+    const uint32_t B = (F & ~15u) - 0x174 - 12;
+    kernel::W32(B + 8, saved_ebx);
+    kernel::W32(B + 4, saved_esi);
+    kernel::W32(B, saved_edi);
+    ctx.esp = B;
+    ctx.edi = stream;
+    ctx.ebx = 0;
+    auto V = [B](uint32_t off) -> uint32_t& { return at<uint32_t>(B, off); };
+    auto H = [B](uint32_t off) -> uint16_t& { return at<uint16_t>(B, off); };
+    auto ReadInt = [&]() { return CallReg(&R::ecx, stream, 0x000557C0, {}); };
+    auto ReadUInt = [&]() { return CallReg(&R::ecx, stream, 0x00055800, {}); };
+    auto ReadFloat = [&]() {
+        CallReg(&R::ecx, stream, 0x00055840, {});
+        const uint32_t bits = Bits(float(X87_ST(0)));
+        x87_pop(ctx);
+        return bits;
+    };
+    auto SkipFloat = [&]() {
+        CallReg(&R::ecx, stream, 0x00055840, {});
+        x87_pop(ctx);
+    };
+    auto Finish = [&](uint32_t eax) {
+        ctx.ebx = saved_ebx, ctx.esi = saved_esi, ctx.edi = saved_edi;
+        ctx.esp = E;
+        ctx.ebp = saved_ebp;
+        return eax;
+    };
+    // an emitter's or a value's name: at most 0x7f characters into +0xb0, the length (word at len_off) kept as a byte
+    // at +0x12f, then terminated
+    auto ReadName = [&](uint32_t len_off) {
+        at<uint8_t>(B, 0x12F) = 0;
+        at<uint8_t>(B, 0xB0) = 0;
+        CallReg(&R::ecx, stream, 0x00055880, {B + 0xB0, B + len_off, 0x7F});
+        const uint8_t length = at<uint8_t>(B, len_off);
+        at<uint8_t>(B, 0x12F) = length;
+        at<uint8_t>(B, 0xB0 + length) = 0;
+    };
+    // a parameter list (+off: data, short capacity, short count) given back to the effect allocator, 0x909948 cleared
+    // around the call (kept at +save)
+    auto FreeList = [&](uint32_t off, uint32_t save) {
+        const uint32_t data = V(off);
+        if (data == 0) return;
+        V(save) = title_global<uint32_t>(0x00909948);
+        const uint32_t allocator = title_global<uint32_t>(0x008BB760);
+        title_global<uint32_t>(0x00909948) = 0;
+        CallReg(&R::ecx, allocator, at<uint32_t>(at<uint32_t>(allocator, 0), 8), {data});
+        title_global<uint32_t>(0x00909948) = V(save);
+        V(off) = 0;
+        H(off + 4) = 0;
+        H(off + 6) = 0;
+    };
+
+    const uint32_t memory = Call(0x00042C60, {0x10, 0xD0});
+    V(0x28) = memory != 0 ? CallReg(&R::ecx, memory, 0x00096C20, {name}) : 0;
+    ReadInt();
+    V(0x2C) = ReadFloat();
+    ctx.esi = B + 0x140;
+    for (V(0x18) = 4; V(0x18) != 0; V(0x18)--) {
+        for (V(0x1C) = 4; V(0x1C) != 0; V(0x1C)--) {
+            V(ctx.esi - B) = ReadFloat();
+            ctx.esi += 4;
+        }
+    }
+    const uint32_t effect = V(0x28);
+    ctx.esi = effect;
+    CallReg(&R::ecx, effect, 0x00096400, {B + 0x140});
+    V(0x20) = ReadFloat();
+    V(0x30) = ReadFloat();
+    V(0x24) = ReadFloat();
+    at<uint32_t>(effect, 0x4C) = ReadFloat();
+    const float version = std::bit_cast<float>(V(0x2C));
+    ctx.xmm[0].u[0] = V(0x2C), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    at<uint32_t>(effect, 0x40) = V(0x20);
+    at<uint32_t>(effect, 0x44) = V(0x30);
+    at<uint32_t>(effect, 0x48) = V(0x24);
+    V(0x58) = 0x40;
+    if (version >= g(0x0083F000)) {
+        const uint32_t limit = ReadInt();
+        V(0x58) = limit;
+        at<uint32_t>(effect, 0x68) = int32_t(limit) < 0 ? 0u - limit : limit;
+    }
+    V(0x20) = ReadInt();
+    CallReg(&R::ecx, effect, 0x000968D0, {V(0x20)});
+    V(0x30) = 0;
+    for (; int32_t(V(0x30)) < int32_t(V(0x20)); V(0x30)++) {
+        V(0x50) = ReadInt();
+        V(0x48) = ReadFloat();
+        V(0x54) = ReadFloat();
+        V(0x4C) = ReadInt();
+        V(0x78) = ReadUInt();
+        SkipFloat();
+        V(0x34) = 0;
+        H(0x38) = 0;
+        H(0x3A) = 0;
+        const uint32_t parameters = ReadInt();
+        ctx.esi = parameters;
+        CallReg(&R::ecx, B + 0x34, 0x00029760, {parameters});
+        if (int32_t(parameters) > 0) {
+            ctx.esi = B + 0x130;
+            for (V(0x1C) = parameters; V(0x1C) != 0; V(0x1C)--) {
+                const uint32_t parameter = Call(0x00238570, {});
+                CallReg(&R::ecx, B + 0x34, 0x00029820, {parameter});
+            }
+        }
+        const uint32_t renderer = Call(0x00098EC0, {0, B + 0x78, B + 0x34});
+        ctx.esi = renderer;
+        at<uint32_t>(renderer, 8) = V(0x58);
+        V(0x74) = renderer;
+        FreeList(0x34, 0x24);
+        const uint32_t list_memory = Call(0x00042C10, {0x0C});
+        V(0x1C) = list_memory != 0 ? CallReg(&R::ecx, list_memory, 0x0009CA70, {}) : 0;
+        V(0x64) = ReadInt();
+        V(0x24) = 0;
+        if (V(0x64) != 0) {
+            do {
+                V(0x60) = ReadUInt();
+                SkipFloat();
+                const uint32_t action = Call(0x00097CD0, {0, B + 0x60});
+                ctx.esi = action;
+                V(0x70) = action;
+                V(0x44) = ReadInt();
+                for (V(0x18) = 0; int32_t(V(0x18)) < int32_t(V(0x44)); V(0x18)++) {
+                    const uint32_t type = ReadInt();
+                    if (type == 0) {
+                        V(0x2C) = ReadFloat();
+                        CallReg(&R::ecx, action, 0x0009C330, {V(0x18), V(0x2C)});
+                    } else if (type == 1) {
+                        ReadName(0x6C);
+                        CallReg(&R::ecx, B + 0x90, 0x00011060, {B + 0xB0});
+                        at<uint8_t>(B, 0x7C) = 0;
+                        const uint32_t found = CallReg(&R::ebx, B + 0x90, 0x00290150,
+                                                       {title_global<uint32_t>(0x0095F630), zone, 0, V(0x7C)});
+                        CallReg(&R::ecx, action, 0x0009C330, {V(0x18), found});
+                    } else {
+                        return Finish(0);
+                    }
+                }
+                V(0x68) = ReadInt();
+                for (V(0x18) = 0; int32_t(V(0x18)) < int32_t(V(0x68)); V(0x18)++) {
+                    V(0x5C) = ReadUInt();
+                    SkipFloat();
+                    V(0x3C) = 0;
+                    H(0x40) = 0;
+                    H(0x42) = 0;
+                    const uint32_t n = ReadInt();
+                    if (int32_t(n) > 0) {
+                        ctx.esi = B + 0x80;
+                        for (V(0x2C) = n; V(0x2C) != 0; V(0x2C)--) {
+                            Call(0x00238570, {});
+                            CallReg(&R::ecx, B + 0x3C, 0x00029820, {B + 0x80});
+                        }
+                        ctx.esi = action;
+                    }
+                    const uint32_t domain = Call(0x00098820, {0, B + 0x5C, B + 0x3C});
+                    CallReg(&R::ecx, action, 0x0009C350, {V(0x18), domain});
+                    FreeList(0x3C, 0x44);
+                }
+                CallReg(&R::ecx, V(0x1C), 0x0009CB00, {action});
+                V(0x24)++;
+            } while (V(0x24) < V(0x64));
+            ctx.esi = V(0x74);
+        }
+        CallReg(&R::ecx, effect, 0x00096AF0,
+                {V(0x30), V(0x50), V(0x48), V(0x54), ctx.esi, V(0x1C), V(0x4C) != 0 ? 1u : 0u});
+    }
+    ctx.esi = effect;
+    V(0x20) = ReadInt();
+    CallReg(&R::ecx, effect, 0x00096BB0, {V(0x20)});
+    for (uint32_t i = 0; int32_t(i) < int32_t(V(0x20)); i++) {
+        ctx.esi = i;
+        ReadName(0x50);
+        V(0x4C) = ReadInt();
+        V(0x54) = ReadInt();
+        V(0x48) = ReadInt();
+        CallReg(&R::ecx, B + 0x90, 0x00011060, {B + 0xB0});
+        CallReg(&R::ecx, effect, 0x00096500, {i, B + 0x90, V(0x4C), V(0x54), V(0x48)});
+    }
+    ctx.esi = effect;
+    CallReg(&R::ecx, effect, 0x00096630, {});
+    return Finish(effect);
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -9445,5 +9738,17 @@ DECOMP_FUNC(002EC280) {
 // the command in eax, the name (a script string) in the argument slot; cdecl
 DECOMP_FUNC(002A5BB0) {
     ctx.eax = decomp::FXCmd_Type9(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the name, then the id pointer
+DECOMP_FUNC(00097CD0) {
+    ctx.eax = decomp::apsParseActions(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the stream in eax, the name and the zone on the stack; cdecl
+DECOMP_FUNC(0023E6C0) {
+    ctx.eax = decomp::FX_LoadEffectFile(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
