@@ -2140,6 +2140,61 @@ void SV_CapsuleTrace(uint32_t arg0, uint32_t arg1, uint32_t results, uint32_t st
     for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(results, i) = at<uint32_t>(trace, i);
 }
 
+// CM_TransformedSightTrace: CM_TransformedBoxTrace's sight version: the box centered (offset (mins + maxs) / 2, local
+// mins and maxs), start and end made local to the origin; a model other than the temporary box (+0x48 not 0x1ff) with
+// any angle not 0 turns them by its axes (AngleVectors, rows forward, -right, up; 0x002c7220) and the capsule's
+// offset (half z - radius) with them, else the offset is straight up. The capsule block (offset, flag, radius
+// min(x, z), half z) and all the vectors in the game's frame for CM_SightTrace (0x002e4c00), whose answer is returned
+uint32_t CM_TransformedSightTrace(uint32_t origin, uint32_t end, uint32_t start, uint32_t mins, uint32_t maxs,
+                                  uint32_t model, uint32_t mask, uint32_t angles, uint32_t capsule) {
+    KeepEsp keep;
+    const uint32_t sp = ((t_ctx->esp - 4) & ~15u) - 0xF0;
+    const uint32_t lstart = sp + 0x20, lend = sp + 0x30, lmins = sp + 0xD0, lmaxs = sp + 0xE0, block = sp + 0xA0;
+    for (uint32_t k = 0; k < 4; k++) {
+        const float sum = at<float>(mins, k * 4) + at<float>(maxs, k * 4);
+        const float offs = sum * g(0x0083EB24);
+        at<float>(lmins, k * 4) = at<float>(mins, k * 4) - offs;
+        at<float>(lmaxs, k * 4) = at<float>(maxs, k * 4) - offs;
+        const float s1 = at<float>(start, k * 4) + offs;
+        const float e1 = at<float>(end, k * 4) + offs;
+        at<float>(lstart, k * 4) = s1 - at<float>(origin, k * 4);
+        at<float>(lend, k * 4) = e1 - at<float>(origin, k * 4);
+    }
+    bool turned = false;
+    if (model && at<uint32_t>(model, 0x48) != 0x1FF)
+        for (uint32_t k = 0; k < 3; k++)
+            if (!(at<float>(angles, k * 4) == 0.0f)) turned = true;
+    at<uint32_t>(block, 0x20) = capsule;
+    const float mx = at<float>(lmaxs, 0), mz = at<float>(lmaxs, 8);
+    const float r = mx > mz ? mz : mx;
+    at<float>(block, 0x28) = mz;
+    const float z = mz - r;
+    at<float>(block, 0x24) = r;
+    at<float>(sp, 0x48) = z;
+    t_ctx->esp = sp;
+    if (turned) {
+        const uint32_t fwd = sp + 0x4C, right = sp + 0x58, up = sp + 0x64, axis = sp + 0x70;
+        CallRegs(0x002A2AF0, {{&X86Context::edi, right}, {&X86Context::esi, up}}, {angles, fwd});
+        for (uint32_t k = 0; k < 3; k++) {
+            at<float>(axis, k * 4) = at<float>(fwd, k * 4);
+            at<float>(axis, 0x10 + k * 4) = 0.0f - at<float>(right, k * 4);
+            at<float>(axis, 0x20 + k * 4) = at<float>(up, k * 4);
+        }
+        CallRegs(0x002C7220, {{&X86Context::eax, lstart}, {&X86Context::ecx, axis}}, {});
+        CallRegs(0x002C7220, {{&X86Context::eax, lend}, {&X86Context::ecx, axis}}, {});
+        const float a = at<float>(axis, 0x18) * z;
+        at<float>(block, 0) = at<float>(axis, 8) * z;
+        at<float>(block, 4) = 0.0f - a;
+        at<float>(block, 8) = at<float>(axis, 0x28) * z;
+    } else {
+        at<float>(block, 0) = 0.0f;
+        at<float>(block, 4) = 0.0f;
+        at<float>(block, 8) = z;
+    }
+    return CallRegs(0x002E4C00, {{&X86Context::eax, lend}, {&X86Context::ecx, lstart}},
+                    {lmins, lmaxs, model, mask, capsule, block});
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -2504,6 +2559,15 @@ DECOMP_FUNC(002E95B0) {
     decomp::SV_CapsuleTrace(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3),
                             decomp::Arg(ctx, 4), decomp::Arg(ctx, 5), decomp::Arg(ctx, 6), decomp::Arg(ctx, 7),
                             decomp::Arg(ctx, 8));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the origin in eax, the end in ecx; an unused word, start, mins, maxs, model, brush mask, angles and capsule flag on
+// the stack; CM_SightTrace's answer in eax
+DECOMP_FUNC(002E6DC0) {
+    ctx.eax = decomp::CM_TransformedSightTrace(ctx.eax, ctx.ecx, decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                               decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5),
+                                               decomp::Arg(ctx, 6), decomp::Arg(ctx, 7));
     decomp::ReturnCdecl(ctx);
 }
 
