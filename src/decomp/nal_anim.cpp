@@ -1270,6 +1270,337 @@ uint32_t NAL_ClipSetPlayer_Update(uint32_t self, uint32_t dt_slot) {
     return eax;
 }
 
+// NAL_AnimTrack_Construct: the track (ecx) of the clip (first argument) for the skeleton type (second; 0: the
+// clip's +0x30): its length (+0x38) and inverse (0 for a zero length), the clip's user count (+0x3c) up, the state
+// (+0x14, NAL_AnimState_Init) and the speed [0x007c3260]; then its channel map (+0x2c) shared through the table
+// 0x00906810 (0x43 chains by the two types; {users, next, clip type, type, map, then the map}) or made: for the
+// clip's own type each channel's entries numbered by their offsets (the channel class's size, +4 virtual), for
+// another type -1 for every entry, then each entry of a type channel whose class id (+0 virtual) matches a clip
+// channel's and whose bone and entry names (0x20 bytes) match, the clip channel's data offset for it. The argument
+// slots end as the type and the last counter. The track
+uint32_t NAL_AnimTrack_Construct(uint32_t self, uint32_t args) {
+    const uint32_t clip_slot = args, skel_slot = args + 4;
+    X86Context& c = *t_ctx;
+    const uint32_t clip = at<uint32_t>(clip_slot, 0);
+    at<uint32_t>(self, 0x00) = 0x007C3250;
+    for (int i = 0; i < 4; i++) c.xmm[0].u[i] = 0;
+    const float len = at<float>(clip, 0x38);
+    for (int i = 0; i < 4; i++) c.xmm[1].u[i] = 0;
+    c.xmm[1].f[0] = len;
+    at<float>(self, 0x04) = len;
+    if (!(len == 0.0f)) {
+        const float inv = g(0x0083EB20) / len;
+        c.xmm[0].f[0] = inv;
+    }
+    const uint32_t skel = at<uint32_t>(skel_slot, 0);
+    at<float>(self, 0x08) = c.xmm[0].f[0];
+    const uint32_t chosen = skel != 0 ? skel : at<uint32_t>(clip, 0x30);
+    at<uint32_t>(self, 0x10) = clip;
+    at<uint32_t>(self, 0x0C) = chosen;
+    at<uint32_t>(clip, 0x3C) += 1;
+    at<uint32_t>(self, 0x00) = 0x007C3258;
+    CallRegs(0x00087AD0, {{&X86Context::ecx, self + 0x14}, {&X86Context::eax, chosen}}, {skel, 0});
+    for (int i = 0; i < 4; i++) c.xmm[0].u[i] = 0;
+    c.xmm[0].f[0] = g(0x007C3260);
+    const uint32_t type = at<uint32_t>(self, 0x0C);
+    at<float>(self, 0x24) = c.xmm[0].f[0];
+    const uint32_t ctype = at<uint32_t>(at<uint32_t>(self, 0x10), 0x30);
+    at<uint32_t>(clip_slot, 0) = type;
+    if (title_global<uint32_t>(0x00906810) == 0) {
+        const uint32_t table = Call(kAlloc, {0x10C, 4, 0});
+        title_global<uint32_t>(0x00906810) = table;
+        for (uint32_t i = 0; i < 0x43; i++) at<uint32_t>(table, i * 4) = 0;
+    }
+    const uint32_t hash = (((type >> 3) ^ ctype) >> 3) % 0x43;
+    for (uint32_t e = at<uint32_t>(title_global<uint32_t>(0x00906810), hash * 4); e != 0; e = at<uint32_t>(e, 0x04)) {
+        if (at<uint32_t>(e, 0x08) == ctype && at<uint32_t>(e, 0x0C) == at<uint32_t>(clip_slot, 0)) {
+            at<uint32_t>(self, 0x2C) = e;
+            at<uint32_t>(e, 0) += 1;
+            return self;
+        }
+    }
+    const uint32_t entry = Call(kAlloc, {at<uint32_t>(ctype, 0x7C) * 4 + 0x14, 4, 0});
+    at<uint32_t>(self, 0x2C) = entry;
+    at<uint32_t>(entry, 0x00) = 1;
+    at<uint32_t>(entry, 0x08) = ctype;
+    at<uint32_t>(entry, 0x0C) = type;
+    at<uint32_t>(entry, 0x04) = at<uint32_t>(title_global<uint32_t>(0x00906810), hash * 4);
+    at<uint32_t>(entry, 0x10) = entry + 0x14;
+    at<uint32_t>(title_global<uint32_t>(0x00906810), hash * 4) = entry;
+    auto map = [&]() { return at<uint32_t>(at<uint32_t>(self, 0x2C), 0x10); };
+    if (type == ctype) {
+        uint32_t index = 0;
+        at<uint32_t>(skel_slot, 0) = 0;
+        if (int32_t(at<uint32_t>(type, 0x84)) <= 0) return self;
+        uint32_t ch = at<uint32_t>(type, 0x88);
+        do {
+            uint32_t offset = at<uint32_t>(ch, 0x2C);
+            for (uint32_t k = 0; int32_t(k) < int32_t(at<uint32_t>(ch, 0x28)); k++, index++) {
+                at<uint32_t>(map(), index * 4) = offset;
+                offset += Virtual(at<uint32_t>(ch, 0x20), 0x04, {});
+            }
+            at<uint32_t>(skel_slot, 0) += 1;
+            ch += 0x30;
+        } while (int32_t(at<uint32_t>(skel_slot, 0)) < int32_t(at<uint32_t>(at<uint32_t>(clip_slot, 0), 0x84)));
+        return self;
+    }
+    for (uint32_t i = 0; int32_t(i) < int32_t(at<uint32_t>(ctype, 0x7C)); i++) at<uint32_t>(map(), i * 4) = 0xFFFFFFFFu;
+    if (int32_t(at<uint32_t>(ctype, 0x84)) <= 0) return self;
+    uint32_t cch = at<uint32_t>(ctype, 0x88);  // the clip type's channel i
+    for (uint32_t i = 0; int32_t(i) < int32_t(at<uint32_t>(ctype, 0x84)); i++, cch += 0x30) {
+        uint32_t tch = at<uint32_t>(type, 0x88);  // the type's channel k
+        for (uint32_t k = 0; int32_t(k) < int32_t(at<uint32_t>(type, 0x84)); k++, tch += 0x30) {
+            const uint32_t id = Virtual(at<uint32_t>(cch, 0x20), 0x00, {});
+            at<uint32_t>(skel_slot, 0) = id;
+            const uint32_t tcls = at<uint32_t>(tch, 0x20);
+            if (VirtualEax(tcls, 0x00, id, {}) != at<uint32_t>(skel_slot, 0)) continue;
+            if (int32_t(at<uint32_t>(cch, 0x28)) <= 0) continue;
+            const uint32_t first = at<uint32_t>(cch, 0x24);
+            uint32_t centry = first * 40;
+            at<uint32_t>(skel_slot, 0) = first * 4;
+            for (uint32_t m = 0; int32_t(m) < int32_t(at<uint32_t>(cch, 0x28)); m++, centry += 40) {
+                const uint32_t count = at<uint32_t>(tch, 0x28);
+                uint32_t idx = at<uint32_t>(tch, 0x24);
+                if (int32_t(count) > 0) {
+                    const uint32_t tbones = at<uint32_t>(type, 0x74);
+                    const uint32_t ce = at<uint32_t>(ctype, 0x80) + centry;
+                    const uint32_t cbone = at<uint32_t>(ce, 0x20) * 0x30 + at<uint32_t>(ctype, 0x74);
+                    uint32_t te = at<uint32_t>(type, 0x80) + idx * 40;
+                    for (uint32_t n = 0; int32_t(n) < int32_t(count); n++, idx++, te += 40) {
+                        const uint32_t tbone = at<uint32_t>(te, 0x20) * 0x30 + tbones;
+                        bool same = true;
+                        for (uint32_t w = 0; w < 32 && same; w += 4) same = at<uint32_t>(tbone, w) == at<uint32_t>(cbone, w);
+                        for (uint32_t w = 0; w < 32 && same; w += 4) same = at<uint32_t>(te, w) == at<uint32_t>(ce, w);
+                        if (!same) continue;
+                        const uint32_t size = Virtual(at<uint32_t>(tch, 0x20), 0x04, {});
+                        at<uint32_t>(map(), at<uint32_t>(skel_slot, 0)) =
+                            size * (idx - at<uint32_t>(tch, 0x24)) + at<uint32_t>(tch, 0x2C);
+                        break;
+                    }
+                }
+                at<uint32_t>(skel_slot, 0) += 4;
+            }
+        }
+    }
+    return self;
+}
+
+// NAL_AnimTrack_Sample: the track's (ecx) pose for times t0 and t1 (first and second arguments, fractions of the
+// clip; wrapped when the clip (+0x10) loops (+0x34 bit 0, the frame delta counted), else clamped to [0, 1]) into
+// out (third), with the fourth and fifth arguments for the frame sampling (NAL_AnimTrack_SampleFrame) and flags
+// (sixth; bit 0: the nearest frame, else the two frames around blended): when t1 moved from the last one (+0x24)
+// the track's state (+0x14) is sampled at t1; out is sampled at t0; a wrap (the later frame before the earlier)
+// gives each channel to its class's +0x28 virtual {clip, channel, &type's +0xc4, &clip's +0x50}; then a copy of out
+// at the type's last frame goes through each channel's +0x2c virtual and into the track's state, t0 kept in +0x24.
+// The states and requests live in the game's frame (frame: its esp past the locals); the argument slots are reused
+// as the game does. eax as the game leaves it
+uint32_t NAL_AnimTrack_Sample(uint32_t self, uint32_t frame) {
+    X86Context& c = *t_ctx;
+    auto& x = c.xmm;
+    auto slot = [&](uint32_t off) -> uint32_t& { return at<uint32_t>(frame, off); };
+    auto fslot = [&](uint32_t off) -> float& { return at<float>(frame, off); };
+    auto ld = [&](int r, float v) {
+        x[r].f[0] = v;
+        x[r].u[1] = x[r].u[2] = x[r].u[3] = 0;
+    };
+    const uint32_t a2 = slot(0x74), a3 = slot(0x78), a4 = slot(0x7C);
+    for (int i = 0; i < 4; i++) x[2].u[i] = 0;
+    ld(0, fslot(0x6C));
+    const uint32_t clip = at<uint32_t>(self, 0x10);
+    const bool loops = (at<uint8_t>(clip, 0x34) & 1) != 0;
+    slot(0x18) = at<uint32_t>(clip, 0x30);
+    uint32_t type = at<uint32_t>(self, 0x0C);
+    slot(0x10) = type;
+    slot(0x20) = 0;
+    const float one = g(0x0083EB20);
+    if (loops) {
+        uint32_t eax;
+        if (x[0].f[0] >= 0.0f) {
+            eax = uint32_t(sse_cvtt(x[0].f[0]));
+            x[1].f[0] = float(int32_t(eax));
+            const float r = x[0].f[0] - x[1].f[0];
+            x[0].f[0] = r;
+            fslot(0x6C) = r;
+        } else {
+            eax = 1u - uint32_t(sse_cvtt(x[0].f[0]));
+            x[1].f[0] = float(int32_t(eax));
+            const float r = x[1].f[0] + x[0].f[0];
+            x[1].f[0] = r;
+            fslot(0x6C) = r;
+        }
+        ld(0, fslot(0x70));
+        uint32_t ecx;
+        if (x[0].f[0] >= 0.0f) {
+            ecx = uint32_t(sse_cvtt(x[0].f[0]));
+            x[1].f[0] = float(int32_t(ecx));
+            const float r = x[0].f[0] - x[1].f[0];
+            x[0].f[0] = r;
+            x[1] = x[0];
+        } else {
+            ecx = 1u - uint32_t(sse_cvtt(x[0].f[0]));
+            x[1].f[0] = float(int32_t(ecx));
+            const float r = x[1].f[0] + x[0].f[0];
+            x[1].f[0] = r;
+        }
+        fslot(0x70) = x[1].f[0];
+        slot(0x20) = eax - ecx;
+    } else {
+        ld(1, one);
+        if (!(x[1].f[0] > x[0].f[0])) {
+            x[0] = x[1];
+            fslot(0x6C) = x[0].f[0];
+        } else {
+            fslot(0x6C) = x[2].f[0];
+            if (!(x[2].f[0] > x[0].f[0])) fslot(0x6C) = x[0].f[0];
+        }
+        ld(0, fslot(0x70));
+        if (!(x[1].f[0] > x[0].f[0])) {
+            x[0] = x[1];
+            fslot(0x70) = x[0].f[0];
+        } else {
+            fslot(0x70) = x[2].f[0];
+            if (!(x[2].f[0] > x[0].f[0])) fslot(0x70) = x[0].f[0];
+        }
+        ld(1, fslot(0x70));
+    }
+    at<uint8_t>(frame, 0x1C) = uint8_t((at<uint32_t>(clip, 0x34) >> 1) & 1);
+    const uint32_t n = at<uint32_t>(type, 0x60);
+    slot(0x14) = int32_t(n - 2) >= 0 ? at<uint32_t>(at<uint32_t>(type, 0x64), n * 20 - 0x1C) : at<uint32_t>(type, 0x84);
+    auto nearest = [&](float t, bool loops) {
+        const uint32_t count = at<uint32_t>(clip, 0x44);
+        if (loops) {
+            x[0].f[0] = float(int32_t(count));
+            const float m = x[0].f[0] * t;
+            x[0].f[0] = m;
+            const uint32_t f = uint32_t(sse_cvtt(m));
+            return int32_t(f) >= int32_t(count) ? 0u : f;
+        }
+        x[0].f[0] = float(int32_t(count - 1));
+        const float m = x[0].f[0] * t;
+        x[0].f[0] = m;
+        const uint32_t f = uint32_t(sse_cvtt(m));
+        return int32_t(f) >= int32_t(count) ? at<uint32_t>(clip, 0x44) - 1 : f;
+    };
+    // the two frames around t and the fraction between them (into the weight slot); wrap_first clamps the first
+    // frame of a looping clip as well
+    auto around = [&](float t, bool loops, bool wrap_first, uint32_t weight_slot, uint32_t& lo, uint32_t& hi) {
+        uint32_t count = at<uint32_t>(clip, 0x44);
+        if (loops) {
+            x[0].f[0] = float(int32_t(count));
+            const float m = x[0].f[0] * t;
+            x[0].f[0] = m;
+            lo = uint32_t(sse_cvtt(m));
+            if (wrap_first && int32_t(lo) >= int32_t(count)) lo = 0;
+            if (wrap_first) count = at<uint32_t>(clip, 0x44);
+            hi = lo + 1;
+            if (int32_t(hi) >= int32_t(count)) hi = 0;
+        } else {
+            x[0].f[0] = float(int32_t(count - 1));
+            const float m = x[0].f[0] * t;
+            x[0].f[0] = m;
+            lo = uint32_t(sse_cvtt(m));
+            if (int32_t(lo) >= int32_t(count)) lo = at<uint32_t>(clip, 0x44) - 1;
+            count = at<uint32_t>(clip, 0x44);
+            hi = lo + 1;
+            if (int32_t(hi) >= int32_t(count)) hi = count - 1;
+        }
+        x[1].f[0] = float(int32_t(lo));
+        const float w = x[0].f[0] - x[1].f[0];
+        x[0].f[0] = w;
+        fslot(weight_slot) = w;
+        return count;
+    };
+    auto sample = [&](uint32_t eax, uint32_t f, uint32_t state) {
+        return CallRegs(0x00087810, {{&X86Context::ecx, self}, {&X86Context::eax, eax}}, {f, state, a3, a4});
+    };
+    // a wrap: each channel of the clip's type to its class's +0x28 virtual
+    auto wrap = [&](uint32_t request, uint32_t c4_slot, uint32_t f50_slot, uint32_t data) {
+        const uint32_t ctype = slot(0x18);
+        uint32_t left = slot(0x14);
+        slot(c4_slot) = at<uint32_t>(ctype, 0xC4);
+        slot(f50_slot) = at<uint32_t>(clip, 0x50);
+        uint32_t ch = at<uint32_t>(ctype, 0x88);
+        if (int32_t(left) <= 0) return;
+        do {
+            at<uint32_t>(request, 0x08) = frame + c4_slot;
+            at<uint32_t>(request, 0x0C) = frame + f50_slot;
+            at<uint32_t>(request, 0x00) = clip;
+            at<uint32_t>(request, 0x04) = ch;
+            const uint32_t map = at<uint32_t>(at<uint32_t>(self, 0x2C), 0x10);
+            VirtualEax(at<uint32_t>(ch, 0x20), 0x28, request, {request, at<uint32_t>(data, 0), slot(0x1C), map});
+            ch += 0x30;
+        } while (--left != 0);
+    };
+    uint32_t eax = 0;
+    uint32_t edx = type;
+    const float t1 = x[1].f[0];
+    if (!(t1 == at<float>(self, 0x24))) {
+        if (slot(0x80) & 1) {
+            const uint32_t f = nearest(t1, loops);
+            eax = sample(f, f, self + 0x14);
+        } else {
+            uint32_t lo, hi;
+            const uint32_t count = around(t1, loops, false, 0x2C, lo, hi);
+            eax = CallRegs(0x00087AD0, {{&X86Context::ecx, frame + 0x58}, {&X86Context::eax, count}}, {edx, 0});
+            eax = CallRegs(0x00087AD0, {{&X86Context::ecx, frame + 0x48}, {&X86Context::eax, eax}}, {slot(0x10), 0});
+            eax = sample(a4, lo, frame + 0x58);
+            eax = sample(a4, hi, frame + 0x48);
+            if (int32_t(lo) > int32_t(hi)) wrap(frame + 0x38, 0x24, 0x28, frame + 0x50);
+            eax = CallRegs(0x00087890, {{&X86Context::eax, slot(0x2C)}}, {self + 0x14, slot(0x2C), frame + 0x58, frame + 0x48});
+            eax = CallRegs(0x00086DA0, {{&X86Context::ecx, frame + 0x48}, {&X86Context::eax, eax}}, {});
+            eax = CallRegs(0x00086DA0, {{&X86Context::ecx, frame + 0x58}, {&X86Context::eax, eax}}, {});
+        }
+        ld(0, fslot(0x70));
+        edx = slot(0x10);
+        at<float>(self, 0x24) = x[0].f[0];
+    }
+    const float t0 = fslot(0x6C);
+    const bool loops0 = (at<uint8_t>(clip, 0x34) & 1) != 0;
+    if (slot(0x80) & 1) {
+        const uint32_t f = nearest(t0, loops0);
+        eax = CallRegs(0x00087810, {{&X86Context::ecx, self}, {&X86Context::eax, f}}, {f, a2, a3, a4});
+    } else {
+        uint32_t lo, hi;
+        const uint32_t count = around(t0, loops0, true, 0x80, lo, hi);
+        eax = CallRegs(0x00087AD0, {{&X86Context::ecx, frame + 0x58}, {&X86Context::eax, count}}, {edx, 0});
+        eax = CallRegs(0x00087AD0, {{&X86Context::ecx, frame + 0x38}, {&X86Context::eax, eax}}, {slot(0x10), 0});
+        eax = sample(a4, lo, frame + 0x58);
+        eax = sample(a4, hi, frame + 0x38);
+        if (int32_t(lo) > int32_t(hi)) wrap(frame + 0x48, 0x70, 0x7C, frame + 0x40);
+        eax = CallRegs(0x00087890, {{&X86Context::eax, slot(0x80)}}, {a2, slot(0x80), frame + 0x58, frame + 0x38});
+        eax = CallRegs(0x00086DA0, {{&X86Context::ecx, frame + 0x38}, {&X86Context::eax, eax}}, {});
+        eax = CallRegs(0x00086DA0, {{&X86Context::ecx, frame + 0x58}, {&X86Context::eax, eax}}, {});
+    }
+    eax = CallRegs(0x00087BB0, {{&X86Context::ecx, frame + 0x58}, {&X86Context::eax, eax}}, {a2, 1});
+    type = slot(0x10);
+    const uint32_t ctype = slot(0x18);
+    slot(0x30) = at<uint32_t>(ctype, 0xC4);
+    slot(0x5C) = at<uint32_t>(type, 0x60) - 1;
+    slot(0x34) = at<uint32_t>(clip, 0x50);
+    uint32_t ch = at<uint32_t>(ctype, 0x88);
+    eax = slot(0x14);
+    if (int32_t(eax) > 0) {
+        slot(0x70) = eax;
+        const uint32_t request = frame + 0x48;
+        do {
+            at<uint32_t>(request, 0x08) = frame + 0x30;
+            at<uint32_t>(request, 0x0C) = frame + 0x34;
+            at<uint32_t>(request, 0x00) = clip;
+            at<uint32_t>(request, 0x04) = ch;
+            const uint32_t map = at<uint32_t>(at<uint32_t>(self, 0x2C), 0x10);
+            VirtualEax(at<uint32_t>(ch, 0x20), 0x2C, request,
+                       {request, at<uint32_t>(a2, 0x08), at<uint32_t>(self, 0x1C), slot(0x20), slot(0x1C), map});
+            ch += 0x30;
+            eax = slot(0x70) - 1;
+            slot(0x70) = eax;
+        } while (eax != 0);
+    }
+    eax = CallRegs(0x00086E50, {{&X86Context::ecx, self + 0x14}, {&X86Context::eax, eax}}, {frame + 0x58});
+    ld(0, fslot(0x6C));
+    at<float>(self, 0x24) = x[0].f[0];
+    return CallRegs(0x00086DA0, {{&X86Context::ecx, frame + 0x58}, {&X86Context::eax, eax}}, {});
+}
+
 // Anim_InitManagers: the animation system set up: the first call's pool (0x4000 bytes at 0x009098d0), the four
 // managers (file 0x0090982c, clip 0x00909830, 0x00909828, skeleton 0x00909838: 0x14 bytes each, a list from
 // 0x001efcc0, 7 and 0), the two registries (0x00903fe0, 0x00903ff4) and the registered types; the block cache
@@ -1730,4 +2061,19 @@ DECOMP_FUNC(000874B0) {
 DECOMP_FUNC(0008EE80) {
     ctx.eax = decomp::NAL_ClipSetPlayer_Update(ctx.ecx, ctx.esp + 4);
     ctx.esp += 4 + 4;
+}
+
+// the track in ecx, the clip and the skeleton type popped by the callee (their slots reused)
+DECOMP_FUNC(00087DD0) {
+    ctx.eax = decomp::NAL_AnimTrack_Construct(ctx.ecx, ctx.esp + 4);
+    ctx.esp += 4 + 8;
+}
+
+// the track in ecx, six arguments popped by the callee (their slots reused); the states, requests and cursors are
+// the game's locals below the return address
+DECOMP_FUNC(000881C0) {
+    const uint32_t ret = ctx.esp;
+    ctx.esp = ret - 0x68;
+    ctx.eax = decomp::NAL_AnimTrack_Sample(ctx.ecx, ret - 0x68);
+    ctx.esp = ret + 4 + 0x18;
 }
