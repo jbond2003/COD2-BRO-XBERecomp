@@ -934,6 +934,133 @@ uint32_t G_FindEntityByStringField(uint32_t list, uint32_t name, uint32_t field)
     return found == c.edx ? 0 : at<uint32_t>(found, 0);
 }
 
+// G_AllocWorldEntity and G_AllocPlayerEntity: a new entity as G_Spawn makes it for the default pool, kept in the
+// level's slot (edi +8 or +4); the player's only when that slot is empty. ecx is the spawn count when out of memory
+uint32_t G_AllocLevelEntity(uint32_t slot) {
+    X86Context& c = *t_ctx;
+    const uint32_t ent = G_Spawn(0xFFFFFFFF);
+    if (!ent) c.ecx = title_global<uint32_t>(0x00985374);
+    at<uint32_t>(slot, 0) = ent;
+    return ent;
+}
+
+// G_EntityRemoveNotifyCallback: clears the entry {+8 key, +0xc value} matching key and value in a chain of blocks
+// (six entries each, the next block at +0x38); al 1 when found (eax's upper bytes the entry's address, ecx its index,
+// edx its block), else eax 0
+uint32_t G_EntityRemoveNotifyCallback(uint32_t block, uint32_t key, uint32_t value) {
+    X86Context& c = *t_ctx;
+    for (;;) {
+        for (uint32_t i = 0; i < 6; i++) {
+            if (at<uint32_t>(block, 8 + i * 8) == key && at<uint32_t>(block, 0xC + i * 8) == value) {
+                at<uint32_t>(block, 0xC + i * 8) = 0;
+                at<uint32_t>(block, 8 + i * 8) = 0;
+                c.ecx = i, c.edx = block;
+                return ((block + 0xC + i * 8) & ~0xFFu) | 1;
+            }
+        }
+        c.ecx = 6, c.edx = block;
+        block = at<uint32_t>(block, 0x38);
+        if (!block) return 0;
+    }
+}
+
+// G_EntityAddNotifyCallback: puts {key, value} in the first entry with no value of a chain of blocks (six entries
+// each, the next at +0x38), adding a zeroed block of 0x3c bytes from the allocator at 0x0095f568 (0x00044850) when all
+// are full; al 1 (ecx key, edx value), or 0 when the allocation fails
+uint32_t G_EntityAddNotifyCallback(uint32_t block, uint32_t key, uint32_t value) {
+    X86Context& c = *t_ctx;
+    for (;;) {
+        for (uint32_t i = 0; i < 6; i++) {
+            if (at<uint32_t>(block, 0xC + i * 8) == 0) {
+                c.ecx = key, c.edx = value;
+                at<uint32_t>(block, 8 + i * 8) = key;
+                at<uint32_t>(block, 0xC + i * 8) = value;
+                return 1;
+            }
+        }
+        if (!at<uint32_t>(block, 0x38)) {
+            const uint32_t next = CallReg(&X86Context::ecx, title_global<uint32_t>(0x0095F568), 0x00044850, {0x3C, 0});
+            if (next) {
+                for (uint32_t o = 0; o < 0x3C; o += 4) at<uint32_t>(next, o) = 0;
+                c.ecx = next + 0x3C, c.edx = 0;
+            }
+            at<uint32_t>(block, 0x38) = next;
+            if (!next) return 0;
+        }
+        block = at<uint32_t>(block, 0x38);
+    }
+}
+
+// G_EntityCallNotifyCallback: the script's notify call (0x0095f49c +0x880) for an entity (its number +0x224) with
+// the callback record's words (+0, +0, +8, +0xc), or with 0, 0 and the empty value 0x00922eb8 twice when there is
+// no record; esi is passed first, as the game has it
+uint32_t G_EntityCallNotifyCallback(uint32_t rec, uint32_t ent, uint32_t esi) {
+    const uint32_t fn = at<uint32_t>(title_global<uint32_t>(0x0095F49C), 0x880);
+    const uint32_t num = at<uint32_t>(ent, 0x224);
+    if (rec) {
+        const uint32_t r0 = at<uint32_t>(rec, 0);
+        return Call(fn, {esi, num, r0, r0, at<uint32_t>(rec, 8), at<uint32_t>(rec, 0xC)});
+    }
+    const uint32_t empty = title_global<uint32_t>(0x00922EB8);
+    return Call(fn, {esi, num, 0, 0, empty, empty});
+}
+
+// G_FloatOnWater: an entity (esi) put on the water's surface: the height of the water at its x, y (0x00044ee0, on
+// the x87 stack) plus its record's float offset (+0x250 +0xf8, a short), the trajectory base and current origin
+// there with no delta. xmm0 0, xmm1 and xmm2 x and y, as the game leaves them; eax the water call's
+uint32_t G_FloatOnWater(uint32_t ent) {
+    X86Context& c = *t_ctx;
+    const uint32_t x = at<uint32_t>(ent, 0x140), y = at<uint32_t>(ent, 0x144);
+    const uint32_t rec = at<uint32_t>(ent, 0x250);
+    const float offset = rec ? float(int32_t(at<int16_t>(rec, 0xF8))) : 0.0f;
+    // the game's frame: the offset, x and y in its locals, then three arguments
+    const uint32_t e = c.esp;
+    c.esp = e - 0x10;
+    at<float>(c.esp, 0) = offset;
+    at<uint32_t>(c.esp, 4) = x;
+    at<uint32_t>(c.esp, 8) = y;
+    const uint32_t eax = Call(0x00044EE0, {0, x, y});
+    c.esp = e;
+    const float z = float(X87(c.st[c.top & 7] + double(offset)));
+    x87_pop(c);
+    c.xmm[0] = X86Xmm{};
+    c.xmm[1] = X86Xmm{};
+    c.xmm[2] = X86Xmm{};
+    c.xmm[1].u[0] = x;
+    c.xmm[2].u[0] = y;
+    at<float>(ent, 0x28) = z;
+    at<uint32_t>(ent, 0x20) = x;
+    at<uint32_t>(ent, 0x24) = y;
+    at<uint32_t>(ent, 0x14) = 0;
+    at<uint32_t>(ent, 0x18) = 0;
+    at<uint32_t>(ent, 0x1C) = 0;
+    at<float>(ent, 0x34) = 0.0f;
+    at<float>(ent, 0x30) = 0.0f;
+    at<float>(ent, 0x2C) = 0.0f;
+    at<uint32_t>(ent, 0x140) = x;
+    at<uint32_t>(ent, 0x144) = y;
+    at<float>(ent, 0x148) = z;
+    return eax;
+}
+
+// G_EntityList_Init: an entity list (eax) cleared: its 0x2a words of bits all set for the 0x540 entities after
+// clearing, each of the 0x540 {entity, generation} slots from +0xa8 to {0, 1}, the count at +0x2aa8 0. ecx and edx
+// end as the game leaves them
+void G_EntityList_Init(uint32_t list) {
+    X86Context& c = *t_ctx;
+    for (int32_t i = 0x28; i >= 0; i--) at<uint32_t>(list, 4 + uint32_t(i) * 4) = 0;
+    for (uint32_t i = 0; i < 0x540; i++) {
+        at<uint32_t>(list, 0xA8 + i * 8) = 0;
+        at<uint32_t>(list, 0xAC + i * 8) = 1;
+    }
+    at<uint32_t>(list, 0x2AA8) = 0;
+    for (uint32_t i = 0; i < 0x540; i++) {
+        c.edx = i >> 5;
+        c.ecx = at<uint32_t>(list, c.edx * 4) | (1u << (i & 31));
+        at<uint32_t>(list, c.edx * 4) = c.ecx;
+    }
+}
+
 }  // namespace decomp
 
 // the handle's address in eax; the entity in eax
@@ -1280,4 +1407,49 @@ DECOMP_FUNC(0024D630) {
 DECOMP_FUNC(0024D6B0) {
     ctx.eax = decomp::G_FindEntityByStringField(ctx.esi, ctx.edx, decomp::Arg(ctx, 0));
     ctx.esp += 8;
+}
+
+// the slot's base in edi
+DECOMP_FUNC(002DDEA0) {
+    ctx.eax = decomp::G_AllocLevelEntity(ctx.edi + 8);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002DDF10) {
+    if (decomp::at<uint32_t>(ctx.edi, 4)) {
+        ctx.eax = decomp::at<uint32_t>(ctx.edi, 4);
+    } else {
+        ctx.eax = decomp::G_AllocLevelEntity(ctx.edi + 4);
+    }
+    decomp::ReturnCdecl(ctx);
+}
+
+// the block in edx, the key and the value on the stack (the function pops them)
+DECOMP_FUNC(002B6E50) {
+    ctx.eax = decomp::G_EntityRemoveNotifyCallback(ctx.edx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 12;
+}
+
+// the block in eax, the key and the value on the stack (the function pops them)
+DECOMP_FUNC(002B6EA0) {
+    ctx.eax = decomp::G_EntityAddNotifyCallback(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 12;
+}
+
+// the record in eax, the entity in ecx, esi passed on
+DECOMP_FUNC(002F5D60) {
+    ctx.eax = decomp::G_EntityCallNotifyCallback(ctx.eax, ctx.ecx, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in esi
+DECOMP_FUNC(0024E690) {
+    ctx.eax = decomp::G_FloatOnWater(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list in eax (kept)
+DECOMP_FUNC(00028040) {
+    decomp::G_EntityList_Init(ctx.eax);
+    decomp::ReturnCdecl(ctx);
 }
