@@ -14,3 +14,5 @@
 | Dcg_RelocateModel (an inline model's brushes) | 0x1CED0 | cm_reloc.cpp | fork test 100 bad 0 |
 | Dcg_RelocateModels (the inline model list) | 0x1CF50 | cm_reloc.cpp | play check ok 1 bad 0; fork test 100 bad 0 |
 | CM_WorldTree_Fixup (meshes, brushes and nodes of the world tree) | 0x1CFF0 | cm_reloc.cpp | play check ok 1 bad 0; fork test 100 bad 0 |
+| DObj_SetLod (the object's level of detail, nearest the model has) | 0x1D0F0 | dobj.cpp | play check ok 300 bad 0; fork test 300 bad 0 |
+| nglMeshBuilder_AddStrip (an index strip joined to the last) | 0x1D280 | ngl_mesh.cpp | play check ok 10 bad 0; fork test 300 bad 0 |
