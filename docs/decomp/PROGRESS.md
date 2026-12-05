@@ -1299,6 +1299,35 @@
 | AnimTree_SyncChildTimes_r | 0x2B7A30 | xanim.cpp | play check (10), fork test (400) |
 | AnimTree_ProcessNotetracks_r | 0x2C9B80 | xanim.cpp | play check (10) |
 | AnimTree_FlushClearLists | 0x2CED30 | xanim.cpp | fork test (300) |
+| Sound stop all sounds | 0x2C8D60 | src/decomp/snd.cpp | play, bad 0 (with the checker's sound clock and DirectSound noise filter) |
+| Sound free level sounds | 0x2C8ED0 | src/decomp/snd.cpp | made-up tests, bad 0 (made-up channels and owner pool entry) |
+| Sound stop channel | 0x2C3400 | src/decomp/snd.cpp | play, bad 0 |
+| Sound stop crossfade channels | 0x2CE6A0 | src/decomp/snd.cpp | made-up tests, bad 0 |
+| Sound update channels | 0x2C8C20 | src/decomp/snd.cpp | made-up tests, bad 0 (made-up channels, with and without a solo owner) |
+| Sound reapply channel parameters | 0x2C31A0 | src/decomp/snd.cpp | play, bad 0 |
+| Sound set handle volume | 0x2BD140 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Music play | 0x2CE520 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound memory compact | 0xC8180 | src/decomp/snd.cpp | made-up tests, bad 0 (a made-up block table) |
+| Sound memory alloc | 0xC8250 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound memory free | 0xC8380 | src/decomp/snd.cpp | made-up tests, bad 0 (a made-up block table) |
+| Sound bank free | 0xC5CA0 | src/decomp/snd.cpp | made-up tests, bad 0 (each request state) |
+| Sound bank update loads | 0xC6080 | src/decomp/snd.cpp | play, bad 0 |
+| Sound hardware slot alloc | 0xC84B0 | src/decomp/snd.cpp | play, bad 0 |
+| Sound alloc channel handle | 0x2BD3B0 | src/decomp/snd.cpp | made-up tests, bad 0 |
+| Sound voice set source | 0xC4910 | src/decomp/snd.cpp | made-up tests, bad 0 (a live voice and a source) |
+| Sound wait for wave banks | 0x2CE9C0 | src/decomp/snd.cpp | made-up tests, bad 0 |
+| Sound bank list loaded | 0x2BDBD0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound unload sound bank | 0x2CE760 | src/decomp/snd.cpp | made-up tests, bad 0 |
+| Sound check wave bank notifies | 0x2C8F60 | src/decomp/snd.cpp | play, bad 0 |
+| Sound find sound by name | 0xC5810 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound play local sound by name | 0x25F70 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound approximate angle 2D | 0xC8090 | src/decomp/snd.cpp | made-up tests, bad 0 (each region, the origin, NaN) |
+| Sound update listener axis | 0xC85C0 | src/decomp/snd.cpp | play, bad 0 |
+| Sound menu update sliders | 0x31E3B0 | src/decomp/snd.cpp | made-up tests, bad 0 (a made-up menu, slider and knob quad; each volume clamp and both track directions) |
+| Sound menu draw | 0x31E710 | src/decomp/snd.cpp | made-up tests, bad 0 (a made-up menu; each title, hidden, no background, a made-up background and overlay) |
+| Sound arena empty stub | 0xC7010 | src/decomp/snd.cpp | made-up tests, bad 0 |
+| Sound system empty stub | 0xC72F0 | src/decomp/snd.cpp | play, bad 0 |
+| Sound printf stub | 0xCB0F0 | src/decomp/snd.cpp | made-up tests, bad 0 |
 
 ## Log
 
@@ -1443,3 +1472,7 @@
 - Skeletons and animation trees: bone counts and lookups, LOD parts, base pose, tags, bounds, DObj create and free;
   anim tree notetracks, leaf and parent checks, times, goal weights, clearing, freeing, loading, blend weights
   (34 functions, `dobj.cpp`, `xanim.cpp`).
+- Sound, third batch: stopping and freeing sounds, channels, handle volume, music play, sound memory, bank loads and
+  unloads, hardware slots, wave bank waits and notifies, sound by hash, listener axis, the sound menu's sliders and
+  draw (29 functions, `snd.cpp`). `check_run.sh` leaves four of them out of the play compare: the wave bank waits use
+  up a host notification in the original's run (the second run would hang), and bank loads meet host-side values.
