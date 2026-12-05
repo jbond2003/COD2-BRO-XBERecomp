@@ -18,3 +18,15 @@
 | Vehicle_CacheTags (finds and keeps the bones of a vehicle's model in its record) | 0x0024DC70 | g_vehicle.cpp | instruction by instruction; checked in play, 10 calls, and 3,000 made-up models (with the first-time name hashes), all identical |
 | G_SetModel (an entity's model by name, and an actor model's random variant) | 0x002D7C60 | g_utils.cpp | instruction by instruction; checked in play, 20 calls (every path but no name and no model), all identical |
 | BG_InitDefaultWeapon (weapon def 0 and the weapon list's start) | 0x002C2AA0 | g_vehicle.cpp | instruction by instruction, in the game's own frame; checked in play, 1 call (the level load), identical |
+| Cmd_Argc (the number of arguments of the command being run) | 0x002AAAC0 | qcommon.cpp | instruction by instruction; not reached in the play; 100 made-up calls, all identical |
+| Cmd_Argv (one argument of the command being run, "" past the last) | 0x002AAAA0 | qcommon.cpp | instruction by instruction; not reached in the play; 2,000 made-up argument numbers, all identical |
+| Com_BitCheck (whether a bit is set in an array of words) | 0x002A9890 | qcommon.cpp | instruction by instruction; not reached in the play; 10,000 made-up bits, all identical |
+| Q_stricmpn (compares two strings without case, up to n characters) | 0x000441C0 | qcommon.cpp | instruction by instruction; checked in play, 300 calls, and 20,000 made-up string pairs, all identical |
+| Q_stricmp (compares two whole strings without case) | 0x002B00F0 | qcommon.cpp | instruction by instruction; not reached in the play; 20,000 made-up string pairs, all identical |
+| Q_strlwr (makes a string lower case in place) | 0x002A9540 | qcommon.cpp | instruction by instruction; checked in play, 1 call, and 5,000 made-up strings, all identical |
+| SkipWhitespace (skips the parser's white space, counting new lines) | 0x002A9B30 | qcommon.cpp | instruction by instruction; not reached in the play; 20,000 made-up texts, all identical |
+| COM_SkipPath (a path's last part, copied into a static buffer) | 0x002A8A40 | qcommon.cpp | instruction by instruction; not reached in the play; 10,000 made-up paths, all identical |
+| COM_GetExtension (what follows a file name's last dot) | 0x00295E00 | qcommon.cpp | instruction by instruction; checked in play, 10 calls, and 10,000 made-up names, all identical |
+| Q_strncpyLen (copies a string up to a length and writes the count) | 0x000442E0 | qcommon.cpp | instruction by instruction; checked in play, 300 calls, and 10,000 made-up cases, all identical |
+| FS_HashFileName (a file name's hash for the file tables) | 0x00295F90 | qcommon.cpp | instruction by instruction; not reached in the play; 10,000 made-up names and table sizes, all identical |
+| generateHashValue (a cvar name's hash) | 0x00296F60 | qcommon.cpp | instruction by instruction; checked in play, 300 calls, and 10,000 made-up names, all identical |
