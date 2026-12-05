@@ -5554,6 +5554,53 @@ void FxEffect_ViewDepth(uint32_t effect) {
     x87_push(ctx, double(sum.f[2]));
 }
 
+// an op (ecx) added to the draw list: when its sphere (the fourth argument, copied to a 16-byte aligned local) is in
+// view (0x29200 with its radius), a node (0x90 bytes from the frame's buffer 0x9025a8, aligned 16; table `node_table`,
+// +0x7c 0, +0x80 the op) set up (0x9ef90, its depth on the x87 stack) and added to the scene (0x9e490); 1, 0 when out
+// of view, 2 when the buffer gives no node
+uint32_t FxOp_AddToList(uint32_t op, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t sphere, uint32_t a4, uint32_t a5,
+                        uint32_t node_table) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, saved_ebp = ctx.ebp;
+    kernel::W32(entry - 4, saved_ebp);
+    const uint32_t A = (entry - 4) & ~15u, L = A - 0x10;
+    kernel::W32(A - 0x18, ctx.ebx);
+    kernel::W32(A - 0x1C, ctx.esi);
+    kernel::W32(A - 0x20, ctx.edi);
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(L + i, at<uint32_t>(sphere, i));
+    ctx.ebp = entry - 4;
+    ctx.esp = A - 0x20;
+    const uint32_t radius = at<uint32_t>(sphere, 0xC);
+    const uint32_t seen = CallRegs(0x00029200, {{&X86Context::eax, radius}, {&X86Context::ecx, L},
+                                                {&X86Context::edx, radius}, {&X86Context::ebx, sphere},
+                                                {&X86Context::edi, op}},
+                                   {L, radius});
+    auto leave = [&](uint32_t r) {
+        ctx.esp = entry;
+        ctx.ebp = saved_ebp;
+        return r;
+    };
+    if ((seen & 0xFF) == 0) return leave(0);
+    const uint32_t node = (title_global<uint32_t>(0x009025A8) + 0xF) & ~0xFu;
+    ctx.edx = node + 0x90;
+    title_global<uint32_t>(0x009025A8) = node + 0x90;
+    if (node == 0) return leave(2);
+    at<uint32_t>(node, 0x7C) = 0;
+    at<uint32_t>(node, 0) = node_table;
+    at<uint32_t>(node, 0x80) = op;
+    const uint32_t r = CallRegs(0x0009EF90, {{&X86Context::eax, a1}, {&X86Context::ecx, op}, {&X86Context::edx, a2},
+                                             {&X86Context::ebx, sphere}, {&X86Context::esi, node},
+                                             {&X86Context::edi, op}},
+                                {node, a0, a1, a2, sphere, a4, a5});
+    const uint32_t depth = std::bit_cast<uint32_t>(float(X87_ST(0)));
+    x87_pop(ctx);
+    kernel::W32(A - 0x14, depth);
+    CallRegs(0x0009E490, {{&X86Context::eax, r}, {&X86Context::ecx, op}, {&X86Context::edx, depth},
+                          {&X86Context::ebx, sphere}, {&X86Context::esi, node}, {&X86Context::edi, op}},
+             {node, depth});
+    return leave(1);
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -7139,4 +7186,60 @@ DECOMP_FUNC(00029760) {
 DECOMP_FUNC(0009CF00) {
     decomp::FxEffect_ViewDepth(ctx.ecx);
     decomp::ReturnCdecl(ctx);
+}
+
+// the op in ecx; six arguments, the fourth the sphere, on the stack (ret 0x18) (FxOpdd_AddToList)
+DECOMP_FUNC(0009E560) {
+    ctx.eax = decomp::FxOp_AddToList(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                     decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5), 0x007C7344);
+    ctx.esp += 4 + 0x18;
+}
+
+// FxOp1dd_AddToList
+DECOMP_FUNC(0009E6F0) {
+    ctx.eax = decomp::FxOp_AddToList(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                     decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5), 0x007C75C4);
+    ctx.esp += 4 + 0x18;
+}
+
+// FxOp9d5_AddToList
+DECOMP_FUNC(0009E830) {
+    ctx.eax = decomp::FxOp_AddToList(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                     decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5), 0x007C783C);
+    ctx.esp += 4 + 0x18;
+}
+
+// FxOpd5_AddToList
+DECOMP_FUNC(0009E970) {
+    ctx.eax = decomp::FxOp_AddToList(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                     decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5), 0x007C7ABC);
+    ctx.esp += 4 + 0x18;
+}
+
+// FxOp15b_AddToList
+DECOMP_FUNC(0009EAB0) {
+    ctx.eax = decomp::FxOp_AddToList(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                     decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5), 0x007C7D3C);
+    ctx.esp += 4 + 0x18;
+}
+
+// FxOp5b_AddToList
+DECOMP_FUNC(0009EBF0) {
+    ctx.eax = decomp::FxOp_AddToList(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                     decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5), 0x007C7FBC);
+    ctx.esp += 4 + 0x18;
+}
+
+// FxOpGrid_AddToList
+DECOMP_FUNC(0009EDC0) {
+    ctx.eax = decomp::FxOp_AddToList(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                     decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5), 0x007C75BC);
+    ctx.esp += 4 + 0x18;
+}
+
+// FxOp53_AddToList
+DECOMP_FUNC(0009F0F0) {
+    ctx.eax = decomp::FxOp_AddToList(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                     decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5), 0x007C733C);
+    ctx.esp += 4 + 0x18;
 }

@@ -28,3 +28,11 @@
 | Effect definition released (FxEffectDef_Release) | 0x96800 | src/decomp/fx.cpp | not reached in play; made-up tests: two stages and an emitter table, nothing |
 | Array of 16-byte entries reserved (FxArray16_Reserve) | 0x29760 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
 | Effect view depth (FxEffect_ViewDepth) | 0x9CF00 | src/decomp/fx.cpp | play check, 300 calls, bad 0 (x87 result compared) |
+| Op 1dd added to the draw list (FxOp1dd_AddToList) | 0x9E6F0 | src/decomp/fx.cpp | play check, 300 calls, bad 0 |
+| Op 9d5 added to the draw list (FxOp9d5_AddToList) | 0x9E830 | src/decomp/fx.cpp | play check, 300 calls, bad 0 |
+| Op 15b added to the draw list (FxOp15b_AddToList) | 0x9EAB0 | src/decomp/fx.cpp | play check, 300 calls, bad 0 |
+| Op Grid added to the draw list (FxOpGrid_AddToList) | 0x9EDC0 | src/decomp/fx.cpp | play check, 300 calls, bad 0 |
+| Op 53 added to the draw list (FxOp53_AddToList) | 0x9F0F0 | src/decomp/fx.cpp | play check, 300 calls, bad 0 |
+| Op dd added to the draw list (FxOpdd_AddToList) | 0x9E560 | src/decomp/fx.cpp | not reached in play; replayed 10 times with real grid op arguments (only the node table differs), bad 0 |
+| Op d5 added to the draw list (FxOpd5_AddToList) | 0x9E970 | src/decomp/fx.cpp | not reached in play; replayed 10 times with real grid op arguments (only the node table differs), bad 0 |
+| Op 5b added to the draw list (FxOp5b_AddToList) | 0x9EBF0 | src/decomp/fx.cpp | not reached in play; replayed 10 times with real grid op arguments (only the node table differs), bad 0 |
