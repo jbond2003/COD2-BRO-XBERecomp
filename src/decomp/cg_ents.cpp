@@ -180,6 +180,55 @@ void CG_CalcEntityLerpPositions(uint32_t cent) {
     }
 }
 
+// the world matrix (4 x 3: axis then origin) of a tag (its name's hash) of the cent's DObj: the tag's matrix in the
+// model (0x0027fa50, which builds the skeleton when needed) times the cent's placement (axis from its angles +0x70,
+// origin +0x60); 0 (and out untouched) when the DObj has no such tag
+uint32_t CG_DObjGetWorldTagMatrix(uint32_t tag, uint32_t obj, uint32_t cent, uint32_t out) {
+    const uint32_t bone = CallRegs(0x0027FA50, {{&X86Context::eax, tag}, {&X86Context::edi, obj}}, {});
+    if (bone == 0) return 0;
+    GuestArray<float, 15> m({});  // axis 0-8, origin 9-11; the right vector before its negation 12-14
+    const uint32_t right = m.addr() + 0x30;
+    CallRegs(kAngleVectors, {{&X86Context::edi, right}, {&X86Context::esi, m.addr() + 0x18}}, {cent + 0x70, m.addr()});
+    for (uint32_t i = 0; i < 3; i++) at<float>(m.addr(), 0x0C + i * 4) = 0.0f - at<float>(right, i * 4);
+    CopyVec3(m.addr() + 0x24, cent + 0x60);
+    CallRegs(0x00295060, {{&X86Context::ecx, bone}, {&X86Context::eax, m.addr()}, {&X86Context::edx, out}}, {});
+    return 1;
+}
+
+// an entity's weapon flash timer (+0x41c, ms) counted down by the frame's time while it runs, with the weapon's
+// flash sound (weapon def +8) kept playing at "tag_flash" (its hash kept at 0x0098f1c4 once made): kind 0x0b while
+// the timer is still on, 0x0c on its last frame. The tag's place is looked up (the player's view model or the
+// cent's DObj, else its trajectory) as the game does, though nothing reads it.
+void CG_UpdateFlashSound(uint32_t cent) {
+    const uint32_t weapon_info = 0x00975FA8 + at<uint8_t>(cent, 0x03) * 0xC4;
+    uint32_t hash;
+    if (!(title_global<uint8_t>(0x0098F1C8) & 1)) {
+        const uint32_t made = title_global<uint32_t>(0x0098F1C8) | 1;
+        title_global<uint32_t>(0x0098F1C8) = made;
+        hash = CallRegs(0x00292FE0, {{&X86Context::eax, 1}, {&X86Context::ecx, made}, {&X86Context::edx, 0x008389C0}},
+                        {});  // Com_HashKey("tag_flash")
+        title_global<uint32_t>(0x0098F1C4) = hash;
+    } else {
+        hash = title_global<uint32_t>(0x0098F1C4);
+    }
+    if (at<int32_t>(cent, 0x41C) <= 0) return;
+    at<uint32_t>(cent, 0x41C) = at<uint32_t>(cent, 0x41C) - title_global<uint32_t>(0x00972534);
+    GuestArray<float, 20> place({});  // the tag's matrix (16 floats room), the trajectory's position after it
+    uint32_t found = 0;
+    if (at<uint32_t>(cent, 0x224) == at<uint32_t>(title_global<uint32_t>(kSnap), 0x8C)) {
+        const uint32_t view_model = at<uint32_t>(weapon_info, 0);
+        if (view_model != 0)
+            found = CallRegs(0x0027F920, {{&X86Context::eax, hash}, {&X86Context::edi, view_model}}, {place.addr()});
+    } else if (at<uint32_t>(cent, 0x22C) != 0) {
+        found = CallRegs(0x00284D00, {{&X86Context::eax, hash}, {&X86Context::ecx, at<uint32_t>(cent, 0x22C)}},
+                         {cent, place.addr()});  // CG_DObjGetWorldTagMatrix
+    }
+    if (found == 0) EvaluateTrajectory(title_global<int32_t>(kTime), cent + 0x14, place.addr() + 0x40);
+    const uint32_t def = title_global<uint32_t>(title_global<uint32_t>(0x0095F4D8) + at<uint8_t>(cent, 0x03) * 4);
+    const uint32_t kind = at<int32_t>(cent, 0x41C) > 0 ? 0x0B : 0x0C;
+    CallRegs(0x002A62D0, {{&X86Context::eax, cent}, {&X86Context::esi, cent}}, {at<uint32_t>(def, 0x08), kind});
+}
+
 namespace {
 
 // the refEntity (+0x80 of the render record) of a model entity: origin and lighting origin at the entity's origin,
@@ -720,5 +769,17 @@ DECOMP_FUNC(0027EF60) {
 
 DECOMP_FUNC(00282040) {
     decomp::CG_AddLocalEntities();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the tag's hash in eax, the DObj in ecx; the cent and out on the stack; the answer in eax
+DECOMP_FUNC(00284D00) {
+    ctx.eax = decomp::CG_DObjGetWorldTagMatrix(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the cent in esi
+DECOMP_FUNC(00288510) {
+    decomp::CG_UpdateFlashSound(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
