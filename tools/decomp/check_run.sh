@@ -32,4 +32,7 @@ for i in 1 2 3; do press "LS 120" 2; press "LSL 60" 1; press "RT 10" 1; press "L
 sleep "$T"
 kill "$PID" 2>/dev/null; sleep 1; kill -9 "$PID" 2>/dev/null
 grep -a "^DCHECK" run.out | awk '$2 ~ /^[0-9A-F]+$/ && $3 == "ok" {last[$2]=$0} $3 == "BAD" {bad[$2]++} END {for (a in last) print last[a]}' | sort
+# eax and xmm0 are counted apart from bad (void functions leave scratch there): a function that returns its result in
+# one of them is only done with that count at 0, so list the ones that differ
+echo "eax/xmm0 differ: $(grep -a '^DCHECK' run.out | awk '$3 == "ok" && ($8 != "0" || $10 != "0") {last[$2]=1} END {for (a in last) printf "%s ", a}')"
 echo "bad lines: $(grep -ac 'DCHECK [0-9A-F]* BAD' run.out)  crashed: $(grep -aci 'segmentation\|abort\|terminate called\|crash' run.out)"
