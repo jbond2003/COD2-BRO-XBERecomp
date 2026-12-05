@@ -14,3 +14,7 @@
 | SmallHeap_Alloc (a block from the script small-block heap's pools, else the main heap) | 0x00044850 | g_scr_runtime.cpp | instruction by instruction; checked in play, 300 calls, and 5,000 made-up heaps, all identical |
 | DObj_FindBoneIndex2 (a bone's index in a model by name, across its parts) | 0x0023A340 | g_vehicle.cpp | instruction by instruction; checked in play, 300 calls, and 5,000 made-up models, all identical |
 | Vehicle_InitWheelTags (a vehicle's eight wheel bones and their matrices) | 0x00226720 | g_vehicle.cpp | instruction by instruction; not reached in the play; 3,000 made-up vehicles and models, all identical |
+| Turret_UpdateTargetAngles (turns a turret toward its target angles within its speeds, notifies when there) | 0x0024E300 | g_vehicle.cpp | instruction by instruction; checked in play, 300 calls, and 5,000 made-up turrets (the speed-limited paths), all identical |
+| Vehicle_CacheTags (finds and keeps the bones of a vehicle's model in its record) | 0x0024DC70 | g_vehicle.cpp | instruction by instruction; checked in play, 10 calls, and 3,000 made-up models (with the first-time name hashes), all identical |
+| G_SetModel (an entity's model by name, and an actor model's random variant) | 0x002D7C60 | g_utils.cpp | instruction by instruction; checked in play, 20 calls (every path but no name and no model), all identical |
+| BG_InitDefaultWeapon (weapon def 0 and the weapon list's start) | 0x002C2AA0 | g_vehicle.cpp | instruction by instruction, in the game's own frame; checked in play, 1 call (the level load), identical |

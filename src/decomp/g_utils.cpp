@@ -1371,6 +1371,52 @@ void AnglesToAxis(uint32_t angles, uint32_t forward, uint32_t right, uint32_t up
     c.xmm[7] = Scalar(srsy);
 }
 
+// G_SetModel: an entity's model by name (0x00241f40, the name in eax: from the model list 0x0095f6ac at the index,
+// else the entity's +0x220, else the level's default +0x34 of 0x0095f638) kept at +0x258. When the model's first
+// part names its type (a virtual call of the part's object) as the string at 0x0098c394 (made the first time from
+// 0x008329a0) and its info +0x1c is of kind 0xf, the entity's actor record (0x002be200, the entity in esi) gets a
+// random variant 1..count-1 (+0x4c) at +0xee. The game's frame is built where the game builds it (locals at entry
+// esp - 0x24); eax as the game leaves it
+uint32_t G_SetModel(uint32_t ent, uint32_t name, uint32_t index) {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    struct Restore {
+        X86Context& c;
+        uint32_t esp;
+        ~Restore() { c.esp = esp; }
+    } restore{c, entry};
+    c.esp = entry - 0x30;
+    const uint32_t out = c.esp + 0x0C, type = c.esp + 0x10;
+    uint32_t eax = 1;
+    if (!(title_global<uint8_t>(0x0098C3B4) & 1)) {
+        title_global<uint32_t>(0x0098C3B4) |= 1;
+        eax = CallReg(&X86Context::ecx, 0x0098C394, 0x00011060, {0x008329A0});
+    }
+    if (name == 0) return eax;
+    if (index == 0xFFFFFFFFu) {
+        index = at<uint32_t>(ent, 0x220);
+        if (index == 0xFFFFFFFFu) index = at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x34);
+    }
+    CallEax(0x00241F40, name, {title_global<uint32_t>(0x0095F6AC), out, index});
+    const uint32_t model = title_global<uint32_t>(out);
+    if (model == 0) return 0;
+    at<uint32_t>(ent, 0x258) = model;
+    const uint32_t part = at<uint32_t>(at<uint32_t>(at<uint32_t>(model, 0x20), 0x2C), 0);
+    if (part == 0) return 0;
+    const uint32_t info = at<uint32_t>(at<uint32_t>(at<uint32_t>(part, 0x0C), 4), 4);
+    const uint32_t obj = at<uint32_t>(info, 4);
+    const uint32_t got = CallReg(&X86Context::ecx, obj, at<uint32_t>(at<uint32_t>(obj, 0), 4), {type});
+    eax = CallReg(&X86Context::ecx, 0x0098C394, 0x0001B8F0, {got});
+    if (uint8_t(eax) == 0) return eax;
+    const uint32_t kind = at<uint32_t>(info, 0x1C);
+    if (at<uint32_t>(kind, 4) != 0x0F) return eax;
+    const uint32_t r = uint32_t(int32_t(Call(0x001EFCC0, {})) >> 2);
+    const uint8_t variant = uint8_t(uint8_t(r % (at<uint32_t>(kind, 0x4C) - 1)) + 1);
+    const uint32_t actor = CallReg(&X86Context::esi, ent, 0x002BE200, {});
+    at<uint8_t>(actor, 0xEE) = variant;
+    return actor;
+}
+
 }  // namespace decomp
 
 // the handle's address in eax; the entity in eax
@@ -1830,5 +1876,10 @@ DECOMP_FUNC(000110F0) {
 // the angles and forward on the stack, right in edi, up in esi
 DECOMP_FUNC(002A2AF0) {
     decomp::AnglesToAxis(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.edi, ctx.esi, ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+// the index in eax (-1 for the entity's own), the name in ecx, the entity in edx
+DECOMP_FUNC(002D7C60) {
+    ctx.eax = decomp::G_SetModel(ctx.edx, ctx.ecx, ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
