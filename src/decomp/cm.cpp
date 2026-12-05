@@ -2557,6 +2557,92 @@ uint32_t CM_RayTraceCandidates(uint32_t end, uint32_t triangles, uint32_t brushe
     return at<uint32_t>(start, 8);
 }
 
+// Vec3_PitchDegrees: the angle of a vector above the horizontal plane in degrees, by the game's arctangent: zero
+// x and y give 0x0083efcc (z above 0) or 0x0083eb64; else the horizontal length h (__CIsqrt), and with |z| + |h|
+// equal to 0x0083ed20 the angle is 0; else the smaller of |z| and |h| over the length is the tangent t: below
+// 0x0083eb24 by the odd series t + t^3*c1 + (t^5*c2 + t^7*c3), else by the series in sqrt((1 - t) / 2), and taken
+// from 0x0083ed0c when |z| is the larger; quadrants by the signs of h and z, then times 0x0083ebd0 over 0x0083ed00,
+// plus 0x0083ebcc when negative. The result in xmm0; eax as the game's lahf, z's bits and __CIsqrt leave it
+float Vec3_PitchDegrees(uint32_t v) {
+    X86Context& ctx = *t_ctx;
+    // lahf after a compare: ah holds ZF, PF, bit 1 and CF
+    auto lahf = [&](double a, double b) {
+        const bool nan = a != a || b != b;
+        const uint32_t ah = ((nan || a == b) ? 0x40u : 0u) | (nan ? 4u : 0u) | 2u | ((nan || a < b) ? 1u : 0u);
+        ctx.eax = (ctx.eax & 0xFFFF00FFu) | (ah << 8);
+    };
+    const float vy = at<float>(v, 4), vx = at<float>(v, 0);
+    lahf(vy, 0.0);
+    bool flat = vy == 0.0f;
+    if (flat) {
+        lahf(vx, 0.0);
+        flat = vx == 0.0f;
+    }
+    if (flat) return at<float>(v, 8) > 0.0f ? g(0x0083EFCC) : g(0x0083EB64);
+    auto sqrt87 = [&](double x) {
+        x87_push(ctx, x);
+        ctx.eax = Call(kCrtSqrt, {});
+        const float r = float(X87_ST(0));
+        x87_pop(ctx);
+        return r;
+    };
+    const float yy = vy * vy;
+    const float xx = vx * vx;
+    const float xy = yy + xx;
+    const float h = sqrt87(double(xy));
+    ctx.eax = at<uint32_t>(v, 8);
+    const float z = at<float>(v, 8);
+    const float ah = std::fabs(h), az = std::fabs(z);
+    float r;
+    const double sum = X87(double(az) + double(ah));
+    lahf(double(g(0x0083ED20)), sum);
+    if (sum == double(g(0x0083ED20))) {
+        r = 0.0f;
+    } else {
+        const double zz = X87(double(z) * double(z));
+        const double hh = X87(double(h) * double(h));
+        const float len = sqrt87(X87(zz + hh));
+        const float inv = float(X87(double(g(0x0083EB20)) / double(len)));
+        const bool steep = az > ah;
+        const float t = inv * (steep ? ah : az);
+        float a;
+        if (g(0x0083EB24) > t) {
+            const float t2 = t * t;
+            const float t3 = t2 * t;
+            const float p0 = t3 * g(0x0083EE9C);
+            const float t5 = t3 * t2;
+            const float p1 = t5 * g(0x0083EE98);
+            const float t7 = t5 * t2;
+            const float p2 = t7 * g(0x0083EE94);
+            const float s1 = p1 + p2;
+            const float s0 = p0 + s1;
+            a = s0 + t;
+        } else {
+            const float u = float(X87(X87(double(g(0x0083EB20)) - double(t)) * double(g(0x0083EB24))));
+            const float w = sqrt87(double(std::fabs(u)));
+            const float w2 = w * w;
+            const float w3 = w2 * w;
+            const float ws = w * g(0x0083EBA8);
+            const float q0 = w3 * g(0x0083EE90);
+            const float w5 = w3 * w2;
+            const float q1 = w5 * g(0x0083ED2C);
+            const float w7 = w5 * w2;
+            const float q2 = w7 * g(0x0083EE8C);
+            float x = q2 - q1;
+            x = x - q0;
+            x = x - ws;
+            a = x + g(0x0083EE88);
+        }
+        r = steep ? g(0x0083ED0C) - a : a;
+        if (0.0f > h) r = g(0x0083ED00) - r;
+        if (0.0f > z) r = 0.0f - r;
+    }
+    r = r * g(0x0083EBD0);
+    r = r / g(0x0083ED00);
+    if (0.0f > r) r = r + g(0x0083EBCC);
+    return r;
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -2956,6 +3042,12 @@ DECOMP_FUNC(002299A0) {
 DECOMP_FUNC(002D4A60) {
     ctx.eax = decomp::CM_RayTraceCandidates(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                                             decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
+
+// esi the vector; the angle in xmm0
+DECOMP_FUNC(002A11F0) {
+    ctx.xmm[0].f[0] = decomp::Vec3_PitchDegrees(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
 
