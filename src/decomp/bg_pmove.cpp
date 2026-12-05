@@ -1435,6 +1435,373 @@ uint32_t PM_CheckFireButtonRelease(uint32_t held) {
     }
     return 1;
 }
+
+// the reload's end, for states 7 and 8 (a reload's end) and 0xe, 5 and 6 (reloading): ammo due now added with
+// refill (PM_ReloadAmmoAtTime), and with time left (ps +0x34) busy (1, or 0 for a reload without refill); else the
+// weapon's reload bit (ps +0x400) cleared, a reload begun again when more is due (0x002bbdc0, PM_StartReload), a
+// rechamber (state 9, legs 0xe, event 0x9c, def +0x604 long) for a def with one, else ready (state 0, legs 0);
+// state 9 goes back to ready (0)
+uint32_t PM_UpdateWeaponReload(uint32_t refill) {
+    const uint32_t pm = Pm();
+    uint32_t ps = at<uint32_t>(pm, 0);
+    const uint32_t state = at<uint32_t>(ps, 0x84);
+    if (state == 7 || state == 8) {
+        if (refill) PM_ReloadAmmoAtTime();
+        ps = at<uint32_t>(pm, 0);
+        if (at<uint32_t>(ps, 0x34)) return 1;
+        bool more = true;
+        if (at<uint32_t>(ps, 0x84) == 8) {
+            const uint32_t def = at<uint32_t>(title_global<uint32_t>(kWeaponDefs), at<uint32_t>(ps, 0x80) * 4);
+            if (at<uint32_t>(ps, 0x280 + at<uint32_t>(def, 0x5A0) * 4)) more = false;
+        }
+        if (more && Call(0x002BBDC0, {})) {
+            PM_StartReload();
+            return 1;
+        }
+        const uint32_t weapon = at<uint32_t>(ps, 0x80);
+        const uint32_t word = ps + 0x400 + uint32_t(int32_t(weapon) >> 5) * 4;
+        at<uint32_t>(word, 0) = at<uint32_t>(word, 0) & ~(1u << (weapon & 0x1F));
+        if (!at<uint32_t>(title_global<uint32_t>(kWeaponDef), 0x604)) {
+            at<uint32_t>(ps, 0x84) = 0;
+            CallReg(&X86Context::ecx, 0, kStartLegsAnim, {});
+            return 0;
+        }
+        at<uint32_t>(ps, 0x84) = 9;
+        ps = at<uint32_t>(pm, 0);
+        if (at<int32_t>(ps, 0x24) < 4 && at<uint8_t>(pm, 0x0A) != 0) {
+            if (at<uint32_t>(title_global<uint32_t>(kWeaponDef), 0x94) == 5) at<uint32_t>(ps, 0x4EC) = 0x0E;
+            else at<uint32_t>(ps, 0x4EC) = (~at<uint32_t>(ps, 0x4EC) & 0x200) | 0x0E;
+        }
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = at<uint32_t>(title_global<uint32_t>(kWeaponDef), 0x604);
+        AddEvent(at<uint32_t>(pm, 0), 0x9C);
+        return 1;
+    }
+    if (state == 9) {
+        at<uint32_t>(ps, 0x84) = 0;
+        CallReg(&X86Context::ecx, 0, kStartLegsAnim, {});
+        return 0;
+    }
+    if (state != 0x0E && state != 5 && state != 6) return 0;
+    if (refill) {
+        PM_ReloadAmmoAtTime();
+        ps = at<uint32_t>(pm, 0);
+        if (at<uint32_t>(ps, 0x34)) return 1;
+    } else if (at<uint32_t>(ps, 0x34)) {
+        return 0;
+    }
+    const uint32_t weapon = at<uint32_t>(ps, 0x80);
+    const uint32_t word = ps + 0x400 + uint32_t(int32_t(weapon) >> 5) * 4;
+    at<uint32_t>(word, 0) = at<uint32_t>(word, 0) & ~(1u << (weapon & 0x1F));
+    const uint32_t def = title_global<uint32_t>(kWeaponDef);
+    if (!at<uint32_t>(def, 0x708)) {
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x84) = 0;
+    } else {
+        ps = at<uint32_t>(pm, 0);
+        if (at<uint32_t>(ps, 0x84) != 6 && Call(0x002BBDC0, {})) {
+            PM_StartReload();
+            return 1;
+        }
+        if (at<uint32_t>(def, 0x604)) {
+            at<uint32_t>(ps, 0x84) = 9;
+            CallReg(&X86Context::ecx, 0x0E, kStartLegsAnim, {});
+            const uint32_t time = at<uint32_t>(title_global<uint32_t>(kWeaponDef), 0x604);
+            at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = time;
+            AddEvent(at<uint32_t>(pm, 0), 0x9C);
+            return 1;
+        }
+        at<uint32_t>(ps, 0x84) = 0;
+    }
+    CallReg(&X86Context::ecx, 0, kStartLegsAnim, {});
+    return refill ? 1 : 0;
+}
+
+// the torso animation of a weapon just raised or dropped, when not prone (ps +0x24 below 4) with a weapon asked
+// (pm +0xa): anim for a def of type 5 (+0x94), else anim with the toggle bit 0x200 flipped
+static void SetTorsoAnim(uint32_t pm, uint32_t ps, uint32_t anim) {
+    if (at<int32_t>(ps, 0x24) < 4 && at<uint8_t>(pm, 0x0A) != 0) {
+        if (at<uint32_t>(title_global<uint32_t>(kWeaponDef), 0x94) == 5) at<uint32_t>(ps, 0x4EC) = anim;
+        else at<uint32_t>(ps, 0x4EC) = (~at<uint32_t>(ps, 0x4EC) & 0x200) | anim;
+    }
+}
+
+// the weapon change's end (state 2): the weapon asked (pm +0xa) when owned, allowed (no 0x10 in ps +0x2c, no
+// 0x100000 in ps +0xc0 without 0x400000) and in range, else none; the def set; the same weapon goes back to ready;
+// from none a raise (state 1, def +0x60c long, ps +0x4f0 0x0083eb8c, torso 0xa); else the old one kept in ps +0x94
+// (not for type 5), a raise with ADS dropped for a type 3, a quick one (def +0x614, legs 0x10) to its alternate
+// (+0x718), else event 0x9d and def +0x60c; 1 when done, 0 in another state
+uint32_t PM_FinishWeaponChange() {
+    const uint32_t pm = Pm();
+    uint32_t ps = at<uint32_t>(pm, 0);
+    if (at<uint32_t>(ps, 0x84) != 2) return 0;
+    uint32_t weapon = at<uint8_t>(pm, 0x0A);
+    bool ok = false;
+    if (!(at<uint8_t>(ps, 0x2C) & 0x10) && Owns(ps, weapon)) {
+        const uint32_t flags = at<uint32_t>(ps, 0xC0);
+        if ((!(flags & 0x100000) || (flags & 0x400000)) && int32_t(weapon) <= title_global<int32_t>(0x0095F4D4))
+            ok = true;
+    }
+    if (!ok) weapon = 0;
+    if (!Owns(ps, weapon)) weapon = 0;
+    const uint32_t old = at<uint32_t>(ps, 0x80);
+    at<uint32_t>(ps, 0x80) = weapon & 0xFF;
+    const uint32_t defs = title_global<uint32_t>(kWeaponDefs);
+    title_global<uint32_t>(kWeaponDef) = at<uint32_t>(defs, at<uint32_t>(at<uint32_t>(pm, 0), 0x80) * 4);
+    if (old == weapon) {
+        ps = at<uint32_t>(pm, 0);
+        at<uint32_t>(ps, 0x84) = 0;
+        if (at<int32_t>(ps, 0x24) < 4 && at<uint8_t>(pm, 0x0A) != 0) {
+            if (at<uint32_t>(title_global<uint32_t>(kWeaponDef), 0x94) == 5) at<uint32_t>(ps, 0x4EC) = 0;
+            else at<uint32_t>(ps, 0x4EC) = (~at<uint32_t>(ps, 0x4EC) & 0x200) | IdleLegsAnim(ps);
+        }
+        return 1;
+    }
+    if (old == 0) {
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x84) = 1;
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = at<uint32_t>(at<uint32_t>(defs, weapon * 4), 0x60C);
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x4F0) = title_global<uint32_t>(0x0083EB8C);
+        SetTorsoAnim(pm, at<uint32_t>(pm, 0), 0x0A);
+        ps = at<uint32_t>(pm, 0);
+        if (at<uint8_t>(ps, 0x2C) & 1) at<uint32_t>(ps, 0x2C) = at<uint32_t>(ps, 0x2C) | 0x400;
+        return 1;
+    }
+    const uint32_t from = at<uint32_t>(defs, old * 4);
+    if (at<uint32_t>(from, 0x98) != 5) at<uint32_t>(at<uint32_t>(pm, 0), 0x94) = old;
+    at<uint32_t>(at<uint32_t>(pm, 0), 0x84) = 1;
+    ps = at<uint32_t>(pm, 0);
+    if (at<uint8_t>(ps, 0x2C) & 1) at<uint32_t>(ps, 0x2C) = at<uint32_t>(ps, 0x2C) | 0x400;
+    const uint32_t to = at<uint32_t>(defs, weapon * 4);
+    if (at<uint32_t>(to, 0x98) == 3) at<float>(at<uint32_t>(pm, 0), 0x88) = 0.0f;
+    const bool alternate = weapon != 0 && weapon == at<uint32_t>(from, 0x718);
+    uint32_t time;
+    if (alternate) {
+        time = at<uint32_t>(to, 0x614);
+    } else {
+        AddEvent(at<uint32_t>(pm, 0), 0x9D);
+        time = at<uint32_t>(to, 0x60C);
+    }
+    at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = time;
+    if (alternate) {
+        ps = at<uint32_t>(pm, 0);
+        if (g(0x0083EBE8) > at<float>(ps, 0x4F0)) at<uint32_t>(ps, 0x4F0) = title_global<uint32_t>(0x0083EBE8);
+        CallReg(&X86Context::ecx, 0x10, kStartLegsAnim, {});
+        return 1;
+    }
+    at<uint32_t>(at<uint32_t>(pm, 0), 0x4F0) = title_global<uint32_t>(0x0083EB8C);
+    SetTorsoAnim(pm, at<uint32_t>(pm, 0), 0x0A);
+    return 1;
+}
+
+// the aim down the sights fraction (ps +0x88): 0 for a def without ADS (+0x6dc) outside a scripted view (ps +0xc0
+// 0x106000); else aiming wanted with the ADS button (ps +0x2c 0x20) unless reloading or rechambering past the def's
+// +0x80c (type 3 defs kept aiming, +0x708 defs blocked in any reload state) or switching (state 4 without +0x6e0),
+// or held by a def's +0x6f4 while firing (state 3 with ps +0x38); type 8 defs follow states 0xc (in) and 0xd (out);
+// moved to the target: set at once in a scripted view, else by msec times +0x868 in (legs 0x15 leaving 0) or +0x86c
+// out (legs 0x16 leaving the top), clamped to 0..0x0083eb20 with torso 0x17 at the top, legs 0 at the bottom
+void PM_UpdateAimDownSightFrac() {
+    const uint32_t pm = Pm();
+    uint32_t def = title_global<uint32_t>(kWeaponDef);
+    if (!at<uint32_t>(def, 0x6DC) && !(at<uint32_t>(at<uint32_t>(pm, 0), 0xC0) & 0x106000)) {
+        at<float>(at<uint32_t>(pm, 0), 0x88) = 0.0f;
+        return;
+    }
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    const uint32_t state = at<uint32_t>(ps, 0x84);
+    const bool due = Wrap(at<uint32_t>(ps, 0x34) - at<uint32_t>(def, 0x80C)) > 0;
+    bool blocked;
+    if (!at<uint32_t>(def, 0x708)) {
+        blocked = (state == 5 || state == 0x0E) && due && at<uint32_t>(def, 0x98) != 3;
+    } else {
+        blocked = at<uint32_t>(def, 0x98) != 3 &&
+                  (state == 5 || state == 6 || state == 0x0E || state == 7 || state == 8 || (state == 9 && due));
+    }
+    bool ads = false;
+    if (!blocked && (at<uint32_t>(def, 0x6E0) || state != 4)) ads = (at<uint8_t>(ps, 0x2C) & 0x20) != 0;
+    if (at<uint32_t>(def, 0x6F4) && at<uint32_t>(ps, 0x38) && state == 3) ads = true;
+    const float top = g(0x0083EB20);
+    if (at<uint32_t>(def, 0x98) == 8) {
+        if (state == 0x0D) ads = false;
+        else if (state == 0x0C) ads = true;
+    }
+    const float frac = at<float>(ps, 0x88);
+    if (frac == (ads ? top : 0.0f)) return;
+    if (at<uint32_t>(ps, 0xC0) & 0x106000) {
+        if (ads) at<uint32_t>(ps, 0x88) = title_global<uint32_t>(0x0083EB20);
+        else at<float>(ps, 0x88) = 0.0f;
+    } else if (ads) {
+        if (frac == 0.0f) {
+            const uint32_t now = at<uint32_t>(ps, 0x84);
+            if (now != 7 && now != 0x0E) {
+                CallReg(&X86Context::ecx, 0x15, kStartLegsAnim, {});
+                def = title_global<uint32_t>(kWeaponDef);
+            }
+        }
+        const uint32_t p = at<uint32_t>(pm, 0);
+        const float step = float(title_global<int32_t>(kPmlMsec)) * at<float>(def, 0x868);
+        at<float>(p, 0x88) = step + at<float>(p, 0x88);
+    } else {
+        if (frac == top) {
+            if (at<uint32_t>(ps, 0x84) != 7) {
+                CallReg(&X86Context::ecx, 0x16, kStartLegsAnim, {});
+                def = title_global<uint32_t>(kWeaponDef);
+            }
+        }
+        const uint32_t p = at<uint32_t>(pm, 0);
+        const float step = float(title_global<int32_t>(kPmlMsec)) * at<float>(def, 0x86C);
+        at<float>(p, 0x88) = at<float>(p, 0x88) - step;
+    }
+    uint32_t p = at<uint32_t>(pm, 0);
+    const float now = at<float>(p, 0x88);
+    if (now >= top) {
+        at<uint32_t>(p, 0x88) = title_global<uint32_t>(0x0083EB20);
+        SetTorsoAnim(pm, at<uint32_t>(pm, 0), 0x17);
+        return;
+    }
+    if (!(0.0f >= at<float>(p, 0x88))) return;
+    at<float>(p, 0x88) = 0.0f;
+    const uint32_t last = at<uint32_t>(at<uint32_t>(pm, 0), 0x84);
+    if (last == 7 || last == 5) return;
+    CallReg(&X86Context::ecx, 0, kStartLegsAnim, {});
+}
+
+// the C library's sqrt (__CIsqrt, its argument and result on the x87 stack) of a float
+static float CrtSqrt(float x) {
+    X86Context& ctx = *t_ctx;
+    x87_push(ctx, double(x));
+    Call(0x0033ACF4, {});
+    const float result = float(X87_ST(0));
+    x87_pop(ctx);
+    return result;
+}
+
+// a turn in whole degrees clamped to -90..90, as a signed byte
+static int32_t ClampMoveDir(int32_t dir) {
+    const uint32_t sign = uint32_t(dir >> 31);
+    if (int32_t((uint32_t(dir) ^ sign) - sign) > 0x5A) dir = dir > 0 ? 0x5A : -0x5A;
+    return int8_t(dir);
+}
+
+// the legs' turn from the view (ps +0x78, -90..90): on a ladder (ps +0x2c 1, outside a scripted view) from ps
+// +0x450, mantling (0x10) from the velocity's yaw plus 0x0083eb60, as a short angle (0x0083ebd8, 0x0083ebd4);
+// else when moving (pm +0x18 or +0x19 set) on the ground (ps +0x60), more than frametime times 0x0083ece8 since
+// pml's last origin (0x00960004), the move's yaw from the view (AngleSubtract), turned round 180 for a backward
+// move (pm +0x18 below 0); else 0
+void PM_SetMovementDir() {
+    const uint32_t pm = Pm();
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    const uint32_t flags = at<uint32_t>(ps, 0x2C);
+    float delta;
+    const float half = g(0x0083EB60);
+    if ((flags & 1) && !(at<uint32_t>(ps, 0xC0) & 0x106000)) {
+        const float d = at<float>(ps, 0x450) - at<float>(ps, 0xA0);
+        const float turn = d * g(0x0083EBD8);
+        delta = float(int32_t(uint32_t(sse_cvtt(turn)) & 0xFFFF)) * g(0x0083EBD4);
+    } else if (flags & 0x10) {
+        CallReg(&X86Context::ecx, ps + 0x64, 0x002A1830, {});
+        const float yaw = t_ctx->xmm[0].f[0];
+        const float a = yaw + half;
+        const float d = a - at<float>(ps, 0xA0);
+        const float turn = d * g(0x0083EBD8);
+        delta = float(int32_t(uint32_t(sse_cvtt(turn)) & 0xFFFF)) * g(0x0083EBD4);
+    } else {
+        GuestArray<float, 6> move({});
+        at<float>(move.addr(), 0) = at<float>(ps, 0x00) - title_global<float>(0x00960004);
+        at<float>(move.addr(), 4) = at<float>(ps, 0x04) - title_global<float>(0x00960008);
+        at<float>(move.addr(), 8) = at<float>(ps, 0x08) - title_global<float>(0x0096000C);
+        const int8_t forward = at<int8_t>(pm, 0x18);
+        if ((forward == 0 && at<uint8_t>(pm, 0x19) == 0) || !at<uint32_t>(ps, 0x60)) {
+            at<uint32_t>(ps, 0x78) = 0;
+            return;
+        }
+        const double zz = X87(double(at<float>(move.addr(), 8)) * double(at<float>(move.addr(), 8)));
+        const double yy = X87(double(at<float>(move.addr(), 4)) * double(at<float>(move.addr(), 4)));
+        const double s1 = X87(zz + yy);
+        const double xx = X87(double(at<float>(move.addr(), 0)) * double(at<float>(move.addr(), 0)));
+        const float sum = float(X87(s1 + xx));
+        const float len = CrtSqrt(sum);
+        if (len == g(0x0083EAFC)) {
+            at<uint32_t>(ps, 0x78) = 0;
+            return;
+        }
+        const float least = title_global<float>(0x0095FFA4) * g(0x0083ECE8);
+        if (!(len > least)) {
+            at<uint32_t>(ps, 0x78) = 0;
+            return;
+        }
+        X86Context& ctx = *t_ctx;
+        CallRegs(0x002975C0, {{&X86Context::esi, move.addr()}, {&X86Context::edi, move.addr() + 12}}, {});
+        CallRegs(0x002A0850, {{&X86Context::esi, move.addr() + 12}, {&X86Context::edi, move.addr() + 12}}, {});
+        ctx.xmm[0].f[0] = at<float>(move.addr(), 16);
+        Call(0x0029A020, {at<uint32_t>(ps, 0xA0)});
+        int32_t dir = sse_cvtt(ctx.xmm[0].f[0]);
+        if (forward < 0) {
+            const float back = float(dir) + half;
+            ctx.xmm[0].f[0] = back;
+            Call(0x00297470, {});
+            dir = sse_cvtt(ctx.xmm[0].f[0]);
+        }
+        at<int32_t>(ps, 0x78) = ClampMoveDir(dir);
+        return;
+    }
+    if (delta > half) delta = delta - g(0x0083EBCC);
+    at<int32_t>(ps, 0x78) = ClampMoveDir(sse_cvtt(delta));
+}
+
+// a footstep when the bob cycle crosses a half (bit 7 of old + 0x40 and now + 0x40 differ): with pm +0x121 0 on
+// the ground (ps +0x60) the surface's step event (0x002b6020) when step is set; in the air while mantling (ps +0x2c
+// 0x10) a trace down along the velocity (0x0083f1c0 back) with the box shrunk by 0x0083ecd0 and floored at
+// 0x0083ed78, and event 0xe on nothing or no surface, else the surface type plus 1; with pm +0x121 1 or 2 (water)
+// event 0x43 on a ladder, 0x2c when the stance moves (ps +0x2c bit 7, or ps +0x4c not 0x0083eafc), else 0x5a
+// crouched (0x10000) or 0x15
+void PM_FootstepEvent(uint32_t old, uint32_t now, uint32_t step) {
+    if (!((uint8_t(old + 0x40) ^ uint8_t(now + 0x40)) & 0x80)) return;
+    const uint32_t pm = Pm();
+    const uint8_t water = at<uint8_t>(pm, 0x121);
+    if (water == 0) {
+        const uint32_t ps = at<uint32_t>(pm, 0);
+        if (at<uint32_t>(ps, 0x60)) {
+            if (!step) return;
+            const uint32_t ev = CallReg(&X86Context::edx, at<uint32_t>(ps, 0x2C), 0x002B6020, {});
+            CallReg(&X86Context::ecx, ev, 0x002B63F0, {});
+            return;
+        }
+        if (!step || !(at<uint8_t>(ps, 0x2C) & 0x10)) return;
+        const float shrink = g(0x0083ECD0);
+        const float floor = g(0x0083ED78);
+        GuestArray<uint32_t, 4> mins({});
+        GuestArray<uint32_t, 4> maxs({});
+        GuestArray<float, 3> end({});
+        GuestArray<uint32_t, 14> trace({});
+        at<uint32_t>(trace.addr(), 0x30) = 0;
+        at<uint32_t>(trace.addr(), 0x34) = 0;
+        for (int i = 0; i < 4; i++) at<uint32_t>(mins.addr(), i * 4) = at<uint32_t>(pm, 0x100 + i * 4);
+        for (int i = 0; i < 4; i++) at<uint32_t>(maxs.addr(), i * 4) = at<uint32_t>(pm, 0x110 + i * 4);
+        at<float>(mins.addr(), 0) = at<float>(mins.addr(), 0) + shrink;
+        at<float>(mins.addr(), 4) = at<float>(mins.addr(), 4) + shrink;
+        at<float>(maxs.addr(), 0) = at<float>(maxs.addr(), 0) - shrink;
+        at<float>(maxs.addr(), 4) = at<float>(maxs.addr(), 4) - shrink;
+        at<float>(mins.addr(), 8) = floor;
+        if (floor > at<float>(maxs.addr(), 8)) at<float>(maxs.addr(), 8) = floor;
+        const float back = g(0x0083F1C0);
+        for (int i = 0; i < 3; i++) {
+            const float v = at<float>(ps, 0x64 + i * 4) * back;
+            at<float>(end.addr(), i * 4) = at<float>(ps, i * 4) - v;
+        }
+        const uint32_t mask = at<uint32_t>(pm, 0x5C) & 0xFDFEFFFFu;
+        Call(0x002EA190, {trace.addr(), ps, mins.addr(), maxs.addr(), end.addr(), at<uint32_t>(ps, 0x7C), mask});
+        uint32_t surface = uint32_t(at<int32_t>(trace.addr(), 0x24) >> 20) & 0x1F;
+        if (at<float>(trace.addr(), 0x20) == g(0x0083EB20) || surface == 0) surface = 0x0D;
+        CallReg(&X86Context::ecx, surface + 1, 0x002B63F0, {});
+        return;
+    }
+    if (water != 1 && water != 2) return;
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    const uint32_t flags = at<uint32_t>(ps, 0x2C);
+    uint32_t ev;
+    if (flags & 1) ev = 0x43;
+    else if ((flags & 0x80) || !(at<float>(ps, 0x4C) == g(0x0083EAFC))) ev = 0x2C;
+    else ev = (flags & 0x10000) ? 0x5A : 0x15;
+    AddEvent(ps, ev);
+}
 }  // namespace decomp
 
 // the player state in ecx, the height in eax, fast on the stack
@@ -1704,6 +2071,33 @@ DECOMP_FUNC(002B60A0) {
     const float scale = decomp::PM_WalkCmdScale(decomp::Arg(ctx, 0));
     ctx.xmm[0] = {};
     ctx.xmm[0].f[0] = scale;
+    decomp::ReturnCdecl(ctx);
+}
+
+// refill on the stack; busy in eax
+DECOMP_FUNC(002EE6A0) {
+    ctx.eax = decomp::PM_UpdateWeaponReload(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002BBE40) {
+    ctx.eax = decomp::PM_FinishWeaponChange();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002AC840) {
+    decomp::PM_UpdateAimDownSightFrac();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002CE160) {
+    decomp::PM_SetMovementDir();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the old bob cycle in eax, the new one on the stack, step in edx
+DECOMP_FUNC(002EBC80) {
+    decomp::PM_FootstepEvent(ctx.eax, decomp::Arg(ctx, 0), ctx.edx);
     decomp::ReturnCdecl(ctx);
 }
 
