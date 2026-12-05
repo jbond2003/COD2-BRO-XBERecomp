@@ -1,6 +1,8 @@
 // The animation trees (AnimTree) and their animations' data (XAnim).
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
+#include <bit>
+#include <cmath>
 #include <vector>
 
 #include "decomp/decomp.h"
@@ -1452,6 +1454,53 @@ uint32_t XAnim_BuildNotetracks(uint32_t node) {
     return eax;
 }
 
+// AnimTree_AdvanceTimeForModel (index in esi; cdecl: object, dt, until_done): each of the object's trees (+0, count
+// +0x2e; owner +0x88 into 0x95f51c, the tree into 0x928588) advanced (0x2cf580). With until_done only up to the next
+// notetrack: the fraction 0x2bf7d0 gives (1 for none) times dt plus 0x83eb4c, when within dt, with bl (the result)
+// set; a tree past it is left as it is. The game counts the trees in the object's argument slot and leaves the count
+// above the result in eax
+uint32_t AnimTree_AdvanceTimeForModel(uint32_t index, uint32_t obj, uint32_t dt, uint32_t until, uint32_t slot,
+                                      uint32_t eax) {
+    if (at<uint32_t>(obj, 0) == 0) return eax & ~0xFFu;
+    auto& ctx = *t_ctx;
+    title_global<uint32_t>(0x0095F51C) = at<uint32_t>(obj, 0x88);
+    uint8_t result = 0;
+    uint32_t i = 0;
+    at<uint32_t>(slot, 0) = i;
+    if (at<uint8_t>(obj, 0x2E) == 0) return 0;
+    do {
+        const uint32_t tree = at<uint32_t>(obj + i * 4, 0);
+        title_global<uint32_t>(0x00928588) = tree;
+        if (tree != 0) {
+            if ((until & 0xFF) == 0) {
+                CallReg(&X86Context::esi, index, 0x002CF580, {index, dt, 0});
+                result = 0;
+            } else {
+                CallReg(&X86Context::esi, index, 0x002BF7D0, {index, dt});
+                const float x = ctx.xmm[0].f[0];
+                if (x == g(0x0083EB20)) {
+                    CallReg(&X86Context::esi, index, 0x002CF580, {index, dt, 1});
+                    result = 0;
+                } else {
+                    const float d = std::bit_cast<float>(dt);
+                    float v = x * d;
+                    v = v + g(0x0083EB4C);
+                    ctx.xmm[0].f[0] = v;
+                    ctx.xmm[1].f[0] = d;
+                    ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+                    if (!(d < v) && !std::isnan(d) && !std::isnan(v)) {
+                        CallReg(&X86Context::esi, index, 0x002CF580, {index, std::bit_cast<uint32_t>(v), 1});
+                        result = 1;
+                    }
+                }
+            }
+        }
+        i++;
+        at<uint32_t>(slot, 0) = i;
+    } while (int32_t(i) < int32_t(at<uint8_t>(obj, 0x2E)));
+    return (i & ~0xFFu) | result;
+}
+
 }  // namespace decomp
 
 // AnimTree_CheckLeafNotes: xmm0 1 (the notes checks it reads are gone from this build)
@@ -1709,5 +1758,13 @@ DECOMP_FUNC(002C4A00) {
 
 DECOMP_FUNC(002B7E40) {
     ctx.eax = decomp::XAnim_BuildNotetracks(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the index in esi
+DECOMP_FUNC(002D7F20) {
+    using decomp::Arg;
+    const uint32_t eax = ctx.eax;
+    ctx.eax = decomp::AnimTree_AdvanceTimeForModel(ctx.esi, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp + 4, eax);
     decomp::ReturnCdecl(ctx);
 }
