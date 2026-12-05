@@ -347,6 +347,64 @@ uint32_t AnimObject_Release(uint32_t object, uint32_t slot, uint32_t eax) {
     return CallRegs(kFree, {{&X86Context::edi, object}, {&X86Context::esi, slot}}, {object});
 }
 
+// the next node of a tree iterator (edx): the left-most below the right child, else up past the parents it is the
+// right child of; nothing for the nil node. eax as the walk leaves it (the nil node reached, or the new node)
+uint32_t AnimTreeIter_Next(uint32_t it) {
+    uint32_t node = at<uint32_t>(it, 0);
+    if (at<uint8_t>(node, 0x29) != 0) return node;
+    uint32_t right = at<uint32_t>(node, 8);
+    if (at<uint8_t>(right, 0x29) == 0) {
+        uint32_t left = at<uint32_t>(right, 0);
+        while (at<uint8_t>(left, 0x29) == 0) {
+            right = left;
+            left = at<uint32_t>(right, 0);
+        }
+        at<uint32_t>(it, 0) = right;
+        return left;
+    }
+    uint32_t parent = at<uint32_t>(node, 4);
+    while (at<uint8_t>(parent, 0x29) == 0 && at<uint32_t>(it, 0) == at<uint32_t>(parent, 8)) {
+        at<uint32_t>(it, 0) = parent;
+        parent = at<uint32_t>(parent, 4);
+    }
+    at<uint32_t>(it, 0) = parent;
+    return parent;
+}
+
+// a map value (edi) copied from another (eax): its three short strings (+0, +0x1c, +0x38) and +0x54; dst in eax
+uint32_t AnimMapValue_Copy(uint32_t dst, uint32_t src) {
+    for (uint32_t k = 0; k < 3; k++) {
+        const uint32_t str = dst + k * 0x1C;
+        at<uint32_t>(str, 0x18) = 0x0F;
+        at<uint32_t>(str, 0x14) = 0;
+        at<uint8_t>(str, 4) = 0;
+        CallRegs(0x00014CE0, {{&X86Context::ecx, str}, {&X86Context::ebx, 0}, {&X86Context::edi, dst},
+                              {&X86Context::esi, k == 0 ? src : dst + 0x1C}, {&X86Context::ebp, src + 0x1C}},
+                 {src + k * 0x1C, 0, 0xFFFFFFFFu});
+    }
+    at<uint32_t>(dst + 0x1C, 0x38) = at<uint32_t>(src + 0x1C, 0x38);
+    return dst;
+}
+
+// fixes up the stored offsets a loader (the argument: +0 the owner with its bit set at +0x54, +4 the block with
+// its first bit +0x24 and count +0x28, +0xc the cursor) reaches: the cursor 4-aligned, then for each of the
+// block's bits that is set the cursor follows its stored offset; eax ends at the block
+uint32_t AnimLoader_SkipOffsets(uint32_t loader) {
+    const uint32_t cursor = at<uint32_t>(loader, 0xC);
+    at<uint32_t>(cursor, 0) = (at<uint32_t>(cursor, 0) + 3) & ~3u;
+    uint32_t block = at<uint32_t>(loader, 4);
+    for (int32_t i = 0; i < at<int32_t>(block, 0x28); i++) {
+        const int32_t bit = at<int32_t>(block, 0x24) + i;
+        const uint32_t word = at<uint32_t>(at<uint32_t>(at<uint32_t>(loader, 0), 0x54), uint32_t(bit / 32) * 4);
+        if (word & (1u << (uint32_t(bit) & 0x1F))) {
+            const uint32_t p = at<uint32_t>(cursor, 0);
+            at<uint32_t>(cursor, 0) = at<uint32_t>(p, 0) + p;
+        }
+        block = at<uint32_t>(loader, 4);
+    }
+    return block;
+}
+
 }  // namespace decomp
 
 // the weights in esi, the tree in eax; this in eax
@@ -535,4 +593,28 @@ DECOMP_FUNC(000232F0) {
 DECOMP_FUNC(000231B0) {
     ctx.eax = decomp::AnimObject_Release(ctx.edi, ctx.esi, ctx.eax);
     decomp::ReturnCdecl(ctx);
+}
+
+// the iterator in edx
+DECOMP_FUNC(00022970) {
+    ctx.eax = decomp::AnimTreeIter_Next(ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// dst in edi, src in eax; dst in eax
+DECOMP_FUNC(00022900) {
+    ctx.eax = decomp::AnimMapValue_Copy(ctx.edi, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the loader and three more arguments popped by the callee
+DECOMP_FUNC(00022A00) {
+    ctx.eax = decomp::AnimLoader_SkipOffsets(decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 0x10;
+}
+
+// the loader and six more arguments popped by the callee
+DECOMP_FUNC(00022A60) {
+    ctx.eax = decomp::AnimLoader_SkipOffsets(decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 0x1C;
 }

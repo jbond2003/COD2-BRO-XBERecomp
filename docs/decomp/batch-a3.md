@@ -32,3 +32,7 @@
 | AnimStrings_FillFrom (assign strings from one) | 0x232D0 | anim_script.cpp | fork test, bad 0 |
 | AnimStrings_CopyBackward (copy strings backward) | 0x232F0 | anim_script.cpp | fork test, bad 0 |
 | AnimObject_Release (back to its pool or freed) | 0x231B0 | anim_script.cpp | play check, bad 0 |
+| AnimTreeIter_Next (tree iterator to the next node) | 0x22970 | anim_script.cpp | fork test, bad 0 |
+| AnimMapValue_Copy (three strings and a word) | 0x22900 | anim_script.cpp | fork test, bad 0 |
+| AnimLoader_SkipOffsets (follow stored offsets by bits, 4 args) | 0x22A00 | anim_script.cpp | play check, bad 0 |
+| AnimLoader_SkipOffsets (the same, 7 args) | 0x22A60 | anim_script.cpp | fork test, bad 0 |
