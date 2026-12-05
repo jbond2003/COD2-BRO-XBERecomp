@@ -4324,6 +4324,226 @@ void FxSystem_InitBounds(uint32_t system) {
     ctx.eax = system;
 }
 
+// a shader constant (0x3e7440 on `base` + 0x60 with four values in a 16-byte aligned local) set from x, y, 0, 0
+uint32_t FxShader_SetConstant(uint32_t base, float x, float y) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, saved_ebp = ctx.ebp;
+    kernel::W32(entry - 4, saved_ebp);
+    const uint32_t L = ((entry - 4) & ~15u) - 0x10;
+    kernel::W32(L, std::bit_cast<uint32_t>(x));
+    kernel::W32(L + 4, std::bit_cast<uint32_t>(y));
+    kernel::W32(L + 8, 0);
+    kernel::W32(L + 0xC, 0);
+    ctx.ebp = entry - 4;
+    ctx.esp = L;
+    const uint32_t r = CallRegs(0x003E7440, {{&X86Context::ecx, base + 0x60}, {&X86Context::edx, L}}, {});
+    ctx.esp = entry;
+    ctx.ebp = saved_ebp;
+    return r;
+}
+
+void SetLane0(X86Xmm& x, float v) {
+    x.f[0] = v;
+    x.u[1] = x.u[2] = x.u[3] = 0;
+}
+
+// a fade constant: with s = ((1 - far alpha) - (1 - near alpha)) / (far - near, or 1 when that is 0), the constant
+// (s, (1 - near alpha) - s * near, 0, 0)
+uint32_t FxShader_SetFadeConstant(uint32_t base, float near, float far, float near_alpha, float far_alpha) {
+    X86Context& ctx = *t_ctx;
+    const float one = g(0x0083EB20);
+    float span = far;
+    span = span - near;
+    SetLane0(ctx.xmm[3], 0.0f);
+    SetLane0(ctx.xmm[4], one);
+    SetLane0(ctx.xmm[5], near);
+    float a = one;
+    a = a - near_alpha;
+    float b = one;
+    b = b - far_alpha;
+    if (span == 0.0f) span = one;
+    SetLane0(ctx.xmm[2], span);
+    b = b - a;
+    b = b / span;
+    const float s = b;
+    b = b * near;
+    a = a - b;
+    SetLane0(ctx.xmm[0], a);
+    SetLane0(ctx.xmm[1], b);
+    return FxShader_SetConstant(base, s, a);
+}
+
+// a depth range constant: near and far scaled by 0x83f2a0, s = 1 / (far - near, or 1 when that is 0), the constant
+// (s, 0 - s * near, 0, 0)
+uint32_t FxShader_SetDepthRangeConstant(uint32_t base, float near, float far) {
+    X86Context& ctx = *t_ctx;
+    const float k = g(0x0083F2A0);
+    float n = near;
+    n = n * k;
+    float f = far;
+    f = f * k;
+    f = f - n;
+    SetLane0(ctx.xmm[2], 0.0f);
+    if (f == 0.0f) f = g(0x0083EB20);
+    float s = g(0x0083EB20);
+    s = s / f;
+    SetLane0(ctx.xmm[3], s);
+    float m = s;
+    m = m * n;
+    float o = 0.0f;
+    o = o - m;
+    SetLane0(ctx.xmm[0], m);
+    SetLane0(ctx.xmm[1], o);
+    return FxShader_SetConstant(base, s, o);
+}
+
+// the 0x1d5 op (ecx, table 0x7c70a0) set up from a source: its +0x24 lanes to +0x10, two words (+0, +4) to +0x20,
+// and seven half-words (+8 to +0x20, every 4 bytes) to +0x28; eax the op
+void FxOp1d5_Init(uint32_t op, uint32_t src) {
+    X86Context& ctx = *t_ctx;
+    kernel::W32(ctx.esp - 4, ctx.ebp);
+    at<uint32_t>(op, 0) = 0x007C70A0;
+    at<uint32_t>(op, 4) = 0;
+    at<uint32_t>(op, 8) = 0;
+    for (uint32_t i = 0; i < 4; i++) {
+        ctx.xmm[0].u[i] = at<uint32_t>(src, 0x24 + i * 4);
+        at<uint32_t>(op, 0x10 + i * 4) = ctx.xmm[0].u[i];
+    }
+    at<uint32_t>(op, 0x20) = at<uint32_t>(src, 0);
+    ctx.edx = at<uint32_t>(src, 4);
+    at<uint32_t>(op, 0x24) = ctx.edx;
+    for (uint32_t i = 0; i < 6; i++) {
+        const uint16_t w = at<uint16_t>(src, 8 + i * 4);
+        ctx.edx = (ctx.edx & 0xFFFF0000u) | w;
+        at<uint16_t>(op, 0x28 + i * 2) = w;
+    }
+    const uint16_t last = at<uint16_t>(src, 0x20);
+    ctx.ecx = (src & 0xFFFF0000u) | last;
+    at<uint16_t>(op, 0x34) = last;
+    at<uint32_t>(op, 4) = 0x1D5;
+    ctx.eax = op;
+}
+
+// an emitter set (ecx: block +4, its words +8, +0xa) destroyed: its emitters freed (0x9f3c0), the global system pool
+// (0x909f64) released (0x9f660) and given back to the allocator (its table +8, with the pointer as it then is), the
+// block given back with the allocator's flag (0x909948) off around it, and 0x909f60 cleared; eax what the last
+// free leaves
+uint32_t FxEmitters_Destroy(uint32_t set) {
+    StackDepth pushes(8);  // esi, edi
+    uint32_t eax = CallRegs(0x0009F3C0, {{&X86Context::ecx, set}, {&X86Context::esi, set}}, {});
+    const uint32_t pool = title_global<uint32_t>(0x00909F64);
+    if (pool != 0) {
+        CallRegs(0x0009F660, {{&X86Context::ecx, pool}, {&X86Context::esi, set}, {&X86Context::edi, 0}}, {});
+        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+        const uint32_t now = title_global<uint32_t>(0x00909F64);
+        eax = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, at<uint32_t>(alloc, 0)},
+                                                                {&X86Context::ecx, alloc}, {&X86Context::edx, now},
+                                                                {&X86Context::esi, set}, {&X86Context::edi, 0}},
+                       {now});
+    }
+    if (at<uint32_t>(set, 4) != 0) {
+        StackDepth push_ebx(4);
+        const uint32_t flag = title_global<uint32_t>(0x00909948);
+        title_global<uint32_t>(0x00909948) = 0;
+        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+        eax = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8),
+                       {{&X86Context::eax, at<uint32_t>(alloc, 0)}, {&X86Context::ecx, alloc},
+                        {&X86Context::edx, at<uint32_t>(set, 4)}, {&X86Context::ebx, flag}, {&X86Context::esi, set},
+                        {&X86Context::edi, 0}},
+                       {at<uint32_t>(set, 4)});
+        title_global<uint32_t>(0x00909948) = flag;
+        at<uint32_t>(set, 4) = 0;
+        at<uint16_t>(set, 8) = 0;
+        at<uint16_t>(set, 0xA) = 0;
+    }
+    title_global<uint32_t>(0x00909F60) = 0;
+    return eax;
+}
+
+// an effect's (ecx) emitter entry (its table +0x58, 0x2c bytes each) set: eight words from `name`, then three
+// values (+0x20, +0x24, +0x28); eax the table, ecx the last value, edx the one before
+void FxEffect_SetEmitterEntry(uint32_t effect, uint32_t index, uint32_t name, uint32_t a, uint32_t b, uint32_t c) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(8);  // esi, edi
+    const uint32_t off = index * 0x2C;
+    const uint32_t e = at<uint32_t>(effect, 0x58) + off;
+    for (uint32_t i = 0; i < 0x20; i += 4) at<uint32_t>(e, i) = at<uint32_t>(name, i);
+    at<uint32_t>(at<uint32_t>(effect, 0x58) + off, 0x20) = a;
+    at<uint32_t>(at<uint32_t>(effect, 0x58) + off, 0x24) = b;
+    ctx.eax = at<uint32_t>(effect, 0x58);
+    at<uint32_t>(ctx.eax + off, 0x28) = c;
+    ctx.ecx = c;
+    ctx.edx = b;
+}
+
+// an action (ecx, table 0x7c6220) set up: its two lists (+4, +0xc) filled (0x9c5a0) with `a` and `b` zeros (a local
+// float 0, the slot of `a` cleared in between), +0x14 and +0x18 from `c` and `d`, and the first list's first two
+// values 0x83ef2c and 0x7c5000; eax the action
+void FxAction_Init(uint32_t action, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    StackDepth pushes(12);  // ecx (the local), esi, edi
+    const uint32_t local = entry - 4;
+    ctx.xmm[0].u[0] = ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    at<uint32_t>(action, 0) = 0x007C6220;
+    kernel::W32(local, 0);
+    CallRegs(0x0009C5A0, {{&X86Context::eax, local}, {&X86Context::ecx, action + 4}, {&X86Context::esi, action},
+                          {&X86Context::edi, action + 4}},
+             {a, local});
+    kernel::W32(entry + 4, 0);
+    CallRegs(0x0009C5A0, {{&X86Context::eax, b}, {&X86Context::ecx, action + 0xC}, {&X86Context::edx, local},
+                          {&X86Context::esi, action}, {&X86Context::edi, action + 4}},
+             {b, local});
+    at<uint32_t>(action, 0x14) = c;
+    at<uint32_t>(action, 0x18) = d;
+    const uint32_t list = at<uint32_t>(action, 4);
+    at<uint32_t>(list, 0) = title_global<uint32_t>(0x0083EF2C);
+    const uint32_t big = title_global<uint32_t>(0x007C5000);
+    at<uint32_t>(at<uint32_t>(action, 4), 4) = big;
+    ctx.xmm[0].u[0] = big;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    ctx.ecx = at<uint32_t>(action, 4);
+    ctx.edx = d;
+    ctx.eax = action;
+}
+
+// a point on a line domain (ecx: start +0x10, direction +0x20): the start plus the direction times a random number
+// (seed 0x909f6c: 0x3039 - seed * 0x3e39b193, 31 bits; its top 23 bits as a float in [1, 2), less 1), four lanes
+// through 16-byte aligned locals, into `out` with its fourth value kept; eax `out`
+void FxLineDomain_Generate(uint32_t domain, uint32_t out) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t L = ((entry - 4) & ~15u) - 0x20;
+    const uint32_t seed = (0x3039u - title_global<uint32_t>(0x00909F6C) * 0x3E39B193u) & 0x7FFFFFFFu;
+    title_global<uint32_t>(0x00909F6C) = seed;
+    const uint32_t bits = (seed >> 8) | 0x3F800000u;
+    kernel::W32(L + 0xC, bits);
+    float f = std::bit_cast<float>(bits);
+    f = f - g(0x0083EB20);
+    for (uint32_t i = 0; i < 4; i++) {
+        ctx.xmm[0].f[i] = f;
+        kernel::W32(L + 0x10 + i * 4, at<uint32_t>(domain, 0x10 + i * 4));
+    }
+    X86Xmm sum;
+    for (uint32_t i = 0; i < 4; i++) {
+        float d = at<float>(domain, 0x20 + i * 4);
+        d = d * f;
+        float s = std::bit_cast<float>(kernel::R32(L + 0x10 + i * 4));
+        s = s + d;
+        sum.f[i] = s;
+    }
+    const uint32_t keep = at<uint32_t>(out, 0xC);
+    for (uint32_t i = 0; i < 4; i++) at<float>(out, i * 4) = sum.f[i];
+    at<uint32_t>(out, 0xC) = keep;
+    ctx.xmm[0] = sum;
+    ctx.xmm[1].u[0] = keep;
+    ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+    ctx.eax = out;
+    ctx.ecx = at<uint32_t>(domain, 0x1C);
+    ctx.edx = at<uint32_t>(domain, 0x14);
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -5670,4 +5890,48 @@ DECOMP_FUNC(00096370) {
 DECOMP_FUNC(00097500) {
     decomp::FxSystem_InitBounds(ctx.ecx);
     decomp::ReturnCdecl(ctx);
+}
+
+// the base, the near and far distances and their alphas on the stack
+DECOMP_FUNC(0009DB30) {
+    ctx.eax = decomp::FxShader_SetFadeConstant(decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2),
+                                               decomp::ArgF(ctx, 3), decomp::ArgF(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the base, the near and far depths on the stack
+DECOMP_FUNC(0009DBB0) {
+    ctx.eax = decomp::FxShader_SetDepthRangeConstant(decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the op in ecx, the source on the stack (ret 4)
+DECOMP_FUNC(0009E1C0) {
+    decomp::FxOp1d5_Init(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the emitter set in ecx
+DECOMP_FUNC(0009F450) {
+    ctx.eax = decomp::FxEmitters_Destroy(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the effect in ecx; the index, the name and three values on the stack (ret 0x14)
+DECOMP_FUNC(00096500) {
+    decomp::FxEffect_SetEmitterEntry(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                     decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
+    ctx.esp += 4 + 0x14;
+}
+
+// the action in ecx, four values on the stack (ret 0x10)
+DECOMP_FUNC(0009C520) {
+    decomp::FxAction_Init(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
+    ctx.esp += 4 + 0x10;
+}
+
+// the domain in ecx; an unused value and the output on the stack (ret 8)
+DECOMP_FUNC(000A5340) {
+    decomp::FxLineDomain_Generate(ctx.ecx, decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
 }

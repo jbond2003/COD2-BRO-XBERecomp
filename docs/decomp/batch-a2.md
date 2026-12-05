@@ -24,3 +24,10 @@
 | Effect pool released (FxEffectPool_Release) | 0x9F660 | src/decomp/fx.cpp | not reached in play; made-up tests: two allocated systems, none |
 | Effect name set (FxEffect_SetName) | 0x96370 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
 | System bounds set up (FxSystem_InitBounds) | 0x97500 | src/decomp/fx.cpp | play check, 10 calls, bad 0; made-up test |
+| Shader fade constant (FxShader_SetFadeConstant) | 0x9DB30 | src/decomp/fx.cpp | play check, 300 calls, bad 0 |
+| Shader depth range constant (FxShader_SetDepthRangeConstant) | 0x9DBB0 | src/decomp/fx.cpp | play check, 300 calls, bad 0 |
+| Op 1d5 set up (FxOp1d5_Init) | 0x9E1C0 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Emitter set destroyed (FxEmitters_Destroy) | 0x9F450 | src/decomp/fx.cpp | not reached in play; made-up tests: made-up global system pool and allocated block, neither |
+| Effect emitter entry set (FxEffect_SetEmitterEntry) | 0x96500 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Action set up (FxAction_Init) | 0x9C520 | src/decomp/fx.cpp | play check, 50 calls, bad 0 |
+| Point on a line domain (FxLineDomain_Generate) | 0xA5340 | src/decomp/fx.cpp | play check, 300 calls, bad 0 |
