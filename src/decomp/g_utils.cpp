@@ -643,6 +643,102 @@ void Path_BaseName(uint32_t dest, uint32_t length, uint32_t path, int32_t size, 
     at<char>(dest, uint32_t(n)) = 0;
 }
 
+// the entity pool allocation shared by G_Spawn and G_TempEntity: the pool's alloc (0x0028c0f0, the pool in ecx)
+// for the pool id (0..0x62 from the pool table at 0x0095f638 +0x38, else none), the global allocator (0x00042c50)
+// when the id is -1 or that fails; then G_InitGentity (0x002d6ba0, the entity in eax, the id on the stack). 0 when
+// neither gives memory. The spawn count (0x00985374) is left to the callers
+uint32_t AllocGentity(uint32_t id, bool try_pool) {
+    if (try_pool) {
+        const uint32_t pools = title_global<uint32_t>(0x0095F638);
+        const uint32_t pool = (Wrap(id) >= 0 && Wrap(id) < 0x63) ? at<uint32_t>(pools, 0x38 + id * 4) : 0;
+        const uint32_t ent = CallRegs(0x0028C0F0, {{&X86Context::ecx, pool}, {&X86Context::esi, id}}, {0x10, 0x460});
+        if (ent) return CallRegs(0x002D6BA0, {{&X86Context::eax, ent}, {&X86Context::esi, id}}, {id});
+    }
+    const uint32_t ent = CallRegs(0x00042C50, {{&X86Context::esi, id}}, {0x10, 0x460});
+    if (!ent) return 0;
+    return CallRegs(0x002D6BA0, {{&X86Context::eax, ent}, {&X86Context::esi, id}}, {id});
+}
+
+// G_Spawn: a new entity from the pool id in eax (-1: the pool table's default at +0x34, the global allocator when
+// that is -1 too), the spawn count bumped; 0 when out of memory
+uint32_t G_Spawn(uint32_t id) {
+    bool try_pool = true;
+    if (id == 0xFFFFFFFF) {
+        id = at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x34);
+        if (id == 0xFFFFFFFF) try_pool = false;
+    }
+    const uint32_t ent = AllocGentity(id, try_pool);
+    title_global<uint32_t>(0x00985374) += 1;
+    return ent;
+}
+
+// G_TempEntity: an event entity (type 0x11 + event) at an origin from the default pool: the classname
+// "tempEntity" (script string 0x00984c50 into +0x25c through 0x0011d600, its configstring index through
+// 0x00292fe0 into +0x260), freed after the event (+0x1a4 1, +0x1a8 level.time), the trajectory base and current
+// origin at the origin with no delta, then linked (0x002d7fe0, edi) and 0x002fb310. eax is the entity; xmm0-xmm2
+// the origin, xmm3 0, as the game leaves them
+uint32_t G_TempEntity(uint32_t origin, uint8_t event) {
+    X86Context& c = *t_ctx;
+    const uint32_t id = at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x34);
+    const uint32_t ent = AllocGentity(id, id != 0xFFFFFFFF);
+    title_global<uint32_t>(0x00985374) += 1;
+    const uint8_t type = uint8_t(event + 0x11);
+    const uint32_t ebx = (c.ebx & ~0xFFu) | type;
+    at<uint8_t>(ent, 0) = type;
+    CallRegs(0x0011D600, {{&X86Context::ecx, ent + 0x25C}, {&X86Context::ebx, ebx}, {&X86Context::esi, ent}}, {0x00984C50});
+    const uint32_t name = at<uint32_t>(ent, 0x25C);
+    const uint32_t index = CallRegs(0x00292FE0, {{&X86Context::edx, name ? name + 6 : 0}, {&X86Context::ebx, ebx},
+                                                  {&X86Context::esi, ent}, {&X86Context::edi, name}}, {});
+    at<uint32_t>(ent, 0x260) = index;
+    at<uint32_t>(ent, 0x1A4) = 1;
+    at<uint32_t>(ent, 0x1A8) = title_global<uint32_t>(kLevelTime);
+    const float x = at<float>(origin, 0), y = at<float>(origin, 4), z = at<float>(origin, 8);
+    at<float>(ent, 0x20) = x;
+    at<float>(ent, 0x24) = y;
+    at<float>(ent, 0x28) = z;
+    at<uint32_t>(ent, 0x14) = 0;
+    at<uint32_t>(ent, 0x18) = 0;
+    at<uint32_t>(ent, 0x1C) = 0;
+    at<float>(ent, 0x34) = 0.0f;
+    at<float>(ent, 0x30) = 0.0f;
+    at<float>(ent, 0x2C) = 0.0f;
+    at<float>(ent, 0x140) = x;
+    at<float>(ent, 0x144) = y;
+    at<float>(ent, 0x148) = z;
+    const float xs[4] = {x, y, z, 0.0f};
+    for (uint32_t i = 0; i < 4; i++) {
+        c.xmm[i] = X86Xmm{};
+        c.xmm[i].f[0] = xs[i];
+    }
+    const uint32_t eax = CallRegs(0x002D7FE0, {{&X86Context::eax, origin}, {&X86Context::ebx, ebx}, {&X86Context::esi, ent},
+                                                {&X86Context::edi, ent}}, {});
+    CallRegs(0x002FB310, {{&X86Context::eax, eax}, {&X86Context::ebx, ebx}, {&X86Context::esi, ent}, {&X86Context::edi, ent}}, {});
+    return ent;
+}
+
+// G_FindConfigstringIndex: the index (from 1) of a name among the configstrings from start + 1 (0x00964ce0, script
+// strings, their text at +6), compared without case, up to max (ebx); when it is missing and create is set, the
+// first empty slot is given the name (0x002bfd80) and 0x0098601c set for the model and the 0xe0 ranges. 0 for no
+// name, when it is missing and not created (the error text built through va and dropped), or when there is no room
+uint32_t G_FindConfigstringIndex(uint32_t name, uint32_t start, int32_t max, uint32_t create, uint32_t error) {
+    if (!name || !at<uint8_t>(name, 0)) return 0;
+    int32_t i = 1;
+    for (; i < max; i++) {
+        const uint32_t cs = title_global<uint32_t>(0x00964CE0 + (start + uint32_t(i)) * 4);
+        const uint32_t text = cs ? cs + 6 : 0;
+        if (!at<uint8_t>(text, 0)) break;
+        if (!Call(kStricmp, {text, name})) return uint32_t(i);
+    }
+    if (!create) {
+        if (error) Call(0x002A93D0, {0x0083289C, error, name});
+        return 0;
+    }
+    if (i == max) return 0;
+    Call(0x002BFD80, {start + uint32_t(i), name});
+    if (start == 0x20 || start == 0xE0) title_global<uint32_t>(0x0098601C) = 1;
+    return uint32_t(i);
+}
+
 }  // namespace decomp
 
 // the handle's address in eax; the entity in eax
@@ -923,5 +1019,23 @@ DECOMP_FUNC(0024C330) {
 DECOMP_FUNC(00044500) {
     using decomp::Arg;
     decomp::Path_BaseName(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), int32_t(Arg(ctx, 3)), uint8_t(Arg(ctx, 4)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the pool id in eax
+DECOMP_FUNC(002D7030) {
+    ctx.eax = decomp::G_Spawn(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the origin and the event on the stack
+DECOMP_FUNC(002DE2D0) {
+    ctx.eax = decomp::G_TempEntity(decomp::Arg(ctx, 0), uint8_t(decomp::Arg(ctx, 1)));
+    decomp::ReturnCdecl(ctx);
+}
+// the name, the start, create and the error text on the stack, the count in ebx
+DECOMP_FUNC(002C39A0) {
+    using decomp::Arg;
+    ctx.eax = decomp::G_FindConfigstringIndex(Arg(ctx, 0), Arg(ctx, 1), int32_t(ctx.ebx), Arg(ctx, 2), Arg(ctx, 3));
     decomp::ReturnCdecl(ctx);
 }

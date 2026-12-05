@@ -383,6 +383,95 @@ float BG_GetWeaponSpread(uint32_t weapon, uint32_t ps, int32_t time, uint32_t ad
     return blend(prone, crouch);
 }
 
+// Bullet_RandomSpreadFixed: the end of a bullet with spread, from the axis and start in edi (forward, right, up,
+// then the start at +0x24) into esi: the start plus forward times the range (0x0083f010) plus right and up times
+// the spread circle's point, its radius tan(spread degrees, stack 0) times the range times a random fraction, its
+// angle random. In the game's frame: tan's result and then cos in the spread's slot, sin at -8, the fraction at
+// -0xc, the radius at -4. eax and ecx are left at the sin and cos slots
+void Bullet_RandomSpreadFixed(uint32_t out, uint32_t axis) {
+    X86Context& ctx = *t_ctx;
+    X86Context& c = ctx;
+    const uint32_t entry = c.esp;
+    struct EspGuard {
+        uint32_t e;
+        ~EspGuard() { t_ctx->esp = e; }
+    } keep{entry};
+    const uint32_t frame = entry - 0x0C;
+    c.esp = frame;
+    const uint32_t spread_slot = entry + 4, sin_slot = entry - 8, frac_slot = entry - 0x0C, radius_slot = entry - 4;
+    double a = X87(double(at<float>(spread_slot, 0)) * double(g(0x0083ED00)));
+    a = X87(a / double(g(0x0083EB60)));
+    x87_push(c, a);
+    Call(0x0033AF10, {});
+    at<float>(spread_slot, 0) = float(X87_ST(0));
+    x87_pop(c);
+    const double r = X87(double(at<float>(spread_slot, 0)) * double(g(0x0083F010)));
+    at<float>(radius_slot, 0) = float(r);
+    float angle = float(Wrap(Call(0x001EFCC0, {})));
+    angle = angle / g(0x0083EBC8);
+    angle = angle * g(0x0083EBCC);
+    at<float>(spread_slot, 0) = angle;
+    float frac = float(Wrap(Call(0x001EFCC0, {})));
+    frac = frac / g(0x0083EBC8);
+    at<float>(frac_slot, 0) = frac;
+    float rad = at<float>(spread_slot, 0);
+    rad = rad * g(0x0083ED00);
+    rad = rad / g(0x0083EB60);
+    CallRegs(0x000110F0, {{&X86Context::eax, sin_slot}, {&X86Context::ecx, spread_slot}}, {Bits(rad)});
+    c.eax = sin_slot;
+    c.ecx = spread_slot;
+    float x3 = at<float>(axis, 0);
+    float x2 = at<float>(frac_slot, 0);
+    float x0 = at<float>(spread_slot, 0);
+    float x1 = at<float>(sin_slot, 0);
+    x0 = x0 * x2;
+    x1 = x1 * x2;
+    x2 = at<float>(radius_slot, 0);
+    x0 = x0 * x2;
+    x1 = x1 * x2;
+    x2 = g(0x0083F010);
+    x3 = x3 * x2;
+    x3 = x3 + at<float>(axis, 0x24);
+    at<float>(out, 0) = x3;
+    x3 = at<float>(axis, 4);
+    x3 = x3 * x2;
+    x3 = x3 + at<float>(axis, 0x28);
+    at<float>(out, 4) = x3;
+    x3 = at<float>(axis, 8);
+    x3 = x3 * x2;
+    x3 = x3 + at<float>(axis, 0x2C);
+    at<float>(out, 8) = x3;
+    x2 = at<float>(axis, 0x0C);
+    x2 = x2 * x0;
+    x2 = x2 + at<float>(out, 0);
+    at<float>(out, 0) = x2;
+    x2 = at<float>(axis, 0x10);
+    x2 = x2 * x0;
+    x2 = x2 + at<float>(out, 4);
+    at<float>(out, 4) = x2;
+    x2 = at<float>(axis, 0x14);
+    x2 = x2 * x0;
+    x2 = x2 + x3;
+    at<float>(out, 8) = x2;
+    x0 = at<float>(axis, 0x18);
+    x0 = x0 * x1;
+    x0 = x0 + at<float>(out, 0);
+    at<float>(out, 0) = x0;
+    x0 = at<float>(axis, 0x1C);
+    x0 = x0 * x1;
+    x0 = x0 + at<float>(out, 4);
+    at<float>(out, 4) = x0;
+    x0 = at<float>(axis, 0x20);
+    x0 = x0 * x1;
+    x0 = x0 + x2;
+    at<float>(out, 8) = x0;
+    const float xs[4] = {x0, x1, x2, x3};
+    for (uint32_t i = 0; i < 4; i++) {
+        c.xmm[i] = X86Xmm{};
+        c.xmm[i].f[0] = xs[i];
+    }
+}
+
 }  // namespace decomp
 
 // the hash in esi; the index in eax
@@ -486,5 +575,11 @@ DECOMP_FUNC(002B6710) {
 // the weapon in edx, the player state in ecx, the time and ads on the stack; the answer in xmm0
 DECOMP_FUNC(002B4D80) {
     ctx.xmm[0].f[0] = decomp::BG_GetWeaponSpread(ctx.edx, ctx.ecx, int32_t(decomp::Arg(ctx, 0)), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the end in esi, the axis and start in edi; the spread in degrees on the stack
+DECOMP_FUNC(002D5BF0) {
+    decomp::Bullet_RandomSpreadFixed(ctx.esi, ctx.edi);
     decomp::ReturnCdecl(ctx);
 }
