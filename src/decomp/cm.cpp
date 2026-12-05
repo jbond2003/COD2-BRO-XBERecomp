@@ -2972,6 +2972,108 @@ uint32_t CM_PushSphereOutOfTriangle(uint32_t center, uint32_t out, float r, uint
     return (eax & ~0xFFu) | 1;
 }
 
+// CM_RayHitCandidates: the hit test behind CM_RayTraceCandidates: a segment (a2 start, a3 end) not shorter than
+// 0x0082e6a0 squared, first through the listed brushes (a1 +0x800, count +0x804) by 0x002cbca0 with the trace work
+// (ecx): a hit writes the point at the work's fraction, its plane (+0x110), and the brush's surface flags and
+// contents (+4, +8) to a4..a6; then the listed mesh triangles (a0 +0x1000: mesh and triangle pairs, count +0x1004):
+// one whose plane the start is in front of (above 0x0083ed50) and the end not (at most 0x0082e6a0), its crossing
+// nearer than the end and inside its three edges (as in CM_SegmentHitsMeshTriangle) writes its point, plane and
+// the mesh's flags and contents. al 1 after any hit (the rest of eax the triangle count)
+uint32_t CM_RayHitCandidates(uint32_t tw, uint32_t triangles, uint32_t brushes, uint32_t start, uint32_t end,
+                             uint32_t point, uint32_t flags, uint32_t contents) {
+    KeepEsp keep;
+    t_ctx->esp = ((t_ctx->esp - 4) & ~15u) - 0xC0;
+    float S[4], E[4], d[4];
+    for (uint32_t k = 0; k < 4; k++) S[k] = at<float>(start, k * 4), E[k] = at<float>(end, k * 4), d[k] = E[k] - S[k];
+    auto dot3 = [](const float* a, const float* b) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = a[k] * b[k];
+        const float xy = m[0] + m[1];
+        return xy + m[2];
+    };
+    const float len2 = dot3(d, d);
+    if (!(g(0x0082E6A0) <= len2)) return end & ~0xFFu;
+    uint8_t hit = 0;
+    const int32_t nb = at<int32_t>(brushes, 0x804);
+    for (int32_t i = 0; i < nb; i++) {
+        const uint32_t brush = at<uint32_t>(at<uint32_t>(brushes, 0x800), uint32_t(i) * 4);
+        if (!(CallRegs(0x002CBCA0, {{&X86Context::eax, tw}}, {brush}) & 0xFF)) continue;
+        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(point, 0x10 + k * 4) = at<uint32_t>(tw, 0x110 + k * 4);
+        const float f = at<float>(tw, 0x120);
+        for (uint32_t k = 0; k < 4; k++) {
+            const float s = at<float>(start, k * 4);
+            const float dk = at<float>(end, k * 4) - s;
+            const float m = f * dk;
+            at<float>(point, k * 4) = s + m;
+        }
+        at<uint32_t>(flags, 0) = at<uint32_t>(brush, 4);
+        at<uint32_t>(contents, 0) = at<uint32_t>(brush, 8);
+        hit = 1;
+    }
+    const int32_t nt = at<int32_t>(triangles, 0x1004);
+    // (a x b) as the game's shuffles make it, dotted with the plane
+    auto edge = [&](const float* a, const float* b, const float* n) {
+        float w[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            const uint32_t k1 = (k + 1) % 3;
+            const float u = a[k] * b[k1];
+            const float v = a[k1] * b[k];
+            w[k] = u - v;
+        }
+        const float r[3] = {w[1], w[2], w[0]};
+        return dot3(r, n);
+    };
+    for (int32_t i = 0; i < nt; i++) {
+        const uint32_t entry = at<uint32_t>(triangles, 0x1000) + uint32_t(i) * 8;
+        const uint32_t mesh = at<uint32_t>(entry, 0), tri = at<uint32_t>(entry, 4);
+        const uint32_t plane = at<uint32_t>(mesh, 0x44) + (tri << 4);
+        float P[4], st[4], en[4];
+        for (uint32_t k = 0; k < 4; k++)
+            P[k] = at<float>(plane, k * 4), st[k] = at<float>(start, k * 4), en[k] = at<float>(end, k * 4);
+        const float ds = dot3(P, st) + P[3];
+        const float de = dot3(P, en) + P[3];
+        if (!(ds > g(0x0083ED50))) continue;
+        if (!(de <= g(0x0082E6A0))) continue;
+        const float span = de - ds;
+        float H[4], off[4];
+        for (uint32_t k = 0; k < 4; k++) {
+            const float x = st[k] * de;
+            const float y = en[k] * ds;
+            const float z = x - y;
+            H[k] = z / span;
+            off[k] = st[k] - H[k];
+        }
+        if (!(len2 > dot3(off, off))) continue;
+        const uint32_t idx = at<uint32_t>(at<uint32_t>(mesh, 0x3C), tri * 4);
+        const uint32_t corners = at<uint32_t>(mesh, 0x34);
+        float v0[3], v1[3], v2[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            v0[k] = at<float>(corners + (idx & 0x3F) * 16, k * 4);
+            v1[k] = at<float>(corners + ((idx >> 6) & 0x3F) * 16, k * 4);
+            v2[k] = at<float>(corners + ((idx >> 12) & 0x3F) * 16, k * 4);
+        }
+        float a[3], b[3];
+        for (uint32_t k = 0; k < 3; k++) a[k] = v0[k] - v1[k], b[k] = H[k] - v1[k];
+        const float c1 = edge(a, b, P);
+        for (uint32_t k = 0; k < 3; k++) a[k] = v1[k] - v2[k], b[k] = H[k] - v2[k];
+        const float c2 = edge(a, b, P);
+        for (uint32_t k = 0; k < 3; k++) a[k] = v2[k] - v0[k], b[k] = H[k] - v0[k];
+        const float c3 = edge(a, b, P);
+        const float cs[3] = {c3, c2, c1};
+        bool out = false;
+        for (uint32_t k = 0; k < 3; k++) out |= cs[k] < title_global<float>(0x0082E680 + k * 4);
+        if (out) continue;
+        for (uint32_t k = 0; k < 4; k++) {
+            at<uint32_t>(point, 0x10 + k * 4) = at<uint32_t>(plane, k * 4);
+            at<float>(point, k * 4) = H[k];
+        }
+        at<uint32_t>(flags, 0) = at<uint32_t>(mesh, 4);
+        at<uint32_t>(contents, 0) = at<uint32_t>(mesh, 8);
+        hit = 1;
+    }
+    return (uint32_t(nt) & ~0xFFu) | hit;
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -3397,6 +3499,14 @@ DECOMP_FUNC(002DA4D0) {
 DECOMP_FUNC(002D1F30) {
     ctx.eax = decomp::CM_PushSphereOutOfTriangle(ctx.eax, ctx.ecx, decomp::ArgF(ctx, 0), decomp::Arg(ctx, 1),
                                                  decomp::Arg(ctx, 2), decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
+
+// ecx trace work; triangles, brushes, start, end, point, flags and contents on the stack; the answer in al
+DECOMP_FUNC(002D3360) {
+    ctx.eax = decomp::CM_RayHitCandidates(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                          decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5),
+                                          decomp::Arg(ctx, 6));
     decomp::ReturnCdecl(ctx);
 }
 
