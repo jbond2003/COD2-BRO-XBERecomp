@@ -21,3 +21,10 @@
 | Fading components update | 0x296C00 | src/decomp/fx.cpp | play (ok 300) |
 | Sound component parent set | 0x29B010 | src/decomp/fx.cpp | play (ok 300) |
 | Emitter matrix set | 0x972C0 | src/decomp/fx.cpp | play (ok 300) |
+| Effect parameter set by id | 0x296B00 | src/decomp/fx.cpp | made-up calls, a match, no match, an empty list |
+| Effect parameter broadcast | 0x296B80 | src/decomp/fx.cpp | play (ok 300) |
+| Box radius (x87 result) | 0x95D60 | src/decomp/fx.cpp | play (ok 300) |
+| Particle velocity drag action | 0xA14D0 | src/decomp/fx.cpp | play (ok 300) |
+| Particle vector angular drag action | 0xA1600 | src/decomp/fx.cpp | made-up calls, four rates, empty and three particles |
+| Emitter particles begin | 0x97200 | src/decomp/fx.cpp | play (ok 300) |
+| Component position | 0x29B0F0 | src/decomp/fx.cpp | made-up calls, from a parent and from a live entity |

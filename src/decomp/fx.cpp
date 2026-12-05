@@ -2381,6 +2381,225 @@ uint32_t FxEmitter_SetMatrix(uint32_t emitter, uint32_t matrix) {
     return unset ? third : fourth;
 }
 
+// every effect in a list with the id (+0x4c) has each of its components called through their table (+0x14 with
+// one argument, or +8 with two); the two locals keep the index and the place in the list; eax the list
+uint32_t FX_CallComponentsById(uint32_t list, uint32_t id, uint32_t slot, uint32_t a, uint32_t b, bool two) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, 0);  // the index
+    StackDepth locals(8);
+    if (at<uint32_t>(list, 0) == 0) return list;
+    kernel::W32(entry - 0xC, ctx.ebx);
+    kernel::W32(entry - 0x10, ctx.ebp);
+    kernel::W32(entry - 0x14, ctx.esi);
+    kernel::W32(entry - 0x18, ctx.edi);
+    StackDepth pushes(16);
+    uint32_t i = 0, p = list + 4;
+    kernel::W32(entry - 8, p);
+    do {
+        const uint32_t effect = at<uint32_t>(p, 0);
+        if (at<uint32_t>(effect, 0x4C) == id) {
+            for (uint32_t j = 0; j < at<uint32_t>(effect, 0); j++) {
+                const uint32_t component = at<uint32_t>(effect, 4 + j * 4);
+                const uint32_t table = at<uint32_t>(component, 0);
+                if (two)
+                    CallRegs(at<uint32_t>(table, slot), {{&X86Context::eax, a}, {&X86Context::ecx, component},
+                                                         {&X86Context::edx, table}, {&X86Context::ebx, effect},
+                                                         {&X86Context::ebp, b}, {&X86Context::esi, j},
+                                                         {&X86Context::edi, effect + 4 + j * 4}},
+                             {a, b});
+                else
+                    CallRegs(at<uint32_t>(table, slot), {{&X86Context::ecx, component}, {&X86Context::edx, table},
+                                                         {&X86Context::ebx, effect}, {&X86Context::ebp, a},
+                                                         {&X86Context::esi, j}, {&X86Context::edi, effect + 4 + j * 4}},
+                             {a});
+            }
+        }
+        i++;
+        p += 4;
+        kernel::W32(entry - 4, i);
+        kernel::W32(entry - 8, p);
+        ctx.ecx = i;
+        ctx.edx = at<uint32_t>(list, 0);
+    } while (i < at<uint32_t>(list, 0));
+    return list;
+}
+
+// the size of a box (ecx: min +0, max +0x10): half the length of max minus min (rsqrt as 1 / sqrt, refined once by
+// 0x7c4df0 and 0x7c4e00; the squared length itself when it equals 0x7c4e10), returned on the x87 stack
+void FxBox_Radius(uint32_t box) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t frame = (entry - 4) & ~15u;
+    X86Xmm sq, r, x2;
+    for (uint32_t i = 0; i < 4; i++) {
+        float d = at<float>(box, 0x10 + i * 4);
+        d = d - at<float>(box, i * 4);
+        d = d * d;
+        sq.f[i] = d;
+    }
+    for (uint32_t i = 0; i < 4; i++) x2.f[i] = sq.f[1];
+    float len = sq.f[0];
+    len = len + sq.f[1];
+    len = len + sq.f[2];
+    sq.f[0] = len;
+    for (uint32_t i = 0; i < 4; i++) at<float>(frame - 0x20, i * 4) = sq.f[i];
+    if (len == g(0x007C4E10) || len != len) {
+        r = sq;
+        ctx.eax = sq.u[3];
+        ctx.ecx = sq.u[1];
+        ctx.edx = sq.u[2];
+    } else {
+        float y = std::sqrt(len);
+        y = 1.0f / y;
+        float x0 = len * y;
+        float x3 = x0 * y;
+        float x1 = g(0x007C4DF0);
+        x1 = x1 - x3;
+        x1 = x1 * x0;
+        for (uint32_t i = 1; i < 4; i++) r.u[i] = title_global<uint32_t>(0x007C4DF0 + i * 4);
+        float v = x1 * g(0x007C4E00);
+        r.f[0] = v;
+        for (uint32_t i = 0; i < 4; i++) x2.u[i] = title_global<uint32_t>(0x007C4E00 + i * 4);
+    }
+    const float half = g(0x0083EB24);
+    for (uint32_t i = 0; i < 4; i++) {
+        float v = r.f[i];
+        v = v * half;
+        r.f[i] = v;
+        at<float>(frame - 0x10, i * 4) = v;
+        ctx.xmm[1].f[i] = half;
+    }
+    ctx.xmm[0] = r;
+    ctx.xmm[2] = x2;
+    x87_push(ctx, double(r.f[0]));
+}
+
+// a vector drag action (ecx: its rate +4 → +8): the three floats at byte `offset_at` of each particle from `begin`
+// to `end` (the stride the data's +0x88) scaled by the same cubic as the angular drag, four lanes at once through a
+// local with three kept
+void VectorDrag(uint32_t action, uint32_t begin, uint32_t end, uint32_t data, float time, uint32_t offset_at) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t frame = (entry - 4) & ~15u;
+    kernel::W32(frame - 0x1C, ctx.esi);
+    kernel::W32(frame - 0x20, ctx.edi);
+    float x = at<float>(at<uint32_t>(action, 4), 8);
+    x = x * time;
+    const uint32_t offset = at<uint8_t>(data, offset_at);
+    const uint32_t stride = at<uint32_t>(data, 0x88);
+    const float one = g(0x0083EB20);
+    float m = 0.0f;
+    m = m - x;
+    float f = m * g(0x007C90B8);
+    f = f + g(0x0083EB24);
+    f = f * m;
+    const uint32_t stop = offset + end;
+    uint32_t p = begin + offset;
+    f = f + one;
+    f = f * m;
+    f = f + one;
+    ctx.edx = stride;
+    ctx.ecx = stop;
+    X86Xmm& x0 = ctx.xmm[0];
+    x0.f[0] = f;
+    x0.u[1] = x0.u[2] = x0.u[3] = 0;
+    ctx.xmm[1].f[0] = m;
+    ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+    ctx.xmm[2].f[0] = one;
+    ctx.xmm[2].u[1] = ctx.xmm[2].u[2] = ctx.xmm[2].u[3] = 0;
+    if (p != stop) {
+        ctx.xmm[1].u[0] = at<uint32_t>(frame - 4, 0);
+        for (uint32_t i = 0; i < 4; i++) ctx.xmm[2].f[i] = f;
+        for (; p != stop; p += stride) {
+            for (uint32_t i = 0; i < 4; i++) {
+                float v = at<float>(p, i * 4);
+                v = v * f;
+                x0.f[i] = v;
+                at<float>(frame - 0x10, i * 4) = v;
+            }
+            for (uint32_t i = 0; i < 3; i++) at<float>(p, i * 4) = x0.f[i];
+        }
+    }
+    ctx.eax = p;
+}
+
+// an emitter's (ecx) particles opened for an update: none (0) when it has no block (+0xbc); else the block and its
+// end (count +0xc0 times the stride +0x88) given back and kept in 0x909ec8/0x909ecc with the time (0x909ed0), the
+// bounds start (0x909ee0: 0x7c5000 four times, then that xor 0x7c52d0) and the kill queue (0x909ed4) reset
+uint32_t FxEmitter_BeginParticles(uint32_t emitter, uint32_t out_begin, uint32_t out_end, uint32_t time_bits) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t frame = (entry - 4) & ~15u;
+    kernel::W32(frame - 0x2C, ctx.esi);
+    kernel::W32(frame - 0x30, ctx.edi);
+    if (at<uint32_t>(emitter, 0xBC) == 0) return 0;
+    title_global<uint32_t>(0x00909ED0) = time_bits;
+    const uint32_t block = at<uint32_t>(emitter, 0xBC);
+    at<uint32_t>(out_begin, 0) = block;
+    title_global<uint32_t>(0x00909EC8) = block;
+    const uint32_t end = Wrap(at<uint32_t>(emitter, 0xC0) * at<uint32_t>(emitter, 0x88) + at<uint32_t>(out_begin, 0));
+    at<uint32_t>(out_end, 0) = end;
+    const uint32_t c = title_global<uint32_t>(0x007C5000);
+    for (uint32_t i = 0; i < 4; i++) {
+        const uint32_t x = title_global<uint32_t>(0x007C52D0 + i * 4) ^ c;
+        ctx.xmm[0].u[i] = c;
+        ctx.xmm[1].u[i] = x;
+        at<uint32_t>(frame - 0x20, i * 4) = c;
+        at<uint32_t>(frame - 0x10, i * 4) = x;
+        title_global<uint32_t>(0x00909EE0 + i * 4) = c;
+        title_global<uint32_t>(0x00909EF0 + i * 4) = x;
+    }
+    title_global<uint32_t>(0x00909ECC) = end;
+    title_global<uint32_t>(0x00909ED4) = 0;
+    ctx.ecx = 0;
+    ctx.edx = out_end;
+    return 1;
+}
+
+// a component's (edx) position into `out` (eax, 16 bytes): its parent's (+0x14) origin (+0x30), else its entity's
+// (handle +0xc in the entity table 0x97a968) origin (+0x140) with x again in the fourth lane
+uint32_t FxComponent_GetPosition(uint32_t component, uint32_t out) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t frame = (entry - 4) & ~15u;
+    kernel::W32(frame - 0x1C, ctx.esi);
+    kernel::W32(frame - 0x20, ctx.edi);
+    const uint32_t parent = at<uint32_t>(component, 0x14);
+    if (parent != 0) {
+        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(out, i) = at<uint32_t>(parent, 0x30 + i);
+        ctx.ecx = at<uint32_t>(parent, 0x3C);
+        ctx.edx = out;
+        return out;
+    }
+    const uint32_t handle = at<uint32_t>(component, 0xC);
+    const uint32_t slot = handle & 0xFFF;
+    ctx.ecx = slot;
+    ctx.edx = handle;
+    uint32_t entity = 0;
+    if (int32_t(slot) < 0x540) {
+        ctx.edx = handle >> 12;
+        if (handle >> 12 == title_global<uint32_t>(0x0097A96C + slot * 8))
+            entity = title_global<uint32_t>(0x0097A968 + slot * 8);
+    }
+    const uint32_t x = at<uint32_t>(entity, 0x140), y = at<uint32_t>(entity, 0x144), z = at<uint32_t>(entity, 0x148);
+    const uint32_t v[4] = {x, y, z, x};
+    for (uint32_t i = 0; i < 4; i++) {
+        at<uint32_t>(frame - 0x10, i * 4) = v[i];
+        ctx.xmm[0].u[i] = v[i];
+        at<uint32_t>(out, i * 4) = v[i];
+    }
+    ctx.xmm[1].u[0] = y;
+    ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+    ctx.xmm[2].u[0] = z;
+    ctx.xmm[2].u[1] = ctx.xmm[2].u[2] = ctx.xmm[2].u[3] = 0;
+    return out;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -3118,5 +3337,50 @@ DECOMP_FUNC(0029B010) {
 DECOMP_FUNC(000972C0) {
     ctx.eax = decomp::FxEmitter_SetMatrix(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
+}
+
+// the list, the id and the value on the stack (ret 0xc): each matching effect's components' +0x14
+DECOMP_FUNC(00296B00) {
+    ctx.eax = decomp::FX_CallComponentsById(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 0x14, decomp::Arg(ctx, 2), 0,
+                                            false);
+    ctx.esp += 4 + 0xC;
+}
+
+// the list, the id and two values on the stack (ret 0x10): each matching effect's components' +8
+DECOMP_FUNC(00296B80) {
+    ctx.eax = decomp::FX_CallComponentsById(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 8, decomp::Arg(ctx, 2),
+                                            decomp::Arg(ctx, 3), true);
+    ctx.esp += 4 + 0x10;
+}
+
+// the box in ecx; the radius on the x87 stack
+DECOMP_FUNC(00095D60) {
+    decomp::FxBox_Radius(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the action in ecx; begin, end, the data, two unused and the time on the stack (ret 0x18)
+DECOMP_FUNC(000A14D0) {
+    decomp::VectorDrag(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::ArgF(ctx, 5),
+                       0x97);
+    ctx.esp += 4 + 0x18;
+}
+
+DECOMP_FUNC(000A1600) {
+    decomp::VectorDrag(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::ArgF(ctx, 5),
+                       0x9A);
+    ctx.esp += 4 + 0x18;
+}
+
+// the emitter in ecx; where the block and its end go and the time on the stack (ret 0xc)
+DECOMP_FUNC(00097200) {
+    ctx.eax = decomp::FxEmitter_BeginParticles(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+
+// the component in edx, out in eax
+DECOMP_FUNC(0029B0F0) {
+    ctx.eax = decomp::FxComponent_GetPosition(ctx.edx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
 }
 
