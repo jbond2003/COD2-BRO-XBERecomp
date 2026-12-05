@@ -1,4 +1,4 @@
-// The NAL animation library's math: 4x4 matrices from rows and the quaternion+translation transforms.
+// The NAL animation library's math: 4x4 matrices from rows, rigid inverses and the quaternion+translation transforms.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -7,6 +7,7 @@ namespace decomp {
 
 void AnimQuat_ToMatrix(uint32_t m, uint32_t quat);                         // anim_script.cpp
 void AnimMatrix_TransformPoint(uint32_t out, uint32_t point, uint32_t m);  // anim_script.cpp
+void AnimTransform_Multiply(uint32_t out, uint32_t a, uint32_t b);         // anim_script.cpp
 
 // Mat44_FromRows: the matrix (ecx) from four rows of 4 dwords
 void Mat44_FromRows(uint32_t m, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3) {
@@ -36,6 +37,66 @@ void QuatTrans_Inverse(uint32_t src, uint32_t out) {
     for (uint32_t i = 0; i < 3; i++) at<uint32_t>(out, 0x10 + i * 4) = at<uint32_t>(moved.addr(), i * 4);
 }
 
+// Mat44_InverseRigid: the inverse of a rigid matrix (ecx: rotation rows, translation at +0x30) into out: the
+// rotation transposed and the translation turned back and negated, the last column (0, 0, 0, 1); xmm0..xmm6 as
+// the game leaves them
+void Mat44_InverseRigid(uint32_t m, uint32_t out) {
+    float r[12];
+    for (uint32_t i = 0; i < 12; i++) r[i] = at<float>(m, (i / 3) * 0x10 + (i % 3) * 4);
+    const float tx = at<float>(m, 0x30);
+    const float ty = at<float>(m, 0x34);
+    const float tz = at<float>(m, 0x38);
+    float w[3];
+    float s1 = 0, s2 = 0, s3 = 0;
+    for (int k = 0; k < 3; k++) {
+        // row k of the transposed rotation is column k: r[k], r[3 + k], r[6 + k]
+        s1 = tz * r[k * 3 + 2];
+        s3 = ty * r[k * 3 + 1];
+        s1 = s1 + s3;
+        s2 = tx * r[k * 3 + 0];
+        s1 = s1 + s2;
+        w[k] = 0.0f - s1;
+    }
+    const uint32_t one = title_global<uint32_t>(0x0083EB20);
+    for (uint32_t k = 0; k < 3; k++) {
+        for (uint32_t j = 0; j < 3; j++) at<float>(out, k * 0x10 + j * 4) = r[j * 3 + k];
+        at<uint32_t>(out, k * 0x10 + 0x0C) = 0;
+    }
+    for (uint32_t k = 0; k < 3; k++) at<float>(out, 0x30 + k * 4) = w[k];
+    at<uint32_t>(out, 0x3C) = one;
+    auto set = [](int reg, float v) {
+        for (int i = 0; i < 4; i++) t_ctx->xmm[reg].u[i] = 0;
+        t_ctx->xmm[reg].u[0] = Bits(v);
+    };
+    set(0, w[2]), set(1, s1), set(2, s2), set(3, s3), set(4, r[6]), set(5, r[7]), set(6, r[8]);
+}
+
+// QuatTrans_Power: a rotation and translation (second argument: quaternion, then 3 floats at +0x10) composed with
+// itself power (third argument) times by squaring, from the identity (0x00909850), into out (first argument)
+void QuatTrans_Power(uint32_t out, uint32_t qt, uint32_t power) {
+    GuestArray<uint32_t, 8> result({});
+    GuestArray<uint32_t, 8> base({});
+    GuestArray<uint32_t, 8> product({});
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(base.addr(), i) = at<uint32_t>(qt, i);
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(base.addr(), 0x10 + i) = at<uint32_t>(qt, 0x10 + i);
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(result.addr(), i) = title_global<uint32_t>(0x00909850 + i);
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(result.addr(), 0x10 + i) = title_global<uint32_t>(0x00909860 + i);
+    int32_t n = int32_t(power);
+    while (n != 0) {
+        if (n & 1) {
+            AnimTransform_Multiply(product.addr(), result.addr(), base.addr());
+            for (uint32_t i = 0; i < 32; i += 4) at<uint32_t>(result.addr(), i) = at<uint32_t>(product.addr(), i);
+        }
+        n >>= 1;
+        AnimTransform_Multiply(product.addr(), base.addr(), base.addr());
+        for (uint32_t i = 0; i < 32; i += 4) at<uint32_t>(base.addr(), i) = at<uint32_t>(product.addr(), i);
+    }
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(out, i) = at<uint32_t>(result.addr(), i);
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(out, 0x10 + i) = at<uint32_t>(result.addr(), 0x10 + i);
+    for (int i = 0; i < 4; i++) t_ctx->xmm[0].u[i] = 0;
+    t_ctx->xmm[0].u[0] = at<uint32_t>(out, 0x18);
+}
+
 }  // namespace decomp
 
 // out in ecx, the four rows popped by the callee; out in eax
@@ -56,4 +117,14 @@ DECOMP_FUNC(0008D730) {
     ctx.ecx = decomp::at<uint32_t>(out, 0x18);
     ctx.edx = decomp::at<uint32_t>(out, 0x14);
     ctx.esp += 8;
+}
+
+// out, the transform and the power on the stack; out in eax
+DECOMP_FUNC(0008D7E0) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    decomp::QuatTrans_Power(out, decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.eax = out;
+    ctx.ecx = out;
+    ctx.edx = decomp::at<uint32_t>(out, 0x0C);
+    decomp::ReturnCdecl(ctx);
 }

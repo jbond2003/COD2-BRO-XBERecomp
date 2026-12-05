@@ -13,3 +13,10 @@
 | NAL_BlockCache_Extend (a block's piece chain grown down to a frame) | 0x8F380 | nal_anim.cpp | play check ok 10 bad 0 |
 | NAL_StreamedAnim_RequestNext (the next streamed read) | 0x8E560 | nal_anim.cpp | play check ok 10 bad 0 |
 | NAL_AnimFile_Fixup (skeletons looked up, clips typed and registered) | 0x8D9B0 | nal_anim.cpp | play check ok 10 bad 0 |
+| NAL_AnimState_InitFrom (a state for another's type, optionally a copy) | 0x87BB0 | nal_anim.cpp | play check ok 300 bad 0 |
+| QuatTrans_Power (a transform composed with itself n times) | 0x8D7E0 | nal_math.cpp | play check ok 50 bad 0 |
+| NAL_StreamedAnim_Setup (skeletons, clips typed and bound) | 0x8E480 | nal_anim.cpp | play check ok 1 bad 0 |
+| Anim_InitManagers (pool, managers, registries, block cache) | 0x7BAC0 | nal_anim.cpp | play check ok 1 bad 0 |
+| NAL_GenericAnim_Unload (decoded blocks released, offsets made relative) | 0x872E0 | nal_anim.cpp | play check ok 10 bad 0 |
+| NAL_AnimState_Blend (two states blended by a weight) | 0x87890 | nal_anim.cpp | play check ok 300 bad 0 |
+| NAL_BlockCache_Alloc (a block and its pieces for a clip's frames) | 0x8F280 | nal_anim.cpp | play check ok 10 bad 0 |
