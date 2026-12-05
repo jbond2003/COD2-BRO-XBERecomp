@@ -55,6 +55,21 @@ uint32_t ScreenMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828
 // panel +0x34, child +0x38
 uint32_t OptionsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00829348, 0x34, false, {{0x38, false}}); }
 
+// panel +0x34
+uint32_t PauseMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x008289F8, 0x34, false, {}); }
+
+// panel +0x34
+uint32_t AdvancedOptionsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0082A388, 0x34, false, {}); }
+
+// panel +0x34
+uint32_t LoadingMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00829180, 0x34, false, {}); }
+
+// panel +0x34
+uint32_t LoadAfricaMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0082A1F8, 0x34, false, {}); }
+
+// panel +0x34
+uint32_t LoadSicilyMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828718, 0x34, false, {}); }
+
 }  // namespace decomp
 
 // the destructors: the menu in eax
@@ -80,6 +95,31 @@ DECOMP_FUNC(00012820) {
 
 DECOMP_FUNC(00012A80) {
     ctx.eax = decomp::OptionsMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00012B80) {
+    ctx.eax = decomp::PauseMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00012C00) {
+    ctx.eax = decomp::AdvancedOptionsMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00012CA0) {
+    ctx.eax = decomp::LoadingMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00012D20) {
+    ctx.eax = decomp::LoadAfricaMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00012DA0) {
+    ctx.eax = decomp::LoadSicilyMenu_Dtor(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -119,6 +159,46 @@ DECOMP_FUNC(00012930) {
 DECOMP_FUNC(00012B60) {
     const uint32_t menu = ctx.ecx;
     decomp::OptionsMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00012BE0) {
+    const uint32_t menu = ctx.ecx;
+    decomp::PauseMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00012C80) {
+    const uint32_t menu = ctx.ecx;
+    decomp::AdvancedOptionsMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00012D00) {
+    const uint32_t menu = ctx.ecx;
+    decomp::LoadingMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00012D80) {
+    const uint32_t menu = ctx.ecx;
+    decomp::LoadAfricaMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00012E00) {
+    const uint32_t menu = ctx.ecx;
+    decomp::LoadSicilyMenu_Dtor(menu);
     if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
     ctx.eax = menu;
     ctx.esp += 4 + 4;
