@@ -349,6 +349,40 @@ uint32_t Heap_AllocFromHeap(uint32_t heap, uint32_t size, uint32_t align) {
     return block;
 }
 
+// SmallHeap_Alloc: a block of size bytes from the small-block heap (thiscall): unless nosmall, or the heap is closed
+// (+0x39), the first pool (pointers from +4, their count at +0x24) whose block size (int16s from +0x28) fits and that
+// has a free block (its count of free blocks +8, the free list +0x24) gives one (the free count less one, the most in
+// use +0x14 raised to the blocks +4 less the free); else Z_Malloc (0x00042c50) unless +0x3a forbids it (0). The game
+// keeps its place in the size list in nosmall's slot (arg1 here: that slot's address)
+uint32_t SmallHeap_Alloc(uint32_t heap, uint32_t size, uint32_t arg1) {
+    X86Context& c = *t_ctx;
+    if (!at<uint8_t>(arg1, 0) && !at<uint8_t>(heap, 0x39) && int32_t(at<uint32_t>(heap, 0x24)) > 0) {
+        uint32_t sizes = heap + 0x28;
+        title_global<uint32_t>(arg1) = sizes;
+        for (int32_t i = 0; i < int32_t(at<uint32_t>(heap, 0x24)); i++) {
+            c.edx = uint32_t(int32_t(at<int16_t>(sizes, 0)));
+            if (int32_t(uint16_t(size)) <= int32_t(c.edx)) {
+                c.edx = at<uint32_t>(heap, 4 + uint32_t(i) * 4);
+                if (at<uint32_t>(c.edx, 8) != 0 && at<uint32_t>(c.edx, 0x24) != 0) {
+                    const uint32_t block = at<uint32_t>(c.edx, 0x24);
+                    at<uint32_t>(c.edx, 0x24) = at<uint32_t>(block, 0);
+                    const uint32_t result = block - 4;
+                    const uint32_t free = at<uint32_t>(c.edx, 8) - 1;
+                    at<uint32_t>(c.edx, 8) = free;
+                    const uint32_t used = at<uint32_t>(c.edx, 4) - free;
+                    const uint32_t most = at<uint32_t>(c.edx, 0x14);
+                    at<uint32_t>(c.edx, 0x14) = most > used ? most : used;
+                    if (result != 0) return result;
+                }
+            }
+            sizes += 2;
+            title_global<uint32_t>(arg1) = sizes;
+        }
+    }
+    if (at<uint8_t>(heap, 0x3A)) return 0;
+    return Call(0x00042C50, {0x10, size});
+}
+
 }  // namespace decomp
 
 // out and the name on the stack; out in eax
@@ -473,6 +507,12 @@ DECOMP_FUNC(002B6DE0) {
 DECOMP_FUNC(00044960) {
     ctx.eax = decomp::SmallHeap_Owns(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 8;
+}
+
+// the heap in ecx, the size and nosmall on the stack (ret 8)
+DECOMP_FUNC(00044850) {
+    ctx.eax = decomp::SmallHeap_Alloc(ctx.ecx, decomp::Arg(ctx, 0), ctx.esp + 8);
+    ctx.esp += 12;
 }
 
 // the heap in ecx, the size and the alignment on the stack (ret 8)

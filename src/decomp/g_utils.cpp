@@ -1133,6 +1133,20 @@ void BodySink(uint32_t ent) {
     c.xmm[0].f[0] = z;
 }
 
+// a call into recompiled code with no stack arguments and the registers as they are, leaving eax, ecx and edx as the
+// callee leaves them (ebx, esi, edi and ebp kept)
+void CallScratch(uint32_t fn) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);  // calls return through the host stack
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+}
+
 // G_FreeFieldStrings: each string field (type 0x10) of a field table ({offset, type} pairs, ending at type 0) of the
 // structure at base released (ScriptStringRep_Release 0x0011d5b0, the string in ecx) and cleared. eax ends 0, ecx
 // and edx as the game leaves them
@@ -1143,7 +1157,7 @@ void G_FreeFieldStrings(uint32_t fields, uint32_t base) {
         const uint32_t slot = at<uint32_t>(f, 0) + base;
         c.ecx = at<uint32_t>(slot, 0);
         if (c.ecx == 0) continue;
-        kernel::CallGuest(c, 0x0011D5B0, {});  // the string in ecx; ecx and edx as it leaves them
+        CallScratch(0x0011D5B0);  // the string in ecx
         at<uint32_t>(slot, 0) = 0;
     }
 }
@@ -1230,6 +1244,131 @@ uint32_t va(uint32_t format, uint32_t args) {
     c.ecx = 0;
     c.edx = copy;
     return copy;
+}
+
+// a 16-byte SSE value of the game's
+X86Xmm Xmm(uint32_t va) {
+    X86Xmm v;
+    for (uint32_t i = 0; i < 4; i++) v.u[i] = title_global<uint32_t>(va + i * 4);
+    return v;
+}
+
+// FastSinCos: the sine and cosine of an angle (radians) at once, as the game's packed SSE code computes them: the four
+// lanes {angle + c, angle, angle + c, angle} (c = 0x0083efe0, a quarter turn) reduced into one period by the rounding
+// constant 0x008febd0 and the masks and constants from 0x0082e0b0, then a polynomial of odd powers to the ninth. Lane 0
+// is the sine and lane 1 the cosine. xmm0 to xmm6 end as the game leaves them
+void FastSinCos(uint32_t sine, uint32_t cosine, float angle) {
+    X86Context& c = *t_ctx;
+    const float quarter = g(0x0083EFE0);
+    const X86Xmm mask = Xmm(0x0082E0B0), round = Xmm(0x008FEBD0);
+    const X86Xmm k1 = Xmm(0x0082E1E0), k3 = Xmm(0x0082E1F0), k4 = Xmm(0x0082E200), p1 = Xmm(0x0082E210),
+                 p3 = Xmm(0x0082E220), p5 = Xmm(0x0082E230), p7 = Xmm(0x0082E240), p9 = Xmm(0x0082E250);
+    X86Xmm x, x2, x3, x4, x5, x7, r;
+    for (int i = 0; i < 4; i++) {
+        const float a = (i & 1) ? angle + 0.0f : angle + quarter;
+        const uint32_t abs = ~mask.u[i] & std::bit_cast<uint32_t>(a);
+        float v = std::bit_cast<float>(mask.u[i] ^ abs);
+        v = v * k1.f[i];
+        float t = v - round.f[i];
+        t = t + round.f[i];
+        t = t - v;
+        t = t - k3.f[i];
+        float y = std::bit_cast<float>(~mask.u[i] & std::bit_cast<uint32_t>(t));
+        y = y - k4.f[i];
+        x.f[i] = y;
+        x2.f[i] = y * y;
+        x4.f[i] = x2.f[i] * x2.f[i];
+        x3.f[i] = y * x2.f[i];
+        x5.f[i] = y * x4.f[i];
+        float sum = x5.f[i] * x4.f[i];
+        sum = sum * p9.f[i];
+        x7.f[i] = x3.f[i] * x4.f[i];
+        x7.f[i] = x7.f[i] * p7.f[i];
+        sum = sum + x7.f[i];
+        x5.f[i] = x5.f[i] * p5.f[i];
+        sum = sum + x5.f[i];
+        x3.f[i] = x3.f[i] * p3.f[i];
+        sum = sum + x3.f[i];
+        x.f[i] = x.f[i] * p1.f[i];
+        sum = sum + x.f[i];
+        r.f[i] = sum;
+    }
+    title_global<float>(sine) = r.f[0];
+    title_global<float>(cosine) = r.f[1];
+    c.xmm[0] = X86Xmm{};
+    c.xmm[0].f[0] = r.f[1];
+    c.xmm[1] = p1;
+    c.xmm[2] = p3;
+    c.xmm[3] = p5;
+    c.xmm[4] = r;
+    c.xmm[5] = p7;
+    c.xmm[6] = x7;
+}
+
+// a scalar in an xmm register (its other lanes 0)
+X86Xmm Scalar(float f) {
+    X86Xmm v{};
+    v.f[0] = f;
+    return v;
+}
+
+// AnglesToAxis (the game's AngleVectors): forward, right and up from pitch, yaw and roll (degrees, made radians by
+// 0x0083edd8 on the x87): forward {cp*cy, cp*sy, -sp}, right and up with the sign constant 0x0083eb34. The game keeps
+// each angle in its second argument's slot (arg2 here: the address of that slot) and the sines of pitch and roll in
+// its argument slots; eax, ecx, edx and xmm0 to xmm7 end as the game leaves them (ecx is a local's address: entry
+// esp - 4)
+void AnglesToAxis(uint32_t angles, uint32_t forward, uint32_t right, uint32_t up, uint32_t arg0) {
+    X86Context& c = *t_ctx;
+    const uint32_t arg1 = arg0 + 4;
+    const uint32_t local = arg0 - 0x14;  // the game's locals: sy, cy, cp, cr at entry esp - 0x10..-4
+    const uint32_t sy = local, cy = local + 4, cp = local + 8, cr = local + 0x0C;
+    const double scale = double(g(0x0083EDD8));
+    title_global<float>(arg1) = float(X87(double(at<float>(angles, 4)) * scale));
+    FastSinCos(sy, cy, title_global<float>(arg1));
+    title_global<float>(arg1) = float(X87(double(at<float>(angles, 0)) * scale));
+    FastSinCos(arg0, cp, title_global<float>(arg1));
+    const float fsy = title_global<float>(sy), fcy = title_global<float>(cy), fcp = title_global<float>(cp);
+    at<float>(forward, 4) = fcp * fsy;
+    at<float>(forward, 0) = fcp * fcy;
+    at<float>(forward, 8) = 0.0f - title_global<float>(arg0);
+    const float roll = float(X87(double(at<float>(angles, 8)) * scale));
+    title_global<float>(arg1) = roll;
+    c.edx = Bits(roll);
+    FastSinCos(arg1, cr, roll);
+    const float sr = title_global<float>(arg1), sp = title_global<float>(arg0), fcr = title_global<float>(cr);
+    const float sign = g(0x0083EB34);
+    const float srsp = sr * sp;
+    const float srspcy = srsp * fcy;
+    const float crsy = fcr * fsy;
+    at<float>(right, 0) = crsy - srspcy;
+    const float srspsy = srsp * fsy;
+    float t = fcr * fcy;
+    t = t * sign;
+    at<float>(right, 4) = t - srspsy;
+    float rz = sr * fcp;
+    rz = rz * sign;
+    at<float>(right, 8) = rz;
+    const float crsp = fcr * sp;
+    const float crspcy = crsp * fcy;
+    const float srsy = sr * fsy;
+    const float crspsy = crsp * fsy;
+    const float srcy = sr * fcy;
+    const float u0 = crspcy + srsy;
+    const float u1 = crspsy - srcy;
+    const float u2 = fcr * fcp;
+    at<float>(up, 0) = u0;
+    at<float>(up, 4) = u1;
+    at<float>(up, 8) = u2;
+    c.eax = arg1;
+    c.ecx = cr;
+    c.xmm[0] = Scalar(u1);
+    c.xmm[1] = Scalar(srcy);
+    c.xmm[2] = Scalar(u2);
+    c.xmm[3] = Scalar(fcy);
+    c.xmm[4] = Scalar(fsy);
+    c.xmm[5] = Scalar(fcp);
+    c.xmm[6] = Scalar(u0);
+    c.xmm[7] = Scalar(srsy);
 }
 
 }  // namespace decomp
@@ -1679,5 +1818,17 @@ DECOMP_FUNC(000443E0) {
 // the format, then its arguments, on the stack
 DECOMP_FUNC(002A93D0) {
     ctx.eax = decomp::va(decomp::Arg(ctx, 0), ctx.esp + 8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the sine's address in eax, the cosine's in ecx, the angle on the stack
+DECOMP_FUNC(000110F0) {
+    decomp::FastSinCos(ctx.eax, ctx.ecx, decomp::ArgF(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the angles and forward on the stack, right in edi, up in esi
+DECOMP_FUNC(002A2AF0) {
+    decomp::AnglesToAxis(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.edi, ctx.esi, ctx.esp + 4);
     decomp::ReturnCdecl(ctx);
 }

@@ -816,6 +816,92 @@ uint32_t G_DObjGetWorldTagMatrix(uint32_t ent, uint32_t bone, uint32_t out) {
     return eax;
 }
 
+// a call into recompiled code with registers set for it, leaving eax, ecx and edx as the callee leaves them (the
+// caller's ebx, esi, edi and ebp kept)
+uint32_t CallScratch(uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);  // calls return through the host stack
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+    return c.eax;
+}
+
+// the first set entry of a model part's level-of-detail list (+0x24): its index
+uint32_t FirstLod(uint32_t part) {
+    uint32_t k = 0;
+    while (at<uint32_t>(part, 0x24 + k * 4) == 0) k++;
+    return k;
+}
+
+// DObj_FindBoneIndex2: a bone's index in a model by name: each of the model's parts (their count a byte at +0x2e,
+// pointers from +0x38) looked up by name (0x00029170: the part's bone names in esi, the name in ebx) in its first
+// level of detail; the index in that part plus the bones of the parts before it, or -1. The game keeps the part
+// pointer's place in the name's argument slot (name_slot); ecx and edx as the game leaves them
+int32_t DObj_FindBoneIndex2(uint32_t model, uint32_t name, uint32_t name_slot) {
+    X86Context& c = *t_ctx;
+    c.edx = (c.edx & ~0xFFu) | at<uint8_t>(model, 0x2E);
+    c.ecx = 0;
+    if (at<uint8_t>(model, 0x2E) == 0) return -1;
+    uint32_t total = 0;
+    uint32_t slot = model + 0x38;
+    title_global<uint32_t>(name_slot) = slot;
+    for (int32_t i = 0;;) {
+        const uint32_t part = at<uint32_t>(slot, 0);
+        uint32_t k = FirstLod(part);
+        c.ecx = at<uint32_t>(part, 0x24 + k * 4);
+        if (k != 0) c.edx = c.ecx;
+        const int32_t index = int32_t(CallScratch(0x00029170, {{&X86Context::ecx, c.ecx}, {&X86Context::esi, at<uint32_t>(c.ecx, 8)},
+                                                               {&X86Context::ebx, name}, {&X86Context::edi, part + 0x24},
+                                                               {&X86Context::ebp, part}, {&X86Context::eax, k}},
+                                                  {}));
+        if (index >= 0) {
+            c.ecx = total;
+            return int32_t(uint32_t(index) + total);
+        }
+        k = FirstLod(part);
+        uint32_t bones = 0;
+        if (at<uint32_t>(at<uint32_t>(part, 0x24 + k * 4), 8) != 0)
+            bones = at<uint32_t>(at<uint32_t>(at<uint32_t>(part, 0x24 + FirstLod(part) * 4), 8), 0x10);
+        total += bones;
+        slot += 4;
+        title_global<uint32_t>(name_slot) = slot;
+        i++;
+        c.ecx = model;
+        c.edx = at<uint8_t>(model, 0x2E);
+        if (i >= int32_t(c.edx)) return -1;
+    }
+}
+
+// Vehicle_InitWheelTags: the vehicle's eight wheel bones (+0..+0x1c) found by the names at 0x008db414 in its model
+// (the entity +0x440, its model +0x22c); for each found one the model's matrix of that wheel's number (0x00237cd0,
+// 12 words then 4 more) kept as a 4x4 at +0x220 + wheel * 0x40, the game's copy shifting its rows by one word
+void Vehicle_InitWheelTags(uint32_t veh) {
+    for (uint32_t i = 0; i < 8; i++) {
+        const uint32_t model = at<uint32_t>(at<uint32_t>(veh, 0x440), 0x22C);
+        at<uint32_t>(veh, i * 4) = Call(0x0023A340, {model, title_global<uint32_t>(0x008DB414 + i * 4)});
+    }
+    for (uint32_t i = 0; i < 8; i++) {
+        if (int32_t(at<uint32_t>(veh, i * 4)) < 0) continue;
+        const uint32_t m = Call(0x00237CD0, {at<uint32_t>(at<uint32_t>(veh, 0x440), 0x22C), i});
+        uint32_t w[9];
+        for (uint32_t k = 0; k < 9; k++) w[k] = at<uint32_t>(m, k * 4);
+        const uint32_t out = veh + 0x220 + i * 0x40;
+        const uint32_t rows[12] = {w[0], w[1], w[2], w[3], w[3], w[4], w[5], w[6], w[6], w[7], w[8], w[0]};
+        for (uint32_t k = 0; k < 12; k++) at<uint32_t>(out, k * 4) = rows[k];
+        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(out, 0x30 + k * 4) = at<uint32_t>(m, 0x24 + k * 4);
+    }
+}
+
 }  // namespace decomp
 
 // the answer in eax
@@ -997,4 +1083,17 @@ DECOMP_FUNC(002E3780) {
     using decomp::Arg;
     ctx.eax = decomp::G_DObjGetWorldTagMatrix(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
     decomp::ReturnCdecl(ctx);
+}
+
+// the model and the name on the stack (ret 8)
+DECOMP_FUNC(0023A340) {
+    ctx.eax = uint32_t(decomp::DObj_FindBoneIndex2(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 8));
+    ctx.esp += 12;
+}
+
+// the vehicle on the stack (ret 4)
+DECOMP_FUNC(00226720) {
+    decomp::Vehicle_InitWheelTags(decomp::Arg(ctx, 0));
+    ctx.eax = 8;
+    ctx.esp += 8;
 }

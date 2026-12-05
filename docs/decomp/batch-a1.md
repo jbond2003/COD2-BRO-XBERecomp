@@ -9,3 +9,8 @@
 | G_AddSpawnVarToken (copies a spawn var's text into the level's spawn var characters) | 0x00249C00 | g_utils.cpp | instruction by instruction; no caller in the play; 5,000 made-up texts and counts, all identical |
 | Q_strncpySubLen (copies part of a string and writes the length copied) | 0x000443E0 | g_utils.cpp | instruction by instruction; checked in play, 200 calls, and 5,000 made-up cases, all identical |
 | va (prints a format into the game's ring of temporary strings) | 0x002A93D0 | g_utils.cpp | instruction by instruction; checked in play, 300 calls, and 5,000 made-up formats around the ring's end, all identical |
+| FastSinCos (sine and cosine at once by the game's packed SSE polynomial) | 0x000110F0 | g_utils.cpp | instruction by instruction; checked in play, 300 calls, and 25,000 made-up angles (all xmm registers compared), all identical |
+| AnglesToAxis (forward, right and up vectors from pitch, yaw and roll) | 0x002A2AF0 | g_utils.cpp | instruction by instruction; checked in play, 300 calls, and 25,000 made-up angles (outputs, argument slots and all xmm registers), all identical |
+| SmallHeap_Alloc (a block from the script small-block heap's pools, else the main heap) | 0x00044850 | g_scr_runtime.cpp | instruction by instruction; checked in play, 300 calls, and 5,000 made-up heaps, all identical |
+| DObj_FindBoneIndex2 (a bone's index in a model by name, across its parts) | 0x0023A340 | g_vehicle.cpp | instruction by instruction; checked in play, 300 calls, and 5,000 made-up models, all identical |
+| Vehicle_InitWheelTags (a vehicle's eight wheel bones and their matrices) | 0x00226720 | g_vehicle.cpp | instruction by instruction; not reached in the play; 3,000 made-up vehicles and models, all identical |
