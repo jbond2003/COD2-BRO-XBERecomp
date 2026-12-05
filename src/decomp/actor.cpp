@@ -483,9 +483,43 @@ DECOMP_FUNC(00200050) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the actor in ecx
+DECOMP_FUNC(001FB460) {
+    ctx.eax = decomp::Actor_CriticalSection_Start(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(001FC520) {
+    ctx.eax = decomp::Actor_Negotiation_Start(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(001FB280) {
+    ctx.eax = decomp::Actor_Grenade_Resume(ctx.ecx) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in eax (kept there)
+DECOMP_FUNC(002000E0) {
+    decomp::Actor_PopState(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
 // the record in eax, visible in ecx (its low byte stored), the value in xmm0
 DECOMP_FUNC(001FC210) {
     decomp::Actor_SetSentientVisibility(ctx.eax, ctx.ecx, ctx.xmm[0].u[0]);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in eax (kept there), the state in esi
+DECOMP_FUNC(00200110) {
+    decomp::Actor_SetState(ctx.eax, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in ecx, the next state in edx
+DECOMP_FUNC(00200D90) {
+    ctx.eax = decomp::Actor_Noncombat_Finish(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -519,6 +553,18 @@ DECOMP_FUNC(00202BA0) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the actor in edx, the state in esi
+DECOMP_FUNC(001FBFB0) {
+    ctx.eax = decomp::Actor_IsInState(ctx.edx, ctx.esi) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in ecx, the next state in edx
+DECOMP_FUNC(002014F0) {
+    ctx.eax = decomp::Actor_Cover_Finish(ctx.ecx, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
 // the attacker sentient in eax, the actor in ecx
 DECOMP_FUNC(001FB3F0) {
     decomp::Actor_WasAttackedBy(ctx.eax, ctx.ecx);
@@ -531,4 +577,10 @@ DECOMP_FUNC(001FA480) {
     ctx.eax = 0xC60;
     ctx.ecx = 0xFFFFFFFFu;
     decomp::ReturnCdecl(ctx);
+}
+
+// the actor in esi, the state on the stack (the function pops it); the last Start's answer in eax
+DECOMP_FUNC(001FC020) {
+    ctx.eax = decomp::Actor_StartState(ctx.esi, Arg(ctx, 0));
+    ctx.esp += 8;
 }

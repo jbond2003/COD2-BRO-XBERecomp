@@ -11,3 +11,12 @@
 | Sentient_GetOrigin (a sentient's entity origin) | 0x1FE040 | actor.cpp | fork test on real actors/sentients, all memory compared (30 cases) |
 | Sentient_EnemyTeam (the team hostile to a team) | 0x123D0 | actor.cpp | play, bad 0 |
 | Sentient_ClearAll (clears the sentient bookkeeping) | 0x1FA480 | actor.cpp | play, bad 0 (1 call) |
+| Actor_PopState (queues a pop and drops the top state) | 0x2000E0 | actor.cpp | play, bad 0 (1 call); fork test on real actors/sentients, all memory compared (40 cases) |
+| Actor_SetState (queues a set and puts the state on top) | 0x200110 | actor.cpp | fork test on real actors/sentients, all memory compared (60 cases) |
+| Actor_IsInState (a state is on the stack) | 0x1FBFB0 | actor.cpp | fork test on real actors/sentients, all memory compared (80 cases) |
+| Actor_StartState (sets the top state and runs its Start) | 0x1FC020 | actor.cpp | play, bad 0 |
+| Actor_CriticalSection_Start (state Start) | 0x1FB460 | actor.cpp | fork test on real actors/sentients, all memory compared (20 cases) |
+| Actor_Negotiation_Start (state Start) | 0x1FC520 | actor.cpp | fork test on real actors/sentients, all memory compared (20 cases) |
+| Actor_Grenade_Resume (the grenade state resumes while no grenade) | 0x1FB280 | actor.cpp | fork test on real actors/sentients, all memory compared (30 cases) |
+| Actor_Noncombat_Finish (releases the claimed node) | 0x200D90 | actor.cpp | fork test on real actors/sentients, all memory compared, eax (40 cases) |
+| Actor_Cover_Finish (cover state Finish) | 0x2014F0 | actor.cpp | fork test on real actors/sentients, all memory compared, eax (60 cases) |
