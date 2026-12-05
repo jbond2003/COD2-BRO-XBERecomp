@@ -131,6 +131,62 @@ uint32_t NAL_EntropyMode3D(uint32_t reader, uint32_t dst, uint32_t stride, uint3
     return result;
 }
 
+// the raw modes (cdecl: reader, dst, stride, count; `esp` the entry esp): `width`-bit values minus half their range,
+// 0 standing for a run of `run` zeros. The dst argument slot is the game's cursor and the count slot a run's counter.
+// Returns the zeros of a run that did not fit (run - the count left), else 0
+uint32_t NAL_EntropyRawBits(uint32_t esp, uint32_t width, uint32_t run) {
+    const uint32_t reader = at<uint32_t>(esp, 4), stride = at<uint32_t>(esp, 0x0C);
+    uint32_t count = at<uint32_t>(esp, 0x10);
+    const uint32_t mask = (1u << width) - 1, bias = 1u << (width - 1);
+    const uint32_t ptr = at<uint32_t>(reader, 0);
+    uint32_t esi = ptr & ~3u;
+    const uint32_t shift = uint32_t(at<uint8_t>(reader, 4)) + (ptr & 3) * 8;
+    uint32_t next = at<uint32_t>(esi, 4);
+    uint32_t edi = at<uint32_t>(esi, 0);
+    esi += 8;
+    edi >>= shift & 31;
+    uint32_t edx = 32 - shift;
+    uint32_t result = 0;
+    while (count != 0) {
+        uint32_t v;
+        if (edx >= width) {
+            v = edi & mask;
+            edi >>= width;
+            edx -= width;
+        } else {
+            v = ((next << (edx & 31)) | edi) & mask;
+            next >>= (width - edx) & 31;
+            esi += 4;
+            edi = next;
+            next = at<uint32_t>(esi - 4, 0);
+            edx += 32 - width;
+        }
+        if (v == 0) {
+            const uint32_t n = count >= run ? run : count;
+            at<uint32_t>(esp, 0x10) = n;
+            do {
+                const uint32_t d = at<uint32_t>(esp, 8);
+                at<uint32_t>(d, 0) = 0;
+                at<uint32_t>(esp, 8) = d + at<uint32_t>(esp, 0x0C);
+                at<uint32_t>(esp, 0x10) = at<uint32_t>(esp, 0x10) - 1;
+            } while (at<uint32_t>(esp, 0x10) != 0);
+            if (count < run) {
+                result = run - count;
+                break;
+            }
+            count -= run;
+        } else {
+            const uint32_t d = at<uint32_t>(esp, 8);
+            at<uint32_t>(d, 0) = v - bias;
+            at<uint32_t>(esp, 8) = d + stride;
+            count--;
+        }
+    }
+    at<uint8_t>(reader, 4) = uint8_t(-uint8_t(edx)) & 7;
+    at<uint32_t>(reader, 0) = ((32 - edx) >> 3) + esi - 8;
+    return result;
+}
+
 }  // namespace decomp
 
 // NAL_EntropyMode00: mode 0x00, only zeros
@@ -162,3 +218,20 @@ DECOMP_FUNC(00092F80) {
     ctx.eax = decomp::NAL_EntropyMode3D(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
     decomp::ReturnCdecl(ctx);
 }
+
+// the raw modes: 2, 4, 5, ..., 11-bit values (runs of 6, 4, 5, 6, 7 and then 8 zeros)
+#define NAL_ENTROPY_RAW(addr, width, run)                                     \
+    DECOMP_FUNC(addr) {                                                       \
+        ctx.eax = decomp::NAL_EntropyRawBits(ctx.esp, width, run);            \
+        decomp::ReturnCdecl(ctx);                                             \
+    }
+NAL_ENTROPY_RAW(0008FAF0, 2, 6)    // NAL_EntropyMode05
+NAL_ENTROPY_RAW(00090300, 4, 4)    // NAL_EntropyMode0C
+NAL_ENTROPY_RAW(00091E30, 5, 5)    // NAL_EntropyMode2F
+NAL_ENTROPY_RAW(00092390, 6, 6)    // NAL_EntropyMode33
+NAL_ENTROPY_RAW(000927A0, 7, 7)    // NAL_EntropyMode36
+NAL_ENTROPY_RAW(000928C0, 8, 8)    // NAL_EntropyMode37
+NAL_ENTROPY_RAW(000929E0, 9, 8)    // NAL_EntropyMode38
+NAL_ENTROPY_RAW(00092B00, 10, 8)   // NAL_EntropyMode39
+NAL_ENTROPY_RAW(00092C20, 11, 8)   // NAL_EntropyMode3A
+#undef NAL_ENTROPY_RAW
