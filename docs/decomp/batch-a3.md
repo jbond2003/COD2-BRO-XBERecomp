@@ -37,3 +37,9 @@
 | G_SetAngle2 (the same, second copy in the game) | 0x002B7690 | g_utils.cpp | instruction by instruction; checked in play, 300 calls, all identical; 2,000 made-up cases, all identical |
 | G_TriggerContentsFromSpawnflags (a trigger's contents from its spawnflags) | 0x002482F0 | g_utils.cpp | instruction by instruction; checked in play, 10 calls, all identical; 5,000 made-up cases, all identical |
 | multi_wait (a trigger's wait is over) | 0x002482E0 | g_utils.cpp | instruction by instruction; not reached in play: 1,000 made-up cases, all identical |
+| G_FindEntityByIntField (the first entity in a list whose int field has a value) | 0x0024D700 | g_utils.cpp | instruction by instruction; checked in play, 1 call, identical; 20,000 made-up cases, all identical |
+| G_SetEntityInList (puts an entity's number in the list at 0x00960074 or takes it out) | 0x002B7500 | g_utils.cpp | instruction by instruction; not reached in play: 20,000 made-up cases (full list, repeated numbers), all identical |
+| G_EntList190_Disable (clears the enabled word of an entity's keyed entry) | 0x002A8E40 | g_utils.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |
+| G_EntList190_Enable (sets the enabled word of an entity's keyed entry) | 0x002A8E90 | g_utils.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |
+| G_AddEvent (queues an event on an entity or its player) | 0x002A80B0 | g_utils.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |
+| Entity_YawToForward (the flat forward vector of an entity's yaw) | 0x00204DB0 | g_utils.cpp | instruction by instruction; not reached in play: 20,000 made-up cases, all identical |

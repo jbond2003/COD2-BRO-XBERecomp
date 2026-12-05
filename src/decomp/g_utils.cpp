@@ -207,6 +207,43 @@ DECOMP_FUNC(002482F0) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the list in esi, the field's offset in edi, the value on the stack (the function pops it); the entity in eax
+DECOMP_FUNC(0024D700) {
+    ctx.eax = decomp::G_FindEntityByIntField(ctx.esi, ctx.edi, decomp::Arg(ctx, 0));
+    ctx.ecx = decomp::at<uint32_t>(ctx.esi, 0x2AAC);
+    ctx.edx = ctx.esi + ctx.ecx * 4 + 0x2AB0;
+    ctx.esp += 8;
+}
+
+// on in dl, the entity in ecx
+DECOMP_FUNC(002B7500) {
+    decomp::G_SetEntityInList(ctx.ecx, (ctx.edx & 0xFF) != 0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax, the key in ebx
+DECOMP_FUNC(002A8E40) {
+    ctx.eax = decomp::G_EntList190_Disable(ctx.eax, ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002A8E90) {
+    ctx.eax = decomp::G_EntList190_Enable(ctx.eax, ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax (kept), the event and its parameter on the stack
+DECOMP_FUNC(002A80B0) {
+    decomp::G_AddEvent(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity pointer's address in eax, out in esi
+DECOMP_FUNC(00204DB0) {
+    decomp::Entity_YawToForward(ctx.eax, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
 // the entity on the stack; returned in eax
 DECOMP_FUNC(002482E0) {
     ctx.eax = decomp::Arg(ctx, 0);
