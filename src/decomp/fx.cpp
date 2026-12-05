@@ -1371,6 +1371,248 @@ uint32_t FxSystemList_DestroyAll(uint32_t list) {
     return count;
 }
 
+// an angular drag action (ecx: its rate +4 → +8): the float at byte +0x99 of each particle from `begin` to `end`
+// (the stride the data's +0x88) scaled by a cubic in minus rate times the time (0x7c90b8, 0x83eb24, 0x83eb20);
+// eax and ecx left at the end, xmm0 the factor
+void apsActionAngularDrag_Apply(uint32_t action, uint32_t begin, uint32_t end, uint32_t data, float time) {
+    X86Context& ctx = *t_ctx;
+    float x = at<float>(at<uint32_t>(action, 4), 8);
+    x = x * time;
+    const uint32_t offset = at<uint8_t>(data, 0x99);
+    const uint32_t stride = at<uint32_t>(data, 0x88);
+    const float one = g(0x0083EB20);
+    float m = 0.0f;
+    m = m - x;
+    float f = m * g(0x007C90B8);
+    f = f + g(0x0083EB24);
+    f = f * m;
+    const uint32_t stop = offset + end;
+    uint32_t p = begin + offset;
+    f = f + one;
+    f = f * m;
+    f = f + one;
+    ctx.xmm[0].f[0] = f;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    ctx.xmm[1].f[0] = m;
+    ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+    ctx.xmm[2].f[0] = one;
+    ctx.xmm[2].u[1] = ctx.xmm[2].u[2] = ctx.xmm[2].u[3] = 0;
+    for (; p != stop; p += stride) {
+        float v = at<float>(p, 0);
+        v = v * f;
+        at<float>(p, 0) = v;
+        ctx.xmm[1].f[0] = v;
+    }
+    ctx.eax = p;
+    ctx.ecx = stop;
+    ctx.edx = stride;
+}
+
+// a position move action: the position (+0, three floats) of each particle from `begin` to `end` (the stride the
+// data's +0x88) moved by its velocity (byte +0x97) times the time, four lanes at once with the fourth kept
+void apsActionPositionMove_Apply(uint32_t begin, uint32_t end, uint32_t data, float time) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t frame = (entry - 4) & ~15u;
+    kernel::W32(entry - 4, ctx.ebp);
+    kernel::W32(frame - 0x10, ctx.esi);
+    const uint32_t stride = at<uint32_t>(data, 0x88);
+    uint32_t v = at<uint8_t>(data, 0x97) + begin;
+    ctx.edx = stride;
+    ctx.ecx = v;
+    ctx.eax = begin;
+    if (begin == end) return;
+    X86Xmm& x0 = ctx.xmm[0];
+    X86Xmm& x1 = ctx.xmm[1];
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[2].f[i] = time;
+    uint32_t p = begin;
+    for (; p != end; p += stride, v += stride) {
+        for (uint32_t i = 0; i < 4; i++) {
+            float a = at<float>(v, i * 4);
+            a = a * time;
+            x1.f[i] = a;
+        }
+        for (uint32_t i = 0; i < 4; i++) {
+            float b = at<float>(p, i * 4);
+            b = b + x1.f[i];
+            x0.f[i] = b;
+        }
+        x1.f[0] = at<float>(p, 0xC);
+        x1.u[1] = x1.u[2] = x1.u[3] = 0;
+        for (uint32_t i = 0; i < 4; i++) at<float>(p, i * 4) = x0.f[i];
+        at<float>(p, 0xC) = x1.f[0];
+    }
+    ctx.eax = p;
+    ctx.ecx = v;
+}
+
+// a UV frame action (ecx: its rate +4 → +0x10, range +8 to +0xc): the float at byte +0x94 of each particle from
+// `begin` to `end` (the stride the data's +0x88) advanced by rate times the time and wrapped into the range
+void apsActionUVFrame_Apply(uint32_t action, uint32_t begin, uint32_t end, uint32_t data, float time) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t params = at<uint32_t>(action, 4);
+    const uint32_t offset = at<uint8_t>(data, 0x94);
+    float step = at<float>(params, 0x10);
+    const float low = at<float>(params, 8);
+    const float high = at<float>(params, 0xC);
+    step = step * time;
+    const uint32_t stride = at<uint32_t>(data, 0x88);
+    const uint32_t stop = offset + end;
+    uint32_t p = offset + begin;
+    ctx.edx = end;
+    ctx.xmm[1].f[0] = high;
+    ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+    ctx.xmm[2].f[0] = low;
+    ctx.xmm[2].u[1] = ctx.xmm[2].u[2] = ctx.xmm[2].u[3] = 0;
+    ctx.xmm[3].f[0] = step;
+    ctx.xmm[3].u[1] = ctx.xmm[3].u[2] = ctx.xmm[3].u[3] = 0;
+    for (; p != stop; p += stride) {
+        X86Xmm& x0 = ctx.xmm[0];
+        float x = at<float>(p, 0);
+        x0.u[1] = x0.u[2] = x0.u[3] = 0;
+        x = x + step;
+        if (x >= high) {
+            x = x - high;
+            x = x + low;
+        }
+        if (low > x) {
+            float d = low;
+            d = d - x;
+            ctx.xmm[4].f[0] = d;
+            ctx.xmm[4].u[1] = ctx.xmm[4].u[2] = ctx.xmm[4].u[3] = 0;
+            x = high;
+            x = x - d;
+        }
+        x0.f[0] = x;
+        at<float>(p, 0) = x;
+    }
+    ctx.eax = p;
+    ctx.ecx = stop;
+}
+
+// an effect played at a position (esi) with no direction: an identity axis (0x1c140) and the position made a
+// matrix in a 16-byte aligned local, then 0x23c040(effect, matrix, 0, 0, -1, 0); eax what that leaves
+uint32_t FX_PlayEffectAt(uint32_t effect, uint32_t position) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, ebp = ctx.ebp;
+    kernel::W32(entry - 4, ebp);
+    const uint32_t frame = (entry - 4) & ~15u;
+    const uint32_t matrix = frame - 0x40;
+    ctx.ebp = entry - 4;
+    ctx.esp = frame - 0x50;
+    CallRegs(0x0001C140, {{&X86Context::eax, matrix}}, {matrix});
+    const float x = at<float>(position, 0), y = at<float>(position, 4), z = at<float>(position, 8);
+    at<float>(frame - 0x44, 0) = x;
+    at<float>(frame - 0x48, 0) = z;
+    at<float>(frame - 0x4C, 0) = y;
+    at<float>(frame - 0x50, 0) = x;
+    at<float>(frame - 0x10, 0) = x;
+    at<float>(frame - 0x0C, 0) = y;
+    at<float>(frame - 0x08, 0) = z;
+    at<float>(frame - 0x04, 0) = x;
+    ctx.xmm[0].f[0] = x, ctx.xmm[0].f[1] = y, ctx.xmm[0].f[2] = z, ctx.xmm[0].f[3] = x;
+    ctx.xmm[1].f[0] = z;
+    ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+    ctx.xmm[2].f[0] = y;
+    ctx.xmm[2].u[1] = ctx.xmm[2].u[2] = ctx.xmm[2].u[3] = 0;
+    const uint32_t r = CallRegs(0x0023C040, {{&X86Context::eax, frame - 0x60}, {&X86Context::ecx, matrix},
+                                             {&X86Context::edx, effect}},
+                                {effect, matrix, 0, 0, 0xFFFFFFFF, 0});
+    ctx.esp = entry;
+    ctx.ebp = ebp;
+    return r;
+}
+
+// a trigger table's (esi: entries +0x20 of 0x34 bytes, count +0x24) entry by name (strcmp 0x1f1443); 0 when none
+uint32_t FXTriggerTable_Find(uint32_t table, uint32_t name) {
+    StackDepth pushes(12);  // ebx, ebp, edi
+    for (uint32_t i = 0; i < at<uint32_t>(table, 0x24); i++) {
+        const uint32_t entry = at<uint32_t>(table, 0x20) + i * 0x34;
+        if (CallRegs(0x001F1443, {{&X86Context::ebx, i * 0x34}, {&X86Context::ebp, name}, {&X86Context::edi, i}},
+                     {entry, name}) == 0)
+            return at<uint32_t>(table, 0x20) + i * 0x34;
+    }
+    return 0;
+}
+
+// an emitter taken out of a list (ecx: emitters +4, count word +0xa): released (0x971a0 with the argument) and its
+// slot handed back to the particle pool's manager (0x909f64 +8, 0x9b770), the list's last emitter moved into its
+// index (+0xac, then none), the count lowered; eax the count as a word less one
+uint32_t FxEmitterList_Remove(uint32_t list, uint32_t emitter, uint32_t arg) {
+    StackDepth pushes(12);  // ebx, esi, edi
+    const uint32_t index = uint32_t(int32_t(at<int16_t>(emitter, 0xAC)));
+    CallRegs(0x000971A0, {{&X86Context::eax, arg}, {&X86Context::ecx, emitter}, {&X86Context::ebx, index},
+                          {&X86Context::esi, list}, {&X86Context::edi, emitter}},
+             {arg});
+    CallRegs(0x0009B770, {{&X86Context::ecx, title_global<uint32_t>(0x00909F64) + 8}, {&X86Context::ebx, index},
+                          {&X86Context::esi, list}, {&X86Context::edi, emitter}},
+             {emitter});
+    at<uint16_t>(emitter, 0xAC) = 0xFFFF;
+    if (at<int16_t>(list, 0xA) > 1) {
+        const uint32_t emitters = at<uint32_t>(list, 4);
+        const uint32_t last = at<uint32_t>(emitters + uint32_t(int32_t(at<int16_t>(list, 0xA))) * 4 - 4, 0);
+        at<uint32_t>(emitters + index * 4, 0) = last;
+        at<uint16_t>(at<uint32_t>(at<uint32_t>(list, 4) + index * 4, 0), 0xAC) = uint16_t(index);
+    }
+    uint32_t eax = at<uint16_t>(list, 0xA);
+    if (uint16_t(eax) != 0) {
+        eax = eax - 1;
+        at<uint16_t>(list, 0xA) = uint16_t(eax);
+    }
+    return eax;
+}
+
+// a rumble's (edx) two lists (+8 and +0x18, each a head and an end marker after it) searched for the entry with
+// the id (+8); its scale (+0x10) set to xmm0. The walk stops before an entry with no next one.
+uint32_t Rumble_SetScale(uint32_t rumble, uint32_t id, uint32_t scale_bits) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(12);  // ebx, esi, edi
+    uint32_t list = rumble + 8, eax = 0, ecx = 0;
+    for (uint32_t n = 0; n < 2; n++, list += 0x10) {
+        ecx = at<uint32_t>(list, 0);
+        eax = ecx != 0 ? at<uint32_t>(ecx, 0) : 0;
+        if (ecx == list + 4 || eax == 0) continue;
+        for (;;) {
+            if (at<uint32_t>(ecx, 8) == id) {
+                at<uint32_t>(ecx, 0x10) = scale_bits;
+                break;
+            }
+            if (eax == 0) break;
+            ecx = eax;
+            eax = at<uint32_t>(eax, 0);
+            if (eax == 0) break;
+        }
+    }
+    ctx.ecx = ecx;
+    ctx.edx = list;
+    return eax;
+}
+
+// an emitter's (ecx) origin set: the new one (16 bytes) at +0x40, the old one moved to +0x50, or the new one there
+// too when +0x50 still holds the unset marker 0x7c5330 (its first three lanes equal)
+uint32_t FxEmitter_SetOrigin(uint32_t emitter, uint32_t origin) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t frame = (entry - 4) & ~15u;
+    kernel::W32(entry - 4, ctx.ebp);
+    kernel::W32(frame - 0x10, ctx.esi);
+    X86Xmm& x0 = ctx.xmm[0];
+    X86Xmm& x1 = ctx.xmm[1];
+    uint32_t mask = 0;
+    for (uint32_t i = 0; i < 4; i++) {
+        x0.u[i] = title_global<uint32_t>(0x007C5330 + i * 4);
+        const bool equal = at<float>(emitter, 0x50 + i * 4) == x0.f[i];
+        x1.u[i] = equal ? 0xFFFFFFFFu : 0;
+        if (equal) mask |= 1u << i;
+    }
+    const uint32_t from = (mask & 7) == 7 ? origin : emitter + 0x40;
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(emitter, 0x50 + i) = at<uint32_t>(from, i);
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(emitter, 0x40 + i) = at<uint32_t>(origin, i);
+    ctx.ecx = emitter + 0x40;
+    ctx.edx = at<uint32_t>(origin, 8);
+    return at<uint32_t>(origin, 0xC);
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -1883,3 +2125,54 @@ DECOMP_FUNC(00095300) {
     ctx.eax = decomp::FxSystemList_DestroyAll(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
+
+// the action in ecx; begin, end, the data, two unused and the time on the stack (ret 0x18)
+DECOMP_FUNC(000A1580) {
+    decomp::apsActionAngularDrag_Apply(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                       decomp::ArgF(ctx, 5));
+    ctx.esp += 4 + 0x18;
+}
+
+DECOMP_FUNC(000A1B60) {
+    decomp::apsActionPositionMove_Apply(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                        decomp::ArgF(ctx, 5));
+    ctx.esp += 4 + 0x18;
+}
+
+DECOMP_FUNC(000A16B0) {
+    decomp::apsActionUVFrame_Apply(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                   decomp::ArgF(ctx, 5));
+    ctx.esp += 4 + 0x18;
+}
+
+// the effect on the stack, the position in esi
+DECOMP_FUNC(00241200) {
+    ctx.eax = decomp::FX_PlayEffectAt(decomp::Arg(ctx, 0), ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the table in esi, the name on the stack (ret 4); the entry in eax
+DECOMP_FUNC(00023640) {
+    ctx.eax = decomp::FXTriggerTable_Find(ctx.esi, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the list in ecx, the emitter and an argument on the stack (ret 8)
+DECOMP_FUNC(0009F350) {
+    const uint32_t emitter = decomp::Arg(ctx, 0), arg = decomp::Arg(ctx, 1);
+    ctx.eax = decomp::FxEmitterList_Remove(ctx.ecx, emitter, arg);
+    ctx.esp += 4 + 8;
+}
+
+// the rumble in edx, the id on the stack (ret 4), the scale in xmm0
+DECOMP_FUNC(00298BA0) {
+    ctx.eax = decomp::Rumble_SetScale(ctx.edx, decomp::Arg(ctx, 0), ctx.xmm[0].u[0]);
+    ctx.esp += 4 + 4;
+}
+
+// the emitter in ecx, the origin on the stack (ret 4)
+DECOMP_FUNC(00097340) {
+    ctx.eax = decomp::FxEmitter_SetOrigin(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+

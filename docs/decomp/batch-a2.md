@@ -22,3 +22,11 @@
 | System pool destroy | 0x95F80 | src/decomp/fx.cpp | made-up calls on a made-up pool with allocated systems, 2 and 0 of them |
 | System draw | 0x94F60 | src/decomp/fx.cpp | play (ok 300) |
 | System list destroy all | 0x95300 | src/decomp/fx.cpp | made-up calls into a made-up pool, empty list and two systems with a null |
+| Particle angular drag action | 0xA1580 | src/decomp/fx.cpp | made-up calls, five rates, empty and three particles |
+| Particle position move action | 0xA1B60 | src/decomp/fx.cpp | made-up calls, four times (NaN too), empty and three particles |
+| Particle UV frame action | 0xA16B0 | src/decomp/fx.cpp | play (ok 300) |
+| Effect played at a position | 0x241200 | src/decomp/fx.cpp | made-up call (effect 0) |
+| Effect trigger table find | 0x23640 | src/decomp/fx.cpp | play (ok 300) |
+| Emitter list remove | 0x9F350 | src/decomp/fx.cpp | play (ok 200) |
+| Rumble scale set | 0x298BA0 | src/decomp/fx.cpp | play (ok 300) |
+| Emitter origin set | 0x97340 | src/decomp/fx.cpp | made-up calls, unset marker, marker differing in lane 3, in lane 1, NaN |
