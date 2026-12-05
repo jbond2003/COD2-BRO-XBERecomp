@@ -2406,6 +2406,239 @@ void PM_CrashLand() {
     const uint32_t ev = Call(0x002B5FC0, {});
     CallRegs(0x002AD700, {{&X86Context::eax, at<uint32_t>(pm, 0)}, {&X86Context::ecx, ev}}, {uint32_t(dip)});
 }
+
+// the ground trace's box trace (0x002ea190) from start to end with pm's box and mask, into trace
+static void GroundTraceBox(uint32_t pm, uint32_t trace, uint32_t start, uint32_t end, uint32_t mask) {
+    Call(0x002EA190, {trace, start, pm + 0x100, pm + 0x110, end, at<uint32_t>(at<uint32_t>(pm, 0), 0x7C), mask});
+}
+
+// the start (the origin up by 0x0083ef10) and end (down by 0x0083eb20) of the ground trace, copied from ps
+static void GroundTracePoints(uint32_t ps, uint32_t start, uint32_t end) {
+    for (int i = 0; i < 4; i++) at<uint32_t>(start, i * 4) = at<uint32_t>(ps, i * 4);
+    at<float>(start, 8) = at<float>(start, 8) + g(0x0083EF10);
+    for (int i = 0; i < 4; i++) at<uint32_t>(end, i * 4) = at<uint32_t>(ps, i * 4);
+    at<float>(end, 8) = at<float>(end, 8) - g(0x0083EB20);
+}
+
+// the player in the air: no ground entity (ps +0x60), pml.groundPlane (0x0095ffb0) and pml.walking (0x0095ffac)
+static void GroundTraceAir(uint32_t ps, uint32_t plane) {
+    at<uint32_t>(ps, 0x60) = 0;
+    title_global<uint32_t>(0x0095FFB0) = plane;
+    title_global<uint32_t>(0x0095FFAC) = 0;
+}
+
+// the ground under the player (Q3 PM_GroundTrace): a trace down from the origin into pml.groundTrace (0x0095ffc0);
+// stuck in solid (+0x3c) the player is nudged up (0x002e2f50) by steps of 0x0083eba8 from 0x0083ec78 and traced
+// again, given up past 0x0083ebc4 (in the air, flag 0x2000 and ps +0x74 cleared); a trace that starts in solid
+// (+0x3d) is retried from 0x0083eba8 above the origin and leaves the player in the air when it still does; nothing
+// hit, moving away from a sloped plane (not mantling) or a plane steeper than 0x0083ed28 is the air; else walking,
+// a landing (PM_CrashLand) from the air, the ground entity (+0x30) and its touch (0x002bcda0)
+void PM_GroundTrace() {
+    // the game's own frame (aligned to 16, 0x70 bytes): the trace, its start and end at their places in it and the
+    // calls made at its depth, since the traces keep pointers into the frames
+    struct Frame {
+        uint32_t entry = t_ctx->esp;
+        ~Frame() { t_ctx->esp = entry; }
+    } frame;
+    const uint32_t base = ((frame.entry - 4) & ~15u) - 0x70;
+    t_ctx->esp = base;
+    const uint32_t start = base + 0x10, end = base + 0x20, trace = base + 0x30;
+    const uint32_t pm = Pm();
+    const uint32_t mask = at<uint32_t>(pm, 0x5C);
+    at<uint32_t>(trace, 0x30) = 0;
+    at<uint32_t>(trace, 0x34) = 0;
+    GroundTracePoints(at<uint32_t>(pm, 0), start, end);
+    GroundTraceBox(pm, trace, start, end, mask);
+    auto keep = [&]() {
+        for (int i = 0; i < 16; i++) title_global<uint32_t>(0x0095FFC0 + i * 4) = at<uint32_t>(trace, i * 4);
+    };
+    keep();
+    if (at<uint8_t>(trace, 0x3C)) {
+        float height = g(0x0083EC78);
+        while (true) {
+            height = height + g(0x0083EBA8);
+            at<float>(base, 0x0C) = height;
+            Call(0x002E2F50, {Pm(), Bits(height)});
+            const uint32_t p = Pm();
+            GroundTracePoints(at<uint32_t>(p, 0), start, end);
+            t_ctx->esp = base - 8;  // the nudge's two arguments are still on the stack
+            kernel::G<uint32_t>(base - 8) = p;
+            kernel::G<uint32_t>(base - 4) = Bits(height);
+            GroundTraceBox(p, trace, start, end, mask);
+            t_ctx->esp = base;
+            keep();
+            if (height > g(0x0083EBC4)) {
+                const uint32_t q = Pm();
+                GroundTraceAir(at<uint32_t>(q, 0), 0);
+                at<uint32_t>(at<uint32_t>(q, 0), 0x2C) = at<uint32_t>(at<uint32_t>(q, 0), 0x2C) & 0xFFFFDFFFu;
+                at<float>(at<uint32_t>(q, 0), 0x74) = 0.0f;
+                break;
+            }
+            if (!at<uint8_t>(trace, 0x3C)) break;
+        }
+    }
+    const uint32_t p = Pm();
+    if (at<uint8_t>(trace, 0x3D)) {
+        at<float>(start, 8) = at<float>(at<uint32_t>(p, 0), 0x08) + g(0x0083EBA8);
+        GroundTraceBox(p, trace, start, end, at<uint32_t>(p, 0x5C));
+        if (at<uint8_t>(trace, 0x3D)) {
+            GroundTraceAir(at<uint32_t>(Pm(), 0), 0);
+            return;
+        }
+        keep();
+    }
+    const uint32_t ps = at<uint32_t>(p, 0);
+    if (at<float>(trace, 0x20) == g(0x0083EB20)) {
+        GroundTraceAir(ps, 0);
+        return;
+    }
+    const float nz = at<float>(trace, 0x18);
+    if (!(at<uint8_t>(ps, 0x2C) & 0x10) && at<float>(ps, 0x18) > g(0x0083EAFC)) {
+        float dot = at<float>(ps, 0x10) * at<float>(trace, 0x10);
+        const float y = at<float>(ps, 0x14) * at<float>(trace, 0x14);
+        dot = dot + y;
+        const float z = at<float>(ps, 0x18) * nz;
+        dot = dot + z;
+        if (dot > g(0x0083EB98)) {
+            GroundTraceAir(ps, 0);
+            return;
+        }
+    }
+    if (g(0x0083ED28) > nz) {
+        GroundTraceAir(ps, 1);
+        at<uint32_t>(at<uint32_t>(p, 0), 0x2C) = at<uint32_t>(at<uint32_t>(p, 0), 0x2C) & 0xFFFFDFFFu;
+        at<float>(at<uint32_t>(p, 0), 0x74) = 0.0f;
+        return;
+    }
+    title_global<uint32_t>(0x0095FFB0) = 1;
+    title_global<uint32_t>(0x0095FFAC) = 1;
+    if (at<uint32_t>(at<uint32_t>(p, 0), 0x60) == 0) PM_CrashLand();
+    at<uint32_t>(at<uint32_t>(p, 0), 0x60) = at<uint32_t>(trace, 0x30);
+    Call(0x002BCDA0, {at<uint32_t>(trace, 0x30)});
+}
+
+// the move in the air (Q3 PM_AirMove): friction, the flattened and normalized forward and right of pml (0x0095ff80,
+// 0x0095ff8c), the wish direction from the command's moves, its speed by PM_CmdScale (0x002b62f0); accelerated
+// toward it (rate at least 0x0083eb90, at most what is missing, on the ground divided by ps +0x478); clipped to the
+// ground plane (overbounce 0x0083f1bc) when there is one; then PM_StepSlideMove with gravity, PM_SetMovementDir and
+// 0x002e6260
+void PM_AirMove() {
+    // the calls are made at the game's own stack depth (its frame is 0x64 bytes): the slide move's traces keep
+    // pointers into their frames, which must come out the same
+    const uint32_t entry = t_ctx->esp;
+    GuestArray<uint32_t, 12> cmd({});
+    t_ctx->esp = entry - 0x64;
+    Call(0x002C2F60, {});
+    const uint32_t pm = Pm();
+    const float fmove = float(at<int8_t>(pm, 0x18));
+    const float smove = float(at<int8_t>(pm, 0x19));
+    for (int i = 0; i < 11; i++) at<uint32_t>(cmd.addr(), i * 4) = at<uint32_t>(pm, 4 + i * 4);
+    CallReg(&X86Context::eax, cmd.addr(), 0x002B62F0, {});
+    const float scale = t_ctx->xmm[0].f[0];
+    const float zero = 0.0f;
+    title_global<float>(0x0095FF88) = zero;
+    title_global<float>(0x0095FF94) = zero;
+    {
+        const float fy = title_global<float>(0x0095FF84);
+        const float fx = title_global<float>(0x0095FF80);
+        float sq = fy * fy;
+        const float xx = fx * fx;
+        sq = sq + xx;
+        sq = sq + zero * zero;
+        const float len = CrtSqrt(sq);
+        if (!(len == g(0x0083EAFC))) {
+            const float inv = g(0x0083EB20) / len;
+            title_global<float>(0x0095FF80) = title_global<float>(0x0095FF80) * inv;
+            const float y = title_global<float>(0x0095FF84) * inv;
+            const float z = inv * g(0x0083EAFC);
+            title_global<float>(0x0095FF84) = y;
+            title_global<float>(0x0095FF88) = z;
+        }
+    }
+    float rx = title_global<float>(0x0095FF8C);
+    float ry = title_global<float>(0x0095FF90);
+    {
+        const double yy = X87(double(ry) * double(ry));
+        const double xx = X87(double(rx) * double(rx));
+        const double s = X87(yy + xx);
+        const float sq = float(X87(s + double(zero * zero)));
+        const float len = CrtSqrt(sq);
+        if (!(len == g(0x0083EAFC))) {
+            const float inv = g(0x0083EB20) / len;
+            rx = rx * inv;
+            ry = ry * inv;
+            const float z = inv * g(0x0083EAFC);
+            title_global<float>(0x0095FF8C) = rx;
+            title_global<float>(0x0095FF90) = ry;
+            title_global<float>(0x0095FF94) = z;
+        }
+    }
+    const float ax = title_global<float>(0x0095FF80) * fmove;  // the forward and right as they now are
+    float wx = rx * smove;
+    wx = wx + ax;
+    const float ay = title_global<float>(0x0095FF84) * fmove;
+    float wy = ry * smove;
+    wy = wy + ay;
+    float sq = wy * wy;
+    const float xx = wx * wx;
+    sq = sq + xx;
+    sq = sq + zero * zero;
+    const float wishspeed = CrtSqrt(sq);
+    float dx = wx, dy = wy, dz = 0.0f;
+    if (!(wishspeed == g(0x0083EAFC))) {
+        const float inv = g(0x0083EB20) / wishspeed;
+        dx = inv * wx;
+        dy = inv * wy;
+        dz = inv * 0.0f;
+    }
+    float wish = wishspeed * scale;
+    uint32_t ps = at<uint32_t>(pm, 0);
+    const float cy = at<float>(ps, 0x14) * dy;
+    float cur = at<float>(ps, 0x18) * dz;
+    cur = cur + cy;
+    const float cx = at<float>(ps, 0x10) * dx;
+    cur = cur + cx;
+    const float add = wish - cur;
+    if (!(0.0f >= add)) {
+        if (g(0x0083EB90) > wish) wish = g(0x0083EB90);
+        float accel = title_global<float>(0x0095FFA4) * wish;
+        if (accel > add) accel = add;
+        if (at<uint32_t>(ps, 0x60)) {
+            float k = g(0x0083EB20) / at<float>(ps, 0x478);
+            k = k * accel;
+            accel = k;
+        }
+        if (accel > add) accel = add;
+        const float mx = accel * dx;
+        at<float>(ps, 0x10) = mx + at<float>(ps, 0x10);
+        ps = at<uint32_t>(pm, 0);
+        const float my = accel * dy;
+        at<float>(ps, 0x14) = my + at<float>(ps, 0x14);
+        ps = at<uint32_t>(pm, 0);
+        const float mz = accel * dz;
+        at<float>(ps, 0x18) = mz + at<float>(ps, 0x18);
+    }
+    if (title_global<uint32_t>(0x0095FFB0)) {
+        ps = at<uint32_t>(pm, 0);
+        const float nx = title_global<float>(0x0095FFD0);
+        const float ny = title_global<float>(0x0095FFD4) * at<float>(ps, 0x14);
+        float back = nx * at<float>(ps, 0x10);
+        back = back + ny;
+        const float nz = title_global<float>(0x0095FFD8) * at<float>(ps, 0x18);
+        back = back + nz;
+        if (0.0f > back) back = back * g(0x0083F1BC);
+        else back = back / g(0x0083F1BC);
+        const float bx = nx * back;
+        at<float>(ps, 0x10) = at<float>(ps, 0x10) - bx;
+        const float by = title_global<float>(0x0095FFD4) * back;
+        at<float>(ps, 0x14) = at<float>(ps, 0x14) - by;
+        const float bz = title_global<float>(0x0095FFD8) * back;
+        at<float>(ps, 0x18) = at<float>(ps, 0x18) - bz;
+    }
+    Call(0x002EC330, {1});
+    PM_SetMovementDir();
+    Call(0x002E6260, {});
+}
 }  // namespace decomp
 
 // the player state in ecx, the height in eax, fast on the stack
@@ -2745,6 +2978,16 @@ DECOMP_FUNC(002D9CC0) {
 
 DECOMP_FUNC(002BC990) {
     decomp::PM_CrashLand();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002EBEF0) {
+    decomp::PM_GroundTrace();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002ED650) {
+    decomp::PM_AirMove();
     decomp::ReturnCdecl(ctx);
 }
 
