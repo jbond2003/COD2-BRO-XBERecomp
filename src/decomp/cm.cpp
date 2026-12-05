@@ -8,6 +8,8 @@
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
 
+#include <cmath>
+
 namespace decomp {
 namespace {
 
@@ -418,6 +420,167 @@ uint32_t CM_TransformedPointContents(uint32_t origin, uint32_t angles, uint32_t 
     return CallRegs(kPointContents, {{&X86Context::eax, local}, {&X86Context::ecx, model}}, {});
 }
 
+// Q3's CM_TempBoxModel: the temporary box model (0x0095f504) gets the bounds (+0x10 mins, +0x20 maxs; their w lanes
+// are what the game's frame held at those slots, never set) and the box or capsule mark (+0x48 0x1ff, 0x1fe with the
+// capsule flag); its brush (+4) the center (+0x10), the half size (+0x20, all four lanes), the contents (+8) and the
+// half size's length (+0x1c, by rsqrtss and one Newton step; a zero or NaN square copied as is). Returns the model
+uint32_t CM_TempBoxModel(uint32_t maxs, uint32_t capsule, uint32_t mins, uint32_t contents, uint32_t& brush) {
+    const uint32_t top = (t_ctx->esp - 4) & ~15u;
+    const float lo[4] = {at<float>(mins, 0), at<float>(mins, 4), at<float>(mins, 8), kernel::G<float>(top - 4)};
+    const float hi[4] = {at<float>(maxs, 0), at<float>(maxs, 4), at<float>(maxs, 8), kernel::G<float>(top - 0x14)};
+    const uint32_t box = title_global<uint32_t>(0x0095F504);
+    for (uint32_t k = 0; k < 4; k++) at<float>(box, 0x10 + k * 4) = lo[k];
+    for (uint32_t k = 0; k < 4; k++) at<float>(box, 0x20 + k * 4) = hi[k];
+    brush = at<uint32_t>(box, 4);
+    const float half = g(0x0083EB24);
+    float center[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        const float sum = lo[k] + hi[k];
+        center[k] = sum * half;
+    }
+    for (uint32_t k = 0; k < 3; k++) at<float>(brush, 0x10 + k * 4) = center[k];
+    for (uint32_t k = 0; k < 4; k++) at<float>(brush, 0x20 + k * 4) = hi[k] - center[k];
+    const float x = at<float>(brush, 0x20), y = at<float>(brush, 0x24), z = at<float>(brush, 0x28);
+    const float xx = x * x, yy = y * y, zz = z * z;
+    const float xy = xx + yy;
+    const float sq = xy + zz;
+    float length = sq;
+    if (!(sq == g(0x0082E680) || sq != sq)) {
+        // the game's sqrt by rsqrtss and one Newton step; the recompiled rsqrtss is exact, and so is this one
+        const float r = 1.0f / std::sqrt(sq);
+        const float a = sq * r;
+        const float b = a * r;
+        float c = g(0x0082E660) - b;
+        c = c * a;
+        length = c * g(0x0082E670);
+    }
+    at<uint32_t>(brush, 8) = contents;
+    at<float>(brush, 0x1C) = length;
+    at<uint32_t>(box, 0x48) = capsule ? 0x1FEu : 0x1FFu;
+    return box;
+}
+
+// the cell of a 2D quad tree holding a point: from the root (+0x10 center, 16 bytes; +0x20 half size) down the child
+// indexes (+4, words; above 0 a node whose children are at index + 0..3, + 2 for x and + 1 for y at or past the
+// center), each step halving the size (every lane) and moving the center by it towards the point (the sign of point -
+// center, every lane); the cell's center and half size out; returns the leaf (+0xc less 8 times its last index)
+uint32_t CM_QuadTreeLeaf(uint32_t tree, uint32_t point, uint32_t center, uint32_t size_out, uint32_t& last) {
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(center, k * 4) = at<uint32_t>(tree, 0x10 + k * 4);
+    const float half = g(0x0083EB24);
+    float size[4];
+    for (uint32_t k = 0; k < 4; k++) size[k] = at<float>(tree, 0x20);
+    uint32_t children = at<uint32_t>(tree, 4);
+    int32_t index = 0;
+    if (at<int16_t>(children, 0) > 0) {
+        do {
+            const int32_t child = at<int16_t>(children, uint32_t(index) * 2);
+            for (uint32_t k = 0; k < 4; k++) size[k] = size[k] * half;
+            index = child;
+            if (at<float>(point, 0) >= at<float>(center, 0))
+                index = child + 2;
+            if (at<float>(point, 4) >= at<float>(center, 4))
+                index++;
+            for (uint32_t k = 0; k < 4; k++) {
+                const float d = at<float>(point, k * 4) - at<float>(center, k * 4);
+                const uint32_t sign = std::bit_cast<uint32_t>(d) & at<uint32_t>(0x007CC960, k * 4);
+                const float step = std::bit_cast<float>(sign ^ std::bit_cast<uint32_t>(size[k]));
+                at<float>(center, k * 4) = at<float>(center, k * 4) + step;
+            }
+            children = at<uint32_t>(tree, 4);
+        } while (at<int16_t>(children, uint32_t(index) * 2) > 0);
+    }
+    at<float>(size_out, 0) = size[0];
+    last = uint32_t(int32_t(at<int16_t>(at<uint32_t>(tree, 4), uint32_t(index) * 2))) << 3;
+    return at<uint32_t>(tree, 0x0C) - last;
+}
+
+// a slab test of the segment b -> c against the box a (low) .. d (high): per axis the fractions where it enters (from
+// 0) and leaves (from 1) the slab, the low planes entering at a - b less 0x0083ec68; 0 as soon as the entry is not
+// before the exit, else 1
+uint32_t CM_SegmentOverlapsBox(uint32_t b, uint32_t c, uint32_t a, uint32_t d) {
+    const float eps = g(0x0083EC68);
+    float enter = 0.0f, leave = g(0x0083EB20);
+    // one slab side: when the segment starts outside (start > 0) it enters where start crosses, when it ends outside
+    // (end > 0) it leaves there; entry against the plane less eps for the low planes
+    auto side = [&](float start, float start_enter, float end, float delta) -> bool {
+        if (start > 0.0f) {
+            const float t = delta * enter;
+            if (!(start_enter > t)) return true;
+            enter = start_enter / delta;
+        } else {
+            if (!(end > 0.0f)) return true;
+            const float t = delta * leave;
+            if (!(start > t)) return true;
+            leave = start / delta;
+        }
+        return !(enter >= leave);
+    };
+    for (uint32_t k = 0; k < 3; k++) {
+        const float s0 = at<float>(a, k * 4) - at<float>(b, k * 4);
+        const float s0e = s0 - eps;
+        const float s1 = at<float>(a, k * 4) - at<float>(c, k * 4);
+        const float delta = s0 - s1;
+        if (!side(s0, s0e, s1, delta)) return 0;
+    }
+    for (uint32_t k = 0; k < 3; k++) {
+        const float e0 = at<float>(b, k * 4) - at<float>(d, k * 4);
+        const float e1 = at<float>(c, k * 4) - at<float>(d, k * 4);
+        const float delta = e0 - e1;
+        if (!side(e0, e0, e1, delta)) return 0;
+    }
+    return 1;
+}
+
+// Moller-Trumbore: the segment from origin along dir (unnormalized) against the triangle a, b, c: a determinant whose
+// size (x87) is below 0x0083ed50 misses; the fraction t in [0, max], the barycentrics u, v at or above 0 with u + v at
+// most 1; a hit stores t. The game leaves the answer in al over the direction's address
+uint32_t CM_RayHitsTriangle(uint32_t a, uint32_t c, uint32_t origin, uint32_t dir, uint32_t b, float max_fraction,
+                            uint32_t fraction) {
+    const uint32_t miss = dir & ~0xFFu;
+    float e1[3], e2[3], nd[3], w[3];
+    for (uint32_t k = 0; k < 3; k++) {
+        nd[k] = std::bit_cast<float>(at<uint32_t>(0x0082E0B0, k * 4) ^ at<uint32_t>(dir, k * 4));
+        e2[k] = at<float>(b, k * 4) - at<float>(a, k * 4);
+        e1[k] = at<float>(c, k * 4) - at<float>(a, k * 4);
+    }
+    // n = e1 x e2, each lane a product less a product as the packed code has them
+    const float n0a = e1[1] * e2[2], n0b = e1[2] * e2[1];
+    const float n1a = e1[2] * e2[0], n1b = e1[0] * e2[2];
+    const float n2a = e1[0] * e2[1], n2b = e1[1] * e2[0];
+    const float n[3] = {n0a - n0b, n1a - n1b, n2a - n2b};
+    const float dx = n[0] * nd[0], dy = n[1] * nd[1], dz = n[2] * nd[2];
+    const float dxy = dx + dy;
+    const float det = dxy + dz;
+    if (double(g(0x0083ED50)) > std::fabs(double(det))) return miss;
+    for (uint32_t k = 0; k < 3; k++) w[k] = at<float>(origin, k * 4) - at<float>(a, k * 4);
+    const float tx = n[0] * w[0], ty = n[1] * w[1], tz = n[2] * w[2];
+    const float txy = tx + ty;
+    const float tnum = txy + tz;
+    const float t = tnum / det;
+    if (0.0f > t) return miss;
+    if (t > max_fraction) return miss;
+    // q = w x nd
+    const float q0a = w[1] * nd[2], q0b = w[2] * nd[1];
+    const float q1a = w[2] * nd[0], q1b = w[0] * nd[2];
+    const float q2a = w[0] * nd[1], q2b = w[1] * nd[0];
+    const float q[3] = {q0a - q0b, q1a - q1b, q2a - q2b};
+    const float vx = q[0] * e2[0], vy = q[1] * e2[1], vz = q[2] * e2[2];
+    const float vxy = vx + vy;
+    const float vnum = vxy + vz;
+    const float vneg = std::bit_cast<float>(at<uint32_t>(0x0082E620, 0) ^ std::bit_cast<uint32_t>(vnum));
+    const float v = vneg / det;
+    if (0.0f > v) return miss;
+    const float ux = q[0] * e1[0], uy = q[1] * e1[1], uz = q[2] * e1[2];
+    const float uxy = ux + uy;
+    const float unum = uxy + uz;
+    const float u = unum / det;
+    if (!(u >= 0.0f)) return miss;
+    const float sum = v + u;
+    if (!(g(0x0083EB20) >= sum)) return miss;
+    at<float>(fraction, 0) = t;
+    return miss | 1;
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -551,6 +714,38 @@ DECOMP_FUNC(002CB420) {
 // the origin in eax, the angles in edx, the model in ebx, the point on the stack
 DECOMP_FUNC(002DB500) {
     ctx.eax = decomp::CM_TransformedPointContents(ctx.eax, ctx.edx, ctx.ebx, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the maxs in eax, the capsule flag in edx; the mins and the contents on the stack
+DECOMP_FUNC(002CCC50) {
+    uint32_t brush = 0;
+    const uint32_t capsule = ctx.edx;
+    ctx.eax = decomp::CM_TempBoxModel(ctx.eax, capsule, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), brush);
+    ctx.ecx = brush;
+    ctx.edx = capsule ? 0x1FEu : 0x1FFu;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the tree in ecx; the point, the center out and the half size out on the stack, which it pops
+DECOMP_FUNC(000B15C0) {
+    uint32_t last = 0;
+    ctx.eax = decomp::CM_QuadTreeLeaf(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), last);
+    ctx.edx = last;
+    decomp::ReturnCdecl(ctx);
+    ctx.esp += 12;
+}
+
+// b in eax, c in edx, a in ecx; d on the stack
+DECOMP_FUNC(002C0D80) {
+    ctx.eax = decomp::CM_SegmentOverlapsBox(ctx.eax, ctx.edx, ctx.ecx, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// a in eax, c in ecx; the origin, the direction, b, the most fraction and the fraction out on the stack
+DECOMP_FUNC(002CAF70) {
+    ctx.eax = decomp::CM_RayHitsTriangle(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                         decomp::ArgF(ctx, 3), decomp::Arg(ctx, 4));
     decomp::ReturnCdecl(ctx);
 }
 

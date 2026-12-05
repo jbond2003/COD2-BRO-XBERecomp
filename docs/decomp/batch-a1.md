@@ -22,3 +22,7 @@
 | CM_TestCapsuleInTempBox (the start test of a capsule trace against the temporary box model) | 0x002D4250 | cm.cpp | instruction by instruction, its calls at the game's stack depth; 20,000 made-up cases, all identical (not reached in play) |
 | CM_BrushPointTest (whether a point is outside a brush's bounds or behind all its sides) | 0x002CB420 | cm.cpp | instruction by instruction; checked in play, 300 calls, all identical |
 | CM_TransformedPointContents (the contents at a point in a model's turned frame) | 0x002DB500 | cm.cpp | instruction by instruction, in the game's own frame; checked in play, 300 calls, all identical |
+| CM_TempBoxModel (fills the temporary box model and its brush from a box, for box or capsule traces) | 0x002CCC50 | cm.cpp | instruction by instruction, the never-set w lanes read from the same slots of the game's frame; checked in play, 300 calls, all identical |
+| CM_QuadTreeLeaf (the cell of a 2D quad tree holding a point, its center and size) | 0x000B15C0 | cm.cpp | instruction by instruction; checked in play, 300 calls, all identical |
+| CM_SegmentOverlapsBox (a slab test of a segment against a box) | 0x002C0D80 | cm.cpp | instruction by instruction; checked in play (300 calls) and 50,000 made-up cases, all identical |
+| CM_RayHitsTriangle (Moller-Trumbore segment against a triangle, the hit fraction out) | 0x002CAF70 | cm.cpp | instruction by instruction; 50,000 made-up cases (about half of them hits), all identical (not reached in play) |
