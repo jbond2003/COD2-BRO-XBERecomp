@@ -18,3 +18,10 @@
 | Sound hardware slot alloc | 0xC84B0 | src/decomp/snd.cpp | play, bad 0 |
 | Sound alloc channel handle | 0x2BD3B0 | src/decomp/snd.cpp | made-up tests, bad 0 |
 | Sound voice set source | 0xC4910 | src/decomp/snd.cpp | made-up tests, bad 0 (a live voice and a source) |
+| Sound wait for wave banks | 0x2CE9C0 | src/decomp/snd.cpp | made-up tests, bad 0 |
+| Sound bank list loaded | 0x2BDBD0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound unload sound bank | 0x2CE760 | src/decomp/snd.cpp | made-up tests, bad 0 |
+| Sound check wave bank notifies | 0x2C8F60 | src/decomp/snd.cpp | play, bad 0 |
+| Sound find sound by name | 0xC5810 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound play local sound by name | 0x25F70 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound approximate angle 2D | 0xC8090 | src/decomp/snd.cpp | made-up tests, bad 0 (each region, the origin, NaN) |

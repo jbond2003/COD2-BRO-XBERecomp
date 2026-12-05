@@ -1041,6 +1041,28 @@ uint32_t S_FreeLevelSounds(uint32_t state) {
     return eax;
 }
 
+// the wave bank sets of a manager (edi: count +8, 0x84 bytes each, six states from +0x30) waited for: the notifies
+// checked (0x2c8f60, stdcall) until no state is 1 or 3; eax as the code leaves it
+uint32_t S_WaitForWaveBanks(uint32_t manager) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_esi(4);
+    uint32_t esi = ctx.esi;
+    for (;;) {
+        const uint32_t r = CallRegs(0x002C8F60, {{&X86Context::esi, esi}, {&X86Context::edi, manager}}, {manager});
+        const int32_t n = int32_t(at<uint32_t>(manager, 8));
+        if (n <= 0) return r;
+        bool done = true;
+        uint32_t p = manager + 0x34;
+        for (int32_t i = 0; i < n; i++, p += 0x84)
+            for (uint32_t j = 0; j < 6; j++) {
+                const uint32_t s = at<uint32_t>(p - 4 + j * 4, 0);
+                if (s == 1 || s == 3) done = false;
+            }
+        esi = 0;
+        if (done) return p;
+    }
+}
+
 // a sound handle stopped (S_StopChannel) when it is live: its slot (low 12 bits, below 0x200) has the handle's
 // generation (0x962864) and a channel (0x962860); eax the slot, or S_StopChannel's result
 uint32_t StopHandleIfLive(uint32_t h, uint32_t esi_gen, uint32_t ptr) {
@@ -1061,6 +1083,75 @@ uint32_t S_StopCrossfadeChannels(uint32_t pair) {
     StackDepth pushes(8);  // esi, edi
     StopHandleIfLive(at<uint32_t>(pair, 0), 0, pair);
     return StopHandleIfLive(at<uint32_t>(pair, 4), 1, pair);
+}
+
+// an angle from x (xmm0) and y (xmm1) by the ratio of the smaller to the larger, in eighths of a turn scaled by
+// 0x83eea0 (0 for the origin); xmm0 the angle, ah the flags of the last zero test (lahf)
+void Snd_ApproxAngle2D() {
+    X86Context& ctx = *t_ctx;
+    const float x = ctx.xmm[0].f[0];
+    const float y = ctx.xmm[1].f[0];
+    const float k = g(0x0083EEA0);
+    // lahf after ucomiss against 0: ah = ZF << 6 | PF << 2 | 2 | CF
+    auto lahf = [&](float a) {
+        const uint32_t ah = a != a ? 0x47 : a < 0.0f ? 0x03 : a == 0.0f ? 0x42 : 0x02;
+        ctx.eax = (ctx.eax & 0xFFFF00FFu) | ah << 8;
+    };
+    auto set = [&](float v) { ctx.xmm[0].f[0] = v; };
+    auto setz = [&](float v) {
+        ctx.xmm[0].f[0] = v;
+        ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    };
+    auto zero = [&]() {
+        float v = 0.0f * k;
+        setz(v);
+    };
+    auto ydivx_from = [&](uint32_t c) {  // (c - y / x) * k
+        float t = y / x;
+        float v = g(c) - t;
+        v = v * k;
+        setz(v);
+    };
+    auto xdivy = [&]() {  // (x / y) * k
+        float v = x / y;
+        v = v * k;
+        set(v);
+    };
+    auto xdivy_plus = [&](float sign) {  // (x / y +- 0x7bd0c8) * k
+        float v = x / y;
+        v = sign > 0 ? v + g(0x007BD0C8) : v - g(0x007BD0C8);
+        v = v * k;
+        set(v);
+    };
+    lahf(y);
+    if (y == 0.0f) {
+        lahf(x);
+        if (x == 0.0f) return zero();
+    }
+    if (x > 0.0f) {
+        if (y > 0.0f) {
+            if (y > x) return xdivy();
+            return ydivx_from(0x0083EBA8);
+        }
+        const float t = 0.0f - y;
+        if (x > t) return ydivx_from(0x0083EBA8);
+        return xdivy_plus(1);
+    }
+    if (0.0f > y) {
+        const float t3 = 0.0f - y;
+        const float t2 = 0.0f - x;
+        if (t3 > t2) return xdivy_plus(-1);
+        return ydivx_from(0x0083EC5C);
+    }
+    const float t3 = 0.0f - x;
+    if (t3 > y) {
+        lahf(x);
+        if (!(x == 0.0f)) return ydivx_from(0x0083EC5C);
+        return zero();
+    }
+    lahf(y);
+    if (y == 0.0f) return zero();
+    return xdivy();
 }
 
 // a free channel (its voice +0 -1) of the 0x200 at `channels` (ecx) given a new sound handle (+0x24, from the pool at
@@ -1125,6 +1216,29 @@ uint32_t SndMem_Compact(uint32_t low, uint32_t high) {
     ctx.ecx = space;
     title_global<uint32_t>(0x0091F650) = space;
     return space;
+}
+
+// a sound's id by name (0: -1) in any loaded bank (the 12 requests at 0x8bd770, state 3, binary search as
+// SndBank_FindSound with the key in a local): the request's handle's high half with the index
+uint32_t S_FindSoundByHash(uint32_t name) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t E = ctx.esp;
+    StackDepth locals(0x2C);  // the key, ebx
+    if (name == 0) return 0xFFFFFFFFu;
+    StackDepth pushes(12);  // ebp, edi, esi
+    for (uint32_t n = 0; n < 12; n++) {
+        const uint32_t req = 0x008BD770 + n * 0x20;
+        if (at<uint32_t>(req, 4) != 3) continue;
+        const uint32_t bank = at<uint32_t>(req, 0x18);
+        kernel::W32(E - 0x28, name);
+        const uint32_t found =
+            Call(0x001F123F, {E - 0x28, at<uint32_t>(bank, 0x44), at<uint32_t>(bank, 0x40), 0x28, 0x000C5790});
+        if (found == 0) continue;
+        const uint32_t idx = uint32_t(int32_t(found - at<uint32_t>(bank, 0x44)) / 40);
+        if (idx == 0xFFFFFFFFu) continue;
+        return (at<uint32_t>(req, 0) & 0xFFFF0000u) | idx;
+    }
+    return 0xFFFFFFFFu;
 }
 
 // `size` bytes of sound memory (whole 0x240-byte blocks) taken from the high end (flags bit 0) or the low end of the
@@ -1233,6 +1347,73 @@ uint32_t SndBank_Free(uint32_t handle) {
     return eax;
 }
 
+// whether the wave bank set named by `key` (8 words) of a manager (eax: count +8, 0x84-byte sets from +0xc, the key
+// first, six states from +0x24) is loaded: al 0 when its states hold a 1 or 3, else 1 (also for no such set); the
+// other bytes of eax as the code leaves them. stdcall
+uint32_t SndBankList_IsLoaded(uint32_t manager, uint32_t key) {
+    StackDepth pushes(16);  // ebx, ebp, esi, edi
+    const int32_t n = int32_t(at<uint32_t>(manager, 8));
+    uint32_t eax = manager;
+    for (int32_t i = 0; i < n; i++) {
+        const uint32_t set = manager + 0xC + uint32_t(i) * 0x84;
+        eax = key;
+        uint32_t j = 0;
+        for (; j < 8; j++, eax += 4)
+            if (at<uint32_t>(set + j * 4, 0) != at<uint32_t>(key + j * 4, 0)) break;
+        if (j < 8) continue;
+        for (uint32_t s = 0; s < 6; s++) {
+            const uint32_t v = at<uint32_t>(set + 0x24 + s * 4, 0);
+            if (s < 5) eax = v;
+            if (v == 1 || v == 3) return eax & 0xFFFFFF00u;
+        }
+        return (eax & 0xFFFFFF00u) | 1;
+    }
+    return (eax & 0xFFFFFF00u) | 1;
+}
+
+// a sound by name started as a local (unplaced) sound on a free channel of `channels` (eax) by 0x2bd520's twin
+// 0x2bd770 (stdcall, al 0): four -1.0 values, two default vectors from 0x82e290 and 0x82e110 (locals in an aligned
+// ebp frame), and the two extra arguments; the channel's handle (+0x24) to `out`, 0 when no channel is free (0x42460
+// told) or the name is unknown. eax `out`; the four arguments are removed (ret 0x10)
+uint32_t S_PlayLocalSoundByHash(uint32_t channels) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t E = ctx.esp;
+    const uint32_t saved_ebp = ctx.ebp;
+    const uint32_t out = kernel::R32(E + 4), name = kernel::R32(E + 8);
+    const uint32_t a2 = kernel::R32(E + 0xC), a3 = kernel::R32(E + 0x10);
+    const uint32_t F = E - 4;
+    kernel::W32(F, saved_ebp);
+    const uint32_t L = (F & ~15u) - 0x24;
+    ctx.ebp = F;
+    for (uint32_t i = 0; i < 4; i++) {
+        kernel::W32(L + 4 + i * 4, title_global<uint32_t>(0x0082E110 + i * 4));
+        kernel::W32(L + 0x14 + i * 4, title_global<uint32_t>(0x0082E290 + i * 4));
+    }
+    ctx.esp = L - 12;  // ebx, esi, edi
+    const uint32_t id = Call(0x000C5810, {name});
+    const uint32_t idx = CallRegs(0x002BD3B0,
+                                  {{&X86Context::ecx, channels}, {&X86Context::ebx, out}, {&X86Context::esi, channels},
+                                   {&X86Context::edi, id}},
+                                  {});
+    if (int32_t(idx) < 0)
+        CallRegs(0x00042460, {{&X86Context::eax, idx}, {&X86Context::ebx, out}, {&X86Context::esi, channels},
+                              {&X86Context::edi, id}},
+                 {});
+    if (int32_t(idx) < 0 || id == 0xFFFFFFFFu) {
+        at<uint32_t>(out, 0) = 0;
+    } else {
+        const uint32_t ch = channels + idx * 0x30;
+        CallRegs(0x002BD770,
+                 {{&X86Context::eax, (L + 4) & 0xFFFFFF00u}, {&X86Context::ecx, L + 0x14}, {&X86Context::edx, a2},
+                  {&X86Context::ebx, out}, {&X86Context::esi, ch}, {&X86Context::edi, id}},
+                 {0xBF800000, 0xBF800000, 0xBF800000, 0xBF800000, L + 0x14, L + 4, a2, a3});
+        at<uint32_t>(out, 0) = at<uint32_t>(ch, 0x24);
+    }
+    ctx.esp = E;
+    ctx.ebp = saved_ebp;
+    return out;
+}
+
 // a channel (edi) stopped: its voice (+0, -1 for none) released (its handle +0x24 given back to 0x962820, 0xc4140,
 // SndVoice_Free), its owner's (+0x20, a handle in the 0x540 pool at 0x97a968) pending sound event (+0x3c4, for this
 // alias's name hash +0x3c8) and the channel's own (+0x2c) sent (0x2b75c0), and the channel reset (no alias, volumes
@@ -1293,6 +1474,52 @@ uint32_t S_StopChannel(uint32_t ch) {
     at<uint32_t>(ch, 0x10) = ctx.xmm[0].u[0];
     at<uint32_t>(ch, 0x18) = title_global<uint32_t>(0x0083EDB0);
     at<uint32_t>(ch, 0x1C) = ctx.xmm[0].u[0];
+    return eax;
+}
+
+// the wave bank set named by `key` (8 words) of a manager (edi) unloaded: each of its six banks that is loaded
+// (state 2, +0x24) freed (SndBank_Free of +0x6c, its file +0x54 closed by 0xcac90) and marked 3, and unless `async`
+// waited for (0x2c8f60) while SndBank_IsLoading says so; the manager's flag (+4) set when a bank was not loaded or no
+// set matched. eax as the code leaves it; stdcall
+uint32_t S_UnloadSoundBank(uint32_t manager, uint32_t key, uint32_t async) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(12);  // ebx, ebp, esi
+    uint32_t eax = at<uint32_t>(manager, 8);
+    for (int32_t i = 0; i < int32_t(eax); i++) {
+        const uint32_t set = manager + 0xC + uint32_t(i) * 0x84;
+        uint32_t j = 0;
+        for (; j < 8; j++)
+            if (at<uint32_t>(set + j * 4, 0) != at<uint32_t>(key + j * 4, 0)) break;
+        if (j < 8) {
+            eax = at<uint32_t>(manager, 8);
+            continue;
+        }
+        eax = key + 32;
+        for (uint32_t b = 0; b < 6; b++) {
+            const uint32_t p = set + 0x54 + b * 4;
+            if (at<uint32_t>(p - 0x30, 0) != 2) {
+                at<uint8_t>(manager, 4) = 1;
+                continue;
+            }
+            {
+                StackDepth arg(4);
+                kernel::W32(ctx.esp, at<uint32_t>(p + 0x18, 0));
+                Call(0x000C5CA0, {});
+            }
+            eax = Call(0x000CAC90, {at<uint32_t>(p, 0), kernel::R32(ctx.esp - 4)});
+            at<uint32_t>(p - 0x30, 0) = 3;
+            at<uint32_t>(p, 0) = 0xFFFFFFFFu;
+            if ((async & 0xFF) != 0) continue;
+            eax = Call(0x000C5C20, {at<uint32_t>(p + 0x18, 0)});
+            while (int32_t(eax) >= 0) {
+                CallRegs(0x002C8F60, {{&X86Context::ebp, 6 - b}, {&X86Context::esi, p}, {&X86Context::edi, manager}},
+                         {manager});
+                eax = Call(0x000C5C20, {at<uint32_t>(p + 0x18, 0)});
+            }
+        }
+        return eax;
+    }
+    at<uint8_t>(manager, 4) = 1;
     return eax;
 }
 
@@ -1479,6 +1706,66 @@ uint32_t S_UpdateChannels(uint32_t channels) {
         eax = stop(ch, n);
     }
     return eax;
+}
+
+// a wave bank manager's (stdcall) notifies: the file pump (0xca690) and the sound system (0xc3700) run, the pending
+// "loaded" (+4) and "unloaded" (+5) events sent to the listener (0x95f534 +8, by name hash, 0x2b75c0) and cleared, then
+// each bank (+0x78 of each 0x84-byte set, six) polled (SndBank_IsLoading): a loading one (state +0x30 1) becomes
+// loaded (2) or, on failure, is cleared and its file closed; an unloading one (3) is cleared once gone; each sends its
+// event. eax the number of sets
+uint32_t S_CheckWaveBankNotifies(uint32_t manager) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t E = ctx.esp;
+    StackDepth pushes(16);  // locals, esi, edi
+    Call(0x000CA690, {});
+    Call(0x000C3700, {});
+    auto notify = [&](uint32_t name) {
+        const uint32_t listener = at<uint32_t>(title_global<uint32_t>(0x0095F534), 8);
+        if (listener == 0) return;
+        const uint32_t h = CallRegs(0x00292FE0, {{&X86Context::edx, name}, {&X86Context::esi, listener}}, {});
+        CallRegs(0x002B75C0, {{&X86Context::eax, h}, {&X86Context::edx, name}, {&X86Context::esi, listener}}, {h});
+    };
+    if (at<uint8_t>(manager, 4) != 0) notify(0x00837560);
+    if (at<uint8_t>(manager, 5) != 0) notify(0x00837570);
+    const uint32_t n = at<uint32_t>(manager, 8);
+    at<uint8_t>(manager, 4) = 0;
+    at<uint8_t>(manager, 5) = 0;
+    kernel::W32(E - 8, 0);
+    if (int32_t(n) <= 0) return n;
+    StackDepth more(8);  // ebx, ebp
+    uint32_t i = 0;
+    uint32_t set = manager + 0x30;
+    do {
+        kernel::W32(E - 4, set);
+        for (uint32_t j = 0; j < 6; j++) {
+            const uint32_t p = set + j * 4;
+            const uint32_t bank = at<uint32_t>(p, 0x48);
+            if (bank == 0xFFFFFFFFu) continue;
+            const uint32_t r = Call(0x000C5C20, {bank});
+            const uint32_t st = at<uint32_t>(p, 0);
+            if (st == 1) {
+                if (r == 0) {
+                    at<uint32_t>(p, 0) = 2;
+                    notify(0x00837570);
+                } else if (r == 0xFFFFFFFFu) {
+                    at<uint32_t>(p, 0) = 0;
+                    Call(0x000CAC90, {at<uint32_t>(p, 0x30)});
+                    at<uint32_t>(p, 0x30) = 0xFFFFFFFFu;
+                    at<uint32_t>(p, 0x48) = 0xFFFFFFFFu;
+                    notify(0x00837570);
+                }
+            } else if (st == 3 && r == 0xFFFFFFFFu) {
+                at<uint32_t>(p, 0) = 0;
+                at<uint32_t>(p, 0x48) = 0xFFFFFFFFu;
+                notify(0x00837560);
+            }
+        }
+        i++;
+        set += 0x84;
+        kernel::W32(E - 8, i);
+    } while (int32_t(i) < int32_t(at<uint32_t>(manager, 8)));
+    kernel::W32(E - 4, set);
+    return i;
 }
 
 // one handle of a sound reference given its volume: the handle's (at ref+`h_off`) live channel's alias parameter 0
@@ -2131,9 +2418,21 @@ DECOMP_FUNC(002C8ED0) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the manager in edi
+DECOMP_FUNC(002CE9C0) {
+    ctx.eax = decomp::S_WaitForWaveBanks(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
 // the handle pair in eax
 DECOMP_FUNC(002CE6A0) {
     ctx.eax = decomp::S_StopCrossfadeChannels(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// x in xmm0, y in xmm1; the angle in xmm0
+DECOMP_FUNC(000C8090) {
+    decomp::Snd_ApproxAngle2D();
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2146,6 +2445,12 @@ DECOMP_FUNC(002BD3B0) {
 // cdecl: where the low and high figures go (each may be 0)
 DECOMP_FUNC(000C8180) {
     ctx.eax = decomp::SndMem_Compact(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the name
+DECOMP_FUNC(000C5810) {
+    ctx.eax = decomp::S_FindSoundByHash(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2167,10 +2472,28 @@ DECOMP_FUNC(000C5CA0) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the manager in eax; stdcall: the set's key (ret 4)
+DECOMP_FUNC(002BDBD0) {
+    ctx.eax = decomp::SndBankList_IsLoaded(ctx.eax, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the channels in eax; stdcall: the handle's address, the name, two more (ret 0x10)
+DECOMP_FUNC(00025F70) {
+    ctx.eax = decomp::S_PlayLocalSoundByHash(ctx.eax);
+    ctx.esp += 4 + 0x10;
+}
+
 // the channel in edi
 DECOMP_FUNC(002C3400) {
     ctx.eax = decomp::S_StopChannel(ctx.edi);
     decomp::ReturnCdecl(ctx);
+}
+
+// the manager in edi; stdcall: the set's key, async (ret 8)
+DECOMP_FUNC(002CE760) {
+    ctx.eax = decomp::S_UnloadSoundBank(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
 }
 
 // cdecl: the sound id, the owner, whether slots 0 and 1 may be used
@@ -2193,6 +2516,12 @@ DECOMP_FUNC(000C4910) {
 // stdcall: the channels (ret 4)
 DECOMP_FUNC(002C8C20) {
     ctx.eax = decomp::S_UpdateChannels(decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// stdcall: the manager (ret 4)
+DECOMP_FUNC(002C8F60) {
+    ctx.eax = decomp::S_CheckWaveBankNotifies(decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
 }
 
