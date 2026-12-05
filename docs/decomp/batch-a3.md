@@ -35,3 +35,9 @@
 | Actor_SetDesiredAngles (desired angles and turn) | 0x2053B0 | src/decomp/actor.cpp | play: 200 calls bad 0; fork: 60 cases bad 0, xmm0-4 |
 | Actor_AnimMoveWalk (walk or move anim script) | 0x201A80 | src/decomp/actor.cpp | play: 10 calls bad 0; fork: 60 cases bad 0, xmm0-4 |
 | Actor_ScoreEnemyByDistance (enemy score by distance) | 0x1FC3F0 | src/decomp/actor.cpp | fork: 80 cases bad 0, xmm0-4 |
+| Actor_InitDefaults (actor defaults) | 0x1FD990 | src/decomp/actor.cpp | play: 10 calls bad 0; fork: 5 cases bad 0, xmm0-4 |
+| PathNode_Construct (path node constructor) | 0x2BD50 | src/decomp/actor.cpp | play: 1 call bad 0; fork: 10 cases bad 0, xmm0-4 |
+| G_ExpireBadPlaces (bad places expired) | 0x205A70 | src/decomp/actor.cpp | play: 50 calls bad 0; fork: 40 cases bad 0 |
+| ActorBlockList_RemoveEntity (block list rows of an entity removed) | 0x1FB7F0 | src/decomp/actor.cpp | play: 10 calls bad 0; fork: 60 cases bad 0 |
+| Turret_UpdateFire (used turret's refire, heat and fire) | 0x271B60 | src/decomp/g_vehicle.cpp | fork: 60 cases bad 0, xmm0 (real entities, a client) |
+| G_EntityRunNotifyCallbacks (an entity's notify handlers) | 0x2B6DE0 | src/decomp/g_scr_runtime.cpp | play: 300 calls bad 0 |

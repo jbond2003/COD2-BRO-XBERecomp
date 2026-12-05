@@ -1512,6 +1512,25 @@ DECOMP_FUNC(002053B0) {
     ctx.esp += 8;
 }
 
+// the actor in eax (kept there); ecx ends 0
+DECOMP_FUNC(001FD990) {
+    decomp::Actor_InitDefaults(ctx.eax);
+    ctx.ecx = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the node in esi, returned in eax
+DECOMP_FUNC(0002BD50) {
+    decomp::PathNode_Construct(ctx.esi);
+    ctx.eax = ctx.esi;
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00205A70) {
+    ctx.eax = decomp::G_ExpireBadPlaces(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
 // the actor in eax (kept there), the script on the stack (ret 4)
 DECOMP_FUNC(00201A80) {
     decomp::Actor_AnimMoveWalk(ctx.eax, Arg(ctx, 0));
@@ -1521,6 +1540,12 @@ DECOMP_FUNC(00201A80) {
 // the actor in eax (kept there)
 DECOMP_FUNC(001FD860) {
     decomp::Actor_MergeStateTransitions(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list in esi, the entity in ebx
+DECOMP_FUNC(001FB7F0) {
+    decomp::ActorBlockList_RemoveEntity(ctx.esi, ctx.ebx);
     decomp::ReturnCdecl(ctx);
 }
 

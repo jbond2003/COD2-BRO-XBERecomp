@@ -295,6 +295,24 @@ uint32_t Scr_TeamFromString(uint32_t name) {
     return 0;
 }
 
+// G_EntityRunNotifyCallbacks: each of the block's six {notify, handler} pairs (+8) for the notify runs its handler
+// (0x002f5d60: the value in eax, the handler in esi, the entity in ecx), then the parent block's (+0x38) with no
+// value; whether any ran in al (the rest of eax as the game leaves it)
+uint32_t G_EntityRunNotifyCallbacks(uint32_t block, uint32_t ent, uint32_t notify, uint32_t value) {
+    uint8_t ran = 0;
+    for (uint32_t i = 0; i < 6; i++) {
+        const uint32_t pair = block + 0x0C + i * 8;
+        if (at<uint32_t>(pair, uint32_t(-4)) != notify) continue;
+        CallRegs(0x002F5D60, {{&X86Context::eax, value}, {&X86Context::ecx, ent}, {&X86Context::esi, at<uint32_t>(pair, 0)},
+                              {&X86Context::edi, pair}, {&X86Context::ebp, ent}}, {});
+        ran = 1;
+    }
+    const uint32_t parent = at<uint32_t>(block, 0x38);
+    if (parent == 0) return ran;
+    const uint32_t eax = CallRegs(0x002B6DE0, {{&X86Context::ecx, parent}, {&X86Context::ebp, ent}}, {ent, notify, 0});
+    return (eax & ~0xFFu) | uint8_t(ran | uint8_t(eax));
+}
+
 }  // namespace decomp
 
 // out and the name on the stack; out in eax
@@ -407,4 +425,10 @@ DECOMP_FUNC(002BE3E0) {
 DECOMP_FUNC(002FBE00) {
     decomp::Scr_QueueNotify(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
+}
+
+// the block in ecx, then the entity, the notify and the value on the stack (ret 0xc)
+DECOMP_FUNC(002B6DE0) {
+    ctx.eax = decomp::G_EntityRunNotifyCallbacks(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0x0C;
 }

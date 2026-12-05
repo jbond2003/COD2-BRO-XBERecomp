@@ -420,6 +420,42 @@ bool BG_GivePlayerWeapon(uint32_t ps, uint32_t weapon) {
     return true;
 }
 
+// a used turret's frame (0x0026ce50, then 0x00258a70 for the user): the user's client +0x464 = 1, the refire timer
+// (word +4 of the turret info +0x24c) counts down by the frame time (0x008dda9c); when it runs out with the attack
+// button held (client +0x594 bit 0) and the turret not overheated (info +0x7c), the heat (+0x78) and 0x0095f648
+// grow by the weapon's fire time (+0x5dc) times +0x84c, the timer restarts and the turret fires (0x002712a0); eax and
+// xmm0 lane 0 as the game leaves them
+uint32_t Turret_UpdateFire(uint32_t turret, uint32_t user) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t info = at<uint32_t>(turret, 0x24C);
+    CallEax(0x0026CE50, turret, {user});
+    CallRegs(0x00258A70, {{&X86Context::eax, user}, {&X86Context::esi, turret}}, {});
+    const uint32_t def = title_global<uint32_t>(title_global<uint32_t>(0x0095F4D8) + uint32_t(at<uint8_t>(turret, 3)) * 4);
+    at<uint32_t>(at<uint32_t>(user, 0x23C), 0x464) = 1;
+    at<uint16_t>(info, 4) = uint16_t(at<uint16_t>(info, 4) - title_global<uint16_t>(0x008DDA9C));
+    if (at<int16_t>(info, 4) > 0) return def;
+    at<uint16_t>(info, 4) = 0;
+    const uint32_t client = at<uint32_t>(user, 0x23C);
+    if (!(at<uint8_t>(client, 0x594) & 1)) return def;
+    if (at<uint8_t>(info, 0x7C) != 0) return def;
+    float heat = float(at<int32_t>(def, 0x5DC));
+    heat = heat * at<float>(def, 0x84C);
+    heat = heat * g(0x0083EB4C);
+    heat = heat + at<float>(info, 0x78);
+    at<float>(info, 0x78) = heat;
+    float total = float(at<int32_t>(def, 0x5DC));
+    total = total * at<float>(def, 0x84C);
+    total = total * g(0x0083EB88);
+    total = total + title_global<float>(0x0095F648);
+    title_global<float>(0x0095F648) = total;
+    ctx.xmm[0].f[0] = total;
+    const uint16_t time = at<uint16_t>(def, 0x5DC);
+    at<uint16_t>(info, 4) = time;
+    return CallRegs(0x002712A0, {{&X86Context::eax, turret}, {&X86Context::ecx, client & ~0xFFu},
+                                 {&X86Context::edx, time}, {&X86Context::esi, user}, {&X86Context::edi, info},
+                                 {&X86Context::ebp, user}}, {});
+}
+
 }  // namespace decomp
 
 // the answer in eax
@@ -522,5 +558,11 @@ DECOMP_FUNC(0025B950) {
 // the weapon in eax, the player state in esi; whether it was given in eax
 DECOMP_FUNC(002B5690) {
     ctx.eax = decomp::BG_GivePlayerWeapon(ctx.esi, ctx.eax) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the turret in ebx, the user on the stack
+DECOMP_FUNC(00271B60) {
+    ctx.eax = decomp::Turret_UpdateFire(ctx.ebx, decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
