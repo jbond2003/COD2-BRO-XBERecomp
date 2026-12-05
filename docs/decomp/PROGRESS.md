@@ -30,6 +30,9 @@
 | CG_ViewToWorld (a point in view space moved into the world) | 0x002807A0 | cg_view.cpp | instruction by instruction; same point as the original over 20,000 random views and points |
 | CG_RotateAnglesByView (angles relative to the view turned into world angles) | 0x00282EF0 | cg_view.cpp | instruction by instruction; same angles as the original over 20,000 random cases |
 | CG_ProjectViewDirToScreen (where a direction falls on the screen) | 0x0027FF20 | cg_view.cpp | instruction by instruction (x87 part at the game's precision); same screen position as the original over 20,000 random cases |
+| CG_BobCycleLateral, CG_BobCycleVertical (the view bob's up-down and side-to-side) | 0x00276D50, 0x00276D00 | cg_view.cpp | instruction by instruction (x87); same result as the original over 20,000 random cases each |
+| CG_StepOffset (the view easing up a step) | 0x00278E50 | cg_view.cpp | instruction by instruction; same view as the original over 3,000 random cases |
+| CG_OffsetFirstPersonView (gun and damage kick, eye height, bob, landing dip, step, lean) | 0x00281AD0 | cg_view.cpp | instruction by instruction; the whole client game state the same as the original's after 3,000 random cases (damage kicks, landings, steps, leans, zoom); the death view and the sight bob of a weapon with one were not reached by the test |
 
 ## Log
 
@@ -56,3 +59,4 @@
   kept by the recompiled code either (the C++ compiler may swap the two sides of a sum).
 - CG_ShellShockViewKick, CG_UpdateShellShock.
 - CG_ViewToWorld, CG_RotateAnglesByView, CG_ProjectViewDirToScreen.
+- CG_BobCycleLateral, CG_BobCycleVertical, CG_StepOffset, CG_OffsetFirstPersonView.

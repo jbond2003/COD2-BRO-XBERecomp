@@ -15,6 +15,9 @@ constexpr uint32_t kRand = 0x001EFCC0;     // the C library's rand()
 constexpr uint32_t kSinCos = 0x000110F0;       // SinCos(eax sin, ecx cos, radians)
 constexpr uint32_t kAngleVectors = 0x002A2AF0;  // AngleVectors(angles, forward, edi right, esi up)
 constexpr uint32_t kAxisToAngles = 0x002A27F0;  // AxisToAngles(ecx axis, eax angles)
+constexpr uint32_t kUpdateGunKick = 0x00276DD0;          // CG_UpdateGunKick()
+constexpr uint32_t kAnglesToRightFlat = 0x00013CE0;      // (edi angles, esi right): right from yaw and roll only
+constexpr uint32_t kAddLeanToPosition = 0x002D9CC0;      // (esi position, xmm1 lean, yaw, 16, 20)
 constexpr uint32_t kSetSceneCallback = 0x0005E5C0;       // nglSetSceneCallback(slot, function, data)
 constexpr uint32_t kStopShellShockSound = 0x0027B860;    // CG_StopShellShockSound()
 constexpr uint32_t kUpdateShellShockSound = 0x0027C5C0;  // CG_UpdateShellShockSound(ebx params, elapsed, duration)
@@ -246,6 +249,160 @@ void CG_RotateAnglesByView(uint32_t angles) {
                           : sum3(u1[2] * u2[k], u1[0] * w2[k], u1[1] * l[k]);
     }
     CallRegs(kAxisToAngles, {{&X86Context::eax, angles}, {&X86Context::ecx, axis.addr()}}, {});
+}
+
+// the bob's size: the stance's bob scale (stand, crouch or prone cvar) times the speed, at most cap
+float BobAmplitude(float speed, float cap) {
+    const int32_t stance = title_global<int32_t>(0x009725F8);
+    float scale;
+    if (stance == title_global<int32_t>(0x00972970))
+        scale = g(0x0094AA90);
+    else if (stance == title_global<int32_t>(0x00972974))
+        scale = g(0x00947E80);
+    else
+        scale = g(0x0094A6A0);
+    const float amplitude = scale * speed;
+    return amplitude > cap ? cap : amplitude;
+}
+
+// the view bob's up and down at this point of the bob cycle (x87, as the game returns it)
+double CG_BobCycleLateral(float cycle, float speed, float cap) {
+    const float amplitude = BobAmplitude(speed, cap);
+    double v = X87(double(cycle) * double(g(0x0083100C)));
+    v = X87(v + double(g(0x0083ED0C)));
+    v = std::sin(v);
+    v = X87(v * double(g(0x0083ECA0)));
+    const double w = std::sin(X87(double(cycle) + double(cycle)));
+    v = X87(v + w);
+    v = X87(v * double(amplitude));
+    return X87(v * double(g(0x0083EB58)));
+}
+
+// the view bob's side to side at this point of the bob cycle
+double CG_BobCycleVertical(float cycle, float speed, float cap) {
+    const float amplitude = BobAmplitude(speed, cap);
+    return X87(std::sin(double(cycle)) * double(amplitude));
+}
+
+// a step up (0x00972aec when, 0x00972ae8 how high) smoothed over 100 ms: the view starts low and rises
+void CG_StepOffset() {
+    const int32_t now = title_global<int32_t>(0x0097253C);
+    const int32_t since = Wrap(uint32_t(now) - title_global<uint32_t>(0x00972AEC));
+    if (since < 0) title_global<int32_t>(0x00972AEC) = now;
+    if (since < 100) {
+        const float left = float(100 - since) * g(0x00972AE8);
+        title_global<float>(0x00972BB8) = g(0x00972BB8) - left * g(0x0083EB94);
+    }
+}
+
+// Quake III's CG_OffsetFirstPersonView, as this game has it: the view's angles and origin (0x00972bf0, 0x00972bb0)
+// moved by the gun kick, the damage kick, the eye height, the bob, the landing dip, a step and the lean
+void CG_OffsetFirstPersonView() {
+    const uint32_t next = title_global<uint32_t>(0x00971AAC);
+    if (at<int32_t>(next, 0x34) >= 4) {  // dead: a fixed view
+        title_global<float>(0x00972BF8) = g(0x0083EC84);
+        title_global<float>(0x00972BF0) = g(0x0083EF14);
+        title_global<float>(0x00972BF4) = float(at<int32_t>(next, 0x114));
+        title_global<float>(0x00972BB8) = g(0x00972BB8) + g(0x009725FC);
+        return;
+    }
+    Call(kUpdateGunKick, {});
+    const float pitch = g(0x00972BF0) + g(0x00972F94);
+    const float yaw = g(0x00972BF4) + g(0x00972F98);
+    const float roll = g(0x00972BF8) + g(0x00972F9C);
+    const float zoom = g(0x009725D8);
+    const int32_t now = title_global<int32_t>(0x0097253C);
+    const uint32_t weapon = title_global<uint32_t>(0x00972ACC);
+    title_global<float>(0x00972BF0) = pitch;
+    title_global<float>(0x00972BF4) = yaw;
+    title_global<float>(0x00972BF8) = roll;
+
+    // the damage kick (0x00972f80 pitch, 0x00972f84 roll): 100 ms in, 400 ms out, less while zoomed
+    const int32_t damage_time = title_global<int32_t>(0x00972F60);
+    if (damage_time) {
+        const float one = g(0x0083EB20);
+        const float half_zoom = zoom * g(0x0083EB24);
+        float scale = one - half_zoom;
+        if (!(zoom == 0.0f) && at<uint32_t>(weapon, 0x638)) scale = (half_zoom + one) * scale;
+        const float d = float(Wrap(uint32_t(now) - uint32_t(damage_time)));
+        const float in = g(0x0083EB90);
+        const float two = g(0x0083EBA8);
+        bool kick = true;
+        float f = 0.0f;
+        if (in > d) {
+            const float k = d * g(0x0083EB94);
+            f = (two - std::fabs(k)) * k;
+        } else {
+            const float out = (d - in) * g(0x0083F0E4);
+            const float left = one - out;
+            if (left > 0.0f) {
+                const float u = one - left;
+                const float eased = (two - std::fabs(u)) * u;
+                f = one - eased;
+            } else {
+                kick = false;
+            }
+        }
+        if (kick) {
+            f = f * scale;
+            const float p = g(0x00972F80) * f;
+            title_global<float>(0x00972BF0) = p + pitch;
+            const float r = g(0x00972F84) * f;
+            title_global<float>(0x00972BF8) = r + roll;
+        }
+    }
+    title_global<float>(0x00972BB8) = g(0x00972BB8) + g(0x009725FC);
+    if (title_global<uint32_t>(0x00972610) & 0x6000) return;
+
+    // the bob: the angles while zoomed with a weapon that bobs its sights (+0x648), the height, the side to side
+    const float cycle = g(0x00973A80);
+    const float speed = g(0x00973A84);
+    if (!(zoom == 0.0f) && !(at<float>(weapon, 0x648) == 0.0f)) {
+        const float cap = g(0x0083EF1C);
+        double v = CG_BobCycleLateral(cycle, speed, cap);
+        v = X87(v * double(g(0x009725D8)));
+        v = X87(v * double(at<float>(weapon, 0x648)));
+        title_global<float>(0x00972BF0) = float(X87(double(g(0x00972BF0)) - v));
+        v = CG_BobCycleVertical(cycle, speed, cap);
+        v = X87(v * double(g(0x009725D8)));
+        v = X87(v * double(at<float>(weapon, 0x648)));
+        title_global<float>(0x00972BF4) = float(X87(double(g(0x00972BF4)) - v));
+    }
+    const float cap = g(0x009492C0);
+    title_global<float>(0x00972BB8) = float(X87(CG_BobCycleLateral(cycle, speed, cap) + double(g(0x00972BB8))));
+    const float sway = float(X87(std::sin(double(g(0x00973A80))) * double(BobAmplitude(g(0x00973A84), cap))));
+    GuestArray<float, 3> right({});
+    CallRegs(kAnglesToRightFlat, {{&X86Context::edi, 0x00972BF0}, {&X86Context::esi, right.addr()}}, {});
+    const float landed = float(Wrap(uint32_t(now) - title_global<uint32_t>(0x00972AF4)));
+    for (uint32_t i = 0; i < 3; i++) {
+        const double moved = X87(double(at<float>(right.addr(), i * 4)) * double(sway));
+        title_global<float>(0x00972BB0 + i * 4) = float(X87(moved + double(g(0x00972BB0 + i * 4))));
+    }
+
+    // the landing dip (0x00972af0 deep, from 0x00972af4): 150 ms down, 300 ms back up
+    if (0.0f > landed) title_global<int32_t>(0x00972AF4) = Wrap(uint32_t(now) - 450);
+    if (g(0x0083EBF0) > landed) {
+        const float down = landed * g(0x0083EF9C);
+        const float dip = down * g(0x00972AF0);
+        title_global<float>(0x00972BB8) = dip + g(0x00972BB8);
+    } else if (g(0x0083EBA0) > landed) {
+        const float up = (landed - g(0x0083EBF0)) * g(0x0083EC20);
+        const float left = g(0x0083EB20) - up;
+        const float dip = left * g(0x00972AF0);
+        title_global<float>(0x00972BB8) = dip + g(0x00972BB8);
+    }
+    CG_StepOffset();
+
+    // the lean, and never below the player's origin + 8
+    GuestArray<float, 3> position({g(0x00972BB0), g(0x00972BB4), g(0x00972BB8)});
+    t_ctx->xmm[1].f[0] = g(0x0097259C);
+    CallReg(&X86Context::esi, position.addr(), kAddLeanToPosition,
+            {title_global<uint32_t>(0x00972BF4), Bits(16.0f), Bits(20.0f)});
+    title_global<float>(0x00972BB0) = at<float>(position.addr(), 0);
+    title_global<float>(0x00972BB4) = at<float>(position.addr(), 4);
+    const float floor = g(0x00972558) + g(0x0083ED78);
+    const float z = at<float>(position.addr(), 8);
+    title_global<float>(0x00972BB8) = floor > z ? floor : z;
 }
 
 // the view axis (0x00972bc0, 3 rows) tilted by the shell shock's tilt (0x00973a5c sideways, 0x00973a60 up): a frame
@@ -490,6 +647,27 @@ DECOMP_FUNC(002807A0) {
 // the angles in ebx
 DECOMP_FUNC(00282EF0) {
     decomp::CG_RotateAnglesByView(ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the cycle and speed on the stack, the cap in xmm1; the answer on the x87 stack
+DECOMP_FUNC(00276D50) {
+    x87_push(ctx, decomp::CG_BobCycleLateral(decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), ctx.xmm[1].f[0]));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00276D00) {
+    x87_push(ctx, decomp::CG_BobCycleVertical(decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), ctx.xmm[1].f[0]));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00278E50) {
+    decomp::CG_StepOffset();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00281AD0) {
+    decomp::CG_OffsetFirstPersonView();
     decomp::ReturnCdecl(ctx);
 }
 
