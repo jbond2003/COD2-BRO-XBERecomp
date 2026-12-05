@@ -202,7 +202,8 @@ void Report(uint32_t addr, const Stats& s) {
 }
 
 void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn original, decomp::GuestFn run) {
-    if (t_in_check || g_skip.count(addr) || (!g_only.empty() && !g_only.count(addr))) return run(ctx, base);
+    if (t_in_check || g_skip.count(addr) || (!g_only.empty() && !g_only.count(addr) && addr < 0xE0000000u)) return run(ctx, base);
+    // (ids from 0xE0000000 up are an agent's made-up test cases: DECOMP_CHECK_ONLY never filters them out)
     uint32_t n;
     {
         std::lock_guard<std::mutex> lock(g_stats_lock);
