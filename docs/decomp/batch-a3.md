@@ -2,3 +2,12 @@
 
 | Function | Address | File | Checked |
 |---|---|---|---|
+| NAL_EntropyReader_Decode | 0x7CEA0 | nal_entropy.cpp | play check (300) |
+| TrajPosOri ApplyWraps slot wrapper | 0x83350 | nal_codec.cpp | play check (50) |
+| IKSpin ApplyWraps slot wrapper | 0x83AB0 | nal_codec.cpp | fork test (50) |
+| NAL_Float2_SkipFixedBlock | 0x828D0 | nal_codec.cpp | fork test (100) |
+| NAL_Packed16_DequantizeFloat3 | 0x7F440 | nal_codec.cpp | fork test (300, xmm0-4) |
+| NAL_Float1_CopyState | 0x7D1A0 | nal_codec.cpp | fork test (100) |
+| NAL_Float3_CopyState | 0x7E140 | nal_codec.cpp | play check (200) |
+| NAL_Quat_CopyState (16-byte) | 0x82030 | nal_codec.cpp | play check (300) |
+| Quat CopyState slot wrapper | 0x81F30 | nal_codec.cpp | play check (300) |

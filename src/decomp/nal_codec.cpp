@@ -127,17 +127,20 @@ uint32_t NAL_RleReader_ReadBytes(uint32_t reader, uint32_t dst, uint32_t stride,
     return eax;
 }
 
-// NAL_Packed8_DequantizeFloat3: three signed bytes times the scale plus the bias (the parameters' +8 and +4) into
-// out; xmm0-xmm7 as the game leaves them
-void NAL_Packed8_DequantizeFloat3(uint32_t out, uint32_t bytes, uint32_t params) {
+// NAL_Packed8_DequantizeFloat3 / NAL_Packed16_DequantizeFloat3: three signed bytes (or shorts) times the scale plus
+// the bias (the parameters' +8 and +4) into out; xmm0-xmm7 as the game leaves them
+void NAL_Packed8_DequantizeFloat3(uint32_t out, uint32_t bytes, uint32_t params, bool shorts) {
     auto& x = t_ctx->xmm;
+    auto in = [&](uint32_t i) {
+        return shorts ? int32_t(int16_t(at<uint16_t>(bytes, i * 2))) : int32_t(int8_t(at<uint8_t>(bytes, i)));
+    };
     x[3].f[0] = at<float>(params, 8);
     ClearUpper(3);
     x[4].f[0] = at<float>(params, 4);
     ClearUpper(4);
-    x[7].f[0] = float(int32_t(int8_t(at<uint8_t>(bytes, 0))));
-    x[1].f[0] = float(int32_t(int8_t(at<uint8_t>(bytes, 1))));
-    const float b2 = float(int32_t(int8_t(at<uint8_t>(bytes, 2))));
+    x[7].f[0] = float(in(0));
+    x[1].f[0] = float(in(1));
+    const float b2 = float(in(2));
     x[0] = x[3];
     x[0].f[0] = x[0].f[0] * x[7].f[0];
     x[0].f[0] = x[0].f[0] + x[4].f[0];
@@ -357,7 +360,7 @@ DECOMP_FUNC(0007C260) {
 // out, the bytes and the parameters (fifth argument) on the stack (cdecl); eax and ecx the last two words written
 DECOMP_FUNC(0007E9D0) {
     const uint32_t out = decomp::Arg(ctx, 0);
-    decomp::NAL_Packed8_DequantizeFloat3(out, decomp::Arg(ctx, 1), decomp::Arg(ctx, 4));
+    decomp::NAL_Packed8_DequantizeFloat3(out, decomp::Arg(ctx, 1), decomp::Arg(ctx, 4), false);
     ctx.eax = decomp::at<uint32_t>(out, 8);
     ctx.ecx = decomp::at<uint32_t>(out, 4);
     ctx.edx = out;
@@ -544,5 +547,58 @@ DECOMP_FUNC(00082940) {
 
 DECOMP_FUNC(00083B90) {
     ctx.eax = decomp::Call(0x00083BB0, {decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2)});
+    ctx.esp += 4 + 0x0C;
+}
+
+// the stdcall slot wrappers (six arguments) around the cdecl bodies 0x83380 (NAL_EntropyTrajPosOri_ApplyWraps) and
+// 0x83ae0 (NAL_Packed16EntropyIKSpin_ApplyWraps)
+DECOMP_FUNC(00083350) {
+    ctx.eax = decomp::Call(0x00083380, {decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3),
+                                        decomp::Arg(ctx, 4), decomp::Arg(ctx, 5)});
+    ctx.esp += 4 + 0x18;
+}
+
+DECOMP_FUNC(00083AB0) {
+    ctx.eax = decomp::Call(0x00083AE0, {decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3),
+                                        decomp::Arg(ctx, 4), decomp::Arg(ctx, 5)});
+    ctx.esp += 4 + 0x18;
+}
+
+// NAL_Float2_SkipFixedBlock: as NAL_Float3_SkipFixedBlock with 8 per channel
+DECOMP_FUNC(000828D0) {
+    ctx.eax = decomp::SkipStaticAB(decomp::Arg(ctx, 0), 8);
+    ctx.ecx = decomp::Arg(ctx, 0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// NAL_Packed16_DequantizeFloat3: as 0x7e9d0 with shorts
+DECOMP_FUNC(0007F440) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    decomp::NAL_Packed8_DequantizeFloat3(out, decomp::Arg(ctx, 1), decomp::Arg(ctx, 4), true);
+    ctx.eax = decomp::at<uint32_t>(out, 8);
+    ctx.ecx = decomp::at<uint32_t>(out, 4);
+    ctx.edx = out;
+    decomp::ReturnCdecl(ctx);
+}
+
+// NAL_Float1_CopyState / NAL_Float3_CopyState / the 16-byte one: as NAL_Int1_CopyState, cursors aligned to 4 (16)
+DECOMP_FUNC(0007D1A0) {
+    ctx.eax = decomp::NAL_CopyChannelState(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 4, 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0007E140) {
+    ctx.eax = decomp::NAL_CopyChannelState(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 4, 0x0C);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00082030) {
+    ctx.eax = decomp::NAL_CopyChannelState(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 0x10, 0x10);
+    decomp::ReturnCdecl(ctx);
+}
+
+// its stdcall slot wrapper
+DECOMP_FUNC(00081F30) {
+    ctx.eax = decomp::Call(0x00082030, {decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2)});
     ctx.esp += 4 + 0x0C;
 }
