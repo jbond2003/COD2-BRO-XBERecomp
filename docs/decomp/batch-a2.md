@@ -30,3 +30,13 @@
 | Emitter list remove | 0x9F350 | src/decomp/fx.cpp | play (ok 200) |
 | Rumble scale set | 0x298BA0 | src/decomp/fx.cpp | play (ok 300) |
 | Emitter origin set | 0x97340 | src/decomp/fx.cpp | made-up calls, unset marker, marker differing in lane 3, in lane 1, NaN |
+| Memory pool slot address | 0x9B810 | src/decomp/fx.cpp | play (ok 50) |
+| Memory pool init | 0x9B6E0 | src/decomp/fx.cpp | play (ok 1) |
+| Memory pool slot table free (same code as 0x9BEE0) | 0x9BA60 | src/decomp/fx.cpp | play (ok 1); made-up calls, no table, own table, allocated table |
+| Parameter list clear | 0x237B0 | src/decomp/fx.cpp | play (ok 300) |
+| Parameter set destructor | 0x23870 | src/decomp/fx.cpp | made-up calls, 0 and 3 values |
+| Parameter list init | 0x23690 | src/decomp/fx.cpp | play (ok 300) |
+| Sound handle resolve | 0x13890 | src/decomp/fx.cpp | play (ok 300) |
+| Effect stop by id | 0x296AB0 | src/decomp/fx.cpp | play (ok 1); made-up calls, empty list, no match, a match with two components |
+| Effect components prune | 0x296C90 | src/decomp/fx.cpp | made-up calls, empty list and five made-up components (done, not done, kept) |
+| Effects freed by id | 0x29B620 | src/decomp/fx.cpp | play (ok 10) |

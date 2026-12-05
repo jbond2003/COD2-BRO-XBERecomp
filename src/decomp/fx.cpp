@@ -1613,6 +1613,183 @@ uint32_t FxEmitter_SetOrigin(uint32_t emitter, uint32_t origin) {
     return at<uint32_t>(origin, 0xC);
 }
 
+// a memory pool's (ecx) slot `index`: its address (the pool's base +0x18 plus index times the slot size +0x14)
+// when the slot's state (byte +7 of its 8-byte entry in the table +0x1c) is 1 (in use), else 0
+uint32_t FxPool_SlotAddress(uint32_t pool, uint32_t index) {
+    t_ctx->edx = index;
+    if (at<uint8_t>(at<uint32_t>(pool, 0x1C) + index * 8, 7) != 1) return 0;
+    return Wrap(at<uint32_t>(pool, 0x14) * index + at<uint32_t>(pool, 0x18));
+}
+
+// a memory pool (ecx) set up empty with a slot table (the argument); its free list (+0x20) and +0x10 none
+void FxPool_Init(uint32_t pool, uint32_t table) {
+    at<uint32_t>(pool, 0) = 0;
+    at<uint32_t>(pool, 4) = 0;
+    at<uint32_t>(pool, 8) = 0;
+    at<uint32_t>(pool, 0x14) = 0;
+    at<uint32_t>(pool, 0x18) = 0;
+    at<uint32_t>(pool, 0xC) = 0x7FFFFFFF;
+    at<uint32_t>(pool, 0x10) = 0xFFFFFFFF;
+    at<uint32_t>(pool, 0x1C) = table;
+    at<uint16_t>(pool, 0x20) = 0xFFFF;
+    t_ctx->ecx = table;
+    t_ctx->edx = 0xFFFFFFFF;
+}
+
+// a parameter list (eax) emptied: its values (+8, count +4) and its 18 fields from +0x208 cleared
+void ParamList_Clear(uint32_t list) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_esi(4);
+    uint32_t i = 0;
+    ctx.edx = at<uint32_t>(list, 4);
+    if (at<uint32_t>(list, 4) != 0) {
+        StackDepth push_edi(4);
+        do {
+            at<uint32_t>(list, 8 + i * 4) = 0;
+            i++;
+        } while (i < at<uint32_t>(list, 4));
+        ctx.edx = list + 8 + i * 4;
+    }
+    ctx.ecx = i;
+    at<uint32_t>(list, 4) = 0;
+    for (uint32_t k = 0x208; k <= 0x24C; k += 4) at<uint32_t>(list, k) = 0;
+}
+
+// a parameter list (eax) set up empty (its table 0x8376c0)
+void ParamList_Init(uint32_t list) {
+    at<uint32_t>(list, 0) = 0x008376C0;
+    at<uint32_t>(list, 4) = 0;
+    for (uint32_t k = 0x208; k <= 0x24C; k += 4) at<uint32_t>(list, k) = 0;
+    t_ctx->ecx = 0;
+}
+
+// a parameter set (ecx) destroyed: its table 0x8376b8, +0x45c and +0x258 cleared, its list (+8) emptied, given
+// back its own table (0x8376c0) and emptied again; eax the list
+uint32_t ParamSet_Destruct(uint32_t set) {
+    const uint32_t list = set + 8;
+    {
+        StackDepth pushes(8);  // esi, edi
+        at<uint32_t>(set, 0) = 0x008376B8;
+        at<uint32_t>(set, 0x45C) = 0;
+        {
+            StackDepth call(4);
+            ParamList_Clear(list);
+        }
+        at<uint8_t>(set, 0x258) = 0;
+        at<uint32_t>(list, 0) = 0x008376C0;
+    }
+    ParamList_Clear(list);
+    return list;
+}
+
+// a sound handle (at eax: index in the low 12 bits, serial above) resolved in the sound table (0x962860, 0x200
+// entries of the sound and its serial); 0 when stale
+uint32_t SoundHandle_Resolve(uint32_t at_handle) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t handle = at<uint32_t>(at_handle, 0);
+    const uint32_t index = handle & 0xFFF;
+    ctx.ecx = index;
+    ctx.edx = handle;
+    if (int32_t(index) >= 0x200) return 0;
+    ctx.edx = handle >> 12;
+    if (handle >> 12 != title_global<uint32_t>(0x00962864 + index * 8)) return 0;
+    return title_global<uint32_t>(0x00962860 + index * 8);
+}
+
+// the first effect in a list (ecx: count +0, effects from +4) with the id (+0x4c, eax) stopped: each of its
+// components (count +0, from +4) told to stop (its table's +0xc); eax the effect's component count as last read,
+// or the list's count when none has the id
+uint32_t FX_StopEffectById(uint32_t list, uint32_t id) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(8);  // esi, edi
+    const uint32_t count = at<uint32_t>(list, 0);
+    uint32_t i = 0;
+    for (; i < count; i++)
+        if (at<uint32_t>(at<uint32_t>(list, 4 + i * 4), 0x4C) == id) break;
+    ctx.ecx = count;
+    if (i == count) {
+        if (count != 0) ctx.edx = list + 4 + i * 4;
+        return i;
+    }
+    StackDepth push_ebx(4);
+    ctx.edx = list + 4 + i * 4;
+    const uint32_t effect = at<uint32_t>(list, 4 + i * 4);
+    uint32_t n = at<uint32_t>(effect, 0);
+    for (uint32_t j = 0; j < n; j++) {
+        const uint32_t component = at<uint32_t>(effect, 4 + j * 4);
+        const uint32_t table = at<uint32_t>(component, 0);
+        CallRegs(at<uint32_t>(table, 0xC), {{&X86Context::eax, table}, {&X86Context::ecx, component},
+                                            {&X86Context::ebx, effect}, {&X86Context::esi, j},
+                                            {&X86Context::edi, effect + 4 + j * 4}},
+                 {});
+        n = at<uint32_t>(effect, 0);
+    }
+    return n;
+}
+
+// a component list (esi: count +0, from +4) pruned: each component that says it is done (its table's +0x20) and
+// is not kept (flag 1 of +0x10) deleted (its table's +0, flags 1) and replaced by the last one; eax the count
+uint32_t FX_PruneComponents(uint32_t list) {
+    StackDepth push_ebp(4);
+    uint32_t count = at<uint32_t>(list, 0);
+    if (count == 0) return 0;
+    StackDepth push_edi(4);
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t slot = list + 4 + i * 4;
+        const uint32_t component = at<uint32_t>(slot, 0);
+        const uint32_t table = at<uint32_t>(component, 0);
+        const uint32_t done = CallRegs(at<uint32_t>(table, 0x20), {{&X86Context::eax, table},
+                                                                   {&X86Context::ecx, component},
+                                                                   {&X86Context::ebp, i}, {&X86Context::edi, slot}},
+                                       {});
+        if ((done & 0xFF) != 0 && (at<uint8_t>(at<uint32_t>(slot, 0), 0x10) & 1) == 0) {
+            const uint32_t c = at<uint32_t>(slot, 0);
+            if (c != 0)
+                CallRegs(at<uint32_t>(at<uint32_t>(c, 0), 0), {{&X86Context::ecx, c},
+                                                               {&X86Context::edx, at<uint32_t>(c, 0)},
+                                                               {&X86Context::ebp, i}, {&X86Context::edi, slot}},
+                         {1});
+            at<uint32_t>(slot, 0) = at<uint32_t>(list, at<uint32_t>(list, 0) * 4);
+            if (at<uint32_t>(list, 0) != 0) at<uint32_t>(list, 0) = at<uint32_t>(list, 0) - 1;
+            i--;
+        }
+        count = at<uint32_t>(list, 0);
+    }
+    return count;
+}
+
+// every effect in a list (esi: count +0, from +4) with the id (+0x4c) freed: its components destroyed (0x296d10)
+// and its memory back to the small heap 0x95f5bc (0x44910), replaced by the last one; eax the count
+uint32_t FX_FreeEffectsById(uint32_t list, uint32_t id) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_ebp(4);
+    uint32_t count = at<uint32_t>(list, 0);
+    if (count == 0) return 0;
+    StackDepth pushes(8);  // ebx, edi
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t slot = list + 4 + i * 4;
+        const uint32_t effect = at<uint32_t>(slot, 0);
+        if (at<uint32_t>(effect, 0x4C) == id) {
+            if (effect != 0) {
+                CallRegs(0x00296D10, {{&X86Context::eax, id}, {&X86Context::ebx, effect}, {&X86Context::ebp, i},
+                                      {&X86Context::edi, slot}},
+                         {effect});
+                CallRegs(0x00044910, {{&X86Context::ecx, title_global<uint32_t>(0x0095F5BC)},
+                                      {&X86Context::ebx, effect}, {&X86Context::ebp, i}, {&X86Context::edi, slot}},
+                         {effect});
+            }
+            const uint32_t n = at<uint32_t>(list, 0);
+            ctx.ecx = n;
+            ctx.edx = at<uint32_t>(list, n * 4);
+            at<uint32_t>(slot, 0) = ctx.edx;
+            if (n != 0) at<uint32_t>(list, 0) = n - 1;
+            i--;
+        }
+        count = at<uint32_t>(list, 0);
+    }
+    return count;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -2176,3 +2353,64 @@ DECOMP_FUNC(00097340) {
     ctx.esp += 4 + 4;
 }
 
+// the pool in ecx, the index on the stack (ret 4); the slot in eax
+DECOMP_FUNC(0009B810) {
+    ctx.eax = decomp::FxPool_SlotAddress(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the pool in ecx, the table on the stack (ret 4); the pool in eax
+DECOMP_FUNC(0009B6E0) {
+    const uint32_t pool = ctx.ecx;
+    decomp::FxPool_Init(pool, decomp::Arg(ctx, 0));
+    ctx.eax = pool;
+    ctx.esp += 4 + 4;
+}
+
+// the pool in ecx (the same code as 0x9bee0)
+DECOMP_FUNC(0009BA60) {
+    ctx.eax = decomp::apsMemoryPool_FreeSlots(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list in eax, left there
+DECOMP_FUNC(000237B0) {
+    decomp::ParamList_Clear(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the set in ecx
+DECOMP_FUNC(00023870) {
+    ctx.eax = decomp::ParamSet_Destruct(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list in eax, left there
+DECOMP_FUNC(00023690) {
+    decomp::ParamList_Init(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the handle's address in eax; the sound in eax
+DECOMP_FUNC(00013890) {
+    ctx.eax = decomp::SoundHandle_Resolve(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list in ecx, the id in eax
+DECOMP_FUNC(00296AB0) {
+    ctx.eax = decomp::FX_StopEffectById(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list in esi
+DECOMP_FUNC(00296C90) {
+    ctx.eax = decomp::FX_PruneComponents(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list in esi, the id on the stack (ret 4)
+DECOMP_FUNC(0029B620) {
+    ctx.eax = decomp::FX_FreeEffectsById(ctx.esi, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
