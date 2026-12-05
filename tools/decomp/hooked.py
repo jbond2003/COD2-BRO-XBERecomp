@@ -3,7 +3,7 @@
 src/game overrides whole (X86_FUNC(sub_...)) and those holding a [[hook]] of config/game.toml (found by the hook's
 call in the generated code), plus those already decompiled in src/decomp (and in the src/decomp folders listed in
 DECOMP_ALSO, separated by ':', e.g. other worktrees). Prints one address a line with the reason; with an address
-argument, says whether that function is free to decompile, or that it has no recompiled function of its own."""
+argument (or several, in one scan), says whether that function is free to decompile, or that it has no recompiled function of its own."""
 import glob, os, re, sys
 
 root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -39,13 +39,14 @@ for f in glob.glob(os.path.join(root, 'generated/game/x86_recomp.*.cpp')):
             if n in names:
                 out.setdefault(cur, set()).add('holds the [[hook]] ' + n)
 if len(sys.argv) > 1:
-    a = int(sys.argv[1], 16)
-    if a in out:
-        print('%08X: %s' % (a, '; '.join(sorted(out[a]))))
-    elif a not in funcs:
-        print('%08X: no recompiled function of its own (a part of another one)' % a)
-    else:
-        print('%08X: free' % a)
+    for arg in sys.argv[1:]:
+        a = int(arg, 16)
+        if a in out:
+            print('%08X: %s' % (a, '; '.join(sorted(out[a]))))
+        elif a not in funcs:
+            print('%08X: no recompiled function of its own (a part of another one)' % a)
+        else:
+            print('%08X: free' % a)
 else:
     for a in sorted(out):
         print('%08X %s' % (a, '; '.join(sorted(out[a]))))
