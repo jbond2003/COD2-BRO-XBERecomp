@@ -15,6 +15,7 @@ namespace {
 constexpr uint32_t kPm = 0x0092EFF4;            // pm: +0 the player state, +8 the buttons, +0xa the weapon
 constexpr uint32_t kSurfaceFlags = 0x0095FFE4;  // pml.groundTrace +0x24: the ground's surface flags
 constexpr uint32_t kWeaponDef = 0x00960020;     // the current weapon's def
+constexpr uint32_t kPmlMsec = 0x0095FFA8;       // pml.msec
 constexpr uint32_t kWeaponDefs = 0x0095F4D8;    // bg_weaponDefs: the weapon defs' pointers
 constexpr uint32_t kStartLegsAnim = 0x002AC7E0; // PM_StartLegsAnim(ecx anim)
 
@@ -548,6 +549,315 @@ void PM_StartReload() {
     at<uint32_t>(ps, 0x34) = at<uint32_t>(def, at<uint8_t>(ps, 0x8C) ? 0x5F4 : 0x5F0);
     at<uint32_t>(at<uint32_t>(pm, 0), 0x84) = 0x0E;
 }
+
+// prone (move flag 1): move flag 0x400 set
+void PM_SetProneMeleeFlag() {
+    const uint32_t ps = Ps();
+    if (at<uint8_t>(ps, 0x2C) & 1) at<uint32_t>(ps, 0x2C) = at<uint32_t>(ps, 0x2C) | 0x400;
+}
+
+// an owned weapon (its bit in ps +0x3f0) put in an inventory slot (ps +0x3f8 + slot) when its def's slot type
+// (+0x9c, 1 to 6) allows it: by the game's jump table 0x002b5518 either slot 1 or 2, or only the slot of its own
+// type; 1 when it was put there
+uint32_t PM_SetSlotWeapon(uint32_t weapon, uint32_t ps, uint32_t slot) {
+    if (!(at<uint32_t>(ps, 0x3F0 + uint32_t(int32_t(weapon) >> 5) * 4) & (1u << (weapon & 0x1F)))) return 0;
+    const uint32_t type = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(kWeaponDefs), weapon * 4), 0x9C);
+    if (type - 1 > 5) return 0;
+    const uint32_t target = title_global<uint32_t>(0x002B5518 + (type - 1) * 4);
+    if (target == 0x002B54F8) {
+        if (slot != 1 && slot != 2) return 0;
+    } else if (slot != type) {
+        return 0;
+    }
+    at<uint8_t>(ps, 0x3F8 + slot) = uint8_t(weapon);
+    return 1;
+}
+
+// as PM_CancelWeaponState with the legs to the idle animation, and not at all (0) with move flag 0x20 and a weapon
+// of class 3
+uint32_t PM_CancelWeaponStateToIdle() {
+    const uint32_t pm = Pm();
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    if ((at<uint8_t>(ps, 0x2C) & 0x20) &&
+        at<int32_t>(at<uint32_t>(title_global<uint32_t>(kWeaponDefs), at<uint32_t>(ps, 0x80) * 4), 0x98) == 3)
+        return 0;
+    const uint32_t state = at<uint32_t>(ps, 0x84);
+    if (state == 0 || state == 1 || state == 2 || state == 5 || state == 7 || state == 9 || state == 8 ||
+        state == 6 || state == 4)
+        return 1;
+    if (state == 3 || state == 0x0B) return 0;
+    at<uint32_t>(ps, 0x34) = 0;
+    at<uint32_t>(at<uint32_t>(pm, 0), 0x38) = 0;
+    at<uint32_t>(at<uint32_t>(pm, 0), 0x84) = 0;
+    IdleLegs(pm, at<uint32_t>(pm, 0));
+    return 1;
+}
+
+// whether the prone feet fit with the body turned to yaw: the yaw moved back toward ps +0xa0 by the part of the turn
+// (as a short angle) over 0x0083eed4, normalized to 0..360, and BG_CheckProneFeet (0x002dc6f0, 30 units) with the
+// trace argument and an angle limit lerped between 0x0083eb3c and 0x0083ef1c by that part, on the x87
+uint32_t PM_CheckProneTurn(uint32_t ps, float yaw, uint32_t trace) {
+    const float full = g(0x0083EBCC);
+    const float turn = (yaw - at<float>(ps, 0xA0)) * g(0x0083EBD8);
+    float delta = float(uint32_t(sse_cvtt(turn)) & 0xFFFF) * g(0x0083EBD4);
+    if (delta > g(0x0083EB60)) delta = delta - full;
+    const float size = float(std::fabs(double(delta)));
+    const float part = float(X87(double(size) / double(g(0x0083EED4))));
+    const float rest = g(0x0083EB20) - part;
+    const float back = rest * delta;
+    float turned = yaw - back;
+    if (0.0f > turned) {
+        do turned = turned + full;
+        while (0.0f > turned);
+    } else if (turned >= full) {
+        do turned = turned - full;
+        while (turned >= full);
+    }
+    const double a = X87(double(rest) * double(g(0x0083EB3C)));
+    const double b = X87(double(part) * double(g(0x0083EF1C)));
+    const float limit = float(X87(a + b));
+    return CallEax(0x002DC6F0, 0, {at<uint32_t>(ps, 0x7C), ps, 0x41F00000, Bits(turned), ps + 0x4D8, ps + 0x4DC,
+                                   ps + 0x4E0, trace, Bits(limit)});
+}
+
+// a player's move for one command: with move flag 0x4000 the command's buttons (but the top two of the second byte)
+// and moves cleared; commandTime (ps +0x20) brought within a second of the command's time (50 ms with flag 0x40000),
+// then PmoveSingle in steps of at most 666 ms (pm +0x12c with pm +0x128) until it is reached, pm +0x1a set to 0x14
+// after a step that ends in flag 8; then Player_RecordEyeHistory; pm (0x0092eff4) set for the while
+void Pmove(uint32_t pmove, uint32_t arg) {
+    uint32_t ps = at<uint32_t>(pmove, 0);
+    if (at<uint32_t>(ps, 0x2C) & 0x4000) {
+        const uint8_t keep = at<uint8_t>(pmove, 0x09) & 0xC0;
+        at<uint8_t>(pmove, 0x18) = 0;
+        at<uint8_t>(pmove, 0x19) = 0;
+        at<uint8_t>(pmove, 0x1A) = 0;
+        at<uint8_t>(pmove, 0x08) = 0;
+        at<uint8_t>(pmove, 0x09) = keep;
+    }
+    const int32_t final_time = at<int32_t>(pmove, 0x04);
+    if (final_time < at<int32_t>(ps, 0x20)) return;
+    if (final_time > Wrap(at<uint32_t>(ps, 0x20) + 0x3E8)) at<uint32_t>(ps, 0x20) = uint32_t(final_time) - 0x3E8;
+    ps = at<uint32_t>(pmove, 0);
+    if ((at<uint32_t>(ps, 0x2C) & 0x40000) && Wrap(uint32_t(final_time) - at<uint32_t>(ps, 0x20)) > 0x32)
+        at<uint32_t>(ps, 0x20) = uint32_t(final_time) - 0x32;
+    at<uint32_t>(pmove, 0x7C) = 0;
+    title_global<uint32_t>(kPm) = pmove;
+    while (at<int32_t>(at<uint32_t>(pmove, 0), 0x20) != final_time) {
+        const uint32_t time = at<uint32_t>(at<uint32_t>(pmove, 0), 0x20);
+        int32_t msec = Wrap(uint32_t(final_time) - time);
+        if (at<uint32_t>(pmove, 0x128)) {
+            if (msec > at<int32_t>(pmove, 0x12C)) msec = at<int32_t>(pmove, 0x12C);
+        } else if (msec > 0x29A) {
+            msec = 0x29A;
+        }
+        at<uint32_t>(pmove, 0x04) = time + uint32_t(msec);
+        Call(0x002F1590, {pmove, arg});
+        if (at<uint8_t>(at<uint32_t>(pmove, 0), 0x2C) & 0x08) at<uint8_t>(pmove, 0x1A) = 0x14;
+    }
+    Call(0x00207C60, {at<uint32_t>(pmove, 0)});
+    title_global<uint32_t>(kPm) = 0;
+}
+
+// the melee: with the use button (0x20) the use check first; a weapon with a melee (def +0x5cc), not with move flag
+// 0x20, for a def of type 1 neither fire nor ADS held nor firing, nothing in the argument, and the weapon delay
+// clear (or a raise/drop/reload state 5 to 9): without the use button move flag 0x1000 cleared; with it (and flags
+// 0x11000 clear) flag 0x1000 set and, in the states the jump tables 0x002db7bc/0x002db7b4 let through, the melee
+// started: legs animation 8, event 0xa9, and the wind-up (state 0xa, times from the def) or at once the strike
+void PM_CheckWeaponMelee(uint32_t busy) {
+    uint32_t pm = Pm();
+    if (at<uint8_t>(pm, 0x08) & 0x20) {
+        if (PM_CheckUseFlag()) return;
+        pm = Pm();
+    }
+    const uint32_t def = title_global<uint32_t>(kWeaponDef);
+    if (!at<uint32_t>(def, 0x5CC)) return;
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    const uint32_t flags = at<uint32_t>(ps, 0x2C);
+    if (flags & 0x20) return;
+    if (at<int32_t>(def, 0x94) == 1) {
+        if (at<uint8_t>(pm, 0x08) & 3) return;
+        if (at<uint32_t>(ps, 0x84) == 3) return;
+    }
+    if (busy) return;
+    if (at<uint32_t>(ps, 0x38)) {
+        const uint32_t state = at<uint32_t>(ps, 0x84);
+        if (state != 5 && state != 7 && state != 9 && state != 8 && state != 6) return;
+    }
+    if (!(at<uint8_t>(pm, 0x08) & 0x20)) {
+        at<uint32_t>(ps, 0x2C) = at<uint32_t>(ps, 0x2C) & 0xFFFFEFFFu;
+        return;
+    }
+    if (flags & 0x11000) return;
+    at<uint32_t>(ps, 0x2C) = at<uint32_t>(ps, 0x2C) | 0x1000;
+    const uint32_t index = at<uint32_t>(at<uint32_t>(pm, 0), 0x84) - 1;
+    if (index <= 0x0A) {
+        const uint32_t target = title_global<uint32_t>(0x002DB7B4 + title_global<uint8_t>(0x002DB7BC + index) * 4);
+        if (target == 0x002DB709) return;
+    }
+    CallReg(&X86Context::ecx, 8, kStartLegsAnim, {});
+    AddEvent(at<uint32_t>(pm, 0), 0xA9);
+    if (at<uint32_t>(title_global<uint32_t>(kWeaponDef), 0x5D8)) {
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = at<uint32_t>(title_global<uint32_t>(kWeaponDef), 0x5EC);
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x38) = at<uint32_t>(title_global<uint32_t>(kWeaponDef), 0x5D8);
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x84) = 0x0A;
+        PM_SetProneMeleeFlag();
+    } else {
+        PM_WeaponMeleeStrike();
+    }
+}
+
+// after a shot: unless held back (the argument), the fire state (3), move flag 0x400 when prone, and the weapon's
+// times: a bolt action (def type 1) with no rechamber running takes the def's +0x5e8 delay and, with ammo in the
+// clip, starts the rechamber (ps +0x3c from the def's +0x618, legs animation 0x11, the HUD's rechamber bar at
+// 0x0095f8f0 +0x34, event 0xa2, delay 10); any other weapon its delay +0x5d4 (with +0x6f4 the unaimed part of
+// 1 / +0x868 instead, truncated) and time +0x5dc, and with +0x6d8 its bit in ps +0x400
+void PM_SetWeaponFireTimers(uint32_t held) {
+    if (held) return;
+    const uint32_t pm = Pm();
+    uint32_t def = title_global<uint32_t>(kWeaponDef);
+    if (at<int32_t>(def, 0x94) == 1) {
+        uint32_t ps = at<uint32_t>(pm, 0);
+        if (at<uint32_t>(ps, 0x3C) == 0) {
+            at<uint32_t>(ps, 0x38) = at<uint32_t>(def, 0x5E8);
+            at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = 0;
+            ps = at<uint32_t>(pm, 0);
+            if (ClipAmmo(ps, at<uint32_t>(ps, 0x80)) != 0) {
+                at<uint32_t>(ps, 0x3C) = at<uint32_t>(title_global<uint32_t>(kWeaponDef), 0x618);
+                CallReg(&X86Context::ecx, 0x11, kStartLegsAnim, {});
+                const float total = float(at<int32_t>(title_global<uint32_t>(kWeaponDef), 0x618));
+                const uint32_t bar = at<uint32_t>(title_global<uint32_t>(0x0095F8F0), 0x34);
+                if (bar) {
+                    at<float>(bar, 0x24) = float(at<int32_t>(at<uint32_t>(pm, 0), 0x3C));
+                    at<float>(bar, 0x28) = total;
+                }
+                AddEvent(at<uint32_t>(pm, 0), 0xA2);
+                at<uint32_t>(at<uint32_t>(pm, 0), 0x38) = 0x0A;
+            }
+        }
+    } else {
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x38) = at<uint32_t>(def, 0x5D4);
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = at<uint32_t>(title_global<uint32_t>(kWeaponDef), 0x5DC);
+        def = title_global<uint32_t>(kWeaponDef);
+        if (at<uint32_t>(def, 0x6F4)) {
+            const uint32_t ps = at<uint32_t>(pm, 0);
+            const float inverse = g(0x0083EB20) / at<float>(def, 0x868);
+            float unaimed = g(0x0083EB20) - at<float>(ps, 0x88);
+            unaimed = unaimed * inverse;
+            at<int32_t>(ps, 0x38) = sse_cvtt(unaimed);
+            def = title_global<uint32_t>(kWeaponDef);
+        }
+        if (at<uint32_t>(def, 0x6D8)) {
+            const uint32_t ps = at<uint32_t>(pm, 0);
+            const uint32_t weapon = at<uint32_t>(ps, 0x80);
+            const uint32_t word = ps + 0x400 + uint32_t(int32_t(weapon) >> 5) * 4;
+            at<uint32_t>(word, 0) = at<uint32_t>(word, 0) | (1u << (weapon & 0x1F));
+        }
+    }
+    at<uint32_t>(at<uint32_t>(pm, 0), 0x84) = 3;
+    PM_SetProneMeleeFlag();
+}
+
+// the breath event: out of breath (flag 0x20000) event 0x8c every 1.7 s (ps +0x44 the last), else ps +0x44 cleared
+// 1.7 s after the last
+void PM_UpdateStaminaBreathEvent() {
+    const uint32_t pm = Pm();
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    const int32_t last = at<int32_t>(ps, 0x44);
+    if (at<uint32_t>(ps, 0x2C) & 0x20000) {
+        if (Wrap(uint32_t(last) + 0x6A4) < at<int32_t>(pm, 0x04)) {
+            AddEvent(ps, 0x8C);
+            at<uint32_t>(at<uint32_t>(pm, 0), 0x44) = at<uint32_t>(pm, 0x04);
+        }
+        return;
+    }
+    if (last > 0 && Wrap(uint32_t(last) + 0x6A4) < at<int32_t>(pm, 0x04)) at<uint32_t>(ps, 0x44) = 0;
+}
+
+// the stamina (ps +0x45c, 0 to 1) while aiming (flag 0x10000, not for pm_type 2 nor with 0x0092e79c): drained by
+// msec * 0x0083eb4c * 0x0082e908, the time kept in ps +0x460, out of breath (event 0x8c, flag 0x20000) below
+// 0x0083eb24; else, without the ADS button, refilled by msec * 0x0083eb4c * 0x0083ed74 from a second after (nothing
+// more within that second), out of breath ending at 1; then the breath event
+void PM_UpdateStaminaMeter() {
+    const uint32_t pm = Pm();
+    uint32_t ps = at<uint32_t>(pm, 0);
+    if (at<uint32_t>(ps, 0x2C) & 0x10000) {
+        if (at<int32_t>(ps, 0x24) == 2) return;
+        if (title_global<uint32_t>(0x0092E79C)) return;
+        at<uint32_t>(ps, 0x460) = at<uint32_t>(pm, 0x04);
+        ps = at<uint32_t>(pm, 0);
+        float drain = float(title_global<int32_t>(kPmlMsec)) * g(0x0083EB4C);
+        const float stamina = at<float>(ps, 0x45C);
+        drain = drain * g(0x0082E908);
+        at<float>(ps, 0x45C) = stamina - drain;
+        ps = at<uint32_t>(pm, 0);
+        if (g(0x0083EB24) > at<float>(ps, 0x45C)) {
+            AddEvent(ps, 0x8C);
+            at<uint32_t>(at<uint32_t>(pm, 0), 0x2C) = at<uint32_t>(at<uint32_t>(pm, 0), 0x2C) | 0x20000;
+        }
+        ps = at<uint32_t>(pm, 0);
+        if (0.0f > at<float>(ps, 0x45C)) at<float>(ps, 0x45C) = 0.0f;
+        return;
+    }
+    if (!(at<uint8_t>(pm, 0x08) & 0x08)) {
+        // as the game has it: within the second after aiming no breath event either
+        if (at<int32_t>(pm, 0x04) < Wrap(at<uint32_t>(ps, 0x460) + 0x3E8)) return;
+        float fill = float(title_global<int32_t>(kPmlMsec)) * g(0x0083EB4C);
+        fill = fill * g(0x0083ED74);
+        at<float>(ps, 0x45C) = fill + at<float>(ps, 0x45C);
+        ps = at<uint32_t>(pm, 0);
+        if (at<float>(ps, 0x45C) >= g(0x0083EB20)) {
+            at<float>(ps, 0x45C) = g(0x0083EB20);
+            const uint32_t now = at<uint32_t>(pm, 0);
+            const uint32_t flags = at<uint32_t>(now, 0x2C);
+            if (flags & 0x20000) at<uint32_t>(now, 0x2C) = flags & 0xFFFDFFFFu;
+        }
+    }
+    PM_UpdateStaminaBreathEvent();
+}
+
+// walking: the velocity's length (on the x87) less 0x0083eb5c; at or below 0x0083eafc the velocity stopped, else the
+// velocity (its four floats ps +0x10..+0x1c) normalized by its SSE length (rsqrtss and one Newton step with the
+// constants 0x0082e660/0x0082e670; none when it is 0x0082e680) and scaled back to that speed
+void PM_ReduceWalkSpeed() {
+    if (!title_global<uint32_t>(0x0095FFAC)) return;
+    const uint32_t pm = Pm();
+    const uint32_t ps = at<uint32_t>(pm, 0);
+    const float x = at<float>(ps, 0x10), y = at<float>(ps, 0x14), z = at<float>(ps, 0x18);
+    const double xx = X87(double(x) * double(x));
+    const double yy = X87(double(y) * double(y));
+    const double xy = X87(xx + yy);
+    const double zz = X87(double(z) * double(z));
+    const double length = X87(std::sqrt(X87(xy + zz)));
+    const double reduced = X87(length - double(g(0x0083EB5C)));
+    const float speed = float(reduced);
+    if (!(double(g(0x0083EAFC)) < reduced) && !(reduced != reduced)) {
+        at<float>(ps, 0x18) = 0.0f;
+        at<float>(at<uint32_t>(pm, 0), 0x14) = 0.0f;
+        at<float>(at<uint32_t>(pm, 0), 0x10) = 0.0f;
+        return;
+    }
+    const float s0 = x * x, s1 = y * y, s2 = z * z;
+    const float s01 = s0 + s1;
+    const float sum = s01 + s2;
+    float norm = sum;
+    if (!(sum == g(0x0082E680) || sum != sum)) {
+        const float r = 1.0f / std::sqrt(sum);
+        const float a = sum * r;
+        const float b = a * r;
+        float c = g(0x0082E660) - b;
+        c = c * a;
+        norm = c * g(0x0082E670);
+    }
+    if (!(norm == g(0x0083EAFC))) {
+        for (uint32_t i = 0; i < 4; i++) at<float>(ps, 0x10 + i * 4) = at<float>(ps, 0x10 + i * 4) / norm;
+    }
+    uint32_t now = at<uint32_t>(pm, 0);
+    at<float>(now, 0x10) = speed * at<float>(now, 0x10);
+    now = at<uint32_t>(pm, 0);
+    at<float>(now, 0x14) = at<float>(now, 0x14) * speed;
+    now = at<uint32_t>(pm, 0);
+    at<float>(now, 0x18) = at<float>(now, 0x18) * speed;
+}
 }  // namespace decomp
 
 // the player state in ecx, the height in eax, fast on the stack
@@ -704,6 +1014,60 @@ DECOMP_FUNC(002E2A30) {
 
 DECOMP_FUNC(002EC2E0) {
     decomp::PM_StartReload();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002AD580) {
+    decomp::PM_SetProneMeleeFlag();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the weapon in eax, the player state in edi, the slot in esi
+DECOMP_FUNC(002B54C0) {
+    ctx.eax = decomp::PM_SetSlotWeapon(ctx.eax, ctx.edi, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002B4CB0) {
+    ctx.eax = decomp::PM_CancelWeaponStateToIdle();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the player state in eax, the yaw in xmm0, the trace argument on the stack
+DECOMP_FUNC(002E2E40) {
+    ctx.eax = decomp::PM_CheckProneTurn(ctx.eax, ctx.xmm[0].f[0], decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the pmove in esi, PmoveSingle's argument on the stack; edi kept on the stack as the game does, so that PmoveSingle
+// runs at the game's stack depth (code below it keeps pointers into its frame)
+DECOMP_FUNC(002F1C80) {
+    const uint32_t arg = decomp::Arg(ctx, 0);
+    ctx.esp -= 4;
+    kernel::G<uint32_t>(ctx.esp) = ctx.edi;
+    decomp::Pmove(ctx.esi, arg);
+    ctx.esp += 4;
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002DB680) {
+    decomp::PM_CheckWeaponMelee(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// held in eax
+DECOMP_FUNC(002C21F0) {
+    decomp::PM_SetWeaponFireTimers(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002C2B40) {
+    decomp::PM_UpdateStaminaMeter();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002CDFF0) {
+    decomp::PM_ReduceWalkSpeed();
     decomp::ReturnCdecl(ctx);
 }
 
