@@ -21,6 +21,7 @@ constexpr uint32_t kAddLeanToPosition = 0x002D9CC0;      // (esi position, xmm1 
 constexpr uint32_t kSetSceneCallback = 0x0005E5C0;       // nglSetSceneCallback(slot, function, data)
 constexpr uint32_t kStopShellShockSound = 0x0027B860;    // CG_StopShellShockSound()
 constexpr uint32_t kUpdateShellShockSound = 0x0027C5C0;  // CG_UpdateShellShockSound(ebx params, elapsed, duration)
+constexpr uint32_t kAnglesSubtract = 0x0029A060;  // (esi b, edi a, out): out = AngleDelta(a - b) for each angle
 
 // a square root through the game's C library, as the game's own code takes it
 float CrtSqrt(float x) {
@@ -30,6 +31,129 @@ float CrtSqrt(float x) {
     const float result = float(X87_ST(0));
     x87_pop(ctx);
     return result;
+}
+
+// the same for a value on the x87 stack (at the game's precision), the answer as the game's code has it there
+double CrtSqrtX87(double x) {
+    X86Context& ctx = *t_ctx;
+    x87_push(ctx, x);
+    Call(kCrtSqrt, {});
+    const double result = X87_ST(0);
+    x87_pop(ctx);
+    return result;
+}
+
+// a sound handle's object (the sound table 0x00962860: 0x200 slots of {object, serial}); 0 when it is not live
+uint32_t SoundObject(uint32_t handle) {
+    const uint32_t slot = handle & 0xFFF;
+    if (slot >= 0x200 || (handle >> 12) != title_global<uint32_t>(0x00962864 + slot * 8)) return 0;
+    return title_global<uint32_t>(0x00962860 + slot * 8);
+}
+
+// atan(x) for x from 0 to 1 as the game's inlined atan2 takes it: a series below 0.5, else from asin of
+// sqrt((1 - x) / 2), through the C library's square root; quarter: whether to take it from pi/2
+float AtanSeries(float x, bool quarter) {
+    if (g(0x0083EB24) > x) {
+        const float x2 = x * x;
+        const float x3 = x2 * x;
+        const float t0 = x3 * g(0x0083EE9C);
+        const float x5 = x3 * x2;
+        const float t1 = x5 * g(0x0083EE98);
+        const float x7 = x5 * x2;
+        const float t2 = x7 * g(0x0083EE94);
+        float r = t1 + t2;
+        r = t0 + r;
+        r = r + x;
+        return quarter ? g(0x0083ED0C) - r : r;
+    }
+    float h = float(X87(X87(double(g(0x0083EB20)) - double(x)) * double(g(0x0083EB24))));
+    h = std::fabs(h);
+    const float z = float(CrtSqrtX87(double(h)));
+    const float z2 = z * z;
+    const float z3 = z2 * z;
+    const float twice = z * g(0x0083EBA8);
+    const float t0 = z3 * g(0x0083EE90);
+    const float z5 = z3 * z2;
+    const float t1 = z5 * g(0x0083ED2C);
+    const float z7 = z5 * z2;
+    float r = z7 * g(0x0083EE8C);
+    r = r - t1;
+    r = r - t0;
+    r = r - twice;
+    r = r + g(0x0083EE88);
+    return quarter ? g(0x0083ED0C) - r : r;
+}
+
+// atan2(y, x) in the game's inlined series with the C library's square roots (CG_OffsetViewForward,
+// CG_OffsetThirdPersonView): 0 when |x| + |y| is 0
+float Atan2Crt(float y, float x) {
+    const float across = std::fabs(x);
+    const float up = std::fabs(y);
+    if (title_global<double>(0x0083ED20) == X87(double(across) + double(up))) return 0.0f;
+    const double xx = X87(double(x) * double(x));
+    const double yy = X87(double(y) * double(y));
+    const float r = float(CrtSqrtX87(X87(xx + yy)));
+    const float inverse = float(X87(double(g(0x0083EB20)) / double(r)));
+    float angle;
+    if (up > across)
+        angle = AtanSeries(inverse * across, true);
+    else
+        angle = AtanSeries(inverse * up, false);
+    if (0.0f > x) angle = g(0x0083ED00) - angle;
+    if (0.0f > y) angle = 0.0f - angle;
+    return angle;
+}
+
+// atan2(y, x) in the game's inlined series with x87 square roots (CG_CalcCubemapViewValues, CG_DrawSkyBoxPortal):
+// 0 when |x| + |y| is 0
+float Atan2X87(float y, float x) {
+    const float a = std::fabs(x);
+    const float b = std::fabs(y);
+    if (title_global<double>(0x0083ED20) == X87(double(b) + double(a))) return 0.0f;
+    const double yy = X87(double(y) * double(y));
+    const double xx = X87(double(x) * double(x));
+    const double length = X87(std::sqrt(X87(yy + xx)));
+    const float inverse = float(X87(double(g(0x0083EB20)) / length));
+    // atan(t) for t from 0 to 1: a series below 0.5, else from asin of sqrt((1 - t) / 2)
+    const auto atan01 = [&](float t, bool quarter) {
+        float r;
+        if (g(0x0083EB24) > t) {
+            const float t2 = t * t;
+            const float t3 = t2 * t;
+            const float p0 = t3 * g(0x0083EE9C);
+            const float t5 = t3 * t2;
+            const float p1 = t5 * g(0x0083EE98);
+            const float t7 = t5 * t2;
+            r = t7 * g(0x0083EE94);
+            r = r + p1;
+            r = r + p0;
+            r = r + t;
+        } else {
+            const double h = std::fabs(X87(X87(double(g(0x0083EB20)) - double(t)) * double(g(0x0083EB24))));
+            const float z = float(X87(std::sqrt(h)));
+            const float z2 = z * z;
+            const float z3 = z2 * z;
+            const float p0 = z3 * g(0x0083EE90);
+            const float z5 = z3 * z2;
+            const float p1 = z5 * g(0x0083ED2C);
+            const float z7 = z5 * z2;
+            r = z7 * g(0x0083EE8C);
+            r = r - p1;
+            r = r - p0;
+            const float twice = z * g(0x0083EBA8);
+            r = r - twice;
+            r = r + g(0x0083EE88);
+        }
+        return quarter ? g(0x0083ED0C) - r : r;
+    };
+    float angle;
+    if (b > a)
+        angle = atan01(inverse * a, true);
+    else
+        angle = atan01(inverse * b, false);
+    if (0.0f > x) angle = g(0x0083ED00) - angle;
+    if (0.0f > y) angle = 0.0f - angle;
+    return angle;
 }
 
 // a random float from -1 to 1 (rand() / 16383.5 - 1)
@@ -62,9 +186,133 @@ void ViewVectors(uint32_t addr) {
     CallRegs(kAngleVectors, {{&X86Context::edi, addr + 12}, {&X86Context::esi, addr + 24}}, {0x00972BF0, addr});
 }
 
+
+// the current weapon's definition (the weapon table 0x0095f4d8 at the weapon index 0x009725d0)
+uint32_t WeaponDef() {
+    return at<uint32_t>(title_global<uint32_t>(0x0095F4D8), title_global<uint32_t>(0x009725D0) * 4);
+}
+
+// whether the weapon has aim down the sights (+0x6dc)
+bool HasAds() { return at<uint32_t>(WeaponDef(), 0x6DC) != 0; }
+
+// how far the speed (0x00973a84) is above threshold, 0 to 1 at the top speed (0x009725a0); false when it is not
+// above (or the player state 0x009725d4 is 5)
+bool GunSwayFraction(float threshold, float& f) {
+    const float speed = g(0x00973A84);
+    if (!(speed > threshold) || title_global<int32_t>(0x009725D4) == 5) return false;
+    const float over = speed - threshold;
+    const float range = float(title_global<int32_t>(0x009725A0)) - threshold;
+    f = over / range;
+    if (0.0f > f)
+        f = 0.0f;
+    else if (f > g(0x0083EB20))
+        f = g(0x0083EB20);
+    return true;
+}
+
+// a gun offset (3 floats at current) moved towards target at the weapon's rate (+rate, or +rate_still when
+// 0x009725fc is 0x00972970) plus the cvar extra, by the frame time; at least a small step towards it, never past it
+void ApproachGunOffset(uint32_t current, const float* target, uint32_t rate, uint32_t rate_still, uint32_t extra) {
+    for (uint32_t i = 0; i < 3; i++) {
+        float& cur = title_global<float>(current + i * 4);
+        if (cur == target[i]) continue;
+        const uint32_t weapon = title_global<uint32_t>(0x00972ACC);
+        const float diff = target[i] - cur;
+        const float frametime = float(title_global<int32_t>(0x00972534));
+        const bool still = g(0x009725FC) == float(title_global<int32_t>(0x00972970));
+        float step = at<float>(weapon, still ? rate_still : rate) + g(extra);
+        step = step * diff;
+        step = step * frametime;
+        step = step * g(0x0083EB4C);
+        if (target[i] > cur) {
+            const float least = frametime * g(0x0083EBB0);
+            if (least > step) step = least;
+            const float moved = cur + step;
+            cur = moved;
+            if (moved > target[i]) cur = target[i];
+        } else {
+            const float most = frametime * g(0x0083EBAC);
+            if (step > most) step = most;
+            const float moved = cur + step;
+            cur = moved;
+            if (target[i] > moved) cur = target[i];
+        }
+    }
+}
+
+// a gun offset (3 floats at current) added to out: all of it unzoomed, scaled down to none at half zoom
+void AddGunOffset(uint32_t out, uint32_t current) {
+    const float zoom = g(0x009725D8);
+    if (zoom == 0.0f) {
+        for (uint32_t i = 0; i < 3; i++) at<float>(out, i * 4) = at<float>(out, i * 4) + g(current + i * 4);
+    } else if (g(0x0083EB24) > zoom) {
+        const float twice = zoom * g(0x0083EBA8);
+        const float s = g(0x0083EB20) - twice;
+        for (uint32_t i = 0; i < 3; i++) {
+            const float scaled = g(current + i * 4) * s;
+            at<float>(out, i * 4) = scaled + at<float>(out, i * 4);
+        }
+    }
+}
+
+// one axis of the weapon lag spring (angle, velocity, at most max either way) over dt seconds: pushed back by push,
+// damped by damp and by friction, its velocity at most limit; true when it had settled (and was zeroed)
+bool WeaponLagAxis(float& angle, float& velocity, float max, float dt, float push, float damp, float limit,
+                   float friction) {
+    if (g(0x0083EC24) > std::fabs(angle) && g(0x0083EB20) > std::fabs(velocity)) {
+        angle = 0.0f;
+        velocity = 0.0f;
+        return true;
+    }
+    float v = velocity;
+    const float moved = v * dt;
+    float a = moved + angle;
+    angle = a;
+    if (a > max) {
+        angle = max;
+        a = max;
+        if (v > 0.0f) v = 0.0f;
+    } else {
+        const float least = 0.0f - max;
+        if (least > a) {
+            angle = least;
+            a = least;
+            if (0.0f > v) v = 0.0f;
+        }
+    }
+    if (a > 0.0f) {
+        const float p = dt * push;
+        v = v - p;
+    } else if (0.0f > a) {
+        const float p = dt * push;
+        v = p + v;
+    }
+    float d = v * dt;
+    d = d * damp;
+    v = v - d;
+    const float f = dt * friction;
+    if (v > 0.0f) {
+        v = v - f;
+        velocity = v;
+        if (0.0f > v) velocity = v = 0.0f;
+    } else {
+        v = f + v;
+        velocity = v;
+        if (v > 0.0f) velocity = v = 0.0f;
+    }
+    if (v > limit) {
+        velocity = limit;
+    } else {
+        const float least = 0.0f - limit;
+        if (least > v) velocity = least;
+    }
+    return false;
+}
+
 }  // namespace
 
 void CG_ShellShockScreenParams(int32_t elapsed, uint32_t params, int32_t duration);
+void CG_OffsetThirdPersonView();
 
 // the shell shock parameters from the shellshock cvars (their values read straight from the cvars' value fields):
 // times in ms, the blends kept from 0 to 1, the sound alias name (14 characters at most)
@@ -600,6 +848,911 @@ void CG_StartShakeCamera(uint32_t origin, float scale, int32_t duration, float r
     std::memcpy(kernel::HostPtr(kShakes + slot * 0x24), kernel::HostPtr(shake.addr()), 0x24);
 }
 
+
+// the gun's turn as the player moves: a target from the speed over the stance's threshold (weapon +0x56c standing,
+// +0x570 crouched, +0x574 prone, plus a cvar) times the stance's weights and the cvars, less while zoomed; the
+// current turn (0x00972ac0) follows it, and is added to out
+void CG_CalcGunRotOffset(uint32_t out) {
+    const uint32_t flags = title_global<uint32_t>(0x0097257C);
+    const uint32_t weapon = title_global<uint32_t>(0x00972ACC);
+    const bool prone = flags & 1, crouched = flags & 2;
+    const float threshold = at<float>(weapon, prone ? 0x574 : crouched ? 0x570 : 0x56C) + g(0x0094C088);
+    float target[3] = {0.0f, 0.0f, 0.0f};
+    float f;
+    if (GunSwayFraction(threshold, f)) {
+        const uint32_t weights = prone ? 0x53C : crouched ? 0x518 : 0x4F4;
+        static constexpr uint32_t kCvars[3] = {0x0094B8A8, 0x0094ACD0, 0x009497D0};
+        for (uint32_t i = 0; i < 3; i++) {
+            const float w = at<float>(weapon, weights + i * 4) * f;
+            const float c = g(kCvars[i]) * f;
+            target[i] = c + w;
+        }
+    }
+    const float zoom = g(0x009725D8);
+    if (!(zoom == 0.0f)) {
+        const float s = g(0x0083EB20) - zoom;
+        for (float& t : target) t = s * t;
+    }
+    ApproachGunOffset(0x00972AC0, target, 0x560, 0x564, 0x00948930);
+    AddGunOffset(out, 0x00972AC0);
+}
+
+// the same for the gun's place (0x00972ab4): thresholds +0x550 to +0x55c (also prone-crouched, flag 0x10000), and a
+// fixed offset of the stance (+0x500 or +0x524, plus cvars) for two of the stances
+void CG_CalcGunMoveOffset(uint32_t out) {
+    const uint32_t flags = title_global<uint32_t>(0x0097257C);
+    const uint32_t weapon = title_global<uint32_t>(0x00972ACC);
+    const bool low = flags & 0x10000, prone = flags & 1, crouched = flags & 2;
+    const float threshold =
+        at<float>(weapon, low ? 0x550 : prone ? 0x55C : crouched ? 0x558 : 0x554) + g(0x00948E40);
+    float target[3] = {0.0f, 0.0f, 0.0f};
+    float f;
+    if (GunSwayFraction(threshold, f)) {
+        const uint32_t weights = low ? 0x4D0 : prone ? 0x530 : crouched ? 0x50C : 0x4E8;
+        static constexpr uint32_t kCvars[3] = {0x0094B428, 0x0094B278, 0x0094C560};
+        for (uint32_t i = 0; i < 3; i++) {
+            const float w = at<float>(weapon, weights + i * 4) * f;
+            const float c = g(kCvars[i]) * f;
+            target[i] = c + w;
+        }
+    }
+    const int32_t stance = title_global<int32_t>(0x009725F8);
+    uint32_t offset = 0;
+    if (stance == title_global<int32_t>(0x00972974))
+        offset = 0x500;
+    else if (stance == title_global<int32_t>(0x00972970))
+        offset = 0x524;
+    if (offset) {
+        static constexpr uint32_t kCvars[3] = {0x0094C950, 0x0094AF10, 0x00948ED0};
+        for (uint32_t i = 0; i < 3; i++) {
+            const float o = at<float>(weapon, offset + i * 4) + target[i];
+            target[i] = g(kCvars[i]) + o;
+        }
+    }
+    ApproachGunOffset(0x00972AB4, target, 0x548, 0x54C, 0x0094A2A0);
+    AddGunOffset(out, 0x00972AB4);
+}
+
+// CG_CalcGunMoveOffset on its own, kept at 0x00972a98 and added to origin
+void CG_AddGunMoveOffset(uint32_t origin) {
+    GuestArray<float, 3> offset({0.0f, 0.0f, 0.0f});
+    CG_CalcGunMoveOffset(offset.addr());
+    for (uint32_t i = 0; i < 3; i++) {
+        const float o = at<float>(offset.addr(), i * 4);
+        title_global<float>(0x00972A98 + i * 4) = o;
+        at<float>(origin, i * 4) = at<float>(origin, i * 4) + o;
+    }
+}
+
+// the gun kick's springs (angles 0x00972f94, velocities 0x00972f88) stepped in pieces of at most 5 ms of the frame:
+// pushed back towards 0 (harder while zoomed in with an aim weapon), slowed when moving back, stopped at 0 when they
+// cross it and held to the kick's largest angle
+void CG_UpdateGunKick() {
+    int32_t left = title_global<int32_t>(0x00972534);
+    if (left <= 0) return;
+    do {
+        const int32_t ms = left > 5 ? 5 : left;
+        const float dt = float(ms) * g(0x0083EB4C);
+        for (uint32_t i = 0; i < 3; i++) {
+            float& angle = title_global<float>(0x00972F94 + i * 4);
+            float& velocity = title_global<float>(0x00972F88 + i * 4);
+            if (!(angle == 0.0f)) {
+                const float k = angle > 0.0f ? g(0x0083EB34) : g(0x0083EB20);
+                float push;
+                if (title_global<uint32_t>(0x009725D0)) {
+                    const uint32_t weapon = title_global<uint32_t>(0x00972ACC);
+                    push = at<float>(weapon, g(0x009725D8) > g(0x0083EB24) ? 0x7AC : 0x7F4) * k;
+                } else {
+                    push = k * g(0x0083ED18);
+                }
+                push = push * dt;
+                velocity = push + velocity;
+            } else if (velocity == 0.0f) {
+                continue;
+            }
+            float d = velocity * dt;
+            if (0.0f > angle * d) d = d * g(0x0083ED14);
+            const float old = angle;
+            const float moved = old + d;
+            if (!(old * moved >= 0.0f)) {  // crossed 0
+                angle = 0.0f;
+                velocity = 0.0f;
+                continue;
+            }
+            angle = moved;
+            if (!(moved == 0.0f)) {
+                if (!(std::fabs(moved) > g(0x0083EB98))) continue;
+                angle = moved > 0.0f ? g(0x0083EB98) : g(0x0083ED10);
+            }
+            velocity = 0.0f;
+        }
+        left -= 5;
+    } while (left > 0);
+}
+
+// with an aim weapon, how far the gun's origin is from the view's (0x00972bb0) times the zoom, kept at 0x00972fa8
+void CG_StoreGunOffsetFromView(uint32_t origin) {
+    if (!HasAds()) {
+        for (uint32_t i = 0; i < 3; i++) title_global<float>(0x00972FA8 + i * 4) = 0.0f;
+        return;
+    }
+    const float zoom = g(0x009725D8);
+    for (uint32_t i = 0; i < 3; i++) {
+        float v = 0.0f;
+        if (!(zoom == 0.0f)) {
+            v = at<float>(origin, i * 4) - g(0x00972BB0 + i * 4);
+            v = v * zoom;
+        }
+        title_global<float>(0x00972FA8 + i * 4) = v;
+    }
+}
+
+// with an aim weapon, the weapon's lag spring (angles 0x00972fb4, velocities 0x00972fc0, pitch and yaw) stepped in
+// pieces of at most 5 ms, its constants blended between hip (+0x7d4..) and zoomed (+0x78c..) by the zoom; the
+// spring's angles are added to angles
+void CG_UpdateWeaponLag(uint32_t angles) {
+    if (!HasAds()) return;
+    const float zoom = g(0x009725D8);
+    const uint32_t weapon = title_global<uint32_t>(0x00972ACC);
+    const auto blend = [&](uint32_t zoomed, uint32_t hip) {
+        const float d = at<float>(weapon, zoomed) - at<float>(weapon, hip);
+        const float z = d * zoom;
+        return z + at<float>(weapon, hip);
+    };
+    const float push = blend(0x78C, 0x7D4);
+    const float limit = blend(0x790, 0x7D8);
+    const float damp = blend(0x794, 0x7DC);
+    const float friction = blend(0x798, 0x7E0);
+    int32_t left = title_global<int32_t>(0x00972534);
+    while (left > 0) {
+        int32_t ms;
+        if (left > 5) {
+            ms = 5;
+            left -= 5;
+        } else {
+            ms = left;
+            left = 0;
+        }
+        const float dt = float(ms) * g(0x0083EB4C);
+        const bool settled0 = WeaponLagAxis(title_global<float>(0x00972FB4), title_global<float>(0x00972FC0),
+                                            at<float>(weapon, 0x690), dt, push, damp, limit, friction);
+        const bool settled1 = WeaponLagAxis(title_global<float>(0x00972FB8), title_global<float>(0x00972FC4),
+                                            at<float>(weapon, 0x694), dt, push, damp, limit, friction);
+        if (settled0 && settled1) break;
+    }
+    at<float>(angles, 0) = at<float>(angles, 0) + g(0x00972FB4);
+    at<float>(angles, 4) = g(0x00972FB8) + at<float>(angles, 4);
+    at<float>(angles, 8) = g(0x00972FBC) + at<float>(angles, 8);
+}
+
+// with an aim weapon, the gun's pitch while aiming (weapon +0x770 times the zoom; 0x00972a70 the last zoom, and
+// 0x00972a74 whether it was zooming in, set again at each end of the zoom), plus CG_CalcGunRotOffset; kept at
+// 0x00972aa4 and added to angles
+void CG_AddAdsGunOffset(uint32_t angles) {
+    GuestArray<float, 3> offset({0.0f, 0.0f, 0.0f});
+    if (HasAds()) {
+        const float zoom = g(0x009725D8);
+        if (!(zoom == g(0x0083EB20)) && !(zoom == 0.0f)) {
+            const float last = g(0x00972A70);
+            uint32_t in;
+            if (zoom == last)
+                in = title_global<uint32_t>(0x00972A74);
+            else
+                in = zoom >= last ? 1 : 0;
+            if (last == g(0x0083EB20) || last == 0.0f) {
+                title_global<uint32_t>(0x00972A74) = in;
+                title_global<float>(0x00972A78) = 0.0f;
+            }
+        }
+        title_global<float>(0x00972A70) = zoom;
+        at<float>(offset.addr(), 0) = at<float>(title_global<uint32_t>(0x00972ACC), 0x770) * zoom;
+    }
+    CG_CalcGunRotOffset(offset.addr());
+    for (uint32_t i = 0; i < 3; i++) {
+        const float o = at<float>(offset.addr(), i * 4);
+        title_global<float>(0x00972AA4 + i * 4) = o;
+        at<float>(angles, i * 4) = at<float>(angles, i * 4) + o;
+    }
+}
+
+// the weapon's idle sway: three sine waves of the time added to angles, their size the weapon's (+0x684, or blended
+// to +0x680 by the zoom with an aim weapon) times the stance's scale (0x00972ab0, moving towards +0x688 crouched,
+// +0x68c prone, else 1)
+void CG_AddWeaponIdleSway(uint32_t angles) {
+    const uint32_t weapon = title_global<uint32_t>(0x00972ACC);
+    float size;
+    if (HasAds()) {
+        const float d = at<float>(weapon, 0x680) - at<float>(weapon, 0x684);
+        const float z = d * g(0x009725D8);
+        size = z + at<float>(weapon, 0x684);
+    } else {
+        size = at<float>(weapon, 0x684);
+        if (size == g(0x0083EAFC)) size = g(0x0083EE48);
+    }
+    const uint8_t flags = title_global<uint8_t>(0x0097257C);
+    const float target = flags & 1 ? at<float>(weapon, 0x68C) : flags & 2 ? at<float>(weapon, 0x688) : g(0x0083EB20);
+    const float scale = g(0x00972AB0);
+    if (!(target == scale)) {
+        const float step = float(title_global<int32_t>(0x00972534)) * g(0x0083EE44);
+        if (target > scale) {
+            const float moved = step + scale;
+            title_global<float>(0x00972AB0) = moved;
+            if (moved > target) title_global<float>(0x00972AB0) = target;
+        } else {
+            const float moved = scale - step;
+            title_global<float>(0x00972AB0) = moved;
+            if (target > moved) title_global<float>(0x00972AB0) = target;
+        }
+    }
+    // x87: sin(time * speed) * scale * size * amount, added to each angle (roll, yaw, pitch)
+    const double amplitude = X87(double(g(0x00972AB0)) * double(size));
+    const double now = double(title_global<int32_t>(0x0097253C));
+    static constexpr uint32_t kWaves[3][3] = {{8, 0x0083EE44, 0x0083ED7C}, {4, 0x0083EE40, 0x0083EB94},
+                                              {0, 0x0083EB4C, 0x0083EB94}};
+    for (const auto& wave : kWaves) {
+        double v = X87(now * double(g(wave[1])));
+        v = std::sin(v);
+        v = X87(v * amplitude);
+        v = X87(v * double(g(wave[2])));
+        v = X87(v + double(at<float>(angles, wave[0])));
+        at<float>(angles, wave[0]) = float(v);
+    }
+}
+
+// the view weapon's sway: the view's turn since the last frame (0x00972c00 the angles then), at most the weapon's
+// limit, gives the lag (0x00972c24, 0x00972c28) and sway angles (0x00972c10, 0x00972c14) the weapon follows at its
+// rate; the weapon's values are blended to the zoomed ones by the zoom and scaled up for a while after a weapon change
+void CG_CalcWeaponSway() {
+    const uint32_t def = WeaponDef();
+    const float zoom = g(0x009725D8);
+    const float one = g(0x0083EB20);
+    const int32_t left = Wrap(title_global<uint32_t>(0x00973A50) - title_global<uint32_t>(0x0097253C) +
+                              title_global<uint32_t>(0x00973A4C));
+    float ease = 0.0f;
+    if (left > 0) {
+        const int32_t total = at<int32_t>(title_global<uint32_t>(0x00973A48), 0);
+        float f = one;
+        if (left < total) f = float(left) / float(total);
+        const float twice = f * g(0x0083EBA8);
+        ease = g(0x0083EC9C) - twice;
+        ease = ease * f;
+        ease = ease * f;
+    }
+    float scale = at<float>(def, 0x6B0) - one;
+    scale = scale * ease;
+    scale = scale + one;
+    // limit, rate, sway pitch, sway yaw, lag yaw, lag pitch; zoomed values 0x1c further
+    float p[6];
+    if (at<uint32_t>(def, 0x6DC)) {
+        if (zoom > g(0x0083EAFC) && at<uint32_t>(def, 0x638)) return;
+        for (uint32_t k = 0; k < 6; k++) {
+            const float lo = at<float>(def, 0x698 + k * 4);
+            const float d = at<float>(def, 0x6B4 + k * 4) - lo;
+            const float z = d * zoom;
+            p[k] = z + lo;
+        }
+    } else {
+        for (uint32_t k = 0; k < 6; k++) p[k] = at<float>(def, 0x698 + k * 4);
+    }
+    for (uint32_t k = 2; k < 6; k++) p[k] = p[k] * scale;
+    GuestArray<float, 3> delta({});
+    CallRegs(kAnglesSubtract, {{&X86Context::esi, 0x00972C00}, {&X86Context::edi, 0x00972BF0}}, {delta.addr()});
+    const float least = 0.0f - p[0];
+    const auto clamp = [&](float d) {
+        if (least > d) return least;
+        if (d > p[0]) return p[0];
+        return d;
+    };
+    const float pitch = clamp(at<float>(delta.addr(), 0));
+    const float yaw = clamp(at<float>(delta.addr(), 4));
+    const float dt = float(title_global<int32_t>(0x00972534)) * g(0x0083EB4C);
+    // value follows target by dt * rate of the way, unless it is close or that would overshoot: then it is there
+    const auto follow = [&](float target, float value) {
+        const float diff = target - value;
+        float step = dt * diff;
+        step = step * p[1];
+        if (std::fabs(diff) > g(0x0083EB88) && !(std::fabs(step) > std::fabs(diff))) return value + step;
+        return target;
+    };
+    title_global<float>(0x00972C24) = follow(yaw * p[4], g(0x00972C24));
+    title_global<float>(0x00972C28) = follow(pitch * p[5], g(0x00972C28));
+    const float half_turn = g(0x0083EB60);
+    float sway_pitch = pitch * p[2];
+    float sway_yaw = yaw * p[3];
+    const float last_pitch = g(0x00972C10);
+    while (sway_pitch - last_pitch > half_turn) sway_pitch = sway_pitch - g(0x0083EBCC);
+    const float last_yaw = g(0x00972C14);
+    while (sway_yaw - last_yaw > half_turn) sway_yaw = sway_yaw - g(0x0083EBCC);
+    sway_pitch = follow(sway_pitch, last_pitch);
+    sway_yaw = follow(sway_yaw, last_yaw);
+    // stored as 16-bit angles, -180 to 180
+    const auto quantize = [&](float a) {
+        const int32_t short_angle = sse_cvtt(a * g(0x0083EBD8)) & 0xFFFF;
+        float q = float(short_angle) * g(0x0083EBD4);
+        if (q > half_turn) q = q - g(0x0083EBCC);
+        return q;
+    };
+    title_global<float>(0x00972C10) = quantize(sway_pitch);
+    title_global<float>(0x00972C14) = quantize(sway_yaw);
+    for (uint32_t i = 0; i < 3; i++) title_global<float>(0x00972C00 + i * 4) = g(0x00972BF0 + i * 4);
+}
+
+// the shell shock's sound undone: the sound mix reset, the default reverb (I3DL2 "generic") back, and its two
+// looping sounds (0x00973a68, 0x00973a6c) stopped
+void CG_StopShellShockSound() {
+    Call(0x000C53B0, {});
+    GuestArray<uint32_t, 12> reverb({uint32_t(-1000), uint32_t(-100), Bits(0.0f), title_global<uint32_t>(0x0083EC58),
+                                     title_global<uint32_t>(0x0083EC54), uint32_t(-2602),
+                                     title_global<uint32_t>(0x0083EC38), 200, title_global<uint32_t>(0x0083EC34),
+                                     title_global<uint32_t>(0x0083EB90), title_global<uint32_t>(0x0083EB90),
+                                     title_global<uint32_t>(0x0083EC28)});
+    Call(0x000C72F0, {reverb.addr()});
+    if (title_global<uint32_t>(0x00973A54)) title_global<uint32_t>(0x00973A54) = 0;
+    // as the game has it: with no second sound the first one is stopped again
+    uint32_t sound = 0;
+    const uint32_t first = title_global<uint32_t>(0x00973A68);
+    if (first) sound = SoundObject(first);
+    if (sound) CallRegs(0x002C3400, {{&X86Context::edi, sound}, {&X86Context::esi, sound}}, {});
+    const uint32_t second = title_global<uint32_t>(0x00973A6C);
+    title_global<uint32_t>(0x00973A68) = 0;
+    if (second) sound = SoundObject(second);
+    if (sound) CallRegs(0x002C3400, {{&X86Context::edi, sound}, {&X86Context::esi, sound}}, {});
+    title_global<uint32_t>(0x00973A6C) = 0;
+}
+
+// the shell shock's sounds (ebx params): the looping sound 0x00973a68 started when its volume is not 0 and faded out
+// with the effect's end, the second one 0x00973a6c set up once and played when the effect has run out
+void CG_UpdateShellShockSound(uint32_t params, int32_t elapsed, int32_t duration) {
+    if (!at<uint32_t>(params, 0x14)) {
+        CG_StopShellShockSound();
+        return;
+    }
+    const int32_t fade_in = at<int32_t>(params, 0x1C);
+    const int32_t left = Wrap(uint32_t(at<int32_t>(params, 0x5C)) - uint32_t(elapsed) + uint32_t(fade_in) +
+                              uint32_t(duration));
+    float frac = g(0x0083EB20);
+    bool divide = true;
+    float num = 0.0f, den = 0.0f;
+    if (left < fade_in) {
+        num = float(left);
+        den = float(fade_in);
+    } else if (elapsed < at<int32_t>(params, 0x18)) {
+        num = float(elapsed);
+        den = float(at<int32_t>(params, 0x18));
+    } else {
+        divide = false;
+    }
+    if (divide) {
+        frac = num / den;
+        if (0.0f > frac) frac = 0.0f;
+    }
+    // (the game blends ten values from params+0x34 by frac into its frame here and never reads them)
+    const int32_t fade_out = at<int32_t>(params, 0x60);
+    const int32_t remaining = Wrap(uint32_t(at<int32_t>(params, 0x64)) - uint32_t(elapsed) + uint32_t(fade_out) +
+                                   uint32_t(duration));
+    if (remaining > 0) {
+        float out = frac;  // as the game has it: with no fade out time the blend above stands in for it
+        if (fade_out != 0) {
+            const float part = float(remaining) / float(fade_out);
+            out = g(0x0083EB20) - part;
+            if (0.0f > out) out = 0.0f;
+        }
+        const float volume = g(0x0083EB20) - out;
+        const uint32_t loop = title_global<uint32_t>(0x00973A68);
+        uint32_t sound = loop ? SoundObject(loop) : 0;
+        bool set_volume = sound != 0;
+        if (!set_volume && volume != 0.0f) {
+            GuestArray<uint32_t, 4> first({title_global<uint32_t>(0x0082E110), title_global<uint32_t>(0x0082E114),
+                                           title_global<uint32_t>(0x0082E118), title_global<uint32_t>(0x0082E11C)});
+            GuestArray<uint32_t, 4> second({title_global<uint32_t>(0x0082E290), title_global<uint32_t>(0x0082E294),
+                                            title_global<uint32_t>(0x0082E298), title_global<uint32_t>(0x0082E29C)});
+            GuestArray<uint32_t, 1> handle({0});
+            const uint32_t alias = Call(0x000C5810, {0x00838B0C});
+            uint32_t started = 0;
+            if (alias != 0xFFFFFFFFu) {
+                const uint32_t m1 = Bits(-1.0f);
+                CallRegs(0x002C30A0, {{&X86Context::eax, alias}, {&X86Context::ecx, title_global<uint32_t>(0x0095F4C4)},
+                                      {&X86Context::esi, 0}, {&X86Context::edi, title_global<uint32_t>(0x0095F4C4)}},
+                         {handle.addr(), 0, 1, 0, second.addr(), first.addr(), m1, m1, m1, m1});
+                started = at<uint32_t>(handle.addr(), 0);
+            }
+            title_global<uint32_t>(0x00973A68) = started;
+            sound = SoundObject(started);
+            set_volume = sound != 0;
+        }
+        if (set_volume) {
+            const uint32_t voice = at<uint32_t>(sound, 0);
+            if (voice != 0xFFFFFFFFu) {
+                const float level = at<float>(sound, 0x1C) * volume;
+                Call(0x000C44F0, {voice, 0, Bits(level)});
+                at<float>(sound, 0x10) = volume;
+            }
+        }
+        if (!title_global<uint32_t>(0x00973A6C)) {
+            GuestArray<uint32_t, 1> handle({0});
+            const uint32_t result = CallEax(0x00025F70, title_global<uint32_t>(0x0095F4C4),
+                                            {handle.addr(), 0x00838B00, 0, 1});
+            title_global<uint32_t>(0x00973A6C) = at<uint32_t>(result, 0);
+        }
+    }
+    const uint32_t after = title_global<uint32_t>(0x00973A6C);
+    const int32_t end = Wrap(uint32_t(at<int32_t>(params, 0x64)) - uint32_t(elapsed) +
+                             title_global<uint32_t>(0x0097253C) + uint32_t(duration));
+    if (title_global<int32_t>(0x0097253C) < end) {
+        if (title_global<uint32_t>(0x00973A54)) title_global<uint32_t>(0x00973A54) = 0;
+        return;
+    }
+    if (uint32_t(end) == title_global<uint32_t>(0x00973A54)) return;
+    title_global<uint32_t>(0x00973A54) = uint32_t(end);
+    if (!after) return;
+    const uint32_t sound = SoundObject(after);
+    if (sound && at<uint32_t>(sound, 0) != 0xFFFFFFFFu) Call(0x000C3FF0, {at<uint32_t>(sound, 0)});
+}
+
+// the view's origin (0x00972bb0) moved distance along its forward axis (0x00972bc0), and the view's pitch made the
+// pitch of the view's forward stretched by 0x008fef74 (an inlined atan2 in the game's own series); the length it
+// finds is left in the argument's slot (at least 1)
+void CG_OffsetViewForward(uint32_t slot) {
+    const float distance = at<float>(slot, 0);
+    GuestArray<float, 9> vectors({});
+    ViewVectors(vectors.addr());
+    const float stretch = g(0x008FEF74);
+    float origin[3], d[3];
+    for (uint32_t i = 0; i < 3; i++) {
+        const float moved = g(0x00972BC0 + i * 4) * distance;
+        origin[i] = moved + g(0x00972BB0 + i * 4);
+        const float f = stretch * at<float>(vectors.addr(), i * 4);
+        const float o = f + origin[i];
+        d[i] = o - origin[i];
+    }
+    const double d11 = X87(double(d[1]) * double(d[1]));
+    const double d00 = X87(double(d[0]) * double(d[0]));
+    for (uint32_t i = 0; i < 3; i++) title_global<float>(0x00972BB0 + i * 4) = origin[i];
+    float length = float(CrtSqrtX87(X87(d11 + d00)));
+    at<float>(slot, 0) = length;
+    if (g(0x0083EB20) > length) at<float>(slot, 0) = length = g(0x0083EB20);
+    title_global<float>(0x00972BF0) = Atan2Crt(d[2], length) * g(0x0083F0E0);
+}
+
+// in a vehicle (0x009729bc its angles), its turn since the last frame (its axis then at 0x008fef7c, by columns)
+// carried into the view: the view's angles (0x009725ec) turned by it, less the delta angles (0x009725a4, 16-bit) into
+// 0x00961798, and the roll (0x009725f4) of the view turned by the vehicle's axis; out of one (or not playing) the
+// axis is only kept, and the next turn starts again from it (0x008fef78)
+void CG_ApplyVehicleTurnToView() {
+    GuestArray<float, 12> vehicle({});  // forward, left, up, right
+    const uint32_t v = vehicle.addr();
+    CallRegs(kAngleVectors, {{&X86Context::edi, v + 36}, {&X86Context::esi, v + 24}}, {0x009729BC, v});
+    float F[3], L[3], U[3];
+    for (uint32_t i = 0; i < 3; i++) {
+        F[i] = at<float>(v, i * 4);
+        U[i] = at<float>(v, 24 + i * 4);
+        L[i] = 0.0f - at<float>(v, 36 + i * 4);
+    }
+    const auto keep = [&] {  // the axis by columns: row i is forward[i], left[i], up[i]
+        for (uint32_t i = 0; i < 3; i++) {
+            title_global<float>(0x008FEF7C + i * 12) = F[i];
+            title_global<float>(0x008FEF80 + i * 12) = L[i];
+            title_global<float>(0x008FEF84 + i * 12) = U[i];
+        }
+    };
+    const bool still = g(0x009729BC) == 0.0f && g(0x009729C0) == 0.0f && g(0x009729C4) == 0.0f;
+    if (still || title_global<int32_t>(0x00972574) != 1 || (title_global<uint32_t>(0x00972610) & 0x106000)) {
+        title_global<uint32_t>(0x008FEF78) = 1;
+        keep();
+        return;
+    }
+    if (title_global<uint32_t>(0x008FEF78)) {
+        keep();
+        title_global<uint32_t>(0x008FEF78) = 0;
+    }
+    // m: the new axis by the last one (row r of the last axis times the new vectors), each sum in the game's order
+    const auto sum3 = [](float a, float b, float c) {
+        const float ab = a + b;
+        return ab + c;
+    };
+    float m[9];
+    for (uint32_t r = 0; r < 3; r++) {
+        const float c0 = g(0x008FEF7C + r * 12), c1 = g(0x008FEF80 + r * 12), c2 = g(0x008FEF84 + r * 12);
+        m[r * 3] = sum3(c2 * U[0], c1 * L[0], c0 * F[0]);
+        for (uint32_t k = 1; k < 3; k++) m[r * 3 + k] = sum3(c2 * U[k], c0 * F[k], c1 * L[k]);
+    }
+    keep();
+    GuestArray<float, 12> view({});  // forward, left, up, right
+    const uint32_t w = view.addr();
+    CallRegs(kAngleVectors, {{&X86Context::edi, w + 36}, {&X86Context::esi, w + 24}}, {0x009725EC, w});
+    float vec[3][3];  // forward, left, up of the view
+    for (uint32_t i = 0; i < 3; i++) {
+        vec[0][i] = at<float>(w, i * 4);
+        vec[1][i] = 0.0f - at<float>(w, 36 + i * 4);
+        vec[2][i] = at<float>(w, 24 + i * 4);
+    }
+    GuestArray<float, 9> axis({});
+    GuestArray<float, 3> angles({});
+    for (uint32_t r = 0; r < 3; r++) {
+        for (uint32_t k = 0; k < 3; k++)
+            at<float>(axis.addr(), (r * 3 + k) * 4) =
+                sum3(vec[r][2] * m[6 + k], vec[r][1] * m[3 + k], vec[r][0] * m[k]);
+    }
+    CallRegs(kAxisToAngles, {{&X86Context::eax, angles.addr()}, {&X86Context::ecx, axis.addr()}}, {});
+    const float to_degrees = g(0x0083EBD4);
+    const float pitch = at<float>(angles.addr(), 0), yaw = at<float>(angles.addr(), 4);
+    title_global<float>(0x009725EC) = pitch;
+    title_global<float>(0x009725F0) = yaw;
+    const float d0 = float(title_global<int32_t>(0x009725A4)) * to_degrees;
+    const float d1 = float(title_global<int32_t>(0x009725A8)) * to_degrees;
+    const float d2 = float(title_global<int32_t>(0x009725AC)) * to_degrees;
+    title_global<float>(0x009617A0) = g(0x009725F4) - d2;
+    title_global<float>(0x00961798) = pitch - d0;
+    title_global<float>(0x0096179C) = yaw - d1;
+    // the view's vectors by the vehicle's axis: its roll, negated, is the view's roll
+    const float* W[3] = {F, L, U};
+    for (uint32_t r = 0; r < 3; r++) {
+        for (uint32_t k = 0; k < 3; k++)
+            at<float>(axis.addr(), (r * 3 + k) * 4) =
+                sum3(vec[r][2] * W[k][2], vec[r][1] * W[k][1], vec[r][0] * W[k][0]);
+    }
+    CallRegs(kAxisToAngles, {{&X86Context::eax, angles.addr()}, {&X86Context::ecx, axis.addr()}}, {});
+    title_global<float>(0x009725F4) = 0.0f - at<float>(angles.addr(), 8);
+}
+
+// the cube map capture's view (CG_DrawActiveFrame's arguments: the face 0x00971a8c, 1 to 6, and the size
+// 0x00971a90): a square of size + 2 at the corner, its field of view from atan2(size, size + 2) in the game's inlined
+// series (x87 square roots this time), the player's eye as the origin and the face's axis
+void CG_CalcCubemapViewValues() {
+    const int32_t n = title_global<int32_t>(0x00971A90);
+    const float size = float(n);
+    const float wide = size + g(0x0083EBA8);
+    title_global<int32_t>(0x00972B90) = 0;
+    title_global<int32_t>(0x00972B94) = 0;
+    title_global<int32_t>(0x00972B98) = n + 2;
+    title_global<int32_t>(0x00972B9C) = n + 2;
+    const float angle = Atan2X87(wide, size);
+    const double fov = X87(double(angle) * title_global<double>(0x0083EFC0));  // a double constant
+    title_global<float>(0x00972BA0) = float(fov);
+    title_global<float>(0x00972BA4) = float(fov);
+    title_global<float>(0x00972BB0) = g(0x00972550);
+    title_global<float>(0x00972BB4) = g(0x00972554);
+    title_global<float>(0x00972BB8) = g(0x009725FC) + g(0x00972558);
+    const uint32_t face = title_global<uint32_t>(0x00971A8C) - 1;
+    if (face > 5) return;
+    const float one = g(0x0083EB20), minus = g(0x0083EB34);
+    // the three rows of each face's axis
+    const float axes[6][9] = {{0, 0, one, 0, one, 0, minus, 0, 0}, {0, 0, minus, 0, one, 0, one, 0, 0},
+                              {minus, 0, 0, 0, minus, 0, 0, 0, one}, {one, 0, 0, 0, one, 0, 0, 0, one},
+                              {0, minus, 0, one, 0, 0, 0, 0, one}, {0, one, 0, minus, 0, 0, 0, 0, one}};
+    for (uint32_t i = 0; i < 9; i++) title_global<float>(0x00972BC0 + i * 4) = axes[face][i];
+}
+
+// the damage direction arrows: each recent hit (8 records at 0x00972f00: when, how long, from which yaw) draws the
+// arrow (material 0x00975c58) around the screen's middle, or the aim point while aiming, turned towards the hit and
+// fading over the second half of its time
+void CG_DrawDamageDirectionIcons() {
+    const float one = g(0x0083EB20);
+    GuestArray<float, 4> color({one, one, one, 0.0f});
+    if (!title_global<uint32_t>(0x00971AA8)) return;
+    GuestArray<float, 1> aimed({});
+    float x, y;
+    if (CallReg(&X86Context::ecx, aimed.addr(), 0x002765F0, {})) {
+        if (!title_global<uint32_t>(0x0094B1EC)) return;
+        GuestArray<float, 2> screen({});
+        CallRegs(0x0027FF20, {{&X86Context::edi, screen.addr()}, {&X86Context::esi, screen.addr() + 4}}, {});
+        x = at<float>(screen.addr(), 0) + g(0x0083EC64);
+        y = at<float>(screen.addr(), 4) + g(0x0083EED4);
+    } else {
+        x = g(0x0083EC64);
+        y = g(0x0083EED4);
+    }
+    const float half = g(0x00949230) * g(0x0083EB24);
+    const float left = 0.0f - half;
+    const float near = g(0x00948A50);
+    const float far = g(0x00948C00) + near;
+    GuestArray<float, 8> quad({left, near, half, near, half, far, left, far});
+    for (uint32_t hit = 0x00972F00; hit < 0x00972F60; hit += 12) {
+        const int32_t since = Wrap(title_global<uint32_t>(0x0097253C) - at<uint32_t>(hit, 0));
+        const int32_t duration = at<int32_t>(hit, 4);
+        if (since <= 0 || since >= duration) continue;
+        CallReg(&X86Context::ecx, 0x00972BC0, 0x002A1830, {});  // the view's yaw, in xmm0
+        const float angle = t_ctx->xmm[0].f[0] - at<float>(hit, 8);
+        const float twice = float(since) * g(0x0083EBA8);
+        const float fade = g(0x0083EBA8) - twice / float(duration);
+        at<float>(color.addr(), 12) = fade > one ? one : fade;
+        Call(title_global<uint32_t>(0x0092852C), {color.addr()});  // the renderer's colour
+        const uint32_t material = title_global<uint32_t>(0x00975C58);
+        t_ctx->xmm[0].f[0] = angle;
+        CallReg(&X86Context::esi, quad.addr(), 0x0027CDC0, {Bits(x), Bits(y), 0x00839A6C, material});
+    }
+}
+
+// a bullet tracer from start to end: a quad width wide (four times with 0x00947df4) turned to face the view, drawn
+// with the tracer shader (0x00975c4c); nothing when the line points at the view
+void CG_Tracer(uint32_t start, uint32_t end, float width) {
+    float s[3], e[3], d[3];
+    for (uint32_t i = 0; i < 3; i++) {
+        s[i] = at<float>(start, i * 4);
+        e[i] = at<float>(end, i * 4);
+        d[i] = e[i] - s[i];
+    }
+    // the game's 1 / sqrt by rsqrtss and one Newton step (the recompiled rsqrtss is exact, and so is this one)
+    const auto sum3 = [](float a, float b, float c) {
+        const float ab = a + b;
+        return ab + c;
+    };
+    float length2 = sum3(d[0] * d[0], d[1] * d[1], d[2] * d[2]);
+    float inverse = 0.0f;
+    if (!(length2 == 0.0f)) {
+        const float a = std::fabs(length2);
+        const float r = 1.0f / std::sqrt(a);
+        float rra = r * r;
+        rra = rra * a;
+        inverse = g(0x0082E660) - rra;
+        inverse = inverse * r;
+        inverse = inverse * g(0x0082E670);
+    }
+    float dir[3], v[3];
+    for (uint32_t i = 0; i < 3; i++) {
+        const float mid = (s[i] + e[i]) * g(0x0083EB24);
+        v[i] = mid - g(0x00972BB0 + i * 4);
+        dir[i] = d[i] * inverse;
+    }
+    // v cross dir
+    float side[3];
+    for (uint32_t i = 0; i < 3; i++) {
+        const uint32_t j = (i + 1) % 3, k = (i + 2) % 3;
+        const float p = v[j] * dir[k];
+        const float q = v[k] * dir[j];
+        side[i] = p - q;
+    }
+    length2 = sum3(side[0] * side[0], side[1] * side[1], side[2] * side[2]);
+    if (g(0x0083F050) > length2) return;
+    float length = length2;
+    if (!(length2 == 0.0f || length2 != length2)) {
+        const float r = 1.0f / std::sqrt(length2);
+        const float lr = length2 * r;
+        const float lrr = lr * r;
+        float t = g(0x0082E660) - lrr;
+        t = t * lr;
+        length = t * g(0x0082E670);
+    }
+    const float one = g(0x0083EB20);
+    const float scale = one / length;
+    for (float& c : side) c = c * scale;
+    if (title_global<uint32_t>(0x00947DF4)) width = width * g(0x0083100C);
+    const float minus = 0.0f - width;
+    GuestArray<uint32_t, 32> verts({});  // 4 vertices: position, 4 floats, colour
+    const auto vertex = [&](uint32_t n, float w, const float* p, float a, float b) {
+        const uint32_t at_v = verts.addr() + n * 0x20;
+        for (uint32_t i = 0; i < 3; i++) {
+            const float o = side[i] * w;
+            at<float>(at_v, i * 4) = o + p[i];
+        }
+        at<float>(at_v, 0x0C) = a;
+        at<float>(at_v, 0x10) = b;
+        at<float>(at_v, 0x14) = a;
+        at<float>(at_v, 0x18) = b;
+        at<uint32_t>(at_v, 0x1C) = 0xFFFFFFFF;
+    };
+    vertex(0, width, e, one, one);
+    vertex(1, minus, e, one, 0.0f);
+    vertex(2, minus, s, 0.0f, 0.0f);
+    vertex(3, width, s, 0.0f, one);
+    Call(title_global<uint32_t>(0x00928518), {title_global<uint32_t>(0x00975C4C), 4, verts.addr()});
+}
+
+// Quake III's CG_DrawSkyBoxPortal: with a sky portal (configstring 0x009606e0, after its 6-character prefix: x y z
+// and a number), when the cvar 0x009493e4 is on, the scene drawn from the portal's origin at the view's field of view;
+// otherwise with the portal flag off; the view's refdef (0x00972b90) is kept around it
+void CG_DrawSkyBoxPortal(uint32_t entry_esp) {
+    X86Context& ctx = *t_ctx;
+    // the game's own frame on the guest stack: the renderer keeps pointers into it, so its calls are made from there
+    const uint32_t frame = ((entry_esp - 4) & ~15u) - 0x80;
+    const uint32_t saved_esp = ctx.esp;
+    ctx.esp = frame;
+    const uint32_t cursor = frame + 0x0C;
+    const uint32_t string = title_global<uint32_t>(0x009606E0);
+    title_global<uint32_t>(cursor) = string ? string + 6 : 0;
+    const uint32_t text = title_global<uint32_t>(cursor);
+    if (!text || !title_global<uint8_t>(text)) {
+        ctx.esp = saved_esp;
+        return;
+    }
+    uint8_t refdef[0x60];
+    std::memcpy(refdef, kernel::HostPtr(0x00972B90), sizeof refdef);
+    uint32_t flags;
+    if (title_global<uint32_t>(0x009493E4)) {
+        const auto token = [&] {
+            const uint32_t t = CallReg(&X86Context::ecx, cursor, 0x002B9080, {});  // COM_Parse
+            if (!t || !title_global<uint8_t>(t)) Call(0x00277630, {0x008389CC});      // CG_Error
+            return t;
+        };
+        for (uint32_t i = 0; i < 3; i++) {
+            Call(0x001EF056, {token()});  // atof, the answer on the x87 stack
+            title_global<float>(0x00972BB0 + i * 4) = float(X87_ST(0));
+            x87_pop(ctx);
+        }
+        Call(0x001EEB81, {token()});  // atoi, its answer unused
+        Call(0x0027A7B0, {});         // CG_GetViewFov, the answer in xmm0
+        const float fov_x = t_ctx->xmm[0].f[0];
+        const double width = double(title_global<int32_t>(0x00972B98));
+        const double t = std::tan(X87(double(fov_x) * double(g(0x0083ECF0))));
+        const float x = float(X87(width / t));
+        const float y = float(title_global<int32_t>(0x00972B9C));
+        const float fov_y = Atan2X87(y, x) * g(0x0083EFBC);
+        title_global<float>(0x00972BA0) = fov_x;
+        title_global<float>(0x00972BA4) = fov_y;
+        flags = title_global<uint32_t>(0x00972BE8) | 0x18;
+    } else {
+        flags = (title_global<uint32_t>(0x00972BE8) & ~0x10u) | 0x08;
+    }
+    title_global<uint32_t>(0x00972BE8) = flags;
+    title_global<uint32_t>(0x00972BE4) = title_global<uint32_t>(0x0097253C);
+    Call(title_global<uint32_t>(0x00928524), {0x00972B90});  // the renderer's RenderScene
+    std::memcpy(kernel::HostPtr(0x00972B90), refdef, sizeof refdef);
+    ctx.esp = saved_esp;
+}
+
+// Quake III's CG_CalcViewValues, as this game has it: the refdef (0x00972b90) cleared, then the cube map view, or the
+// view of a scripted camera (0x00935538: its matrix through the renderer's helpers), or the player's: the bob cycle and
+// speed, the vehicle's turn, the predicted origin and angles with the prediction error decaying, then the third person,
+// tank or first person view, the view axis from the angles and the field of view; the answer is CG_CalcFov's
+// (whether the view is under water)
+uint32_t CG_CalcViewValues() {
+    std::memset(kernel::HostPtr(0x00972B90), 0, 0x60);
+    if (title_global<uint32_t>(0x00971A8C)) {
+        CG_CalcCubemapViewValues();
+        return 0;
+    }
+    if (title_global<uint8_t>(0x00935538)) {
+        const float one = g(0x0083EB20), minus = g(0x0083EB34), zero = 0.0f;
+        // the four rows (0 0 0 1), (-1 0 0 0), (0 1 0 0), (0 0 -1 0); the matrix and the renderer's at 0x40, 0x80
+        GuestArray<float, 16> rows({zero, zero, zero, one, minus, zero, zero, zero, zero, one, zero, zero, zero, zero,
+                                    minus, zero});
+        GuestArray<float, 48> m({});
+        const uint32_t r = rows.addr();
+        CallReg(&X86Context::ecx, m.addr(), 0x000260D0, {r + 0x30, r + 0x10, r + 0x20, r});
+        CallRegs(0x0001CBE0, {{&X86Context::ecx, 0x00960040}, {&X86Context::eax, m.addr() + 0x40}}, {});
+        CallReg(&X86Context::ecx, m.addr(), 0x0001C5B0, {m.addr() + 0x80, m.addr() + 0x40});
+        for (uint32_t i = 0; i < 3; i++) {
+            for (uint32_t k = 0; k < 3; k++)
+                title_global<float>(0x00972BC0 + (i * 3 + k) * 4) = at<float>(m.addr(), i * 16 + k * 4);
+            title_global<float>(0x00972BB0 + i * 4) = at<float>(m.addr(), 0x30 + i * 4);
+        }
+        CallRegs(kAxisToAngles, {{&X86Context::eax, 0x00972BF0}, {&X86Context::ecx, 0x00972BC0}}, {});
+    }
+    Call(0x0027C3F0, {});  // CG_CalcVrect
+    const float cycle = float(int32_t(title_global<uint32_t>(0x00972578) & 0xFF)) / g(0x0083EB8C);
+    const float scaled = cycle * g(0x0083EDAC);
+    title_global<float>(0x00973A80) = scaled + g(0x0083EDAC);
+    if (title_global<uint8_t>(0x0097257C) & 0x10) {
+        const int32_t since = Wrap(title_global<uint32_t>(0x0097253C) - title_global<uint32_t>(0x009725C0));
+        title_global<float>(0x00973A84) = since < 500 ? 0.0f : g(0x00972568);
+    } else {
+        const float xx = g(0x00972560) * g(0x00972560);
+        const float yy = g(0x00972564) * g(0x00972564);
+        title_global<float>(0x00973A84) = CrtSqrt(xx + yy);
+    }
+    Call(0x002864A0, {});  // CG_CalcVehicleViewAngles
+    CG_ApplyVehicleTurnToView();
+    if (!title_global<uint8_t>(0x00935538)) {
+        for (uint32_t i = 0; i < 3; i++) {
+            title_global<float>(0x00972BB0 + i * 4) = g(0x00972550 + i * 4);
+            title_global<float>(0x00972BF0 + i * 4) = g(0x009725EC + i * 4);
+        }
+    }
+    // the prediction error (0x00972ad8, from 0x00972ad4) decaying over the cvar's ms
+    const int32_t pm_type = title_global<int32_t>(0x00972574);
+    const float decay = g(0x0094B9C8);
+    if (pm_type != 1 && pm_type != 5 && decay > 0.0f) {
+        const float since = float(Wrap(title_global<uint32_t>(0x0097253C) - title_global<uint32_t>(0x00972AD4)));
+        const float f = (decay - since) / decay;
+        if (f > 0.0f && g(0x0083EB20) > f) {
+            for (uint32_t i = 0; i < 3; i++) {
+                const float e = g(0x00972AD8 + i * 4) * f;
+                title_global<float>(0x00972BB0 + i * 4) = e + g(0x00972BB0 + i * 4);
+            }
+        } else {
+            title_global<uint32_t>(0x00972AD4) = 0;
+        }
+    }
+    Call(0x00286340, {});
+    if (!title_global<uint8_t>(0x00935538)) {
+        if (title_global<uint32_t>(0x00972548))
+            CG_OffsetThirdPersonView();
+        else if (title_global<uint32_t>(0x009481E4) && title_global<int32_t>(0x00972A38) == 2 &&
+                 (title_global<uint32_t>(0x00972610) & 0x100000) && title_global<uint32_t>(0x009729B8))
+            Call(0x00286DA0, {});  // CG_OffsetAltTankCamView
+        else
+            CG_OffsetFirstPersonView();
+    }
+    GuestArray<float, 3> right({});
+    CallRegs(kAngleVectors, {{&X86Context::edi, right.addr()}, {&X86Context::esi, 0x00972BD8}}, {0x00972BF0, 0x00972BC0});
+    for (uint32_t i = 0; i < 3; i++) title_global<float>(0x00972BCC + i * 4) = 0.0f - at<float>(right.addr(), i * 4);
+    return Call(0x002843E0, {});  // CG_CalcFov
+}
+
+// Quake III's CG_OffsetThirdPersonView, as this game has it: the eye raised by the view height, a focus point 512
+// ahead (pitch at most 45; a dead player looks along the stat at 0x00972654), the view pulled back by
+// cg_thirdPersonRange at cg_thirdPersonAngle and traced against the world (a 0x98ee80..0x98ee70 box; on a hit traced
+// again, a little higher), the pitch made to look at the focus point (the game's inlined atan2) and the yaw turned
+void CG_OffsetThirdPersonView() {
+    uint32_t init = title_global<uint32_t>(0x0098EE90);
+    if (!(init & 1)) {
+        init |= 1;
+        for (uint32_t i = 0; i < 4; i++) title_global<float>(0x0098EE80 + i * 4) = g(0x0083F184);
+        title_global<uint32_t>(0x0098EE90) = init;
+    }
+    if (!(init & 2)) {
+        init |= 2;
+        for (uint32_t i = 0; i < 4; i++) title_global<float>(0x0098EE70 + i * 4) = g(0x0083100C);
+        title_global<uint32_t>(0x0098EE90) = init;
+    }
+    title_global<float>(0x00972BB8) = g(0x00972BB8) + g(0x009725FC);
+    const float pitch = g(0x00972BF0);
+    float focus_pitch = pitch;
+    float yaw = g(0x00972BF4);
+    if (title_global<int32_t>(0x00972574) >= 4) {
+        yaw = float(title_global<int32_t>(0x00972654));
+        title_global<float>(0x00972BF4) = yaw;
+    }
+    if (pitch > g(0x0083EF1C)) focus_pitch = g(0x0083EF1C);
+    GuestArray<float, 4> sc({});  // sin, cos of the yaw, then of the focus pitch
+    const uint32_t a = sc.addr();
+    CallRegs(kSinCos, {{&X86Context::eax, a}, {&X86Context::ecx, a + 4}}, {Bits(yaw * g(0x0083EDD8))});
+    CallRegs(kSinCos, {{&X86Context::eax, a + 8}, {&X86Context::ecx, a + 12}},
+             {Bits(focus_pitch * g(0x0083EDD8))});
+    const float sy = at<float>(a, 0), cy = at<float>(a, 4), sp = at<float>(a, 8), cp = at<float>(a, 12);
+    title_global<float>(0x00972BF0) = float(X87(double(g(0x00972BF0)) * title_global<double>(0x0083ECB0)));
+    const float distance = g(0x0083EBF4);
+    const float forward[3] = {cp * cy, cp * sy, 0.0f - sp};
+    float focus[3];
+    for (uint32_t i = 0; i < 3; i++) {
+        const float f = forward[i] * distance;
+        focus[i] = f + g(0x00972BB0 + i * 4);
+    }
+    float view[3] = {g(0x00972BB0), g(0x00972BB4), g(0x00972BB8) + g(0x0083ED78)};
+    GuestArray<float, 9> vectors({});  // forward, right, up of the halved angles
+    const uint32_t v = vectors.addr();
+    CallRegs(kAngleVectors, {{&X86Context::edi, v + 12}, {&X86Context::esi, v + 24}}, {0x00972BF0, v});
+    const float angle = g(0x0094C8C0) / g(0x0083EB60) * g(0x0083ED00);
+    CallRegs(kSinCos, {{&X86Context::eax, a}, {&X86Context::ecx, a + 4}}, {Bits(angle)});
+    const float range = g(0x0094ADF0);
+    const float forward_scale = range * at<float>(a, 4);
+    const float side_scale = range * at<float>(a, 0);
+    const float back = 0.0f - forward_scale;
+    const float side = 0.0f - side_scale;
+    for (uint32_t i = 0; i < 3; i++) {
+        const float f = back * at<float>(v, i * 4);
+        const float moved = f + view[i];
+        const float s = side * at<float>(v, 12 + i * 4);
+        view[i] = s + moved;
+    }
+    // the view pulled back no further than the world allows (CG_TracePoint: mask 0x11 in eax, the end in ecx)
+    GuestArray<float, 3> end({view[0], view[1], view[2]});
+    GuestArray<float, 16> trace({});
+    const auto trace_to_end = [&] {
+        CallRegs(0x00286D00, {{&X86Context::eax, 0x11}, {&X86Context::ecx, end.addr()}},
+                 {trace.addr(), 0x00972BB0, 0x0098EE80, 0x0098EE70, title_global<uint32_t>(0x009725CC)});
+    };
+    trace_to_end();
+    if (!(title_global<double>(0x0083EB10) == double(at<float>(trace.addr(), 0x20)))) {
+        at<float>(end.addr(), 0) = at<float>(trace.addr(), 0);
+        at<float>(end.addr(), 4) = at<float>(trace.addr(), 4);
+        const float up = (g(0x0083EB20) - at<float>(trace.addr(), 0x20)) * g(0x0083EEAC);
+        at<float>(end.addr(), 8) = up + at<float>(trace.addr(), 8);
+        trace_to_end();
+        for (uint32_t i = 0; i < 3; i++) view[i] = at<float>(trace.addr(), i * 4);
+    }
+    const float d0 = float(X87(double(focus[0]) - double(view[0])));
+    for (uint32_t i = 0; i < 3; i++) title_global<float>(0x00972BB0 + i * 4) = view[i];
+    const float d2 = focus[2] - view[2];
+    const float d1 = float(X87(double(focus[1]) - double(view[1])));
+    const double d11 = X87(double(d1) * double(d1));
+    const double d00 = X87(double(d0) * double(d0));
+    float length = float(CrtSqrtX87(X87(d11 + d00)));
+    if (g(0x0083EB20) > length) length = g(0x0083EB20);
+    title_global<float>(0x00972BF0) = Atan2Crt(d2, length) * g(0x0083F0E0);
+    title_global<float>(0x00972BF4) = g(0x00972BF4) - g(0x0094C8C0);
+}
+
 }  // namespace decomp
 
 // elapsed in edx, the parameters in ecx, the duration on the stack
@@ -684,5 +1837,110 @@ DECOMP_FUNC(0027D2F0) {
 
 DECOMP_FUNC(0027FC40) {
     decomp::CG_ShakeCamera();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the output in esi
+DECOMP_FUNC(00275040) {
+    decomp::CG_CalcGunRotOffset(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00275380) {
+    decomp::CG_CalcGunMoveOffset(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the origin in edi
+DECOMP_FUNC(00276A30) {
+    decomp::CG_AddGunMoveOffset(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00276DD0) {
+    decomp::CG_UpdateGunKick();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the origin in ecx
+DECOMP_FUNC(00278350) {
+    decomp::CG_StoreGunOffsetFromView(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the angles in esi
+DECOMP_FUNC(00278400) {
+    decomp::CG_UpdateWeaponLag(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the angles in edi
+DECOMP_FUNC(00278790) {
+    decomp::CG_AddAdsGunOffset(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the angles in edx
+DECOMP_FUNC(002788B0) {
+    decomp::CG_AddWeaponIdleSway(ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0027A2B0) {
+    decomp::CG_CalcWeaponSway();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0027B860) {
+    decomp::CG_StopShellShockSound();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0027C5C0) {
+    decomp::CG_UpdateShellShockSound(ctx.ebx, int32_t(decomp::Arg(ctx, 0)), int32_t(decomp::Arg(ctx, 1)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the distance on the stack (its slot gets the length found)
+DECOMP_FUNC(002803D0) {
+    decomp::CG_OffsetViewForward(ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002812D0) {
+    decomp::CG_ApplyVehicleTurnToView();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0027B3C0) {
+    decomp::CG_CalcCubemapViewValues();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00282340) {
+    decomp::CG_DrawDamageDirectionIcons();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the start in edx, the end in ecx, the width on the stack
+DECOMP_FUNC(0027D850) {
+    decomp::CG_Tracer(ctx.edx, ctx.ecx, decomp::ArgF(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// its frame from the entry esp
+DECOMP_FUNC(0027AFD0) {
+    decomp::CG_DrawSkyBoxPortal(ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the answer in eax
+DECOMP_FUNC(002880A0) {
+    ctx.eax = decomp::CG_CalcViewValues();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002873E0) {
+    decomp::CG_OffsetThirdPersonView();
     decomp::ReturnCdecl(ctx);
 }
