@@ -3013,6 +3013,116 @@ void PM_FlyMove() {
         at<float>(p, i * 4) = step + at<float>(p, i * 4);
     }
 }
+
+// the cooked grenade's bar (0x0095f8f0 +0x34): the time left and the whole fuse, both less 0x008fef44
+static void CookBar(uint32_t ps, uint32_t def, int32_t shift) {
+    const float whole = float(int32_t(at<uint32_t>(def, 0x618) - uint32_t(shift)));
+    const uint32_t bar = at<uint32_t>(title_global<uint32_t>(0x0095F8F0), 0x34);
+    if (!bar) return;
+    at<float>(bar, 0x24) = float(int32_t(at<uint32_t>(ps, 0x3C) - uint32_t(shift)));
+    at<float>(bar, 0x28) = whole;
+}
+
+// the weapon for a command (Q3 PM_Weapon), not while ps +0x2c 0x800: none for a dead player; nothing while ps +0xc0
+// 0x6000; in a scripted view (0x100000) the ADS fraction and back to ready, the torso to idle; else the ADS fraction,
+// the bar's full mark, a cooked grenade's fuse (def +0x94 1 with +0x6e4: event 0xb7 when lit, counting down by msec
+// to the throw (ammo used, event 0xc6, PM_CheckWeaponEmptied), the fire time kept with the button held); then the
+// state machine: button flag, ADS transition, weapon change, reload, melee, rechamber, full spread while moving on a
+// ladder or prone or in states 0xa and 0xb, and the first of reload end, weapon timers, change end, grenade throw,
+// three state pieces (0x002b4b30, 0x002b4ab0, 0x002b4a30), fire release, the check 0x002d5ba0 (not with
+// 0x0095bf9c) and the fire itself
+void PM_Weapon() {
+    const uint32_t pm = Pm();
+    uint32_t ps = at<uint32_t>(pm, 0);
+    if (at<uint32_t>(ps, 0x2C) & 0x800) return;
+    const bool no_fire = title_global<uint32_t>(0x0095BF9C) != 0;
+    if (at<int32_t>(ps, 0x24) >= 4) {
+        at<uint32_t>(ps, 0x80) = 0;
+        return;
+    }
+    const uint32_t view = at<uint32_t>(ps, 0xC0);
+    if (view & 0x6000) return;
+    if (view & 0x106000) {
+        PM_UpdateAimDownSightFrac();
+        if (at<uint32_t>(at<uint32_t>(pm, 0), 0x84) != 0) CallReg(&X86Context::ecx, 0, kStartLegsAnim, {});
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = 0;
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x38) = 0;
+        at<uint32_t>(at<uint32_t>(pm, 0), 0x84) = 0;
+        if (at<uint8_t>(pm, 0x0A) == 0) return;
+        const uint32_t p = at<uint32_t>(pm, 0);
+        const uint32_t anim = IdleLegsAnim(p);
+        if ((at<uint32_t>(p, 0x4EC) & 0xFFFFFDFFu) == anim) return;
+        CallReg(&X86Context::ecx, anim, kStartLegsAnim, {});
+        return;
+    }
+    PM_UpdateAimDownSightFrac();
+    {
+        const uint32_t bar = at<uint32_t>(title_global<uint32_t>(0x0095F8F0), 0x34);
+        if (bar) {
+            at<float>(bar, 0x24) = g(0x0083EB34);
+            at<float>(bar, 0x28) = g(0x0083EB34);
+        }
+    }
+    uint32_t def = title_global<uint32_t>(kWeaponDef);
+    if (at<uint32_t>(def, 0x94) == 1) {
+        const int32_t shift = title_global<int32_t>(0x008FEF44);
+        ps = at<uint32_t>(pm, 0);
+        if (at<uint32_t>(def, 0x6E4) && at<int32_t>(ps, 0x3C) >= at<int32_t>(def, 0x618)) {
+            at<uint32_t>(ps, 0x3C) = at<uint32_t>(ps, 0x3C) - 10;
+            CookBar(at<uint32_t>(pm, 0), title_global<uint32_t>(kWeaponDef), shift);
+            AddEvent(at<uint32_t>(pm, 0), 0xB7);
+            def = title_global<uint32_t>(kWeaponDef);
+        }
+        ps = at<uint32_t>(pm, 0);
+        const int32_t left = at<int32_t>(ps, 0x3C);
+        if (left > 0) {
+            if (at<uint32_t>(def, 0x6E4) && left < at<int32_t>(def, 0x618)) {
+                at<uint32_t>(ps, 0x3C) = uint32_t(left) - title_global<uint32_t>(kPmlMsec);
+                CookBar(at<uint32_t>(pm, 0), title_global<uint32_t>(kWeaponDef), shift);
+                def = title_global<uint32_t>(kWeaponDef);
+            }
+            ps = at<uint32_t>(pm, 0);
+            if (at<int32_t>(ps, 0x3C) <= 0) {
+                CallReg(&X86Context::ecx, at<uint32_t>(ps, 0x80), 0x002BC630, {1});
+                AddEvent(at<uint32_t>(pm, 0), 0xC6);
+                at<uint32_t>(at<uint32_t>(pm, 0), 0x38) = 0;
+                at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = 0x640;
+                PM_CheckWeaponEmptied();
+                return;
+            }
+            if ((at<uint8_t>(pm, 0x08) & 1) && at<uint32_t>(def, 0x9C) != 4) {
+                const uint32_t msec = title_global<uint32_t>(kPmlMsec);
+                if (Wrap(at<uint32_t>(ps, 0x38) - msec) <= 0) at<uint32_t>(ps, 0x38) = msec + 1;
+            }
+        }
+    }
+    const uint32_t held = Call(0x002C24D0, {});
+    Call(0x002C25E0, {});
+    Call(0x002C2380, {});
+    Call(0x002F0530, {});
+    Call(0x002DB680, {held});
+    if (Call(0x002C28F0, {held})) return;
+    const uint32_t now = Pm();
+    ps = at<uint32_t>(now, 0);
+    const uint32_t flags = at<uint32_t>(ps, 0x2C);
+    const bool moving = at<uint8_t>(now, 0x18) != 0 || at<uint8_t>(now, 0x19) != 0;
+    const uint32_t state = at<uint32_t>(ps, 0x84);
+    if (((flags & 1) && moving) || ((flags & 0x10000) && moving) || state == 0x0A || state == 0x0B)
+        at<uint32_t>(ps, 0x4F0) = title_global<uint32_t>(0x0083EB8C);
+    if (held == 0 && (at<uint32_t>(ps, 0x34) != 0 || at<uint32_t>(ps, 0x38) != 0)) return;
+    if (Call(0x002EE6A0, {held})) return;
+    if (Call(0x002C20E0, {})) return;
+    if (Call(0x002BBE40, {})) return;
+    if (Call(0x002F0AE0, {})) return;
+    if (Call(0x002B4B30, {})) return;
+    if (Call(0x002B4AB0, {})) return;
+    if (Call(0x002B4A30, {})) return;
+    if (at<uint32_t>(at<uint32_t>(Pm(), 0), 0x80) == 0) return;
+    if (Call(0x002F0EF0, {held})) return;
+    if (no_fire) return;
+    if (Call(0x002D5BA0, {})) return;
+    Call(0x002F0D40, {held});
+}
 }  // namespace decomp
 
 // the player state in ecx, the height in eax, fast on the stack
@@ -3377,6 +3487,11 @@ DECOMP_FUNC(002C84E0) {
 
 DECOMP_FUNC(002C8110) {
     decomp::PM_FlyMove();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002F1220) {
+    decomp::PM_Weapon();
     decomp::ReturnCdecl(ctx);
 }
 
