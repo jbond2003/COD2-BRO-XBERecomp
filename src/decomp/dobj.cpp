@@ -616,6 +616,469 @@ void XModel_TransformBones(uint32_t model, uint32_t bones, uint32_t parent) {
     }
 }
 
+namespace {
+
+// calls made at the game's stack depth (esp as the game has it at the call)
+struct GameEsp {
+    uint32_t saved;
+    explicit GameEsp(uint32_t esp) : saved(t_ctx->esp) { t_ctx->esp = esp; }
+    ~GameEsp() { t_ctx->esp = saved; }
+    GameEsp(const GameEsp&) = delete;
+    GameEsp& operator=(const GameEsp&) = delete;
+};
+
+// movss from memory: lane 0 the value, the others 0
+void SetScalar(int r, float v) {
+    t_ctx->xmm[r].f[0] = v;
+    t_ctx->xmm[r].u[1] = t_ctx->xmm[r].u[2] = t_ctx->xmm[r].u[3] = 0;
+}
+
+// rows and packed SSE lanes, as the game's matrix code uses them
+X86Xmm Row(uint32_t addr) {
+    X86Xmm r;
+    for (uint32_t l = 0; l < 4; l++) r.u[l] = at<uint32_t>(addr, l * 4);
+    return r;
+}
+X86Xmm Splat(float f) {
+    X86Xmm r;
+    for (uint32_t l = 0; l < 4; l++) r.f[l] = f;
+    return r;
+}
+void MulPs(X86Xmm& a, const X86Xmm& b) {
+    for (uint32_t l = 0; l < 4; l++) a.f[l] = a.f[l] * b.f[l];
+}
+void AddPs(X86Xmm& a, const X86Xmm& b) {
+    for (uint32_t l = 0; l < 4; l++) a.f[l] = a.f[l] + b.f[l];
+}
+void PutRow(uint32_t addr, const X86Xmm& r) {
+    for (uint32_t l = 0; l < 4; l++) at<uint32_t>(addr, l * 4) = r.u[l];
+}
+
+}  // namespace
+
+// a bone's matrix rows (out, 16 bytes each) from its base pose (0x30 bytes: rotation rows, translation) under the
+// parent's rows (pr, from BoneMatrix_Load): rows (p0 * x + p1 * y) + p2 * z, the translation ((p3 + p0 * x) + p1 * y)
+// + p2 * z, in packed SSE in the game's register order (xmm0-6 left as the game leaves them)
+void PoseUnderParent(uint32_t pr, uint32_t pose, uint32_t out) {
+    auto& x = t_ctx->xmm;
+    auto B = [&](uint32_t k) { return Splat(at<float>(pose, k * 4)); };
+    x[0] = Row(pr + 0x20);
+    x[1] = B(2);
+    x[2] = x[0], MulPs(x[2], x[1]);
+    x[1] = Row(pr + 0x10);
+    x[4] = x[2];
+    x[2] = B(1);
+    x[3] = x[1], MulPs(x[3], x[2]);
+    x[2] = Row(pr);
+    x[5] = x[3];
+    x[3] = B(0);
+    x[6] = x[2], MulPs(x[6], x[3]);
+    AddPs(x[6], x[5]), AddPs(x[6], x[4]);
+    PutRow(out, x[6]);
+    for (uint32_t r = 1; r < 3; r++) {
+        x[3] = B(r * 3 + 2), x[4] = x[0], MulPs(x[4], x[3]);
+        x[3] = B(r * 3 + 1), x[5] = x[1], MulPs(x[5], x[3]);
+        x[3] = B(r * 3), x[6] = x[2], MulPs(x[6], x[3]);
+        AddPs(x[6], x[5]), AddPs(x[6], x[4]);
+        PutRow(out + r * 0x10, x[6]);
+    }
+    x[3] = B(11), MulPs(x[0], x[3]), x[3] = x[0];
+    x[0] = B(10), MulPs(x[1], x[0]);
+    x[0] = B(9), MulPs(x[2], x[0]);
+    x[0] = Row(pr + 0x30);
+    AddPs(x[0], x[2]), AddPs(x[0], x[1]), AddPs(x[0], x[3]);
+    PutRow(out + 0x30, x[0]);
+}
+
+// a root bone's rows (out) from its base pose alone (the rows' fourth words, which BoneMatrix_Store leaves, are not
+// set but the translation's)
+void PoseAlone(uint32_t pose, uint32_t out) {
+    for (uint32_t r = 0; r < 3; r++)
+        for (uint32_t k = 0; k < 3; k++) at<uint32_t>(out, r * 0x10 + k * 4) = at<uint32_t>(pose, r * 0x0C + k * 4);
+    PutRow(out + 0x30, Row(pose + 0x24));
+}
+
+// a model's first level's parts (+8 of its first level with parts)
+uint32_t XModel_FirstParts(uint32_t model) {
+    return at<uint32_t>(at<uint32_t>(model + XModel_FirstLod(model) * 4, 0x24), 8);
+}
+
+// XModel_CalcBoneChildren (cdecl: model, matrices, parent): every bone after the parent (the first level's parts' +8
+// skeleton: count +0x10, 12-byte entries from +0x14 with the parent at +8) whose parent it is gets its matrix (0x40
+// bytes each) from its base pose (0x30 bytes each from the parts' +4, count +0) under the parent's matrix
+// (PoseUnderParent through BoneMatrix_Load and BoneMatrix_Store), then its own children the same way; with parent -1
+// the root bones take their pose alone. Returns the bone count. esp the function's entry esp
+uint32_t XModel_CalcBoneChildren(uint32_t model, uint32_t matrices, int32_t parent, uint32_t esp) {
+    // the game's frame (16-aligned), where its rows are kept
+    const uint32_t frame = ((esp - 4) & ~0xFu) - 0x180;
+    GameEsp ge(frame);
+    const uint32_t parts = XModel_FirstParts(model);
+    const int32_t count = at<int32_t>(parts, 0x10);
+    for (int32_t b = parent + 1; b < count; b++) {
+        const uint32_t dst = matrices + uint32_t(b) * 0x40;
+        const uint32_t i = uint32_t(b) < at<uint32_t>(parts, 0x10) ? uint32_t(b) : 0;
+        const int32_t p = at<int32_t>(at<uint32_t>(parts, 0x14), i * 12 + 8);
+        if (p != parent) continue;
+        const uint32_t j = uint32_t(b) < at<uint32_t>(parts, 0) ? uint32_t(b) : 0;
+        const uint32_t pose = at<uint32_t>(parts, 4) + j * 0x30;
+        if (p < 0) {
+            PoseAlone(pose, frame + 0x140);
+            BoneMatrix_Store(dst, frame + 0x140);
+            continue;
+        }
+        BoneMatrix_Load(matrices + uint32_t(p) * 0x40, frame + 0x100);
+        PoseUnderParent(frame + 0x100, pose, frame + 0xC0);
+        BoneMatrix_Store(dst, frame + 0xC0);
+        Call(0x0023DB60, {model, matrices, uint32_t(b)});
+    }
+    return uint32_t(count);
+}
+
+// XModel_CalcSkeleton (cdecl: model, matrices, attach): every bone's matrix (0x40 bytes each) from its base pose under
+// its parent's matrix (PoseUnderParent); root bones (parent < 0) under the attach matrix, or without one their pose
+// alone (the game runs an empty constructor over three rows first). Returns the bone count. esp the function's
+// entry esp
+uint32_t XModel_CalcSkeleton(uint32_t model, uint32_t matrices, uint32_t attach, uint32_t esp) {
+    const uint32_t frame = ((esp - 4) & ~0xFu) - 0x260;
+    GameEsp ge(frame);
+    const uint32_t parts = XModel_FirstParts(model);
+    const int32_t count = at<int32_t>(parts, 0x10);
+    for (int32_t b = 0; b < count; b++) {
+        const uint32_t dst = matrices + uint32_t(b) * 0x40;
+        const uint32_t i = uint32_t(b) < at<uint32_t>(parts, 0x10) ? uint32_t(b) : 0;
+        const int32_t p = at<int32_t>(at<uint32_t>(parts, 0x14), i * 12 + 8);
+        const uint32_t j = uint32_t(b) < at<uint32_t>(parts, 0) ? uint32_t(b) : 0;
+        const uint32_t pose = at<uint32_t>(parts, 4) + j * 0x30;
+        if (p < 0 && attach == 0) {
+            PoseAlone(pose, frame + 0x1A0);
+            BoneMatrix_Store(dst, frame + 0x1A0);
+            continue;
+        }
+        const uint32_t pr = p >= 0 ? frame + 0x1E0 : frame + 0x220, out = p >= 0 ? frame + 0x120 : frame + 0x160;
+        BoneMatrix_Load(p >= 0 ? matrices + uint32_t(p) * 0x40 : attach, pr);
+        PoseUnderParent(pr, pose, out);
+        BoneMatrix_Store(dst, out);
+    }
+    return uint32_t(count);
+}
+
+// XModel_CalcBoneChildrenOrtho (cdecl: model, matrices, parent): XModel_CalcBoneChildren for a skeleton whose
+// matrices are full 4x4 (all four lanes): each bone after the parent whose parent it is (the first level's parts'
+// +0x14 entries, parent at +8) has its matrix multiplied under the parent's, rows (p0 * x + p1 * y) + p2 * z and the
+// translation ((p3 + p0 * x) + p1 * y) + p2 * z in packed SSE, is made orthonormal again (Matrix_Orthonormalize
+// 0x2cede0) and has its own children done the same way. eax the parent, xmm0-3 as the game leaves them. esp the
+// function's entry esp
+uint32_t XModel_CalcBoneChildrenOrtho(uint32_t model, uint32_t matrices, uint32_t parent, uint32_t esp) {
+    auto& x = t_ctx->xmm;
+    GameEsp ge(((esp - 4) & ~0xFu) - 0x180);
+    const uint32_t parts = XModel_FirstParts(model);
+    auto Lane = [&](int d, int s, int l) {
+        const float v = x[s].f[l];
+        x[d] = Splat(v);
+    };
+    for (int32_t b = int32_t(parent) + 1; b < int32_t(parts != 0 ? at<uint32_t>(parts, 0x10) : 0); b++) {
+        const uint32_t i = uint32_t(b) < at<uint32_t>(parts, 0x10) ? uint32_t(b) : 0;
+        if (at<uint32_t>(at<uint32_t>(parts, 0x14), i * 12 + 8) != parent) continue;
+        const uint32_t pm = (parent << 6) + matrices, cm = matrices + uint32_t(b) * 0x40;
+        X86Xmm rows[3];
+        for (uint32_t r = 0; r < 3; r++) {
+            x[0] = Row(cm + r * 0x10);
+            Lane(1, 0, 2), x[2] = Row(pm + 0x20), MulPs(x[2], x[1]);
+            Lane(1, 0, 1), x[3] = Row(pm + 0x10), MulPs(x[3], x[1]);
+            Lane(1, 0, 0), x[0] = Row(pm), MulPs(x[0], x[1]);
+            AddPs(x[0], x[3]), AddPs(x[0], x[2]);
+            rows[r] = x[0];
+        }
+        for (uint32_t r = 0; r < 3; r++) PutRow(cm + r * 0x10, rows[r]);
+        x[0] = Row(cm + 0x30);
+        Lane(1, 0, 2), x[2] = Row(pm + 0x20), MulPs(x[2], x[1]);
+        Lane(1, 0, 1), x[3] = Row(pm + 0x10), MulPs(x[3], x[1]);
+        Lane(1, 0, 0), x[0] = Row(pm), MulPs(x[0], x[1]);
+        x[1] = Row(pm + 0x30);
+        AddPs(x[1], x[0]), AddPs(x[1], x[3]), AddPs(x[1], x[2]);
+        PutRow(cm + 0x30, x[1]);
+        CallRegs(0x002CEDE0, {{&X86Context::eax, cm + 0x30}, {&X86Context::ecx, cm}}, {});
+        Call(0x002D7310, {model, matrices, uint32_t(b)});
+    }
+    return parent;
+}
+
+// XModel_TraceParts (cdecl: model, trace, skeleton, start, end, contents): the segment start-end against the model's
+// collision parts (count +0x38, pointers from +0x3c; each: bounds +0/+0x10, planes count +0x20 and pointers +0x24,
+// bone +0x28, contents +0x2c, surface flags +0x30). A part whose contents match has the segment taken into its
+// bone's space (the matrix's transposed rotation, 0x40 bytes per bone, kept from the part before when the bone is
+// the same) and tested against its bounds (0x2c0f60, the trace's fraction +0x20 in xmm4); then each triangle
+// (normal +0, dist +0xc, edge rows +0x10 and +0x20 with offsets +0x1c and +0x2c): a crossing from the front pulled
+// back by 0x83ec68 and before the trace's fraction, within 0x83eef4 .. 0x83ef74 of the edges, becomes the hit
+// (fraction +0x20, normal +0x10, surface flags +0x24, contents +0x28, +0x3c and +0x3d cleared). Returns the hit's bone
+// with the normal rotated out of its space, or -1. Registers (xmm0-7) as the game leaves them. esp the function's
+// entry esp
+uint32_t XModel_TraceParts(uint32_t model, uint32_t trace, uint32_t skeleton, uint32_t start, uint32_t end,
+                           uint32_t contents, uint32_t esp) {
+    auto& x = t_ctx->xmm;
+    // the game's frame (16-aligned): its locals stay there, as the next part may use them
+    const uint32_t f = ((esp - 4) & ~0xFu) - 0xD0;
+    GameEsp ge(f);
+    auto L = [&](int r, uint32_t a) { SetScalar(r, at<float>(a, 0)); };
+    auto S = [&](uint32_t a, int r) { at<float>(a, 0) = x[r].f[0]; };
+    auto Sub = [&](int r, float v) { x[r].f[0] = x[r].f[0] - v; };
+    auto Mul = [&](int r, float v) { x[r].f[0] = x[r].f[0] * v; };
+    auto Add = [&](int r, float v) { x[r].f[0] = x[r].f[0] + v; };
+    auto F = [&](int r) { return x[r].f[0]; };
+    at<uint32_t>(f, 0x2C) = 0xFFFFFFFFu;  // the hit's bone
+    at<uint32_t>(f, 0x10) = 0xFFFFFFFFu;  // the bone of the segment kept in its space
+    for (uint32_t k = 0; k < at<uint32_t>(model, 0x38); k++) {
+        const uint32_t part = at<uint32_t>(at<uint32_t>(model, 0x3C), (k < at<uint32_t>(model, 0x38) ? k : 0) * 4);
+        if ((at<uint32_t>(part, 0x2C) & contents) == 0) continue;
+        const uint32_t bone = at<uint32_t>(part, 0x28);
+        if (at<uint32_t>(f, 0x10) != bone) {
+            at<uint32_t>(f, 0x10) = bone;
+            const uint32_t m = (bone << 6) + skeleton;
+            L(2, m), L(4, m + 8);
+            L(3, start), Sub(3, at<float>(m, 0x30));
+            L(1, start + 8), Sub(1, at<float>(m, 0x38));
+            L(0, start + 4), Sub(0, at<float>(m, 0x34));
+            L(5, m + 0x18);
+            L(6, end), Sub(6, at<float>(m, 0x30));
+            L(7, m + 8);
+            Mul(4, F(1)), Mul(2, F(3)), Add(2, F(4));
+            L(4, m + 4), Mul(4, F(0));
+            Mul(5, F(1)), Mul(1, at<float>(m, 0x28));
+            Add(2, F(4));
+            L(4, m + 0x10), Mul(4, F(3)), Add(4, F(5));
+            L(5, m + 0x14), Mul(5, F(0)), Mul(0, at<float>(m, 0x24));
+            Add(4, F(5));
+            L(5, m + 0x20), Mul(5, F(3));
+            L(3, m), Mul(3, F(6));
+            Add(5, F(1));
+            L(1, end + 8), Sub(1, at<float>(m, 0x38));
+            Add(5, F(0));
+            L(0, end + 4), Sub(0, at<float>(m, 0x34));
+            Mul(7, F(1)), Add(3, F(7));
+            L(7, m + 4), Mul(7, F(0));
+            S(f + 0x84, 6);
+            Add(3, F(7));
+            L(7, m + 0x10), Mul(7, F(6));
+            L(6, m + 0x18), Mul(6, F(1));
+            Mul(1, at<float>(m, 0x28));
+            Add(7, F(6));
+            L(6, m + 0x14), Mul(6, F(0));
+            Mul(0, at<float>(m, 0x24));
+            Add(7, F(6));
+            L(6, m + 0x20), Mul(6, at<float>(f, 0x84));
+            Add(6, F(1)), Add(6, F(0));
+            x[0] = x[3], Sub(0, F(2)), S(f + 0x34, 0);
+            x[0] = x[7], Sub(0, F(4)), S(f + 0x38, 0);
+            x[0] = x[6], Sub(0, F(5));
+            S(f + 0x20, 2), S(f + 0x24, 4), S(f + 0x28, 5);
+            S(f + 0x14, 3), S(f + 0x18, 7), S(f + 0x1C, 6);
+            S(f + 0x3C, 0);
+        } else {
+            L(6, f + 0x1C), L(3, f + 0x14), L(5, f + 0x28), L(4, f + 0x24), L(2, f + 0x20);
+        }
+        // the rows for the bounds test: maxs, mins, end and start, each {x, y, z, x}
+        L(1, part + 0x18), L(0, part + 0x10);
+        S(f + 0x4C, 0), S(f + 0x48, 1);
+        L(1, part + 0x14);
+        S(f + 0x40, 0), S(f + 0x44, 1);
+        for (uint32_t l = 0; l < 4; l++) x[0].u[l] = at<uint32_t>(f + 0x40, l * 4);
+        for (uint32_t l = 0; l < 4; l++) at<uint32_t>(f + 0x90, l * 4) = x[0].u[l];
+        L(1, part + 8), L(0, part);
+        S(f + 0x5C, 0), S(f + 0x58, 1);
+        L(1, part + 4);
+        S(f + 0x50, 0), S(f + 0x54, 1);
+        for (uint32_t l = 0; l < 4; l++) x[0].u[l] = at<uint32_t>(f + 0x50, l * 4);
+        for (uint32_t l = 0; l < 4; l++) at<uint32_t>(f + 0xA0, l * 4) = x[0].u[l];
+        L(0, f + 0x18);
+        S(f + 0x74, 0), S(f + 0x7C, 3), S(f + 0x78, 6), S(f + 0x70, 3);
+        for (uint32_t l = 0; l < 4; l++) x[0].u[l] = at<uint32_t>(f + 0x70, l * 4);
+        S(f + 0x64, 4);
+        L(4, trace + 0x20);
+        S(f + 0x6C, 2), S(f + 0x68, 5), S(f + 0x60, 2);
+        for (uint32_t l = 0; l < 4; l++) at<uint32_t>(f + 0xC0, l * 4) = x[0].u[l];
+        for (uint32_t l = 0; l < 4; l++) x[0].u[l] = at<uint32_t>(f + 0x60, l * 4);
+        for (uint32_t l = 0; l < 4; l++) at<uint32_t>(f + 0xB0, l * 4) = x[0].u[l];
+        const uint32_t missed = CallRegs(0x002C0F60,
+                                         {{&X86Context::eax, f + 0xA0}, {&X86Context::ecx, part},
+                                          {&X86Context::ebx, trace}, {&X86Context::esi, f + 0xC0},
+                                          {&X86Context::edi, f + 0x90}},
+                                         {f + 0xB0});
+        if (missed != 0) continue;
+        for (uint32_t j = 0; j < at<uint32_t>(part, 0x20); j++) {
+            const uint32_t p = at<uint32_t>(at<uint32_t>(part, 0x24), (j < at<uint32_t>(part, 0x20) ? j : 0) * 4);
+            L(1, p + 8), Mul(1, at<float>(f, 0x1C));
+            L(0, p + 4), Mul(0, at<float>(f, 0x18));
+            for (int l = 0; l < 4; l++) x[2].u[l] = 0;
+            Add(1, F(0));
+            L(0, p), Mul(0, at<float>(f, 0x14));
+            Add(1, F(0));
+            Sub(1, at<float>(p, 0x0C));
+            if (F(1) >= F(2)) continue;
+            L(0, p + 8), L(5, f + 0x28), L(3, p + 4), L(4, f + 0x24), L(6, p);
+            Mul(0, F(5)), Mul(3, F(4)), Add(0, F(3));
+            L(3, f + 0x20), Mul(6, F(3)), Add(0, F(6));
+            Sub(0, at<float>(p, 0x0C));
+            if (F(2) >= F(0)) continue;
+            x[2] = x[0], x[6] = x[0];
+            Sub(6, g(0x0083EC68));
+            Sub(2, F(1));
+            x[6].f[0] = x[6].f[0] / x[2].f[0];
+            if (F(6) >= at<float>(trace, 0x20)) continue;
+            x[0].f[0] = x[0].f[0] / x[2].f[0];
+            x[1] = x[0], Mul(1, at<float>(f, 0x34));
+            x[2] = x[0];
+            Mul(0, at<float>(f, 0x3C));
+            Mul(2, at<float>(f, 0x38));
+            Add(0, F(5));
+            L(5, 0x0083EEF4);
+            Add(1, F(3));
+            L(3, p + 0x14);
+            Add(2, F(4));
+            x[4] = x[0];
+            L(0, p + 0x18), Mul(0, F(4));
+            Mul(3, F(2)), Add(0, F(3));
+            L(3, p + 0x10), Mul(3, F(1)), Add(0, F(3));
+            Sub(0, at<float>(p, 0x1C));
+            if (F(5) > F(0)) continue;
+            L(7, 0x0083EF74);
+            if (F(0) > F(7)) continue;
+            L(3, p + 0x28), Mul(3, F(4));
+            L(4, p + 0x24), Mul(4, F(2));
+            L(2, p + 0x20);
+            Add(3, F(4));
+            Mul(2, F(1));
+            Add(3, F(2));
+            Sub(3, at<float>(p, 0x2C));
+            if (F(5) > F(3)) continue;
+            Add(3, F(0));
+            if (F(3) > F(7)) continue;
+            at<uint8_t>(trace, 0x3D) = 0;
+            at<uint8_t>(trace, 0x3C) = 0;
+            S(trace + 0x20, 6);
+            at<uint32_t>(f, 0x2C) = at<uint32_t>(f, 0x10);
+            at<uint32_t>(trace, 0x24) = at<uint32_t>(part, 0x30);
+            at<uint32_t>(trace, 0x28) = at<uint32_t>(part, 0x2C);
+            at<uint32_t>(trace, 0x10) = at<uint32_t>(p, 0);
+            at<uint32_t>(trace, 0x14) = at<uint32_t>(p, 4);
+            at<uint32_t>(trace, 0x18) = at<uint32_t>(p, 8);
+        }
+    }
+    const int32_t hit = at<int32_t>(f, 0x2C);
+    if (hit < 0) return 0xFFFFFFFFu;
+    // the normal out of the bone's space
+    const uint32_t m = (uint32_t(hit) << 6) + skeleton;
+    L(4, trace + 0x14), L(5, trace + 0x18), L(3, trace + 0x10);
+    L(0, m + 0x20), L(1, m + 0x10), L(2, m + 0x14);
+    Mul(1, F(4)), Mul(0, F(5)), Add(0, F(1));
+    L(1, m), Mul(2, F(4)), Mul(1, F(3)), Add(0, F(1));
+    L(1, m + 0x24), Mul(1, F(5)), Add(1, F(2));
+    L(2, m + 4), Mul(2, F(3)), Add(1, F(2));
+    L(2, m + 0x28), Mul(2, F(5));
+    L(5, m + 0x18), Mul(5, F(4));
+    L(4, m + 8);
+    S(trace + 0x10, 0);
+    Add(2, F(5)), Mul(4, F(3));
+    S(trace + 0x14, 1);
+    Add(2, F(4));
+    S(trace + 0x18, 2);
+    return uint32_t(hit);
+}
+
+// DObj_Create (first tree in eax, flags in cx, model infos in edx; cdecl: count (a word), object): the object filled
+// from up to `count` infos (0x10 bytes: model, the bone name it hangs from (a script string, text at +6), hidden,
+// tree), stopping at a null model: models +0x38, parent bone +0x58 (0xff, or the bone's index over all models in the
+// first earlier model that has it), first matrix +0x60 (the bones before it), hidden bits +0x30, trees +0 (when set),
+// flags +0x28; over 0x7f bones a Com_Error. Then the counts (+0x2e models, +0x2f bones), DObj_CreateSkeleton,
+// 0x2df880 and the level of detail (+0x90): 0 when the first model's level 0 exists or its parts' table (+0x38, type
+// 0x903fdc) has one level, else the first level it has from 1 (-1 for none). The object argument's slot ends as the
+// model count. eax as the game leaves it. esp the function's entry esp
+uint32_t DObj_Create(uint32_t tree0, uint32_t flags, uint32_t infos, uint32_t esp) {
+    const uint32_t obj = at<uint32_t>(esp, 8);
+    const uint32_t count = at<uint16_t>(esp, 4);
+    at<uint32_t>(obj, 0) = tree0;
+    at<uint32_t>(obj, 0x20) = 0;
+    at<uint32_t>(obj, 0x28) = flags & 0xFFFF;
+    at<uint16_t>(obj, 0x2C) = 0;
+    at<uint32_t>(obj, 0x30) = 0;
+    uint32_t& i = at<uint32_t>(esp, 8);  // the game counts the models in the object's argument slot
+    i = 0;
+    uint32_t total = 0;
+    for (; int32_t(i) < int32_t(count); i++) {
+        const uint32_t info = infos + i * 0x10;
+        const uint32_t model = at<uint32_t>(info, 0);
+        if (model == 0) break;
+        at<uint32_t>(obj + i * 4, 0x38) = model;
+        at<uint8_t>(obj + i, 0x58) = 0xFF;
+        at<uint8_t>(obj + i, 0x60) = uint8_t(total);
+        if (at<uint32_t>(info, 8) != 0) at<uint32_t>(obj, 0x30) |= 1u << (i & 31);
+        if (at<uint32_t>(info, 0x0C) != 0) at<uint32_t>(obj + i * 4, 0) = at<uint32_t>(info, 0x0C);
+        const uint32_t bone = at<uint32_t>(info, 4);
+        const uint32_t text = bone != 0 ? bone + 6 : 0;
+        if (i != 0 && text != 0 && at<uint8_t>(text, 0) != 0) {
+            uint32_t name;
+            {
+                GameEsp ge(esp - 0x20);
+                name = CallRegs(0x00292FE0, {{&X86Context::edx, text}}, {});
+            }
+            if (name != 0) {
+                for (uint32_t j = 0; j < i; j++) {
+                    const uint32_t m = at<uint32_t>(obj + j * 4, 0x38);
+                    const uint32_t parts = at<uint32_t>(at<uint32_t>(m + XModel_FirstLod(m) * 4, 0x24), 8);
+                    if (parts == 0) break;
+                    const uint32_t b = XModelParts_FindBoneByName(parts, name);
+                    if (int32_t(b) >= 0) {
+                        at<uint8_t>(obj + i, 0x58) = uint8_t(at<uint8_t>(obj + j, 0x60) + uint8_t(b));
+                        break;
+                    }
+                }
+            }
+        }
+        const uint32_t parts = at<uint32_t>(at<uint32_t>(model + XModel_FirstLod(model) * 4, 0x24), 8);
+        const uint32_t sum = (parts != 0 ? at<uint32_t>(parts, 0x10) : 0) + total;
+        if (int32_t(sum) >= 0x80) {
+            GameEsp ge(esp - 0x20);
+            Call(0x002938F0, {1, 0x0083C580, at<uint32_t>(at<uint32_t>(obj, 0x38), 0x48), 0x7F});
+            break;
+        }
+        total = sum;
+    }
+    at<uint8_t>(obj, 0x2E) = uint8_t(i);
+    at<uint8_t>(obj, 0x2F) = uint8_t(total);
+    uint32_t eax;
+    {
+        GameEsp ge(esp - 0x1C);
+        Call(0x00240C00, {obj, 0});
+    }
+    {
+        GameEsp ge(esp - 0x24);
+        eax = Call(0x002DF880, {obj});
+    }
+    const uint32_t model = at<uint32_t>(obj, 0x38);
+    if (model == 0) return eax;
+    const uint32_t lods = model + 0x24;
+    const uint32_t table = at<uint32_t>(at<uint32_t>(lods, XModel_FirstLod(model) * 4), 8);
+    eax = at<uint32_t>(table, 0x38);
+    if (eax != 0 && at<uint32_t>(eax, 0) == title_global<uint32_t>(0x00903FDC)) {
+        eax = at<uint32_t>(eax, 0x60) - 1;
+        if (eax == 0) {
+            at<uint32_t>(obj, 0x90) = 0;
+            return eax;
+        }
+    }
+    at<uint32_t>(obj, 0x90) = 0xFFFFFFFFu;
+    if (at<uint32_t>(lods, 0) != 0) {
+        at<uint32_t>(obj, 0x90) = 0;
+        return eax;
+    }
+    for (eax = 1; eax < 5; eax++) {
+        if (at<uint32_t>(lods, eax * 4) != 0) {
+            at<uint32_t>(obj, 0x90) = eax;
+            return eax;
+        }
+    }
+    return eax;
+}
+
 }  // namespace decomp
 
 // the object in edi, the level in esi
@@ -746,5 +1209,35 @@ DECOMP_FUNC(00240D70) {
 
 DECOMP_FUNC(00242540) {
     decomp::XModel_TransformBones(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0023DB60) {
+    using decomp::Arg;
+    ctx.eax = decomp::XModel_CalcBoneChildren(Arg(ctx, 0), Arg(ctx, 1), int32_t(Arg(ctx, 2)), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0023DF00) {
+    using decomp::Arg;
+    ctx.eax = decomp::XModel_CalcSkeleton(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0023D070) {
+    using decomp::Arg;
+    ctx.eax = decomp::XModel_TraceParts(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), Arg(ctx, 5), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the first tree in eax, the flags in cx, the model infos in edx
+DECOMP_FUNC(00245FF0) {
+    ctx.eax = decomp::DObj_Create(ctx.eax, ctx.ecx, ctx.edx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002D7310) {
+    using decomp::Arg;
+    ctx.eax = decomp::XModel_CalcBoneChildrenOrtho(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
