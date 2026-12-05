@@ -870,6 +870,17 @@ uint32_t CallRegsFrom(uint32_t ret, uint32_t fn, std::initializer_list<RegArg> r
     return result;
 }
 
+// a square root through the game's C library (__CIsqrt, 0x33acf4: its argument and result on the x87 stack), stored as
+// a float as the game's code does
+float CrtSqrt(double x) {
+    X86Context& ctx = *t_ctx;
+    x87_push(ctx, x);
+    Call(0x0033ACF4, {});
+    const float result = float(X87_ST(0));
+    x87_pop(ctx);
+    return result;
+}
+
 // a solid entity's cent from its handle in cg_solidEntities, 0 when the handle is stale or out of range
 uint32_t SolidEntityCent(uint32_t i) {
     const uint32_t handle = title_global<uint32_t>(0x00974810 + i * 4);
@@ -1264,6 +1275,130 @@ uint32_t CG_GetEntityEyePosition(uint32_t out, uint32_t handle, uint32_t tag_nam
     return 1;
 }
 
+// the whiz of a bullet passing the view: the view's nearest point on the line from start to end (at least 64 along it
+// and no more than 64 past its end), within 140 of the view, plays "WhizBySound" at the shooter (its handle the
+// argument)
+void CG_BulletWhizBy(uint32_t end, uint32_t start) {
+    const uint32_t entry = t_ctx->esp;
+    StackDepth frame_depth(0x10);
+    const float dz = at<float>(end, 8) - at<float>(start, 8);
+    const float dy = at<float>(end, 4) - at<float>(start, 4);
+    const float dx = at<float>(end, 0) - at<float>(start, 0);
+    float sq = dz * dz;
+    const float yy = dy * dy;
+    sq = sq + yy;
+    const float xx = dx * dx;
+    sq = sq + xx;
+    const float length = CrtSqrt(double(sq));
+    float nx = 0.0f, ny = 0.0f, nz = 0.0f;
+    if (!(double(length) == double(g(0x0083EAFC)))) {  // 0; a NaN length divides too
+        const float inv = g(0x0083EB20) / length;
+        nx = inv * dx;
+        ny = inv * dy;
+        nz = inv * dz;
+    }
+    const float view_x = g(0x00972BB0);
+    float vy = g(0x00972BB4) - at<float>(start, 4);
+    float along = nz * dz;
+    const float along_y = ny * dy;
+    along = along + along_y;
+    const float along_x = nx * dx;
+    along = along + along_x;
+    float t = g(0x00972BB8) - at<float>(start, 8);
+    float vx = view_x - at<float>(start, 0);
+    t = t * nz;
+    vy = vy * ny;
+    vx = vx * nx;
+    t = t + vy;
+    t = t + vx;
+    if (g(0x00830C1C) > t) return;  // 64
+    const float past = t - g(0x0083F1F4);  // -64
+    if (past > along) return;
+    float ez = t * nz;
+    ez = ez + at<float>(start, 8);
+    ez = ez - g(0x00972BB8);
+    float dist = ez * ez;
+    float ey = t * ny;
+    ey = ey + at<float>(start, 4);
+    ey = ey - g(0x00972BB4);
+    float ex = t * nx;
+    ex = ex + at<float>(start, 0);
+    const float eyy = ey * ey;
+    dist = dist + eyy;
+    ex = ex - view_x;
+    const float exx = ex * ex;
+    dist = dist + exx;
+    if (double(CrtSqrt(double(dist))) > double(g(0x0083EDCC))) return;  // 140
+    uint32_t shooter;
+    {
+        StackDepth args(0x10);  // the sound's arguments are pushed first
+        shooter = CallEax(0x00013860, entry + 4, {});  // the cent of the handle in the argument
+    }
+    CallReg(&X86Context::ecx, shooter, 0x002A6990, {0x00838720, 0, 0xFFFFFFFF, 0});  // CG_PlaySoundAlias
+}
+
+// a tracer local entity (type 2) for a shot from start (ecx) to end (eax): it starts a random 0..32 ms from now at
+// start, minus the time it takes to cover the distance from the end pulled back by cg_tracerLength (0x94ca78) at
+// cg_tracerSpeed (0x94a330) units a second, and moves along the shot at that speed; weapons of kind 3 or 4 (def
+// +0xa8) get flag 0x20. The argument slot keeps the last distance, as the game leaves it.
+void CG_SpawnTracer(uint32_t end, uint32_t start, uint32_t weapon) {
+    const uint32_t entry = t_ctx->esp;
+    StackDepth frame_depth(0x30);  // locals, ebx, esi, edi
+    const float sx = at<float>(start, 0), sy = at<float>(start, 4), sz = at<float>(start, 8);
+    const float ex = at<float>(end, 0), ey = at<float>(end, 4), ez = at<float>(end, 8);
+    float dz = ez - sz;
+    float dx = ex - sx;
+    float dy = ey - sy;
+    const uint32_t def = title_global<uint32_t>(title_global<uint32_t>(0x0095F4D8) + weapon * 4);
+    float sq = dz * dz;
+    const float yy = dy * dy;
+    sq = sq + yy;
+    const float xx = dx * dx;
+    sq = sq + xx;
+    at<float>(entry, 4) = sq;
+    const float length = CrtSqrt(double(sq));
+    at<float>(entry, 4) = length;
+    if (!(double(length) == double(g(0x0083EAFC)))) {  // 0
+        const float inv = g(0x0083EB20) / length;
+        dx = inv * dx;
+        dy = inv * dy;
+        dz = inv * dz;
+    }
+    const float back = 0.0f - g(0x0094CA78);
+    float px = back * dx;
+    px = px + ex;
+    px = px - sx;
+    float pz = back * dz;
+    pz = pz + ez;
+    float py = back * dy;
+    pz = pz - sz;
+    py = py + ey;
+    py = py - sy;
+    double d = X87(double(pz) * double(pz));
+    d = X87(d + X87(double(py) * double(py)));
+    d = X87(d + X87(double(px) * double(px)));
+    const float dist = CrtSqrt(d);
+    at<float>(entry, 4) = dist;
+    const uint32_t le = Call(0x002795D0, {});  // CG_AllocLocalEntity
+    at<int16_t>(le, 8) = 2;
+    const int32_t r = int32_t(Call(0x001EFCC0, {}));  // rand
+    double travel = X87(double(dist) * double(g(0x0083EC74)));  // -1000
+    const int32_t start_time = Wrap(uint32_t(r % 0x21) + title_global<uint32_t>(kTime));
+    travel = X87(travel / double(g(0x0094A330)));
+    x87_push(*t_ctx, travel);
+    const uint32_t ms = Call(0x001F0BF4, {});  // _ftol
+    at<uint32_t>(le, 0x0C) = uint32_t(start_time) - ms;
+    if (def != 0 && (at<uint32_t>(def, 0xA8) == 3 || at<uint32_t>(def, 0xA8) == 4)) at<int16_t>(le, 0x0A) = 0x20;
+    at<float>(le, 0x1C) = sx;
+    at<float>(le, 0x20) = sy;
+    at<float>(le, 0x24) = sz;
+    at<int32_t>(le, 0x14) = start_time;
+    at<uint32_t>(le, 0x10) = 2;
+    at<float>(le, 0x28) = g(0x0094A330) * dx;
+    at<float>(le, 0x2C) = g(0x0094A330) * dy;
+    at<float>(le, 0x30) = g(0x0094A330) * dz;
+}
+
 }  // namespace decomp
 
 // the record in edx; the answer in eax
@@ -1501,5 +1636,17 @@ DECOMP_FUNC(0027CD20) {
 // out in edi; the entity's handle and the tag's name on the stack; 1 in eax
 DECOMP_FUNC(002860F0) {
     ctx.eax = decomp::CG_GetEntityEyePosition(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the end in eax, the start in esi; the shooter's handle on the stack
+DECOMP_FUNC(00288620) {
+    decomp::CG_BulletWhizBy(ctx.eax, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the end in eax, the start in ecx; the weapon on the stack
+DECOMP_FUNC(0027A000) {
+    decomp::CG_SpawnTracer(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
