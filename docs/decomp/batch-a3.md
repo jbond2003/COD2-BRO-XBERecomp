@@ -29,3 +29,12 @@
 | Actor_AnimScripted_Start (state Start: path cleared) | 0x2019D0 | actor.cpp | play, bad 0 (1 call) |
 | Actor_ForgetGrenade (every actor forgets a grenade) | 0x1FD260 | actor.cpp | fork test on real actors/sentients, all memory compared (40 cases) |
 | Actor_GetAnimTree (the entity's anim tree, made on first use) | 0x204060 | actor.cpp | fork test on real actors/sentients, all memory compared (30 cases) |
+| Actor_AnimRun (the run anim script) | 0x1FB640 | actor.cpp | fork test on real actors/sentients, all memory compared (80 cases) |
+| Actor_AnimMoveRun (walk or run script by speed) | 0x201A10 | actor.cpp | play, bad 0 |
+| Actor_ClearLookAt (no look-at target) | 0x1FB1F0 | actor.cpp | play, bad 0 |
+| Actor_GetSquadSlot (the actor's squad slot) | 0x1FB860 | actor.cpp | fork test on real actors/sentients, all memory compared (80 cases) |
+| Sentient_HasGoalYaw (a goal yaw is set) | 0x1FA5B0 | actor.cpp | play, bad 0 (300 calls) |
+| Sentient_SetGoalYaw (yaw wrapped into [0, 360)) | 0x1FC2B0 | actor.cpp | play, bad 0 (1 call); made-up yaws in a fork, xmm0-4 (100 cases) |
+| Actor_HasPendingSentientSlot (a suppression slot is pending) | 0x1FA7C0 | actor.cpp | fork test on real actors/sentients, all memory compared (80 cases) |
+| Actor_FirstOfTeams (first actor of the teams) | 0x1FC0C0 | actor.cpp | play, bad 0 (300 calls) |
+| Actor_NextOfTeams (next actor of the teams) | 0x1FC060 | actor.cpp | play, bad 0 (300 calls) |

@@ -521,6 +521,12 @@ DECOMP_FUNC(00202A50) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the sentient in eax
+DECOMP_FUNC(001FA5B0) {
+    ctx.eax = decomp::Sentient_HasGoalYaw(ctx.eax) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
 // the record in eax, visible in ecx (its low byte stored), the value in xmm0
 DECOMP_FUNC(001FC210) {
     decomp::Actor_SetSentientVisibility(ctx.eax, ctx.ecx, ctx.xmm[0].u[0]);
@@ -581,9 +587,32 @@ DECOMP_FUNC(00202BA0) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the actor in eax
+DECOMP_FUNC(001FA7C0) {
+    ctx.eax = decomp::Actor_HasPendingSentientSlot(ctx.eax) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(001FB1F0) {
+    decomp::Actor_ClearLookAt(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
 // the actor in edx, the state in esi
 DECOMP_FUNC(001FBFB0) {
     ctx.eax = decomp::Actor_IsInState(ctx.edx, ctx.esi) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in eax, the script on the stack (the function pops it)
+DECOMP_FUNC(001FB640) {
+    decomp::Actor_AnimRun(ctx.eax, Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the entity in ecx; the slot in eax
+DECOMP_FUNC(001FB860) {
+    ctx.eax = decomp::Actor_GetSquadSlot(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -610,6 +639,12 @@ DECOMP_FUNC(00204060) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the sentient in eax, the yaw in xmm0
+DECOMP_FUNC(001FC2B0) {
+    decomp::Sentient_SetGoalYaw(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
 // the grenade entity in edi
 DECOMP_FUNC(001FD260) {
     decomp::Actor_ForgetGrenade(ctx.edi);
@@ -628,6 +663,24 @@ DECOMP_FUNC(001FA480) {
     ctx.eax = 0xC60;
     ctx.ecx = 0xFFFFFFFFu;
     decomp::ReturnCdecl(ctx);
+}
+
+// the team mask in esi; the actor in eax
+DECOMP_FUNC(001FC0C0) {
+    ctx.eax = decomp::Actor_FirstOfTeams(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the previous actor in eax, the team mask in esi; the actor in eax
+DECOMP_FUNC(001FC060) {
+    ctx.eax = decomp::Actor_NextOfTeams(ctx.eax, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in eax, the script on the stack (the function pops it)
+DECOMP_FUNC(00201A10) {
+    decomp::Actor_AnimMoveRun(ctx.eax, Arg(ctx, 0));
+    ctx.esp += 8;
 }
 
 // the actor in esi, the state on the stack (the function pops it); the last Start's answer in eax
