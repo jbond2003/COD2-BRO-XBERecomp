@@ -2925,6 +2925,112 @@ uint32_t FxSystemList_Update(uint32_t list, uint32_t time) {
     return count;
 }
 
+// lahf after ucomiss a, b: SF 0, ZF, AF 0, PF, bit 1, CF
+uint32_t LahfCompare(uint32_t eax, float a, float b) {
+    const bool unordered = a != a || b != b;
+    const uint32_t zf = unordered || a == b, pf = unordered, cf = unordered || a < b;
+    return (eax & 0xFFFF00FFu) | ((zf << 6 | pf << 2 | 2u | cf) << 8);
+}
+
+// a slot from a memory pool (ecx): the head of its free list (+0x20; a log line through 0x9d000 and 0 when there
+// is none) taken, marked in use with the owner's low 24 bits, the use counts (+4, peak +8) and the owner range
+// (+0xc, +0x10) updated; eax its address (base +0x18 plus index times the size +0x14)
+uint32_t apsMemoryPool_Alloc(uint32_t pool, uint32_t owner) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_esi(4);
+    const int32_t index = at<int16_t>(pool, 0x20);
+    if (index == -1) {
+        CallRegs(0x0009D000, {{&X86Context::eax, at<uint32_t>(pool, 0)}, {&X86Context::ecx, at<uint32_t>(pool, 0x14)},
+                              {&X86Context::edx, title_global<uint32_t>(0x00909908)}, {&X86Context::esi, 0xFFFFFFFF}},
+                 {title_global<uint32_t>(0x00909908), 1, 0x007C5F90, at<uint32_t>(pool, 0x14), at<uint32_t>(pool, 0)});
+        return 0;
+    }
+    const uint32_t slot = at<uint32_t>(pool, 0x1C) + uint32_t(index) * 8;
+    at<uint16_t>(pool, 0x20) = at<uint16_t>(slot, 2);
+    const uint32_t old = at<uint32_t>(slot, 4);
+    at<uint32_t>(slot, 4) = old ^ ((old ^ owner) & 0xFFFFFF);
+    at<uint16_t>(slot, 2) = 0xFFFF;
+    at<uint8_t>(slot, 7) = 1;
+    const uint32_t used = at<uint32_t>(pool, 4) + 1;
+    at<uint32_t>(pool, 4) = used;
+    if (int32_t(used) > int32_t(at<uint32_t>(pool, 8))) at<uint32_t>(pool, 8) = used;
+    if (int32_t(owner) < int32_t(at<uint32_t>(pool, 0xC))) at<uint32_t>(pool, 0xC) = owner;
+    if (int32_t(at<uint32_t>(pool, 0x10)) < int32_t(owner)) at<uint32_t>(pool, 0x10) = owner;
+    ctx.edx = at<uint32_t>(pool, 0x18);
+    return Wrap(at<uint32_t>(pool, 0x14) * uint32_t(index) + at<uint32_t>(pool, 0x18));
+}
+
+// a pointer array (ecx: data +0, capacity word +4, count word +6) made to hold `capacity`: resized in place
+// (0x95880), else a new block (0x95830) with the pointers copied and the old one freed (0x957d0); 0 when out of
+// memory, else 1
+uint32_t apsPtrArray_Reserve(uint32_t array, uint32_t capacity) {
+    StackDepth pushes(8);  // ebp, esi
+    if (int32_t(capacity) <= int32_t(at<int16_t>(array, 4))) return 1;
+    StackDepth push_edi(4);
+    const uint32_t count = uint32_t(int32_t(at<int16_t>(array, 6)));
+    if (CallRegs(0x00095880, {{&X86Context::ecx, array}, {&X86Context::ebp, capacity}, {&X86Context::esi, array},
+                              {&X86Context::edi, count}},
+                 {capacity, count}) != 0) {
+        at<uint16_t>(array, 4) = uint16_t(capacity);
+        return 1;
+    }
+    StackDepth push_ebx(4);
+    const uint32_t block = CallRegs(0x00095830, {{&X86Context::ecx, array}, {&X86Context::ebp, capacity},
+                                                 {&X86Context::esi, array}, {&X86Context::edi, count}},
+                                    {capacity, count});
+    if (block == 0) return 0;
+    for (int32_t i = 0; i < int32_t(count); i++) at<uint32_t>(block, uint32_t(i) * 4) = at<uint32_t>(at<uint32_t>(array, 0), uint32_t(i) * 4);
+    CallRegs(0x000957D0, {{&X86Context::ecx, array}, {&X86Context::ebx, block}, {&X86Context::ebp, capacity},
+                          {&X86Context::esi, array}, {&X86Context::edi, count}},
+             {});
+    at<uint32_t>(array, 0) = block;
+    at<uint16_t>(array, 4) = uint16_t(capacity);
+    at<uint16_t>(array, 6) = uint16_t(count);
+    return 1;
+}
+
+// a random number (0x1efcc0) reduced, keeping its sign, modulo 0x4000
+int32_t RandMod4000(uint32_t edi, uint32_t esi) {
+    uint32_t v = CallRegs(0x001EFCC0, {{&X86Context::edi, edi}, {&X86Context::esi, esi}}, {}) & 0x80003FFFu;
+    if (int32_t(v) < 0) v = ((v - 1) | 0xFFFFC000u) + 1;
+    return int32_t(v);
+}
+
+// a camera shake slot (esi) set up for a shake type (eax, looked up in 0x8d5138, 0x20 bytes each): two random
+// phases (+0xc, +0x1c), both axes' kind 2, amplitude (+8 of the type) and frequency (+0xc), and its duration (+0x30)
+// the argument, or the type's (+4) when that is 0x83eafc
+uint32_t CameraShake_InitSlot(uint32_t slot, uint32_t type, float duration) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_edi(4);
+    uint32_t entry = 0x008D5138;
+    while (uint32_t(int32_t(at<int16_t>(entry, 0))) != type) entry += 0x20;
+    at<float>(slot, 0xC) = float(RandMod4000(entry, slot));
+    const float one = g(0x0083EB20);
+    at<uint32_t>(slot, 0x10) = 2;
+    at<float>(slot, 0x14) = one;
+    at<float>(slot, 0x18) = one;
+    at<uint32_t>(slot, 0x18) = at<uint32_t>(entry, 0xC);
+    at<uint32_t>(slot, 0x14) = at<uint32_t>(entry, 8);
+    const int32_t phase = RandMod4000(entry, slot);
+    at<float>(slot, 0x1C) = float(phase);
+    at<float>(slot, 0x24) = one;
+    at<float>(slot, 0x28) = one;
+    at<uint32_t>(slot, 0x20) = 2;
+    ctx.ecx = at<uint32_t>(entry, 8);
+    at<uint32_t>(slot, 0x24) = ctx.ecx;
+    ctx.edx = at<uint32_t>(entry, 0xC);
+    at<uint32_t>(slot, 0x28) = ctx.edx;
+    ctx.xmm[0].f[0] = duration;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    const float unset = g(0x0083EAFC);
+    if (duration == unset) {
+        at<uint32_t>(slot, 0x30) = at<uint32_t>(entry, 4);
+        return at<uint32_t>(entry, 4);
+    }
+    at<float>(slot, 0x30) = duration;
+    return LahfCompare(uint32_t(phase), duration, unset);
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -3730,5 +3836,23 @@ DECOMP_FUNC(00094FC0) {
 // the list in ecx, the time on the stack (ret 4)
 DECOMP_FUNC(00095250) {
     ctx.eax = decomp::FxSystemList_Update(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the pool in ecx, the owner on the stack (ret 4); the slot in eax
+DECOMP_FUNC(0009BA90) {
+    ctx.eax = decomp::apsMemoryPool_Alloc(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the array in ecx, the capacity on the stack (ret 4); 1 or 0 in eax
+DECOMP_FUNC(00095A90) {
+    ctx.eax = decomp::apsPtrArray_Reserve(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the slot in esi, the type in eax, the duration on the stack (ret 4)
+DECOMP_FUNC(002AE780) {
+    ctx.eax = decomp::CameraShake_InitSlot(ctx.esi, ctx.eax, decomp::ArgF(ctx, 0));
     ctx.esp += 4 + 4;
 }
