@@ -32,3 +32,7 @@
 | NAL_EntropyFloat3_DecodeFrames | 0x7DC40 | nal_codec.cpp | fork test (150) |
 | NAL_EntropyFloat4_DecodeFrames | 0x7FA70 | nal_codec.cpp | fork test (150) |
 | NAL_EntropyPosOri_DecodeFrames | 0x85240 | nal_codec.cpp | fork test (150, real decoders) |
+| NAL_Packed8EntropyFloat3_Evaluate | 0x7E8A0 | nal_codec.cpp | fork test (200, real decoder; planted mutation caught) |
+| NAL_Packed16EntropyFloat3_Evaluate | 0x7F310 | nal_codec.cpp | fork test (200, real decoder) |
+| NAL_Packed8EntropyFloat4_Evaluate | 0x80A00 | nal_codec.cpp | fork test (200, real decoder) |
+| NAL_Packed16EntropyFloat4_Evaluate | 0x81700 | nal_codec.cpp | fork test (200, real decoder) |
