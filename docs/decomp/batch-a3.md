@@ -28,3 +28,10 @@
 | NAL_Packed16Quat_DecodeFrames | 0x861B0 | nal_codec.cpp | fork test (100, real decoder) |
 | NAL_EntropyTrajPosOri_ApplyStatic | 0x83200 | nal_codec.cpp | play check (10), fork test (200) |
 | NAL_EntropyFloat1_Evaluate | 0x7D0B0 | nal_codec.cpp | fork test (200) |
+| NAL_EntropyFloat3_BeginBlock | 0x7DB70 | nal_codec.cpp | fork test (100) |
+| NAL_Packed8EntropyFloat3_BeginBlock | 0x7EA70 | nal_codec.cpp | fork test (100) |
+| NAL_EntropyFloat4_BeginBlock | 0x7F9A0 | nal_codec.cpp | fork test (100) |
+| NAL_EntropyPosOri_BeginBlock | 0x85170 | nal_codec.cpp | fork test (100, real BeginChannel) |
+| NAL_EntropyTrajPosOri_BeginBlock | 0x85600 | nal_codec.cpp | fork test (100, real BeginChannel) |
+| NAL_Packed16EntropyIKSpin_BeginBlock | 0x86850 | nal_codec.cpp | fork test (100, real BeginChannel) |
+| NAL_EntropyQuat_BeginBlock | 0x842E0 | nal_codec.cpp | fork test (100, real QuatReader_Init) |
