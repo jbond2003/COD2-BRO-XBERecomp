@@ -550,6 +550,46 @@ DECOMP_FUNC(00083B90) {
     ctx.esp += 4 + 0x0C;
 }
 
+namespace decomp {
+
+namespace {
+
+uint32_t Align(uint32_t v, uint32_t a) { return (v + a - 1) & ~(a - 1); }
+void AlignSlot(uint32_t slot, uint32_t a) { at<uint32_t>(slot, 0) = Align(at<uint32_t>(slot, 0), a); }
+
+// the channels of the context's group ({clip, group, &stream A, &stream B}; the group's +0x28 count, read again
+// after each channel): active() for each one whose bit (the group's +0x24 plus the index) is set in the clip's
+// +0x54 bit table, then always(). The group
+template <class A, class B>
+uint32_t ForActiveChannels(uint32_t context, A&& active, B&& always) {
+    uint32_t group = at<uint32_t>(context, 0x04);
+    for (int32_t i = 0; i < int32_t(at<uint32_t>(group, 0x28)); i++) {
+        const int32_t bit = int32_t(at<uint32_t>(group, 0x24) + uint32_t(i));
+        const int32_t word = (bit + ((bit >> 31) & 0x1F)) >> 5;
+        const uint32_t table = at<uint32_t>(at<uint32_t>(context, 0), 0x54);
+        if (at<uint32_t>(table, uint32_t(word) * 4) & (1u << (uint32_t(bit) & 0x1F))) active();
+        always();
+        group = at<uint32_t>(context, 0x04);
+    }
+    return group;
+}
+
+template <class A>
+uint32_t ForActiveChannels(uint32_t context, A&& active) {
+    return ForActiveChannels(context, active, [] {});
+}
+
+}  // namespace
+
+// the SkipCachedFrame slots: the cursor aligned (align 1: not at all), then moved by `step` per active channel.
+// The group
+uint32_t NAL_SkipCachedFrame(uint32_t context, uint32_t cursor, uint32_t align, uint32_t step) {
+    if (align > 1) AlignSlot(cursor, align);
+    return ForActiveChannels(context, [&] { at<uint32_t>(cursor, 0) += step; });
+}
+
+}  // namespace decomp
+
 // the stdcall slot wrappers (six arguments) around the cdecl bodies 0x83380 (NAL_EntropyTrajPosOri_ApplyWraps) and
 // 0x83ae0 (NAL_Packed16EntropyIKSpin_ApplyWraps)
 DECOMP_FUNC(00083350) {
@@ -602,3 +642,20 @@ DECOMP_FUNC(00081F30) {
     ctx.eax = decomp::Call(0x00082030, {decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2)});
     ctx.esp += 4 + 0x0C;
 }
+
+// the SkipCachedFrame slots (stdcall: context, &cursor): cursor alignment and bytes per active channel
+#define NAL_SKIP_CACHED(addr, align, step)                                                         \
+    DECOMP_FUNC(addr) {                                                                            \
+        ctx.eax = decomp::NAL_SkipCachedFrame(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), align, step); \
+        ctx.esp += 4 + 8;                                                                          \
+    }
+NAL_SKIP_CACHED(00082080, 1, 3)        // NAL_Packed8Quat_SkipCachedFrame
+NAL_SKIP_CACHED(0007F4C0, 2, 6)        // NAL_Packed16 Float3 SkipCachedFrame
+NAL_SKIP_CACHED(00081930, 2, 8)        // NAL_Packed16Quat_SkipCachedFrame
+NAL_SKIP_CACHED(00083C00, 2, 0x1A)     // NAL_Packed16EntropyIKSpin_SkipCachedFrame
+NAL_SKIP_CACHED(0007D1F0, 4, 4)        // NAL_EntropyFloat1_SkipCachedFrame
+NAL_SKIP_CACHED(0007DB00, 4, 0x0C)     // NAL_Float3_SkipCachedFrame
+NAL_SKIP_CACHED(0007F940, 4, 0x10)     // NAL_Float4_SkipCachedFrame
+NAL_SKIP_CACHED(00081F50, 0x10, 0x10)  // NAL_Packed16_SkipCachedFrame
+NAL_SKIP_CACHED(000832F0, 0x10, 0x20)  // NAL_PosOri_SkipCachedFrame
+#undef NAL_SKIP_CACHED

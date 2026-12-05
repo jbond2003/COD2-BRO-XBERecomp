@@ -11,3 +11,12 @@
 | NAL_Float3_CopyState | 0x7E140 | nal_codec.cpp | play check (200) |
 | NAL_Quat_CopyState (16-byte) | 0x82030 | nal_codec.cpp | play check (300) |
 | Quat CopyState slot wrapper | 0x81F30 | nal_codec.cpp | play check (300) |
+| NAL_Packed8Quat_SkipCachedFrame | 0x82080 | nal_codec.cpp | fork test (100) |
+| Packed16 Float3 SkipCachedFrame | 0x7F4C0 | nal_codec.cpp | fork test (100) |
+| NAL_Packed16Quat_SkipCachedFrame | 0x81930 | nal_codec.cpp | play check (50) |
+| NAL_Packed16EntropyIKSpin_SkipCachedFrame | 0x83C00 | nal_codec.cpp | fork test (100) |
+| NAL_EntropyFloat1_SkipCachedFrame | 0x7D1F0 | nal_codec.cpp | fork test (100) |
+| NAL_Float3_SkipCachedFrame | 0x7DB00 | nal_codec.cpp | play check (50) |
+| NAL_Float4_SkipCachedFrame | 0x7F940 | nal_codec.cpp | fork test (100) |
+| NAL_Packed16_SkipCachedFrame | 0x81F50 | nal_codec.cpp | fork test (100) |
+| NAL_PosOri_SkipCachedFrame | 0x832F0 | nal_codec.cpp | play check (10) |
