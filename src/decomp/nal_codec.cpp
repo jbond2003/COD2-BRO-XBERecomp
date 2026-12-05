@@ -1289,6 +1289,29 @@ uint32_t NAL_Raw_Evaluate(uint32_t context, uint32_t context_slot, uint32_t pose
     return group;
 }
 
+// the entropy DecodeBlock slots: the data cursor aligned to `align` (1: not at all), the static streams aligned (B
+// + 4; stream A's old cursor kept); per active channel the class's DecodeChannelBlock (data cursor, stream, frames,
+// stride, A's old cursor, B's aligned start, A, B) and the data cursor on by `data_step`; stream A `a_step` per
+// channel. The channel index at `counter`. The group
+uint32_t NAL_Entropy_DecodeBlock(uint32_t context, uint32_t data, uint32_t stream, uint32_t frames, uint32_t stride,
+                                 uint32_t align, uint32_t decoder, uint32_t data_step, uint32_t a_step, uint32_t counter) {
+    if (align > 1) AlignSlot(data, align);
+    const uint32_t b = at<uint32_t>(context, 0x0C), a = at<uint32_t>(context, 0x08);
+    const uint32_t start = Align(at<uint32_t>(b, 0), 4);
+    at<uint32_t>(b, 0) = start;
+    const uint32_t old_a = at<uint32_t>(a, 0);
+    at<uint32_t>(b, 0) = start + 4;
+    AlignSlot(a, 4);
+    at<uint32_t>(counter, 0) = 0;
+    return ForActiveChannels(context, [&] {
+        Call(decoder, {at<uint32_t>(data, 0), stream, frames, stride, old_a, start, at<uint32_t>(a, 0), at<uint32_t>(b, 0)});
+        at<uint32_t>(data, 0) += data_step;
+    }, [&] {
+        at<uint32_t>(a, 0) += a_step;
+        at<uint32_t>(counter, 0) += 1;
+    });
+}
+
 // NAL_EntropyPosOri_BeginBlock / NAL_EntropyTrajPosOri_BeginBlock / NAL_Packed16EntropyIKSpin_BeginBlock: the
 // readers' cursor aligned to 16, the static streams aligned (B + 4, stream A's old cursor kept, then B aligned to
 // `b_align`); per active channel the class's BeginChannel (the readers at the cursor, stream, frames, A's old cursor,
@@ -1560,6 +1583,23 @@ DECOMP_FUNC(000848A0) {
                                                      0x00084970, 0x40, 0x10);
     ctx.esp += 4 + 0x1C;
 }
+
+// the entropy DecodeBlock slots (stdcall: context, &data, stream, frames, stride); the channel index in &data's slot
+// (Packed8EntropyFloat3: a local, 8 below the return address)
+#define NAL_ENTROPY_DECODE_BLOCK(addr, align, decoder, data_step, a_step, counter)                                \
+    DECOMP_FUNC(addr) {                                                                                           \
+        ctx.eax = decomp::NAL_Entropy_DecodeBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),    \
+                                                  decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), align, decoder, data_step, \
+                                                  a_step, counter);                                               \
+        ctx.esp += 4 + 0x14;                                                                                      \
+    }
+NAL_ENTROPY_DECODE_BLOCK(0007E480, 1, 0x0007E550, 3, 0x0C, ctx.esp - 8)        // NAL_Packed8EntropyFloat3_DecodeBlock
+NAL_ENTROPY_DECODE_BLOCK(0007DD80, 4, 0x0007DE50, 0x0C, 4, ctx.esp + 8)        // NAL_EntropyFloat3_DecodeBlock
+NAL_ENTROPY_DECODE_BLOCK(0007EED0, 2, 0x0007EFA0, 6, 0x0C, ctx.esp + 8)        // NAL_Packed16EntropyFloat3_DecodeBlock
+NAL_ENTROPY_DECODE_BLOCK(0007FBE0, 4, 0x0007FCB0, 0x10, 4, ctx.esp + 8)        // NAL_EntropyFloat4_DecodeBlock
+NAL_ENTROPY_DECODE_BLOCK(000811C0, 2, 0x00081290, 8, 0x0C, ctx.esp + 8)        // NAL_Packed16EntropyFloat4_DecodeBlock
+NAL_ENTROPY_DECODE_BLOCK(000853B0, 0x10, 0x00085480, 0x20, 8, ctx.esp + 8)     // NAL_EntropyPosOri_DecodeBlock
+#undef NAL_ENTROPY_DECODE_BLOCK
 
 // NAL_EntropyTrajPosOri_SkipBlock (stdcall: context, &cursor, &stream, -); the index a local 8 below the return
 // address
