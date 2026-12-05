@@ -4886,6 +4886,120 @@ void apsPtrVector_DeleteAll(uint32_t vec) {
     ctx.eax = 0;
 }
 
+// whether a point lies inside a sphere domain (ecx: centre +0x10, radius +0x1c): the centre less the point (the point
+// with its first value again as the fourth, both through 16-byte aligned locals) squared and summed against the
+// radius squared; with `axis` 1 or 2, a point whose centre-to-point difference along y or z is above 0 is outside.
+// edx the centre's third value, xmm0 to xmm2 as the code leaves them
+uint32_t FxSphereDomain_WithinAxis(uint32_t domain, uint32_t point, int axis) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t A = (entry - 4) & ~15u, Lp = A - 0x20, Lc = A - 0x10;
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(Lc + i, at<uint32_t>(domain, 0x10 + i));
+    kernel::W32(Lp + 8, at<uint32_t>(point, 8));
+    kernel::W32(Lp + 0xC, at<uint32_t>(point, 0));
+    kernel::W32(Lp + 4, at<uint32_t>(point, 4));
+    kernel::W32(Lp + 0, at<uint32_t>(point, 0));
+    ctx.edx = at<uint32_t>(domain, 0x18);
+    X86Xmm d;
+    for (uint32_t i = 0; i < 4; i++) {
+        ctx.xmm[1].u[i] = kernel::R32(Lp + i * 4);
+        float v = std::bit_cast<float>(kernel::R32(Lc + i * 4));
+        v = v - ctx.xmm[1].f[i];
+        d.f[i] = v;
+    }
+    if (axis != 0) {
+        for (uint32_t i = 0; i < 4; i++) kernel::W32(Lc + i * 4, d.u[i]);
+        ctx.xmm[1].f[0] = d.f[axis];
+        ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+        if (d.f[axis] > g(0x0083EAFC)) {
+            ctx.xmm[0] = d;
+            return 0;
+        }
+    }
+    for (uint32_t i = 0; i < 4; i++) {
+        float v = d.f[i];
+        v = v * v;
+        d.f[i] = v;
+    }
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[2].f[i] = d.f[1];
+    float s = d.f[0];
+    s = s + d.f[1];
+    s = s + d.f[2];
+    d.f[0] = s;
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(Lc + i * 4, d.u[i]);
+    const float r = at<float>(domain, 0x1C);
+    float r2 = r;
+    r2 = r2 * r;
+    ctx.xmm[0].f[0] = r;
+    ctx.xmm[1].f[0] = r2;
+    for (uint32_t i = 1; i < 4; i++) ctx.xmm[0].u[i] = ctx.xmm[1].u[i] = 0;
+    return r2 > s ? 1 : 0;
+}
+
+// an emitter table of `count` entries (0x2c bytes each) from the allocator (its table +4, the allocator's flag
+// 0x909948 off around it), each entry cleared; 0 when out of memory, ecx and edx the end otherwise
+uint32_t FxEmitterTable_New(uint32_t count) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(12);  // ebx, esi, edi
+    const uint32_t size = count * 0x2C;
+    const uint32_t flag = title_global<uint32_t>(0x00909948);
+    title_global<uint32_t>(0x00909948) = 0;
+    const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+    const uint32_t p = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 4), {{&X86Context::eax, at<uint32_t>(alloc, 0)},
+                                                                         {&X86Context::ecx, alloc},
+                                                                         {&X86Context::ebx, 0},
+                                                                         {&X86Context::esi, size},
+                                                                         {&X86Context::edi, flag}},
+                                {size, 4});
+    title_global<uint32_t>(0x00909948) = flag;
+    if (p == 0) return 0;
+    const uint32_t end = size + p;
+    uint32_t e = p;
+    for (; e != end; e += 0x2C)
+        if (e != 0)
+            for (uint32_t i = 0; i < 0x2C; i += 4) at<uint32_t>(e, i) = 0;
+    ctx.ecx = e;
+    ctx.edx = end;
+    return p;
+}
+
+// an emitter set's (ecx: emitters +4, count word +0xa) emitters freed, from the first to the end as it was at the
+// start: each one stopped (0x971a0 with 0), given back to the global system pool's (0x909f64) slots (0x9b770), its
+// index (+0xac) set to -1, the last emitter moved into its index when more than one is left (with that index), and
+// the count lowered; eax the end
+uint32_t FxEmitters_FreeAll(uint32_t set) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    StackDepth pushes(12);  // ecx (the local), ebp, edi
+    const uint32_t begin = at<uint32_t>(set, 4);
+    const uint32_t end = begin + uint32_t(int32_t(at<int16_t>(set, 0xA))) * 4;
+    kernel::W32(entry - 4, end);
+    if (begin == end) return end;
+    StackDepth pushes2(8);  // ebx, esi
+    for (uint32_t p = begin; p != end; p += 4) {
+        const uint32_t e = at<uint32_t>(p, 0);
+        const uint32_t index = uint32_t(int32_t(at<int16_t>(e, 0xAC)));
+        CallRegs(0x000971A0, {{&X86Context::ecx, e}, {&X86Context::ebx, index}, {&X86Context::ebp, p},
+                              {&X86Context::esi, e}, {&X86Context::edi, set}},
+                 {0});
+        CallRegs(0x0009B770, {{&X86Context::ecx, title_global<uint32_t>(0x00909F64) + 8}, {&X86Context::ebx, index},
+                              {&X86Context::ebp, p}, {&X86Context::esi, e}, {&X86Context::edi, set}},
+                 {e});
+        at<uint16_t>(e, 0xAC) = 0xFFFF;
+        if (at<int16_t>(set, 0xA) > 1) {
+            const uint32_t n = uint32_t(int32_t(at<int16_t>(set, 0xA)));
+            ctx.edx = at<uint32_t>(at<uint32_t>(set, 4) + n * 4, uint32_t(-4));
+            at<uint32_t>(at<uint32_t>(set, 4), index * 4) = ctx.edx;
+            ctx.ecx = at<uint32_t>(at<uint32_t>(set, 4), index * 4);
+            at<uint16_t>(ctx.ecx, 0xAC) = uint16_t(index);
+        }
+        const uint16_t c = at<uint16_t>(set, 0xA);
+        if (c != 0) at<uint16_t>(set, 0xA) = uint16_t(c - 1);
+    }
+    return end;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -6350,5 +6464,39 @@ DECOMP_FUNC(0009F250) {
 // the vector in ecx
 DECOMP_FUNC(0009CA90) {
     decomp::apsPtrVector_DeleteAll(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the domain in ecx; an unused value and the point on the stack (ret 8)
+DECOMP_FUNC(000A4F20) {
+    ctx.eax = decomp::FxSphereDomain_WithinAxis(ctx.ecx, decomp::Arg(ctx, 1), 0);
+    ctx.esp += 4 + 8;
+}
+
+DECOMP_FUNC(000A5240) {
+    ctx.eax = decomp::FxSphereDomain_WithinAxis(ctx.ecx, decomp::Arg(ctx, 1), 0);
+    ctx.esp += 4 + 8;
+}
+
+// the y and z hemispheres
+DECOMP_FUNC(000A5020) {
+    ctx.eax = decomp::FxSphereDomain_WithinAxis(ctx.ecx, decomp::Arg(ctx, 1), 1);
+    ctx.esp += 4 + 8;
+}
+
+DECOMP_FUNC(000A5130) {
+    ctx.eax = decomp::FxSphereDomain_WithinAxis(ctx.ecx, decomp::Arg(ctx, 1), 2);
+    ctx.esp += 4 + 8;
+}
+
+// the count on the stack (ret 4)
+DECOMP_FUNC(00096D70) {
+    ctx.eax = decomp::FxEmitterTable_New(decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the set in ecx
+DECOMP_FUNC(0009F3C0) {
+    ctx.eax = decomp::FxEmitters_FreeAll(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
