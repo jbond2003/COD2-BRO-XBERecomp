@@ -22,3 +22,13 @@
 | NAL_PosOri_BlendWeighted | 0x8CB10 | nal_codec.cpp | fork test (200) |
 | NAL_TrajPosOri_ApplyWraps | 0x82EE0 | nal_codec.cpp | fork test (200, real AccumulateRoot2) |
 | NAL_EntropyTrajPosOri_ApplyWraps | 0x83380 | nal_codec.cpp | play check (50), fork test (200) |
+| NAL_EntropyFloat3_DecodeChannelBlock | 0x7DE50 | nal_codec.cpp | play check (10), fork test (150) |
+| NAL_EntropyFloat4_DecodeChannelBlock | 0x7FCB0 | nal_codec.cpp | fork test (150) |
+| NAL_Packed8Quat_DecodeBlock | 0x860A0 | nal_codec.cpp | fork test (150, real decoder) |
+| NAL_Packed16Quat_DecodeBlock | 0x86730 | nal_codec.cpp | play check (10), fork test (150) |
+| NAL_EntropyQuat_DecodeBlock | 0x84E10 | nal_codec.cpp | fork test (150, real decoder) |
+| NAL_Packed8Quat_Evaluate | 0x84F30 | nal_codec.cpp | fork test (200, real Byte3_ToQuat) |
+| NAL_Packed16Quat_Evaluate | 0x82170 | nal_codec.cpp | play check (200), fork test (200) |
+| NAL_EntropyFloat3_DecodeFrames | 0x7DC40 | nal_codec.cpp | fork test (150) |
+| NAL_EntropyFloat4_DecodeFrames | 0x7FA70 | nal_codec.cpp | fork test (150) |
+| NAL_EntropyPosOri_DecodeFrames | 0x85240 | nal_codec.cpp | fork test (150, real decoders) |
