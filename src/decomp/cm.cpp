@@ -2195,6 +2195,99 @@ uint32_t CM_TransformedSightTrace(uint32_t origin, uint32_t end, uint32_t start,
                     {lmins, lmaxs, model, mask, capsule, block});
 }
 
+// CM_ClipSegmentToBrush: Q3's clip of a segment against a brush without a work block: the six box faces (mins
+// with normal 0x0083eb34, then maxs with 0x0083eb20, center +0x10 and half size +0x20) and the side planes (+0x34,
+// count +0x30), enter and leave fractions with the epsilon 0x0083ec68, leave starting at *fraction. A miss is 0;
+// else 1 with *fraction = enter after a facing plane, 0 when the start is inside, untouched otherwise. The answer is
+// in al; the rest of eax is the game's (a frame address in the box pass, the side index after)
+uint32_t CM_ClipSegmentToBrush(uint32_t start, uint32_t end, uint32_t brush, uint32_t fraction) {
+    const uint32_t sp = ((t_ctx->esp - 4) & ~15u) - 0x60;
+    const float eps = g(0x0083EC68);
+    float enter = 0.0f, leave = at<float>(fraction, 0);
+    bool hit = false, inside = true;
+    for (uint32_t pass = 0; pass < 2; pass++) {
+        const float n = pass ? g(0x0083EB20) : g(0x0083EB34);
+        float bound[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            const float c = at<float>(brush, 0x10 + k * 4), h = at<float>(brush, 0x20 + k * 4);
+            bound[k] = pass ? c + h : c - h;
+        }
+        for (uint32_t k = 0; k < 3; k++) {
+            const uint32_t miss = (sp + 0x40 + k * 4) & ~0xFFu;
+            const float a = at<float>(end, k * 4) - bound[k];
+            const float b = at<float>(start, k * 4) - bound[k];
+            const float ds = b * n;
+            const float de = a * n;
+            if (ds > 0.0f) {
+                const float diff = ds - de;
+                if (de > 0.0f) {
+                    if (0.0f >= diff || de >= eps) return miss;
+                    inside = false;
+                }
+                const float num = ds - eps;
+                const float lim = diff * enter;
+                if (num > lim) {
+                    enter = num / diff;
+                    if (enter >= leave) return miss;
+                    hit = true;
+                    at<float>(sp + 0x50 + k * 4, 0) = n;
+                } else if (!hit) {
+                    hit = true;
+                    at<float>(sp + 0x50 + k * 4, 0) = n;
+                }
+            } else if (de > 0.0f) {
+                const float diff = ds - de;
+                const float lim = diff * leave;
+                inside = false;
+                if (ds > lim) {
+                    leave = ds / diff;
+                    if (enter >= leave) return miss;
+                }
+            }
+        }
+    }
+    const uint32_t count = at<uint32_t>(brush, 0x30), sides = at<uint32_t>(brush, 0x34);
+    auto dist = [&](uint32_t p, uint32_t side) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = at<float>(p, k * 4) * at<float>(side, k * 4);
+        const float xy = m[0] + m[1];
+        const float d = xy + m[2];
+        return d - at<float>(side, 12);
+    };
+    for (uint32_t j = 0; j < count; j++) {
+        const uint32_t side = sides + j * 16, miss = j & ~0xFFu;
+        const float ds = dist(start, side);
+        const float de = dist(end, side);
+        if (ds > 0.0f) {
+            const float diff = ds - de;
+            if (de > 0.0f) {
+                if (0.0f >= diff || de >= eps) return miss;
+                inside = false;
+            }
+            const float num = ds - eps;
+            const float lim = diff * enter;
+            if (num > lim) {
+                enter = num / diff;
+                if (enter >= leave) return miss;
+            }
+            hit = true;
+        } else if (de > 0.0f) {
+            const float diff = ds - de;
+            const float lim = diff * leave;
+            inside = false;
+            if (ds > lim) {
+                leave = ds / diff;
+                if (enter >= leave) return miss;
+            }
+        }
+    }
+    if (hit)
+        at<float>(fraction, 0) = enter;
+    else if (inside)
+        at<float>(fraction, 0) = 0.0f;
+    return (count & ~0xFFu) | 1;
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -2568,6 +2661,13 @@ DECOMP_FUNC(002E6DC0) {
     ctx.eax = decomp::CM_TransformedSightTrace(ctx.eax, ctx.ecx, decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                                                decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5),
                                                decomp::Arg(ctx, 6), decomp::Arg(ctx, 7));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the start, end, brush and fraction (in and out) on the stack; the answer in al
+DECOMP_FUNC(002CC0E0) {
+    ctx.eax = decomp::CM_ClipSegmentToBrush(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                            decomp::Arg(ctx, 3));
     decomp::ReturnCdecl(ctx);
 }
 
