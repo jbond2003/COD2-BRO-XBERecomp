@@ -625,6 +625,75 @@ uint32_t NAL_PosOriB_SkipBlock(uint32_t context, uint32_t context_slot, uint32_t
     }, [&] { at<uint32_t>(context_slot, 0) += 1; });
 }
 
+// the raw BeginBlock slots: the readers' cursor aligned to 4; per active channel the stream aligned to 4, the
+// reader at the cursor (when not null) set to it, the stream moved over `frames` values of `size` bytes and the
+// cursor on by 4. The group
+uint32_t NAL_BeginBlock(uint32_t context, uint32_t readers, uint32_t stream, uint32_t frames, uint32_t size) {
+    AlignSlot(readers, 4);
+    return ForActiveChannels(context, [&] {
+        const uint32_t s = Align(at<uint32_t>(stream, 0), 4);
+        at<uint32_t>(stream, 0) = s;
+        if (const uint32_t reader = at<uint32_t>(readers, 0)) at<uint32_t>(reader, 0) = s;
+        at<uint32_t>(stream, 0) += frames * size;
+        at<uint32_t>(readers, 0) += 4;
+    });
+}
+
+// NAL_RLE8Int1_BeginBlock: the readers' cursor aligned to 4; per active channel the stream's run data ({length,
+// bytes}, aligned to 4) given to the reader at the cursor (when not null; its run cleared), the stream moved past
+// it and the cursor on by 8. The group
+uint32_t NAL_RLE8Int1_BeginBlock(uint32_t context, uint32_t readers, uint32_t stream) {
+    AlignSlot(readers, 4);
+    return ForActiveChannels(context, [&] {
+        uint32_t s = Align(at<uint32_t>(stream, 0), 4);
+        at<uint32_t>(stream, 0) = s;
+        const uint32_t reader = at<uint32_t>(readers, 0);
+        const uint32_t length = at<uint32_t>(s, 0);
+        s += 4;
+        at<uint32_t>(stream, 0) = s;
+        if (reader) {
+            at<uint32_t>(reader, 0) = s;
+            at<uint8_t>(reader, 4) = 0;
+        }
+        at<uint32_t>(stream, 0) += length;
+        at<uint32_t>(readers, 0) += 8;
+    });
+}
+
+// NAL_RLE8Int1_DecodeFrames: the readers' cursor aligned to 4; per active channel `count` bytes from its reader to
+// the dst cursor, `stride` apart, the readers' cursor on by 8 and dst by one. The group
+uint32_t NAL_RLE8Int1_DecodeFrames(uint32_t context, uint32_t dst, uint32_t readers, uint32_t count, uint32_t stride) {
+    AlignSlot(readers, 4);
+    return ForActiveChannels(context, [&] {
+        NAL_RleReader_ReadBytes(at<uint32_t>(readers, 0), at<uint32_t>(dst, 0), stride, count);
+        at<uint32_t>(readers, 0) += 8;
+        at<uint32_t>(dst, 0) += 1;
+    });
+}
+
+// NAL_RLE8Int1_SkipBlock / NAL_SignalCounter_SkipBlock: per active channel its run data ({length, bytes}, aligned to
+// 4) skipped and the dst cursor on by one (and stream B, a slot read once, with it when given). The group
+uint32_t NAL_RunData_SkipBlock(uint32_t context, uint32_t dst, uint32_t stream, uint32_t b) {
+    return ForActiveChannels(context, [&] {
+        const uint32_t s = Align(at<uint32_t>(stream, 0), 4);
+        at<uint32_t>(stream, 0) = s;
+        at<uint32_t>(stream, 0) = s + at<uint32_t>(s, 0) + 4;
+        at<uint32_t>(dst, 0) += 1;
+        if (b) at<uint32_t>(b, 0) += 1;
+    });
+}
+
+// NAL_Packed8Float1_SkipBlock: stream A aligned to 4; per active channel the stream aligned to 4 plus `bytes`, the
+// dst cursor on by one; stream A 8 per channel. The group
+uint32_t NAL_Packed8Float1_SkipBlock(uint32_t context, uint32_t dst, uint32_t stream, uint32_t bytes) {
+    const uint32_t a = at<uint32_t>(context, 0x08);
+    AlignSlot(a, 4);
+    return ForActiveChannels(context, [&] {
+        at<uint32_t>(stream, 0) = Align(at<uint32_t>(stream, 0), 4) + bytes;
+        at<uint32_t>(dst, 0) += 1;
+    }, [&] { at<uint32_t>(a, 0) += 8; });
+}
+
 }  // namespace decomp
 
 // NAL_SkipActiveChannelBlocks: the context in edi
@@ -726,5 +795,47 @@ NAL_SKIP_BLOCK(00082500, 0x10, 0x10, 0x20, 0x20)  // NAL_PositionOrientation_Ski
 DECOMP_FUNC(00082C30) {
     ctx.eax = decomp::NAL_PosOriB_SkipBlock(decomp::Arg(ctx, 0), ctx.esp + 4, decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                                             decomp::Arg(ctx, 3));
+    ctx.esp += 4 + 0x10;
+}
+
+// NAL_Float3_BeginBlock / NAL_Quat_BeginBlock (stdcall: context, &readers, &stream, frames)
+DECOMP_FUNC(0007D730) {
+    ctx.eax = decomp::NAL_BeginBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3), 0x0C);
+    ctx.esp += 4 + 0x10;
+}
+
+DECOMP_FUNC(0007F550) {
+    ctx.eax = decomp::NAL_BeginBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3), 0x10);
+    ctx.esp += 4 + 0x10;
+}
+
+// NAL_RLE8Int1_BeginBlock (stdcall: context, &readers, &stream, -)
+DECOMP_FUNC(0007C5F0) {
+    ctx.eax = decomp::NAL_RLE8Int1_BeginBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0x10;
+}
+
+// NAL_RLE8Int1_DecodeFrames (stdcall: context, &dst, &readers, -, -, count, stride)
+DECOMP_FUNC(0007C680) {
+    ctx.eax = decomp::NAL_RLE8Int1_DecodeFrames(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                                decomp::Arg(ctx, 5), decomp::Arg(ctx, 6));
+    ctx.esp += 4 + 0x1C;
+}
+
+// NAL_RLE8Int1_SkipBlock / NAL_SignalCounter_SkipBlock (stdcall: context, &dst, &stream, -)
+DECOMP_FUNC(0007C7A0) {
+    ctx.eax = decomp::NAL_RunData_SkipBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 0);
+    ctx.esp += 4 + 0x10;
+}
+
+DECOMP_FUNC(0007C360) {
+    const uint32_t context = decomp::Arg(ctx, 0);
+    ctx.eax = decomp::NAL_RunData_SkipBlock(context, decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::at<uint32_t>(context, 0x0C));
+    ctx.esp += 4 + 0x10;
+}
+
+// NAL_Packed8Float1_SkipBlock (stdcall: context, &dst, &stream, bytes)
+DECOMP_FUNC(0007D480) {
+    ctx.eax = decomp::NAL_Packed8Float1_SkipBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
     ctx.esp += 4 + 0x10;
 }

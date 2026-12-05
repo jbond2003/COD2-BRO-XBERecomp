@@ -27,3 +27,10 @@
 | trajectory PosOri SkipBlock | 0x82C30 | nal_codec.cpp | fork test (100) |
 | NAL_SkipActiveChannelBlocks (context in edi) | 0x23390 | nal_codec.cpp | fork test (200) |
 | NAL_SkipActiveChannelBlocks stdcall wrapper | 0x22BA0 | nal_codec.cpp | play check (50) |
+| NAL_Float3_BeginBlock | 0x7D730 | nal_codec.cpp | fork test (200) |
+| NAL_Quat_BeginBlock | 0x7F550 | nal_codec.cpp | fork test (200) |
+| NAL_RLE8Int1_BeginBlock | 0x7C5F0 | nal_codec.cpp | fork test (200) |
+| NAL_RLE8Int1_DecodeFrames | 0x7C680 | nal_codec.cpp | fork test (200) |
+| NAL_RLE8Int1_SkipBlock | 0x7C7A0 | nal_codec.cpp | fork test (200) |
+| NAL_SignalCounter_SkipBlock | 0x7C360 | nal_codec.cpp | fork test (200) |
+| NAL_Packed8Float1_SkipBlock | 0x7D480 | nal_codec.cpp | fork test (100) |
