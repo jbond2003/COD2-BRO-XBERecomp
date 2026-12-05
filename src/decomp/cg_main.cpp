@@ -659,6 +659,83 @@ std::optional<uint32_t> CG_ServerCommand() {
     return std::nullopt;
 }
 
+// the first snapshot of a level (in eax): cg.snap and the times set from it, the client entities' +0x418 cleared; when
+// 0x94a974 is set, a fade in from black and the loading screen's menu closed (its kind by 0x8dce48), and for a menu
+// system of kind 6 the in-game menus reset, the free sound handles' 0x2c3400 run, and a jump to 0x2d57c0 in place of
+// the return (its eax is the result then)
+std::optional<uint32_t> CG_SetInitialSnapshot(uint32_t snap) {
+    const uint32_t entry = t_ctx->esp;
+    constexpr uint32_t kCvarSet = 0x0029C030;
+    const auto vcall = [](uint32_t object, uint32_t slot, uint32_t arg) {  // a thiscall through the object's table
+        CallReg(&X86Context::ecx, object, at<uint32_t>(at<uint32_t>(object, 0), slot), {arg});
+    };
+    std::optional<StackDepth> push_ebx(std::in_place, 4);
+    title_global<uint32_t>(0x00971AA8) = snap;
+    title_global<uint32_t>(0x00971AA4) = 1;
+    title_global<uint32_t>(0x00971A84) = at<uint32_t>(snap, 0x8C);
+    const uint32_t time = at<uint32_t>(snap, 4);
+    title_global<uint32_t>(kTime) = time;
+    title_global<uint32_t>(0x00972540) = time;
+    const uint32_t end = 0x0097D370 + title_global<uint32_t>(0x0097D36C) * 4;
+    for (uint32_t p = 0x0097D370; p != end; p += 4)
+        if (title_global<uint32_t>(p) != 0) at<uint32_t>(title_global<uint32_t>(p), 0x418) = 0;
+    if (title_global<uint32_t>(0x0094A974) == 0) return std::nullopt;
+    std::optional<StackDepth> push_esi(std::in_place, 4);
+    const float one = g(0x0083EB20);
+    title_global<float>(0x009730B8) = one;
+    title_global<uint32_t>(0x009730C0) = title_global<uint32_t>(kTime);
+    title_global<uint32_t>(0x009730C4) = 0;
+    title_global<float>(0x009730BC) = one;
+    Call(kCvarSet, {0x0082CA00, 0x0082E058, 1});
+    const int32_t kind = title_global<int32_t>(0x008DCE48);
+    title_global<uint32_t>(0x0092BDF4) = 2;
+    title_global<uint8_t>(0x008D50DD) = 1;
+    const uint32_t menus = at<uint32_t>(title_global<uint32_t>(0x0095F8FC), 4);
+    if (kind <= 0) {
+        const uint32_t m = at<uint32_t>(menus, 0x14);
+        at<uint8_t>(m, 0x38) = 1;
+        if (title_global<uint8_t>(0x0093FCD0) != 0) vcall(m, 0x60, 0);
+        vcall(at<uint32_t>(m, 0x58), 0x6C, 0x0082BCD4);
+    } else {
+        // 2.0 pushed for the menu's set-up call, which pops it
+        const uint32_t slot = kind <= 5 ? 0x0C : kind <= 8 ? 0x10 : 0x08;
+        const uint32_t setup = kind <= 5 ? 0x003134E0 : kind <= 8 ? 0x00313240 : 0x00313790;
+        const uint32_t m = at<uint32_t>(menus, slot);
+        at<uint8_t>(m, 0x38) = 1;
+        CallReg(&X86Context::eax, m, setup, {0x40000000});
+        if (title_global<uint8_t>(0x0093FCD0) != 0) vcall(m, 0x60, 0);
+        vcall(at<uint32_t>(m, kind <= 5 ? 0x124 : kind <= 8 ? 0xA8 : 0x10C), 0x6C, 0x0082BCD4);
+    }
+    const uint32_t system = title_global<uint32_t>(0x0095F8FC);
+    if (at<uint32_t>(system, 0x0C) != 6) return std::nullopt;
+    const uint32_t m = at<uint32_t>(at<uint32_t>(system, 4), 0x18);
+    at<uint8_t>(m, 0x5C) = 1;
+    {
+        StackDepth push_edi(4);
+        vcall(at<uint32_t>(at<uint32_t>(m, 4), 0), 0x34, 0x0082DFEB);
+        title_global<uint32_t>(0x008D9D48) = 1;
+        at<uint8_t>(m, 0x54) = 0;
+        Call(kCvarSet, {0x0082CA00, 0x0082E098, 1});
+        StackDepth first_arguments(12);
+        CallEax(0x002AABB0, 0x0082BC74, {});
+        Call(kCvarSet, {0x0082BC68, 0x0082E098, 1});
+    }
+    {
+        StackDepth push_edi(4);
+        title_global<uint8_t>(0x0095F919) = 0;
+        uint32_t handle = title_global<uint32_t>(0x0095F4C4);
+        for (uint32_t n = 0x200; n != 0; n--, handle += 0x30)
+            if (at<uint8_t>(handle, 8) == 0)
+                CallRegs(0x002C3400, {{&X86Context::esi, n}, {&X86Context::edi, handle}}, {});
+        CallEax(0x002B6BA0, title_global<uint32_t>(0x0095F4C4), {});
+    }
+    const uint32_t flags = title_global<uint32_t>(0x0092BDF4) & ~2u;
+    title_global<uint32_t>(0x0092BDF4) = flags;
+    push_esi.reset();
+    push_ebx.reset();
+    return TailJump(entry, 0x002D57C0, {{&X86Context::eax, flags}});
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002766A0) {
@@ -787,5 +864,11 @@ DECOMP_FUNC(0028B960) {
 // the result in eax only when it jumps to another function in place of returning
 DECOMP_FUNC(00287AB0) {
     if (const auto r = decomp::CG_ServerCommand()) ctx.eax = *r;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the snapshot in eax; the result in eax only when it jumps to another function in place of returning
+DECOMP_FUNC(0027E2F0) {
+    if (const auto r = decomp::CG_SetInitialSnapshot(ctx.eax)) ctx.eax = *r;
     decomp::ReturnCdecl(ctx);
 }
