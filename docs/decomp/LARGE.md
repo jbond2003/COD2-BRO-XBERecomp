@@ -1,4 +1,6 @@
-# Large functions left for a dedicated agent
+# Large functions, each left for its own dedicated agent
+
+Collected from the agents' docs/decomp/large.md lists.
 
 | Address | Name | Instructions | Why it is hard |
 |---|---|---|---|
