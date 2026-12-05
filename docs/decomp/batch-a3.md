@@ -20,3 +20,11 @@
 | Actor_FindSentientSlot (suppression slot of a sentient) | 0x1FA950 | src/decomp/actor.cpp | fork: 60 cases bad 0 |
 | Actor_CallStateSlot5 (current state's slot 5 callback) | 0x2F9020 | src/decomp/actor.cpp | fork: 40 cases bad 0 |
 | Actor_MergeStateTransitions (queued transitions merged) | 0x1FD860 | src/decomp/actor.cpp | play: 1 call bad 0 (13 in an earlier run); fork: 80 cases bad 0 |
+| Actor_DefaultTouch (path cleared when touching its target) | 0x201280 | src/decomp/actor.cpp | fork: 60 cases bad 0 (13 made-up inputs crash the original too) |
+| Actor_Cover_NodeClaimRevoked (cover state) | 0x201430 | src/decomp/actor.cpp | fork: 60 cases bad 0 |
+| Actor_Exposed_NodeClaimRevoked (exposed state) | 0x202AE0 | src/decomp/actor.cpp | fork: 60 cases bad 0 |
+| Actor_Cover_Pain (cover state Pain) | 0x2014A0 | src/decomp/actor.cpp | fork: 60 cases bad 0 |
+| Sentient_SetClaimedNode (claimed path node) | 0x200960 | src/decomp/actor.cpp | fork: 80 cases bad 0 |
+| Sentient_ClaimGoalNode (goal node claimed when free) | 0x2009C0 | src/decomp/actor.cpp | play: 200 calls bad 0; fork: 80 cases bad 0 |
+| PathNode_IsAvailableFor (node free for a sentient) | 0x2B1240 | src/decomp/actor.cpp | fork: 80 cases bad 0 |
+| Actor_UpdateCoverValidity (cover against the threat) | 0x204610 | src/decomp/actor.cpp | fork: 60 cases bad 0, xmm0-4 (10 made-up inputs crash the original too) |

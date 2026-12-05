@@ -1435,6 +1435,53 @@ DECOMP_FUNC(002F9020) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the actor in ecx, the toucher in edx
+DECOMP_FUNC(00201280) {
+    ctx.eax = decomp::Actor_DefaultTouch(ctx.ecx, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in ecx
+DECOMP_FUNC(00201430) {
+    ctx.eax = decomp::Actor_Cover_NodeClaimRevoked(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00202AE0) {
+    ctx.eax = decomp::Actor_Exposed_NodeClaimRevoked(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in ecx, the attacker in edx, five stack arguments unused (ret 0x14)
+DECOMP_FUNC(002014A0) {
+    ctx.eax = decomp::Actor_Cover_Pain(ctx.ecx, ctx.edx);
+    ctx.esp += 4 + 0x14;
+}
+
+// the sentient and the handle on the stack (ret 8)
+DECOMP_FUNC(00200960) {
+    ctx.eax = decomp::Sentient_SetClaimedNode(Arg(ctx, 0), Arg(ctx, 1), ctx.eax);
+    ctx.esp += 4 + 8;
+}
+
+// the sentient in edi
+DECOMP_FUNC(002009C0) {
+    ctx.eax = decomp::Sentient_ClaimGoalNode(ctx.edi, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the node in ebx, the sentient on the stack
+DECOMP_FUNC(002B1240) {
+    ctx.eax = decomp::PathNode_IsAvailableFor(ctx.ebx, Arg(ctx, 0)) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in esi, the threat in ecx, the node on the stack (ret 4)
+DECOMP_FUNC(00204610) {
+    ctx.eax = decomp::Actor_UpdateCoverValidity(ctx.esi, ctx.ecx, ctx.esp + 4);
+    ctx.esp += 8;
+}
+
 // the actor in eax (kept there)
 DECOMP_FUNC(001FD860) {
     decomp::Actor_MergeStateTransitions(ctx.eax);
