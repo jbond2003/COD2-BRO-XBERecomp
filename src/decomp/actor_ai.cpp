@@ -9,6 +9,7 @@ namespace {
 
 constexpr uint32_t kLevelTime = 0x0098540C;       // level.time
 constexpr uint32_t kPathNodeBlocks = 0x0095F4F4;  // the path node blocks (+8 the block pointers)
+constexpr uint32_t kSentients = 0x00985378;       // a pointer to the sentients, 0x60 bytes each
 
 // an xmm register as a movss load (upper lanes zero) leaves it
 void SetXmmScalar(uint32_t i, uint32_t bits) {
@@ -284,6 +285,164 @@ void BadPlace_ClearCrossingPaths() {
 }
 
 
+// every corpse slot in use (the first word of the 0x1c-byte slots at 0x9881c8, as many as 0x985418 counts) has its
+// entity freed (0x2be420, the entity of the handle or 0 when stale); eax the count as last read
+uint32_t Actor_FreeAllCorpses() {
+    X86Context& ctx = *t_ctx;
+    Pushed esi(ctx.esi);
+    uint32_t count = title_global<uint32_t>(0x00985418);
+    if (int32_t(count) <= 0) return count;
+    Pushed ebx(ctx.ebx), edi(ctx.edi);
+    for (int32_t i = 0; i < int32_t(count); i++) {
+        const uint32_t handle = title_global<uint32_t>(0x009881C8 + uint32_t(i) * 0x1C);
+        if (handle != 0) {
+            const uint32_t index = handle & 0xFFF;
+            uint32_t ent = 0;
+            if (int32_t(index) < 0x540 && (handle >> 12) == title_global<uint32_t>(0x0097A96C + index * 8))
+                ent = title_global<uint32_t>(0x0097A968 + index * 8);
+            Call(0x002BE420, {ent, 0});
+        }
+        count = title_global<uint32_t>(0x00985418);
+    }
+    return count;
+}
+
+// the sentient's nearest path node (+0x4a), found again once a frame (+0x4c the time) from its entity's origin: the
+// node tree's search (0x2b0820) from the old node, the origin in the game's frame; with 0x986014 set the node is
+// cleared. eax as the game leaves it
+uint32_t Sentient_UpdateNearestNode(uint32_t sentient, uint32_t eax) {
+    X86Context& ctx = *t_ctx;
+    const uint8_t off = title_global<uint8_t>(0x00986014);
+    eax = (eax & 0xFFFFFF00u) | off;
+    if (off != 0) {
+        at<uint16_t>(sentient, 0x4A) = 0;
+        return eax;
+    }
+    const uint32_t now = title_global<uint32_t>(kLevelTime);
+    if (at<uint32_t>(sentient, 0x4C) == now) return now;
+    at<uint32_t>(sentient, 0x4C) = now;
+    const uint32_t entry = ctx.esp;
+    const uint32_t origin = entry - 0x0C;  // the game's frame
+    const uint32_t ent = at<uint32_t>(sentient, 0);
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(origin, i) = at<uint32_t>(ent, 0x140 + i);
+    SetXmmScalar(0, at<uint32_t>(ent, 0x148));
+    title_global<uint32_t>(origin - 4) = ctx.ebx;
+    title_global<uint32_t>(origin - 8) = ctx.esi;
+    ctx.esp = origin - 8;
+    const uint32_t slot = sentient + 0x4A;
+    const uint32_t old = CallRegs(0x002BA010, {{&X86Context::eax, slot}, {&X86Context::esi, slot}}, {});
+    uint32_t found = CallRegs(0x002B0820, {{&X86Context::ebx, title_global<uint32_t>(kPathNodeBlocks)}, {&X86Context::ecx, origin},
+                              {&X86Context::edx, old}, {&X86Context::esi, slot}}, {});
+    if (found != 0) {
+        const uint16_t node = at<uint16_t>(found, 0);
+        at<uint16_t>(slot, 0) = node;
+        found = (found & 0xFFFF0000u) | node;
+    }
+    ctx.esp = entry;
+    return found;
+}
+
+// the actor forgets a sentient: its record's first word (+0x850, 0x50 bytes a sentient) cleared, its slots cleared
+// (0x1fa7f0), the enemy (the sentient's +0x3c) dropped through 0x2184f0 when it is that one, and +0x12a0, +0x12a4
+// cleared when they hold it; eax as the game leaves it
+uint32_t Actor_ForgetSentient(uint32_t actor, uint32_t sentient) {
+    const int32_t index = int32_t(sentient - title_global<uint32_t>(kSentients)) / 0x60;
+    at<uint32_t>(actor + uint32_t(index) * 0x50, 0x850) = 0;
+    uint32_t eax = CallRegs(0x001FA7F0, {{&X86Context::eax, actor}, {&X86Context::edx, sentient}}, {});
+    const uint32_t own = at<uint32_t>(actor, 4);
+    if (sentient == at<uint32_t>(own, 0x3C))
+        eax = CallRegs(0x002184F0, {{&X86Context::ecx, own}, {&X86Context::edx, 0}}, {0});
+    if (sentient == at<uint32_t>(actor, 0x12A0)) at<uint32_t>(actor, 0x12A0) = 0;
+    if (sentient == at<uint32_t>(actor, 0x12A4)) at<uint32_t>(actor, 0x12A4) = 0;
+    return eax;
+}
+
+// the sentient's velocity into out: its actor's (+0x2a0) or else its client's (+0x10 of the entity's +0x23c); ecx
+// and edx as the game leaves them
+void Sentient_GetVelocity(uint32_t sentient, uint32_t out, uint32_t& ecx, uint32_t& edx) {
+    const uint32_t ent = at<uint32_t>(sentient, 0);
+    const uint32_t actor = at<uint32_t>(ent, 0x240);
+    const uint32_t from = actor != 0 ? actor + 0x2A0 : at<uint32_t>(ent, 0x23C) + 0x10;
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(out, i) = at<uint32_t>(from, i);
+    edx = actor != 0 ? actor : at<uint32_t>(ent, 0x23C);
+    ecx = at<uint32_t>(from, 8);
+}
+
+
+// damage that would kill the actor (at least the entity's health, +0x350) while +0xcc is 0 and the actor is in state
+// 10 (from its stack, +0xa4 up to the top +0xbc, or by 0x1fbfb0 for state 12) only takes it to the damage's excess
+// plus one, with +0xd0 set; 0 otherwise
+int32_t Actor_LethalDamageExcess(uint32_t actor, int32_t damage) {
+    X86Context& ctx = *t_ctx;
+    const int32_t health = at<int32_t>(at<uint32_t>(actor, 0), 0x350);
+    if (damage < health || at<uint32_t>(actor, 0xCC) != 0) return 0;
+    bool found = false;
+    uint32_t i = 0;
+    if (at<int32_t>(actor, 0xBC) >= 0) {
+        for (; int32_t(i) <= at<int32_t>(actor, 0xBC); i++)
+            if (at<uint32_t>(actor, 0xA4 + i * 4) == 10) { found = true; break; }
+    }
+    if (!found) {
+        Pushed esi(ctx.esi);
+        found = CallRegs(0x001FBFB0, {{&X86Context::eax, i}, {&X86Context::edx, actor}, {&X86Context::esi, 0x0C}}, {}) != 0;
+    }
+    if (!found) return 0;
+    at<uint32_t>(actor, 0xD0) = 1;
+    return int32_t(uint32_t(damage) - uint32_t(health) + 1);
+}
+
+// another sentient (other) forgets a sentient being removed: its actor forgets it (0x1fd920), a held entity (+8)
+// whose sentient it is passes to the sentient's (+8) when other's +4 is team, else is dropped, and its enemy (+0x3c)
+// is cleared when it is that one; eax the held entity as it was
+uint32_t Sentient_ForgetRemoved(uint32_t other, uint32_t sentient, uint32_t team) {
+    X86Context& ctx = *t_ctx;
+    Pushed esi(ctx.esi), edi(ctx.edi);
+    const uint32_t actor = at<uint32_t>(at<uint32_t>(other, 0), 0x240);
+    if (actor != 0) CallRegs(0x001FD920, {{&X86Context::esi, actor}, {&X86Context::edi, sentient}}, {});
+    const uint32_t held = at<uint32_t>(other, 8);
+    if (held != 0 && at<uint32_t>(held, 0x244) == sentient) {
+        if (at<uint32_t>(other, 4) == team) at<uint32_t>(other, 8) = at<uint32_t>(sentient, 8);
+        else at<uint32_t>(other, 8) = 0;
+    }
+    if (at<uint32_t>(other, 0x3C) == sentient) at<uint32_t>(other, 0x3C) = 0;
+    return held;
+}
+
+// the actor ignores its enemy until now + msec (+0x1c of its record of the enemy) and forgets it (0x1fd920)
+uint32_t Actor_IgnoreEnemyFor(uint32_t actor, uint32_t msec) {
+    X86Context& ctx = *t_ctx;
+    Pushed esi(ctx.esi), edi(ctx.edi);
+    const uint32_t until = title_global<uint32_t>(kLevelTime) + msec;
+    const uint32_t enemy = at<uint32_t>(at<uint32_t>(actor, 4), 0x3C);
+    const int32_t index = int32_t(enemy - title_global<uint32_t>(kSentients)) / 0x60;
+    at<uint32_t>(actor + uint32_t(index) * 0x50, 0x86C) = until;
+    return CallRegs(0x001FD920, {{&X86Context::esi, actor}, {&X86Context::edi, at<uint32_t>(at<uint32_t>(actor, 4), 0x3C)}}, {});
+}
+
+// the actor of an entity handle (+0x240 of its entity), 0 when the handle is stale or the entity missing
+uint32_t Actor_FromHandle(uint32_t handle, uint32_t& ecx, uint32_t& edx) {
+    const uint32_t index = handle & 0xFFF;
+    ecx = index;
+    edx = handle;
+    if (int32_t(index) >= 0x540) return 0;
+    edx = handle >> 12;
+    if (edx != title_global<uint32_t>(0x0097A96C + index * 8)) return 0;
+    ecx = title_global<uint32_t>(0x0097A968 + index * 8);
+    if (ecx == 0) return 0;
+    return at<uint32_t>(ecx, 0x240);
+}
+
+// the global at 0x95f450 moves by its velocity: +0 += +0x34 (three floats); eax the object
+uint32_t Global_AddVelocity() {
+    const uint32_t p = title_global<uint32_t>(0x0095F450);
+    for (uint32_t i = 0; i < 12; i += 4) {
+        const float v = at<float>(p, 0x34 + i) + at<float>(p, i);
+        at<float>(p, i) = v;
+        SetXmmScalar(0, Bits(v));
+    }
+    return p;
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -369,5 +528,57 @@ DECOMP_FUNC(00201CF0) {
 DECOMP_FUNC(00201E00) {
     decomp::BadPlace_ClearCrossingPaths();
     ctx.eax = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002031E0) {
+    ctx.eax = decomp::Actor_FreeAllCorpses();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the sentient in ecx
+DECOMP_FUNC(00200AD0) {
+    ctx.eax = decomp::Sentient_UpdateNearestNode(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in esi, the sentient in edi
+DECOMP_FUNC(001FD920) {
+    ctx.eax = decomp::Actor_ForgetSentient(ctx.esi, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the sentient in ecx, out in eax
+DECOMP_FUNC(001FDFD0) {
+    decomp::Sentient_GetVelocity(ctx.ecx, ctx.eax, ctx.ecx, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the damage in eax, the actor in edi; the damage to take in eax
+DECOMP_FUNC(001FD7F0) {
+    ctx.eax = uint32_t(decomp::Actor_LethalDamageExcess(ctx.edi, int32_t(ctx.eax)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the removed sentient in eax, the other sentient in ebx, the team on the stack
+DECOMP_FUNC(001FE070) {
+    ctx.eax = decomp::Sentient_ForgetRemoved(ctx.ebx, ctx.eax, Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in ecx, msec in eax
+DECOMP_FUNC(001FE1A0) {
+    ctx.eax = decomp::Actor_IgnoreEnemyFor(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the handle on the stack (the function pops it); the actor in eax
+DECOMP_FUNC(001FE1F0) {
+    ctx.eax = decomp::Actor_FromHandle(Arg(ctx, 0), ctx.ecx, ctx.edx);
+    ctx.esp += 8;
+}
+
+DECOMP_FUNC(001FE230) {
+    ctx.eax = decomp::Global_AddVelocity();
     decomp::ReturnCdecl(ctx);
 }
