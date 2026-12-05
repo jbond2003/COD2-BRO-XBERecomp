@@ -3858,6 +3858,151 @@ uint32_t FxRange_New(uint32_t table, uint32_t a, uint32_t b) {
     return p;
 }
 
+// a stage's (ecx) vertex format (+0x18) collected: its actions' (list +0x14, 0x9c9b0), its renderer's (+0x10, its
+// +4) and 0x600, each added through 0xa0860; eax what the last add leaves
+uint32_t FxEffectStage_CollectFormat(uint32_t stage) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_esi(4);
+    const uint32_t format = stage + 0x18;
+    uint32_t eax = ctx.eax;
+    const uint32_t list = at<uint32_t>(stage, 0x14);
+    if (list != 0)
+        eax = CallRegs(0x0009C9B0, {{&X86Context::eax, format}, {&X86Context::ecx, list}, {&X86Context::esi, stage}},
+                       {format});
+    eax = at<uint32_t>(stage, 0x10);
+    if (eax != 0)
+        eax = CallRegs(0x000A0860, {{&X86Context::eax, eax}, {&X86Context::ecx, format}, {&X86Context::esi, stage}},
+                       {at<uint32_t>(eax, 4)});
+    return CallRegs(0x000A0860, {{&X86Context::eax, eax}, {&X86Context::ecx, format}, {&X86Context::esi, stage}}, {0x600});
+}
+
+// an op's (ecx) instance data (+0x70, +0x74, +0x78) set from three values, or all cleared when any is 0
+void FxOp_SetInstances(uint32_t op, uint32_t a, uint32_t b, uint32_t c) {
+    X86Context& ctx = *t_ctx;
+    if (a != 0) {
+        ctx.edx = b;
+        if (b != 0) {
+            ctx.eax = c;
+            if (c != 0) {
+                at<uint32_t>(op, 0x74) = a;
+                at<uint32_t>(op, 0x70) = b;
+                at<uint32_t>(op, 0x78) = c;
+                return;
+            }
+        }
+    }
+    at<uint32_t>(op, 0x74) = 0;
+    at<uint32_t>(op, 0x70) = 0;
+    at<uint32_t>(op, 0x78) = 0;
+}
+
+// an action list's (ecx: actions +0, count word +6) vertex formats (each action's +0x18) added to `format`
+// (0xa0860); eax what the last add leaves, or the count
+uint32_t FxActionList_CollectFormat(uint32_t list, uint32_t format) {
+    StackDepth pushes(8);  // esi, edi
+    uint32_t eax = uint32_t(int32_t(at<int16_t>(list, 6)));
+    const uint32_t begin = at<uint32_t>(list, 0), end = begin + eax * 4;
+    if (begin == end) return eax;
+    StackDepth push_ebx(4);
+    for (uint32_t p = begin; p != end; p += 4) {
+        const uint32_t bits = at<uint32_t>(at<uint32_t>(p, 0), 0x18);
+        eax = CallRegs(0x000A0860, {{&X86Context::eax, eax}, {&X86Context::ecx, format}, {&X86Context::edx, bits},
+                                    {&X86Context::ebx, format}, {&X86Context::esi, p}, {&X86Context::edi, end}},
+                       {bits});
+    }
+    return eax;
+}
+
+// a log (+0 its line count, at most 8; +4 its lines, 0x104 bytes each: a code then the text) given a line: the code
+// and the text formatted (0x1eea95) from the format and the arguments after it; eax what the format leaves, or the
+// line count when the log is full
+uint32_t apsLog_Printf(uint32_t log, uint32_t code, uint32_t format, uint32_t args) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t n = at<uint32_t>(log, 0);
+    ctx.ecx = log;
+    if (int32_t(n) >= 8) return n;
+    at<uint32_t>(log, 0) = n + 1;
+    const uint32_t off = n * 0x104;
+    at<uint32_t>(at<uint32_t>(log, 4) + off, 0) = code;
+    const uint32_t buffer = at<uint32_t>(log, 4) + off + 4;
+    StackDepth push_esi(4);
+    return CallRegs(0x001EEA95, {{&X86Context::eax, off}, {&X86Context::ecx, at<uint32_t>(log, 4)},
+                                 {&X86Context::edx, buffer}, {&X86Context::esi, code}},
+                    {buffer, format, args});
+}
+
+// `count` random values (0x99290) into `out`, the i-th between the range's (ecx) +4 + i*4 and the next value; eax
+// as the last one leaves it
+void FxRange_SampleN(uint32_t range, uint32_t count, uint32_t out) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_ebx(4);
+    if (int32_t(count) <= 0) return;
+    StackDepth pushes(8);  // esi, edi
+    uint32_t p = range + 4;
+    for (uint32_t i = count; i != 0; i--, p += 4, out += 4) {
+        const uint32_t low = at<uint32_t>(p, 0), high = at<uint32_t>(p, 4);
+        ctx.eax = CallRegs(0x00099290, {{&X86Context::eax, high}, {&X86Context::ecx, low}, {&X86Context::ebx, i},
+                                        {&X86Context::esi, p}, {&X86Context::edi, out}},
+                           {low, high});
+        at<float>(out, 0) = float(X87_ST(0));
+        x87_pop(ctx);
+    }
+}
+
+// a stage's (ecx) renderer (+0x10: its destructor, table +0, with 0) and action list (+0x14: 0x9ca90) destroyed and
+// given back to the allocator (its table +8); eax what the last call leaves
+uint32_t FxEffectStage_Release(uint32_t stage) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_esi(4);
+    uint32_t eax = ctx.eax;
+    const uint32_t renderer = at<uint32_t>(stage, 0x10);
+    if (renderer != 0) {
+        const uint32_t table = at<uint32_t>(renderer, 0);
+        CallRegs(at<uint32_t>(table, 0), {{&X86Context::eax, table}, {&X86Context::ecx, renderer}, {&X86Context::esi, stage}},
+                 {0});
+        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+        eax = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8),
+                       {{&X86Context::eax, at<uint32_t>(stage, 0x10)}, {&X86Context::ecx, alloc},
+                        {&X86Context::edx, at<uint32_t>(alloc, 0)}, {&X86Context::esi, stage}},
+                       {at<uint32_t>(stage, 0x10)});
+    }
+    const uint32_t list = at<uint32_t>(stage, 0x14);
+    if (list != 0) {
+        CallRegs(0x0009CA90, {{&X86Context::eax, eax}, {&X86Context::ecx, list}, {&X86Context::esi, stage}}, {});
+        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+        eax = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8),
+                       {{&X86Context::eax, at<uint32_t>(stage, 0x14)}, {&X86Context::ecx, alloc},
+                        {&X86Context::edx, at<uint32_t>(alloc, 0)}, {&X86Context::esi, stage}},
+                       {at<uint32_t>(stage, 0x14)});
+    }
+    return eax;
+}
+
+// a pool set (ecx) destroyed: cleared (0x9bff0), its array given back to the allocator with the allocator's flag
+// (0x909948) off around it, and the global pool set (0x909f08) cleared; eax what the free leaves, or 0
+uint32_t FxPools_Destroy(uint32_t set) {
+    StackDepth pushes(8);  // esi, edi
+    CallRegs(0x0009BFF0, {{&X86Context::ecx, set}, {&X86Context::esi, set}}, {});
+    uint32_t eax = at<uint32_t>(set, 0);
+    if (eax != 0) {
+        StackDepth push_ebx(4);
+        const uint32_t flag = title_global<uint32_t>(0x00909948);
+        title_global<uint32_t>(0x00909948) = 0;
+        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+        eax = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8),
+                       {{&X86Context::eax, at<uint32_t>(alloc, 0)}, {&X86Context::ecx, alloc},
+                        {&X86Context::edx, at<uint32_t>(set, 0)}, {&X86Context::ebx, flag}, {&X86Context::esi, set},
+                        {&X86Context::edi, 0}},
+                       {at<uint32_t>(set, 0)});
+        title_global<uint32_t>(0x00909948) = flag;
+        at<uint32_t>(set, 0) = 0;
+        at<uint16_t>(set, 4) = 0;
+        at<uint16_t>(set, 6) = 0;
+    }
+    title_global<uint32_t>(0x00909F08) = 0;
+    return eax;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -5069,5 +5214,47 @@ DECOMP_FUNC(0009A2A0) {
 
 DECOMP_FUNC(0009A470) {
     ctx.eax = decomp::FxRange_New(0x007C5B20, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the stage in ecx
+DECOMP_FUNC(000963C0) {
+    ctx.eax = decomp::FxEffectStage_CollectFormat(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the op in ecx, three values on the stack (ret 0xc)
+DECOMP_FUNC(0009CC50) {
+    decomp::FxOp_SetInstances(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+
+// the list in ecx, the format on the stack (ret 4)
+DECOMP_FUNC(0009C9B0) {
+    ctx.eax = decomp::FxActionList_CollectFormat(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the log, the code, the format and its arguments on the stack
+DECOMP_FUNC(0009D000) {
+    ctx.eax = decomp::apsLog_Printf(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), ctx.esp + 0x10);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the range in ecx, the count and the output on the stack (ret 8)
+DECOMP_FUNC(00099250) {
+    decomp::FxRange_SampleN(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the stage in ecx
+DECOMP_FUNC(000967C0) {
+    ctx.eax = decomp::FxEffectStage_Release(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the pool set in ecx
+DECOMP_FUNC(0009C120) {
+    ctx.eax = decomp::FxPools_Destroy(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
