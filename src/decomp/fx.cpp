@@ -915,6 +915,171 @@ uint32_t apsActionRandomSpawn_Count(uint32_t action, uint32_t data, uint32_t dat
     return count;
 }
 
+// a sound component's (esi) destructor: its sound (+0x64, a handle of the table 0x962860) stopped (0x2c3400, edi
+// the sound) while it is still live, the base class's table (0x837624) set and its +4 cleared
+void FxSoundComponent_Dtor(uint32_t component) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t handle = at<uint32_t>(component, 0x64);
+    const uint32_t slot = handle & 0xFFF;
+    at<uint32_t>(component, 0) = 0x00837674;
+    ctx.eax = slot;
+    ctx.ecx = handle;
+    if (slot < 0x200) {
+        StackDepth push_edi(4);
+        ctx.edx = handle >> 12;
+        if (ctx.edx == title_global<uint32_t>(0x00962864 + slot * 8) && title_global<uint32_t>(0x00962860 + slot * 8) != 0) {
+            const uint32_t sound = title_global<uint32_t>(0x00962860 + slot * 8);  // the same lookup again
+            ctx.eax = CallRegs(0x002C3400, {{&X86Context::eax, slot}, {&X86Context::ecx, handle >> 12},
+                                            {&X86Context::edx, title_global<uint32_t>(0x00962864 + slot * 8)},
+                                            {&X86Context::edi, sound}},
+                               {});
+        } else if (ctx.edx == title_global<uint32_t>(0x00962864 + slot * 8)) {
+            ctx.eax = 0;
+        }
+    }
+    at<uint32_t>(component, 0) = 0x00837624;
+    at<uint32_t>(component, 4) = 0;
+}
+
+// the component freed to its pool (0x44910 on 0x95f5cc) when asked (bit 0 of the flags)
+void FreeComponent(uint32_t component, uint32_t flags) {
+    if (flags & 1) CallReg(&X86Context::ecx, title_global<uint32_t>(0x0095F5CC), 0x00044910, {component});
+}
+
+// a sound component's deleting destructor (ecx, the flags on the stack)
+void FxSoundComponent_DeletingDtor(uint32_t component, uint32_t flags) {
+    StackDepth push_esi(4);
+    CallReg(&X86Context::esi, component, 0x0029EE30, {});
+    FreeComponent(component, flags);
+}
+
+// a particle component's deleting destructor (ecx, the flags on the stack): its system (+0x2c → +4) told to stop,
+// or the reference cleared when it has none
+void FxParticleComponent_DeletingDtor(uint32_t component, uint32_t flags) {
+    StackDepth push_esi(4);
+    at<uint32_t>(component, 0) = 0x008375E0;
+    const uint32_t owner = at<uint32_t>(component, 0x2C);
+    if (owner != 0) {
+        const uint32_t system = at<uint32_t>(owner, 4);
+        if (system != 0)
+            CallRegs(0x00094800, {{&X86Context::eax, system}, {&X86Context::ecx, system}, {&X86Context::esi, component}},
+                     {});  // FxSystem_Stop
+        else
+            at<uint32_t>(component, 0x2C) = 0;
+    }
+    at<uint32_t>(component, 0) = 0x00837624;
+    at<uint32_t>(component, 4) = 0;
+    FreeComponent(component, flags);
+}
+
+// a shake/rumble component's deleting destructor (ecx, the flags on the stack): its shake ended and rumble let go
+void FxShakeRumbleComponent_DeletingDtor(uint32_t component, uint32_t flags) {
+    StackDepth pushes(8);  // esi, edi
+    at<uint32_t>(component, 0) = 0x008376D0;
+    const uint32_t shake = at<uint32_t>(component, 0x60);
+    if (shake != 0) {
+        CallRegs(0x00298CA0, {{&X86Context::eax, title_global<uint32_t>(0x0095F5C4)}, {&X86Context::esi, component},
+                              {&X86Context::edi, 0}},
+                 {shake});  // pops its argument
+        at<uint32_t>(component, 0x60) = 0;
+    }
+    const uint32_t rumble = at<uint32_t>(component, 0x64);
+    if (rumble != 0) {
+        at<uint32_t>(rumble, 0x3C) = 0;
+        at<uint32_t>(component, 0x64) = 0;
+    }
+    at<uint32_t>(component, 0) = 0x00837624;
+    at<uint32_t>(component, 4) = 0;
+    if (flags & 1)
+        CallRegs(0x00044910, {{&X86Context::ecx, title_global<uint32_t>(0x0095F5CC)}, {&X86Context::edi, 0}}, {component});
+}
+
+// an entity's (eax) sound notification ended: its notify handle (+0x3c4) released (0x2b75c0) and cleared with +0x3c8
+void Entity_EndSoundNotify(uint32_t entity) {
+    StackDepth push_esi(4);
+    if (entity == 0) return;
+    const uint32_t notify = at<uint32_t>(entity, 0x3C4);
+    t_ctx->eax = notify;
+    if (notify == 0) return;
+    t_ctx->eax = CallRegs(0x002B75C0, {{&X86Context::eax, notify}, {&X86Context::esi, entity}}, {notify});  // pops it
+    at<uint32_t>(entity, 0x3C4) = 0;
+    at<uint32_t>(entity, 0x3C8) = 0;
+}
+
+// a DObj handle (at eax) resolved through the table 0x981418 (0x540 entries); 0 when stale
+uint32_t DObjHandle_Resolve(uint32_t at_handle) {
+    const uint32_t handle = at<uint32_t>(at_handle, 0);
+    const uint32_t slot = handle & 0xFFF;
+    t_ctx->ecx = slot;
+    t_ctx->edx = handle;
+    if (slot >= 0x540) return 0;
+    t_ctx->edx = handle >> 12;
+    if ((handle >> 12) != title_global<uint32_t>(0x0098141C + slot * 8)) return 0;
+    return title_global<uint32_t>(0x00981418 + slot * 8);
+}
+
+// lahf after ucomiss with 0: SF 0, ZF, AF 0, PF, bit 1, CF
+uint32_t LahfCompareZero(uint32_t eax, float v) {
+    const bool unordered = v != v;
+    const uint32_t zf = unordered || v == 0.0f, pf = unordered, cf = unordered || v < 0.0f;
+    return (eax & 0xFFFF00FFu) | ((zf << 6 | pf << 2 | 2u | cf) << 8);
+}
+
+// a camera shake's (ecx) amplitudes set: the first (xmm0) into +0x18 and +0x28, the second (the stack) into +0x14 and
+// +0x24, each only when it is not 0
+void CameraShake_SetAmplitude(uint32_t shake, float a, float b) {
+    X86Context& ctx = *t_ctx;
+    if (!(a == 0.0f)) {
+        at<float>(shake, 0x18) = a;
+        at<float>(shake, 0x28) = a;
+    }
+    if (!(b == 0.0f)) {
+        at<float>(shake, 0x14) = b;
+        at<float>(shake, 0x24) = b;
+    }
+    ctx.eax = LahfCompareZero(ctx.eax, b);
+    ctx.xmm[0].f[0] = b;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    ctx.xmm[1].u[0] = ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+}
+
+// a command's placement (eax) set to the identity quaternion (0x82e290) twice and no owner (-1)
+void FXCmd_InitPlacement(uint32_t placement) {
+    for (uint32_t i = 0; i < 16; i += 4) {
+        at<uint32_t>(placement, i) = title_global<uint32_t>(0x0082E290 + i);
+        at<uint32_t>(placement, 0x10 + i) = title_global<uint32_t>(0x0082E290 + i);
+    }
+    at<uint32_t>(placement, 0x20) = 0xFFFFFFFF;
+    t_ctx->ecx = placement + 0x10;
+    t_ctx->edx = title_global<uint32_t>(0x0082E29C);
+}
+
+// a 32-byte string (esi) formatted (vsprintf 0x1eea95 with the caller's arguments), its length kept in its last byte
+uint32_t FixedStr32_Format(uint32_t str, uint32_t format, uint32_t args) {
+    at<uint8_t>(str, 0x1F) = 0;
+    at<uint8_t>(str, 0) = 0;
+    CallRegs(0x001EEA95, {{&X86Context::eax, args}, {&X86Context::ecx, format}}, {str, format, args});
+    uint32_t n = 0;
+    while (at<uint8_t>(str, n) != 0) n++;
+    at<uint8_t>(str, 0x1F) = uint8_t(n);
+    t_ctx->edx = str + 1;
+    t_ctx->ecx &= ~0xFFu;
+    return str;
+}
+
+// the effect lights (0x988714, count 0x98871c) each freed (0x428d0) and the list emptied (0x13970: ebx 0, esi the
+// list)
+uint32_t FX_FreeAllEffectLights() {
+    StackDepth pushes(12);  // ebx, esi, edi
+    const uint32_t begin = title_global<uint32_t>(0x00988714);
+    const uint32_t end = begin + title_global<uint32_t>(0x0098871C) * 4;
+    for (uint32_t p = begin; p != end; p += 4)
+        if (at<uint32_t>(p, 0) != 0)
+            CallRegs(0x000428D0, {{&X86Context::eax, at<uint32_t>(p, 0)}, {&X86Context::esi, p}, {&X86Context::edi, end}},
+                     {at<uint32_t>(p, 0)});
+    return CallRegs(0x00013970, {{&X86Context::ebx, 0}, {&X86Context::esi, 0x00988714}, {&X86Context::edi, end}}, {});
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -1305,4 +1470,64 @@ DECOMP_FUNC(000A1380) {
 DECOMP_FUNC(000A0EC0) {
     ctx.eax = decomp::apsActionRandomSpawn_Count(ctx.ecx, decomp::Arg(ctx, 0), ctx.esp + 4, ctx.esp + 8);
     ctx.esp += 4 + 8;
+}
+
+// the component in esi
+DECOMP_FUNC(0029EE30) {
+    decomp::FxSoundComponent_Dtor(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the component in ecx, the flags on the stack (ret 4); the component in eax
+DECOMP_FUNC(00024320) {
+    decomp::FxSoundComponent_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.eax = ctx.ecx;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00024350) {
+    decomp::FxParticleComponent_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.eax = ctx.ecx;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(000243A0) {
+    decomp::FxShakeRumbleComponent_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.eax = ctx.ecx;
+    ctx.esp += 4 + 4;
+}
+
+// the entity in eax
+DECOMP_FUNC(0029B7F0) {
+    decomp::Entity_EndSoundNotify(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the handle's address in eax; the DObj in eax
+DECOMP_FUNC(000244C0) {
+    ctx.eax = decomp::DObjHandle_Resolve(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the shake in ecx, the first amplitude in xmm0, the second on the stack (ret 4)
+DECOMP_FUNC(002AE740) {
+    decomp::CameraShake_SetAmplitude(ctx.ecx, ctx.xmm[0].f[0], decomp::ArgF(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the placement in eax
+DECOMP_FUNC(00023A70) {
+    decomp::FXCmd_InitPlacement(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the string in esi, the format and its arguments on the stack; the string in eax
+DECOMP_FUNC(000244F0) {
+    ctx.eax = decomp::FixedStr32_Format(ctx.esi, decomp::Arg(ctx, 0), ctx.esp + 8);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00236AA0) {
+    ctx.eax = decomp::FX_FreeAllEffectLights();
+    decomp::ReturnCdecl(ctx);
 }
