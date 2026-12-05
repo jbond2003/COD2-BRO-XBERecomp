@@ -25,6 +25,8 @@ uint32_t SkipStaticAB(uint32_t context, uint32_t step) {
     return AlignAndStep(at<uint32_t>(context, 0x04), a, 4, step);
 }
 
+void ClearUpper(int r) { t_ctx->xmm[r].u[1] = t_ctx->xmm[r].u[2] = t_ctx->xmm[r].u[3] = 0; }
+
 }  // namespace
 
 // NAL_PosOri_InitState: the state space of a position+orientation group: the cursor (second argument's slot)
@@ -36,12 +38,55 @@ uint32_t NAL_PosOri_InitState(uint32_t group, uint32_t slot) {
     return aligned;
 }
 
+// NAL_Float4_AddTo: out (first argument) = in (second) + self (ecx), four floats
+void NAL_Float4_AddTo(uint32_t self, uint32_t out, uint32_t in) {
+    auto& x = t_ctx->xmm;
+    for (int r = 0; r < 4; r++) {
+        const uint32_t off = uint32_t(3 - r) * 4;
+        x[r].f[0] = at<float>(in, off);
+        ClearUpper(r);
+        const float s = x[r].f[0] + at<float>(self, off);
+        x[r].f[0] = s;
+    }
+    at<float>(out, 0x00) = x[3].f[0];
+    at<float>(out, 0x04) = x[2].f[0];
+    at<float>(out, 0x08) = x[1].f[0];
+    at<float>(out, 0x0C) = x[0].f[0];
+}
+
 // NAL_SkipPrefixedStreams4: four length-prefixed byte streams skipped at the cursor (the argument's slot)
 void NAL_SkipPrefixedStreams4(uint32_t slot) {
     for (int i = 0; i < 4; i++) {
         const uint32_t p = at<uint32_t>(slot, 0);
         at<uint32_t>(slot, 0) = p + at<uint8_t>(p, 0) + 1;
     }
+}
+
+// Quat_ToShort4: the quaternion (the argument, aligned) times [0x0083f258], truncated to four shorts at out (ecx)
+void Quat_ToShort4(uint32_t out, uint32_t quat) {
+    auto& x = t_ctx->xmm;
+    const float scale = g(0x0083F258);
+    for (int i = 0; i < 4; i++) x[0].f[i] = scale;
+    for (int i = 0; i < 4; i++) {
+        const float v = at<float>(quat, uint32_t(i) * 4) * x[0].f[i];
+        x[1].f[i] = v;
+    }
+    for (int i = 0; i < 4; i++) at<uint16_t>(out, uint32_t(i) * 2) = uint16_t(sse_cvtt(x[1].f[i]));
+}
+
+// Short4_ToQuat: the four shorts (ecx) as floats times [0x007c2410] into out (the argument, unaligned)
+void Short4_ToQuat(uint32_t shorts, uint32_t out) {
+    auto& x = t_ctx->xmm;
+    const float scale = g(0x007C2410);
+    x[0].f[0] = scale;
+    ClearUpper(0);
+    for (int i = 0; i < 4; i++) x[1].f[i] = float(int32_t(int16_t(at<uint16_t>(shorts, uint32_t(i) * 2))));
+    for (int i = 0; i < 4; i++) x[0].f[i] = scale;
+    for (int i = 0; i < 4; i++) {
+        const float v = x[1].f[i] * x[0].f[i];
+        x[1].f[i] = v;
+    }
+    for (int i = 0; i < 4; i++) at<float>(out, uint32_t(i) * 4) = x[1].f[i];
 }
 
 // a channel state copy: the destination cursor (dst_slot) and then the source cursor (src_slot) aligned up to
@@ -61,6 +106,53 @@ uint32_t NAL_CopyChannelState(uint32_t group, uint32_t dst_slot, uint32_t src_sl
     return n;
 }
 
+// NAL_RleReader_ReadBytes: count (third argument) bytes from the RLE reader (ecx: {pointer, run left, value}; the
+// stream {count, value} byte pairs) to dst (first), stride (second) apart. eax as the game leaves it
+uint32_t NAL_RleReader_ReadBytes(uint32_t reader, uint32_t dst, uint32_t stride, uint32_t count) {
+    uint32_t eax = count;
+    for (uint32_t n = count; n != 0; n--, dst += stride) {
+        if (at<uint8_t>(reader, 0x04) == 0) {
+            const uint32_t p = at<uint32_t>(reader, 0);
+            at<uint32_t>(reader, 0) = p + 1;
+            at<uint8_t>(reader, 0x04) = at<uint8_t>(p, 0);
+            at<uint8_t>(reader, 0x05) = at<uint8_t>(p + 1, 0);
+            at<uint32_t>(reader, 0) = p + 2;
+            eax = p + 2;
+        }
+        const uint8_t value = at<uint8_t>(reader, 0x05);
+        eax = (eax & ~0xFFu) | value;
+        at<uint8_t>(dst, 0) = value;
+        at<uint8_t>(reader, 0x04) = uint8_t(at<uint8_t>(reader, 0x04) - 1);
+    }
+    return eax;
+}
+
+// NAL_Packed8_DequantizeFloat3: three signed bytes times the scale plus the bias (the parameters' +8 and +4) into
+// out; xmm0-xmm7 as the game leaves them
+void NAL_Packed8_DequantizeFloat3(uint32_t out, uint32_t bytes, uint32_t params) {
+    auto& x = t_ctx->xmm;
+    x[3].f[0] = at<float>(params, 8);
+    ClearUpper(3);
+    x[4].f[0] = at<float>(params, 4);
+    ClearUpper(4);
+    x[7].f[0] = float(int32_t(int8_t(at<uint8_t>(bytes, 0))));
+    x[1].f[0] = float(int32_t(int8_t(at<uint8_t>(bytes, 1))));
+    const float b2 = float(int32_t(int8_t(at<uint8_t>(bytes, 2))));
+    x[0] = x[3];
+    x[0].f[0] = x[0].f[0] * x[7].f[0];
+    x[0].f[0] = x[0].f[0] + x[4].f[0];
+    x[5] = x[4];
+    x[2].f[0] = b2;
+    x[1].f[0] = x[1].f[0] * x[3].f[0];
+    at<float>(out, 0) = x[0].f[0];
+    x[1].f[0] = x[1].f[0] + x[5].f[0];
+    x[6] = x[4];
+    x[2].f[0] = x[2].f[0] * x[3].f[0];
+    x[2].f[0] = x[2].f[0] + x[6].f[0];
+    at<float>(out, 4) = x[1].f[0];
+    at<float>(out, 8) = x[2].f[0];
+}
+
 // NAL_SignalCounter_SkipStatic: the context {anim, group, -, &count}: for each channel of the group (+0x28, from
 // bit +0x24) whose bit is set in the anim's +0x54 bit table, the count up one. The group
 uint32_t NAL_SignalCounter_SkipStatic(uint32_t context) {
@@ -74,6 +166,82 @@ uint32_t NAL_SignalCounter_SkipStatic(uint32_t context) {
         group = at<uint32_t>(context, 0x04);
     }
     return group;
+}
+
+// Quat_ToByte3: the quaternion (the argument, aligned; negated through the sign mask [0x007c2100] when its w is
+// below [0x0083eafc]) times [0x0083ed88], its x, y and z truncated to bytes at out (ecx)
+void Quat_ToByte3(uint32_t out, uint32_t quat) {
+    auto& x = t_ctx->xmm;
+    uint32_t q[4];
+    for (int i = 0; i < 4; i++) q[i] = at<uint32_t>(quat, uint32_t(i) * 4);
+    x[0].f[0] = at<float>(quat, 0x0C);
+    ClearUpper(0);
+    if (!(x[0].f[0] >= g(0x0083EAFC))) {
+        for (int i = 0; i < 4; i++) q[i] ^= title_global<uint32_t>(0x007C2100 + uint32_t(i) * 4);
+    }
+    const float scale = g(0x0083ED88);
+    for (int i = 0; i < 4; i++) {
+        x[0].f[i] = scale;
+        const float v = std::bit_cast<float>(q[i]) * scale;
+        x[1].f[i] = v;
+    }
+    for (int i = 0; i < 3; i++) at<uint8_t>(out, uint32_t(i)) = uint8_t(sse_cvtt(x[1].f[i]));
+}
+
+// NAL_Packed16EntropyIKSpin_Blend: count (first argument) channels of 0x50 bytes blended by
+// NAL_Packed16EntropyIKSpin_Lerp (eax the fourth argument's, ecx the third's, then the second's, t and 1 - t), the
+// three cursors moving together; the count's slot counts down. eax as the game leaves it
+uint32_t NAL_Packed16EntropyIKSpin_Blend(uint32_t args) {
+    auto& x = t_ctx->xmm;
+    uint32_t eax = at<uint32_t>(args, 0);
+    x[0].f[0] = g(0x0083EB20);
+    ClearUpper(0);
+    const float rest = x[0].f[0] - at<float>(args, 0x10);
+    x[0].f[0] = rest;
+    if (int32_t(eax) <= 0) return eax;
+    uint32_t a = at<uint32_t>(args, 4), b = at<uint32_t>(args, 8), c = at<uint32_t>(args, 0x0C);
+    const uint32_t t = at<uint32_t>(args, 0x10);
+    do {
+        CallRegs(0x0008CC40, {{&X86Context::eax, c}, {&X86Context::ecx, b}}, {a, t, Bits(rest)});
+        a += 0x50, b += 0x50, c += 0x50;
+        eax = at<uint32_t>(args, 0) - 1;
+        at<uint32_t>(args, 0) = eax;
+    } while (eax != 0);
+    return eax;
+}
+
+// NAL_EntropyReader_DecodeShorts: count (third argument) values decoded by the reader (ecx,
+// NAL_EntropyReader_DecodeFloats into the floats at the seventh argument, with the fourth), each (value + bias) *
+// scale (sixth, fifth) saturated to a short ([0x007c240c] and [0x0083f258]) at dst (first), stride (second) apart
+uint32_t NAL_EntropyReader_DecodeShorts(uint32_t reader, uint32_t args) {
+    auto& x = t_ctx->xmm;
+    auto arg = [&](uint32_t i) { return at<uint32_t>(args, i * 4); };
+    const uint32_t floats = arg(6), count = arg(2);
+    uint32_t eax = CallRegs(0x0007CB10, {{&X86Context::ecx, reader}, {&X86Context::eax, floats}}, {floats, 4, count, arg(3)});
+    if (count == 0) return eax;
+    x[1].f[0] = at<float>(args, 0x14);
+    ClearUpper(1);
+    x[2].f[0] = at<float>(args, 0x10);
+    ClearUpper(2);
+    const uint32_t stride = arg(1);
+    x[3].f[0] = g(0x007C240C);
+    ClearUpper(3);
+    x[4].f[0] = g(0x0083F258);
+    ClearUpper(4);
+    eax = arg(0);
+    uint32_t src = floats;
+    for (uint32_t n = count; n != 0; n--, src += 4, eax += stride) {
+        x[0].f[0] = at<float>(src, 0);
+        ClearUpper(0);
+        const float s = x[0].f[0] + x[1].f[0];
+        x[0].f[0] = s;
+        const float m = x[0].f[0] * x[2].f[0];
+        x[0].f[0] = m;
+        if (x[3].f[0] > m) at<uint16_t>(eax, 0) = 0x8001;
+        else if (m > x[4].f[0]) at<uint16_t>(eax, 0) = 0x7FFF;
+        else at<uint16_t>(eax, 0) = uint16_t(sse_cvtt(m));
+    }
+    return eax;
 }
 
 }  // namespace decomp
@@ -90,6 +258,14 @@ DECOMP_FUNC(00082920) {
     ctx.eax = decomp::NAL_PosOri_InitState(decomp::Arg(ctx, 0), slot);
     ctx.ecx = slot;
     ctx.edx = decomp::at<uint32_t>(slot, 0);
+    ctx.esp += 4 + 8;
+}
+
+// self in ecx, out and in popped by the callee; out in eax
+DECOMP_FUNC(00080BE0) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    decomp::NAL_Float4_AddTo(ctx.ecx, out, decomp::Arg(ctx, 1));
+    ctx.eax = out;
     ctx.esp += 4 + 8;
 }
 
@@ -122,6 +298,14 @@ DECOMP_FUNC(000809D0) {
     decomp::ReturnCdecl(ctx);
 }
 
+// out in ecx, the quaternion popped by the callee; out in eax
+DECOMP_FUNC(000866E0) {
+    const uint32_t out = ctx.ecx;
+    decomp::Quat_ToShort4(out, decomp::Arg(ctx, 0));
+    ctx.eax = out;
+    ctx.esp += 4 + 4;
+}
+
 // NAL_Packed8Float1_SkipStatic: the context {-, group, &stream A} on the stack (cdecl): stream A aligned to 4, then
 // 8 per channel ({bias, scale} records); &stream A in eax
 DECOMP_FUNC(0007D650) {
@@ -129,6 +313,14 @@ DECOMP_FUNC(0007D650) {
     ctx.eax = decomp::AlignAndStep(decomp::at<uint32_t>(context, 0x04), decomp::at<uint32_t>(context, 0x08), 4, 8);
     ctx.edx = context;
     decomp::ReturnCdecl(ctx);
+}
+
+// the shorts in ecx, out popped by the callee; out in eax
+DECOMP_FUNC(000822B0) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    decomp::Short4_ToQuat(ctx.ecx, out);
+    ctx.eax = out;
+    ctx.esp += 4 + 4;
 }
 
 // NAL_Int1_CopyState: the group, destination and source cursor slots on the stack (cdecl), one byte per channel;
@@ -156,6 +348,22 @@ DECOMP_FUNC(00083BB0) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the reader in ecx, dst, stride and count popped by the callee
+DECOMP_FUNC(0007C260) {
+    ctx.eax = decomp::NAL_RleReader_ReadBytes(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0x0C;
+}
+
+// out, the bytes and the parameters (fifth argument) on the stack (cdecl); eax and ecx the last two words written
+DECOMP_FUNC(0007E9D0) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    decomp::NAL_Packed8_DequantizeFloat3(out, decomp::Arg(ctx, 1), decomp::Arg(ctx, 4));
+    ctx.eax = decomp::at<uint32_t>(out, 8);
+    ctx.ecx = decomp::at<uint32_t>(out, 4);
+    ctx.edx = out;
+    decomp::ReturnCdecl(ctx);
+}
+
 // NAL_Float3_SkipFixedBlock: the context on the stack (cdecl): stream B aligned to 4 plus 4, stream A aligned to 4
 // plus 12 per channel; &stream A in eax
 DECOMP_FUNC(00080C60) {
@@ -175,6 +383,26 @@ DECOMP_FUNC(00081E60) {
 DECOMP_FUNC(0007C570) {
     ctx.eax = decomp::NAL_SignalCounter_SkipStatic(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
+}
+
+// out in ecx, the quaternion popped by the callee; out in eax
+DECOMP_FUNC(00086010) {
+    const uint32_t out = ctx.ecx;
+    decomp::Quat_ToByte3(out, decomp::Arg(ctx, 0));
+    ctx.eax = out;
+    ctx.esp += 4 + 4;
+}
+
+// five arguments popped by the callee (the count's slot reused)
+DECOMP_FUNC(0008D1E0) {
+    ctx.eax = decomp::NAL_Packed16EntropyIKSpin_Blend(ctx.esp + 4);
+    ctx.esp += 4 + 0x14;
+}
+
+// the reader in ecx, seven arguments popped by the callee
+DECOMP_FUNC(0008D6B0) {
+    ctx.eax = decomp::NAL_EntropyReader_DecodeShorts(ctx.ecx, ctx.esp + 4);
+    ctx.esp += 4 + 0x1C;
 }
 
 // the channel classes' small slots: type tags and value sizes (no arguments)

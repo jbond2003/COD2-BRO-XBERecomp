@@ -39,3 +39,11 @@
 | NAL_Entropy_SkipStatic4 | 0x81E60 | nal_codec.cpp | play check (10) |
 | NAL_SignalCounter_SkipStatic | 0x7C570 | nal_codec.cpp | fork test (200) |
 | NAL_SkipPrefixedStreams4 | 0x809D0 | nal_codec.cpp | play check (1) |
+| NAL_Float4_AddTo | 0x80BE0 | nal_codec.cpp | fork test (300, xmm0-4) |
+| Quat_ToShort4 | 0x866E0 | nal_codec.cpp | play check (300) |
+| Short4_ToQuat | 0x822B0 | nal_codec.cpp | play check (300) |
+| NAL_RleReader_ReadBytes | 0x7C260 | nal_codec.cpp | fork test (300) |
+| NAL_Packed8_DequantizeFloat3 | 0x7E9D0 | nal_codec.cpp | fork test (300, xmm0-4) |
+| Quat_ToByte3 | 0x86010 | nal_codec.cpp | fork test (400, xmm0-4) |
+| NAL_Packed16EntropyIKSpin_Blend | 0x8D1E0 | nal_codec.cpp | fork test (200, real lerp) |
+| NAL_EntropyReader_DecodeShorts | 0x8D6B0 | nal_codec.cpp | fork test (400, real decoder, zero modes) |
