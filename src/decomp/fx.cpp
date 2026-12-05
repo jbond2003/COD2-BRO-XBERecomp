@@ -6245,6 +6245,497 @@ void FxSphereSurfaceDomain_Generate(uint32_t domain, uint32_t out) {
     ctx.edx = at<uint32_t>(domain, 0x1C);
 }
 
+// a 16-byte item (`item`) pushed on an array of them (ecx: data +0, capacity word +4, count word +6); a full array
+// first moved to a new block (0x29a40 with the new capacity, the count +4 above 3 or +1, and the count +1; the
+// items copied, a stack counter running down; the old block given back with the allocator's flag 0x909948 off
+// around it). 1, or 0 when out of memory
+uint32_t FxArray16_Push(uint32_t array, uint32_t item) {
+    const uint32_t entry = t_ctx->esp;
+    StackDepth frame(0xC);  // 8 of locals, esi
+    const int16_t count16 = at<int16_t>(array, 6);
+    if (count16 < at<int16_t>(array, 4)) {
+        const uint32_t d = at<uint32_t>(array, 0) + uint32_t(int32_t(count16)) * 16;
+        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(d, i) = at<uint32_t>(item, i);
+        at<uint16_t>(array, 6) = uint16_t(at<uint16_t>(array, 6) + 1);
+        return 1;
+    }
+    StackDepth push_ebx(4);
+    const int32_t count = count16;
+    const uint32_t cap = count > 3 ? uint32_t(count + 4) : uint32_t(count + 1);
+    kernel::W32(entry - 8, cap);
+    StackDepth push_edi(4);
+    const uint32_t data = CallRegs(0x00029A40, {{&X86Context::eax, cap}, {&X86Context::ecx, array},
+                                                {&X86Context::edx, uint32_t(count + 1)},
+                                                {&X86Context::ebx, uint32_t(count)}, {&X86Context::esi, array}},
+                                   {cap, uint32_t(count + 1)});
+    if (data == 0) return 0;
+    StackDepth push_ebp(4);
+    if (count > 0) {
+        kernel::W32(entry - 4, uint32_t(count));
+        for (uint32_t off = 0; kernel::R32(entry - 4) != 0; off += 16) {
+            const uint32_t s = at<uint32_t>(array, 0) + off;
+            for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(off + data, i) = at<uint32_t>(s, i);
+            kernel::W32(entry - 4, kernel::R32(entry - 4) - 1);
+        }
+    }
+    if (at<uint32_t>(array, 0) != 0) {
+        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+        const uint32_t flag = title_global<uint32_t>(0x00909948);
+        title_global<uint32_t>(0x00909948) = 0;
+        CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, at<uint32_t>(array, 0)},
+                                                          {&X86Context::ecx, alloc},
+                                                          {&X86Context::edx, at<uint32_t>(alloc, 0)},
+                                                          {&X86Context::ebx, uint32_t(count)},
+                                                          {&X86Context::ebp, flag}, {&X86Context::esi, array},
+                                                          {&X86Context::edi, data}},
+                 {at<uint32_t>(array, 0)});
+        title_global<uint32_t>(0x00909948) = flag;
+        at<uint32_t>(array, 0) = 0;
+        at<uint16_t>(array, 4) = 0;
+        at<uint16_t>(array, 6) = 0;
+    }
+    at<uint16_t>(array, 6) = uint16_t(count);
+    at<uint32_t>(array, 0) = data;
+    at<uint16_t>(array, 4) = uint16_t(kernel::R32(entry - 8));
+    const uint32_t d = uint32_t(int32_t(int16_t(count))) * 16 + data;
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(d, i) = at<uint32_t>(item, i);
+    at<uint16_t>(array, 6) = uint16_t(at<uint16_t>(array, 6) + 1);
+    return 1;
+}
+
+// the inverse of a rigid 4x4 matrix (`m`: three axis rows, then the origin) into `out`: the 3x3 part transposed (by
+// shufps, the fourth lanes of each new row repeating its third), and the new origin the transposed rows times the
+// origin's x, y, z summed (z, y and x products; x + y, then + z), its signs flipped (0x7c8700), all through 16-byte
+// aligned locals. eax `out`, xmm0 the unflipped origin
+void FxMatrix_RigidInverse(uint32_t out, uint32_t m) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t A = (entry - 4) & ~15u, E = A - 0xB0;
+    kernel::W32(E + 4, ctx.esi);
+    kernel::W32(E, ctx.edi);
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(E + 0x30 + i, at<uint32_t>(m, i));
+    const X86Xmm r0 = PsLoad(E + 0x30);
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(E + 0x20 + i, at<uint32_t>(m, 0x10 + i));
+    const X86Xmm r1 = PsLoad(E + 0x20);
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(E + 0x10 + i, at<uint32_t>(m, 0x20 + i));
+    const X86Xmm r2 = PsLoad(E + 0x10);
+    X86Xmm cx, cy, cz;
+    cx.u[0] = r0.u[0], cx.u[1] = r1.u[0], cx.u[2] = r2.u[0], cx.u[3] = r2.u[0];
+    cy.u[0] = r0.u[1], cy.u[1] = r1.u[1], cy.u[2] = r2.u[1], cy.u[3] = r2.u[1];
+    cz.u[0] = r0.u[2], cz.u[1] = r1.u[2], cz.u[2] = r2.u[2], cz.u[3] = r2.u[2];
+    for (uint32_t i = 0; i < 4; i++) {
+        kernel::W32(E + 0x10 + i * 4, cx.u[i]);
+        kernel::W32(E + 0x40 + i * 4, cx.u[i]);
+    }
+    for (uint32_t i = 0; i < 4; i++) {
+        kernel::W32(E + 0x30 + i * 4, cy.u[i]);
+        kernel::W32(E + 0x50 + i * 4, cy.u[i]);
+    }
+    for (uint32_t i = 0; i < 4; i++) {
+        kernel::W32(E + 0x20 + i * 4, cz.u[i]);
+        kernel::W32(E + 0x60 + i * 4, cz.u[i]);
+    }
+    for (uint32_t i = 0; i < 0x30; i += 4) kernel::W32(E + 0x70 + i, kernel::R32(E + 0x40 + i));
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(E + 0x10 + i, at<uint32_t>(m, 0x30 + i));
+    const X86Xmm t = PsLoad(E + 0x10);
+    const X86Xmm z = PsMul(PsLoad(E + 0x90), PsSplat(t, 2));
+    const X86Xmm y = PsMul(PsLoad(E + 0x80), PsSplat(t, 1));
+    X86Xmm s = PsMul(PsLoad(E + 0x70), PsSplat(t, 0));
+    s = PsAdd(s, y);
+    s = PsAdd(s, z);
+    const X86Xmm neg = PsXor(PsLoad(0x007C8700), s);
+    for (uint32_t i = 0; i < 4; i++) kernel::W32(E + 0xA0 + i * 4, neg.u[i]);
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(out, i) = kernel::R32(E + 0x70 + i);
+    ctx.xmm[0] = s;
+    ctx.xmm[1] = neg;
+    ctx.xmm[2] = z;
+    ctx.xmm[3] = y;
+    ctx.xmm[4] = cx;
+    ctx.eax = out;
+    ctx.ecx = 0;
+    ctx.edx = at<uint32_t>(m, 0x38);
+}
+
+// an emitter table (ecx: data +0 of 0x2c-byte entries, capacity word +4, count word +6) given `count` entries:
+// within its capacity, the new entries cleared; above it, a new table (0x96d70) with the old entries copied in, the
+// old data given back with the allocator's flag (0x909948) off around it, and the capacity set too. 1, or 0 when out
+// of memory
+uint32_t FxEmitterTable_Resize(uint32_t table, uint32_t count) {
+    StackDepth pushes(16);  // ebx, ebp, esi, edi
+    if (int32_t(count) <= int32_t(at<int16_t>(table, 4))) {
+        const int32_t old = int32_t(at<int16_t>(table, 6));
+        if (int32_t(count) > old) {
+            const uint32_t data = at<uint32_t>(table, 0);
+            const uint32_t end = count * 0x2C + data;
+            for (uint32_t e = uint32_t(old) * 0x2C + data; e != end; e += 0x2C)
+                if (e != 0)
+                    for (uint32_t i = 0; i < 0x2C; i += 4) at<uint32_t>(e, i) = 0;
+        }
+        at<uint16_t>(table, 6) = uint16_t(count);
+        return 1;
+    }
+    const uint32_t fresh = CallRegs(0x00096D70, {{&X86Context::eax, uint32_t(int32_t(at<int16_t>(table, 4)))},
+                                                 {&X86Context::ecx, table}, {&X86Context::ebp, count},
+                                                 {&X86Context::esi, table}},
+                                    {count});
+    if (fresh == 0) return 0;
+    for (int32_t i = 0; i < int32_t(at<int16_t>(table, 6)); i++)
+        for (uint32_t k = 0; k < 0x2C; k += 4)
+            at<uint32_t>(fresh + uint32_t(i) * 0x2C, k) = at<uint32_t>(at<uint32_t>(table, 0) + uint32_t(i) * 0x2C, k);
+    if (at<uint32_t>(table, 0) != 0) {
+        const uint32_t flag = title_global<uint32_t>(0x00909948);
+        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
+        title_global<uint32_t>(0x00909948) = 0;
+        CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, at<uint32_t>(table, 0)},
+                                                          {&X86Context::ecx, alloc},
+                                                          {&X86Context::edx, at<uint32_t>(alloc, 0)},
+                                                          {&X86Context::ebx, fresh}, {&X86Context::ebp, count},
+                                                          {&X86Context::esi, table}, {&X86Context::edi, flag}},
+                 {at<uint32_t>(table, 0)});
+        title_global<uint32_t>(0x00909948) = flag;
+        at<uint32_t>(table, 0) = 0;
+        at<uint16_t>(table, 4) = 0;
+        at<uint16_t>(table, 6) = 0;
+    }
+    at<uint32_t>(table, 0) = fresh;
+    at<uint16_t>(table, 6) = uint16_t(count);
+    at<uint16_t>(table, 4) = uint16_t(count);
+    return 1;
+}
+
+// a pool's (ecx: slots +0, used +4, +8, lowest +0xc, highest +0x10, slot size +0x14, slot list +0x1c) statistics
+// into `stats` (0x48 bytes, cleared first; nothing more for a pool without slots): the counts and their percentages
+// of the slots, the bytes used and in all, and the bytes wasted by the used slots (each 8-byte slot entry flagged 1
+// in its fourth byte: the slot size less its 24-bit size; the argument slot counting down) and their percentages.
+// eax the last percentage
+uint32_t FxPool_GetStats(uint32_t pool, uint32_t stats) {
+    const uint32_t entry = t_ctx->esp;
+    StackDepth pushes(12);  // ebx, esi, edi
+    for (uint32_t i = 0; i < 0x48; i += 4) at<uint32_t>(stats, i) = 0;
+    const int32_t n = int32_t(at<uint32_t>(pool, 0));
+    if (n == 0) return 0;
+    StackDepth push_ebp(4);
+    at<uint32_t>(stats, 0) = uint32_t(n);
+    const int32_t used = int32_t(at<uint32_t>(pool, 4));
+    at<uint32_t>(stats, 4) = uint32_t(used);
+    at<uint32_t>(stats, 0x2C) = uint32_t(int32_t(uint32_t(used) * 100u) / n);
+    const int32_t left = int32_t(at<uint32_t>(pool, 0) - at<uint32_t>(pool, 4));
+    at<uint32_t>(stats, 8) = uint32_t(left);
+    at<uint32_t>(stats, 0x30) = uint32_t(int32_t(uint32_t(left) * 100u) / n);
+    const int32_t third = int32_t(at<uint32_t>(pool, 8));
+    at<uint32_t>(stats, 0xC) = uint32_t(third);
+    at<uint32_t>(stats, 0x34) = uint32_t(int32_t(uint32_t(third) * 100u) / n);
+    at<uint32_t>(stats, 0x10) = at<uint32_t>(pool, 0x14);
+    const uint32_t lowest = at<uint32_t>(pool, 0xC);
+    at<uint32_t>(stats, 0x14) = lowest == 0x7FFFFFFFu ? 0 : lowest;
+    const uint32_t highest = at<uint32_t>(pool, 0x10);
+    at<uint32_t>(stats, 0x18) = highest == 0xFFFFFFFFu ? 0 : highest;
+    const int32_t bytes_used = int32_t(at<uint32_t>(pool, 0x14) * at<uint32_t>(pool, 4));
+    at<uint32_t>(stats, 0x20) = uint32_t(bytes_used);
+    const int32_t bytes = int32_t(at<uint32_t>(pool, 0x14) * at<uint32_t>(pool, 0));
+    const int32_t q = int32_t(uint32_t(bytes_used) * 100u) / bytes;
+    at<uint32_t>(stats, 0x1C) = uint32_t(bytes);
+    at<uint32_t>(stats, 0x38) = uint32_t(q);
+    const int32_t q2 = int32_t(at<uint32_t>(stats, 0x24) * 100u) / bytes;
+    at<uint32_t>(stats, 0x24) = uint32_t(bytes - bytes_used);
+    at<uint32_t>(stats, 0x3C) = uint32_t(q2);
+    uint32_t waste = 0;
+    const int32_t count = int32_t(at<uint32_t>(pool, 0));
+    if (count > 0) {
+        uint32_t e = at<uint32_t>(pool, 0x1C) + 4;
+        kernel::W32(entry + 4, uint32_t(count));
+        for (;;) {
+            if (at<uint8_t>(e, 3) == 1) waste += at<uint32_t>(pool, 0x14) - uint32_t(int32_t(at<uint32_t>(e, 0) << 8) >> 8);
+            e += 8;
+            const uint32_t c = kernel::R32(entry + 4) - 1;
+            kernel::W32(entry + 4, c);
+            if (c == 0) break;
+        }
+    }
+    at<uint32_t>(stats, 0x28) = waste;
+    if (bytes_used != 0) at<uint32_t>(stats, 0x40) = uint32_t(int32_t(waste * 100u) / bytes_used);
+    else at<uint32_t>(stats, 0x40) = 0;
+    const uint32_t last = uint32_t(int32_t(waste * 100u) / int32_t(at<uint32_t>(stats, 0x1C)));
+    at<uint32_t>(stats, 0x44) = last;
+    return last;
+}
+
+// a node's (`node`) object lights: the light set's (`set`) lights touching the sphere (x, y, z, radius) selected
+// (FxLightSet_SelectObjectLights), and for each of the first four in its list (+0x20, ending at the set or 0) a light
+// made for the sphere's centre (0x70120, the centre through a 16-byte aligned local) and its direction (0x9e0c0 with
+// `axis`) put in `out` with its signs flipped (0x7c6bf0), the light's colour (+0x10, +0x14, +0x18) in the columns of
+// `lights` (+0, +0x10, +0x20 at the light's index); the slots left zeroed, and the set's ambient (+0x60) to
+// `lights` +0x30. eax the ambient's third value
+uint32_t FxNode_ComputeObjectLights(uint32_t out, uint32_t lights, uint32_t axis, uint32_t set, uint32_t sphere) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, saved_ebp = ctx.ebp;
+    kernel::W32(entry - 4, saved_ebp);
+    const uint32_t A = (entry - 4) & ~15u, E = A - 0x60, V = E + 0x20;
+    kernel::W32(A - 0x58, ctx.ebx);
+    kernel::W32(A - 0x5C, ctx.esi);
+    kernel::W32(A - 0x60, ctx.edi);
+    ctx.ebp = entry - 4;
+    ctx.esp = E;
+    CallRegs(0x0009D840, {{&X86Context::esi, sphere}, {&X86Context::edi, set}}, {set, sphere});
+    kernel::W32(V, at<uint32_t>(sphere, 0));
+    kernel::W32(V + 4, at<uint32_t>(sphere, 4));
+    kernel::W32(V + 8, at<uint32_t>(sphere, 8));
+    uint32_t node = at<uint32_t>(set, 0x20);
+    kernel::W32(E + 0x18, node);
+    uint32_t n = 0;
+    if (node != 0) {
+        kernel::W32(E + 0x1C, out);
+        uint32_t column = lights + 0x20;
+        uint32_t esi = sphere;
+        while (node != set) {
+            const uint32_t light = CallRegs(0x00070120, {{&X86Context::eax, E + 0x40}, {&X86Context::edx, V},
+                                                         {&X86Context::ebx, n}, {&X86Context::esi, esi},
+                                                         {&X86Context::edi, column}},
+                                            {E + 0x40, node, V});
+            esi = light;
+            const uint32_t dir = CallRegs(0x0009E0C0, {{&X86Context::eax, light}, {&X86Context::ecx, axis}, {&X86Context::edx, E + 0x30},
+                                                       {&X86Context::ebx, n}, {&X86Context::esi, light},
+                                                       {&X86Context::edi, column}},
+                                          {E + 0x30, axis, light});
+            const X86Xmm d = PsLoad(dir);
+            const X86Xmm flipped = PsXor(PsLoad(0x007C6BF0), d);
+            const uint32_t o = kernel::R32(E + 0x1C);
+            for (uint32_t i = 0; i < 4; i++) kernel::W32(o + i * 4, flipped.u[i]);
+            ctx.xmm[0] = d;
+            ctx.xmm[1] = flipped;
+            at<uint32_t>(column, uint32_t(-0x20)) = at<uint32_t>(light, 0x10);
+            at<uint32_t>(column, uint32_t(-0x10)) = at<uint32_t>(light, 0x14);
+            at<uint32_t>(column, 0) = at<uint32_t>(light, 0x18);
+            n++;
+            column += 4;
+            kernel::W32(E + 0x1C, o + 16);
+            if (n == 4) break;
+            node = at<uint32_t>(kernel::R32(E + 0x18), 0x20);
+            kernel::W32(E + 0x18, node);
+            if (node == 0) break;
+        }
+    }
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(V + i, 0);
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].u[i] = 0;
+    if (int32_t(n) < 4) {
+        for (uint32_t k = n; k < 4; k++) {
+            for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(out + k * 16, i) = kernel::R32(V + i);
+            at<uint32_t>(lights, k * 4) = 0;
+            at<uint32_t>(lights, 0x10 + k * 4) = 0;
+            at<uint32_t>(lights, 0x20 + k * 4) = 0;
+        }
+        ctx.xmm[1] = SsScalar(0);
+        ctx.xmm[2] = SsScalar(0);
+    }
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(lights, 0x30 + i) = at<uint32_t>(set, 0x60 + i);
+    ctx.esp = entry;
+    ctx.ebp = saved_ebp;
+    return at<uint32_t>(set, 0x68);
+}
+
+// a draw node (`node`) set up for an op (ecx): its texture (+0x70 `a`, +0x74 `b`, +0x78 `c`'s +4; all 0 unless all
+// three are set), its sphere (+0x50 from `sphere`), its matrix (+0x10, from `matrix` or the identity 0x1c140), its
+// colour (+0x60: the op's +0x20, times 0x9e420 of `scale` for an op of kind (+0x34) 3), and its flags (+0x7c) given 2
+// for an op flagged 0x800 (+4), 1 when the op's table +0x10 says so, 8 for an op not of kind 1 or 2 whose sphere's
+// far edge (radius plus the view depth, 0x9cf00, stored as a float in a local) lies beyond the scene's limit
+// (0x90259c +0x388). The depth is left on the x87 stack; eax the flags
+uint32_t FxOp_SetupNode(uint32_t op, uint32_t node, uint32_t a, uint32_t b, uint32_t c, uint32_t sphere,
+                        uint32_t matrix, uint32_t scale) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, saved_ebp = ctx.ebp;
+    kernel::W32(entry - 4, saved_ebp);
+    const uint32_t A = (entry - 4) & ~15u, E = A - 0x30;
+    kernel::W32(A - 0x28, ctx.ebx);
+    kernel::W32(A - 0x2C, ctx.esi);
+    kernel::W32(A - 0x30, ctx.edi);
+    ctx.ebp = entry - 4;
+    ctx.esp = E;
+    const uint32_t c4 = at<uint32_t>(c, 4);
+    kernel::W32(E + 0x18, op);
+    if (b != 0 && a != 0 && c4 != 0) {
+        at<uint32_t>(node, 0x74) = b;
+        at<uint32_t>(node, 0x70) = a;
+        at<uint32_t>(node, 0x78) = c4;
+    } else {
+        at<uint32_t>(node, 0x74) = 0;
+        at<uint32_t>(node, 0x70) = 0;
+        at<uint32_t>(node, 0x78) = 0;
+    }
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(node, 0x50 + i) = at<uint32_t>(sphere, i);
+    uint32_t esi = matrix, edi = 0;
+    if (matrix != 0) {
+        for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(node, 0x10 + i) = at<uint32_t>(matrix, i);
+        esi = matrix + 0x40;
+        edi = node + 0x50;
+    } else {
+        CallRegs(0x0001C140, {{&X86Context::eax, at<uint32_t>(sphere, 0xC)}, {&X86Context::ecx, node + 0x10},
+                              {&X86Context::edx, op}, {&X86Context::ebx, node}, {&X86Context::esi, 0},
+                              {&X86Context::edi, 0}},
+                 {node + 0x10});
+    }
+    if (scale != 0 && at<uint32_t>(op, 0x34) == 3) {
+        const uint32_t r = CallRegs(0x0009E420, {{&X86Context::eax, scale}, {&X86Context::edx, E + 0x20},
+                                                 {&X86Context::ebx, node}, {&X86Context::esi, esi},
+                                                 {&X86Context::edi, edi}},
+                                    {E + 0x20, scale});
+        const X86Xmm colour = PsLoad(op + 0x20);
+        const X86Xmm v = PsMul(PsLoad(r), colour);
+        for (uint32_t i = 0; i < 4; i++) kernel::W32(E + 0x20 + i * 4, v.u[i]);
+        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(node, 0x60 + i) = kernel::R32(E + 0x20 + i);
+        ctx.xmm[0] = colour;
+        ctx.xmm[1] = v;
+    } else {
+        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(node, 0x60 + i) = at<uint32_t>(op, 0x20 + i);
+    }
+    uint32_t flags = 0;
+    if (at<uint32_t>(op, 4) & 0x800) {
+        flags = 2;
+    } else {
+        const uint32_t table = at<uint32_t>(op, 0);
+        if (CallRegs(at<uint32_t>(table, 0x10), {{&X86Context::eax, table}, {&X86Context::ecx, op},
+                                                 {&X86Context::edx, op}, {&X86Context::ebx, node},
+                                                 {&X86Context::esi, 0}, {&X86Context::edi, edi}},
+                     {}) != 0)
+            flags = 1;
+    }
+    CallRegs(0x0009CF00, {{&X86Context::ecx, node}, {&X86Context::ebx, node}, {&X86Context::esi, flags},
+                          {&X86Context::edi, edi}},
+             {});
+    const float depth = float(X87_ST(0));
+    kernel::W32(E + 0x1C, std::bit_cast<uint32_t>(depth));
+    const int32_t kind = int32_t(at<uint32_t>(op, 0x34));
+    if (kind <= 0 || kind > 2) {
+        float far = at<float>(sphere, 0xC);
+        far = far + std::bit_cast<float>(kernel::R32(E + 0x1C));
+        ctx.xmm[0] = SsScalar(std::bit_cast<uint32_t>(far));
+        if (far > at<float>(title_global<uint32_t>(0x0090259C), 0x388)) flags |= 8;
+    }
+    const uint32_t r = at<uint32_t>(node, 0x7C) | flags;
+    at<uint32_t>(node, 0x7C) = r;
+    ctx.esp = entry;
+    ctx.ebp = saved_ebp;
+    return r;
+}
+
+// the 0x31 and 0x1d5 ops' AddToList: when the sphere (copied to a 16-byte aligned local) is in view (0x29200), a node
+// (0x90 bytes from the frame's buffer 0x9025a8, aligned 16; table `table`, +0x7c 0, +0x80 the op) given its texture
+// (0x9cc50 with `a1`, `a0` and `a2`'s +4), sphere (+0x50), matrix (+0x10, or the identity 0x1c140), its flags as
+// FxOp_SetupNode does (8 when the sphere's far edge, the view depth 0x9cf00 plus the radius on the x87 stack, lies
+// beyond the scene's limit), and put at the head of a scene list (0x90259c `list`, its count `list`+8). The 0x31 op
+// (`own_depth`) needs a buffer (+0xc), keeps `a5` (or 0x902e40) at +0x84 and the depth (a float, also in a local) at
+// +8; the 0x1d5 op gets the colour (+0x60) of FxOp_SetupNode from its +0x10, times 0x9e420 of `a5` for an op of kind
+// (+0x24) 3, and -1 at +8. 1; 0 out of view, 2 without a buffer or node
+static uint32_t FxOp_AddToSceneList(uint32_t op, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t sphere,
+                                    uint32_t matrix, uint32_t a5, uint32_t table, uint32_t list, bool own_depth) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, saved_ebp = ctx.ebp;
+    kernel::W32(entry - 4, saved_ebp);
+    const uint32_t A = (entry - 4) & ~15u, E = A - 0x20, L = A - 0x10;
+    kernel::W32(A - 0x18, ctx.ebx);
+    kernel::W32(A - 0x1C, ctx.esi);
+    kernel::W32(A - 0x20, ctx.edi);
+    ctx.ebp = entry - 4;
+    ctx.esp = E;
+    auto leave = [&](uint32_t r) {
+        ctx.esp = entry;
+        ctx.ebp = saved_ebp;
+        return r;
+    };
+    if (own_depth) {
+        kernel::W32(E + 0xC, op);
+        if (at<uint32_t>(op, 0xC) == 0) return leave(2);
+    }
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(L + i, at<uint32_t>(sphere, i));
+    if (!own_depth) kernel::W32(E + 0xC, op);
+    const uint32_t radius = at<uint32_t>(sphere, 0xC);
+    const uint32_t seen = CallRegs(0x00029200, {{&X86Context::eax, radius}, {&X86Context::ecx, L},
+                                                {&X86Context::edx, radius}, {&X86Context::esi, sphere},
+                                                {&X86Context::edi, op}},
+                                   {L, radius});
+    if ((seen & 0xFF) == 0) return leave(0);
+    const uint32_t node = (title_global<uint32_t>(0x009025A8) + 0xF) & ~0xFu;
+    title_global<uint32_t>(0x009025A8) = node + 0x90;
+    if (node == 0) return leave(2);
+    at<uint32_t>(node, 0x7C) = 0;
+    at<uint32_t>(node, 0) = table;
+    at<uint32_t>(node, 0x80) = op;
+    CallRegs(0x0009CC50, {{&X86Context::eax, a1}, {&X86Context::ecx, node}, {&X86Context::edx, a0},
+                          {&X86Context::ebx, node}, {&X86Context::esi, sphere}, {&X86Context::edi, op}},
+             {a1, a0, at<uint32_t>(a2, 4)});
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(node, 0x50 + i) = at<uint32_t>(sphere, i);
+    uint32_t esi = 0;
+    if (matrix != 0) {
+        for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(node, 0x10 + i) = at<uint32_t>(matrix, i);
+        esi = matrix + 0x40;
+    } else {
+        CallRegs(0x0001C140, {{&X86Context::eax, at<uint32_t>(sphere, 0xC)}, {&X86Context::ecx, node + 0x10},
+                              {&X86Context::edx, at<uint32_t>(sphere, 8)}, {&X86Context::ebx, node},
+                              {&X86Context::esi, 0}, {&X86Context::edi, op}},
+                 {node + 0x10});
+    }
+    if (own_depth) {
+        at<uint32_t>(node, 0x84) = a5 != 0 ? a5 : title_global<uint32_t>(0x00902E40);
+    } else if (a5 != 0 && at<uint32_t>(op, 0x24) == 3) {
+        const uint32_t r = CallRegs(0x0009E420, {{&X86Context::eax, a5}, {&X86Context::edx, L},
+                                                 {&X86Context::ebx, node}, {&X86Context::esi, esi},
+                                                 {&X86Context::edi, op}},
+                                    {L, a5});
+        const X86Xmm colour = PsLoad(op + 0x10);
+        const X86Xmm v = PsMul(PsLoad(r), colour);
+        for (uint32_t i = 0; i < 4; i++) kernel::W32(L + i * 4, v.u[i]);
+        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(node, 0x60 + i) = kernel::R32(L + i);
+        ctx.xmm[0] = colour;
+        ctx.xmm[1] = v;
+    } else {
+        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(node, 0x60 + i) = at<uint32_t>(op, 0x10 + i);
+    }
+    uint32_t flags = 0;
+    if (at<uint32_t>(op, 4) & 0x800) {
+        flags = 2;
+    } else {
+        const uint32_t t = at<uint32_t>(op, 0);
+        if (CallRegs(at<uint32_t>(t, 0x10), {{&X86Context::eax, at<uint32_t>(op, 4)}, {&X86Context::ecx, op},
+                                             {&X86Context::edx, t}, {&X86Context::ebx, node}, {&X86Context::esi, 0},
+                                             {&X86Context::edi, op}},
+                     {}) != 0)
+            flags = 1;
+    }
+    CallRegs(0x0009CF00, {{&X86Context::ecx, node}, {&X86Context::ebx, node}, {&X86Context::esi, flags},
+                          {&X86Context::edi, op}},
+             {});
+    const float depth = float(X87_ST(0));
+    if (own_depth) kernel::W32(E + 0xC, std::bit_cast<uint32_t>(depth));
+    X87_ST(0) = X87(X87_ST(0) + double(at<float>(sphere, 0xC)));
+    const double far = X87_ST(0);
+    const double limit = double(at<float>(title_global<uint32_t>(0x0090259C), 0x388));
+    x87_pop(ctx);
+    if (far > limit) flags |= 8;
+    if (own_depth) {
+        ctx.xmm[0] = SsScalar(std::bit_cast<uint32_t>(depth));
+        at<float>(node, 8) = depth;
+    } else {
+        at<uint32_t>(node, 8) = 0xFFFFFFFF;
+    }
+    at<uint32_t>(node, 0x7C) = at<uint32_t>(node, 0x7C) | flags;
+    const uint32_t scene = title_global<uint32_t>(0x0090259C);
+    at<uint32_t>(node, 4) = at<uint32_t>(scene, list);
+    at<uint32_t>(title_global<uint32_t>(0x0090259C), list) = node;
+    const uint32_t s2 = title_global<uint32_t>(0x0090259C);
+    at<uint32_t>(s2, list + 8) = at<uint32_t>(s2, list + 8) + 1;
+    return leave(1);
+}
+
+uint32_t FxOp31_AddToList(uint32_t op, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t sphere, uint32_t matrix,
+                          uint32_t a5) {
+    return FxOp_AddToSceneList(op, a0, a1, a2, sphere, matrix, a5, 0x007C6740, 0x308, true);
+}
+
+uint32_t FxOp1d5_AddToList(uint32_t op, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t sphere, uint32_t matrix,
+                           uint32_t a5) {
+    return FxOp_AddToSceneList(op, a0, a1, a2, sphere, matrix, a5, 0x007C70BC, 0x304, false);
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -7958,4 +8449,57 @@ DECOMP_FUNC(000A5570) {
 DECOMP_FUNC(000A58B0) {
     decomp::FxSphereSurfaceDomain_Generate(ctx.ecx, decomp::Arg(ctx, 1));
     ctx.esp += 4 + 8;
+}
+
+// the array in ecx, the item on the stack (ret 4)
+DECOMP_FUNC(00029820) {
+    ctx.eax = decomp::FxArray16_Push(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// cdecl: the output and the matrix
+DECOMP_FUNC(0009FF50) {
+    decomp::FxMatrix_RigidInverse(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the table in ecx, the count on the stack (ret 4)
+DECOMP_FUNC(00096F00) {
+    ctx.eax = decomp::FxEmitterTable_Resize(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the pool in ecx, the output on the stack (ret 4)
+DECOMP_FUNC(0009B830) {
+    ctx.eax = decomp::FxPool_GetStats(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// cdecl: the output, the lights, the axis, the light set and the sphere
+DECOMP_FUNC(0009DC30) {
+    ctx.eax = decomp::FxNode_ComputeObjectLights(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                                 decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the op in ecx; seven arguments on the stack (ret 0x1c); the depth left on the x87 stack
+DECOMP_FUNC(0009EF90) {
+    ctx.eax = decomp::FxOp_SetupNode(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                     decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5),
+                                     decomp::Arg(ctx, 6));
+    ctx.esp += 4 + 0x1C;
+}
+
+// the op in ecx; six arguments, the fourth the sphere, on the stack (ret 0x18)
+DECOMP_FUNC(0009CD30) {
+    ctx.eax = decomp::FxOp31_AddToList(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                       decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5));
+    ctx.esp += 4 + 0x18;
+}
+
+// the op in ecx; six arguments, the fourth the sphere, on the stack (ret 0x18)
+DECOMP_FUNC(0009E240) {
+    ctx.eax = decomp::FxOp1d5_AddToList(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                        decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5));
+    ctx.esp += 4 + 0x18;
 }

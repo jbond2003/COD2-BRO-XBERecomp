@@ -14,3 +14,11 @@
 | Point in a z hemisphere domain (FxZHemisphereDomain_Generate) | 0xA5710 | src/decomp/fx.cpp | play check, 50 calls, bad 0; made-up tests: six seeds |
 | Point in a y hemisphere domain (FxYHemisphereDomain_Generate) | 0xA5570 | src/decomp/fx.cpp | not reached in play; made-up tests: six seeds |
 | Point on a sphere surface domain (FxSphereSurfaceDomain_Generate) | 0xA58B0 | src/decomp/fx.cpp | not reached in play; made-up tests: six seeds (the zero-length branch needs three exact random numbers, not tested) |
+| 16-byte item pushed on an array (FxArray16_Push) | 0x29820 | src/decomp/fx.cpp | play check, 200 calls, bad 0; made-up tests: room left, full with 2 and 5 items, empty |
+| Rigid matrix inverted (FxMatrix_RigidInverse) | 0x9FF50 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Emitter table resized (FxEmitterTable_Resize) | 0x96F00 | src/decomp/fx.cpp | play check, 10 calls, bad 0; made-up tests: grown within, shrunk, grown above with data, grown from nothing |
+| Pool statistics (FxPool_GetStats) | 0x9B830 | src/decomp/fx.cpp | play check, 10 calls, bad 0 (one run); made-up tests: none used, two used, no slots |
+| Object lights of a node (FxNode_ComputeObjectLights) | 0x9DC30 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Draw node set up for an op (FxOp_SetupNode) | 0x9EF90 | src/decomp/fx.cpp | play check, 300 calls, bad 0 |
+| Op 31 added to the draw list (FxOp31_AddToList) | 0x9CD30 | src/decomp/fx.cpp | play check, 10 calls, bad 0 |
+| Op 1d5 added to the draw list (FxOp1d5_AddToList) | 0x9E240 | src/decomp/fx.cpp | play check, 300 calls, bad 0 |
