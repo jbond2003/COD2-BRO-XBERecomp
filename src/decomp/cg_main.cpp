@@ -268,6 +268,98 @@ uint32_t CG_TranslateString(uint32_t text, uint32_t context) {
     return out;
 }
 
+// the graphics of a level: the renderer's world and shaders, seven models (0x975c4c..0x975c64), the items (cg_items
+// 0x949a98 and 0x975fa8 cleared first) and the models named in config strings 0x21.. until an empty one (0x975948),
+// with the loading screen updated (0x2f1e60) between the steps
+void CG_RegisterGraphics() {
+    const uint32_t entry = t_ctx->esp;
+    StackDepth pushes(12);  // ecx (the local), esi, edi
+    Call(0x0023B800, {});
+    Call(0x0023B6D0, {});
+    Call(0x00094170, {});
+    Call(0x00236AA0, {});
+    Call(0x002F1E60, {});
+    static constexpr uint32_t models[7][2] = {{0x00838DAC, 0x00975C4C}, {0x00838D9C, 0x00975C58},
+                                              {0x00838D80, 0x00975C5C}, {0x00838D64, 0x00975C60},
+                                              {0x00838D4C, 0x00975C64}, {0x00838D3C, 0x00975C50},
+                                              {0x00838D30, 0x00975C54}};
+    for (const auto& m : models)
+        title_global<uint32_t>(m[1]) = CallReg(&X86Context::edx, m[0], 0x0023EC30, {});  // R_RegisterModel
+    Call(0x002F1E60, {});
+    for (uint32_t i = 0; i < 0x200; i++) title_global<uint32_t>(0x00949A98 + i * 4) = 0;
+    for (uint32_t i = 0; i < 0x119C; i++) title_global<uint32_t>(0x00975FA8 + i * 4) = 0;
+    CallRegs(0x002F1E60, {{&X86Context::eax, 0}, {&X86Context::ecx, 0}, {&X86Context::edi, 0x00975FA8 + 0x119C * 4}},
+             {});
+    Call(0x00286290, {});  // CG_RegisterItems
+    Call(0x002F1E60, {});
+    Call(0x002F1E60, {});
+    const uint32_t local = entry - 4;
+    for (uint32_t index = 0x21; index < 0xA0; index++) {
+        const uint32_t text = ConfigStringAt(kConfigStrings + index * 4);
+        if (at<uint8_t>(text, 0) == 0) break;
+        CallRegs(0x00241F40,
+                 {{&X86Context::eax, text}, {&X86Context::ecx, local},
+                  {&X86Context::edx, title_global<uint32_t>(0x0095F6AC)}, {&X86Context::esi, index},
+                  {&X86Context::edi, (index - 0x21) * 4}},
+                 {title_global<uint32_t>(0x0095F6AC), local, at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x34)});
+        title_global<uint32_t>(0x00975948 + (index - 0x21) * 4) = title_global<uint32_t>(local);
+    }
+    Call(0x002F1E60, {});
+}
+
+// the client game's state cleared for a new level (flag in eax: a full restart, with 0x95f5a0's 2 cleared and
+// 0x2cdf00 run): cg (0x971a80, 0x2010 bytes) zeroed, the local entities and the config strings 0x10..0x1f set up,
+// config strings 9 and 11 parsed, a handle (0x9600f4) checked, the cvar 0x948388 set to "" and updated, and the
+// pending entity numbers (0x972aec, 0x972af4) reset
+void CG_ClearState(uint32_t flag) {
+    const uint32_t entry = t_ctx->esp;
+    StackDepth pushes(16);  // ecx (the local), ebx, esi, edi
+    CallReg(&X86Context::esi, flag, 0x002774A0, {});  // CG_InitServerCommandHashes
+    if (flag != 0) {
+        if (title_global<uint32_t>(0x0095F5A0) == 2) title_global<uint32_t>(0x0095F5A0) = 0;
+        CallReg(&X86Context::esi, flag, 0x002CDF00, {});
+    }
+    for (uint32_t i = 0; i < 0x804; i++) title_global<uint32_t>(0x00971A80 + i * 4) = 0;
+    title_global<uint32_t>(0x00971AA4) = flag;
+    title_global<uint32_t>(0x00973A68) = 0;
+    title_global<uint32_t>(0x00973A6C) = 0;
+    CallRegs(0x00275A30, {{&X86Context::eax, 0}, {&X86Context::ecx, 0}, {&X86Context::esi, flag},
+                          {&X86Context::edi, 0x00971A80 + 0x804 * 4}},
+             {});  // CG_InitLocalEntities
+    for (uint32_t i = 0x10; i < 0x20; i++)
+        CallRegs(0x0027ADE0, {{&X86Context::eax, i}, {&X86Context::esi, i}}, {});
+    {
+        const float v = Atof(ConfigStringAt(kConfigStrings + 9 * 4));
+        title_global<float>(entry - 4) = v;
+        StackDepth atof_argument(4);
+        Call(title_global<uint32_t>(0x00928520), {Bits(v)});
+    }
+    title_global<float>(0x009730A4) = Atof(ConfigStringAt(kConfigStrings + 11 * 4));
+    const uint32_t handle = title_global<uint32_t>(0x009600F4);
+    const uint32_t slot = handle & 0xFFF;
+    if (!(slot < 0x200 && (handle >> 12) == title_global<uint32_t>(0x00962864 + slot * 8) &&
+          title_global<uint32_t>(0x00962860 + slot * 8) != 0)) {
+        CallRegs(0x002C8D60, {{&X86Context::eax, slot}, {&X86Context::ebx, title_global<uint32_t>(0x0095F4C4)}}, {});
+        Call(0x002C8C20, {title_global<uint32_t>(0x0095F4C4)});  // pops its argument
+    }
+    const uint32_t info = ConfigStringAt(kConfigStrings + 3 * 4);
+    CallRegs(kInfoValueForKey, {{&X86Context::ecx, info}, {&X86Context::edi, 0x00838D2C}, {&X86Context::esi, info}},
+             {});
+    const uint32_t text = CallRegs(
+        kInfoValueForKey, {{&X86Context::ecx, info}, {&X86Context::edi, 0x00838D28}, {&X86Context::esi, info}}, {});
+    {
+        StackDepth atoi_argument(4);  // popped with Cvar_Set2's
+        at<uint32_t>(t_ctx->esp, 0) = text;
+        CallRegs(0x001EEB81, {{&X86Context::esi, info}, {&X86Context::edi, 0x00838D28}}, {});  // atoi, dropped
+        const uint32_t cvar = title_global<uint32_t>(0x00940A10 + title_global<uint32_t>(0x00948388) * 0x2C);
+        Call(0x0029C030, {cvar, 0x0082E098, 1});  // Cvar_Set2(name, "", force)
+    }
+    CallReg(&X86Context::ebx, 0x00948388, kCvarUpdate, {});
+    title_global<int32_t>(0x00972AF4) = -1;
+    title_global<int32_t>(0x00972AEC) = -1;
+    title_global<uint32_t>(0x00972C40) = 1;
+}
+
 // the save game: for each client (1..0x95f4d4, records of 0xc4 bytes from 0x9760ec) its byte at +4 and dword at +0,
 // then 0x972f00 (0x60 bytes) and 0x97300c (0x90 bytes), through the save writer (0x2a84e0: edx the interface
 // 0x95f50c; 0x14, data, size)
@@ -368,6 +460,66 @@ void CG_ConfigStringModified(int32_t index) {
              {buffer, 0x00838C64, entry - 0x8C, entry - 0x88, entry - 0x84, entry - 0x90});  // sscanf
 }
 
+// vmMain: the client game's entry from the engine, a command and up to six arguments
+int32_t CG_vmMain(const X86Context& caller) {
+    uint32_t args[7];
+    for (uint32_t n = 0; n < 7; n++) args[n] = Arg(caller, n);
+    const uint32_t cmd = args[0];
+    const auto arg = [&](uint32_t n) { return args[n]; };
+    StackDepth push_esi(4);
+    const auto call = [&](uint32_t fn, uint32_t eax) { CallRegs(fn, {{&X86Context::eax, eax}, {&X86Context::esi, 0}}, {}); };
+    switch (cmd) {
+    case 0: call(0x0028B7C0, cmd); return 0;  // CG_Init
+    case 1: call(0x0027CC30, cmd); return 0;  // CG_Shutdown
+    case 2: return int32_t(CallRegs(0x00279DD0, {{&X86Context::eax, cmd}, {&X86Context::esi, 0}}, {}));  // CG_ConsoleCommand
+    case 3:  // CG_DrawActiveFrame
+        CallRegs(0x0028B340, {{&X86Context::eax, arg(2)}, {&X86Context::ecx, arg(1)}, {&X86Context::edx, arg(4)},
+                              {&X86Context::esi, 0}},
+                 {arg(4), arg(5), arg(6)});
+        return 0;
+    case 8: return title_global<uint32_t>(0x00975944 + arg(1) * 4) != 0 ? 1 : 0;
+    case 9:
+        CallRegs(0x0027F8E0, {{&X86Context::eax, arg(2)}, {&X86Context::ecx, arg(1)}, {&X86Context::edx, arg(3)},
+                              {&X86Context::esi, 0}},
+                 {arg(1), arg(2), arg(3)});
+        return 0;
+    case 11: {
+        X86Context& ctx = *t_ctx;
+        const float scale = float(int32_t(arg(4)));
+        ctx.xmm[0].f[0] = at<float>(arg(1), 0);
+        ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+        StackDepth slot(4);  // push ecx, then the scale stored over it
+        title_global<float>(ctx.esp) = scale;
+        CallRegs(0x0027FE10, {{&X86Context::eax, arg(3)}, {&X86Context::ecx, arg(1)}, {&X86Context::edx, arg(2)},
+                              {&X86Context::esi, 0}},
+                 {arg(2)});
+        return 0;
+    }
+    case 12: return 1;
+    case 13: call(0x00276B90, cmd); return 0;  // CG_SaveViewModelAnimTrees
+    case 14: call(0x00285DA0, cmd); return 0;
+    case 15: call(0x00278CB0, cmd); return 0;  // CG_CopySaveState
+    case 16: call(0x00276B10, cmd); return 0;  // CG_WriteSaveState
+    case 17:
+    case 18: return 0;
+    case 19:
+        at<float>(arg(1), 0) = g(0x00972BB0);
+        at<float>(arg(1), 4) = g(0x00972BB4);
+        at<float>(arg(1), 8) = g(0x00972BB8);
+        return 0;
+    case 20: call(0x0027CAD0, 1); return 0;          // CG_ClearState(1)
+    case 21: call(0x002867A0, arg(1)); return 0;     // CG_ConfigStringModified
+    case 22:
+        title_global<uint32_t>(kTime) = arg(1);
+        title_global<uint32_t>(0x00972540) = arg(1);
+        return 0;
+    case 4: case 5: case 7: case 23: case 24: return 0;
+    default:
+        Call(0x00277630, {0x00838DBC, cmd});  // CG_Error: "vmMain: unknown command %i"
+        return -1;
+    }
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002766A0) {
@@ -460,6 +612,17 @@ DECOMP_FUNC(0027B9F0) {
     decomp::ReturnCdecl(ctx);
 }
 
+DECOMP_FUNC(0028B6A0) {
+    decomp::CG_RegisterGraphics();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the flag in eax
+DECOMP_FUNC(0027CAD0) {
+    decomp::CG_ClearState(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
 DECOMP_FUNC(00276B10) {
     decomp::CG_WriteSaveState();
     decomp::ReturnCdecl(ctx);
@@ -476,3 +639,8 @@ DECOMP_FUNC(002867A0) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the command and its arguments on the stack; the result in eax
+DECOMP_FUNC(0028B960) {
+    ctx.eax = uint32_t(decomp::CG_vmMain(ctx));
+    decomp::ReturnCdecl(ctx);
+}
