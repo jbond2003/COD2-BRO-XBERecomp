@@ -28,3 +28,7 @@
 | Particle vector angular drag action | 0xA1600 | src/decomp/fx.cpp | made-up calls, four rates, empty and three particles |
 | Emitter particles begin | 0x97200 | src/decomp/fx.cpp | play (ok 300) |
 | Component position | 0x29B0F0 | src/decomp/fx.cpp | made-up calls, from a parent and from a live entity |
+| Particle trajectory action | 0xA2AA0 | src/decomp/fx.cpp | play (ok 300 sampled over the run; both arcsine branches, both folds, callback and failure paths counted in a temporary build) |
+| Effects sort | 0x23C300 | src/decomp/fx.cpp | play (ok 300) |
+| System sort key | 0x94FC0 | src/decomp/fx.cpp | play (ok 300) |
+| System list update | 0x95250 | src/decomp/fx.cpp | play (ok 300) |
