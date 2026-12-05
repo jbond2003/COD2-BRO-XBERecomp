@@ -27,3 +27,13 @@
 | NAL_EntropyMode0B | 0x90200 | nal_entropy.cpp | play check (10), fork test (300) |
 | NAL_EntropyMode08 | 0x8FDF0 | nal_entropy.cpp | play check (10), fork test (300) |
 | NAL_EntropyMode0D | 0x90420 | nal_entropy.cpp | play check (10), fork test (300) |
+| NAL_EntropyMode0E | 0x90560 | nal_entropy.cpp | play check (10), fork test (300) |
+| NAL_EntropyMode0F | 0x90690 | nal_entropy.cpp | play check (10), fork test (300) |
+| NAL_EntropyMode10 | 0x90800 | nal_entropy.cpp | play check (10), fork test (300) |
+| NAL_EntropyMode11 | 0x90940 | nal_entropy.cpp | play check (10), fork test (300) |
+| NAL_EntropyMode12 | 0x90B40 | nal_entropy.cpp | play check (10), fork test (300) |
+| NAL_EntropyMode13 | 0x90C70 | nal_entropy.cpp | play check (10), fork test (300) |
+| NAL_EntropyMode14 | 0x90E20 | nal_entropy.cpp | play check (10), fork test (300) |
+| NAL_EntropyMode15 | 0x90FA0 | nal_entropy.cpp | play check (10), fork test (300; planted mutation caught) |
+| NAL_EntropyMode16 | 0x911A0 | nal_entropy.cpp | play check (10), fork test (300) |
+| NAL_EntropyMode18 | 0x914D0 | nal_entropy.cpp | play check (10), fork test (300) |
