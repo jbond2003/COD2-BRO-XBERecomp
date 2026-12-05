@@ -1160,6 +1160,35 @@ uint32_t AnimTree_SetKnobAll(uint32_t index, uint32_t info, uint32_t args) {
     return 1;
 }
 
+// AnimTree_FreeNotetracks (tree index in eax): every node of the tree (index out of range taken as 0) loses its anim
+// data (+0x24), child count (+0x20), notetracks (+0x28, a counted array of 12-byte names) and level stamp (+0x2c).
+// eax the node count
+uint32_t AnimTree_FreeNotetracks(uint32_t index) {
+    const uint32_t trees = at<uint32_t>(title_global<uint32_t>(kTrees), 4);
+    if (index >= at<uint32_t>(trees, 0)) index = 0;
+    const uint32_t entry = at<uint32_t>(trees, 4) + index * 12;
+    for (uint32_t j = 0; j < at<uint32_t>(entry, 4); j++) {
+        const uint32_t node = (j < at<uint32_t>(entry, 4) ? j : 0) * 0x38 + at<uint32_t>(entry, 8);
+        const uint32_t notes = at<uint32_t>(node, 0x28);
+        at<uint32_t>(node, 0x24) = 0;
+        at<uint16_t>(node, 0x20) = 0;
+        if (notes != 0) {
+            const uint32_t n = at<uint32_t>(notes - 4, 0);
+            uint32_t e = notes + n * 12;
+            if (int32_t(n - 1) >= 0) {
+                for (uint32_t k = n; k != 0; k--) {
+                    e -= 12;
+                    CallReg(&X86Context::ecx, e, 0x0011D640, {});
+                }
+            }
+            Call(0x000428D0, {notes - 4});
+            at<uint32_t>(node, 0x28) = 0;
+        }
+        at<uint32_t>(node, 0x2C) = 0;
+    }
+    return at<uint32_t>(entry, 4);
+}
+
 }  // namespace decomp
 
 // AnimTree_CheckLeafNotes: xmm0 1 (the notes checks it reads are gone from this build)
@@ -1372,5 +1401,11 @@ DECOMP_FUNC(002BE5A0) {
 // the node in eax, the tree info in esi
 DECOMP_FUNC(002CF330) {
     ctx.eax = decomp::AnimTree_SetKnobAll(ctx.eax, ctx.esi, ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the tree index in eax
+DECOMP_FUNC(002F6840) {
+    ctx.eax = decomp::AnimTree_FreeNotetracks(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }

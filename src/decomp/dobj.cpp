@@ -353,6 +353,101 @@ uint32_t DObj_GetBoneBasePose(uint32_t obj, uint32_t bone, uint32_t slot) {
     return i * 0x30 + at<uint32_t>(parts, 4);
 }
 
+// the release of an object's anim states (+0x68 on, 0x86da0 then 0x939b0), in its memory context (+0x34 unless -1;
+// 0x95f5d0 kept in the game's local)
+struct InContext {
+    uint32_t id;
+    uint8_t saved = 0;
+    uint32_t pushed = 0;  // MemContext_Push's eax
+    explicit InContext(uint32_t context) : id(context) {
+        if (id == 0xFFFFFFFF) return;
+        saved = title_global<uint8_t>(0x0095F5D0);
+        title_global<uint8_t>(0x0095F5D1) = 0;
+        title_global<uint8_t>(0x0095F5D0) = 1;
+        pushed =
+            CallRegs(0x0028F6C0, {{&X86Context::esi, title_global<uint32_t>(0x0095F638)}, {&X86Context::edi, id}}, {});
+    }
+    // MemContext_Pop's eax, or eax as given
+    uint32_t Leave(uint32_t eax) const {
+        if (id == 0xFFFFFFFF) return eax;
+        title_global<uint8_t>(0x0095F5D1) = 0;
+        title_global<uint8_t>(0x0095F5D0) = saved;
+        return CallReg(&X86Context::edx, title_global<uint32_t>(0x0095F638), 0x0028C690, {});
+    }
+};
+
+void ReleaseAnimState(uint32_t state) {
+    CallReg(&X86Context::ecx, state, 0x00086DA0, {});
+    Call(0x000939B0, {state});
+}
+
+// XModel_Free (stdcall: object): its 8 anim states released (the slots kept), its handle (+0x8c) given back to the
+// free bits at 0x981370 (generation at 0x98141c bumped, the entry at 0x981418 cleared) when it is still live, +0x88
+// marked 0xafafafaf. eax as the game leaves it
+uint32_t XModel_Free(uint32_t obj) {
+    const InContext context(at<uint32_t>(obj, 0x34));
+    for (uint32_t k = 0; k < 8; k++) {
+        const uint32_t state = at<uint32_t>(obj + k * 4, 0x68);
+        if (state != 0) ReleaseAnimState(state);
+    }
+    const uint32_t handle = at<uint32_t>(obj, 0x8C);
+    uint32_t eax = handle;
+    if (handle != 0) {
+        const uint32_t slot = handle & 0xFFF;
+        if (int32_t(slot) < 0x540) {
+            eax = handle >> 12;
+            if (at<uint32_t>(slot * 8, 0x0098141C) == eax) {
+                at<uint32_t>((slot >> 5) * 4, 0x00981370) |= 1u << (slot & 0x1F);
+                at<uint32_t>(slot * 8, 0x0098141C) += 1;
+                at<uint32_t>(slot * 8, 0x00981418) = 0;
+                eax = slot >> 5;
+            }
+        }
+    }
+    at<uint32_t>(obj, 0x88) = 0xAFAFAFAF;
+    return context.Leave(eax);
+}
+
+// XModel_FreeAnimStates (object in ebx): its anim states (+0x68 on, count +0x2e) released and their slots emptied,
+// in its memory context. eax as the game leaves it
+uint32_t XModel_FreeAnimStates(uint32_t obj, uint32_t eax) {
+    const InContext context(at<uint32_t>(obj, 0x34));
+    if (context.id != 0xFFFFFFFF) eax = context.pushed;
+    const uint8_t n = at<uint8_t>(obj, 0x2E);
+    eax = (eax & ~0xFFu) | n;
+    for (int32_t i = 0; i < int32_t(at<uint8_t>(obj, 0x2E)); i++) {
+        const uint32_t state = at<uint32_t>(obj + uint32_t(i) * 4, 0x68);
+        if (state != 0) {
+            ReleaseAnimState(state);
+            at<uint32_t>(obj + uint32_t(i) * 4, 0x68) = 0;
+        }
+        eax = at<uint8_t>(obj, 0x2E);
+    }
+    return context.Leave(eax);
+}
+
+// DObj_GetTransformedBounds (axis in eax; cdecl: object, &mins, &maxs): the bounds, from 0x82eed0 / 0x83ef2c, of
+// each model's box (+0x38 on, count +0x2e; the box at the model's start) turned by the axis, in the game's aligned
+// frame. eax maxs
+uint32_t DObj_GetTransformedBounds(uint32_t axis, uint32_t obj, uint32_t mins, uint32_t maxs, uint32_t esp) {
+    const uint32_t frame = (esp - 4) & ~0x0Fu;
+    const uint32_t bounds = frame - 0x20;
+    for (uint32_t k = 0; k < 4; k++) {
+        at<uint32_t>(bounds, k * 4) = title_global<uint32_t>(0x0082EED0);
+        at<uint32_t>(bounds, 0x10 + k * 4) = title_global<uint32_t>(0x0083EF2C);
+    }
+    for (int32_t i = 0; i < int32_t(at<uint8_t>(obj, 0x2E)); i++)
+        Bounds_AddPoints8(at<uint32_t>(obj + uint32_t(i) * 4, 0x38), axis, bounds, frame - 0x44);
+    for (uint32_t k = 0; k < 3; k++) {
+        at<uint32_t>(mins, k * 4) = at<uint32_t>(bounds, k * 4);
+        at<uint32_t>(maxs, k * 4) = at<uint32_t>(bounds, 0x10 + k * 4);
+    }
+    auto& x = t_ctx->xmm[0];
+    x.u[0] = at<uint32_t>(bounds, 0x18);
+    x.u[1] = x.u[2] = x.u[3] = 0;
+    return maxs;
+}
+
 }  // namespace decomp
 
 // the object in edi, the level in esi
@@ -433,4 +528,22 @@ DECOMP_FUNC(0023A2A0) {
 DECOMP_FUNC(00237CD0) {
     ctx.eax = decomp::DObj_GetBoneBasePose(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 8);
     ctx.esp += 4 + 8;
+}
+
+DECOMP_FUNC(0023CEA0) {
+    ctx.eax = decomp::XModel_Free(decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the object in ebx
+DECOMP_FUNC(002BE7C0) {
+    ctx.eax = decomp::XModel_FreeAnimStates(ctx.ebx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the axis in eax
+DECOMP_FUNC(0023D7B0) {
+    ctx.eax = decomp::DObj_GetTransformedBounds(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                                ctx.esp);
+    decomp::ReturnCdecl(ctx);
 }
