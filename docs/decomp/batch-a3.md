@@ -11,3 +11,12 @@
 | 4-aligned class alignment | 0x7BE60 | nal_codec.cpp | fork test (5) |
 | PosOri value size | 0x7BE90 | nal_codec.cpp | fork test (5) |
 | 16-aligned class value size | 0x7BEC0 | nal_codec.cpp | fork test (5) |
+| NAL_PosOri_InitState | 0x82920 | nal_codec.cpp | play check (300) |
+| cursor step +8 | 0x7D250 | nal_codec.cpp | fork test (20) |
+| cursor step +4 | 0x7DB60 | nal_codec.cpp | play check (50) |
+| cursor step +0x20 | 0x829B0 | nal_codec.cpp | play check (10) |
+| cursor align 16 | 0x82FE0 | nal_codec.cpp | play check (10) |
+| cursor align 4 | 0x834B0 | nal_codec.cpp | play check (50) |
+| NAL_Float3_InitState | 0x7DAB0 | nal_codec.cpp | play check (300) |
+| NAL_Quat_InitState | 0x81EE0 | nal_codec.cpp | play check (300) |
+| NAL_Packed16EntropyIKSpin_InitState | 0x83CE0 | nal_codec.cpp | fork test (60) |
