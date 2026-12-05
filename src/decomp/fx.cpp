@@ -7307,6 +7307,165 @@ uint32_t FxRenderer_NewOp15b(uint32_t params) { return FxRenderer_NewDescribed(p
 uint32_t FxRenderer_NewOp9d5(uint32_t params) { return FxRenderer_NewDescribed(params, 0x0009E800, true); }
 uint32_t FxRenderer_NewOp1dd(uint32_t params) { return FxRenderer_NewDescribed(params, 0x0009E6C0, true); }
 
+// a domain made from its four-character id (`id` +0, when given and not 0) or its name (`name`, compared byte by byte
+// with each domain's name, the terminator included, as repe cmpsb does) and a parameter block (`params` +0: values
+// +4.. and +0x14.., a radius +0x24): points, lines, boxes, planes, cylinders, discs, circles, spheres, hemispheres,
+// sphere surfaces and uniform ranges (0x7c5ac0, its two values in order; 0x7c5af0, one value), their vectors built
+// in the frame's 16-byte aligned locals (0x97c90, 0x990c0). eax the domain, or 0 (NULL, unknown, out of memory)
+uint32_t FxDomain_Create(uint32_t name, uint32_t id, uint32_t params) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, saved_ebp = ctx.ebp;
+    kernel::W32(entry - 4, saved_ebp);
+    const uint32_t A = (entry - 4) & ~15u, E = A - 0x110;
+    kernel::W32(A - 0x10C, ctx.esi);
+    kernel::W32(A - 0x110, ctx.edi);
+    ctx.ebp = entry - 4;
+    ctx.esp = E;
+    auto leave = [&](uint32_t r) {
+        ctx.esp = entry;
+        ctx.ebp = saved_ebp;
+        return r;
+    };
+    auto alloc = [&](uint32_t size, uint32_t align) {
+        const uint32_t a = title_global<uint32_t>(0x008BB760);
+        return CallRegs(at<uint32_t>(at<uint32_t>(a, 0), 4), {{&X86Context::eax, at<uint32_t>(a, 0)},
+                                                             {&X86Context::ecx, a}},
+                        {size, align});
+    };
+    enum Kind { kNone, kPoint1, kPoint3, kBox1, kBox3, kPlane1, kPlane3, kCyl, kUniRange, kUniValue, kDisc, kCircle,
+                kSphere, kYHemi, kZHemi, kSurface, kLine };
+    Kind kind = kNone;
+    const uint32_t four = id != 0 ? at<uint32_t>(id, 0) : 0;
+    if (four != 0) {
+        switch (four) {
+        case 0x31644275u: kind = kPoint1; break;
+        case 0x33644275u: kind = kPoint3; break;
+        case 0x31644278u: kind = kBox1; break;
+        case 0x33644278u: kind = kBox3; break;
+        case 0x31645074u: kind = kPlane1; break;
+        case 0x33645074u: kind = kPlane3; break;
+        case 0x52676242u: kind = kCyl; break;
+        case 0x55764652u: kind = kUniRange; break;
+        case 0x5576466Du: kind = kUniValue; break;
+        case 0x44697363u: kind = kDisc; break;
+        case 0x4372636Cu: kind = kCircle; break;
+        case 0x53706865u: kind = kSphere; break;
+        case 0x59485370u: kind = kYHemi; break;
+        case 0x5A485370u: kind = kZHemi; break;
+        case 0x53705375u: kind = kSurface; break;
+        case 0x4C696E65u: kind = kLine; break;
+        default: return leave(0);
+        }
+    } else {
+        auto same = [&](uint32_t text, uint32_t n) {
+            for (uint32_t i = 0; i < n; i++)
+                if (at<uint8_t>(name, i) != title_global<uint8_t>(text + i)) return false;
+            return true;
+        };
+        static const struct { uint32_t text, n; Kind kind; } names[] = {
+            {0x007C5C4C, 0x0C, kNone},    {0x007C5C40, 0x0C, kBox1},     {0x007C5C34, 0x0C, kBox3},
+            {0x007C5C24, 0x0D, kCyl},     {0x007C5C14, 0x0E, kUniRange}, {0x007C5C04, 0x0E, kPlane1},
+            {0x007C5BF4, 0x0E, kPlane3},  {0x007C5BE8, 0x09, kUniValue}, {0x007C5BDC, 0x0B, kDisc},
+            {0x007C5BCC, 0x0D, kCircle},  {0x007C5BBC, 0x0D, kSphere},   {0x007C5BA8, 0x12, kYHemi},
+            {0x007C5B94, 0x12, kZHemi},   {0x007C5B80, 0x14, kSurface},  {0x007C5B70, 0x0D, kLine},
+            {0x007C5B60, 0x0D, kPoint1},  {0x007C5B50, 0x0D, kPoint3},
+        };
+        for (const auto& n : names)
+            if (same(n.text, n.n)) {
+                kind = n.kind;
+                break;
+            }
+    }
+    if (kind == kNone) return leave(0);
+    const uint32_t b = at<uint32_t>(params, 0);
+    auto copy3 = [&](uint32_t out, uint32_t in) { return Call(0x00097C90, {out, in}); };
+    auto vec4 = [&](uint32_t out, uint32_t in) { return Call(0x000990C0, {out, in}); };
+    switch (kind) {
+    case kPoint1: return leave(Call(0x0009A470, {at<uint32_t>(b, 4), at<uint32_t>(b, 0x14)}));
+    case kBox1: return leave(Call(0x0009A2A0, {at<uint32_t>(b, 4), at<uint32_t>(b, 0x14)}));
+    case kPlane1: return leave(Call(0x0009A3D0, {at<uint32_t>(b, 4)}));
+    case kPoint3:
+        for (uint32_t i = 0; i < 12; i += 4) {
+            kernel::W32(E + 0x10 + i, at<uint32_t>(b, 0x14 + i));
+            kernel::W32(E + 0x20 + i, at<uint32_t>(b, 4 + i));
+        }
+        return leave(Call(0x0009A4C0, {E + 0x20, E + 0x10}));
+    case kPlane3: return leave(Call(0x0009A400, {copy3(E + 0x6C, b)}));
+    case kBox3:
+    case kCyl: {
+        const bool box = kind == kBox3;
+        const uint32_t r1 = copy3(box ? E + 0x78 : E + 0x54, b + 0x10);
+        const uint32_t r2 = copy3(box ? E + 0x84 : E + 0x60, b);
+        return leave(Call(0x0009A2F0, {r2, r1}));
+    }
+    case kDisc:
+    case kCircle: {
+        const bool disc = kind == kDisc;
+        const uint32_t obj = alloc(0x40, 0x10);
+        if (obj == 0) return leave(0);
+        const uint32_t radius = at<uint32_t>(b, 0x24);
+        const uint32_t r1 = vec4(disc ? E + 0xF0 : E + 0x90, b + 0x10);
+        const uint32_t r2 = vec4(disc ? E + 0xD0 : E + 0xB0, b);
+        return leave(CallRegs(disc ? 0x000A5A80 : 0x000A5F20, {{&X86Context::ecx, obj}, {&X86Context::esi, b},
+                                                               {&X86Context::edi, obj}},
+                              {r2, r1, radius}));
+    }
+    case kSphere:
+    case kYHemi:
+    case kZHemi:
+    case kSurface: {
+        const uint32_t local = kind == kSphere ? E + 0xC0 : kind == kYHemi ? E + 0x100 : kind == kZHemi ? E + 0xE0
+                                                                                                       : E + 0xA0;
+        const uint32_t init = kind == kSphere ? 0x000A4ED0 : kind == kYHemi ? 0x000A4FD0 : kind == kZHemi
+                                                                                         ? 0x000A50E0
+                                                                                         : 0x000A51F0;
+        const uint32_t obj = alloc(0x20, 0x10);
+        if (obj == 0) return leave(0);
+        const uint32_t radius = at<uint32_t>(b, 0x14);
+        const uint32_t r = vec4(local, b);
+        return leave(CallRegs(init, {{&X86Context::ecx, obj}, {&X86Context::esi, obj}}, {r, radius}));
+    }
+    case kLine: {
+        const uint32_t obj = alloc(0x30, 0x10);
+        if (obj == 0) return leave(0);
+        for (uint32_t i = 0; i < 3; i++) kernel::W32(E + 0x30 + i * 4, at<uint32_t>(b, 0x14 + i * 4));
+        kernel::W32(E + 0x3C, at<uint32_t>(b, 0x14));
+        for (uint32_t i = 0; i < 3; i++) kernel::W32(E + 0x40 + i * 4, at<uint32_t>(b, 4 + i * 4));
+        kernel::W32(E + 0x4C, at<uint32_t>(b, 4));
+        ctx.xmm[0] = PsLoad(E + 0x40);
+        ctx.xmm[1] = SsScalar(at<uint32_t>(b, 8));
+        return leave(CallRegs(0x000A52F0, {{&X86Context::ecx, obj}}, {E + 0x40, E + 0x30}));
+    }
+    case kUniRange:
+    case kUniValue: {
+        const bool range = kind == kUniRange;
+        const float lo = float(int32_t(at<uint32_t>(b, 4)));
+        kernel::W32(E + 0x10, std::bit_cast<uint32_t>(lo));
+        float hi = 0.0f;
+        if (range) {
+            hi = float(int32_t(at<uint32_t>(b, 0x14)));
+            kernel::W32(E + 0x14, std::bit_cast<uint32_t>(hi));
+        }
+        ctx.xmm[0].f[0] = range ? hi : lo;
+        const uint32_t obj = alloc(range ? 0xC : 8, 4);
+        if (obj == 0) return leave(0);
+        ctx.xmm[0] = SsScalar(std::bit_cast<uint32_t>(lo));
+        at<uint32_t>(obj, 0) = range ? 0x007C5AC0 : 0x007C5AF0;
+        at<float>(obj, 4) = lo;
+        if (range) {
+            ctx.xmm[1] = SsScalar(std::bit_cast<uint32_t>(hi));
+            at<float>(obj, 8) = hi;
+            if (lo > hi) {
+                at<float>(obj, 4) = hi;
+                at<float>(obj, 8) = lo;
+            }
+        }
+        return leave(obj);
+    }
+    default: return leave(0);
+    }
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -9156,5 +9315,11 @@ DECOMP_FUNC(0009B0A0) {
 // FxRenderer_NewOp1dd
 DECOMP_FUNC(0009B390) {
     ctx.eax = decomp::FxRenderer_NewOp1dd(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the name, the id and the parameters
+DECOMP_FUNC(00098820) {
+    ctx.eax = decomp::FxDomain_Create(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     decomp::ReturnCdecl(ctx);
 }
