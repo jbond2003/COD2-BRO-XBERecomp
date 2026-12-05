@@ -2131,6 +2131,256 @@ uint32_t FX_FreeAllEffects(uint32_t list) {
     return CallRegs(0x0023B6D0, {{&X86Context::esi, list}}, {});
 }
 
+// whether a system (ecx) is finished: when stopping (flag 1 of +0x4c), once its emitters (+0x54, count word +0x5a)
+// hold no particles (+0xc0); then (or when not stopping) once its time (+0x44) has reached every element's start
+// (+8 of each 0x3c-byte element of its definition +0x48: +0x50, count word +0x56)
+uint32_t FxSystem_IsFinished(uint32_t system) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(8);  // esi, edi
+    if (at<uint8_t>(system, 0x4C) & 1) {
+        const uint32_t begin = at<uint32_t>(system, 0x54);
+        const uint32_t end = begin + uint32_t(int32_t(at<int16_t>(system, 0x5A))) * 4;
+        ctx.edx = uint32_t(int32_t(at<int16_t>(system, 0x5A)));
+        if (begin == end) return 1;
+        uint32_t particles = 0;
+        for (uint32_t p = begin; p != end; p += 4) {
+            ctx.edx = at<uint32_t>(p, 0);
+            if (ctx.edx != 0) particles = Wrap(particles + at<uint32_t>(ctx.edx, 0xC0));
+        }
+        if (particles == 0) return 1;
+    }
+    const uint32_t definition = at<uint32_t>(system, 0x48);
+    ctx.edx = definition;
+    const int32_t count = at<int16_t>(definition, 0x56);
+    if (count <= 0) return 1;
+    uint32_t element = at<uint32_t>(definition, 0x50) + 8;
+    const float time = at<float>(system, 0x44);
+    for (int32_t i = 0; i < count; i++, element += 0x3C) {
+        ctx.edx = element;
+        const float start = at<float>(element, 0);
+        ctx.xmm[0].f[0] = start;
+        ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+        if (start > time) return 0;
+    }
+    return 1;
+}
+
+// a shake/rumble record (esi) set up from seven stack arguments (`args` their address): its id (the first), the
+// second negated, three more, the fifth plus the fade (xmm1) and that plus the sixth, the fade itself, and its name
+// (the seventh, a script string passed by value: copied with 0x11d5e0, let go with 0x11d640); +0x2c says whether
+// the name is not empty
+uint32_t ShakeRumbleRecord_Init(uint32_t record, uint32_t args, float fade) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_edi(4);
+    float x = 0.0f;
+    x = x - at<float>(args, 4);
+    at<float>(record, 0xC) = x;
+    at<float>(record, 0x10) = at<float>(args, 8);
+    at<float>(record, 0x14) = at<float>(args, 0xC);
+    float y = at<float>(args, 0x10);
+    at<float>(record, 0x18) = y;
+    y = y + fade;
+    at<float>(record, 0x1C) = y;
+    y = y + at<float>(args, 0x14);
+    at<uint32_t>(record, 0) = 0;
+    at<uint32_t>(record, 4) = 0;
+    at<uint32_t>(record, 8) = at<uint32_t>(args, 0);
+    at<float>(record, 0x20) = y;
+    at<float>(record, 0x24) = fade;
+    const uint32_t name = args + 0x18;
+    CallRegs(0x0011D5E0, {{&X86Context::eax, at<uint32_t>(args, 0)}, {&X86Context::ecx, record + 0x28},
+                          {&X86Context::edi, record + 0x28}},
+             {name});
+    const uint32_t str = at<uint32_t>(record, 0x28);
+    const bool has = str != 0 && str + 6 != 0 && at<uint8_t>(str, 6) != 0;
+    at<uint8_t>(record, 0x2C) = has ? 1 : 0;
+    CallRegs(0x0011D640, {{&X86Context::ecx, name}, {&X86Context::edi, str}}, {});
+    ctx.xmm[0].f[0] = y;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    return record;
+}
+
+// a parameter choice's (eax) flags: bits 1, 2, 4, 8 and 0x10 for parameters 0xd, 0xe, 0x12, 0x16 and 0x20 whose
+// value (0x24940) is there and not 0
+uint32_t ParamChoice_GetFlags(uint32_t choice) {
+    StackDepth pushes(12);  // ebx, esi, edi
+    const uint16_t names[5] = {0xD, 0xE, 0x12, 0x16, 0x20};
+    uint32_t flags = 0;
+    for (uint32_t i = 0; i < 5; i++) {
+        const uint32_t value = CallRegs(0x00024940, {{&X86Context::ebx, names[i]}, {&X86Context::esi, flags},
+                                                     {&X86Context::edi, choice}},
+                                        {});
+        if (value != 0 && at<uint32_t>(value, 0) != 0) flags |= 1u << i;
+    }
+    return flags;
+}
+
+// a view (ecx) reset: three rows of 0x7c4c00, 0x7c4c10 and 0x7c4bf0 scaled by 0x7c4bd0, then 0 and 0x83eb20
+uint32_t FxView_Reset(uint32_t view) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t local = ((entry - 4) & ~15u) - 0x10;
+    const float scale = g(0x007C4BD0);
+    const uint32_t rows[3] = {0x007C4C00, 0x007C4C10, 0x007C4BF0};
+    for (uint32_t r = 0; r < 3; r++)
+        for (uint32_t i = 0; i < 4; i++) {
+            float v = g(rows[r] + i * 4);
+            v = v * scale;
+            at<float>(view, r * 0x10 + i * 4) = v;
+            if (r != 0) at<float>(local, i * 4) = v;
+        }
+    at<float>(view, 0x30) = 0.0f;
+    const float one = g(0x0083EB20);
+    at<float>(view, 0x34) = one;
+    ctx.edx = at<uint32_t>(view, 0x2C);
+    ctx.xmm[0].f[0] = one;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[1].f[i] = scale;
+    return view + 0x20;
+}
+
+// an emitter added to a list (ecx): 0xd0 bytes from the particle pool's manager (0x909f64 +8, 0x9ba90), set up
+// (0x97a10 with the four arguments), given the list's count as its index (+0xac) and pushed (0x9f570 on +4); when
+// the set-up fails it is released (0x971a0) and its slot handed back; eax the emitter or 0
+uint32_t FxEmitterList_Add(uint32_t list, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, list);
+    kernel::W32(entry - 8, ctx.esi);
+    kernel::W32(entry - 12, ctx.edi);
+    StackDepth pushes(12);  // ecx, esi, edi
+    const uint32_t emitter = CallRegs(0x0009BA90, {{&X86Context::ecx, title_global<uint32_t>(0x00909F64) + 8},
+                                                   {&X86Context::edi, list}},
+                                      {0xD0});
+    kernel::W32(entry - 4, emitter);
+    if (emitter == 0) return 0;
+    const uint32_t r = CallRegs(0x00097A10, {{&X86Context::eax, a}, {&X86Context::ecx, emitter},
+                                             {&X86Context::edx, b}, {&X86Context::esi, emitter},
+                                             {&X86Context::edi, list}},
+                                {a, b, c, d});
+    if (r == 0) {
+        CallRegs(0x000971A0, {{&X86Context::eax, 0}, {&X86Context::ecx, emitter}, {&X86Context::esi, emitter},
+                              {&X86Context::edi, list}},
+                 {0});
+        CallRegs(0x0009B770, {{&X86Context::ecx, title_global<uint32_t>(0x00909F64) + 8},
+                              {&X86Context::esi, emitter}, {&X86Context::edi, list}},
+                 {emitter});
+        return 0;
+    }
+    at<uint16_t>(emitter, 0xAC) = at<uint16_t>(list, 0xA);
+    CallRegs(0x0009F570, {{&X86Context::ecx, list + 4}, {&X86Context::edx, entry - 4},
+                          {&X86Context::esi, emitter}, {&X86Context::edi, list}},
+             {entry - 4});
+    return emitter;
+}
+
+// the fading components of a list (edi: +0x808, count +0x804) updated (their table's +4 with the argument) and,
+// once faded out (flag 1 of +0x2a and the fade +0x1c under 0x83eb4c), deleted (their table's +0, flags 1) and
+// replaced by the last one; eax the count
+uint32_t FX_UpdateFadingComponents(uint32_t list, uint32_t arg) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_ebp(4);
+    uint32_t count = at<uint32_t>(list, 0x804);
+    if (count == 0) return 0;
+    StackDepth pushes(8);  // ebx, esi
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t slot = list + 0x808 + i * 4;
+        uint32_t component = at<uint32_t>(slot, 0);
+        if (at<uint8_t>(component, 0x2A) & 1) {
+            const uint32_t table = at<uint32_t>(component, 0);
+            CallRegs(at<uint32_t>(table, 4), {{&X86Context::eax, table}, {&X86Context::ecx, component},
+                                              {&X86Context::edx, arg}, {&X86Context::ebx, 1}, {&X86Context::ebp, i},
+                                              {&X86Context::esi, slot}, {&X86Context::edi, list}},
+                     {arg});
+            component = at<uint32_t>(slot, 0);
+            ctx.ecx = component;
+            if (at<uint8_t>(component, 0x2A) & 1) {
+                const float limit = g(0x0083EB4C);
+                ctx.xmm[0].f[0] = limit;
+                ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+                if (limit > at<float>(component, 0x1C)) {
+                    if (component != 0)
+                        CallRegs(at<uint32_t>(at<uint32_t>(component, 0), 0),
+                                 {{&X86Context::eax, at<uint32_t>(component, 0)}, {&X86Context::ecx, component},
+                                  {&X86Context::ebx, 1}, {&X86Context::ebp, i}, {&X86Context::esi, slot},
+                                  {&X86Context::edi, list}},
+                                 {1});
+                    const uint32_t n = at<uint32_t>(list, 0x804);
+                    ctx.ecx = n;
+                    ctx.edx = at<uint32_t>(list + n * 4, 0x804);
+                    at<uint32_t>(slot, 0) = ctx.edx;
+                    if (at<uint32_t>(list, 0x804) != 0) at<uint32_t>(list, 0x804) -= 1;
+                    i--;
+                }
+            }
+        }
+        count = at<uint32_t>(list, 0x804);
+    }
+    return count;
+}
+
+// a sound component's (ecx) parent set (+0x14): when its sound (handle +0x64) is live, the sound's parent (+0x28)
+// set too and its voice (+0) moved to the parent's position (+0x30, 0xc4690)
+uint32_t FxSoundComponent_SetParent(uint32_t component, uint32_t parent) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 0x10, ctx.esi);
+    StackDepth frame(0x10);
+    at<uint32_t>(component, 0x14) = parent;
+    const uint32_t handle = at<uint32_t>(component, 0x64);
+    const uint32_t slot = handle & 0xFFF;
+    ctx.ecx = handle;
+    if (int32_t(slot) >= 0x200) return slot;
+    kernel::W32(entry - 0x14, ctx.edi);
+    StackDepth push_edi(4);
+    ctx.edx = handle >> 12;
+    if (handle >> 12 != title_global<uint32_t>(0x00962864 + slot * 8)) return slot;
+    if (title_global<uint32_t>(0x00962860 + slot * 8) == 0) return 0;
+    uint32_t sound = 0;
+    if (handle >> 12 == title_global<uint32_t>(0x00962864 + slot * 8)) sound = title_global<uint32_t>(0x00962860 + slot * 8);
+    ctx.ecx = handle >> 12;
+    at<uint32_t>(sound, 0x28) = parent;
+    const uint32_t voice = at<uint32_t>(sound, 0);
+    ctx.edx = voice;
+    if (voice == 0xFFFFFFFF) return slot;
+    const uint32_t position = entry - 0xC;
+    at<uint32_t>(position, 0) = at<uint32_t>(parent, 0x30);
+    at<uint32_t>(position, 4) = at<uint32_t>(parent, 0x34);
+    at<uint32_t>(position, 8) = at<uint32_t>(parent, 0x38);
+    ctx.xmm[0].u[0] = at<uint32_t>(parent, 0x38);
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    return CallRegs(0x000C4690, {{&X86Context::eax, position}, {&X86Context::esi, parent}}, {voice, position});
+}
+
+// an emitter's (ecx) matrix (16 floats at +0x10) set from the argument, its old origin (+0x40) moved to +0x50, or
+// the new one (+0x30 of the matrix) there too when +0x50 still holds the unset marker 0x7c5330
+uint32_t FxEmitter_SetMatrix(uint32_t emitter, uint32_t matrix) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t frame = (entry - 4) & ~15u;
+    kernel::W32(entry - 4, ctx.ebp);
+    kernel::W32(frame - 0xC, ctx.esi);
+    kernel::W32(frame - 0x10, ctx.edi);
+    X86Xmm& x0 = ctx.xmm[0];
+    X86Xmm& x1 = ctx.xmm[1];
+    uint32_t mask = 0;
+    for (uint32_t i = 0; i < 4; i++) {
+        x0.u[i] = title_global<uint32_t>(0x007C5330 + i * 4);
+        const bool equal = at<float>(emitter, 0x50 + i * 4) == x0.f[i];
+        x1.u[i] = equal ? 0xFFFFFFFFu : 0;
+        if (equal) mask |= 1u << i;
+    }
+    const uint32_t from = (mask & 7) == 7 ? matrix + 0x30 : emitter + 0x40;
+    const bool unset = (mask & 7) == 7;
+    const uint32_t third = at<uint32_t>(from, 8), fourth = at<uint32_t>(from, 0xC);
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(emitter, 0x50 + i) = at<uint32_t>(from, i);
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(emitter, 0x10 + i) = at<uint32_t>(matrix, i);
+    ctx.ecx = 0;
+    ctx.edx = unset ? fourth : third;
+    return unset ? third : fourth;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -2819,5 +3069,54 @@ DECOMP_FUNC(0023B6D0) {
 DECOMP_FUNC(0029B860) {
     ctx.eax = decomp::FX_FreeAllEffects(ctx.esi);
     decomp::ReturnCdecl(ctx);
+}
+
+// the system in ecx; 1 when finished
+DECOMP_FUNC(00094EF0) {
+    ctx.eax = decomp::FxSystem_IsFinished(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the record in esi, the fade in xmm1, seven arguments on the stack (the last a script string; ret 0x1c)
+DECOMP_FUNC(00024110) {
+    ctx.eax = decomp::ShakeRumbleRecord_Init(ctx.esi, ctx.esp + 4, ctx.xmm[1].f[0]);
+    ctx.esp += 4 + 0x1C;
+}
+
+// the choice in eax; the flags in eax
+DECOMP_FUNC(002990D0) {
+    ctx.eax = decomp::ParamChoice_GetFlags(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the view in ecx
+DECOMP_FUNC(00094750) {
+    ctx.eax = decomp::FxView_Reset(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list in ecx, four arguments on the stack (ret 0x10); the emitter in eax
+DECOMP_FUNC(0009F2D0) {
+    ctx.eax = decomp::FxEmitterList_Add(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                        decomp::Arg(ctx, 3));
+    ctx.esp += 4 + 0x10;
+}
+
+// the list in edi, the argument on the stack (ret 4)
+DECOMP_FUNC(00296C00) {
+    ctx.eax = decomp::FX_UpdateFadingComponents(ctx.edi, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the component in ecx, the parent on the stack (ret 4)
+DECOMP_FUNC(0029B010) {
+    ctx.eax = decomp::FxSoundComponent_SetParent(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the emitter in ecx, the matrix on the stack (ret 4)
+DECOMP_FUNC(000972C0) {
+    ctx.eax = decomp::FxEmitter_SetMatrix(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
 }
 

@@ -13,3 +13,11 @@
 | Effect components free | 0x296D10 | src/decomp/fx.cpp | play (ok 50) |
 | Effects all cleared | 0x23B6D0 | src/decomp/fx.cpp | play (ok 1) |
 | Effects all freed | 0x29B860 | src/decomp/fx.cpp | play (ok 1) |
+| System finished | 0x94EF0 | src/decomp/fx.cpp | play (ok 300) |
+| Shake/rumble record init | 0x24110 | src/decomp/fx.cpp | play (ok 10) |
+| Parameter choice flags | 0x2990D0 | src/decomp/fx.cpp | play (ok 100) |
+| Effects view reset | 0x94750 | src/decomp/fx.cpp | play (ok 1) |
+| Emitter list add | 0x9F2D0 | src/decomp/fx.cpp | play (ok 200) |
+| Fading components update | 0x296C00 | src/decomp/fx.cpp | play (ok 300) |
+| Sound component parent set | 0x29B010 | src/decomp/fx.cpp | play (ok 300) |
+| Emitter matrix set | 0x972C0 | src/decomp/fx.cpp | play (ok 300) |
