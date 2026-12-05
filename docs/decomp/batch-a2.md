@@ -28,3 +28,13 @@
 | Sound normalize vector (copy 1) | 0xC6240 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
 | Sound normalize vector (copy 2) | 0xC7EA0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
 | Sound volume group by name | 0xC62E0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 (none, known, new, full) |
+| Sound menu construct | 0x330F80 | src/decomp/snd.cpp | play, bad 0 |
+| Sound menu restore selection | 0x338E40 | src/decomp/snd.cpp | made-up tests, bad 0 (a made-up menu; the backdrop branch, which loads a file, not run) |
+| Sound menu step left | 0x129C0 | src/decomp/snd.cpp | made-up tests, bad 0 (a made-up menu) |
+| Sound menu step right | 0x12A10 | src/decomp/snd.cpp | made-up tests, bad 0 (a made-up menu) |
+| Sound menu destructor | 0x12950 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound reference busy | 0x2B6C80 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound stop sound handle | 0x2C8BC0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound bank manager destructor | 0x2B6D60 | src/decomp/snd.cpp | made-up tests, bad 0 |
+| Sound play alias | 0x2C30A0 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound play alias (second kind) | 0x2C3120 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
