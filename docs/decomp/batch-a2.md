@@ -10,3 +10,11 @@
 | Sound reapply channel parameters | 0x2C31A0 | src/decomp/snd.cpp | play, bad 0 |
 | Sound set handle volume | 0x2BD140 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
 | Music play | 0x2CE520 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound memory compact | 0xC8180 | src/decomp/snd.cpp | made-up tests, bad 0 (a made-up block table) |
+| Sound memory alloc | 0xC8250 | src/decomp/snd.cpp | play and made-up tests for the other branches, bad 0 |
+| Sound memory free | 0xC8380 | src/decomp/snd.cpp | made-up tests, bad 0 (a made-up block table) |
+| Sound bank free | 0xC5CA0 | src/decomp/snd.cpp | made-up tests, bad 0 (each request state) |
+| Sound bank update loads | 0xC6080 | src/decomp/snd.cpp | play, bad 0 |
+| Sound hardware slot alloc | 0xC84B0 | src/decomp/snd.cpp | play, bad 0 |
+| Sound alloc channel handle | 0x2BD3B0 | src/decomp/snd.cpp | made-up tests, bad 0 |
+| Sound voice set source | 0xC4910 | src/decomp/snd.cpp | made-up tests, bad 0 (a live voice and a source) |

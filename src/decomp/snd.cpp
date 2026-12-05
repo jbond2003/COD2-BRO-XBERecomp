@@ -1063,6 +1063,176 @@ uint32_t S_StopCrossfadeChannels(uint32_t pair) {
     return StopHandleIfLive(at<uint32_t>(pair, 4), 1, pair);
 }
 
+// a free channel (its voice +0 -1) of the 0x200 at `channels` (ecx) given a new sound handle (+0x24, from the pool at
+// 0x962820 by 0x1ee70; the old one given back first, the pool's entry pointed at the channel); eax its index, -1 when
+// none is free
+uint32_t S_AllocChannelHandle(uint32_t channels) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t local = ctx.esp - 4;
+    kernel::W32(local, channels);
+    StackDepth pushes(8);  // ecx, edi
+    uint32_t i = 0, ch = channels;
+    for (; i < 0x200; i++, ch += 0x30)
+        if (at<uint32_t>(ch, 0) == 0xFFFFFFFFu) break;
+    if (i == 0x200) return 0xFFFFFFFFu;
+    StackDepth more(8);  // ebx, esi
+    const uint32_t old = at<uint32_t>(ch, 0x24);
+    if (old != 0) {
+        const uint32_t slot = old & 0xFFF;
+        if (int32_t(slot) < 0x200 && title_global<uint32_t>(slot * 8 + 0x00962864) == old >> 12) {
+            title_global<uint32_t>((uint32_t(int32_t(slot) >> 5)) * 4 + 0x00962820) |= 1u << (slot & 0x1F);
+            title_global<uint32_t>(slot * 8 + 0x00962864) += 1;
+            title_global<uint32_t>(slot * 8 + 0x00962860) = 0;
+        }
+    }
+    const uint32_t p = CallRegs(0x0001EE70,
+                                {{&X86Context::eax, 0x00962820}, {&X86Context::ebx, local}, {&X86Context::esi, ch},
+                                 {&X86Context::edi, i}},
+                                {});
+    const uint32_t h = at<uint32_t>(p, 0);
+    at<uint32_t>(ch, 0x24) = h;
+    if (int32_t(h & 0xFFF) < 0x200) title_global<uint32_t>((h & 0xFFF) * 8 + 0x00962860) = ch;
+    return i;
+}
+
+// the sound memory's block table (0x91f548, 64 sizes, bit 31 freed) tidied: freed blocks dropped from the top of the
+// low stack (0x8bed08, last used index) and the bottom of the high stack (0x8bed04, first used index); `low` gets the
+// low blocks' total, `high` the memory size less the high blocks; eax (and 0x91f650) the space between
+uint32_t SndMem_Compact(uint32_t low, uint32_t high) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(12);  // ebx, esi, edi
+    const uint32_t T = 0x0091F548;
+    int32_t top = int32_t(title_global<uint32_t>(0x008BED08));
+    uint32_t free_end = title_global<uint32_t>(0x0091F64C);
+    uint32_t used = 0;
+    while (top >= 0 && (at<uint32_t>(T + uint32_t(top) * 4, 0) & 0x80000000u) != 0) {
+        top--;
+        at<uint32_t>(T + uint32_t(top) * 4, 4) = 0;
+    }
+    title_global<uint32_t>(0x008BED08) = uint32_t(top);
+    for (int32_t i = top; i >= 0; i--) used += at<uint32_t>(T + uint32_t(i) * 4, 0) & 0x7FFFFFFFu;
+    int32_t bottom = int32_t(title_global<uint32_t>(0x008BED04));
+    while (bottom < 0x40 && (at<uint32_t>(T + uint32_t(bottom) * 4, 0) & 0x80000000u) != 0) {
+        at<uint32_t>(T + uint32_t(bottom) * 4, 0) = 0;
+        bottom++;
+    }
+    title_global<uint32_t>(0x008BED04) = uint32_t(bottom);
+    for (int32_t i = bottom; i < 0x40; i++) free_end -= at<uint32_t>(T + uint32_t(i) * 4, 0) & 0x7FFFFFFFu;
+    if (low != 0) at<uint32_t>(low, 0) = used;
+    if (high != 0) at<uint32_t>(high, 0) = free_end;
+    ctx.edx = used;
+    const uint32_t space = free_end - used;
+    ctx.ecx = space;
+    title_global<uint32_t>(0x0091F650) = space;
+    return space;
+}
+
+// `size` bytes of sound memory (whole 0x240-byte blocks) taken from the high end (flags bit 0) or the low end of the
+// block table (SndMem_Compact first, its high figure written over the size argument); eax the address, 0 when there
+// is no room or no table slot
+uint32_t SndMem_Alloc(uint32_t flags, uint32_t size) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t E = ctx.esp;
+    const uint32_t q = uint32_t(int32_t(size + 0x23F) / 0x240);
+    const uint32_t bytes = (q * 9) << 6;
+    StackDepth pushes(8);  // ecx (the low figure), esi
+    const uint32_t space = Call(0x000C8180, {E - 4, E + 8});
+    if (space < bytes) return 0;
+    const uint32_t next = title_global<uint32_t>(0x008BED08) + 1;
+    const uint32_t bottom = title_global<uint32_t>(0x008BED04);
+    if (int32_t(next) >= int32_t(bottom)) return 0;
+    StackDepth push_edi(4);
+    uint32_t addr;
+    if (flags & 1) {
+        const uint32_t i = bottom - 1;
+        title_global<uint32_t>(0x008BED04) = i;
+        title_global<uint32_t>(i * 4 + 0x0091F548) = bytes;
+        addr = title_global<uint32_t>(0x0091F648) - bytes + kernel::R32(E + 8);
+    } else {
+        title_global<uint32_t>(0x008BED08) = next;
+        title_global<uint32_t>(next * 4 + 0x0091F548) = bytes;
+        addr = title_global<uint32_t>(0x0091F648) + kernel::R32(E - 4);
+    }
+    Call(0x000C8180, {0, 0});
+    return addr;
+}
+
+// sound memory given back: the low block starting at the address, else the high block (searched down from the top),
+// marked freed (bit 31) and the table tidied (SndMem_Compact). eax as the code leaves it
+uint32_t SndMem_Free(uint32_t ptr) {
+    if (ptr == 0) return 0;
+    const uint32_t off = ptr - title_global<uint32_t>(0x0091F648);
+    uint32_t end = title_global<uint32_t>(0x0091F64C);
+    StackDepth push_edi(4);
+    if (off >= end) return off;
+    StackDepth pushes(8);  // ebx, esi
+    const uint32_t T = 0x0091F548;
+    const int32_t top = int32_t(title_global<uint32_t>(0x008BED08));
+    uint32_t pos = 0;
+    for (int32_t i = 0; i <= top; i++) {
+        if (pos == off) {
+            const uint32_t v = at<uint32_t>(T + uint32_t(i) * 4, 0);
+            if (int32_t(v) < 0) break;
+            at<uint32_t>(T + uint32_t(i) * 4, 0) = v | 0x80000000u;
+            return Call(0x000C8180, {0, 0});
+        }
+        pos += at<uint32_t>(T + uint32_t(i) * 4, 0) & 0x7FFFFFFFu;
+    }
+    const int32_t bottom = int32_t(title_global<uint32_t>(0x008BED04));
+    int32_t i = 0x3F;
+    if (bottom > i) return uint32_t(i);
+    for (; i >= bottom; i--) {
+        end -= at<uint32_t>(T + uint32_t(i) * 4, 0) & 0x7FFFFFFFu;
+        if (end == off) {
+            const uint32_t v = at<uint32_t>(T + uint32_t(i) * 4, 0);
+            if (int32_t(v) < 0) return uint32_t(i);
+            at<uint32_t>(T + uint32_t(i) * 4, 0) = v | 0x80000000u;
+            return Call(0x000C8180, {0, 0});
+        }
+    }
+    return uint32_t(i);
+}
+
+// a sound bank unloaded by handle (its request (handle >> 16) % 12 of 0x8bd770): while it loads (state 2) the current
+// load (0x90a914) is cancelled instead (the code's tail jump into SndBank_CancelLoad, through the caller's argument
+// slot: its file +8 closed by 0xca0e0 unless done, then marked 0x100); once loaded (3) its bank memory (+0x88, when
+// owned +0x8c) and bank (+0x18, 0xc3830) freed; the request's generation raised (+0x0c0000) and its state cleared
+uint32_t SndBank_Free(uint32_t handle) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t E = ctx.esp;
+    const uint32_t slot = ((handle >> 16) % 12) * 32 + 0x008BD770;
+    const uint32_t req = at<uint32_t>(slot, 0) != handle ? 0 : slot;
+    if (req == 0) return 0;
+    const uint32_t st = at<uint32_t>(req, 4);
+    if (st == 2) {
+        kernel::W32(E + 4, 0x0090A914);
+        StackDepth push_esi(4);
+        uint32_t eax = title_global<uint32_t>(0x0090A914);
+        if (eax == 0xFFFFFFFFu || eax == 0x100) return eax;
+        eax = title_global<uint32_t>(0x0090A91C);
+        if (eax != 0xFFFFFFFFu) eax = Call(0x000CA0E0, {eax});
+        title_global<uint32_t>(0x0090A914) = 0x100;
+        return eax;
+    }
+    StackDepth push_esi(4);
+    uint32_t eax = st - 3;
+    if (st == 3) {
+        const uint32_t bank = at<uint32_t>(req, 0x18);
+        eax = bank;
+        if (bank != 0) {
+            if (at<uint8_t>(bank, 0x8C) != 0) Call(0x000C8380, {at<uint32_t>(bank, 0x88)});
+            at<uint32_t>(at<uint32_t>(req, 0x18), 0x88) = 0;
+            at<uint8_t>(at<uint32_t>(req, 0x18), 0x8C) = 1;
+            at<uint32_t>(at<uint32_t>(req, 0x18), 8) &= ~2u;
+            eax = Call(0x000C3830, {at<uint32_t>(req, 0x18)});
+            at<uint32_t>(req, 0x18) = 0;
+        }
+    }
+    at<uint32_t>(req, 0) += 0xC0000;
+    at<uint32_t>(req, 4) = 0;
+    return eax;
+}
+
 // a channel (edi) stopped: its voice (+0, -1 for none) released (its handle +0x24 given back to 0x962820, 0xc4140,
 // SndVoice_Free), its owner's (+0x20, a handle in the 0x540 pool at 0x97a968) pending sound event (+0x3c4, for this
 // alias's name hash +0x3c8) and the channel's own (+0x2c) sent (0x2b75c0), and the channel reset (no alias, volumes
@@ -1123,6 +1293,127 @@ uint32_t S_StopChannel(uint32_t ch) {
     at<uint32_t>(ch, 0x10) = ctx.xmm[0].u[0];
     at<uint32_t>(ch, 0x18) = title_global<uint32_t>(0x0083EDB0);
     at<uint32_t>(ch, 0x1C) = ctx.xmm[0].u[0];
+    return eax;
+}
+
+// a hardware slot for a sound (by id) found: the first free one (state +0xc0 0) of its voice type (+0xc2, by
+// SndFormat_GetVoiceType; the type's byte kept in a local), slots 0 and 1 only when `any`; cleared and set up (sound
+// +0xc8, owner +0xcc, state 1, flags 0x40, the sound's +5 and +6) and the type's last slot (0x91f678) noted. eax its
+// index, -1 when none is free
+uint32_t SndHw_AllocSlot(uint32_t id, uint32_t owner, uint32_t any) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t E = ctx.esp;
+    StackDepth pushes(20);  // ecx, ebx, ebp, esi, edi
+    const uint32_t e = Call(0x000C58B0, {id});
+    uint32_t t;
+    {
+        StackDepth arg(4);
+        t = Call(0x000C6FB0, {e});
+    }
+    const uint8_t type = uint8_t(t);
+    kernel::G<uint8_t>(E - 1) = type;
+    const int32_t n = int32_t(title_global<uint32_t>(0x008BED00) - 1);
+    if (n <= 0) return 0xFFFFFFFFu;
+    int32_t i = 0;
+    for (int32_t k = 0; k < n; k++, i++) {
+        if (i >= n) i = 0;
+        const uint32_t s = uint32_t(i) * 0xE0 + 0x00911548;
+        if (any == 0 && i >= 0 && i <= 1) continue;
+        if (at<uint8_t>(s, 0xC2) != type || at<uint8_t>(s, 0xC0) != 0) continue;
+        for (uint32_t w = 0; w < 0xE0; w += 4) at<uint32_t>(s, w) = 0;
+        at<uint32_t>(s, 0xC8) = id;
+        at<uint8_t>(s, 0xC2) = type;
+        at<uint8_t>(s, 0xC0) = 1;
+        at<uint8_t>(s, 0xC1) = 0x40;
+        at<uint32_t>(s, 0xCC) = owner;
+        at<uint8_t>(s, 0xC3) = at<uint8_t>(e, 5);
+        at<uint8_t>(s, 0xC4) = at<uint8_t>(e, 6);
+        title_global<uint8_t>(0x0091F678 + type) = uint8_t(i + 1);
+        return uint32_t(i);
+    }
+    return 0xFFFFFFFFu;
+}
+
+// the bank load requests advanced: a loading one (state 2) polled (0xc8fa0 on the current load 0x90a914): done (1)
+// gives it its bank (0x90a92c, the sounds sorted by name with 0x1ef880) and state 3, failed (negative) frees it
+// (SndBank_Free after state 3); either way the current load ends. Then, with no current load, the waiting request
+// (state 1) with the lowest number (+0x14) is started (state 2, Snd_InitRequest, polled once). eax as the code leaves
+// it
+uint32_t SndBank_UpdateLoads() {
+    StackDepth pushes(16);  // ebx, ebp, esi, edi
+    uint32_t best = 0xFFFFFFFFu, order = 0xFFFFFFFFu, eax = 0;
+    for (uint32_t i = 0; i < 12; i++) {
+        const uint32_t req = 0x008BD770 + i * 32;
+        eax = at<uint32_t>(req, 4);
+        if (eax == 0 || eax == 3) continue;
+        if (eax == 1) {
+            eax = at<uint32_t>(req, 0x14);
+            if (order > eax) {
+                order = eax;
+                best = i;
+            }
+            continue;
+        }
+        if (eax != 2) continue;
+        eax = Call(0x000C8FA0, {0x0090A914});
+        if (eax == 1) {
+            const uint32_t bank = title_global<uint32_t>(0x0090A92C);
+            at<uint32_t>(req, 0x18) = bank;
+            at<uint32_t>(req, 4) = 3;
+            eax = Call(0x001EF880, {at<uint32_t>(bank, 0x44), at<uint32_t>(bank, 0x40), 0x28, 0x000C5790});
+        } else if (int32_t(eax) < 0) {
+            at<uint32_t>(req, 4) = 3;
+            eax = Call(0x000C5CA0, {at<uint32_t>(req, 0)});
+        } else {
+            continue;
+        }
+        title_global<uint32_t>(0x0090A914) = 0;
+    }
+    if (best == 0xFFFFFFFFu) return eax;
+    eax = title_global<uint32_t>(0x0090A914);
+    if (eax != 0) return eax;
+    const uint32_t req = best * 32 + 0x008BD770;
+    at<uint32_t>(req, 4) = 2;
+    StackDepth args(0x14);
+    const uint32_t a[5] = {0x0090A914, at<uint32_t>(req, 8), at<uint32_t>(req, 0xC), at<uint32_t>(req, 0x10),
+                           at<uint32_t>(req, 0x1C)};
+    for (uint32_t k = 0; k < 5; k++) kernel::W32(t_ctx->esp + k * 4, a[k]);
+    Call(0x000C8D80, {});
+    return Call(0x000C8FA0, {0x0090A914});
+}
+
+// a voice (by handle) given a sound source (by handle in 0x90a8e4, 0xc8-byte sources from 0x90a910): the source kept
+// (+0xcc, -1 for an unknown one), its set and pending parameter bits (+0/+8, +4/+0xc) added to the voice's dirty word
+// (+8, +0xc) and each such parameter copied (+0x10 + 4 * bit). eax as the code leaves it
+uint32_t SndVoice_SetSource(uint32_t voice_handle, uint32_t source_handle) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t E = ctx.esp;
+    StackDepth pushes(16);  // locals, ebp, esi
+    const uint32_t si = Call(kVoiceFind, {0x0090A8E4, source_handle});
+    const uint32_t src = si != 0xFFFFFFFFu ? si * 0xC8 + title_global<uint32_t>(0x0090A910) : 0;
+    const uint32_t v = VoiceByHandle(voice_handle);
+    if (v == 0xFFFFFFFFu || v == 0) return v;
+    if (src == 0) {
+        at<uint32_t>(v, 0xCC) = 0xFFFFFFFFu;
+        return v;
+    }
+    StackDepth more(8);  // ebx, edi
+    const uint32_t lo = at<uint32_t>(src, 8) | at<uint32_t>(src, 0);
+    const uint32_t hi = at<uint32_t>(src, 0xC) | at<uint32_t>(src, 4);
+    at<uint32_t>(v, 0xCC) = source_handle;
+    at<uint32_t>(v, 0xC) |= hi;
+    at<uint32_t>(v, 8) |= lo;
+    const uint32_t delta = (src + 0x10) - (v + 0x10);
+    kernel::W32(E - 8, src + 0x10);
+    kernel::W32(E - 4, delta);
+    uint32_t eax = 0;
+    for (uint32_t k = 0; k < 0x2E; k++) {
+        const uint64_t bit = uint64_t(1) << k;
+        eax = (uint32_t(bit) & lo) | (uint32_t(bit >> 32) & hi);
+        if (eax == 0) continue;
+        if (k & 1) eax = delta;
+        at<uint32_t>(v + 0x10 + k * 4, 0) = at<uint32_t>(src + 0x10 + k * 4, 0);
+    }
     return eax;
 }
 
@@ -1846,9 +2137,56 @@ DECOMP_FUNC(002CE6A0) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the channels in ecx
+DECOMP_FUNC(002BD3B0) {
+    ctx.eax = decomp::S_AllocChannelHandle(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: where the low and high figures go (each may be 0)
+DECOMP_FUNC(000C8180) {
+    ctx.eax = decomp::SndMem_Compact(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the flags, the size
+DECOMP_FUNC(000C8250) {
+    ctx.eax = decomp::SndMem_Alloc(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the address
+DECOMP_FUNC(000C8380) {
+    ctx.eax = decomp::SndMem_Free(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the bank handle
+DECOMP_FUNC(000C5CA0) {
+    ctx.eax = decomp::SndBank_Free(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
 // the channel in edi
 DECOMP_FUNC(002C3400) {
     ctx.eax = decomp::S_StopChannel(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the sound id, the owner, whether slots 0 and 1 may be used
+DECOMP_FUNC(000C84B0) {
+    ctx.eax = decomp::SndHw_AllocSlot(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(000C6080) {
+    ctx.eax = decomp::SndBank_UpdateLoads();
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the voice handle, the source handle
+DECOMP_FUNC(000C4910) {
+    ctx.eax = decomp::SndVoice_SetSource(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
 
