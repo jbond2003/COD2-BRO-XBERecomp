@@ -2738,6 +2738,105 @@ uint32_t CM_SegmentHitsMeshTriangle(uint32_t mesh, uint32_t mins, uint32_t start
     return r & ~0xFFu;
 }
 
+// CM_TestInLeafObjects: the position test of trace work a0 against a leaf's objects (a2: count, then a list of
+// words; below the model's +0x30 the 0x50-byte objects at +0x34, else the 0x40-byte ones at +0x3c), the clip
+// map's checkcount bumped: first the brushes (type 9 by the object's +0x20 method) not yet marked and in the clip
+// mask through CM_TestBoxInBrush, stopping once all solid; then, for a sphere test (work +0xfc 0), the meshes
+// (type 8): one whose box (+0x10 center, +0x20 half size) holds the sphere's box (the radius +0x164 around the
+// start) walks its triangles (0x0001bf40) through CM_SphereTouchesTriangle, a touch making it all solid at fraction
+// 0; one whose box misses stops the test unless its +0x10 sum with the half size is at least 0x0082e6a0. eax as
+// the game leaves it
+uint32_t CM_TestInLeafObjects(uint32_t tw, uint32_t model, uint32_t leaf) {
+    KeepEsp keep;
+    const uint32_t S = ((t_ctx->esp - 4) & ~15u) - 0x90;
+    t_ctx->esp = S;
+    const uint32_t cm = ClipMap();
+    at<uint32_t>(cm, 0x60) += 1;
+    const int32_t count = at<int32_t>(leaf, 0);
+    auto object = [&](int32_t i) {
+        const uint32_t n = at<uint16_t>(at<uint32_t>(leaf, 4), uint32_t(i) * 2);
+        const uint32_t split = at<uint32_t>(model, 0x30);
+        if (int32_t(n) < int32_t(split)) return at<uint32_t>(model, 0x34) + n * 0x50;
+        return at<uint32_t>(model, 0x3C) + ((n - split) << 6);
+    };
+    auto type = [&](uint32_t o) { return CallRegs(at<uint32_t>(at<uint32_t>(o, 0), 0x20), {{&X86Context::ecx, o}}, {}); };
+    for (int32_t i = 0; i < count; i++) {
+        const uint32_t o = object(i);
+        if (type(o) != 9) continue;
+        const uint32_t check = at<uint32_t>(cm, 0x60);
+        if (at<uint32_t>(o, 0x0C) == check) continue;
+        at<uint32_t>(o, 0x0C) = check;
+        if (!(at<uint32_t>(o, 8) & at<uint32_t>(tw, 0xF8))) continue;
+        const uint32_t r = CallRegs(kTestBoxInBrush, {{&X86Context::ecx, tw}, {&X86Context::eax, 9}}, {o});
+        const uint8_t solid = at<uint8_t>(tw, 0x13C);
+        if (solid) return (r & ~0xFFu) | solid;
+    }
+    if (at<uint32_t>(tw, 0xFC) != 0) return uint32_t(count);
+    const float rad = at<float>(tw, 0x164);
+    float lo[4], hi[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        const float c = at<float>(tw, k * 4);
+        lo[k] = c - rad;
+        hi[k] = c + rad;
+        at<float>(S, 0x70 + k * 4) = lo[k];
+        at<float>(S, 0x60 + k * 4) = hi[k];
+        at<uint32_t>(S, 0x20 + k * 4) = at<uint32_t>(tw, k * 4);
+    }
+    at<float>(S, 0x1C) = rad;
+    for (int32_t i = 0; i < count; i++) {
+        const uint32_t o = object(i);
+        if (type(o) != 8) continue;
+        const uint32_t check = at<uint32_t>(cm, 0x60);
+        if (at<uint32_t>(o, 0x0C) == check) continue;
+        if (!(at<uint32_t>(o, 8) & at<uint32_t>(tw, 0xF8))) continue;
+        at<uint32_t>(o, 0x0C) = check;
+        uint32_t holds = 0;
+        float v[4];
+        for (uint32_t k = 0; k < 4; k++) {
+            const float c = at<float>(o, 0x10 + k * 4);
+            const float a = lo[k] - c;
+            const float b = c - hi[k];
+            const float m = b > a ? b : a;
+            if (m < at<float>(o, 0x20 + k * 4)) holds |= 1u << k;
+            const float d = hi[k] - c;
+            v[k] = d + at<float>(o, 0x20 + k * 4);
+        }
+        if ((holds & 7) != 7) {
+            uint32_t mask = g(0x0082E6A0) <= v[0] ? 1u : 0u;
+            for (uint32_t k = 1; k < 4; k++) mask |= (std::bit_cast<uint32_t>(v[k]) >> 31) << k;
+            if ((mask ^ 0xFF) & 1) return mask ^ 0xFF;
+            continue;
+        }
+        title_global<uint16_t>(0x0090A020) = 0;
+        title_global<uint16_t>(0x0090A024) = 0;
+        title_global<uint16_t>(0x0090A022) = at<uint16_t>(o, 0x40);
+        title_global<uint16_t>(0x0090A620) = 3;
+        uint32_t eax = ((o + 0x20) & 0xFFFF0000u) | at<uint16_t>(o, 0x40);
+        for (;;) {
+            const uint32_t t = CallRegs(0x0001BF40, {{&X86Context::ecx, o}, {&X86Context::eax, eax}}, {S + 0x70, S + 0x60});
+            if ((t & 0xFFFF) == 0xFFFF) break;
+            const uint32_t tri = t & 0xFFFF;
+            const uint32_t idx = at<uint32_t>(at<uint32_t>(o, 0x3C), tri * 4);
+            const uint32_t corners = at<uint32_t>(o, 0x34);
+            const uint32_t plane = at<uint32_t>(o, 0x44) + tri * 16;
+            const uint32_t hit = CallRegs(kSphereTouchesTriangle,
+                                          {{&X86Context::eax, corners + ((idx >> 12) & 0x3F) * 16},
+                                           {&X86Context::ecx, corners + ((idx >> 6) & 0x3F) * 16},
+                                           {&X86Context::esi, S + 0x20},
+                                           {&X86Context::edi, corners + (idx & 0x3F) * 16}},
+                                          {at<uint32_t>(S, 0x1C), plane});
+            if (hit & 0xFF) {
+                at<uint8_t>(tw, 0x13C) = 1;
+                at<uint8_t>(tw, 0x13D) = 1;
+                at<float>(tw, 0x120) = 0.0f;
+                return tw;
+            }
+            eax = S + 0x60;
+        }
+    }
+    return uint32_t(count);
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -3150,6 +3249,12 @@ DECOMP_FUNC(002A11F0) {
 DECOMP_FUNC(002D1980) {
     ctx.eax = decomp::CM_SegmentHitsMeshTriangle(ctx.esi, ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1),
                                                  decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the trace work, model and leaf on the stack
+DECOMP_FUNC(002DA4D0) {
+    ctx.eax = decomp::CM_TestInLeafObjects(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     decomp::ReturnCdecl(ctx);
 }
 
