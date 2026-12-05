@@ -2837,6 +2837,141 @@ uint32_t CM_TestInLeafObjects(uint32_t tw, uint32_t model, uint32_t leaf) {
     return uint32_t(count);
 }
 
+// CM_PushSphereOutOfTriangle: a sphere (center eax, radius a0) against a triangle (corners a1..a3, plane normal
+// a4), the result in ecx: the center's distance to the plane outside +-radius is a miss; else the closest point
+// of the triangle (vertex, edge or face regions, all relative to the center, as in Ericson's test). A face point
+// puts the center on the plane's front at the radius (center + (distance + radius) * normal); a vertex or edge
+// point nearer than the radius (squared distance above 0x0083ed50) with the center behind the plane pushes the
+// center away from it to the radius (the x87 square root). al 1 when pushed; the rest of eax the game's
+uint32_t CM_PushSphereOutOfTriangle(uint32_t center, uint32_t out, float r, uint32_t pa, uint32_t pb, uint32_t pc,
+                                    uint32_t pn) {
+    float P[4], a[4], b[4], c[4], N[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        P[k] = at<float>(center, k * 4);
+        N[k] = at<float>(pn, k * 4);
+        a[k] = at<float>(pa, k * 4) - P[k];
+    }
+    auto dot = [](const float* x, const float* y) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = x[k] * y[k];
+        const float xy = m[0] + m[1];
+        return xy + m[2];
+    };
+    const float dn = dot(a, N);
+    if (dn > r) return center & ~0xFFu;
+    const float nr = 0.0f - r;
+    if (nr > dn) return center & ~0xFFu;
+    for (uint32_t k = 0; k < 4; k++) {
+        b[k] = at<float>(pb, k * 4) - P[k];
+        c[k] = at<float>(pc, k * 4) - P[k];
+    }
+    const float d0 = dot(a, a), d1 = dot(a, b), d2 = dot(a, c);
+    float q[4], dist2;
+    uint32_t eax = center;
+    auto pick = [&](const float* v, float d) {
+        for (uint32_t k = 0; k < 4; k++) q[k] = v[k];
+        dist2 = d;
+        eax = std::bit_cast<uint32_t>(v[2]);
+    };
+    // two weighted corners: x * (inv * wx) + y * (inv * wy), inv = 1 / (wx + wy) (the sum's order as the game's)
+    auto blend = [&](const float* x, const float* y, float wx, float wy, float sum) {
+        const float inv = g(0x0083EB20) / sum;
+        const float sx = inv * wx;
+        const float sy = inv * wy;
+        for (uint32_t k = 0; k < 4; k++) {
+            const float u = sx * x[k];
+            const float v = sy * y[k];
+            q[k] = u + v;
+        }
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = q[k] * q[k];
+        const float xy = m[0] + m[1];
+        dist2 = xy + m[2];
+    };
+    bool face = false;
+    if (d1 >= d0 && d2 >= d0) {
+        pick(a, d0);
+    } else {
+        const float e = dot(b, b), f = dot(b, c);
+        if (d1 >= e && f >= e) {
+            pick(b, e);
+        } else {
+            const float g2 = dot(c, c);
+            bool done = false;
+            if (d2 >= g2 && f >= g2) {
+                pick(c, g2);
+                done = true;
+            }
+            if (!done && e >= d1 && d0 >= d1) {
+                const float t1 = d0 - d1;
+                const float x0 = f * t1;
+                const float t2 = e - d1;
+                const float x1 = d2 * t2;
+                const float x = x0 + x1;
+                const float y0 = e * d0;
+                const float y1 = d1 * d1;
+                const float y = y0 - y1;
+                if (x >= y) {
+                    blend(a, b, t2, t1, t1 + t2);
+                    done = true;
+                }
+            }
+            if (!done && g2 >= d2 && d0 >= d2) {
+                const float u1 = d0 - d2;
+                const float x0 = f * u1;
+                const float u2 = g2 - d2;
+                const float x1 = d1 * u2;
+                const float x = x0 + x1;
+                const float y0 = g2 * d0;
+                const float y1 = d2 * d2;
+                const float y = y0 - y1;
+                if (x >= y) {
+                    blend(a, c, u2, u1, u1 + u2);
+                    done = true;
+                }
+            }
+            if (!done) {
+                bool edge = false;
+                if (g2 >= f && e >= f) {
+                    const float v1 = g2 - f;
+                    const float y0 = e * g2;
+                    const float x1 = d1 * v1;
+                    const float v2 = e - f;
+                    const float x0 = d2 * v2;
+                    const float x = x0 + x1;
+                    const float y1 = f * f;
+                    const float y = y0 - y1;
+                    if (x >= y) {
+                        blend(b, c, v1, v2, v2 + v1);
+                        edge = true;
+                    }
+                }
+                face = !edge;
+            }
+        }
+    }
+    if (face) {
+        const float s = dn + r;
+        for (uint32_t k = 0; k < 4; k++) {
+            const float m = s * N[k];
+            at<float>(out, k * 4) = P[k] + m;
+        }
+        return (at<uint32_t>(center, 12) & ~0xFFu) | 1;
+    }
+    if (!(dist2 > g(0x0083ED50))) return eax & ~0xFFu;
+    const float rr = r * r;
+    if (!(rr >= dist2)) return eax & ~0xFFu;
+    if (!(0.0f > dn)) return eax & ~0xFFu;
+    const double len = X87(std::sqrt(double(dist2)));
+    const double gap = X87(double(r) - len);
+    const float s = float(X87(gap / len));
+    for (uint32_t k = 0; k < 4; k++) {
+        const float m = s * q[k];
+        at<float>(out, k * 4) = P[k] - m;
+    }
+    return (eax & ~0xFFu) | 1;
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -3255,6 +3390,13 @@ DECOMP_FUNC(002D1980) {
 // the trace work, model and leaf on the stack
 DECOMP_FUNC(002DA4D0) {
     ctx.eax = decomp::CM_TestInLeafObjects(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// eax center, ecx out; the radius, three corners and the plane on the stack; the answer in al
+DECOMP_FUNC(002D1F30) {
+    ctx.eax = decomp::CM_PushSphereOutOfTriangle(ctx.eax, ctx.ecx, decomp::ArgF(ctx, 0), decomp::Arg(ctx, 1),
+                                                 decomp::Arg(ctx, 2), decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
     decomp::ReturnCdecl(ctx);
 }
 
