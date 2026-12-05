@@ -1416,6 +1416,14 @@
 | G_Spawn (a new entity from a pool id in eax, -1 for the default pool, the global allocator as the fallback; G_InitGentity, the spawn count bumped; 0 when out of memory) | 0x002D7030 | g_utils.cpp | instruction by instruction, the pool alloc (ecx pool, callee-popped) and G_InitGentity (eax entity, the id in esi and on the stack); checked in play, 10 calls, all identical, eax too |
 | G_TempEntity (an event entity at an origin: type 0x11 plus the event, classname "tempEntity" and its configstring, freed after the event, trajectory and current origin set, linked) | 0x002DE2D0 | g_utils.cpp | instruction by instruction, the shared pool allocation, each callee given the registers the game has (ebx's low byte the type, esi and edi the entity), xmm0 to xmm3 as the game leaves them; not reached in play: checked through the checker (every page compared) on 20 made-up calls at made-up origins with event 0, all identical, eax too |
 | G_FindConfigstringIndex (a name's index among the configstrings from start + 1, compared without case, up to max in ebx; the first empty slot given the name when create is set, 0x0098601c set for the 0x20 and 0xe0 ranges; 0 for no name, a missing name not created, or no room) | 0x002C39A0 | g_utils.cpp | instruction by instruction, the error text built through va and dropped as the game does; checked in play (the model, sound and effect indexes while the level loads) |
+| Parameter set resolve (walks the condition tree, picks a choice) | 0x29B9F0 | src/decomp/param_set.cpp | play 200 calls bad 0; made-up tests (leaf, binary search, tested and untested children) bad 0; planted mutation caught |
+| Effect no-op stub | 0x97190 | src/decomp/fx.cpp | made-up test bad 0 |
+| Effect no-op stub | 0x9B960 | src/decomp/fx.cpp | play bad 0 |
+| Clear the effect pools | 0x9C180 | src/decomp/fx.cpp | made-up test with a fake pool, bad 0 |
+| Effect op 53 draw (through a local) | 0xA7920 | src/decomp/fx.cpp | play 299 ok; 1 renderer refcount noise line (as the other op draws in the skip list) |
+| Flush the effect spawn queue | 0x2A5940 | src/decomp/fx.cpp | made-up tests with 0, 1 and 2 queued entries, bad 0 |
+| Effect command type 2 at the origin | 0x2EC280 | src/decomp/fx.cpp | made-up test bad 0 |
+| Effect command type 9 | 0x2A5BB0 | src/decomp/fx.cpp | made-up test bad 0 |
 
 ## Log
 
@@ -1582,3 +1590,6 @@
 - Anim tree next note fraction and time advance (2 functions, `xanim.cpp`).
 - Vehicle approach and body rock, fixed bullet spread, G_Spawn, G_TempEntity, config string index (7 functions,
   `g_vehicle.cpp`, `bg_misc.cpp`, `g_utils.cpp`).
+- Parameter set resolve, effect no-ops, pool clear, op 53 draw, spawn queue flush, two effect commands (8 functions,
+  `param_set.cpp`, `fx.cpp`). eax/xmm0 audit of agent 2's 24 functions with a differing register: no caller reads
+  it; all scratch. `check_run.sh` also leaves FxOp53_Draw out of the play compare (renderer reference count).

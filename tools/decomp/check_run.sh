@@ -12,12 +12,12 @@ cp -aL "$REPO/.local/decomp_hdd" hdd
 # not compared in play (an ENV argument can replace the list): CG_vmMain and CG_RegisterGraphics run the loading
 # screen, which reads the clock, so the original and the second run see different times; NAL_StreamedAnim_RequestNext
 # passes the sound clock (0x0092082C, ms) into a stream read, so it can differ by 1 ms; the effects op draws
-# FxOp1dd_Draw and FxOp9d5_Draw meet a renderer reference count (0xB0003D60) that the render thread changes between
+# FxOp1dd_Draw, FxOp9d5_Draw and FxOp53_Draw meet a renderer reference count (0xB0003D60) that the render thread changes between
 # the two runs; the wave bank notify functions S_CheckWaveBankNotifies and S_WaitForWaveBanks use up a host
 # notification in the first run, so the second would wait forever; SndBank_UpdateLoads and S_UpdateChannels meet
 # host-side sound clock copies and a DirectSound object made again on a bank load; all checked by made-up calls or in
 # other calls
-env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=0028B960,0028B6A0,0008E560,000A98A0,000AA370,002CE9C0,002C8F60,000C6080,002C8C20 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
+env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=0028B960,0028B6A0,0008E560,000A98A0,000AA370,000A7920,002CE9C0,002C8F60,000C6080,002C8C20 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
 PID=$!
 press() { echo "$1" > cmd; sleep "$2"; }
 sleep 12
