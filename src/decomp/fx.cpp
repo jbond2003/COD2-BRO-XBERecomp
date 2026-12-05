@@ -3031,6 +3031,312 @@ uint32_t CameraShake_InitSlot(uint32_t slot, uint32_t type, float duration) {
     return LahfCompare(uint32_t(phase), duration, unset);
 }
 
+// an alpha fade action (ecx: its params +4 → +8 the alpha, +0xc the fade-out point): each particle's alpha (byte
+// +0x90) from its age (byte +0x95) and life (byte +0x96): full until the age passes life times the fade-out point,
+// then falling to 0 at the end of its life
+void apsActionAlphaFade_Apply(uint32_t action, uint32_t begin, uint32_t end, uint32_t data) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t params = at<uint32_t>(action, 4);
+    const float alpha = at<float>(params, 8), point = at<float>(params, 0xC);
+    const float one = g(0x0083EB20);
+    kernel::W32(entry - 4, Bits(alpha));
+    kernel::W32(entry - 8, ctx.ebx);
+    kernel::W32(entry - 12, ctx.ebp);
+    kernel::W32(entry - 16, ctx.esi);
+    kernel::W32(entry - 20, ctx.edi);
+    const uint32_t o95 = at<uint8_t>(data, 0x95), o96 = at<uint8_t>(data, 0x96), o90 = at<uint8_t>(data, 0x90);
+    const uint32_t stride = at<uint32_t>(data, 0x88);
+    float span = one;
+    span = span - point;
+    float scale = alpha;
+    scale = scale / span;
+    X86Xmm& x0 = ctx.xmm[0];
+    x0.f[0] = span;
+    x0.u[1] = x0.u[2] = x0.u[3] = 0;
+    ctx.xmm[3].f[0] = scale;
+    ctx.xmm[4].f[0] = point;
+    ctx.xmm[5].f[0] = one;
+    ctx.eax = stride;
+    ctx.edx = begin;
+    if (begin == end) return;
+    uint32_t c = o96 + begin;
+    const uint32_t life = o95 - o96, out = o90 - o96;  // (life: the age, relative to the life)
+    uint32_t p = begin;
+    for (;;) {
+        const float lifetime = at<float>(c, 0);
+        float age = at<float>(life + c, 0);
+        float t = lifetime * point;
+        float v = 0.0f;
+        if (t > age) {
+            v = std::bit_cast<float>(kernel::R32(entry - 4));
+        } else if (lifetime > age) {
+            age = age / lifetime;
+            v = one;
+            v = v - age;
+            v = v * scale;
+        }
+        x0.f[0] = v;
+        at<float>(out + c, 0) = v;
+        p += stride;
+        c += stride;
+        if (p == end) break;
+    }
+    ctx.edx = p;
+    ctx.ecx = c;
+}
+
+// an alpha fade-in-out action (ecx: its params +4 → +8 the fade-in point, +0xc the alpha, +0x10 the fade-out
+// point): each particle's alpha (byte +0x90) from the fraction of its life (byte +0x96) its age (byte +0x95) is:
+// rising to the alpha by the fade-in point, the alpha until the fade-out point, then falling to 0
+void apsActionAlphaFadeInOut_Apply(uint32_t action, uint32_t begin, uint32_t end, uint32_t data) {
+    X86Context& ctx = *t_ctx;
+    StackDepth pushes(16);  // ebx, ebp, esi, edi
+    const uint32_t params = at<uint32_t>(action, 4);
+    const float alpha = at<float>(params, 0xC), in = at<float>(params, 8), out_point = at<float>(params, 0x10);
+    float span = g(0x0083EB20);
+    const uint32_t o95 = at<uint8_t>(data, 0x95), o96 = at<uint8_t>(data, 0x96), o90 = at<uint8_t>(data, 0x90);
+    const uint32_t stride = at<uint32_t>(data, 0x88);
+    span = span - out_point;
+    float rise = alpha;
+    float fall = alpha;
+    rise = rise / in;
+    fall = fall / span;
+    X86Xmm& x0 = ctx.xmm[0];
+    x0.f[0] = span;
+    x0.u[1] = x0.u[2] = x0.u[3] = 0;
+    ctx.eax = stride;
+    ctx.edx = begin;
+    if (begin == end) return;
+    const uint32_t age_at = o95 - o96, out = o90 - o96;
+    uint32_t c = o96 + begin, p = begin;
+    for (;;) {
+        const float age = at<float>(age_at + c, 0);
+        const float life = at<float>(c, 0);
+        float f = age;
+        f = f / life;
+        float v;
+        if (in > f) {
+            f = f * rise;
+            v = f;
+        } else if (out_point > f) {
+            v = alpha;
+        } else if (life > age) {
+            v = g(0x0083EB20);
+            v = v - f;
+            v = v * fall;
+        } else {
+            v = 0.0f;
+        }
+        x0.f[0] = f;
+        at<float>(out + c, 0) = v;
+        ctx.xmm[1].f[0] = v;
+        ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+        p += stride;
+        c += stride;
+        if (p == end) break;
+    }
+    ctx.edx = p;
+    ctx.ecx = c;
+}
+
+// a move action: each particle from `begin` while below `end` (the stride the data's +0x88) moved by its velocity
+// (byte +0x97) times the time, four lanes at once through a local with the fourth kept, and its angle (byte +0x92)
+// turned by its spin (byte +0x99) times the time
+void apsActionMove_Apply(uint32_t begin, uint32_t end, uint32_t data, float time) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    kernel::W32(entry - 4, ctx.ebp);
+    const uint32_t A = (entry - 4) & ~15u;
+    kernel::W32(A - 0x28, ctx.ebx);
+    kernel::W32(A - 0x2C, ctx.esi);
+    kernel::W32(A - 0x30, ctx.edi);
+    const uint32_t velocity = at<uint8_t>(data, 0x97), angle = at<uint8_t>(data, 0x92);
+    const uint32_t stride = at<uint32_t>(data, 0x88), spin = at<uint8_t>(data, 0x99);
+    kernel::W32(A - 0x18, velocity);
+    kernel::W32(A - 0x14, spin);
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[2].f[i] = time;
+    ctx.xmm[3].f[0] = time;
+    ctx.xmm[3].u[1] = ctx.xmm[3].u[2] = ctx.xmm[3].u[3] = 0;
+    ctx.edx = angle;
+    if (begin >= end) {
+        ctx.eax = begin;
+        ctx.ecx = end;
+        return;
+    }
+    uint32_t p = begin;
+    X86Xmm& x0 = ctx.xmm[0];
+    do {
+        X86Xmm old, step;
+        for (uint32_t i = 0; i < 4; i++) {
+            old.u[i] = at<uint32_t>(p, i * 4);
+            kernel::W32(A - 0x10 + i * 4, old.u[i]);
+        }
+        for (uint32_t i = 0; i < 4; i++) {
+            float v = at<float>(velocity + p, i * 4);
+            v = v * time;
+            step.f[i] = v;
+        }
+        for (uint32_t i = 0; i < 4; i++) {
+            float v = old.f[i];
+            v = v + step.f[i];
+            x0.f[i] = v;
+        }
+        const uint32_t w = at<uint32_t>(p, 0xC);
+        for (uint32_t i = 0; i < 4; i++) at<float>(p, i * 4) = x0.f[i];
+        at<uint32_t>(p, 0xC) = w;
+        for (uint32_t i = 0; i < 4; i++) at<float>(A - 0x10, i * 4) = x0.f[i];
+        float a = at<float>(spin + p, 0);
+        a = a * time;
+        a = a + at<float>(angle + p, 0);
+        at<float>(angle + p, 0) = a;
+        x0.f[0] = a;
+        x0.u[1] = x0.u[2] = x0.u[3] = 0;
+        ctx.xmm[1].u[0] = w;
+        ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+        p += stride;
+    } while (p < end);
+    ctx.eax = p + 0xC;
+    ctx.ecx = p;
+}
+
+// a spawn-on-death action (ecx: its params +4 → +8 the effect to spawn): on the step whose time is 0x7c90bc (the
+// particles' last), each particle from `begin` to `end` spawns it (0x956e0 with the system 0x909998) at its
+// position (copied to a 16-byte aligned local), with its spawn data (byte +0x91) when the data has flag 0x20 of
+// +0x84
+uint32_t apsActionSpawnOnDeath_Apply(uint32_t action, uint32_t begin, uint32_t end, uint32_t data, float time) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, saved_ebp = ctx.ebp;
+    kernel::W32(entry - 4, saved_ebp);
+    const uint32_t A = (entry - 4) & ~15u;
+    kernel::W32(A - 0x18, ctx.ebx);
+    kernel::W32(A - 0x1C, ctx.esi);
+    kernel::W32(A - 0x20, ctx.edi);
+    const float last = g(0x007C90BC);
+    ctx.xmm[0].f[0] = time;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    ctx.edx = data;
+    if (!(time == last)) return LahfCompare(ctx.eax, time, last);
+    const uint32_t effect = at<uint32_t>(at<uint32_t>(action, 4), 8);
+    kernel::W32(A - 0x14, effect);
+    if (effect == 0) return 0;
+    const uint32_t stride = at<uint32_t>(data, 0x88);
+    uint32_t extra = 0;
+    if (at<uint8_t>(data, 0x84) & 0x20) extra = at<uint8_t>(data, 0x91) + begin;
+    ctx.ecx = (ctx.ecx & ~0xFFu) | at<uint8_t>(data, 0x84);
+    uint32_t r = effect;
+    ctx.ebp = entry - 4;
+    ctx.esp = A - 0x20;
+    for (uint32_t p = begin; p != end;) {
+        for (uint32_t i = 0; i < 4; i++) {
+            ctx.xmm[0].u[i] = at<uint32_t>(p, i * 4);
+            kernel::W32(A - 0x10 + i * 4, ctx.xmm[0].u[i]);
+        }
+        r = CallRegs(0x000956E0, {{&X86Context::eax, effect}, {&X86Context::ecx, title_global<uint32_t>(0x00909998)},
+                                  {&X86Context::edx, A - 0x10}, {&X86Context::ebx, stride}, {&X86Context::esi, extra},
+                                  {&X86Context::edi, p}},
+                     {extra, A - 0x10, effect, title_global<uint32_t>(0x00909998)});
+        p += stride;
+        if (extra != 0) extra += stride;
+    }
+    ctx.esp = entry;
+    ctx.ebp = saved_ebp;
+    return r;
+}
+
+// a life action: each particle from `begin` to `end` (the stride the data's +0x88) whose age (byte +0x95) is past
+// its life (byte +0x96) is killed (0x971d0), after spawning its death effects (0x9c9e0 on the spawner 0x909f10,
+// with its spawn data, byte +0x91 when the data has flag 0x20 of +0x84) when the spawner has any (+8). The stride
+// is kept in the data argument's own stack slot, and the life's offset in the first argument's.
+uint32_t apsActionLife_Apply(uint32_t begin, uint32_t end, uint32_t data) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    StackDepth pushes(16);  // ebx, ebp, esi, edi
+    const uint32_t stride = at<uint32_t>(data, 0x88);
+    const uint32_t o95 = at<uint8_t>(data, 0x95), o96 = at<uint8_t>(data, 0x96);
+    kernel::W32(entry + 0xC, stride);
+    const uint32_t spawn = (at<uint8_t>(data, 0x84) & 0x20) ? at<uint8_t>(data, 0x91) : 0;
+    const bool spawner = at<uint32_t>(title_global<uint32_t>(0x00909F10), 8) != 0;
+    ctx.ecx = stride;
+    ctx.edx = o95;
+    if (begin == end) return o96;
+    const uint32_t age_at = o95 - o96;
+    if (spawner) kernel::W32(entry + 4, age_at);
+    uint32_t c = o96 + begin;
+    for (uint32_t p = begin; p != end; p += stride, c += stride) {
+        const float age = at<float>(age_at + c, 0);
+        ctx.xmm[0].f[0] = age;
+        ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+        if (!(age > at<float>(c, 0))) continue;
+        if (spawner)
+            CallRegs(0x0009C9E0, {{&X86Context::eax, c + spawn - o96}, {&X86Context::ecx, title_global<uint32_t>(0x00909F10)},
+                                  {&X86Context::edx, age_at}, {&X86Context::ebx, data},
+                                  {&X86Context::ebp, spawn - o96}, {&X86Context::esi, p}, {&X86Context::edi, c}},
+                     {c + spawn - o96, p});
+        CallRegs(0x000971D0, {{&X86Context::ecx, data}, {&X86Context::ebx, data}, {&X86Context::ebp, age_at},
+                              {&X86Context::esi, p}, {&X86Context::edi, c}},
+                 {p});
+    }
+    return end;
+}
+
+// a random fade-in-out action (ecx: its params +4 → +8 the fade-in point, +0xc the fade-out point): like the
+// alpha fade-in-out, with each particle's own alpha (byte +0x98)
+void apsActionRandomFadeInOut_Apply(uint32_t action, uint32_t begin, uint32_t end, uint32_t data) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t params = at<uint32_t>(action, 4);
+    const float in = at<float>(params, 8), out_point = at<float>(params, 0xC);
+    const float one = g(0x0083EB20);
+    kernel::W32(entry - 8, Bits(in));
+    kernel::W32(entry - 4, Bits(out_point));
+    kernel::W32(entry - 0xC, ctx.ebx);
+    kernel::W32(entry - 0x10, ctx.ebp);
+    kernel::W32(entry - 0x14, ctx.esi);
+    kernel::W32(entry - 0x18, ctx.edi);
+    const uint32_t o96 = at<uint8_t>(data, 0x96), o95 = at<uint8_t>(data, 0x95), o98 = at<uint8_t>(data, 0x98);
+    const uint32_t o90 = at<uint8_t>(data, 0x90), stride = at<uint32_t>(data, 0x88);
+    float span = one;
+    span = span - out_point;
+    float rise = one;
+    rise = rise / in;
+    float fall = one;
+    fall = fall / span;
+    X86Xmm& x0 = ctx.xmm[0];
+    x0.f[0] = out_point;
+    x0.u[1] = x0.u[2] = x0.u[3] = 0;
+    ctx.eax = stride;
+    ctx.ecx = end;
+    if (begin == end) return;
+    uint32_t c = o96 + begin;
+    for (uint32_t p = begin; p != end; p += stride, c += stride) {
+        const float age = at<float>(o95 - o96 + c, 0);
+        const float life = at<float>(c, 0);
+        const float alpha = at<float>(o98 - o96 + c, 0);
+        float f = age;
+        f = f / life;
+        float v;
+        if (std::bit_cast<float>(kernel::R32(entry - 8)) > f) {
+            f = f * alpha;
+            f = f * rise;
+            v = f;
+        } else if (std::bit_cast<float>(kernel::R32(entry - 4)) > f) {
+            v = alpha;
+        } else if (life > age) {
+            v = one;
+            v = v - f;
+            v = v * alpha;
+            v = v * fall;
+        } else {
+            v = 0.0f;
+        }
+        x0.f[0] = f;
+        at<float>(o90 - o96 + c, 0) = v;
+        ctx.ecx = c + stride;
+    }
+    ctx.edx = end;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -3855,4 +4161,39 @@ DECOMP_FUNC(00095A90) {
 DECOMP_FUNC(002AE780) {
     ctx.eax = decomp::CameraShake_InitSlot(ctx.esi, ctx.eax, decomp::ArgF(ctx, 0));
     ctx.esp += 4 + 4;
+}
+
+// the action in ecx; begin, end, the data, two unused and the time on the stack (ret 0x18)
+DECOMP_FUNC(000A0F30) {
+    decomp::apsActionAlphaFade_Apply(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0x18;
+}
+
+// the action in ecx; begin, end, the data, two unused and the time on the stack (ret 0x18)
+DECOMP_FUNC(000A0FE0) {
+    decomp::apsActionAlphaFadeInOut_Apply(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0x18;
+}
+
+DECOMP_FUNC(000A1400) {
+    decomp::apsActionMove_Apply(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::ArgF(ctx, 5));
+    ctx.esp += 4 + 0x18;
+}
+
+DECOMP_FUNC(000A1850) {
+    ctx.eax = decomp::apsActionSpawnOnDeath_Apply(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1),
+                                                  decomp::Arg(ctx, 2), decomp::ArgF(ctx, 5));
+    ctx.esp += 4 + 0x18;
+}
+
+// begin, end, the data, two unused and the time on the stack (ret 0x18)
+DECOMP_FUNC(000A0970) {
+    ctx.eax = decomp::apsActionLife_Apply(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0x18;
+}
+
+// the action in ecx; begin, end, the data, two unused and the time on the stack (ret 0x18)
+DECOMP_FUNC(000A10A0) {
+    decomp::apsActionRandomFadeInOut_Apply(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0x18;
 }
