@@ -70,6 +70,21 @@ uint32_t LoadAfricaMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0
 // panel +0x34
 uint32_t LoadSicilyMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828718, 0x34, false, {}); }
 
+// panel +0x34
+uint32_t LoadMaubeugeMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x008295A0, 0x34, false, {}); }
+
+// panel +0x34, child +0x38
+uint32_t DifficultyMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828C50, 0x34, false, {{0x38, false}}); }
+
+// panel +0x34, child +0x38
+uint32_t BonusMaterialsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0082A708, 0x34, false, {{0x38, false}}); }
+
+// panel +0x34 (cleared), child +0x38 (cleared), child +0x44 (cleared)
+uint32_t BonusWeaponsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828868, 0x34, true, {{0x38, true}, {0x44, true}}); }
+
+// panel +0x3C, child +0x40
+uint32_t ProfileMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828ED0, 0x3C, false, {{0x40, false}}); }
+
 }  // namespace decomp
 
 // the destructors: the menu in eax
@@ -120,6 +135,31 @@ DECOMP_FUNC(00012D20) {
 
 DECOMP_FUNC(00012DA0) {
     ctx.eax = decomp::LoadSicilyMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00012E20) {
+    ctx.eax = decomp::LoadMaubeugeMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00012EA0) {
+    ctx.eax = decomp::DifficultyMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00012F80) {
+    ctx.eax = decomp::BonusMaterialsMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00013050) {
+    ctx.eax = decomp::BonusWeaponsMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00013290) {
+    ctx.eax = decomp::ProfileMenu_Dtor(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -199,6 +239,46 @@ DECOMP_FUNC(00012D80) {
 DECOMP_FUNC(00012E00) {
     const uint32_t menu = ctx.ecx;
     decomp::LoadSicilyMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00012E80) {
+    const uint32_t menu = ctx.ecx;
+    decomp::LoadMaubeugeMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00012F60) {
+    const uint32_t menu = ctx.ecx;
+    decomp::DifficultyMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00013020) {
+    const uint32_t menu = ctx.ecx;
+    decomp::BonusMaterialsMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00013150) {
+    const uint32_t menu = ctx.ecx;
+    decomp::BonusWeaponsMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00013310) {
+    const uint32_t menu = ctx.ecx;
+    decomp::ProfileMenu_Dtor(menu);
     if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
     ctx.eax = menu;
     ctx.esp += 4 + 4;
