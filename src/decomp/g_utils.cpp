@@ -82,6 +82,52 @@ void Trace(uint32_t results, uint32_t start, uint32_t mins, uint32_t maxs, uint3
     ctx.esp += 4;
 }
 
+// the game's aligned frame (push ebp; mov ebp, esp; and esp, -16; sub esp, size; push ebx; push esi), built where the
+// game builds it so the stack the game's callees see is the same: base() is the aligned base, the locals below it
+class AlignedFrame {
+public:
+    explicit AlignedFrame(uint32_t size) {
+        X86Context& ctx = *t_ctx;
+        entry_esp_ = ctx.esp;
+        entry_ebp_ = ctx.ebp;
+        ctx.esp -= 4;
+        title_global<uint32_t>(ctx.esp) = ctx.ebp;
+        ctx.ebp = ctx.esp;
+        base_ = ctx.esp & ~15u;
+        ctx.esp = base_ - size - 8;
+        title_global<uint32_t>(ctx.esp + 4) = ctx.ebx;
+        title_global<uint32_t>(ctx.esp) = ctx.esi;
+    }
+    ~AlignedFrame() {
+        t_ctx->esp = entry_esp_;
+        t_ctx->ebp = entry_ebp_;
+    }
+    AlignedFrame(const AlignedFrame&) = delete;
+    AlignedFrame& operator=(const AlignedFrame&) = delete;
+    uint32_t base() const { return base_; }
+
+private:
+    uint32_t entry_esp_ = 0, entry_ebp_ = 0, base_ = 0;
+};
+
+// the entity a handle (a value, not its address) names, or 0
+uint32_t HandleEnt(uint32_t value) {
+    const uint32_t slot = value & 0xFFF;
+    if (int32_t(slot) >= 0x540) return 0;
+    if ((value >> 12) != title_global<uint32_t>(kHandleSlots + 4 + slot * 8)) return 0;
+    return title_global<uint32_t>(kHandleSlots + slot * 8);
+}
+
+// a tangent through the game's C library (__CItan), as the game's x87 code takes it
+double CrtTan(double x) {
+    X86Context& ctx = *t_ctx;
+    x87_push(ctx, x);
+    Call(0x0033AF10, {});
+    const double result = X87_ST(0);
+    x87_pop(ctx);
+    return result;
+}
+
 }  // namespace
 
 // the entity a handle names: its slot in the low 12 bits (below 0x540) and that slot's generation above; 0 when the
@@ -384,6 +430,209 @@ uint32_t G_FindAnimTreeByName(uint32_t name) {
     return 0;
 }
 
+// a point trace (bounds {0, 0, 0, 1}, kept 16-byte aligned on the game's stack) from start to end through SV_Trace,
+// with the two arguments a5 and a6 that tell it how to treat hit locations
+void G_LocationalTrace(uint32_t results, uint32_t start, uint32_t end, uint32_t pass, uint32_t mask, uint32_t a5,
+                       uint32_t a6) {
+    AlignedFrame frame(0x28);
+    const uint32_t a = frame.base();
+    for (uint32_t i = 0; i < 16; i += 4) {
+        title_global<uint32_t>(a - 0x20 + i) = title_global<uint32_t>(0x0082E290 + i);
+        title_global<uint32_t>(a - 0x10 + i) = title_global<uint32_t>(0x0082E290 + i);
+    }
+    CallReg(&X86Context::ebx, start, kSvTrace, {results, a - 0x10, a - 0x20, end, pass, mask, 0, 1, a5, 1, a6});
+}
+
+// the entity that blocks ent at origin: a trace of its box from origin to 16 above (as a capsule for type 1, past
+// its owner +0x1a0 for type 3, else past itself) through its clip mask (+0x2a8, 0x11 when none), the entity hit
+// when it starts solid; 0 when nothing does or the entity's contents are 0x4000000
+uint32_t G_TestEntityPosition(uint32_t ent, uint32_t origin) {
+    AlignedFrame frame(0x58);
+    const uint32_t a = frame.base();
+    const uint32_t results = a - 0x40, end = a - 0x50;
+    title_global<uint32_t>(results + 0x30) = 0;
+    uint32_t mask = at<uint32_t>(ent, 0x2A8);
+    if (mask != 0) {
+        if (at<uint32_t>(ent, 0x134) == 0x4000000) return 0;
+    } else {
+        mask = 0x11;
+    }
+    title_global<float>(end) = at<float>(origin, 0);
+    title_global<float>(end + 4) = at<float>(origin, 4);
+    title_global<float>(end + 8) = at<float>(origin, 8) + g(0x0083EBB8);
+    const uint8_t type = at<uint8_t>(ent, 0);
+    const uint32_t pass = type == 3 ? at<uint32_t>(ent, 0x1A0) : at<uint32_t>(ent, 0x224);
+    const uint32_t capsule = type == 1 ? 1 : 0;
+    CallReg(&X86Context::ebx, origin, kSvTrace, {results, ent + 0xE0, ent + 0xF0, end, pass, mask, capsule, 0, 0, 0, 0});
+    if (title_global<uint8_t>(results + 0x3D) == 0) return 0;
+    return HandleEnt(title_global<uint32_t>(results + 0x30));
+}
+
+// a missile's trace (G_LocationalTrace); when it starts solid: inside a surface with flag 0x800 it counts as no hit
+// (fraction 1), otherwise fraction 0 and the 4 floats at +0x10 = start - end
+void G_MissileTrace(uint32_t results, uint32_t start, uint32_t pass, uint32_t end, uint32_t mask, uint32_t a5) {
+    {
+        AlignedFrame frame(0x18);
+        Call(0x002600C0, {results, start, end, pass, mask, a5, 0});
+    }
+    if (at<uint8_t>(results, 0x3D) == 0) return;
+    if (at<uint32_t>(results, 0x28) & 0x800) {
+        at<uint8_t>(results, 0x3D) = 0;
+        at<float>(results, 0x20) = g(0x0083EB20);
+        return;
+    }
+    at<float>(results, 0x20) = 0.0f;
+    float d[4];
+    for (uint32_t i = 0; i < 4; i++) d[i] = at<float>(start, i * 4) - at<float>(end, i * 4);
+    for (uint32_t i = 0; i < 4; i++) at<float>(results, 0x10 + i * 4) = d[i];
+}
+
+// a bullet's end point with random spread: out = start (+0x24) + forward * range + right * x + up * y, where (x, y)
+// lies at a random angle and a random fraction of range * tan(spread degrees) from the centre (range 0x0083ee50 for
+// weapon class 5, else 0x00830bd8). The game keeps the tangent, then the angle, then its cosine in spread's argument
+// slot.
+void Bullet_RandomSpread(uint32_t fire, uint32_t out, float spread, uint32_t slot) {
+    const uint32_t weapon = at<uint32_t>(fire, 0x3C);
+    const float range = at<uint32_t>(weapon, 0xA8) == 5 ? g(0x0083EE50) : g(0x00830BD8);
+    double v = X87(double(spread) * double(g(0x0083ED00)));
+    v = X87(v / double(g(0x0083EB60)));
+    title_global<float>(slot) = float(CrtTan(v));
+    const float radius = float(X87(double(g(slot)) * double(range)));
+    float angle = float(int32_t(Call(0x001EFCC0, {}))) / g(0x0083EBC8);
+    angle = angle * g(0x0083EBCC);
+    title_global<float>(slot) = angle;
+    const float frac = float(int32_t(Call(0x001EFCC0, {}))) / g(0x0083EBC8);
+    float radians = angle * g(0x0083ED00);
+    radians = radians / g(0x0083EB60);
+    GuestArray<float, 1> sine({});
+    CallRegs(kSinCos, {{&X86Context::eax, sine.addr()}, {&X86Context::ecx, slot}}, {Bits(radians)});
+    float x = g(slot) * frac;
+    float y = g(sine.addr()) * frac;
+    x = x * radius;
+    y = y * radius;
+    for (uint32_t i = 0; i < 12; i += 4) {
+        const float f = at<float>(fire, i) * range;
+        at<float>(out, i) = f + at<float>(fire, 0x24 + i);
+    }
+    for (uint32_t i = 0; i < 12; i += 4) {
+        const float r = at<float>(fire, 0x0C + i) * x;
+        at<float>(out, i) = r + at<float>(out, i);
+    }
+    for (uint32_t i = 0; i < 12; i += 4) {
+        const float u = at<float>(fire, 0x18 + i) * y;
+        at<float>(out, i) = u + at<float>(out, i);
+    }
+}
+
+// frees a vehicle entity's effects: 4 or 6 ids at +0x21c of its vehicle (+0x248; 4 when its def, by +0x178, has
+// +0x20 = 1) and the one at +0x234, each set to -1
+void Vehicle_StopEffects(uint32_t ent) {
+    const uint32_t vehicle = at<uint32_t>(ent, 0x248);
+    const uint32_t def = title_global<uint32_t>(0x00950A28 + uint32_t(int32_t(at<int16_t>(vehicle, 0x178))) * 4);
+    const uint32_t count = at<uint16_t>(def, 0x20) != 1 ? 6 : 4;
+    const auto stop = [](uint32_t slot) {
+        const uint32_t id = title_global<uint32_t>(slot);
+        if (id == 0xFFFFFFFFu) return;
+        CallReg(&X86Context::esi, title_global<uint32_t>(0x0095F5B4), 0x0029B620, {id});
+        title_global<uint32_t>(slot) = 0xFFFFFFFFu;
+    };
+    for (uint32_t i = 0; i < count; i++) stop(vehicle + 0x21C + i * 4);
+    stop(vehicle + 0x234);
+}
+
+// each turret weapon's (class 7) anim script record (0x00987bf8, 16 bytes) cleared, and its function (+8) from the
+// table of 0x34 {hash, function} at 0x00927170 by the hash of the weapon's script name (+0x864), 0 when not there
+void G_InitTurretAnimScripts() {
+    const int32_t last = title_global<int32_t>(0x0095F4D4);
+    const uint32_t defs = title_global<uint32_t>(kWeaponDefs);
+    for (int32_t i = 0; i <= last; i++) {
+        const uint32_t def = at<uint32_t>(defs, uint32_t(i) * 4);
+        if (at<uint32_t>(def, 0x98) != 7) continue;
+        const uint32_t record = 0x00987BF8 + uint32_t(i) * 0x10;
+        for (uint32_t j = 0; j < 16; j += 4) title_global<uint32_t>(record + j) = 0;
+        const uint32_t name = at<uint32_t>(def, 0x864);
+        if (at<uint8_t>(name, 0) == 0) continue;
+        const uint32_t hash = CallRegs(0x00292FE0, {{&X86Context::eax, def}, {&X86Context::ecx, 0}, {&X86Context::edx, name}}, {});
+        uint32_t function = 0;
+        for (uint32_t j = 0; j < 0x34; j++) {
+            if (title_global<uint32_t>(0x00927170 + j * 8) == hash) {
+                function = title_global<uint32_t>(0x00927174 + j * 8);
+                break;
+            }
+        }
+        title_global<uint32_t>(record + 8) = function;
+    }
+}
+
+// clears every vehicle slot's physics body (PhysBody_Clear) and in-use word (+0x170); 0x0098537c = the slots
+void Vehicle_ResetPool() {
+    if (title_global<uint16_t>(kVehicleCount) == 0) {
+        title_global<uint32_t>(0x0098537C) = title_global<uint32_t>(kVehicles);
+        return;
+    }
+    int16_t i = 0;
+    do {
+        const uint32_t offset = uint32_t(int32_t(i)) * 0x340;
+        CallReg(&X86Context::edi, title_global<uint32_t>(kVehicles) + offset, 0x002492F0, {});
+        at<uint32_t>(title_global<uint32_t>(kVehicles), offset + 0x170) = 0;
+        i = int16_t(i + 1);
+    } while (int32_t(i) < int32_t(title_global<uint16_t>(kVehicleCount)));
+    title_global<uint32_t>(0x0098537C) = title_global<uint32_t>(kVehicles);
+}
+
+// the script_vehicle_collmap entity (classname +0x260 = 0x0097a798) whose targetname (+0x264, its text at +6) is name,
+// case ignored; 0 when none is
+uint32_t Vehicle_FindCollmap(uint32_t name) {
+    const uint32_t count = title_global<uint32_t>(kEntities - 4);
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t ent = title_global<uint32_t>(kEntities + i * 4);
+        if (ent == 0 || at<uint32_t>(ent, 0x260) != title_global<uint32_t>(0x0097A798)) continue;
+        const uint32_t target = at<uint32_t>(ent, 0x264);
+        if (Call(kStricmp, {target != 0 ? target + 6 : 0, name}) == 0) return ent;
+    }
+    return 0;
+}
+
+// the script_vehicle entity a handle names (0 when none); the error texts are only formatted (va), as in the game
+uint32_t Vehicle_FromEntityHandle(uint32_t handle) {
+    const uint32_t ent = HandleEnt(handle);
+    if (ent == 0) {
+        Call(0x002A93D0, {0x0083A110});
+        return 0;
+    }
+    if (at<uint32_t>(ent, 0x260) != title_global<uint32_t>(0x0097A790)) Call(0x002A93D0, {0x0083A158});
+    if (at<uint32_t>(ent, 0x248) == 0) Call(0x002A93D0, {0x0083A130});
+    return ent;
+}
+
+// the file name in path[0..size) after the last '/' or '\\' into dest (*length its length, at most 0xfffe); with
+// strip set and a '.' after the first character, the part up to the last '.' through 0x000443e0 instead
+void Path_BaseName(uint32_t dest, uint32_t length, uint32_t path, int32_t size, uint8_t strip) {
+    int32_t slash = -1, dot = size;
+    for (int32_t i = 0; i < size; i++) {
+        const char c = at<char>(path, uint32_t(i));
+        if (c == '\\' || c == '/') slash = i;
+        else if (c == '.') dot = i;
+    }
+    if (strip != 0 && dot != 0) {
+        Call(0x000443E0, {dest, length, path, uint32_t(slash + 1), uint32_t(dot - slash - 1), 0xFFFF});
+        return;
+    }
+    const int32_t start = slash + 1;
+    if (start >= 0xFFFF) return;
+    int32_t end = size;
+    if (end > 0xFFFE) end = 0xFFFE;
+    int32_t n = 0;
+    for (int32_t i = start; i < end; i++) {
+        const char c = at<char>(path, uint32_t(i));
+        if (c == 0) break;
+        at<char>(dest, uint32_t(n)) = c;
+        n++;
+    }
+    at<int32_t>(length, 0) = n;
+    at<char>(dest, uint32_t(n)) = 0;
+}
+
 }  // namespace decomp
 
 // the handle's address in eax; the entity in eax
@@ -600,5 +849,66 @@ DECOMP_FUNC(002488D0) {
 // the name on the stack; the record in eax
 DECOMP_FUNC(002F5790) {
     ctx.eax = decomp::G_FindAnimTreeByName(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the seven arguments on the stack
+DECOMP_FUNC(002600C0) {
+    using decomp::Arg;
+    decomp::G_LocationalTrace(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), Arg(ctx, 5), Arg(ctx, 6));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax, the origin on the stack; the blocking entity in eax
+DECOMP_FUNC(00262BE0) {
+    ctx.eax = decomp::G_TestEntityPosition(ctx.eax, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// results, start and pass on the stack, the end in edi, the mask in ecx, G_LocationalTrace's sixth argument in eax
+DECOMP_FUNC(00262CE0) {
+    using decomp::Arg;
+    decomp::G_MissileTrace(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.edi, ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the fire record in edi, the end point in esi, the spread on the stack
+DECOMP_FUNC(00253CB0) {
+    decomp::Bullet_RandomSpread(ctx.edi, ctx.esi, decomp::ArgF(ctx, 0), ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax
+DECOMP_FUNC(002511C0) {
+    decomp::Vehicle_StopEffects(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0024ABB0) {
+    decomp::G_InitTurretAnimScripts();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0024BC70) {
+    decomp::Vehicle_ResetPool();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name on the stack; the entity in eax
+DECOMP_FUNC(0024C2C0) {
+    ctx.eax = decomp::Vehicle_FindCollmap(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the handle on the stack; the entity in eax
+DECOMP_FUNC(0024C330) {
+    ctx.eax = decomp::Vehicle_FromEntityHandle(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// dest, length, path, size and strip on the stack
+DECOMP_FUNC(00044500) {
+    using decomp::Arg;
+    decomp::Path_BaseName(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), int32_t(Arg(ctx, 3)), uint8_t(Arg(ctx, 4)));
     decomp::ReturnCdecl(ctx);
 }
