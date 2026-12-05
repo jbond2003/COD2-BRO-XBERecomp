@@ -18,3 +18,11 @@
 | EntBits_IterNext (entity bit set iterator) | 0x14BD0 | src/decomp/actor.cpp | play: 50 calls bad 0; fork: 60 cases bad 0 |
 | Actor_ClearSentientThreatTimes (enemy records' threat times) | 0x1FC360 | src/decomp/actor.cpp | fork: 20 cases bad 0 |
 | Actor_PopBlockingStates (states that block a push popped) | 0x200150 | src/decomp/actor.cpp | play: 1 calls bad 0; fork: 60 cases bad 0 |
+| Actor_IsAtClaimedNode (near its claimed node) | 0x201D40 | src/decomp/actor.cpp | play: 200 calls bad 0 |
+| PathNode_IsLinkInBadPlace (node link in a bad place) | 0x2B96C0 | src/decomp/actor.cpp | fork: 60 cases bad 0 |
+| ActorBlockList_Bump (block list row bumped or added) | 0x1FD500 | src/decomp/actor.cpp | fork: 60 cases bad 0, xmm0-4 |
+| Actor_GrenadeTargetClear (no friend near a grenade target) | 0x1FF030 | src/decomp/actor.cpp | fork: 60 cases bad 0, xmm0-4 |
+| Path_CrossesBadPlace (path crosses a bad place) | 0x200E20 | src/decomp/actor.cpp | fork: 60 cases bad 0 |
+| PathNode_CanSee (node visibility bit) | 0x2B0D10 | src/decomp/actor.cpp | fork: 60 cases bad 0 |
+| Actor_EventLearnFromActor (records learnt from another sentient) | 0x202BD0 | src/decomp/actor.cpp | fork: 60 cases bad 0 (9 made-up inputs crash the original too) |
+| Actor_RotateOrient (actor turned by deltas) | 0x205930 | src/decomp/actor.cpp | fork: 40 cases bad 0, xmm0-4 |

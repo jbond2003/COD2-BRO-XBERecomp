@@ -2631,3 +2631,51 @@ DECOMP_FUNC(00200150) {
     decomp::Actor_PopBlockingStates(ctx.eax, ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
+
+// the actor in edx
+DECOMP_FUNC(00201D40) {
+    ctx.eax = decomp::Actor_IsAtClaimedNode(ctx.edx) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the handle pointer in eax, the block table in edx, the other handle pointer and the bad place on the stack (ret 8)
+DECOMP_FUNC(002B96C0) {
+    ctx.eax = decomp::PathNode_IsLinkInBadPlace(ctx.eax, ctx.edx, Arg(ctx, 0), Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the list in ecx, the first entity in ebx, the second on the stack (ret 4)
+DECOMP_FUNC(001FD500) {
+    ctx.eax = decomp::ActorBlockList_Bump(ctx.ecx, ctx.ebx, Arg(ctx, 0), ctx.eax);
+    ctx.esp += 8;
+}
+
+// the weapon in ecx, the point in ebx, the actor on the stack (ret 4)
+DECOMP_FUNC(001FF030) {
+    ctx.eax = decomp::Actor_GrenadeTargetClear(ctx.ecx, ctx.ebx, Arg(ctx, 0)) ? 1 : 0;
+    ctx.esp += 8;
+}
+
+// the path in eax, the bad place on the stack (ret 4)
+DECOMP_FUNC(00200E20) {
+    ctx.eax = decomp::Path_CrossesBadPlace(ctx.eax, Arg(ctx, 0)) ? 1 : 0;
+    ctx.esp += 8;
+}
+
+// the block table in eax, the handle pointer in ecx, the other on the stack (ret 4)
+DECOMP_FUNC(002B0D10) {
+    ctx.eax = decomp::PathNode_CanSee(ctx.eax, ctx.ecx, Arg(ctx, 0)) ? 1 : 0;
+    ctx.esp += 8;
+}
+
+// the actor in ecx, the other sentient in eax
+DECOMP_FUNC(00202BD0) {
+    ctx.eax = decomp::Actor_EventLearnFromActor(ctx.ecx, ctx.eax, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the actor in eax, the yaw delta in xmm4, the pitch delta in xmm5
+DECOMP_FUNC(00205930) {
+    ctx.eax = decomp::Actor_RotateOrient(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
