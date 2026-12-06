@@ -3,7 +3,9 @@
 // two small constructors, a pak's top zone and its zone by key, the int hash map's lookup of a value, a vector
 // scaled, a direction's byte, a string cleaned to lower case, a value taken out of a pointer array, the localization
 // file's keywords and extensions, the pak's load progress, state, loaded zones, zones by name and zone stack, the
-// axes of a yaw and of angles, and a vector's angles into out.
+// axes of a yaw and of angles, and a vector's angles into out; also a 4x4 matrix's axes, the node ring, angles
+// wrapped near another, a random point in the unit circle, the plane through three points, a string searched for
+// another, a localization line's comment cut, a message's string line read, and 4x3 matrix products.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
@@ -746,6 +748,490 @@ void Loc_AppendLanguageSuffix(X86Context& ctx, uint32_t esp0) {
     ctx.ecx = at<uint32_t>(local, 0);  // its pop of ecx
 }
 
+// Mat44_GetAxis: the three axes (rows +0, +0x10, +0x20, their x, y, z) of a 4x4 matrix copied into out's rows (16
+// bytes apart). Each row goes through an aligned stack slot with its w taken from the constant at 0x0082eca0, as the
+// game does it; xmm0 to xmm2, ecx and edx as the game leaves them
+void Mat44_GetAxis(X86Context& ctx, uint32_t out, uint32_t m, uint32_t esp0) {
+    at<uint32_t>(esp0, -4) = ctx.ebp;
+    const uint32_t slot = ((esp0 - 4) & ~15u) - 0x10;
+    at<uint32_t>(slot, -0x10) = ctx.esi;
+    X86Xmm& x0 = ctx.xmm[0];
+    X86Xmm& x1 = ctx.xmm[1];
+    X86Xmm& x2 = ctx.xmm[2];
+    for (uint32_t r = 0; r < 3; r++) {
+        const uint32_t row = m + r * 0x10;
+        for (int i = 0; i < 4; i++) x1.u[i] = at<uint32_t>(0x0082ECA0, uint32_t(i) * 4);
+        for (int i = 0; i < 4; i++) x0.u[i] = at<uint32_t>(row, uint32_t(i) * 4);
+        x2.u[0] = x2.u[1] = x0.u[2];
+        x2.u[2] = x2.u[3] = x1.u[0];
+        x0.u[3] = x1.u[0];
+        for (int i = 0; i < 4; i++) at<uint32_t>(slot, uint32_t(i) * 4) = x0.u[i];
+        for (uint32_t i = 0; i < 3; i++) at<uint32_t>(out, r * 0x10 + i * 4) = x0.u[i];
+        LoadSs(x0, x0.u[2]);
+    }
+    ctx.edx = at<uint32_t>(m, 0x28);
+    ctx.ecx = at<uint32_t>(m, 0x2C);
+}
+
+// Com_InitNodeRing: the ring of 0x200 nodes (0x30 bytes each, from 0x00965cfa: the previous node's index +0, the
+// next one's +2) linked in order, the ring's two floats and two words cleared and its name (the string object at
+// 0x00965ce8) set; eax, ecx and edx as the string's assign leaves them
+void Com_InitNodeRing(X86Context& ctx, uint32_t esp0) {
+    at<uint32_t>(esp0, -4) = ctx.esi;
+    for (uint32_t i = 1; i <= 0x200; i++) {
+        const uint32_t node = 0x00965CFC + (i - 1) * 0x30;
+        at<uint16_t>(node, -2) = uint16_t((i + 0x1FE) & 0x1FF);
+        at<uint16_t>(node, 0) = uint16_t(i & 0x1FF);
+    }
+    title_global<uint32_t>(0x00965D00) = 0;
+    title_global<uint32_t>(0x00965D04) = 0;
+    title_global<uint16_t>(0x00965D08) = 0;
+    title_global<uint16_t>(0x00965D0A) = 0;
+    for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = 0;  // xorps
+    // the string's assign (thiscall, removing its argument) at the game's esp
+    const uint32_t esp = ctx.esp;
+    ctx.esp = esp0 - 4;
+    CallScratch(0x0011DD20, {{&X86Context::ecx, 0x00965CE8}, {&X86Context::esi, 0}}, {0x00832B28});  // esi as the loop left it
+    ctx.esp = esp;
+    at<uint32_t>(esp0, -12) = 0x002A8486;  // the call's return address
+}
+
+// Com_ResetNodeRing: the ring set up again: its ready flag (0x0095f590) cleared, the ring's name released when it has
+// one, the ring linked again, the flag set
+void Com_ResetNodeRing(X86Context& ctx, uint32_t esp0) {
+    if (title_global<uint32_t>(0x0095F590) != 0) title_global<uint32_t>(0x0095F590) = 0;
+    const uint32_t name = title_global<uint32_t>(0x00965CE8);
+    if (name != 0 && name + 6 != 0 && at<uint8_t>(name, 6) != 0)
+        CallScratch(0x0011D660, {{&X86Context::ecx, 0x00965CE8}}, {});
+    at<uint32_t>(esp0, -4) = 0x0029C5A5;  // the call's return address
+    Com_InitNodeRing(ctx, esp0 - 4);
+    title_global<uint32_t>(0x0095F590) = 1;
+}
+
+namespace {
+// the wrap of AngleWrapNear and AngleWrapNear2: a moved by whole turns (360, 0x0083ebcc) until a - b is within
+// [-180, 180] (0x0083eb60, 0x0083ebd0), as the game's loops do it; t is the scratch register the loops use
+void WrapNear(X86Xmm& a, X86Xmm& t, float b) {
+    const float half = g(0x0083EB60), full = g(0x0083EBCC);
+    t = a;
+    t.f[0] = t.f[0] - b;
+    while (t.f[0] > half) {
+        a.f[0] = a.f[0] - full;
+        t = a;
+        t.f[0] = t.f[0] - b;
+    }
+}
+
+// the end of AngleWrapNear and AngleWrapNear2: the angle to 16 bits (cvttss2si of a * 65536 / 360) and back, then
+// into (-180, 180]
+void AngleShort(X86Context& ctx) {
+    X86Xmm& x0 = ctx.xmm[0];
+    x0.f[0] = x0.f[0] * g(0x0083EBD8);
+    ctx.eax = uint32_t(sse_cvtt(x0.f[0])) & 0xFFFF;
+    x0.f[0] = float(int32_t(ctx.eax));
+    x0.f[0] = x0.f[0] * g(0x0083EBD4);
+    if (x0.f[0] > ctx.xmm[5].f[0]) x0.f[0] = x0.f[0] - ctx.xmm[4].f[0];
+}
+
+}  // namespace
+
+// AngleWrapNear: the angle a (xmm0) brought within a half turn of b (xmm2), then moved toward b by its difference
+// times scale * (a constant times the step count), unless that overshoots, and rounded to the game's 16-bit angle;
+// returns it in xmm0. The difference is stored in the pushed ecx slot (popped back into ecx) and the step and the
+// difference's size into the arguments' slots, as the game does
+void AngleWrapNear(X86Context& ctx, uint32_t esp0) {
+    X86Xmm& x0 = ctx.xmm[0];
+    X86Xmm& x1 = ctx.xmm[1];
+    X86Xmm& x3 = ctx.xmm[3];
+    const float b = ctx.xmm[2].f[0];
+    LoadSs(ctx.xmm[5], Bits(g(0x0083EB60)));
+    LoadSs(ctx.xmm[4], Bits(g(0x0083EBCC)));
+    WrapNear(x0, x1, b);
+    LoadSs(x1, Bits(g(0x0083EBD0)));
+    x3 = x0;
+    x3.f[0] = x3.f[0] - b;
+    while (x1.f[0] > x3.f[0]) {
+        x0.f[0] = x0.f[0] + ctx.xmm[4].f[0];
+        x3 = x0;
+        x3.f[0] = x3.f[0] - b;
+    }
+    x1.f[0] = float(int32_t(at<uint32_t>(esp0, 8)));
+    x1.f[0] = x1.f[0] * g(0x0083EB4C);
+    x3 = x0;
+    x3.f[0] = x3.f[0] - b;
+    at<float>(esp0, -4) = x3.f[0];
+    x1.f[0] = x1.f[0] * x3.f[0];
+    x1.f[0] = x1.f[0] * at<float>(esp0, 4);
+    const float diff = std::fabs(x3.f[0]);
+    at<float>(esp0, 8) = diff;
+    at<float>(esp0, 4) = x1.f[0];
+    if (diff > g(0x0083EB88)) {
+        const float step = std::fabs(x1.f[0]);
+        at<float>(esp0, 4) = step;
+        if (!(step > diff)) {
+            x1.f[0] = x1.f[0] + b;
+            x0 = x1;
+        }
+    }
+    AngleShort(ctx);
+    ctx.ecx = at<uint32_t>(esp0, -4);
+}
+
+// AngleWrapNear2: the angle a (xmm0) brought within a half turn of b (xmm1), then moved toward b by a fixed step
+// (0x008ddaa0) times scale, in the difference's direction, unless that overshoots, and rounded to the game's 16-bit
+// angle; returns it in xmm0
+void AngleWrapNear2(X86Context& ctx, uint32_t esp0) {
+    X86Xmm& x0 = ctx.xmm[0];
+    X86Xmm& x2 = ctx.xmm[2];
+    X86Xmm& x3 = ctx.xmm[3];
+    const float b = ctx.xmm[1].f[0];
+    LoadSs(ctx.xmm[5], Bits(g(0x0083EB60)));
+    LoadSs(ctx.xmm[4], Bits(g(0x0083EBCC)));
+    WrapNear(x0, x2, b);
+    LoadSs(x2, Bits(g(0x0083EBD0)));
+    x3 = x0;
+    x3.f[0] = x3.f[0] - b;
+    while (x2.f[0] > x3.f[0]) {
+        x0.f[0] = x0.f[0] + ctx.xmm[4].f[0];
+        x3 = x0;
+        x3.f[0] = x3.f[0] - b;
+    }
+    for (int i = 0; i < 4; i++) x3.u[i] = 0;
+    x2 = x0;
+    x2.f[0] = x2.f[0] - b;
+    const float d = x2.f[0];
+    at<float>(esp0, -4) = d;  // [esp+4] of its 8 bytes
+    LoadSs(x2, Bits(g(0x008DDAA0)));
+    x2.f[0] = x2.f[0] * at<float>(esp0, 4);
+    if (!(d > 0.0f)) {
+        x3.f[0] = x3.f[0] - x2.f[0];
+        x2 = x3;
+    }
+    at<float>(esp0, -8) = x2.f[0];  // [esp]
+    const float size = std::fabs(d);
+    at<float>(esp0, -4) = size;
+    if (size > g(0x0083EB88)) {
+        const float step = std::fabs(x2.f[0]);
+        at<float>(esp0, -8) = step;
+        if (!(step > size)) {
+            x2.f[0] = x2.f[0] + b;
+            x0 = x2;
+        }
+    }
+    AngleShort(ctx);
+}
+
+// RandomPointInUnitCircle: an angle (rand() / 0x0083ebc8 * 360) and a radius (rand() / 0x0083ebc8), the point
+// (cos, sin) of the angle in radians scaled by the radius into *x and *y; eax and ecx the outputs, as the game leaves
+// them
+void RandomPointInUnitCircle(X86Context& ctx, uint32_t esp0) {
+    X86Xmm& x0 = ctx.xmm[0];
+    X86Xmm& x1 = ctx.xmm[1];
+    const uint32_t esp = ctx.esp;
+    ctx.esp = esp0 - 0x0C;
+    ctx.eax = CallScratch(0x001EFCC0, {}, {});
+    kernel::W32(esp0 - 0x10, 0x002A32E8);
+    x0.f[0] = float(int32_t(ctx.eax));
+    x0.f[0] = x0.f[0] / g(0x0083EBC8);
+    x0.f[0] = x0.f[0] * g(0x0083EBCC);
+    at<float>(esp0, -0x0C) = x0.f[0];
+    ctx.eax = CallScratch(0x001EFCC0, {}, {});
+    x0.f[0] = float(int32_t(ctx.eax));
+    x0.f[0] = x0.f[0] / g(0x0083EBC8);
+    at<float>(esp0, -8) = x0.f[0];
+    LoadSs(x0, at<uint32_t>(esp0, -0x0C));
+    x0.f[0] = x0.f[0] * g(0x0083ED00);
+    x0.f[0] = x0.f[0] / g(0x0083EB60);
+    // the sine and cosine (ecx and eax the outputs, the angle pushed over the saved ecx slot)
+    CallScratch(0x000110F0, {{&X86Context::ecx, esp0 - 0x0C}, {&X86Context::eax, esp0 - 4}}, {Bits(x0.f[0])});
+    kernel::W32(esp0 - 0x14, 0x002A3340);
+    ctx.esp = esp;
+    LoadSs(x0, at<uint32_t>(esp0, -8));
+    LoadSs(x1, at<uint32_t>(esp0, -0x0C));
+    ctx.eax = at<uint32_t>(esp0, 4);
+    ctx.ecx = at<uint32_t>(esp0, 8);
+    x1.f[0] = x1.f[0] * x0.f[0];
+    at<float>(ctx.eax, 0) = x1.f[0];
+    LoadSs(x1, at<uint32_t>(esp0, -4));
+    x1.f[0] = x1.f[0] * x0.f[0];
+    at<float>(ctx.ecx, 0) = x1.f[0];
+}
+
+// PlaneFromPoints: the plane through a (esi), b (eax) and c (ecx): its normal (b - a) x (c - a) normalized and its
+// distance a . normal into plane (edi); false when the normal's length (through the C library's square root) is
+// 0x0083eafc, the normal then left unnormalized and the distance unset. The xmm registers, ecx and edx as the game
+// leaves them
+uint32_t PlaneFromPoints(X86Context& ctx, uint32_t a, uint32_t b, uint32_t c, uint32_t plane, uint32_t esp0) {
+    X86Xmm* x = ctx.xmm;
+    auto ld = [&](int r, uint32_t addr) { LoadSs(x[r], at<uint32_t>(addr, 0)); };
+    const uint32_t loc = esp0 - 0x10;  // its 16 bytes of locals
+    ld(2, b + 4); x[2].f[0] = x[2].f[0] - at<float>(a, 4);
+    ld(1, b + 8); x[1].f[0] = x[1].f[0] - at<float>(a, 8);
+    ld(5, c + 4); x[5].f[0] = x[5].f[0] - at<float>(a, 4);
+    ld(6, c + 8); x[6].f[0] = x[6].f[0] - at<float>(a, 8);
+    ld(0, b); x[0].f[0] = x[0].f[0] - at<float>(a, 0);
+    ld(4, c); x[4].f[0] = x[4].f[0] - at<float>(a, 0);
+    x[3] = x[2];
+    x[7] = x[1];
+    x[7].f[0] = x[7].f[0] * x[5].f[0];
+    x[2].f[0] = x[2].f[0] * x[4].f[0];
+    x[3].f[0] = x[3].f[0] * x[6].f[0];
+    x[3].f[0] = x[3].f[0] - x[7].f[0];
+    x[7] = x[0];
+    x[0].f[0] = x[0].f[0] * x[5].f[0];
+    x[0].f[0] = x[0].f[0] - x[2].f[0];
+    x[2] = x[0];
+    x[2].f[0] = x[2].f[0] * x[0].f[0];
+    at<float>(loc, 0x0C) = x[0].f[0];
+    at<float>(plane, 8) = x[0].f[0];
+    x[1].f[0] = x[1].f[0] * x[4].f[0];
+    x[7].f[0] = x[7].f[0] * x[6].f[0];
+    x[1].f[0] = x[1].f[0] - x[7].f[0];
+    x[0] = x[1];
+    x[0].f[0] = x[0].f[0] * x[1].f[0];
+    x[2].f[0] = x[2].f[0] + x[0].f[0];
+    x[0] = x[3];
+    x[0].f[0] = x[0].f[0] * x[3].f[0];
+    x[2].f[0] = x[2].f[0] + x[0].f[0];
+    at<float>(loc, 0) = x[2].f[0];
+    at<float>(loc, 4) = x[3].f[0];
+    at<float>(plane, 0) = x[3].f[0];
+    at<float>(loc, 8) = x[1].f[0];
+    at<float>(plane, 4) = x[1].f[0];
+    // the length through the C library's square root, at the game's esp
+    x87_push(ctx, double(x[2].f[0]));
+    const uint32_t esp = ctx.esp;
+    ctx.esp = loc;
+    CallScratch(0x0033ACF4, {}, {});
+    ctx.esp = esp;
+    kernel::W32(loc - 4, 0x00299E02);
+    const float length = float(X87_ST(0));
+    x87_pop(ctx);
+    at<float>(loc, 0) = length;
+    const float zero = g(0x0083EAFC);
+    if (length == zero) return 0;
+    LoadSs(x[0], Bits(g(0x0083EB20)));
+    x[0].f[0] = x[0].f[0] / length;
+    LoadSs(x[1], at<uint32_t>(loc, 4));
+    LoadSs(x[2], at<uint32_t>(loc, 8));
+    LoadSs(x[3], at<uint32_t>(loc, 0x0C));
+    x[3].f[0] = x[3].f[0] * x[0].f[0];
+    x[1].f[0] = x[1].f[0] * x[0].f[0];
+    x[2].f[0] = x[2].f[0] * x[0].f[0];
+    x[0] = x[3];
+    at<float>(plane, 8) = x[0].f[0];
+    at<float>(plane, 0) = x[1].f[0];
+    at<float>(plane, 4) = x[2].f[0];
+    x[0].f[0] = x[0].f[0] * at<float>(a, 8);
+    ld(3, a);
+    x[3].f[0] = x[3].f[0] * x[1].f[0];
+    x[3].f[0] = x[3].f[0] + x[0].f[0];
+    ld(0, a + 4);
+    x[0].f[0] = x[0].f[0] * x[2].f[0];
+    x[3].f[0] = x[3].f[0] + x[0].f[0];
+    at<float>(plane, 0x0C) = x[3].f[0];
+    return 1;
+}
+
+namespace {
+}  // namespace
+
+// Com_StringContains: the first place in str where sub appears (compared as is, or through the C library's toupper
+// when casesensitive is 0), or 0. The search runs on the game's own argument slot (str moved on by one each step);
+// ecx and edx as the game leaves them
+uint32_t Com_StringContains(X86Context& ctx, uint32_t esp0) {
+    const uint32_t sub = at<uint32_t>(esp0, 8), casesensitive_slot = esp0 + 0x0C;
+    at<uint32_t>(esp0, -0x0C) = ctx.ebx;
+    at<uint32_t>(esp0, -0x10) = ctx.ebp;
+    at<uint32_t>(esp0, -0x14) = ctx.esi;
+    at<uint32_t>(esp0, -0x18) = ctx.edi;
+    const uint32_t str = at<uint32_t>(esp0, 4);
+    uint32_t len_str = 0, len_sub = 0;
+    while (at<uint8_t>(str, len_str) != 0) len_str++;
+    while (at<uint8_t>(sub, len_sub) != 0) len_sub++;
+    ctx.edx = (str + 1) & ~0xFFu;
+    ctx.ecx = len_str - len_sub;
+    const int32_t diff = int32_t(ctx.ecx);
+    at<int32_t>(esp0, -4) = diff;
+    at<uint32_t>(esp0, -8) = 0;
+    if (diff < 0) return 0;
+    uint32_t edi = str - sub;  // str's offset from sub, moved on with the search
+    for (int32_t i = 0;;) {
+        uint32_t n = 0;
+        for (uint32_t c = at<uint8_t>(sub, 0); c != 0; c = at<uint8_t>(sub, n)) {
+            const uint32_t p = sub + n;
+            bool same;
+            if (at<uint32_t>(casesensitive_slot, 0) != 0) {
+                same = at<uint8_t>(edi + p, 0) == at<uint8_t>(p, 0);
+            } else {
+                const uint32_t esp = ctx.esp;
+                ctx.esp = esp0 - 0x18;
+                ctx.ecx = uint32_t(int32_t(at<int8_t>(edi + p, 0)));
+                // the game's registers at its calls: ebx the count matched, esi the place in sub, edi the offset,
+                // ebp sub (then the first result)
+                const uint32_t a = CallScratch(0x001EFD6D, {{&X86Context::ebx, n}, {&X86Context::esi, p},
+                                                            {&X86Context::edi, edi}, {&X86Context::ebp, sub}}, {ctx.ecx});
+                ctx.esp = esp0 - 0x1C;
+                ctx.edx = uint32_t(int32_t(at<int8_t>(p, 0)));
+                const uint32_t b = CallScratch(0x001EFD6D, {{&X86Context::ebx, n}, {&X86Context::esi, p},
+                                                            {&X86Context::edi, edi}, {&X86Context::ebp, a}}, {ctx.edx});
+                ctx.esp = esp;
+                kernel::W32(esp0 - 0x24, 0x00293D94);  // the second call's return address
+                same = a == b;
+            }
+            if (!same) break;
+            n++;
+        }
+        if (at<uint8_t>(sub, n) == 0) return at<uint32_t>(esp0, 4);
+        i++;
+        ctx.ecx = uint32_t(diff);
+        at<int32_t>(esp0, -8) = i;
+        at<uint32_t>(esp0, 4) += 1;
+        edi++;
+        if (i > diff) return 0;
+    }
+}
+
+// Loc_StripLineComment: a line of the localization files cut at its first comment mark (0x008333ac) outside double
+// quotes (the quotes counted from the line's start through every mark passed over), then its trailing white space (the
+// C library's isspace) cleared from the end of the part after the last mark passed over, as the game does it. eax,
+// ecx and edx as the game leaves them
+void Loc_StripLineComment(X86Context& ctx, uint32_t line, uint32_t esp0) {
+    at<uint32_t>(esp0, -4) = ctx.esi;
+    at<uint32_t>(esp0, -8) = ctx.edi;
+    const uint32_t esp = ctx.esp;
+    ctx.esp = esp0 - 8;
+    // the game's esi and edi at its calls: the part searched and the quotes counted before it
+    auto strstr = [&](uint32_t from, uint32_t count) {
+        return CallScratch(0x001EFB10, {{&X86Context::esi, from}, {&X86Context::edi, count}}, {from, 0x008333AC});
+    };
+    uint32_t seg = line, quotes = 0;
+    uint32_t found = strstr(seg, 0);
+    kernel::W32(esp0 - 0x14, 0x002A8971);
+    for (;;) {
+        if (found == 0) {
+            ctx.esp = esp;
+            return;
+        }
+        ctx.ecx = found - seg;
+        ctx.edx = quotes;
+        for (int32_t i = 0; i < int32_t(ctx.ecx); i++)
+            if (at<uint8_t>(seg, uint32_t(i)) == 0x22) ctx.edx++;
+        if (!(ctx.edx & 1)) break;
+        seg = found + 1;
+        quotes = ctx.edx;
+        found = strstr(seg, quotes);
+        kernel::W32(esp0 - 0x14, 0x002A89A5);
+    }
+    at<uint8_t>(found, 0) = 0;
+    ctx.eax = found;
+    if (at<uint8_t>(seg, 0) == 0) {
+        ctx.esp = esp;
+        return;
+    }
+    uint32_t len = 0;
+    while (at<uint8_t>(seg, len) != 0) len++;
+    ctx.eax = len;
+    ctx.edx = seg + 1;
+    ctx.ecx &= ~0xFFu;
+    for (int32_t i = int32_t(len) - 1; i >= 0; i--) {
+        const uint32_t c = uint32_t(int32_t(at<int8_t>(seg, uint32_t(i))));
+        ctx.eax = CallScratch(0x001EEFA0, {{&X86Context::esi, seg}, {&X86Context::edi, uint32_t(i)}}, {c});
+        kernel::W32(esp0 - 0x10, 0x002A89DA);
+        if (ctx.eax == 0) break;
+        at<uint8_t>(seg, uint32_t(i)) = 0;
+    }
+    ctx.esp = esp;
+}
+
+// MSG_ReadStringLine: the string at a message's read position (data +4, read count +0x10) copied into the static
+// buffer at 0x0098b3c8 when it is shorter than 0x100 and ends before the message's size (+0xc), the read count moved
+// past it and its terminator; else the buffer emptied. Returns the buffer; ecx and edx as the game leaves them
+uint32_t MSG_ReadStringLine(X86Context& ctx, uint32_t msg, uint32_t esp0) {
+    constexpr uint32_t kBuffer = 0x0098B3C8;
+    at<uint32_t>(esp0, -4) = ctx.ebx;
+    at<uint32_t>(esp0, -8) = ctx.esi;
+    const int32_t read = at<int32_t>(msg, 0x10);
+    const uint32_t src = at<uint32_t>(msg, 4) + uint32_t(read);
+    int32_t len = 0;
+    while (at<uint8_t>(src, uint32_t(len)) != 0) len++;
+    ctx.ecx = src;
+    ctx.edx &= ~0xFFu;
+    if (len >= 0x100 || Wrap(uint32_t(read) + uint32_t(len)) >= at<int32_t>(msg, 0x0C)) {
+        title_global<uint8_t>(kBuffer) = 0;
+        return kBuffer;
+    }
+    for (uint32_t i = 0;; i++) {
+        const uint8_t c = at<uint8_t>(src, i);
+        title_global<uint8_t>(kBuffer + i) = c;
+        if (c == 0) break;
+    }
+    uint32_t copied = 0;
+    while (title_global<uint8_t>(kBuffer + copied) != 0) copied++;
+    ctx.edx = kBuffer + 1;
+    ctx.ecx = uint32_t(at<int32_t>(msg, 0x10)) + copied + 1;
+    at<uint32_t>(msg, 0x10) = ctx.ecx;
+    return kBuffer;
+}
+
+// MatrixMultiply43: out = a * b for 4x3 matrices (three rows of axes, then the translation row: b's translation
+// added), each element the sum of its three products in the game's order, element by element in the game's order
+// (so out may be one of the inputs as the game allows it); xmm0 and xmm1 the last sum and product
+void MatrixMultiply43(X86Context& ctx, uint32_t a, uint32_t b, uint32_t out) {
+    struct Element { uint8_t out, a0, b0, a1, b1, a2, b2; };
+    static constexpr Element kOrder[12] = {
+        {0x00, 0x00, 0x00, 0x04, 0x0C, 0x08, 0x18}, {0x0C, 0x10, 0x0C, 0x0C, 0x00, 0x14, 0x18},
+        {0x18, 0x1C, 0x0C, 0x18, 0x00, 0x20, 0x18}, {0x04, 0x04, 0x10, 0x08, 0x1C, 0x00, 0x04},
+        {0x10, 0x14, 0x1C, 0x10, 0x10, 0x0C, 0x04}, {0x1C, 0x20, 0x1C, 0x1C, 0x10, 0x18, 0x04},
+        {0x08, 0x00, 0x08, 0x04, 0x14, 0x08, 0x20}, {0x14, 0x14, 0x20, 0x10, 0x14, 0x0C, 0x08},
+        {0x20, 0x20, 0x20, 0x1C, 0x14, 0x18, 0x08}, {0x24, 0x28, 0x0C, 0x24, 0x00, 0x2C, 0x18},
+        {0x28, 0x2C, 0x1C, 0x28, 0x10, 0x24, 0x04}, {0x2C, 0x2C, 0x20, 0x28, 0x14, 0x24, 0x08},
+    };
+    float sum = 0.0f, term = 0.0f;
+    for (const Element& e : kOrder) {
+        sum = at<float>(a, e.a0) * at<float>(b, e.b0);
+        term = at<float>(a, e.a1) * at<float>(b, e.b1);
+        sum = sum + term;
+        term = at<float>(a, e.a2) * at<float>(b, e.b2);
+        sum = sum + term;
+        if (e.out >= 0x24) sum = sum + at<float>(b, e.out);
+        at<float>(out, e.out) = sum;
+    }
+    LoadSs(ctx.xmm[0], Bits(sum));
+    LoadSs(ctx.xmm[1], Bits(term));
+    ctx.ecx = a;
+}
+
+// MatrixMultiply43To44: out (4x4) = a (a 4x4's three axes and translation, rows 16 bytes apart) * b (4x3), each
+// element the sum of its three products in the game's order (b's translation added to the translation row), the
+// fourth column 0, 0, 0, 1 (0x0083eb20); xmm0 and xmm1 the last value and product
+void MatrixMultiply43To44(X86Context& ctx, uint32_t a, uint32_t b, uint32_t out) {
+    struct Element { uint8_t out, a0, b0, a1, b1, a2, b2, trans; };
+    static constexpr Element kOrder[12] = {
+        {0x00, 0x00, 0x00, 0x04, 0x0C, 0x08, 0x18, 0}, {0x10, 0x14, 0x0C, 0x10, 0x00, 0x18, 0x18, 0},
+        {0x20, 0x24, 0x0C, 0x20, 0x00, 0x28, 0x18, 0}, {0x04, 0x04, 0x10, 0x08, 0x1C, 0x00, 0x04, 0},
+        {0x14, 0x18, 0x1C, 0x14, 0x10, 0x10, 0x04, 0}, {0x24, 0x28, 0x1C, 0x24, 0x10, 0x20, 0x04, 0},
+        {0x08, 0x00, 0x08, 0x04, 0x14, 0x08, 0x20, 0}, {0x18, 0x18, 0x20, 0x14, 0x14, 0x10, 0x08, 0},
+        {0x28, 0x28, 0x20, 0x24, 0x14, 0x20, 0x08, 0}, {0x30, 0x30, 0x00, 0x38, 0x18, 0x34, 0x0C, 0x24},
+        {0x34, 0x38, 0x1C, 0x34, 0x10, 0x30, 0x04, 0x28}, {0x38, 0x30, 0x08, 0x38, 0x20, 0x34, 0x14, 0x2C},
+    };
+    float sum = 0.0f, term = 0.0f;
+    for (int i = 0; i < 12; i++) {
+        const Element& e = kOrder[i];
+        sum = at<float>(a, e.a0) * at<float>(b, e.b0);
+        term = at<float>(a, e.a1) * at<float>(b, e.b1);
+        sum = sum + term;
+        term = at<float>(a, e.a2) * at<float>(b, e.b2);
+        sum = sum + term;
+        if (e.trans) sum = sum + at<float>(b, e.trans);
+        at<float>(out, e.out) = sum;
+        if (i == 8) at<uint32_t>(out, 0x0C) = at<uint32_t>(out, 0x1C) = at<uint32_t>(out, 0x2C) = 0;
+    }
+    at<float>(out, 0x3C) = g(0x0083EB20);
+    LoadSs(ctx.xmm[0], Bits(g(0x0083EB20)));
+    LoadSs(ctx.xmm[1], Bits(term));
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -989,5 +1475,71 @@ DECOMP_FUNC(00299CC0) {
 
 DECOMP_FUNC(0030F3F0) {
     decomp::Loc_AppendLanguageSuffix(ctx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// out in eax, the matrix in ecx
+DECOMP_FUNC(0029C8C0) {
+    decomp::Mat44_GetAxis(ctx, ctx.eax, ctx.ecx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002A8410) {
+    decomp::Com_InitNodeRing(ctx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0029C570) {
+    decomp::Com_ResetNodeRing(ctx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// a in xmm0, b in xmm2, scale and the step count on the stack; returns in xmm0
+DECOMP_FUNC(0024C0E0) {
+    decomp::AngleWrapNear(ctx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// a in xmm0, b in xmm1, scale on the stack; returns in xmm0
+DECOMP_FUNC(0024C1D0) {
+    decomp::AngleWrapNear2(ctx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// x and y on the stack
+DECOMP_FUNC(002A32E0) {
+    decomp::RandomPointInUnitCircle(ctx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// a in esi, b in eax, c in ecx, the plane in edi
+DECOMP_FUNC(00299D50) {
+    ctx.eax = decomp::PlaneFromPoints(ctx, ctx.esi, ctx.eax, ctx.ecx, ctx.edi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+// str, sub and casesensitive on the stack
+DECOMP_FUNC(00293D20) {
+    ctx.eax = decomp::Com_StringContains(ctx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the line in eax
+DECOMP_FUNC(002A8960) {
+    decomp::Loc_StripLineComment(ctx, ctx.eax, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+// the message in edi
+DECOMP_FUNC(002AA480) {
+    ctx.eax = decomp::MSG_ReadStringLine(ctx, ctx.edi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+// b in eax, out in edx, a on the stack
+DECOMP_FUNC(002954A0) {
+    decomp::MatrixMultiply43(ctx, decomp::Arg(ctx, 0), ctx.eax, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+// a in ecx, b in eax, out in edx
+DECOMP_FUNC(00295060) {
+    decomp::MatrixMultiply43To44(ctx, ctx.ecx, ctx.eax, ctx.edx);
     decomp::ReturnCdecl(ctx);
 }

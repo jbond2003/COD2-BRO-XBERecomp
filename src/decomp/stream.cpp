@@ -2,7 +2,8 @@
 // points, the load progress, the sorted key maps of the zone managers and their empty key, a memory context's stack
 // popped, a zone's reference counts over its children, a zone's unloaded child and its priority, a request stepped to
 // its next item, the stream memory's slots in use and its free space, a zone record's memory context, and ints read
-// from a stream in the disc's byte order.
+// from a stream in the disc's byte order; also a zone's raw files, the search zones' mesh files and +0xa8 maps, and
+// the zones' string maps looked up by name.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
@@ -550,6 +551,155 @@ uint32_t Pak_CountActiveSlots(X86Context& ctx, uint32_t pak, uint32_t esp0) {
     return total;
 }
 
+// Stream_FindZoneRawFile: a raw file of the pak's zone (the zone's record at pak +0x5c + 4 * zone) found by its
+// name's hash (0x0001d830 of the name, 0 for no name) in the zone's file map (+0xd8, found by 0x000231f0): its data
+// and size (the record's first two words, the record at +0xe4 + 8 * index + 4, index 0 when out of range +0xe0) into
+// *data and *size; false (al 0) for none. The hash is kept in the pushed ecx slot, which the game pops back into ecx
+uint32_t Stream_FindZoneRawFile(X86Context& ctx, uint32_t name, uint32_t zone, uint32_t pak, uint32_t esp0) {
+    const uint32_t slot = esp0 - 4;
+    at<uint32_t>(slot, 0) = zone;
+    at<uint32_t>(esp0, -8) = ctx.esi;
+    uint32_t eax = name;
+    auto fail = [&]() {
+        ctx.ecx = at<uint32_t>(slot, 0);
+        return eax & ~0xFFu;
+    };
+    if (zone == 0xFFFFFFFFu) return fail();
+    const uint32_t rec = at<uint32_t>(pak + zone * 4, 0x5C);
+    if (rec == 0) return fail();
+    at<uint32_t>(esp0, -0x0C) = ctx.edi;
+    at<uint32_t>(slot, 0) = 0;
+    const uint32_t map = rec + 0xD8;
+    const uint32_t esp = ctx.esp;
+    ctx.esp = esp0 - 0x0C;
+    if (name != 0) {
+        at<uint32_t>(slot, 0) = CallScratch(0x0001D830, {{&X86Context::eax, name}, {&X86Context::esi, rec},
+                                                         {&X86Context::edi, map}}, {});
+        kernel::W32(esp0 - 0x10, 0x0028EA47);
+    }
+    eax = CallScratch(0x000231F0, {{&X86Context::esi, rec}, {&X86Context::edi, map}}, {map, slot});
+    ctx.esp = esp;
+    kernel::W32(esp0 - 0x18, 0x0028EA56);
+    if (eax == 0) return fail();
+    eax = at<uint32_t>(eax, 0);
+    if (eax == 0xFFFFFFFFu) return fail();
+    if (!(eax < at<uint32_t>(rec, 0xE0))) eax = 0;
+    ctx.ecx = at<uint32_t>(rec, 0xE4);
+    eax = ctx.ecx + eax * 8 + 4;
+    if (eax == 0) return fail();
+    ctx.edx = at<uint32_t>(eax, 0);
+    ctx.ecx = at<uint32_t>(ctx.edx, 0);
+    ctx.edx = at<uint32_t>(esp0, 4);
+    at<uint32_t>(ctx.edx, 0) = ctx.ecx;
+    eax = at<uint32_t>(eax, 0);
+    ctx.ecx = at<uint32_t>(eax, 4);
+    ctx.edx = at<uint32_t>(esp0, 8);
+    at<uint32_t>(ctx.edx, 0) = ctx.ecx;
+    ctx.ecx = at<uint32_t>(slot, 0);
+    return (eax & ~0xFFu) | 1;
+}
+
+// Stream_FindMeshFile and Stream_FindMapA8: an asset found by name (ebx: the name's hash +0, its text +4) in the zones
+// to search: none while the kind's busy flag is set; the zones listed from the active memory contexts (0x0028ff70, when
+// there are any at 0x0095f638) or from the pak's search zones (0x0028fb10 of pak), into the frame's list (its count,
+// then up to 0x20 zone ids); then each listed zone's record (zones +0x5c + 4 * id) asked through the kind's finder
+// (ecx the hash, eax the text, edi the record). Returns the found entry's first word, or 0; ecx and edx as the game
+// leaves them
+uint32_t Stream_FindInSearchZones(X86Context& ctx, uint32_t esp0, uint32_t busy, uint32_t finder, uint32_t ret_list,
+                                  uint32_t ret_search, uint32_t ret_find) {
+    ctx.eax = (ctx.eax & ~0xFFu) | title_global<uint8_t>(busy);
+    if (title_global<uint8_t>(busy) != 0) return 0;
+    const uint8_t active = at<uint8_t>(esp0, 0x0C);
+    ctx.eax = (ctx.eax & ~0xFFu) | active;
+    const uint32_t list = esp0 - 0x84;
+    at<uint32_t>(esp0, -0x88) = ctx.ebp;
+    at<uint32_t>(esp0, -0x8C) = ctx.esi;
+    at<uint32_t>(list, 0) = 0;
+    int32_t count = 0;
+    const uint32_t esp = ctx.esp;
+    if (active != 0) {
+        ctx.eax = title_global<uint32_t>(0x0095F638);
+        if (ctx.eax != 0) {
+            ctx.esp = esp0 - 0x8C;
+            CallScratch(0x0028FF70, {{&X86Context::ecx, list}, {&X86Context::ebp, 0}}, {list});
+            ctx.esp = esp;
+            kernel::W32(esp0 - 0x94, ret_list);
+            count = at<int32_t>(list, 0);
+        }
+    } else {
+        ctx.esp = esp0 - 0x8C;
+        CallScratch(0x0028FB10, {{&X86Context::edx, at<uint32_t>(esp0, 8)}, {&X86Context::esi, list},
+                                 {&X86Context::ebp, 0}}, {});
+        ctx.esp = esp;
+        kernel::W32(esp0 - 0x90, ret_search);
+        count = at<int32_t>(list, 0);
+    }
+    at<uint32_t>(esp0, -0x90) = ctx.edi;
+    const uint32_t name = ctx.ebx;
+    for (int32_t i = 0; i < count; i++) {
+        const uint32_t id = at<uint32_t>(list, 4 + uint32_t(i) * 4);
+        if (id == 0xFFFFFFFFu) continue;
+        ctx.edx = at<uint32_t>(esp0, 4);
+        const uint32_t rec = at<uint32_t>(ctx.edx + id * 4, 0x5C);
+        if (rec == 0) continue;
+        ctx.ecx = at<uint32_t>(name, 0);
+        ctx.esp = esp0 - 0x90;
+        const uint32_t found = CallScratch(finder, {{&X86Context::eax, name + 4}, {&X86Context::edi, rec},
+                                                    {&X86Context::esi, uint32_t(i)}, {&X86Context::ebp, uint32_t(count)}}, {});
+        ctx.esp = esp;
+        kernel::W32(esp0 - 0x94, ret_find);
+        if (found != 0) return at<uint32_t>(found, 0);
+    }
+    return 0;
+}
+
+// ZoneStringMap_Lookup: a name (the string at key) looked up in the string maps (+8: count, then 8-byte entries of
+// name and index; 0x000249a0) of the zones to search from zone (0x0028fb10, into the frame's list); the first found
+// gives *out = the record's table (+0x14) at its index (index 0 when out of range +0x10), and *zone_out (when not 0)
+// the zone it was found in; else *out = 0. Returns out; ecx and edx as the game leaves them
+uint32_t ZoneStringMap_Lookup(X86Context& ctx, uint32_t zone, uint32_t esp0) {
+    const uint32_t zones = at<uint32_t>(esp0, 4), out = at<uint32_t>(esp0, 8), zone_out = at<uint32_t>(esp0, 0x14);
+    if (zone == 0xFFFFFFFFu) {
+        at<uint32_t>(out, 0) = 0;
+        return out;
+    }
+    const uint32_t list = esp0 - 0x84;
+    at<uint32_t>(esp0, -0x88) = ctx.ebx;
+    at<uint32_t>(esp0, -0x8C) = ctx.ebp;
+    at<uint32_t>(esp0, -0x90) = ctx.esi;
+    at<uint32_t>(esp0, -0x94) = ctx.edi;
+    at<uint32_t>(list, 0) = 0;
+    const uint32_t esp = ctx.esp;
+    ctx.esp = esp0 - 0x94;
+    CallScratch(0x0028FB10, {{&X86Context::esi, list}, {&X86Context::ebp, 0}}, {});
+    kernel::W32(esp0 - 0x98, 0x0002BFB4);
+    for (int32_t i = 0; i < at<int32_t>(list, 0); i++) {
+        const uint32_t id = at<uint32_t>(list, 4 + uint32_t(i) * 4);
+        if (id == 0xFFFFFFFFu) continue;
+        const uint32_t rec = at<uint32_t>(zones + id * 4, 4);
+        if (rec == 0) continue;
+        const uint32_t found = CallScratch(0x000249A0, {{&X86Context::eax, zones}, {&X86Context::ecx, esp0 + 0x0C},
+                                                        {&X86Context::ebx, rec + 8},
+                                                        {&X86Context::esi, rec}, {&X86Context::edi, id},
+                                                        {&X86Context::ebp, uint32_t(i)}}, {esp0 + 0x0C});
+        kernel::W32(esp0 - 0x9C, 0x0002BFE8);
+        if (found != 0) {
+            ctx.esp = esp;
+            ctx.ecx = zone_out;
+            uint32_t index = at<uint32_t>(found, 0);
+            if (zone_out != 0) at<uint32_t>(zone_out, 0) = id;
+            if (!(index < at<uint32_t>(rec, 0x10))) index = 0;
+            ctx.edx = at<uint32_t>(rec, 0x14);
+            ctx.ecx = at<uint32_t>(ctx.edx + index * 4, 0);
+            at<uint32_t>(out, 0) = ctx.ecx;
+            return out;
+        }
+    }
+    ctx.esp = esp;
+    at<uint32_t>(out, 0) = 0;
+    return out;
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -697,4 +847,29 @@ DECOMP_FUNC(0028CA90) {
 DECOMP_FUNC(0028E040) {
     ctx.eax = decomp::Pak_CountActiveSlots(ctx, ctx.eax, ctx.esp);
     decomp::ReturnCdecl(ctx);
+}
+
+// the name in eax, the zone in ecx, the pak in edx, data and size on the stack (removed by the function)
+DECOMP_FUNC(0028EA20) {
+    ctx.eax = decomp::Stream_FindZoneRawFile(ctx, ctx.eax, ctx.ecx, ctx.edx, ctx.esp);
+    ctx.esp += 12;
+}
+// Stream_FindMeshFile, Stream_FindMapA8: the name in ebx; the zones, the pak and the active flag on the stack (four
+// arguments, removed by the function)
+DECOMP_FUNC(00290400) {
+    ctx.eax = decomp::Stream_FindInSearchZones(ctx, ctx.esp, 0x0095F635, 0x00024FC0, 0x00290440, 0x00290452,
+                                               0x00290482);
+    ctx.esp += 0x14;
+}
+
+DECOMP_FUNC(00290350) {
+    ctx.eax = decomp::Stream_FindInSearchZones(ctx, ctx.esp, 0x0095F636, 0x000250B0, 0x00290390, 0x002903A2,
+                                               0x002903D2);
+    ctx.esp += 0x14;
+}
+// the zone in edx; the zones, out, the key (by its slot), one more word and the zone out on the stack (removed by
+// the function)
+DECOMP_FUNC(0002BF80) {
+    ctx.eax = decomp::ZoneStringMap_Lookup(ctx, ctx.edx, ctx.esp);
+    ctx.esp += 0x18;
 }

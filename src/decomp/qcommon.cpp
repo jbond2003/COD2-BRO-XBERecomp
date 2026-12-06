@@ -1,5 +1,6 @@
 // The common engine's small helpers: the command line's arguments, bit arrays, string compares and copies, lower
-// case, the parser's white space, file names' paths and extensions, and the file and cvar name hashes.
+// case, the parser's white space, file names' paths and extensions, and the file and cvar name hashes; also the byte
+// order setup, comma-separated tokens, an info string's value for a key and the loopback packets.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -960,6 +961,189 @@ void Cmd_Wait_f(X86Context& ctx) {
     }
 }
 
+// Swap_Init: the byte order helpers chosen: the game tests the order on a pushed slot (bytes 1, 0), which on the
+// Xbox is always little-endian, and sets the no-swap ones (short, long, 64-bit and float, little and big). The slot
+// is popped back into ecx (its low word 1)
+void Swap_Init(X86Context& ctx, uint32_t esp0) {
+    ctx.eax = 1;
+    ctx.ecx = (ctx.ecx & 0xFFFF0000u) | 1u;
+    at<uint32_t>(esp0, -4) = ctx.ecx;
+    title_global<uint32_t>(0x0092F138) = 0x002A97C0;
+    title_global<uint32_t>(0x0092F134) = 0x002A97B0;
+    title_global<uint32_t>(0x00933E38) = 0x002A9780;
+    title_global<uint32_t>(0x00927DE0) = 0x002A9770;
+    title_global<uint32_t>(0x00929B10) = 0x002A9710;
+    title_global<uint32_t>(0x00929C24) = 0x002A9700;
+    title_global<uint32_t>(0x00934A58) = 0x002A96C0;
+    title_global<uint32_t>(0x00929B20) = 0x002A96B0;
+}
+
+// Com_ParseCommaToken: the next comma-separated token of *data_p into the parser's token (0x008d4ca0's buffer, at
+// most 0x7f characters): carriage returns dropped, double-quoted parts copied without their quotes ("" for one quote),
+// the token ending at a comma (passed over) or a line break (left in place); with no line breaks allowed (edx 0) a
+// line break at the start gives an empty token. The parse's last and current places (0x0092efec, 0x009355d4) kept;
+// *data_p is 0 at the end of the text. Returns the token; ecx its length and edx as the game leaves them
+uint32_t Com_ParseCommaToken(X86Context& ctx, uint32_t data_p, uint32_t allow_breaks, uint32_t esp0) {
+    const uint32_t token = title_global<uint32_t>(0x008D4CA0);
+    auto setdl = [&](uint8_t c) { ctx.edx = (ctx.edx & ~0xFFu) | c; };
+    uint32_t n = 0;
+    at<uint32_t>(esp0, -4) = ctx.esi;
+    uint32_t p = at<uint32_t>(data_p, 0);
+    at<uint8_t>(token, 0) = 0;
+    ctx.ecx = 0;
+    if (allow_breaks == 0) {
+        const uint8_t c = at<uint8_t>(p, 0);
+        setdl(c);
+        if (c == 0x0D || c == 0x0A) return token;
+    } else {
+        for (;;) {
+            const uint8_t c = at<uint8_t>(p, 0);
+            setdl(c);
+            if (c != 0x0D && c != 0x0A) break;
+            p++;
+        }
+    }
+    ctx.edx = title_global<uint32_t>(0x009355D4);
+    title_global<uint32_t>(0x0092EFEC) = ctx.edx;
+    uint8_t c = at<uint8_t>(p, 0);
+    setdl(c);
+    at<uint32_t>(esp0, -8) = ctx.ebx;
+    title_global<uint32_t>(0x009355D4) = p;
+    auto put = [&](uint8_t ch) {
+        if (int32_t(n) < 0x7F) at<uint8_t>(token, n++) = ch;
+    };
+    while (c != 0) {
+        if (c == 0x2C || c == 0x0A) {
+            if (c != 0x0A) p++;
+            at<uint32_t>(data_p, 0) = p;
+            at<uint8_t>(token, n) = 0;
+            ctx.ecx = n;
+            return token;
+        }
+        if (c != 0x0D) {
+            if (c == 0x22) {
+                // a quoted part: to its closing quote, "" giving one quote
+                p++;
+                for (;;) {
+                    c = at<uint8_t>(p, 0);
+                    setdl(c);
+                    if (c == 0x22) {
+                        if (at<uint8_t>(p, 1) != 0x22) break;
+                        put(0x22);
+                        p += 2;
+                        continue;
+                    }
+                    put(c);
+                    p++;
+                }
+            } else {
+                put(c);
+            }
+        }
+        c = at<uint8_t>(p, 1);
+        setdl(c);
+        p++;
+    }
+    at<uint32_t>(data_p, 0) = 0;
+    at<uint8_t>(token, n) = 0;
+    ctx.ecx = n;
+    return token;
+}
+
+// Info_ValueForKey: the value of key in an info string ("\\key\\value\\key\\value", keys compared by the
+// game's Q_stricmpn) copied into the next of two static buffers (0x00927320, 0x400 bytes each, the one in use at
+// 0x0098ad28), or "" when there is no such key; a string of 0x400 bytes or more is an error (Com_Error, ERR_DROP).
+// The key is copied into its 0x2000-byte frame below the stack probe; ecx and edx as the game leaves them
+uint32_t Info_ValueForKey(X86Context& ctx, uint32_t s, uint32_t key, uint32_t esp0) {
+    constexpr uint32_t kEmpty = 0x0082DFEB, kValues = 0x00927320, kValueIndex = 0x0098AD28;
+    // the stack probe (_chkstk of 0x2000 bytes): its saved ecx and return address, as it leaves them
+    at<uint32_t>(esp0, -4) = 0x002B8F5A;
+    at<uint32_t>(esp0, -8) = ctx.ecx;
+    at<uint32_t>(esp0, -0x2004) = ctx.esi;
+    const uint32_t frame = esp0 - 0x2004;  // esp after its push of esi
+    const uint32_t keybuf = frame + 4;
+    ctx.eax = 0x002B8F5A;
+    if (s == 0 || key == 0) return kEmpty;
+    uint32_t len = 0;
+    while (at<uint8_t>(s, len) != 0) len++;
+    ctx.edx = s + 1;
+    if (len >= 0x400) {
+        const uint32_t esp = ctx.esp;
+        ctx.esp = frame;
+        CallScratch(0x002938F0, {{&X86Context::esi, s}}, {1, 0x00833808});
+        ctx.esp = esp;
+    }
+    uint32_t index = title_global<uint32_t>(kValueIndex) ^ 1;
+    title_global<uint32_t>(kValueIndex) = index;
+    uint32_t p = s;
+    if (at<uint8_t>(p, 0) == 0x5C) p++;
+    for (;;) {
+        uint8_t c = at<uint8_t>(p, 0);
+        ctx.edx = keybuf;
+        while (c != 0x5C) {
+            if (c == 0) {
+                ctx.ecx = index;
+                return kEmpty;
+            }
+            at<uint8_t>(ctx.edx, 0) = c;
+            ctx.edx++;
+            c = at<uint8_t>(p, 1);
+            p++;
+        }
+        c = at<uint8_t>(p, 1);
+        p++;
+        uint32_t out = (index << 10) + kValues;
+        at<uint8_t>(ctx.edx, 0) = 0;
+        while (c != 0x5C && c != 0) {
+            at<uint8_t>(out, 0) = c;
+            c = at<uint8_t>(p, 1);
+            out++;
+            p++;
+        }
+        at<uint8_t>(out, 0) = 0;
+        const uint32_t esp = ctx.esp;
+        ctx.esp = frame;
+        const uint32_t differ = CallScratch(0x000441C0, {{&X86Context::esi, p}}, {key, keybuf, 0x1869F});
+        ctx.esp = esp;
+        kernel::W32(frame - 0x10, 0x002B8FF6);
+        if (differ == 0) return (title_global<uint32_t>(kValueIndex) << 10) + kValues;
+        if (at<uint8_t>(p, 0) == 0) return kEmpty;
+        index = title_global<uint32_t>(kValueIndex);
+        p++;
+    }
+}
+
+// NET_GetLoopPacket: the loopback queue of a socket (0x00928590, 0x93c bytes each: one message's data +0, its length
+// +0x930, the read and sent counts +0x934, +0x938) read: the read count brought to at most one behind the sent one,
+// and when a message is waiting its data copied into msg (data +4, size +0xc) and from set to a loopback address
+// (type 2, the rest cleared). ecx and edx as the game leaves them
+uint32_t NET_GetLoopPacket(X86Context& ctx, uint32_t sock, uint32_t msg, uint32_t esp0) {
+    const uint32_t q = sock * 0x93C + 0x00928590;
+    const int32_t send = at<int32_t>(q, 0x938);
+    const uint32_t from = at<uint32_t>(esp0, 4);
+    at<uint32_t>(esp0, -4) = ctx.ebp;
+    at<uint32_t>(esp0, -8) = ctx.edi;
+    if (Wrap(uint32_t(send) - at<uint32_t>(q, 0x934)) > 1) at<int32_t>(q, 0x934) = send - 1;
+    const int32_t get = at<int32_t>(q, 0x934);
+    if (!(get < send)) {
+        ctx.ecx = uint32_t(send);
+        ctx.edx = uint32_t(get);
+        return 0;
+    }
+    at<int32_t>(q, 0x934) = get + 1;
+    at<uint32_t>(esp0, -12) = ctx.esi;
+    const uint32_t len = at<uint32_t>(q, 0x930);
+    const uint32_t data = at<uint32_t>(msg, 4);
+    for (uint32_t i = 0; i < (len >> 2); i++) at<uint32_t>(data, i * 4) = at<uint32_t>(q, i * 4);
+    for (uint32_t i = len & ~3u; i < len; i++) at<uint8_t>(data, i) = at<uint8_t>(q, i);
+    at<uint32_t>(msg, 0x0C) = at<uint32_t>(q, 0x930);
+    for (uint32_t i = 0; i < 5; i++) at<uint32_t>(from, i * 4) = 0;
+    at<uint32_t>(from, 0) = 2;
+    ctx.ecx = 0;
+    ctx.edx = from;
+    return 1;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002AAAC0) {
@@ -1295,5 +1479,26 @@ DECOMP_FUNC(002A9460) {
 
 DECOMP_FUNC(002AAC40) {
     decomp::Cmd_Wait_f(ctx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002B0140) {
+    decomp::Swap_Init(ctx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+// data_p in edi, whether line breaks are allowed in edx
+DECOMP_FUNC(002A9A60) {
+    ctx.eax = decomp::Com_ParseCommaToken(ctx, ctx.edi, ctx.edx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the string in ecx, the key in edi
+DECOMP_FUNC(002B8F50) {
+    ctx.eax = decomp::Info_ValueForKey(ctx, ctx.ecx, ctx.edi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+// the socket in eax, msg in ebx, from on the stack
+DECOMP_FUNC(002AA1C0) {
+    ctx.eax = decomp::NET_GetLoopPacket(ctx, ctx.eax, ctx.ebx, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
