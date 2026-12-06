@@ -1,5 +1,6 @@
 // The NGL renderer's small helpers: a quad's fields, the current scene's settings, textures and fonts found and
-// released, the managers, index buffers, palettes and shader programs, decompiled.
+// released, the managers, index buffers, palettes and shader programs, the lights and light sets, scenes pushed,
+// text measured, and the state cache's render states and shaders, decompiled.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 //
@@ -440,6 +441,324 @@ uint32_t nglMaterial_Relocate4(uint32_t material, uint32_t delta) {
         }
     }
     return p;
+}
+
+// the scene's ambient color (the light state at 0x00902e44, +0x60): r, g, b and alpha the constant at 0x007beb50,
+// each clamped between the vectors at 0x007beb20 and 0x007beae0 (maxps, minps). Returns the stored vector
+X86Xmm nglSetAmbientColor(uint32_t r, uint32_t gr, uint32_t b) {
+    const uint32_t lo = 0x007BEB20, hi = 0x007BEAE0;
+    const uint32_t in[4] = {r, gr, b, title_global<uint32_t>(0x007BEB50)};
+    X86Xmm v;
+    for (uint32_t i = 0; i < 4; i++) {
+        const float f = std::bit_cast<float>(in[i]);
+        v.f[i] = sse_min(sse_max(f, at<float>(lo, i * 4)), at<float>(hi, i * 4));
+    }
+    const uint32_t out = title_global<uint32_t>(0x00902E44) + 0x60;
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = v.u[i];
+    return v;
+}
+
+// a directional light added to a light set: 0x20 bytes of the frame's scratch memory (0x009025a8, 16-aligned): its
+// direction (16 bytes copied) and its color with the alpha the constant at 0x007beb50, handed to
+// nglLightSetAddLight (0x6f580, type 1). Returns the light (0 when the scratch pointer was 0: nothing added) and the
+// eax the game's code leaves in `eax`
+uint32_t nglAddDirectionalLight(uint32_t set, uint32_t dir, uint32_t color, uint32_t& eax) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t light = (title_global<uint32_t>(0x009025A8) + 0xF) & ~0xFu;
+    title_global<uint32_t>(0x009025A8) = light + 0x20;
+    eax = light;
+    if (!light) return 0;
+    for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(light, i) = at<uint32_t>(dir, i);
+    X86Xmm c;
+    for (uint32_t i = 0; i < 4; i++) c.u[i] = at<uint32_t>(color, i * 4);
+    const uint32_t alpha = title_global<uint32_t>(0x007BEB50);
+    // xmm2: (b, b, alpha, alpha); xmm0: (r, g, b, alpha)
+    ctx.xmm[2].u[0] = c.u[2], ctx.xmm[2].u[1] = c.u[2], ctx.xmm[2].u[2] = alpha, ctx.xmm[2].u[3] = alpha;
+    c.u[3] = alpha;
+    ctx.xmm[0] = c;
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[1].u[i] = title_global<uint32_t>(0x007BEB50 + i * 4);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(light, 0x10 + i * 4) = c.u[i];
+    const uint32_t frame = (ctx.esp - 4) & ~15u;
+    const uint32_t saved = ctx.esp;
+    ctx.esp = frame - 0x20;
+    ctx.ecx = at<uint32_t>(color, 0xC), ctx.edx = set;
+    eax = Call(0x0006F580, {1, light, set});
+    ctx.esp = saved;
+    return light;
+}
+
+// a packed color (a8r8g8b8) as four floats r, g, b, a, each byte through the x87 times the constant at 0x0083eb30
+// (1/255). `out` the four floats (unaligned). Returns the vector (the game's xmm1)
+X86Xmm nglColorToVec4(uint32_t out, uint32_t argb) {
+    const float scale = g(0x0083EB30);
+    const uint32_t bytes[4] = {(argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, argb >> 24};
+    X86Xmm v;
+    for (uint32_t i = 0; i < 4; i++) {
+        const float f = float(X87(double(int32_t(bytes[i]))));
+        v.f[i] = f * scale;
+    }
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = v.u[i];
+    return v;
+}
+
+// a view depth as the depth buffer's value: clamped to the current scene's near and far planes (+0x3c4, +0x3c8),
+// projected by its projection matrix's third and fourth columns (+0x130 the depth's factors, +0x140 the constants),
+// z over w, then held between 0 (the constant at 0x0083eafc) and the one at 0x0083eee8. The result is the x87's
+float nglDepthToZValue(float depth) {
+    const uint32_t scene = title_global<uint32_t>(kScene);
+    float d = depth;
+    if (at<float>(scene, 0x3C4) > d) d = at<float>(scene, 0x3C4);
+    if (d > at<float>(scene, 0x3C8)) d = at<float>(scene, 0x3C8);
+    float z = at<float>(scene, 0x138) * d;
+    float w = at<float>(scene, 0x13C) * d;
+    z = z + at<float>(scene, 0x148);
+    w = w + at<float>(scene, 0x14C);
+    z = z / w;
+    if (0.0f > z) return g(0x0083EAFC);
+    if (z > g(0x0083EEE8)) return g(0x0083EEE8);
+    return z;
+}
+
+// text measured at a size: formatted into 0x400 bytes of the game's frame (vsprintf 0x1eea95, the arguments after
+// `fmt` at `va`), then by nglGetTextExtent (0x65f00: font, text, width out, height out, x and y scale). Returns its eax
+uint32_t nglMeasureText(uint32_t font, uint32_t w, uint32_t h, uint32_t sx, uint32_t sy, uint32_t fmt, uint32_t va,
+                        bool size_order) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t buf = ctx.esp - 0x400;
+    const uint32_t saved = ctx.esp;
+    ctx.esp = buf;
+    ctx.eax = va, ctx.ecx = fmt, ctx.edx = buf;
+    Call(0x001EEA95, {buf, fmt, va});
+    ctx.esp = buf - 0xC;
+    if (size_order) ctx.eax = w, ctx.ecx = buf, ctx.edx = font;
+    else ctx.eax = font, ctx.ecx = w, ctx.edx = buf;
+    const uint32_t r = Call(0x00065F00, {font, buf, w, h, sx, sy});
+    ctx.esp = saved;
+    return r;
+}
+
+// a light put on the current light set's lists (0x00902e44: eight list heads): a 0x30-byte node from the frame's
+// scratch memory (0x009025a8, 16-aligned; nothing added when the pointer was 0) with the light's type (+0x28), the
+// light (+0x2c) and its mask (+0x24); for each of the mask's bits 24 to 31 it goes first on that list (its link at
+// +4*i). Returns the node; `edx` the edx the game's code leaves
+uint32_t nglLightSetAddLight(uint32_t type, uint32_t light, uint32_t mask, uint32_t& edx) {
+    const uint32_t node = (title_global<uint32_t>(0x009025A8) + 0xF) & ~0xFu;
+    title_global<uint32_t>(0x009025A8) = node + 0x30;
+    if (!node) return 0;
+    at<uint32_t>(node, 0x2C) = light;
+    at<uint32_t>(node, 0x28) = type;
+    at<uint32_t>(node, 0x24) = mask;
+    for (uint32_t i = 0; i < 8; i++) {
+        if (!(mask & (0x01000000u << i))) continue;
+        const uint32_t head = at<uint32_t>(title_global<uint32_t>(0x00902E44), i * 4);
+        at<uint32_t>(node, i * 4) = head;
+        // edx the set, but the old head for the last list (the game's code loads it in edx there)
+        edx = i == 7 ? head : title_global<uint32_t>(0x00902E44);
+        at<uint32_t>(title_global<uint32_t>(0x00902E44), i * 4) = node;
+    }
+    return node;
+}
+
+// a new light set made current (0x00902e44): 0x70 bytes of the frame's scratch memory (16-aligned; none when the
+// pointer was 0) cleared, its eight list heads (+0) pointing at itself, +0x30..+0x4c all pointing at +0x30, its
+// ambient color (+0x60) the vector at 0x007beae0. Returns the set
+uint32_t nglCreateLightSet() {
+    const uint32_t set = (title_global<uint32_t>(0x009025A8) + 0xF) & ~0xFu;
+    title_global<uint32_t>(0x009025A8) = set + 0x70;
+    if (!set) return 0;
+    std::memset(kernel::HostPtr(set), 0, 0x70);
+    for (uint32_t i = 0; i < 8; i++) at<uint32_t>(set, 0x30 + i * 4) = set + 0x30;
+    for (uint32_t i = 0; i < 8; i++) at<uint32_t>(set, i * 4) = set;
+    for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(set, 0x60 + i) = title_global<uint32_t>(0x007BEAE0 + i);
+    title_global<uint32_t>(0x00902E44) = set;
+    return set;
+}
+
+// a light's vector at a world position: a directional light (type 0, +0x28) is its own data (+0x2c, returned, out
+// untouched); a point light (type 1) gives out the position minus its data's direction times the constant at
+// 0x007bed14, +0x10 the data's next 16 bytes and +0x20, +0x24 the constant at 0x007bed10 (returns out); any other
+// type 0
+uint32_t nglLightVectorWorld(uint32_t out, uint32_t light, uint32_t pos) {
+    const uint32_t type = at<uint32_t>(light, 0x28);
+    if (type == 0) return at<uint32_t>(light, 0x2C);
+    if (type != 1) return 0;
+    const uint32_t data = at<uint32_t>(light, 0x2C);
+    const float scale = g(0x007BED14);
+    for (uint32_t i = 0; i < 4; i++) {
+        const float d = at<float>(data, i * 4) * scale;
+        at<float>(out, i * 4) = at<float>(pos, i * 4) - d;
+    }
+    at<uint32_t>(out, 0x24) = title_global<uint32_t>(0x007BED10);
+    at<uint32_t>(out, 0x20) = title_global<uint32_t>(0x007BED10);
+    for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(out, 0x10 + i) = at<uint32_t>(data, 0x10 + i);
+    return out;
+}
+
+// a point light added to a light set when its sphere (position, radius) is in view (0x29200): 0x30 bytes of the
+// frame's scratch memory (16-aligned; none when the pointer was 0): its position (16 bytes copied), its color with
+// the alpha the constant at 0x007beb50, its range (+0x20) and radius (+0x24), handed to nglLightSetAddLight (type 0).
+// Returns the light, 0 when none was added; `eax` the eax the game's code leaves, `ecx_zero` whether ecx is left
+// as the empty scratch pointer's 0x30
+uint32_t nglAddPointLight(uint32_t set, uint32_t pos, uint32_t range, uint32_t radius, uint32_t color, uint32_t& eax,
+                          bool& ecx_zero) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t frame = (ctx.esp - 4) & ~15u;
+    const uint32_t saved = ctx.esp;
+    ecx_zero = false;
+    ctx.esp = frame - 0x20;
+    eax = CallRegs(0x00029200, {{&X86Context::eax, radius}, {&X86Context::esi, pos}}, {pos, radius});
+    ctx.esp = saved;
+    if (!(eax & 0xFF)) return 0;
+    const uint32_t light = (title_global<uint32_t>(0x009025A8) + 0xF) & ~0xFu;
+    title_global<uint32_t>(0x009025A8) = light + 0x30;
+    eax = light;
+    if (!light) {
+        ecx_zero = true;
+        return 0;
+    }
+    for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(light, i) = at<uint32_t>(pos, i);
+    X86Xmm c;
+    for (uint32_t i = 0; i < 4; i++) c.u[i] = at<uint32_t>(color, i * 4);
+    const uint32_t alpha = title_global<uint32_t>(0x007BEB50);
+    ctx.xmm[2].u[0] = c.u[2], ctx.xmm[2].u[1] = c.u[2], ctx.xmm[2].u[2] = alpha, ctx.xmm[2].u[3] = alpha;
+    c.u[3] = alpha;
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[1].u[i] = title_global<uint32_t>(0x007BEB50 + i * 4);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(light, 0x10 + i * 4) = c.u[i];
+    at<uint32_t>(light, 0x20) = range;
+    at<uint32_t>(light, 0x24) = radius;
+    ctx.xmm[0].u[0] = radius;
+    for (uint32_t i = 1; i < 4; i++) ctx.xmm[0].u[i] = 0;
+    ctx.esp = frame - 0x20;
+    ctx.ecx = set, ctx.edx = at<uint32_t>(color, 0xC);
+    eax = Call(0x0006F580, {0, light, set});
+    ctx.esp = saved;
+    return light;
+}
+
+// a custom node (vtable 0x007bc6a0) put on the current scene's lists: the scene's matrices worked out first
+// (nglUpdateMatrices 0x5fc90 with 0), 0x20 bytes of the frame's scratch memory (16-aligned; none when the pointer was
+// 0): +0xc 1, +0x10 the draw function, +0x14 its argument, +0x18 and +0x1c the two words at `sort` (the sort key),
+// handed to nglListAddNode (0x46cd0). Returns the eax the game's code leaves; `node` the node
+uint32_t nglListAddCustomNode(uint32_t fn, uint32_t data, uint32_t sort, uint32_t& node) {
+    Call(0x0005FC90, {0});
+    node = (title_global<uint32_t>(0x009025A8) + 0xF) & ~0xFu;
+    title_global<uint32_t>(0x009025A8) = node + 0x20;
+    if (!node) return 0;
+    at<uint32_t>(node, 0) = 0x007BC6A0;
+    at<uint32_t>(node, 0x18) = at<uint32_t>(sort, 0);
+    at<uint32_t>(node, 0x1C) = at<uint32_t>(sort, 4);
+    at<uint32_t>(node, 0xC) = 1;
+    at<uint32_t>(node, 0x10) = fn;
+    at<uint32_t>(node, 0x14) = data;
+    X86Context& ctx = *t_ctx;
+    ctx.eax = node, ctx.ecx = data, ctx.edx = fn;
+    return Call(0x00046CD0, {node});
+}
+
+// a new scene pushed: 0x3e0 bytes of the frame's scratch memory (16-aligned; none when the pointer was 0), then its
+// node list (+0x3d8, 8-aligned after it: two words cleared and a word per list, the count at 0x00902900); linked as
+// the current scene's last child (+0x2d8 the first, +0x2dc the last, a child's +0x2d4 the next), or made the root
+// (0x009025a0) with no current scene; then set up by nglInitScene (0x62df0, with `kind`). Returns the scene
+uint32_t nglPushScene(uint32_t kind) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t scene = (title_global<uint32_t>(0x009025A8) + 0xF) & ~0xFu;
+    title_global<uint32_t>(0x009025A8) = scene + 0x3E0;
+    if (!scene) return 0;
+    const uint32_t list = (scene + 0x3E0 + 7) & ~7u;
+    const uint32_t end = list + title_global<uint32_t>(0x00902900) * 4 + 8;
+    title_global<uint32_t>(0x009025A8) = end;
+    at<uint32_t>(scene, 0x3D8) = list;
+    at<uint32_t>(list, 0) = 0;
+    at<uint32_t>(list, 4) = 0;
+    const uint32_t cur = title_global<uint32_t>(kScene);
+    if (cur) {
+        const uint32_t last = at<uint32_t>(cur, 0x2DC);
+        if (last) at<uint32_t>(last, 0x2D4) = scene;
+        else at<uint32_t>(cur, 0x2D8) = scene;
+        ctx.eax = title_global<uint32_t>(kScene);
+        at<uint32_t>(ctx.eax, 0x2DC) = scene;
+    } else {
+        ctx.eax = list;
+        title_global<uint32_t>(0x009025A0) = scene;
+    }
+    ctx.ecx = kind, ctx.edx = end;
+    const uint32_t saved = ctx.esp;
+    ctx.esp -= 4;
+    Call(0x00062DF0, {scene, kind});
+    ctx.esp = saved;
+    return scene;
+}
+
+// a point projected (nglProjectPoint 0x62310, into 16 bytes of the game's frame) and its four words copied to `out`.
+// Returns the fourth word
+uint32_t nglProjectPointCopy(uint32_t out, uint32_t point) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t local = ((ctx.esp - 4) & ~15u) - 0x10;
+    const uint32_t saved = ctx.esp;
+    ctx.esp = local;
+    ctx.eax = point, ctx.ecx = local;
+    const uint32_t p = Call(0x00062310, {local, point});
+    ctx.esp = saved;
+    for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(out, i) = at<uint32_t>(p, i);
+    return at<uint32_t>(p, 0xC);
+}
+
+// the current scene's render target's scale (+0x2f8): its sample scale (nglGetTargetSampleScale 0x73c20, into the
+// game's frame) handed with the target to 0x73ce0, which fills `out`. Returns out
+uint32_t nglGetSceneTargetScale(uint32_t out) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t frame = (ctx.esp - 4) & ~15u;
+    const uint32_t scene = title_global<uint32_t>(kScene);
+    const uint32_t saved = ctx.esp;
+    ctx.esp = frame - 0x20;
+    ctx.eax = at<uint32_t>(scene, 0x2F8), ctx.ecx = frame - 0x10;
+    const uint32_t scale = Call(0x00073C20, {frame - 0x10, ctx.eax});
+    ctx.esp = frame - 0x28;
+    ctx.eax = scale, ctx.edx = at<uint32_t>(scene, 0x2F8);
+    Call(0x00073CE0, {out, ctx.edx, scale});
+    ctx.esp = saved;
+    return out;
+}
+
+// a render state the state cache (thiscall, ecx) keeps at +off (a byte or a word): when the new value differs it is
+// put in the push buffer (D3DDevice_SetRenderState_Simple 0x3e89f0: ecx the state's push buffer method, edx the
+// value) and kept. Returns whether it changed; `eax` the eax the push leaves
+bool nglStateCache_Set(uint32_t cache, uint32_t off, uint32_t method, uint32_t value, bool byte, uint32_t& eax) {
+    if (byte ? at<uint8_t>(cache, off) == uint8_t(value) : at<uint32_t>(cache, off) == value) return false;
+    const uint32_t v = byte ? uint8_t(value) : value;
+    eax = CallRegs(0x003E89F0, {{&X86Context::ecx, method}, {&X86Context::edx, v}}, {});
+    if (byte) at<uint8_t>(cache, off) = uint8_t(value);
+    else at<uint32_t>(cache, off) = value;
+    return true;
+}
+
+// a shader's pixel shader program (its first word) set on the device (D3DDevice_SetPixelShader 0x3e77e0, stdcall)
+// unless it is the one set last (0x00903c10). Returns the program
+uint32_t nglSetPixelShaderProgramCached(uint32_t shader) {
+    const uint32_t program = at<uint32_t>(shader, 0);
+    if (program == title_global<uint32_t>(0x00903C10)) return program;
+    CallEax(0x003E77E0, program, {program});
+    title_global<uint32_t>(0x00903C10) = at<uint32_t>(shader, 0);
+    return at<uint32_t>(shader, 0);
+}
+
+// a shader's vertex shader (+0) and its declaration (+4) set on the device (0x3e6ea0 and 0x3e6f40, stdcall) unless
+// both are the ones set last (0x00903c08, 0x00903c0c); the declaration is set again (as 0) when it is the same.
+// Returns the vertex shader; `same` whether nothing was set
+uint32_t nglSetVertexShaderCached(uint32_t shader, bool& same) {
+    const uint32_t vs = at<uint32_t>(shader, 0);
+    same = vs == title_global<uint32_t>(0x00903C08) && at<uint32_t>(shader, 4) == title_global<uint32_t>(0x00903C0C);
+    if (same) return vs;
+    CallEax(0x003E6EA0, vs, {vs, 0});
+    const uint32_t decl = at<uint32_t>(shader, 4);
+    if (decl == title_global<uint32_t>(0x00903C0C)) {
+        CallEax(0x003E6F40, decl, {0, 0});
+    } else {
+        CallEax(0x003E6F40, decl, {decl, 0});
+        title_global<uint32_t>(0x00903C0C) = at<uint32_t>(shader, 4);
+    }
+    title_global<uint32_t>(0x00903C08) = at<uint32_t>(shader, 0);
+    return at<uint32_t>(shader, 0);
 }
 
 }  // namespace decomp
@@ -971,4 +1290,210 @@ DECOMP_FUNC(0004EA50) {
     ctx.edx = decomp::Arg(ctx, 0);
     ctx.eax = decomp::nglMaterial_Relocate4(ctx.ecx, ctx.edx);
     ctx.esp += 4 + 4;
+}
+
+// nglSetAmbientColor (r, g, b; cdecl): eax the stored color, ecx and edx its last two lanes, xmm0 the color, xmm1
+// the upper bound, xmm2 (b, b, alpha, alpha)
+DECOMP_FUNC(0006F8D0) {
+    const uint32_t b = decomp::Arg(ctx, 2);
+    const X86Xmm v = decomp::nglSetAmbientColor(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), b);
+    ctx.eax = decomp::title_global<uint32_t>(0x00902E44) + 0x60;
+    ctx.ecx = v.u[2], ctx.edx = v.u[3];
+    ctx.xmm[0] = v;
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[1].u[i] = decomp::title_global<uint32_t>(0x007BEAE0 + i * 4);
+    const uint32_t alpha = decomp::title_global<uint32_t>(0x007BEB50);
+    ctx.xmm[2].u[0] = b, ctx.xmm[2].u[1] = b, ctx.xmm[2].u[2] = alpha, ctx.xmm[2].u[3] = alpha;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglAddDirectionalLight (set, direction, color; cdecl): eax as the game's code leaves it
+DECOMP_FUNC(0006F960) {
+    uint32_t eax = 0;
+    if (!decomp::nglAddDirectionalLight(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), eax)) ctx.ecx = 0x20;
+    ctx.eax = eax;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglColorToVec4 (out, color; cdecl): eax the out, ecx and edx the green and blue bytes, xmm0 the scale, xmm1 the
+// vector
+DECOMP_FUNC(0006E780) {
+    const uint32_t out = decomp::Arg(ctx, 0), argb = decomp::Arg(ctx, 1);
+    ctx.xmm[1] = decomp::nglColorToVec4(out, argb);
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].u[i] = decomp::title_global<uint32_t>(0x0083EB30);
+    ctx.eax = out, ctx.ecx = (argb >> 8) & 0xFF, ctx.edx = argb & 0xFF;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglDepthToZValue (depth; cdecl): the result on the x87 stack; eax the scene, xmm0 z over w, xmm1 0
+DECOMP_FUNC(0006E860) {
+    using decomp::at;
+    const float z = decomp::nglDepthToZValue(decomp::ArgF(ctx, 0));
+    ctx.eax = decomp::title_global<uint32_t>(0x0090259C);
+    float d = decomp::ArgF(ctx, 0);
+    if (at<float>(ctx.eax, 0x3C4) > d) d = at<float>(ctx.eax, 0x3C4);
+    if (d > at<float>(ctx.eax, 0x3C8)) d = at<float>(ctx.eax, 0x3C8);
+    float pz = at<float>(ctx.eax, 0x138) * d;
+    float pw = at<float>(ctx.eax, 0x13C) * d;
+    pz = pz + at<float>(ctx.eax, 0x148);
+    pw = pw + at<float>(ctx.eax, 0x14C);
+    ctx.xmm[0].f[0] = pz / pw, ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[1].u[i] = 0;
+    x87_push(ctx, z);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglGetTextExtentf (font, width out, height out, fmt, ...; cdecl) at scale 1: eax as nglGetTextExtent leaves it
+DECOMP_FUNC(000662C0) {
+    using decomp::Arg;
+    ctx.eax = decomp::nglMeasureText(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), 0x3F800000, 0x3F800000, Arg(ctx, 3), ctx.esp + 0x14,
+                                     false);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglGetTextSizef (font, width out, height out, x scale, y scale, fmt, ...; cdecl): eax as nglGetTextExtent leaves it
+DECOMP_FUNC(00066310) {
+    using decomp::Arg;
+    ctx.eax = decomp::nglMeasureText(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), Arg(ctx, 5), ctx.esp + 0x1C,
+                                     true);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglLightSetAddLight (type, light, mask; cdecl): eax the node, ecx the mask (the light set when bit 31 is set; 0x30
+// with no node)
+DECOMP_FUNC(0006F580) {
+    const uint32_t mask = decomp::Arg(ctx, 2);
+    uint32_t edx = decomp::Arg(ctx, 0);
+    ctx.eax = decomp::nglLightSetAddLight(edx, decomp::Arg(ctx, 1), mask, edx);
+    if (ctx.eax) {
+        ctx.ecx = (mask & 0x80000000u) ? decomp::title_global<uint32_t>(0x00902E44) : mask;
+        ctx.edx = edx;
+    } else {
+        ctx.ecx = 0x30;
+    }
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglCreateLightSet: eax and edx the set; ecx the ambient color's second lane (unchanged with none)
+DECOMP_FUNC(0006F7C0) {
+    ctx.eax = decomp::nglCreateLightSet();
+    ctx.edx = ctx.eax;
+    if (ctx.eax) ctx.ecx = decomp::title_global<uint32_t>(0x007BEAE4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglLightVectorWorld (out, light, position; cdecl): for a point light ecx its data's last word, edx out + 0x10, xmm0
+// the constant at 0x007bed10 and xmm1 the scaled direction
+DECOMP_FUNC(0006F850) {
+    using decomp::at;
+    const uint32_t out = decomp::Arg(ctx, 0), light = decomp::Arg(ctx, 1);
+    const uint32_t type = at<uint32_t>(light, 0x28);
+    ctx.ecx = light;
+    ctx.eax = decomp::nglLightVectorWorld(out, light, decomp::Arg(ctx, 2));
+    if (type == 1) {
+        const uint32_t data = at<uint32_t>(light, 0x2C);
+        for (uint32_t i = 0; i < 4; i++) ctx.xmm[1].f[i] = at<float>(data, i * 4) * decomp::g(0x007BED14);
+        ctx.xmm[0].u[0] = decomp::title_global<uint32_t>(0x007BED10), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+        ctx.ecx = at<uint32_t>(data, 0x1C);
+        ctx.edx = out + 0x10;
+    }
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglAddPointLight (set, position, range, radius, color; cdecl): eax as the game's code leaves it
+DECOMP_FUNC(0006F9F0) {
+    using decomp::Arg;
+    uint32_t eax = 0;
+    bool ecx_zero = false;
+    decomp::nglAddPointLight(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), eax, ecx_zero);
+    if (ecx_zero) ctx.ecx = 0x30;
+    ctx.eax = eax;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglListAddCustomNode (draw function, argument, sort key; cdecl): eax as nglListAddNode leaves it (0 with no node,
+// ecx 0x20); ecx the node
+DECOMP_FUNC(00062A10) {
+    using decomp::Arg;
+    uint32_t node = 0;
+    ctx.eax = decomp::nglListAddCustomNode(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), node);
+    ctx.ecx = node ? node : 0x20;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglPushScene (kind; cdecl): eax the scene (0 with none)
+DECOMP_FUNC(00062FC0) {
+    ctx.eax = decomp::nglPushScene(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglProjectPointCopy (out, point; cdecl): eax the fourth word, edx out
+DECOMP_FUNC(00062DB0) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    ctx.eax = decomp::nglProjectPointCopy(out, decomp::Arg(ctx, 1));
+    ctx.edx = out;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglGetSceneTargetScale (out; cdecl): eax out
+DECOMP_FUNC(00073E90) {
+    ctx.eax = decomp::nglGetSceneTargetScale(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+namespace {
+// a state cache setter (thiscall, the value on the stack, ret 4): changed, ecx the method and edx the value pushed and
+// eax the push's; unchanged, a word setter leaves the kept value in eax
+void StateCacheSetter(X86Context& ctx, uint32_t off, uint32_t method, bool byte) {
+    const uint32_t value = decomp::Arg(ctx, 0);
+    uint32_t eax = ctx.eax;
+    if (decomp::nglStateCache_Set(ctx.ecx, off, method, value, byte, eax)) {
+        ctx.ecx = method;
+        ctx.edx = byte ? uint8_t(value) : value;
+    } else if (!byte) {
+        eax = value;
+    }
+    ctx.eax = eax;
+    ctx.esp += 4 + 4;
+}
+}  // namespace
+
+// nglStateCache_SetAlphaTestEnable, SetAlphaFunc, SetAlphaRef, SetBlendEnable, SetSrcBlend, SetDestBlend, SetBlendOp
+DECOMP_FUNC(00047DC0) { StateCacheSetter(ctx, 0x50, 0x40300, true); }
+DECOMP_FUNC(00047DF0) { StateCacheSetter(ctx, 0x54, 0x4033C, false); }
+DECOMP_FUNC(00047E20) { StateCacheSetter(ctx, 0x58, 0x40340, false); }
+DECOMP_FUNC(00047E50) { StateCacheSetter(ctx, 0x5C, 0x40304, true); }
+DECOMP_FUNC(00048FD0) { StateCacheSetter(ctx, 0x60, 0x40344, false); }
+DECOMP_FUNC(00049000) { StateCacheSetter(ctx, 0x64, 0x40348, false); }
+DECOMP_FUNC(00049030) { StateCacheSetter(ctx, 0x70, 0x40350, false); }
+
+// nglStateCache_SetBlendColor (thiscall, the color on the stack): also kept at 0x003f8454 when it changes; eax
+// unchanged when it does not
+DECOMP_FUNC(00076050) {
+    const uint32_t value = decomp::Arg(ctx, 0);
+    uint32_t eax = ctx.eax;
+    if (decomp::nglStateCache_Set(ctx.ecx, 0x6C, 0x4034C, value, false, eax)) {
+        decomp::title_global<uint32_t>(0x003F8454) = value;
+        ctx.ecx = 0x4034C;
+        ctx.edx = value;
+    }
+    ctx.eax = eax;
+    ctx.esp += 4 + 4;
+}
+
+// nglSetPixelShaderProgramCached (shader; cdecl): eax the program; ecx the one set last when unchanged
+DECOMP_FUNC(000760A0) {
+    const uint32_t last = decomp::title_global<uint32_t>(0x00903C10);
+    const bool same = decomp::at<uint32_t>(decomp::Arg(ctx, 0), 0) == last;
+    ctx.eax = decomp::nglSetPixelShaderProgramCached(decomp::Arg(ctx, 0));
+    if (same) ctx.ecx = last;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglSetVertexShaderCached (shader; cdecl): eax the vertex shader; ecx the declaration when nothing was set
+DECOMP_FUNC(000760C0) {
+    bool same = false;
+    const uint32_t shader = decomp::Arg(ctx, 0);
+    ctx.eax = decomp::nglSetVertexShaderCached(shader, same);
+    if (same) ctx.ecx = decomp::at<uint32_t>(shader, 4);
+    decomp::ReturnCdecl(ctx);
 }
