@@ -32,3 +32,5 @@
 | Stream_FindMeshFile (a mesh file found by name in the zones to search) | 0x00290400 | stream.cpp | instruction by instruction; checked in play, 10 calls, and 20,000 made-up cases (both ways of listing the zones), all identical |
 | Stream_FindMapA8 (the same for the zones' +0xa8 map) | 0x00290350 | stream.cpp | instruction by instruction; 20,000 made-up cases (both ways of listing the zones), all identical |
 | ZoneStringMap_Lookup (a name looked up in the search zones' string maps: the entry and the zone it was found in) | 0x0002BF80 | stream.cpp | instruction by instruction; checked in play, 300 calls, and 20,000 made-up cases (both ways of listing the zones), all identical |
+| MatrixMultiply43 (two 4x3 matrices multiplied, translation included) | 0x002954A0 | qcommon_fs.cpp | instruction by instruction; checked in play, 300 calls, and 20,000 made-up cases (out the same as either input too), all identical |
+| MatrixMultiply43To44 (a 4x4's axes and translation times a 4x3 into a 4x4) | 0x00295060 | qcommon_fs.cpp | instruction by instruction; checked in play, 300 calls, and 20,000 made-up cases (out the same as either input too), all identical |

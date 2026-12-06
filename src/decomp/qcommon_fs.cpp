@@ -5,7 +5,7 @@
 // file's keywords and extensions, the pak's load progress, state, loaded zones, zones by name and zone stack, the
 // axes of a yaw and of angles, and a vector's angles into out; also a 4x4 matrix's axes, the node ring, angles
 // wrapped near another, a random point in the unit circle, the plane through three points, a string searched for
-// another, a localization line's comment cut, and a message's string line read.
+// another, a localization line's comment cut, a message's string line read, and 4x3 matrix products.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
@@ -1174,6 +1174,64 @@ uint32_t MSG_ReadStringLine(X86Context& ctx, uint32_t msg, uint32_t esp0) {
     return kBuffer;
 }
 
+// MatrixMultiply43: out = a * b for 4x3 matrices (three rows of axes, then the translation row: b's translation
+// added), each element the sum of its three products in the game's order, element by element in the game's order
+// (so out may be one of the inputs as the game allows it); xmm0 and xmm1 the last sum and product
+void MatrixMultiply43(X86Context& ctx, uint32_t a, uint32_t b, uint32_t out) {
+    struct Element { uint8_t out, a0, b0, a1, b1, a2, b2; };
+    static constexpr Element kOrder[12] = {
+        {0x00, 0x00, 0x00, 0x04, 0x0C, 0x08, 0x18}, {0x0C, 0x10, 0x0C, 0x0C, 0x00, 0x14, 0x18},
+        {0x18, 0x1C, 0x0C, 0x18, 0x00, 0x20, 0x18}, {0x04, 0x04, 0x10, 0x08, 0x1C, 0x00, 0x04},
+        {0x10, 0x14, 0x1C, 0x10, 0x10, 0x0C, 0x04}, {0x1C, 0x20, 0x1C, 0x1C, 0x10, 0x18, 0x04},
+        {0x08, 0x00, 0x08, 0x04, 0x14, 0x08, 0x20}, {0x14, 0x14, 0x20, 0x10, 0x14, 0x0C, 0x08},
+        {0x20, 0x20, 0x20, 0x1C, 0x14, 0x18, 0x08}, {0x24, 0x28, 0x0C, 0x24, 0x00, 0x2C, 0x18},
+        {0x28, 0x2C, 0x1C, 0x28, 0x10, 0x24, 0x04}, {0x2C, 0x2C, 0x20, 0x28, 0x14, 0x24, 0x08},
+    };
+    float sum = 0.0f, term = 0.0f;
+    for (const Element& e : kOrder) {
+        sum = at<float>(a, e.a0) * at<float>(b, e.b0);
+        term = at<float>(a, e.a1) * at<float>(b, e.b1);
+        sum = sum + term;
+        term = at<float>(a, e.a2) * at<float>(b, e.b2);
+        sum = sum + term;
+        if (e.out >= 0x24) sum = sum + at<float>(b, e.out);
+        at<float>(out, e.out) = sum;
+    }
+    LoadSs(ctx.xmm[0], Bits(sum));
+    LoadSs(ctx.xmm[1], Bits(term));
+    ctx.ecx = a;
+}
+
+// MatrixMultiply43To44: out (4x4) = a (a 4x4's three axes and translation, rows 16 bytes apart) * b (4x3), each
+// element the sum of its three products in the game's order (b's translation added to the translation row), the
+// fourth column 0, 0, 0, 1 (0x0083eb20); xmm0 and xmm1 the last value and product
+void MatrixMultiply43To44(X86Context& ctx, uint32_t a, uint32_t b, uint32_t out) {
+    struct Element { uint8_t out, a0, b0, a1, b1, a2, b2, trans; };
+    static constexpr Element kOrder[12] = {
+        {0x00, 0x00, 0x00, 0x04, 0x0C, 0x08, 0x18, 0}, {0x10, 0x14, 0x0C, 0x10, 0x00, 0x18, 0x18, 0},
+        {0x20, 0x24, 0x0C, 0x20, 0x00, 0x28, 0x18, 0}, {0x04, 0x04, 0x10, 0x08, 0x1C, 0x00, 0x04, 0},
+        {0x14, 0x18, 0x1C, 0x14, 0x10, 0x10, 0x04, 0}, {0x24, 0x28, 0x1C, 0x24, 0x10, 0x20, 0x04, 0},
+        {0x08, 0x00, 0x08, 0x04, 0x14, 0x08, 0x20, 0}, {0x18, 0x18, 0x20, 0x14, 0x14, 0x10, 0x08, 0},
+        {0x28, 0x28, 0x20, 0x24, 0x14, 0x20, 0x08, 0}, {0x30, 0x30, 0x00, 0x38, 0x18, 0x34, 0x0C, 0x24},
+        {0x34, 0x38, 0x1C, 0x34, 0x10, 0x30, 0x04, 0x28}, {0x38, 0x30, 0x08, 0x38, 0x20, 0x34, 0x14, 0x2C},
+    };
+    float sum = 0.0f, term = 0.0f;
+    for (int i = 0; i < 12; i++) {
+        const Element& e = kOrder[i];
+        sum = at<float>(a, e.a0) * at<float>(b, e.b0);
+        term = at<float>(a, e.a1) * at<float>(b, e.b1);
+        sum = sum + term;
+        term = at<float>(a, e.a2) * at<float>(b, e.b2);
+        sum = sum + term;
+        if (e.trans) sum = sum + at<float>(b, e.trans);
+        at<float>(out, e.out) = sum;
+        if (i == 8) at<uint32_t>(out, 0x0C) = at<uint32_t>(out, 0x1C) = at<uint32_t>(out, 0x2C) = 0;
+    }
+    at<float>(out, 0x3C) = g(0x0083EB20);
+    LoadSs(ctx.xmm[0], Bits(g(0x0083EB20)));
+    LoadSs(ctx.xmm[1], Bits(term));
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -1473,5 +1531,15 @@ DECOMP_FUNC(002A8960) {
 // the message in edi
 DECOMP_FUNC(002AA480) {
     ctx.eax = decomp::MSG_ReadStringLine(ctx, ctx.edi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+// b in eax, out in edx, a on the stack
+DECOMP_FUNC(002954A0) {
+    decomp::MatrixMultiply43(ctx, decomp::Arg(ctx, 0), ctx.eax, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+// a in ecx, b in eax, out in edx
+DECOMP_FUNC(00295060) {
+    decomp::MatrixMultiply43To44(ctx, ctx.ecx, ctx.eax, ctx.edx);
     decomp::ReturnCdecl(ctx);
 }
