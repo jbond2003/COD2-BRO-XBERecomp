@@ -2115,6 +2115,15 @@
 | SaveRequest_NextFile (a request's next file read out) | 0x000D0DD0 | save.cpp | checked in play (10 calls) and 20,000 made-up requests (outputs sometimes inside the request), all identical |
 | SaveRequest_GetFileName (a request's file name) | 0x000D0E30 | save.cpp | checked in play and 2,000 made-up cases, all identical |
 | SaveRequest_Init (a save request set up from a name) | 0x000D11D0 | save.cpp | checked in play and 5,000 made-up cases, all identical incl. eax/ecx/edx |
+| CM_SightTraceRayThroughWorldTrees (whether a sight ray hits a world brush or mesh, through the quad tree cells along it) | 0x2D2F90 | cm.cpp | instruction by instruction; checked in play, 10 calls, all identical; 600 made-up rays (216 of 400 hit, brushes and meshes), all identical; a planted change caught |
+| CM_PushCapsuleOutOfListedObjects (three spheres up a capsule pushed out of listed entities' brushes, brushes and triangles; no caller in the game) | 0x259990 | cm.cpp | instruction by instruction; 1,300 made-up cases with real gathered brushes, triangles and brush entities, all identical; a planted change caught |
+| CM_GatherQuadTreeCandidates_r (the brushes and mesh triangles of a quad tree node that meet a box, into the candidate lists) | 0x2C6840 | cm.cpp | instruction by instruction; checked in play, 200 calls, all identical; 2,100 made-up cases on every node and leaf of the five world trees, all identical; a planted change caught |
+| CM_RayHitsWorldMeshes (the nearest front-facing mesh triangle a segment crosses, in the cell at its middle) | 0x2D27C0 | cm.cpp | instruction by instruction; 1,300 made-up segments, all identical; a planted change caught |
+| CM_SphereWorldMeshContacts (a sphere's contacts with the world's mesh triangles; no caller in the game) | 0x2D9DB0 | cm.cpp | instruction by instruction; 800 made-up spheres (about 1 in 9 with contacts), all identical; a planted change caught |
+| CM_SightTrace (whether a box or capsule moving between two points is blocked, in a model or the world) | 0x2E4C00 | cm.cpp | instruction by instruction; checked in play, 50 calls, all identical (eax too); 2,400 made-up traces (world, brush models, the temporary box and capsule), all identical; a planted change caught |
+| CM_BoxTrace (a box or capsule moved through a model or the world, the trace result copied out) | 0x2E5030 | cm.cpp | instruction by instruction; checked in play, 300 calls, all identical; 2,400 made-up traces (position tests, rays, boxes, capsules, the temporary box), all identical; a planted change caught |
+| CM_TransformedBoxTrace (CM_BoxTrace against a model placed at an origin with angles) | 0x2E70C0 | cm.cpp | instruction by instruction; checked in play, 300 calls, all identical; 1,200 made-up traces (a third hitting, turned models), all identical; a planted change caught |
+| CM_WorldTrees_Construct (the world trees record set up: registered, its debug draw listed, zeroed, its command added) | 0x2D8A10 | cm.cpp | instruction by instruction; checked in play, 1 call (the map load), identical; 300 made-up cases with full and negative registry counts, all identical; a planted change caught |
 
 ## Log
 
@@ -2357,3 +2366,5 @@
   `cg_ents.cpp`, `dobj.cpp`, `cm.cpp`).
 - Save system in-memory state: getters and setters, ports, drive names, init, error translation, block sizes, save
   request file lists (23, `save.cpp`; nothing touches a file); aligned vector normalize (2, `qcommon_containers.cpp`).
+- World tree sight, ray and gather walks, capsule push-out, sphere mesh contacts, sight trace, box trace, transformed
+  box trace, world trees record constructor (9 mid-size functions, `cm.cpp`).
