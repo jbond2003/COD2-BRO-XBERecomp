@@ -503,6 +503,119 @@ void HudCompCompass_UpdateMarkerPulse(uint32_t self) {
     ctx.eax = steps;
 }
 
+// a method of the compass's frame (+0x10) that answers on the x87 stack (+0x9c its centre x, +0xa0 its centre y)
+static double FrameCentre(uint32_t compass, uint32_t slot) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t frame = at<uint32_t>(compass, 0x10);
+    CallReg(&X86Context::ecx, frame, at<uint32_t>(at<uint32_t>(frame, 0), slot), {});
+    const double v = X87_ST(0);
+    x87_pop(ctx);
+    return v;
+}
+
+// a compass marker (+0 x, +4 y, +8 alpha, +0xc shown) placed for a distance and an angle in degrees: the distance
+// clamped between the far (0x00949080) and near (0x00947cd0) cvars gives the alpha (1 at near to 0x009486f0 at
+// far), clamped between near and the inner cvar (0x00949620) the radius (0x0094ab20 to 1, times 0x0094bc08 and
+// 0x0083f020); the marker sits about the frame's centre along the angle, x scaled by 0.75 (0x0083eb58) in
+// widescreen (0x00948f64), a scale the game keeps in the angle's argument slot (angle_slot, when there is one).
+// With pulse set, the pulse is updated from its start time. The cvars are read as truncated integers
+void HudCompCompass_PlaceMarker(uint32_t compass, uint32_t marker, float distance, float angle, float pulse_start,
+                                uint8_t pulse, uint32_t angle_slot) {
+    X86Context& ctx = *t_ctx;
+    const int32_t far_limit = sse_cvtt(g(0x00949080));
+    const int32_t near_limit = sse_cvtt(g(0x00947CD0));
+    const int32_t inner_limit = sse_cvtt(g(0x00949620));
+    const int32_t inner_scale = sse_cvtt(g(0x0094AB20));
+    const int32_t far_alpha = sse_cvtt(g(0x009486F0));
+    float clamped = distance;
+    if (distance > float(far_limit))
+        clamped = float(far_limit);
+    else if (float(near_limit) > distance)
+        clamped = float(near_limit);
+    const float one = g(0x0083EB20);
+    const float alpha_range = float(Wrap(uint32_t(far_limit) - uint32_t(near_limit)));
+    float alpha = 0.0f;
+    if (!(alpha_range == 0.0f)) {
+        alpha = clamped - float(near_limit);
+        alpha = alpha / alpha_range;
+        alpha = alpha * (float(far_alpha) - one);
+        alpha = alpha + one;
+    }
+    float near_clamped = distance;
+    if (distance > float(near_limit))
+        near_clamped = float(near_limit);
+    else if (float(inner_limit) > distance)
+        near_clamped = float(inner_limit);
+    const float radius_range = float(Wrap(uint32_t(near_limit) - uint32_t(inner_limit)));
+    float radius = 0.0f;
+    if (!(radius_range == 0.0f)) {
+        const float inner = float(inner_scale);
+        radius = near_clamped - float(inner_limit);
+        radius = radius / radius_range;
+        radius = radius * (one - inner);
+        radius = radius + inner;
+        radius = radius * g(0x0094BC08);
+        radius = radius * g(0x0083F020);
+    }
+    float radians = angle * g(0x0083ED00);
+    radians = radians * g(0x0083ECFC);
+    GuestArray<float, 2> sc({0.0f, 0.0f});
+    CallRegs(0x000110F0, {{&X86Context::eax, sc.addr()}, {&X86Context::ecx, sc.addr() + 4}}, {Bits(radians)});
+    const float sine = at<float>(sc.addr(), 0), cosine = at<float>(sc.addr(), 4);
+    const float scale = title_global<uint32_t>(0x00948F64) != 0 ? g(0x0083EB58) : one;
+    if (angle_slot) kernel::G<float>(angle_slot) = scale;
+    const double cx = FrameCentre(compass, 0x9C);
+    at<float>(marker, 0) = float(X87(cx - X87(X87(double(scale) * double(sine)) * double(radius))));
+    const double cy = FrameCentre(compass, 0xA0);
+    at<float>(marker, 8) = alpha;
+    at<uint8_t>(marker, 0xC) = 1;
+    at<float>(marker, 4) = float(X87(cy - X87(double(cosine) * double(radius))));
+    if (pulse != 0) {
+        ctx.xmm[2].f[0] = pulse_start;
+        HudCompCompass_UpdateMarkerPulse(marker);
+    }
+}
+
+// the compass's objective markers (this +0x1210, 0x1c bytes each): each active objective (0x009730c8, 16 of 0x98
+// bytes: state 4, a position not all zero) but the one hidden (+0x13d0 on, +0x13d2 its index) is placed by its yaw
+// from the view origin (0x00972bb0) less the compass's reference yaw (this +0x38 with 0x00948db4 set, else the
+// view's 0x00972bf4), in 1/65536 turns, and its flat distance (through __CIsqrt), pulsing from its start time
+// (+0x10); +0x19 set when it lies above (height past 0x0094aa00), +0x1a when below (under 0x00948660)
+void HudCompCompass_UpdateObjectives(uint32_t compass) {
+    X86Context& ctx = *t_ctx;
+    for (int32_t i = 0; i < 16; i++) {
+        const uint32_t objective = 0x009730C8 + uint32_t(i) * 0x98;
+        const uint32_t marker = compass + 0x1210 + uint32_t(i) * 0x1C;
+        at<uint8_t>(marker, 0xC) = 0;
+        if (at<int32_t>(objective, 0) != 4) continue;
+        if (at<int16_t>(compass, 0x13D0) != 0 && int32_t(at<int16_t>(compass, 0x13D2)) == i) continue;
+        if (at<float>(objective, 4) == 0.0f && at<float>(objective, 8) == 0.0f && at<float>(objective, 0xC) == 0.0f) continue;
+        GuestArray<float, 3> delta({at<float>(objective, 4) - g(0x00972BB0), at<float>(objective, 8) - g(0x00972BB4), 0.0f});
+        const float height = at<float>(objective, 0xC) - g(0x00972BB8);
+        const float reference = title_global<uint32_t>(0x00948DB4) != 0 ? at<float>(compass, 0x38) : g(0x00972BF4);
+        CallReg(&X86Context::ecx, delta.addr(), 0x002A1830, {});
+        float yaw = ctx.xmm[0].f[0] - reference;
+        yaw = yaw * g(0x0083EBD8);
+        const uint32_t turns = uint32_t(sse_cvtt(yaw)) & 0xFFFF;
+        const float angle = float(X87(double(float(int32_t(turns))) * double(g(0x0083EBD4))));
+        const double dx = double(at<float>(delta.addr(), 0)), dy = double(at<float>(delta.addr(), 4));
+        double sum = X87(X87(dy * dy) + X87(dx * dx));
+        sum = X87(sum + X87(double(g(0x0083EAFC)) * double(g(0x0083EAFC))));
+        x87_push(ctx, double(float(sum)));
+        Call(0x0033ACF4, {});
+        const float distance = float(X87_ST(0));
+        x87_pop(ctx);
+        const float pulse_start = float(at<int32_t>(objective, 0x10));
+        HudCompCompass_PlaceMarker(compass, marker, distance, angle, pulse_start, 1, 0);
+        at<uint8_t>(marker, 0x19) = 0;
+        at<uint8_t>(marker, 0x1A) = 0;
+        if (height > g(0x0094AA00))
+            at<uint8_t>(marker, 0x19) = 1;
+        else if (g(0x00948660) > height)
+            at<uint8_t>(marker, 0x1A) = 1;
+    }
+}
+
 // the stance icon (this: +0x04 shown, +0x0c its three pictures 8 bytes apart, +0x24 the stance, +0x28 the time it
 // changed, +0x2c the last flags, +0x30 fading): the stance from the player's flags (0x0097257c & 0x10003: 1 prone 2,
 // 2 crouched 1, else standing 0), the change time reset to cg.time (0x0097253c) when the flags change or it lies
@@ -869,5 +982,19 @@ DECOMP_FUNC(00318F30) {
 // this in ecx
 DECOMP_FUNC(00319F20) {
     decomp::HudManager_Dtor(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the compass in ebx, the marker in esi, the distance in xmm0; the angle, pulse start and pulse flag on the stack
+// (ret 0x0c)
+DECOMP_FUNC(00337810) {
+    decomp::HudCompCompass_PlaceMarker(ctx.ebx, ctx.esi, ctx.xmm[0].f[0], decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1),
+                                       uint8_t(decomp::Arg(ctx, 2)), ctx.esp + 4);
+    ctx.esp += 4 + 0x0C;
+}
+
+// the compass in eax
+DECOMP_FUNC(003379B0) {
+    decomp::HudCompCompass_UpdateObjectives(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }

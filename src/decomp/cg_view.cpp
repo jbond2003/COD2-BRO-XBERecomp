@@ -532,6 +532,39 @@ double CG_BobCycleVertical(float cycle, float speed, float cap) {
     return X87(std::sin(double(cycle)) * double(amplitude));
 }
 
+// the gun's bob angles (0x00972fcc, fd0, fd4) at this point of the bob cycle: the lateral bob negated, the pitch the
+// cycle's sine times the stance's bob amplitude, negated, the roll only on the cycle's downward half; all damped
+// toward the player's 0x644 by 0x009725d8 when that is set
+void CG_CalcWeaponBob() {
+    const float cap = g(0x0094BA58);
+    double c = X87(double(g(0x0094BC98)) * double(g(0x0083ED00)));
+    c = X87(c + double(g(0x00973A80)));
+    float cycle = float(X87(c + double(g(0x0083EDAC))));
+    const float speed = float(X87(double(g(0x0094B308)) * double(g(0x00973A84))));
+    title_global<float>(0x00972FCC) = float(X87(CG_BobCycleLateral(cycle, speed, cap) * double(g(0x0083EB34))));
+    float pitch_scale = BobAmplitude(speed, cap);
+    const double pitch = std::sin(double(cycle));
+    cycle = cycle - g(0x0083EE4C);
+    const float roll_speed = g(0x0094A450) * speed;
+    title_global<float>(0x00972FD0) = float(X87(X87(pitch * double(pitch_scale)) * double(g(0x0083EB34))));
+    const float roll_scale = BobAmplitude(roll_speed, cap);
+    const double sine = std::sin(double(cycle));
+    const float sine_f = float(sine);
+    float roll = 0.0f;
+    if (double(g(0x0083EAFC)) > X87(sine * double(roll_scale))) roll = sine_f * roll_scale;
+    title_global<float>(0x00972FD4) = roll;
+    const float damp = g(0x009725D8);
+    if (!(damp == 0.0f)) {
+        const float one = g(0x0083EB20);
+        float f = one - at<float>(title_global<uint32_t>(0x00972ACC), 0x644);
+        f = f * damp;
+        f = one - f;
+        title_global<float>(0x00972FCC) = title_global<float>(0x00972FCC) * f;
+        title_global<float>(0x00972FD0) = title_global<float>(0x00972FD0) * f;
+        title_global<float>(0x00972FD4) = roll * f;
+    }
+}
+
 // a step up (0x00972aec when, 0x00972ae8 how high) smoothed over 100 ms: the view starts low and rises
 void CG_StepOffset() {
     const int32_t now = title_global<int32_t>(0x0097253C);
@@ -1976,5 +2009,10 @@ DECOMP_FUNC(002873E0) {
 // the angles in edi, the right vector out in esi
 DECOMP_FUNC(00013CE0) {
     decomp::AnglesToRightNoPitch(ctx.edi, ctx.esi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00278AE0) {
+    decomp::CG_CalcWeaponBob();
     decomp::ReturnCdecl(ctx);
 }

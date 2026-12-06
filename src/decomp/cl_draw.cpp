@@ -100,6 +100,36 @@ uint32_t CL_CharEventFiltered(uint32_t ch) {
     return CallRegs(0x002C77D0, {{&X86Context::eax, 0x0092E830}, {&X86Context::ebx, ch}}, {});
 }
 
+// an unsigned screen coordinate as the game's code converts it: fild, plus 2^32 when the sign bit is set
+float UnsignedToFloat(uint32_t addr) {
+    const int32_t v = title_global<int32_t>(addr);
+    double f = double(v);
+    if (v < 0) f = X87(f + double(g(0x0083EB2C)));
+    return float(f);
+}
+
+// one subtitle line drawn by the renderer's text draw (0x66490: font, x, y, 0, colour, 1, 1, text): yellow
+// (0xe0ffff00) unless its flag word is set, then 0
+void DrawSubtitleLine(uint32_t text, uint32_t x, uint32_t y, uint32_t flag) {
+    const uint32_t font = title_global<uint32_t>(0x0095F8E0);
+    const uint32_t color = title_global<uint16_t>(flag) != 0 ? 0u : 0xE0FFFF00u;
+    const float fy = UnsignedToFloat(y);
+    const float fx = UnsignedToFloat(x);
+    Call(0x00066490, {font, Bits(fx), Bits(fy), 0, color, 0x3F800000, 0x3F800000, text});
+}
+
+// Subtitle_Draw: with subtitles on (0x8dce68) and a first line (0x95f474) shown while the time (0x92708c) has
+// reached its start (0x926e74), that line and then the second (0x95f470), if any
+void Subtitle_Draw() {
+    if (title_global<uint8_t>(0x008DCE68) == 0) return;
+    const uint32_t first = title_global<uint32_t>(0x0095F474);
+    if (first == 0) return;
+    if (!(g(0x0092708C) >= g(0x00926E74))) return;  // comiss; jb: NaN returns too
+    DrawSubtitleLine(first, 0x00926E80, 0x00926E2C, 0x00926E78);
+    const uint32_t second = title_global<uint32_t>(0x0095F470);
+    if (second != 0) DrawSubtitleLine(second, 0x00926E28, 0x00927088, 0x00926E40);
+}
+
 }  // namespace
 }  // namespace decomp
 
@@ -123,5 +153,13 @@ DECOMP_FUNC(00310E10) {
 // the character in eax
 DECOMP_FUNC(002CD090) {
     ctx.eax = decomp::CL_CharEventFiltered(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ecx kept (pushed and popped as the frame)
+DECOMP_FUNC(0030FCA0) {
+    const uint32_t ecx = ctx.ecx;
+    decomp::Subtitle_Draw();
+    ctx.ecx = ecx;
     decomp::ReturnCdecl(ctx);
 }
