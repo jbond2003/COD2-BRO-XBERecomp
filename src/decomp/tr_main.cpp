@@ -980,3 +980,63 @@ DECOMP_FUNC(0023CDA0) {
     ctx.esp = entry;
     decomp::ReturnCdecl(ctx);
 }
+
+// Two 4x4 matrices multiplied.
+namespace decomp {
+
+// out = a * b (row-major 4x4 floats, row by row, each element summed in the game's order; out may be a or b, read
+// as the game's code reads them). Returns the last element and the last product
+void myGLMultMatrix(uint32_t a, uint32_t b, uint32_t out, float& last, float& last_product) {
+    auto B = [&](uint32_t i) { return at<float>(b, i * 4); };
+    for (uint32_t row = 0; row < 4; row++) {
+        const uint32_t A = a + row * 16, O = out + row * 16;
+        auto R = [&](uint32_t i) { return at<float>(A, i * 4); };
+        float t, p;
+        t = R(2) * B(8);
+        p = B(12) * R(3);
+        t = t + p;
+        p = B(4) * R(1);
+        t = t + p;
+        p = R(0) * B(0);
+        t = t + p;
+        at<float>(O, 0) = t;
+        t = R(3) * B(13);
+        p = R(1) * B(5);
+        t = t + p;
+        p = B(9) * R(2);
+        t = t + p;
+        p = R(0) * B(1);
+        t = t + p;
+        at<float>(O, 4) = t;
+        t = R(3) * B(14);
+        p = R(1) * B(6);
+        t = t + p;
+        p = R(0) * B(2);
+        t = t + p;
+        p = B(10) * R(2);
+        t = t + p;
+        at<float>(O, 8) = t;
+        p = R(3) * B(15);
+        t = B(11) * R(2);
+        t = t + p;
+        p = R(1) * B(7);
+        t = t + p;
+        p = B(3) * R(0);
+        t = t + p;
+        at<float>(O, 0xC) = t;
+        last = t, last_product = p;
+    }
+}
+
+}  // namespace decomp
+
+// myGLMultMatrix (eax a, ecx b, edx out): eax and edx past their last rows (+0x48), xmm0 the last element, xmm1 the
+// last product
+DECOMP_FUNC(002352C0) {
+    float last = 0.0f, product = 0.0f;
+    decomp::myGLMultMatrix(ctx.eax, ctx.ecx, ctx.edx, last, product);
+    ctx.eax += 0x48, ctx.edx += 0x48;
+    ctx.xmm[0].f[0] = last, ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    ctx.xmm[1].f[0] = product, ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+    decomp::ReturnCdecl(ctx);
+}

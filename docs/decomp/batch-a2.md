@@ -30,3 +30,8 @@
 | std_UnguardedPartition_OpaqueNodes (the opaque introsort's three-way partition) | 0x00074C90 | ngl.cpp | instruction by instruction; 300 made-up cases, all identical (eax too) |
 | nglSortOpaqueNodes_r (the opaque render list's introsort) | 0x00075280 | ngl.cpp | instruction by instruction; checked in play, 300 calls, and 300 made-up cases, all identical |
 | nglSortTranslucentNodes_r (the translucent list's introsort; its partition still the game's) | 0x00075370 | ngl.cpp | instruction by instruction; checked in play, 300 calls, and 300 made-up cases, all identical |
+| nglEvalPointLight (a point light's direction and distance falloff at a position; rsqrtss and one Newton step) | 0x0006FFC0 | ngl.cpp | instruction by instruction across its split pieces; checked in play, 10 top-level calls, and 500 made-up cases (at the light, clamped low and high, NaN), all identical (eax too) |
+| nglEvalFirstObjectLight (the object light list's first light at a position, the default ambient when empty) | 0x00070160 | ngl.cpp | instruction by instruction; checked in play, 300 calls, and 500 made-up cases (every light type), all identical (eax too) |
+| nglPolyBuilder_SetVertex (a poly builder's vertex: position, colour, texture coordinates) | 0x000295D0 | ngl.cpp | instruction by instruction; 500 made-up cases (not reached in play), all identical |
+| myGLMultMatrix (two 4x4 matrices multiplied in the game's summing order) | 0x002352C0 | tr_main.cpp | instruction by instruction; checked in play, 300 calls, and 500 made-up cases (out aliasing either input), all identical |
+| DebugDraw_MakeTriangle (a debug triangle's three corners copied) | 0x00027D60 | ngl_debug.cpp | instruction by instruction; 300 made-up cases (not reached in play), all identical |

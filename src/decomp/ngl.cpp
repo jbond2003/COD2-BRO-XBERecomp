@@ -2261,3 +2261,141 @@ DECOMP_FUNC(00074C90) {
     ctx.eax = out;
     decomp::ReturnCdecl(ctx);
 }
+
+// A point light evaluated at a position, the first object light, and a poly builder's vertex.
+namespace decomp {
+namespace {
+
+void Vec4(X86Xmm& x, float a, float b, float c, float d) { x.f[0] = a, x.f[1] = b, x.f[2] = c, x.f[3] = d; }
+void Splat(X86Xmm& x, float v) { Vec4(x, v, v, v, v); }
+
+// the light toward a position too close to measure (closer than 0x0083f02c): straight up ({0, 1, 0, 0} by
+// 0x007beb80 times the 1.0 of 0x007beb50); xmm0 and xmm1 as the game's code leaves them
+void UpVector(X86Context& ctx, uint32_t out) {
+    const float one = g(0x007BEB50);
+    Vec4(ctx.xmm[1], one, one, one, one);
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].f[i] = title_global<float>(0x007BEB80 + i * 4) * one;
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = ctx.xmm[0].u[i];
+}
+
+}  // namespace
+
+// a point light (data: its position +0, colour +0x10, near +0x20 and far +0x24 distances) at a position: `out` +0
+// the unit direction from the light (xyzw, by rsqrtss and one Newton step), +0x10 the colour scaled by the falloff
+// 1 - (distance - near) / (far - near) clamped to 0 .. 1. Returns whether the falloff was above 0 (a position at
+// the light: its colour unscaled, the direction up, and false). The registers are left as the game's code leaves them
+bool nglEvalPointLight(X86Context& ctx, uint32_t out, uint32_t data, uint32_t pos) {
+    float diff[4], sq[4];
+    for (uint32_t i = 0; i < 4; i++) {
+        diff[i] = at<float>(pos, i * 4) - at<float>(data, i * 4);
+        sq[i] = diff[i] * diff[i];
+    }
+    float d = sq[0] + sq[1];
+    d = d + sq[2];
+    Vec4(ctx.xmm[2], diff[0], diff[1], diff[2], diff[3]);
+    Splat(ctx.xmm[3], sq[1]);
+    if (g(0x0083F02C) > d) {
+        for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, 0x10 + i * 4) = at<uint32_t>(data, 0x10 + i * 4);
+        UpVector(ctx, out);
+        ctx.ecx = at<uint32_t>(data, 0x1C), ctx.edx = out + 0x10;
+        ctx.eax = out & ~0xFFu;
+        return false;
+    }
+    const float three = g(0x007BEB00), half = g(0x007BEB10);
+    const float r = 1.0f / std::sqrt(d);
+    float rrd = r * r;
+    rrd = rrd * d;
+    const float n = three - rrd;
+    const float nr = n * r;
+    const float inv = nr * half;
+    const float dist = d * inv;
+    float t = dist - at<float>(data, 0x20);
+    const float range = at<float>(data, 0x24) - at<float>(data, 0x20);
+    t = t / range;
+    float v = g(0x0083EB20) - t;
+    bool lit = true;
+    if (0.0f > v) v = 0.0f, lit = false;
+    else if (v > g(0x0083EB20)) v = g(0x0083EB20);
+    float color[4];
+    for (uint32_t i = 0; i < 4; i++) color[i] = at<float>(data, 0x10 + i * 4) * v;
+    for (uint32_t i = 0; i < 4; i++) at<float>(out, 0x10 + i * 4) = color[i];
+    for (uint32_t i = 0; i < 4; i++) at<float>(out, i * 4) = diff[i] * inv;
+    Splat(ctx.xmm[0], inv);
+    Vec4(ctx.xmm[1], inv, three, three, three);
+    Vec4(ctx.xmm[2], diff[0] * inv, diff[1] * inv, diff[2] * inv, diff[3] * inv);
+    Vec4(ctx.xmm[3], color[0], color[1], color[2], color[3]);
+    Vec4(ctx.xmm[4], 0.0f, 0.0f, 0.0f, 0.0f);
+    Vec4(ctx.xmm[5], n, three, three, three);
+    ctx.ecx = out, ctx.edx = out + 0x10;
+    ctx.eax = (pos & ~0xFFu) | (lit ? 1 : 0);
+    return lit;
+}
+
+// the first light of the object light list (0x00902e44, its first light at +0x20, the list itself when empty) at a
+// position, as nglEvalLight: an empty list gives the default ambient (0x007beb20) from straight up. Returns `out`, a
+// constant light's data, or 0
+uint32_t nglEvalFirstObjectLight(X86Context& ctx, uint32_t out, uint32_t pos) {
+    const uint32_t list = title_global<uint32_t>(0x00902E44);
+    const uint32_t light = at<uint32_t>(list, 0x20);
+    if (light == list) {
+        for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, 0x10 + i * 4) = title_global<uint32_t>(0x007BEB20 + i * 4);
+        UpVector(ctx, out);
+        ctx.ecx = out + 0x10, ctx.edx = title_global<uint32_t>(0x007BEB2C);
+        return out;
+    }
+    const uint32_t type = at<uint32_t>(light, 0x28);
+    if (type == 0) {
+        CallLeave(0x0006FFC0, {}, {out, at<uint32_t>(light, 0x2C), pos});
+        return out;
+    }
+    ctx.ecx = type - 1;
+    return type == 1 ? at<uint32_t>(light, 0x2C) : 0;
+}
+
+// a poly builder's current vertex (the builder's +4 points at an object whose +4 is the mesh: vertices of 0x18 bytes
+// at its +0x54 plus +0x44, the builder's +8 the index): x, y, z at +0, +4, +8, the colour at +0x14, u, v at +0xc and
+// +0x10 (the address worked out again before each group, as the game's code does). Returns the vertex
+uint32_t nglPolyBuilder_SetVertex(uint32_t builder, float x, float y, float z, uint32_t color, float u, float v) {
+    auto vertex = [&] {
+        const uint32_t mesh = at<uint32_t>(at<uint32_t>(builder, 4), 4);
+        return at<uint32_t>(mesh, 0x54) + at<uint32_t>(builder, 8) * 0x18 + at<uint32_t>(mesh, 0x44);
+    };
+    uint32_t p = vertex();
+    at<float>(p, 0) = x;
+    at<float>(p, 4) = y;
+    at<float>(p, 8) = z;
+    p = vertex();
+    at<uint32_t>(p, 0x14) = color;
+    p = vertex();
+    at<float>(p, 0xC) = u;
+    at<float>(p, 0x10) = v;
+    return p;
+}
+
+}  // namespace decomp
+
+// nglEvalPointLight (out, data, position; cdecl): al whether lit (eax's other bits the position's, or out's at the
+// light), ecx, edx and xmm0 .. xmm5 as the game's code leaves them
+DECOMP_FUNC(0006FFC0) {
+    decomp::nglEvalPointLight(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglEvalFirstObjectLight (out, position; cdecl): eax the result
+DECOMP_FUNC(00070160) {
+    ctx.eax = decomp::nglEvalFirstObjectLight(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglPolyBuilder_SetVertex (eax the builder, xmm0 x; y, z, colour, u, v; ret 0x14): eax the vertex, ecx the mesh,
+// edx the index times 3, xmm0 v
+DECOMP_FUNC(000295D0) {
+    using decomp::Arg;
+    const uint32_t builder = ctx.eax;
+    ctx.eax = decomp::nglPolyBuilder_SetVertex(builder, ctx.xmm[0].f[0], decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), Arg(ctx, 2),
+                                               decomp::ArgF(ctx, 3), decomp::ArgF(ctx, 4));
+    ctx.ecx = decomp::at<uint32_t>(decomp::at<uint32_t>(builder, 4), 4);
+    ctx.edx = decomp::at<uint32_t>(builder, 8) * 3;
+    ctx.xmm[0].u[0] = Arg(ctx, 4), ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    ctx.esp += 4 + 0x14;
+}
