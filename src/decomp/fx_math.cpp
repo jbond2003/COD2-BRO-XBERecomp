@@ -1,5 +1,6 @@
 // The effects system's vector math, decompiled: a vector rotated by a quaternion, a matrix from a quaternion and a
-// translation, a box's eight corners and the particle actions' arc tangent.
+// translation, a box's eight corners, the particle actions' arc tangent and a weighted random pick from a list of
+// parameter choices.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 //
@@ -317,6 +318,96 @@ void apsAtan2(float y, float x, uint32_t x_slot, uint32_t frame) {
     x87_push(c, double(angle));
 }
 
+// ParamChoiceList_PickRandom: one of a list's choices (list: +0 the count, +4 on the choices) picked at random by
+// weight: a choice's weight is its parameter set's field 0x21 (the set's +0x20 field defs, +0x1e their count; its
+// value index in the choice's +0 table, the value at the def's +8), 1.0 when it has none; the first 32 weights are
+// kept in the game's frame (frame: 0x80 bytes below the return address, the weights from +0xc). The game's rand
+// (0x8d5a70) scaled by (sum - 0x83eafc) / 0x83ebc8 plus 0x83eafc at the x87 precision picks the choice whose
+// running sum passes it, else the last. ecx the count - 1, edx the list, xmm0 to xmm3 as the game leaves them
+uint32_t ParamChoiceList_PickRandom(uint32_t list, uint32_t frame) {
+    X86Context& c = *t_ctx;
+    const float one = g(0x0083EB20);
+    const uint32_t count = at<uint32_t>(list, 0);
+    float sum = 0.0f;
+    float weight = 0.0f;
+    kernel::W32(frame + 8, 0);
+    uint32_t stored = 0;
+    float x2 = 0.0f;
+    if (count != 0) {
+        x2 = one;
+        for (uint32_t k = 0; k < count; k++) {
+            const uint32_t choice = at<uint32_t>(list, 4 + k * 4);
+            const uint32_t set = at<uint32_t>(choice, 4);
+            const uint32_t defs = uint32_t(at<uint16_t>(set, 0x1E));
+            uint32_t j = 0;
+            for (; j < defs; j++)
+                if (at<uint16_t>(at<uint32_t>(at<uint32_t>(set, 0x20), j * 4), 0) == 0x21) break;
+            if (j >= defs) j = 0xFFFFFFFFu;
+            const int32_t field = int16_t(uint16_t(j));
+            weight = one;
+            if (field != -1) {
+                const int32_t value = at<int16_t>(at<uint32_t>(choice, 0), uint32_t(field) * 2);
+                if (value != -1) {
+                    const uint32_t def = at<uint32_t>(at<uint32_t>(set, 0x20), uint32_t(uint16_t(field)) * 4);
+                    const uint32_t p = at<uint32_t>(def, 8) + uint32_t(uint16_t(value)) * 4;
+                    if (p != 0) weight = at<float>(p, 0);
+                }
+            }
+            if (int32_t(stored) < 0x20) {
+                at<float>(frame + 0xC, stored * 4) = weight;
+                stored++;
+                kernel::W32(frame + 8, stored);
+            }
+            weight = weight + sum;
+            sum = weight;
+        }
+    }
+    at<float>(frame, 4) = sum;
+    uint32_t seed = title_global<uint32_t>(0x008D5A70);
+    seed = seed * 0x343FDu + 0x269EC3u;
+    title_global<uint32_t>(0x008D5A70) = seed;
+    const float r = float(int32_t(seed >> 17));
+    at<float>(frame, 0) = r;
+    double d = X87(double(sum) - double(g(0x0083EAFC)));
+    d = X87(d * double(r));
+    d = X87(d / double(g(0x0083EBC8)));
+    d = X87(d + double(g(0x0083EAFC)));
+    const float pick = float(d);
+    at<float>(frame, 4) = pick;
+    const uint32_t last = count - 1;
+    float acc = 0.0f;
+    float x1 = sum;
+    uint32_t result = 0;
+    bool found = false;
+    if (last != 0) {
+        x1 = pick;
+        uint32_t i = 0;
+        do {
+            if (pick >= acc) {
+                x2 = at<float>(frame + 0xC, i * 4);
+                x2 = x2 + acc;
+                if (x2 > pick) {
+                    result = at<uint32_t>(list, 4 + i * 4);
+                    found = true;
+                    break;
+                }
+            }
+            x2 = at<float>(frame + 0xC, i * 4);
+            i++;
+            x2 = x2 + acc;
+            acc = x2;
+        } while (i < last);
+    }
+    if (!found) result = at<uint32_t>(list, at<uint32_t>(list, 0) * 4);
+    c.ecx = last;
+    c.edx = list;
+    SetXmmScalar(0, acc);
+    SetXmmScalar(1, x1);
+    SetXmmScalar(2, x2);
+    c.xmm[3] = {};
+    return result;
+}
+
 }  // namespace
 }  // namespace decomp
 
@@ -343,5 +434,11 @@ DECOMP_FUNC(0009F880) {
 // y and x on the stack; the result on the x87 stack
 DECOMP_FUNC(000A4AC0) {
     decomp::apsAtan2(decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), ctx.esp + 8, ctx.esp - 0xC);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list on the stack
+DECOMP_FUNC(00298F50) {
+    ctx.eax = decomp::ParamChoiceList_PickRandom(decomp::Arg(ctx, 0), ctx.esp - 0x8C);
     decomp::ReturnCdecl(ctx);
 }
