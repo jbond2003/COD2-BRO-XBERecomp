@@ -37,3 +37,14 @@
 | Movie_OnReadComplete (a finished read's slot freed and more reads queued, or the movie stopped on failure) | 0x000CF7C0 | movie.cpp | instruction by instruction; 78 made-up reads (each slot, missing ids, failures), all identical; a planted change caught |
 | Movie_ReadCallback (the stream's read callback handed to the movie unless still reading) | 0x000CF820 | movie.cpp | instruction by instruction; 72 made-up calls, all identical |
 | Movie_IsReady (whether every buffer but the next one is filled, queueing reads if not) | 0x000CF750 | movie.cpp | instruction by instruction; 48 made-up movies, all identical |
+| UIMenu_Draw (a menu's items drawn: all, or a scrolling window, hidden ones skipped) | 0x00314C30 | fe_draw.cpp | instruction by instruction; checked in play, 50 calls, and 40 made-up menus (every flag, window and wrap), all identical |
+| UIMenu_Update (a menu's timer run down and its items updated) | 0x00314BA0 | fe_draw.cpp | instruction by instruction; checked in play, 50 calls, and 40 made-up menus (timers used up, stopped, NaN), all identical |
+| Panel_Draw (a panel's pictures and texts drawn) | 0x00310010 | fe_draw.cpp | instruction by instruction; checked in play, 100 calls, and 40 made-up panels, all identical |
+| Movie_DrawFrame (the background movie's frame and subtitles put on its quad) | 0x0030FE00 | fe_draw.cpp | instruction by instruction; 40 made-up cases (movie off, none, a stand-in movie), all identical |
+| UIDialog_Draw (the dialog's buttons layered, its items drawn once it shows) | 0x0031F690 | fe_draw.cpp | instruction by instruction; checked in play, 10 calls, and 40 made-up dialogs, all identical |
+| LoadSicilyMenu_Draw, LoadAfricaMenu_Draw, LoadingMenu_Draw (a chapter loading screen drawn) | 0x0031E100, 0x0031E210, 0x0031E320 | fe_draw.cpp | instruction by instruction; 40 made-up menus each on stand-in objects recording each call, all identical |
+| LoadMaubeugeMenu_Draw (the Maubeuge loading screen drawn) | 0x0031E000 | fe_draw.cpp | instruction by instruction; checked in play, 10 calls, and 40 made-up menus, all identical |
+| PauseMenu_Draw, AdvancedOptionsMenu_Draw (the pause and advanced options screens drawn) | 0x0031F440, 0x0031F3E0 | fe_draw.cpp | instruction by instruction; 40 made-up menus each, all identical |
+| InGameLiveOptionsMenu_Draw, XboxLiveMenu_Draw (the Live menus drawn with the background movie) | 0x002226E0, 0x00222750 | fe_draw.cpp | instruction by instruction; 40 made-up menus each, all identical |
+| BonusCharactersMenu_Draw (the bonus characters screen drawn with its picture quad) | 0x0031D820 | fe_draw.cpp | instruction by instruction; 40 made-up menus, all identical |
+| ScreenMenu_Draw, ControllerConfigMenu_Draw, GameplayMenu_Draw (the options screens drawn: help bar, items, background movie) | 0x0031E790, 0x0031EB90, 0x0031EC10 | fe_draw.cpp | instruction by instruction; 40 made-up menus each, all identical; a planted change caught |
