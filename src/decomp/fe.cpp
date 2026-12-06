@@ -1,6 +1,6 @@
 // The front end's small helpers, decompiled: play times split and formatted for the save screens, a button token
 // matched in a text, a mesh list scaled for the screen's aspect, a panel's two triangles joined into a quad, the
-// chapter table's start values and a quad placed and scaled about its center.
+// chapter table's start values, a quad placed and scaled about its center and a picture's bounds.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -242,6 +242,59 @@ void UIQuad_PlaceScaled(uint32_t quad, float x, float y, float sx, float sy) {
     }
 }
 
+// the smaller (or with max the larger) of two floats as the game's comiss picks it: the current one kept unless the
+// other is strictly better (a NaN keeps the current one)
+float Pick(float current, float other, bool max) {
+    if (max) return other > current ? other : current;
+    return current > other ? other : current;
+}
+
+// UIPicture_GetBounds (Min 0x32c200, Max 0x32c430): the picture's (eax: +0x20 its meshes, +0x28 their count) bounds
+// corner in x and y over its meshes' four corners (+0x40/+0x44, +0x54/+0x58, +0x68/+0x6c, +0x7c/+0x80), z the
+// global 0x922eb8, written to out. The game works through its frame; the result is the same. eax and ecx out, edx the
+// y bits, xmm0 to xmm5 as the game leaves them
+void UIPicture_GetBounds(uint32_t picture, uint32_t out, bool max) {
+    X86Context& c = *t_ctx;
+    const uint32_t meshes = at<uint32_t>(picture, 0x20);
+    const float z = g(0x00922EB8);
+    float x0 = 0, x1 = 0, x2 = 0, x3 = 0;
+    auto corner = [&](uint32_t mesh, uint32_t o) {
+        x0 = Pick(at<float>(mesh, 0x7C + o), at<float>(mesh, 0x68 + o), max);
+        x1 = at<float>(mesh, 0x68 + o);
+        x2 = Pick(at<float>(mesh, 0x54 + o), at<float>(mesh, 0x40 + o), max);
+        x3 = at<float>(mesh, 0x40 + o);
+        return Pick(x0, x2, max);
+    };
+    uint32_t mesh = at<uint32_t>(meshes, 0);
+    float best_x = corner(mesh, 0);
+    float best_y = corner(mesh, 4);
+    float x4 = z;
+    const uint32_t count = at<uint32_t>(picture, 0x28);
+    if (count > 1) {
+        for (uint32_t i = 1; i < count; i++) {
+            mesh = at<uint32_t>(meshes, i * 4);
+            const float mx = corner(mesh, 0);
+            best_x = Pick(best_x, mx, max);
+            const float my = corner(mesh, 4);
+            best_y = Pick(best_y, my, max);
+            x0 = my;
+        }
+        x4 = best_y;
+        c.xmm[5] = {};
+        c.xmm[5].f[0] = best_x;
+    }
+    at<float>(out, 0) = best_x;
+    at<float>(out, 4) = best_y;
+    at<float>(out, 8) = z;
+    c.ecx = out;
+    c.edx = Bits(best_y);
+    const float regs[5] = {x0, x1, x2, x3, x4};
+    for (int r = 0; r < 5; r++) {
+        c.xmm[r] = {};
+        c.xmm[r].f[0] = regs[r];
+    }
+}
+
 }  // namespace
 }  // namespace decomp
 
@@ -298,4 +351,19 @@ DECOMP_FUNC(00310560) {
     decomp::UIQuad_PlaceScaled(ctx.eax, decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2),
                                decomp::ArgF(ctx, 3));
     ctx.esp += 4 + 0x10;
+}
+
+// the picture in eax, the bounds on the stack (ret 4); eax the bounds
+DECOMP_FUNC(0032C200) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    decomp::UIPicture_GetBounds(ctx.eax, out, false);
+    ctx.eax = out;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(0032C430) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    decomp::UIPicture_GetBounds(ctx.eax, out, true);
+    ctx.eax = out;
+    ctx.esp += 4 + 4;
 }
