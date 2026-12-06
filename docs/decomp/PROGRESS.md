@@ -2583,6 +2583,34 @@
 | Pak_ResetZoneDistances (every zone of a pak put back to the far distance, the second distance too when asked) | 0x28CA90 | stream.cpp | instruction by instruction; checked in play, 1 call, and 20,000 made-up cases, all identical |
 | Loc_AppendLanguageSuffix (once only, "_" and the language's name appended to the localization file name) | 0x30F3F0 | qcommon_fs.cpp | instruction by instruction, the call at the game's esp; checked in play, 1 call, and 5,000 made-up cases (every name length, done flag set and clear), all identical incl. stack |
 | Pak_CountActiveSlots (the stream memory slots in use summed over a pak's zone records whose priority is set) | 0x28E040 | stream.cpp | instruction by instruction, the calls at the game's esp; 20,000 made-up record lists (empty lists, NaN and zero priorities, contexts found by id), all identical (the stack word below the id lookup's return holds whatever the nested checker left there in the original run) |
+| nglAllocSceneMemory (a bump allocation from the scene arena, rounded up to an alignment) | 0x0001B930 | ngl.cpp | instruction by instruction; checked in play, 300 calls, and 100 made-up arenas, sizes and alignments, all identical |
+| nglAllocFrameGpu (the same from the GPU frame arena) | 0x00066AD0 | ngl.cpp | instruction by instruction; checked in play, 10 calls, and 100 made-up cases, all identical |
+| nglAllocFrameScratch (the same from the scratch frame arena) | 0x00077B30 | ngl.cpp | instruction by instruction; checked in play, 300 calls, and 100 made-up cases, all identical |
+| nglDynamicVB_EndFrame (the dynamic vertex buffer's counts cleared, its half flipped, its buffer unlocked) | 0x00066F20 | ngl.cpp | instruction by instruction; checked in play, 300 calls, all identical |
+| nglQuadBatch_Reserve (room for more quads in the quad batch, or the batch marked full) | 0x0009D200 | ngl.cpp | instruction by instruction; checked in play, 300 calls, and 300 made-up batches (both paths), all identical; a planted change caught |
+| nglIndexBuffer_Write (bytes copied into an index buffer at an offset) | 0x0007A420 | ngl.cpp | instruction by instruction; checked in play, 1 call, and 300 made-up copies, all identical; a planted change caught |
+| nglEvalLight (a light's value at a position: a point light evaluated, a constant light's data) | 0x00070120 | ngl.cpp | instruction by instruction; not reached in play; 300 made-up lights of every type, all identical; a planted change caught |
+| cdOcean_WaveSet_SetDefaults (an ocean wave set's vectors given their defaults) | 0x000449B0 | shaders.cpp | instruction by instruction; 300 made-up sets, all identical; a planted change caught |
+| cdOcean_ResetWaveSets (the ocean's four wave sets given their defaults) | 0x00044EB0 | shaders.cpp | instruction by instruction; checked in play, 1 call, and 4 made-up calls, all identical |
+| cdOcean_SetWaveSetVec10 (one of a wave set's three pairs at +0x10) | 0x00044C10 | shaders.cpp | instruction by instruction; checked in play, 1 call, and about 100 made-up calls (every case and ignored ones), all identical |
+| cdOcean_SetWaveSetVec30 (one of a wave set's three pairs at +0x30) | 0x00044CA0 | shaders.cpp | instruction by instruction; checked in play, 1 call, and about 100 made-up calls, all identical |
+| cdOcean_SetWaveOrigin (one of a wave set's four pairs at +0x50) | 0x00044D30 | shaders.cpp | instruction by instruction; checked in play, 10 calls, and about 100 made-up calls, all identical; a planted change caught |
+| Str_EqualN (two strings with lengths compared) | 0x000442A0 | shaders.cpp | instruction by instruction; not reached in play; 300 made-up strings and lengths, all identical (eax too); a planted change caught |
+| MovieVid_PutBlock (a block's 64 coefficients stored into the movie frame as saturated bytes) | 0x000CF8C0 | movie_vid.cpp | instruction by instruction; not reached in play; 300 made-up blocks through the checker and 200 direct runs comparing the MMX registers too, all identical; planted changes caught |
+| MovieVid_AddBlock (a block's coefficients added into the frame with saturation) | 0x000CF950 | movie_vid.cpp | instruction by instruction; not reached in play; 300 made-up blocks and 200 direct runs (MMX registers too), all identical; a planted change caught |
+| MovieVid_AddBlockDCOnly (a block with only its DC coefficient added into the frame) | 0x000CFA70 | movie_vid.cpp | instruction by instruction; not reached in play; 300 made-up blocks and 200 direct runs (MMX registers too), all identical; a planted change caught |
+| MovieVid_IdctPutBlock (a block transformed, stored into the frame and cleared) | 0x000D02C0 | movie_vid.cpp | instruction by instruction; not reached in play; 300 made-up blocks and 200 direct runs (MMX registers too), all identical; a planted change caught |
+| MovieVid_IdctAddBlock (a block added into the frame, as DC only or transformed, and cleared) | 0x000D0330 | movie_vid.cpp | instruction by instruction; not reached in play; 300 made-up blocks (both paths) and 200 direct runs (MMX registers too), all identical; a planted change caught |
+| MovieVid_ReadCodedBlockPattern (the coded block pattern read from the movie's bit reader, refilling it) | 0x000CEB80 | movie_vid.cpp | instruction by instruction; not reached in play; 300 made-up bit readers, all identical (eax too); a planted change caught |
+| MovieVid_BuildQuantTables (the quantizer tables for one matrix worked out again when the scale type changes) | 0x000CE7D0 | movie_vid.cpp | instruction by instruction; not reached in play; 300 made-up decoders (both scale types, unchanged ones), all identical; a planted change caught |
+| nglScaleQuadVerts (a quad's vertex positions scaled about a point) | 0x0005E040 | ngl.cpp | instruction by instruction; not reached in play; 300 made-up quads, all identical; a planted change caught |
+| nglMeshBuilder_SetBounds (the mesh being built and each of its sections given a bounding sphere) | 0x00066A40 | ngl.cpp | instruction by instruction; checked in play, 10 calls, and 300 made-up meshes (0 to 4 sections), all identical; a planted change caught |
+| nglLockVertexBuffer (a vertex buffer locked, the address at an offset) | 0x00066940 | ngl.cpp | instruction by instruction; checked in play, 300 calls, all identical (eax too) |
+| nglVertexWriter_Init (a vertex writer set up on a mesh section, its buffer locked unless in memory) | 0x0001F0B0 | ngl.cpp | instruction by instruction; not reached in play; 300 made-up sections (both paths), all identical; a planted change caught |
+| nglSkipList_RandomLevel (a skip list node's random level from two-bit draws) | 0x00064040 | ngl.cpp | instruction by instruction; checked in play, 10 calls, and 300 made-up lists (bits running out), all identical; a planted change caught |
+| ShaderCache_RandomLevel (the same for the shader cache's skip list) | 0x00093C30 | shaders.cpp | instruction by instruction; checked in play, 10 calls, and 300 made-up lists, all identical; a planted change caught |
+| nglResetFrameStats (the renderer's frame statistics cleared) | 0x0006BAD0 | ngl.cpp | instruction by instruction; checked in play, 1 call, all identical |
+| cdSimpleAlpha_ClampDebugPulse (the debug pulse colour clamped to 0 .. a limit) | 0x00049C30 | shaders.cpp | instruction by instruction; not reached in play; 300 made-up colours (negative, NaN, -0, large), all identical (xmm0 too); a planted change caught |
 
 ## Log
 
@@ -2864,3 +2892,7 @@
   context by id, vector erase, fixed string copy, name table find, relocation word decode, path filter, zone
   distances, language suffix, active stream slots (23 functions, `qcommon_fs.cpp`, `qcommon_core.cpp`, `qcommon.cpp`,
   `stream.cpp`). Note: Snd_PopCount64 (snd.cpp) does not leave ecx/edx as the original; callers read only eax.
+- NGL arenas, dynamic vertex buffer frame end, quad batch, index buffer write, light evaluation, quad scaling, mesh
+  builder bounds, vertex buffer lock and writer, skip list levels, frame stats; ocean wave sets, string compare,
+  debug pulse clamp; movie decoder blocks (MMX; checked by a direct test comparing mm0-mm7, which the play checker
+  does not compare) (28 functions, `ngl.cpp`, `shaders.cpp`, `movie_vid.cpp`).
