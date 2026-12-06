@@ -3,7 +3,9 @@
 // records looked up by handle (a file's record, driver data, size and device bit, a request's status), the file
 // devices by bit, a string appended within a bound and the forward vector of angles; also the std library's fill,
 // copy and erase of words, a 256-handle table's free, a name map's node, the string-keyed maps' lower and upper
-// bounds, a block's tail cleared and a vector turned by a physics body.
+// bounds, a block's tail cleared and a vector turned by a physics body; a heap set up (also over zone memory) and its
+// region detached, the small heaps' setup, free and destroy, the aligned allocator's hooks, and a colour scaled,
+// clamped and packed.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -832,7 +834,166 @@ uint32_t std_tree_UpperBound29(X86Context& ctx, uint32_t map, uint32_t key, uint
     }
 }
 
+// ---- the zone heaps' setup, the small heaps and the aligned allocator's hooks ----
+namespace {
+
+constexpr uint32_t kZMallocThunk = 0x00042C10;      // a jump to Z_Malloc
+constexpr uint32_t kZFree = 0x000428D0;
+constexpr uint32_t kSmallHeapInitPool = 0x00044620; // SmallHeap_InitPool(ecx pool; base, size, index, count)
+constexpr uint32_t kAllocatorHooks = 0x009098D8;   // Mem_AlignedAlloc's and Mem_AlignedFree's six hooks
+
+// Heap_Init: a heap's record cleared and given the region [start, end) (its break at start, the region's size as
+// its free bytes +0x484) and the heap to try after it; nothing when the region is empty (eax, ecx and edx then as
+// they were, else the next heap, 0 and the heap as the game leaves them)
+void Heap_Init(X86Context& c, uint32_t heap, uint32_t start, uint32_t end, uint32_t next) {
+    if (start == end) return;
+    for (uint32_t i = 0; i < kHeapSize; i += 4) at<uint32_t>(heap, i) = 0;
+    at<uint32_t>(heap, 0x480) = end;
+    at<uint32_t>(heap, 0x478) = end;
+    at<uint32_t>(heap, 0x488) = 0;
+    at<uint32_t>(heap, 0x48C) = 0;
+    at<uint32_t>(heap, 0x47C) = start;
+    at<uint32_t>(heap, 0x474) = start;
+    at<uint32_t>(heap, 0x484) = end - start;
+    at<uint32_t>(heap, 0x490) = next;
+    c.eax = next, c.ecx = 0, c.edx = heap;
+}
+
+// Heap_CreateFromZone: a heap (this) set up over size bytes taken from the zone heaps; this back
+uint32_t Heap_CreateFromZone(X86Context& c, uint32_t heap, uint32_t size) {
+    const uint32_t start = CallScratch(kZMallocThunk, {}, {size});
+    c.ecx = start + size;
+    Heap_Init(c, heap, start, start + size, 0);
+    return heap;
+}
+
+// Heap_DetachRegion: a heap's region, break, top and free bytes forgotten; -4 when it still has bytes in use, else 1
+uint32_t Heap_DetachRegion(X86Context& c, uint32_t heap) {
+    for (uint32_t off = 0x474; off <= 0x484; off += 4) at<uint32_t>(heap, off) = 0;
+    c.ecx = 0;
+    return at<uint32_t>(heap, 0x488) != 0 ? 0xFFFFFFFCu : 1u;
+}
+
+// a small heap: its pools' count +0 and the pools from +4 (8 at most), the pools' ids' count +0x24 and the ids (16-bit)
+// from +0x28, three flags at +0x38; a pool's blocks lie in [+0x18, +0x1c], its free count +8 and free list +0x24
+
+// SmallHeap_Init: a small heap's pools made from a table (its count +0, then 12-byte entries: base, size, block
+// count), each pool 0x28 bytes from the zone heaps (0 when there is none), with the two flags; this back
+uint32_t SmallHeap_Init(X86Context& c, uint32_t heap, uint32_t table, uint8_t flag0, uint8_t flag2) {
+    at<uint32_t>(heap, 0) = 0;
+    at<uint32_t>(heap, 0x24) = 0;
+    at<uint8_t>(heap, 0x38) = flag0;
+    at<uint8_t>(heap, 0x39) = 0;
+    at<uint8_t>(heap, 0x3A) = flag2;
+    uint32_t index = 0;
+    for (uint32_t e = table + 4; e != table + at<uint32_t>(table, 0) * 12 + 4; e += 12, index++) {
+        uint32_t pool = CallScratch(kZMallocThunk, {}, {0x28});
+        if (pool != 0) {
+            pool = CallScratch(kSmallHeapInitPool, {{&X86Context::ecx, pool}},
+                               {at<uint32_t>(e, 0), at<uint32_t>(e, 8), index & 0xFFFF, at<uint32_t>(e, 4)});
+        }
+        const int32_t pools = int32_t(at<uint32_t>(heap, 0));
+        if (pools < 8) {
+            at<uint32_t>(heap, 4 + uint32_t(pools) * 4) = pool;
+            at<uint32_t>(heap, 0)++;
+        }
+        const int32_t ids = int32_t(at<uint32_t>(heap, 0x24));
+        if (ids < 8) {
+            at<uint16_t>(heap, 0x28 + uint32_t(ids) * 2) = at<uint16_t>(e, 0);
+            at<uint32_t>(heap, 0x24)++;
+        }
+    }
+    (void)c;
+    return heap;
+}
+
+// SmallHeap_Destroy: each pool's blocks and the pool itself freed
+void SmallHeap_Destroy(X86Context& c, uint32_t heap) {
+    for (uint32_t p = heap + 4; p != heap + at<uint32_t>(heap, 0) * 4 + 4; p += 4) {
+        const uint32_t pool = at<uint32_t>(p, 0);
+        if (pool == 0) continue;
+        c.edx = at<uint32_t>(pool, 0x18);
+        CallScratch(kZFree, {}, {c.edx});
+        CallScratch(kZFree, {}, {pool});
+    }
+    c.eax = at<uint32_t>(heap, 0);
+    c.ecx = heap + c.eax * 4 + 4;
+}
+
+// SmallHeap_Free: a block put back on the free list of the pool that holds it (its free count up), else freed to
+// the zone heaps; nothing for 0
+void SmallHeap_Free(X86Context& c, uint32_t heap, uint32_t block) {
+    if (block == 0) return;
+    const uint32_t end = heap + at<uint32_t>(heap, 0) * 4 + 4;
+    for (uint32_t p = heap + 4; p != end; p += 4) {
+        const uint32_t pool = at<uint32_t>(p, 0);
+        if (block >= at<uint32_t>(pool, 0x18) && block <= at<uint32_t>(pool, 0x1C)) {
+            at<uint32_t>(pool, 8)++;
+            const uint32_t head = at<uint32_t>(pool, 0x24);
+            at<uint32_t>(block, 4) = head;
+            at<uint32_t>(pool, 0x24) = block + 4;
+            c.eax = pool, c.ecx = block + 4, c.edx = head;
+            return;
+        }
+    }
+    c.ecx = end, c.edx = end;
+    c.eax = end != heap + 4 ? at<uint32_t>(end, uint32_t(-4)) : 0;  // the last pool looked at, else the count
+    c.eax = CallScratch(kZFree, {}, {block});
+}
+
+// Mem_SetAllocatorHooks: the aligned allocator's six hooks copied from a table
+void Mem_SetAllocatorHooks(X86Context& c, uint32_t hooks) {
+    for (uint32_t i = 0; i < 6; i++) title_global<uint32_t>(kAllocatorHooks + i * 4) = at<uint32_t>(hooks, i * 4);
+    c.eax = hooks;
+    c.ecx = at<uint32_t>(hooks, 0x10);
+    c.edx = at<uint32_t>(hooks, 0x14);
+}
+
+}  // namespace
 }  // namespace decomp
+
+// the hooks' table on the stack
+DECOMP_FUNC(000938F0) {
+    decomp::Mem_SetAllocatorHooks(ctx, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the heap, the region's start and end and the next heap on the stack
+DECOMP_FUNC(00042470) {
+    decomp::Heap_Init(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the heap in ecx, the size on the stack (removed by the function)
+DECOMP_FUNC(00042DA0) {
+    ctx.eax = decomp::Heap_CreateFromZone(ctx, ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the heap on the stack
+DECOMP_FUNC(00042560) {
+    ctx.eax = decomp::Heap_DetachRegion(ctx, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the small heap in ecx; the table and the two flags on the stack (removed by the function)
+DECOMP_FUNC(00044770) {
+    ctx.eax = decomp::SmallHeap_Init(ctx, ctx.ecx, decomp::Arg(ctx, 0), uint8_t(decomp::Arg(ctx, 1)),
+                                     uint8_t(decomp::Arg(ctx, 2)));
+    ctx.esp += 16;
+}
+
+// the small heap in ecx
+DECOMP_FUNC(00044810) {
+    decomp::SmallHeap_Destroy(ctx, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the small heap in ecx, the block on the stack (removed by the function)
+DECOMP_FUNC(00044910) {
+    decomp::SmallHeap_Free(ctx, ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
 
 DECOMP_FUNC(00042860) {
     ctx.eax = decomp::Heap_GetCurrent();
@@ -1103,4 +1264,60 @@ DECOMP_FUNC(00022300) {
 DECOMP_FUNC(000223B0) {
     ctx.eax = decomp::std_tree_UpperBound29(ctx, ctx.eax, decomp::Arg(ctx, 0), ctx.esp);
     ctx.esp += 8;
+}
+
+namespace decomp {
+
+// ---- a colour scaled, clamped and packed ----
+namespace {
+
+constexpr uint32_t kFtol = 0x001F0BF4;  // the C library's _ftol (st0 to eax, popped)
+
+// a float to an int by _ftol, the way the game's fld/call pair does it (ecx and edx as _ftol leaves them)
+uint32_t Ftol(float f) {
+    x87_push(*t_ctx, double(f));
+    return CallScratch(kFtol, {}, {});
+}
+
+X86Xmm Splat(float f) {
+    X86Xmm x;
+    for (uint32_t i = 0; i < 4; i++) x.f[i] = f;
+    return x;
+}
+
+// apsColor_PackScaled: a colour (r, g, b and an alpha of 1, the colour's own alpha unused) times a scale vector
+// (16-byte aligned) times 255, clamped to [0, 255] lane by lane (maxps then minps), packed as ARGB bytes by _ftol;
+// xmm0..xmm3 as the game leaves them
+uint32_t apsColor_PackScaled(X86Context& c, uint32_t color, uint32_t scale) {
+    const float k255 = g(0x0083EB8C), one = g(0x0083EB20), zero = g(0x0083EAFC);
+    X86Xmm s;
+    for (uint32_t i = 0; i < 4; i++) s.u[i] = at<uint32_t>(scale, i * 4);
+    X86Xmm v;
+    v.u[0] = at<uint32_t>(color, 0), v.u[1] = at<uint32_t>(color, 4), v.u[2] = at<uint32_t>(color, 8);
+    v.f[3] = one;
+    const X86Xmm k = Splat(k255), lo = Splat(zero);
+    X86Xmm p;
+    for (uint32_t i = 0; i < 4; i++) {
+        const float a = s.f[i] * k.f[i];
+        p.f[i] = a * v.f[i];
+    }
+    X86Xmm hi = lo;  // maxps: zero where it is the larger, else the product
+    for (uint32_t i = 0; i < 4; i++) hi.u[i] = lo.f[i] > p.f[i] ? lo.u[i] : p.u[i];
+    X86Xmm out = k;  // minps: 255 where it is the smaller, else that
+    for (uint32_t i = 0; i < 4; i++) out.u[i] = k.f[i] < hi.f[i] ? k.u[i] : hi.u[i];
+    c.xmm[0] = k, c.xmm[1] = out, c.xmm[2] = hi, c.xmm[3] = lo;
+    c.ecx = color;
+    uint32_t packed = Ftol(out.f[3]) << 8;
+    packed = (packed | Ftol(out.f[0])) << 8;
+    packed = (packed | Ftol(out.f[1])) << 8;
+    return Ftol(out.f[2]) | packed;
+}
+
+}  // namespace
+}  // namespace decomp
+
+// the colour and the scale vector on the stack
+DECOMP_FUNC(000A7670) {
+    ctx.eax = decomp::apsColor_PackScaled(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
 }
