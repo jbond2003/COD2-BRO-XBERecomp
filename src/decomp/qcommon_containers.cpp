@@ -5,6 +5,8 @@
 // mask's words unpacked, and small vector helpers (a test for zero, a copy, a scale) and the identity matrix.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
+#include <cmath>
+
 #include "decomp/decomp.h"
 
 namespace decomp {
@@ -335,6 +337,52 @@ void Vec3_Scale(X86Context& c, uint32_t args) {
     c.eax = c.ecx = out, c.edx = Bits(z);
 }
 
+// Vec3A_Normalize (and its copy Vec3A_NormalizeDup, with its own constants): the aligned four-float vector v times
+// one over its length into out (all four lanes; the length from x, y, z), the length's reciprocal square root refined
+// by one Newton step (r * (half - r * r * len2) * scale, constants at half, scale); a length of exactly zero (zero)
+// gives the lanes of fallback as the factor instead. abs is the mask of the sign bits cleared from the squares. eax
+// out, ecx and edx the factor's third and fourth lanes, xmm0..xmm4 as the game leaves them
+struct NormalizeConsts {
+    uint32_t abs, half, scale, fallback;
+};
+void Vec3A_Normalize(X86Context& c, uint32_t out, uint32_t v, const NormalizeConsts& k) {
+    X86Xmm& x0 = c.xmm[0];
+    X86Xmm& x1 = c.xmm[1];
+    X86Xmm& x2 = c.xmm[2];
+    X86Xmm& x3 = c.xmm[3];
+    X86Xmm& x4 = c.xmm[4];
+    for (int i = 0; i < 4; i++) x2.u[i] = at<uint32_t>(v, uint32_t(i) * 4);
+    for (int i = 0; i < 4; i++) x0.f[i] = x2.f[i] * x2.f[i];
+    const uint32_t sq1 = x0.u[1], sq2 = x0.u[2];
+    for (int i = 0; i < 4; i++) x1.u[i] = sq2, x3.u[i] = sq1;
+    const float sum = x0.f[0] + x3.f[0];
+    x0.f[0] = sum + x1.f[0];
+    for (int i = 1; i < 4; i++) x1.u[i] = 0;
+    x1.u[0] = x0.u[0];
+    uint32_t factor[4];
+    if (x1.f[0] == g(0x0083EAFC)) {
+        for (int i = 0; i < 4; i++) factor[i] = at<uint32_t>(k.fallback, uint32_t(i) * 4);
+    } else {
+        for (int i = 0; i < 4; i++) x1.u[i] = ~at<uint32_t>(k.abs, uint32_t(i) * 4) & x0.u[i];
+        for (int i = 0; i < 4; i++) x3.u[i] = at<uint32_t>(k.scale, uint32_t(i) * 4);
+        const float r = 1.0f / std::sqrt(x1.f[0]);
+        x0 = x1;
+        x0.f[0] = r;
+        x4 = x0;
+        const float rr = r * r;
+        x4.f[0] = rr * x1.f[0];
+        for (int i = 0; i < 4; i++) x1.u[i] = at<uint32_t>(k.half, uint32_t(i) * 4);
+        const float d = x1.f[0] - x4.f[0];
+        const float dr = d * r;
+        x1.f[0] = dr * x3.f[0];
+        for (int i = 0; i < 4; i++) factor[i] = x1.u[i];
+    }
+    for (int i = 0; i < 4; i++) x0.u[i] = factor[i], x1.u[i] = factor[0];
+    for (int i = 0; i < 4; i++) x2.f[i] = x2.f[i] * x1.f[i];
+    for (int i = 0; i < 4; i++) at<uint32_t>(out, uint32_t(i) * 4) = x2.u[i];
+    c.eax = out, c.ecx = factor[2], c.edx = factor[3];
+}
+
 // BitMask64_Unpack: for each set bit of a 64-bit mask (low word, high word) the next word from src written to out at
 // that bit's place; the game steps src in its own argument slot (args +0xc). eax 0 and ecx:edx the bit past the last
 // one looked at, as the game leaves them
@@ -484,3 +532,14 @@ DECOMP_FUNC(000C3B40) {
     decomp::ReturnCdecl(ctx);
 }
 
+// out and v on the stack
+DECOMP_FUNC(00029AA0) {
+    decomp::Vec3A_Normalize(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), {0x0082E620, 0x0082E660, 0x0082E670, 0x0082E6A0});
+    decomp::ReturnCdecl(ctx);
+}
+
+// Vec3A_NormalizeDup: out and v on the stack
+DECOMP_FUNC(000B88C0) {
+    decomp::Vec3A_Normalize(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), {0x007CD5F0, 0x007CD630, 0x007CD640, 0x007CD670});
+    decomp::ReturnCdecl(ctx);
+}
