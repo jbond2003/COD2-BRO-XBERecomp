@@ -21,9 +21,13 @@ constexpr uint32_t kPtrVectorResize = 0x00013970;  // a pointer vector resized (
 constexpr uint32_t kReleaseTexture = 0x00063630;   // a texture released (cdecl)
 constexpr uint32_t kLayoutLines = 0x003202E0;      // UIText_LayoutLines (esi the text)
 constexpr uint32_t kLineHeight = 0x00321030;       // UIText_GetLineHeight (ecx the text; on the x87 stack)
+constexpr uint32_t kSetQuadVertexPos = 0x0005DF30; // a quad's vertex position (quad, vertex, x, y; cdecl)
+constexpr uint32_t kSetQuadVertexUV = 0x0005DF60;  // a quad's vertex uv (quad, vertex, u, v; cdecl)
+constexpr uint32_t kSetQuadVertexColor = 0x0005DF90; // a quad's vertex color (quad, vertex, color; cdecl)
 constexpr uint32_t kSetQuadDepth = 0x0005DF20;     // a quad's depth (quad, depth; cdecl)
 constexpr uint32_t kSetQuadFlags = 0x0005DE30;     // a quad's flags (quad, flags; cdecl)
 constexpr uint32_t kSetQuadTexture = 0x0005DE20;   // a quad's texture (quad, texture; cdecl)
+constexpr uint32_t kFtol = 0x001F0BF4;             // _ftol (the x87 top popped into eax)
 constexpr uint32_t kBoundsMin = 0x0032C200;        // UIPicture_GetBoundsMin (eax the picture, the out on the stack, ret 4)
 constexpr uint32_t kBoundsMax = 0x0032C430;        // UIPicture_GetBoundsMax (the same)
 
@@ -256,6 +260,57 @@ uint32_t UIPicture_SetRect(uint32_t picture, uint32_t x0, uint32_t y0, uint32_t 
     return eax;
 }
 
+// a quad's 4 vertices (the engine quad at +0x40) moved by (dx, dy) from where they are (x +0, y +4, 0x14 a vertex);
+// eax the last set's
+uint32_t UIQuad_Translate(uint32_t quad, float dx, float dy) {
+    uint32_t eax = 0;
+    for (uint32_t i = 0; i < 4; i++) {
+        const uint32_t v = quad + 0x40 + i * 0x14;
+        const float y = at<float>(v, 4) + dy;
+        const float x = at<float>(v, 0) + dx;
+        eax = Call(kSetQuadVertexPos, {quad + 0x40, i, Bits(x), Bits(y)});
+    }
+    return eax;
+}
+
+// a quad's 4 vertices set from 4 points (x, y of each 12-byte vector) through set (position or uv); eax the last set's
+uint32_t UIQuad_SetFromVectors(uint32_t quad, uint32_t points, uint32_t set) {
+    uint32_t eax = 0;
+    for (uint32_t i = 0; i < 4; i++)
+        eax = Call(set, {quad + 0x40, i, at<uint32_t>(points, i * 12), at<uint32_t>(points, i * 12 + 4)});
+    return eax;
+}
+
+// a quad's 4 vertices set from two arrays of 4 floats (xs, ys) through set (position or uv); eax the last set's
+uint32_t UIQuad_SetFromArrays(uint32_t quad, uint32_t xs, uint32_t ys, uint32_t set) {
+    uint32_t eax = 0;
+    for (uint32_t i = 0; i < 4; i++) eax = Call(set, {quad + 0x40, i, at<uint32_t>(xs, i * 4), at<uint32_t>(ys, i * 4)});
+    return eax;
+}
+
+// a vertex's color set (the quad in ecx, the vertex in eax): the color's red, green and blue with the vertex's own
+// alpha (the top byte of its color, +0x50 + 0x14 a vertex); eax the set's
+uint32_t UIQuad_SetVertexColor(uint32_t quad, uint32_t vertex, uint32_t color) {
+    const uint32_t alpha = at<uint8_t>(quad + (vertex * 5 + 0x14) * 4, 3);
+    return Call(kSetQuadVertexColor, {quad + 0x40, vertex, (alpha << 24) | (color & 0xFFFFFF)});
+}
+
+// a vertex's alpha set (the quad in eax, the vertex in esi): alpha times 255 (0x83eb8c) at the game's precision,
+// truncated by _ftol, over the vertex's own color; eax the set's
+uint32_t UIQuad_SetVertexAlpha(uint32_t quad, uint32_t vertex, float alpha) {
+    x87_push(*t_ctx, X87(double(alpha) * double(g(0x0083EB8C))));
+    const uint32_t a = Call(kFtol, {});
+    const uint32_t color = at<uint32_t>(quad + (vertex * 5 + 0x14) * 4, 0);
+    return Call(kSetQuadVertexColor, {quad + 0x40, vertex, ((a & 0xFF) << 24) | (color & 0xFFFFFF)});
+}
+
+// a vertex's alpha set to its scale (+0x30, a float a vertex) times the given one (the quad in eax, the vertex in ecx)
+uint32_t UIQuad_SetVertexAlphaScaled(uint32_t quad, uint32_t vertex, float scale) {
+    const float alpha = at<float>(quad + vertex * 4, 0x30) * scale;
+    t_ctx->xmm[0].f[0] = alpha;
+    return UIQuad_SetVertexAlpha(quad, vertex, alpha);
+}
+
 // every quad of a picture (+0x20, count +0x28) given the same value through set (depth, flags or texture); eax the
 // count
 uint32_t UIPicture_ForEachQuad(uint32_t picture, uint32_t set, uint32_t value) {
@@ -423,6 +478,61 @@ DECOMP_FUNC(0032BA80) {
 DECOMP_FUNC(00310110) {
     ctx.eax = decomp::UIPicture_SetRect(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
     ctx.esp += 4 + 0x10;
+}
+
+// the quad in eax, dx and dy on the stack (ret 8)
+DECOMP_FUNC(00310400) {
+    ctx.eax = decomp::UIQuad_Translate(ctx.eax, decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the quad in eax: its vertices back at its own corner positions (+0)
+DECOMP_FUNC(00310450) {
+    ctx.eax = decomp::UIQuad_SetFromVectors(ctx.eax, ctx.eax, decomp::kSetQuadVertexPos);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the quad in eax, the corner positions in ecx
+DECOMP_FUNC(00310480) {
+    ctx.eax = decomp::UIQuad_SetFromVectors(ctx.eax, ctx.ecx, decomp::kSetQuadVertexPos);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the xs in eax, the quad and the ys on the stack (ret 8)
+DECOMP_FUNC(003104B0) {
+    ctx.eax = decomp::UIQuad_SetFromArrays(decomp::Arg(ctx, 0), ctx.eax, decomp::Arg(ctx, 1), decomp::kSetQuadVertexPos);
+    ctx.esp += 4 + 8;
+}
+
+// the quad in eax, the corner uvs in ecx
+DECOMP_FUNC(003104F0) {
+    ctx.eax = decomp::UIQuad_SetFromVectors(ctx.eax, ctx.ecx, decomp::kSetQuadVertexUV);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the us in eax, the vs in ecx, the quad on the stack (ret 4)
+DECOMP_FUNC(00310520) {
+    ctx.eax = decomp::UIQuad_SetFromArrays(decomp::Arg(ctx, 0), ctx.eax, ctx.ecx, decomp::kSetQuadVertexUV);
+    ctx.esp += 4 + 4;
+}
+
+// ecx the quad, eax the vertex, the color on the stack (ret 4)
+DECOMP_FUNC(00317350) {
+    ctx.eax = decomp::UIQuad_SetVertexColor(ctx.ecx, ctx.eax, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// eax the quad, esi the vertex, the alpha on the stack (ret 4)
+DECOMP_FUNC(003172F0) {
+    ctx.eax = decomp::UIQuad_SetVertexAlpha(ctx.eax, ctx.esi, decomp::ArgF(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// eax the quad, ecx the vertex, the scale on the stack (ret 4)
+DECOMP_FUNC(00322D10) {
+    ctx.xmm[0] = {};
+    ctx.eax = decomp::UIQuad_SetVertexAlphaScaled(ctx.eax, ctx.ecx, decomp::ArgF(ctx, 0));
+    ctx.esp += 4 + 4;
 }
 
 // ecx the picture, the value on the stack (ret 4); eax the quad count

@@ -30,3 +30,12 @@
 | UIPicture_SetDepth (a picture's depth and every quad's) | 0x003169C0 | fe_elements.cpp | instruction by instruction; checked in play (10 calls), all identical |
 | UIPicture_SetQuadFlags (every quad's flags) | 0x00316A10 | fe_elements.cpp | instruction by instruction; checked in play (10 calls), all identical |
 | UIPicture_SetTexture (every quad's texture) | 0x00316A50 | fe_elements.cpp | instruction by instruction; checked in play (10 calls), all identical |
+| UIQuad_Translate (a quad's 4 vertices moved by dx, dy) | 0x00310400 | fe_elements.cpp | instruction by instruction; 4 made-up quads and moves, all identical |
+| UIQuad_ResetPositions (a quad's vertices set back to its own corner positions) | 0x00310450 | fe_elements.cpp | instruction by instruction; 4 made-up quads, all identical |
+| UIQuad_SetCornerPositions (a quad's vertices set from 4 points) | 0x00310480 | fe_elements.cpp | instruction by instruction; 4 made-up quads, all identical |
+| UIQuad_SetVertexPositions (a quad's vertices set from x and y arrays) | 0x003104B0 | fe_elements.cpp | instruction by instruction; checked in play (10 calls) and 4 made-up quads, all identical |
+| UIQuad_SetCornerUVs (a quad's uvs set from 4 points) | 0x003104F0 | fe_elements.cpp | instruction by instruction; 4 made-up quads, all identical |
+| UIQuad_SetVertexUVs (a quad's uvs set from u and v arrays) | 0x00310520 | fe_elements.cpp | instruction by instruction; 4 made-up quads, all identical |
+| UIQuad_SetVertexColor (a vertex's color set, its own alpha kept) | 0x00317350 | fe_elements.cpp | instruction by instruction; 16 made-up cases, all identical; a planted change caught |
+| UIQuad_SetVertexAlpha (a vertex's alpha set from a 0..1 value through _ftol, x87) | 0x003172F0 | fe_elements.cpp | instruction by instruction; 32 made-up cases (alphas -0.25 to 1.5), all identical |
+| UIQuad_SetVertexAlphaScaled (a vertex's alpha set to its scale times a value) | 0x00322D10 | fe_elements.cpp | instruction by instruction; 16 made-up cases, all identical |
