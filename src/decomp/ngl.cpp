@@ -10,6 +10,8 @@
 // (thiscall).
 #include "decomp/decomp.h"
 
+#include <cmath>
+
 namespace decomp {
 namespace {
 
@@ -385,6 +387,59 @@ bool nglTextureIsStale(uint32_t texture, uint32_t& stamp) {
     if (at<uint8_t>(texture, 4) == 0x10) texture = at<uint32_t>(texture, 0x4C);
     stamp = at<uint32_t>(texture, 0x2C) + 1;
     return int32_t(stamp) < title_global<int32_t>(0x009028E0);
+}
+
+// a quad's four vertices turned by `angle` (radians) about (cx, cy): its positions (`field` 0) or texture coordinates
+// (8). The sine and cosine are the x87's, stored as floats. Returns the last vertex's c * dy (the game's xmm0)
+float nglRotateQuadField(uint32_t quad, uint32_t field, float cx, float cy, float angle) {
+    const float s = float(std::sin(double(angle)));
+    const float c = float(std::cos(double(angle)));
+    float last = 0;
+    for (uint32_t i = 0; i < 4; i++) {
+        const uint32_t v = quad + i * 0x14 + field;
+        const float dx = at<float>(v, 0) - cx;
+        const float dy = at<float>(v, 4) - cy;
+        float a = c * dx;
+        float b = s * dy;
+        a = a - b;
+        at<float>(v, 0) = a + cx;
+        a = s * dx;
+        last = c * dy;
+        a = a + last;
+        at<float>(v, 4) = a + cy;
+    }
+    return last;
+}
+
+// the current scene's fog color (+0x3a0): r, g, b and alpha 1 (the constant at 0x0083eb20)
+void nglSetFogColor(uint32_t r, uint32_t g, uint32_t b) {
+    const uint32_t color = title_global<uint32_t>(kScene) + 0x3A0;
+    at<uint32_t>(color, 0) = r;
+    at<uint32_t>(color, 4) = g;
+    at<uint32_t>(color, 8) = b;
+    at<uint32_t>(color, 0xC) = title_global<uint32_t>(0x0083EB20);
+}
+
+// one of the current scene's three callbacks (0 at +0x2e0, 1 at +0x2e8, 2 at +0x2f0) and its argument; any other
+// number is ignored
+void nglSetSceneCallback(uint32_t which, uint32_t callback, uint32_t data) {
+    if (which > 2) return;
+    at<uint32_t>(title_global<uint32_t>(kScene), 0x2E0 + which * 8) = callback;
+    at<uint32_t>(title_global<uint32_t>(kScene), 0x2E4 + which * 8) = data;
+}
+
+// a material's four texture pointers (+0x1c, +0x24, +0x2c, +0x34) moved by delta where set (a loaded material
+// relocated). Returns the last
+uint32_t nglMaterial_Relocate4(uint32_t material, uint32_t delta) {
+    uint32_t p = 0;
+    for (uint32_t off = 0x1C; off <= 0x34; off += 8) {
+        p = at<uint32_t>(material, off);
+        if (p) {
+            p += delta;
+            at<uint32_t>(material, off) = p;
+        }
+    }
+    return p;
 }
 
 }  // namespace decomp
@@ -876,4 +931,44 @@ DECOMP_FUNC(00063600) {
     ctx.ecx = stale ? 1 : 0;
     ctx.edx = decomp::title_global<uint32_t>(0x009028E0);
     decomp::ReturnCdecl(ctx);
+}
+
+// nglRotateQuadVerts and nglRotateQuad (quad, cx, cy, angle; cdecl): eax past the last vertex's field, ecx 0, xmm0
+// the last c * dy
+static void RotateQuadWrapper(X86Context& ctx, uint32_t field) {
+    const uint32_t quad = decomp::Arg(ctx, 0);
+    const float last = decomp::nglRotateQuadField(quad, field, decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2), decomp::ArgF(ctx, 3));
+    ctx.eax = quad + 4 * 0x14 + (field ? field + 4 : 0), ctx.ecx = 0;
+    ctx.xmm[0].u[0] = decomp::Bits(last), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0005DFB0) { RotateQuadWrapper(ctx, 0); }
+DECOMP_FUNC(0005E110) { RotateQuadWrapper(ctx, 8); }
+
+// nglSetFogColor (r, g, b; cdecl): eax the color, ecx b, edx alpha, xmm0 the four
+DECOMP_FUNC(0005EB60) {
+    decomp::nglSetFogColor(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.eax = decomp::title_global<uint32_t>(0x0090259C) + 0x3A0;
+    ctx.ecx = decomp::Arg(ctx, 2), ctx.edx = decomp::title_global<uint32_t>(0x0083EB20);
+    for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = decomp::at<uint32_t>(ctx.eax, i * 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglSetSceneCallback (which, callback, data; cdecl): the registers as each case leaves them; eax which - 2 when ignored
+DECOMP_FUNC(0005E5C0) {
+    const uint32_t which = decomp::Arg(ctx, 0), callback = decomp::Arg(ctx, 1), data = decomp::Arg(ctx, 2);
+    decomp::nglSetSceneCallback(which, callback, data);
+    const uint32_t scene = decomp::title_global<uint32_t>(0x0090259C);
+    if (which == 0) ctx.edx = scene, ctx.eax = callback, ctx.ecx = data;
+    else if (which == 1) ctx.ecx = scene, ctx.edx = callback, ctx.eax = data;
+    else if (which == 2) ctx.eax = scene, ctx.ecx = callback, ctx.edx = data;
+    else ctx.eax = which - 2;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglMaterial_Relocate4 (ecx the material, delta; ret 4): eax the last pointer, edx the delta
+DECOMP_FUNC(0004EA50) {
+    ctx.edx = decomp::Arg(ctx, 0);
+    ctx.eax = decomp::nglMaterial_Relocate4(ctx.ecx, ctx.edx);
+    ctx.esp += 4 + 4;
 }

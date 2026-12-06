@@ -18,3 +18,8 @@
 | StaticInit_DownVec4 (the down vector set) | 0x3769E0 | r_static_init.cpp | instruction by instruction; checked in play, 1 call; 50 made-up runs, all identical incl. xmm0 |
 | StaticInit_ngl_multisampleScale (the multisample scale vector set) | 0x3785E0 | r_static_init.cpp | instruction by instruction; checked in play, 1 call; 50 made-up runs, all identical incl. xmm0 |
 | StaticInit_FxParticleBounds (the particle bounds and their negation set) | 0x378D40 | r_static_init.cpp | instruction by instruction; checked in play, 1 call; 50 made-up runs, all identical incl. xmm0; a planted change caught |
+| nglRotateQuadVerts (a quad's four positions turned about a point) | 0x5DFB0 | ngl.cpp | instruction by instruction (sine and cosine as the recomp's x87); checked in play, 300 calls, all identical; 200 made-up cases incl. NaNs, all identical incl. eax and xmm0; a planted change caught |
+| nglRotateQuad (a quad's four texture coordinates turned about a point) | 0x5E110 | ngl.cpp | instruction by instruction; 200 made-up cases incl. NaNs, all identical incl. eax and xmm0 |
+| nglSetFogColor (the scene's fog color, alpha 1) | 0x5EB60 | ngl.cpp | instruction by instruction; checked in play, 300 calls, all identical; 200 made-up cases, all identical incl. eax and xmm0 |
+| nglSetSceneCallback (one of the scene's three callbacks and its argument) | 0x5E5C0 | ngl.cpp | instruction by instruction; checked in play, 300 calls, all identical; 200 made-up cases (each slot and out-of-range), all identical incl. eax; a planted change caught |
+| nglMaterial_Relocate4 (a material's four texture pointers moved where set) | 0x4EA50 | ngl.cpp | instruction by instruction; checked in play, 1 call; 200 made-up cases (pointers set and not), all identical incl. eax |
