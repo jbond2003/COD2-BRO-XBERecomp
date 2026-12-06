@@ -561,6 +561,173 @@ uint32_t SV_SendClientMessages(uint32_t client) {
                     {size + 1, data});
 }
 
+// SV_AreaEntities_r: the entities of a sector and the sectors below it gathered into the query record (see
+// SV_AreaEntities) when their contents (+8 a sector's, +0x64 an entity's) meet its mask (+0x3c): an entity whose
+// bounds (+0x30 mins, +0x40 maxs) overlap the query's box, every one of x, y and z by more than 0x0082e3c0 (packed:
+// the larger of the two gaps compared below it), has its number (+0x154) added to the list until it is full; then
+// the child +0x1c when the box reaches above the split (axis +0, distance +0xc), and the child +0x20 when it reaches
+// below, by a loop
+void SV_AreaEntities_r(uint32_t node, uint32_t parms) {
+    const uint32_t mask = at<uint32_t>(parms, 0x3C);
+    if (!(mask & at<uint32_t>(node, 8))) return;
+    for (;;) {
+        for (uint32_t e = at<uint32_t>(node, 0x10); e; e = at<uint32_t>(e, 0xE0)) {
+            if (!(at<uint32_t>(e, 0x64) & at<uint32_t>(parms, 0x3C))) continue;
+            uint32_t lanes = 0;
+            for (uint32_t i = 0; i < 3; i++) {
+                const float above = at<float>(e, 0x30 + i * 4) - at<float>(parms, 0x20 + i * 4);
+                const float below = at<float>(parms, 0x10 + i * 4) - at<float>(e, 0x40 + i * 4);
+                const float gap = below > above ? below : above;  // maxps: the second operand unless the first is greater
+                if (gap < title_global<float>(0x0082E3C0 + i * 4)) lanes |= 1u << i;
+            }
+            if (lanes != 7) continue;
+            const uint32_t count = at<uint32_t>(parms, 0x34);
+            if (count == at<uint32_t>(parms, 0x38)) return;
+            at<uint32_t>(at<uint32_t>(parms, 0x30), count * 4) = at<uint32_t>(e, 0x154);
+            at<uint32_t>(parms, 0x34) = count + 1;
+        }
+        const uint32_t axis = at<uint32_t>(node, 0);
+        if (at<float>(parms, 0x20 + axis * 4) > at<float>(node, 0x0C)) SV_AreaEntities_r(at<uint32_t>(node, 0x1C), parms);
+        const uint32_t axis2 = at<uint32_t>(node, 0);
+        if (!(at<float>(node, 0x0C) > at<float>(parms, 0x10 + axis2 * 4))) return;
+        node = at<uint32_t>(node, 0x20);
+        if (!(at<uint32_t>(node, 8) & at<uint32_t>(parms, 0x3C))) return;
+    }
+}
+
+// SV_PointContents: the world's contents at a point (CM_PointContents 0x002cc480, the point in eax, model 0 in ecx)
+// or'ed with those of every entity there but passEntityNum (SV_AreaEntities 0x002cc400 into a zeroed list of 0x540 on
+// the stack; each entity's clip model or a temporary box, as in SV_ClipHandleForEntity, then
+// CM_TransformedPointContents 0x002db500: origin +0x140 in eax, angles +0x150 in edx, the model in ebx, the point on
+// the stack), masked by contentmask. The frame is the game's (8-aligned below the saved ebp, 0x150c bytes, then the
+// saved ebx, esi, edi; the list at +0x18). ecx the mask, as the game leaves it
+uint32_t SV_PointContents(uint32_t p, uint32_t passEntityNum, uint32_t contentmask) {
+    X86Context& c = *t_ctx;
+    struct EspGuard {
+        uint32_t esp = t_ctx->esp;
+        ~EspGuard() { t_ctx->esp = esp; }
+    } keep;
+    const uint32_t entry = c.esp;
+    const uint32_t ebp = entry - 4;
+    kernel::W32(ebp, c.ebp);
+    const uint32_t frame = (ebp & ~7u) - 0x150C - 12;
+    kernel::W32(frame + 8, c.ebx);
+    kernel::W32(frame + 4, c.esi);
+    kernel::W32(frame, c.edi);
+    c.esp = frame;
+    const uint32_t list = frame + 0x18;
+    for (uint32_t i = 0; i < 0x540; i++) at<uint32_t>(list, i * 4) = 0;
+    uint32_t contents =
+        CallRegs(0x002CC480, {{&X86Context::eax, p}, {&X86Context::ecx, 0}, {&X86Context::edi, p}, {&X86Context::ebp, ebp}}, {});
+    const int32_t num = int32_t(CallRegs(0x002CC400, {{&X86Context::eax, p}, {&X86Context::ecx, p}, {&X86Context::edi, p},
+                                                      {&X86Context::ebp, ebp}},
+                                         {list, 0x540, contentmask}));
+    for (int32_t i = 0; i < num; i++) {
+        const uint32_t handle = at<uint32_t>(list, uint32_t(i) * 4);
+        if (handle == passEntityNum) continue;
+        const uint32_t index = handle & 0xFFF;
+        uint32_t ent = 0;
+        if (int32_t(index) < 0x540 && (handle >> 12) == title_global<uint32_t>(0x0097A96C + index * 8))
+            ent = title_global<uint32_t>(0x0097A968 + index * 8);
+        uint32_t model = at<uint32_t>(ent, 0xDC);
+        if (!model) {
+            const uint32_t capsule = (at<uint32_t>(ent, 0xD4) & 0x200) ? 1u : 0u;
+            model = CallRegs(0x002CCC50, {{&X86Context::eax, ent + 0xF0}, {&X86Context::edx, capsule},
+                                          {&X86Context::esi, ent}, {&X86Context::edi, p}, {&X86Context::ebp, ebp}},
+                             {ent + 0xE0, at<uint32_t>(ent, 0x134)});
+        }
+        contents |= CallRegs(0x002DB500, {{&X86Context::eax, ent + 0x140}, {&X86Context::edx, ent + 0x150},
+                                          {&X86Context::ebx, model}, {&X86Context::esi, ent}, {&X86Context::edi, p},
+                                          {&X86Context::ebp, ebp}},
+                             {p});
+    }
+    c.ecx = contentmask;
+    return contents & contentmask;
+}
+
+// SV_LinkToSector: an entity linked into the world sector that holds its box (mins, maxs), walking down from the
+// root sector (0x00935664) while the box lies on one side of a sector's split (axis +0, distance +0xc): every
+// sector passed gets the entity's contents (+0x64) or'ed into its own (+8), and the world's bounds in x and y
+// (0x0095f6b8 +0x64 mins, +0x70 maxs) are cut down to the side taken. When the entity is already in that sector
+// (+0xdc) and its linked contents (+0x134) hold no bits beyond the new ones, only the contents and the box's x and y
+// (+0x138 mins, +0x140 maxs) are kept; in another sector it is unlinked (SV_UnlinkEntity 0x002aacb0) and the walk
+// starts over; else it goes first in the sector's list (+0x10, the entity's next +0xe0), the contents and box are
+// kept and 0x002b1f70 (the sector in edi) gets the cut-down bounds. The frame is the game's (0x10 bytes of bounds,
+// maxs then mins, then the saved ebx, ebp, edi). eax as the game leaves it
+uint32_t SV_LinkToSector(uint32_t ent, uint32_t mins, uint32_t maxs) {
+    constexpr uint32_t kEmpty = 0x0093568C;
+    X86Context& c = *t_ctx;
+    struct EspGuard {
+        uint32_t esp = t_ctx->esp;
+        ~EspGuard() { t_ctx->esp = esp; }
+    } keep;
+    const uint32_t entry = c.esp;
+    const uint32_t box_maxs = entry - 0x10, box_mins = entry - 8;
+    kernel::W32(entry - 0x14, c.ebx);
+    kernel::W32(entry - 0x18, c.ebp);
+    kernel::W32(entry - 0x1C, c.edi);
+    c.esp = entry - 0x1C;
+    const uint32_t contents = at<uint32_t>(ent, 0x64);
+    auto keep_box = [&]() {
+        at<uint32_t>(ent, 0x134) = contents;
+        at<uint32_t>(ent, 0x138) = at<uint32_t>(mins, 0);
+        at<uint32_t>(ent, 0x13C) = at<uint32_t>(mins, 4);
+        at<uint32_t>(ent, 0x140) = at<uint32_t>(maxs, 0);
+        at<uint32_t>(ent, 0x144) = at<uint32_t>(maxs, 4);
+    };
+    for (;;) {
+        const uint32_t world = title_global<uint32_t>(0x0095F6B8);
+        at<float>(box_mins, 0) = at<float>(world, 0x64);
+        at<float>(box_mins, 4) = at<float>(world, 0x68);
+        at<float>(box_maxs, 0) = at<float>(world, 0x70);
+        at<float>(box_maxs, 4) = at<float>(world, 0x74);
+        uint32_t sector = 0x00935664;
+        for (;;) {
+            at<uint32_t>(sector, 8) |= contents;
+            const float dist = at<float>(sector, 0x0C);
+            for (int i = 1; i < 4; i++) c.xmm[0].u[i] = 0;
+            c.xmm[0].f[0] = dist;
+            const uint32_t axis = at<uint32_t>(sector, 0);
+            uint32_t next;
+            if (at<float>(mins, axis * 4) > dist) {
+                at<float>(box_mins, axis * 4) = dist;
+                next = at<uint32_t>(sector, 0x1C);
+            } else if (dist > at<float>(maxs, axis * 4)) {
+                at<float>(box_maxs, axis * 4) = dist;
+                next = at<uint32_t>(sector, 0x20);
+            } else {
+                if (sector == at<uint32_t>(ent, 0xDC) && !(~contents & at<uint32_t>(ent, 0x134))) {
+                    keep_box();
+                    c.ecx = at<uint32_t>(maxs, 4);
+                    return at<uint32_t>(maxs, 0);
+                }
+                break;
+            }
+            if (next == kEmpty) break;
+            sector = next;
+        }
+        const uint32_t current = at<uint32_t>(ent, 0xDC);
+        if (current) {
+            if (sector == current && !(~contents & at<uint32_t>(ent, 0x134))) {
+                keep_box();
+                return CallRegs(0x002B1F70, {{&X86Context::edi, sector}, {&X86Context::ebx, contents},
+                                             {&X86Context::ebp, mins}},
+                                {box_mins, box_maxs});
+            }
+            CallRegs(0x002AACB0, {{&X86Context::eax, ent}, {&X86Context::edi, sector}, {&X86Context::ebx, contents},
+                                  {&X86Context::ebp, mins}},
+                     {});
+            continue;
+        }
+        at<uint32_t>(ent, 0xDC) = sector;
+        at<uint32_t>(ent, 0xE0) = at<uint32_t>(sector, 0x10);
+        at<uint32_t>(sector, 0x10) = ent;
+        keep_box();
+        return CallRegs(0x002B1F70, {{&X86Context::edi, sector}, {&X86Context::ebx, contents}, {&X86Context::ebp, mins}},
+                        {box_mins, box_maxs});
+    }
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002E6D80) {
@@ -695,5 +862,24 @@ DECOMP_FUNC(002E02C0) {
 // the client in ebx
 DECOMP_FUNC(002E4750) {
     ctx.eax = decomp::SV_SendClientMessages(ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the sector and the query record on the stack
+DECOMP_FUNC(002C72E0) {
+    decomp::SV_AreaEntities_r(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the point, passEntityNum and contentmask on the stack
+DECOMP_FUNC(002E01A0) {
+    using decomp::Arg;
+    ctx.eax = decomp::SV_PointContents(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in esi, its mins and maxs on the stack
+DECOMP_FUNC(002BA9D0) {
+    ctx.eax = decomp::SV_LinkToSector(ctx.esi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
