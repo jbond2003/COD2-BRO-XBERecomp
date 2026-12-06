@@ -23,3 +23,7 @@
 | MSG_ReadStringLine (a message's next string copied into the static line buffer) | 0x002AA480 | qcommon_fs.cpp | instruction by instruction; 20,000 made-up cases, all identical |
 | Com_ParseCommaToken (the next comma-separated token, quotes handled) | 0x002A9A60 | qcommon.cpp | instruction by instruction; 20,000 made-up cases, all identical |
 | Info_ValueForKey (a key's value in an info string, into one of two static buffers) | 0x002B8F50 | qcommon.cpp | instruction by instruction; checked in play, 10 calls, and 20,000 made-up cases, all identical (the too-long error path is a plain call to Com_Error) |
+| NET_GetLoopPacket (a socket's loopback message read into a message, its sender set to loopback) | 0x002AA1C0 | qcommon.cpp | instruction by instruction; checked in play, 300 calls, and 20,000 made-up cases, all identical |
+| std_map_string_LowerBound (a string-keyed map's first node not less than a key) | 0x00020DB0 | qcommon_core.cpp | instruction by instruction; 20,000 made-up cases (balanced trees of short and long keys), all identical |
+| std_map_string_LowerBound_2 (the same for nodes with the nil flag at +0x2d) | 0x00021200 | qcommon_core.cpp | instruction by instruction; 20,000 made-up cases, all identical |
+| std_tree_LowerBound29 (the same for nodes with the nil flag at +0x29) | 0x00022300 | qcommon_core.cpp | instruction by instruction; 20,000 made-up cases, all identical |

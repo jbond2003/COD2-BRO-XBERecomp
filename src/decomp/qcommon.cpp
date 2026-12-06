@@ -1112,6 +1112,37 @@ uint32_t Info_ValueForKey(X86Context& ctx, uint32_t s, uint32_t key, uint32_t es
     }
 }
 
+// NET_GetLoopPacket: the loopback queue of a socket (0x00928590, 0x93c bytes each: one message's data +0, its length
+// +0x930, the read and sent counts +0x934, +0x938) read: the read count brought to at most one behind the sent one,
+// and when a message is waiting its data copied into msg (data +4, size +0xc) and from set to a loopback address
+// (type 2, the rest cleared). ecx and edx as the game leaves them
+uint32_t NET_GetLoopPacket(X86Context& ctx, uint32_t sock, uint32_t msg, uint32_t esp0) {
+    const uint32_t q = sock * 0x93C + 0x00928590;
+    const int32_t send = at<int32_t>(q, 0x938);
+    const uint32_t from = at<uint32_t>(esp0, 4);
+    at<uint32_t>(esp0, -4) = ctx.ebp;
+    at<uint32_t>(esp0, -8) = ctx.edi;
+    if (Wrap(uint32_t(send) - at<uint32_t>(q, 0x934)) > 1) at<int32_t>(q, 0x934) = send - 1;
+    const int32_t get = at<int32_t>(q, 0x934);
+    if (!(get < send)) {
+        ctx.ecx = uint32_t(send);
+        ctx.edx = uint32_t(get);
+        return 0;
+    }
+    at<int32_t>(q, 0x934) = get + 1;
+    at<uint32_t>(esp0, -12) = ctx.esi;
+    const uint32_t len = at<uint32_t>(q, 0x930);
+    const uint32_t data = at<uint32_t>(msg, 4);
+    for (uint32_t i = 0; i < (len >> 2); i++) at<uint32_t>(data, i * 4) = at<uint32_t>(q, i * 4);
+    for (uint32_t i = len & ~3u; i < len; i++) at<uint8_t>(data, i) = at<uint8_t>(q, i);
+    at<uint32_t>(msg, 0x0C) = at<uint32_t>(q, 0x930);
+    for (uint32_t i = 0; i < 5; i++) at<uint32_t>(from, i * 4) = 0;
+    at<uint32_t>(from, 0) = 2;
+    ctx.ecx = 0;
+    ctx.edx = from;
+    return 1;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002AAAC0) {
@@ -1463,5 +1494,10 @@ DECOMP_FUNC(002A9A60) {
 // the string in ecx, the key in edi
 DECOMP_FUNC(002B8F50) {
     ctx.eax = decomp::Info_ValueForKey(ctx, ctx.ecx, ctx.edi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+// the socket in eax, msg in ebx, from on the stack
+DECOMP_FUNC(002AA1C0) {
+    ctx.eax = decomp::NET_GetLoopPacket(ctx, ctx.eax, ctx.ebx, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }

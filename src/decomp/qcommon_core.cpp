@@ -713,6 +713,67 @@ void PhysBody_RotateVector(X86Context& ctx, uint32_t esp0) {
     ctx.edx = at<uint32_t>(body, 0x2C);
 }
 
+// std_map_string_LowerBound (and its twins for other node types): the first node of a std::map keyed by std::string
+// whose key is not less than key (head's node when there is none). key is a string object (its characters inline at
+// +4 below 16 bytes of capacity, else pointed to from +4; size +0x14, capacity +0x18), a node's key one at +0xc (its
+// characters +0x10, size +0x20, capacity +0x24); nodes: left +0, right +8, the nil flag byte at nil. Keys compare as
+// memcmp of the shorter length (repe cmpsb), then by length. ecx and edx as the game leaves them
+uint32_t std_map_string_LowerBound(X86Context& ctx, uint32_t map, uint32_t key, uint32_t esp0, uint32_t nil) {
+    const uint32_t head = at<uint32_t>(map, 4);
+    uint32_t node = at<uint32_t>(head, 4);
+    const uint8_t root_nil = at<uint8_t>(node, nil);
+    ctx.edx = (ctx.edx & ~0xFFu) | root_nil;
+    at<uint32_t>(esp0, -0x0C) = head;
+    at<uint32_t>(esp0, -0x10) = ctx.ebp;
+    if (root_nil != 0) return head;
+    const uint32_t ksize = at<uint32_t>(key, 0x14), kcap = at<uint32_t>(key, 0x18);
+    at<uint32_t>(esp0, -0x14) = ctx.ebx;
+    at<uint32_t>(esp0, -0x18) = ctx.esi;
+    at<uint32_t>(esp0, -0x1C) = ctx.edi;
+    at<uint32_t>(esp0, -4) = kcap;
+    at<uint32_t>(esp0, -8) = key + 4;
+    for (;;) {
+        ctx.ecx = key + 4;
+        ctx.edx = 0x10;
+        const uint32_t kchars = kcap >= 0x10 ? at<uint32_t>(key, 4) : key + 4;
+        const uint32_t nsize = at<uint32_t>(node, 0x20);
+        ctx.ecx = nsize;
+        int32_t r = 0;
+        if (nsize != 0) {
+            ctx.ecx = nsize >= ksize ? ksize : nsize;
+            const uint32_t nchars = at<uint32_t>(node, 0x24) >= 0x10 ? at<uint32_t>(node, 0x10) : node + 0x10;
+            ctx.edx = 0;
+            for (uint32_t i = 0; ctx.ecx != 0;) {
+                const uint8_t a = at<uint8_t>(nchars, i), b = at<uint8_t>(kchars, i);
+                ctx.ecx--, i++;
+                if (a != b) {
+                    r = a < b ? -1 : 1;
+                    break;
+                }
+            }
+            ctx.edx = uint32_t(r);
+        }
+        bool right;
+        if (r != 0) {
+            right = r < 0;
+        } else if (nsize < ksize) {
+            right = true;
+        } else {
+            ctx.edx = nsize != ksize ? 1 : 0;
+            right = false;
+        }
+        if (right) {
+            node = at<uint32_t>(node, 8);
+        } else {
+            at<uint32_t>(esp0, -0x0C) = node;
+            node = at<uint32_t>(node, 0);
+        }
+        const uint8_t n = at<uint8_t>(node, nil);
+        ctx.ecx = (ctx.ecx & ~0xFFu) | n;
+        if (n != 0) return at<uint32_t>(esp0, -0x0C);
+    }
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(00042860) {
@@ -962,5 +1023,21 @@ DECOMP_FUNC(000158E0) {
 // out, the body and the vector on the stack
 DECOMP_FUNC(0002AC30) {
     decomp::PhysBody_RotateVector(ctx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+// std_map_string_LowerBound, std_map_string_LowerBound_2, std_tree_LowerBound29: the map in eax, the key in ecx
+// (nodes with the nil flag at +0x65, +0x2d and +0x29)
+DECOMP_FUNC(00020DB0) {
+    ctx.eax = decomp::std_map_string_LowerBound(ctx, ctx.eax, ctx.ecx, ctx.esp, 0x65);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00021200) {
+    ctx.eax = decomp::std_map_string_LowerBound(ctx, ctx.eax, ctx.ecx, ctx.esp, 0x2D);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00022300) {
+    ctx.eax = decomp::std_map_string_LowerBound(ctx, ctx.eax, ctx.ecx, ctx.esp, 0x29);
     decomp::ReturnCdecl(ctx);
 }
