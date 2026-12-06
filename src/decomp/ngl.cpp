@@ -1,5 +1,5 @@
 // The NGL renderer's small helpers: a quad's fields, the current scene's settings, textures and fonts found and
-// released, decompiled.
+// released, the managers, index buffers, palettes and shader programs, decompiled.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 //
@@ -161,6 +161,93 @@ uint32_t nglTexture_Lock(uint32_t texture, uint32_t flags) {
     return (eax & ~0xFFu) | 1;
 }
 
+// the renderer's managers (texture 0x009025f0, mesh file 0x00902a84, mesh 0x00902a80), kept and handed out
+uint32_t& nglTextureManagerPtr() { return title_global<uint32_t>(kTextureManager); }
+uint32_t& nglMeshFileManagerPtr() { return title_global<uint32_t>(0x00902A84); }
+uint32_t& nglMeshManagerPtr() { return title_global<uint32_t>(0x00902A80); }
+
+// the current scene's clear depth (+0x364), time (+0x3cc), color write mask (+0x380), light set (+0x314) and flags
+// (+4)
+void nglSetClearDepth(uint32_t depth) { at<uint32_t>(title_global<uint32_t>(kScene), 0x364) = depth; }
+void nglSetSceneTime(uint32_t time) { at<uint32_t>(title_global<uint32_t>(kScene), 0x3CC) = time; }
+void nglSetColorWriteMask(uint32_t mask) { at<uint32_t>(title_global<uint32_t>(kScene), 0x380) = mask; }
+void nglSetSceneLightSet(uint32_t set) { at<uint32_t>(title_global<uint32_t>(kScene), 0x314) = set; }
+void nglSetSceneFlags(uint32_t flags) { at<uint32_t>(title_global<uint32_t>(kScene), 4) = flags; }
+
+// the current scene's render target (+0x2f8); the scene's kind (+8) becomes 6, a scene drawn into a target
+void nglSetRenderTarget(uint32_t target) {
+    at<uint32_t>(title_global<uint32_t>(kScene), 0x2F8) = target;
+    at<uint32_t>(title_global<uint32_t>(kScene), 8) = 6;
+}
+
+// a scene made current. Returns the one it replaces
+uint32_t nglSetCurrentScene(uint32_t scene) {
+    const uint32_t old = title_global<uint32_t>(kScene);
+    title_global<uint32_t>(kScene) = scene;
+    return old;
+}
+
+// the callback run before the buffers are swapped and its argument
+void nglSetPreSwapCallback(uint32_t callback, uint32_t data) {
+    title_global<uint32_t>(0x009025C0) = callback;
+    title_global<uint32_t>(0x009025C4) = data;
+}
+
+// a quad's blend mode (+0x58) and its parameter (+0x5c)
+void nglSetQuadBlend(uint32_t quad, uint32_t mode, uint32_t param) {
+    at<uint32_t>(quad, 0x58) = mode;
+    at<uint32_t>(quad, 0x5C) = param;
+}
+
+// whether the video mode (0x009028bc) is PAL 50 Hz (1)
+uint32_t nglIsPAL50() { return title_global<uint8_t>(0x009028BC) == 1 ? 1 : 0; }
+
+// the next mesh of a mesh file's list (+0x38), and a mesh file's first (+0x138); none for none
+uint32_t nglMeshNext(uint32_t mesh) { return mesh ? at<uint32_t>(mesh, 0x38) : 0; }
+uint32_t nglMeshFileFirstMesh(uint32_t file) { return file ? at<uint32_t>(file, 0x138) : 0; }
+
+// a node put at the head of the current scene's translucent list (+0x308, its link +4); the count (+0x310) raised
+void nglListAddTranslucent(uint32_t node) {
+    at<uint32_t>(node, 4) = at<uint32_t>(title_global<uint32_t>(kScene), 0x308);
+    at<uint32_t>(title_global<uint32_t>(kScene), 0x308) = node;
+    at<uint32_t>(title_global<uint32_t>(kScene), 0x310) += 1;
+}
+
+// a shader's program: a pixel shader is its program; a vertex shader its program and its declaration
+void nglPixelShader_Init(uint32_t shader, uint32_t program) { at<uint32_t>(shader, 0) = program; }
+void nglVertexShader_Init(uint32_t shader, uint32_t declaration, uint32_t program) {
+    at<uint32_t>(shader, 0) = program;
+    at<uint32_t>(shader, 4) = declaration;
+}
+
+// an index buffer (its memory at +0): set, cleared, and locked at a byte offset (the address of that index)
+void nglIndexBuffer_Init(uint32_t buffer, uint32_t memory) { at<uint32_t>(buffer, 0) = memory; }
+void nglIndexBuffer_Clear(uint32_t buffer) { at<uint32_t>(buffer, 0) = 0; }
+uint32_t nglIndexBuffer_Lock(uint32_t buffer, uint32_t offset) { return (offset >> 1) + at<uint32_t>(buffer, 0); }
+
+// a palette's (its entries at +0) entry set
+void nglPaletteSetEntry(uint32_t palette, uint32_t index, uint32_t color) { at<uint32_t>(at<uint32_t>(palette, 0), index * 4) = color; }
+
+// the state cache's (ecx) fog enable (+0x8b): when it changes, D3D's fog render state (0x003f8498) is set and its
+// dirty bit (0x2000 of 0x003f8320) raised. Returns whether it changed
+bool nglStateCache_SetFogEnable(uint32_t cache, uint8_t enable) {
+    if (at<uint8_t>(cache, 0x8B) == enable) return false;
+    title_global<uint32_t>(0x003F8320) |= 0x2000;
+    title_global<uint32_t>(0x003F8498) = enable;
+    at<uint8_t>(cache, 0x8B) = enable;
+    return true;
+}
+
+// a material's texture pointer (+0x18) moved by delta when it is set (a loaded material relocated). Returns it
+uint32_t nglMaterial_Relocate(uint32_t material, uint32_t delta) {
+    uint32_t texture = at<uint32_t>(material, 0x18);
+    if (texture) {
+        texture += delta;
+        at<uint32_t>(material, 0x18) = texture;
+    }
+    return texture;
+}
+
 }  // namespace decomp
 
 // the cdecl ones: the arguments on the stack; eax, ecx and edx as the game's code leaves them
@@ -297,3 +384,198 @@ DECOMP_FUNC(0006A820) {
 
 // a texture unlocked: nothing to do on this build
 DECOMP_FUNC(0006A860) { decomp::ReturnCdecl(ctx); }
+
+// nothing to do on this build: the renderer's shutdown, the vertex, index and palette buffers' unlocks, the scene
+// update and frame begin, and a shader's per-object hook (ret 4)
+DECOMP_FUNC(00064570) { decomp::ReturnCdecl(ctx); }
+DECOMP_FUNC(00066960) { decomp::ReturnCdecl(ctx); }
+DECOMP_FUNC(00073AD0) { decomp::ReturnCdecl(ctx); }
+DECOMP_FUNC(000794A0) { decomp::ReturnCdecl(ctx); }
+DECOMP_FUNC(0007A410) { decomp::ReturnCdecl(ctx); }
+DECOMP_FUNC(0007B1A0) { decomp::ReturnCdecl(ctx); }
+DECOMP_FUNC(00080060) { ctx.esp += 4 + 4; }
+
+// the screen's size (640 x 480), and an output wait that is always done (1)
+DECOMP_FUNC(00064640) {
+    ctx.eax = 0x280;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00064650) {
+    ctx.eax = 0x1E0;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0007BE10) {
+    ctx.eax = 1;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the managers: the getters return them in eax; the setters take them on the stack, eax the value
+DECOMP_FUNC(000633C0) {
+    ctx.eax = decomp::nglTextureManagerPtr();
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(000673D0) {
+    ctx.eax = decomp::nglMeshFileManagerPtr();
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(000673F0) {
+    ctx.eax = decomp::nglMeshManagerPtr();
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(000633B0) {
+    ctx.eax = decomp::Arg(ctx, 0);
+    decomp::nglTextureManagerPtr() = ctx.eax;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(000673C0) {
+    ctx.eax = decomp::Arg(ctx, 0);
+    decomp::nglMeshFileManagerPtr() = ctx.eax;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(000673E0) {
+    ctx.eax = decomp::Arg(ctx, 0);
+    decomp::nglMeshManagerPtr() = ctx.eax;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the scene's float settings: eax the scene, xmm0 the value as movss leaves it
+DECOMP_FUNC(0005E450) {
+    ctx.eax = decomp::title_global<uint32_t>(0x0090259C);
+    ctx.xmm[0].u[0] = decomp::Arg(ctx, 0), ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    decomp::nglSetClearDepth(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0005E550) {
+    ctx.eax = decomp::title_global<uint32_t>(0x0090259C);
+    ctx.xmm[0].u[0] = decomp::Arg(ctx, 0), ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    decomp::nglSetSceneTime(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the scene's other settings: eax the value, ecx the scene
+DECOMP_FUNC(0005E470) {
+    ctx.eax = decomp::Arg(ctx, 0), ctx.ecx = decomp::title_global<uint32_t>(0x0090259C);
+    decomp::nglSetColorWriteMask(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0006F550) {
+    ctx.eax = decomp::Arg(ctx, 0), ctx.ecx = decomp::title_global<uint32_t>(0x0090259C);
+    decomp::nglSetSceneLightSet(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00073AE0) {
+    ctx.eax = decomp::Arg(ctx, 0), ctx.ecx = decomp::title_global<uint32_t>(0x0090259C);
+    decomp::nglSetSceneFlags(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// eax and edx the scene, ecx the target
+DECOMP_FUNC(00073A70) {
+    ctx.eax = ctx.edx = decomp::title_global<uint32_t>(0x0090259C), ctx.ecx = decomp::Arg(ctx, 0);
+    decomp::nglSetRenderTarget(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ecx the new scene; eax the old one
+DECOMP_FUNC(0005E750) {
+    ctx.ecx = decomp::Arg(ctx, 0);
+    ctx.eax = decomp::nglSetCurrentScene(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// eax the callback, ecx its argument
+DECOMP_FUNC(0005E650) {
+    ctx.eax = decomp::Arg(ctx, 0), ctx.ecx = decomp::Arg(ctx, 1);
+    decomp::nglSetPreSwapCallback(ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// eax the quad, ecx the mode, edx the parameter
+DECOMP_FUNC(0005DE40) {
+    ctx.eax = decomp::Arg(ctx, 0), ctx.ecx = decomp::Arg(ctx, 1), ctx.edx = decomp::Arg(ctx, 2);
+    decomp::nglSetQuadBlend(ctx.eax, ctx.ecx, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00064560) {
+    ctx.eax = decomp::nglIsPAL50();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(000674B0) {
+    ctx.eax = decomp::nglMeshNext(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00067470) {
+    ctx.eax = decomp::nglMeshFileFirstMesh(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// eax the scene, ecx the old head, edx the scene
+DECOMP_FUNC(00046CA0) {
+    const uint32_t node = decomp::Arg(ctx, 0);
+    ctx.ecx = decomp::at<uint32_t>(decomp::title_global<uint32_t>(0x0090259C), 0x308);
+    decomp::nglListAddTranslucent(node);
+    ctx.eax = ctx.edx = decomp::title_global<uint32_t>(0x0090259C);
+    decomp::ReturnCdecl(ctx);
+}
+
+// eax the program, ecx the shader
+DECOMP_FUNC(00076210) {
+    ctx.eax = decomp::Arg(ctx, 1), ctx.ecx = decomp::Arg(ctx, 0);
+    decomp::nglPixelShader_Init(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+// eax the shader, ecx the program, edx the declaration
+DECOMP_FUNC(000761F0) {
+    ctx.eax = decomp::Arg(ctx, 0), ctx.ecx = decomp::Arg(ctx, 2), ctx.edx = decomp::Arg(ctx, 1);
+    decomp::nglVertexShader_Init(ctx.eax, ctx.edx, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the index buffer in ecx. Init (memory, size; ret 8): al 1 over the memory's upper bytes; Clear; Lock (offset,
+// flags; ret 8): eax the address, edx the memory
+DECOMP_FUNC(0007A3C0) {
+    ctx.eax = (decomp::Arg(ctx, 0) & ~0xFFu) | 1;
+    decomp::nglIndexBuffer_Init(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 8;
+}
+DECOMP_FUNC(0007A3F0) {
+    decomp::nglIndexBuffer_Clear(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0007A400) {
+    ctx.edx = decomp::at<uint32_t>(ctx.ecx, 0);
+    ctx.eax = decomp::nglIndexBuffer_Lock(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 8;
+}
+
+// the palette in ecx, (index, color; ret 8): eax the entries, ecx the color, edx the index
+DECOMP_FUNC(0007B1B0) {
+    const uint32_t palette = ctx.ecx;
+    ctx.eax = decomp::at<uint32_t>(palette, 0), ctx.ecx = decomp::Arg(ctx, 1), ctx.edx = decomp::Arg(ctx, 0);
+    decomp::nglPaletteSetEntry(palette, ctx.edx, ctx.ecx);
+    ctx.esp += 4 + 8;
+}
+
+// the cache in ecx, the flag on the stack (ret 4): al the flag, edx the flag widened when it changed
+DECOMP_FUNC(00046D50) {
+    const uint8_t enable = uint8_t(decomp::Arg(ctx, 0));
+    ctx.eax = (ctx.eax & ~0xFFu) | enable;
+    if (decomp::nglStateCache_SetFogEnable(ctx.ecx, enable)) ctx.edx = enable;
+    ctx.esp += 4 + 4;
+}
+
+// (material, delta; ret 8): ecx the material, eax the pointer, edx the delta when it was moved
+DECOMP_FUNC(0004DFB0) {
+    ctx.ecx = decomp::Arg(ctx, 0);
+    if (decomp::at<uint32_t>(ctx.ecx, 0x18)) ctx.edx = decomp::Arg(ctx, 1);
+    ctx.eax = decomp::nglMaterial_Relocate(ctx.ecx, decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the vertex buffer in ecx: its D3D buffer (+8)
+DECOMP_FUNC(00066A10) {
+    ctx.eax = decomp::at<uint32_t>(ctx.ecx, 8);
+    decomp::ReturnCdecl(ctx);
+}
