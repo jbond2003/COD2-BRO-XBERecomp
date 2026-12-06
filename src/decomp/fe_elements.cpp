@@ -928,3 +928,325 @@ DECOMP_FUNC(00316E20) {
     ctx.eax = decomp::Color_Modulate(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
+
+// A scrolling text, a text's alignment offsets, a picture's vertex alpha and transform reset, and a menu scrolled to
+// an item.
+namespace decomp {
+namespace {
+
+constexpr uint32_t X86Context::*kRegEax = &X86Context::eax;
+constexpr uint32_t X86Context::*kRegEcx = &X86Context::ecx;
+constexpr uint32_t X86Context::*kRegEdx = &X86Context::edx;
+
+// a virtual method of an element (thiscall), the vtable in the register the game loads it into
+uint32_t Virtual(uint32_t object, uint32_t slot, uint32_t X86Context::*vtable_reg, std::initializer_list<uint32_t> args,
+                 std::initializer_list<RegArg> more = {}) {
+    X86Context& c = *t_ctx;
+    const uint32_t vtable = at<uint32_t>(object, 0);
+    const uint32_t saved_eax = c.eax, saved_edx = c.edx;
+    for (const RegArg& r : more) c.*r.reg = r.value;
+    const uint32_t eax = c.eax, edx = c.edx;
+    const uint32_t result = CallRegs(at<uint32_t>(vtable, slot),
+                                     {{kRegEcx, object}, {kRegEax, vtable_reg == kRegEax ? vtable : eax},
+                                      {kRegEdx, vtable_reg == kRegEdx ? vtable : edx}},
+                                     args);
+    c.eax = saved_eax, c.edx = saved_edx;
+    return result;
+}
+
+// a method that leaves its float result on the x87 stack, taken as the game's fstp to a float takes it
+float VirtualFloat(uint32_t object, uint32_t slot, uint32_t X86Context::*vtable_reg) {
+    X86Context& ctx = *t_ctx;
+    Virtual(object, slot, vtable_reg, {});
+    const float v = float(X87_ST(0));
+    x87_pop(ctx);
+    return v;
+}
+
+// UIText_ScrollBy: a scrolling text (+0x94 set) moved by delta: its offset (+0x90) clamped between minus the text's
+// height (its line count +0x78 times the line height +0x6c, less the box height +0x84 and at least it, or plus twice
+// the box height when it wraps, +0x95) and 0 (the box height when it wraps); the lines moved by the change (vtable
+// +0x70: 0, dy); the first (+0x88) and last (+0x8c) visible lines worked out again. eax the first line, or the flag
+uint32_t UIText_ScrollBy(uint32_t text, float delta, uint32_t eax) {
+    if (at<uint8_t>(text, 0x94) == 0) return eax & ~0xFFu;
+    const float old = at<float>(text, 0x90);
+    const bool wrap = at<uint8_t>(text, 0x95) != 0;
+    const float pos = delta + old;
+    at<float>(text, 0x90) = pos;
+    float height = float(at<int32_t>(text, 0x78)) * at<float>(text, 0x6C);
+    const int32_t box = at<int32_t>(text, 0x84);
+    if (wrap) {
+        const float twice = float(Wrap(uint32_t(box) * 2));
+        height = height + twice;
+    } else {
+        const float b = float(box);
+        height = height - b;
+        if (b > height) height = b;
+    }
+    const float top = wrap ? float(box) : 0.0f;
+    if (pos > top) at<float>(text, 0x90) = top;
+    const float bottom = 0.0f - height;
+    if (bottom > at<float>(text, 0x90)) at<float>(text, 0x90) = bottom;
+    const float moved = at<float>(text, 0x90) - old;
+    Virtual(text, 0x70, kRegEax, {0, Bits(moved)});
+    const float one = g(0x0083EB20);
+    const float inv = one / at<float>(text, 0x6C);
+    const float scrolled = inv * at<float>(text, 0x90);
+    const int32_t first = sse_cvtt(0.0f - scrolled);
+    float last = float(at<int32_t>(text, 0x84)) * inv;
+    last = last + float(first);
+    last = last + one;
+    at<int32_t>(text, 0x88) = first;
+    at<int32_t>(text, 0x8C) = sse_cvtt(last);
+    return uint32_t(first);
+}
+
+// UITextBase_ApplyAlignOffset: a point (x and y pointers) moved by the text's size for its alignment: by the whole
+// width (vtable +0xd0) when right aligned (flag 0x20, vtable +0xd8), by half of it (0x83eb24) unless left aligned
+// (0x10); the same for y by the height (vtable +0xd4) with 0x80 and 0x40. The script string passed by value (its
+// argument slot) released at the end. eax the release's
+uint32_t UITextBase_ApplyAlignOffset(uint32_t text, uint32_t x, uint32_t y, uint32_t string_slot) {
+    const float height = VirtualFloat(text, 0xD4, kRegEax);
+    const float width = VirtualFloat(text, 0xD0, kRegEdx);
+    if (Virtual(text, 0xD8, kRegEax, {0x20}) & 0xFF) {
+        at<float>(x, 0) = at<float>(x, 0) - width;
+    } else if (!(Virtual(text, 0xD8, kRegEdx, {0x10}) & 0xFF)) {
+        const float half = width * g(0x0083EB24);
+        at<float>(x, 0) = at<float>(x, 0) - half;
+    }
+    if (Virtual(text, 0xD8, kRegEax, {0x80}) & 0xFF) {
+        at<float>(y, 0) = at<float>(y, 0) - height;
+    } else if (!(Virtual(text, 0xD8, kRegEdx, {0x40}) & 0xFF)) {
+        const float half = height * g(0x0083EB24);
+        at<float>(y, 0) = at<float>(y, 0) - half;
+    }
+    return CallRegs(kStringRelease, {{kRegEcx, string_slot}}, {});
+}
+
+// UIPicture_SetVertexScaledAlpha: every vertex of every quad given the alpha scale times its own alpha (the quad's
+// +0x30, one float per vertex) times 255 (0x83eb8c) at the x87's precision, truncated by _ftol, over its colour.
+// The game's frame at its depth for the call (entry the esp at entry). eax the quad count reached, or 0
+uint32_t UIPicture_SetVertexScaledAlpha(uint32_t picture, float scale, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    uint32_t i = 0;
+    if (!at<uint32_t>(picture, 0x28)) return 0;
+    do {
+        for (uint32_t v = 0; v < 4; v++) {
+            const uint32_t quad = at<uint32_t>(at<uint32_t>(picture, 0x20), i * 4);
+            const uint32_t color = at<uint32_t>(quad, 0x50 + v * 0x14);
+            double a = X87(double(scale) * double(at<float>(quad, 0x30 + v * 4)));
+            a = X87(a * double(g(0x0083EB8C)));
+            x87_push(ctx, a);
+            ctx.esp = entry - 0x20;
+            const uint32_t alpha = Call(kFtol, {}) & 0xFF;
+            ctx.esp = entry;
+            Call(kSetQuadVertexColor, {quad + 0x40, v, (alpha << 24) | (color & 0xFFFFFF)});
+        }
+        i++;
+    } while (i < at<uint32_t>(picture, 0x28));
+    return i;
+}
+
+// UIPicture_ResetTransform: every quad's four vertices put back at their own positions (the quad's first 12 bytes per
+// vertex: x, y), the centre (+0x14) set to the middle of the picture's bounds (UIPicture_GetBoundsMin and Max: min +
+// (max - min) * 0.5, 0x83eb24), the scale (+0x34, +0x38) to 1 (0x83eb20) and the rotation (+0x30) to 0. eax the
+// centre's address
+uint32_t UIPicture_ResetTransform(uint32_t picture) {
+    for (uint32_t i = 0; i < at<uint32_t>(picture, 0x28); i++) {
+        const uint32_t quad = at<uint32_t>(at<uint32_t>(picture, 0x20), i * 4);
+        for (uint32_t v = 0; v < 4; v++)
+            Call(kSetQuadVertexPos, {quad + 0x40, v, at<uint32_t>(quad, v * 0xC), at<uint32_t>(quad, v * 0xC + 4)});
+    }
+    GuestArray<float, 8> buf({});
+    const uint32_t lo = buf.addr(), hi = buf.addr() + 0x10;
+    CallReg(kRegEax, picture, 0x0032C200, {lo});
+    CallReg(kRegEax, picture, 0x0032C430, {hi});
+    const float half = g(0x0083EB24);
+    float c[3];
+    for (uint32_t k = 0; k < 3; k++) {
+        const float a = at<float>(lo, k * 4);
+        float d = at<float>(hi, k * 4) - a;
+        d = d * half;
+        c[k] = d + a;
+    }
+    at<float>(picture, 0x14) = c[0];
+    at<float>(picture, 0x34) = g(0x0083EB20);
+    at<float>(picture, 0x38) = g(0x0083EB20);
+    at<float>(picture, 0x18) = c[1];
+    at<float>(picture, 0x30) = 0.0f;
+    at<float>(picture, 0x1C) = c[2];
+    return picture + 0x14;
+}
+
+// UIMenu_ScrollTo: the menu's first shown item (+0x20) set and its rows (+0x28) placed from it: hidden items (vtable
+// +0x24, when the menu skips them, flag 0x40 of +0x2a) skipped, wrapping to item 0 past the count (+0x26) when the
+// menu wraps (flag 2); each row at x +0xc and y +0x10 + row * the spacing (+0x14), less the margin (+0x18, twice it
+// with flag 0x800) unless flag 0x400 (vtable +0x2c: x, y). eax the row count, or as given
+uint32_t UIMenu_ScrollTo(uint32_t menu, uint32_t first, uint32_t eax) {
+    int32_t item = int32_t(first);
+    at<uint16_t>(menu, 0x20) = uint16_t(first);
+    if (at<int16_t>(menu, 0x28) <= 0) return eax;
+    int32_t row = 0;
+    do {
+        for (;;) {
+            if (item < at<int16_t>(menu, 0x26)) {
+                if (!((at<uint8_t>(menu, 0x2A) >> 6) & 1)) break;
+                const uint32_t items = at<uint32_t>(menu, 4);
+                const uint32_t it = at<uint32_t>(items, uint32_t(item) * 4);
+                if (!(Virtual(it, 0x24, kRegEax, {}, {{kRegEdx, items}}) & 0xFF)) break;
+            }
+            item++;
+            if (item < at<int16_t>(menu, 0x26)) continue;
+            if (!((at<uint8_t>(menu, 0x2A) >> 1) & 1)) break;
+            item = 0;
+        }
+        const uint32_t flags = uint32_t(int32_t(at<int16_t>(menu, 0x2A)));
+        uint32_t y;
+        if ((flags >> 10) & 1) {
+            y = at<uint32_t>(menu, 0x14) * uint32_t(row);
+        } else {
+            uint32_t margin = at<uint32_t>(menu, 0x18);
+            if ((flags >> 11) & 1) margin <<= 1;
+            y = at<uint32_t>(menu, 0x14) * uint32_t(row) - margin;
+        }
+        y += at<uint32_t>(menu, 0x10);
+        const uint32_t it = at<uint32_t>(at<uint32_t>(menu, 4), uint32_t(item) * 4);
+        Virtual(it, 0x2C, kRegEdx, {Bits(float(at<int32_t>(menu, 0x0C))), Bits(float(int32_t(y)))}, {{kRegEax, y}});
+        row++;
+        item++;
+    } while (row < at<int16_t>(menu, 0x28));
+    return uint32_t(int32_t(at<int16_t>(menu, 0x28)));
+}
+
+
+// UITextBase_SetTransform: a text placed by a parent's matrix (m) and alpha. Relative (flag bit 0 of +0x10): its
+// position (+0x2c, +0x30) moved by the matrix's translation (m +0x30, +0x34), its scale (+0x38, +0x3c) times the
+// matrix's (m +0, +0x14), its alpha (vtable +0x88) its own (+4) times the parent's. Else its position the matrix's
+// translation plus its base (+0x20, +0x24), its scale the matrix's times its base scale (+0x44, +0x48), its alpha the
+// parent's
+uint32_t UITextBase_SetTransform(uint32_t text, uint32_t m, float alpha) {
+    const bool relative = at<uint8_t>(text, 0x10) & 1;
+    if (relative) {
+        at<float>(text, 0x2C) = at<float>(m, 0x30) + at<float>(text, 0x2C);
+        at<float>(text, 0x30) = at<float>(m, 0x34) + at<float>(text, 0x30);
+        at<float>(text, 0x38) = at<float>(m, 0) * at<float>(text, 0x38);
+        at<float>(text, 0x3C) = at<float>(m, 0x14) * at<float>(text, 0x3C);
+        const float a = at<float>(text, 4) * alpha;
+        return Virtual(text, 0x88, kRegEax, {Bits(a)});
+    }
+    at<float>(text, 0x2C) = at<float>(m, 0x30) + at<float>(text, 0x20);
+    at<float>(text, 0x30) = at<float>(text, 0x24) + at<float>(m, 0x34);
+    at<float>(text, 0x38) = at<float>(m, 0) * at<float>(text, 0x44);
+    at<float>(text, 0x3C) = at<float>(m, 0x14) * at<float>(text, 0x48);
+    return Virtual(text, 0x88, kRegEdx, {Bits(alpha)}, {{kRegEax, Bits(alpha)}});
+}
+
+// UIPicture_SetTransform: every quad placed by the parent's matrix (0x332b90: ecx the matrix, the quad and the
+// relative flag on the stack, xmm2 the picture's depth +8), then the alpha (vtable +0x7c) its own (+4) times the
+// parent's when relative (flag bit 0 of +0x10), else the parent's; the flag's bit 0 set afterwards. eax the alpha
+// call's with its low byte the new flags
+uint32_t UIPicture_SetTransform(uint32_t picture, uint32_t m, float alpha) {
+    X86Context& ctx = *t_ctx;
+    for (uint32_t i = 0; i < at<uint32_t>(picture, 0x28); i++) {
+        const uint32_t quad = at<uint32_t>(at<uint32_t>(picture, 0x20), i * 4);
+        ctx.xmm[2] = {};
+        ctx.xmm[2].f[0] = at<float>(picture, 8);
+        CallRegs(0x00332B90, {{kRegEcx, m}, {kRegEdx, quad}, {kRegEax, at<uint8_t>(picture, 0x10) & 1u}},
+                 {quad, at<uint8_t>(picture, 0x10) & 1u});
+    }
+    uint32_t eax;
+    if (at<uint8_t>(picture, 0x10) & 1) {
+        const float a = at<float>(picture, 4) * alpha;
+        eax = Virtual(picture, 0x7C, kRegEax, {Bits(a)});
+    } else {
+        eax = Virtual(picture, 0x7C, kRegEdx, {Bits(alpha)}, {{kRegEax, Bits(alpha)}});
+    }
+    const uint8_t flags = at<uint8_t>(picture, 0x10) | 1;
+    at<uint8_t>(picture, 0x10) = flags;
+    return (eax & ~0xFFu) | flags;
+}
+
+// UIText_SetTransform: as UITextBase_SetTransform for a text of lines, its y scale the matrix's with the sign flipped
+// (0x82e0b4): relative (flag bit 0 of +0x10), its position moved and its scale multiplied; else its position the
+// matrix's translation plus its base (+0x20, +0x24) and its scale the matrix's (z 0); its line height (+0x6c) its
+// spacing (+0x68) times the y scale, the alpha set (vtable +0x88) and the lines laid out again (UIText_LayoutLines,
+// esi the text). eax the layout's
+uint32_t UIText_SetTransform(uint32_t text, uint32_t m, float alpha) {
+    const bool relative = at<uint8_t>(text, 0x10) & 1;
+    const float flipped = std::bit_cast<float>(title_global<uint32_t>(0x0082E0B4) ^ at<uint32_t>(m, 0x14));
+    if (relative) {
+        const float y = at<float>(text, 0x30) + at<float>(m, 0x34);
+        at<float>(text, 0x2C) = at<float>(m, 0x30) + at<float>(text, 0x2C);
+        at<float>(text, 0x30) = y;
+        at<float>(text, 0x34) = 0.0f;
+        at<float>(text, 0x38) = at<float>(m, 0) * at<float>(text, 0x38);
+        at<float>(text, 0x3C) = flipped * at<float>(text, 0x3C);
+    } else {
+        const float y = at<float>(text, 0x24) + at<float>(m, 0x34);
+        at<float>(text, 0x2C) = at<float>(m, 0x30) + at<float>(text, 0x20);
+        at<float>(text, 0x30) = y;
+        at<float>(text, 0x34) = 0.0f;
+        at<float>(text, 0x38) = at<float>(m, 0);
+        at<float>(text, 0x3C) = flipped;
+        at<float>(text, 0x40) = 0.0f;
+    }
+    at<float>(text, 0x6C) = at<float>(text, 0x68) * at<float>(text, 0x3C);
+    uint32_t eax;
+    if (relative) {
+        const float a = at<float>(text, 4) * alpha;
+        eax = Virtual(text, 0x88, kRegEax, {Bits(a)});
+    } else {
+        eax = Virtual(text, 0x88, kRegEdx, {Bits(alpha)}, {{kRegEax, Bits(alpha)}});
+    }
+    return CallRegs(kLayoutLines, {{&X86Context::esi, text}, {kRegEax, eax}}, {});
+}
+}  // namespace
+}  // namespace decomp
+
+// thiscall: the text in ecx, the delta on the stack (ret 4)
+DECOMP_FUNC(0030F730) {
+    ctx.eax = decomp::UIText_ScrollBy(ctx.ecx, decomp::ArgF(ctx, 0), ctx.eax);
+    ctx.esp += 4 + 4;
+}
+
+// thiscall: the text in ecx; x, y and the string (by value) on the stack (ret 0xc)
+DECOMP_FUNC(0030FA60) {
+    ctx.eax = decomp::UITextBase_ApplyAlignOffset(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 12);
+    ctx.esp += 4 + 12;
+}
+
+// thiscall: the picture in ecx, the scale on the stack (ret 4)
+DECOMP_FUNC(0032CAD0) {
+    ctx.eax = decomp::UIPicture_SetVertexScaledAlpha(ctx.ecx, decomp::ArgF(ctx, 0), ctx.esp);
+    ctx.esp += 4 + 4;
+}
+
+// thiscall: the picture in ecx
+DECOMP_FUNC(0032C660) {
+    ctx.eax = decomp::UIPicture_ResetTransform(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// thiscall: the menu in ecx, the first item on the stack (ret 4)
+DECOMP_FUNC(00314E70) {
+    ctx.eax = decomp::UIMenu_ScrollTo(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax);
+    ctx.esp += 4 + 4;
+}
+
+// thiscall: the text in ecx; the matrix and the alpha on the stack (ret 8)
+DECOMP_FUNC(0032BC00) {
+    ctx.eax = decomp::UITextBase_SetTransform(ctx.ecx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// thiscall: the picture in ecx; the matrix and the alpha on the stack (ret 8)
+DECOMP_FUNC(00337460) {
+    ctx.eax = decomp::UIPicture_SetTransform(ctx.ecx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// thiscall: the text in ecx; the matrix and the alpha on the stack (ret 8)
+DECOMP_FUNC(0032AF10) {
+    ctx.eax = decomp::UIText_SetTransform(ctx.ecx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
+    ctx.esp += 4 + 8;
+}
