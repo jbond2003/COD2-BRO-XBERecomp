@@ -450,6 +450,60 @@ void MovieVid_PredictLastMotion(uint32_t d, uint32_t motion, uint32_t table) {
               at<uint32_t>(d, 0x21FC), 8});
 }
 
+// MovieVid_PredictFrameMotion: a frame macroblock's motion read and predicted: the horizontal then vertical motion
+// deltas (MovieVid_ReadMotionDelta 0xcea00, each with its f-code +0x30, +0x34; the bit reader refilled before each)
+// added to the motion's vectors and wrapped to 5 + f-code bits (+0x20 and +0x28 x, +0x24 and +0x2c y), then the
+// macroblock predicted from them as MovieVid_PredictLastMotion does. The motion argument's slot ends as the chroma's
+// vertical vector, as the game's code leaves it
+void MovieVid_PredictFrameMotion(uint32_t d, uint32_t slot, uint32_t table) {
+    const uint32_t motion = at<uint32_t>(slot, 0);
+    auto refill = [&] {
+        const int32_t missing = at<int32_t>(d, 0x150);
+        if (missing <= 0) return;
+        const uint32_t p = at<uint32_t>(d, 0x140);
+        const uint32_t bits = ((uint32_t(at<uint8_t>(p, 0) ^ 0xA6) << 8) | uint32_t(at<uint8_t>(p, 1) ^ 0xA6)) << (missing & 31);
+        at<uint32_t>(d, 0x140) = p + 2;
+        at<uint32_t>(d, 0x14C) |= bits;
+        at<int32_t>(d, 0x150) = missing - 16;
+    };
+    auto vector = [&](uint32_t off) {
+        refill();
+        const uint32_t delta = CallReg(&X86Context::ecx, d, 0x000CEA00, {at<uint32_t>(motion, 0x30 + off)});
+        const uint32_t shift = (0x1B - at<uint32_t>(motion, 0x30 + off)) & 31;
+        const int32_t v = int32_t((delta + at<uint32_t>(motion, 0x20 + off)) << shift) >> shift;
+        at<int32_t>(motion, 0x20 + off) = v;
+        at<int32_t>(motion, 0x28 + off) = v;
+        return v;
+    };
+    int32_t mx = vector(0);
+    at<int32_t>(slot, 0) = mx;
+    int32_t my = vector(4);
+    const int32_t x2 = at<int32_t>(d, 0x21F4) * 2, y2 = at<int32_t>(d, 0x2218) * 2;
+    int32_t px = x2 + mx, py = y2 + my;
+    if (px > at<int32_t>(d, 0x2208)) {
+        px = px < 0 ? 0 : at<int32_t>(d, 0x2208);
+        mx = px - x2;
+        at<int32_t>(slot, 0) = mx;
+    }
+    if (py > at<int32_t>(d, 0x2214)) {
+        py = py < 0 ? 0 : at<int32_t>(d, 0x2214);
+        my = py - y2;
+    }
+    const uint32_t stride = at<uint32_t>(d, 0x21F8);
+    const uint32_t half = uint32_t(((py & 1) << 1) | (px & 1));
+    const uint32_t src = uint32_t(py >> 1) * stride + uint32_t(px >> 1) + at<uint32_t>(motion, 0);
+    Call(at<uint32_t>(table, half * 4), {at<uint32_t>(d, 0x221C) + at<uint32_t>(d, 0x21F4), src, stride, 0x10});
+    const int32_t cx = at<int32_t>(slot, 0) / 2, cy = my / 2;
+    at<int32_t>(slot, 0) = cy;
+    const uint32_t uv = at<uint32_t>(d, 0x21FC);
+    const uint32_t chalf = uint32_t(((cy & 1) << 1) | (cx & 1));
+    const uint32_t offset = uint32_t((at<int32_t>(d, 0x2218) + cy) >> 1) * uv + uint32_t((cx + at<int32_t>(d, 0x21F4)) >> 1);
+    const uint32_t fn = at<uint32_t>(table, 0x10 + chalf * 4);
+    Call(fn, {uint32_t(at<int32_t>(d, 0x21F4) >> 1) + at<uint32_t>(d, 0x2220), at<uint32_t>(motion, 4) + offset, uv, 8});
+    Call(fn, {uint32_t(at<int32_t>(d, 0x21F4) >> 1) + at<uint32_t>(d, 0x2224), at<uint32_t>(motion, 8) + offset,
+              at<uint32_t>(d, 0x21FC), 8});
+}
+
 }  // namespace decomp
 
 namespace {
@@ -573,5 +627,11 @@ DECOMP_FUNC(000CE850) {
 // MovieVid_PredictLastMotion (ecx the decoder, motion, table; ret 8)
 DECOMP_FUNC(000CD4F0) {
     decomp::MovieVid_PredictLastMotion(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// MovieVid_PredictFrameMotion (ecx the decoder; motion, table; ret 8)
+DECOMP_FUNC(000CC840) {
+    decomp::MovieVid_PredictFrameMotion(ctx.ecx, ctx.esp + 4, decomp::Arg(ctx, 1));
     ctx.esp += 4 + 8;
 }
