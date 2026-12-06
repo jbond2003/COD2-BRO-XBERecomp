@@ -1085,3 +1085,134 @@ DECOMP_FUNC(000476B0) {
     else ctx.eax = lo, ctx.ecx = decomp::title_global<uint32_t>(0x0090259C), ctx.edx = frame;
     decomp::ReturnCdecl(ctx);
 }
+
+// A shader's per-scene parameters: the material (+0xc) has at +0x8c a table: two mask words, then one entry per scene
+// index (0x00902908); an entry is used when the index's bit is set in the mask (the bit as a 64-bit sign-extended pair).
+namespace decomp {
+namespace {
+
+// the parameter entry of a shader (`self`) for the current scene index; `found` whether its bit is set. (The game's
+// second test, a repeat of the first, falls back to the shader itself.)
+uint32_t SceneParam(uint32_t self, bool& found, uint32_t& lo, uint32_t& hi) {
+    const uint32_t set = at<uint32_t>(at<uint32_t>(self, 0xC), 0x8C);
+    const uint32_t index = title_global<uint32_t>(0x00902908);
+    lo = 1u << (index & 31), hi = int32_t(lo) < 0 ? 0xFFFFFFFFu : 0;
+    found = (at<uint32_t>(set, 0) & lo) == lo && (at<uint32_t>(set, 4) & hi) == hi;
+    return found ? at<uint32_t>(set, 8 + index * 4) : 0;
+}
+
+}  // namespace
+
+// cdSimpleUVAnim_GetUVParams: the UV animation's four parameters (the entry's +0x30) into `out`, the defaults at
+// 0x007b5b80 without an entry. Returns the last word copied
+uint32_t cdSimpleUVAnim_GetUVParams(uint32_t self, uint32_t out) {
+    bool found;
+    uint32_t lo, hi;
+    const uint32_t entry = SceneParam(self, found, lo, hi);
+    const uint32_t src = found && entry ? entry + 0x30 : 0x007B5B80;
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(out, i) = at<uint32_t>(src, i);
+    return at<uint32_t>(src, 0xC);
+}
+
+// cdDebug_GetSortInfo: how a debug-shaded node sorts (out: +0 translucent, +4 the key): its colour (the entry's four
+// floats, white without one) opaque (alpha 1): the opaque list's key (0x00901ec4 +8); else translucent at its view
+// depth (nglNode_ViewDepth 0x46df0). eax, ecx and edx as the game leaves them on the opaque path
+void cdDebug_GetSortInfo(uint32_t self, uint32_t out, uint32_t& eax, uint32_t& ecx, uint32_t& edx) {
+    X86Context& ctx = *t_ctx;
+    bool found;
+    uint32_t lo, hi;
+    const uint32_t entry = SceneParam(self, found, lo, hi);
+    const float alpha = found ? at<float>(entry, 0xC) : g(0x0083EB20);
+    if (alpha == g(0x0083EB20)) {
+        at<uint32_t>(out, 0) = 0;
+        ecx = title_global<uint32_t>(0x00901EC4);
+        edx = at<uint32_t>(ecx, 8);
+        at<uint32_t>(out, 4) = edx;
+        eax = out;
+    } else {
+        at<uint32_t>(out, 0) = 1;
+        CallReg(&X86Context::ecx, self, 0x00046DF0, {});
+        at<float>(out, 4) = float(ctx.st[ctx.top & 7]);
+        x87_pop(ctx);
+    }
+}
+
+// cdSimpleAlpha_PulseColor: a colour (ecx) pulsed by a sine (the time in xmm1, times the rate and 0x0083edac, through
+// the game's SSE sine polynomial): p = (sin + 1) / 2; the rgb blended toward white by 1 - v (v from `rgb_lo` to
+// `rgb_hi` by p, clamped to 0..1) and the alpha scaled by w (from `a_lo` to `a_hi`, clamped), into `out` (eax)
+void cdSimpleAlpha_PulseColor(uint32_t out, uint32_t color, float time, float rgb_lo, float rgb_hi, float a_lo,
+                              float a_hi, float rate) {
+    auto c = [](uint32_t a) { return title_global<float>(a); };
+    auto bits = [](uint32_t a) { return title_global<uint32_t>(a); };
+    float x = time * rate;
+    x = x * c(0x0083EDAC);
+    // the sine polynomial, lane 0
+    const uint32_t mask = bits(0x007B4A10);
+    float y = std::bit_cast<float>(mask ^ (Bits(x) & ~mask));
+    y = y * c(0x007B4B40);
+    float r = y - c(0x00898220);
+    r = r + c(0x00898220);
+    r = r - y;
+    r = r - c(0x007B4B50);
+    float t = std::bit_cast<float>(Bits(r) & ~mask);
+    t = t - c(0x007B4B60);
+    const float t2 = t * t;
+    const float t4 = t2 * t2;
+    const float t3 = t * t2;
+    const float t5 = t * t4;
+    float s = t5 * t4;
+    s = s * c(0x007B4BB0);
+    float u = t3 * t4;
+    u = u * c(0x007B4BA0);
+    s = s + u;
+    u = t5 * c(0x007B4B90);
+    s = s + u;
+    u = t3 * c(0x007B4B80);
+    s = s + u;
+    u = t * c(0x007B4B70);
+    s = s + u;
+    const float one = c(0x007B4C68);
+    float p = s + one;
+    p = p * c(0x0083EB24);
+    auto blend = [&](float lo, float hi) {
+        float v = hi - lo;
+        v = v * p;
+        v = v + lo;
+        if (0.0f > v) v = 0.0f;
+        else if (v > one) v = one;
+        return v;
+    };
+    const float v = blend(rgb_lo, rgb_hi);
+    const float inv = one - v;
+    float rgb[3];
+    for (int i = 0; i < 3; i++) {
+        const float m = v * at<float>(color, i * 4);
+        rgb[i] = m + inv;
+    }
+    const float w = blend(a_lo, a_hi);
+    const float a = w * at<float>(color, 0xC);
+    for (int i = 0; i < 3; i++) at<float>(out, i * 4) = rgb[i];
+    at<float>(out, 0xC) = a;
+}
+
+}  // namespace decomp
+
+// cdSimpleUVAnim_GetUVParams (ecx the shader, out; ret 4): eax the last word copied
+DECOMP_FUNC(0004D560) {
+    ctx.eax = decomp::cdSimpleUVAnim_GetUVParams(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// cdDebug_GetSortInfo (ecx the node, out; ret 4)
+DECOMP_FUNC(00046BB0) {
+    decomp::cdDebug_GetSortInfo(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax, ctx.ecx, ctx.edx);
+    ctx.esp += 4 + 4;
+}
+
+// cdSimpleAlpha_PulseColor (eax the out, ecx the colour, xmm1 the time; rgb_lo, rgb_hi, a_lo, a_hi, rate; cdecl)
+DECOMP_FUNC(00049CD0) {
+    using decomp::ArgF;
+    decomp::cdSimpleAlpha_PulseColor(ctx.eax, ctx.ecx, ctx.xmm[1].f[0], ArgF(ctx, 0), ArgF(ctx, 1), ArgF(ctx, 2),
+                                     ArgF(ctx, 3), ArgF(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
