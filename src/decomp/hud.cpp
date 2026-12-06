@@ -229,6 +229,191 @@ uint32_t HudCompIconCount_SetWidescreen(uint32_t self, uint32_t wide, float cent
     return ScaleXForAspect(wide & 0xFF, Element(self, 0xC), center_x);
 }
 
+// the compass for a wide screen or not: the needle (+8) reset (+0x90) and turned to the heading (+0x38, degrees to
+// radians by 0x83edd8; +0x4c with 1); on a wide screen it is scaled about (50, its y) (+0xa0 gives the y on the x87
+// stack; +0x50 with 50, y, 0.75, 1, 1); then both pictures (+0xc, +0x10) about the centre x
+uint32_t HudCompCompass_SetWidescreen(uint32_t self, uint32_t wide, float center_x) {
+    X86Context& ctx = *t_ctx;
+    Pushed push_ebx(ctx.ebx), push_esi(self);
+    {
+        const uint32_t needle = Element(self, 8);
+        const uint32_t vt = at<uint32_t>(needle, 0);
+        CallRegs(at<uint32_t>(vt, 0x90), {{&X86Context::ecx, needle}, {&X86Context::eax, vt}}, {});
+    }
+    {
+        const uint32_t needle = Element(self, 8);
+        const float angle = at<float>(self, 0x38) * g(0x0083EDD8);
+        ctx.xmm[0].u[0] = Bits(angle), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+        const uint32_t vt = at<uint32_t>(needle, 0);
+        CallRegs(at<uint32_t>(vt, 0x4C), {{&X86Context::ecx, needle}, {&X86Context::edx, vt}}, {Bits(angle), 1});
+    }
+    if (wide & 0xFF) {
+        Pushed push_edi(ctx.edi);
+        const uint32_t needle = Element(self, 8);
+        const uint32_t vt = at<uint32_t>(needle, 0);
+        CallRegs(at<uint32_t>(vt, 0xA0), {{&X86Context::ecx, needle}, {&X86Context::edx, vt}, {&X86Context::eax, needle},
+                                          {&X86Context::edi, vt}},
+                 {});
+        const float y = float(X87_ST(0));
+        x87_pop(ctx);
+        CallRegs(at<uint32_t>(vt, 0x50), {{&X86Context::ecx, Element(self, 8)}, {&X86Context::edi, vt}},
+                 {0x42480000, Bits(y), 0x3F400000, 0x3F800000, 1});
+    }
+    ctx.xmm[3].u[0] = Bits(center_x), ctx.xmm[3].u[1] = 0, ctx.xmm[3].u[2] = 0, ctx.xmm[3].u[3] = 0;
+    ScaleXForAspect(wide & 0xFF, Element(self, 0xC), center_x);
+    return ScaleXForAspect(wide & 0xFF, Element(self, 0x10), center_x);
+}
+
+// HudCompCompass's constructor (this in edx): visible, its vtable 0x82884c, the pictures (+8..+0x30) none, the
+// heading and +0x34 zero, the marker lists (actors +0x40, firing enemies +0x540, +0xa40, tanks +0xe28, objectives
+// +0x1210) and the counts after them cleared. eax this, ecx 0 and xmm0 zero as the game leaves them
+uint32_t HudCompCompass_Ctor(uint32_t self) {
+    for (uint32_t o = 8; o <= 0x30; o += 4) at<uint32_t>(self, o) = 0;
+    at<uint8_t>(self, 0x3C) = 0;
+    at<uint8_t>(self, 4) = 1;
+    at<uint32_t>(self, 0) = 0x0082884C;
+    at<float>(self, 0x34) = 0.0f;
+    at<float>(self, 0x38) = 0.0f;
+    std::memset(kernel::HostPtr(self + 0x40), 0, 0x500);
+    std::memset(kernel::HostPtr(self + 0x540), 0, 0x500);
+    std::memset(kernel::HostPtr(self + 0xA40), 0, 0x3E8);
+    std::memset(kernel::HostPtr(self + 0xE28), 0, 0x3E8);
+    std::memset(kernel::HostPtr(self + 0x1210), 0, 0x1C0);
+    at<uint16_t>(self, 0x13D0) = 0;
+    at<uint16_t>(self, 0x13D2) = 0;
+    at<uint32_t>(self, 0x13D4) = 0;
+    at<uint32_t>(self, 0x13D8) = 0;
+    X86Context& ctx = *t_ctx;
+    ctx.ecx = 0;
+    for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = 0;
+    return self;
+}
+
+// a marker's angle on the compass: the view's yaw (0x972bf4) less the marker's, through the 16-bit angle (182.04 per
+// degree 0x83ebd8, & 0xffff, 360 / 65536 0x83ebd4)
+float CompassMarkerAngle(float yaw) {
+    float d = g(0x00972BF4) - yaw;
+    d = d * g(0x0083EBD8);
+    const int32_t n = sse_cvtt(d) & 0xFFFF;
+    return float(n) * g(0x0083EBD4);
+}
+
+// the actor markers (+0x40) or the firing enemies (+0x540), 32 of 0x28 bytes (+0 x, +4 y, +8 alpha, +0xc shown, +0x14
+// yaw), each drawn with the list's picture (+0x14 or +0x2c)
+void HudCompCompass_DrawMarkers(uint32_t self, uint32_t list, uint32_t picture) {
+    for (uint32_t i = 0; i < 32; i++) {
+        const uint32_t m = self + list + i * 0x28;
+        if (at<uint8_t>(m, 0xC) == 0) continue;
+        const uint32_t pic = at<uint32_t>(self, picture);
+        const uint32_t vt = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt, 0x90), {{&X86Context::ecx, pic}, {&X86Context::eax, vt}}, {});
+        const float angle = CompassMarkerAngle(at<float>(m, 0x14));
+        t_ctx->xmm[0].u[0] = Bits(angle);
+        const uint32_t vt1 = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt1, 0x8C), {{&X86Context::ecx, pic}, {&X86Context::edx, vt1}, {&X86Context::eax, at<uint32_t>(m, 4)}},
+                 {at<uint32_t>(m, 0), at<uint32_t>(m, 4)});
+        float r = angle * g(0x0083ED00);
+        r = r / g(0x0083EB60);
+        t_ctx->xmm[0].u[0] = Bits(r);
+        const uint32_t vt2 = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt2, 0x4C), {{&X86Context::ecx, pic}, {&X86Context::edx, vt2}}, {Bits(r), 1});
+        const uint32_t alpha = at<uint32_t>(m, 8);
+        const uint32_t vt3 = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt3, 0x78), {{&X86Context::ecx, pic}, {&X86Context::eax, vt3}}, {alpha});
+        const uint32_t vt4 = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt4, 0x44), {{&X86Context::ecx, pic}, {&X86Context::edx, vt4}}, {});
+    }
+}
+
+// the tank markers (+0xe28, 25 of 0x28 bytes, the same fields and their own picture at +0x24), turned a further 90
+// degrees (0x83eb64)
+void HudCompCompass_DrawTankMarkers(uint32_t self) {
+    for (uint32_t i = 0; i < 25; i++) {
+        const uint32_t m = self + 0xE28 + i * 0x28;
+        if (at<uint8_t>(m, 0xC) == 0 || at<uint32_t>(m, 0x24) == 0) continue;
+        const uint32_t pic = at<uint32_t>(m, 0x24);
+        const float angle = CompassMarkerAngle(at<float>(m, 0x14));
+        t_ctx->xmm[0].u[0] = Bits(angle);
+        const uint32_t vt = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt, 0x90), {{&X86Context::ecx, pic}, {&X86Context::edx, vt}}, {});
+        const uint32_t x = at<uint32_t>(m, 0), y = at<uint32_t>(m, 4);
+        const uint32_t vt1 = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt1, 0x8C), {{&X86Context::ecx, pic}, {&X86Context::eax, vt1}, {&X86Context::edx, x}}, {x, y});
+        float r = angle + g(0x0083EB64);
+        r = r * g(0x0083ED00);
+        r = r / g(0x0083EB60);
+        t_ctx->xmm[0].u[0] = Bits(r);
+        const uint32_t vt2 = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt2, 0x4C), {{&X86Context::ecx, pic}, {&X86Context::eax, vt2}}, {Bits(r), 1});
+        const uint32_t alpha = at<uint32_t>(m, 8);
+        const uint32_t vt3 = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt3, 0x78), {{&X86Context::ecx, pic}, {&X86Context::edx, vt3}, {&X86Context::eax, alpha}}, {alpha});
+        const uint32_t vt4 = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt4, 0x44), {{&X86Context::ecx, pic}, {&X86Context::edx, vt4}}, {});
+    }
+}
+
+// the objective markers (+0x1210, 16 of 0x1c bytes: +0 x, +4 y, +8 alpha, +0xc shown, +0x10 the arrow's alpha, +0x14
+// its angle, +0x18 the arrow shown, +0x19 and +0x1a the kind): each placed and drawn with the picture of its kind (+0x20,
+// +0x24, else +0x28), then with the arrow shown the arrow picture (+0x1c) reset, faded, placed, turned (+0x5c with 1)
+// and drawn
+void HudCompCompass_DrawMarkerList(uint32_t self) {
+    constexpr auto kEcx = &X86Context::ecx;
+    constexpr auto kEax = &X86Context::eax;
+    constexpr auto kEdx = &X86Context::edx;
+    for (uint32_t i = 0; i < 16; i++) {
+        const uint32_t m = self + 0x1210 + i * 0x1C;
+        if (at<uint8_t>(m, 0xC) == 0) continue;
+        const uint32_t pic = at<uint8_t>(m, 0x19) ? Element(self, 0x20) : at<uint8_t>(m, 0x1A) ? Element(self, 0x24) : Element(self, 0x28);
+        if (pic != 0) {
+            const uint32_t vt = at<uint32_t>(pic, 0);
+            CallRegs(at<uint32_t>(vt, 0x8C), {{kEcx, pic}, {kEax, vt}}, {at<uint32_t>(m, 0), at<uint32_t>(m, 4)});
+            const uint32_t vt1 = at<uint32_t>(pic, 0);
+            CallRegs(at<uint32_t>(vt1, 0x78), {{kEcx, pic}, {kEax, vt1}}, {at<uint32_t>(m, 8)});
+            const uint32_t vt2 = at<uint32_t>(pic, 0);
+            CallRegs(at<uint32_t>(vt2, 0x44), {{kEcx, pic}, {kEdx, vt2}}, {});
+        }
+        if (at<uint8_t>(m, 0x18) == 0) continue;
+        uint32_t arrow = Element(self, 0x1C);
+        uint32_t vt = at<uint32_t>(arrow, 0);
+        CallRegs(at<uint32_t>(vt, 0x90), {{kEcx, arrow}, {kEax, vt}}, {});
+        arrow = Element(self, 0x1C);
+        vt = at<uint32_t>(arrow, 0);
+        CallRegs(at<uint32_t>(vt, 0x78), {{kEcx, arrow}, {kEdx, vt}, {kEax, at<uint32_t>(m, 0x10)}}, {at<uint32_t>(m, 0x10)});
+        arrow = Element(self, 0x1C);
+        vt = at<uint32_t>(arrow, 0);
+        CallRegs(at<uint32_t>(vt, 0x8C), {{kEcx, arrow}, {kEdx, vt}, {kEax, at<uint32_t>(m, 0)}}, {at<uint32_t>(m, 0), at<uint32_t>(m, 4)});
+        arrow = Element(self, 0x1C);
+        vt = at<uint32_t>(arrow, 0);
+        CallRegs(at<uint32_t>(vt, 0x5C), {{kEcx, arrow}, {kEdx, vt}, {kEax, at<uint32_t>(m, 0x14)}}, {at<uint32_t>(m, 0x14), 1});
+        arrow = Element(self, 0x1C);
+        vt = at<uint32_t>(arrow, 0);
+        CallRegs(at<uint32_t>(vt, 0x44), {{kEcx, arrow}, {kEdx, vt}}, {});
+    }
+}
+
+// an icon with a count: its count (+0x10, one more with the extra icon +0x14) of icons in rows of 8 leftwards and
+// upwards from (580, 410), 24 pixels apart; the extra one (+0x18 its place) drawn with the second picture (+0xc),
+// the others with the first (+8); nothing when hidden or without the second picture
+void HudCompIconCount_Draw(uint32_t self) {
+    if (!Visible(self) || Element(self, 0xC) == 0) return;
+    int32_t n = at<int32_t>(self, 0x10);
+    if (at<uint8_t>(self, 0x14)) n++;
+    for (int32_t i = 0; i < n; i++) {
+        const uint32_t col = uint32_t(i) % 8, row = uint32_t(i) / 8;
+        const float x = float(int32_t(0x244 - col * 24));
+        const float y = float(int32_t(0x19A - row * 24));
+        const bool extra = at<uint8_t>(self, 0x14) && uint32_t(i) == at<uint32_t>(self, 0x18);
+        const uint32_t pic = Element(self, extra ? 0xC : 8);
+        const uint32_t vt = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt, 0x8C), {{&X86Context::ecx, pic}, {extra ? &X86Context::edx : &X86Context::eax, vt}},
+                 {Bits(x), Bits(y)});
+        const uint32_t pic2 = Element(self, extra ? 0xC : 8);
+        const uint32_t vt2 = at<uint32_t>(pic2, 0);
+        CallRegs(at<uint32_t>(vt2, 0x44), {{&X86Context::ecx, pic2}, {extra ? &X86Context::edx : &X86Context::eax, vt2}}, {});
+    }
+}
+
 // HudCompMeter's constructor: visible, its vtable 0x8299b8, no panel (+8), the 12 pip pairs (+0xc..) empty,
 // +0xe4, +0xe8 and the float +0xec zero
 void HudCompMeter_Ctor(uint32_t self) {
@@ -380,4 +565,44 @@ DECOMP_FUNC(003242B0) {
 DECOMP_FUNC(00324480) {
     ctx.eax = decomp::HudCompGrenades_Setup(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
+}
+
+// the compass in ecx; the flag and the centre x on the stack (ret 8); eax as the last call left it
+DECOMP_FUNC(00317FB0) {
+    ctx.eax = decomp::HudCompCompass_SetWidescreen(ctx.ecx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// this in edx; eax this
+DECOMP_FUNC(00318400) {
+    ctx.eax = decomp::HudCompCompass_Ctor(ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the compass in ebx
+DECOMP_FUNC(00317E50) {
+    decomp::HudCompCompass_DrawMarkers(ctx.ebx, 0x40, 0x14);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00317F00) {
+    decomp::HudCompCompass_DrawMarkers(ctx.ebx, 0x540, 0x2C);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the compass in eax
+DECOMP_FUNC(00317D90) {
+    decomp::HudCompCompass_DrawTankMarkers(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the compass in edi
+DECOMP_FUNC(00311270) {
+    decomp::HudCompCompass_DrawMarkerList(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// this in ecx
+DECOMP_FUNC(00310B80) {
+    decomp::HudCompIconCount_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
 }

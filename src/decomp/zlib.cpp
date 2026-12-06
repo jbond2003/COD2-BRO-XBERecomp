@@ -29,6 +29,32 @@ struct Scratch {
     uint32_t eax, ecx, edx;
 };
 
+
+// a copy the way the game's rep movsd then rep movsb does it: n / 4 words, then n % 4 bytes, forwards
+void CopyWordsThenBytes(uint32_t dst, uint32_t src, uint32_t n) {
+    uint32_t i = 0;
+    for (; i + 4 <= (n & ~3u); i += 4) at<uint32_t>(dst, i) = at<uint32_t>(src, i);
+    for (; i < n; i++) at<uint8_t>(dst, i) = at<uint8_t>(src, i);
+}
+
+// one run of the window copied out: n bytes from q (at most avail_out, z +0x10) to p; Z_BUF_ERROR (-5) becomes Z_OK
+// once anything is copied; avail_out and total_out (+0x14) counted; the check (blocks +0x38 its function, +0x3c the
+// value) run over them into the stream's adler (+0x30)
+void FlushRun(uint32_t s, uint32_t z, uint32_t& p, uint32_t& q, uint32_t n, uint32_t r_slot) {
+    const uint32_t avail = at<uint32_t>(z, 0x10);
+    if (n > avail) n = avail;
+    if (n != 0 && kernel::R32(r_slot) == 0xFFFFFFFBu) kernel::W32(r_slot, 0);
+    at<uint32_t>(z, 0x10) = avail - n;
+    at<uint32_t>(z, 0x14) += n;
+    if (const uint32_t check = at<uint32_t>(s, 0x38); check != 0) {
+        const uint32_t v = Call(check, {at<uint32_t>(s, 0x3C), q, n});
+        at<uint32_t>(s, 0x3C) = v;
+        at<uint32_t>(z, 0x30) = v;
+    }
+    CopyWordsThenBytes(p, q, n);
+    p += n;
+    q += n;
+}
 }  // namespace
 
 // zlib's putShortMSB: the 16-bit value b onto the pending output, high byte first. ecx: the new pending count, edx:
@@ -370,6 +396,54 @@ Scratch build_bl_tree(uint32_t s) {
     return {uint32_t(max_blindex), opt_len, bits};
 }
 
+
+// zlib's inflate_flush: as much of the inflate window (blocks state s: +0x28 window, +0x2c end, +0x30 read, +0x34
+// write) as fits copied out to the stream z (+0xc next_out): from read up to write, or to the end and then from the
+// window's start (write back at the start too when it was at the end). The game keeps its read pointer in s's argument
+// slot and the result in r's (slots from the entry esp); ecx and edx the output pointer as it leaves them (its local,
+// popped into ecx)
+uint32_t inflate_flush(uint32_t s, uint32_t z, uint32_t entry) {
+    const uint32_t s_slot = entry + 4, r_slot = entry + 0xC;
+    uint32_t p = at<uint32_t>(z, 0x0C);
+    uint32_t q = at<uint32_t>(s, 0x30);
+    kernel::W32(s_slot, q);
+    const uint32_t write = at<uint32_t>(s, 0x34);
+    FlushRun(s, z, p, q, (q <= write ? write : at<uint32_t>(s, 0x2C)) - q, r_slot);
+    if (q == at<uint32_t>(s, 0x2C)) {
+        q = at<uint32_t>(s, 0x28);
+        if (at<uint32_t>(s, 0x34) == at<uint32_t>(s, 0x2C)) at<uint32_t>(s, 0x34) = q;
+        FlushRun(s, z, p, q, at<uint32_t>(s, 0x34) - q, r_slot);
+        kernel::W32(s_slot, q);
+    }
+    at<uint32_t>(z, 0x0C) = p;
+    at<uint32_t>(s, 0x30) = q;
+    t_ctx->ecx = p;
+    t_ctx->edx = p;
+    return kernel::R32(r_slot);
+}
+
+// zlib's adler32: the Adler-32 checksum adler carried over len bytes of buf (1 without a buffer), in runs of at most
+// 5552 bytes (0x15b0) between the modulo 65521 steps. ecx the low sum and edx the last remainder as the game leaves them
+uint32_t adler32(uint32_t adler, uint32_t buf, uint32_t len) {
+    X86Context& c = *t_ctx;
+    uint32_t s1 = adler & 0xFFFF, s2 = adler >> 16;
+    c.ecx = s1;
+    if (buf == 0) return 1;
+    while (len > 0) {
+        const uint32_t k = len < 0x15B0 ? len : 0x15B0;
+        len -= k;
+        for (uint32_t i = 0; i < k; i++) {
+            s1 += at<uint8_t>(buf, i);
+            s2 += s1;
+        }
+        buf += k;
+        s1 %= 0xFFF1;
+        s2 %= 0xFFF1;
+        c.ecx = s1;
+        c.edx = s2;
+    }
+    return (s2 << 16) | s1;
+}
 }  // namespace decomp
 
 namespace {
@@ -477,5 +551,17 @@ DECOMP_FUNC(0005B2C0) {
 // the state in eax
 DECOMP_FUNC(0005C510) {
     SetScratch(ctx, decomp::build_bl_tree(ctx.eax));
+    decomp::ReturnCdecl(ctx);
+}
+
+// inflate_flush(s, z, r): the result in eax
+DECOMP_FUNC(0005D8F0) {
+    ctx.eax = decomp::inflate_flush(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// adler32(adler, buf, len)
+DECOMP_FUNC(0005ADA0) {
+    ctx.eax = decomp::adler32(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     decomp::ReturnCdecl(ctx);
 }
