@@ -33,3 +33,8 @@
 | CL_DecAnimWeight_f (the anim weight cvar lowered by a frame's step, not below 0) | 0x002CCF40 | cl_main.cpp | instruction by instruction; 300 made-up cases incl. zero, -0 and NaN timescales, all identical (eax too) |
 | CL_IncAnimWeight_f (the anim weight cvar raised by a frame's step, not above 1) | 0x002CCFB0 | cl_main.cpp | instruction by instruction; 300 made-up cases incl. zero, -0 and NaN timescales, all identical (eax too) |
 | CL_StopAllRumble (the active pad's motors stopped and the two rumble lists freed) | 0x00298D30 | cl_main.cpp | instruction by instruction; 300 made-up cases in the mission (the real rumble state and made-up empty ones, pads -1..3), all identical (eax too) |
+
+Left out (not checkable yet):
+- 0x002CD020 CL_ClearState: its S_StopAllSounds call (0x002C8D60, decompiled in snd.cpp) faults in the play checker's second run (host sound state changed by the first run); needs a made-up test with the sound system loaded.
+- 0x002B3250 CL_ScaledMilliseconds: Sys_Milliseconds reads rdtsc, so no two runs agree (3 of 300 play calls differ by the clock).
+- 0x002CD090 CL_CharEventFiltered: the path that calls CL_CharEvent crashes or hangs the original in made-up tests (console field and the renderer's text width import not set up).
