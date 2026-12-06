@@ -428,6 +428,139 @@ uint32_t SV_LinkStaticModelToSector(uint32_t model) {
     return CallReg(&X86Context::edi, sector, 0x002B1F70, {mins, maxs});
 }
 
+// SV_UpdateServerCommandsToClient: the reliable commands the client has not acknowledged (+0x1c) up to its last
+// (+0x18) written to the message: for each the byte 5, its sequence (4 bytes, low first) and its text
+// (MSG_WriteString 0x002b1b60, the string in eax and the message in ebx; the text +0xc of its slot modulo 0x40, or
+// the empty string at 0x008fef0c when the client has no commands +4 or the slot's length +0x10 is 0); then the last
+// sent (+0x20) is the last. eax as the game leaves it
+uint32_t SV_UpdateServerCommandsToClient(uint32_t msg, uint32_t client) {
+    uint32_t i = at<uint32_t>(client, 0x1C) + 1;
+    if (int32_t(i) > int32_t(at<uint32_t>(client, 0x18))) {
+        at<uint32_t>(client, 0x20) = at<uint32_t>(client, 0x18);
+        return i;
+    }
+    X86Context& c = *t_ctx;
+    GuestPush saved({i, c.ebx, c.ebp, c.edi});  // the sequence's slot and the saved registers
+    const uint32_t none = title_global<uint32_t>(0x008FEF0C);
+    auto put = [&](uint8_t b) {
+        const uint32_t n = at<uint32_t>(msg, 0x0C);
+        at<uint8_t>(at<uint32_t>(msg, 4), n) = b;
+        at<uint32_t>(msg, 0x0C) = n + 1;
+    };
+    do {
+        put(5);
+        put(uint8_t(i));
+        put(uint8_t(i >> 8));
+        put(uint8_t(i >> 16));
+        put(uint8_t(i >> 24));
+        const uint32_t slot = i & 0x3F;
+        uint32_t text = none;
+        if (at<uint32_t>(client, 4) && at<uint32_t>(at<uint32_t>(client, 0x10), slot * 4))
+            text = at<uint32_t>(at<uint32_t>(client, 0x0C), slot * 4);
+        CallRegs(0x002B1B60, {{&X86Context::eax, text}, {&X86Context::ebx, msg}, {&X86Context::ebp, none}}, {});
+        i++;
+    } while (int32_t(i) <= int32_t(at<uint32_t>(client, 0x18)));
+    const uint32_t last = at<uint32_t>(client, 0x18);
+    at<uint32_t>(client, 0x20) = last;
+    return last;
+}
+
+// SV_BuildClientSnapshot: the client's entity (the handle +0x164: index the low 12 bits, below 0x540, in the table
+// at 0x0097a968 of {entity, serial}) has its player state (+0x23c, 0x520 bytes) copied into the client (+0x170);
+// an error (Com_Error) when that state has no +0x7c. Its eye (origin +0, +4, +8 plus the view height +0xac) goes
+// through 0x002d9cc0 (the eye in esi, the lean +0x4c in xmm1, the z in xmm0, +0xa0, 16 and 20 on the stack), then the
+// entities seen from it are gathered (0x002c1060, eax 0, the eye in edx) and sent (0x002c4c50) for the entity's
+// +0x224. eax as the game leaves it (the index when there is no entity)
+uint32_t SV_BuildClientSnapshot(uint32_t client) {
+    X86Context& c = *t_ctx;
+    const uint32_t handle = at<uint32_t>(client, 0x164);
+    const uint32_t index = handle & 0xFFF;
+    if (int32_t(index) >= 0x540) return index;
+    if ((handle >> 12) != title_global<uint32_t>(0x0097A96C + index * 8)) return index;
+    const uint32_t ent = title_global<uint32_t>(0x0097A968 + index * 8);
+    if (!ent) return index;
+    const uint32_t ps = at<uint32_t>(ent, 0x23C);
+    const uint32_t copy = client + 0x170;
+    for (uint32_t i = 0; i < 0x148; i++) at<uint32_t>(copy, i * 4) = at<uint32_t>(ps, i * 4);
+    if (!at<uint32_t>(copy, 0x7C)) Call(kComError, {1, 0x00832B64});
+    // the game's frame: 12 bytes for the eye, then the saved esi and ebx
+    struct EspGuard {
+        uint32_t esp = t_ctx->esp;
+        ~EspGuard() { t_ctx->esp = esp; }
+    } keep;
+    const uint32_t entry = c.esp;
+    const uint32_t eye = entry - 0x0C;
+    kernel::W32(entry - 0x10, c.esi);
+    kernel::W32(entry - 0x14, c.ebx);
+    c.esp = entry - 0x14;
+    at<float>(eye, 0) = at<float>(copy, 0);
+    at<float>(eye, 4) = at<float>(copy, 4);
+    const float z = at<float>(copy, 0xAC) + at<float>(copy, 8);
+    at<float>(eye, 8) = z;
+    c.xmm[1].f[0] = at<float>(copy, 0x4C);
+    for (int i = 1; i < 4; i++) c.xmm[1].u[i] = 0;
+    c.xmm[0].f[0] = z;
+    for (int i = 1; i < 4; i++) c.xmm[0].u[i] = 0;
+    const uint32_t lean = at<uint32_t>(copy, 0xA0);
+    CallRegs(0x002D9CC0, {{&X86Context::esi, eye}, {&X86Context::ecx, lean}, {&X86Context::eax, copy},
+                          {&X86Context::ebx, ent}, {&X86Context::edx, client}},
+             {lean, 0x41800000, 0x41A00000});
+    const uint32_t other = at<uint32_t>(ent, 0x224);
+    kernel::W32(entry - 0x18, other);  // its slot stays for both calls
+    c.esp = entry - 0x18;
+    const uint32_t list = CallRegs(0x002C1060, {{&X86Context::eax, 0}, {&X86Context::edx, eye}, {&X86Context::esi, eye},
+                                                {&X86Context::ebx, other}}, {});
+    // the game calls on with the same argument slot, as the first call left it
+    return CallRegs(0x002C4C50, {{&X86Context::edx, list}, {&X86Context::esi, eye}, {&X86Context::ebx, other}}, {});
+}
+
+// SV_SendClientMessages: the client's snapshot built (SV_BuildClientSnapshot 0x002e02c0, the client in edx) and its
+// message made in a zeroed 0x800-byte buffer on the stack (the record: +0 0, +4 the buffer, +8 0x800, +0xc the size,
+// +0x10 0, +0x14 the client's +0x60): that value (4 bytes), the reliable commands (0x002b80f0), the snapshot header
+// (0x002af350) and the byte 8; 0x0093e6b8 = 0x00947b0c, then the message sent through the client's netchan (+0x690,
+// 0x002b1480, with the size and the buffer). The frame is the game's: 8-aligned below the saved ebp, 0x820 bytes, then
+// the saved esi and edi. eax as the game leaves it
+uint32_t SV_SendClientMessages(uint32_t client) {
+    X86Context& c = *t_ctx;
+    struct EspGuard {
+        uint32_t esp = t_ctx->esp;
+        ~EspGuard() { t_ctx->esp = esp; }
+    } keep;
+    const uint32_t entry = c.esp;
+    kernel::W32(entry - 4, c.ebp);
+    const uint32_t frame = ((entry - 4) & ~7u) - 0x820 - 8;
+    kernel::W32(frame + 4, c.esi);
+    kernel::W32(frame, c.edi);
+    c.esp = frame;
+    const uint32_t ebp = entry - 4;  // the game's frame pointer while it calls
+    CallRegs(0x002E02C0, {{&X86Context::edx, client}, {&X86Context::ebp, ebp}}, {});
+    const uint32_t msg = frame + 0x0C;
+    const uint32_t buffer = frame + 0x28;
+    at<uint32_t>(msg, 0) = 0;
+    at<uint32_t>(msg, 4) = 0;
+    at<uint32_t>(msg, 8) = 0;
+    at<uint32_t>(msg, 4) = buffer;
+    at<uint32_t>(msg, 0x10) = 0;
+    for (uint32_t i = 0; i < 0x800; i += 4) at<uint32_t>(buffer, i) = 0;
+    const uint32_t seq = at<uint32_t>(client, 0x60);
+    at<uint8_t>(buffer, 0) = uint8_t(seq);
+    at<uint8_t>(buffer, 1) = uint8_t(seq >> 8);
+    at<uint32_t>(msg, 0x14) = seq;
+    at<uint8_t>(buffer, 2) = uint8_t(seq >> 16);
+    at<uint8_t>(buffer, 3) = uint8_t(seq >> 24);
+    at<uint32_t>(msg, 8) = 0x800;
+    at<uint32_t>(msg, 0x0C) = 4;
+    CallRegs(0x002B80F0, {{&X86Context::eax, msg}, {&X86Context::esi, client}, {&X86Context::ebx, client},
+                          {&X86Context::ebp, ebp}}, {});
+    CallRegs(0x002AF350, {{&X86Context::esi, msg}, {&X86Context::ebx, client}, {&X86Context::ebp, ebp}}, {});
+    const uint32_t data = at<uint32_t>(msg, 4);
+    const uint32_t size = at<uint32_t>(msg, 0x0C);
+    at<uint8_t>(data, size) = 8;
+    title_global<uint32_t>(0x0093E6B8) = title_global<uint32_t>(0x00947B0C);
+    return CallRegs(0x002B1480, {{&X86Context::eax, client + 0x690}, {&X86Context::ebx, client}, {&X86Context::ebp, ebp}},
+                    {size + 1, data});
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002E6D80) {
@@ -544,5 +677,23 @@ DECOMP_FUNC(002AACB0) {
 // the static model in ecx
 DECOMP_FUNC(002BA910) {
     ctx.eax = decomp::SV_LinkStaticModelToSector(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the message in eax, the client in esi
+DECOMP_FUNC(002B80F0) {
+    ctx.eax = decomp::SV_UpdateServerCommandsToClient(ctx.eax, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the client in edx
+DECOMP_FUNC(002E02C0) {
+    ctx.eax = decomp::SV_BuildClientSnapshot(ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the client in ebx
+DECOMP_FUNC(002E4750) {
+    ctx.eax = decomp::SV_SendClientMessages(ctx.ebx);
     decomp::ReturnCdecl(ctx);
 }

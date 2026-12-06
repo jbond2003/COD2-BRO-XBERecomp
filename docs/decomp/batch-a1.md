@@ -19,3 +19,6 @@
 | SV_SetBrushModel (an entity's brush model looked up, its bounds set, the entity linked) | 0x002D87A0 | sv.cpp | instruction by instruction; checked in play, 10 calls, all identical |
 | SV_UnlinkEntity (an entity taken out of its world sector, empty sectors freed, contents recomputed up the tree) | 0x002AACB0 | sv.cpp | instruction by instruction; checked in play, 600 calls, and 20,000 made-up sector trees, all identical |
 | SV_LinkStaticModelToSector (a static model linked into the sector that holds it, the bounds cut down on the way) | 0x002BA910 | sv.cpp | instruction by instruction; checked in play, 10 calls, all identical |
+| SV_UpdateServerCommandsToClient (the client's unacknowledged reliable commands written to its message) | 0x002B80F0 | sv.cpp | instruction by instruction; checked in play, 600 calls, and 20,000 made-up clients and messages, all identical; a planted change was caught |
+| SV_BuildClientSnapshot (the client's player state copied, its eye adjusted, the entities it sees gathered and sent) | 0x002E02C0 | sv.cpp | instruction by instruction, at the game's esp; checked in play, 600 calls, all identical |
+| SV_SendClientMessages (the client's message built in a stack buffer and sent through its netchan) | 0x002E4750 | sv.cpp | instruction by instruction, in the game's frame layout; checked in play, 600 calls, all identical |
