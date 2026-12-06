@@ -17,8 +17,9 @@ cp -aL "$REPO/.local/decomp_hdd" hdd
 # notification in the first run, so the second would wait forever; SndBank_UpdateLoads and S_UpdateChannels meet
 # host-side sound clock copies and a DirectSound object made again on a bank load; all checked by made-up calls or in
 # other calls; UIMenu_OnAccept starts the game, which opens files, and the second run gets new host file handle
-# numbers (0x920DA0, 0x920EAC); it is checked by made-up calls
-env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=0028B960,0028B6A0,0008E560,000A98A0,000AA370,000A7920,002CE9C0,002C8F60,000C6080,002C8C20,0030EF20 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
+# numbers (0x920DA0, 0x920EAC); CL_ClearConfigstrings runs a sound update that reads the clock (0x90A8A4); IN_PadCreate
+# gets a new host XInput handle; all checked by made-up calls
+env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=0028B960,0028B6A0,0008E560,000A98A0,000AA370,000A7920,002CE9C0,002C8F60,000C6080,002C8C20,0030EF20,002AC450,00055E40 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
 PID=$!
 press() { echo "$1" > cmd; sleep "$2"; }
 sleep 12
