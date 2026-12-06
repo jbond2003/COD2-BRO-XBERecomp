@@ -1949,3 +1949,315 @@ DECOMP_FUNC(0004D0B0) {
     ctx.eax = material, ctx.ecx = decomp::at<uint32_t>(material, 0x20), ctx.edx = delta;
     ctx.esp += 4 + 8;
 }
+
+// The render lists' sorts: the C++ library's introsort (heaps, median of three, insertion sort, rotate and the
+// partition) over arrays of {node, key} pairs (8 bytes). The opaque list sorts its unsigned keys (+4) ascending; the
+// translucent list its float keys (+4) descending, equal (or unordered) keys by node (+0) ascending. Positions in
+// the heap functions are element indexes, the others take element addresses.
+namespace decomp {
+namespace {
+
+// a pair's node and key
+uint32_t PairNode(uint32_t p) { return at<uint32_t>(p, 0); }
+uint32_t PairKey(uint32_t p) { return at<uint32_t>(p, 4); }
+
+// whether pair a goes before pair b (a node and key given directly for a value held apart)
+bool OpaqueLess(uint32_t, uint32_t a_key, uint32_t, uint32_t b_key) { return a_key < b_key; }
+bool TranslucentLess(uint32_t a_node, uint32_t a_key, uint32_t b_node, uint32_t b_key) {
+    const float a = std::bit_cast<float>(a_key), b = std::bit_cast<float>(b_key);
+    if (a > b) return true;
+    if (b > a) return false;
+    return a_node < b_node;
+}
+using PairLess = bool (*)(uint32_t, uint32_t, uint32_t, uint32_t);
+bool Less(PairLess less, uint32_t a, uint32_t b) { return less(PairNode(a), PairKey(a), PairNode(b), PairKey(b)); }
+
+// pair `to` set from pair `from`, and two pairs swapped (node, then key)
+void CopyPair(uint32_t to, uint32_t from) {
+    at<uint32_t>(to, 0) = at<uint32_t>(from, 0);
+    at<uint32_t>(to, 4) = at<uint32_t>(from, 4);
+}
+void SwapPair(uint32_t a, uint32_t b) {
+    for (uint32_t off : {0u, 4u}) {
+        const uint32_t t = at<uint32_t>(a, off);
+        at<uint32_t>(a, off) = at<uint32_t>(b, off);
+        at<uint32_t>(b, off) = t;
+    }
+}
+
+uint32_t Elem(uint32_t first, int32_t i) { return first + uint32_t(i) * 8; }
+int32_t Count(uint32_t first, uint32_t last) { return int32_t(last - first) >> 3; }
+
+// std::_Push_heap: the value moved up from `hole` while its parent goes after it, no higher than `top`
+void PushHeap(PairLess less, uint32_t first, int32_t hole, int32_t top, uint32_t node, uint32_t key) {
+    for (int32_t parent = (hole - 1) / 2; top < hole && less(PairNode(Elem(first, parent)), PairKey(Elem(first, parent)), node, key);
+         parent = (hole - 1) / 2) {
+        CopyPair(Elem(first, hole), Elem(first, parent));
+        hole = parent;
+    }
+    at<uint32_t>(Elem(first, hole), 0) = node;
+    at<uint32_t>(Elem(first, hole), 4) = key;
+}
+
+// std::_Adjust_heap: the hole moved down to a leaf along the larger children, then the value pushed up from it
+void AdjustHeap(PairLess less, uint32_t first, int32_t hole, int32_t len, uint32_t node, uint32_t key) {
+    const int32_t top = hole;
+    int32_t child = Wrap(uint32_t(hole) * 2 + 2);
+    for (; child < len; child = Wrap(uint32_t(child) * 2 + 2)) {
+        if (Less(less, Elem(first, child), Elem(first, child - 1))) child--;
+        CopyPair(Elem(first, hole), Elem(first, child));
+        hole = child;
+    }
+    if (child == len) {
+        CopyPair(Elem(first, hole), Elem(first, len - 1));
+        hole = len - 1;
+    }
+    PushHeap(less, first, hole, top, node, key);
+}
+
+// std::make_heap
+void MakeHeap(PairLess less, uint32_t first, uint32_t last) {
+    const int32_t n = Count(first, last);
+    for (int32_t parent = n / 2; parent > 0;) {
+        parent--;
+        AdjustHeap(less, first, parent, n, PairNode(Elem(first, parent)), PairKey(Elem(first, parent)));
+    }
+}
+
+// std::sort_heap
+void SortHeap(PairLess less, uint32_t first, uint32_t last) {
+    for (int32_t bytes = int32_t(last - first); (bytes >> 3) > 1; bytes -= 8) {
+        const uint32_t end = first + uint32_t(bytes) - 8;
+        const uint32_t node = PairNode(end), key = PairKey(end);
+        CopyPair(end, first);
+        AdjustHeap(less, first, 0, (bytes - 8) >> 3, node, key);
+    }
+}
+
+// std::_Med3: the three pairs put in order
+void Med3(PairLess less, uint32_t a, uint32_t b, uint32_t c) {
+    if (Less(less, b, a)) SwapPair(a, b);
+    if (Less(less, c, b)) SwapPair(b, c);
+    if (Less(less, b, a)) SwapPair(a, b);
+}
+
+// std::_Median: the median of three, of nine (Tukey's ninther) past 40 elements. `slots` are the caller's argument
+// words (first, last) the game's code reuses: first + step and last - step are left in them
+void Median(PairLess less, uint32_t first, uint32_t mid, uint32_t last, uint32_t slots) {
+    const int32_t n = Count(first, last);
+    if (n <= 40) {
+        Med3(less, first, mid, last);
+        return;
+    }
+    const uint32_t step = uint32_t((n + 1) / 8) * 8;
+    if (slots) at<uint32_t>(slots, 0) = first + step;
+    Med3(less, first, first + step, first + step * 2);
+    Med3(less, mid - step, mid, mid + step);
+    if (slots) at<uint32_t>(slots, 8) = last - step;
+    Med3(less, last - step * 2, last - step, last);
+    Med3(less, first + step, mid, last - step);
+}
+
+}  // namespace
+
+// std::_Rotate over the pairs [first, last) so that mid comes first, by cycles (gcd of the length and the shift).
+// `slot` is the caller's argument word (mid) the game's code counts the cycles down in: 0 when cycles were run
+void std_Rotate_NodeKeys(uint32_t first, uint32_t mid, uint32_t last, uint32_t slot) {
+    const int32_t shift = Count(first, mid), count = Count(first, last);
+    int32_t cycles = count;
+    for (int32_t a = count, b = shift; b != 0;) {
+        const int32_t r = a % b;
+        a = b, b = r;
+        cycles = a;
+    }
+    if (cycles >= count || cycles <= 0) return;
+    uint32_t hole = Elem(first, cycles);
+    for (; cycles != 0; cycles--, hole -= 8) {
+        if (slot) at<uint32_t>(slot, 0) = uint32_t(cycles);
+        const uint32_t node = PairNode(hole), key = PairKey(hole);
+        uint32_t to = hole;
+        uint32_t from = hole + uint32_t(shift) * 8;
+        if (from == last) from = first;
+        while (from != hole) {
+            CopyPair(to, from);
+            to = from;
+            const int32_t left = Count(from, last);
+            from = shift < left ? from + uint32_t(shift) * 8 : Elem(first, shift - left);
+        }
+        at<uint32_t>(to, 4) = key;
+        at<uint32_t>(to, 0) = node;
+    }
+    if (slot) at<uint32_t>(slot, 0) = 0;
+}
+
+namespace {
+
+// std::_Insertion_sort: each pair rotated into place behind the ones before it
+void InsertionSort(PairLess less, uint32_t first, uint32_t last) {
+    if (first == last) return;
+    for (uint32_t i = first + 8; i != last; i += 8) {
+        if (Less(less, i, first)) {
+            std_Rotate_NodeKeys(first, i, i + 8, 0);
+            continue;
+        }
+        uint32_t to = i;
+        for (uint32_t prev = i - 8; Less(less, i, prev); prev -= 8) to = prev;
+        if (to != i) std_Rotate_NodeKeys(to, i, i + 8, 0);
+    }
+}
+
+// std::_Unguarded_partition (opaque keys): the pairs around a median split into those before, equal to and after
+// it. Returns the equal range's first and last pairs
+void UnguardedPartitionOpaque(uint32_t first, uint32_t last, uint32_t& out_first, uint32_t& out_last) {
+    const PairLess less = OpaqueLess;
+    const uint32_t mid = Elem(first, Count(first, last) / 2);
+    Median(less, first, mid, last - 8, 0);
+    uint32_t pfirst = mid, plast = mid + 8;
+    while (first < pfirst && !Less(less, pfirst - 8, pfirst) && !Less(less, pfirst, pfirst - 8)) pfirst -= 8;
+    while (plast < last && !Less(less, plast, pfirst) && !Less(less, pfirst, plast)) plast += 8;
+    uint32_t gfirst = plast, glast = pfirst;
+    for (;;) {
+        for (; gfirst < last; gfirst += 8) {
+            if (Less(less, pfirst, gfirst)) continue;
+            if (Less(less, gfirst, pfirst)) break;
+            SwapPair(plast, gfirst);
+            plast += 8;
+        }
+        for (; first < glast; glast -= 8) {
+            if (Less(less, glast - 8, pfirst)) continue;
+            if (Less(less, pfirst, glast - 8)) break;
+            pfirst -= 8;
+            SwapPair(pfirst, glast - 8);
+        }
+        if (glast == first && gfirst == last) break;
+        if (glast == first) {
+            if (plast != gfirst) SwapPair(pfirst, plast);
+            plast += 8;
+            SwapPair(pfirst, gfirst);
+            pfirst += 8;
+            gfirst += 8;
+        } else if (gfirst == last) {
+            glast -= 8;
+            pfirst -= 8;
+            if (glast != pfirst) SwapPair(glast, pfirst);
+            plast -= 8;
+            SwapPair(pfirst, plast);
+        } else {
+            glast -= 8;
+            SwapPair(gfirst, glast);
+            gfirst += 8;
+        }
+    }
+    out_first = pfirst, out_last = plast;
+}
+
+// std::_Sort: partitions while more than 32 pairs are left and the depth budget lasts (the smaller side by
+// recursion), a heap sort when it runs out, an insertion sort at the end. The translucent partition is still the
+// game's (0x00074e50, cdecl (pair out, first, last, pred))
+void SortNodes(bool opaque, uint32_t first, uint32_t last, int32_t ideal, uint32_t pred) {
+    const PairLess less = opaque ? OpaqueLess : TranslucentLess;
+    int32_t n = Count(first, last);
+    for (; n > 32; n = Count(first, last)) {
+        if (ideal <= 0) {
+            if (int32_t((last - first) & ~7u) > 8) MakeHeap(less, first, last);
+            SortHeap(less, first, last);
+            return;
+        }
+        uint32_t pf, pl;
+        if (opaque) {
+            UnguardedPartitionOpaque(first, last, pf, pl);
+        } else {
+            GuestArray<uint32_t, 2> pair({0, 0});
+            Call(0x00074E50, {pair.addr(), first, last, pred});
+            pf = at<uint32_t>(pair.addr(), 0), pl = at<uint32_t>(pair.addr(), 4);
+        }
+        ideal = ideal / 2 + (ideal / 2) / 2;
+        if (int32_t((pf - first) & ~7u) < int32_t((last - pl) & ~7u)) {
+            SortNodes(opaque, first, pf, ideal, pred);
+            first = pl;
+        } else {
+            SortNodes(opaque, pl, last, ideal, pred);
+            last = pf;
+        }
+    }
+    if (n > 1) InsertionSort(less, first, last);
+}
+
+}  // namespace
+}  // namespace decomp
+
+namespace {
+using decomp::Arg;
+
+// std::_Push_heap / std::_Adjust_heap (first, hole, top or length, node, key, pred; cdecl)
+void PushHeapWrapper(X86Context& ctx, decomp::PairLess less) {
+    decomp::PushHeap(less, Arg(ctx, 0), int32_t(Arg(ctx, 1)), int32_t(Arg(ctx, 2)), Arg(ctx, 3), Arg(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
+void AdjustHeapWrapper(X86Context& ctx, decomp::PairLess less) {
+    decomp::AdjustHeap(less, Arg(ctx, 0), int32_t(Arg(ctx, 1)), int32_t(Arg(ctx, 2)), Arg(ctx, 3), Arg(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
+// std::make_heap / std::sort_heap / std::_Insertion_sort (first, last, pred; cdecl)
+void MakeHeapWrapper(X86Context& ctx, decomp::PairLess less) {
+    decomp::MakeHeap(less, Arg(ctx, 0), Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+void SortHeapWrapper(X86Context& ctx, decomp::PairLess less) {
+    decomp::SortHeap(less, Arg(ctx, 0), Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+void InsertionSortWrapper(X86Context& ctx, decomp::PairLess less) {
+    decomp::InsertionSort(less, Arg(ctx, 0), Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+// std::_Med3 (a, b, c, pred; cdecl)
+void Med3Wrapper(X86Context& ctx, decomp::PairLess less) {
+    decomp::Med3(less, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+// std::_Median (first, mid, last, pred; cdecl): its first and last argument words reused
+void MedianWrapper(X86Context& ctx, decomp::PairLess less) {
+    decomp::Median(less, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+// the introsort's loop (first, last, ideal, pred; cdecl)
+void SortWrapper(X86Context& ctx, bool opaque) {
+    decomp::SortNodes(opaque, Arg(ctx, 0), Arg(ctx, 1), int32_t(Arg(ctx, 2)), Arg(ctx, 3));
+    decomp::ReturnCdecl(ctx);
+}
+}  // namespace
+
+DECOMP_FUNC(000744F0) { PushHeapWrapper(ctx, decomp::OpaqueLess); }          // std_PushHeap_OpaqueNodes
+DECOMP_FUNC(00074600) { PushHeapWrapper(ctx, decomp::TranslucentLess); }     // std_PushHeap_TranslucentNodes
+DECOMP_FUNC(00074670) { AdjustHeapWrapper(ctx, decomp::OpaqueLess); }        // std_AdjustHeap_OpaqueNodes
+DECOMP_FUNC(000746F0) { AdjustHeapWrapper(ctx, decomp::TranslucentLess); }   // std_AdjustHeap_TranslucentNodes
+DECOMP_FUNC(00074790) { MakeHeapWrapper(ctx, decomp::OpaqueLess); }          // std_MakeHeap_OpaqueNodes
+DECOMP_FUNC(000747E0) { MakeHeapWrapper(ctx, decomp::TranslucentLess); }     // std_MakeHeap_TranslucentNodes
+DECOMP_FUNC(00074A90) { SortHeapWrapper(ctx, decomp::OpaqueLess); }          // std_SortHeap_OpaqueNodes
+DECOMP_FUNC(00074AF0) { SortHeapWrapper(ctx, decomp::TranslucentLess); }     // std_SortHeap_TranslucentNodes
+DECOMP_FUNC(00074970) { Med3Wrapper(ctx, decomp::OpaqueLess); }              // std_Med3_OpaqueNodes
+DECOMP_FUNC(000749E0) { Med3Wrapper(ctx, decomp::TranslucentLess); }         // std_Med3_TranslucentNodes
+DECOMP_FUNC(00074B50) { MedianWrapper(ctx, decomp::OpaqueLess); }            // std_Median_OpaqueNodes
+DECOMP_FUNC(00074BF0) { MedianWrapper(ctx, decomp::TranslucentLess); }       // std_Median_TranslucentNodes
+DECOMP_FUNC(00074830) { InsertionSortWrapper(ctx, decomp::OpaqueLess); }     // std_InsertionSort_OpaqueNodes
+DECOMP_FUNC(000748B0) { InsertionSortWrapper(ctx, decomp::TranslucentLess); }  // std_InsertionSort_TranslucentNodes
+DECOMP_FUNC(00075280) { SortWrapper(ctx, true); }                            // nglSortOpaqueNodes_r
+DECOMP_FUNC(00075370) { SortWrapper(ctx, false); }                           // nglSortTranslucentNodes_r
+
+// std_Rotate_NodeKeys (first, mid, last, pred, 0; cdecl): its mid argument word counts the cycles down
+DECOMP_FUNC(00074540) {
+    decomp::std_Rotate_NodeKeys(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp + 8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// std_UnguardedPartition_OpaqueNodes (pair out, first, last, pred; cdecl): eax the pair out
+DECOMP_FUNC(00074C90) {
+    uint32_t pf = 0, pl = 0;
+    decomp::UnguardedPartitionOpaque(Arg(ctx, 1), Arg(ctx, 2), pf, pl);
+    const uint32_t out = Arg(ctx, 0);
+    decomp::at<uint32_t>(out, 4) = pl;
+    decomp::at<uint32_t>(out, 0) = pf;
+    ctx.eax = out;
+    decomp::ReturnCdecl(ctx);
+}
