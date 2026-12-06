@@ -950,6 +950,16 @@ uint32_t Com_BeginParseSession(uint32_t name) {
     return r;
 }
 
+// Cmd_Wait_f: "wait [frames]": the command buffer paused for the given frames, one without an argument
+void Cmd_Wait_f(X86Context& ctx) {
+    if (title_global<int32_t>(0x00934248) == 2) {  // Cmd_Argc
+        ctx.eax = CallScratch(0x001EEB81, {}, {title_global<uint32_t>(0x0092DF94)});  // atoi(Cmd_Argv(1))
+        title_global<uint32_t>(0x00929BFC) = ctx.eax;
+    } else {
+        title_global<uint32_t>(0x00929BFC) = 1;
+    }
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002AAAC0) {
@@ -1283,3 +1293,7 @@ DECOMP_FUNC(002A9460) {
     decomp::ReturnCdecl(ctx);
 }
 
+DECOMP_FUNC(002AAC40) {
+    decomp::Cmd_Wait_f(ctx);
+    decomp::ReturnCdecl(ctx);
+}

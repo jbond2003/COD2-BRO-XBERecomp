@@ -6,6 +6,7 @@
 // axes of a yaw and of angles, and a vector's angles into out.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
+#include <cmath>
 #include "decomp/decomp.h"
 
 namespace decomp {
@@ -476,6 +477,275 @@ void vectoangles_ToOut(X86Context& c, uint32_t out, uint32_t esp0) {
     at<uint32_t>(out, 8) = c.xmm[0].u[0];
 }
 
+// MatrixInverse43: the inverse of a rotation and translation (4x3, rows of 3): the rotation transposed, the
+// translation turned back through it; read and written in the game's order (in and out may be the same matrix)
+void MatrixInverse43(X86Context& ctx, uint32_t out, uint32_t in) {
+    static const uint8_t kFrom[9] = {0, 3, 6, 1, 4, 7, 2, 5, 8};  // out[i] = in[kFrom[i]]
+    for (uint32_t i = 0; i < 9; i++) at<uint32_t>(out, i * 4) = at<uint32_t>(in, kFrom[i] * 4u);
+    ctx.edx = at<uint32_t>(in, 0x20);
+    const float x = 0.0f - at<float>(in, 0x24);
+    const float z = 0.0f - at<float>(in, 0x2C);
+    const float y = 0.0f - at<float>(in, 0x28);
+    float a = at<float>(out, 0x0C) * y;
+    float b = at<float>(out, 0x18) * z;
+    a += b;
+    b = at<float>(out, 0x00) * x;
+    a += b;
+    at<float>(out, 0x24) = a;
+    a = at<float>(out, 0x10) * y;
+    b = at<float>(out, 0x1C) * z;
+    a += b;
+    b = x * at<float>(out, 0x04);
+    a += b;
+    at<float>(out, 0x28) = a;
+    const float c = y * at<float>(out, 0x14);
+    a = at<float>(out, 0x20) * z;
+    b = at<float>(out, 0x08) * x;
+    a += b;
+    a += c;
+    at<float>(out, 0x2C) = a;
+    ctx.xmm[0] = X86Xmm{}, ctx.xmm[1] = X86Xmm{}, ctx.xmm[2] = X86Xmm{}, ctx.xmm[3] = X86Xmm{};
+    ctx.xmm[0].f[0] = c, ctx.xmm[1].f[0] = x, ctx.xmm[2].f[0] = b, ctx.xmm[3].f[0] = a;
+}
+
+// Mat43_UntransformPoint: a point brought back into a 4x3 matrix's frame (the point less the origin, through the
+// transposed rotation)
+void Mat43_UntransformPoint(X86Context& ctx, uint32_t m, uint32_t out, uint32_t p) {
+    at<uint32_t>(ctx.esp - 4, 0) = ctx.ebp;  // its push of ebp
+    const float d1 = at<float>(p, 4) - at<float>(m, 0x28);
+    const float d2 = at<float>(p, 8) - at<float>(m, 0x2C);
+    const float d0 = at<float>(p, 0) - at<float>(m, 0x24);
+    for (uint32_t r = 0; r < 3; r++) {
+        float a = at<float>(m, r * 12 + 8) * d2;
+        const float b = at<float>(m, r * 12 + 4) * d1;
+        a += b;
+        const float c = at<float>(m, r * 12) * d0;
+        a += c;
+        at<float>(out, r * 4) = a;
+        if (r == 2) {
+            ctx.xmm[0] = X86Xmm{}, ctx.xmm[1] = X86Xmm{}, ctx.xmm[2] = X86Xmm{}, ctx.xmm[3] = X86Xmm{};
+            ctx.xmm[0].f[0] = d0, ctx.xmm[1].f[0] = c, ctx.xmm[2].f[0] = b, ctx.xmm[3].f[0] = a;
+        }
+    }
+}
+
+// Vec3NormalizeSimd: an aligned vector divided by its length (all four lanes), left alone when the length is 0; the
+// length in xmm0 (the game's stack frame written as it does)
+void Vec3NormalizeSimd(X86Context& ctx, uint32_t v) {
+    const uint32_t frame = ((ctx.esp - 4) & ~15u) - 0x20;
+    at<uint32_t>(ctx.esp - 4, 0) = ctx.ebp;  // its push of ebp
+    X86Xmm x2;
+    X86Xmm sq;
+    for (int i = 0; i < 4; i++) {
+        x2.f[i] = at<float>(v, i * 4);
+        sq.f[i] = x2.f[i] * x2.f[i];
+    }
+    X86Xmm x3;
+    x3.u[0] = x3.u[1] = sq.u[1], x3.u[2] = x3.u[3] = sq.u[1];
+    sq.f[0] = sq.f[0] + sq.f[1];
+    sq.f[0] = sq.f[0] + sq.f[2];
+    const float zero_len = title_global<float>(0x0082E680);
+    for (int i = 0; i < 4; i++) at<uint32_t>(frame, 0x10 + i * 4) = sq.u[i];
+    X86Xmm x1;
+    if (!(sq.f[0] < zero_len || sq.f[0] > zero_len)) {  // ucomiss: equal or unordered
+        x1 = sq;
+        ctx.eax = sq.u[2], ctx.edx = sq.u[3];  // the game's copy through eax and edx
+        for (int i = 0; i < 4; i++) at<uint32_t>(frame, i * 4) = sq.u[i];
+    } else {
+        for (int i = 0; i < 4; i++) x3.u[i] = title_global<uint32_t>(0x0082E670 + i * 4);
+        const float r = 1.0f / std::sqrt(sq.f[0]);
+        at<float>(frame, 0x10) = r;
+        const float sr = sq.f[0] * r;
+        const float srr = sr * r;
+        for (int i = 0; i < 4; i++) x1.u[i] = title_global<uint32_t>(0x0082E660 + i * 4);
+        x1.f[0] = x1.f[0] - srr;
+        x1.f[0] = x1.f[0] * sr;
+        x1.f[0] = x1.f[0] * x3.f[0];
+        for (int i = 0; i < 4; i++) at<uint32_t>(frame, i * 4) = x1.u[i];
+    }
+    const float len = x1.f[0];
+    // lahf after ucomiss len, 0: ah 0x47 unordered, 0x42 equal, 0x03 less, 0x02 greater
+    const uint32_t ah = len != len ? 0x47 : len == 0.0f ? 0x42 : len < 0.0f ? 0x03 : 0x02;
+    ctx.eax = (ctx.eax & ~0xFF00u) | (ah << 8);
+    if (!(len == 0.0f)) {  // the game's lahf test: divides unless equal to 0 (a NaN length divides)
+        for (int i = 0; i < 4; i++) {
+            x3.f[i] = len;
+            x2.f[i] = x2.f[i] / len;
+            at<float>(v, i * 4) = x2.f[i];
+        }
+    }
+    ctx.xmm[0].f[0] = len;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    ctx.xmm[1] = x1, ctx.xmm[2] = x2, ctx.xmm[3] = x3;
+}
+
+// HashMap_Find / HashMap_Find_2: the iterator of a key in a hash map (this in ecx: +0x08 the end node, +0x14 the
+// buckets' list positions, +0x20 the mask, +0x24 the bucket count; nodes keyed at +0x08, unsigned in the first and
+// signed in the second), the bucket's sorted nodes walked to the first not below the key, the end when it is not
+// the key; stored at out and returned. The game keeps the node it stopped on in its key argument's slot.
+template <bool kSigned>
+uint32_t HashMap_FindThis(X86Context& ctx, uint32_t map, uint32_t esp0) {
+    const uint32_t out = kernel::R32(esp0 + 4);
+    const uint32_t mask = at<uint32_t>(map, 0x20);
+    const uint32_t key = at<uint32_t>(kernel::R32(esp0 + 8), 0);
+    at<uint32_t>(esp0, -4) = map;  // its pushes of ecx, esi and edi
+    at<uint32_t>(esp0, -8) = ctx.esi;
+    at<uint32_t>(esp0, -12) = ctx.edi;
+    uint32_t bucket = (key ^ 0xDEADBEEFu) & mask;
+    if (!(at<uint32_t>(map, 0x24) > bucket)) bucket += 0xFFFFFFFFu - (mask >> 1);
+    const uint32_t slot = at<uint32_t>(map, 0x14) + bucket * 4;
+    const uint32_t last = at<uint32_t>(slot, 4);
+    auto below = [](uint32_t a, uint32_t b) { return kSigned ? int32_t(a) < int32_t(b) : a < b; };
+    uint32_t node = at<uint32_t>(slot, 0);
+    kernel::W32(esp0 + 8, node);
+    if (node != last) {
+        for (;;) {
+            if (!below(at<uint32_t>(node, 8), key)) {
+                kernel::W32(esp0 + 8, node);
+                uint32_t found = node;
+                if (below(key, at<uint32_t>(node, 8))) {
+                    found = at<uint32_t>(map, 8);
+                    at<uint32_t>(esp0, -4) = found;
+                }
+                ctx.edx = last;
+                at<uint32_t>(out, 0) = found;
+                ctx.ecx = at<uint32_t>(esp0, -4);  // its pop of ecx (the end node over it when the key was missing)
+                return out;
+            }
+            node = at<uint32_t>(node, 0);
+            if (node == last) break;
+        }
+        kernel::W32(esp0 + 8, node);
+    }
+    ctx.edx = at<uint32_t>(map, 8);
+    ctx.ecx = map;
+    at<uint32_t>(out, 0) = ctx.edx;
+    return out;
+}
+
+// MemContext_FindById: a memory context by its id (this in ecx: +0x18 the context list, +0x38 the zone records by
+// id, +0x1c4 the contexts found so far by id), through the zone record when it has one, else the list searched for
+// the id (+0x28); cached for the next time; 0 for none or id -1
+uint32_t MemContext_FindById(X86Context& ctx, uint32_t self, int32_t id, uint32_t esp0) {
+    at<uint32_t>(esp0, -4) = ctx.ebx;  // its pushes
+    at<uint32_t>(esp0, -8) = ctx.edi;
+    const uint32_t list = at<uint32_t>(self, 0x18);
+    ctx.edx = list;
+    if (list == 0 || id == -1) return 0;
+    const uint32_t cache = self + uint32_t(id) * 4 + 0x1C4;
+    if (const uint32_t found = at<uint32_t>(cache, 0)) return found;
+    at<uint32_t>(esp0, -12) = ctx.esi;
+    const uint32_t record = at<uint32_t>(self + uint32_t(id) * 4, 0x38);
+    if (record != 0 && at<uint32_t>(record, 0x78) != 0) {
+        const uint32_t found = CallScratch(0x0028D8B0, {{&X86Context::esi, record},  // ZoneRecord_GetContext
+                                                        {&X86Context::eax, at<uint32_t>(record, 0x78)}}, {});
+        at<uint32_t>(cache, 0) = found;
+        return found;
+    }
+    at<uint32_t>(esp0, -16) = ctx.ebp;
+    const int32_t count = at<int32_t>(list, 0x10);
+    uint32_t i = 0;
+    ctx.ecx = 0;
+    if (count > 0) {
+        do {
+            const uint32_t index = i < at<uint32_t>(list, 0x10) ? i : 0;
+            const uint32_t entry = at<uint32_t>(at<uint32_t>(list, 0x14), index * 4);
+            if (at<int32_t>(entry, 0x28) == id) {
+                ctx.ecx = i;
+                at<uint32_t>(cache, 0) = entry;
+                return entry;
+            }
+            i++;
+            ctx.ecx = i;
+        } while (int32_t(i) < count);
+    }
+    return 0;
+}
+
+// std_vector_Erase4: words [first, last) taken out of a vector of words (this in ecx, +0x08 its end), the rest moved
+// down; the iterator to where they were, at out
+uint32_t std_vector_Erase4(X86Context& ctx, uint32_t vec, uint32_t out, uint32_t first, uint32_t last, uint32_t esp0) {
+    at<uint32_t>(esp0, -4) = ctx.edi;  // its pushes
+    if (first != last) {
+        at<uint32_t>(esp0, -8) = ctx.esi;
+        const uint32_t end = at<uint32_t>(vec, 8);
+        uint32_t dest = first;
+        if (last != end) {
+            at<uint32_t>(esp0, -12) = ctx.ebx;
+            for (uint32_t src = last; src != end; src += 4, dest += 4) at<uint32_t>(dest, 0) = at<uint32_t>(src, 0);
+        }
+        ctx.edx = dest;
+        at<uint32_t>(vec, 8) = dest;
+    }
+    at<uint32_t>(out, 0) = first;
+    return out;
+}
+
+// Com_FilterPath: a name matched against a filter (with * and ?) as paths: both copied (at most 127 characters) with
+// '\\' and ':' made '/', then Com_Filter (0x00297280: the copied filter in eax; the copied name and the case flag on
+// the stack). The copies are the game's frame buffers and the call goes at its esp
+uint32_t Com_FilterPath(X86Context& ctx, uint32_t filter, uint32_t name, uint32_t esp0) {
+    const uint32_t frame = esp0 - 0x108;  // its esp after sub esp, 0x100 and its pushes of esi and edi
+    at<uint32_t>(frame, 4) = ctx.esi;
+    at<uint32_t>(frame, 0) = ctx.edi;
+    auto copy = [](uint32_t dest, uint32_t src) {
+        uint32_t i = 0;
+        for (; i < 0x7F; i++) {
+            const uint8_t c = at<uint8_t>(src, i);
+            if (c == 0) break;
+            at<uint8_t>(dest, i) = (c == '\\' || c == ':') ? uint8_t('/') : c;
+        }
+        at<uint8_t>(dest, i) = 0;
+    };
+    const uint32_t filter_copy = frame + 0x88, name_copy = frame + 0x08;
+    copy(filter_copy, filter);
+    copy(name_copy, name);
+    const uint32_t entry = ctx.esp;
+    ctx.esp = frame;
+    const uint32_t r = CallScratch(0x00297280, {{&X86Context::eax, filter_copy}, {&X86Context::ecx, name_copy},
+                                                {&X86Context::edx, name_copy - name}},
+                                   {name_copy, kernel::R32(esp0 + 4)});
+    ctx.esp = entry;
+    kernel::W32(frame - 12, 0x00299D41);  // the return address the game's call leaves there
+    return r;
+}
+
+// Loc_AppendLanguageSuffix: once only, "_" and the language's name (0x008d5a80 by the language index 0x0095f5dc)
+// appended to the localization file name (0x0095f828, 31 bytes, its length byte at 0x0095f847) through
+// Str_AppendBounded (0x00044330), the length kept in the game's stack slot; the call goes at the game's esp
+void Loc_AppendLanguageSuffix(X86Context& ctx, uint32_t esp0) {
+    const uint32_t local = esp0 - 4;  // its push of ecx: the slot of the length
+    at<uint32_t>(local, 0) = ctx.ecx;
+    uint8_t& done = title_global<uint8_t>(0x0098AD11);
+    ctx.eax = (ctx.eax & ~0xFFu) | done;
+    if (done == 0) {
+        uint8_t& len = title_global<uint8_t>(0x0095F847);
+        const uint32_t name = 0x0095F828;
+        uint8_t n = len;
+        done = 1;
+        if (n < 0x1E) {
+            at<uint8_t>(name, n) = '_';
+            n = uint8_t(len + 1);
+            len = n;
+            at<uint8_t>(name, n) = 0;
+            n = len;
+        }
+        const uint32_t index = title_global<uint32_t>(0x0095F5DC);
+        const uint32_t language = at<uint32_t>(index * 4, 0x008D5A80);
+        at<uint32_t>(local, 0) = n;
+        const uint32_t entry = ctx.esp;
+        ctx.esp = local;
+        CallScratch(0x00044330, {{&X86Context::eax, index}, {&X86Context::ecx, language}, {&X86Context::edx, local}},
+                    {name, local, 0x1F, language});
+        ctx.esp = entry;
+        kernel::W32(local - 20, 0x0030F454);  // the return address the game's call leaves there
+        const uint8_t al = at<uint8_t>(local, 0);
+        ctx.eax = (ctx.eax & ~0xFFu) | al;
+        len = al;
+    }
+    ctx.ecx = at<uint32_t>(local, 0);  // its pop of ecx
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -658,5 +928,66 @@ DECOMP_FUNC(002DB350) {
 // the vector in esi, out on the stack
 DECOMP_FUNC(002A2C40) {
     decomp::vectoangles_ToOut(ctx, Arg(ctx, 0), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// out in eax, the matrix in ecx
+DECOMP_FUNC(00297500) {
+    decomp::MatrixInverse43(ctx, ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the matrix in eax, out in ecx, the point on the stack
+DECOMP_FUNC(002BFC10) {
+    ctx.edx = decomp::Arg(ctx, 0);
+    decomp::Mat43_UntransformPoint(ctx, ctx.eax, ctx.ecx, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the vector in ecx
+DECOMP_FUNC(002A3180) {
+    decomp::Vec3NormalizeSimd(ctx, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// Cmd_NglStats_f, Cmd_Invinc_f, Cmd_List_f, Cmd_Echo_f: commands left empty in this build
+DECOMP_FUNC(00248DB0) { decomp::ReturnCdecl(ctx); }
+DECOMP_FUNC(0024D240) { decomp::ReturnCdecl(ctx); }
+DECOMP_FUNC(002AA870) { decomp::ReturnCdecl(ctx); }
+DECOMP_FUNC(002AAAD0) { decomp::ReturnCdecl(ctx); }
+
+// HashMap_Find: this in ecx, out and the key's address on the stack (removed by the function)
+DECOMP_FUNC(0017CB40) {
+    ctx.eax = decomp::HashMap_FindThis<false>(ctx, ctx.ecx, ctx.esp);
+    ctx.esp += 12;
+}
+
+// HashMap_Find_2: the same with signed keys
+DECOMP_FUNC(001E6330) {
+    ctx.eax = decomp::HashMap_FindThis<true>(ctx, ctx.ecx, ctx.esp);
+    ctx.esp += 12;
+}
+
+// this in ecx, the id on the stack (removed by the function)
+DECOMP_FUNC(0028E550) {
+    ctx.eax = decomp::MemContext_FindById(ctx, ctx.ecx, int32_t(decomp::Arg(ctx, 0)), ctx.esp);
+    ctx.esp += 8;
+}
+
+// this in ecx; out, first and last on the stack (removed by the function)
+DECOMP_FUNC(0017CD50) {
+    using decomp::Arg;
+    ctx.eax = decomp::std_vector_Erase4(ctx, ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp);
+    ctx.esp += 16;
+}
+
+// the filter in edx, the name in eax, the case flag on the stack
+DECOMP_FUNC(00299CC0) {
+    ctx.eax = decomp::Com_FilterPath(ctx, ctx.edx, ctx.eax, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0030F3F0) {
+    decomp::Loc_AppendLanguageSuffix(ctx, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
