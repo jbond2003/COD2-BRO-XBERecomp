@@ -1040,3 +1040,34 @@ DECOMP_FUNC(002352C0) {
     ctx.xmm[1].f[0] = product, ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
     decomp::ReturnCdecl(ctx);
 }
+
+namespace decomp {
+
+// RE_DrawQuadPic: a 2D quad with four free corners added to the current scene (when there is one): the quad built in
+// a frame (nglInitQuad 0x5ddb0, the colour 0x0095e6d0 by nglSetQuadColor 0x5deb0), corners 0, 1, 3, 2 from the eight
+// position floats and the eight texture coordinates in that order, the shader as its texture, then nglListAddQuad
+void RE_DrawQuadPic(uint32_t pos, uint32_t uv, uint32_t shader) {
+    if (!title_global<uint32_t>(0x0090259C)) return;
+    GuestArray<uint32_t, 25> frame({});
+    const uint32_t quad = frame.addr();
+    Call(0x0005DDB0, {quad});
+    Call(0x0005DEB0, {quad, title_global<uint32_t>(0x0095E6D0)});
+    const uint32_t corner[4] = {0, 0x14, 0x3C, 0x28};  // the quad's vertices for the corners in the arguments' order
+    for (uint32_t i = 0; i < 4; i++) {
+        at<uint32_t>(quad, corner[i]) = at<uint32_t>(pos, i * 8);
+        at<uint32_t>(quad, corner[i] + 4) = at<uint32_t>(pos, i * 8 + 4);
+        at<uint32_t>(quad, corner[i] + 8) = at<uint32_t>(uv, i * 8);
+        at<uint32_t>(quad, corner[i] + 0xC) = at<uint32_t>(uv, i * 8 + 4);
+    }
+    at<uint32_t>(quad, 0x60) = shader;
+    Call(0x0005E270, {quad});
+}
+
+}  // namespace decomp
+
+// RE_DrawQuadPic (positions, texture coordinates, shader; cdecl)
+DECOMP_FUNC(00235FF0) {
+    using decomp::Arg;
+    decomp::RE_DrawQuadPic(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
