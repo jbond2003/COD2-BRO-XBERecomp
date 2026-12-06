@@ -537,26 +537,69 @@ void HudCompStance_Update(uint32_t self) {
     at<uint8_t>(self, 0x30) = 1;
 }
 
-// the HUD manager's layout (this +0x5c) set to mode when it changes: 0 the default layout (0x00319d50), 1 everything
-// hidden (0x00319cb0), 2 the second layout (0x00319c20), 3 the third (below); other modes only stored. eax: the
+// the HUD manager's components (this +0x04 ... +0x40) shown (1) or hidden (0) in the order given, each by its virtual
+// +0x14 (the game loads the virtual tables into eax and edx in turn); after the first, the compass (+0x04) gets its
+// +0x3c flag. eax: the last call's answer
+// one show or hide call: the virtual table in eax, or in edx with eax still the previous call's answer
+static uint32_t ShowCall(uint32_t comp, uint32_t vtable, bool in_edx, uint32_t previous, uint32_t show) {
+    if (in_edx)
+        return CallRegs(at<uint32_t>(vtable, 0x14),
+                        {{&X86Context::ecx, comp}, {&X86Context::edx, vtable}, {&X86Context::eax, previous}}, {show});
+    return CallRegs(at<uint32_t>(vtable, 0x14), {{&X86Context::ecx, comp}, {&X86Context::eax, vtable}}, {show});
+}
+struct ShowEntry {
+    uint32_t offset, show;
+};
+static uint32_t HudManager_ShowComponents(uint32_t self, uint8_t compass_flag, std::initializer_list<ShowEntry> list) {
+    uint32_t r = 0, i = 0;
+    for (const ShowEntry& e : list) {
+        const uint32_t comp = at<uint32_t>(self, e.offset);
+        const uint32_t vtable = at<uint32_t>(comp, 0);
+        r = ShowCall(comp, vtable, i % 2 != 0, r, e.show);
+        if (i++ == 0) at<uint8_t>(at<uint32_t>(self, 0x04), 0x3C) = compass_flag;
+    }
+    return r;
+}
+
+// the second layout: the compass (its flag set) and +0x08, +0x0c, +0x18, +0x1c, +0x20 shown, the rest hidden
+uint32_t HudManager_Layout2(uint32_t self) {
+    return HudManager_ShowComponents(self, 1, {{0x04, 1}, {0x08, 1}, {0x0C, 1}, {0x10, 0}, {0x14, 0}, {0x18, 1}, {0x1C, 1},
+                                               {0x20, 1}, {0x28, 0}, {0x2C, 0}, {0x30, 0}, {0x34, 0}, {0x38, 0}});
+}
+
+// every component hidden (the compass' flag cleared)
+uint32_t HudManager_HideAll(uint32_t self) {
+    return HudManager_ShowComponents(self, 0, {{0x04, 0}, {0x08, 0}, {0x0C, 0}, {0x10, 0}, {0x14, 0}, {0x18, 0}, {0x1C, 0},
+                                               {0x20, 0}, {0x28, 0}, {0x2C, 0}, {0x30, 0}, {0x34, 0}, {0x38, 0}, {0x40, 0}});
+}
+
+// the default layout: the compass (its flag cleared) and +0x08 ... +0x18, +0x30, +0x34 shown, the rest hidden, +0x40
+// hidden and shown again
+uint32_t HudManager_LayoutDefault(uint32_t self) {
+    return HudManager_ShowComponents(self, 0, {{0x04, 1}, {0x08, 1}, {0x0C, 1}, {0x10, 1}, {0x14, 1}, {0x18, 1}, {0x1C, 0},
+                                               {0x20, 0}, {0x28, 0}, {0x2C, 0}, {0x30, 1}, {0x34, 1}, {0x38, 0}, {0x40, 0},
+                                               {0x40, 1}});
+}
+
+// the HUD manager's layout (this +0x5c) set to mode when it changes: 0 the default layout, 1 everything hidden, 2 the
+// second layout, 3 the third (below); other modes only stored. eax: the
 // mode, or the layout call's answer
 uint32_t HudManager_SetLayoutMode(uint32_t self, uint32_t mode) {
     if (mode == at<uint32_t>(self, 0x5C)) return mode;
     at<uint32_t>(self, 0x5C) = mode;
     switch (mode) {
-    case 0: return CallReg(&X86Context::esi, self, 0x00319D50, {});
-    case 1: return CallReg(&X86Context::esi, self, 0x00319CB0, {});
-    case 2: return CallReg(&X86Context::esi, self, 0x00319C20, {});
+    case 0: return HudManager_LayoutDefault(self);
+    case 1: return HudManager_HideAll(self);
+    case 2: return HudManager_Layout2(self);
     case 3: {
         // the game's code at 0x003246c0 (reached only by this jump, so not a function of its own): the default layout,
-        // then the components +0x08, +0x0c, +0x30, +0x34 hidden and +0x28, +0x2c, +0x38 shown by their virtual +0x14
-        uint32_t r = CallReg(&X86Context::esi, self, 0x00319D50, {});
-        static constexpr uint32_t kShow[7][2] = {{0x08, 0}, {0x0C, 0}, {0x28, 1}, {0x2C, 1}, {0x30, 0}, {0x34, 0}, {0x38, 1}};
-        for (uint32_t i = 0; i < 7; i++) {
-            const uint32_t comp = at<uint32_t>(self, kShow[i][0]);
+        // then the components +0x08, +0x0c, +0x30, +0x34 hidden and +0x28, +0x2c, +0x38 shown
+        HudManager_LayoutDefault(self);
+        uint32_t r = 0, i = 0;
+        for (const ShowEntry& e : {ShowEntry{0x08, 0}, {0x0C, 0}, {0x28, 1}, {0x2C, 1}, {0x30, 0}, {0x34, 0}, {0x38, 1}}) {
+            const uint32_t comp = at<uint32_t>(self, e.offset);
             const uint32_t vtable = at<uint32_t>(comp, 0);  // the game loads it into eax and edx in turn
-            r = CallRegs(at<uint32_t>(vtable, 0x14),
-                         {{&X86Context::ecx, comp}, {i % 2 ? &X86Context::edx : &X86Context::eax, vtable}}, {kShow[i][1]});
+            r = ShowCall(comp, vtable, i++ % 2 != 0, r, e.show);
         }
         return r;
     }
@@ -681,4 +724,22 @@ DECOMP_FUNC(0032CE80) {
 DECOMP_FUNC(00318B30) {
     ctx.eax = decomp::HudCompWeaponName_Setup(ctx.ecx, ctx.esp);
     ctx.esp += 4 + 4;
+}
+
+// this in esi
+DECOMP_FUNC(00319C20) {
+    ctx.eax = decomp::HudManager_Layout2(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// this in esi
+DECOMP_FUNC(00319CB0) {
+    ctx.eax = decomp::HudManager_HideAll(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// this in esi
+DECOMP_FUNC(00319D50) {
+    ctx.eax = decomp::HudManager_LayoutDefault(ctx.esi);
+    decomp::ReturnCdecl(ctx);
 }
