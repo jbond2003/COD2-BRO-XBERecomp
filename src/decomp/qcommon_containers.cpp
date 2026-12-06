@@ -3,9 +3,12 @@
 // trees differ only in where a node keeps its "is the head" byte), bit sets of 256 and 512 bits and their iterators,
 // a handle table's reset, a key list's search, word copies, a 32-byte hash compare, a vector of strings' size, a 64-bit
 // mask's words unpacked, small vector helpers (a test for zero, a copy, a scale) and the identity matrix, the library's
-// word fills and copies, and a box grown by a point lane by lane.
+// word fills and copies, and a box grown by a point lane by lane; the dynamic arrays' push, resizes and filled
+// allocation, the pointer vector's push and resize, std::list's clear and head node and a range of std::string
+// destroyed.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
+#include <algorithm>
 #include <cmath>
 
 #include "decomp/decomp.h"
@@ -471,7 +474,256 @@ void Bounds_AddPointSplit(X86Context& c, uint32_t mins, uint32_t maxs, uint32_t 
     c.edx = p;
 }
 
+
+// ---- the dynamic arrays (data +0, capacity +4, count +8): grown, resized and pushed onto ----
+namespace {
+
+constexpr uint32_t kScrAlloc = 0x002FB3D0;          // Scr_Alloc(size, alignment): the small heap, else the script heap
+constexpr uint32_t kScrFree = 0x002F5E10;           // Scr_Free(block)
+constexpr uint32_t kAllocIntsZeroed = 0x0001B660;   // DynArray_AllocIntsZeroed(ecx; count, ...)
+constexpr uint32_t kAllocIntFill = 0x0017AC00;      // DynArray_AllocInt_FillUndefined(ecx; count)
+constexpr uint32_t kSmallHeap = 0x0095F4A4;         // the script small heap's address
+constexpr uint32_t kScriptHeap = 0x0095F4A0;        // the script heap's address
+constexpr uint32_t kSmallHeapOwns = 0x00044960;     // SmallHeap_Owns(ecx; block)
+constexpr uint32_t kSmallHeapFree = 0x00044910;     // SmallHeap_Free(ecx; block)
+constexpr uint32_t kHeapFreeIn = 0x00042E30;        // Heap_FreeIn(ecx heap; block)
+constexpr uint32_t kMemAlignedAlloc = 0x00093950;   // Mem_AlignedAlloc(size, alignment, flags)
+constexpr uint32_t kMemAlignedFree = 0x000939B0;
+constexpr uint32_t kUndefinedInt = 0x00922EC0;      // the value new int slots get
+constexpr uint32_t kUndefinedByte = 0x00922ED0;     // the value new byte slots get
+
+// a call into recompiled code with registers set for it, leaving eax, ecx and edx as the callee leaves them
+uint32_t CallScratch(uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);  // calls return through the host stack
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+    return c.eax;
+}
+
+uint32_t WithLowByte(uint32_t reg, uint8_t b) { return (reg & ~0xFFu) | b; }
+
+// the first min(count, n) words (or bytes) of an array copied to dest (the game's loop: ecx left at the bound, edx
+// or dl at the last value copied); eax the index at the end
+void CopyHead(X86Context& c, uint32_t array, uint32_t dest, uint32_t n, uint32_t size) {
+    uint32_t i = 0;
+    for (;;) {
+        c.ecx = std::min(at<uint32_t>(array, 8), n);
+        if (i >= c.ecx) break;
+        if (size == 4) {
+            c.edx = at<uint32_t>(at<uint32_t>(array, 0), i * 4);
+            at<uint32_t>(dest, i * 4) = c.edx;
+        } else {
+            c.edx = WithLowByte(c.edx, at<uint8_t>(at<uint32_t>(array, 0), i));
+            at<uint8_t>(dest, i) = uint8_t(c.edx);
+        }
+        i++;
+    }
+    c.eax = i;
+}
+
+// the array's old data given back to Scr_Free (when there is any), then the new data and capacity set
+void ReplaceData(X86Context& c, uint32_t array, uint32_t data, uint32_t capacity) {
+    c.eax = at<uint32_t>(array, 0);
+    if (c.eax != 0) CallScratch(kScrFree, {}, {c.eax});
+    at<uint32_t>(array, 4) = capacity;
+    at<uint32_t>(array, 0) = data;
+}
+
+// DynArray_PushBack: a word added at the end (the value read through a pointer), the array grown to count + 4 first
+// when full (its old data back to the small heap or the script heap)
+void DynArray_PushBack(X86Context& c, uint32_t array, uint32_t value_ptr) {
+    if (at<uint32_t>(array, 8) >= at<uint32_t>(array, 4)) {
+        const uint32_t count = at<uint32_t>(array, 8);
+        const uint32_t data = CallScratch(kAllocIntsZeroed, {{&X86Context::ecx, array}}, {count + 4, count + 1});
+        for (uint32_t i = 0; i < at<uint32_t>(array, 8); i++) {
+            at<uint32_t>(data, i * 4) = at<uint32_t>(at<uint32_t>(array, 0), i * 4);
+        }
+        if (const uint32_t old = at<uint32_t>(array, 0); old != 0) {
+            if ((CallScratch(kSmallHeapOwns, {{&X86Context::ecx, title_global<uint32_t>(kSmallHeap)}}, {old}) & 0xFF) != 0) {
+                CallScratch(kSmallHeapFree, {{&X86Context::ecx, title_global<uint32_t>(kSmallHeap)}}, {old});
+            } else {
+                CallScratch(kHeapFreeIn, {{&X86Context::ecx, title_global<uint32_t>(kScriptHeap)}}, {old});
+            }
+        }
+        at<uint32_t>(array, 0) = data;
+        at<uint32_t>(array, 4) = count + 4;
+    }
+    c.eax = at<uint32_t>(array, 8);
+    c.edx = at<uint32_t>(value_ptr, 0);
+    c.ecx = at<uint32_t>(array, 0);
+    at<uint32_t>(c.ecx, c.eax * 4) = c.edx;
+    at<uint32_t>(array, 8)++;
+}
+
+// DynArray_ResizeInt: the count set to n: new slots set to the undefined value; past the capacity, new data of the
+// given capacity (filled), the old words copied over and the old data freed
+void DynArray_ResizeInt(X86Context& c, uint32_t array, uint32_t n, uint32_t capacity) {
+    if (n > at<uint32_t>(array, 4)) {
+        const uint32_t data = CallScratch(kAllocIntFill, {{&X86Context::ecx, array}}, {capacity});
+        CopyHead(c, array, data, n, 4);
+        ReplaceData(c, array, data, capacity);
+    } else {
+        c.eax = at<uint32_t>(array, 8);
+        if (n > c.eax) {
+            c.eax = at<uint32_t>(array, 0) + c.eax * 4;
+            c.ecx = at<uint32_t>(array, 0) + n * 4;
+            for (; c.eax != c.ecx; c.eax += 4) {
+                c.edx = title_global<uint32_t>(kUndefinedInt);
+                at<uint32_t>(c.eax, 0) = c.edx;
+            }
+        }
+    }
+    at<uint32_t>(array, 8) = n;
+}
+
+// DynArray_ResizeBytes: the same for a byte array: new data from Scr_Alloc, all of it set to the undefined byte
+void DynArray_ResizeBytes(X86Context& c, uint32_t array, uint32_t n, uint32_t capacity) {
+    if (n > at<uint32_t>(array, 4)) {
+        const uint32_t data = CallScratch(kScrAlloc, {}, {capacity, 4});
+        c.ecx = data + capacity;
+        for (c.eax = data; c.eax != c.ecx; c.eax++) {
+            c.edx = WithLowByte(c.edx, title_global<uint8_t>(kUndefinedByte));
+            at<uint8_t>(c.eax, 0) = uint8_t(c.edx);
+        }
+        CopyHead(c, array, data, n, 1);
+        ReplaceData(c, array, data, capacity);
+    } else {
+        c.eax = at<uint32_t>(array, 8);
+        if (n > c.eax) {
+            c.eax += at<uint32_t>(array, 0);
+            c.ecx = at<uint32_t>(array, 0) + n;
+            for (; c.eax != c.ecx; c.eax++) {
+                c.edx = WithLowByte(c.edx, title_global<uint8_t>(kUndefinedByte));
+                at<uint8_t>(c.eax, 0) = uint8_t(c.edx);
+            }
+        }
+    }
+    at<uint32_t>(array, 8) = n;
+}
+
+// DynArray_ResizeBytesNoFill: the count set to n, new data (unfilled) past the capacity; within it, the old count is
+// left in the first argument's slot (the game's reuse of it)
+void DynArray_ResizeBytesNoFill(X86Context& c, uint32_t array, uint32_t n, uint32_t capacity, uint32_t esp0) {
+    if (n <= at<uint32_t>(array, 4)) {
+        c.eax = at<uint32_t>(array, 8);
+        at<uint32_t>(array, 8) = n;
+        kernel::W32(esp0 + 4, c.eax);
+        return;
+    }
+    const uint32_t data = CallScratch(kScrAlloc, {}, {capacity, 4});
+    CopyHead(c, array, data, n, 1);
+    ReplaceData(c, array, data, capacity);
+    at<uint32_t>(array, 8) = n;
+}
+
+// DynArray_AllocInt_FillUndefined: count words from Scr_Alloc, each set to the undefined value
+uint32_t DynArray_AllocInt_FillUndefined(X86Context& c, uint32_t count) {
+    const uint32_t data = CallScratch(kScrAlloc, {}, {count * 4, 4});
+    c.edx = data + count * 4;
+    for (c.ecx = data; c.ecx != c.edx; c.ecx += 4) at<uint32_t>(c.ecx, 0) = title_global<uint32_t>(kUndefinedInt);
+    return data;
+}
+
+// a pointer vector (data +0, capacity +4, count +8, signed) given new data of a capacity from Mem_AlignedAlloc, its
+// pointers copied over and the old data freed
+void PtrVector_Grow(X86Context& c, uint32_t vec, uint32_t capacity) {
+    const uint32_t data = CallScratch(kMemAlignedAlloc, {}, {capacity * 4, 4, 0});
+    c.eax = 0;
+    for (int32_t i = 0; i < int32_t(at<uint32_t>(vec, 8)); i++) {
+        c.edx = at<uint32_t>(at<uint32_t>(vec, 0), uint32_t(i) * 4);
+        at<uint32_t>(data, uint32_t(i) * 4) = c.edx;
+        c.eax = uint32_t(i + 1);
+    }
+    c.ecx = at<uint32_t>(vec, 8);
+    c.eax = at<uint32_t>(vec, 0);
+    if (c.eax != 0) {
+        CallScratch(kMemAlignedFree, {}, {c.eax});
+        at<uint32_t>(vec, 0) = 0;
+    }
+    at<uint32_t>(vec, 0) = data;
+    at<uint32_t>(vec, 4) = capacity;
+}
+
+// PtrVector_PushBack: a pointer added at the end (read through a pointer); a full vector grown by 1 while it holds
+// up to 3, else by 4
+void PtrVector_PushBack(X86Context& c, uint32_t vec, uint32_t value_ptr) {
+    const int32_t count = int32_t(at<uint32_t>(vec, 8));
+    if (count >= int32_t(at<uint32_t>(vec, 4))) PtrVector_Grow(c, vec, uint32_t(count > 3 ? count + 4 : count + 1));
+    c.eax = at<uint32_t>(vec, 8);
+    c.edx = at<uint32_t>(value_ptr, 0);
+    c.ecx = at<uint32_t>(vec, 0);
+    at<uint32_t>(c.ecx, c.eax * 4) = c.edx;
+    at<uint32_t>(vec, 8)++;
+}
+
+// PtrVector_Resize: the count set to n, the vector grown to exactly n past its capacity (ecx: the old count when it
+// fits, else as it was)
+void PtrVector_Resize(X86Context& c, uint32_t vec, uint32_t n) {
+    if (int32_t(n) <= int32_t(at<uint32_t>(vec, 4))) {
+        c.eax = at<uint32_t>(vec, 8);
+        at<uint32_t>(vec, 8) = n;
+        c.ecx = c.eax;
+        return;
+    }
+    const uint32_t ecx = c.ecx;
+    PtrVector_Grow(c, vec, n);
+    at<uint32_t>(vec, 8) = n;
+    c.ecx = ecx;
+}
+
+}  // namespace
 }  // namespace decomp
+
+// the array in ecx, the value's pointer on the stack (removed by the function)
+DECOMP_FUNC(00015B50) {
+    decomp::DynArray_PushBack(ctx, ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the array in ecx; the count and the capacity on the stack (removed by the function)
+DECOMP_FUNC(0017B9A0) {
+    decomp::DynArray_ResizeInt(ctx, ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 12;
+}
+
+DECOMP_FUNC(0017BAA0) {
+    decomp::DynArray_ResizeBytes(ctx, ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 12;
+}
+
+DECOMP_FUNC(0017BF40) {
+    decomp::DynArray_ResizeBytesNoFill(ctx, ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
+    ctx.esp += 12;
+}
+
+// the count on the stack (removed by the function); ecx not used
+DECOMP_FUNC(0017AC00) {
+    ctx.eax = decomp::DynArray_AllocInt_FillUndefined(ctx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the vector in esi, the value's pointer on the stack (removed by the function)
+DECOMP_FUNC(000138C0) {
+    decomp::PtrVector_PushBack(ctx, ctx.esi, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the vector in esi, the count in ebx
+DECOMP_FUNC(00013970) {
+    decomp::PtrVector_Resize(ctx, ctx.esi, ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
 
 // the tree's rotations: the node in ecx, the tree on the stack (removed by the callee)
 #define TREE_ROTATE(addr, fn, nil)                       \
@@ -649,5 +901,79 @@ DECOMP_FUNC(0017CBE0) {
 // Bounds_AddPointSplit: mins in ecx, maxs in eax, the point on the stack
 DECOMP_FUNC(0029EA20) {
     decomp::Bounds_AddPointSplit(ctx, ctx.ecx, ctx.eax, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+namespace decomp {
+
+// ---- std::list's clear and head node, and a range of std::string destroyed ----
+namespace {
+
+constexpr uint32_t kZFree = 0x000428D0;
+
+// std_list_Clear: a list's nodes (head +4, size +8) freed, the head linked to itself and the size 0; eax and ecx
+// left at the head
+void std_list_Clear(X86Context& c, uint32_t list) {
+    c.ecx = at<uint32_t>(list, 4);
+    c.eax = at<uint32_t>(c.ecx, 0);
+    at<uint32_t>(c.ecx, 0) = c.ecx;
+    c.ecx = at<uint32_t>(list, 4);
+    at<uint32_t>(c.ecx, 4) = c.ecx;
+    at<uint32_t>(list, 8) = 0;
+    if (c.eax == at<uint32_t>(list, 4)) return;
+    do {
+        const uint32_t next = at<uint32_t>(c.eax, 0);
+        CallScratch(kZFree, {}, {c.eax});
+        c.ecx = at<uint32_t>(list, 4);
+        c.eax = next;
+    } while (c.eax != c.ecx);
+}
+
+// std_list_BuyHead: a list's head node (0x18 bytes from Scr_Alloc) linked to itself
+uint32_t std_list_BuyHead(X86Context& c) {
+    const uint32_t node = CallScratch(kScrAlloc, {}, {0x18, 4});
+    if (node != 0) at<uint32_t>(node, 0) = node;
+    c.ecx = node + 4;
+    if (c.ecx != 0) at<uint32_t>(c.ecx, 0) = node;
+    return node;
+}
+
+// std_string_DestroyRange: each std::string (0x1c bytes) in [first, last) freed when it had a buffer of its own
+// (capacity +0x18 at least 16) and made empty (capacity 15, size +0x14 0, text +4 "")
+void std_string_DestroyRange(X86Context& c, uint32_t first, uint32_t last) {
+    for (uint32_t s = first; s != last; s += 0x1C) {
+        if (at<uint32_t>(s, 0x18) >= 0x10) {
+            c.eax = at<uint32_t>(s, 4);
+            CallScratch(kZFree, {}, {c.eax});
+        }
+        at<uint32_t>(s, 0x18) = 0x0F;
+        at<uint32_t>(s, 0x14) = 0;
+        at<uint8_t>(s, 4) = 0;
+    }
+}
+
+}  // namespace
+}  // namespace decomp
+
+// the list in esi
+DECOMP_FUNC(00015810) {
+    decomp::std_list_Clear(ctx, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// std_list_Clear_2: the same, the list in ecx
+DECOMP_FUNC(00028B00) {
+    decomp::std_list_Clear(ctx, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0017BC80) {
+    ctx.eax = decomp::std_list_BuyHead(ctx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the first string in eax, the end in edi
+DECOMP_FUNC(00023510) {
+    decomp::std_string_DestroyRange(ctx, ctx.eax, ctx.edi);
     decomp::ReturnCdecl(ctx);
 }
