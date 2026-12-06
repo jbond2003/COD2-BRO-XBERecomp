@@ -1,6 +1,6 @@
 // The front end's small helpers, decompiled: play times split and formatted for the save screens, a button token
-// matched in a text, a mesh list scaled for the screen's aspect, a panel's two triangles joined into a quad and the
-// chapter table's start values.
+// matched in a text, a mesh list scaled for the screen's aspect, a panel's two triangles joined into a quad, the
+// chapter table's start values and a quad placed and scaled about its center.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -199,6 +199,49 @@ void UIRoot_InitChapterTable(uint32_t table) {
     t_ctx->edx = 2;
 }
 
+// UIQuad_PlaceScaled: a quad's four source corners (x, y at +0, +0xc, +0x18, +0x24 and +4, +0x10, +0x1c, +0x28)
+// placed at (x, y) scaled by (sx, sy) about their center (the middle of their bounds, starting from 1000 and -1000):
+// the corners at +0x40, +0x54, +0x68, +0x7c (x) and +0x44, +0x58, +0x6c, +0x80 (y). xmm0 to xmm7 as the game leaves
+// them
+void UIQuad_PlaceScaled(uint32_t quad, float x, float y, float sx, float sy) {
+    X86Context& c = *t_ctx;
+    float min_x = g(0x0083EB9C), min_y = min_x;
+    float max_x = g(0x0083EC74), max_y = max_x;
+    for (uint32_t o : {0x0u, 0xCu, 0x18u, 0x24u}) {
+        const float vx = at<float>(quad, o), vy = at<float>(quad, o + 4);
+        if (min_x > vx) min_x = vx;
+        if (vx > max_x) max_x = vx;
+        if (min_y > vy) min_y = vy;
+        if (vy > max_y) max_y = vy;
+    }
+    const float half = g(0x0083EB24);
+    float cx = max_x - min_x;
+    float cy = max_y - min_y;
+    cx = cx * half;
+    cx = cx + min_x;
+    cy = cy * half;
+    cy = cy + min_y;
+    float dx = 0.0f, dy = 0.0f, out_x = 0.0f, out_y = 0.0f, dy2 = 0.0f, out_y2 = 0.0f;
+    for (uint32_t i = 0; i < 4; i++) {
+        const uint32_t o = i * 0xC;
+        dx = cx - at<float>(quad, o);
+        dx = dx * sx;
+        out_x = x - dx;
+        at<float>(quad, 0x40 + i * 0x14) = out_x;
+        dy2 = dy;
+        out_y2 = out_y;
+        dy = cy - at<float>(quad, o + 4);
+        dy = dy * sy;
+        out_y = y - dy;
+        at<float>(quad, 0x44 + i * 0x14) = out_y;
+    }
+    const float regs[8] = {dx, dy, out_x, out_y, sx, sy, dy2, out_y2};
+    for (int r = 0; r < 8; r++) {
+        c.xmm[r] = {};
+        c.xmm[r].f[0] = regs[r];
+    }
+}
+
 }  // namespace
 }  // namespace decomp
 
@@ -248,4 +291,11 @@ DECOMP_FUNC(003101D0) {
 DECOMP_FUNC(00312F60) {
     decomp::UIRoot_InitChapterTable(ctx.eax);
     decomp::ReturnCdecl(ctx);
+}
+
+// the quad in eax; x, y, sx and sy on the stack (ret 0x10)
+DECOMP_FUNC(00310560) {
+    decomp::UIQuad_PlaceScaled(ctx.eax, decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2),
+                               decomp::ArgF(ctx, 3));
+    ctx.esp += 4 + 0x10;
 }
