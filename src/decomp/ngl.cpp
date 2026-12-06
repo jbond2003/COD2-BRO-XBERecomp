@@ -1,5 +1,6 @@
 // The NGL renderer's small helpers: a quad's fields, the current scene's settings, textures and fonts found and
-// released, the managers, index buffers, palettes and shader programs, and the lights and light sets, decompiled.
+// released, the managers, index buffers, palettes and shader programs, the lights and light sets, scenes pushed and
+// text measured, decompiled.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 //
@@ -500,6 +501,42 @@ X86Xmm nglColorToVec4(uint32_t out, uint32_t argb) {
     return v;
 }
 
+// a view depth as the depth buffer's value: clamped to the current scene's near and far planes (+0x3c4, +0x3c8),
+// projected by its projection matrix's third and fourth columns (+0x130 the depth's factors, +0x140 the constants),
+// z over w, then held between 0 (the constant at 0x0083eafc) and the one at 0x0083eee8. The result is the x87's
+float nglDepthToZValue(float depth) {
+    const uint32_t scene = title_global<uint32_t>(kScene);
+    float d = depth;
+    if (at<float>(scene, 0x3C4) > d) d = at<float>(scene, 0x3C4);
+    if (d > at<float>(scene, 0x3C8)) d = at<float>(scene, 0x3C8);
+    float z = at<float>(scene, 0x138) * d;
+    float w = at<float>(scene, 0x13C) * d;
+    z = z + at<float>(scene, 0x148);
+    w = w + at<float>(scene, 0x14C);
+    z = z / w;
+    if (0.0f > z) return g(0x0083EAFC);
+    if (z > g(0x0083EEE8)) return g(0x0083EEE8);
+    return z;
+}
+
+// text measured at a size: formatted into 0x400 bytes of the game's frame (vsprintf 0x1eea95, the arguments after
+// `fmt` at `va`), then by nglGetTextExtent (0x65f00: font, text, width out, height out, x and y scale). Returns its eax
+uint32_t nglMeasureText(uint32_t font, uint32_t w, uint32_t h, uint32_t sx, uint32_t sy, uint32_t fmt, uint32_t va,
+                        bool size_order) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t buf = ctx.esp - 0x400;
+    const uint32_t saved = ctx.esp;
+    ctx.esp = buf;
+    ctx.eax = va, ctx.ecx = fmt, ctx.edx = buf;
+    Call(0x001EEA95, {buf, fmt, va});
+    ctx.esp = buf - 0xC;
+    if (size_order) ctx.eax = w, ctx.ecx = buf, ctx.edx = font;
+    else ctx.eax = font, ctx.ecx = w, ctx.edx = buf;
+    const uint32_t r = Call(0x00065F00, {font, buf, w, h, sx, sy});
+    ctx.esp = saved;
+    return r;
+}
+
 // a light put on the current light set's lists (0x00902e44: eight list heads): a 0x30-byte node from the frame's
 // scratch memory (0x009025a8, 16-aligned; nothing added when the pointer was 0) with the light's type (+0x28), the
 // light (+0x2c) and its mask (+0x24); for each of the mask's bits 24 to 31 it goes first on that list (its link at
@@ -596,6 +633,91 @@ uint32_t nglAddPointLight(uint32_t set, uint32_t pos, uint32_t range, uint32_t r
     eax = Call(0x0006F580, {0, light, set});
     ctx.esp = saved;
     return light;
+}
+
+// a custom node (vtable 0x007bc6a0) put on the current scene's lists: the scene's matrices worked out first
+// (nglUpdateMatrices 0x5fc90 with 0), 0x20 bytes of the frame's scratch memory (16-aligned; none when the pointer was
+// 0): +0xc 1, +0x10 the draw function, +0x14 its argument, +0x18 and +0x1c the two words at `sort` (the sort key),
+// handed to nglListAddNode (0x46cd0). Returns the eax the game's code leaves; `node` the node
+uint32_t nglListAddCustomNode(uint32_t fn, uint32_t data, uint32_t sort, uint32_t& node) {
+    Call(0x0005FC90, {0});
+    node = (title_global<uint32_t>(0x009025A8) + 0xF) & ~0xFu;
+    title_global<uint32_t>(0x009025A8) = node + 0x20;
+    if (!node) return 0;
+    at<uint32_t>(node, 0) = 0x007BC6A0;
+    at<uint32_t>(node, 0x18) = at<uint32_t>(sort, 0);
+    at<uint32_t>(node, 0x1C) = at<uint32_t>(sort, 4);
+    at<uint32_t>(node, 0xC) = 1;
+    at<uint32_t>(node, 0x10) = fn;
+    at<uint32_t>(node, 0x14) = data;
+    X86Context& ctx = *t_ctx;
+    ctx.eax = node, ctx.ecx = data, ctx.edx = fn;
+    return Call(0x00046CD0, {node});
+}
+
+// a new scene pushed: 0x3e0 bytes of the frame's scratch memory (16-aligned; none when the pointer was 0), then its
+// node list (+0x3d8, 8-aligned after it: two words cleared and a word per list, the count at 0x00902900); linked as
+// the current scene's last child (+0x2d8 the first, +0x2dc the last, a child's +0x2d4 the next), or made the root
+// (0x009025a0) with no current scene; then set up by nglInitScene (0x62df0, with `kind`). Returns the scene
+uint32_t nglPushScene(uint32_t kind) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t scene = (title_global<uint32_t>(0x009025A8) + 0xF) & ~0xFu;
+    title_global<uint32_t>(0x009025A8) = scene + 0x3E0;
+    if (!scene) return 0;
+    const uint32_t list = (scene + 0x3E0 + 7) & ~7u;
+    const uint32_t end = list + title_global<uint32_t>(0x00902900) * 4 + 8;
+    title_global<uint32_t>(0x009025A8) = end;
+    at<uint32_t>(scene, 0x3D8) = list;
+    at<uint32_t>(list, 0) = 0;
+    at<uint32_t>(list, 4) = 0;
+    const uint32_t cur = title_global<uint32_t>(kScene);
+    if (cur) {
+        const uint32_t last = at<uint32_t>(cur, 0x2DC);
+        if (last) at<uint32_t>(last, 0x2D4) = scene;
+        else at<uint32_t>(cur, 0x2D8) = scene;
+        ctx.eax = title_global<uint32_t>(kScene);
+        at<uint32_t>(ctx.eax, 0x2DC) = scene;
+    } else {
+        ctx.eax = list;
+        title_global<uint32_t>(0x009025A0) = scene;
+    }
+    ctx.ecx = kind, ctx.edx = end;
+    const uint32_t saved = ctx.esp;
+    ctx.esp -= 4;
+    Call(0x00062DF0, {scene, kind});
+    ctx.esp = saved;
+    return scene;
+}
+
+// a point projected (nglProjectPoint 0x62310, into 16 bytes of the game's frame) and its four words copied to `out`.
+// Returns the fourth word
+uint32_t nglProjectPointCopy(uint32_t out, uint32_t point) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t local = ((ctx.esp - 4) & ~15u) - 0x10;
+    const uint32_t saved = ctx.esp;
+    ctx.esp = local;
+    ctx.eax = point, ctx.ecx = local;
+    const uint32_t p = Call(0x00062310, {local, point});
+    ctx.esp = saved;
+    for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(out, i) = at<uint32_t>(p, i);
+    return at<uint32_t>(p, 0xC);
+}
+
+// the current scene's render target's scale (+0x2f8): its sample scale (nglGetTargetSampleScale 0x73c20, into the
+// game's frame) handed with the target to 0x73ce0, which fills `out`. Returns out
+uint32_t nglGetSceneTargetScale(uint32_t out) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t frame = (ctx.esp - 4) & ~15u;
+    const uint32_t scene = title_global<uint32_t>(kScene);
+    const uint32_t saved = ctx.esp;
+    ctx.esp = frame - 0x20;
+    ctx.eax = at<uint32_t>(scene, 0x2F8), ctx.ecx = frame - 0x10;
+    const uint32_t scale = Call(0x00073C20, {frame - 0x10, ctx.eax});
+    ctx.esp = frame - 0x28;
+    ctx.eax = scale, ctx.edx = at<uint32_t>(scene, 0x2F8);
+    Call(0x00073CE0, {out, ctx.edx, scale});
+    ctx.esp = saved;
+    return out;
 }
 
 
@@ -1162,6 +1284,40 @@ DECOMP_FUNC(0006E780) {
     decomp::ReturnCdecl(ctx);
 }
 
+// nglDepthToZValue (depth; cdecl): the result on the x87 stack; eax the scene, xmm0 z over w, xmm1 0
+DECOMP_FUNC(0006E860) {
+    using decomp::at;
+    const float z = decomp::nglDepthToZValue(decomp::ArgF(ctx, 0));
+    ctx.eax = decomp::title_global<uint32_t>(0x0090259C);
+    float d = decomp::ArgF(ctx, 0);
+    if (at<float>(ctx.eax, 0x3C4) > d) d = at<float>(ctx.eax, 0x3C4);
+    if (d > at<float>(ctx.eax, 0x3C8)) d = at<float>(ctx.eax, 0x3C8);
+    float pz = at<float>(ctx.eax, 0x138) * d;
+    float pw = at<float>(ctx.eax, 0x13C) * d;
+    pz = pz + at<float>(ctx.eax, 0x148);
+    pw = pw + at<float>(ctx.eax, 0x14C);
+    ctx.xmm[0].f[0] = pz / pw, ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[1].u[i] = 0;
+    x87_push(ctx, z);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglGetTextExtentf (font, width out, height out, fmt, ...; cdecl) at scale 1: eax as nglGetTextExtent leaves it
+DECOMP_FUNC(000662C0) {
+    using decomp::Arg;
+    ctx.eax = decomp::nglMeasureText(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), 0x3F800000, 0x3F800000, Arg(ctx, 3), ctx.esp + 0x14,
+                                     false);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglGetTextSizef (font, width out, height out, x scale, y scale, fmt, ...; cdecl): eax as nglGetTextExtent leaves it
+DECOMP_FUNC(00066310) {
+    using decomp::Arg;
+    ctx.eax = decomp::nglMeasureText(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), Arg(ctx, 5), ctx.esp + 0x1C,
+                                     true);
+    decomp::ReturnCdecl(ctx);
+}
+
 // nglLightSetAddLight (type, light, mask; cdecl): eax the node, ecx the mask (the light set when bit 31 is set; 0x30
 // with no node)
 DECOMP_FUNC(0006F580) {
@@ -1211,6 +1367,36 @@ DECOMP_FUNC(0006F9F0) {
     decomp::nglAddPointLight(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), eax, ecx_zero);
     if (ecx_zero) ctx.ecx = 0x30;
     ctx.eax = eax;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglListAddCustomNode (draw function, argument, sort key; cdecl): eax as nglListAddNode leaves it (0 with no node,
+// ecx 0x20); ecx the node
+DECOMP_FUNC(00062A10) {
+    using decomp::Arg;
+    uint32_t node = 0;
+    ctx.eax = decomp::nglListAddCustomNode(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), node);
+    ctx.ecx = node ? node : 0x20;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglPushScene (kind; cdecl): eax the scene (0 with none)
+DECOMP_FUNC(00062FC0) {
+    ctx.eax = decomp::nglPushScene(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglProjectPointCopy (out, point; cdecl): eax the fourth word, edx out
+DECOMP_FUNC(00062DB0) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    ctx.eax = decomp::nglProjectPointCopy(out, decomp::Arg(ctx, 1));
+    ctx.edx = out;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglGetSceneTargetScale (out; cdecl): eax out
+DECOMP_FUNC(00073E90) {
+    ctx.eax = decomp::nglGetSceneTargetScale(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 

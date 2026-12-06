@@ -30,3 +30,10 @@
 | nglCreateLightSet (a new light set made current, its lists empty) | 0x6F7C0 | ngl.cpp | instruction by instruction; checked in play, 300 calls, all identical; 300 made-up cases incl. no scratch memory, all identical |
 | nglLightVectorWorld (a light's vector at a world position: directional or point) | 0x6F850 | ngl.cpp | instruction by instruction; checked in play, 10 calls, all identical; 300 made-up cases, all identical |
 | nglAddPointLight (a point light in view put on a light set) | 0x6F9F0 | ngl.cpp | instruction by instruction; checked in play (1 call), identical; 300 made-up cases, all identical |
+| nglDepthToZValue (a view depth as the depth buffer's value, clamped and projected) | 0x6E860 | ngl.cpp | instruction by instruction; checked in play, 300 calls, all identical |
+| nglGetTextExtentf (formatted text measured at scale 1) | 0x662C0 | ngl.cpp | instruction by instruction; checked in play, 10 calls, all identical |
+| nglGetTextSizef (formatted text measured at a scale) | 0x66310 | ngl.cpp | instruction by instruction; checked in play, 300 calls, all identical |
+| nglListAddCustomNode (a custom draw node put on the current scene's lists) | 0x62A10 | ngl.cpp | instruction by instruction; checked in play, 300 calls, all identical; 300 made-up cases, all identical |
+| nglPushScene (a new scene from the frame's scratch memory linked under the current one and set up) | 0x62FC0 | ngl.cpp | instruction by instruction; checked in play, 300 calls, all identical; 300 made-up cases, all identical |
+| nglProjectPointCopy (a point projected and its four words copied out) | 0x62DB0 | ngl.cpp | instruction by instruction; not reached in play; 300 made-up cases, all identical |
+| nglGetSceneTargetScale (the current scene's render target's scale) | 0x73E90 | ngl.cpp | instruction by instruction; checked in play, 300 calls, all identical; 300 made-up cases, all identical |
