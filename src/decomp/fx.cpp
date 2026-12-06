@@ -8027,6 +8027,37 @@ void Quat_FromAxisAngle(uint32_t out, uint32_t axis, float angle, uint32_t esp) 
     ctx.eax = out, ctx.ecx = frame + 0x08;
 }
 
+// an emitter definition's action (this +0x08) run over an emitter's particles: the particle blocks walked from
+// FxEmitter_BeginParticles (0x00097200, the time 0) to its end by 0x00097580, each block given to the action's first
+// virtual (begin, end, data, the emitter, 0, 8888.89), then FxEmitter_EndParticles (0x000979d0). The game keeps the
+// block in its second argument's slot and the end in its own frame below the return address (esp, at entry), and its
+// calls are made from its own stack depths. eax: the last call's answer, or 0
+uint32_t FxEmitterDef_Finish(uint32_t def, uint32_t data, uint32_t emitter, uint32_t esp) {
+    X86Context& ctx = *t_ctx;
+    if (at<uint32_t>(def, 0x08) == 0) return 0;
+    const uint32_t block = esp + 8, end = esp - 4;
+    const uint32_t saved_esp = ctx.esp;
+    ctx.esp = esp - 0x0C;
+    uint32_t r = CallReg(&X86Context::ecx, emitter, 0x00097200, {block, end, 0});
+    if (r == 0) {
+        ctx.esp = saved_esp;
+        return 0;
+    }
+    if (title_global<uint32_t>(block) != title_global<uint32_t>(end)) {
+        ctx.esp = esp - 0x14;
+        do {
+            const uint32_t action = at<uint32_t>(def, 0x08);
+            CallReg(&X86Context::ecx, action, at<uint32_t>(action, 0),
+                    {title_global<uint32_t>(block), title_global<uint32_t>(end), data, emitter, 0, 0x460AE38E});
+            CallReg(&X86Context::ecx, emitter, 0x00097580, {block, end});
+        } while (title_global<uint32_t>(block) != title_global<uint32_t>(end));
+        ctx.esp = esp - 0x0C;
+    }
+    r = CallReg(&X86Context::ecx, emitter, 0x000979D0, {});
+    ctx.esp = saved_esp;
+    return r;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -9973,5 +10004,11 @@ DECOMP_FUNC(000A06E0) {
 // out in ecx, the axis and the angle on the stack (the callee removes them); its frame from the entry esp
 DECOMP_FUNC(0009FE70) {
     decomp::Quat_FromAxisAngle(ctx.ecx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1), ctx.esp);
+    ctx.esp += 4 + 8;
+}
+
+// the definition in ecx; the data and the emitter on the stack (the callee removes them); its frame from the entry esp
+DECOMP_FUNC(0009C730) {
+    ctx.eax = decomp::FxEmitterDef_Finish(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
     ctx.esp += 4 + 8;
 }

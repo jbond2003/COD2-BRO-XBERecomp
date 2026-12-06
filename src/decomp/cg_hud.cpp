@@ -442,6 +442,151 @@ void HudCompTankShells_Update(uint32_t self) {
     if (ammo != 0) at<uint8_t>(self, 0x10) = uint8_t(Call(at<uint32_t>(title_global<uint32_t>(0x0095F49C), 0x798), {ammo}));
 }
 
+// a scalar SSE load (movss from memory): the value in lane 0, the other lanes cleared
+static X86Xmm SsLoad(uint32_t va) {
+    X86Xmm r;
+    r.u[0] = title_global<uint32_t>(va), r.u[1] = r.u[2] = r.u[3] = 0;
+    return r;
+}
+
+// the compass marker's pulse (this: +0x10 its scale, +0x14 its phase, +0x18 on) from its start time (xmm2): the pulse
+// count (0x0094bd2c) and length in ms (0x0094ac44) give the step; while cg.time (0x0097253c) is within the length after
+// a start above -1 (0x0083eb34), the time since the start is reduced step by step, the phase is the rest over the
+// step, the scale rises to 1 (0x0083eb20) by twice (0x0083eba8) the phase up to a half (0x0083eb24) and falls after it,
+// and a phase past the first step is halved. eax: the steps taken (or the count); edx: the length; xmm0..xmm3 as the
+// game's code leaves them
+void HudCompCompass_UpdateMarkerPulse(uint32_t self) {
+    X86Context& ctx = *t_ctx;
+    X86Xmm &x0 = ctx.xmm[0], &x1 = ctx.xmm[1], &x2 = ctx.xmm[2], &x3 = ctx.xmm[3];
+    at<uint8_t>(self, 0x18) = 0;
+    const int32_t count = title_global<int32_t>(0x0094BD2C);
+    ctx.eax = uint32_t(count);
+    if (count <= 0) return;
+    const int32_t length = title_global<int32_t>(0x0094AC44);
+    ctx.edx = uint32_t(length);
+    if (length <= 0) return;
+    x0 = SsLoad(0x0083EB34);
+    const float start = x2.f[0];
+    if (x0.f[0] >= start) return;
+    x0.f[0] = float(title_global<int32_t>(0x0097253C));
+    x1.f[0] = float(length);
+    x3 = x1;
+    x3.f[0] = x3.f[0] + start;
+    if (x0.f[0] >= x3.f[0]) return;
+    x3.f[0] = float(count);
+    x1.f[0] = x1.f[0] / x3.f[0];
+    x0.f[0] = x0.f[0] - start;
+    uint32_t steps = 0;
+    while (x0.f[0] > x1.f[0]) {
+        x0.f[0] = x0.f[0] - x1.f[0];
+        steps++;
+    }
+    x0.f[0] = x0.f[0] / x1.f[0];
+    x1 = SsLoad(0x0083EB24);
+    x2 = x0;
+    if (x0.f[0] > x1.f[0]) {
+        x3 = SsLoad(0x0083EB20);
+        x2.f[0] = x2.f[0] - x1.f[0];
+        x2.f[0] = x2.f[0] * g(0x0083EBA8);
+        x3.f[0] = x3.f[0] - x2.f[0];
+        at<float>(self, 0x10) = x3.f[0];
+    } else {
+        x2.f[0] = x2.f[0] * g(0x0083EBA8);
+        at<float>(self, 0x10) = x2.f[0];
+    }
+    at<float>(self, 0x14) = x0.f[0];
+    if (steps != 0) {
+        x0.f[0] = x0.f[0] * x1.f[0];
+        at<float>(self, 0x14) = x0.f[0];
+    }
+    at<uint8_t>(self, 0x18) = 1;
+    ctx.eax = steps;
+}
+
+// the stance icon (this: +0x04 shown, +0x0c its three pictures 8 bytes apart, +0x24 the stance, +0x28 the time it
+// changed, +0x2c the last flags, +0x30 fading): the stance from the player's flags (0x0097257c & 0x10003: 1 prone 2,
+// 2 crouched 1, else standing 0), the change time reset to cg.time (0x0097253c) when the flags change or it lies
+// ahead; for a second after a change the stance's picture faded by its virtual +0x78 (the ms left times 0.001 and
+// 0.8, 0x0083eb4c and 0x0083ebc0). eax, ecx and edx as the game's code leaves them where no call follows
+void HudCompStance_Update(uint32_t self) {
+    X86Context& ctx = *t_ctx;
+    if (at<uint8_t>(self, 0x04) == 0) {
+        ctx.eax &= ~0xFFu;
+        ctx.ecx = 0;
+        return;
+    }
+    const int32_t now = title_global<int32_t>(0x0097253C);
+    if (at<int32_t>(self, 0x28) > now || at<uint32_t>(self, 0x2C) != (title_global<uint32_t>(0x0097257C) & 0x10003))
+        at<int32_t>(self, 0x28) = now;
+    const uint32_t flags = title_global<uint32_t>(0x0097257C) & 0x10003;
+    at<uint32_t>(self, 0x2C) = flags;
+    at<uint32_t>(self, 0x24) = (flags & 1) ? 2 : (flags & 2) ? 1 : 0;
+    const uint32_t changed = at<uint32_t>(self, 0x28);
+    const uint32_t time = title_global<uint32_t>(0x0097253C);
+    if (Wrap(changed + 1000) <= Wrap(time)) {
+        at<uint8_t>(self, 0x30) = 0;
+        ctx.eax = changed, ctx.ecx = 0, ctx.edx = time;
+        return;
+    }
+    const uint32_t picture = at<uint32_t>(self, 0x0C + at<uint32_t>(self, 0x24) * 8);
+    float fade = float(Wrap(changed - time + 1000));
+    fade = fade * g(0x0083EB4C);
+    fade = fade * g(0x0083EBC0);
+    ctx.xmm[0].f[0] = fade;
+    ctx.eax = CallReg(&X86Context::ecx, picture, at<uint32_t>(at<uint32_t>(picture, 0), 0x78), {Bits(fade)});
+    at<uint8_t>(self, 0x30) = 1;
+}
+
+// the HUD manager's layout (this +0x5c) set to mode when it changes: 0 the default layout (0x00319d50), 1 everything
+// hidden (0x00319cb0), 2 the second layout (0x00319c20), 3 the third (below); other modes only stored. eax: the
+// mode, or the layout call's answer
+uint32_t HudManager_SetLayoutMode(uint32_t self, uint32_t mode) {
+    if (mode == at<uint32_t>(self, 0x5C)) return mode;
+    at<uint32_t>(self, 0x5C) = mode;
+    switch (mode) {
+    case 0: return CallReg(&X86Context::esi, self, 0x00319D50, {});
+    case 1: return CallReg(&X86Context::esi, self, 0x00319CB0, {});
+    case 2: return CallReg(&X86Context::esi, self, 0x00319C20, {});
+    case 3: {
+        // the game's code at 0x003246c0 (reached only by this jump, so not a function of its own): the default layout,
+        // then the components +0x08, +0x0c, +0x30, +0x34 hidden and +0x28, +0x2c, +0x38 shown by their virtual +0x14
+        uint32_t r = CallReg(&X86Context::esi, self, 0x00319D50, {});
+        static constexpr uint32_t kShow[7][2] = {{0x08, 0}, {0x0C, 0}, {0x28, 1}, {0x2C, 1}, {0x30, 0}, {0x34, 0}, {0x38, 1}};
+        for (uint32_t i = 0; i < 7; i++) {
+            const uint32_t comp = at<uint32_t>(self, kShow[i][0]);
+            const uint32_t vtable = at<uint32_t>(comp, 0);  // the game loads it into eax and edx in turn
+            r = CallRegs(at<uint32_t>(vtable, 0x14),
+                         {{&X86Context::ecx, comp}, {i % 2 ? &X86Context::edx : &X86Context::eax, vtable}}, {kShow[i][1]});
+        }
+        return r;
+    }
+    default: return mode;
+    }
+}
+
+// the weapon name text's style (this +0x0c, its virtual +0x3c): white (four 0xff bytes, four times over), font 7,
+// scale 10, the shader 0x0082dde0 and the vectors (0, 0, 0, 1), (0, 0, 0, 1), (0, 1, 1, 0), all in the game's frame
+// below the return address (esp, at entry) since the call takes their addresses. eax: the call's answer
+uint32_t HudCompWeaponName_Setup(uint32_t self, uint32_t esp) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t frame = esp - 0x40;
+    const uint32_t zero = 0, one = title_global<uint32_t>(0x0083EB20);
+    const uint32_t vectors[12] = {zero, zero, zero, one, zero, zero, zero, one, zero, one, one, zero};
+    for (uint32_t i = 0; i < 12; i++) title_global<uint32_t>(frame + 0x10 + i * 4) = vectors[i];
+    for (uint32_t i = 0; i < 16; i++) title_global<uint8_t>(frame + i) = 0xFF;
+    ctx.xmm[0] = X86Xmm{};
+    ctx.xmm[1] = SsLoad(0x0083EB20);
+    const uint32_t text = at<uint32_t>(self, 0x0C);
+    const uint32_t saved_esp = ctx.esp;
+    ctx.esp = frame;
+    const uint32_t vtable = at<uint32_t>(text, 0);
+    const uint32_t r = CallRegs(at<uint32_t>(vtable, 0x3C),
+                                {{&X86Context::ecx, text}, {&X86Context::eax, vtable}, {&X86Context::edx, frame + 0x10}},
+                                {frame + 0x10, frame, 7, 0x41200000, 0x0082DDE0});
+    ctx.esp = saved_esp;
+    return r;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(0027BD90) {
@@ -511,5 +656,29 @@ DECOMP_FUNC(00317AC0) {
 // thiscall: the component in ecx, one unused stack argument (ret 4)
 DECOMP_FUNC(00318780) {
     decomp::HudCompTankShells_Update(ctx.ecx);
+    ctx.esp += 4 + 4;
+}
+
+// this in ecx, the start time in xmm2
+DECOMP_FUNC(003111A0) {
+    decomp::HudCompCompass_UpdateMarkerPulse(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// this in ecx, one stack argument (unused) that the callee removes
+DECOMP_FUNC(003116F0) {
+    decomp::HudCompStance_Update(ctx.ecx);
+    ctx.esp += 4 + 4;
+}
+
+// this in ecx, the mode in eax
+DECOMP_FUNC(0032CE80) {
+    ctx.eax = decomp::HudManager_SetLayoutMode(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// this in ecx, one stack argument (unused) that the callee removes; its frame from the entry esp
+DECOMP_FUNC(00318B30) {
+    ctx.eax = decomp::HudCompWeaponName_Setup(ctx.ecx, ctx.esp);
     ctx.esp += 4 + 4;
 }
