@@ -30,3 +30,7 @@
 | whether a vector is not all zero (not-a-number counts as not zero) | 0x00013E30 | qcommon_containers.cpp | instruction by instruction; checked in play, 10 calls, all identical; 20,000 made-up cases, all identical |
 | the identity matrix (scaled constant rows) | 0x0001C140 | qcommon_containers.cpp | instruction by instruction; checked in play, 300 calls, all identical; 300 made-up cases, all identical |
 | an aligned vector's x, y and z copied, its fourth word kept | 0x0002B950 | qcommon_containers.cpp | instruction by instruction; 5,000 made-up cases (overlapping too), all identical |
+| a vector scaled into out (the scale also written back into its own argument) | 0x0011FD80 | qcommon_containers.cpp | instruction by instruction; 20,000 made-up cases, all identical |
+| a 64-bit mask's set bits filled with words from a source, at each bit's place | 0x000C3B40 | qcommon_containers.cpp | instruction by instruction; checked in play, 50 calls, all identical; 20,000 made-up cases, all identical |
+| Com_ModifyMsec (a frame's msec through com_fixedtime and com_timescale, clamped to 1..100) | 0x002937A0 | qcommon.cpp | instruction by instruction; checked in play, 300 calls, all identical; 20,000 made-up cases (zero, negative-zero and not-a-number scales, fixed times), all identical |
+| Com_BeginParseSession (the next parse session made current and named) | 0x002A9CF0 | qcommon.cpp | instruction by instruction; 3,000 made-up cases, all identical (the overflow's Com_Error branch not run) |

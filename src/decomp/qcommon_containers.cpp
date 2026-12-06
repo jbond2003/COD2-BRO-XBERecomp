@@ -318,6 +318,43 @@ void Vec3A_CopyXYZ(X86Context& c, uint32_t dst, uint32_t src) {
     c.eax = dst, c.ecx = c.xmm[1].u[3], c.edx = c.xmm[1].u[2];
 }
 
+// Vec3_Scale: out set to the vector (x, y, z, passed by value) times s; the game also writes s back into its own
+// argument slot. eax and ecx out, edx z * s and xmm0 z * s, as the game leaves them
+void Vec3_Scale(X86Context& c, uint32_t args) {
+    const uint32_t out = at<uint32_t>(args, 0);
+    const float s = at<float>(args, 0x10);
+    at<float>(args, 0x10) = s;
+    const float x = at<float>(args, 4) * s;
+    const float y = at<float>(args, 8) * s;
+    const float z = at<float>(args, 0xC) * s;
+    at<float>(out, 0) = x;
+    at<float>(out, 4) = y;
+    at<float>(out, 8) = z;
+    for (int i = 0; i < 4; i++) c.xmm[0].u[i] = 0;
+    c.xmm[0].f[0] = z;
+    c.eax = c.ecx = out, c.edx = Bits(z);
+}
+
+// BitMask64_Unpack: for each set bit of a 64-bit mask (low word, high word) the next word from src written to out at
+// that bit's place; the game steps src in its own argument slot (args +0xc). eax 0 and ecx:edx the bit past the last
+// one looked at, as the game leaves them
+void BitMask64_Unpack(X86Context& c, uint32_t args) {
+    uint32_t out = at<uint32_t>(args, 0);
+    uint64_t mask = uint64_t(at<uint32_t>(args, 4)) | uint64_t(at<uint32_t>(args, 8)) << 32;
+    uint64_t bit = 1;
+    while (mask) {
+        if (mask & bit) {
+            mask &= ~bit;
+            const uint32_t src = at<uint32_t>(args, 0xC);
+            at<uint32_t>(out, 0) = at<uint32_t>(src, 0);
+            at<uint32_t>(args, 0xC) = src + 4;
+        }
+        bit <<= 1;
+        out += 4;
+    }
+    c.eax = 0, c.ecx = uint32_t(bit), c.edx = uint32_t(bit >> 32);
+}
+
 }  // namespace decomp
 
 // the tree's rotations: the node in ecx, the tree on the stack (removed by the callee)
@@ -433,5 +470,17 @@ DECOMP_FUNC(0001C140) {
 DECOMP_FUNC(0002B950) {
     decomp::Vec3A_CopyXYZ(ctx, ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 8;
+}
+
+// out, x, y, z and the scale on the stack
+DECOMP_FUNC(0011FD80) {
+    decomp::Vec3_Scale(ctx, ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// out, the mask's low and high words and src on the stack
+DECOMP_FUNC(000C3B40) {
+    decomp::BitMask64_Unpack(ctx, ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
 }
 

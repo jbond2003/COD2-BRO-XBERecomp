@@ -902,6 +902,54 @@ uint32_t Cvar_InfoString_Big(uint32_t bit) {
     return kInfo;
 }
 
+
+// Com_ModifyMsec: a frame's msec made from the real one: com_fixedtime's value (0x0093fcc0) when set, else scaled by
+// com_timescale's (0x0093fce4, a float at +0x1c; unchanged at 0.0) and truncated; at least 1 while the scale is not
+// 0.0, at most 100; 0 while the cvar at 0x0093fcd8 is set. ecx the msec, edx that cvar, xmm0 zero and xmm1 the last
+// float worked on, as the game leaves them
+uint32_t Com_ModifyMsec(int32_t msec) {
+    X86Context& c = *t_ctx;
+    const int32_t fixed = at<int32_t>(title_global<uint32_t>(0x0093FCC0), 0x20);
+    const uint32_t scale = title_global<uint32_t>(0x0093FCE4);
+    for (int i = 0; i < 4; i++) c.xmm[0].u[i] = 0;
+    auto load = [&]() {
+        for (int i = 0; i < 4; i++) c.xmm[1].u[i] = 0;
+        c.xmm[1].f[0] = at<float>(scale, 0x1C);
+        return c.xmm[1].f[0];
+    };
+    if (fixed) {
+        msec = fixed;
+    } else if (const float s = load(); !(s == 0.0f)) {
+        c.xmm[1].f[0] = float(msec);
+        c.xmm[1].f[0] = c.xmm[1].f[0] * at<float>(scale, 0x1C);
+        msec = sse_cvtt(c.xmm[1].f[0]);
+    }
+    if (msec < 1 && !(load() == 0.0f)) msec = 1;
+    if (msec > 100) msec = 100;
+    c.ecx = uint32_t(msec);
+    c.edx = title_global<uint32_t>(0x0093FCD8);
+    return at<uint32_t>(c.edx, 0x20) ? 0 : uint32_t(msec);
+}
+
+// Com_BeginParseSession: the next of 16 parse sessions (0x11c bytes from 0x008d3ae0, the depth at 0x00927f54; an
+// error, Com_Error, past the last) made current (0x008d4ca0): its line counts (+0x80, +0x88) 1, +0x84 and +0x8c 0,
+// and its name (+0x9c) copied from name (0x7f characters, then a 0). Returns, with ecx and edx, what strncpy leaves
+uint32_t Com_BeginParseSession(uint32_t name) {
+    uint32_t depth = title_global<uint32_t>(0x00927F54);
+    if (depth == 0x0F) depth = CallScratch(kComError, {}, {0, 0x008338F0});
+    depth++;
+    title_global<uint32_t>(0x00927F54) = depth;
+    const uint32_t session = depth * 0x11C + 0x008D3AE0;
+    title_global<uint32_t>(0x008D4CA0) = session;
+    at<uint32_t>(session, 0x80) = 1;
+    at<uint32_t>(session, 0x84) = 0;
+    at<uint32_t>(session, 0x88) = 1;
+    at<uint32_t>(session, 0x8C) = 0;
+    const uint32_t r = CallScratch(kStrncpy, {}, {session + 0x9C, name, 0x7F});
+    at<uint8_t>(session, 0x9C + 0x7F) = 0;
+    return r;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002AAAC0) {
@@ -1210,5 +1258,17 @@ DECOMP_FUNC(00299630) {
 // the flag in edi
 DECOMP_FUNC(002995F0) {
     ctx.eax = decomp::Cvar_InfoString_Big(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the msec in ecx
+DECOMP_FUNC(002937A0) {
+    ctx.eax = decomp::Com_ModifyMsec(int32_t(ctx.ecx));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name on the stack
+DECOMP_FUNC(002A9CF0) {
+    ctx.eax = decomp::Com_BeginParseSession(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
