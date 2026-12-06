@@ -1364,3 +1364,34 @@ DECOMP_FUNC(002462B0) {
     ctx.eax = decomp::FX_GetEntityTagOrigin(Arg(ctx, 0), Arg(ctx, 1), ctx.esp);
     ctx.esp += 4 + 8;
 }
+
+namespace decomp {
+
+// R_FindEffectByName: an effect looked up by name in the stream system's effects (Stream_FindEffect 0x290150 on
+// 0x0095f630 and the zone manager's (0x0095f638) +0x34, register ebx the name's key), the key built from the name by
+// 0x11060 in the game's frame (`e` the stack pointer at entry: the key at e - 0x20, a flag byte at e - 0x24 cleared
+// and passed as the word it is part of). Returns the effect
+uint32_t R_FindEffectByName(uint32_t name, uint32_t e) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved = c.esp;
+    const uint32_t key = e - 0x20, flag = e - 0x24;
+    c.esp = e - 0x28;
+    CallRegs(0x00011060, {{&X86Context::eax, name}, {&X86Context::ecx, key}}, {name});
+    at<uint8_t>(flag, 0) = 0;
+    const uint32_t word = at<uint32_t>(flag, 0);
+    const uint32_t effects = title_global<uint32_t>(0x0095F630);
+    const uint32_t zones = at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x34);
+    const uint32_t r = CallRegs(0x00290150, {{&X86Context::eax, effects}, {&X86Context::ecx, title_global<uint32_t>(0x0095F638)},
+                                             {&X86Context::edx, word}, {&X86Context::ebx, key}},
+                                {effects, zones, 0, word});
+    c.esp = saved;
+    return r;
+}
+
+}  // namespace decomp
+
+// R_FindEffectByName: the name in eax; eax the effect
+DECOMP_FUNC(0023E680) {
+    ctx.eax = decomp::R_FindEffectByName(ctx.eax, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
