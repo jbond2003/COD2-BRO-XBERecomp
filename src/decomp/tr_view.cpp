@@ -1,5 +1,5 @@
 // The renderer's view setup (tr_main): the projection matrix, the view frustum's planes, the cull planes and portal
-// bevels, and the model-view orientations of the viewer and of an entity.
+// bevels, the model-view orientations of the viewer and of an entity, and a polygon clipped to a plane.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 //
@@ -299,6 +299,68 @@ void R_SetupCullPlanes() {
     if (at<float>(title_global<uint32_t>(0x0095E6E0), 0x1C) > g(0x0083EAFC)) R_SetupPortalBevels();
 }
 
+// R_ClipPolygonToPlane: a polygon (`points`, 16 bytes each, `count` points at the pointer) clipped to a plane's front
+// (`plane`: the normal and the distance): each point's distance, its side (1 below 0x0083eef4, 0 above
+// 0x0083eb88, 2 between). None in front: the count 0, returns 0; none behind: returns the points as they are. Else
+// the points kept (in front or on the plane) and the crossings of edges that change side (at most 32) go to `out`;
+// the count set to them. Returns out
+uint32_t R_ClipPolygonToPlane(uint32_t plane, uint32_t points, uint32_t count, uint32_t out) {
+    float dists[34];
+    uint32_t sides[34];
+    const int32_t n = at<int32_t>(count, 0);
+    uint32_t front = 0, back = 0;
+    int32_t i = 0;
+    for (; i < at<int32_t>(count, 0); i++) {
+        const uint32_t p = points + uint32_t(i) * 16;
+        float d = at<float>(p, 8) * at<float>(plane, 8);
+        float t = at<float>(p, 0) * at<float>(plane, 0);
+        d = d + t;
+        t = at<float>(p, 4) * at<float>(plane, 4);
+        d = d + t;
+        d = d - at<float>(plane, 0xC);
+        dists[i] = d;
+        sides[i] = 2;
+        if (g(0x0083EEF4) > d) {
+            sides[i] = 1;
+            back++;
+        } else if (d > g(0x0083EB88)) {
+            sides[i] = 0;
+            front++;
+        }
+    }
+    if (n <= 0 || front == 0) {
+        at<uint32_t>(count, 0) = 0;
+        return 0;
+    }
+    if (back == 0) return points;
+    sides[i] = sides[0];
+    dists[i] = dists[0];
+    uint32_t k = 0, o = out;
+    for (int32_t j = 0; j < at<int32_t>(count, 0); j++) {
+        const uint32_t p = points + uint32_t(j) * 16;
+        const uint32_t s = sides[j];
+        if (s == 2 || s == 0) {
+            for (uint32_t c = 0; c < 12; c += 4) at<uint32_t>(o, c) = at<uint32_t>(p, c);
+            k++;
+            o += 16;
+            if (s == 2) continue;
+        }
+        if (sides[j + 1] == 2 || sides[j + 1] == s) continue;
+        const uint32_t q = points + uint32_t((j + 1) % at<int32_t>(count, 0)) * 16;
+        const float diff = dists[j] - dists[j + 1];
+        const float t = dists[j] / diff;
+        for (uint32_t c = 0; c < 12; c += 4) {
+            float v = at<float>(q, c) - at<float>(p, c);
+            v = v * t;
+            at<float>(o, c) = v + at<float>(p, c);
+        }
+        o += 16;
+        if (++k == 32) break;
+    }
+    at<uint32_t>(count, 0) = k;
+    return out;
+}
+
 }  // namespace decomp
 
 // R_SetupProjection (no arguments): eax the near cvar, ecx the far cvar when it was read
@@ -333,5 +395,12 @@ DECOMP_FUNC(002377D0) {
 }
 DECOMP_FUNC(002388C0) {
     decomp::R_SetupCullPlanes();
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_ClipPolygonToPlane (eax the plane; points, count, out; cdecl): eax the points kept
+DECOMP_FUNC(0023BB70) {
+    using decomp::Arg;
+    ctx.eax = decomp::R_ClipPolygonToPlane(ctx.eax, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
     decomp::ReturnCdecl(ctx);
 }
