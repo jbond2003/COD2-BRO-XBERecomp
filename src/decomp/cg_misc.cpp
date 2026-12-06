@@ -1,4 +1,5 @@
-// Small client game pieces, decompiled: the view direction icon drawn on the screen and a controller rumble stopped.
+// Small client game pieces, decompiled: the view direction icon drawn on the screen, a HUD element's material drawn
+// and a controller rumble stopped.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -42,6 +43,49 @@ void CG_DrawViewDirIcon() {
                                                    0x3F800000, title_global<uint32_t>(0x00975C48)});
 }
 
+// a HUD element's size from its start (+0x3c or +0x40) to its end (+0x30 or +0x34) over the scale time (+0x48 ms
+// from +0x44); a size of 0 is the draw info's default (+0x28)
+float ElemSize(uint32_t elem, uint32_t draw, uint32_t to_field, uint32_t from_field, int32_t now) {
+    const int32_t to_i = at<int32_t>(elem, to_field);
+    const float to = to_i != 0 ? float(to_i) : at<float>(draw, 0x28);
+    const int32_t duration = at<int32_t>(elem, 0x48);
+    const int32_t t = Wrap(uint32_t(now) - at<uint32_t>(elem, 0x44));
+    if (duration <= 0 || t >= duration) return to;
+    const int32_t from_i = at<int32_t>(elem, from_field);
+    const float from = from_i != 0 ? float(from_i) : at<float>(draw, 0x28);
+    float f = g(0x0083EB20) / float(duration);
+    f = f * float(t);
+    f = f * (to - from);
+    return f + from;
+}
+
+// CG_DrawHudElemMaterial: a HUD element's material (+0x38) drawn, unless hidden by 0x93FCD8 or without one: its
+// width and height scaled in over time (ElemSize), x from the draw info's left (+4) and width (+0xc) by the
+// alignment (+0x18: 0 left, 1 centre, 2 right, else 0; the game places by the height), its colour (+0x30);
+// rotated (0x27CF40, the angle +0x78 in xmm0) unless the angle is exactly 0x83EAFC (0x2779E0, the material in eax)
+void CG_DrawHudElemMaterial(uint32_t elem, uint32_t draw) {
+    if (at<uint32_t>(title_global<uint32_t>(0x0093FCD8), 0x20) != 0 || at<uint32_t>(elem, 0x38) == 0) return;
+    const int32_t now = title_global<int32_t>(0x0097253C);
+    const float width = ElemSize(elem, draw, 0x30, 0x3C, now);
+    const float height = ElemSize(elem, draw, 0x34, 0x40, now);
+    float x;
+    switch (at<int32_t>(elem, 0x18)) {
+    case 0: x = at<float>(draw, 4); break;
+    case 1: x = (at<float>(draw, 0xC) - height) * g(0x0083EB24); x = x + at<float>(draw, 4); break;
+    case 2: x = at<float>(draw, 0xC) + at<float>(draw, 4); x = x - height; break;
+    default: x = 0.0f; break;
+    }
+    Call(title_global<uint32_t>(kSetColor), {draw + 0x30});
+    const float angle = at<float>(elem, 0x78);
+    if (angle == g(0x0083EAFC)) {
+        CallEax(0x002779E0, at<uint32_t>(elem, 0x38), {at<uint32_t>(draw, 0), Bits(x), Bits(width), Bits(height)});
+    } else {
+        t_ctx->xmm[0].u[0] = Bits(angle);
+        Call(0x0027CF40, {at<uint32_t>(draw, 0), Bits(x), Bits(width), Bits(height), at<uint32_t>(elem, 0x38)});
+    }
+    Call(title_global<uint32_t>(kSetColor), {0});
+}
+
 // Rumble_Stop: in each of the rumble's two lists (+8 and +0x18: the first node, the list's own end node at +4, the
 // count before), the first node of that id (+8) unlinked and counted out, its alias (+0x28) released (0x11D640) and
 // the node freed to the pool 0x95F5C8 (0x44910); a node whose next is 0 is the end and is not looked at
@@ -70,6 +114,12 @@ void Rumble_Stop(uint32_t rumble, uint32_t id) {
 
 DECOMP_FUNC(002824F0) {
     decomp::CG_DrawViewDirIcon();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the element in esi, the draw info in ebx
+DECOMP_FUNC(0027F040) {
+    decomp::CG_DrawHudElemMaterial(ctx.esi, ctx.ebx);
     decomp::ReturnCdecl(ctx);
 }
 

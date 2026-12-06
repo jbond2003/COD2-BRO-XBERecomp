@@ -1,4 +1,5 @@
-// The client's key binding command, decompiled: "bind key command..." sets a key's binding.
+// The client's keys, decompiled: the "bind" command sets a key's binding, and the movement keys' states become a user
+// command's moves.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -29,7 +30,74 @@ void StrCat(uint32_t to, uint32_t from) {
     }
 }
 
+// CL_KeyState (0x2ABED0, the button in eax): the fraction of the frame a button was held, in xmm0
+float KeyState(uint32_t button) {
+    CallEax(0x002ABED0, button, {});
+    return std::bit_cast<float>(t_ctx->xmm[0].u[0]);
+}
+
+int32_t KeyMove(uint32_t button, float scale) { return sse_cvtt(KeyState(button) * scale); }
+
+// a move clamped to a signed byte
+uint8_t ClampChar(int32_t v) { return v < -128 ? 0x80 : v > 127 ? 0x7F : uint8_t(v); }
+
 }  // namespace
+
+// CL_KeyMove: a user command's (cmd) stance bits (+5: 0x40 crouch, 0x80 prone, from the held keys 0x934180 and
+// 0x934000, else from the stance cvar 0x927B20; bit 2 set by a held key) and walk bit (+4 0x10, from cl_run 0x929C04,
+// or the run key 0x934C70 against 0x933FD0), and its forward, side and up moves (+0x14..+0x16, signed bytes) from
+// the movement buttons' held fractions scaled by 0x83ED88 (moves) and 0x83ED84 (strafes); up from the jump buttons
+// only while connected (0x9601A4 2 or 3) or with the 0x960240 flags allowing it; down by crouch or prone. Nothing
+// written to the moves while the player flags have 0x6000
+void CL_KeyMove(uint32_t cmd) {
+    uint8_t stance;
+    if (title_global<uint32_t>(0x00934180) != 0) {
+        at<uint8_t>(cmd, 5) = (at<uint8_t>(cmd, 5) & 0x3F) | 0x40;
+        stance = at<uint8_t>(cmd, 5) | 2;
+    } else if (title_global<uint32_t>(0x00934000) != 0) {
+        at<uint8_t>(cmd, 5) = (at<uint8_t>(cmd, 5) & 0x3F) | 0x80;
+        stance = at<uint8_t>(cmd, 5) | 2;
+    } else {
+        const int32_t mode = at<int32_t>(title_global<uint32_t>(0x00927B20), 0x20);
+        uint8_t b = at<uint8_t>(cmd, 5) & 0x3F;
+        if (mode == 1) b |= 0x80;
+        else if (mode == 2) b |= 0x40;
+        at<uint8_t>(cmd, 5) = b;
+        stance = b & 0xFD;
+    }
+    at<uint8_t>(cmd, 5) = stance;
+    const int32_t run = at<int32_t>(title_global<uint32_t>(0x00929C04), 0x20);
+    bool walk;
+    if (run == 1) walk = false;
+    else if (run == 2) walk = true;
+    else walk = (at<uint32_t>(title_global<uint32_t>(0x00934C70), 0x20) ^ title_global<uint32_t>(0x00933FD0)) == 0;
+    at<uint8_t>(cmd, 4) = walk ? at<uint8_t>(cmd, 4) | 0x10 : at<uint8_t>(cmd, 4) & 0xEF;
+    const float move = g(0x0083ED88), strafe = g(0x0083ED84);
+    int32_t side = 0, up = 0;
+    if (title_global<uint32_t>(0x00933FB8) != 0) {
+        side = KeyMove(0x00933F00, move);
+        side = Wrap(uint32_t(side) + uint32_t(KeyMove(0x00933EE8, strafe)));
+    }
+    side = Wrap(uint32_t(side) + uint32_t(KeyMove(0x00933F90, move)));
+    side = Wrap(uint32_t(side) + uint32_t(KeyMove(0x00933F78, strafe)));
+    const int32_t state = title_global<int32_t>(0x009601A4);
+    const uint32_t flags = title_global<uint32_t>(0x00960240);
+    if (state == 2 || state == 3 || ((flags & 0x100000) && !(flags & 0x400000))) up = KeyMove(0x00934008, move);
+    up = Wrap(uint32_t(up) + uint32_t(KeyMove(0x00933FD8, move)));
+    const uint8_t b5 = at<uint8_t>(cmd, 5);
+    if (b5 & 0x80) {
+        if (title_global<uint32_t>(0x00934000) != 0) up = Wrap(uint32_t(up) + uint32_t(KeyMove(0x00933FF0, strafe)));
+        else up -= 0x7F;
+    } else if (b5 & 0x40) {
+        up -= 0x7F;
+    }
+    int32_t forward = KeyMove(0x00933F18, move);
+    forward = Wrap(uint32_t(forward) + uint32_t(KeyMove(0x00933F30, strafe)));
+    if (flags & 0x6000) return;
+    at<uint8_t>(cmd, 0x14) = ClampChar(forward);
+    at<uint8_t>(cmd, 0x15) = ClampChar(side);
+    at<uint8_t>(cmd, 0x16) = ClampChar(up);
+}
 
 // Key_Bind_f: "bind key command...": nothing with fewer than two arguments, nor for an unknown key
 // (Key_StringToKeynum 0x2B3490), nor with no command; else the rest of the arguments joined with spaces (the
@@ -65,6 +133,12 @@ void Key_Bind_f() {
 }
 
 }  // namespace decomp
+
+// the command in esi
+DECOMP_FUNC(002B3F40) {
+    decomp::CL_KeyMove(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
 
 DECOMP_FUNC(002C1C20) {
     decomp::Key_Bind_f();

@@ -245,7 +245,51 @@ uint32_t FxSoundComponent_Create(uint32_t self) {
     return self;
 }
 
+// an effect's sort key: its definition's (+4) +0x50, or the largest (-1) without one
+uint32_t EffectKey(uint32_t index) {
+    const uint32_t def = at<uint32_t>(kernel::R32(title_global<uint32_t>(0x00988804) + index * 4), 4);
+    return def != 0 ? at<uint32_t>(def, 0x50) : 0xFFFFFFFFu;
+}
+
+void SwapEffects(uint32_t a, uint32_t b) {
+    const uint32_t list = title_global<uint32_t>(0x00988804);
+    const uint32_t t = kernel::R32(list + a * 4);
+    kernel::W32(list + a * 4, kernel::R32(list + b * 4));
+    kernel::W32(list + b * 4, t);
+}
+
+// FX_SortEffects_r: the effects list 0x988804 from lo to hi (both included) quicksorted by key (unsigned), median of
+// three to the place before hi; ranges of 4 or fewer left as they are (for the insertion pass after); the left part
+// recursed, the right one looped
+void FX_SortEffects_r(int32_t lo, int32_t hi) {
+    while (hi - lo > 4) {
+        const int32_t mid = (lo + hi) / 2;
+        if (EffectKey(uint32_t(lo)) > EffectKey(uint32_t(mid))) SwapEffects(uint32_t(lo), uint32_t(mid));
+        if (EffectKey(uint32_t(lo)) > EffectKey(uint32_t(hi))) SwapEffects(uint32_t(lo), uint32_t(hi));
+        if (EffectKey(uint32_t(mid)) > EffectKey(uint32_t(hi))) SwapEffects(uint32_t(mid), uint32_t(hi));
+        SwapEffects(uint32_t(mid), uint32_t(hi - 1));
+        const uint32_t pivot = EffectKey(uint32_t(hi - 1));
+        int32_t i = lo, j = hi - 1;
+        for (;;) {
+            do i++;
+            while (EffectKey(uint32_t(i)) < pivot);
+            do j--;
+            while (EffectKey(uint32_t(j)) > pivot);
+            if (j < i) break;
+            SwapEffects(uint32_t(i), uint32_t(j));
+        }
+        SwapEffects(uint32_t(i), uint32_t(hi - 1));
+        FX_SortEffects_r(lo, j);
+        lo = i + 1;
+    }
+}
+
 }  // namespace decomp
+
+DECOMP_FUNC(00238390) {
+    decomp::FX_SortEffects_r(int32_t(decomp::Arg(ctx, 0)), int32_t(decomp::Arg(ctx, 1)));
+    decomp::ReturnCdecl(ctx);
+}
 
 // the component in esi; eax the component
 DECOMP_FUNC(0029DF60) {
