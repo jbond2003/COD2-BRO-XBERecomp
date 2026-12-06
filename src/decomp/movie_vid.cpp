@@ -115,3 +115,248 @@ DECOMP_FUNC(000D0650) { Mc(ctx, 16, Half::XY, true); }     // MovieVid_McAvg16XY
 DECOMP_FUNC(000D0700) { Mc(ctx, 8, Half::XY, true); }      // MovieVid_McAvg8XY
 DECOMP_FUNC(000D0760) { Mc(ctx, 16, Half::XY, false); }    // MovieVid_McPut16XY
 DECOMP_FUNC(000D0800) { Mc(ctx, 8, Half::XY, false); }     // MovieVid_McPut8XY
+
+// The movie decoder's blocks: 8 by 8 coefficients (signed words) stored or added into the frame with saturation, a
+// DC-only block added, the inverse transform's put and add, the coded block pattern read, the quantizer tables and
+// the zero-motion prediction.
+namespace decomp {
+namespace {
+
+constexpr uint32_t kIdct = 0x000CFB20;  // the inverse transform of a block in place (cdecl (block); eax untouched)
+
+// packuswb, paddsw, paddusb, psubusb and the byte unpacks, on quadwords
+uint8_t SatU8(int32_t v) { return uint8_t(v < 0 ? 0 : v > 255 ? 255 : v); }
+int16_t Word(uint64_t q, int i) { return int16_t(q >> (i * 16)); }
+uint64_t PackUs(uint64_t lo, uint64_t hi) {
+    uint64_t r = 0;
+    for (int i = 0; i < 4; i++) r |= uint64_t(SatU8(Word(lo, i))) << (i * 8);
+    for (int i = 0; i < 4; i++) r |= uint64_t(SatU8(Word(hi, i))) << (32 + i * 8);
+    return r;
+}
+uint64_t AddSw(uint64_t a, uint64_t b) {
+    uint64_t r = 0;
+    for (int i = 0; i < 4; i++) {
+        int32_t v = int32_t(Word(a, i)) + Word(b, i);
+        v = v < -32768 ? -32768 : v > 32767 ? 32767 : v;
+        r |= uint64_t(uint16_t(v)) << (i * 16);
+    }
+    return r;
+}
+uint64_t AddUs8(uint64_t a, uint64_t b) {
+    uint64_t r = 0;
+    for (int i = 0; i < 64; i += 8) {
+        const uint64_t v = ((a >> i) & 0xFF) + ((b >> i) & 0xFF);
+        r |= (v > 255 ? 255 : v) << i;
+    }
+    return r;
+}
+// the low or high four bytes widened to words
+uint64_t Widen(uint64_t q, bool high) {
+    uint64_t r = 0;
+    for (int i = 0; i < 4; i++) r |= ((q >> ((high ? 32 : 0) + i * 8)) & 0xFF) << (i * 16);
+    return r;
+}
+
+}  // namespace
+
+// a block's coefficients stored into the frame (each row's eight words packed to bytes, saturated); mm0 and mm1 as the
+// game's code leaves them
+void MovieVid_PutBlock(uint32_t coeffs, uint32_t dst, uint32_t stride, uint64_t mm[4]) {
+    for (uint32_t r = 0; r < 8; r++) {
+        mm[0] = Q(coeffs + r * 16 + 8);
+        mm[1] = PackUs(Q(coeffs + r * 16), mm[0]);
+        title_global<uint64_t>(dst + r * stride) = mm[1];
+    }
+}
+
+// a block's coefficients added into the frame (each byte widened, the word added with signed saturation, packed back);
+// mm0..mm3 as the game's code leaves them
+void MovieVid_AddBlock(uint32_t dst, uint32_t coeffs, uint32_t stride, uint64_t mm[4]) {
+    mm[0] = 0;
+    for (uint32_t r = 0; r < 8; r++) {
+        const uint32_t row = dst + r * stride;
+        const uint64_t pixels = Q(row);
+        mm[3] = AddSw(Widen(pixels, true), Q(coeffs + r * 16 + 8));
+        mm[2] = Q(coeffs + r * 16);
+        mm[1] = PackUs(AddSw(Widen(pixels, false), mm[2]), mm[3]);
+        title_global<uint64_t>(row) = mm[1];
+    }
+}
+
+// a block with only its DC coefficient added into the frame: dc = (coefficient + 0x40) >> 7, added to every byte with
+// unsigned saturation (a negative one subtracted). Returns dc; mm0..mm2 as the game's code leaves them
+int32_t MovieVid_AddBlockDCOnly(uint32_t dst, uint32_t stride, uint32_t coeff, uint64_t mm[4]) {
+    const int32_t dc = (int32_t(title_global<int16_t>(coeff)) + 0x40) >> 7;
+    const uint64_t w = uint16_t(dc);
+    const uint64_t splat = w | (w << 16) | (w << 32) | (w << 48);
+    uint64_t minus = 0;  // the words 0 - dc, saturated (psubsw)
+    for (int i = 0; i < 4; i++) {
+        int32_t v = 0 - int32_t(Word(splat, i));
+        v = v < -32768 ? -32768 : v > 32767 ? 32767 : v;
+        minus |= uint64_t(uint16_t(v)) << (i * 16);
+    }
+    mm[0] = PackUs(splat, splat);
+    mm[1] = PackUs(minus, minus);
+    for (uint32_t r = 0; r < 8; r++) {
+        const uint32_t row = dst + r * stride;
+        mm[2] = SubUs8(AddUs8(Q(row), mm[0]), mm[1]);
+        title_global<uint64_t>(row) = mm[2];
+    }
+    return dc;
+}
+
+// a block's inverse transform stored into the frame and the block cleared (its 128 bytes; the transform leaves eax,
+// the block, as it is). Returns the block
+uint32_t MovieVid_IdctPutBlock(uint32_t block, uint32_t dst, uint32_t stride, uint64_t mm[4]) {
+    const uint32_t out = block;
+    Call(kIdct, {block});
+    for (int i = 0; i < 4; i++) mm[i] = t_ctx->mm[i];
+    MovieVid_PutBlock(out, dst, stride, mm);
+    mm[0] = 0;
+    for (uint32_t i = 0; i < 0x80; i += 8) title_global<uint64_t>(out + i) = 0;
+    return out;
+}
+
+// a block added into the frame and cleared: a block with only its DC coefficient (`count` 0x81 and the first
+// coefficient's low byte's bits 4..6 not 4) added as such, any other transformed first. Returns whether DC only, dc
+// in `dc`
+bool MovieVid_IdctAddBlock(uint32_t count, uint32_t block, uint32_t dst, uint32_t stride, uint64_t mm[4], int32_t& dc) {
+    bool dc_only = false;
+    if (count == 0x81) {
+        t_ctx->eax = (t_ctx->eax & ~0xFFu) | (at<uint8_t>(block, 0) & 0x70);
+        dc_only = (at<uint8_t>(block, 0) & 0x70) != 0x40;
+    }
+    if (dc_only) {
+        dc = MovieVid_AddBlockDCOnly(dst, stride, block, mm);
+    } else {
+        Call(kIdct, {block});
+        for (int i = 0; i < 4; i++) mm[i] = t_ctx->mm[i];
+        MovieVid_AddBlock(dst, block, stride, mm);
+    }
+    mm[0] = 0;
+    for (uint32_t i = 0; i < 0x80; i += 8) title_global<uint64_t>(block + i) = 0;
+    return dc_only;
+}
+
+// the next coded block pattern from the decoder's (ecx) bit reader: +0x14c the bit buffer (the next bits at its top),
+// +0x150 the count of bits missing (above 0: two more bytes read from +0x140, each xor 0xa6, put in below the bits
+// held), then a code looked up (a long code's table 0x007ceb80 by the top 9 bits, a short one's 0x007cea80 by the top
+// 7; each entry the value and its length) and its bits taken. Returns the value; `length` the code's length
+uint32_t MovieVid_ReadCodedBlockPattern(uint32_t d, uint32_t& length) {
+    int32_t missing = at<int32_t>(d, 0x150);
+    if (missing > 0) {
+        const uint32_t p = at<uint32_t>(d, 0x140);
+        const uint32_t bits = ((uint32_t(at<uint8_t>(p, 0) ^ 0xA6) << 8) | uint32_t(at<uint8_t>(p, 1) ^ 0xA6)) << (missing & 31);
+        at<uint32_t>(d, 0x140) = p + 2;
+        at<uint32_t>(d, 0x14C) |= bits;
+        at<int32_t>(d, 0x150) = missing - 16;
+    }
+    const uint32_t buffer = at<uint32_t>(d, 0x14C);
+    const uint32_t entry = buffer >= 0x20000000u ? 0x007CEA80 + (buffer >> 25) * 2 : 0x007CEB80 + (buffer >> 23) * 2;
+    length = at<uint8_t>(entry, 1);
+    at<uint32_t>(d, 0x14C) = buffer << (length & 31);
+    at<uint32_t>(d, 0x150) = at<uint32_t>(d, 0x150) + length;
+    return at<uint8_t>(entry, 0);
+}
+
+// the decoder's (ecx) quantizer tables for matrix `which` (0 or 1) worked out again when the scale type (+0x2246)
+// differs from the one they were made for (+0x2244 + which): for each of the 32 quantizer scales (the table at
+// 0x008bffd0 for the non-linear type, twice the scale otherwise) the matrix's 64 bytes (+0x98 + which * 0x40) times
+// the scale, as words (+0x160 + which * 0x1000). Returns whether they were made
+bool MovieVid_BuildQuantTables(uint32_t d, uint32_t which) {
+    const uint8_t type = at<uint8_t>(d, 0x2246);
+    if (at<uint8_t>(d + which, 0x2244) == type) return false;
+    at<uint8_t>(d + which, 0x2244) = type;
+    const uint32_t matrix = d + which * 0x40 + 0x98;
+    uint32_t out = d + (which << 12) + 0x160;
+    for (uint32_t scale = 0; scale < 0x20; scale++) {
+        const uint32_t q = at<uint8_t>(d, 0x2246) ? title_global<uint32_t>(0x008BFFD0 + scale * 4) : scale * 2;
+        for (uint32_t i = 0; i < 0x40; i++, out += 2) at<uint16_t>(out, 0) = uint16_t(at<uint8_t>(matrix, i) * q);
+    }
+    return true;
+}
+
+}  // namespace decomp
+
+namespace {
+void LoadMm(const X86Context& ctx, uint64_t mm[4]) { for (int i = 0; i < 4; i++) mm[i] = ctx.mm[i]; }
+void StoreMm(X86Context& ctx, const uint64_t mm[4]) { for (int i = 0; i < 4; i++) ctx.mm[i] = mm[i]; }
+}  // namespace
+
+// MovieVid_PutBlock (eax the coefficients, ecx the frame, edx the stride): ecx the sixth row
+DECOMP_FUNC(000CF8C0) {
+    uint64_t mm[4];
+    LoadMm(ctx, mm);
+    decomp::MovieVid_PutBlock(ctx.eax, ctx.ecx, ctx.edx, mm);
+    ctx.ecx += 6 * ctx.edx;
+    StoreMm(ctx, mm);
+    decomp::ReturnCdecl(ctx);
+}
+
+// MovieVid_AddBlock (eax the frame, ecx the coefficients, edx the stride): eax the last row
+DECOMP_FUNC(000CF950) {
+    uint64_t mm[4];
+    LoadMm(ctx, mm);
+    decomp::MovieVid_AddBlock(ctx.eax, ctx.ecx, ctx.edx, mm);
+    ctx.eax += 7 * ctx.edx;
+    StoreMm(ctx, mm);
+    decomp::ReturnCdecl(ctx);
+}
+
+// MovieVid_AddBlockDCOnly (eax the frame, ecx the stride, edx the coefficient): eax the last row, edx dc
+DECOMP_FUNC(000CFA70) {
+    uint64_t mm[4];
+    LoadMm(ctx, mm);
+    ctx.edx = uint32_t(decomp::MovieVid_AddBlockDCOnly(ctx.eax, ctx.ecx, ctx.edx, mm));
+    ctx.eax += 7 * ctx.ecx;
+    StoreMm(ctx, mm);
+    decomp::ReturnCdecl(ctx);
+}
+
+// MovieVid_IdctPutBlock (block, frame, stride; cdecl): eax the block, ecx the sixth row, edx the stride
+DECOMP_FUNC(000D02C0) {
+    using decomp::Arg;
+    uint64_t mm[4];
+    const uint32_t dst = Arg(ctx, 1), stride = Arg(ctx, 2);
+    ctx.eax = decomp::MovieVid_IdctPutBlock(Arg(ctx, 0), dst, stride, mm);
+    ctx.ecx = dst + 6 * stride, ctx.edx = stride;
+    StoreMm(ctx, mm);
+    decomp::ReturnCdecl(ctx);
+}
+
+// MovieVid_IdctAddBlock (count, block, frame, stride; cdecl): eax the last row; DC only, ecx the stride and edx dc,
+// otherwise ecx the block and edx the stride
+DECOMP_FUNC(000D0330) {
+    using decomp::Arg;
+    uint64_t mm[4];
+    LoadMm(ctx, mm);
+    const uint32_t block = Arg(ctx, 1), dst = Arg(ctx, 2), stride = Arg(ctx, 3);
+    int32_t dc = 0;
+    const bool dc_only = decomp::MovieVid_IdctAddBlock(Arg(ctx, 0), block, dst, stride, mm, dc);
+    ctx.eax = dst + 7 * stride;
+    if (dc_only) ctx.ecx = stride, ctx.edx = uint32_t(dc);
+    else ctx.ecx = block, ctx.edx = stride;
+    StoreMm(ctx, mm);
+    decomp::ReturnCdecl(ctx);
+}
+
+// MovieVid_ReadCodedBlockPattern (ecx the decoder): eax the value, ecx the count of missing bits, edx the length
+DECOMP_FUNC(000CEB80) {
+    const uint32_t d = ctx.ecx;
+    uint32_t length = 0;
+    ctx.eax = decomp::MovieVid_ReadCodedBlockPattern(d, length);
+    ctx.ecx = decomp::at<uint32_t>(d, 0x150), ctx.edx = length;
+    decomp::ReturnCdecl(ctx);
+}
+
+// MovieVid_BuildQuantTables (ecx the decoder, which; ret 4): made, eax 0x40 and edx past the tables; otherwise eax
+// which and dl the scale type
+DECOMP_FUNC(000CE7D0) {
+    const uint32_t which = decomp::Arg(ctx, 0), d = ctx.ecx;
+    if (decomp::MovieVid_BuildQuantTables(d, which)) {
+        ctx.eax = 0x40, ctx.edx = d + (which << 12) + 0x160 + 0x1000;
+    } else {
+        ctx.eax = which, ctx.edx = (ctx.edx & ~0xFFu) | decomp::at<uint8_t>(d, 0x2246);
+    }
+    ctx.esp += 4 + 4;
+}
