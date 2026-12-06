@@ -1724,6 +1724,115 @@ void CG_CalcLinkedViewOrigin(uint32_t entry_esp) {
     ctx.esp = entry_esp;
 }
 
+// CG_DamageFeedback: the view's reaction to the player being hit. The kick (damage * 0x0094b938 clamped to
+// 0x0083ece8 .. 0x0094a4f0) is stored in the game's own argument slot. Damage from no direction (yaw and pitch 255)
+// pitches the view by -kick; else the direction (the bytes as angles, sines and cosines by 0x110f0) is dotted with the
+// view axis (0x00972bc0 / 0x00972bcc) for roll (0x00972f84) and pitch (0x00972f80), and the oldest of the 8 damage
+// indicators (0x00972f00, 0xc bytes, by time) gets the snapshot time, 0x0094bffc and the yaw with a little rand. Then
+// the blend's end time (cg.time + 500), its snapshot time, and the screen blood effect: two 0x20-byte records in the
+// game's frame holding script references, played (0x29b1f0) when 0x0095f5c4 is set, with the slot's value as scale
+void CG_DamageFeedback(uint32_t yaw, uint32_t pitch, uint32_t entry_esp) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t f = entry_esp - 0x58;  // the game's frame
+    const uint32_t slot = entry_esp + 4;   // its argument slot, reused
+    const float damage = float(at<int32_t>(slot, 0));
+    float kick = damage * title_global<float>(0x0094B938);
+    at<float>(f, 0x14) = damage;
+    at<float>(slot, 0) = kick;
+    if (g(0x0083ECE8) > kick) {
+        kick = g(0x0083ECE8);
+        at<float>(slot, 0) = kick;
+    } else if (kick > title_global<float>(0x0094A4F0)) {
+        kick = title_global<float>(0x0094A4F0);
+        at<float>(slot, 0) = kick;
+    }
+    ctx.esp = f - 0x0C;  // after the game's three pushes
+    if (yaw == 0xFF && pitch == 0xFF) {
+        title_global<float>(0x00972F84) = 0.0f;
+        title_global<float>(0x00972F80) = 0.0f - kick;
+    } else {
+        const float full = g(0x0083EB8C), turn = g(0x0083EBCC);
+        float pitch_angle = float(int32_t(pitch)) / full;
+        pitch_angle = pitch_angle * turn;
+        at<float>(f, 0) = pitch_angle;
+        float yaw_angle = float(int32_t(yaw)) / full;
+        yaw_angle = yaw_angle * turn;
+        at<float>(f, 0x10) = yaw_angle;
+        CallRegs(0x000110F0, {{&X86Context::eax, f + 8}, {&X86Context::ecx, f + 4}},
+                 {Bits(yaw_angle * g(0x0083EDD8))});
+        CallRegs(0x000110F0, {{&X86Context::eax, f + 0x0C}, {&X86Context::ecx, f}},
+                 {Bits(at<float>(f, 0) * g(0x0083EDD8))});
+        const float pc = at<float>(f, 0);
+        const float a = pc * at<float>(f, 8);
+        const float b = pc * at<float>(f, 4);
+        const float dir0 = 0.0f - b;
+        const float dir1 = 0.0f - a;
+        const float neg = 0.0f - at<float>(f, 0x0C);
+        const float dir2 = 0.0f - neg;
+        float roll = title_global<float>(0x00972BD4) * dir2;
+        const float r1 = title_global<float>(0x00972BD0) * dir1;
+        roll = roll + r1;
+        const float r0 = title_global<float>(0x00972BCC) * dir0;
+        roll = roll + r0;
+        roll = roll * at<float>(slot, 0);
+        title_global<float>(0x00972F84) = roll;
+        float front = title_global<float>(0x00972BC8) * dir2;
+        const float f1 = title_global<float>(0x00972BC4) * dir1;
+        front = front + f1;
+        const float f0 = title_global<float>(0x00972BC0) * dir0;
+        front = front + f0;
+        front = front * at<float>(slot, 0);
+        title_global<float>(0x00972F80) = 0.0f - front;
+        uint32_t oldest = 0;
+        for (uint32_t k = 1; k < 8; k++)
+            if (title_global<int32_t>(0x00972F00 + k * 0x0C) < title_global<int32_t>(0x00972F00 + oldest * 0x0C)) oldest = k;
+        const uint32_t indicator = 0x00972F00 + oldest * 0x0C;
+        title_global<uint32_t>(indicator) = at<uint32_t>(title_global<uint32_t>(kSnap), 4);
+        title_global<uint32_t>(indicator + 4) = title_global<uint32_t>(0x0094BFFC);
+        float r = float(int32_t(Call(0x001EFCC0, {})));  // rand
+        r = r / g(0x0083EBC8);
+        r = r - g(0x0083EB24);
+        r = r * g(0x0083EB5C);
+        r = r + at<float>(f, 0x10);
+        r = r * g(0x0083EBD8);
+        const uint32_t angle = uint32_t(sse_cvtt(r)) & 0xFFFF;
+        title_global<float>(indicator + 8) = float(int32_t(angle)) * g(0x0083EBD4);
+    }
+    title_global<int32_t>(0x00972F7C) = Wrap(uint32_t(title_global<int32_t>(kTime)) + 0x1F4);
+    title_global<uint32_t>(0x00972F60) = at<uint32_t>(title_global<uint32_t>(kSnap), 4);
+    const float big = g(0x0083EC44);
+    const float alpha_in = damage * g(0x00830670);
+    if (big > alpha_in)
+        at<float>(slot, 0) = big;
+    else {
+        at<float>(slot, 0) = g(0x0083EB20);
+        if (!(alpha_in > g(0x0083EB20))) at<float>(slot, 0) = alpha_in;
+    }
+    const float size_in = damage * g(0x0083EB88);
+    float size;
+    if (g(0x0083F068) > size_in)
+        size = g(0x0083F068);
+    else
+        size = size_in > big ? big : size_in;
+    at<float>(f, 0) = size;
+    for (uint32_t r = 0; r < 2; r++) CallReg(&X86Context::ecx, f + 0x30 + r * 0x20, 0x0011D5D0, {0});
+    const float alpha = at<float>(slot, 0);
+    for (uint32_t r = 0; r < 2; r++) {
+        const uint32_t rec = f + 0x18 + r * 0x20;
+        at<float>(rec, 0x04) = 0.0f;
+        at<float>(rec, 0x0C) = 0.0f;
+        at<float>(rec, 0x14) = 0.0f;
+        at<uint8_t>(rec, 0) = 0;
+        at<uint8_t>(rec, 0x1C) = 0;
+        at<float>(rec, 0x08) = alpha;
+        at<float>(rec, 0x10) = size;
+    }
+    const uint32_t effect = title_global<uint32_t>(0x0095F5C4);
+    if (effect != 0) CallReg(&X86Context::ecx, f + 0x18, 0x0029B1F0, {effect, slot, 0x3F800000});
+    for (uint32_t r = 2; r-- > 0;) CallReg(&X86Context::ecx, f + 0x30 + r * 0x20, 0x0011D640, {});
+    ctx.esp = entry_esp;
+}
+
 }  // namespace decomp
 
 // the record in edx; the answer in eax
@@ -2000,5 +2109,11 @@ DECOMP_FUNC(00285E00) {
 
 DECOMP_FUNC(00286340) {
     decomp::CG_CalcLinkedViewOrigin(ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// yaw in eax, pitch in ecx, the damage on the stack (its slot reused by the game)
+DECOMP_FUNC(0027EB80) {
+    decomp::CG_DamageFeedback(ctx.eax, ctx.ecx, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }

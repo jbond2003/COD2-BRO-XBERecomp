@@ -3671,12 +3671,36 @@ void CM_BrushArray_Free(uint32_t array) {
     at<uint32_t>(array, 0) = 0;
 }
 
+// CM_BrushArray_Alloc: a brush array (eax) freed, then given count new brushes (0x40 bytes each, aligned 16, from
+// 0x93950): each constructed in place (base vtable 0x0083263c, then 0x008325ec; +0x10 the vector 0x0082e290 with w 0,
+// +4/+8/+0xc -1, +0x30/+0x34 0), skipping a null address as the game's placement new does; the count stored when the
+// block was got
+void CM_BrushArray_Alloc(uint32_t array, uint32_t count) {
+    CM_BrushArray_Free(array);
+    if (count == 0) return;
+    at<uint32_t>(array, 4) = Call(0x00093950, {count << 6, 0x10, 0});
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t brush = at<uint32_t>(array, 4) + i * 0x40;
+        if (brush == 0) continue;
+        at<uint32_t>(brush, 0) = 0x0083263C;
+        for (uint32_t k = 0; k < 3; k++) at<uint32_t>(brush, 0x10 + k * 4) = title_global<uint32_t>(0x0082E290 + k * 4);
+        at<float>(brush, 0x1C) = 0.0f;
+        at<uint32_t>(brush, 4) = 0xFFFFFFFFu;
+        at<uint32_t>(brush, 8) = 0xFFFFFFFFu;
+        at<uint32_t>(brush, 0x0C) = 0xFFFFFFFFu;
+        at<uint32_t>(brush, 0) = 0x008325EC;
+        at<uint32_t>(brush, 0x30) = 0;
+        at<uint32_t>(brush, 0x34) = 0;
+    }
+    if (at<uint32_t>(array, 4) != 0) at<uint32_t>(array, 0) = count;
+}
+
 // CM_InitBoxHull: the temporary box hull: its brush array set to one brush (0x1fa90), its three vectors (+0x10, +0x20,
 // +0x30) the constant at 0x0082e290, +0x40 / +0x44 zero, +0x48 0
 uint32_t CM_InitBoxHull(uint32_t hull) {
     at<uint32_t>(hull, 0) = 0;
     at<uint32_t>(hull, 4) = 0;
-    CallEax(0x0001FA90, hull, {1});  // CM_BrushArray_Alloc(eax array; count)
+    CM_BrushArray_Alloc(hull, 1);
     for (uint32_t k = 0; k < 4; k++) at<uint32_t>(hull, 0x30 + k * 4) = title_global<uint32_t>(0x0082E290 + k * 4);
     at<float>(hull, 0x40) = 0.0f;
     at<float>(hull, 0x44) = 0.0f;
@@ -3863,6 +3887,96 @@ uint32_t CM_SightTraceThroughWorld(uint32_t work, uint32_t start, uint32_t end, 
     t_ctx->esp = ((entry_esp - 4) & ~15u) - 0x10;
     if (at<uint32_t>(work, 0xFC) != 0) return Call(0x002D2F90, {work, start, end});
     return CallRegs(0x002E1740, {{&X86Context::edi, work}, {&X86Context::eax, 0}}, {});
+}
+
+// BaseWindingForPlane: a huge square winding (4 points) on the plane (normal, dist): the major axis of the normal
+// (largest |component| above 0x0083ec00; none stops the game) picks vup (z up, or x for a z-major normal), made
+// perpendicular to the normal and normalized (zero when its length equals 0x0083eafc), vright = vup x normal, both
+// scaled by 0x0083ec04; the corners org -/+ vright +/- vup. A new winding from the game's malloc, counted as CopyWinding
+uint32_t BaseWindingForPlane(uint32_t normal, float dist) {
+    const float n0 = at<float>(normal, 0), n1 = at<float>(normal, 4), n2 = at<float>(normal, 8);
+    int32_t axis = -1;
+    float max = g(0x0083EC00);
+    if (std::fabs(n0) > max) {
+        max = std::fabs(n0);
+        axis = 0;
+    }
+    if (std::fabs(n1) > max) {
+        max = std::fabs(n1);
+        axis = 1;
+    }
+    if (std::fabs(n2) > max)
+        axis = 2;
+    else if (axis == -1)
+        Call(kBreak, {1, 0x00833EAC});  // "BaseWindingForPlane: no axis found"
+    float u0 = 0.0f, u1 = 0.0f, u2 = 0.0f;
+    if (axis == 0 || axis == 1) u2 = g(0x0083EB20);
+    if (axis == 2) u0 = g(0x0083EB20);
+    // vup -= normal * (vup . normal)
+    float v = n2 * u2;
+    const float v0 = n0 * u0;
+    v = v + v0;
+    const float v1 = n1 * u1;
+    v = v + v1;
+    const float minus_v = 0.0f - v;
+    float w0 = minus_v * n0;
+    w0 = w0 + u0;
+    float w1 = n1 * minus_v;
+    w1 = w1 + u1;
+    float w2 = n2 * minus_v;
+    w2 = w2 + u2;
+    float sum = w2 * w2;
+    const float sq1 = w1 * w1;
+    sum = sum + sq1;
+    const float sq0 = w0 * w0;
+    sum = sum + sq0;
+    const float length = CrtSqrt(sum);
+    float up0 = 0.0f, up1 = 0.0f, up2 = 0.0f;
+    if (length != g(0x0083EAFC)) {
+        const float inv = g(0x0083EB20) / length;
+        up0 = inv * w0;
+        up1 = inv * w1;
+        up2 = inv * w2;
+    }
+    const float org0 = n0 * dist, org1 = n1 * dist, org2 = n2 * dist;
+    float r0 = n2 * up1;
+    const float r0b = n1 * up2;
+    r0 = r0 - r0b;
+    float r1 = n0 * up2;
+    const float r1b = n2 * up0;
+    r1 = r1 - r1b;
+    float r2 = n1 * up0;
+    const float r2b = n0 * up1;
+    r2 = r2 - r2b;
+    const float scale = g(0x0083EC04);
+    up0 = up0 * scale;
+    up1 = up1 * scale;
+    up2 = up2 * scale;
+    r0 = r0 * scale;
+    r1 = r1 * scale;
+    r2 = r2 * scale;
+    const int32_t active = title_global<int32_t>(0x00927B28) + 1;
+    title_global<int32_t>(0x00927B28) = active;
+    if (active > title_global<int32_t>(0x00929B00)) title_global<int32_t>(0x00929B00) = active;
+    const uint32_t w = Call(0x00042C10, {0x34});
+    Call(0x002971A0, {w, 0, 0x34});  // memset
+    const float a0 = org0 - r0, b0 = r0 + org0;
+    const float a1 = org1 - r1, b1 = r1 + org1;
+    const float a2 = org2 - r2, b2 = r2 + org2;
+    at<float>(w, 0x04) = a0 + up0;
+    at<float>(w, 0x08) = a1 + up1;
+    at<float>(w, 0x0C) = a2 + up2;
+    at<float>(w, 0x10) = b0 + up0;
+    at<float>(w, 0x14) = b1 + up1;
+    at<float>(w, 0x18) = b2 + up2;
+    at<float>(w, 0x1C) = b0 - up0;
+    at<float>(w, 0x20) = b1 - up1;
+    at<float>(w, 0x24) = b2 - up2;
+    at<float>(w, 0x28) = a0 - up0;
+    at<float>(w, 0x2C) = a1 - up1;
+    at<float>(w, 0x30) = a2 - up2;
+    at<uint32_t>(w, 0) = 4;
+    return w;
 }
 
 }  // namespace decomp
@@ -4423,4 +4537,16 @@ DECOMP_FUNC(002DA080) {
 DECOMP_FUNC(002E4940) {
     ctx.eax = decomp::CM_SightTraceThroughWorld(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
     decomp::ReturnCdecl(ctx);
+}
+
+// the normal in eax, the distance on the stack; the winding in eax
+DECOMP_FUNC(002BB3D0) {
+    ctx.eax = decomp::BaseWindingForPlane(ctx.eax, decomp::ArgF(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the array in eax, the count on the stack (ret 4)
+DECOMP_FUNC(0001FA90) {
+    decomp::CM_BrushArray_Alloc(ctx.eax, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
 }
