@@ -7840,6 +7840,224 @@ uint32_t FX_LoadEffectFile(uint32_t stream, uint32_t name, uint32_t zone) {
     return Finish(effect);
 }
 
+// minps and maxps, lane by lane: the first operand where it is the smaller (larger), else the second (NaNs give the
+// second)
+static X86Xmm PsMin(X86Xmm a, const X86Xmm& b) {
+    for (uint32_t i = 0; i < 4; i++) a.u[i] = a.f[i] < b.f[i] ? a.u[i] : b.u[i];
+    return a;
+}
+static X86Xmm PsMax(X86Xmm a, const X86Xmm& b) {
+    for (uint32_t i = 0; i < 4; i++) a.u[i] = a.f[i] > b.f[i] ? a.u[i] : b.u[i];
+    return a;
+}
+
+// a vector through a 4x4 matrix's rotation rows (m: rows of four floats): row0 * x + row1 * y, then + row2 * z, all
+// four lanes (v 16-byte aligned, out not). eax: out; ecx and edx: the third row's last two words; xmm0..xmm3 as the
+// game's code leaves them
+void Mat44_TransformVector(uint32_t out, uint32_t m, uint32_t v) {
+    X86Context& ctx = *t_ctx;
+    const X86Xmm r0 = PsLoad(m), r1 = PsLoad(m + 0x10), r2 = PsLoad(m + 0x20);
+    const X86Xmm p = PsLoad(v);
+    const X86Xmm x = PsMul(r0, PsSplat(p, 0));
+    const X86Xmm y = PsMul(r1, PsSplat(p, 1));
+    const X86Xmm zs = PsSplat(p, 2);
+    X86Xmm sum = PsAdd(x, y);
+    const X86Xmm z = PsMul(r2, zs);
+    sum = PsAdd(sum, z);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = sum.u[i];
+    ctx.xmm[0] = z, ctx.xmm[1] = sum, ctx.xmm[2] = zs, ctx.xmm[3] = y;
+    ctx.eax = out, ctx.ecx = r2.u[2], ctx.edx = r2.u[3];
+}
+
+// a point through a 4x4 matrix (m: three rotation rows, then the origin): origin + row0 * x, then + row1 * y, then
+// + row2 * z, all four lanes (out 16-byte aligned). eax: out; ecx and edx: the origin's second and third words;
+// xmm0..xmm3 as the game's code leaves them
+void Mat44_TransformPoint(uint32_t out, uint32_t m, uint32_t pt) {
+    X86Context& ctx = *t_ctx;
+    const X86Xmm p = PsLoad(pt);
+    const X86Xmm r0 = PsLoad(m), r1 = PsLoad(m + 0x10), r2 = PsLoad(m + 0x20), r3 = PsLoad(m + 0x30);
+    const X86Xmm x = PsMul(r0, PsSplat(p, 0));
+    X86Xmm sum = PsAdd(r3, x);
+    const X86Xmm y = PsMul(r1, PsSplat(p, 1));
+    const X86Xmm zs = PsSplat(p, 2);
+    sum = PsAdd(sum, y);
+    const X86Xmm z = PsMul(r2, zs);
+    sum = PsAdd(sum, z);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = sum.u[i];
+    ctx.xmm[0] = z, ctx.xmm[1] = sum, ctx.xmm[2] = zs, ctx.xmm[3] = y;
+    ctx.eax = out, ctx.ecx = r3.u[1], ctx.edx = r3.u[2];
+}
+
+// an effect system's bounds (mins, then maxs, 32 bytes into out): every live emitter's (the system +0x54 its emitter
+// pointers, +0x5a their count; an emitter live with +0xc0 set, its bounds at +0x60 and +0x70) taken in by minps and
+// maxps from empty bounds (0x007c5000 in each lane, the maxs that with the signs flipped by 0x007c4db0). eax: past the
+// last emitter pointer, edx: the end of them; xmm0 and xmm1: the maxs and mins
+void FxSystem_GetBounds(uint32_t system, uint32_t out) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t big = title_global<uint32_t>(0x007C5000);
+    X86Xmm mins;
+    for (uint32_t i = 0; i < 4; i++) mins.u[i] = big;
+    X86Xmm maxs = PsXor(PsLoad(0x007C4DB0), mins);
+    const uint32_t first = at<uint32_t>(system, 0x54);
+    const uint32_t end = first + uint32_t(int32_t(at<int16_t>(system, 0x5A))) * 4;
+    for (uint32_t e = first; e != end; e += 4) {
+        const uint32_t emitter = at<uint32_t>(e, 0);
+        if (emitter == 0 || at<uint32_t>(emitter, 0xC0) == 0) continue;
+        mins = PsMin(mins, PsLoad(emitter + 0x60));
+        ctx.xmm[2] = PsLoad(emitter + 0x70);
+        maxs = PsMax(maxs, ctx.xmm[2]);
+    }
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = mins.u[i];
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, 0x10 + i * 4) = maxs.u[i];
+    ctx.xmm[0] = maxs, ctx.xmm[1] = mins;
+    ctx.eax = end, ctx.ecx = 0, ctx.edx = end;
+}
+
+// an emitter's bounds (+0x60 mins, +0x70 maxs) moved into the world: its eight corners (0x0009f880) each through the
+// emitter's matrix (+0x10) by Mat44_TransformPoint and taken in by minps and maxps from empty bounds (0x007c5000, the
+// maxs that with the signs flipped by 0x007c52d0). The game's 16-byte aligned frame below the return address (esp, at
+// entry) holds the corners and each point, and eax is left at that point; xmm0..xmm3 as the code leaves them
+void FxEmitter_TransformBounds(uint32_t emitter, uint32_t esp) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t frame = ((esp - 4) & ~15u) - 0xC0;
+    const uint32_t corners = frame + 0x40, point = frame + 0x10;
+    const uint32_t bounds = emitter + 0x60;
+    const uint32_t saved_esp = ctx.esp;
+    ctx.esp = frame;
+    Call(0x0009F880, {bounds, corners});
+    ctx.esp = saved_esp;
+    const uint32_t big = title_global<uint32_t>(0x007C5000);
+    X86Xmm mins;
+    for (uint32_t i = 0; i < 4; i++) mins.u[i] = big;
+    X86Xmm maxs = PsXor(PsLoad(0x007C52D0), mins);
+    for (uint32_t i = 0; i < 8; i++) {
+        Mat44_TransformPoint(point, emitter + 0x10, corners + i * 0x10);
+        const X86Xmm p = PsLoad(point);
+        mins = PsMin(mins, p);
+        maxs = PsMax(maxs, p);
+        ctx.xmm[0] = p;
+    }
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(bounds, i * 4) = mins.u[i];
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(bounds, 0x10 + i * 4) = maxs.u[i];
+    ctx.xmm[1] = maxs;
+    ctx.eax = point, ctx.ecx = 0;  // edx as the last Mat44_TransformPoint leaves it
+}
+
+// the sine and cosine of x together by the particle system's packed polynomial: lanes (x + c, x, x + c, x) with c a
+// quarter turn (0x0083efe0) brought into range (sign mask 0x007c8700, scale 0x007c8830, the round-to-whole trick with
+// 0x008bbbd0, offsets 0x007c8840 and 0x007c8850), then an odd polynomial (0x007c8860 ... 0x007c88a0) summed from the
+// highest power down. Lane 0 into first, lane 1 into second. eax and ecx: the two out pointers; xmm0..xmm6 as the
+// game's code leaves them
+void apsSinCos(float x, uint32_t first, uint32_t second) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t c = title_global<uint32_t>(0x0083EFE0);
+    X86Xmm k;
+    k.u[0] = c, k.u[1] = 0, k.u[2] = c, k.u[3] = 0;
+    const X86Xmm round = PsLoad(0x008BBBD0);
+    const X86Xmm c9 = PsLoad(0x007C88A0);
+    X86Xmm xs;
+    for (uint32_t i = 0; i < 4; i++) xs.f[i] = x;
+    const X86Xmm a = PsAdd(xs, k);
+    const X86Xmm mask = PsLoad(0x007C8700);
+    const X86Xmm absa = PsAndn(mask, a);
+    X86Xmm t = PsXor(mask, absa);
+    t = PsMul(t, PsLoad(0x007C8830));
+    X86Xmm r = PsSub(t, round);
+    r = PsAdd(r, round);
+    const X86Xmm off1 = PsLoad(0x007C8840);
+    r = PsSub(r, t);
+    const X86Xmm off2 = PsLoad(0x007C8850);
+    r = PsSub(r, off1);
+    X86Xmm v = PsAndn(mask, r);
+    v = PsSub(v, off2);
+    const X86Xmm v2 = PsMul(v, v);
+    const X86Xmm v4 = PsMul(v2, v2);
+    X86Xmm v3 = PsMul(v, v2);
+    X86Xmm v5 = PsMul(v, v4);
+    X86Xmm sum = PsMul(v5, v4);
+    sum = PsMul(sum, c9);
+    const X86Xmm c7 = PsLoad(0x007C8890);
+    X86Xmm v7 = PsMul(v3, v4);
+    const X86Xmm c5 = PsLoad(0x007C8880);
+    v7 = PsMul(v7, c7);
+    sum = PsAdd(sum, v7);
+    v5 = PsMul(v5, c5);
+    sum = PsAdd(sum, v5);
+    const X86Xmm c3 = PsLoad(0x007C8870);
+    v3 = PsMul(v3, c3);
+    sum = PsAdd(sum, v3);
+    const X86Xmm c1 = PsLoad(0x007C8860);
+    v = PsMul(v, c1);
+    sum = PsAdd(sum, v);
+    at<uint32_t>(first, 0) = sum.u[0];
+    at<uint32_t>(second, 0) = sum.u[1];
+    ctx.xmm[0] = SsScalar(sum.u[1]);
+    ctx.xmm[1] = c1, ctx.xmm[2] = c3, ctx.xmm[3] = c5, ctx.xmm[4] = sum, ctx.xmm[5] = c7, ctx.xmm[6] = v7;
+    ctx.eax = first, ctx.ecx = second;
+}
+
+// a unit quaternion (x, y, z, w into out) for a turn of angle about axis (16-byte aligned): the half angle (by
+// 0x0083eb24) through apsSinCos, the axis times its first answer, w its second, then all four divided by their length
+// on the x87 (z, y, x, w squares summed; 0x0083eb20 over the root). The game's aligned frame below the return
+// address (esp, at entry) takes the answers. eax: out, ecx: the second answer's slot; xmm0..xmm6 as the code leaves them
+void Quat_FromAxisAngle(uint32_t out, uint32_t axis, float angle, uint32_t esp) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t frame = ((esp - 4) & ~15u) - 0x40;
+    const float half = angle * g(0x0083EB24);
+    apsSinCos(half, frame + 0x0C, frame + 0x08);
+    const float w = at<float>(frame, 0x08);
+    at<float>(out, 0x0C) = w;
+    const X86Xmm a = PsLoad(axis);
+    const X86Xmm sv = PsSplat(SsScalar(at<uint32_t>(frame, 0x0C)), 0);
+    const X86Xmm p = PsMul(sv, a);
+    at<float>(out, 0) = p.f[0];
+    at<float>(out, 4) = p.f[1];
+    const float x = p.f[0], y = p.f[1], z = p.f[2];
+    double sum = X87(double(z) * double(z));
+    sum = X87(sum + X87(double(y) * double(y)));
+    sum = X87(sum + X87(double(x) * double(x)));
+    sum = X87(sum + X87(double(w) * double(w)));
+    const double root = X87(std::sqrt(sum));
+    const double inverse = X87(double(g(0x0083EB20)) / root);
+    at<float>(out, 0) = float(X87(double(x) * inverse));
+    at<float>(out, 4) = float(X87(double(y) * inverse));
+    at<float>(out, 8) = float(X87(double(z) * inverse));
+    at<float>(out, 0x0C) = float(X87(inverse * double(w)));
+    ctx.xmm[0] = p, ctx.xmm[1] = a, ctx.xmm[2] = p;
+    ctx.eax = out, ctx.ecx = frame + 0x08;
+}
+
+// an emitter definition's action (this +0x08) run over an emitter's particles: the particle blocks walked from
+// FxEmitter_BeginParticles (0x00097200, the time 0) to its end by 0x00097580, each block given to the action's first
+// virtual (begin, end, data, the emitter, 0, 8888.89), then FxEmitter_EndParticles (0x000979d0). The game keeps the
+// block in its second argument's slot and the end in its own frame below the return address (esp, at entry), and its
+// calls are made from its own stack depths. eax: the last call's answer, or 0
+uint32_t FxEmitterDef_Finish(uint32_t def, uint32_t data, uint32_t emitter, uint32_t esp) {
+    X86Context& ctx = *t_ctx;
+    if (at<uint32_t>(def, 0x08) == 0) return 0;
+    const uint32_t block = esp + 8, end = esp - 4;
+    const uint32_t saved_esp = ctx.esp;
+    ctx.esp = esp - 0x0C;
+    uint32_t r = CallReg(&X86Context::ecx, emitter, 0x00097200, {block, end, 0});
+    if (r == 0) {
+        ctx.esp = saved_esp;
+        return 0;
+    }
+    if (title_global<uint32_t>(block) != title_global<uint32_t>(end)) {
+        ctx.esp = esp - 0x14;
+        do {
+            const uint32_t action = at<uint32_t>(def, 0x08);
+            CallReg(&X86Context::ecx, action, at<uint32_t>(action, 0),
+                    {title_global<uint32_t>(block), title_global<uint32_t>(end), data, emitter, 0, 0x460AE38E});
+            CallReg(&X86Context::ecx, emitter, 0x00097580, {block, end});
+        } while (title_global<uint32_t>(block) != title_global<uint32_t>(end));
+        ctx.esp = esp - 0x0C;
+    }
+    r = CallReg(&X86Context::ecx, emitter, 0x000979D0, {});
+    ctx.esp = saved_esp;
+    return r;
+}
+
 }  // namespace decomp
 
 // the system in ecx
@@ -9751,4 +9969,46 @@ DECOMP_FUNC(00097CD0) {
 DECOMP_FUNC(0023E6C0) {
     ctx.eax = decomp::FX_LoadEffectFile(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: out, m, v
+DECOMP_FUNC(000A4D30) {
+    decomp::Mat44_TransformVector(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: out, m, point
+DECOMP_FUNC(00097BA0) {
+    decomp::Mat44_TransformPoint(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the system in ecx, out on the stack; the callee removes it
+DECOMP_FUNC(000949E0) {
+    decomp::FxSystem_GetBounds(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the emitter in ecx; its frame from the entry esp
+DECOMP_FUNC(00097910) {
+    decomp::FxEmitter_TransformBounds(ctx.ecx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: x, then the two out pointers
+DECOMP_FUNC(000A06E0) {
+    decomp::apsSinCos(decomp::ArgF(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// out in ecx, the axis and the angle on the stack (the callee removes them); its frame from the entry esp
+DECOMP_FUNC(0009FE70) {
+    decomp::Quat_FromAxisAngle(ctx.ecx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1), ctx.esp);
+    ctx.esp += 4 + 8;
+}
+
+// the definition in ecx; the data and the emitter on the stack (the callee removes them); its frame from the entry esp
+DECOMP_FUNC(0009C730) {
+    ctx.eax = decomp::FxEmitterDef_Finish(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
+    ctx.esp += 4 + 8;
 }
