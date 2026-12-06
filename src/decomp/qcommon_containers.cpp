@@ -190,6 +190,20 @@ uint32_t KeyList_Contains(X86Context& c, uint32_t list, uint32_t key) {
     return LowByte(next, found);
 }
 
+// Vec3_IsNonZero: 1 when any of a vector's three floats differs from 0.0 (0x00922eb8) or is not a number, else 0;
+// xmm0 the zero and xmm1 the last float read (movss loads), as the game leaves them
+uint32_t Vec3_IsNonZero(X86Context& c, uint32_t v) {
+    const float zero = g(0x00922EB8);
+    for (int i = 0; i < 4; i++) c.xmm[0].u[i] = c.xmm[1].u[i] = 0;
+    c.xmm[0].f[0] = zero;
+    for (uint32_t i = 0; i < 3; i++) {
+        const float x = at<float>(v, i * 4);
+        c.xmm[1].f[0] = x;
+        if (!(x == zero)) return 1;
+    }
+    return 0;
+}
+
 // HandleTable256_Init: a table of 256 handles reset: its 256 slots (+0x20, 8 bytes each) set to 0 and 1, the count
 // +0x820 to 0 and its 256-bit free mask (+0) all set; ecx the last mask word and edx its index, as the game leaves
 // them
@@ -213,6 +227,95 @@ void BitSet256_Complement(X86Context& c, uint32_t dst, uint32_t src) {
     c.edx = ~at<uint32_t>(src, 4);
     InvertWords(dst, src, 8);
     c.ecx = 0;
+}
+
+// HandleBits512_Invert: a 512-bit set's every bit inverted from src into dst; ecx 0 (rep movsd), as the game leaves
+// it
+void HandleBits512_Invert(X86Context& c, uint32_t dst, uint32_t src) {
+    InvertWords(dst, src, 16);
+    c.ecx = 0;
+}
+
+// std::copy_backward of words: [first, last) copied to end at dest, the last word first; returns the copy's start.
+// ecx first (when anything is copied), as the game leaves it
+uint32_t std_CopyBackward4_2(X86Context& c, uint32_t first, uint32_t last, uint32_t dest) {
+    if (first == last) return dest;
+    while (last != first) {
+        last -= 4;
+        dest -= 4;
+        at<uint32_t>(dest, 0) = at<uint32_t>(last, 0);
+    }
+    c.ecx = last;
+    return dest;
+}
+
+// HashStr_Equals: whether two 32-byte hashes match, word by word; in al, eax's other bytes from the place reached in
+// a. ecx b - a and edx the words that matched, as the game leaves them
+uint32_t HashStr_Equals(X86Context& c, uint32_t a, uint32_t b) {
+    c.ecx = b - a;
+    for (uint32_t i = 0; i < 8; i++) {
+        c.edx = i;
+        if (at<uint32_t>(a, i * 4) != at<uint32_t>(a + c.ecx, i * 4)) return (a + i * 4) & ~0xFFu;
+    }
+    c.edx = 8;
+    return LowByte(a + 32, 1);
+}
+
+// Array48_GetOrFirst: an array's element (48 bytes each, count +0, data +4) by index, the first when the index is out
+// of range (unsigned); edx the data, as the game leaves it
+uint32_t Array48_GetOrFirst(X86Context& c, uint32_t index, uint32_t array) {
+    if (index >= at<uint32_t>(array, 0)) index = 0;
+    c.edx = at<uint32_t>(array, 4);
+    return index * 48 + c.edx;
+}
+
+// std_vector_string_Size: the number of strings (28 bytes each) in a vector (first +4, last +8): 0 when it has none
+// allocated; else the bytes divided by 28 (the game's multiply by 0x92492493). ecx the bytes and edx the quotient
+// before its sign is added, as the game leaves them
+uint32_t std_vector_string_Size(X86Context& c, uint32_t v) {
+    const uint32_t first = at<uint32_t>(v, 4);
+    if (!first) return 0;
+    const int32_t bytes = Wrap(at<uint32_t>(v, 8) - first);
+    const int64_t prod = int64_t(int32_t(0x92492493u)) * bytes;
+    const int32_t q = Wrap(uint32_t(uint64_t(prod) >> 32) + uint32_t(bytes)) >> 4;
+    c.ecx = uint32_t(bytes);
+    c.edx = uint32_t(q);
+    return uint32_t(q) + (uint32_t(q) >> 31);
+}
+
+// Matrix_Identity: a 4x4 matrix set from the constant rows at 0x0082e160, 0x0082e170 and 0x0082e180 each scaled by the
+// float at 0x0082e140 (one SSE multiply per lane), and the row at 0x0082e290 copied as the last. eax the last row,
+// ecx and edx its last two words, xmm0 the third row and xmm1 the scale in every lane, as the game leaves them
+void Matrix_Identity(X86Context& c, uint32_t out) {
+    const float s = g(0x0082E140);
+    const uint32_t rows[3] = {0x0082E160, 0x0082E170, 0x0082E180};
+    for (uint32_t r = 0; r < 3; r++) {
+        for (uint32_t i = 0; i < 4; i++) {
+            const float v = at<float>(rows[r], i * 4) * s;
+            at<float>(out, r * 0x10 + i * 4) = v;
+            c.xmm[0].f[i] = v;
+        }
+    }
+    for (uint32_t i = 0; i < 4; i++) {
+        at<uint32_t>(out, 0x30 + i * 4) = title_global<uint32_t>(0x0082E290 + i * 4);
+        c.xmm[1].f[i] = s;
+    }
+    c.eax = out + 0x30;
+    c.ecx = title_global<uint32_t>(0x0082E298);
+    c.edx = title_global<uint32_t>(0x0082E29C);
+}
+
+
+// Vec3A_CopyXYZ: an aligned vector's x, y and z copied from src, its fourth word kept. eax dst, ecx src's fourth word,
+// edx its z, xmm0 the kept word and xmm1 src's four words, as the game leaves them
+void Vec3A_CopyXYZ(X86Context& c, uint32_t dst, uint32_t src) {
+    const uint32_t w = at<uint32_t>(dst, 0xC);
+    for (int i = 0; i < 4; i++) c.xmm[0].u[i] = 0;
+    c.xmm[0].u[0] = w;
+    for (uint32_t i = 0; i < 4; i++) c.xmm[1].u[i] = at<uint32_t>(src, i * 4);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(dst, i * 4) = c.xmm[1].u[i];
+    at<uint32_t>(dst, 0xC) = w;
+    c.eax = dst, c.ecx = c.xmm[1].u[3], c.edx = c.xmm[1].u[2];
 }
 
 }  // namespace decomp
@@ -273,6 +376,12 @@ DECOMP_FUNC(00013DF0) {
     ctx.esp += 8;
 }
 
+// the vector in ecx
+DECOMP_FUNC(00013E30) {
+    ctx.eax = decomp::Vec3_IsNonZero(ctx, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
 // the table in eax
 DECOMP_FUNC(00014780) {
     decomp::HandleTable256_Init(ctx, ctx.eax);
@@ -283,5 +392,46 @@ DECOMP_FUNC(00014780) {
 DECOMP_FUNC(00015190) {
     decomp::BitSet256_Complement(ctx, ctx.eax, ctx.ecx);
     decomp::ReturnCdecl(ctx);
+}
+
+// dst in eax, src in edx
+DECOMP_FUNC(00020990) {
+    decomp::HandleBits512_Invert(ctx, ctx.eax, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// first in edx, last in ecx, the destination's end in eax
+DECOMP_FUNC(0001B640) {
+    ctx.eax = decomp::std_CopyBackward4_2(ctx, ctx.edx, ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// a in ecx, b on the stack (removed by the callee)
+DECOMP_FUNC(0001B8F0) {
+    ctx.eax = decomp::HashStr_Equals(ctx, ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the index in eax, the array in ecx
+DECOMP_FUNC(0001EDB0) {
+    ctx.eax = decomp::Array48_GetOrFirst(ctx, ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the vector in ecx
+DECOMP_FUNC(0001F340) {
+    ctx.eax = decomp::std_vector_string_Size(ctx, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the matrix on the stack
+DECOMP_FUNC(0001C140) {
+    decomp::Matrix_Identity(ctx, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+// dst in ecx, src on the stack (removed by the callee)
+DECOMP_FUNC(0002B950) {
+    decomp::Vec3A_CopyXYZ(ctx, ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
 }
 

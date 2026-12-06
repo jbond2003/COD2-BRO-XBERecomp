@@ -22,3 +22,11 @@
 | whether a key list holds a key (it never looks at the last node) | 0x00013DF0 | qcommon_containers.cpp | instruction by instruction; checked in play, 300 calls, all identical; 20,000 made-up cases, all identical |
 | a 256-handle table reset (slots, count, free mask) | 0x00014780 | qcommon_containers.cpp | instruction by instruction; checked in play, 1 call, identical; 300 made-up cases, all identical |
 | a 256-bit set's bits inverted into another | 0x00015190 | qcommon_containers.cpp | instruction by instruction; 3,000 made-up cases (overlapping too), all identical |
+| a 512-bit set's bits inverted into another | 0x00020990 | qcommon_containers.cpp | instruction by instruction; 3,000 made-up cases (overlapping too), all identical |
+| std::copy_backward of words | 0x0001B640 | qcommon_containers.cpp | instruction by instruction; 10,000 made-up cases (overlapping too), all identical |
+| whether two 32-byte hashes match | 0x0001B8F0 | qcommon_containers.cpp | instruction by instruction; checked in play, 10 calls, all identical; 20,000 made-up cases, all identical (a planted edx change was caught) |
+| an array's 48-byte element by index, the first when out of range | 0x0001EDB0 | qcommon_containers.cpp | instruction by instruction; 20,000 made-up cases, all identical |
+| the number of strings in a std::vector of strings | 0x0001F340 | qcommon_containers.cpp | instruction by instruction; 20,000 made-up cases, all identical |
+| whether a vector is not all zero (not-a-number counts as not zero) | 0x00013E30 | qcommon_containers.cpp | instruction by instruction; checked in play, 10 calls, all identical; 20,000 made-up cases, all identical |
+| the identity matrix (scaled constant rows) | 0x0001C140 | qcommon_containers.cpp | instruction by instruction; checked in play, 300 calls, all identical; 300 made-up cases, all identical |
+| an aligned vector's x, y and z copied, its fourth word kept | 0x0002B950 | qcommon_containers.cpp | instruction by instruction; 5,000 made-up cases (overlapping too), all identical |
