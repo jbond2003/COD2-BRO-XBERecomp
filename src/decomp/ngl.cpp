@@ -1,6 +1,6 @@
 // The NGL renderer's small helpers: a quad's fields, the current scene's settings, textures and fonts found and
-// released, the managers, index buffers, palettes and shader programs, the lights and light sets, scenes pushed and
-// text measured, decompiled.
+// released, the managers, index buffers, palettes and shader programs, the lights and light sets, scenes pushed,
+// text measured, and the state cache's render states and shaders, decompiled.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 //
@@ -720,6 +720,46 @@ uint32_t nglGetSceneTargetScale(uint32_t out) {
     return out;
 }
 
+// a render state the state cache (thiscall, ecx) keeps at +off (a byte or a word): when the new value differs it is
+// put in the push buffer (D3DDevice_SetRenderState_Simple 0x3e89f0: ecx the state's push buffer method, edx the
+// value) and kept. Returns whether it changed; `eax` the eax the push leaves
+bool nglStateCache_Set(uint32_t cache, uint32_t off, uint32_t method, uint32_t value, bool byte, uint32_t& eax) {
+    if (byte ? at<uint8_t>(cache, off) == uint8_t(value) : at<uint32_t>(cache, off) == value) return false;
+    const uint32_t v = byte ? uint8_t(value) : value;
+    eax = CallRegs(0x003E89F0, {{&X86Context::ecx, method}, {&X86Context::edx, v}}, {});
+    if (byte) at<uint8_t>(cache, off) = uint8_t(value);
+    else at<uint32_t>(cache, off) = value;
+    return true;
+}
+
+// a shader's pixel shader program (its first word) set on the device (D3DDevice_SetPixelShader 0x3e77e0, stdcall)
+// unless it is the one set last (0x00903c10). Returns the program
+uint32_t nglSetPixelShaderProgramCached(uint32_t shader) {
+    const uint32_t program = at<uint32_t>(shader, 0);
+    if (program == title_global<uint32_t>(0x00903C10)) return program;
+    CallEax(0x003E77E0, program, {program});
+    title_global<uint32_t>(0x00903C10) = at<uint32_t>(shader, 0);
+    return at<uint32_t>(shader, 0);
+}
+
+// a shader's vertex shader (+0) and its declaration (+4) set on the device (0x3e6ea0 and 0x3e6f40, stdcall) unless
+// both are the ones set last (0x00903c08, 0x00903c0c); the declaration is set again (as 0) when it is the same.
+// Returns the vertex shader; `same` whether nothing was set
+uint32_t nglSetVertexShaderCached(uint32_t shader, bool& same) {
+    const uint32_t vs = at<uint32_t>(shader, 0);
+    same = vs == title_global<uint32_t>(0x00903C08) && at<uint32_t>(shader, 4) == title_global<uint32_t>(0x00903C0C);
+    if (same) return vs;
+    CallEax(0x003E6EA0, vs, {vs, 0});
+    const uint32_t decl = at<uint32_t>(shader, 4);
+    if (decl == title_global<uint32_t>(0x00903C0C)) {
+        CallEax(0x003E6F40, decl, {0, 0});
+    } else {
+        CallEax(0x003E6F40, decl, {decl, 0});
+        title_global<uint32_t>(0x00903C0C) = at<uint32_t>(shader, 4);
+    }
+    title_global<uint32_t>(0x00903C08) = at<uint32_t>(shader, 0);
+    return at<uint32_t>(shader, 0);
+}
 
 }  // namespace decomp
 
@@ -1400,3 +1440,60 @@ DECOMP_FUNC(00073E90) {
     decomp::ReturnCdecl(ctx);
 }
 
+namespace {
+// a state cache setter (thiscall, the value on the stack, ret 4): changed, ecx the method and edx the value pushed and
+// eax the push's; unchanged, a word setter leaves the kept value in eax
+void StateCacheSetter(X86Context& ctx, uint32_t off, uint32_t method, bool byte) {
+    const uint32_t value = decomp::Arg(ctx, 0);
+    uint32_t eax = ctx.eax;
+    if (decomp::nglStateCache_Set(ctx.ecx, off, method, value, byte, eax)) {
+        ctx.ecx = method;
+        ctx.edx = byte ? uint8_t(value) : value;
+    } else if (!byte) {
+        eax = value;
+    }
+    ctx.eax = eax;
+    ctx.esp += 4 + 4;
+}
+}  // namespace
+
+// nglStateCache_SetAlphaTestEnable, SetAlphaFunc, SetAlphaRef, SetBlendEnable, SetSrcBlend, SetDestBlend, SetBlendOp
+DECOMP_FUNC(00047DC0) { StateCacheSetter(ctx, 0x50, 0x40300, true); }
+DECOMP_FUNC(00047DF0) { StateCacheSetter(ctx, 0x54, 0x4033C, false); }
+DECOMP_FUNC(00047E20) { StateCacheSetter(ctx, 0x58, 0x40340, false); }
+DECOMP_FUNC(00047E50) { StateCacheSetter(ctx, 0x5C, 0x40304, true); }
+DECOMP_FUNC(00048FD0) { StateCacheSetter(ctx, 0x60, 0x40344, false); }
+DECOMP_FUNC(00049000) { StateCacheSetter(ctx, 0x64, 0x40348, false); }
+DECOMP_FUNC(00049030) { StateCacheSetter(ctx, 0x70, 0x40350, false); }
+
+// nglStateCache_SetBlendColor (thiscall, the color on the stack): also kept at 0x003f8454 when it changes; eax
+// unchanged when it does not
+DECOMP_FUNC(00076050) {
+    const uint32_t value = decomp::Arg(ctx, 0);
+    uint32_t eax = ctx.eax;
+    if (decomp::nglStateCache_Set(ctx.ecx, 0x6C, 0x4034C, value, false, eax)) {
+        decomp::title_global<uint32_t>(0x003F8454) = value;
+        ctx.ecx = 0x4034C;
+        ctx.edx = value;
+    }
+    ctx.eax = eax;
+    ctx.esp += 4 + 4;
+}
+
+// nglSetPixelShaderProgramCached (shader; cdecl): eax the program; ecx the one set last when unchanged
+DECOMP_FUNC(000760A0) {
+    const uint32_t last = decomp::title_global<uint32_t>(0x00903C10);
+    const bool same = decomp::at<uint32_t>(decomp::Arg(ctx, 0), 0) == last;
+    ctx.eax = decomp::nglSetPixelShaderProgramCached(decomp::Arg(ctx, 0));
+    if (same) ctx.ecx = last;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglSetVertexShaderCached (shader; cdecl): eax the vertex shader; ecx the declaration when nothing was set
+DECOMP_FUNC(000760C0) {
+    bool same = false;
+    const uint32_t shader = decomp::Arg(ctx, 0);
+    ctx.eax = decomp::nglSetVertexShaderCached(shader, same);
+    if (same) ctx.ecx = decomp::at<uint32_t>(shader, 4);
+    decomp::ReturnCdecl(ctx);
+}
