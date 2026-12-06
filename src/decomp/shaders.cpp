@@ -13,6 +13,7 @@ namespace decomp {
 
 void nglPixelShader_Init(uint32_t shader, uint32_t program);                           // ngl.cpp
 void nglVertexShader_Init(uint32_t shader, uint32_t declaration, uint32_t program);  // ngl.cpp
+uint32_t nglSphereInFrustum(const float center[3], float radius, float& last);           // ngl.cpp
 
 namespace {
 
@@ -126,6 +127,42 @@ void Shader_AddTranslucent(uint32_t flags, uint8_t bit, uint32_t vtable, uint32_
     const uint32_t node = NewDrawNode(vtable, mesh_node, section, material);
     SetDepthKey(node);
     PushTranslucent(node);
+}
+
+// a section of a mesh node in view: its bounding sphere (the center +0x10 through the node's matrix, the radius
+// +0x20) inside the current scene's frustum
+bool Section_InView(uint32_t mesh_node, uint32_t section) {
+    float center[3];
+    for (uint32_t i = 0; i < 3; i++) {
+        float c = at<float>(mesh_node, 0x30 + i * 4);
+        float t = at<float>(mesh_node, i * 4) * at<float>(section, 0x10);
+        c = c + t;
+        t = at<float>(mesh_node, 0x10 + i * 4) * at<float>(section, 0x14);
+        c = c + t;
+        t = at<float>(mesh_node, 0x20 + i * 4) * at<float>(section, 0x18);
+        c = c + t;
+        center[i] = c;
+    }
+    float last;
+    return nglSphereInFrustum(center, at<float>(section, 0x20), last) == 6;
+}
+
+// the world classes: a section in view, on the opaque list by the class's number. The blended world's node is 0x18
+// bytes, the world's 0x1c (+0x18 cleared)
+void cdWorldBlend_AddToList(uint32_t mesh_node, uint32_t section, uint32_t material) {
+    if (title_global<uint8_t>(0x00901E8E) & 0x40) return;
+    if (!Section_InView(mesh_node, section)) return;
+    const uint32_t node = NewDrawNode(0x007B6EA0, mesh_node, section, material);
+    at<uint32_t>(node, 8) = at<uint32_t>(title_global<uint32_t>(0x00901F50), 8);
+    PushOpaque(node);
+}
+void cdWorld_AddToList(uint32_t mesh_node, uint32_t section, uint32_t material) {
+    if (title_global<uint8_t>(0x00901E8E) & 0x80) return;
+    if (!Section_InView(mesh_node, section)) return;
+    const uint32_t node = NewDrawNode(0x007B7470, mesh_node, section, material, 0x1C);
+    at<uint32_t>(node, 0x18) = 0;
+    at<uint32_t>(node, 8) = at<uint32_t>(title_global<uint32_t>(0x00901F68), 8);
+    PushOpaque(node);
 }
 
 // glass: as the blended classes, but nothing while the scene draws into the glass's own target (0x0095f6c8)
@@ -546,6 +583,14 @@ DECOMP_FUNC(0004EEF0) {  // cdOcean_AddToList
 }
 DECOMP_FUNC(00051070) {  // cdWater_AddToList
     decomp::Shader_AddOpaqueWater(0x00901E8E, 0x20, 0x007B6BD0, 0xFFFFFFFF, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(00051970) {  // cdWorldBlend_AddToList
+    decomp::cdWorldBlend_AddToList(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(000532A0) {  // cdWorld_AddToList
+    decomp::cdWorld_AddToList(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     ctx.esp += 4 + 0xC;
 }
 DECOMP_FUNC(00052B10) {  // cdWorldVertexLit_AddToList
