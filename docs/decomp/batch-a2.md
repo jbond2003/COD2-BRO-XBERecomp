@@ -3,10 +3,10 @@
 | Function | Address | File | Checked |
 |---|---|---|---|
 | MovieVid_ReadIntraCoeffs (a block's intra coefficients from the bit stream, table set B14) | 0x0CBF60 | movie_vid.cpp | instruction by instruction; about 1000 made-up cases (made-up decoders and bit streams), all identical |
-| MovieVid_ReadIntraCoeffsB15 (the same with the B15 tables, end code of 4 bits) | 0x0CC250 | movie_vid.cpp | instruction by instruction; about 1000 made-up cases, all identical |
+| MovieVid_ReadIntraCoeffsAlt (the same with the B.15 tables, end code of 4 bits) | 0x0CC250 | movie_vid.cpp | instruction by instruction; about 1000 made-up cases, all identical |
 | MovieVid_ReadNonIntraCoeffs (a block's non-intra coefficients, the first one by its own table) | 0x0CC510 | movie_vid.cpp | instruction by instruction; about 1000 made-up cases, all identical |
 | MovieFile_ReadDone (a movie file's read finished: its bytes and error recorded) | 0x0CB9B0 | movie_vid.cpp | instruction by instruction; not reached in play; about 500 made-up cases, all identical |
-| MovieFile_ReadCallback (the same for the open movie file 0x920844, stdcall) | 0x0CBB50 | movie_vid.cpp | instruction by instruction; checked in play, 10 calls, and about 500 made-up cases, all identical |
+| the movie file read callback (MovieFile_ReadDone for the open movie file 0x920844, stdcall) | 0x0CBB50 | movie_vid.cpp | instruction by instruction; checked in play, 10 calls, and about 500 made-up cases, all identical |
 | RE_StretchPicRotate (a 2D picture rotated about its centre added to the scene) | 0x240590 | tr_main.cpp | instruction by instruction, in the game's own frame; checked in play, 300 calls, and 300 made-up cases on copies of the scene, all identical (eax and xmm0 too) |
 | DObj_GetBounds (a model's bounds copied out) | 0x23BE90 | tr_main.cpp | instruction by instruction; checked in play, 300 calls, and 300 made-up cases, all identical |
 | R_SetFogColor (the fog colour from three bytes) | 0x238350 | tr_main.cpp | instruction by instruction; not reached in play; 500 made-up cases, all identical |
