@@ -18,6 +18,13 @@ constexpr uint32_t kCopyString = 0x00299C80;  // CopyString(ebx string)
 constexpr uint32_t kBindsChanged = 0x009403EC;  // the modified flags (bit 0: the bindings)
 
 // a key's binding freed and set to "" (CopyString of ""), the bindings marked changed; eax the new string
+// the game's stack depth for the life of the scope (its pushes)
+struct StackDepth {
+    uint32_t saved;
+    explicit StackDepth(uint32_t bytes) : saved(t_ctx->esp) { t_ctx->esp -= bytes; }
+    ~StackDepth() { t_ctx->esp = saved; }
+};
+
 uint32_t ClearBinding(uint32_t key) {
     const uint32_t b = title_global<uint32_t>(kBindings + key * 8);
     if (b != 0) Call(kZFree, {b});
@@ -255,6 +262,143 @@ void CL_CreateNewCommands() {
     for (uint32_t i = 0; i < 11; i++) at<uint32_t>(slot, i * 4) = at<uint32_t>(cmd.addr(), i * 4);
 }
 
+namespace {
+// a key's name table (0x8d30b8 names, 0x8d3518 the translated ones: name, key) searched for `key`: the name or 0
+uint32_t KeyTableName(uint32_t table, int32_t key) {
+    if (title_global<uint32_t>(table) == 0) return 0;
+    for (uint32_t t = table;; t += 8) {
+        if (key == at<int32_t>(t, 4)) return t;
+        if (at<uint32_t>(t, 8) == 0) return 0;
+    }
+}
+
+// a key's hex name "0xHL" written to the name buffer (0x98b5c8)
+uint32_t KeyHexName(int32_t key) {
+    const int32_t hi = key >> 4;
+    const int32_t lo = key & 0xF;
+    title_global<uint8_t>(0x0098B5C8) = '0';
+    title_global<uint8_t>(0x0098B5C9) = 'x';
+    title_global<uint8_t>(0x0098B5CA) = uint8_t(hi > 9 ? hi + 0x57 : hi + 0x30);
+    title_global<uint8_t>(0x0098B5CB) = uint8_t(lo > 9 ? lo + 0x57 : lo + 0x30);
+    title_global<uint8_t>(0x0098B5CC) = 0;
+    return 0x0098B5C8;
+}
+
+// a hex digit's value: 0-9 (isdigit, 0x2a9610 with eax), a-f, else 0
+int32_t HexDigit(int32_t c) {
+    if (CallEax(0x002A9610, uint32_t(c), {}) != 0) return c - 0x30;
+    if (c >= 0x61 && c <= 0x66) return c - 0x57;
+    return 0;
+}
+}  // namespace
+
+// a key's number from its name (edi): -1 for none or "", the character of a one-letter name, "0xHL" read as hex
+// (lowercase digits), else the name table's key (Q_strnicmp, 0x8d30b8) or -1
+uint32_t Key_StringToKeynum(uint32_t str) {
+    if (str == 0 || at<uint8_t>(str, 0) == 0) return 0xFFFFFFFFu;
+    const int8_t c0 = at<int8_t>(str, 0);
+    const uint8_t c1 = at<uint8_t>(str, 1);
+    if (c1 == 0) return uint32_t(int32_t(c0));
+    uint32_t len = 0;
+    while (at<uint8_t>(str, len) != 0) len++;
+    if (c0 == '0' && c1 == 'x' && len == 4) {
+        const int32_t hi = HexDigit(at<int8_t>(str, 2));
+        const int32_t lo = HexDigit(at<int8_t>(str, 3));
+        return uint32_t(hi << 4) + uint32_t(lo);
+    }
+    if (title_global<uint32_t>(0x008D30B8) == 0) return 0xFFFFFFFFu;
+    for (uint32_t t = 0x008D30B8; at<uint32_t>(t, 0) != 0; t += 8)
+        if (Call(0x000441C0, {str, at<uint32_t>(t, 0), 0x1869F}) == 0) return at<uint32_t>(t, 4);
+    return 0xFFFFFFFFu;
+}
+
+// a key's name (eax) for display: "<KEY NOT FOUND>" for -1, "<OUT OF RANGE>" outside 0-255; with `translate` (edi)
+// and the pad's digit names on (cvar 0x93f7fc = 1) a digit's name (0x8d3858); a printable character upper-cased
+// (toupper) into the name buffer (0x98b5c8), except " and, untranslated, ";"; else its name from the translated or
+// plain table, or its hex name
+uint32_t Key_KeynumToString(int32_t key, uint32_t translate) {
+    if (key == -1) return 0x00834560;
+    if (key < 0 || key > 0xFF) return 0x00834550;
+    if (translate != 0 && at<uint32_t>(title_global<uint32_t>(0x0093F7FC), 0x20) == 1 && key >= 0x30 && key <= 0x39)
+        return title_global<uint32_t>(0x008D3858 + uint32_t(key) * 4);
+    uint32_t table = translate != 0 ? 0x008D3518 : 0x008D30B8;
+    if (key > 0x20 && key < 0x7F && key != 0x22) {
+        title_global<uint8_t>(0x0098B5C8) = uint8_t(Call(0x001EFD6D, {uint32_t(key)}));
+        title_global<uint8_t>(0x0098B5C9) = 0;
+        if (key != 0x3B || translate != 0) return 0x0098B5C8;
+        table = 0x008D30B8;
+    }
+    const uint32_t t = KeyTableName(table, key);
+    if (t != 0) return at<uint32_t>(t, 0);
+    return KeyHexName(key);
+}
+
+// the bindings listed: each bound key's name made as Key_KeynumToString does (the printing is gone from this build)
+void Key_Bindlist_f() {
+    for (int32_t k = 0; k < 0x100; k++) {
+        const uint32_t b = title_global<uint32_t>(kBindings + uint32_t(k) * 8);
+        if (b == 0 || at<uint8_t>(b, 0) == 0) continue;
+        if (k > 0x20 && k < 0x7F && k != 0x22) {
+            title_global<uint8_t>(0x0098B5C8) = uint8_t(Call(0x001EFD6D, {uint32_t(k)}));
+            title_global<uint8_t>(0x0098B5C9) = 0;
+            if (k != 0x3B) continue;
+        }
+        if (KeyTableName(0x008D30B8, k) == 0) KeyHexName(k);
+    }
+}
+
+// the keys bound to "+activate", "toggle cl_run" and "+speed" named (Key_KeynumToString, translated, 7 characters)
+// into the menu's (ebx) three empty name strings (+0x48, +0x4c, +0x50), the first key found for each; +0x54 set to 1
+void Key_GetKeyNameForCommand(uint32_t menu) {
+    StackDepth pushes(12);  // ebp, esi, edi
+    for (uint32_t k = 0; k < 0x100; k++) {
+        const uint32_t b = title_global<uint32_t>(kBindings + k * 8);
+        static constexpr uint32_t kCommands[3] = {0x0082DFC0, 0x0082DFB0, 0x0082DFA8};
+        for (uint32_t i = 0; i < 3; i++) {
+            const uint32_t dst = at<uint32_t>(menu, 0x48 + i * 4);
+            if (at<uint8_t>(dst, 0) != 0 || b == 0 || Call(0x000441C0, {b, kCommands[i], 0x1869F}) != 0) continue;
+            const uint32_t name = CallRegs(0x002AB980, {{&X86Context::eax, k}, {&X86Context::edi, 1}, {&X86Context::esi, b},
+                                                        {&X86Context::ebp, k}}, {});
+            const uint32_t out = at<uint32_t>(menu, 0x48 + i * 4);
+            Call(0x001EED80, {out, name, 7});
+            at<uint8_t>(out, 7) = 0;
+            break;
+        }
+    }
+    at<uint8_t>(menu, 0x54) = 1;
+}
+
+// the pad's moves added to the command (ecx): the speed button (+4 bit 0x10) set by the run mode cvar (0x929c04: 2
+// always, 1 never, else when cl_run 0x934c70 equals the speed key 0x933fd0); the frame scale (msec 0x92be90, times
+// the run scale 0x93e6b4 while running, times 0.001); the side move (+0x15, from 0x961750) and up move (+0x16,
+// 0x961758) added and kept to -128..127; the forward axis (0x961754) added to the forward move (+0x14) the same way,
+// or with the look cvar (0x9341b0) turned into pitch (0x961798) by the pitch speed (0x934a60) and the scale
+void CL_JoystickMove(uint32_t cmd) {
+    auto clamp = [](int32_t v) -> uint8_t { return v < -128 ? 0x80 : v > 127 ? 0x7F : uint8_t(v); };
+    const int32_t mode = at<int32_t>(title_global<uint32_t>(0x00929C04), 0x20);
+    if (mode != 1) {
+        if (mode == 2 || (at<uint32_t>(title_global<uint32_t>(0x00934C70), 0x20) ^ title_global<uint32_t>(0x00933FD0)) == 0)
+            at<uint8_t>(cmd, 4) |= 0x10;
+    }
+    float f = float(title_global<int32_t>(0x0092BE90));
+    if (title_global<uint32_t>(0x00933FD0) != 0) f = f * at<float>(title_global<uint32_t>(0x0093E6B4), 0x1C);
+    f = f * g(0x0083EB4C);
+    X86Context& ctx = *t_ctx;
+    ctx.xmm[0].f[0] = f;  // xmm0 left holding the scale
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    at<uint8_t>(cmd, 0x15) = clamp(Wrap(uint32_t(int32_t(at<int8_t>(cmd, 0x15))) + title_global<uint32_t>(0x00961750)));
+    if (title_global<uint32_t>(0x009341B0) != 0) {
+        float x = float(title_global<int32_t>(0x00961754));
+        x = x * at<float>(title_global<uint32_t>(0x00934A60), 0x1C);
+        x = x * f;
+        x = x + title_global<float>(0x00961798);
+        title_global<float>(0x00961798) = x;
+    } else {
+        at<uint8_t>(cmd, 0x14) = clamp(Wrap(uint32_t(int32_t(at<int8_t>(cmd, 0x14))) + title_global<uint32_t>(0x00961754)));
+    }
+    at<uint8_t>(cmd, 0x16) = clamp(Wrap(uint32_t(int32_t(at<int8_t>(cmd, 0x16))) + title_global<uint32_t>(0x00961758)));
+}
+
 }  // namespace decomp
 
 // cdecl: (unused, the object)
@@ -327,5 +471,34 @@ DECOMP_FUNC(002C7A90) {
 
 DECOMP_FUNC(002CD450) {
     decomp::CL_CreateNewCommands();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name in edi
+DECOMP_FUNC(002B3490) {
+    ctx.eax = decomp::Key_StringToKeynum(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the key in eax, translate in edi
+DECOMP_FUNC(002AB980) {
+    ctx.eax = decomp::Key_KeynumToString(int32_t(ctx.eax), ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002B3370) {
+    decomp::Key_Bindlist_f();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in ebx
+DECOMP_FUNC(00319B40) {
+    decomp::Key_GetKeyNameForCommand(ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the command in ecx
+DECOMP_FUNC(002B3E60) {
+    decomp::CL_JoystickMove(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
