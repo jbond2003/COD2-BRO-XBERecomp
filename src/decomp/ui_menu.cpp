@@ -19,6 +19,9 @@ constexpr uint32_t kPtrVectorResize = 0x00013970;  // a pointer vector resized (
 constexpr uint32_t kLayoutButtons = 0x0031F4B0;    // Dialog_LayoutButtons (al the flag, edi the dialog)
 constexpr uint32_t kStrncpy = 0x001EED80;          // _strncpy (cdecl)
 constexpr uint32_t kFindFont = 0x0030F2B0;         // R_FindFont (eax the name; the flag on the stack, ret 4)
+constexpr uint32_t kFixedString = 0x00011060;     // a fixed (hashed) string made from a name (thiscall, ret 4)
+constexpr uint32_t kFindTexture = 0x00063530;     // nglFindTexture (cdecl)
+constexpr uint32_t kFindFontAddRef = 0x000658C0;  // nglFindFontAddRef (cdecl)
 constexpr uint32_t kStickHeld = 0x0030EA00;        // whether the active pad points in a UI direction bit (cdecl)
 
 constexpr uint32_t kMenuVtable = 0x0082A628;      // UIMenu
@@ -466,6 +469,55 @@ uint32_t UIMenu_SetSelection(uint32_t menu, int32_t index, uint32_t eax) {
     return eax;
 }
 
+// a menu item made (the item in esi): UIMenuItem's vtable, its text (+0x10, edi) and menu (+4, ecx), the menu's flag
+// from its vtable +0xa4 at +0x14, +0x15 and its hidden flag (+0x16) cleared, its four neighbours (+8 .. +0xe)
+// -1; its text told (vtable +0x40, 1) when there is one, then its colour updated (+0x94), and whether it owns its
+// text (+0x17) set. Returns the item
+uint32_t UIMenuItem_Ctor(uint32_t item, uint32_t text, uint32_t menu, uint8_t owns) {
+    at<uint32_t>(item, 0) = kMenuItemVtable;
+    at<uint32_t>(item, 0x10) = text;
+    at<uint32_t>(item, 4) = menu;
+    const uint32_t flag = VCallEax(menu, 0xA4, at<uint32_t>(menu, 0));
+    at<uint8_t>(item, 0x14) = uint8_t(flag);
+    at<uint8_t>(item, 0x15) = 0;
+    at<uint8_t>(item, 0x16) = 0;
+    for (uint32_t d = 0; d < 4; d++) at<int16_t>(item, 8 + d * 2) = -1;
+    if (text) VCallEax(text, 0x40, 0xFFFFFFFFu, {1});
+    VCallEax(item, 0x94, at<uint32_t>(item, 0));
+    at<uint8_t>(item, 0x17) = owns;
+    return item;
+}
+
+// a button added to the dialog manager's (eax) current dialog (+4: the first, or the second when +0xc is set): the
+// next button (the dialog's items at +4, the count so far +0x34) given its text (vtable +0x30) and shown (+0x20, 0),
+// its callback stored (+0x38, 4 bytes a button), the count raised. eax the show's
+uint32_t UI_DialogAddButton(uint32_t mgr, uint32_t text, uint32_t callback) {
+    const uint32_t dialog = at<uint32_t>(at<uint32_t>(mgr, 4), at<uint32_t>(mgr, 0xC) != 0 ? 4 : 0);
+    VCallEax(MenuItem(dialog, at<int32_t>(dialog, 0x34)), 0x30, text, {text});
+    at<uint32_t>(dialog, 0x38 + at<uint32_t>(dialog, 0x34) * 4) = callback;
+    const uint32_t eax = VCallEax(MenuItem(dialog, at<int32_t>(dialog, 0x34)), 0x20, at<uint32_t>(dialog, 0x34), {0});
+    at<uint32_t>(dialog, 0x34) += 1;
+    return eax;
+}
+
+// a font of the UI's font names (0x95f7e8, 32 bytes a name; the index in edi) loaded into a font table (+4, 4 bytes
+// a font): the name hashed into a fixed string in the game's frame (0x20 below the return address), its texture
+// looked up (nglFindTexture), then hashed again and the font found with a reference (nglFindFontAddRef); the calls
+// at the game's depth. eax the font
+uint32_t UIFontTable_AcquireFont(uint32_t index, uint32_t table) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t name = 0x0095F7E8 + index * 32;
+    const uint32_t entry = ctx.esp, fixed = entry - 0x20;
+    ctx.esp = entry - 0x24;
+    CallReg(&X86Context::ecx, fixed, kFixedString, {name});
+    Call(kFindTexture, {fixed});
+    CallReg(&X86Context::ecx, fixed, kFixedString, {name});
+    const uint32_t font = Call(kFindFontAddRef, {fixed});
+    ctx.esp = entry;
+    at<uint32_t>(table, index * 4 + 4) = font;
+    return font;
+}
+
 }  // namespace decomp
 
 // the panel in eax
@@ -691,4 +743,23 @@ DECOMP_FUNC(0030EB40) {
 DECOMP_FUNC(0030F020) {
     ctx.eax = decomp::UIMenu_SetSelection(ctx.ecx, int32_t(decomp::Arg(ctx, 0)), ctx.eax);
     ctx.esp += 4 + 8;
+}
+
+// the item in esi, its text in edi, its menu in ecx, whether it owns the text on the stack (ret 4)
+DECOMP_FUNC(00011BA0) {
+    ctx.eax = decomp::UIMenuItem_Ctor(ctx.esi, ctx.edi, ctx.ecx, uint8_t(decomp::Arg(ctx, 0)));
+    ctx.ecx = (ctx.ecx & ~0xFFu) | (decomp::Arg(ctx, 0) & 0xFF);
+    ctx.esp += 4 + 4;
+}
+
+// the manager in eax, the text and the callback on the stack (ret 8)
+DECOMP_FUNC(00012320) {
+    ctx.eax = decomp::UI_DialogAddButton(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the index in edi, the table on the stack (ret 4)
+DECOMP_FUNC(00320120) {
+    ctx.eax = decomp::UIFontTable_AcquireFont(ctx.edi, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
 }

@@ -13,6 +13,7 @@ namespace {
 constexpr uint32_t kStringRelease = 0x0011D640;      // ScriptString_Release (thiscall: ecx the string)
 constexpr uint32_t kDefaultPicture = 0x00320170;     // Panel_GetDefaultPicture (edi the UI's default panel)
 constexpr uint32_t kDefaultPanel = 0x0095F8D0;       // the UI's default panel
+constexpr uint32_t kStringAppend = 0x0011EB90;       // a character appended to a string (thiscall, ret 4)
 
 // the characters of a script string's block (0 for none, as the game's code reads them)
 uint32_t StringChars(uint32_t block) { return block ? block + 6 : 0; }
@@ -26,7 +27,54 @@ bool SameString(uint32_t a, uint32_t b) {
     }
 }
 
+// the value a call left on the x87 stack, popped
+double PopSt0() {
+    X86Context& ctx = *t_ctx;
+    const double v = X87_ST(0);
+    x87_pop(ctx);
+    return v;
+}
+
 }  // namespace
+
+// a string read from a panel file (the data at base, the read offset at *cursor): a 16-bit length, then that many
+// characters appended one by one to out, the offset moved past each before its append. Each character goes out as
+// the game's local holds it: its low byte over the ecx the function was given (pushed there). The appends run at
+// the game's depth (3 registers pushed). eax the last append's, or the length
+uint32_t Panel_ReadString(uint32_t cursor, uint32_t base, uint32_t out, uint32_t ecx) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t start = at<uint32_t>(cursor, 0);
+    const int32_t length = int16_t(at<uint8_t>(start + base, 0) | at<uint8_t>(start + base, 1) << 8);
+    at<uint32_t>(cursor, 0) = start + 2;
+    if (length <= 0) return uint32_t(length);
+    const uint32_t entry = ctx.esp;
+    ctx.esp = entry - 0xC;
+    uint32_t eax = 0;
+    for (int32_t i = 0; i < length; i++) {
+        const uint32_t offset = at<uint32_t>(cursor, 0);
+        const uint32_t c = at<uint8_t>(offset + base, 0);
+        at<uint32_t>(cursor, 0) = offset + 1;
+        eax = CallReg(&X86Context::ecx, out, kStringAppend, {(ecx & ~0xFFu) | c});
+    }
+    ctx.esp = entry;
+    return eax;
+}
+
+// a panel's layer set (the panel in edi, the layer on the stack): every picture (+0, count +8), then every text
+// (+0xc, count +0x14) given its own depth (vtable +0x28, on the x87 stack, as a float) at that layer (+0x1c, (depth,
+// layer)). eax the text count
+uint32_t Panel_SetLayer(uint32_t panel, uint32_t layer) {
+    for (uint32_t list : {0u, 0xCu}) {
+        for (uint32_t i = 0; i < at<uint32_t>(panel, list + 8); i++) {
+            const uint32_t element = at<uint32_t>(at<uint32_t>(panel, list), i * 4);
+            const uint32_t vtable = at<uint32_t>(element, 0);
+            const uint32_t eax = CallRegs(at<uint32_t>(vtable, 0x28), {{&X86Context::ecx, element}, {&X86Context::eax, at<uint32_t>(panel, list)}}, {});
+            const float depth = float(PopSt0());
+            CallRegs(at<uint32_t>(vtable, 0x1C), {{&X86Context::ecx, element}, {&X86Context::eax, eax}}, {Bits(depth), layer});
+        }
+    }
+    return at<uint32_t>(panel, 0x14);
+}
 
 // the text of a panel whose name (a copy through vtable +0x9c into the argument's own slot, released after each
 // compare) is the given one (ebx); 0 when none. The calls go at the game's depth (3 registers pushed)
@@ -78,5 +126,17 @@ DECOMP_FUNC(003215C0) {
 // the list in eax, the name on the stack (ret 4)
 DECOMP_FUNC(00321650) {
     ctx.eax = decomp::Panel_FindPicture(ctx.eax, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the cursor in esi, the data in edi, the out on the stack
+DECOMP_FUNC(00316580) {
+    ctx.eax = decomp::Panel_ReadString(ctx.esi, ctx.edi, decomp::Arg(ctx, 0), ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the panel in edi, the layer on the stack (ret 4)
+DECOMP_FUNC(00310070) {
+    ctx.eax = decomp::Panel_SetLayer(ctx.edi, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
 }
