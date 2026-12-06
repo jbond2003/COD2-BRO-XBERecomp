@@ -21,8 +21,9 @@ cp -aL "$REPO/.local/decomp_hdd" hdd
 # gets a new host XInput handle; CL_CreateCmd and CL_CreateNewCommands differ even run against themselves (input and
 # time read outside them); SV_RunGameFrame runs the whole frame and meets the sound clock copies; all checked by
 # made-up calls or in other calls; Panel_Draw, InGameScreens_Update and Snd_UpdateTime each failed now and then on a
-# fade or counter that follows the clock (one byte, or the sound clock 0x92082C), and passed on a rerun
-env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=0028B960,0028B6A0,0008E560,000A98A0,000AA370,000A7920,002CE9C0,002C8F60,000C6080,002C8C20,0030EF20,002AC450,00055E40,002C7A90,002CD450,002F2E40,00310010,00313CE0,000CB200 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
+# fade or counter that follows the clock (one byte, or the sound clock 0x92082C), and passed on a rerun;
+# SCR_UpdateLoadingDots jumps to SCR_UpdateScreen, which reads the clock (checked by made-up calls)
+env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=0028B960,0028B6A0,0008E560,000A98A0,000AA370,000A7920,002CE9C0,002C8F60,000C6080,002C8C20,0030EF20,002AC450,00055E40,002C7A90,002CD450,002F2E40,00310010,00313CE0,000CB200,0033AC10 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
 PID=$!
 press() { echo "$1" > cmd; sleep "$2"; }
 sleep 12
