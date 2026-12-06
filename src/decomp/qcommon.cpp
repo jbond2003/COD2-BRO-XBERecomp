@@ -1272,3 +1272,14 @@ DECOMP_FUNC(002A9CF0) {
     ctx.eax = decomp::Com_BeginParseSession(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
+
+// Com_sprintf: vsnprintf (0x001efce2) of the format on the stack and the arguments after it into the buffer in edi of
+// the size in esi, then the buffer's last byte made 0; returns what vsnprintf returns, ecx and edx as it leaves them.
+// The call goes at the game's own esp: vsnprintf gets the address of the arguments in this function's frame
+DECOMP_FUNC(002A9460) {
+    const uint32_t r = decomp::CallScratch(0x001EFCE2, {}, {ctx.edi, ctx.esi, decomp::Arg(ctx, 0), ctx.esp + 8});
+    decomp::at<uint8_t>(ctx.edi + ctx.esi, uint32_t(-1)) = 0;
+    ctx.eax = r;
+    decomp::ReturnCdecl(ctx);
+}
+
