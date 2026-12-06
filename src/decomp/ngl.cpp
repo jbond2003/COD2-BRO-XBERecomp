@@ -279,6 +279,114 @@ uint32_t nglSphereInFrustum(const float center[3], float radius, float& last) {
     return i;
 }
 
+// the scene's matrices marked for working out again (nglUpdateMatrices 0x5fc90 with 1 only sets the scene's +0x3b8),
+// or worked out now when marked (with 0)
+constexpr uint32_t kUpdateMatrices = 0x0005FC90;
+
+// the current scene's aspect ratio (+0x3bc)
+void nglSetAspect(uint32_t aspect) {
+    at<uint32_t>(title_global<uint32_t>(kScene), 0x3BC) = aspect;
+    Call(kUpdateMatrices, {1});
+}
+
+// the current scene's view matrix (+0xd0), worked out first when marked
+uint32_t nglGetViewMatrix() {
+    if (at<uint8_t>(title_global<uint32_t>(kScene), 0x3B8)) Call(kUpdateMatrices, {0});
+    return title_global<uint32_t>(kScene) + 0xD0;
+}
+
+// the current scene's camera matrix (+0x150, 16 floats) set
+void nglSetViewMatrix(uint32_t matrix) {
+    const uint32_t scene = title_global<uint32_t>(kScene);
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(scene, 0x150 + i) = at<uint32_t>(matrix, i);
+    Call(kUpdateMatrices, {1});
+}
+
+// a quad's texture coordinates: u0, v0 (top left), u1, v1 (bottom right) on its four vertices
+void nglSetQuadUV(uint32_t quad, uint32_t u0, uint32_t v0, uint32_t u1, uint32_t v1) {
+    at<uint32_t>(quad, 0x08) = u0;
+    at<uint32_t>(quad, 0x30) = u0;
+    at<uint32_t>(quad, 0x0C) = v0;
+    at<uint32_t>(quad, 0x1C) = u1;
+    at<uint32_t>(quad, 0x20) = v0;
+    at<uint32_t>(quad, 0x34) = v1;
+    at<uint32_t>(quad, 0x44) = u1;
+    at<uint32_t>(quad, 0x48) = v1;
+}
+
+// the current scene's projection made orthographic (+0x300 0, +0x3c0 0) with its near and far planes
+void nglSetOrthographic(uint32_t near_plane, uint32_t far_plane) {
+    at<uint32_t>(title_global<uint32_t>(kScene), 0x300) = 0;
+    at<float>(title_global<uint32_t>(kScene), 0x3C0) = 0.0f;
+    at<uint32_t>(title_global<uint32_t>(kScene), 0x3C4) = near_plane;
+    at<uint32_t>(title_global<uint32_t>(kScene), 0x3C8) = far_plane;
+    Call(kUpdateMatrices, {1});
+}
+
+// the current scene's fog: its start (+0x388, at least the near plane +0x3c4), end and two more values
+void nglSetFog(float start, uint32_t end, uint32_t b, uint32_t c) {
+    const uint32_t scene = title_global<uint32_t>(kScene);
+    const float near_plane = at<float>(scene, 0x3C4);
+    at<float>(scene, 0x388) = start > near_plane ? start : near_plane;
+    at<uint32_t>(title_global<uint32_t>(kScene), 0x38C) = end;
+    at<uint32_t>(title_global<uint32_t>(kScene), 0x390) = b;
+    at<uint32_t>(title_global<uint32_t>(kScene), 0x394) = c;
+}
+
+// the current scene's viewport rectangle (+0x328, four floats)
+void nglSetSceneViewportRect(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
+    at<uint32_t>(title_global<uint32_t>(kScene), 0x328) = x0;
+    at<uint32_t>(title_global<uint32_t>(kScene), 0x32C) = y0;
+    at<uint32_t>(title_global<uint32_t>(kScene), 0x330) = x1;
+    at<uint32_t>(title_global<uint32_t>(kScene), 0x334) = y1;
+    Call(kUpdateMatrices, {1});
+}
+
+// the shaders' clock (0x00901e90) moved on by `dt` (x87), the frame's four shader constants (0x00901ea0) set, and the
+// clock made the scene's time. Returns the clock's bits
+uint32_t nglAdvanceShaderTime(uint32_t constants, float dt) {
+    const float time = float(X87(double(title_global<float>(0x00901E90)) + double(dt)));
+    title_global<float>(0x00901E90) = time;
+    for (uint32_t i = 0; i < 0x10; i += 4) title_global<uint32_t>(0x00901EA0 + i) = at<uint32_t>(constants, i);
+    const uint32_t bits = title_global<uint32_t>(0x00901E90);
+    nglSetSceneTime(bits);
+    return bits;
+}
+
+// a palette's red and blue swapped in each of its `count` 4-byte entries
+void nglSwapRedBlue(uint32_t entries, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        const uint8_t r = at<uint8_t>(entries, i * 4);
+        at<uint8_t>(entries, i * 4) = at<uint8_t>(entries, i * 4 + 2);
+        at<uint8_t>(entries, i * 4 + 2) = r;
+    }
+}
+
+// the current scene's fog color (+0x3a0, four floats), kept at 0x00901eb0 and copied to `out`. Returns `out`
+uint32_t nglGetSceneFogColor(uint32_t out) {
+    const uint32_t color = title_global<uint32_t>(kScene) + 0x3A0;
+    for (uint32_t i = 0; i < 0x10; i += 4) title_global<uint32_t>(0x00901EB0 + i) = at<uint32_t>(color, i);
+    for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(out, i) = title_global<uint32_t>(0x00901EB0 + i);
+    return out;
+}
+
+// one of the current scene's matrices (nglGetMatrix 0x61f30: a 16-aligned scratch matrix in the game's frame, the
+// matrix's number) copied to `out`. Returns the matrix nglGetMatrix gave
+uint32_t nglGetMatrixCopy(uint32_t out, uint32_t which) {
+    GuestArray<uint32_t, 16> scratch({});
+    const uint32_t matrix = Call(0x00061F30, {scratch.addr(), which});
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(out, i) = at<uint32_t>(matrix, i);
+    return matrix;
+}
+
+// whether a texture is out of date: its frame stamp (+0x2c; for a type 0x10 texture its base's, +0x4c) plus one is
+// below the texture manager's frame (0x009028e0, signed). Returns the stamp plus one in `stamp`
+bool nglTextureIsStale(uint32_t texture, uint32_t& stamp) {
+    if (at<uint8_t>(texture, 4) == 0x10) texture = at<uint32_t>(texture, 0x4C);
+    stamp = at<uint32_t>(texture, 0x2C) + 1;
+    return int32_t(stamp) < title_global<int32_t>(0x009028E0);
+}
+
 }  // namespace decomp
 
 // the cdecl ones: the arguments on the stack; eax, ecx and edx as the game's code leaves them
@@ -669,4 +777,103 @@ DECOMP_FUNC(00085A70) {  // AnimManager2d34_DeletingDtor
 DECOMP_FUNC(00085AA0) {  // AnimManager2d80_DeletingDtor
     ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00083CA0, 0x00838294);
     ctx.esp += 4 + 4;
+}
+
+// the scene setters ending in nglUpdateMatrices(1): the game jumps there with its argument slot made 1; eax the scene
+DECOMP_FUNC(00061CC0) {  // nglSetAspect (aspect; cdecl)
+    const uint32_t aspect = decomp::Arg(ctx, 0);
+    kernel::W32(ctx.esp + 4, 1);
+    decomp::nglSetAspect(aspect);
+    ctx.eax = decomp::title_global<uint32_t>(0x0090259C);
+    ctx.xmm[0].u[0] = aspect, ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00061D90) {  // nglSetViewMatrix (matrix; cdecl): ecx 0 after the copy
+    const uint32_t matrix = decomp::Arg(ctx, 0);
+    kernel::W32(ctx.esp + 4, 1);
+    decomp::nglSetViewMatrix(matrix);
+    ctx.eax = decomp::title_global<uint32_t>(0x0090259C), ctx.ecx = 0;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00061D40) {  // nglSetOrthographic (near, far; cdecl): ecx 1 (its pop), xmm0 the far plane
+    decomp::nglSetOrthographic(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.eax = decomp::title_global<uint32_t>(0x0090259C), ctx.ecx = 1;
+    ctx.edx = ctx.eax;
+    ctx.xmm[0].u[0] = decomp::Arg(ctx, 1), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00061940) {  // nglSetSceneViewportRect (x0, y0, x1, y1; cdecl): ecx 1, edx the scene, xmm0 y1
+    decomp::nglSetSceneViewportRect(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
+    ctx.eax = decomp::title_global<uint32_t>(0x0090259C), ctx.ecx = 1, ctx.edx = ctx.eax;
+    ctx.xmm[0].u[0] = decomp::Arg(ctx, 3), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglGetViewMatrix: eax the matrix
+DECOMP_FUNC(00062250) {
+    ctx.eax = decomp::nglGetViewMatrix();
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglSetQuadUV (quad, u0, v0, u1, v1; cdecl): eax the quad, xmm0 v1, xmm1 v0, xmm2 u1
+DECOMP_FUNC(0005DE60) {
+    decomp::nglSetQuadUV(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
+    ctx.eax = decomp::Arg(ctx, 0);
+    const uint32_t lanes[3] = {decomp::Arg(ctx, 4), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3)};
+    for (int r = 0; r < 3; r++) ctx.xmm[r].u[0] = lanes[r], ctx.xmm[r].u[1] = 0, ctx.xmm[r].u[2] = 0, ctx.xmm[r].u[3] = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglSetFog (start, end, b, c; cdecl): eax, ecx and edx the scene, xmm0 c
+DECOMP_FUNC(0005E4D0) {
+    decomp::nglSetFog(decomp::ArgF(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
+    ctx.eax = ctx.ecx = ctx.edx = decomp::title_global<uint32_t>(0x0090259C);
+    ctx.xmm[0].u[0] = decomp::Arg(ctx, 3), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglAdvanceShaderTime (constants, dt; cdecl): ecx the clock's bits (its pop), eax the scene and xmm0 the clock (as
+// nglSetSceneTime leaves them), edx the last constant
+DECOMP_FUNC(00045640) {
+    const uint32_t constants = decomp::Arg(ctx, 0);
+    const uint32_t bits = decomp::nglAdvanceShaderTime(constants, decomp::ArgF(ctx, 1));
+    ctx.eax = decomp::title_global<uint32_t>(0x0090259C), ctx.ecx = bits, ctx.edx = decomp::at<uint32_t>(constants, 0xC);
+    ctx.xmm[0].u[0] = bits, ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglSwapRedBlue (entries, count; cdecl): eax the count (0 when none), ecx the entries, dl the last red
+DECOMP_FUNC(0007B220) {
+    const uint32_t entries = decomp::Arg(ctx, 0), count = decomp::Arg(ctx, 1);
+    decomp::nglSwapRedBlue(entries, count);
+    ctx.eax = count;
+    if (count) {
+        ctx.ecx = entries;
+        ctx.edx = (ctx.edx & ~0xFFu) | decomp::at<uint8_t>(entries, (count - 1) * 4 + 2);
+    }
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglGetSceneFogColor (out; cdecl): eax and edx `out`, ecx the last value
+DECOMP_FUNC(000456F0) {
+    ctx.eax = ctx.edx = decomp::nglGetSceneFogColor(decomp::Arg(ctx, 0));
+    ctx.ecx = decomp::title_global<uint32_t>(0x00901EBC);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglGetMatrixCopy (out, which; cdecl): eax the matrix copied, ecx 0
+DECOMP_FUNC(00062D80) {
+    ctx.eax = decomp::nglGetMatrixCopy(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.ecx = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglTextureIsStale (texture; cdecl): al the answer over the stamp plus one, ecx the answer, edx the manager's frame
+DECOMP_FUNC(00063600) {
+    uint32_t stamp = 0;
+    const bool stale = decomp::nglTextureIsStale(decomp::Arg(ctx, 0), stamp);
+    ctx.eax = (stamp & ~0xFFu) | (stale ? 1u : 0u);
+    ctx.ecx = stale ? 1 : 0;
+    ctx.edx = decomp::title_global<uint32_t>(0x009028E0);
+    decomp::ReturnCdecl(ctx);
 }
