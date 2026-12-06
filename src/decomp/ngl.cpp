@@ -248,6 +248,27 @@ uint32_t nglMaterial_Relocate(uint32_t material, uint32_t delta) {
     return texture;
 }
 
+// a sphere (its center, three floats, and radius) against the current scene's six frustum planes (+0x270, 16 bytes
+// each: the normal and its distance at +0xc): out as soon as it lies wholly behind one. Returns the planes it passed
+// (6: in view), and in `last` the last plane's signed distance plus the radius
+uint32_t nglSphereInFrustum(const float center[3], float radius, float& last) {
+    const uint32_t planes = title_global<uint32_t>(kScene) + 0x270;
+    uint32_t i = 0;
+    for (; i < 6; i++) {
+        const uint32_t plane = planes + i * 0x10;
+        const float x = center[0] * at<float>(plane, 0);
+        const float y = center[1] * at<float>(plane, 4);
+        const float z = center[2] * at<float>(plane, 8);
+        float d = x + y;
+        d = d + z;
+        d = d - at<float>(plane, 0xC);
+        d = d + radius;
+        last = d;
+        if (0.0f > d) break;
+    }
+    return i;
+}
+
 }  // namespace decomp
 
 // the cdecl ones: the arguments on the stack; eax, ecx and edx as the game's code leaves them
@@ -577,5 +598,19 @@ DECOMP_FUNC(0004DFB0) {
 // the vertex buffer in ecx: its D3D buffer (+8)
 DECOMP_FUNC(00066A10) {
     ctx.eax = decomp::at<uint32_t>(ctx.ecx, 8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// (center, radius; cdecl): al whether in view (eax 0 or 1), ecx the last plane's distance, edx the center's z,
+// xmm0 the last distance plus the radius
+DECOMP_FUNC(00029200) {
+    const uint32_t center = decomp::Arg(ctx, 0);
+    const float c[3] = {decomp::at<float>(center, 0), decomp::at<float>(center, 4), decomp::at<float>(center, 8)};
+    float last = 0;
+    const uint32_t passed = decomp::nglSphereInFrustum(c, decomp::ArgF(ctx, 1), last);
+    ctx.eax = passed == 6 ? 1 : 0;
+    ctx.ecx = decomp::title_global<uint32_t>(0x0090259C) + 0x27C + passed * 0x10;
+    ctx.edx = decomp::at<uint32_t>(center, 8);
+    ctx.xmm[0].u[0] = decomp::Bits(last), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
     decomp::ReturnCdecl(ctx);
 }
