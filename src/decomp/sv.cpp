@@ -276,6 +276,158 @@ uint32_t SV_AreaEntities(uint32_t mins, uint32_t maxs, uint32_t list, uint32_t m
     return at<uint32_t>(p, 0x34);
 }
 
+// SV_ClearAcknowledgedCommands: a client's reliable commands (texts +0xc, lengths +0x10, 0x40 of them) cleared
+// back from the one before its sequence (+0x1c) until the sequence's own slot or an empty one: each text's bytes
+// zeroed and its pointer and length set to 0. Nothing when the client has none (+4). eax as the game leaves it
+uint32_t SV_ClearAcknowledgedCommands(uint32_t client) {
+    if (!at<uint32_t>(client, 4)) return 0;
+    const uint32_t seq = at<uint32_t>(client, 0x1C);
+    const int32_t stop = int32_t(seq & 0x3F);
+    int32_t i = int32_t((seq - 1) & 0x3F);
+    uint32_t texts = at<uint32_t>(client, 0x0C);
+    uint32_t text = at<uint32_t>(texts, uint32_t(i) * 4);
+    while (text) {
+        const uint32_t len = at<uint32_t>(at<uint32_t>(client, 0x10), uint32_t(i) * 4);
+        for (uint32_t n = 0; n < len; n++) at<uint8_t>(text, n) = 0;
+        texts = at<uint32_t>(client, 0x0C);
+        at<uint32_t>(texts, uint32_t(i) * 4) = 0;
+        at<uint32_t>(at<uint32_t>(client, 0x10), uint32_t(i) * 4) = 0;
+        if (--i < 0) i = 0x3F;
+        if (i == stop) break;
+        texts = at<uint32_t>(client, 0x0C);
+        text = at<uint32_t>(texts, uint32_t(i) * 4);
+    }
+    return texts;
+}
+
+// SV_WriteSnapshotToClient: the snapshot written to the message (data +4, its write count +0xc): the byte 7, the
+// game module's restart state (VM_Call(gvm, 0x13), 4 bytes, low first) and the byte at 0x00927e88. eax the last
+// byte's place, as the game leaves it
+uint32_t SV_WriteSnapshotToClient(uint32_t msg) {
+    auto put = [&](uint8_t b) {
+        const uint32_t n = at<uint32_t>(msg, 0x0C);
+        at<uint8_t>(at<uint32_t>(msg, 4), n) = b;
+        at<uint32_t>(msg, 0x0C) = n + 1;
+        return n;
+    };
+    put(7);
+    const uint32_t state = CallReg(&X86Context::edx, title_global<uint32_t>(kGvm), kVmCall, {0x13});
+    put(uint8_t(state));
+    put(uint8_t(state >> 8));
+    put(uint8_t(state >> 16));
+    put(uint8_t(state >> 24));
+    return put(title_global<uint8_t>(0x00927E88));
+}
+
+// SV_SetBrushModel: an entity's brush model by its index (+6, a word): none for 0, the world's (0x0095f504) for
+// 0x1fe and 0x1ff, else the index looked up in the model handle +0x220 (or the level's, 0x0095f638 +0x34, for -1)
+// by 0x002afb10 (the table 0x0095f500 in ebx); its bounds (CM_ModelBounds 0x002b2790) become the entity's mins
+// +0xe0 and maxs +0xf0, the model +0xdc, the contents +0x134 -1, then SV_LinkEntity (0x002d7fe0, the entity in edi).
+// The index is a word, so the game's error for a negative one never runs. eax as SV_LinkEntity leaves it
+uint32_t SV_SetBrushModel(uint32_t ent) {
+    uint32_t handle = at<uint32_t>(ent, 0x220);
+    const uint32_t index = at<uint16_t>(ent, 6);
+    if (handle == 0xFFFFFFFFu) handle = at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x34);
+    uint32_t model;
+    if (index == 0) model = 0;
+    else if (index == 0x1FF || index == 0x1FE) model = title_global<uint32_t>(0x0095F504);
+    else
+        model = CallRegs(0x002AFB10, {{&X86Context::ebx, title_global<uint32_t>(0x0095F500)},
+                                      {&X86Context::ecx, handle}, {&X86Context::eax, index}}, {});
+    CallRegs(0x002B2790, {{&X86Context::eax, ent + 0xF0}, {&X86Context::ecx, ent + 0xE0}, {&X86Context::edx, model}},
+             {});
+    at<uint32_t>(ent, 0xDC) = model;
+    at<uint32_t>(ent, 0x134) = 0xFFFFFFFFu;
+    return CallScratch(0x002D7FE0, {{&X86Context::edi, ent}}, {});
+}
+
+// SV_UnlinkEntity: an entity taken out of its world sector's list (+0xdc the sector, +0xe0 the next entity; the
+// sector's list +0x10). A sector left with no entities, no static models (+0x14) and two empty children (+0x1c, +0x20
+// the empty node 0x0093568c) goes back on the free list (0x00935688, through +0x18) and its parent's link to it is
+// made empty, up the tree while that holds; then the contents (+8) of every sector up from there are recomputed: its
+// children's contents or'ed with its entities' (+0x64). eax 0 at the end, as the game leaves it
+uint32_t SV_UnlinkEntity(uint32_t ent) {
+    constexpr uint32_t kEmpty = 0x0093568C;
+    uint32_t sector = at<uint32_t>(ent, 0xDC);
+    if (!sector) return 0;
+    at<uint32_t>(ent, 0xDC) = 0;
+    uint32_t e = at<uint32_t>(sector, 0x10);
+    if (e == ent) {
+        at<uint32_t>(sector, 0x10) = at<uint32_t>(ent, 0xE0);
+    } else {
+        for (; e; e = at<uint32_t>(e, 0xE0)) {
+            if (at<uint32_t>(e, 0xE0) == ent) {
+                at<uint32_t>(e, 0xE0) = at<uint32_t>(ent, 0xE0);
+                break;
+            }
+        }
+    }
+    if (!at<uint32_t>(sector, 0x10)) {
+        for (;;) {
+            if (at<uint32_t>(sector, 0x14) || at<uint32_t>(sector, 0x1C) != kEmpty ||
+                at<uint32_t>(sector, 0x20) != kEmpty)
+                break;
+            const uint32_t parent = at<uint32_t>(sector, 0x18);
+            at<uint32_t>(sector, 8) = 0;
+            if (!parent) break;
+            at<uint32_t>(sector, 0x18) = title_global<uint32_t>(0x00935688);
+            title_global<uint32_t>(0x00935688) = sector;
+            if (at<uint32_t>(parent, 0x1C) == sector) at<uint32_t>(parent, 0x1C) = kEmpty;
+            else at<uint32_t>(parent, 0x20) = kEmpty;
+            const uint32_t list = at<uint32_t>(parent, 0x10);
+            sector = parent;
+            if (list) break;
+        }
+    }
+    X86Context& c = *t_ctx;
+    do {
+        uint32_t contents = 0;
+        if (const uint32_t a = at<uint32_t>(sector, 0x1C)) contents = at<uint32_t>(a, 8);
+        if (const uint32_t b = at<uint32_t>(sector, 0x20)) contents |= at<uint32_t>(b, 8);
+        for (uint32_t x = at<uint32_t>(sector, 0x10); x; x = at<uint32_t>(x, 0xE0)) contents |= at<uint32_t>(x, 0x64);
+        at<uint32_t>(sector, 8) = contents;
+        c.edx = contents;
+        sector = at<uint32_t>(sector, 0x18);
+    } while (sector);
+    return 0;
+}
+
+// SV_LinkStaticModelToSector: a static model linked into the world sector that holds it (its list +0x14, the
+// model's next +0xdc), walking down from the root sector (0x00935664) while the model's bounds (mins +0xa0, maxs
+// +0xac) lie on one side of a sector's split (axis +0, distance +0xc): every sector passed gets the model's contents
+// (+0x68 then +0x40) or'ed into its own (+4), and the world's bounds in x and y (0x0095f6b8 +0x64 mins, +0x70 maxs)
+// are cut down to the side taken. Then 0x002b1f70 (the sector in edi) gets those mins and maxs. eax as it leaves it
+uint32_t SV_LinkStaticModelToSector(uint32_t model) {
+    constexpr uint32_t kEmpty = 0x0093568C;
+    const uint32_t world = title_global<uint32_t>(0x0095F6B8);
+    const uint32_t contents = at<uint32_t>(at<uint32_t>(model, 0x68), 0x40);
+    // maxs x, y then mins x, y, as the game's frame holds them
+    GuestArray<float, 4> box({at<float>(world, 0x70), at<float>(world, 0x74), at<float>(world, 0x64),
+                              at<float>(world, 0x68)});
+    const uint32_t maxs = box.addr(), mins = box.addr() + 8;
+    uint32_t sector = 0x00935664;
+    for (;;) {
+        at<uint32_t>(sector, 4) |= contents;
+        const float dist = at<float>(sector, 0x0C);
+        const uint32_t axis = at<uint32_t>(sector, 0);
+        uint32_t next;
+        if (at<float>(model, 0xA0 + axis * 4) > dist) {
+            at<float>(mins, axis * 4) = dist;
+            next = at<uint32_t>(sector, 0x1C);
+        } else if (dist > at<float>(model, 0xAC + axis * 4)) {
+            at<float>(maxs, axis * 4) = dist;
+            next = at<uint32_t>(sector, 0x20);
+        } else {
+            break;
+        }
+        if (next == kEmpty) break;
+        sector = next;
+    }
+    at<uint32_t>(model, 0xDC) = at<uint32_t>(sector, 0x14);
+    at<uint32_t>(sector, 0x14) = model;
+    return CallReg(&X86Context::edi, sector, 0x002B1F70, {mins, maxs});
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002E6D80) {
@@ -362,5 +514,35 @@ DECOMP_FUNC(002AAE40) {
 DECOMP_FUNC(002CC400) {
     using decomp::Arg;
     ctx.eax = decomp::SV_AreaEntities(ctx.ecx, ctx.eax, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the client in esi
+DECOMP_FUNC(002A8610) {
+    ctx.eax = decomp::SV_ClearAcknowledgedCommands(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the message in esi
+DECOMP_FUNC(002AF350) {
+    ctx.eax = decomp::SV_WriteSnapshotToClient(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax
+DECOMP_FUNC(002D87A0) {
+    ctx.eax = decomp::SV_SetBrushModel(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax
+DECOMP_FUNC(002AACB0) {
+    ctx.eax = decomp::SV_UnlinkEntity(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the static model in ecx
+DECOMP_FUNC(002BA910) {
+    ctx.eax = decomp::SV_LinkStaticModelToSector(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }

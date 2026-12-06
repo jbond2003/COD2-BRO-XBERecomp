@@ -14,3 +14,8 @@
 | SV_AreaEntities (the entities in a box gathered from the sector tree) | 0x002CC400 | sv.cpp | instruction by instruction; checked in play, 700 calls, all identical |
 | Cvar_InfoString (the cvars with a flag put into the info string) | 0x00299630 | qcommon.cpp | instruction by instruction; checked in play, 2 calls, and 300 made-up flag sets, all identical |
 | Cvar_InfoString_Big (the same into the big info string) | 0x002995F0 | qcommon.cpp | instruction by instruction; checked in play, 3 calls, and 300 made-up flag sets, all identical |
+| SV_ClearAcknowledgedCommands (a client's acknowledged reliable commands cleared back from its sequence) | 0x002A8610 | sv.cpp | instruction by instruction; checked in play, 350 calls, and 20,000 made-up command slots, all identical; a planted change was caught |
+| SV_WriteSnapshotToClient (the snapshot's marker, the game module's restart state and a status byte written to the message) | 0x002AF350 | sv.cpp | instruction by instruction; checked in play, 50 calls, all identical |
+| SV_SetBrushModel (an entity's brush model looked up, its bounds set, the entity linked) | 0x002D87A0 | sv.cpp | instruction by instruction; checked in play, 10 calls, all identical |
+| SV_UnlinkEntity (an entity taken out of its world sector, empty sectors freed, contents recomputed up the tree) | 0x002AACB0 | sv.cpp | instruction by instruction; checked in play, 600 calls, and 20,000 made-up sector trees, all identical |
+| SV_LinkStaticModelToSector (a static model linked into the sector that holds it, the bounds cut down on the way) | 0x002BA910 | sv.cpp | instruction by instruction; checked in play, 10 calls, all identical |
