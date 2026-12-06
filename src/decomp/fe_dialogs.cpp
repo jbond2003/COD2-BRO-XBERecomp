@@ -366,10 +366,11 @@ uint32_t Dialog_LayoutButtons(uint32_t dialog, uint32_t eax) {
 // stacked (+0x20 bit 1), screen 0 made current again (+0xc), its title (+0x50) and text (+0x4c) given back to the
 // contents (UIDialog_SetText, the two strings copied onto the stack), its buttons laid out in its own mode (+0x58)
 // and the stacked bit cleared; else the contents (+0x1c) told to close (+0x44 bit 3)
-void DialogMgr_CloseDialog(uint32_t mgr) {
+uint32_t DialogMgr_CloseDialog(uint32_t mgr) {
     X86Context& c = *t_ctx;
     Frame frame({c.ebx, c.esi, c.edi});
-    if (at<uint32_t>(mgr, 0xC) == 1 && (at<uint8_t>(mgr, 0x20) >> 1 & 1) != 0) {
+    const bool second = at<uint32_t>(mgr, 0xC) == 1;
+    if (second && (at<uint8_t>(mgr, 0x20) >> 1 & 1) != 0) {
         VCall(mgr, 0x0C, {0});
         const auto current = [&] { return at<uint32_t>(at<uint32_t>(mgr, 4), at<uint32_t>(mgr, 0xC) != 0 ? 4 : 0); };
         const uint32_t top = c.esp;
@@ -380,11 +381,13 @@ void DialogMgr_CloseDialog(uint32_t mgr) {
         CallReg(&X86Context::esi, at<uint32_t>(mgr, 0x1C), kSetText, {});
         c.esp = top;
         const uint32_t dialog = current();
-        CallRegs(0x0031F4B0, {{&X86Context::eax, at<uint8_t>(dialog, 0x58)}, {&X86Context::edi, dialog}}, {});
+        const uint32_t eax = CallRegs(0x0031F4B0, {{&X86Context::eax, at<uint8_t>(dialog, 0x58)}, {&X86Context::edi, dialog}}, {});
         at<uint8_t>(mgr, 0x20) &= 0xFD;
-        return;
+        return eax;
     }
-    at<uint8_t>(at<uint32_t>(mgr, 0x1C), 0x44) |= 0x08;
+    const uint32_t contents = at<uint32_t>(mgr, 0x1C);
+    at<uint8_t>(contents, 0x44) |= 0x08;
+    return ((second ? 0 : mgr) & ~0xFFu) | at<uint8_t>(contents, 0x44);  // eax as the tests leave it, al the flags
 }
 
 // DialogMgr_OnButtonUp (thiscall; the button and the pad on the stack, ret 8): the current dialog (+0xc, when
@@ -410,8 +413,8 @@ void DialogMgr_OnButtonUp(uint32_t mgr, uint32_t button, uint32_t pad) {
 
 // DialogMgr_Update (thiscall; the time on the stack, ret 4): the current dialog updated (+0x30), the manager's own
 // update (+0x14), the contents' pause overlay (CL_UpdatePauseOverlay, esi the contents), then the manager drawn
-// (+0x20) with 1 while the front end (0x95f8f8) exists, else 4
-void DialogMgr_Update(uint32_t mgr, uint32_t time) {
+// (+0x20) with 1 while the front end (0x95f8f8) exists, else 4; eax that call's
+uint32_t DialogMgr_Update(uint32_t mgr, uint32_t time) {
     X86Context& c = *t_ctx;
     Frame frame({c.esi, c.edi});
     const int32_t current = at<int32_t>(mgr, 0xC);
@@ -419,7 +422,84 @@ void DialogMgr_Update(uint32_t mgr, uint32_t time) {
         VCall(at<uint32_t>(at<uint32_t>(mgr, 4), uint32_t(current) * 4), 0x30, {time});
     VCall(mgr, 0x14);
     CallReg(&X86Context::esi, at<uint32_t>(mgr, 0x1C), kPauseOverlay, {time});
-    VCall(mgr, 0x20, {title_global<uint32_t>(0x0095F8F8) != 0 ? 1u : 4u});
+    const uint32_t fe = title_global<uint32_t>(0x0095F8F8);
+    // eax at the call: the front end, else the manager's vtable (the method sets al only)
+    return CallRegs(at<uint32_t>(at<uint32_t>(mgr, 0), 0x20), {{&X86Context::ecx, mgr}, {&X86Context::eax, fe != 0 ? fe : at<uint32_t>(mgr, 0)}},
+                    {fe != 0 ? 1u : 4u});
+}
+
+// AutosaveMenu_CheckStorage (the menu in esi): the profile's file list rebuilt, the menu's pending flags cleared
+// (+0x84, +0x85, +0x38, +0x52), the storage's device changes polled (0xd0c90 with 8, then 0xd1b40 into a frame
+// record). Nothing there (-2, or 0 with no device in the record's +0x18): by the menu's mode (+0x48) the slots
+// opened (1), "no save data" (2) or "unformatted" (0); else the profile's save looked for (0x30c300): when found
+// the profile load starts, else by the mode the slots opened (0, 1) or "no save data" with the menu marked (2).
+// The menu's state (+0x44) is 1 once the slots are opened; eax the last call's
+uint32_t AutosaveMenu_CheckStorage(uint32_t menu) {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    const uint32_t record = entry - 0x20;
+    Frame frame({});
+    kernel::W32(entry - 0x24, c.ebx);
+    c.esp = entry - 0x24;
+    uint32_t eax = CallEax(0x0031ACF0, title_global<uint32_t>(0x0095F480), {});
+    at<uint8_t>(menu, 0x84) = 0;
+    at<uint8_t>(menu, 0x85) = 0;
+    at<uint8_t>(menu, 0x38) = 0;
+    Call(0x000D0C90, {8});
+    at<uint8_t>(menu, 0x52) = 0;
+    c.esp = entry - 0x28;  // the game's 8 still pushed
+    const uint32_t r = Call(0x000D1B40, {record});
+    c.esp = entry - 0x24;
+    const auto open_slots = [&] {
+        eax = CallEax(0x0030CF70, menu, {});
+        at<uint32_t>(menu, 0x44) = 1;
+    };
+    if (r == 0xFFFFFFFEu || (r == 0 && kernel::R32(entry - 8) == 0)) {
+        const uint32_t mode = at<uint32_t>(menu, 0x48);
+        if (mode == 1) open_slots();
+        else if (mode == 2) eax = Call(0x00333D00, {});  // AutosaveMenu_ShowNoSaveDataDialog
+        else if (mode == 0) eax = Call(0x00333C10, {});  // AutosaveMenu_ShowUnformattedDialog
+        else eax = r;
+        return eax;
+    }
+    eax = Call(0x0030C300, {});
+    if (uint8_t(eax) != 0) return Call(0x00333BB0, {});  // AutosaveMenu_StartProfileLoad
+    const uint32_t mode = at<uint32_t>(menu, 0x48);
+    if (mode == 1 || mode == 0) {
+        open_slots();
+    } else if (mode == 2) {
+        at<uint8_t>(menu, 0x38) = 1;
+        eax = Call(0x00333D00, {});
+    }
+    return eax;
+}
+
+// AutosaveMenu_Update (thiscall; the time on the stack, ret 4): the storage polled (0xd24a0); a pending "no memory
+// unit" warning (+0x84) shown; a pending storage check (+0x85) done: closed (+0x40) once a result is shown (+0x38)
+// or in state 1, checked again in state 2, else closed when the mode (+0x48) is 0 or 2. Then, unless the front end
+// is paused (0x95f91e), the menu's own update (UIMenu_Update)
+void AutosaveMenu_Update(uint32_t menu, uint32_t time) {
+    X86Context& c = *t_ctx;
+    Frame frame({c.esi});
+    Call(0x000D24A0, {});
+    if (at<uint8_t>(menu, 0x84) != 0) {
+        at<uint8_t>(menu, 0x84) = 0;
+        CallEax(0x00333640, menu, {});  // AutosaveMenu_ShowNoSaveDialog
+    }
+    if (at<uint8_t>(menu, 0x85) != 0) {
+        const uint8_t shown = at<uint8_t>(menu, 0x38);
+        at<uint8_t>(menu, 0x85) = 0;
+        const uint32_t state = at<uint32_t>(menu, 0x44);
+        if (shown != 0 || state == 1) {
+            VCall(menu, 0x40);
+        } else if (state == 2) {
+            CallReg(&X86Context::esi, menu, 0x00333EE0, {});  // AutosaveMenu_CheckStorage
+        } else {
+            const uint32_t mode = at<uint32_t>(menu, 0x48);
+            if (mode == 0 || mode == 2) VCall(menu, 0x40);
+        }
+    }
+    if (title_global<uint8_t>(0x0095F91E) == 0) CallReg(&X86Context::ecx, menu, 0x00314BA0, {time});
 }
 
 }  // namespace
@@ -545,7 +625,7 @@ DECOMP_FUNC(0031F4B0) {
 
 // the manager in eax
 DECOMP_FUNC(0031F6E0) {
-    decomp::DialogMgr_CloseDialog(ctx.eax);
+    ctx.eax = decomp::DialogMgr_CloseDialog(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -557,6 +637,18 @@ DECOMP_FUNC(0031F770) {
 
 // the manager in ecx; the time on the stack (ret 4)
 DECOMP_FUNC(00331C50) {
-    decomp::DialogMgr_Update(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.eax = decomp::DialogMgr_Update(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the menu in esi
+DECOMP_FUNC(00333EE0) {
+    ctx.eax = decomp::AutosaveMenu_CheckStorage(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in ecx; the time on the stack (ret 4)
+DECOMP_FUNC(00338040) {
+    decomp::AutosaveMenu_Update(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
 }
