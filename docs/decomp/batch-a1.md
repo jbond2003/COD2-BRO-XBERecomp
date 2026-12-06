@@ -34,3 +34,18 @@
 | Stream_ListSearchZones (the zones to search from a zone: those it reaches, then the pak's two) | 0x0028FB10 | stream.cpp | instruction by instruction; checked in play, 300+ calls, and 5,000 made-up lists with no pak (full lists included), all identical including eax, ecx and edx |
 | Stream_Alloc (a tagged block from the default heap; the out of memory message when there is none) | 0x0028BEB0 | stream.cpp | instruction by instruction; checked in play, 1 call, and 40 made-up sizes (0 and too large ones included) through the play checker, all identical |
 | Stream_AddFreeBlock (a free block over 0x2000 bytes made a heap of the memory context) | 0x0028C1C0 | stream.cpp | instruction by instruction; checked in play, 10+ calls, and 60 made-up blocks and heap counts through the play checker, all identical |
+| Loc_GetString (a name's localized text: the name when there is none, the missing text when it is empty) | 0x0029D5F0 | qcommon_fs.cpp | instruction by instruction; checked in play, 100+ calls, and 4,000 made-up names (0 included), all identical including eax, ecx and edx |
+| SV_AllocClientFrames (a client's snapshot frames and two word arrays allocated and cleared) | 0x002AF580 | sv.cpp | instruction by instruction; checked in play, 1 call, and 40 made-up counts through the play checker, all identical |
+| SV_FreeClientFrames (a client's snapshot frames freed when it has any) | 0x002AF4F0 | sv.cpp | instruction by instruction; checked in play, 1 call, and 40 made-up records (empty ones included) through the play checker, all identical |
+
+Left out (this round):
+- Mem_AlignedAlloc 0x00093950, Mem_AlignedFree 0x000939B0, Mem_AlignedFreeCall 0x00094140: written, not committed. Their
+  contiguous-memory paths go to the kernel (MmAllocateContiguousMemoryEx / MmFreeContiguousMemory), whose state the
+  checker cannot put back, so the second run of a check allocates (or frees) again.
+- Z_Malloc 0x00042CB0 and its jump 0x00042C10, and CopyString 0x00299C80: the first zone allocation sets the heaps up
+  (Heap_InitDefaultHeaps takes 35 MB of contiguous memory from the kernel); checked, the second run fails that
+  allocation and faults. CopyString is the first caller at boot.
+- Cmd_ExecuteRegisteredCommand 0x002B1EB0: runs the server command it finds; checked in play, the command runs twice
+  and the mission never loads (found by bisecting). Needs the checker's skip list.
+- Cvar_Reset_f 0x0029FCC0: the original faults whenever it resets (Cvar_Set2 prints the null value), so only its
+  argument-count exit can be compared.

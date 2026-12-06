@@ -5,7 +5,8 @@
 // file's keywords and extensions, the pak's load progress, state, loaded zones, zones by name and zone stack, the
 // axes of a yaw and of angles, and a vector's angles into out; also a 4x4 matrix's axes, the node ring, angles
 // wrapped near another, a random point in the unit circle, the plane through three points, a string searched for
-// another, a localization line's comment cut, a message's string line read, and 4x3 matrix products.
+// another, a localization line's comment cut, a message's string line read, and 4x3 matrix products; also a
+// localized string looked up by name.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
@@ -1541,5 +1542,40 @@ DECOMP_FUNC(002954A0) {
 // a in ecx, b in eax, out in edx
 DECOMP_FUNC(00295060) {
     decomp::MatrixMultiply43To44(ctx, ctx.ecx, ctx.eax, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+namespace decomp {
+
+// ---- a localized string looked up by name ----
+namespace {
+
+constexpr uint32_t kLocStrings = 0x0095F5D8;    // the localized strings' table
+constexpr uint32_t kLocHashName = 0x00024440;   // the name's key (the name in eax)
+constexpr uint32_t kLocFind = 0x002984F0;       // the table's entry for a key (the table in eax; the key, popped)
+constexpr uint32_t kLocMissing = 0x008379B4;    // what an entry with no text gives
+
+// Loc_GetString: the localized text of a name (in esi): the name itself when the table has no entry for it, the
+// "missing" text when its entry has none; 0 for 0
+uint32_t Loc_GetString(X86Context& c, uint32_t name) {
+    if (name == 0) return 0;
+    const uint32_t esp0 = c.esp;
+    const uint32_t table = title_global<uint32_t>(kLocStrings);
+    kernel::W32(esp0 - 4, c.edi);  // push edi
+    c.esp = esp0 - 4;
+    const uint32_t key = CallScratch(kLocHashName, {{&X86Context::eax, name}}, {});
+    const uint32_t entry = CallScratch(kLocFind, {{&X86Context::eax, table}}, {key});
+    c.esp = esp0;
+    if (entry == 0) return name;
+    const uint32_t text = at<uint32_t>(entry, 8);
+    return text != 0 ? text : kLocMissing;
+}
+
+}  // namespace
+}  // namespace decomp
+
+// the name in esi
+DECOMP_FUNC(0029D5F0) {
+    ctx.eax = decomp::Loc_GetString(ctx, ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
