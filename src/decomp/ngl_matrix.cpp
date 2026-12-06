@@ -1,6 +1,6 @@
 // The NGL renderer's matrices: the orthographic, off-centre, viewport, screen-to-clip and target-scale matrices, a
-// mesh node's world matrix (its scale taken out), its cached world inverse and its view depth, and a colour packed
-// from four floats.
+// mesh node's world matrix (its scale taken out), its cached world inverse and its view depth, the camera matrix and
+// the viewport set on the current scene, and a colour packed from four floats.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 //
@@ -52,6 +52,43 @@ double TargetSize(uint32_t value) {
     double d = double(int32_t(value));
     if (int32_t(value) < 0) d = X87(d + double(g(0x0083EB2C)));
     return d;
+}
+
+// a rigid transform's inverse into `dst`: rows 0..2 the 3x3 transposed (each w the z row's value, as the game's
+// shuffles leave it), row 3 the translation negated (xor the sign mask at `mask`) times them
+void RigidInverse(const uint32_t world[16], uint32_t mask, uint32_t dst) {
+    auto f = [&](int i) { return std::bit_cast<float>(world[i]); };
+    const Vec4 r0 = {{f(0), f(4), f(8), f(8)}};
+    const Vec4 r1 = {{f(1), f(5), f(9), f(9)}};
+    const Vec4 r2 = {{f(2), f(6), f(10), f(10)}};
+    Vec4 n;
+    for (int i = 0; i < 4; i++) n.v[i] = std::bit_cast<float>(world[12 + i] ^ title_global<uint32_t>(mask + i * 4));
+    const Vec4 c = Mul(r2, n.v[2]);
+    const Vec4 b = Mul(r1, n.v[1]);
+    const Vec4 t = Add(Add(Mul(r0, n.v[0]), b), c);
+    Row(dst, 0, r0);
+    Row(dst, 1, r1);
+    Row(dst, 2, r2);
+    Row(dst, 3, t);
+}
+
+// a value clamped to -1 (0x0083eb34) .. 1 as the game compares (a NaN kept)
+float ClampUnit(float v) {
+    if (g(0x0083EB34) > v) return g(0x0083EB34);
+    return v > g(kOne) ? g(kOne) : v;
+}
+
+// the current scene's target size as floats: the back buffer's from nglGetScreenWidth and nglGetScreenHeight
+// (0x64640, 0x64650), any other's from its fields through the x87
+void SceneTargetSize(float& w, float& h) {
+    const uint32_t target = at<uint32_t>(title_global<uint32_t>(kScene), 0x2F8);
+    if (at<uint8_t>(target, 0x28) & 4) {
+        w = float(int32_t(Call(0x00064640, {})));
+        h = float(int32_t(Call(0x00064650, {})));
+    } else {
+        w = float(TargetSize(at<uint32_t>(target, 0x10)));
+        h = float(TargetSize(at<uint32_t>(target, 0x14)));
+    }
 }
 
 }  // namespace
@@ -187,8 +224,7 @@ uint32_t nglNode_CalcWorldMatrix(uint32_t node, uint32_t out) {
 }
 
 // nglNode_GetWorldInverse: a mesh node's world inverse into `out`, made once a frame and kept at +0x80 (0x40 bytes
-// from the frame memory at 0x009025a8, 64-aligned): rows 0..2 the world matrix's 3x3 transposed (each w the z
-// row's value as the game's shuffles leave it), row 3 the negated translation (xor 0x007b4740) times them. Returns out
+// from the frame memory at 0x009025a8, 64-aligned; the sign mask 0x007b4740). Returns out
 uint32_t nglNode_GetWorldInverse(uint32_t node, uint32_t out) {
     if (at<uint32_t>(node, 0x80) == 0) {
         const uint32_t p = (title_global<uint32_t>(0x009025A8) + 0x3F) & 0xFFFFFFC0u;
@@ -200,21 +236,7 @@ uint32_t nglNode_GetWorldInverse(uint32_t node, uint32_t out) {
             nglNode_CalcWorldMatrix(node, tmp.addr());
             for (int i = 0; i < 16; i++) world[i] = at<uint32_t>(tmp.addr(), i * 4);
         }
-        auto f = [&](int i) { return std::bit_cast<float>(world[i]); };
-        const Vec4 r0 = {{f(0), f(4), f(8), f(8)}};
-        const Vec4 r1 = {{f(1), f(5), f(9), f(9)}};
-        const Vec4 r2 = {{f(2), f(6), f(10), f(10)}};
-        const Vec4 mask = Load(0x007B4740);
-        Vec4 n;
-        for (int i = 0; i < 4; i++) n.v[i] = std::bit_cast<float>(world[12 + i] ^ Bits(mask.v[i]));
-        const Vec4 c = Mul(r2, n.v[2]);
-        const Vec4 b = Mul(r1, n.v[1]);
-        const Vec4 t = Add(Add(Mul(r0, n.v[0]), b), c);
-        const uint32_t dst = at<uint32_t>(node, 0x80);
-        Row(dst, 0, r0);
-        Row(dst, 1, r1);
-        Row(dst, 2, r2);
-        Row(dst, 3, t);
+        RigidInverse(world, 0x007B4740, at<uint32_t>(node, 0x80));
     }
     const uint32_t src = at<uint32_t>(node, 0x80);
     for (int i = 0; i < 16; i++) at<uint32_t>(out, i * 4) = at<uint32_t>(src, i * 4);
@@ -258,6 +280,78 @@ uint32_t nglVec4ToColor(uint32_t color) {
         }
     }
     return (((((c[3] << 8) | c[0]) << 8) | c[1]) << 8) | c[2];
+}
+
+// nglSetCameraMatrix: the current scene's view matrix (+0x150) the inverse of the camera's (the sign mask
+// 0x007bc420), then the scene updated (nglUpdateScene 0x5fc90, 1)
+void nglSetCameraMatrix(uint32_t m) {
+    uint32_t world[16];
+    for (int i = 0; i < 16; i++) world[i] = at<uint32_t>(m, i * 4);
+    RigidInverse(world, 0x007BC420, title_global<uint32_t>(kScene) + 0x150);
+    Call(0x0005FC90, {1});
+}
+
+// nglSetViewportNormalized: the current scene's viewport from -1..1 coordinates: each clamped into +0x338..+0x344,
+// the pixel rectangle (+0x318 x0, +0x31c y0, +0x320 x1, +0x324 y1) from the unclamped ones ((v + 1) / 2 times the
+// target's size, plus 0.5, truncated), then the scene updated. The game's x87 path leaves the height (a float) in
+// the first argument's slot (`arg0`)
+void nglSetViewportNormalized(float x0, float y0, float x1, float y1, uint32_t arg0) {
+    at<float>(title_global<uint32_t>(kScene), 0x338) = ClampUnit(x0);
+    at<float>(title_global<uint32_t>(kScene), 0x33C) = ClampUnit(y0);
+    at<float>(title_global<uint32_t>(kScene), 0x340) = ClampUnit(x1);
+    at<float>(title_global<uint32_t>(kScene), 0x344) = ClampUnit(y1);
+    const uint32_t target = at<uint32_t>(title_global<uint32_t>(kScene), 0x2F8);
+    float w, h;
+    SceneTargetSize(w, h);
+    if (!(at<uint8_t>(target, 0x28) & 4)) at<float>(arg0, 0) = h;
+    const float one = g(kOne), half = g(kHalf);
+    auto pixel = [&](float v, float size) {
+        float r = v + one;
+        r = r * half;
+        r = r * size;
+        r = r + half;
+        return sse_cvtt(r);
+    };
+    const uint32_t scene = title_global<uint32_t>(kScene);
+    at<int32_t>(scene, 0x318) = pixel(x0, w);
+    at<int32_t>(scene, 0x320) = pixel(x1, w);
+    at<int32_t>(scene, 0x31C) = pixel(y0, h);
+    at<int32_t>(scene, 0x324) = pixel(y1, h);
+    Call(0x0005FC90, {1});
+}
+
+// nglSetViewportRect: the current scene's viewport from a pixel rectangle: each edge mapped to -1..1 by the target's
+// size (into +0x328..+0x334), the scene updated, then nglSetViewportNormalized on them. The game leaves the mapped
+// y1, y0 and x1 in its first three argument slots (`args`)
+void nglSetViewportRect(float x0, float y0, float x1, float y1, uint32_t args) {
+    float w, h;
+    SceneTargetSize(w, h);
+    const float one = g(kOne), two = g(0x0083EBA8);
+    const float iw = one / w;
+    float a = iw * x0;
+    float c = x1 + one;
+    c = c * iw;
+    const float ih = one / h;
+    a = a * two;
+    a = a - one;
+    at<float>(title_global<uint32_t>(kScene), 0x328) = a;
+    float b = ih * y0;
+    b = b * two;
+    b = b - one;
+    at<float>(title_global<uint32_t>(kScene), 0x32C) = b;
+    float d = y1 + one;
+    c = c * two;
+    c = c - one;
+    d = d * ih;
+    at<float>(title_global<uint32_t>(kScene), 0x330) = c;
+    d = d * two;
+    d = d - one;
+    at<float>(args, 0) = d;
+    at<float>(args, 4) = b;
+    at<float>(args, 8) = c;
+    at<float>(title_global<uint32_t>(kScene), 0x334) = d;
+    Call(0x0005FC90, {1});
+    Call(0x000619A0, {Bits(a), Bits(b), Bits(c), Bits(d)});
 }
 
 }  // namespace decomp
@@ -312,5 +406,23 @@ DECOMP_FUNC(00046DF0) {
 // nglVec4ToColor (ecx the colour): eax the packed colour
 DECOMP_FUNC(00073750) {
     ctx.eax = decomp::nglVec4ToColor(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglSetCameraMatrix (matrix; cdecl)
+DECOMP_FUNC(00061DC0) {
+    decomp::nglSetCameraMatrix(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglSetViewportNormalized and nglSetViewportRect (x0, y0, x1, y1; cdecl)
+DECOMP_FUNC(000619A0) {
+    using decomp::ArgF;
+    decomp::nglSetViewportNormalized(ArgF(ctx, 0), ArgF(ctx, 1), ArgF(ctx, 2), ArgF(ctx, 3), ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00061B70) {
+    using decomp::ArgF;
+    decomp::nglSetViewportRect(ArgF(ctx, 0), ArgF(ctx, 1), ArgF(ctx, 2), ArgF(ctx, 3), ctx.esp + 4);
     decomp::ReturnCdecl(ctx);
 }
