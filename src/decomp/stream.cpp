@@ -1,8 +1,8 @@
 // The streaming system's small helpers: a point tested against a zone's bounding boxes and the nearest of a volume's
 // points, the load progress, the sorted key maps of the zone managers and their empty key, a memory context's stack
 // popped, a zone's reference counts over its children, a zone's unloaded child and its priority, a request stepped to
-// its next item, the stream memory's slots in use and its free space, a zone record's memory context, and ints read
-// from a stream in the disc's byte order.
+// its next item, the stream memory's slots in use and its free space, a zone record's memory context, ints, floats
+// and strings read from a stream in the disc's byte order, and a memory stream's read.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
@@ -389,6 +389,96 @@ uint32_t Stream_ReadInt(X86Context& c, uint32_t stream) {
     return c.ecx;
 }
 
+// Stream_ReadFloat: as Stream_ReadInt, the four bytes then loaded onto the x87 stack (fld). ecx the bits and edx as
+// the read and the swap leave them; returns eax as the game leaves it (the read's, its low byte the swap flag or,
+// swapped, the value's second byte)
+uint32_t Stream_ReadFloat(X86Context& c, uint32_t stream) {
+    const uint32_t entry = c.esp;
+    const uint32_t slot = entry - 4;
+    at<uint32_t>(slot, 0) = c.ecx;
+    c.esp = slot;
+    const uint32_t vt = at<uint32_t>(stream, 0);
+    uint32_t eax = CallScratch(at<uint32_t>(vt, 4), {{&X86Context::eax, vt}, {&X86Context::ecx, stream}}, {slot, 4});
+    c.esp = entry;
+    if (title_global<uint8_t>(kSwapBytes)) {
+        const uint32_t v = at<uint32_t>(slot, 0);
+        c.edx = (c.edx & ~0xFFu) | ((v >> 16) & 0xFF);
+        eax = (eax & ~0xFFu) | ((v >> 8) & 0xFF);
+        at<uint32_t>(slot, 0) = __builtin_bswap32(v);
+    } else {
+        eax &= ~0xFFu;
+    }
+    c.ecx = at<uint32_t>(slot, 0);
+    x87_push(c, double(std::bit_cast<float>(c.ecx)));
+    return eax;
+}
+
+// Stream_ReadString (buf, len, max): a length read as Stream_ReadInt into the game's own slot (e - 4, the caller's
+// ecx first) and stored at *len, then that many bytes read one at a time (into the game's argument slot for len,
+// e + 8), the first max kept in buf; buf ended with a 0 when there is room. `e` the stack pointer at entry. Returns
+// buf when the 0 was written, else the length (as *len holds it after the last read)
+uint32_t Stream_ReadString(X86Context& c, uint32_t stream, uint32_t e) {
+    const uint32_t slot = e - 4, byte = e + 8;
+    const uint32_t buf = at<uint32_t>(e, 4), len = at<uint32_t>(e, 8);
+    const int32_t max = int32_t(at<uint32_t>(e, 12));
+    at<uint32_t>(slot, 0) = c.ecx;
+    c.esp = e - 20;
+    const uint32_t vt = at<uint32_t>(stream, 0);
+    CallScratch(at<uint32_t>(vt, 4), {{&X86Context::eax, vt}, {&X86Context::ecx, stream}}, {slot, 4});
+    if (title_global<uint8_t>(kSwapBytes)) {
+        const uint32_t v = at<uint32_t>(slot, 0);
+        c.ecx = (c.ecx & ~0xFFu) | ((v >> 16) & 0xFF);
+        c.edx = (c.edx & ~0xFFu) | (v >> 24);
+        at<uint32_t>(slot, 0) = __builtin_bswap32(v);
+    }
+    uint32_t eax = at<uint32_t>(slot, 0);
+    at<uint32_t>(len, 0) = eax;
+    int32_t i = 0;
+    if (int32_t(eax) > 0) {
+        do {
+            const uint32_t table = at<uint32_t>(stream, 0);
+            CallScratch(at<uint32_t>(table, 4), {{&X86Context::eax, byte}, {&X86Context::ecx, stream}, {&X86Context::edx, table}},
+                        {byte, 1});
+            if (i < max) {
+                const uint8_t ch = at<uint8_t>(byte, 0);
+                c.ecx = (c.ecx & ~0xFFu) | ch;
+                c.edx = buf;
+                at<uint8_t>(buf + uint32_t(i), 0) = ch;
+            }
+            eax = at<uint32_t>(len, 0);
+            i++;
+        } while (i < int32_t(eax));
+    }
+    if (i < max) {
+        eax = buf;
+        at<uint8_t>(buf + uint32_t(i), 0) = 0;
+    }
+    c.esp = e;
+    return eax;
+}
+
+// MemStream_Read (buf, n): unless the stream says it is at its end (vtable +8, al), n bytes copied from its data (+4)
+// at its position (+0xc) when they fit in its size (+8, compared signed), as rep movsd then rep movsb, and the
+// position moved on. `e` the stack pointer at entry. Returns eax as the game leaves it (the end test's at the end, n
+// after a copy, the position when the bytes do not fit); ecx and edx as the game leaves them
+uint32_t MemStream_Read(X86Context& c, uint32_t stream, uint32_t buf, uint32_t n, uint32_t e) {
+    c.esp = e - 4;
+    const uint32_t vt = at<uint32_t>(stream, 0);
+    const uint32_t eax = CallScratch(at<uint32_t>(vt, 8), {{&X86Context::eax, vt}, {&X86Context::ecx, stream}}, {});
+    c.esp = e;
+    if (eax & 0xFF) return eax;
+    const uint32_t pos = at<uint32_t>(stream, 0xC);
+    c.edx = n;
+    c.ecx = pos + n;
+    if (int32_t(pos + n) > int32_t(at<uint32_t>(stream, 8))) return pos;
+    uint32_t src = at<uint32_t>(stream, 4) + pos, dst = buf;
+    for (uint32_t k = n >> 2; k; k--, src += 4, dst += 4) at<uint32_t>(dst, 0) = at<uint32_t>(src, 0);
+    for (uint32_t k = n & 3; k; k--, src++, dst++) at<uint8_t>(dst, 0) = at<uint8_t>(src, 0);
+    at<uint32_t>(stream, 0xC) = pos + n;
+    c.ecx = 0;
+    return n;
+}
+
 // ZoneRecord_GetContext: the zone record's memory context (+0x78), looked up first (0x0028e550 on the manager at
 // 0x0095f638, by the record's zone id +0x74) and kept there when it has none; eax, ecx and edx as the lookup leaves
 // them when it runs
@@ -654,6 +744,25 @@ DECOMP_FUNC(0028D480) {
 DECOMP_FUNC(000557C0) {
     ctx.eax = decomp::Stream_ReadInt(ctx, ctx.ecx);
     decomp::ReturnCdecl(ctx);
+}
+
+// Stream_ReadFloat: the stream in ecx; the float on the x87 stack
+DECOMP_FUNC(00055840) {
+    ctx.eax = decomp::Stream_ReadFloat(ctx, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// Stream_ReadString: the stream in ecx; buf, len and max on the stack (removed by the function)
+DECOMP_FUNC(00055880) {
+    ctx.eax = decomp::Stream_ReadString(ctx, ctx.ecx, ctx.esp);
+    ctx.esp += 4 + 12;
+}
+
+// MemStream_Read: the stream in ecx; buf and n on the stack (removed by the function)
+DECOMP_FUNC(00055590) {
+    using decomp::Arg;
+    ctx.eax = decomp::MemStream_Read(ctx, ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), ctx.esp);
+    ctx.esp += 4 + 8;
 }
 
 // Stream_ReadUInt: the same code; the stream in ecx
