@@ -2374,9 +2374,97 @@ uint32_t AnimTree_AdvanceTime_r(uint32_t index, uint32_t dt, uint32_t slot) {
     return eax;
 }
 
+namespace {
+// a root motion in the game's aligned frame (esp at the call's return address; the calls made below more pushed
+// words): a rotation (x, y, z, w) and a translation, from none (0, 0, 0, 1 and 0, 0, 0), filled by the reader
+// given; the rotation made a matrix (0x0001c890) whose first row's x and y go to dir, the translation to pos.
+// eax and xmm0 as the game leaves them
+template <typename Read>
+uint32_t RootDeltaFrame(uint32_t dir, uint32_t pos, uint32_t esp, uint32_t below, Read read) {
+    const uint32_t frame = ((esp - 4) & ~15u) - 0x60;
+    GameEsp game(frame - below);
+    at<uint32_t>(frame, 0x0C) = title_global<uint32_t>(0x0083EB20);
+    at<float>(frame, 0x08) = 0.0f;
+    at<float>(frame, 0x04) = 0.0f;
+    at<float>(frame, 0x00) = 0.0f;
+    at<float>(frame, 0x10) = 0.0f;
+    at<float>(frame, 0x14) = 0.0f;
+    at<float>(frame, 0x18) = 0.0f;
+    read(frame);
+    const uint32_t eax = CallReg(&X86Context::ecx, frame + 0x20, 0x0001C890, {frame});
+    at<uint32_t>(dir, 0) = at<uint32_t>(frame, 0x20);
+    at<uint32_t>(dir, 4) = at<uint32_t>(frame, 0x24);
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(pos, i) = at<uint32_t>(frame, 0x10 + i);
+    SetScalar(0, at<float>(frame, 0x18));
+    return eax;
+}
+
+// the node of an anim of a tree entry (node count +4, nodes +8, 0x38 bytes each; an index out of range taken as 0)
+uint32_t AnimEntryNode(uint32_t entry, uint32_t index) {
+    if (index >= at<uint32_t>(entry, 4)) index = 0;
+    return index * 0x38 + at<uint32_t>(entry, 8);
+}
+}  // namespace
+
+// AnimTree_GetRootDelta: the root motion of the anim (eax) of the tree entry (ecx) from its start to time (a stack
+// argument; 0x002e4570), its direction to dir (edi) and its translation to pos (esi)
+uint32_t AnimTree_GetRootDelta(uint32_t entry, uint32_t index, uint32_t time, uint32_t dir, uint32_t pos, uint32_t esp) {
+    const uint32_t node = AnimEntryNode(entry, index);
+    return RootDeltaFrame(dir, pos, esp, 0, [node, time](uint32_t frame) {
+        if (at<uint16_t>(node, 0x20) == 0) CallEax(0x002E4570, node, {frame, time});
+    });
+}
+
+// AnimTree_GetRootDeltaBetween: the same between two times (stack arguments; 0x002e4650)
+uint32_t AnimTree_GetRootDeltaBetween(uint32_t entry, uint32_t index, uint32_t from, uint32_t to, uint32_t dir, uint32_t pos,
+                                      uint32_t esp) {
+    const uint32_t node = AnimEntryNode(entry, index);
+    return RootDeltaFrame(dir, pos, esp, 0, [node, from, to](uint32_t frame) {
+        if (at<uint16_t>(node, 0x20) == 0) CallEax(0x002E4650, node, {frame, from, to});
+    });
+}
+
+// DObj_GetRootAnimDelta: the root motion of the object's (eax) first clip state (+0x68 -> state) as it stands
+// (0x00086d30, ecx the state), when the object has a tree (+0x20) and both its first model's parts' anim data (+0x38)
+// and the state are generic NAL ones (their first word 0x00903fdc); its direction to dir (ebx), its translation to pos (edi)
+uint32_t DObj_GetRootAnimDelta(uint32_t obj, uint32_t dir, uint32_t pos, uint32_t esp) {
+    return RootDeltaFrame(dir, pos, esp, 0x10, [obj](uint32_t frame) {
+        if (at<uint32_t>(obj, 0x20) == 0) return;
+        const uint32_t models = at<uint32_t>(obj, 0x38);
+        uint32_t i = 0;
+        while (at<uint32_t>(models, 0x24 + i * 4) == 0) i++;
+        const uint32_t data = at<uint32_t>(at<uint32_t>(at<uint32_t>(models, 0x24 + i * 4), 8), 0x38);
+        const uint32_t type = title_global<uint32_t>(0x00903FDC);
+        if (data == 0 || at<uint32_t>(data, 0) != type) return;
+        const uint32_t tree = at<uint32_t>(obj, 0x68);
+        if (tree == 0) return;
+        const uint32_t first = at<uint32_t>(tree, 0);
+        if (first == 0 || at<uint32_t>(first, 0) != type) return;
+        CallReg(&X86Context::ecx, first, 0x00086D30, {tree, frame});
+    });
+}
+
 }  // namespace decomp
 
 // AnimTree_CheckLeafNotes: xmm0 1 (the notes checks it reads are gone from this build)
+// the tree entry in ecx, the anim in eax, dir in edi, pos in esi, the time on the stack
+DECOMP_FUNC(002E6650) {
+    ctx.eax = decomp::AnimTree_GetRootDelta(ctx.ecx, ctx.eax, decomp::Arg(ctx, 0), ctx.edi, ctx.esi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the object in eax, dir in ebx, pos in edi
+DECOMP_FUNC(002D7E30) {
+    ctx.eax = decomp::DObj_GetRootAnimDelta(ctx.eax, ctx.ebx, ctx.edi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the same, the two times on the stack
+DECOMP_FUNC(002E6710) {
+    ctx.eax = decomp::AnimTree_GetRootDeltaBetween(ctx.ecx, ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.edi, ctx.esi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
 DECOMP_FUNC(002AF080) {
     if (decomp::title_global<uint32_t>(0x0095F51C) != 0) {
         ctx.ecx = decomp::at<uint32_t>(ctx.eax, 4);

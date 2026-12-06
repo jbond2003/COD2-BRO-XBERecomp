@@ -95,6 +95,18 @@ uint32_t XModelParts_FindBoneByName(uint32_t parts, uint32_t name) {
     return 0xFFFFFFFF;
 }
 
+// XModelParts_FindBone (name in ebx, parts in esi): the index of the bone (12-byte entries at +0x14, the name text
+// at +0; +0x10 of them) whose name is the text, any case (_stricmp), or -1; none for a null text
+uint32_t XModelParts_FindBone(uint32_t name, uint32_t parts) {
+    if (name == 0) return 0xFFFFFFFF;
+    for (uint32_t i = 0; i < at<uint32_t>(parts, 0x10); i++) {
+        const uint32_t k = i < at<uint32_t>(parts, 0x10) ? i : 0;
+        const uint32_t text = at<uint32_t>(at<uint32_t>(parts, 0x14) + k * 12, 0);
+        if (text != 0 && Call(0x001F1443, {text, name}) == 0) return i;
+    }
+    return 0xFFFFFFFF;
+}
+
 // DObj_AnyModelHasFlags (object in ecx, flags in edi): 1 when any of its models (+0x38, count +0x2e) has one of the
 // flags (+0x40)
 uint32_t DObj_AnyModelHasFlags(uint32_t obj, uint32_t flags) {
@@ -1082,6 +1094,11 @@ uint32_t DObj_Create(uint32_t tree0, uint32_t flags, uint32_t infos, uint32_t es
 }  // namespace decomp
 
 // the object in edi, the level in esi
+DECOMP_FUNC(00029170) {
+    ctx.eax = decomp::XModelParts_FindBone(ctx.ebx, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
 DECOMP_FUNC(0001D0F0) {
     decomp::DObj_SetLod(ctx.edi, ctx.esi, ctx.eax, ctx.ecx, ctx.edx);
     decomp::ReturnCdecl(ctx);

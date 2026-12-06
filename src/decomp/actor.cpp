@@ -1913,6 +1913,150 @@ uint32_t Path_DropPassedPoints(uint32_t path, uint32_t count) {
     return flags;
 }
 
+namespace {
+// the 2D distance between two points through the game's 0x00297800 (eax and ecx the points), as it leaves it on the
+// x87 stack (a float)
+double Vec2Distance(uint32_t a, uint32_t b) {
+    X86Context& ctx = *t_ctx;
+    CallRegs(0x00297800, {{&X86Context::eax, a}, {&X86Context::ecx, b}}, {});
+    const double d = X87_ST(0);
+    x87_pop(ctx);
+    return d;
+}
+}  // namespace
+
+// trims the path's end at the goal (a point, radius r in the xy plane, half height h along z; the height's stack
+// slot is the game's scratch): 0 when the path's end (+0x3cc) is outside the goal; otherwise the last segment from
+// the end back that leaves the goal is found, the fraction t where it enters the goal (the circle crossing, or the
+// height crossing when that is later), and the points before it dropped (0x1fed20). A segment entered at its very
+// end (t at least 0.995) or at the corner before the lookahead (+0x386) is dropped whole; otherwise point 0 moves to
+// t along the segment, its length (+0x14) and the start (+0x390) follow, the lookahead distance (+0x3b8) shrinks by
+// what was cut, and a two-point path whose start reaches the end in 2D becomes the end alone; 1 when kept
+uint32_t Path_TrimAtGoal(uint32_t path, uint32_t goal, float radius, uint32_t height_slot) {
+    const float r2 = radius * radius;
+    const int16_t points = at<int16_t>(path, 0x380);
+    if (points == 0) return 1;
+    {
+        const float dy = at<float>(goal, 4) - at<float>(path, 0x3D0);
+        const float dx = at<float>(goal, 0) - at<float>(path, 0x3CC);
+        const float dz = at<float>(goal, 8) - at<float>(path, 0x3D4);
+        const float yy = dy * dy;
+        const float xx = dx * dx;
+        if (yy + xx > r2) return 0;
+        const float h = at<float>(height_slot, 0);
+        if (dz * dz > h * h) return 0;
+    }
+    const float h = at<float>(height_slot, 0);
+    const float h2 = h * h;
+    const float zero = 0.0f;
+    int32_t i = int32_t(points) - 2;
+    float ex, ey, ez, q;
+    for (;; i--) {
+        if (i < 0) return 1;
+        const uint32_t pt = path + uint32_t(i) * 0x1C;
+        ex = at<float>(goal, 0) - at<float>(pt, 0);
+        ey = at<float>(goal, 4) - at<float>(pt, 4);
+        ez = at<float>(goal, 8) - at<float>(pt, 8);
+        const float yy = ey * ey;
+        const float xx = ex * ex;
+        q = (yy + xx) - r2;
+        if (!(zero >= q)) break;  // a NaN too
+        if (!(h2 >= ez * ez)) break;
+    }
+    const uint32_t pt = path + uint32_t(i) * 0x1C;
+    float& slot = at<float>(height_slot, 0);
+    float t;
+    if (q > zero) {
+        const float eps = g(0x0083EEF4);
+        const float y = at<float>(pt, 0x10) * ey;
+        const float x = at<float>(pt, 0x0C) * ex;
+        const float proj = y + x;
+        const float disc = proj * proj - q;
+        slot = disc;
+        if (zero > disc && disc > eps) slot = zero;
+        const float s = float(X87(std::sqrt(double(slot))));
+        const float inv = g(0x0083EB20) / at<float>(pt, 0x14);
+        t = ((zero - proj) - s) * inv;
+        slot = t;
+        if (eps > t) {
+            t = (s - proj) * inv;
+            slot = t;
+        }
+    } else {
+        slot = zero;
+        t = zero;
+    }
+    float over = 0.0f;
+    bool crosses = false;
+    if (ez > h) {
+        over = ez - h;
+        crosses = true;
+    } else if (zero - h > ez) {
+        over = ez + h;
+        crosses = true;
+    }
+    if (crosses) {
+        const float f = over / (at<float>(pt, 0x24) - at<float>(pt, 8));
+        if (f > t) {
+            slot = f;
+            t = f;
+        }
+    }
+    if (g(0x0083EB88) >= t) {
+        Path_DropPassedPoints(path, uint32_t(i));
+        return 1;
+    }
+    if (at<int16_t>(path, 0x388) == i) {
+        const float b = at<float>(path, 0x3B8) - at<float>(pt, 0x14) * t;
+        at<float>(path, 0x3B8) = b;
+        if (zero > b) at<float>(path, 0x3B8) = zero;
+    }
+    if (t >= g(0x0083EEF0) || int32_t(at<int16_t>(path, 0x386)) - 1 == i) {
+        Path_DropPassedPoints(path, uint32_t(i + 1));
+        return 1;
+    }
+    Path_DropPassedPoints(path, uint32_t(i));
+    const int16_t left = at<int16_t>(path, 0x380);
+    at<uint16_t>(path, 0x18) = 0;
+    if (left <= 1) return 1;
+    const float f = slot;
+    const float ddx = at<float>(path, 0x1C) - at<float>(path, 0);
+    const float ddy = at<float>(path, 0x20) - at<float>(path, 4);
+    const float ddz = at<float>(path, 0x24) - at<float>(path, 8);
+    const float nx = f * ddx + at<float>(path, 0);
+    at<float>(path, 0) = nx;
+    const float ny = f * ddy + at<float>(path, 4);
+    const float nz = f * ddz + at<float>(path, 8);
+    at<float>(path, 4) = ny;
+    slot = nz;
+    at<float>(path, 8) = nz;
+    const double len = Vec2Distance(path + 0x1C, path);
+    const float cut = float(X87(double(at<float>(path, 0x14)) - len));
+    at<float>(path, 0x390) = nx;
+    at<float>(path, 0x14) = float(len);
+    at<float>(path, 0x394) = ny;
+    at<float>(path, 0x398) = slot;
+    at<uint32_t>(path, 0x3BC) &= ~4u;
+    at<uint32_t>(path, 0x3D8) = 0;
+    if (at<int16_t>(path, 0x388) == 0) {
+        const float b = at<float>(path, 0x3B8) - cut;
+        at<float>(path, 0x3B8) = b;
+        if (zero > b) at<float>(path, 0x3B8) = zero;
+    }
+    if (left == 2) {
+        const double d = Vec2Distance(path + 0x3CC, path);
+        at<float>(path, 0x3C8) = float(d);
+        if (d == double(g(0x0083EAFC))) {
+            at<float>(path, 0x3D4) = slot;
+            at<uint16_t>(path, 0x380) = 1;
+            at<uint16_t>(path, 0x384) = 0;
+            at<uint16_t>(path, 0x388) = 0;
+            at<float>(path, 0x3B8) = 0.0f;
+        }
+    }
+    return 1;
+}
+
 // the sentient's goal node (+0x50) becomes the handle (its low word): a goal that was the claimed node is released
 // first (unless the actor is in cover, 1, or state 6); the new node's radius (+0x54, at least 0x0083100c, unless 0)
 // and its square go to the entity's sentient (+0x18, +0x1c); eax as the game leaves it
@@ -4943,6 +5087,12 @@ DECOMP_FUNC(002025C0) {
 DECOMP_FUNC(001FED20) {
     ctx.eax = decomp::Path_DropPassedPoints(ctx.esi, ctx.eax);
     decomp::ReturnCdecl(ctx);
+}
+
+// the path in eax, the goal in edx, its radius in xmm4, the half height on the stack (ret 4)
+DECOMP_FUNC(00200E90) {
+    ctx.eax = decomp::Path_TrimAtGoal(ctx.eax, ctx.edx, ctx.xmm[4].f[0], ctx.esp + 4);
+    ctx.esp += 8;
 }
 
 // the sentient in ebx, the handle on the stack (ret 4; its low word is cleared when a claim is released)

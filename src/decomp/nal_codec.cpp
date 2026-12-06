@@ -247,7 +247,168 @@ uint32_t NAL_EntropyReader_DecodeShorts(uint32_t reader, uint32_t args) {
     return eax;
 }
 
+namespace {
+// the channels of the context's group {anim, group, &stream A, &stream B} that the anim's bit table (+0x54, from
+// bit +0x24 of the group) marks: each runs decode(channel A cursor) and stream A moves 12 bytes for every channel;
+// the count (+0x28) read again each time. The channels gone through
+template <typename Decode>
+uint32_t ForMarkedChannels(uint32_t context, Decode decode) {
+    int32_t i = 0;
+    for (; i < int32_t(at<uint32_t>(at<uint32_t>(context, 4), 0x28)); i++) {
+        const int32_t bit = int32_t(at<uint32_t>(at<uint32_t>(context, 4), 0x24) + uint32_t(i));
+        const int32_t word = (bit + ((bit >> 31) & 31)) >> 5;  // the division by 32 rounding to zero
+        if (at<uint32_t>(at<uint32_t>(at<uint32_t>(context, 0), 0x54), uint32_t(word) * 4) & (1u << (bit & 31))) decode();
+        at<uint32_t>(at<uint32_t>(context, 8), 0) += 0x0C;
+    }
+    return uint32_t(i);
+}
+
+// a stream cursor in its slot aligned up to 4; the aligned cursor
+uint32_t Align4(uint32_t slot) {
+    at<uint32_t>(slot, 0) = (at<uint32_t>(slot, 0) + 3) & ~3u;
+    return at<uint32_t>(slot, 0);
+}
+}  // namespace
+
+// NAL_Packed8EntropyFloat4_DecodeBlock: a block of the packed 8-bit entropy coded float4 channels of the context
+// (first argument {anim, group, &stream A, &stream B}): stream B aligned to 4 is the block's base and moves 4, stream
+// A aligned to 4 (its cursor before that kept); each marked channel decoded (0x00080590: the output (*second
+// argument), the third to fifth arguments, the old A cursor, the base, the A and B cursors) and the output moved 4.
+// The game's esp at the return address
+uint32_t NAL_Packed8EntropyFloat4_DecodeBlock(uint32_t esp) {
+    const uint32_t context = at<uint32_t>(esp, 4), out = at<uint32_t>(esp, 8);
+    const uint32_t b = at<uint32_t>(context, 0x0C), a = at<uint32_t>(context, 0x08);
+    const uint32_t base = Align4(b);
+    const uint32_t old_a = at<uint32_t>(a, 0);
+    at<uint32_t>(b, 0) = base + 4;
+    Align4(a);
+    const uint32_t saved = t_ctx->esp;
+    t_ctx->esp = esp - 0x1C;
+    ForMarkedChannels(context, [&] {
+        Call(0x00080590, {at<uint32_t>(out, 0), at<uint32_t>(esp, 0x0C), at<uint32_t>(esp, 0x10), at<uint32_t>(esp, 0x14), old_a,
+                          base, at<uint32_t>(a, 0), at<uint32_t>(b, 0)});
+        at<uint32_t>(out, 0) += 4;
+    });
+    t_ctx->esp = saved;
+    return at<uint32_t>(context, 4);
+}
+
+// NAL_Packed16EntropyFloat3_DecodeFrames: the same for packed 16-bit entropy coded float3 channels, seven arguments:
+// the outputs *second (aligned to 2, moved 6 a channel) and *third (aligned to 4, moved 0x30), the fourth to seventh
+// passed on (0x0007ecd0); the second argument's slot keeps the base and the third's counts the channels
+uint32_t NAL_Packed16EntropyFloat3_DecodeFrames(uint32_t esp) {
+    const uint32_t context = at<uint32_t>(esp, 4), out = at<uint32_t>(esp, 8), frames = at<uint32_t>(esp, 0x0C);
+    const uint32_t b = at<uint32_t>(context, 0x0C), a = at<uint32_t>(context, 0x08);
+    Align4(frames);
+    at<uint32_t>(out, 0) = (at<uint32_t>(out, 0) + 1) & ~1u;
+    const uint32_t base = Align4(b);
+    const uint32_t old_a = at<uint32_t>(a, 0);
+    at<uint32_t>(esp, 8) = base;
+    at<uint32_t>(b, 0) = base + 4;
+    Align4(a);
+    at<uint32_t>(esp, 0x0C) = 0;  // the channel counter
+    const uint32_t saved = t_ctx->esp;
+    t_ctx->esp = esp - 0x18;
+    at<uint32_t>(esp, 0x0C) = ForMarkedChannels(context, [&] {
+        Call(0x0007ECD0, {at<uint32_t>(frames, 0), at<uint32_t>(out, 0), at<uint32_t>(esp, 0x10), at<uint32_t>(esp, 0x14),
+                          at<uint32_t>(esp, 0x18), at<uint32_t>(esp, 0x1C), old_a, at<uint32_t>(esp, 8), at<uint32_t>(a, 0), at<uint32_t>(b, 0)});
+        at<uint32_t>(frames, 0) += 0x30;
+        at<uint32_t>(out, 0) += 6;
+    });
+    t_ctx->esp = saved;
+    return at<uint32_t>(context, 4);
+}
+
+namespace {
+// the stack pointer set for the calls in a scope (the game's own depth, words it left there for a later call)
+struct EspScope {
+    uint32_t saved;
+    EspScope() : saved(t_ctx->esp) {}
+    ~EspScope() { t_ctx->esp = saved; }
+    void Set(uint32_t esp) { t_ctx->esp = esp; }
+    EspScope(const EspScope&) = delete;
+    EspScope& operator=(const EspScope&) = delete;
+};
+
+// rotation+translation (a quaternion and a vector, 0x20 bytes) operations of the game (QuatTrans_Inverse, _Concat, _Power), each writing out; out
+uint32_t QtInverse(uint32_t src, uint32_t out) { return CallReg(&X86Context::ecx, src, 0x0008D730, {out}); }
+uint32_t QtConcat(uint32_t out, uint32_t a, uint32_t b) { return Call(0x0001CAE0, {out, a, b}); }
+uint32_t QtPower(uint32_t out, uint32_t src, uint32_t n) { return Call(0x0008D7E0, {out, src, n}); }
+}  // namespace
+
+// NAL_Trajectory_AccumulateRoot (and its copy NAL_Trajectory_AccumulateRoot2): unless skipped (the eighth argument's
+// byte), the root transform dst (first argument) becomes dst, times the loop transform (seventh) raised to wraps
+// (third; its inverse for negative ones), times the inverse of current (second). Done in the game's 16-aligned frame
+// (0x1c8 bytes, two saved registers; esp at the return address) with its temporaries where the game has them, and
+// the words it leaves on the stack for a later call put there. eax as the game leaves it
+uint32_t NAL_Trajectory_AccumulateRoot(uint32_t esp, uint32_t eax) {
+    if (at<uint8_t>(esp, 0x20) != 0) return (eax & 0xFFFFFF00u) | at<uint8_t>(esp, 0x20);
+    const uint32_t dst = at<uint32_t>(esp, 4), current = at<uint32_t>(esp, 8), loop = at<uint32_t>(esp, 0x1C);
+    const int32_t wraps = at<int32_t>(esp, 0x0C);
+    const uint32_t f = ((esp - 4) & ~15u) - 0x1C8 - 8;  // esp after the two pushes
+    EspScope s;
+    s.Set(f);
+    uint32_t result;
+    if (wraps == 0) {
+        const uint32_t inv = QtInverse(current, f + 0x170);
+        result = QtConcat(f + 0x1B0, dst, inv);
+    } else if (wraps == 1) {
+        const uint32_t inv = QtInverse(current, f + 0xB0);
+        at<uint32_t>(f - 4, 0) = inv;
+        s.Set(f - 4);
+        const uint32_t moved = QtConcat(f + 0xF0, dst, loop);
+        s.Set(f);
+        result = QtConcat(f + 0x130, moved, inv);
+    } else if (wraps > 0) {
+        const uint32_t inv = QtInverse(current, f + 0x150);
+        at<uint32_t>(f - 4, 0) = inv;
+        s.Set(f - 4);
+        const uint32_t power = QtPower(f + 0x50, loop, uint32_t(wraps));
+        s.Set(f - 0x10);  // the power's arguments still on the stack
+        const uint32_t moved = QtConcat(f + 0x110, dst, power);
+        s.Set(f);
+        result = QtConcat(f + 0x90, moved, inv);
+    } else {
+        const uint32_t inv = QtInverse(current, f + 0x190);
+        at<uint32_t>(f - 4, 0) = inv;
+        at<uint32_t>(f - 8, 0) = f + 0xD0;
+        s.Set(f - 8);
+        const uint32_t forward = QtPower(f + 0x10, loop, 0u - uint32_t(wraps));
+        s.Set(f - 4);
+        const uint32_t power = QtInverse(forward, f + 0xD0);
+        const uint32_t moved = QtConcat(f + 0x30, dst, power);
+        s.Set(f);
+        result = QtConcat(f + 0x70, moved, inv);
+    }
+    for (uint32_t i = 0; i < 0x20; i += 4) at<uint32_t>(dst, i) = at<uint32_t>(result, i);
+    return result;
+}
+
 }  // namespace decomp
+
+// eight arguments (cdecl), eax as the caller left it
+DECOMP_FUNC(0008D2D0) {
+    ctx.eax = decomp::NAL_Trajectory_AccumulateRoot(ctx.esp, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the same code again
+DECOMP_FUNC(0008D3F0) {
+    ctx.eax = decomp::NAL_Trajectory_AccumulateRoot(ctx.esp, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// five arguments popped by the callee
+DECOMP_FUNC(000804C0) {
+    ctx.eax = decomp::NAL_Packed8EntropyFloat4_DecodeBlock(ctx.esp);
+    ctx.esp += 0x18;
+}
+
+// seven arguments popped by the callee
+DECOMP_FUNC(0007EBD0) {
+    ctx.eax = decomp::NAL_Packed16EntropyFloat3_DecodeFrames(ctx.esp);
+    ctx.esp += 0x20;
+}
 
 // type tag of the position+orientation class
 DECOMP_FUNC(0007BE80) {
@@ -2464,7 +2625,7 @@ uint32_t NAL_Float_Blend(uint32_t esp, uint32_t n) {
         const uint32_t passes = ((uint32_t(count) - 4) >> 2) + 1;
         at<uint32_t>(esp, 0x10) = a - b;
         at<uint32_t>(esp, 0x14) = passes * 4;
-        at<uint32_t>(esp, 0x0C) = 0;
+        at<uint32_t>(esp, 0x0C) = 0;  // the channel counter
         at<uint32_t>(esp, 8) = dst + passes * 0x10 * n;
         if (passes * 4 != uint32_t(count)) eax = 0;
     } else if (count > 0) {
@@ -2513,7 +2674,7 @@ uint32_t NAL_Float_BlendWeighted(uint32_t esp, uint32_t n) {
             at<uint32_t>(esp, 0x14) = a - b;
         } else {
             at<uint32_t>(esp, 8) = dst + 0x20 + passes * 0x40;
-            at<uint32_t>(esp, 0x0C) = 0;
+            at<uint32_t>(esp, 0x0C) = 0;  // the channel counter
             at<uint32_t>(esp, 0x10) = a - b;
             at<uint32_t>(esp, 0x14) = done;
         }
