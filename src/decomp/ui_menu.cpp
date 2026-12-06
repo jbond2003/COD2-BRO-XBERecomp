@@ -450,6 +450,22 @@ uint32_t UIScreenMgr_PadBitToButton(int32_t bit) {
     }
 }
 
+// a menu's selection set (ecx the menu, the index on the stack; the second argument is not read): unless the menu is
+// locked (+0x30), every item (+4, count +0x26 a short) told whether it is the selected one (vtable +0x1c,
+// (selected, 1)) and recoloured (+0x94), then the index stored (+0x22). eax the last recolour's, else the caller's
+// with its low byte the lock
+uint32_t UIMenu_SetSelection(uint32_t menu, int32_t index, uint32_t eax) {
+    const uint8_t locked = at<uint8_t>(menu, 0x30);
+    eax = (eax & ~0xFFu) | locked;
+    if (locked) return eax;
+    for (int16_t i = 0; i < at<int16_t>(menu, 0x26); i++) {
+        VCallEax(MenuItem(menu, i), 0x1C, at<uint32_t>(menu, 4), {int32_t(i) == index ? 1u : 0u, 1});
+        eax = VCallEax(MenuItem(menu, i), 0x94, at<uint32_t>(menu, 4));
+    }
+    at<int16_t>(menu, 0x22) = int16_t(index);
+    return eax;
+}
+
 }  // namespace decomp
 
 // the panel in eax
@@ -669,4 +685,10 @@ DECOMP_FUNC(00314A00) {
 DECOMP_FUNC(0030EB40) {
     ctx.eax = decomp::UIScreenMgr_PadBitToButton(int32_t(ctx.eax));
     decomp::ReturnCdecl(ctx);
+}
+
+// the menu in ecx, the index and a flag on the stack (ret 8)
+DECOMP_FUNC(0030F020) {
+    ctx.eax = decomp::UIMenu_SetSelection(ctx.ecx, int32_t(decomp::Arg(ctx, 0)), ctx.eax);
+    ctx.esp += 4 + 8;
 }

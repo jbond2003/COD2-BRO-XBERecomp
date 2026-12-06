@@ -32,12 +32,14 @@ constexpr uint32_t kBoundsMin = 0x0032C200;        // UIPicture_GetBoundsMin (ea
 constexpr uint32_t kTextExtent = 0x00065F00;     // nglGetTextExtent (font, string, &w, &h, sx, sy; cdecl)
 constexpr uint32_t kStringInit = 0x0011D5D0;     // a script string made (thiscall: ecx the string, ret 4)
 constexpr uint32_t kStringAssign = 0x0011DD20;   // a script string set from a C string (thiscall, ret 4)
+constexpr uint32_t kProjectPoint = 0x00062DB0;   // nglProjectPointCopy (out, point; cdecl)
 constexpr uint32_t kBoundsMax = 0x0032C430;        // UIPicture_GetBoundsMax (the same)
 
 constexpr uint32_t kElementVtable = 0x00829244;   // UIElement
 constexpr uint32_t kTextBaseVtable = 0x008298B8;  // UITextBase
 constexpr uint32_t kTextVtable = 0x0082A450;      // UIText
 constexpr uint32_t kPictureVtable = 0x0082A2C0;   // UIPicture
+constexpr uint32_t kWorldPictureVtable = 0x00828DF8;  // UIWorldPicture
 
 // a method of a game object by its vtable slot (thiscall: the object in ecx), eax as the game's code leaves it
 uint32_t VCallEax(uint32_t object, uint32_t vtable, uint32_t slot, uint32_t eax, std::initializer_list<uint32_t> args = {}) {
@@ -398,6 +400,221 @@ uint32_t UITextLine_Construct(uint32_t line) {
     return line;
 }
 
+// a text's line height: the height of its text (+0x1c, a script string; none for 0) in its font (+0x18: none for 7
+// and 8, else the font table at 0x95f8d4) at its scale (+0x38, +0x3c), measured into the game's own frame (the
+// height 8, the width 4 below the return address, the call 0xc below), left on the x87 stack as the game's fild
+// (plus 2^32 at 0x83eb2c when negative, at the game's precision). eax the measure's
+uint32_t UIText_GetLineHeight(uint32_t text) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t string = at<uint32_t>(text, 0x1C);
+    const uint32_t chars = string ? string + 6 : 0;
+    const uint32_t index = at<uint32_t>(text, 0x18);
+    const uint32_t font = index == 7 || index == 8 ? 0 : title_global<uint32_t>(0x0095F8D4 + index * 4);
+    const uint32_t entry = ctx.esp;
+    ctx.esp = entry - 0xC;
+    const uint32_t eax = Call(kTextExtent, {font, chars, entry - 4, entry - 8, at<uint32_t>(text, 0x38), at<uint32_t>(text, 0x3C)});
+    ctx.esp = entry;
+    const int32_t height = at<int32_t>(entry - 8, 0);
+    x87_push(ctx, height < 0 ? X87(double(height) + double(g(0x0083EB2C))) : double(height));
+    return eax;
+}
+
+// a quad's largest u and v of its 4 vertices (+0x48, +0x4c, 0x14 a vertex), the first taken, each next one when
+// greater (a NaN never is), z 0, into out. xmm0 left with the last vertex's v
+void UIQuad_GetMaxUV(uint32_t quad, uint32_t out) {
+    float u = at<float>(quad, 0x48), v = at<float>(quad, 0x4C);
+    for (uint32_t i = 1; i < 4; i++) {
+        const float nu = at<float>(quad, 0x48 + i * 0x14), nv = at<float>(quad, 0x4C + i * 0x14);
+        if (nu > u) u = nu;
+        if (nv > v) v = nv;
+    }
+    at<float>(out, 0) = u;
+    at<float>(out, 4) = v;
+    at<float>(out, 8) = 0.0f;
+    t_ctx->xmm[0].f[0] = at<float>(quad, 0x88);
+}
+
+// a picture made (the picture in esi): its fade (+4) 1 (0x83eb20), flags (+0x10) 4, UIPicture's vtable, its quads'
+// vector (+0x20) empty, its block (+0x2c) none, its name (+0x3c) made and set to the given one, its position (+0x14)
+// the constant at 0x922eb8 and then (0, 0, 0), +0x30 0 and its scale (+0x34, +0x38) 1. Returns the picture
+uint32_t UIPicture_Init(uint32_t picture, uint32_t name) {
+    X86Context& ctx = *t_ctx;
+    const float one = g(0x0083EB20);
+    const uint32_t c = title_global<uint32_t>(0x00922EB8);
+    at<float>(picture, 4) = one;
+    at<uint8_t>(picture, 0x10) = 4;
+    at<uint32_t>(picture, 0) = kPictureVtable;
+    at<uint32_t>(picture, 0x14) = c;
+    at<uint32_t>(picture, 0x18) = c;
+    at<uint32_t>(picture, 0x1C) = c;
+    at<uint32_t>(picture, 0x20) = 0;
+    at<uint32_t>(picture, 0x24) = 0;
+    at<uint32_t>(picture, 0x28) = 0;
+    CallReg(&X86Context::ecx, picture + 0x3C, kStringInit, {0});
+    CallReg(&X86Context::ecx, picture + 0x3C, kStringAssign, {name});
+    at<float>(picture, 0x14) = 0.0f;
+    at<float>(picture, 0x18) = 0.0f;
+    at<uint32_t>(picture, 0x2C) = 0;
+    at<float>(picture, 0x1C) = 0.0f;
+    at<float>(picture, 0x30) = 0.0f;
+    at<float>(picture, 0x34) = one;
+    at<float>(picture, 0x38) = one;
+    ctx.xmm[0] = {};
+    ctx.xmm[1] = {};
+    ctx.xmm[1].f[0] = one;
+    return picture;
+}
+
+// a world picture made (the picture in ecx, its name in eax): a picture (UIPicture_Init), then its vtable 0x828df8
+// and its world position (+0x40) the constant at 0x922eb8 and then (0, 0, 0). Returns the picture
+uint32_t UIWorldPicture_Construct(uint32_t picture, uint32_t name) {
+    UIPicture_Init(picture, name);
+    const uint32_t c = title_global<uint32_t>(0x00922EB8);
+    at<uint32_t>(picture, 0) = kWorldPictureVtable;
+    at<uint32_t>(picture, 0x40) = c;
+    at<uint32_t>(picture, 0x44) = c;
+    at<uint32_t>(picture, 0x48) = c;
+    t_ctx->xmm[0] = {};
+    at<float>(picture, 0x40) = 0.0f;
+    at<float>(picture, 0x44) = 0.0f;
+    at<float>(picture, 0x48) = 0.0f;
+    return picture;
+}
+
+// a world picture placed on screen: its world position (+0x40: x, y, z) projected (nglProjectPointCopy, from a copy
+// (x, y, z, x) into it, both in the game's 16-aligned frame) and the screen x and y set through vtable +0x8c. eax
+// the set's
+uint32_t UIWorldPicture_UpdateScreenPos(uint32_t picture) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t frame = ((entry - 4) & ~15u) - 0x30;  // the game's esp after its pushes
+    const uint32_t x = at<uint32_t>(picture, 0x40), y = at<uint32_t>(picture, 0x44), z = at<uint32_t>(picture, 0x48);
+    const uint32_t point = frame + 0x10, copy = frame + 0x20;
+    const uint32_t v[4] = {x, y, z, x};
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(point, i * 4) = v[i], at<uint32_t>(copy, i * 4) = v[i];
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].u[i] = v[i];
+    ctx.xmm[1] = {};
+    ctx.xmm[1].u[0] = y;
+    ctx.esp = frame;
+    Call(kProjectPoint, {point, copy});
+    const uint32_t sy = at<uint32_t>(point, 4);
+    const uint32_t eax = VCallEax(picture, at<uint32_t>(picture, 0), 0x8C, sy, {at<uint32_t>(point, 0), sy});
+    ctx.esp = entry;
+    return eax;
+}
+
+// an element's fade (the element in ecx, dt on the stack), when it is shown (vtable +0x30): fading in (flag 0x10 of
+// +0x10) its fade (+4) goes up by dt / its time (+0xc), at 1 (0x83eb20) held there and the fade flags (0x30) cleared;
+// fading out (0x20) it goes down, at 0 held there and flags 0x34 cleared. eax the show test's with its low byte the
+// flags as left
+uint32_t UIElement_UpdateFade(uint32_t element, float dt) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t shown = VCallEax(element, at<uint32_t>(element, 0), 0x30, at<uint32_t>(element, 0));
+    if (!(shown & 0xFF)) return shown;
+    uint8_t flags = at<uint8_t>(element, 0x10);
+    const uint32_t high = shown & ~0xFFu;
+    if (flags & 0x10) {
+        const float step = dt / at<float>(element, 0xC);
+        const float fade = step + at<float>(element, 4);
+        const float one = g(0x0083EB20);
+        ctx.xmm[0] = {};
+        ctx.xmm[0].f[0] = fade;
+        at<float>(element, 4) = fade;
+        if (fade >= one) {
+            flags &= 0xCF;
+            at<float>(element, 4) = one;
+            at<uint8_t>(element, 0x10) = flags;
+        }
+    } else if (flags & 0x20) {
+        const float step = dt / at<float>(element, 0xC);
+        const float fade = at<float>(element, 4) - step;
+        ctx.xmm[0] = {};
+        ctx.xmm[0].f[0] = fade;
+        at<float>(element, 4) = fade;
+        if (0.0f >= fade) {
+            flags &= 0xCB;
+            at<float>(element, 4) = 0.0f;
+            at<uint8_t>(element, 0x10) = flags;
+        }
+    }
+    return high | flags;
+}
+
+// a picture's x squeezed or stretched for the screen's aspect about a centre (xmm0): each quad's 4 vertex xs (+0x40,
+// 0x14 a vertex) and the picture's x (+0x14) become (x - centre) * scale + centre, scale 0.75 (0x83eb58) when wide
+// (al), else 4/3 (0x83eb80). eax the quad count, or the last quad's pointer
+uint32_t UIPicture_ScaleXForAspect(uint32_t picture, bool wide, float centre) {
+    X86Context& ctx = *t_ctx;
+    const float scale = wide ? g(0x0083EB58) : g(0x0083EB80);
+    auto squeeze = [&](uint32_t addr) {
+        float x = at<float>(addr, 0) - centre;
+        x = x * scale;
+        x = x + centre;
+        at<float>(addr, 0) = x;
+        return x;
+    };
+    uint32_t eax = at<uint32_t>(picture, 0x28);
+    for (uint32_t i = 0; i < at<uint32_t>(picture, 0x28); i++) {
+        const uint32_t quad = at<uint32_t>(at<uint32_t>(picture, 0x20), i * 4);
+        for (uint32_t k = 0; k < 4; k++) squeeze(quad + 0x40 + k * 0x14);
+        eax = at<uint32_t>(picture, 0x28);
+    }
+    const float last = squeeze(picture + 0x14);
+    ctx.xmm[1] = {};
+    ctx.xmm[1].f[0] = scale;
+    ctx.xmm[2] = {};
+    ctx.xmm[2].f[0] = last;
+    return eax;
+}
+
+// every vertex of every quad of a picture given a colour's red, green and blue (the colour on the stack) with the
+// vertex's own alpha; the green byte is left in the colour's own argument slot, as the game's code does. eax the
+// quad count, or 0
+uint32_t UIPicture_SetColorRGB(uint32_t picture, uint32_t color, uint32_t color_slot) {
+    if (!at<uint32_t>(picture, 0x28)) return 0;
+    const uint32_t r = (color >> 16) & 0xFF, gr = (color >> 8) & 0xFF, b = color & 0xFF;
+    at<uint32_t>(color_slot, 0) = gr;
+    for (uint32_t i = 0; i < at<uint32_t>(picture, 0x28); i++) {
+        const uint32_t quad = at<uint32_t>(at<uint32_t>(picture, 0x20), i * 4);
+        for (uint32_t v = 0; v < 4; v++) {
+            const uint32_t alpha = at<uint8_t>(quad, 0x50 + v * 0x14 + 3);
+            Call(kSetQuadVertexColor, {quad + 0x40, v, (((alpha << 8 | r) << 8) | gr) << 8 | b});
+        }
+    }
+    return at<uint32_t>(picture, 0x28);
+}
+
+// every vertex of every quad of a picture given an alpha (times 255 (0x83eb8c) at the game's precision, truncated by
+// _ftol) over its own colour. eax the quad count
+uint32_t UIPicture_SetAlpha(uint32_t picture, float alpha) {
+    X86Context& ctx = *t_ctx;
+    uint32_t i = 0;
+    if (!at<uint32_t>(picture, 0x28)) return 0;
+    x87_push(ctx, X87(double(alpha) * double(g(0x0083EB8C))));
+    const uint32_t entry = ctx.esp;
+    ctx.esp = entry - 0x18;
+    const uint32_t a = Call(kFtol, {}) & 0xFF;
+    ctx.esp = entry;
+    do {
+        const uint32_t quad = at<uint32_t>(at<uint32_t>(picture, 0x20), i * 4);
+        for (uint32_t v = 0; v < 4; v++) {
+            const uint32_t color = at<uint32_t>(quad, 0x50 + v * 0x14);
+            Call(kSetQuadVertexColor, {quad + 0x40, v, (a << 24) | (color & 0xFFFFFF)});
+        }
+        i++;
+    } while (i < at<uint32_t>(picture, 0x28));
+    return i;
+}
+
+// two colours multiplied byte by byte (each a * b / 255) into out (ecx); returns out
+uint32_t Color_Modulate(uint32_t out, uint32_t a, uint32_t b) {
+    for (uint32_t i = 0; i < 4; i++) {
+        const int32_t product = int32_t(((a >> (i * 8)) & 0xFF) * ((b >> (i * 8)) & 0xFF));
+        at<uint8_t>(out, i) = uint8_t(product / 255);
+    }
+    return out;
+}
+
 }  // namespace decomp
 
 // the line in ecx
@@ -648,5 +865,66 @@ DECOMP_FUNC(0030F880) {
 // the line in ecx
 DECOMP_FUNC(003158D0) {
     ctx.eax = decomp::UITextLine_Construct(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ecx the text; the height on the x87 stack
+DECOMP_FUNC(00321030) {
+    ctx.eax = decomp::UIText_GetLineHeight(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the quad in ecx, the out in eax
+DECOMP_FUNC(00317240) {
+    decomp::UIQuad_GetMaxUV(ctx.ecx, ctx.eax);
+    ctx.ecx = ctx.eax;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the picture in esi, the name on the stack (ret 4)
+DECOMP_FUNC(00317050) {
+    ctx.eax = decomp::UIPicture_Init(ctx.esi, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the picture in ecx, the name in eax
+DECOMP_FUNC(00321830) {
+    ctx.eax = decomp::UIWorldPicture_Construct(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the picture in ecx
+DECOMP_FUNC(0032C190) {
+    ctx.eax = decomp::UIWorldPicture_UpdateScreenPos(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the element in ecx, dt on the stack (ret 4)
+DECOMP_FUNC(00315E70) {
+    ctx.eax = decomp::UIElement_UpdateFade(ctx.ecx, decomp::ArgF(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the picture in edx, wide in al, the centre in xmm0
+DECOMP_FUNC(003166A0) {
+    ctx.eax = decomp::UIPicture_ScaleXForAspect(ctx.edx, (ctx.eax & 0xFF) != 0, ctx.xmm[0].f[0]);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the picture in ecx, the colour on the stack (ret 4)
+DECOMP_FUNC(00321940) {
+    ctx.eax = decomp::UIPicture_SetColorRGB(ctx.ecx, decomp::Arg(ctx, 0), ctx.esp + 4);
+    ctx.esp += 4 + 4;
+}
+
+// the picture in ecx, the alpha on the stack (ret 4)
+DECOMP_FUNC(00321890) {
+    ctx.eax = decomp::UIPicture_SetAlpha(ctx.ecx, decomp::ArgF(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the out in ecx, the two colours on the stack
+DECOMP_FUNC(00316E20) {
+    ctx.eax = decomp::Color_Modulate(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
