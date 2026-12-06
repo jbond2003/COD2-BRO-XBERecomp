@@ -20,6 +20,10 @@ constexpr uint32_t kStringCopy = 0x0011D5E0;       // ScriptString_Copy (thiscal
 constexpr uint32_t kPtrVectorResize = 0x00013970;  // a pointer vector resized (esi the vector, ebx the size)
 constexpr uint32_t kReleaseTexture = 0x00063630;   // a texture released (cdecl)
 constexpr uint32_t kLayoutLines = 0x003202E0;      // UIText_LayoutLines (esi the text)
+constexpr uint32_t kLineHeight = 0x00321030;       // UIText_GetLineHeight (ecx the text; on the x87 stack)
+constexpr uint32_t kSetQuadDepth = 0x0005DF20;     // a quad's depth (quad, depth; cdecl)
+constexpr uint32_t kSetQuadFlags = 0x0005DE30;     // a quad's flags (quad, flags; cdecl)
+constexpr uint32_t kSetQuadTexture = 0x0005DE20;   // a quad's texture (quad, texture; cdecl)
 constexpr uint32_t kBoundsMin = 0x0032C200;        // UIPicture_GetBoundsMin (eax the picture, the out on the stack, ret 4)
 constexpr uint32_t kBoundsMax = 0x0032C430;        // UIPicture_GetBoundsMax (the same)
 
@@ -170,14 +174,39 @@ uint32_t UITextBase_MoveBy(uint32_t text, float dx, float dy) {
     return eax;
 }
 
-// a text's horizontal (mask 0x30: bits 0x10, 0x20) or vertical (mask 0xc0: bits 0x40, 0x80) alignment: the mask's
-// flags cleared through vtable +0xdc (flags, 0), the given one set (flags, 1) when it is one of the two, then the
-// lines laid out; eax the layout's
-uint32_t UIText_SetAlign(uint32_t text, uint32_t align, uint32_t mask, uint32_t a, uint32_t b) {
+// UITextBase's alignment: the mask's flags cleared through vtable +0xdc (flags, 0), the given one set (flags, 1) when
+// it is one of the two; eax the set's, else the alignment
+uint32_t UITextBase_SetAlign(uint32_t text, uint32_t align, uint32_t mask, uint32_t a, uint32_t b) {
     const uint32_t vtable = at<uint32_t>(text, 0);
     VCallEax(text, vtable, 0xDC, vtable, {mask, 0});
-    if (align == a || align == b) VCallEax(text, at<uint32_t>(text, 0), 0xDC, align, {align, 1});
+    if (align == a || align == b) return VCallEax(text, at<uint32_t>(text, 0), 0xDC, align, {align, 1});
+    return align;
+}
+
+// a text's horizontal (mask 0x30: bits 0x10, 0x20) or vertical (mask 0xc0: bits 0x40, 0x80) alignment: the mask's
+// flags cleared through vtable +0xdc (flags, 0), the given one set (flags, 1) when it is one of the two, then the
+// lines laid out (UITextBase's, then the layout); eax the layout's
+uint32_t UIText_SetAlign(uint32_t text, uint32_t align, uint32_t mask, uint32_t a, uint32_t b) {
+    UITextBase_SetAlign(text, align, mask, a, b);
     return CallReg(&X86Context::esi, text, kLayoutLines, {});
+}
+
+// a text's position (+0x2c) set to (x, y, 0), then its lines laid out; eax the layout's
+uint32_t UIText_SetPosition(uint32_t text, uint32_t x, uint32_t y) {
+    SetXY0(text + 0x2C, x, y);
+    return CallReg(&X86Context::esi, text, kLayoutLines, {});
+}
+
+// a text's height: its line height (UIText_GetLineHeight, stored as a float) plus (line count (vtable +0xc4) - 1)
+// times its line spacing (+0x6c), at the game's precision, left on the x87 stack; eax the count - 1
+uint32_t UIText_GetTextHeight(uint32_t text) {
+    CallReg(&X86Context::ecx, text, kLineHeight, {});
+    const float line = float(PopSt0());
+    const uint32_t vtable = at<uint32_t>(text, 0);
+    const uint32_t n = VCallEax(text, vtable, 0xC4, vtable) - 1u;
+    const double rows = X87(double(int32_t(n)) * double(at<float>(text, 0x6C)));
+    x87_push(*t_ctx, X87(rows + double(line)));
+    return n;
 }
 
 // a text's scale (+0x38) set to (x, y, 0), then its lines laid out; eax the layout's
@@ -197,6 +226,48 @@ uint32_t UIPicture_GetSize(uint32_t picture, uint32_t index) {
     t_ctx->esp = entry;
     x87_push(*t_ctx, X87(double(at<float>(max, index * 4)) - double(at<float>(min, index * 4))));
     return min;
+}
+
+// an element's alignment flags (+0x10, bits 6 and 7): both cleared, then 0x40 for 0, 0x80 for 2 (a short); eax the
+// caller's with its low byte the flags
+uint32_t UIElement_SetAlign(uint32_t element, uint16_t align, uint32_t eax) {
+    uint8_t flags = at<uint8_t>(element, 0x10) & 0x3F;
+    if (align == 0) flags |= 0x40;
+    else if (align == 2) flags |= 0x80;
+    at<uint8_t>(element, 0x10) = flags;
+    return (eax & ~0xFFu) | flags;
+}
+
+// a picture's rectangle (x0, y0, x1, y1): its corners' x (x0, x1, x0, x1) and y (y0, y0, y1, y1) passed to vtable +0x88,
+// both in the game's own frame (0x10 and 0x20 below the return address), the call at the game's depth; eax its
+uint32_t UIPicture_SetRect(uint32_t picture, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, ys = entry - 0x20, xs = entry - 0x10;
+    for (uint32_t i = 0; i < 4; i++) {
+        at<uint32_t>(xs, i * 4) = (i & 1) ? x1 : x0;
+        at<uint32_t>(ys, i * 4) = (i & 2) ? y1 : y0;
+    }
+    const uint32_t regs[4] = {x0, y0, x1, y1};
+    for (uint32_t r = 0; r < 4; r++) ctx.xmm[r] = {}, ctx.xmm[r].u[0] = regs[r];
+    ctx.esp = ys;
+    const uint32_t vtable = at<uint32_t>(picture, 0);
+    const uint32_t eax = VCallEax(picture, vtable, 0x88, vtable, {xs, ys});
+    ctx.esp = entry;
+    return eax;
+}
+
+// every quad of a picture (+0x20, count +0x28) given the same value through set (depth, flags or texture); eax the
+// count
+uint32_t UIPicture_ForEachQuad(uint32_t picture, uint32_t set, uint32_t value) {
+    for (uint32_t i = 0; i < at<uint32_t>(picture, 0x28); i++)
+        Call(set, {at<uint32_t>(at<uint32_t>(picture, 0x20), i * 4) + 0x40, value});
+    return at<uint32_t>(picture, 0x28);
+}
+
+// a picture's depth (+8) and every quad's
+uint32_t UIPicture_SetDepth(uint32_t picture, uint32_t depth) {
+    at<uint32_t>(picture, 8) = depth;
+    return UIPicture_ForEachQuad(picture, kSetQuadDepth, depth);
 }
 
 }  // namespace decomp
@@ -316,4 +387,58 @@ DECOMP_FUNC(00011A90) {
 DECOMP_FUNC(00011AC0) {
     ctx.eax = decomp::UIPicture_GetSize(ctx.ecx, 1);
     decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0030FB60) {
+    ctx.eax = decomp::UITextBase_SetAlign(ctx.ecx, decomp::Arg(ctx, 0), 0xC0, 0x40, 0x80);
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(0030FBA0) {
+    ctx.eax = decomp::UITextBase_SetAlign(ctx.ecx, decomp::Arg(ctx, 0), 0x30, 0x10, 0x20);
+    ctx.esp += 4 + 4;
+}
+
+// ecx the element, the alignment (a short) on the stack (ret 4)
+DECOMP_FUNC(0030FC20) {
+    ctx.eax = decomp::UIElement_SetAlign(ctx.ecx, uint16_t(decomp::Arg(ctx, 0)), ctx.eax);
+    ctx.edx = (ctx.edx & 0xFFFF0000u) | (decomp::Arg(ctx, 0) & 0xFFFF);
+    ctx.esp += 4 + 4;
+}
+
+// ecx the text, x and y on the stack (ret 8)
+DECOMP_FUNC(00320570) {
+    ctx.xmm[0] = {};
+    ctx.eax = decomp::UIText_SetPosition(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// ecx the text; the height on the x87 stack
+DECOMP_FUNC(0032BA80) {
+    ctx.eax = decomp::UIText_GetTextHeight(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ecx the picture, the rectangle on the stack (ret 0x10)
+DECOMP_FUNC(00310110) {
+    ctx.eax = decomp::UIPicture_SetRect(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
+    ctx.esp += 4 + 0x10;
+}
+
+// ecx the picture, the value on the stack (ret 4); eax the quad count
+DECOMP_FUNC(003169C0) {
+    ctx.xmm[0] = {};
+    ctx.xmm[0].u[0] = decomp::Arg(ctx, 0);
+    ctx.eax = decomp::UIPicture_SetDepth(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00316A10) {
+    ctx.eax = decomp::UIPicture_ForEachQuad(ctx.ecx, decomp::kSetQuadFlags, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00316A50) {
+    ctx.eax = decomp::UIPicture_ForEachQuad(ctx.ecx, decomp::kSetQuadTexture, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
 }
