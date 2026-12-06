@@ -1,0 +1,117 @@
+// The movie decoder's motion compensation: a block of 8 or 16 by `rows` bytes copied (put) or averaged into the frame
+// (avg) from the reference frame at a whole, half horizontal (x), half vertical (y) or half diagonal (xy) position,
+// with the MMX of the game's code (pavgb rounding up), decompiled.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Every one is cdecl (dst, src, stride, rows): dst and src step by the stride each row; rows is at least 1.
+#include "decomp/decomp.h"
+
+namespace decomp {
+namespace {
+
+constexpr uint32_t kOnes = 0x008C0200;  // the diagonal rounding's low bit mask (eight bytes)
+
+// pavgb, psubusb: the bytes of two quadwords averaged rounding up, and subtracted at 0
+uint64_t Avg8(uint64_t a, uint64_t b) {
+    uint64_t r = 0;
+    for (int i = 0; i < 64; i += 8) r |= uint64_t((((a >> i) & 0xFF) + ((b >> i) & 0xFF) + 1) >> 1) << i;
+    return r;
+}
+uint64_t SubUs8(uint64_t a, uint64_t b) {
+    uint64_t r = 0;
+    for (int i = 0; i < 64; i += 8) {
+        const uint64_t x = (a >> i) & 0xFF, y = (b >> i) & 0xFF;
+        r |= (x > y ? x - y : 0) << i;
+    }
+    return r;
+}
+
+uint64_t Q(uint32_t addr) { return title_global<uint64_t>(addr); }
+
+enum class Half { None, X, Y, XY };
+
+// one 8-byte column of a row: the reference's bytes at src (x: averaged with src + 1; y: with src + stride; xy: the
+// four averaged with the MPEG rounding fix), then averaged with dst's when `avg`; mm the MMX registers it leaves
+uint64_t Column(uint32_t dst, uint32_t src, uint32_t stride, Half half, bool avg, uint64_t mm[6]) {
+    uint64_t v;
+    switch (half) {
+    case Half::None: v = Q(src); break;
+    case Half::X: v = Avg8(Q(src), Q(src + 1)); break;
+    case Half::Y: v = Avg8(Q(src), Q(src + stride)); break;
+    default: {
+        const uint64_t a = Q(src), b = Q(src + 1), c = Q(src + stride), d = Q(src + stride + 1);
+        const uint64_t ab = Avg8(a, b), cd = Avg8(c, d);
+        uint64_t fix = (c ^ d) | (a ^ b);
+        mm[5] = ab ^ cd;
+        fix &= mm[5];
+        fix &= Q(kOnes);
+        mm[1] = b, mm[2] = cd, mm[3] = d, mm[4] = fix;
+        v = SubUs8(Avg8(ab, cd), fix);
+        break;
+    }
+    }
+    if (avg) v = Avg8(v, Q(dst));
+    return v;
+}
+
+// a block: each row's columns worked out and stored (the 16-wide whole, x and y ones load both columns before
+// storing; the xy ones store each column as it is done). Returns the source past the last row; mm the MMX
+// registers it leaves
+uint32_t MovieVid_Mc(uint32_t dst, uint32_t src, uint32_t stride, uint32_t rows, uint32_t width, Half half, bool avg,
+                     uint64_t mm[6]) {
+    do {
+        if (half == Half::XY) {
+            for (uint32_t c = 0; c < width; c += 8) {
+                mm[0] = Column(dst + c, src + c, stride, half, avg, mm);
+                title_global<uint64_t>(dst + c) = mm[0];
+            }
+        } else {
+            uint64_t v[2];
+            for (uint32_t c = 0; c < width; c += 8) v[c / 8] = Column(dst + c, src + c, stride, half, avg, mm);
+            for (uint32_t c = 0; c < width; c += 8) title_global<uint64_t>(dst + c) = v[c / 8];
+            mm[0] = v[0];
+            if (width == 16) mm[1] = v[1];
+        }
+        src += stride;
+        dst += stride;
+    } while (--rows);
+    return src;
+}
+
+}  // namespace
+}  // namespace decomp
+
+namespace {
+// the cdecl wrapper of each: ecx the source past the last row, edx the stride, the MMX registers as the game's code
+// leaves them
+void Mc(X86Context& ctx, uint32_t width, decomp::Half half, bool avg) {
+    using decomp::Arg;
+    uint64_t mm[6];
+    for (int i = 0; i < 6; i++) mm[i] = ctx.mm[i];
+    const uint32_t stride = Arg(ctx, 2);
+    ctx.ecx = decomp::MovieVid_Mc(Arg(ctx, 0), Arg(ctx, 1), stride, Arg(ctx, 3), width, half, avg, mm);
+    ctx.edx = stride;
+    const int used = half == decomp::Half::XY ? 6 : width == 16 ? 2 : 1;
+    for (int i = 0; i < used; i++) ctx.mm[i] = mm[i];
+    decomp::ReturnCdecl(ctx);
+}
+}  // namespace
+
+using decomp::Half;
+DECOMP_FUNC(000D03C0) { Mc(ctx, 16, Half::None, true); }  // MovieVid_McAvg16
+DECOMP_FUNC(000D0400) { Mc(ctx, 8, Half::None, true); }   // MovieVid_McAvg8
+DECOMP_FUNC(000D0430) { Mc(ctx, 16, Half::None, false); }  // MovieVid_McPut16
+DECOMP_FUNC(000D0460) { Mc(ctx, 8, Half::None, false); }   // MovieVid_McPut8
+DECOMP_FUNC(000D0490) { Mc(ctx, 16, Half::X, true); }      // MovieVid_McAvg16X
+DECOMP_FUNC(000D04D0) { Mc(ctx, 8, Half::X, true); }       // MovieVid_McAvg8X
+DECOMP_FUNC(000D0500) { Mc(ctx, 16, Half::X, false); }     // MovieVid_McPut16X
+DECOMP_FUNC(000D0540) { Mc(ctx, 8, Half::X, false); }      // MovieVid_McPut8X
+DECOMP_FUNC(000D0570) { Mc(ctx, 16, Half::Y, true); }      // MovieVid_McAvg16Y
+DECOMP_FUNC(000D05B0) { Mc(ctx, 8, Half::Y, true); }       // MovieVid_McAvg8Y
+DECOMP_FUNC(000D05E0) { Mc(ctx, 16, Half::Y, false); }     // MovieVid_McPut16Y
+DECOMP_FUNC(000D0620) { Mc(ctx, 8, Half::Y, false); }      // MovieVid_McPut8Y
+DECOMP_FUNC(000D0650) { Mc(ctx, 16, Half::XY, true); }     // MovieVid_McAvg16XY
+DECOMP_FUNC(000D0700) { Mc(ctx, 8, Half::XY, true); }      // MovieVid_McAvg8XY
+DECOMP_FUNC(000D0760) { Mc(ctx, 16, Half::XY, false); }    // MovieVid_McPut16XY
+DECOMP_FUNC(000D0800) { Mc(ctx, 8, Half::XY, false); }     // MovieVid_McPut8XY
