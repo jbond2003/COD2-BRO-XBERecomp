@@ -2986,6 +2986,7 @@
 | UIDialog_Construct (a dialog with its three empty items) | 0x00331920 | fe_construct.cpp | instruction by instruction; reached in play only inside DialogMgr_Construct; 20 made-up objects, all identical including eax |
 | DialogMgr_Construct (the dialog manager with its state and two dialogs) | 0x00331CB0 | fe_construct.cpp | instruction by instruction; checked in play (1 call) and 20 made-up objects, all identical including eax |
 | UIRoot_Construct (the front end's root, its table and empty menu) | 0x00331E90 | fe_construct.cpp | instruction by instruction; checked in play (1 call) and 20 made-up objects, all identical including eax and xmm0 |
+| R_SampleLightGrid (an entity's lighting at a point from the light grid: ambient blended from four samples, the three strongest lights added to the scene) | 0x242E90 | tr_world.cpp | instruction by instruction; 3,000 made-up cases (every path counted, incl. zero-size areas, no area, no output buffer, directional, point and zero-length lights) all identical, planted change caught; checked in play, 300 calls, all identical |
 
 ## Log
 
@@ -3329,3 +3330,5 @@
 - Weapon bob, subtitles, compass markers and objectives; the front end's menu constructors, menu/grid menu/screen
   manager init, dialog and dialog manager construct, UI root construct (30 functions, `cg_view.cpp`, `cl_draw.cpp`,
   `cg_hud.cpp`, `fe_construct.cpp`).
+- Large: the entity light grid sample (ambient and directional lights set on the scene) (1 function,
+  `tr_world.cpp`).
