@@ -20,3 +20,12 @@
 | LoadSicilyMenu_ShowMissions (Sicily's missions up to the first and its chapter pictures shown, colored when asked) | 0x313120 | fe_screens.cpp | instruction by instruction; 150 made-up menus, chapters 0 to 16, all identical (a planted change to a color threshold caught) |
 | LoadAfricaMenu_ShowMissions (the same for Africa) | 0x313360 | fe_screens.cpp | instruction by instruction; 150 made-up menus, chapters 0 to 16, all identical |
 | LoadingMenu_ShowMissions (the same for the last campaign) | 0x313610 | fe_screens.cpp | instruction by instruction; 150 made-up menus, chapters 0 to 16, all identical |
+| MissionSuccessFailMenu_SetFailedText (the mission failed screen's two texts, the second passed on from the caller) | 0x30CFD0 | fe_screens.cpp | instruction by instruction; 150 made-up menus, all identical |
+| ControllerConfigMenu_UpdateLabelColors (three controller items' values shown on their labels) | 0x30E080 | fe_screens.cpp | instruction by instruction; 150 made-up menus, all identical |
+| ControllerConfigMenu_UpdateVibrationText (the vibration on or off text, then the label colors) | 0x30E2F0 | fe_screens.cpp | instruction by instruction; 150 made-up menus, all identical |
+| ControllerConfigMenu_UpdateInvertAimText (the invert aim on or off text, then the label colors) | 0x30E320 | fe_screens.cpp | instruction by instruction; 150 made-up menus, all identical |
+| FE_AspectOptionLabel (the widescreen or normal text and the first item's value on the aspect label) | 0x30DFD0 | fe_screens.cpp | instruction by instruction; 150 made-up menus, all identical |
+| FE_BonusMovieLabel (the bonus movies' five names, the kept selection restored) | 0x30C130 | fe_screens.cpp | instruction by instruction; 150 made-up menus, all identical |
+| FE_BonusArtCategoryLabel (the special concept art's six category names) | 0x30C070 | fe_screens.cpp | instruction by instruction; 150 made-up menus, all identical |
+| FE_BonusConceptSetText (the bonus concepts' "page / pages" text from the profile's unlocked pages) | 0x312AD0 | fe_screens.cpp | instruction by instruction; 150 made-up menus, the text hashed into the label so its content is compared, all identical |
+| FE_BonusCESetText (the special concept art's "page / pages" text) | 0x30BF90 | fe_screens.cpp | instruction by instruction; 150 made-up menus, the text hashed into the label, all identical (a planted change to a page count caught) |

@@ -456,6 +456,126 @@ constexpr ChapterPicture kLoadingPictures[] = {{0xF4, 9, false, false}, {0xF8, 0
                                                {0xFC, 0x0B, false, false}, {0x100, 0x0C, true, true},
                                                {0x104, 0x0D, true, false}};
 
+// a jmp to a method at the caller's own depth with the caller's one stack argument passed on (the method's ret 4 is
+// the caller's): the call rewrites the dead return slot, which is put back after
+uint32_t TailJumpArg(uint32_t fn, std::initializer_list<RegArg> regs) {
+    X86Context& c = *t_ctx;
+    const uint32_t return_slot = kernel::R32(c.esp), arg = kernel::R32(c.esp + 4);
+    c.esp += 8;
+    const uint32_t eax = CallRegs(fn, regs, {arg});
+    c.esp -= 8;
+    kernel::W32(c.esp, return_slot);
+    return eax;
+}
+
+// a text set on an element (its vtable +0x6c), the vtable in edx and eax the text (as the game's code loads them)
+uint32_t SetTextEdx(uint32_t o, uint32_t text, uint32_t menu) {
+    return CallRegs(Slot(o, 0x6C), {{kEcx, o}, {kEax, text}, {kEdx, Vtable(o)}, {kEsi, menu}}, {text});
+}
+
+// the mission failed screen's texts: +0x40 the failed text, then a jmp to +0x44's text set with the caller's argument
+uint32_t MissionSuccessFailMenu_SetFailedText(uint32_t menu) {
+    const uint32_t o = at<uint32_t>(menu, 0x40);
+    const uint32_t eax = CallRegs(Slot(o, 0x6C), {{kEcx, o}, {kEax, Vtable(o)}, {kEsi, menu}}, {0x0082AD18});
+    const uint32_t o2 = at<uint32_t>(menu, 0x44);
+    return TailJumpArg(Slot(o2, 0x6C), {{kEcx, o2}, {kEax, eax}, {kEdx, Vtable(o2)}});
+}
+
+// the first items' value (their +0x84 into a word on the stack) shown on labels (+0x90): item 0, 1 and 4 onto the
+// controller screen's labels +0x3c, +0x40 and +0x44 (the menu in esi)
+uint32_t ControllerConfigMenu_UpdateLabelColors(uint32_t menu) {
+    X86Context& c = *t_ctx;
+    Pushed slot(c.ecx);
+    static constexpr uint32_t kPairs[3][2] = {{0, 0x3C}, {1, 0x40}, {4, 0x44}};
+    uint32_t eax = 0;
+    for (const auto& p : kPairs) {
+        const uint32_t item = at<uint32_t>(at<uint32_t>(menu, 4), p[0] * 4);
+        eax = CallRegs(Slot(item, 0x84), {{kEcx, item}, {kEax, c.esp}, {kEdx, Vtable(item)}, {kEsi, menu}}, {c.esp});
+        const uint32_t value = at<uint32_t>(eax, 0), label = at<uint32_t>(menu, p[1]);
+        eax = CallRegs(Slot(label, 0x90), {{kEcx, label}, {kEax, value}, {kEdx, Vtable(label)}, {kEsi, menu}},
+                       {value});
+    }
+    return eax;
+}
+
+// a controller option's on or off text (0x82c550 on, 0x82c540 off) by its flag, on its label, then the labels'
+// colors (the menu in eax)
+uint32_t ControllerConfigMenu_UpdateOptionText(uint32_t menu, uint32_t flag, uint32_t label) {
+    Pushed esi(t_ctx->esi);
+    const uint32_t text = at<uint8_t>(menu, flag) ? 0x0082C550u : 0x0082C540u;
+    const uint32_t eax = SetTextEdx(at<uint32_t>(menu, label), text, menu);
+    return CallRegs(0x0030E080, {{kEax, eax}, {kEsi, menu}}, {});
+}
+
+// the aspect option's text (widescreen +0x50: 0x82bd44, else 0x82bd34) on +0x3c, then item 0's value (its +0x84 into
+// a word on the stack) shown there (+0x90); the menu in esi
+uint32_t FE_AspectOptionLabel(uint32_t menu) {
+    X86Context& c = *t_ctx;
+    Pushed slot(c.ecx);
+    const uint32_t text = at<uint8_t>(menu, 0x50) ? 0x0082BD44u : 0x0082BD34u;
+    SetTextEdx(at<uint32_t>(menu, 0x3C), text, menu);
+    const uint32_t item = at<uint32_t>(at<uint32_t>(menu, 4), 0);
+    uint32_t eax = CallRegs(Slot(item, 0x84), {{kEcx, item}, {kEax, c.esp}, {kEdx, Vtable(item)}, {kEsi, menu}},
+                            {c.esp});
+    const uint32_t value = at<uint32_t>(eax, 0), label = at<uint32_t>(menu, 0x3C);
+    return CallRegs(Slot(label, 0x90), {{kEcx, label}, {kEax, value}, {kEdx, Vtable(label)}, {kEsi, menu}}, {value});
+}
+
+// the first items' names (their +0x30, eax the items, edx the vtable); the menu in esi
+uint32_t SetItemNames(uint32_t menu, std::initializer_list<uint32_t> names) {
+    uint32_t eax = 0, i = 0;
+    for (uint32_t name : names) {
+        const uint32_t items = at<uint32_t>(menu, 4), item = at<uint32_t>(items, i++ * 4);
+        eax = CallRegs(Slot(item, 0x30), {{kEcx, item}, {kEax, items}, {kEdx, Vtable(item)}, {kEsi, menu}}, {name});
+    }
+    return eax;
+}
+
+// the bonus movies' five names, the movie flag (+0x3c) cleared, the selection (+0x22) set to the kept one (+0x40)
+uint32_t FE_BonusMovieLabel(uint32_t menu) {
+    uint32_t eax = SetItemNames(menu, {0x0082AA8C, 0x0082AA7C, 0x0082AA6C, 0x0082AA5C, 0x0082AA4C});
+    eax = (eax & 0xFFFF0000u) | at<uint16_t>(menu, 0x40);
+    at<uint8_t>(menu, 0x3C) = 0;
+    at<uint16_t>(menu, 0x22) = uint16_t(eax);
+    return eax;
+}
+
+// the special concept art's six category names
+uint32_t FE_BonusArtCategoryLabel(uint32_t menu) {
+    return SetItemNames(menu, {0x0082A928, 0x0082A914, 0x0082A900, 0x0082A8F0, 0x0082A8E0, 0x0082A8D0});
+}
+
+// "page / pages" ("%i / %i" at 0x82bb5c) printed into a 32-byte frame and set on +0x3c (the menu in esi)
+uint32_t SetPageText(uint32_t menu, uint32_t page, uint32_t pages) {
+    X86Context& c = *t_ctx;
+    StackDepth frame(0x20);
+    const uint32_t text = c.esp;
+    Call(0x001EE901, {text, 0x0082BB5C, page, pages});  // sprintf
+    const uint32_t o = at<uint32_t>(menu, 0x3C);
+    return CallRegs(Slot(o, 0x6C), {{kEcx, o}, {kEax, text}, {kEdx, Vtable(o)}, {kEsi, menu}}, {text});
+}
+
+// the bonus concepts' page text: the category's page (+0x8c) of the pages unlocked (+0x44 of the next mission's record,
+// 0x95f968: every one when all are open ([0x8dce54]), else only below the missions played, 0 past them)
+uint32_t FE_BonusConceptSetText(uint32_t menu) {
+    const int32_t category = at<int16_t>(menu, 0x22);
+    const uint32_t next = uint32_t(category + 1);
+    uint32_t pages;
+    if (title_global<uint8_t>(0x008DCE54) != 0 || title_global<int32_t>(0x008DCE44) > int32_t(next))
+        pages = title_global<uint32_t>(0x0095F968 + next * 0x48);
+    else
+        pages = 0;
+    return SetPageText(menu, at<uint32_t>(menu, 0x8C + uint32_t(category) * 4), pages);
+}
+
+// the special concept art's page text: the category's page (+0x130) of its pages (38, 15, 15, 3, 9, 11; 0 past them)
+uint32_t FE_BonusCESetText(uint32_t menu) {
+    static constexpr uint32_t kPages[6] = {0x26, 0x0F, 0x0F, 3, 9, 0x0B};
+    const int32_t category = at<int16_t>(menu, 0x22);
+    const uint32_t pages = uint32_t(category) <= 5 ? kPages[category] : 0;
+    return SetPageText(menu, at<uint32_t>(menu, 0x130 + uint32_t(category) * 4), pages);
+}
+
 }  // namespace
 }  // namespace decomp
 
@@ -558,5 +678,54 @@ DECOMP_FUNC(00313360) {
 DECOMP_FUNC(00313610) {
     ctx.eax = decomp::LoadMenu_ShowMissions(ctx.edi, int32_t(ctx.eax), uint8_t(ctx.ebx), 0x0098B830,
                                             decomp::kLoadingPictures);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in esi, one stack argument passed on to the last text set (its ret 4)
+DECOMP_FUNC(0030CFD0) {
+    ctx.eax = decomp::MissionSuccessFailMenu_SetFailedText(ctx.esi);
+    ctx.esp += 4 + 4;
+}
+
+// the menu in esi
+DECOMP_FUNC(0030E080) {
+    ctx.eax = decomp::ControllerConfigMenu_UpdateLabelColors(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the vibration (+0xcd on +0x40) and invert aim (+0xcc on +0x3c) texts: the menu in eax
+DECOMP_FUNC(0030E2F0) {
+    ctx.eax = decomp::ControllerConfigMenu_UpdateOptionText(ctx.eax, 0xCD, 0x40);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0030E320) {
+    ctx.eax = decomp::ControllerConfigMenu_UpdateOptionText(ctx.eax, 0xCC, 0x3C);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in esi
+DECOMP_FUNC(0030DFD0) {
+    ctx.eax = decomp::FE_AspectOptionLabel(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0030C130) {
+    ctx.eax = decomp::FE_BonusMovieLabel(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0030C070) {
+    ctx.eax = decomp::FE_BonusArtCategoryLabel(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00312AD0) {
+    ctx.eax = decomp::FE_BonusConceptSetText(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0030BF90) {
+    ctx.eax = decomp::FE_BonusCESetText(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
