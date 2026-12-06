@@ -433,6 +433,68 @@ void AnglesToForward(X86Context& c, uint32_t angles, uint32_t out, uint32_t esp0
     c.xmm[1].f[0] = x1, c.xmm[1].u[1] = c.xmm[1].u[2] = c.xmm[1].u[3] = 0;
 }
 
+// IntHashMap_Find / UintHashMap_Find: the iterator of a key in a hash map (map in esi: +0x08 the end node, +0x14
+// the buckets' list positions, +0x20 the mask, +0x24 the bucket count), the bucket's sorted nodes (+0x08 key) walked
+// to the first not below the key, the end when it is not the key; the iterator stored at out. Leaves ecx and edx as
+// the game's code does (ecx the address of its stack slot holding the answer when the walk stopped on a node).
+template <bool kSigned>
+void HashMap_FindKey(X86Context& ctx, uint32_t map, uint32_t key_addr, uint32_t out) {
+    const uint32_t mask = at<uint32_t>(map, 0x20);
+    const uint32_t key = at<uint32_t>(key_addr, 0);
+    uint32_t bucket = (key ^ 0xDEADBEEFu) & mask;
+    if (!(at<uint32_t>(map, 0x24) > bucket)) bucket += 0xFFFFFFFFu - (mask >> 1);
+    const uint32_t slot = at<uint32_t>(map, 0x14) + bucket * 4;
+    const uint32_t last = at<uint32_t>(slot, 4);
+    const uint32_t local = ctx.esp - 8;  // the game's [esp+0x08] after its pushes; [esp+0x0c] is local + 4
+    at<uint32_t>(local, -4) = ctx.ebx;  // its pushes of ebx and edi
+    at<uint32_t>(local, -8) = ctx.edi;
+    auto below = [](uint32_t a, uint32_t b) { return kSigned ? int32_t(a) < int32_t(b) : a < b; };
+    uint32_t node = at<uint32_t>(slot, 0);
+    at<uint32_t>(local, 0) = node;
+    ctx.edx = slot;
+    if (node != last) {
+        ctx.edx = last;
+        for (;;) {
+            if (!below(at<uint32_t>(node, 8), key)) {
+                at<uint32_t>(local, 0) = node;
+                if (below(key, at<uint32_t>(node, 8))) {
+                    at<uint32_t>(local, 4) = at<uint32_t>(map, 8);
+                    ctx.ecx = local + 4;
+                } else {
+                    ctx.ecx = local;
+                }
+                ctx.edx = at<uint32_t>(ctx.ecx, 0);
+                at<uint32_t>(out, 0) = ctx.edx;
+                return;
+            }
+            node = at<uint32_t>(node, 0);
+            if (node == last) break;
+        }
+        at<uint32_t>(local, 0) = node;
+    }
+    ctx.ecx = at<uint32_t>(map, 8);
+    at<uint32_t>(out, 0) = ctx.ecx;
+}
+
+// BitMask64_IndexOfBit: the index of a bit among the bits set in a 64-bit mask (the set bits below it counted),
+// -1 when the bit is not in the mask
+uint32_t BitMask64_IndexOfBit(X86Context& ctx, uint32_t mask, uint32_t lo, uint32_t hi) {
+    const uint32_t m_lo = at<uint32_t>(mask, 0);
+    const uint32_t m_hi = at<uint32_t>(mask, 4);
+    if ((m_lo & lo) != lo || (m_hi & hi) != hi) {
+        ctx.ecx = m_hi & hi;
+        ctx.edx = lo;
+        return 0xFFFFFFFFu;
+    }
+    // _allmul: the bit times 2 (the registers as the game has them at each call)
+    const uint32_t twice_lo = CallScratch(0x001F1170, {{&X86Context::eax, m_lo & lo}, {&X86Context::ecx, m_hi & hi},
+                                                       {&X86Context::edx, lo}}, {lo, hi, 2, 0});
+    const uint64_t below = ((uint64_t(ctx.edx) << 32) | twice_lo) - 1;
+    const uint32_t b_lo = uint32_t(below) & m_lo, b_hi = uint32_t(below >> 32) & m_hi;
+    const uint32_t count = CallScratch(0x000C5560, {{&X86Context::eax, b_lo}, {&X86Context::edx, b_hi}}, {b_lo, b_hi});
+    return count - 1;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(00042860) {
@@ -609,5 +671,23 @@ DECOMP_FUNC(000C9250) {
 // the bit and out on the stack
 DECOMP_FUNC(000C9940) {
     ctx.eax = decomp::File_GetDeviceInfoForBit(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// IntHashMap_Find: the map in esi, the key's address in ecx, out in eax
+DECOMP_FUNC(00014E40) {
+    decomp::HashMap_FindKey<true>(ctx, ctx.esi, ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// UintHashMap_Find: the same with unsigned keys
+DECOMP_FUNC(000289C0) {
+    decomp::HashMap_FindKey<false>(ctx, ctx.esi, ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the mask in eax, the bit's low and high words on the stack
+DECOMP_FUNC(000C56B0) {
+    ctx.eax = decomp::BitMask64_IndexOfBit(ctx, ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }

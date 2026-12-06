@@ -6,6 +6,7 @@
 // axes of a yaw and of angles, and a vector's angles into out.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
+#include <cmath>
 #include "decomp/decomp.h"
 
 namespace decomp {
@@ -476,6 +477,108 @@ void vectoangles_ToOut(X86Context& c, uint32_t out, uint32_t esp0) {
     at<uint32_t>(out, 8) = c.xmm[0].u[0];
 }
 
+// MatrixInverse43: the inverse of a rotation and translation (4x3, rows of 3): the rotation transposed, the
+// translation turned back through it; read and written in the game's order (in and out may be the same matrix)
+void MatrixInverse43(X86Context& ctx, uint32_t out, uint32_t in) {
+    static const uint8_t kFrom[9] = {0, 3, 6, 1, 4, 7, 2, 5, 8};  // out[i] = in[kFrom[i]]
+    for (uint32_t i = 0; i < 9; i++) at<uint32_t>(out, i * 4) = at<uint32_t>(in, kFrom[i] * 4u);
+    ctx.edx = at<uint32_t>(in, 0x20);
+    const float x = 0.0f - at<float>(in, 0x24);
+    const float z = 0.0f - at<float>(in, 0x2C);
+    const float y = 0.0f - at<float>(in, 0x28);
+    float a = at<float>(out, 0x0C) * y;
+    float b = at<float>(out, 0x18) * z;
+    a += b;
+    b = at<float>(out, 0x00) * x;
+    a += b;
+    at<float>(out, 0x24) = a;
+    a = at<float>(out, 0x10) * y;
+    b = at<float>(out, 0x1C) * z;
+    a += b;
+    b = x * at<float>(out, 0x04);
+    a += b;
+    at<float>(out, 0x28) = a;
+    const float c = y * at<float>(out, 0x14);
+    a = at<float>(out, 0x20) * z;
+    b = at<float>(out, 0x08) * x;
+    a += b;
+    a += c;
+    at<float>(out, 0x2C) = a;
+    ctx.xmm[0] = X86Xmm{}, ctx.xmm[1] = X86Xmm{}, ctx.xmm[2] = X86Xmm{}, ctx.xmm[3] = X86Xmm{};
+    ctx.xmm[0].f[0] = c, ctx.xmm[1].f[0] = x, ctx.xmm[2].f[0] = b, ctx.xmm[3].f[0] = a;
+}
+
+// Mat43_UntransformPoint: a point brought back into a 4x3 matrix's frame (the point less the origin, through the
+// transposed rotation)
+void Mat43_UntransformPoint(X86Context& ctx, uint32_t m, uint32_t out, uint32_t p) {
+    at<uint32_t>(ctx.esp - 4, 0) = ctx.ebp;  // its push of ebp
+    const float d1 = at<float>(p, 4) - at<float>(m, 0x28);
+    const float d2 = at<float>(p, 8) - at<float>(m, 0x2C);
+    const float d0 = at<float>(p, 0) - at<float>(m, 0x24);
+    for (uint32_t r = 0; r < 3; r++) {
+        float a = at<float>(m, r * 12 + 8) * d2;
+        const float b = at<float>(m, r * 12 + 4) * d1;
+        a += b;
+        const float c = at<float>(m, r * 12) * d0;
+        a += c;
+        at<float>(out, r * 4) = a;
+        if (r == 2) {
+            ctx.xmm[0] = X86Xmm{}, ctx.xmm[1] = X86Xmm{}, ctx.xmm[2] = X86Xmm{}, ctx.xmm[3] = X86Xmm{};
+            ctx.xmm[0].f[0] = d0, ctx.xmm[1].f[0] = c, ctx.xmm[2].f[0] = b, ctx.xmm[3].f[0] = a;
+        }
+    }
+}
+
+// Vec3NormalizeSimd: an aligned vector divided by its length (all four lanes), left alone when the length is 0; the
+// length in xmm0 (the game's stack frame written as it does)
+void Vec3NormalizeSimd(X86Context& ctx, uint32_t v) {
+    const uint32_t frame = ((ctx.esp - 4) & ~15u) - 0x20;
+    at<uint32_t>(ctx.esp - 4, 0) = ctx.ebp;  // its push of ebp
+    X86Xmm x2;
+    X86Xmm sq;
+    for (int i = 0; i < 4; i++) {
+        x2.f[i] = at<float>(v, i * 4);
+        sq.f[i] = x2.f[i] * x2.f[i];
+    }
+    X86Xmm x3;
+    x3.u[0] = x3.u[1] = sq.u[1], x3.u[2] = x3.u[3] = sq.u[1];
+    sq.f[0] = sq.f[0] + sq.f[1];
+    sq.f[0] = sq.f[0] + sq.f[2];
+    const float zero_len = title_global<float>(0x0082E680);
+    for (int i = 0; i < 4; i++) at<uint32_t>(frame, 0x10 + i * 4) = sq.u[i];
+    X86Xmm x1;
+    if (!(sq.f[0] < zero_len || sq.f[0] > zero_len)) {  // ucomiss: equal or unordered
+        x1 = sq;
+        ctx.eax = sq.u[2], ctx.edx = sq.u[3];  // the game's copy through eax and edx
+        for (int i = 0; i < 4; i++) at<uint32_t>(frame, i * 4) = sq.u[i];
+    } else {
+        for (int i = 0; i < 4; i++) x3.u[i] = title_global<uint32_t>(0x0082E670 + i * 4);
+        const float r = 1.0f / std::sqrt(sq.f[0]);
+        at<float>(frame, 0x10) = r;
+        const float sr = sq.f[0] * r;
+        const float srr = sr * r;
+        for (int i = 0; i < 4; i++) x1.u[i] = title_global<uint32_t>(0x0082E660 + i * 4);
+        x1.f[0] = x1.f[0] - srr;
+        x1.f[0] = x1.f[0] * sr;
+        x1.f[0] = x1.f[0] * x3.f[0];
+        for (int i = 0; i < 4; i++) at<uint32_t>(frame, i * 4) = x1.u[i];
+    }
+    const float len = x1.f[0];
+    // lahf after ucomiss len, 0: ah 0x47 unordered, 0x42 equal, 0x03 less, 0x02 greater
+    const uint32_t ah = len != len ? 0x47 : len == 0.0f ? 0x42 : len < 0.0f ? 0x03 : 0x02;
+    ctx.eax = (ctx.eax & ~0xFF00u) | (ah << 8);
+    if (!(len == 0.0f)) {  // the game's lahf test: divides unless equal to 0 (a NaN length divides)
+        for (int i = 0; i < 4; i++) {
+            x3.f[i] = len;
+            x2.f[i] = x2.f[i] / len;
+            at<float>(v, i * 4) = x2.f[i];
+        }
+    }
+    ctx.xmm[0].f[0] = len;
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    ctx.xmm[1] = x1, ctx.xmm[2] = x2, ctx.xmm[3] = x3;
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -660,3 +763,28 @@ DECOMP_FUNC(002A2C40) {
     decomp::vectoangles_ToOut(ctx, Arg(ctx, 0), ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
+
+// out in eax, the matrix in ecx
+DECOMP_FUNC(00297500) {
+    decomp::MatrixInverse43(ctx, ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the matrix in eax, out in ecx, the point on the stack
+DECOMP_FUNC(002BFC10) {
+    ctx.edx = decomp::Arg(ctx, 0);
+    decomp::Mat43_UntransformPoint(ctx, ctx.eax, ctx.ecx, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the vector in ecx
+DECOMP_FUNC(002A3180) {
+    decomp::Vec3NormalizeSimd(ctx, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// Cmd_NglStats_f, Cmd_Invinc_f, Cmd_List_f, Cmd_Echo_f: commands left empty in this build
+DECOMP_FUNC(00248DB0) { decomp::ReturnCdecl(ctx); }
+DECOMP_FUNC(0024D240) { decomp::ReturnCdecl(ctx); }
+DECOMP_FUNC(002AA870) { decomp::ReturnCdecl(ctx); }
+DECOMP_FUNC(002AAAD0) { decomp::ReturnCdecl(ctx); }
