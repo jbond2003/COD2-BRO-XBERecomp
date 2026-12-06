@@ -38,6 +38,8 @@ constexpr uint32_t kTempBoxModel = 0x002CCC50;   // CM_TempBoxModel(eax maxs, ed
 constexpr uint32_t kAngleVectors = 0x002A2AF0;   // the axes of angles (angles, forward; esi, edi the other two)
 constexpr uint32_t kPointContents = 0x002CC480;  // CM_PointContents(eax point, ecx model)
 constexpr uint32_t kCrtSqrt = 0x0033ACF4;        // the C library's __CIsqrt (its argument and result on the x87)  // the model of a key in one list (ecx list, edi key)
+constexpr uint32_t kQuadTreeTraceLeafs_r = 0x002C6BF0;  // (tree, index, start, end, center, half size)
+constexpr uint32_t kSegmentCrossesMesh = 0x002D1980;    // (esi mesh, edi maxs; start, end, delta, mins), a hit in al
 constexpr uint32_t kBreak = 0x002938F0;      // __break(level, text)
 
 uint32_t ClipMap() { return title_global<uint32_t>(kClipMap); }
@@ -325,6 +327,116 @@ uint32_t CM_GatherBoxCandidates(uint32_t mins, uint32_t triangles, uint32_t brus
         result = at<uint32_t>(trees, 0x0C);
     }
     return result;
+}
+
+// CM_GatherQuadTreeCandidates_r: the box (mins, maxs) gathered from a quad tree's node (a word: above 0 its first
+// child, else minus a leaf at tree +0xc): a node recurses into each of its four children (index + quadrant) whose
+// cell (center + table 0x00963870 / 0x00960120 times the half size) meets the box in x and y (0x0082e680), with the
+// child's center (+ 0x0095ff30 times half the half size) in the game's frame. A leaf's objects (+4 word indexes:
+// brushes of 0x50 bytes at tree +0x34 below +0x30, meshes of 0x40 at +0x3c above) not yet marked with the checkcount
+// (clip map +0x60) are marked; one whose box (center +0x10, half size +0x20) meets the box is a brush (type 9) added
+// to the brush list (+0x800, count +0x804, at most 0x200), or a mesh whose box tree walk (root +0x40, the walk stack
+// at 0x0090a020; 0x0001bf40) finds triangles (packed corner indexes +0x3c into +0x34) whose bounds meet the box added
+// to the triangle list (+0x1000 {mesh, triangle}, count +0x1004, at most 0x200). Returns what the game leaves in eax
+uint32_t CM_GatherQuadTreeCandidates_r(uint32_t tree, uint32_t index, uint32_t node, uint32_t center, float half,
+                                       uint32_t mins, uint32_t maxs, uint32_t triangles, uint32_t brushes,
+                                       uint32_t entry_esp) {
+    KeepEsp keep;
+    const uint32_t ebp = entry_esp - 4;
+    const uint32_t f = (ebp & ~15u) - 0x70;  // the game's frame, after its three pushes
+    t_ctx->esp = f;
+    const int16_t word = at<int16_t>(node, 0);
+    if (word > 0) {
+        const float quarter = half * g(0x0083EB24);
+        const uint32_t child = f + 0x50;
+        uint32_t result = 0;
+        for (uint32_t q = 0; q < 4; q++) {
+            uint32_t mask = 0;
+            for (uint32_t k = 0; k < 2; k++) {
+                const float ta = at<float>(0x00963870, q * 16 + k * 4) * half;
+                const float a = at<float>(center, k * 4) + ta;
+                const float tb = at<float>(0x00960120, q * 16 + k * 4) * half;
+                const float b = at<float>(center, k * 4) + tb;
+                const float below = a - at<float>(maxs, k * 4);
+                const float above = at<float>(mins, k * 4) - b;
+                if (sse_max(below, above) < at<float>(0x0082E680, k * 4)) mask |= 1u << k;
+            }
+            if (mask != 3) {
+                result = maxs;
+                continue;
+            }
+            for (uint32_t k = 0; k < 4; k++) {
+                const float t = at<float>(0x0095FF30, q * 16 + k * 4) * quarter;
+                at<float>(child, k * 4) = at<float>(center, k * 4) + t;
+            }
+            const uint32_t next = at<uint32_t>(tree, 4) + (uint32_t(int32_t(word)) + q) * 2;
+            result = Call(0x002C6840, {tree, index, next, child, std::bit_cast<uint32_t>(quarter), mins, maxs,
+                                       triangles, brushes});
+        }
+        return result;
+    }
+    const uint32_t cm = ClipMap();
+    const uint32_t leaf = at<uint32_t>(tree, 0x0C) - uint32_t(int32_t(word)) * 8;
+    const int32_t count = at<int32_t>(leaf, 0);
+    if (count <= 0) return leaf;
+    for (int32_t i = 0; i < count; i++) {
+        const uint32_t id = at<uint16_t>(at<uint32_t>(leaf, 4), uint32_t(i) * 2);
+        const uint32_t object = int32_t(id) < at<int32_t>(tree, 0x30)
+                                    ? at<uint32_t>(tree, 0x34) + id * 0x50
+                                    : at<uint32_t>(tree, 0x3C) + (id - at<uint32_t>(tree, 0x30)) * 0x40;
+        if (at<uint32_t>(object, 0x0C) == at<uint32_t>(cm, 0x60)) continue;
+        at<uint32_t>(object, 0x0C) = at<uint32_t>(cm, 0x60);
+        uint32_t mask = 0;
+        for (uint32_t k = 0; k < 3; k++) {
+            const float c = at<float>(object, 0x10 + k * 4);
+            const float above = at<float>(mins, k * 4) - c;
+            const float below = c - at<float>(maxs, k * 4);
+            if (sse_max(below, above) < at<float>(object, 0x20 + k * 4)) mask |= 1u << k;
+        }
+        if (mask != 7) continue;
+        if (CallReg(&X86Context::ecx, object, at<uint32_t>(at<uint32_t>(object, 0), 0x20), {}) == 9) {
+            const int32_t n = at<int32_t>(brushes, 0x804);
+            if (!(n < 0x200)) continue;
+            const uint32_t slot = at<uint32_t>(brushes, 0x800) + uint32_t(n) * 4;
+            at<int32_t>(brushes, 0x804) = n + 1;
+            if (slot) at<uint32_t>(slot, 0) = object;
+            continue;
+        }
+        title_global<uint16_t>(0x0090A020) = 0;
+        title_global<uint16_t>(0x0090A024) = 0;
+        title_global<uint16_t>(0x0090A022) = at<uint16_t>(object, 0x40);
+        title_global<uint16_t>(0x0090A620) = 3;
+        auto next = [&] {
+            return uint16_t(CallRegs(0x0001BF40,
+                                     {{&X86Context::ecx, object}, {&X86Context::ebx, maxs}, {&X86Context::ebp, ebp}},
+                                     {mins, maxs}));
+        };
+        for (uint16_t tri = next(); tri != 0xFFFF; tri = next()) {
+            const uint32_t packed = at<uint32_t>(at<uint32_t>(object, 0x3C), uint32_t(tri) * 4);
+            const uint32_t verts = at<uint32_t>(object, 0x34);
+            const uint32_t v0 = verts + (packed & 0x3F) * 16, v1 = verts + ((packed >> 6) & 0x3F) * 16,
+                           v2 = verts + ((packed >> 12) & 0x3F) * 16;
+            uint32_t tmask = 0;
+            for (uint32_t k = 0; k < 3; k++) {
+                const float a = at<float>(v0, k * 4), b = at<float>(v1, k * 4), c = at<float>(v2, k * 4);
+                const float hi = sse_max(a, sse_max(b, c));
+                const float lo = sse_min(a, sse_min(b, c));
+                const float above = at<float>(mins, k * 4) - hi;
+                const float below = lo - at<float>(maxs, k * 4);
+                if (sse_max(below, above) < at<float>(0x0082E3C0, k * 4)) tmask |= 1u << k;
+            }
+            if (tmask != 7) continue;
+            const int32_t n = at<int32_t>(triangles, 0x1004);
+            if (!(n < 0x200)) continue;
+            const uint32_t slot = at<uint32_t>(triangles, 0x1000) + uint32_t(n) * 8;
+            at<int32_t>(triangles, 0x1004) = n + 1;
+            if (slot) {
+                at<uint32_t>(slot, 0) = object;
+                at<uint32_t>(slot, 4) = tri;
+            }
+        }
+    }
+    return uint32_t(count);
 }
 
 // the capsule against the temporary box model (0x0095f504), as the game's three callers set it up: start and end
@@ -2195,6 +2307,89 @@ uint32_t CM_TransformedSightTrace(uint32_t origin, uint32_t end, uint32_t start,
                     {lmins, lmaxs, model, mask, capsule, block});
 }
 
+// CM_TransformedBoxTrace: CM_BoxTrace against a model placed at origin with angles. The box centered (offset (mins +
+// maxs) * 0x0083eb24, local mins and maxs), start and end made local to the origin; a model other than the temporary
+// box (+0x48 not 0x1ff) with any angle not 0 turns them by its axes (AngleVectors, rows forward, -right, up;
+// 0x002c7220) and the capsule's offset (max z - radius) with them, else the offset is straight up. The capsule block
+// (offset, flag, radius the smaller of max x and max z, max z) and the trace (its fraction from the results) in the
+// game's own frame for CM_BoxTrace; a turned trace that hit nearer than the results' fraction has its plane's normal
+// turned back (the axes transposed, 0x002ba8e0). The end position start + (end - start) * fraction and the trace's
+// 0x40 bytes copied out; eax the end's address as the game leaves it
+uint32_t CM_TransformedBoxTrace(uint32_t origin, uint32_t maxs, uint32_t results, uint32_t start, uint32_t end,
+                                uint32_t mins, uint32_t model, uint32_t mask, uint32_t angles, uint32_t capsule,
+                                uint32_t entry_esp) {
+    KeepEsp keep;
+    const uint32_t f = ((entry_esp - 4) & ~15u) - 0x140;  // the game's frame, after its three pushes
+    const uint32_t lstart = f + 0x10, lend = f + 0x40, block = f + 0x80, axis = f + 0xB0, trace = f + 0xE0,
+                   lmins = f + 0x120, lmaxs = f + 0x130;
+    at<uint32_t>(f, 0x110) = 0;
+    at<uint32_t>(f, 0x114) = 0;
+    for (uint32_t k = 0; k < 4; k++) {
+        const float sum = at<float>(mins, k * 4) + at<float>(maxs, k * 4);
+        const float offs = sum * g(0x0083EB24);
+        at<float>(lmins, k * 4) = at<float>(mins, k * 4) - offs;
+        at<float>(lmaxs, k * 4) = at<float>(maxs, k * 4) - offs;
+        const float s1 = at<float>(start, k * 4) + offs;
+        at<float>(lstart, k * 4) = s1 - at<float>(origin, k * 4);
+        const float e1 = at<float>(end, k * 4) + offs;
+        at<float>(lend, k * 4) = e1 - at<float>(origin, k * 4);
+    }
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(f, 0x30 + k * 4) = at<uint32_t>(origin, k * 4);
+    bool turned = false;
+    if (model && at<uint32_t>(model, 0x48) != 0x1FF)
+        for (uint32_t k = 0; k < 3; k++)
+            if (!(at<float>(angles, k * 4) == 0.0f)) turned = true;
+    at<uint32_t>(f, 0x2C) = turned ? 1 : 0;
+    at<uint32_t>(block, 0x20) = capsule;
+    const float mx = at<float>(lmaxs, 0), mz = at<float>(lmaxs, 8);
+    const float r = mx > mz ? mz : mx;
+    at<float>(block, 0x28) = mz;
+    const float z = mz - r;
+    at<float>(block, 0x24) = r;
+    at<float>(f, 0x58) = z;
+    t_ctx->esp = f;
+    if (turned) {
+        const uint32_t fwd = f + 0x5C, right = f + 0x68, up = f + 0x74;
+        CallRegs(kAngleVectors, {{&X86Context::edi, right}, {&X86Context::esi, up}}, {angles, fwd});
+        for (uint32_t k = 0; k < 3; k++) {
+            at<float>(axis, k * 4) = at<float>(fwd, k * 4);
+            at<float>(axis, 0x10 + k * 4) = 0.0f - at<float>(right, k * 4);
+            at<float>(axis, 0x20 + k * 4) = at<float>(up, k * 4);
+        }
+        Mat34_RotateVector(lstart, axis);
+        Mat34_RotateVector(lend, axis);
+        const float a = at<float>(axis, 0x18) * z;
+        at<float>(block, 0) = at<float>(axis, 8) * z;
+        at<float>(block, 4) = 0.0f - a;
+        at<float>(block, 8) = at<float>(axis, 0x28) * z;
+    } else {
+        at<float>(block, 0) = 0.0f;
+        at<float>(block, 4) = 0.0f;
+        at<float>(block, 8) = z;
+    }
+    const float before = at<float>(results, 0x20);
+    at<float>(trace, 0x20) = before;
+    CallRegs(0x002E5030, {{&X86Context::eax, block}, {&X86Context::ecx, lmaxs}},
+             {trace, lstart, lend, lmins, model, mask, capsule});
+    const float fraction = at<float>(trace, 0x20);
+    if (turned && at<float>(results, 0x20) > fraction) {
+        Mat34_Transpose3(block, axis);
+        const uint32_t normal = f + 0x10;
+        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(normal, k * 4) = at<uint32_t>(trace, 0x10 + k * 4);
+        Mat34_RotateVector(normal, block);
+        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(trace, 0x10 + k * 4) = at<uint32_t>(normal, k * 4);
+    }
+    for (uint32_t k = 0; k < 4; k++) {
+        const float s = at<float>(start, k * 4);
+        at<float>(f, 0x40 + k * 4) = s;
+        const float d = at<float>(end, k * 4) - s;
+        const float m = fraction * d;
+        at<float>(trace, k * 4) = s + m;
+    }
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(results, i) = at<uint32_t>(trace, i);
+    return end;
+}
+
 // CM_ClipSegmentToBrush: Q3's clip of a segment against a brush without a work block: the six box faces (mins
 // with normal 0x0083eb34, then maxs with 0x0083eb20, center +0x10 and half size +0x20) and the side planes (+0x34,
 // count +0x30), enter and leave fractions with the epsilon 0x0083ec68, leave starting at *fraction. A miss is 0;
@@ -2428,6 +2623,90 @@ uint32_t CM_PushSphereOutOfListedObjects(uint32_t center, uint32_t out, float ra
         }
     }
     return (oend & ~0xFFu) | pushed;
+}
+
+// CM_PushCapsuleOutOfListedObjects (no caller in the game): three spheres up a capsule at the origin (z + radius, z +
+// radius + 0x0083f09c, z + 0x0083eda0 - radius) each pushed out of, in turn, the listed entities' brush models (count
+// +0, handles from +0x30; a live entity (0x0097a968 slots, the handle's high bits its serial) with brushes at +0xdc:
+// the point turned into its frame (G_GetEntityMatrix 0x002de120), pushed out of each brush (0x002c6400) and turned
+// back), the listed brushes (+0x800, count +0x804) and the listed triangles (+0x1000 {mesh, triangle}, count +0x1004:
+// its plane from mesh +0x44, its corners from the packed indexes at +0x3c into +0x34; 0x002d1f30); the origin is
+// written back after each sphere. al: anything pushed (eax 0 above it). The vectors in the game's own aligned frame
+uint32_t CM_PushCapsuleOutOfListedObjects(uint32_t origin, float radius, uint32_t triangles, uint32_t brushes,
+                                          uint32_t entities, uint32_t entry_esp) {
+    KeepEsp keep;
+    const uint32_t f = ((entry_esp - 4) & ~15u) - 0x100;  // the game's frame, after its three pushes
+    const uint32_t point = f + 0x10, plane = f + 0x40, v0 = f + 0x50, v1 = f + 0x60, v2 = f + 0x70, local = f + 0x80,
+                   matrix = f + 0x90;
+    t_ctx->esp = f;
+    float offs[3];
+    offs[1] = radius + g(0x0083F09C);
+    offs[0] = radius;
+    offs[2] = g(0x0083EDA0) - radius;
+    uint8_t pushed = 0;
+    auto brush = [&](uint32_t b, uint32_t p) {
+        t_ctx->xmm[2].f[0] = radius;
+        pushed |= uint8_t(CallRegs(0x002C6400, {{&X86Context::eax, b}, {&X86Context::esi, p}}, {p}));
+    };
+    for (uint32_t s = 0; s < 3; s++) {
+        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(point, k * 4) = at<uint32_t>(origin, k * 4);
+        at<float>(point, 8) = offs[s] + at<float>(point, 8);
+        uint32_t handles = entities + 0x30;
+        for (int32_t e = 0; e < at<int32_t>(entities, 0); e++, handles += 4) {
+            const uint32_t handle = at<uint32_t>(handles, 0);
+            const uint32_t slot = handle & 0xFFF;
+            if (!(int32_t(slot) < 0x540)) continue;
+            if ((handle >> 12) != title_global<uint32_t>(0x0097A96C + slot * 8)) continue;
+            const uint32_t ent = title_global<uint32_t>(0x0097A968 + slot * 8);
+            if (!ent || !at<uint32_t>(ent, 0xDC)) continue;
+            Call(0x002DE120, {ent, matrix});
+            float r[4][4];
+            for (uint32_t i = 0; i < 4; i++)
+                for (uint32_t k = 0; k < 4; k++) r[i][k] = at<float>(matrix, i * 16 + k * 4);
+            float d[4];
+            for (uint32_t k = 0; k < 4; k++) d[k] = at<float>(point, k * 4) - r[3][k];
+            for (uint32_t k = 0; k < 4; k++) {
+                const uint32_t row = k < 3 ? k : 2;
+                const float x = r[row][0] * d[0];
+                const float y = r[row][1] * d[1];
+                const float z = r[row][2] * d[2];
+                const float xy = x + y;
+                at<float>(local, k * 4) = xy + z;
+            }
+            const uint32_t list = at<uint32_t>(ent, 0xDC);
+            for (uint32_t j = 0; j < at<uint32_t>(list, 0); j++) brush(at<uint32_t>(list, 4) + j * 0x40, local);
+            float q[4];
+            for (uint32_t k = 0; k < 4; k++) q[k] = at<float>(local, k * 4);
+            for (uint32_t k = 0; k < 4; k++) {
+                const float x = r[0][k] * q[0];
+                const float a = r[3][k] + x;
+                const float y = r[1][k] * q[1];
+                const float b = a + y;
+                const float z = r[2][k] * q[2];
+                at<float>(point, k * 4) = b + z;
+            }
+        }
+        const int32_t nbrushes = at<int32_t>(brushes, 0x804);
+        for (int32_t i = 0; i < nbrushes; i++) brush(at<uint32_t>(at<uint32_t>(brushes, 0x800), uint32_t(i) * 4), point);
+        const int32_t ntriangles = at<int32_t>(triangles, 0x1004);
+        uint32_t entry = at<uint32_t>(triangles, 0x1000);
+        for (int32_t i = ntriangles; i > 0; i--, entry += 8) {
+            const uint32_t mesh = at<uint32_t>(entry, 0), tri = at<uint32_t>(entry, 4);
+            const uint32_t tplane = at<uint32_t>(mesh, 0x44) + tri * 16;
+            for (uint32_t k = 0; k < 4; k++) at<uint32_t>(plane, k * 4) = at<uint32_t>(tplane, k * 4);
+            const uint32_t packed = at<uint32_t>(at<uint32_t>(mesh, 0x3C), tri * 4);
+            const uint32_t verts = at<uint32_t>(mesh, 0x34);
+            const uint32_t corner[3] = {v0, v1, v2};
+            for (uint32_t c = 0; c < 3; c++)
+                for (uint32_t k = 0; k < 4; k++)
+                    at<uint32_t>(corner[c], k * 4) = at<uint32_t>(verts + ((packed >> (c * 6)) & 0x3F) * 16, k * 4);
+            pushed |= uint8_t(CallRegs(0x002D1F30, {{&X86Context::eax, point}, {&X86Context::ecx, point}},
+                                       {std::bit_cast<uint32_t>(radius), v0, v1, v2, plane}));
+        }
+        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(origin, k * 4) = at<uint32_t>(point, k * 4);
+        at<float>(origin, 8) = at<float>(origin, 8) - offs[s];
+    }
+    return pushed;
 }
 
 // CM_RayTraceCandidates: a ray (start on the stack, end in eax) through gathered triangles and brushes: the
@@ -3727,6 +4006,31 @@ uint32_t CM_WorldTreeManager_Construct(uint32_t manager) {
     return manager;
 }
 
+// CM_WorldTrees_Construct: the world trees record (0x0095f4fc; vtable 0x00832788, first its base's 0x00838220)
+// registered in the list of up to 20 (0x009719f8 count, 0x009719fc the list), its debug draw 0x0001d0d0 on the list of
+// up to 32 (0x00988780 count, 0x00988784 the list), the rest (+4 .. +0x19c) zeroed and the command 0x00833520 added
+// (Cmd_AddCommand 0x002ba5c0, handler 0x002afb90)
+uint32_t CM_WorldTrees_Construct(uint32_t trees) {
+    at<uint32_t>(trees, 0) = 0x00838220;
+    const int32_t count = title_global<int32_t>(0x009719F8);
+    if (count < 20) {
+        title_global<uint32_t>(0x009719FC + uint32_t(count) * 4) = trees;
+        title_global<int32_t>(0x009719F8) += 1;  // read again: a negative count's slot can be the count itself
+    }
+    at<uint32_t>(trees, 0) = 0x00832788;
+    const int32_t draws = title_global<int32_t>(0x00988780);
+    if (draws < 32) {
+        title_global<uint32_t>(0x00988784 + uint32_t(draws) * 4) = 0x0001D0D0;
+        title_global<int32_t>(0x00988780) += 1;
+    }
+    at<uint32_t>(trees, 0x0C) = 0;
+    for (uint32_t i = 0; i < 0x63; i++) at<uint32_t>(trees, 0x10 + i * 4) = 0;
+    at<uint32_t>(trees, 4) = 0;
+    at<uint32_t>(trees, 8) = 0;
+    Call(0x002BA5C0, {0x00833520, 0x002AFB90});
+    return trees;
+}
+
 namespace {
 // a block and its count (+4 the pointer, +0 the count) freed and cleared
 void FreeCountedBlock(uint32_t count_at, uint32_t block_at) {
@@ -3836,6 +4140,506 @@ void CM_BoxLeafnums_r_2(uint32_t list, uint32_t num) {
             num = uint32_t(Wrap(at<uint32_t>(node, 4 + side * 4) - nodes) >> 4);
         }
     }
+}
+
+// CM_RayHitsWorldMeshes: the nearest mesh triangle the segment start -> start + delta crosses facing it. The fraction
+// starts at 1 (0x0083eb20); each world tree whose bounds meet the segment's bounds has only the cell at the segment's
+// middle (CM_QuadTreeLeaf) searched: its objects other than brushes (type 9) whose box (center +0x10, half size +0x20)
+// meets the segment's bounds have their box tree walked (root +0x40, the walk stack at 0x0090a020; 0x0001bf40) and
+// each triangle (corners from the packed indexes +0x3c into +0x34, plane +0x44) whose plane . delta is not at or
+// above 0x0083eafc goes to CM_RayHitsTriangle with the fraction as the limit; a hit copies the plane out. al: any hit
+// (over the tree count, or the start's address when there are no trees). The vectors in the game's own aligned frame
+uint32_t CM_RayHitsWorldMeshes(uint32_t start, uint32_t delta, uint32_t plane_out, uint32_t fraction,
+                               uint32_t entry_esp) {
+    KeepEsp keep;
+    const uint32_t ebp = entry_esp - 4;
+    const uint32_t f = (ebp & ~15u) - 0xE0;  // the game's frame, after its three pushes
+    const uint32_t wmaxs = f + 0x70, wmins = f + 0x90, mid = f + 0xA0, center = f + 0xD0, size = f + 0x5C;
+    t_ctx->esp = f;
+    float end[4], lo[4], hi[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        const float s = at<float>(start, k * 4);
+        end[k] = s + at<float>(delta, k * 4);
+        hi[k] = sse_max(s, end[k]);
+        lo[k] = sse_min(s, end[k]);
+        const float sum = s + end[k];
+        at<float>(mid, k * 4) = g(0x0083EB24) * sum;
+    }
+    at<float>(fraction, 0) = g(0x0083EB20);
+    uint8_t hit = 0;
+    uint32_t trees = title_global<uint32_t>(0x0095F4FC);
+    if (!(at<int32_t>(trees, 0x0C) > 0)) return start & ~0xFFu;
+    uint32_t i = 0;
+    for (; int32_t(i) < at<int32_t>(trees, 0x0C); i++, trees = title_global<uint32_t>(0x0095F4FC)) {
+        const uint32_t tree = at<uint32_t>(trees, 0x10 + i * 4);
+        uint32_t mask = 0;
+        for (uint32_t k = 0; k < 3; k++) {
+            const float a = at<float>(tree, 0x40 + k * 4) - hi[k];
+            const float b = lo[k] - at<float>(tree, 0x50 + k * 4);
+            if (sse_max(a, b) < at<float>(0x0082E3C0, k * 4)) mask |= 1u << k;
+        }
+        if (mask != 7) continue;
+        const uint32_t leaf = CallReg(&X86Context::ecx, tree, kQuadTreeLeaf, {mid, center, size});
+        const int32_t count = at<int32_t>(leaf, 0);
+        for (int32_t j = 0; j < count; j++) {
+            const uint32_t id = at<uint16_t>(at<uint32_t>(leaf, 4), uint32_t(j) * 2);
+            const uint32_t object = int32_t(id) < at<int32_t>(tree, 0x30)
+                                        ? at<uint32_t>(tree, 0x34) + id * 0x50
+                                        : at<uint32_t>(tree, 0x3C) + (id - at<uint32_t>(tree, 0x30)) * 0x40;
+            if (CallReg(&X86Context::ecx, object, at<uint32_t>(at<uint32_t>(object, 0), 0x20), {}) == 9) continue;
+            uint32_t omask = 0;
+            for (uint32_t k = 0; k < 3; k++) {
+                const float c = at<float>(object, 0x10 + k * 4), h = at<float>(object, 0x20 + k * 4);
+                const float omin = c - h;
+                const float a = omin - hi[k];
+                const float omax = c + h;
+                const float b = lo[k] - omax;
+                if (sse_max(a, b) < at<float>(0x0082E3C0, k * 4)) omask |= 1u << k;
+            }
+            if (omask != 7) continue;
+            for (uint32_t k = 0; k < 4; k++) {
+                const float s = at<float>(start, k * 4);
+                at<float>(wmins, k * 4) = sse_min(s, end[k]);
+                at<float>(wmaxs, k * 4) = sse_max(s, end[k]);
+            }
+            title_global<uint16_t>(0x0090A020) = 0;
+            title_global<uint16_t>(0x0090A024) = 0;
+            title_global<uint16_t>(0x0090A022) = at<uint16_t>(object, 0x40);
+            title_global<uint16_t>(0x0090A620) = 3;
+            auto next = [&] {
+                return uint16_t(CallRegs(0x0001BF40, {{&X86Context::ecx, object}, {&X86Context::ebp, ebp}},
+                                         {wmins, wmaxs}));
+            };
+            for (uint16_t tri = next(); tri != 0xFFFF; tri = next()) {
+                const uint32_t packed = at<uint32_t>(at<uint32_t>(object, 0x3C), uint32_t(tri) * 4);
+                const uint32_t verts = at<uint32_t>(object, 0x34);
+                const uint32_t v0 = verts + (packed & 0x3F) * 16, v1 = verts + ((packed >> 6) & 0x3F) * 16,
+                               v2 = verts + ((packed >> 12) & 0x3F) * 16;
+                const uint32_t plane = at<uint32_t>(object, 0x44) + uint32_t(tri) * 16;
+                const float px = at<float>(plane, 0) * at<float>(delta, 0);
+                const float py = at<float>(plane, 4) * at<float>(delta, 4);
+                const float pz = at<float>(plane, 8) * at<float>(delta, 8);
+                const float pxy = px + py;
+                const float dot = pxy + pz;
+                if (dot >= g(0x0083EAFC)) continue;
+                if (!(CallRegs(kRayHitsTriangle, {{&X86Context::eax, v0}, {&X86Context::ecx, v1}},
+                               {start, delta, v2, at<uint32_t>(fraction, 0), fraction}) & 0xFF))
+                    continue;
+                for (uint32_t k = 0; k < 4; k++) at<uint32_t>(plane_out, k * 4) = at<uint32_t>(plane, k * 4);
+                hit = 1;
+            }
+        }
+    }
+    return (i & ~0xFFu) | hit;
+}
+
+// CM_SphereWorldMeshContacts (no caller in the game): a sphere's contacts with the world's mesh triangles. The count
+// starts at 0; each world tree whose bounds meet the sphere's box has only the cell at the center searched
+// (CM_QuadTreeLeaf): its objects other than brushes (type 9) whose box (center +0x10, half size +0x20) meets the
+// sphere's box have their box tree walked (root +0x40, the walk stack at 0x0090a020; 0x0001bf40) and each triangle
+// (corners from the packed indexes +0x3c into +0x34, plane +0x44) goes to CM_SphereTriangleContact (0x0001d340) with
+// the next point and normal slots (16 bytes each, no bound); a contact counts. Returns the trees record the game
+// leaves in eax. The box in the game's own aligned frame
+uint32_t CM_SphereWorldMeshContacts(uint32_t center, float radius, uint32_t points, uint32_t normals, uint32_t count,
+                                    uint32_t entry_esp) {
+    KeepEsp keep;
+    const uint32_t ebp = entry_esp - 4;
+    const uint32_t f = (ebp & ~15u) - 0x80;  // the game's frame, after its three pushes
+    const uint32_t hi = f + 0x50, lo = f + 0x60, cell = f + 0x70, size = f + 0x2C;
+    t_ctx->esp = f;
+    for (uint32_t k = 0; k < 4; k++) {
+        const float c = at<float>(center, k * 4);
+        at<float>(lo, k * 4) = c - radius;
+        at<float>(hi, k * 4) = c + radius;
+    }
+    at<uint32_t>(count, 0) = 0;
+    uint32_t trees = title_global<uint32_t>(0x0095F4FC);
+    for (int32_t i = 0; i < at<int32_t>(trees, 0x0C); i++, trees = title_global<uint32_t>(0x0095F4FC)) {
+        const uint32_t tree = at<uint32_t>(trees, 0x10 + uint32_t(i) * 4);
+        uint32_t mask = 0;
+        for (uint32_t k = 0; k < 3; k++) {
+            const float a = at<float>(tree, 0x40 + k * 4) - at<float>(hi, k * 4);
+            const float b = at<float>(lo, k * 4) - at<float>(tree, 0x50 + k * 4);
+            if (sse_max(a, b) < at<float>(0x0082E3C0, k * 4)) mask |= 1u << k;
+        }
+        if (mask != 7) continue;
+        const uint32_t leaf = CallReg(&X86Context::ecx, tree, kQuadTreeLeaf, {center, cell, size});
+        const int32_t n = at<int32_t>(leaf, 0);
+        for (int32_t j = 0; j < n; j++) {
+            const uint32_t id = at<uint16_t>(at<uint32_t>(leaf, 4), uint32_t(j) * 2);
+            const uint32_t object = int32_t(id) < at<int32_t>(tree, 0x30)
+                                        ? at<uint32_t>(tree, 0x34) + id * 0x50
+                                        : at<uint32_t>(tree, 0x3C) + (id - at<uint32_t>(tree, 0x30)) * 0x40;
+            if (CallReg(&X86Context::ecx, object, at<uint32_t>(at<uint32_t>(object, 0), 0x20), {}) == 9) continue;
+            uint32_t omask = 0;
+            for (uint32_t k = 0; k < 3; k++) {
+                const float c = at<float>(object, 0x10 + k * 4), h = at<float>(object, 0x20 + k * 4);
+                const float omin = c - h;
+                const float a = omin - at<float>(hi, k * 4);
+                const float omax = c + h;
+                const float b = at<float>(lo, k * 4) - omax;
+                if (sse_max(a, b) < at<float>(0x0082E3C0, k * 4)) omask |= 1u << k;
+            }
+            if (omask != 7) continue;
+            title_global<uint16_t>(0x0090A020) = 0;
+            title_global<uint16_t>(0x0090A024) = 0;
+            title_global<uint16_t>(0x0090A022) = at<uint16_t>(object, 0x40);
+            title_global<uint16_t>(0x0090A620) = 3;
+            auto next = [&] {
+                return uint16_t(
+                    CallRegs(0x0001BF40, {{&X86Context::ecx, object}, {&X86Context::ebp, ebp}}, {lo, hi}));
+            };
+            for (uint16_t tri = next(); tri != 0xFFFF; tri = next()) {
+                const uint32_t packed = at<uint32_t>(at<uint32_t>(object, 0x3C), uint32_t(tri) * 4);
+                const uint32_t verts = at<uint32_t>(object, 0x34);
+                const uint32_t v0 = verts + (packed & 0x3F) * 16, v1 = verts + ((packed >> 6) & 0x3F) * 16,
+                               v2 = verts + ((packed >> 12) & 0x3F) * 16;
+                const uint32_t plane = at<uint32_t>(object, 0x44) + uint32_t(tri) * 16;
+                const uint32_t slot = at<uint32_t>(count, 0) * 16;
+                const uint32_t contact =
+                    CallRegs(0x0001D340,
+                             {{&X86Context::eax, normals + slot}, {&X86Context::edx, plane}, {&X86Context::esi, points + slot},
+                              {&X86Context::ecx, center}},
+                             {center, std::bit_cast<uint32_t>(radius), v0, v1, v2});
+                if (contact & 0xFF) at<uint32_t>(count, 0) = at<uint32_t>(count, 0) + 1;
+            }
+        }
+    }
+    return trees;
+}
+
+// CM_SightTraceRayThroughWorldTrees: the sight (any hit) version of the world trees' ray walk. A segment shorter
+// than sqrt(0x0083eb94) hits nothing. Each world tree (0x0095f4fc: +0xc count, +0x10 the trees) whose bounds (+0x40
+// mins, +0x50 maxs) meet the segment's bounds and that the segment crosses (CM_SegmentOverlapsBox) has its quad tree
+// cells along the segment gathered (0x002c6bf0 into the 0x30-byte list at 0x009638c0, count 0x00960030). Each cell's
+// objects (+4 word indexes: brushes of 0x50 bytes at tree +0x34 below +0x30, meshes of 0x40 at +0x3c above) not yet
+// marked with the checkcount (clip map +0x60) and in the content mask (+0xf8) are marked; one whose box (center +0x10,
+// half size +0x20) misses the clipped bounds ends the cell when the segment's maxs x less its mins x is not at least
+// 0x0082e6a0; else one the segment crosses is a brush (type 9) the box trace takes below the fraction 1, or a mesh
+// CM_SegmentCrossesMesh (0x002d1980) finds crossed: it goes to 0x0094cba0 and the answer is 1. The game's al over what
+// eax last held; the vectors in the game's own aligned frame
+uint32_t CM_SightTraceRayThroughWorldTrees(uint32_t tw, uint32_t start, uint32_t end, uint32_t entry_esp) {
+    KeepEsp keep;
+    const uint32_t f = ((entry_esp - 4) & ~15u) - 0x100;  // the game's frame, after its three pushes
+    const uint32_t delta = f + 0xD0, omins = f + 0x40, omaxs = f + 0xA0, bmins = f + 0xE0, bmaxs = f + 0xF0;
+    float sq[4], lo[4], hi[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        const float s = at<float>(start, k * 4), e = at<float>(end, k * 4);
+        const float d = e - s;
+        at<float>(delta, k * 4) = d;
+        sq[k] = d * d;
+        lo[k] = sse_min(s, e);
+        hi[k] = sse_max(s, e);
+    }
+    float length2 = sq[0] + sq[1];
+    length2 = length2 + sq[2];
+    if (g(0x0083EB94) > length2) return start & ~0xFFu;
+    t_ctx->esp = f;
+    const uint32_t cm = ClipMap();
+    uint32_t trees = title_global<uint32_t>(0x0095F4FC);
+    uint32_t i = 0;
+    for (; int32_t(i) < at<int32_t>(trees, 0x0C); i++) {
+        const uint32_t tree = at<uint32_t>(trees, 0x10 + i * 4);
+        const uint32_t tmins = tree + 0x40, tmaxs = tree + 0x50;
+        uint32_t mask = 0;
+        for (uint32_t k = 0; k < 4; k++) {
+            const float a = at<float>(tmins, k * 4) - hi[k];
+            const float b = lo[k] - at<float>(tmaxs, k * 4);
+            if (sse_max(a, b) < at<float>(0x0082E3C0, k * 4)) mask |= 1u << k;
+        }
+        if ((mask & 7) != 7) continue;
+        if (!(CM_SegmentOverlapsBox(start, end, tmins, tmaxs) & 0xFF))
+            continue;
+        float clo[4], chi[4];
+        for (uint32_t k = 0; k < 4; k++) {
+            clo[k] = sse_max(lo[k], at<float>(tmins, k * 4));
+            chi[k] = sse_min(hi[k], at<float>(tmaxs, k * 4));
+        }
+        title_global<uint32_t>(0x00960030) = 0;
+        title_global<uint32_t>(0x00960034) = 0x009638C0;
+        Call(kQuadTreeTraceLeafs_r, {tree, 0, start, end, tree + 0x10, at<uint32_t>(tree, 0x20)});
+        for (uint32_t j = 0; j < title_global<uint32_t>(0x00960030); j++) {
+            const uint32_t leaf = at<uint32_t>(title_global<uint32_t>(0x00960034), j * 0x30);
+            const int32_t count = at<int32_t>(leaf, 0);
+            for (int32_t n = 0; n < count; n++) {
+                const uint32_t index = at<uint16_t>(at<uint32_t>(leaf, 4), uint32_t(n) * 2);
+                const uint32_t object = int32_t(index) < at<int32_t>(tree, 0x30)
+                                            ? at<uint32_t>(tree, 0x34) + index * 0x50
+                                            : at<uint32_t>(tree, 0x3C) + (index - at<uint32_t>(tree, 0x30)) * 0x40;
+                if (at<uint32_t>(object, 0x0C) == at<uint32_t>(cm, 0x60)) continue;
+                if (!(at<uint32_t>(tw, 0xF8) & at<uint32_t>(object, 8))) continue;
+                at<uint32_t>(object, 0x0C) = at<uint32_t>(cm, 0x60);
+                float ol[4];
+                uint32_t omask = 0;
+                for (uint32_t k = 0; k < 4; k++) {
+                    const float c = at<float>(object, 0x10 + k * 4), h = at<float>(object, 0x20 + k * 4);
+                    ol[k] = c - h;
+                    const float oh = c + h;
+                    at<float>(omins, k * 4) = ol[k];
+                    at<float>(omaxs, k * 4) = oh;
+                    const float a = ol[k] - chi[k];
+                    const float b = clo[k] - oh;
+                    if (sse_max(a, b) < at<float>(0x0082E3C0, k * 4)) omask |= 1u << k;
+                }
+                if ((omask & 7) != 7) {
+                    const float reach = hi[0] - ol[0];
+                    if (!(g(0x0082E6A0) <= reach)) break;
+                    continue;
+                }
+                if (!(CM_SegmentOverlapsBox(start, end, omins, omaxs) & 0xFF))
+                    continue;
+                const uint32_t type = CallReg(&X86Context::ecx, object, at<uint32_t>(at<uint32_t>(object, 0), 0x20), {});
+                uint32_t hit;
+                if (type == 9) {
+                    hit = CallEax(kTraceBoxThroughBrush, tw, {object});
+                    if (!(g(0x0083EB20) > at<float>(tw, 0x120))) continue;
+                } else {
+                    for (uint32_t k = 0; k < 4; k++) {
+                        at<float>(bmaxs, k * 4) = sse_min(chi[k], at<float>(omaxs, k * 4));
+                        at<float>(bmins, k * 4) = sse_max(clo[k], ol[k]);
+                    }
+                    hit = CallRegs(kSegmentCrossesMesh, {{&X86Context::esi, object}, {&X86Context::edi, bmaxs}},
+                                   {start, end, delta, bmins});
+                    if (!(hit & 0xFF)) continue;
+                }
+                title_global<uint32_t>(0x0094CBA0) = object;
+                return (hit & ~0xFFu) | 1;
+            }
+        }
+        trees = title_global<uint32_t>(0x0095F4FC);
+    }
+    if (i == 0) return uint32_t(at<int32_t>(trees, 0x0C)) & ~0xFFu;
+    return i & ~0xFFu;
+}
+
+// CM_SightTrace: whether a box or capsule moving from start (ecx) to end (eax) is blocked, in a model or the world. The
+// checkcount (clip map +0x60) bumped; a sight trace's work (0x170 bytes, zeroed) built in the game's own aligned frame:
+// the box centered (offset (mins + maxs) * 0x0083eb24 added to start and end, taken from mins and maxs), the delta
+// (+0xe0) and its squared length (+0xf0), the mask (+0xf8), the fraction 1 (+0x120); the capsule block (+0x140, 0x30
+// bytes) copied from the caller's, or made from the flag: radius (+0x164) the smaller of max x and max z (max x unless
+// it is larger), the half height (+0x168) max z, the axis offset {0, 0, max z - radius}. The bounds (+0x20, +0x30)
+// around both ends widened by the box, or for a capsule by |offset| + radius (kept at +0x150); the box's eight corners
+// (+0x60, 16 bytes apart); a ray (+0xfc) when max y + max x + max z equals 0x0083eafc. A model: the temporary box (+0x48
+// 0x1fe) outside the mask answers 0, else its capsule (0x002da1d0) or box (0x002d3e10) sight test; another model its
+// brushes (0x002d41f0). The world: the checkcount bumped again, the ray walk (0x2d2f90) or the capsule walk (0x2e1740),
+// 1 when blocked, else 0
+uint32_t CM_SightTrace(uint32_t end, uint32_t start, uint32_t mins, uint32_t maxs, uint32_t model, uint32_t mask,
+                       uint32_t capsule, uint32_t block, uint32_t entry_esp) {
+    KeepEsp keep;
+    const uint32_t f = ((entry_esp - 4) & ~15u) - 0x1A0;  // the game's frame, after its three pushes
+    const uint32_t w = f + 0x30;
+    t_ctx->esp = f;
+    const uint32_t cm = ClipMap();
+    at<uint32_t>(f, 0x160) = 0;
+    at<uint32_t>(f, 0x164) = 0;
+    at<uint32_t>(cm, 0x60) = at<uint32_t>(cm, 0x60) + 1;
+    Call(0x002971A0, {w, 0, 0x170});
+    at<uint32_t>(w, 0xF8) = mask;
+    at<float>(w, 0x120) = g(0x0083EB20);
+    const float half = g(0x0083EB24);
+    float lmins[4], lmaxs[4], s[4], e[4], d[4], sq[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        const float sum = at<float>(mins, k * 4) + at<float>(maxs, k * 4);
+        const float mid = sum * half;
+        lmins[k] = at<float>(mins, k * 4) - mid;
+        lmaxs[k] = at<float>(maxs, k * 4) - mid;
+        s[k] = at<float>(start, k * 4) + mid;
+        e[k] = at<float>(end, k * 4) + mid;
+        d[k] = e[k] - s[k];
+        at<float>(w, 0xE0 + k * 4) = d[k];
+    }
+    for (uint32_t k = 0; k < 4; k++) {
+        at<float>(w, 0x40 + k * 4) = lmins[k];
+        at<float>(w, 0x50 + k * 4) = lmaxs[k];
+        at<float>(w, k * 4) = s[k];
+        at<float>(w, 0x10 + k * 4) = e[k];
+        sq[k] = d[k] * d[k];
+    }
+    float length2 = sq[0] + sq[1];
+    length2 = length2 + sq[2];
+    at<float>(f, 0x10) = length2;
+    at<float>(f, 0x14) = sq[1];
+    at<float>(f, 0x18) = sq[2];
+    at<float>(f, 0x1C) = sq[3];
+    at<float>(w, 0xF0) = length2;
+    float radius;
+    if (block) {
+        for (uint32_t i = 0; i < 0x30; i += 4) at<uint32_t>(w, 0x140 + i) = at<uint32_t>(block, i);
+        radius = at<float>(w, 0x164);
+    } else {
+        at<uint32_t>(w, 0x160) = capsule;
+        radius = lmaxs[0] > lmaxs[2] ? lmaxs[2] : lmaxs[0];
+        at<float>(w, 0x140) = 0.0f;
+        at<float>(w, 0x144) = 0.0f;
+        at<float>(w, 0x148) = lmaxs[2] - radius;
+        at<float>(w, 0x164) = radius;
+        at<float>(w, 0x168) = lmaxs[2];
+    }
+    const uint32_t flag = at<uint32_t>(w, 0x160);
+    float lo[4], hi[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        lo[k] = sse_min(s[k], e[k]);
+        hi[k] = sse_max(s[k], e[k]);
+    }
+    if (flag) {
+        for (uint32_t k = 0; k < 4; k++) {
+            const float a = std::bit_cast<float>(at<uint32_t>(w, 0x140 + k * 4) & ~at<uint32_t>(0x0082E0B0, k * 4));
+            const float ext = a + radius;
+            at<float>(w, 0x150 + k * 4) = ext;
+            lo[k] = lo[k] - ext;
+            hi[k] = hi[k] + ext;
+        }
+    } else {
+        for (uint32_t k = 0; k < 4; k++) {
+            lo[k] = lo[k] + lmins[k];
+            hi[k] = hi[k] + lmaxs[k];
+        }
+    }
+    for (uint32_t k = 0; k < 4; k++) {
+        at<float>(w, 0x20 + k * 4) = lo[k];
+        at<float>(w, 0x30 + k * 4) = hi[k];
+    }
+    for (uint32_t c = 0; c < 8; c++) {
+        at<float>(w, 0x60 + c * 16) = c & 1 ? lmaxs[0] : lmins[0];
+        at<float>(w, 0x64 + c * 16) = c & 2 ? lmaxs[1] : lmins[1];
+        at<float>(w, 0x68 + c * 16) = c & 4 ? lmaxs[2] : lmins[2];
+    }
+    const float yx = lmaxs[1] + lmaxs[0];
+    const float sum = yx + lmaxs[2];
+    at<uint32_t>(w, 0xFC) = sum == g(0x0083EAFC) ? 1 : 0;
+    if (model) {
+        if (at<uint32_t>(model, 0x48) == 0x1FE) {
+            const uint32_t box = at<uint32_t>(title_global<uint32_t>(0x0095F504), 4);
+            if (!(at<uint32_t>(box, 8) & mask)) return 0;
+            if (flag) return CallEax(0x002DA1D0, w, {});
+            return CallReg(&X86Context::esi, w, 0x002D3E10, {});
+        }
+        return CallReg(&X86Context::esi, model, 0x002D41F0, {w});
+    }
+    at<uint32_t>(cm, 0x60) = at<uint32_t>(cm, 0x60) + 1;
+    uint32_t hit;
+    if (at<uint32_t>(w, 0xFC)) hit = Call(0x002D2F90, {w, w, w + 0x10});
+    else hit = CallReg(&X86Context::edi, w, 0x002E1740, {});
+    return (hit & 0xFF) ? 1u : 0u;
+}
+
+// CM_BoxTrace: a box or capsule moved from start to end through a model or the world, into results (0x40 bytes: the
+// end position, then the trace's plane, fraction and flags). Without a capsule block the fraction (+0x20) starts at
+// 1, else the caller's stays. The checkcount (clip map +0x60) bumped; the trace work (0x170 bytes, zeroed) built in
+// the game's own aligned frame as CM_SightTrace's (the fraction +0x120 from the results; the capsule block copied or
+// made from the flag; the bounds widened by the box, or for a capsule by |offset| + radius; the box's eight corners).
+// Start equal to end in x, y and z is a position test: the temporary box (+0x48 0x1fe) in the mask by its capsule
+// (0x002cb5a0) or box (0x002d4250) test, another model's brushes (0x002cb560), the world's trees (0x002da9d0). Else a
+// ray (+0xfc) when max y + max z + max x equals 0x0083eafc, the capsule's extents kept at +0x150, then the temporary
+// box's capsule (0x002dab20) or box (0x002d4360) trace, a model's brushes (0x002d4f10) or the world (0x002e4980). The
+// end position start + delta * fraction (+0x100) and the trace's 0x40 bytes copied out. eax: the start's third word
+uint32_t CM_BoxTrace(uint32_t block, uint32_t maxs, uint32_t results, uint32_t start, uint32_t end, uint32_t mins,
+                     uint32_t model, uint32_t mask, uint32_t capsule, uint32_t entry_esp) {
+    KeepEsp keep;
+    const uint32_t f = ((entry_esp - 4) & ~15u) - 0x1A0;  // the game's frame, after its three pushes
+    const uint32_t w = f + 0x30;
+    t_ctx->esp = f;
+    if (!block) at<float>(results, 0x20) = g(0x0083EB20);
+    const uint32_t cm = ClipMap();
+    at<uint32_t>(f, 0x160) = 0;
+    at<uint32_t>(f, 0x164) = 0;
+    at<uint32_t>(cm, 0x60) = at<uint32_t>(cm, 0x60) + 1;
+    Call(0x002971A0, {w, 0, 0x170});
+    at<uint32_t>(w, 0x120) = at<uint32_t>(results, 0x20);
+    at<uint32_t>(w, 0xF8) = mask;
+    const float half = g(0x0083EB24);
+    float lmins[4], lmaxs[4], s[4], e[4], d[4], sq[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        const float sum = at<float>(mins, k * 4) + at<float>(maxs, k * 4);
+        const float mid = sum * half;
+        lmins[k] = at<float>(mins, k * 4) - mid;
+        lmaxs[k] = at<float>(maxs, k * 4) - mid;
+        s[k] = at<float>(start, k * 4) + mid;
+        e[k] = at<float>(end, k * 4) + mid;
+        d[k] = e[k] - s[k];
+        at<float>(w, 0xE0 + k * 4) = d[k];
+        sq[k] = d[k] * d[k];
+    }
+    for (uint32_t k = 0; k < 4; k++) {
+        at<float>(w, 0x40 + k * 4) = lmins[k];
+        at<float>(w, 0x50 + k * 4) = lmaxs[k];
+        at<float>(w, k * 4) = s[k];
+        at<float>(w, 0x10 + k * 4) = e[k];
+    }
+    float length2 = sq[0] + sq[1];
+    length2 = length2 + sq[2];
+    at<float>(w, 0xF0) = length2;
+    float radius;
+    if (block) {
+        for (uint32_t i = 0; i < 0x30; i += 4) at<uint32_t>(w, 0x140 + i) = at<uint32_t>(block, i);
+        radius = at<float>(w, 0x164);
+    } else {
+        at<uint32_t>(w, 0x160) = capsule;
+        radius = lmaxs[0] > lmaxs[2] ? lmaxs[2] : lmaxs[0];
+        at<float>(w, 0x140) = 0.0f;
+        at<float>(w, 0x144) = 0.0f;
+        at<float>(w, 0x148) = lmaxs[2] - radius;
+        at<float>(w, 0x164) = radius;
+        at<float>(w, 0x168) = lmaxs[2];
+    }
+    const uint32_t flag = at<uint32_t>(w, 0x160);
+    float lo[4], hi[4], ext[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        lo[k] = sse_min(s[k], e[k]);
+        hi[k] = sse_max(s[k], e[k]);
+        const float a = std::bit_cast<float>(at<uint32_t>(w, 0x140 + k * 4) & ~at<uint32_t>(0x0082E0B0, k * 4));
+        ext[k] = a + radius;
+        at<float>(f, 0x10 + k * 4) = ext[k];
+        if (flag) {
+            lo[k] = lo[k] - ext[k];
+            hi[k] = hi[k] + ext[k];
+        } else {
+            lo[k] = lo[k] + lmins[k];
+            hi[k] = hi[k] + lmaxs[k];
+        }
+        at<float>(w, 0x20 + k * 4) = lo[k];
+        at<float>(w, 0x30 + k * 4) = hi[k];
+    }
+    for (uint32_t c = 0; c < 8; c++) {
+        at<float>(w, 0x60 + c * 16) = c & 1 ? lmaxs[0] : lmins[0];
+        at<float>(w, 0x64 + c * 16) = c & 2 ? lmaxs[1] : lmins[1];
+        at<float>(w, 0x68 + c * 16) = c & 4 ? lmaxs[2] : lmins[2];
+    }
+    const bool still = at<float>(start, 0) == at<float>(end, 0) && at<float>(start, 4) == at<float>(end, 4) &&
+                       at<float>(start, 8) == at<float>(end, 8);
+    const bool box_masked = model && at<uint32_t>(model, 0x48) == 0x1FE &&
+                            !(at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F504), 4), 8) & mask);
+    if (still) {
+        if (!model) {
+            CallReg(&X86Context::edi, w, 0x002DA9D0, {});
+        } else if (at<uint32_t>(model, 0x48) != 0x1FE) {
+            CallRegs(0x002CB560, {{&X86Context::ecx, w}, {&X86Context::esi, model}}, {});
+        } else if (!box_masked) {
+            if (flag) CallEax(0x002CB5A0, w, {});
+            else CallReg(&X86Context::esi, w, 0x002D4250, {});
+        }
+    } else {
+        const float yz = lmaxs[1] + lmaxs[2];
+        const float sum = yz + lmaxs[0];
+        at<uint32_t>(w, 0xFC) = sum == g(0x0083EAFC) ? 1 : 0;
+        if (flag)
+            for (uint32_t k = 0; k < 4; k++) at<float>(w, 0x150 + k * 4) = ext[k];
+        if (!model) {
+            CallRegs(0x002E4980, {{&X86Context::eax, w}, {&X86Context::esi, w}, {&X86Context::ebx, w + 0x10}}, {});
+        } else if (at<uint32_t>(model, 0x48) != 0x1FE) {
+            CallRegs(0x002D4F10, {{&X86Context::esi, w}, {&X86Context::edi, model}}, {});
+        } else if (!box_masked) {
+            if (flag) CallEax(0x002DAB20, w, {});
+            else CallReg(&X86Context::esi, w, 0x002D4360, {});
+        }
+    }
+    const float fraction = at<float>(w, 0x120);
+    for (uint32_t k = 0; k < 4; k++) {
+        const float m = at<float>(w, 0xE0 + k * 4) * fraction;
+        at<float>(w, 0x100 + k * 4) = at<float>(start, k * 4) + m;
+    }
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(results, i) = at<uint32_t>(w, 0x100 + i);
+    return at<uint32_t>(start, 8);
 }
 
 // CM_SightTraceRay: whether the ray from start (edi) to end (esi, 4-vectors) is blocked by the world: the checkcount
@@ -4473,6 +5277,12 @@ DECOMP_FUNC(002CAB00) {
     decomp::ReturnCdecl(ctx);
 }
 
+// the record in esi; it is returned in eax
+DECOMP_FUNC(002D8A10) {
+    ctx.eax = decomp::CM_WorldTrees_Construct(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
 // the manager in ebx; it is returned in eax
 DECOMP_FUNC(002D0D60) {
     ctx.eax = decomp::CM_WorldTreeManager_Construct(ctx.ebx);
@@ -4524,6 +5334,66 @@ DECOMP_FUNC(003765D0) {
 // the list and the node number on the stack
 DECOMP_FUNC(002CC750) {
     decomp::CM_BoxLeafnums_r_2(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the origin in eax, maxs in ecx; results, start, end, mins, model, mask, angles and capsule flag on the stack
+DECOMP_FUNC(002E70C0) {
+    using decomp::Arg;
+    ctx.eax = decomp::CM_TransformedBoxTrace(ctx.eax, ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3),
+                                             Arg(ctx, 4), Arg(ctx, 5), Arg(ctx, 6), Arg(ctx, 7), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the capsule block in eax, maxs in ecx; results, start, end, mins, model, mask and capsule flag on the stack
+DECOMP_FUNC(002E5030) {
+    using decomp::Arg;
+    ctx.eax = decomp::CM_BoxTrace(ctx.eax, ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4),
+                                  Arg(ctx, 5), Arg(ctx, 6), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// end in eax, start in ecx; mins, maxs, model, mask, capsule flag and capsule block on the stack; the answer in eax
+DECOMP_FUNC(002E4C00) {
+    using decomp::Arg;
+    ctx.eax = decomp::CM_SightTrace(ctx.eax, ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4),
+                                    Arg(ctx, 5), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// center, radius, points, normals and count on the stack
+DECOMP_FUNC(002D9DB0) {
+    ctx.eax = decomp::CM_SphereWorldMeshContacts(decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1), decomp::Arg(ctx, 2),
+                                                 decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// start, delta, plane out and fraction (in/out) on the stack; the answer in al
+DECOMP_FUNC(002D27C0) {
+    ctx.eax = decomp::CM_RayHitsWorldMeshes(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                            decomp::Arg(ctx, 3), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// tree, its index, node, center, half size, mins, maxs, triangle and brush lists on the stack
+DECOMP_FUNC(002C6840) {
+    using decomp::Arg;
+    ctx.eax = decomp::CM_GatherQuadTreeCandidates_r(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), decomp::ArgF(ctx, 4),
+                                                    Arg(ctx, 5), Arg(ctx, 6), Arg(ctx, 7), Arg(ctx, 8), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// origin, radius, triangles, brushes, entities on the stack; the answer in al
+DECOMP_FUNC(00259990) {
+    ctx.eax = decomp::CM_PushCapsuleOutOfListedObjects(decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1), decomp::Arg(ctx, 2),
+                                                       decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the trace work, start and end on the stack; the answer in al over what eax last held
+DECOMP_FUNC(002D2F90) {
+    ctx.eax = decomp::CM_SightTraceRayThroughWorldTrees(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                                        ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
 
