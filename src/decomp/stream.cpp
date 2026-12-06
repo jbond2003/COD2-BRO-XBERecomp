@@ -415,6 +415,28 @@ uint32_t StreamMem_HasSpace(X86Context& c, uint32_t esp0) {
     return (info & ~0xFFu) | (above ? 0u : 1u);
 }
 
+// Pack_DecodeRelocWord: a packed relocation word split in two: a negative word is a whole value (bit 30 kept only
+// when bit 30 is set) and 0; else its low (31 - bits) bits, sign-extended from their top bit, and the bits above
+void Pack_DecodeRelocWord(X86Context& ctx, uint32_t word, uint32_t bits, uint32_t out_low, uint32_t out_high,
+                          uint32_t esp0) {
+    at<uint32_t>(esp0, -4) = ctx.esi;  // its pushes
+    at<uint32_t>(esp0, -8) = ctx.edi;
+    const uint32_t shift = 0x1Fu - bits;
+    if (int32_t(word) < 0) {
+        if (!(word & 0x40000000u)) word &= 0x7FFFFFFFu;
+        at<uint32_t>(out_low, 0) = word;
+        at<uint32_t>(out_high, 0) = 0;
+        ctx.eax = out_low, ctx.ecx = out_high;
+        return;
+    }
+    uint32_t low = ((1u << (shift & 31)) - 1) & word;
+    const uint32_t sign = ~((1u << ((shift - 1) & 31)) - 1);
+    if (low & sign) low |= sign;
+    at<uint32_t>(out_low, 0) = low;
+    at<uint32_t>(out_high, 0) = (word & 0x7FFFFFFFu) >> (shift & 31);
+    ctx.eax = out_high, ctx.ecx = shift, ctx.edx = out_low;
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -537,4 +559,11 @@ DECOMP_FUNC(0028D8B0) {
 DECOMP_FUNC(0028D360) {
     ctx.eax = decomp::StreamMem_HasSpace(ctx, ctx.esp);
     ctx.esp += 0x14;
+}
+
+// the word, the bit count and the two outputs on the stack
+DECOMP_FUNC(00055B40) {
+    using decomp::Arg;
+    decomp::Pack_DecodeRelocWord(ctx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), ctx.esp);
+    decomp::ReturnCdecl(ctx);
 }

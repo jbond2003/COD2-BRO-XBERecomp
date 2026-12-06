@@ -579,6 +579,108 @@ void Vec3NormalizeSimd(X86Context& ctx, uint32_t v) {
     ctx.xmm[1] = x1, ctx.xmm[2] = x2, ctx.xmm[3] = x3;
 }
 
+// HashMap_Find / HashMap_Find_2: the iterator of a key in a hash map (this in ecx: +0x08 the end node, +0x14 the
+// buckets' list positions, +0x20 the mask, +0x24 the bucket count; nodes keyed at +0x08, unsigned in the first and
+// signed in the second), the bucket's sorted nodes walked to the first not below the key, the end when it is not
+// the key; stored at out and returned. The game keeps the node it stopped on in its key argument's slot.
+template <bool kSigned>
+uint32_t HashMap_FindThis(X86Context& ctx, uint32_t map, uint32_t esp0) {
+    const uint32_t out = kernel::R32(esp0 + 4);
+    const uint32_t mask = at<uint32_t>(map, 0x20);
+    const uint32_t key = at<uint32_t>(kernel::R32(esp0 + 8), 0);
+    at<uint32_t>(esp0, -4) = map;  // its pushes of ecx, esi and edi
+    at<uint32_t>(esp0, -8) = ctx.esi;
+    at<uint32_t>(esp0, -12) = ctx.edi;
+    uint32_t bucket = (key ^ 0xDEADBEEFu) & mask;
+    if (!(at<uint32_t>(map, 0x24) > bucket)) bucket += 0xFFFFFFFFu - (mask >> 1);
+    const uint32_t slot = at<uint32_t>(map, 0x14) + bucket * 4;
+    const uint32_t last = at<uint32_t>(slot, 4);
+    auto below = [](uint32_t a, uint32_t b) { return kSigned ? int32_t(a) < int32_t(b) : a < b; };
+    uint32_t node = at<uint32_t>(slot, 0);
+    kernel::W32(esp0 + 8, node);
+    if (node != last) {
+        for (;;) {
+            if (!below(at<uint32_t>(node, 8), key)) {
+                kernel::W32(esp0 + 8, node);
+                uint32_t found = node;
+                if (below(key, at<uint32_t>(node, 8))) {
+                    found = at<uint32_t>(map, 8);
+                    at<uint32_t>(esp0, -4) = found;
+                }
+                ctx.edx = last;
+                at<uint32_t>(out, 0) = found;
+                ctx.ecx = at<uint32_t>(esp0, -4);  // its pop of ecx (the end node over it when the key was missing)
+                return out;
+            }
+            node = at<uint32_t>(node, 0);
+            if (node == last) break;
+        }
+        kernel::W32(esp0 + 8, node);
+    }
+    ctx.edx = at<uint32_t>(map, 8);
+    ctx.ecx = map;
+    at<uint32_t>(out, 0) = ctx.edx;
+    return out;
+}
+
+// MemContext_FindById: a memory context by its id (this in ecx: +0x18 the context list, +0x38 the zone records by
+// id, +0x1c4 the contexts found so far by id), through the zone record when it has one, else the list searched for
+// the id (+0x28); cached for the next time; 0 for none or id -1
+uint32_t MemContext_FindById(X86Context& ctx, uint32_t self, int32_t id, uint32_t esp0) {
+    at<uint32_t>(esp0, -4) = ctx.ebx;  // its pushes
+    at<uint32_t>(esp0, -8) = ctx.edi;
+    const uint32_t list = at<uint32_t>(self, 0x18);
+    ctx.edx = list;
+    if (list == 0 || id == -1) return 0;
+    const uint32_t cache = self + uint32_t(id) * 4 + 0x1C4;
+    if (const uint32_t found = at<uint32_t>(cache, 0)) return found;
+    at<uint32_t>(esp0, -12) = ctx.esi;
+    const uint32_t record = at<uint32_t>(self + uint32_t(id) * 4, 0x38);
+    if (record != 0 && at<uint32_t>(record, 0x78) != 0) {
+        const uint32_t found = CallScratch(0x0028D8B0, {{&X86Context::esi, record},  // ZoneRecord_GetContext
+                                                        {&X86Context::eax, at<uint32_t>(record, 0x78)}}, {});
+        at<uint32_t>(cache, 0) = found;
+        return found;
+    }
+    at<uint32_t>(esp0, -16) = ctx.ebp;
+    const int32_t count = at<int32_t>(list, 0x10);
+    uint32_t i = 0;
+    ctx.ecx = 0;
+    if (count > 0) {
+        do {
+            const uint32_t index = i < at<uint32_t>(list, 0x10) ? i : 0;
+            const uint32_t entry = at<uint32_t>(at<uint32_t>(list, 0x14), index * 4);
+            if (at<int32_t>(entry, 0x28) == id) {
+                ctx.ecx = i;
+                at<uint32_t>(cache, 0) = entry;
+                return entry;
+            }
+            i++;
+            ctx.ecx = i;
+        } while (int32_t(i) < count);
+    }
+    return 0;
+}
+
+// std_vector_Erase4: words [first, last) taken out of a vector of words (this in ecx, +0x08 its end), the rest moved
+// down; the iterator to where they were, at out
+uint32_t std_vector_Erase4(X86Context& ctx, uint32_t vec, uint32_t out, uint32_t first, uint32_t last, uint32_t esp0) {
+    at<uint32_t>(esp0, -4) = ctx.edi;  // its pushes
+    if (first != last) {
+        at<uint32_t>(esp0, -8) = ctx.esi;
+        const uint32_t end = at<uint32_t>(vec, 8);
+        uint32_t dest = first;
+        if (last != end) {
+            at<uint32_t>(esp0, -12) = ctx.ebx;
+            for (uint32_t src = last; src != end; src += 4, dest += 4) at<uint32_t>(dest, 0) = at<uint32_t>(src, 0);
+        }
+        ctx.edx = dest;
+        at<uint32_t>(vec, 8) = dest;
+    }
+    at<uint32_t>(out, 0) = first;
+    return out;
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -788,3 +890,28 @@ DECOMP_FUNC(00248DB0) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(0024D240) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(002AA870) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(002AAAD0) { decomp::ReturnCdecl(ctx); }
+
+// HashMap_Find: this in ecx, out and the key's address on the stack (removed by the function)
+DECOMP_FUNC(0017CB40) {
+    ctx.eax = decomp::HashMap_FindThis<false>(ctx, ctx.ecx, ctx.esp);
+    ctx.esp += 12;
+}
+
+// HashMap_Find_2: the same with signed keys
+DECOMP_FUNC(001E6330) {
+    ctx.eax = decomp::HashMap_FindThis<true>(ctx, ctx.ecx, ctx.esp);
+    ctx.esp += 12;
+}
+
+// this in ecx, the id on the stack (removed by the function)
+DECOMP_FUNC(0028E550) {
+    ctx.eax = decomp::MemContext_FindById(ctx, ctx.ecx, int32_t(decomp::Arg(ctx, 0)), ctx.esp);
+    ctx.esp += 8;
+}
+
+// this in ecx; out, first and last on the stack (removed by the function)
+DECOMP_FUNC(0017CD50) {
+    using decomp::Arg;
+    ctx.eax = decomp::std_vector_Erase4(ctx, ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp);
+    ctx.esp += 16;
+}
