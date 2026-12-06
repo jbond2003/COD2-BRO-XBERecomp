@@ -8058,6 +8058,60 @@ uint32_t FxEmitterDef_Finish(uint32_t def, uint32_t data, uint32_t emitter, uint
     return r;
 }
 
+
+// DObj_GetOwnerPlacement: an entity's (eax) placement for its effects: with a pose (+0x88) its origin (+0x60) into
+// origin (ecx) and an axis from its angles (+0x70) into axis (ebx): forward and up from AngleVectors (0x2a2af0: the
+// angles and forward on the stack, right in edi, up in esi), the second row the right vector negated (0 - each);
+// without one the refdef's origin and axis (0x972fd8, 0x972fe4)
+void DObj_GetOwnerPlacement(uint32_t ent, uint32_t origin, uint32_t axis) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t pose = at<uint32_t>(ent, 0x88);
+    if (pose == 0) {
+        for (uint32_t i = 0; i < 3; i++) at<uint32_t>(origin, i * 4) = title_global<uint32_t>(0x00972FD8 + i * 4);
+        for (uint32_t i = 0; i < 9; i++) at<uint32_t>(axis, i * 4) = title_global<uint32_t>(0x00972FE4 + i * 4);
+        ctx.xmm[0].u[0] = title_global<uint32_t>(0x00973004), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+        return;
+    }
+    at<uint32_t>(origin, 0) = at<uint32_t>(pose, 0x60);
+    at<uint32_t>(origin, 4) = at<uint32_t>(pose, 0x64);
+    at<uint32_t>(origin, 8) = at<uint32_t>(pose, 0x68);
+    GuestArray<float, 3> right({});
+    ctx.eax = CallRegs(0x002A2AF0, {{&X86Context::esi, axis + 0x18}, {&X86Context::edi, right.addr()}, {&X86Context::ecx, origin},
+                                    {&X86Context::eax, pose + 0x70}},
+                       {pose + 0x70, axis});
+    const float r0 = at<float>(right.addr(), 0), r1 = at<float>(right.addr(), 4), r2 = at<float>(right.addr(), 8);
+    at<float>(axis, 0x0C) = 0.0f - r0;
+    at<float>(axis, 0x10) = 0.0f - r1;
+    at<float>(axis, 0x14) = 0.0f - r2;
+    for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = 0, ctx.xmm[1].u[i] = 0;
+    ctx.xmm[0].u[0] = Bits(0.0f - r2);
+    ctx.xmm[1].u[0] = Bits(0.0f - r1);
+}
+
+// ZoneAliasList_NextVariant: the next variant of a name among the 99 zones of a list (eax, +4 on): the first zone
+// whose hash table (0x231f0 with the zone's +8 and the key's address) finds the key gives an index (0 past +0x10) into
+// its entries (+0x14); an entry with variants (+0 the count, +4 the values) gives its only value, or the next in turn
+// (+8, wrapping), its value; 0 with none
+uint32_t ZoneAliasList_NextVariant(uint32_t list, uint32_t key_addr) {
+    for (uint32_t i = 0; i < 0x63; i++) {
+        const uint32_t zone = at<uint32_t>(list, 4 + i * 4);
+        if (zone == 0) continue;
+        const uint32_t found = Call(0x000231F0, {zone + 8, key_addr});
+        if (found == 0) continue;
+        uint32_t index = at<uint32_t>(found, 0);
+        if (index >= at<uint32_t>(zone, 0x10)) index = 0;
+        const uint32_t entry = at<uint32_t>(at<uint32_t>(zone, 0x14), index * 4);
+        if (entry == 0) continue;
+        const uint32_t count = at<uint32_t>(entry, 0);
+        if (count == 0) return 0;
+        if (count == 1) return at<uint32_t>(at<uint32_t>(entry, 4), 0);
+        uint32_t next = (at<uint32_t>(entry, 8) + 1) % count;
+        at<uint32_t>(entry, 8) = next;
+        if (next >= count) next = 0;
+        return at<uint32_t>(at<uint32_t>(entry, 4), next * 4);
+    }
+    return 0;
+}
 }  // namespace decomp
 
 // the system in ecx
@@ -10011,4 +10065,16 @@ DECOMP_FUNC(0009FE70) {
 DECOMP_FUNC(0009C730) {
     ctx.eax = decomp::FxEmitterDef_Finish(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
     ctx.esp += 4 + 8;
+}
+
+// the entity in eax, the origin in ecx, the axis in ebx
+DECOMP_FUNC(00284A80) {
+    decomp::DObj_GetOwnerPlacement(ctx.eax, ctx.ecx, ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list in eax; the key on the stack, its slot's address passed on (ret 4)
+DECOMP_FUNC(00299280) {
+    ctx.eax = decomp::ZoneAliasList_NextVariant(ctx.eax, ctx.esp + 4);
+    ctx.esp += 4 + 4;
 }

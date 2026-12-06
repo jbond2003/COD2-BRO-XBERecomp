@@ -9,6 +9,25 @@ namespace decomp {
 namespace {
 
 constexpr uint32_t kVa = 0x002A93D0;          // va(format, ...)
+
+// a call that leaves eax, ecx and edx as the callee leaves them (the caller reads them on); the regs set first
+uint32_t CallLeave(uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+    return c.eax;
+}
 constexpr uint32_t kCvarSet2 = 0x0029C030;    // Cvar_Set2(name, value, force)
 constexpr uint32_t kCvarUpdate = 0x00296EC0;  // the cgame's cvar copy update (ebx: the vmCvar)
 constexpr uint32_t kSetColor = 0x0092852C;    // the renderer's SetColor, a function pointer
@@ -608,6 +627,211 @@ uint32_t WeaponModel_GetDObjHandle(uint32_t weapon, uint32_t out) {
     title_global<uint32_t>(out) = handle;
     return handle;
 }
+
+// seconds as whole milliseconds the game's way: x87 seconds * 1000 (0x83eb9c) at the game's precision, the CRT's
+// rounding (0x1ef3fd) on the double, then _ftol
+int32_t HudElem_SecondsToMs(float seconds) {
+    const double ms = X87(double(seconds) * double(g(0x0083EB9C)));
+    const uint64_t b = std::bit_cast<uint64_t>(ms);
+    CallLeave(0x001EF3FD, {}, {uint32_t(b), uint32_t(b >> 32)});
+    return int32_t(CallLeave(0x001F0BF4, {}, {}));
+}
+
+// HudElem_SetTimerKind: hud element index (0x94cc88, 0x7c bytes each) becomes a timer of a kind running for seconds:
+// its fields cleared, the kind at +0, its time (+0x5c) cg.time 0x98540c plus the milliseconds. A time not above 0
+// formats "time %g should be > 0" (unless kind 5) and goes on. The game keeps the milliseconds in its kind argument's
+// slot (kind_slot). eax the time, ecx and edx as the calls leave them
+void HudElem_SetTimerKind(uint32_t index, int32_t kind, float seconds, uint32_t kind_slot) {
+    const uint32_t e = 0x0094CC88 + index * 0x7C;
+    const int32_t ms = HudElem_SecondsToMs(seconds);
+    kernel::W32(kind_slot, uint32_t(ms));
+    if (ms <= 0 && kind != 5) {
+        const double s = X87(double(ms) * double(g(0x0083EB4C)));
+        const uint64_t b = std::bit_cast<uint64_t>(s);
+        CallLeave(kVa, {}, {0x008323F4, uint32_t(b), uint32_t(b >> 32)});
+    }
+    for (uint32_t o : {0x30u, 0x34u, 0x38u, 0x3Cu, 0x40u, 0x44u, 0x48u, 0x60u, 0x68u}) at<uint32_t>(e, o) = 0;
+    at<int32_t>(e, 0) = kind;
+    at<float>(e, 0x64) = 0.0f;
+    const uint32_t time = title_global<uint32_t>(0x0098540C) + uint32_t(ms);
+    at<uint32_t>(e, 0x5C) = time;
+    t_ctx->eax = time;
+}
+
+// HudElem_SetShaderTimer: hud element index becomes a timer of a kind drawn with a shader (RE_RegisterShader of name,
+// +0x38) of width and height (+0x30, +0x34): it runs for seconds (its time +0x5c, cg.time 0x98540c plus them) and
+// fades over fade seconds (+0x60); its other fields cleared. eax, ecx, edx and xmm0 as the game leaves them
+void HudElem_SetShaderTimer(uint32_t index, int32_t kind, uint32_t name, float seconds, float fade, uint32_t width,
+                            uint32_t height) {
+    const uint32_t e = 0x0094CC88 + index * 0x7C;
+    const int32_t ms = HudElem_SecondsToMs(seconds);
+    const int32_t fade_ms = HudElem_SecondsToMs(fade);
+    const uint32_t shader = CallReg(&X86Context::edx, name, 0x0023EC30, {});
+    for (uint32_t o : {0x3Cu, 0x40u, 0x44u, 0x48u, 0x68u}) at<uint32_t>(e, o) = 0;
+    at<int32_t>(e, 0) = kind;
+    at<uint32_t>(e, 0x38) = shader;
+    at<int32_t>(e, 0x60) = fade_ms;
+    at<float>(e, 0x64) = 0.0f;
+    const uint32_t time = title_global<uint32_t>(0x0098540C) + uint32_t(ms);
+    at<uint32_t>(e, 0x5C) = time;
+    at<uint32_t>(e, 0x30) = width;
+    at<uint32_t>(e, 0x34) = height;
+    X86Context& c = *t_ctx;
+    c.eax = width, c.ecx = height, c.edx = time;
+    for (int i = 0; i < 4; i++) c.xmm[0].u[i] = 0;
+}
+
+// CG_CycleOwnedWeapon: the next weapon the player owns (the bits 0x972940) and can use (not BG_PlayerHasWeapon's
+// refusal 0x2b5400 with 1, not 0x2b52b0; the player state 0x972550), forward from weapon 1 (eax set) or back from the
+// last (0x95f4d4); with need_ammo set it must also have ammo (clip 0x9727d0 plus reserve 0x972660 by the weapon def's
+// +0x5a0 and +0x598; the game tries the same weapon again while it has none). It is selected (0x2cde20, esi) and 1
+// returned; 0 when the walk ends
+uint32_t CG_CycleOwnedWeapon(uint32_t forward, uint32_t need_ammo) {
+    int32_t step;
+    uint32_t w;
+    if (forward != 0) step = 1, w = 1;
+    else step = -1, w = title_global<uint32_t>(0x0095F4D4);
+    for (;;) {
+        const bool owned = (title_global<uint32_t>(0x00972940 + uint32_t(int32_t(w) >> 5) * 4) & (1u << (w & 0x1F))) != 0;
+        if (owned && CallReg(&X86Context::edi, 0x00972550, 0x002B5400, {w, 1}) == 0 &&
+            CallRegs(0x002B52B0, {{&X86Context::ecx, w}, {&X86Context::esi, 0x00972550}}, {}) == 0) {
+            bool usable = need_ammo == 0;
+            if (!usable) {
+                const uint32_t def = at<uint32_t>(title_global<uint32_t>(0x0095F4D8), w * 4);
+                usable = title_global<uint32_t>(0x009727D0 + at<uint32_t>(def, 0x5A0) * 4) +
+                             title_global<uint32_t>(0x00972660 + at<uint32_t>(def, 0x598) * 4) != 0;
+            }
+            if (usable) {
+                CallReg(&X86Context::esi, w, 0x002CDE20, {});
+                return 1;
+            }
+            continue;
+        }
+        w += uint32_t(step);
+        if (w == 0 || w == title_global<uint32_t>(0x0095F4D4)) return 0;
+    }
+}
+
+// HudElem_SubstituteLabel: a hud element's label (layout edi: +0x10 the text, +0x18 the value text) with its value put
+// in place of the first "%s", into buffer (at most size - 1 characters, edx); the value text becomes the buffer, the
+// text "", and the label's x offset (+0x14) is added into +0x1c and cleared. eax the length, ecx where the text was
+// left off, xmm0 zero
+uint32_t HudElem_SubstituteLabel(uint32_t size, uint32_t layout, uint32_t buffer) {
+    const int32_t max = int32_t(size - 1);
+    int32_t n = 0;
+    uint32_t src = 0;
+    if (max > 0) {
+        for (;;) {
+            const uint32_t text = at<uint32_t>(layout, 0x10);
+            const uint8_t ch = at<uint8_t>(text, src);
+            if (ch == 0) break;
+            if (ch == '%' && at<uint8_t>(text, src + 1) == 's') {
+                src += 2;
+                break;
+            }
+            n++;
+            at<uint8_t>(buffer, src) = ch;
+            src++;
+            if (n >= max) break;
+        }
+    }
+    if (n < max) {
+        for (uint32_t i = 0; n < max; i++) {
+            const uint8_t ch = at<uint8_t>(at<uint32_t>(layout, 0x18), i);
+            if (ch == 0) break;
+            at<uint8_t>(buffer, uint32_t(n)) = ch;
+            n++;
+        }
+        while (n < max) {
+            const uint8_t ch = at<uint8_t>(at<uint32_t>(layout, 0x10), src);
+            if (ch == 0) break;
+            at<uint8_t>(buffer, uint32_t(n)) = ch;
+            n++;
+            src++;
+        }
+    }
+    at<uint8_t>(buffer, uint32_t(n)) = 0;
+    const float x = at<float>(layout, 0x1C) + at<float>(layout, 0x14);
+    at<uint32_t>(layout, 0x18) = buffer;
+    at<float>(layout, 0x1C) = x;
+    at<uint32_t>(layout, 0x10) = 0x0082DFEB;
+    at<float>(layout, 0x14) = 0.0f;
+    X86Context& ctx = *t_ctx;
+    ctx.ecx = src;
+    for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = 0;
+    return uint32_t(n);
+}
+
+// CG_CheckAmmo: the low ammo warning state (0x972eb4) from the player state (0x971aa8): the reserve ammo (+0x120 by
+// each owned weapon's def +0x598; the weapons +0x400) of weapons 1 to the count (0x95f4d4) summed, 1000 each: 0 at 5000
+// or more, 1 for some, 2 for none. The game skips it all when no weapon is owned, +0x404 is 0 and two words of its
+// stack (a local never written and its return address) are 0, so in practice never: stack is the entry esp
+void CG_CheckAmmo(uint32_t stack) {
+    const uint32_t ps = title_global<uint32_t>(0x00971AA8);
+    const uint32_t weapons = at<uint32_t>(ps, 0x400);
+    if (weapons == 0 && at<uint32_t>(ps, 0x404) == 0 && kernel::R32(stack - 4) == 0 && kernel::R32(stack) == 0) return;
+    const int32_t count = title_global<int32_t>(0x0095F4D4);
+    uint32_t sum = 0;
+    for (int32_t i = 1; i < count; i++) {
+        if (!(weapons & (1u << (i & 31)))) continue;
+        const uint32_t def = at<uint32_t>(title_global<uint32_t>(0x0095F4D8), uint32_t(i) * 4);
+        sum += at<uint32_t>(ps, 0x120 + at<uint32_t>(def, 0x598) * 4) * 1000u;
+        if (Wrap(sum) >= 5000) {
+            title_global<uint32_t>(0x00972EB4) = 0;
+            return;
+        }
+    }
+    title_global<uint32_t>(0x00972EB4) = sum != 0 ? 1 : 2;
+}
+
+// CG_DrawHudElemAlignedText: a hud element's text drawn (the renderer's text draw 0x928578) unless paused (0x95f919):
+// the layout (eax: +0 x, +4 the left edge, +0xc the width, +0x20 font, +0x24 scale, +0x28 y base, +0x2c its last
+// argument, +0x30 the colour) placed by the element's alignment (+0x18: 0 left, 1 centred, 2 right) from its +0x28
+void CG_DrawHudElemAlignedText(uint32_t layout, uint32_t text, uint32_t elem) {
+    if (title_global<uint8_t>(0x0095F919) != 0) return;
+    const float base = at<float>(layout, 0x28);
+    float offset;
+    switch (at<uint32_t>(elem, 0x18)) {
+    case 0: offset = at<float>(layout, 4); break;
+    case 1:
+        offset = at<float>(layout, 0x0C) - base;
+        offset = offset * g(0x0083EB24);
+        offset = offset + at<float>(layout, 4);
+        break;
+    case 2:
+        offset = at<float>(layout, 0x0C) + at<float>(layout, 4);
+        offset = offset - base;
+        break;
+    default: offset = 0.0f; break;
+    }
+    const float y = at<float>(layout, 0x28) + offset;
+    t_ctx->eax = Call(title_global<uint32_t>(0x00928578),
+                      {at<uint32_t>(layout, 0), Bits(y), at<uint32_t>(layout, 0x20), at<uint32_t>(layout, 0x24), layout + 0x30,
+                       text, at<uint32_t>(layout, 0x2C), 0, 3});
+}
+
+// CG_ShareWeaponTagBModels: a weapon model's (esi) tags (+0x10 the count, +0x14 12-byte entries, the name first) and
+// their brush models (+0x28 the count, +0x2c the models): the model of the last tag named "tag_b" (_stricmp) is given
+// to every tag whose name starts with "tag_b" (_strnicmp, 5) and has none. An index past either count reads entry 0.
+// eax the tag count
+uint32_t CG_ShareWeaponTagBModels(uint32_t info) {
+    const auto tag_name = [info](uint32_t i) {
+        return at<uint32_t>(at<uint32_t>(info, 0x14), (i < at<uint32_t>(info, 0x10) ? i : 0) * 12);
+    };
+    const auto bmodel = [info](uint32_t i) -> uint32_t& {
+        return at<uint32_t>(at<uint32_t>(info, 0x2C), (i < at<uint32_t>(info, 0x28) ? i : 0) * 4);
+    };
+    uint32_t shared = 0;
+    for (int32_t i = 0; i < at<int32_t>(info, 0x10); i++) {
+        if (Call(kStricmp, {tag_name(uint32_t(i)), 0x0083898C}) == 0) shared = bmodel(uint32_t(i));
+    }
+    if (shared == 0) return at<uint32_t>(info, 0x10);
+    for (int32_t i = 0; i < at<int32_t>(info, 0x10); i++) {
+        if (Call(0x001F1486, {tag_name(uint32_t(i)), 0x0083898C, 5}) != 0) continue;
+        if (bmodel(uint32_t(i)) == 0) bmodel(uint32_t(i)) = shared;
+    }
+    return at<uint32_t>(info, 0x10);
+}
 }  // namespace decomp
 
 // the text in esi
@@ -797,5 +1021,49 @@ DECOMP_FUNC(00285DA0) {
 // the weapon in ecx, out in eax
 DECOMP_FUNC(00278E30) {
     ctx.ecx = decomp::WeaponModel_GetDObjHandle(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the index in eax; kind and seconds on the stack
+DECOMP_FUNC(002FB500) {
+    decomp::HudElem_SetTimerKind(ctx.eax, int32_t(decomp::Arg(ctx, 0)), decomp::ArgF(ctx, 1), ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the index in eax; kind, name, seconds, fade, width and height on the stack
+DECOMP_FUNC(00301D30) {
+    using decomp::Arg;
+    decomp::HudElem_SetShaderTimer(ctx.eax, int32_t(Arg(ctx, 0)), Arg(ctx, 1), decomp::ArgF(ctx, 2), decomp::ArgF(ctx, 3),
+                                   Arg(ctx, 4), Arg(ctx, 5));
+    decomp::ReturnCdecl(ctx);
+}
+
+// forward in eax; need ammo on the stack
+DECOMP_FUNC(0027BFB0) {
+    ctx.eax = decomp::CG_CycleOwnedWeapon(ctx.eax, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the size in edx, the layout in edi, the buffer on the stack
+DECOMP_FUNC(00275B60) {
+    ctx.eax = decomp::HudElem_SubstituteLabel(ctx.edx, ctx.edi, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// no arguments (the game reads two words of its stack, see above)
+DECOMP_FUNC(002793F0) {
+    decomp::CG_CheckAmmo(ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the layout in eax; the text and the element on the stack
+DECOMP_FUNC(00277700) {
+    decomp::CG_DrawHudElemAlignedText(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the weapon model in esi
+DECOMP_FUNC(00278D80) {
+    ctx.eax = decomp::CG_ShareWeaponTagBModels(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
