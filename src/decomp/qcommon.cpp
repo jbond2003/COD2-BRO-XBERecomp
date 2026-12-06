@@ -12,7 +12,38 @@ constexpr uint32_t kArgv = 0x0092DF90;       // cmd_argv: the arguments' pointer
 constexpr uint32_t kEmptyString = 0x0082DFEB;  // ""
 constexpr uint32_t kToLower = 0x001EED48;    // the C library's tolower
 
+constexpr uint32_t kStrncpy = 0x001EED80;   // the C library's strncpy
+constexpr uint32_t kComError = 0x002938F0;  // Com_Error
+
 int32_t ToLower(int8_t c) { return int32_t(Call(kToLower, {uint32_t(int32_t(c))})); }
+
+// a call into recompiled code with registers set for it, leaving eax, ecx and edx as the callee leaves them (the
+// caller's ebx, esi, edi, ebp and esp kept)
+uint32_t CallScratch(uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);  // calls return through the host stack
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+    return c.eax;
+}
+
+// the length of a string the way the game's inline strlen counts it; the low byte of ecx (0) as it leaves it
+uint32_t StrLen(uint32_t s) {
+    uint32_t n = 0;
+    while (at<uint8_t>(s, n) != 0) n++;
+    t_ctx->ecx &= ~0xFFu;
+    return n;
+}
 
 }  // namespace
 
@@ -179,6 +210,470 @@ uint32_t generateHashValue(uint32_t name) {
     return hash & 0xFF;
 }
 
+// Q_stricmpn2: two strings compared without case (a-z made upper case, signed characters) for at most n characters:
+// 0 when they match, -1 when they differ. ecx the last character of s1 read (made upper case) and edx the place
+// reached in s2, as the game leaves them
+int32_t Q_stricmpn2(int32_t n, uint32_t s1, uint32_t s2) {
+    X86Context& c = *t_ctx;
+    for (;;) {
+        int32_t c2 = at<int8_t>(s2, 0), c1 = at<int8_t>(s1, 0);
+        s2++, s1++;
+        c.ecx = uint32_t(c1);
+        c.edx = s2;
+        if (n-- == 0) return 0;
+        if (c2 != c1) {
+            if (c2 >= 0x61 && c2 <= 0x7A) c2 -= 0x20;
+            if (c1 >= 0x61 && c1 <= 0x7A) c1 -= 0x20;
+            c.ecx = uint32_t(c1);
+            if (c2 != c1) return -1;
+        }
+        if (c2 == 0) return 0;
+    }
+}
+
+// Q_strcat: src added to the end of dest (a buffer of size bytes) with strncpy, the buffer's last byte 0 (an error,
+// Com_Error, when dest already fills it); eax, ecx and edx as strncpy leaves them
+void Q_strcat(uint32_t dest, int32_t size, uint32_t src) {
+    const int32_t len = int32_t(StrLen(dest));
+    if (len >= size) Call(kComError, {0, 0x0083385C});  // "Q_strcat: already overflowed"
+    const uint32_t left = uint32_t(size - len);
+    CallScratch(kStrncpy, {}, {dest + uint32_t(len), src, left - 1});
+    at<uint8_t>(dest + uint32_t(len), left - 1) = 0;
+}
+
+// COM_DefaultExtension: extension added to path (a buffer of maxSize bytes) unless its last part has a dot: path
+// copied (0x7f characters) into a buffer in the game's frame, then Com_sprintf "%s%s" back into path. ecx's low byte
+// and edx as the game leaves them when it adds nothing, else eax, ecx and edx as Com_sprintf leaves them
+void COM_DefaultExtension(uint32_t path, uint32_t maxSize, uint32_t extension) {
+    X86Context& c = *t_ctx;
+    const uint32_t len = StrLen(path);
+    c.edx = path + 1;
+    uint32_t p = path + len - 1;
+    uint8_t ch = at<uint8_t>(p, 0);
+    c.ecx = (c.ecx & ~0xFFu) | ch;
+    c.eax = p;
+    if (ch != 0x2F) {
+        for (;;) {
+            if (p == path) break;
+            if (ch == 0x2E) return;
+            ch = at<uint8_t>(p, uint32_t(-1));
+            p--;
+            c.ecx = (c.ecx & ~0xFFu) | ch;
+            c.eax = p;
+            if (ch == 0x2F) break;
+        }
+    }
+    const uint32_t esp0 = c.esp;
+    const uint32_t buffer = esp0 - 0x80;
+    c.esp = esp0 - 0x88;
+    CallScratch(kStrncpy, {}, {buffer, path, 0x7F});
+    c.esp = esp0 - 0x94;
+    at<uint8_t>(buffer, 0x7F) = 0;
+    CallScratch(0x002A9460, {{&X86Context::edi, path}, {&X86Context::esi, maxSize}, {&X86Context::ecx, extension},
+                             {&X86Context::edx, buffer}},
+                {0x0082D800, buffer, extension});
+    c.esp = esp0;
+}
+
+// Cmd_ArgsFrom: the command's arguments from arg on, joined by spaces into a static buffer (0x00927b30) and returned;
+// ecx (0) and edx (the last argument) as the game leaves them
+uint32_t Cmd_ArgsFrom(int32_t arg) {
+    X86Context& c = *t_ctx;
+    constexpr uint32_t kBuffer = 0x00927B30;
+    const int32_t last = int32_t(title_global<uint32_t>(kArgc)) - 1;
+    title_global<uint8_t>(kBuffer) = 0;
+    if (arg >= last + 1) return kBuffer;
+    do {
+        const uint32_t s = title_global<uint32_t>(kArgv + uint32_t(arg) * 4);
+        c.edx = s;
+        uint32_t n = 1;
+        while (at<uint8_t>(s, n - 1) != 0) n++;
+        uint32_t end = kBuffer;
+        while (at<uint8_t>(end, 0) != 0) end++;
+        for (uint32_t i = 0; i < n; i++) at<uint8_t>(end, i) = at<uint8_t>(s, i);
+        c.ecx = 0;
+        if (arg != last) {
+            end = kBuffer;
+            while (at<uint8_t>(end, 0) != 0) end++;
+            at<uint16_t>(end, 0) = title_global<uint16_t>(0x0082D6E4);  // " "
+        }
+        arg++;
+    } while (arg < int32_t(title_global<uint32_t>(kArgc)));
+    return kBuffer;
+}
+
+// Com_Memset32: count words at dest set to value, eight at a time from the top, then 4, 2 and 1; returns value, ecx
+// and edx as the game leaves them
+uint32_t Com_Memset32(uint32_t dest, uint32_t value, uint32_t count) {
+    X86Context& c = *t_ctx;
+    c.edx = dest;
+    uint32_t i = count & ~7u;
+    if (i != 0) {
+        i -= 8;
+        do {
+            for (uint32_t k = 0; k < 8; k++) at<uint32_t>(dest + i * 4, k * 4) = value;
+            i -= 8;
+        } while (int32_t(i) >= 0);
+    }
+    int32_t left = int32_t(count & 7);
+    c.ecx = uint32_t(left);
+    if (left == 0) return value;
+    uint32_t p = dest + (count & ~7u) * 4;
+    if (left >= 4) {
+        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(p, k * 4) = value;
+        p += 16, left -= 4;
+    }
+    if (left >= 2) {
+        at<uint32_t>(p, 0) = value;
+        at<uint32_t>(p, 4) = value;
+        p += 8, left -= 2;
+    }
+    if (left >= 1) at<uint32_t>(p, 0) = value;
+    c.ecx = uint32_t(left);
+    c.edx = p;
+    return value;
+}
+
+// Com_Memset: count bytes at dest set to value's low byte: under 8 bytes by a word, half word and byte; else by
+// Com_Memset32 with value spread over a word (value << 8 | value, then that | itself << 16, from the whole word
+// passed), then the last 1 to 3 bytes. Returns, with ecx and edx, what the game leaves
+uint32_t Com_Memset(uint32_t dest, uint32_t value, uint32_t count) {
+    X86Context& c = *t_ctx;
+    if (count < 8) {
+        const uint32_t low = (value & 0xFFu) * 0x0101u;
+        const uint32_t word = (low << 16) + low;
+        int32_t left = int32_t(count);
+        uint32_t p = dest;
+        if (left >= 4) at<uint32_t>(p, 0) = word, p += 4, left -= 4;
+        if (left >= 2) at<uint16_t>(p, 0) = uint16_t(word), p += 2, left -= 2;
+        if (left != 0) at<uint8_t>(p, 0) = uint8_t(word);
+        c.ecx = uint32_t(left);
+        c.edx = p;
+        return word;
+    }
+    uint32_t word = (value << 8) | value;
+    word |= word << 16;
+    Com_Memset32(dest, word, count >> 2);
+    const uint32_t left = count & 3;
+    c.ecx = left;
+    if (left == 0) return count;
+    const uint32_t p = dest + (count & ~3u);
+    if (left >= 2) {
+        at<uint16_t>(p, 0) = uint16_t(word);
+        if (left != 2) at<uint8_t>(p, 2) = uint8_t(word);
+    } else {
+        at<uint8_t>(p, 0) = uint8_t(word);
+    }
+    return word;
+}
+
+// MSG_ReadLong: four bytes read from a message (its data +4, cursize +0xc, readcount +0x10), low byte first; -1 when
+// that reads past cursize. ecx the four bytes (the game's stack word they were read into) and edx the old readcount
+// + 3, as the game leaves them
+uint32_t MSG_ReadLong(uint32_t msg) {
+    X86Context& c = *t_ctx;
+    const uint32_t data = at<uint32_t>(msg, 4);
+    uint32_t read = at<uint32_t>(msg, 0x10);
+    uint32_t value = 0;
+    for (uint32_t k = 0; k < 4; k++) {
+        value |= uint32_t(at<uint8_t>(data, read)) << (k * 8);
+        read++;
+        at<uint32_t>(msg, 0x10) = read;
+    }
+    c.ecx = value;
+    c.edx = read - 1;
+    if (int32_t(read) > int32_t(at<uint32_t>(msg, 0x0C))) return 0xFFFFFFFFu;
+    return value;
+}
+
+// MSG_WriteLong: four bytes written to a message (its data +4 at cursize +0xc), low byte first. ecx the place of the
+// last byte and edx the value's high half, as the game leaves them
+void MSG_WriteLong(uint32_t msg, uint32_t value) {
+    X86Context& c = *t_ctx;
+    for (uint32_t k = 0; k < 4; k++) {
+        const uint32_t size = at<uint32_t>(msg, 0x0C);
+        at<uint8_t>(at<uint32_t>(msg, 4), size) = uint8_t(value >> (k * 8));
+        at<uint32_t>(msg, 0x0C) = size + 1;
+        if (k == 3) c.ecx = size;
+    }
+    c.edx = value >> 16;
+}
+
+// NET_CompareAdr: two network addresses compared: their types' difference, then 0 for loopback (2), for IP (4) and
+// IPX (5) their ports' difference then their 4 (IP, +4) or 10 (IPX, +8) address bytes as memcmp does (-1, 0 or 1);
+// 0 for any other type. ecx and edx as the game leaves them
+int32_t NET_CompareAdr(uint32_t a, uint32_t b) {
+    X86Context& c = *t_ctx;
+    const uint32_t typeA = at<uint32_t>(a, 0), typeB = at<uint32_t>(b, 0);
+    c.ecx = typeB;
+    if (typeA != typeB) return int32_t(typeA - typeB);
+    if (typeA == 2) return 0;
+    uint32_t off, n;
+    if (typeA == 4) off = 4, n = 4;
+    else if (typeA == 5) off = 8, n = 10;
+    else return 0;
+    const uint16_t portA = at<uint16_t>(a, 0x12), portB = at<uint16_t>(b, 0x12);
+    c.ecx = (typeB & 0xFFFF0000u) | portB;
+    if (portA != portB) {
+        if (typeA == 4) c.ecx = portB;
+        else c.edx = portB;
+        return int32_t(portA) - int32_t(portB);
+    }
+    c.ecx = n;
+    for (uint32_t i = 0; i < n; i++) {
+        c.ecx--;
+        const uint8_t x = at<uint8_t>(a, off + i), y = at<uint8_t>(b, off + i);
+        if (x != y) return x < y ? -1 : 1;
+    }
+    return 0;
+}
+
+// FS_ReturnPath: a file name's folder part (up to its last / or \) copied into path, and the number of folders in it
+// written to *depth (one less when the name ends in a slash). Returns the place of the last slash; ecx and edx as the
+// game leaves them
+uint32_t FS_ReturnPath(uint32_t name, uint32_t path, uint32_t depth) {
+    X86Context& c = *t_ctx;
+    int32_t folders = 0;
+    at<uint8_t>(path, 0) = 0;
+    uint32_t last = 0, len = 0;
+    for (; at<uint8_t>(name, len) != 0; len++) {
+        const uint8_t ch = at<uint8_t>(name, len);
+        if (ch == 0x2F || ch == 0x5C) last = len, folders++;
+    }
+    uint32_t i = 0;
+    do {
+        at<uint8_t>(path, i) = at<uint8_t>(name, i);
+    } while (at<uint8_t>(name, i++) != 0);
+    at<uint8_t>(path, last) = 0;
+    c.edx &= ~0xFFu;
+    if (last + 1 == len) {
+        c.ecx = last + 1;
+        c.edx = depth;
+        folders--;
+    } else {
+        c.ecx = depth;
+    }
+    at<int32_t>(depth, 0) = folders;
+    return last;
+}
+
+// FS_HandleForFile: the first free file handle (fsh, 0x120 bytes each from 0x009477a0, free when its first word is 0):
+// of handles 1 and 2 for a normal file; none for the other kind (eax not 0), an error (Com_Error) and -1 when there is
+// none free. ecx the handles looked at and edx their count, as the game leaves them
+int32_t FS_HandleForFile(uint32_t other) {
+    X86Context& c = *t_ctx;
+    const int32_t first = other != 0 ? 3 : 1;
+    const int32_t count = other != 0 ? 0 : 2;
+    c.edx = uint32_t(count);
+    int32_t i = 0;
+    c.ecx = 0;
+    for (; i < count; i++) {
+        if (title_global<uint32_t>(0x009477A0 + uint32_t(first + i) * 0x120) == 0) {
+            c.ecx = uint32_t(i);
+            return i + first;
+        }
+    }
+    c.ecx = uint32_t(i);
+    Call(kComError, {1, 0x008380D4});  // "FS_HandleForFile: none free"
+    return -1;
+}
+
+// FS_FilenameCompare: two file names compared without case (a-z made upper case), \ and : counting as /: 0 when they
+// match, else -1. ecx the last character of s1 read and edx the place reached in s2, as the game leaves them
+int32_t FS_FilenameCompare(uint32_t s1, uint32_t s2) {
+    X86Context& c = *t_ctx;
+    auto fold = [](int32_t ch) {
+        if (ch >= 0x61 && ch <= 0x7A) ch -= 0x20;
+        if (ch == 0x5C || ch == 0x3A) ch = 0x2F;
+        return ch;
+    };
+    for (;;) {
+        const int32_t c2 = fold(at<int8_t>(s2, 0)), c1 = fold(at<int8_t>(s1, 0));
+        s2++, s1++;
+        c.ecx = uint32_t(c1);
+        c.edx = s2;
+        if (c2 != c1) return -1;
+        if (c2 == 0) return 0;
+    }
+}
+
+// Cvar_FindVar: the cvar of a name, by its hash's chain (0x009472f8, each cvar's next in the chain at +0x28), names
+// compared by Q_stricmpn without case; 0 when there is none. ecx and edx as the last call leaves them
+uint32_t Cvar_FindVar(uint32_t name) {
+    const uint32_t hash = CallScratch(0x00296F60, {{&X86Context::eax, name}}, {});  // generateHashValue
+    for (uint32_t var = title_global<uint32_t>(0x009472F8 + hash * 4); var != 0; var = at<uint32_t>(var, 0x28)) {
+        const uint32_t varName = at<uint32_t>(var, 0);
+        if (name == 0 || varName == 0) continue;
+        if (CallScratch(0x000441C0, {}, {name, varName, 99999}) == 0) return var;  // Q_stricmpn
+    }
+    return 0;
+}
+
+// Cbuf_InsertText: text put in front of the command buffer (data 0x00935328, maxsize 0x0093532c, cursize
+// 0x00935330), followed by a new line; nothing when it does not fit. Returns, with ecx and edx, what the game leaves
+uint32_t Cbuf_InsertText(uint32_t text) {
+    X86Context& c = *t_ctx;
+    const uint32_t len = StrLen(text);
+    c.edx = text + 1;
+    c.ecx = title_global<uint32_t>(0x0093532C);
+    const uint32_t size = title_global<uint32_t>(0x00935330);
+    const uint32_t total = size + len + 1;
+    if (int32_t(total) > int32_t(c.ecx)) return size;
+    const uint32_t data = title_global<uint32_t>(0x00935328);
+    int32_t i = int32_t(size) - 1;
+    if (i >= 0) {
+        uint8_t ch;
+        do {
+            i--;
+            ch = at<uint8_t>(data + uint32_t(i), 1);
+            at<uint8_t>(data + len + 1 + uint32_t(i), 1) = ch;
+        } while (i >= 0);
+    }
+    for (uint32_t k = 0; k < len; k++) at<uint8_t>(data, k) = at<uint8_t>(text, k);
+    at<uint8_t>(data, len) = 0x0A;
+    title_global<uint32_t>(0x00935330) = total;
+    c.ecx = 0;
+    c.edx = data;
+    return len;
+}
+
+// Long64Swap: a 64-bit value's bytes reversed (low word on the stack first); the result's low word in eax, high in
+// edx, ecx the low word's high half as the game leaves it
+uint32_t Long64Swap(uint32_t low, uint32_t high) {
+    X86Context& c = *t_ctx;
+    c.ecx = low >> 16;
+    c.edx = __builtin_bswap32(low);
+    return __builtin_bswap32(high);
+}
+
+// LongSwap: a word's bytes reversed; ecx its top byte and edx its third, as the game leaves them
+uint32_t LongSwap(uint32_t l) {
+    X86Context& c = *t_ctx;
+    c.ecx = l >> 24;
+    c.edx = (l >> 16) & 0xFF;
+    return (((((l >> 8) & 0xFF) + ((l & 0xFF) << 8)) << 8) + c.edx) << 8 | c.ecx;
+}
+
+// ShortSwap: a half word's two bytes swapped; ecx the low byte shifted up as the game leaves it
+uint32_t ShortSwap(uint32_t l) {
+    X86Context& c = *t_ctx;
+    c.ecx = (l & 0xFF) << 8;
+    return ((l >> 8) & 0xFF) + c.ecx;
+}
+
+// Q_strncmp: two strings compared for at most n characters (signed): 0 when they match, else -1 or 1 by the first
+// two that differ. ecx the last character of s1 read and edx (the place reached in s2, or the result) as the game
+// leaves them
+int32_t Q_strncmp(int32_t n, uint32_t s1, uint32_t s2) {
+    X86Context& c = *t_ctx;
+    for (;;) {
+        const int32_t c2 = at<int8_t>(s2, 0), c1 = at<int8_t>(s1, 0);
+        s2++, s1++;
+        c.ecx = uint32_t(c1);
+        c.edx = s2;
+        if (n-- == 0) return 0;
+        if (c2 != c1) {
+            c.edx = c2 >= c1 ? 1u : 0xFFFFFFFFu;
+            return int32_t(c.edx);
+        }
+        if (c2 == 0) return 0;
+    }
+}
+
+// Com_DirName: a path copied into a static buffer (0x0098b2a0) and cut at its last \ or / (the later of the two, by
+// the C library's strrchr), and returned; ecx and edx as the second strrchr leaves them
+uint32_t Com_DirName(uint32_t path) {
+    X86Context& c = *t_ctx;
+    constexpr uint32_t kBuffer = 0x0098B2A0;
+    constexpr uint32_t kStrrchr = 0x001EFD40;
+    c.edx = kBuffer - path;
+    uint32_t i = 0;
+    do {
+        at<uint8_t>(kBuffer, i) = at<uint8_t>(path, i);
+    } while (at<uint8_t>(path, i++) != 0);
+    c.ecx &= ~0xFFu;
+    c.eax = path + i;
+    const uint32_t back = CallScratch(kStrrchr, {}, {kBuffer, 0x5C});
+    uint32_t cut = CallScratch(kStrrchr, {}, {kBuffer, 0x2F});
+    if (back > cut) cut = back;
+    if (cut != 0) at<uint8_t>(cut, 0) = 0;
+    return kBuffer;
+}
+
+// AxisCopy: a 3x3 axis copied; ecx the last float and edx the one before it, as the game leaves them
+void AxisCopy(uint32_t in, uint32_t out) {
+    X86Context& c = *t_ctx;
+    for (uint32_t i = 0; i < 8; i++) {
+        c.edx = at<uint32_t>(in, i * 4);
+        at<uint32_t>(out, i * 4) = c.edx;
+    }
+    c.ecx = at<uint32_t>(in, 0x20);
+    at<uint32_t>(out, 0x20) = c.ecx;
+}
+
+// MatrixTranspose: a 3x3 matrix transposed into out (copied in the game's order); ecx the last float and edx the one
+// before it, as the game leaves them
+void MatrixTranspose(uint32_t in, uint32_t out) {
+    X86Context& c = *t_ctx;
+    static constexpr uint32_t kFrom[8] = {0, 3, 6, 1, 4, 7, 2, 5};
+    for (uint32_t i = 0; i < 8; i++) {
+        c.edx = at<uint32_t>(in, kFrom[i] * 4);
+        at<uint32_t>(out, i * 4) = c.edx;
+    }
+    c.ecx = at<uint32_t>(in, 0x20);
+    at<uint32_t>(out, 0x20) = c.ecx;
+}
+
+// FS_IsCfgMenuOrDatFile: whether a file extension (past a leading dot) is "cfg" (by the C library's compare at
+// 0x001f1443), "menu" or "dat" (Q_stricmpn, without case). ecx and edx as the last call leaves them
+uint32_t FS_IsCfgMenuOrDatFile(uint32_t name) {
+    if (at<uint8_t>(name, 0) == 0x2E) name++;
+    if (CallScratch(0x001F1443, {}, {name, 0x00837FC0}) == 0) return 1;
+    if (name == 0) return 0;
+    if (CallScratch(0x000441C0, {}, {name, 0x00837FB8, 99999}) == 0) return 1;
+    return CallScratch(0x000441C0, {}, {name, 0x00837FB4, 99999}) == 0 ? 1 : 0;
+}
+
+// vtos: a vector printed as three whole numbers (truncated) into the next of eight static buffers of 0x20 bytes
+// (0x0098ba68, the next one's index at 0x0098bb68) and returned; ecx and edx as Com_sprintf leaves them
+uint32_t vtos(uint32_t v) {
+    const uint32_t index = title_global<uint32_t>(0x0098BB68);
+    const int32_t y = sse_cvtt(at<float>(v, 4));
+    const uint32_t buffer = 0x0098BA68 + index * 0x20;
+    title_global<uint32_t>(0x0098BB68) = (index + 1) & 7;
+    const int32_t z = sse_cvtt(at<float>(v, 8));
+    const int32_t x = sse_cvtt(at<float>(v, 0));
+    X86Context& c = *t_ctx;
+    c.esp -= 8;  // the game's frame (esi and edi saved)
+    CallScratch(0x002A9460, {{&X86Context::eax, uint32_t(x)}, {&X86Context::ecx, uint32_t(z)}, {&X86Context::edx, uint32_t(y)},
+                             {&X86Context::edi, buffer}, {&X86Context::esi, 0x20}},
+                {0x00832864, uint32_t(x), uint32_t(y), uint32_t(z)});  // "(%i %i %i)"
+    c.esp += 8;
+    return buffer;
+}
+
+// AnglesToAxisLeft: angles made into an axis by AngleVectors (forward, right into the game's frame, up), the axis's
+// second row the right vector negated (0 - each); xmm0 and xmm1 hold the last two negations as the game leaves them,
+// eax, ecx and edx as AngleVectors leaves them
+void AnglesToAxisLeft(uint32_t angles, uint32_t axis) {
+    X86Context& c = *t_ctx;
+    const uint32_t esp0 = c.esp;
+    const uint32_t right = esp0 - 0x0C;
+    c.esp = esp0 - 0x18;
+    CallScratch(0x002A2AF0, {{&X86Context::ebx, axis}, {&X86Context::esi, axis + 0x18}, {&X86Context::edi, right}},
+                {angles, axis});
+    c.esp = esp0;
+    const float zero = 0.0f;
+    at<float>(axis, 0x0C) = zero - at<float>(right, 0);
+    const float y = zero - at<float>(right, 4);
+    const float z = zero - at<float>(right, 8);
+    at<float>(axis, 0x10) = y;
+    at<float>(axis, 0x14) = z;
+    for (int i = 0; i < 4; i++) c.xmm[0].u[i] = 0, c.xmm[1].u[i] = 0;
+    c.xmm[0].f[0] = z;
+    c.xmm[1].f[0] = y;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002AAAC0) {
@@ -253,3 +748,155 @@ DECOMP_FUNC(00296F60) {
     ctx.eax = decomp::generateHashValue(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
+
+// n in eax, s1 in ecx, s2 in edx
+DECOMP_FUNC(002B0050) {
+    ctx.eax = uint32_t(decomp::Q_stricmpn2(int32_t(ctx.eax), ctx.ecx, ctx.edx));
+    decomp::ReturnCdecl(ctx);
+}
+
+// size in eax, dest in edx, src on the stack
+DECOMP_FUNC(002B00A0) {
+    decomp::Q_strcat(ctx.edx, int32_t(ctx.eax), decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// path in eax, maxSize and extension on the stack
+DECOMP_FUNC(002A98B0) {
+    decomp::COM_DefaultExtension(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the first argument's number in eax
+DECOMP_FUNC(002AAA10) {
+    ctx.eax = decomp::Cmd_ArgsFrom(int32_t(ctx.eax));
+    decomp::ReturnCdecl(ctx);
+}
+
+// dest, value and count on the stack
+DECOMP_FUNC(00293BE0) {
+    using decomp::Arg;
+    ctx.eax = decomp::Com_Memset32(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// dest, value and count on the stack
+DECOMP_FUNC(002971A0) {
+    using decomp::Arg;
+    ctx.eax = decomp::Com_Memset(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the message in eax
+DECOMP_FUNC(002AA5B0) {
+    ctx.eax = decomp::MSG_ReadLong(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the message in eax, the value on the stack
+DECOMP_FUNC(002AA6E0) {
+    decomp::MSG_WriteLong(ctx.eax, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// a in eax, b in edx
+DECOMP_FUNC(002AA260) {
+    ctx.eax = uint32_t(decomp::NET_CompareAdr(ctx.eax, ctx.edx));
+    decomp::ReturnCdecl(ctx);
+}
+// the name in ecx, path and depth on the stack
+DECOMP_FUNC(00295D90) {
+    ctx.eax = decomp::FS_ReturnPath(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the kind of file in eax
+DECOMP_FUNC(00295F30) {
+    ctx.eax = uint32_t(decomp::FS_HandleForFile(ctx.eax));
+    decomp::ReturnCdecl(ctx);
+}
+
+// s1 in eax, s2 in edx
+DECOMP_FUNC(00297D10) {
+    ctx.eax = uint32_t(decomp::FS_FilenameCompare(ctx.eax, ctx.edx));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name on the stack
+DECOMP_FUNC(00299710) {
+    ctx.eax = decomp::Cvar_FindVar(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the text in eax
+DECOMP_FUNC(002AAB40) {
+    ctx.eax = decomp::Cbuf_InsertText(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the value's low and high words on the stack
+DECOMP_FUNC(002A9710) {
+    ctx.eax = decomp::Long64Swap(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the value on the stack
+DECOMP_FUNC(002A9780) {
+    ctx.eax = decomp::LongSwap(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the value on the stack
+DECOMP_FUNC(002A97C0) {
+    ctx.eax = decomp::ShortSwap(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// n in eax, s1 in ecx, s2 in edx
+DECOMP_FUNC(002A9570) {
+    ctx.eax = uint32_t(decomp::Q_strncmp(int32_t(ctx.eax), ctx.ecx, ctx.edx));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in eax
+DECOMP_FUNC(002A8AE0) {
+    ctx.eax = decomp::Com_DirName(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// out in eax, in in ecx
+DECOMP_FUNC(00294190) {
+    decomp::AxisCopy(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// out in eax, in in ecx
+DECOMP_FUNC(00295020) {
+    decomp::MatrixTranspose(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name in eax
+DECOMP_FUNC(0029AB20) {
+    ctx.eax = decomp::FS_IsCfgMenuOrDatFile(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the vector in eax
+DECOMP_FUNC(002B78B0) {
+    ctx.eax = decomp::vtos(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the angles in eax, the axis on the stack (AnglesToAxisLeft2, the same code twice)
+DECOMP_FUNC(002A45B0) {
+    decomp::AnglesToAxisLeft(ctx.eax, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the angles in eax, the axis on the stack
+DECOMP_FUNC(002A4610) {
+    decomp::AnglesToAxisLeft(ctx.eax, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
