@@ -1,7 +1,8 @@
 // The common engine's small helpers: the command line's arguments, bit arrays, string compares and copies, lower
 // case, the parser's white space, file names' paths and extensions, and the file and cvar name hashes; also the byte
 // order setup, comma-separated tokens, an info string's value for a key and the loopback packets; a vmCvar's update,
-// a cvar set from a vmCvar's handle or to a number, a key taken out of an info string and the console's filter match.
+// a cvar set from a vmCvar's handle or to a number, a key taken out of an info string and the console's filter match;
+// console and server commands added and removed, and the seta and sets commands.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <string>
@@ -1300,7 +1301,122 @@ uint32_t Com_Filter(uint32_t filter, uint32_t name, uint32_t casesensitive) {
     return 1;
 }
 
+
+// ---- the command lists: commands added and removed, and the cvar commands' sets with a flag ----
+namespace {
+
+constexpr uint32_t kCmdFunctions = 0x00929B04;      // cmd_functions: the commands' list (next +0, name +4, function +8)
+constexpr uint32_t kServerCommands = 0x009284E4;    // the server commands' list, the same records
+constexpr uint32_t kZMalloc = 0x00042C10;
+constexpr uint32_t kZFree = 0x000428D0;
+constexpr uint32_t kServerCmdStub = 0x002AAAE0;     // the function a server command's console entry runs
+constexpr uint32_t kCvarSetF = 0x0029E3D0;          // Cvar_Set_f
+constexpr uint32_t kCvarFindVarDecomp = 0x00299710; // Cvar_FindVar(name)
+
+// the game's inline strcmp, for equality only: 0 when equal, else -1 or 1 (the sbb pair)
+uint32_t StrCmp(uint32_t a, uint32_t b) {
+    for (;; a++, b++) {
+        const uint8_t x = at<uint8_t>(a, 0), y = at<uint8_t>(b, 0);
+        if (x != y) return x < y ? 0xFFFFFFFFu : 1u;
+        if (x == 0) return 0;
+    }
+}
+
+// a copy of a string in memory from the zone heaps (cleared first), CopyString's code as the game inlines it
+uint32_t CopyString(uint32_t s) {
+    const uint32_t size = StrLen(s) + 1;
+    const uint32_t copy = CallScratch(kZMalloc, {}, {size});
+    Com_Memset(copy, 0, size);
+    for (uint32_t i = 0;; i++) {
+        const uint8_t b = at<uint8_t>(s, i);
+        at<uint8_t>(copy, i) = b;
+        if (b == 0) break;
+    }
+    t_ctx->ecx = copy - s;
+    return copy;
+}
+
+// a command record added at the head of a list (12 bytes, cleared) with a copy of its name and its function; unless
+// a command of that name is in the list already (0 back then, else the function)
+uint32_t Cmd_AddToList(uint32_t list, uint32_t name, uint32_t function) {
+    for (uint32_t cmd = title_global<uint32_t>(list); cmd != 0; cmd = at<uint32_t>(cmd, 0)) {
+        if (StrCmp(name, at<uint32_t>(cmd, 4)) == 0) return 0;
+    }
+    const uint32_t cmd = CallScratch(kZMalloc, {}, {12});
+    Com_Memset(cmd, 0, 12);
+    const uint32_t copy = CopyString(name);
+    at<uint32_t>(cmd, 4) = copy;
+    at<uint32_t>(cmd, 8) = function;
+    at<uint32_t>(cmd, 0) = title_global<uint32_t>(list);
+    title_global<uint32_t>(list) = cmd;
+    return function;
+}
+
+// Cmd_AddCommand: a console command added to cmd_functions
+uint32_t Cmd_AddCommand(uint32_t name, uint32_t function) { return Cmd_AddToList(kCmdFunctions, name, function); }
+
+// Cmd_AddServerCommand: a server command: a console command of that name (which forwards it) and the server's own
+uint32_t Cmd_AddServerCommand(uint32_t name, uint32_t function) {
+    Cmd_AddCommand(name, kServerCmdStub);
+    return Cmd_AddToList(kServerCommands, name, function);
+}
+
+// Cmd_RemoveCommand: the console command of a name taken out of cmd_functions and freed with its name
+uint32_t Cmd_RemoveCommand(uint32_t name, uint32_t eax) {
+    uint32_t back = kCmdFunctions;
+    for (uint32_t cmd = title_global<uint32_t>(kCmdFunctions); cmd != 0; back = cmd, cmd = at<uint32_t>(cmd, 0)) {
+        eax = StrCmp(name, at<uint32_t>(cmd, 4));
+        if (eax != 0) continue;
+        at<uint32_t>(back, 0) = at<uint32_t>(cmd, 0);
+        eax = at<uint32_t>(cmd, 4);
+        t_ctx->eax = eax;
+        if (eax != 0) eax = CallScratch(kZFree, {}, {eax});
+        t_ctx->eax = eax;
+        return CallScratch(kZFree, {}, {cmd});
+    }
+    return eax;
+}
+
+// Cvar_SetA_f and Cvar_SetS_f: "seta/sets <name> <value>": Cvar_Set_f, then the cvar given a flag (archive 1, server
+// info 4)
+void Cvar_SetFlagged_f(uint32_t flag) {
+    if (title_global<uint32_t>(kArgc) != 3) return;
+    CallScratch(kCvarSetF, {}, {});
+    t_ctx->eax = title_global<uint32_t>(kArgc) > 1 ? title_global<uint32_t>(kArgv + 4) : kEmptyString;
+    t_ctx->eax = CallScratch(kCvarFindVarDecomp, {}, {t_ctx->eax});
+    if (t_ctx->eax != 0) at<uint32_t>(t_ctx->eax, 0x10) |= flag;
+}
+
+}  // namespace
 }  // namespace decomp
+
+// the name and the function on the stack
+DECOMP_FUNC(002BA5C0) {
+    ctx.eax = decomp::Cmd_AddCommand(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name and the function on the stack
+DECOMP_FUNC(002BA680) {
+    ctx.eax = decomp::Cmd_AddServerCommand(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name on the stack
+DECOMP_FUNC(002B1DC0) {
+    ctx.eax = decomp::Cmd_RemoveCommand(decomp::Arg(ctx, 0), ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0029FCE0) {
+    decomp::Cvar_SetFlagged_f(1);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0029FD20) {
+    decomp::Cvar_SetFlagged_f(4);
+    decomp::ReturnCdecl(ctx);
+}
 
 DECOMP_FUNC(002AAAC0) {
     ctx.eax = decomp::Cmd_Argc();

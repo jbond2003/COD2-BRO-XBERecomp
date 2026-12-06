@@ -1,7 +1,7 @@
 // The server (Q3's sv_*.c): the game module's frames and shutdown, the skill settings, the clip handles of entities,
 // the world sectors and area queries, configstrings, and server commands to and from the client. The game
 // module is a VM record at 0x0095f50c (gvm), called through VM_Call (0x002a84e0, the record in edx); 0x00927e8c is
-// the server static. Also a segment tested against a box.
+// the server static. Also a segment tested against a box, and a client's snapshot frames allocated and freed.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -946,5 +946,63 @@ DECOMP_FUNC(002BA9D0) {
 // mins in eax, maxs in edi, start in esi, end on the stack; the exit fraction starts as xmm4
 DECOMP_FUNC(002C0F60) {
     ctx.eax = decomp::SegmentMissesBounds(ctx, ctx.eax, ctx.edi, ctx.esi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+namespace decomp {
+
+// ---- a client's snapshot frames allocated and freed ----
+namespace {
+
+constexpr uint32_t kZMallocThunk = 0x00042C10;
+constexpr uint32_t kZFree = 0x000428D0;
+constexpr uint32_t kComMemset = 0x002971A0;
+
+// a block of size bytes from the zone heaps, cleared
+uint32_t ZMallocCleared(uint32_t size) {
+    const uint32_t block = CallScratch(kZMallocThunk, {}, {size});
+    CallScratch(kComMemset, {}, {block, 0, size});
+    return block;
+}
+
+// SV_AllocClientFrames: a client's frame records (in esi): count (in eax) frames of 0x180 bytes (+8, the size +4,
+// the current frame +0x14 at the first) and two arrays of count words (+0x10, +0xc), all cleared
+uint32_t SV_AllocClientFrames(X86Context& c, uint32_t frames, uint32_t count) {
+    at<uint32_t>(frames, 4) = count * 0x180;
+    at<uint32_t>(frames, 8) = ZMallocCleared(count * 0x180);
+    at<uint32_t>(frames, 0x10) = ZMallocCleared(count * 4);
+    const uint32_t third = ZMallocCleared(count * 4);
+    (void)c;
+    at<uint32_t>(frames, 0x0C) = third;
+    at<uint32_t>(frames, 0x14) = at<uint32_t>(frames, 8);
+    return at<uint32_t>(frames, 8);
+}
+
+// SV_FreeClientFrames: a client's frame records (in esi) freed when it has any, and its size (+4) cleared
+void SV_FreeClientFrames(X86Context& c, uint32_t frames) {
+    c.eax = at<uint32_t>(frames, 4);
+    if (c.eax == 0) return;
+    c.eax = at<uint32_t>(frames, 8);
+    CallScratch(kZFree, {}, {c.eax});
+    c.ecx = at<uint32_t>(frames, 0x10);
+    CallScratch(kZFree, {}, {c.ecx});
+    c.edx = at<uint32_t>(frames, 0x0C);
+    CallScratch(kZFree, {}, {c.edx});
+    at<uint32_t>(frames, 4) = 0;  // the game's inline memset of the word
+    c.eax = 0, c.ecx = 0, c.edx = frames + 8;
+}
+
+}  // namespace
+}  // namespace decomp
+
+// the frames in esi, the count in eax
+DECOMP_FUNC(002AF580) {
+    ctx.eax = decomp::SV_AllocClientFrames(ctx, ctx.esi, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the frames in esi
+DECOMP_FUNC(002AF4F0) {
+    decomp::SV_FreeClientFrames(ctx, ctx.esi);
     decomp::ReturnCdecl(ctx);
 }

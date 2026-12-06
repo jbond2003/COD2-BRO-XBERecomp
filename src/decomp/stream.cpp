@@ -5,7 +5,8 @@
 // and strings read from a stream in the disc's byte order, and a memory stream's read; also a zone's raw files, the
 // search zones' mesh files and +0xa8 maps, and the zones' string maps looked up by name; assets added to the current
 // zone's maps (skeletons, clips, anims, mesh files, meshes, textures) and the zone managers' adds, and the pak's zone
-// to unload.
+// to unload; the pack's relocation chains and tables, a memory context's id push, allocations and frees, the search
+// zones listed, and the stream allocation and its free blocks made heaps.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
@@ -939,7 +940,206 @@ uint32_t Pak_FindZoneToUnload(X86Context& c, uint32_t pak) {
     return found;
 }
 
+
+// ---- the pack's relocation tables, and a memory context's id stack, allocations and frees ----
+namespace {
+
+constexpr uint32_t kDecodeRelocWord = 0x00055B40;   // Pack_DecodeRelocWord(word, bits, &offset, &next)
+constexpr uint32_t kRelocateChain = 0x00055AB0;
+constexpr uint32_t kMemContextFindById = 0x0028E550; // (ecx context; id)
+constexpr uint32_t kMemContextActivate = 0x0028BC50; // (ecx context; zone record)
+constexpr uint32_t kHeapSetCurrent = 0x00042CA0;
+constexpr uint32_t kHeapMallocTagged = 0x00042C50;  // (tag, size) from the current heap
+constexpr uint32_t kHeapFreeIn = 0x00042710;        // (heap, block)
+
+// Pack_RelocateChain: a chain of words to relocate, from p (in eax) on: each packed word (bits in ebx) says what to
+// add to its own address to make it a pointer, and how far on the next word is (0 ends the chain). The game's two
+// words of locals are its frame's, below the return address
+void Pack_RelocateChain(X86Context& c, uint32_t p, uint32_t bits) {
+    const uint32_t esp0 = c.esp;
+    const uint32_t offset = esp0 - 8, next = esp0 - 4;
+    c.esp = esp0 - 16;  // sub esp, 8; push esi; push edi
+    kernel::W32(esp0 - 12, c.esi);
+    kernel::W32(esp0 - 16, c.edi);
+    const uint32_t esi = c.esi, edi = c.edi;
+    c.edi = 0;
+    do {
+        c.esi = p;
+        kernel::W32(offset, 0);
+        kernel::W32(next, 0);
+        c.edx = at<uint32_t>(p, 0);
+        CallScratch(kDecodeRelocWord, {}, {c.edx, bits, offset, next});
+        at<uint32_t>(p, 0) = kernel::R32(offset) + p;
+        c.eax = kernel::R32(next);
+        p += c.eax;
+    } while (c.eax != 0);
+    c.esp = esp0;
+    c.esi = esi, c.edi = edi;
+}
+
+// Pack_RelocateTable: a pack's relocation table (count +0, the table +4) moved by base: its address relocated, then
+// each chain after the first word (the bits of the packed words) relocated from base on
+void Pack_RelocateTable(X86Context& c, uint32_t table, uint32_t base) {
+    c.ecx = at<uint32_t>(table, 4) + base;
+    at<uint32_t>(table, 4) = c.ecx;
+    const uint32_t bits = at<uint32_t>(c.ecx, 0);
+    c.eax = at<uint32_t>(table, 0);
+    const uint32_t esp0 = c.esp;
+    c.esp = esp0 - 16;  // the game's four pushes, so each chain's locals sit where the game's do
+    for (uint32_t i = 1; i < c.eax; i++) {
+        c.ecx = at<uint32_t>(table, 4);
+        const uint32_t chain = at<uint32_t>(c.ecx, i * 4) + base;
+        CallScratch(kRelocateChain, {{&X86Context::eax, chain}, {&X86Context::ebx, bits}}, {});
+        c.eax = at<uint32_t>(table, 0);
+    }
+    c.esp = esp0;
+}
+
+// MemContext_Push: an id pushed on a memory context's stack (+0x378, count +0x374, 0x80 at most) after a -1 mark;
+// an id not already on the stack, when the context has zones (+0x18), makes the id's zone record current instead
+// (0x0028e550 finds it, 0x0028bc50 activates it); returns what the game leaves in eax
+uint32_t MemContext_Push(X86Context& c, uint32_t mc, uint32_t id) {
+    auto push = [&](uint32_t v) {
+        c.eax = at<uint32_t>(mc, 0x374);
+        if (int32_t(c.eax) < 0x80) {
+            at<uint32_t>(mc, 0x378 + c.eax * 4) = v;
+            at<uint32_t>(mc, 0x374)++;
+        }
+    };
+    push(0xFFFFFFFFu);
+    c.edx = at<uint32_t>(mc, 0x374);
+    c.eax = 0;
+    bool found = false;
+    if (int32_t(c.edx) > 0) {
+        for (c.ecx = mc + 0x378;; c.ecx += 4) {
+            if (at<uint32_t>(c.ecx, 0) == id) {
+                found = true;
+                break;
+            }
+            c.eax++;
+            if (int32_t(c.eax) >= int32_t(c.edx)) {
+                c.ecx += 4;
+                break;
+            }
+        }
+    }
+    if (!found) {
+        c.eax = at<uint32_t>(mc, 0x18);
+        if (c.eax != 0) {
+            c.eax = CallScratch(kMemContextFindById, {{&X86Context::ecx, mc}}, {id});
+            if (c.eax == 0) return 0;
+            return CallScratch(kMemContextActivate, {{&X86Context::ecx, mc}}, {c.eax});
+        }
+    }
+    push(id);
+    return c.eax;
+}
+
+// MemContext_Alloc_r: size bytes (-1: 0x400) under a tag from the first of a memory context's heaps (count +0x8c,
+// heaps +0x90) with room (each made current for the try), else from its children (count +0xc0, +0xc4) in turn; 0
+// when none has room. The game counts its heaps in the size argument's slot
+uint32_t MemContext_Alloc_r(X86Context& c, uint32_t mc, uint32_t tag, uint32_t size, uint32_t esp0) {
+    const uint32_t ecx0 = c.ecx;
+    if (size == 0xFFFFFFFFu) size = 0x400;
+    const uint32_t counter = esp0 + 8;
+    kernel::W32(counter, 0);
+    uint32_t result = 0;
+    for (uint32_t i = 0; int32_t(i) < int32_t(at<uint32_t>(mc, 0x8C)); kernel::W32(counter, ++i)) {
+        const uint32_t heap = at<uint32_t>(mc, 0x90 + i * 4);
+        c.edx = at<uint32_t>(heap, 0x488);
+        c.ecx = at<uint32_t>(heap, 0x484);
+        if (c.edx + size >= c.ecx || c.ecx == c.edx) continue;
+        c.esp = esp0 - 20;  // the game's frame, so the calls' stack sits where the game's does
+        const uint32_t old = CallScratch(kHeapSetCurrent, {}, {heap});
+        result = CallScratch(kHeapMallocTagged, {}, {tag, size});
+        CallScratch(kHeapSetCurrent, {}, {old});
+        c.esp = esp0;
+        if (result != 0) {
+            c.ecx = ecx0;
+            return result;
+        }
+    }
+    for (uint32_t i = 0; int32_t(i) < int32_t(at<uint32_t>(mc, 0xC0)); i++) {
+        c.edx = tag;
+        c.esp = esp0 - 20;
+        result = CallScratch(0x0028C0F0, {{&X86Context::ecx, at<uint32_t>(mc, 0xC4 + i * 4)}}, {tag, size});
+        c.esp = esp0;
+        if (result != 0) {
+            c.ecx = ecx0;
+            return result;
+        }
+    }
+    c.ecx = ecx0;
+    return 0;
+}
+
+// MemContext_Free_r: a block freed into the memory context's heap that holds it, else asked of each child in turn;
+// al 1 when freed (or the block is 0), else 0
+void MemContext_Free_r(X86Context& c, uint32_t mc, uint32_t block, uint32_t esp0) {
+    if (block == 0) {
+        c.eax = (c.eax & ~0xFFu) | 1;
+        return;
+    }
+    c.ecx = 0;
+    for (int32_t i = 0; i < int32_t(at<uint32_t>(mc, 0x8C)); i++) {
+        const uint32_t heap = at<uint32_t>(mc, 0x90 + uint32_t(i) * 4);
+        c.ecx = uint32_t(i), c.edx = mc + 0x90 + uint32_t(i) * 4;
+        if (heap != 0 && block >= at<uint32_t>(heap, 0x474) && block < at<uint32_t>(heap, 0x478)) {
+            c.eax = heap;
+            c.esp = esp0 - 16;
+            c.eax = CallScratch(kHeapFreeIn, {}, {heap, block});
+            c.esp = esp0;
+            c.eax = (c.eax & ~0xFFu) | 1;
+            return;
+        }
+    }
+    if (const int32_t heaps = int32_t(at<uint32_t>(mc, 0x8C)); heaps > 0) {
+        c.ecx = uint32_t(heaps);
+        c.edx = mc + 0x90 + uint32_t(heaps) * 4;
+    }
+    c.eax = at<uint32_t>(mc, 0xC0);
+    for (int32_t i = 0; i < int32_t(at<uint32_t>(mc, 0xC0)); i++) {
+        c.esp = esp0 - 16;
+        c.eax = CallScratch(0x0028BFC0, {{&X86Context::ecx, at<uint32_t>(mc, 0xC4 + uint32_t(i) * 4)}}, {block});
+        c.esp = esp0;
+        if ((c.eax & 0xFF) != 0) return;
+        c.eax = at<uint32_t>(mc, 0xC0);
+    }
+    c.eax &= ~0xFFu;
+}
+
+}  // namespace
 }  // namespace decomp
+
+// the chain in eax, the bits in ebx
+DECOMP_FUNC(00055AB0) {
+    decomp::Pack_RelocateChain(ctx, ctx.eax, ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the table in ecx, the base on the stack (removed by the function)
+DECOMP_FUNC(00055B00) {
+    decomp::Pack_RelocateTable(ctx, ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the memory context in esi, the id in edi
+DECOMP_FUNC(0028F6C0) {
+    ctx.eax = decomp::MemContext_Push(ctx, ctx.esi, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the memory context in ecx; the tag and the size on the stack (removed by the function)
+DECOMP_FUNC(0028C0F0) {
+    ctx.eax = decomp::MemContext_Alloc_r(ctx, ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
+    ctx.esp += 12;
+}
+
+// the memory context in ecx, the block on the stack (removed by the function)
+DECOMP_FUNC(0028BFC0) {
+    decomp::MemContext_Free_r(ctx, ctx.ecx, decomp::Arg(ctx, 0), ctx.esp);
+    ctx.esp += 8;
+}
 
 using decomp::Arg;
 
@@ -1207,5 +1407,128 @@ DECOMP_FUNC(00025E70) {
 
 DECOMP_FUNC(00025F10) {
     ctx.eax = decomp::ZoneManager_Add(ctx, ctx.ecx, Arg(ctx, 0), 0x0028E690, true);
+    ctx.esp += 8;
+}
+
+namespace decomp {
+
+// ---- the search zones listed ----
+namespace {
+
+constexpr uint32_t kPak = 0x0095F638;                 // the pak (its zone ids +0x28 and +0x2c, -1 for none)
+constexpr uint32_t kCollectSearchZones = 0x0028F850;  // Stream_CollectSearchZones_r(zone, list, &seen)
+
+// one of the pak's zone ids added to a list (count +0, 32 ids from +4) unless the 128-bit seen set (on the game's
+// frame) has it; ecx and edx as the game leaves them
+void AddPakZone(X86Context& c, uint32_t list, uint32_t id, uint32_t seen, uint32_t X86Context::*mask) {
+    c.eax = id;
+    if (id == 0xFFFFFFFFu) return;
+    c.*mask = 1u << (id & 31);
+    c.ecx = uint32_t(int32_t(id) >> 5);
+    if ((kernel::R32(seen + c.ecx * 4) & (c.*mask)) != 0) return;
+    c.ecx = at<uint32_t>(list, 0);
+    if (int32_t(c.ecx) >= 0x20) return;
+    at<uint32_t>(list, 4 + c.ecx * 4) = id;
+    at<uint32_t>(list, 0)++;
+}
+
+// Stream_ListSearchZones: the zones to search from a zone (in edx) listed into esi's list: the zone and those it
+// reaches (Stream_CollectSearchZones_r), then the pak's two zones unless already seen; without a pak, the zone only
+void Stream_ListSearchZones(X86Context& c, uint32_t zone, uint32_t list) {
+    const uint32_t esp0 = c.esp;
+    c.ecx = title_global<uint32_t>(kPak);
+    if (c.ecx == 0) {
+        c.eax = at<uint32_t>(list, 0);
+        if (int32_t(c.eax) < 0x20) {
+            at<uint32_t>(list, 4 + c.eax * 4) = zone;
+            at<uint32_t>(list, 0)++;
+        }
+        return;
+    }
+    const uint32_t seen = esp0 - 0x10;  // the game's 16 bytes of locals
+    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(seen + i, 0);
+    kernel::W32(esp0 - 0x14, c.edi);  // push edi
+    c.esp = esp0 - 0x14;
+    c.eax = seen;
+    CallScratch(kCollectSearchZones, {}, {zone, list, seen});
+    c.esp = esp0;
+    const uint32_t edi = c.edi;
+    c.edx = title_global<uint32_t>(kPak);
+    const uint32_t pak = c.edx;
+    AddPakZone(c, list, at<uint32_t>(pak, 0x28), seen, &X86Context::edi);
+    c.edi = edi;
+    AddPakZone(c, list, at<uint32_t>(pak, 0x2C), seen, &X86Context::edx);
+}
+
+}  // namespace
+}  // namespace decomp
+
+// the zone in edx, the list in esi
+DECOMP_FUNC(0028FB10) {
+    decomp::Stream_ListSearchZones(ctx, ctx.edx, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+namespace decomp {
+
+// ---- the stream memory's allocations and free blocks ----
+namespace {
+
+constexpr uint32_t kHeapSelectByIndex = 0x00042AC0;
+constexpr uint32_t kSprintf = 0x001EE901;
+constexpr uint32_t kAllocFailedFormat = 0x0083844C;  // the out of memory message's format (the size)
+constexpr uint32_t kHeapBreak = 0x00042460;          // an int3 when 0x00901aec is set
+constexpr uint32_t kStreamSmallHeap = 0x0095F628;    // the small heap a free block's heap record comes from
+constexpr uint32_t kSmallHeapAlloc = 0x00044850;     // SmallHeap_Alloc(ecx; size, flags)
+constexpr uint32_t kHeapInit = 0x00042470;           // Heap_Init(heap, start, end, next)
+
+// Stream_Alloc: size bytes (in ebx) under tag 0x1000 from the default heap (made current for it); when there is no
+// room, the message formatted (on the game's frame) and the heap break; 0 for 0 bytes
+uint32_t Stream_Alloc(X86Context& c, uint32_t size) {
+    if (size == 0) return 0;
+    const uint32_t esp0 = c.esp;
+    c.esp = esp0 - 0x88;  // sub esp, 0x80; push esi; push edi
+    const uint32_t old = CallScratch(kHeapSelectByIndex, {}, {0});
+    const uint32_t block = CallScratch(kHeapMallocTagged, {}, {0x1000, size});
+    CallScratch(kHeapSetCurrent, {}, {old});
+    if (block == 0) {
+        c.eax = esp0 - 0x80;
+        CallScratch(kSprintf, {}, {esp0 - 0x80, kAllocFailedFormat, size});
+        CallScratch(kHeapBreak, {}, {});
+    }
+    c.esp = esp0;
+    return block;
+}
+
+// Stream_AddFreeBlock: a free block (start in eax, size on the stack) of more than 0x2000 bytes made a heap of the
+// memory context (in esi) while it has fewer than 11: its record from the small heap, its region aligned to 32 bytes
+// at the start; 0 back
+void Stream_AddFreeBlock(X86Context& c, uint32_t mc, uint32_t start, uint32_t size) {
+    c.eax = 0;
+    if (size <= 0x2000 || int32_t(at<uint32_t>(mc, 0x8C)) >= 0x0B) return;
+    const uint32_t heap = CallScratch(kSmallHeapAlloc, {{&X86Context::ecx, title_global<uint32_t>(kStreamSmallHeap)}},
+                                      {0x494, 0});
+    c.eax = start + size;
+    CallScratch(kHeapInit, {}, {heap, (start + 0x1F) & ~0x1Fu, start + size, 0});
+    c.eax = at<uint32_t>(mc, 0x8C);
+    if (int32_t(c.eax) < 0x0C) {
+        at<uint32_t>(mc, 0x90 + c.eax * 4) = heap;
+        at<uint32_t>(mc, 0x8C)++;
+    }
+    c.eax = 0;
+}
+
+}  // namespace
+}  // namespace decomp
+
+// the size in ebx
+DECOMP_FUNC(0028BEB0) {
+    ctx.eax = decomp::Stream_Alloc(ctx, ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the memory context in esi, the block's start in eax, its size on the stack (removed by the function)
+DECOMP_FUNC(0028C1C0) {
+    decomp::Stream_AddFreeBlock(ctx, ctx.esi, ctx.eax, decomp::Arg(ctx, 0));
     ctx.esp += 8;
 }
