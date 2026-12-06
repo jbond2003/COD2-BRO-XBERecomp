@@ -23,3 +23,10 @@
 | R_CullPortal (a portal's winding against planes: culled when wholly behind one) | 0x235E30 | tr_main.cpp | instruction by instruction; checked in play, 300 calls, all identical; 300 made-up cases, all identical; a planted change caught |
 | R_DrawFilledRect (a filled rectangle with a shader and a color as a quad of the scene) | 0x23B230 | tr_main.cpp | instruction by instruction; not reached in play; 300 made-up cases, all identical |
 | R_SetDefaultLighting (the default directional light and ambient color, kept once) | 0x23CDA0 | tr_main.cpp | instruction by instruction; checked in play, 300 calls, all identical; 300 made-up cases incl. first calls, all identical |
+| nglSetAmbientColor (the light state's ambient color, clamped, alpha the constant) | 0x6F8D0 | ngl.cpp | instruction by instruction; checked in play, 300 calls, all identical |
+| nglAddDirectionalLight (a directional light from the frame's scratch memory put on a light set) | 0x6F960 | ngl.cpp | instruction by instruction; checked in play, 300 calls, all identical; 300 made-up cases, all identical |
+| nglColorToVec4 (a packed color as four floats 0 to 1) | 0x6E780 | ngl.cpp | instruction by instruction; not reached in play; 300 made-up cases, all identical; a planted change caught |
+| nglLightSetAddLight (a light node put on the current light set's lists its mask selects) | 0x6F580 | ngl.cpp | instruction by instruction; checked in play, 300 calls, all identical; 300 made-up cases, all identical |
+| nglCreateLightSet (a new light set made current, its lists empty) | 0x6F7C0 | ngl.cpp | instruction by instruction; checked in play, 300 calls, all identical; 300 made-up cases incl. no scratch memory, all identical |
+| nglLightVectorWorld (a light's vector at a world position: directional or point) | 0x6F850 | ngl.cpp | instruction by instruction; checked in play, 10 calls, all identical; 300 made-up cases, all identical |
+| nglAddPointLight (a point light in view put on a light set) | 0x6F9F0 | ngl.cpp | instruction by instruction; checked in play (1 call), identical; 300 made-up cases, all identical |
