@@ -1,5 +1,6 @@
 // The common engine's small helpers: the command line's arguments, bit arrays, string compares and copies, lower
-// case, the parser's white space, file names' paths and extensions, and the file and cvar name hashes.
+// case, the parser's white space, file names' paths and extensions, and the file and cvar name hashes; also the byte
+// order setup, comma-separated tokens, an info string's value for a key and the loopback packets.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"

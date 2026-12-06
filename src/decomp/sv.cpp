@@ -1,7 +1,7 @@
 // The server (Q3's sv_*.c): the game module's frames and shutdown, the skill settings, the clip handles of entities,
 // the world sectors and area queries, configstrings, and server commands to and from the client. The game
 // module is a VM record at 0x0095f50c (gvm), called through VM_Call (0x002a84e0, the record in edx); 0x00927e8c is
-// the server static.
+// the server static. Also a segment tested against a box.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"

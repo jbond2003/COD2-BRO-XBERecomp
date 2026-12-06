@@ -31,3 +31,4 @@
 | Stream_FindZoneRawFile (a zone's raw file found by its name's hash: its data and size) | 0x0028EA20 | stream.cpp | instruction by instruction; checked in play (1 call) and 20,000 made-up cases, all identical |
 | Stream_FindMeshFile (a mesh file found by name in the zones to search) | 0x00290400 | stream.cpp | instruction by instruction; checked in play, 10 calls, and 20,000 made-up cases (both ways of listing the zones), all identical |
 | Stream_FindMapA8 (the same for the zones' +0xa8 map) | 0x00290350 | stream.cpp | instruction by instruction; 20,000 made-up cases (both ways of listing the zones), all identical |
+| ZoneStringMap_Lookup (a name looked up in the search zones' string maps: the entry and the zone it was found in) | 0x0002BF80 | stream.cpp | instruction by instruction; checked in play, 300 calls, and 20,000 made-up cases (both ways of listing the zones), all identical |

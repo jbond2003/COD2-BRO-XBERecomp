@@ -1,7 +1,9 @@
 // The common engine's memory: the zone heaps (aligned allocations, frees, the current heap, its fallbacks and the level
 // heaps), the handle pools (fixed arrays of items handed out by handle), and the open files' and file requests'
 // records looked up by handle (a file's record, driver data, size and device bit, a request's status), the file
-// devices by bit, a string appended within a bound and the forward vector of angles.
+// devices by bit, a string appended within a bound and the forward vector of angles; also the std library's fill,
+// copy and erase of words, a 256-handle table's free, a name map's node, the string-keyed maps' lower and upper
+// bounds, a block's tail cleared and a vector turned by a physics body.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"

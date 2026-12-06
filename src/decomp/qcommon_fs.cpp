@@ -3,7 +3,9 @@
 // two small constructors, a pak's top zone and its zone by key, the int hash map's lookup of a value, a vector
 // scaled, a direction's byte, a string cleaned to lower case, a value taken out of a pointer array, the localization
 // file's keywords and extensions, the pak's load progress, state, loaded zones, zones by name and zone stack, the
-// axes of a yaw and of angles, and a vector's angles into out.
+// axes of a yaw and of angles, and a vector's angles into out; also a 4x4 matrix's axes, the node ring, angles
+// wrapped near another, a random point in the unit circle, the plane through three points, a string searched for
+// another, a localization line's comment cut, and a message's string line read.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
