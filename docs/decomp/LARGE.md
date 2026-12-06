@@ -77,3 +77,4 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x242E90 | R_SampleLightGrid | 577 | light grid sampling, long float code |
 | 0x2438B0 | R_AddStaticModel | 438 | model setup with lighting and LOD |
 | 0x294610 | MatrixInverse4x4 | 446 | long float code (x87 and SSE) |
+| 0x00074E50 | std_UnguardedPartition_TranslucentNodes | 348 | the translucent introsort's three-way partition with the float-then-node comparison inlined at every step; over the size limit |
