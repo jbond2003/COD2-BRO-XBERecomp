@@ -29,6 +29,9 @@ constexpr uint32_t kSetQuadFlags = 0x0005DE30;     // a quad's flags (quad, flag
 constexpr uint32_t kSetQuadTexture = 0x0005DE20;   // a quad's texture (quad, texture; cdecl)
 constexpr uint32_t kFtol = 0x001F0BF4;             // _ftol (the x87 top popped into eax)
 constexpr uint32_t kBoundsMin = 0x0032C200;        // UIPicture_GetBoundsMin (eax the picture, the out on the stack, ret 4)
+constexpr uint32_t kTextExtent = 0x00065F00;     // nglGetTextExtent (font, string, &w, &h, sx, sy; cdecl)
+constexpr uint32_t kStringInit = 0x0011D5D0;     // a script string made (thiscall: ecx the string, ret 4)
+constexpr uint32_t kStringAssign = 0x0011DD20;   // a script string set from a C string (thiscall, ret 4)
 constexpr uint32_t kBoundsMax = 0x0032C430;        // UIPicture_GetBoundsMax (the same)
 
 constexpr uint32_t kElementVtable = 0x00829244;   // UIElement
@@ -325,6 +328,76 @@ uint32_t UIPicture_SetDepth(uint32_t picture, uint32_t depth) {
     return UIPicture_ForEachQuad(picture, kSetQuadDepth, depth);
 }
 
+// a quad's corner minimum (min 1) or maximum (min 0) of its 4 vertices' x and y (the engine quad's at +0x40, 0x14 a
+// vertex), z the constant at 0x922eb8, into out; compared as the game's code does, in pairs (3 with 2, 1 with 0) then
+// the two winners, so a NaN falls through as it does there. xmm0 left with y's pair winner
+void UIQuad_GetVertexExtent(uint32_t quad, uint32_t out, bool min) {
+    float result[2];
+    float winner = 0;
+    for (uint32_t c = 0; c < 2; c++) {
+        const float v0 = at<float>(quad, 0x40 + c * 4), v1 = at<float>(quad, 0x54 + c * 4);
+        const float v2 = at<float>(quad, 0x68 + c * 4), v3 = at<float>(quad, 0x7C + c * 4);
+        float a, b;
+        if (min) {
+            a = v3 > v2 ? v2 : v3;
+            b = v1 > v0 ? v0 : v1;
+            result[c] = a > b ? b : a;
+        } else {
+            a = v2 > v3 ? v2 : v3;
+            b = v0 > v1 ? v0 : v1;
+            result[c] = b > a ? b : a;
+        }
+        winner = a;
+    }
+    at<float>(out, 0) = result[0];
+    at<float>(out, 4) = result[1];
+    at<uint32_t>(out, 8) = title_global<uint32_t>(0x00922EB8);
+    t_ctx->xmm[0].f[0] = winner;
+}
+
+// a text's line spacing (+0x68, copied to +0x6c): the given one, or with -1 the height of the string at 0x82d764 in
+// the text's font (+0x18: none for 7 and 8, else the font table at 0x95f8d4) at its scale (+0x38, +0x3c), measured
+// into the game's own frame (the width in its local, the height in the argument's slot) and stored unsigned as a
+// float. eax the height or the spacing
+uint32_t UIText_SetLineSpacing(uint32_t text, int32_t spacing) {
+    X86Context& ctx = *t_ctx;
+    if (spacing != -1) {
+        const float f = float(spacing);
+        ctx.xmm[0].f[0] = f;
+        at<float>(text, 0x68) = f;
+        at<uint32_t>(text, 0x6C) = at<uint32_t>(text, 0x68);
+        return uint32_t(spacing);
+    }
+    const uint32_t index = at<uint32_t>(text, 0x18);
+    const uint32_t font = index == 7 || index == 8 ? 0 : title_global<uint32_t>(0x0095F8D4 + index * 4);
+    const uint32_t entry = ctx.esp;
+    ctx.esp = entry - 8;
+    Call(kTextExtent, {font, 0x0082D764, entry - 4, entry + 4, at<uint32_t>(text, 0x38), at<uint32_t>(text, 0x3C)});
+    ctx.esp = entry;
+    const int32_t height = at<int32_t>(entry + 4, 0);
+    at<float>(text, 0x68) = height < 0 ? float(X87(double(height) + double(g(0x0083EB2C)))) : float(height);
+    at<uint32_t>(text, 0x6C) = at<uint32_t>(text, 0x68);
+    return uint32_t(height);
+}
+
+// a text line's constructor (the line in ecx): its text (+0x14) made and set to "" (0x82dfeb), its position (+4) set
+// to the constant at 0x922eb8 and then (0, 0, 0), +0 to 8, its block (+0x18) cleared; returns the line
+uint32_t UITextLine_Construct(uint32_t line) {
+    const uint32_t c = title_global<uint32_t>(0x00922EB8);
+    at<uint32_t>(line, 4) = c;
+    at<uint32_t>(line, 8) = c;
+    at<uint32_t>(line, 0xC) = c;
+    CallReg(&X86Context::ecx, line + 0x14, kStringInit, {0});
+    CallReg(&X86Context::ecx, line + 0x14, kStringAssign, {0x0082DFEB});
+    t_ctx->xmm[0] = {};
+    at<float>(line, 4) = 0.0f;
+    at<float>(line, 8) = 0.0f;
+    at<float>(line, 0xC) = 0.0f;
+    at<uint32_t>(line, 0) = 8;
+    at<uint32_t>(line, 0x18) = 0;
+    return line;
+}
+
 }  // namespace decomp
 
 // the line in ecx
@@ -551,4 +624,29 @@ DECOMP_FUNC(00316A10) {
 DECOMP_FUNC(00316A50) {
     ctx.eax = decomp::UIPicture_ForEachQuad(ctx.ecx, decomp::kSetQuadTexture, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
+}
+
+// the quad in ecx, the out in eax
+DECOMP_FUNC(00322BD0) {
+    decomp::UIQuad_GetVertexExtent(ctx.ecx, ctx.eax, true);
+    ctx.ecx = ctx.eax;
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00322C70) {
+    decomp::UIQuad_GetVertexExtent(ctx.ecx, ctx.eax, false);
+    ctx.ecx = ctx.eax;
+    decomp::ReturnCdecl(ctx);
+}
+
+// ecx the text, the spacing on the stack (ret 4)
+DECOMP_FUNC(0030F880) {
+    ctx.eax = decomp::UIText_SetLineSpacing(ctx.ecx, int32_t(decomp::Arg(ctx, 0)));
+    ctx.esp += 4 + 4;
+}
+
+// the line in ecx
+DECOMP_FUNC(003158D0) {
+    ctx.eax = decomp::UITextLine_Construct(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
 }

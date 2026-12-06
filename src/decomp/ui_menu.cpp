@@ -408,6 +408,48 @@ uint32_t UI_SetFontByName(uint32_t name, uint32_t font) {
     return index;
 }
 
+// a grid menu's move: the neighbour (a short at off of the selected item: +8 up, +0xa down, +0xc left, +0xe right),
+// then, unless flag 3 of +0x2a is set, past every item whose vtable +0x24 says so (hidden) along the same direction
+// until back at the selection (+0x22, then nothing done); a neighbour found is selected with sound (vtable +0x88,
+// (index, 1)). eax the select's, else the selection or the flag byte shifted as the game's code leaves them
+uint32_t UIGridMenu_Move(uint32_t menu, uint32_t off) {
+    int32_t index = at<int16_t>(MenuItem(menu, at<int16_t>(menu, 0x22)), off);
+    uint32_t eax = uint32_t(at<uint8_t>(menu, 0x2A)) >> 3;
+    if (!(eax & 1)) {
+        while (index >= 0) {
+            if (!(VCallEax(MenuItem(menu, index), 0x24, eax) & 0xFF)) break;
+            eax = uint32_t(int32_t(at<int16_t>(menu, 0x22)));
+            if (index == int32_t(eax)) break;
+            index = at<int16_t>(MenuItem(menu, index), off);
+        }
+        eax = uint32_t(int32_t(at<int16_t>(menu, 0x22)));
+        if (index == int32_t(eax)) return eax;
+    }
+    if (index >= 0) eax = VCallEax(menu, 0x88, eax, {uint32_t(index), 1});
+    return eax;
+}
+
+// the UI button of a pad bit (eax): 1 -> 15, 4 -> 3, 8 -> 1, 0x10 -> 0, 0x20 -> 2, 0x40 -> 5, 0x80 -> 6, 0x100 -> 4,
+// 0x200 -> 7, 0x400 -> 9, 0x800 -> 8, 0x1000 -> 11, 0x2000 -> 10, anything else 14
+uint32_t UIScreenMgr_PadBitToButton(int32_t bit) {
+    switch (bit) {
+        case 1: return 15;
+        case 4: return 3;
+        case 8: return 1;
+        case 0x10: return 0;
+        case 0x20: return 2;
+        case 0x40: return 5;
+        case 0x80: return 6;
+        case 0x100: return 4;
+        case 0x200: return 7;
+        case 0x400: return 9;
+        case 0x800: return 8;
+        case 0x1000: return 11;
+        case 0x2000: return 10;
+        default: return 14;
+    }
+}
+
 }  // namespace decomp
 
 // the panel in eax
@@ -599,5 +641,32 @@ DECOMP_FUNC(0030F380) {
 // the name in eax, the font in esi
 DECOMP_FUNC(00315360) {
     ctx.eax = decomp::UI_SetFontByName(ctx.eax, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the grid moves: the menu in ecx
+DECOMP_FUNC(003148B0) {
+    ctx.eax = decomp::UIGridMenu_Move(ctx.ecx, 0xE);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00314920) {
+    ctx.eax = decomp::UIGridMenu_Move(ctx.ecx, 0xC);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00314990) {
+    ctx.eax = decomp::UIGridMenu_Move(ctx.ecx, 0xA);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00314A00) {
+    ctx.eax = decomp::UIGridMenu_Move(ctx.ecx, 0x8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the bit in eax
+DECOMP_FUNC(0030EB40) {
+    ctx.eax = decomp::UIScreenMgr_PadBitToButton(int32_t(ctx.eax));
     decomp::ReturnCdecl(ctx);
 }
