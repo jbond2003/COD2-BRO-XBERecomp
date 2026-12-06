@@ -635,3 +635,234 @@ DECOMP_FUNC(000CC840) {
     decomp::MovieVid_PredictFrameMotion(ctx.ecx, ctx.esp + 4, decomp::Arg(ctx, 1));
     ctx.esp += 4 + 8;
 }
+
+// The movie decoder's coefficient readers: a block's run and level codes (MPEG-2's tables B.14 and B.15) read from the
+// decoder's bit reader into the block, each level times its quantizer word, the mismatch control on the last word.
+namespace decomp {
+namespace {
+
+// the decoder's bit reader (+0x140 the read position, +0x14c the bits held, the next at the top, +0x150 the count of
+// bits missing): two more bytes, each xor 0xa6, put in below the bits held while bits are missing
+struct BitReader {
+    uint32_t p, bits;
+    int32_t missing;
+    void Refill() {
+        if (missing <= 0) return;
+        bits |= Word() << (missing & 31);
+        p += 2;
+        missing -= 16;
+    }
+    uint32_t Word() const { return (uint32_t(at<uint8_t>(p, 0) ^ 0xA6) << 8) | uint32_t(at<uint8_t>(p, 1) ^ 0xA6); }
+};
+
+// a level of 16 bits or more saturated the game's way
+uint32_t Saturate(uint32_t v) {
+    if (int32_t(v) != int32_t(int16_t(v))) v = (uint32_t(int32_t(v) >> 27) & ~0xFu) ^ 0x7FF0u;
+    return v;
+}
+
+// the tables of codes (each entry three bytes: the run, the level, the length less one), by the top bits
+struct CoeffTables {
+    uint32_t first28;  // codes from 0x28000000 for the first coefficient (0: none, the next ones checked)
+    uint32_t next28;   // codes from 0x28000000 after it (0: none)
+    uint32_t from04;   // codes from 0x04000000, the escape among them (a run of 64 or more)
+    uint32_t from02;   // codes from 0x02000000
+    bool non_intra;    // the levels of a non-intra block: (2 * level + 1) * quantizer / 2
+};
+
+// MovieVid_Read*Coeffs: the block's (+0x154) coefficients until the end of block, each code's run stepping through
+// the scan order (+0x2240, 64 bytes) and its level times the quantizer word of the coefficient (`quant`), an escape
+// a run of six bits and a level of twelve; the levels' parity, from the block's first word (intra) or -1, flips the
+// last word's bit 4. Returns the last run; `parity` the parity's bit 4, `bits` the bits held at the end
+int32_t MovieVid_ReadCoeffs(uint32_t d, uint32_t quant, const CoeffTables& t, uint32_t end_bits, uint32_t& parity) {
+    const uint32_t scan = at<uint32_t>(d, 0x2240), block = at<uint32_t>(d, 0x154);
+    BitReader r{at<uint32_t>(d, 0x140), at<uint32_t>(d, 0x14C), at<int32_t>(d, 0x150)};
+    int32_t run = t.non_intra ? -1 : 0;
+    uint32_t sum = t.non_intra ? 0xFFFFFFFFu : ~uint32_t(int32_t(at<int16_t>(block, 0)));
+    r.Refill();
+    uint32_t t28 = t.first28 ? t.first28 : t.next28;
+    for (;;) {
+        uint32_t e = 0;
+        if (t28 && r.bits >= 0x28000000u) {
+            e = t28 + ((r.bits >> 27) - 5) * 3;
+            run += at<uint8_t>(e, 0);
+            if (run >= 0x40) break;
+        } else if (r.bits >= 0x04000000u) {
+            e = t.from04 + ((r.bits >> 24) - 4) * 3;
+            run += at<uint8_t>(e, 0);
+            if (run >= 0x40) {
+                // an escape: the run in the six bits below the code, the level in the next twelve
+                run = int32_t((r.bits >> 20) & 0x3F) + run - 0x40;
+                if (run >= 0x40) break;
+                const uint32_t i = at<uint8_t>(scan, uint32_t(run));
+                r.missing += 12;
+                r.bits <<= 12;
+                r.Refill();
+                const uint32_t q = at<uint16_t>(quant, i * 2);
+                int32_t v;
+                if (t.non_intra) {
+                    const uint32_t level = uint32_t(int32_t(r.bits) >> 31) + uint32_t(int32_t(r.bits) >> 20);
+                    v = int32_t((level * 2 + 1) * q);
+                    v = ((v + (v < 0 ? 0x1F : 0)) >> 5) << 4;
+                } else {
+                    v = int32_t(q * uint32_t(int32_t(r.bits) >> 20));
+                    v = ((v + (v < 0 ? 0xF : 0)) >> 4) << 4;
+                }
+                const uint32_t level = Saturate(uint32_t(v));
+                at<uint16_t>(block, uint32_t(at<uint8_t>(scan, uint32_t(run))) * 2) = uint16_t(level);
+                sum ^= level;
+                r.bits <<= 12;
+                r.missing += 12;
+                r.Refill();
+                t28 = t.next28;
+                continue;
+            }
+        } else if (r.bits >= 0x02000000u) {
+            e = t.from02 + ((r.bits >> 22) - 8) * 3;
+            run += at<uint8_t>(e, 0);
+            if (run >= 0x40) break;
+        } else if (r.bits >= 0x00800000u) {
+            e = 0x007CEDB0 + ((r.bits >> 19) - 16) * 3;
+            run += at<uint8_t>(e, 0);
+            if (run >= 0x40) break;
+        } else if (r.bits >= 0x00200000u) {
+            e = 0x007CED20 + ((r.bits >> 17) - 16) * 3;
+            run += at<uint8_t>(e, 0);
+            if (run >= 0x40) break;
+        } else {
+            // the longest codes: sixteen bits taken at once and two more bytes read in their place
+            const uint32_t w = r.Word() << ((r.missing + 16) & 31);
+            e = 0x007CECC0 + (r.bits >> 16) * 3;
+            r.bits = (r.bits << 16) | w;
+            run += at<uint8_t>(e, 0);
+            r.p += 2;
+            if (run >= 0x40) break;
+        }
+        const uint32_t i = at<uint8_t>(scan, uint32_t(run));
+        const uint32_t length = at<uint8_t>(e, 2);
+        r.bits <<= length & 31;
+        r.missing += int32_t(length) + 1;
+        const uint32_t q = at<uint16_t>(quant, i * 2);
+        uint32_t v;
+        if (t.non_intra) {
+            v = (uint32_t(at<uint8_t>(e, 1)) * 2 + 1) * q;
+            v ^= uint32_t(int32_t(r.bits) >> 26);
+            v = uint32_t(int32_t(v) >> 1);
+        } else {
+            v = q * at<uint8_t>(e, 1);
+            v ^= uint32_t(int32_t(r.bits) >> 27);
+        }
+        v = (v & ~0xFu) - (uint32_t(int32_t(r.bits) >> 31) << 4);  // the sign bit after the code
+        const uint32_t level = Saturate(v);
+        at<uint16_t>(block, i * 2) = uint16_t(level);
+        sum ^= level;
+        r.bits <<= 1;
+        r.Refill();
+        t28 = t.next28;
+    }
+    parity = sum & 0x10;
+    at<uint16_t>(block, 0x7E) ^= uint16_t(parity);
+    // the end of block code's bits
+    r.bits <<= end_bits;
+    r.missing += int32_t(end_bits);
+    at<int32_t>(d, 0x150) = r.missing;
+    at<uint32_t>(d, 0x140) = r.p;
+    at<uint32_t>(d, 0x14C) = r.bits;
+    return run;
+}
+
+constexpr CoeffTables kIntraB14{0x007CEEC8, 0x007CEEC8, 0x007CEE58, 0x007CEE40, false};
+constexpr CoeffTables kIntraB15{0, 0, 0x007CEF90, 0x007CEF74, false};
+constexpr CoeffTables kNonIntra{0x007CEF20, 0x007CEEC8, 0x007CEE58, 0x007CEE40, true};
+
+}  // namespace
+}  // namespace decomp
+
+// MovieVid_ReadIntraCoeffs (ecx the decoder, the quantizer words; ret 4): eax the decoder, ecx the parity bit, edx the
+// bits held
+DECOMP_FUNC(000CBF60) {
+    const uint32_t d = ctx.ecx;
+    uint32_t parity = 0;
+    decomp::MovieVid_ReadCoeffs(d, decomp::Arg(ctx, 0), decomp::kIntraB14, 2, parity);
+    ctx.eax = d, ctx.ecx = parity, ctx.edx = decomp::at<uint32_t>(d, 0x14C);
+    ctx.esp += 4 + 4;
+}
+
+// MovieVid_ReadIntraCoeffsAlt (table B.15; ecx the decoder, the quantizer words; ret 4): eax the decoder, ecx the
+// parity bit, edx the block
+DECOMP_FUNC(000CC250) {
+    const uint32_t d = ctx.ecx;
+    uint32_t parity = 0;
+    decomp::MovieVid_ReadCoeffs(d, decomp::Arg(ctx, 0), decomp::kIntraB15, 4, parity);
+    ctx.eax = d, ctx.ecx = parity, ctx.edx = decomp::at<uint32_t>(d, 0x154);
+    ctx.esp += 4 + 4;
+}
+
+// MovieVid_ReadNonIntraCoeffs (ecx the decoder, the quantizer words; ret 4): eax the last run, ecx the block, edx the
+// decoder
+DECOMP_FUNC(000CC510) {
+    const uint32_t d = ctx.ecx;
+    uint32_t parity = 0;
+    ctx.eax = uint32_t(decomp::MovieVid_ReadCoeffs(d, decomp::Arg(ctx, 0), decomp::kNonIntra, 2, parity));
+    ctx.ecx = decomp::at<uint32_t>(d, 0x154), ctx.edx = d;
+    ctx.esp += 4 + 4;
+}
+
+// The movie file's read completion: the read's state moved on and, for a header read, its bytes copied out.
+namespace decomp {
+
+// a movie file read finished (`file` the reader: +0x40 its state, +0x44 whether to copy, +0x14 the buffer (its +0x10
+// the data), +0x18 the buffer's file offset, +0x28 the read's offset, +0x34 the copy's destination, +0x38 its room,
+// +0x1c the bytes read): a read pending (1) is failed (5) on an error, else done (2) with its bytes, copied first
+// when asked (as many as were read past the buffer's start, at most the room); a cancel pending (3) is cancelled
+// (4). Returns what the game leaves in ecx and edx
+void MovieFile_ReadDone(uint32_t file, uint32_t bytes, uint32_t error, uint32_t& ecx, uint32_t& edx) {
+    const uint32_t state = at<uint32_t>(file, 0x40);
+    if (state == 1) {
+        if (error) {
+            ecx = error;
+            at<uint32_t>(file, 0x40) = 5;
+            return;
+        }
+        if (!at<uint32_t>(file, 0x44)) {
+            ecx = bytes;
+            at<uint32_t>(file, 0x1C) = bytes;
+            at<uint32_t>(file, 0x40) = 2;
+            return;
+        }
+        const uint32_t skip = at<uint32_t>(file, 0x28) - at<uint32_t>(file, 0x18);
+        uint32_t count = bytes - skip;
+        if (count > at<uint32_t>(file, 0x38)) count = at<uint32_t>(file, 0x38);
+        const uint32_t src = at<uint32_t>(at<uint32_t>(file, 0x14), 0x10) + skip, dst = at<uint32_t>(file, 0x34);
+        uint32_t i = 0;
+        for (; i < (count & ~3u); i += 4) at<uint32_t>(dst, i) = at<uint32_t>(src, i);
+        for (; i < count; i++) at<uint8_t>(dst, i) = at<uint8_t>(src, i);
+        ecx = 0, edx = count;
+        at<uint32_t>(file, 0x1C) = count;
+        at<uint32_t>(file, 0x40) = 2;
+        return;
+    }
+    ecx = state - 3;
+    if (state == 3) at<uint32_t>(file, 0x40) = 4;
+}
+
+}  // namespace decomp
+
+// MovieFile_ReadDone (file, bytes, error; cdecl): eax the file
+DECOMP_FUNC(000CB9B0) {
+    using decomp::Arg;
+    const uint32_t file = Arg(ctx, 0);
+    decomp::MovieFile_ReadDone(file, Arg(ctx, 1), Arg(ctx, 2), ctx.ecx, ctx.edx);
+    ctx.eax = file;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the movie file's read callback (error, bytes, unused; stdcall) for the movie's file (0x00920844)
+DECOMP_FUNC(000CBB50) {
+    using decomp::Arg;
+    const uint32_t file = decomp::title_global<uint32_t>(0x00920844);
+    ctx.edx = file;
+    decomp::MovieFile_ReadDone(file, Arg(ctx, 1), Arg(ctx, 0), ctx.ecx, ctx.edx);
+    ctx.eax = file;
+    ctx.esp += 4 + 0xC;
+}
