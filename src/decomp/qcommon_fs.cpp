@@ -1,13 +1,48 @@
 // The common engine's byte order helpers (the Xbox's little-endian "no swap" ones), the double-byte character sets'
 // lead and trail byte tests the localized text uses (Korean KSC 5601, Japanese Shift-JIS, Chinese Big5 and GB 2312),
 // two small constructors, a pak's top zone and its zone by key, the int hash map's lookup of a value, a vector
-// scaled, a direction's byte, a string cleaned to lower case and a value taken out of a pointer array.
+// scaled, a direction's byte, a string cleaned to lower case, a value taken out of a pointer array, the localization
+// file's keywords and extensions, the pak's load progress, state, loaded zones, zones by name and zone stack, the
+// axes of a yaw and of angles, and a vector's angles into out.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
 
 namespace decomp {
 namespace {
+
+constexpr uint32_t kStdExceptionVtable = 0x00827904;
+constexpr uint32_t kIntHashMap = 0x0095FE00;  // the int hash map IntHashMap_FindValue looks in (its end node +8)
+constexpr uint32_t kIntHashMapFind = 0x00014E40;
+constexpr uint32_t kByteDirs = 0x008D52D8;  // bytedirs: 0xa2 directions of 3 floats
+constexpr uint32_t kToLower = 0x001EED48;
+constexpr uint32_t kZoneMapFind = 0x000249A0;
+
+// a call into recompiled code with registers set for it, leaving eax, ecx and edx as the callee leaves them (the
+// caller's ebx, esi, edi, ebp and esp kept)
+uint32_t CallScratch(uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);  // calls return through the host stack
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+    return c.eax;
+}
+
+// a movss load: the float in lane 0, the others cleared
+void LoadSs(X86Xmm& x, uint32_t bits) {
+    x.u[0] = bits;
+    x.u[1] = x.u[2] = x.u[3] = 0;
+}
 
 // al set to 1 or 0, the rest of eax kept (the game's mov al / xor al)
 uint32_t SetAl(uint32_t eax, bool v) { return (eax & ~0xFFu) | (v ? 1u : 0u); }
@@ -46,6 +81,399 @@ bool Loc_IsBig5Char(uint32_t c) {
 bool Loc_IsGb2312Char(uint32_t c) {
     const uint8_t lead = uint8_t(c >> 8), trail = uint8_t(c);
     return lead >= 0xA1 && lead <= 0xF7 && trail > 0xA0 && trail < 0xFF;
+}
+
+// Pak_TopZoneId: the last of the pak's zone stack (its count +0x374, the ids from +0x378), -1 when it is empty; edx
+// the game's mask (0 when the count is 1)
+uint32_t Pak_TopZoneId(X86Context& c, uint32_t pak) {
+    if (at<uint32_t>(pak, 0x374) == 0) return 0xFFFFFFFFu;
+    const uint32_t last = at<uint32_t>(pak, 0x374) - 1;
+    c.edx = int32_t(last) <= 0 ? 0 : 0xFFFFFFFFu;
+    return at<uint32_t>(pak + (last & c.edx) * 4, 0x378);
+}
+
+// IntHashMap_FindValue: the value (node +0xc) for the key whose address is key in the int hash map at 0x0095fe00, 0
+// when it is absent. The lookup (0x00014e40: this in esi, the key's address in ecx, the found node written through
+// eax) goes at the game's own esp, the node in the game's local below the two words it pushes. ecx the node (popped
+// from that local), edx as the lookup leaves it
+uint32_t IntHashMap_FindValue(X86Context& c, uint32_t esp0) {
+    const uint32_t entry = c.esp;
+    kernel::W32(esp0 - 4, c.ecx);  // push ecx: the local
+    kernel::W32(esp0 - 8, c.esi);  // push esi
+    c.esp = esp0 - 8;
+    CallScratch(kIntHashMapFind,
+                {{&X86Context::ecx, esp0 + 4}, {&X86Context::eax, esp0 - 4}, {&X86Context::esi, kIntHashMap}}, {});
+    c.esp = entry;
+    const uint32_t node = kernel::R32(esp0 - 4);
+    c.ecx = node;  // pop ecx: the local
+    return node != title_global<uint32_t>(kIntHashMap + 8) ? node + 0x0C : 0;
+}
+
+// Vec3_SetScaled: out = (x, y, z) * scale, each product through the game's frame; eax and ecx out, edx the last
+// product's bits, xmm0 the scale and xmm1 the last product (movss, the other lanes cleared)
+uint32_t Vec3_SetScaled(X86Context& c, uint32_t out, uint32_t x, uint32_t y, uint32_t z, uint32_t scale) {
+    LoadSs(c.xmm[0], scale);
+    const float s = c.xmm[0].f[0];
+    const float px = std::bit_cast<float>(x) * s;
+    const float py = std::bit_cast<float>(y) * s;
+    const float pz = std::bit_cast<float>(z) * s;
+    at<float>(out, 0) = px;
+    at<float>(out, 4) = py;
+    at<float>(out, 8) = pz;
+    LoadSs(c.xmm[1], Bits(pz));
+    c.ecx = out;
+    c.edx = Bits(pz);
+    return out;
+}
+
+// DirToByte: the index of the bytedirs table's direction (0x008d52d8, 0xa2 of them) with the largest dot product with
+// dir, above 0 (the first wins a tie); 0 for no dir. al the answer (the rest of eax kept), cl 0xa2 and edx past the
+// table after the loop, xmm0 the last dot product, xmm1 the best, xmm2 the last term (the other lanes 0)
+void DirToByte(X86Context& c, uint32_t dir) {
+    c.eax &= ~0xFFu;
+    if (dir == 0) return;
+    LoadSs(c.xmm[1], 0);
+    for (uint32_t i = 0; i < 0xA2; i++) {
+        const uint32_t d = kByteDirs + i * 0x0C;
+        float dot = at<float>(d, 8) * at<float>(dir, 8);
+        float term = at<float>(d, 0) * at<float>(dir, 0);
+        dot = dot + term;
+        term = at<float>(d, 4) * at<float>(dir, 4);
+        dot = dot + term;
+        LoadSs(c.xmm[0], Bits(dot));
+        LoadSs(c.xmm[2], Bits(term));
+        if (dot > c.xmm[1].f[0]) {
+            c.xmm[1] = c.xmm[0];
+            c.eax = (c.eax & ~0xFFu) | i;
+        }
+    }
+    c.ecx = (c.ecx & ~0xFFu) | 0xA2;
+    c.edx = kByteDirs + 4 + 0xA2 * 0x0C;
+}
+
+// Q_CleanStrLower: src copied to dest without control characters (below 0x20, signed) and the colour escapes (0x1b
+// and the byte after it), each character through tolower (0x001eed48, at the game's esp below its two pushes); dest
+// ends in a 0. eax as the game leaves it (the last byte read into its al), ecx and edx as tolower leaves them
+void Q_CleanStrLower(X86Context& c, uint32_t dest, uint32_t src, uint32_t esp0) {
+    uint32_t eax = dest;
+    auto load = [&](uint32_t from) {
+        eax = (eax & ~0xFFu) | at<uint8_t>(from, 0);
+        return int8_t(eax);
+    };
+    int8_t ch = load(src);
+    while (ch != 0) {
+        if (ch == 0x1B) {
+            src += 2;
+        } else {
+            if (ch >= 0x20) {
+                const uint32_t entry = c.esp;
+                c.esp = esp0 - 8;
+                eax = CallScratch(kToLower, {}, {uint32_t(int32_t(ch))});
+                c.esp = entry;
+                at<uint8_t>(dest, 0) = uint8_t(eax);
+                dest++;
+            }
+            src++;
+        }
+        ch = load(src);
+    }
+    at<uint8_t>(dest, 0) = 0;
+    c.eax = eax;
+}
+
+// PtrArray_RemoveValue: the first item equal to value taken out of the array (data +0, count +8), the ones after it
+// moved down; eax, ecx and edx as the game's loops leave them
+void PtrArray_RemoveValue(X86Context& c, uint32_t array, uint32_t value) {
+    uint32_t p = at<uint32_t>(array, 0);
+    uint32_t end = p + at<uint32_t>(array, 8) * 4;
+    c.eax = p, c.ecx = end;
+    if (p == end) return;
+    c.edx = value;
+    while (at<uint32_t>(p, 0) != value) {
+        p += 4;
+        if (p == end) break;
+    }
+    c.eax = p;
+    if (p == end) return;
+    end -= 4;
+    c.ecx = end;
+    while (p != end) {
+        c.edx = at<uint32_t>(p, 4);
+        at<uint32_t>(p, 0) = c.edx;
+        p += 4;
+    }
+    c.eax = p;
+    at<uint32_t>(array, 8) -= 1;
+}
+
+// Pak_FindZone: the zone of the pak (in eax) for the key in ecx: its zone map (+0x18; 0 for none) looked up by the
+// key's address (0x000249a0, stdcall, the map's +8 in ebx; the key in the game's frame local, the call at the game's
+// esp), the found index (0 when not below the map's +0x10) into the map's zones (+0x14); 0 when not found. ecx the
+// key back from that local, edx as the lookup leaves it
+uint32_t Pak_FindZone(X86Context& c, uint32_t pak, uint32_t key, uint32_t esp0) {
+    const uint32_t map = at<uint32_t>(pak, 0x18);
+    kernel::W32(esp0 - 4, key);    // push ecx
+    kernel::W32(esp0 - 8, c.esi);  // push esi
+    if (map == 0) return 0;
+    kernel::W32(esp0 - 0x0C, c.ebx);  // push ebx
+    const uint32_t entry = c.esp;
+    c.esp = esp0 - 0x0C;
+    const uint32_t found = CallScratch(kZoneMapFind, {{&X86Context::ebx, map + 8}, {&X86Context::edx, esp0 - 4}},
+                                       {esp0 - 4});
+    c.esp = entry;
+    c.ecx = kernel::R32(esp0 - 4);  // pop ecx: the key's local
+    if (found == 0) return 0;
+    uint32_t index = at<uint32_t>(found, 0);
+    if (!(index < at<uint32_t>(map, 0x10))) index = 0;
+    return at<uint32_t>(at<uint32_t>(map, 0x14), index * 4);
+}
+
+// Pak_ReportProgress: the pak's progress callback (+0x35c; nothing without one) called with its share of the load:
+// 1 - done - start (0x0083eb20, 0x008d9d40, 0x008d9d3c) plus done times fraction, the callback's float argument in
+// the slot of the game's push ecx; ecx back from that slot, eax and edx as the callback leaves them, xmm0 and xmm1 as
+// the game leaves them
+void Pak_ReportProgress(X86Context& c, uint32_t pak, float fraction) {
+    const uint32_t cb = at<uint32_t>(pak, 0x35C);
+    c.eax = cb;
+    if (cb == 0) return;
+    const uint32_t esp0 = c.esp;
+    float x0 = g(0x008D9D40);
+    float x1 = g(0x0083EB20);
+    x1 = x1 - x0;
+    x1 = x1 - g(0x008D9D3C);
+    x0 = x0 * fraction;
+    x1 = x1 + x0;
+    LoadSs(c.xmm[0], Bits(x0));
+    LoadSs(c.xmm[1], Bits(x1));
+    CallScratch(cb, {}, {Bits(x1)});
+    c.ecx = kernel::R32(esp0 - 4);
+}
+
+// Pak_Clear: the pak's state cleared: its flag byte +0x14, +0x1c, +0x24, +0x350, +0x354, +0x358 and the 100-entry
+// arrays at +0x38 and +0x1c4. edx 0 and eax past the second array, as the game leaves them
+void Pak_Clear(X86Context& c, uint32_t pak) {
+    c.edx = 0;
+    at<uint8_t>(pak, 0x14) = 0;
+    at<uint32_t>(pak, 0x358) = 0;
+    at<uint32_t>(pak, 0x1C) = 0;
+    at<uint32_t>(pak, 0x24) = 0;
+    at<uint32_t>(pak, 0x354) = 0;
+    for (uint32_t i = 0; i < 100; i++) {
+        at<uint32_t>(pak, 0x38 + i * 4) = 0;
+        at<uint32_t>(pak, 0x1C4 + i * 4) = 0;
+    }
+    at<uint32_t>(pak, 0x350) = 0;
+    c.eax = pak + 0x1C4 + 100 * 4;
+}
+
+// Loc_MatchKeyword: the text at *cursor starting with keyword (strncmp, 0x001f1486, over the keyword's length): the
+// cursor moved past it and the tabs and spaces after it, 1; else 0, with ecx and edx as strncmp leaves them. On a
+// match ecx is the new cursor, edx keyword + 1 and al the character there before eax becomes 1. strncmp gets ecx's
+// low byte 0, edx keyword + 1 and eax the text, as the game's strlen leaves them
+uint32_t Loc_MatchKeyword(X86Context& c, uint32_t keyword, uint32_t cursor) {
+    uint32_t len = 0;
+    while (at<uint8_t>(keyword, len) != 0) len++;
+    c.ecx &= ~0xFFu;  // the strlen loop's last byte
+    c.edx = keyword + 1;
+    c.eax = at<uint32_t>(cursor, 0);
+    if (CallScratch(0x001F1486, {}, {keyword, c.eax, len}) != 0) return 0;
+    c.edx = keyword + 1;
+    c.ecx = at<uint32_t>(cursor, 0) + len;
+    for (;;) {
+        at<uint32_t>(cursor, 0) = c.ecx;
+        const uint8_t ch = at<uint8_t>(c.ecx, 0);
+        if (ch != 0x09 && ch != 0x20) break;
+        c.ecx++;
+    }
+    return 1;
+}
+
+// Loc_StripFileExtension: name copied into the static buffer 0x0098b220, its last '.' cut off when it comes after the
+// last backslash and the last '/' (strrchr, 0x001efd40, each at the game's esp as its pushes leave it); returns the
+// buffer, ecx and edx as the last strrchr leaves them (the first gets the copy loop's eax, ecx and edx)
+uint32_t Loc_StripFileExtension(X86Context& c, uint32_t name) {
+    constexpr uint32_t kBuf = 0x0098B220;
+    c.edx = kBuf - name;
+    for (uint32_t i = 0;; i++) {
+        const uint8_t ch = at<uint8_t>(name, i);
+        at<uint8_t>(kBuf, i) = ch;
+        if (ch == 0) {
+            c.eax = name + i + 1;
+            c.ecx &= ~0xFFu;
+            break;
+        }
+    }
+    const uint32_t entry = c.esp;
+    kernel::W32(entry - 4, c.esi);  // push esi
+    kernel::W32(entry - 8, c.edi);  // push edi
+    c.esp = entry - 8;
+    const uint32_t dot = CallScratch(0x001EFD40, {}, {kBuf, 0x2E});
+    c.esp = entry - 0x10;
+    const uint32_t back = CallScratch(0x001EFD40, {}, {kBuf, 0x5C});
+    c.esp = entry - 0x18;
+    const uint32_t slash = CallScratch(0x001EFD40, {}, {kBuf, 0x2F});
+    c.esp = entry;
+    if (dot != 0 && (back == 0 || dot > back) && (slash == 0 || dot > slash)) at<uint8_t>(dot, 0) = 0;
+    return kBuf;
+}
+
+// Pak_CollectLoadedZoneIds: the zone ids (+0x74) of the zone manager's (0x0095f638) loaded zones (its list from
+// +0x368, the end at +0x36c; each zone's next at +0) appended to list (count +0, at most 32 ids from +4), stopping at
+// the zone whose next is 0 (that one not taken). eax, ecx and edx as the game's walk leaves them
+void Pak_CollectLoadedZoneIds(X86Context& c, uint32_t list) {
+    const uint32_t mgr = title_global<uint32_t>(0x0095F638);
+    c.ecx = mgr;
+    if (mgr == 0) return;
+    c.edx = at<uint32_t>(mgr, 0x368);
+    c.eax = c.edx != 0 ? at<uint32_t>(c.edx, 0) : 0;
+    c.ecx = mgr + 0x36C;
+    if (c.edx == c.ecx || c.eax == 0) return;
+    do {
+        c.ecx = at<uint32_t>(list, 0);
+        if (int32_t(c.ecx) < 0x20) {
+            c.edx = at<uint32_t>(c.edx, 0x74);
+            at<uint32_t>(list, c.ecx * 4 + 4) = c.edx;
+            at<uint32_t>(list, 0) += 1;
+        }
+        c.edx = c.eax;
+        c.eax = at<uint32_t>(c.eax, 0);
+    } while (c.eax != 0);
+}
+
+// Pak_FindZoneByName: the zone named name in the pak's zone graph: from the pak's current graph (+0x1cc, -1 for
+// none) through each graph's parent (its +0x3c), the graph (+4 + index * 4) whose zone map (+8 of it, 0x000249a0 by
+// the name's address, the name kept in the game's argument slot) gives a zone (the index, 0 when not below +0x10, into
+// its zones +0x14) that is not 0; 0 when none does. Each lookup at the game's esp below its four pushes; ecx and edx
+// as the game leaves them
+uint32_t Pak_FindZoneByName(X86Context& c, uint32_t name, uint32_t pak, uint32_t esp0) {
+    uint32_t graph = at<uint32_t>(pak, 0x1CC);
+    if (graph == 0xFFFFFFFFu) return 0;
+    kernel::W32(esp0 + 4, name);  // the name over the pak's argument slot
+    const uint32_t entry = c.esp;
+    kernel::W32(esp0 - 4, c.ebx);
+    kernel::W32(esp0 - 8, c.ebp);
+    kernel::W32(esp0 - 0x0C, c.esi);
+    kernel::W32(esp0 - 0x10, c.edi);
+    do {
+        const uint32_t zones = at<uint32_t>(pak, graph * 4 + 4);
+        c.ecx = esp0 + 4;
+        c.esp = esp0 - 0x10;
+        uint32_t found = CallScratch(kZoneMapFind, {{&X86Context::ebx, zones + 8}}, {esp0 + 4});
+        c.esp = entry;
+        if (found != 0) {
+            uint32_t index = at<uint32_t>(found, 0);
+            if (!(index < at<uint32_t>(zones, 0x10))) index = 0;
+            c.edx = at<uint32_t>(zones, 0x14);
+            found = at<uint32_t>(c.edx, index * 4);
+            if (found != 0) return found;
+        }
+        graph = at<uint32_t>(at<uint32_t>(pak, graph * 4 + 4), 0x3C);
+    } while (graph != 0xFFFFFFFFu);
+    return 0;
+}
+
+// Pak_PushZoneIds_r: the zone's children (count +0x1c, their addresses +0x20; an index not below the count read as 0)
+// pushed first, then the zone's id (+0x28) onto the pak's zone stack (count +0x374, at most 0x80, the ids from +0x378).
+// eax the stack's count before the push, ecx and edx as the game leaves them
+void Pak_PushZoneIds_r(X86Context& c, uint32_t pak, uint32_t zone) {
+    c.eax = at<uint32_t>(zone, 0x1C);
+    for (uint32_t i = 0; i < c.eax;) {
+        const uint32_t index = i < at<uint32_t>(zone, 0x1C) ? i : 0;
+        c.ecx = at<uint32_t>(zone, 0x20);
+        c.edx = at<uint32_t>(c.ecx, index * 4);
+        c.ecx = pak;
+        Pak_PushZoneIds_r(c, pak, c.edx);
+        c.eax = at<uint32_t>(zone, 0x1C);
+        i++;
+    }
+    c.eax = at<uint32_t>(pak, 0x374);
+    if (int32_t(c.eax) < 0x80) {
+        c.ecx = at<uint32_t>(zone, 0x28);
+        at<uint32_t>(pak, c.eax * 4 + 0x378) = c.ecx;
+        at<uint32_t>(pak, 0x374) += 1;
+    }
+}
+
+// YawToAxis: the axis of a yaw (degrees, times 0x0083edd8 on the x87 at the game's precision and stored back over
+// its argument slot): its sine and cosine (0x000110f0: the angle on the stack, results through eax and ecx, a frame
+// pointer, so at the game's esp; one result into the argument slot, the other into the game's local), then out =
+// (c, s, 0, 0 - s, 0 - (0 - c), 0 - 0, 0, 0, 1) in the game's order (the first row only for a non-null out). ecx the
+// local, eax and edx as the call leaves them, xmm0..xmm3 as the game leaves them
+void YawToAxis(X86Context& c, uint32_t out, uint32_t esp0) {
+    const uint32_t entry = c.esp;
+    kernel::W32(esp0 - 4, c.ecx);  // push ecx: the local
+    const float rad = float(X87(double(at<float>(esp0, 4)) * double(g(0x0083EDD8))));
+    at<float>(esp0, 4) = rad;
+    c.esp = esp0 - 4;
+    CallScratch(0x000110F0, {{&X86Context::ecx, esp0 + 4}, {&X86Context::eax, esp0 - 4}}, {Bits(rad)});
+    c.esp = entry;
+    const float a = at<float>(esp0, 4);   // xmm2
+    const float b = at<float>(esp0, uint32_t(-4));  // xmm3
+    LoadSs(c.xmm[3], Bits(b));
+    for (int i = 0; i < 4; i++) c.xmm[0].u[i] = 0;
+    if (out != 0) {
+        at<float>(out, 0) = a;
+        at<float>(out, 4) = b;
+        at<float>(out, 8) = 0.0f;
+    }
+    const float na = 0.0f - a;
+    at<float>(out, 0x20) = g(0x0083EB20);
+    const float nb = 0.0f - b;
+    at<float>(out, 0x0C) = nb;
+    const float nna = 0.0f - na;
+    const float zero = 0.0f - 0.0f;
+    at<float>(out, 0x18) = 0.0f;
+    at<float>(out, 0x1C) = 0.0f;
+    at<float>(out, 0x10) = nna;
+    at<float>(out, 0x14) = zero;
+    LoadSs(c.xmm[1], Bits(zero));
+    LoadSs(c.xmm[2], Bits(nna));
+    c.ecx = kernel::R32(esp0 - 4);  // pop ecx
+}
+
+// AnglesToAxisVec4: the angles' axis (AnglesToAxis, 0x002a2af0: the angles and the forward row on the stack, the right
+// and up rows in edi and esi; into the game's frame, at its esp) stored as three rows of 4 floats (the fourth left
+// alone): forward, 0 - right, up. eax, ecx and edx as the call leaves them, xmm0..xmm3 as the game leaves them
+void AnglesToAxisVec4(X86Context& c, uint32_t angles, uint32_t out, uint32_t esp0) {
+    const uint32_t entry = c.esp;
+    const uint32_t axis = esp0 - 0x24;
+    kernel::W32(esp0 - 0x28, c.esi);  // push esi
+    kernel::W32(esp0 - 0x2C, c.edi);  // push edi
+    c.esp = esp0 - 0x2C;
+    CallScratch(0x002A2AF0, {{&X86Context::esi, axis + 0x18}, {&X86Context::edi, axis + 0x0C}}, {angles, axis});
+    c.esp = entry;
+    at<float>(out, 0) = at<float>(axis, 0);
+    at<float>(out, 4) = at<float>(axis, 4);
+    const float r0 = 0.0f - at<float>(axis, 0x0C);
+    const float r2 = 0.0f - at<float>(axis, 0x14);
+    const float r1 = 0.0f - at<float>(axis, 0x10);
+    at<float>(out, 8) = at<float>(axis, 8);
+    at<float>(out, 0x10) = r0;
+    at<float>(out, 0x14) = r1;
+    at<float>(out, 0x18) = r2;
+    at<float>(out, 0x20) = at<float>(axis, 0x18);
+    at<float>(out, 0x24) = at<float>(axis, 0x1C);
+    at<float>(out, 0x28) = at<float>(axis, 0x20);
+    LoadSs(c.xmm[3], at<uint32_t>(axis, 8));
+    LoadSs(c.xmm[1], Bits(r0));
+    LoadSs(c.xmm[2], Bits(r1));
+    LoadSs(c.xmm[0], at<uint32_t>(axis, 0x20));
+}
+
+// vectoangles_ToOut: vectoangles (0x002a0850: the vector in esi, passed on, the angles through edi) into the game's
+// frame local at its esp, then copied to out; xmm0 the last angle (movss), eax, ecx and edx as vectoangles leaves them
+void vectoangles_ToOut(X86Context& c, uint32_t out, uint32_t esp0) {
+    const uint32_t entry = c.esp;
+    const uint32_t angles = esp0 - 0x0C;
+    kernel::W32(esp0 - 0x10, c.ebx);  // push ebx
+    kernel::W32(esp0 - 0x14, c.edi);  // push edi
+    c.esp = esp0 - 0x14;
+    CallScratch(0x002A0850, {{&X86Context::ebx, out}, {&X86Context::edi, angles}}, {});
+    c.esp = entry;
+    at<uint32_t>(out, 0) = at<uint32_t>(angles, 0);
+    at<uint32_t>(out, 4) = at<uint32_t>(angles, 4);
+    LoadSs(c.xmm[0], at<uint32_t>(angles, 8));
+    at<uint32_t>(out, 8) = c.xmm[0].u[0];
 }
 
 }  // namespace decomp
@@ -110,5 +538,125 @@ DECOMP_FUNC(002A8BF0) {
 // the character in ecx; 1 or 0 in eax
 DECOMP_FUNC(002AFA40) {
     ctx.eax = decomp::Loc_IsGb2312Char(ctx.ecx) ? 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// HashStrMap_Ctor: an empty map (its two words cleared); this in ecx, returned
+DECOMP_FUNC(00093C00) {
+    decomp::at<uint32_t>(ctx.ecx, 0) = 0;
+    decomp::at<uint32_t>(ctx.ecx, 4) = 0;
+    ctx.eax = ctx.ecx;
+    decomp::ReturnCdecl(ctx);
+}
+
+// std_exception_Ctor: std::exception with no message (its text and "free it" flag cleared, its vtable set); this in
+// ecx, returned
+DECOMP_FUNC(001EF700) {
+    decomp::at<uint32_t>(ctx.ecx, 4) = 0;
+    decomp::at<uint32_t>(ctx.ecx, 8) = 0;
+    decomp::at<uint32_t>(ctx.ecx, 0) = decomp::kStdExceptionVtable;
+    ctx.eax = ctx.ecx;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the pak in ecx
+DECOMP_FUNC(0028C700) {
+    ctx.eax = decomp::Pak_TopZoneId(ctx, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the key on the stack (its address passed on)
+DECOMP_FUNC(002F6320) {
+    ctx.eax = decomp::IntHashMap_FindValue(ctx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// out and the vector's x, y, z and the scale on the stack
+DECOMP_FUNC(00182090) {
+    ctx.eax = decomp::Vec3_SetScaled(ctx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the direction in esi; the answer in al
+DECOMP_FUNC(00295B80) {
+    decomp::DirToByte(ctx, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the string in ecx, the output in eax
+DECOMP_FUNC(00248DD0) {
+    decomp::Q_CleanStrLower(ctx, ctx.eax, ctx.ecx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the array and the value on the stack
+DECOMP_FUNC(0019BA60) {
+    decomp::PtrArray_RemoveValue(ctx, Arg(ctx, 0), Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the pak in eax, the key in ecx
+DECOMP_FUNC(0028FAD0) {
+    ctx.eax = decomp::Pak_FindZone(ctx, ctx.eax, ctx.ecx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the pak in eax, the fraction on the stack (removed by the function)
+DECOMP_FUNC(0028BD30) {
+    decomp::Pak_ReportProgress(ctx, ctx.eax, decomp::ArgF(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the pak in ecx
+DECOMP_FUNC(0028BDB0) {
+    decomp::Pak_Clear(ctx, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the keyword in edi, the cursor's address in esi
+DECOMP_FUNC(002A89F0) {
+    ctx.eax = decomp::Loc_MatchKeyword(ctx, ctx.edi, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name in eax
+DECOMP_FUNC(002A8A80) {
+    ctx.eax = decomp::Loc_StripFileExtension(ctx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list in esi
+DECOMP_FUNC(0028CCF0) {
+    decomp::Pak_CollectLoadedZoneIds(ctx, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name in eax, the pak on the stack (removed by the function; the name left in its slot)
+DECOMP_FUNC(0028F5C0) {
+    ctx.eax = decomp::Pak_FindZoneByName(ctx, ctx.eax, Arg(ctx, 0), ctx.esp);
+    ctx.esp += 8;
+}
+
+// the pak in ecx, the zone on the stack (removed by the function)
+DECOMP_FUNC(0028BC50) {
+    decomp::Pak_PushZoneIds_r(ctx, ctx.ecx, Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+// out in esi, the yaw on the stack (the game leaves it in radians there)
+DECOMP_FUNC(002A4520) {
+    decomp::YawToAxis(ctx, ctx.esi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the angles in ecx, out in ebx
+DECOMP_FUNC(002DB350) {
+    decomp::AnglesToAxisVec4(ctx, ctx.ecx, ctx.ebx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the vector in esi, out on the stack
+DECOMP_FUNC(002A2C40) {
+    decomp::vectoangles_ToOut(ctx, Arg(ctx, 0), ctx.esp);
     decomp::ReturnCdecl(ctx);
 }

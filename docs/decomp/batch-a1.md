@@ -21,3 +21,13 @@
 | Q_CleanStrLower (a string copied in lower case without colour escapes and control characters) | 0x00248DD0 | qcommon_fs.cpp | instruction by instruction; 20,000 made-up strings, all identical |
 | PtrArray_RemoveValue (a value taken out of a pointer array) | 0x0019BA60 | qcommon_fs.cpp | instruction by instruction; checked in play (10 calls) and 20,000 made-up arrays, all identical |
 | Pak_FindZone (a pak's zone by key through its zone map) | 0x0028FAD0 | qcommon_fs.cpp | instruction by instruction; 20,000 made-up paks and zone maps, all identical |
+| Pak_ReportProgress (a pak's load progress passed to its callback) | 0x0028BD30 | qcommon_fs.cpp | instruction by instruction; 20,000 made-up paks and progress values, all identical |
+| Pak_Clear (a pak's load state cleared) | 0x0028BDB0 | qcommon_fs.cpp | instruction by instruction; checked in play (1 call) and 2,000 made-up calls, all identical |
+| Loc_MatchKeyword (a localization file's keyword matched and skipped with the blanks after it) | 0x002A89F0 | qcommon_fs.cpp | instruction by instruction; 20,000 made-up keywords and texts, all identical |
+| Loc_StripFileExtension (a file name without its extension, in a static buffer) | 0x002A8A80 | qcommon_fs.cpp | instruction by instruction; 20,000 made-up names of dots and slashes, all identical |
+| Pak_CollectLoadedZoneIds (the zone manager's loaded zones' ids listed) | 0x0028CCF0 | qcommon_fs.cpp | instruction by instruction; checked in play (50 calls) and 20,000 made-up zone lists, all identical |
+| Pak_FindZoneByName (a zone by name through a pak's zone graphs and their parents) | 0x0028F5C0 | qcommon_fs.cpp | instruction by instruction; checked in play (1 call) and 20,000 made-up graphs, all identical |
+| Pak_PushZoneIds_r (a zone's children's ids and its own pushed on a pak's zone stack) | 0x0028BC50 | qcommon_fs.cpp | instruction by instruction; checked in play (300 calls) and 3,000 made-up zone trees, all identical |
+| YawToAxis (the axis of a yaw) | 0x002A4520 | qcommon_fs.cpp | instruction by instruction; 20,000 made-up yaws, all identical |
+| AnglesToAxisVec4 (the axis of angles as rows of 4 floats) | 0x002DB350 | qcommon_fs.cpp | instruction by instruction; 20,000 made-up angles, all identical |
+| vectoangles_ToOut (a vector's angles into out) | 0x002A2C40 | qcommon_fs.cpp | instruction by instruction; 20,000 made-up vectors, all identical |
