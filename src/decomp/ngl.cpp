@@ -1780,3 +1780,683 @@ DECOMP_FUNC(0006BAD0) {
     ctx.eax = ctx.ecx = ctx.edx = 0;
     decomp::ReturnCdecl(ctx);
 }
+
+// Meshes found, render targets added to the scene, the vblank mode, video modes filled in and copied, and a mesh
+// section's and a material's pointers relocated.
+namespace decomp {
+
+// a mesh by name, from the mesh manager (0x00902a80, vtable +8)
+uint32_t nglFindMesh(uint32_t name) {
+    const uint32_t manager = title_global<uint32_t>(0x00902A80);
+    const uint32_t vtable = at<uint32_t>(manager, 0);
+    return CallRegs(at<uint32_t>(vtable, 8), {{&X86Context::ecx, manager}, {&X86Context::eax, vtable}, {&X86Context::edx, name}}, {name});
+}
+
+// a render target texture (one of type 0x10 stands for the texture at its +0x4c) pushed on the current scene's list
+// (+0, nodes of {texture, next} from the scene arena 0x009025a8), when its flags (+4) have bit 0x400. Returns the
+// node, 0 when there is none
+uint32_t nglSceneAddRenderTarget(uint32_t texture) {
+    const uint32_t flags = at<uint32_t>(texture, 4);
+    if (!(flags & 0x400)) return 0;
+    if ((flags & 0xFF) == 0x10) texture = at<uint32_t>(texture, 0x4C);
+    const uint32_t node = (title_global<uint32_t>(0x009025A8) + 0xF) & ~0xFu;
+    title_global<uint32_t>(0x009025A8) = node + 8;
+    if (!node) return 0;
+    at<uint32_t>(node, 0) = texture;
+    at<uint32_t>(node, 4) = at<uint32_t>(title_global<uint32_t>(kScene), 0);
+    at<uint32_t>(title_global<uint32_t>(kScene), 0) = node;
+    return node;
+}
+
+// the vblank mode (0 .. 4): the interval (0x008a2cb0: 0, 1, 2, 1, 2) and whether to wait for it (0x00902878: 0, 0,
+// 0, 1, 1); any other mode is ignored
+void nglSetVBlankMode(uint32_t mode) {
+    static const uint32_t interval[5] = {0, 1, 2, 1, 2};
+    if (mode > 4) return;
+    title_global<uint32_t>(0x008A2CB0) = interval[mode];
+    title_global<uint32_t>(0x00902878) = mode >= 3 ? 1 : 0;
+}
+
+// a mesh of a mesh file by its 32-byte key: the file's mesh list (+0x13c, each node's key at its +0, the next at
+// +0xc) searched. Returns the node, 0 when none matches
+uint32_t nglMeshFileFindMesh(uint32_t key, uint32_t file) {
+    for (uint32_t node = at<uint32_t>(file, 0x13C); node; node = at<uint32_t>(node, 0xC)) {
+        const uint32_t k = at<uint32_t>(node, 0);
+        uint32_t i = 0;
+        while (i < 8 && at<uint32_t>(k, i * 4) == at<uint32_t>(key, i * 4)) i++;
+        if (i == 8) return node;
+    }
+    return 0;
+}
+
+// a video mode (0x3c bytes: words at +0, +4, +0xc .. +0x2c, +0x34, +0x38, bytes at +8 .. +0xb and +0x30) copied
+// field by field
+void nglVideoMode_Copy(uint32_t dst, uint32_t src) {
+    for (uint32_t off : {0u, 4u}) at<uint32_t>(dst, off) = at<uint32_t>(src, off);
+    for (uint32_t off = 8; off < 0xC; off++) at<uint8_t>(dst, off) = at<uint8_t>(src, off);
+    for (uint32_t off = 0xC; off < 0x30; off += 4) at<uint32_t>(dst, off) = at<uint32_t>(src, off);
+    at<uint8_t>(dst, 0x30) = at<uint8_t>(src, 0x30);
+    at<uint32_t>(dst, 0x34) = at<uint32_t>(src, 0x34);
+    at<uint32_t>(dst, 0x38) = at<uint32_t>(src, 0x38);
+}
+
+// a video mode filled in from its 14 arguments: words a0 a1 at +0 and +4, bytes a2 a3 a4 at +8 .. +0xa and 0 at +0xb,
+// words a5 .. a13 at +0xc .. +0x2c, 0 at +0x30 and 1.0 (0x0083eb20) at +0x34 and +0x38
+void nglVideoMode_Init(uint32_t mode, const uint32_t a[14]) {
+    for (uint32_t off = 0xC; off < 0x2C; off += 4) at<uint32_t>(mode, off) = 0;
+    at<uint32_t>(mode, 0) = a[0];
+    at<uint32_t>(mode, 4) = a[1];
+    at<uint8_t>(mode, 8) = uint8_t(a[2]);
+    at<uint8_t>(mode, 9) = uint8_t(a[3]);
+    at<uint8_t>(mode, 0xA) = uint8_t(a[4]);
+    at<uint8_t>(mode, 0xB) = 0;
+    for (uint32_t i = 5; i < 14; i++) at<uint32_t>(mode, 0xC + (i - 5) * 4) = a[i];
+    at<uint8_t>(mode, 0x30) = 0;
+    at<float>(mode, 0x34) = g(0x0083EB20);
+    at<float>(mode, 0x38) = g(0x0083EB20);
+}
+
+// a mesh section's pointers moved from one base to another (each field not 0 gets new - old added: +0xc, +0x44,
+// +0x30, +0x38, +4, +0x5c, and the word +0x5c points at). Returns the delta
+uint32_t nglRelocateMeshSection(uint32_t new_base, uint32_t old_base, uint32_t section) {
+    const uint32_t delta = new_base - old_base;
+    for (uint32_t off : {0xCu, 0x44u, 0x30u, 0x38u, 4u, 0x5Cu}) {
+        if (at<uint32_t>(section, off)) at<uint32_t>(section, off) += delta;
+    }
+    const uint32_t p = at<uint32_t>(section, 0x5C);
+    if (p && at<uint32_t>(p, 0)) at<uint32_t>(p, 0) += delta;
+    return delta;
+}
+
+// a material's two texture pointers (+0x18, +0x20) moved by a delta, each when not 0
+void nglMaterial_Relocate2(uint32_t material, uint32_t delta) {
+    if (at<uint32_t>(material, 0x18)) at<uint32_t>(material, 0x18) += delta;
+    if (at<uint32_t>(material, 0x20)) at<uint32_t>(material, 0x20) += delta;
+}
+
+}  // namespace decomp
+
+// nglFindMesh (name; cdecl): eax the mesh
+DECOMP_FUNC(00067450) {
+    ctx.eax = decomp::nglFindMesh(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglSceneAddRenderTarget (texture; cdecl): eax the flags when the texture is no render target, else the node; ecx
+// the texture, or the scene when one was added; edx 8 when the arena gave 0, the old head when one was added
+DECOMP_FUNC(0005E3F0) {
+    const uint32_t arg = decomp::Arg(ctx, 0), flags = decomp::at<uint32_t>(arg, 4);
+    const uint32_t texture = (flags & 0xFF) == 0x10 ? decomp::at<uint32_t>(arg, 0x4C) : arg;
+    const uint32_t head = decomp::at<uint32_t>(decomp::title_global<uint32_t>(0x0090259C), 0);
+    const uint32_t node = decomp::nglSceneAddRenderTarget(arg);
+    if (!(flags & 0x400)) {
+        ctx.eax = flags, ctx.ecx = arg;
+    } else if (!node) {
+        ctx.eax = 0, ctx.ecx = texture, ctx.edx = 8;
+    } else {
+        ctx.eax = node, ctx.ecx = decomp::title_global<uint32_t>(0x0090259C), ctx.edx = head;
+    }
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglSetVBlankMode (mode; cdecl): eax the mode, 1 for mode 3
+DECOMP_FUNC(000645C0) {
+    const uint32_t mode = decomp::Arg(ctx, 0);
+    decomp::nglSetVBlankMode(mode);
+    ctx.eax = mode == 3 ? 1 : mode;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglMeshFileFindMesh (key, file; cdecl): eax the node or 0
+DECOMP_FUNC(00067510) {
+    ctx.eax = decomp::nglMeshFileFindMesh(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglVideoMode_Copy (ecx the destination; source; ret 4): eax the destination, ecx the source's +0x38, edx its +0x34
+DECOMP_FUNC(00065420) {
+    const uint32_t dst = ctx.ecx, src = decomp::Arg(ctx, 0);
+    decomp::nglVideoMode_Copy(dst, src);
+    ctx.eax = dst, ctx.ecx = decomp::at<uint32_t>(src, 0x38), ctx.edx = decomp::at<uint32_t>(src, 0x34);
+    ctx.esp += 4 + 4;
+}
+
+// nglVideoMode_Init (ecx the mode; 14 arguments; ret 0x38): eax the mode, ecx 0, edx the last argument, xmm0 1.0
+DECOMP_FUNC(00065380) {
+    uint32_t a[14];
+    for (uint32_t i = 0; i < 14; i++) a[i] = decomp::Arg(ctx, i);
+    const uint32_t mode = ctx.ecx;
+    decomp::nglVideoMode_Init(mode, a);
+    ctx.eax = mode, ctx.ecx = 0, ctx.edx = a[13];
+    ctx.xmm[0].u[0] = decomp::title_global<uint32_t>(0x0083EB20), ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    ctx.esp += 4 + 0x38;
+}
+
+// nglRelocateMeshSection (new base, old base, section; cdecl): eax the section's +0x5c, ecx the delta, edx the last
+// field read
+DECOMP_FUNC(0007A450) {
+    const uint32_t section = decomp::Arg(ctx, 2);
+    ctx.ecx = decomp::nglRelocateMeshSection(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), section);
+    ctx.eax = decomp::at<uint32_t>(section, 0x5C);
+    ctx.edx = ctx.eax ? decomp::at<uint32_t>(ctx.eax, 0) : decomp::at<uint32_t>(section, 0x5C);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglMaterial_Relocate2 (material, delta; ret 8): eax the material, ecx its +0x20, edx the delta
+DECOMP_FUNC(0004D0B0) {
+    const uint32_t material = decomp::Arg(ctx, 0), delta = decomp::Arg(ctx, 1);
+    decomp::nglMaterial_Relocate2(material, delta);
+    ctx.eax = material, ctx.ecx = decomp::at<uint32_t>(material, 0x20), ctx.edx = delta;
+    ctx.esp += 4 + 8;
+}
+
+// The render lists' sorts: the C++ library's introsort (heaps, median of three, insertion sort, rotate and the
+// partition) over arrays of {node, key} pairs (8 bytes). The opaque list sorts its unsigned keys (+4) ascending; the
+// translucent list its float keys (+4) descending, equal (or unordered) keys by node (+0) ascending. Positions in
+// the heap functions are element indexes, the others take element addresses.
+namespace decomp {
+namespace {
+
+// a pair's node and key
+uint32_t PairNode(uint32_t p) { return at<uint32_t>(p, 0); }
+uint32_t PairKey(uint32_t p) { return at<uint32_t>(p, 4); }
+
+// whether pair a goes before pair b (a node and key given directly for a value held apart)
+bool OpaqueLess(uint32_t, uint32_t a_key, uint32_t, uint32_t b_key) { return a_key < b_key; }
+bool TranslucentLess(uint32_t a_node, uint32_t a_key, uint32_t b_node, uint32_t b_key) {
+    const float a = std::bit_cast<float>(a_key), b = std::bit_cast<float>(b_key);
+    if (a > b) return true;
+    if (b > a) return false;
+    return a_node < b_node;
+}
+using PairLess = bool (*)(uint32_t, uint32_t, uint32_t, uint32_t);
+bool Less(PairLess less, uint32_t a, uint32_t b) { return less(PairNode(a), PairKey(a), PairNode(b), PairKey(b)); }
+
+// pair `to` set from pair `from`, and two pairs swapped (node, then key)
+void CopyPair(uint32_t to, uint32_t from) {
+    at<uint32_t>(to, 0) = at<uint32_t>(from, 0);
+    at<uint32_t>(to, 4) = at<uint32_t>(from, 4);
+}
+void SwapPair(uint32_t a, uint32_t b) {
+    for (uint32_t off : {0u, 4u}) {
+        const uint32_t t = at<uint32_t>(a, off);
+        at<uint32_t>(a, off) = at<uint32_t>(b, off);
+        at<uint32_t>(b, off) = t;
+    }
+}
+
+uint32_t Elem(uint32_t first, int32_t i) { return first + uint32_t(i) * 8; }
+int32_t Count(uint32_t first, uint32_t last) { return int32_t(last - first) >> 3; }
+
+// std::_Push_heap: the value moved up from `hole` while its parent goes after it, no higher than `top`
+void PushHeap(PairLess less, uint32_t first, int32_t hole, int32_t top, uint32_t node, uint32_t key) {
+    for (int32_t parent = (hole - 1) / 2; top < hole && less(PairNode(Elem(first, parent)), PairKey(Elem(first, parent)), node, key);
+         parent = (hole - 1) / 2) {
+        CopyPair(Elem(first, hole), Elem(first, parent));
+        hole = parent;
+    }
+    at<uint32_t>(Elem(first, hole), 0) = node;
+    at<uint32_t>(Elem(first, hole), 4) = key;
+}
+
+// std::_Adjust_heap: the hole moved down to a leaf along the larger children, then the value pushed up from it
+void AdjustHeap(PairLess less, uint32_t first, int32_t hole, int32_t len, uint32_t node, uint32_t key) {
+    const int32_t top = hole;
+    int32_t child = Wrap(uint32_t(hole) * 2 + 2);
+    for (; child < len; child = Wrap(uint32_t(child) * 2 + 2)) {
+        if (Less(less, Elem(first, child), Elem(first, child - 1))) child--;
+        CopyPair(Elem(first, hole), Elem(first, child));
+        hole = child;
+    }
+    if (child == len) {
+        CopyPair(Elem(first, hole), Elem(first, len - 1));
+        hole = len - 1;
+    }
+    PushHeap(less, first, hole, top, node, key);
+}
+
+// std::make_heap
+void MakeHeap(PairLess less, uint32_t first, uint32_t last) {
+    const int32_t n = Count(first, last);
+    for (int32_t parent = n / 2; parent > 0;) {
+        parent--;
+        AdjustHeap(less, first, parent, n, PairNode(Elem(first, parent)), PairKey(Elem(first, parent)));
+    }
+}
+
+// std::sort_heap
+void SortHeap(PairLess less, uint32_t first, uint32_t last) {
+    for (int32_t bytes = int32_t(last - first); (bytes >> 3) > 1; bytes -= 8) {
+        const uint32_t end = first + uint32_t(bytes) - 8;
+        const uint32_t node = PairNode(end), key = PairKey(end);
+        CopyPair(end, first);
+        AdjustHeap(less, first, 0, (bytes - 8) >> 3, node, key);
+    }
+}
+
+// std::_Med3: the three pairs put in order
+void Med3(PairLess less, uint32_t a, uint32_t b, uint32_t c) {
+    if (Less(less, b, a)) SwapPair(a, b);
+    if (Less(less, c, b)) SwapPair(b, c);
+    if (Less(less, b, a)) SwapPair(a, b);
+}
+
+// std::_Median: the median of three, of nine (Tukey's ninther) past 40 elements. `slots` are the caller's argument
+// words (first, last) the game's code reuses: first + step and last - step are left in them
+void Median(PairLess less, uint32_t first, uint32_t mid, uint32_t last, uint32_t slots) {
+    const int32_t n = Count(first, last);
+    if (n <= 40) {
+        Med3(less, first, mid, last);
+        return;
+    }
+    const uint32_t step = uint32_t((n + 1) / 8) * 8;
+    if (slots) at<uint32_t>(slots, 0) = first + step;
+    Med3(less, first, first + step, first + step * 2);
+    Med3(less, mid - step, mid, mid + step);
+    if (slots) at<uint32_t>(slots, 8) = last - step;
+    Med3(less, last - step * 2, last - step, last);
+    Med3(less, first + step, mid, last - step);
+}
+
+}  // namespace
+
+// std::_Rotate over the pairs [first, last) so that mid comes first, by cycles (gcd of the length and the shift).
+// `slot` is the caller's argument word (mid) the game's code counts the cycles down in: 0 when cycles were run
+void std_Rotate_NodeKeys(uint32_t first, uint32_t mid, uint32_t last, uint32_t slot) {
+    const int32_t shift = Count(first, mid), count = Count(first, last);
+    int32_t cycles = count;
+    for (int32_t a = count, b = shift; b != 0;) {
+        const int32_t r = a % b;
+        a = b, b = r;
+        cycles = a;
+    }
+    if (cycles >= count || cycles <= 0) return;
+    uint32_t hole = Elem(first, cycles);
+    for (; cycles != 0; cycles--, hole -= 8) {
+        if (slot) at<uint32_t>(slot, 0) = uint32_t(cycles);
+        const uint32_t node = PairNode(hole), key = PairKey(hole);
+        uint32_t to = hole;
+        uint32_t from = hole + uint32_t(shift) * 8;
+        if (from == last) from = first;
+        while (from != hole) {
+            CopyPair(to, from);
+            to = from;
+            const int32_t left = Count(from, last);
+            from = shift < left ? from + uint32_t(shift) * 8 : Elem(first, shift - left);
+        }
+        at<uint32_t>(to, 4) = key;
+        at<uint32_t>(to, 0) = node;
+    }
+    if (slot) at<uint32_t>(slot, 0) = 0;
+}
+
+namespace {
+
+// std::_Insertion_sort: each pair rotated into place behind the ones before it
+void InsertionSort(PairLess less, uint32_t first, uint32_t last) {
+    if (first == last) return;
+    for (uint32_t i = first + 8; i != last; i += 8) {
+        if (Less(less, i, first)) {
+            std_Rotate_NodeKeys(first, i, i + 8, 0);
+            continue;
+        }
+        uint32_t to = i;
+        for (uint32_t prev = i - 8; Less(less, i, prev); prev -= 8) to = prev;
+        if (to != i) std_Rotate_NodeKeys(to, i, i + 8, 0);
+    }
+}
+
+// std::_Unguarded_partition (opaque keys): the pairs around a median split into those before, equal to and after
+// it. Returns the equal range's first and last pairs
+void UnguardedPartitionOpaque(uint32_t first, uint32_t last, uint32_t& out_first, uint32_t& out_last) {
+    const PairLess less = OpaqueLess;
+    const uint32_t mid = Elem(first, Count(first, last) / 2);
+    Median(less, first, mid, last - 8, 0);
+    uint32_t pfirst = mid, plast = mid + 8;
+    while (first < pfirst && !Less(less, pfirst - 8, pfirst) && !Less(less, pfirst, pfirst - 8)) pfirst -= 8;
+    while (plast < last && !Less(less, plast, pfirst) && !Less(less, pfirst, plast)) plast += 8;
+    uint32_t gfirst = plast, glast = pfirst;
+    for (;;) {
+        for (; gfirst < last; gfirst += 8) {
+            if (Less(less, pfirst, gfirst)) continue;
+            if (Less(less, gfirst, pfirst)) break;
+            SwapPair(plast, gfirst);
+            plast += 8;
+        }
+        for (; first < glast; glast -= 8) {
+            if (Less(less, glast - 8, pfirst)) continue;
+            if (Less(less, pfirst, glast - 8)) break;
+            pfirst -= 8;
+            SwapPair(pfirst, glast - 8);
+        }
+        if (glast == first && gfirst == last) break;
+        if (glast == first) {
+            if (plast != gfirst) SwapPair(pfirst, plast);
+            plast += 8;
+            SwapPair(pfirst, gfirst);
+            pfirst += 8;
+            gfirst += 8;
+        } else if (gfirst == last) {
+            glast -= 8;
+            pfirst -= 8;
+            if (glast != pfirst) SwapPair(glast, pfirst);
+            plast -= 8;
+            SwapPair(pfirst, plast);
+        } else {
+            glast -= 8;
+            SwapPair(gfirst, glast);
+            gfirst += 8;
+        }
+    }
+    out_first = pfirst, out_last = plast;
+}
+
+// std::_Sort: partitions while more than 32 pairs are left and the depth budget lasts (the smaller side by
+// recursion), a heap sort when it runs out, an insertion sort at the end. The translucent partition is still the
+// game's (0x00074e50, cdecl (pair out, first, last, pred))
+void SortNodes(bool opaque, uint32_t first, uint32_t last, int32_t ideal, uint32_t pred) {
+    const PairLess less = opaque ? OpaqueLess : TranslucentLess;
+    int32_t n = Count(first, last);
+    for (; n > 32; n = Count(first, last)) {
+        if (ideal <= 0) {
+            if (int32_t((last - first) & ~7u) > 8) MakeHeap(less, first, last);
+            SortHeap(less, first, last);
+            return;
+        }
+        uint32_t pf, pl;
+        if (opaque) {
+            UnguardedPartitionOpaque(first, last, pf, pl);
+        } else {
+            GuestArray<uint32_t, 2> pair({0, 0});
+            Call(0x00074E50, {pair.addr(), first, last, pred});
+            pf = at<uint32_t>(pair.addr(), 0), pl = at<uint32_t>(pair.addr(), 4);
+        }
+        ideal = ideal / 2 + (ideal / 2) / 2;
+        if (int32_t((pf - first) & ~7u) < int32_t((last - pl) & ~7u)) {
+            SortNodes(opaque, first, pf, ideal, pred);
+            first = pl;
+        } else {
+            SortNodes(opaque, pl, last, ideal, pred);
+            last = pf;
+        }
+    }
+    if (n > 1) InsertionSort(less, first, last);
+}
+
+}  // namespace
+}  // namespace decomp
+
+namespace {
+using decomp::Arg;
+
+// std::_Push_heap / std::_Adjust_heap (first, hole, top or length, node, key, pred; cdecl)
+void PushHeapWrapper(X86Context& ctx, decomp::PairLess less) {
+    decomp::PushHeap(less, Arg(ctx, 0), int32_t(Arg(ctx, 1)), int32_t(Arg(ctx, 2)), Arg(ctx, 3), Arg(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
+void AdjustHeapWrapper(X86Context& ctx, decomp::PairLess less) {
+    decomp::AdjustHeap(less, Arg(ctx, 0), int32_t(Arg(ctx, 1)), int32_t(Arg(ctx, 2)), Arg(ctx, 3), Arg(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
+// std::make_heap / std::sort_heap / std::_Insertion_sort (first, last, pred; cdecl)
+void MakeHeapWrapper(X86Context& ctx, decomp::PairLess less) {
+    decomp::MakeHeap(less, Arg(ctx, 0), Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+void SortHeapWrapper(X86Context& ctx, decomp::PairLess less) {
+    decomp::SortHeap(less, Arg(ctx, 0), Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+void InsertionSortWrapper(X86Context& ctx, decomp::PairLess less) {
+    decomp::InsertionSort(less, Arg(ctx, 0), Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+// std::_Med3 (a, b, c, pred; cdecl)
+void Med3Wrapper(X86Context& ctx, decomp::PairLess less) {
+    decomp::Med3(less, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+// std::_Median (first, mid, last, pred; cdecl): its first and last argument words reused
+void MedianWrapper(X86Context& ctx, decomp::PairLess less) {
+    decomp::Median(less, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+// the introsort's loop (first, last, ideal, pred; cdecl)
+void SortWrapper(X86Context& ctx, bool opaque) {
+    decomp::SortNodes(opaque, Arg(ctx, 0), Arg(ctx, 1), int32_t(Arg(ctx, 2)), Arg(ctx, 3));
+    decomp::ReturnCdecl(ctx);
+}
+}  // namespace
+
+DECOMP_FUNC(000744F0) { PushHeapWrapper(ctx, decomp::OpaqueLess); }          // std_PushHeap_OpaqueNodes
+DECOMP_FUNC(00074600) { PushHeapWrapper(ctx, decomp::TranslucentLess); }     // std_PushHeap_TranslucentNodes
+DECOMP_FUNC(00074670) { AdjustHeapWrapper(ctx, decomp::OpaqueLess); }        // std_AdjustHeap_OpaqueNodes
+DECOMP_FUNC(000746F0) { AdjustHeapWrapper(ctx, decomp::TranslucentLess); }   // std_AdjustHeap_TranslucentNodes
+DECOMP_FUNC(00074790) { MakeHeapWrapper(ctx, decomp::OpaqueLess); }          // std_MakeHeap_OpaqueNodes
+DECOMP_FUNC(000747E0) { MakeHeapWrapper(ctx, decomp::TranslucentLess); }     // std_MakeHeap_TranslucentNodes
+DECOMP_FUNC(00074A90) { SortHeapWrapper(ctx, decomp::OpaqueLess); }          // std_SortHeap_OpaqueNodes
+DECOMP_FUNC(00074AF0) { SortHeapWrapper(ctx, decomp::TranslucentLess); }     // std_SortHeap_TranslucentNodes
+DECOMP_FUNC(00074970) { Med3Wrapper(ctx, decomp::OpaqueLess); }              // std_Med3_OpaqueNodes
+DECOMP_FUNC(000749E0) { Med3Wrapper(ctx, decomp::TranslucentLess); }         // std_Med3_TranslucentNodes
+DECOMP_FUNC(00074B50) { MedianWrapper(ctx, decomp::OpaqueLess); }            // std_Median_OpaqueNodes
+DECOMP_FUNC(00074BF0) { MedianWrapper(ctx, decomp::TranslucentLess); }       // std_Median_TranslucentNodes
+DECOMP_FUNC(00074830) { InsertionSortWrapper(ctx, decomp::OpaqueLess); }     // std_InsertionSort_OpaqueNodes
+DECOMP_FUNC(000748B0) { InsertionSortWrapper(ctx, decomp::TranslucentLess); }  // std_InsertionSort_TranslucentNodes
+DECOMP_FUNC(00075280) { SortWrapper(ctx, true); }                            // nglSortOpaqueNodes_r
+DECOMP_FUNC(00075370) { SortWrapper(ctx, false); }                           // nglSortTranslucentNodes_r
+
+// std_Rotate_NodeKeys (first, mid, last, pred, 0; cdecl): its mid argument word counts the cycles down
+DECOMP_FUNC(00074540) {
+    decomp::std_Rotate_NodeKeys(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp + 8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// std_UnguardedPartition_OpaqueNodes (pair out, first, last, pred; cdecl): eax the pair out
+DECOMP_FUNC(00074C90) {
+    uint32_t pf = 0, pl = 0;
+    decomp::UnguardedPartitionOpaque(Arg(ctx, 1), Arg(ctx, 2), pf, pl);
+    const uint32_t out = Arg(ctx, 0);
+    decomp::at<uint32_t>(out, 4) = pl;
+    decomp::at<uint32_t>(out, 0) = pf;
+    ctx.eax = out;
+    decomp::ReturnCdecl(ctx);
+}
+
+// A point light evaluated at a position, the first object light, and a poly builder's vertex.
+namespace decomp {
+namespace {
+
+void Vec4(X86Xmm& x, float a, float b, float c, float d) { x.f[0] = a, x.f[1] = b, x.f[2] = c, x.f[3] = d; }
+void Splat(X86Xmm& x, float v) { Vec4(x, v, v, v, v); }
+
+// the light toward a position too close to measure (closer than 0x0083f02c): straight up ({0, 1, 0, 0} by
+// 0x007beb80 times the 1.0 of 0x007beb50); xmm0 and xmm1 as the game's code leaves them
+void UpVector(X86Context& ctx, uint32_t out) {
+    const float one = g(0x007BEB50);
+    Vec4(ctx.xmm[1], one, one, one, one);
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].f[i] = title_global<float>(0x007BEB80 + i * 4) * one;
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = ctx.xmm[0].u[i];
+}
+
+}  // namespace
+
+// a point light (data: its position +0, colour +0x10, near +0x20 and far +0x24 distances) at a position: `out` +0
+// the unit direction from the light (xyzw, by rsqrtss and one Newton step), +0x10 the colour scaled by the falloff
+// 1 - (distance - near) / (far - near) clamped to 0 .. 1. Returns whether the falloff was above 0 (a position at
+// the light: its colour unscaled, the direction up, and false). The registers are left as the game's code leaves them
+bool nglEvalPointLight(X86Context& ctx, uint32_t out, uint32_t data, uint32_t pos) {
+    float diff[4], sq[4];
+    for (uint32_t i = 0; i < 4; i++) {
+        diff[i] = at<float>(pos, i * 4) - at<float>(data, i * 4);
+        sq[i] = diff[i] * diff[i];
+    }
+    float d = sq[0] + sq[1];
+    d = d + sq[2];
+    Vec4(ctx.xmm[2], diff[0], diff[1], diff[2], diff[3]);
+    Splat(ctx.xmm[3], sq[1]);
+    if (g(0x0083F02C) > d) {
+        for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, 0x10 + i * 4) = at<uint32_t>(data, 0x10 + i * 4);
+        UpVector(ctx, out);
+        ctx.ecx = at<uint32_t>(data, 0x1C), ctx.edx = out + 0x10;
+        ctx.eax = out & ~0xFFu;
+        return false;
+    }
+    const float three = g(0x007BEB00), half = g(0x007BEB10);
+    const float r = 1.0f / std::sqrt(d);
+    float rrd = r * r;
+    rrd = rrd * d;
+    const float n = three - rrd;
+    const float nr = n * r;
+    const float inv = nr * half;
+    const float dist = d * inv;
+    float t = dist - at<float>(data, 0x20);
+    const float range = at<float>(data, 0x24) - at<float>(data, 0x20);
+    t = t / range;
+    float v = g(0x0083EB20) - t;
+    bool lit = true;
+    if (0.0f > v) v = 0.0f, lit = false;
+    else if (v > g(0x0083EB20)) v = g(0x0083EB20);
+    float color[4];
+    for (uint32_t i = 0; i < 4; i++) color[i] = at<float>(data, 0x10 + i * 4) * v;
+    for (uint32_t i = 0; i < 4; i++) at<float>(out, 0x10 + i * 4) = color[i];
+    for (uint32_t i = 0; i < 4; i++) at<float>(out, i * 4) = diff[i] * inv;
+    Splat(ctx.xmm[0], inv);
+    Vec4(ctx.xmm[1], inv, three, three, three);
+    Vec4(ctx.xmm[2], diff[0] * inv, diff[1] * inv, diff[2] * inv, diff[3] * inv);
+    Vec4(ctx.xmm[3], color[0], color[1], color[2], color[3]);
+    Vec4(ctx.xmm[4], 0.0f, 0.0f, 0.0f, 0.0f);
+    Vec4(ctx.xmm[5], n, three, three, three);
+    ctx.ecx = out, ctx.edx = out + 0x10;
+    ctx.eax = (pos & ~0xFFu) | (lit ? 1 : 0);
+    return lit;
+}
+
+// the first light of the object light list (0x00902e44, its first light at +0x20, the list itself when empty) at a
+// position, as nglEvalLight: an empty list gives the default ambient (0x007beb20) from straight up. Returns `out`, a
+// constant light's data, or 0
+uint32_t nglEvalFirstObjectLight(X86Context& ctx, uint32_t out, uint32_t pos) {
+    const uint32_t list = title_global<uint32_t>(0x00902E44);
+    const uint32_t light = at<uint32_t>(list, 0x20);
+    if (light == list) {
+        for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, 0x10 + i * 4) = title_global<uint32_t>(0x007BEB20 + i * 4);
+        UpVector(ctx, out);
+        ctx.ecx = out + 0x10, ctx.edx = title_global<uint32_t>(0x007BEB2C);
+        return out;
+    }
+    const uint32_t type = at<uint32_t>(light, 0x28);
+    if (type == 0) {
+        CallLeave(0x0006FFC0, {}, {out, at<uint32_t>(light, 0x2C), pos});
+        return out;
+    }
+    ctx.ecx = type - 1;
+    return type == 1 ? at<uint32_t>(light, 0x2C) : 0;
+}
+
+// a poly builder's current vertex (the builder's +4 points at an object whose +4 is the mesh: vertices of 0x18 bytes
+// at its +0x54 plus +0x44, the builder's +8 the index): x, y, z at +0, +4, +8, the colour at +0x14, u, v at +0xc and
+// +0x10 (the address worked out again before each group, as the game's code does). Returns the vertex
+uint32_t nglPolyBuilder_SetVertex(uint32_t builder, float x, float y, float z, uint32_t color, float u, float v) {
+    auto vertex = [&] {
+        const uint32_t mesh = at<uint32_t>(at<uint32_t>(builder, 4), 4);
+        return at<uint32_t>(mesh, 0x54) + at<uint32_t>(builder, 8) * 0x18 + at<uint32_t>(mesh, 0x44);
+    };
+    uint32_t p = vertex();
+    at<float>(p, 0) = x;
+    at<float>(p, 4) = y;
+    at<float>(p, 8) = z;
+    p = vertex();
+    at<uint32_t>(p, 0x14) = color;
+    p = vertex();
+    at<float>(p, 0xC) = u;
+    at<float>(p, 0x10) = v;
+    return p;
+}
+
+}  // namespace decomp
+
+// nglEvalPointLight (out, data, position; cdecl): al whether lit (eax's other bits the position's, or out's at the
+// light), ecx, edx and xmm0 .. xmm5 as the game's code leaves them
+DECOMP_FUNC(0006FFC0) {
+    decomp::nglEvalPointLight(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglEvalFirstObjectLight (out, position; cdecl): eax the result
+DECOMP_FUNC(00070160) {
+    ctx.eax = decomp::nglEvalFirstObjectLight(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglPolyBuilder_SetVertex (eax the builder, xmm0 x; y, z, colour, u, v; ret 0x14): eax the vertex, ecx the mesh,
+// edx the index times 3, xmm0 v
+DECOMP_FUNC(000295D0) {
+    using decomp::Arg;
+    const uint32_t builder = ctx.eax;
+    ctx.eax = decomp::nglPolyBuilder_SetVertex(builder, ctx.xmm[0].f[0], decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), Arg(ctx, 2),
+                                               decomp::ArgF(ctx, 3), decomp::ArgF(ctx, 4));
+    ctx.ecx = decomp::at<uint32_t>(decomp::at<uint32_t>(builder, 4), 4);
+    ctx.edx = decomp::at<uint32_t>(builder, 8) * 3;
+    ctx.xmm[0].u[0] = Arg(ctx, 4), ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    ctx.esp += 4 + 0x14;
+}
+
+// The shader constant table filled in, and a render target's sample scale.
+namespace decomp {
+
+// the shader constant table (0x00903c9c ..): each entry the address or the first word of one of the game's shader
+// constant blocks (0x008a3xxx ..), a few 0
+void nglInitShaderConstantTable() {
+    static const uint32_t copies[][2] = {
+        {0x00903C9C, 0x008A362C}, {0x00903CD0, 0x008A36AC}, {0x00903CA8, 0x008A3664}, {0x00903CBC, 0x008A3714},
+        {0x00903CE8, 0x008A3C14}, {0x00903CF0, 0x008A3C18}, {0x00903CF8, 0x008A3C1C}, {0x00903D00, 0x008A3C20},
+        {0x00903CC4, 0x008A3D18}, {0x00903CB4, 0x008A3E10}, {0x00903D08, 0x008A3F08}, {0x00903CD8, 0x008A45B8},
+        {0x00903CDC, 0x008A45BC}, {0x00903CE0, 0x008A45C0}, {0x00903CE4, 0x008A45C4}, {0x00903CB0, 0x008A4000},
+        {0x00903CB8, 0x008A40F8}, {0x00903CA4, 0x008A41F0},
+    };
+    for (const auto& c : copies) title_global<uint32_t>(c[0]) = title_global<uint32_t>(c[1]);
+    title_global<uint32_t>(0x00903CD4) = 0x008A33A0;
+    title_global<uint32_t>(0x00903CAC) = 0x008A33A0;
+    title_global<uint32_t>(0x00903CA0) = 0x008A32A0;
+    title_global<uint32_t>(0x00903CC0) = 0x008A31A0;
+    for (uint32_t a : {0x00903CECu, 0x00903CF4u, 0x00903CFCu, 0x00903D04u}) title_global<uint32_t>(a) = 0;
+}
+
+// a render target's sample scale (four floats): a multisampled one's (+0x28 bit 4) the one at 0x00903c70, any other
+// the default (0x00902ef0, set once (guard bit 1 of 0x00902f00) to {1, 1, 0x007bf1c0, 0}). Returns true when the
+// default was set up now
+bool nglGetTargetSampleScale(uint32_t out, uint32_t target) {
+    bool init = false;
+    if (!(title_global<uint8_t>(0x00902F00) & 1)) {
+        title_global<uint32_t>(0x00902F00) |= 1;
+        title_global<float>(0x00902EF0) = g(0x0083EB20);
+        title_global<float>(0x00902EF4) = g(0x0083EB20);
+        title_global<float>(0x00902EF8) = g(0x007BF1C0);
+        title_global<float>(0x00902EFC) = 0.0f;
+        init = true;
+    }
+    const uint32_t from = (at<uint8_t>(target, 0x28) & 4) ? 0x00903C70 : 0x00902EF0;
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(out, i) = title_global<uint32_t>(from + i);
+    return init;
+}
+
+}  // namespace decomp
+
+// nglInitShaderConstantTable: eax, ecx, edx the last three words read
+DECOMP_FUNC(00076360) {
+    decomp::nglInitShaderConstantTable();
+    ctx.eax = decomp::title_global<uint32_t>(0x008A41F0);
+    ctx.ecx = decomp::title_global<uint32_t>(0x008A4000);
+    ctx.edx = decomp::title_global<uint32_t>(0x008A40F8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglGetTargetSampleScale (out, target; cdecl): eax and ecx out, edx the last word copied, xmm0 the default when it
+// was set up now
+DECOMP_FUNC(00073C20) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    if (decomp::nglGetTargetSampleScale(out, decomp::Arg(ctx, 1))) {
+        for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].u[i] = decomp::title_global<uint32_t>(0x00902EF0 + i * 4);
+    }
+    ctx.eax = ctx.ecx = out, ctx.edx = decomp::at<uint32_t>(out, 0xC);
+    decomp::ReturnCdecl(ctx);
+}
