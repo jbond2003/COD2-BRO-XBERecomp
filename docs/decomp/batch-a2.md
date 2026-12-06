@@ -8,3 +8,16 @@
 | UIText_Dtor (a text's lines deleted, then the text base's destruction) | 0x00320790 | fe_elements.cpp | instruction by instruction; 6 made-up texts (no lines, 0 or 2 lines, with or without a block), all identical |
 | UIText_DeletingDtor (UIText_Dtor, freed by flags) | 0x00012460 | fe_elements.cpp | instruction by instruction; checked in play (10 calls) and 12 made-up cases, all identical |
 | UIPicture_Dtor (a picture's texture released, quads freed, vector cut and freed, name released) | 0x00316EC0 | fe_elements.cpp | instruction by instruction; checked in play (10 calls) and 5 made-up pictures (0 to 3 quads), all identical; a planted change caught |
+| UIElement_SetDepth (an element's depth set) | 0x000112F0 | fe_elements.cpp | instruction by instruction; checked in play (10 calls) and 4 made-up cases, all identical |
+| UITextBase_SetUniformScale (a text's scale set to (s, s, 0)) | 0x000113F0 | fe_elements.cpp | instruction by instruction; checked in play (10 calls) and 4 made-up cases, all identical |
+| UITextBase_SetScale (a text's scale set to (x, y, 0)) | 0x00011430 | fe_elements.cpp | instruction by instruction; checked in play and 4 made-up cases, all identical |
+| UITextBase_SetPosition (a text's position set to (x, y, 0)) | 0x00011540 | fe_elements.cpp | instruction by instruction; checked in play and 4 made-up cases, all identical |
+| UITextBase_GetName (a copy of a text's name) | 0x000115D0 | fe_elements.cpp | instruction by instruction; checked in play (50 calls) and 2 made-up cases, all identical |
+| UITextBase_GetText (a copy of a text's text) | 0x000115F0 | fe_elements.cpp | instruction by instruction; checked in play (100 calls) and 2 made-up cases, all identical |
+| UITextBase_MoveBy (a text moved by dx, dy through its position getters and setter, x87) | 0x000114C0 | fe_elements.cpp | instruction by instruction; 4 made-up moves on a made-up text and 9 on live texts of the front end, all identical; a planted change caught |
+| UIText_SetHorzAlign (a text's horizontal alignment flags set, its lines laid out) | 0x000117A0 | fe_elements.cpp | instruction by instruction; 18 calls on live texts of the front end with 6 values each, all identical |
+| UIText_SetVertAlign (the same for the vertical alignment) | 0x000117E0 | fe_elements.cpp | instruction by instruction; checked in play and 18 calls on live texts, all identical |
+| UIText_SetUniformScale (a text's scale set to (s, s, 0), its lines laid out) | 0x00011820 | fe_elements.cpp | instruction by instruction; checked in play and 3 calls on live texts, all identical |
+| UIText_SetScale (a text's scale set to (x, y, 0), its lines laid out) | 0x00011870 | fe_elements.cpp | instruction by instruction; checked in play and 6 calls on live texts, all identical |
+| UIPicture_GetWidth (a picture's bounds max x minus min x, on the x87 stack) | 0x00011A90 | fe_elements.cpp | instruction by instruction; checked in play, identical with eax |
+| UIPicture_GetHeight (the same for y) | 0x00011AC0 | fe_elements.cpp | instruction by instruction; checked in play, identical with eax |

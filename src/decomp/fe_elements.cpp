@@ -1,4 +1,4 @@
-// The front end's elements (texts, text lines and pictures): their destructors, decompiled.
+// The front end's elements (texts, text lines and pictures): their destructors, setters and small getters, decompiled.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 //
@@ -16,13 +16,30 @@ namespace {
 constexpr uint32_t kFree = 0x000428D0;             // Z_Free (cdecl)
 constexpr uint32_t kAlignedFree = 0x000939B0;      // Mem_AlignedFree (cdecl)
 constexpr uint32_t kStringRelease = 0x0011D640;    // ScriptString_Release (thiscall: ecx the string)
+constexpr uint32_t kStringCopy = 0x0011D5E0;       // ScriptString_Copy (thiscall: ecx the copy, the source on the stack)
 constexpr uint32_t kPtrVectorResize = 0x00013970;  // a pointer vector resized (esi the vector, ebx the size)
 constexpr uint32_t kReleaseTexture = 0x00063630;   // a texture released (cdecl)
+constexpr uint32_t kLayoutLines = 0x003202E0;      // UIText_LayoutLines (esi the text)
+constexpr uint32_t kBoundsMin = 0x0032C200;        // UIPicture_GetBoundsMin (eax the picture, the out on the stack, ret 4)
+constexpr uint32_t kBoundsMax = 0x0032C430;        // UIPicture_GetBoundsMax (the same)
 
 constexpr uint32_t kElementVtable = 0x00829244;   // UIElement
 constexpr uint32_t kTextBaseVtable = 0x008298B8;  // UITextBase
 constexpr uint32_t kTextVtable = 0x0082A450;      // UIText
 constexpr uint32_t kPictureVtable = 0x0082A2C0;   // UIPicture
+
+// a method of a game object by its vtable slot (thiscall: the object in ecx), eax as the game's code leaves it
+uint32_t VCallEax(uint32_t object, uint32_t vtable, uint32_t slot, uint32_t eax, std::initializer_list<uint32_t> args = {}) {
+    return CallRegs(at<uint32_t>(vtable, slot), {{&X86Context::ecx, object}, {&X86Context::eax, eax}}, args);
+}
+
+// the value a call left on the x87 stack, popped
+double PopSt0() {
+    X86Context& ctx = *t_ctx;
+    const double v = X87_ST(0);
+    x87_pop(ctx);
+    return v;
+}
 
 // a free of a block the object owns at off, the pointer cleared after
 void FreeOwned(uint32_t object, uint32_t off) {
@@ -30,6 +47,13 @@ void FreeOwned(uint32_t object, uint32_t off) {
         Call(kFree, {block});
         at<uint32_t>(object, off) = 0;
     }
+}
+
+// a vector of 3 floats set to (x, y, 0), copied as bits
+void SetXY0(uint32_t v, uint32_t x, uint32_t y) {
+    at<uint32_t>(v, 0) = x;
+    at<uint32_t>(v, 4) = y;
+    at<uint32_t>(v, 8) = 0;
 }
 
 }  // namespace
@@ -107,6 +131,74 @@ uint32_t UIPicture_Dtor(uint32_t picture) {
     return eax;
 }
 
+// an element's depth (+8)
+void UIElement_SetDepth(uint32_t element, uint32_t depth) { at<uint32_t>(element, 8) = depth; }
+
+// a text's scale (+0x38) set to (x, y, 0); eax the third word (0)
+uint32_t UITextBase_SetScale(uint32_t text, uint32_t x, uint32_t y) {
+    SetXY0(text + 0x38, x, y);
+    return 0;
+}
+
+// a text's position (+0x2c) set to (x, y, 0); eax the third word (0)
+uint32_t UITextBase_SetPosition(uint32_t text, uint32_t x, uint32_t y) {
+    SetXY0(text + 0x2C, x, y);
+    return 0;
+}
+
+// a copy of a text's name (+0x54) or text (+0x1c) into out; returns out
+uint32_t UITextBase_CopyString(uint32_t text, uint32_t off, uint32_t out) {
+    CallReg(&X86Context::ecx, out, kStringCopy, {text + off});
+    return out;
+}
+
+// a text moved by (dx, dy): its position (vtable +0xc8 x, +0xcc y, on the x87 stack) plus the move, at the game's
+// precision, set through +0x7c (x, y); y is computed and pushed first. eax the set's
+uint32_t UITextBase_MoveBy(uint32_t text, float dx, float dy) {
+    const uint32_t vtable = at<uint32_t>(text, 0);
+    VCallEax(text, vtable, 0xCC, t_ctx->eax);
+    const float y = float(X87(PopSt0() + double(dy)));
+    // y stays in its argument slot (the game's push) while x is computed
+    const uint32_t saved_esp = t_ctx->esp;
+    t_ctx->esp -= 4;
+    at<float>(t_ctx->esp, 0) = y;
+    const uint32_t vtable2 = at<uint32_t>(text, 0);
+    VCallEax(text, vtable2, 0xC8, vtable2);
+    const float x = float(X87(PopSt0() + double(dx)));
+    const uint32_t eax = VCallEax(text, vtable, 0x7C, vtable2, {std::bit_cast<uint32_t>(x)});
+    t_ctx->esp = saved_esp;
+    return eax;
+}
+
+// a text's horizontal (mask 0x30: bits 0x10, 0x20) or vertical (mask 0xc0: bits 0x40, 0x80) alignment: the mask's
+// flags cleared through vtable +0xdc (flags, 0), the given one set (flags, 1) when it is one of the two, then the
+// lines laid out; eax the layout's
+uint32_t UIText_SetAlign(uint32_t text, uint32_t align, uint32_t mask, uint32_t a, uint32_t b) {
+    const uint32_t vtable = at<uint32_t>(text, 0);
+    VCallEax(text, vtable, 0xDC, vtable, {mask, 0});
+    if (align == a || align == b) VCallEax(text, at<uint32_t>(text, 0), 0xDC, align, {align, 1});
+    return CallReg(&X86Context::esi, text, kLayoutLines, {});
+}
+
+// a text's scale (+0x38) set to (x, y, 0), then its lines laid out; eax the layout's
+uint32_t UIText_SetScale(uint32_t text, uint32_t x, uint32_t y) {
+    SetXY0(text + 0x38, x, y);
+    return CallReg(&X86Context::esi, text, kLayoutLines, {});
+}
+
+// a picture's width (index 0) or height (index 1): its bounds' max minus min, at the game's precision, left on the
+// x87 stack; eax the min's (the pointer to it). The bounds go where the game's frame has them (0x18 and 0xc below
+// the return address), the calls at the game's depth
+uint32_t UIPicture_GetSize(uint32_t picture, uint32_t index) {
+    const uint32_t entry = t_ctx->esp;
+    t_ctx->esp = entry - 0x20;
+    const uint32_t max = CallEax(kBoundsMax, picture, {entry - 0x18});
+    const uint32_t min = CallEax(kBoundsMin, picture, {entry - 0xC});
+    t_ctx->esp = entry;
+    x87_push(*t_ctx, X87(double(at<float>(max, index * 4)) - double(at<float>(min, index * 4))));
+    return min;
+}
+
 }  // namespace decomp
 
 // the line in ecx
@@ -141,5 +233,87 @@ DECOMP_FUNC(00012460) {
 // the picture in edi
 DECOMP_FUNC(00316EC0) {
     ctx.eax = decomp::UIPicture_Dtor(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the setters: the object in ecx, the values on the stack (ret 4 or 8)
+DECOMP_FUNC(000112F0) {
+    decomp::UIElement_SetDepth(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.xmm[0].u[0] = decomp::Arg(ctx, 0), ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(000113F0) {
+    ctx.xmm[0] = {};
+    ctx.eax = decomp::UITextBase_SetScale(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 0));
+    ctx.ecx += 0x38;
+    ctx.edx = decomp::Arg(ctx, 0);
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00011430) {
+    ctx.xmm[0] = {};
+    ctx.eax = decomp::UITextBase_SetScale(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.ecx += 0x38;
+    ctx.edx = decomp::Arg(ctx, 1);
+    ctx.esp += 4 + 8;
+}
+
+DECOMP_FUNC(00011540) {
+    ctx.xmm[0] = {};
+    ctx.eax = decomp::UITextBase_SetPosition(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.ecx += 0x2C;
+    ctx.edx = decomp::Arg(ctx, 1);
+    ctx.esp += 4 + 8;
+}
+
+// the name and the text: ecx the text, the out on the stack (ret 4)
+DECOMP_FUNC(000115D0) {
+    ctx.eax = decomp::UITextBase_CopyString(ctx.ecx, 0x54, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(000115F0) {
+    ctx.eax = decomp::UITextBase_CopyString(ctx.ecx, 0x1C, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// ecx the text, dx and dy on the stack (ret 8)
+DECOMP_FUNC(000114C0) {
+    ctx.eax = decomp::UITextBase_MoveBy(ctx.ecx, decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// ecx the text, the alignment on the stack (ret 4)
+DECOMP_FUNC(000117A0) {
+    ctx.eax = decomp::UIText_SetAlign(ctx.ecx, decomp::Arg(ctx, 0), 0x30, 0x10, 0x20);
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(000117E0) {
+    ctx.eax = decomp::UIText_SetAlign(ctx.ecx, decomp::Arg(ctx, 0), 0xC0, 0x40, 0x80);
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00011820) {
+    ctx.xmm[0] = {};
+    ctx.eax = decomp::UIText_SetScale(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00011870) {
+    ctx.xmm[0] = {};
+    ctx.eax = decomp::UIText_SetScale(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// ecx the picture; the size on the x87 stack
+DECOMP_FUNC(00011A90) {
+    ctx.eax = decomp::UIPicture_GetSize(ctx.ecx, 0);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00011AC0) {
+    ctx.eax = decomp::UIPicture_GetSize(ctx.ecx, 1);
     decomp::ReturnCdecl(ctx);
 }
