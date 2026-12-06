@@ -21,6 +21,16 @@ constexpr uint32_t kProjectPoint = 0x00062310;    // nglProjectPoint (out, point
 // a quad's vertex (0x14 bytes each)
 uint32_t Vertex(uint32_t quad, uint32_t index) { return quad + index * 0x14; }
 
+// a manager's deleting destructor (the NGL and animation managers: thiscall, the flags on the stack): its tree at +4
+// destroyed (`tree_dtor`, ecx the tree), its vtable set back to its base class's, and the manager itself freed
+// (Mem_AlignedFree 0x939b0, cdecl) when bit 0 of the flags is set. Returns the manager
+uint32_t Manager_DeletingDtor(uint32_t self, uint32_t flags, uint32_t tree_dtor, uint32_t base_vtable) {
+    CallRegs(tree_dtor, {{&X86Context::ecx, self + 4}, {&X86Context::esi, self}}, {});
+    at<uint32_t>(self, 0) = base_vtable;
+    if (flags & 1) CallReg(&X86Context::esi, self, 0x000939B0, {self});
+    return self;
+}
+
 }  // namespace
 
 // a reference count raised (the count at the pointer)
@@ -613,4 +623,50 @@ DECOMP_FUNC(00029200) {
     ctx.edx = decomp::at<uint32_t>(center, 8);
     ctx.xmm[0].u[0] = decomp::Bits(last), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
     decomp::ReturnCdecl(ctx);
+}
+
+// the managers' deleting destructors: the manager in ecx, the flags on the stack (ret 4); eax the manager
+DECOMP_FUNC(000641A0) {  // nglTextureManager_DeletingDtor
+    ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00063D60, 0x008381CC);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(000641D0) {  // nglPaletteManager_DeletingDtor
+    ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00069C60, 0x007BC91C);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(000667A0) {  // nglFontManager_DeletingDtor
+    ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00069C60, 0x007BD0D4);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0006A220) {  // nglMeshFileManager_DeletingDtor
+    ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00069C60, 0x00838270);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0006A250) {  // nglMeshManager_DeletingDtor
+    ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00069CA0, 0x00838228);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0006A280) {  // nglSection3Manager_DeletingDtor
+    ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00069CA0, 0x007BDF30);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0007AF30) {  // nglMeshFileCache_DeletingDtor
+    ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00069C60, 0x007C1260);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(00085A10) {  // AnimManager2c9c_DeletingDtor
+    ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00083C60, 0x008381F0);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(00085A40) {  // AnimManager2ce8_DeletingDtor
+    ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00083CA0, 0x00838160);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(00085A70) {  // AnimManager2d34_DeletingDtor
+    ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00083C60, 0x008380F4);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(00085AA0) {  // AnimManager2d80_DeletingDtor
+    ctx.eax = decomp::Manager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x00083CA0, 0x00838294);
+    ctx.esp += 4 + 4;
 }
