@@ -99,6 +99,47 @@ int32_t Save_PortToDevice(X86Context& c, int32_t port, uint32_t controller, uint
     return 0;
 }
 
+// SaveRequest_SetFileName and SaveRequest_Init: the request's file name copied from name and its file list emptied;
+// returns the address past name's zero
+uint32_t SaveRequest_Reset(uint32_t req, uint32_t name) {
+    const uint32_t end = CopyBytes(req + 0x248, name);
+    at<uint32_t>(req, 0x240) = 0;
+    at<uint32_t>(req, 0x244) = 0;
+    return end;
+}
+
+// a file of name and two words added to the request's list; false when it holds 8 already. eax and edx as the game
+// leaves them
+void SaveRequest_AddFile(X86Context& c, uint32_t req, uint32_t name, uint32_t a, uint32_t b) {
+    const uint32_t count = at<uint32_t>(req, 0x244);
+    if (count >= kMaxFiles) {
+        c.eax = LowZero(count);
+        return;
+    }
+    CopyBytes(req + count * 0x40, name);
+    at<uint32_t>(req, at<uint32_t>(req, 0x244) * 4 + 0x200) = a;
+    const uint32_t n = at<uint32_t>(req, 0x244);
+    at<uint32_t>(req, n * 4 + 0x220) = b;
+    at<uint32_t>(req, 0x244) += 1;
+    c.eax = LowZero(n) | 1, c.edx = b;
+}
+
+// the request's next file read into name and the two words at a and b; false when none is left. eax and edx as the
+// game leaves them
+void SaveRequest_NextFile(X86Context& c, uint32_t req, uint32_t name, uint32_t a, uint32_t b) {
+    const uint32_t next = at<uint32_t>(req, 0x240);
+    if (next >= at<uint32_t>(req, 0x244)) {
+        c.eax = LowZero(next);
+        return;
+    }
+    CopyBytes(name, req + next * 0x40);
+    at<uint32_t>(a, 0) = at<uint32_t>(req, at<uint32_t>(req, 0x240) * 4 + 0x200);
+    const uint32_t value = at<uint32_t>(req, at<uint32_t>(req, 0x240) * 4 + 0x220);
+    at<uint32_t>(b, 0) = value;
+    at<uint32_t>(req, 0x240) += 1;
+    c.eax = LowZero(value) | 1, c.edx = b;
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -170,6 +211,33 @@ DECOMP_FUNC(000D0D00) {
     decomp::ReturnCdecl(ctx);
 }
 
+// SaveRequest_SetFileName: the request in ecx, the name on the stack (removed by the function); dl 0 as the game
+// leaves it
+DECOMP_FUNC(000D0D10) {
+    ctx.eax = decomp::SaveRequest_Reset(ctx.ecx, Arg(ctx, 0));
+    ctx.edx = decomp::LowZero(ctx.edx);
+    ctx.esp += 8;
+}
+
+// SaveRequest_AddFile: the request in ecx, the name and two words on the stack (removed by the function)
+DECOMP_FUNC(000D0D50) {
+    decomp::SaveRequest_AddFile(ctx, ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
+    ctx.esp += 16;
+}
+
+// SaveRequest_NextFile: the request in ecx, where the name and the two words go on the stack (removed by the
+// function)
+DECOMP_FUNC(000D0DD0) {
+    decomp::SaveRequest_NextFile(ctx, ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
+    ctx.esp += 16;
+}
+
+// SaveRequest_GetFileName: the request in ecx
+DECOMP_FUNC(000D0E30) {
+    ctx.eax = ctx.ecx + 0x248;
+    decomp::ReturnCdecl(ctx);
+}
+
 // Save_GetOpState
 DECOMP_FUNC(000D0E40) {
     ctx.eax = decomp::title_global<uint32_t>(decomp::kOpState);
@@ -180,6 +248,15 @@ DECOMP_FUNC(000D0E40) {
 DECOMP_FUNC(000D0E60) {
     decomp::Save_SetDriveNames(ctx, Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
+}
+
+// SaveRequest_Init: the request in ecx, the name on the stack (removed by the function); returns the request, ecx 0
+// and edx past the name's zero as the game leaves them
+DECOMP_FUNC(000D11D0) {
+    const uint32_t req = ctx.ecx;
+    ctx.edx = decomp::SaveRequest_Reset(req, Arg(ctx, 0));
+    ctx.eax = req, ctx.ecx = 0;
+    ctx.esp += 8;
 }
 
 // Save_TranslateError: the error on the stack
