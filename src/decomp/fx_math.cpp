@@ -408,6 +408,150 @@ uint32_t ParamChoiceList_PickRandom(uint32_t list, uint32_t frame) {
     return result;
 }
 
+
+// FX_AxesFromForward: two axes at right angles to a unit forward vector (edi): right (esi) is (f2, -f0, f1) with its
+// part along forward taken out (r - (f . r) f), then normalized unless its length (__CIsqrt, as a float) is
+// 0x83eafc exactly; up (ebx) is right x forward. Every value read from memory where the game reads it
+void FX_AxesFromForward(uint32_t f, uint32_t r, uint32_t up) {
+    X86Context& ctx = *t_ctx;
+    at<float>(r, 4) = 0.0f - at<float>(f, 0);
+    at<uint32_t>(r, 8) = at<uint32_t>(f, 4);
+    at<uint32_t>(r, 0) = at<uint32_t>(f, 8);
+    float d = at<float>(f, 0) * at<float>(r, 0);
+    float t = at<float>(f, 8) * at<float>(r, 8);
+    d = d + t;
+    t = at<float>(r, 4) * at<float>(f, 4);
+    d = d + t;
+    const float neg = 0.0f - d;
+    t = at<float>(f, 0) * neg;
+    at<float>(r, 0) = t + at<float>(r, 0);
+    t = at<float>(f, 4) * neg;
+    at<float>(r, 4) = t + at<float>(r, 4);
+    t = at<float>(f, 8) * neg;
+    const float r2 = t + at<float>(r, 8);
+    const float r0 = at<float>(r, 0), r1 = at<float>(r, 4);
+    at<float>(r, 8) = r2;
+    float sq = r2 * r2;
+    t = r0 * r0;
+    sq = sq + t;
+    t = r1 * r1;
+    sq = sq + t;
+    x87_push(ctx, double(sq));
+    Call(0x0033ACF4, {});  // __CIsqrt
+    const float len = float(X87_ST(0));
+    x87_pop(ctx);
+    if (!(len == g(0x0083EAFC))) {
+        const float inv = g(0x0083EB20) / len;
+        at<float>(r, 0) = at<float>(r, 0) * inv;
+        at<float>(r, 4) = at<float>(r, 4) * inv;
+        at<float>(r, 8) = at<float>(r, 8) * inv;
+    }
+    float a = at<float>(r, 4) * at<float>(f, 8);
+    float b = at<float>(r, 8) * at<float>(f, 4);
+    at<float>(up, 0) = a - b;
+    a = at<float>(r, 8) * at<float>(f, 0);
+    b = at<float>(f, 8) * at<float>(r, 0);
+    at<float>(up, 4) = a - b;
+    a = at<float>(f, 4) * at<float>(r, 0);
+    b = at<float>(r, 4) * at<float>(f, 0);
+    at<float>(up, 8) = a - b;
+}
+
+
+// Quat_FromEuler: three angles to a quaternion: each made by Quat_FromAxisAngle (0x9fe70) about its axis (0x7c87b0,
+// 0x7c87c0, 0x7c87d0, each times 0x7c8790 lane by lane), z first, then x, then y, all in the game's 16-aligned frame
+// below the entry esp, at the game's esp for each call; then y * (x * z), every product and sum in the game's order
+void Quat_FromEuler(uint32_t out, uint32_t x_angle, uint32_t y_angle, uint32_t z_angle) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t frame = ((entry - 4) & ~15u) - 0x40;
+    const float one = g(0x007C8790);
+    // the quaternion about an axis (0x7c87d0 etc.) by an angle into the frame at q; the axis built at axis
+    const auto about = [&](uint32_t q, uint32_t axis_const, uint32_t axis, uint32_t angle) {
+        for (uint32_t i = 0; i < 4; i++) at<float>(axis, i * 4) = g(axis_const + i * 4) * one;
+        ctx.esp = frame;
+        CallReg(&X86Context::ecx, q, 0x0009FE70, {axis, angle});
+    };
+    for (uint32_t i = 0; i < 4; i++) at<float>(frame + 0x10, i * 4) = one;
+    about(frame, 0x007C87D0, frame + 0x20, z_angle);
+    about(frame + 0x20, 0x007C87B0, frame + 0x30, x_angle);
+    about(frame + 0x10, 0x007C87C0, frame + 0x30, y_angle);
+    ctx.esp = entry;
+    float a[4], b[4], c[4];
+    for (uint32_t i = 0; i < 4; i++) {
+        a[i] = at<float>(frame, i * 4);         // z
+        b[i] = at<float>(frame + 0x20, i * 4);  // x
+        c[i] = at<float>(frame + 0x10, i * 4);  // y
+    }
+    float t0 = b[2] * a[1];
+    float p = a[3] * b[0];
+    t0 = t0 + p;
+    p = b[3] * a[0];
+    t0 = t0 + p;
+    p = a[2] * b[1];
+    t0 = t0 - p;
+    float t1 = b[1] * a[3];
+    p = b[2] * a[0];
+    t1 = t1 - p;
+    p = a[1] * b[3];
+    t1 = t1 + p;
+    p = a[2] * b[0];
+    t1 = t1 + p;
+    float t2 = b[2] * a[3];
+    p = b[1] * a[0];
+    t2 = t2 + p;
+    p = a[1] * b[0];
+    t2 = t2 - p;
+    p = a[2] * b[3];
+    t2 = t2 + p;
+    float t3 = b[3] * a[3];
+    p = b[0] * a[0];
+    t3 = t3 - p;
+    p = b[1] * a[1];
+    t3 = t3 - p;
+    p = b[2] * a[2];
+    t3 = t3 - p;
+    float r0 = c[2] * t1;
+    p = c[3] * t0;
+    r0 = r0 + p;
+    p = t3 * c[0];
+    r0 = r0 + p;
+    p = c[1] * t2;
+    r0 = r0 - p;
+    float r1 = c[1] * t3;
+    p = c[2] * t0;
+    r1 = r1 - p;
+    p = c[3] * t1;
+    r1 = r1 + p;
+    p = t2 * c[0];
+    r1 = r1 + p;
+    float r2 = c[2] * t3;
+    p = c[1] * t0;
+    r2 = r2 + p;
+    p = t1 * c[0];
+    r2 = r2 - p;
+    p = c[3] * t2;
+    r2 = r2 + p;
+    float r3 = c[3] * t3;
+    p = t0 * c[0];
+    r3 = r3 - p;
+    p = c[1] * t1;
+    r3 = r3 - p;
+    p = c[2] * t2;
+    r3 = r3 - p;
+    at<float>(frame + 0x2C, 0) = t3;
+    at<float>(frame, 0) = r0;
+    at<float>(frame, 4) = r1;
+    at<float>(frame, 8) = r2;
+    at<float>(frame, 0xC) = r3;
+    at<float>(out, 0) = r0;
+    at<float>(out, 4) = r1;
+    at<float>(out, 8) = r2;
+    at<float>(out, 0xC) = r3;
+    ctx.eax = out;
+    ctx.ecx = out;
+}
+
 }  // namespace
 }  // namespace decomp
 
@@ -440,5 +584,17 @@ DECOMP_FUNC(000A4AC0) {
 // the list on the stack
 DECOMP_FUNC(00298F50) {
     ctx.eax = decomp::ParamChoiceList_PickRandom(decomp::Arg(ctx, 0), ctx.esp - 0x8C);
+    decomp::ReturnCdecl(ctx);
+}
+
+// forward in edi, right in esi, up in ebx
+DECOMP_FUNC(0029A430) {
+    decomp::FX_AxesFromForward(ctx.edi, ctx.esi, ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the quaternion out and the x, y and z angles on the stack; eax and ecx out
+DECOMP_FUNC(000A00F0) {
+    decomp::Quat_FromEuler(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
     decomp::ReturnCdecl(ctx);
 }

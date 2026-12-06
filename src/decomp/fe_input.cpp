@@ -689,3 +689,230 @@ DECOMP_FUNC(00329C50) {
     ctx.eax = decomp::AdvancedOptionsMenu_RestoreSelection(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
+
+// The bonus concept and vehicle lists moved up or down, and the profile name keyboard's moves.
+namespace decomp {
+namespace {
+
+constexpr uint32_t kConceptsSeen = 0x008DCED8;  // the concept pages looked at, one word per level (13)
+constexpr uint32_t kVehiclesSeen = 0x008DCEB8;  // the vehicle pages looked at, one word per category (6)
+
+// the bonus concepts moved up or down unless a picture is shown (+0xc0); a newly selected level starts at page 1
+// (+0x8c, one word per level), the pages looked at kept as the largest seen, the labels (0x312b40) and the picture
+// (FE_BonusConceptLoadImage) refreshed
+uint32_t BonusConceptsMenu_Move(uint32_t menu, uint32_t slot, uint32_t eax) {
+    Pushed esi(t_ctx->esi);
+    eax = WithAl(eax, at<uint8_t>(menu, 0xC0));
+    if (eax & 0xFF) return eax;
+    Pushed edi(t_ctx->edi);
+    const int32_t old = Selected(menu);
+    Method(menu, slot);
+    const int32_t now = Selected(menu);
+    if (now == old) return uint32_t(now);
+    if (at<uint32_t>(menu, 0x8C + uint32_t(now) * 4) == 0) at<uint32_t>(menu, 0x8C + uint32_t(now) * 4) = 1;
+    uint32_t pages = 0;
+    for (uint32_t i = 0; i < 13; i++) {
+        pages = at<uint32_t>(menu, 0x8C + i * 4);
+        if (int32_t(title_global<uint32_t>(kConceptsSeen + i * 4)) < int32_t(pages))
+            title_global<uint32_t>(kConceptsSeen + i * 4) = pages;
+    }
+    CallRegs(0x00312B40,
+             {{kEax, kConceptsSeen + 13 * 4}, {kEcx, pages}, {&X86Context::edx, menu + 0x8C + 13 * 4}, {kEsi, menu},
+              {kEdi, uint32_t(old)}},
+             {menu});
+    return CallRegs(0x0031B730, {{kEax, menu}, {kEsi, menu}, {kEdi, uint32_t(old)}}, {});
+}
+
+// the bonus vehicles moved up or down unless a picture is shown (+0x88); a newly selected category starts at page 1
+// (+0x70, one word per category), the pages looked at kept as the largest seen (the game's order of the six words:
+// +0x70, +0x74, +0x80, +0x7c, +0x78, +0x84), the labels (0x31c0e0) and the picture (FE_BonusVehicleLoadImage)
+uint32_t BonusVehiclesMenu_Move(uint32_t menu, uint32_t slot, uint32_t eax) {
+    Pushed esi(t_ctx->esi);
+    eax = WithAl(eax, at<uint8_t>(menu, 0x88));
+    if (eax & 0xFF) return eax;
+    int32_t old, now;
+    {
+        Pushed edi(t_ctx->edi);
+        old = Selected(menu);
+        Method(menu, slot);
+        now = Selected(menu);
+    }
+    if (now == old) return uint32_t(now);
+    const uint32_t count = at<uint32_t>(menu, 0x70 + uint32_t(now) * 4);
+    if (count == 0) at<uint32_t>(menu, 0x70 + uint32_t(now) * 4) = 1;
+    static constexpr uint32_t kOrder[6] = {0x70, 0x74, 0x80, 0x7C, 0x78, 0x84};
+    for (uint32_t i = 0; i < 6; i++) {
+        eax = at<uint32_t>(menu, kOrder[i]);
+        if (int32_t(title_global<uint32_t>(kVehiclesSeen + i * 4)) < int32_t(eax))
+            title_global<uint32_t>(kVehiclesSeen + i * 4) = eax;
+    }
+    CallRegs(0x0031C0E0, {{kEax, eax}, {kEcx, count}, {kEsi, menu}}, {menu});
+    return CallRegs(0x0031BF70, {{kEax, menu}, {kEsi, menu}}, {});
+}
+
+// the keyboard's item at an index of the item list (+4)
+uint32_t Item(uint32_t menu, uint32_t index) { return at<uint32_t>(at<uint32_t>(menu, 4), index * 4); }
+
+// whether the keyboard's item at a byte offset of the item list can be selected (its vtable +0x24, the list in eax)
+uint32_t ItemSelectable(uint32_t menu, uint32_t off) {
+    const uint32_t items = at<uint32_t>(menu, 4);
+    const uint32_t item = at<uint32_t>(items, off);
+    const uint32_t vtable = at<uint32_t>(item, 0);
+    return CallRegs(at<uint32_t>(vtable, 0x24), {{kEcx, item}, {&X86Context::edx, vtable}, {kEax, items}}, {});
+}
+
+// the selected item's neighbour link (+8 up, +0xa down, +0xc left, +0xe right) set; eax the selection, as the game's
+// movsx leaves it
+uint32_t Link(uint32_t menu, uint32_t field, uint16_t to) {
+    const int32_t sel = Selected(menu);
+    at<uint16_t>(Item(menu, uint32_t(sel)), field) = to;
+    return uint32_t(sel);
+}
+
+// the grid move (ecx the menu), then the refresh (vtable +0x10, the vtable in edx, eax the selection) when the
+// selection changed; eax as the last call leaves it
+uint32_t GridMove(uint32_t menu, uint32_t move, int32_t old, uint32_t eax) {
+    eax = CallRegs(move, {{kEcx, menu}, {kEax, eax}}, {});
+    eax = uint32_t(Selected(menu));
+    if (int32_t(eax) != old) eax = MethodEdx(menu, 0x10, eax);
+    return eax;
+}
+
+// The profile name keyboard (CreateProfileMenu): letters and digits in a grid, the space bar (0x1b), the last row
+// (0x1c-0x23), the backspace (0x24), the case key (0x25), the done key (0x27). Before each grid move a key whose
+// neighbour is not selectable gets another neighbour; after it the links are put back.
+
+// up: from the case key the backspace's place is taken by the letters (0x13) when 0x24 can be selected
+uint32_t CreateProfileMenu_MoveUp(uint32_t menu, uint32_t eax) {
+    Pushed esi(t_ctx->esi);
+    eax = (eax & 0xFFFF0000u) | at<uint16_t>(menu, 0x22);
+    Pushed edi(t_ctx->edi);
+    const int32_t old = Selected(menu);
+    if (old == 0x25) {
+        eax = ItemSelectable(menu, 0x90);
+        if (eax & 0xFF) eax = Link(menu, 0x08, 0x13);
+    }
+    eax = GridMove(menu, 0x00314A00, old, eax);
+    if (Selected(menu) == 0x25) {
+        eax = at<uint32_t>(menu, 4);
+        at<uint16_t>(at<uint32_t>(eax, 0x94), 0x08) = 0x24;
+    }
+    return eax;
+}
+
+// down: the last row goes to the case key (0x25) or, when that and the done key (0x27) can be chosen, to the done
+// key; the space bar to 0x23
+uint32_t CreateProfileMenu_MoveDown(uint32_t menu, uint32_t eax) {
+    Pushed esi(t_ctx->esi);
+    const uint16_t ax = at<uint16_t>(menu, 0x22);
+    eax = (eax & 0xFFFF0000u) | ax;
+    Pushed edi(t_ctx->edi);
+    const int32_t old = int16_t(ax);
+    if (old >= 0x1C && old <= 0x23) {
+        eax = ItemSelectable(menu, 0x98);
+        if (eax & 0xFF) {
+            Link(menu, 0x0A, 0x25);
+            eax = ItemSelectable(menu, 0x94);
+            if (eax & 0xFF) eax = Link(menu, 0x0A, 0x27);
+        }
+    }
+    if (Selected(menu) == 0x1B) {
+        eax = ItemSelectable(menu, 0x9C);
+        if (eax & 0xFF) eax = Link(menu, 0x0A, 0x23);
+    }
+    eax = GridMove(menu, 0x00314990, old, eax);
+    const int16_t now = at<int16_t>(menu, 0x22);
+    eax = (eax & 0xFFFF0000u) | uint16_t(now);
+    if (now >= 0x1C && now <= 0x23) eax = Link(menu, 0x0A, 0x26);
+    if (Selected(menu) == 0x1B) {
+        eax = at<uint32_t>(menu, 4);
+        at<uint16_t>(at<uint32_t>(eax, 0x6C), 0x0A) = 0x27;
+    }
+    return eax;
+}
+
+// left: the done key goes to the case key (0x25), or to the backspace (0x24) when that can be chosen; from the
+// backspace nothing moves when the space bar (0x1b) cannot be chosen; the case key goes to 0x23
+uint32_t CreateProfileMenu_MoveLeft(uint32_t menu, uint32_t eax) {
+    Pushed ebx(t_ctx->ebx);
+    Pushed esi(t_ctx->esi);
+    const uint16_t ax = at<uint16_t>(menu, 0x22);
+    eax = (eax & 0xFFFF0000u) | ax;
+    const int32_t old = int16_t(ax);
+    if (old == 0x27) {
+        eax = ItemSelectable(menu, 0x8C);
+        if (eax & 0xFF) {
+            Link(menu, 0x0C, 0x25);
+            eax = ItemSelectable(menu, 0x94);
+            if (eax & 0xFF) eax = Link(menu, 0x0C, 0x24);
+        }
+    }
+    if (Selected(menu) == 0x24) {
+        eax = ItemSelectable(menu, 0x6C);
+        if (eax & 0xFF) return eax;
+    }
+    if (Selected(menu) == 0x25) {
+        eax = ItemSelectable(menu, 0x9C);
+        if (eax & 0xFF) eax = Link(menu, 0x0C, 0x23);
+    }
+    GridMove(menu, 0x00314920, old, eax);
+    eax = 0x27;
+    if (at<uint16_t>(menu, 0x22) == 0x27) {
+        at<uint16_t>(at<uint32_t>(at<uint32_t>(menu, 4), 0x9C), 0x0C) = 0x23;
+    }
+    if (Selected(menu) == 0x25) {
+        at<uint16_t>(at<uint32_t>(at<uint32_t>(menu, 4), 0x94), 0x0C) = 0x27;
+    }
+    return eax;
+}
+
+// right: the backspace goes to the done key (0x27) when 0x13 can be chosen, the space bar to the letters (0x13) when
+// 0x24 can be chosen; nothing moves from the done key when the case key cannot be chosen
+uint32_t CreateProfileMenu_MoveRight(uint32_t menu, uint32_t eax) {
+    Pushed esi(t_ctx->esi);
+    const uint16_t ax = at<uint16_t>(menu, 0x22);
+    eax = (eax & 0xFFFF0000u) | ax;
+    Pushed edi(t_ctx->edi);
+    const int32_t old = int16_t(ax);
+    if (old == 0x24) {
+        eax = ItemSelectable(menu, 0x4C);
+        if (eax & 0xFF) eax = Link(menu, 0x0E, 0x27);
+    }
+    if (Selected(menu) == 0x1B) {
+        eax = ItemSelectable(menu, 0x90);
+        if (eax & 0xFF) eax = Link(menu, 0x0E, 0x13);
+    }
+    if (Selected(menu) == 0x27) {
+        eax = ItemSelectable(menu, 0x94);
+        if (eax & 0xFF) return eax;
+    }
+    GridMove(menu, 0x003148B0, old, eax);
+    eax = 0x24;
+    if (at<uint16_t>(menu, 0x22) == 0x24) {
+        at<uint16_t>(at<uint32_t>(at<uint32_t>(menu, 4), 0x90), 0x0E) = 0x13;
+    }
+    if (Selected(menu) == 0x1B) {
+        at<uint16_t>(at<uint32_t>(at<uint32_t>(menu, 4), 0x6C), 0x0E) = 0x24;
+    }
+    return eax;
+}
+
+}  // namespace
+}  // namespace decomp
+
+FE_HANDLER(0031B9B0, BonusConceptsMenu_Move(ctx.ecx, 0xB4, ctx.eax))
+FE_HANDLER(0031BA20, BonusConceptsMenu_Move(ctx.ecx, 0xB0, ctx.eax))
+FE_HANDLER(0031C2C0, BonusVehiclesMenu_Move(ctx.ecx, 0xB4, ctx.eax))
+FE_HANDLER(0031C380, BonusVehiclesMenu_Move(ctx.ecx, 0xB0, ctx.eax))
+
+// the keyboard's moves: thiscall, the menu in ecx, no stack argument
+#define FE_KEYBOARD(addr, call)  \
+    DECOMP_FUNC(addr) {          \
+        ctx.eax = decomp::call;  \
+        decomp::ReturnCdecl(ctx); \
+    }
+
+FE_KEYBOARD(0031B580, CreateProfileMenu_MoveUp(ctx.ecx, ctx.eax))
+FE_KEYBOARD(0031B4B0, CreateProfileMenu_MoveDown(ctx.ecx, ctx.eax))
+FE_KEYBOARD(0031B3D0, CreateProfileMenu_MoveLeft(ctx.ecx, ctx.eax))
+FE_KEYBOARD(0031B310, CreateProfileMenu_MoveRight(ctx.ecx, ctx.eax))

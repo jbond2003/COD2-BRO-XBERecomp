@@ -1,5 +1,6 @@
-// Three of the particle system's actions, decompiled: a colour shifted over each particle's life, a fixed move and
-// a force added, both in the emitter's frame when the action asks for it.
+// Six of the particle system's actions, decompiled: a colour shifted over each particle's life, a fixed move and
+// a force added, both in the emitter's frame when the action asks for it, and the particles turned to the angle one
+// of the emitter's axes makes in the view.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 //
@@ -120,6 +121,35 @@ void apsActionForce_Apply(uint32_t action, uint32_t first, uint32_t end, uint32_
     AddToParticles(first + off, end + off, at<uint32_t>(pool, 0x88), v, off);
 }
 
+
+// apsActionAngleToEmitter{X,Y,Z}_Apply: the angle of one of the emitter's axes (its matrix row at the pool's +0x10,
+// +0x20 or +0x30) seen in the view: apsAtan2 of the row's dot products with the view's two axes (0x909960 and
+// 0x909970, each ((x x' + y y') + z z')), plus 0x909980 - 0x83ed0c, times 0x909984, at the x87's precision, written
+// to every particle's angle (the byte offset at the pool's +0x92). Nothing when both dot products are 0
+void apsActionAngleToEmitter_Apply(uint32_t first, uint32_t end, uint32_t pool, uint32_t row) {
+    X86Context& ctx = *t_ctx;
+    const float offset = g(0x00909980) - g(0x0083ED0C);
+    const float scale = g(0x00909984);
+    float dot[2];
+    for (uint32_t k = 0; k < 2; k++) {
+        const uint32_t axis = 0x00909960 + k * 0x10;
+        const float a = at<float>(pool, row) * g(axis);
+        const float b = at<float>(pool, row + 4) * g(axis + 4);
+        const float c = at<float>(pool, row + 8) * g(axis + 8);
+        dot[k] = a + b;
+        dot[k] = dot[k] + c;
+    }
+    if (dot[0] == 0.0f && dot[1] == 0.0f) return;
+    Call(0x000A4AC0, {Bits(dot[0]), Bits(dot[1])});  // apsAtan2(y, x): the angle on the x87 stack
+    double angle = X87_ST(0);
+    x87_pop(ctx);
+    angle = X87(angle + double(offset));
+    angle = X87(angle * double(scale));
+    const float value = float(angle);
+    const uint32_t stride = at<uint32_t>(pool, 0x88);
+    for (uint32_t p = first + at<uint8_t>(pool, 0x92); p < end; p += stride) at<float>(p, 0) = value;
+}
+
 }  // namespace
 }  // namespace decomp
 
@@ -138,5 +168,21 @@ DECOMP_FUNC(000A39F0) {
 DECOMP_FUNC(000A3BB0) {
     decomp::apsActionForce_Apply(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                                  decomp::ArgF(ctx, 5));
+    ctx.esp += 4 + 0x18;
+}
+
+// the emitter's X, Y and Z axes: the first and end particles and the pool on the stack, three more unused (ret 0x18)
+DECOMP_FUNC(000A1FA0) {
+    decomp::apsActionAngleToEmitter_Apply(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 0x10);
+    ctx.esp += 4 + 0x18;
+}
+
+DECOMP_FUNC(000A20C0) {
+    decomp::apsActionAngleToEmitter_Apply(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 0x20);
+    ctx.esp += 4 + 0x18;
+}
+
+DECOMP_FUNC(000A21E0) {
+    decomp::apsActionAngleToEmitter_Apply(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), 0x30);
     ctx.esp += 4 + 0x18;
 }
