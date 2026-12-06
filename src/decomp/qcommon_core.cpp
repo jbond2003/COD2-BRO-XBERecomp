@@ -774,6 +774,62 @@ uint32_t std_map_string_LowerBound(X86Context& ctx, uint32_t map, uint32_t key, 
     }
 }
 
+// std_tree_UpperBound29: the first node of a string-keyed tree (nodes as std_map_string_LowerBound's, the nil flag at
+// +0x29) whose key is greater than key (head's node when there is none); the keys compared the same way, key first.
+// ecx and edx as the game leaves them
+uint32_t std_tree_UpperBound29(X86Context& ctx, uint32_t map, uint32_t key, uint32_t esp0) {
+    const uint32_t head = at<uint32_t>(map, 4);
+    uint32_t node = at<uint32_t>(head, 4);
+    const uint8_t root_nil = at<uint8_t>(node, 0x29);
+    ctx.ecx = (ctx.ecx & ~0xFFu) | root_nil;
+    at<uint32_t>(esp0, -0x0C) = head;
+    at<uint32_t>(esp0, -0x10) = ctx.ebp;
+    if (root_nil != 0) return head;
+    at<uint32_t>(esp0, -0x14) = ctx.ebx;
+    at<uint32_t>(esp0, -0x18) = ctx.esi;
+    const uint32_t ksize = at<uint32_t>(key, 0x14);
+    at<uint32_t>(esp0, -0x1C) = ctx.edi;
+    at<uint32_t>(esp0, -4) = ksize;
+    at<uint32_t>(esp0, -8) = ksize;
+    for (;;) {
+        const uint32_t nsize = at<uint32_t>(node, 0x20);
+        const uint32_t nchars = at<uint32_t>(node, 0x24) >= 0x10 ? at<uint32_t>(node, 0x10) : node + 0x10;
+        ctx.ecx = ksize;
+        ctx.edx = 0x10;
+        int32_t r = 0;
+        if (ksize != 0) {
+            ctx.ecx = ksize >= nsize ? nsize : ksize;
+            const uint32_t kchars = at<uint32_t>(key, 0x18) >= 0x10 ? at<uint32_t>(key, 4) : key + 4;
+            ctx.edx = 0;
+            for (uint32_t i = 0; ctx.ecx != 0;) {
+                const uint8_t a = at<uint8_t>(kchars, i), b = at<uint8_t>(nchars, i);
+                ctx.ecx--, i++;
+                if (a != b) {
+                    r = a < b ? -1 : 1;
+                    break;
+                }
+            }
+            ctx.edx = uint32_t(r);
+        }
+        bool left;
+        if (r != 0) {
+            left = r < 0;
+        } else if (ksize < nsize) {
+            left = true;
+        } else {
+            ctx.edx = ksize != nsize ? 1 : 0;
+            left = false;
+        }
+        if (left) {
+            at<uint32_t>(esp0, -0x0C) = node;
+            node = at<uint32_t>(node, 0);
+        } else {
+            node = at<uint32_t>(node, 8);
+        }
+        if (at<uint8_t>(node, 0x29) != 0) return at<uint32_t>(esp0, -0x0C);
+    }
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(00042860) {
@@ -1040,4 +1096,9 @@ DECOMP_FUNC(00021200) {
 DECOMP_FUNC(00022300) {
     ctx.eax = decomp::std_map_string_LowerBound(ctx, ctx.eax, ctx.ecx, ctx.esp, 0x29);
     decomp::ReturnCdecl(ctx);
+}
+// the map in eax, the key on the stack (removed by the function)
+DECOMP_FUNC(000223B0) {
+    ctx.eax = decomp::std_tree_UpperBound29(ctx, ctx.eax, decomp::Arg(ctx, 0), ctx.esp);
+    ctx.esp += 8;
 }

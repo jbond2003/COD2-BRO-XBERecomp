@@ -27,3 +27,7 @@
 | std_map_string_LowerBound (a string-keyed map's first node not less than a key) | 0x00020DB0 | qcommon_core.cpp | instruction by instruction; 20,000 made-up cases (balanced trees of short and long keys), all identical |
 | std_map_string_LowerBound_2 (the same for nodes with the nil flag at +0x2d) | 0x00021200 | qcommon_core.cpp | instruction by instruction; 20,000 made-up cases, all identical |
 | std_tree_LowerBound29 (the same for nodes with the nil flag at +0x29) | 0x00022300 | qcommon_core.cpp | instruction by instruction; 20,000 made-up cases, all identical |
+| std_tree_UpperBound29 (a string-keyed tree's first node greater than a key) | 0x000223B0 | qcommon_core.cpp | instruction by instruction; 20,000 made-up cases (balanced trees of short and long keys), all identical |
+| Stream_FindZoneRawFile (a zone's raw file found by its name's hash: its data and size) | 0x0028EA20 | stream.cpp | instruction by instruction; checked in play (1 call) and 20,000 made-up cases, all identical |
+| Stream_FindMeshFile (a mesh file found by name in the zones to search) | 0x00290400 | stream.cpp | instruction by instruction; checked in play, 10 calls, and 20,000 made-up cases (both ways of listing the zones), all identical |
+| Stream_FindMapA8 (the same for the zones' +0xa8 map) | 0x00290350 | stream.cpp | instruction by instruction; 20,000 made-up cases (both ways of listing the zones), all identical |
