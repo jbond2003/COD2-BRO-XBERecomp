@@ -509,6 +509,47 @@ void Pak_ResetZoneDistances(X86Context& ctx, uint32_t pak, uint8_t both, uint32_
     ctx.xmm[0].u[0] = far, ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
 }
 
+// Pak_CountActiveSlots: the stream memory slots in use (StreamMem_CountUsed 0x0028d480 of the slot mask at +0x54,
+// over the stream memory 0x0095f62c) summed over the pak's zone records (list at +0x368, its head node +0x36c) whose
+// priority (Zone_UpdatePriority 0x0028c870 of the record's memory context +0x78, found by its id +0x74 with
+// MemContext_FindById over 0x0095f638 the first time) is not 0x0083eafc; the walk stops at a record with no next.
+// The calls go at the game's esp
+uint32_t Pak_CountActiveSlots(X86Context& ctx, uint32_t pak, uint32_t esp0) {
+    at<uint32_t>(esp0, -4) = ctx.ebx;  // its pushes
+    at<uint32_t>(esp0, -8) = ctx.ebp;
+    at<uint32_t>(esp0, -12) = ctx.esi;
+    uint32_t node = at<uint32_t>(pak, 0x368);
+    uint32_t next = node ? at<uint32_t>(node, 0) : 0;
+    uint32_t total = 0;
+    if (node == pak + 0x36C || next == 0) return 0;
+    at<uint32_t>(esp0, -16) = ctx.edi;
+    const uint32_t entry = ctx.esp;
+    const uint32_t saved[4] = {ctx.ebx, ctx.ebp, ctx.esi, ctx.edi};
+    ctx.esp = esp0 - 16;
+    for (;;) {
+        ctx.ebx = next, ctx.ebp = total, ctx.esi = node;  // the game's registers at its calls
+        if (at<uint32_t>(node, 0x78) == 0)
+            at<uint32_t>(node, 0x78) = CallScratch(0x0028E550, {{&X86Context::eax, at<uint32_t>(node, 0x74)},
+                                                                {&X86Context::ecx, title_global<uint32_t>(0x0095F638)}},
+                                                   {at<uint32_t>(node, 0x74)});
+        kernel::W32(esp0 - 24, 0x0028E079);  // the return address the game's call leaves there (below its argument)
+        CallScratch(0x0028C870, {{&X86Context::ecx, at<uint32_t>(node, 0x78)}}, {});
+        kernel::W32(esp0 - 20, 0x0028E084);  // the return address the game's call leaves there
+        const float priority = ctx.xmm[0].f[0];
+        if (!(priority == g(0x0083EAFC))) {  // lahf: all but equal (a NaN counts)
+            ctx.edi = node + 0x54;
+            total += CallScratch(0x0028D480, {{&X86Context::ecx, title_global<uint32_t>(0x0095F62C)}}, {});
+            kernel::W32(esp0 - 20, 0x0028E09F);
+        }
+        node = next;
+        next = at<uint32_t>(next, 0);
+        if (next == 0) break;
+    }
+    ctx.esp = entry;
+    ctx.ebx = saved[0], ctx.ebp = saved[1], ctx.esi = saved[2], ctx.edi = saved[3];
+    return total;
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -650,4 +691,10 @@ DECOMP_FUNC(0028CA10) {
 DECOMP_FUNC(0028CA90) {
     decomp::Pak_ResetZoneDistances(ctx, ctx.esi, uint8_t(decomp::Arg(ctx, 0)), ctx.esp);
     ctx.esp += 8;
+}
+
+// the pak in eax
+DECOMP_FUNC(0028E040) {
+    ctx.eax = decomp::Pak_CountActiveSlots(ctx, ctx.eax, ctx.esp);
+    decomp::ReturnCdecl(ctx);
 }

@@ -710,6 +710,42 @@ uint32_t Com_FilterPath(X86Context& ctx, uint32_t filter, uint32_t name, uint32_
     return r;
 }
 
+// Loc_AppendLanguageSuffix: once only, "_" and the language's name (0x008d5a80 by the language index 0x0095f5dc)
+// appended to the localization file name (0x0095f828, 31 bytes, its length byte at 0x0095f847) through
+// Str_AppendBounded (0x00044330), the length kept in the game's stack slot; the call goes at the game's esp
+void Loc_AppendLanguageSuffix(X86Context& ctx, uint32_t esp0) {
+    const uint32_t local = esp0 - 4;  // its push of ecx: the slot of the length
+    at<uint32_t>(local, 0) = ctx.ecx;
+    uint8_t& done = title_global<uint8_t>(0x0098AD11);
+    ctx.eax = (ctx.eax & ~0xFFu) | done;
+    if (done == 0) {
+        uint8_t& len = title_global<uint8_t>(0x0095F847);
+        const uint32_t name = 0x0095F828;
+        uint8_t n = len;
+        done = 1;
+        if (n < 0x1E) {
+            at<uint8_t>(name, n) = '_';
+            n = uint8_t(len + 1);
+            len = n;
+            at<uint8_t>(name, n) = 0;
+            n = len;
+        }
+        const uint32_t index = title_global<uint32_t>(0x0095F5DC);
+        const uint32_t language = at<uint32_t>(index * 4, 0x008D5A80);
+        at<uint32_t>(local, 0) = n;
+        const uint32_t entry = ctx.esp;
+        ctx.esp = local;
+        CallScratch(0x00044330, {{&X86Context::eax, index}, {&X86Context::ecx, language}, {&X86Context::edx, local}},
+                    {name, local, 0x1F, language});
+        ctx.esp = entry;
+        kernel::W32(local - 20, 0x0030F454);  // the return address the game's call leaves there
+        const uint8_t al = at<uint8_t>(local, 0);
+        ctx.eax = (ctx.eax & ~0xFFu) | al;
+        len = al;
+    }
+    ctx.ecx = at<uint32_t>(local, 0);  // its pop of ecx
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -948,5 +984,10 @@ DECOMP_FUNC(0017CD50) {
 // the filter in edx, the name in eax, the case flag on the stack
 DECOMP_FUNC(00299CC0) {
     ctx.eax = decomp::Com_FilterPath(ctx, ctx.edx, ctx.eax, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0030F3F0) {
+    decomp::Loc_AppendLanguageSuffix(ctx, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
