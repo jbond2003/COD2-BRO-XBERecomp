@@ -599,6 +599,15 @@ uint32_t CG_LoadViewModelAnimTrees() {
     }
     return count;
 }
+
+// the DObj handle of a weapon's model (cg_weaponInfo 0x00975fa8, 0xc4 bytes each: +0x00 the weapon's model data, its
+// handle at +0x8c) into out; 0 for a weapon without one. ecx: the handle (the caller hands eax and ecx on as they are)
+uint32_t WeaponModel_GetDObjHandle(uint32_t weapon, uint32_t out) {
+    uint32_t handle = title_global<uint32_t>(0x00975FA8 + weapon * 0xC4);
+    if (handle != 0) handle = at<uint32_t>(handle, 0x8C);
+    title_global<uint32_t>(out) = handle;
+    return handle;
+}
 }  // namespace decomp
 
 // the text in esi
@@ -782,5 +791,11 @@ DECOMP_FUNC(0027C060) {
 
 DECOMP_FUNC(00285DA0) {
     ctx.eax = decomp::CG_LoadViewModelAnimTrees();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the weapon in ecx, out in eax
+DECOMP_FUNC(00278E30) {
+    ctx.ecx = decomp::WeaponModel_GetDObjHandle(ctx.ecx, ctx.eax);
     decomp::ReturnCdecl(ctx);
 }

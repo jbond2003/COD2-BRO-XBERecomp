@@ -1753,6 +1753,34 @@ void CG_OffsetThirdPersonView() {
     title_global<float>(0x00972BF4) = g(0x00972BF4) - g(0x0094C8C0);
 }
 
+// the right vector of angles without their pitch: the yaw's and the roll's sine and cosine (0x000110f0, the radians
+// from degrees by 0x0083edd8, its two answers into eax's and ecx's slots), right = (r1 y1, 0 - r1 y2, 0 - r2) from the
+// roll's (r1, r2) and the yaw's (y1, y2) as the game computes it (0 minus each, not a negation). The game's frame below the return address (esp, at entry) takes the four values; xmm0..xmm2
+// are left as the game's code leaves them
+void AnglesToRightNoPitch(uint32_t angles, uint32_t right, uint32_t esp) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t saved_esp = ctx.esp;
+    const uint32_t frame = esp - 0x14;  // the argument slot, then the four sines and cosines
+    ctx.esp = esp - 0x10;
+    const float yaw = at<float>(angles, 4) * g(0x0083EDD8);
+    CallRegs(0x000110F0, {{&X86Context::eax, frame + 8}, {&X86Context::ecx, frame + 0x0C}}, {Bits(yaw)});
+    const float roll = at<float>(angles, 8) * g(0x0083EDD8);
+    const uint32_t eax = CallRegs(0x000110F0, {{&X86Context::eax, frame + 0x10}, {&X86Context::ecx, frame + 4}}, {Bits(roll)});
+    ctx.esp = saved_esp;
+    const float sr = at<float>(frame, 4);
+    const float x = sr * at<float>(frame, 8);
+    const float y = sr * at<float>(frame, 0x0C);
+    at<float>(right, 0) = x;
+    const float ny = 0.0f - y;
+    const float nz = 0.0f - at<float>(frame, 0x10);
+    at<float>(right, 4) = ny;
+    at<float>(right, 8) = nz;
+    ctx.eax = eax;
+    ctx.xmm[0].f[0] = y, ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    ctx.xmm[1].f[0] = nz, ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+    ctx.xmm[2].f[0] = ny, ctx.xmm[2].u[1] = ctx.xmm[2].u[2] = ctx.xmm[2].u[3] = 0;
+}
+
 }  // namespace decomp
 
 // elapsed in edx, the parameters in ecx, the duration on the stack
@@ -1942,5 +1970,11 @@ DECOMP_FUNC(002880A0) {
 
 DECOMP_FUNC(002873E0) {
     decomp::CG_OffsetThirdPersonView();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the angles in edi, the right vector out in esi
+DECOMP_FUNC(00013CE0) {
+    decomp::AnglesToRightNoPitch(ctx.edi, ctx.esi, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }

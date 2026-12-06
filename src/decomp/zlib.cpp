@@ -203,6 +203,173 @@ uint32_t inflate_trees_fixed(uint32_t bl, uint32_t bd, uint32_t tl, uint32_t td)
     return 0;
 }
 
+// zlib's flush_pending: as much of the pending output as fits copied to next_out (the game's rep movsd, then the
+// odd bytes), the stream's counts moved on; pending_out back to the buffer's start once all is out. eax: the deflate
+// state (the stream without anything to copy), ecx: the pending count left (or the buffer's start once empty, or
+// avail_out), edx: the bytes copied. The stream (z_stream): +0x0C next_out, +0x10 avail_out, +0x14 total_out, +0x1C
+// state; the state: +0x10 pending_out
+Scratch flush_pending(uint32_t strm) {
+    const uint32_t avail = at<uint32_t>(strm, 0x10);
+    uint32_t len = at<uint32_t>(at<uint32_t>(strm, 0x1C), 0x14);
+    if (len > avail) len = avail;
+    if (len == 0) return {strm, avail, 0};
+    const uint32_t src = at<uint32_t>(at<uint32_t>(strm, 0x1C), 0x10);
+    const uint32_t dst = at<uint32_t>(strm, 0x0C);
+    for (uint32_t i = 0; i < (len >> 2); i++) at<uint32_t>(dst, i * 4) = at<uint32_t>(src, i * 4);
+    for (uint32_t i = len & ~3u; i < len; i++) at<uint8_t>(dst, i) = at<uint8_t>(src, i);
+    const uint32_t next_out = at<uint32_t>(strm, 0x0C);
+    const uint32_t state0 = at<uint32_t>(strm, 0x1C);
+    at<uint32_t>(strm, 0x0C) = next_out + len;
+    at<uint32_t>(state0, 0x10) += len;
+    const uint32_t total = at<uint32_t>(strm, 0x14);
+    const uint32_t out = at<uint32_t>(strm, 0x10);
+    const uint32_t state = at<uint32_t>(strm, 0x1C);
+    at<uint32_t>(strm, 0x14) = total + len;
+    at<uint32_t>(strm, 0x10) = out - len;
+    at<uint32_t>(state, 0x14) -= len;
+    const uint32_t s = at<uint32_t>(strm, 0x1C);
+    uint32_t ecx = at<uint32_t>(s, 0x14);
+    if (ecx == 0) {
+        ecx = at<uint32_t>(s, 0x08);
+        at<uint32_t>(s, 0x10) = ecx;  // pending_out = pending_buf
+    }
+    return {s, ecx, len};
+}
+
+// zlib's lm_init: the window size set, the hash heads cleared, the match parameters taken from the configuration
+// table for the level (0x007bb290, 12 bytes each: good_length, max_lazy, nice_length, max_chain) and the match state
+// reset. The state: +0x24 w_size, +0x34 window_size, +0x3C head, +0x40 ins_h, +0x44 hash_size, +0x54 block_start,
+// +0x58 match_length, +0x60 match_available, +0x64 strstart, +0x6C lookahead, +0x70 prev_length, +0x74 max_chain,
+// +0x78 max_lazy, +0x7C level, +0x84 good_match, +0x88 nice_match. ecx: nice_length
+Scratch lm_init(uint32_t s) {
+    at<uint32_t>(s, 0x34) = at<uint32_t>(s, 0x24) << 1;
+    at<uint16_t>(at<uint32_t>(s, 0x3C), at<uint32_t>(s, 0x44) * 2 - 2) = 0;  // head[hash_size - 1]
+    const uint32_t bytes = at<uint32_t>(s, 0x44) * 2 - 2;
+    const uint32_t head = at<uint32_t>(s, 0x3C);
+    for (uint32_t i = 0; i < (bytes >> 2); i++) at<uint32_t>(head, i * 4) = 0;
+    for (uint32_t i = bytes & ~3u; i < bytes; i++) at<uint8_t>(head, i) = 0;
+    const uint32_t config = 0x007BB290 + at<uint32_t>(s, 0x7C) * 12;
+    at<uint32_t>(s, 0x78) = title_global<uint16_t>(config + 2);
+    at<uint32_t>(s, 0x84) = title_global<uint16_t>(config + 0);
+    const uint32_t nice = title_global<uint16_t>(config + 4);
+    at<uint32_t>(s, 0x88) = nice;
+    at<uint32_t>(s, 0x74) = title_global<uint16_t>(config + 6);
+    at<uint32_t>(s, 0x64) = 0;
+    at<uint32_t>(s, 0x54) = 0;
+    at<uint32_t>(s, 0x6C) = 0;
+    at<uint32_t>(s, 0x60) = 0;
+    at<uint32_t>(s, 0x40) = 0;
+    at<uint32_t>(s, 0x70) = 2;
+    at<uint32_t>(s, 0x58) = 2;
+    return {2, nice, s};
+}
+
+// zlib's deflateReset: the stream's counts and message cleared, the pending output emptied, the state's status set
+// (BUSY 0x71 without a header, INIT 0x2a with one) and the trees and match state started again. -2 (Z_STREAM_ERROR)
+// without a stream, state, zalloc or zfree. The stream: +0x08 total_in, +0x14 total_out, +0x18 msg, +0x20 zalloc,
+// +0x24 zfree, +0x2C data_type, +0x30 adler; the state: +0x04 status, +0x18 noheader, +0x20 last_flush
+Scratch deflateReset(uint32_t strm, uint32_t edx_in) {
+    if (strm == 0) return {0xFFFFFFFE, 0, edx_in};
+    const uint32_t s = at<uint32_t>(strm, 0x1C);
+    if (s == 0 || at<uint32_t>(strm, 0x20) == 0 || at<uint32_t>(strm, 0x24) == 0) return {0xFFFFFFFE, 0, edx_in};
+    at<uint32_t>(strm, 0x14) = 0;
+    at<uint32_t>(strm, 0x08) = 0;
+    at<uint32_t>(strm, 0x18) = 0;
+    at<uint32_t>(strm, 0x2C) = 2;  // Z_UNKNOWN
+    at<uint32_t>(s, 0x10) = at<uint32_t>(s, 0x08);
+    const bool negative = at<int32_t>(s, 0x18) < 0;
+    at<uint32_t>(s, 0x14) = 0;
+    if (negative) at<uint32_t>(s, 0x18) = 0;
+    at<uint32_t>(s, 0x04) = at<uint32_t>(s, 0x18) != 0 ? 0x71 : 0x2A;
+    at<uint32_t>(strm, 0x30) = 1;
+    at<uint32_t>(s, 0x20) = 0;
+    _tr_init(s);
+    const Scratch r = lm_init(s);
+    return {0, r.ecx, s};
+}
+
+// zlib's pqdownheap: the heap (+0xB54, heap_len at +0x1448) put back in order from node k down, a node's sons
+// compared by frequency, then depth (+0x1450, bytes). The game keeps k in its argument slot (slot) as it goes
+void pqdownheap(uint32_t s, uint32_t tree, uint32_t slot) {
+    const auto heap = [s](uint32_t i) -> uint32_t& { return at<uint32_t>(s, 0xB54 + i * 4); };
+    const auto freq = [tree](uint32_t n) { return at<uint16_t>(tree, n * 4); };
+    const auto depth = [s](uint32_t n) { return at<uint8_t>(s, 0x1450 + n); };
+    const uint32_t k0 = title_global<uint32_t>(slot);
+    const uint32_t v = heap(k0);
+    uint32_t j = k0 * 2;
+    if (int32_t(j) > at<int32_t>(s, 0x1448)) {
+        heap(k0) = v;
+        return;
+    }
+    for (;;) {
+        if (int32_t(j) < at<int32_t>(s, 0x1448)) {
+            const uint32_t right = heap(j + 1), left = heap(j);
+            const uint16_t fr = freq(right), fl = freq(left);
+            if (fr < fl || (fr == fl && depth(right) <= depth(left))) j++;
+        }
+        const uint32_t son = heap(j);
+        const uint16_t fv = freq(v), fs = freq(son);
+        if (fv < fs || (fv == fs && depth(v) <= depth(son))) break;
+        heap(title_global<uint32_t>(slot)) = son;
+        title_global<uint32_t>(slot) = j;
+        j <<= 1;
+        if (int32_t(j) > at<int32_t>(s, 0x1448)) break;
+    }
+    heap(title_global<uint32_t>(slot)) = v;
+}
+
+// zlib's scan_tree: the bit length tree's frequencies (bl_tree, +0xA74) counted from the runs of code lengths in tree
+// (codes 16, 17 and 18 for repeats, +0xAB4, +0xAB8, +0xABC), a guard length 0xffff put after max_code. eax and ecx:
+// past the last length read (the game's pointer, kept in the slot of the ecx it pushed), or the tree and max_code
+// without a code; edx: the run's minimum as the loop leaves it
+Scratch scan_tree(uint32_t tree, int32_t max_code, uint32_t s) {
+    int32_t prevlen = -1;
+    uint32_t nextlen = at<uint16_t>(tree, 2);
+    int32_t count = 0;
+    int32_t max_count = 7, min_count = 4;
+    if (nextlen == 0) max_count = 138, min_count = 3;
+    at<uint16_t>(tree, uint32_t(max_code) * 4 + 6) = 0xFFFF;
+    if (max_code < 0) return {tree, uint32_t(max_code), uint32_t(min_count)};
+    for (int32_t n = 0; n <= max_code; n++) {
+        const uint32_t curlen = nextlen;
+        nextlen = at<uint16_t>(tree, uint32_t(n) * 4 + 6);
+        if (++count < max_count && curlen == nextlen) continue;
+        if (count < min_count) {
+            at<uint16_t>(s, 0xA74 + curlen * 4) += uint16_t(count);
+        } else if (curlen != 0) {
+            if (int32_t(curlen) != prevlen) at<uint16_t>(s, 0xA74 + curlen * 4) += 1;
+            at<uint16_t>(s, 0xAB4) += 1;  // REP_3_6
+        } else if (count <= 10) {
+            at<uint16_t>(s, 0xAB8) += 1;  // REPZ_3_10
+        } else {
+            at<uint16_t>(s, 0xABC) += 1;  // REPZ_11_138
+        }
+        count = 0;
+        prevlen = int32_t(curlen);
+        if (nextlen == 0) max_count = 138, min_count = 3;
+        else if (curlen == nextlen) max_count = 6, min_count = 3;
+        else max_count = 7, min_count = 4;
+    }
+    const uint32_t end = tree + 6 + (uint32_t(max_code) + 1) * 4;
+    return {end, end, uint32_t(min_count)};
+}
+
+// zlib's build_bl_tree: the bit length tree built from both trees' code lengths (l_desc.max_code +0xB14, d_desc's
+// +0xB20, build_tree on bl_desc +0xB28), then the last bit length code sent found in bl_order (0x007bb574) and its
+// header bits added to opt_len (+0x16A0). The answer: that index; ecx: opt_len, edx: the bits added
+Scratch build_bl_tree(uint32_t s) {
+    scan_tree(s + 0x8C, at<int32_t>(s, 0xB14), s);
+    scan_tree(s + 0x980, at<int32_t>(s, 0xB20), s);
+    CallReg(&X86Context::esi, s, 0x0005C310, {s + 0xB28});  // build_tree, the state in esi
+    int32_t max_blindex = 18;
+    for (; max_blindex >= 3; max_blindex--)
+        if (at<uint16_t>(s, 0xA76 + title_global<uint8_t>(0x007BB574 + uint32_t(max_blindex)) * 4) != 0) break;
+    const uint32_t bits = uint32_t(max_blindex) * 3 + 0x11;
+    const uint32_t opt_len = at<uint32_t>(s, 0x16A0) + bits;
+    at<uint32_t>(s, 0x16A0) = opt_len;
+    return {uint32_t(max_blindex), opt_len, bits};
+}
+
 }  // namespace decomp
 
 namespace {
@@ -274,5 +441,41 @@ DECOMP_FUNC(000585C0) {
 // cdecl: bl, bd, tl, td
 DECOMP_FUNC(0005D8C0) {
     ctx.eax = decomp::inflate_trees_fixed(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the stream in eax
+DECOMP_FUNC(00058810) {
+    SetScratch(ctx, decomp::flush_pending(ctx.eax));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the state in edx
+DECOMP_FUNC(00058DF0) {
+    SetScratch(ctx, decomp::lm_init(ctx.edx));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: strm
+DECOMP_FUNC(00059AF0) {
+    SetScratch(ctx, decomp::deflateReset(decomp::Arg(ctx, 0), ctx.edx));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the state in eax, the tree in edi, k on the stack (kept there as it goes)
+DECOMP_FUNC(0005AFB0) {
+    decomp::pqdownheap(ctx.eax, ctx.edi, ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the tree in eax, max_code in ecx, the state on the stack
+DECOMP_FUNC(0005B2C0) {
+    SetScratch(ctx, decomp::scan_tree(ctx.eax, int32_t(ctx.ecx), decomp::Arg(ctx, 0)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the state in eax
+DECOMP_FUNC(0005C510) {
+    SetScratch(ctx, decomp::build_bl_tree(ctx.eax));
     decomp::ReturnCdecl(ctx);
 }
