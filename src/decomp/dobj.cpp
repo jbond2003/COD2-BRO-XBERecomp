@@ -1091,6 +1091,23 @@ uint32_t DObj_Create(uint32_t tree0, uint32_t flags, uint32_t infos, uint32_t es
     return eax;
 }
 
+// DObj_DebugDrawAnimTrees: an object's (edi) anim trees printed to the console: with its first slot set, the print
+// (0x2ab560) started, then each set tree (the object's +0, as many as the byte +0x2e) dumped (0x2c4310) with a line count
+// kept in the game's own frame
+void DObj_DebugDrawAnimTrees(uint32_t obj, uint32_t entry_esp) {
+    if (at<uint32_t>(obj, 0) == 0) return;
+    X86Context& ctx = *t_ctx;
+    const uint32_t count = entry_esp - 4;  // the game's one local
+    ctx.esp = entry_esp - 8;
+    Call(0x002AB560, {0});
+    at<uint32_t>(count, 0) = 0;
+    for (uint32_t i = 0; i < at<uint8_t>(obj, 0x2E); i++) {
+        const uint32_t tree = at<uint32_t>(obj, i * 4);
+        if (tree != 0) Call(0x002C4310, {tree, 0, 0, count});
+    }
+    ctx.esp = entry_esp;
+}
+
 }  // namespace decomp
 
 // the object in edi, the level in esi
@@ -1256,5 +1273,11 @@ DECOMP_FUNC(00245FF0) {
 DECOMP_FUNC(002D7310) {
     using decomp::Arg;
     ctx.eax = decomp::XModel_CalcBoneChildrenOrtho(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the object in edi
+DECOMP_FUNC(002C9B30) {
+    decomp::DObj_DebugDrawAnimTrees(ctx.edi, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }

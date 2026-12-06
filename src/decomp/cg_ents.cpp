@@ -1629,6 +1629,210 @@ void CG_PredictPlayerState() {
     weapon_def();
 }
 
+namespace {
+// a kick value between two of the weapon's numbers (cg.weapon +lo and +lo+4), by the game's rand: lo + (hi - lo) *
+// (rand * 1/32767)
+float KickRandom(uint32_t lo) {
+    const float r = float(int32_t(Call(0x001EFCC0, {})));  // rand
+    const uint32_t weapon = title_global<uint32_t>(0x00972ACC);
+    float range = at<float>(weapon, lo + 4) - at<float>(weapon, lo);
+    const float scaled = r * g(0x0083EBE0);
+    range = range * scaled;
+    return range + at<float>(weapon, lo);
+}
+}  // namespace
+
+// CG_KickWeapon: the view kick of a shot. Its pitch and yaw drawn from the weapon's (0x00972acc) aimed ranges (+0x79c,
+// +0x7a4) when the aim fraction (0x009725d8) is exactly 1, from the hip ranges (+0x7e4, +0x7ec) otherwise; the kick
+// angles (0x00972f88 = -pitch, +4 yaw, +8 yaw * 0x0083eb28); then the gun's own kick, aimed (+0x77c, +0x784) when the
+// fraction is above 0, else hip (+0x7c4, +0x7cc), added to 0x00972fc0 / +4
+void CG_KickWeapon() {
+    const float fraction = title_global<float>(0x009725D8);
+    float pitch, yaw;
+    if (fraction == g(0x0083EB20)) {
+        pitch = KickRandom(0x79C);
+        yaw = KickRandom(0x7A4);
+    } else {
+        pitch = KickRandom(0x7E4);
+        yaw = KickRandom(0x7EC);
+    }
+    const float roll = yaw * g(0x0083EB28);
+    title_global<float>(0x00972F8C) = yaw;
+    title_global<float>(0x00972F88) = 0.0f - pitch;
+    title_global<float>(0x00972F90) = roll;
+    float gun_pitch, gun_yaw;
+    if (fraction > 0.0f) {
+        gun_pitch = KickRandom(0x77C);
+        gun_yaw = KickRandom(0x784);
+    } else {
+        gun_pitch = KickRandom(0x7C4);
+        gun_yaw = KickRandom(0x7CC);
+    }
+    title_global<float>(0x00972FC0) = title_global<float>(0x00972FC0) + gun_pitch;
+    title_global<float>(0x00972FC4) = title_global<float>(0x00972FC4) + gun_yaw;
+}
+
+// CG_SetViewHandsModel: every client (1 .. 0x0095f4d4) whose hands model name (0x009760d4, 0xc4 bytes apart) is not
+// name gets it set (0x283120, CG_SetClientHandsModel)
+void CG_SetViewHandsModel(uint32_t name) {
+    uint32_t model = 0x009760D4;
+    for (int32_t client = 1; client <= title_global<int32_t>(0x0095F4D4); client++, model += 0xC4) {
+        uint32_t i = 0;
+        while (at<uint8_t>(model, i) == at<uint8_t>(name, i) && at<uint8_t>(model, i) != 0) i++;
+        if (at<uint8_t>(model, i) != at<uint8_t>(name, i)) Call(0x00283120, {uint32_t(client), name});
+    }
+}
+
+// CG_CalcLinkedViewOrigin: with the player linked (cg.predictedPlayerState pm_flags 0x00972610 & 0x6000) to a live
+// entity (handle 0x009729b8) and 0x009729b4 set, the view origin (0x00972bf0) is that entity's trajectory now (its
+// +0x38) moved by its +0x90/+0x94, and the third person origin (0x00972bb0) its "tag_player" bone's origin, z less the
+// view height (0x009725fc). A model without the bone stops the game (__break); the game then reads its unwritten
+// frame, so that path is not followed here past the break
+void CG_CalcLinkedViewOrigin(uint32_t entry_esp) {
+    if ((title_global<uint32_t>(0x00972610) & 0x6000) == 0) return;
+    const uint32_t handle = title_global<uint32_t>(0x009729B8);
+    const uint32_t slot = handle & 0xFFF;
+    if (slot >= 0x540) return;
+    if ((handle >> 12) != title_global<uint32_t>(0x0097A96C + slot * 8)) return;
+    if (title_global<uint32_t>(0x0097A968 + slot * 8) == 0) return;
+    if (title_global<uint32_t>(0x009729B4) == 0) return;
+    X86Context& ctx = *t_ctx;
+    const uint32_t frame = entry_esp - 0x40;  // the game's 0x40-byte frame: the bone's matrix
+    ctx.esp = frame - 4;
+    uint32_t cent = CallEax(0x00013860, 0x009729B8, {});
+    EvaluateTrajectory(title_global<int32_t>(kTime), cent + 0x38, 0x00972BF0);
+    cent = CallEax(0x00013860, 0x009729B8, {});
+    if ((title_global<uint8_t>(0x0098EBE0) & 1) == 0) {
+        title_global<uint32_t>(0x0098EBE0) |= 1;
+        title_global<uint32_t>(0x0098EBDC) = CallReg(&X86Context::edx, 0x00838A54, 0x00292FE0, {});
+    }
+    const uint32_t obj = at<uint32_t>(cent, 0x22C);
+    int32_t bone = -1;
+    if (obj != 0)
+        bone = int32_t(CallRegs(0x0023AEA0, {{&X86Context::eax, obj}, {&X86Context::esi, title_global<uint32_t>(0x0098EBDC)}}, {}));
+    if (bone >= 0)
+        Call(0x002E3780, {cent, uint32_t(bone), frame});
+    else
+        Call(0x002938F0, {1, 0x00838A04});
+    const float x = title_global<float>(0x00972BF0) + at<float>(cent, 0x90);
+    const float y = title_global<float>(0x00972BF4) + at<float>(cent, 0x94);
+    title_global<float>(0x00972BF4) = y;
+    title_global<uint32_t>(0x00972BB0) = at<uint32_t>(frame, 0x30);
+    title_global<float>(0x00972BF0) = x;
+    title_global<uint32_t>(0x00972BB4) = at<uint32_t>(frame, 0x34);
+    title_global<float>(0x00972BB8) = at<float>(frame, 0x38) - title_global<float>(0x009725FC);
+    ctx.esp = entry_esp;
+}
+
+// CG_DamageFeedback: the view's reaction to the player being hit. The kick (damage * 0x0094b938 clamped to
+// 0x0083ece8 .. 0x0094a4f0) is stored in the game's own argument slot. Damage from no direction (yaw and pitch 255)
+// pitches the view by -kick; else the direction (the bytes as angles, sines and cosines by 0x110f0) is dotted with the
+// view axis (0x00972bc0 / 0x00972bcc) for roll (0x00972f84) and pitch (0x00972f80), and the oldest of the 8 damage
+// indicators (0x00972f00, 0xc bytes, by time) gets the snapshot time, 0x0094bffc and the yaw with a little rand. Then
+// the blend's end time (cg.time + 500), its snapshot time, and the screen blood effect: two 0x20-byte records in the
+// game's frame holding script references, played (0x29b1f0) when 0x0095f5c4 is set, with the slot's value as scale
+void CG_DamageFeedback(uint32_t yaw, uint32_t pitch, uint32_t entry_esp) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t f = entry_esp - 0x58;  // the game's frame
+    const uint32_t slot = entry_esp + 4;   // its argument slot, reused
+    const float damage = float(at<int32_t>(slot, 0));
+    float kick = damage * title_global<float>(0x0094B938);
+    at<float>(f, 0x14) = damage;
+    at<float>(slot, 0) = kick;
+    if (g(0x0083ECE8) > kick) {
+        kick = g(0x0083ECE8);
+        at<float>(slot, 0) = kick;
+    } else if (kick > title_global<float>(0x0094A4F0)) {
+        kick = title_global<float>(0x0094A4F0);
+        at<float>(slot, 0) = kick;
+    }
+    ctx.esp = f - 0x0C;  // after the game's three pushes
+    if (yaw == 0xFF && pitch == 0xFF) {
+        title_global<float>(0x00972F84) = 0.0f;
+        title_global<float>(0x00972F80) = 0.0f - kick;
+    } else {
+        const float full = g(0x0083EB8C), turn = g(0x0083EBCC);
+        float pitch_angle = float(int32_t(pitch)) / full;
+        pitch_angle = pitch_angle * turn;
+        at<float>(f, 0) = pitch_angle;
+        float yaw_angle = float(int32_t(yaw)) / full;
+        yaw_angle = yaw_angle * turn;
+        at<float>(f, 0x10) = yaw_angle;
+        CallRegs(0x000110F0, {{&X86Context::eax, f + 8}, {&X86Context::ecx, f + 4}},
+                 {Bits(yaw_angle * g(0x0083EDD8))});
+        CallRegs(0x000110F0, {{&X86Context::eax, f + 0x0C}, {&X86Context::ecx, f}},
+                 {Bits(at<float>(f, 0) * g(0x0083EDD8))});
+        const float pc = at<float>(f, 0);
+        const float a = pc * at<float>(f, 8);
+        const float b = pc * at<float>(f, 4);
+        const float dir0 = 0.0f - b;
+        const float dir1 = 0.0f - a;
+        const float neg = 0.0f - at<float>(f, 0x0C);
+        const float dir2 = 0.0f - neg;
+        float roll = title_global<float>(0x00972BD4) * dir2;
+        const float r1 = title_global<float>(0x00972BD0) * dir1;
+        roll = roll + r1;
+        const float r0 = title_global<float>(0x00972BCC) * dir0;
+        roll = roll + r0;
+        roll = roll * at<float>(slot, 0);
+        title_global<float>(0x00972F84) = roll;
+        float front = title_global<float>(0x00972BC8) * dir2;
+        const float f1 = title_global<float>(0x00972BC4) * dir1;
+        front = front + f1;
+        const float f0 = title_global<float>(0x00972BC0) * dir0;
+        front = front + f0;
+        front = front * at<float>(slot, 0);
+        title_global<float>(0x00972F80) = 0.0f - front;
+        uint32_t oldest = 0;
+        for (uint32_t k = 1; k < 8; k++)
+            if (title_global<int32_t>(0x00972F00 + k * 0x0C) < title_global<int32_t>(0x00972F00 + oldest * 0x0C)) oldest = k;
+        const uint32_t indicator = 0x00972F00 + oldest * 0x0C;
+        title_global<uint32_t>(indicator) = at<uint32_t>(title_global<uint32_t>(kSnap), 4);
+        title_global<uint32_t>(indicator + 4) = title_global<uint32_t>(0x0094BFFC);
+        float r = float(int32_t(Call(0x001EFCC0, {})));  // rand
+        r = r / g(0x0083EBC8);
+        r = r - g(0x0083EB24);
+        r = r * g(0x0083EB5C);
+        r = r + at<float>(f, 0x10);
+        r = r * g(0x0083EBD8);
+        const uint32_t angle = uint32_t(sse_cvtt(r)) & 0xFFFF;
+        title_global<float>(indicator + 8) = float(int32_t(angle)) * g(0x0083EBD4);
+    }
+    title_global<int32_t>(0x00972F7C) = Wrap(uint32_t(title_global<int32_t>(kTime)) + 0x1F4);
+    title_global<uint32_t>(0x00972F60) = at<uint32_t>(title_global<uint32_t>(kSnap), 4);
+    const float big = g(0x0083EC44);
+    const float alpha_in = damage * g(0x00830670);
+    if (big > alpha_in)
+        at<float>(slot, 0) = big;
+    else {
+        at<float>(slot, 0) = g(0x0083EB20);
+        if (!(alpha_in > g(0x0083EB20))) at<float>(slot, 0) = alpha_in;
+    }
+    const float size_in = damage * g(0x0083EB88);
+    float size;
+    if (g(0x0083F068) > size_in)
+        size = g(0x0083F068);
+    else
+        size = size_in > big ? big : size_in;
+    at<float>(f, 0) = size;
+    for (uint32_t r = 0; r < 2; r++) CallReg(&X86Context::ecx, f + 0x30 + r * 0x20, 0x0011D5D0, {0});
+    const float alpha = at<float>(slot, 0);
+    for (uint32_t r = 0; r < 2; r++) {
+        const uint32_t rec = f + 0x18 + r * 0x20;
+        at<float>(rec, 0x04) = 0.0f;
+        at<float>(rec, 0x0C) = 0.0f;
+        at<float>(rec, 0x14) = 0.0f;
+        at<uint8_t>(rec, 0) = 0;
+        at<uint8_t>(rec, 0x1C) = 0;
+        at<float>(rec, 0x08) = alpha;
+        at<float>(rec, 0x10) = size;
+    }
+    const uint32_t effect = title_global<uint32_t>(0x0095F5C4);
+    if (effect != 0) CallReg(&X86Context::ecx, f + 0x18, 0x0029B1F0, {effect, slot, 0x3F800000});
+    for (uint32_t r = 2; r-- > 0;) CallReg(&X86Context::ecx, f + 0x30 + r * 0x20, 0x0011D640, {});
+    ctx.esp = entry_esp;
+}
+
 }  // namespace decomp
 
 // the record in edx; the answer in eax
@@ -1889,5 +2093,27 @@ DECOMP_FUNC(00287D60) {
 
 DECOMP_FUNC(0028ACC0) {
     decomp::CG_PredictPlayerState();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002766D0) {
+    decomp::CG_KickWeapon();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name in ebx
+DECOMP_FUNC(00285E00) {
+    decomp::CG_SetViewHandsModel(ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00286340) {
+    decomp::CG_CalcLinkedViewOrigin(ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// yaw in eax, pitch in ecx, the damage on the stack (its slot reused by the game)
+DECOMP_FUNC(0027EB80) {
+    decomp::CG_DamageFeedback(ctx.eax, ctx.ecx, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }

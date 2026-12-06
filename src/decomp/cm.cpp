@@ -3560,6 +3560,425 @@ uint32_t CM_CapsuleSphereHitsTriangle(uint32_t v0, uint32_t start, uint32_t end,
     return (at<uint32_t>(start, 4) & ~0xFFu) | 1;
 }
 
+namespace {
+// the C library's free (0x939b0)
+void CrtFree(uint32_t p) { Call(0x000939B0, {p}); }
+}  // namespace
+
+// WindingArea: a winding's (numpoints, then its points) area: half the length of the cross product of each fan
+// triangle's two edges from point 0, summed on the x87 at the game's precision and stored as a float each step
+float WindingArea(uint32_t w) {
+    float total = 0.0f;
+    const int32_t n = at<int32_t>(w, 0);
+    if (n <= 2) return total;
+    for (int32_t i = 1; i < n - 1; i++) {
+        const uint32_t p1 = w + 4 + uint32_t(i) * 12, p2 = p1 + 12;
+        const float d2y = at<float>(p2, 4) - at<float>(w, 8);
+        float d2z = at<float>(p2, 8) - at<float>(w, 12);
+        const float d1y = at<float>(p1, 4) - at<float>(w, 8);
+        const float d1z = at<float>(p1, 8) - at<float>(w, 12);
+        float d2x = at<float>(p2, 0) - at<float>(w, 4);
+        const float d1x = at<float>(p1, 0) - at<float>(w, 4);
+        const float yz = d2y * d1z;
+        float zy = d2z * d1y;
+        const float yx = d2y * d1x;
+        const float cx = zy - yz;
+        const float xy = d2x * d1y;
+        const float cz = yx - xy;
+        float sum = cz * cz;
+        const float xz = d2x * d1z;
+        d2z = d2z * d1x;
+        const float cy = xz - d2z;
+        const float cy2 = cy * cy;
+        sum = sum + cy2;
+        const float cx2 = cx * cx;
+        sum = sum + cx2;
+        const float length = CrtSqrt(sum);
+        const double half = X87(double(length) * double(g(0x0083EB24)));
+        total = float(X87(half + double(total)));
+    }
+    return total;
+}
+
+// WindingPlane: a winding's (esi) plane from its first three points: the normal (edi) the cross product of (p2 - p0)
+// and (p1 - p0), normalized unless its length equals 0x0083eafc (then all zero), the distance p0 . normal into dist
+void WindingPlane(uint32_t w, uint32_t normal, uint32_t dist) {
+    const float by = at<float>(w, 0x20) - at<float>(w, 0x08);
+    const float bz = at<float>(w, 0x24) - at<float>(w, 0x0C);
+    const float ay = at<float>(w, 0x14) - at<float>(w, 0x08);
+    const float az = at<float>(w, 0x18) - at<float>(w, 0x0C);
+    const float bx = at<float>(w, 0x1C) - at<float>(w, 0x04);
+    const float ax = at<float>(w, 0x10) - at<float>(w, 0x04);
+    const float bzay = bz * ay;
+    const float byax = by * ax;
+    const float byaz = by * az;
+    const float nx = byaz - bzay;
+    const float bxay = bx * ay;
+    const float nz = bxay - byax;
+    float sum = nz * nz;
+    at<float>(normal, 8) = nz;
+    const float bzax = bz * ax;
+    const float bxaz = bx * az;
+    const float ny = bzax - bxaz;
+    const float ny2 = ny * ny;
+    sum = sum + ny2;
+    const float nx2 = nx * nx;
+    sum = sum + nx2;
+    at<float>(normal, 0) = nx;
+    at<float>(normal, 4) = ny;
+    const float length = CrtSqrt(sum);
+    if (length == g(0x0083EAFC)) {
+        at<float>(normal, 8) = 0.0f;
+        at<float>(normal, 4) = 0.0f;
+        at<float>(normal, 0) = 0.0f;
+    } else {
+        const float inv = g(0x0083EB20) / length;
+        at<float>(normal, 0) = nx * inv;
+        at<float>(normal, 4) = ny * inv;
+        at<float>(normal, 8) = nz * inv;
+    }
+    float d = at<float>(w, 4) * at<float>(normal, 0);
+    const float dz = at<float>(w, 0xC) * at<float>(normal, 8);
+    d = d + dz;
+    const float dy = at<float>(w, 8) * at<float>(normal, 4);
+    at<float>(dist, 0) = d + dy;
+}
+
+// CopyWinding: a copy of a winding (numpoints, points) from the game's malloc (0x42c10), counted in the active
+// windings (0x00927b28) and their peak (0x00929b00)
+uint32_t CopyWinding(uint32_t w) {
+    const int32_t active = title_global<int32_t>(0x00927B28) + 1;
+    title_global<int32_t>(0x00927B28) = active;
+    if (active > title_global<int32_t>(0x00929B00)) title_global<int32_t>(0x00929B00) = active;
+    const uint32_t size = at<uint32_t>(w, 0) * 12 + 4;
+    const uint32_t copy = Call(0x00042C10, {size});
+    Call(0x002971A0, {copy, 0, size});                              // memset
+    Call(0x00293AB0, {copy, w, at<uint32_t>(w, 0) * 12 + 4});      // memcpy
+    return copy;
+}
+
+// CM_BrushArray_Free: a brush array's (count, 0x40-byte brushes) brushes destroyed (each one's virtual destructor,
+// slot +0x24, not freeing) and its block freed; count and block cleared
+void CM_BrushArray_Free(uint32_t array) {
+    if (at<uint32_t>(array, 4) != 0) {
+        for (uint32_t i = 0; i < at<uint32_t>(array, 0); i++) {
+            const uint32_t brush = at<uint32_t>(array, 4) + i * 0x40;
+            CallReg(&X86Context::ecx, brush, at<uint32_t>(at<uint32_t>(brush, 0), 0x24), {0});
+        }
+        CrtFree(at<uint32_t>(array, 4));
+    }
+    at<uint32_t>(array, 4) = 0;
+    at<uint32_t>(array, 0) = 0;
+}
+
+// CM_BrushArray_Alloc: a brush array (eax) freed, then given count new brushes (0x40 bytes each, aligned 16, from
+// 0x93950): each constructed in place (base vtable 0x0083263c, then 0x008325ec; +0x10 the vector 0x0082e290 with w 0,
+// +4/+8/+0xc -1, +0x30/+0x34 0), skipping a null address as the game's placement new does; the count stored when the
+// block was got
+void CM_BrushArray_Alloc(uint32_t array, uint32_t count) {
+    CM_BrushArray_Free(array);
+    if (count == 0) return;
+    at<uint32_t>(array, 4) = Call(0x00093950, {count << 6, 0x10, 0});
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t brush = at<uint32_t>(array, 4) + i * 0x40;
+        if (brush == 0) continue;
+        at<uint32_t>(brush, 0) = 0x0083263C;
+        for (uint32_t k = 0; k < 3; k++) at<uint32_t>(brush, 0x10 + k * 4) = title_global<uint32_t>(0x0082E290 + k * 4);
+        at<float>(brush, 0x1C) = 0.0f;
+        at<uint32_t>(brush, 4) = 0xFFFFFFFFu;
+        at<uint32_t>(brush, 8) = 0xFFFFFFFFu;
+        at<uint32_t>(brush, 0x0C) = 0xFFFFFFFFu;
+        at<uint32_t>(brush, 0) = 0x008325EC;
+        at<uint32_t>(brush, 0x30) = 0;
+        at<uint32_t>(brush, 0x34) = 0;
+    }
+    if (at<uint32_t>(array, 4) != 0) at<uint32_t>(array, 0) = count;
+}
+
+// CM_InitBoxHull: the temporary box hull: its brush array set to one brush (0x1fa90), its three vectors (+0x10, +0x20,
+// +0x30) the constant at 0x0082e290, +0x40 / +0x44 zero, +0x48 0
+uint32_t CM_InitBoxHull(uint32_t hull) {
+    at<uint32_t>(hull, 0) = 0;
+    at<uint32_t>(hull, 4) = 0;
+    CM_BrushArray_Alloc(hull, 1);
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(hull, 0x30 + k * 4) = title_global<uint32_t>(0x0082E290 + k * 4);
+    at<float>(hull, 0x40) = 0.0f;
+    at<float>(hull, 0x44) = 0.0f;
+    at<uint32_t>(hull, 0x48) = 0;
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(hull, 0x10 + k * 4) = title_global<uint32_t>(0x0082E290 + k * 4);
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(hull, 0x20 + k * 4) = title_global<uint32_t>(0x0082E290 + k * 4);
+    return hull;
+}
+
+// CM_WorldTreeManager_Construct: the world tree manager (vtable 0x00832734, first its base's 0x00838220) registered in
+// the list of up to 20 (0x009719f8 count, 0x009719fc the list), its box hull (+0x190) made and made the current one
+// (0x0095f504), the rest (+4 .. +0x190) zeroed
+uint32_t CM_WorldTreeManager_Construct(uint32_t manager) {
+    at<uint32_t>(manager, 0) = 0x00838220;
+    const int32_t count = title_global<int32_t>(0x009719F8);
+    if (count < 20) {
+        title_global<uint32_t>(0x009719FC + uint32_t(count) * 4) = manager;
+        title_global<int32_t>(0x009719F8) += 1;  // read again: a negative count's slot can be the count itself
+    }
+    at<uint32_t>(manager, 0) = 0x00832734;
+    CM_InitBoxHull(manager + 0x190);
+    for (uint32_t i = 0; i < 0x63; i++) at<uint32_t>(manager, 4 + i * 4) = 0;
+    title_global<uint32_t>(0x0095F504) = manager + 0x190;
+    return manager;
+}
+
+namespace {
+// a block and its count (+4 the pointer, +0 the count) freed and cleared
+void FreeCountedBlock(uint32_t count_at, uint32_t block_at) {
+    if (title_global<uint32_t>(block_at) != 0) CrtFree(title_global<uint32_t>(block_at));
+    title_global<uint32_t>(block_at) = 0;
+    title_global<uint32_t>(count_at) = 0;
+}
+}  // namespace
+
+// CM_TriMesh_Dtor: a triangle mesh's four arrays (pointer at +0x4c, +0x44, +0x3c, +0x34, count before each) freed and
+// cleared, its vtable set back to 0x0083270c
+void CM_TriMesh_Dtor(uint32_t mesh) {
+    at<uint32_t>(mesh, 0) = 0x0083270C;
+    for (uint32_t off = 0x4C; off >= 0x34; off -= 8) FreeCountedBlock(mesh + off - 4, mesh + off);
+}
+
+namespace {
+// the deleting destructors: the object destroyed, then freed (Z_Free, 0x428d0) when flags bit 0 is set; the object
+// returned
+uint32_t DeleteIf(uint32_t object, uint32_t flags) {
+    if (flags & 1) Call(0x000428D0, {object});
+    return object;
+}
+}  // namespace
+
+uint32_t CM_TriMesh_DeletingDtor(uint32_t mesh, uint32_t flags) {
+    CM_TriMesh_Dtor(mesh);
+    return DeleteIf(mesh, flags);
+}
+
+// a mesh (vtable 0x00832680) is a triangle mesh
+uint32_t CM_Mesh_DeletingDtor(uint32_t mesh, uint32_t flags) {
+    at<uint32_t>(mesh, 0) = 0x00832680;
+    CM_TriMesh_Dtor(mesh);
+    return DeleteIf(mesh, flags);
+}
+
+// a brush (vtable 0x008325ec): its one array (+0x34, count +0x30)
+uint32_t CM_Brush_DeletingDtor(uint32_t brush, uint32_t flags) {
+    at<uint32_t>(brush, 0) = 0x008325EC;
+    FreeCountedBlock(brush + 0x30, brush + 0x34);
+    return DeleteIf(brush, flags);
+}
+
+// AtExit_FreeWorldTrees: the world trees' block (0x00960034, count 0x00960030) freed at exit
+void AtExit_FreeWorldTrees() { FreeCountedBlock(0x00960030, 0x00960034); }
+
+namespace {
+// four 4-vectors stored at a global
+void StoreVec4x4(uint32_t to, const float (&v)[4][4]) {
+    for (uint32_t r = 0; r < 4; r++)
+        for (uint32_t k = 0; k < 4; k++) title_global<float>(to + r * 16 + k * 4) = v[r][k];
+}
+}  // namespace
+
+// the static constant matrices of 0x0083eb34 (a), 1 and 0
+void StaticInit_Vec4x4_95ff30() {
+    const float a = g(0x0083EB34), one = g(0x0083EB20);
+    StoreVec4x4(0x0095FF30, {{a, a, 0.0f, a}, {a, one, 0.0f, a}, {one, a, 0.0f, one}, {one, one, 0.0f, one}});
+}
+void StaticInit_Vec4x4_963870() {
+    const float a = g(0x0083EB34);
+    StoreVec4x4(0x00963870, {{a, a, 0.0f, a}, {a, 0.0f, 0.0f, a}, {0.0f, a, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f}});
+}
+void StaticInit_Vec4x4_960120() {
+    const float one = g(0x0083EB20);
+    StoreVec4x4(0x00960120, {{0.0f, 0.0f, 0.0f, 0.0f}, {0.0f, one, 0.0f, 0.0f}, {one, 0.0f, 0.0f, one}, {one, one, 0.0f, one}});
+}
+
+// the second CM_BoxLeafnums_r (reached through a pointer): the same walk without the nearest plane distance. Each
+// node's plane against the box (list +0x10 mins, +0x20 maxs, the far corner per axis where the normal is at or above
+// 0x0082e680, the near one where at or below); both sides recurse into the first child and go on with the second,
+// else the side the box is on (side 0, only with NaN, reads the plane pointer as the game does); a leaf goes to the
+// list's store callback (+0x34) with the node number as given
+void CM_BoxLeafnums_r_2(uint32_t list, uint32_t num) {
+    uint32_t cm = ClipMap();
+    const uint32_t nodes = at<uint32_t>(cm, 0x0C);
+    while (true) {
+        const uint32_t index = num < at<uint32_t>(cm, 8) ? num : 0;
+        const uint32_t node = at<uint32_t>(cm, 0x0C) + index * 16;
+        if (at<uint16_t>(node, 0) != 0xFFFF) {
+            Call(at<uint32_t>(list, 0x34), {list, num});
+            return;
+        }
+        const uint32_t plane = at<uint32_t>(node, 4);
+        float prod_far[3], prod_near[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            const float p = at<float>(plane, k * 4), zero = at<float>(0x0082E680, k * 4);
+            const float far = zero <= p ? at<float>(list, 0x20 + k * 4) : at<float>(list, 0x10 + k * 4);
+            const float near = p <= zero ? at<float>(list, 0x20 + k * 4) : at<float>(list, 0x10 + k * 4);
+            prod_far[k] = far * p;
+            prod_near[k] = near * p;
+        }
+        float far_sum = prod_far[0] + prod_far[1];
+        far_sum = far_sum + prod_far[2];
+        float near_sum = prod_near[0] + prod_near[1];
+        near_sum = near_sum + prod_near[2];
+        const float dist = at<float>(plane, 0x0C);
+        uint32_t side = 0;
+        if (far_sum >= dist) side = 1;
+        if (dist > near_sum) side |= 2;
+        if (side == 3) {
+            CM_BoxLeafnums_r_2(list, uint32_t(Wrap(at<uint32_t>(node, 8) - nodes) >> 4));
+            num = uint32_t(Wrap(at<uint32_t>(node, 0x0C) - nodes) >> 4);
+            cm = ClipMap();
+        } else {
+            num = uint32_t(Wrap(at<uint32_t>(node, 4 + side * 4) - nodes) >> 4);
+        }
+    }
+}
+
+// CM_SightTraceRay: whether the ray from start (edi) to end (esi, 4-vectors) is blocked by the world: the checkcount
+// (+0x60) bumped, a sight trace's work (0x170 bytes, zeroed) built in the game's own aligned frame: start, end, their
+// min and max, the two extents 0x0082e290, the delta (+0xe0) and its squared length (+0xf0), the mask 0x0280d003
+// (+0xf8) and the fraction 1 (+0x120); the trees walk (0x2d2f90) answers; 1 or 0 in eax
+uint32_t CM_SightTraceRay(uint32_t start, uint32_t end, uint32_t entry_esp) {
+    KeepEsp keep;
+    const uint32_t s = ((entry_esp - 4) & ~15u) - 0x190;  // the game's frame, after its push ebx
+    const uint32_t w = s + 0x20;
+    const uint32_t cm = ClipMap();
+    const uint32_t count = at<uint32_t>(cm, 0x60) + 1;
+    at<uint32_t>(cm, 0x60) = count;
+    for (uint32_t i = 0; i < 0x170; i += 4) at<uint32_t>(w, i) = 0;
+    for (uint32_t k = 0; k < 4; k++) {
+        at<uint32_t>(w, 0x40 + k * 4) = title_global<uint32_t>(0x0082E290 + k * 4);
+        at<uint32_t>(w, 0x50 + k * 4) = title_global<uint32_t>(0x0082E290 + k * 4);
+    }
+    at<float>(w, 0x120) = g(0x0083EB20);
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(w, k * 4) = at<uint32_t>(start, k * 4);
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(w, 0x10 + k * 4) = at<uint32_t>(end, k * 4);
+    float sq[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        const float d = at<float>(w, 0x10 + k * 4) - at<float>(w, k * 4);
+        at<float>(w, 0xE0 + k * 4) = d;
+        sq[k] = d * d;
+    }
+    float length2 = sq[0] + sq[1];
+    length2 = length2 + sq[2];
+    at<float>(w, 0xF0) = length2;
+    at<uint32_t>(w, 0xF8) = 0x0280D003;
+    for (uint32_t k = 0; k < 4; k++) {
+        const float a = at<float>(w, k * 4), b = at<float>(w, 0x10 + k * 4);
+        at<float>(w, 0x20 + k * 4) = sse_min(a, b);
+        at<float>(w, 0x30 + k * 4) = sse_max(a, b);
+    }
+    t_ctx->esp = s - 0x0C;  // the game's esp at the call (memset's arguments still on its stack)
+    const uint32_t hit = Call(0x002D2F90, {w, w, w + 0x10});
+    return (hit & 0xFF) != 0 ? 1u : 0u;
+}
+
+// CM_SightTraceThroughWorld: the checkcount (+0x60) bumped, then a ray work (+0xfc set) goes through the ray walk
+// (0x2d2f90, with start and end), any other through the capsule walk (0x2e1740, work in edi); its answer in eax. The
+// calls are made at the game's own stack depth (its aligned frame)
+uint32_t CM_SightTraceThroughWorld(uint32_t work, uint32_t start, uint32_t end, uint32_t entry_esp) {
+    KeepEsp keep;
+    const uint32_t cm = ClipMap();
+    at<uint32_t>(cm, 0x60) = at<uint32_t>(cm, 0x60) + 1;
+    t_ctx->esp = ((entry_esp - 4) & ~15u) - 0x10;
+    if (at<uint32_t>(work, 0xFC) != 0) return Call(0x002D2F90, {work, start, end});
+    return CallRegs(0x002E1740, {{&X86Context::edi, work}, {&X86Context::eax, 0}}, {});
+}
+
+// BaseWindingForPlane: a huge square winding (4 points) on the plane (normal, dist): the major axis of the normal
+// (largest |component| above 0x0083ec00; none stops the game) picks vup (z up, or x for a z-major normal), made
+// perpendicular to the normal and normalized (zero when its length equals 0x0083eafc), vright = vup x normal, both
+// scaled by 0x0083ec04; the corners org -/+ vright +/- vup. A new winding from the game's malloc, counted as CopyWinding
+uint32_t BaseWindingForPlane(uint32_t normal, float dist) {
+    const float n0 = at<float>(normal, 0), n1 = at<float>(normal, 4), n2 = at<float>(normal, 8);
+    int32_t axis = -1;
+    float max = g(0x0083EC00);
+    if (std::fabs(n0) > max) {
+        max = std::fabs(n0);
+        axis = 0;
+    }
+    if (std::fabs(n1) > max) {
+        max = std::fabs(n1);
+        axis = 1;
+    }
+    if (std::fabs(n2) > max)
+        axis = 2;
+    else if (axis == -1)
+        Call(kBreak, {1, 0x00833EAC});  // "BaseWindingForPlane: no axis found"
+    float u0 = 0.0f, u1 = 0.0f, u2 = 0.0f;
+    if (axis == 0 || axis == 1) u2 = g(0x0083EB20);
+    if (axis == 2) u0 = g(0x0083EB20);
+    // vup -= normal * (vup . normal)
+    float v = n2 * u2;
+    const float v0 = n0 * u0;
+    v = v + v0;
+    const float v1 = n1 * u1;
+    v = v + v1;
+    const float minus_v = 0.0f - v;
+    float w0 = minus_v * n0;
+    w0 = w0 + u0;
+    float w1 = n1 * minus_v;
+    w1 = w1 + u1;
+    float w2 = n2 * minus_v;
+    w2 = w2 + u2;
+    float sum = w2 * w2;
+    const float sq1 = w1 * w1;
+    sum = sum + sq1;
+    const float sq0 = w0 * w0;
+    sum = sum + sq0;
+    const float length = CrtSqrt(sum);
+    float up0 = 0.0f, up1 = 0.0f, up2 = 0.0f;
+    if (length != g(0x0083EAFC)) {
+        const float inv = g(0x0083EB20) / length;
+        up0 = inv * w0;
+        up1 = inv * w1;
+        up2 = inv * w2;
+    }
+    const float org0 = n0 * dist, org1 = n1 * dist, org2 = n2 * dist;
+    float r0 = n2 * up1;
+    const float r0b = n1 * up2;
+    r0 = r0 - r0b;
+    float r1 = n0 * up2;
+    const float r1b = n2 * up0;
+    r1 = r1 - r1b;
+    float r2 = n1 * up0;
+    const float r2b = n0 * up1;
+    r2 = r2 - r2b;
+    const float scale = g(0x0083EC04);
+    up0 = up0 * scale;
+    up1 = up1 * scale;
+    up2 = up2 * scale;
+    r0 = r0 * scale;
+    r1 = r1 * scale;
+    r2 = r2 * scale;
+    const int32_t active = title_global<int32_t>(0x00927B28) + 1;
+    title_global<int32_t>(0x00927B28) = active;
+    if (active > title_global<int32_t>(0x00929B00)) title_global<int32_t>(0x00929B00) = active;
+    const uint32_t w = Call(0x00042C10, {0x34});
+    Call(0x002971A0, {w, 0, 0x34});  // memset
+    const float a0 = org0 - r0, b0 = r0 + org0;
+    const float a1 = org1 - r1, b1 = r1 + org1;
+    const float a2 = org2 - r2, b2 = r2 + org2;
+    at<float>(w, 0x04) = a0 + up0;
+    at<float>(w, 0x08) = a1 + up1;
+    at<float>(w, 0x0C) = a2 + up2;
+    at<float>(w, 0x10) = b0 + up0;
+    at<float>(w, 0x14) = b1 + up1;
+    at<float>(w, 0x18) = b2 + up2;
+    at<float>(w, 0x1C) = b0 - up0;
+    at<float>(w, 0x20) = b1 - up1;
+    at<float>(w, 0x24) = b2 - up2;
+    at<float>(w, 0x28) = a0 - up0;
+    at<float>(w, 0x2C) = a1 - up1;
+    at<float>(w, 0x30) = a2 - up2;
+    at<uint32_t>(w, 0) = 4;
+    return w;
+}
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -4023,3 +4442,111 @@ DECOMP_FUNC(002DAE30) {
     decomp::ReturnCdecl(ctx);
 }
 
+
+// the winding in edi; the area in xmm0
+DECOMP_FUNC(002B2260) {
+    ctx.xmm[0].f[0] = decomp::WindingArea(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the winding in esi, the normal in edi, the distance's address on the stack
+DECOMP_FUNC(002B2340) {
+    decomp::WindingPlane(ctx.esi, ctx.edi, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the winding in ebx; the copy in eax
+DECOMP_FUNC(002BB370) {
+    ctx.eax = decomp::CopyWinding(ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the array in esi
+DECOMP_FUNC(0001FDA0) {
+    decomp::CM_BrushArray_Free(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the hull in esi; it is returned in eax
+DECOMP_FUNC(002CAB00) {
+    ctx.eax = decomp::CM_InitBoxHull(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the manager in ebx; it is returned in eax
+DECOMP_FUNC(002D0D60) {
+    ctx.eax = decomp::CM_WorldTreeManager_Construct(ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// thiscall (ecx)
+DECOMP_FUNC(0001BDC0) {
+    decomp::CM_TriMesh_Dtor(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// thiscall (ecx; flags), ret 4; the object in eax
+DECOMP_FUNC(0001BEC0) {
+    ctx.eax = decomp::CM_TriMesh_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+DECOMP_FUNC(0001C0C0) {
+    ctx.eax = decomp::CM_Mesh_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+DECOMP_FUNC(0001C100) {
+    ctx.eax = decomp::CM_Brush_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+DECOMP_FUNC(00379920) {
+    decomp::AtExit_FreeWorldTrees();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00376480) {
+    decomp::StaticInit_Vec4x4_95ff30();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00376530) {
+    decomp::StaticInit_Vec4x4_963870();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(003765D0) {
+    decomp::StaticInit_Vec4x4_960120();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list and the node number on the stack
+DECOMP_FUNC(002CC750) {
+    decomp::CM_BoxLeafnums_r_2(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// start in edi, end in esi; the answer in eax
+DECOMP_FUNC(002DA080) {
+    ctx.eax = decomp::CM_SightTraceRay(ctx.edi, ctx.esi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the work in eax; start and end on the stack; the answer in eax
+DECOMP_FUNC(002E4940) {
+    ctx.eax = decomp::CM_SightTraceThroughWorld(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the normal in eax, the distance on the stack; the winding in eax
+DECOMP_FUNC(002BB3D0) {
+    ctx.eax = decomp::BaseWindingForPlane(ctx.eax, decomp::ArgF(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the array in eax, the count on the stack (ret 4)
+DECOMP_FUNC(0001FA90) {
+    decomp::CM_BrushArray_Alloc(ctx.eax, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
