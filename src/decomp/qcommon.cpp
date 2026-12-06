@@ -45,6 +45,32 @@ uint32_t StrLen(uint32_t s) {
     return n;
 }
 
+// the C library's __CIsqrt (0x0033acf4) of a float, its argument and result on the x87 stack, the result stored back
+// to a float as the game's fstp does; eax, ecx and edx as it leaves them
+float CrtSqrt(float x) {
+    X86Context& ctx = *t_ctx;
+    x87_push(ctx, double(x));
+    CallScratch(0x0033ACF4, {}, {});
+    const float result = float(X87_ST(0));
+    x87_pop(ctx);
+    return result;
+}
+
+// ah set as lahf leaves it after an x87 compare of a with b (fucomip): 0x47 unordered, 0x42 equal, 0x03 less,
+// 0x02 greater
+void LahfCompare(float a, float b) {
+    X86Context& c = *t_ctx;
+    const uint32_t ah = (a != a || b != b) ? 0x47 : a == b ? 0x42 : a < b ? 0x03 : 0x02;
+    c.eax = (c.eax & ~0xFF00u) | (ah << 8);
+}
+
+// xmm0 set to a float with its other lanes cleared (a movss load)
+void SetXmm0(float v) {
+    X86Context& c = *t_ctx;
+    for (int i = 0; i < 4; i++) c.xmm[0].u[i] = 0;
+    c.xmm[0].f[0] = v;
+}
+
 }  // namespace
 
 // Cmd_Argc: the number of arguments of the command being run
@@ -674,6 +700,183 @@ void AnglesToAxisLeft(uint32_t angles, uint32_t axis) {
     c.xmm[1].f[0] = y;
 }
 
+// Cvar_Set: Cvar_Set2 (0x0029c030) forced
+uint32_t Cvar_Set(uint32_t name, uint32_t value) { return Call(0x0029C030, {name, value, 1}); }
+
+// Cmd_ArgsBuffer: the command's arguments from the first on (Cmd_ArgsFrom) copied into buffer, at most size - 1
+// characters and a 0; eax, ecx and edx as strncpy leaves them
+void Cmd_ArgsBuffer(uint32_t buffer, uint32_t size) {
+    const uint32_t args = Cmd_ArgsFrom(1);
+    CallScratch(kStrncpy, {}, {buffer, args, size - 1});
+    at<uint8_t>(buffer, size - 1) = 0;
+}
+
+// FS_FreeFile: a file's buffer from FS_ReadFile given back (Z_Free) and the count of loaded files (0x00940a0c) taken
+// down; an error (Com_Error) for a null buffer
+void FS_FreeFile(uint32_t buffer) {
+    if (buffer == 0) Call(kComError, {0, 0x00837F10});  // "FS_FreeFile( NULL )"
+    title_global<uint32_t>(0x00940A0C) -= 1;
+    CallScratch(0x000428D0, {}, {buffer});
+}
+
+// MSG_ReadFloat: the next 4 bytes of a message as a float in xmm0, or -1 (0x0083eb34) when that reads past its size;
+// ecx the 4 bytes (popped from the slot they were gathered in) and edx the last one's place, as the game leaves them
+void MSG_ReadFloat(uint32_t msg) {
+    X86Context& c = *t_ctx;
+    const uint32_t data = at<uint32_t>(msg, 4);
+    const uint32_t read = at<uint32_t>(msg, 0x10);
+    uint32_t bits = 0;
+    for (uint32_t i = 0; i < 4; i++) {
+        bits |= uint32_t(at<uint8_t>(data, read + i)) << (i * 8);
+        at<uint32_t>(msg, 0x10) = read + i + 1;
+    }
+    c.ecx = bits;  // popped from the slot the bytes were gathered in
+    c.edx = read + 3;
+    SetXmm0(int32_t(read + 4) > int32_t(at<uint32_t>(msg, 0x0C)) ? g(0x0083EB34) : std::bit_cast<float>(bits));
+}
+
+// MSG_ReadString: the message's next string copied into a static buffer (0x0098b4c8) and returned, the read count
+// moved past it; an empty string (nothing read) when it is 0x100 characters or more or reaches the message's size.
+// ecx and edx as the game leaves them
+uint32_t MSG_ReadString(uint32_t msg) {
+    X86Context& c = *t_ctx;
+    constexpr uint32_t kBuffer = 0x0098B4C8;
+    const uint32_t s = at<uint32_t>(msg, 4) + at<uint32_t>(msg, 0x10);
+    uint32_t len = 0;
+    while (at<uint8_t>(s, len) != 0) len++;
+    if (int32_t(len) >= 0x100 || int32_t(at<uint32_t>(msg, 0x10) + len) >= int32_t(at<uint32_t>(msg, 0x0C))) {
+        c.ecx = s;
+        c.edx &= ~0xFFu;
+        title_global<uint8_t>(kBuffer) = 0;
+        return kBuffer;
+    }
+    uint32_t i = 0;
+    do {
+        at<uint8_t>(kBuffer, i) = at<uint8_t>(s, i);
+    } while (at<uint8_t>(s, i++) != 0);
+    uint32_t copied = 0;
+    while (at<uint8_t>(kBuffer, copied) != 0) copied++;
+    c.ecx = at<uint32_t>(msg, 0x10) + copied + 1;
+    at<uint32_t>(msg, 0x10) = c.ecx;
+    c.edx = kBuffer + 1;
+    return kBuffer;
+}
+
+// AngleNormalize180Quantized: an angle (xmm0) cut to a short (360 / 65536 steps, 0x0083ebd8 and 0x0083ebd4) and put in
+// (-180, 180]; eax the short, as the game leaves it
+void AngleNormalize180Quantized() {
+    X86Context& c = *t_ctx;
+    float a = c.xmm[0].f[0] * g(0x0083EBD8);
+    c.eax = uint32_t(sse_cvtt(a)) & 0xFFFF;
+    a = float(int32_t(c.eax));
+    a = a * g(0x0083EBD4);
+    if (a > g(0x0083EB60)) a = a - g(0x0083EBCC);
+    c.xmm[0].f[0] = a;
+}
+
+// AngleDeltaQuantized: xmm0 minus the angle on the stack, quantized and normalized as above
+void AngleDeltaQuantized(float b) {
+    X86Context& c = *t_ctx;
+    c.xmm[0].f[0] = c.xmm[0].f[0] - b;
+    AngleNormalize180Quantized();
+}
+
+// Rand_StepSeed: the game's random seed (0x008d5a70) stepped (times 0x343fd plus 0x269ec3) and its bits 17 to 31 used
+// for a value between xmm1 and xmm0: xmm1 + (xmm0 - xmm1) * r / 32768 (0x0083ebc8); eax r, ecx r as a float
+void Rand_StepSeed() {
+    X86Context& c = *t_ctx;
+    uint32_t& seed = title_global<uint32_t>(0x008D5A70);
+    seed = seed * 0x343FDu + 0x269EC3u;
+    c.eax = seed >> 17;
+    const float r = float(int32_t(c.eax));
+    c.ecx = Bits(r);  // popped from the slot r was stored in
+    float v = c.xmm[0].f[0] - c.xmm[1].f[0];
+    v = v * r;
+    v = v / g(0x0083EBC8);
+    c.xmm[0].f[0] = v + c.xmm[1].f[0];
+}
+
+// the length of a vector for the normalizers: the sum of the squares (x*x + y*y, then + z*z), its square root
+float NormLength(uint32_t v, int n) {
+    const float x = at<float>(v, 0), y = at<float>(v, 4);
+    float sum = x * x;
+    const float yy = y * y;
+    sum = sum + yy;
+    if (n == 3) {
+        const float z = at<float>(v, 8);
+        const float zz = z * z;
+        sum = sum + zz;
+    }
+    return CrtSqrt(sum);
+}
+
+// VectorNormalize: v (esi) scaled to length 1 (1 / length, 0x0083eb20) unless its length is 0 (0x0083eafc); the
+// length in xmm0, eax as the game leaves it (ah from its compare)
+void VectorNormalize(uint32_t v) {
+    const float len = NormLength(v, 3);
+    SetXmm0(len);
+    LahfCompare(len, g(0x0083EAFC));
+    t_ctx->ecx = Bits(len);  // popped from the slot the length was stored in
+    if (len == g(0x0083EAFC)) return;
+    const float inv = g(0x0083EB20) / len;
+    at<float>(v, 0) = at<float>(v, 0) * inv;
+    const float y = inv * at<float>(v, 4);
+    const float z = inv * at<float>(v, 8);
+    at<float>(v, 4) = y;
+    at<float>(v, 8) = z;
+}
+
+// VectorNormalize2: v (esi) scaled to length 1 into out (edi), out 0 when its length is 0; the length in xmm0
+void VectorNormalize2(uint32_t v, uint32_t out) {
+    const float len = NormLength(v, 3);
+    SetXmm0(len);
+    LahfCompare(len, g(0x0083EAFC));
+    t_ctx->ecx = Bits(len);  // popped from the slot the length was stored in
+    if (len == g(0x0083EAFC)) {
+        at<float>(out, 8) = 0.0f;
+        at<float>(out, 4) = 0.0f;
+        at<float>(out, 0) = 0.0f;
+        return;
+    }
+    const float inv = g(0x0083EB20) / len;
+    at<float>(out, 0) = at<float>(v, 0) * inv;
+    at<float>(out, 4) = inv * at<float>(v, 4);
+    at<float>(out, 8) = inv * at<float>(v, 8);
+}
+
+// Vec2Normalize: a 2D vector (esi) scaled to length 1 unless its length is 0; the length in xmm0
+void Vec2Normalize(uint32_t v) {
+    const float len = NormLength(v, 2);
+    SetXmm0(len);
+    LahfCompare(len, g(0x0083EAFC));
+    t_ctx->ecx = Bits(len);  // popped from the slot the length was stored in
+    if (len == g(0x0083EAFC)) return;
+    const float inv = g(0x0083EB20) / len;
+    const float x = at<float>(v, 0) * inv;
+    const float y = inv * at<float>(v, 4);
+    at<float>(v, 0) = x;
+    at<float>(v, 4) = y;
+}
+
+// ByteToDir: one of the 162 normals of the direction table (0x008d52d8) copied to out, 0 0 0 for a byte out of range
+// (xmm0 cleared); eax and edx as the game leaves them
+void ByteToDir(int32_t b, uint32_t out) {
+    X86Context& c = *t_ctx;
+    if (b < 0 || b >= 0xA2) {
+        for (int i = 0; i < 4; i++) c.xmm[0].u[i] = 0;
+        at<float>(out, 0) = 0.0f;
+        at<float>(out, 4) = 0.0f;
+        at<float>(out, 8) = 0.0f;
+        return;
+    }
+    const uint32_t e = 0x008D52D8 + uint32_t(b) * 12;
+    at<uint32_t>(out, 0) = title_global<uint32_t>(e);
+    c.edx = title_global<uint32_t>(e + 4);
+    at<uint32_t>(out, 4) = c.edx;
+    c.eax = title_global<uint32_t>(e + 8);
+    at<uint32_t>(out, 8) = c.eax;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002AAAC0) {
@@ -900,3 +1103,75 @@ DECOMP_FUNC(002A4610) {
     decomp::ReturnCdecl(ctx);
 }
 
+
+// the name and the value on the stack
+DECOMP_FUNC(0029E6E0) {
+    ctx.eax = decomp::Cvar_Set(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the buffer in edi, its size in esi
+DECOMP_FUNC(002B1E50) {
+    decomp::Cmd_ArgsBuffer(ctx.edi, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the buffer on the stack
+DECOMP_FUNC(00297A30) {
+    decomp::FS_FreeFile(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the message in eax
+DECOMP_FUNC(002AA560) {
+    decomp::MSG_ReadFloat(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the message in edi
+DECOMP_FUNC(002AA4F0) {
+    ctx.eax = decomp::MSG_ReadString(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the angle in xmm0
+DECOMP_FUNC(00297470) {
+    decomp::AngleNormalize180Quantized();
+    decomp::ReturnCdecl(ctx);
+}
+
+// a in xmm0, b on the stack
+DECOMP_FUNC(0029A020) {
+    decomp::AngleDeltaQuantized(decomp::ArgF(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the range in xmm0 and xmm1
+DECOMP_FUNC(00293E10) {
+    decomp::Rand_StepSeed();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the vector in esi
+DECOMP_FUNC(00297770) {
+    decomp::VectorNormalize(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the vector in esi, out in edi
+DECOMP_FUNC(002975C0) {
+    decomp::VectorNormalize2(ctx.esi, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the vector in esi
+DECOMP_FUNC(00297700) {
+    decomp::Vec2Normalize(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the byte in eax, out in ecx
+DECOMP_FUNC(00295B40) {
+    decomp::ByteToDir(int32_t(ctx.eax), ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
