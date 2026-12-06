@@ -2974,6 +2974,7 @@
 | Loc_GetString (a name's localized text: the name when there is none, the missing text when it is empty) | 0x0029D5F0 | qcommon_fs.cpp | instruction by instruction; checked in play, 100+ calls, and 4,000 made-up names (0 included), all identical including eax, ecx and edx |
 | SV_AllocClientFrames (a client's snapshot frames and two word arrays allocated and cleared) | 0x002AF580 | sv.cpp | instruction by instruction; checked in play, 1 call, and 40 made-up counts through the play checker, all identical |
 | SV_FreeClientFrames (a client's snapshot frames freed when it has any) | 0x002AF4F0 | sv.cpp | instruction by instruction; checked in play, 1 call, and 40 made-up records (empty ones included) through the play checker, all identical |
+| R_SampleLightGridStatic (a static model's lighting from the light grid: the blended ambient and the three strongest lights' directions and colours) | 0x242730 | tr_world.cpp | instruction by instruction; checked in play (11 calls, all identical) and on 3,000 made-up grids (every path: clamps, merged and new references, directional, point and zero-length lights, 0 to 3 lights; all identical, eax too); a planted change caught |
 
 ## Log
 
@@ -3312,3 +3313,5 @@
   range destroy; pack relocation, memory context push/alloc/free, search zones, stream blocks; localized string
   lookup, client snapshot frames (35 functions, `qcommon_core.cpp`, `qcommon.cpp`, `qcommon_containers.cpp`,
   `stream.cpp`, `qcommon_fs.cpp`, `sv.cpp`).
+- Large: the static light grid sampled at a point (ambient blend, three strongest lights) (1 function,
+  `tr_world.cpp`).
