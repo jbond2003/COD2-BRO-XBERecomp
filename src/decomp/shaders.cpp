@@ -867,3 +867,149 @@ DECOMP_FUNC(00053FD0) {  // cdWorld_InitPixelShaders2
     ctx.eax = decomp::title_global<uint32_t>(0x008A0654), ctx.ecx = 0x00902240;
     decomp::ReturnCdecl(ctx);
 }
+
+// The ocean's wave set defaults and resets, its vector setters, and a length-bounded string compare.
+namespace decomp {
+
+// an ocean wave set (ecx) given its defaults: +0 (0, c, c, 0) with c the constant at 0x0083eb24; the 4-float
+// vectors at +0x10, +0x20, +0x50, +0x60, +0x70, +0xa0, +0xb0, +0xc0 the vector at 0x007b32d0; +0x80 and +0x90 the
+// one at 0x007b3290; +0x30 and +0x40 four copies of the constant at 0x0083f194
+void cdOcean_WaveSet_SetDefaults(uint32_t set) {
+    const uint32_t c = title_global<uint32_t>(0x0083EB24);
+    at<uint32_t>(set, 0) = 0;
+    at<uint32_t>(set, 4) = c;
+    at<uint32_t>(set, 8) = c;
+    at<uint32_t>(set, 0xC) = 0;
+    const uint32_t splat = title_global<uint32_t>(0x0083F194);
+    const uint32_t from[12] = {0x007B32D0, 0x007B32D0, 0, 0, 0x007B32D0, 0x007B32D0, 0x007B32D0, 0x007B3290, 0x007B3290,
+                               0x007B32D0, 0x007B32D0, 0x007B32D0};
+    for (uint32_t v = 0; v < 12; v++) {
+        for (uint32_t i = 0; i < 4; i++) at<uint32_t>(set, 0x10 + v * 0x10 + i * 4) = from[v] ? title_global<uint32_t>(from[v] + i * 4) : splat;
+    }
+}
+
+// the ocean's four wave sets (0x00901b30, 0xd0 bytes each) given their defaults
+void cdOcean_ResetWaveSets() {
+    for (uint32_t set = kWaveSets; set < 0x00901E70; set += 0xD0) cdOcean_WaveSet_SetDefaults(set);
+}
+
+// a wave set's pair of floats at `base` + which * 8 (which 0..count-1; any other is ignored). Returns whether set
+bool cdOcean_SetWaveSetPair(uint32_t base, uint32_t count, uint32_t set, uint32_t which, uint32_t x, uint32_t y) {
+    if (which >= count) return false;
+    at<uint32_t>(base + which * 8, set * 0xD0) = x;
+    at<uint32_t>(base + which * 8 + 4, set * 0xD0) = y;
+    return true;
+}
+
+// whether two strings with lengths match: lengths equal (or the second negative, unknown) and the first `len_a`
+// bytes the same
+bool Str_EqualN(uint32_t a, int32_t len_a, uint32_t b, int32_t len_b) {
+    if (len_a != len_b && len_b >= 0) return false;
+    for (uint32_t i = 0, n = uint32_t(len_a); n != 0; i++, n--) {
+        if (at<uint8_t>(a, i) != at<uint8_t>(b, i)) return false;
+    }
+    return true;
+}
+
+}  // namespace decomp
+
+// cdOcean_WaveSet_SetDefaults (ecx the set): eax and edx the last two words of 0x007b32d0, ecx the set + 0xc0, xmm0
+// four copies of 0x0083f194, xmm1 0x0083eb24
+static void WaveSetDefaultsRegs(X86Context& ctx, uint32_t set) {
+    ctx.eax = decomp::title_global<uint32_t>(0x007B32D8), ctx.edx = decomp::title_global<uint32_t>(0x007B32DC);
+    ctx.ecx = set + 0xC0;
+    for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = decomp::title_global<uint32_t>(0x0083F194);
+    ctx.xmm[1].u[0] = decomp::title_global<uint32_t>(0x0083EB24), ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+}
+DECOMP_FUNC(000449B0) {
+    const uint32_t set = ctx.ecx;
+    decomp::cdOcean_WaveSet_SetDefaults(set);
+    WaveSetDefaultsRegs(ctx, set);
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdOcean_ResetWaveSets: the registers as the last set's defaults leave them
+DECOMP_FUNC(00044EB0) {
+    decomp::cdOcean_ResetWaveSets();
+    WaveSetDefaultsRegs(ctx, 0x00901E70 - 0xD0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the ocean's pair setters (set, which, x, y; cdecl): set, eax the set's offset and xmm0 y; ignored, eax which - 2
+// (the three-way ones, as their switch leaves it) or which, xmm0 unchanged
+static void OceanPair(X86Context& ctx, uint32_t base, uint32_t count) {
+    const uint32_t set = decomp::Arg(ctx, 0), which = decomp::Arg(ctx, 1), y = decomp::Arg(ctx, 3);
+    if (decomp::cdOcean_SetWaveSetPair(base, count, set, which, decomp::Arg(ctx, 2), y)) {
+        ctx.eax = set * 0xD0;
+        ctx.xmm[0].u[0] = y, ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    } else {
+        ctx.eax = count == 3 ? which - 2 : which;
+    }
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00044C10) { OceanPair(ctx, 0x00901B40, 3); }  // cdOcean_SetWaveSetVec10
+DECOMP_FUNC(00044CA0) { OceanPair(ctx, 0x00901B60, 3); }  // cdOcean_SetWaveSetVec30
+DECOMP_FUNC(00044D30) { OceanPair(ctx, 0x00901B80, 4); }  // cdOcean_SetWaveOrigin
+
+// Str_EqualN (a, len_a, b, len_b; cdecl): al the answer; eax's upper bytes those of len_b (lengths differ) or of the
+// pointer past the last byte compared, cl and dl the last bytes compared
+DECOMP_FUNC(000442A0) {
+    using decomp::Arg;
+    const uint32_t a = Arg(ctx, 0), b = Arg(ctx, 2);
+    const int32_t len_a = int32_t(Arg(ctx, 1)), len_b = int32_t(Arg(ctx, 3));
+    const bool equal = decomp::Str_EqualN(a, len_a, b, len_b);
+    if (len_a != len_b && len_b >= 0) {
+        ctx.eax = uint32_t(len_b) & ~0xFFu;
+    } else {
+        uint32_t i = 0;
+        if (len_a != 0) {
+            // the bytes compared up to and with the first that differs (all of them when none does)
+            do {
+                ctx.ecx = (ctx.ecx & ~0xFFu) | decomp::at<uint8_t>(a, i);
+                ctx.edx = (ctx.edx & ~0xFFu) | decomp::at<uint8_t>(b, i);
+                i++;
+            } while (uint8_t(ctx.ecx) == uint8_t(ctx.edx) && uint32_t(len_a) - i != 0);
+        }
+        ctx.eax = ((a + i) & ~0xFFu) | (equal ? 1 : 0);
+    }
+    decomp::ReturnCdecl(ctx);
+}
+
+// The shader cache's random level and cdSimpleAlpha's debug pulse colour clamp.
+namespace decomp {
+
+uint32_t nglSkipList_RandomLevel(uint32_t bits, uint32_t left);  // ngl.cpp
+
+// cdSimpleAlpha's debug pulse colour (four floats at 0x0089b020) each clamped to 0 .. the constant at 0x007b4c68
+// (a NaN kept). Returns the four
+void cdSimpleAlpha_ClampDebugPulse(float out[4]) {
+    const float top = g(0x007B4C68);
+    for (uint32_t i = 0; i < 4; i++) {
+        float v = title_global<float>(0x0089B020 + i * 4);
+        if (0.0f > v) v = 0.0f;
+        else if (v > top) v = top;
+        out[i] = v;
+    }
+    for (uint32_t i = 0; i < 4; i++) title_global<float>(0x0089B020 + i * 4) = out[i];
+}
+
+}  // namespace decomp
+
+// ShaderCache_RandomLevel (ecx the cache: pairs left +8, bits +0xc): eax the level
+DECOMP_FUNC(00093C30) {
+    ctx.eax = decomp::nglSkipList_RandomLevel(ctx.ecx + 0xC, ctx.ecx + 8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdSimpleAlpha_ClampDebugPulse: xmm0 the fourth, xmm1 0, xmm2 the first, xmm5 the second, xmm4 the third, xmm3 the
+// fourth as it was
+DECOMP_FUNC(00049C30) {
+    const uint32_t fourth = decomp::title_global<uint32_t>(0x0089B02C);
+    float v[4];
+    decomp::cdSimpleAlpha_ClampDebugPulse(v);
+    X86Xmm* const regs[4] = {&ctx.xmm[2], &ctx.xmm[5], &ctx.xmm[4], &ctx.xmm[0]};
+    for (int i = 0; i < 4; i++) regs[i]->u[0] = decomp::Bits(v[i]), regs[i]->u[1] = regs[i]->u[2] = regs[i]->u[3] = 0;
+    for (int i = 0; i < 4; i++) ctx.xmm[1].u[i] = 0;
+    ctx.xmm[3].u[0] = fourth, ctx.xmm[3].u[1] = ctx.xmm[3].u[2] = ctx.xmm[3].u[3] = 0;
+    decomp::ReturnCdecl(ctx);
+}

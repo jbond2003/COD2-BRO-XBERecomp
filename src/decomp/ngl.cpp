@@ -1497,3 +1497,286 @@ DECOMP_FUNC(000760C0) {
     if (same) ctx.ecx = decomp::at<uint32_t>(shader, 4);
     decomp::ReturnCdecl(ctx);
 }
+
+// The frame arenas, the dynamic vertex buffer's frame end, the quad batch, index buffer writes
+// and the light evaluation.
+namespace decomp {
+namespace {
+
+// a call that leaves eax, ecx and edx as the callee leaves them (the game's code hands them on); esp put back, so a
+// callee that removes its own arguments (stdcall) is called the same way
+uint32_t CallLeave(uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+    return c.eax;
+}
+
+constexpr uint32_t kVertexBufferUnlock = 0x00066960;  // a dynamic vertex buffer's unlock (thiscall; empty here)
+
+}  // namespace
+
+// a bump allocation from one of the renderer's arenas (its next free address kept at `next`): the address rounded
+// up to `align` (a power of two), the arena moved past `size` bytes. Returns the address
+uint32_t nglArenaAlloc(uint32_t next, uint32_t size, uint32_t align) {
+    const uint32_t p = (title_global<uint32_t>(next) + align - 1) & ~(align - 1);
+    title_global<uint32_t>(next) = p + size;
+    return p;
+}
+
+// the dynamic vertex buffer's frame end (ecx the buffer): its counts (+0x20..+0x2c) cleared, its half (+0x30)
+// flipped, and the buffer at +0x38 unlocked
+void nglDynamicVB_EndFrame(uint32_t vb) {
+    at<uint32_t>(vb, 0x24) = 0;
+    at<uint32_t>(vb, 0x28) = 0;
+    at<uint32_t>(vb, 0x20) = 0;
+    at<uint32_t>(vb, 0x2C) = 0;
+    at<uint32_t>(vb, 0x30) ^= 1;
+    CallReg(&X86Context::ecx, vb + 0x38, kVertexBufferUnlock, {});
+}
+
+// room for `count` more quads in the quad batch (used 0x00909f48, room 0x00909f34): with no room the current vertex
+// buffer (0x00909f20, by 0x00909f2c) is unlocked, the batch marked full (0x00909f44) and 0 returned; otherwise the
+// count is kept (0x00909f30) and the write pointer (0x00909f3c) returned
+uint32_t nglQuadBatch_Reserve(uint32_t count) {
+    if (int32_t(title_global<uint32_t>(0x00909F48) + count) > title_global<int32_t>(0x00909F34)) {
+        const uint32_t vb = title_global<uint32_t>(0x00909F20 + title_global<uint32_t>(0x00909F2C) * 4);
+        CallReg(&X86Context::ecx, vb, kVertexBufferUnlock, {});
+        title_global<uint32_t>(0x00909F44) = 1;
+        return 0;
+    }
+    title_global<uint32_t>(0x00909F30) = count;
+    return title_global<uint32_t>(0x00909F3C);
+}
+
+// `size` bytes copied into an index buffer (its memory at +0) at byte offset `offset` / 2, words first, then the
+// last bytes (forward, as rep movsd and rep movsb)
+void nglIndexBuffer_Write(uint32_t buffer, uint32_t src, uint32_t size, uint32_t offset) {
+    uint32_t dst = (offset >> 1) + at<uint32_t>(buffer, 0);
+    for (uint32_t i = size >> 2; i; i--, src += 4, dst += 4) at<uint32_t>(dst, 0) = at<uint32_t>(src, 0);
+    for (uint32_t i = size & 3; i; i--, src++, dst++) at<uint8_t>(dst, 0) = at<uint8_t>(src, 0);
+}
+
+// a light's value at a position (its type at +0x28, data at +0x2c): a point light (type 0) evaluated into `out` by
+// nglEvalPointLight (0x6ffc0, cdecl (out, data, position)) and `out` returned; a constant light (type 1) its data;
+// any other 0
+uint32_t nglEvalLight(uint32_t out, uint32_t light, uint32_t position) {
+    const uint32_t type = at<uint32_t>(light, 0x28);
+    if (type == 0) {
+        CallLeave(0x0006FFC0, {}, {out, at<uint32_t>(light, 0x2C), position});
+        return out;
+    }
+    if (type == 1) return at<uint32_t>(light, 0x2C);
+    return 0;
+}
+
+}  // namespace decomp
+
+// the arenas' allocations (size, align; cdecl): the scene arena 0x009025a8, the GPU frame arena 0x00903c50, the
+// scratch frame arena 0x00903c34. eax the address, ecx the size, edx the arena's new next
+static void ArenaAllocWrapper(X86Context& ctx, uint32_t next) {
+    const uint32_t size = decomp::Arg(ctx, 0);
+    ctx.eax = decomp::nglArenaAlloc(next, size, decomp::Arg(ctx, 1));
+    ctx.ecx = size, ctx.edx = ctx.eax + size;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0001B930) { ArenaAllocWrapper(ctx, 0x009025A8); }  // nglAllocSceneMemory
+DECOMP_FUNC(00066AD0) { ArenaAllocWrapper(ctx, 0x00903C50); }  // nglAllocFrameGpu
+DECOMP_FUNC(00077B30) { ArenaAllocWrapper(ctx, 0x00903C34); }  // nglAllocFrameScratch
+
+// nglDynamicVB_EndFrame (ecx the buffer): eax 0, ecx the buffer + 0x38
+DECOMP_FUNC(00066F20) {
+    const uint32_t vb = ctx.ecx;
+    decomp::nglDynamicVB_EndFrame(vb);
+    ctx.eax = 0, ctx.ecx = vb + 0x38;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglQuadBatch_Reserve (count; cdecl): eax the write pointer or 0; ecx and edx as each path leaves them
+DECOMP_FUNC(0009D200) {
+    const uint32_t count = decomp::Arg(ctx, 0);
+    const uint32_t used = decomp::title_global<uint32_t>(0x00909F48) + count, room = decomp::title_global<uint32_t>(0x00909F34);
+    const uint32_t which = decomp::title_global<uint32_t>(0x00909F2C);
+    ctx.eax = decomp::nglQuadBatch_Reserve(count);
+    if (int32_t(used) > int32_t(room)) {
+        ctx.ecx = decomp::title_global<uint32_t>(0x00909F20 + which * 4), ctx.edx = which;
+    } else {
+        ctx.ecx = used, ctx.edx = room;
+    }
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglIndexBuffer_Write (ecx the buffer; src, size, offset; ret 0xc): eax the size, ecx 0, edx the buffer's memory
+DECOMP_FUNC(0007A420) {
+    const uint32_t buffer = ctx.ecx, size = decomp::Arg(ctx, 1);
+    decomp::nglIndexBuffer_Write(buffer, decomp::Arg(ctx, 0), size, decomp::Arg(ctx, 2));
+    ctx.eax = size, ctx.ecx = 0, ctx.edx = decomp::at<uint32_t>(buffer, 0);
+    ctx.esp += 4 + 0xC;
+}
+
+// nglEvalLight (out, light, position; cdecl): ecx the light unless a point light was evaluated (then as
+// nglEvalPointLight leaves ecx and edx)
+DECOMP_FUNC(00070120) {
+    const uint32_t light = decomp::Arg(ctx, 1);
+    ctx.ecx = light;
+    ctx.eax = decomp::nglEvalLight(decomp::Arg(ctx, 0), light, decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// A quad scaled, the mesh builder's bounds, vertex buffers locked and their writers, the skip lists' random levels
+// and the frame statistics reset.
+namespace decomp {
+
+// a quad's four vertex positions scaled about (cx, cy) by (sx, sy): x = (x - cx) * sx + cx, y likewise
+void nglScaleQuadVerts(uint32_t quad, float cx, float cy, float sx, float sy) {
+    for (uint32_t i = 0; i < 4; i++) {
+        float x = at<float>(quad, i * 0x14) - cx;
+        x = x * sx;
+        at<float>(quad, i * 0x14) = x + cx;
+        float y = at<float>(quad, i * 0x14 + 4) - cy;
+        y = y * sy;
+        at<float>(quad, i * 0x14 + 4) = y + cy;
+    }
+}
+
+// the mesh being built's (0x00902920) bounding sphere: its center (four words) at +0x20 and radius at +0x30, and
+// the same into each of its sections (+8 the count, +0xc the list of 8-byte entries, the section at +4: center at
+// +0x10, radius at +0x20). Returns the count of sections
+uint32_t nglMeshBuilder_SetBounds(uint32_t sphere, uint32_t radius) {
+    uint32_t mesh = title_global<uint32_t>(0x00902920);
+    for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(mesh, 0x20 + i) = at<uint32_t>(sphere, i);
+    at<uint32_t>(title_global<uint32_t>(0x00902920), 0x30) = radius;
+    uint32_t i = 0;
+    for (; i < at<uint32_t>(title_global<uint32_t>(0x00902920), 8); i++) {
+        mesh = title_global<uint32_t>(0x00902920);
+        const uint32_t section = at<uint32_t>(at<uint32_t>(mesh, 0xC), i * 8 + 4);
+        for (uint32_t k = 0; k < 0x10; k += 4) at<uint32_t>(section, 0x10 + k) = at<uint32_t>(sphere, k);
+        at<uint32_t>(at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x00902920), 0xC), i * 8 + 4), 0x20) = radius;
+    }
+    return i;
+}
+
+// a vertex buffer (ecx; its D3D buffer at +8) locked (0x3ebb30, stdcall (buffer, 0x20)). Returns the address of
+// byte `offset`
+uint32_t nglLockVertexBuffer(uint32_t vb, uint32_t offset) {
+    return CallLeave(0x003EBB30, {}, {at<uint32_t>(vb, 8), 0x20}) + offset;
+}
+
+// a vertex writer (esi) set up on a mesh's section (edi; its vertex data at +4): the data's vertex buffer (+0x44)
+// locked first unless its flags (+0x24) have 0x40000 (already memory); the writer's vtable 0x0083273c, its count 0
+// and its section. Returns the writer
+uint32_t nglVertexWriter_Init(uint32_t writer, uint32_t section) {
+    const uint32_t data = at<uint32_t>(section, 4);
+    if (!(at<uint32_t>(data, 0x24) & 0x40000)) {
+        const uint32_t p = CallLeave(0x00066940, {{&X86Context::ecx, data + 0x44}}, {0, 0});
+        t_ctx->ecx = at<uint32_t>(section, 4);
+        at<uint32_t>(t_ctx->ecx, 0x44) = p;
+    }
+    at<uint32_t>(writer, 4) = 0;
+    at<uint32_t>(writer, 8) = section;
+    at<uint32_t>(writer, 0) = 0x0083273C;
+    return writer;
+}
+
+// a skip list's random level (its random bits at `bits`, the pairs left in them at `left`): one level more for each
+// pair of zero bits taken from the bottom, new bits (rand 0x1efcc0, 7 pairs) when they run out; at most 15
+uint32_t nglSkipList_RandomLevel(uint32_t bits, uint32_t left) {
+    uint32_t level = 0;
+    uint32_t pair;
+    do {
+        const int32_t v = at<int32_t>(bits, 0);
+        pair = uint32_t(v) & 3;
+        if (pair == 0) level++;
+        at<int32_t>(bits, 0) = v >> 2;
+        if (--at<uint32_t>(left, 0) == 0) {
+            at<uint32_t>(bits, 0) = CallLeave(0x001EFCC0, {}, {});
+            at<uint32_t>(left, 0) = 7;
+        }
+    } while (pair == 0);
+    return int32_t(level) > 0xF ? 0xF : level;
+}
+
+// the frame statistics (0x00902b60..0x00902c90) cleared; +4 of them 0xff00
+void nglResetFrameStats() {
+    title_global<uint32_t>(0x00902B70) = 0;
+    title_global<uint32_t>(0x00902C08) = 0;
+    title_global<uint32_t>(0x00902BFC) = 0;
+    for (uint32_t i = 0; i < 0x80; i += 4) title_global<uint32_t>(0x00902B78 + i) = 0;
+    for (uint32_t i = 0; i < 0x80; i += 4) title_global<uint32_t>(0x00902C10 + i) = 0;
+    title_global<uint32_t>(0x00902B6C) = 0;
+    title_global<uint32_t>(0x00902C04) = 0;
+    title_global<uint32_t>(0x00902B74) = 0;
+    title_global<uint32_t>(0x00902B60) = 0;
+    title_global<uint32_t>(0x00902B68) = 0;
+    title_global<uint32_t>(0x00902BF8) = 0;
+    title_global<uint32_t>(0x00902C00) = 0;
+    title_global<uint32_t>(0x00902C0C) = 0;
+    title_global<uint32_t>(0x00902B64) = 0xFF00;
+}
+
+}  // namespace decomp
+
+namespace {
+void Scalar(X86Xmm& x, uint32_t v) { x.u[0] = v, x.u[1] = x.u[2] = x.u[3] = 0; }
+}  // namespace
+
+// nglScaleQuadVerts (quad, cx, cy, sx, sy; cdecl): eax the quad, xmm0 the last y, xmm1 cy, xmm2 sx, xmm3 sy, xmm4 the
+// last x
+DECOMP_FUNC(0005E040) {
+    using decomp::Arg;
+    const uint32_t quad = Arg(ctx, 0);
+    decomp::nglScaleQuadVerts(quad, decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2), decomp::ArgF(ctx, 3), decomp::ArgF(ctx, 4));
+    ctx.eax = quad;
+    Scalar(ctx.xmm[0], decomp::at<uint32_t>(quad, 0x40));
+    Scalar(ctx.xmm[1], Arg(ctx, 2));
+    Scalar(ctx.xmm[2], Arg(ctx, 3));
+    Scalar(ctx.xmm[3], Arg(ctx, 4));
+    Scalar(ctx.xmm[4], decomp::at<uint32_t>(quad, 0x3C));
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglMeshBuilder_SetBounds (sphere, radius; cdecl): eax the sections' count, ecx the mesh, edx the sphere, xmm0 the
+// radius
+DECOMP_FUNC(00066A40) {
+    const uint32_t sphere = decomp::Arg(ctx, 0), radius = decomp::Arg(ctx, 1);
+    ctx.eax = decomp::nglMeshBuilder_SetBounds(sphere, radius);
+    ctx.ecx = decomp::title_global<uint32_t>(0x00902920), ctx.edx = sphere;
+    Scalar(ctx.xmm[0], radius);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglLockVertexBuffer (ecx the buffer; offset, flags; ret 8): ecx and edx as the lock leaves them
+DECOMP_FUNC(00066940) {
+    ctx.eax = decomp::nglLockVertexBuffer(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 8;
+}
+
+// nglVertexWriter_Init (esi the writer, edi the section): eax the writer
+DECOMP_FUNC(0001F0B0) {
+    ctx.eax = decomp::nglVertexWriter_Init(ctx.esi, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglSkipList_RandomLevel (ecx the list: bits +0, pairs left +4): eax the level
+DECOMP_FUNC(00064040) {
+    ctx.eax = decomp::nglSkipList_RandomLevel(ctx.ecx, ctx.ecx + 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglResetFrameStats: eax, ecx and edx 0
+DECOMP_FUNC(0006BAD0) {
+    decomp::nglResetFrameStats();
+    ctx.eax = ctx.ecx = ctx.edx = 0;
+    decomp::ReturnCdecl(ctx);
+}
