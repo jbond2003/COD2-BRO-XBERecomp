@@ -1013,3 +1013,39 @@ DECOMP_FUNC(00049C30) {
     ctx.xmm[3].u[0] = fourth, ctx.xmm[3].u[1] = ctx.xmm[3].u[2] = ctx.xmm[3].u[3] = 0;
     decomp::ReturnCdecl(ctx);
 }
+
+// Two shaders' materials set up: cdDebug's and ShaderPCUV's.
+namespace decomp {
+
+// a cdDebug material: its shader (+4) the cdDebug shader (0x00901ec4), its other words (+0, +8 .. +0x14) 0
+void cdDebug_InitMaterial(uint32_t material) {
+    at<uint32_t>(material, 0) = 0;
+    at<uint32_t>(material, 4) = title_global<uint32_t>(0x00901EC4);
+    for (uint32_t off = 8; off <= 0x14; off += 4) at<uint32_t>(material, off) = 0;
+}
+
+// a ShaderPCUV material: its three parameters at +0x1c, +0x20, +0x24 and its shader (+4) ShaderPCUV's (0x00901ecc)
+void ShaderPCUV_InitMaterial(uint32_t material, uint32_t a, uint32_t b, uint32_t c) {
+    at<uint32_t>(material, 0x1C) = a;
+    at<uint32_t>(material, 0x20) = b;
+    at<uint32_t>(material, 0x24) = c;
+    at<uint32_t>(material, 4) = title_global<uint32_t>(0x00901ECC);
+}
+
+}  // namespace decomp
+
+// cdDebug_InitMaterial (ecx the material): eax the material, ecx 0, edx the shader
+DECOMP_FUNC(00046870) {
+    const uint32_t material = ctx.ecx;
+    decomp::cdDebug_InitMaterial(material);
+    ctx.eax = material, ctx.ecx = 0, ctx.edx = decomp::at<uint32_t>(material, 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ShaderPCUV_InitMaterial (ecx the material; a, b, c; ret 0xc): eax the material, ecx c, edx the shader
+DECOMP_FUNC(00047200) {
+    const uint32_t material = ctx.ecx, c = decomp::Arg(ctx, 2);
+    decomp::ShaderPCUV_InitMaterial(material, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), c);
+    ctx.eax = material, ctx.ecx = c, ctx.edx = decomp::at<uint32_t>(material, 4);
+    ctx.esp += 4 + 0xC;
+}

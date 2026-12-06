@@ -1780,3 +1780,172 @@ DECOMP_FUNC(0006BAD0) {
     ctx.eax = ctx.ecx = ctx.edx = 0;
     decomp::ReturnCdecl(ctx);
 }
+
+// Meshes found, render targets added to the scene, the vblank mode, video modes filled in and copied, and a mesh
+// section's and a material's pointers relocated.
+namespace decomp {
+
+// a mesh by name, from the mesh manager (0x00902a80, vtable +8)
+uint32_t nglFindMesh(uint32_t name) {
+    const uint32_t manager = title_global<uint32_t>(0x00902A80);
+    const uint32_t vtable = at<uint32_t>(manager, 0);
+    return CallRegs(at<uint32_t>(vtable, 8), {{&X86Context::ecx, manager}, {&X86Context::eax, vtable}, {&X86Context::edx, name}}, {name});
+}
+
+// a render target texture (one of type 0x10 stands for the texture at its +0x4c) pushed on the current scene's list
+// (+0, nodes of {texture, next} from the scene arena 0x009025a8), when its flags (+4) have bit 0x400. Returns the
+// node, 0 when there is none
+uint32_t nglSceneAddRenderTarget(uint32_t texture) {
+    const uint32_t flags = at<uint32_t>(texture, 4);
+    if (!(flags & 0x400)) return 0;
+    if ((flags & 0xFF) == 0x10) texture = at<uint32_t>(texture, 0x4C);
+    const uint32_t node = (title_global<uint32_t>(0x009025A8) + 0xF) & ~0xFu;
+    title_global<uint32_t>(0x009025A8) = node + 8;
+    if (!node) return 0;
+    at<uint32_t>(node, 0) = texture;
+    at<uint32_t>(node, 4) = at<uint32_t>(title_global<uint32_t>(kScene), 0);
+    at<uint32_t>(title_global<uint32_t>(kScene), 0) = node;
+    return node;
+}
+
+// the vblank mode (0 .. 4): the interval (0x008a2cb0: 0, 1, 2, 1, 2) and whether to wait for it (0x00902878: 0, 0,
+// 0, 1, 1); any other mode is ignored
+void nglSetVBlankMode(uint32_t mode) {
+    static const uint32_t interval[5] = {0, 1, 2, 1, 2};
+    if (mode > 4) return;
+    title_global<uint32_t>(0x008A2CB0) = interval[mode];
+    title_global<uint32_t>(0x00902878) = mode >= 3 ? 1 : 0;
+}
+
+// a mesh of a mesh file by its 32-byte key: the file's mesh list (+0x13c, each node's key at its +0, the next at
+// +0xc) searched. Returns the node, 0 when none matches
+uint32_t nglMeshFileFindMesh(uint32_t key, uint32_t file) {
+    for (uint32_t node = at<uint32_t>(file, 0x13C); node; node = at<uint32_t>(node, 0xC)) {
+        const uint32_t k = at<uint32_t>(node, 0);
+        uint32_t i = 0;
+        while (i < 8 && at<uint32_t>(k, i * 4) == at<uint32_t>(key, i * 4)) i++;
+        if (i == 8) return node;
+    }
+    return 0;
+}
+
+// a video mode (0x3c bytes: words at +0, +4, +0xc .. +0x2c, +0x34, +0x38, bytes at +8 .. +0xb and +0x30) copied
+// field by field
+void nglVideoMode_Copy(uint32_t dst, uint32_t src) {
+    for (uint32_t off : {0u, 4u}) at<uint32_t>(dst, off) = at<uint32_t>(src, off);
+    for (uint32_t off = 8; off < 0xC; off++) at<uint8_t>(dst, off) = at<uint8_t>(src, off);
+    for (uint32_t off = 0xC; off < 0x30; off += 4) at<uint32_t>(dst, off) = at<uint32_t>(src, off);
+    at<uint8_t>(dst, 0x30) = at<uint8_t>(src, 0x30);
+    at<uint32_t>(dst, 0x34) = at<uint32_t>(src, 0x34);
+    at<uint32_t>(dst, 0x38) = at<uint32_t>(src, 0x38);
+}
+
+// a video mode filled in from its 14 arguments: words a0 a1 at +0 and +4, bytes a2 a3 a4 at +8 .. +0xa and 0 at +0xb,
+// words a5 .. a13 at +0xc .. +0x2c, 0 at +0x30 and 1.0 (0x0083eb20) at +0x34 and +0x38
+void nglVideoMode_Init(uint32_t mode, const uint32_t a[14]) {
+    for (uint32_t off = 0xC; off < 0x2C; off += 4) at<uint32_t>(mode, off) = 0;
+    at<uint32_t>(mode, 0) = a[0];
+    at<uint32_t>(mode, 4) = a[1];
+    at<uint8_t>(mode, 8) = uint8_t(a[2]);
+    at<uint8_t>(mode, 9) = uint8_t(a[3]);
+    at<uint8_t>(mode, 0xA) = uint8_t(a[4]);
+    at<uint8_t>(mode, 0xB) = 0;
+    for (uint32_t i = 5; i < 14; i++) at<uint32_t>(mode, 0xC + (i - 5) * 4) = a[i];
+    at<uint8_t>(mode, 0x30) = 0;
+    at<float>(mode, 0x34) = g(0x0083EB20);
+    at<float>(mode, 0x38) = g(0x0083EB20);
+}
+
+// a mesh section's pointers moved from one base to another (each field not 0 gets new - old added: +0xc, +0x44,
+// +0x30, +0x38, +4, +0x5c, and the word +0x5c points at). Returns the delta
+uint32_t nglRelocateMeshSection(uint32_t new_base, uint32_t old_base, uint32_t section) {
+    const uint32_t delta = new_base - old_base;
+    for (uint32_t off : {0xCu, 0x44u, 0x30u, 0x38u, 4u, 0x5Cu}) {
+        if (at<uint32_t>(section, off)) at<uint32_t>(section, off) += delta;
+    }
+    const uint32_t p = at<uint32_t>(section, 0x5C);
+    if (p && at<uint32_t>(p, 0)) at<uint32_t>(p, 0) += delta;
+    return delta;
+}
+
+// a material's two texture pointers (+0x18, +0x20) moved by a delta, each when not 0
+void nglMaterial_Relocate2(uint32_t material, uint32_t delta) {
+    if (at<uint32_t>(material, 0x18)) at<uint32_t>(material, 0x18) += delta;
+    if (at<uint32_t>(material, 0x20)) at<uint32_t>(material, 0x20) += delta;
+}
+
+}  // namespace decomp
+
+// nglFindMesh (name; cdecl): eax the mesh
+DECOMP_FUNC(00067450) {
+    ctx.eax = decomp::nglFindMesh(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglSceneAddRenderTarget (texture; cdecl): eax the flags when the texture is no render target, else the node; ecx
+// the texture, or the scene when one was added; edx 8 when the arena gave 0, the old head when one was added
+DECOMP_FUNC(0005E3F0) {
+    const uint32_t arg = decomp::Arg(ctx, 0), flags = decomp::at<uint32_t>(arg, 4);
+    const uint32_t texture = (flags & 0xFF) == 0x10 ? decomp::at<uint32_t>(arg, 0x4C) : arg;
+    const uint32_t head = decomp::at<uint32_t>(decomp::title_global<uint32_t>(0x0090259C), 0);
+    const uint32_t node = decomp::nglSceneAddRenderTarget(arg);
+    if (!(flags & 0x400)) {
+        ctx.eax = flags, ctx.ecx = arg;
+    } else if (!node) {
+        ctx.eax = 0, ctx.ecx = texture, ctx.edx = 8;
+    } else {
+        ctx.eax = node, ctx.ecx = decomp::title_global<uint32_t>(0x0090259C), ctx.edx = head;
+    }
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglSetVBlankMode (mode; cdecl): eax the mode, 1 for mode 3
+DECOMP_FUNC(000645C0) {
+    const uint32_t mode = decomp::Arg(ctx, 0);
+    decomp::nglSetVBlankMode(mode);
+    ctx.eax = mode == 3 ? 1 : mode;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglMeshFileFindMesh (key, file; cdecl): eax the node or 0
+DECOMP_FUNC(00067510) {
+    ctx.eax = decomp::nglMeshFileFindMesh(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglVideoMode_Copy (ecx the destination; source; ret 4): eax the destination, ecx the source's +0x38, edx its +0x34
+DECOMP_FUNC(00065420) {
+    const uint32_t dst = ctx.ecx, src = decomp::Arg(ctx, 0);
+    decomp::nglVideoMode_Copy(dst, src);
+    ctx.eax = dst, ctx.ecx = decomp::at<uint32_t>(src, 0x38), ctx.edx = decomp::at<uint32_t>(src, 0x34);
+    ctx.esp += 4 + 4;
+}
+
+// nglVideoMode_Init (ecx the mode; 14 arguments; ret 0x38): eax the mode, ecx 0, edx the last argument, xmm0 1.0
+DECOMP_FUNC(00065380) {
+    uint32_t a[14];
+    for (uint32_t i = 0; i < 14; i++) a[i] = decomp::Arg(ctx, i);
+    const uint32_t mode = ctx.ecx;
+    decomp::nglVideoMode_Init(mode, a);
+    ctx.eax = mode, ctx.ecx = 0, ctx.edx = a[13];
+    ctx.xmm[0].u[0] = decomp::title_global<uint32_t>(0x0083EB20), ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    ctx.esp += 4 + 0x38;
+}
+
+// nglRelocateMeshSection (new base, old base, section; cdecl): eax the section's +0x5c, ecx the delta, edx the last
+// field read
+DECOMP_FUNC(0007A450) {
+    const uint32_t section = decomp::Arg(ctx, 2);
+    ctx.ecx = decomp::nglRelocateMeshSection(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), section);
+    ctx.eax = decomp::at<uint32_t>(section, 0x5C);
+    ctx.edx = ctx.eax ? decomp::at<uint32_t>(ctx.eax, 0) : decomp::at<uint32_t>(section, 0x5C);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglMaterial_Relocate2 (material, delta; ret 8): eax the material, ecx its +0x20, edx the delta
+DECOMP_FUNC(0004D0B0) {
+    const uint32_t material = decomp::Arg(ctx, 0), delta = decomp::Arg(ctx, 1);
+    decomp::nglMaterial_Relocate2(material, delta);
+    ctx.eax = material, ctx.ecx = decomp::at<uint32_t>(material, 0x20), ctx.edx = delta;
+    ctx.esp += 4 + 8;
+}
