@@ -565,3 +565,226 @@ DECOMP_FUNC(0005ADA0) {
     ctx.eax = decomp::adler32(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     decomp::ReturnCdecl(ctx);
 }
+
+// inflate's dynamic tables: the code lengths' tree and the literal/length and distance trees built by huft_build
+// (0x5d190: ecx the lengths, eax the bits wanted, then n, s, d, e, t, hp, hn, v on the stack) in a work area from the
+// stream's allocator (z: +0x20 zalloc, +0x24 zfree, +0x28 opaque, +0x18 msg).
+namespace decomp {
+namespace {
+
+constexpr uint32_t kHuftBuild = 0x0005D190;
+
+uint32_t ZAlloc(uint32_t z, uint32_t items, uint32_t size) { return Call(at<uint32_t>(z, 0x20), {at<uint32_t>(z, 0x28), items, size}); }
+uint32_t ZFree(uint32_t z, uint32_t p) { return Call(at<uint32_t>(z, 0x24), {at<uint32_t>(z, 0x28), p}); }
+
+// the game's stack pointer set to `esp` for the calls made in a scope (the game's frame depth, so that a callee's
+// locals land on the words the game's own call would leave there), then put back
+struct StackAt {
+    uint32_t saved;
+    explicit StackAt(uint32_t esp) : saved(t_ctx->esp) { t_ctx->esp = esp; }
+    ~StackAt() { t_ctx->esp = saved; }
+    StackAt(const StackAt&) = delete;
+    StackAt& operator=(const StackAt&) = delete;
+};
+
+// huft_build(b, n, s, d, e, t, m, hp, hn, v)
+int32_t HuftBuild(uint32_t b, uint32_t n, uint32_t s, uint32_t d, uint32_t e, uint32_t t, uint32_t m, uint32_t hp,
+                  uint32_t hn, uint32_t v) {
+    return int32_t(CallRegs(kHuftBuild, {{&X86Context::ecx, b}, {&X86Context::eax, m}}, {n, s, d, e, t, hp, hn, v}));
+}
+
+}  // namespace
+
+// inflate_codes_free(c, z): the codes state freed through the stream's zfree (called with eax the stream). Returns
+// what zfree leaves in eax
+uint32_t inflate_codes_free(uint32_t c, uint32_t z) {
+    return CallRegs(at<uint32_t>(z, 0x24), {{&X86Context::eax, z}}, {at<uint32_t>(z, 0x28), c});
+}
+
+// inflate_trees_bits(c, bb, tb, hp, z): the tree for the 19 code length codes (in c) built into hp, its root at *tb
+// and its bits at *bb; an oversubscribed set ("oversubscribed dynamic bit lengths tree") or an incomplete one
+// ("incomplete dynamic bit lengths tree", also when *bb is 0) is Z_DATA_ERROR. Z_MEM_ERROR without a work area.
+// `e` is the game's stack pointer at entry: the count of huft entries used is the game's frame word at e-4 and the
+// calls are made at the game's depths (huft_build leaves words of its uninitialised locals in the table entries)
+int32_t inflate_trees_bits(uint32_t c, uint32_t bb, uint32_t tb, uint32_t hp, uint32_t z, uint32_t e) {
+    const uint32_t hn = e - 4;
+    uint32_t v;
+    {
+        StackAt depth(e - 12);
+        v = ZAlloc(z, 0x13, 4);
+    }
+    at<uint32_t>(hn, 0) = 0;
+    if (!v) return -4;
+    StackAt depth(e - 20);
+    int32_t r = HuftBuild(c, 0x13, 0x13, 0, 0, tb, bb, hp, hn, v);
+    if (r == -3) {
+        at<uint32_t>(z, 0x18) = 0x007BC0EC;
+    } else if (r == -5 || at<uint32_t>(bb, 0) == 0) {
+        at<uint32_t>(z, 0x18) = 0x007BC0C8;
+        r = -3;
+    }
+    ZFree(z, v);
+    return r;
+}
+
+// inflate_trees_dynamic(nl, nd, c, bl, bd, tl, td, hp, z): the literal/length tree from the first nl lengths (base
+// and extra bits 0x007bbed8, 0x007bbf58) and the distance tree from the next nd (0x007bbfd8, 0x007bc050); each
+// failure Z_DATA_ERROR with its message (the trees oversubscribed or incomplete, an empty distance tree with lengths),
+// a lack of memory Z_MEM_ERROR. `e` the game's stack pointer at entry, as for inflate_trees_bits
+int32_t inflate_trees_dynamic(uint32_t nl, uint32_t nd, uint32_t c, uint32_t bl, uint32_t bd, uint32_t tl, uint32_t td,
+                              uint32_t hp, uint32_t z, uint32_t e) {
+    const uint32_t hn = e - 4;
+    uint32_t v;
+    {
+        StackAt depth(e - 12);
+        v = ZAlloc(z, 0x120, 4);
+    }
+    at<uint32_t>(hn, 0) = 0;
+    if (!v) return -4;
+    StackAt depth(e - 20);
+    int32_t r = HuftBuild(c, nl, 0x101, 0x007BBED8, 0x007BBF58, tl, bl, hp, hn, v);
+    if (r != 0 || at<uint32_t>(bl, 0) == 0) {
+        if (r == -3) {
+            at<uint32_t>(z, 0x18) = 0x007BC134;
+        } else if (r != -4) {
+            at<uint32_t>(z, 0x18) = 0x007BC114;
+            r = -3;
+        }
+        ZFree(z, v);
+        return r;
+    }
+    r = HuftBuild(c + nl * 4, nd, 0, 0x007BBFD8, 0x007BC050, td, bd, hp, hn, v);
+    if (r == 0) {
+        if (at<uint32_t>(bd, 0) == 0 && nl > 0x101) {
+            at<uint32_t>(z, 0x18) = 0x007BC158;
+            r = -3;
+        }
+    } else if (r == -3) {
+        at<uint32_t>(z, 0x18) = 0x007BC198;
+    } else if (r == -5) {
+        at<uint32_t>(z, 0x18) = 0x007BC17C;
+        r = -3;
+    } else if (r != -4) {
+        at<uint32_t>(z, 0x18) = 0x007BC158;
+        r = -3;
+    }
+    ZFree(z, v);
+    return r;
+}
+
+}  // namespace decomp
+
+// inflate_codes_free(c, z): eax what zfree returns
+DECOMP_FUNC(0005D170) {
+    ctx.eax = decomp::inflate_codes_free(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// inflate_trees_bits(c, bb, tb, hp, z): the result in eax
+DECOMP_FUNC(0005D680) {
+    using decomp::Arg;
+    ctx.eax = uint32_t(decomp::inflate_trees_bits(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), ctx.esp));
+    decomp::ReturnCdecl(ctx);
+}
+
+// inflate_trees_dynamic(nl, nd, c, bl, bd, tl, td, hp, z): the result in eax
+DECOMP_FUNC(0005D730) {
+    using decomp::Arg;
+    ctx.eax = uint32_t(decomp::inflate_trees_dynamic(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4),
+                                                     Arg(ctx, 5), Arg(ctx, 6), Arg(ctx, 7), Arg(ctx, 8), ctx.esp));
+    decomp::ReturnCdecl(ctx);
+}
+
+// inflate's stream reset and end, its blocks state reset and a codes state made.
+namespace decomp {
+
+// inflate_blocks_reset(s, z, c): the blocks state back to its start: the check value handed out (c), the code length
+// work area (BTREE and DTREE) or the codes state (CODES) freed, the window emptied, TYPE with no bits held, and the
+// check value started again through its function (+0x38) into the stream's adler too. Returns what the game leaves
+// in eax (the new check value, or the absent function's 0)
+uint32_t inflate_blocks_reset(uint32_t s, uint32_t z, uint32_t c) {
+    if (c) at<uint32_t>(c, 0) = at<uint32_t>(s, 0x3C);
+    const uint32_t mode = at<uint32_t>(s, 0);
+    if (mode == 4 || mode == 5) ZFree(z, at<uint32_t>(s, 0xC));
+    if (at<uint32_t>(s, 0) == 6) inflate_codes_free(at<uint32_t>(s, 4), z);
+    const uint32_t window = at<uint32_t>(s, 0x28);
+    at<uint32_t>(s, 0x34) = window;
+    at<uint32_t>(s, 0x30) = window;
+    const uint32_t checkfn = at<uint32_t>(s, 0x38);
+    at<uint32_t>(s, 0) = 0;
+    at<uint32_t>(s, 0x1C) = 0;
+    at<uint32_t>(s, 0x20) = 0;
+    if (!checkfn) return 0;
+    const uint32_t check = Call(checkfn, {0, 0, 0});
+    at<uint32_t>(s, 0x3C) = check;
+    at<uint32_t>(z, 0x30) = check;
+    return check;
+}
+
+// inflate_codes_new(bl, bd, tl, td, z): a codes state (0x1c bytes from the stream's allocator) for the trees and
+// their bits, in START. Returns it (0 without memory)
+uint32_t inflate_codes_new(uint32_t bl, uint32_t bd, uint32_t tl, uint32_t td, uint32_t z) {
+    const uint32_t c = ZAlloc(z, 1, 0x1C);
+    if (!c) return 0;
+    at<uint8_t>(c, 0x10) = uint8_t(bl);
+    at<uint8_t>(c, 0x11) = uint8_t(bd);
+    at<uint32_t>(c, 0) = 0;
+    at<uint32_t>(c, 0x14) = tl;
+    at<uint32_t>(c, 0x18) = td;
+    return c;
+}
+
+// inflateReset(z): the stream's counts and message cleared, the state back to METHOD (BLOCKS without a zlib header),
+// its blocks reset. Z_STREAM_ERROR without a stream or state
+int32_t inflateReset(uint32_t z) {
+    if (!z || !at<uint32_t>(z, 0x1C)) return -2;
+    const uint32_t state = at<uint32_t>(z, 0x1C);
+    at<uint32_t>(z, 0x14) = 0;
+    at<uint32_t>(z, 8) = 0;
+    at<uint32_t>(z, 0x18) = 0;
+    at<uint32_t>(state, 0) = at<uint32_t>(state, 0xC) ? 7 : 0;
+    inflate_blocks_reset(at<uint32_t>(at<uint32_t>(z, 0x1C), 0x14), z, 0);
+    return 0;
+}
+
+// inflateEnd(z): the blocks state freed (inflate_blocks_free 0x5acc0), then the state, and the stream left without
+// one. Z_STREAM_ERROR without a stream, state or zfree
+int32_t inflateEnd(uint32_t z) {
+    if (!z || !at<uint32_t>(z, 0x1C) || !at<uint32_t>(z, 0x24)) return -2;
+    const uint32_t blocks = at<uint32_t>(at<uint32_t>(z, 0x1C), 0x14);
+    if (blocks) Call(0x0005ACC0, {blocks, z});
+    ZFree(z, at<uint32_t>(z, 0x1C));
+    at<uint32_t>(z, 0x1C) = 0;
+    return 0;
+}
+
+}  // namespace decomp
+
+// inflate_blocks_reset(s, z, c): eax as the game leaves it
+DECOMP_FUNC(0005A010) {
+    using decomp::Arg;
+    ctx.eax = decomp::inflate_blocks_reset(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// inflate_codes_new(bl, bd, tl, td, z): eax the state; with one, ecx td and edx tl
+DECOMP_FUNC(0005CA10) {
+    using decomp::Arg;
+    const uint32_t tl = Arg(ctx, 2), td = Arg(ctx, 3);
+    ctx.eax = decomp::inflate_codes_new(Arg(ctx, 0), Arg(ctx, 1), tl, td, Arg(ctx, 4));
+    if (ctx.eax) ctx.ecx = td, ctx.edx = tl;
+    decomp::ReturnCdecl(ctx);
+}
+
+// inflateReset(z): eax the result, edx 0
+DECOMP_FUNC(00057E60) {
+    ctx.eax = uint32_t(decomp::inflateReset(decomp::Arg(ctx, 0)));
+    ctx.edx = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// inflateEnd(z): eax the result
+DECOMP_FUNC(00057EB0) {
+    ctx.eax = uint32_t(decomp::inflateEnd(decomp::Arg(ctx, 0)));
+    decomp::ReturnCdecl(ctx);
+}

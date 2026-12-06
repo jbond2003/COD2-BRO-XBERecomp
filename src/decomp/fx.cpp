@@ -10078,3 +10078,119 @@ DECOMP_FUNC(00299280) {
     ctx.eax = decomp::ZoneAliasList_NextVariant(ctx.eax, ctx.esp + 4);
     ctx.esp += 4 + 4;
 }
+
+namespace decomp {
+
+// FxEmitter_AddParticle: a particle (its size the emitter's stride +0x88) copied into the emitter's buffer (+0xbc) at
+// its count (+0xc0) unless the buffer is missing or full (+0xa8, compared signed), as rep movsd then rep movsb; its
+// point as a box (x, y, z, z twice) in the game's aligned frame (`e` the stack pointer at entry) grown by its size
+// (the float at byte +0x8d of the emitter into the particle when flag 2 of +0x84 is set, else 1) by FxBox_Expand,
+// taken into the emitter's bounds (+0x60, +0x70) by minps and maxps; the count and its high mark (+0xc4) and the live
+// particles' count and high mark (0x00909ec0, 0x00909ec4) moved on. Returns eax as the game leaves it (the buffer, or
+// the live count); ecx, edx, xmm0 and xmm1 as the game leaves them after a copy
+uint32_t FxEmitter_AddParticle(uint32_t emitter, uint32_t particle, uint32_t e) {
+    X86Context& c = *t_ctx;
+    const uint32_t buf = at<uint32_t>(emitter, 0xBC);
+    if (buf == 0) return 0;
+    const uint32_t count = at<uint32_t>(emitter, 0xC0);
+    if (int32_t(count) >= int32_t(at<uint32_t>(emitter, 0xA8))) return buf;
+    const uint32_t stride = at<uint32_t>(emitter, 0x88);
+    uint32_t dst = stride * count + at<uint32_t>(emitter, 0xBC), src = particle;
+    for (uint32_t k = stride >> 2; k; k--, src += 4, dst += 4) at<uint32_t>(dst, 0) = at<uint32_t>(src, 0);
+    for (uint32_t k = stride & 3; k; k--, src++, dst++) at<uint8_t>(dst, 0) = at<uint8_t>(src, 0);
+    const uint32_t x = at<uint32_t>(particle, 0), y = at<uint32_t>(particle, 4), z = at<uint32_t>(particle, 8);
+    const uint32_t box = ((e - 4) & ~15u) - 0x20;
+    for (uint32_t half = 0; half < 0x20; half += 0x10) {
+        at<uint32_t>(box, half) = x, at<uint32_t>(box, half + 4) = y;
+        at<uint32_t>(box, half + 8) = z, at<uint32_t>(box, half + 0xC) = z;
+    }
+    const uint32_t size = (at<uint8_t>(emitter, 0x84) & 2) ? at<uint32_t>(particle + at<uint8_t>(emitter, 0x8D), 0)
+                                                           : 0x3F800000u;
+    const uint32_t saved = c.esp;
+    c.esp = box - 0x10;
+    CallReg(&X86Context::ecx, box, 0x00097B60, {size});
+    c.esp = saved;
+    const X86Xmm mins = PsLoad(box), maxs = PsLoad(box + 0x10);
+    const X86Xmm lo = PsMin(PsLoad(emitter + 0x60), mins);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(emitter, 0x60 + i * 4) = lo.u[i];
+    const X86Xmm hi = PsMax(PsLoad(emitter + 0x70), maxs);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(emitter, 0x70 + i * 4) = hi.u[i];
+    c.xmm[0] = maxs, c.xmm[1] = hi;
+    const uint32_t n = at<uint32_t>(emitter, 0xC0) + 1;
+    c.ecx = at<uint32_t>(emitter, 0xC4);
+    at<uint32_t>(emitter, 0xC0) = n;
+    if (int32_t(n) > int32_t(c.ecx)) at<uint32_t>(emitter, 0xC4) = n;
+    c.edx = n;
+    const uint32_t live = title_global<uint32_t>(0x00909EC0) + 1;
+    c.ecx = title_global<uint32_t>(0x00909EC4);
+    title_global<uint32_t>(0x00909EC0) = live;
+    if (int32_t(live) > int32_t(c.ecx)) title_global<uint32_t>(0x00909EC4) = live;
+    return live;
+}
+
+}  // namespace decomp
+
+// FxEmitter_AddParticle: the emitter in ecx, the particle on the stack (ret 4)
+DECOMP_FUNC(00097810) {
+    ctx.eax = decomp::FxEmitter_AddParticle(ctx.ecx, decomp::Arg(ctx, 0), ctx.esp);
+    ctx.esp += 4 + 4;
+}
+
+namespace decomp {
+
+// apsPath_FindSegment (cursor, distance, length, a, b): walking a path's points (x, y, z words, 12 bytes each, ended
+// by an x of -1) from *cursor, the segment the distance falls in: each segment's length (the squared length, or
+// itself when it equals 0x7c8c00 or is a NaN, else through 1 / sqrt refined once by 0x7c8be0 and 0x7c8bf0) taken off
+// the distance until one is longer. Then the cursor left at its start, *length its length, *distance what is left,
+// a and b its ends as (x, y, z, x). Returns 1, or 0 at the path's end; xmm0 the last length looked at
+uint32_t apsPath_FindSegment(uint32_t cursor, uint32_t distance, uint32_t length, uint32_t a, uint32_t b) {
+    X86Context& c = *t_ctx;
+    uint32_t p = at<uint32_t>(cursor, 0);
+    float left = at<float>(distance, 0);
+    if (at<uint32_t>(p, 0) == 0xFFFFFFFFu) return 0;
+    while (at<uint32_t>(p, 0xC) != 0xFFFFFFFFu) {
+        const uint32_t pa[4] = {at<uint32_t>(p, 0), at<uint32_t>(p, 4), at<uint32_t>(p, 8), at<uint32_t>(p, 0)};
+        const uint32_t pb[4] = {at<uint32_t>(p, 0xC), at<uint32_t>(p, 0x10), at<uint32_t>(p, 0x14), at<uint32_t>(p, 0xC)};
+        float sq[3];
+        for (uint32_t i = 0; i < 3; i++) {
+            float d = std::bit_cast<float>(pb[i]) - std::bit_cast<float>(pa[i]);
+            d = d * d;
+            sq[i] = d;
+        }
+        float sum = sq[0] + sq[1];
+        sum = sum + sq[2];
+        float len;
+        if (sum == g(0x007C8C00) || sum != sum) {
+            len = sum;
+        } else {
+            const float y = 1.0f / std::sqrt(sum);
+            const float x0 = sum * y;
+            const float x3 = x0 * y;
+            float x1 = g(0x007C8BE0) - x3;
+            x1 = x1 * x0;
+            x1 = x1 * g(0x007C8BF0);
+            len = x1;
+        }
+        c.xmm[0].f[0] = len, c.xmm[0].u[1] = 0, c.xmm[0].u[2] = 0, c.xmm[0].u[3] = 0;
+        if (len > left) {
+            at<uint32_t>(cursor, 0) = p;
+            at<float>(length, 0) = len;
+            at<float>(distance, 0) = left;
+            for (uint32_t i = 0; i < 4; i++) at<uint32_t>(a, i * 4) = pa[i];
+            for (uint32_t i = 0; i < 4; i++) at<uint32_t>(b, i * 4) = pb[i];
+            return 1;
+        }
+        p += 0xC;
+        left = left - len;
+    }
+    return 0;
+}
+
+}  // namespace decomp
+
+// apsPath_FindSegment: five arguments on the stack (ret 0x14)
+DECOMP_FUNC(000A2900) {
+    using decomp::Arg;
+    ctx.eax = decomp::apsPath_FindSegment(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4));
+    ctx.esp += 4 + 0x14;
+}

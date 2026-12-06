@@ -426,3 +426,51 @@ DECOMP_FUNC(00061B70) {
     decomp::nglSetViewportRect(ArgF(ctx, 0), ArgF(ctx, 1), ArgF(ctx, 2), ArgF(ctx, 3), ctx.esp + 4);
     decomp::ReturnCdecl(ctx);
 }
+
+namespace decomp {
+
+// nglGetMatrix: one of the current scene's matrices copied out, the scene brought up to date first when stale
+// (+0x3b8, nglUpdateScene 0x5fc90): 0 its +0xd0 and 2 its +0x150 (the view) as affine matrices (each row's w from
+// 0x007bc4a0, the last row's from 0x007bc4b0), 1 its +0x110 and 3 its +0x190 as they are; any other the identity
+// (0x007bc4d0..0x007bc4f0 times 1, the last row 0x007bc600). xmm0 left as the game leaves it (the last row moved
+// through it)
+void nglGetMatrix(uint32_t out, uint32_t which, X86Context& ctx) {
+    uint32_t scene = title_global<uint32_t>(kScene);
+    if (at<uint8_t>(scene, 0x3B8)) {
+        Call(0x0005FC90, {0});
+        scene = title_global<uint32_t>(kScene);
+    }
+    if (which == 0 || which == 2) {
+        const uint32_t m = scene + (which == 0 ? 0xD0 : 0x150);
+        uint32_t rows[16];
+        for (uint32_t i = 0; i < 16; i++) rows[i] = at<uint32_t>(m, i * 4);
+        for (uint32_t r = 0; r < 4; r++) {
+            for (uint32_t i = 0; i < 3; i++) at<uint32_t>(out, r * 16 + i * 4) = rows[r * 4 + i];
+            at<uint32_t>(out, r * 16 + 12) = title_global<uint32_t>(r < 3 ? 0x007BC4A0 : 0x007BC4B0);
+        }
+        for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].u[i] = at<uint32_t>(out, 0x30 + i * 4);
+    } else if (which == 1 || which == 3) {
+        const uint32_t m = scene + (which == 1 ? 0x110 : 0x190);
+        for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(out, i) = at<uint32_t>(m, i);
+    } else {
+        const uint32_t rows[3] = {0x007BC4D0, 0x007BC4E0, 0x007BC4F0};
+        for (uint32_t r = 0; r < 3; r++) {
+            const float one = g(0x007BC4B0);
+            float v[4];
+            for (uint32_t i = 0; i < 4; i++) v[i] = g(rows[r] + i * 4) * one;
+            for (uint32_t i = 0; i < 4; i++) at<float>(out, r * 16 + i * 4) = v[i];
+            for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].u[i] = Bits(v[i]);
+        }
+        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(out, 0x30 + i) = title_global<uint32_t>(0x007BC600 + i);
+    }
+}
+
+}  // namespace decomp
+
+// nglGetMatrix (out, which; cdecl): eax the matrix
+DECOMP_FUNC(00061F30) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    decomp::nglGetMatrix(out, decomp::Arg(ctx, 1), ctx);
+    ctx.eax = out;
+    decomp::ReturnCdecl(ctx);
+}
