@@ -26,3 +26,9 @@
 | Key_Bindlist_f (each bound key's name made; its printing is gone from this build) | 0x002B3370 | cl_cmds.cpp | instruction by instruction; 200 made-up binding sets (";" and table and hex keys), all identical (void) |
 | Key_GetKeyNameForCommand (the keys bound to +activate, toggle cl_run and +speed named into a menu) | 0x00319B40 | cl_cmds.cpp | instruction by instruction; checked in play (1 call) and 100 made-up binding sets and filled or empty names, all identical (void) |
 | CL_JoystickMove (the pad's moves added to the user command, the speed bit, look-to-pitch) | 0x002B3E60 | cl_cmds.cpp | instruction by instruction; checked in play (300 calls) and 400 made-up cases (run modes, clamps both ways, look mode), all identical, xmm0 too (void) |
+
+Left out (agent 3, second pass):
+- 0x002CE830 S_OpenWaveBank and 0x002CE8F0 S_LoadSoundBank: open wave bank files and loop on S_WaitForWaveBanks (a host notification), so neither the play check nor a fork test can run them as they are.
+- 0x000C3850 SndSys_Init, 0x000C7490 SndSys_InitDirectSound, 0x000CE070 SndSys_InitDevice, 0x000C3D00 SndVoice_Create, 0x000C6790 SndVoice_SetMixBins, 0x000C7020 SndStream_SetFormat, 0x000C7220 SndStream_ReadPacket, 0x000C7300 SndVoice_SetupBuffer, 0x000C7540 SndStream_Update, 0x000C8FA0 SndBank_PollLoad: DirectSound objects, XMedia packets and async bank loads on the host side; not started.
+- 0x002F2890 CL_MapLoading: draws the loading screen (0x2f1e60 reads the clock).
+- 0x002EA4F0 S_UpdateAmbientEmitters and the large ones: docs/decomp/large.md.
