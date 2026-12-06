@@ -417,6 +417,31 @@ void CG_DrawCheckpointReached() {
     }
 }
 
+// a HUD component's colour (the manager's components from +8, the component's SetColor, virtual +0x70) from the
+// four colours green, green-yellow (0x7d blue), cyan and blue by index; an index out of 0..3 takes blue. eax: as the
+// component's SetColor leaves it (the component, 0, without one)
+uint32_t HudManager_SetComponentColor(uint32_t manager, uint32_t component, int32_t color) {
+    static constexpr uint32_t kColors[4] = {0xFF00FF00, 0xFF7DFF00, 0xFFFFFF00, 0xFFFF0000};  // RGBA bytes
+    const uint32_t comp = at<uint32_t>(manager, 0x08 + component * 4);
+    if (comp == 0) return 0;
+    const uint32_t rgba = color >= 0 && color <= 3 ? kColors[color] : kColors[3];
+    return CallReg(&X86Context::ecx, comp, at<uint32_t>(at<uint32_t>(comp, 0), 0x70), {rgba});
+}
+
+// the tank shells count's frame: while shown (+4) with an element (+8), the "tankshells" ammo (the game's ammo lookup,
+// the interface 0x0095f49c +0x84, for the player 0x0095f8c8, by a script string made of 0x0082dd9c) and, when there
+// is one, its count (+0x798) into +0x10
+void HudCompTankShells_Update(uint32_t self) {
+    if (at<uint8_t>(self, 4) == 0 || at<uint32_t>(self, 8) == 0) return;
+    GuestArray<uint32_t, 1> name({0});
+    CallReg(&X86Context::ecx, name.addr(), 0x0011EB50, {0x0082DD9C});  // ScriptString(text)
+    const uint32_t player = title_global<uint32_t>(0x0095F8C8);
+    const uint32_t ammo = CallReg(&X86Context::ecx, name.addr(), at<uint32_t>(title_global<uint32_t>(0x0095F49C), 0x84),
+                                  {name.addr(), player, 0, 0, 0});
+    CallReg(&X86Context::ecx, name.addr(), 0x0011D640, {});  // ScriptString_Release
+    if (ammo != 0) at<uint8_t>(self, 0x10) = uint8_t(Call(at<uint32_t>(title_global<uint32_t>(0x0095F49C), 0x798), {ammo}));
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(0027BD90) {
@@ -475,4 +500,16 @@ DECOMP_FUNC(002820F0) {
 DECOMP_FUNC(0027F1F0) {
     decomp::CG_DrawHudElemClock(ctx.eax, ctx.ebx);
     decomp::ReturnCdecl(ctx);
+}
+
+// the manager in esi, the component in edx, the colour index in edi
+DECOMP_FUNC(00317AC0) {
+    ctx.eax = decomp::HudManager_SetComponentColor(ctx.esi, ctx.edx, int32_t(ctx.edi));
+    decomp::ReturnCdecl(ctx);
+}
+
+// thiscall: the component in ecx, one unused stack argument (ret 4)
+DECOMP_FUNC(00318780) {
+    decomp::HudCompTankShells_Update(ctx.ecx);
+    ctx.esp += 4 + 4;
 }

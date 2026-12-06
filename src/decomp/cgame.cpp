@@ -3,6 +3,8 @@
 // the game's own code; where his version adds a feature of his engine, this one keeps the game's behaviour.
 #include "decomp/decomp.h"
 
+#include <cmath>
+
 namespace decomp {
 namespace {
 
@@ -498,6 +500,105 @@ uint32_t Rumble_IsActive(uint32_t rumble, uint32_t id, uint32_t& ecx, uint32_t& 
     return eax & ~0xFFu;
 }
 
+// CG_SelectWeapon: unless weapon changes are locked (0x0095f91f), cg_weaponCycleDelay's stamp (the vmCvar 0x0094c230)
+// set to cg.time; then, for a weapon other than the current one (0x00947fa4), the weapon vmCvar (0x00947f98) set to
+// it and, unless it is the current weapon's alternate (def +0x718), the vmCvar 0x0094a3b8 set to "0". eax: 1 when it
+// was selected
+uint32_t CG_SelectWeapon(uint32_t weapon) {
+    if (title_global<uint8_t>(0x0095F91F) != 0) return 0;
+    const auto set_vm_cvar = [](uint32_t vm, uint32_t text) {
+        Call(kCvarSet2, {title_global<uint32_t>(0x00940A10 + title_global<uint32_t>(vm) * 0x2C), text, 1});
+        CallReg(&X86Context::ebx, vm, kCvarUpdate, {});
+    };
+    set_vm_cvar(0x0094C230, Call(kVa, {0x0082DED4, uint32_t(title_global<int32_t>(kTime))}));  // "%i"
+    const uint32_t current = title_global<uint32_t>(0x00947FA4);
+    if (current == weapon) return 0;
+    const bool alternate =
+        weapon != 0 && weapon == at<uint32_t>(at<uint32_t>(title_global<uint32_t>(kWeaponDefs), current * 4), 0x718);
+    set_vm_cvar(0x00947F98, Call(kVa, {0x0082DED4, weapon}));
+    if (!alternate) set_vm_cvar(0x0094A3B8, 0x0082E058);  // "0"
+    return 1;
+}
+
+// whether none of the view weapon's four blend anims (the tree's indices +0x2a, +0x2c, +0x30, +0x2e) has weight
+// (anim +0x14, 0x00965d00 + index * 0x30). eax: as the game's code leaves it, the answer in its low byte (the high word
+// from the eax it was given until an index is read, lahf's flags in its second byte); xmm1 the last weight read
+uint32_t CG_ViewWeaponAnimsInactive(uint32_t tree, uint32_t eax, uint32_t& ecx, uint32_t& edx, X86Xmm& xmm1) {
+    static constexpr uint32_t kSlots[4] = {0x2A, 0x2C, 0x30, 0x2E};
+    for (int i = 0; i < 4; i++) {
+        const uint32_t index = at<uint16_t>(tree, kSlots[i]);
+        eax = (eax & 0xFFFF0000u) | index;
+        if (index == 0) continue;
+        const uint32_t anim = index * 0x30;
+        if (i == 0 || i == 2) eax = anim;
+        else eax = index;
+        if (i == 1) edx = anim;
+        if (i == 3) ecx = anim;
+        const float weight = title_global<float>(0x00965D14 + anim);
+        xmm1 = X86Xmm{};
+        xmm1.f[0] = weight;
+        const uint32_t ah = std::isnan(weight) ? 0x47 : weight < 0.0f ? 0x03 : weight > 0.0f ? 0x02 : 0x42;
+        eax = (eax & 0xFFFF00FFu) | (ah << 8);
+        if (ah != 0x42) return eax & ~0xFFu;
+    }
+    return (eax & ~0xFFu) | 1;
+}
+
+// "weaponslot <name or 1..6>": the weapon in that inventory slot (0x00972948), if the player has it
+void CG_WeaponSlot_f() {
+    if (!WeaponCommandAllowed(0x100000) || !WeaponCycleReady()) return;
+    const uint32_t text = Call(kVa, {0x0082DED4, uint32_t(title_global<int32_t>(kTime))});  // "%i"
+    CallEax(kSetVmCvar, text, {0x0094C230});
+    int32_t slot = int32_t(CG_WeaponSlotFromName(CallEax(kArgv, 1, {})));
+    if (slot == 0) slot = int32_t(Call(kAtol, {CallEax(kArgv, 1, {})}));
+    if (slot <= 0 || slot >= 7) return;
+    const int32_t weapon = title_global<int8_t>(0x00972948 + uint32_t(slot));
+    if (weapon == 0) return;
+    if (CG_HasWeapon(weapon)) CG_SelectWeapon(uint32_t(weapon));
+}
+
+// the next inventory slot's weapon (forward from slot 1, else back from 6) selected: a slot with a weapon, not slot 4
+// when the 0x00929cd0 setting (+0x20) is on, and with ammo (clip + stock) when need_ammo. eax: 1 when one was
+uint32_t CG_CycleWeaponSlot(uint32_t forward, uint32_t need_ammo) {
+    const int32_t step = forward != 0 ? 1 : -1;
+    int32_t slot = forward != 0 ? 1 : 6;
+    const uint32_t setting = title_global<uint32_t>(0x00929CD0);
+    const uint32_t defs = title_global<uint32_t>(kWeaponDefs);
+    for (;;) {
+        const int8_t weapon = title_global<int8_t>(0x00972948 + uint32_t(slot));
+        if (weapon != 0 && !(at<uint32_t>(setting, 0x20) != 0 && slot == 4)) {
+            bool take = need_ammo == 0;
+            if (!take) {
+                const uint32_t def = at<uint32_t>(defs, uint32_t(int32_t(weapon)) * 4);
+                take = title_global<uint32_t>(0x009727D0 + at<uint32_t>(def, 0x5A0) * 4) +
+                           title_global<uint32_t>(0x00972660 + at<uint32_t>(def, 0x598) * 4) != 0;
+            }
+            if (take) {
+                CG_SelectWeapon(uint32_t(int32_t(title_global<int8_t>(0x00972948 + uint32_t(slot)))));
+                return 1;
+            }
+        }
+        slot += step;
+        if (slot == 0 || slot == 7) return 0;
+    }
+}
+
+// the view model anim trees of every weapon in use (0x0097606c, 0xc4 bytes each, +0x84 set) registered (0x002832b0)
+// and started (0x002c3ae0 of the tree's first word); a weapon without one is a Com_Error (ERR_DROP). eax: the weapon
+// count as last read
+uint32_t CG_LoadViewModelAnimTrees() {
+    uint32_t count = title_global<uint32_t>(0x0095F4D4);
+    uint32_t info = 0x0097606C;
+    for (int32_t weapon = 1; weapon <= int32_t(count); weapon++, info += 0xC4) {
+        if (at<uint8_t>(info, 0x84) != 0) {
+            Call(0x002832B0, {uint32_t(weapon)});
+            if (at<uint32_t>(info, 0) == 0) Call(kComError, {1, 0x008387C4});
+            Call(0x002C3AE0, {at<uint32_t>(at<uint32_t>(info, 0), 0), 0});
+        }
+        count = title_global<uint32_t>(0x0095F4D4);
+    }
+    return count;
+}
 }  // namespace decomp
 
 // the text in esi
@@ -653,4 +754,33 @@ DECOMP_FUNC(00284B90) {
 DECOMP_FUNC(00298C50) {
     ctx.eax = decomp::Rumble_IsActive(ctx.edx, decomp::Arg(ctx, 0), ctx.ecx, ctx.edx);
     ctx.esp += 4 + 4;
+}
+
+// the weapon in esi; eax 1 when selected
+DECOMP_FUNC(002CDE20) {
+    ctx.eax = decomp::CG_SelectWeapon(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the anim tree in ecx; the answer in al
+DECOMP_FUNC(00276BD0) {
+    ctx.eax = decomp::CG_ViewWeaponAnimsInactive(ctx.ecx, ctx.eax, ctx.ecx, ctx.edx, ctx.xmm[1]);
+    ctx.xmm[0] = X86Xmm{};
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0027C170) {
+    decomp::CG_WeaponSlot_f();
+    decomp::ReturnCdecl(ctx);
+}
+
+// forward in eax, need_ammo in ebx; eax 1 when a weapon was selected
+DECOMP_FUNC(0027C060) {
+    ctx.eax = decomp::CG_CycleWeaponSlot(ctx.eax, ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00285DA0) {
+    ctx.eax = decomp::CG_LoadViewModelAnimTrees();
+    decomp::ReturnCdecl(ctx);
 }

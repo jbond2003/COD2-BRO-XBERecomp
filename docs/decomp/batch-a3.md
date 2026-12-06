@@ -26,3 +26,10 @@
 | HudElem_ClearAll (every client HUD element freed and cleared) | 0x0024AD30 | cgame.cpp | instruction by instruction; not reached in play; 50 made-up cases, all identical |
 | CG_DrawHudElems (the client HUD elements in use, sorted and drawn) | 0x00284B90 | cgame.cpp | instruction by instruction; checked in play, 200 calls, all identical |
 | Rumble_IsActive (whether a rumble with that id plays on either motor) | 0x00298C50 | cgame.cpp | instruction by instruction; checked in play, 200 calls, all identical (eax too); 1,000 made-up cases (built lists) identical (eax, ecx, edx) |
+| CG_SelectWeapon (the weapon vmCvars set to select a weapon, unless locked or already held) | 0x002CDE20 | cgame.cpp | instruction by instruction; checked in play (1 call) and 200 made-up cases, all identical (eax too) |
+| CG_ViewWeaponAnimsInactive (whether none of the view weapon's four blend anims has weight) | 0x00276BD0 | cgame.cpp | instruction by instruction; not reached in play; 1,000 made-up cases, all identical (eax, ecx, edx, xmm0..4) |
+| CG_WeaponSlot_f ("weaponslot <name or 1..6>": the weapon in that inventory slot) | 0x0027C170 | cgame.cpp | instruction by instruction; not reached in play; 150 made-up cases, all identical |
+| CG_CycleWeaponSlot (the next inventory slot with a weapon, and ammo when asked, selected) | 0x0027C060 | cgame.cpp | instruction by instruction; not reached in play; 238 made-up cases identical (eax too; 62 inputs crashed the original) |
+| CG_LoadViewModelAnimTrees (every weapon in use's view model anim tree registered and started) | 0x00285DA0 | cgame.cpp | instruction by instruction; not reached in play; 3 runs on the game's own state, identical |
+| HudManager_SetComponentColor (a HUD component's colour from four set colours) | 0x00317AC0 | cg_hud.cpp | instruction by instruction; not reached in play; 300 made-up cases (a stand-in component), all identical (eax too) |
+| HudCompTankShells_Update (the tank shells count read from the game's ammo lookup) | 0x00318780 | cg_hud.cpp | instruction by instruction; not reached in play; 60 made-up cases, all identical |
