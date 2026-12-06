@@ -552,6 +552,125 @@ uint32_t NameTable12_FindFrom1(X86Context& ctx, uint32_t table, uint32_t name, u
     return 0;
 }
 
+// BlockTail80_Clear: the words +0x80 to +0xfc of a block cleared; ecx 0, as the game leaves it
+void BlockTail80_Clear(X86Context& ctx, uint32_t block) {
+    ctx.ecx = 0;
+    for (uint32_t o = 0x80; o < 0x100; o += 4) at<uint32_t>(block, o) = 0;
+}
+
+// the SEH frame of the std library's helpers below (push ebp; push -1; push the scope table; push fs:[0]; sub 8;
+// push ebx, esi, edi), written where the game writes it, its record unlinked again at the end; ecx the record's old
+// link (fs:[0]) as the game leaves it, esp0 the return address
+void SehFrame(X86Context& ctx, uint32_t esp0, uint32_t scope) {
+    const uint32_t ebp = esp0 - 4;
+    at<uint32_t>(ebp, 0) = ctx.ebp;
+    at<uint32_t>(ebp, -4) = 0xFFFFFFFFu;
+    at<uint32_t>(ebp, -8) = scope;
+    at<uint32_t>(ebp, -0xC) = kernel::R32(ctx.fs_base);
+    at<uint32_t>(ebp, -0x18) = ctx.ebx;
+    at<uint32_t>(ebp, -0x1C) = ctx.esi;
+    at<uint32_t>(ebp, -0x20) = ctx.edi;
+    at<uint32_t>(ebp, -0x10) = ebp - 0x20;
+    ctx.ecx = kernel::R32(ctx.fs_base);
+}
+
+// std_UninitializedFillN4_2: count words at dest set to *value (no stores through a null dest, which still moves
+// on), the arguments' slots (dest +8, count +0xc from the frame) run on as the game runs them; returns dest's end
+uint32_t std_UninitializedFillN4_2(X86Context& ctx, uint32_t value, uint32_t esp0) {
+    SehFrame(ctx, esp0, 0x00372410);
+    const uint32_t ebp = esp0 - 4;
+    uint32_t count = at<uint32_t>(ebp, 0xC), dest = at<uint32_t>(ebp, 8);
+    at<uint32_t>(ebp, -4) = 0;
+    for (; count != 0; count--, dest += 4) {
+        at<uint32_t>(ebp, -0x14) = dest;
+        if (dest != 0) at<uint32_t>(dest, 0) = at<uint32_t>(value, 0);
+        at<uint32_t>(ebp, 0xC) = count - 1;
+        at<uint32_t>(ebp, 8) = dest + 4;
+    }
+    at<uint32_t>(ebp, -4) = 0xFFFFFFFFu;
+    return dest;
+}
+
+// std_UninitializedCopy4_2: the words [first, last) copied to dest (no stores through a null dest, which still moves
+// on), the arguments' slots (first +8, dest +0xc from the frame) run on as the game runs them; returns dest's end
+uint32_t std_UninitializedCopy4_2(X86Context& ctx, uint32_t last, uint32_t esp0) {
+    SehFrame(ctx, esp0, 0x00372560);
+    const uint32_t ebp = esp0 - 4;
+    uint32_t dest = at<uint32_t>(ebp, 0xC), first = at<uint32_t>(ebp, 8);
+    at<uint32_t>(ebp, -4) = 0;
+    for (; first != last; first += 4, dest += 4) {
+        at<uint32_t>(ebp, -0x14) = dest;
+        if (dest != 0) at<uint32_t>(dest, 0) = at<uint32_t>(first, 0);
+        at<uint32_t>(ebp, 0xC) = dest + 4;
+        at<uint32_t>(ebp, 8) = first + 4;
+    }
+    at<uint32_t>(ebp, -4) = 0xFFFFFFFFu;
+    return dest;
+}
+
+// std_vector_Erase4_2: the words [first, last) of a vector (end +8) erased, the words after them moved down; *out
+// set to first. ecx and edx where the move left them (edx the new end), as the game leaves them
+void std_vector_Erase4_2(X86Context& ctx, uint32_t vec, uint32_t out, uint32_t first, uint32_t last, uint32_t esp0) {
+    ctx.ecx = last;
+    at<uint32_t>(esp0, -4) = ctx.edi;
+    if (first != last) {
+        at<uint32_t>(esp0, -8) = ctx.esi;
+        const uint32_t end = at<uint32_t>(vec, 8);
+        ctx.edx = first;
+        if (last != end) {
+            at<uint32_t>(esp0, -12) = ctx.ebp;
+            for (; ctx.ecx != end; ctx.ecx += 4, ctx.edx += 4) at<uint32_t>(ctx.edx, 0) = at<uint32_t>(ctx.ecx, 0);
+        }
+        at<uint32_t>(vec, 8) = ctx.edx;
+    }
+    at<uint32_t>(out, 0) = first;
+}
+
+// HandleTable256_Free: a handle (its slot in the low byte, the slot's serial above it) given back when its serial
+// matches: the slot's bit set in the free mask (+0), its serial (+0x24) moved on and its value (+0x20) cleared;
+// eax, ecx and edx as the game leaves them
+void HandleTable256_Free(X86Context& ctx, uint32_t table, uint32_t handle, uint32_t esp0) {
+    ctx.eax = handle;
+    if (handle == 0) return;
+    const uint32_t slot = handle & 0xFF;
+    ctx.edx = slot;
+    ctx.ecx = at<uint32_t>(table, 0x24 + slot * 8);
+    ctx.eax = handle >> 8;
+    if (ctx.ecx != ctx.eax) return;
+    at<uint32_t>(esp0, -4) = ctx.edi;
+    ctx.ecx = slot & 0x1F;
+    ctx.eax = slot >> 5;
+    at<uint32_t>(table, ctx.eax * 4) |= 1u << ctx.ecx;
+    at<uint32_t>(table, 0x24 + slot * 8) += 1;
+    at<uint32_t>(table, 0x20 + slot * 8) = 0;
+}
+
+// NameMap_NodeCtor: a name map's node built: links ecx and edx (+0, +4), the value (+8) and the 32-byte fixed name
+// (+0xc, its length byte +0x2b) from the source (value +0, name +4); the length is stored into the pushed ecx slot,
+// which the game pops back into ecx
+uint32_t NameMap_NodeCtor(X86Context& ctx, uint32_t node, uint32_t src, uint32_t esp0) {
+    at<uint32_t>(esp0, -4) = ctx.ecx;
+    at<uint32_t>(node, 0) = ctx.ecx;
+    at<uint32_t>(node, 4) = ctx.edx;
+    at<uint32_t>(node, 8) = at<uint32_t>(src, 0);
+    const uint32_t name = src + 4;
+    const uint32_t most = at<uint8_t>(name, 0x1F);
+    at<uint32_t>(esp0, -8) = ctx.edi;
+    at<uint32_t>(esp0, -12) = most;
+    at<uint32_t>(esp0, -16) = name;
+    at<uint32_t>(esp0, -20) = 0x1F;
+    at<uint32_t>(esp0, -24) = esp0 - 4;
+    at<uint32_t>(esp0, -28) = node + 0xC;
+    at<uint32_t>(esp0, -32) = 0x00015905;  // the call's return address
+    const uint32_t edi = ctx.edi;
+    ctx.edi = node + 0xC;
+    FixedStr_Copy(ctx, node + 0xC, esp0 - 4, 0x1F, name, int32_t(most), esp0 - 32);
+    ctx.edi = edi;
+    at<uint8_t>(node, 0x2B) = at<uint8_t>(esp0, -4);
+    ctx.ecx = at<uint32_t>(esp0, -4);
+    return node;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(00042860) {
@@ -761,4 +880,40 @@ DECOMP_FUNC(00044370) {
 DECOMP_FUNC(00026050) {
     ctx.eax = decomp::NameTable12_FindFrom1(ctx, ctx.eax, decomp::Arg(ctx, 0), ctx.esp);
     ctx.esp += 8;
+}
+
+// the block in eax
+DECOMP_FUNC(000261D0) {
+    decomp::BlockTail80_Clear(ctx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the value's address in edx, dest and the count on the stack
+DECOMP_FUNC(0001B810) {
+    ctx.eax = decomp::std_UninitializedFillN4_2(ctx, ctx.edx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// last in edx, first and dest on the stack
+DECOMP_FUNC(0001B880) {
+    ctx.eax = decomp::std_UninitializedCopy4_2(ctx, ctx.edx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the vector in ebx, out in eax, first and last on the stack (removed by the function)
+DECOMP_FUNC(00015790) {
+    decomp::std_vector_Erase4_2(ctx, ctx.ebx, ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
+    ctx.esp += 12;
+}
+
+// the table in esi, the handle on the stack (removed by the function)
+DECOMP_FUNC(00014850) {
+    decomp::HandleTable256_Free(ctx, ctx.esi, decomp::Arg(ctx, 0), ctx.esp);
+    ctx.esp += 8;
+}
+
+// the node in esi, its links in ecx and edx, the source in eax
+DECOMP_FUNC(000158E0) {
+    ctx.eax = decomp::NameMap_NodeCtor(ctx, ctx.esi, ctx.eax, ctx.esp);
+    decomp::ReturnCdecl(ctx);
 }

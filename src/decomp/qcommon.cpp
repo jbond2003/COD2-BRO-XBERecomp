@@ -960,6 +960,23 @@ void Cmd_Wait_f(X86Context& ctx) {
     }
 }
 
+// Swap_Init: the byte order helpers chosen: the game tests the order on a pushed slot (bytes 1, 0), which on the
+// Xbox is always little-endian, and sets the no-swap ones (short, long, 64-bit and float, little and big). The slot
+// is popped back into ecx (its low word 1)
+void Swap_Init(X86Context& ctx, uint32_t esp0) {
+    ctx.eax = 1;
+    ctx.ecx = (ctx.ecx & 0xFFFF0000u) | 1u;
+    at<uint32_t>(esp0, -4) = ctx.ecx;
+    title_global<uint32_t>(0x0092F138) = 0x002A97C0;
+    title_global<uint32_t>(0x0092F134) = 0x002A97B0;
+    title_global<uint32_t>(0x00933E38) = 0x002A9780;
+    title_global<uint32_t>(0x00927DE0) = 0x002A9770;
+    title_global<uint32_t>(0x00929B10) = 0x002A9710;
+    title_global<uint32_t>(0x00929C24) = 0x002A9700;
+    title_global<uint32_t>(0x00934A58) = 0x002A96C0;
+    title_global<uint32_t>(0x00929B20) = 0x002A96B0;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002AAAC0) {
@@ -1295,5 +1312,10 @@ DECOMP_FUNC(002A9460) {
 
 DECOMP_FUNC(002AAC40) {
     decomp::Cmd_Wait_f(ctx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002B0140) {
+    decomp::Swap_Init(ctx, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }

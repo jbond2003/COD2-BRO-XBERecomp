@@ -746,6 +746,66 @@ void Loc_AppendLanguageSuffix(X86Context& ctx, uint32_t esp0) {
     ctx.ecx = at<uint32_t>(local, 0);  // its pop of ecx
 }
 
+// Mat44_GetAxis: the three axes (rows +0, +0x10, +0x20, their x, y, z) of a 4x4 matrix copied into out's rows (16
+// bytes apart). Each row goes through an aligned stack slot with its w taken from the constant at 0x0082eca0, as the
+// game does it; xmm0 to xmm2, ecx and edx as the game leaves them
+void Mat44_GetAxis(X86Context& ctx, uint32_t out, uint32_t m, uint32_t esp0) {
+    at<uint32_t>(esp0, -4) = ctx.ebp;
+    const uint32_t slot = ((esp0 - 4) & ~15u) - 0x10;
+    at<uint32_t>(slot, -0x10) = ctx.esi;
+    X86Xmm& x0 = ctx.xmm[0];
+    X86Xmm& x1 = ctx.xmm[1];
+    X86Xmm& x2 = ctx.xmm[2];
+    for (uint32_t r = 0; r < 3; r++) {
+        const uint32_t row = m + r * 0x10;
+        for (int i = 0; i < 4; i++) x1.u[i] = at<uint32_t>(0x0082ECA0, uint32_t(i) * 4);
+        for (int i = 0; i < 4; i++) x0.u[i] = at<uint32_t>(row, uint32_t(i) * 4);
+        x2.u[0] = x2.u[1] = x0.u[2];
+        x2.u[2] = x2.u[3] = x1.u[0];
+        x0.u[3] = x1.u[0];
+        for (int i = 0; i < 4; i++) at<uint32_t>(slot, uint32_t(i) * 4) = x0.u[i];
+        for (uint32_t i = 0; i < 3; i++) at<uint32_t>(out, r * 0x10 + i * 4) = x0.u[i];
+        LoadSs(x0, x0.u[2]);
+    }
+    ctx.edx = at<uint32_t>(m, 0x28);
+    ctx.ecx = at<uint32_t>(m, 0x2C);
+}
+
+// Com_InitNodeRing: the ring of 0x200 nodes (0x30 bytes each, from 0x00965cfa: the previous node's index +0, the
+// next one's +2) linked in order, the ring's two floats and two words cleared and its name (the string object at
+// 0x00965ce8) set; eax, ecx and edx as the string's assign leaves them
+void Com_InitNodeRing(X86Context& ctx, uint32_t esp0) {
+    at<uint32_t>(esp0, -4) = ctx.esi;
+    for (uint32_t i = 1; i <= 0x200; i++) {
+        const uint32_t node = 0x00965CFC + (i - 1) * 0x30;
+        at<uint16_t>(node, -2) = uint16_t((i + 0x1FE) & 0x1FF);
+        at<uint16_t>(node, 0) = uint16_t(i & 0x1FF);
+    }
+    title_global<uint32_t>(0x00965D00) = 0;
+    title_global<uint32_t>(0x00965D04) = 0;
+    title_global<uint16_t>(0x00965D08) = 0;
+    title_global<uint16_t>(0x00965D0A) = 0;
+    for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = 0;  // xorps
+    // the string's assign (thiscall, removing its argument) at the game's esp
+    const uint32_t esp = ctx.esp;
+    ctx.esp = esp0 - 4;
+    CallScratch(0x0011DD20, {{&X86Context::ecx, 0x00965CE8}, {&X86Context::esi, 0}}, {0x00832B28});  // esi as the loop left it
+    ctx.esp = esp;
+    at<uint32_t>(esp0, -12) = 0x002A8486;  // the call's return address
+}
+
+// Com_ResetNodeRing: the ring set up again: its ready flag (0x0095f590) cleared, the ring's name released when it has
+// one, the ring linked again, the flag set
+void Com_ResetNodeRing(X86Context& ctx, uint32_t esp0) {
+    if (title_global<uint32_t>(0x0095F590) != 0) title_global<uint32_t>(0x0095F590) = 0;
+    const uint32_t name = title_global<uint32_t>(0x00965CE8);
+    if (name != 0 && name + 6 != 0 && at<uint8_t>(name, 6) != 0)
+        CallScratch(0x0011D660, {{&X86Context::ecx, 0x00965CE8}}, {});
+    at<uint32_t>(esp0, -4) = 0x0029C5A5;  // the call's return address
+    Com_InitNodeRing(ctx, esp0 - 4);
+    title_global<uint32_t>(0x0095F590) = 1;
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -989,5 +1049,21 @@ DECOMP_FUNC(00299CC0) {
 
 DECOMP_FUNC(0030F3F0) {
     decomp::Loc_AppendLanguageSuffix(ctx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// out in eax, the matrix in ecx
+DECOMP_FUNC(0029C8C0) {
+    decomp::Mat44_GetAxis(ctx, ctx.eax, ctx.ecx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002A8410) {
+    decomp::Com_InitNodeRing(ctx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0029C570) {
+    decomp::Com_ResetNodeRing(ctx, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
