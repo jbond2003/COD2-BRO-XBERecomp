@@ -1,5 +1,8 @@
 // The renderer's world cells and entities (tr_main): an entity linked into the cells its bounds touch, down the world's
-// node tree, the per-frame list of entities each visible cell holds with their bounds, and a point's cell lighting.
+// node tree, the per-frame list of entities each visible cell holds with their bounds, and a point's cell lighting;
+// a visible cell's meshes and entities put on the frame's lists, an entity's lighting cached or sampled, and a
+// model's bounds from its meshes' boxes through their bones; and six small world helpers no code of this build calls
+// (a word read from the world file, a plane's sign bits, a box against a plane, a point compare, a cluster bit).
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 //
@@ -153,6 +156,191 @@ uint32_t R_GetCellLighting(uint32_t point, uint32_t out) {
     return set;
 }
 
+// R_AddCellEntities: each entity this frame links to the cell (+0x38, linked through +0x1c; +4 the link's bounds)
+// still waiting (its +0xec set) that is inside the portal planes (count given) and the view's two planes
+// (0x95e2c4, and 0x95e2c8 when there is one) is taken: its flag cleared and its cell index set (+0xf0). A plane is
+// 0x14 bytes: the normal, the distance, three bytes choosing each corner's bound
+void R_AddCellEntities(uint32_t cell, uint32_t planes, int32_t count) {
+    auto inside_xyz = [](uint32_t link, uint32_t p) {
+        float d = at<float>(link + at<uint8_t>(p, 0x10), 4) * at<float>(p, 0);
+        const float y = at<float>(link + at<uint8_t>(p, 0x11), 4) * at<float>(p, 4);
+        d = d + y;
+        const float z = at<float>(link + at<uint8_t>(p, 0x12), 4) * at<float>(p, 8);
+        d = d + z;
+        return !(at<float>(p, 0xC) > d);
+    };
+    auto inside_zyx = [](uint32_t link, uint32_t p) {
+        float d = at<float>(link + at<uint8_t>(p, 0x12), 4) * at<float>(p, 8);
+        const float y = at<float>(link + at<uint8_t>(p, 0x11), 4) * at<float>(p, 4);
+        d = d + y;
+        const float x = at<float>(link + at<uint8_t>(p, 0x10), 4) * at<float>(p, 0);
+        d = d + x;
+        return !(at<float>(p, 0xC) > d);
+    };
+    for (uint32_t link = at<uint32_t>(cell, 0x38); link; link = at<uint32_t>(link, 0x1C)) {
+        const uint32_t ent = at<uint32_t>(link, 0);
+        if (!at<uint8_t>(ent, 0xEC)) continue;
+        bool in = true;
+        for (int32_t i = 0; i < count && in; i++) in = inside_xyz(link, planes + uint32_t(i) * 0x14);
+        if (!in) continue;
+        if (!inside_zyx(link, title_global<uint32_t>(0x0095E2C4))) continue;
+        const uint32_t far = title_global<uint32_t>(0x0095E2C8);
+        if (far && !inside_zyx(link, far)) continue;
+        at<uint8_t>(ent, 0xEC) = 0;
+        const uint32_t cells = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095E608), 0x100), 0x1C);
+        at<uint32_t>(at<uint32_t>(link, 0), 0xF0) = uint32_t(Wrap(cell - cells) / 80);
+    }
+}
+
+// R_AddCellSurfaces: a cell (esi) seen for the first time this frame (+0x30 against 0x95e39c): each of its meshes
+// (+0x40 the count, +0x44 the list) put on the frame's lists (nglListAddMesh 0x68850) with the world's matrix (rows
+// 0x82e160.. times the scale 0x82e140, the last row 0x82e290), then its entities when entities are drawn
+void R_AddCellSurfaces(uint32_t cell, uint32_t planes, uint32_t count) {
+    const uint32_t frame = title_global<uint32_t>(0x0095E39C);
+    if (at<uint32_t>(cell, 0x30) == frame) return;
+    at<uint32_t>(cell, 0x30) = frame;
+    GuestArray<uint32_t, 16> m({});
+    const float s = g(0x0082E140);
+    for (uint32_t r = 0; r < 3; r++)
+        for (uint32_t i = 0; i < 4; i++) at<float>(m.addr(), r * 0x10 + i * 4) = g(0x0082E160 + r * 0x10 + i * 4) * s;
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(m.addr(), 0x30 + i * 4) = title_global<uint32_t>(0x0082E290 + i * 4);
+    for (uint32_t i = 0; i < at<uint32_t>(cell, 0x40); i++) {
+        const uint32_t k = i < at<uint32_t>(cell, 0x40) ? i : 0;
+        Call(0x00068850, {at<uint32_t>(at<uint32_t>(cell, 0x44), k * 4), m.addr(), 0, 0});
+    }
+    if (at<uint32_t>(title_global<uint32_t>(0x0095E36C), 0x20)) R_AddCellEntities(cell, planes, Wrap(count));
+}
+
+// R_SetupEntityLighting: an entity's cached lighting (eax: +0 valid, +4 its time left, +8 the origin it was
+// sampled at, +0x14 the lights) for an origin (edi): its time less the frame time (0x8ddaa0); still valid and either
+// time left or the same origin, the cached lights applied (R_ApplyCachedLighting 0x23c380). Otherwise the origin's
+// light grid cell found (0x23e510) and sampled (R_SampleLightGrid 0x242e90), the origin kept and a new time drawn from
+// the game's random seed (0x8d5a70) at the x87's precision; the default lighting when no cell. eax as the call left it
+uint32_t R_SetupEntityLighting(uint32_t cache, uint32_t origin) {
+    GuestArray<uint32_t, 8> frame({});
+    const uint32_t cell_out = frame.addr() + 0xC, copy = frame.addr() + 0x10;
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(copy, i * 4) = at<uint32_t>(origin, i * 4);
+    const float left = at<float>(cache, 4) - g(0x008DDAA0);
+    at<float>(cache, 4) = left;
+    if (at<uint32_t>(cache, 0)) {
+        bool cached = left > g(0x0083EAFC);
+        if (!cached)
+            cached = at<float>(cache, 8) == at<float>(origin, 0) && at<float>(cache, 0xC) == at<float>(origin, 4) &&
+                     at<float>(cache, 0x10) == at<float>(origin, 8);
+        if (cached) return CallReg(&X86Context::esi, cache + 0x14, 0x0023C380, {});
+    }
+    const uint32_t grid = CallRegs(0x0023E510, {{&X86Context::eax, copy}, {&X86Context::ecx, cell_out}}, {});
+    if (!grid || Wrap(at<uint32_t>(cell_out, 0)) < 0) return Call(0x0023CDA0, {});
+    CallEax(0x00242E90, at<uint32_t>(cell_out, 0), {grid, copy, cache + 0x14});
+    uint32_t seed = title_global<uint32_t>(0x008D5A70) * 0x343FD;
+    at<uint32_t>(cache, 0) = 1;
+    at<uint32_t>(cache, 8) = at<uint32_t>(origin, 0);
+    seed += 0x269EC3;
+    at<uint32_t>(cache, 0xC) = at<uint32_t>(origin, 4);
+    title_global<uint32_t>(0x008D5A70) = seed;
+    const uint32_t r = seed >> 17;
+    at<uint32_t>(cache, 0x10) = at<uint32_t>(origin, 8);
+    const float fr = float(int32_t(r));
+    double v = X87(double(fr) * double(g(0x0083F0D4)));
+    v = X87(v / double(g(0x0083EBC8)));
+    v = X87(v + double(g(0x0083F0D0)));
+    at<float>(cache, 4) = float(v);
+    return r;
+}
+
+// R_ModelBoxBounds: a model's bounds (mins, maxs; 0 when it has no meshes, else 1) from each mesh's box (+0x38 the
+// count, +0x3c the list; a mesh's +0 maxs, +0x10 mins, +0x28 its bone): all eight corners through the bone's matrix
+// (0x40 bytes each in the bone list) and then the axis (ecx, three rows of three), in the game's SSE order
+uint32_t R_ModelBoxBounds(uint32_t axis, uint32_t model, uint32_t mins, uint32_t maxs, uint32_t bones) {
+    if (!at<uint32_t>(model, 0x38)) return 0;
+    for (uint32_t i = 0; i < 3; i++) at<float>(mins, i * 4) = g(0x0082EED0);
+    for (uint32_t i = 0; i < 3; i++) at<float>(maxs, i * 4) = g(0x0083EF2C);
+    for (uint32_t k = 0; k < at<uint32_t>(model, 0x38); k++) {
+        const uint32_t mesh = at<uint32_t>(at<uint32_t>(model, 0x3C), (k < at<uint32_t>(model, 0x38) ? k : 0) * 4);
+        const uint32_t bone = (at<uint32_t>(mesh, 0x28) << 6) + bones;
+        for (uint32_t c = 0; c < 8; c++) {
+            const float x = at<float>(mesh, (c & 1) ? 0 : 0x10);
+            const float y = at<float>(mesh, (c & 2) ? 4 : 0x14);
+            const float z = at<float>(mesh, (c & 4) ? 8 : 0x18);
+            float v[3];
+            for (uint32_t i = 0; i < 3; i++) {
+                const float a = at<float>(bone, i * 4) * x;
+                float t = at<float>(bone, 0x30 + i * 4) + a;
+                const float b = at<float>(bone, 0x10 + i * 4) * y;
+                t = t + b;
+                const float d = at<float>(bone, 0x20 + i * 4) * z;
+                t = t + d;
+                v[i] = t;
+            }
+            float o[3];
+            for (uint32_t i = 0; i < 3; i++) {
+                float t = at<float>(axis, i * 4) * v[0];
+                const float b = at<float>(axis, 0x18 + i * 4) * v[2];
+                t = t + b;
+                const float d = at<float>(axis, 0xC + i * 4) * v[1];
+                t = t + d;
+                o[i] = t;
+            }
+            for (uint32_t i = 0; i < 3; i++) {
+                if (at<float>(mins, i * 4) > o[i]) at<float>(mins, i * 4) = o[i];
+                if (o[i] > at<float>(maxs, i * 4)) at<float>(maxs, i * 4) = o[i];
+            }
+        }
+    }
+    return 1;
+}
+
+// R_LoadFloat / R_LoadInt (unused): the next four bytes of the world file being read (0x95e6f0 its data, 0x95e7e4
+// the read offset, moved past them), as a float or a little-endian int
+uint32_t R_LoadWord() {
+    const uint32_t off = title_global<uint32_t>(0x0095E7E4), p = title_global<uint32_t>(0x0095E6F0) + off;
+    const uint32_t v = uint32_t(at<uint8_t>(p, 0)) | uint32_t(at<uint8_t>(p, 1)) << 8 | uint32_t(at<uint8_t>(p, 2)) << 16 |
+                       uint32_t(at<uint8_t>(p, 3)) << 24;
+    title_global<uint32_t>(0x0095E7E4) = off + 4;
+    return v;
+}
+
+// R_PointsDiffer (unused): whether a - b (eax, ecx) is past the epsilon 0x83eb84 on enough axes, in the game's
+// order: x and y past it, or z past it with x or y past it
+uint32_t R_PointsDiffer(uint32_t a, uint32_t b) {
+    const float e = g(0x0083EB84);
+    const float dx = at<float>(a, 0) - at<float>(b, 0), dy = at<float>(a, 4) - at<float>(b, 4);
+    const float dz = at<float>(a, 8) - at<float>(b, 8);
+    if (dx > e) return (dy > e || dz > e) ? 1 : 0;
+    return (dy > e && dz > e) ? 1 : 0;
+}
+
+// R_SetPlaneSignbits (unused): a plane's distance (+0xc) less 0x83eb88 and its three corner choices (+0x10..+0x12:
+// for each axis 0, 4, 8 when its normal's word is 0 or negative as an int, else 12 more)
+void R_SetPlaneSignbits(uint32_t plane) {
+    const float d = at<float>(plane, 0xC) - g(0x0083EB88);
+    at<float>(plane, 0xC) = d;
+    for (uint32_t i = 0; i < 3; i++) at<uint8_t>(plane, 0x10 + i) = uint8_t((at<int32_t>(plane, i * 4) <= 0 ? 0 : 12) + i * 4);
+}
+
+// R_BoxBehindPlane (unused): whether a box's (ecx) corner the plane (eax) chooses is behind it (z + y, then x, in
+// the game's order)
+uint32_t R_BoxBehindPlane(uint32_t plane, uint32_t box) {
+    float d = at<float>(box + at<uint8_t>(plane, 0x12), 0) * at<float>(plane, 8);
+    const float y = at<float>(box + at<uint8_t>(plane, 0x11), 0) * at<float>(plane, 4);
+    d = d + y;
+    const float x = at<float>(box + at<uint8_t>(plane, 0x10), 0) * at<float>(plane, 0);
+    d = d + x;
+    return at<float>(plane, 0xC) > d ? 1 : 0;
+}
+
+// R_MarkCluster (unused): a cluster's bit (eax) set in the view's two marks (+0x20 of the given view: +0 and +0x10)
+// unless it is negative or already in its mask at +0x20; 1 when set
+uint32_t R_MarkCluster(uint32_t cluster, uint32_t view) {
+    if (Wrap(cluster) < 0) return 0;
+    const uint8_t bit = uint8_t(1u << (cluster & 7));
+    const uint32_t vis = at<uint32_t>(view, 0x20), byte = uint32_t(Wrap(cluster) >> 3);
+    if (int32_t(at<int8_t>(vis + byte, 0x20)) & bit) return 0;
+    at<uint8_t>(vis + byte, 0x10) |= bit;
+    at<uint8_t>(vis + byte, 0) |= bit;
+    return 1;
+}
+
 }  // namespace decomp
 
 // R_LinkEntityToCell (eax the entity, ecx the cell index, edi the key)
@@ -184,5 +372,79 @@ DECOMP_FUNC(0023D8F0) {
 // R_GetCellLighting (eax the point, ecx the cell out or 0): eax the light set
 DECOMP_FUNC(0023E510) {
     ctx.eax = decomp::R_GetCellLighting(ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_AddCellEntities (cell, planes, count; cdecl)
+DECOMP_FUNC(00238AE0) {
+    decomp::R_AddCellEntities(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Wrap(decomp::Arg(ctx, 2)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_AddCellSurfaces (esi the cell; planes, count; cdecl)
+DECOMP_FUNC(0023FEE0) {
+    decomp::R_AddCellSurfaces(ctx.esi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_SetupEntityLighting (eax the cache, edi the origin; cdecl): eax as the last call left it
+DECOMP_FUNC(00243770) {
+    ctx.eax = decomp::R_SetupEntityLighting(ctx.eax, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_ModelBoxBounds (ecx the axis; model, mins, maxs, bones; cdecl): eax 1, or 0 when no meshes
+DECOMP_FUNC(00240F70) {
+    using decomp::Arg;
+    ctx.eax = decomp::R_ModelBoxBounds(ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3));
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_LoadFloat: xmm0 the float, eax the new offset, cl and dl the last two bytes
+DECOMP_FUNC(00235D40) {
+    const uint32_t v = decomp::R_LoadWord();
+    ctx.xmm[0].u[0] = v, ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    ctx.eax = decomp::title_global<uint32_t>(0x0095E7E4);
+    ctx.ecx = (decomp::title_global<uint32_t>(0x0095E6F0) & ~0xFFu) | (v >> 24);
+    ctx.edx = (ctx.edx & ~0xFFu) | ((v >> 16) & 0xFF);
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_LoadInt: eax the int, ecx the new offset, edx the first byte
+DECOMP_FUNC(00235D80) {
+    ctx.eax = decomp::R_LoadWord();
+    ctx.ecx = decomp::title_global<uint32_t>(0x0095E7E4);
+    ctx.edx = ctx.eax & 0xFF;
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_PointsDiffer (eax a, ecx b): eax the answer, xmm0 the epsilon
+DECOMP_FUNC(00235DE0) {
+    ctx.eax = decomp::R_PointsDiffer(ctx.eax, ctx.ecx);
+    ctx.xmm[0].f[0] = decomp::g(0x0083EB84), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_SetPlaneSignbits (eax the plane): xmm0 the new distance
+DECOMP_FUNC(00235EC0) {
+    decomp::R_SetPlaneSignbits(ctx.eax);
+    ctx.xmm[0].u[0] = decomp::at<uint32_t>(ctx.eax, 0xC), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    ctx.ecx = (decomp::at<uint32_t>(ctx.eax, 8) & ~0xFFu) | decomp::at<uint8_t>(ctx.eax, 0x12);
+    ctx.edx = (decomp::at<uint32_t>(ctx.eax, 4) & ~0xFFu) | decomp::at<uint8_t>(ctx.eax, 0x11);
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_BoxBehindPlane (eax the plane, ecx the box): eax the answer
+DECOMP_FUNC(00235F10) {
+    ctx.eax = decomp::R_BoxBehindPlane(ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_MarkCluster (eax the cluster; view; cdecl): eax 1 when marked
+DECOMP_FUNC(00236410) {
+    const uint32_t cluster = ctx.eax;
+    ctx.eax = decomp::R_MarkCluster(cluster, decomp::Arg(ctx, 0));
+    ctx.edx = 1u << (cluster & 7);
+    ctx.ecx = decomp::Wrap(cluster) < 0 ? (cluster & 7) : decomp::at<uint32_t>(decomp::Arg(ctx, 0), 0x20);
     decomp::ReturnCdecl(ctx);
 }
