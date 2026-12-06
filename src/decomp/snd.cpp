@@ -2208,6 +2208,333 @@ uint32_t SoundMenu_Draw(uint32_t menu) {
     return CallEax(0x0005E270, colour, {ov});
 }
 
+// the sound clock (0x92082c, ms) set from the system time in ms (0x1f12cb), through a 64-bit multiply and divide by
+// 1000 that leave it as it is; eax the time
+uint32_t Snd_UpdateTime() {
+    const uint32_t ms = Call(0x001F12CB, {});
+    const int64_t v = int64_t(int32_t(ms)) * 1000 / 1000;
+    title_global<uint32_t>(0x0092082C) = uint32_t(v);
+    t_ctx->edx = uint32_t(uint64_t(v) >> 32);
+    return uint32_t(v);
+}
+
+// the voice pools carved out of the sound arena (0x90a890 base, 0x90a894 used, 0x90a898 size): the voice and slot
+// counts (0x8bd654, 0x8bd658) and two more words set from `counts` when given, then the voice handle table (12 bytes
+// a voice, 0x90a8dc), the voices (0xf8, 0x90a8e0), the slot handle table (12 bytes a slot, 0x90a90c), the slots (0xc8,
+// 0x90a910) and 16 bytes at 0x90a8a0, after the aligned arena start at 0x90a89c. -1 when the arena is in use already
+// or (with an arena) out of room; else the arena's use (0x1f before the allocations: the reserved bytes)
+uint32_t SndVoice_AllocPools(uint32_t counts) {
+    if (title_global<uint32_t>(0x0090A894) != 0) return 0xFFFFFFFFu;
+    uint32_t voices, slots;
+    if (counts != 0) {
+        voices = at<uint32_t>(counts, 0);
+        title_global<uint32_t>(0x008BD654) = voices;
+        slots = at<uint32_t>(counts, 4);
+        title_global<uint32_t>(0x008BD658) = slots;
+        title_global<uint32_t>(0x008BD65C) = at<uint32_t>(counts, 8);
+        title_global<uint32_t>(0x008BD660) = at<uint32_t>(counts, 0xC);
+    } else {
+        slots = title_global<uint32_t>(0x008BD658);
+        voices = title_global<uint32_t>(0x008BD654);
+    }
+    const uint32_t arena = title_global<uint32_t>(0x0090A890);
+    const uint32_t aligned = (arena + 0xF) & ~0xFu;
+    title_global<uint32_t>(0x0090A894) = 0x1F;
+    bool ok = false;
+    do {
+        if (arena == 0) title_global<uint32_t>(0x0090A89C) = 1;
+        else {
+            const uint32_t start = title_global<uint32_t>(0x0090A898) < 0x1F ? 0 : aligned;
+            title_global<uint32_t>(0x0090A89C) = start;
+            if (start == 0) break;
+        }
+        if ((title_global<uint32_t>(0x0090A8DC) = SndArena_Alloc(8, voices * 12)) == 0) break;
+        if ((title_global<uint32_t>(0x0090A8E0) = SndArena_Alloc(8, voices * 0xF8)) == 0) break;
+        if ((title_global<uint32_t>(0x0090A90C) = SndArena_Alloc(8, slots * 12)) == 0) break;
+        if ((title_global<uint32_t>(0x0090A910) = SndArena_Alloc(8, slots * 0xC8)) == 0) break;
+        if ((title_global<uint32_t>(0x0090A8A0) = SndArena_Alloc(0x10, 0x10)) == 0) break;
+        ok = true;
+    } while (false);
+    if (!ok && arena != 0) return 0xFFFFFFFFu;
+    return title_global<uint32_t>(0x0090A894);
+}
+
+// a loaded sound bank relocated (the load request's bank at +0x18): the request's base, data base (+0x14) and stream
+// base (+0x20) kept in the bank (+0x80, +0x84, +0x88), its not-streamed flag (+0x8c, from bit 1 of +4); the bank's
+// entry, offset, name and string tables (+0x44, +0x54, +0x5c, +0x64) made pointers (-1 is none); its two data
+// offsets (+0x10, +0x18) moved to the data base. Each entry (0x28 bytes, +0x40 of them): the base (+0x24), its group
+// found by name (+0x10), its name (+0), its parameter set (+0x14) and names (+0x18) made pointers, its data offset
+// (+0x1c) moved to the data or stream base (bit 1 of +5), its looping flag (bit 0) dropped for a one-shot (+6); when
+// the volume scaling is on (0x8bed10), each new parameter set's volume (mask bit 0) scaled by 0x8bed0c. The request
+// argument slot is the loop counter; eax as the code leaves it
+uint32_t SndBank_Relocate(uint32_t E) {
+    const uint32_t req = kernel::R32(E + 4);
+    const uint32_t scaling = title_global<uint32_t>(0x008BED10);
+    const float volume = title_global<float>(0x008BED0C);
+    X86Context& ctx = *t_ctx;
+    ctx.xmm[0].f[0] = volume;  // xmm0 left holding it, or the last volume scaled
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    const uint32_t bank = at<uint32_t>(req, 0x18);
+    at<uint32_t>(bank, 0x80) = at<uint32_t>(req, 0x10);
+    at<uint32_t>(bank, 0x84) = at<uint32_t>(req, 0x14);
+    at<uint32_t>(bank, 0x88) = at<uint32_t>(req, 0x20);
+    at<uint8_t>(bank, 0x8C) = uint8_t(~(at<uint32_t>(req, 4) >> 1) & 1);
+    auto rebase = [&](uint32_t off) {
+        const uint32_t v = at<uint32_t>(bank, off);
+        at<uint32_t>(bank, off) = v == 0xFFFFFFFFu ? 0 : v + bank;
+        return at<uint32_t>(bank, off);
+    };
+    rebase(0x44);
+    rebase(0x54);
+    rebase(0x5C);
+    rebase(0x64);
+    uint32_t eax = at<uint32_t>(bank, 0x84);
+    at<uint32_t>(bank, 0x18) += eax;
+    at<uint32_t>(bank, 0x10) += at<uint32_t>(bank, 0x84);
+    kernel::W32(E + 4, 0);
+    uint32_t last = 0;
+    // a table's entry made a pointer: 0 when the table or the entry is none
+    auto field = [&](uint32_t table, uint32_t v) { return table != 0 && v != 0xFFFFFFFFu ? table + v : 0; };
+    for (int32_t i = 0; i < int32_t(at<uint32_t>(bank, 0x40)); i++) {
+        const uint32_t e = at<uint32_t>(bank, 0x44) + uint32_t(i) * 0x28;
+        at<uint32_t>(e, 0x24) = at<uint32_t>(bank, 0x80);
+        const uint32_t group = field(at<uint32_t>(bank, 0x64), at<uint32_t>(e, 0x10));
+        at<uint32_t>(e, 0x10) = group != 0 ? Call(kFindGroup, {group}) : 0;
+        at<uint32_t>(e, 0) = field(at<uint32_t>(bank, 0x64), at<uint32_t>(e, 0));
+        const uint32_t params = field(at<uint32_t>(bank, 0x54), at<uint32_t>(e, 0x14));
+        at<uint32_t>(e, 0x14) = params;
+        at<uint32_t>(e, 0x18) = field(at<uint32_t>(bank, 0x5C), at<uint32_t>(e, 0x18));
+        const uint8_t flags = at<uint8_t>(e, 5);
+        at<uint32_t>(e, 0x1C) += (flags & 2) ? at<uint32_t>(bank, 0x84) : at<uint32_t>(bank, 0x88);
+        if (at<uint8_t>(e, 6) != 0 && (flags & 1)) at<uint8_t>(e, 5) = flags & 0xFE;
+        if (last < params) {
+            if (scaling != 0 && params != 0) {
+                const uint32_t k = CallEax(0x000C8D30, params, {1, 0});
+                if (k != 0xFFFFFFFFu) {
+                    const float scaled = volume * at<float>(params, k * 4 + 8);
+                    at<float>(params, k * 4 + 8) = scaled;
+                    ctx.xmm[0].f[0] = scaled;
+                }
+            }
+            last = at<uint32_t>(e, 0x14);
+        }
+        eax = uint32_t(i + 1);
+        kernel::W32(E + 4, eax);
+    }
+    return eax;
+}
+
+namespace {
+// a sound channel handle (0x962860 table: entry, generation) still live
+bool ChannelLive(uint32_t h) {
+    const uint32_t slot = h & 0xFFF;
+    return int32_t(slot) < 0x200 && h >> 12 == title_global<uint32_t>(slot * 8 + 0x00962864) &&
+           title_global<uint32_t>(slot * 8 + 0x00962860) != 0;
+}
+}  // namespace
+
+// the ambient track (`fade`, eax: handle +4, volume +8, level +0x10, target +0x14, time +0x18, state +0x1c) started
+// as the alias `name` (edx) fading in over `time`: an old track still playing is set fading out (state 2), the alias
+// started on the music channel (0x95f4c4, 0x2c30a0) with no origin, and its voice volume set to the alias volume
+// (0xc59b0, param 0) times the track's volume and level (x87), times the voice's own scale (+0x1c, 0xc44f0). Nothing
+// while ambients are off (0x96d968) or with no name. eax as the code leaves it
+uint32_t S_AmbientPlay(uint32_t fade, uint32_t name, float time) {
+    X86Context& ctx = *t_ctx;
+    using R = X86Context;
+    if (title_global<uint32_t>(0x0096D968) != 0) return title_global<uint32_t>(0x0096D968);
+    if (name == 0) return 0;
+    const uint32_t handle_ref = fade + 4;
+    if (ChannelLive(at<uint32_t>(fade, 4))) {
+        at<uint32_t>(fade, 0x1C) = 2;
+        at<float>(fade, 0x14) = 0.0f;
+        at<float>(fade, 0x18) = 0.0f;
+    }
+    // the start parameters: the out handle (in: the channel), origin (0x82e110) and velocity (0x82e290)
+    GuestArray<uint32_t, 9> p({title_global<uint32_t>(0x0095F4C4), title_global<uint32_t>(0x0082E110), title_global<uint32_t>(0x0082E114),
+                               title_global<uint32_t>(0x0082E118), title_global<uint32_t>(0x0082E11C), title_global<uint32_t>(0x0082E290),
+                               title_global<uint32_t>(0x0082E294), title_global<uint32_t>(0x0082E298), title_global<uint32_t>(0x0082E29C)});
+    const uint32_t local = p.addr();
+    const uint32_t alias = Call(0x000C5810, {name});
+    uint32_t h = 0;
+    if (alias != 0xFFFFFFFFu) {
+        CallRegs(0x002C30A0, {{&R::eax, alias}, {&R::ecx, kernel::R32(local)}, {&R::ebx, 0}},
+                 {local, 0, 1, 0, local + 0x14, local + 4, 0xBF800000, 0xBF800000, 0xBF800000, 0xBF800000});
+        h = kernel::R32(local);
+    }
+    at<uint32_t>(fade, 4) = h;
+    at<float>(fade, 0x10) = 0.0f;
+    at<uint32_t>(fade, 0x1C) = 1;
+    at<float>(fade, 0x14) = time;
+    at<float>(fade, 0x18) = 0.0f;
+    if (!ChannelLive(h)) return h & 0xFFF;
+    const uint32_t ch = CallEax(0x00013890, handle_ref, {});
+    Call(0x000C59B0, {at<uint32_t>(ch, 4), 0, 0x3F800000});
+    double v = X87_ST(0);
+    v = X87(v * double(at<float>(fade, 8)));
+    v = X87(v * double(at<float>(fade, 0x10)));
+    x87_pop(ctx);
+    const float level = float(v);
+    const uint32_t ch2 = CallEax(0x00013890, handle_ref, {});
+    if (at<uint32_t>(ch2, 0) == 0xFFFFFFFFu) return 0xFFFFFFFFu;
+    const float vol = at<float>(ch2, 0x1C) * level;
+    const uint32_t r = Call(0x000C44F0, {at<uint32_t>(ch2, 0), 0, Bits(vol)});
+    at<float>(ch2, 0x10) = level;
+    return r;
+}
+
+namespace {
+// a crossfade track's channel (handle at fade + off) set to the alias volume (0xc59b0, param 0) times the fade's
+// volume (+8) and the track's level (fade + level, x87), stored in the caller's argument slot `slot`, times the
+// voice's scale (+0x1c, 0xc44f0): nothing when the handle is dead. `call` finds the channel with 0x13890 instead of
+// the inline table walk. eax as the code leaves it
+uint32_t CrossfadeApply(uint32_t fade, uint32_t off, uint32_t level, uint32_t slot, bool call) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t h = at<uint32_t>(fade, off);
+    if (!ChannelLive(h)) return h & 0xFFF;
+    auto lookup = [&]() -> uint32_t {
+        if (call) return CallEax(0x00013890, fade + off, {});
+        const uint32_t hh = at<uint32_t>(fade, off);
+        const uint32_t i = hh & 0xFFF;
+        return int32_t(i) < 0x200 && hh >> 12 == title_global<uint32_t>(i * 8 + 0x00962864) ? title_global<uint32_t>(i * 8 + 0x00962860) : 0;
+    };
+    const uint32_t ch = lookup();
+    Call(0x000C59B0, {at<uint32_t>(ch, 4), 0, 0x3F800000});
+    double v = X87_ST(0);
+    v = X87(v * double(at<float>(fade, 8)));
+    v = X87(v * double(at<float>(fade, level)));
+    x87_pop(ctx);
+    const float vol = float(v);
+    kernel::W32(slot, Bits(vol));
+    const uint32_t ch2 = lookup();
+    if (at<uint32_t>(ch2, 0) == 0xFFFFFFFFu) return 0xFFFFFFFFu;
+    const float scaled = at<float>(ch2, 0x1C) * vol;
+    const uint32_t r = Call(0x000C44F0, {at<uint32_t>(ch2, 0), 0, Bits(scaled)});
+    at<float>(ch2, 0x10) = vol;
+    return r;
+}
+}  // namespace
+
+// the music crossfade (`fade`, eax: old track handle +0, new track handle +4, volume +8, the two levels +0xc and
+// +0x10, length +0x14, time +0x18, state +0x1c) moved on by `dt`: state 1 fades the old track in (+0xc falls to 0
+// as +0x10 rises to 1), state 2 the other way, and when the time reaches the length the state ends (0) with the
+// levels at their ends, and in state 2 the new track's sound stopped (0x2c3400) and its handle cleared. Both tracks'
+// voices then set to their levels. Other states do nothing. `slot` is the caller's argument slot of dt, which the
+// code reuses for the levels; eax as the code leaves it
+uint32_t S_UpdateCrossfade(uint32_t fade, uint32_t slot) {
+    const uint32_t state = at<uint32_t>(fade, 0x1C);
+    if (state != 1 && state != 2) return state;
+    const float one = g(0x0083EB20);
+    const float t = std::bit_cast<float>(kernel::R32(slot)) + at<float>(fade, 0x18);
+    const float len = at<float>(fade, 0x14);
+    const float up = t / len;
+    const float down = one - up;
+    at<float>(fade, 0x18) = t;
+    const bool running = t < len || std::isnan(t) || std::isnan(len);
+    if (state == 1) {
+        at<float>(fade, 0x10) = up;
+        at<float>(fade, 0x0C) = down;
+        if (!running) {
+            at<float>(fade, 0x10) = one;
+            at<float>(fade, 0x0C) = 0.0f;
+            at<uint32_t>(fade, 0x1C) = 0;
+        }
+        CrossfadeApply(fade, 0, 0x0C, slot, false);
+        return CrossfadeApply(fade, 4, 0x10, slot, false);
+    }
+    at<float>(fade, 0x0C) = up;
+    at<float>(fade, 0x10) = down;
+    if (!running) {
+        at<float>(fade, 0x10) = 0.0f;
+        at<float>(fade, 0x0C) = one;
+        at<uint32_t>(fade, 0x1C) = 0;
+        StackDepth push_ebx(4);
+        using R = X86Context;
+        if (CallRegs(0x00013890, {{&R::eax, fade + 4}, {&R::ebx, fade + 4}, {&R::esi, fade}}, {}) != 0) {
+            const uint32_t ch = CallRegs(0x00013890, {{&R::eax, fade + 4}, {&R::ebx, fade + 4}, {&R::esi, fade}}, {});
+            CallRegs(0x002C3400, {{&R::eax, ch}, {&R::ebx, fade + 4}, {&R::esi, fade}, {&R::edi, ch}}, {});
+            at<uint32_t>(fade, 4) = 0;
+        }
+    }
+    CrossfadeApply(fade, 0, 0x0C, slot, true);
+    return CrossfadeApply(fade, 4, 0x10, slot, true);
+}
+
+namespace {
+// a voice parameter's value for a start: the given one when above 0 (0x83eafc), else the alias's own (0xc59b0 of
+// `param` with `fallback`, x87, stored as a float)
+uint32_t StartParam(float given, uint32_t alias, uint32_t param, uint32_t fallback) {
+    X86Context& ctx = *t_ctx;
+    if (given > g(0x0083EAFC)) return Bits(given);
+    Call(0x000C59B0, {alias, param, fallback});
+    const float v = float(X87_ST(0));
+    x87_pop(ctx);
+    return Bits(v);
+}
+}  // namespace
+
+// a sound alias (edi) started on the channel `ch` (esi: voice handle +0, alias +4, flag byte +9 from al, the voice
+// parameters 1 +0xc, 0 +0x10, 0x19 +0x14, 0x1a +0x18, scale +0x1c, owner +0x20): a voice made (SndVoice_Create, any
+// slot from the last argument) and given its owner (0xc3fb0, ebx); the alias's group name looked at against "SFX" and
+// "MUSIC" (unused); the scale set to 1; the volume (param 0, times the scale), pitch (1), the distances 0x19 and 0x1a
+// (defaults 50 and 1500) and 0x1c = 4 set from the arguments or the alias; the origin and velocity copied to the
+// voice (0xc4690, 0xc47d0) and the voice played (0xc5400). The code keeps the parameters in the argument slots of
+// the last argument (E+0x20) and the origin (E+0x14); eax the owner, or -1 when no voice was free
+uint32_t S_StartAliasVoice2(uint32_t E, uint8_t flag, uint32_t ch, uint32_t alias, uint32_t owner_ebx) {
+    const float volume = std::bit_cast<float>(kernel::R32(E + 4));
+    const float pitch = std::bit_cast<float>(kernel::R32(E + 8));
+    const float near_d = std::bit_cast<float>(kernel::R32(E + 0xC));
+    const float far_d = std::bit_cast<float>(kernel::R32(E + 0x10));
+    const uint32_t origin = kernel::R32(E + 0x14);
+    const uint32_t velocity = kernel::R32(E + 0x18);
+    const uint32_t owner = kernel::R32(E + 0x1C);
+    const uint32_t any_slot = kernel::R32(E + 0x20) & 0xFF;
+    at<uint32_t>(ch, 4) = alias;
+    at<uint8_t>(ch, 9) = flag;
+    const uint32_t voice = Call(0x000C3D00, {alias, any_slot});
+    at<uint32_t>(ch, 0) = voice;
+    if (voice == 0xFFFFFFFFu) return voice;
+    Call(0x000C3FB0, {voice, owner_ebx});
+    uint32_t group = Call(0x000C5990, {alias});
+    if (group < 0x10000) group = 0x0083755C;
+    if (Call(0x001F1443, {group, 0x0083755C}) != 0) Call(0x001F1443, {group, 0x00837554});
+    at<float>(ch, 0x1C) = g(0x0083EB20);
+    uint32_t v = StartParam(volume, alias, 0, 0x3F800000);
+    kernel::W32(E + 0x20, v);
+    if (at<uint32_t>(ch, 0) != 0xFFFFFFFFu) {
+        const float scaled = at<float>(ch, 0x1C) * std::bit_cast<float>(v);
+        Call(0x000C44F0, {at<uint32_t>(ch, 0), 0, Bits(scaled)});
+        at<uint32_t>(ch, 0x10) = kernel::R32(E + 0x20);
+    }
+    v = StartParam(pitch, alias, 1, 0x3F800000);
+    kernel::W32(E + 0x20, v);
+    if (at<uint32_t>(ch, 0) != 0xFFFFFFFFu) {
+        Call(0x000C44F0, {at<uint32_t>(ch, 0), 1, v});
+        at<uint32_t>(ch, 0xC) = kernel::R32(E + 0x20);
+    }
+    const uint32_t far_v = StartParam(far_d, alias, 0x1A, 0x44BB8000);
+    kernel::W32(E + 0x14, far_v);
+    const uint32_t near_v = StartParam(near_d, alias, 0x19, 0x42480000);
+    kernel::W32(E + 0x20, near_v);
+    if (at<uint32_t>(ch, 0) != 0xFFFFFFFFu) {
+        Call(0x000C44F0, {at<uint32_t>(ch, 0), 0x19, near_v});
+        Call(0x000C44F0, {at<uint32_t>(ch, 0), 0x1A, far_v});
+        Call(0x000C44F0, {at<uint32_t>(ch, 0), 0x1C, 0x40800000});
+        at<uint32_t>(ch, 0x14) = near_v;
+        at<uint32_t>(ch, 0x18) = far_v;
+        if (at<uint32_t>(ch, 0) != 0xFFFFFFFFu) {
+            GuestArray<uint32_t, 3> vec({at<uint32_t>(origin, 0), at<uint32_t>(origin, 4), at<uint32_t>(origin, 8)});
+            Call(0x000C4690, {at<uint32_t>(ch, 0), vec.addr()});
+            if (at<uint32_t>(ch, 0) != 0xFFFFFFFFu) {
+                for (uint32_t i = 0; i < 3; i++) at<uint32_t>(vec.addr(), i * 4) = at<uint32_t>(velocity, i * 4);
+                Call(0x000C47D0, {at<uint32_t>(ch, 0), vec.addr()});
+            }
+        }
+    }
+    Call(0x000C5400, {at<uint32_t>(ch, 0)});
+    at<uint32_t>(ch, 0x20) = owner;
+    return owner;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(000C6390) {
@@ -2816,4 +3143,40 @@ DECOMP_FUNC(000CB0F0) {
 DECOMP_FUNC(0031E710) {
     ctx.eax = decomp::SoundMenu_Draw(ctx.ecx);
     decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(000CB200) {
+    ctx.eax = decomp::Snd_UpdateTime();
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the counts (or 0)
+DECOMP_FUNC(000C35A0) {
+    ctx.eax = decomp::SndVoice_AllocPools(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdecl: the load request
+DECOMP_FUNC(000C8DE0) {
+    ctx.eax = decomp::SndBank_Relocate(ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the track in eax, the alias name in edx; stdcall: the fade time
+DECOMP_FUNC(002CE370) {
+    ctx.eax = decomp::S_AmbientPlay(ctx.eax, ctx.edx, decomp::ArgF(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the crossfade in eax; stdcall: the frame time
+DECOMP_FUNC(002C8830) {
+    ctx.eax = decomp::S_UpdateCrossfade(ctx.eax, ctx.esp + 4);
+    ctx.esp += 4 + 4;
+}
+
+// the flag in al, the owner handle in ebx, the channel in esi, the alias in edi; stdcall: volume, pitch, the two
+// distances, origin, velocity, owner, any slot
+DECOMP_FUNC(002BD770) {
+    ctx.eax = decomp::S_StartAliasVoice2(ctx.esp, uint8_t(ctx.eax), ctx.esi, ctx.edi, ctx.ebx);
+    ctx.esp += 4 + 0x20;
 }
