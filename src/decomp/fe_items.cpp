@@ -1,5 +1,6 @@
 // Front-end drawing helpers, decompiled: a menu item's colour set from its state, the dialog manager's backdrop and
-// panel drawn, and the pause overlay's fades and colours updated.
+// panel drawn, the pause overlay's fades and colours updated, a text element set up and the difficulty menu's
+// pictures shown.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 //
@@ -267,7 +268,99 @@ void CL_UpdatePauseOverlay(uint32_t self, uint32_t arg_slot) {
     VCall(at<uint32_t>(self, 0x2C), 0x90, {color});
 }
 
+// UIText_Init: a text element set up in place (vtable 0x8298B8): its strings (+0x1c the text from text, +0x54 empty),
+// its id (+0x18), position (+0x2c, +0x30), scales (+0x38.. from scale, the others 0x922EB8), font flags (+0x50),
+// its style (+0x5c: the two flag bytes and 4, 1 more with +0x53), alpha 1, layer 4; a fade (+0x24 vtable, the time
+// clamped to 0..0x83EB9C plus seconds * 1000, by 0x83EC68) unless the style is 8 (then +8 the raw time)
+uint32_t UIText_Init(uint32_t self, uint32_t id, uint32_t text, uint32_t x, uint32_t y, int32_t time, int32_t seconds,
+                     uint32_t scale, uint8_t flags_a, uint8_t flags_b, uint32_t font) {
+    at<uint8_t>(self, 0x10) = 4;
+    at<uint32_t>(self, 4) = Bits(g(0x0083EB20));
+    at<uint32_t>(self, 0) = 0x008298B8;
+    CallReg(&X86Context::ecx, self + 0x1C, 0x0011D5D0, {0});
+    const uint32_t dflt = title_global<uint32_t>(0x00922EB8);
+    for (uint32_t k = 0x20; k <= 0x4C; k += 4) at<uint32_t>(self, k) = dflt;
+    at<uint32_t>(self, 0x50) = 0;
+    CallReg(&X86Context::ecx, self + 0x54, 0x0011D5D0, {0});
+    at<uint32_t>(self, 0x18) = id;
+    CallReg(&X86Context::ecx, self + 0x1C, 0x0011DD20, {text});
+    at<uint32_t>(self, 0x2C) = x;
+    at<uint32_t>(self, 0x30) = y;
+    at<uint32_t>(self, 0x34) = 0;
+    float t = float(time);
+    if (seconds == 8) {
+        at<float>(self, 8) = t;
+    } else {
+        if (0.0f > t) t = 0.0f;
+        else if (t > g(0x0083EB9C)) t = g(0x0083EB9C);
+        float fade = float(Wrap(uint32_t(seconds) * 1000u));
+        fade = fade + t;
+        fade = fade * g(0x0083EC68);
+        VCall(self, 0x24, {Bits(fade)});
+    }
+    at<uint32_t>(self, 0x38) = scale;
+    at<uint32_t>(self, 0x3C) = scale;
+    at<uint32_t>(self, 0x40) = 0;
+    at<uint32_t>(self, 0x44) = scale;
+    at<uint32_t>(self, 0x48) = scale;
+    at<uint32_t>(self, 0x4C) = 0;
+    at<uint32_t>(self, 0x58) = 0xFFFFFFFF;
+    at<uint32_t>(self, 0x50) = font;
+    CallReg(&X86Context::ecx, self + 0x54, 0x0011DD20, {kEmpty});
+    const uint8_t style = uint8_t(flags_b | flags_a | 4);
+    at<uint32_t>(self, 0x14) = 0;
+    at<uint8_t>(self, 0x5C) = style;
+    if (at<uint8_t>(self, 0x53) != 0) at<uint8_t>(self, 0x5C) = style | 1;
+    return self;
+}
+
+// FE_SetDifficultyPicture: the difficulty menu's three pictures (named by 0x82B24C and the number, found in the
+// panel +0x34 by 0x321650 and then by their place in its list; not found reads the slot before the list) shown for
+// selected and hidden for the others; the menu's two arrows (+0x3c, +0x40) by its selection (+0x22: first, last or
+// between)
+void FE_SetDifficultyPicture(uint32_t menu, int32_t selected) {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    const uint32_t name = entry - 0xC;  // the game's 12-byte frame buffer
+    Depth frame(entry - 0x18);
+    for (int32_t i = 0; i < 3; i++) {
+        Call(0x001EE901, {name, 0x0082B24C, uint32_t(i)});
+        const uint32_t panel = at<uint32_t>(menu, 0x34);
+        const uint32_t found = CallEax(0x00321650, panel, {name});
+        const uint32_t list = at<uint32_t>(panel, 0);
+        const uint32_t end = list + at<uint32_t>(panel, 8) * 4;
+        int32_t index = -1;
+        for (uint32_t p = list; p != end; p += 4) {
+            if (kernel::R32(p) == found) {
+                index = int32_t((p - list) >> 2);
+                break;
+            }
+        }
+        VCall(kernel::R32(list + uint32_t(index) * 4), 0x34, {i == selected ? 1u : 0u});
+    }
+    const int16_t selection = at<int16_t>(menu, 0x22);
+    const uint32_t first = selection == 0 ? 0u : 0x3F800000u;
+    const uint32_t second = selection == 0 || selection == 1 ? 0x3F800000u : 0u;
+    VCall(at<uint32_t>(menu, 0x3C), 0x7C, {first});
+    VCall(at<uint32_t>(menu, 0x40), 0x7C, {second});
+}
+
 }  // namespace decomp
+
+// the text in esi, ten arguments (ret 0x28); eax the text
+DECOMP_FUNC(00315B10) {
+    using decomp::Arg;
+    ctx.eax = decomp::UIText_Init(ctx.esi, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), int32_t(Arg(ctx, 4)),
+                                  int32_t(Arg(ctx, 5)), Arg(ctx, 6), uint8_t(Arg(ctx, 7)), uint8_t(Arg(ctx, 8)),
+                                  Arg(ctx, 9));
+    ctx.esp += 4 + 0x28;
+}
+
+// the menu in edi, the selected one on the stack (ret 4)
+DECOMP_FUNC(00325D60) {
+    decomp::FE_SetDifficultyPicture(ctx.edi, int32_t(decomp::Arg(ctx, 0)));
+    ctx.esp += 4 + 4;
+}
 
 // the item in ecx
 DECOMP_FUNC(0031FD80) {
