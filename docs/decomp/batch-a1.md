@@ -11,3 +11,12 @@
 | UintMap_Find (a key's value in a map kept as a binary tree in an array) | 0x000231F0 | stream.cpp | checked in play (300 calls) and 20,000 made-up maps (empty entries, misses), all identical; a planted change caught |
 | ZoneTextureMap_Lookup (a texture's record by name hash) | 0x00024ED0 | stream.cpp | checked in play (200 calls) and 20,000 made-up managers and names, all identical |
 | ZoneMeshFileMap_Lookup (a mesh file's record by name hash) | 0x00024FC0 | stream.cpp | checked in play (10 calls) and 20,000 made-up cases, all identical |
+| MemContext_Pop (a memory context's top popped down to its mark) | 0x0028C690 | stream.cpp | checked in play (300 calls) and 20,000 made-up stacks, all identical |
+| Zone_Release_r (a zone's and its children's reference counts lowered) | 0x0028C780 | stream.cpp | checked in play and 10,000 made-up zone trees, all identical incl. registers |
+| Zone_AddRef_r (a zone's and its children's reference counts raised) | 0x0028C7D0 | stream.cpp | checked in play (10 calls) and 10,000 made-up zone trees, all identical |
+| Zone_FindUnloadedChild (a zone's first child not loaded in the pak) | 0x0028C820 | stream.cpp | checked in play (300 calls) and 20,000 made-up cases, all identical |
+| Zone_UpdatePriority (a zone's load priority, kept per frame) | 0x0028C870 | stream.cpp | checked in play (300 calls) and 20,000 made-up zones (largest float, -1, NaN, every state), all identical incl. eax (lahf) and xmm0 |
+| Stream_SeekNextItem (a request moved to its next item's offset) | 0x0028C240 | stream.cpp | checked in play (10 calls) and 20,000 made-up requests, all identical; a planted change caught |
+| StreamMem_CountUsed (the stream memory's slots in use) | 0x0028D480 | stream.cpp | checked in play (10 calls) and 20,000 made-up bit sets, all identical |
+| Stream_ReadInt (an int read from a stream, byte-swapped when set) | 0x000557C0 | stream.cpp | checked in play (300 calls) and 20,000 made-up memory streams (short reads, swap on and off), all identical |
+| Stream_ReadUInt (the same for an unsigned int) | 0x00055800 | stream.cpp | checked in play (100 calls) and 20,000 made-up streams, all identical |

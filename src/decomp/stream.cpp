@@ -243,6 +243,151 @@ uint32_t ZoneMap_Lookup(X86Context& c, uint32_t mgr, uint32_t map, uint32_t coun
     return result;
 }
 
+// MemContext_Pop: the top of the context's stack (count +0x374, entries +0x378) returned; then entries popped down to
+// and with the -1 mark below them (the index clamped at 0). ecx the count left, as the game leaves it
+uint32_t MemContext_Pop(X86Context& c, uint32_t ctx_) {
+    auto clamp = [](uint32_t v) { return Wrap(v) <= 0 ? 0u : v; };
+    const uint32_t top = at<uint32_t>(ctx_, 0x378 + clamp(at<uint32_t>(ctx_, 0x374) - 1) * 4);
+    uint32_t& count = at<uint32_t>(ctx_, 0x374);
+    do {
+        if (count) count = count - 1;
+    } while (at<uint32_t>(ctx_, 0x378 + clamp(count - 1) * 4) != 0xFFFFFFFFu);
+    c.ecx = count;
+    if (count) c.ecx = count = count - 1;
+    return top;
+}
+
+// Zone_Release_r (delta -1) and Zone_AddRef_r (+1): the zone's reference count (+0x2c) changed and its children's in
+// turn (count +0x1c, their addresses +0x20). eax the child count, ecx and edx as the innermost call leaves them
+void Zone_AdjustRefs_r(X86Context& c, uint32_t zone, uint32_t delta) {
+    c.ecx = at<uint32_t>(zone, 0x2C) + delta;
+    at<uint32_t>(zone, 0x2C) = c.ecx;
+    c.eax = at<uint32_t>(zone, 0x1C);
+    for (uint32_t i = 0; i < c.eax; i++) {
+        const uint32_t index = i < at<uint32_t>(zone, 0x1C) ? i : 0;
+        c.edx = at<uint32_t>(at<uint32_t>(zone, 0x20), index * 4);
+        Zone_AdjustRefs_r(c, c.edx, delta);
+        c.eax = at<uint32_t>(zone, 0x1C);
+    }
+    c.eax = at<uint32_t>(zone, 0x1C);
+}
+
+// Zone_FindUnloadedChild: the zone's first child (count +0x1c, addresses +0x20) with no pak slot (+0x28 -1), an
+// empty slot in the pak (+0x38 by slot) or a slot whose state (+0xdc) is 3; else 0. ecx and edx (the index) as the
+// game leaves them
+uint32_t Zone_FindUnloadedChild(X86Context& c, uint32_t zone, uint32_t pak) {
+    const uint32_t count = at<uint32_t>(zone, 0x1C);
+    c.edx = 0;
+    for (; c.edx < count; c.edx++) {
+        const uint32_t child = at<uint32_t>(at<uint32_t>(zone, 0x20), (c.edx < count ? c.edx : 0) * 4);
+        c.ecx = at<uint32_t>(child, 0x28);
+        if (c.ecx == 0xFFFFFFFFu) return child;
+        c.ecx = at<uint32_t>(pak, c.ecx * 4 + 0x38);
+        if (c.ecx == 0) return child;
+        const bool loaded = at<uint32_t>(c.ecx, 0xDC) == 3;
+        c.ecx = (c.ecx & ~0xFFu) | uint32_t(loaded);
+        if (loaded) return child;
+    }
+    return 0;
+}
+
+// Zone_UpdatePriority: the zone's priority, kept per frame (+0x40 the frame, +0x3c the value): the distance (+0x34,
+// or +0x30 when that is the largest float); the largest float when +0x34 is -1, or +0x30 is -1 and +0x34 the
+// largest; 0 for a zone in a state the game's jump table sends to the slot test (0x28c904, 0x28c8fc) when it has a
+// pak slot. eax (ah the last compare's flags), edx and xmm0..xmm3 as the game leaves them
+void Zone_UpdatePriority(X86Context& c, uint32_t zone) {
+    X86Xmm& x0 = c.xmm[0];
+    const uint32_t frame = title_global<uint32_t>(kFrame);
+    c.edx = frame;
+    if (at<uint32_t>(zone, 0x40) == frame) {
+        LoadSs(x0, at<uint32_t>(zone, 0x3C));
+        return;
+    }
+    LoadSs(x0, at<uint32_t>(zone, 0x34));
+    LoadSs(c.xmm[2], title_global<uint32_t>(kFltMax));
+    if (x0.f[0] == c.xmm[2].f[0]) LoadSs(x0, at<uint32_t>(zone, 0x30));
+    LoadSs(c.xmm[3], at<uint32_t>(zone, 0x34));
+    LoadSs(c.xmm[1], title_global<uint32_t>(kNoDistance));
+    // lahf after each ucomiss: ah 0x42 when the compare that returns the largest float found them equal
+    const uint32_t equal_ah = (c.eax & 0xFFFF00FFu) | 0x4200u;
+    if (c.xmm[3].f[0] == c.xmm[1].f[0]) {
+        x0 = c.xmm[2];
+        c.eax = equal_ah;
+        return;
+    }
+    LoadSs(c.xmm[3], at<uint32_t>(zone, 0x30));
+    if (c.xmm[3].f[0] == c.xmm[1].f[0]) {
+        LoadSs(c.xmm[1], at<uint32_t>(zone, 0x34));
+        if (c.xmm[1].f[0] == c.xmm[2].f[0]) {
+            x0 = c.xmm[2];
+            c.eax = equal_ah;
+            return;
+        }
+    }
+    c.eax = at<uint32_t>(zone, 0);
+    if (c.eax <= 7) {
+        c.eax = title_global<uint8_t>(0x0028C904 + c.eax);
+        if (title_global<uint32_t>(0x0028C8FC + c.eax * 4) == 0x0028C8E5 && at<uint32_t>(zone, 0x28) != 0xFFFFFFFFu)
+            for (int i = 0; i < 4; i++) x0.u[i] = 0;
+    }
+    at<uint32_t>(zone, 0x40) = frame;
+    at<uint32_t>(zone, 0x3C) = x0.u[0];
+}
+
+// Stream_SeekNextItem: the request's place in its file (+0xd8) set to the next item's offset (the item +0xd4 of the
+// file's entry +0x80 in the 24-byte entries of +0x7c's +8: the item's 20-byte record and its section's 28-byte base),
+// or the request marked done (+0xe0 3, +0xd8 0) past its last item. eax and edx as the game leaves them
+void Stream_SeekNextItem(X86Context& c, uint32_t req) {
+    const uint32_t off = at<uint32_t>(req, 0x80) * 24;
+    const uint32_t item = at<uint32_t>(req, 0xD4);
+    const uint32_t file = at<uint32_t>(req, 0x7C);
+    if (item == at<uint16_t>(at<uint32_t>(file, 8) + off, 0xE)) {
+        at<uint32_t>(req, 0xE0) = 3;
+        at<uint32_t>(req, 0xD8) = 0;
+        c.eax = off, c.edx = item;
+        return;
+    }
+    const uint32_t entry = at<uint32_t>(file, 8) + off;
+    const uint32_t records = at<uint32_t>(entry, 0x14);
+    const uint32_t sections = at<uint32_t>(entry, 0x10);
+    const uint32_t rec = records + item * 20;
+    const uint32_t value = at<uint32_t>(at<uint32_t>(rec, 0xC) * 0x1C + sections, 0x14) + at<uint32_t>(rec, 0x10);
+    at<uint32_t>(req, 0xD8) = value;
+    c.eax = value, c.edx = rec;
+}
+
+// StreamMem_CountUsed: the stream memory's slots (count +0x10) whose bit is set in either of the two bit sets at bits
+// (+0 and +8); ecx the last word index and edx the last bit, as the game leaves them
+uint32_t StreamMem_CountUsed(X86Context& c, uint32_t mem, uint32_t bits) {
+    const uint32_t count = at<uint32_t>(mem, 0x10);
+    uint32_t used = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        c.edx = 1u << (i & 31);
+        c.ecx = uint32_t(Wrap(i) >> 5);
+        if ((at<uint32_t>(bits, c.ecx * 4) & c.edx) || (at<uint32_t>(bits, c.ecx * 4 + 8) & c.edx)) used++;
+    }
+    return used;
+}
+
+// Stream_ReadInt and Stream_ReadUInt: four bytes read from the stream (its read at vtable +4) into the game's own
+// stack slot (slot: the caller's ecx pushed there first, so a short read leaves that), byte-swapped when 0x902269 is
+// set. ecx the value and edx as the read and the swap leave them
+uint32_t Stream_ReadInt(X86Context& c, uint32_t stream) {
+    const uint32_t entry = c.esp;
+    const uint32_t slot = entry - 4;
+    at<uint32_t>(slot, 0) = c.ecx;
+    c.esp = slot;
+    CallScratch(at<uint32_t>(at<uint32_t>(stream, 0), 4), {{&X86Context::ecx, stream}}, {slot, 4});
+    c.esp = entry;
+    if (title_global<uint8_t>(kSwapBytes)) {
+        const uint32_t v = at<uint32_t>(slot, 0);
+        c.edx = (c.edx & ~0xFFu) | ((v >> 16) & 0xFF);
+        at<uint32_t>(slot, 0) = __builtin_bswap32(v);
+    }
+    c.ecx = at<uint32_t>(slot, 0);
+    return c.ecx;
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -298,5 +443,59 @@ DECOMP_FUNC(00024ED0) {
 // ZoneMeshFileMap_Lookup: the manager in edi, the key in ecx, the name in eax
 DECOMP_FUNC(00024FC0) {
     ctx.eax = decomp::ZoneMap_Lookup(ctx, ctx.edi, 0x38, 0x40, 0x44, ctx.ecx, ctx.eax, ctx.esp - 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// MemContext_Pop: the context in edx
+DECOMP_FUNC(0028C690) {
+    ctx.eax = decomp::MemContext_Pop(ctx, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// Zone_Release_r: ecx passed on to each call, the zone on the stack (removed by the function)
+DECOMP_FUNC(0028C780) {
+    decomp::Zone_AdjustRefs_r(ctx, Arg(ctx, 0), 0xFFFFFFFFu);
+    ctx.esp += 8;
+}
+
+// Zone_AddRef_r: ecx passed on to each call, the zone on the stack (removed by the function)
+DECOMP_FUNC(0028C7D0) {
+    decomp::Zone_AdjustRefs_r(ctx, Arg(ctx, 0), 1);
+    ctx.esp += 8;
+}
+
+// the zone in esi, the pak on the stack (removed by the function)
+DECOMP_FUNC(0028C820) {
+    ctx.eax = decomp::Zone_FindUnloadedChild(ctx, ctx.esi, Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the zone in ecx; the priority in xmm0
+DECOMP_FUNC(0028C870) {
+    decomp::Zone_UpdatePriority(ctx, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the request in ecx
+DECOMP_FUNC(0028C240) {
+    decomp::Stream_SeekNextItem(ctx, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the memory in ecx, the bit sets in edi
+DECOMP_FUNC(0028D480) {
+    ctx.eax = decomp::StreamMem_CountUsed(ctx, ctx.ecx, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// Stream_ReadInt: the stream in ecx
+DECOMP_FUNC(000557C0) {
+    ctx.eax = decomp::Stream_ReadInt(ctx, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// Stream_ReadUInt: the same code; the stream in ecx
+DECOMP_FUNC(00055800) {
+    ctx.eax = decomp::Stream_ReadInt(ctx, ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
