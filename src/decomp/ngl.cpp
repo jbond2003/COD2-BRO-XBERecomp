@@ -2106,15 +2106,33 @@ void InsertionSort(PairLess less, uint32_t first, uint32_t last) {
     }
 }
 
-// std::_Unguarded_partition (opaque keys): the pairs around a median split into those before, equal to and after
-// it. Returns the equal range's first and last pairs
-void UnguardedPartitionOpaque(uint32_t first, uint32_t last, uint32_t& out_first, uint32_t& out_last) {
-    const PairLess less = OpaqueLess;
+// whether neither pair goes before the other
+bool Equiv(PairLess less, uint32_t a, uint32_t b) { return !Less(less, a, b) && !Less(less, b, a); }
+
+// std::_Unguarded_partition: the pairs around a median split into those before, equal to and after it. Returns the
+// equal range's first and last pairs. The translucent build (`unrolled`) scans the run equal to the median upward
+// four pairs at a time while four are left (its end compared signed), then one at a time
+void UnguardedPartition(PairLess less, bool unrolled, uint32_t first, uint32_t last, uint32_t& out_first,
+                        uint32_t& out_last) {
     const uint32_t mid = Elem(first, Count(first, last) / 2);
     Median(less, first, mid, last - 8, 0);
     uint32_t pfirst = mid, plast = mid + 8;
-    while (first < pfirst && !Less(less, pfirst - 8, pfirst) && !Less(less, pfirst, pfirst - 8)) pfirst -= 8;
-    while (plast < last && !Less(less, plast, pfirst) && !Less(less, pfirst, plast)) plast += 8;
+    while (first < pfirst && Equiv(less, pfirst - 8, pfirst)) pfirst -= 8;
+    bool scanned = false;
+    if (unrolled && int32_t(last - plast + 7) / 8 >= 4) {
+        do {
+            uint32_t k = 0;
+            while (k < 4 && Equiv(less, plast + k * 8, pfirst)) k++;
+            if (k < 4) {
+                plast += k * 8;
+                scanned = true;
+                break;
+            }
+            plast += 32;
+        } while (int32_t(plast) < int32_t(last - 24));
+    }
+    if (!scanned)
+        while (plast < last && Equiv(less, plast, pfirst)) plast += 8;
     uint32_t gfirst = plast, glast = pfirst;
     for (;;) {
         for (; gfirst < last; gfirst += 8) {
@@ -2152,8 +2170,7 @@ void UnguardedPartitionOpaque(uint32_t first, uint32_t last, uint32_t& out_first
 }
 
 // std::_Sort: partitions while more than 32 pairs are left and the depth budget lasts (the smaller side by
-// recursion), a heap sort when it runs out, an insertion sort at the end. The translucent partition is still the
-// game's (0x00074e50, cdecl (pair out, first, last, pred))
+// recursion), a heap sort when it runs out, an insertion sort at the end
 void SortNodes(bool opaque, uint32_t first, uint32_t last, int32_t ideal, uint32_t pred) {
     const PairLess less = opaque ? OpaqueLess : TranslucentLess;
     int32_t n = Count(first, last);
@@ -2164,13 +2181,7 @@ void SortNodes(bool opaque, uint32_t first, uint32_t last, int32_t ideal, uint32
             return;
         }
         uint32_t pf, pl;
-        if (opaque) {
-            UnguardedPartitionOpaque(first, last, pf, pl);
-        } else {
-            GuestArray<uint32_t, 2> pair({0, 0});
-            Call(0x00074E50, {pair.addr(), first, last, pred});
-            pf = at<uint32_t>(pair.addr(), 0), pl = at<uint32_t>(pair.addr(), 4);
-        }
+        UnguardedPartition(less, !opaque, first, last, pf, pl);
         ideal = ideal / 2 + (ideal / 2) / 2;
         if (int32_t((pf - first) & ~7u) < int32_t((last - pl) & ~7u)) {
             SortNodes(opaque, first, pf, ideal, pred);
@@ -2251,16 +2262,21 @@ DECOMP_FUNC(00074540) {
     decomp::ReturnCdecl(ctx);
 }
 
-// std_UnguardedPartition_OpaqueNodes (pair out, first, last, pred; cdecl): eax the pair out
-DECOMP_FUNC(00074C90) {
+// std_UnguardedPartition_OpaqueNodes / _TranslucentNodes (pair out, first, last, pred; cdecl): eax the pair out
+namespace {
+void PartitionWrapper(X86Context& ctx, bool opaque) {
     uint32_t pf = 0, pl = 0;
-    decomp::UnguardedPartitionOpaque(Arg(ctx, 1), Arg(ctx, 2), pf, pl);
+    decomp::UnguardedPartition(opaque ? decomp::OpaqueLess : decomp::TranslucentLess, !opaque, Arg(ctx, 1), Arg(ctx, 2),
+                               pf, pl);
     const uint32_t out = Arg(ctx, 0);
     decomp::at<uint32_t>(out, 4) = pl;
     decomp::at<uint32_t>(out, 0) = pf;
     ctx.eax = out;
     decomp::ReturnCdecl(ctx);
 }
+}  // namespace
+DECOMP_FUNC(00074C90) { PartitionWrapper(ctx, true); }   // std_UnguardedPartition_OpaqueNodes
+DECOMP_FUNC(00074E50) { PartitionWrapper(ctx, false); }  // std_UnguardedPartition_TranslucentNodes
 
 // A point light evaluated at a position, the first object light, and a poly builder's vertex.
 namespace decomp {
