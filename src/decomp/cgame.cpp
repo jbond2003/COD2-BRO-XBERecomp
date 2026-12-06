@@ -276,6 +276,228 @@ uint32_t CG_DrawRotatedPic(float x, float y, float w, float h, uint32_t shader, 
     return CallEax(title_global<uint32_t>(kDrawQuadFn), shader, {L + 0x24, 0x00839A3C, shader});
 }
 
+namespace {
+
+constexpr uint32_t kSnapshot = 0x00971AA8;      // cg.snap
+constexpr uint32_t kTime = 0x0097253C;          // cg.time
+constexpr uint32_t kWeaponDefs = 0x0095F4D8;    // bg_weaponDefs (pointers)
+constexpr uint32_t kHudElems = 0x0094CC88;      // the 16 client HUD elements, 0x7c bytes each
+constexpr uint32_t kSelectWeapon = 0x002CDE20;  // CG_SelectWeapon(esi weapon)
+constexpr uint32_t kCycleWeapon = 0x0027DCB0;   // CG_CycleWeapon(forward, 0)
+constexpr uint32_t kSetVmCvar = 0x0029FE40;     // the vmCvar (argument) set to the text in eax
+constexpr uint32_t kArgv = 0x002794B0;          // CG_Argv(eax index)
+
+// whether a weapon command may run: a snapshot, no 0x4000 in ps flags (0x0097257c) and none of mask in the weapon
+// state (0x00972610)
+bool WeaponCommandAllowed(uint32_t mask) {
+    if (title_global<uint32_t>(kSnapshot) == 0) return false;
+    if (title_global<uint32_t>(0x0097257C) & 0x4000) return false;
+    return (title_global<uint32_t>(0x00972610) & mask) == 0;
+}
+
+// weapon switches wait cg_weaponCycleDelay (0x0094abb4) since the last one (the vmCvar 0x0094c230, its value +0xc)
+bool WeaponCycleReady() {
+    return Wrap(uint32_t(title_global<int32_t>(kTime)) - title_global<uint32_t>(0x0094C23C)) >=
+           title_global<int32_t>(0x0094ABB4);
+}
+
+// "prevweap" / "nextweap"
+void CycleCommand(uint32_t forward) {
+    if (!WeaponCommandAllowed(0x100000) || !WeaponCycleReady()) return;
+    const uint32_t text = Call(kVa, {0x0082DED4, uint32_t(title_global<int32_t>(kTime))});  // "%i"
+    CallEax(kSetVmCvar, text, {0x0094C230});
+    Call(kCycleWeapon, {forward, 0});
+}
+
+}  // namespace
+
+void CG_PrevWeapon_f() { CycleCommand(0); }
+void CG_NextWeapon_f() { CycleCommand(1); }
+
+// "weapon <name or number>": the weapon of that name (its hash looked up), else the number, selected
+void CG_Weapon_f() {
+    if (!WeaponCommandAllowed(0x100000)) return;
+    const uint32_t name = CallEax(kArgv, 1, {});
+    uint32_t weapon = 0;
+    if (name != 0 && at<uint8_t>(name, 0) != 0) {
+        const uint32_t hash = CallReg(&X86Context::edx, name, 0x00292FE0, {});  // Com_HashKeyNoCase
+        weapon = CallReg(&X86Context::esi, hash, 0x002ACB00, {}) & 0xFF;        // BG_FindWeaponIndexForHash
+    }
+    if (weapon == 0) {
+        weapon = Call(kAtol, {CallEax(kArgv, 1, {})});
+        if (weapon == 0) return;
+    }
+    CallReg(&X86Context::esi, weapon, kSelectWeapon, {});
+}
+
+// "weapalt": the current weapon's (0x00947fa4) alternate (def +0x718) if the player has it; without one a message
+void CG_AltWeapon_f() {
+    if (!WeaponCommandAllowed(0x106000) || !WeaponCycleReady()) return;
+    const uint32_t def = at<uint32_t>(title_global<uint32_t>(kWeaponDefs), title_global<uint32_t>(0x00947FA4) * 4);
+    const uint32_t alternate = at<uint32_t>(def, 0x718);
+    if (alternate == 0) {
+        Call(0x002D03C0, {0x00838794, 0x00838B84, 0});  // SEH_LocalizeTextMessage
+        return;
+    }
+    if (CG_HasWeapon(int32_t(alternate))) CallReg(&X86Context::esi, alternate, kSelectWeapon, {});
+}
+
+// the grenades the player carries: clip (0x009727d0 by def +0x5a0) and stock (0x00972660 by def +0x598) of each
+// weapon he has whose class (def +0x98) is 5
+uint32_t CG_GetGrenadeAmmoCount() {
+    uint32_t total = 0;
+    const int32_t last = title_global<int32_t>(0x0095F4D4);
+    const uint32_t defs = title_global<uint32_t>(kWeaponDefs);
+    for (int32_t weapon = 1; weapon <= last; weapon++) {
+        if (!CG_HasWeapon(weapon)) continue;
+        const uint32_t def = at<uint32_t>(defs, uint32_t(weapon) * 4);
+        if (at<int32_t>(def, 0x98) != 5) continue;
+        total += title_global<uint32_t>(0x009727D0 + at<uint32_t>(def, 0x5A0) * 4) +
+                 title_global<uint32_t>(0x00972660 + at<uint32_t>(def, 0x598) * 4);
+    }
+    return total;
+}
+
+// whether the view weapon's anims 4..22 (the tree's anim indices, esi +0x18) are all done and the ADS fraction
+// (0x009725d8) is not between 0.01 and 0.99: an anim (0x00965d00 + index * 0x30) still runs when its time +0 has not
+// passed +4, is not 1 and its frame +8 is not past +0xa. Not done: the weapon's +0x80 (edi) set to -1. eax: the
+// last anim index read with the answer in its low byte (as the game's code leaves it); ecx and edx as well
+uint32_t CG_ViewWeaponAnimsFinished(uint32_t tree, uint32_t weapon, uint32_t& ecx, uint32_t& edx) {
+    const float one = g(0x0083EB20);
+    uint32_t eax = 0;
+    for (edx = 4; edx < 0x17; edx++) {
+        eax = at<uint16_t>(tree, 0x18 + edx * 2);
+        if (eax == 0) continue;
+        ecx = 0x00965D00 + eax * 0x30;
+        const float now = at<float>(ecx, 0);
+        if (at<float>(ecx, 4) > now) continue;
+        if (now == one) {
+            eax = (eax & 0xFFFF00FFu) | 0x4200;  // lahf after ucomiss: equal
+            continue;
+        }
+        eax = at<uint16_t>(ecx, 8);
+        if (at<int16_t>(ecx, 8) <= at<int16_t>(ecx, 0xA)) {
+            at<int32_t>(weapon, 0x80) = -1;
+            return eax & ~0xFFu;
+        }
+    }
+    const float ads = g(0x009725D8);
+    if (ads > g(0x0083EB94) && g(0x0083ED08) > ads) {
+        at<int32_t>(weapon, 0x80) = -1;
+        return eax & ~0xFFu;
+    }
+    return (eax & ~0xFFu) | 1;
+}
+
+// the weapon def of what the player holds: in a vehicle or turret (weapon state 0x6000) the def of the entity
+// (handle 0x009729b8 into the entity table 0x0097a968, 0x540 of them) and its weapon byte +3; on a turret
+// (0x100000) the turret's entity (0x0095f534 +4 +0x1a0, a handle); else the weapon 0x009725d0. 0 without an entity
+uint32_t CG_GetCurrentWeaponDef() {
+    const uint32_t flags = title_global<uint32_t>(0x00972610);
+    uint32_t ent;
+    if (flags & 0x6000) {
+        const uint32_t handle = title_global<uint32_t>(0x009729B8);
+        const uint32_t index = handle & 0xFFF;
+        if (int32_t(index) >= 0x540) return 0;
+        if ((handle >> 12) != title_global<uint32_t>(0x0097A96C + index * 8)) return 0;
+        ent = title_global<uint32_t>(0x0097A968 + index * 8);
+    } else if (flags & 0x100000) {
+        const uint32_t turret = at<uint32_t>(title_global<uint32_t>(0x0095F534), 4);
+        if (turret == 0) return 0;
+        ent = CallEax(0x00013860, turret + 0x1A0, {});  // G_EntHandleToEnt
+    } else {
+        return at<uint32_t>(title_global<uint32_t>(kWeaponDefs), title_global<uint32_t>(0x009725D0) * 4);
+    }
+    if (ent == 0) return 0;
+    return at<uint32_t>(title_global<uint32_t>(kWeaponDefs), uint32_t(at<uint8_t>(ent, 3)) * 4);
+}
+
+// how far the ADS overlay shows (into *out): the ADS fraction (0x009725d8) past the weapon's (0x00972acc) overlay
+// start, over its length (+0x62c zoomed in 0x00972a74, else +0x630); 1 when that is over 0.01. Only for a weapon
+// with an overlay (+0x634 text or +0x638 material) and while aiming
+uint32_t CG_GetAdsOverlayFraction(uint32_t out) {
+    float f = g(0x009725D8);
+    at<float>(out, 0) = 0.0f;
+    const uint32_t weapon = title_global<uint32_t>(0x00972ACC);
+    if (at<uint8_t>(at<uint32_t>(weapon, 0x634), 0) == 0 && at<uint32_t>(weapon, 0x638) == 0) return 0;
+    if (f == 0.0f) return 0;
+    const uint32_t field = title_global<uint32_t>(0x00972A74) != 0 ? 0x62C : 0x630;
+    float start = g(0x0083EB20);
+    start = start - at<float>(weapon, field);
+    f = f - start;
+    at<float>(out, 0) = f;
+    if (f > 0.0f) {
+        f = f / at<float>(title_global<uint32_t>(0x00972ACC), field);
+        at<float>(out, 0) = f;
+    }
+    return !(g(0x0083EB94) >= at<float>(out, 0)) ? 1 : 0;
+}
+
+// a HUD element's defaults: in use, colour white (+0xc 1.0), font -1 (+0x1c), everything else that is drawn cleared
+void HudElem_SetDefaults(uint32_t elem) {
+    at<uint32_t>(elem, 0x0C) = title_global<uint32_t>(0x0083EB20);
+    at<uint32_t>(elem, 0x00) = 1;
+    for (uint32_t off : {0x04u, 0x08u, 0x10u, 0x14u, 0x18u}) at<uint32_t>(elem, off) = 0;
+    at<int32_t>(elem, 0x1C) = -1;
+    for (uint32_t off = 0x20; off <= 0x48; off += 4) at<uint32_t>(elem, off) = 0;
+    at<float>(elem, 0x6C) = 0.0f;
+    at<uint32_t>(elem, 0x5C) = 0;
+    at<uint32_t>(elem, 0x60) = 0;
+    at<float>(elem, 0x64) = 0.0f;
+    at<uint32_t>(elem, 0x68) = 0;
+}
+
+// the first free client HUD element set to its defaults: its index, -1 when all 16 are in use
+int32_t HudElem_Alloc() {
+    for (int32_t i = 0; i < 16; i++) {
+        const uint32_t elem = kHudElems + uint32_t(i) * 0x7C;
+        if (at<uint32_t>(elem, 0) == 0) {
+            HudElem_SetDefaults(elem);
+            return i;
+        }
+    }
+    return -1;
+}
+
+// every client HUD element freed and cleared
+void HudElem_ClearAll() {
+    for (uint32_t i = 0; i < 16; i++)
+        if (at<uint32_t>(kHudElems, i * 0x7C) != 0) at<uint32_t>(kHudElems, i * 0x7C) = 0;
+    std::memset(&title_global<uint8_t>(kHudElems), 0, 16 * 0x7C);
+}
+
+// the client HUD elements in use, sorted (qsort by 0x00275ab0, on the stack as the game's) and drawn in that order.
+// eax: as the last call left it (each draw gets the one before's)
+uint32_t CG_DrawHudElems() {
+    GuestArray<uint32_t, 16> elems({});
+    uint32_t n = 0;
+    for (uint32_t elem = kHudElems; elem < kHudElems + 16 * 0x7C; elem += 0x7C)
+        if (at<uint32_t>(elem, 0) != 0) at<uint32_t>(elems.addr(), n++ * 4) = elem;
+    uint32_t eax = Call(0x001EF880, {elems.addr(), n, 4, 0x00275AB0});
+    for (uint32_t i = 0; i < n; i++)
+        eax = CallRegs(0x002820F0, {{&X86Context::eax, eax}, {&X86Context::ecx, at<uint32_t>(elems.addr(), i * 4)}}, {});
+    return eax;
+}
+
+// whether the rumble with that id plays on either motor: the two lists of the rumble system (rumble +8 + 16 * motor,
+// the end sentinel 4 past the head; each node +0 next, +8 id). eax with the answer in its low byte, ecx and edx as
+// the game's code leaves them
+uint32_t Rumble_IsActive(uint32_t rumble, uint32_t id, uint32_t& ecx, uint32_t& edx) {
+    uint32_t eax = 0;
+    edx = rumble + 8;
+    for (int motor = 0; motor < 2; motor++, edx += 0x10) {
+        ecx = at<uint32_t>(edx, 0);
+        eax = ecx != 0 ? at<uint32_t>(ecx, 0) : 0;
+        if (ecx == edx + 4 || eax == 0) continue;
+        do {
+            if (at<uint32_t>(ecx, 8) == id) return (eax & ~0xFFu) | 1;
+            ecx = eax;
+            eax = at<uint32_t>(eax, 0);
+        } while (eax != 0);
+    }
+    return eax & ~0xFFu;
+}
+
 }  // namespace decomp
 
 // the text in esi
@@ -349,4 +571,86 @@ DECOMP_FUNC(0027CF40) {
     ctx.eax = decomp::CG_DrawRotatedPic(decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2),
                                         decomp::ArgF(ctx, 3), decomp::Arg(ctx, 4), ctx.xmm[0].f[0]);
     decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0027E0D0) {
+    decomp::CG_PrevWeapon_f();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0027E130) {
+    decomp::CG_NextWeapon_f();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0027C220) {
+    decomp::CG_Weapon_f();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0027E190) {
+    decomp::CG_AltWeapon_f();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the count in eax
+DECOMP_FUNC(0027A240) {
+    ctx.eax = decomp::CG_GetGrenadeAmmoCount();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the anim tree in esi, the weapon in edi; the answer in al
+DECOMP_FUNC(00276C70) {
+    ctx.eax = decomp::CG_ViewWeaponAnimsFinished(ctx.esi, ctx.edi, ctx.ecx, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the def in eax
+DECOMP_FUNC(002BC750) {
+    ctx.eax = decomp::CG_GetCurrentWeaponDef();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the fraction's float in ecx; the answer in eax
+DECOMP_FUNC(002765F0) {
+    ctx.eax = decomp::CG_GetAdsOverlayFraction(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the element in eax (ecx 0 and xmm0 cleared after, as the game's code leaves them)
+DECOMP_FUNC(002F6080) {
+    decomp::HudElem_SetDefaults(ctx.eax);
+    ctx.ecx = 0;
+    ctx.xmm[0] = X86Xmm{};
+    decomp::ReturnCdecl(ctx);
+}
+
+// the index in eax (ecx the element or past the last, edx 0, xmm0 cleared when one was found)
+DECOMP_FUNC(002F6160) {
+    const int32_t index = decomp::HudElem_Alloc();
+    ctx.eax = uint32_t(index), ctx.edx = 0;
+    if (index >= 0) {
+        ctx.ecx = 0x0094CC88 + uint32_t(index) * 0x7C;
+        ctx.xmm[0] = X86Xmm{};
+    } else {
+        ctx.ecx = 16 * 0x7C;
+    }
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0024AD30) {
+    decomp::HudElem_ClearAll();
+    ctx.eax = 0, ctx.ecx = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00284B90) {
+    ctx.eax = decomp::CG_DrawHudElems();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the rumble system in edx, the id on the stack (ret 4); the answer in al
+DECOMP_FUNC(00298C50) {
+    ctx.eax = decomp::Rumble_IsActive(ctx.edx, decomp::Arg(ctx, 0), ctx.ecx, ctx.edx);
+    ctx.esp += 4 + 4;
 }
