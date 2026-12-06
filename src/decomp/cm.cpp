@@ -4006,6 +4006,31 @@ uint32_t CM_WorldTreeManager_Construct(uint32_t manager) {
     return manager;
 }
 
+// CM_WorldTrees_Construct: the world trees record (0x0095f4fc; vtable 0x00832788, first its base's 0x00838220)
+// registered in the list of up to 20 (0x009719f8 count, 0x009719fc the list), its debug draw 0x0001d0d0 on the list of
+// up to 32 (0x00988780 count, 0x00988784 the list), the rest (+4 .. +0x19c) zeroed and the command 0x00833520 added
+// (Cmd_AddCommand 0x002ba5c0, handler 0x002afb90)
+uint32_t CM_WorldTrees_Construct(uint32_t trees) {
+    at<uint32_t>(trees, 0) = 0x00838220;
+    const int32_t count = title_global<int32_t>(0x009719F8);
+    if (count < 20) {
+        title_global<uint32_t>(0x009719FC + uint32_t(count) * 4) = trees;
+        title_global<int32_t>(0x009719F8) += 1;  // read again: a negative count's slot can be the count itself
+    }
+    at<uint32_t>(trees, 0) = 0x00832788;
+    const int32_t draws = title_global<int32_t>(0x00988780);
+    if (draws < 32) {
+        title_global<uint32_t>(0x00988784 + uint32_t(draws) * 4) = 0x0001D0D0;
+        title_global<int32_t>(0x00988780) += 1;
+    }
+    at<uint32_t>(trees, 0x0C) = 0;
+    for (uint32_t i = 0; i < 0x63; i++) at<uint32_t>(trees, 0x10 + i * 4) = 0;
+    at<uint32_t>(trees, 4) = 0;
+    at<uint32_t>(trees, 8) = 0;
+    Call(0x002BA5C0, {0x00833520, 0x002AFB90});
+    return trees;
+}
+
 namespace {
 // a block and its count (+4 the pointer, +0 the count) freed and cleared
 void FreeCountedBlock(uint32_t count_at, uint32_t block_at) {
@@ -5249,6 +5274,12 @@ DECOMP_FUNC(0001FDA0) {
 // the hull in esi; it is returned in eax
 DECOMP_FUNC(002CAB00) {
     ctx.eax = decomp::CM_InitBoxHull(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the record in esi; it is returned in eax
+DECOMP_FUNC(002D8A10) {
+    ctx.eax = decomp::CM_WorldTrees_Construct(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
 
