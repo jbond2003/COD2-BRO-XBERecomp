@@ -1,6 +1,7 @@
-// The common engine's byte order helpers (the Xbox's little-endian "no swap" ones) and the double-byte character
-// sets' lead and trail byte tests the localized text uses (Korean KSC 5601, Japanese Shift-JIS, Chinese Big5 and GB
-// 2312).
+// The common engine's byte order helpers (the Xbox's little-endian "no swap" ones), the double-byte character sets'
+// lead and trail byte tests the localized text uses (Korean KSC 5601, Japanese Shift-JIS, Chinese Big5 and GB 2312),
+// two small constructors, a pak's top zone and its zone by key, the int hash map's lookup of a value, a vector
+// scaled, a direction's byte, a string cleaned to lower case and a value taken out of a pointer array.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
