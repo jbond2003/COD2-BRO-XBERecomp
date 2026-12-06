@@ -437,6 +437,78 @@ void Pack_DecodeRelocWord(X86Context& ctx, uint32_t word, uint32_t bits, uint32_
     ctx.eax = out_high, ctx.ecx = shift, ctx.edx = out_low;
 }
 
+// Zone_SetDistance_r: a zone's distance (+0x30) brought down to dist (only when nearer, unless forced), then its child
+// zones (+0x1c count, +0x20 list) given the same distance, forced or not by distance; a distance equal to 0x0083eb34
+// is passed to the children as 0x0082eed0. Called at the game's own stack positions (esp0 where the return address
+// is), as the game writes the distance over its own force argument and passes that slot on.
+void Zone_SetDistance_r(X86Context& ctx, uint32_t pak, uint32_t esp0) {
+    const uint32_t zone = kernel::R32(esp0 + 4);
+    float dist = std::bit_cast<float>(kernel::R32(esp0 + 8));
+    const uint8_t force = at<uint8_t>(esp0 + 12, 0);
+    ctx.eax = (ctx.eax & ~0xFFu) | force;
+    at<uint32_t>(esp0, -4) = ctx.ebp;  // its pushes of ebp and edi
+    at<uint32_t>(esp0, -8) = ctx.edi;
+    ctx.xmm[0].f[0] = dist;  // movss loads: the lanes above cleared
+    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    if (!force && dist > at<float>(zone, 0x30)) return;  // comiss: above
+    if (dist > at<float>(zone, 0x30)) dist = at<float>(zone, 0x30);
+    at<float>(zone, 0x30) = dist;
+    if (dist == g(0x0083EB34)) dist = g(0x0082EED0);  // lahf: equal (not unordered)
+    ctx.xmm[0].f[0] = dist;
+    at<uint32_t>(esp0, -12) = ctx.esi;
+    kernel::W32(esp0 + 12, Bits(dist));
+    ctx.eax = at<uint32_t>(zone, 0x1C);
+    if (ctx.eax == 0) return;
+    at<uint32_t>(esp0, -16) = ctx.ebx;
+    const uint32_t child_esp = esp0 - 32;  // its three pushes and the return address
+    uint32_t i = 0;
+    do {
+        const uint32_t index = i < at<uint32_t>(zone, 0x1C) ? i : 0;
+        ctx.ecx = at<uint32_t>(zone, 0x20);
+        ctx.edx = at<uint32_t>(ctx.ecx, index * 4);
+        kernel::W32(child_esp + 12, 0);
+        kernel::W32(child_esp + 8, Bits(dist));
+        kernel::W32(child_esp + 4, ctx.edx);
+        kernel::W32(child_esp, 0x0028CA80);
+        ctx.ecx = pak;
+        const uint32_t saved[4] = {ctx.ebx, ctx.esi, ctx.edi, ctx.ebp};
+        ctx.ebx = Bits(dist), ctx.esi = i, ctx.edi = zone, ctx.ebp = pak;  // the game's registers at its call
+        Zone_SetDistance_r(ctx, pak, child_esp);
+        ctx.ebx = saved[0], ctx.esi = saved[1], ctx.edi = saved[2], ctx.ebp = saved[3];
+        ctx.eax = at<uint32_t>(zone, 0x1C);
+        i++;
+    } while (i < ctx.eax);
+    ctx.ecx = pak;
+}
+
+// Pak_ResetZoneDistances: every zone of the pak (in esi; +0x18 its zone list: +0x10 count, +0x14 zones) put back to
+// the far distance 0x0082eed0 (+0x30), and its second distance (+0x34) too when asked
+void Pak_ResetZoneDistances(X86Context& ctx, uint32_t pak, uint8_t both, uint32_t esp0) {
+    at<uint32_t>(esp0, -4) = ctx.ebx;  // its pushes
+    uint32_t list = at<uint32_t>(pak, 0x18) + 0x10;
+    ctx.edx = at<uint32_t>(list, 0);
+    ctx.ecx = list;
+    ctx.eax = 0;
+    if (int32_t(ctx.edx) <= 0) return;
+    at<uint32_t>(esp0, -8) = ctx.edi;
+    const uint32_t far = title_global<uint32_t>(0x0082EED0);
+    uint32_t i = 0;
+    do {
+        uint32_t index = i < at<uint32_t>(list, 0) ? i : 0;
+        at<uint32_t>(at<uint32_t>(at<uint32_t>(list, 4), index * 4), 0x30) = far;
+        if (both) {
+            list = at<uint32_t>(pak, 0x18) + 0x10;
+            index = i < at<uint32_t>(list, 0) ? i : 0;
+            at<uint32_t>(at<uint32_t>(at<uint32_t>(list, 4), index * 4), 0x34) = far;
+        }
+        list = at<uint32_t>(pak, 0x18) + 0x10;
+        ctx.edx = at<uint32_t>(list, 0);
+        i++;
+    } while (int32_t(i) < int32_t(ctx.edx));
+    ctx.eax = i, ctx.ecx = list;
+    ctx.xmm[0].u[0] = far, ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -566,4 +638,16 @@ DECOMP_FUNC(00055B40) {
     using decomp::Arg;
     decomp::Pack_DecodeRelocWord(ctx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), ctx.esp);
     decomp::ReturnCdecl(ctx);
+}
+
+// the pak in ecx; the zone, the distance and the force flag on the stack (removed by the function)
+DECOMP_FUNC(0028CA10) {
+    decomp::Zone_SetDistance_r(ctx, ctx.ecx, ctx.esp);
+    ctx.esp += 16;
+}
+
+// the pak in esi, the flag on the stack (removed by the function)
+DECOMP_FUNC(0028CA90) {
+    decomp::Pak_ResetZoneDistances(ctx, ctx.esi, uint8_t(decomp::Arg(ctx, 0)), ctx.esp);
+    ctx.esp += 8;
 }

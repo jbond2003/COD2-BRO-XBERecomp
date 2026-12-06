@@ -681,6 +681,35 @@ uint32_t std_vector_Erase4(X86Context& ctx, uint32_t vec, uint32_t out, uint32_t
     return out;
 }
 
+// Com_FilterPath: a name matched against a filter (with * and ?) as paths: both copied (at most 127 characters) with
+// '\\' and ':' made '/', then Com_Filter (0x00297280: the copied filter in eax; the copied name and the case flag on
+// the stack). The copies are the game's frame buffers and the call goes at its esp
+uint32_t Com_FilterPath(X86Context& ctx, uint32_t filter, uint32_t name, uint32_t esp0) {
+    const uint32_t frame = esp0 - 0x108;  // its esp after sub esp, 0x100 and its pushes of esi and edi
+    at<uint32_t>(frame, 4) = ctx.esi;
+    at<uint32_t>(frame, 0) = ctx.edi;
+    auto copy = [](uint32_t dest, uint32_t src) {
+        uint32_t i = 0;
+        for (; i < 0x7F; i++) {
+            const uint8_t c = at<uint8_t>(src, i);
+            if (c == 0) break;
+            at<uint8_t>(dest, i) = (c == '\\' || c == ':') ? uint8_t('/') : c;
+        }
+        at<uint8_t>(dest, i) = 0;
+    };
+    const uint32_t filter_copy = frame + 0x88, name_copy = frame + 0x08;
+    copy(filter_copy, filter);
+    copy(name_copy, name);
+    const uint32_t entry = ctx.esp;
+    ctx.esp = frame;
+    const uint32_t r = CallScratch(0x00297280, {{&X86Context::eax, filter_copy}, {&X86Context::ecx, name_copy},
+                                                {&X86Context::edx, name_copy - name}},
+                                   {name_copy, kernel::R32(esp0 + 4)});
+    ctx.esp = entry;
+    kernel::W32(frame - 12, 0x00299D41);  // the return address the game's call leaves there
+    return r;
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -914,4 +943,10 @@ DECOMP_FUNC(0017CD50) {
     using decomp::Arg;
     ctx.eax = decomp::std_vector_Erase4(ctx, ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp);
     ctx.esp += 16;
+}
+
+// the filter in edx, the name in eax, the case flag on the stack
+DECOMP_FUNC(00299CC0) {
+    ctx.eax = decomp::Com_FilterPath(ctx, ctx.edx, ctx.eax, ctx.esp);
+    decomp::ReturnCdecl(ctx);
 }
