@@ -1071,3 +1071,296 @@ DECOMP_FUNC(00235FF0) {
     decomp::RE_DrawQuadPic(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
     decomp::ReturnCdecl(ctx);
 }
+
+namespace decomp {
+
+// RE_StretchPicRotate: a 2D picture rotated about its centre added to the current scene (when there is one): the
+// angle in degrees to radians (0x0083ed00, 0x0083ecfc) through the game's sine and cosine (0x110f0: eax and ecx the
+// two results, the angle on the stack), the quad built in the game's frame (nglInitQuad 0x5ddb0, its texture
+// coordinates by nglSetQuadUV 0x5de60, the colour 0x0095e6d0 by nglSetQuadColor 0x5deb0), its four corners the
+// half sizes rotated about the centre, the shader as its texture, then nglListAddQuad. `e` is the game's stack
+// pointer at entry: the frame is the game's own (e - 0x7c) and each call is made at the game's depth, its arguments
+// left on the stack as the game leaves them, so the quad's address (eax at nglListAddQuad, which the game returns)
+// is the game's. Returns eax and leaves xmm0 as the game does (0 without a scene)
+uint32_t RE_StretchPicRotate(uint32_t args, uint32_t e) {
+    if (!title_global<uint32_t>(0x0090259C)) return 0;
+    const auto arg = [args](uint32_t i) { return at<uint32_t>(args, i * 4); };
+    const auto argf = [args](uint32_t i) { return at<float>(args, i * 4); };
+    X86Context& c = *t_ctx;
+    const uint32_t saved = c.esp;
+    // the game's frame: +0 the centre's y, +4 its x, +8 half the width, +0xc and +0x10 the cosine and sine, +0x14
+    // half the height, +0x18 the quad
+    const uint32_t f = e - 0x7C, quad = f + 0x18;
+    float radians = argf(8) * g(0x0083ED00);
+    radians = radians * g(0x0083ECFC);
+    c.esp = f;
+    CallRegs(0x000110F0, {{&X86Context::eax, f + 0x10}, {&X86Context::ecx, f + 0xC}}, {Bits(radians)});
+    const float half = g(0x0083EB24);
+    const float hw = argf(2) * half;
+    const float hh = argf(3) * half;
+    const float cx = hw + argf(0);
+    const float cy = hh + argf(1);
+    at<float>(f, 8) = hw, at<float>(f, 0x14) = hh, at<float>(f, 4) = cx, at<float>(f, 0) = cy;
+    c.esp = f - 4;
+    Call(0x0005DDB0, {quad});
+    c.esp = f - 8;
+    Call(0x0005DE60, {quad, arg(4), arg(5), arg(6), arg(7)});
+    c.esp = f - 0x1C;
+    Call(0x0005DEB0, {quad, title_global<uint32_t>(0x0095E6D0)});
+    const float co = at<float>(f, 0xC), si = at<float>(f, 0x10);
+    const float hw_c = at<float>(f, 8) * co;
+    const float hw_s = at<float>(f, 8) * si;
+    const float hh_c = at<float>(f, 0x14) * co;
+    const float hh_s = at<float>(f, 0x14) * si;
+    const float a = 0.0f - hh_s;
+    const float x0 = at<float>(f, 4) - hw_c;
+    const float y0 = at<float>(f, 0) - hw_s;
+    at<float>(quad, 0) = x0 - a;
+    at<float>(quad, 4) = y0 - hh_c;
+    float v = hw_c + at<float>(f, 4);
+    at<float>(quad, 0x14) = v - a;
+    v = hw_s + at<float>(f, 0);
+    at<float>(quad, 0x18) = v - hh_c;
+    v = a + hw_c;
+    const float x3 = v + at<float>(f, 4);
+    v = hh_c + hw_s;
+    at<uint32_t>(quad, 0x60) = arg(9);
+    at<float>(quad, 0x3C) = x3;
+    const float y3 = v + at<float>(f, 0);
+    at<float>(quad, 0x28) = x0 + a;
+    at<float>(quad, 0x2C) = y0 + hh_c;
+    at<float>(quad, 0x40) = y3;
+    // eax holds the quad and xmm0 `a` at the call; nglListAddQuad may change both
+    c.esp = f - 0x24;
+    c.eax = quad;
+    c.xmm[0].u[0] = Bits(a), c.xmm[0].u[1] = 0, c.xmm[0].u[2] = 0, c.xmm[0].u[3] = 0;
+    const uint32_t r = Call(0x0005E270, {quad});
+    c.esp = saved;
+    return r;
+}
+
+// DObj_GetBounds: a model's bounds (its +0x38: mins at +0, maxs at +0x10) copied out; a model without them leaves
+// the three words of the game's frame (`frame`, never written) in both. Returns the bounds and the last word
+uint32_t DObj_GetBounds(uint32_t model, uint32_t mins, uint32_t maxs, uint32_t frame, uint32_t& last) {
+    const uint32_t bounds = at<uint32_t>(model, 0x38);
+    uint32_t lo[3], hi[3];
+    for (uint32_t i = 0; i < 3; i++) {
+        lo[i] = bounds ? at<uint32_t>(bounds, i * 4) : at<uint32_t>(frame, i * 4);
+        hi[i] = bounds ? at<uint32_t>(bounds, 0x10 + i * 4) : at<uint32_t>(frame, i * 4);
+    }
+    for (uint32_t i = 0; i < 3; i++) at<uint32_t>(mins, i * 4) = lo[i];
+    for (uint32_t i = 0; i < 3; i++) at<uint32_t>(maxs, i * 4) = hi[i];
+    last = hi[2];
+    return bounds;
+}
+
+// R_SetFogColor: the fog's colour (0x008db10c..0x008db114) from three bytes as integers, each times 1/255
+// (0x0083eb30)
+void R_SetFogColor(int32_t r, int32_t g8, int32_t b) {
+    const float scale = g(0x0083EB30);
+    title_global<float>(0x008DB10C) = float(r) * scale;
+    title_global<float>(0x008DB110) = float(g8) * scale;
+    title_global<float>(0x008DB114) = float(b) * scale;
+}
+
+}  // namespace decomp
+
+// RE_StretchPicRotate (x, y, w, h, s0, t0, s1, t1, angle, shader; cdecl): eax and xmm0 as the game leaves them
+DECOMP_FUNC(00240590) {
+    ctx.eax = decomp::RE_StretchPicRotate(ctx.esp + 4, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// DObj_GetBounds (model; edx mins, ecx maxs): eax the bounds, xmm0 the last word copied
+DECOMP_FUNC(0023BE90) {
+    uint32_t last = 0;
+    ctx.eax = decomp::DObj_GetBounds(decomp::Arg(ctx, 0), ctx.edx, ctx.ecx, ctx.esp - 0xC, last);
+    ctx.xmm[0].u[0] = last, ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_SetFogColor (r, g, b; cdecl): xmm0 the scale, xmm1 the last colour
+DECOMP_FUNC(00238350) {
+    using decomp::Arg;
+    decomp::R_SetFogColor(int32_t(Arg(ctx, 0)), int32_t(Arg(ctx, 1)), int32_t(Arg(ctx, 2)));
+    ctx.xmm[0].u[0] = decomp::title_global<uint32_t>(0x0083EB30);
+    ctx.xmm[1].u[0] = decomp::title_global<uint32_t>(0x008DB114);
+    decomp::ReturnCdecl(ctx);
+}
+
+namespace decomp {
+namespace {
+
+// the effects list being sorted (0x00988804) and an effect's sort key: its system's (+4) +0x50, -1 without one
+uint32_t FxAt(int32_t i) { return at<uint32_t>(title_global<uint32_t>(0x00988804), uint32_t(i) * 4); }
+void FxSet(int32_t i, uint32_t v) { at<uint32_t>(title_global<uint32_t>(0x00988804), uint32_t(i) * 4) = v; }
+uint32_t FxKey(uint32_t effect) {
+    const uint32_t system = at<uint32_t>(effect, 4);
+    return system ? at<uint32_t>(system, 0x50) : 0xFFFFFFFFu;
+}
+
+}  // namespace
+
+// FX_SortEffects_r: the effects lo..hi (0x00988804) sorted by their keys, quicksort leaving runs of five or fewer:
+// the median of the first, middle and last moved before the last as the pivot, the two scans from either end swapping
+// until they cross, the pivot put back, the left part sorted by recursion and the right part by the loop. Returns
+// what the game leaves in eax: the span of the last part left (hi - lo of the call that ends it)
+uint32_t FX_SortEffects_r(int32_t lo, int32_t hi) {
+    uint32_t result = uint32_t(hi - lo);
+    while (hi - lo > 4) {
+        const int32_t mid = (lo + hi) / 2;
+        if (FxKey(FxAt(lo)) > FxKey(FxAt(mid))) {
+            const uint32_t t = FxAt(lo);
+            FxSet(lo, FxAt(mid));
+            FxSet(mid, t);
+        }
+        if (FxKey(FxAt(lo)) > FxKey(FxAt(hi))) {
+            const uint32_t t = FxAt(lo);
+            FxSet(lo, FxAt(hi));
+            FxSet(hi, t);
+        }
+        if (FxKey(FxAt(mid)) > FxKey(FxAt(hi))) {
+            const uint32_t t = FxAt(mid);
+            FxSet(mid, FxAt(hi));
+            FxSet(hi, t);
+        }
+        const uint32_t m = FxAt(mid);
+        FxSet(mid, FxAt(hi - 1));
+        FxSet(hi - 1, m);
+        const uint32_t pivot = FxKey(FxAt(hi - 1));
+        int32_t i = lo, j = hi - 1;
+        for (;;) {
+            do i++; while (FxKey(FxAt(i)) < pivot);
+            do j--; while (FxKey(FxAt(j)) > pivot);
+            const uint32_t t = FxAt(i);
+            if (j < i) {
+                FxSet(i, FxAt(hi - 1));
+                FxSet(hi - 1, t);
+                break;
+            }
+            FxSet(i, FxAt(j));
+            FxSet(j, t);
+        }
+        result = FX_SortEffects_r(lo, j);
+        lo = i + 1;
+    }
+    return result;
+}
+
+}  // namespace decomp
+
+// FX_SortEffects_r (lo, hi; cdecl): eax as the game leaves it
+DECOMP_FUNC(00238390) {
+    using decomp::Arg;
+    ctx.eax = decomp::FX_SortEffects_r(int32_t(Arg(ctx, 0)), int32_t(Arg(ctx, 1)));
+    decomp::ReturnCdecl(ctx);
+}
+
+namespace decomp {
+
+// FX_PlayBoltedEffect: an effect played at an origin (eax), or at an entity's bone: the bolt (the origin then three
+// axes, zero) filled in by FX_GetBoltMatrix (0x2463c0: edi the bolt; entity, bone) when there is an entity, nothing
+// played when that fails; then the effect spawned (FX_SpawnEffect 0x23c040) with a matrix of the three axes and the
+// origin, each row's w its x, the entity, owner and bone, and whether there is a bone (the low byte of the word the
+// game pushes, its upper bytes eax's). Returns the effect, or 0
+uint32_t FX_PlayBoltedEffect(uint32_t origin, uint32_t effect, uint32_t entity, uint32_t owner, uint32_t bone) {
+    GuestArray<uint32_t, 12> bolt({});
+    const uint32_t b = bolt.addr();
+    for (uint32_t i = 0; i < 3; i++) at<uint32_t>(b, i * 4) = at<uint32_t>(origin, i * 4);
+    for (uint32_t i = 3; i < 12; i++) at<float>(b, i * 4) = 0.0f;
+    uint32_t eax = origin;
+    if (entity) {
+        eax = CallReg(&X86Context::edi, b, 0x002463C0, {entity, bone});
+        if ((eax & 0xFF) == 0) return 0;
+    }
+    GuestArray<uint32_t, 16> matrix({});
+    const uint32_t m = matrix.addr();
+    const uint32_t rows[4] = {3, 6, 9, 0};  // the axes, then the origin
+    for (uint32_t r = 0; r < 4; r++) {
+        for (uint32_t i = 0; i < 3; i++) at<uint32_t>(m, r * 16 + i * 4) = at<uint32_t>(b, (rows[r] + i) * 4);
+        at<uint32_t>(m, r * 16 + 12) = at<uint32_t>(b, rows[r] * 4);
+    }
+    const uint32_t has_bone = (eax & ~0xFFu) | (bone != 0 ? 1u : 0u);
+    return Call(0x0023C040, {effect, m, entity, owner, bone, has_bone});
+}
+
+}  // namespace decomp
+
+// FX_PlayBoltedEffect (eax the origin; effect, entity, owner, bone; cdecl): eax the effect or 0
+DECOMP_FUNC(00247190) {
+    using decomp::Arg;
+    ctx.eax = decomp::FX_PlayBoltedEffect(ctx.eax, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3));
+    decomp::ReturnCdecl(ctx);
+}
+
+namespace decomp {
+
+// FX_GetEntityTagOrigin: where an effect on an entity (a handle: the index in its low 12 bits into the entity table
+// 0x0097a968, eight bytes an entry, the serial above them checked against the entry's) starts: its "tag_flash"-like
+// tag (the script string 0x008389c0 looked up once by 0x292fe0, kept at 0x0098e954, bit 0 of 0x0098e958 the guard)
+// on the entity's model, through the player's view model (0x27f920 with the client's DObj, client info 0x00975fa8
+// by byte +3 of the entity, 0xc4 bytes each) for the player's entity (0x0095f534 +4), else the entity's DObj
+// (+0x22c, 0x284d00); without the tag the entity's origin (+0x140). +0xc of `out` set to 1 either way. Every call
+// gets the registers the game has at it and is made at the game's depth, the tag's matrix in the game's frame (`e`
+// the game's stack pointer at entry). Returns what the game leaves in eax; xmm0 the origin's z when the tag is found
+uint32_t FX_GetEntityTagOrigin(uint32_t out, uint32_t handle, uint32_t e) {
+    const uint32_t index = handle & 0xFFF;
+    uint32_t ent = 0;
+    if (index < 0x540 && (handle >> 12) == title_global<uint32_t>(0x0097A96C + index * 8)) ent = title_global<uint32_t>(0x0097A968 + index * 8);
+    uint32_t info = 0x00975FA8 + uint32_t(at<uint8_t>(ent, 3)) * 0xC4;
+    X86Context& c = *t_ctx;
+    const uint32_t saved = c.esp;
+    const uint32_t m = e - 0x40;  // the tag's matrix, its origin at +0x30
+    c.esp = e - 0x50;
+    uint32_t name;
+    if (!(title_global<uint8_t>(0x0098E958) & 1)) {
+        title_global<uint32_t>(0x0098E958) |= 1;
+        name = CallRegs(0x00292FE0, {{&X86Context::eax, title_global<uint32_t>(0x0098E958)}, {&X86Context::ecx, index < 0x540 ? handle >> 12 : handle},
+                                     {&X86Context::edx, 0x008389C0}, {&X86Context::ebx, 1}, {&X86Context::esi, ent},
+                                     {&X86Context::edi, info}, {&X86Context::ebp, out}}, {});
+        title_global<uint32_t>(0x0098E954) = name;
+    } else {
+        name = title_global<uint32_t>(0x0098E954);
+    }
+    uint32_t found = 0;
+    const uint32_t player = title_global<uint32_t>(0x0095F534);
+    if (at<uint32_t>(player, 4) == ent) {
+        info = at<uint32_t>(info, 0);
+        if (info) {
+            found = CallRegs(0x0027F920, {{&X86Context::eax, name}, {&X86Context::ecx, player}, {&X86Context::edx, m},
+                                          {&X86Context::ebx, 1}, {&X86Context::esi, ent}, {&X86Context::edi, info},
+                                          {&X86Context::ebp, out}}, {m});
+        }
+    } else {
+        const uint32_t dobj = at<uint32_t>(ent, 0x22C);
+        if (dobj) {
+            found = CallRegs(0x00284D00, {{&X86Context::eax, name}, {&X86Context::ecx, dobj}, {&X86Context::edx, m},
+                                          {&X86Context::ebx, 1}, {&X86Context::esi, ent}, {&X86Context::edi, info},
+                                          {&X86Context::ebp, out}}, {ent, m});
+        }
+    }
+    c.esp = saved;
+    if (found) {
+        c.xmm[0].u[0] = at<uint32_t>(m, 0x38), c.xmm[0].u[1] = 0, c.xmm[0].u[2] = 0, c.xmm[0].u[3] = 0;
+        at<uint32_t>(out, 0) = at<uint32_t>(m, 0x30);
+        at<uint32_t>(out, 4) = at<uint32_t>(m, 0x34);
+        at<uint8_t>(out, 0xC) = 1;
+        at<uint32_t>(out, 8) = at<uint32_t>(m, 0x38);
+        return found;
+    }
+    const uint32_t x = at<uint32_t>(ent, 0x140);
+    at<uint32_t>(out, 0) = x;
+    at<uint32_t>(out, 4) = at<uint32_t>(ent, 0x144);
+    at<uint8_t>(out, 0xC) = 1;
+    at<uint32_t>(out, 8) = at<uint32_t>(ent, 0x148);
+    return x;
+}
+
+}  // namespace decomp
+
+// FX_GetEntityTagOrigin (out, handle; stdcall): eax and xmm0 as the game leaves them
+DECOMP_FUNC(002462B0) {
+    using decomp::Arg;
+    ctx.eax = decomp::FX_GetEntityTagOrigin(Arg(ctx, 0), Arg(ctx, 1), ctx.esp);
+    ctx.esp += 4 + 8;
+}
