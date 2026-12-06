@@ -974,3 +974,42 @@ DECOMP_FUNC(000442A0) {
     }
     decomp::ReturnCdecl(ctx);
 }
+
+// The shader cache's random level and cdSimpleAlpha's debug pulse colour clamp.
+namespace decomp {
+
+uint32_t nglSkipList_RandomLevel(uint32_t bits, uint32_t left);  // ngl.cpp
+
+// cdSimpleAlpha's debug pulse colour (four floats at 0x0089b020) each clamped to 0 .. the constant at 0x007b4c68
+// (a NaN kept). Returns the four
+void cdSimpleAlpha_ClampDebugPulse(float out[4]) {
+    const float top = g(0x007B4C68);
+    for (uint32_t i = 0; i < 4; i++) {
+        float v = title_global<float>(0x0089B020 + i * 4);
+        if (0.0f > v) v = 0.0f;
+        else if (v > top) v = top;
+        out[i] = v;
+    }
+    for (uint32_t i = 0; i < 4; i++) title_global<float>(0x0089B020 + i * 4) = out[i];
+}
+
+}  // namespace decomp
+
+// ShaderCache_RandomLevel (ecx the cache: pairs left +8, bits +0xc): eax the level
+DECOMP_FUNC(00093C30) {
+    ctx.eax = decomp::nglSkipList_RandomLevel(ctx.ecx + 0xC, ctx.ecx + 8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdSimpleAlpha_ClampDebugPulse: xmm0 the fourth, xmm1 0, xmm2 the first, xmm5 the second, xmm4 the third, xmm3 the
+// fourth as it was
+DECOMP_FUNC(00049C30) {
+    const uint32_t fourth = decomp::title_global<uint32_t>(0x0089B02C);
+    float v[4];
+    decomp::cdSimpleAlpha_ClampDebugPulse(v);
+    X86Xmm* const regs[4] = {&ctx.xmm[2], &ctx.xmm[5], &ctx.xmm[4], &ctx.xmm[0]};
+    for (int i = 0; i < 4; i++) regs[i]->u[0] = decomp::Bits(v[i]), regs[i]->u[1] = regs[i]->u[2] = regs[i]->u[3] = 0;
+    for (int i = 0; i < 4; i++) ctx.xmm[1].u[i] = 0;
+    ctx.xmm[3].u[0] = fourth, ctx.xmm[3].u[1] = ctx.xmm[3].u[2] = ctx.xmm[3].u[3] = 0;
+    decomp::ReturnCdecl(ctx);
+}

@@ -1633,3 +1633,150 @@ DECOMP_FUNC(00070120) {
     ctx.eax = decomp::nglEvalLight(decomp::Arg(ctx, 0), light, decomp::Arg(ctx, 2));
     decomp::ReturnCdecl(ctx);
 }
+
+// A quad scaled, the mesh builder's bounds, vertex buffers locked and their writers, the skip lists' random levels
+// and the frame statistics reset.
+namespace decomp {
+
+// a quad's four vertex positions scaled about (cx, cy) by (sx, sy): x = (x - cx) * sx + cx, y likewise
+void nglScaleQuadVerts(uint32_t quad, float cx, float cy, float sx, float sy) {
+    for (uint32_t i = 0; i < 4; i++) {
+        float x = at<float>(quad, i * 0x14) - cx;
+        x = x * sx;
+        at<float>(quad, i * 0x14) = x + cx;
+        float y = at<float>(quad, i * 0x14 + 4) - cy;
+        y = y * sy;
+        at<float>(quad, i * 0x14 + 4) = y + cy;
+    }
+}
+
+// the mesh being built's (0x00902920) bounding sphere: its center (four words) at +0x20 and radius at +0x30, and
+// the same into each of its sections (+8 the count, +0xc the list of 8-byte entries, the section at +4: center at
+// +0x10, radius at +0x20). Returns the count of sections
+uint32_t nglMeshBuilder_SetBounds(uint32_t sphere, uint32_t radius) {
+    uint32_t mesh = title_global<uint32_t>(0x00902920);
+    for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(mesh, 0x20 + i) = at<uint32_t>(sphere, i);
+    at<uint32_t>(title_global<uint32_t>(0x00902920), 0x30) = radius;
+    uint32_t i = 0;
+    for (; i < at<uint32_t>(title_global<uint32_t>(0x00902920), 8); i++) {
+        mesh = title_global<uint32_t>(0x00902920);
+        const uint32_t section = at<uint32_t>(at<uint32_t>(mesh, 0xC), i * 8 + 4);
+        for (uint32_t k = 0; k < 0x10; k += 4) at<uint32_t>(section, 0x10 + k) = at<uint32_t>(sphere, k);
+        at<uint32_t>(at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x00902920), 0xC), i * 8 + 4), 0x20) = radius;
+    }
+    return i;
+}
+
+// a vertex buffer (ecx; its D3D buffer at +8) locked (0x3ebb30, stdcall (buffer, 0x20)). Returns the address of
+// byte `offset`
+uint32_t nglLockVertexBuffer(uint32_t vb, uint32_t offset) {
+    return CallLeave(0x003EBB30, {}, {at<uint32_t>(vb, 8), 0x20}) + offset;
+}
+
+// a vertex writer (esi) set up on a mesh's section (edi; its vertex data at +4): the data's vertex buffer (+0x44)
+// locked first unless its flags (+0x24) have 0x40000 (already memory); the writer's vtable 0x0083273c, its count 0
+// and its section. Returns the writer
+uint32_t nglVertexWriter_Init(uint32_t writer, uint32_t section) {
+    const uint32_t data = at<uint32_t>(section, 4);
+    if (!(at<uint32_t>(data, 0x24) & 0x40000)) {
+        const uint32_t p = CallLeave(0x00066940, {{&X86Context::ecx, data + 0x44}}, {0, 0});
+        t_ctx->ecx = at<uint32_t>(section, 4);
+        at<uint32_t>(t_ctx->ecx, 0x44) = p;
+    }
+    at<uint32_t>(writer, 4) = 0;
+    at<uint32_t>(writer, 8) = section;
+    at<uint32_t>(writer, 0) = 0x0083273C;
+    return writer;
+}
+
+// a skip list's random level (its random bits at `bits`, the pairs left in them at `left`): one level more for each
+// pair of zero bits taken from the bottom, new bits (rand 0x1efcc0, 7 pairs) when they run out; at most 15
+uint32_t nglSkipList_RandomLevel(uint32_t bits, uint32_t left) {
+    uint32_t level = 0;
+    uint32_t pair;
+    do {
+        const int32_t v = at<int32_t>(bits, 0);
+        pair = uint32_t(v) & 3;
+        if (pair == 0) level++;
+        at<int32_t>(bits, 0) = v >> 2;
+        if (--at<uint32_t>(left, 0) == 0) {
+            at<uint32_t>(bits, 0) = CallLeave(0x001EFCC0, {}, {});
+            at<uint32_t>(left, 0) = 7;
+        }
+    } while (pair == 0);
+    return int32_t(level) > 0xF ? 0xF : level;
+}
+
+// the frame statistics (0x00902b60..0x00902c90) cleared; +4 of them 0xff00
+void nglResetFrameStats() {
+    title_global<uint32_t>(0x00902B70) = 0;
+    title_global<uint32_t>(0x00902C08) = 0;
+    title_global<uint32_t>(0x00902BFC) = 0;
+    for (uint32_t i = 0; i < 0x80; i += 4) title_global<uint32_t>(0x00902B78 + i) = 0;
+    for (uint32_t i = 0; i < 0x80; i += 4) title_global<uint32_t>(0x00902C10 + i) = 0;
+    title_global<uint32_t>(0x00902B6C) = 0;
+    title_global<uint32_t>(0x00902C04) = 0;
+    title_global<uint32_t>(0x00902B74) = 0;
+    title_global<uint32_t>(0x00902B60) = 0;
+    title_global<uint32_t>(0x00902B68) = 0;
+    title_global<uint32_t>(0x00902BF8) = 0;
+    title_global<uint32_t>(0x00902C00) = 0;
+    title_global<uint32_t>(0x00902C0C) = 0;
+    title_global<uint32_t>(0x00902B64) = 0xFF00;
+}
+
+}  // namespace decomp
+
+namespace {
+void Scalar(X86Xmm& x, uint32_t v) { x.u[0] = v, x.u[1] = x.u[2] = x.u[3] = 0; }
+}  // namespace
+
+// nglScaleQuadVerts (quad, cx, cy, sx, sy; cdecl): eax the quad, xmm0 the last y, xmm1 cy, xmm2 sx, xmm3 sy, xmm4 the
+// last x
+DECOMP_FUNC(0005E040) {
+    using decomp::Arg;
+    const uint32_t quad = Arg(ctx, 0);
+    decomp::nglScaleQuadVerts(quad, decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2), decomp::ArgF(ctx, 3), decomp::ArgF(ctx, 4));
+    ctx.eax = quad;
+    Scalar(ctx.xmm[0], decomp::at<uint32_t>(quad, 0x40));
+    Scalar(ctx.xmm[1], Arg(ctx, 2));
+    Scalar(ctx.xmm[2], Arg(ctx, 3));
+    Scalar(ctx.xmm[3], Arg(ctx, 4));
+    Scalar(ctx.xmm[4], decomp::at<uint32_t>(quad, 0x3C));
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglMeshBuilder_SetBounds (sphere, radius; cdecl): eax the sections' count, ecx the mesh, edx the sphere, xmm0 the
+// radius
+DECOMP_FUNC(00066A40) {
+    const uint32_t sphere = decomp::Arg(ctx, 0), radius = decomp::Arg(ctx, 1);
+    ctx.eax = decomp::nglMeshBuilder_SetBounds(sphere, radius);
+    ctx.ecx = decomp::title_global<uint32_t>(0x00902920), ctx.edx = sphere;
+    Scalar(ctx.xmm[0], radius);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglLockVertexBuffer (ecx the buffer; offset, flags; ret 8): ecx and edx as the lock leaves them
+DECOMP_FUNC(00066940) {
+    ctx.eax = decomp::nglLockVertexBuffer(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 8;
+}
+
+// nglVertexWriter_Init (esi the writer, edi the section): eax the writer
+DECOMP_FUNC(0001F0B0) {
+    ctx.eax = decomp::nglVertexWriter_Init(ctx.esi, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglSkipList_RandomLevel (ecx the list: bits +0, pairs left +4): eax the level
+DECOMP_FUNC(00064040) {
+    ctx.eax = decomp::nglSkipList_RandomLevel(ctx.ecx, ctx.ecx + 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglResetFrameStats: eax, ecx and edx 0
+DECOMP_FUNC(0006BAD0) {
+    decomp::nglResetFrameStats();
+    ctx.eax = ctx.ecx = ctx.edx = 0;
+    decomp::ReturnCdecl(ctx);
+}
