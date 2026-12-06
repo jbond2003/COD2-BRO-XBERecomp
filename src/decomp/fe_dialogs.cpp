@@ -1,6 +1,7 @@
 // The front end's message dialogs, decompiled: the save, load, format and delete messages of the profile and
 // autosave screens, the pause menu's restart and quit questions, the mission end's retry question and the in-game
-// Live questions, and the dialog manager's own layout, close, button and update steps.
+// Live questions, the dialog manager's own layout, close, button and update steps, and the bonus materials screen's
+// selection.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 //
@@ -502,6 +503,19 @@ void AutosaveMenu_Update(uint32_t menu, uint32_t time) {
     if (title_global<uint8_t>(0x0095F91E) == 0) CallReg(&X86Context::ecx, menu, 0x00314BA0, {time});
 }
 
+// BonusMaterialsMenu_HandleSelect (thiscall, the item in eax): unless the screen is busy (+0x3c), the selection
+// (+0x22) kept in +0x80; items 0 and 1 play the selected movie (0x335640, the menu in edi), items 2 to 5 open the
+// front end's screens 9 to 12 (0x95f8f8 +0xc). eax the call's, else as the tests leave it
+uint32_t BonusMaterialsMenu_HandleSelect(uint32_t menu, uint32_t item) {
+    X86Context& c = *t_ctx;
+    Frame frame({c.edi});
+    if (at<uint8_t>(menu, 0x3C) != 0) return item;
+    at<uint32_t>(menu, 0x80) = uint32_t(int32_t(at<int16_t>(menu, 0x22)));
+    if (item > 5) return item;
+    if (item <= 1) return CallRegs(0x00335640, {{&X86Context::edi, menu}}, {});
+    return VCall(title_global<uint32_t>(0x0095F8F8), 0x0C, {item + 7});
+}
+
 }  // namespace
 }  // namespace decomp
 
@@ -650,5 +664,17 @@ DECOMP_FUNC(00333EE0) {
 // the menu in ecx; the time on the stack (ret 4)
 DECOMP_FUNC(00338040) {
     decomp::AutosaveMenu_Update(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the menu in ecx, the item in eax
+DECOMP_FUNC(00335730) {
+    ctx.eax = decomp::BonusMaterialsMenu_HandleSelect(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// its select method (vtable entry): the menu in ecx, the item on the stack (ret 4)
+DECOMP_FUNC(00012FF0) {
+    ctx.eax = decomp::CallRegs(0x00335730, {{&X86Context::ecx, ctx.ecx}, {&X86Context::eax, decomp::Arg(ctx, 0)}}, {});
     ctx.esp += 4 + 4;
 }
