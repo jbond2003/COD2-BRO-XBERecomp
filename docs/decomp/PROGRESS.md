@@ -2090,6 +2090,31 @@
 | BaseWindingForPlane (a huge 4-point winding on a plane: the major axis picks vup, made perpendicular and normalized, vright its cross product) | 0x002BB3D0 | cm.cpp | instruction by instruction; the play does not reach it; 600 made-up planes (axis, diagonal, random and special-float normals; distances); a normal with no axis stops the game (int3), so it is not tested |
 | CM_BrushArray_Alloc (a brush array freed and given new brushes constructed in place) | 0x0001FA90 | cm.cpp | instruction by instruction; inside CM_WorldTreeManager_Construct in play; 100 made-up arrays (0 to 9 brushes over arrays with and without old brushes) |
 | CG_DamageFeedback (the view's reaction to a hit: kick, roll and pitch from the direction, the oldest damage indicator, the blood effect records in the game's frame) | 0x0027EB80 | cg_ents.cpp | instruction by instruction at the game's own stack depth, the argument slot reused as the game does; the play does not reach it; 300 made-up hits (no direction and every byte angle, damage 0 to 150 and random, indicator times, the effect on and off, view axes) |
+| Vec3A_Normalize (an aligned vector divided by its length, one Newton step on the reciprocal square root) | 0x00029AA0 | qcommon_containers.cpp | instruction by instruction; 20,000 made-up cases (zero, tiny, huge, NaN lanes, in place) plus 200 through the full checker, all identical incl. eax/ecx/edx/xmm0; a planted change caught |
+| Vec3A_NormalizeDup (the same with its own copy of the constants) | 0x000B88C0 | qcommon_containers.cpp | as Vec3A_Normalize, 20,000 made-up cases |
+| Save_GetLastResult (the save system's last result) | 0x000D0C40 | save.cpp | instruction by instruction; checked in play (10 calls) and 2,000 made-up cases, all identical |
+| Save_SetLastResult (the last result set) | 0x000D0C50 | save.cpp | checked in play (10 calls) and 2,000 made-up cases, all identical |
+| Save_GetData (the save data's address) | 0x000D0C80 | save.cpp | checked in play and 2,000 made-up cases, all identical |
+| Save_SetPort (the memory unit port in use set) | 0x000D0C90 | save.cpp | checked in play and 2,000 made-up cases, all identical |
+| Save_GetPort (the port in use) | 0x000D0CA0 | save.cpp | checked in play (10 calls) and 2,000 made-up cases, all identical |
+| Save_SetListener (the save listener set) | 0x000D0CB0 | save.cpp | checked in play and 2,000 made-up cases, all identical |
+| Save_SetDeviceRemovedListener (the device-removed listener set) | 0x000D0CC0 | save.cpp | checked in play and 2,000 made-up cases, all identical |
+| Save_GetBuffer (the save buffer) | 0x000D0CF0 | save.cpp | checked in play (10 calls) and 2,000 made-up cases, all identical |
+| Save_GetBufferSize (the save buffer's size) | 0x000D0D00 | save.cpp | checked in play (10 calls) and 2,000 made-up cases, all identical |
+| Save_GetOpState (the save operation's state) | 0x000D0E40 | save.cpp | 2,000 made-up cases, all identical |
+| Save_FirstPort (the first port, 0) | 0x000D13C0 | save.cpp | 2,000 made-up cases, all identical |
+| Save_LastPort (the last port, 8) | 0x000D13D0 | save.cpp | 2,000 made-up cases, all identical |
+| Save_SetPathPrefix (the save path prefix copied in) | 0x000D0C60 | save.cpp | instruction by instruction; checked in play and 5,000 made-up strings, all identical incl. eax/ecx/edx |
+| Save_SetDriveNames (each port's drive name copied in) | 0x000D0E60 | save.cpp | 5,000 made-up name tables (some overlong), all identical incl. registers |
+| Save_Init (the save system's state set up) | 0x000D1410 | save.cpp | checked in play (1 call) and 2,000 made-up cases, all identical |
+| Save_TranslateError (a device error as the game's own code) | 0x000D1360 | save.cpp | 20,000 made-up errors around each case value, all identical |
+| BytesToBlocks (a 64-bit byte count in 16 KB blocks, rounded up) | 0x000D1610 | save.cpp | 20,000 made-up sizes incl. carries, all identical incl. eax/ecx |
+| Save_PortToDevice (a port as its controller and slot) | 0x000D1630 | save.cpp | 20,000 made-up ports incl. out of range and port 8 (reads the return address slot), all identical; a planted change caught |
+| SaveRequest_SetFileName (a save request's file name set, its file list emptied) | 0x000D0D10 | save.cpp | checked in play and 5,000 made-up cases, all identical incl. eax/edx |
+| SaveRequest_AddFile (a file and its two words added to a request, up to 8) | 0x000D0D50 | save.cpp | instruction by instruction; checked in play (10 calls) and 20,000 made-up requests (full lists, overlong names), all identical |
+| SaveRequest_NextFile (a request's next file read out) | 0x000D0DD0 | save.cpp | checked in play (10 calls) and 20,000 made-up requests (outputs sometimes inside the request), all identical |
+| SaveRequest_GetFileName (a request's file name) | 0x000D0E30 | save.cpp | checked in play and 2,000 made-up cases, all identical |
+| SaveRequest_Init (a save request set up from a name) | 0x000D11D0 | save.cpp | checked in play and 5,000 made-up cases, all identical incl. eax/ecx/edx |
 
 ## Log
 
@@ -2330,3 +2355,5 @@
 - Weapon kick, view hands model, linked view origin, damage feedback, anim tree debug print; collision windings, brush
   arrays, box hull, world tree manager, mesh destructors, static vectors, box leaf walk, sight traces (24 functions,
   `cg_ents.cpp`, `dobj.cpp`, `cm.cpp`).
+- Save system in-memory state: getters and setters, ports, drive names, init, error translation, block sizes, save
+  request file lists (23, `save.cpp`; nothing touches a file); aligned vector normalize (2, `qcommon_containers.cpp`).
