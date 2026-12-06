@@ -1,0 +1,478 @@
+// The front end's menus built, decompiled: the base menu's and the grid menu's set-up, the screen manager's, and the
+// constructors of the front end's menus (each a menu set up for its owner, its vtable and its own fields cleared),
+// the dialog, the dialog manager and the front end's root. FrontEndMenu_Construct calls each constructor with the
+// new object in ecx and its owner (the screen manager) in eax; the object comes back in eax.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+#include "decomp/decomp.h"
+
+namespace decomp {
+namespace {
+
+constexpr uint32_t kAlloc = 0x00042C10;        // the front end's allocation (size)
+constexpr uint32_t kAlloc16 = 0x00042C30;      // the same, 16-byte aligned (size)
+constexpr uint32_t kMenuItemInit = 0x0032A7E0;  // UIMenuItem_Init(edi item, eax type, text, owner, flag)
+
+// a virtual method with this in ecx and no arguments; its answer in eax
+uint32_t Method(uint32_t self, uint32_t slot) {
+    return CallReg(&X86Context::ecx, self, at<uint32_t>(at<uint32_t>(self, 0), slot), {});
+}
+
+// zeros in count bytes at offsets of the object
+void Zero32(uint32_t self, std::initializer_list<uint32_t> offsets) {
+    for (uint32_t o : offsets) at<uint32_t>(self, o) = 0;
+}
+void Zero8(uint32_t self, std::initializer_list<uint32_t> offsets) {
+    for (uint32_t o : offsets) at<uint8_t>(self, o) = 0;
+}
+
+}  // namespace
+
+// UIMenu_Init: a menu (vtable 0x0082a628) with room for count items (a cleared table of pointers), its owner, size,
+// a word (+0x28) and flags (less 0x200); no selection (+0x22 and +0x24 -1), +0x14 0x1c, +0x31 on; +0x33 the owner's
+// +0x24 method's answer (0 without an owner)
+uint32_t UIMenu_Init(uint32_t self, int32_t count, uint32_t owner, uint32_t width, uint32_t height, uint16_t word,
+                     uint32_t flags) {
+    at<uint32_t>(self, 0) = 0x0082A628;
+    at<uint32_t>(self, 0x2C) = 0;
+    at<uint32_t>(self, 4) = Call(kAlloc16, {uint32_t(count) * 4});
+    for (int32_t i = 0; i < count; i++) at<uint32_t>(at<uint32_t>(self, 4), uint32_t(i) * 4) = 0;
+    at<uint32_t>(self, 0xC) = width;
+    at<uint32_t>(self, 0x10) = height;
+    at<uint16_t>(self, 0x20) = 0;
+    at<uint16_t>(self, 0x22) = 0xFFFF;
+    at<uint32_t>(self, 8) = owner;
+    at<uint16_t>(self, 0x2A) = uint16_t(flags & 0xFFFFFDFF);
+    at<uint16_t>(self, 0x26) = uint16_t(count);
+    at<uint32_t>(self, 0x14) = 0x1C;
+    at<uint32_t>(self, 0x18) = 0;
+    at<uint16_t>(self, 0x28) = word;
+    at<uint16_t>(self, 0x24) = 0xFFFF;
+    at<uint8_t>(self, 0x31) = 1;
+    at<uint8_t>(self, 0x30) = 0;
+    at<uint8_t>(self, 0x33) = owner != 0 ? uint8_t(Method(owner, 0x24)) : 0;
+    return self;
+}
+
+// UIGridMenu_Init: as UIMenu_Init for a grid menu (vtable 0x008294d8): no size, +0x28 1, every field cleared first;
+// the owner's +0x24 method is asked without a check for none
+uint32_t UIGridMenu_Init(uint32_t self, int32_t count, uint32_t owner, uint32_t flags) {
+    at<uint32_t>(self, 0x2C) = 0;
+    at<uint16_t>(self, 0x28) = 1;
+    at<uint8_t>(self, 0x31) = 1;
+    Zero32(self, {0x0C, 0x10, 0x14, 0x18, 0x04, 0x08});
+    at<uint16_t>(self, 0x26) = 0;
+    at<uint16_t>(self, 0x2A) = 0;
+    at<uint16_t>(self, 0x20) = 0;
+    at<uint16_t>(self, 0x22) = 0xFFFF;
+    at<uint16_t>(self, 0x24) = 0xFFFF;
+    at<uint8_t>(self, 0x30) = 0;
+    at<uint32_t>(self, 0) = 0x008294D8;
+    at<uint32_t>(self, 4) = Call(kAlloc16, {uint32_t(count) * 4});
+    for (int32_t i = 0; i < count; i++) at<uint32_t>(at<uint32_t>(self, 4), uint32_t(i) * 4) = 0;
+    at<uint16_t>(self, 0x20) = 0;
+    at<uint16_t>(self, 0x22) = 0xFFFF;
+    at<uint32_t>(self, 8) = owner;
+    at<uint16_t>(self, 0x2A) = uint16_t(flags & 0xFFFFFDFF);
+    at<uint16_t>(self, 0x26) = uint16_t(count);
+    at<uint32_t>(self, 0x14) = 0x1C;
+    at<uint32_t>(self, 0x18) = 0;
+    at<uint8_t>(self, 0x33) = uint8_t(Method(owner, 0x24));
+    return self;
+}
+
+// UIScreenMgr_Init: a screen manager (vtable 0x0082a5f8) with room for count screens, its +0x08, no screen active
+// (+0x0c -1); its +0x18 method adds the screens, then each screen's +0x1c method runs
+uint32_t UIScreenMgr_Init(uint32_t self, uint32_t count, uint32_t arg) {
+    at<uint32_t>(self, 0x10) = count;
+    at<uint32_t>(self, 0) = 0x0082A5F8;
+    at<uint32_t>(self, 4) = Call(kAlloc16, {count << 2});
+    at<uint32_t>(self, 0x14) = 0;
+    at<uint32_t>(self, 8) = arg;
+    at<uint32_t>(self, 0xC) = 0xFFFFFFFF;
+    at<uint8_t>(self, 0x1A) = 0;
+    Method(self, 0x18);
+    for (int32_t i = 0; i < at<int32_t>(self, 0x14); i++) Method(at<uint32_t>(at<uint32_t>(self, 4), uint32_t(i) * 4), 0x1C);
+    return self;
+}
+
+namespace {
+
+// the usual front-end menu: count items, 320 by 240, word 8, no flags
+void MenuInit(uint32_t self, uint32_t owner, int32_t count) { UIMenu_Init(self, count, owner, 0x140, 0xF0, 8, 0); }
+
+void SetXmm0(float v) { t_ctx->xmm[0].f[0] = v, t_ctx->xmm[0].u[1] = t_ctx->xmm[0].u[2] = t_ctx->xmm[0].u[3] = 0; }
+
+}  // namespace
+
+// AdvancedOptionsMenu_Construct (12 items, vtable 0x0082a388; flags 0x180)
+uint32_t AdvancedOptionsMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 12);
+    at<uint32_t>(self, 0) = 0x0082A388;
+    at<uint32_t>(self, 0xB4) = 0;
+    at<uint16_t>(self, 0x2A) |= 0x180;
+    at<uint8_t>(self, 0x33) = 0;
+    at<uint32_t>(self, 0x34) = 0;
+    at<float>(self, 0xB8) = 0.0f;
+    at<uint32_t>(self, 0xB0) = 0xFFFFFFFF;
+    SetXmm0(0.0f);
+    return self;
+}
+
+// ScreenMenu_Construct (3 items, vtable 0x00828b88; flag 0x40)
+uint32_t ScreenMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 3);
+    at<uint32_t>(self, 0) = 0x00828B88;
+    at<uint32_t>(self, 0x4C) = 0;
+    at<uint8_t>(self, 0x2A) |= 0x40;
+    at<uint8_t>(self, 0x33) = 5;
+    Zero32(self, {0x34, 0x38});
+    at<float>(self, 0x54) = 0.0f;
+    at<uint32_t>(self, 0x58) = 0xFFFFFFFF;
+    at<uint8_t>(self, 0x50) = 1;
+    SetXmm0(0.0f);
+    return self;
+}
+
+// CreateProfileMenu_Construct (a grid of 40 keys, vtable 0x0082a068; flag 0x80)
+uint32_t CreateProfileMenu_Construct(uint32_t self, uint32_t owner) {
+    UIGridMenu_Init(self, 0x28, owner, 0);
+    at<uint8_t>(self, 0x2A) |= 0x80;
+    Zero32(self, {0x3C, 0x38, 0x1AC, 0x194});
+    Zero8(self, {0x198, 0x1A8, 0x1B0, 0x34});
+    at<uint32_t>(self, 0) = 0x0082A068;
+    at<uint8_t>(self, 0x33) = 8;
+    return self;
+}
+
+// the Xbox Live menus (3 items): InGameLiveOptionsMenu (vtable 0x0083c8e0, +0x33 9) and XboxLiveMenu (vtable
+// 0x0083c7e0, +0x33 5, flag 0x80)
+uint32_t LiveMenu_Construct(uint32_t self, uint32_t owner, uint32_t vtable, uint8_t mode, bool flag) {
+    MenuInit(self, owner, 3);
+    if (flag) at<uint8_t>(self, 0x2A) |= 0x80;
+    Zero8(self, {0x40, 0x48, 0x49});
+    Zero32(self, {0x44, 0x34, 0x38});
+    at<uint32_t>(self, 0) = vtable;
+    at<uint32_t>(self, 0x3C) = 0xFFFFFFFF;
+    at<uint8_t>(self, 0x33) = mode;
+    return self;
+}
+
+// the single-player and main menus (5 items): vtable 0x00829410 or 0x00829b80
+uint32_t MainMenu_Construct(uint32_t self, uint32_t owner, uint32_t vtable) {
+    MenuInit(self, owner, 5);
+    Zero32(self, {0x34, 0x38, 0x3C, 0x48});
+    at<uint8_t>(self, 0x44) = 0;
+    at<uint32_t>(self, 0) = vtable;
+    at<uint8_t>(self, 0x33) = 5;
+    at<float>(self, 0x40) = 0.0f;
+    SetXmm0(0.0f);
+    return self;
+}
+
+// SpecialMaterialsMenu_Construct (5 items, vtable 0x00828ac0)
+uint32_t SpecialMaterialsMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 5);
+    Zero32(self, {0x34, 0x38, 0x4C, 0x50, 0x54, 0x58, 0x40, 0x44, 0x48, 0x60, 0x64});
+    at<uint32_t>(self, 0) = 0x00828AC0;
+    at<uint8_t>(self, 0x33) = 5;
+    at<uint32_t>(self, 0x5C) = 0xFFFFFFFF;
+    return self;
+}
+
+// GameplayMenu_Construct (7 items, vtable 0x00828930)
+uint32_t GameplayMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 7);
+    at<uint32_t>(self, 0) = 0x00828930;
+    at<uint32_t>(self, 0x78) = 0;
+    at<uint8_t>(self, 0x7D) = 1;
+    at<uint8_t>(self, 0x7E) = 1;
+    Zero32(self, {0x34, 0x38});
+    Zero8(self, {0x7C, 0x7F, 0x80});
+    at<uint8_t>(self, 0x33) = 5;
+    at<float>(self, 0x84) = 0.0f;
+    at<uint32_t>(self, 0x88) = 0xFFFFFFFF;
+    SetXmm0(0.0f);
+    return self;
+}
+
+// ChapterMenu_Construct (a grid of 14, vtable 0x008299f0; flag 0x80; three floats from 0x0083066c, 0x0083ec64,
+// 0x00830f60)
+uint32_t ChapterMenu_Construct(uint32_t self, uint32_t owner) {
+    UIGridMenu_Init(self, 0x0E, owner, 0);
+    at<uint8_t>(self, 0x2A) |= 0x80;
+    at<float>(self, 0x19C) = g(0x0083066C);
+    at<float>(self, 0x1A0) = g(0x0083EC64);
+    Zero32(self, {0x38, 0x34, 0x18C, 0x190, 0x194, 0x1AC, 0x1B4});
+    Zero8(self, {0x1A8, 0x1B0});
+    at<uint32_t>(self, 0) = 0x008299F0;
+    at<uint8_t>(self, 0x33) = 5;
+    at<float>(self, 0x1A4) = g(0x00830F60);
+    SetXmm0(g(0x00830F60));
+    return self;
+}
+
+// ControllerConfigMenu_Construct (7 items, vtable 0x00829c48; flags 0x180; +0xb8 and +0xbc 25)
+uint32_t ControllerConfigMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 7);
+    at<uint32_t>(self, 0) = 0x00829C48;
+    at<uint32_t>(self, 0xC4) = 0;
+    at<uint16_t>(self, 0x2A) |= 0x180;
+    at<uint32_t>(self, 0xB8) = 0x19;
+    at<uint32_t>(self, 0xBC) = 0x19;
+    Zero32(self, {0x34, 0x38, 0xC0, 0xD4});
+    at<uint8_t>(self, 0xCC) = 0;
+    at<uint8_t>(self, 0x33) = 5;
+    at<float>(self, 0xC8) = 0.0f;
+    at<uint32_t>(self, 0xD0) = 0xFFFFFFFF;
+    at<uint8_t>(self, 0xCD) = 1;
+    SetXmm0(0.0f);
+    return self;
+}
+
+// SpecialConceptMenu_Construct (6 items, vtable 0x00829ed8)
+uint32_t SpecialConceptMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 6);
+    Zero32(self, {0x34, 0x38, 0x3C, 0x128, 0x12C, 0x48, 0x4C});
+    at<uint8_t>(self, 0x40) = 0;
+    at<uint32_t>(self, 0) = 0x00829ED8;
+    at<uint8_t>(self, 0x33) = 5;
+    at<uint32_t>(self, 0x44) = 0xFFFFFFFF;
+    Zero32(self, {0x130, 0x134, 0x138, 0x13C, 0x140, 0x144});
+    return self;
+}
+
+// the bonus menus with a picture per item: count items, an alpha of 1 (0x0083eb20) at its offset, a cleared word
+// table and byte table of count entries, -1 at the selection; per menu the offsets differ
+struct BonusLayout {
+    uint32_t vtable;
+    int32_t count;
+    std::initializer_list<uint32_t> zero32;
+    std::initializer_list<uint32_t> zero8;
+    uint32_t alpha, none, words, bytes, words2;  // words2: a second word table (0 for none)
+};
+
+uint32_t BonusMenu_Construct(uint32_t self, uint32_t owner, const BonusLayout& l) {
+    MenuInit(self, owner, l.count);
+    at<uint32_t>(self, 0) = l.vtable;
+    at<uint8_t>(self, 0x33) = 5;
+    Zero32(self, l.zero32);
+    at<float>(self, l.alpha) = g(0x0083EB20);
+    Zero8(self, l.zero8);
+    at<uint32_t>(self, l.none) = 0xFFFFFFFF;
+    for (int32_t i = 0; i < l.count; i++) {
+        at<uint32_t>(self, l.words + uint32_t(i) * 4) = 0;
+        at<uint8_t>(self, l.bytes + uint32_t(i)) = 0;
+        if (l.words2) at<uint32_t>(self, l.words2 + uint32_t(i) * 4) = 0;
+    }
+    SetXmm0(g(0x0083EB20));
+    return self;
+}
+
+// AutosaveMenu_Construct and ProfileMenu_Construct: 4 slots, each slot's +0 flag (12 bytes apart) set
+uint32_t AutosaveMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 4);
+    at<uint32_t>(self, 0) = 0x0082A130;
+    at<uint8_t>(self, 0x33) = 0;
+    Zero32(self, {0x3C, 0x40, 0x44});
+    at<uint32_t>(self, 0x48) = 1;
+    Zero8(self, {0x84, 0x85, 0x50, 0x51, 0x52, 0x37, 0x34, 0x38, 0x39});
+    for (uint32_t i = 0; i < 4; i++) at<uint8_t>(self, 0x5C + i * 0x0C) = 1;
+    return self;
+}
+
+uint32_t ProfileMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 4);
+    at<uint32_t>(self, 0) = 0x00828ED0;
+    at<uint8_t>(self, 0x33) = 5;
+    Zero32(self, {0x3C, 0x40, 0x44, 0x48});
+    at<uint32_t>(self, 0x4C) = 1;
+    Zero8(self, {0x95, 0x96, 0x97});
+    at<float>(self, 0x98) = 0.0f;
+    at<uint8_t>(self, 0x54) = 0;
+    for (uint32_t i = 0; i < 4; i++) at<uint8_t>(self, 0x6C + i * 0x0C) = 1;
+    at<uint32_t>(self, 0x5C) = 0;
+    Zero8(self, {0x60, 0x34, 0x61, 0x35, 0x94, 0x37, 0x38, 0x39});
+    SetXmm0(0.0f);
+    return self;
+}
+
+// MissionSuccessFailMenu_Construct (3 items, vtable 0x00828d18): its backdrop quad (+0x60) set up over the whole
+// 640x480 screen, alpha 300 and black
+uint32_t MissionSuccessFailMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 3);
+    const uint32_t quad = self + 0x60;
+    at<uint32_t>(self, 0) = 0x00828D18;
+    at<uint8_t>(self, 0x33) = 0;
+    Zero32(self, {0x34, 0x38, 0x58, 0x3C});
+    Zero8(self, {0x5C, 0x54, 0x5D});
+    at<uint8_t>(self, 0x55) = 1;
+    Call(0x0005DDB0, {quad});
+    Call(0x0005DED0, {quad, 0, 0, 0x44200000, 0x43F00000});
+    Call(0x0005DF20, {quad, 0x43960000});
+    Call(0x0005DEB0, {quad, 0xFF000000});
+    return self;
+}
+
+// UIDialog_Construct (3 items, no size, vtable 0x00829d48): two cleared string slots (+0x4c, +0x50, through
+// 0x0011d5d0), three empty menu items of type 8 made for it, each item's +0x5c method given 0.6; flag 0x40, +0x54 -1
+uint32_t UIDialog_Construct(uint32_t self, uint32_t owner) {
+    UIMenu_Init(self, 3, owner, 0, 0, 8, 0);
+    at<uint32_t>(self, 0) = 0x00829D48;
+    CallReg(&X86Context::ecx, self + 0x4C, 0x0011D5D0, {0});
+    CallReg(&X86Context::ecx, self + 0x50, 0x0011D5D0, {0});
+    at<uint8_t>(self, 0x33) = 3;
+    for (uint32_t k = 0; k < 0x0C; k += 4) {
+        const uint32_t item = Call(kAlloc, {0x18});
+        uint32_t made = 0;
+        if (item != 0) made = CallRegs(kMenuItemInit, {{&X86Context::edi, item}, {&X86Context::eax, 8}}, {0x0082DFEB, self, 1});
+        at<uint32_t>(at<uint32_t>(self, 4), k) = made;
+    }
+    for (int32_t i = 0; i < int32_t(at<int16_t>(self, 0x26)); i++) {
+        const uint32_t item = at<uint32_t>(at<uint32_t>(self, 4), uint32_t(i) * 4);
+        CallReg(&X86Context::ecx, item, at<uint32_t>(at<uint32_t>(item, 0), 0x5C), {0x3F19999A});
+    }
+    at<uint8_t>(self, 0x2A) |= 0x40;
+    at<uint32_t>(self, 0x34) = 0;
+    Zero8(self, {0x58, 0x59, 0x5A});
+    Zero32(self, {0x44, 0x48});
+    at<float>(self, 0x54) = g(0x0083EB34);
+    SetXmm0(g(0x0083EB34));
+    return self;
+}
+
+// DialogMgr_Construct: a screen manager of 2 (vtable 0x0082881c, +0x1a on) with its cleared 0x48-byte state (+0x1c)
+// and two dialogs added
+uint32_t DialogMgr_Construct(uint32_t self) {
+    UIScreenMgr_Init(self, 2, 0);
+    at<uint32_t>(self, 0) = 0x0082881C;
+    at<uint8_t>(self, 0x1A) = 1;
+    const uint32_t state = Call(kAlloc, {0x48});
+    if (state != 0) {
+        Zero32(state, {0, 4, 8, 0x0C});
+        at<float>(state, 0x3C) = 0.0f;
+        at<float>(state, 0x40) = 0.0f;
+        Zero32(state, {0x30, 0x10, 0x14, 0x24, 0x28, 0x2C, 0x1C, 0x20});
+        Zero8(state, {0x44, 0x45});
+        SetXmm0(0.0f);
+    }
+    at<uint32_t>(self, 0x1C) = state;
+    for (int k = 0; k < 2; k++) {
+        const uint32_t mem = Call(kAlloc, {0x5C});
+        const uint32_t dialog = mem != 0 ? UIDialog_Construct(mem, self) : 0;
+        at<uint32_t>(at<uint32_t>(self, 4), at<uint32_t>(self, 0x14) * 4) = dialog;
+        at<uint32_t>(self, 0x14) += 1;
+    }
+    at<uint8_t>(self, 0x20) = 0;
+    return self;
+}
+
+// UIRoot_Construct (vtable 0x0082a5f4): its table at +0x54 set up (0x00312f60), every field cleared, +0x47 on,
+// +0x50 -1, and its 0x3c-byte empty menu (vtable 0x00829280) made at +0x24
+uint32_t UIRoot_Construct(uint32_t self) {
+    at<uint32_t>(self, 0) = 0x0082A5F4;
+    CallEax(0x00312F60, self + 0x54, {});
+    Zero32(self, {0x28, 0x2C, 0x30, 0x34});
+    at<uint8_t>(self, 0x43) = 0;
+    at<float>(self, 0x38) = 0.0f;
+    Zero8(self, {0x48, 0x49});
+    at<float>(self, 0x444) = 0.0f;
+    Zero8(self, {0x45, 0x44, 0x4A, 0x4B, 0x4C, 0x4D, 0x46, 0x4F, 0x4E});
+    at<uint8_t>(self, 0x47) = 1;
+    at<uint32_t>(self, 0x50) = 0xFFFFFFFF;
+    for (uint32_t i = 0; i < 7; i++) {
+        at<uint32_t>(self, 4 + i * 4) = 0;
+        at<uint8_t>(self, 0x3C + i) = 0;
+    }
+    SetXmm0(0.0f);
+    const uint32_t menu = Call(kAlloc, {0x3C});
+    if (menu != 0) {
+        Zero32(menu, {0x2C, 0x0C, 0x10, 0x14, 0x18, 0x04, 0x08, 0x34, 0x38});
+        at<uint16_t>(menu, 0x26) = 0;
+        at<uint16_t>(menu, 0x2A) = 0;
+        at<uint16_t>(menu, 0x20) = 0;
+        Zero8(menu, {0x30, 0x33});
+        at<uint16_t>(menu, 0x28) = 1;
+        at<uint16_t>(menu, 0x22) = 0xFFFF;
+        at<uint16_t>(menu, 0x24) = 0xFFFF;
+        at<uint8_t>(menu, 0x31) = 1;
+        at<uint32_t>(menu, 0) = 0x00829280;
+    }
+    at<uint32_t>(self, 0x24) = menu;
+    return self;
+}
+
+}  // namespace decomp
+
+namespace {
+
+const decomp::BonusLayout kBonusConcepts{0x00828F98, 13, {0x34, 0x38, 0x3C, 0xC8, 0xCC}, {0x44, 0xC0}, 0x40, 0xC4, 0x48, 0x7C, 0x8C};
+const decomp::BonusLayout kBonusCharacters{0x00829728, 7, {0x34, 0x38, 0x70, 0x6C, 0x68, 0x78, 0x7C}, {0x40}, 0x3C, 0x74, 0x44, 0x60, 0};
+const decomp::BonusLayout kBonusVehicles{0x00829AB8, 6, {0x34, 0x38, 0x3C, 0x44, 0x40, 0x90, 0x94}, {0x4C, 0x88}, 0x48, 0x8C, 0x50, 0x68, 0x70};
+const decomp::BonusLayout kBonusWeapons{0x00828868, 10, {0x34, 0x38, 0x3C, 0x44, 0x40, 0xB4, 0xB8}, {0x4C, 0xAC}, 0x48, 0xB0, 0x50, 0x78, 0x84};
+const decomp::BonusLayout kBonusMaterials{0x0082A708, 6, {0x34, 0x38, 0x68, 0x6C, 0x70, 0x74, 0x80, 0x84, 0x78, 0x7C, 0x8C, 0x90}, {0x3C, 0x44}, 0x40, 0x88, 0x48, 0x60, 0};
+
+}  // namespace
+
+// this in esi, the item count in edi; owner, width, height, word and flags on the stack (ret 0x14)
+DECOMP_FUNC(00315210) {
+    ctx.eax = decomp::UIMenu_Init(ctx.esi, int32_t(ctx.edi), decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                  uint16_t(decomp::Arg(ctx, 3)), decomp::Arg(ctx, 4));
+    ctx.esp += 4 + 0x14;
+}
+
+// this in esi, the item count in edi; owner and flags on the stack (ret 8)
+DECOMP_FUNC(00331DC0) {
+    ctx.eax = decomp::UIGridMenu_Init(ctx.esi, int32_t(ctx.edi), decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// this in esi, the count in eax; one stack argument (ret 4)
+DECOMP_FUNC(003147D0) {
+    ctx.eax = decomp::UIScreenMgr_Init(ctx.esi, ctx.eax, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the menu constructors: the new object in ecx, its owner in eax
+#define MENU_CTOR(addr, call)                 \
+    DECOMP_FUNC(addr) {                       \
+        const uint32_t self = ctx.ecx;        \
+        const uint32_t owner = ctx.eax;       \
+        ctx.eax = (call);                     \
+        (void)self, (void)owner;              \
+        decomp::ReturnCdecl(ctx);             \
+    }
+
+MENU_CTOR(003315E0, decomp::AdvancedOptionsMenu_Construct(self, owner))
+MENU_CTOR(00330FD0, decomp::ScreenMenu_Construct(self, owner))
+MENU_CTOR(00335570, decomp::CreateProfileMenu_Construct(self, owner))
+MENU_CTOR(00223E80, decomp::LiveMenu_Construct(self, owner, 0x0083C8E0, 9, false))
+MENU_CTOR(00223ED0, decomp::LiveMenu_Construct(self, owner, 0x0083C7E0, 5, true))
+MENU_CTOR(00331210, decomp::MainMenu_Construct(self, owner, 0x00829410))
+MENU_CTOR(003312F0, decomp::MainMenu_Construct(self, owner, 0x00829B80))
+MENU_CTOR(003305E0, decomp::SpecialMaterialsMenu_Construct(self, owner))
+MENU_CTOR(00331150, decomp::GameplayMenu_Construct(self, owner))
+MENU_CTOR(00333380, decomp::ChapterMenu_Construct(self, owner))
+MENU_CTOR(003310D0, decomp::ControllerConfigMenu_Construct(self, owner))
+MENU_CTOR(00330560, decomp::SpecialConceptMenu_Construct(self, owner))
+MENU_CTOR(00330AB0, decomp::BonusMenu_Construct(self, owner, kBonusConcepts))
+MENU_CTOR(00330D60, decomp::BonusMenu_Construct(self, owner, kBonusCharacters))
+MENU_CTOR(00330BB0, decomp::BonusMenu_Construct(self, owner, kBonusVehicles))
+MENU_CTOR(00330C40, decomp::BonusMenu_Construct(self, owner, kBonusWeapons))
+MENU_CTOR(00330DE0, decomp::BonusMenu_Construct(self, owner, kBonusMaterials))
+MENU_CTOR(00330730, decomp::AutosaveMenu_Construct(self, owner))
+MENU_CTOR(003308F0, decomp::ProfileMenu_Construct(self, owner))
+MENU_CTOR(00330820, decomp::MissionSuccessFailMenu_Construct(self, owner))
+MENU_CTOR(00331920, decomp::UIDialog_Construct(self, owner))
+
+// the dialog manager in eax
+DECOMP_FUNC(00331CB0) {
+    ctx.eax = decomp::DialogMgr_Construct(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the root in esi
+DECOMP_FUNC(00331E90) {
+    ctx.eax = decomp::UIRoot_Construct(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
