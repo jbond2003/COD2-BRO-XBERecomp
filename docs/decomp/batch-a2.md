@@ -35,3 +35,6 @@
 | nglPolyBuilder_SetVertex (a poly builder's vertex: position, colour, texture coordinates) | 0x000295D0 | ngl.cpp | instruction by instruction; 500 made-up cases (not reached in play), all identical |
 | myGLMultMatrix (two 4x4 matrices multiplied in the game's summing order) | 0x002352C0 | tr_main.cpp | instruction by instruction; checked in play, 300 calls, and 500 made-up cases (out aliasing either input), all identical |
 | DebugDraw_MakeTriangle (a debug triangle's three corners copied) | 0x00027D60 | ngl_debug.cpp | instruction by instruction; 300 made-up cases (not reached in play), all identical |
+| nglInitShaderConstantTable (the shader constant table's entries from the game's constant blocks) | 0x00076360 | ngl.cpp | instruction by instruction; checked in play and 300 made-up runs, all identical |
+| nglGetTargetSampleScale (a render target's sample scale, the default set up once) | 0x00073C20 | ngl.cpp | instruction by instruction; checked in play, 300 calls, and 300 made-up cases (the guard set and clear), all identical |
+| nglSetTextureAnimFrame (an animated texture's frame for the current frame index, or the scene's default) | 0x000476B0 | shaders.cpp | instruction by instruction; checked in play, 300 calls, and 300 made-up cases (indexes 0 to 2000, both paths), all identical |

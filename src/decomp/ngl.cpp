@@ -2399,3 +2399,64 @@ DECOMP_FUNC(000295D0) {
     ctx.xmm[0].u[0] = Arg(ctx, 4), ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
     ctx.esp += 4 + 0x14;
 }
+
+// The shader constant table filled in, and a render target's sample scale.
+namespace decomp {
+
+// the shader constant table (0x00903c9c ..): each entry the address or the first word of one of the game's shader
+// constant blocks (0x008a3xxx ..), a few 0
+void nglInitShaderConstantTable() {
+    static const uint32_t copies[][2] = {
+        {0x00903C9C, 0x008A362C}, {0x00903CD0, 0x008A36AC}, {0x00903CA8, 0x008A3664}, {0x00903CBC, 0x008A3714},
+        {0x00903CE8, 0x008A3C14}, {0x00903CF0, 0x008A3C18}, {0x00903CF8, 0x008A3C1C}, {0x00903D00, 0x008A3C20},
+        {0x00903CC4, 0x008A3D18}, {0x00903CB4, 0x008A3E10}, {0x00903D08, 0x008A3F08}, {0x00903CD8, 0x008A45B8},
+        {0x00903CDC, 0x008A45BC}, {0x00903CE0, 0x008A45C0}, {0x00903CE4, 0x008A45C4}, {0x00903CB0, 0x008A4000},
+        {0x00903CB8, 0x008A40F8}, {0x00903CA4, 0x008A41F0},
+    };
+    for (const auto& c : copies) title_global<uint32_t>(c[0]) = title_global<uint32_t>(c[1]);
+    title_global<uint32_t>(0x00903CD4) = 0x008A33A0;
+    title_global<uint32_t>(0x00903CAC) = 0x008A33A0;
+    title_global<uint32_t>(0x00903CA0) = 0x008A32A0;
+    title_global<uint32_t>(0x00903CC0) = 0x008A31A0;
+    for (uint32_t a : {0x00903CECu, 0x00903CF4u, 0x00903CFCu, 0x00903D04u}) title_global<uint32_t>(a) = 0;
+}
+
+// a render target's sample scale (four floats): a multisampled one's (+0x28 bit 4) the one at 0x00903c70, any other
+// the default (0x00902ef0, set once (guard bit 1 of 0x00902f00) to {1, 1, 0x007bf1c0, 0}). Returns true when the
+// default was set up now
+bool nglGetTargetSampleScale(uint32_t out, uint32_t target) {
+    bool init = false;
+    if (!(title_global<uint8_t>(0x00902F00) & 1)) {
+        title_global<uint32_t>(0x00902F00) |= 1;
+        title_global<float>(0x00902EF0) = g(0x0083EB20);
+        title_global<float>(0x00902EF4) = g(0x0083EB20);
+        title_global<float>(0x00902EF8) = g(0x007BF1C0);
+        title_global<float>(0x00902EFC) = 0.0f;
+        init = true;
+    }
+    const uint32_t from = (at<uint8_t>(target, 0x28) & 4) ? 0x00903C70 : 0x00902EF0;
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(out, i) = title_global<uint32_t>(from + i);
+    return init;
+}
+
+}  // namespace decomp
+
+// nglInitShaderConstantTable: eax, ecx, edx the last three words read
+DECOMP_FUNC(00076360) {
+    decomp::nglInitShaderConstantTable();
+    ctx.eax = decomp::title_global<uint32_t>(0x008A41F0);
+    ctx.ecx = decomp::title_global<uint32_t>(0x008A4000);
+    ctx.edx = decomp::title_global<uint32_t>(0x008A40F8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglGetTargetSampleScale (out, target; cdecl): eax and ecx out, edx the last word copied, xmm0 the default when it
+// was set up now
+DECOMP_FUNC(00073C20) {
+    const uint32_t out = decomp::Arg(ctx, 0);
+    if (decomp::nglGetTargetSampleScale(out, decomp::Arg(ctx, 1))) {
+        for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].u[i] = decomp::title_global<uint32_t>(0x00902EF0 + i * 4);
+    }
+    ctx.eax = ctx.ecx = out, ctx.edx = decomp::at<uint32_t>(out, 0xC);
+    decomp::ReturnCdecl(ctx);
+}

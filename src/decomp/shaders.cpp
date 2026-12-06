@@ -1049,3 +1049,39 @@ DECOMP_FUNC(00047200) {
     ctx.eax = material, ctx.ecx = c, ctx.edx = decomp::at<uint32_t>(material, 4);
     ctx.esp += 4 + 0xC;
 }
+
+// An animated texture's frame picked for the current frame.
+namespace decomp {
+
+// the texture frame (0x009026fc) of a shader's material (`self` +0xc; its frame set at +0x8c: a 64-bit mask of the
+// frames it has, then the frames from +8): the one for the frame index at 0x00902918 when the mask has it (the
+// index's bit as the game's code tests it: 1 << (index & 31) sign-extended to 64 bits), else the current scene's
+// default texture (+0x3d4)
+uint32_t nglSetTextureAnimFrame(uint32_t self) {
+    const uint32_t set = at<uint32_t>(at<uint32_t>(self, 0xC), 0x8C);
+    const uint32_t index = title_global<uint32_t>(0x00902918);
+    const uint32_t lo = 1u << (index & 31), hi = int32_t(lo) < 0 ? 0xFFFFFFFFu : 0;
+    uint32_t frame;
+    if ((at<uint32_t>(set, 0) & lo) == lo && (at<uint32_t>(set, 4) & hi) == hi) {
+        frame = at<uint32_t>(set, 8 + index * 4);
+    } else {
+        frame = at<uint32_t>(title_global<uint32_t>(0x0090259C), 0x3D4);
+    }
+    title_global<uint32_t>(0x009026FC) = frame;
+    return frame;
+}
+
+}  // namespace decomp
+
+// nglSetTextureAnimFrame (ecx the shader): with the frame: eax the frame, ecx the index, edx the mask's high word;
+// without: eax the mask's low word, ecx the scene, edx the texture
+DECOMP_FUNC(000476B0) {
+    const uint32_t index = decomp::title_global<uint32_t>(0x00902918);
+    const uint32_t lo = 1u << (index & 31), hi = int32_t(lo) < 0 ? 0xFFFFFFFFu : 0;
+    const uint32_t set = decomp::at<uint32_t>(decomp::at<uint32_t>(ctx.ecx, 0xC), 0x8C);
+    const bool has = (decomp::at<uint32_t>(set, 0) & lo) == lo && (decomp::at<uint32_t>(set, 4) & hi) == hi;
+    const uint32_t frame = decomp::nglSetTextureAnimFrame(ctx.ecx);
+    if (has) ctx.eax = frame, ctx.ecx = index, ctx.edx = hi;
+    else ctx.eax = lo, ctx.ecx = decomp::title_global<uint32_t>(0x0090259C), ctx.edx = frame;
+    decomp::ReturnCdecl(ctx);
+}
