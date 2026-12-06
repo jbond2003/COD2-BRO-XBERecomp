@@ -318,6 +318,144 @@ uint32_t FE_BonusCharacterLabel(uint32_t menu) {
     return eax;
 }
 
+// the profile's mission totals (Profile_SumMissionStats): 17 counters of each mission record (0x48 bytes from list)
+// summed over the missions played ([0x8dce44], all 14 when [0x8dce54] is set), an 18th 0, into out. The game counts
+// the missions down in its own first argument's slot, which ends 0 when there were any. eax out
+uint32_t Profile_SumMissionStats(uint32_t list, uint32_t out, uint32_t count_slot) {
+    uint32_t sums[18] = {};
+    const int32_t played = title_global<int32_t>(0x008DCE44);
+    if (played >= 1) {
+        const int32_t n = title_global<uint8_t>(0x008DCE54) != 0 ? 14 : played;
+        if (n > 0) {
+            for (int32_t m = 0; m < n; m++) {
+                for (uint32_t k = 0; k < 17; k++) sums[k] += at<uint32_t>(list + uint32_t(m) * 0x48, k * 4);
+            }
+            kernel::W32(count_slot, 0);
+        }
+    }
+    for (uint32_t k = 0; k < 18; k++) at<uint32_t>(out, k * 4) = sums[k];
+    return out;
+}
+
+// the stored bests (0x8dce90..0x8dced0) copied into out in the game's order, an 18th 0; eax out
+uint32_t FE_GetStoredBests(uint32_t out) {
+    static constexpr uint32_t kFrom[17] = {0x008DCE90, 0x008DCE94, 0x008DCE98, 0x008DCE9C, 0x008DCEA0, 0x008DCEA4,
+                                           0x008DCEA8, 0x008DCEAC, 0x008DCEB0, 0x008DCEB4, 0x008DCEB8, 0x008DCEBC,
+                                           0x008DCEC8, 0x008DCEC4, 0x008DCEC0, 0x008DCECC, 0x008DCED0};
+    uint32_t v[18];
+    for (uint32_t k = 0; k < 17; k++) v[k] = title_global<uint32_t>(kFrom[k]);
+    v[17] = 0;
+    for (uint32_t k = 0; k < 18; k++) at<uint32_t>(out, k * 4) = v[k];
+    return out;
+}
+
+// the bonus characters' locks (+0x60, one byte each of seven): a character past the number seen (the bests' 17th
+// value, FE_GetStoredBests into the frame) that refuses selection (its +0x24) is locked. eax the last call's, else the
+// frame's address
+uint32_t FE_BonusCharacterLocks(uint32_t menu) {
+    X86Context& c = *t_ctx;
+    StackDepth frame(0x48);
+    const uint32_t bests = c.esp;
+    Pushed ebp(c.ebp);
+    Pushed esi(c.esi);
+    uint32_t eax = CallRegs(0x00312D60, {{kEax, bests}, {kEdi, menu}}, {});
+    const int32_t seen = at<int32_t>(bests, 0x40);
+    for (int32_t i = 0; i < 7; i++) {
+        uint8_t locked = 0;
+        if (seen <= i) {
+            const uint32_t items = at<uint32_t>(menu, 4), item = at<uint32_t>(items, uint32_t(i) * 4);
+            eax = CallRegs(Slot(item, 0x24),
+                           {{kEcx, item}, {kEax, items}, {kEdx, Vtable(item)}, {kEsi, uint32_t(i)}, {kEdi, menu},
+                            {&X86Context::ebp, uint32_t(seen)}},
+                           {});
+            locked = (eax & 0xFF) == 0;
+        }
+        at<uint8_t>(menu, 0x60 + uint32_t(i)) = locked;
+    }
+    return eax;
+}
+
+// a loading screen's elements hidden (alpha 0 through +0x7c, ebx the menu): its mission pictures from +0x48, its
+// chapter pictures, then its text (+0x78) blanked. eax the last call's
+uint32_t LoadMenu_ClearElements(uint32_t menu, uint32_t missions, uint32_t chapters, uint32_t chapter_count,
+                                uint32_t text) {
+    Pushed esi(t_ctx->esi);
+    Pushed edi(t_ctx->edi);
+    uint32_t eax = 0;
+    for (uint32_t i = 0; i < missions; i++) {
+        const uint32_t o = at<uint32_t>(menu, 0x48 + i * 4);
+        eax = CallRegs(Slot(o, 0x7C), {{kEcx, o}, {kEax, Vtable(o)}, {kEbx, menu}}, {0});
+    }
+    for (uint32_t i = 0; i < chapter_count; i++) {
+        const uint32_t o = at<uint32_t>(menu, chapters + i * 4);
+        eax = CallRegs(Slot(o, 0x7C), {{kEcx, o}, {kEax, eax}, {kEdx, Vtable(o)}, {kEbx, menu}}, {0});
+    }
+    const uint32_t o = at<uint32_t>(menu, text);
+    return CallRegs(Slot(o, 0x78), {{kEcx, o}, {kEax, Vtable(o)}, {kEbx, menu}}, {0x0082DFEB});
+}
+
+// a chapter picture of a loading screen: its field, the chapter from which it is shown, whether the game's code reads
+// the chapter into eax before it and whether it calls through eax (else edx) holding the vtable
+struct ChapterPicture {
+    uint32_t field;
+    int32_t from;
+    bool loads_chapter, vtable_in_eax;
+};
+
+// a loading screen's missions up to first (eax, from 0) shown (alpha 1 through +0x7c) and, with bl, given the
+// screen's color (+0x70: the 4 bytes before flag, set to 0x40 0x40 0x40 0xff once, bit 0 of flag); its chapter
+// pictures shown from their chapters and, with bl, colored from the next one past. edi the menu; eax the last call's,
+// the chapter or as given
+template <size_t N>
+uint32_t LoadMenu_ShowMissions(uint32_t menu, int32_t first, uint8_t bl, uint32_t flag,
+                               const ChapterPicture (&pictures)[N]) {
+    const uint32_t color = flag - 4;
+    uint32_t eax = uint32_t(first);
+    if (!(title_global<uint8_t>(flag) & 1)) {
+        title_global<uint32_t>(flag) |= 1;
+        title_global<uint8_t>(color) = 0x40;
+        title_global<uint8_t>(color + 1) = 0x40;
+        title_global<uint8_t>(color + 2) = 0x40;
+        title_global<uint8_t>(color + 3) = 0xFF;
+    }
+    Pushed ebp(t_ctx->ebp);
+    Pushed esi(t_ctx->esi);
+    if (first >= 0) {
+        for (int32_t i = 0; i <= first; i++) {
+            const uint32_t o = at<uint32_t>(menu, 0x48 + uint32_t(i) * 4);
+            eax = CallRegs(Slot(o, 0x7C), {{kEcx, o}, {kEax, Vtable(o)}, {kEdi, menu}}, {0x3F800000});  // 1.0f
+            if (bl) {
+                const uint32_t rgba = title_global<uint32_t>(color);
+                eax = CallRegs(Slot(o, 0x70), {{kEcx, o}, {kEax, rgba}, {kEdx, Vtable(o)}, {kEdi, menu}}, {rgba});
+            }
+        }
+    }
+    for (const ChapterPicture& p : pictures) {
+        if (p.loads_chapter) eax = title_global<uint32_t>(kChapter);
+        if (title_global<int32_t>(kChapter) < p.from) continue;
+        const uint32_t o = at<uint32_t>(menu, p.field);
+        if (p.vtable_in_eax)
+            eax = CallRegs(Slot(o, 0x7C), {{kEcx, o}, {kEax, Vtable(o)}, {kEdi, menu}}, {0x3F800000});
+        else
+            eax = CallRegs(Slot(o, 0x7C), {{kEcx, o}, {kEax, eax}, {kEdx, Vtable(o)}, {kEdi, menu}}, {0x3F800000});
+    }
+    if (!bl) return eax;
+    for (const ChapterPicture& p : pictures) {
+        if (title_global<int32_t>(kChapter) <= p.from + 1) continue;
+        const uint32_t o = at<uint32_t>(menu, p.field), rgba = title_global<uint32_t>(color);
+        eax = CallRegs(Slot(o, 0x70), {{kEcx, o}, {kEax, Vtable(o)}, {kEdx, rgba}, {kEdi, menu}}, {rgba});
+    }
+    return eax;
+}
+
+constexpr ChapterPicture kSicilyPictures[] = {{0x98, 6, false, false}, {0x9C, 7, true, true}, {0xA0, 8, true, false}};
+constexpr ChapterPicture kAfricaPictures[] = {{0x10C, 1, false, false}, {0x110, 2, false, true},
+                                              {0x114, 3, true, false}, {0x118, 4, false, true},
+                                              {0x11C, 5, true, false}};
+constexpr ChapterPicture kLoadingPictures[] = {{0xF4, 9, false, false}, {0xF8, 0x0A, false, true},
+                                               {0xFC, 0x0B, false, false}, {0x100, 0x0C, true, true},
+                                               {0x104, 0x0D, true, false}};
+
 }  // namespace
 }  // namespace decomp
 
@@ -367,5 +505,58 @@ DECOMP_FUNC(0031AE90) {
 // the menu in eax
 DECOMP_FUNC(0031D880) {
     ctx.eax = decomp::FE_BonusCharacterLabel(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the mission totals: stdcall (the list, out), ret 8
+DECOMP_FUNC(00312E30) {
+    ctx.eax = decomp::Profile_SumMissionStats(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 4);
+    ctx.esp += 4 + 8;
+}
+
+// out in eax
+DECOMP_FUNC(00312D60) {
+    ctx.eax = decomp::FE_GetStoredBests(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in edi
+DECOMP_FUNC(0031D6B0) {
+    ctx.eax = decomp::FE_BonusCharacterLocks(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the loading screens' elements hidden: the menu in ebx
+DECOMP_FUNC(0030DE20) {
+    ctx.eax = decomp::LoadMenu_ClearElements(ctx.ebx, 0x13, 0x98, 3, 0xA8);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0030DE90) {
+    ctx.eax = decomp::LoadMenu_ClearElements(ctx.ebx, 0x30, 0x10C, 5, 0x124);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0030DF00) {
+    ctx.eax = decomp::LoadMenu_ClearElements(ctx.ebx, 0x2A, 0xF4, 5, 0x10C);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the loading screens' missions shown: the first in eax, the color flag in bl, the menu in edi
+DECOMP_FUNC(00313120) {
+    ctx.eax = decomp::LoadMenu_ShowMissions(ctx.edi, int32_t(ctx.eax), uint8_t(ctx.ebx), 0x0098B810,
+                                            decomp::kSicilyPictures);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00313360) {
+    ctx.eax = decomp::LoadMenu_ShowMissions(ctx.edi, int32_t(ctx.eax), uint8_t(ctx.ebx), 0x0098B820,
+                                            decomp::kAfricaPictures);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00313610) {
+    ctx.eax = decomp::LoadMenu_ShowMissions(ctx.edi, int32_t(ctx.eax), uint8_t(ctx.ebx), 0x0098B830,
+                                            decomp::kLoadingPictures);
     decomp::ReturnCdecl(ctx);
 }
