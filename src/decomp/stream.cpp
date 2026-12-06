@@ -1,0 +1,302 @@
+// The streaming system's small helpers: a point tested against a zone's bounding boxes and the nearest of a volume's
+// points, the load progress, the sorted key maps of the zone managers and their empty key, a memory context's stack
+// popped, a zone's reference counts over its children, a zone's unloaded child and its priority, a request stepped to
+// its next item, the stream memory's slots in use, and ints read from a stream in the disc's byte order.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+#include <cmath>
+
+#include "decomp/decomp.h"
+
+namespace decomp {
+namespace {
+
+constexpr uint32_t kFltMax = 0x0082EED0;     // the largest float
+constexpr uint32_t kNoDistance = 0x0083EB34;  // -1: a zone with no distance
+constexpr uint32_t kFrame = 0x008D9D38;       // the frame counter zones keep their priority by
+constexpr uint32_t kSwapBytes = 0x00902269;   // a byte: ints read from streams are byte-swapped
+constexpr uint32_t kBreakOnFail = 0x00901AEC;
+
+// a call into recompiled code with registers set for it, leaving eax, ecx and edx as the callee leaves them (the
+// caller's ebx, esi, edi, ebp and esp kept)
+uint32_t CallScratch(uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);  // calls return through the host stack
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+    return c.eax;
+}
+
+void Load(X86Xmm& x, uint32_t addr) {
+    for (int i = 0; i < 4; i++) x.u[i] = at<uint32_t>(addr, uint32_t(i) * 4);
+}
+
+// a movss load: the float in lane 0, the others cleared
+void LoadSs(X86Xmm& x, uint32_t bits) {
+    x.u[0] = bits;
+    x.u[1] = x.u[2] = x.u[3] = 0;
+}
+
+// movmskps: the sign bits of the four lanes
+uint32_t SignMask(const X86Xmm& x) {
+    uint32_t m = 0;
+    for (int i = 0; i < 4; i++) m |= (x.u[i] >> 31) << i;
+    return m;
+}
+
+// cmpps less than, lane by lane: all ones where a < b (false for NaN)
+void CmpLt(X86Xmm& a, const X86Xmm& b) {
+    for (int i = 0; i < 4; i++) a.u[i] = a.f[i] < b.f[i] ? 0xFFFFFFFFu : 0;
+}
+
+}  // namespace
+
+// Stream_BoundsContainPoint: the point p (16 bytes, aligned) inside the box (min at +0, max at +0x10) on x, y and z;
+// returns 1 or 0. x is tested with cmpss less-or-equal (so a NaN fails it), y and z with "not below" (a NaN passes).
+// edx the first mask, xmm0..xmm2 as the game leaves them
+uint32_t Stream_BoundsContainPoint(X86Context& c, uint32_t p, uint32_t box) {
+    X86Xmm& x0 = c.xmm[0];
+    X86Xmm& x1 = c.xmm[1];
+    X86Xmm& x2 = c.xmm[2];
+    Load(x0, box);
+    Load(x1, p);
+    x2 = x1;
+    x2.u[0] = x0.f[0] <= x1.f[0] ? 0xFFFFFFFFu : 0;
+    c.edx = SignMask(x2);
+    if (!(c.edx & 1)) return 0;
+    x2 = x1;
+    CmpLt(x2, x0);
+    if (SignMask(x2) & 6) return 0;
+    Load(x0, box + 0x10);
+    x2 = x0;
+    x2.u[0] = x1.f[0] <= x0.f[0] ? 0xFFFFFFFFu : 0;
+    if (!(SignMask(x2) & 1)) return 0;
+    CmpLt(x0, x1);
+    if (SignMask(x0) & 6) return 0;
+    return 1;
+}
+
+// Stream_NearestPoint: of the volume's points (count +0x24, their addresses +0x28) the one nearest p (squared
+// distance from x, y, z, strictly below the best so far, starting from the largest float); 0 when none is. ecx, edx
+// and xmm0..xmm4 as the game leaves them
+uint32_t Stream_NearestPoint(X86Context& c, uint32_t volume, uint32_t p) {
+    X86Xmm& x0 = c.xmm[0];
+    X86Xmm& x1 = c.xmm[1];
+    X86Xmm& x2 = c.xmm[2];
+    X86Xmm& x3 = c.xmm[3];
+    X86Xmm& x4 = c.xmm[4];
+    LoadSs(x1, title_global<uint32_t>(kFltMax));
+    const uint32_t count = at<uint32_t>(volume, 0x24);
+    uint32_t best = 0;
+    c.ecx = 0;
+    if (count == 0) return best;
+    Load(x2, p);
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t index = i < at<uint32_t>(volume, 0x24) ? i : 0;
+        const uint32_t point = at<uint32_t>(at<uint32_t>(volume, 0x28), index * 4);
+        c.edx = point;
+        Load(x0, point);
+        for (int k = 0; k < 4; k++) {
+            const float d = x0.f[k] - x2.f[k];
+            x0.f[k] = d * d;
+        }
+        for (int k = 0; k < 4; k++) x3.u[k] = x0.u[2], x4.u[k] = x0.u[1];
+        const float sum = x0.f[0] + x4.f[0];
+        LoadSs(x0, Bits(sum + x3.f[0]));
+        if (x1.f[0] > x0.f[0]) {
+            x1 = x0;
+            best = point;
+        }
+    }
+    c.ecx = count;
+    return best;
+}
+
+// Stream_PickVolumePoint: of the volumes in the list (count +0x24, their addresses +0x28) the nearest point to p of
+// the last volume whose box holds p, else 0. The game keeps the answer in its own argument slot (slot). ecx, edx and
+// the xmm registers as its calls leave them
+uint32_t Stream_PickVolumePoint(X86Context& c, uint32_t list, uint32_t p, uint32_t slot) {
+    c.ecx = at<uint32_t>(list, 0x24);
+    at<uint32_t>(slot, 0) = 0;
+    if (c.ecx == 0) return 0;
+    for (uint32_t i = 0; i < at<uint32_t>(list, 0x24); i++) {
+        const uint32_t index = i < at<uint32_t>(list, 0x24) ? i : 0;
+        const uint32_t volume = at<uint32_t>(at<uint32_t>(list, 0x28), index * 4);
+        c.ecx = volume;
+        if (Stream_BoundsContainPoint(c, p, volume) & 0xFF) {
+            c.edx = p;
+            at<uint32_t>(slot, 0) = Stream_NearestPoint(c, volume, p);
+        }
+    }
+    return at<uint32_t>(slot, 0);
+}
+
+// Stream_PointInAnyBox: whether p is inside any of the boxes (count +4, 32-byte boxes from the address at +8); the
+// result in al over the last test's eax (or the caller's eax when there are none). ecx and edx as the game leaves them
+uint32_t Stream_PointInAnyBox(X86Context& c, uint32_t boxes, uint32_t p) {
+    const uint32_t count = at<uint32_t>(boxes, 4);
+    uint32_t eax = c.eax;
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t index = i < count ? i : 0;
+        c.ecx = index * 32 + at<uint32_t>(boxes, 8);
+        eax = Stream_BoundsContainPoint(c, p, c.ecx);
+        if (eax & 0xFF) return (eax & ~0xFFu) | 1;
+    }
+    return eax & ~0xFFu;
+}
+
+// Stream_SetLoadProgress: the record's position (+0) set to value, the load progress in KB (record +4 plus value,
+// over 1024) at 0x95f61c and its fraction of the span (+0xc minus +8) at 0x95f618, 0 for an empty span (x87 at the
+// game's precision; a negative count gets 2^32 added). eax the bytes (ah the compare's flags), edx the KB, xmm0 the
+// span and xmm1 0, as the game leaves them
+void Stream_SetLoadProgress(X86Context& c, uint32_t record, uint32_t value) {
+    const uint32_t bytes = at<uint32_t>(record, 4) + value;
+    at<uint32_t>(record, 0) = value;
+    const int32_t kb = Wrap(bytes + ((uint32_t(Wrap(bytes) >> 31) & 0x3FF))) >> 10;
+    for (int i = 0; i < 4; i++) c.xmm[0].u[i] = c.xmm[1].u[i] = 0;
+    const float neg = 0.0f - at<float>(record, 8);
+    const float span = neg + at<float>(record, 0xC);
+    c.xmm[0].f[0] = span;
+    title_global<int32_t>(0x0095F61C) = kb;
+    if (span == 0.0f) {
+        title_global<float>(0x0095F618) = 0.0f;
+    } else {
+        double v = double(kb);
+        if (kb < 0) v = X87(v + double(g(0x0083EB2C)));
+        title_global<float>(0x0095F618) = float(X87(v / double(span)));
+    }
+    // lahf after ucomiss span, 0: ah 0x47 unordered, 0x42 equal, 0x03 less, 0x02 greater
+    const uint32_t ah = span != span ? 0x47 : span == 0.0f ? 0x42 : span < 0.0f ? 0x03 : 0x02;
+    c.eax = (bytes & 0xFFFF00FFu) | ah << 8, c.edx = uint32_t(kb);
+}
+
+// Map_EmptyKey: the shared block of 32 zero bytes the key maps compare their free slots with (cleared on first use);
+// a size over 32 breaks into the debugger when that is set
+uint32_t Map_EmptyKey(int32_t size) {
+    if (size > 0x20) Call(0x00042460, {});
+    if (title_global<uint8_t>(0x0090228C) == 0) {
+        for (uint32_t a = 0x0090226C; a <= 0x00902288; a += 4) title_global<uint32_t>(a) = 0;
+        title_global<uint8_t>(0x0090228C) = 1;
+    }
+    return 0x0090226C;
+}
+
+// UintMap_Find: the value slot of key's entry in the map (count +0, 8-byte entries of key and value from +4, laid out
+// as a binary tree in an array: the children of i at 2i+1 and 2i+2, the smaller key to the left); 0 when the search
+// meets the end or an empty entry. ecx and edx as the game leaves them
+uint32_t UintMap_Find(X86Context& c, uint32_t map, uint32_t key) {
+    uint32_t count = at<uint32_t>(map, 0);
+    uint32_t i = 0;
+    if (count == 0) return 0;
+    for (;;) {
+        const uint32_t entries = at<uint32_t>(map, 4);
+        c.ecx = at<uint32_t>(entries, i * 8);
+        c.edx = at<uint32_t>(key, 0);
+        if (c.ecx == c.edx) {
+            c.ecx = at<uint32_t>(map, 4);
+            return c.ecx + i * 8 + 4;
+        }
+        i = c.ecx < c.edx ? i * 2 + 2 : i * 2 + 1;
+        if (i >= count) return 0;
+        const uint32_t entry = entries + i * 8;
+        const uint32_t empty = Map_EmptyKey(8);
+        // repe cmpsd over the entry's two words: ecx the words left, as the game leaves it
+        c.ecx = 2;
+        bool same = true;
+        for (uint32_t k = 0; k < 2 && same; k++) {
+            c.ecx--;
+            same = at<uint32_t>(entry, k * 4) == at<uint32_t>(empty, k * 4);
+        }
+        if (same) return 0;
+        count = at<uint32_t>(map, 0);
+        if (i >= count) return 0;
+    }
+}
+
+// ZoneTextureMap_Lookup and ZoneMeshFileMap_Lookup: the manager's entry for a name hash (key, or the name's hash
+// when key is 0 and there is a name): the address of its record (+4 in the 8-byte records from table, under count)
+// or 0; a stored index of -1 is none and an index past the count gives the first. The game keeps the key in its own
+// stack slot (slot, below esp). ecx the key and edx as the game leaves them
+uint32_t ZoneMap_Lookup(X86Context& c, uint32_t mgr, uint32_t map, uint32_t count, uint32_t table, uint32_t key,
+                        uint32_t name, uint32_t slot) {
+    if (key == 0 && name != 0) key = CallScratch(0x0001D830, {{&X86Context::eax, name}}, {});
+    at<uint32_t>(slot, 0) = key;
+    uint32_t r = UintMap_Find(c, mgr + map, slot);
+    c.ecx = key;
+    if (r == 0) return 0;
+    r = at<uint32_t>(r, 0);
+    if (r == 0xFFFFFFFFu) return 0;
+    if (r >= at<uint32_t>(mgr, count)) r = 0;
+    c.ecx = at<uint32_t>(mgr, table);
+    const uint32_t result = c.ecx + r * 8 + 4;
+    c.ecx = key;
+    return result;
+}
+
+}  // namespace decomp
+
+using decomp::Arg;
+
+// the point in eax, the box in ecx
+DECOMP_FUNC(00024CB0) {
+    ctx.eax = decomp::Stream_BoundsContainPoint(ctx, ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the volume in esi, the point in edx
+DECOMP_FUNC(00024D30) {
+    ctx.eax = decomp::Stream_NearestPoint(ctx, ctx.esi, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the point in ebx, the list on the stack (removed by the function; the game keeps its answer in that slot)
+DECOMP_FUNC(00024DA0) {
+    ctx.eax = decomp::Stream_PickVolumePoint(ctx, Arg(ctx, 0), ctx.ebx, ctx.esp + 4);
+    ctx.esp += 8;
+}
+
+// the boxes in edi, the point on the stack (removed by the function)
+DECOMP_FUNC(00024DF0) {
+    ctx.eax = decomp::Stream_PointInAnyBox(ctx, ctx.edi, Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the record in ecx, the value in edx
+DECOMP_FUNC(00024E40) {
+    decomp::Stream_SetLoadProgress(ctx, ctx.ecx, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// Map_EmptyKey: the size on the stack
+DECOMP_FUNC(00055A60) {
+    ctx.eax = decomp::Map_EmptyKey(int32_t(Arg(ctx, 0)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// UintMap_Find: the map and the key's address on the stack (removed by the function)
+DECOMP_FUNC(000231F0) {
+    ctx.eax = decomp::UintMap_Find(ctx, Arg(ctx, 0), Arg(ctx, 1));
+    ctx.esp += 12;
+}
+
+// ZoneTextureMap_Lookup: the manager in edi, the key in ecx, the name in eax
+DECOMP_FUNC(00024ED0) {
+    ctx.eax = decomp::ZoneMap_Lookup(ctx, ctx.edi, 0x08, 0x10, 0x14, ctx.ecx, ctx.eax, ctx.esp - 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ZoneMeshFileMap_Lookup: the manager in edi, the key in ecx, the name in eax
+DECOMP_FUNC(00024FC0) {
+    ctx.eax = decomp::ZoneMap_Lookup(ctx, ctx.edi, 0x38, 0x40, 0x44, ctx.ecx, ctx.eax, ctx.esp - 4);
+    decomp::ReturnCdecl(ctx);
+}
