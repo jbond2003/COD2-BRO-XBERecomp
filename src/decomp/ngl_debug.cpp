@@ -267,3 +267,43 @@ DECOMP_FUNC(002AB560) {
     ctx.eax = decomp::DebugDraw_Flush(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
+
+namespace decomp {
+
+// nglFlushDebugLineBatch: the debug line batch being filled (0x00902ca0) put on the current scene's list of batches
+// (+0x304, counted at +0x30c), the scene brought up to date first when stale (+0x3b8, nglUpdateScene 0x5fc90): its
+// +0x14 the line count (0x00902ca4), +0x18 and +0x1c the batch's material and flags (0x008a2f08, 0x008a2f0c), +8
+// -1; then no batch. Returns the scene (0 without a batch); `old` the list's head before
+uint32_t nglFlushDebugLineBatch(uint32_t& old) {
+    uint32_t batch = title_global<uint32_t>(0x00902CA0);
+    if (!batch) return 0;
+    if (at<uint8_t>(title_global<uint32_t>(0x0090259C), 0x3B8)) {
+        Call(0x0005FC90, {0});
+        batch = title_global<uint32_t>(0x00902CA0);
+    }
+    const uint32_t count = title_global<uint32_t>(0x00902CA4), material = title_global<uint32_t>(0x008A2F08);
+    at<uint32_t>(batch, 0x14) = count;
+    const uint32_t flags = title_global<uint32_t>(0x008A2F0C);
+    at<uint32_t>(batch, 0x18) = material;
+    at<uint32_t>(batch, 0x1C) = flags;
+    at<uint32_t>(batch, 8) = 0xFFFFFFFF;
+    old = at<uint32_t>(title_global<uint32_t>(0x0090259C), 0x304);
+    at<uint32_t>(batch, 4) = old;
+    at<uint32_t>(title_global<uint32_t>(0x0090259C), 0x304) = batch;
+    const uint32_t scene = title_global<uint32_t>(0x0090259C);
+    at<uint32_t>(scene, 0x30C) += 1;
+    title_global<uint32_t>(0x00902CA0) = 0;
+    title_global<uint32_t>(0x00902CA4) = 0;
+    return scene;
+}
+
+}  // namespace decomp
+
+// nglFlushDebugLineBatch: eax the scene (0 without a batch), ecx the scene and edx the old list head
+DECOMP_FUNC(0006BF70) {
+    uint32_t old = 0;
+    const uint32_t scene = decomp::nglFlushDebugLineBatch(old);
+    ctx.eax = scene;
+    if (scene) ctx.ecx = scene, ctx.edx = old;
+    decomp::ReturnCdecl(ctx);
+}
