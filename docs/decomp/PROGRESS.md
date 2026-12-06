@@ -2909,6 +2909,7 @@
 | MemStream_Read (bytes copied out of a memory stream) | 0x055590 | stream.cpp | instruction by instruction; checked in play, 300 calls, and 1000 made-up cases, all identical |
 | FxEmitter_AddParticle (a particle copied into an emitter, its bounds grown) | 0x097810 | fx.cpp | instruction by instruction; checked in play, 300 calls, and 1500 made-up cases, all identical |
 | apsPath_FindSegment (the segment of a path a distance falls in) | 0x0A2900 | fx.cpp | instruction by instruction; checked in play, 300 calls, and 1500 made-up cases, all identical |
+| std_UnguardedPartition_TranslucentNodes (the translucent render list sort's three-way split of the pairs around their median: before, equal to and after it, by key then node) | 0x74E50 | ngl.cpp | instruction by instruction; 1,400 made-up node arrays (1 to 4,000 pairs; equal, NaN, +0/-0, sorted, reversed, runs, few keys) all identical, a planted change caught (29 bad); not reached on its own in play, nglSortTranslucentNodes_r that calls it 100 calls identical |
 
 ## Log
 
@@ -3234,3 +3235,5 @@
   effects, effect lookup, DObj bounds; nglGetMatrix, debug line batch flush; inflate trees, codes, reset and end;
   stream float/string reads, memory stream read; particle add, path segment search (26 functions, `movie_vid.cpp`,
   `tr_main.cpp`, `ngl_matrix.cpp`, `ngl_debug.cpp`, `zlib.cpp`, `stream.cpp`, `fx.cpp`).
+- Large: the translucent render list's partition, sharing one partition with the opaque list (1 function,
+  `ngl.cpp`).
