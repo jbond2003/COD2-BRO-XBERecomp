@@ -276,6 +276,180 @@ bool MovieVid_BuildQuantTables(uint32_t d, uint32_t which) {
     return true;
 }
 
+// MovieVid_PredictZeroMotion: a macroblock predicted with no motion: the motion's vectors (+0x20..+0x2c) cleared,
+// then the macroblock's luma (16 rows) and both chroma planes (8 rows, half the offsets) copied from the reference
+// planes (the motion's +0, +4, +8) by the motion-compensation table's first and fifth entries. The decoder: +0x21f4
+// the macroblock's x, +0x2218 its y, +0x21f8 the luma stride, +0x21fc the chroma stride, +0x221c..+0x2224 the
+// destination planes
+void MovieVid_PredictZeroMotion(uint32_t d, uint32_t motion, uint32_t table) {
+    at<uint32_t>(motion, 0x24) = 0;
+    at<uint32_t>(motion, 0x20) = 0;
+    at<uint32_t>(motion, 0x2C) = 0;
+    at<uint32_t>(motion, 0x28) = 0;
+    const uint32_t x = at<uint32_t>(d, 0x21F4), stride = at<uint32_t>(d, 0x21F8);
+    Call(at<uint32_t>(table, 0), {at<uint32_t>(d, 0x221C) + x, at<uint32_t>(motion, 0) + at<uint32_t>(d, 0x2218) * stride + x, stride, 0x10});
+    const uint32_t uv = at<uint32_t>(d, 0x21FC);
+    const uint32_t hx = uint32_t(at<int32_t>(d, 0x21F4) >> 1);
+    const uint32_t offset = uint32_t(at<int32_t>(d, 0x2218) >> 1) * uv + hx;
+    Call(at<uint32_t>(table, 0x10), {at<uint32_t>(d, 0x2220) + hx, at<uint32_t>(motion, 4) + offset, uv, 8});
+    const uint32_t uv2 = at<uint32_t>(d, 0x21FC);
+    const uint32_t hx2 = uint32_t(at<int32_t>(d, 0x21F4) >> 1);
+    Call(at<uint32_t>(table, 0x10), {at<uint32_t>(d, 0x2224) + hx2, at<uint32_t>(motion, 8) + offset, uv2, 8});
+}
+
+// A DC difference (MPEG-2 dct_dc_differential) from the decoder's bit reader: the size code looked up by the top five
+// bits in `short_table` (a size of 0 takes `zero_bits` bits and gives 0; this path does not refill), else by the top
+// `32 - long_shift` bits in `long_table` (its length plus `len_add`; the reader refilled after it), then `size` bits
+// read as a signed difference (a leading 0 bit a negative one) and shifted up by the intra DC precision (+0x2234).
+// Returns the difference; `ecx` as the game leaves it
+int32_t MovieVid_ReadDCDiff(uint32_t d, uint32_t short_table, uint32_t zero_bits, uint32_t long_table,
+                            uint32_t long_shift, uint32_t len_add, uint32_t& ecx) {
+    const uint32_t buf = at<uint32_t>(d, 0x14C);
+    uint32_t size;
+    if (buf < 0xF8000000u) {
+        const uint32_t e = short_table + (buf >> 27) * 2;
+        size = at<uint8_t>(e, 0);
+        if (size == 0) {
+            at<uint32_t>(d, 0x150) += zero_bits;
+            ecx = buf << zero_bits;
+            at<uint32_t>(d, 0x14C) = ecx;
+            return 0;
+        }
+        const uint32_t len = at<uint8_t>(e, 1);
+        at<uint32_t>(d, 0x150) += len + size;
+        at<uint32_t>(d, 0x14C) = buf << (len & 31);
+    } else {
+        const uint32_t e = long_table + (buf >> long_shift) * 2;
+        size = at<uint8_t>(e, 0);
+        const uint32_t len = at<uint8_t>(e, 1) + len_add;
+        at<uint32_t>(d, 0x14C) = buf << (len & 31);
+        const int32_t missing = at<int32_t>(d, 0x150) + int32_t(len);
+        at<int32_t>(d, 0x150) = missing;
+        if (missing > 0) {
+            const uint32_t p = at<uint32_t>(d, 0x140);
+            const uint32_t bits = ((uint32_t(at<uint8_t>(p, 0) ^ 0xA6) << 8) | uint32_t(at<uint8_t>(p, 1) ^ 0xA6)) << (missing & 31);
+            at<uint32_t>(d, 0x140) = p + 2;
+            at<uint32_t>(d, 0x14C) |= bits;
+            at<int32_t>(d, 0x150) -= 16;
+        }
+        at<uint32_t>(d, 0x150) += size;
+    }
+    const uint32_t s = at<uint32_t>(d, 0x14C);
+    const uint32_t down = (32 - size) & 31;
+    const uint32_t fix = uint32_t(int32_t(~s) >> 31) >> down;
+    const uint32_t v = s >> down;
+    at<uint32_t>(d, 0x14C) = s << (size & 31);
+    ecx = at<uint32_t>(d, 0x2234);
+    return int32_t((v - fix) << (ecx & 31));
+}
+
+// MovieVid_DecodeIntraBlock: an intra block (component `comp`: 0 luma, 1 and 2 chroma) of the decoder: the reader
+// refilled, the DC difference added to the component's predictor (+0x21ec, words) and stored as the block's first
+// coefficient (+0x154), the AC coefficients read (+0x158 the quantizer table; 0xcc250 with the alternate scan
+// +0x223c set, else 0xcbf60, both thiscall), then the inverse transform put into the frame (MovieVid_IdctPutBlock)
+void MovieVid_DecodeIntraBlock(uint32_t d, uint32_t comp, uint32_t dst, uint32_t stride) {
+    const int32_t missing = at<int32_t>(d, 0x150);
+    if (missing > 0) {
+        const uint32_t p = at<uint32_t>(d, 0x140);
+        const uint32_t bits = ((uint32_t(at<uint8_t>(p, 0) ^ 0xA6) << 8) | uint32_t(at<uint8_t>(p, 1) ^ 0xA6)) << (missing & 31);
+        at<uint32_t>(d, 0x140) = p + 2;
+        at<uint32_t>(d, 0x14C) |= bits;
+        at<int32_t>(d, 0x150) = missing - 16;
+    }
+    uint32_t ecx = 0;
+    const int32_t diff = comp == 0 ? MovieVid_ReadDCDiff(d, 0x007CEC00, 3, 0x007CE8C0, 23, 0, ecx)
+                                   : MovieVid_ReadDCDiff(d, 0x007CEC40, 2, 0x007CE4C0, 22, 1, ecx);
+    const uint32_t pred = d + 0x21EC + comp * 2;
+    at<uint16_t>(pred, 0) = uint16_t(at<uint16_t>(pred, 0) + uint16_t(diff));
+    at<uint16_t>(at<uint32_t>(d, 0x154), 0) = at<uint16_t>(pred, 0);
+    CallReg(&X86Context::ecx, d, at<uint32_t>(d, 0x223C) ? 0x000CC250 : 0x000CBF60, {at<uint32_t>(d, 0x158)});
+    Call(0x000D02C0, {at<uint32_t>(d, 0x154), dst, stride});
+}
+
+namespace {
+// one bit taken from the decoder's bit reader, put at bit 5 (the DCT type)
+uint32_t TakeDctType(uint32_t d) {
+    const uint32_t buf = at<uint32_t>(d, 0x14C);
+    at<uint32_t>(d, 0x14C) = buf << 1;
+    at<uint32_t>(d, 0x150) += 1;
+    return (buf >> 31) << 5;
+}
+// two bits taken, put at bits 6 and 7 (the motion type)
+uint32_t TakeMotionType(uint32_t d) {
+    const uint32_t buf = at<uint32_t>(d, 0x14C);
+    at<uint32_t>(d, 0x14C) = buf << 2;
+    at<uint32_t>(d, 0x150) += 2;
+    return (buf >> 24) & 0xC0;
+}
+// a code looked up by the reader's top `32 - shift` bits in `table` (each entry the value and its length) and taken
+uint32_t TakeCode(uint32_t d, uint32_t table, uint32_t shift) {
+    const uint32_t buf = at<uint32_t>(d, 0x14C);
+    const uint32_t e = table + (buf >> shift) * 2;
+    at<uint32_t>(d, 0x14C) = buf << (at<uint8_t>(e, 1) & 31);
+    at<uint32_t>(d, 0x150) += at<uint8_t>(e, 1);
+    return at<uint8_t>(e, 0);
+}
+}  // namespace
+
+// MovieVid_ReadMacroblockType: a macroblock's type for the picture type (+0x2164: 1 I, 2 P, 3 B; 0 for any other)
+// from its table (0x007ce960, 0x007ce968, 0x007ce9a8), then, unless the frame-only flag (+0x2238) is set, the motion
+// type (P with motion, B not intra) and the DCT type (I; P and B coded or intra). With the flag, P and B get bit 7
+// (P only with motion). P types always get bit 3 (forward motion)
+uint32_t MovieVid_ReadMacroblockType(uint32_t d) {
+    const uint32_t type = at<uint32_t>(d, 0x2164);
+    const bool frame_only = at<uint32_t>(d, 0x2238) != 0;
+    if (type == 1) {
+        uint32_t v = TakeCode(d, 0x007CE960, 31);
+        if (!frame_only) v |= TakeDctType(d);
+        return v;
+    }
+    if (type == 2) {
+        uint32_t v = TakeCode(d, 0x007CE968, 27);
+        if (frame_only) return (v & 8 ? v | 0x80 : v) | 8;
+        if (v & 8) v |= TakeMotionType(d);
+        if (v & 3) v |= TakeDctType(d);
+        return v | 8;
+    }
+    if (type == 3) {
+        uint32_t v = TakeCode(d, 0x007CE9A8, 26);
+        if (frame_only) return v | 0x80;
+        if (v & 1) return v | TakeDctType(d);
+        v |= TakeMotionType(d);
+        if (v & 3) v |= TakeDctType(d);
+        return v;
+    }
+    return 0;
+}
+
+// MovieVid_PredictLastMotion: a macroblock predicted from the reference by the motion's vector (+0x20 x, +0x24 y,
+// half pixels), the position clamped to the picture (+0x2208, +0x2214; a negative one to 0); the luma by the table's
+// entry for its half-pixel bits, the chroma at half the vector (rounded toward 0) by entries 4..7
+void MovieVid_PredictLastMotion(uint32_t d, uint32_t motion, uint32_t table) {
+    int32_t mx = at<int32_t>(motion, 0x20), my = at<int32_t>(motion, 0x24);
+    const int32_t x2 = at<int32_t>(d, 0x21F4) * 2, y2 = at<int32_t>(d, 0x2218) * 2;
+    int32_t px = x2 + mx, py = my + y2;
+    if (px > at<int32_t>(d, 0x2208)) {
+        px = px < 0 ? 0 : at<int32_t>(d, 0x2208);
+        mx = px - x2;
+    }
+    if (py > at<int32_t>(d, 0x2214)) {
+        py = py < 0 ? 0 : at<int32_t>(d, 0x2214);
+        my = py - y2;
+    }
+    const uint32_t stride = at<uint32_t>(d, 0x21F8);
+    const uint32_t src = uint32_t(py >> 1) * stride + uint32_t(px >> 1) + at<uint32_t>(motion, 0);
+    const uint32_t half = uint32_t(((py & 1) << 1) | (px & 1));
+    Call(at<uint32_t>(table, half * 4), {at<uint32_t>(d, 0x221C) + at<uint32_t>(d, 0x21F4), src, stride, 0x10});
+    const int32_t cx = mx / 2, cy = my / 2;
+    const uint32_t uv = at<uint32_t>(d, 0x21FC);
+    const uint32_t chalf = uint32_t(((cy & 1) << 1) | (cx & 1));
+    const uint32_t offset = uint32_t((at<int32_t>(d, 0x2218) + cy) >> 1) * uv + uint32_t((at<int32_t>(d, 0x21F4) + cx) >> 1);
+    const uint32_t fn = at<uint32_t>(table, 0x10 + chalf * 4);
+    Call(fn, {at<uint32_t>(d, 0x2220) + uint32_t(at<int32_t>(d, 0x21F4) >> 1), at<uint32_t>(motion, 4) + offset, uv, 8});
+    Call(fn, {at<uint32_t>(d, 0x2224) + uint32_t(at<int32_t>(d, 0x21F4) >> 1), at<uint32_t>(motion, 8) + offset,
+              at<uint32_t>(d, 0x21FC), 8});
+}
+
 }  // namespace decomp
 
 namespace {
@@ -359,4 +533,45 @@ DECOMP_FUNC(000CE7D0) {
         ctx.eax = which, ctx.edx = (ctx.edx & ~0xFFu) | decomp::at<uint8_t>(d, 0x2246);
     }
     ctx.esp += 4 + 4;
+}
+
+// MovieVid_PredictZeroMotion (ecx the decoder, motion, table; ret 8)
+DECOMP_FUNC(000CD630) {
+    decomp::MovieVid_PredictZeroMotion(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// MovieVid_ReadLumaDCDiff and MovieVid_ReadChromaDCDiff (ecx the decoder): eax the difference, edx the decoder
+DECOMP_FUNC(000CEC20) {
+    const uint32_t d = ctx.ecx;
+    ctx.eax = uint32_t(decomp::MovieVid_ReadDCDiff(d, 0x007CEC00, 3, 0x007CE8C0, 23, 0, ctx.ecx));
+    ctx.edx = d;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(000CED80) {
+    const uint32_t d = ctx.ecx;
+    ctx.eax = uint32_t(decomp::MovieVid_ReadDCDiff(d, 0x007CEC40, 2, 0x007CE4C0, 22, 1, ctx.ecx));
+    ctx.edx = d;
+    decomp::ReturnCdecl(ctx);
+}
+
+// MovieVid_DecodeIntraBlock (ecx the decoder, comp, frame, stride; ret 0xc)
+DECOMP_FUNC(000CEEF0) {
+    using decomp::Arg;
+    decomp::MovieVid_DecodeIntraBlock(ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+
+// MovieVid_ReadMacroblockType (ecx the decoder): eax the type, edx the decoder
+DECOMP_FUNC(000CE850) {
+    const uint32_t d = ctx.ecx;
+    ctx.eax = decomp::MovieVid_ReadMacroblockType(d);
+    ctx.edx = d;
+    decomp::ReturnCdecl(ctx);
+}
+
+// MovieVid_PredictLastMotion (ecx the decoder, motion, table; ret 8)
+DECOMP_FUNC(000CD4F0) {
+    decomp::MovieVid_PredictLastMotion(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
 }
