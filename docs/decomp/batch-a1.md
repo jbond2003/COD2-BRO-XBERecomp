@@ -12,3 +12,13 @@
 | Save_SetListener (the save listener set) | 0x000D0CB0 | save.cpp | checked in play and 2,000 made-up cases, all identical |
 | Save_SetDeviceRemovedListener (the device-removed listener set) | 0x000D0CC0 | save.cpp | checked in play and 2,000 made-up cases, all identical |
 | Save_GetBuffer (the save buffer) | 0x000D0CF0 | save.cpp | checked in play (10 calls) and 2,000 made-up cases, all identical |
+| Save_GetBufferSize (the save buffer's size) | 0x000D0D00 | save.cpp | checked in play (10 calls) and 2,000 made-up cases, all identical |
+| Save_GetOpState (the save operation's state) | 0x000D0E40 | save.cpp | 2,000 made-up cases, all identical |
+| Save_FirstPort (the first port, 0) | 0x000D13C0 | save.cpp | 2,000 made-up cases, all identical |
+| Save_LastPort (the last port, 8) | 0x000D13D0 | save.cpp | 2,000 made-up cases, all identical |
+| Save_SetPathPrefix (the save path prefix copied in) | 0x000D0C60 | save.cpp | instruction by instruction; checked in play and 5,000 made-up strings, all identical incl. eax/ecx/edx |
+| Save_SetDriveNames (each port's drive name copied in) | 0x000D0E60 | save.cpp | 5,000 made-up name tables (some overlong), all identical incl. registers |
+| Save_Init (the save system's state set up) | 0x000D1410 | save.cpp | checked in play (1 call) and 2,000 made-up cases, all identical |
+| Save_TranslateError (a device error as the game's own code) | 0x000D1360 | save.cpp | 20,000 made-up errors around each case value, all identical |
+| BytesToBlocks (a 64-bit byte count in 16 KB blocks, rounded up) | 0x000D1610 | save.cpp | 20,000 made-up sizes incl. carries, all identical incl. eax/ecx |
+| Save_PortToDevice (a port as its controller and slot) | 0x000D1630 | save.cpp | 20,000 made-up ports incl. out of range and port 8 (reads the return address slot), all identical; a planted change caught |
