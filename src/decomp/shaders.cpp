@@ -1195,6 +1195,25 @@ void cdSimpleAlpha_PulseColor(uint32_t out, uint32_t color, float time, float rg
     at<float>(out, 0xC) = a;
 }
 
+// cdOcean_LoadWaveSet: the wave set (eax, 0xd0 bytes each from 0x901b30) copied into the ocean's live parameters:
+// each word of the set to its own global (the game's table of 47 moves, in its order)
+void cdOcean_LoadWaveSet(uint32_t index) {
+    static constexpr uint32_t kMoves[47][2] = {
+        {0x00, 0x00902134}, {0x04, 0x0089E6DC}, {0x08, 0x0089E6E0}, {0x10, 0x00902138}, {0x14, 0x0090213C},
+        {0x18, 0x00902140}, {0x1C, 0x00902144}, {0x20, 0x00902148}, {0x24, 0x0090214C}, {0x30, 0x0089E6E4},
+        {0x34, 0x0089E6E8}, {0x38, 0x0089E6EC}, {0x3C, 0x0089E6F0}, {0x40, 0x0089E6F4}, {0x44, 0x0089E6F8},
+        {0x50, 0x00902150}, {0x54, 0x00902154}, {0x58, 0x00902158}, {0x5C, 0x0090215C}, {0x60, 0x00902160},
+        {0x64, 0x00902164}, {0x68, 0x00902168}, {0x6C, 0x0090216C}, {0x70, 0x00902170}, {0x74, 0x00902174},
+        {0x78, 0x00902178}, {0x7C, 0x0090217C}, {0x80, 0x0089E6FC}, {0x84, 0x0089E700}, {0x88, 0x0089E704},
+        {0x8C, 0x0089E708}, {0x90, 0x0089E70C}, {0x94, 0x0089E710}, {0x98, 0x0089E714}, {0x9C, 0x0089E718},
+        {0xA0, 0x00902180}, {0xA4, 0x00902184}, {0xA8, 0x00902188}, {0xAC, 0x0090218C}, {0xB0, 0x00902190},
+        {0xB4, 0x00902194}, {0xB8, 0x00902198}, {0xBC, 0x0090219C}, {0xC0, 0x0089E71C}, {0xC4, 0x0089E720},
+        {0xC8, 0x0089E724}, {0xCC, 0x0089E728},
+    };
+    const uint32_t set = index * 0xD0 + 0x00901B30;
+    for (const auto& m : kMoves) title_global<uint32_t>(m[1]) = at<uint32_t>(set, m[0]);
+}
+
 }  // namespace decomp
 
 // cdSimpleUVAnim_GetUVParams (ecx the shader, out; ret 4): eax the last word copied
@@ -1214,5 +1233,13 @@ DECOMP_FUNC(00049CD0) {
     using decomp::ArgF;
     decomp::cdSimpleAlpha_PulseColor(ctx.eax, ctx.ecx, ctx.xmm[1].f[0], ArgF(ctx, 0), ArgF(ctx, 1), ArgF(ctx, 2),
                                      ArgF(ctx, 3), ArgF(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdOcean_LoadWaveSet (eax the set): eax the set's address, xmm0 its last word
+DECOMP_FUNC(0004EF90) {
+    decomp::cdOcean_LoadWaveSet(ctx.eax);
+    ctx.eax = ctx.eax * 0xD0 + 0x00901B30;
+    ctx.xmm[0].u[0] = decomp::at<uint32_t>(ctx.eax, 0xCC), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
     decomp::ReturnCdecl(ctx);
 }
