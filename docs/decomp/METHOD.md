@@ -9,7 +9,7 @@
    - `title_global<T>(va)`, `g(va)`, `at<T>(addr, off)`: the game's globals, constants and structure fields
    - `Call`, `CallEax`, `CallReg`: calls into functions not yet decompiled
    - `Arg`, `ArgF`: the arguments the game passed in
-   - `GuestArray`: a few values the game reads through a pointer
+   - `GuestArray`: a few values the game reads through a pointer (it moves esp: read stack arguments with `Arg` before making one)
    - `DECOMP_FUNC(address)`: puts the function in place of the translated one
 5. **Check it in the game** with the checker (below): every decompiled function, run side by side with the original
    on the same game state while the game plays. A function the play does not reach, or a branch it does not reach,
