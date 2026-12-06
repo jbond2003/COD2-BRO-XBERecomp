@@ -600,6 +600,80 @@ uint32_t Com_DirName(uint32_t path) {
     return kBuffer;
 }
 
+// AxisCopy: a 3x3 axis copied; ecx the last float and edx the one before it, as the game leaves them
+void AxisCopy(uint32_t in, uint32_t out) {
+    X86Context& c = *t_ctx;
+    for (uint32_t i = 0; i < 8; i++) {
+        c.edx = at<uint32_t>(in, i * 4);
+        at<uint32_t>(out, i * 4) = c.edx;
+    }
+    c.ecx = at<uint32_t>(in, 0x20);
+    at<uint32_t>(out, 0x20) = c.ecx;
+}
+
+// MatrixTranspose: a 3x3 matrix transposed into out (copied in the game's order); ecx the last float and edx the one
+// before it, as the game leaves them
+void MatrixTranspose(uint32_t in, uint32_t out) {
+    X86Context& c = *t_ctx;
+    static constexpr uint32_t kFrom[8] = {0, 3, 6, 1, 4, 7, 2, 5};
+    for (uint32_t i = 0; i < 8; i++) {
+        c.edx = at<uint32_t>(in, kFrom[i] * 4);
+        at<uint32_t>(out, i * 4) = c.edx;
+    }
+    c.ecx = at<uint32_t>(in, 0x20);
+    at<uint32_t>(out, 0x20) = c.ecx;
+}
+
+// FS_IsCfgMenuOrDatFile: whether a file extension (past a leading dot) is "cfg" (by the C library's compare at
+// 0x001f1443), "menu" or "dat" (Q_stricmpn, without case). ecx and edx as the last call leaves them
+uint32_t FS_IsCfgMenuOrDatFile(uint32_t name) {
+    if (at<uint8_t>(name, 0) == 0x2E) name++;
+    if (CallScratch(0x001F1443, {}, {name, 0x00837FC0}) == 0) return 1;
+    if (name == 0) return 0;
+    if (CallScratch(0x000441C0, {}, {name, 0x00837FB8, 99999}) == 0) return 1;
+    return CallScratch(0x000441C0, {}, {name, 0x00837FB4, 99999}) == 0 ? 1 : 0;
+}
+
+// vtos: a vector printed as three whole numbers (truncated) into the next of eight static buffers of 0x20 bytes
+// (0x0098ba68, the next one's index at 0x0098bb68) and returned; ecx and edx as Com_sprintf leaves them
+uint32_t vtos(uint32_t v) {
+    const uint32_t index = title_global<uint32_t>(0x0098BB68);
+    const int32_t y = sse_cvtt(at<float>(v, 4));
+    const uint32_t buffer = 0x0098BA68 + index * 0x20;
+    title_global<uint32_t>(0x0098BB68) = (index + 1) & 7;
+    const int32_t z = sse_cvtt(at<float>(v, 8));
+    const int32_t x = sse_cvtt(at<float>(v, 0));
+    X86Context& c = *t_ctx;
+    c.esp -= 8;  // the game's frame (esi and edi saved)
+    CallScratch(0x002A9460, {{&X86Context::eax, uint32_t(x)}, {&X86Context::ecx, uint32_t(z)}, {&X86Context::edx, uint32_t(y)},
+                             {&X86Context::edi, buffer}, {&X86Context::esi, 0x20}},
+                {0x00832864, uint32_t(x), uint32_t(y), uint32_t(z)});  // "(%i %i %i)"
+    c.esp += 8;
+    return buffer;
+}
+
+// AnglesToAxisLeft: angles made into an axis by AngleVectors (forward, right into the game's frame, up), the axis's
+// second row the right vector negated (0 - each); xmm0 and xmm1 hold the last two negations as the game leaves them,
+// eax, ecx and edx as AngleVectors leaves them
+void AnglesToAxisLeft(uint32_t angles, uint32_t axis) {
+    X86Context& c = *t_ctx;
+    const uint32_t esp0 = c.esp;
+    const uint32_t right = esp0 - 0x0C;
+    c.esp = esp0 - 0x18;
+    CallScratch(0x002A2AF0, {{&X86Context::ebx, axis}, {&X86Context::esi, axis + 0x18}, {&X86Context::edi, right}},
+                {angles, axis});
+    c.esp = esp0;
+    const float zero = 0.0f;
+    at<float>(axis, 0x0C) = zero - at<float>(right, 0);
+    const float y = zero - at<float>(right, 4);
+    const float z = zero - at<float>(right, 8);
+    at<float>(axis, 0x10) = y;
+    at<float>(axis, 0x14) = z;
+    for (int i = 0; i < 4; i++) c.xmm[0].u[i] = 0, c.xmm[1].u[i] = 0;
+    c.xmm[0].f[0] = z;
+    c.xmm[1].f[0] = y;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002AAAC0) {
@@ -787,6 +861,42 @@ DECOMP_FUNC(002A9570) {
 // the path in eax
 DECOMP_FUNC(002A8AE0) {
     ctx.eax = decomp::Com_DirName(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// out in eax, in in ecx
+DECOMP_FUNC(00294190) {
+    decomp::AxisCopy(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// out in eax, in in ecx
+DECOMP_FUNC(00295020) {
+    decomp::MatrixTranspose(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name in eax
+DECOMP_FUNC(0029AB20) {
+    ctx.eax = decomp::FS_IsCfgMenuOrDatFile(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the vector in eax
+DECOMP_FUNC(002B78B0) {
+    ctx.eax = decomp::vtos(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the angles in eax, the axis on the stack (AnglesToAxisLeft2, the same code twice)
+DECOMP_FUNC(002A45B0) {
+    decomp::AnglesToAxisLeft(ctx.eax, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the angles in eax, the axis on the stack
+DECOMP_FUNC(002A4610) {
+    decomp::AnglesToAxisLeft(ctx.eax, decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
