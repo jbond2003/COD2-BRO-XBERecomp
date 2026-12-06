@@ -3560,6 +3560,194 @@ uint32_t CM_CapsuleSphereHitsTriangle(uint32_t v0, uint32_t start, uint32_t end,
     return (at<uint32_t>(start, 4) & ~0xFFu) | 1;
 }
 
+namespace {
+// the C library's free (0x939b0)
+void CrtFree(uint32_t p) { Call(0x000939B0, {p}); }
+}  // namespace
+
+// WindingArea: a winding's (numpoints, then its points) area: half the length of the cross product of each fan
+// triangle's two edges from point 0, summed on the x87 at the game's precision and stored as a float each step
+float WindingArea(uint32_t w) {
+    float total = 0.0f;
+    const int32_t n = at<int32_t>(w, 0);
+    if (n <= 2) return total;
+    for (int32_t i = 1; i < n - 1; i++) {
+        const uint32_t p1 = w + 4 + uint32_t(i) * 12, p2 = p1 + 12;
+        const float d2y = at<float>(p2, 4) - at<float>(w, 8);
+        float d2z = at<float>(p2, 8) - at<float>(w, 12);
+        const float d1y = at<float>(p1, 4) - at<float>(w, 8);
+        const float d1z = at<float>(p1, 8) - at<float>(w, 12);
+        float d2x = at<float>(p2, 0) - at<float>(w, 4);
+        const float d1x = at<float>(p1, 0) - at<float>(w, 4);
+        const float yz = d2y * d1z;
+        float zy = d2z * d1y;
+        const float yx = d2y * d1x;
+        const float cx = zy - yz;
+        const float xy = d2x * d1y;
+        const float cz = yx - xy;
+        float sum = cz * cz;
+        const float xz = d2x * d1z;
+        d2z = d2z * d1x;
+        const float cy = xz - d2z;
+        const float cy2 = cy * cy;
+        sum = sum + cy2;
+        const float cx2 = cx * cx;
+        sum = sum + cx2;
+        const float length = CrtSqrt(sum);
+        const double half = X87(double(length) * double(g(0x0083EB24)));
+        total = float(X87(half + double(total)));
+    }
+    return total;
+}
+
+// WindingPlane: a winding's (esi) plane from its first three points: the normal (edi) the cross product of (p2 - p0)
+// and (p1 - p0), normalized unless its length equals 0x0083eafc (then all zero), the distance p0 . normal into dist
+void WindingPlane(uint32_t w, uint32_t normal, uint32_t dist) {
+    const float by = at<float>(w, 0x20) - at<float>(w, 0x08);
+    const float bz = at<float>(w, 0x24) - at<float>(w, 0x0C);
+    const float ay = at<float>(w, 0x14) - at<float>(w, 0x08);
+    const float az = at<float>(w, 0x18) - at<float>(w, 0x0C);
+    const float bx = at<float>(w, 0x1C) - at<float>(w, 0x04);
+    const float ax = at<float>(w, 0x10) - at<float>(w, 0x04);
+    const float bzay = bz * ay;
+    const float byax = by * ax;
+    const float byaz = by * az;
+    const float nx = byaz - bzay;
+    const float bxay = bx * ay;
+    const float nz = bxay - byax;
+    float sum = nz * nz;
+    at<float>(normal, 8) = nz;
+    const float bzax = bz * ax;
+    const float bxaz = bx * az;
+    const float ny = bzax - bxaz;
+    const float ny2 = ny * ny;
+    sum = sum + ny2;
+    const float nx2 = nx * nx;
+    sum = sum + nx2;
+    at<float>(normal, 0) = nx;
+    at<float>(normal, 4) = ny;
+    const float length = CrtSqrt(sum);
+    if (length == g(0x0083EAFC)) {
+        at<float>(normal, 8) = 0.0f;
+        at<float>(normal, 4) = 0.0f;
+        at<float>(normal, 0) = 0.0f;
+    } else {
+        const float inv = g(0x0083EB20) / length;
+        at<float>(normal, 0) = nx * inv;
+        at<float>(normal, 4) = ny * inv;
+        at<float>(normal, 8) = nz * inv;
+    }
+    float d = at<float>(w, 4) * at<float>(normal, 0);
+    const float dz = at<float>(w, 0xC) * at<float>(normal, 8);
+    d = d + dz;
+    const float dy = at<float>(w, 8) * at<float>(normal, 4);
+    at<float>(dist, 0) = d + dy;
+}
+
+// CopyWinding: a copy of a winding (numpoints, points) from the game's malloc (0x42c10), counted in the active
+// windings (0x00927b28) and their peak (0x00929b00)
+uint32_t CopyWinding(uint32_t w) {
+    const int32_t active = title_global<int32_t>(0x00927B28) + 1;
+    title_global<int32_t>(0x00927B28) = active;
+    if (active > title_global<int32_t>(0x00929B00)) title_global<int32_t>(0x00929B00) = active;
+    const uint32_t size = at<uint32_t>(w, 0) * 12 + 4;
+    const uint32_t copy = Call(0x00042C10, {size});
+    Call(0x002971A0, {copy, 0, size});                              // memset
+    Call(0x00293AB0, {copy, w, at<uint32_t>(w, 0) * 12 + 4});      // memcpy
+    return copy;
+}
+
+// CM_BrushArray_Free: a brush array's (count, 0x40-byte brushes) brushes destroyed (each one's virtual destructor,
+// slot +0x24, not freeing) and its block freed; count and block cleared
+void CM_BrushArray_Free(uint32_t array) {
+    if (at<uint32_t>(array, 4) != 0) {
+        for (uint32_t i = 0; i < at<uint32_t>(array, 0); i++) {
+            const uint32_t brush = at<uint32_t>(array, 4) + i * 0x40;
+            CallReg(&X86Context::ecx, brush, at<uint32_t>(at<uint32_t>(brush, 0), 0x24), {0});
+        }
+        CrtFree(at<uint32_t>(array, 4));
+    }
+    at<uint32_t>(array, 4) = 0;
+    at<uint32_t>(array, 0) = 0;
+}
+
+// CM_InitBoxHull: the temporary box hull: its brush array set to one brush (0x1fa90), its three vectors (+0x10, +0x20,
+// +0x30) the constant at 0x0082e290, +0x40 / +0x44 zero, +0x48 0
+uint32_t CM_InitBoxHull(uint32_t hull) {
+    at<uint32_t>(hull, 0) = 0;
+    at<uint32_t>(hull, 4) = 0;
+    CallEax(0x0001FA90, hull, {1});  // CM_BrushArray_Alloc(eax array; count)
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(hull, 0x30 + k * 4) = title_global<uint32_t>(0x0082E290 + k * 4);
+    at<float>(hull, 0x40) = 0.0f;
+    at<float>(hull, 0x44) = 0.0f;
+    at<uint32_t>(hull, 0x48) = 0;
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(hull, 0x10 + k * 4) = title_global<uint32_t>(0x0082E290 + k * 4);
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(hull, 0x20 + k * 4) = title_global<uint32_t>(0x0082E290 + k * 4);
+    return hull;
+}
+
+// CM_WorldTreeManager_Construct: the world tree manager (vtable 0x00832734, first its base's 0x00838220) registered in
+// the list of up to 20 (0x009719f8 count, 0x009719fc the list), its box hull (+0x190) made and made the current one
+// (0x0095f504), the rest (+4 .. +0x190) zeroed
+uint32_t CM_WorldTreeManager_Construct(uint32_t manager) {
+    at<uint32_t>(manager, 0) = 0x00838220;
+    const int32_t count = title_global<int32_t>(0x009719F8);
+    if (count < 20) {
+        title_global<uint32_t>(0x009719FC + uint32_t(count) * 4) = manager;
+        title_global<int32_t>(0x009719F8) += 1;  // read again: a negative count's slot can be the count itself
+    }
+    at<uint32_t>(manager, 0) = 0x00832734;
+    CM_InitBoxHull(manager + 0x190);
+    for (uint32_t i = 0; i < 0x63; i++) at<uint32_t>(manager, 4 + i * 4) = 0;
+    title_global<uint32_t>(0x0095F504) = manager + 0x190;
+    return manager;
+}
+
+namespace {
+// a block and its count (+4 the pointer, +0 the count) freed and cleared
+void FreeCountedBlock(uint32_t count_at, uint32_t block_at) {
+    if (title_global<uint32_t>(block_at) != 0) CrtFree(title_global<uint32_t>(block_at));
+    title_global<uint32_t>(block_at) = 0;
+    title_global<uint32_t>(count_at) = 0;
+}
+}  // namespace
+
+// CM_TriMesh_Dtor: a triangle mesh's four arrays (pointer at +0x4c, +0x44, +0x3c, +0x34, count before each) freed and
+// cleared, its vtable set back to 0x0083270c
+void CM_TriMesh_Dtor(uint32_t mesh) {
+    at<uint32_t>(mesh, 0) = 0x0083270C;
+    for (uint32_t off = 0x4C; off >= 0x34; off -= 8) FreeCountedBlock(mesh + off - 4, mesh + off);
+}
+
+namespace {
+// the deleting destructors: the object destroyed, then freed (Z_Free, 0x428d0) when flags bit 0 is set; the object
+// returned
+uint32_t DeleteIf(uint32_t object, uint32_t flags) {
+    if (flags & 1) Call(0x000428D0, {object});
+    return object;
+}
+}  // namespace
+
+uint32_t CM_TriMesh_DeletingDtor(uint32_t mesh, uint32_t flags) {
+    CM_TriMesh_Dtor(mesh);
+    return DeleteIf(mesh, flags);
+}
+
+// a mesh (vtable 0x00832680) is a triangle mesh
+uint32_t CM_Mesh_DeletingDtor(uint32_t mesh, uint32_t flags) {
+    at<uint32_t>(mesh, 0) = 0x00832680;
+    CM_TriMesh_Dtor(mesh);
+    return DeleteIf(mesh, flags);
+}
+
+// a brush (vtable 0x008325ec): its one array (+0x34, count +0x30)
+uint32_t CM_Brush_DeletingDtor(uint32_t brush, uint32_t flags) {
+    at<uint32_t>(brush, 0) = 0x008325EC;
+    FreeCountedBlock(brush + 0x30, brush + 0x34);
+    return DeleteIf(brush, flags);
+}
+
+
 }  // namespace decomp
 
 // the leaf in eax
@@ -4023,3 +4211,61 @@ DECOMP_FUNC(002DAE30) {
     decomp::ReturnCdecl(ctx);
 }
 
+
+// the winding in edi; the area in xmm0
+DECOMP_FUNC(002B2260) {
+    ctx.xmm[0].f[0] = decomp::WindingArea(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the winding in esi, the normal in edi, the distance's address on the stack
+DECOMP_FUNC(002B2340) {
+    decomp::WindingPlane(ctx.esi, ctx.edi, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the winding in ebx; the copy in eax
+DECOMP_FUNC(002BB370) {
+    ctx.eax = decomp::CopyWinding(ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the array in esi
+DECOMP_FUNC(0001FDA0) {
+    decomp::CM_BrushArray_Free(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the hull in esi; it is returned in eax
+DECOMP_FUNC(002CAB00) {
+    ctx.eax = decomp::CM_InitBoxHull(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the manager in ebx; it is returned in eax
+DECOMP_FUNC(002D0D60) {
+    ctx.eax = decomp::CM_WorldTreeManager_Construct(ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// thiscall (ecx)
+DECOMP_FUNC(0001BDC0) {
+    decomp::CM_TriMesh_Dtor(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// thiscall (ecx; flags), ret 4; the object in eax
+DECOMP_FUNC(0001BEC0) {
+    ctx.eax = decomp::CM_TriMesh_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+DECOMP_FUNC(0001C0C0) {
+    ctx.eax = decomp::CM_Mesh_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+DECOMP_FUNC(0001C100) {
+    ctx.eax = decomp::CM_Brush_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
