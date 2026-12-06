@@ -1933,6 +1933,30 @@
 | InGameLiveOptionsMenu_Draw, XboxLiveMenu_Draw (the Live menus drawn with the background movie) | 0x002226E0, 0x00222750 | fe_draw.cpp | instruction by instruction; 40 made-up menus each, all identical |
 | BonusCharactersMenu_Draw (the bonus characters screen drawn with its picture quad) | 0x0031D820 | fe_draw.cpp | instruction by instruction; 40 made-up menus, all identical |
 | ScreenMenu_Draw, ControllerConfigMenu_Draw, GameplayMenu_Draw (the options screens drawn: help bar, items, background movie) | 0x0031E790, 0x0031EB90, 0x0031EC10 | fe_draw.cpp | instruction by instruction; 40 made-up menus each, all identical; a planted change caught |
+| Snd_UpdateTime (the sound clock 0x92082c set from the system time in ms) | 0x000CB200 | snd.cpp | instruction by instruction; checked in play, 300 calls, memory identical; eax differs in 7 of 300 by the clock read between the two runs (the system time, so no made-up test can fix it) |
+| SndVoice_AllocPools (the voice and slot pools and their handle tables carved out of the sound arena) | 0x000C35A0 | snd.cpp | instruction by instruction; checked in play (1 call at boot) and 400 made-up cases (arena in use, no arena, too small, given and stored counts), all identical (eax too) |
+| SndBank_Relocate (a loaded sound bank's tables and entries made pointers, groups found, volumes scaled) | 0x000C8DE0 | snd.cpp | instruction by instruction; checked in play (1 call) and 400 made-up banks (368 ran; 32 crash the original on a missing entry table), all identical (eax too) |
+| S_AmbientPlay (the ambient track started on the music channel as an alias, fading in) | 0x002CE370 | snd.cpp | instruction by instruction; not reached in play; 300 made-up cases in the mission (real alias names, live and dead handles, ambients off, no name), all identical (eax too) |
+| S_UpdateCrossfade (the music crossfade moved on, both tracks' voices set to their levels) | 0x002C8830 | snd.cpp | instruction by instruction; checked in play (300 calls identical in one run; one earlier run had one 1-ulp voice volume difference on its first call, not repeated, taken as the host sound thread) and 400 made-up cases (states 0-3, live and dead handles, the end of the fade), all identical |
+| S_StartAliasVoice2 (a sound alias started on a channel: voice made, parameters from the arguments or the alias, origin, velocity, played) | 0x002BD770 | snd.cpp | instruction by instruction; checked in play (10 calls) and 300 made-up cases (129 real aliases, given and default parameters), all identical (eax too) |
+| CL_DObjCreateSkeleton (a model's client skeleton made from hunk memory when it has none) | 0x0027F8E0 | cl_cmds.cpp | instruction by instruction; checked in play, 300 calls, and 100 made-up cases, all identical (eax too) |
+| Key_TranslateButtonName (a button's display name: "t:" text or the button name table) | 0x00292EE0 | cl_cmds.cpp | instruction by instruction; 200 made-up cases (every table name, "t:" names, unknown names), all identical (eax too) |
+| CL_ShellExecute_URL_f (the URL command's first argument matched against "open", then the third read) | 0x002B31F0 | cl_cmds.cpp | instruction by instruction; 100 made-up argument lists, all identical (eax too) |
+| CL_ForwardToServer_f (a command's arguments copied into the next reliable command slot while connected) | 0x002B32B0 | cl_cmds.cpp | instruction by instruction; 200 made-up cases (client states, argument counts, counter wrap), all identical (eax too) |
+| Key_Unbindall_f (every key's binding cleared) | 0x002C1D60 | cl_cmds.cpp | instruction by instruction; 5 made-up calls on the real bindings, identical (eax too) |
+| Key_Unbind_f (the named key's binding cleared) | 0x002C1DB0 | cl_cmds.cpp | instruction by instruction; checked in play (10 calls) and 200 made-up argument lists, all identical (eax too) |
+| CL_ResetLocalConnection (the local connection state zeroed and set up, the client state set) | 0x002C1B80 | cl_cmds.cpp | instruction by instruction; checked in play (1 call) and 100 made-up cases with and without the cgame, all identical (eax too) |
+| CL_ExecControllerConfig (the controller config cvar set and its style_*.cfg executed) | 0x00331030 | cl_cmds.cpp | instruction by instruction; 60 made-up configs (1-3, others), all identical (eax too) |
+| SCR_UpdateLoadingSubtitle (the loading subtitle timer moved on, the next line shown when due) | 0x00331F70 | cl_cmds.cpp | instruction by instruction; 300 made-up cases (timer, end, loading screen up or not, x87), all identical (eax too) |
+| CL_DObjGetBoneMatrix (a bone's matrix in a model's client skeleton, the skeleton made if missing) | 0x0027FA50 | cl_cmds.cpp | instruction by instruction; not reached in play; 300 made-up cases on the 68 live entity models (43 real tags, unknown names, no skeleton), all identical (eax too) |
+| Key_ClearStates (every key's down state cleared, held +command keys sent their -command) | 0x002D57C0 | cl_cmds.cpp | instruction by instruction; checked in play (1 call) and 100 made-up key states and bindings, all identical (void) |
+| CL_CreateCmd (this frame's user command: angles, buttons, moves, view compensation, pitch limit) | 0x002C7A90 | cl_cmds.cpp | instruction by instruction; 200 made-up cases (paused, compensation cvars, pitch past the limit), all identical (eax too); in play 296 of 300 identical, the 4 others show the same differences when the original is checked against itself (A3_ORIG run: 2 of 300), so they come from outside the function |
+| CL_CreateNewCommands (the frame time and the user command stored in its slot while connected) | 0x002CD450 | cl_cmds.cpp | instruction by instruction; 100 made-up cases (states, frame times past 100), all identical (void); in play 297 of 300 identical, the 3 others the CL_CreateCmd noise above |
+| Key_StringToKeynum (a key's number from its name: one letter, "0xHL" hex, or the name table) | 0x002B3490 | cl_cmds.cpp | instruction by instruction; checked in play (10 calls) and 400 made-up names (table names, hex forms, bad digits, empty, none), all identical (eax too) |
+| Key_KeynumToString (a key's display name: digits translated, upper-cased characters, table names, hex) | 0x002AB980 | cl_cmds.cpp | instruction by instruction; 600 made-up keys (-1, out of range, every range, translate on and off, the digit cvar), all identical (eax too) |
+| Key_Bindlist_f (each bound key's name made; its printing is gone from this build) | 0x002B3370 | cl_cmds.cpp | instruction by instruction; 200 made-up binding sets (";" and table and hex keys), all identical (void) |
+| Key_GetKeyNameForCommand (the keys bound to +activate, toggle cl_run and +speed named into a menu) | 0x00319B40 | cl_cmds.cpp | instruction by instruction; checked in play (1 call) and 100 made-up binding sets and filled or empty names, all identical (void) |
+| CL_JoystickMove (the pad's moves added to the user command, the speed bit, look-to-pitch) | 0x002B3E60 | cl_cmds.cpp | instruction by instruction; checked in play (300 calls) and 400 made-up cases (run modes, clamps both ways, look mode), all identical, xmm0 too (void) |
 
 ## Log
 
@@ -2155,3 +2179,8 @@
 - NGL quad and scene setters, texture and font lookups (22, `ngl.cpp`); the movie object's construction, reads and
   destruction (19, `movie.cpp`); front-end menu, panel and dialog draws, menu update, background movie frame, each
   screen's draw (19, `fe_draw.cpp`).
+- Sound time, voice pools, bank relocation, ambient play, crossfade, alias voice start (6, `snd.cpp`); client
+  skeletons and bone matrices, key names, binds, commands, loading subtitle, user command creation, joystick move
+  (18, `cl_cmds.cpp`). Snd_UpdateTime returns the system time, so its eax can differ between the two runs.
+  `check_run.sh` skips CL_CreateCmd and CL_CreateNewCommands (they differ against themselves). Left out: wave bank
+  loads and the DirectSound and stream setup (host sound state), CL_MapLoading (clock).

@@ -34,3 +34,11 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x002B1780 | MSG_WriteDeltaUsercmd | 353 | every user command field delta-written bit by bit through the message's bit writer; long field-by-field setup to test |
 | 0x002A0210 | vectoangles_2 | 367 | the second copy of vectoangles (already in LARGE.md at 0x2A0850): x87 atan2 through the C library with precision-sensitive branches |
 | 0x00043500 | Heap_Malloc | 403 | the zone allocator's bins, splitting and system allocation; its state spans the whole heap, so a made-up test means building heaps by hand |
+| 0x002EA4F0 | S_UpdateAmbientEmitters | 248 | the ambient emitters' state machine (a five-way jump table), sound starts and random waits per emitter; near the size limit and long to set up off the play path |
+| 0x000C3700 | SndSys_Update | 527 | the sound system's frame: every voice's hardware slot, DirectSound calls and the sound clock |
+| 0x000C4AF0 | SndVoice_ApplyParams | 427 | a voice's parameters pushed to its DirectSound buffer (host state, many float conversions) |
+| 0x000886F0 | NAL_GenericAnim_EvaluatePose | 2230 | the whole generic animation pose evaluation |
+| 0x0008E630 | NAL_StreamedAnim_Update | 604 | streamed animation reads against the sound clock |
+| 0x0023A590 | DObj_TraceBoneBoxes | 510 | traces against every bone box of a model, much float math |
+| 0x002DF880 | DObj_UpdateSkeletons | 528 | every model's skeleton rebuilt |
+| 0x002F20A0 | CL_Init | 305 | the client's whole init (cvars, commands, renderer); runs once at boot |
