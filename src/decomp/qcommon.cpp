@@ -428,6 +428,178 @@ int32_t NET_CompareAdr(uint32_t a, uint32_t b) {
     return 0;
 }
 
+// FS_ReturnPath: a file name's folder part (up to its last / or \) copied into path, and the number of folders in it
+// written to *depth (one less when the name ends in a slash). Returns the place of the last slash; ecx and edx as the
+// game leaves them
+uint32_t FS_ReturnPath(uint32_t name, uint32_t path, uint32_t depth) {
+    X86Context& c = *t_ctx;
+    int32_t folders = 0;
+    at<uint8_t>(path, 0) = 0;
+    uint32_t last = 0, len = 0;
+    for (; at<uint8_t>(name, len) != 0; len++) {
+        const uint8_t ch = at<uint8_t>(name, len);
+        if (ch == 0x2F || ch == 0x5C) last = len, folders++;
+    }
+    uint32_t i = 0;
+    do {
+        at<uint8_t>(path, i) = at<uint8_t>(name, i);
+    } while (at<uint8_t>(name, i++) != 0);
+    at<uint8_t>(path, last) = 0;
+    c.edx &= ~0xFFu;
+    if (last + 1 == len) {
+        c.ecx = last + 1;
+        c.edx = depth;
+        folders--;
+    } else {
+        c.ecx = depth;
+    }
+    at<int32_t>(depth, 0) = folders;
+    return last;
+}
+
+// FS_HandleForFile: the first free file handle (fsh, 0x120 bytes each from 0x009477a0, free when its first word is 0):
+// of handles 1 and 2 for a normal file; none for the other kind (eax not 0), an error (Com_Error) and -1 when there is
+// none free. ecx the handles looked at and edx their count, as the game leaves them
+int32_t FS_HandleForFile(uint32_t other) {
+    X86Context& c = *t_ctx;
+    const int32_t first = other != 0 ? 3 : 1;
+    const int32_t count = other != 0 ? 0 : 2;
+    c.edx = uint32_t(count);
+    int32_t i = 0;
+    c.ecx = 0;
+    for (; i < count; i++) {
+        if (title_global<uint32_t>(0x009477A0 + uint32_t(first + i) * 0x120) == 0) {
+            c.ecx = uint32_t(i);
+            return i + first;
+        }
+    }
+    c.ecx = uint32_t(i);
+    Call(kComError, {1, 0x008380D4});  // "FS_HandleForFile: none free"
+    return -1;
+}
+
+// FS_FilenameCompare: two file names compared without case (a-z made upper case), \ and : counting as /: 0 when they
+// match, else -1. ecx the last character of s1 read and edx the place reached in s2, as the game leaves them
+int32_t FS_FilenameCompare(uint32_t s1, uint32_t s2) {
+    X86Context& c = *t_ctx;
+    auto fold = [](int32_t ch) {
+        if (ch >= 0x61 && ch <= 0x7A) ch -= 0x20;
+        if (ch == 0x5C || ch == 0x3A) ch = 0x2F;
+        return ch;
+    };
+    for (;;) {
+        const int32_t c2 = fold(at<int8_t>(s2, 0)), c1 = fold(at<int8_t>(s1, 0));
+        s2++, s1++;
+        c.ecx = uint32_t(c1);
+        c.edx = s2;
+        if (c2 != c1) return -1;
+        if (c2 == 0) return 0;
+    }
+}
+
+// Cvar_FindVar: the cvar of a name, by its hash's chain (0x009472f8, each cvar's next in the chain at +0x28), names
+// compared by Q_stricmpn without case; 0 when there is none. ecx and edx as the last call leaves them
+uint32_t Cvar_FindVar(uint32_t name) {
+    const uint32_t hash = CallScratch(0x00296F60, {{&X86Context::eax, name}}, {});  // generateHashValue
+    for (uint32_t var = title_global<uint32_t>(0x009472F8 + hash * 4); var != 0; var = at<uint32_t>(var, 0x28)) {
+        const uint32_t varName = at<uint32_t>(var, 0);
+        if (name == 0 || varName == 0) continue;
+        if (CallScratch(0x000441C0, {}, {name, varName, 99999}) == 0) return var;  // Q_stricmpn
+    }
+    return 0;
+}
+
+// Cbuf_InsertText: text put in front of the command buffer (data 0x00935328, maxsize 0x0093532c, cursize
+// 0x00935330), followed by a new line; nothing when it does not fit. Returns, with ecx and edx, what the game leaves
+uint32_t Cbuf_InsertText(uint32_t text) {
+    X86Context& c = *t_ctx;
+    const uint32_t len = StrLen(text);
+    c.edx = text + 1;
+    c.ecx = title_global<uint32_t>(0x0093532C);
+    const uint32_t size = title_global<uint32_t>(0x00935330);
+    const uint32_t total = size + len + 1;
+    if (int32_t(total) > int32_t(c.ecx)) return size;
+    const uint32_t data = title_global<uint32_t>(0x00935328);
+    int32_t i = int32_t(size) - 1;
+    if (i >= 0) {
+        uint8_t ch;
+        do {
+            i--;
+            ch = at<uint8_t>(data + uint32_t(i), 1);
+            at<uint8_t>(data + len + 1 + uint32_t(i), 1) = ch;
+        } while (i >= 0);
+    }
+    for (uint32_t k = 0; k < len; k++) at<uint8_t>(data, k) = at<uint8_t>(text, k);
+    at<uint8_t>(data, len) = 0x0A;
+    title_global<uint32_t>(0x00935330) = total;
+    c.ecx = 0;
+    c.edx = data;
+    return len;
+}
+
+// Long64Swap: a 64-bit value's bytes reversed (low word on the stack first); the result's low word in eax, high in
+// edx, ecx the low word's high half as the game leaves it
+uint32_t Long64Swap(uint32_t low, uint32_t high) {
+    X86Context& c = *t_ctx;
+    c.ecx = low >> 16;
+    c.edx = __builtin_bswap32(low);
+    return __builtin_bswap32(high);
+}
+
+// LongSwap: a word's bytes reversed; ecx its top byte and edx its third, as the game leaves them
+uint32_t LongSwap(uint32_t l) {
+    X86Context& c = *t_ctx;
+    c.ecx = l >> 24;
+    c.edx = (l >> 16) & 0xFF;
+    return (((((l >> 8) & 0xFF) + ((l & 0xFF) << 8)) << 8) + c.edx) << 8 | c.ecx;
+}
+
+// ShortSwap: a half word's two bytes swapped; ecx the low byte shifted up as the game leaves it
+uint32_t ShortSwap(uint32_t l) {
+    X86Context& c = *t_ctx;
+    c.ecx = (l & 0xFF) << 8;
+    return ((l >> 8) & 0xFF) + c.ecx;
+}
+
+// Q_strncmp: two strings compared for at most n characters (signed): 0 when they match, else -1 or 1 by the first
+// two that differ. ecx the last character of s1 read and edx (the place reached in s2, or the result) as the game
+// leaves them
+int32_t Q_strncmp(int32_t n, uint32_t s1, uint32_t s2) {
+    X86Context& c = *t_ctx;
+    for (;;) {
+        const int32_t c2 = at<int8_t>(s2, 0), c1 = at<int8_t>(s1, 0);
+        s2++, s1++;
+        c.ecx = uint32_t(c1);
+        c.edx = s2;
+        if (n-- == 0) return 0;
+        if (c2 != c1) {
+            c.edx = c2 >= c1 ? 1u : 0xFFFFFFFFu;
+            return int32_t(c.edx);
+        }
+        if (c2 == 0) return 0;
+    }
+}
+
+// Com_DirName: a path copied into a static buffer (0x0098b2a0) and cut at its last \ or / (the later of the two, by
+// the C library's strrchr), and returned; ecx and edx as the second strrchr leaves them
+uint32_t Com_DirName(uint32_t path) {
+    X86Context& c = *t_ctx;
+    constexpr uint32_t kBuffer = 0x0098B2A0;
+    constexpr uint32_t kStrrchr = 0x001EFD40;
+    c.edx = kBuffer - path;
+    uint32_t i = 0;
+    do {
+        at<uint8_t>(kBuffer, i) = at<uint8_t>(path, i);
+    } while (at<uint8_t>(path, i++) != 0);
+    c.ecx &= ~0xFFu;
+    c.eax = path + i;
+    const uint32_t back = CallScratch(kStrrchr, {}, {kBuffer, 0x5C});
+    uint32_t cut = CallScratch(kStrrchr, {}, {kBuffer, 0x2F});
+    if (back > cut) cut = back;
+    if (cut != 0) at<uint8_t>(cut, 0) = 0;
+    return kBuffer;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002AAAC0) {
@@ -558,3 +730,63 @@ DECOMP_FUNC(002AA260) {
     ctx.eax = uint32_t(decomp::NET_CompareAdr(ctx.eax, ctx.edx));
     decomp::ReturnCdecl(ctx);
 }
+// the name in ecx, path and depth on the stack
+DECOMP_FUNC(00295D90) {
+    ctx.eax = decomp::FS_ReturnPath(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the kind of file in eax
+DECOMP_FUNC(00295F30) {
+    ctx.eax = uint32_t(decomp::FS_HandleForFile(ctx.eax));
+    decomp::ReturnCdecl(ctx);
+}
+
+// s1 in eax, s2 in edx
+DECOMP_FUNC(00297D10) {
+    ctx.eax = uint32_t(decomp::FS_FilenameCompare(ctx.eax, ctx.edx));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name on the stack
+DECOMP_FUNC(00299710) {
+    ctx.eax = decomp::Cvar_FindVar(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the text in eax
+DECOMP_FUNC(002AAB40) {
+    ctx.eax = decomp::Cbuf_InsertText(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the value's low and high words on the stack
+DECOMP_FUNC(002A9710) {
+    ctx.eax = decomp::Long64Swap(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the value on the stack
+DECOMP_FUNC(002A9780) {
+    ctx.eax = decomp::LongSwap(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the value on the stack
+DECOMP_FUNC(002A97C0) {
+    ctx.eax = decomp::ShortSwap(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// n in eax, s1 in ecx, s2 in edx
+DECOMP_FUNC(002A9570) {
+    ctx.eax = uint32_t(decomp::Q_strncmp(int32_t(ctx.eax), ctx.ecx, ctx.edx));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path in eax
+DECOMP_FUNC(002A8AE0) {
+    ctx.eax = decomp::Com_DirName(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+

@@ -11,3 +11,13 @@
 | MSG_ReadLong (four bytes read from a network message, -1 past its end) | 0x002AA5B0 | qcommon.cpp | instruction by instruction; checked in play, 300 calls, and 10,000 made-up cases plus 200 through the play checker, all identical |
 | MSG_WriteLong (four bytes written to a network message) | 0x002AA6E0 | qcommon.cpp | instruction by instruction; checked in play, 300 calls, and 10,000 made-up cases plus 200 through the play checker, all identical; a planted change was caught |
 | NET_CompareAdr (two network addresses compared) | 0x002AA260 | qcommon.cpp | instruction by instruction; checked in play, 300 calls, and 20,000 made-up cases plus 200 through the play checker, all identical |
+| FS_ReturnPath (a file name's folder part and its depth) | 0x00295D90 | qcommon.cpp | instruction by instruction; 10,000 made-up cases plus 200 through the play checker, all identical |
+| FS_HandleForFile (the first free file handle) | 0x00295F30 | qcommon.cpp | instruction by instruction; checked in play, 10 calls, and 2,000 made-up cases plus 200 through the play checker, all identical (the none-free error path not run) |
+| FS_FilenameCompare (two file names compared without case, slashes alike) | 0x00297D10 | qcommon.cpp | instruction by instruction; 20,000 made-up cases plus 200 through the play checker, all identical |
+| Cvar_FindVar (a cvar found by its name's hash chain) | 0x00299710 | qcommon.cpp | instruction by instruction; checked in play, 300 calls, and 10,000 made-up cases on made-up chains plus 200 through the play checker, all identical |
+| Cbuf_InsertText (text put in front of the command buffer) | 0x002AAB40 | qcommon.cpp | instruction by instruction; checked in play, 1 call, and 10,000 made-up cases plus 200 through the play checker, all identical |
+| Long64Swap (a 64-bit value's bytes reversed) | 0x002A9710 | qcommon.cpp | instruction by instruction; 5,000 made-up cases plus 200 through the play checker, all identical |
+| LongSwap (a word's bytes reversed) | 0x002A9780 | qcommon.cpp | instruction by instruction; 5,000 made-up cases plus 200 through the play checker, all identical |
+| ShortSwap (a half word's bytes swapped) | 0x002A97C0 | qcommon.cpp | instruction by instruction; 5,000 made-up cases plus 200 through the play checker, all identical |
+| Q_strncmp (two strings compared for at most n characters, -1, 0 or 1) | 0x002A9570 | qcommon.cpp | instruction by instruction; 20,000 made-up cases plus 200 through the play checker, all identical |
+| Com_DirName (a path cut at its last slash, in a static buffer) | 0x002A8AE0 | qcommon.cpp | instruction by instruction; 10,000 made-up cases plus 200 through the play checker, all identical |
