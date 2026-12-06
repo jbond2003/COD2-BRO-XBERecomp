@@ -1497,3 +1497,139 @@ DECOMP_FUNC(000760C0) {
     if (same) ctx.ecx = decomp::at<uint32_t>(shader, 4);
     decomp::ReturnCdecl(ctx);
 }
+
+// The frame arenas, the dynamic vertex buffer's frame end, the quad batch, index buffer writes
+// and the light evaluation.
+namespace decomp {
+namespace {
+
+// a call that leaves eax, ecx and edx as the callee leaves them (the game's code hands them on); esp put back, so a
+// callee that removes its own arguments (stdcall) is called the same way
+uint32_t CallLeave(uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+    return c.eax;
+}
+
+constexpr uint32_t kVertexBufferUnlock = 0x00066960;  // a dynamic vertex buffer's unlock (thiscall; empty here)
+
+}  // namespace
+
+// a bump allocation from one of the renderer's arenas (its next free address kept at `next`): the address rounded
+// up to `align` (a power of two), the arena moved past `size` bytes. Returns the address
+uint32_t nglArenaAlloc(uint32_t next, uint32_t size, uint32_t align) {
+    const uint32_t p = (title_global<uint32_t>(next) + align - 1) & ~(align - 1);
+    title_global<uint32_t>(next) = p + size;
+    return p;
+}
+
+// the dynamic vertex buffer's frame end (ecx the buffer): its counts (+0x20..+0x2c) cleared, its half (+0x30)
+// flipped, and the buffer at +0x38 unlocked
+void nglDynamicVB_EndFrame(uint32_t vb) {
+    at<uint32_t>(vb, 0x24) = 0;
+    at<uint32_t>(vb, 0x28) = 0;
+    at<uint32_t>(vb, 0x20) = 0;
+    at<uint32_t>(vb, 0x2C) = 0;
+    at<uint32_t>(vb, 0x30) ^= 1;
+    CallReg(&X86Context::ecx, vb + 0x38, kVertexBufferUnlock, {});
+}
+
+// room for `count` more quads in the quad batch (used 0x00909f48, room 0x00909f34): with no room the current vertex
+// buffer (0x00909f20, by 0x00909f2c) is unlocked, the batch marked full (0x00909f44) and 0 returned; otherwise the
+// count is kept (0x00909f30) and the write pointer (0x00909f3c) returned
+uint32_t nglQuadBatch_Reserve(uint32_t count) {
+    if (int32_t(title_global<uint32_t>(0x00909F48) + count) > title_global<int32_t>(0x00909F34)) {
+        const uint32_t vb = title_global<uint32_t>(0x00909F20 + title_global<uint32_t>(0x00909F2C) * 4);
+        CallReg(&X86Context::ecx, vb, kVertexBufferUnlock, {});
+        title_global<uint32_t>(0x00909F44) = 1;
+        return 0;
+    }
+    title_global<uint32_t>(0x00909F30) = count;
+    return title_global<uint32_t>(0x00909F3C);
+}
+
+// `size` bytes copied into an index buffer (its memory at +0) at byte offset `offset` / 2, words first, then the
+// last bytes (forward, as rep movsd and rep movsb)
+void nglIndexBuffer_Write(uint32_t buffer, uint32_t src, uint32_t size, uint32_t offset) {
+    uint32_t dst = (offset >> 1) + at<uint32_t>(buffer, 0);
+    for (uint32_t i = size >> 2; i; i--, src += 4, dst += 4) at<uint32_t>(dst, 0) = at<uint32_t>(src, 0);
+    for (uint32_t i = size & 3; i; i--, src++, dst++) at<uint8_t>(dst, 0) = at<uint8_t>(src, 0);
+}
+
+// a light's value at a position (its type at +0x28, data at +0x2c): a point light (type 0) evaluated into `out` by
+// nglEvalPointLight (0x6ffc0, cdecl (out, data, position)) and `out` returned; a constant light (type 1) its data;
+// any other 0
+uint32_t nglEvalLight(uint32_t out, uint32_t light, uint32_t position) {
+    const uint32_t type = at<uint32_t>(light, 0x28);
+    if (type == 0) {
+        CallLeave(0x0006FFC0, {}, {out, at<uint32_t>(light, 0x2C), position});
+        return out;
+    }
+    if (type == 1) return at<uint32_t>(light, 0x2C);
+    return 0;
+}
+
+}  // namespace decomp
+
+// the arenas' allocations (size, align; cdecl): the scene arena 0x009025a8, the GPU frame arena 0x00903c50, the
+// scratch frame arena 0x00903c34. eax the address, ecx the size, edx the arena's new next
+static void ArenaAllocWrapper(X86Context& ctx, uint32_t next) {
+    const uint32_t size = decomp::Arg(ctx, 0);
+    ctx.eax = decomp::nglArenaAlloc(next, size, decomp::Arg(ctx, 1));
+    ctx.ecx = size, ctx.edx = ctx.eax + size;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0001B930) { ArenaAllocWrapper(ctx, 0x009025A8); }  // nglAllocSceneMemory
+DECOMP_FUNC(00066AD0) { ArenaAllocWrapper(ctx, 0x00903C50); }  // nglAllocFrameGpu
+DECOMP_FUNC(00077B30) { ArenaAllocWrapper(ctx, 0x00903C34); }  // nglAllocFrameScratch
+
+// nglDynamicVB_EndFrame (ecx the buffer): eax 0, ecx the buffer + 0x38
+DECOMP_FUNC(00066F20) {
+    const uint32_t vb = ctx.ecx;
+    decomp::nglDynamicVB_EndFrame(vb);
+    ctx.eax = 0, ctx.ecx = vb + 0x38;
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglQuadBatch_Reserve (count; cdecl): eax the write pointer or 0; ecx and edx as each path leaves them
+DECOMP_FUNC(0009D200) {
+    const uint32_t count = decomp::Arg(ctx, 0);
+    const uint32_t used = decomp::title_global<uint32_t>(0x00909F48) + count, room = decomp::title_global<uint32_t>(0x00909F34);
+    const uint32_t which = decomp::title_global<uint32_t>(0x00909F2C);
+    ctx.eax = decomp::nglQuadBatch_Reserve(count);
+    if (int32_t(used) > int32_t(room)) {
+        ctx.ecx = decomp::title_global<uint32_t>(0x00909F20 + which * 4), ctx.edx = which;
+    } else {
+        ctx.ecx = used, ctx.edx = room;
+    }
+    decomp::ReturnCdecl(ctx);
+}
+
+// nglIndexBuffer_Write (ecx the buffer; src, size, offset; ret 0xc): eax the size, ecx 0, edx the buffer's memory
+DECOMP_FUNC(0007A420) {
+    const uint32_t buffer = ctx.ecx, size = decomp::Arg(ctx, 1);
+    decomp::nglIndexBuffer_Write(buffer, decomp::Arg(ctx, 0), size, decomp::Arg(ctx, 2));
+    ctx.eax = size, ctx.ecx = 0, ctx.edx = decomp::at<uint32_t>(buffer, 0);
+    ctx.esp += 4 + 0xC;
+}
+
+// nglEvalLight (out, light, position; cdecl): ecx the light unless a point light was evaluated (then as
+// nglEvalPointLight leaves ecx and edx)
+DECOMP_FUNC(00070120) {
+    const uint32_t light = decomp::Arg(ctx, 1);
+    ctx.ecx = light;
+    ctx.eax = decomp::nglEvalLight(decomp::Arg(ctx, 0), light, decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
