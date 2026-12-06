@@ -1,8 +1,9 @@
 // The renderer's world cells and entities (tr_main): an entity linked into the cells its bounds touch, down the world's
 // node tree, the per-frame list of entities each visible cell holds with their bounds, and a point's cell lighting;
-// a visible cell's meshes and entities put on the frame's lists, an entity's lighting cached or sampled, and a
-// model's bounds from its meshes' boxes through their bones; and six small world helpers no code of this build calls
-// (a word read from the world file, a plane's sign bits, a box against a plane, a point compare, a cluster bit).
+// a visible cell's meshes and entities put on the frame's lists, an entity's lighting cached or sampled, a static
+// model's lighting sampled from the light grid, and a model's bounds from its meshes' boxes through their bones; and
+// six small world helpers no code of this build calls (a word read from the world file, a plane's sign bits, a box
+// against a plane, a point compare, a cluster bit).
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 //
@@ -11,6 +12,8 @@
 // bytes each: the world (0x0095e608's +0x100) holds their count at +0x18 and the array at +0x1c; a cell's +0x34 the
 // list of entities linked to it, +0x38 this frame's entity links.
 #include "decomp/decomp.h"
+
+#include <cmath>
 
 namespace decomp {
 namespace {
@@ -248,6 +251,156 @@ uint32_t R_SetupEntityLighting(uint32_t cache, uint32_t origin) {
     return r;
 }
 
+// a light grid sample's 5-bit colour channel over 31 (0x83f040), as the game's fild / fmul / fstp at the x87's precision
+float GridChannel(uint32_t v) { return float(X87(double(int32_t(v & 0x1F)) * double(g(0x0083F040)))); }
+
+// R_SampleLightGridStatic: a static model's lighting at a point, from the light grid area (0x20 bytes each: +0 the
+// origin, +0xc the cell size x and y, +0x14 the width and height in samples, +0x18 the first sample, +0x1c the cell)
+// of the cell `cell` in `grid` (+0 the lights, 0x1c bytes each: +0 the origin or direction, +0xc nonzero for a point
+// light, +0x10 the colour; +8 the samples; +0x10 the light references, word pairs {light, weight}; +0x18 the areas,
+// +0x1c their count); nothing at all without an area. The point's place in the area clamped to its samples; the four
+// samples around it (5-bit r, g, b at bits 0, 5, 10) blended bilinearly into the ambient, (r, g, b, 1) at colors +
+// 0x30. Each sample's references (count at bits 15-16, the first at bits 17 and up) merged by light, their weights
+// times the corner's weight added at the x87's precision and truncated (_ftol). The three strongest, in turn, go to
+// directions and colors (16 bytes each): a directional light's 16 bytes as they are, a point light's direction from
+// it to the point, normalized (RSQRTSS and a Newton step; 0x82e6a0 for a zero length), w 0; its colour times its
+// weight / 65535 (0x83f03c), w 1. The slots left over are zeroed (0x82e680). eax as the game leaves it
+uint32_t R_SampleLightGridStatic(uint32_t cell, uint32_t grid, uint32_t point, uint32_t directions, uint32_t colors) {
+    const int32_t area_count = Wrap(at<uint32_t>(grid, 0x1C));
+    int32_t found = 0;
+    while (found < area_count && at<uint32_t>(at<uint32_t>(grid, 0x18) + uint32_t(found) * 0x20, 0x1C) != cell) found++;
+    if (found >= area_count) return uint32_t(area_count);
+    const uint32_t area = at<uint32_t>(grid, 0x18) + uint32_t(found) * 0x20;
+    if (!area) return uint32_t(area_count);
+
+    // the point's place in the area: sample (x, y) and its fraction (fx, fy)
+    const float ox = at<float>(point, 0) - at<float>(area, 0);
+    const float oy = at<float>(point, 4) - at<float>(area, 4);
+    float fx = ox / at<float>(area, 0xC);
+    float fy = oy / at<float>(area, 0x10);
+    int32_t x = sse_cvtt(fx), y = sse_cvtt(fy);
+    const int32_t wm = int32_t(at<uint16_t>(area, 0x14)) - 1;
+    if (x < 0) fx = 0.0f, x = 0;
+    if (x >= wm) x = wm - 1, fx = float(x);
+    const int32_t hm = int32_t(at<uint16_t>(area, 0x16)) - 1;
+    if (y < 0) y = 0, fy = 0.0f;
+    if (y >= hm) y = hm - 1, fy = float(y);
+    const uint32_t width = at<uint16_t>(area, 0x14);
+    const float one = g(0x0083EB20);
+    fx = fx - float(x);
+    fy = fy - float(y);
+    const uint32_t index = width * uint32_t(y) + at<uint32_t>(area, 0x18) + uint32_t(x);
+    const uint32_t samples = at<uint32_t>(grid, 8);
+    uint32_t corners[4];
+    corners[0] = samples + index * 4;
+    corners[2] = samples + (width + index) * 4;
+    corners[3] = corners[2] + 4;
+    corners[1] = corners[0] + 4;
+    const float gy = one - fy, gx = one - fx;
+    float weights[4];
+    weights[0] = gx * gy;
+    weights[2] = gx * fy;
+    weights[1] = gy * fx;
+    weights[3] = fy * fx;
+
+    // the ambient: each corner's (r, g, b) times its weight, summed in corner order
+    float rgb[4][3];
+    for (int c = 0; c < 4; c++) {
+        const uint32_t sample = at<uint32_t>(corners[c], 0);
+        rgb[c][0] = GridChannel(sample);
+        rgb[c][1] = GridChannel(sample >> 5);
+        rgb[c][2] = GridChannel(sample >> 10);
+    }
+    float ambient[3];
+    for (int i = 0; i < 3; i++) {
+        float t = rgb[0][i] * weights[0];
+        const float b = rgb[1][i] * weights[1];
+        t = t + b;
+        const float d = rgb[2][i] * weights[2];
+        t = t + d;
+        const float e = rgb[3][i] * weights[3];
+        t = t + e;
+        ambient[i] = t;
+    }
+    for (int i = 0; i < 3; i++) at<float>(colors, 0x30 + i * 4) = ambient[i];
+    at<uint32_t>(colors, 0x3C) = title_global<uint32_t>(0x0082ECB0);
+
+    // the corners' light references merged: {light, weight}
+    uint16_t light[12] = {}, weight[12] = {};
+    int32_t count = 0;
+    for (int c = 0; c < 4; c++) {
+        const uint32_t sample = at<uint32_t>(corners[c], 0);
+        uint32_t n = (sample >> 15) & 3;
+        if (!n) continue;
+        uint32_t ref = at<uint32_t>(grid, 0x10) + (sample >> 17) * 4;
+        for (; n; n--, ref += 4) {
+            int32_t i = 0;
+            while (i < count && light[i] != at<uint16_t>(ref, 0)) i++;
+            if (i < count) {
+                const double v = X87(double(int32_t(at<uint16_t>(ref, 2))) * double(weights[c]));
+                x87_push(*t_ctx, X87(v + double(int32_t(weight[i]))));
+                weight[i] = uint16_t(Call(0x001F0BF4, {}));  // _ftol
+                continue;
+            }
+            light[count] = at<uint16_t>(ref, 0);
+            x87_push(*t_ctx, X87(double(int32_t(at<uint16_t>(ref, 2))) * double(weights[c])));
+            weight[count] = uint16_t(Call(0x001F0BF4, {}));  // _ftol
+            count++;
+        }
+    }
+
+    // the three strongest, each taken out of the merge in turn
+    int32_t n = 0;
+    for (; n < (count < 3 ? count : 3); n++) {
+        int32_t best = 0, strongest = 0;
+        for (int32_t i = 0; i < count; i++) {
+            if (int32_t(weight[i]) > strongest) strongest = weight[i], best = i;
+        }
+        const uint32_t l = at<uint32_t>(grid, 0) + uint32_t(light[best]) * 0x1C;
+        weight[best] = 0;
+        const uint32_t dir = directions + uint32_t(n) * 16;
+        if (at<float>(l, 0xC) == 0.0f) {
+            uint32_t v[4];
+            for (uint32_t i = 0; i < 4; i++) v[i] = at<uint32_t>(l, i * 4);
+            for (uint32_t i = 0; i < 4; i++) at<uint32_t>(dir, i * 4) = v[i];
+        } else {
+            const float lo[3] = {at<float>(l, 0), at<float>(l, 4), at<float>(l, 8)};
+            float d[3];
+            for (int i = 0; i < 3; i++) d[i] = at<float>(point, i * 4) - lo[i];
+            float sq[3];
+            for (int i = 0; i < 3; i++) sq[i] = d[i] * d[i];
+            float len = sq[0] + sq[1];
+            len = len + sq[2];
+            float scale;
+            if (len == 0.0f) {
+                scale = g(0x0082E6A0);
+            } else {
+                const float a = std::bit_cast<float>(~title_global<uint32_t>(0x0082E620) & Bits(len));
+                const float r = 1.0f / std::sqrt(a);
+                float t = r * r;
+                t = t * a;
+                scale = g(0x0082E660) - t;
+                scale = scale * r;
+                scale = scale * g(0x0082E670);
+            }
+            for (int i = 0; i < 3; i++) at<float>(dir, i * 4) = d[i] * scale;
+            at<uint32_t>(dir, 0xC) = title_global<uint32_t>(0x0082ECA0);
+        }
+        const float w = float(strongest) * g(0x0083F03C);
+        float col[3];
+        for (int i = 0; i < 3; i++) col[i] = at<float>(l, 0x10 + i * 4) * w;
+        const uint32_t out = colors + uint32_t(n) * 16;
+        for (int i = 0; i < 3; i++) at<float>(out, i * 4) = col[i];
+        at<uint32_t>(out, 0xC) = title_global<uint32_t>(0x0082ECB0);
+    }
+    if (n >= 3) return uint32_t(count);
+    for (; n < 3; n++) {
+        for (uint32_t i = 0; i < 4; i++) at<uint32_t>(directions + uint32_t(n) * 16, i * 4) = title_global<uint32_t>(0x0082E680 + i * 4);
+        for (uint32_t i = 0; i < 4; i++) at<uint32_t>(colors + uint32_t(n) * 16, i * 4) = title_global<uint32_t>(0x0082E680 + i * 4);
+    }
+    return colors + 0x30;
+}
+
 // R_ModelBoxBounds: a model's bounds (mins, maxs; 0 when it has no meshes, else 1) from each mesh's box (+0x38 the
 // count, +0x3c the list; a mesh's +0 maxs, +0x10 mins, +0x28 its bone): all eight corners through the bone's matrix
 // (0x40 bytes each in the bone list) and then the axis (ecx, three rows of three), in the game's SSE order
@@ -391,6 +544,13 @@ DECOMP_FUNC(0023FEE0) {
 DECOMP_FUNC(00243770) {
     ctx.eax = decomp::R_SetupEntityLighting(ctx.eax, ctx.edi);
     decomp::ReturnCdecl(ctx);
+}
+
+// R_SampleLightGridStatic (eax the cell; grid, point, directions, colors; stdcall): eax as the game leaves it
+DECOMP_FUNC(00242730) {
+    using decomp::Arg;
+    ctx.eax = decomp::R_SampleLightGridStatic(ctx.eax, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3));
+    ctx.esp += 4 + 0x10;
 }
 
 // R_ModelBoxBounds (ecx the axis; model, mins, maxs, bones; cdecl): eax 1, or 0 when no meshes
