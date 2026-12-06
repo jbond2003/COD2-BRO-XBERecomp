@@ -1034,6 +1034,144 @@ uint32_t PlaneFromPoints(X86Context& ctx, uint32_t a, uint32_t b, uint32_t c, ui
 namespace {
 }  // namespace
 
+// Com_StringContains: the first place in str where sub appears (compared as is, or through the C library's toupper
+// when casesensitive is 0), or 0. The search runs on the game's own argument slot (str moved on by one each step);
+// ecx and edx as the game leaves them
+uint32_t Com_StringContains(X86Context& ctx, uint32_t esp0) {
+    const uint32_t sub = at<uint32_t>(esp0, 8), casesensitive_slot = esp0 + 0x0C;
+    at<uint32_t>(esp0, -0x0C) = ctx.ebx;
+    at<uint32_t>(esp0, -0x10) = ctx.ebp;
+    at<uint32_t>(esp0, -0x14) = ctx.esi;
+    at<uint32_t>(esp0, -0x18) = ctx.edi;
+    const uint32_t str = at<uint32_t>(esp0, 4);
+    uint32_t len_str = 0, len_sub = 0;
+    while (at<uint8_t>(str, len_str) != 0) len_str++;
+    while (at<uint8_t>(sub, len_sub) != 0) len_sub++;
+    ctx.edx = (str + 1) & ~0xFFu;
+    ctx.ecx = len_str - len_sub;
+    const int32_t diff = int32_t(ctx.ecx);
+    at<int32_t>(esp0, -4) = diff;
+    at<uint32_t>(esp0, -8) = 0;
+    if (diff < 0) return 0;
+    uint32_t edi = str - sub;  // str's offset from sub, moved on with the search
+    for (int32_t i = 0;;) {
+        uint32_t n = 0;
+        for (uint32_t c = at<uint8_t>(sub, 0); c != 0; c = at<uint8_t>(sub, n)) {
+            const uint32_t p = sub + n;
+            bool same;
+            if (at<uint32_t>(casesensitive_slot, 0) != 0) {
+                same = at<uint8_t>(edi + p, 0) == at<uint8_t>(p, 0);
+            } else {
+                const uint32_t esp = ctx.esp;
+                ctx.esp = esp0 - 0x18;
+                ctx.ecx = uint32_t(int32_t(at<int8_t>(edi + p, 0)));
+                // the game's registers at its calls: ebx the count matched, esi the place in sub, edi the offset,
+                // ebp sub (then the first result)
+                const uint32_t a = CallScratch(0x001EFD6D, {{&X86Context::ebx, n}, {&X86Context::esi, p},
+                                                            {&X86Context::edi, edi}, {&X86Context::ebp, sub}}, {ctx.ecx});
+                ctx.esp = esp0 - 0x1C;
+                ctx.edx = uint32_t(int32_t(at<int8_t>(p, 0)));
+                const uint32_t b = CallScratch(0x001EFD6D, {{&X86Context::ebx, n}, {&X86Context::esi, p},
+                                                            {&X86Context::edi, edi}, {&X86Context::ebp, a}}, {ctx.edx});
+                ctx.esp = esp;
+                kernel::W32(esp0 - 0x24, 0x00293D94);  // the second call's return address
+                same = a == b;
+            }
+            if (!same) break;
+            n++;
+        }
+        if (at<uint8_t>(sub, n) == 0) return at<uint32_t>(esp0, 4);
+        i++;
+        ctx.ecx = uint32_t(diff);
+        at<int32_t>(esp0, -8) = i;
+        at<uint32_t>(esp0, 4) += 1;
+        edi++;
+        if (i > diff) return 0;
+    }
+}
+
+// Loc_StripLineComment: a line of the localization files cut at its first comment mark (0x008333ac) outside double
+// quotes (the quotes counted from the line's start through every mark passed over), then its trailing white space (the
+// C library's isspace) cleared from the end of the part after the last mark passed over, as the game does it. eax,
+// ecx and edx as the game leaves them
+void Loc_StripLineComment(X86Context& ctx, uint32_t line, uint32_t esp0) {
+    at<uint32_t>(esp0, -4) = ctx.esi;
+    at<uint32_t>(esp0, -8) = ctx.edi;
+    const uint32_t esp = ctx.esp;
+    ctx.esp = esp0 - 8;
+    // the game's esi and edi at its calls: the part searched and the quotes counted before it
+    auto strstr = [&](uint32_t from, uint32_t count) {
+        return CallScratch(0x001EFB10, {{&X86Context::esi, from}, {&X86Context::edi, count}}, {from, 0x008333AC});
+    };
+    uint32_t seg = line, quotes = 0;
+    uint32_t found = strstr(seg, 0);
+    kernel::W32(esp0 - 0x14, 0x002A8971);
+    for (;;) {
+        if (found == 0) {
+            ctx.esp = esp;
+            return;
+        }
+        ctx.ecx = found - seg;
+        ctx.edx = quotes;
+        for (int32_t i = 0; i < int32_t(ctx.ecx); i++)
+            if (at<uint8_t>(seg, uint32_t(i)) == 0x22) ctx.edx++;
+        if (!(ctx.edx & 1)) break;
+        seg = found + 1;
+        quotes = ctx.edx;
+        found = strstr(seg, quotes);
+        kernel::W32(esp0 - 0x14, 0x002A89A5);
+    }
+    at<uint8_t>(found, 0) = 0;
+    ctx.eax = found;
+    if (at<uint8_t>(seg, 0) == 0) {
+        ctx.esp = esp;
+        return;
+    }
+    uint32_t len = 0;
+    while (at<uint8_t>(seg, len) != 0) len++;
+    ctx.eax = len;
+    ctx.edx = seg + 1;
+    ctx.ecx &= ~0xFFu;
+    for (int32_t i = int32_t(len) - 1; i >= 0; i--) {
+        const uint32_t c = uint32_t(int32_t(at<int8_t>(seg, uint32_t(i))));
+        ctx.eax = CallScratch(0x001EEFA0, {{&X86Context::esi, seg}, {&X86Context::edi, uint32_t(i)}}, {c});
+        kernel::W32(esp0 - 0x10, 0x002A89DA);
+        if (ctx.eax == 0) break;
+        at<uint8_t>(seg, uint32_t(i)) = 0;
+    }
+    ctx.esp = esp;
+}
+
+// MSG_ReadStringLine: the string at a message's read position (data +4, read count +0x10) copied into the static
+// buffer at 0x0098b3c8 when it is shorter than 0x100 and ends before the message's size (+0xc), the read count moved
+// past it and its terminator; else the buffer emptied. Returns the buffer; ecx and edx as the game leaves them
+uint32_t MSG_ReadStringLine(X86Context& ctx, uint32_t msg, uint32_t esp0) {
+    constexpr uint32_t kBuffer = 0x0098B3C8;
+    at<uint32_t>(esp0, -4) = ctx.ebx;
+    at<uint32_t>(esp0, -8) = ctx.esi;
+    const int32_t read = at<int32_t>(msg, 0x10);
+    const uint32_t src = at<uint32_t>(msg, 4) + uint32_t(read);
+    int32_t len = 0;
+    while (at<uint8_t>(src, uint32_t(len)) != 0) len++;
+    ctx.ecx = src;
+    ctx.edx &= ~0xFFu;
+    if (len >= 0x100 || Wrap(uint32_t(read) + uint32_t(len)) >= at<int32_t>(msg, 0x0C)) {
+        title_global<uint8_t>(kBuffer) = 0;
+        return kBuffer;
+    }
+    for (uint32_t i = 0;; i++) {
+        const uint8_t c = at<uint8_t>(src, i);
+        title_global<uint8_t>(kBuffer + i) = c;
+        if (c == 0) break;
+    }
+    uint32_t copied = 0;
+    while (title_global<uint8_t>(kBuffer + copied) != 0) copied++;
+    ctx.edx = kBuffer + 1;
+    ctx.ecx = uint32_t(at<int32_t>(msg, 0x10)) + copied + 1;
+    at<uint32_t>(msg, 0x10) = ctx.ecx;
+    return kBuffer;
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -1317,5 +1455,21 @@ DECOMP_FUNC(002A32E0) {
 // a in esi, b in eax, c in ecx, the plane in edi
 DECOMP_FUNC(00299D50) {
     ctx.eax = decomp::PlaneFromPoints(ctx, ctx.esi, ctx.eax, ctx.ecx, ctx.edi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+// str, sub and casesensitive on the stack
+DECOMP_FUNC(00293D20) {
+    ctx.eax = decomp::Com_StringContains(ctx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the line in eax
+DECOMP_FUNC(002A8960) {
+    decomp::Loc_StripLineComment(ctx, ctx.eax, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+// the message in edi
+DECOMP_FUNC(002AA480) {
+    ctx.eax = decomp::MSG_ReadStringLine(ctx, ctx.edi, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }

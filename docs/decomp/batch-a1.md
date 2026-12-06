@@ -18,3 +18,8 @@
 | RandomPointInUnitCircle (a random angle and radius into a point) | 0x002A32E0 | qcommon_fs.cpp | instruction by instruction; 5,000 made-up cases (the random seed compared too), all identical |
 | PlaneFromPoints (the plane through three points, false when they are in a line) | 0x00299D50 | qcommon_fs.cpp | instruction by instruction; 20,000 made-up cases (collinear ones included), all identical |
 | SegmentMissesBounds (whether a segment misses a box, by clipping its entry and exit fractions) | 0x002C0F60 | sv.cpp | instruction by instruction; checked in play, 300 calls, and 40,000 made-up cases, all identical |
+| Com_StringContains (where one string first appears in another, with or without case) | 0x00293D20 | qcommon_fs.cpp | instruction by instruction; 20,000 made-up cases, all identical |
+| Loc_StripLineComment (a localization line cut at its first comment mark outside quotes, trailing spaces cleared) | 0x002A8960 | qcommon_fs.cpp | instruction by instruction; 20,000 made-up cases, all identical |
+| MSG_ReadStringLine (a message's next string copied into the static line buffer) | 0x002AA480 | qcommon_fs.cpp | instruction by instruction; 20,000 made-up cases, all identical |
+| Com_ParseCommaToken (the next comma-separated token, quotes handled) | 0x002A9A60 | qcommon.cpp | instruction by instruction; 20,000 made-up cases, all identical |
+| Info_ValueForKey (a key's value in an info string, into one of two static buffers) | 0x002B8F50 | qcommon.cpp | instruction by instruction; checked in play, 10 calls, and 20,000 made-up cases, all identical (the too-long error path is a plain call to Com_Error) |
