@@ -41,3 +41,12 @@
 | File_GetDeviceInfoForBit (a file device's info words for a device bit) | 0x000C9940 | qcommon_core.cpp | instruction by instruction; checked in play (1 call) and 20,000 made-up bits, all identical |
 | Str_AppendBounded (a string appended within a length bound) | 0x00044330 | qcommon_core.cpp | instruction by instruction; checked in play (1 call) and 20,000 made-up strings and bounds, all identical |
 | AnglesToForward (the forward vector of pitch and yaw) | 0x00013C60 | qcommon_core.cpp | instruction by instruction; checked in play (300 calls) and 20,000 made-up angles, all identical |
+| ZoneRecord_GetContext (a zone record's memory context, looked up once) | 0x0028D8B0 | stream.cpp | instruction by instruction; 20,000 made-up records on the live zone manager, all identical |
+| StreamMem_HasSpace (whether the stream memory has room for a size) | 0x0028D360 | stream.cpp | instruction by instruction; 20,000 made-up memories and sizes (NaNs included), all identical |
+| Com_sprintf (vsnprintf into a buffer, always ended) | 0x002A9460 | qcommon.cpp | instruction by instruction; checked in play (10 calls) and 5,000 made-up formats and sizes, all identical |
+| std_Fill4 (words filled with a value) | 0x0017B630 | qcommon_containers.cpp | instruction by instruction; 20,000 made-up ranges, all identical |
+| std_CopyBackward4 (words copied backward) | 0x0017B650 | qcommon_containers.cpp | instruction by instruction; 20,000 made-up ranges, all identical |
+| std_UninitializedCopy4 (words copied into new storage) | 0x0017BBB0 | qcommon_containers.cpp | instruction by instruction; checked in play (10 calls) and 20,000 made-up ranges, all identical |
+| std_UninitializedFillN4 (n words of new storage filled) | 0x0017C180 | qcommon_containers.cpp | instruction by instruction; checked in play (300 calls) and 20,000 made-up counts, all identical |
+| std_vector_UfillN4 (a vector's n new words filled) | 0x0017CBE0 | qcommon_containers.cpp | instruction by instruction; 20,000 made-up counts, all identical |
+| Bounds_AddPointSplit (a box grown by a point, lane by lane with minps and maxps) | 0x0029EA20 | qcommon_containers.cpp | instruction by instruction; 20,000 made-up boxes and points (NaNs, ties), all identical |

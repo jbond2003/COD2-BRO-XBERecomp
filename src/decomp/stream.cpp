@@ -1,7 +1,8 @@
 // The streaming system's small helpers: a point tested against a zone's bounding boxes and the nearest of a volume's
 // points, the load progress, the sorted key maps of the zone managers and their empty key, a memory context's stack
 // popped, a zone's reference counts over its children, a zone's unloaded child and its priority, a request stepped to
-// its next item, the stream memory's slots in use, and ints read from a stream in the disc's byte order.
+// its next item, the stream memory's slots in use and its free space, a zone record's memory context, and ints read
+// from a stream in the disc's byte order.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
@@ -388,6 +389,32 @@ uint32_t Stream_ReadInt(X86Context& c, uint32_t stream) {
     return c.ecx;
 }
 
+// ZoneRecord_GetContext: the zone record's memory context (+0x78), looked up first (0x0028e550 on the manager at
+// 0x0095f638, by the record's zone id +0x74) and kept there when it has none; eax, ecx and edx as the lookup leaves
+// them when it runs
+uint32_t ZoneRecord_GetContext(X86Context& c, uint32_t record) {
+    if (at<uint32_t>(record, 0x78) == 0) {
+        const uint32_t id = at<uint32_t>(record, 0x74);
+        const uint32_t mgr = title_global<uint32_t>(0x0095F638);
+        at<uint32_t>(record, 0x78) = CallScratch(0x0028E550, {{&X86Context::eax, id}, {&X86Context::ecx, mgr}}, {id});
+    }
+    return at<uint32_t>(record, 0x78);
+}
+
+// StreamMem_HasSpace: the free space of the memory (in edx, passed on) as StreamMem_CountFree (0x0028d150, stdcall)
+// writes it into a 16-byte frame local, its +4 compared with the second stack word: the answer in al (0 when the
+// size is above it), the rest of eax from the local's address. xmm0 holds the size (movss). The call goes at the
+// game's own esp
+uint32_t StreamMem_HasSpace(X86Context& c, uint32_t esp0) {
+    const uint32_t entry = c.esp;
+    c.esp = esp0 - 0x10;
+    const uint32_t info = CallScratch(0x0028D150, {}, {esp0 - 0x10});
+    c.esp = entry;
+    LoadSs(c.xmm[0], kernel::R32(esp0 + 8));
+    const bool above = c.xmm[0].f[0] > at<float>(info, 4);
+    return (info & ~0xFFu) | (above ? 0u : 1u);
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -498,4 +525,16 @@ DECOMP_FUNC(000557C0) {
 DECOMP_FUNC(00055800) {
     ctx.eax = decomp::Stream_ReadInt(ctx, ctx.ecx);
     decomp::ReturnCdecl(ctx);
+}
+
+// the zone record in esi
+DECOMP_FUNC(0028D8B0) {
+    ctx.eax = decomp::ZoneRecord_GetContext(ctx, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the memory in edx, four words on the stack (removed by the function)
+DECOMP_FUNC(0028D360) {
+    ctx.eax = decomp::StreamMem_HasSpace(ctx, ctx.esp);
+    ctx.esp += 0x14;
 }

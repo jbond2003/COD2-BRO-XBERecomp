@@ -2,7 +2,8 @@
 // tree of std::map and std::set (rotations, an iterator stepped forward or back, a subtree's first and last node; the
 // trees differ only in where a node keeps its "is the head" byte), bit sets of 256 and 512 bits and their iterators,
 // a handle table's reset, a key list's search, word copies, a 32-byte hash compare, a vector of strings' size, a 64-bit
-// mask's words unpacked, and small vector helpers (a test for zero, a copy, a scale) and the identity matrix.
+// mask's words unpacked, small vector helpers (a test for zero, a copy, a scale) and the identity matrix, the library's
+// word fills and copies, and a box grown by a point lane by lane.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
@@ -163,6 +164,11 @@ void InvertWords(uint32_t dst, uint32_t src, uint32_t count) {
     uint32_t w[16];
     for (uint32_t i = 0; i < count; i++) w[i] = ~at<uint32_t>(src, i * 4);
     for (uint32_t i = 0; i < count; i++) at<uint32_t>(dst, i * 4) = w[i];
+}
+
+// a 16-byte load into an SSE register (movaps)
+void Load(X86Xmm& x, uint32_t addr) {
+    for (int i = 0; i < 4; i++) x.u[i] = at<uint32_t>(addr, uint32_t(i) * 4);
 }
 
 }  // namespace
@@ -403,6 +409,68 @@ void BitMask64_Unpack(X86Context& c, uint32_t args) {
     c.eax = 0, c.ecx = uint32_t(bit), c.edx = uint32_t(bit >> 32);
 }
 
+// std::fill of words: [first, last) set to *value. eax and ecx last, edx value when anything is filled
+void std_Fill4(X86Context& c, uint32_t first, uint32_t last, uint32_t value) {
+    c.eax = first, c.ecx = last;
+    if (first == last) return;
+    c.edx = value;
+    for (; c.eax != last; c.eax += 4) at<uint32_t>(c.eax, 0) = at<uint32_t>(value, 0);
+}
+
+// std::copy_backward of words (first, last and dest on the stack): returns the copy's start in eax; ecx first and edx
+// first too when anything is copied, else ecx last and edx first
+uint32_t std_CopyBackward4(X86Context& c, uint32_t first, uint32_t last, uint32_t dest) {
+    c.ecx = last, c.edx = first;
+    while (c.ecx != first) {
+        const uint32_t v = at<uint32_t>(c.ecx, uint32_t(-4));
+        c.ecx -= 4;
+        dest -= 4;
+        at<uint32_t>(dest, 0) = v;
+    }
+    return dest;
+}
+
+// std::uninitialized_copy of words: [first, last) to dest (no stores through a null dest, which still moves on);
+// returns dest's end. ecx last and edx last
+uint32_t std_UninitializedCopy4(X86Context& c, uint32_t first, uint32_t last, uint32_t dest) {
+    c.ecx = first, c.edx = last;
+    while (c.ecx != last) {
+        if (dest != 0) at<uint32_t>(dest, 0) = at<uint32_t>(c.ecx, 0);
+        c.ecx += 4;
+        dest += 4;
+    }
+    return dest;
+}
+
+// std::uninitialized_fill_n of words: count words at dest set to *value (no stores through a null dest); returns
+// dest's end, or 0 for no words. ecx 0 and edx value when anything is filled
+uint32_t std_UninitializedFillN4(X86Context& c, uint32_t dest, uint32_t count, uint32_t value) {
+    if (count == 0) return 0;
+    c.edx = value;
+    for (c.ecx = count; c.ecx != 0; c.ecx--) {
+        if (dest != 0) at<uint32_t>(dest, 0) = at<uint32_t>(value, 0);
+        dest += 4;
+    }
+    return dest;
+}
+
+// Bounds_AddPointSplit: mins (ecx) = minps(mins, p) and maxs (eax) = maxps(maxs, p) for the point p (all three 16
+// bytes, aligned) lane by lane, as the SSE instructions do (p's lane when either is NaN or they are equal); xmm0 p and
+// xmm1 the new maxs, as the game leaves them
+void Bounds_AddPointSplit(X86Context& c, uint32_t mins, uint32_t maxs, uint32_t p) {
+    X86Xmm& x0 = c.xmm[0];
+    X86Xmm& x1 = c.xmm[1];
+    Load(x0, p);
+    Load(x1, mins);
+    for (int i = 0; i < 4; i++) if (!(x1.f[i] < x0.f[i])) x1.u[i] = x0.u[i];
+    for (int i = 0; i < 4; i++) at<uint32_t>(mins, uint32_t(i) * 4) = x1.u[i];
+    Load(x0, p);
+    Load(x1, maxs);
+    for (int i = 0; i < 4; i++) if (!(x1.f[i] > x0.f[i])) x1.u[i] = x0.u[i];
+    for (int i = 0; i < 4; i++) at<uint32_t>(maxs, uint32_t(i) * 4) = x1.u[i];
+    c.edx = p;
+}
+
 }  // namespace decomp
 
 // the tree's rotations: the node in ecx, the tree on the stack (removed by the callee)
@@ -541,5 +609,45 @@ DECOMP_FUNC(00029AA0) {
 // Vec3A_NormalizeDup: out and v on the stack
 DECOMP_FUNC(000B88C0) {
     decomp::Vec3A_Normalize(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), {0x007CD5F0, 0x007CD630, 0x007CD640, 0x007CD670});
+    decomp::ReturnCdecl(ctx);
+}
+
+// std_Fill4: first, last and the value's address on the stack
+DECOMP_FUNC(0017B630) {
+    decomp::std_Fill4(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// std_CopyBackward4: first, last and dest on the stack
+DECOMP_FUNC(0017B650) {
+    ctx.eax = decomp::std_CopyBackward4(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// std_UninitializedCopy4: first, last and dest on the stack
+DECOMP_FUNC(0017BBB0) {
+    ctx.eax = decomp::std_UninitializedCopy4(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// std_UninitializedFillN4: dest, the count and the value's address on the stack
+DECOMP_FUNC(0017C180) {
+    ctx.eax = decomp::std_UninitializedFillN4(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// std_vector_UfillN4: std_UninitializedFillN4 of dest, the count and the value's address on the stack (removed by the
+// function); returns dest + count words whatever it returned
+DECOMP_FUNC(0017CBE0) {
+    using decomp::Arg;
+    ctx.ecx = Arg(ctx, 2);  // the game's last mov ecx before the call: kept when nothing is filled
+    decomp::std_UninitializedFillN4(ctx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
+    ctx.eax = Arg(ctx, 0) + Arg(ctx, 1) * 4;
+    ctx.esp += 0x10;
+}
+
+// Bounds_AddPointSplit: mins in ecx, maxs in eax, the point on the stack
+DECOMP_FUNC(0029EA20) {
+    decomp::Bounds_AddPointSplit(ctx, ctx.ecx, ctx.eax, decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
