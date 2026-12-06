@@ -806,6 +806,234 @@ void Com_ResetNodeRing(X86Context& ctx, uint32_t esp0) {
     title_global<uint32_t>(0x0095F590) = 1;
 }
 
+namespace {
+// the wrap of AngleWrapNear and AngleWrapNear2: a moved by whole turns (360, 0x0083ebcc) until a - b is within
+// [-180, 180] (0x0083eb60, 0x0083ebd0), as the game's loops do it; t is the scratch register the loops use
+void WrapNear(X86Xmm& a, X86Xmm& t, float b) {
+    const float half = g(0x0083EB60), full = g(0x0083EBCC);
+    t = a;
+    t.f[0] = t.f[0] - b;
+    while (t.f[0] > half) {
+        a.f[0] = a.f[0] - full;
+        t = a;
+        t.f[0] = t.f[0] - b;
+    }
+}
+
+// the end of AngleWrapNear and AngleWrapNear2: the angle to 16 bits (cvttss2si of a * 65536 / 360) and back, then
+// into (-180, 180]
+void AngleShort(X86Context& ctx) {
+    X86Xmm& x0 = ctx.xmm[0];
+    x0.f[0] = x0.f[0] * g(0x0083EBD8);
+    ctx.eax = uint32_t(sse_cvtt(x0.f[0])) & 0xFFFF;
+    x0.f[0] = float(int32_t(ctx.eax));
+    x0.f[0] = x0.f[0] * g(0x0083EBD4);
+    if (x0.f[0] > ctx.xmm[5].f[0]) x0.f[0] = x0.f[0] - ctx.xmm[4].f[0];
+}
+
+}  // namespace
+
+// AngleWrapNear: the angle a (xmm0) brought within a half turn of b (xmm2), then moved toward b by its difference
+// times scale * (a constant times the step count), unless that overshoots, and rounded to the game's 16-bit angle;
+// returns it in xmm0. The difference is stored in the pushed ecx slot (popped back into ecx) and the step and the
+// difference's size into the arguments' slots, as the game does
+void AngleWrapNear(X86Context& ctx, uint32_t esp0) {
+    X86Xmm& x0 = ctx.xmm[0];
+    X86Xmm& x1 = ctx.xmm[1];
+    X86Xmm& x3 = ctx.xmm[3];
+    const float b = ctx.xmm[2].f[0];
+    LoadSs(ctx.xmm[5], Bits(g(0x0083EB60)));
+    LoadSs(ctx.xmm[4], Bits(g(0x0083EBCC)));
+    WrapNear(x0, x1, b);
+    LoadSs(x1, Bits(g(0x0083EBD0)));
+    x3 = x0;
+    x3.f[0] = x3.f[0] - b;
+    while (x1.f[0] > x3.f[0]) {
+        x0.f[0] = x0.f[0] + ctx.xmm[4].f[0];
+        x3 = x0;
+        x3.f[0] = x3.f[0] - b;
+    }
+    x1.f[0] = float(int32_t(at<uint32_t>(esp0, 8)));
+    x1.f[0] = x1.f[0] * g(0x0083EB4C);
+    x3 = x0;
+    x3.f[0] = x3.f[0] - b;
+    at<float>(esp0, -4) = x3.f[0];
+    x1.f[0] = x1.f[0] * x3.f[0];
+    x1.f[0] = x1.f[0] * at<float>(esp0, 4);
+    const float diff = std::fabs(x3.f[0]);
+    at<float>(esp0, 8) = diff;
+    at<float>(esp0, 4) = x1.f[0];
+    if (diff > g(0x0083EB88)) {
+        const float step = std::fabs(x1.f[0]);
+        at<float>(esp0, 4) = step;
+        if (!(step > diff)) {
+            x1.f[0] = x1.f[0] + b;
+            x0 = x1;
+        }
+    }
+    AngleShort(ctx);
+    ctx.ecx = at<uint32_t>(esp0, -4);
+}
+
+// AngleWrapNear2: the angle a (xmm0) brought within a half turn of b (xmm1), then moved toward b by a fixed step
+// (0x008ddaa0) times scale, in the difference's direction, unless that overshoots, and rounded to the game's 16-bit
+// angle; returns it in xmm0
+void AngleWrapNear2(X86Context& ctx, uint32_t esp0) {
+    X86Xmm& x0 = ctx.xmm[0];
+    X86Xmm& x2 = ctx.xmm[2];
+    X86Xmm& x3 = ctx.xmm[3];
+    const float b = ctx.xmm[1].f[0];
+    LoadSs(ctx.xmm[5], Bits(g(0x0083EB60)));
+    LoadSs(ctx.xmm[4], Bits(g(0x0083EBCC)));
+    WrapNear(x0, x2, b);
+    LoadSs(x2, Bits(g(0x0083EBD0)));
+    x3 = x0;
+    x3.f[0] = x3.f[0] - b;
+    while (x2.f[0] > x3.f[0]) {
+        x0.f[0] = x0.f[0] + ctx.xmm[4].f[0];
+        x3 = x0;
+        x3.f[0] = x3.f[0] - b;
+    }
+    for (int i = 0; i < 4; i++) x3.u[i] = 0;
+    x2 = x0;
+    x2.f[0] = x2.f[0] - b;
+    const float d = x2.f[0];
+    at<float>(esp0, -4) = d;  // [esp+4] of its 8 bytes
+    LoadSs(x2, Bits(g(0x008DDAA0)));
+    x2.f[0] = x2.f[0] * at<float>(esp0, 4);
+    if (!(d > 0.0f)) {
+        x3.f[0] = x3.f[0] - x2.f[0];
+        x2 = x3;
+    }
+    at<float>(esp0, -8) = x2.f[0];  // [esp]
+    const float size = std::fabs(d);
+    at<float>(esp0, -4) = size;
+    if (size > g(0x0083EB88)) {
+        const float step = std::fabs(x2.f[0]);
+        at<float>(esp0, -8) = step;
+        if (!(step > size)) {
+            x2.f[0] = x2.f[0] + b;
+            x0 = x2;
+        }
+    }
+    AngleShort(ctx);
+}
+
+// RandomPointInUnitCircle: an angle (rand() / 0x0083ebc8 * 360) and a radius (rand() / 0x0083ebc8), the point
+// (cos, sin) of the angle in radians scaled by the radius into *x and *y; eax and ecx the outputs, as the game leaves
+// them
+void RandomPointInUnitCircle(X86Context& ctx, uint32_t esp0) {
+    X86Xmm& x0 = ctx.xmm[0];
+    X86Xmm& x1 = ctx.xmm[1];
+    const uint32_t esp = ctx.esp;
+    ctx.esp = esp0 - 0x0C;
+    ctx.eax = CallScratch(0x001EFCC0, {}, {});
+    kernel::W32(esp0 - 0x10, 0x002A32E8);
+    x0.f[0] = float(int32_t(ctx.eax));
+    x0.f[0] = x0.f[0] / g(0x0083EBC8);
+    x0.f[0] = x0.f[0] * g(0x0083EBCC);
+    at<float>(esp0, -0x0C) = x0.f[0];
+    ctx.eax = CallScratch(0x001EFCC0, {}, {});
+    x0.f[0] = float(int32_t(ctx.eax));
+    x0.f[0] = x0.f[0] / g(0x0083EBC8);
+    at<float>(esp0, -8) = x0.f[0];
+    LoadSs(x0, at<uint32_t>(esp0, -0x0C));
+    x0.f[0] = x0.f[0] * g(0x0083ED00);
+    x0.f[0] = x0.f[0] / g(0x0083EB60);
+    // the sine and cosine (ecx and eax the outputs, the angle pushed over the saved ecx slot)
+    CallScratch(0x000110F0, {{&X86Context::ecx, esp0 - 0x0C}, {&X86Context::eax, esp0 - 4}}, {Bits(x0.f[0])});
+    kernel::W32(esp0 - 0x14, 0x002A3340);
+    ctx.esp = esp;
+    LoadSs(x0, at<uint32_t>(esp0, -8));
+    LoadSs(x1, at<uint32_t>(esp0, -0x0C));
+    ctx.eax = at<uint32_t>(esp0, 4);
+    ctx.ecx = at<uint32_t>(esp0, 8);
+    x1.f[0] = x1.f[0] * x0.f[0];
+    at<float>(ctx.eax, 0) = x1.f[0];
+    LoadSs(x1, at<uint32_t>(esp0, -4));
+    x1.f[0] = x1.f[0] * x0.f[0];
+    at<float>(ctx.ecx, 0) = x1.f[0];
+}
+
+// PlaneFromPoints: the plane through a (esi), b (eax) and c (ecx): its normal (b - a) x (c - a) normalized and its
+// distance a . normal into plane (edi); false when the normal's length (through the C library's square root) is
+// 0x0083eafc, the normal then left unnormalized and the distance unset. The xmm registers, ecx and edx as the game
+// leaves them
+uint32_t PlaneFromPoints(X86Context& ctx, uint32_t a, uint32_t b, uint32_t c, uint32_t plane, uint32_t esp0) {
+    X86Xmm* x = ctx.xmm;
+    auto ld = [&](int r, uint32_t addr) { LoadSs(x[r], at<uint32_t>(addr, 0)); };
+    const uint32_t loc = esp0 - 0x10;  // its 16 bytes of locals
+    ld(2, b + 4); x[2].f[0] = x[2].f[0] - at<float>(a, 4);
+    ld(1, b + 8); x[1].f[0] = x[1].f[0] - at<float>(a, 8);
+    ld(5, c + 4); x[5].f[0] = x[5].f[0] - at<float>(a, 4);
+    ld(6, c + 8); x[6].f[0] = x[6].f[0] - at<float>(a, 8);
+    ld(0, b); x[0].f[0] = x[0].f[0] - at<float>(a, 0);
+    ld(4, c); x[4].f[0] = x[4].f[0] - at<float>(a, 0);
+    x[3] = x[2];
+    x[7] = x[1];
+    x[7].f[0] = x[7].f[0] * x[5].f[0];
+    x[2].f[0] = x[2].f[0] * x[4].f[0];
+    x[3].f[0] = x[3].f[0] * x[6].f[0];
+    x[3].f[0] = x[3].f[0] - x[7].f[0];
+    x[7] = x[0];
+    x[0].f[0] = x[0].f[0] * x[5].f[0];
+    x[0].f[0] = x[0].f[0] - x[2].f[0];
+    x[2] = x[0];
+    x[2].f[0] = x[2].f[0] * x[0].f[0];
+    at<float>(loc, 0x0C) = x[0].f[0];
+    at<float>(plane, 8) = x[0].f[0];
+    x[1].f[0] = x[1].f[0] * x[4].f[0];
+    x[7].f[0] = x[7].f[0] * x[6].f[0];
+    x[1].f[0] = x[1].f[0] - x[7].f[0];
+    x[0] = x[1];
+    x[0].f[0] = x[0].f[0] * x[1].f[0];
+    x[2].f[0] = x[2].f[0] + x[0].f[0];
+    x[0] = x[3];
+    x[0].f[0] = x[0].f[0] * x[3].f[0];
+    x[2].f[0] = x[2].f[0] + x[0].f[0];
+    at<float>(loc, 0) = x[2].f[0];
+    at<float>(loc, 4) = x[3].f[0];
+    at<float>(plane, 0) = x[3].f[0];
+    at<float>(loc, 8) = x[1].f[0];
+    at<float>(plane, 4) = x[1].f[0];
+    // the length through the C library's square root, at the game's esp
+    x87_push(ctx, double(x[2].f[0]));
+    const uint32_t esp = ctx.esp;
+    ctx.esp = loc;
+    CallScratch(0x0033ACF4, {}, {});
+    ctx.esp = esp;
+    kernel::W32(loc - 4, 0x00299E02);
+    const float length = float(X87_ST(0));
+    x87_pop(ctx);
+    at<float>(loc, 0) = length;
+    const float zero = g(0x0083EAFC);
+    if (length == zero) return 0;
+    LoadSs(x[0], Bits(g(0x0083EB20)));
+    x[0].f[0] = x[0].f[0] / length;
+    LoadSs(x[1], at<uint32_t>(loc, 4));
+    LoadSs(x[2], at<uint32_t>(loc, 8));
+    LoadSs(x[3], at<uint32_t>(loc, 0x0C));
+    x[3].f[0] = x[3].f[0] * x[0].f[0];
+    x[1].f[0] = x[1].f[0] * x[0].f[0];
+    x[2].f[0] = x[2].f[0] * x[0].f[0];
+    x[0] = x[3];
+    at<float>(plane, 8) = x[0].f[0];
+    at<float>(plane, 0) = x[1].f[0];
+    at<float>(plane, 4) = x[2].f[0];
+    x[0].f[0] = x[0].f[0] * at<float>(a, 8);
+    ld(3, a);
+    x[3].f[0] = x[3].f[0] * x[1].f[0];
+    x[3].f[0] = x[3].f[0] + x[0].f[0];
+    ld(0, a + 4);
+    x[0].f[0] = x[0].f[0] * x[2].f[0];
+    x[3].f[0] = x[3].f[0] + x[0].f[0];
+    at<float>(plane, 0x0C) = x[3].f[0];
+    return 1;
+}
+
+namespace {
+}  // namespace
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -1065,5 +1293,29 @@ DECOMP_FUNC(002A8410) {
 
 DECOMP_FUNC(0029C570) {
     decomp::Com_ResetNodeRing(ctx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// a in xmm0, b in xmm2, scale and the step count on the stack; returns in xmm0
+DECOMP_FUNC(0024C0E0) {
+    decomp::AngleWrapNear(ctx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// a in xmm0, b in xmm1, scale on the stack; returns in xmm0
+DECOMP_FUNC(0024C1D0) {
+    decomp::AngleWrapNear2(ctx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// x and y on the stack
+DECOMP_FUNC(002A32E0) {
+    decomp::RandomPointInUnitCircle(ctx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// a in esi, b in eax, c in ecx, the plane in edi
+DECOMP_FUNC(00299D50) {
+    ctx.eax = decomp::PlaneFromPoints(ctx, ctx.esi, ctx.eax, ctx.ecx, ctx.edi, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }

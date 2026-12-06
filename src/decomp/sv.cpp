@@ -728,6 +728,65 @@ uint32_t SV_LinkToSector(uint32_t ent, uint32_t mins, uint32_t maxs) {
     }
 }
 
+// SegmentMissesBounds: whether the segment from start (esi) to end misses the box [mins (eax), maxs (edi)]: each
+// axis clips the entry and exit fractions, first against mins with its distances times 0x0083eb34, then against maxs
+// (times 1); true as soon as both ends lie outside one plane or the entry passes the exit. The exit fraction starts
+// as the caller's xmm4. The bounds go through the aligned frame; ecx, edx and xmm0 to xmm7 as the game leaves them
+uint32_t SegmentMissesBounds(X86Context& ctx, uint32_t mins, uint32_t maxs, uint32_t start, uint32_t esp0) {
+    X86Xmm* x = ctx.xmm;
+    auto ss = [&](int r, float v) {
+        x[r].f[0] = v;
+        x[r].u[1] = x[r].u[2] = x[r].u[3] = 0;
+    };
+    at<uint32_t>(esp0, -4) = ctx.ebp;
+    const uint32_t p = ((esp0 - 4) & ~15u) - 0x10;  // the bounds being clipped against
+    const uint32_t end = at<uint32_t>(esp0, 4);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(p, i * 4) = at<uint32_t>(mins, i * 4);
+    for (int i = 0; i < 4; i++) x[6].u[i] = 0;
+    ss(5, g(0x0083EB34));
+    ss(7, g(0x0083EC68));
+    x[3] = x[6];
+    ctx.edx = end - start;
+    for (;;) {
+        for (uint32_t i = 0; i < 3; i++) {
+            ss(1, at<float>(start, i * 4));
+            x[1].f[0] = x[1].f[0] - at<float>(p, i * 4);
+            ctx.ecx = start + i * 4;
+            ss(0, at<float>(end, i * 4));
+            x[0].f[0] = x[0].f[0] - at<float>(p, i * 4);
+            x[0].f[0] = x[0].f[0] * x[5].f[0];
+            const bool out_end = x[0].f[0] > x[6].f[0];
+            x[1].f[0] = x[1].f[0] * x[5].f[0];
+            const bool out_start = x[1].f[0] > x[6].f[0];
+            if (out_end) {
+                if (out_start) return 1;
+                x[2] = x[0];
+                x[2].f[0] = x[2].f[0] - x[1].f[0];
+                x[1] = x[2];
+                x[0].f[0] = x[0].f[0] - x[7].f[0];
+                x[1].f[0] = x[1].f[0] * x[3].f[0];
+                if (!(x[0].f[0] > x[1].f[0])) continue;
+                x[0].f[0] = x[0].f[0] / x[2].f[0];
+                x[3] = x[0];
+            } else {
+                if (!out_start) continue;
+                x[2] = x[0];
+                x[2].f[0] = x[2].f[0] - x[1].f[0];
+                x[1] = x[2];
+                x[1].f[0] = x[1].f[0] * x[4].f[0];
+                if (!(x[0].f[0] > x[1].f[0])) continue;
+                x[0].f[0] = x[0].f[0] / x[2].f[0];
+                x[4] = x[0];
+            }
+            if (x[3].f[0] >= x[4].f[0]) return 1;
+        }
+        ss(0, g(0x0083EB20));
+        if (x[5].f[0] == x[0].f[0]) return 0;
+        for (uint32_t i = 0; i < 4; i++) at<uint32_t>(p, i * 4) = at<uint32_t>(maxs, i * 4);
+        x[5] = x[0];
+    }
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002E6D80) {
@@ -881,5 +940,11 @@ DECOMP_FUNC(002E01A0) {
 // the entity in esi, its mins and maxs on the stack
 DECOMP_FUNC(002BA9D0) {
     ctx.eax = decomp::SV_LinkToSector(ctx.esi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// mins in eax, maxs in edi, start in esi, end on the stack; the exit fraction starts as xmm4
+DECOMP_FUNC(002C0F60) {
+    ctx.eax = decomp::SegmentMissesBounds(ctx, ctx.eax, ctx.edi, ctx.esi, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }

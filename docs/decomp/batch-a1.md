@@ -12,3 +12,9 @@
 | Com_InitNodeRing (the 512-node ring linked in order, its name set) | 0x002A8410 | qcommon_fs.cpp | instruction by instruction; checked in play (1 call) and 300 made-up cases, all identical |
 | Com_ResetNodeRing (the node ring's name released and the ring set up again) | 0x0029C570 | qcommon_fs.cpp | instruction by instruction; checked in play (1 call) and 300 made-up cases, all identical |
 | Swap_Init (the little-endian byte order helpers chosen) | 0x002B0140 | qcommon.cpp | instruction by instruction; checked in play (1 call) and 200 made-up cases, all identical |
+| PhysBody_RotateVector (a vector turned by a body's rotation, or copied when the body is flagged unrotated) | 0x0002AC30 | qcommon_core.cpp | instruction by instruction; 20,000 made-up cases, all identical |
+| AngleWrapNear (an angle brought within a half turn of another, stepped toward it and rounded to 16 bits) | 0x0024C0E0 | qcommon_fs.cpp | instruction by instruction; checked in play, 300 calls, and 20,000 made-up cases, all identical |
+| AngleWrapNear2 (the same with a fixed step size) | 0x0024C1D0 | qcommon_fs.cpp | instruction by instruction; checked in play, 300 calls, and 20,000 made-up cases, all identical |
+| RandomPointInUnitCircle (a random angle and radius into a point) | 0x002A32E0 | qcommon_fs.cpp | instruction by instruction; 5,000 made-up cases (the random seed compared too), all identical |
+| PlaneFromPoints (the plane through three points, false when they are in a line) | 0x00299D50 | qcommon_fs.cpp | instruction by instruction; 20,000 made-up cases (collinear ones included), all identical |
+| SegmentMissesBounds (whether a segment misses a box, by clipping its entry and exit fractions) | 0x002C0F60 | sv.cpp | instruction by instruction; checked in play, 300 calls, and 40,000 made-up cases, all identical |

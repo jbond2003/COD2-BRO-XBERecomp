@@ -671,6 +671,48 @@ uint32_t NameMap_NodeCtor(X86Context& ctx, uint32_t node, uint32_t src, uint32_t
     return node;
 }
 
+// PhysBody_RotateVector: a vector (16 bytes) turned by a body's rotation (its rows +0, +0x10, +0x20) into out,
+// lane by lane row0 * x + row1 * y + row2 * z; copied unturned when the body's flag 0x10 (+0x144) is set. The rows go
+// through the aligned frame; ecx, edx and xmm0 to xmm3 as the game leaves them
+void PhysBody_RotateVector(X86Context& ctx, uint32_t esp0) {
+    const uint32_t out = at<uint32_t>(esp0, 4), body = at<uint32_t>(esp0, 8), v = at<uint32_t>(esp0, 12);
+    at<uint32_t>(esp0, -4) = ctx.ebp;
+    const uint32_t frame = ((esp0 - 4) & ~15u) - 0x4C;  // esp after its sub
+    at<uint32_t>(frame, -4) = ctx.esi;
+    ctx.eax = body;
+    if (at<uint8_t>(body, 0x144) & 0x10) {
+        for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = at<uint32_t>(v, i * 4);
+        ctx.eax = ctx.edx = out;
+        ctx.ecx = at<uint32_t>(v, 0x0C);
+        return;
+    }
+    X86Xmm* x = ctx.xmm;
+    const uint32_t loc = frame - 4;  // [esp] after its push of esi
+    for (uint32_t i = 0; i < 4; i++) {
+        at<uint32_t>(loc, 0x10 + i * 4) = at<uint32_t>(v, i * 4);
+        at<uint32_t>(loc, 0x20 + i * 4) = at<uint32_t>(body, i * 4);
+        at<uint32_t>(loc, 0x30 + i * 4) = at<uint32_t>(body, 0x10 + i * 4);
+        at<uint32_t>(loc, 0x40 + i * 4) = at<uint32_t>(body, 0x20 + i * 4);
+    }
+    X86Xmm vec, row1;
+    for (int i = 0; i < 4; i++) {
+        vec.u[i] = at<uint32_t>(loc, 0x10 + uint32_t(i) * 4);
+        row1.u[i] = at<uint32_t>(loc, 0x30 + uint32_t(i) * 4);
+    }
+    for (int i = 0; i < 4; i++) {
+        x[1].f[i] = at<float>(loc, 0x20 + uint32_t(i) * 4) * vec.f[0];
+        x[3].f[i] = row1.f[i] * vec.f[1];
+        x[2].f[i] = vec.f[2];
+        x[0].f[i] = at<float>(loc, 0x40 + uint32_t(i) * 4) * vec.f[2];
+        x[1].f[i] = x[1].f[i] + x[3].f[i];
+        x[1].f[i] = x[1].f[i] + x[0].f[i];
+    }
+    for (int i = 0; i < 4; i++) at<uint32_t>(out, uint32_t(i) * 4) = x[1].u[i];
+    ctx.eax = out;
+    ctx.ecx = at<uint32_t>(body, 0x28);
+    ctx.edx = at<uint32_t>(body, 0x2C);
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(00042860) {
@@ -915,5 +957,10 @@ DECOMP_FUNC(00014850) {
 // the node in esi, its links in ecx and edx, the source in eax
 DECOMP_FUNC(000158E0) {
     ctx.eax = decomp::NameMap_NodeCtor(ctx, ctx.esi, ctx.eax, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+// out, the body and the vector on the stack
+DECOMP_FUNC(0002AC30) {
+    decomp::PhysBody_RotateVector(ctx, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
