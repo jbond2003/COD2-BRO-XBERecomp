@@ -743,3 +743,131 @@ DECOMP_FUNC(00319D50) {
     ctx.eax = decomp::HudManager_LayoutDefault(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
+
+// The HUD's destructors: each component's children (HUD elements and texts, each with a vtable whose first slot is
+// its deleting destructor) deleted with flag 1, the component's own vtable set and finally the base HudComponent's
+// (0x8286fc); the deleting destructors free the object (Z_Free, 0x428d0) when bit 0 of their flags is set.
+namespace decomp {
+namespace {
+
+constexpr uint32_t kZFree = 0x000428D0;          // Z_Free(pointer)
+constexpr uint32_t kHudComponentVtable = 0x008286FC;
+
+// a child's deleting destructor (its vtable slot 0) with flag 1, when there is a child; the game loads the vtable
+// into eax or edx in turn
+void DeleteChild(uint32_t child, bool vtable_in_edx) {
+    if (child == 0) return;
+    const uint32_t vtable = at<uint32_t>(child, 0);
+    CallRegs(at<uint32_t>(vtable, 0),
+             {{&X86Context::ecx, child}, {vtable_in_edx ? &X86Context::edx : &X86Context::eax, vtable}}, {1});
+}
+
+// the children at the given offsets deleted in order, the vtable in eax, edx, eax, ...
+void DeleteChildren(uint32_t self, std::initializer_list<uint32_t> offsets) {
+    bool in_edx = false;
+    for (const uint32_t off : offsets) {
+        DeleteChild(at<uint32_t>(self, off), in_edx);
+        in_edx = !in_edx;
+    }
+}
+
+// the object freed when bit 0 of the flags is set; the object back in eax
+uint32_t DeleteIfFlagged(uint32_t self, uint32_t flags) {
+    if (flags & 1) Call(kZFree, {self});
+    return self;
+}
+
+// a component deleted: its vtable, its children, the base vtable, the object freed by the flags
+uint32_t HudComp_DeletingDtor(uint32_t self, uint32_t flags, uint32_t vtable, std::initializer_list<uint32_t> children) {
+    at<uint32_t>(self, 0) = vtable;
+    DeleteChildren(self, children);
+    at<uint32_t>(self, 0) = kHudComponentVtable;
+    return DeleteIfFlagged(self, flags);
+}
+
+// HudCompCompass_Dtor (and HudCompGrenadeCook_Dtor below; eax not kept by either, their one caller sets it): the
+// compass's eight pictures deleted (+0x14, +0x18, +0x2c, +0x30, +0x20, +0x24, +0x28, +0x1c)
+void HudCompCompass_Dtor(uint32_t self) {
+    at<uint32_t>(self, 0) = 0x0082884C;
+    DeleteChildren(self, {0x14, 0x18, 0x2C, 0x30, 0x20, 0x24, 0x28, 0x1C});
+    at<uint32_t>(self, 0) = kHudComponentVtable;
+}
+
+// HudCompGrenadeCook_Dtor: the six pictures at +0x08.. (the vtable always in eax) and the text at +0x20 deleted
+void HudCompGrenadeCook_Dtor(uint32_t self) {
+    at<uint32_t>(self, 0) = 0x0082A5BC;
+    for (uint32_t i = 0; i < 6; i++) DeleteChild(at<uint32_t>(self, 0x08 + i * 4), false);
+    DeleteChild(at<uint32_t>(self, 0x20), true);
+    at<uint32_t>(self, 0) = kHudComponentVtable;
+}
+
+// HudManager_Dtor: the manager's fifteen components deleted (+0x04 to +0x38, then +0x40, +0x3c) and its three
+// arrays (+0x48, +0x4c, +0x50) freed (eax not kept: no caller reads it)
+void HudManager_Dtor(uint32_t self) {
+    at<uint32_t>(self, 0) = 0x0082A5D8;
+    DeleteChildren(self, {0x04, 0x08, 0x0C, 0x10, 0x14, 0x18, 0x1C, 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x40, 0x3C});
+    Call(kZFree, {at<uint32_t>(self, 0x48)});
+    Call(kZFree, {at<uint32_t>(self, 0x4C)});
+    Call(kZFree, {at<uint32_t>(self, 0x50)});
+}
+
+}  // namespace
+}  // namespace decomp
+
+// the deleting destructors: this in ecx, the flags on the stack (ret 4); the object back in eax
+#define HUD_DELETING_DTOR(addr, vtable, ...)                                                                \
+    DECOMP_FUNC(addr) {                                                                                     \
+        ctx.eax = decomp::HudComp_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), vtable, {__VA_ARGS__});       \
+        ctx.esp += 4 + 4;                                                                                   \
+    }
+
+HUD_DELETING_DTOR(00011FD0, 0x008290A8, 0x14)              // HudCompHealth
+HUD_DELETING_DTOR(00012010, 0x00828DDC, 0x0C, 0x10)        // HudCompAmmo
+HUD_DELETING_DTOR(00012050, 0x008287E4, 0x10, 0x08, 0x0C)  // HudCompGrenades
+HUD_DELETING_DTOR(000120A0, 0x00829D28, 0x08, 0x0C)        // HudCompWeaponName
+HUD_DELETING_DTOR(000120E0, 0x00829D0C, 0x218)             // HudCompHint
+
+// HudCompTankShells: no children
+DECOMP_FUNC(00012400) {
+    ctx.eax = decomp::HudComp_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x008286FC, {});
+    ctx.esp += 4 + 4;
+}
+
+// HudManager: HudManager_Dtor, then freed by the flags
+DECOMP_FUNC(000123B0) {
+    decomp::HudManager_Dtor(ctx.ecx);
+    ctx.eax = decomp::DeleteIfFlagged(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// HudCompGrenadeCook: its destructor (this in edi), then freed by the flags
+DECOMP_FUNC(00012420) {
+    decomp::HudCompGrenadeCook_Dtor(ctx.ecx);
+    ctx.eax = decomp::DeleteIfFlagged(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// HudCompCompass: its destructor (this in esi), then freed by the flags
+DECOMP_FUNC(00012440) {
+    decomp::HudCompCompass_Dtor(ctx.ecx);
+    ctx.eax = decomp::DeleteIfFlagged(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// this in esi
+DECOMP_FUNC(00318380) {
+    decomp::HudCompCompass_Dtor(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// this in edi
+DECOMP_FUNC(00318F30) {
+    decomp::HudCompGrenadeCook_Dtor(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// this in ecx
+DECOMP_FUNC(00319F20) {
+    decomp::HudManager_Dtor(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}

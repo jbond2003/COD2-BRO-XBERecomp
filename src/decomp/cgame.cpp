@@ -1067,3 +1067,15 @@ DECOMP_FUNC(00278D80) {
     ctx.eax = decomp::CG_ShareWeaponTagBModels(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
+
+// AtExit_ReleaseScriptString_975810: at exit, the HUD's objective message (a script string at 0x975810) released by
+// the game's jmp to ScriptString_Release (ecx the string), at the caller's depth: its return address in the dead
+// return slot, put back after; eax, ecx and edx as the release leaves them
+DECOMP_FUNC(00379B20) {
+    const uint32_t return_slot = kernel::R32(ctx.esp);
+    ctx.esp += 4;
+    decomp::CallLeave(0x0011D640, {{&X86Context::ecx, 0x00975810}}, {});
+    ctx.esp -= 4;
+    kernel::W32(ctx.esp, return_slot);
+    decomp::ReturnCdecl(ctx);
+}
