@@ -877,6 +877,31 @@ void ByteToDir(int32_t b, uint32_t out) {
     at<uint32_t>(out, 8) = c.eax;
 }
 
+// Cvar_InfoString: the cvars (list at 0x0093fcec, linked through +0x24) with any of bit in their flags (+0x10) put
+// into an info string (Info_SetValueForKey 0x002aff40: the buffer on the stack, the name +0 in ecx, the value +4 in
+// eax), a static buffer at 0x0093f818 emptied first and returned
+uint32_t Cvar_InfoString(uint32_t bit) {
+    constexpr uint32_t kInfo = 0x0093F818;
+    title_global<uint8_t>(kInfo) = 0;
+    for (uint32_t var = title_global<uint32_t>(0x0093FCEC); var; var = at<uint32_t>(var, 0x24)) {
+        if (at<uint32_t>(var, 0x10) & bit)
+            CallRegs(0x002AFF40, {{&X86Context::eax, at<uint32_t>(var, 4)}, {&X86Context::ecx, at<uint32_t>(var, 0)}},
+                     {kInfo});
+    }
+    return kInfo;
+}
+
+// Cvar_InfoString_Big: the same into the big info string at 0x0093fd78 (Info_SetValueForKey_Big 0x002afdb0: the
+// name in eax, the buffer and the value on the stack)
+uint32_t Cvar_InfoString_Big(uint32_t bit) {
+    constexpr uint32_t kInfo = 0x0093FD78;
+    title_global<uint8_t>(kInfo) = 0;
+    for (uint32_t var = title_global<uint32_t>(0x0093FCEC); var; var = at<uint32_t>(var, 0x24)) {
+        if (at<uint32_t>(var, 0x10) & bit) CallEax(0x002AFDB0, at<uint32_t>(var, 0), {kInfo, at<uint32_t>(var, 4)});
+    }
+    return kInfo;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002AAAC0) {
@@ -1173,5 +1198,17 @@ DECOMP_FUNC(00297700) {
 // the byte in eax, out in ecx
 DECOMP_FUNC(00295B40) {
     decomp::ByteToDir(int32_t(ctx.eax), ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the flag in edi
+DECOMP_FUNC(00299630) {
+    ctx.eax = decomp::Cvar_InfoString(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the flag in edi
+DECOMP_FUNC(002995F0) {
+    ctx.eax = decomp::Cvar_InfoString_Big(ctx.edi);
     decomp::ReturnCdecl(ctx);
 }
