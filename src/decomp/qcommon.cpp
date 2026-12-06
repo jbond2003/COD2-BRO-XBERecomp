@@ -1,8 +1,11 @@
 // The common engine's small helpers: the command line's arguments, bit arrays, string compares and copies, lower
 // case, the parser's white space, file names' paths and extensions, and the file and cvar name hashes; also the byte
-// order setup, comma-separated tokens, an info string's value for a key and the loopback packets.
+// order setup, comma-separated tokens, an info string's value for a key and the loopback packets; a vmCvar's update,
+// a cvar set from a vmCvar's handle or to a number, a key taken out of an info string and the console's filter match.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
+#include <string>
+
 #include "decomp/decomp.h"
 
 namespace decomp {
@@ -1144,6 +1147,159 @@ uint32_t NET_GetLoopPacket(X86Context& ctx, uint32_t sock, uint32_t msg, uint32_
     return 1;
 }
 
+// Cvar_Update: a vmCvar (its handle +0, modification count +4, value text +0x10, the float and int values +8 and +0xc)
+// brought up to date from its cvar (the 44-byte records at 0x00940a10): nothing when the count matches or the cvar
+// has no string; an error for a handle past 0x009476f8 and for a value of more than 127 characters (Com_Error
+// 0x002938f0), then the value copied (Q_strncpyz 0x001eed80, 127 at most, the last byte cleared) with the cvar's
+// float and int values. eax, ecx and edx as the game leaves them
+void Cvar_Update(X86Context& c, uint32_t vm) {
+    c.eax = at<uint32_t>(vm, 0);
+    if (c.eax >= title_global<uint32_t>(0x009476F8)) CallScratch(0x002938F0, {}, {1, 0x00837AD8});
+    c.ecx = at<uint32_t>(vm, 4);
+    const uint32_t cv = at<uint32_t>(vm, 0) * 0x2C + 0x00940A10;
+    c.eax = at<uint32_t>(cv, 0x18);
+    if (c.eax == c.ecx) return;
+    c.ecx = at<uint32_t>(cv, 4);
+    if (c.ecx == 0) return;
+    at<uint32_t>(vm, 4) = c.eax;
+    c.ecx = at<uint32_t>(cv, 4);
+    uint32_t len = 0;
+    while (at<uint8_t>(c.ecx, len) != 0) len++;
+    if (len + 1 > 0x80) CallScratch(0x002938F0, {}, {1, 0x00837A98, c.ecx, len, 0x80});
+    CallScratch(0x001EED80, {}, {vm + 0x10, at<uint32_t>(cv, 4), 0x7F});
+    at<uint8_t>(vm, 0x8F) = 0;
+    c.edx = at<uint32_t>(cv, 0x1C);
+    at<uint32_t>(vm, 8) = c.edx;
+    c.eax = at<uint32_t>(cv, 0x20);
+    at<uint32_t>(vm, 0xC) = c.eax;
+}
+
+// Cvar_SetByVmIndex: the vmCvar's cvar set to value (Cvar_Set2 0x0029c030, forced) and the vmCvar updated
+void Cvar_SetByVmIndex(X86Context& c, uint32_t vm, uint32_t value) {
+    const uint32_t cv = at<uint32_t>(vm, 0) * 0x2C;
+    c.ecx = cv;
+    c.edx = at<uint32_t>(cv + 0x00940A10, 0);
+    CallScratch(0x0029C030, {}, {c.edx, value, 1});
+    Cvar_Update(c, vm);
+}
+
+// Cvar_SetValue: a cvar set (Cvar_Set2 0x0029c030, forced) to a number's text: "%i" (0x0082ded4) of its truncation
+// when that is the same number, else "%f" (0x008325b4) of it as a double, through Com_sprintf into a 32-byte frame
+// buffer; xmm0 the value and xmm1 its truncation, as the game leaves them for the calls
+void Cvar_SetValue(X86Context& c, uint32_t name, float value) {
+    GuestArray<uint32_t, 8> buf({});
+    const int32_t i = sse_cvtt(value);
+    for (int k = 0; k < 4; k++) c.xmm[0].u[k] = 0;
+    c.xmm[0].f[0] = value;
+    c.xmm[1].f[0] = float(i);
+    if (float(i) == value) {
+        CallScratch(0x002A9460,
+                    {{&X86Context::edi, buf.addr()}, {&X86Context::esi, 0x20}, {&X86Context::ecx, uint32_t(i)}},
+                    {0x0082DED4, uint32_t(i)});
+    } else {
+        const uint64_t d = std::bit_cast<uint64_t>(double(value));
+        CallScratch(0x002A9460,
+                    {{&X86Context::edi, buf.addr()}, {&X86Context::esi, 0x20}, {&X86Context::ecx, uint32_t(i)}},
+                    {0x008325B4, uint32_t(d), uint32_t(d >> 32)});
+    }
+    CallScratch(0x0029C030, {}, {name, buf.addr(), 1});
+}
+
+// Info_RemoveKey and Info_RemoveKey_Big: the key and its value taken out of an info string ("\key\value..."; the rest
+// moved down over them): an error (Com_Error, the format err) for a string of 1024 or more characters; nothing for a
+// key holding a backslash, or a key not found. The keys are compared as the game's inline strcmp does
+void Info_RemoveKey(uint32_t s, uint32_t key, uint32_t err) {
+    if (StrLen(s) >= 0x400) CallScratch(0x002938F0, {}, {1, err});
+    if (CallScratch(0x001EF5E0, {}, {key, 0x5C}) != 0) return;
+    std::string pkey;
+    for (;;) {
+        const uint32_t start = s;
+        if (at<uint8_t>(s, 0) == '\\') s++;
+        pkey.clear();
+        for (uint8_t ch = at<uint8_t>(s, 0); ch != '\\'; ch = at<uint8_t>(++s, 0)) {
+            if (ch == 0) return;
+            pkey += char(ch);
+        }
+        s++;
+        while (at<uint8_t>(s, 0) != '\\' && at<uint8_t>(s, 0) != 0) s++;
+        uint32_t i = 0;
+        while (at<uint8_t>(key, i) == uint8_t(pkey.c_str()[i]) && at<uint8_t>(key, i) != 0) i++;
+        if (at<uint8_t>(key, i) == uint8_t(pkey.c_str()[i])) {
+            uint8_t ch;
+            uint32_t d = start;
+            do {
+                ch = at<uint8_t>(s++, 0);
+                at<uint8_t>(d++, 0) = ch;
+            } while (ch != 0);
+            return;
+        }
+        if (at<uint8_t>(s, 0) == 0) return;
+    }
+}
+
+// Com_Filter: whether name matches the filter: "*" a run of anything up to the next literal part (found with
+// Com_FilterFind 0x00293d20), "?" any one character, "[...]" one of a set of characters and ranges ("[[" a literal
+// "["), others themselves; without casesensitive the characters are compared by the C library's toupper
+// (0x001efd6d). The literal part after "*" is copied to a frame buffer as the game does
+uint32_t Com_Filter(uint32_t filter, uint32_t name, uint32_t casesensitive) {
+    auto upper = [](uint8_t ch) { return Wrap(CallScratch(0x001EFD6D, {}, {uint32_t(int32_t(int8_t(ch)))})); };
+    auto same = [&](uint8_t a, uint8_t b) { return casesensitive ? a == b : upper(a) == upper(b); };
+    while (at<uint8_t>(filter, 0) != 0) {
+        const uint8_t f = at<uint8_t>(filter, 0);
+        if (f == '*') {
+            filter++;
+            GuestArray<uint32_t, 0x40> buf({});
+            uint32_t n = 0;
+            for (uint8_t ch = at<uint8_t>(filter, 0); ch != 0 && ch != '*' && ch != '?'; ch = at<uint8_t>(++filter, 0))
+                at<uint8_t>(buf.addr(), n++) = ch;
+            at<uint8_t>(buf.addr(), n) = 0;
+            if (n == 0) continue;
+            const uint32_t found = CallScratch(0x00293D20, {}, {name, buf.addr(), casesensitive});
+            if (found == 0) return 0;
+            name = found + n;
+            continue;
+        }
+        if (f == '?') {
+            filter++, name++;
+            continue;
+        }
+        if (f == '[') {
+            filter++;
+            if (at<uint8_t>(filter, 0) == '[') continue;
+            bool found = false;
+            while (!found) {
+                const uint8_t ch = at<uint8_t>(filter, 0);
+                if (ch == 0) return 0;
+                if (ch == ']' && at<uint8_t>(filter, 1) != ']') return 0;
+                const uint8_t hi = at<uint8_t>(filter, 2);
+                if (at<uint8_t>(filter, 1) == '-' && hi != 0 && (hi != ']' || at<uint8_t>(filter, 3) == ']')) {
+                    const uint8_t c = at<uint8_t>(name, 0);
+                    if (casesensitive) {
+                        found = int8_t(c) >= int8_t(ch) && int8_t(c) <= int8_t(hi);
+                    } else {
+                        const int32_t lo_u = upper(ch), c_u = upper(c);
+                        if (c_u >= lo_u) {
+                            const int32_t hi_u = upper(hi), c_u2 = upper(c);
+                            found = c_u2 <= hi_u;
+                        }
+                    }
+                    filter += 3;
+                } else {
+                    found = same(ch, at<uint8_t>(name, 0));
+                    filter++;
+                }
+            }
+            for (uint8_t ch = at<uint8_t>(filter, 0); ch != 0; ch = at<uint8_t>(++filter, 0))
+                if (ch == ']' && at<uint8_t>(filter, 1) != ']') break;
+            filter++, name++;
+            continue;
+        }
+        if (!same(f, at<uint8_t>(name, 0))) return 0;
+        filter++, name++;
+    }
+    return 1;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002AAAC0) {
@@ -1500,5 +1656,41 @@ DECOMP_FUNC(002B8F50) {
 // the socket in eax, msg in ebx, from on the stack
 DECOMP_FUNC(002AA1C0) {
     ctx.eax = decomp::NET_GetLoopPacket(ctx, ctx.eax, ctx.ebx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// Cvar_Update: the vmCvar in ebx
+DECOMP_FUNC(00296EC0) {
+    decomp::Cvar_Update(ctx, ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// Cvar_SetByVmIndex: the value text in eax, the vmCvar on the stack
+DECOMP_FUNC(0029FE40) {
+    decomp::Cvar_SetByVmIndex(ctx, decomp::Arg(ctx, 0), ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// Cvar_SetValue: the name and the value on the stack
+DECOMP_FUNC(0029FDD0) {
+    decomp::Cvar_SetValue(ctx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// Info_RemoveKey: the string in eax, the key in ebx
+DECOMP_FUNC(002A9240) {
+    decomp::Info_RemoveKey(ctx.eax, ctx.ebx, 0x008337E0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// Info_RemoveKey_Big: the string in ecx, the key in ebx
+DECOMP_FUNC(002A9140) {
+    decomp::Info_RemoveKey(ctx.ecx, ctx.ebx, 0x008337B4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// Com_Filter: the filter in eax, the name and casesensitive on the stack
+DECOMP_FUNC(00297280) {
+    ctx.eax = decomp::Com_Filter(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
