@@ -1,5 +1,5 @@
 // The renderer's world cells and entities (tr_main): an entity linked into the cells its bounds touch, down the world's
-// node tree, and the per-frame list of entities each visible cell holds with their bounds.
+// node tree, the per-frame list of entities each visible cell holds with their bounds, and a point's cell lighting.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 //
@@ -118,6 +118,41 @@ void R_AddEntityToCells_r(uint32_t node, uint32_t ent, uint32_t mins, uint32_t m
     if (index >= 0) R_AddCellEntityLink(Cell(index), mins, maxs, ent);
 }
 
+// R_GetCellLighting: the light set of the cell a point (eax, 16-aligned) is in: the cell (CM_CellForPoint 0x23cc80,
+// edx the point) of the point raised by 0x0083eb94, else raised again by 0x0083ec30; stored at `out` (ecx, or the
+// game's own slot without one). The cell's lighting index (its +0x2c's +0x24's +0x28; -1 for none) picks a light set
+// from 0x0095f6a0 (+4 on); with none there yet, the ambient colour is set (0x6f8d0: 0, 0, 1.0) and 0 returned
+uint32_t R_GetCellLighting(uint32_t point, uint32_t out) {
+    GuestArray<float, 8> local({});
+    const uint32_t p = local.addr();
+    if (!out) out = p + 0x10;
+    float v[4];
+    for (uint32_t i = 0; i < 4; i++) v[i] = at<float>(point, i * 4);
+    const float lift[4] = {0.0f, 0.0f, g(0x0083EB94), 0.0f};
+    for (uint32_t i = 0; i < 4; i++) v[i] = v[i] + lift[i];
+    for (uint32_t i = 0; i < 4; i++) at<float>(p, i * 4) = v[i];
+    uint32_t cell = CallReg(&X86Context::edx, p, 0x0023CC80, {});
+    at<uint32_t>(out, 0) = cell;
+    if (cell == 0xFFFFFFFFu) {
+        const float again[4] = {0.0f, 0.0f, g(0x0083EC30), 0.0f};
+        for (uint32_t i = 0; i < 4; i++) v[i] = v[i] + again[i];
+        for (uint32_t i = 0; i < 4; i++) at<float>(p, i * 4) = v[i];
+        cell = CallReg(&X86Context::edx, p, 0x0023CC80, {});
+        at<uint32_t>(out, 0) = cell;
+    }
+    cell = at<uint32_t>(out, 0);
+    if (cell == 0xFFFFFFFFu) return 0;
+    const uint32_t world = title_global<uint32_t>(0x0095F640);
+    const uint32_t list = at<uint32_t>(world, 4 + at<uint32_t>(world, 0x1CC) * 4);
+    if (cell >= at<uint32_t>(list, 0x1C)) cell = 0;
+    const uint32_t c = at<uint32_t>(at<uint32_t>(list, 0x20), cell * 4);
+    const uint32_t index = at<uint32_t>(at<uint32_t>(at<uint32_t>(c, 0x2C), 0x24), 0x28);
+    if (index == 0xFFFFFFFFu) return 0;
+    const uint32_t set = at<uint32_t>(title_global<uint32_t>(0x0095F6A0), 4 + index * 4);
+    if (!set) Call(0x0006F8D0, {0, 0, 0x3F800000});
+    return set;
+}
+
 }  // namespace decomp
 
 // R_LinkEntityToCell (eax the entity, ecx the cell index, edi the key)
@@ -143,5 +178,11 @@ DECOMP_FUNC(0023BA90) {
 DECOMP_FUNC(0023D8F0) {
     using decomp::Arg;
     decomp::R_AddEntityToCells_r(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3));
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_GetCellLighting (eax the point, ecx the cell out or 0): eax the light set
+DECOMP_FUNC(0023E510) {
+    ctx.eax = decomp::R_GetCellLighting(ctx.eax, ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
