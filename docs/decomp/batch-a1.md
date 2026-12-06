@@ -31,3 +31,13 @@
 | YawToAxis (the axis of a yaw) | 0x002A4520 | qcommon_fs.cpp | instruction by instruction; 20,000 made-up yaws, all identical |
 | AnglesToAxisVec4 (the axis of angles as rows of 4 floats) | 0x002DB350 | qcommon_fs.cpp | instruction by instruction; 20,000 made-up angles, all identical |
 | vectoangles_ToOut (a vector's angles into out) | 0x002A2C40 | qcommon_fs.cpp | instruction by instruction; 20,000 made-up vectors, all identical |
+| File_GetRecord (an open file's record, through its alias) | 0x000C9320 | qcommon_core.cpp | instruction by instruction; checked in play (300 calls) and 20,000 made-up handles and aliases, all identical |
+| File_GetDeviceBit (an open file's device bit) | 0x000C9390 | qcommon_core.cpp | instruction by instruction; checked in play (1 call) and 20,000 made-up handles, all identical |
+| File_RequestStateToStatus (a file request's state as a status) | 0x000C9490 | qcommon_core.cpp | instruction by instruction, the jump table read from the game; checked in play (1 call) and 2,000 made-up states, all identical |
+| File_GetSize (an open file's size) | 0x000C9D10 | qcommon_core.cpp | instruction by instruction; checked in play (1 call) and 20,000 made-up handles, all identical |
+| File_GetRequestStatus (a file request's status) | 0x000C9DB0 | qcommon_core.cpp | instruction by instruction; checked in play (10 calls) and 20,000 made-up handles and states, all identical |
+| File_GetDriverData (an open file's driver data) | 0x000C93D0 | qcommon_core.cpp | instruction by instruction; checked in play (100 calls) and 20,000 made-up handles and aliases, all identical |
+| File_FindDeviceForBit (the file device for a device bit) | 0x000C9250 | qcommon_core.cpp | instruction by instruction; checked in play (300 calls) and 20,000 made-up bits and device counts, all identical |
+| File_GetDeviceInfoForBit (a file device's info words for a device bit) | 0x000C9940 | qcommon_core.cpp | instruction by instruction; checked in play (1 call) and 20,000 made-up bits, all identical |
+| Str_AppendBounded (a string appended within a length bound) | 0x00044330 | qcommon_core.cpp | instruction by instruction; checked in play (1 call) and 20,000 made-up strings and bounds, all identical |
+| AnglesToForward (the forward vector of pitch and yaw) | 0x00013C60 | qcommon_core.cpp | instruction by instruction; checked in play (300 calls) and 20,000 made-up angles, all identical |

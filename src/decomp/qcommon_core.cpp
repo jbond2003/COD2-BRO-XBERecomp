@@ -1,5 +1,7 @@
 // The common engine's memory: the zone heaps (aligned allocations, frees, the current heap, its fallbacks and the level
-// heaps), and the handle pools (fixed arrays of items handed out by handle).
+// heaps), the handle pools (fixed arrays of items handed out by handle), and the open files' and file requests'
+// records looked up by handle (a file's record, driver data, size and device bit, a request's status), the file
+// devices by bit, a string appended within a bound and the forward vector of angles.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -76,6 +78,35 @@ uint32_t TailJump(uint32_t fn, uint32_t esp0) {
     kernel::W32(esp0, ret);
     return c.eax;
 }
+
+// a call into recompiled code with registers set for it, leaving eax, ecx and edx as the callee leaves them (the
+// caller's ebx, esi, edi, ebp and esp kept)
+uint32_t CallScratch(uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);  // calls return through the host stack
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+    return c.eax;
+}
+
+// the open files: handle pool 0x009207e8 over 36-byte records at 0x00920820 (+0 size, +4 device bit, +8 the aliased
+// handle when +0x20 is 1); the requests: handle pool 0x00920798 over 0x44-byte records at 0x00920810 (+0x2c state)
+constexpr uint32_t kFilePool = 0x009207E8;
+constexpr uint32_t kFileRecords = 0x00920820;
+constexpr uint32_t kRequestPool = 0x00920798;
+constexpr uint32_t kRequestRecords = 0x00920810;
+constexpr uint32_t kHandlePoolResolve = 0x000CB440;
+constexpr uint32_t kStateToStatusTable = 0x000C94BC;  // the game's jump table of File_RequestStateToStatus
 
 }  // namespace
 
@@ -241,6 +272,167 @@ void HandlePool_Free(uint32_t pool, int32_t handle) {
     MoveToTail(item, pool + 4);
 }
 
+// an open file's handle as its record says to use it: its alias (+8) when its +0x20 is 1, else the handle itself; -1
+// when it is not open. ecx the records when it is
+uint32_t FileAlias(int32_t handle) {
+    X86Context& c = *t_ctx;
+    const uint32_t index = CallScratch(kHandlePoolResolve, {}, {kFilePool, uint32_t(handle)});
+    if (index == 0xFFFFFFFFu) return 0xFFFFFFFFu;
+    c.ecx = title_global<uint32_t>(kFileRecords);
+    const uint32_t record = c.ecx + index * 9 * 4;
+    if (record == 0) return 0xFFFFFFFFu;
+    return at<uint32_t>(record, 0x20) == 1 ? at<uint32_t>(record, 8) : uint32_t(handle);
+}
+
+// File_GetRecord: an open file's record, through its alias when its +0x20 is 1 (the alias's own record), 0 when the
+// handle (or the alias) is not open. ecx and edx as the game leaves them
+uint32_t File_GetRecord(int32_t handle) {
+    X86Context& c = *t_ctx;
+    const uint32_t found = CallScratch(kHandlePoolResolve, {}, {kFilePool, FileAlias(handle)});
+    if (found == 0xFFFFFFFFu) return 0;
+    c.edx = found * 9;
+    return title_global<uint32_t>(kFileRecords) + c.edx * 4;
+}
+
+// File_GetDriverData: an open file's driver data (0x00920824 + 0x00920828 * its index, through its alias like
+// File_GetRecord), 0 when it is not open. ecx the index found, edx as the game leaves it
+uint32_t File_GetDriverData(int32_t handle) {
+    X86Context& c = *t_ctx;
+    c.ecx = CallScratch(kHandlePoolResolve, {}, {kFilePool, FileAlias(handle)});
+    if (c.ecx == 0xFFFFFFFFu) return 0;
+    return title_global<uint32_t>(0x00920828) * c.ecx + title_global<uint32_t>(0x00920824);
+}
+
+// File_GetDeviceBit: an open file's device bit (its record's +4), -1 when it is not open
+uint32_t File_GetDeviceBit(int32_t handle) {
+    const uint32_t record = File_GetRecord(handle);
+    return record != 0 ? at<uint32_t>(record, 4) : 0xFFFFFFFFu;
+}
+
+// File_RequestStateToStatus: a request's state 0..7 as a status, through the game's jump table ({4, 4, 0, 1, 1, 2, 3,
+// 3}); -1 for any other state
+uint32_t File_RequestStateToStatus(uint32_t state) {
+    if (state > 7) return 0xFFFFFFFFu;
+    switch (title_global<uint32_t>(kStateToStatusTable + state * 4)) {
+    case 0x000C949C: return 4;
+    case 0x000C94A2: return 0;
+    case 0x000C94A5: return 1;
+    case 0x000C94AB: return 3;
+    case 0x000C94B1: return 2;
+    default: std::abort();  // not a target of the game's table
+    }
+}
+
+// File_GetSize: an open file's size (its record's +0, no alias followed), -1 when it is not open. ecx and edx as the
+// game leaves them
+uint32_t File_GetSize(int32_t handle) {
+    X86Context& c = *t_ctx;
+    const uint32_t index = CallScratch(kHandlePoolResolve, {}, {kFilePool, uint32_t(handle)});
+    if (index == 0xFFFFFFFFu) return 0xFFFFFFFFu;
+    c.edx = title_global<uint32_t>(kFileRecords);
+    c.ecx = index * 9;
+    const uint32_t record = c.edx + c.ecx * 4;
+    return record != 0 ? at<uint32_t>(record, 0) : 0xFFFFFFFFu;
+}
+
+// File_GetRequestStatus: a request's status from its state (+0x2c), -1 when the handle is not live. edx as the game
+// leaves it
+uint32_t File_GetRequestStatus(int32_t handle) {
+    X86Context& c = *t_ctx;
+    const uint32_t index = CallScratch(kHandlePoolResolve, {}, {kRequestPool, uint32_t(handle)});
+    if (index == 0xFFFFFFFFu) return 0xFFFFFFFFu;
+    c.edx = title_global<uint32_t>(kRequestRecords);
+    const uint32_t record = index * 0x44 + c.edx;
+    if (record == 0) return 0xFFFFFFFFu;
+    return File_RequestStateToStatus(at<uint32_t>(record, 0x2C));
+}
+
+// File_FindDeviceForBit: the first of the devices (count 0x008bfe7c, their addresses at 0x008bfe80) whose mask (the
+// word at their +8's address) has bit set, -1 when none has. edx the bit's mask and ecx the devices when there are any
+uint32_t File_FindDeviceForBit(X86Context& c, uint32_t bit) {
+    const int32_t count = title_global<int32_t>(0x008BFE7C);
+    if (count <= 0) return 0xFFFFFFFFu;
+    c.edx = 1u << (bit & 31);
+    c.ecx = title_global<uint32_t>(0x008BFE80);
+    for (int32_t i = 0; i < count; i++) {
+        if (at<uint32_t>(at<uint32_t>(at<uint32_t>(c.ecx, uint32_t(i) * 4), 8), 0) & c.edx) return uint32_t(i);
+    }
+    return 0xFFFFFFFFu;
+}
+
+// File_GetDeviceInfoForBit: out = the device info words (its +0x14: +8, +0, +4) of the device for bit, returning out;
+// 0 when there is none. ecx and edx as the game leaves them
+uint32_t File_GetDeviceInfoForBit(X86Context& c, uint32_t bit, uint32_t out) {
+    c.ecx = bit;
+    const uint32_t index = File_FindDeviceForBit(c, bit);
+    if (index == 0xFFFFFFFFu) return 0;
+    c.ecx = at<uint32_t>(title_global<uint32_t>(0x008BFE80), index * 4);
+    if (c.ecx == 0) return 0;
+    const uint32_t info = at<uint32_t>(c.ecx, 0x14);
+    c.edx = at<uint32_t>(info, 8);
+    at<uint32_t>(out, 0) = c.edx;
+    c.edx = at<uint32_t>(info, 0);
+    at<uint32_t>(out, 4) = c.edx;
+    c.ecx = info;
+    c.edx = at<uint32_t>(info, 4);
+    at<uint32_t>(out, 8) = c.edx;
+    return out;
+}
+
+// Str_AppendBounded: src (nothing for none) appended to buf at the length *len, one character at a time while the
+// length is below max (signed), the length kept up to date; buf ends in a 0 there. eax the end, ecx and edx as the
+// game's loop leaves them
+void Str_AppendBounded(X86Context& c, uint32_t buf, uint32_t len, int32_t max, uint32_t src) {
+    c.ecx = src;
+    if (src == 0) return;
+    c.edx = (c.edx & ~0xFFu) | at<uint8_t>(src, 0);
+    uint32_t end = at<uint32_t>(len, 0) + buf;
+    if ((c.edx & 0xFF) != 0) {
+        for (;;) {
+            c.edx = at<uint32_t>(len, 0);
+            if (!(int32_t(c.edx) < max)) break;
+            c.edx++;
+            at<uint32_t>(len, 0) = c.edx;
+            c.edx = (c.edx & ~0xFFu) | at<uint8_t>(c.ecx, 0);
+            at<uint8_t>(end, 0) = uint8_t(c.edx);
+            c.edx = (c.edx & ~0xFFu) | at<uint8_t>(c.ecx, 1);
+            end++;
+            c.ecx++;
+            if ((c.edx & 0xFF) == 0) break;
+        }
+    }
+    at<uint8_t>(end, 0) = 0;
+    c.eax = end;
+}
+
+// AnglesToForward: the forward vector of angles (pitch, yaw), each angle times the degrees-to-radians constant
+// (0x0083edd8) through the sine and cosine (0x000110f0: the angle on the stack, its results written through eax and
+// ecx; frame pointer, so at the game's esp, its results in the game's frame locals): out = (cos pitch * cos yaw,
+// cos pitch * sin yaw, 0 - sin pitch) in the game's order. eax, ecx, edx as the second call leaves them, xmm0 and
+// xmm1 as the game leaves them
+void AnglesToForward(X86Context& c, uint32_t angles, uint32_t out, uint32_t esp0) {
+    const uint32_t entry = c.esp;
+    const uint32_t s0 = esp0 - 0x14;  // the argument slot; the results at s0 + 4 .. s0 + 0x10
+    kernel::W32(s0, c.ecx);           // push ecx
+    c.esp = esp0 - 0x10;
+    const float yaw = at<float>(angles, 4) * g(0x0083EDD8);
+    c.xmm[0].f[0] = yaw, c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
+    CallScratch(0x000110F0, {{&X86Context::ecx, s0 + 8}, {&X86Context::eax, s0 + 0x0C}}, {Bits(yaw)});
+    const float pitch = at<float>(angles, 0) * g(0x0083EDD8);
+    c.xmm[0].f[0] = pitch, c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
+    CallScratch(0x000110F0, {{&X86Context::ecx, s0 + 4}, {&X86Context::eax, s0 + 0x10}}, {Bits(pitch)});
+    c.esp = entry;
+    const float a = at<float>(s0, 4);
+    const float x1 = a * at<float>(s0, 8);
+    const float x0 = a * at<float>(s0, 0x0C);
+    at<float>(out, 4) = x0;
+    const float z = 0.0f - at<float>(s0, 0x10);
+    at<float>(out, 0) = x1;
+    at<float>(out, 8) = z;
+    c.xmm[0].f[0] = z, c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
+    c.xmm[1].f[0] = x1, c.xmm[1].u[1] = c.xmm[1].u[2] = c.xmm[1].u[3] = 0;
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(00042860) {
@@ -356,5 +548,66 @@ DECOMP_FUNC(000CB510) {
 // the pool and the handle on the stack
 DECOMP_FUNC(000CB580) {
     decomp::HandlePool_Free(decomp::Arg(ctx, 0), int32_t(decomp::Arg(ctx, 1)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// File_GetRecord: the handle in esi
+DECOMP_FUNC(000C9320) {
+    ctx.eax = decomp::File_GetRecord(int32_t(ctx.esi));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the handle on the stack
+DECOMP_FUNC(000C9390) {
+    ctx.eax = decomp::File_GetDeviceBit(int32_t(decomp::Arg(ctx, 0)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the state in eax (ecx and edx kept)
+DECOMP_FUNC(000C9490) {
+    ctx.eax = decomp::File_RequestStateToStatus(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the handle on the stack
+DECOMP_FUNC(000C9D10) {
+    ctx.eax = decomp::File_GetSize(int32_t(decomp::Arg(ctx, 0)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the handle on the stack
+DECOMP_FUNC(000C9DB0) {
+    ctx.eax = decomp::File_GetRequestStatus(int32_t(decomp::Arg(ctx, 0)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// File_GetDriverData: the handle in esi
+DECOMP_FUNC(000C93D0) {
+    ctx.eax = decomp::File_GetDriverData(int32_t(ctx.esi));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the buffer, the length's address, the most and the string on the stack
+DECOMP_FUNC(00044330) {
+    using decomp::Arg;
+    decomp::Str_AppendBounded(ctx, Arg(ctx, 0), Arg(ctx, 1), int32_t(Arg(ctx, 2)), Arg(ctx, 3));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the angles in edi, out in esi
+DECOMP_FUNC(00013C60) {
+    decomp::AnglesToForward(ctx, ctx.edi, ctx.esi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the bit in ecx
+DECOMP_FUNC(000C9250) {
+    ctx.eax = decomp::File_FindDeviceForBit(ctx, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the bit and out on the stack
+DECOMP_FUNC(000C9940) {
+    ctx.eax = decomp::File_GetDeviceInfoForBit(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
