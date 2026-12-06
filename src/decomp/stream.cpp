@@ -3,7 +3,8 @@
 // popped, a zone's reference counts over its children, a zone's unloaded child and its priority, a request stepped to
 // its next item, the stream memory's slots in use and its free space, a zone record's memory context, and ints read
 // from a stream in the disc's byte order; also a zone's raw files, the search zones' mesh files and +0xa8 maps, and
-// the zones' string maps looked up by name.
+// the zones' string maps looked up by name; assets added to the current zone's maps (skeletons, clips, anims, mesh
+// files, meshes, textures) and the zone managers' adds, and the pak's zone to unload.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
@@ -700,6 +701,153 @@ uint32_t ZoneStringMap_Lookup(X86Context& ctx, uint32_t zone, uint32_t esp0) {
     return out;
 }
 
+// the zone the active memory context names (0x0095f638: its stack count +0x374, entries +0x378, the top one with the
+// index clamped at 0), or -1 when the stack is empty. edx the clamp's mask, as the game leaves it (unchanged when
+// the stack is empty)
+uint32_t MemContext_CurrentZone(X86Context& c) {
+    const uint32_t mgr = title_global<uint32_t>(0x0095F638);
+    if (at<uint32_t>(mgr, 0x374) == 0) return 0xFFFFFFFFu;
+    const uint32_t top = at<uint32_t>(mgr, 0x374) - 1;
+    c.edx = Wrap(top) <= 0 ? 0 : 0xFFFFFFFFu;
+    return at<uint32_t>(mgr, 0x378 + (top & c.edx) * 4);
+}
+
+// a zone's asset map entry for a key (the name's hash, computed by 0x0001d830 when key is 0 and there is a name):
+// the key kept in the game's stack slot, looked up in the map at rec + map (UintMap_Find), and the address of the
+// entry's value (+4 in the 8-byte records from rec + table; an index past rec + count gives the first); 0 when the
+// key is missing or its index is -1. ecx and edx as the game leaves them
+uint32_t ZoneAsset_Slot(X86Context& c, uint32_t rec, uint32_t map, uint32_t count, uint32_t table, uint32_t key,
+                        uint32_t name, uint32_t slot) {
+    at<uint32_t>(slot, 0) = key;
+    if (key == 0 && name != 0) at<uint32_t>(slot, 0) = CallScratch(0x0001D830, {{&X86Context::eax, name}}, {});
+    uint32_t r = UintMap_Find(c, rec + map, slot);
+    if (r == 0) return 0;
+    r = at<uint32_t>(r, 0);
+    if (r == 0xFFFFFFFFu) return 0;
+    if (r >= at<uint32_t>(rec, count)) r = 0;
+    c.ecx = at<uint32_t>(rec, table) + r * 8 + 4;
+    return c.ecx;
+}
+
+// Stream_AddSkelToZone, Stream_AddClipToZone, Stream_AddAnimToZone: the asset (key at asset + key, its name right
+// after) put in its kind's map of the current zone's record (pak +0x5c by zone) through the kind's finder (ecx the
+// key, eax the name, edi the record); returns the entry's old asset. A missing entry gives a write at address 0, as
+// in the game. ecx the old asset, edx as the finder leaves it
+uint32_t Stream_AddNamedAssetToZone(X86Context& c, uint32_t pak, uint32_t asset, uint32_t key, uint32_t finder) {
+    const uint32_t zone = MemContext_CurrentZone(c);
+    const uint32_t rec = at<uint32_t>(pak, zone * 4 + 0x5C);
+    const uint32_t slot = CallScratch(finder, {{&X86Context::ecx, at<uint32_t>(asset, key)},
+                                               {&X86Context::eax, asset + key + 4},
+                                               {&X86Context::edi, rec}},
+                                      {});
+    const uint32_t old = at<uint32_t>(slot, 0);
+    at<uint32_t>(slot, 0) = asset;
+    c.ecx = old;
+    return old;
+}
+
+// Stream_AddMeshFileToZone (the asset's key +0, name +4; the map at the record's +0x38), Stream_AddTextureToZone
+// (key +0x54, name +0x58; the map at +8) and Stream_AddMeshToZone (the asset by its pointer *ptr, key +0, name +4;
+// the map at +0x28): the asset (ptr for a mesh) put in the current zone's map entry, the key kept in the game's
+// stack slot; returns the old entry. A missing entry writes at address 0 (a texture just returns 0). ecx the entry
+// (0 when missing) and edx as the game leaves them
+uint32_t Stream_AddMeshFileToZone(X86Context& c, uint32_t pak, uint32_t asset, uint32_t slot) {
+    const uint32_t zone = MemContext_CurrentZone(c);
+    const uint32_t rec = at<uint32_t>(pak, zone * 4 + 0x5C);
+    const uint32_t entry = ZoneAsset_Slot(c, rec, 0x38, 0x40, 0x44, at<uint32_t>(asset, 0), asset + 4, slot);
+    c.ecx = entry;
+    const uint32_t old = at<uint32_t>(entry, 0);
+    at<uint32_t>(entry, 0) = asset;
+    return old;
+}
+
+uint32_t Stream_AddTextureToZone(X86Context& c, uint32_t pak, uint32_t asset, uint32_t slot) {
+    const uint32_t zone = MemContext_CurrentZone(c);
+    const uint32_t rec = at<uint32_t>(pak, zone * 4 + 0x5C);
+    const uint32_t entry = ZoneAsset_Slot(c, rec, 0x08, 0x10, 0x14, at<uint32_t>(asset, 0x54), asset + 0x58, slot);
+    if (entry == 0) return 0;
+    const uint32_t old = at<uint32_t>(entry, 0);
+    at<uint32_t>(entry, 0) = asset;
+    return old;
+}
+
+uint32_t Stream_AddMeshToZone(X86Context& c, uint32_t pak, uint32_t ptr, uint32_t slot) {
+    const uint32_t asset = at<uint32_t>(ptr, 0);
+    const uint32_t key = at<uint32_t>(asset, 0);
+    const uint32_t zone = MemContext_CurrentZone(c);
+    const uint32_t rec = at<uint32_t>(pak, zone * 4 + 0x5C);
+    const uint32_t entry = ZoneAsset_Slot(c, rec, 0x28, 0x30, 0x34, key, asset + 4, slot);
+    c.ecx = entry;
+    c.edx = ptr;
+    const uint32_t old = at<uint32_t>(entry, 0);
+    at<uint32_t>(entry, 0) = ptr;
+    return old;
+}
+
+// ZoneTextureManager_Add and the other zone managers' Add: the asset returned as it is while the manager (+9) is not
+// keeping per-zone lists; with no current zone (an empty memory context stack or a -1 top) passed on to the
+// manager's next handler (+4, its vtable +0xc); else added to the current zone of the pak 0x0095f630 by the kind's
+// zone add (pak and asset on the stack, or the pak on the stack and the asset in esi). eax, ecx and edx as the game
+// leaves them
+uint32_t ZoneManager_Add(X86Context& c, uint32_t mgr, uint32_t asset, uint32_t add, bool asset_in_esi) {
+    if (at<uint8_t>(mgr, 9) == 0) return asset;
+    const uint32_t ctxmgr = title_global<uint32_t>(0x0095F638);
+    c.edx = ctxmgr;
+    c.eax = at<uint32_t>(ctxmgr, 0x374);
+    bool none = c.eax == 0;
+    if (!none) {
+        c.eax = c.eax - 1;
+        c.ecx = Wrap(c.eax) <= 0 ? 0 : 0xFFFFFFFFu;
+        c.eax &= c.ecx;
+        none = at<uint32_t>(ctxmgr, 0x378 + c.eax * 4) == 0xFFFFFFFFu;
+    }
+    if (none) {
+        const uint32_t next = at<uint32_t>(mgr, 4);
+        c.edx = at<uint32_t>(next, 0);
+        return CallScratch(at<uint32_t>(c.edx, 0x0C), {{&X86Context::ecx, next}}, {asset});
+    }
+    const uint32_t pak = title_global<uint32_t>(0x0095F630);
+    if (asset_in_esi) {
+        c.ecx = pak;
+        return CallScratch(add, {{&X86Context::esi, asset}}, {pak});
+    }
+    c.ecx = asset, c.edx = pak;
+    return CallScratch(add, {}, {pak, asset});
+}
+
+// Pak_FindZoneToUnload: of the pak's zone records (list at +0x368, its head node +0x36c; the walk stops at a record
+// with no next) the memory context (the record's +0x78, found by its id +0x74 with MemContext_FindById over
+// 0x0095f638 the first time) of highest priority (Zone_UpdatePriority; 0 for a context with more than one
+// reference, +0x2c), above 0; 0 when none. ecx the best priority's bits, edx and xmm0..xmm3 as the last priority leaves
+// them
+uint32_t Pak_FindZoneToUnload(X86Context& c, uint32_t pak) {
+    for (int i = 0; i < 4; i++) c.xmm[0].u[i] = 0;
+    float best = 0.0f;
+    uint32_t found = 0;
+    uint32_t node = at<uint32_t>(pak, 0x368);
+    uint32_t next = node ? at<uint32_t>(node, 0) : 0;
+    c.ecx = 0;  // the pushed ecx slot holds the best priority, popped back into ecx
+    if (node == pak + 0x36C || next == 0) return 0;
+    do {
+        if (at<uint32_t>(node, 0x78) == 0)
+            at<uint32_t>(node, 0x78) = CallScratch(0x0028E550, {{&X86Context::eax, at<uint32_t>(node, 0x74)},
+                                                                {&X86Context::ecx, title_global<uint32_t>(0x0095F638)}},
+                                                   {at<uint32_t>(node, 0x74)});
+        c.ecx = at<uint32_t>(node, 0x78);
+        Zone_UpdatePriority(c, c.ecx);
+        if (at<uint32_t>(c.ecx, 0x2C) > 1)
+            for (int i = 0; i < 4; i++) c.xmm[0].u[i] = 0;
+        if (c.xmm[0].f[0] > best) {
+            best = c.xmm[0].f[0];
+            found = c.ecx;
+        }
+        node = next;
+        next = at<uint32_t>(next, 0);
+    } while (next != 0);
+    c.ecx = Bits(best);
+    return found;
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -872,4 +1020,82 @@ DECOMP_FUNC(00290350) {
 DECOMP_FUNC(0002BF80) {
     ctx.eax = decomp::ZoneStringMap_Lookup(ctx, ctx.edx, ctx.esp);
     ctx.esp += 0x18;
+}
+
+// Pak_FindZoneToUnload: the pak in eax
+DECOMP_FUNC(0028E3E0) {
+    ctx.eax = decomp::Pak_FindZoneToUnload(ctx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// Stream_AddSkelToZone: the asset in esi, the pak on the stack (removed by the function)
+DECOMP_FUNC(0028E690) {
+    ctx.eax = decomp::Stream_AddNamedAssetToZone(ctx, Arg(ctx, 0), ctx.esi, 0x08, 0x00025100);
+    ctx.esp += 8;
+}
+
+// Stream_AddClipToZone: the asset in esi, the pak on the stack (removed by the function)
+DECOMP_FUNC(0028E740) {
+    ctx.eax = decomp::Stream_AddNamedAssetToZone(ctx, Arg(ctx, 0), ctx.esi, 0x08, 0x00025060);
+    ctx.esp += 8;
+}
+
+// Stream_AddAnimToZone: the asset in esi, the pak on the stack (removed by the function)
+DECOMP_FUNC(0028E790) {
+    ctx.eax = decomp::Stream_AddNamedAssetToZone(ctx, Arg(ctx, 0), ctx.esi, 0x10, 0x00025010);
+    ctx.esp += 8;
+}
+
+// Stream_AddMeshFileToZone: the pak and the asset on the stack (removed by the function; the key kept in the
+// asset's slot)
+DECOMP_FUNC(0028E7E0) {
+    ctx.eax = decomp::Stream_AddMeshFileToZone(ctx, Arg(ctx, 0), Arg(ctx, 1), ctx.esp + 8);
+    ctx.esp += 12;
+}
+
+// Stream_AddMeshToZone: the pak and the asset's pointer on the stack (removed by the function; the key kept in the
+// pak's slot)
+DECOMP_FUNC(0028E880) {
+    ctx.eax = decomp::Stream_AddMeshToZone(ctx, Arg(ctx, 0), Arg(ctx, 1), ctx.esp + 4);
+    ctx.esp += 12;
+}
+
+// Stream_AddTextureToZone: the pak and the asset on the stack (removed by the function; the key kept in the asset's
+// slot)
+DECOMP_FUNC(0028E930) {
+    ctx.eax = decomp::Stream_AddTextureToZone(ctx, Arg(ctx, 0), Arg(ctx, 1), ctx.esp + 8);
+    ctx.esp += 12;
+}
+
+// ZoneTextureManager_Add, ZoneMeshFileManager_Add, ZoneMeshManager_Add, ZoneClipManager_Add, ZoneAnimManager_Add,
+// ZoneSkelManager_Add: the manager in ecx, the asset on the stack
+// (removed by the function)
+DECOMP_FUNC(00025B50) {
+    ctx.eax = decomp::ZoneManager_Add(ctx, ctx.ecx, Arg(ctx, 0), 0x0028E930, false);
+    ctx.esp += 8;
+}
+
+DECOMP_FUNC(00025BF0) {
+    ctx.eax = decomp::ZoneManager_Add(ctx, ctx.ecx, Arg(ctx, 0), 0x0028E7E0, false);
+    ctx.esp += 8;
+}
+
+DECOMP_FUNC(00025C90) {
+    ctx.eax = decomp::ZoneManager_Add(ctx, ctx.ecx, Arg(ctx, 0), 0x0028E880, false);
+    ctx.esp += 8;
+}
+
+DECOMP_FUNC(00025D30) {
+    ctx.eax = decomp::ZoneManager_Add(ctx, ctx.ecx, Arg(ctx, 0), 0x0028E740, true);
+    ctx.esp += 8;
+}
+
+DECOMP_FUNC(00025E70) {
+    ctx.eax = decomp::ZoneManager_Add(ctx, ctx.ecx, Arg(ctx, 0), 0x0028E790, true);
+    ctx.esp += 8;
+}
+
+DECOMP_FUNC(00025F10) {
+    ctx.eax = decomp::ZoneManager_Add(ctx, ctx.ecx, Arg(ctx, 0), 0x0028E690, true);
+    ctx.esp += 8;
 }
