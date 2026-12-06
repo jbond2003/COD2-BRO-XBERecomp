@@ -16,3 +16,10 @@
 | CM_TriMesh_DeletingDtor | 0x0001BEC0 | cm.cpp | instruction by instruction; the play does not reach it; 60 made-up calls (freed and not, heap objects) |
 | CM_Mesh_DeletingDtor | 0x0001C0C0 | cm.cpp | instruction by instruction; the play does not reach it; 60 made-up calls (freed and not) |
 | CM_Brush_DeletingDtor | 0x0001C100 | cm.cpp | instruction by instruction; the play does not reach it; 60 made-up calls (freed and not) |
+| AtExit_FreeWorldTrees (the world trees' block freed at exit) | 0x00379920 | cm.cpp | instruction by instruction; the play does not reach it; 20 made-up calls (block or none) |
+| StaticInit_Vec4x4_95ff30 (four constant 4-vectors of -1, 1 and 0) | 0x00376480 | cm.cpp | instruction by instruction; checked in play (its 1 call at boot, identical) and 5 made-up calls over scrambled targets |
+| StaticInit_Vec4x4_963870 (four constant 4-vectors of -1 and 0) | 0x00376530 | cm.cpp | instruction by instruction; checked in play (1 call at boot, identical) and 5 made-up calls over scrambled targets |
+| StaticInit_Vec4x4_960120 (four constant 4-vectors of 1 and 0) | 0x003765D0 | cm.cpp | instruction by instruction; checked in play (1 call at boot, identical) and 5 made-up calls over scrambled targets |
+| CM_BoxLeafnums_r_2 (the second box leaf walk, without the nearest plane distance) | 0x002CC750 | cm.cpp | instruction by instruction; the play does not reach it; 300 made-up boxes around the level's entities into the real leaf store (from the root, random and out-of-range nodes, inverted boxes, special floats) |
+| CM_SightTraceRay (whether a ray is blocked: a sight trace work built in the game's own frame, the tree walk) | 0x002DA080 | cm.cpp | instruction by instruction; the play does not reach it; 300 made-up rays between and around the level's entities (about half blocked) |
+| CM_SightTraceThroughWorld (a sight trace by ray or capsule walk) | 0x002E4940 | cm.cpp | instruction by instruction; the play does not reach it; 300 made-up ray works, half through each walk |

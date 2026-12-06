@@ -3747,6 +3747,123 @@ uint32_t CM_Brush_DeletingDtor(uint32_t brush, uint32_t flags) {
     return DeleteIf(brush, flags);
 }
 
+// AtExit_FreeWorldTrees: the world trees' block (0x00960034, count 0x00960030) freed at exit
+void AtExit_FreeWorldTrees() { FreeCountedBlock(0x00960030, 0x00960034); }
+
+namespace {
+// four 4-vectors stored at a global
+void StoreVec4x4(uint32_t to, const float (&v)[4][4]) {
+    for (uint32_t r = 0; r < 4; r++)
+        for (uint32_t k = 0; k < 4; k++) title_global<float>(to + r * 16 + k * 4) = v[r][k];
+}
+}  // namespace
+
+// the static constant matrices of 0x0083eb34 (a), 1 and 0
+void StaticInit_Vec4x4_95ff30() {
+    const float a = g(0x0083EB34), one = g(0x0083EB20);
+    StoreVec4x4(0x0095FF30, {{a, a, 0.0f, a}, {a, one, 0.0f, a}, {one, a, 0.0f, one}, {one, one, 0.0f, one}});
+}
+void StaticInit_Vec4x4_963870() {
+    const float a = g(0x0083EB34);
+    StoreVec4x4(0x00963870, {{a, a, 0.0f, a}, {a, 0.0f, 0.0f, a}, {0.0f, a, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f}});
+}
+void StaticInit_Vec4x4_960120() {
+    const float one = g(0x0083EB20);
+    StoreVec4x4(0x00960120, {{0.0f, 0.0f, 0.0f, 0.0f}, {0.0f, one, 0.0f, 0.0f}, {one, 0.0f, 0.0f, one}, {one, one, 0.0f, one}});
+}
+
+// the second CM_BoxLeafnums_r (reached through a pointer): the same walk without the nearest plane distance. Each
+// node's plane against the box (list +0x10 mins, +0x20 maxs, the far corner per axis where the normal is at or above
+// 0x0082e680, the near one where at or below); both sides recurse into the first child and go on with the second,
+// else the side the box is on (side 0, only with NaN, reads the plane pointer as the game does); a leaf goes to the
+// list's store callback (+0x34) with the node number as given
+void CM_BoxLeafnums_r_2(uint32_t list, uint32_t num) {
+    uint32_t cm = ClipMap();
+    const uint32_t nodes = at<uint32_t>(cm, 0x0C);
+    while (true) {
+        const uint32_t index = num < at<uint32_t>(cm, 8) ? num : 0;
+        const uint32_t node = at<uint32_t>(cm, 0x0C) + index * 16;
+        if (at<uint16_t>(node, 0) != 0xFFFF) {
+            Call(at<uint32_t>(list, 0x34), {list, num});
+            return;
+        }
+        const uint32_t plane = at<uint32_t>(node, 4);
+        float prod_far[3], prod_near[3];
+        for (uint32_t k = 0; k < 3; k++) {
+            const float p = at<float>(plane, k * 4), zero = at<float>(0x0082E680, k * 4);
+            const float far = zero <= p ? at<float>(list, 0x20 + k * 4) : at<float>(list, 0x10 + k * 4);
+            const float near = p <= zero ? at<float>(list, 0x20 + k * 4) : at<float>(list, 0x10 + k * 4);
+            prod_far[k] = far * p;
+            prod_near[k] = near * p;
+        }
+        float far_sum = prod_far[0] + prod_far[1];
+        far_sum = far_sum + prod_far[2];
+        float near_sum = prod_near[0] + prod_near[1];
+        near_sum = near_sum + prod_near[2];
+        const float dist = at<float>(plane, 0x0C);
+        uint32_t side = 0;
+        if (far_sum >= dist) side = 1;
+        if (dist > near_sum) side |= 2;
+        if (side == 3) {
+            CM_BoxLeafnums_r_2(list, uint32_t(Wrap(at<uint32_t>(node, 8) - nodes) >> 4));
+            num = uint32_t(Wrap(at<uint32_t>(node, 0x0C) - nodes) >> 4);
+            cm = ClipMap();
+        } else {
+            num = uint32_t(Wrap(at<uint32_t>(node, 4 + side * 4) - nodes) >> 4);
+        }
+    }
+}
+
+// CM_SightTraceRay: whether the ray from start (edi) to end (esi, 4-vectors) is blocked by the world: the checkcount
+// (+0x60) bumped, a sight trace's work (0x170 bytes, zeroed) built in the game's own aligned frame: start, end, their
+// min and max, the two extents 0x0082e290, the delta (+0xe0) and its squared length (+0xf0), the mask 0x0280d003
+// (+0xf8) and the fraction 1 (+0x120); the trees walk (0x2d2f90) answers; 1 or 0 in eax
+uint32_t CM_SightTraceRay(uint32_t start, uint32_t end, uint32_t entry_esp) {
+    KeepEsp keep;
+    const uint32_t s = ((entry_esp - 4) & ~15u) - 0x190;  // the game's frame, after its push ebx
+    const uint32_t w = s + 0x20;
+    const uint32_t cm = ClipMap();
+    const uint32_t count = at<uint32_t>(cm, 0x60) + 1;
+    at<uint32_t>(cm, 0x60) = count;
+    for (uint32_t i = 0; i < 0x170; i += 4) at<uint32_t>(w, i) = 0;
+    for (uint32_t k = 0; k < 4; k++) {
+        at<uint32_t>(w, 0x40 + k * 4) = title_global<uint32_t>(0x0082E290 + k * 4);
+        at<uint32_t>(w, 0x50 + k * 4) = title_global<uint32_t>(0x0082E290 + k * 4);
+    }
+    at<float>(w, 0x120) = g(0x0083EB20);
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(w, k * 4) = at<uint32_t>(start, k * 4);
+    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(w, 0x10 + k * 4) = at<uint32_t>(end, k * 4);
+    float sq[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        const float d = at<float>(w, 0x10 + k * 4) - at<float>(w, k * 4);
+        at<float>(w, 0xE0 + k * 4) = d;
+        sq[k] = d * d;
+    }
+    float length2 = sq[0] + sq[1];
+    length2 = length2 + sq[2];
+    at<float>(w, 0xF0) = length2;
+    at<uint32_t>(w, 0xF8) = 0x0280D003;
+    for (uint32_t k = 0; k < 4; k++) {
+        const float a = at<float>(w, k * 4), b = at<float>(w, 0x10 + k * 4);
+        at<float>(w, 0x20 + k * 4) = sse_min(a, b);
+        at<float>(w, 0x30 + k * 4) = sse_max(a, b);
+    }
+    t_ctx->esp = s - 0x0C;  // the game's esp at the call (memset's arguments still on its stack)
+    const uint32_t hit = Call(0x002D2F90, {w, w, w + 0x10});
+    return (hit & 0xFF) != 0 ? 1u : 0u;
+}
+
+// CM_SightTraceThroughWorld: the checkcount (+0x60) bumped, then a ray work (+0xfc set) goes through the ray walk
+// (0x2d2f90, with start and end), any other through the capsule walk (0x2e1740, work in edi); its answer in eax. The
+// calls are made at the game's own stack depth (its aligned frame)
+uint32_t CM_SightTraceThroughWorld(uint32_t work, uint32_t start, uint32_t end, uint32_t entry_esp) {
+    KeepEsp keep;
+    const uint32_t cm = ClipMap();
+    at<uint32_t>(cm, 0x60) = at<uint32_t>(cm, 0x60) + 1;
+    t_ctx->esp = ((entry_esp - 4) & ~15u) - 0x10;
+    if (at<uint32_t>(work, 0xFC) != 0) return Call(0x002D2F90, {work, start, end});
+    return CallRegs(0x002E1740, {{&X86Context::edi, work}, {&X86Context::eax, 0}}, {});
+}
 
 }  // namespace decomp
 
@@ -4268,4 +4385,42 @@ DECOMP_FUNC(0001C0C0) {
 DECOMP_FUNC(0001C100) {
     ctx.eax = decomp::CM_Brush_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 8;
+}
+
+DECOMP_FUNC(00379920) {
+    decomp::AtExit_FreeWorldTrees();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00376480) {
+    decomp::StaticInit_Vec4x4_95ff30();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00376530) {
+    decomp::StaticInit_Vec4x4_963870();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(003765D0) {
+    decomp::StaticInit_Vec4x4_960120();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the list and the node number on the stack
+DECOMP_FUNC(002CC750) {
+    decomp::CM_BoxLeafnums_r_2(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// start in edi, end in esi; the answer in eax
+DECOMP_FUNC(002DA080) {
+    ctx.eax = decomp::CM_SightTraceRay(ctx.edi, ctx.esi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the work in eax; start and end on the stack; the answer in eax
+DECOMP_FUNC(002E4940) {
+    ctx.eax = decomp::CM_SightTraceThroughWorld(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
+    decomp::ReturnCdecl(ctx);
 }
