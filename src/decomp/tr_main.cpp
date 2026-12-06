@@ -1,6 +1,7 @@
 // The renderer front end's small functions (the refexport table GetRefAPI fills at 0x0098f220): the scene and frame
 // lists cleared, the far cull distance, the world map, entities put on the frame's lists, the stubs this build leaves
-// empty, culling against the view, levels of detail, the world's cells, fog and text, decompiled.
+// empty, culling against the view and portals, levels of detail, the world's cells, fog, 2D pictures and text, and
+// the cached and default lighting, decompiled.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 //
@@ -350,6 +351,314 @@ uint32_t RE_TextHeight(uint32_t font, uint32_t scale_slot) {
     return at<uint32_t>(entry - 8, 0);
 }
 
+// a 2D picture added to the current scene (when there is one, 0x0090259c) as a quad of the frame: (x, y) to
+// (x + w, y + h), texture coordinates (s0, t0) to (s1, t1), the color RE_SetColor kept (0x0095e6d0) and the shader as
+// its texture; the quad is built in the game's frame (0x64 bytes) by the NGL quad calls and copied by
+// nglListAddQuad. Returns the eax the game's code leaves: 0 with no scene, else nglListAddQuad's
+uint32_t RE_StretchPic(const uint32_t a[9]) {
+    X86Context& ctx = *t_ctx;
+    if (!title_global<uint32_t>(0x0090259C)) return 0;
+    const uint32_t quad = ctx.esp - 0x64;
+    StackDepth frame(0x64);
+    ctx.eax = quad;
+    Call(0x0005DDB0, {quad});  // nglInitQuad
+    const float x1 = std::bit_cast<float>(a[0]) + std::bit_cast<float>(a[2]);
+    const float y1 = std::bit_cast<float>(a[1]) + std::bit_cast<float>(a[3]);
+    ctx.eax = quad, ctx.ecx = a[1], ctx.edx = a[0];
+    SetXmm(ctx, 0, Bits(x1));
+    Call(0x0005DED0, {quad, a[0], a[1], Bits(x1), Bits(y1)});  // nglSetQuadRect
+    StackDepth rect_args(0x14);
+    ctx.eax = a[5], ctx.ecx = a[4], ctx.edx = quad;
+    Call(0x0005DE60, {quad, a[4], a[5], a[6], a[7]});  // the texture coordinates
+    StackDepth uv_args(0x14);
+    ctx.eax = title_global<uint32_t>(0x0095E6D0), ctx.ecx = quad, ctx.edx = quad;
+    Call(0x0005DEB0, {quad, ctx.eax});  // nglSetQuadColor
+    StackDepth color_args(8);
+    at<uint32_t>(quad, 0x60) = a[8];
+    ctx.eax = quad, ctx.ecx = quad, ctx.edx = a[8];
+    return Call(0x0005E270, {quad});  // nglListAddQuad
+}
+
+// a picture at (x, y, w, h) with its shader: the rectangle put in screen space by the call at 0x0095e6b0 (on the
+// arguments in place), then drawn whole by RE_StretchPic (0x2360f0). Returns its eax
+uint32_t R_DrawPic(uint32_t args) {
+    X86Context& ctx = *t_ctx;
+    ctx.eax = args, ctx.ecx = args + 8, ctx.edx = args + 4;
+    Call(title_global<uint32_t>(0x0095E6B0), {args, args + 4, args + 8, args + 0xC});
+    StackDepth pushed(0x10);
+    const uint32_t x = at<uint32_t>(args, 0), y = at<uint32_t>(args, 4), w = at<uint32_t>(args, 8);
+    const uint32_t h = at<uint32_t>(args, 0xC), shader = at<uint32_t>(args, 0x10);
+    ctx.eax = w, ctx.ecx = y, ctx.edx = x;
+    return Call(0x002360F0, {x, y, w, h, 0, 0, 0x3F800000, 0x3F800000, shader});
+}
+
+// the color for the pictures that follow (0x0095e6d0, A8R8G8B8 from four floats times 255 at 0x0083eb8c, through
+// the C library's _ftol), white (-1) for none. Returns the last _ftol's eax (the caller's with none)
+uint32_t RE_SetColor(uint32_t rgba, uint32_t eax) {
+    X86Context& ctx = *t_ctx;
+    if (!rgba) {
+        title_global<uint32_t>(0x0095E6D0) = 0xFFFFFFFF;
+        return eax;
+    }
+    uint32_t color = 0;
+    const uint32_t order[4] = {0xC, 0, 4, 8};
+    for (uint32_t i = 0; i < 4; i++) {
+        if (i) color <<= 8;
+        x87_push(ctx, X87(double(at<float>(rgba, order[i])) * double(g(0x0083EB8C))));
+        eax = CallRegs(0x001F0BF4, {{&X86Context::esi, rgba}, {&X86Context::edi, color}}, {});  // _ftol
+        color |= eax;
+    }
+    title_global<uint32_t>(0x0095E6D0) = color;
+    return eax;
+}
+
+// a cell's static models (its list at +0x34: +0 the model, +4 the next) each added once a frame: a model whose
+// frame stamp (+0xe4) is not this frame (0x0095e39c) gets it and goes to R_AddStaticModel (0x2438b0, eax the model),
+// counted at 0x0095c190. Returns the eax the game's code leaves (lahf's ah from the last compare)
+uint32_t R_AddCellModels(uint32_t cell, uint32_t eax) {
+    X86Context& ctx = *t_ctx;
+    for (uint32_t link = at<uint32_t>(cell, 0x34); link; link = at<uint32_t>(link, 4)) {
+        const uint32_t model = at<uint32_t>(link, 0);
+        const float frame = float(title_global<int32_t>(0x0095E39C));
+        const float stamp = at<float>(model, 0xE4);
+        ctx.xmm[0].f[0] = frame;
+        SetXmm(ctx, 1, Bits(stamp));
+        const uint8_t flags = stamp != stamp ? 0x47 : stamp < frame ? 0x03 : stamp == frame ? 0x42 : 0x02;
+        eax = (eax & 0xFFFF00FFu) | (uint32_t(flags) << 8);
+        if (stamp == frame) continue;
+        at<float>(model, 0xE4) = frame;
+        eax = CallEax(0x002438B0, model, {});
+        title_global<uint32_t>(0x0095C190) += 1;
+    }
+    return eax;
+}
+
+// an instance's color (four floats, or none) put in the frame's scratch memory (0x009025a8, 16-aligned) and its slot
+// (0x00902908) marked in the instance's state (+0: a mask at +0, the slots' pointers from +8). Returns the copy (0
+// when the scratch pointer was 0); `state` the state as read again for the slot's store
+uint32_t R_SetInstanceColor(uint32_t color, uint32_t inst, uint32_t& state) {
+    const uint32_t copy = (title_global<uint32_t>(0x009025A8) + 0xF) & ~0xFu;
+    title_global<uint32_t>(0x009025A8) = copy + 0x10;
+    if (copy) {
+        // through xmm0, which keeps it
+        for (uint32_t i = 0; i < 4; i++) t_ctx->xmm[0].u[i] = at<uint32_t>(color, i * 4);
+        for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(copy, i) = t_ctx->xmm[0].u[i / 4];
+    }
+    const uint32_t mask = at<uint32_t>(inst, 0);
+    const uint32_t slot = title_global<uint32_t>(0x00902908);
+    const uint32_t bits = at<uint32_t>(mask, 0) | (1u << (slot & 31));
+    const uint32_t second = at<uint32_t>(mask, 4);
+    at<uint32_t>(mask, 0) = bits;
+    at<uint32_t>(mask, 4) = second;
+    state = at<uint32_t>(inst, 0);
+    at<uint32_t>(state, 8 + slot * 4) = copy;
+    return copy;
+}
+
+// the lighting a model cached (+0 its ambient color, +0x60 its count of directional lights: their colors from +0xc,
+// 16 bytes each, their directions from +0x3c, 12 bytes each) handed to NGL: the ambient color (nglSetAmbientColor
+// 0x6f8d0), then each light (nglAddDirectionalLight 0x6f960, light set -1) from 16-byte copies in the game's frame.
+// Returns the light count (eax)
+uint32_t R_ApplyCachedLighting(uint32_t lighting) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t frame = ((ctx.esp - 4) & ~15u);
+    const uint32_t dir = frame - 0x10, color = frame - 0x20;
+    {
+        const uint32_t saved = ctx.esp;
+        ctx.esp = frame - 0x30;
+        ctx.eax = at<uint32_t>(lighting, 8), ctx.ecx = at<uint32_t>(lighting, 4), ctx.edx = at<uint32_t>(lighting, 0);
+        Call(0x0006F8D0, {ctx.edx, ctx.ecx, ctx.eax});
+        ctx.esp = saved;
+    }
+    const int32_t count = at<int32_t>(lighting, 0x60);
+    at<uint32_t>(frame - 0x24, 0) = 0;
+    if (count <= 0) return uint32_t(count);
+    int32_t i = 0;
+    do {
+        for (uint32_t k = 0; k < 0x10; k += 4) {
+            at<uint32_t>(dir, k) = at<uint32_t>(lighting, 0x3C + i * 0xC + k);
+            at<uint32_t>(color, k) = at<uint32_t>(lighting, 0xC + i * 0x10 + k);
+        }
+        for (uint32_t k = 0; k < 4; k++) ctx.xmm[0].u[k] = at<uint32_t>(color, k * 4);
+        const uint32_t saved = ctx.esp;
+        ctx.esp = frame - 0x30;
+        ctx.eax = color, ctx.ecx = dir;
+        Call(0x0006F960, {0xFFFFFFFF, dir, color});
+        ctx.esp = saved;
+        i++;
+        at<int32_t>(frame - 0x24, 0) = i;
+    } while (i < at<int32_t>(lighting, 0x60));
+    return uint32_t(i);
+}
+
+// the renderer's default configuration (glConfig at 0x0095e740): its strings, 640 x 480, 60 Hz, the rest cleared
+void GLimp_Init() {
+    title_global<uint32_t>(0x0095E760) = 0x18;
+    title_global<uint32_t>(0x0095E764) = 0x18;
+    title_global<uint32_t>(0x0095E774) = title_global<uint32_t>(0x0083EB20);
+    title_global<uint32_t>(0x0095E740) = 0x0083C0E8;
+    title_global<uint32_t>(0x0095E744) = 0x0083C0D8;
+    title_global<uint32_t>(0x0095E748) = 0x0083C0CC;
+    title_global<uint32_t>(0x0095E74C) = 0x0083C0A8;
+    title_global<uint32_t>(0x0095E750) = 0x0083C0A0;
+    title_global<uint32_t>(0x0095E754) = 0x200;
+    title_global<uint32_t>(0x0095E758) = 2;
+    title_global<uint32_t>(0x0095E75C) = 8;
+    title_global<uint32_t>(0x0095E768) = 8;
+    title_global<uint32_t>(0x0095E76C) = 0;
+    title_global<uint32_t>(0x0095E770) = 0;
+    for (uint32_t a = 0x0095E778; a <= 0x0095E7C0; a += 4) title_global<uint32_t>(a) = 0;
+    title_global<uint32_t>(0x0095E7C4) = 0x280;
+    title_global<uint32_t>(0x0095E7C8) = 0x1E0;
+    title_global<uint32_t>(0x0095E7CC) = title_global<uint32_t>(0x0083EB80);
+    title_global<uint32_t>(0x0095E7D0) = 0x3C;
+    title_global<uint32_t>(0x0095E7D4) = 0;
+    title_global<uint32_t>(0x0095E7D8) = 0;
+    title_global<uint32_t>(0x0095E7DC) = 0;
+}
+
+// the fog pass queued: a scene pushed (nglPushScene 0x62fc0) with no clearing (0x5e430, 0x5e4b0, 0x5e490 each 0), the
+// fog's draw R_DrawFogPass (0x45850) put on it as a custom node with the sort key (1, 0.0) kept in the game's frame,
+// and the scene popped (0x5e730). Returns its eax
+uint32_t R_AddFogPass() {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t key = entry - 8;
+    at<uint32_t>(key, 0) = 1;
+    at<float>(key, 4) = 0.0f;
+    SetXmm(ctx, 0, 0);
+    ctx.esp = key;
+    Call(0x00062FC0, {0});
+    ctx.esp -= 4;
+    Call(0x0005E430, {0});
+    ctx.esp -= 4;
+    Call(0x0005E4B0, {0});
+    ctx.esp -= 4;
+    Call(0x0005E490, {0});
+    ctx.esp -= 4;
+    ctx.eax = key;
+    Call(0x00062A10, {0x00045850, 0, key});
+    ctx.esp -= 0xC;
+    const uint32_t eax = Call(0x0005E730, {});
+    ctx.esp = entry;
+    return eax;
+}
+
+// a portal's winding (+0x18 its points, 16 bytes each, +0x1c their count) against `count` planes (0x14 bytes each:
+// the normal and its distance at +0xc): culled (1) when every point lies on or behind one plane, else 0
+struct PortalCull {
+    uint32_t result;
+    uint32_t points_left, plane;  // ecx and edx as the game's code leaves them; eax's point when culled
+    bool tested;                  // a point was tested: xmm0 its dot product, xmm1 its last product
+    float dot, product;
+};
+PortalCull R_CullPortal(uint32_t portal, uint32_t count, uint32_t planes) {
+    PortalCull r{};
+    r.plane = planes;
+    if (!count) return r;
+    const uint32_t points = at<uint32_t>(portal, 0x18);
+    const uint32_t n = at<uint32_t>(portal, 0x1C);
+    for (uint32_t left = count; left; left--, r.plane += 0x14) {
+        uint32_t p = points, k = n;
+        for (; k; k--, p += 0x10) {
+            float d = at<float>(p, 8) * at<float>(r.plane, 8);
+            float t = at<float>(p, 4) * at<float>(r.plane, 4);
+            d = d + t;
+            t = at<float>(p, 0) * at<float>(r.plane, 0);
+            d = d + t;
+            r.tested = true, r.dot = d, r.product = t;
+            if (d > at<float>(r.plane, 0xC)) break;
+        }
+        r.points_left = k;
+        if (!k) {
+            r.result = 1;
+            return r;
+        }
+    }
+    return r;
+}
+
+// a filled rectangle drawn with a shader: a quad built in the game's frame (nglInitQuad, its texture the shader,
+// corners (x0, y0) and (x1, y1), the color A8R8G8B8 from the four floats at `color` times 255 through _ftol) added to
+// the current scene (nglListAddQuad). Returns its eax
+uint32_t R_DrawFilledRect(uint32_t color, const uint32_t a[5]) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t quad = entry - 0x64;
+    ctx.esp = entry - 0x68;
+    ctx.eax = quad;
+    Call(0x0005DDB0, {quad});  // nglInitQuad
+    ctx.esp = entry - 0x6C;
+    ctx.ecx = a[4], ctx.edx = quad;
+    Call(0x0005DF20, {quad, a[4]});  // nglSetQuadTexture
+    ctx.esp = entry - 0x74;
+    ctx.eax = a[0], ctx.ecx = quad, ctx.edx = a[1];
+    Call(0x0005DED0, {quad, a[0], a[1], a[2], a[3]});  // nglSetQuadRect
+    ctx.esp = entry - 0x88;
+    uint32_t packed = 0, eax = 0;
+    const uint32_t order[4] = {0xC, 0, 4, 8};
+    for (uint32_t i = 0; i < 4; i++) {
+        if (i) packed <<= 8;
+        x87_push(ctx, X87(double(at<float>(color, order[i])) * double(g(0x0083EB8C))));
+        eax = CallRegs(0x001F0BF4, {{&X86Context::edi, packed}}, {});  // _ftol
+        packed |= eax;
+    }
+    const uint32_t saved_edi = ctx.edi;
+    ctx.edi = packed;
+    ctx.eax = eax, ctx.edx = quad;
+    Call(0x0005DEB0, {quad, packed});  // nglSetQuadColor
+    ctx.esp = entry - 0x90;
+    ctx.eax = quad;
+    const uint32_t r = Call(0x0005E270, {quad});  // nglListAddQuad
+    ctx.edi = saved_edi;
+    ctx.esp = entry;
+    return r;
+}
+
+// the default lighting: a directional light down the direction kept at 0x0098bc70 (0, c, c, 0 with c at 0x0083ef70,
+// set once) in the default color (0x0098bc60: 0x0083ef64..0x0083ef6c and 0, set once; flags at 0x0098bc80) times the
+// constant at 0x0083ef60, and the ambient color the default color times the scale at 0x008db118. Returns the eax
+// nglSetAmbientColor leaves
+uint32_t R_SetDefaultLighting() {
+    X86Context& ctx = *t_ctx;
+    const uint32_t frame = (ctx.esp - 4) & ~15u;
+    uint32_t flags = title_global<uint32_t>(0x0098BC80);
+    if (!(flags & 1)) {
+        flags |= 1;
+        const uint32_t c = title_global<uint32_t>(0x0083EF70);
+        title_global<uint32_t>(0x0098BC80) = flags;
+        const uint32_t dir[4] = {0, c, c, 0};
+        for (uint32_t i = 0; i < 4; i++) title_global<uint32_t>(0x0098BC70 + i * 4) = dir[i];
+    }
+    if (!(flags & 2)) {
+        flags |= 2;
+        title_global<uint32_t>(0x0098BC80) = flags;
+        const uint32_t col[4] = {title_global<uint32_t>(0x0083EF64), title_global<uint32_t>(0x0083EF68),
+                                 title_global<uint32_t>(0x0083EF6C), 0};
+        for (uint32_t i = 0; i < 4; i++) title_global<uint32_t>(0x0098BC60 + i * 4) = col[i];
+    }
+    const uint32_t local = frame - 0x30;
+    const float scale = g(0x0083EF60);
+    X86Xmm color;
+    for (uint32_t i = 0; i < 4; i++) color.f[i] = g(0x0098BC60 + i * 4) * scale;
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(local, i * 4) = color.u[i];
+    ctx.esp = local;
+    ctx.eax = local;
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].f[i] = scale;
+    ctx.xmm[1] = color;
+    Call(0x0006F960, {0xFFFFFFFF, 0x0098BC70, local});  // nglAddDirectionalLight
+    const float ambient_scale = g(0x008DB118);
+    X86Xmm ambient;
+    for (uint32_t i = 0; i < 4; i++) ambient.f[i] = g(0x0098BC60 + i * 4) * ambient_scale;
+    for (uint32_t slot : {local, frame - 0x20, frame - 0x10})
+        for (uint32_t i = 0; i < 4; i++) at<uint32_t>(slot, i * 4) = ambient.u[i];
+    ctx.esp = frame - 0x3C;
+    ctx.eax = ambient.u[0], ctx.ecx = ambient.u[2], ctx.edx = ambient.u[1];
+    ctx.xmm[0] = ambient;
+    for (uint32_t i = 0; i < 4; i++) ctx.xmm[1].f[i] = ambient_scale;
+    const uint32_t eax = Call(0x0006F8D0, {ambient.u[0], ambient.u[1], ambient.u[2]});  // nglSetAmbientColor
+    return eax;
+}
 
 }  // namespace decomp
 
@@ -584,3 +893,90 @@ DECOMP_FUNC(00237770) {
     decomp::ReturnCdecl(ctx);
 }
 
+// RE_StretchPic (x, y, w, h, s0, t0, s1, t1, shader; cdecl)
+DECOMP_FUNC(002360F0) {
+    uint32_t a[9];
+    for (uint32_t i = 0; i < 9; i++) a[i] = decomp::Arg(ctx, i);
+    ctx.eax = decomp::RE_StretchPic(a);
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_DrawPic (x, y, w, h, shader; cdecl): eax as RE_StretchPic leaves it
+DECOMP_FUNC(00237590) {
+    ctx.eax = decomp::R_DrawPic(ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// RE_SetColor (rgba; cdecl)
+DECOMP_FUNC(002361A0) {
+    ctx.eax = decomp::RE_SetColor(decomp::Arg(ctx, 0), ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_AddCellModels (eax the cell)
+DECOMP_FUNC(00243FD0) {
+    ctx.eax = decomp::R_AddCellModels(ctx.eax, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_SetInstanceColor (ecx the color, esi the instance): eax the copy, ecx the slot, edx the state
+DECOMP_FUNC(0023B2E0) {
+    uint32_t state = 0;
+    ctx.eax = decomp::R_SetInstanceColor(ctx.ecx, ctx.esi, state);
+    ctx.ecx = decomp::title_global<uint32_t>(0x00902908);
+    ctx.edx = state;
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_ApplyCachedLighting (esi the cached lighting): eax the light count
+DECOMP_FUNC(0023C380) {
+    ctx.eax = decomp::R_ApplyCachedLighting(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// GLimp_Init: eax 0, ecx 8, xmm0 the constant at 0x0083eb80
+DECOMP_FUNC(00235AD0) {
+    decomp::GLimp_Init();
+    ctx.eax = 0, ctx.ecx = 8;
+    decomp::SetXmm(ctx, 0, decomp::title_global<uint32_t>(0x0083EB80));
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_AddFogPass: eax as nglPopScene leaves it
+DECOMP_FUNC(00045EF0) {
+    ctx.eax = decomp::R_AddFogPass();
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_CullPortal (eax the portal, ecx the plane count, edx the planes): eax 1 when culled, else 0; ecx and edx as the
+// loops leave them; xmm0 and xmm1 the last point's dot product and last product
+DECOMP_FUNC(00235E30) {
+    const decomp::PortalCull r = decomp::R_CullPortal(ctx.eax, ctx.ecx, ctx.edx);
+    if (ctx.ecx) {
+        if (r.result) ctx.ecx = 0;
+        else ctx.ecx = r.points_left;
+        ctx.edx = r.plane;
+    }
+    if (r.tested) {
+        decomp::SetXmm(ctx, 0, decomp::Bits(r.dot));
+        decomp::SetXmm(ctx, 1, decomp::Bits(r.product));
+    }
+    ctx.eax = r.result;
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_DrawFilledRect (esi the color; x0, y0, x1, y1, shader; cdecl): eax as nglListAddQuad leaves it
+DECOMP_FUNC(0023B230) {
+    uint32_t a[5];
+    for (uint32_t i = 0; i < 5; i++) a[i] = decomp::Arg(ctx, i);
+    ctx.eax = decomp::R_DrawFilledRect(ctx.esi, a);
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_SetDefaultLighting: eax as nglSetAmbientColor leaves it
+DECOMP_FUNC(0023CDA0) {
+    const uint32_t entry = ctx.esp;
+    ctx.eax = decomp::R_SetDefaultLighting();
+    ctx.esp = entry;
+    decomp::ReturnCdecl(ctx);
+}

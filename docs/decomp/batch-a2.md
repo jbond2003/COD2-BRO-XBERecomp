@@ -12,3 +12,14 @@
 | R_SetupFog (the frame's fog handed to the current scene: range, density and color) | 0x2369C0 | tr_main.cpp | instruction by instruction; checked in play, 300 calls, all identical; fog on by 300 made-up cases |
 | RE_DrawText (RE_DrawTextExt with its two defaults put in) | 0x23FC30 | tr_main.cpp | instruction by instruction; checked in play, 100 calls, all identical |
 | RE_TextHeight (a font's text height at a scale, measured on its sample text) | 0x237770 | tr_main.cpp | instruction by instruction; checked in play, 300 calls, all identical |
+| RE_StretchPic (a 2D picture added to the current scene as a quad: rectangle, texture coordinates, color, shader) | 0x2360F0 | tr_main.cpp | instruction by instruction; checked in play, 300 calls, all identical |
+| R_DrawPic (a picture's rectangle put in screen space, then drawn whole by RE_StretchPic) | 0x237590 | tr_main.cpp | instruction by instruction; not reached in play; 300 made-up cases, all identical |
+| RE_SetColor (the color for the pictures that follow, packed from four floats; white for none) | 0x2361A0 | tr_main.cpp | instruction by instruction; checked in play, 300 calls, all identical |
+| R_AddCellModels (a cell's static models each added once a frame) | 0x243FD0 | tr_main.cpp | instruction by instruction; checked in play, 300 calls, all identical |
+| R_SetInstanceColor (an instance's color copied to the frame's scratch memory and its slot marked) | 0x23B2E0 | tr_main.cpp | instruction by instruction; not reached in play; 300 made-up cases incl. no scratch memory, all identical |
+| R_ApplyCachedLighting (a model's cached ambient color and directional lights handed to NGL) | 0x23C380 | tr_main.cpp | instruction by instruction; checked in play, 300 calls, all identical |
+| GLimp_Init (the renderer's default configuration: strings, 640 x 480, 60 Hz) | 0x235AD0 | tr_main.cpp | instruction by instruction; checked in play (its one call), identical; 300 made-up calls, all identical |
+| R_AddFogPass (a scene pushed for the fog pass with its draw as a custom node, then popped) | 0x45EF0 | tr_main.cpp | instruction by instruction; checked in play, 300 calls, all identical; 300 made-up cases, all identical |
+| R_CullPortal (a portal's winding against planes: culled when wholly behind one) | 0x235E30 | tr_main.cpp | instruction by instruction; checked in play, 300 calls, all identical; 300 made-up cases, all identical; a planted change caught |
+| R_DrawFilledRect (a filled rectangle with a shader and a color as a quad of the scene) | 0x23B230 | tr_main.cpp | instruction by instruction; not reached in play; 300 made-up cases, all identical |
+| R_SetDefaultLighting (the default directional light and ambient color, kept once) | 0x23CDA0 | tr_main.cpp | instruction by instruction; checked in play, 300 calls, all identical; 300 made-up cases incl. first calls, all identical |
