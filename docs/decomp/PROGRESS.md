@@ -3407,6 +3407,7 @@
 | CompareByY (qsort comparison by the second float) | 0x2AA110 | core_small.cpp | register for register; play 100 calls, 200 made-up pairs (NaN, equal), all identical |
 | String_OrEmpty (stores a text or the shared empty string) | 0x2B5E80 | core_small.cpp | register for register; play 10 calls, 200 made-up cases, all identical |
 | Left out: Cmd_ExecuteRegisteredCommand | 0x2B1EB0 | - | its decomp passed 80 made-up lines, but a play check of it runs the "map" command twice and the mission never loads; left for when check_run.sh skips it |
+| Bullet_Trace_r (a bullet's path: trace, impact or tracer, on through surfaces it goes through and past entities by calling itself) | 0x0026F0A0 | src/decomp/g_bullet.cpp | not reached in play (its only caller 0x26F670 is never called); tester: 5000 made-up cases on live Oran state, every path including recursion, all identical; play check (30 s) bad 0; a planted change (penetration step 0.25 to 1.0) was caught in all 113 cases on that path |
 
 ## Log
 
@@ -3833,3 +3834,4 @@
 - Large: the capsule sight trace through the world trees (brushes, then mesh triangles) (1 function, `cm_sight.cpp`).
 - Large: a vehicle probe point pushed out of entities, static brushes and triangles (1 function, `g_vehicle_move.cpp`).
 - Core/game: command buffers, 33 script builtins (waits, fields, entity handles, text chains, movers, name map), core container helpers and destructors, Q_strcpy (53 functions, `cmd_buf.cpp`, `scr_builtins.cpp`, `core_small.cpp`).
+- Large (team: writer, tester, reviewer): the recursive bullet trace with penetration, impacts and tracers (1 function, `g_bullet.cpp`).
