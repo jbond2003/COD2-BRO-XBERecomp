@@ -3724,6 +3724,7 @@
 | ScrThread_Create (the same for the other thread list) | 0x2FDD00 | scr_regs.cpp | register for register; play 50 calls; 200 made-up calls, all identical |
 | Scr_PlayAnimBlend (a handle's entity's anim player, its owner's for type 0xb, made when missing, given a blended anim) | 0x3016F0 | scr_regs.cpp | register for register; play 100 calls (both entity kinds); 200 made-up calls replaying a real call's arguments on made-up entities (no player, real player, owner's player made new with the anim call stubbed), all identical |
 | Scr_PlayAnim (the same for a plain anim) | 0x301910 | scr_regs.cpp | register for register; play 300 calls (type 0xb only); 200 made-up calls as above covering the other kind, all identical |
+| Player_UpdateCursorHints (the hint under the crosshair each frame: mount and turret checks, the use list walk over items, doors, triggers, actors and vehicles, the hint and its string) | 0x00267E10 | g_cursorhints.cpp | instruction by instruction (team B: writer, tester, reviewer); play check 300 calls identical; 5,000 made-up cases (two seeds) against the original with made-up use lists and forced callee results, all 51 branches both ways and all jump table cases, all identical; planted changes (hint 0x8C -> 0x8D, a skipped client re-read) caught |
 
 ## Log
 
@@ -4160,3 +4161,4 @@
 - Large (team): the vehicle's plane clipping slide move (1 function, `g_vehicle_move.cpp`).
 - Small (Jonathan's PC): actor grenade, eye, sight and turret wrappers, bad places, ragdoll and vehicle physics helpers, trigger callbacks, artillery and hurt thinks, fog and screenshot commands, renderer entry points (60 functions, `ai_phys_small.cpp`, `g_ents_small.cpp`); a planted change in each batch caught in every case.
 - Core/game: core helpers (random range, bit sets, handle tables, string hash, vectors, map erases) and script helpers (field accessors, notify waits, thread creation, scripted anim calls) (56 functions, `core_regs.cpp`, `scr_regs.cpp`).
+- Large (team): the cursor hint each frame: mount and turret checks, the use list walk, the hint and its string (1 function, `g_cursorhints.cpp`).
