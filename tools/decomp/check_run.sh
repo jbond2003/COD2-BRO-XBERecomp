@@ -27,8 +27,10 @@ cp -aL "$REPO/.local/decomp_hdd" hdd
 # Profile_SetDefaults (0x32CF50) makes a cvar on its first call at start up, whose allocation sets up host memory;
 # CopyString and Cvar_Get (0x299C80, 0x29C2D0) make such allocations too (checked by made-up calls);
 # Pak_UpdateLoadProgress (0x28E180) calls the loading screen's progress callback, which reads the clock (checked by
-# made-up calls with a callback that only returns)
-env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=0028B960,0028B6A0,0008E560,000A98A0,000AA370,000A7920,002CE9C0,002C8F60,000C6080,002C8C20,0030EF20,002AC450,00055E40,002C7A90,002CD450,002F2E40,00310010,00313CE0,000CB200,0033AC10,00335180,00333BB0,00335460,0032E6A0,0032CF50,0028E180,00299C80,0029C2D0 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
+# made-up calls with a callback that only returns); Movie_DrawFrame (0x30FE00) writes the sound clock and
+# SinglePlayerMenu_Update (0x336460) runs the loading pump with clock timer floats (0x95F45C, 0x95F468): both differ on
+# faster machines
+env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=0028B960,0028B6A0,0008E560,000A98A0,000AA370,000A7920,002CE9C0,002C8F60,000C6080,002C8C20,0030EF20,002AC450,00055E40,002C7A90,002CD450,002F2E40,00310010,00313CE0,000CB200,0033AC10,00335180,00333BB0,00335460,0032E6A0,0032CF50,0028E180,00299C80,0029C2D0,0030FE00,00336460 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
 PID=$!
 press() { echo "$1" > cmd; sleep "$2"; }
 sleep 12
