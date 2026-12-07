@@ -170,6 +170,27 @@ JCC = {'je': 'jz', 'jne': 'jnz', 'jae': 'jnb', 'jnc': 'jnb', 'jc': 'jb', 'jna': 
        'jge': 'jnl', 'jng': 'jle', 'jg': 'jnle', 'jpe': 'jp', 'jpo': 'jnp'}
 
 
+FLAG_SETTERS = ('cmp', 'test', 'add', 'sub', 'and', 'or', 'xor', 'shl', 'shr', 'sar', 'inc', 'dec', 'neg', 'imul',
+                'mul', 'comiss', 'ucomiss', 'call', 'ret', 'jmp')
+
+
+def flags_read_late(ins, i, labels):
+    """whether a jcc/setcc reads the flags set at ins[i] after some other instruction has run in between"""
+    between = False
+    for va, text in ins[i + 1:]:
+        if va in labels:
+            return False
+        mnem = text.partition(' ')[0]
+        if mnem.startswith('set') or (mnem.startswith('j') and mnem != 'jmp'):
+            if between:
+                return True
+            continue
+        if mnem in FLAG_SETTERS:
+            return False
+        between = True
+    return False
+
+
 def draft(addr, nm):
     ins, labels = listing(addr)
     if ins is None:
@@ -177,6 +198,7 @@ def draft(addr, nm):
     end = ins[-1][0] + 16
     nexts = {ins[i][0]: (ins[i + 1][0] if i + 1 < len(ins) else None) for i in range(len(ins))}
     out, todo, flags, calls = [], 0, None, []
+    prev_flags = None
     pending_push = 0
     for i, (va, text) in enumerate(ins):
         if va in labels:
@@ -207,6 +229,8 @@ def draft(addr, nm):
             elif mnem == 'call':
                 t = Op(ops[0], 32)
                 target = '0x%08X' % t.value if t.kind == 'imm' else t.read()
+                if nxt is None:
+                    raise ValueError('a call as the last instruction: its return address is not known')
                 line = 'CallAt(c, %s, 0x%08X);' % (target, nxt)
                 if t.kind == 'imm':
                     calls.append((t.value, nxt, pending_push))
@@ -338,12 +362,26 @@ def draft(addr, nm):
         except (ValueError, KeyError, IndexError, AttributeError) as e:
             line = '// TODO: %s (%s)' % (text, e)
             todo += 1
+        if flags is not None and flags is not prev_flags and flags_read_late(ins, i, labels):
+            # an instruction between the flag setter and its jcc/setcc may change what the condition reads: keep the
+            # operands as they are now
+            kind, a, b, size = flags
+            if kind == 'fcmp':
+                cap = 'flags_fa = %s; flags_fb = %s;' % (a, b)
+                flags = (kind, 'flags_fa', 'flags_fb', size)
+            else:
+                cap = ('flags_a = %s;' % a if a != 'flags_a' else '') + (' flags_b = %s;' % b if b is not None else '')
+                flags = (kind, 'flags_a', 'flags_b' if b is not None else None, size)
+            line = cap.strip() if line.startswith('//') else '%s %s' % (line, cap.strip())
+        prev_flags = flags
         out.append('    %s  // %08X %s' % (line, va, text) if not line.startswith('//') else '    ' + line + ('' if text in line else '  // %08X %s' % (va, text)))
     # labels never jumped to are dropped
     used = set(int(x, 16) for x in re.findall(r'goto loc_([0-9A-F]{8})', '\n'.join(out)))
     out = [l for l in out if not (re.match(r'loc_[0-9A-F]{8}:$', l) and int(l[4:12], 16) not in used)]
     body = '\n'.join(out)
-    pre = '    uint32_t flags_a = 0;\n    (void)flags_a;\n' if 'flags_a' in body else ''
+    pre = ''.join('    %s %s = 0;\n    (void)%s;\n' % (t, v, v) for t, v in
+                  (('uint32_t', 'flags_a'), ('uint32_t', 'flags_b'), ('float', 'flags_fa'), ('float', 'flags_fb'))
+                  if v in body)
     fn = nm or 'Func_%08X' % addr
     head = '// DRAFT %08X %s: %d instructions%s\n' % (addr, fn, len(ins), ', %d TODO' % todo if todo else ', complete')
     code = head + 'void %s(X86Context& c) {\n%s%s\n}\n' % (fn, pre, body)
