@@ -17,7 +17,6 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x00264060 | Player_GetUseList | 635 | gathering and sorting usable entities |
 | 0x002DE420 | Vehicle_Controller (G_DObjSetBoneRotation) | 1056 | very large bone and controller math |
 | 0x0014D0A0 | BroScr_PanzerIVSetDifficultyHealth | 1102 | very large script builtin |
-| 0x002E9AF0 | SV_Trace | 279 | the world trace then each entity in the box clipped (capsule and box paths), many register arguments and a large frame of trace results; close to the size limit and too big to finish and check comfortably |
 | 0x00043500 | Heap_Malloc | 403 | the zone allocator's bins, splitting and system allocation; its state spans the whole heap, so a made-up test means building heaps by hand |
 | 0x002EA4F0 | S_UpdateAmbientEmitters | 248 | the ambient emitters' state machine (a five-way jump table), sound starts and random waits per emitter; near the size limit and long to set up off the play path |
 | 0x000C3700 | SndSys_Update | 527 | the sound system's frame: every voice's hardware slot, DirectSound calls and the sound clock |
