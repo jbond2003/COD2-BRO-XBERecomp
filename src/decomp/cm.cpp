@@ -1306,6 +1306,140 @@ uint32_t ClosestPointOnTriangle(uint32_t out, uint32_t va, uint32_t vb, uint32_t
     return copy(vp);
 }
 
+// CM_SphereTriangleContact: the contact of a sphere (center, radius) with a triangle v0 v1 v2 of plane `plane`, on
+// packed SSE. With d0, d1, d2 the corners less the center (four lanes) and every dot product summed x + y, then + z:
+// none (al 0) when the center's distance to the plane, dist = d0.plane, is above 0 or below -radius. Else the point
+// of the triangle nearest the center, relative to it, goes to `normal`: a corner (di.di at most both other di.dj), an
+// edge (the two corners' weights from the 2x2 Gram determinants, (u d_i + w d_j) / (u + w) by the reciprocal of
+// 0x0083eb20) or, when inside, the face: then `point` is center + dist * plane and `normal` the plane (al 1). An edge
+// or corner contact needs its squared length above 0x0083ed50 and at most radius squared: `point` is center plus it
+// and `normal` it over minus its length (an x87 square root), al 1; else al 0. Returns al
+uint8_t CM_SphereTriangleContact(uint32_t normal, uint32_t plane, uint32_t point, uint32_t center, float radius,
+                                 uint32_t v0, uint32_t v1, uint32_t v2) {
+    auto load = [](uint32_t v, float out[4]) {
+        for (uint32_t k = 0; k < 4; k++) out[k] = at<float>(v, k * 4);
+    };
+    auto dot = [](const float u[4], const float v[4]) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = u[k] * v[k];
+        const float xy = m[0] + m[1];
+        return xy + m[2];
+    };
+    float c[4], n[4], d0[4], d1[4], d2[4];
+    load(center, c);
+    load(plane, n);
+    load(v0, d0);
+    for (uint32_t k = 0; k < 4; k++) d0[k] = d0[k] - c[k];
+    const float dist = dot(d0, n);
+    if (dist > 0.0f) return 0;
+    const float below = 0.0f - radius;
+    if (below > dist) return 0;
+    load(v1, d1);
+    load(v2, d2);
+    for (uint32_t k = 0; k < 4; k++) d1[k] = d1[k] - c[k], d2[k] = d2[k] - c[k];
+    const float a00 = dot(d0, d0), a01 = dot(d0, d1), a02 = dot(d0, d2);
+    float len2;
+    auto store = [&](const float v[4]) {
+        for (uint32_t k = 0; k < 4; k++) at<float>(normal, k * 4) = v[k];
+    };
+    // (s * du) + (t * dv), stored, then its squared length read back
+    auto edge = [&](float s, const float du[4], float t, const float dv[4]) {
+        float r[4];
+        for (uint32_t k = 0; k < 4; k++) {
+            const float a = s * du[k];
+            const float b = t * dv[k];
+            r[k] = a + b;
+        }
+        store(r);
+        float back[4];
+        load(normal, back);
+        return dot(back, back);
+    };
+    // the plane contact: the face holds the center's projection
+    auto face = [&] {
+        float pn[4], cc[4], p[4];
+        load(plane, pn);
+        load(center, cc);
+        for (uint32_t k = 0; k < 4; k++) {
+            const float s = dist * pn[k];
+            p[k] = cc[k] + s;
+        }
+        for (uint32_t k = 0; k < 4; k++) at<float>(point, k * 4) = p[k];
+        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(normal, k * 4) = at<uint32_t>(plane, k * 4);
+        return uint8_t(1);
+    };
+    if (a01 >= a00 && a02 >= a00) {
+        store(d0);
+        len2 = a00;
+    } else {
+        const float a11 = dot(d1, d1), a12 = dot(d1, d2);
+        if (a01 >= a11 && a12 >= a11) {
+            store(d1);
+            len2 = a11;
+        } else {
+            const float a22 = dot(d2, d2);
+            if (a02 >= a22 && a12 >= a22) {
+                store(d2);
+                len2 = a22;
+            } else {
+                const float one = g(0x0083EB20);
+                bool done = false;
+                if (a11 >= a01 && a00 >= a01) {  // edge d0 d1
+                    const float u = a00 - a01, w = a11 - a01;
+                    const float e0 = a12 * u;
+                    const float e1 = a02 * w;
+                    const float e = e0 + e1;
+                    const float p0 = a11 * a00;
+                    const float p1 = a01 * a01;
+                    if (e >= p0 - p1) {
+                        const float inv = one / (u + w);
+                        len2 = edge(inv * w, d0, inv * u, d1);
+                        done = true;
+                    }
+                }
+                if (!done && a22 >= a02 && a00 >= a02) {  // edge d0 d2
+                    const float u = a00 - a02, w = a22 - a02;
+                    const float e0 = a12 * u;
+                    const float e1 = a01 * w;
+                    const float e = e0 + e1;
+                    const float p0 = a22 * a00;
+                    const float p1 = a02 * a02;
+                    if (e >= p0 - p1) {
+                        const float inv = one / (u + w);
+                        len2 = edge(inv * w, d0, inv * u, d2);
+                        done = true;
+                    }
+                }
+                if (!done) {  // edge d1 d2, else the face
+                    if (!(a22 >= a12 && a11 >= a12)) return face();
+                    const float u = a22 - a12, w = a11 - a12;
+                    const float p0 = a11 * a22;
+                    const float e0 = a01 * u;
+                    const float e1 = a02 * w;
+                    const float e = e1 + e0;
+                    const float p1 = a12 * a12;
+                    if (!(e >= p0 - p1)) return face();
+                    const float inv = one / (w + u);
+                    len2 = edge(inv * u, d1, inv * w, d2);
+                }
+            }
+        }
+    }
+    if (!(len2 > g(0x0083ED50))) return 0;
+    const float r2 = radius * radius;
+    if (!(r2 >= len2)) return 0;
+    const double root = X87(std::sqrt(double(len2)));
+    float v[4], cc[4], p[4];
+    load(normal, v);
+    load(center, cc);
+    for (uint32_t k = 0; k < 4; k++) p[k] = cc[k] + v[k];
+    for (uint32_t k = 0; k < 4; k++) at<float>(point, k * 4) = p[k];
+    const float neg = float(-root);
+    load(normal, v);
+    for (uint32_t k = 0; k < 4; k++) at<float>(normal, k * 4) = v[k] / neg;
+    return 1;
+}
+
 // CM_SphereTouchesTriangle: 0 when the plane distance of the sphere's center is further than the radius (an x87
 // compare); else the center projected onto the plane, and its side of the three edges (packed cross products on yzx
 // shuffles, dotted with the normal) against the limits at 0x0082e680: inside all three is 1, else the closest point
@@ -5585,3 +5719,11 @@ DECOMP_FUNC(00379D00) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(00379D10) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(00379D20) { decomp::ReturnCdecl(ctx); }
 DECOMP_FUNC(00379D30) { decomp::ReturnCdecl(ctx); }
+
+// the normal out in eax, the plane in edx, the point out in esi; center, radius, v0, v1, v2 on the stack; al the answer
+DECOMP_FUNC(0001D340) {
+    const uint8_t r = decomp::CM_SphereTriangleContact(ctx.eax, ctx.edx, ctx.esi, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1),
+                                                       decomp::Arg(ctx, 2), decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
+    ctx.eax = (ctx.eax & 0xFFFFFF00u) | r;
+    decomp::ReturnCdecl(ctx);
+}

@@ -28,7 +28,6 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x0023A590 | DObj_TraceBoneBoxes | 510 | traces against every bone box of a model, much float math |
 | 0x002DF880 | DObj_UpdateSkeletons | 528 | every model's skeleton rebuilt |
 | 0x002F20A0 | CL_Init | 305 | the client's whole init (cvars, commands, renderer); runs once at boot |
-| 0x0001D340 | CM_SphereTriangleContact | 335 | sphere against triangle contact: packed SSE edge and face cases, float exactness |
 | 0x000ADF20 | CM_Mesh_IntersectRay | 371 | ray against a mesh's triangles through its tree, many float branches |
 | 0x000AE500 | CM_TriMesh_TraceSegment | 313 | segment trace through a triangle mesh, aligned frames and packed SSE |
 | 0x002C10E0 | AddWindingToConvexHull | 408 | hull merge with heap windings and plane tests; many error paths stop the game (int3) |
