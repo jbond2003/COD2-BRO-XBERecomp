@@ -33,15 +33,12 @@ cp -aL "$REPO/.local/decomp_hdd" hdd
 # RE_EndFrame (0x235FE0) runs nglEndFrame, whose frame timing and counters follow the clock (checked by made-up calls)
 # UIMenuItem_Accept (0x11EE0) and the title menu's close (0x12280) start the profile load through their callee, which
 # opens files: the second run gets new host file handle numbers (0x920DA0, 0x920EAC) (checked by made-up calls)
-<<<<<<< HEAD
 # Sys_QueEvent (0x222FA0) stamps events with the clock; SCR_UpdateLoadingIconForced (0x299780) and
 # CL_UpdateLoadingProgress (0x2F2B00) animate the loading screen by it; SV_InitGameProgs (0x2F2D30) seeds the game with
 # Com_Milliseconds; StreamRequest_OpenFile (0x291EB0) opens a file and starts a host read, so run twice it opens two
 # (all checked by made-up calls)
 # DifficultyMenu_HandleSelect (0x12F10) and UIDialog_HandleSelect (0x329FA0) start a load or a profile action (host file
 # handles and counters differ in the second run, as UIMenu_OnAccept); checked by made-up calls
-env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=00012F10,00329FA0,00291EB0,00222FA0,00299780,002F2B00,002F2D30,00235FE0,0028B960,0028B6A0,0008E560,000A98A0,000AA370,000A7920,002CE9C0,002C8F60,000C6080,002C8C20,0030EF20,002AC450,00055E40,002C7A90,002CD450,002F2E40,00310010,00313CE0,000CB200,0033AC10,00335180,00333BB0,00335460,0032E6A0,0032CF50,0028E180,00299C80,0029C2D0,0030FE00,00336460,00011EE0,00012280 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
-=======
 # Mem_AllocPhysicalPools (0x43FB0) and the pool getters that call it on first use (0x44040 to 0x440E0) take host
 # physical memory, which a second run cannot have again; the file system's mutex release, opens, reads, request queue
 # and alertable sleep (0xC9230 to 0xCBC00) and the save device's mount, open and close (0xD12C0 to 0xD2140) act on host
@@ -49,8 +46,7 @@ env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=00012F10,00329FA0,00291EB0,0
 # waits forever; DSound_Alloc and DSound_CreateObject (0xDDA60, 0xDCE20) take host memory; nglRenderTranslucentList
 # and nglDrawQuad_Forward (0x754F0, 0x79010) and the dialog's draws (0x314550, 0x3145C0) write the push buffer at the
 # host's put pointer, and the overlay's sound opens files (host handle numbers); all checked by made-up calls
-env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=00235FE0,0028B960,0028B6A0,0008E560,000A98A0,000AA370,000A7920,002CE9C0,002C8F60,000C6080,002C8C20,0030EF20,002AC450,00055E40,002C7A90,002CD450,002F2E40,00310010,00313CE0,000CB200,0033AC10,00335180,00333BB0,00335460,0032E6A0,0032CF50,0028E180,00299C80,0029C2D0,0030FE00,00336460,00011EE0,00012280,00043FB0,00044040,00044060,000440A0,000440C0,000440E0,000C9230,000C9D40,000C9D60,000CAD40,000CAE10,000CAE70,000CAED0,000CBA40,000CBB70,000CBC00,000D12C0,000D1300,000D17B0,000D2140,000DDA60,000DCE20,000754F0,00079010,00314550,003145C0 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
->>>>>>> decomp-a1
+env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=00012F10,00329FA0,00291EB0,00222FA0,00299780,002F2B00,002F2D30,00235FE0,0028B960,0028B6A0,0008E560,000A98A0,000AA370,000A7920,002CE9C0,002C8F60,000C6080,002C8C20,0030EF20,002AC450,00055E40,002C7A90,002CD450,002F2E40,00310010,00313CE0,000CB200,0033AC10,00335180,00333BB0,00335460,0032E6A0,0032CF50,0028E180,00299C80,0029C2D0,0030FE00,00336460,00011EE0,00012280,00043FB0,00044040,00044060,000440A0,000440C0,000440E0,000C9230,000C9D40,000C9D60,000CAD40,000CAE10,000CAE70,000CAED0,000CBA40,000CBB70,000CBC00,000D12C0,000D1300,000D17B0,000D2140,000DDA60,000DCE20,000754F0,00079010,00314550,003145C0 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
 PID=$!
 press() { echo "$1" > cmd; sleep "$2"; }
 sleep 12
