@@ -7,7 +7,6 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x00267E10 | Player_UpdateCursorHints | 312 | many traces and entity cases each frame |
 | 0x00254060 | Vehicle_PlayerInputToMove | 345 | vehicle controls, float math with many branches |
 | 0x0026F0A0 | Bullet_Trace_r | 349 | recursive bullet trace with penetration, surface types |
-| 0x00267020 | G_TryPushingEntity | 351 | mover push with backup and restore of entity state |
 | 0x002EDA30 | G_FreeEntityContents | 363 | frees an entity's every subsystem; hard to test without freeing live entities |
 | 0x0025BD10 | Vehicle_SlideMove | 382 | trace and clip loop, float exactness |
 | 0x00259DF0 | Vehicle_ClipAgainstEntities | 415 | entity gathering and clipping |
