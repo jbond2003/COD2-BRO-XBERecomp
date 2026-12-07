@@ -1,5 +1,6 @@
 // The server game's vehicles, their move: Vehicle_SlideMove, the vehicle's body (its vehicle slot, entity +0x248) moved
-// by its velocity and kept off the entities around it, then pushed by what it hit.
+// by its velocity and kept off the entities around it, then pushed by what it hit; Vehicle_ClipAgainstEntities, a
+// probe's end pushed out of those entities, the brushes and the triangles gathered around it.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -21,6 +22,10 @@ constexpr uint32_t kClipAgainstEntities = 0x00259DF0;  // Vehicle_ClipAgainstEnt
 constexpr uint32_t kCrtSqrt = 0x0033ACF4;              // __CIsqrt: its argument and result on the x87 stack
 constexpr uint32_t kVectorNormalize2 = 0x002975C0;     // VectorNormalize2 (in in esi, out in edi)
 constexpr uint32_t kApplyPush = 0x0025A400;            // Vehicle_ApplyPush(ent, dir, scale, spin, extra)
+constexpr uint32_t kEntityHandles = 0x0097A968;        // {entity, its handle's upper bits} per entity number (0x540)
+constexpr uint32_t kGetEntityMatrix = 0x002DE120;      // G_GetEntityMatrix(ent, out 4x4), stdcall
+constexpr uint32_t kPushPointOutOfBrush = 0x002C6400;  // CM_PushPointOutOfBrush(out; brush in eax, point in esi, radius in xmm2): al
+constexpr uint32_t kPushSphereOutOfTriangle = 0x002D1F30;  // CM_PushSphereOutOfTriangle(radius, v0, v1, v2, plane; point in eax): al
 
 uint32_t R32(uint32_t a) { return kernel::R32(a); }
 void W32(uint32_t a, uint32_t v) { kernel::W32(a, v); }
@@ -62,6 +67,45 @@ X86Xmm Div(const X86Xmm& a, const X86Xmm& b) {
     for (int i = 0; i < 4; i++) v.f[i] = a.f[i] / b.f[i];
     return v;
 }
+X86Xmm Sub(const X86Xmm& a, const X86Xmm& b) {
+    X86Xmm v;
+    for (int i = 0; i < 4; i++) v.f[i] = a.f[i] - b.f[i];
+    return v;
+}
+// maxps / minps: the second operand when the two are unordered
+X86Xmm Max(const X86Xmm& a, const X86Xmm& b) {
+    X86Xmm v;
+    for (int i = 0; i < 4; i++) v.f[i] = sse_max(a.f[i], b.f[i]);
+    return v;
+}
+X86Xmm Min(const X86Xmm& a, const X86Xmm& b) {
+    X86Xmm v;
+    for (int i = 0; i < 4; i++) v.f[i] = sse_min(a.f[i], b.f[i]);
+    return v;
+}
+// shufps a, b, imm
+X86Xmm Shuf(const X86Xmm& a, const X86Xmm& b, uint32_t imm) {
+    X86Xmm v;
+    v.u[0] = a.u[imm & 3];
+    v.u[1] = a.u[(imm >> 2) & 3];
+    v.u[2] = b.u[(imm >> 4) & 3];
+    v.u[3] = b.u[(imm >> 6) & 3];
+    return v;
+}
+// one lane in all four (shufps v, v, lane * 0x55)
+X86Xmm Lane(const X86Xmm& a, uint32_t i) {
+    X86Xmm v;
+    for (uint32_t& x : v.u) x = a.u[i];
+    return v;
+}
+// the sum of the first three lanes into lane 0 (two addss), the other lanes kept
+X86Xmm Sum3(X86Xmm v, X86Context& ctx, int r1, int r2) {
+    ctx.xmm[r2] = Lane(v, 2);
+    ctx.xmm[r1] = Lane(v, 1);
+    v.f[0] = v.f[0] + ctx.xmm[r1].f[0];
+    v.f[0] = v.f[0] + ctx.xmm[r2].f[0];
+    return v;
+}
 
 // a call at the game's esp with its return address: the arguments pushed below esp, the registers as they stand in
 // ctx; eax, ecx, edx, the xmm and x87 registers come back as the callee leaves them, and esp at its arguments (the
@@ -90,6 +134,309 @@ float Sqrt(uint32_t esp, uint32_t ret, uint32_t slot) {
 }
 
 }  // namespace
+
+// Vehicle_ClipAgainstEntities(self, triangles, brushes, entities, point, radius, out): the point (a sphere of radius)
+// pushed out of what is around the vehicle, into out (first a copy of the point). Each listed entity (numbers from
+// +0x30 of the entities list, its count at +0) still alive, not self, with collision data (+0xdc): the point is taken
+// into the entity's space (G_GetEntityMatrix); a box (its +0x134 flag 0x800000) pushes it out to the radius when it is
+// within the radius of the box (+0x10 .. +0x20) and below its top along the third axis (closer than 0x83eef8), a
+// brush model pushes it out of each of its brushes (+0x04, 0x40 bytes each) it is below the top of
+// (CM_PushPointOutOfBrush), and the result goes back to world space. Then the static brushes ({list +0x800, count
+// +0x804}) below whose top the point is, and the triangles ({list +0x1000 of {model, triangle}, count +0x1004}) whose
+// plane is not near flat (|normal z| up to 0x83ed28) and that the point is not behind
+// (CM_PushSphereOutOfTriangle). Returns al: something pushed it. The frame (0x104 bytes, aligned) and its locals, the
+// calls and their registers are the game's, as are the registers it leaves
+uint32_t Vehicle_ClipAgainstEntities(uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    X86Xmm* x = ctx.xmm;
+    // push ebp; mov ebp, esp; and esp, -16; sub esp, 0x104; push ebx; push esi; push edi
+    const uint32_t frame = entry - 4;
+    W32(frame, ctx.ebp);
+    ctx.ebp = frame;
+    const uint32_t aligned = frame & ~15u;
+    auto arg = [&](uint32_t i) { return R32(frame + 8 + i * 4); };
+    const uint32_t s = aligned - 0x110;
+    W32(s + 8, ctx.ebx);
+    W32(s + 4, ctx.esi);
+    uint8_t& hit = title_global<uint8_t>(s + 0x17);
+    // out = point
+    {
+        const uint32_t point = arg(4);
+        ctx.esi = ctx.ecx = arg(6);
+        uint32_t w[4];
+        for (uint32_t i = 0; i < 4; i++) {
+            w[i] = R32(point + i * 4);
+            W32(ctx.ecx + i * 4, w[i]);
+        }
+        ctx.edx = w[2];
+    }
+    ctx.eax = arg(3);
+    W32(s, ctx.edi);
+    hit = 0;
+    W32(s + 0x4C, 0);
+
+    // the entities
+    if (int32_t(R32(ctx.eax)) > 0) {
+        ctx.eax += 0x30;
+        W32(s + 0x18, ctx.eax);
+        do {
+            const bool reached = [&] {
+                ctx.ecx = R32(R32(s + 0x18));
+                ctx.eax = ctx.ecx & 0xFFF;
+                if (int32_t(ctx.eax) >= 0x540) return false;
+                ctx.edx = R32(ctx.eax * 8 + kEntityHandles + 4);
+                ctx.ecx >>= 12;
+                if (ctx.ecx != ctx.edx) return false;  // a stale handle
+                ctx.ebx = R32(ctx.eax * 8 + kEntityHandles);
+                if (ctx.ebx == 0 || ctx.ebx == arg(0)) return false;
+                ctx.eax = at<uint32_t>(ctx.ebx, 0xDC);
+                if (ctx.eax == 0) return false;
+                // its matrix: axes at s + 0x90, 0xa0, 0xb0, origin at s + 0xc0; a copy of the axes at s + 0xe0
+                const uint32_t matrix = s + 0x90;
+                ctx.edx = matrix;
+                GameCall(s, 0x00259E9E, kGetEntityMatrix, {ctx.ebx, matrix});
+                const uint32_t out = ctx.esi;
+                ctx.eax = R32(out);
+                ctx.ecx = R32(out + 4);
+                ctx.edx = R32(out + 8);
+                W32(s + 0x50, ctx.eax);
+                ctx.eax = R32(out + 12);
+                W32(s + 0x54, ctx.ecx);
+                for (uint32_t i = 0; i < 0x30; i += 4) W32(s + 0xE0 + i, R32(matrix + i));
+                ctx.ecx = 0, ctx.esi = s + 0xC0, ctx.edi = s + 0x110;
+                // the axes' columns
+                x[5] = Load4(s + 0xF0);
+                x[2] = Load4(s + 0xE0);
+                x[4] = Load4(s + 0x100);
+                const uint32_t model = ctx.edi = at<uint32_t>(ctx.ebx, 0xDC);
+                x[0] = Shuf(x[2], x[5], 0x44);
+                x[2] = Shuf(x[2], x[5], 0xEE);
+                x[1] = x[0];
+                x[0] = Shuf(x[0], x[4], 0x5D);
+                x[3] = x[0];
+                x[1] = Shuf(x[1], x[4], 0x08);
+                W32(s + 0x5C, ctx.eax);
+                const bool box = (at<uint32_t>(ctx.ebx, 0x134) & 0x800000) != 0;
+                x[2] = Shuf(x[2], x[4], 0xA8);
+                x[4] = Load4(s + 0xC0);
+                W32(s + 0x58, ctx.edx);
+                // the point in the entity's space (s + 0x60)
+                x[0] = Sub(Load4(s + 0x50), x[4]);
+                x[5] = Lane(x[0], 2);
+                x[2] = Mul(x[2], x[5]);
+                x[5] = Lane(x[0], 1);
+                x[3] = Mul(x[3], x[5]);
+                x[5] = Lane(x[0], 0);
+                x[1] = Mul(x[1], x[5]);
+                x[1] = Add(x[1], x[3]);
+                x[0] = Add(x[1], x[2]);
+                Store4(s + 0x60, x[0]);
+                if (box) {
+                    // below the box's top along the third axis
+                    x[2] = Load4(model + 0x20);
+                    x[3] = Load4(s + 0xB0);
+                    x[1] = Mul(Sub(x[0], x[2]), x[3]);
+                    x[1] = Sum3(x[1], ctx, 6, 5);
+                    Store4(s + 0xD0, x[1]);
+                    x[1] = Low(g(0x0083EEF8));
+                    if (!(x[1].f[0] > F32(s + 0xD0))) return true;
+                    // the box's nearest point, within the radius (and not at the point)
+                    x[1] = Load4(model + 0x10);
+                    x[5] = Min(Max(x[0], x[1]), x[2]);
+                    x[2] = Sub(x[0], x[5]);
+                    x[1] = Mul(x[2], x[2]);
+                    x[1] = Sum3(x[1], ctx, 6, 5);
+                    Store4(s + 0x80, x[1]);
+                    x[1] = Low(F32(frame + 0x1C));
+                    x[5] = x[1];
+                    x[5].f[0] = x[5].f[0] * x[1].f[0];
+                    x[1] = Low(F32(s + 0x80));
+                    if (!(x[5].f[0] > x[1].f[0])) return true;
+                    if (!(x[1].f[0] > g(0x0083EB4C))) return true;
+                    // pushed out along it to the radius (plus 0x83eb94)
+                    x87_push(ctx, double(F32(s + 0x80)));
+                    ctx.ecx = arg(6);
+                    X87_ST(0) = X87(std::sqrt(X87_ST(0)));
+                    hit = 1;
+                    WF32(s + 0x1C, float(X87_ST(0)));
+                    x87_push(ctx, double(F32(frame + 0x1C)));
+                    X87_ST(0) = X87(X87_ST(0) - X87_ST(1));
+                    x[1] = Splat(F32(s + 0x1C));
+                    x[5] = x[1];
+                    X87_ST(0) = X87(X87_ST(0) + double(g(0x0083EB94)));
+                    x[2] = Div(x[2], x[5]);
+                    WF32(s + 0x1C, float(X87_ST(0)));
+                    x87_pop(ctx);
+                    x[1] = Splat(F32(s + 0x1C));
+                    x87_pop(ctx);
+                    x[1] = Mul(x[1], x[2]);
+                    x[2] = Load4(s + 0xA0);
+                    x[0] = Add(x[0], x[1]);
+                    // back to world space
+                    x[1] = Lane(x[0], 2);
+                    x[3] = Mul(x[3], x[1]);
+                    x[1] = Lane(x[0], 1);
+                    x[2] = Mul(x[2], x[1]);
+                    x[1] = Lane(x[0], 0);
+                    x[0] = Mul(Load4(s + 0x90), x[1]);
+                    x[4] = Add(x[4], x[0]);
+                    x[4] = Add(x[4], x[2]);
+                    x[4] = Add(x[4], x[3]);
+                    Store4(ctx.ecx, x[4]);
+                    return true;
+                }
+                // a brush model: each brush it is below the top of
+                ctx.eax = R32(model);
+                ctx.ebx = 0;
+                W32(s + 0x1C, 0);
+                if (ctx.eax != 0) {
+                    do {
+                        const uint32_t brush = ctx.eax = R32(model + 4) + ctx.ebx;
+                        ctx.edx = brush + 0x20;
+                        for (uint32_t i = 0; i < 16; i += 4) W32(s + 0x30 + i, R32(brush + 0x20 + i));
+                        ctx.ecx = R32(brush + 0x28);
+                        ctx.edx = R32(brush + 0x2C);
+                        x[1] = Load4(s + 0x30);
+                        ctx.ecx = brush + 0x10;
+                        for (uint32_t i = 0; i < 16; i += 4) W32(s + 0x20 + i, R32(brush + 0x10 + i));
+                        ctx.edx = R32(brush + 0x18);
+                        ctx.ecx = R32(brush + 0x1C);
+                        x[2] = Add(Load4(s + 0x20), x[1]);
+                        x[1] = Mul(Sub(x[0], x[2]), Load4(s + 0xB0));
+                        x[1] = Sum3(x[1], ctx, 3, 2);
+                        Store4(s + 0x70, x[1]);
+                        x[1] = Low(g(0x0083EEF8));
+                        if (x[1].f[0] > F32(s + 0x70)) {
+                            x[2] = Low(F32(frame + 0x1C));
+                            ctx.edx = s + 0x60;
+                            ctx.esi = ctx.edx;
+                            GameCall(s, 0x0025A137, kPushPointOutOfBrush, {s + 0x60});
+                            const uint8_t was = hit;
+                            x[0] = Load4(s + 0x60);
+                            x[4] = Load4(s + 0xC0);
+                            ctx.ecx = (ctx.ecx & 0xFFFFFF00u) | uint8_t(was | uint8_t(ctx.eax));
+                            hit = uint8_t(ctx.ecx);
+                        }
+                        ctx.eax = R32(s + 0x1C) + 1;
+                        ctx.ecx = R32(model);
+                        ctx.ebx += 0x40;
+                        W32(s + 0x1C, ctx.eax);
+                    } while (ctx.eax < ctx.ecx);
+                }
+                // back to world space
+                x[3] = Load4(s + 0xA0);
+                ctx.eax = arg(6);
+                x[2] = Lane(x[0], 2);
+                x[1] = Mul(Load4(s + 0xB0), x[2]);
+                x[2] = Lane(x[0], 1);
+                x[3] = Mul(x[3], x[2]);
+                x[2] = Lane(x[0], 0);
+                x[0] = Mul(Load4(s + 0x90), x[2]);
+                x[4] = Add(x[4], x[0]);
+                x[4] = Add(x[4], x[3]);
+                x[4] = Add(x[4], x[1]);
+                Store4(ctx.eax, x[4]);
+                return true;
+            }();
+            if (reached) ctx.esi = arg(6);
+            ctx.eax = R32(s + 0x4C) + 1;
+            ctx.edi = R32(s + 0x18) + 4;
+            ctx.ecx = arg(3);
+            ctx.edx = R32(ctx.ecx);
+            W32(s + 0x4C, ctx.eax);
+            W32(s + 0x18, ctx.edi);
+        } while (int32_t(ctx.eax) < int32_t(ctx.edx));
+    }
+
+    // the static brushes the point is below the top of
+    ctx.ebx = arg(2);
+    ctx.eax = at<uint32_t>(ctx.ebx, 0x804);
+    ctx.edi = 0;
+    W32(s + 0x18, ctx.eax);
+    if (int32_t(ctx.eax) > 0) {
+        do {
+            const uint32_t brush = ctx.eax = R32(at<uint32_t>(ctx.ebx, 0x800) + ctx.edi * 4);
+            for (uint32_t i = 0; i < 16; i += 4) W32(s + 0x20 + i, R32(brush + 0x20 + i));
+            x[0] = Load4(s + 0x20);
+            for (uint32_t i = 0; i < 16; i += 4) W32(s + 0x30 + i, R32(brush + 0x10 + i));
+            ctx.ecx = R32(brush + 0x18);
+            ctx.edx = R32(brush + 0x1C);
+            x[1] = Add(Load4(s + 0x30), x[0]);
+            x[0] = Low(at<float>(ctx.esi, 8));
+            Store4(s + 0x70, x[1]);
+            x[0].f[0] = x[0].f[0] - F32(s + 0x78);
+            x[1] = Low(g(0x0083EEF8));
+            if (x[1].f[0] > x[0].f[0]) {
+                x[2] = Low(F32(frame + 0x1C));
+                GameCall(s, 0x0025A26A, kPushPointOutOfBrush, {ctx.esi});
+                if (ctx.eax & 0xFF) hit = 1;
+            }
+            ctx.eax = R32(s + 0x18);
+            ctx.edi++;
+        } while (int32_t(ctx.edi) < int32_t(ctx.eax));
+    }
+
+    // the triangles
+    ctx.eax = at<uint32_t>(arg(1), 0x1004);
+    ctx.edi = 0;
+    W32(s + 0x18, ctx.eax);
+    if (int32_t(ctx.eax) > 0) {
+        do {
+            const uint32_t pair = at<uint32_t>(arg(1), 0x1000) + ctx.edi * 8;
+            const uint32_t tris = ctx.ecx = R32(pair);
+            const uint32_t tri = ctx.eax = R32(pair + 4);
+            ctx.edx = pair;
+            // its plane (s + 0x50): not near flat
+            const uint32_t plane = (tri << 4) + at<uint32_t>(tris, 0x44);
+            W32(s + 0x50, R32(plane));
+            W32(s + 0x54, R32(plane + 4));
+            ctx.ebx = R32(plane + 8);
+            ctx.edx = R32(plane + 12);
+            W32(s + 0x58, ctx.ebx);
+            x87_push(ctx, double(F32(s + 0x58)));
+            X87_ST(0) = std::fabs(X87_ST(0));
+            W32(s + 0x5C, ctx.edx);
+            x87_push(ctx, double(g(0x0083ED28)));
+            std::swap(X87_ST(0), X87_ST(1));
+            const double nz = X87_ST(0), flat = X87_ST(1);
+            x87_pop(ctx);
+            x87_pop(ctx);
+            if (nz > flat) continue;
+            // and the point not behind it
+            x[1] = Load4(s + 0x50);
+            x[0] = Mul(x[1], Load4(ctx.esi));
+            x[2] = Lane(x[1], 3);
+            x[0] = Sum3(x[0], ctx, 3, 1);
+            x[0] = Add(x[0], x[2]);
+            Store4(s + 0x70, x[0]);
+            x[0] = X86Xmm{};
+            if (0.0f > F32(s + 0x70)) continue;
+            // its corners (s + 0x60, 0x30, 0x20), six bits each
+            const uint32_t corners = R32(at<uint32_t>(tris, 0x3C) + tri * 4);
+            const uint32_t verts = at<uint32_t>(tris, 0x34);
+            const uint32_t v0 = ((corners & 0x3F) << 4) + verts;
+            const uint32_t v1 = (((corners >> 6) & 0x3F) << 4) + verts;
+            const uint32_t v2 = (((corners >> 12) & 0x3F) << 4) + verts;
+            for (uint32_t i = 0; i < 16; i += 4) W32(s + 0x60 + i, R32(v0 + i));
+            for (uint32_t i = 0; i < 16; i += 4) W32(s + 0x30 + i, R32(v1 + i));
+            for (uint32_t i = 0; i < 16; i += 4) W32(s + 0x20 + i, R32(v2 + i));
+            ctx.ebx = R32(v1 + 8);
+            ctx.edx = s + 0x30;
+            ctx.eax = ctx.ecx = ctx.esi;
+            GameCall(s, 0x0025A3CD, kPushSphereOutOfTriangle, {arg(5), s + 0x60, s + 0x30, s + 0x20, s + 0x50});
+            ctx.ecx = (ctx.ecx & 0xFFFFFF00u) | uint8_t(hit | uint8_t(ctx.eax));
+            hit = uint8_t(ctx.ecx);
+        } while ((ctx.eax = R32(s + 0x18), int32_t(++ctx.edi) < int32_t(ctx.eax)));
+    }
+
+    ctx.eax = (ctx.eax & 0xFFFFFF00u) | hit;
+    ctx.edi = R32(s);
+    ctx.esi = R32(s + 4);
+    ctx.ebx = R32(s + 8);
+    ctx.ebp = R32(frame);
+    ctx.esp = entry;
+    return ctx.eax & 0xFF;
+}
 
 // Vehicle_SlideMove(ent in ebx, msec, move, force): the vehicle slot's (ent +0x248) position (+0xc0) moved by its
 // velocity (+0x100) over msec when move is set, then kept off the entities within 200 units (gathered into two lists
@@ -414,6 +761,12 @@ uint32_t Vehicle_SlideMove(uint32_t entry) {
 }
 
 }  // namespace decomp
+
+// self, triangles, brushes, entities, point, radius and out on the stack
+DECOMP_FUNC(00259DF0) {
+    decomp::Vehicle_ClipAgainstEntities(ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
 
 // the entity in ebx; msec, move and force on the stack
 DECOMP_FUNC(0025BD10) {
