@@ -3044,6 +3044,7 @@
 | FE_CheckStartupStorage (the startup storage check for a screen: device flag, free blocks, the warning dialog) | 0x003346E0 | fe_misc.cpp | instruction by instruction; not reached in play; 80 made-up calls, half with the storage busy, all identical including eax |
 | DObj_GetAnimRootTransform (an animated object's root rotation and offset read from its tree) | 0x002B7BA0 | anim_misc.cpp | instruction by instruction; checked in play, 300 calls, all identical including eax and xmm0 |
 | AnimTree_Setup (an animation tree's slot set up, kept or cleared by the flag) | 0x002FC670 | anim_misc.cpp | instruction by instruction; checked in play, 10 calls, all identical including eax |
+| R_AddStaticModel (a cell's static model put on the frame's lists: its bone matrices, its lighting found or cached, its colour, each mesh with its matrix) | 0x2438B0 | tr_world.cpp | instruction by instruction; checked in play, 300 calls, all identical; 3,000 made-up cases (real models with made-up bone counts, mesh lists, bone transforms, alpha, lighting state and a made-up cell tree), all identical, every path counted; a planted change in the matrix sums caught |
 
 ## Log
 
@@ -3398,3 +3399,4 @@
   profile backspace, save slot, save device and startup storage checks; animation root transform, animation tree
   set up (26 functions, `fe_options.cpp`, `fx_spawn.cpp`, `cg_shake.cpp`, `fe_misc.cpp`, `anim_misc.cpp`).
   MemDlg_CheckFreeSpace2 joins the play check's skip list (host event handle).
+- Large: a static model added to the scene (bones, lighting, meshes) (1 function, `tr_world.cpp`).
