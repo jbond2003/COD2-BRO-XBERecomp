@@ -32,7 +32,6 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x0001D340 | CM_SphereTriangleContact | 335 | sphere against triangle contact: packed SSE edge and face cases, float exactness |
 | 0x000ADF20 | CM_Mesh_IntersectRay | 371 | ray against a mesh's triangles through its tree, many float branches |
 | 0x000AE500 | CM_TriMesh_TraceSegment | 313 | segment trace through a triangle mesh, aligned frames and packed SSE |
-| 0x000B0190 | ClosestPointOnTriangle | 320 | Voronoi region cases on packed SSE, every branch to cover bit for bit |
 | 0x002C10E0 | AddWindingToConvexHull | 408 | hull merge with heap windings and plane tests; many error paths stop the game (int3) |
 | 0x002C6BF0 | CM_QuadTreeTraceLeafs_r | 499 | recursive quad tree trace, packed SSE in an aligned frame |
 | 0x002D2B50 | CM_TraceSegmentThroughCandidates | 305 | candidate triangles and brushes per segment, large trace work |
