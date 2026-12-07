@@ -277,26 +277,62 @@ uint32_t CM_SectorTree_UnlinkOwner_r(uint32_t owner, uint32_t sector) {
 
 // a 16-byte vector normalized into out: all four lanes times 1 / its length (the squares summed x, y, z, the length
 // through the C library's sqrt and kept as a float); a zero length clears out's x, y and z. Returns the length (0 for
-// zero) and 1 / length in xmm0 (all lanes; 0 for zero)
-float Vec4Normalize(uint32_t v, uint32_t out, float& inverse) {
-    const float x = at<float>(v, 0), y = at<float>(v, 4), z = at<float>(v, 8), w = at<float>(v, 12);
-    const float xx = x * x, yy = y * y, zz = z * z;
-    const float xy = xx + yy;
-    const float sum = xy + zz;
+// zero) on the x87, and leaves the registers as the game's code does: its 16-aligned frame below a saved ebp (the
+// vector at +0x20, the squares with their sum in lane 0 at +0x10, the length at +0xc), the sqrt called from there
+// (0x002a328a) with eax, ecx and edx as it leaves them, ah the flags of the sum's compare with 0 (lahf), xmm2 the y
+// square in all lanes; then xmm0 1 / length in all lanes and xmm1 the result, or for a zero length xmm0 0 and xmm1 the
+// sum in lane 0
+void Vec4Normalize(uint32_t v, uint32_t out) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    ctx.esp -= 4;
+    kernel::W32(ctx.esp, ctx.ebp);
+    const uint32_t frame = (ctx.esp & ~15u) - 0x30;
+    const X86Xmm vec = at<X86Xmm>(v, 0);
+    at<X86Xmm>(frame, 0x20) = vec;
+    X86Xmm squares;
+    for (int k = 0; k < 4; k++) squares.f[k] = vec.f[k] * vec.f[k];
+    const float xy = squares.f[0] + squares.f[1];
+    const float sum = xy + squares.f[2];
+    X86Xmm sums = squares;
+    sums.f[0] = sum;
+    at<X86Xmm>(frame, 0x10) = sums;
+    for (int k = 0; k < 4; k++) ctx.xmm[2].u[k] = squares.u[1];
+    ctx.xmm[1] = X86Xmm{};
+    ctx.xmm[1].f[0] = sum;
+    ctx.xmm[0] = X86Xmm{};
+    const uint32_t unordered = std::isnan(sum) ? 1u : 0u;
+    const uint32_t zf = (unordered || sum == 0.0f) ? 1u : 0u, cf = (unordered || sum < 0.0f) ? 1u : 0u;
+    ctx.eax = (ctx.eax & 0xFFFF00FFu) | ((zf << 6 | unordered << 2 | 2u | cf) << 8);
     if (sum == 0.0f) {
-        inverse = 0.0f;
-        at<float>(out, 8) = 0.0f;
-        at<float>(out, 4) = 0.0f;
-        at<float>(out, 0) = 0.0f;
-        return g(0x0083EAFC);
+        x87_push(ctx, double(g(0x0083EAFC)));
+        at<uint32_t>(out, 8) = ctx.xmm[0].u[0];
+        at<uint32_t>(out, 4) = ctx.xmm[0].u[0];
+        at<uint32_t>(out, 0) = ctx.xmm[0].u[0];
+        ctx.esp = entry;
+        return;
     }
-    const float length = CrtSqrt(sum);
-    inverse = g(0x0083EB20) / length;
-    at<float>(out, 0) = x * inverse;
-    at<float>(out, 4) = y * inverse;
-    at<float>(out, 8) = z * inverse;
-    at<float>(out, 12) = w * inverse;
-    return length;
+    x87_push(ctx, double(sum));
+    ctx.esp = frame - 4;
+    kernel::W32(ctx.esp, 0x002A328Au);
+    {
+        X86GuestFp guest_fp(ctx);
+        x86_icall(ctx, kernel::g_base, kCrtSqrt);
+    }
+    const float length = float(X87_ST(0));
+    at<float>(frame, 0x0C) = length;
+    x87_pop(ctx);
+    X86Xmm inverse = X86Xmm{};
+    inverse.f[0] = g(0x0083EB20) / length;
+    for (int k = 1; k < 4; k++) inverse.u[k] = inverse.u[0];
+    ctx.xmm[0] = inverse;
+    X86Xmm result;
+    for (int k = 0; k < 4; k++) result.f[k] = vec.f[k] * inverse.f[0];
+    ctx.xmm[1] = result;
+    at<X86Xmm>(out, 0) = result;
+    x87_push(ctx, double(length));
+    ctx.ebp = kernel::R32(entry - 4);
+    ctx.esp = entry;
 }
 
 // the world quad trees (record 0x0095f4fc: count +0xc, trees from +0x10) whose bounds (+0x40 mins, +0x50 maxs) meet
@@ -4887,10 +4923,7 @@ DECOMP_FUNC(002AB010) {
 
 // the vector in eax, the output in esi; the length on the x87
 DECOMP_FUNC(002A3240) {
-    float inverse = 0.0f;
-    const float length = decomp::Vec4Normalize(ctx.eax, ctx.esi, inverse);
-    for (int k = 0; k < 4; k++) ctx.xmm[0].f[k] = inverse;
-    x87_push(ctx, double(length));
+    decomp::Vec4Normalize(ctx.eax, ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
 
