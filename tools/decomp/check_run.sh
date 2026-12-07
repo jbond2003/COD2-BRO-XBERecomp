@@ -33,7 +33,13 @@ cp -aL "$REPO/.local/decomp_hdd" hdd
 # RE_EndFrame (0x235FE0) runs nglEndFrame, whose frame timing and counters follow the clock (checked by made-up calls)
 # UIMenuItem_Accept (0x11EE0) and the title menu's close (0x12280) start the profile load through their callee, which
 # opens files: the second run gets new host file handle numbers (0x920DA0, 0x920EAC) (checked by made-up calls)
-env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=00235FE0,0028B960,0028B6A0,0008E560,000A98A0,000AA370,000A7920,002CE9C0,002C8F60,000C6080,002C8C20,0030EF20,002AC450,00055E40,002C7A90,002CD450,002F2E40,00310010,00313CE0,000CB200,0033AC10,00335180,00333BB0,00335460,0032E6A0,0032CF50,0028E180,00299C80,0029C2D0,0030FE00,00336460,00011EE0,00012280 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
+# Sys_QueEvent (0x222FA0) stamps events with the clock; SCR_UpdateLoadingIconForced (0x299780) and
+# CL_UpdateLoadingProgress (0x2F2B00) animate the loading screen by it; SV_InitGameProgs (0x2F2D30) seeds the game with
+# Com_Milliseconds; StreamRequest_OpenFile (0x291EB0) opens a file and starts a host read, so run twice it opens two
+# (all checked by made-up calls)
+# DifficultyMenu_HandleSelect (0x12F10) and UIDialog_HandleSelect (0x329FA0) start a load or a profile action (host file
+# handles and counters differ in the second run, as UIMenu_OnAccept); checked by made-up calls
+env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=00012F10,00329FA0,00291EB0,00222FA0,00299780,002F2B00,002F2D30,00235FE0,0028B960,0028B6A0,0008E560,000A98A0,000AA370,000A7920,002CE9C0,002C8F60,000C6080,002C8C20,0030EF20,002AC450,00055E40,002C7A90,002CD450,002F2E40,00310010,00313CE0,000CB200,0033AC10,00335180,00333BB0,00335460,0032E6A0,0032CF50,0028E180,00299C80,0029C2D0,0030FE00,00336460,00011EE0,00012280 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
 PID=$!
 press() { echo "$1" > cmd; sleep "$2"; }
 sleep 12

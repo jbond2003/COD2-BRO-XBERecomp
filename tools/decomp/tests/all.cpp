@@ -11,3 +11,6 @@
 #include "scr_fields.h"
 #include "ngl_shader_reg.h"
 #include "tiny.h"
+#include "ai_game_small3.h"
+#include "cg_com_small3.h"
+#include "sv_cm_small3.h"

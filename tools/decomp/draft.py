@@ -3,14 +3,17 @@
 src/decomp/regs.h (METHOD.md, "Drafting small functions"), from the instruction listing in generated/game, and a
 skeleton of its made-up test suite.
 
-The draft keeps the game's registers, pushes, return addresses and jumps; branches become gotos to the game's labels.
-It is a starting point to review against the listing, name, comment and turn into ifs and loops, never to commit as
-it comes. An instruction it does not know is left as a `// TODO` line and the draft is marked incomplete; flags are
-only followed from a compare, test or arithmetic instruction straight before the branch.
+The draft keeps the game's registers, pushes, return addresses and jumps. A forward branch over a stretch with no
+labels becomes an if; other branches stay gotos to the game's labels. It is a starting point to review against the
+listing and name, never to commit unread. An instruction it does not know is left as a `// TODO` line and the
+draft is marked incomplete; flags are only followed from the compare, test or arithmetic instruction that set them.
 
+  --plain   leave out the instruction comment on each line
   --tests   also print the test suite skeleton: DT_FN lines, the callees' stand-ins (STANDIN or STANDIN_D, by
-            tools/decomp/hooked.py; their pops guessed from the call site), and one case per function to fill in
-  --list    print each function's size and whether the draft is complete, nothing else
+            tools/decomp/hooked.py; what they pop from the callee's own ret) and a suite of generated cases
+            (dt::Soup, dt::SoupFrame: METHOD.md, "Generated cases")
+  --list    print each function's size, whether the draft is complete, `loop` (a branch backwards) and `icall` (a
+            call or jump through a register or memory), nothing else
 """
 import glob, os, re, subprocess, sys
 
@@ -20,22 +23,40 @@ REGS16 = {'ax': 'eax', 'cx': 'ecx', 'dx': 'edx', 'bx': 'ebx', 'sp': 'esp', 'bp':
 REGS8L = {'al': 'eax', 'cl': 'ecx', 'dl': 'edx', 'bl': 'ebx'}
 REGS8H = {'ah': 'eax', 'ch': 'ecx', 'dh': 'edx', 'bh': 'ebx'}
 SIZE = {'byte': 8, 'word': 16, 'dword': 32, 'qword': 64, 'xmmword': 128}
+SIGNED = {8: 'int8_t', 16: 'int16_t', 32: 'int32_t'}
+JCC = {'je': 'jz', 'jne': 'jnz', 'jae': 'jnb', 'jnc': 'jnb', 'jc': 'jb', 'jna': 'jbe', 'ja': 'jnbe', 'jnge': 'jl',
+       'jge': 'jnl', 'jng': 'jle', 'jg': 'jnle', 'jpe': 'jp', 'jpo': 'jnp', 'jnae': 'jb', 'jnle': 'jnle', 'jnl': 'jnl'}
+
+_files = None
+FALL = {}
 
 
 def listing(addr):
     """[(va, text)] and the set of label addresses of the function at addr, from the generated code"""
+    global _files
+    if _files is None:
+        _files = [open(f, errors='replace').read() for f in sorted(glob.glob(os.path.join(ROOT, 'generated/game/x86_recomp.*.cpp')))]
     name = 'X86_FUNC(__imp__sub_%08X)' % addr
-    for f in sorted(glob.glob(os.path.join(ROOT, 'generated/game/x86_recomp.*.cpp'))):
-        src = open(f, errors='replace').read()
+    for src in _files:
         i = src.find(name)
         if i < 0:
             continue
         body = src[i:src.index('\n}\n', i)]
         ins, labels = [], set()
+        # the generated code's fall-through into the function that follows
+        m = re.search(r'\bsub_([0-9A-F]{8})\(ctx, base\); return; \}\s*$', body)
+        FALL[addr] = int(m.group(1), 16) if m else None
         for line in body.splitlines():
             m = re.match(r'\s+// ([0-9A-F]{8}) (.*)$', line)
             if m:
                 ins.append((int(m.group(1), 16), m.group(2).strip()))
+                continue
+            # the listing leaves out a memory operand's size when no register gives it (dec [eax+0x24]): the
+            # generated code's access says it
+            k = re.search(r'X86_MEM(8|16)\(', line)
+            if k and ins and '[' in ins[-1][1] and ' ptr ' not in ins[-1][1]:
+                va, text = ins[-1]
+                ins[-1] = (va, text.replace('[', '%s ptr [' % ('byte' if k.group(1) == '8' else 'word'), 1))
             m = re.match(r'loc_([0-9A-F]{8}):', line)
             if m:
                 labels.add(int(m.group(1), 16))
@@ -43,12 +64,29 @@ def listing(addr):
     return None, None
 
 
+def ret_pop(addr, depth=0):
+    """what the function at addr pops past its return address (its ret N, or that of the function it ends by
+    jumping into), or None when unknown"""
+    ins, _ = listing(addr)
+    for _, text in ins or []:
+        if text == 'ret':
+            return 0
+        if text.startswith('ret '):
+            return int(text[4:], 16) if text[4:].startswith('0x') else int(text[4:])
+    vas = {v for v, _ in ins or []}
+    for _, text in ins or []:
+        m = re.match(r'jmp (0x[0-9A-Fa-f]+)$', text)
+        if m and int(m.group(1), 16) not in vas and depth < 4:
+            return ret_pop(int(m.group(1), 16), depth + 1)
+    return None
+
+
 def names():
     out = {}
     ref = os.path.expanduser('~/ref/src/engine/shared/functions.cpp')
     if os.path.exists(ref):
         for m in re.finditer(r'\{"([A-Za-z0-9_:]+)", 0x([0-9a-fA-F]{8})', open(ref, errors='replace').read()):
-            out[int(m.group(2), 16)] = m.group(1)
+            out[int(m.group(2), 16)] = m.group(1).replace('::', '_')
     return out
 
 
@@ -77,8 +115,18 @@ class Op:
             self.size = self.size or size_hint
         else:
             self.kind = 'imm'
-            self.value = int(t, 16) if t.lower().startswith('0x') or t.lower().startswith('-0x') else int(t)
+            self.value = int(t, 16) if t.lower().lstrip('-').startswith('0x') else int(t)
             self.value &= 0xFFFFFFFF
+
+    def regs(self):
+        """the registers an operand reads (its own, or a memory operand's base and index)"""
+        if self.kind == 'reg':
+            return {self.text}
+        if self.kind in ('reg16', 'reg8l', 'reg8h'):
+            return {dict(REGS16, **REGS8L, **REGS8H)[self.text]}
+        if self.kind == 'mem':
+            return set(re.findall(r'\b(e[a-ds][xip]|e[sd]i|e[bs]p)\b', self.text))
+        return set()
 
     def addr(self):
         """the address expression of a memory operand"""
@@ -88,6 +136,8 @@ class Op:
             term = term.lstrip('+-')
             m = re.match(r'(\w+)\*(\d)$', term)
             if m:
+                if m.group(1) not in REGS32:
+                    raise ValueError('index ' + term)
                 parts.append((sign, 'c.%s * %s' % (m.group(1), m.group(2))))
             elif term in REGS32:
                 parts.append((sign, 'c.' + term))
@@ -108,10 +158,12 @@ class Op:
         if self.kind == 'reg8h':
             return '((c.%s >> 8) & 0xFF)' % REGS8H[self.text]
         if self.kind == 'xmm':
-            return 'c.%s.u[0]' % self.text.replace('xmm', 'xmm[') + ']'
+            return 'c.xmm[%s].u[0]' % self.text[3:]
         if self.kind == 'imm':
             return '0x%Xu' % self.value
-        return {8: 'uint32_t(R8(%s))', 16: 'uint32_t(R16(%s))', 32: 'R32(%s)', None: 'R32(%s)', 128: 'R32(%s)'}[self.size] % self.addr()
+        if self.size in (64, 128):
+            raise ValueError('%d-bit memory' % self.size)
+        return {8: 'uint32_t(R8(%s))', 16: 'uint32_t(R16(%s))', 32: 'R32(%s)', None: 'R32(%s)'}[self.size] % self.addr()
 
     def write(self, v):
         if self.kind == 'reg':
@@ -123,6 +175,8 @@ class Op:
         if self.kind == 'reg8h':
             return 'SetHigh8(c.%s, %s);' % (REGS8H[self.text], v)
         if self.kind == 'mem':
+            if self.size in (64, 128):
+                raise ValueError('%d-bit memory' % self.size)
             return {8: 'W8(%s, uint8_t(%s));', 16: 'W16(%s, uint16_t(%s));', 32: 'W32(%s, %s);', None: 'W32(%s, %s);'}[self.size] % (self.addr(), v)
         raise ValueError('write to ' + self.text)
 
@@ -131,31 +185,37 @@ def xmm(op):
     return 'c.xmm[%s]' % op.text[3:]
 
 
-SIGNED = {8: 'int8_t', 16: 'int16_t', 32: 'int32_t'}
-
-
 def cond(jcc, flags):
     """the C++ condition of jcc after the flag setter, or None"""
     if not flags:
         return None
     kind, a, b, size = flags
-    m = {8: '0xFFu', 16: '0xFFFFu', 32: '0xFFFFFFFFu'}.get(size, '0xFFFFFFFFu')
+    m = {8: '0xFFu', 16: '0xFFFFu'}.get(size)
     s = SIGNED.get(size, 'int32_t')
     if kind == 'cmp':
-        A, B = '(%s & %s)' % (a, m) if size != 32 else a, '(%s & %s)' % (b, m) if size != 32 else b
+        # byte and word reads come out narrow already; only an immediate needs cutting to the size
+        def narrow(x):
+            k = re.match(r'0x([0-9A-F]+)u$', x)
+            return '0x%Xu' % (int(k.group(1), 16) & int(m[:-1], 16)) if m and k else x
+        A, B = narrow(a), narrow(b)
         t = {'jz': '%s == %s', 'jnz': '%s != %s', 'jb': '%s < %s', 'jnb': '%s >= %s', 'jbe': '%s <= %s', 'jnbe': '%s > %s',
              'jl': '%s(%%s) < %s(%%s)' % (s, s), 'jnl': '%s(%%s) >= %s(%%s)' % (s, s),
              'jle': '%s(%%s) <= %s(%%s)' % (s, s), 'jnle': '%s(%%s) > %s(%%s)' % (s, s)}
         if jcc in ('js', 'jns'):
             return '%s(%s - %s) %s 0' % (s, A, B, '<' if jcc == 'js' else '>=')
         return t[jcc] % (A, B) if jcc in t else None
-    if kind in ('test', 'res'):
-        r = '(%s & %s)' % (a, b) if kind == 'test' else a
-        r = '%s(%s)' % (s, r)
-        t = {'jz': '%s == 0', 'jnz': '%s != 0', 'js': '%s < 0', 'jns': '%s >= 0', 'jl': '%s < 0', 'jnl': '%s >= 0',
-             'jle': '%s <= 0', 'jnle': '%s > 0'}
-        if kind == 'res' and jcc in ('jl', 'jnl', 'jle', 'jnle'):
-            return None  # the overflow flag of arithmetic is not followed
+    if kind in ('test', 'logic', 'arith'):
+        r = '%s(%s & %s)' % (s, a, b) if kind == 'test' else '%s(%s)' % (s, a)
+        if jcc in ('jz', 'jnz'):
+            z = '(%s & %s)' % (a, b) if kind == 'test' else a
+            return '%s %s 0' % (z, '==' if jcc == 'jz' else '!=')
+        t = {'js': '%s < 0', 'jns': '%s >= 0'}
+        if kind != 'arith':
+            # and, or, xor and test clear the overflow and carry flags
+            t.update({'jl': '%s < 0', 'jnl': '%s >= 0', 'jle': '%s <= 0', 'jnle': '%s > 0'})
+            if jcc in ('jb', 'jnb', 'jbe', 'jnbe'):
+                z = '%s(%s & %s)' % (s, a, b) if kind == 'test' else '%s(%s)' % (s, a)
+                return {'jb': 'false', 'jnb': 'true', 'jbe': '%s == 0' % z, 'jnbe': '%s != 0' % z}[jcc]
         return t[jcc] % r if jcc in t else None
     if kind == 'fcmp':
         t = {'jnbe': '%s > %s', 'jnb': '%s >= %s', 'jb': '!(%s >= %s)', 'jbe': '!(%s > %s)', 'jz': '!(%s < %s || %s > %s)',
@@ -166,26 +226,73 @@ def cond(jcc, flags):
     return None
 
 
-JCC = {'je': 'jz', 'jne': 'jnz', 'jae': 'jnb', 'jnc': 'jnb', 'jc': 'jb', 'jna': 'jbe', 'ja': 'jnbe', 'jnge': 'jl',
-       'jge': 'jnl', 'jng': 'jle', 'jg': 'jnle', 'jpe': 'jp', 'jpo': 'jnp'}
+def negate(c):
+    """!c, written plainly for a single integer comparison"""
+    if c.startswith('!(') and c.endswith(')'):
+        inner, level = c[2:-1], 0
+        for ch in inner:
+            level += (ch == '(') - (ch == ')')
+            if level < 0:
+                break
+        if level == 0:
+            return inner
+    if '.f[0]' in c or 'isnan' in c or '&&' in c or '||' in c:
+        return '!(%s)' % c
+    if c in ('true', 'false'):
+        return 'false' if c == 'true' else 'true'
+    for a, b in ((' == ', ' != '), (' != ', ' == '), (' <= ', ' > '), (' >= ', ' < '), (' < ', ' >= '), (' > ', ' <= ')):
+        if c.count(a.strip()) == 1 and a in c and sum(c.count(o) for o in (' == ', ' != ', ' <= ', ' >= ', ' < ', ' > ')) == 1:
+            return c.replace(a, b)
+    return '!(%s)' % c
 
 
-def draft(addr, nm):
+ARITH = {'add': '+', 'sub': '-', 'and': '&', 'or': '|', 'xor': '^'}
+
+
+def draft(addr, nm, plain=False):
+    """(code, todo count, instruction count, [(callee, return address)], loop, icall), or None"""
     ins, labels = listing(addr)
     if ins is None:
         return None
-    end = ins[-1][0] + 16
+    vas = {v for v, _ in ins}
     nexts = {ins[i][0]: (ins[i + 1][0] if i + 1 < len(ins) else None) for i in range(len(ins))}
-    out, todo, flags, calls = [], 0, None, []
-    pending_push = 0
-    for i, (va, text) in enumerate(ins):
+    out = []  # [kind, text, va, asm]: kind 'code', 'label', 'goto' (if/goto line), 'flag' (a flag temporary)
+    todo, flags, calls, loop, icall = 0, None, [], False, False
+    used_temps = set()
+
+    def emit(kind, text, va=None, asm=None):
+        out.append([kind, text, va, asm])
+
+    def set_flags(kind, a, b, size):
+        """a flag setter: its operands now, as expressions; kept as temporaries if something runs before the use"""
+        nonlocal flags
+        emit('flag', None)
+        flags = [kind, a, b, size, len(out) - 1, len(out)]
+
+    def use_flags():
+        """the flags for a branch: temporaries when code ran between the setter and here"""
+        if not flags:
+            return None
+        kind, a, b, size, slot, after = flags
+        ran = any(o[0] == 'code' for o in out[after:])
+        if not ran:
+            return (kind, a, b, size)
+        fl = kind == 'fcmp'
+        ta, tb = ('fa', 'fb') if fl else ('ua', 'ub')
+        used_temps.add('float' if fl else 'uint32_t')
+        out[slot] = ['code', '%s = %s;%s' % (ta, a, (' %s = %s;' % (tb, b)) if b is not None else ''), None, None]
+        flags[1], flags[2] = ta, (tb if b is not None else None)
+        flags[5] = len(out)
+        return (kind, ta, tb if b is not None else None, size)
+
+    for va, text in ins:
         if va in labels:
-            out.append('loc_%08X:' % va)
+            emit('label', 'loc_%08X' % va)
             flags = None
         mnem, _, rest = text.partition(' ')
         ops = [o.strip() for o in re.split(r',(?![^\[]*\])', rest)] if rest else []
         nxt = nexts[va]
-        line = None
+        line, kind = None, 'code'
         try:
             if mnem in ('mov', 'movzx', 'movsx'):
                 d = Op(ops[0])
@@ -198,44 +305,52 @@ def draft(addr, nm):
                 line = d.write(v)
             elif mnem == 'lea':
                 d, s = Op(ops[0]), Op(ops[1])
-                line = d.write(s.addr()) if s.addr() != 'c.' + d.text else '// lea %s, [%s]: no change' % (d.text, d.text)
+                line = d.write(s.addr())
             elif mnem == 'push':
                 line = 'Push(c, %s);' % Op(ops[0], 32).read()
-                pending_push += 1
             elif mnem == 'pop':
                 line = Op(ops[0], 32).write('Pop(c)')
+            elif mnem == 'leave':
+                line = 'c.esp = c.ebp; c.ebp = Pop(c);'
             elif mnem == 'call':
                 t = Op(ops[0], 32)
-                target = '0x%08X' % t.value if t.kind == 'imm' else t.read()
-                line = 'CallAt(c, %s, 0x%08X);' % (target, nxt)
-                if t.kind == 'imm':
-                    calls.append((t.value, nxt, pending_push))
-                pending_push = 0
+                if t.kind != 'imm':
+                    icall = True
+                    line = 'CallAt(c, %s, 0x%08X);' % (t.read(), nxt)
+                else:
+                    line = 'CallAt(c, 0x%08X, 0x%08X);' % (t.value, nxt)
+                    calls.append((t.value, nxt))
                 flags = None
             elif mnem == 'jmp':
                 t = Op(ops[0], 32)
-                if t.kind == 'imm' and addr <= t.value < end and t.value in labels | {v for v, _ in ins}:
-                    line = 'goto loc_%08X;' % t.value
+                if t.kind == 'imm' and t.value in vas:
+                    line, kind = 'goto loc_%08X;' % t.value, 'goto'
                     labels.add(t.value)
+                    loop |= t.value <= va
                 else:
+                    icall |= t.kind != 'imm'
                     line = 'return Jump(c, %s);' % ('0x%08X' % t.value if t.kind == 'imm' else t.read())
                     if t.kind == 'imm':
-                        calls.append((t.value, None, pending_push))
+                        calls.append((t.value, None))
             elif mnem == 'ret':
                 line = 'return Ret(c%s);' % (', 0x%X' % Op(ops[0]).value if ops else '')
             elif mnem.startswith('j'):
-                j = JCC.get(mnem, mnem)
                 t = Op(ops[0], 32)
-                cnd = cond(j, flags)
+                f = use_flags()
+                cnd = cond(JCC.get(mnem, mnem), f)
                 if cnd is None:
                     line = '// TODO: %s (flags not followed)' % text
                     todo += 1
-                else:
-                    line = 'if (%s) goto loc_%08X;' % (cnd, t.value)
+                elif t.value in vas:
+                    line, kind = 'if (%s) goto loc_%08X;' % (cnd, t.value), 'goto'
                     labels.add(t.value)
-            elif mnem.startswith('set'):
-                j = JCC.get('j' + mnem[3:], 'j' + mnem[3:])
-                cnd = cond(j, flags)
+                    loop |= t.value <= va
+                else:
+                    line, kind = 'if (%s) return Jump(c, 0x%08X);' % (cnd, t.value), 'goto'
+                    calls.append((t.value, None))
+            elif mnem.startswith('set') and len(ops) == 1:
+                f = use_flags()
+                cnd = cond(JCC.get('j' + mnem[3:], 'j' + mnem[3:]), f)
                 if cnd is None:
                     line = '// TODO: %s (flags not followed)' % text
                     todo += 1
@@ -246,58 +361,80 @@ def draft(addr, nm):
                 b = Op(ops[1], a.size)
                 if a.kind == 'mem' and a.size is None:
                     a.size = b.size
-                flags = (mnem, a.read(), b.read(), a.size or 32)
-                line = '// %s' % text
+                if mnem == 'test' and ops[0] == ops[1]:
+                    set_flags('logic', a.read(), None, a.size or 32)
+                else:
+                    set_flags(mnem, a.read(), b.read(), a.size or 32)
+                line = None
+                kind = 'none'
             elif mnem in ('add', 'sub', 'and', 'or', 'xor', 'shl', 'shr', 'sar', 'inc', 'dec', 'neg', 'not', 'imul') and \
                     not (mnem == 'imul' and len(ops) == 1):
                 d = Op(ops[0])
+                size = d.size
+                fl = None
                 if mnem in ('inc', 'dec', 'neg', 'not'):
                     v = {'inc': '%s + 1u', 'dec': '%s - 1u', 'neg': '0u - %s', 'not': '~%s'}[mnem] % d.read()
+                    fl = None if mnem == 'not' else 'arith'
                 else:
                     s = Op(ops[-1], d.size)
                     if d.kind == 'mem' and d.size is None:
-                        d.size = s.size
-                    if mnem == 'xor' and ops[0] == ops[1]:
-                        v = '0u'
+                        d.size = size = s.size
+                    if mnem in ('xor', 'sub') and ops[0] == ops[1]:
+                        v, fl = '0u', 'logic'
                     elif mnem in ('shl', 'shr', 'sar'):
-                        sh = s.read() if s.kind == 'imm' else '(c.ecx & 31)'
-                        if mnem == 'sar':
-                            v = 'uint32_t(%s(%s) >> %s)' % (SIGNED[d.size or 32], d.read(), sh)
+                        if s.kind == 'imm' and s.value & 31 == 0:
+                            v, fl = d.read(), None
                         else:
-                            v = '%s %s %s' % (d.read(), '<<' if mnem == 'shl' else '>>', sh)
+                            sh = '%uu' % (s.value & 31) if s.kind == 'imm' else '(c.ecx & 31)'
+                            if mnem == 'sar':
+                                v = 'uint32_t(%s(%s) >> %s)' % (SIGNED[size or 32], d.read(), sh)
+                            else:
+                                v = '%s %s %s' % (d.read(), '<<' if mnem == 'shl' else '>>', sh)
+                            fl = 'arith' if s.kind == 'imm' else None
                     elif mnem == 'imul':
-                        src = Op(ops[1]) if len(ops) >= 2 else d
-                        v = 'uint32_t(int32_t(%s) * int32_t(%s))' % ((src.read(), Op(ops[2]).read()) if len(ops) == 3 else (d.read(), src.read()))
+                        if len(ops) == 3:
+                            v = 'uint32_t(int32_t(%s) * int32_t(%s))' % (Op(ops[1]).read(), Op(ops[2]).read())
+                        else:
+                            v = 'uint32_t(int32_t(%s) * int32_t(%s))' % (d.read(), s.read())
+                        fl = None
+                    elif mnem == 'sub' or mnem == 'add':
+                        v = '%s %s %s' % (d.read(), ARITH[mnem], s.read())
+                        fl = 'arith'
                     else:
-                        v = '%s %s %s' % (d.read(), {'add': '+', 'sub': '-', 'and': '&', 'or': '|', 'xor': '^'}[mnem], s.read())
-                size = d.size or 32
-                if size != 32 and d.kind != 'mem':
-                    v = '(%s)' % v
-                line = d.write(v)
-                res = d.read()
-                flags = ('res', res, None, size) if mnem not in ('not',) else flags
-                if mnem in ('add', 'sub') and d.kind != 'mem':
-                    # keep the operands for a carry or signed compare: sub as a cmp when the destination is a register
-                    if mnem == 'sub':
-                        line = 'flags_a = %s; %s' % (d.read(), line)
-                        flags = ('cmp', 'flags_a', Op(ops[1], d.size).read(), size)
+                        v = '%s %s %s' % (d.read(), ARITH[mnem], s.read())
+                        fl = 'logic'
+                if mnem == 'sub' and ops[0] != ops[1]:
+                    # sub sets the flags as cmp does: kept as a compare of the operands before
+                    set_flags('cmp', d.read(), Op(ops[1], d.size).read(), size or 32)
+                    emit('code', d.write(v), va, text)
+                    line, kind = None, 'none'
+                else:
+                    line = d.write(v)
+                    emit('code', line, va, text)
+                    line, kind = None, 'none'
+                    if fl:
+                        set_flags(fl, d.read(), None, size or 32)
+                    else:
+                        flags = None
+            elif mnem in ('imul', 'mul') and len(ops) == 1:
+                s = Op(ops[0], 32)
+                if mnem == 'imul':
+                    line = '{ const int64_t p = int64_t(int32_t(c.eax)) * int32_t(%s); c.eax = uint32_t(p); c.edx = uint32_t(uint64_t(p) >> 32); }' % s.read()
+                else:
+                    line = '{ const uint64_t p = uint64_t(c.eax) * %s; c.eax = uint32_t(p); c.edx = uint32_t(p >> 32); }' % s.read()
+                flags = None
+            elif mnem == 'cdq':
+                line = 'c.edx = int32_t(c.eax) < 0 ? 0xFFFFFFFFu : 0u;'
             elif mnem in ('movss', 'movd'):
                 d, s = Op(ops[0], 32), Op(ops[1], 32)
-                if d.kind == 'xmm' and s.kind == 'mem':
+                if d.kind == 'xmm' and s.kind in ('mem', 'reg'):
                     line = 'LoadSS(c, %s, %s);' % (d.text[3:], s.read())
                 elif d.kind == 'xmm' and s.kind == 'xmm':
                     line = '%s.u[0] = %s.u[0];' % (xmm(d), xmm(s))
-                elif d.kind == 'xmm' and s.kind == 'reg':
-                    line = 'LoadSS(c, %s, %s);' % (d.text[3:], s.read())
                 else:
                     line = d.write('%s.u[0]' % xmm(s))
-            elif mnem in ('movaps', 'movups', 'movdqa'):
-                d, s = Op(ops[0], 128), Op(ops[1], 128)
-                if d.kind == 'xmm' and s.kind == 'xmm':
-                    line = '%s = %s;' % (xmm(d), xmm(s))
-                else:
-                    line = '// TODO: %s (128-bit memory)' % text
-                    todo += 1
+            elif mnem in ('movaps', 'movups', 'movdqa') and ops[0].startswith('xmm') and ops[1].startswith('xmm'):
+                line = '%s = %s;' % (xmm(Op(ops[0])), xmm(Op(ops[1])))
             elif mnem in ('xorps', 'pxor') and ops[0] == ops[1]:
                 line = '%s = X86Xmm{};' % xmm(Op(ops[0]))
             elif mnem in ('addss', 'subss', 'mulss', 'divss', 'minss', 'maxss', 'sqrtss'):
@@ -312,8 +449,8 @@ def draft(addr, nm):
             elif mnem in ('comiss', 'ucomiss'):
                 d, s = Op(ops[0]), Op(ops[1], 32)
                 sv = '%s.f[0]' % xmm(s) if s.kind == 'xmm' else 'F(%s)' % s.addr()
-                flags = ('fcmp', '%s.f[0]' % xmm(d), sv, 32)
-                line = '// %s' % text
+                set_flags('fcmp', '%s.f[0]' % xmm(d), sv, 32)
+                line, kind = None, 'none'
             elif mnem == 'cvttss2si':
                 d, s = Op(ops[0]), Op(ops[1], 32)
                 sv = '%s.f[0]' % xmm(s) if s.kind == 'xmm' else 'F(%s)' % s.addr()
@@ -321,33 +458,91 @@ def draft(addr, nm):
             elif mnem == 'cvtsi2ss':
                 d, s = Op(ops[0]), Op(ops[1], 32)
                 line = '%s.f[0] = float(int32_t(%s));' % (xmm(d), s.read())
-            elif mnem in ('imul', 'mul') and len(ops) == 1:
-                s = Op(ops[0], 32)
-                if mnem == 'imul':
-                    line = '{ const int64_t p = int64_t(int32_t(c.eax)) * int32_t(%s); c.eax = uint32_t(p); c.edx = uint32_t(uint64_t(p) >> 32); }' % s.read()
-                else:
-                    line = '{ const uint64_t p = uint64_t(c.eax) * %s; c.eax = uint32_t(p); c.edx = uint32_t(p >> 32); }' % s.read()
-                flags = None
-            elif mnem == 'cdq':
-                line = 'c.edx = int32_t(c.eax) < 0 ? 0xFFFFFFFFu : 0u;'
             elif mnem == 'nop':
-                line = '// nop'
-            if line is None:
+                line, kind = None, 'none'
+            elif kind == 'code':
                 line = '// TODO: %s' % text
                 todo += 1
         except (ValueError, KeyError, IndexError, AttributeError) as e:
-            line = '// TODO: %s (%s)' % (text, e)
+            line, kind = '// TODO: %s (%s)' % (text, e), 'code'
             todo += 1
-        out.append('    %s  // %08X %s' % (line, va, text) if not line.startswith('//') else '    ' + line + ('' if text in line else '  // %08X %s' % (va, text)))
-    # labels never jumped to are dropped
-    used = set(int(x, 16) for x in re.findall(r'goto loc_([0-9A-F]{8})', '\n'.join(out)))
-    out = [l for l in out if not (re.match(r'loc_[0-9A-F]{8}:$', l) and int(l[4:12], 16) not in used)]
-    body = '\n'.join(out)
-    pre = '    uint32_t flags_a = 0;\n    (void)flags_a;\n' if 'flags_a' in body else ''
+        if line is not None:
+            emit(kind, line, va, text)
+
+    # a call to itself is a loop too (a generated case can recurse without end)
+    loop |= any(t == addr for t, _ in calls)
+    # a function that runs on into the next one jumps there (it returns to this one's caller)
+    last = ins[-1][1].split(' ')[0]
+    if last not in ('ret', 'jmp') and FALL.get(addr):
+        emit('code', 'return Jump(c, 0x%08X);' % FALL[addr], ins[-1][0], 'runs on into %08X' % FALL[addr])
+        calls.append((FALL[addr], None))
+    # labels never jumped to are dropped; a forward if-goto over a stretch with no labels and no gotos into it
+    # becomes an if
+    def targets():
+        return [m for o in out if o[0] == 'goto' for m in re.findall(r'goto (loc_[0-9A-F]{8})', o[1])]
+    changed = True
+    while changed:
+        changed = False
+        t = targets()
+        for i, o in enumerate(out):
+            m = re.match(r'if \((.*)\) goto (loc_[0-9A-F]{8});$', o[1] or '') if o[0] == 'goto' else None
+            if not m or t.count(m.group(2)) != 1:
+                continue
+            j = next((k for k in range(i + 1, len(out)) if out[k][0] == 'label' and out[k][1] == m.group(2)), None)
+            if j is None or j == i + 1:
+                continue
+            inner = out[i + 1:j]
+            if any(x[0] == 'label' for x in inner):
+                continue
+            level = 0
+            for x in inner:
+                level += (x[0] == 'if') - (x[0] == 'end')
+                if level < 0:
+                    break
+            if level != 0:
+                continue
+            out[i] = ['if', 'if (%s) {' % negate(m.group(1)), o[2], o[3]]
+            out[j] = ['end', '}', None, None]
+            for x in inner:
+                x.append('in')
+            changed = True
+            break
+    t = set(targets())
+    lines, depth = [], 1
+    for o in out:
+        k, text, va, asm = o[0], o[1], o[2], o[3]
+        if k in ('none', 'flag') or text is None:
+            continue
+        if k == 'label':
+            if text in t:
+                lines.append('%s:' % text)
+            continue
+        if k == 'end':
+            depth -= 1
+        pad = '    ' * depth
+        if plain or asm is None or text.startswith('// TODO'):
+            lines.append(pad + text)
+        else:
+            lines.append('%s%s  // %08X %s' % (pad, text, va, asm))
+        if k == 'if':
+            depth += 1
+    # a label straight before a closing brace needs a statement
+    for i in range(len(lines) - 1):
+        if lines[i].endswith(':') and lines[i + 1].strip() == '}':
+            lines[i] += ';'
+    if lines and lines[-1].endswith(':'):
+        lines[-1] += ';'
     fn = nm or 'Func_%08X' % addr
-    head = '// DRAFT %08X %s: %d instructions%s\n' % (addr, fn, len(ins), ', %d TODO' % todo if todo else ', complete')
-    code = head + 'void %s(X86Context& c) {\n%s%s\n}\n' % (fn, pre, body)
-    return code, todo, len(ins), calls
+    body = '\n'.join(lines)
+    # the flag temporaries a branch needed (a compare's operands, kept past the code run between it and the branch)
+    temps = ''
+    for ty, names_ in (('uint32_t', ('ua', 'ub')), ('float', ('fa', 'fb'))):
+        used = [n for n in names_ if re.search(r'\b%s\b' % n, body)]
+        if used:
+            temps += '    %s %s;\n' % (ty, ', '.join('%s = 0' % n for n in used))
+    head = '' if plain else '// DRAFT %08X %s: %d instructions%s\n' % (addr, fn, len(ins), ', %d TODO' % todo if todo else ', complete')
+    code = head + 'void %s(X86Context& c) {\n%s%s\n}\n' % (fn, temps, body)
+    return code, todo, len(ins), calls, loop, icall
 
 
 def standin_kinds(addrs):
@@ -365,18 +560,19 @@ def standin_kinds(addrs):
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
-    tests, only_list = '--tests' in sys.argv, '--list' in sys.argv
+    tests, only_list, plain = '--tests' in sys.argv, '--list' in sys.argv, '--plain' in sys.argv
     nm = names()
     drafts = []
     for a in args:
         addr = int(a, 16)
-        r = draft(addr, nm.get(addr))
+        r = draft(addr, nm.get(addr), plain)
         if r is None:
             print('// %08X: no recompiled function' % addr)
             continue
         drafts.append((addr, r))
         if only_list:
-            print('%08X %4d %s %s' % (addr, r[2], 'complete' if not r[1] else '%d TODO' % r[1], nm.get(addr, '-')))
+            print('%08X %4d %s%s%s %s' % (addr, r[2], 'complete' if not r[1] else '%d-TODO' % r[1],
+                                         ' loop' if r[4] else '', ' icall' if r[5] else '', nm.get(addr, '-')))
         else:
             print(r[0])
     if only_list:
@@ -385,17 +581,19 @@ def main():
     for addr, r in drafts:
         print('DECOMP_FUNC(%08X) { decomp::%s(ctx); }' % (addr, nm.get(addr) or 'Func_%08X' % addr))
     if tests:
-        callees = sorted({t for _, r in drafts for t, _, _ in r[3]})
+        mine = {a for a, _ in drafts}
+        callees = sorted({t for _, r in drafts for t, _ in r[3]} - mine)
         kinds = standin_kinds(callees)
-        print('\n// test suite skeleton (tools/decomp/tests/): stand-ins for standins.h, their pops guessed')
-        for t in callees:
-            pops = sorted({p for _, r in drafts for tt, _, p in r[3] if tt == t})
-            print('STANDIN%s(%08X, %s)  // pushes before the call: %s' % ('_D' if kinds.get(t) else '', t,
-                  '0x%X' % (pops[0] * 4) if pops else '0', pops))
+        print('\n// test suite skeleton (tools/decomp/tests/): stand-ins for standins.h (the functions drafted here are')
+        print('// STANDIN_D once they are decompiled), then the generated cases')
+        for t in sorted({t for _, r in drafts for t, _ in r[3]}):
+            pop = ret_pop(t)
+            print('STANDIN%s(%08X, %s)%s' % ('_D' if kinds.get(t) or t in mine else '', t,
+                  '0x%X' % pop if pop is not None else '0', '' if pop is not None else '  // pop not known: check it'))
         print(' '.join('DT_FN(%08X)' % a for a, _ in drafts))
-        print('DT_SUITE(NAME) {\n    using namespace dt;\n    X86Context c;\n    for (int k = 0; k < 60; k++) {\n        Reset();')
+        print('DT_SUITE(NAME) {\n    using namespace dt;\n    X86Context c;\n    for (int k = 0; k < 60; k++) {')
         for a, _ in drafts:
-            print('        Frame(c, live, {/* stack arguments */});\n        // registers and memory the function reads\n        DT_CASE(c, base, %08X);' % a)
+            print('        Soup(), SoupFrame(c, live), DT_CASE(c, base, %08X);' % a)
         print('    }\n}')
 
 

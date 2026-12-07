@@ -8,6 +8,7 @@
 #include <cstring>
 #include <vector>
 
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include "core/log.h"
@@ -68,6 +69,22 @@ int main(int argc, char** argv) {
     mem::Commit(g_scratch_base, 0x100000);
     std::fprintf(stderr, "DTEST snapshot %s: %u ranges, %llu MB, scratch at %08X\n", argv[1], ranges,
                  (unsigned long long)(bytes >> 20), g_scratch_base);
+    // the rest of the guest space committed (zero, untouched pages cost nothing), so a generated case that follows
+    // a made-up pointer reads zeros instead of faulting, and its writes there are compared like any other
+    // (DTEST_FLAT=0 leaves it out)
+    const char* flat = std::getenv("DTEST_FLAT");
+    if (!flat || std::strcmp(flat, "0")) {
+        uint64_t start = 0;
+        bool gap = false;
+        for (uint64_t p = 0; p <= 0x100000000ull; p += mem::kPage) {
+            const bool free = p < 0x100000000ull && !mem::IsCommitted(uint32_t(p));
+            if (free && !gap) start = p, gap = true;
+            if (!free && gap) mem::Commit(uint32_t(start), uint32_t(p - start)), gap = false;
+        }
+        // a read across the top of the guest space (a made-up pointer of FFFFFFFF) lands in one page past it
+        mmap(mem::Base() + 0x100000000ull, mem::kPage, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE,
+             -1, 0);
+    }
 
     live.thread_handle = 0;
     live.host = nullptr;
