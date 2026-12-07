@@ -22,3 +22,26 @@
 | std_map_Erase65 (a map subtree freed with its values destroyed) | 0x200D0 | core_regs.cpp | register for register; play 1 call; 200 made-up trees of up to 9 nodes, all identical |
 | std_set_string_Erase (a set of strings' subtree freed, own string buffers freed) | 0x20610 | core_regs.cpp | register for register; play 1 call; 200 made-up trees with own and inline strings, all identical |
 | CopyN_Ret (uninitialized_fill_n of a value, the destination's end returned) | 0x28ED0 | core_regs.cpp | register for register; play 1 call; 200 made-up fills, all identical |
+| ScrField_GetTeam (an entity's team, 1 to 4, as its name string through the game's jump table) | 0x2F4CE0 | scr_regs.cpp | register for register; play 10 calls; 200 made-up teams (in and out of range), all identical |
+| ScrField_GetClassName (an entity class's name as a script string) | 0x2F4D50 | scr_regs.cpp | register for register; play 10 calls; 100 made-up calls over the 22 named classes, all identical |
+| ScrField_GetStateName (a state from 1 to 22 by name, another nonzero one as a fixed name, none left alone) | 0x2F4D90 | scr_regs.cpp | register for register; play 10 calls; 300 made-up states, all identical |
+| NameSlot_Add (the first free of 52 name slots given a lower-case name hash and a value; full ends in the debug break) | 0x2F4F90 | scr_regs.cpp | register for register; play 10 calls; 400 made-up slot tables (free, full) and names (null, empty, mixed case), all identical, table put back |
+| ScrEnt_Alloc (a block from the script entities' pool) | 0x2F5420 | scr_regs.cpp | register for register; play 100 calls; 40 made-up sizes, all identical |
+| String_HashNoCaseSigned (the case-folded name hash with signed characters) | 0x2F5470 | scr_regs.cpp | register for register; play 50 calls; 600 made-up strings (high bytes, empty), all identical |
+| G_FindAnimTree (an anim tree's three words by name, or all cleared) | 0x2F5A60 | scr_regs.cpp | register for register; play 10 calls (found); 100 made-up unknown names, all identical |
+| ScrField_SetTarget (an entity's target set, cleared, or refused by the "none" value rule) | 0x2F5BB0 | scr_regs.cpp | register for register; play 10 calls; 600 made-up entities and values, all identical |
+| Objective_ClearSlot (a non-negative objective's state word cleared) | 0x2F5E40 | scr_regs.cpp | register for register; play 1 call; 200 made-up indexes, all identical, objectives put back |
+| Scr_IsActorAlive (a handle's entity has an actor without the dead flag) | 0x2F94C0 | scr_regs.cpp | register for register; play 50 calls; 400 made-up handles (stale, out of range, real, made-up entity), all identical |
+| Scr_EntityByHandleTail (a handle's entity passed on to 0x2b7900) | 0x2FABF0 | scr_regs.cpp | register for register; play 10 calls (found); 100 made-up stale and out of range handles, all identical |
+| ScrField_SetName (an entity's name string at +0x264 and its name index) | 0x2FB0E0 | scr_regs.cpp | register for register; play 10 calls; 200 made-up names (none, four strings), all identical |
+| ScrField_SetName (the same at +0x274) | 0x2FB120 | scr_regs.cpp | register for register; play 10 calls; 200 made-up names, all identical |
+| ScrField_SetHealth (health and max health set, a value of 0 or less warned about) | 0x2FB1C0 | scr_regs.cpp | register for register; play 10 calls; 600 made-up entities and values, all identical |
+| Scr_NotifyLevel (a name notified on the level object) | 0x2FBEA0 | scr_regs.cpp | register for register; one path; play 300 calls, all identical |
+| Scr_EntityNotify (a handle's entity's script object notified) | 0x2FBEC0 | scr_regs.cpp | register for register; play 10 calls (notified); 200 made-up stale handles and entities without an object, all identical |
+| Scr_VehicleCall (a handle's entity's vehicle passed to 0x2b6e50) | 0x2FDB20 | scr_regs.cpp | register for register; play 10 calls (called); 200 made-up handles without a vehicle, all identical |
+| ScrWaitAny_Check (a wait on up to four notify names: any or all, a gone entity) | 0x2FC030 | scr_regs.cpp | register for register; play 300 calls; 800 made-up waits over a made-up entity and name list, all identical |
+| ScrWaitOne_Check (a wait on one notify name) | 0x2FC1B0 | scr_regs.cpp | register for register; play 300 calls; 800 made-up waits, all identical |
+| ScrWait_Destruct (a wait unlinked from its entity's list and its node given back to the pool) | 0x2FC230 | scr_regs.cpp | register for register; play 200 calls; 200 made-up waits (real pool nodes), all identical |
+| ScrObject_HasWait (a listed wait of kind 3 for an owner) | 0x2FC3C0 | scr_regs.cpp | register for register; play 300 calls; 600 made-up lists, all identical |
+| ScrObject_RunWaits (each listed wait checked through its virtual, the object's flags marked, finished waits deleted) | 0x2FC440 | scr_regs.cpp | register for register; play 300 calls; 800 made-up lists of waits checking through 0x2fc1b0, 0x2fc030 and stubs, all identical; a planted change (flag 0x41) was caught |
+| ScrString_GetFieldIndex (a script string's id written out when its string table entry exists, else 0) | 0x2FD3C0 | scr_regs.cpp | register for register; play 10 calls; 400 made-up ids over the real string table, all identical |
