@@ -37,6 +37,9 @@ inline void W8(uint32_t a, uint8_t v) { kernel::G<uint8_t>(a) = v; }
 inline void W16(uint32_t a, uint16_t v) { kernel::G<uint16_t>(a) = v; }
 inline void WF(uint32_t a, float v) { W32(a, Bits(v)); }
 
+// eax results of the case's stand-in calls in turn (the n-th call of either run gets g_seq[n]; after the list,
+// g_force or made-up), for a function that tests one callee's result and then another's. Cleared by Reset.
+inline std::vector<uint32_t> g_seq;
 // scratch guest memory, made once (1 MB), handed out in blocks; Reset at the start of each case
 inline uint32_t g_scratch = 0, g_next = 0;
 constexpr uint32_t kScratch = 0x100000;
@@ -44,6 +47,7 @@ inline void Reset() {
     if (!g_scratch) g_scratch = DTestScratchBase ? DTestScratchBase() : mem::AllocSystem(kScratch, 0x1000);
     g_next = g_scratch + 0x1000;  // the first page is the stand-in log
     W32(g_scratch, g_scratch + 8);
+    g_seq.clear();
 }
 // a block of n bytes, filled with random words (or zero)
 inline uint32_t Buf(uint32_t n, bool zero = false) {
@@ -62,6 +66,7 @@ inline uint32_t g_force_eax = 0;
 inline void Log(X86Context& c, uint32_t fn) {
     uint32_t p = R32(g_scratch);
     if (p + 0x80 > g_scratch + 0x1000) return;
+    const uint32_t n = (p - g_scratch - 8) / 100;
     const uint32_t v[] = {fn, c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi, c.ebp, c.esp,
                           R32(c.esp), R32(c.esp + 4), R32(c.esp + 8), R32(c.esp + 12), R32(c.esp + 16), R32(c.esp + 20),
                           R32(c.esp + 24), c.xmm[0].u[0], c.xmm[1].u[0], c.xmm[2].u[0], c.xmm[3].u[0], c.xmm[4].u[0],
@@ -72,6 +77,7 @@ inline void Log(X86Context& c, uint32_t fn) {
     c.eax = r, c.ecx = r ^ 0x1111, c.edx = r ^ 0x2222;
     c.xmm[0].u[0] = r ^ 0x3F800000;
     if (g_force) c.eax = g_force_eax;
+    if (n < g_seq.size()) c.eax = g_seq[n];
 }
 // STANDIN(00203DE0, 0): the callee, popping its return address and `pop` more bytes (ret N)
 #define STANDIN(addr, pop)                                                         \
