@@ -3619,6 +3619,7 @@
 | Ent_ClearAiFlag10 (an AI flag bit cleared by handle, warning when it has none) | 0x2FA1E0 | scr_handles.cpp | instruction by instruction; checked in play, all identical; 300 made-up cases (every path), all identical |
 | BroScr_SetImports2 (fifteen script builtin slots of the BRO import table filled) | 0x301DF0 | scr_handles.cpp | instruction by instruction; checked in play, all identical; 50 made-up cases, all identical |
 | Ent_CallWithNames (a call passed an entity and two script strings' texts, by handle) | 0x305150 | scr_handles.cpp | instruction by instruction; checked in play, all identical; 300 made-up cases (every path, strings or none), all identical |
+| Weapon_BulletTrace_r | 0x0026FCB0 | `g_bullet.cpp` | team: tester 5,000 + 2,000 made-up cases (every path incl. damage to player/actors/entities and a modelled death), 0 bad; planted side-dot constant change caught (11 bad); reviewer line by line, no findings; not reached in the play runs |
 | Actor_Grenade_Recover, Actor_Grenade_Cower (the grenade recover or cower anim, stationary) | 0x00204320, 0x00204340 | ai_phys_small.cpp | instruction by instruction; 60 made-up cases each (the callees stand-ins that log their registers, stack and return address), all identical; not reached in play |
 | Actor_ThinkLinked (a linked actor's think: next frame, on into 0x2e6490) | 0x00206300 | ai_phys_small.cpp | instruction by instruction; 60 made-up cases each (the callees stand-ins that log their registers, stack and return address), all identical; not reached in play |
 | Actor_CopyEyeDirection, Actor_GetEyePosition (the refreshed eye direction or position copied out) | 0x00206550, 0x00206580 | ai_phys_small.cpp | instruction by instruction; 60 made-up cases each (the callees stand-ins that log their registers, stack and return address), all identical; not reached in play |
@@ -4096,4 +4097,5 @@
 - Large (team: writer, tester, reviewer): the player's capsule pushed out of entities, brushes and triangles (1 function, `g_capsule_push.cpp`).
 - Large (team): the world trees' box and capsule trace (1 function, `cm_trace_world.cpp`).
 - Core/game: the remaining 134 script entity field accessors and 16 script builtins by entity handle (150 functions, `scr_entfields.cpp`, `scr_handles.cpp`).
+- Large (team): the server's bullet trace with AI events, impacts, tracers, damage and going on through (1 function, `g_bullet.cpp`).
 - Small (Jonathan's PC): actor grenade, eye, sight and turret wrappers, bad places, ragdoll and vehicle physics helpers, trigger callbacks, artillery and hurt thinks, fog and screenshot commands, renderer entry points (60 functions, `ai_phys_small.cpp`, `g_ents_small.cpp`); a planted change in each batch caught in every case.
