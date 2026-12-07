@@ -3164,6 +3164,7 @@
 | deflateInit_ (deflateInit2_ with the default method, window and memory level) | 0x00059FE0 | qcommon_glue.cpp | instruction by instruction; not reached in play; 40 made-up streams (levels -2 to 10, versions and sizes good and bad) through the checker, all identical including eax, ecx and edx |
 | Stream_UpdateRequest (left out) | 0x00292C00 | - | its load branch runs Stream_UpdateLoad, which first services the host file requests (host events), so it cannot be run twice by the checker; only called through pointers, not reached in play |
 | FrontEndMenu_Construct (the front end's screen manager built: its 21 menus allocated and constructed in turn, two full-screen quads, then each menu's set-up method) | 0x336AD0 | fe_construct.cpp | instruction by instruction; checked in play (the one call, identical) and by 24 made-up cases re-running the whole construction on fresh state in forks of the game, every page, eax and xmm0-4 identical; a planted change was caught |
+| MatrixInverse4x4 (a general 4x4 matrix inverted by cofactors, each word scaled by one over the determinant) | 0x294610 | qcommon_math.cpp | instruction by instruction; 24,000 made-up matrices (random, random bits, identity, near-identity, singular, near-singular, NaN/inf/denormal words, out aliasing in): every output word, eax, ecx, xmm0 and xmm1 identical (NaNs only differ in sign/payload, the compiler commutes operands); a planted add-order swap caught in 540 of 3,000; checked in play, 10 calls, all identical |
 
 ## Log
 
@@ -3538,3 +3539,4 @@
   scope, stream memory free, string printf helpers, prefetch, pack list free, skill apply, zlib alloc and init (55
   functions, `managers.cpp`, `qcommon_glue.cpp`).
 - Large: the front end's menu objects built (screen manager and its 21 screens) (1 function, `fe_construct.cpp`).
+- Large: a 4x4 matrix inverse (cofactors, determinant, scale) (1 function, `qcommon_math.cpp`).
