@@ -34,3 +34,13 @@ Left out this round:
 - Stream_LoadIfl, Stream_LoadDdsmp, Stream_LoadDds (0x290E10, 0x290E30, 0x290E50): their callee Stream_LoadTexture starts file reads; checking them in play crashes the front end at the profile load now and then (host file state), so by the host-file rule they stay out.
 - Stream_LoadStb (0x28EE00): its string table callee changes a counter the host also moves (orig 3DF1, decomp 3DF2 on its first call), and runs with it checked crashed at the profile load; left out.
 - Pak_ParseFli (0x28CBD0): reached only nested inside Stream_LoadFli (where the checker runs the decompiled version on both sides), and a made-up test needs a fresh, not yet relocated list file; left out.
+
+| Function | Address | File | Checked |
+|---|---|---|---|
+| Cmd_Init (the command system's own commands added) | 0x002D1460 | qcommon_cmd.cpp | instruction by instruction; checked in play (its boot call), identical |
+| Cvar_Init (the cvar commands added) | 0x002A23B0 | qcommon_cmd.cpp | instruction by instruction; checked in play (its boot call), identical |
+| Netchan_Init (the two network cvars made, the channel state cleared) | 0x002C0CE0 | qcommon_cmd.cpp | instruction by instruction, eax and ecx 0 as the clear leaves them; checked in play (its boot call), identical |
+| FS_FreeFileList (a file list's names freed, then the list) | 0x002979F0 | qcommon_cmd.cpp | instruction by instruction; not reached in play: 60 made-up lists (none, empty, up to 5 names) through the checker, all identical, eax, ecx and edx too |
+| Loc_Init (the localization cvar, the language flag for languages 8 to 12, the language cvar set, the strings loaded) | 0x002CA9E0 | qcommon_cmd.cpp | instruction by instruction; checked in play (its boot call), identical |
+
+Tool note: the made-up checker cases above store ecx, edx and eax into a scratch word after each side runs, so the checker's memory compare covers them; a planted change of ecx's low bit in Cmd_God_f was caught on all 3 cases.

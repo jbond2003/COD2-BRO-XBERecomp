@@ -1,7 +1,8 @@
 // The common engine's command line and commands: the command line split into lines, its "set" lines run as cvars
 // and the rest added to the command buffer, the safe-mode lines, the cvar restart, the event queue's push, a file
 // name's base, the vstr command, the parser's next token on the line, and the server's cheat commands (god, noclip,
-// notarget, ufo, where, setspawnpt).
+// notarget, ufo, where, setspawnpt); the command, cvar, network channel and localization setup, and a file list
+// freed.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -405,6 +406,57 @@ void Cmd_God_f(uint32_t ent) {
     SendPrint(at<uint32_t>(ent, 0x224), 0x00831D5C, (flags & 1) ? 0x0083BD04 : 0x0083BD14, true);
 }
 
+namespace {
+constexpr uint32_t kCmdAddCommand = 0x002BA5C0;  // Cmd_AddCommand(name, function)
+}  // namespace
+
+// Cmd_Init: the command system's own commands (cmdlist, exec, vstr, echo, wait)
+void Cmd_Init() {
+    CallScratch(kCmdAddCommand, {}, {0x00833CA8, 0x002AA870});
+    CallScratch(kCmdAddCommand, {}, {0x00833CA0, 0x002CAE20});
+    CallScratch(kCmdAddCommand, {}, {0x00833C98, 0x002C0D30});
+    CallScratch(kCmdAddCommand, {}, {0x00833C90, 0x002AAAD0});
+    CallScratch(kCmdAddCommand, {}, {0x00833C88, 0x002AAC40});
+}
+
+// Cvar_Init: the cvar commands (toggle, set, sets, seta, reset, cvarlist, cvar_restart)
+void Cvar_Init() {
+    CallScratch(kCmdAddCommand, {}, {0x00837A64, 0x0029E4D0});
+    CallScratch(kCmdAddCommand, {}, {kSet, 0x0029E3D0});
+    CallScratch(kCmdAddCommand, {}, {0x00837A5C, 0x0029FD20});
+    CallScratch(kCmdAddCommand, {}, {0x00837A54, 0x0029FCE0});
+    CallScratch(kCmdAddCommand, {}, {0x00837A48, 0x0029E380});
+    CallScratch(kCmdAddCommand, {}, {0x00837A40, 0x0029FCC0});
+    CallScratch(kCmdAddCommand, {}, {kCvarRestart, 0x0029FC30});
+}
+
+// Netchan_Init: the two network cvars made (flags 0x100) and the channel state (0x49e words) cleared. eax and ecx
+// 0 as the clear leaves them
+void Netchan_Init() {
+    X86Context& ctx = *t_ctx;
+    title_global<uint32_t>(0x00927C30) = CallScratch(kCvarGet, {}, {0x00833C5C, 0x0082E098, 0x100});
+    title_global<uint32_t>(0x00935118) = CallScratch(kCvarGet, {}, {0x00833C50, 0x0082E098, 0x100});
+    for (uint32_t i = 0; i < 0x49E; i++) title_global<uint32_t>(0x00928590 + i * 4) = 0;
+    ctx.eax = 0, ctx.ecx = 0;
+}
+
+// FS_FreeFileList: a file list's names freed, then the list
+void FS_FreeFileList(uint32_t list) {
+    if (list == 0) return;
+    for (uint32_t p = list; at<uint32_t>(p, 0) != 0; p += 4) CallScratch(kZFree, {}, {at<uint32_t>(p, 0)});
+    CallScratch(kZFree, {}, {list});
+}
+
+// Loc_Init: the localization cvar made, the language flag set for languages 8 to 12, the language cvar set, then
+// the localized strings loaded (0x2ca5e0)
+void Loc_Init() {
+    CallScratch(kCvarGet, {}, {0x0083349C, 0x0082E098, 0x21});
+    const int32_t lang = int32_t(at<uint32_t>(title_global<uint32_t>(0x0093F7FC), 0x20));
+    title_global<uint32_t>(0x0093E750) = lang >= 8 && lang <= 12 ? 1 : 0;
+    CallScratch(kCvarSet2, {}, {0x00833484, 0x0082E058, 1});
+    CallScratch(0x002CA5E0, {}, {});
+}
+
 }  // namespace decomp
 
 // the source in eax, the destination in esi, the strip flag on the stack (removed on return)
@@ -483,5 +535,30 @@ DECOMP_FUNC(002515A0) {
 
 DECOMP_FUNC(00251640) {
     decomp::Cmd_God_f(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002D1460) {
+    decomp::Cmd_Init();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002A23B0) {
+    decomp::Cvar_Init();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002C0CE0) {
+    decomp::Netchan_Init();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002979F0) {
+    decomp::FS_FreeFileList(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002CA9E0) {
+    decomp::Loc_Init();
     decomp::ReturnCdecl(ctx);
 }
