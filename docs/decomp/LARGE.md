@@ -21,7 +21,6 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x002DE420 | Vehicle_Controller (G_DObjSetBoneRotation) | 1056 | very large bone and controller math |
 | 0x0014D0A0 | BroScr_PanzerIVSetDifficultyHealth | 1102 | very large script builtin |
 | 0xA2E40 | apsActionEmitter_Apply | 683 | the particle emitter action: long packed-SSE loops over particle pools, spawns through the effect allocator |
-| 0xA2300 | apsActionFrenetMove_Apply | 341 | Frenet-frame particle motion: long packed-SSE vector code with many live xmm registers |
 | 0x00200450 | AnimScript_BuildEvent (an animscript event built from anim names into a parameter set; reference param_set.h) | 354 | 43 calls, a large stack parameter buffer passed to callees; long made-up setup to test off the play path |
 | 0x001FDA90 | Path_FindPath (the A* search over path nodes into a path) | 222 | keeps the address of a sentinel node on its own stack frame in the nodes' open-list links (+0x70/+0x74) and runs constructors and destructors on frame objects, so it must run at the game's exact esp; long setup to test |
 | 0x002E9AF0 | SV_Trace | 279 | the world trace then each entity in the box clipped (capsule and box paths), many register arguments and a large frame of trace results; close to the size limit and too big to finish and check comfortably |
