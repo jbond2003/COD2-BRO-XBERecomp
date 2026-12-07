@@ -30,3 +30,5 @@
 | Stream_SetZoneDistancesFromMask (each zone of a set given its distance by a 64-bit mask) | 0x0028FD00 | stream_find.cpp | checked in play, 1 call; 20,000 made-up cases (made-up zones with children), all identical |
 | Heap_MallInfo (the heap's summary taken and dropped) | 0x00043150 | qcommon_misc.cpp | 2,000 made-up cases, all identical (not reached in play) |
 | Stream_LoadSpace (a stream chunk that needs no loading: nothing) | 0x0028BEA0 | qcommon_misc.cpp | 2,000 made-up cases, all identical (not reached in play) |
+| Stream_SetViewPosition (the view's cell and position stored and the zones to load picked from them) | 0x002914F0 | stream_find.cpp | checked in play, 300 calls, all identical |
+| Save_CheckVersion (a save header's magic and version compared with the game's) | 0x0030C240 | qcommon_misc.cpp | checked in play, 1 call; 20,000 made-up cases (both magics, broken magic and version), all identical |

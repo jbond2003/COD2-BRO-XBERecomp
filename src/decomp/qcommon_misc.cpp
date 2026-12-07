@@ -1,7 +1,7 @@
 // The common engine's odds and ends: a block copy that touches its source first, a path built from the game folder,
 // a base folder and a name, the command tokenizer, an info string's key set, a localized string's text, items taken
 // out of an array, the floats' byte order helpers, the heap's summary taken and dropped, and a stream chunk that
-// needs no loading.
+// needs no loading, and a save header checked against the game's magic and version.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -380,6 +380,40 @@ uint32_t Loc_TranslateString(uint32_t name, uint32_t mode, uint32_t out, uint32_
     return 1;
 }
 
+// Save_CheckVersion: whether a save's header (edi) is this game's: its first 0x19 characters against the magic
+// (0x0082ab00 when 0x0095e7f8 is set, else 0x0082aaf8; the C library's strncmp, called with the game's registers),
+// then its version (+0x3c0) against the game's (0x000d0c80); al 1 when both match. eax, ecx and edx as the game's
+// compares leave them
+uint32_t Save_CheckVersion(uint32_t header) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t magic = title_global<uint8_t>(0x0095E7F8) ? 0x0082AB00 : 0x0082AAF8;
+    const RegArg regs[] = {{&X86Context::edi, header}};
+    if (CallScratch(0x001EEAF0, {regs[0]}, {header, magic, 0x19})) return ctx.eax & ~0xFFu;
+    const uint32_t version = CallScratch(0x000D0C80, {regs[0]}, {});
+    uint32_t p = header + 0x3C0, q = version;
+    uint32_t result = 0;
+    for (;;) {
+        uint8_t a = at<uint8_t>(p, 0), b = at<uint8_t>(q, 0);
+        ctx.edx = (ctx.edx & ~0xFFu) | a;
+        ctx.ecx = p;
+        if (a != b) {
+            result = a < b ? 0xFFFFFFFFu : 1u;
+            break;
+        }
+        if (!a) break;
+        a = at<uint8_t>(p, 1), b = at<uint8_t>(q, 1);
+        ctx.edx = (ctx.edx & ~0xFFu) | a;
+        if (a != b) {
+            result = a < b ? 0xFFFFFFFFu : 1u;
+            break;
+        }
+        p += 2, q += 2;
+        ctx.ecx = p;
+        if (!a) break;
+    }
+    return result ? (result & ~0xFFu) : 1u;
+}
+
 // FloatSwap: the float on the stack with its bytes reversed, loaded on the x87 stack; the game writes the reversed
 // bytes over the argument and leaves the float's bits in eax and ecx and the float in xmm0
 float FloatSwap(uint32_t arg_addr) {
@@ -393,6 +427,12 @@ float FloatSwap(uint32_t arg_addr) {
 }
 
 }  // namespace decomp
+
+// the header in edi; the answer in al
+DECOMP_FUNC(0030C240) {
+    ctx.eax = decomp::Save_CheckVersion(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
 
 // Heap_MallInfo: the heap's allocation summary taken (Heap_GetMallInfo 0x00043020) into the game's frame and dropped;
 // eax, ecx and edx as that call leaves them

@@ -1,5 +1,6 @@
 // The streaming system's lookups across zones: a file name hashed into a zone key, and an effect, an asset and a
-// texture found in the zones that are loaded (or searched from a zone).
+// texture found in the zones that are loaded (or searched from a zone), and the view position that picks the zones to
+// load.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -113,6 +114,76 @@ void Stream_SetZoneDistancesFromMask(uint32_t set, uint32_t entry) {
                     {at<uint32_t>(zone, 0x24), Bits(d), 0});
         ctx.ecx = Bits(d);
         ctx.eax = at<uint32_t>(set, 0x10);
+    }
+}
+
+// Stream_SetViewPosition: the view's cell (-1: nothing done) and position (copied to +0x1b0) given to the pak: each
+// zone graph node from the first (+0x1cc, linked by +0x3c) gets its visible cell (+0x44) from its cell list (+0x20,
+// count +0x1c; 0x00024da0 with the position in ebx) and each of its portals (+0x38, count +0x34) its open flag
+// (0x00024df0); when anything changed (or the graph changed: +0x1c8 against +0x1d0, or force) the zone distances are
+// worked out again (Stream_UpdateZoneDistances 0x0028fdb0). The game keeps its changed flag in the low byte of the
+// pak argument's slot, as here. eax, ecx and edx as the game leaves them
+void Stream_SetViewPosition(uint32_t pak, uint32_t cell, uint32_t pos, uint32_t entry) {
+    X86Context& c = *t_ctx;
+    c.ecx = cell;
+    if (cell == 0xFFFFFFFFu) return;
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(pak + 0x1B0, i) = at<uint32_t>(pos, i);
+    c.edx = at<uint32_t>(pos, 0xC);
+    c.eax = at<uint32_t>(pak, 0x1D0);
+    const uint32_t dirty = entry + 4;  // the low byte of the pak argument's slot
+    at<uint8_t>(dirty, 0) = at<uint32_t>(pak, 0x1C8) != c.eax ? 1 : 0;
+    uint32_t idx = at<uint32_t>(pak, 0x1CC);
+    at<uint32_t>(pak, 0x1C4) = cell;
+    at<uint32_t>(pak, 0x1C8) = c.eax;
+    at<uint32_t>(entry, uint32_t(-8)) = idx;
+    {
+        GameEsp esp(entry - 0x18);
+        while (idx != 0xFFFFFFFFu) {
+            const uint32_t node = at<uint32_t>(pak + idx * 4, 4);
+            const uint32_t old = at<uint32_t>(node, 0x44);
+            at<uint32_t>(entry, uint32_t(-4)) = old;
+            c.eax = cell < at<uint32_t>(node, 0x1C) ? cell : 0;
+            c.ecx = at<uint32_t>(node, 0x20);
+            c.edx = at<uint32_t>(c.ecx + c.eax * 4, 0);
+            at<uint32_t>(node, 0x44) = CallScratch(0x00024DA0,
+                                                   {{&X86Context::ebx, pos}, {&X86Context::esi, node},
+                                                    {&X86Context::edi, idx}},
+                                                   {c.edx});
+            c.eax = at<uint32_t>(node, 0x34);
+            if (c.eax) {
+                uint32_t n = 0;
+                do {
+                    c.eax = n < at<uint32_t>(node, 0x34) ? n : 0;
+                    c.ecx = at<uint32_t>(node, 0x38);
+                    c.edx = pos;
+                    const uint32_t item = at<uint32_t>(c.ecx + c.eax * 4, 0);
+                    const uint8_t open = uint8_t(CallScratch(0x00024DF0,
+                                                             {{&X86Context::ebx, n}, {&X86Context::esi, node},
+                                                              {&X86Context::edi, item}},
+                                                             {pos}));
+                    const uint8_t was = at<uint32_t>(item, 0) != 0 ? 1 : 0;
+                    c.ecx = (c.ecx & ~0xFFu) | was;
+                    c.edx = open;
+                    at<uint32_t>(item, 0) = open;
+                    if (open != was) at<uint8_t>(dirty, 0) = 1;
+                    c.eax = at<uint32_t>(node, 0x34);
+                    n++;
+                } while (n < at<uint32_t>(node, 0x34));
+            }
+            c.eax = old;
+            if (old != at<uint32_t>(node, 0x44)) at<uint8_t>(dirty, 0) = 1;
+            c.ecx = at<uint32_t>(pak + idx * 4, 4);
+            c.eax = at<uint32_t>(c.ecx, 0x3C);
+            at<uint32_t>(entry, uint32_t(-8)) = c.eax;
+            idx = c.eax;
+            cell = at<uint32_t>(entry, 8);
+        }
+    }
+    c.eax = (c.eax & ~0xFFu) | at<uint8_t>(dirty, 0);
+    if (!(c.eax & 0xFF)) c.eax = (c.eax & ~0xFFu) | at<uint8_t>(entry, 0x10);
+    if (c.eax & 0xFF) {
+        GameEsp esp(entry - 0xC);
+        CallScratch(0x0028FDB0, {}, {pak});
     }
 }
 
@@ -256,6 +327,12 @@ DECOMP_FUNC(00290620) {
     using decomp::Arg;
     ctx.eax = decomp::Stream_FindTexture(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), (Arg(ctx, 3) & 0xFF) != 0, ctx.esp);
     ctx.esp += 4 + 0x14;
+}
+
+// the pak, the cell, the position and the force flag (a byte) on the stack, removed on return
+DECOMP_FUNC(002914F0) {
+    decomp::Stream_SetViewPosition(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), ctx.esp);
+    ctx.esp += 4 + 0x10;
 }
 
 // the manager in eax, the list on the stack (removed by the function)
