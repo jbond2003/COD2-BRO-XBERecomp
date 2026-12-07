@@ -3620,6 +3620,7 @@
 | BroScr_SetImports2 (fifteen script builtin slots of the BRO import table filled) | 0x301DF0 | scr_handles.cpp | instruction by instruction; checked in play, all identical; 50 made-up cases, all identical |
 | Ent_CallWithNames (a call passed an entity and two script strings' texts, by handle) | 0x305150 | scr_handles.cpp | instruction by instruction; checked in play, all identical; 300 made-up cases (every path, strings or none), all identical |
 | Weapon_BulletTrace_r | 0x0026FCB0 | `g_bullet.cpp` | team: tester 5,000 + 2,000 made-up cases (every path incl. damage to player/actors/entities and a modelled death), 0 bad; planted side-dot constant change caught (11 bad); reviewer line by line, no findings; not reached in the play runs |
+| Weapon_MeleeTrace (a melee attack: the box search for a target in reach, the traces, the hit's temp entity with its byte direction, the damage and the player's sound, shake and rumble, or a notify) | 0x00265C10 | g_melee.cpp | instruction by instruction (team B: writer, tester, reviewer); not reached in play (130 s check, bad 0, the play never melees); 5,000 made-up cases (two seeds) against the original, every path, all identical; a planted change (45.0 -> 20.0 point distance) caught in 200 of 1,500 cases |
 
 ## Log
 
@@ -4052,3 +4053,4 @@
 - Large (team): the world trees' box and capsule trace (1 function, `cm_trace_world.cpp`).
 - Core/game: the remaining 134 script entity field accessors and 16 script builtins by entity handle (150 functions, `scr_entfields.cpp`, `scr_handles.cpp`).
 - Large (team): the server's bullet trace with AI events, impacts, tracers, damage and going on through (1 function, `g_bullet.cpp`).
+- Large (team): the melee trace: search box, traces, hit temp entity, damage, shake and rumble (1 function, `g_melee.cpp`).
