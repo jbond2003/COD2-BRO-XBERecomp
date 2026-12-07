@@ -4,7 +4,6 @@ Collected from the agents' docs/decomp/large.md lists.
 
 | Address | Name | Instructions | Why it is hard |
 |---|---|---|---|
-| 0x00044EE0 | Water_GetHeight | 305 | packed SSE math over the water grid in an aligned frame |
 | 0x00267E10 | Player_UpdateCursorHints | 312 | many traces and entity cases each frame |
 | 0x00254060 | Vehicle_PlayerInputToMove | 345 | vehicle controls, float math with many branches |
 | 0x0026F0A0 | Bullet_Trace_r | 349 | recursive bullet trace with penetration, surface types |
