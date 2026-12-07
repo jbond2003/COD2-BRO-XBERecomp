@@ -1,5 +1,7 @@
 # Call of Duty 2: Big Red One - XBE Recomp
 
+Currently working on my own decompilation project, at 3,800 functions currently.
+
 [![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/2062-call-of-duty-2-big-red-one/)
 
 An unofficial native PC port of the original Xbox version of Call of Duty 2: Big Red One, built with
