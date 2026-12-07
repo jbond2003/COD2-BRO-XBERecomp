@@ -35,9 +35,9 @@ env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=00235FE0,0028B960,0028B6A0,0
 PID=$!
 press() { echo "$1" > cmd; sleep "$2"; }
 sleep 12
-# A through the front end until the mission plays (CG_CalcVrect 0x27C3F0 runs each frame of play), at most 3 minutes
+# A through the front end until the mission plays (CG_CalcVrect 0x27C3F0 or CG_ProcessSnapshots 0x28B220 runs each frame of play; on some machines only the second prints), at most 3 minutes
 for i in $(seq 1 45); do
-    grep -aq "DCHECK 0027C3F0" run.out && break
+    grep -aqE "DCHECK 00(27C3F0|28B220) " run.out && break
     press "A 200" 4
 done
 sleep 3
