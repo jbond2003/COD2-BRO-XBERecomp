@@ -6,7 +6,6 @@ Collected from the agents' docs/decomp/large.md lists.
 |---|---|---|---|
 | 0x00267E10 | Player_UpdateCursorHints | 312 | many traces and entity cases each frame |
 | 0x00254060 | Vehicle_PlayerInputToMove | 345 | vehicle controls, float math with many branches |
-| 0x0026F0A0 | Bullet_Trace_r | 349 | recursive bullet trace with penetration, surface types |
 | 0x002EDA30 | G_FreeEntityContents | 363 | frees an entity's every subsystem; hard to test without freeing live entities |
 | 0x00265C10 | Weapon_MeleeTrace | 449 | several traces and damage paths |
 | 0x0026FCB0 | Weapon_BulletTrace_r | 499 | recursive trace, damage and effects |
