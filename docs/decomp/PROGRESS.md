@@ -3262,6 +3262,7 @@
 | Pak_AssignZoneIdsByName (each listed name's id given to every zone whose name holds it, its use count made 1) | 0x0028CB00 | stream_misc.cpp | instruction by instruction, edx as the game leaves it after a match; checked in play (1 call) and 60 made-up lists and zone vectors (empty, end node, matches and misses), all identical including eax, ecx, edx |
 | NameMap_Insert (a name and value inserted in the map; the copied key length written over the caller's first argument) | 0x00300B30 | qcommon_small.cpp | instruction by instruction; checked in play (10+ calls), all identical |
 | nglBuildProjectorPlanes (a projector's box as six planes: three unit edge normals from cross products of its axes, each plane through the corner and its opposite one along the third axis) | 0x70B00 | ngl_lights.cpp | instruction by instruction; checked in play, 300 calls, all identical; 4,000 made-up frames compared directly (random, rotations, degenerate zero/parallel rows, NaN/inf/denormal, huge/tiny, random bits, out aliasing in) all identical with NaNs counted equal, every path (square 0, NaN, inf, other) taken; plus 300 through the checker, bad 0; a planted rounding change caught in 2,470 cases |
+| AnimScript_BuildEvent (an animscript event built from its anim names: a parameter set on the stack resolved against the ANIM definition, the chosen anim, tag, sound and blend applied to the entity) | 0x200450 | anim_script.cpp | instruction by instruction, the game's own frame and return addresses; not reached in play (the prologue loads no .anim definition, so no event is ever built); 700 made-up events on made-up ANIM definitions with the level's actors, entity names, the game's anim trees and anim, tag and sound names, original against decomp in forks (every guest page, the 0x720-byte frame and the callee-saved registers): 649 compared, all identical; 51 died the same way in both on made-up data (a stale choice past a short list, an import on a made-up anim); all 17 paths counted (fail on no choice, past the end, each parameter, the tag move, each made-once hash); planted changes (a saved register slot, the 0.1 blend constant) caught |
 
 ## Log
 
@@ -3664,3 +3665,5 @@
   pushes, name map insert; zone, dcg, tree and path data relocation, zone ids by name (36 functions,
   `stream_misc.cpp`, `stream_load.cpp`, `sv_trace.cpp`, `xanim_channels.cpp`, `qcommon_small.cpp`).
 - Large: a projector's six frustum planes from its frame (1 function, `ngl_lights.cpp`).
+- Large: AnimScript_BuildEvent, an animscript event from a level's ANIM definition (1 function,
+  `anim_script.cpp`); not reached in the prologue, checked on 700 made-up definitions in forks.
