@@ -1,5 +1,6 @@
 // The common engine's messages and addresses (Q3's msg.c and net_chan.c): a string written into a message, a user
-// command read against the one before it, and an address turned into text.
+// command read against the one before it, a reliable command put into a client's command buffer, and an address
+// turned into text.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -137,6 +138,58 @@ void MSG_ReadDeltaUsercmd(uint32_t from, uint32_t msg, uint32_t to) {
     ctx.ecx = slot;
 }
 
+// SV_AddServerCommand: a reliable command's text put into a client's command buffer (buffer: its size +4, base +8,
+// the slots' text pointers +0xc and lengths +0x10, the write cursor +0x14) for slot: the cursor goes back to the
+// base when the text would run past the end; when the bytes there are not all free (0), the first run of len + 1
+// free bytes (at the base or after a 0) is searched from the base, an overflow error (Com_Error 1, 0x00832d10) when
+// none is found (and for a buffer of size 0); the text is copied with each '%' made '.', then a 0, and the cursor
+// moved past it. ecx comes back as the length (the game keeps it in the slot it saved ecx in), edx the text pointers
+void SV_AddServerCommand(uint32_t buffer, uint32_t slot, uint32_t text) {
+    X86Context& ctx = *t_ctx;
+    if (!at<uint32_t>(buffer, 4)) CallScratch(0x002938F0, {}, {1, 0x00832D10});
+    uint32_t len = 0;
+    while (at<uint8_t>(text + len, 0)) len++;
+    const uint32_t base = at<uint32_t>(buffer, 8);
+    if (int32_t(len - base + at<uint32_t>(buffer, 0x14) + 1) >= int32_t(at<uint32_t>(buffer, 4)))
+        at<uint32_t>(buffer, 0x14) = base;
+    if (len) {
+        uint32_t p = at<uint32_t>(buffer, 0x14), left = len;
+        while (left && !at<uint8_t>(p, 0)) left--, p++;
+        if (left && int32_t(at<uint32_t>(buffer, 4)) > 0) {
+            int32_t i = 0;
+            uint32_t q = base;
+            do {
+                if (!at<uint8_t>(q, 0) && (i == 0 || !at<uint8_t>(q - 1, 0))) {
+                    const int32_t last = int32_t(at<uint32_t>(buffer, 4)) - 1;
+                    uint32_t run = 0;
+                    while (i < last && int32_t(run) < int32_t(len + 1) && !at<uint8_t>(q + run, 0)) {
+                        i++, run++;
+                        if (!(i < int32_t(at<uint32_t>(buffer, 4)) - 1)) break;
+                    }
+                    if (run == len + 1) {
+                        at<uint32_t>(buffer, 0x14) = q;
+                        break;
+                    }
+                    if (i == last) CallScratch(0x002938F0, {}, {1, 0x00832D10});
+                    q = at<uint32_t>(buffer, 8) + uint32_t(i);
+                }
+                i++, q++;
+            } while (i < int32_t(at<uint32_t>(buffer, 4)));
+        }
+    }
+    at<uint32_t>(at<uint32_t>(buffer, 0xC) + slot * 4, 0) = at<uint32_t>(buffer, 0x14);
+    at<uint32_t>(at<uint32_t>(buffer, 0x10) + slot * 4, 0) = len;
+    for (uint32_t i = 0; i < len; i++) {
+        const uint32_t dst = at<uint32_t>(at<uint32_t>(buffer, 0xC) + slot * 4, 0) + i;
+        const uint8_t c = at<uint8_t>(text + i, 0);
+        at<uint8_t>(dst, 0) = c;
+        if (c == '%') at<uint8_t>(dst, 0) = '.';
+    }
+    at<uint8_t>(at<uint32_t>(at<uint32_t>(buffer, 0xC) + slot * 4, 0) + len, 0) = 0;
+    at<uint32_t>(buffer, 0x14) = at<uint32_t>(buffer, 0x14) + len + 1;
+    ctx.eax = buffer, ctx.ecx = len, ctx.edx = at<uint32_t>(buffer, 0xC);
+}
+
 // NET_AdrToString: an address (passed by value: its type +0, IP +4, IPX network +8 and node +0xc, port +0x12) as text
 // in the static buffer 0x0098b388 through Com_sprintf: "loopback" (0x00833c00) for type 2; the IP and port
 // (0x00833bf0) for type 4; else the IPX address (0x00833bc0). The port through the network library's ntohs, taken
@@ -176,6 +229,12 @@ DECOMP_FUNC(002B1B60) {
 // the old command in eax, the message in esi, the new command in edi
 DECOMP_FUNC(002B1570) {
     decomp::MSG_ReadDeltaUsercmd(ctx.eax, ctx.esi, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the buffer in eax; the slot and the text on the stack
+DECOMP_FUNC(002AF3D0) {
+    decomp::SV_AddServerCommand(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
 

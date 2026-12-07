@@ -1,5 +1,7 @@
 // The common engine's odds and ends: a block copy that touches its source first, a path built from the game folder,
-// a base folder and a name, and the floats' byte order helpers.
+// a base folder and a name, the command tokenizer, an info string's key set, a localized string's text, items taken
+// out of an array, the floats' byte order helpers, the heap's summary taken and dropped, and a stream chunk that
+// needs no loading.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -391,6 +393,24 @@ float FloatSwap(uint32_t arg_addr) {
 }
 
 }  // namespace decomp
+
+// Heap_MallInfo: the heap's allocation summary taken (Heap_GetMallInfo 0x00043020) into the game's frame and dropped;
+// eax, ecx and edx as that call leaves them
+DECOMP_FUNC(00043150) {
+    const uint32_t info = ctx.esp - 0x28;
+    const uint32_t entry = ctx.esp;
+    {
+        decomp::GameEsp esp(info);
+        decomp::CallScratch(0x00043020, {{&X86Context::eax, info}}, {info});
+    }
+    ctx.esp = entry;
+    decomp::ReturnCdecl(ctx);
+}
+
+// Stream_LoadSpace: a zone's space chunk needs no loading: it does nothing
+DECOMP_FUNC(0028BEA0) {
+    decomp::ReturnCdecl(ctx);
+}
 
 // dst, src and the count on the stack
 DECOMP_FUNC(00293AB0) {

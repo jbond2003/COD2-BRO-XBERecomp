@@ -21,3 +21,12 @@
 | FloatSwap (a float with its bytes reversed) | 0x002A96C0 | qcommon_misc.cpp | 20,000 made-up cases (st0, xmm0, the argument slot), all identical |
 | DynArray_Erase12 (12-byte items taken out of an array) | 0x0001EFD0 | qcommon_misc.cpp | 20,000 made-up cases, all identical |
 | Loc_TranslateString (a localized string's text copied out) | 0x002CA7E0 | qcommon_misc.cpp | checked in play, 1 call; 6,000 made-up cases (cvars on and off, missing strings, modes), all identical |
+| SV_AddServerCommand (a reliable command put into a client's command buffer, a free run searched when needed) | 0x002AF3D0 | net_msg.cpp | checked in play, 10 calls; 20,000 made-up cases (wraps, scans, '%'), all identical |
+| Stream_HashFileName (a file name's zone key, from its base name) | 0x0028EEB0 | stream_find.cpp | checked in play, 100 calls, all identical; 4,000 made-up cases |
+| Stream_FindEffect (an effect looked up in the loaded and searched zones) | 0x00290150 | stream_find.cpp | checked in play, 50 calls, all identical; 4,000 made-up cases on the level's pak |
+| Stream_FindInZones (an asset looked up in the active or searched zones) | 0x002904B0 | stream_find.cpp | checked in play, 10 calls; 4,000 made-up cases on the level's pak, all identical |
+| Stream_FindTexture (a texture looked up by its file name's key) | 0x00290620 | stream_find.cpp | checked in play, 100 calls, all identical; 4,000 made-up cases on the level's pak |
+| MemContext_ListActive (the manager's zone stack listed once each, its base zones pushed for the walk) | 0x0028FF70 | stream_find.cpp | checked in play, 100 calls, all identical; 20,000 made-up cases |
+| Stream_SetZoneDistancesFromMask (each zone of a set given its distance by a 64-bit mask) | 0x0028FD00 | stream_find.cpp | checked in play, 1 call; 20,000 made-up cases (made-up zones with children), all identical |
+| Heap_MallInfo (the heap's summary taken and dropped) | 0x00043150 | qcommon_misc.cpp | 2,000 made-up cases, all identical (not reached in play) |
+| Stream_LoadSpace (a stream chunk that needs no loading: nothing) | 0x0028BEA0 | qcommon_misc.cpp | 2,000 made-up cases, all identical (not reached in play) |
