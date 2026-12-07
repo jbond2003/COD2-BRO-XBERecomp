@@ -3104,6 +3104,7 @@
 | Netchan_Init (the two network cvars made, the channel state cleared) | 0x002C0CE0 | qcommon_cmd.cpp | instruction by instruction, eax and ecx 0 as the clear leaves them; checked in play (its boot call), identical |
 | FS_FreeFileList (a file list's names freed, then the list) | 0x002979F0 | qcommon_cmd.cpp | instruction by instruction; not reached in play: 60 made-up lists (none, empty, up to 5 names) through the checker, all identical, eax, ecx and edx too |
 | Loc_Init (the localization cvar, the language flag for languages 8 to 12, the language cvar set, the strings loaded) | 0x002CA9E0 | qcommon_cmd.cpp | instruction by instruction; checked in play (its boot call), identical |
+| Panel_CreateText (a panel's text element made from its record in the panel file: font, colour, alignment, wrap, scale, line count, position; a plain text for one line, a UIText otherwise, added to the panel) | 0x0032BD00 | fe_panels.cpp | instruction by instruction; checked in play (341 front-end calls, 10 compared, all identical) and 360 made-up records with the game's fonts on fork tests, all identical, every alignment, line-count and scale path taken; a planted change was caught |
 
 ## Log
 
@@ -3469,3 +3470,4 @@
 - Command line and startup commands, safe mode, event push, cvar restart, vstr, cheat commands (UFO, noclip,
   notarget, god, spawn point, where); command, cvar, network channel and localization setup, file list free; stream
   loaders of a zone's small files (32 functions, `qcommon_cmd.cpp`, `stream_load.cpp`).
+- Large: a panel's text element created from its record (font, lines, alignment) (1 function, `fe_panels.cpp`).
