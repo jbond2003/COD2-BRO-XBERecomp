@@ -4,6 +4,7 @@
 // (-e) it runs once during play. Each case runs the original and the decomp from the same state through the checker
 // (tools/decomp/check.cpp) and compares them.
 #pragma once
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -37,14 +38,19 @@ inline void W8(uint32_t a, uint8_t v) { kernel::G<uint8_t>(a) = v; }
 inline void W16(uint32_t a, uint16_t v) { kernel::G<uint16_t>(a) = v; }
 inline void WF(uint32_t a, float v) { W32(a, Bits(v)); }
 
+// eax results of the case's stand-in calls in turn (the n-th call of either run gets g_seq[n]; after the list,
+// g_force or made-up), for a function that tests one callee's result and then another's. Cleared by Reset.
+inline std::vector<uint32_t> g_seq;
 // scratch guest memory, made once (1 MB), handed out in blocks; Reset at the start of each case
 inline uint32_t g_scratch = 0, g_next = 0;
 constexpr uint32_t kScratch = 0x100000;
+inline uint32_t g_soup = 0;
 inline void Reset() {
     if (!g_scratch) g_scratch = DTestScratchBase ? DTestScratchBase() : mem::AllocSystem(kScratch, 0x1000);
     g_next = g_scratch + 0x1000;  // the first page is the stand-in log
     W32(g_scratch, g_scratch + 8);
-    W32(g_scratch + 4, 0);  // stand-in calls so far (in guest memory, so the checker puts it back for the second run)
+    g_seq.clear();
+    g_soup = 0;
 }
 // a block of n bytes, filled with random words (or zero)
 inline uint32_t Buf(uint32_t n, bool zero = false) {
@@ -86,6 +92,8 @@ inline uint32_t g_stack_top = 0;
 inline void Log(X86Context& c, uint32_t fn) {
     uint32_t p = R32(g_scratch);
     if (p + 0x80 > g_scratch + 0x1000) return;
+    // stand-in calls so far, from the log position (in guest memory: the checker puts it back for the second run)
+    const uint32_t n = (p - g_scratch - 8) / 100;
     uint32_t v[] = {fn, c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi, c.ebp, c.esp,
                     R32(c.esp), R32(c.esp + 4), R32(c.esp + 8), R32(c.esp + 12), R32(c.esp + 16), R32(c.esp + 20),
                     R32(c.esp + 24), c.xmm[0].u[0], c.xmm[1].u[0], c.xmm[2].u[0], c.xmm[3].u[0], c.xmm[4].u[0],
@@ -114,10 +122,16 @@ inline void Log(X86Context& c, uint32_t fn) {
     W32(g_scratch, p);
     const uint32_t r = p * 2654435761u;
     c.eax = r, c.ecx = r ^ 0x1111, c.edx = r ^ 0x2222;
+    // in a generated case, an eax the caller may follow: into the soup, zero or small (from the log position, so
+    // both runs see the same)
+    if (g_soup) {
+        const uint32_t h = r ^ (r >> 15);
+        const uint32_t k = h % 10;
+        c.eax = k < 6 ? g_soup + ((h >> 8) % 0x4000 & ~3u) : k < 8 ? 0 : k < 9 ? (h >> 28) : r;
+    }
     c.xmm[0].u[0] = r ^ 0x3F800000;
     if (g_force) c.eax = g_force_eax;
-    const uint32_t n = R32(g_scratch + 4);
-    W32(g_scratch + 4, n + 1);
+    if (n < g_seq.size()) c.eax = g_seq[n];
     if (n < 32) {
         if (g_ret_mask_eax >> n & 1) c.eax = g_ret_eax[n];
         if (g_ret_mask_xmm0 >> n & 1) c.xmm[0].u[0] = g_ret_xmm0[n];
@@ -157,7 +171,8 @@ inline decomp::GuestFn (*g_probe)(uint32_t addr) = nullptr;
 
 // one case: ctx as the setup left it (registers, esp with the arguments and a return address pushed)
 inline void Case(X86Context& ctx, uint8_t* base, uint32_t id, decomp::GuestFn orig, decomp::GuestFn run) {
-    Ids().insert(id);
+    // the first case of each function named on stderr, so a crash or a hang shows whose cases were running
+    if (Ids().insert(id).second) std::fprintf(stderr, "dcase %08X\n", id & 0x0FFFFFFFu), std::fflush(stderr);
     g_testing = id & 0x0FFFFFFFu;
     if (g_probe)
         if (const decomp::GuestFn p = g_probe(g_testing)) orig = p;
@@ -208,6 +223,55 @@ struct Keep {
     Keep(uint32_t addr, uint32_t n) : a(addr), v(n) { std::memcpy(v.data(), &kernel::G<uint8_t>(a), n); }
     ~Keep() { std::memcpy(&kernel::G<uint8_t>(a), v.data(), v.size()); }
 };
+// generated cases, for a function whose inputs no one has described: a "soup" of 64 KB whose words are pointers
+// further into it (so a chain of them ends), zeros, small numbers, floats and random words; the registers and
+// stack arguments are pointers into its start, zeros, small numbers or random words. With the runner's flat guest
+// space (dtest_main.cpp) a made-up pointer anywhere reads zeros instead of faulting. A function that loops over
+// what it reads or calls through it needs cases of its own.
+constexpr uint32_t kSoup = 0x10000;
+inline uint32_t SoupWord(uint32_t at) {
+    switch (Rand() % 10) {
+    case 0: case 1: case 2: case 3: {
+        const uint32_t lo = at + 4 - g_soup;
+        if (lo >= kSoup) return 0;
+        const uint32_t span = std::min<uint32_t>(kSoup - lo, 0x2000);
+        return g_soup + ((lo + Rand() % span) & ~3u);
+    }
+    case 4: case 5: return 0;
+    case 6: return Rand() % 8;
+    case 7: return Bits(RandF(-1000.0f, 1000.0f));
+    case 8: return 0xFFFFFFFFu;
+    default: return Rand();
+    }
+}
+// a new soup (the scratch block reset first)
+inline void Soup() {
+    Reset();
+    g_soup = g_next;
+    g_next += kSoup;
+    for (uint32_t i = 0; i < kSoup; i += 4) W32(g_soup + i, SoupWord(g_soup + i));
+}
+inline uint32_t SoupArg() {
+    switch (Rand() % 20) {
+    case 0: case 1: case 2: return 0;
+    case 3: case 4: case 5: return Rand() % 16;
+    case 6: return Rand();
+    case 7: return Bits(RandF(-1000.0f, 1000.0f));
+    default: return g_soup + ((Rand() % 0x4000) & ~3u);
+    }
+}
+// the frame of a generated case: every register and nargs stack arguments from SoupArg, the SSE registers floats
+inline void SoupFrame(X86Context& c, const X86Context& live, int nargs = 8) {
+    c = live;
+    c.eax = SoupArg(), c.ecx = SoupArg(), c.edx = SoupArg(), c.ebx = SoupArg(), c.esi = SoupArg(), c.edi = SoupArg();
+    c.ebp = SoupArg();
+    for (auto& x : c.xmm)
+        for (auto& u : x.u) u = Rand() % 8 ? Bits(RandF(-1000.0f, 1000.0f)) : Rand() % 2 ? 0 : Rand();
+    c.esp = (live.esp - 0x4000) & ~15u;
+    for (int i = 0; i < nargs; i++) c.esp -= 4, W32(c.esp, SoupArg());
+    c.esp -= 4, W32(c.esp, 0x00C0FFEE);
+}
+
 // a random word, or 0 a third of the time
 inline uint32_t MaybeZero(uint32_t v) { return Rand() % 3 == 0 ? 0 : v; }
 // a float with the edge values often: 0, -0, a NaN, infinity, else from -1e5 to 1e5

@@ -42,6 +42,7 @@ namespace dispatch {
 X86Func* Find(uint32_t guest);
 }
 extern "C" bool DTestStats(uint32_t id, uint32_t out[5]);
+extern "C" uint32_t DTestFlatRanges(const uint32_t** out) __attribute__((weak));
 
 namespace at {
 
@@ -316,6 +317,11 @@ inline int Exec(const Fn& f, const Input& in, const X86Context& live, uint8_t* b
         sigaction(SIGBUS, &sa, nullptr);
         signal(SIGALRM, SIG_DFL);
         alarm(2);
+        // the zero pages that only make the guest space flat fault again here: a fault names the made-up pointer
+        if (DTestFlatRanges) {
+            const uint32_t* r;
+            for (uint32_t i = 0, n = DTestFlatRanges(&r); i < n; i++) mprotect(base + r[2 * i], r[2 * i + 1], PROT_NONE);
+        }
         X86Context c;
         Apply(in, c, live);
         g_cov = g_sh->cov;
@@ -324,7 +330,7 @@ inline int Exec(const Fn& f, const Input& in, const X86Context& live, uint8_t* b
         dt::g_testing = f.addr;
         f.probe(c, base);
         g_log = false;
-        const uint32_t n = std::min<uint32_t>(dt::R32(dt::g_scratch + 4), kMaxRet);
+        const uint32_t n = std::min<uint32_t>((dt::R32(dt::g_scratch) - dt::g_scratch - 8) / 100, kMaxRet);
         g_sh->ncall = n;
         for (uint32_t k = 0; k < n; k++) g_sh->ret_eax[k] = dt::g_seen_eax[k], g_sh->ret_xmm0[k] = dt::g_seen_xmm0[k];
         g_sh->done = 1;

@@ -354,6 +354,14 @@ def sdk_overrides(addrs):
                           capture_output=True, text=True).stdout
     for m in re.finditer(r'sub_([0-9A-F]{8})', text):
         out.add(int(m.group(1), 16))
+    # library functions the runtime implements itself (HLE_...(Name, ...)), placed by generated/game/image_symbols.h
+    hle = set(re.findall(r'HLE_[A-Z_]+\(([A-Za-z0-9_]+)', subprocess.run(
+        ['grep', '-rhoE', r'HLE_[A-Z_]+\([A-Za-z0-9_]+', os.path.join(ROOT, 'sdk/runtime')], capture_output=True, text=True).stdout))
+    syms = os.path.join(GEN, 'image_symbols.h')
+    if os.path.exists(syms):
+        for m in re.finditer(r'#define SYM_(\w+) ([0-9A-F]{8})', open(syms).read()):
+            if m.group(1) in hle:
+                out.add(int(m.group(2), 16))
     return out & set(addrs)
 
 
@@ -404,7 +412,7 @@ def main():
     tests = os.path.join(ROOT, 'tools/decomp/tests')
     suite_text = '\n'.join(open(f).read() for f in glob.glob(tests + '/*.h'))
     have_fn = {int(x, 16) for x in re.findall(r'DT_FN\(([0-9A-F]{8})\)', suite_text)}
-    have_stand = {int(x, 16) for x in re.findall(r'^STANDIN(?:_D)?\(([0-9A-F]{8})', open(tests + '/standins.h').read(), re.M)}
+    have_stand = {int(x, 16) for x in re.findall(r'^STANDIN\w*\(([0-9A-F]{8})', open(tests + '/standins.h').read(), re.M)}
     jumped = sorted({c for a in addrs for c in callees(a, found[a])[1]})
     all_calls = sorted({c for a in addrs for c in callees(a, found[a])[0]} - set(jumped))
     calls = [c for c in all_calls if c not in have_stand]
@@ -495,6 +503,7 @@ def main():
         return 1
 
     env = dict(os.environ)
+    env.setdefault('DTEST_TIMEOUT', '7200')
     env_args = ['AT_ONLY=' + ','.join('%08X' % a for a in addrs), 'AT_EXECS=' + opt.get('--execs', '4000'),
                 'AT_SECS=' + opt.get('--secs', '40'), 'AT_EXTRA=' + opt.get('--extra', '40')]
     if '--replay' in opt:

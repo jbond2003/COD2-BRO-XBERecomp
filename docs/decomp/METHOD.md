@@ -84,19 +84,37 @@ generator that picks inputs for each branch in turn goes in `dtest.h` beside the
 returns made-up eax, ecx, edx and xmm0 (`dt::g_force_eax` fixes eax, for a callee whose result the function uses as a
 pointer). `tools/decomp/hooked.py ADDR` says which kind a callee needs.
 
+**Generated cases.** For a function whose inputs no one has described, `dt::Soup()` and `dt::SoupFrame(c, live)`
+make them: a 64 KB block whose words are pointers further into it (so a chain of them ends), zeros, small numbers,
+floats and random words, and registers and stack arguments that are pointers into it, zeros, small numbers or
+random words. Stand-ins then return such values in eax too. The runner commits the whole rest of the guest space
+(zero pages that cost nothing until written; `DTEST_FLAT=0` leaves it out), so a made-up pointer anywhere reads
+zeros instead of faulting, and writes through one are compared like any other. A suite of generated cases is one
+line per function:
+
+    for (int k = 0; k < 60; k++) {
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00212060);
+    }
+
+This fits functions without loops or calls through pointers (`draft.py --list` marks those `loop` and `icall`):
+they need cases of their own. A crash or a hang (`DTEST_TIMEOUT`, default 600 seconds) names the function whose
+cases were running.
+
 ## Drafting small functions
 
 `tools/decomp/draft.py ADDR...` writes a first draft of each function from its instruction listing in
 `generated/game`, in the register-exact style of `src/decomp/regs.h`: the same registers, pushes, calls with the
-game's return addresses (`CallAt`), jumps into other functions (`Jump`), `Ret(c, N)`, and gotos to the game's labels,
-each line with the instruction it came from. `--tests` adds the suite skeleton: the callees' stand-in lines (their
-kind from `hooked.py`, their pops guessed from the pushes before the call: check the callee's `ret`), the `DT_FN`
-lines and one case per function. `--list` prints only each function's size and whether its draft is complete.
+game's return addresses (`CallAt`), jumps into other functions (`Jump`), `Ret(c, N)`, a forward branch over a
+stretch with no labels as an if and other branches as gotos to the game's labels, each line with the instruction
+it came from (`--plain` leaves those out). A compare's operands are kept in temporaries when code runs between it
+and its branch. `--tests` adds the test skeleton: the callees' stand-in lines (`STANDIN` or `STANDIN_D` by
+`hooked.py`, their pops from the callee's own `ret`), the `DT_FN` lines and a suite of generated cases. `--list`
+prints only each function's size, whether its draft is complete, and `loop` or `icall`.
 
-A draft is a starting point to review against the listing, name, and turn into ifs and loops, never to commit as it
-comes. An instruction it does not translate (x87, packed SSE, `rep`, `lahf`, a branch on flags not set by the
-instruction straight before it) is left as a `// TODO` line and the draft says how many; on a sample of small named
-functions in 0x200000-0x2F3FFF two in three come out complete.
+A draft is a starting point to review against the listing and name, never to commit unread. An instruction it does
+not translate (x87, packed SSE, `rep`, `lahf`, a branch on flags it does not follow, such as the carry of an add)
+is left as a `// TODO` line and the draft says how many. Of the 1252 free functions of up to 45 instructions in
+0x200000-0x2F3FFF, 888 come out complete with no loop or call through a pointer.
 
 ## Branch-covering cases (autotest)
 
@@ -158,7 +176,9 @@ input and the callees the decomp's run reached, beside the checker's BAD lines. 
 `.local/autotest/corpus/ADDR.txt`; `--replay .local/autotest/corpus` compares those again without searching (after
 a fix to the decomp). `--no-hand` leaves the hand-written suites out; `--random` searches nothing (fresh random
 inputs only, as many runs: the baseline below). Environment as for `dtest_run.sh` (`CXX`, `DTEST_GEN` for the
-shared generated objects, `JOBS`). Each run rewrites `.local/autotest` and `.local/dtest`: one run at a time per
+shared generated objects, `JOBS`); the search runs make the zero pages of the flat guest space fault again (a fault
+on a made-up pointer is what turns a slot into a pointer), the hand cases and the compare keep them. Each run
+rewrites `.local/autotest` and `.local/dtest`: one run at a time per
 worktree.
 
 **What it found.** On the 60 functions of the hand-written suites (108 directions in the 27 with branches) the hand

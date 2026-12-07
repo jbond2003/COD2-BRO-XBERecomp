@@ -7,3 +7,10 @@
 
 #include "ai_phys_small.h"
 #include "g_ents_small.h"
+#include "fe_small.h"
+#include "scr_fields.h"
+#include "ngl_shader_reg.h"
+#include "tiny.h"
+#include "ai_game_small3.h"
+#include "cg_com_small3.h"
+#include "sv_cm_small3.h"
