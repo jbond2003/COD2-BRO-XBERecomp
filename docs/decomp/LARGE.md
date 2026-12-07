@@ -23,7 +23,6 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x002DF880 | DObj_UpdateSkeletons | 528 | every model's skeleton rebuilt |
 | 0x002F20A0 | CL_Init | 305 | the client's whole init (cvars, commands, renderer); runs once at boot |
 | 0x002C10E0 | AddWindingToConvexHull | 408 | hull merge with heap windings and plane tests; many error paths stop the game (int3) |
-| 0x002E04E0 | CM_TraceThroughWorldTrees | 733 | the world trees' box and capsule trace |
 | 0x002E5530 | PM_UpdateViewAngles | 464 | the view angles from a user command with the delta angles, the vehicle and turret clamps and the angle limits: about 40 x87 instructions (fabs and fcomip at the game's precision) among SSE angle math, many branches |
 | 0x45850 | R_DrawFogPass | 357 | the fog pass's draw: D3D state and push buffer work per fog volume |
 | 0x64EC0 | nglEndFrame | 301 | the frame's end: present, kickoff and frame bookkeeping (D3D, render thread) |
