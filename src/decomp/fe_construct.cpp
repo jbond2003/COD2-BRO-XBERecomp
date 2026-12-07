@@ -571,6 +571,111 @@ const decomp::BonusLayout kBonusMaterials{0x0082A708, 6, {0x34, 0x38, 0x68, 0x6C
 
 }  // namespace
 
+namespace decomp {
+namespace {
+
+constexpr uint32_t kQuadInit = 0x0005DDB0;   // nglInitQuad (quad; cdecl)
+constexpr uint32_t kQuadRect = 0x0005DED0;   // nglSetQuadRect (quad, x, y, w, h; cdecl)
+constexpr uint32_t kQuadDepth = 0x0005DF20;  // a quad's depth (quad, depth; cdecl)
+
+// a screen added to the manager's table at its count (read after it was built), and the count up by one
+void AddScreen(uint32_t self, uint32_t screen) {
+    at<uint32_t>(at<uint32_t>(self, 4), at<uint32_t>(self, 0x14) * 4) = screen;
+    at<uint32_t>(self, 0x14) += 1;
+}
+
+// a screen allocated and built by its constructor (this in ecx, the owner in eax), or none if the allocation failed
+uint32_t NewScreen(uint32_t self, uint32_t size, uint32_t (*construct)(uint32_t, uint32_t)) {
+    const uint32_t screen = Call(kAlloc, {size});
+    return screen != 0 ? construct(screen, self) : 0;
+}
+uint32_t NewScreenAt(uint32_t self, uint32_t size, uint32_t fn) {
+    const uint32_t screen = Call(kAlloc, {size});
+    return screen != 0 ? CallRegs(fn, {{&X86Context::ecx, screen}, {&X86Context::eax, self}}, {}) : 0;
+}
+
+}  // namespace
+
+// FrontEndMenu_Construct: the front end's screen manager (vtable 0x0082905c, room for 21 screens) and its screens: a
+// blank menu (vtable 0x008297f0), the two main menus, an options menu (0x00829348), the gameplay, controller, screen,
+// sound, bonus, profile and chapter menus, a grid menu (0x00828c50), the special and live menus, each added in turn;
+// two full-screen quads (the left and right halves of 640 by 480) at depth 300, its fields cleared, its +0x18 method
+// run, then each screen's +0x1c method
+uint32_t FrontEndMenu_Construct(uint32_t self) {
+    UIScreenMgr_Init(self, 0x15, 0);
+    at<uint32_t>(self, 0) = 0x0082905C;
+
+    uint32_t screen = Call(kAlloc, {0x44});
+    if (screen != 0) {
+        MenuInit(screen, self, 0);
+        SetXmm0(0.0f);
+        at<uint8_t>(screen, 0x2A) |= 0x40;
+        at<uint32_t>(screen, 0) = 0x008297F0;
+        at<uint8_t>(screen, 0x33) = 0;
+        at<float>(screen, 0x38) = 0.0f;
+        at<uint8_t>(screen, 0x3C) = 0;
+        Zero32(screen, {0x40, 0x34});
+    }
+    AddScreen(self, screen);
+    AddScreen(self, NewScreen(self, 0x4C, [](uint32_t s, uint32_t o) { return MainMenu_Construct(s, o, 0x00829B80); }));
+    AddScreen(self, NewScreen(self, 0x4C, [](uint32_t s, uint32_t o) { return MainMenu_Construct(s, o, 0x00829410); }));
+
+    screen = Call(kAlloc, {0x40});
+    if (screen != 0) {
+        MenuInit(screen, self, 3);
+        at<uint8_t>(screen, 0x2A) |= 0x80;
+        at<uint32_t>(screen, 0) = 0x00829348;
+        at<uint8_t>(screen, 0x33) = 7;
+        Zero32(screen, {0x34, 0x38, 0x3C});
+    }
+    AddScreen(self, screen);
+    AddScreen(self, NewScreen(self, 0x8C, GameplayMenu_Construct));
+    AddScreen(self, NewScreen(self, 0xD8, ControllerConfigMenu_Construct));
+    AddScreen(self, NewScreen(self, 0x5C, ScreenMenu_Construct));
+    AddScreen(self, NewScreenAt(self, 0x44, 0x00330F80));  // SoundMenu_Construct
+    AddScreen(self, NewScreen(self, 0x108, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusMaterials); }));
+    AddScreen(self, NewScreen(self, 0xF4, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusCharacters); }));
+    AddScreen(self, NewScreen(self, 0x194, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusWeapons); }));
+    AddScreen(self, NewScreen(self, 0x1D4, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusVehicles); }));
+    AddScreen(self, NewScreen(self, 0x20C, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusConcepts); }));
+
+    screen = Call(kAlloc, {0x54});
+    if (screen != 0) {
+        UIGridMenu_Init(screen, 3, self, 0);
+        at<uint32_t>(screen, 0) = 0x00828C50;
+        at<uint8_t>(screen, 0x33) = 0;
+        Zero32(screen, {0x34, 0x38});
+        at<uint32_t>(screen, 0x48) = 0xFFFFFFFF;
+        at<uint32_t>(screen, 0x50) = 1;
+    }
+    AddScreen(self, screen);
+    AddScreen(self, NewScreen(self, 0x1B4, CreateProfileMenu_Construct));
+    AddScreen(self, NewScreen(self, 0x9C, ProfileMenu_Construct));
+    AddScreen(self, NewScreenAt(self, 0x44, 0x003308A0));
+    AddScreen(self, NewScreen(self, 0x1B8, ChapterMenu_Construct));
+    AddScreen(self, NewScreen(self, 0xDC, SpecialMaterialsMenu_Construct));
+    AddScreen(self, NewScreen(self, 0x148, SpecialConceptMenu_Construct));
+    AddScreen(self, NewScreen(self, 0x4C, [](uint32_t s, uint32_t o) { return LiveMenu_Construct(s, o, 0x0083C7E0, 5, true); }));
+
+    const uint32_t left = self + 0x20, right = self + 0x84;
+    Call(kQuadInit, {left});
+    Call(kQuadInit, {right});
+    Call(kQuadRect, {left, 0, 0, 0x44200000, 0x43A00000});
+    Call(kQuadRect, {right, 0, 0x43A00000, 0x44200000, 0x43F00000});
+    at<uint8_t>(self, 0xE8) = 0;
+    at<uint8_t>(self, 0xF5) = 1;
+    at<uint8_t>(self, 0xF4) = 0;
+    Zero32(self, {0xF0, 0xEC, 0x1C});
+    at<uint32_t>(self, 0x0C) = 0xFFFFFFFF;
+    Method(self, 0x18);
+    for (int32_t i = 0; i < at<int32_t>(self, 0x14); i++) Method(at<uint32_t>(at<uint32_t>(self, 4), uint32_t(i) * 4), 0x1C);
+    Call(kQuadDepth, {left, 0x43960000});
+    Call(kQuadDepth, {right, 0x43960000});
+    return self;
+}
+
+}  // namespace decomp
+
 // this in esi, the item count in edi; owner, width, height, word and flags on the stack (ret 0x14)
 DECOMP_FUNC(00315210) {
     ctx.eax = decomp::UIMenu_Init(ctx.esi, int32_t(ctx.edi), decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
@@ -639,4 +744,10 @@ DECOMP_FUNC(00331E90) {
 DECOMP_FUNC(0032A0E0) {
     ctx.eax = decomp::UIScrollBar_Construct(ctx.edi);
     decomp::ReturnCdecl(ctx);
+}
+
+// the manager on the stack (ret 4)
+DECOMP_FUNC(00336AD0) {
+    ctx.eax = decomp::FrontEndMenu_Construct(decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
 }
