@@ -1,7 +1,7 @@
 // The server's traces: against the level's static models (the static model sector tree, its nodes split by an axis
 // plane, each node's models tested by their bounds and then traced, and the wrapper that runs it from a start to an
 // end and copies a closer hit back with its end position), and a box sight trace and a move through the entity sector
-// tree, and a trace against a model object's models.
+// tree, and a trace against a model object's models; and SV_Trace itself (the world, the static models, the entities).
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -617,3 +617,234 @@ DECOMP_FUNC(002CC880) {
     decomp::SV_TraceStaticModel(ctx.eax, ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
+
+namespace decomp {
+namespace {
+
+// a call made the way SV_Trace's are: the registers as the caller set them, its arguments pushed from the game's esp
+// with the game's own return address under them; eax, ecx and edx come back as the callee leaves them
+uint32_t CallFromFrame(uint32_t esp, uint32_t ret, uint32_t fn, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved = c.esp;
+    c.esp = esp;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, ret);
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.esp = saved;
+    return c.eax;
+}
+
+X86Xmm LoadXmm(uint32_t addr) {
+    X86Xmm v;
+    for (uint32_t i = 0; i < 4; i++) v.u[i] = at<uint32_t>(addr, i * 4);
+    return v;
+}
+
+void StoreXmm(uint32_t addr, const X86Xmm& v) {
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(addr, i * 4) = v.u[i];
+}
+
+X86Xmm Splat(float f) {
+    X86Xmm v;
+    for (uint32_t i = 0; i < 4; i++) v.f[i] = f;
+    return v;
+}
+
+constexpr uint32_t kBoxTrace = 0x002E5030;               // CM_BoxTrace(eax model 0, ecx maxs; trace, start, ...)
+constexpr uint32_t kEntHandleToEnt = 0x00013860;         // the entity of the handle at eax
+constexpr uint32_t kPointTraceToEntities = 0x002E84D0;   // SV_PointTraceToEntities_r(clip, node, f1, f2, p1, p2)
+constexpr uint32_t kClipMoveToEntities = 0x002E88D0;     // SV_ClipMoveToEntities_r(clip, node, f1, f2, p1, p2)
+constexpr uint32_t kEntitySectors = 0x00935664;          // the root of the entity sector tree
+
+}  // namespace
+
+// SV_Trace (start in ebx; results, mins, maxs, end, the pass entity's handle, the contents mask, the capsule flag,
+// two words for the point clip, the static models flag, a float for the point clip): Q3's SV_Trace. CM_BoxTrace
+// against the world into a 0x40-byte trace on the frame (+0xd0, cleared), its entity number (+0x30) the world's
+// (0x0095f534 +8, +0x224) unless the fraction is 1. A fraction of 0 is the answer; with the static models flag the
+// static models are traced too (0x002db3e0) and again a fraction of 0 is the answer. Then the entities: a box of no
+// size ((maxs - mins) summed over x, y, z is 0) through the point walk with a point clip on the frame (+0x30: start,
+// end, the trace, the pass entity, its owner (+0x1a0 of its entity when the handle is live), the mask and the extra
+// words); any other box through the move walk with a move clip (+0x30: -half size, half size, half size + 0x0082e640,
+// the centered start and end, the trace, pass, owner, mask, capsule), where a nearer entity hit than the world's
+// moves endpos to start + frac * (end - start). The clip's trace is the answer. The frame, the calls and the
+// registers are the game's (the frame at the game's esp, so the callees see the same stack)
+void SV_Trace(uint32_t start, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    auto arg = [&](uint32_t i) { return kernel::R32(entry + 4 + i * 4); };  // [ebp+8+4i]
+    const uint32_t caller_ebp = ctx.ebp, caller_esi = ctx.esi, caller_edi = ctx.edi;
+    const uint32_t ebp = entry - 4;
+    kernel::W32(ebp, caller_ebp);
+    const uint32_t A = AlignedFrame(entry) - 0x110;  // esp after the prologue's pushes
+    kernel::W32(A + 4, caller_esi);
+    kernel::W32(A, caller_edi);
+    ctx.ebp = ebp;
+    const uint32_t trace = A + 0xD0;
+    auto answer = [&](uint32_t from) {
+        for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(arg(0), i) = at<uint32_t>(from, i);
+        ctx.ecx = 0;
+        ctx.esi = caller_esi, ctx.edi = caller_edi, ctx.ebp = caller_ebp;
+    };
+
+    const uint32_t maxs = arg(2), mins = arg(1);
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(trace, i) = 0;
+    ctx.esi = maxs, ctx.edi = mins;
+    ctx.eax = 0, ctx.ecx = maxs, ctx.edx = arg(3);
+    CallFromFrame(A, 0x002E9B35, kBoxTrace, {trace, start, arg(3), mins, 0, arg(5), arg(6)});
+    float frac = at<float>(trace, 0x20);
+    SetXmmLow(0, frac);
+    if (frac == g(0x0083EB20)) {
+        ctx.eax = 0;
+    } else {
+        ctx.ecx = title_global<uint32_t>(0x0095F534);
+        ctx.edx = at<uint32_t>(ctx.ecx, 8);
+        ctx.eax = at<uint32_t>(ctx.edx, 0x224);
+    }
+    at<uint32_t>(trace, 0x30) = ctx.eax;
+    // each fraction compare's lahf leaves its flags in ah: 0x42 (zf, and the always-set bit) for an equal one
+    if (frac == g(0x0083EAFC)) {
+        ctx.eax = (ctx.eax & 0xFFFF00FFu) | 0x4200u;
+        return answer(trace);
+    }
+    if (arg(9)) {
+        ctx.ecx = arg(3), ctx.edx = trace, ctx.eax = start;
+        CallFromFrame(A, 0x002E9B93, 0x002DB3E0, {trace, arg(3), arg(5)});
+        frac = at<float>(trace, 0x20);
+        SetXmmLow(0, frac);
+        if (frac == g(0x0083EAFC)) {
+            ctx.eax = (ctx.eax & 0xFFFF00FFu) | 0x4200u;
+            return answer(trace);
+        }
+    }
+
+    float size = at<float>(maxs, 0) - at<float>(mins, 0);
+    size = size + at<float>(maxs, 4);
+    size = size - at<float>(mins, 4);
+    size = size + at<float>(maxs, 8);
+    size = size - at<float>(mins, 8);
+    SetXmmLow(0, size);
+    ctx.eax = arg(5);
+    ctx.esi = A + 0x110;  // the end of the rep movsd copying the trace into the clip
+    ctx.ecx = 0;
+
+    // the pass entity's owner into the clip (+0x94 / +0xc4) when its handle is live; the registers as the game leaves
+    // them
+    auto owner = [&](uint32_t slot, uint32_t ret, bool into_ecx) {
+        const uint32_t pass = ctx.ecx;
+        ctx.eax = pass & 0xFFF;
+        if (int32_t(ctx.eax) >= 0x540) return;
+        ctx.edx = title_global<uint32_t>(0x0097A96C + ctx.eax * 8);
+        ctx.ecx = pass >> 12;
+        if (ctx.ecx != ctx.edx) return;
+        ctx.ecx = title_global<uint32_t>(0x0097A968 + ctx.eax * 8);
+        if (!ctx.ecx) return;
+        ctx.eax = entry + 0x14;  // [ebp+0x18], the handle argument
+        CallFromFrame(A, ret, kEntHandleToEnt, {});
+        const uint32_t o = at<uint32_t>(ctx.eax, 0x1A0);
+        if (into_ecx) ctx.ecx = o; else ctx.eax = o;
+        at<uint32_t>(A, slot) = o;
+    };
+
+    if (size == g(0x0083EAFC)) {
+        // a point: the point clip at +0x30 (start, end, the trace +0x20, pass +0x60, owner, mask, two words, a float)
+        SetXmmLow(0, std::bit_cast<float>(arg(10)));
+        at<uint32_t>(A, 0x94) = 0;
+        for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(A + 0x50, i) = at<uint32_t>(trace, i);
+        ctx.edi = A + 0x90;
+        at<uint32_t>(A, 0x98) = ctx.eax;
+        for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(A + 0x30, i) = at<uint32_t>(start, i);
+        for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(A + 0x40, i) = at<uint32_t>(arg(3), i);
+        at<uint32_t>(A, 0xA4) = arg(8);
+        ctx.ecx = arg(4);
+        at<uint32_t>(A, 0x90) = ctx.ecx;
+        ctx.edx = arg(7);
+        at<uint32_t>(A, 0x9C) = ctx.edx;
+        at<uint32_t>(A, 0xA0) = arg(10);
+        owner(0x94, 0x002E9CAB, true);
+        ctx.ecx = at<uint32_t>(A, 0x70);
+        ctx.eax = ctx.edx = A + 0x30;
+        CallFromFrame(A, 0x002E9CD6, kPointTraceToEntities, {A + 0x30, kEntitySectors, 0, ctx.ecx, A + 0x30, A + 0x40});
+        return answer(A + 0x50);
+    }
+
+    // a box: the move clip at +0x30
+    ctx.edx = arg(6);
+    at<uint32_t>(A, 0xC4) = 0;
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(A + 0x80, i) = at<uint32_t>(trace, i);
+    ctx.edi = A + 0xC0;
+    ctx.ecx = arg(4);
+    at<uint32_t>(A, 0xC8) = ctx.eax;
+    at<uint32_t>(A, 0xC0) = ctx.ecx;
+    at<uint32_t>(A, 0xCC) = ctx.edx;
+    owner(0xC4, 0x002E9D4B, false);
+
+    const uint32_t end = arg(3);
+    X86Xmm* x = ctx.xmm;
+    ctx.ecx = arg(1);
+    x[1] = LoadXmm(ctx.ecx);
+    ctx.eax = arg(2);
+    x[0] = LoadXmm(ctx.eax);
+    for (int i = 0; i < 4; i++) { float a = x[0].f[i], b = x[1].f[i]; x[0].f[i] = a - b; }
+    x[1] = Splat(g(0x0083EB24));
+    x[2] = LoadXmm(0x0082E0B0);
+    for (int i = 0; i < 4; i++) { float a = x[0].f[i], b = x[1].f[i]; x[0].f[i] = a * b; }  // half size
+    StoreXmm(A + 0x50, x[0]);
+    StoreXmm(A + 0x40, x[0]);
+    ctx.esi = end;
+    StoreXmm(A + 0x20, LoadXmm(ctx.ecx));  // mins
+    StoreXmm(A + 0x10, LoadXmm(ctx.eax));  // maxs
+    for (int i = 0; i < 4; i++) x[2].u[i] = x[2].u[i] ^ x[0].u[i];
+    StoreXmm(A + 0x30, x[2]);  // -half size
+    x[2] = LoadXmm(0x0082E640);
+    for (int i = 0; i < 4; i++) { float a = x[0].f[i], b = x[2].f[i]; x[0].f[i] = a + b; }
+    x[2] = LoadXmm(A + 0x20);
+    StoreXmm(A + 0x50, x[0]);
+    x[0] = LoadXmm(A + 0x10);
+    StoreXmm(A + 0x10, LoadXmm(start));
+    for (int i = 0; i < 4; i++) { float a = x[0].f[i], b = x[2].f[i]; x[0].f[i] = a + b; }
+    for (int i = 0; i < 4; i++) { float a = x[0].f[i], b = x[1].f[i]; x[0].f[i] = a * b; }  // the center's offset
+    x[1] = LoadXmm(A + 0x10);
+    StoreXmm(A + 0x10, LoadXmm(end));
+    ctx.eax = at<uint32_t>(A, 0xA0);
+    ctx.edx = A + 0x60;
+    for (int i = 0; i < 4; i++) { float a = x[1].f[i], b = x[0].f[i]; x[1].f[i] = a + b; }
+    StoreXmm(A + 0x60, x[1]);
+    x[1] = LoadXmm(A + 0x10);
+    ctx.ecx = A + 0x30;
+    for (int i = 0; i < 4; i++) { float a = x[1].f[i], b = x[0].f[i]; x[1].f[i] = a + b; }
+    StoreXmm(A + 0x70, x[1]);
+    CallFromFrame(A, 0x002E9E7C, kClipMoveToEntities, {A + 0x30, kEntitySectors, 0, ctx.eax, A + 0x60, A + 0x70});
+    SetXmmLow(0, at<float>(A, 0xA0));
+    SetXmmLow(1, at<float>(A, 0xF0));
+    if (x[1].f[0] > x[0].f[0]) {
+        x[2] = LoadXmm(start);
+        x[1] = LoadXmm(ctx.esi);
+        ctx.eax = at<uint32_t>(start, 4);
+        ctx.edx = at<uint32_t>(start, 0xC);
+        StoreXmm(A + 0x10, LoadXmm(start));
+        for (int i = 0; i < 4; i++) { float a = x[1].f[i], b = x[2].f[i]; x[1].f[i] = a - b; }
+        x[0] = Splat(x[0].f[0]);
+        for (int i = 0; i < 4; i++) { float a = x[0].f[i], b = x[1].f[i]; x[0].f[i] = a * b; }
+        x[1] = LoadXmm(A + 0x10);
+        for (int i = 0; i < 4; i++) { float a = x[1].f[i], b = x[0].f[i]; x[1].f[i] = a + b; }
+        StoreXmm(A + 0x80, x[1]);
+    }
+    answer(A + 0x80);
+}
+
+}  // namespace decomp
+
+// the start in ebx; results, mins, maxs, end, the pass entity, the contents mask, the capsule flag and four more
+// words on the stack
+DECOMP_FUNC(002E9AF0) {
+    decomp::SV_Trace(ctx.ebx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
