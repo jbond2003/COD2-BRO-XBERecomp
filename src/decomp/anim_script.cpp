@@ -1,5 +1,5 @@
 // The AI's animation scripts: the per-script weight tables, the script objects and their teardown, the name hash,
-// the clip channel lookups and the small containers around them.
+// the clip channel lookups and the small containers around them, and the animscript event builder.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -1055,6 +1055,185 @@ void Quat_FromAxis3(uint32_t out, uint32_t m) {
     for (int i = 0; i < 6; i++) x[i].ToReg(i);
 }
 
+namespace {
+
+// a call made where the game's code makes it: its arguments pushed below the game's esp, the game's return address,
+// the registers given; esp put back to `esp` after (cdecl or not), the result in eax
+uint32_t CallAt(uint32_t esp, uint32_t ret, uint32_t fn, std::initializer_list<uint32_t> args,
+                std::initializer_list<RegArg> regs = {}) {
+    X86Context& ctx = *t_ctx;
+    ctx.esp = esp;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        ctx.esp -= 4;
+        kernel::W32(ctx.esp, *--p);
+    }
+    ctx.esp -= 4;
+    kernel::W32(ctx.esp, ret);
+    for (const RegArg& r : regs) ctx.*r.reg = r.value;
+    {
+        X86GuestFp guest_fp(ctx);
+        x86_icall(ctx, kernel::g_base, fn);
+    }
+    ctx.esp = esp;
+    return ctx.eax;
+}
+
+constexpr uint32_t kGetValue = 0x00024940;  // ParamChoice_GetValue (choice in edi, id in bx): the value's address or 0
+constexpr uint32_t kHash = 0x00292FE0;      // Com_HashKeyNoCase (name in edx)
+constexpr uint32_t kStrCtor = 0x0011EB50;   // a script string made from a C string (ecx the string; ret 4)
+constexpr uint32_t kStrRelease = 0x0011D640;  // a script string released (ecx)
+constexpr uint32_t kDefaultName = 0x0083A894;  // the name a choice without parameter 3 gets
+constexpr uint32_t kHashInit = 0x0098BC0C;  // the bits of the hashes below made once
+
+// a game import (0x95f49c) by its offset
+uint32_t Import(uint32_t off) { return at<uint32_t>(title_global<uint32_t>(0x0095F49C), off); }
+
+}  // namespace
+
+// the animscript event (+8 the entity's handle, +0xc the anim, +0x10 failed, +0x14 the parameter definition, +0x18 the
+// event's name, +0x1c the choice index) built: a parameter set (0x8376b8) on the stack gets the entity's anim script
+// name (entity +0x264, past its 6-byte header) as parameter 0, the event name as 1 and the anim (when set) as 2, and
+// is resolved into two choice lists. With no choice, or none past +0x1c (which is advanced), the event fails.
+// Otherwise the choice's parameters are applied: 2 the anim (when the event has none), 4 an anim hashed and announced
+// (import +0x854) with 3 (the tree, default 0x83a894); 7 and 8 an entity found by name (import +0x84, field
+// 0x98a4d4) and a tag whose origin and angles (+0x4dc, +0x4e0) replace the entity's (+0x140, +0x150); with 4 the anim
+// played there (+0x380); 5 a sound (+0xcc); 6 an anim of the default tree blended in (+0x4a0: 1, 0.1, 1, 1). The
+// frame is the game's own (0x710 bytes, ebx, esi, ebp, edi saved): the set, the lists and the name buffer are passed
+// by address, and every call is made at the game's esp with its return address
+void AnimScript_BuildEvent(uint32_t event) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, ebx0 = ctx.ebx, esi0 = ctx.esi, ebp0 = ctx.ebp, edi0 = ctx.edi;
+    const uint32_t frame = entry - 0x718, f4 = entry - 0x720, l = entry - 0x710;
+    kernel::W32(entry - 0x714, ebx0);
+    kernel::W32(entry - 0x718, esi0);
+    const uint32_t name = l + 0x24, out = l + 0xA4, set = l + 0x2B0;
+    at<uint32_t>(set, 4) = at<uint32_t>(event, 0x14);
+    at<uint8_t>(event, 0x10) = 0;
+    at<uint32_t>(out, 0) = 0;          // list 0 count
+    at<uint32_t>(out, 0x104) = 0;      // list 1 count
+    at<uint32_t>(out, 0x208) = 0;      // the best priority
+    at<uint32_t>(set, 0) = 0x008376B8;
+    CallAt(frame, 0x0020049A, 0x00023690, {}, {{&X86Context::eax, set + 8}});  // ParamList_Init
+    const uint32_t handle = at<uint32_t>(event, 8), slot = handle & 0xFFF;
+    at<uint8_t>(set, 0x258) = 0;
+    at<uint32_t>(set, 0x45C) = 0;
+    at<uint32_t>(l, 0) = 0;
+    if (slot < 0x540 && (handle >> 12) == title_global<uint32_t>(0x0097A96C + slot * 8))
+        at<uint32_t>(l, 0) = title_global<uint32_t>(0x0097A968 + slot * 8);
+    const uint32_t script = at<uint32_t>(at<uint32_t>(l, 0), 0x264);
+    // parameters 0, 1 and 2: copied into the name buffer (strncpy, 127 bytes and a 0), added with the flag set
+    auto add = [&](uint32_t id, uint32_t text, uint32_t ret_copy, uint32_t ret_add) {
+        CallAt(frame, ret_copy, 0x001EED80, {name, text, 0x7F});
+        at<uint8_t>(name, 0x7F) = 0;
+        CallAt(frame, ret_add, 0x00024630, {id, name, 1}, {{&X86Context::edx, set}});
+    };
+    add(0, script ? script + 6 : 0, 0x002004F8, 0x00200516);
+    add(1, at<uint32_t>(event, 0x18), 0x00200526, 0x00200545);
+    if (at<uint32_t>(event, 0x0C) != 0) add(2, at<uint32_t>(event, 0x0C), 0x00200559, 0x00200578);
+    CallAt(frame, 0x00200591, at<uint32_t>(at<uint32_t>(set, 0), 4), {out}, {{&X86Context::ecx, set}});  // resolved
+    const uint32_t count = at<uint32_t>(out, 0);
+    auto restore = [&]() {
+        ctx.esp = entry;
+        ctx.ebx = ebx0, ctx.esi = esi0, ctx.ebp = ebp0, ctx.edi = edi0;
+    };
+    if (count == 0) {
+        at<uint8_t>(event, 0x10) = 1;
+        return restore();
+    }
+    kernel::W32(entry - 0x71C, ebp0);
+    const uint32_t index = at<uint32_t>(event, 0x1C) + 1;
+    at<uint32_t>(event, 0x1C) = index;
+    if (count < index + 1) {
+        at<uint8_t>(event, 0x10) = 1;
+        return restore();
+    }
+    kernel::W32(entry - 0x720, edi0);
+    const uint32_t choice = at<uint32_t>(out, 0x108 + index * 4);  // list 1, by an index checked against list 0
+    // the value (its first word) of the choice's parameter id, or 0
+    auto value = [&](uint32_t id, uint32_t ret) {
+        const uint32_t p = CallAt(f4, ret, kGetValue, {}, {{&X86Context::ebx, id}, {&X86Context::edi, choice}});
+        return p ? at<uint32_t>(p, 0) : 0;
+    };
+    auto hash = [&](uint32_t esp, uint32_t ret, uint32_t text) {
+        return CallAt(esp, ret, kHash, {}, {{&X86Context::edx, text}});
+    };
+    auto tree = [&](uint32_t ret) {
+        const uint32_t p = CallAt(f4, ret, kGetValue, {}, {{&X86Context::ebx, 3}, {&X86Context::edi, choice}});
+        return p ? at<uint32_t>(p, 0) : kDefaultName;
+    };
+    if (at<uint32_t>(event, 0x0C) == 0) at<uint32_t>(event, 0x0C) = value(2, 0x002005E3);
+    const uint32_t anim = hash(f4, 0x00200609, value(4, 0x002005FA));
+    {
+        const uint32_t tree_name = tree(0x00200615);
+        kernel::W32(f4 - 4, anim);
+        const uint32_t tree_hash = hash(f4 - 4, 0x0020062A, tree_name);
+        CallAt(f4 - 4, 0x00200636, Import(0x854), {tree_hash});
+    }
+    at<uint32_t>(l, 4) = value(5, 0x00200643);  // a sound
+    at<uint32_t>(l, 8) = hash(f4, 0x00200670, value(6, 0x00200661));  // an anim of the default tree
+    const uint32_t target = value(7, 0x0020067E);
+    const uint32_t tag = value(8, 0x00200692);
+    const uint32_t ent = at<uint32_t>(l, 0);
+    const uint32_t origin = l + 0x18, angles = l + 0x0C;
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(origin, i) = at<uint32_t>(ent, 0x140 + i);
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(angles, i) = at<uint32_t>(ent, 0x150 + i);
+    if (target != 0) {
+        CallAt(f4, 0x00200706, kStrCtor, {target}, {{&X86Context::ecx, l}});
+        const uint32_t found = CallAt(f4, 0x00200724, Import(0x84), {l, title_global<uint32_t>(0x0098A4D4), 0, 0, 0});
+        CallAt(f4, 0x00200732, kStrRelease, {}, {{&X86Context::ecx, l}});
+        if (found != 0 && tag != 0) {
+            CallAt(f4, 0x00200744, kStrCtor, {tag}, {{&X86Context::ecx, l}});
+            CallAt(f4, 0x0020075B, Import(0x4DC), {found, origin, l});
+            CallAt(f4, 0x00200767, kStrRelease, {}, {{&X86Context::ecx, l}});
+            CallAt(f4, 0x00200771, kStrCtor, {tag}, {{&X86Context::ecx, l}});
+            CallAt(f4, 0x00200788, Import(0x4E0), {found, angles, l});
+            CallAt(f4, 0x00200794, kStrRelease, {}, {{&X86Context::ecx, l}});
+        }
+    }
+    if (anim != 0) {
+        const uint32_t tree_hash = hash(f4, 0x002007B8, tree(0x002007A6));
+        const uint32_t clip = CallAt(f4, 0x002007C6, Import(0x854), {tree_hash, anim});
+        if (!(title_global<uint8_t>(kHashInit) & 1)) {
+            title_global<uint32_t>(kHashInit) = title_global<uint32_t>(kHashInit) | 1;
+            title_global<uint32_t>(0x0098BC08) = hash(f4, 0x002007F2, 0x0083CE88);
+        }
+        CallAt(f4, 0x00200820, Import(0x380),
+               {at<uint32_t>(event, 8), title_global<uint32_t>(0x0098BC08), origin, angles, clip});
+    }
+    const uint32_t sound = at<uint32_t>(l, 4);
+    if (sound != 0) {
+        if (!(title_global<uint8_t>(kHashInit) & 2)) {
+            title_global<uint32_t>(kHashInit) = title_global<uint32_t>(kHashInit) | 2;
+            title_global<uint32_t>(0x0098BC04) = hash(f4, 0x0020085B, 0x0083CE70);
+        }
+        CallAt(f4, 0x0020086A, kStrCtor, {sound}, {{&X86Context::ecx, l + 4}});
+        CallAt(f4, 0x00200888, Import(0xCC), {at<uint32_t>(event, 8), l + 4, title_global<uint32_t>(0x0098BC04), 0});
+        CallAt(f4, 0x00200894, kStrRelease, {}, {{&X86Context::ecx, l + 4}});
+    }
+    const uint32_t blend = at<uint32_t>(l, 8);
+    if (blend != 0) {
+        const uint32_t tree_hash = hash(f4, 0x002008BE, tree(0x002008AA));
+        uint32_t made = title_global<uint32_t>(kHashInit);
+        if (!(made & 4)) {
+            made |= 4;
+            title_global<uint32_t>(kHashInit) = made;
+            title_global<uint32_t>(0x0098BC00) = hash(f4, 0x002008DE, kDefaultName);
+        }
+        if (!(made & 8)) {
+            made |= 8;
+            title_global<uint32_t>(kHashInit) = made;
+            title_global<uint32_t>(0x0098BBFC) = hash(f4, 0x002008FB, 0x0083CE5C);
+        }
+        if (tree_hash == title_global<uint32_t>(0x0098BC00)) {
+            const uint32_t clip = CallAt(f4, 0x0020091A, Import(0x854), {tree_hash, at<uint32_t>(l, 8)});
+            CallAt(f4 - 8, 0x00200943, Import(0x4A0),
+                   {at<uint32_t>(event, 8), title_global<uint32_t>(0x0098BBFC), clip, 0x3F800000, 0x3DCCCCCD,
+                    0x3F800000, 1});
+        }
+    }
+    restore();
+}
+
 }  // namespace decomp
 
 // the weights in esi, the tree in eax; this in eax
@@ -1339,4 +1518,10 @@ DECOMP_FUNC(000262A0) {
     decomp::Quat_FromAxis3(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     ctx.eax = decomp::Arg(ctx, 0);
     decomp::ReturnCdecl(ctx);
+}
+
+// the event on the stack (ret 4)
+DECOMP_FUNC(00200450) {
+    decomp::AnimScript_BuildEvent(decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
 }
