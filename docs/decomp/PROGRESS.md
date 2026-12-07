@@ -3261,6 +3261,7 @@
 | Stream_RelocatePathData (a zone's path data put in its level slot, by the slot number in the zone's name) | 0x002C6030 | stream_misc.cpp | instruction by instruction; checked in play (1 call) and 40 made-up names, files and levels (no slot, slot -1, wrong type), all identical |
 | Pak_AssignZoneIdsByName (each listed name's id given to every zone whose name holds it, its use count made 1) | 0x0028CB00 | stream_misc.cpp | instruction by instruction, edx as the game leaves it after a match; checked in play (1 call) and 60 made-up lists and zone vectors (empty, end node, matches and misses), all identical including eax, ecx, edx |
 | NameMap_Insert (a name and value inserted in the map; the copied key length written over the caller's first argument) | 0x00300B30 | qcommon_small.cpp | instruction by instruction; checked in play (10+ calls), all identical |
+| nglBuildProjectorPlanes (a projector's box as six planes: three unit edge normals from cross products of its axes, each plane through the corner and its opposite one along the third axis) | 0x70B00 | ngl_lights.cpp | instruction by instruction; checked in play, 300 calls, all identical; 4,000 made-up frames compared directly (random, rotations, degenerate zero/parallel rows, NaN/inf/denormal, huge/tiny, random bits, out aliasing in) all identical with NaNs counted equal, every path (square 0, NaN, inf, other) taken; plus 300 through the checker, bad 0; a planted rounding change caught in 2,470 cases |
 
 ## Log
 
@@ -3662,3 +3663,4 @@
   blocks; SV static model and entity traces; xanim channel lookups; path creation, cvar write, array fills and
   pushes, name map insert; zone, dcg, tree and path data relocation, zone ids by name (36 functions,
   `stream_misc.cpp`, `stream_load.cpp`, `sv_trace.cpp`, `xanim_channels.cpp`, `qcommon_small.cpp`).
+- Large: a projector's six frustum planes from its frame (1 function, `ngl_lights.cpp`).
