@@ -8,3 +8,4 @@
 #include "ai_phys_small.h"
 #include "g_ents_small.h"
 #include "fe_small.h"
+#include "scr_fields.h"
