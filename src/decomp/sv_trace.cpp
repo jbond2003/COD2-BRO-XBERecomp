@@ -57,6 +57,118 @@ constexpr uint32_t kTraceStaticModel = 0x002CC880;
 
 }  // namespace
 
+// SV_TraceStaticModel: a trace (tw: fraction +0x20; results its first 0x40 bytes) from start to end against one static
+// model (its XModel +0x68, origin +0x90, axis +0xb8) for the contents mask. The model's skeleton is built on the
+// stack (alloca: 64 bytes a bone of its first lod's skeleton, none when it has none), the segment taken into the
+// model's space and traced (0x23d070) into a record on the frame that starts from the trace's fraction. On a hit
+// (not below 0) the record's end position is start + (end - start) * fraction, its normal turned back into the world
+// and normalized (__CIsqrt; left as it is when its length is exactly 0) and the record copied into the trace. The
+// frame and the skeleton sit where the game's do, so the callees see the same stack
+void SV_TraceStaticModel(uint32_t start, uint32_t model, uint32_t tw, uint32_t end, uint32_t mask, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t ebp = (entry - 8) & ~15u;
+    const uint32_t trace = ebp - 0x60, ls = ebp - 0x1C, le = ebp - 0x10;
+    at<uint32_t>(ebp, -0x30) = 0;
+    at<uint32_t>(ebp, -0x2C) = 0;
+    at<uint32_t>(trace, 0x20) = at<uint32_t>(tw, 0x20);
+    const uint32_t xmodel = at<uint32_t>(model, 0x68);
+    uint32_t lod = 0;
+    while (!at<uint32_t>(xmodel, 0x24 + lod * 4)) lod++;
+    const uint32_t skel = at<uint32_t>(at<uint32_t>(xmodel, 0x24 + lod * 4), 8);
+    const uint32_t bones = skel ? at<uint32_t>(skel, 0x10) : 0;
+    const uint32_t size = ((bones << 6) + 3) & ~3u;
+    const uint32_t buf = ebp - 0x70 - size;
+    at<uint32_t>(ebp, -4) = buf;
+    SetXmmLow(0, at<float>(tw, 0x20));
+    {
+        GameEsp game(buf);
+        CallScratch(0x0023DF00, {}, {xmodel, buf, 0});
+    }
+    const float ox = at<float>(model, 0x90), oy = at<float>(model, 0x94), oz = at<float>(model, 0x98);
+    // a point into the model's space: (m[6] dz + m[3] dy) + m[0] dx and so on
+    auto local = [&](uint32_t p, uint32_t out) {
+        const float dx = at<float>(p, 0) - ox, dy = at<float>(p, 4) - oy, dz = at<float>(p, 8) - oz;
+        for (uint32_t i = 0; i < 3; i++) {
+            float a = at<float>(model, 0xD0 + i * 4) * dz;
+            const float b = at<float>(model, 0xC4 + i * 4) * dy;
+            a = a + b;
+            const float c = at<float>(model, 0xB8 + i * 4) * dx;
+            at<float>(out, i * 4) = a + c;
+        }
+    };
+    local(start, ls);
+    local(end, le);
+    {
+        // the registers as the game's last point leaves them
+        const float dx = at<float>(end, 0) - ox, dy = at<float>(end, 4) - oy;
+        SetXmmLow(0, dx);
+        SetXmmLow(1, at<float>(model, 0xC0) * dx);
+        SetXmmLow(2, at<float>(model, 0xCC) * dy);
+        SetXmmLow(3, at<float>(le, 8));
+        SetXmmLow(4, at<float>(model, 0xBC) * dx);
+    }
+    uint32_t hit;
+    {
+        GameEsp game(buf - 0xC);
+        hit = CallScratch(0x0023D070, {}, {xmodel, trace, buf, ls, le, mask});
+    }
+    if (int32_t(hit) < 0) return;
+    const float frac = at<float>(trace, 0x20);
+    for (uint32_t i = 0; i < 3; i++) {
+        float v = at<float>(end, i * 4) - at<float>(start, i * 4);
+        v = v * frac;
+        at<float>(trace, i * 4) = v + at<float>(start, i * 4);
+    }
+    const float nx = at<float>(trace, 0x10), ny = at<float>(trace, 0x14), nz = at<float>(trace, 0x18);
+    float w[3];
+    for (uint32_t i = 0; i < 3; i++) {
+        float a = at<float>(model, 0xBC + i * 12) * ny;
+        const float b = at<float>(model, 0xC0 + i * 12) * nz;
+        a = a + b;
+        const float c = at<float>(model, 0xB8 + i * 12) * nx;
+        w[i] = a + c;
+    }
+    float sq = w[2] * w[2];
+    const float yy = w[1] * w[1];
+    sq = sq + yy;
+    const float xx = w[0] * w[0];
+    sq = sq + xx;
+    at<float>(ebp, -8) = w[2];
+    at<float>(ebp, -0xC) = w[1];
+    at<float>(ebp, -0x10) = w[0];
+    at<uint32_t>(ebp, -0x30) = 0;
+    x87_push(ctx, double(sq));
+    {
+        GameEsp game(buf);
+        CallScratch(0x0033ACF4, {}, {});
+    }
+    const float len = float(X87_ST(0));
+    x87_pop(ctx);
+    at<float>(ebp, -4) = len;
+    x87_push(ctx, double(g(0x0083EAFC)));
+    x87_push(ctx, double(len));
+    const float zero = g(0x0083EAFC);
+    x87_pop(ctx);
+    x87_pop(ctx);
+    const uint32_t ah = (len != len || zero != zero) ? 0x47 : len == zero ? 0x42 : len < zero ? 0x03 : 0x02;
+    ctx.eax = (ctx.eax & ~0xFF00u) | (ah << 8);
+    float r[3] = {w[0], w[1], w[2]};
+    if (ah != 0x42) {
+        const float inv = g(0x0083EB20) / len;
+        r[0] = inv * w[0];
+        r[1] = inv * w[1];
+        r[2] = inv * w[2];
+    }
+    for (int i = 0; i < 6; i++) ctx.xmm[i].u[1] = ctx.xmm[i].u[2] = ctx.xmm[i].u[3] = 0;
+    ctx.xmm[1].f[0] = r[0], ctx.xmm[2].f[0] = r[1], ctx.xmm[0].f[0] = r[2];
+    ctx.xmm[3].f[0] = sq, ctx.xmm[4].f[0] = nz, ctx.xmm[5].f[0] = nx;
+    at<float>(trace, 0x10) = r[0];
+    at<float>(trace, 0x14) = r[1];
+    at<float>(trace, 0x18) = r[2];
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(tw, i) = at<uint32_t>(trace, i);
+    ctx.ecx = 0;
+}
+
 // SV_TraceStaticModels_r: a trace (tw: fraction +0x20, contents mask +0x40, start +0x50, end +0x60) through the static
 // model sector tree from node (axis +0, contents +4, the split +0xc, models +0x14, children +0x1c/+0x20) for the
 // segment p1..p2 with fractions f1, f2. Nothing once f1 reaches the trace's fraction or the node's contents miss the
@@ -496,5 +608,12 @@ DECOMP_FUNC(002E88D0) {
 DECOMP_FUNC(0023DA30) {
     using decomp::Arg;
     ctx.eax = decomp::SV_TraceDObjModels(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the start in eax, the static model in ecx; the trace, the end and the contents mask on the stack
+DECOMP_FUNC(002CC880) {
+    using decomp::Arg;
+    decomp::SV_TraceStaticModel(ctx.eax, ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp);
     decomp::ReturnCdecl(ctx);
 }

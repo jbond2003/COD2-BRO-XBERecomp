@@ -6,7 +6,8 @@
 // search zones' mesh files and +0xa8 maps, and the zones' string maps looked up by name; assets added to the current
 // zone's maps (skeletons, clips, anims, mesh files, meshes, textures) and the zone managers' adds, and the pak's zone
 // to unload; the pack's relocation chains and tables, a memory context's id push, allocations and frees, the search
-// zones listed, and the stream allocation and its free blocks made heaps.
+// zones listed, and the stream allocation and its free blocks made heaps; the pak's next zone to load, a zone's cell
+// meshes released or loaded, and a load's progress from its bit masks.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
@@ -1109,6 +1110,85 @@ void MemContext_Free_r(X86Context& c, uint32_t mc, uint32_t block, uint32_t esp0
 }
 
 }  // namespace
+
+// Pak_FindNextZoneToLoad: the pak's (ebx) next zone to load from its search list (the pak's +0x18 list +0x10: count,
+// addresses): of the zones with no slot, an empty slot or one in state 3, the one of the smallest priority (starting
+// from 0x0082eed0; Zone_UpdatePriority); at an equal priority the new zone wins when it is its own first unloaded
+// child and the best so far is not. When the best has a slot in state 0 it is the answer, else its first unloaded
+// child, or itself when it has none; 0 when there is none. ecx the best (its frame slot popped), eax, edx and
+// xmm0..xmm4 as the game leaves them
+uint32_t Pak_FindNextZoneToLoad(X86Context& c, uint32_t pak) {
+    auto list = [&]() { return at<uint32_t>(pak, 0x18) + 0x10; };
+    LoadSs(c.xmm[4], title_global<uint32_t>(0x0082EED0));
+    uint32_t best = 0;
+    c.ecx = at<uint32_t>(list(), 0);
+    if (!c.ecx) return 0;
+    auto priority = [&](uint32_t zone) {
+        c.ecx = zone;
+        Zone_UpdatePriority(c, zone);
+        return c.xmm[0].f[0];
+    };
+    for (uint32_t i = 0; i < c.ecx; c.ecx = at<uint32_t>(list(), 0)) {
+        const uint32_t l = list();
+        c.ecx = i < at<uint32_t>(l, 0) ? i : 0;
+        const uint32_t zone = at<uint32_t>(at<uint32_t>(l, 4), c.ecx * 4);
+        c.eax = at<uint32_t>(zone, 0x28);
+        bool wanted = true;
+        if (c.eax != 0xFFFFFFFFu) {
+            c.eax = at<uint32_t>(pak, c.eax * 4 + 0x38);
+            if (c.eax) {
+                const bool loaded = at<uint32_t>(c.eax, 0xDC) == 3;
+                c.eax = (c.eax & ~0xFFu) | uint32_t(loaded);
+                wanted = loaded;
+            }
+        }
+        if (wanted) {
+            bool take = !best;
+            if (!take) {
+                const float p = priority(zone);
+                const float b = c.xmm[4].f[0];
+                if (b > p) {  // comiss: above
+                    take = true;
+                } else if ((Zone_UpdatePriority(c, c.ecx), c.xmm[0].f[0] == c.xmm[4].f[0])) {  // ucomiss: equal
+                    c.eax = Zone_FindUnloadedChild(c, zone, pak);
+                    if (c.eax == zone) {
+                        c.eax = Zone_FindUnloadedChild(c, best, pak);
+                        c.ecx = best;
+                        take = c.eax != best;
+                    }
+                }
+            }
+            if (take) {
+                priority(zone);
+                c.xmm[4] = c.xmm[0];
+                best = zone;
+            }
+        }
+        c.eax = list();
+        i++;
+    }
+    if (!best) {
+        c.ecx = 0;
+        return 0;
+    }
+    struct EcxBest {  // the frame slot of the best (pushed as ecx) popped back into ecx
+        X86Context& c;
+        uint32_t best;
+        ~EcxBest() { c.ecx = best; }
+    } pop{c, best};
+    c.eax = at<uint32_t>(best, 0x28);
+    if (c.eax != 0xFFFFFFFFu) {
+        c.eax = at<uint32_t>(pak, c.eax * 4 + 0x38);
+        if (c.eax) {
+            c.edx = at<uint32_t>(c.eax, 0xDC);
+            const bool idle = c.edx == 0;
+            c.eax = (c.eax & ~0xFFu) | uint32_t(idle);
+            if (idle) return best;
+        }
+    }
+    const uint32_t child = Zone_FindUnloadedChild(c, best, pak);
+    return child ? child : best;
+}
 }  // namespace decomp
 
 // the chain in eax, the bits in ebx
@@ -1519,6 +1599,52 @@ void Stream_AddFreeBlock(X86Context& c, uint32_t mc, uint32_t start, uint32_t si
 }
 
 }  // namespace
+
+// Pak_ReleaseCellMeshesForZone / Pak_LoadCellMeshesForZone: every search zone list of the pak (from +0x1cc, each
+// list at +4 by its number, the next number at the list's +0x3c, -1 ends) walked, and for each zone (list +0x10
+// count, +0x14 addresses) whose record (+0x24) has the zone id at +0x28, each of its cell meshes (+0x30 count, +0x34
+// addresses) has its mesh (+0x20) passed to 0x240750 with the flag (1 release, 0 load). eax and ecx -1, edx
+// the last list number (as it came when there was none)
+void Pak_SetCellMeshesForZone(X86Context& c, uint32_t pak, uint32_t zone_id, uint32_t flag) {
+    uint32_t cur = at<uint32_t>(pak, 0x1CC);
+    c.eax = cur;
+    if (cur == 0xFFFFFFFFu) {
+        c.ecx = cur;
+        return;
+    }
+    do {
+        const uint32_t list = at<uint32_t>(pak, cur * 4 + 4);
+        for (uint32_t i = 0; i < at<uint32_t>(list, 0x10); i++) {
+            const uint32_t zone = at<uint32_t>(at<uint32_t>(list, 0x14), (i < at<uint32_t>(list, 0x10) ? i : 0) * 4);
+            if (at<uint32_t>(at<uint32_t>(zone, 0x24), 0x28) != zone_id) continue;
+            for (uint32_t j = 0; j < at<uint32_t>(zone, 0x30); j++) {
+                const uint32_t cell = at<uint32_t>(at<uint32_t>(zone, 0x34), (j < at<uint32_t>(zone, 0x30) ? j : 0) * 4);
+                CallScratch(0x00240750, {}, {at<uint32_t>(cell, 0x20), flag});
+            }
+        }
+        c.edx = cur;
+        cur = at<uint32_t>(at<uint32_t>(pak, cur * 4 + 4), 0x3C);
+    } while (cur != 0xFFFFFFFFu);
+    c.eax = cur;
+    c.ecx = cur;  // its frame slot (pushed as ecx) popped
+}
+
+// LoadBits_Progress: a load's progress from its two 64-bit masks (eax: words +0/+4 and +8/+0xc): 0x83eb24 (one half)
+// added in xmm0 for each bit set in either, bit by bit from 0 to 63, first mask then second. xmm1 the half, ecx 64,
+// edx 66 as the game's unrolled loop leaves them
+void LoadBits_Progress(X86Context& c, uint32_t bits) {
+    const float half = g(0x0083EB24);
+    float sum = 0.0f;
+    for (uint32_t b = 0; b < 64; b++) {
+        const uint32_t word = (b >> 5) * 4, mask = 1u << (b & 31);
+        if (at<uint32_t>(bits, word) & mask) sum = sum + half;
+        if (at<uint32_t>(bits, word + 8) & mask) sum = sum + half;
+    }
+    for (int i = 1; i < 4; i++) c.xmm[0].u[i] = c.xmm[1].u[i] = 0;
+    c.xmm[0].f[0] = sum;
+    c.xmm[1].f[0] = half;
+    c.ecx = 0x40, c.edx = 0x42;
+}
 }  // namespace decomp
 
 // the size in ebx
@@ -1531,4 +1657,26 @@ DECOMP_FUNC(0028BEB0) {
 DECOMP_FUNC(0028C1C0) {
     decomp::Stream_AddFreeBlock(ctx, ctx.esi, ctx.eax, decomp::Arg(ctx, 0));
     ctx.esp += 8;
+}
+
+// the pak in ebx; the zone in eax
+DECOMP_FUNC(0028E460) {
+    ctx.eax = decomp::Pak_FindNextZoneToLoad(ctx, ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the pak and the zone id on the stack, removed by the function
+DECOMP_FUNC(00290FE0) {
+    decomp::Pak_SetCellMeshesForZone(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 1);
+    ctx.esp += 4 + 8;
+}
+DECOMP_FUNC(00291090) {
+    decomp::Pak_SetCellMeshesForZone(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 0);
+    ctx.esp += 4 + 8;
+}
+
+// the masks in eax; the progress in xmm0
+DECOMP_FUNC(00024A30) {
+    decomp::LoadBits_Progress(ctx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
 }

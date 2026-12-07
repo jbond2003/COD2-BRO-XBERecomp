@@ -1,6 +1,6 @@
 // The server's world queries (Q3's sv_world.c): an entity's clip against a box trace, a sight trace or a box sight
 // trace, a move clipped against one entity, the sector tree walked by a sight trace, an entity's sight trace and
-// whether it can be seen from a point, and the radius of a box.
+// whether it can be seen from a point, the radius of a box, and the entities a point sees added to a snapshot.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -418,6 +418,103 @@ uint32_t SV_EntityVisibleFromPoint(uint32_t point, uint32_t handle) {
     return l != last ? 1u : 0u;
 }
 
+// SV_AddEntitiesVisibleFromPoint: with entities linked (0x00964cd4), the leaf's area (a short) and cluster from the
+// clip map (0x0095f6b8: leaf count +8, leaves +0xc of 16 bytes, cluster count +0x58), the cluster's visibility row
+// (0x0093565c + its size 0x00935658 times the cluster when the map has them (0x00935660), else the first). Each
+// linked entity (0x0097d370, count 0x0097d36c) that is in use (+0xd0), not flagged 1, wanted by the client (flag
+// 0x800: owned by it (+0xd8); flag 0x2000: not; not the client's own entity +0x224) is sent (its server entity's
+// snapshot number +0xfc set to 0x00985414): at once with flag 0x20 or no clusters; else when one of its two areas
+// (+0x1fc, +0x200) is connected and one of its clusters (+0x1b8, count +0x1b4) is visible, or past them the clusters
+// up to +0x1f8 hold no visible one before its last; with its areas not connected or nothing found that way, only
+// when it is broadcast (+0x1a8), then flagged 0x80 in +0x10. eax, ecx and edx as the game leaves them
+void SV_AddEntitiesVisibleFromPoint(uint32_t leaf, uint32_t client, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    ctx.eax = title_global<uint32_t>(0x00964CD4);
+    if (!ctx.eax) return;
+    const uint32_t cm = title_global<uint32_t>(0x0095F6B8);
+    const uint32_t row = (leaf < at<uint32_t>(cm, 8) ? leaf : 0) << 4;
+    const int32_t area = at<int16_t>(row + at<uint32_t>(cm, 0xC), 8);
+    ctx.edx = at<uint32_t>(cm, 0xC);
+    const int32_t cluster = at<int32_t>(row + ctx.edx, 4);
+    uint32_t pvs = title_global<uint32_t>(0x0093565C);
+    if (cluster >= 0 && cluster < at<int32_t>(cm, 0x58) && title_global<uint32_t>(0x00935660))
+        pvs = title_global<uint32_t>(0x00935658) * uint32_t(cluster) + title_global<uint32_t>(0x0093565C);
+    const uint32_t first = 0x0097D370;
+    const uint32_t end = title_global<uint32_t>(0x0097D36C) * 4 + first;
+    ctx.eax = first, ctx.ecx = end;
+    if (end == first) return;
+    GameEsp game(entry - 0x1C);
+    // the cluster's bit as the game tests it: edx the mask, ecx the byte index with the row's byte in its low byte
+    auto visible = [&](uint32_t c) {
+        ctx.edx = 1u << (c & 7);
+        ctx.ecx = (uint32_t(int32_t(c) >> 3) & ~0xFFu) | at<uint8_t>(uint32_t(int32_t(c) >> 3) + pvs, 0);
+        return (ctx.ecx & ctx.edx & 0xFF) != 0;
+    };
+    auto send = [&](uint32_t ent) {
+        const uint32_t sv_ent = CallScratch(0x002BE200, {{&X86Context::esi, ent}}, {});
+        at<uint32_t>(sv_ent, 0xFC) = title_global<uint32_t>(0x00985414);
+    };
+    for (uint32_t p = first; p != end; p += 4) {
+        const uint32_t ent = at<uint32_t>(p, 0);
+        if (!ent || !at<uint32_t>(ent, 0xD0)) continue;
+        const uint32_t flags = at<uint32_t>(ent, 0xD4);
+        if (flags & 1) continue;
+        if ((flags & 0x800) && at<uint32_t>(ent, 0xD8) != client) continue;
+        if ((flags & 0x2000) && at<uint32_t>(ent, 0xD8) == client) continue;
+        if (at<uint32_t>(ent, 0x224) == client) continue;
+        bool add = true;
+        const int32_t count = at<int32_t>(ent, 0x1B4);
+        if (!(flags & 0x20) && count) {
+            bool connected = CallScratch(0x002AAEC0, {{&X86Context::ecx, at<uint32_t>(ent, 0x1FC)}, {&X86Context::edx, uint32_t(area)}}, {}) != 0;
+            if (!connected)
+                connected = CallScratch(0x002AAEC0, {{&X86Context::ecx, at<uint32_t>(ent, 0x200)}, {&X86Context::edx, uint32_t(area)}}, {}) != 0;
+            add = false;
+            bool broadcast = !connected;
+            if (connected) {
+                uint32_t c = 0;
+                int32_t i = 0;
+                if (count > 0) {
+                    for (;;) {
+                        c = at<uint32_t>(ent, 0x1B8 + uint32_t(i) * 4);
+                        if (visible(c)) break;
+                        ctx.ecx = at<uint32_t>(ent, 0x1B4);
+                        i++;
+                        if (i >= int32_t(ctx.ecx)) break;
+                    }
+                }
+                if (i != at<int32_t>(ent, 0x1B4)) {
+                    add = true;
+                } else {
+                    const int32_t last = at<int32_t>(ent, 0x1F8);
+                    if (!last) {
+                        broadcast = true;
+                    } else if (int32_t(c) > last) {
+                        add = true;
+                    } else {
+                        do {
+                            if (visible(c)) break;
+                            c++;
+                        } while (int32_t(c) <= last);
+                        if (int32_t(c) != last) add = true;
+                        else broadcast = true;
+                    }
+                }
+            }
+            if (broadcast) {
+                if (!at<uint32_t>(ent, 0x1A8)) continue;
+                at<uint32_t>(ent, 0x10) |= 0x80;
+                send(ent);
+                ctx.edx = title_global<uint32_t>(0x00985414);
+                continue;
+            }
+            if (!add) continue;
+        }
+        send(ent);
+        ctx.ecx = title_global<uint32_t>(0x00985414);
+    }
+    ctx.eax = end, ctx.ecx = end;
+}
+
 }  // namespace decomp
 
 // maxs in eax, mins in ecx; the radius on the x87 stack
@@ -472,5 +569,11 @@ DECOMP_FUNC(002E75D0) {
 // the point and the entity's handle on the stack; the answer in eax
 DECOMP_FUNC(002CA1A0) {
     ctx.eax = decomp::SV_EntityVisibleFromPoint(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the leaf in edx; the client's entity number on the stack
+DECOMP_FUNC(002C4C50) {
+    decomp::SV_AddEntitiesVisibleFromPoint(ctx.edx, decomp::Arg(ctx, 0), ctx.esp);
     decomp::ReturnCdecl(ctx);
 }

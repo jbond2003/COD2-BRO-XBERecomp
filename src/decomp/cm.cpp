@@ -3,7 +3,8 @@
 // clipMap_t is at 0x0095f6b8: +8 numLeafs, +0xc the leafs and nodes (0x10 bytes each; a node has 0xffff in its first
 // word, its plane at +4 and its children at +8/+0xc; a leaf has its cluster at +4 and its area as a word at +8), +0x38
 // numAreas, +0x3c the areas {floodnum, floodvalid}, +0x40 / +0x44 the area portal counts, +0x58 numClusters, +0x5c
-// floodvalid. Out of range leaf and area numbers read entry 0, as the game's code does.
+// floodvalid. Out of range leaf and area numbers read entry 0, as the game's code does. Also the static
+// initializers of the constant vectors and matrices, an object's vtable and the C library's empty ones.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -4136,6 +4137,30 @@ void StaticInit_Vec4x4_960120() {
     StoreVec4x4(0x00960120, {{0.0f, 0.0f, 0.0f, 0.0f}, {0.0f, one, 0.0f, 0.0f}, {one, 0.0f, 0.0f, one}, {one, one, 0.0f, one}});
 }
 
+// a constant 4-vector (a, a, b, a) built on the frame and stored with movaps; xmm0 the vector, xmm1 b
+void StaticInit_Vec4(uint32_t to, uint32_t a_va, uint32_t b_va) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t a = title_global<uint32_t>(a_va), b = title_global<uint32_t>(b_va);
+    const uint32_t v[4] = {a, a, b, a};
+    for (uint32_t i = 0; i < 4; i++) title_global<uint32_t>(to + i * 4) = v[i], ctx.xmm[0].u[i] = v[i];
+    ctx.xmm[1].u[0] = b;
+    ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+}
+
+// StaticInit_Mat44: the identity matrix at 0x00909880 (its four rows built on the frame as 0 and 0x0083eb20, then
+// copied by the matrix constructor 0x260d0); eax the matrix, ecx and edx the last row's last two words, xmm0 0 and
+// xmm1 the one
+void StaticInit_Mat44() {
+    X86Context& ctx = *t_ctx;
+    const uint32_t one = title_global<uint32_t>(0x0083EB20);
+    for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = 0;
+    ctx.xmm[1].u[0] = one;
+    ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+    for (uint32_t r = 0; r < 4; r++)
+        for (uint32_t k = 0; k < 4; k++) title_global<uint32_t>(0x00909880 + r * 16 + k * 4) = r == k ? one : 0;
+    ctx.eax = 0x00909880, ctx.ecx = one, ctx.edx = 0;
+}
+
 // the second CM_BoxLeafnums_r (reached through a pointer): the same walk without the nearest plane distance. Each
 // node's plane against the box (list +0x10 mins, +0x20 maxs, the far corner per axis where the normal is at or above
 // 0x0082e680, the near one where at or below); both sides recurse into the first child and go on with the second,
@@ -5453,3 +5478,32 @@ DECOMP_FUNC(0001FA90) {
     decomp::CM_BrushArray_Alloc(ctx.eax, decomp::Arg(ctx, 0));
     ctx.esp += 8;
 }
+
+// the constant 4-vectors at 0x00960110 and 0x0095ff70
+DECOMP_FUNC(003767B0) {
+    decomp::StaticInit_Vec4(0x00960110, 0x0083F1F4, 0x0083F180);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(003767F0) {
+    decomp::StaticInit_Vec4(0x0095FF70, 0x00830C1C, 0x0083ECDC);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00378C10) {
+    decomp::StaticInit_Mat44();
+    decomp::ReturnCdecl(ctx);
+}
+
+// StaticInit_Vtable_8bb768: an object's vtable (0x007c4d90) set at 0x008bb768
+DECOMP_FUNC(00379DF0) {
+    decomp::title_global<uint32_t>(0x008BB768) = 0x007C4D90;
+    decomp::ReturnCdecl(ctx);
+}
+
+// CrtInitStub_379cc0 to _379d30: the C library's empty static initializers (a bare ret)
+DECOMP_FUNC(00379CC0) { decomp::ReturnCdecl(ctx); }
+DECOMP_FUNC(00379CF0) { decomp::ReturnCdecl(ctx); }
+DECOMP_FUNC(00379D00) { decomp::ReturnCdecl(ctx); }
+DECOMP_FUNC(00379D10) { decomp::ReturnCdecl(ctx); }
+DECOMP_FUNC(00379D20) { decomp::ReturnCdecl(ctx); }
+DECOMP_FUNC(00379D30) { decomp::ReturnCdecl(ctx); }

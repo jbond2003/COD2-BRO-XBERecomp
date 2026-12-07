@@ -1,6 +1,6 @@
 // The common engine's messages and addresses (Q3's msg.c and net_chan.c): a string written into a message, a user
 // command written and read against the one before it, a reliable command put into a client's command buffer, and an
-// address turned into text.
+// address turned into text, and an out of band text packet sent over the loopback.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -278,6 +278,28 @@ uint32_t NET_AdrToString(uint32_t adr, uint32_t entry) {
     return kAdrString;
 }
 
+
+// NET_OutOfBandPrint: an out of band text packet sent over the loopback: 0xffffffff then the text printed from the
+// format and its arguments (the C library's vsprintf 0x1eea95) in a 0x800-byte buffer on the frame, copied whole
+// into the other side's loopback message (0x928590 + (sock ^ 1) * 0x93c: its send count +0x938 stepped, the data at
+// +0, its length +0x930). The address is not read. eax the length, ecx 0, edx the message
+void NET_OutOfBandPrint(uint32_t sock, uint32_t format, uint32_t args, uint32_t entry) {
+    X86Context& c = *t_ctx;
+    const uint32_t buf = entry - 0x800;
+    for (uint32_t i = 0; i < 4; i++) at<uint8_t>(buf, i) = 0xFF;
+    {
+        GameEsp game(entry - 0x80C);
+        CallScratch(0x001EEA95, {}, {buf + 4, format, args});
+    }
+    uint32_t len = 0;
+    while (at<uint8_t>(buf, len)) len++;
+    const uint32_t msg = (sock ^ 1) * 0x93C + 0x00928590;
+    at<uint32_t>(msg, 0x938) += 1;
+    for (uint32_t i = 0; i < len; i++) at<uint8_t>(msg, i) = at<uint8_t>(buf, i);
+    at<uint32_t>(msg, 0x930) = len;
+    c.eax = len, c.ecx = 0, c.edx = msg;
+}
+
 }  // namespace decomp
 
 // the message in ebx, the string in eax
@@ -307,5 +329,12 @@ DECOMP_FUNC(002AF3D0) {
 // the address by value on the stack; the text in eax
 DECOMP_FUNC(002AA2F0) {
     ctx.eax = decomp::NET_AdrToString(ctx.esp + 4, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+
+// the socket in eax; the address (five words), the format and its arguments on the stack
+DECOMP_FUNC(002BA530) {
+    decomp::NET_OutOfBandPrint(ctx.eax, decomp::Arg(ctx, 5), ctx.esp + 0x1C, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
