@@ -504,6 +504,73 @@ void MovieVid_PredictFrameMotion(uint32_t d, uint32_t slot, uint32_t table) {
               at<uint32_t>(d, 0x21FC), 8});
 }
 
+
+// MovieVid_PredictFieldMotion: a frame macroblock predicted from two field vectors: for each field (the first one's
+// vectors +0x20 x and +0x24 y, the second's +0x28 and +0x2c) the bit reader refilled and the field-select bit taken,
+// the horizontal delta (MovieVid_ReadMotionDelta 0xcea00, f-code +0x30) added and wrapped to 5 + f-code bits, then
+// (refilled again) the vertical delta (f-code +0x34) added to half the stored vector, which keeps twice the result. The
+// position, in field lines vertically, is clamped to the picture (+0x2208, +0x220c; a negative one to 0); the field's
+// eight luma rows come from the selected reference field (every other row: twice the stride) into its own rows (the
+// second field one row down), the chroma's four rows at half the vector (rounded toward 0) likewise. The motion
+// argument's slot ends as the second field's chroma x vector, as the game's code leaves it
+void MovieVid_PredictFieldMotion(uint32_t d, uint32_t slot, uint32_t table) {
+    const uint32_t motion = at<uint32_t>(slot, 0);
+    auto refill = [&] {
+        const int32_t missing = at<int32_t>(d, 0x150);
+        if (missing <= 0) return;
+        const uint32_t p = at<uint32_t>(d, 0x140);
+        const uint32_t bits = ((uint32_t(at<uint8_t>(p, 0) ^ 0xA6) << 8) | uint32_t(at<uint8_t>(p, 1) ^ 0xA6)) << (missing & 31);
+        at<uint32_t>(d, 0x140) = p + 2;
+        at<uint32_t>(d, 0x14C) |= bits;
+        at<int32_t>(d, 0x150) = missing - 16;
+    };
+    for (uint32_t field = 0; field < 2; field++) {
+        const uint32_t off = field * 8;
+        refill();
+        const uint32_t held = at<uint32_t>(d, 0x14C);
+        const uint32_t select = held >> 31;  // the reference field
+        at<uint32_t>(d, 0x150) += 1;
+        at<uint32_t>(d, 0x14C) = held << 1;
+        const uint32_t dx = CallReg(&X86Context::ecx, d, 0x000CEA00, {at<uint32_t>(motion, 0x30)});
+        const uint32_t shift = (0x1B - at<uint32_t>(motion, 0x30)) & 31;
+        int32_t mx = int32_t((dx + at<uint32_t>(motion, 0x20 + off)) << shift) >> shift;
+        at<int32_t>(motion, 0x20 + off) = mx;
+        at<int32_t>(slot, 0) = mx;
+        refill();
+        const uint32_t dy = CallReg(&X86Context::ecx, d, 0x000CEA00, {at<uint32_t>(motion, 0x34)});
+        int32_t my = int32_t(dy + uint32_t(at<int32_t>(motion, 0x24 + off) >> 1));
+        at<uint32_t>(motion, 0x24 + off) = uint32_t(my) * 2;
+        const uint32_t x2 = at<uint32_t>(d, 0x21F4) * 2;
+        const int32_t y = at<int32_t>(d, 0x2218);
+        int32_t px = int32_t(x2 + uint32_t(mx)), py = int32_t(uint32_t(y) + uint32_t(my));
+        if (px > at<int32_t>(d, 0x2208)) {
+            px = px < 0 ? 0 : at<int32_t>(d, 0x2208);
+            mx = int32_t(uint32_t(px) - x2);
+            at<int32_t>(slot, 0) = mx;
+        }
+        if (py > at<int32_t>(d, 0x220C)) {
+            py = py < 0 ? 0 : at<int32_t>(d, 0x220C);
+            my = int32_t(uint32_t(py) - at<uint32_t>(d, 0x2218));
+        }
+        const uint32_t stride = at<uint32_t>(d, 0x21F8);
+        const uint32_t half = uint32_t(((py & 1) << 1) | (px & 1));
+        const uint32_t src = ((uint32_t(py) & ~1u) + select) * stride + uint32_t(px >> 1) + at<uint32_t>(motion, 0);
+        const uint32_t dst = at<uint32_t>(d, 0x221C) + at<uint32_t>(d, 0x21F4) + (field ? stride : 0);
+        Call(at<uint32_t>(table, half * 4), {dst, src, stride * 2, 8});
+        const int32_t cx = at<int32_t>(slot, 0) / 2, cy = my / 2;
+        if (field) at<int32_t>(slot, 0) = cx;
+        const uint32_t row = uint32_t(at<int32_t>(d, 0x2218) >> 1) + (uint32_t(cy) & ~1u) + select;
+        const uint32_t uv = at<uint32_t>(d, 0x21FC);
+        const uint32_t offset = row * uv + uint32_t(int32_t(uint32_t(cx) + at<uint32_t>(d, 0x21F4)) >> 1);
+        const uint32_t chalf = uint32_t(((cy & 1) << 1) | (cx & 1));
+        Call(at<uint32_t>(table, 0x10 + chalf * 4), {uint32_t(at<int32_t>(d, 0x21F4) >> 1) + (field ? uv : 0) + at<uint32_t>(d, 0x2220),
+                                                     at<uint32_t>(motion, 4) + offset, uv * 2, 4});
+        const uint32_t uv2 = at<uint32_t>(d, 0x21FC);
+        Call(at<uint32_t>(table, 0x10 + chalf * 4), {uint32_t(at<int32_t>(d, 0x21F4) >> 1) + (field ? uv2 : 0) + at<uint32_t>(d, 0x2224),
+                                                     at<uint32_t>(motion, 8) + offset, uv2 * 2, 4});
+    }
+}
+
 }  // namespace decomp
 
 namespace {
@@ -633,6 +700,12 @@ DECOMP_FUNC(000CD4F0) {
 // MovieVid_PredictFrameMotion (ecx the decoder; motion, table; ret 8)
 DECOMP_FUNC(000CC840) {
     decomp::MovieVid_PredictFrameMotion(ctx.ecx, ctx.esp + 4, decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// MovieVid_PredictFieldMotion (ecx the decoder; motion, table; ret 8)
+DECOMP_FUNC(000CCA70) {
+    decomp::MovieVid_PredictFieldMotion(ctx.ecx, ctx.esp + 4, decomp::Arg(ctx, 1));
     ctx.esp += 4 + 8;
 }
 
