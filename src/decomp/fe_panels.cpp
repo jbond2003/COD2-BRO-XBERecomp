@@ -77,6 +77,8 @@ uint32_t FE_LoadPanel(uint32_t name, uint32_t data) {
     return result;
 }
 
+}  // namespace
+
 // UIText_Construct (the text and seven stack words, ecx and edx too; ret 0x20): the text base made (0x315b10, esi the
 // text: the first word, "" (0x82dfeb), words two to six, edx, ecx and the last word), then as a UIText (vtable
 // 0x82a450): no lines (+0x78..+0x80), +0x84..+0x96 cleared, the button colour white (+0x60), the button scale 1 (+0x64),
@@ -114,6 +116,8 @@ uint32_t UIText_Construct(uint32_t ecx, uint32_t edx) {
     ctx.esp = entry;
     return text;
 }
+
+namespace {
 
 // a bonus screen's item texts (esi the menu; the item is its +0x22): its title "%d"-style text (the item number and
 // name, the names at names) into the text +0x3c, its description into the text +0x44 (its +0x140 method: width 300,
