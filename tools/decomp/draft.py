@@ -99,6 +99,10 @@ class Op:
         if m:
             self.size = SIZE[m.group(1)]
             t = m.group(2).strip()
+        self.seg = None
+        if t.startswith('fs:['):
+            # the thread block (the SEH frame chain at fs:[0]): an address from the thread's fs base
+            self.seg, t = 'fs', t[3:]
         self.text = t
         if t in REGS32:
             self.kind, self.size = 'reg', 32
@@ -146,6 +150,8 @@ class Op:
         e = ''
         for i, (s, p) in enumerate(parts):
             e += (p if s == '+' else '0u - ' + p) if i == 0 else ' %s %s' % (s, p)
+        if self.seg == 'fs':
+            e = 'c.fs_base' if e == '0x0u' else 'c.fs_base + ' + e
         return e
 
     def read(self):
