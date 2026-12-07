@@ -571,6 +571,137 @@ void MovieVid_PredictFieldMotion(uint32_t d, uint32_t slot, uint32_t table) {
     }
 }
 
+namespace {
+// the decoder's dual-prime differential vector component (MPEG-2 dmvector: 0, +1 or -1) from the top two bits of the
+// bit reader, by the table at 0x007cea98 (each entry the value and its length), its bits taken
+int32_t TakeDmv(uint32_t d) {
+    const uint32_t buf = at<uint32_t>(d, 0x14C);
+    const uint32_t e = 0x007CEA98 + (buf >> 30) * 2;
+    at<uint32_t>(d, 0x14C) = buf << (at<uint8_t>(e, 1) & 31);
+    at<uint32_t>(d, 0x150) += at<uint8_t>(e, 1);
+    return at<int8_t>(e, 0);
+}
+// a position (twice the macroblock's x plus the vector, the macroblock's y plus the vector) clamped to the picture
+// (+0x2208, +0x220c; a negative one to 0), the vector following it
+void ClampDual(uint32_t d, int32_t& px, int32_t& vx, int32_t& py, int32_t& vy) {
+    const uint32_t x2 = at<uint32_t>(d, 0x21F4) * 2;
+    if (px > at<int32_t>(d, 0x2208)) {
+        px = px < 0 ? 0 : at<int32_t>(d, 0x2208);
+        vx = int32_t(uint32_t(px) - x2);
+    }
+    if (py > at<int32_t>(d, 0x220C)) {
+        py = py < 0 ? 0 : at<int32_t>(d, 0x220C);
+        vy = int32_t(uint32_t(py) - at<uint32_t>(d, 0x2218));
+    }
+}
+}  // namespace
+
+// MovieVid_PredictDualPrime: a frame macroblock predicted by dual prime: the bit reader refilled, the horizontal
+// delta (MovieVid_ReadMotionDelta 0xcea00, f-code +0x30) added to the motion's x (+0x20) and wrapped to 5 + f-code
+// bits (+0x20 and +0x28 keep it), refilled again, the differential x (TakeDmv), the vertical delta (f-code +0x34) added
+// to half the stored y (+0x24 and +0x2c keep twice the result) and the differential y. The vectors are in field lines
+// vertically; each position is clamped to the picture (+0x2208, +0x220c; a negative one to 0). First the top field's
+// eight luma rows are put (the fixed put table 0x008c0208, every other row: twice the stride) from the bottom
+// reference field at the vector scaled by 3/2 (rounded up for a positive one) plus the differential, the vertical one
+// less 1, then the bottom field's rows from the top reference field at half the vector plus the differential (the
+// vertical one plus 1); the chroma's four rows each at half its vector (rounded toward 0) likewise (entries 4..7).
+// Then both fields are averaged (the table 0x008c0228) with the prediction from their own reference field at the
+// vector itself, luma and chroma. The table argument is not read; the motion argument's slot ends as the last luma
+// rows' offset into the reference, as the game's code leaves it
+void MovieVid_PredictDualPrime(uint32_t d, uint32_t slot) {
+    constexpr uint32_t kPut = 0x008C0208, kAvg = 0x008C0228;
+    const uint32_t motion = at<uint32_t>(slot, 0);
+    auto refill = [&] {
+        const int32_t missing = at<int32_t>(d, 0x150);
+        if (missing <= 0) return;
+        const uint32_t p = at<uint32_t>(d, 0x140);
+        const uint32_t bits = ((uint32_t(at<uint8_t>(p, 0) ^ 0xA6) << 8) | uint32_t(at<uint8_t>(p, 1) ^ 0xA6)) << (missing & 31);
+        at<uint32_t>(d, 0x140) = p + 2;
+        at<uint32_t>(d, 0x14C) |= bits;
+        at<int32_t>(d, 0x150) = missing - 16;
+    };
+    refill();
+    const uint32_t dx = CallReg(&X86Context::ecx, d, 0x000CEA00, {at<uint32_t>(motion, 0x30)});
+    const uint32_t shift = (0x1B - at<uint32_t>(motion, 0x30)) & 31;
+    int32_t mx = int32_t((dx + at<uint32_t>(motion, 0x20)) << shift) >> shift;
+    at<int32_t>(motion, 0x20) = mx;
+    at<int32_t>(motion, 0x28) = mx;
+    refill();
+    const int32_t dmvx = TakeDmv(d);
+    const uint32_t dy = CallReg(&X86Context::ecx, d, 0x000CEA00, {at<uint32_t>(motion, 0x34)});
+    int32_t my = int32_t(dy + uint32_t(at<int32_t>(motion, 0x24) >> 1));
+    at<uint32_t>(motion, 0x24) = uint32_t(my) * 2;
+    at<uint32_t>(motion, 0x2C) = uint32_t(my) * 2;
+    const int32_t dmvy = TakeDmv(d);
+    const uint32_t up_x = mx > 0, up_y = my > 0;
+
+    // a field's chroma (both planes, four rows each) put at half the vector by the put table's entries 4..7: the top
+    // field's (`odd_row`) from the bottom reference field, the bottom field's (one row down) from the top one
+    auto chroma = [&](int32_t vx, int32_t vy, bool odd_row) {
+        const int32_t cx = vx / 2, cy = vy / 2;
+        const uint32_t chalf = uint32_t(((cy & 1) << 1) | (cx & 1));
+        const uint32_t uv = at<uint32_t>(d, 0x21FC);
+        const uint32_t row = uint32_t(at<int32_t>(d, 0x2218) >> 1) + (odd_row ? uint32_t(cy) | 1 : uint32_t(cy) & ~1u);
+        const uint32_t offset = row * uv + uint32_t(int32_t(uint32_t(cx) + at<uint32_t>(d, 0x21F4)) >> 1);
+        const uint32_t fn = at<uint32_t>(kPut, 0x10 + chalf * 4);
+        Call(fn, {uint32_t(at<int32_t>(d, 0x21F4) >> 1) + (odd_row ? 0 : uv) + at<uint32_t>(d, 0x2220),
+                  at<uint32_t>(motion, 4) + offset, uv * 2, 4});
+        const uint32_t uv2 = at<uint32_t>(d, 0x21FC);
+        Call(fn, {uint32_t(at<int32_t>(d, 0x21F4) >> 1) + (odd_row ? 0 : uv2) + at<uint32_t>(d, 0x2224),
+                  at<uint32_t>(motion, 8) + offset, uv2 * 2, 4});
+    };
+
+    // the top field from the bottom reference field
+    {
+        int32_t vx = int32_t(dmvx + uint32_t(int32_t(up_x + uint32_t(mx) * 3) >> 1));
+        int32_t vy = int32_t(uint32_t(int32_t(up_y + uint32_t(my) * 3) >> 1) + uint32_t(dmvy) - 1);
+        int32_t px = int32_t(at<uint32_t>(d, 0x21F4) * 2 + uint32_t(vx)), py = int32_t(at<uint32_t>(d, 0x2218) + uint32_t(vy));
+        ClampDual(d, px, vx, py, vy);
+        const uint32_t stride = at<uint32_t>(d, 0x21F8);
+        const uint32_t half = uint32_t(((py & 1) << 1) | (px & 1));
+        const uint32_t src = (uint32_t(py) | 1) * stride + uint32_t(px >> 1) + at<uint32_t>(motion, 0);
+        Call(at<uint32_t>(kPut, half * 4), {at<uint32_t>(d, 0x221C) + at<uint32_t>(d, 0x21F4), src, stride * 2, 8});
+        chroma(vx, vy, true);
+    }
+    // the bottom field from the top reference field
+    {
+        int32_t vx = int32_t(uint32_t(int32_t(up_x + uint32_t(mx)) >> 1) + uint32_t(dmvx));
+        int32_t vy = int32_t(uint32_t(int32_t(up_y + uint32_t(my)) >> 1) + uint32_t(dmvy) + 1);
+        int32_t px = int32_t(at<uint32_t>(d, 0x21F4) * 2 + uint32_t(vx)), py = int32_t(at<uint32_t>(d, 0x2218) + uint32_t(vy));
+        ClampDual(d, px, vx, py, vy);
+        const uint32_t stride = at<uint32_t>(d, 0x21F8);
+        const uint32_t half = uint32_t(((py & 1) << 1) | (px & 1));
+        const uint32_t src = (uint32_t(py) & ~1u) * stride + uint32_t(px >> 1) + at<uint32_t>(motion, 0);
+        Call(at<uint32_t>(kPut, half * 4), {stride + at<uint32_t>(d, 0x21F4) + at<uint32_t>(d, 0x221C), src, stride * 2, 8});
+        chroma(vx, vy, false);
+    }
+    // both fields averaged with their own reference field's prediction at the vector
+    int32_t px = int32_t(at<uint32_t>(d, 0x21F4) * 2 + uint32_t(mx)), py = int32_t(at<uint32_t>(d, 0x2218) + uint32_t(my));
+    ClampDual(d, px, mx, py, my);
+    const uint32_t stride = at<uint32_t>(d, 0x21F8);
+    const uint32_t half = uint32_t(((py & 1) << 1) | (px & 1));
+    const uint32_t row = (uint32_t(py) & ~1u) * stride + uint32_t(px >> 1);
+    const uint32_t fn = at<uint32_t>(kAvg, half * 4);
+    Call(fn, {at<uint32_t>(d, 0x221C) + at<uint32_t>(d, 0x21F4), at<uint32_t>(motion, 0) + row, stride * 2, 8});
+    const uint32_t stride2 = at<uint32_t>(d, 0x21F8);
+    Call(fn, {at<uint32_t>(d, 0x221C) + stride2 + at<uint32_t>(d, 0x21F4), at<uint32_t>(motion, 0) + stride2 + row,
+              stride2 * 2, 8});
+    const int32_t cx = mx / 2, cy = my / 2;
+    const uint32_t chalf = uint32_t(((cy & 1) << 1) | (cx & 1));
+    const uint32_t uv = at<uint32_t>(d, 0x21FC);
+    const uint32_t offset = (uint32_t(at<int32_t>(d, 0x2218) >> 1) + (uint32_t(cy) & ~1u)) * uv +
+                            uint32_t(int32_t(uint32_t(cx) + at<uint32_t>(d, 0x21F4)) >> 1);
+    const uint32_t cfn = at<uint32_t>(kAvg, 0x10 + chalf * 4);
+    for (uint32_t plane = 0; plane < 2; plane++) {
+        const uint32_t dst = at<uint32_t>(d, 0x2220 + plane * 4), ref = at<uint32_t>(motion, 4 + plane * 4);
+        const uint32_t uv0 = at<uint32_t>(d, 0x21FC);
+        Call(cfn, {uint32_t(at<int32_t>(d, 0x21F4) >> 1) + dst, ref + offset, uv0 * 2, 4});
+        const uint32_t uv1 = at<uint32_t>(d, 0x21FC);
+        Call(cfn, {uint32_t(at<int32_t>(d, 0x21F4) >> 1) + uv1 + dst, ref + uv1 + offset, uv1 * 2, 4});
+    }
+    at<uint32_t>(slot, 0) = row;
+}
+
 }  // namespace decomp
 
 namespace {
@@ -706,6 +837,12 @@ DECOMP_FUNC(000CC840) {
 // MovieVid_PredictFieldMotion (ecx the decoder; motion, table; ret 8)
 DECOMP_FUNC(000CCA70) {
     decomp::MovieVid_PredictFieldMotion(ctx.ecx, ctx.esp + 4, decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// MovieVid_PredictDualPrime (ecx the decoder; motion, table; ret 8)
+DECOMP_FUNC(000CCEF0) {
+    decomp::MovieVid_PredictDualPrime(ctx.ecx, ctx.esp + 4);
     ctx.esp += 4 + 8;
 }
 
