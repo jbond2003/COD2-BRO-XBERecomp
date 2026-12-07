@@ -5,7 +5,6 @@ Collected from the agents' docs/decomp/large.md lists.
 | Address | Name | Instructions | Why it is hard |
 |---|---|---|---|
 | 0x002EDA30 | G_FreeEntityContents | 363 | frees an entity's every subsystem; hard to test without freeing live entities |
-| 0x00264060 | Player_GetUseList | 635 | gathering and sorting usable entities |
 | 0x002DE420 | Vehicle_Controller (G_DObjSetBoneRotation) | 1056 | very large bone and controller math |
 | 0x0014D0A0 | BroScr_PanzerIVSetDifficultyHealth | 1102 | very large script builtin |
 | 0x00043500 | Heap_Malloc | 403 | the zone allocator's bins, splitting and system allocation; its state spans the whole heap, so a made-up test means building heaps by hand |
