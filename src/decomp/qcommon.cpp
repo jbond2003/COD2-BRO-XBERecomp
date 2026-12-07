@@ -1,8 +1,8 @@
 // The common engine's small helpers: the command line's arguments, bit arrays, string compares and copies, lower
 // case, the parser's white space, file names' paths and extensions, and the file and cvar name hashes; also the byte
-// order setup, comma-separated tokens, an info string's value for a key and the loopback packets; a vmCvar's update,
-// a cvar set from a vmCvar's handle or to a number, a key taken out of an info string and the console's filter match;
-// console and server commands added and removed, and the seta and sets commands.
+// order setup, comma-separated tokens and the text tokenizer (COM_ParseExt), an info string's value for a key and the
+// loopback packets; a vmCvar's update, a cvar set from a vmCvar's handle or to a number, a key taken out of an info
+// string and the console's filter match; console and server commands added and removed, and the seta and sets commands.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <string>
@@ -1054,6 +1054,216 @@ uint32_t Com_ParseCommaToken(X86Context& ctx, uint32_t data_p, uint32_t allow_br
     return token;
 }
 
+// COM_ParseExt: the next token of the text at *data_p into the parse session's token (0x008d4ca0: the token's 0x80
+// bytes, the line count at +0x80), at most 0x7f characters. White space and // and /* */ comments are passed over,
+// counting their new lines; with line breaks not allowed, a new line before the token gives an empty token. A token is
+// a double-quoted string (\" for a quote; the new lines in it counted), with +0x88 set anything up to white space, a
+// number (digits and points, an exponent; with +0x90 set a leading minus), a name (letters, digits, _ / \ : and .), or
+// else the first of the punctuation table's strings (0x008d3aa0) the text starts with, or else one character.
+// With +0x8c set the token is a comma-separated one (Com_ParseCommaToken). The line count and the text are kept at
+// +0x94 and +0x98, the parse's last and current places at 0x0092efec and 0x009355d4; *data_p is 0 at the end of the
+// text. A null data_p is an error (Com_Error, ERR_FATAL). Returns the token; ecx hasNewLines and edx as the game leaves
+// them. esp0 is the game's esp at the call (hasNewLines lives in its frame, below it)
+uint32_t COM_ParseExt(X86Context& ctx, uint32_t data_p, uint32_t allowLineBreaks, uint32_t esp0) {
+    constexpr uint32_t kTokenPtr = 0x008D4CA0, kPunctuation = 0x008D3AA0;
+    auto setdl = [&](uint8_t c) { ctx.edx = (ctx.edx & ~0xFFu) | c; };
+    const uint32_t hasNewLines = esp0 - 4;
+    at<uint32_t>(hasNewLines, 0) = 0;
+    if (data_p == 0) {
+        ctx.esp = esp0 - 0x10;
+        CallScratch(kComError, {}, {0, 0x0083387C});
+        ctx.esp = esp0;
+    }
+    uint32_t data = at<uint32_t>(data_p, 0);
+    const uint32_t token = title_global<uint32_t>(kTokenPtr);
+    auto done = [&](uint32_t result) {
+        ctx.ecx = at<uint32_t>(hasNewLines, 0);
+        return result;
+    };
+    at<uint8_t>(token, 0) = 0;
+    if (data == 0) {
+        at<uint32_t>(data_p, 0) = 0;
+        return done(token);
+    }
+    at<uint32_t>(token, 0x94) = at<uint32_t>(token, 0x80);
+    at<uint32_t>(token, 0x98) = data;
+    if (at<uint32_t>(token, 0x8C) != 0) {
+        at<uint32_t>(esp0, -0x14) = 0x002B02B0;  // the call's return address
+        ctx.edx = allowLineBreaks;
+        return done(Com_ParseCommaToken(ctx, data_p, allowLineBreaks, esp0 - 0x14));
+    }
+
+    // white space and comments
+    uint8_t c;
+    for (;;) {
+        at<uint32_t>(esp0, -0x18) = 0x002B02BF;  // the call's return address
+        data = SkipWhitespace(data, hasNewLines);
+        if (data == 0) {
+            at<uint32_t>(data_p, 0) = 0;
+            return done(token);
+        }
+        if (at<uint32_t>(hasNewLines, 0) != 0 && allowLineBreaks == 0) {
+            at<uint32_t>(data_p, 0) = data;
+            return done(token);
+        }
+        c = at<uint8_t>(data, 0);
+        if (c != '/') break;
+        const uint8_t next = at<uint8_t>(data, 1);
+        setdl(next);
+        if (next == '/') {
+            while (c != '\n') {
+                c = at<uint8_t>(data, 1);
+                data++;
+                if (c == 0) break;
+            }
+        } else if (next == '*') {
+            for (;;) {
+                if (c == '*' && at<uint8_t>(data, 1) == '/') {
+                    if (at<uint8_t>(data, 0) != 0) data += 2;
+                    break;
+                }
+                if (c == '\n') at<uint32_t>(token, 0x80) += 1;
+                c = at<uint8_t>(data, 1);
+                data++;
+                if (c == 0) break;
+            }
+        } else {
+            break;
+        }
+    }
+
+    ctx.edx = title_global<uint32_t>(0x009355D4);
+    title_global<uint32_t>(0x0092EFEC) = ctx.edx;
+    title_global<uint32_t>(0x009355D4) = data;
+    int32_t len = 0;
+    auto put = [&](uint8_t ch) {
+        if (len < 0x7F) at<uint8_t>(token, uint32_t(len++)) = ch;
+    };
+    auto next = [&] {
+        c = at<uint8_t>(data, 1);
+        data++;
+    };
+    auto digit = [](uint8_t ch) { return int8_t(ch) >= '0' && int8_t(ch) <= '9'; };
+    auto end = [&] {
+        if (len == 0x80) len = 0;
+        at<uint8_t>(token, uint32_t(len)) = 0;
+        at<uint32_t>(data_p, 0) = data;
+        return done(token);
+    };
+
+    // a quoted string
+    if (c == '"') {
+        data++;
+        for (;;) {
+            c = at<uint8_t>(data, 0);
+            data++;
+            if (c == '\\' && at<uint8_t>(data, 0) == '"') {
+                c = '"';
+                data++;
+            } else {
+                if (c != '\\' && (c == '"' || c == 0)) {
+                    at<uint8_t>(token, uint32_t(len)) = 0;
+                    at<uint32_t>(data_p, 0) = data;
+                    return done(token);
+                }
+                if (at<uint8_t>(data, 0) == '\n') at<uint32_t>(token, 0x80) += 1;
+            }
+            put(c);
+        }
+    }
+
+    // anything up to white space
+    ctx.edx = at<uint32_t>(token, 0x88);
+    if (ctx.edx != 0) {
+        do {
+            put(c);
+            next();
+        } while (int8_t(c) > 0x20);
+        return end();
+    }
+
+    bool number = digit(c);
+    if (!number) {
+        ctx.edx = at<uint32_t>(token, 0x90);
+        bool punct;
+        if (ctx.edx != 0 && c == '-') {
+            setdl(at<uint8_t>(data, 1));
+            number = digit(at<uint8_t>(data, 1));
+            punct = !number;
+        } else if (c == '.') {
+            setdl(at<uint8_t>(data, 1));
+            number = digit(at<uint8_t>(data, 1));
+            punct = !number;
+        } else {
+            const int8_t s = int8_t(c);
+            const bool name = (s >= 'a' && s <= 'z') || (s >= 'A' && s <= 'Z') || c == '_' || c == '/' || c == '\\';
+            punct = !name;
+            if (name) {
+                // a name
+                for (;;) {
+                    put(c);
+                    next();
+                    const int8_t n = int8_t(c);
+                    if ((n >= 'a' && n <= 'z') || (n >= 'A' && n <= 'Z') || c == '_' || digit(c) || c == '/' || c == '\\' ||
+                        c == ':' || c == '.')
+                        continue;
+                    break;
+                }
+                return end();
+            }
+        }
+        if (punct) {
+            // the first punctuation string the text starts with
+            for (uint32_t entry = kPunctuation; at<uint32_t>(entry, 0) != 0; entry += 4) {
+                const uint32_t p = at<uint32_t>(entry, 0);
+                int32_t plen = 0;
+                while (at<uint8_t>(p, uint32_t(plen)) != 0) plen++;
+                setdl(0);
+                int32_t i = 0;
+                if (plen > 0) {
+                    do {
+                        const uint8_t d = at<uint8_t>(data, uint32_t(i));
+                        setdl(d);
+                        if (d != at<uint8_t>(p, uint32_t(i))) break;
+                        i++;
+                    } while (i < plen);
+                }
+                if (i == plen) {
+                    for (int32_t k = 0; k < plen; k++) at<uint8_t>(token, uint32_t(k)) = at<uint8_t>(p, uint32_t(k));
+                    ctx.edx = uint32_t(plen);
+                    at<uint8_t>(token, uint32_t(plen)) = 0;
+                    at<uint32_t>(data_p, 0) = data + uint32_t(plen);
+                    return done(token);
+                }
+            }
+            // one character
+            at<uint8_t>(token, 0) = at<uint8_t>(data, 0);
+            at<uint8_t>(token, 1) = 0;
+            at<uint32_t>(data_p, 0) = data + 1;
+            return done(token);
+        }
+    }
+
+    // a number
+    do {
+        put(c);
+        next();
+    } while (digit(c) || c == '.');
+    if (c == 'e' || c == 'E') {
+        put(c);
+        next();
+        if (c == '-' || c == '+') {
+            put(c);
+            next();
+        }
+        do {
+            put(c);
+            next();
+        } while (digit(c));
+    }
+    return end();
+}
+
 // Info_ValueForKey: the value of key in an info string ("\\key\\value\\key\\value", keys compared by the
 // game's Q_stricmpn) copied into the next of two static buffers (0x00927320, 0x400 bytes each, the one in use at
 // 0x0098ad28), or "" when there is no such key; a string of 0x400 bytes or more is an error (Com_Error, ERR_DROP).
@@ -1761,6 +1971,13 @@ DECOMP_FUNC(002B0140) {
 // data_p in edi, whether line breaks are allowed in edx
 DECOMP_FUNC(002A9A60) {
     ctx.eax = decomp::Com_ParseCommaToken(ctx, ctx.edi, ctx.edx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// data_p and allowLineBreaks on the stack
+DECOMP_FUNC(002B0250) {
+    using decomp::Arg;
+    ctx.eax = decomp::COM_ParseExt(ctx, Arg(ctx, 0), Arg(ctx, 1), ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
 
