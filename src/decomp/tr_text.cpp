@@ -335,6 +335,214 @@ uint32_t nglGetTextExtent(uint32_t a, uint32_t eax_in) {
     return eax;
 }
 
+namespace {
+
+// a call made the way the game's code makes it: the arguments pushed below `esp` (the game's stack depth before its
+// pushes), the game's own return address under them (nglListAddText's override looks for 0x23f75f), the registers
+// given set for the call only
+uint32_t CallFrom(uint32_t esp, uint32_t ret, uint32_t fn, std::initializer_list<RegArg> regs,
+                  std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[8] = {c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    c.esp = esp;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, ret);
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    const uint32_t result = c.eax;
+    c.eax = saved[0], c.ecx = saved[1], c.edx = saved[2], c.ebx = saved[3];
+    c.esi = saved[4], c.edi = saved[5], c.ebp = saved[6], c.esp = saved[7];
+    return result;
+}
+
+// the arguments of a call to a function of this file put on the guest stack as the game's code pushes them (below
+// `esp`, its return address under them); ctx.esp at that return address for the call's scope. addr() the arguments
+class GameCall {
+public:
+    GameCall(uint32_t esp, uint32_t ret, std::initializer_list<uint32_t> args) : saved_(t_ctx->esp) {
+        uint32_t p = esp - uint32_t(args.size()) * 4;
+        addr_ = p;
+        for (uint32_t v : args) kernel::W32(p, v), p += 4;
+        t_ctx->esp = addr_ - 4;
+        kernel::W32(t_ctx->esp, ret);
+    }
+    ~GameCall() { t_ctx->esp = saved_; }
+    GameCall(const GameCall&) = delete;
+    GameCall& operator=(const GameCall&) = delete;
+    uint32_t addr() const { return addr_; }
+
+private:
+    uint32_t saved_, addr_ = 0;
+};
+
+// an integer the game reads as unsigned: fild, and 2^32 (0x83eb2c) added when negative, stored as a float
+float Unsigned(uint32_t v) {
+    double d = double(Wrap(v));
+    if (Wrap(v) < 0) d = X87(d + double(g(0x0083EB2C)));
+    return float(d);
+}
+
+void SetXmm0(X86Context& ctx, int r, float v) {
+    ctx.xmm[r].f[0] = v, ctx.xmm[r].u[1] = 0, ctx.xmm[r].u[2] = 0, ctx.xmm[r].u[3] = 0;
+}
+
+}  // namespace
+
+// RE_DrawTextExt: text (6th argument) at (x, y) in the font found for it at this size (0x95e6b4, given the font and
+// the scale times the screen scale 0x8db12c), coloured by the rgba floats (5th argument) as an ARGB word, each times
+// 255 through _ftol. Text that begins with a colour code ^1 to ^9 is copied to the frame's buffer and drawn from after
+// the code in that colour (the table of 11 colours put in the frame; a ^7 that ends it dropped). Each line is drawn
+// at its top: y less its measured height (nglGetTextExtent, unsigned). Text holding a "{...}" token is drawn a piece
+// at a time (RE_ParseButtonToken, the buttons' text 0x95f5e0): the text before each token, then the button's picture
+// (0x23ec30) drawn as R_DrawPic scaled to the height last measured, or its name as text when it has none, x moved
+// past each; the rest after the last token. x goes through its own argument slot. Locals in the game's own frame
+// (`entry` the return address), since the calls take their addresses. eax: nglListAddText's, 0 when no font, the
+// last token search's when nothing follows the last token, as the game's code leaves it otherwise
+uint32_t RE_DrawTextExt(uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    constexpr uint32_t kGetIcon = 0x0023EC30, kDrawPic = 0x00237590;
+    const uint32_t E = entry;
+    const uint32_t x_slot = E + 4, y_slot = E + 8;
+    const uint32_t buf = E - 0x400, width = E - 0x43C, height = E - 0x440, next = E - 0x430, button = E - 0x434;
+    uint32_t text = at<uint32_t>(E, 0x18);
+    if (!text) return ctx.eax;
+    at<uint32_t>(E - 0x44C, 0) = ctx.ebx;
+    at<uint32_t>(E - 0x450, 0) = ctx.esi;
+    uint32_t color = 0;
+    const int32_t code = int32_t(int8_t(at<uint8_t>(text, 1))) - 0x30;
+    if (at<uint8_t>(text, 0) == '^' && code < 10 && code > 0) {
+        uint32_t i = 0;
+        uint8_t c;
+        do {
+            c = at<uint8_t>(text, i);
+            at<uint8_t>(buf, i) = c;
+            i++;
+        } while (c);
+        static constexpr uint32_t kColors[11] = {0x0082EACC, 0x0082EADC, 0x0082EAEC, 0x0082EB1C, 0x0082EB0C, 0x0082EB5C,
+                                                 0x0082EB4C, 0x0082EB9C, 0x0082EBDC, 0x0082EAFC, 0x0082EBEC};
+        for (uint32_t k = 0; k < 11; k++) at<uint32_t>(E - 0x42C + k * 4, 0) = kColors[k];
+        color = at<uint32_t>(E - 0x42C + uint32_t(code) * 4, 0);
+        text = buf + 2;
+        uint32_t len = 0;
+        while (at<uint8_t>(buf, len)) len++;
+        const uint32_t end = buf + len - 2;
+        if (at<uint8_t>(end, 0) == '^' && at<uint8_t>(end, 1) == '7') at<uint8_t>(end, 0) = 0;
+    } else {
+        color = at<uint32_t>(E, 0x14);
+    }
+    at<uint32_t>(E - 0x454, 0) = ctx.edi;
+    uint32_t argb;
+    {
+        // the four _ftol calls at the game's depth (ebx, esi, edi pushed)
+        const uint32_t saved = ctx.esp;
+        ctx.esp = E - 0x454;
+        argb = Byte255(at<float>(color, 0xC));
+        argb = (argb << 8) | Byte255(at<float>(color, 0));
+        argb = (argb << 8) | Byte255(at<float>(color, 4));
+        argb = (argb << 8) | Byte255(at<float>(color, 8));
+        ctx.esp = saved;
+    }
+    const float scaled = g(0x008DB12C) * at<float>(E, 0x10);
+    SetXmm0(ctx, 0, scaled);
+    const uint32_t font_arg = at<uint32_t>(E, 0xC);
+    const uint32_t font = CallFrom(E - 0x454, 0x0023F6B7, title_global<uint32_t>(0x0095E6B4),
+                                   {{&X86Context::eax, font_arg}}, {font_arg, Bits(scaled)});
+    if (!font) return 0;
+    // the size again through the x87, kept in the frame (0x10 deeper once ebp is pushed)
+    auto size = [&]() {
+        const float s = float(X87(double(g(0x008DB12C)) * double(at<float>(E, 0x10))));
+        at<float>(E - 0x448, 0) = s;
+        return Bits(s);
+    };
+    // nglGetTextExtent into the frame's width and height; eax at the call the size itself when eax_in is 0
+    auto measure = [&](uint32_t esp, uint32_t ret, uint32_t str, uint32_t eax_in) {
+        const uint32_t s = size();
+        GameCall call(esp, ret, {font, str, width, height, s, s});
+        nglGetTextExtent(call.addr(), eax_in ? eax_in : s);
+    };
+    // nglListAddText at the line's top: y less the measured height (kept at hf_slot)
+    auto draw = [&](uint32_t esp, uint32_t ret, uint32_t str, uint32_t hf_slot) {
+        const uint32_t s = size();
+        const float hf = Unsigned(at<uint32_t>(height, 0));
+        at<float>(hf_slot, 0) = hf;
+        const float top = float(X87(double(at<float>(y_slot, 0)) - double(hf)));
+        return CallFrom(esp, ret, kListAddText, {},
+                        {font, str, at<uint32_t>(x_slot, 0), Bits(top), 0, argb, s, s});
+    };
+    // x moved past a measured width
+    auto advance = [&]() {
+        const float wf = Unsigned(at<uint32_t>(width, 0));
+        at<float>(E - 0x444, 0) = wf;
+        at<float>(x_slot, 0) = float(X87(double(wf) + double(at<float>(x_slot, 0))));
+    };
+    auto parse = [&](uint32_t esp, uint32_t ret, uint32_t str, uint32_t eax_in) {
+        const uint32_t buttons = title_global<uint32_t>(0x0095F5E0);
+        GameCall call(esp, ret, {buttons, str, next, button});
+        return RE_ParseButtonToken(eax_in, buf, call.addr());
+    };
+    const uint32_t open = CallFrom(E - 0x454, 0x0023F6CC, kStrchr, {}, {text, '{'});
+    if (!open || !CallFrom(E - 0x454, 0x0023F6DB, kStrchr, {}, {open, '}'})) {
+        measure(E - 0x454, 0x0023F70E, text, 0);
+        return draw(E - 0x454, 0x0023F75F, text, E - 0x434);
+    }
+    measure(E - 0x454, 0x0023F798, 0x0082D6E4, width);
+    at<uint32_t>(next, 0) = text;
+    uint32_t found = parse(E - 0x454, 0x0023F7B9, text, title_global<uint32_t>(0x0095F5E0));
+    if (found & 0xFF) {
+        at<uint32_t>(E - 0x458, 0) = ctx.ebp;
+        do {
+            if (at<uint8_t>(buf, 0)) {
+                measure(E - 0x458, 0x0023F7FA, buf, buf);
+                draw(E - 0x458, 0x0023F84F, buf, E - 0x444);
+                advance();
+            }
+            const uint32_t name = at<uint32_t>(button, 0);
+            if (name) {
+                const uint32_t icon = CallFrom(E - 0x458, 0x0023F88D, kGetIcon, {{&X86Context::edx, name}}, {});
+                if (icon) {
+                    const float ih = Unsigned(at<uint32_t>(icon, 0x14));
+                    at<float>(E - 0x444, 0) = ih;
+                    at<float>(E - 0x448, 0) = Unsigned(at<uint32_t>(height, 0));
+                    SetXmm0(ctx, 0, ih);
+                    const float ratio = float(X87(double(at<float>(E - 0x448, 0)) / double(ih)));
+                    at<uint32_t>(E - 0x45C, 0) = icon;
+                    at<float>(E - 0x448, 0) = ratio;
+                    const float h = ih * ratio;
+                    SetXmm0(ctx, 0, h);
+                    at<float>(E - 0x438, 0) = h;
+                    const float iw = Unsigned(at<uint32_t>(icon, 0x10));
+                    at<float>(E - 0x444, 0) = iw;
+                    const float w = float(X87(double(iw) * double(at<float>(E - 0x448, 0))));
+                    const float top = at<float>(y_slot, 0) - h;
+                    SetXmm0(ctx, 1, top);
+                    CallFrom(E - 0x458, 0x0023F927, kDrawPic, {},
+                             {at<uint32_t>(x_slot, 0), Bits(top), Bits(w), Bits(h), icon});
+                    const float iw2 = Unsigned(at<uint32_t>(icon, 0x10));
+                    at<float>(E - 0x444, 0) = iw2;
+                    const double t = X87(double(iw2) * double(at<float>(E - 0x448, 0)));
+                    at<float>(x_slot, 0) = float(X87(t + double(at<float>(x_slot, 0))));
+                } else {
+                    measure(E - 0x458, 0x0023F973, name, width);
+                    draw(E - 0x458, 0x0023F9C4, name, E - 0x444);
+                    advance();
+                }
+            }
+            found = parse(E - 0x458, 0x0023FA0E, at<uint32_t>(next, 0), at<uint32_t>(next, 0));
+        } while (found & 0xFF);
+    }
+    const uint32_t rest = at<uint32_t>(next, 0);
+    if (!rest) return found;
+    measure(E - 0x454, 0x0023FA47, rest, width);
+    return draw(E - 0x454, 0x0023FA98, rest, E - 0x438);
+}
+
 }  // namespace decomp
 
 // R_FindFont (eax the name, strip; ret 4): eax the index
@@ -388,5 +596,12 @@ DECOMP_FUNC(002375E0) {
 // nglGetTextExtent (font, text, width, height, char scale, scale; cdecl): eax as the game leaves it
 DECOMP_FUNC(00065F00) {
     ctx.eax = decomp::nglGetTextExtent(ctx.esp + 4, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// RE_DrawTextExt (x, y, font, scale, colour, text, and five more it does not read; cdecl): eax as the game's code
+// leaves it
+DECOMP_FUNC(0023F570) {
+    ctx.eax = decomp::RE_DrawTextExt(ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
