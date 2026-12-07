@@ -418,6 +418,16 @@ extern "C" void DTestCheck(X86Context& ctx, uint8_t* base, uint32_t id, decomp::
     Check(ctx, base, id, original, run);
 }
 
+// an id's counts so far: ok, bad, eax, xmm0, skipped (autotest.h reads them in the child that ran a case)
+extern "C" bool DTestStats(uint32_t id, uint32_t out[5]) {
+    std::lock_guard<std::mutex> lock(g_stats_lock);
+    const auto it = g_stats.find(id);
+    if (it == g_stats.end()) return false;
+    const Stats& s = it->second;
+    out[0] = s.ok, out[1] = s.bad, out[2] = s.eax, out[3] = s.xmm0, out[4] = s.skipped;
+    return true;
+}
+
 // the final count of an id, and its eax/xmm0 differences
 extern "C" void DTestReport(uint32_t id, const char* name) {
     std::lock_guard<std::mutex> lock(g_stats_lock);

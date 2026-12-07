@@ -97,3 +97,78 @@ A draft is a starting point to review against the listing, name, and turn into i
 comes. An instruction it does not translate (x87, packed SSE, `rep`, `lahf`, a branch on flags not set by the
 instruction straight before it) is left as a `// TODO` line and the draft says how many; on a sample of small named
 functions in 0x200000-0x2F3FFF two in three come out complete.
+
+## Branch-covering cases (autotest)
+
+Hand-written cases pick inputs by guess, and random inputs often miss a branch (a threshold compare, a handle whose
+serial must match, a flag bit). `tools/decomp/autotest.py ADDR... --snap SNAPSHOT` finds the inputs instead, for
+decompiled functions, compares original and decomp on them and reports which directions of which branches were
+taken (`--snap` defaults to `.local/autotest/snap.bin`, made by `dtest_snap.sh`):
+
+    python3 tools/decomp/autotest.py 0024DC10 00205EF0 0029B680
+
+    0024DC10 -: 12 directions; hand 12/12; auto 12/12 (47 cases, 7 kept, 132 runs, 1.1s); compare ok 47 bad 0 ...
+    00205EF0 -: 8 directions; hand 7/8; auto 8/8 (45 cases, 5 kept, 73 runs, 0.9s); compare ok 45 bad 0 ...
+    0029B680 -: 32 directions; hand none; auto 16/32 (46 cases, 6 kept, 1500 runs, 9.1s); compare ok 46 bad 0 ...
+        search runs that failed: faults 1364 (not mended 2) icalls 0 hangs 0 other 0
+        not taken: 0029B6E4 jz 0x0029B76A | taken | generated/game/x86_recomp.85.cpp:10153
+
+**How it works.** For each address it reads the recompiled body (`X86_FUNC(__imp__sub_ADDR)` in
+`generated/game`), numbers both directions of every conditional branch and every switch case, and writes an
+instrumented copy of the body, the probe: the same code with a mark on each direction and a log of the compare
+operands at each branch (integer and float, x87 included), of the memory the function reads and of indirect call
+targets. It writes `.local/autotest/at_tests.cpp` (the hand-written suites of `tests/all.cpp`, stand-ins for the
+callees `standins.h` does not have, the probes, a table of the functions and of what each callee reads) and builds
+and runs it with `dtest_run.sh`. In the program (`tools/decomp/autotest.h`):
+1. The hand-written suites run first, with the probe in place of the original in each DT_CASE (`dt::g_probe`): the
+   "hand" numbers.
+2. The search, per function. Each input runs the probe in a child process forked from the snapshot (a fault, a hang
+   or an indirect call to unknown code only ends the child). An input is: registers, xmm0-7, eight stack arguments,
+   sixteen 16 KB scratch buffers (random words, zeros, small numbers, pointers into the buffers, or a mix), memory
+   words to set (any word of `.data` or the heap the function read) and the results of its stand-in calls by call
+   number (`dt::g_ret_eax`, `dt::g_ret_xmm0`). It starts from 24 random inputs like `dt::Frame`'s and keeps each
+   input that takes a direction no kept input took. For a branch taken one way only it takes a kept input that
+   reached it, finds where each compare operand came from (a register, argument, memory word or stand-in result with
+   that value) and sets it to the other operand, +-1, +-1 ulp, 0, -1, NaN and the like; for a switch case, the
+   table index of that case. Otherwise it changes kept inputs at random (the body's constants, compare operands
+   seen, edge values, bit flips, pointers to buffers) or tries new random ones. A fault at an address just above a
+   slot's value makes that slot a pointer to a buffer; an indirect call to unknown code gets a function that only
+   returns. It stops when every direction is taken or after `--execs` runs (4000) or `--secs` seconds (40).
+3. The compare: the kept inputs and `--extra` (40) variants of them run original (the probe) against decomp through
+   the checker, each in a child from the snapshot, as DT_CASE does. The coverage reported is that of these runs.
+
+**Stand-ins.** By default (unlike the hand-written suites) a stand-in logs only what its callee reads: the
+registers live at the callee's entry and its stack arguments, found from the callee's generated listing, with
+values pointing into the caller's frame logged as one marker, and no return address (`dt::g_loose`). So a decomp
+written with `Call` (return address 0xFFFFFFF0), its own frame layout and its own scratch registers compares
+clean, while a wrong argument or a wrong register the callee reads is still caught. A callee returning on the x87
+stack gets a made-up st0. Decompiled callees in the same file as a tested function run as they are (a decomp may
+call them directly, past any stand-in); those decompiled elsewhere are stood in. Stack probes (`_chkstk`, they move
+esp) and callees overridden in `src/game` or `sdk/runtime` run as they are. `--strict` logs everything and stands in
+every decompiled callee, as the hand-written suites do: for register-exact decomps whose return addresses matter.
+
+**The report** (also `.local/autotest/report.txt`): per function the directions taken by the hand-written cases and
+by the search's cases, the compare (`bad` must be 0, and `eax` or `xmm0` 0 when the function returns its result
+there), what ended the failed search runs, and each direction not taken: its instruction, which way, and its
+generated line. A direction not taken is unreachable (a check the code before already made), or needs an input the
+search cannot make: a pointer computed from several inputs or kept in the function's own frame, a function pointer,
+a value a callee writes through a pointer. Look at the line, and add a hand case if it matters. For a case that
+differed, `DAUTO ADDR case K: INPUT (stand-in calls of the decomp: ...)` in `.local/dtest/run/run.out` gives its
+input and the callees the decomp's run reached, beside the checker's BAD lines. The cases are written to
+`.local/autotest/corpus/ADDR.txt`; `--replay .local/autotest/corpus` compares those again without searching (after
+a fix to the decomp). `--no-hand` leaves the hand-written suites out; `--random` searches nothing (fresh random
+inputs only, as many runs: the baseline below). Environment as for `dtest_run.sh` (`CXX`, `DTEST_GEN` for the
+shared generated objects, `JOBS`). Each run rewrites `.local/autotest` and `.local/dtest`: one run at a time per
+worktree.
+
+**What it found.** On the 60 functions of the hand-written suites (108 directions in the 27 with branches) the hand
+cases take 105, the search all 108, about a second a function. On 16 larger decompiled functions without hand cases
+(446 directions), with 1500 runs each, fresh random inputs take 183 directions and the search 302, with 0 bad in
+both (numbers vary a little from run to run with the timing). A planted change in Turret_SetIdle (0x24FD90:
+`if (al != 0)` turned into `if (eax != 0)`, on the path the hand cases never take) passes the 60 hand cases and
+fails 17 of the search's 42 cases.
+
+**Known false alarms.** The search can alias: a register or memory word set to a game global's address makes a
+made-up object overlap that global, and a decomp that reads the global once where the original reads it again
+then differs. Body constants in the image's address range are kept out of the random values for that reason, but
+a compare operand can still bring one in. A case that differs only so is not a bug.
