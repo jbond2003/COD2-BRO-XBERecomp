@@ -60,5 +60,4 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x70B00 | nglBuildProjectorPlanes | 361 | long SSE plane math |
 | 0x76620 | nglSetSkinningConstants | 764 | long SSE matrix uploads to the push buffer |
 | 0x77B50 | nglAllocFrameMemory | 520 | frame memory setup, allocates |
-| 0xCD6E0 | MovieVid_DecodeMacroblocks | 650 | the slice decoder's main loop |
 | 0x238C50 | R_ClipPortalWinding | 1171 | very long clipping code |
