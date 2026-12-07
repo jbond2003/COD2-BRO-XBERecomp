@@ -3168,6 +3168,7 @@
 | vectoangles (a vector's pitch and yaw in degrees, by the game's arc sine series and the C library's square root) | 0x2A0850 | qcommon_math.cpp | instruction by instruction; 30,000 made-up vectors (axes, zeros, ±0, tiny, huge, NaN/inf, random; in place and apart; x87 at single and double precision), output words, eax, ecx, edx and xmm0..xmm7 all identical; a planted change caught; checked in play, 100 calls, all identical |
 | MovieVid_PredictFieldMotion (a movie macroblock predicted from two field vectors, each from its selected reference field) | 0xCCA70 | movie_vid.cpp | instruction by instruction; not reached in play; 1,200 made-up decoders and blocks through the checker (every path counted: refills, each clamp, all four luma and chroma half positions, both field selects) and 300 direct runs comparing mm0-mm7, registers and every block, all identical; a planted change caught (738 bad, 186 direct differ) |
 | vectoangles_2 (vectoangles without the wrap to [0, 360): a vector's pitch and yaw in degrees, pitch -90 straight up) | 0x2A0210 | qcommon_math.cpp | instruction by instruction against vectoangles (register roles, stack slots, the -90 constant, the end registers written out); 30,000 made-up vectors in one fork (random, axes, ±0, x=y=0, tiny, huge, NaN/inf, raw bits; in place and apart; x87 control 0x0C3F, 0x027F, 0x007F): output words, eax, ecx, edx, saved registers, x87 top and control, xmm0..xmm7 all identical, no NaN sign differences; a planted sign swap caught in 7,962 of 30,000; not reached by 120 s of play (its callers did not run), play check otherwise clean |
+| MovieVid_PredictDualPrime (a movie macroblock predicted by dual prime: the vector and its small differentials read, each field put from the other reference field at the scaled vector, then averaged with the prediction from its own field) | 0xCCEF0 | movie_vid.cpp | instruction by instruction; not reached in play (no movie plays), 2,500 made-up decoders and blocks through the checker with the real tables 0x8C0208 and 0x8C0228, all identical, every clamp path (negative and positive, x and y, all three predictions) hit 129+ times, all half-pixel and differential values; 400 direct runs comparing mm0-mm7, the saved registers, the argument slots and every block, all identical; a planted change caught by both |
 
 ## Log
 
@@ -3550,3 +3551,5 @@
 - Large: the movie decoder's field motion prediction (MMX; direct test compared mm0-mm7) (1 function,
   `movie_vid.cpp`).
 - Large: vectoangles_2, the second copy (pitch -90/90 when flat, no wrap) (1 function, `qcommon_math.cpp`).
+- Large: the movie decoder's dual-prime motion prediction (MMX; direct test compared mm0-mm7) (1 function,
+  `movie_vid.cpp`).
