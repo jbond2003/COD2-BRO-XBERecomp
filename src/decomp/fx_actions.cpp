@@ -1,6 +1,7 @@
-// Seven of the particle system's actions, decompiled: a colour shifted over each particle's life, a fixed move and
+// Eight of the particle system's actions, decompiled: a colour shifted over each particle's life, a fixed move and
 // a force added, both in the emitter's frame when the action asks for it, the particles turned to the angle one
-// of the emitter's axes makes in the view, and the particles moved along their own Frenet frame.
+// of the emitter's axes makes in the view, the particles moved along their own Frenet frame, and the emitters'
+// action that makes new particles.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 //
@@ -13,6 +14,12 @@
 #include <cmath>
 
 namespace decomp {
+
+// fx.cpp
+void Mat44_TransformVector(uint32_t out, uint32_t m, uint32_t v);
+void Mat44_TransformPoint(uint32_t out, uint32_t m, uint32_t pt);
+uint32_t FxEmitter_AddParticle(uint32_t emitter, uint32_t particle, uint32_t e);
+
 namespace {
 
 // a vector (lanes 0 to 2) taken into the emitter's frame: lane i is row i's ((r0 v0 + r1 v1) + r2 v2), the rows at
@@ -286,6 +293,202 @@ void apsActionFrenetMove_Apply(uint32_t action, uint32_t first, uint32_t end, ui
     c.xmm[0].f[0] = xmm0;
 }
 
+// the three floats at p set to v (the game's movups of four lanes with the fourth put back)
+void StoreXyz(uint32_t p, const float v[3]) {
+    for (uint32_t i = 0; i < 3; i++) at<float>(p, i * 4) = v[i];
+}
+
+// a particle generator (the emitter action's definition holds 16): its vtable slot 1 fills n floats at out (thiscall,
+// ret 8), called at the game's esp (esp0)
+void Generate(uint32_t gen, uint32_t n, uint32_t out) {
+    CallReg(&X86Context::ecx, gen, at<uint32_t>(at<uint32_t>(gen, 0), 4), {n, out});
+}
+
+// one float from a generator into out, or fallback without one
+float Generate1(uint32_t gen, uint32_t out, float fallback) {
+    if (gen == 0) return fallback;
+    Generate(gen, 1, out);
+    return at<float>(out, 0);
+}
+
+// three floats from a generator into out (16 bytes), or the four words at 0x7c8c00 without one
+void Generate3(uint32_t gen, uint32_t out) {
+    if (gen != 0) {
+        Generate(gen, 3, out);
+        return;
+    }
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = title_global<uint32_t>(0x007C8C00 + i * 4);
+}
+
+// apsActionEmitter_Apply, the emitters' action (SrcA, Brst, RSpn): the action's vtable slot 5 (pool, time step) says
+// how many particles to make, at most up to the pool's capacity (+0xa8 less its count +0xc0, compared signed). Each
+// is built in one particle on the stack (zeroed once, the pool's size +0x88) from the 16 generators of the action's
+// definition (+0xc), always called in the game's order whether or not the pool keeps the field (its flags +0x84,
+// each field's byte offset at +0x8d on), and added to the pool with FxEmitter_AddParticle. The particles are spread
+// along the emitter's path since the last frame: from +0x50 to its matrix's origin row (in the copy of its matrix
+// +0x10 at the game's frame +0x150), in steps of 1/count, the copy's origin row moved to each one; positions,
+// velocities (with flag 0x8000 their tangent, normal and binormal) and spins taken through that matrix unless the
+// byte at +0xae has flag 2. The work areas are the game's own, in its 16-aligned frame below the entry esp. eax
+// as the game leaves it
+uint32_t apsActionEmitter_Apply(uint32_t action, uint32_t pool, uint32_t dt_bits, uint32_t entry) {
+    X86Context& c = *t_ctx;
+    const uint32_t esp0 = ((entry - 4) & ~15u) - 0x350;  // the game's esp after its pushes
+    const auto L = [&](uint32_t off) { return esp0 + off; };
+    c.esp = esp0;
+    int32_t count = int32_t(CallReg(&X86Context::ecx, action, at<uint32_t>(at<uint32_t>(action, 0), 0x14),
+                                    {pool, dt_bits}));
+    if (count <= 0) return uint32_t(count);
+    const uint32_t have = at<uint32_t>(pool, 0xC0);
+    const uint32_t cap = at<uint32_t>(pool, 0xA8);
+    if (!(Wrap(have + uint32_t(count)) < int32_t(cap))) count = Wrap(cap - have);
+    if (count <= 0) return uint32_t(count);
+    const uint32_t def = at<uint32_t>(action, 0xC);
+    uint32_t gen[16];
+    for (uint32_t i = 0; i < 16; i++) gen[i] = at<uint32_t>(def, i * 4);
+    const uint32_t particle = L(0x210), matrix = L(0x150), origin = matrix + 0x30;
+    const uint32_t stride = at<uint32_t>(pool, 0x88);
+    for (uint32_t i = 0; i < (stride >> 2); i++) at<uint32_t>(particle, i * 4) = 0;
+    for (uint32_t i = 0; i < (stride & 3); i++) at<uint8_t>(particle, (stride & ~3u) + i) = 0;
+    for (uint32_t i = 0; i < 16; i++) at<uint32_t>(matrix, i * 4) = at<uint32_t>(pool, 0x10 + i * 4);
+    // the path: position the next particle's point, step the move per particle (four lanes each)
+    float position[4], step[4];
+    if (count > 1) {
+        const float inv = g(0x0083EB20) / float(count);
+        for (uint32_t i = 0; i < 4; i++) {
+            const float from = at<float>(pool, 0x50 + i * 4);
+            float d = at<float>(origin, i * 4) - from;
+            d = d * inv;
+            step[i] = d;
+            position[i] = from + d;
+        }
+    } else {
+        for (uint32_t i = 0; i < 4; i++) {
+            step[i] = g(0x007C8C00 + i * 4);
+            position[i] = at<float>(origin, i * 4);
+        }
+    }
+    const float one = g(0x0083EB20);
+    const auto flags = [&] { return at<uint32_t>(pool, 0x84); };
+    const auto field = [&](uint32_t at_off) { return particle + at<uint8_t>(pool, at_off); };
+    const auto in_world = [&] { return (at<uint8_t>(pool, 0xAE) & 2) != 0; };
+    uint32_t eax = 0;
+    for (int32_t left = count; left != 0; left--) {
+        for (uint32_t i = 0; i < 4; i++) {
+            at<float>(origin, i * 4) = position[i];
+            position[i] = position[i] + step[i];
+        }
+        // the point (generator 0), through the matrix
+        Generate3(gen[0], L(0xA0));
+        if (!in_world()) {
+            Mat44_TransformPoint(L(0x310), matrix, L(0xA0));
+            for (uint32_t i = 0; i < 4; i++) at<uint32_t>(L(0xA0), i * 4) = at<uint32_t>(L(0x310), i * 4);
+        }
+        for (uint32_t i = 0; i < 3; i++) at<uint32_t>(particle, i * 4) = at<uint32_t>(L(0xA0), i * 4);
+        // size and width (generators 1 and 2)
+        float x = Generate1(gen[1], L(0x28), one);
+        if (flags() & 2) at<float>(field(0x8D), 0) = x;
+        x = Generate1(gen[2], L(0xD8), one);
+        if (flags() & 4) at<float>(field(0x8E), 0) = x;
+        // colour (3), alpha (4)
+        if (flags() & 8) {
+            if (gen[3] != 0) Generate(gen[3], 3, L(0x1A0));
+            else for (uint32_t i = 0; i < 4; i++) at<float>(L(0x1A0), i * 4) = one;
+            for (uint32_t i = 0; i < 3; i++) at<uint32_t>(field(0x8F), i * 4) = at<uint32_t>(L(0x1A0), i * 4);
+        }
+        if (flags() & 0x10) at<float>(field(0x90), 0) = Generate1(gen[4], L(0xC4), one);
+        // rotation (5): a quaternion from three angles, else none
+        if (flags() & 0x20) {
+            const uint32_t q = field(0x91);
+            if (gen[5] != 0) {
+                Generate(gen[5], 3, L(0x140));
+                Call(0x000A00F0, {L(0x320), at<uint32_t>(L(0x140), 0), at<uint32_t>(L(0x140), 4),
+                                  at<uint32_t>(L(0x140), 8)});  // Quat_FromEuler
+                for (uint32_t i = 0; i < 4; i++) at<uint32_t>(q, i * 4) = at<uint32_t>(L(0x320), i * 4);
+            } else {
+                for (uint32_t i = 0; i < 3; i++) at<float>(q, i * 4) = 0.0f;
+                at<float>(q, 0xC) = one;
+            }
+        }
+        // angle (6), height (7), frame (8), the age 0, life (9), peak (10)
+        x = Generate1(gen[6], L(0xCC), one);
+        if (flags() & 0x40) at<float>(field(0x92), 0) = x;
+        x = Generate1(gen[7], L(0xBC), one);
+        if (flags() & 0x80) at<float>(field(0x93), 0) = x;
+        x = Generate1(gen[8], L(0xDC), 0.0f);
+        if (flags() & 0x100) at<float>(field(0x94), 0) = x;
+        at<float>(field(0x95), 0) = 0.0f;
+        x = Generate1(gen[9], L(0xD0), one);
+        at<float>(field(0x96), 0) = x;
+        x = Generate1(gen[10], L(0xD4), one);
+        if (flags() & 0x1000) at<float>(field(0x98), 0) = x;
+        // velocity (11), through the matrix's rows; with flag 0x8000 the Frenet frame along it
+        if (flags() & 0x800) {
+            const uint32_t v = L(0x80);
+            Generate3(gen[11], v);
+            if (!in_world()) {
+                Mat44_TransformVector(L(0x340), matrix, v);
+                for (uint32_t i = 0; i < 4; i++) at<uint32_t>(v, i * 4) = at<uint32_t>(L(0x340), i * 4);
+            }
+            for (uint32_t i = 0; i < 3; i++) at<uint32_t>(field(0x97), i * 4) = at<uint32_t>(v, i * 4);
+            if (flags() & 0x8000) {
+                float t[3] = {at<float>(v, 0), at<float>(v, 4), at<float>(v, 8)};
+                float sq = t[0] * t[0];
+                float yy = t[1] * t[1];
+                float zz = t[2] * t[2];
+                sq = sq + yy;
+                sq = sq + zz;
+                float s = UnitScale(sq);
+                for (float& f : t) f = f * s;
+                // across: (z, 0, -x) of the tangent, or (y, -x, 0) when its z is 0 (the sign by 0x7c8ba0)
+                const float neg_x = std::bit_cast<float>(Bits(t[0]) ^ title_global<uint32_t>(0x007C8BA0));
+                float n[3];
+                if (t[2] == 0.0f) n[0] = t[1], n[1] = neg_x, n[2] = 0.0f;
+                else n[0] = t[2], n[1] = 0.0f, n[2] = neg_x;
+                sq = n[0] * n[0];
+                yy = n[1] * n[1];
+                zz = n[2] * n[2];
+                sq = sq + yy;
+                sq = sq + zz;
+                s = UnitScale(sq);
+                for (float& f : n) f = f * s;
+                // binormal = tangent x normal
+                float b[3];
+                for (uint32_t i = 0; i < 3; i++) {
+                    const uint32_t j = (i + 1) % 3, l = (i + 2) % 3;
+                    const float p = t[j] * n[l];
+                    const float q = t[l] * n[j];
+                    b[i] = p - q;
+                }
+                StoreXyz(field(0x9B), t);
+                StoreXyz(field(0x9C), n);
+                StoreXyz(field(0x9D), b);
+            }
+        }
+        // spin (13), through the matrix's rows
+        if (flags() & 0x4000) {
+            const uint32_t v = L(0x10);
+            Generate3(gen[13], v);
+            if (!in_world()) {
+                Mat44_TransformVector(L(0x330), matrix, v);
+                for (uint32_t i = 0; i < 4; i++) at<uint32_t>(v, i * 4) = at<uint32_t>(L(0x330), i * 4);
+            }
+            for (uint32_t i = 0; i < 3; i++) at<uint32_t>(field(0x9A), i * 4) = at<uint32_t>(v, i * 4);
+        }
+        // spin rate (12), curvature (14), torsion (15); three more fields cleared
+        x = Generate1(gen[12], L(0xC8), 0.0f);
+        if (flags() & 0x2000) at<float>(field(0x99), 0) = x;
+        x = Generate1(gen[14], L(0xB8), 0.0f);
+        if (flags() & 0x40000) at<float>(field(0x9E), 0) = x;
+        x = Generate1(gen[15], L(0xC0), 0.0f);
+        if (flags() & 0x80000) at<float>(field(0x9F), 0) = x;
+        if (flags() & 0x800000) at<float>(field(0xA3), 0) = 0.0f;
+        if (flags() & 0x2000000) at<float>(field(0xA5), 0) = 0.0f;
+        if (flags() & 0x100000) at<float>(field(0xA0), 0) = 0.0f;
+        eax = FxEmitter_AddParticle(pool, particle, esp0 - 8);
+    }
+    return eax;
+}
+
 }  // namespace
 }  // namespace decomp
 
@@ -327,4 +530,12 @@ DECOMP_FUNC(000A2300) {
     decomp::apsActionFrenetMove_Apply(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                                       decomp::ArgF(ctx, 5));
     ctx.esp += 4 + 0x18;
+}
+
+// the emitters' action in ecx; the first and end particles, the pool, two more and the time step on the stack
+// (ret 0x18); its frame from the entry esp
+DECOMP_FUNC(000A2E40) {
+    const uint32_t entry = ctx.esp;
+    ctx.eax = decomp::apsActionEmitter_Apply(ctx.ecx, decomp::Arg(ctx, 2), decomp::Arg(ctx, 5), entry);
+    ctx.esp = entry + 4 + 0x18;
 }

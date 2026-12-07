@@ -19,7 +19,6 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x00264060 | Player_GetUseList | 635 | gathering and sorting usable entities |
 | 0x002DE420 | Vehicle_Controller (G_DObjSetBoneRotation) | 1056 | very large bone and controller math |
 | 0x0014D0A0 | BroScr_PanzerIVSetDifficultyHealth | 1102 | very large script builtin |
-| 0xA2E40 | apsActionEmitter_Apply | 683 | the particle emitter action: long packed-SSE loops over particle pools, spawns through the effect allocator |
 | 0x00200450 | AnimScript_BuildEvent (an animscript event built from anim names into a parameter set; reference param_set.h) | 354 | 43 calls, a large stack parameter buffer passed to callees; long made-up setup to test off the play path |
 | 0x002E9AF0 | SV_Trace | 279 | the world trace then each entity in the box clipped (capsule and box paths), many register arguments and a large frame of trace results; close to the size limit and too big to finish and check comfortably |
 | 0x00203280 | AnimScript_StartEvent (an anim script event's waiters built from its parameter set's anim names) | 198 | a 0x6fc-byte frame holding a parameter set (vtable 0x008376b8) and script string objects that its callees work on in place; never runs in the Oran play (its script string guard 0x0098bd08 is still 0) and needs an "ANIM" parameter definition from a loaded .anim file, which Oran does not have, so a made-up test means building the parameter-set data by hand; it also calls AnimScript_BuildEvent (0x200450, in LARGE.md) |
