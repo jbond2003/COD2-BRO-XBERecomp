@@ -1,5 +1,6 @@
 // The common engine's small pieces: a file path's check before its folders are made, named cvars' values written
-// out as text, and the script's dynamic arrays of 12, 24 and 52-byte slots (filled allocations and pushes).
+// out as text, the script's dynamic arrays of 12, 24 and 52-byte slots (filled allocations and pushes), and a value put
+// in the global name map.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -249,6 +250,34 @@ void Push52(uint32_t array, uint32_t value, uint32_t entry) {
     c.ecx = local;
 }
 
+
+// NameMap_Insert: a value put in the global name map (0x95fe00, std::map of 32-character names) under a name: the
+// name cut to 31 characters into a fixed string on the frame, copied into the pair (value, name) beside it (its
+// length written over the caller's value argument, as the game does), and the pair inserted (0x148b0)
+uint32_t NameMap_Insert(uint32_t value, uint32_t name, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t len = entry - 0x4C, buf = entry - 0x44, pair = entry - 0x24, key = entry - 0x20;
+    {
+        GameEsp game(entry - 0x50);
+        CallScratch(0x000442E0, {{&X86Context::eax, name}, {&X86Context::ecx, len}, {&X86Context::edx, buf}},
+                    {buf, len, 0x1F, name});
+    }
+    const uint8_t n = at<uint8_t>(len, 0);
+    at<uint8_t>(buf, 0x1F) = n;
+    at<uint32_t>(pair, 0) = value;
+    {
+        GameEsp game(entry - 0x60);
+        CallScratch(0x00044370, {{&X86Context::eax, buf}, {&X86Context::ecx, entry + 4}, {&X86Context::edx, key}},
+                    {key, entry + 4, 0x1F, buf, n});
+    }
+    const uint8_t n2 = at<uint8_t>(entry + 4, 0);
+    ctx.eax = (ctx.eax & ~0xFFu) | n2;
+    at<uint8_t>(key, 0x1F) = n2;
+    GameEsp game(entry - 0x50);
+    return CallScratch(0x000148B0, {{&X86Context::ecx, pair}, {&X86Context::edx, len}, {&X86Context::esi, 0x0095FE00}},
+                       {len, pair});
+}
+
 }  // namespace decomp
 
 // the path in esi; the answer in eax
@@ -299,3 +328,9 @@ DECOMP_FUNC(001E5E30) {
     decomp::Push52(ctx.ecx, decomp::Arg(ctx, 0), ctx.esp);
     ctx.esp += 8;
 }
+// the value and the name on the stack; the answer in eax
+DECOMP_FUNC(00300B30) {
+    ctx.eax = decomp::NameMap_Insert(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+

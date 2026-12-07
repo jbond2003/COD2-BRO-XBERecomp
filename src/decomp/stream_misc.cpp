@@ -1,6 +1,7 @@
 // The streaming system's smaller pieces: loaders of a zone's sprite groups, skeletons, animations, meshes, textures
-// and fonts (each made in its zone), anim trees relocated and a zone's records turned back into offsets, a stream
-// memory context's free blocks, a fixed string's base name, and a sound bank slot's copy.
+// and fonts (each made in its zone), anim trees, decal groups, tree nodes and path data relocated, model parts
+// resolved, a zone's records relocated and turned back into offsets, a stream memory context's free blocks, a fixed
+// string's base name, a sound bank slot's copy, and zone ids given by name.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -251,7 +252,6 @@ void Stream_LoadTexture(uint32_t zone_arg, uint32_t data, uint32_t zone, uint32_
 // and kept in the texture manager's record of its slot (0x24f20); its name (31 characters) found among the 8 font
 // names (0x30f2b0), the font put in that table slot (0x95f8d4) marked loaded (0x95f90c)
 uint32_t Stream_RegisterFont(uint32_t manager, uint32_t data, uint32_t slot, uint32_t zone, uint32_t entry) {
-    X86Context& ctx = *t_ctx;
     const uint32_t frame = entry - 0x48;
     GameEsp game(frame);
     const uint32_t buf = frame + 8;
@@ -328,6 +328,214 @@ void Stream_UnrelocateZone(uint32_t zone) {
     ctx.ecx = k;
 }
 
+
+// Stream_RelocateZone: a zone's records (count +0xc, 0x18 bytes from +8, made an address first) turned from offsets
+// into addresses: each record's two pointers +0x10 and +0x14; with flag set the entry list +0x14 is cleared instead,
+// else each of its entries (count the word +0xe, 0x14 bytes) gets its pointer and its second pointer (kept 0 when 0)
+// relocated. eax and ecx the count of records
+void Stream_RelocateZone(uint32_t zone, uint8_t flag) {
+    X86Context& ctx = *t_ctx;
+    at<uint32_t>(zone, 8) = at<uint32_t>(zone, 8) + zone;
+    uint32_t k = 0;
+    ctx.ecx = at<uint32_t>(zone, 8);
+    if (at<uint32_t>(zone, 0x0C)) {
+        do {
+            const uint32_t rec = at<uint32_t>(zone, 8) + k * 0x18;
+            at<uint32_t>(rec, 0x10) = at<uint32_t>(rec, 0x10) + zone;
+            at<uint32_t>(rec, 0x14) = at<uint32_t>(rec, 0x14) + zone;
+            if (flag) {
+                at<uint32_t>(rec, 0x14) = 0;
+            } else {
+                for (int32_t n = 0; n < int32_t(at<uint16_t>(rec, 0x0E)); n++) {
+                    const uint32_t e = at<uint32_t>(rec, 0x14) + uint32_t(n) * 0x14;
+                    at<uint32_t>(e, 0) = at<uint32_t>(e, 0) + zone;
+                    const uint32_t q = at<uint32_t>(e, 4);
+                    at<uint32_t>(e, 4) = q ? q + zone : 0;
+                }
+            }
+            k++;
+            ctx.ecx = at<uint32_t>(zone, 0x0C);
+        } while (k < ctx.ecx);
+    }
+    ctx.eax = k;
+}
+
+// Stream_RelocateDcg: a decal group file relocated (0x1cf50 with an alignment of 8 on the frame), put in its manager's
+// slot, and every group's (0x50 bytes from +4) entries (0x40 bytes) given their vtable 0x8325ec and their flags fixed:
+// 0x1000000 cleared, then 0x4000 turned into 0x1000000
+void Stream_RelocateDcg(uint32_t data, uint32_t manager, uint32_t slot, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t S = ((entry - 4) & ~15u) - 0x20;
+    at<uint32_t>(S, 0x1C) = 8;
+    {
+        GameEsp game(S);
+        CallScratch(0x0001CF50, {{&X86Context::eax, data}, {&X86Context::esi, S + 0x1C}, {&X86Context::edi, data}}, {data});
+    }
+    at<uint32_t>(manager + slot * 4, 4) = data;
+    ctx.eax = 0;
+    ctx.ecx = at<uint32_t>(data, 0);
+    at<uint32_t>(S, 0x1C) = 0;
+    if (!ctx.ecx) return;
+    at<uint32_t>(S, 0x18) = 0;
+    for (uint32_t i = 0; i < at<uint32_t>(data, 0); i++) {
+        const uint32_t group = at<uint32_t>(data, 4) + i * 0x50;
+        for (uint32_t j = 0; j < at<uint32_t>(group, 0); j++) {
+            const uint32_t e = at<uint32_t>(group, 4) + j * 0x40;
+            uint32_t flags = at<uint32_t>(e, 8);
+            at<uint32_t>(e, 0) = 0x008325EC;
+            if (flags & 0x1000000) {
+                flags &= 0xFEFFFFFF;
+                at<uint32_t>(e, 8) = flags;
+            }
+            flags = at<uint32_t>(e, 8);
+            if (flags & 0x4000) {
+                flags = (flags & 0xFFFFBFFF) | 0x1000000;
+                at<uint32_t>(e, 8) = flags;
+            }
+        }
+        at<uint32_t>(S, 0x1C) = i + 1;
+        at<uint32_t>(S, 0x18) = (i + 1) * 0x50;
+        ctx.eax = i + 1, ctx.edx = (i + 1) * 0x50, ctx.ecx = at<uint32_t>(data, 0);
+    }
+}
+
+
+// Stream_RelocateBtrNodes: a tree's nodes (count +8, 16 bytes from +0xc): each leaf-linking node (first word 0xffff)
+// gets its two child indices (+8, +0xc) and its leaf index (+4, against the leaves at +0x14, count +0x10) turned into
+// addresses, an index out of range read as 0. ecx and edx the node count
+void Stream_RelocateBtrNodes(uint32_t tree) {
+    X86Context& ctx = *t_ctx;
+    ctx.ecx = 0;
+    ctx.edx = at<uint32_t>(tree, 8);
+    for (; ctx.ecx < at<uint32_t>(tree, 8); ctx.ecx++) {
+        auto in = [&](uint32_t idx, uint32_t count_off) { return idx < at<uint32_t>(tree, count_off) ? idx : 0u; };
+        const uint32_t node = at<uint32_t>(tree, 0xC) + in(ctx.ecx, 8) * 16;
+        if (at<uint16_t>(node, 0) == 0xFFFF) {
+            at<uint32_t>(node, 8) = in(at<uint32_t>(node, 8), 8) * 16 + at<uint32_t>(tree, 0xC);
+            at<uint32_t>(node, 0xC) = in(at<uint32_t>(node, 0xC), 8) * 16 + at<uint32_t>(tree, 0xC);
+            at<uint32_t>(node, 4) = in(at<uint32_t>(node, 4), 0x10) * 16 + at<uint32_t>(tree, 0x14);
+        }
+        ctx.edx = at<uint32_t>(tree, 8);
+    }
+}
+
+// Stream_ResolveXmbParts: each of a model's parts (+0x10 of them, listed at +0x14): its 5 level slots (+0x24) that are
+// set looked up by name in the skinned model manager (0x2bf80 with the slot, a flag word on the frame whose low byte
+// is cleared and whose other bytes the game never wrote); the slot's +8 the answer, the part's +0x20 the first answer
+void Stream_ResolveXmbParts(uint32_t model, uint32_t slot, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    at<uint32_t>(entry - 0xC, 0) = 0;
+    ctx.eax = 0;
+    ctx.ecx = at<uint32_t>(model, 0x10);
+    if (!ctx.ecx) return;
+    GameEsp game(entry - 0x18);
+    for (uint32_t i = 0; i < at<uint32_t>(model, 0x10); i++) {
+        const uint32_t part = at<uint32_t>(at<uint32_t>(model, 0x14), i * 4);
+        for (uint32_t k = 0; k < 5; k++) {
+            const uint32_t lod = part + 0x24 + k * 4;
+            if (!at<uint32_t>(lod, 0)) continue;
+            const uint32_t name = at<uint32_t>(at<uint32_t>(lod, 0), 4);
+            at<uint8_t>(entry - 8, 0) = 0;
+            const uint32_t flag = at<uint32_t>(entry - 8, 0);
+            CallScratch(0x0002BF80, {{&X86Context::eax, name}, {&X86Context::ecx, entry - 4}, {&X86Context::edx, slot},
+                                     {&X86Context::esi, lod}, {&X86Context::edi, part}, {&X86Context::ebp, 5 - k}},
+                        {title_global<uint32_t>(0x0095F6B0), entry - 4, name, flag, 0});
+            ctx.eax = at<uint32_t>(lod, 0);
+            ctx.ecx = at<uint32_t>(entry - 4, 0);
+            at<uint32_t>(ctx.eax, 8) = ctx.ecx;
+            ctx.eax = at<uint32_t>(part, 0x20);
+            if (!ctx.eax) {
+                ctx.edx = at<uint32_t>(lod, 0);
+                ctx.eax = at<uint32_t>(ctx.edx, 8);
+                at<uint32_t>(part, 0x20) = ctx.eax;
+            }
+        }
+        at<uint32_t>(entry - 0xC, 0) = i + 1;
+        ctx.eax = i + 1;
+        ctx.ecx = at<uint32_t>(model, 0x10);
+    }
+}
+
+// Stream_RelocatePathData: a zone's path file (ebx) for the level: the zone's name (128 characters) cut to its base
+// name on the frame; with the level's path set up (+0x194), the file's seven offsets (+0x10 to +0x28) and the
+// entries of its +0x28 table (8 bytes, the level path's +0xc of them) turned into addresses, the file's slot found by
+// name (0x2c0c50) and a type 2 file put in it (+8) and linked (0x2c09e0)
+void Stream_RelocatePathData(uint32_t name, uint32_t data, uint32_t level, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t S = ((entry - 4) & ~7u) - 0x110;
+    GameEsp game(S);
+    CallScratch(0x000442E0, {{&X86Context::eax, name}, {&X86Context::ecx, S + 0xC}, {&X86Context::edx, S + 0x10}},
+                {S + 0x10, S + 0xC, 0x7F, name});
+    at<uint8_t>(S, 0x8F) = at<uint8_t>(S, 0xC);
+    ctx.eax = (ctx.eax & ~0xFFu) | at<uint8_t>(S, 0xC);
+    const uint32_t base = CallScratch(0x0001F040, {{&X86Context::eax, S + 0x10}, {&X86Context::esi, S + 0x90}}, {1});
+    for (uint32_t i = 0; i < 0x80; i += 4) at<uint32_t>(S + 0x10, i) = at<uint32_t>(base, i);
+    ctx.ecx = 0;
+    ctx.eax = at<uint32_t>(level, 0x194);
+    if (!ctx.eax) return;
+    for (uint32_t o = 0x10; o <= 0x28; o += 4) at<uint32_t>(data, o) = at<uint32_t>(data, o) + data;
+    ctx.ecx = at<uint32_t>(level, 0x194);
+    ctx.eax = 0;
+    for (; int32_t(ctx.eax) < int32_t(at<uint32_t>(at<uint32_t>(level, 0x194), 0xC)); ctx.eax++) {
+        const uint32_t e = at<uint32_t>(data, 0x28) + ctx.eax * 8;
+        at<uint32_t>(e, 0) = at<uint32_t>(e, 0) + data;
+        ctx.ecx = at<uint32_t>(level, 0x194);
+    }
+    ctx.edx = at<uint32_t>(at<uint32_t>(level, 0x194), 0xC);
+    const uint32_t slot = CallScratch(0x002C0C50, {{&X86Context::ebx, data}, {&X86Context::esi, level},
+                                                   {&X86Context::edi, at<uint32_t>(data, 0x28)}, {&X86Context::edx, S + 0x10}},
+                                      {level, S + 0x10});
+    if (int32_t(slot) < 0 || at<uint32_t>(data, 0) != 2) return;
+    at<uint32_t>(level + slot * 4, 8) = data;
+    CallScratch(0x002C09E0, {{&X86Context::ebx, data}, {&X86Context::esi, level},
+                             {&X86Context::edi, at<uint32_t>(data, 0x28)}}, {level, slot});
+}
+
+
+// Pak_AssignZoneIdsByName: for each name of the zone manager's list (+0x368, ended at +0x36c; walked while a node
+// has a next one: its id +0x74, its name +8), every zone (the vector at +0x10 of the manager's +0x18 record) whose
+// name (+8) holds it gets that id (+0x28) and its use count (+0x2c) made 1 when it was 0
+void Pak_AssignZoneIdsByName(uint32_t mgr, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    uint32_t node = at<uint32_t>(mgr, 0x368);
+    uint32_t next = node ? at<uint32_t>(node, 0) : 0;
+    if (node == mgr + 0x36C) next = 0, node = 0;
+    ctx.ecx = next;
+    ctx.edx = mgr + 0x36C;
+    ctx.eax = node;
+    at<uint32_t>(entry - 4, 0) = next;
+    if (!next) return;
+    GameEsp game(entry - 0x14);
+    for (;;) {
+        const uint32_t id = at<uint32_t>(node, 0x74);
+        const uint32_t name = node + 8;
+        for (uint32_t i = 0; i < at<uint32_t>(at<uint32_t>(mgr, 0x18), 0x10); i++) {
+            const uint32_t vec = at<uint32_t>(mgr, 0x18);
+            const uint32_t zone = at<uint32_t>(at<uint32_t>(vec, 0x14), (i < at<uint32_t>(vec, 0x10) ? i : 0) * 4);
+            if (!CallScratch(0x001EFB10, {{&X86Context::eax, at<uint32_t>(zone, 8)}, {&X86Context::ecx, zone},
+                                          {&X86Context::ebx, id}, {&X86Context::ebp, name}, {&X86Context::esi, i}},
+                             {at<uint32_t>(zone, 8), name}))
+                continue;
+            at<uint32_t>(zone, 0x28) = id;
+            // edx as the game leaves it (the next strstr only writes its low bytes): the old use count, or the
+            // vector's data when that count was 0
+            ctx.edx = at<uint32_t>(zone, 0x2C);
+            if (!ctx.edx) {
+                ctx.edx = at<uint32_t>(vec, 0x14);
+                at<uint32_t>(zone, 0x2C) += 1;
+            }
+        }
+        const uint32_t vec = at<uint32_t>(mgr, 0x18);
+        ctx.ecx = at<uint32_t>(vec, 0x10);
+        ctx.eax = vec + 0x10;
+        node = at<uint32_t>(entry - 4, 0);
+        next = at<uint32_t>(node, 0);
+        at<uint32_t>(entry - 4, 0) = next;
+        ctx.eax = node, ctx.ecx = next;
+        if (!next) return;
+    }
+}
+
 }  // namespace decomp
 
 // the loaders' arguments on the stack: the zone, the file's data, its size and its slot
@@ -402,3 +610,39 @@ DECOMP_FUNC(00024B90) {
     decomp::Stream_UnrelocateZone(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
+// the zone in edx, the flag on the stack (the function pops it)
+DECOMP_FUNC(00024C10) {
+    decomp::Stream_RelocateZone(ctx.edx, uint8_t(decomp::Arg(ctx, 0)));
+    ctx.esp += 8;
+}
+
+// the file in eax; the manager and the slot on the stack (the function pops them)
+DECOMP_FUNC(002CAA40) {
+    decomp::Stream_RelocateDcg(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
+    ctx.esp += 12;
+}
+
+// the tree in eax
+DECOMP_FUNC(000292A0) {
+    decomp::Stream_RelocateBtrNodes(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the model in ebx, the slot on the stack (the function pops it)
+DECOMP_FUNC(0023CFB0) {
+    decomp::Stream_ResolveXmbParts(ctx.ebx, decomp::Arg(ctx, 0), ctx.esp);
+    ctx.esp += 8;
+}
+
+// the zone's name in eax, the file in ebx, the level on the stack (the function pops it)
+DECOMP_FUNC(002C6030) {
+    decomp::Stream_RelocatePathData(ctx.eax, ctx.ebx, decomp::Arg(ctx, 0), ctx.esp);
+    ctx.esp += 8;
+}
+
+// the zone manager in edi
+DECOMP_FUNC(0028CB00) {
+    decomp::Pak_AssignZoneIdsByName(ctx.edi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
