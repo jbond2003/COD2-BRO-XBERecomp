@@ -29,7 +29,6 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x002F20A0 | CL_Init | 305 | the client's whole init (cvars, commands, renderer); runs once at boot |
 | 0x002C10E0 | AddWindingToConvexHull | 408 | hull merge with heap windings and plane tests; many error paths stop the game (int3) |
 | 0x002C6BF0 | CM_QuadTreeTraceLeafs_r | 499 | recursive quad tree trace, packed SSE in an aligned frame |
-| 0x002D2B50 | CM_TraceSegmentThroughCandidates | 305 | candidate triangles and brushes per segment, large trace work |
 | 0x002D37F0 | CM_TraceRayThroughWorldTrees | 419 | the world trees' ray walk, large work structure in an aligned frame |
 | 0x002E04E0 | CM_TraceThroughWorldTrees | 733 | the world trees' box and capsule trace |
 | 0x002E1740 | CM_SightTraceThroughWorldTrees | 576 | the capsule sight walk, a 0x1f8-byte aligned frame |
