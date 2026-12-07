@@ -1,0 +1,31 @@
+# Large functions, each left for its own dedicated agent
+
+Collected from the agents' docs/decomp/large.md lists.
+
+| Address | Name | Instructions | Why it is hard |
+|---|---|---|---|
+| 0x00254060 | Vehicle_PlayerInputToMove | 345 | vehicle controls, float math with many branches |
+| 0x002EDA30 | G_FreeEntityContents | 363 | frees an entity's every subsystem; hard to test without freeing live entities |
+| 0x00264060 | Player_GetUseList | 635 | gathering and sorting usable entities |
+| 0x002DE420 | Vehicle_Controller (G_DObjSetBoneRotation) | 1056 | very large bone and controller math |
+| 0x0014D0A0 | BroScr_PanzerIVSetDifficultyHealth | 1102 | very large script builtin |
+| 0x00043500 | Heap_Malloc | 403 | the zone allocator's bins, splitting and system allocation; its state spans the whole heap, so a made-up test means building heaps by hand |
+| 0x002EA4F0 | S_UpdateAmbientEmitters | 248 | the ambient emitters' state machine (a five-way jump table), sound starts and random waits per emitter; near the size limit and long to set up off the play path |
+| 0x000C3700 | SndSys_Update | 527 | the sound system's frame: every voice's hardware slot, DirectSound calls and the sound clock |
+| 0x000C4AF0 | SndVoice_ApplyParams | 427 | a voice's parameters pushed to its DirectSound buffer (host state, many float conversions) |
+| 0x000886F0 | NAL_GenericAnim_EvaluatePose | 2230 | the whole generic animation pose evaluation |
+| 0x0008E630 | NAL_StreamedAnim_Update | 604 | streamed animation reads against the sound clock |
+| 0x0023A590 | DObj_TraceBoneBoxes | 510 | traces against every bone box of a model, much float math |
+| 0x002DF880 | DObj_UpdateSkeletons | 528 | every model's skeleton rebuilt |
+| 0x002F20A0 | CL_Init | 305 | the client's whole init (cvars, commands, renderer); runs once at boot |
+| 0x002C10E0 | AddWindingToConvexHull | 408 | hull merge with heap windings and plane tests; many error paths stop the game (int3) |
+| 0x45850 | R_DrawFogPass | 357 | the fog pass's draw: D3D state and push buffer work per fog volume |
+| 0x64EC0 | nglEndFrame | 301 | the frame's end: present, kickoff and frame bookkeeping (D3D, render thread) |
+| 0x67950 | nglParseMesh | 583 | mesh file parsing with relocation of many sections |
+| 0x6B070 | nglLoadDDS | 355 | texture loading: resource manager and D3D object creation |
+| 0x6C2B0 | nglDebugMesh_AddBox | 467 | long vertex builder |
+| 0x6D390 | nglDebugLineBatch_Draw | 448 | D3D draw of the debug lines |
+| 0x6DA20 | nglInitDebugMeshes | 811 | builds every debug mesh, allocates |
+| 0x76620 | nglSetSkinningConstants | 764 | long SSE matrix uploads to the push buffer |
+| 0x77B50 | nglAllocFrameMemory | 520 | frame memory setup, allocates |
+| 0x238C50 | R_ClipPortalWinding | 1171 | very long clipping code |
