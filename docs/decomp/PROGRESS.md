@@ -4076,6 +4076,7 @@
 | FX_StopEffectByIdThunk (the argument in eax and the effects system (0x95f5b4) in ecx, then a jump to FX_StopEffectById) | 0x002FAEF0 | tiny.cpp | instruction by instruction; checked in play, 1 call, all identical; 40 made-up cases (dtest tiny), all identical |
 | G_GetSecondClientValue (+0x224 of the second entry of the game globals (0x95f534)) | 0x002FB290 | tiny.cpp | instruction by instruction; checked in play, 1 call, all identical; 40 made-up cases (dtest tiny), all identical |
 | G_GetThirdClientValue (+0x224 of the third entry of the game globals (0x95f534)) | 0x002FB2A0 | tiny.cpp | instruction by instruction; checked in play, 1 call, all identical; 40 made-up cases (dtest tiny), all identical |
+| Vehicle_PlayerInputToMove (the driver's stick turned into the vehicle's yaw and speed: steering relative to the view, backing up past a turn limit, turn and speed rates clamped) | 0x00254060 | g_vehicle_input.cpp | team A: 8,000 made-up cases (all 29 branches both ways except one that cannot happen; compares at -ulp, equal and +ulp), bad 0, every callee call identical; not reached in play (no driving in the Oran opening, 110 s check); planted change (the backing compare jbe made jb) caught |
 
 ## Log
 
@@ -4515,3 +4516,4 @@
 - Large (team): the cursor hint each frame: mount and turret checks, the use list walk, the hint and its string (1 function, `g_cursorhints.cpp`).
 - Large (team): the view angles from a user command with the pitch, turret, ladder and prone limits (1 function, `bg_pmove_view.cpp`).
 - Core/game: 350 small functions with the new tools: front end and HUD methods, script object field helpers, material shader set-up, tiny functions (`fe_small.cpp`, `scr_fields.cpp`, `ngl_shader_reg.cpp`, `tiny.cpp`).
+- Large (team): the driver's stick turned into the vehicle's yaw and speed (1 function, `g_vehicle_input.cpp`).
