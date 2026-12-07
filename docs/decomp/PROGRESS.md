@@ -3351,6 +3351,7 @@
 | Scr_LevelNameIndexLookup (a name looked up in the level's name map, the table entry at the index found) | 0x002FD840 | scr_entity.cpp | register for register; checked in play, 1 call, and 100 made-up names (21 null strings crash the original and were skipped), all identical |
 | Scr_GetCvarString (a script string set to a cvar's text, or "") | 0x002FDAB0 | scr_entity.cpp | register for register; checked in play, 10 calls, and 100 made-up cvar names and strings, all identical |
 | G_EntityCallPathObject (an entity's object at +0x234 by handle, made on first use, called with two values) | 0x002FDB70 | scr_entity.cpp | register for register; checked in play, 10 calls, and 200 made-up handles and values, all identical |
+| CM_SightTraceThroughWorldTrees (whether anything in the world blocks a capsule or box sight trace: per world quad tree the cells it crosses, their brushes, then the lowered sphere against their meshes' triangles) | 0x002E1740 | cm_sight.cpp | instruction by instruction; 3,000 made-up traces (random start, end, size, capsule or box, mask, fraction, and a zero tree count) in the real Oran world, every path reached, memory, frame, registers and xmm0-7 all identical; checked in play (about 25 calls, all identical); a planted change caught by both |
 
 ## Log
 
@@ -3774,3 +3775,4 @@
 - Large: the world quad tree's cells listed along a segment, recursively (1 function, `cm_quadtree.cpp`).
 - Large: a vehicle's slide move (probes along its tag axes, entity clipping, push after a hit) (1 function, `g_vehicle_move.cpp`).
 - Core/game: script string operations and key tables, zone manager finds, anim names, pad rumble, game list helpers, box filter, script entity helpers (34 functions, `script_string_ops.cpp`, `stream_managers.cpp`, `anim_name.cpp`, `cl_rumble.cpp`, `g_misc_lists.cpp`, `scr_entity.cpp`).
+- Large: the capsule sight trace through the world trees (brushes, then mesh triangles) (1 function, `cm_sight.cpp`).
