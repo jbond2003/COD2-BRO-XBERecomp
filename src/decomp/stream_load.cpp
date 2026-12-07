@@ -195,3 +195,15 @@ DECOMP_FUNC(00291920) {
     ctx.eax = decomp::CallScratch(0x00291610, {{&X86Context::eax, Arg(ctx, 3)}, {&X86Context::ecx, Arg(ctx, 1)}, {&X86Context::edx, decomp::title_global<uint32_t>(0x0095F640)}}, {decomp::title_global<uint32_t>(0x0095F640), Arg(ctx, 1), Arg(ctx, 3)});
     decomp::ReturnCdecl(ctx);
 }
+
+// Stream_LoadCfgstr and Stream_LoadDlg: config strings and dialogs, a pointer table at +0x18, put in their managers'
+// slots
+DECOMP_FUNC(00298570) {
+    decomp::Stream_LoadTabled(0x0095F5D4, decomp::Arg(ctx, 1), decomp::Arg(ctx, 3));
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00299250) {
+    decomp::Stream_LoadTabled(0x0095F5AC, decomp::Arg(ctx, 1), decomp::Arg(ctx, 3));
+    decomp::ReturnCdecl(ctx);
+}
