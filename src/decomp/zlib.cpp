@@ -788,3 +788,392 @@ DECOMP_FUNC(00057EB0) {
     ctx.eax = uint32_t(decomp::inflateEnd(decomp::Arg(ctx, 0)));
     decomp::ReturnCdecl(ctx);
 }
+
+// zlib's one-call compress and uncompress, inflate's and deflate's init and end, the inflate blocks state made and
+// freed, and the static block's alignment. Calls here leave eax, ecx and edx as the callee leaves them, so the
+// registers the game hands back match its own.
+namespace decomp {
+namespace {
+
+// a call made at the game's stack depth `esp` (before its pushes), the registers given set for it, leaving eax, ecx
+// and edx as the callee leaves them (ebx, esi, edi, ebp and esp put back)
+uint32_t CallS(uint32_t esp, uint32_t fn, std::initializer_list<uint32_t> args, std::initializer_list<RegArg> regs = {}) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    c.esp = esp;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+    return c.eax;
+}
+
+// the stream's allocator and free (z_stream: +0x20 zalloc, +0x24 zfree, +0x28 opaque)
+uint32_t ZAllocAt(uint32_t esp, uint32_t z, uint32_t items, uint32_t size, std::initializer_list<RegArg> regs = {}) {
+    return CallS(esp, at<uint32_t>(z, 0x20), {at<uint32_t>(z, 0x28), items, size}, regs);
+}
+void ZFreeAt(uint32_t esp, uint32_t z, uint32_t p, std::initializer_list<RegArg> regs = {}) {
+    CallS(esp, at<uint32_t>(z, 0x24), {at<uint32_t>(z, 0x28), p}, regs);
+}
+constexpr uint32_t X86Context::*kEax = &X86Context::eax;
+constexpr uint32_t X86Context::*kEcx = &X86Context::ecx;
+constexpr uint32_t X86Context::*kEdx = &X86Context::edx;
+
+constexpr uint32_t kZcalloc = 0x0005AF00, kZcfree = 0x0005AF20;
+constexpr uint32_t kAdler32 = 0x0005ADA0;
+constexpr uint32_t kInflateInit = 0x00058000, kInflate = 0x00058020, kInflateEnd = 0x00057EB0;
+constexpr uint32_t kDeflateInit = 0x00059FE0, kDeflate = 0x00058880, kDeflateEnd = 0x00058B10;
+constexpr uint32_t kDeflateReset = 0x00059AF0, kInflateReset = 0x00057E60, kBlocksReset = 0x0005A010;
+constexpr uint32_t kBlocksNew = 0x0005A090, kCodesFree = 0x0005D170;
+constexpr uint32_t kVersion = 0x007BADDC;  // "1.1.4"
+constexpr uint32_t kMyVersion = 0x008A0C10;  // deflate's pointer to its version string
+constexpr uint32_t kErrMsgMem = 0x008A0C2C;  // z_errmsg's "insufficient memory"
+
+// a 16-bit value (low byte first) onto the pending output (deflate state: +0x08 pending_buf, +0x14 pending)
+void PutShort(uint32_t s, uint32_t w) {
+    put_byte(s, uint8_t(w));
+    put_byte(s, uint8_t(w >> 8));
+}
+
+// zlib's send_bits as the game inlines it: value's bits into the bit buffer (+0x16B0, 16 bits; +0x16B4 bi_valid),
+// a full buffer flushed. edx: the new bi_valid on a flush, else the shifted value
+uint32_t SendBits(uint32_t s, uint32_t value, uint32_t length) {
+    const uint32_t valid = at<uint32_t>(s, 0x16B4);
+    const uint32_t shifted = value << (valid & 31);
+    at<uint16_t>(s, 0x16B0) |= uint16_t(shifted);
+    if (int32_t(valid) > int32_t(16 - length)) {
+        PutShort(s, at<uint16_t>(s, 0x16B0));
+        const uint32_t now = at<uint32_t>(s, 0x16B4);
+        at<uint16_t>(s, 0x16B0) = uint16_t(uint16_t(value) >> (uint8_t(16 - now) & 31));
+        at<uint32_t>(s, 0x16B4) = now + length - 16;
+        return now + length - 16;
+    }
+    at<uint32_t>(s, 0x16B4) = valid + length;
+    return shifted;
+}
+
+}  // namespace
+
+// zlib's uncompress(dest, destLen, source, sourceLen): the source inflated in one go through a stream kept on the
+// game's stack (at e-0x38, e the stack pointer at entry); Z_BUF_ERROR when the output ran out before the end
+uint32_t uncompress(uint32_t dest, uint32_t dest_len, uint32_t source, uint32_t source_len, uint32_t e) {
+    const uint32_t z = e - 0x38;
+    at<uint32_t>(z, 0x04) = source_len;  // avail_in
+    at<uint32_t>(z, 0x00) = source;  // next_in
+    at<uint32_t>(z, 0x0C) = dest;  // next_out
+    at<uint32_t>(z, 0x10) = at<uint32_t>(dest_len, 0);  // avail_out
+    at<uint32_t>(z, 0x20) = 0;  // zalloc
+    at<uint32_t>(z, 0x24) = 0;  // zfree
+    const uint32_t err = CallS(e - 0x3C, kInflateInit, {z, kVersion, 0x38},
+                               {{&X86Context::eax, at<uint32_t>(dest_len, 0)}, {&X86Context::ecx, z}, {&X86Context::edx, dest}});
+    if (err != 0) return err;
+    const uint32_t r = CallS(e - 0x40, kInflate, {z, 4}, {{&X86Context::edx, z}});
+    if (r != 1) {
+        CallS(e - 0x40, kInflateEnd, {z}, {{&X86Context::eax, z}});
+        return r == 0 ? 0xFFFFFFFBu : r;
+    }
+    const uint32_t total = at<uint32_t>(z, 0x14);  // total_out
+    at<uint32_t>(dest_len, 0) = total;
+    return CallS(e - 0x40, kInflateEnd, {z}, {{&X86Context::ecx, total}, {&X86Context::edx, z}});
+}
+
+// zlib's compress2(dest, destLen, source, sourceLen, level): the source deflated in one go at the level, the stream on
+// the game's stack (e-0x38) as for uncompress
+uint32_t compress2(uint32_t dest, uint32_t dest_len, uint32_t source, uint32_t source_len, uint32_t level, uint32_t e) {
+    const uint32_t z = e - 0x38;
+    at<uint32_t>(z, 0x04) = source_len;
+    at<uint32_t>(z, 0x0C) = dest;
+    at<uint32_t>(z, 0x00) = source;
+    at<uint32_t>(z, 0x10) = at<uint32_t>(dest_len, 0);
+    at<uint32_t>(z, 0x20) = 0;
+    at<uint32_t>(z, 0x24) = 0;
+    at<uint32_t>(z, 0x28) = 0;  // opaque
+    const uint32_t err = CallS(e - 0x3C, kDeflateInit, {z, level, kVersion, 0x38},
+                               {{&X86Context::eax, at<uint32_t>(dest_len, 0)}, {&X86Context::ecx, level}, {&X86Context::edx, z}});
+    if (err != 0) return err;
+    const uint32_t r = CallS(e - 0x40, kDeflate, {z, 4}, {{&X86Context::eax, z}});
+    if (r != 1) {
+        CallS(e - 0x40, kDeflateEnd, {z}, {{&X86Context::ecx, z}});
+        return r == 0 ? 0xFFFFFFFBu : r;
+    }
+    const uint32_t total = at<uint32_t>(z, 0x14);
+    at<uint32_t>(dest_len, 0) = total;
+    return CallS(e - 0x40, kDeflateEnd, {z}, {{&X86Context::eax, z}, {&X86Context::edx, total}});
+}
+
+// zlib's inflate_blocks_free(s, z): the code length work area (BTREE, DTREE) or codes state (CODES) freed and the
+// state reset as inflate_blocks_reset does (its check value started again into the stream's adler), then the window,
+// the huft area and the state itself freed. Returns 0. The blocks state: +0x00 mode, +0x04 codes, +0x0C blens,
+// +0x1C bitk, +0x20 bitb, +0x24 hufts, +0x28 window, +0x30 read, +0x34 write, +0x38 checkfn, +0x3C check
+uint32_t inflate_blocks_free(uint32_t s, uint32_t z, uint32_t e) {
+    const uint32_t mode = at<uint32_t>(s, 0);
+    if (mode == 4 || mode == 5) {
+        const uint32_t blens = at<uint32_t>(s, 0x0C);
+        ZFreeAt(e - 8, z, blens, {{kEax, blens}, {kEcx, at<uint32_t>(z, 0x28)}});
+    }
+    if (at<uint32_t>(s, 0) == 6) CallS(e - 8, kCodesFree, {at<uint32_t>(s, 0x04), z}, {{kEdx, at<uint32_t>(s, 0x04)}});
+    const uint32_t window = at<uint32_t>(s, 0x28);
+    at<uint32_t>(s, 0x34) = window;
+    at<uint32_t>(s, 0x30) = window;
+    at<uint32_t>(s, 0x00) = 0;
+    at<uint32_t>(s, 0x1C) = 0;
+    at<uint32_t>(s, 0x20) = 0;
+    if (const uint32_t checkfn = at<uint32_t>(s, 0x38); checkfn != 0) {
+        const uint32_t check = CallS(e - 8, checkfn, {0, 0, 0}, {{kEcx, 0}});
+        at<uint32_t>(s, 0x3C) = check;
+        at<uint32_t>(z, 0x30) = check;
+    }
+    ZFreeAt(e - 8, z, at<uint32_t>(s, 0x28));
+    ZFreeAt(e - 0x10, z, at<uint32_t>(s, 0x24), {{kEdx, at<uint32_t>(s, 0x24)}, {kEax, at<uint32_t>(z, 0x28)}});
+    ZFreeAt(e - 0x18, z, s, {{kEcx, at<uint32_t>(z, 0x28)}});
+    return 0;
+}
+
+// zlib's inflate_blocks_new(z, c, w): a blocks state (0x40 bytes), its huft area (8 x 0x5a0) and a window of w bytes
+// from the stream's allocator, the check function c kept, then reset. 0 when any allocation fails (the others freed)
+uint32_t inflate_blocks_new(uint32_t z, uint32_t c, uint32_t w, uint32_t e) {
+    const uint32_t s = ZAllocAt(e - 8, z, 1, 0x40);
+    if (!s) return 0;
+    const uint32_t hufts = ZAllocAt(e - 8, z, 8, 0x5A0);
+    at<uint32_t>(s, 0x24) = hufts;
+    if (!hufts) {
+        ZFreeAt(e - 8, z, s, {{kEdx, at<uint32_t>(z, 0x28)}});
+        return 0;
+    }
+    const uint32_t window = ZAllocAt(e - 0xC, z, 1, w);
+    at<uint32_t>(s, 0x28) = window;
+    if (!window) {
+        ZFreeAt(e - 0xC, z, at<uint32_t>(s, 0x24), {{kEcx, at<uint32_t>(s, 0x24)}, {kEdx, at<uint32_t>(z, 0x28)}});
+        ZFreeAt(e - 0x14, z, s, {{kEax, at<uint32_t>(z, 0x28)}});
+        return 0;
+    }
+    at<uint32_t>(s, 0x2C) = window + w;  // end
+    at<uint32_t>(s, 0x38) = c;
+    at<uint32_t>(s, 0x00) = 0;
+    CallS(e - 0xC, kBlocksReset, {s, z, 0}, {{kEcx, c}, {kEax, window + w}});
+    return s;
+}
+
+// zlib's deflateEnd(strm): the pending buffer, hash heads, prev links, window and the state freed (each when there),
+// the stream left without a state. Z_STREAM_ERROR without a stream or state or in a status other than INIT (0x2a),
+// BUSY (0x71) or FINISH (0x29a); Z_DATA_ERROR when it ended BUSY, else Z_OK. The deflate state: +0x04 status,
+// +0x08 pending_buf, +0x30 window, +0x38 prev, +0x3C head
+uint32_t deflateEnd(uint32_t strm, uint32_t e) {
+    if (!strm || !at<uint32_t>(strm, 0x1C)) return 0xFFFFFFFEu;
+    const uint32_t status = at<uint32_t>(at<uint32_t>(strm, 0x1C), 0x04);
+    if (status != 0x2A && status != 0x71 && status != 0x29A) return 0xFFFFFFFEu;
+    const uint32_t offsets[4] = {0x08, 0x3C, 0x38, 0x30};
+    for (const uint32_t off : offsets) {
+        if (const uint32_t p = at<uint32_t>(at<uint32_t>(strm, 0x1C), off); p != 0) ZFreeAt(e - 8, strm, p);
+    }
+    ZFreeAt(e - 8, strm, at<uint32_t>(strm, 0x1C), {{kEcx, at<uint32_t>(strm, 0x1C)}, {kEdx, at<uint32_t>(strm, 0x28)}});
+    at<uint32_t>(strm, 0x1C) = 0;
+    return status == 0x71 ? 0xFFFFFFFDu : 0;
+}
+
+// zlib's inflateInit2_(z, w, version, stream_size): the default allocator (zcalloc, zcfree) when the stream has none,
+// a state (0x18 bytes: +0x0C nowrap, +0x10 wbits, +0x14 blocks) with a blocks state for a window of 1 << w (a
+// negative w: no zlib header or adler check), then reset. Z_VERSION_ERROR for another version or stream size,
+// Z_STREAM_ERROR without a stream or for w outside 8..15, Z_MEM_ERROR without memory
+uint32_t inflateInit2_(uint32_t z, int32_t w, uint32_t version, uint32_t stream_size, uint32_t e) {
+    if (version == 0 || title_global<uint8_t>(version) != '1' || stream_size != 0x38) return 0xFFFFFFFAu;
+    if (z == 0) return 0xFFFFFFFEu;
+    at<uint32_t>(z, 0x18) = 0;
+    if (at<uint32_t>(z, 0x20) == 0) {
+        at<uint32_t>(z, 0x20) = kZcalloc;
+        at<uint32_t>(z, 0x28) = 0;
+    }
+    if (at<uint32_t>(z, 0x24) == 0) at<uint32_t>(z, 0x24) = kZcfree;
+    const uint32_t state = ZAllocAt(e - 8, z, 1, 0x18);
+    at<uint32_t>(z, 0x1C) = state;
+    if (state == 0) return 0xFFFFFFFCu;
+    at<uint32_t>(state, 0x14) = 0;
+    at<uint32_t>(at<uint32_t>(z, 0x1C), 0x0C) = 0;
+    if (w < 0) {
+        w = -w;
+        t_ctx->edx = at<uint32_t>(z, 0x1C);
+        at<uint32_t>(at<uint32_t>(z, 0x1C), 0x0C) = 1;
+    }
+    if (w < 8 || w > 15) {
+        CallS(e - 8, kInflateEnd, {z}, {{kEax, state}, {kEcx, uint32_t(w)}});
+        return 0xFFFFFFFEu;
+    }
+    at<uint32_t>(at<uint32_t>(z, 0x1C), 0x10) = uint32_t(w);
+    const uint32_t check = at<uint32_t>(at<uint32_t>(z, 0x1C), 0x0C) != 0 ? 0 : kAdler32;
+    const uint32_t blocks = CallS(e - 8, kBlocksNew, {z, check, 1u << w},
+                                  {{kEax, at<uint32_t>(z, 0x1C)}, {kEcx, check}, {kEdx, 1u << w}});
+    at<uint32_t>(at<uint32_t>(z, 0x1C), 0x14) = blocks;
+    const uint32_t st = at<uint32_t>(z, 0x1C);
+    if (at<uint32_t>(st, 0x14) == 0) {
+        CallS(e - 8, kInflateEnd, {z}, {{kEax, st}, {kEcx, 0}, {kEdx, st}});
+        return 0xFFFFFFFCu;
+    }
+    CallS(e - 8, kInflateReset, {z}, {{kEax, st}, {kEcx, at<uint32_t>(st, 0x14)}, {kEdx, st}});
+    return 0;
+}
+
+// zlib's deflateInit2_(strm, level, method, windowBits, memLevel, strategy, version, stream_size): the default
+// allocator when the stream has none, level -1 as 6 (written back into its argument slot, as the game does), a
+// negative windowBits for no zlib header; then a state (0x16b8 bytes) with its window, prev links, hash heads and
+// the pending buffer that also holds the literal and distance buffers, then reset. Z_VERSION_ERROR, Z_STREAM_ERROR
+// for a bad parameter, Z_MEM_ERROR (with its message) without memory. The state: +0x00 strm, +0x18 noheader,
+// +0x24 w_size, +0x28 w_bits, +0x2C w_mask, +0x44 hash_size, +0x48 hash_bits, +0x4C hash_mask, +0x50 hash_shift,
+// +0x0C pending_buf_size, +0x7C level, +0x80 strategy, +0x1D method, +0x1690 l_buf, +0x1694 lit_bufsize, +0x169C d_buf
+uint32_t deflateInit2_(uint32_t e) {
+    X86Context& c = *t_ctx;
+    const uint32_t strm = kernel::R32(e + 4);
+    const uint32_t version = kernel::R32(e + 0x1C);
+    c.edx = 0;
+    if (version == 0) return 0xFFFFFFFAu;
+    c.ecx = title_global<uint32_t>(kMyVersion);
+    if (title_global<uint8_t>(version) != title_global<uint8_t>(c.ecx)) return 0xFFFFFFFAu;
+    if (kernel::R32(e + 0x20) != 0x38) return 0xFFFFFFFAu;
+    if (strm == 0) return 0xFFFFFFFEu;
+    at<uint32_t>(strm, 0x18) = 0;
+    if (at<uint32_t>(strm, 0x20) == 0) {
+        at<uint32_t>(strm, 0x20) = kZcalloc;
+        at<uint32_t>(strm, 0x28) = 0;
+    }
+    if (at<uint32_t>(strm, 0x24) == 0) at<uint32_t>(strm, 0x24) = kZcfree;
+    if (kernel::R32(e + 8) == 0xFFFFFFFFu) kernel::W32(e + 8, 6);
+    const int32_t level = int32_t(kernel::R32(e + 8));
+    c.ecx = uint32_t(level);
+    int32_t window_bits = int32_t(kernel::R32(e + 0x10));
+    uint32_t noheader = 0;
+    if (window_bits < 0) {
+        noheader = 1;
+        window_bits = -window_bits;
+    }
+    const int32_t mem_level = int32_t(kernel::R32(e + 0x14));
+    const int32_t strategy = int32_t(kernel::R32(e + 0x18));
+    if (mem_level < 1 || mem_level > 9 || kernel::R32(e + 0xC) != 8 || window_bits < 9 || window_bits > 15 ||
+        level < 0 || level > 9 || strategy < 0 || strategy > 2)
+        return 0xFFFFFFFEu;
+    const uint32_t s = ZAllocAt(e - 0xC, strm, 1, 0x16B8,
+                                {{kEax, uint32_t(strategy)}, {kEcx, uint32_t(level)}, {kEdx, at<uint32_t>(strm, 0x28)}});
+    if (s == 0) return 0xFFFFFFFCu;
+    at<uint32_t>(strm, 0x1C) = s;
+    at<uint32_t>(s, 0x18) = noheader;
+    const uint32_t w_size = 1u << window_bits;
+    at<uint32_t>(s, 0x28) = uint32_t(window_bits);
+    const uint32_t hash_bits = uint32_t(mem_level) + 7;
+    at<uint32_t>(s, 0x2C) = w_size - 1;
+    at<uint32_t>(s, 0x48) = hash_bits;
+    at<uint32_t>(s, 0x44) = 1u << hash_bits;
+    at<uint32_t>(s, 0x4C) = (1u << hash_bits) - 1;
+    at<uint32_t>(s, 0x00) = strm;
+    at<uint32_t>(s, 0x24) = w_size;
+    at<uint32_t>(s, 0x50) = (hash_bits + 2) / 3;
+    at<uint32_t>(s, 0x30) = ZAllocAt(e - 0x10, strm, w_size, 2);
+    at<uint32_t>(s, 0x38) = ZAllocAt(e - 0x1C, strm, at<uint32_t>(s, 0x24), 2);
+    at<uint32_t>(s, 0x3C) = ZAllocAt(e - 0x28, strm, at<uint32_t>(s, 0x44), 2);
+    const uint32_t lit_bufsize = 1u << (uint32_t(mem_level) + 6);
+    at<uint32_t>(s, 0x1694) = lit_bufsize;
+    const uint32_t overlay = ZAllocAt(e - 0x34, strm, lit_bufsize, 4);
+    const uint32_t lits = at<uint32_t>(s, 0x1694);
+    at<uint32_t>(s, 0x0C) = lits * 4;
+    at<uint32_t>(s, 0x08) = overlay;
+    if (at<uint32_t>(s, 0x30) == 0 || at<uint32_t>(s, 0x38) == 0 || at<uint32_t>(s, 0x3C) == 0 || overlay == 0) {
+        const uint32_t msg = title_global<uint32_t>(kErrMsgMem);
+        at<uint32_t>(strm, 0x18) = msg;
+        const uint32_t edx = at<uint32_t>(s, 0x30) == 0 ? 0 : at<uint32_t>(s, 0x38) == 0 ? 0 : at<uint32_t>(s, 0x3C);
+        CallS(e - 0x10, kDeflateEnd, {strm}, {{kEax, msg}, {kEcx, lits}, {kEdx, edx}});
+        return 0xFFFFFFFCu;
+    }
+    at<uint32_t>(s, 0x169C) = overlay + (lits >> 1) * 2;
+    at<uint32_t>(s, 0x1690) = overlay + lits * 2 + lits;
+    at<uint32_t>(s, 0x7C) = kernel::R32(e + 8);
+    at<uint32_t>(s, 0x80) = kernel::R32(e + 0x18);
+    at<uint8_t>(s, 0x1D) = 8;
+    return CallS(e - 0x10, kDeflateReset, {strm},
+                 {{kEax, overlay + lits * 2 + lits}, {kEcx, kernel::R32(e + 8)}, {kEdx, kernel::R32(e + 0x18)}});
+}
+
+// zlib's _tr_align: an empty static block (its 3-bit header and the end-of-block code, 7 zero bits) sent and the bit
+// buffer flushed, a second one when the decoder could not otherwise see a full lookahead of 9 bits from the last
+// block's end-of-block code (last_eob_len +0x16AC, then 7). eax: the state; ecx and edx as the last flush leaves them
+Scratch _tr_align(uint32_t s) {
+    SendBits(s, 2, 3);
+    Scratch r = bi_flush(s, SendBits(s, 0, 7));
+    const uint32_t valid = at<uint32_t>(s, 0x16B4);
+    const uint32_t lookahead = at<uint32_t>(s, 0x16AC) - valid + 11;
+    if (int32_t(lookahead) < 9) {
+        SendBits(s, 2, 3);
+        r = bi_flush(s, SendBits(s, 0, 7));
+    } else {
+        r = {s, valid, lookahead};
+    }
+    at<uint32_t>(s, 0x16AC) = 7;
+    return r;
+}
+
+}  // namespace decomp
+
+// zcfree(opaque, ptr): the C library's free (0x1f0c69) of ptr; eax what it returns, ecx its argument slot popped
+DECOMP_FUNC(0005AF20) {
+    const uint32_t e = ctx.esp;
+    ctx.eax = decomp::CallS(e, 0x001F0C69, {decomp::Arg(ctx, 1)});
+    ctx.ecx = kernel::R32(e - 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// uncompress(dest, destLen, source, sourceLen): eax the result
+DECOMP_FUNC(00057CF0) {
+    using decomp::Arg;
+    ctx.eax = decomp::uncompress(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// compress2(dest, destLen, source, sourceLen, level): eax the result
+DECOMP_FUNC(00057D90) {
+    using decomp::Arg;
+    ctx.eax = decomp::compress2(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// inflate_blocks_free(s, z): eax 0
+DECOMP_FUNC(0005ACC0) {
+    ctx.eax = decomp::inflate_blocks_free(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// inflate_blocks_new(z, c, w): eax the state or 0
+DECOMP_FUNC(0005A090) {
+    using decomp::Arg;
+    ctx.eax = decomp::inflate_blocks_new(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// deflateEnd(strm): eax the result
+DECOMP_FUNC(00058B10) {
+    ctx.eax = decomp::deflateEnd(decomp::Arg(ctx, 0), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// inflateInit2_(z, w, version, stream_size): eax the result
+DECOMP_FUNC(00057F00) {
+    using decomp::Arg;
+    ctx.eax = decomp::inflateInit2_(Arg(ctx, 0), int32_t(Arg(ctx, 1)), Arg(ctx, 2), Arg(ctx, 3), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// deflateInit2_(strm, level, method, windowBits, memLevel, strategy, version, stream_size): eax the result
+DECOMP_FUNC(00059DF0) {
+    ctx.eax = decomp::deflateInit2_(ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// _tr_align(s): the state on the stack; eax the state, ecx and edx as the game leaves them
+DECOMP_FUNC(0005C620) {
+    const decomp::Scratch r = decomp::_tr_align(decomp::Arg(ctx, 0));
+    ctx.eax = r.eax, ctx.ecx = r.ecx, ctx.edx = r.edx;
+    decomp::ReturnCdecl(ctx);
+}
