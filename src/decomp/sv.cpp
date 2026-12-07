@@ -1,5 +1,5 @@
 // The server (Q3's sv_*.c): the game module's frames and shutdown, the skill settings, the clip handles of entities,
-// the world sectors and area queries, configstrings, and server commands to and from the client. The game
+// the world sectors (made, split) and area queries, configstrings, and server commands to and from the client. The game
 // module is a VM record at 0x0095f50c (gvm), called through VM_Call (0x002a84e0, the record in edx); 0x00927e8c is
 // the server static. Also a segment tested against a box, and a client's snapshot frames allocated and freed.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
@@ -787,6 +787,111 @@ uint32_t SegmentMissesBounds(X86Context& ctx, uint32_t mins, uint32_t maxs, uint
     }
 }
 
+
+// SV_SplitSector: a world sector (edi: axis +0, split +0xc, entities +0x10 linked by +0xe0, static models +0x14
+// linked by +0xdc, children +0x1c/+0x20, the empty node 0x0093568c for none) whose box is mins to maxs, split: each
+// entity wholly above the split (its absmin +0x138 by axis) or below it (absmax +0x140) moved into that child (made
+// from the free list as SV_AllocSector does it, the parent kept at the child's +0x18), the child's contents (+8)
+// taking the entity's (+0x64); then the static models likewise (bounds +0xa0, +0xac; children made by SV_AllocSector;
+// the child's +4 taking the model's contents, its record +0x68's +0x40). Stops when no child can be made. eax, ecx,
+// edx and xmm0..xmm4 as the game leaves them
+void SV_SplitSector(uint32_t node, uint32_t mins, uint32_t maxs) {
+    X86Context& c = *t_ctx;
+    const uint32_t axis = at<uint32_t>(node, 0);
+    c.eax = axis;
+    c.edx = at<uint32_t>(node, 0x10);
+    const float dist = at<float>(node, 0xC);
+    auto ss = [&](int r, float v) {
+        c.xmm[r].f[0] = v;
+        c.xmm[r].u[1] = c.xmm[r].u[2] = c.xmm[r].u[3] = 0;
+    };
+    ss(2, dist);
+    uint32_t prev = 0;
+    if (c.edx) {
+        ss(3, g(0x0083EBF4));
+        ss(4, g(0x0083EB24));
+    }
+    while (c.edx) {
+        const uint32_t ent = c.edx;
+        uint32_t side;
+        c.xmm[0].f[0] = at<float>(ent, axis * 4 + 0x138);
+        for (int i = 1; i < 4; i++) c.xmm[0].u[i] = 0;
+        if (c.xmm[0].f[0] > dist) side = 0x1C;
+        else if (dist > at<float>(ent, axis * 4 + 0x140)) side = 0x20;
+        else {
+            prev = ent;
+            c.edx = at<uint32_t>(ent, 0xE0);
+            continue;
+        }
+        c.eax = at<uint32_t>(node, side);
+        if (c.eax == 0x0093568C) {
+            // the child made in place (SV_AllocSector inlined)
+            c.eax = title_global<uint32_t>(0x00935688);
+            if (!c.eax) return;
+            const float sx = at<float>(maxs, 0) - at<float>(mins, 0);
+            const float sy = at<float>(maxs, 4) - at<float>(mins, 4);
+            ss(0, sx);
+            ss(1, sy);
+            c.ecx = sy >= sx ? 1u : 0u;
+            if (c.xmm[3].f[0] >= (c.ecx ? sy : sx)) return;
+            title_global<uint32_t>(0x00935688) = at<uint32_t>(c.eax, 0x18);
+            at<uint32_t>(c.eax, 0) = c.ecx;
+            float mid = at<float>(mins, c.ecx * 4) + at<float>(maxs, c.ecx * 4);
+            mid = mid * c.xmm[4].f[0];
+            c.xmm[0].f[0] = mid;
+            at<float>(c.eax, 0xC) = mid;
+            c.ecx = 0x0093568C;
+            at<uint32_t>(c.eax, 0x1C) = 0x0093568C;
+            at<uint32_t>(c.eax, 0x20) = 0x0093568C;
+            at<uint32_t>(node, side) = c.eax;
+            at<uint32_t>(c.eax, 0x18) = node;
+        }
+        const uint32_t child = c.eax;
+        c.ecx = at<uint32_t>(ent, 0xE0);
+        at<uint32_t>(ent, 0xDC) = child;
+        at<uint32_t>(ent, 0xE0) = at<uint32_t>(child, 0x10);
+        at<uint32_t>(child, 0x10) = ent;
+        at<uint32_t>(child, 8) |= at<uint32_t>(ent, 0x64);
+        if (!prev) at<uint32_t>(node, 0x10) = c.ecx;
+        else at<uint32_t>(prev, 0xE0) = c.ecx;
+        c.eax = axis;
+        c.edx = c.ecx;
+    }
+    prev = 0;
+    uint32_t model = at<uint32_t>(node, 0x14);
+    while (model) {
+        uint32_t side;
+        c.xmm[0].f[0] = at<float>(model, axis * 4 + 0xA0);
+        for (int i = 1; i < 4; i++) c.xmm[0].u[i] = 0;
+        if (c.xmm[0].f[0] > dist) side = 0x1C;
+        else if (dist > at<float>(model, axis * 4 + 0xAC)) side = 0x20;
+        else {
+            prev = model;
+            model = at<uint32_t>(model, 0xDC);
+            continue;
+        }
+        c.eax = at<uint32_t>(node, side);
+        if (c.eax == 0x0093568C) {
+            c.edx = maxs;
+            c.eax = CallScratch(0x002AAE40, {{&X86Context::esi, mins}, {&X86Context::edx, maxs}, {&X86Context::edi, node},
+                                             {&X86Context::ebx, model}}, {});
+            if (!c.eax) return;
+            at<uint32_t>(node, side) = c.eax;
+            at<uint32_t>(c.eax, 0x18) = node;
+        }
+        const uint32_t child = c.eax;
+        c.ecx = at<uint32_t>(model, 0xDC);
+        at<uint32_t>(model, 0xDC) = at<uint32_t>(child, 0x14);
+        at<uint32_t>(child, 0x14) = model;
+        c.edx = at<uint32_t>(at<uint32_t>(model, 0x68), 0x40);
+        at<uint32_t>(child, 4) |= c.edx;
+        if (!prev) at<uint32_t>(node, 0x14) = c.ecx;
+        else at<uint32_t>(prev, 0xDC) = c.ecx;
+        c.eax = axis;
+        model = c.ecx;
+    }
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(002E6D80) {
@@ -1004,5 +1109,11 @@ DECOMP_FUNC(002AF580) {
 // the frames in esi
 DECOMP_FUNC(002AF4F0) {
     decomp::SV_FreeClientFrames(ctx, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the sector in edi; the mins and maxs on the stack
+DECOMP_FUNC(002B1F70) {
+    decomp::SV_SplitSector(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }

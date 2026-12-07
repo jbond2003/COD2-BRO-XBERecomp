@@ -24,8 +24,10 @@ cp -aL "$REPO/.local/decomp_hdd" hdd
 # fade or counter that follows the clock (one byte, or the sound clock 0x92082C), and passed on a rerun;
 # SCR_UpdateLoadingDots jumps to SCR_UpdateScreen, which reads the clock (checked by made-up calls);
 # UIScreenMgr_SetActiveScreen (0x32E6A0) enters a screen, which may start a profile load (host file and event handles);
-# Profile_SetDefaults (0x32CF50) makes a cvar on its first call at start up, whose allocation sets up host memory
-env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=0028B960,0028B6A0,0008E560,000A98A0,000AA370,000A7920,002CE9C0,002C8F60,000C6080,002C8C20,0030EF20,002AC450,00055E40,002C7A90,002CD450,002F2E40,00310010,00313CE0,000CB200,0033AC10,00335180,00333BB0,00335460,0032E6A0,0032CF50 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
+# Profile_SetDefaults (0x32CF50) makes a cvar on its first call at start up, whose allocation sets up host memory;
+# Pak_UpdateLoadProgress (0x28E180) calls the loading screen's progress callback, which reads the clock (checked by
+# made-up calls with a callback that only returns)
+env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=0028B960,0028B6A0,0008E560,000A98A0,000AA370,000A7920,002CE9C0,002C8F60,000C6080,002C8C20,0030EF20,002AC450,00055E40,002C7A90,002CD450,002F2E40,00310010,00313CE0,000CB200,0033AC10,00335180,00333BB0,00335460,0032E6A0,0032CF50,0028E180 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
 PID=$!
 press() { echo "$1" > cmd; sleep "$2"; }
 sleep 12

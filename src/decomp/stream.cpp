@@ -7,7 +7,8 @@
 // zone's maps (skeletons, clips, anims, mesh files, meshes, textures) and the zone managers' adds, and the pak's zone
 // to unload; the pack's relocation chains and tables, a memory context's id push, allocations and frees, the search
 // zones listed, and the stream allocation and its free blocks made heaps; the pak's next zone to load, a zone's cell
-// meshes released or loaded, and a load's progress from its bit masks.
+// meshes released or loaded, a load's progress from its bit masks, the stream memory's use and its n-th block, and
+// the pak's load progress passed to its callback, and a stream file type's loader.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
@@ -1645,6 +1646,154 @@ void LoadBits_Progress(X86Context& c, uint32_t bits) {
     c.xmm[1].f[0] = half;
     c.ecx = 0x40, c.edx = 0x42;
 }
+
+// StreamMem_CountFree: the stream memory's use (edx: the two bit sets +0 and +8, the slot count +0x10) as four floats
+// in out: +4 one per slot set in both sets plus one half for the first slot set in only one; +0, +8 and +0xc 0 (the
+// game's frame words). eax and ecx out, edx 0, xmm0 the count, xmm1 1 and xmm2 the half
+void StreamMem_CountFree(X86Context& c, uint32_t mem, uint32_t out) {
+    const float one = g(0x0083EB20), half = g(0x0083EB24);
+    float sum = 0.0f;
+    bool halved = false;
+    const uint32_t count = at<uint32_t>(mem, 0x10);
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t word = uint32_t(int32_t(i) >> 5) * 4, bit = 1u << (i & 31);
+        const bool a = (at<uint32_t>(mem, word) & bit) != 0, b = (at<uint32_t>(mem, word + 8) & bit) != 0;
+        if (a && b) {
+            sum = sum + one;
+        } else if (a != b && !halved) {
+            halved = true;
+            sum = sum + half;
+        }
+    }
+    at<uint32_t>(out, 0) = 0;
+    at<float>(out, 4) = sum;
+    at<uint32_t>(out, 8) = 0;
+    at<uint32_t>(out, 0xC) = 0;
+    for (int i = 1; i < 4; i++) c.xmm[0].u[i] = c.xmm[1].u[i] = c.xmm[2].u[i] = 0;
+    c.xmm[0].f[0] = sum, c.xmm[1].f[0] = one, c.xmm[2].f[0] = half;
+    c.eax = out, c.ecx = out, c.edx = 0;
+}
+
+// StreamMem_GetBlock: the n-th block of the stream memory (mem: slot size +0x14, base +0x18, count +0x10; bits in edi:
+// sets +0 and +8): counting first the slots set in both sets, then those set in only one; past them all the count
+// itself is taken. out gets its address (base + slot * size, plus half a slot when the first set's bit is clear) and
+// its size (halved when only one set has the bit). The n argument's slot keeps the half offset. eax out, ecx the
+// halving shift, edx the address
+void StreamMem_GetBlock(X86Context& c, uint32_t mem, uint32_t out, uint32_t n_slot, uint32_t bits) {
+    const uint32_t count = at<uint32_t>(mem, 0x10), n = at<uint32_t>(n_slot, 0);
+    auto bit = [&](uint32_t i, uint32_t set) {
+        return (at<uint32_t>(bits, uint32_t(int32_t(i) >> 5) * 4 + set) & (1u << (i & 31))) != 0;
+    };
+    uint32_t slot = 0xFFFFFFFFu;
+    bool found = false;
+    for (uint32_t i = 0; i < count && !found; i++)
+        if (bit(i, 0) && bit(i, 8) && ++slot == n) slot = i, found = true;
+    for (uint32_t i = 0; i < count && !found; i++)
+        if (bit(i, 8) != bit(i, 0) && ++slot == n) slot = i, found = true;
+    const uint32_t word = uint32_t(int32_t(slot) >> 5) * 4, mask = 1u << (slot & 31);
+    const bool first = (at<uint32_t>(bits, word) & mask) != 0;
+    at<uint32_t>(n_slot, 0) = first ? 0 : at<uint32_t>(mem, 0x14) >> 1;
+    const uint32_t size = at<uint32_t>(mem, 0x14);
+    c.edx = size * slot + at<uint32_t>(mem, 0x18) + at<uint32_t>(n_slot, 0);
+    const bool second = (at<uint32_t>(bits, word + 8) & mask) != 0;
+    c.ecx = second != first ? 1 : 0;
+    at<uint32_t>(out, 0) = c.edx;
+    at<uint32_t>(out, 4) = size >> c.ecx;
+    c.eax = out;
+}
+
+// Pak_UpdateLoadProgress: the pak's (edx) load progress passed to its callback (+0x35c, none: nothing): over its
+// requests (from +0x368 linked by +0, the list's own head +0x36c meaning none; the last one is not counted), a request
+// not in state 1 (+0xdc) counts its load bits (LoadBits_Progress of +0x54); one in state 1 reading (+0xe0 2 or 3)
+// counts its file entry's items (the 24-byte entry +0x80 of +0x7c's +8: count +0xc, 28-byte items +0x10) flagged 4
+// whose size (+0x18) is the stream memory's slot size (0x95f62c +0x14, 1) or half of it (one half). The total over
+// the slot count (+0x10, unsigned, x87) times 1 - 0x8d9d3c - 0x8d9d40 is the callback's argument. The registers as the
+// callback leaves them
+void Pak_UpdateLoadProgress(X86Context& c, uint32_t pak, uint32_t entry) {
+    const uint32_t callback = at<uint32_t>(pak, 0x35C);
+    if (!callback) return;
+    const uint32_t mem = title_global<uint32_t>(0x0095F62C);
+    double slots = double(at<int32_t>(mem, 0x10));
+    if (at<int32_t>(mem, 0x10) < 0) slots = X87(slots + double(g(0x0083EB2C)));
+    const float total = float(slots);
+    float sum = 0.0f;
+    for (int i = 0; i < 4; i++) c.xmm[0].u[i] = 0;
+    uint32_t node = at<uint32_t>(pak, 0x368);
+    uint32_t next = node ? at<uint32_t>(node, 0) : 0;
+    c.edx = pak + 0x36C;
+    if (node == c.edx) next = 0, node = 0;
+    while (next) {
+        if (at<uint32_t>(node, 0xDC) != 1) {
+            LoadBits_Progress(c, node + 0x54);
+            sum = c.xmm[0].f[0] + sum;
+            c.xmm[0].f[0] = sum;
+        } else if (at<uint32_t>(node, 0xE0) == 2 || at<uint32_t>(node, 0xE0) == 3) {
+            const uint32_t file_entry = at<uint32_t>(at<uint32_t>(node, 0x7C), 8) + at<uint32_t>(node, 0x80) * 24;
+            const uint32_t count = at<uint16_t>(file_entry, 0xC);
+            const uint32_t items = at<uint32_t>(file_entry, 0x10);
+            const uint32_t grouped = count >= 4 ? ((count - 4) / 4 + 1) * 4 : 0;  // the game's unrolled part
+            c.edx = 0;
+            for (uint32_t i = 0; i < count; i++) {
+                const uint32_t item = items + i * 0x1C;
+                if (i == grouped && grouped) c.edx = grouped;
+                if (!(at<uint8_t>(item, 0xC) & 4)) continue;
+                const uint32_t size = at<uint32_t>(mem, 0x14);
+                c.edx = at<uint32_t>(item, 0x18);
+                if (c.edx == size) sum = sum + g(0x0083EB20);
+                else if (c.edx == size >> 1) sum = sum + g(0x0083EB24);
+            }
+            if (grouped && grouped == count) c.edx = grouped;
+            if (count >= 4) {
+                for (int k = 1; k < 4; k++) c.xmm[1].u[k] = c.xmm[2].u[k] = 0;
+                c.xmm[1].f[0] = g(0x0083EB24), c.xmm[2].f[0] = g(0x0083EB20);
+            }
+            c.xmm[0].f[0] = sum;
+        }
+        node = next;
+        next = at<uint32_t>(node, 0);
+    }
+    c.eax = node, c.ecx = 0;
+    float scale = g(0x0083EB20) - g(0x008D9D3C);
+    scale = scale - g(0x008D9D40);
+    const float part = c.xmm[0].f[0] / total;
+    scale = scale * part;
+    c.xmm[0].f[0] = part;
+    c.xmm[1].f[0] = scale;
+    c.xmm[1].u[1] = c.xmm[1].u[2] = c.xmm[1].u[3] = 0;
+    {
+        const uint32_t saved = c.esp;
+        c.esp = entry - 0x24;
+        CallScratch(callback, {{&X86Context::ebx, mem}, {&X86Context::esi, callback}}, {Bits(scale)});
+        c.esp = saved;
+    }
+}
+
+// Stream_GetLoadHandler: the loader of a stream file type: the type's name (eax) hashed into a key on the frame
+// (0x11060, ecx the key), whose hash picks the loader by the game's compare tree; 0 for none. ecx and edx as the
+// hash leaves them
+uint32_t Stream_GetLoadHandler(X86Context& c, uint32_t name, uint32_t entry) {
+    static const uint32_t kLoaders[][2] = {
+        {0x00000D42, 0x0028EE50}, {0x00000CE2, 0x0028EE20}, {0x00000C07, 0x002D0D40}, {0x00018665, 0x002911C0},
+        {0x000186F2, 0x0023A1B0}, {0x000194E6, 0x0028FC60}, {0x000195E9, 0x0028E030}, {0x00019C07, 0x002CABA0},
+        {0x00019CF3, 0x00290E50}, {0x00019DE7, 0x00299250}, {0x0001A8AC, 0x00290E10}, {0x0001C00E, 0x002EE680},
+        {0x0001C267, 0x002B7010}, {0x0001C2E2, 0x0028EE00}, {0x0001E422, 0x00291920}, {0x0001EDC2, 0x00290730},
+        {0x00312AE2, 0x0028D120}, {0x00315E22, 0x002AEB70}, {0x0037CEE8, 0x002906F0}, {0x003CCEE8, 0x00290DF0},
+        {0x003DBA62, 0x00291300}, {0x06172A73, 0x0028EE80}, {0x0673C1D0, 0x00290E30}, {0x06F24544, 0x0028D0E0},
+        {0x07098805, 0x0028BEA0}, {0x073134CC, 0x003393F0}, {0xC05242F2, 0x00298570}, {0xF61019EC, 0x00290920},
+        {0xF611354D, 0x00290760}, {0xF6171A08, 0x00290920}, {0xF61820CC, 0x002907F0},
+    };
+    const uint32_t key = entry - 0x20;
+    uint32_t hash;
+    {
+        const uint32_t esp = c.esp;
+        c.esp = entry - 0x20;
+        hash = at<uint32_t>(CallScratch(0x00011060, {{&X86Context::ecx, key}}, {name}), 0);
+        c.esp = esp;
+    }
+    for (const auto& l : kLoaders)
+        if (l[0] == hash) return l[1];
+    return 0;
+}
 }  // namespace decomp
 
 // the size in ebx
@@ -1678,5 +1827,29 @@ DECOMP_FUNC(00291090) {
 // the masks in eax; the progress in xmm0
 DECOMP_FUNC(00024A30) {
     decomp::LoadBits_Progress(ctx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the memory in edx; out on the stack, removed by the function
+DECOMP_FUNC(0028D150) {
+    decomp::StreamMem_CountFree(ctx, ctx.edx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the bits in edi; the memory, out and n on the stack, removed by the function
+DECOMP_FUNC(0028D390) {
+    decomp::StreamMem_GetBlock(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 12, ctx.edi);
+    ctx.esp += 4 + 12;
+}
+
+// the pak in edx
+DECOMP_FUNC(0028E180) {
+    decomp::Pak_UpdateLoadProgress(ctx, ctx.edx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the type's name in eax; the loader in eax
+DECOMP_FUNC(00292420) {
+    ctx.eax = decomp::Stream_GetLoadHandler(ctx, ctx.eax, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
