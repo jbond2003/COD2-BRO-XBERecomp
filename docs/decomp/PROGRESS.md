@@ -3468,6 +3468,7 @@
 | Ent_ByHandleThen (the handle's entity put in its argument slot and a jump into 0x2e91f0) | 0x00305110 | scr_small.cpp | instruction by instruction; 300 made-up cases (every lookup path; the callee a stand-in that logs its stack, return address and registers) (eax, ecx, edx, xmm0-6 compared), all identical; checked in play, 1+ calls, all identical |
 | Ent_CallWithZero (0x3051c0 called with a 0 put in as its fourth argument) | 0x003056A0 | scr_small.cpp | instruction by instruction; 200 made-up cases (the callee a stand-in that logs its stack, return address and registers) (eax, ecx, edx, xmm0-6 compared), all identical; checked in play, 10+ calls, all identical |
 | G_PushCapsuleOutOfSolids (the player's capsule, three spheres along its height, pushed out of the entities, brushes and triangles around it) | 0x002E2F50 | g_capsule_push.cpp | instruction by instruction, reviewed line by line; tester: 7,000 made-up cases (6,949 compared, all 21 branches reached except the faulting bad pass handle), all identical, a planted 1e-4 change caught; checked in play, 50 calls, all identical |
+| CM_TraceThroughWorldTrees (the box or capsule trace through the world quad trees: brushes, then mesh triangles; the nearest hit sets the fraction) | 0x002E04E0 | cm_trace_world.cpp | instruction by instruction; tester 6,000 made-up cases (2 runs, every conditional branch both ways, callees forced), 0 bad; play check 300 calls, bad 0; planted change (nearer fraction * 1.0001) caught |
 
 ## Log
 
@@ -3897,3 +3898,4 @@
 - Large (team: writer, tester, reviewer): the recursive bullet trace with penetration, impacts and tracers (1 function, `g_bullet.cpp`).
 - Core/game: script entity field accessors, vehicle path node strings, HUD element setters, zone map lookups, small script builtins (59 functions, `scr_entfields.cpp`, `hud_elem_fields.cpp`, `stream_zonemaps.cpp`, `scr_small.cpp`).
 - Large (team: writer, tester, reviewer): the player's capsule pushed out of entities, brushes and triangles (1 function, `g_capsule_push.cpp`).
+- Large (team): the world trees' box and capsule trace (1 function, `cm_trace_world.cpp`).
