@@ -14,3 +14,5 @@
 #include "ai_game_small3.h"
 #include "cg_com_small3.h"
 #include "sv_cm_small3.h"
+#include "eng_small.h"
+#include "rest_small.h"

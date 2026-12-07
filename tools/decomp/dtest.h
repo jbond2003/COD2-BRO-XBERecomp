@@ -91,7 +91,7 @@ inline std::set<uint32_t>& StandD() {
 inline uint32_t g_stack_top = 0;
 inline void Log(X86Context& c, uint32_t fn) {
     uint32_t p = R32(g_scratch);
-    if (p + 0x80 > g_scratch + 0x1000) return;
+    if (p + 0x80 > g_scratch + 0x1000) p = g_scratch + 8;  // full: wrap round (both runs wrap at the same call)
     // stand-in calls so far, from the log position (in guest memory: the checker puts it back for the second run)
     const uint32_t n = (p - g_scratch - 8) / 100;
     uint32_t v[] = {fn, c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi, c.ebp, c.esp,
