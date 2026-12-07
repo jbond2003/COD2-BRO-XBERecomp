@@ -17,3 +17,20 @@
 | Cmd_Noclip_f (the noclip cheat toggled, with its message) | 0x002514F0 | qcommon_cmd.cpp | as Cmd_UFO_f: 40 made-up calls through the checker, all identical |
 | Cmd_Notarget_f (the notarget cheat toggled, with its message) | 0x002515A0 | qcommon_cmd.cpp | as Cmd_UFO_f: 40 made-up calls through the checker, all identical |
 | Cmd_God_f (the god cheat toggled, with its message) | 0x00251640 | qcommon_cmd.cpp | as Cmd_UFO_f: 40 made-up calls through the checker, all identical |
+| Stream_LoadLgrid (a light grid's offsets relocated, the grid put in its manager's slot) | 0x0028D0E0 | stream_load.cpp | instruction by instruction; checked in play (the level's call), identical |
+| Stream_LoadAitb (an AI table's pointer table relocated, the table put in its manager's slot) | 0x0028D120 | stream_load.cpp | instruction by instruction; checked in play (the level's call), identical |
+| Stream_LoadFli (the zone list file handed to Pak_ParseFli with the zone manager) | 0x0028E030 | stream_load.cpp | instruction by instruction; checked in play (front end and level), identical |
+| Stream_LoadDb (a database file's pointer table relocated, the file put in its manager's slot) | 0x0028EE20 | stream_load.cpp | instruction by instruction; checked in play, identical |
+| Stream_LoadIb (an index buffer's pointer table relocated, the buffer put in the texture manager's slot) | 0x0028EE50 | stream_load.cpp | instruction by instruction; checked in play, 10+ calls, all identical |
+| Stream_LoadBmips (the mip bank's pointer table relocated, given its slot and made the texture manager's) | 0x0028EE80 | stream_load.cpp | instruction by instruction; checked in play, identical |
+| Stream_LoadFdf (a font registered with the texture manager) | 0x0028FC60 | stream_load.cpp | instruction by instruction, the registers the callee is given as in the game; checked in play, identical |
+| Stream_LoadLpth (a path file's offsets relocated; a type 9 file made the level's path) | 0x002906F0 | stream_load.cpp | instruction by instruction; checked in play (the level's call), identical |
+| Stream_LoadXmb (a model's table relocated, its parts resolved, the model put in its manager's slot) | 0x00290730 | stream_load.cpp | instruction by instruction; checked in play, 10+ calls, all identical |
+| Stream_LoadZpth (the zone's path file handed to the level) | 0x00290DF0 | stream_load.cpp | instruction by instruction; checked in play, identical |
+| Stream_LoadXmpb (a skinned model's table relocated, its skeletons resolved, the model put in its manager's slot) | 0x00291300 | stream_load.cpp | instruction by instruction; checked in play, 10+ calls, all identical |
+| Stream_LoadZbb (the zone's bounding boxes parsed) | 0x00291920 | stream_load.cpp | instruction by instruction; checked in play, identical |
+
+Left out this round:
+- Stream_LoadIfl, Stream_LoadDdsmp, Stream_LoadDds (0x290E10, 0x290E30, 0x290E50): their callee Stream_LoadTexture starts file reads; checking them in play crashes the front end at the profile load now and then (host file state), so by the host-file rule they stay out.
+- Stream_LoadStb (0x28EE00): its string table callee changes a counter the host also moves (orig 3DF1, decomp 3DF2 on its first call), and runs with it checked crashed at the profile load; left out.
+- Pak_ParseFli (0x28CBD0): reached only nested inside Stream_LoadFli (where the checker runs the decompiled version on both sides), and a made-up test needs a fresh, not yet relocated list file; left out.
