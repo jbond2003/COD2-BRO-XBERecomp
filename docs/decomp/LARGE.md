@@ -66,4 +66,3 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0xCCEF0 | MovieVid_PredictDualPrime | 493 | MPEG dual prime prediction |
 | 0xCD6E0 | MovieVid_DecodeMacroblocks | 650 | the slice decoder's main loop |
 | 0x238C50 | R_ClipPortalWinding | 1171 | very long clipping code |
-| 0x294610 | MatrixInverse4x4 | 446 | long float code (x87 and SSE) |

@@ -2,7 +2,8 @@
 // and cosine of its angle, from a rotation vector and between two vectors, a quaternion from a rotation vector, a
 // quaternion to a 4x4 matrix and back, a rigid 4x4 matrix inverted, a fast arc cosine, a ray's fraction to a plane,
 // angle differences wrapped into [-180, 180] (one angle, two angles against the view's, three against another set),
-// 2D and 3D distances, the pitch of a plane along a yaw, and a rotation matrix's angles.
+// 2D and 3D distances, the pitch of a plane along a yaw, a rotation matrix's angles, and a general 4x4 matrix
+// inverted.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
@@ -95,6 +96,15 @@ float SseLength(float x, float y, float z, uint32_t zero, uint32_t three, uint32
     v = v * x0;
     v = v * g(half);
     return v;
+}
+
+// one cofactor of a 4x4 inverse: (p1 + p2 + p3) - (q1 + q2 + q3), each sum left to right
+float Cofactor(float p1, float p2, float p3, float q1, float q2, float q3) {
+    float p = p1 + p2;
+    p = p + p3;
+    float q = q1 + q2;
+    q = q + q3;
+    return p - q;
 }
 
 }  // namespace
@@ -544,6 +554,61 @@ void MatrixToAngles(X86Context& c, uint32_t angles, uint32_t m, uint32_t left) {
     at<float>(angles, 8) = c.xmm[1].f[0];
 }
 
+// MatrixInverse4x4: the inverse of a general 4x4 matrix (rows of four floats) by cofactors (Intel's SSE sample):
+// products of pairs from the last two columns of the lower rows give the first two output rows, products from the
+// first two columns of the upper rows the last two; each is the transposed cofactor. The determinant is the first input
+// column against the first output row, and every output word is scaled by 1.0 (0x0083eb20) over it. All of in is read
+// before out is written, so out may be in. eax out + 0x48, ecx 0, xmm0 the last output word, xmm1 the scale
+void MatrixInverse4x4(X86Context& c, uint32_t in, uint32_t out) {
+    float m[16];
+    for (uint32_t i = 0; i < 16; i++) m[i] = at<float>(in, i * 4);
+    // pairs from rows 1 to 3, columns 2 and 3
+    const float p0 = m[15] * m[10], p1 = m[11] * m[14], p2 = m[6] * m[15], p3 = m[7] * m[14];
+    const float p4 = m[6] * m[11], p5 = m[7] * m[10], p6 = m[2] * m[15], p7 = m[3] * m[14];
+    const float p8 = m[2] * m[11], p9 = m[3] * m[10], p10 = m[2] * m[7], p11 = m[3] * m[6];
+    float r[16];
+    r[0] = Cofactor(m[13] * p4, m[9] * p3, m[5] * p0, m[13] * p5, m[9] * p2, m[5] * p1);
+    r[1] = Cofactor(m[13] * p9, m[9] * p6, m[1] * p1, m[13] * p8, m[9] * p7, m[1] * p0);
+    r[2] = Cofactor(m[13] * p10, m[5] * p7, m[1] * p2, m[13] * p11, m[5] * p6, m[1] * p3);
+    r[3] = Cofactor(m[9] * p11, m[5] * p8, m[1] * p5, m[9] * p10, m[5] * p9, m[1] * p4);
+    r[4] = Cofactor(m[12] * p5, m[8] * p2, m[4] * p1, m[12] * p4, m[8] * p3, m[4] * p0);
+    r[5] = Cofactor(m[12] * p8, m[0] * p0, m[8] * p7, m[12] * p9, m[0] * p1, m[8] * p6);
+    r[6] = Cofactor(m[12] * p11, m[0] * p3, m[4] * p6, m[12] * p10, m[0] * p2, m[4] * p7);
+    r[7] = Cofactor(m[0] * p4, m[8] * p10, m[4] * p9, m[0] * p5, m[8] * p11, m[4] * p8);
+    // pairs from rows 0 to 3, columns 0 and 1
+    const float q0 = m[8] * m[13], q1 = m[12] * m[9], q2 = m[4] * m[13], q3 = m[12] * m[5];
+    const float q4 = m[4] * m[9], q5 = m[8] * m[5], q6 = m[0] * m[13], q7 = m[12] * m[1];
+    const float q8 = m[0] * m[9], q9 = m[8] * m[1], q10 = m[0] * m[5], q11 = m[4] * m[1];
+    r[8] = Cofactor(q3 * m[11], m[7] * q0, q4 * m[15], m[7] * q1, q2 * m[11], q5 * m[15]);
+    r[9] = Cofactor(m[3] * q1, q6 * m[11], q9 * m[15], q7 * m[11], m[3] * q0, q8 * m[15]);
+    r[10] = Cofactor(q7 * m[7], m[3] * q2, q10 * m[15], m[3] * q3, q6 * m[7], q11 * m[15]);
+    r[11] = Cofactor(m[3] * q5, q8 * m[7], q11 * m[11], m[3] * q4, q9 * m[7], q10 * m[11]);
+    r[12] = Cofactor(q5 * m[14], m[6] * q1, q2 * m[10], q4 * m[14], m[6] * q0, q3 * m[10]);
+    r[13] = Cofactor(q8 * m[14], m[2] * q0, q7 * m[10], q9 * m[14], m[2] * q1, q6 * m[10]);
+    r[14] = Cofactor(m[2] * q3, q6 * m[6], q11 * m[14], q7 * m[6], m[2] * q2, q10 * m[14]);
+    r[15] = Cofactor(m[2] * q4, q9 * m[6], q10 * m[10], m[2] * q5, q8 * m[6], q11 * m[10]);
+    for (uint32_t i = 0; i < 16; i++) at<float>(out, i * 4) = r[i];
+    // the determinant, from the output as written (out may be in)
+    const float d2 = at<float>(out, 8) * m[8];
+    const float d3 = at<float>(out, 12) * m[12];
+    const float d0 = m[0] * at<float>(out, 0);
+    const float d1 = at<float>(out, 4) * m[4];
+    float det = d2 + d3;
+    det = det + d0;
+    det = det + d1;
+    const float scale = g(kOne) / det;
+    float last = 0.0f;
+    for (uint32_t i = 0; i < 16; i++) {
+        float& v = at<float>(out, i * 4);
+        last = (i & 3) == 3 ? scale * v : v * scale;  // the fourth word of each row as scale times it
+        v = last;
+    }
+    c.eax = out + 0x48;
+    c.ecx = 0;
+    c.xmm[0].u[0] = Bits(last), c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
+    c.xmm[1].u[0] = Bits(scale), c.xmm[1].u[1] = c.xmm[1].u[2] = c.xmm[1].u[3] = 0;
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -660,5 +725,11 @@ DECOMP_FUNC(002A26A0) {
 // AxisToAngles: the angles in eax, the axes in ecx (three vectors of three floats)
 DECOMP_FUNC(002A27F0) {
     decomp::MatrixToAngles(ctx, ctx.eax, ctx.ecx, 0x0C);
+    decomp::ReturnCdecl(ctx);
+}
+
+// MatrixInverse4x4: in in eax, out in ecx
+DECOMP_FUNC(00294610) {
+    decomp::MatrixInverse4x4(ctx, ctx.eax, ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
