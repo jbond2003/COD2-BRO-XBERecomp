@@ -1,5 +1,5 @@
 // The client game's setup and commands: config strings and server info, cvars, console commands and the scores
-// toggle.
+// toggle, and the status label.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -1258,6 +1258,69 @@ uint32_t CG_DrawRotatedQuadPic(uint32_t corners, uint32_t args) {
     return Call(title_global<uint32_t>(0x0092853C), {L + 8, at<uint32_t>(args, 8), at<uint32_t>(args, 0xC)});
 }
 
+
+namespace {
+// CG_DrawStatusLabel: the status label (config string 0x9606ec) drawn when it is set and not 0x832430 (stricmp
+// 0x1f1443): its colour from config string 0x9606f0's number (atof) clamped to 0..1, red to yellow up to the double
+// 0.5 (0x83ecb0), yellow to green above it (the scale 0x83eba8), drawn at 345, 217, scale 1/3, style 3 by the text
+// draw pointer 0x928578; below it at 345, 235 in white with the alpha 0x83ed28, config string 0x9606f4's text through
+// 0x27b9f0 (eax the text, the default 0x83521c). The colour is a local of the game's frame
+uint32_t CG_DrawStatusLabel() {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t cs = title_global<uint32_t>(0x009606EC);
+    if (cs == 0) return cs;
+    ctx.esp = entry - 0x18;  // sub esp 0x14, push esi
+    auto done = [&](uint32_t eax) {
+        ctx.esp = entry;
+        return eax;
+    };
+    const uint32_t label = cs + 6;
+    if (label == 0 || title_global<uint8_t>(label) == 0) return done(cs);
+    uint32_t eax = Call(0x001F1443, {label, 0x00832430});
+    if (eax == 0) return done(eax);
+    const uint32_t value = title_global<uint32_t>(0x009606F0);
+    const float number = Atof(value != 0 ? value + 6 : 0);
+    const uint32_t f = entry - 0x14, color = entry - 0x10;
+    title_global<float>(f) = number;
+    const float one = g(0x0083EB20);
+    title_global<float>(color + 0x0C) = one;
+    title_global<float>(color + 0x08) = 0.0f;
+    float v;
+    if (double(number) > double(one)) {
+        v = one;
+        title_global<float>(f) = v;
+    } else {
+        v = number;
+        if (0.0f > v) {
+            v = 0.0f;
+            title_global<float>(f) = v;
+        }
+    }
+    if (double(title_global<float>(f)) > title_global<double>(0x0083ECB0)) {
+        float r = one - v;
+        r = r * g(0x0083EBA8);
+        title_global<float>(color) = r;
+        title_global<float>(color + 4) = one;
+    } else {
+        title_global<float>(color) = one;
+        title_global<float>(color + 4) = v * g(0x0083EBA8);
+    }
+    const uint32_t draw = title_global<uint32_t>(0x00928578);
+    Call(draw, {0x43AC8000, 0x43590000, 0, 0x3EAAAAAB, color, label, 0, 0, 3});
+    const uint32_t name = title_global<uint32_t>(0x009606F4);
+    const uint32_t text = CallRegs(0x0027B9F0, {{&X86Context::eax, name != 0 ? name + 6 : 0}, {&X86Context::esi, label}}, {0x0083521C});
+    {
+        StackDepth argument(4);  // the default stays on the stack
+        title_global<float>(color) = g(0x0083EB20);
+        title_global<float>(color + 4) = g(0x0083EB20);
+        title_global<float>(color + 8) = g(0x0083EB20);
+        title_global<float>(color + 0x0C) = g(0x0083ED28);
+        eax = CallRegs(draw, {{&X86Context::esi, label}}, {0x43AC8000, 0x436B0000, 0, 0x3EAAAAAB, color, text, 0, 0, 3});
+    }
+    return done(eax);
+}
+}  // namespace
 }  // namespace decomp
 
 DECOMP_FUNC(002766A0) {
@@ -1500,5 +1563,10 @@ DECOMP_FUNC(00278150) {
 // esi the corners, xmm0 the angle; x, y, material, word; cdecl
 DECOMP_FUNC(0027CDC0) {
     ctx.eax = decomp::CG_DrawRotatedQuadPic(ctx.esi, ctx.esp + 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0027D180) {
+    ctx.eax = decomp::CG_DrawStatusLabel();
     decomp::ReturnCdecl(ctx);
 }

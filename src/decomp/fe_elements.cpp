@@ -1250,3 +1250,101 @@ DECOMP_FUNC(0032AF10) {
     ctx.eax = decomp::UIText_SetTransform(ctx.ecx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
     ctx.esp += 4 + 8;
 }
+
+// UIText_DrawLines and its text colour.
+namespace decomp {
+namespace {
+
+// UIText_DrawLines (thiscall: the text; the first line and the end, ret 8): when the text is shown (its +0x30 method)
+// the lines from first (at least 0) to end (at most the count +0x78) drawn, each but a hidden one (+0 type 8) or an
+// empty one (its text +0x14 against "", 0x11d7c0) by UITextLine_Draw (0x320ce0, esi the line): the depth (the
+// element's +0x28 method, on the x87 stack), the colour (+0x50, through 0x315cd0 when flag 8 of +0x5c is set; its
+// alpha times the fade +4), the button colour +0x60, the scale +0x38, +0x3c, the button scale +0x64 and drop +0x70.
+// The game keeps the line's offset (32 per line) and the lines left in its two argument slots, and the colours in its
+// frame
+uint32_t UIText_DrawLines(uint32_t text) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t first_slot = entry + 4, end_slot = entry + 8;
+    const uint32_t colour_local = entry - 0x0C, alpha_local = entry - 8;
+    ctx.esp = entry - 0x10;  // sub esp 0xc, push edi
+    auto done = [&](uint32_t eax) {
+        ctx.esp = entry;
+        return eax;
+    };
+    uint32_t vtable = at<uint32_t>(text, 0);
+    uint32_t eax = CallRegs(at<uint32_t>(vtable, 0x30), {{&X86Context::ecx, text}, {&X86Context::eax, vtable}, {&X86Context::edi, text}}, {});
+    if ((eax & 0xFF) == 0) return done(eax);
+    if (int32_t(kernel::R32(first_slot)) < 0) kernel::W32(first_slot, 0);
+    eax = at<uint32_t>(text, 0x78);
+    if (int32_t(kernel::R32(end_slot)) > int32_t(eax)) kernel::W32(end_slot, eax);
+    const uint32_t base_colour = at<uint32_t>(text, 0x50);
+    ctx.esp = entry - 0x14;  // push esi
+    kernel::W32(colour_local, base_colour);
+    if (at<uint8_t>(text, 0x5C) & 8) {
+        const uint32_t p = CallRegs(0x00315CD0, {{&X86Context::eax, at<uint32_t>(text, 0x14)}, {&X86Context::ecx, base_colour},
+                                                 {&X86Context::edx, base_colour}, {&X86Context::esi, alpha_local},
+                                                 {&X86Context::edi, text}}, {base_colour});
+        kernel::W32(colour_local, kernel::R32(p));
+    }
+    const uint32_t alpha = kernel::R32(colour_local) >> 24;
+    kernel::W32(alpha_local, alpha);
+    ctx.esp = entry - 0x1C;  // push ebx, ebp
+    x87_push(ctx, X87(double(int32_t(alpha)) * double(at<float>(text, 4))));
+    const uint32_t faded = CallRegs(kFtol, {{&X86Context::ecx, alpha}, {&X86Context::edi, text}}, {});
+    const uint32_t colour = ((faded & 0xFF) << 24) | (kernel::R32(colour_local) & 0x00FFFFFFu);
+    const uint32_t button = at<uint32_t>(text, 0x60);
+    kernel::W32(alpha_local, button);
+    const uint32_t first = kernel::R32(first_slot);
+    eax = kernel::R32(end_slot);
+    if (int32_t(first) >= int32_t(eax)) return done(eax);
+    uint32_t offset = first << 5;
+    uint32_t left = eax - first;
+    kernel::W32(first_slot, offset);
+    kernel::W32(end_slot, left);
+    do {
+        const uint32_t line = at<uint32_t>(text, 0x80) + offset;
+        if (at<uint32_t>(line, 0) != 8) {
+            const uint32_t same = CallRegs(0x0011D7C0, {{&X86Context::eax, line + 0x14}, {&X86Context::ecx, at<uint32_t>(line, 0)},
+                                                        {&X86Context::ebx, colour}, {&X86Context::esi, offset},
+                                                        {&X86Context::edi, text}, {&X86Context::ebp, button}},
+                                           {line + 0x14, 0x0082DFEB});
+            if ((same & 0xFF) == 0) {
+                const uint32_t drop = at<uint32_t>(text, 0x70), scale = at<uint32_t>(text, 0x64);
+                const uint32_t sy = at<uint32_t>(text, 0x3C), sx = at<uint32_t>(text, 0x38);
+                ctx.esp = entry - 0x34;  // the six arguments of UITextLine_Draw pushed before the depth is read
+                kernel::W32(entry - 0x20, drop);
+                kernel::W32(entry - 0x24, scale);
+                kernel::W32(entry - 0x28, sy);
+                kernel::W32(entry - 0x2C, sx);
+                kernel::W32(entry - 0x30, button);
+                kernel::W32(entry - 0x34, colour);
+                vtable = at<uint32_t>(text, 0);
+                CallRegs(at<uint32_t>(vtable, 0x28), {{&X86Context::ecx, text}, {&X86Context::edx, vtable}, {&X86Context::eax, sy},
+                                                       {&X86Context::ebx, colour}, {&X86Context::esi, offset},
+                                                       {&X86Context::edi, text}, {&X86Context::ebp, button}}, {});
+                const float depth = float(PopSt0());
+                ctx.esp = entry - 0x1C;
+                CallRegs(0x00320CE0, {{&X86Context::eax, kernel::R32(first_slot)}, {&X86Context::ebx, colour},
+                                      {&X86Context::esi, at<uint32_t>(text, 0x80) + kernel::R32(first_slot)},
+                                      {&X86Context::edi, text}, {&X86Context::ebp, button}},
+                         {std::bit_cast<uint32_t>(depth), colour, button, sx, sy, scale, drop});
+                offset = kernel::R32(first_slot);
+            }
+        }
+        left = kernel::R32(end_slot) - 1;
+        offset += 0x20;
+        kernel::W32(first_slot, offset);
+        kernel::W32(end_slot, left);
+    } while (left != 0);
+    return done(left);
+}
+
+}  // namespace
+}  // namespace decomp
+
+// thiscall: the text in ecx; the first line and the end (ret 8)
+DECOMP_FUNC(0032BAB0) {
+    ctx.eax = decomp::UIText_DrawLines(ctx.ecx);
+    ctx.esp += 4 + 8;
+}

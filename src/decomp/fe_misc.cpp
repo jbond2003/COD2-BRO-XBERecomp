@@ -1,5 +1,6 @@
 // Front-end leftovers, decompiled: the memory unit's "not enough blocks" message and the three free space checks that
-// show it, the profile keyboard's backspace, the HUD weapon name's construction and a save slot's set up.
+// show it, the profile keyboard's backspace, the HUD weapon name's construction, a save slot's set up and the profile
+// menu's choice of a save slot.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -300,6 +301,59 @@ uint32_t FE_CheckStartupStorage(uint32_t screen) {
     return eax;
 }
 
+// FE_ProfileSelect (eax the save slot; the profile menu, ret 4): the menu's +0x34 cleared; with room
+// (MemDlg_CheckFreeSpace2) the slot made current (g_saves +0x11ec); a used slot (the menu's +0x6c + 12 slot) asks
+// first: the overwrite question (0x82ae6c) with its yes (0x82c8b8: 0x334c70) and no (0x82c8a8: 0x30d2f0) buttons, the
+// second selected (+0x22 1, +0x5a 1) and laid out (0x31f4b0); an empty one is taken at once: +0x54 cleared, for a new
+// profile (+0x4c 3) a default profile made in the frame (0x32cf50, its +0 0 and +0xe8 -1), copied into the profile
+// 0x8dce30 (0x311f90) and applied (0x332e20), then the menu's save started (0x334b70)
+uint32_t FE_ProfileSelect(uint32_t slot, uint32_t menu) {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    c.esp = entry - 0x3AC;  // sub esp 0x3a4, push ebp, esi
+    at<uint8_t>(menu, 0x34) = 0;
+    uint32_t eax = CallRegs(0x00335460, {{kEax, slot}, {kEsi, slot}, {&X86Context::ebp, menu}}, {});
+    if ((eax & 0xFF) == 0) {
+        c.esp = entry;
+        return eax;
+    }
+    const uint32_t saves = title_global<uint32_t>(0x0095F480);
+    at<uint32_t>(saves, 0x11EC) = slot;
+    const uint32_t ecx = slot * 3 + 0x1B;
+    c.esp = entry - 0x3B0;  // push edi
+    if (at<uint8_t>(menu, ecx * 4) != 0) {
+        at<uint8_t>(menu, 0x54) = 0;
+        if (at<uint32_t>(menu, 0x4C) == 3) {
+            const uint32_t profile = entry - 0x3A4;
+            title_global<uint8_t>(profile) = 0;
+            kernel::W32(profile + 0xE8, 0xFFFFFFFFu);
+            CallRegs(0x0032CF50, {{kEax, saves}, {kEcx, ecx}, {kEsi, profile}, {&X86Context::ebp, menu}}, {});
+            const uint32_t copy = CallRegs(0x00311F90, {{kEax, 0x008DCE30}, {kEcx, profile}, {kEsi, profile}, {&X86Context::ebp, menu}}, {});
+            CallRegs(0x00332E20, {{kEax, copy}, {kEsi, profile}, {&X86Context::edi, copy}, {&X86Context::ebp, menu}}, {});
+        }
+        eax = CallRegs(0x00334B70, {{kEsi, menu}, {&X86Context::ebp, menu}}, {});
+        c.esp = entry;
+        return eax;
+    }
+    uint32_t mgr = title_global<uint32_t>(0x0095F900);
+    CallRegs(0x003319E0, {{kEax, 0x0082AE6C}, {kEcx, ecx}, {kEdx, mgr}, {kEsi, slot}, {&X86Context::ebp, menu}},
+             {mgr, 0, 0, 0x0082DFEB, 1});
+    CallRegs(0x00012320, {{kEax, title_global<uint32_t>(0x0095F900)}, {kEsi, slot}, {&X86Context::ebp, menu}}, {0x0082C8B8, 0x00334C70});
+    CallRegs(0x00012320, {{kEax, title_global<uint32_t>(0x0095F900)}, {kEsi, slot}, {&X86Context::ebp, menu}}, {0x0082C8A8, 0x0030D2F0});
+    mgr = title_global<uint32_t>(0x0095F900);
+    uint32_t dialog = at<uint32_t>(at<uint32_t>(mgr, 4), (at<uint32_t>(mgr, 0x0C) != 0 ? 1u : 0u) * 4);
+    at<uint16_t>(dialog, 0x22) = 1;
+    at<uint8_t>(dialog, 0x5A) = 1;
+    mgr = title_global<uint32_t>(0x0095F900);
+    const uint32_t index = at<uint32_t>(mgr, 0x0C) != 0 ? 1u : 0u;
+    const uint32_t list = at<uint32_t>(mgr, 4);
+    dialog = at<uint32_t>(list, index * 4);
+    eax = CallRegs(0x0031F4B0, {{kEax, (mgr & ~0xFFu) | 1}, {kEcx, index}, {kEdx, list}, {kEsi, at<uint32_t>(mgr, 0x0C)},
+                                {&X86Context::edi, dialog}, {&X86Context::ebp, menu}}, {});
+    c.esp = entry;
+    return eax;
+}
+
 }  // namespace
 }  // namespace decomp
 
@@ -354,3 +408,10 @@ DECOMP_FUNC(003346E0) {
     ctx.eax = decomp::FE_CheckStartupStorage(decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
 }
+
+// the slot in eax; the profile menu (ret 4)
+DECOMP_FUNC(00338710) {
+    ctx.eax = decomp::FE_ProfileSelect(ctx.eax, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
