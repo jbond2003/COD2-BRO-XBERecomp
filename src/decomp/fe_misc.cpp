@@ -1,6 +1,7 @@
 // Front-end leftovers, decompiled: the memory unit's "not enough blocks" message and the three free space checks that
-// show it, the profile keyboard's backspace, the HUD weapon name's construction, a save slot's set up and the profile
-// menu's choice of a save slot.
+// show it, the profile keyboard's backspace, the HUD weapon name's construction, a save slot's (and every slot's) set
+// up, a profile's defaults, the profile menu's choice of a save slot and its slot texts, the autosave menu's slots
+// read, and the difficulty menu's set up.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -354,6 +355,256 @@ uint32_t FE_ProfileSelect(uint32_t slot, uint32_t menu) {
     return eax;
 }
 
+// SaveSlot_InitAll (the save list, ret 4): every slot set up as by SaveSlot_Init from a default profile made in the
+// game's frame (0x32cf50: its +0xe8 -1; its first byte cleared again for each slot): the name and device, the slot
+// marked used, the profile copied into it (+0x1c, 0xe9 words), its save buffer cleared and given the slot's 0xf3
+// words, its +0x3cc the list's +0x11e6; then the profile written (0xd2620) and the count 4 kept at +0x11e0
+uint32_t SaveSlot_InitAll(uint32_t list) {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    const uint32_t index = entry - 0x3A8, profile = entry - 0x3A4;
+    c.esp = entry - 0x3B8;  // sub esp 0x3a8, push ebx, ebp, esi, edi
+    title_global<uint8_t>(0x008D50DD) = 0;
+    kernel::W32(profile + 0xE8, 0xFFFFFFFFu);
+    CallRegs(0x0032CF50, {{kEsi, profile}}, {});
+    kernel::W32(index, 0);
+    uint32_t i = 0;
+    for (; int32_t(i) < 4; i++) {
+        const uint32_t slot = list + 0x28C + i * 0x3CC, buffer_slot = list + 0x11C0 + i * 4;
+        Call(kStrncpy, {slot, title_global<uint8_t>(0x0095E7F8) != 0 ? 0x0082AB00u : 0x0082AAF8u, 0x19});
+        uint32_t device;
+        {
+            Depth arg(4);  // push 0xc, the strncpy's count, before the call that answers the source
+            device = Call(0x000D0C80, {});
+        }
+        Call(kStrncpy, {slot + 0x3C0, device, 0x0C});
+        Depth args(0x0C);  // the strncpy's arguments stay on the stack
+        at<uint8_t>(list, kernel::R32(index) + 0x11E7) = 1;
+        title_global<uint8_t>(profile) = 0;
+        for (uint32_t k = 0; k < 0xE9 * 4; k += 4) at<uint32_t>(slot + 0x1C, k) = kernel::R32(profile + k);
+        const uint32_t size = Call(0x000D1E10, {0x400});
+        Depth arg(4);  // the 0x400 left on the stack
+        const uint32_t buffer = at<uint32_t>(buffer_slot, 0);
+        for (uint32_t k = 0; k < size; k++) title_global<uint8_t>(buffer + k) = 0;
+        for (uint32_t k = 0; k < 0xF3 * 4; k += 4) at<uint32_t>(at<uint32_t>(buffer_slot, 0), k) = at<uint32_t>(slot, k);
+        at<uint8_t>(at<uint32_t>(buffer_slot, 0), 0x3CC) = at<uint8_t>(list, 0x11E6);
+        kernel::W32(index, kernel::R32(index) + 1);
+    }
+    const uint32_t eax = Call(0x000D2620, {list + 4});
+    at<uint32_t>(list, 0x11E0) = kernel::R32(index);
+    c.esp = entry;
+    return eax;
+}
+
+// Profile_SetDefaults (esi the profile): unless the profiles are locked (0x95ee09; then al that byte) a profile's
+// settings set to their defaults: the volumes 25, the controls and options (+0x10..+0x42), +0x41 set when the cvar
+// 0x929c0c's value (+0x1c) is below 0, +0x4c from the cvar 0x82e084 (default 0x82e098, flag 1; its integer +0x20),
+// +0x50.. +0x5d, the progress words +0x60..+0xdc cleared, +0x2f0..+0x3a0. Answers the cvar's integer
+uint32_t Profile_SetDefaults(uint32_t profile, uint32_t eax) {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    if (title_global<uint8_t>(0x0095EE09) != 0) return (eax & ~0xFFu) | title_global<uint8_t>(0x0095EE09);
+    c.esp = entry - 4;  // push ebx
+    at<uint32_t>(profile, 0x44) = 0x19;
+    at<uint32_t>(profile, 0x48) = 0x19;
+    const uint32_t cvar = title_global<uint32_t>(0x00929C0C);
+    at<uint32_t>(profile, 0x10) = 0;
+    at<uint32_t>(profile, 0x14) = 0xFFFFFFFFu;
+    at<uint32_t>(profile, 0x18) = 0;
+    at<uint32_t>(profile, 0x1C) = 0;
+    at<uint32_t>(profile, 0x20) = 1;
+    at<uint8_t>(profile, 0x24) = 0;
+    at<uint8_t>(profile, 0x25) = 0;
+    for (const uint32_t o : {0x28u, 0x2Cu, 0x30u, 0x34u}) at<uint32_t>(profile, o) = 0;
+    at<uint8_t>(profile, 0xE0) = 0;
+    at<uint32_t>(profile, 0xE4) = 0;
+    at<uint8_t>(profile, 0x38) = 0;
+    at<uint8_t>(profile, 0x39) = 1;
+    at<uint8_t>(profile, 0x3A) = 1;
+    at<uint32_t>(profile, 0x3C) = 0;
+    at<uint8_t>(profile, 0x40) = 0;
+    at<uint8_t>(profile, 0x41) = 0;
+    at<uint8_t>(profile, 0x42) = 1;
+    if (cvar != 0) {
+        for (int i = 0; i < 4; i++) c.xmm[0].u[i] = 0;
+        at<uint8_t>(profile, 0x41) = 0.0f > at<float>(cvar, 0x1C) ? 1 : 0;
+    }
+    eax = at<uint32_t>(CallRegs(0x0029C2D0, {{kEbx, 0}, {kEsi, profile}}, {0x0082E084, 0x0082E098, 1}), 0x20);
+    at<uint32_t>(profile, 0x4C) = eax;
+    at<uint8_t>(profile, 0x50) = 1;
+    at<uint32_t>(profile, 0x54) = 1;
+    at<uint32_t>(profile, 0x58) = 0x32;
+    at<uint8_t>(profile, 0x5C) = 0;
+    at<uint8_t>(profile, 0x5D) = 0;
+    for (uint32_t o = 0x60; o <= 0xDC; o += 4) at<uint32_t>(profile, o) = 0;
+    at<uint32_t>(profile, 0x2F8) = 0;
+    at<uint32_t>(profile, 0x2FC) = 0;
+    at<uint8_t>(profile, 0x39C) = 0;
+    at<uint8_t>(profile, 0x2F0) = 0;
+    at<uint32_t>(profile, 0x2F4) = 0x7FFFFFFF;
+    at<uint8_t>(profile, 0x39D) = 1;
+    at<uint8_t>(profile, 0x39E) = 0;
+    at<uint8_t>(profile, 0x3A0) = 0;
+    c.ecx = 0;  // the game leaves ecx 0
+    c.esp = entry;
+    return eax;
+}
+
+// FE_DifficultyMenu_Init (thiscall: the difficulty menu): its three difficulty pictures (named by 0x82b24c with 0..2
+// in the game's 12-byte frame, found in the panel +0x34 by 0x321650) hidden (their +0x34 method with 0; the
+// panel's element list searched for each, -1 when it is not there, as the game does), the menu refreshed (0x314b20),
+// the background movie opened once (0x332030 of 0x82cacc, then its quad 0x95f458 set full screen by 0x5ded0 and
+// 0x95f91a set), +0x50 1, the first difficulty shown (0x325d60 of 1) and selected (+0x22 1)
+uint32_t FE_DifficultyMenu_Init(uint32_t menu) {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    const uint32_t name = entry - 0x0C;
+    c.esp = entry - 0x18;  // sub esp 0xc, push ebx, edi, esi
+    for (uint32_t i = 0; i < 3; i++) {
+        Call(0x001EE901, {name, 0x0082B24C, i});
+        const uint32_t panel = at<uint32_t>(menu, 0x34);
+        const uint32_t picture = CallRegs(0x00321650, {{kEax, panel}, {kEcx, name}, {kEbx, i}, {kEsi, panel}, {&X86Context::edi, menu}}, {name});
+        const uint32_t list = at<uint32_t>(panel, 0), end = list + at<uint32_t>(panel, 8) * 4;
+        uint32_t index = 0xFFFFFFFFu;
+        for (uint32_t p = list; p != end; p += 4)
+            if (at<uint32_t>(p, 0) == picture) {
+                index = uint32_t(int32_t(p - list) >> 2);
+                break;
+            }
+        const uint32_t element = at<uint32_t>(list, index * 4), vtable = at<uint32_t>(element, 0);
+        CallRegs(at<uint32_t>(vtable, 0x34), {{kEax, picture}, {kEcx, element}, {kEdx, vtable}, {kEbx, i}, {kEsi, end},
+                                              {&X86Context::edi, menu}}, {0});
+    }
+    uint32_t eax = CallRegs(0x00314B20, {{kEcx, menu}, {kEbx, 3}, {&X86Context::edi, menu}}, {});
+    c.esp = entry - 0x14;  // pop esi
+    eax = (eax & ~0xFFu) | title_global<uint8_t>(0x0095F91A);
+    if ((eax & 0xFF) == 0) {
+        eax = CallRegs(0x00332030, {{kEax, eax}, {kEbx, 1}, {&X86Context::edi, menu}}, {0x0082CACC});  // it may set only al
+        if (eax & 0xFF) {
+            eax = Call(0x0005DED0, {title_global<uint32_t>(0x0095F458), 0, 0, 0x44200000, 0x43F00000});
+            title_global<uint8_t>(0x0095F91A) = 1;
+        }
+    }
+    at<uint32_t>(menu, 0x50) = 1;
+    eax = CallRegs(0x00325D60, {{kEax, eax}, {kEbx, 1}, {&X86Context::edi, menu}}, {1});
+    at<uint16_t>(menu, 0x22) = 1;
+    c.esp = entry;
+    return eax;
+}
+
+// FE_SaveSlotsUpdateText (esi the save slots menu): with no device (+0x36) all four slot items show the "no device"
+// text 0x82ada0 (their +0x30 method); else each slot item (+4: four items) shows "empty" (0x82ad90) when its slot is
+// free (the slot's flag +0x6c, 12 bytes apart) or its name (+0x64, by its +0x34 method); the help text (+0x40, its
+// +0x6c method) is 0x82c37c in mode +0x4c or on a free slot under the selection (+0x22), else 0x82b10c
+uint32_t FE_SaveSlotsUpdateText(uint32_t menu, uint32_t eax) {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    if (at<uint8_t>(menu, 0x36) != 0) {
+        c.esp = entry - 4;  // push edi
+        for (uint32_t k = 0; k < 0x10; k += 4) {
+            const uint32_t items = at<uint32_t>(menu, 4), item = at<uint32_t>(items, k), vtable = at<uint32_t>(item, 0);
+            eax = CallRegs(at<uint32_t>(vtable, 0x30), {{kEax, items}, {kEcx, item}, {kEdx, vtable}, {kEsi, menu}, {&X86Context::edi, k}},
+                           {0x0082ADA0});
+        }
+        c.esp = entry;
+        return eax;
+    }
+    for (uint32_t i = 0; i < 4; i++) {
+        const uint32_t items = at<uint32_t>(menu, 4), item = at<uint32_t>(items, i * 4), vtable = at<uint32_t>(item, 0);
+        if (at<uint8_t>(menu, 0x6C + i * 12) != 0)
+            eax = CallRegs(at<uint32_t>(vtable, 0x30), {{kEax, items}, {kEcx, item}, {kEdx, vtable}, {kEsi, menu}}, {0x0082AD90});
+        else
+            eax = CallRegs(at<uint32_t>(vtable, 0x34), {{kEax, at<uint32_t>(menu, 0x64 + i * 12)}, {kEcx, item}, {kEdx, vtable}, {kEsi, menu}},
+                           {at<uint32_t>(menu, 0x64 + i * 12)});
+    }
+    const uint32_t help = at<uint32_t>(menu, 0x40), vtable = at<uint32_t>(help, 0);
+    uint32_t text = 0x0082C37C;
+    if (at<uint32_t>(menu, 0x4C) == 0) {
+        const uint32_t index = uint32_t(int32_t(at<int16_t>(menu, 0x22)));
+        if (at<uint8_t>(menu, (index + 9) * 12) != 1) text = 0x0082B10C;
+    }
+    return CallRegs(at<uint32_t>(vtable, 0x6C), {{kEcx, help}, {kEdx, vtable}, {kEsi, menu}}, {text});
+}
+
+// a jump to another function at the end of this one (the game's jmp): it runs at the entry esp, on the caller's return
+// address, and leaves eax, ecx and edx as it leaves them
+uint32_t TailCall(uint32_t fn, std::initializer_list<RegArg> regs) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+    return c.eax;
+}
+
+// AutosaveMenu_OnProfilesRead (ebx the autosave menu): after a pending save (+0x51, cleared) the save of the slot
+// +0x4c goes on (0x337f00, a jump: eax the slot, ecx the menu); else the slots looked at (0x8d50dd set, +0x36 cleared):
+// a used slot with a name gives its name (+0x5c - 8) and its time (0x30cd70, +0x5c - 4) and is not free (+0x5c 0;
+// 0x95fd14 from 0x8ddaa8), the autosave slot 0x8dce40 marked changed (+0x36, its id +0x38c kept in 0x8dcf14) when
+// autosaving (0x8dcf10); a used slot without a name is freed; a free slot gets +0x5c 1; when autosaving with every slot
+// free the id is cleared and +0x36 set. Then the texts redone (0x30ccb0), the dialogs refreshed (0x31f6e0) and the front
+// end's save screen told (+0x44 1), or when autosaving told 2 and the save of the slot 0x8dce40 goes on (a jump)
+uint32_t AutosaveMenu_OnProfilesRead(uint32_t menu) {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    if (at<uint8_t>(menu, 0x51) != 0) {
+        at<uint8_t>(menu, 0x51) = 0;
+        return TailCall(0x00337F00, {{kEax, at<uint32_t>(menu, 0x4C)}, {kEcx, menu}});
+    }
+    c.esp = entry - 0x0C;  // push ebp, esi, edi
+    uint32_t saves = title_global<uint32_t>(0x0095F480);
+    title_global<uint8_t>(0x008D50DD) = 1;
+    at<uint8_t>(menu, 0x36) = 0;
+    uint32_t eax = 0;
+    for (uint32_t slot = 0; slot < 4; slot++) {
+        const uint32_t off = slot * 0x3CC, flag = menu + 0x5C + slot * 12;
+        if (at<uint8_t>(saves, slot + 0x11E7) != 0) {
+            eax = saves + off + 0x2A8;
+            if (at<uint8_t>(saves, off + 0x2A8) != 0) {
+                if (title_global<uint8_t>(0x008DCF10) != 0 && slot == title_global<uint32_t>(0x008DCE40) &&
+                    at<uint32_t>(saves, off + 0x38C) != title_global<uint32_t>(0x008DCF14)) {
+                    title_global<uint32_t>(0x008DCF14) = at<uint32_t>(saves, off + 0x38C);
+                    at<uint8_t>(menu, 0x36) = 1;
+                }
+                at<uint32_t>(flag, -8u) = eax;
+                eax = CallRegs(0x0030CD70, {{kEax, eax}, {kEcx, saves}, {kEbx, menu}, {kEsi, slot}, {&X86Context::edi, flag},
+                                            {&X86Context::ebp, off}}, {});
+                saves = title_global<uint32_t>(0x0095F480);
+                at<uint32_t>(flag, -4u) = eax;
+                at<uint8_t>(flag, 0) = 0;
+                c.xmm[0].u[0] = title_global<uint32_t>(0x008DDAA8);  // movss: xmm0 the float, its upper lanes 0
+                c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
+                title_global<uint32_t>(0x0095FD14) = c.xmm[0].u[0];
+                continue;
+            }
+            at<uint8_t>(saves, slot + 0x11E7) = 0;
+        }
+        at<uint8_t>(flag, 0) = 1;
+    }
+    if (title_global<uint8_t>(0x008DCF10) != 0) {
+        bool all_free = true;
+        for (uint32_t slot = 0; slot < 4; slot++)
+            if (at<uint8_t>(menu, 0x5C + slot * 12) == 0) all_free = false;
+        if (all_free) {
+            title_global<uint32_t>(0x008DCF14) = 0;
+            at<uint8_t>(menu, 0x36) = 1;
+        }
+    }
+    CallRegs(0x0030CCB0, {{kEsi, menu}}, {});
+    eax = CallRegs(0x0031F6E0, {{kEax, title_global<uint32_t>(0x0095F900)}, {kEsi, menu}}, {});
+    const uint32_t screen = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F8FC), 4), 0x1C);
+    c.esp = entry;
+    if (title_global<uint8_t>(0x008DCF10) == 0) {
+        at<uint32_t>(screen, 0x44) = 1;
+        return title_global<uint32_t>(0x0095F8FC);
+    }
+    at<uint32_t>(screen, 0x44) = 2;
+    return TailCall(0x00337F00, {{kEax, title_global<uint32_t>(0x008DCE40)}, {kEcx, menu}});
+}
+
 }  // namespace
 }  // namespace decomp
 
@@ -415,3 +666,33 @@ DECOMP_FUNC(00338710) {
     ctx.esp += 4 + 4;
 }
 
+
+// the save list (ret 4)
+DECOMP_FUNC(0032D200) {
+    ctx.eax = decomp::SaveSlot_InitAll(decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the profile in esi
+DECOMP_FUNC(0032CF50) {
+    ctx.eax = decomp::Profile_SetDefaults(ctx.esi, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// thiscall: the difficulty menu in ecx
+DECOMP_FUNC(00338D70) {
+    ctx.eax = decomp::FE_DifficultyMenu_Init(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the save slots menu in esi
+DECOMP_FUNC(00312690) {
+    ctx.eax = decomp::FE_SaveSlotsUpdateText(ctx.esi, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the autosave menu in ebx
+DECOMP_FUNC(003381C0) {
+    ctx.eax = decomp::AutosaveMenu_OnProfilesRead(ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
