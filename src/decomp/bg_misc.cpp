@@ -1,6 +1,6 @@
 // Shared player code of the game module: weapon lookups and ammo, the player's inventory slots, the pmove helpers
 // (pm at 0x0092eff4, its player state first), player events, the player state copied into its entity state, the move
-// scale, weapon spread and a trajectory's velocity.
+// scale, weapon spread and a trajectory's position and velocity.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -353,6 +353,201 @@ void BG_EvaluateTrajectoryDelta(uint32_t tr, int32_t time, uint32_t result, uint
     at<float>(result, 8) = 0.0f;
 }
 
+// a trajectory's position at time into result, by its type (+0; the game's jump table): the stationary ones (0, 1, 8)
+// and unknown types their base (+0xc; an unknown one zero), the linear ones base + delta (+0x18) * t (3 stops at the
+// end), the sine one base + delta * sin(cycle), the gravity ones linear less gravity (times 1, +0x0083066c or, with t
+// once, +0x0083eca0) * t^2 / 2 on z, and two that accelerate (9) or decelerate (10) along the delta's direction at its
+// length per duration until the end (start +4, duration +8; t in seconds). Like the game's code it leaves eax, ecx,
+// edx and the SSE registers as its branch leaves them, and writes its frame (ebp pushed, esp aligned to 16 less 0x20)
+void BG_EvaluateTrajectory(uint32_t tr, int32_t time, uint32_t result) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry_esp = ctx.esp;
+    const uint32_t frame = ((entry_esp - 4) & ~15u) - 0x20;
+    at<uint32_t>(entry_esp - 4, 0) = ctx.ebp;
+    at<uint32_t>(frame, 0) = ctx.esi;
+    const uint32_t type = at<uint32_t>(tr, 0);
+    ctx.ecx = type;
+    const uint32_t target = type > 10 ? 0x002D66C0 : JumpTarget(0x002D66D8, type);
+    const auto low = [&](int reg, float v) {  // a movss load: the low lane set, the others cleared
+        ctx.xmm[reg].f[0] = v;
+        ctx.xmm[reg].u[1] = ctx.xmm[reg].u[2] = ctx.xmm[reg].u[3] = 0;
+    };
+    const auto seconds = [&](uint32_t elapsed) { return float(Wrap(elapsed)) * g(0x0083EB4C); };
+    // result = base + delta * t, one SSE operation at a time
+    const auto linear = [&](float t) {
+        float v = 0.0f;
+        for (uint32_t i = 0; i < 12; i += 4) {
+            v = at<float>(tr, 0x18 + i);
+            v = v * t;
+            v = v + at<float>(tr, 0xC + i);
+            at<float>(result, i) = v;
+        }
+        low(1, v);
+    };
+    switch (target) {
+    case 0x002D62DE:  // stationary: the base, word by word
+        ctx.eax = at<uint32_t>(tr, 0xC);
+        at<uint32_t>(result, 0) = ctx.eax;
+        ctx.ecx = at<uint32_t>(tr, 0x10);
+        at<uint32_t>(result, 4) = ctx.ecx;
+        ctx.edx = at<uint32_t>(tr, 0x14);
+        at<uint32_t>(result, 8) = ctx.edx;
+        return;
+    case 0x002D62F4: {  // linear
+        ctx.eax = uint32_t(time) - at<uint32_t>(tr, 4);
+        const float t = seconds(ctx.eax);
+        ctx.xmm[0].f[0] = t;
+        linear(t);
+        return;
+    }
+    case 0x002D633E: {  // linear until the end
+        const uint32_t start = at<uint32_t>(tr, 4);
+        const uint32_t end = at<uint32_t>(tr, 8) + start;
+        ctx.edx = start, ctx.ecx = end;
+        ctx.xmm[1] = X86Xmm{};
+        const int32_t at_time = time > Wrap(end) ? Wrap(end) : time;
+        ctx.eax = uint32_t(at_time) - start;
+        float t = seconds(ctx.eax);
+        ctx.xmm[0].f[0] = t;
+        if (0.0f > t) {
+            ctx.xmm[0] = ctx.xmm[1];
+            t = ctx.xmm[0].f[0];
+        }
+        linear(t);
+        return;
+    }
+    case 0x002D6305: {  // sine: the game keeps time - start in its frame (+0xc)
+        ctx.eax = uint32_t(time) - at<uint32_t>(tr, 4);
+        at<uint32_t>(frame, 0xC) = ctx.eax;
+        double v = double(at<int32_t>(frame, 0xC));
+        v = X87(v / double(at<int32_t>(tr, 8)));
+        v = X87(v * double(g(0x0083EDAC)));
+        v = std::sin(v);
+        ctx.fsw &= uint16_t(~0x400u);
+        for (uint32_t i = 0; i < 12; i += 4) {
+            double c = X87(v * double(at<float>(tr, 0x18 + i)));
+            c = X87(c + double(at<float>(tr, 0xC + i)));
+            at<float>(result, i) = float(c);
+        }
+        return;
+    }
+    case 0x002D63A1:  // gravity
+    case 0x002D63FB:  // gravity times +0x0083066c
+    case 0x002D645A: {  // gravity times +0x0083eca0, t once
+        const uint32_t start = at<uint32_t>(tr, 4);
+        ctx.ecx = start;
+        ctx.eax = uint32_t(time) - start;
+        const float t = seconds(ctx.eax);
+        ctx.xmm[0].f[0] = t;
+        linear(t);
+        float fall = g(kGravity);
+        if (target == 0x002D63FB) fall = fall * g(0x0083066C);
+        if (target == 0x002D645A) fall = fall * g(0x0083ECA0);
+        else fall = fall * t;
+        fall = fall * t;
+        fall = fall * g(0x0083EB24);
+        float z = at<float>(result, 8);
+        z = z - fall;
+        at<float>(result, 8) = z;
+        low(0, z);
+        low(1, fall);
+        return;
+    }
+    case 0x002D64D2:    // accelerating
+    case 0x002D65B6: {  // decelerating
+        const bool accelerate = target == 0x002D64D2;
+        // the speed: the delta's length (x87) over the duration in seconds
+        const double z = at<float>(tr, 0x20);
+        const uint32_t duration = at<uint32_t>(tr, 8);
+        const double y = at<float>(tr, 0x1C);
+        at<uint32_t>(frame, 8) = duration;
+        const double x = at<float>(tr, 0x18);
+        const uint32_t start = at<uint32_t>(tr, 4);
+        const float dz = at<float>(tr, 0x20);
+        double sum = X87(x * x);
+        const uint32_t end = duration + start;
+        const double yy = X87(y * y);
+        const int32_t at_time = time > Wrap(end) ? Wrap(end) : time;
+        const float t = seconds(uint32_t(at_time) - start);
+        sum = X87(sum + yy);
+        const double zz = X87(z * z);
+        at<float>(frame, 0x18) = dz;
+        const float dy = at<float>(tr, 0x1C);
+        at<float>(frame, 0xC) = t;
+        const float dx = at<float>(tr, 0x18);
+        sum = X87(sum + zz);
+        at<float>(frame, 0x1C) = dx;
+        at<float>(frame, 0x14) = dy;
+        at<float>(frame, 0x10) = dx;
+        const double length = X87(std::sqrt(sum));
+        const double secs = X87(double(at<int32_t>(frame, 8)) * double(g(0x0083EB4C)));
+        at<float>(frame, 8) = float(X87(length / secs));
+        // the direction into result (all 16 bytes) by Vec4Normalize of the frame's copy of the delta (+0x10)
+        for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].u[i] = at<uint32_t>(frame, 0x10 + i * 4);
+        low(1, dy);
+        ctx.eax = frame + 0x10, ctx.ecx = start, ctx.edx = end;
+        ctx.esi = result, ctx.ebp = entry_esp - 4, ctx.esp = frame;
+        CallRet(accelerate ? 0x002D6562 : 0x002D6646, 0x002A3240, {});
+        x87_pop(ctx);
+        if (accelerate) {  // base + direction * speed * t^2 / 2
+            const float t2 = at<float>(frame, 0xC);
+            float s = at<float>(frame, 8);
+            s = s * t2;
+            s = s * t2;
+            s = s * g(0x0083EB24);
+            float v = 0.0f;
+            for (uint32_t i = 0; i < 8; i += 4) {
+                v = s * at<float>(result, i);
+                v = v + at<float>(tr, 0xC + i);
+                at<float>(result, i) = v;
+            }
+            float w = s * at<float>(result, 8);
+            w = w + at<float>(tr, 0x14);
+            at<float>(result, 8) = w;
+            low(0, w);
+            low(1, v);
+        } else {  // base + delta * t + direction * speed * t^2 * +0x0083eb28
+            const float t2 = at<float>(frame, 0xC);
+            float px = at<float>(tr, 0x18);
+            float pz = at<float>(tr, 0x20);
+            float s = at<float>(frame, 8);
+            s = s * t2;
+            s = s * t2;
+            s = s * g(0x0083EB28);
+            px = px * t2;
+            px = px + at<float>(tr, 0xC);
+            float py = t2;
+            py = py * at<float>(tr, 0x1C);
+            py = py + at<float>(tr, 0x10);
+            pz = pz * t2;
+            pz = pz + at<float>(tr, 0x14);
+            float v = s * at<float>(result, 0);
+            v = v + px;
+            at<float>(result, 0) = v;
+            v = s * at<float>(result, 4);
+            v = v + py;
+            at<float>(result, 4) = v;
+            float w = s * at<float>(result, 8);
+            w = w + pz;
+            at<float>(result, 8) = w;
+            low(0, w);
+            low(1, py);
+            low(2, v);
+            low(3, px);
+            low(4, pz);
+        }
+        ctx.esi = at<uint32_t>(frame, 0), ctx.ebp = at<uint32_t>(entry_esp - 4, 0), ctx.esp = entry_esp;
+        return;
+    }
+    default:  // an unknown type: zero
+        ctx.xmm[0] = X86Xmm{};
+        at<float>(result, 8) = 0.0f;
+        at<float>(result, 4) = 0.0f;
+        at<float>(result, 0) = 0.0f;
+        return;
+    }
+}
+
 // the weapon's spread for the player's stance: weapon def +0x64c standing, +0x650 crouched, +0x654 prone (aiming down
 // the sights: +0x7b8, +0x7bc, +0x7c0) by pm_flags (+0x2c bits 1 prone, 2 crouched); while the view height (+0xac) moves
 // to its target (+0xb4) since +0xb0, blended from the old stance's value: 400 ms into prone or, without +0xb8, into
@@ -581,5 +776,11 @@ DECOMP_FUNC(002B4D80) {
 // the end in esi, the axis and start in edi; the spread in degrees on the stack
 DECOMP_FUNC(002D5BF0) {
     decomp::Bullet_RandomSpreadFixed(ctx.esi, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the time in eax, the trajectory in edi, the result in ecx
+DECOMP_FUNC(002D62C0) {
+    decomp::BG_EvaluateTrajectory(ctx.edi, int32_t(ctx.eax), ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }

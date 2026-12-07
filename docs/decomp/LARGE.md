@@ -4,7 +4,6 @@ Collected from the agents' docs/decomp/large.md lists.
 
 | Address | Name | Instructions | Why it is hard |
 |---|---|---|---|
-| 0x002D62C0 | BG_EvaluateTrajectory | 278 | every trajectory type in one switch, x87 and SSE math (sin, gravity, sine and delta moves) to be matched bit for bit |
 | 0x002D6BA0 | G_InitGentity | 225 | the entity's whole initial state, handle slots, pools and the script object; mostly reached at level load |
 | 0x00044EE0 | Water_GetHeight | 305 | packed SSE math over the water grid in an aligned frame |
 | 0x00267E10 | Player_UpdateCursorHints | 312 | many traces and entity cases each frame |
