@@ -3105,6 +3105,7 @@
 | FS_FreeFileList (a file list's names freed, then the list) | 0x002979F0 | qcommon_cmd.cpp | instruction by instruction; not reached in play: 60 made-up lists (none, empty, up to 5 names) through the checker, all identical, eax, ecx and edx too |
 | Loc_Init (the localization cvar, the language flag for languages 8 to 12, the language cvar set, the strings loaded) | 0x002CA9E0 | qcommon_cmd.cpp | instruction by instruction; checked in play (its boot call), identical |
 | Panel_CreateText (a panel's text element made from its record in the panel file: font, colour, alignment, wrap, scale, line count, position; a plain text for one line, a UIText otherwise, added to the panel) | 0x0032BD00 | fe_panels.cpp | instruction by instruction; checked in play (341 front-end calls, 10 compared, all identical) and 360 made-up records with the game's fonts on fork tests, all identical, every alignment, line-count and scale path taken; a planted change was caught |
+| RE_DrawTextExt (a line of text drawn in a colour, with an optional leading colour code, and with "{button}" tokens drawn as their pictures or names) | 0x23F570 | tr_text.cpp | instruction by instruction; checked in play (200 calls, all identical) and on 3,000 made-up cases (random texts with colour codes, button tokens, braces, fonts, colours and picture sizes), all identical; every path taken but one the code cannot reach (nothing after the last token with no text left); a planted change of one part in ten thousand caught on 771 cases |
 
 ## Log
 
@@ -3471,3 +3472,5 @@
   notarget, god, spawn point, where); command, cvar, network channel and localization setup, file list free; stream
   loaders of a zone's small files (32 functions, `qcommon_cmd.cpp`, `stream_load.cpp`).
 - Large: a panel's text element created from its record (font, lines, alignment) (1 function, `fe_panels.cpp`).
+- Large: text drawn with colour codes and button pictures (1 function, `tr_text.cpp`); its game calls keep the
+  game's own return address, which the port's ultrawide text shift (menu_mouse.cpp) looks for.
