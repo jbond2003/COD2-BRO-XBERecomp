@@ -2987,6 +2987,7 @@
 | DialogMgr_Construct (the dialog manager with its state and two dialogs) | 0x00331CB0 | fe_construct.cpp | instruction by instruction; checked in play (1 call) and 20 made-up objects, all identical including eax |
 | UIRoot_Construct (the front end's root, its table and empty menu) | 0x00331E90 | fe_construct.cpp | instruction by instruction; checked in play (1 call) and 20 made-up objects, all identical including eax and xmm0 |
 | R_SampleLightGrid (an entity's lighting at a point from the light grid: ambient blended from four samples, the three strongest lights added to the scene) | 0x242E90 | tr_world.cpp | instruction by instruction; 3,000 made-up cases (every path counted, incl. zero-size areas, no area, no output buffer, directional, point and zero-length lights) all identical, planted change caught; checked in play, 300 calls, all identical |
+| R_ModelBoneMatrices (a model's bone matrices worked out in place from each bone's local transform and its parent's matrix) | 0x241FF0 | tr_world.cpp | instruction by instruction; 3,000 made-up cases (every path: LOD skip, no bones, slot and transform clamps, root bones, self-parent, matrices aliasing the bone info) all identical; checked in play, 300 calls, all identical |
 
 ## Log
 
@@ -3332,3 +3333,4 @@
   `cg_hud.cpp`, `fe_construct.cpp`).
 - Large: the entity light grid sample (ambient and directional lights set on the scene) (1 function,
   `tr_world.cpp`).
+- Large: a model's bone matrices worked out in place (1 function, `tr_world.cpp`).
