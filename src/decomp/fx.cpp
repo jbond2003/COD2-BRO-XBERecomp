@@ -10194,3 +10194,76 @@ DECOMP_FUNC(000A2900) {
     ctx.eax = decomp::apsPath_FindSegment(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4));
     ctx.esp += 4 + 0x14;
 }
+
+// An emitter's visibility.
+namespace decomp {
+namespace {
+
+// FxEmitter_UpdateVisibility (thiscall: the emitter): with no camera (0x90259c) the emitter marked culled (flag 8 of
+// +0xae) at distance 0; else its bounds (+0x60) give a centre (0x95990, w set to z) and a radius (0x95d60, on the x87
+// stack), the distance to the camera's position (+0x250: the length by rsqrtss and one Newton step, a zero or NaN
+// square kept as is) less the radius, at least 0, kept at +0xb8, and the culled flag set by the camera's sphere test
+// (0x29200 of the centre and the radius). Its frame is 16-aligned below the entry; answers the test's eax
+uint32_t FxEmitter_UpdateVisibility(uint32_t emitter) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t camera = title_global<uint32_t>(0x0090259C);
+    if (camera == 0) {
+        for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = 0;
+        at<uint8_t>(emitter, 0xAE) |= 8;
+        at<uint32_t>(emitter, 0xB8) = 0;
+        return ctx.eax;
+    }
+    const uint32_t s = (((entry - 4) & ~15u) - 0x34) - 12;  // push ebp, the aligned frame, push ebx, esi, edi
+    ctx.esp = s;
+    const uint32_t centre = s + 0x30, radius_local = s + 0x0C;
+    const uint32_t bounds = emitter + 0x60;
+    CallRegs(0x00095990, {{&X86Context::eax, centre}, {&X86Context::ecx, bounds}, {&X86Context::ebx, camera},
+                          {&X86Context::esi, emitter}, {&X86Context::edi, bounds}}, {centre});
+    at<uint32_t>(centre, 0x0C) = at<uint32_t>(centre, 8);
+    CallRegs(0x00095D60, {{&X86Context::ecx, bounds}, {&X86Context::ebx, camera}, {&X86Context::esi, emitter},
+                          {&X86Context::edi, bounds}}, {});
+    const float radius = float(X87_ST(0));
+    x87_pop(ctx);
+    title_global<float>(radius_local) = radius;
+    float d[3];
+    for (uint32_t i = 0; i < 3; i++) {
+        d[i] = at<float>(centre, i * 4) - at<float>(camera, 0x250 + i * 4);
+        d[i] = d[i] * d[i];
+    }
+    float square = d[0] + d[1];
+    square = square + d[2];
+    const float zero = g(0x007C5330);
+    float distance = square;
+    if (!(square == zero || square != square || zero != zero)) {
+        const float y = 1.0f / std::sqrt(square);  // rsqrtss, exact as recompiled
+        const float sy = square * y;
+        const float syy = sy * y;
+        float h = g(0x007C5310) - syy;
+        h = h * sy;
+        distance = h * g(0x007C5320);
+    }
+    float out = distance - title_global<float>(radius_local);
+    if (0.0f > out) out = 0.0f;
+    at<float>(emitter, 0xB8) = out;
+    for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = 0, ctx.xmm[1].u[i] = 0;
+    ctx.xmm[0].f[0] = out;
+    const uint32_t r = std::bit_cast<uint32_t>(title_global<float>(radius_local));
+    const uint32_t eax = CallRegs(0x00029200, {{&X86Context::eax, centre}, {&X86Context::edx, r}, {&X86Context::ebx, camera},
+                                               {&X86Context::esi, emitter}, {&X86Context::edi, bounds}}, {centre, r});
+    if (eax & 0xFF)
+        at<uint8_t>(emitter, 0xAE) |= 8;
+    else
+        at<uint8_t>(emitter, 0xAE) &= 0xF7;
+    ctx.esp = entry;
+    return eax;
+}
+
+}  // namespace
+}  // namespace decomp
+
+// thiscall: the emitter in ecx
+DECOMP_FUNC(000973B0) {
+    ctx.eax = decomp::FxEmitter_UpdateVisibility(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}

@@ -269,6 +269,17 @@ uint32_t BonusMenu_Construct(uint32_t self, uint32_t owner, const BonusLayout& l
     return self;
 }
 
+// LoadMaubeugeMenu_Construct (no items, vtable 0x008295a0): +0x33, +0x34, +0x38, +0x3c and +0x40 cleared
+uint32_t LoadMaubeugeMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 0);
+    at<uint8_t>(self, 0x33) = 0;
+    at<uint32_t>(self, 0x34) = 0;
+    at<uint8_t>(self, 0x38) = 0;
+    Zero32(self, {0x3C, 0x40});
+    at<uint32_t>(self, 0) = 0x008295A0;
+    return self;
+}
+
 // AutosaveMenu_Construct and ProfileMenu_Construct: 4 slots, each slot's +0 flag (12 bytes apart) set
 uint32_t AutosaveMenu_Construct(uint32_t self, uint32_t owner) {
     MenuInit(self, owner, 4);
@@ -460,6 +471,7 @@ MENU_CTOR(00330D60, decomp::BonusMenu_Construct(self, owner, kBonusCharacters))
 MENU_CTOR(00330BB0, decomp::BonusMenu_Construct(self, owner, kBonusVehicles))
 MENU_CTOR(00330C40, decomp::BonusMenu_Construct(self, owner, kBonusWeapons))
 MENU_CTOR(00330DE0, decomp::BonusMenu_Construct(self, owner, kBonusMaterials))
+MENU_CTOR(00330E80, decomp::LoadMaubeugeMenu_Construct(self, owner))
 MENU_CTOR(00330730, decomp::AutosaveMenu_Construct(self, owner))
 MENU_CTOR(003308F0, decomp::ProfileMenu_Construct(self, owner))
 MENU_CTOR(00330820, decomp::MissionSuccessFailMenu_Construct(self, owner))
