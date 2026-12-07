@@ -7,7 +7,6 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x00267E10 | Player_UpdateCursorHints | 312 | many traces and entity cases each frame |
 | 0x00254060 | Vehicle_PlayerInputToMove | 345 | vehicle controls, float math with many branches |
 | 0x002EDA30 | G_FreeEntityContents | 363 | frees an entity's every subsystem; hard to test without freeing live entities |
-| 0x002611E0 | Vehicle_PlaneSlideMove | 533 | plane clipping loop, float exactness |
 | 0x00264060 | Player_GetUseList | 635 | gathering and sorting usable entities |
 | 0x002DE420 | Vehicle_Controller (G_DObjSetBoneRotation) | 1056 | very large bone and controller math |
 | 0x0014D0A0 | BroScr_PanzerIVSetDifficultyHealth | 1102 | very large script builtin |

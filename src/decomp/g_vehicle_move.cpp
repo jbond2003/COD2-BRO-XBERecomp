@@ -1,6 +1,7 @@
 // The server game's vehicles, their move: Vehicle_SlideMove, the vehicle's body (its vehicle slot, entity +0x248) moved
 // by its velocity and kept off the entities around it, then pushed by what it hit; Vehicle_ClipAgainstEntities, a
-// probe's end pushed out of those entities, the brushes and the triangles gathered around it.
+// probe's end pushed out of those entities, the brushes and the triangles gathered around it; Vehicle_PlaneSlideMove,
+// the velocity clipped against the planes it hits, up to five, creasing between two.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -26,6 +27,11 @@ constexpr uint32_t kEntityHandles = 0x0097A968;        // {entity, its handle's 
 constexpr uint32_t kGetEntityMatrix = 0x002DE120;      // G_GetEntityMatrix(ent, out 4x4), stdcall
 constexpr uint32_t kPushPointOutOfBrush = 0x002C6400;  // CM_PushPointOutOfBrush(out; brush in eax, point in esi, radius in xmm2): al
 constexpr uint32_t kPushSphereOutOfTriangle = 0x002D1F30;  // CM_PushSphereOutOfTriangle(radius, v0, v1, v2, plane; point in eax): al
+constexpr uint32_t kGroundPlane = 0x009885B0;          // the vehicle ground trace hit a plane (g_vehicleGroundPlane)
+constexpr uint32_t kGroundNormal = 0x00988580;         // its normal (g_vehicleGroundNormal)
+constexpr uint32_t kVec4Normalize = 0x002A3240;        // Vec4Normalize(vector in eax, out in esi): the length on the x87
+constexpr uint32_t kVec3NormalizeSimd = 0x002A3180;    // a vector (16 bytes, in ecx) normalized in place
+constexpr uint32_t kSvTrace = 0x002E9AF0;              // SV_Trace(results, mins, maxs, end, pass, mask, capsule, 0, 0, 0, 0), ebx start
 
 uint32_t R32(uint32_t a) { return kernel::R32(a); }
 void W32(uint32_t a, uint32_t v) { kernel::W32(a, v); }
@@ -760,6 +766,501 @@ uint32_t Vehicle_SlideMove(uint32_t entry) {
     return leave(result);
 }
 
+// Vehicle_PlaneSlideMove(ent, gravity, msec): Quake's PM_SlideMove on a vehicle slot (ent +0x248): its position (+0xc0)
+// moved by its velocity (+0x100) over msec, in up to four traces (SV_Trace with the def's mins +0x1a0 and maxs +0x1b0,
+// the entity's number +0x224 and mask +0x2a8), the velocity clipped against each plane hit. With gravity, the end
+// velocity (the frame's +0x30) loses 0x83f194 * msec / 1000 from its z, the velocity takes the mean of the two, and
+// both are clipped on the ground's normal when the ground trace hit a plane (that normal also the first plane). The
+// velocity's own direction is a plane too. A trace that starts solid stops the vehicle's fall and returns 1; a plane
+// already in the list nudges the velocity by its normal; a sixth plane, or a crease of two planes the move goes into
+// a third, stops the velocity. Clipping scales the dot product by 0x83ee34 into a plane and 0x83ee30 out of it
+// (overbounce). With gravity the velocity ends as the end velocity. Returns 1 when a trace hit something and none hit
+// an entity whose type (its first byte) is 0x0e or 1, else 0. The frame (an aligned 0x124 bytes), its locals, the
+// calls and their registers are the game's, as are the registers it leaves (the original is never called)
+uint32_t Vehicle_PlaneSlideMove(uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    X86Xmm* x = ctx.xmm;
+    const X86Xmm zero{};
+    // push ebp; mov ebp, esp; and esp, -16; sub esp, 0x124; push ebx; push esi; push edi
+    const uint32_t frame = entry - 4;
+    W32(frame, ctx.ebp);
+    ctx.ebp = frame;
+    const uint32_t s = (frame & ~15u) - 0x130;
+    auto arg = [&](uint32_t i) { return R32(frame + 8 + i * 4); };
+    const uint32_t ent = arg(0);
+    const uint32_t veh = at<uint32_t>(ent, 0x248);
+    ctx.edx = R32(uint32_t(int32_t(at<int16_t>(veh, 0x178))) * 4 + kVehicleDefs);
+    ctx.ecx = arg(1);
+    x[0].f[0] = float(int32_t(arg(2)));
+    x[0].f[0] = x[0].f[0] * g(0x0083EB4C);
+    W32(s + 8, ctx.ebx);
+    const uint32_t pos = veh + 0xC0, vel = pos + 0x40;
+    ctx.ebx = pos;
+    ctx.eax = 0;
+    W32(s + 4, ctx.esi);
+    W32(s, ctx.edi);
+    // the frame: +0x10 the velocity's address, +0x14 the planes, +0x18 the plane clipped against, +0x1c an entity of
+    // type 0x0e or 1 hit, +0x20 the def then the next plane's address (+4), +0x24 the time left, +0x28 the bump,
+    // +0x2c the second plane, +0x30 the end velocity, +0x40 the clipped velocity, +0x50/+0x54 mins and maxs, +0x58 and
+    // +0x5c the first plane's z and y, +0x68 the clipped end velocity's z, +0x70 the crease, +0x80 the trace's end,
+    // +0x90 the trace (+0x90 its end position, +0xa0 its normal, +0xb0 the fraction, +0xc0 the entity, +0xcc all
+    // solid), +0xd0 the planes (16 bytes each, five at most)
+    const uint32_t end_vel = s + 0x30, clip_vel = s + 0x40, end = s + 0x80, trace = s + 0x90, planes = s + 0xD0;
+    W32(s + 0x20, ctx.edx);
+    W32(trace + 0x30, 0);
+    W32(s + 0x1C, 0);
+    WF32(s + 0x24, x[0].f[0]);
+    // the clip of a dot product (into the plane or out of it), compared with a register holding zero
+    auto overclip = [](float zero_reg, float d) { return zero_reg > d ? g(0x0083EE34) : g(0x0083EE30); };
+
+    if (ctx.ecx != 0) {
+        // gravity: the end velocity falls, the velocity takes the mean of the two z
+        x[1] = Low(F32(vel));
+        x[0].f[0] = x[0].f[0] * g(0x0083F194);
+        WF32(end_vel, x[1].f[0]);
+        x[1] = Low(F32(vel + 4));
+        WF32(end_vel + 4, x[1].f[0]);
+        x[1] = Low(F32(vel + 8));
+        x[1].f[0] = x[1].f[0] - x[0].f[0];
+        WF32(end_vel + 8, x[1].f[0]);
+        x[1].f[0] = x[1].f[0] + F32(vel + 8);
+        x[1].f[0] = x[1].f[0] * g(0x0083EB24);
+        WF32(vel + 8, x[1].f[0]);
+        if (R32(kGroundPlane) != 0) {
+            // the velocity clipped on the ground's normal
+            x[0] = Low(F32(vel + 4));
+            x[0].f[0] = x[0].f[0] * F32(kGroundNormal + 4);
+            x[1].f[0] = x[1].f[0] * F32(kGroundNormal + 8);
+            x[2] = Low(F32(vel));
+            x[0].f[0] = x[0].f[0] + x[1].f[0];
+            x[1] = Low(F32(kGroundNormal));
+            x[2].f[0] = x[2].f[0] * x[1].f[0];
+            x[0].f[0] = x[0].f[0] + x[2].f[0];
+            x[2] = zero;
+            x[0].f[0] = x[0].f[0] * overclip(x[2].f[0], x[0].f[0]);
+            x[2] = x[0];
+            x[2].f[0] = x[2].f[0] * x[1].f[0];
+            x[1] = Low(F32(vel));
+            x[1].f[0] = x[1].f[0] - x[2].f[0];
+            WF32(vel, x[1].f[0]);
+            x[2] = Low(F32(vel + 4));
+            x[1] = x[0];
+            x[1].f[0] = x[1].f[0] * F32(kGroundNormal + 4);
+            x[2].f[0] = x[2].f[0] - x[1].f[0];
+            WF32(vel + 4, x[2].f[0]);
+            x[0].f[0] = x[0].f[0] * F32(kGroundNormal + 8);
+            x[1] = Low(F32(vel + 8));
+            x[1].f[0] = x[1].f[0] - x[0].f[0];
+            WF32(vel + 8, x[1].f[0]);
+        }
+    }
+    // the planes: the ground's normal, when the ground trace hit a plane, then the velocity's direction
+    if (R32(kGroundPlane) != 0) {
+        for (uint32_t i = 0; i < 12; i += 4) {
+            x[0] = Low(F32(kGroundNormal + i));
+            WF32(planes + i, x[0].f[0]);
+        }
+        ctx.edi = 1;
+    } else {
+        W32(s + 0x14, 0);
+        ctx.edi = 0;
+    }
+    ctx.ecx = ctx.edi << 4;
+    ctx.eax = vel;
+    ctx.esi = planes + ctx.ecx;
+    W32(s + 0x10, vel);
+    GameCall(s, 0x00261372, kVec4Normalize, {});
+    x87_pop(ctx);
+    ctx.eax = R32(s + 0x20);
+    ctx.edx = ctx.eax + 0x1B0;
+    ctx.eax += 0x1A0;
+    ctx.edi++;
+    W32(s + 0x50, ctx.eax);
+    ctx.eax = ctx.edi << 4;
+    ctx.ecx = planes + 4 + ctx.eax;
+    W32(s + 0x28, 0);
+    W32(s + 0x54, ctx.edx);
+    W32(s + 0x20, ctx.ecx);
+
+    auto leave = [&](uint32_t eax) {
+        ctx.eax = eax;
+        ctx.edi = R32(s);
+        ctx.esi = R32(s + 4);
+        ctx.ebx = R32(s + 8);
+        ctx.ebp = R32(frame);
+        ctx.esp = entry;
+        return eax;
+    };
+    // the velocity stopped: 1 unless an entity of type 0x0e or 1 was hit
+    auto stop = [&](uint32_t v, uint32_t reg) {
+        x[reg] = zero;
+        ctx.ecx = R32(s + 0x1C);
+        WF32(pos + 0x48, 0.0f);
+        WF32(pos + 0x44, 0.0f);
+        WF32(v, 0.0f);
+        return leave(ctx.ecx == 0 ? 1u : 0u);
+    };
+
+    // the bumps
+    for (;;) {
+        const uint32_t mask = at<uint32_t>(ent, 0x2A8), number = at<uint32_t>(ent, 0x224);
+        x[0] = Low(F32(s + 0x24));
+        ctx.esi = R32(s + 0x10);
+        ctx.ecx = R32(s + 0x54);
+        ctx.edx = R32(s + 0x50);
+        for (uint32_t i = 0; i < 12; i += 4) {
+            x[1] = Low(F32(ctx.esi + i));
+            x[1].f[0] = x[1].f[0] * x[0].f[0];
+            x[1].f[0] = x[1].f[0] + F32(pos + i);
+            WF32(end + i, x[1].f[0]);
+        }
+        ctx.eax = trace;
+        GameCall(s, 0x00261437, kSvTrace, {trace, ctx.edx, ctx.ecx, end, number, mask, 1, 0, 0, 0, 0});
+        ctx.eax = (ctx.eax & ~0xFFu) | title_global<uint8_t>(trace + 0x3C);
+        if (ctx.eax & 0xFF) {
+            // all in solid: the vehicle stops falling
+            x[0] = zero;
+            WF32(pos + 0x48, x[0].f[0]);
+            return leave(1);
+        }
+        x[0] = Low(F32(trace + 0x20));
+        x[3] = zero;
+        if (x[0].f[0] > x[3].f[0]) {
+            for (uint32_t i = 0; i < 12; i += 4) {
+                x[1] = Low(F32(trace + i));
+                WF32(pos + i, x[1].f[0]);
+            }
+        }
+        if (x[0].f[0] == g(0x0083EB20)) break;  // the whole move
+        // the entity hit (G_GetEntity of its handle, looked up twice): type 0x0e or 1
+        ctx.ecx = R32(trace + 0x30);
+        if (ctx.ecx != 0) {
+            ctx.eax = ctx.ecx & 0xFFF;
+            ctx.edx = 0;
+            if (int32_t(ctx.eax) < 0x540) {
+                ctx.esi = ctx.ecx >> 12;
+                const bool live = ctx.esi == R32(ctx.eax * 8 + kEntityHandles + 4);
+                ctx.esi = R32(s + 0x10);
+                if (live) ctx.edx = R32(ctx.eax * 8 + kEntityHandles);
+            }
+            bool hit = title_global<uint8_t>(ctx.edx) == 0x0E;
+            if (!hit) {
+                ctx.edx = 0;
+                if (int32_t(ctx.eax) < 0x540) {
+                    ctx.ecx >>= 12;
+                    if (ctx.ecx == R32(ctx.eax * 8 + kEntityHandles + 4)) ctx.edx = R32(ctx.eax * 8 + kEntityHandles);
+                }
+                hit = title_global<uint8_t>(ctx.edx) == 0x01;
+            }
+            if (hit) W32(s + 0x1C, 1);
+        }
+        x[1] = Low(F32(s + 0x24));
+        x[0].f[0] = x[0].f[0] * x[1].f[0];
+        ctx.eax = 0;
+        x[1].f[0] = x[1].f[0] - x[0].f[0];
+        WF32(s + 0x24, x[1].f[0]);
+        if (int32_t(ctx.edi) >= 5) return stop(ctx.esi, 3);  // no room for another plane (x[3] is zero already)
+
+        // the plane hit: one near a plane already in the list nudges the velocity out along it
+        x[0] = Low(F32(trace + 0x14));
+        x[1] = Low(F32(trace + 0x18));
+        x[2] = Low(F32(trace + 0x10));
+        bool next = false;
+        if (int32_t(ctx.edi) > 0) {
+            ctx.ecx = planes + 4;
+            do {
+                x[4] = Low(F32(ctx.ecx - 4));
+                x[5] = Low(F32(ctx.ecx + 4));
+                x[5].f[0] = x[5].f[0] * x[1].f[0];
+                x[4].f[0] = x[4].f[0] * x[2].f[0];
+                x[4].f[0] = x[4].f[0] + x[5].f[0];
+                x[5] = x[0];
+                x[5].f[0] = x[5].f[0] * F32(ctx.ecx);
+                x[4].f[0] = x[4].f[0] + x[5].f[0];
+                if (x[4].f[0] > g(0x0083ED08)) {
+                    x[4] = Low(F32(ctx.esi));
+                    x[4].f[0] = x[4].f[0] + x[2].f[0];
+                    WF32(ctx.esi, x[4].f[0]);
+                    x[4] = x[0];
+                    x[4].f[0] = x[4].f[0] + F32(pos + 0x44);
+                    WF32(pos + 0x44, x[4].f[0]);
+                    x[4] = x[1];
+                    x[4].f[0] = x[4].f[0] + F32(pos + 0x48);
+                    WF32(pos + 0x48, x[4].f[0]);
+                    next = int32_t(ctx.eax) < int32_t(ctx.edi);
+                    break;
+                }
+                ctx.eax++;
+                ctx.ecx += 16;
+            } while (int32_t(ctx.eax) < int32_t(ctx.edi));
+        }
+        if (!next) {
+            // a new plane
+            ctx.eax = R32(s + 0x20);
+            WF32(ctx.eax - 4, x[2].f[0]);
+            WF32(ctx.eax, x[0].f[0]);
+            ctx.edi++;
+            WF32(ctx.eax + 4, x[1].f[0]);
+            ctx.eax += 16;
+            ctx.ecx = 0;
+            W32(s + 0x14, ctx.edi);
+            W32(s + 0x20, ctx.eax);
+            W32(s + 0x18, ctx.ecx);
+            next = int32_t(ctx.edi) <= 0;
+        }
+        if (!next) {
+            // the first plane the velocity goes into (closer than 0x83ebf8)
+            ctx.eax = planes + 4;
+            bool into = false;
+            do {
+                x[0] = Low(F32(ctx.eax - 4));
+                x[0].f[0] = x[0].f[0] * F32(ctx.esi);
+                x[1] = Low(F32(ctx.eax + 4));
+                x[1].f[0] = x[1].f[0] * F32(pos + 0x48);
+                x[0].f[0] = x[0].f[0] + x[1].f[0];
+                x[1] = Low(F32(ctx.eax));
+                x[1].f[0] = x[1].f[0] * F32(pos + 0x44);
+                x[0].f[0] = x[0].f[0] + x[1].f[0];
+                if (!(x[0].f[0] >= g(0x0083EBF8))) {
+                    into = true;
+                    break;
+                }
+                ctx.ecx++;
+                ctx.eax += 16;
+            } while (int32_t(ctx.ecx) < int32_t(ctx.edi));
+            if (!into) W32(s + 0x18, ctx.ecx);
+            else {
+                // the velocity (x4, x5, x6) and the end velocity (x3, x1, x2) clipped on plane i
+                const uint32_t v = ctx.edx = R32(s + 0x10);
+                const uint32_t i = ctx.ecx;
+                const uint32_t pi = planes + (i << 4);
+                x[1] = Low(F32(v + 8));
+                ctx.eax = i << 4;
+                x[1].f[0] = x[1].f[0] * F32(pi + 8);
+                x[0] = Low(F32(pi + 4));
+                x[0].f[0] = x[0].f[0] * F32(v + 4);
+                ctx.edi = pi;
+                x[0].f[0] = x[0].f[0] + x[1].f[0];
+                x[1] = Low(F32(pi));
+                x[1].f[0] = x[1].f[0] * F32(v);
+                x[0].f[0] = x[0].f[0] + x[1].f[0];
+                W32(s + 0x18, i);
+                x[0].f[0] = x[0].f[0] * overclip(x[3].f[0], x[0].f[0]);
+                x[1] = Low(F32(pi));
+                x[4] = Low(F32(v));
+                x[5] = Low(F32(v + 4));
+                x[6] = Low(F32(v + 8));
+                x[2] = Low(F32(end_vel + 8));
+                x[3] = Low(F32(pi + 4));
+                x[7] = Low(F32(pi));
+                x[1].f[0] = x[1].f[0] * x[0].f[0];
+                x[4].f[0] = x[4].f[0] - x[1].f[0];
+                x[1] = Low(F32(pi + 4));
+                x[1].f[0] = x[1].f[0] * x[0].f[0];
+                x[0].f[0] = x[0].f[0] * F32(pi + 8);
+                x[6].f[0] = x[6].f[0] - x[0].f[0];
+                x[0] = Low(F32(pi + 8));
+                x[5].f[0] = x[5].f[0] - x[1].f[0];
+                x[1] = Low(F32(end_vel + 4));
+                x[0].f[0] = x[0].f[0] * x[2].f[0];
+                x[3].f[0] = x[3].f[0] * x[1].f[0];
+                x[0].f[0] = x[0].f[0] + x[3].f[0];
+                x[3] = Low(F32(end_vel));
+                x[7].f[0] = x[7].f[0] * x[3].f[0];
+                x[0].f[0] = x[0].f[0] + x[7].f[0];
+                x[7] = zero;
+                WF32(clip_vel, x[4].f[0]);
+                WF32(clip_vel + 4, x[5].f[0]);
+                WF32(clip_vel + 8, x[6].f[0]);
+                x[0].f[0] = x[0].f[0] * overclip(x[7].f[0], x[0].f[0]);
+                x[7] = Low(F32(pi));
+                x[7].f[0] = x[7].f[0] * x[0].f[0];
+                x[3].f[0] = x[3].f[0] - x[7].f[0];
+                x[7] = Low(F32(pi + 4));
+                x[7].f[0] = x[7].f[0] * x[0].f[0];
+                x[1].f[0] = x[1].f[0] - x[7].f[0];
+                x[7] = Low(F32(pi + 8));
+                x[7].f[0] = x[7].f[0] * x[0].f[0];
+                ctx.ecx = 0;
+                ctx.eax = pi + 4;
+                x[2].f[0] = x[2].f[0] - x[7].f[0];
+                W32(s + 0x58, pi + 8);
+                WF32(s + 0x68, x[2].f[0]);
+                W32(s + 0x2C, ctx.ecx);
+                W32(s + 0x5C, ctx.eax);
+                // each other plane j the clipped velocity goes into: clipped on it too
+                ctx.esi = planes + 8;
+                for (;;) {
+                    if (ctx.ecx != R32(s + 0x18)) {
+                        const uint32_t pj = ctx.esi - 8;
+                        x[2] = Load4(pj);
+                        x[0] = Mul(Load4(clip_vel), x[2]);
+                        x[2] = Shuf(x[0], x[0], 0xAA);
+                        x[7] = Shuf(x[0], x[0], 0x55);
+                        x[0].f[0] = x[0].f[0] + x[7].f[0];
+                        x[0].f[0] = x[0].f[0] + x[2].f[0];
+                        Store4(s + 0x120, x[0]);
+                        x[0] = Low(F32(s + 0x120));
+                        if (x[0].f[0] >= g(0x0083EBF8)) {
+                            x[2] = Low(F32(s + 0x68));
+                        } else {
+                            x[0] = x[4];
+                            x[0].f[0] = x[0].f[0] * F32(pj);
+                            x[2] = x[5];
+                            x[2].f[0] = x[2].f[0] * F32(pj + 4);
+                            x[0].f[0] = x[0].f[0] + x[2].f[0];
+                            x[2] = x[6];
+                            x[2].f[0] = x[2].f[0] * F32(pj + 8);
+                            x[0].f[0] = x[0].f[0] + x[2].f[0];
+                            x[2] = zero;
+                            x[0].f[0] = x[0].f[0] * overclip(x[2].f[0], x[0].f[0]);
+                            for (uint32_t k = 0; k < 3; k++) {
+                                x[2] = Low(F32(pj + k * 4));
+                                x[2].f[0] = x[2].f[0] * x[0].f[0];
+                                x[4 + k].f[0] = x[4 + k].f[0] - x[2].f[0];
+                            }
+                            x[0] = x[3];
+                            x[0].f[0] = x[0].f[0] * F32(pj);
+                            x[2] = x[1];
+                            x[2].f[0] = x[2].f[0] * F32(pj + 4);
+                            x[0].f[0] = x[0].f[0] + x[2].f[0];
+                            x[2] = Low(F32(s + 0x68));
+                            x[7] = x[2];
+                            x[7].f[0] = x[7].f[0] * F32(pj + 8);
+                            x[0].f[0] = x[0].f[0] + x[7].f[0];
+                            x[7] = zero;
+                            WF32(clip_vel, x[4].f[0]);
+                            WF32(clip_vel + 4, x[5].f[0]);
+                            WF32(clip_vel + 8, x[6].f[0]);
+                            x[0].f[0] = x[0].f[0] * overclip(x[7].f[0], x[0].f[0]);
+                            ctx.eax = R32(s + 0x5C);
+                            x[7] = x[0];
+                            x[7].f[0] = x[7].f[0] * F32(pj);
+                            x[3].f[0] = x[3].f[0] - x[7].f[0];
+                            x[7] = x[0];
+                            x[7].f[0] = x[7].f[0] * F32(pj + 4);
+                            x[0].f[0] = x[0].f[0] * F32(pj + 8);
+                            x[2].f[0] = x[2].f[0] - x[0].f[0];
+                            x[1].f[0] = x[1].f[0] - x[7].f[0];
+                            // still going into plane i: slide along the crease of i and j
+                            x[0] = x[4];
+                            x[0].f[0] = x[0].f[0] * F32(ctx.edi);
+                            x[7] = x[5];
+                            x[7].f[0] = x[7].f[0] * F32(ctx.eax);
+                            ctx.eax = R32(s + 0x58);
+                            x[0].f[0] = x[0].f[0] + x[7].f[0];
+                            x[7] = x[6];
+                            x[7].f[0] = x[7].f[0] * F32(ctx.eax);
+                            x[0].f[0] = x[0].f[0] + x[7].f[0];
+                            WF32(s + 0x68, x[2].f[0]);
+                            if (!(x[0].f[0] >= g(0x0083EAFC))) {
+                                // the crease: plane i cross plane j, normalized
+                                x[1] = Load4(pj);
+                                x[0] = Load4(ctx.edi);
+                                x[2] = Shuf(x[0], x[0], 0xC9);
+                                x[3] = Shuf(x[1], x[1], 0xC9);
+                                x[2] = Mul(x[2], x[1]);
+                                x[0] = Mul(x[0], x[3]);
+                                x[0] = Sub(x[0], x[2]);
+                                x[1] = Shuf(x[0], x[0], 0xC9);
+                                const uint32_t dir = ctx.ecx = s + 0x70;
+                                Store4(dir, x[1]);
+                                GameCall(s, 0x002618D9, kVec3NormalizeSimd, {});
+                                // the velocity and the end velocity along the crease
+                                x[1] = Low(F32(dir + 4));
+                                x[2] = Low(F32(dir + 8));
+                                ctx.edx = R32(s + 0x10);
+                                x[4] = Low(F32(ctx.edx));
+                                x[0] = x[1];
+                                x[0].f[0] = x[0].f[0] * F32(pos + 0x44);
+                                x[3] = x[2];
+                                x[3].f[0] = x[3].f[0] * F32(pos + 0x48);
+                                x[0].f[0] = x[0].f[0] + x[3].f[0];
+                                x[3] = Low(F32(dir));
+                                x[4].f[0] = x[4].f[0] * x[3].f[0];
+                                x[0].f[0] = x[0].f[0] + x[4].f[0];
+                                x[6] = x[2];
+                                x[6].f[0] = x[6].f[0] * x[0].f[0];
+                                WF32(clip_vel + 8, x[6].f[0]);
+                                x[4] = x[3];
+                                x[4].f[0] = x[4].f[0] * x[0].f[0];
+                                x[5] = x[1];
+                                x[5].f[0] = x[5].f[0] * x[0].f[0];
+                                x[0] = x[3];
+                                x[0].f[0] = x[0].f[0] * F32(end_vel);
+                                x[6] = x[1];
+                                x[6].f[0] = x[6].f[0] * F32(end_vel + 4);
+                                x[0].f[0] = x[0].f[0] + x[6].f[0];
+                                x[6] = x[2];
+                                x[6].f[0] = x[6].f[0] * F32(end_vel + 8);
+                                x[0].f[0] = x[0].f[0] + x[6].f[0];
+                                x[6] = Low(F32(clip_vel + 8));
+                                x[2].f[0] = x[2].f[0] * x[0].f[0];
+                                WF32(clip_vel, x[4].f[0]);
+                                WF32(clip_vel + 4, x[5].f[0]);
+                                x[3].f[0] = x[3].f[0] * x[0].f[0];
+                                x[1].f[0] = x[1].f[0] * x[0].f[0];
+                                WF32(s + 0x68, x[2].f[0]);
+                                // a third plane the crease goes into: stop
+                                ctx.eax = 0;
+                                ctx.ecx = planes + 4;
+                                do {
+                                    if (ctx.eax != R32(s + 0x18) && ctx.eax != R32(s + 0x2C)) {
+                                        x[0] = Low(F32(ctx.ecx - 4));
+                                        x[7] = Low(F32(ctx.ecx + 4));
+                                        x[7].f[0] = x[7].f[0] * x[6].f[0];
+                                        x[0].f[0] = x[0].f[0] * x[4].f[0];
+                                        x[0].f[0] = x[0].f[0] + x[7].f[0];
+                                        x[7] = x[5];
+                                        x[7].f[0] = x[7].f[0] * F32(ctx.ecx);
+                                        x[0].f[0] = x[0].f[0] + x[7].f[0];
+                                        if (!(x[0].f[0] >= g(0x0083EBF8))) return stop(ctx.edx, 0);
+                                    }
+                                    ctx.eax++;
+                                    ctx.ecx += 16;
+                                } while (int32_t(ctx.eax) < int32_t(R32(s + 0x14)));
+                                ctx.edx = R32(s + 0x10);
+                                ctx.ecx = R32(s + 0x2C);
+                            }
+                        }
+                    }
+                    ctx.eax = R32(s + 0x14);
+                    ctx.ecx++;
+                    ctx.esi += 16;
+                    W32(s + 0x2C, ctx.ecx);
+                    if (!(int32_t(ctx.ecx) < int32_t(ctx.eax))) break;
+                }
+                WF32(ctx.edx, x[4].f[0]);
+                WF32(pos + 0x44, x[5].f[0]);
+                WF32(pos + 0x48, x[6].f[0]);
+                WF32(end_vel, x[3].f[0]);
+                WF32(end_vel + 4, x[1].f[0]);
+                WF32(end_vel + 8, x[2].f[0]);
+                ctx.edi = ctx.eax;
+            }
+        }
+        // the next bump
+        ctx.eax = R32(s + 0x28) + 1;
+        W32(s + 0x28, ctx.eax);
+        if (!(int32_t(ctx.eax) < 4)) {
+            ctx.esi = R32(s + 0x10);
+            break;
+        }
+    }
+    // with gravity the velocity ends as the end velocity
+    ctx.eax = arg(1);
+    if (ctx.eax != 0) {
+        x[0] = Low(F32(end_vel));
+        WF32(ctx.esi, x[0].f[0]);
+        x[0] = Low(F32(end_vel + 4));
+        WF32(pos + 0x44, x[0].f[0]);
+        x[0] = Low(F32(end_vel + 8));
+        WF32(pos + 0x48, x[0].f[0]);
+    }
+    if (R32(s + 0x1C) != 0) return leave(0);
+    return leave(R32(s + 0x28) != 0 ? 1u : 0u);
+}
+
 }  // namespace decomp
 
 // self, triangles, brushes, entities, point, radius and out on the stack
@@ -771,5 +1272,11 @@ DECOMP_FUNC(00259DF0) {
 // the entity in ebx; msec, move and force on the stack
 DECOMP_FUNC(0025BD10) {
     decomp::Vehicle_SlideMove(ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity, gravity and msec on the stack
+DECOMP_FUNC(002611E0) {
+    decomp::Vehicle_PlaneSlideMove(ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
