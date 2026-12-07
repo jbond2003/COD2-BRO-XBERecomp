@@ -10,3 +10,4 @@
 #include "fe_small.h"
 #include "scr_fields.h"
 #include "ngl_shader_reg.h"
+#include "tiny.h"
