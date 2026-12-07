@@ -1,6 +1,7 @@
 // The server game's vehicles, their move: Vehicle_SlideMove, the vehicle's body (its vehicle slot, entity +0x248) moved
 // by its velocity and kept off the entities around it, then pushed by what it hit; Vehicle_ClipAgainstEntities, a
-// probe's end pushed out of those entities, the brushes and the triangles gathered around it.
+// probe's end pushed out of those entities, the brushes and the triangles gathered around it; Vehicle_PlaneSlideMove,
+// the velocity clipped against the planes it hits, up to five, creasing between two.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
