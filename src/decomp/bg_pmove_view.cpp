@@ -366,12 +366,12 @@ void PM_UpdateViewAngles(X86Context& c, uint32_t ps) {
             x0 = x0 * g(0x0083EDD8);
             c.ecx = F + 0x18;
             c.eax = F + 0x14;
-            FrameCall(c, F - 4, 0x002E5990, kSinCos, {Bits(x0)});
+            FrameCall(c, F, 0x002E5990, kSinCos, {Bits(x0)});
             Load(c, 0, at<float>(ps, 0x9C));
             x0 = x0 * g(0x0083EDD8);
             c.ecx = F + 0x1C;
             c.eax = F + 0x10;
-            FrameCall(c, F - 4, 0x002E59B2, kSinCos, {Bits(x0)});
+            FrameCall(c, F, 0x002E59B2, kSinCos, {Bits(x0)});
             Load(c, 2, S(0x1C));
             Load(c, 3, g(0x0083EB00));
             Zero(c, 1);
