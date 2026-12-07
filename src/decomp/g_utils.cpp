@@ -643,6 +643,106 @@ void Path_BaseName(uint32_t dest, uint32_t length, uint32_t path, int32_t size, 
     at<char>(dest, uint32_t(n)) = 0;
 }
 
+// G_InitGentity: a new entity (0x460 bytes, its memory as the allocator left it) set up for the pool id: the entity
+// state cleared (0x002be2e0, eax the entity) and the block at +0xd0 (0x002ceb50), the id at +0x220, no number yet
+// (+0x224 0, +0x228 -1), the fields cleared, the script strings (+0x25c ... +0x284 each with its hash after it,
+// +0x2f8, +0x3b8 and the seven {word, string} pairs at +0x3d8) made empty (0x0011d5d0), the vector at +0x430 all
+// [0x0082eed0] and the same xor 0x0082e0b0 at +0x440; then the string hashes (0x002fb310), the classname the one at
+// 0x00984ba4 (0x0011d600) with its hash into +0x260 (0x00292fe0), +0x1a0 ... +0x2b0 and +0x12c cleared, +0x27c and
+// +0x264 emptied (0x0011d660), +0x2fc [0x0083eb34], the hashes again and the entity given its number (0x0024f060, edi
+// the entity list 0x0097a8c0). Returns the entity; xmm0 and xmm1 as the game leaves them
+uint32_t G_InitGentity(uint32_t ent, uint32_t id) {
+    X86Context& c = *t_ctx;
+    CallRegs(0x002BE2E0, {{&X86Context::eax, ent}, {&X86Context::esi, ent}}, {});
+    CallRegs(0x002CEB50, {{&X86Context::eax, ent + 0xD0}, {&X86Context::esi, ent}}, {});
+    auto clear = [&](uint32_t from, uint32_t to) {  // the words from..to, both included
+        for (uint32_t off = from; off <= to; off += 4) at<uint32_t>(ent, off) = 0;
+    };
+    auto empty = [&](uint32_t off) {  // a script string with no rep
+        CallRegs(0x0011D5D0, {{&X86Context::ecx, ent + off}, {&X86Context::esi, ent}}, {0});
+    };
+    at<uint32_t>(ent, 0x220) = id;
+    at<uint32_t>(ent, 0x224) = 0;
+    at<uint32_t>(ent, 0x228) = 0xFFFFFFFF;
+    clear(0x22C, 0x258);
+    empty(0x25C);
+    at<uint32_t>(ent, 0x260) = 0;
+    empty(0x264);
+    at<uint32_t>(ent, 0x268) = 0;
+    empty(0x26C);
+    at<uint32_t>(ent, 0x270) = 0;
+    empty(0x274);
+    at<uint32_t>(ent, 0x278) = 0;
+    empty(0x27C);
+    empty(0x284);
+    at<uint32_t>(ent, 0x28C) = 0;
+    at<uint32_t>(ent, 0x290) = 0xFFFFFFFF;
+    at<uint8_t>(ent, 0x294) = 0;
+    at<uint8_t>(ent, 0x295) = 0;
+    at<uint8_t>(ent, 0x297) = 0;
+    at<uint8_t>(ent, 0x298) = 0;
+    at<uint8_t>(ent, 0x299) = 0;
+    clear(0x29C, 0x2B0);
+    at<uint32_t>(ent, 0x2F0) = 0;
+    at<float>(ent, 0x2F4) = 0.0f;
+    empty(0x2F8);
+    at<float>(ent, 0x2FC) = 0.0f;
+    at<float>(ent, 0x300) = 0.0f;
+    clear(0x320, 0x380);
+    at<float>(ent, 0x384) = 0.0f;
+    at<float>(ent, 0x388) = 0.0f;
+    at<float>(ent, 0x38C) = 0.0f;
+    at<uint32_t>(ent, 0x3B0) = 0;
+    at<uint32_t>(ent, 0x3B4) = 0;
+    empty(0x3B8);
+    clear(0x3BC, 0x3D4);
+    for (uint32_t off = 0x3D8; off < 0x410; off += 8) {
+        at<uint32_t>(ent, off) = 0;
+        empty(off + 4);
+    }
+    at<uint16_t>(ent, 0x410) = 0;
+    clear(0x414, 0x428);
+    at<uint32_t>(ent, 0x450) = 0;
+    at<uint32_t>(ent, 0x454) = 0;
+    at<uint32_t>(ent, 0x458) = 0xFFFFFFFF;
+    at<uint32_t>(ent, 0x260) = 0;
+    at<uint32_t>(ent, 0x3C4) = 0;
+    at<uint32_t>(ent, 0x3C8) = 0;
+    const uint32_t one = title_global<uint32_t>(0x0082EED0);
+    uint32_t negated[4];
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(ent, 0x430 + i * 4) = one;
+    for (uint32_t i = 0; i < 4; i++) {
+        negated[i] = at<uint32_t>(ent, 0x430 + i * 4) ^ title_global<uint32_t>(0x0082E0B0 + i * 4);
+        at<uint32_t>(ent, 0x440 + i * 4) = negated[i];
+    }
+    for (uint32_t off : {0x2C0u, 0x2C4u, 0x2C8u, 0x2D0u, 0x2D4u, 0x2D8u, 0x2E0u, 0x2E4u, 0x2E8u,
+                         0x310u, 0x314u, 0x318u, 0x390u, 0x394u, 0x398u, 0x3A0u, 0x3A4u, 0x3A8u})
+        at<float>(ent, off) = 0.0f;
+    CallReg(&X86Context::esi, ent, 0x002FB310, {});
+    CallRegs(0x0011D600, {{&X86Context::ecx, ent + 0x25C}, {&X86Context::esi, ent}}, {0x00984BA4});
+    const uint32_t name = at<uint32_t>(ent, 0x25C);
+    at<uint32_t>(ent, 0x260) = CallRegs(0x00292FE0, {{&X86Context::edx, name ? name + 6 : 0}, {&X86Context::esi, ent},
+                                                     {&X86Context::edi, name}}, {});
+    at<uint32_t>(ent, 0x1A0) = 0;
+    at<uint32_t>(ent, 0x2B0) = 0;
+    at<uint32_t>(ent, 0x1A4) = 0;
+    at<uint32_t>(ent, 0x1A8) = 0;
+    at<uint32_t>(ent, 0x2A0) = 0;
+    at<float>(ent, 0x12C) = 0.0f;
+    CallRegs(0x0011D660, {{&X86Context::ecx, ent + 0x27C}, {&X86Context::esi, ent}}, {});
+    CallRegs(0x0011D660, {{&X86Context::ecx, ent + 0x264}, {&X86Context::esi, ent}}, {});
+    const float value = g(0x0083EB34);
+    at<uint32_t>(ent, 0x424) = 0;
+    at<uint32_t>(ent, 0x420) = 0;
+    at<float>(ent, 0x2FC) = value;
+    CallReg(&X86Context::esi, ent, 0x002FB310, {});
+    CallRegs(0x0024F060, {{&X86Context::esi, ent}, {&X86Context::edi, 0x0097A8C0}}, {});
+    c.xmm[0].u[0] = Bits(value);
+    c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
+    for (uint32_t i = 0; i < 4; i++) c.xmm[1].u[i] = negated[i];
+    return ent;
+}
+
 // the entity pool allocation shared by G_Spawn and G_TempEntity: the pool's alloc (0x0028c0f0, the pool in ecx)
 // for the pool id (0..0x62 from the pool table at 0x0095f638 +0x38, else none), the global allocator (0x00042c50)
 // when the id is -1 or that fails; then G_InitGentity (0x002d6ba0, the entity in eax, the id on the stack). 0 when
@@ -1698,6 +1798,12 @@ DECOMP_FUNC(00044500) {
     using decomp::Arg;
     decomp::Path_BaseName(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), int32_t(Arg(ctx, 3)), uint8_t(Arg(ctx, 4)));
     decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax, the pool id on the stack (ret 4)
+DECOMP_FUNC(002D6BA0) {
+    ctx.eax = decomp::G_InitGentity(ctx.eax, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
 }
 
 // the pool id in eax

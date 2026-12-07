@@ -4,7 +4,6 @@ Collected from the agents' docs/decomp/large.md lists.
 
 | Address | Name | Instructions | Why it is hard |
 |---|---|---|---|
-| 0x002D6BA0 | G_InitGentity | 225 | the entity's whole initial state, handle slots, pools and the script object; mostly reached at level load |
 | 0x00044EE0 | Water_GetHeight | 305 | packed SSE math over the water grid in an aligned frame |
 | 0x00267E10 | Player_UpdateCursorHints | 312 | many traces and entity cases each frame |
 | 0x00254060 | Vehicle_PlayerInputToMove | 345 | vehicle controls, float math with many branches |
