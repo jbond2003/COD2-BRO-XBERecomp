@@ -4500,7 +4500,7 @@
 | Panel_ReadTextDesc (a text panel's description read from the stream: colour, string, font and three flags (ret 4)) | 0x0032C0B0 | game_small.cpp | instruction by instruction; checked in play, 10 calls, all identical; made-up search (autotest.py, callees stood in): 42 cases taking 2 of its 2 directions, all identical |
 | UIMenu_AddSoundItem (a sound menu item (0x18 bytes) made and put in the slot of the argument, 0 when the allocation fails (ret 8)) | 0x0032E9B0 | game_small.cpp | instruction by instruction; checked in play, 1 call, all identical; made-up search (autotest.py, callees stood in): 42 cases taking 2 of its 2 directions, all identical |
 | Player_GetUseList (the entities near a player he could use, scored by how close and how centred, sorted, the blocked ones passed over) | 0x00264060 | src/decomp/g_uselist.cpp | instruction by instruction; 5,000 made-up cases (all 53 branches both ways, every callee call compared), all identical; checked in play, 300 calls, all identical; planted changes (0x2643C4 jnbe->jnb, 0x264AF7 jbe->jb) caught |
-
+| DObj_TraceBoneBoxes (a segment widened by a radius traced against the hit boxes of an object's visible bones, the hit class by priority) | 0x0023A590 | dobj_trace.cpp | instruction by instruction; team B: tester 8,000 made-up cases (made-up and live soldier DObjs, grid and float geometry, x87 ties, NaN/edge values), 39 of 41 branch directions (the other 2 unreachable), bad 0; checked in play, 300 calls, all identical; planted change (x87 compare jnb to jnbe) caught, 40 bad |
 
 ## Log
 
@@ -4945,3 +4945,4 @@
 - Core/game: 262 small engine, system, script native and game functions with the drafter, dtest and autotest (`eng_small.cpp`, `sys_small.cpp`, `scr_native_small.cpp`, `game_small.cpp`); 26 host-side functions left out of the play compare.
 - Large (team): the player's use list: nearby usable entities scored, sorted, traced (1 function, `g_uselist.cpp`).
 - Tools: autotest.py, branch-covering made-up cases searched automatically on the no-game tester (no functions).
+- Large (team): a trace against every visible bone's hit box of a model, by class priority (1 function, `dobj_trace.cpp`).
