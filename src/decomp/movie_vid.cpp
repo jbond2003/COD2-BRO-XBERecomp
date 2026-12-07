@@ -1076,3 +1076,241 @@ DECOMP_FUNC(000CBB50) {
     ctx.eax = file;
     ctx.esp += 4 + 0xC;
 }
+
+// The movie decoder's macroblock loop: a slice's macroblocks read from the bit reader and decoded into the frame.
+namespace decomp {
+namespace {
+
+constexpr uint32_t kMcPut = 0x008C0208;  // the motion-compensation table that stores the prediction
+constexpr uint32_t kMcAvg = 0x008C0228;  // the one that averages it in (a backward prediction after a forward one)
+
+// the bit reader refilled: two more bytes, each xor 0xa6, put in below the bits held while bits are missing
+void RefillBits(uint32_t d) {
+    const int32_t missing = at<int32_t>(d, 0x150);
+    if (missing <= 0) return;
+    const uint32_t p = at<uint32_t>(d, 0x140);
+    const uint32_t bits = ((uint32_t(at<uint8_t>(p, 0) ^ 0xA6) << 8) | uint32_t(at<uint8_t>(p, 1) ^ 0xA6)) << (missing & 31);
+    at<uint32_t>(d, 0x140) = p + 2;
+    at<uint32_t>(d, 0x14C) |= bits;
+    at<int32_t>(d, 0x150) = missing - 16;
+}
+
+// the quantizer scale (the top five bits of `bits`) taken: +0x158 the intra quantizer words, +0x15c the non-intra
+void SetQuantScale(uint32_t d, uint32_t bits) {
+    const uint32_t tables = d + (bits >> 27) * 0x80;
+    at<uint32_t>(d, 0x158) = tables + 0x160;
+    at<uint32_t>(d, 0x15C) = tables + 0x1160;
+}
+
+// the DC predictors of the three components (+0x21ec, +0x21ee, +0x21f0) reset to 0x4000
+void ResetDCPredictors(uint32_t d) {
+    at<uint16_t>(d, 0x21F0) = 0x4000;
+    at<uint16_t>(d, 0x21EE) = 0x4000;
+    at<uint16_t>(d, 0x21EC) = 0x4000;
+}
+
+// the motion vectors of both directions (the forward motion +0x2168's, the backward +0x21a0's, each at +0x20..+0x2c)
+// cleared
+void ClearMotionVectors(uint32_t d) {
+    at<uint32_t>(d, 0x218C) = 0;
+    at<uint32_t>(d, 0x2188) = 0;
+    at<uint32_t>(d, 0x2194) = 0;
+    at<uint32_t>(d, 0x2190) = 0;
+    at<uint32_t>(d, 0x21C4) = 0;
+    at<uint32_t>(d, 0x21C0) = 0;
+    at<uint32_t>(d, 0x21CC) = 0;
+    at<uint32_t>(d, 0x21C8) = 0;
+}
+
+// the next macroblock across (+0x21f4 the x, 16 more): at the picture's width (+0x4) the row's end, x back to 0, or,
+// on the last row (the y +0x2218 at the limit +0x220c), the picture's end. Returns whether the picture ended
+bool NextMacroblock(uint32_t d) {
+    const uint32_t x = at<uint32_t>(d, 0x21F4) + 0x10;
+    at<uint32_t>(d, 0x21F4) = x;
+    if (x != at<uint32_t>(d, 0x4)) return false;
+    if (at<int32_t>(d, 0x2218) >= at<int32_t>(d, 0x220C)) return true;
+    at<uint32_t>(d, 0x21F4) = 0;
+    return false;
+}
+
+// a macroblock's prediction in one direction (`motion`, the forward or backward motion) by its motion type: 0 no
+// motion, 1 field, 2 frame, 3 dual prime, 4 the last vectors; the frame, field and dual-prime predictions get the
+// motion and the table in two stack slots, as the game passes them
+void PredictMotion(uint32_t d, uint32_t kind, uint32_t motion, uint32_t table) {
+    switch (kind) {
+    case 0: MovieVid_PredictZeroMotion(d, motion, table); break;
+    case 1: { GuestArray<uint32_t, 2> slot({motion, table}); MovieVid_PredictFieldMotion(d, slot.addr(), table); break; }
+    case 2: { GuestArray<uint32_t, 2> slot({motion, table}); MovieVid_PredictFrameMotion(d, slot.addr(), table); break; }
+    case 3: { GuestArray<uint32_t, 2> slot({motion, table}); MovieVid_PredictDualPrime(d, slot.addr()); break; }
+    case 4: MovieVid_PredictLastMotion(d, motion, table); break;
+    }
+}
+
+// a non-intra block's coefficients read (the non-intra quantizer words +0x15c) and added into the frame at `dst`
+void AddCodedBlock(uint32_t d, uint32_t dst, uint32_t stride) {
+    uint32_t parity = 0;
+    const int32_t count = MovieVid_ReadCoeffs(d, at<uint32_t>(d, 0x15C), kNonIntra, 2, parity);
+    uint64_t mm[4];
+    for (int i = 0; i < 4; i++) mm[i] = t_ctx->mm[i];
+    int32_t dc = 0;
+    MovieVid_IdctAddBlock(uint32_t(count), at<uint32_t>(d, 0x154), dst, stride, mm, dc);
+    for (int i = 0; i < 4; i++) t_ctx->mm[i] = mm[i];
+}
+
+// a macroblock address increment from the bit reader (MPEG-2 table B.1, by the top bits in 0x007cf280 and
+// 0x007cf290; each escape 33 more): the slice's first (`shift` 26, `skip` 1) has its first bit outside the tables,
+// so they are read one bit lower and the entry's length is one more; a later one `shift` 27, `skip` 0. Returns false
+// on a code that is not one; `inc` the increment
+bool ReadAddressIncrement(uint32_t d, uint32_t shift, uint32_t skip, uint32_t& inc) {
+    const uint32_t short_from = 0x08000000u << (shift - 26), long_from = 0x01800000u << (shift - 26);
+    const uint32_t escape_mask = 0xFFF00000u << (shift - 26), escape = 0x00800000u << (shift - 26);
+    uint32_t entry;
+    for (;;) {
+        const uint32_t buf = at<uint32_t>(d, 0x14C);
+        if (buf >= short_from) {
+            entry = 0x007CF280 + (buf >> shift) * 2;
+            break;
+        }
+        if (buf >= long_from) {
+            entry = 0x007CF290 + (buf >> (shift - 6)) * 2;
+            break;
+        }
+        if ((buf & escape_mask) != escape) return false;
+        inc += 33;
+        at<int32_t>(d, 0x150) += 11;
+        at<uint32_t>(d, 0x14C) = buf << 11;
+        RefillBits(d);
+    }
+    const uint32_t length = at<uint8_t>(entry, 1) + skip;
+    at<uint32_t>(d, 0x14C) <<= length & 31;
+    at<uint32_t>(d, 0x150) += length;
+    inc += at<uint8_t>(entry, 0);
+    return true;
+}
+
+}  // namespace
+
+// MovieVid_DecodeMacroblocks: a slice of the decoder's (ecx) picture: its first four bytes (+0x140, xor 0xa6) read
+// into the bit reader, the DC predictors reset, the quantizer scale taken, the vectors
+// cleared and the extra slice information skipped; the first macroblock address increment places it (+0x21f4 x,
+// +0x2218 y, a row down per width +0x4). Then each macroblock: its type (MovieVid_ReadMacroblockType; 0x10 a new
+// quantizer scale); intra (1) the vectors cleared and its six blocks decoded (MovieVid_DecodeIntraBlock: four luma
+// in 8 by 8, by rows of the field (0x20) or of the frame, two chroma); otherwise its forward (8) and backward (4)
+// predictions by the motion type (bits 6 and 7), the coded blocks (2) by their pattern added in, and the DC
+// predictors reset. After each, the next across; the address increment's skipped macroblocks predicted as the last
+// one (P pictures +0x2164 == 2 with no motion, others by the last vectors and directions). Returns 1 for a slice
+// that does not start in the picture or whose first increment is not a code; 0 at the picture's end (+0x2230 set) or
+// at a later increment that is not a code (the slice's end)
+uint32_t MovieVid_DecodeMacroblocks(uint32_t d) {
+    // the slice's start: the first 32 bits, the quantizer scale and the extra information's flags and bytes
+    const uint32_t p = at<uint32_t>(d, 0x140);
+    uint32_t bits = (uint32_t(at<uint8_t>(p, 0)) << 24) | (uint32_t(at<uint8_t>(p, 1)) << 16) |
+                    (uint32_t(at<uint8_t>(p, 2)) << 8) | uint32_t(at<uint8_t>(p, 3));
+    at<uint32_t>(d, 0x140) = p + 4;
+    at<uint32_t>(d, 0x14C) = bits;
+    ResetDCPredictors(d);
+    bits ^= 0xA6A6A6A6u;
+    ClearMotionVectors(d);
+    at<uint32_t>(d, 0x14C) = bits << 5;
+    at<int32_t>(d, 0x150) = -11;
+    SetQuantScale(d, bits);
+    while (int32_t(at<uint32_t>(d, 0x14C)) < 0) {
+        at<int32_t>(d, 0x150) += 9;
+        at<uint32_t>(d, 0x14C) <<= 9;
+        RefillBits(d);
+    }
+
+    uint32_t inc = 0;
+    if (!ReadAddressIncrement(d, 26, 1, inc)) return 1;
+    at<uint32_t>(d, 0x21F4) = inc << 4;
+    const uint32_t width = at<uint32_t>(d, 0x4);
+    while (int32_t(at<uint32_t>(d, 0x21F4) - width) >= 0) {
+        at<uint32_t>(d, 0x21F4) -= width;
+        at<uint32_t>(d, 0x2218) += 0x10;
+    }
+    if (at<int32_t>(d, 0x2218) > at<int32_t>(d, 0x220C)) return 1;
+
+    for (;;) {
+        RefillBits(d);
+        const uint32_t type = MovieVid_ReadMacroblockType(d);
+        if (type & 0x10) {
+            const uint32_t q = at<uint32_t>(d, 0x14C);
+            at<uint32_t>(d, 0x14C) = q << 5;
+            at<int32_t>(d, 0x150) += 5;
+            SetQuantScale(d, q);
+        }
+        // the luma blocks' stride and the lower two's offset: by field rows (0x20) or by frame rows
+        uint32_t stride = 0, down = 0;
+        auto luma_rows = [&] {
+            const uint32_t row = at<uint32_t>(d, 0x21F8);
+            stride = type & 0x20 ? row * 2 : row;
+            down = type & 0x20 ? row : row * 8;
+        };
+        if (type & 1) {
+            ClearMotionVectors(d);
+            luma_rows();
+            const uint32_t x = at<uint32_t>(d, 0x21F4);
+            const uint32_t dst = at<uint32_t>(d, 0x221C) + x;
+            MovieVid_DecodeIntraBlock(d, 0, dst, stride);
+            MovieVid_DecodeIntraBlock(d, 0, dst + 8, stride);
+            MovieVid_DecodeIntraBlock(d, 0, dst + down, stride);
+            MovieVid_DecodeIntraBlock(d, 0, dst + down + 8, stride);
+            const uint32_t hx = uint32_t(int32_t(x) >> 1);
+            MovieVid_DecodeIntraBlock(d, 1, at<uint32_t>(d, 0x2220) + hx, at<uint32_t>(d, 0x21FC));
+            MovieVid_DecodeIntraBlock(d, 2, at<uint32_t>(d, 0x2224) + hx, at<uint32_t>(d, 0x21FC));
+        } else {
+            const uint32_t kind = uint32_t(int32_t(type) >> 6);
+            if (kind <= 4) {
+                if (type & 8) PredictMotion(d, kind, d + 0x2168, kMcPut);
+                if (type & 4) PredictMotion(d, kind, d + 0x21A0, type & 8 ? kMcAvg : kMcPut);
+            }
+            if (type & 2) {
+                luma_rows();
+                uint32_t length = 0;
+                const uint32_t pattern = MovieVid_ReadCodedBlockPattern(d, length);
+                const uint32_t x = at<uint32_t>(d, 0x21F4);
+                const uint32_t dst = at<uint32_t>(d, 0x221C) + x;
+                if (pattern & 1) AddCodedBlock(d, dst, stride);
+                if (pattern & 2) AddCodedBlock(d, dst + 8, stride);
+                if (pattern & 4) AddCodedBlock(d, dst + down, stride);
+                if (pattern & 8) AddCodedBlock(d, dst + down + 8, stride);
+                const uint32_t hx = uint32_t(int32_t(x) >> 1);
+                if (pattern & 0x10) AddCodedBlock(d, at<uint32_t>(d, 0x2220) + hx, at<uint32_t>(d, 0x21FC));
+                if (pattern & 0x20) AddCodedBlock(d, at<uint32_t>(d, 0x2224) + hx, at<uint32_t>(d, 0x21FC));
+            }
+            ResetDCPredictors(d);
+        }
+        if (NextMacroblock(d)) break;
+
+        // the next address increment: above 1, the macroblocks between are skipped
+        RefillBits(d);
+        uint32_t skipped = 0;
+        if (!ReadAddressIncrement(d, 27, 0, skipped)) return 0;
+        if (skipped == 0) continue;
+        ResetDCPredictors(d);
+        bool end = false;
+        if (at<uint32_t>(d, 0x2164) == 2) {
+            do {
+                MovieVid_PredictZeroMotion(d, d + 0x2168, kMcPut);
+                end = NextMacroblock(d);
+            } while (!end && --skipped);
+        } else {
+            do {
+                if (type & 8) MovieVid_PredictLastMotion(d, d + 0x2168, kMcPut);
+                if (type & 4) MovieVid_PredictLastMotion(d, d + 0x21A0, type & 8 ? kMcAvg : kMcPut);
+                end = NextMacroblock(d);
+            } while (!end && --skipped);
+        }
+        if (end) break;
+    }
+    at<uint32_t>(d, 0x2230) = 1;
+    return 0;
+}
+
+}  // namespace decomp
+
+// MovieVid_DecodeMacroblocks (ecx the decoder): eax 0 at the picture's or the slice's end, 1 for a bad slice start
+DECOMP_FUNC(000CD6E0) {
+    ctx.eax = decomp::MovieVid_DecodeMacroblocks(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
