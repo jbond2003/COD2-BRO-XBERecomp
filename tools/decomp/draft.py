@@ -99,6 +99,10 @@ class Op:
         if m:
             self.size = SIZE[m.group(1)]
             t = m.group(2).strip()
+        self.seg = None
+        if t.startswith('fs:['):
+            # the thread block (the SEH frame chain at fs:[0]): an address from the thread's fs base
+            self.seg, t = 'fs', t[3:]
         self.text = t
         if t in REGS32:
             self.kind, self.size = 'reg', 32
@@ -146,6 +150,8 @@ class Op:
         e = ''
         for i, (s, p) in enumerate(parts):
             e += (p if s == '+' else '0u - ' + p) if i == 0 else ' %s %s' % (s, p)
+        if self.seg == 'fs':
+            e = 'c.fs_base' if e == '0x0u' else 'c.fs_base + ' + e
         return e
 
     def read(self):
@@ -285,6 +291,10 @@ def draft(addr, nm, plain=False):
         flags[5] = len(out)
         return (kind, ta, tb if b is not None else None, size)
 
+    if ins and ins[0][0] != addr and addr in vas:
+        # a part of the function lies below its entry (a block it jumps back to): start at the entry
+        labels.add(addr)
+        emit('goto', 'goto loc_%08X;' % addr)
     for va, text in ins:
         if va in labels:
             emit('label', 'loc_%08X' % va)
@@ -314,6 +324,8 @@ def draft(addr, nm, plain=False):
                 line = 'c.esp = c.ebp; c.ebp = Pop(c);'
             elif mnem == 'call':
                 t = Op(ops[0], 32)
+                if nxt is None:
+                    raise ValueError('a call as the last instruction: its return address is not known')
                 if t.kind != 'imm':
                     icall = True
                     line = 'CallAt(c, %s, 0x%08X);' % (t.read(), nxt)
