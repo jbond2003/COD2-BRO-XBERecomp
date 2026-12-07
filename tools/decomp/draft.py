@@ -291,6 +291,10 @@ def draft(addr, nm, plain=False):
         flags[5] = len(out)
         return (kind, ta, tb if b is not None else None, size)
 
+    if ins and ins[0][0] != addr and addr in vas:
+        # a part of the function lies below its entry (a block it jumps back to): start at the entry
+        labels.add(addr)
+        emit('goto', 'goto loc_%08X;' % addr)
     for va, text in ins:
         if va in labels:
             emit('label', 'loc_%08X' % va)
