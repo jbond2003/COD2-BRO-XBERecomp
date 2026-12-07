@@ -1,5 +1,5 @@
 // The AI soldiers' choices of path nodes: the cover node candidates around a point (filtered, scored and sorted),
-// the score of a node by its type, the claims on it and its distance.
+// the score of a node by its type, the claims on it and its distance; the A* search over the path nodes into a path.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -52,6 +52,24 @@ void ClearPath(uint32_t actor) {
     at<uint16_t>(actor, 0x740) = 0;
     at<uint16_t>(actor, 0x742) = 0;
     at<uint32_t>(actor, 0x7C4) = 0;
+}
+
+constexpr uint32_t kPathSearchId = 0x00985FDC;  // the id of the latest path search (each node it reaches keeps it, +0x68)
+
+// a call made where the game's code makes it: the game's esp (its arguments already pushed below it), the game's
+// return address, the registers as they are in ctx; all of them as the callee leaves them
+void GameCall(uint32_t esp, uint32_t ret, uint32_t fn) {
+    X86Context& ctx = *t_ctx;
+    ctx.esp = esp - 4;
+    title_global<uint32_t>(ctx.esp) = ret;
+    X86GuestFp guest_fp(ctx);
+    x86_icall(ctx, kernel::g_base, fn);
+}
+
+// an xmm register as a movss load leaves it (upper lanes zero), then lane 0 plus b (addss)
+void SetXmmSum(uint32_t i, float a, float b) {
+    SetXmmScalar(i, Bits(a));
+    t_ctx->xmm[i].f[0] = a + b;
 }
 
 }  // namespace
@@ -545,6 +563,190 @@ uint32_t Entity_HandleObject(uint32_t ent, uint32_t& ecx, uint32_t& edx) {
     return title_global<uint32_t>(0x008DD228 + index * 8);
 }
 
+// Path_FindPath: the A* search from the start node to the goal node (*goal) over the path nodes' links, into the path.
+// The open list is kept sorted by f = g + h and linked through the nodes (+0x6c next, +0x70 prev) from a head node in
+// the function's own frame (a path node cleared, its part from +0x28 built by PathNode_Construct, its four script
+// strings released on the way out), so the frame sits where the game's does. Each node this search reaches keeps
+// the search's id (+0x68, the counter 0x985fdc bumped once a search), its parent (+0x74), its cost from the start g
+// (+0x78) and h, its 2D distance to the goal point (+0x7c, on the x87 at the game's precision, computed when first
+// reached). Links are 12 bytes from +0x64 (+0x24 their count, a short): the node's handle, a blocked byte per team
+// (+4) and the cost (+8). A popped node is closed (+0x70 cleared); a link that lowers a reached node's g moves it in
+// the list (or puts a closed one back). An insertion that walks 50000 nodes gives up. Found: 1 without a path, else
+// the path built back from the goal (0x2144f0: the path in ecx, the team in edx; start point, goal point, start
+// node, goal node and a5, a6 on the stack); 0 when the list runs out or the walk gives up. The registers end as the
+// game's code leaves them: eax the result, ecx and edx from the releases, xmm0 and xmm1 the last f and sum
+uint32_t Path_FindPath(uint32_t path, uint32_t team, uint32_t start_pos, uint32_t start, uint32_t goal_pos, uint32_t a5,
+                       uint32_t a6, uint32_t goal) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t frame = entry - 0x94;     // the game's esp after its four pushes
+    const uint32_t head = frame + 0x14;      // the list's head node (0x80 bytes)
+    title_global<uint32_t>(entry - 0x88) = ctx.ebx;
+    title_global<uint32_t>(entry - 0x8C) = ctx.ebp;
+    title_global<uint32_t>(entry - 0x90) = ctx.esi;
+    title_global<uint32_t>(entry - 0x94) = ctx.edi;
+    uint32_t ebp = ctx.ebp, esi = head + 0x28, edi = ctx.edi, edx = 0;  // the game's registers, for its calls
+    at<uint16_t>(head, 0) = 0;
+    at<uint32_t>(head, 4) = 0;
+    at<uint32_t>(head, 8) = 0;
+    at<uint16_t>(head, 0x24) = 0;
+    at<uint16_t>(head, 0x26) = 0;
+    for (const uint32_t off : {0x14u, 0x10u, 0x0Cu, 0x20u, 0x1Cu, 0x18u}) at<uint32_t>(head, off) = 0;
+    ctx.ebx = 0;
+    ctx.esi = esi;
+    GameCall(frame, 0x001FDAD4, 0x0002BD50);  // PathNode_Construct(esi)
+    const uint32_t id = title_global<uint32_t>(kPathSearchId) + 1;
+    title_global<uint32_t>(kPathSearchId) = id;
+    edx = start;
+    ctx.xmm[0] = X86Xmm{};
+    at<uint32_t>(start, 0x68) = id;
+    at<uint32_t>(start, 0x74) = head;
+    at<uint32_t>(head, 0x68) = 0;
+    at<uint32_t>(head, 0x70) = 0;
+    at<uint32_t>(head, 0x74) = 0;
+    at<float>(head, 0x78) = 0.0f;
+    at<float>(head, 0x7C) = 0.0f;
+    at<uint32_t>(start, 0x6C) = 0;
+    at<uint32_t>(start, 0x70) = head;
+    at<float>(start, 0x78) = 0.0f;
+    at<uint32_t>(head, 0x6C) = start;
+
+    uint32_t result = 0;
+    uint32_t releases = 0x001FDCD2;  // the return addresses of the four releases on the way out
+    uint32_t node = start;
+    for (;;) {
+        edi = node;
+        if (node == at<uint32_t>(goal, 0)) {
+            if (path == 0) {
+                result = 1;
+                releases = 0x001FDD0E;
+                break;
+            }
+            ctx.esp = frame;
+            for (const uint32_t v : {a6, a5, node, edx, goal_pos, start_pos}) {
+                ctx.esp -= 4;
+                title_global<uint32_t>(ctx.esp) = v;
+            }
+            ctx.eax = start_pos, ctx.ecx = path, ctx.edx = team;
+            ctx.ebx = 0, ctx.ebp = ebp, ctx.esi = a5, ctx.edi = node;
+            GameCall(ctx.esp, 0x001FDD67, 0x002144F0);  // pops its six arguments
+            result = ctx.eax;
+            releases = 0x001FDD72;
+            esi = result;
+            break;
+        }
+        const uint32_t next = at<uint32_t>(node, 0x6C);
+        at<uint32_t>(head, 0x6C) = next;
+        if (next != 0) at<uint32_t>(next, 0x70) = head;
+        int32_t i = 0;
+        at<int32_t>(frame, 0x10) = 0;
+        bool gave_up = false;
+        if (at<int16_t>(node, 0x24) > 0) {
+            ebp = 0;
+            do {
+                const uint32_t link = at<uint32_t>(node, 0x64) + ebp;
+                edx = link;
+                if (at<uint8_t>(link, 4 + team) == 0) {
+                    esi = title_global<uint32_t>(kPathNodeBlocks);
+                    if (at<uint32_t>(esi, uint32_t(uint16_t((at<uint16_t>(link, 0) >> 9) - 1)) * 4 + 8) != 0) {
+                        const uint16_t handle = at<uint16_t>(link, 0);
+                        uint32_t nb = 0;
+                        if (handle != 0 && handle != 0xFFFF) {
+                            const uint32_t block = at<uint32_t>(esi, uint32_t(uint16_t((handle >> 9) - 1)) * 4 + 8);
+                            if (block != 0) {
+                                esi = at<uint32_t>(block, 0x10);
+                                nb = ((uint32_t(handle) & 0x1FF) << 7) + esi;
+                            }
+                        }
+                        const float g = at<float>(link, 8) + at<float>(node, 0x78);
+                        SetXmmSum(1, at<float>(link, 8), at<float>(node, 0x78));
+                        const uint32_t current = title_global<uint32_t>(kPathSearchId);
+                        bool place = true;
+                        if (at<uint32_t>(nb, 0x68) == current) {
+                            if (g >= at<float>(nb, 0x78)) {
+                                place = false;
+                            } else if (const uint32_t prev = at<uint32_t>(nb, 0x70); prev != 0) {
+                                edx = at<uint32_t>(nb, 0x6C);
+                                at<uint32_t>(prev, 0x6C) = edx;
+                                if (const uint32_t after = at<uint32_t>(nb, 0x6C); after != 0) {
+                                    edx = at<uint32_t>(nb, 0x70);
+                                    at<uint32_t>(after, 0x70) = edx;
+                                }
+                            }
+                        } else {
+                            // h: the x87 sequence of the game, its scratch slots left as it leaves them
+                            const float px = at<float>(nb, 0x44);
+                            at<uint32_t>(nb, 0x68) = current;
+                            const double dx = X87(double(px) - double(at<float>(goal_pos, 0)));
+                            const double dy = X87(double(at<float>(nb, 0x48)) - double(at<float>(goal_pos, 4)));
+                            const double dx2 = X87(dx * dx);
+                            const double dy2 = X87(dy * dy);
+                            const double sum = X87(dx2 + dy2);
+                            const double root = X87(std::sqrt(sum));
+                            ctx.st[(ctx.top - 1) & 7] = root;
+                            ctx.st[(ctx.top - 2) & 7] = root;
+                            ctx.st[(ctx.top - 3) & 7] = dy2;
+                            at<float>(nb, 0x7C) = float(root);
+                        }
+                        if (place) {
+                            const float h = at<float>(nb, 0x7C);
+                            at<uint32_t>(nb, 0x74) = node;
+                            at<float>(nb, 0x78) = g;
+                            edx = at<uint32_t>(head, 0x6C);
+                            esi = 0;
+                            const float f = h + g;
+                            SetXmmSum(0, h, g);
+                            uint32_t before = head;
+                            if (edx != 0) {
+                                for (;;) {
+                                    edx = at<uint32_t>(before, 0x6C);
+                                    const float other = at<float>(edx, 0x7C) + at<float>(edx, 0x78);
+                                    SetXmmSum(1, at<float>(edx, 0x7C), at<float>(edx, 0x78));
+                                    if (other >= f) break;
+                                    if (int32_t(++esi) >= 50000) {
+                                        gave_up = true;
+                                        break;
+                                    }
+                                    before = edx;
+                                    if (at<uint32_t>(edx, 0x6C) == 0) break;
+                                }
+                            }
+                            if (gave_up) break;
+                            at<uint32_t>(nb, 0x70) = before;
+                            edx = at<uint32_t>(before, 0x6C);
+                            at<uint32_t>(nb, 0x6C) = edx;
+                            at<uint32_t>(before, 0x6C) = nb;
+                            if (const uint32_t after = at<uint32_t>(nb, 0x6C); after != 0) at<uint32_t>(after, 0x70) = nb;
+                        }
+                    }
+                }
+                i++;
+                ebp += 0x0C;
+                at<int32_t>(frame, 0x10) = i;
+            } while (i < at<int16_t>(node, 0x24));
+            if (!gave_up) edx = kernel::R32(entry + 0x10);
+        }
+        if (gave_up) break;
+        at<uint32_t>(node, 0x70) = 0;
+        node = at<uint32_t>(head, 0x6C);
+        if (node == 0) break;
+    }
+
+    // the head's four script strings released (0x11d640, each in ecx), from the last to the first
+    if (releases != 0x001FDD72) ctx.ebx = 0, ctx.ebp = ebp, ctx.esi = esi, ctx.edi = edi, ctx.edx = edx;
+    else ctx.esi = esi;  // after the path's build, the registers as it leaves them (esi its result)
+    for (uint32_t k = 0; k < 4; k++) {
+        ctx.ecx = head + 0x3C - k * 4;
+        GameCall(frame, releases + k * 9, 0x0011D640);
+    }
+    ctx.edi = title_global<uint32_t>(frame);
+    ctx.esi = title_global<uint32_t>(frame + 4);
+    ctx.ebp = title_global<uint32_t>(frame + 8);
+    ctx.ebx = title_global<uint32_t>(frame + 0x0C);
+    ctx.esp = entry;
+    return result;
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -741,5 +943,12 @@ DECOMP_FUNC(001FD390) {
     ctx.ecx = ecx;
     ctx.edx = edx;
     ctx.eax = object != 0 ? ((decomp::at<uint32_t>(object, 0x10) >> 3) & 1) ^ 1 : 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the path, the team, the start point, the start node, the goal point, a5, a6 and the goal node's pointer on the stack
+DECOMP_FUNC(001FDA90) {
+    ctx.eax = decomp::Path_FindPath(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), Arg(ctx, 5), Arg(ctx, 6),
+                                    Arg(ctx, 7));
     decomp::ReturnCdecl(ctx);
 }
