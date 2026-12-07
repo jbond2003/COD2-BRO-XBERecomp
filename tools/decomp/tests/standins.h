@@ -11,7 +11,7 @@ STANDIN_D(000231B0, 0)
 STANDIN_D(000250B0, 0)
 STANDIN_D(00027F30, 0)
 STANDIN_D(00029680, 0)
-STANDIN(0002AFB0, 0)
+STANDIN_D(0002AFB0, 0)
 STANDIN(0002B0A0, 0)
 STANDIN(0002B2C0, 0)
 STANDIN(0002B300, 0)
@@ -24,8 +24,6 @@ STANDIN_D(00042C20, 0)
 STANDIN(00042C50, 0)
 STANDIN_D(00042CA0, 0)
 STANDIN_D(00046870, 0)
-STANDIN(0004EAA0, 0)
-STANDIN(0004EB10, 0)
 STANDIN_D(00055B00, 4)
 STANDIN_D(0005DDB0, 0)
 STANDIN_D(0005DE20, 0)
@@ -258,7 +256,6 @@ STANDIN(002F2B80, 0)
 STANDIN_D(002FB310, 0)
 STANDIN(002FC2A0, 0x4)
 STANDIN(00302FB0, 0)
-STANDIN(00314550, 0)
 STANDIN_D(003166A0, 0)
 STANDIN_D(0031F6E0, 0)
 STANDIN_D(00321650, 4)
@@ -268,3 +265,74 @@ STANDIN(0033AC80, 0x4)
 STANDIN(00458DA0, 4)
 STANDIN(0045CD50, 4)
 STANDIN(0052BD10, 8)
+
+// ngl_shader_reg
+
+// tiny
+STANDIN_D(00314550, 0)
+STANDIN_D(0004EAA0, 0)
+STANDIN_D(0004EB10, 0)
+
+// eng_small.h
+STANDIN_D(00028530, 4)
+STANDIN(00042C60, 0)
+STANDIN_D(00044850, 8)
+STANDIN_D(00044910, 4)
+STANDIN(000657B0, 0)
+STANDIN(00067950, 0)
+STANDIN_D(00068190, 0)
+STANDIN_D(0006A820, 0)
+STANDIN_D(0006A860, 0)
+STANDIN_D(0006A900, 0)
+STANDIN(0006B7E0, 0)
+STANDIN(0006EEA0, 0)
+STANDIN_D(00075280, 0)
+STANDIN(00093950, 0)
+STANDIN(000939B0, 0)
+STANDIN_D(0011D5E0, 4)
+STANDIN(001E76AA, 0x0C)
+STANDIN_D(002B6DE0, 0x0C)
+STANDIN(003E7FD0, 8)
+STANDIN(003F9994, 0x24)
+STANDIN(003F99E6, 0x18)
+
+// the std::length_error throw of std::list's size check (std_list_IncSize_*): its callees, ending in
+// _CxxThrowException (0x1F2302), which never returns. Their stand-ins return with edx as it was, so the code after
+// the throw (never run in the game) runs on the same list pointer in both runs.
+#define STANDIN_KEEP_EDX(addr, pop)                                                \
+    X86_EXTERN_FUNC(__imp__sub_##addr);                                            \
+    X86_FUNC(sub_##addr) {                                                         \
+        if (!dt::g_stand || dt::g_testing == 0x##addr) return __imp__sub_##addr(ctx, base); \
+        const uint32_t edx = ctx.edx;                                              \
+        dt::Log(ctx, 0x##addr);                                                    \
+        ctx.edx = edx;                                                             \
+        ctx.esp += 4 + (pop);                                                      \
+    }
+STANDIN_KEEP_EDX(00014CE0, 0x0C)
+STANDIN_KEEP_EDX(001F2302, 8)
+
+// rest_small.h
+STANDIN_D(000CB200, 0)
+STANDIN_D(000CB440, 0)
+STANDIN_D(000CB5E0, 0)
+STANDIN_D(000CB600, 0)
+STANDIN(000CA0E0, 0)
+STANDIN_D(000DDA60, 8)
+STANDIN(000DC801, 0)
+STANDIN_D(00015A10, 4)
+STANDIN_D(00015A90, 8)
+STANDIN_D(00015B50, 4)
+STANDIN_D(0011D5B0, 0)
+STANDIN_D(0011D820, 0)
+STANDIN_D(0017CD50, 0x0C)
+STANDIN(0017DE40, 0x0C)
+STANDIN_D(0018FAB0, 0)
+STANDIN_D(00195230, 0)
+STANDIN(001AD3F0, 0)
+STANDIN(001E4A20, 4)
+STANDIN(0025E9B0, 0)
+STANDIN(00260220, 0)
+STANDIN(00260330, 0)
+STANDIN_D(002D7030, 0)
+STANDIN_D(002D7C60, 0)
+STANDIN(005B41B0, 8)

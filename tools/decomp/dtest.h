@@ -68,7 +68,7 @@ inline bool g_force = false;
 inline uint32_t g_force_eax = 0;
 inline void Log(X86Context& c, uint32_t fn) {
     uint32_t p = R32(g_scratch);
-    if (p + 0x80 > g_scratch + 0x1000) return;
+    if (p + 0x80 > g_scratch + 0x1000) p = g_scratch + 8;  // full: wrap round (both runs wrap at the same call)
     const uint32_t n = (p - g_scratch - 8) / 100;
     const uint32_t v[] = {fn, c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi, c.ebp, c.esp,
                           R32(c.esp), R32(c.esp + 4), R32(c.esp + 8), R32(c.esp + 12), R32(c.esp + 16), R32(c.esp + 20),
