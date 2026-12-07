@@ -141,10 +141,12 @@ void Ent_SetInt(X86Context& c, bool keep, uint32_t sub, uint32_t cb, uint32_t of
     W32(c.eax + off, c.ecx);
 }
 
-// Ent_SetFloat (handle, value): the field's float set (through xmm0, its upper lanes cleared)
-void Ent_SetFloat(X86Context& c, uint32_t sub, uint32_t cb, uint32_t off, uint32_t ret) {
+// Ent_SetFloat (handle, value): the field's float set (through xmm0, its upper lanes cleared). keep: the direct form
+// (LookupKeep), else the plain lookup
+void Ent_SetFloat(X86Context& c, bool keep, uint32_t sub, uint32_t cb, uint32_t off, uint32_t ret) {
     const uint32_t esp0 = c.esp;
-    if (!Lookup(c, R32(esp0 + 4)) || !Part(c, sub)) return;
+    const uint32_t handle = R32(esp0 + 4);
+    if (!(keep ? LookupKeep(c, handle, esp0) : Lookup(c, handle)) || !Part(c, sub)) return;
     c.ecx = R32(cb);
     if (c.ecx != 0) {
         c.edx = esp0 + 8;
@@ -156,10 +158,11 @@ void Ent_SetFloat(X86Context& c, uint32_t sub, uint32_t cb, uint32_t off, uint32
     W32(c.eax + off, c.xmm[0].u[0]);
 }
 
-// Ent_SetVec (handle, x, y, z): the field's three words set
-void Ent_SetVec(X86Context& c, uint32_t cb, uint32_t off, uint32_t ret) {
+// Ent_SetVec (handle, x, y, z): the field's three words set. keep: the direct form (LookupKeep), else the plain lookup
+void Ent_SetVec(X86Context& c, bool keep, uint32_t sub, uint32_t cb, uint32_t off, uint32_t ret) {
     const uint32_t esp0 = c.esp;
-    if (!LookupKeep(c, R32(esp0 + 4), esp0)) return;
+    const uint32_t handle = R32(esp0 + 4);
+    if (!(keep ? LookupKeep(c, handle, esp0) : Lookup(c, handle)) || !Part(c, sub)) return;
     c.ecx = R32(cb);
     if (c.ecx != 0) {
         c.edx = esp0 + 8;
@@ -176,10 +179,10 @@ void Ent_SetVec(X86Context& c, uint32_t cb, uint32_t off, uint32_t ret) {
 }
 
 // Ent_GetVec (out, handle): the field's three words copied to out (through a frame of three when the callback reads
-// them), the zero vector for a handle without an entity; eax out
-void Ent_GetVec(X86Context& c, uint32_t cb, uint32_t off, uint32_t ret) {
+// them), the zero vector for a handle without an entity (or part); eax out
+void Ent_GetVec(X86Context& c, uint32_t sub, uint32_t cb, uint32_t off, uint32_t ret) {
     const uint32_t esp0 = c.esp, frame = esp0 - 0x0C;
-    if (!Lookup(c, R32(esp0 + 8))) {
+    if (!Lookup(c, R32(esp0 + 8)) || !Part(c, sub)) {
         c.eax = R32(esp0 + 4);
         c.xmm[0].u[0] = R32(kVecZero);
         c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
@@ -353,6 +356,48 @@ void Ent_GetWord(X86Context& c, uint32_t sub, uint32_t cb, uint32_t off, uint32_
     W32(c.eax, c.edx);
 }
 
+// Ent_SetNarrow (handle, value): the field's byte (size 1) or 16-bit word (size 2) set from the low part of the
+// argument (through cl or cx)
+void Ent_SetNarrow(X86Context& c, uint32_t size, uint32_t sub, uint32_t cb, uint32_t off, uint32_t ret) {
+    const uint32_t esp0 = c.esp;
+    if (!Lookup(c, R32(esp0 + 4)) || !Part(c, sub)) return;
+    c.ecx = R32(cb);
+    if (c.ecx != 0) {
+        c.edx = esp0 + 8;
+        Raw(c.ecx, {c.eax, off, c.edx}, ret);
+        return;
+    }
+    if (size == 1) {
+        c.ecx = (c.ecx & 0xFFFFFF00u) | kernel::G<uint8_t>(esp0 + 8);
+        kernel::G<uint8_t>(c.eax + off) = uint8_t(c.ecx);
+    } else {
+        c.ecx = (c.ecx & 0xFFFF0000u) | kernel::G<uint16_t>(esp0 + 8);
+        kernel::G<uint16_t>(c.eax + off) = uint16_t(c.ecx);
+    }
+}
+
+// Ent_GetNarrow (handle): the field's byte (size 1) or 16-bit word (size 2) in al or ax, the rest of eax as the game
+// leaves it; 0 for a handle without an entity or part. The callback reads the value into the handle's slot
+void Ent_GetNarrow(X86Context& c, uint32_t size, uint32_t sub, uint32_t cb, uint32_t off, uint32_t ret) {
+    const uint32_t esp0 = c.esp;
+    const uint32_t mask = size == 1 ? 0xFFu : 0xFFFFu;
+    const auto load = [&](uint32_t a) {
+        return size == 1 ? uint32_t(kernel::G<uint8_t>(a)) : uint32_t(kernel::G<uint16_t>(a));
+    };
+    if (!Lookup(c, R32(esp0 + 4)) || !Part(c, sub)) {
+        c.eax &= ~mask;
+        return;
+    }
+    c.ecx = R32(cb);
+    if (c.ecx != 0) {
+        c.edx = esp0 + 4;
+        Raw(c.ecx, {c.eax, off, c.edx}, ret);
+        c.eax = (c.eax & ~mask) | load(esp0 + 4);
+        return;
+    }
+    c.eax = (c.eax & ~mask) | load(c.eax + off);
+}
+
 // VehPathNode_GetString (out, node index): out made as a copy of the node's script string at off (+4 its name, +0x10
 // its target), an empty string for index -1 or a missing node; eax out
 void VehPathNode_GetString(X86Context& c, uint32_t off, uint32_t ret_copy, uint32_t ret_empty) {
@@ -397,19 +442,19 @@ void VehPathNode_GetString(X86Context& c, uint32_t off, uint32_t ret_copy, uint3
         decomp::Ent_SetInt(ctx, keep, sub, cb, off, ret); \
         decomp::ReturnCdecl(ctx);                  \
     }
-#define ENT_SET_FLOAT(addr, sub, cb, off, ret) \
-    DECOMP_FUNC(addr) {                        \
-        decomp::Ent_SetFloat(ctx, sub, cb, off, ret); \
+#define ENT_SET_FLOAT(addr, keep, sub, cb, off, ret) \
+    DECOMP_FUNC(addr) {                              \
+        decomp::Ent_SetFloat(ctx, keep, sub, cb, off, ret); \
         decomp::ReturnCdecl(ctx);              \
     }
-#define ENT_SET_VEC(addr, cb, off, ret) \
-    DECOMP_FUNC(addr) {                 \
-        decomp::Ent_SetVec(ctx, cb, off, ret); \
+#define ENT_SET_VEC(addr, keep, sub, cb, off, ret) \
+    DECOMP_FUNC(addr) {                            \
+        decomp::Ent_SetVec(ctx, keep, sub, cb, off, ret); \
         decomp::ReturnCdecl(ctx);       \
     }
-#define ENT_GET_VEC(addr, cb, off, ret) \
-    DECOMP_FUNC(addr) {                 \
-        decomp::Ent_GetVec(ctx, cb, off, ret); \
+#define ENT_GET_VEC(addr, sub, cb, off, ret) \
+    DECOMP_FUNC(addr) {                      \
+        decomp::Ent_GetVec(ctx, sub, cb, off, ret); \
         decomp::ReturnCdecl(ctx);       \
     }
 #define ENT_SET_STRING(addr, keep, sub, cb, off, ret_cb, ret_set) \
@@ -429,43 +474,189 @@ void VehPathNode_GetString(X86Context& c, uint32_t off, uint32_t ret_copy, uint3
         decomp::ReturnCdecl(ctx);             \
     }
 
-// words of the entity
+#define ENT_SET_NARROW(addr, size, sub, cb, off, ret) \
+    DECOMP_FUNC(addr) {                               \
+        decomp::Ent_SetNarrow(ctx, size, sub, cb, off, ret); \
+        decomp::ReturnCdecl(ctx);                     \
+    }
+#define ENT_GET_NARROW(addr, size, sub, cb, off, ret) \
+    DECOMP_FUNC(addr) {                               \
+        decomp::Ent_GetNarrow(ctx, size, sub, cb, off, ret); \
+        decomp::ReturnCdecl(ctx);                     \
+    }
+
+// the accessors by kind (the getters first), by address
+// words
 ENT_GET_INT(00017020, 0, 0x008D20E8, 0x2A0, 0x00017062)
+ENT_GET_INT(00017710, 0, 0x008D20E8, 0x370, 0x00017752)
 ENT_GET_INT(000177D0, 0, 0x008D20E8, 0x350, 0x00017812)
-ENT_SET_INT(00017770, true, 0, 0x008D20F4, 0x350, 0x000177BA)
-ENT_SET_INT(000180E0, true, 0, 0x008D20E8, 0x354, 0x0001812A)
-// words of its +0x240 part
+ENT_GET_INT(00017890, 0, 0x008D20E8, 0x358, 0x000178D2)
+ENT_GET_INT(00017C90, 0, 0x008D20E8, 0x3B4, 0x00017CD2)
+ENT_GET_INT(00018140, 0, 0x008D20E8, 0x354, 0x00018182)
+ENT_GET_INT(00018310, 0, 0x008D20E8, 0x290, 0x00018352)
+ENT_GET_INT(000183D0, 0, 0x008D2104, 0x29C, 0x00018412)
+ENT_GET_INT(00018C90, 0x240, 0x008D20E8, 0x830, 0x00018CDC)
+ENT_GET_INT(00018D50, 0x240, 0x008D20E8, 0x7B0, 0x00018D9C)
+ENT_GET_INT(00018E10, 0x240, 0x008D20E8, 0x7B4, 0x00018E5C)
+ENT_GET_INT(00019140, 0x240, 0x008D20E8, 0x228, 0x0001918C)
+ENT_GET_INT(00019200, 0x240, 0x008D20E8, 0x22C, 0x0001924C)
+ENT_GET_INT(00019410, 0x240, 0x008D20E8, 0x230, 0x0001945C)
+ENT_GET_INT(000194D0, 0x240, 0x008D20E8, 0x240, 0x0001951C)
+ENT_GET_INT(00019590, 0x240, 0x008D20E8, 0x194, 0x000195DC)
+ENT_GET_INT(000198C0, 0x240, 0x008D20E8, 0x7E8, 0x0001990C)
+ENT_GET_INT(00019980, 0x240, 0x008D2128, 0x7EC, 0x000199CC)
+ENT_GET_INT(00019A40, 0x240, 0x008D2128, 0x1308, 0x00019A8C)
 ENT_GET_INT(00019C30, 0x240, 0x008D20E8, 0x0F0, 0x00019C7C)
+ENT_GET_INT(00019CF0, 0x240, 0x008D20E8, 0x0F4, 0x00019D3C)
+ENT_GET_INT(00019EE0, 0x240, 0x008D20E8, 0x7D8, 0x00019F2C)
+ENT_GET_INT(0001A150, 0x240, 0x008D2130, 0x131C, 0x0001A19C)
+ENT_GET_INT(0001A210, 0x240, 0x008D20E8, 0x1328, 0x0001A25C)
+ENT_GET_INT(0001A3B0, 0x240, 0x008D20E8, 0x0CC, 0x0001A3FC)
+ENT_GET_INT(0001A5F0, 0x240, 0x008D20E8, 0x1378, 0x0001A63C)
+ENT_GET_INT(0001A6B0, 0x240, 0x008D20E8, 0x137C, 0x0001A6FC)
 ENT_GET_INT(0001AC30, 0x240, 0x008D20E8, 0x184, 0x0001AC7C)
+ENT_GET_INT(0001AE00, 0x244, 0x008D20E8, 0x028, 0x0001AE49)
+ENT_GET_INT(0001B3A0, 0x244, 0x008D20E8, 0x030, 0x0001B3E9)
+ENT_GET_INT(0001B460, 0x244, 0x008D20E8, 0x034, 0x0001B4A9)
+ENT_GET_INT(0001B520, 0x244, 0x008D20E8, 0x038, 0x0001B569)
+ENT_SET_INT(00016FC0, true, 0, 0x008D20EC, 0x2A0, 0x0001700A)
+ENT_SET_INT(000176B0, true, 0, 0x008D20E8, 0x370, 0x000176FA)
+ENT_SET_INT(00017770, true, 0, 0x008D20F4, 0x350, 0x000177BA)
+ENT_SET_INT(00017830, true, 0, 0x008D20E8, 0x358, 0x0001787A)
+ENT_SET_INT(00017C30, true, 0, 0x008D20E8, 0x3B4, 0x00017C7A)
+ENT_SET_INT(000180E0, true, 0, 0x008D20E8, 0x354, 0x0001812A)
+ENT_SET_INT(000182B0, true, 0, 0x008D20E8, 0x290, 0x000182FA)
+ENT_SET_INT(00018370, true, 0, 0x008D2100, 0x29C, 0x000183BA)
+ENT_SET_INT(00018C30, false, 0x240, 0x008D20E8, 0x830, 0x00018C7C)
+ENT_SET_INT(00018CF0, false, 0x240, 0x008D20E8, 0x7B0, 0x00018D3C)
+ENT_SET_INT(00018DB0, false, 0x240, 0x008D20E8, 0x7B4, 0x00018DFC)
+ENT_SET_INT(000190E0, false, 0x240, 0x008D20E8, 0x228, 0x0001912C)
+ENT_SET_INT(000191A0, false, 0x240, 0x008D211C, 0x22C, 0x000191EC)
+ENT_SET_INT(000193B0, false, 0x240, 0x008D211C, 0x230, 0x000193FC)
+ENT_SET_INT(00019470, false, 0x240, 0x008D211C, 0x240, 0x000194BC)
+ENT_SET_INT(00019530, false, 0x240, 0x008D211C, 0x194, 0x0001957C)
+ENT_SET_INT(00019860, false, 0x240, 0x008D20E8, 0x7E8, 0x000198AC)
+ENT_SET_INT(00019920, false, 0x240, 0x008D2124, 0x7EC, 0x0001996C)
 ENT_SET_INT(000199E0, false, 0x240, 0x008D2124, 0x1308, 0x00019A2C)
+ENT_SET_INT(00019BD0, false, 0x240, 0x008D20E8, 0x0F0, 0x00019C1C)
+ENT_SET_INT(00019C90, false, 0x240, 0x008D20E8, 0x0F4, 0x00019CDC)
+ENT_SET_INT(00019E80, false, 0x240, 0x008D20E8, 0x7D8, 0x00019ECC)
+ENT_SET_INT(0001A010, false, 0x240, 0x008D211C, 0x1310, 0x0001A05C)
+ENT_SET_INT(0001A0F0, false, 0x240, 0x008D212C, 0x131C, 0x0001A13C)
+ENT_SET_INT(0001A1B0, false, 0x240, 0x008D20E8, 0x1328, 0x0001A1FC)
+ENT_SET_INT(0001A270, false, 0x240, 0x008D213C, 0x12A0, 0x0001A2BC)
+ENT_SET_INT(0001A350, false, 0x240, 0x008D20E8, 0x0CC, 0x0001A39C)
+ENT_SET_INT(0001A590, false, 0x240, 0x008D20E8, 0x1378, 0x0001A5DC)
+ENT_SET_INT(0001A650, false, 0x240, 0x008D20E8, 0x137C, 0x0001A69C)
 ENT_SET_INT(0001ABD0, false, 0x240, 0x008D2138, 0x184, 0x0001AC1C)
+ENT_SET_INT(0001ADA0, false, 0x244, 0x008D20E8, 0x028, 0x0001ADE9)
+ENT_SET_INT(0001AF20, false, 0x244, 0x008D2144, 0x048, 0x0001AF69)
+ENT_SET_INT(0001B000, false, 0x244, 0x008D2144, 0x050, 0x0001B049)
+ENT_SET_INT(0001B260, false, 0x244, 0x008D2144, 0x03C, 0x0001B2A9)
+ENT_SET_INT(0001B340, false, 0x244, 0x008D20E8, 0x030, 0x0001B389)
+ENT_SET_INT(0001B400, false, 0x244, 0x008D20E8, 0x034, 0x0001B449)
+ENT_SET_INT(0001B4C0, false, 0x244, 0x008D20E8, 0x038, 0x0001B509)
 // floats
 ENT_GET_FLOAT(000170E0, 0, 0x008D20E8, 0x2FC, 0x00017122)
+ENT_GET_FLOAT(000171A0, 0, 0x008D20E8, 0x300, 0x000171E2)
+ENT_GET_FLOAT(00017590, 0, 0x008D20E8, 0x384, 0x000175D2)
+ENT_GET_FLOAT(00017650, 0, 0x008D20E8, 0x388, 0x00017692)
+ENT_GET_FLOAT(00017BD0, 0, 0x008D20E8, 0x2F4, 0x00017C12)
+ENT_GET_FLOAT(00017D50, 0, 0x008D20E8, 0x38C, 0x00017D92)
+ENT_GET_FLOAT(00018490, 0x240, 0x008D20E8, 0x0D4, 0x000184DC)
+ENT_GET_FLOAT(00018560, 0x240, 0x008D20E8, 0x0D8, 0x000185AC)
+ENT_GET_FLOAT(00018A20, 0x240, 0x008D20E8, 0x828, 0x00018A6C)
+ENT_GET_FLOAT(00018AF0, 0x240, 0x008D20E8, 0x82C, 0x00018B3C)
+ENT_GET_FLOAT(00018BC0, 0x240, 0x008D20E8, 0x824, 0x00018C0C)
+ENT_GET_FLOAT(00018FA0, 0x240, 0x008D20E8, 0x7B8, 0x00018FEC)
+ENT_GET_FLOAT(00019070, 0x240, 0x008D20E8, 0x7BC, 0x000190BC)
+ENT_GET_FLOAT(00019650, 0x240, 0x008D20E8, 0x7A4, 0x0001969C)
 ENT_GET_FLOAT(00019720, 0x240, 0x008D20E8, 0x154, 0x0001976C)
-ENT_SET_FLOAT(00018430, 0x240, 0x008D20E8, 0x0D4, 0x0001847C)
-ENT_SET_FLOAT(00018A90, 0x240, 0x008D20E8, 0x82C, 0x00018ADC)
-ENT_SET_FLOAT(000195F0, 0x240, 0x008D20E8, 0x7A4, 0x0001963C)
-ENT_SET_FLOAT(00019F40, 0x240, 0x008D2120, 0x130C, 0x00019F8C)
-ENT_SET_FLOAT(0001B0E0, 0x244, 0x008D2150, 0x018, 0x0001B129)
+ENT_GET_FLOAT(000197F0, 0x240, 0x008D20E8, 0x7E4, 0x0001983C)
+ENT_GET_FLOAT(00019FA0, 0x240, 0x008D20E8, 0x130C, 0x00019FEC)
+ENT_GET_FLOAT(0001AEC0, 0x244, 0x008D20E8, 0x02C, 0x0001AF09)
+ENT_GET_FLOAT(0001B140, 0x244, 0x008D20E8, 0x018, 0x0001B189)
+ENT_GET_FLOAT(0001B200, 0x244, 0x008D20E8, 0x024, 0x0001B249)
+ENT_SET_FLOAT(00017080, true, 0, 0x008D20E8, 0x2FC, 0x000170CA)
+ENT_SET_FLOAT(00017140, true, 0, 0x008D20E8, 0x300, 0x0001718A)
+ENT_SET_FLOAT(00017530, true, 0, 0x008D20E8, 0x384, 0x0001757A)
+ENT_SET_FLOAT(000175F0, true, 0, 0x008D20E8, 0x388, 0x0001763A)
+ENT_SET_FLOAT(00017B70, true, 0, 0x008D20E8, 0x2F4, 0x00017BBA)
+ENT_SET_FLOAT(00017CF0, true, 0, 0x008D20E8, 0x38C, 0x00017D3A)
+ENT_SET_FLOAT(00018430, false, 0x240, 0x008D20E8, 0x0D4, 0x0001847C)
+ENT_SET_FLOAT(00018500, false, 0x240, 0x008D20E8, 0x0D8, 0x0001854C)
+ENT_SET_FLOAT(000189C0, false, 0x240, 0x008D2120, 0x828, 0x00018A0C)
+ENT_SET_FLOAT(00018A90, false, 0x240, 0x008D20E8, 0x82C, 0x00018ADC)
+ENT_SET_FLOAT(00018B60, false, 0x240, 0x008D2120, 0x824, 0x00018BAC)
+ENT_SET_FLOAT(00018F40, false, 0x240, 0x008D20E8, 0x7B8, 0x00018F8C)
+ENT_SET_FLOAT(00019010, false, 0x240, 0x008D20E8, 0x7BC, 0x0001905C)
+ENT_SET_FLOAT(000195F0, false, 0x240, 0x008D20E8, 0x7A4, 0x0001963C)
+ENT_SET_FLOAT(000196C0, false, 0x240, 0x008D211C, 0x154, 0x0001970C)
+ENT_SET_FLOAT(00019790, false, 0x240, 0x008D20E8, 0x7E4, 0x000197DC)
+ENT_SET_FLOAT(00019F40, false, 0x240, 0x008D2120, 0x130C, 0x00019F8C)
+ENT_SET_FLOAT(0001AE60, false, 0x244, 0x008D20E8, 0x02C, 0x0001AEA9)
+ENT_SET_FLOAT(0001B0E0, false, 0x244, 0x008D2150, 0x018, 0x0001B129)
+ENT_SET_FLOAT(0001B1A0, false, 0x244, 0x008D2154, 0x024, 0x0001B1E9)
+// bytes and 16-bit words
+ENT_GET_NARROW(00018ED0, 2, 0x240, 0x008D20E8, 0x7DC, 0x00018F1C)
+ENT_GET_NARROW(0001A470, 1, 0x240, 0x008D20E8, 0x1374, 0x0001A4BC)
+ENT_GET_NARROW(0001A530, 1, 0x240, 0x008D20E8, 0x7DE, 0x0001A57C)
+ENT_SET_NARROW(00018E70, 2, 0x240, 0x008D20E8, 0x7DC, 0x00018EBC)
+ENT_SET_NARROW(0001A410, 1, 0x240, 0x008D20E8, 0x1374, 0x0001A45C)
+ENT_SET_NARROW(0001A4D0, 1, 0x240, 0x008D20E8, 0x7DE, 0x0001A51C)
 // vectors
-ENT_SET_VEC(00016D70, 0x008D20F0, 0x140, 0x00016DBA)
-ENT_SET_VEC(000178F0, 0x008D20F8, 0x150, 0x0001793A)
-ENT_GET_VEC(00016DE0, 0x008D20E8, 0x140, 0x00016E42)
-ENT_GET_VEC(00017960, 0x008D20E8, 0x150, 0x000179C2)
+ENT_GET_VEC(00016DE0, 0, 0x008D20E8, 0x140, 0x00016E42)
+ENT_GET_VEC(00017960, 0, 0x008D20E8, 0x150, 0x000179C2)
+ENT_GET_VEC(00017AA0, 0, 0x008D20E8, 0x390, 0x00017B02)
+ENT_GET_VEC(00018640, 0x240, 0x008D20E8, 0x108, 0x000186B0)
+ENT_GET_VEC(00018790, 0x240, 0x008D20E8, 0x114, 0x00018800)
+ENT_GET_VEC(000188E0, 0x240, 0x008D20E8, 0x120, 0x00018950)
+ENT_GET_VEC(000192D0, 0x240, 0x008D20E8, 0x234, 0x00019340)
+ENT_SET_VEC(00016D70, true, 0, 0x008D20F0, 0x140, 0x00016DBA)
+ENT_SET_VEC(000178F0, true, 0, 0x008D20F8, 0x150, 0x0001793A)
+ENT_SET_VEC(00017A30, true, 0, 0x008D20E8, 0x390, 0x00017A7A)
+ENT_SET_VEC(000185D0, false, 0x240, 0x008D211C, 0x108, 0x0001861C)
+ENT_SET_VEC(00018720, false, 0x240, 0x008D211C, 0x114, 0x0001876C)
+ENT_SET_VEC(00018870, false, 0x240, 0x008D211C, 0x120, 0x000188BC)
+ENT_SET_VEC(00019260, false, 0x240, 0x008D211C, 0x234, 0x000192AC)
 // script strings
-ENT_SET_STRING(00017310, true, 0, 0x008D210C, 0x264, 0x0001735A, 0x00017376)
-ENT_SET_STRING(00017EC0, true, 0, 0x008D2110, 0x274, 0x00017F0A, 0x00017F26)
-ENT_SET_STRING(000181A0, true, 0, 0x008D2118, 0x284, 0x000181EA, 0x00018206)
-ENT_SET_STRING(00019AA0, false, 0x240, 0x008D20E8, 0x0EC, 0x00019AEC, 0x00019B08)
+ENT_GET_STRING(00016CD0, 0, 0x008D20E8, 0x25C, 0x00016D12, 0x00016D1F, 0x00016D32, 0x00016D3B, 0x00016D52, 0x00016D64)
 ENT_GET_STRING(00016F20, 0, 0x008D20FC, 0x258, 0x00016F62, 0x00016F6F, 0x00016F82, 0x00016F8B, 0x00016FA2, 0x00016FB4)
 ENT_GET_STRING(00017270, 0, 0x008D20E8, 0x26C, 0x000172B2, 0x000172BF, 0x000172D2, 0x000172DB, 0x000172F2, 0x00017304)
 ENT_GET_STRING(00017380, 0, 0x008D20E8, 0x264, 0x000173C2, 0x000173CF, 0x000173E2, 0x000173EB, 0x00017402, 0x00017414)
+ENT_GET_STRING(00017490, 0, 0x008D20E8, 0x2F8, 0x000174D2, 0x000174DF, 0x000174F2, 0x000174FB, 0x00017512, 0x00017524)
+ENT_GET_STRING(00017E20, 0, 0x008D20E8, 0x3B8, 0x00017E62, 0x00017E6F, 0x00017E82, 0x00017E8B, 0x00017EA2, 0x00017EB4)
+ENT_GET_STRING(00017F30, 0, 0x008D20E8, 0x274, 0x00017F72, 0x00017F7F, 0x00017F92, 0x00017F9B, 0x00017FB2, 0x00017FC4)
 ENT_GET_STRING(00018040, 0, 0x008D20E8, 0x27C, 0x00018082, 0x0001808F, 0x000180A2, 0x000180AB, 0x000180C2, 0x000180D4)
 ENT_GET_STRING(00018210, 0, 0x008D20E8, 0x284, 0x00018252, 0x0001825F, 0x00018272, 0x0001827B, 0x00018292, 0x000182A4)
 ENT_GET_STRING(00019B20, 0x240, 0x008D20E8, 0x0EC, 0x00019B6C, 0x00019B79, 0x00019B8C, 0x00019B95, 0x00019BAC, 0x00019BBE)
+ENT_GET_STRING(00019DD0, 0x240, 0x008D20E8, 0x0F8, 0x00019E1C, 0x00019E29, 0x00019E3C, 0x00019E45, 0x00019E5C, 0x00019E6E)
+ENT_GET_STRING(0001A790, 0x240, 0x008D20E8, 0x1384, 0x0001A7DC, 0x0001A7E9, 0x0001A7FC, 0x0001A805, 0x0001A81C, 0x0001A82E)
+ENT_GET_STRING(0001A8C0, 0x240, 0x008D20E8, 0x1388, 0x0001A90C, 0x0001A919, 0x0001A92C, 0x0001A935, 0x0001A94C, 0x0001A95E)
+ENT_GET_STRING(0001A9F0, 0x240, 0x008D20E8, 0x138C, 0x0001AA3C, 0x0001AA49, 0x0001AA5C, 0x0001AA65, 0x0001AA7C, 0x0001AA8E)
+ENT_GET_STRING(0001AB20, 0x240, 0x008D2134, 0x2C0, 0x0001AB6C, 0x0001AB79, 0x0001AB8C, 0x0001AB95, 0x0001ABAC, 0x0001ABBE)
 ENT_GET_STRING(0001AD00, 0x244, 0x008D214C, 0x004, 0x0001AD4C, 0x0001AD56, 0x0001AD69, 0x0001AD72, 0x0001AD86, 0x0001AD98)
-// words of the +0x244 part, through an out pointer
+ENT_SET_STRING(00016C60, true, 0, 0x008D20EC, 0x25C, 0x00016CAA, 0x00016CC6)
+ENT_SET_STRING(00016EB0, true, 0, 0x008D20EC, 0x258, 0x00016EFA, 0x00016F16)
+ENT_SET_STRING(00017200, true, 0, 0x008D2108, 0x26C, 0x0001724A, 0x00017266)
+ENT_SET_STRING(00017310, true, 0, 0x008D210C, 0x264, 0x0001735A, 0x00017376)
+ENT_SET_STRING(00017420, true, 0, 0x008D20E8, 0x2F8, 0x0001746A, 0x00017486)
+ENT_SET_STRING(00017DB0, true, 0, 0x008D20E8, 0x3B8, 0x00017DFA, 0x00017E16)
+ENT_SET_STRING(00017EC0, true, 0, 0x008D2110, 0x274, 0x00017F0A, 0x00017F26)
+ENT_SET_STRING(00017FD0, true, 0, 0x008D2114, 0x27C, 0x0001801A, 0x00018036)
+ENT_SET_STRING(000181A0, true, 0, 0x008D2118, 0x284, 0x000181EA, 0x00018206)
+ENT_SET_STRING(00019AA0, false, 0x240, 0x008D20E8, 0x0EC, 0x00019AEC, 0x00019B08)
+ENT_SET_STRING(00019D50, false, 0x240, 0x008D20E8, 0x0F8, 0x00019D9C, 0x00019DB8)
+ENT_SET_STRING(0001A710, false, 0x240, 0x008D211C, 0x1384, 0x0001A75C, 0x0001A778)
+ENT_SET_STRING(0001A840, false, 0x240, 0x008D211C, 0x1388, 0x0001A88C, 0x0001A8A8)
+ENT_SET_STRING(0001A970, false, 0x240, 0x008D211C, 0x138C, 0x0001A9BC, 0x0001A9D8)
+ENT_SET_STRING(0001AAA0, false, 0x240, 0x008D211C, 0x2C0, 0x0001AAEC, 0x0001AB08)
+ENT_SET_STRING(0001AC90, false, 0x244, 0x008D2148, 0x004, 0x0001ACD9, 0x0001ACF2)
+// words of a part, through an out pointer
+ENT_GET_WORD(0001A070, 0x240, 0x008D20E8, 0x1310, 0x0001A0C4)
+ENT_GET_WORD(0001A2D0, 0x240, 0x008D2140, 0x12A0, 0x0001A324)
 ENT_GET_WORD(0001AF80, 0x244, 0x008D2158, 0x48, 0x0001AFD1)
+ENT_GET_WORD(0001B060, 0x244, 0x008D20E8, 0x050, 0x0001B0B1)
 ENT_GET_WORD(0001B2C0, 0x244, 0x008D2160, 0x3C, 0x0001B311)
 
 // the vehicle path nodes' strings: (out, node index) on the stack
