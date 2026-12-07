@@ -70,5 +70,4 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0xCD6E0 | MovieVid_DecodeMacroblocks | 650 | the slice decoder's main loop |
 | 0x238C50 | R_ClipPortalWinding | 1171 | very long clipping code |
 | 0x23F570 | RE_DrawTextExt | 377 | text layout with icons and colors |
-| 0x23FFB0 | R_AddEntitiesToCells | 331 | cell walk with allocation of links |
 | 0x294610 | MatrixInverse4x4 | 446 | long float code (x87 and SSE) |

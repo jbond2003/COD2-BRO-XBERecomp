@@ -1,10 +1,10 @@
 // The renderer's world cells and entities (tr_main): an entity linked into the cells its bounds touch, down the world's
 // node tree, the per-frame list of entities each visible cell holds with their bounds, and a point's cell lighting;
-// a visible cell's meshes and entities put on the frame's lists, an entity's lighting cached or sampled, an entity's
-// and a static model's lighting sampled from the light grid, a model's bounds from its meshes' boxes through their
-// bones, a model's bone matrices from their parents, and a cell's static model put on the frame's lists; and
-// six small world helpers no code of this build calls (a word read from the world file, a plane's sign bits, a box
-// against a plane, a point compare, a cluster bit).
+// a visible cell's meshes and entities put on the frame's lists, the frame's entities put in the cells they touch, an
+// entity's lighting cached or sampled, an entity's and a static model's lighting sampled from the light grid, a
+// model's bounds from its meshes' boxes through their bones, a model's bone matrices from their parents, and a cell's
+// static model put on the frame's lists; and six small world helpers no code of this build calls (a word read from
+// the world file, a plane's sign bits, a box against a plane, a point compare, a cluster bit).
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 //
@@ -213,6 +213,150 @@ void R_AddCellSurfaces(uint32_t cell, uint32_t planes, uint32_t count) {
         Call(0x00068850, {at<uint32_t>(at<uint32_t>(cell, 0x44), k * 4), m.addr(), 0, 0});
     }
     if (at<uint32_t>(title_global<uint32_t>(0x0095E36C), 0x20)) R_AddCellEntities(cell, planes, Wrap(count));
+}
+
+// R_AddEntitiesToCells: this frame's entity links cleared (each cell's +0x38, the count 0x95e2d4), then each entity of
+// the list 0x8db128 (+4 the first, linked through +0; none when the first is the list's own +8, and the last one, whose
+// next is 0, never visited) has its waiting flag (+0xec) cleared. A model entity (+0x80 1), when entities are drawn
+// (0x95e234's +0x20, kept on the stack), gets its box: the model's (+0xd4; its +0x38 the bounds, mins at +0, maxs at
+// +0x10) times its scale (the x87's sqrt of the largest squared length of its three axis rows, +0x94) plus its origin
+// (+0xbc). The box and the model's bounds are the game's stack locals (the slot below the return address aligned down
+// to 16, less 0xf0; the box at +0x10, the bounds at +0x30, the flag at +0x48), so with no model, or no bounds, the last
+// ones there are used. Outside a portal plane (`count` of them) or the view's two (0x95e2c4, and 0x95e2c8 when there is
+// one; as in R_AddCellEntities) the flag is set to 2. Otherwise a box wider than 0x83eb84 on two axes is linked
+// nowhere. When the point at +0x120 of its +0xd8 is within that one's radius (+0x12c, less 0x83ece8, past 0x83eafc) of
+// its point at +0x140, the entity goes to the cell of that one's leaf (+0x130 in the tree 0x95f6b8; none for a negative
+// one) with mins and maxs (x, y, z, x), unless the leaf is a node (0xfffe); otherwise, and for a node, into every cell
+// its box touches from the world's top node (+0xc). The flag is then cleared
+void R_AddEntitiesToCells(uint32_t frame, uint32_t planes, int32_t count) {
+    const uint32_t box = frame + 0x10, bounds = frame + 0x30;
+    at<uint32_t>(frame, 0x48) = at<uint32_t>(title_global<uint32_t>(0x0095E234), 0x20);
+    for (uint32_t i = 0; i < at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095E608), 0x100), 0x18); i++)
+        at<uint32_t>(Cell(int32_t(i)), 0x38) = 0;
+    title_global<uint32_t>(0x0095E2D4) = 0;
+    const uint32_t list = title_global<uint32_t>(0x008DB128);
+    uint32_t ent = at<uint32_t>(list, 4);
+    uint32_t next = ent ? at<uint32_t>(ent, 0) : 0;
+    at<uint32_t>(frame, 0x2C) = next;
+    if (ent == list + 8 || !next) return;
+    // a plane's distance to the box's corner its bytes choose (+0x10..+0x12), z first or x first; true when outside
+    auto outside = [&](uint32_t p, bool zyx) {
+        const float x = at<float>(box + at<uint8_t>(p, 0x10), 0) * at<float>(p, 0);
+        const float y = at<float>(box + at<uint8_t>(p, 0x11), 0) * at<float>(p, 4);
+        const float z = at<float>(box + at<uint8_t>(p, 0x12), 0) * at<float>(p, 8);
+        float d;
+        if (zyx) {
+            d = z + y;
+            d = d + x;
+        } else {
+            d = x + y;
+            d = d + z;
+        }
+        return at<float>(p, 0xC) > d;
+    };
+    for (;;) {
+        at<uint8_t>(ent, 0xEC) = 0;
+        if (at<uint32_t>(ent, 0x80) == 1 && at<uint32_t>(frame, 0x48)) {
+            float len[3];
+            for (uint32_t r = 0; r < 3; r++) {
+                float s = at<float>(ent, 0x94 + r * 0xC) * at<float>(ent, 0x94 + r * 0xC);
+                const float b = at<float>(ent, 0x98 + r * 0xC) * at<float>(ent, 0x98 + r * 0xC);
+                s = s + b;
+                const float c = at<float>(ent, 0x9C + r * 0xC) * at<float>(ent, 0x9C + r * 0xC);
+                s = s + c;
+                len[r] = s;
+            }
+            float longest = len[0];
+            if (len[1] > longest) longest = len[1];
+            if (len[2] > longest) longest = len[2];
+            const float scale = float(X87(std::sqrt(double(longest))));
+            at<float>(frame, 0xC) = scale;
+            const uint32_t model = at<uint32_t>(ent, 0xD4);
+            if (model) {
+                const uint32_t mb = at<uint32_t>(model, 0x38);
+                if (mb) {
+                    for (uint32_t i = 0; i < 3; i++) at<uint32_t>(bounds, i * 4) = at<uint32_t>(mb, i * 4);
+                    for (uint32_t i = 0; i < 3; i++) at<uint32_t>(bounds, 0xC + i * 4) = at<uint32_t>(mb, 0x10 + i * 4);
+                }
+                for (uint32_t i = 0; i < 6; i++) {
+                    float v = at<float>(bounds, i * 4) * scale;
+                    v = v + at<float>(ent, 0xBC + (i % 3) * 4);
+                    at<float>(box, i * 4) = v;
+                }
+            }
+            float mn[3], mx[3];
+            for (uint32_t i = 0; i < 3; i++) mn[i] = at<float>(box, i * 4), mx[i] = at<float>(box, 0xC + i * 4);
+            bool out = false;
+            for (int32_t i = 0; i < count && !out; i++) out = outside(planes + uint32_t(i) * 0x14, false);
+            if (!out) out = outside(title_global<uint32_t>(0x0095E2C4), true);
+            if (!out) {
+                const uint32_t far = title_global<uint32_t>(0x0095E2C8);
+                if (far) out = outside(far, true);
+            }
+            if (out) {
+                at<uint8_t>(ent, 0xEC) = 2;
+            } else {
+                const float eps = g(0x0083EB84);
+                const float dx = mx[0] - mn[0], dy = mx[1] - mn[1];
+                bool wide;
+                if (dx > eps) {
+                    wide = dy > eps || mx[2] - mn[2] > eps;
+                } else {
+                    wide = dy > eps && mx[2] - mn[2] > eps;
+                }
+                if (!wide) {
+                    const uint32_t light = at<uint32_t>(ent, 0xD8);
+                    const float radius = at<float>(light, 0x12C) - g(0x0083ECE8);
+                    at<float>(frame, 0x4C) = radius;
+                    bool linked = false;
+                    if (radius > g(0x0083EAFC)) {
+                        float d[4];
+                        for (uint32_t i = 0; i < 4; i++) {
+                            at<uint32_t>(frame, 0x90 + i * 4) = at<uint32_t>(light, 0x120 + i * 4);
+                            const float v = at<float>(light, 0x120 + i * 4) - at<float>(light, 0x140 + i * 4);
+                            d[i] = v * v;
+                        }
+                        float dist = d[0] + d[1];
+                        dist = dist + d[2];
+                        at<float>(frame, 0xE0) = dist;
+                        for (uint32_t i = 1; i < 4; i++) at<float>(frame, 0xE0 + i * 4) = d[i];
+                        const float r2 = radius * radius;
+                        if (r2 > dist) {
+                            const uint32_t tree = title_global<uint32_t>(0x0095F6B8);
+                            uint32_t index = at<uint32_t>(light, 0x130);
+                            if (index >= at<uint32_t>(tree, 8)) index = 0;
+                            const int16_t leaf = at<int16_t>(at<uint32_t>(tree, 0xC) + index * 16, 2);
+                            if (uint16_t(leaf) != 0xFFFE) {
+                                if (leaf >= 0) {
+                                    const uint32_t cell = Cell(leaf);
+                                    const uint32_t lo = frame + 0xD0, hi = frame + 0xA0;
+                                    const uint32_t lo2 = frame + 0x50, hi2 = frame + 0x80;  // the same, built here first
+                                    for (uint32_t i = 0; i < 4; i++) at<float>(hi, i * 4) = at<float>(hi2, i * 4) = mx[i < 3 ? i : 0];
+                                    for (uint32_t i = 0; i < 4; i++) at<float>(lo, i * 4) = at<float>(lo2, i * 4) = mn[i < 3 ? i : 0];
+                                    R_AddCellEntityLink(cell, lo, hi, ent);
+                                }
+                                linked = true;
+                            }
+                        }
+                    }
+                    if (!linked) {
+                        const uint32_t lo = frame + 0xC0, hi = frame + 0xB0;
+                        const uint32_t lo2 = frame + 0x70, hi2 = frame + 0x60;  // the same, built here first
+                        for (uint32_t i = 0; i < 4; i++) at<float>(hi, i * 4) = at<float>(hi2, i * 4) = mx[i < 3 ? i : 0];
+                        for (uint32_t i = 0; i < 4; i++) at<float>(lo, i * 4) = at<float>(lo2, i * 4) = mn[i < 3 ? i : 0];
+                        const uint32_t top = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095E608), 0x100), 0xC);
+                        R_AddEntityToCells_r(top, ent, lo, hi);
+                    }
+                }
+                at<uint8_t>(ent, 0xEC) = 0;
+            }
+        }
+        ent = next;
+        if (!ent) return;
+        next = at<uint32_t>(ent, 0);
+        at<uint32_t>(frame, 0x2C) = next;
+        if (!next) return;
+    }
 }
 
 // R_SetupEntityLighting: an entity's cached lighting (eax: +0 valid, +4 its time left, +8 the origin it was
@@ -899,6 +1043,19 @@ DECOMP_FUNC(00238AE0) {
 // R_AddCellSurfaces (esi the cell; planes, count; cdecl)
 DECOMP_FUNC(0023FEE0) {
     decomp::R_AddCellSurfaces(ctx.esi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_AddEntitiesToCells (planes, count; cdecl): its locals in the game's own frame, below the return address
+DECOMP_FUNC(0023FFB0) {
+    const uint32_t ret = ctx.esp;
+    const uint32_t frame = ((ret - 4) & ~15u) - 0xF0;
+    const uint32_t planes = decomp::Arg(ctx, 0), count = decomp::Arg(ctx, 1);
+    decomp::at<uint32_t>(ret - 4, 0) = ctx.ebp;  // the registers it saves, where the game saves them
+    decomp::at<uint32_t>(frame, 8) = ctx.ebx, decomp::at<uint32_t>(frame, 4) = ctx.esi, decomp::at<uint32_t>(frame, 0) = ctx.edi;
+    ctx.esp = frame;
+    decomp::R_AddEntitiesToCells(frame, planes, decomp::Wrap(count));
+    ctx.esp = ret;
     decomp::ReturnCdecl(ctx);
 }
 
