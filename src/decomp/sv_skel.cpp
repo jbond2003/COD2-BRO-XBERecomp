@@ -13,8 +13,8 @@ constexpr uint32_t kDObjResetSkeleton = 0x002DF880;  // (model)
 constexpr uint32_t kSkeletonCallbacks = 0x008DA8B0;  // (entity, mask)
 
 // the model's skeleton (+0x20) made when it has none ((bone count +0x2f) * 64 + 0x30 bytes of hunk, tagged with the
-// source line `line`), the model's skeleton reset, then the entity's callback, if it has one, given a 4-word mask of `fill`.
-// eax: the skeleton when there was one, else the callback's result or 0
+// source line `line`), the model's skeleton reset, then the entity's callback, if it has one, given a 4-word mask of
+// `fill`. eax: the skeleton when there was one, else the callback's result or 0
 uint32_t MakeSkeleton(uint32_t ent, uint32_t line, uint32_t fill) {
     const uint32_t model = at<uint32_t>(ent, 0x22C);
     if (at<uint32_t>(model, 0x20) != 0) return at<uint32_t>(model, 0x20);

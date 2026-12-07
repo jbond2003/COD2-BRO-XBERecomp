@@ -1,8 +1,9 @@
 // The stream system's zone unloading: a zone's unload started (its read cancelled, its cell meshes released) and the
-// steps of an unload (the managers told, the zone's assets released by kind, the zone's memory freed). The zone manager (0x0095F630) keeps one asset list per zone at +0x5C (each
-// list a count and an array of 8-byte entries, the asset in the second word); the zone record: +0x48 kind, +0x74 id,
-// +0x78 its zone info, +0xDC request state, +0xE0 unload step. The release helpers return the eax the game leaves: the
-// list's count, or with no list the register the manager or the id came in.
+// steps of an unload (the managers told, the zone's assets released by kind, the zone's memory freed). The zone
+// manager (0x0095F630) keeps one asset list per zone at +0x5C (each list a count and an array of 8-byte entries, the
+// asset in the second word); the zone record: +0x48 kind, +0x74 id, +0x78 its zone info, +0xDC request state, +0xE0
+// unload step. The release helpers return the eax the game leaves: the list's count, or with no list the register the
+// manager or the id came in.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
