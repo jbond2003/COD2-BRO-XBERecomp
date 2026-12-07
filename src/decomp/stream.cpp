@@ -6,7 +6,10 @@
 // search zones' mesh files and +0xa8 maps, and the zones' string maps looked up by name; assets added to the current
 // zone's maps (skeletons, clips, anims, mesh files, meshes, textures) and the zone managers' adds, and the pak's zone
 // to unload; the pack's relocation chains and tables, a memory context's id push, allocations and frees, the search
-// zones listed, and the stream allocation and its free blocks made heaps.
+// zones listed, and the stream allocation and its free blocks made heaps; the pak's next zone to load, a zone's cell
+// meshes released or loaded, a load's progress from its bit masks, the stream memory's use and its n-th block, and
+// the pak's load progress passed to its callback, a stream file type's loader, and slots moved between stream
+// memories.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
@@ -1109,6 +1112,85 @@ void MemContext_Free_r(X86Context& c, uint32_t mc, uint32_t block, uint32_t esp0
 }
 
 }  // namespace
+
+// Pak_FindNextZoneToLoad: the pak's (ebx) next zone to load from its search list (the pak's +0x18 list +0x10: count,
+// addresses): of the zones with no slot, an empty slot or one in state 3, the one of the smallest priority (starting
+// from 0x0082eed0; Zone_UpdatePriority); at an equal priority the new zone wins when it is its own first unloaded
+// child and the best so far is not. When the best has a slot in state 0 it is the answer, else its first unloaded
+// child, or itself when it has none; 0 when there is none. ecx the best (its frame slot popped), eax, edx and
+// xmm0..xmm4 as the game leaves them
+uint32_t Pak_FindNextZoneToLoad(X86Context& c, uint32_t pak) {
+    auto list = [&]() { return at<uint32_t>(pak, 0x18) + 0x10; };
+    LoadSs(c.xmm[4], title_global<uint32_t>(0x0082EED0));
+    uint32_t best = 0;
+    c.ecx = at<uint32_t>(list(), 0);
+    if (!c.ecx) return 0;
+    auto priority = [&](uint32_t zone) {
+        c.ecx = zone;
+        Zone_UpdatePriority(c, zone);
+        return c.xmm[0].f[0];
+    };
+    for (uint32_t i = 0; i < c.ecx; c.ecx = at<uint32_t>(list(), 0)) {
+        const uint32_t l = list();
+        c.ecx = i < at<uint32_t>(l, 0) ? i : 0;
+        const uint32_t zone = at<uint32_t>(at<uint32_t>(l, 4), c.ecx * 4);
+        c.eax = at<uint32_t>(zone, 0x28);
+        bool wanted = true;
+        if (c.eax != 0xFFFFFFFFu) {
+            c.eax = at<uint32_t>(pak, c.eax * 4 + 0x38);
+            if (c.eax) {
+                const bool loaded = at<uint32_t>(c.eax, 0xDC) == 3;
+                c.eax = (c.eax & ~0xFFu) | uint32_t(loaded);
+                wanted = loaded;
+            }
+        }
+        if (wanted) {
+            bool take = !best;
+            if (!take) {
+                const float p = priority(zone);
+                const float b = c.xmm[4].f[0];
+                if (b > p) {  // comiss: above
+                    take = true;
+                } else if ((Zone_UpdatePriority(c, c.ecx), c.xmm[0].f[0] == c.xmm[4].f[0])) {  // ucomiss: equal
+                    c.eax = Zone_FindUnloadedChild(c, zone, pak);
+                    if (c.eax == zone) {
+                        c.eax = Zone_FindUnloadedChild(c, best, pak);
+                        c.ecx = best;
+                        take = c.eax != best;
+                    }
+                }
+            }
+            if (take) {
+                priority(zone);
+                c.xmm[4] = c.xmm[0];
+                best = zone;
+            }
+        }
+        c.eax = list();
+        i++;
+    }
+    if (!best) {
+        c.ecx = 0;
+        return 0;
+    }
+    struct EcxBest {  // the frame slot of the best (pushed as ecx) popped back into ecx
+        X86Context& c;
+        uint32_t best;
+        ~EcxBest() { c.ecx = best; }
+    } pop{c, best};
+    c.eax = at<uint32_t>(best, 0x28);
+    if (c.eax != 0xFFFFFFFFu) {
+        c.eax = at<uint32_t>(pak, c.eax * 4 + 0x38);
+        if (c.eax) {
+            c.edx = at<uint32_t>(c.eax, 0xDC);
+            const bool idle = c.edx == 0;
+            c.eax = (c.eax & ~0xFFu) | uint32_t(idle);
+            if (idle) return best;
+        }
+    }
+    const uint32_t child = Zone_FindUnloadedChild(c, best, pak);
+    return child ? child : best;
+}
 }  // namespace decomp
 
 // the chain in eax, the bits in ebx
@@ -1519,6 +1601,254 @@ void Stream_AddFreeBlock(X86Context& c, uint32_t mc, uint32_t start, uint32_t si
 }
 
 }  // namespace
+
+// Pak_ReleaseCellMeshesForZone / Pak_LoadCellMeshesForZone: every search zone list of the pak (from +0x1cc, each
+// list at +4 by its number, the next number at the list's +0x3c, -1 ends) walked, and for each zone (list +0x10
+// count, +0x14 addresses) whose record (+0x24) has the zone id at +0x28, each of its cell meshes (+0x30 count, +0x34
+// addresses) has its mesh (+0x20) passed to 0x240750 with the flag (1 release, 0 load). eax and ecx -1, edx
+// the last list number (as it came when there was none)
+void Pak_SetCellMeshesForZone(X86Context& c, uint32_t pak, uint32_t zone_id, uint32_t flag) {
+    uint32_t cur = at<uint32_t>(pak, 0x1CC);
+    c.eax = cur;
+    if (cur == 0xFFFFFFFFu) {
+        c.ecx = cur;
+        return;
+    }
+    do {
+        const uint32_t list = at<uint32_t>(pak, cur * 4 + 4);
+        for (uint32_t i = 0; i < at<uint32_t>(list, 0x10); i++) {
+            const uint32_t zone = at<uint32_t>(at<uint32_t>(list, 0x14), (i < at<uint32_t>(list, 0x10) ? i : 0) * 4);
+            if (at<uint32_t>(at<uint32_t>(zone, 0x24), 0x28) != zone_id) continue;
+            for (uint32_t j = 0; j < at<uint32_t>(zone, 0x30); j++) {
+                const uint32_t cell = at<uint32_t>(at<uint32_t>(zone, 0x34), (j < at<uint32_t>(zone, 0x30) ? j : 0) * 4);
+                CallScratch(0x00240750, {}, {at<uint32_t>(cell, 0x20), flag});
+            }
+        }
+        c.edx = cur;
+        cur = at<uint32_t>(at<uint32_t>(pak, cur * 4 + 4), 0x3C);
+    } while (cur != 0xFFFFFFFFu);
+    c.eax = cur;
+    c.ecx = cur;  // its frame slot (pushed as ecx) popped
+}
+
+// LoadBits_Progress: a load's progress from its two 64-bit masks (eax: words +0/+4 and +8/+0xc): 0x83eb24 (one half)
+// added in xmm0 for each bit set in either, bit by bit from 0 to 63, first mask then second. xmm1 the half, ecx 64,
+// edx 66 as the game's unrolled loop leaves them
+void LoadBits_Progress(X86Context& c, uint32_t bits) {
+    const float half = g(0x0083EB24);
+    float sum = 0.0f;
+    for (uint32_t b = 0; b < 64; b++) {
+        const uint32_t word = (b >> 5) * 4, mask = 1u << (b & 31);
+        if (at<uint32_t>(bits, word) & mask) sum = sum + half;
+        if (at<uint32_t>(bits, word + 8) & mask) sum = sum + half;
+    }
+    for (int i = 1; i < 4; i++) c.xmm[0].u[i] = c.xmm[1].u[i] = 0;
+    c.xmm[0].f[0] = sum;
+    c.xmm[1].f[0] = half;
+    c.ecx = 0x40, c.edx = 0x42;
+}
+
+// StreamMem_CountFree: the stream memory's use (edx: the two bit sets +0 and +8, the slot count +0x10) as four floats
+// in out: +4 one per slot set in both sets plus one half for the first slot set in only one; +0, +8 and +0xc 0 (the
+// game's frame words). eax and ecx out, edx 0, xmm0 the count, xmm1 1 and xmm2 the half
+void StreamMem_CountFree(X86Context& c, uint32_t mem, uint32_t out) {
+    const float one = g(0x0083EB20), half = g(0x0083EB24);
+    float sum = 0.0f;
+    bool halved = false;
+    const uint32_t count = at<uint32_t>(mem, 0x10);
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t word = uint32_t(int32_t(i) >> 5) * 4, bit = 1u << (i & 31);
+        const bool a = (at<uint32_t>(mem, word) & bit) != 0, b = (at<uint32_t>(mem, word + 8) & bit) != 0;
+        if (a && b) {
+            sum = sum + one;
+        } else if (a != b && !halved) {
+            halved = true;
+            sum = sum + half;
+        }
+    }
+    at<uint32_t>(out, 0) = 0;
+    at<float>(out, 4) = sum;
+    at<uint32_t>(out, 8) = 0;
+    at<uint32_t>(out, 0xC) = 0;
+    for (int i = 1; i < 4; i++) c.xmm[0].u[i] = c.xmm[1].u[i] = c.xmm[2].u[i] = 0;
+    c.xmm[0].f[0] = sum, c.xmm[1].f[0] = one, c.xmm[2].f[0] = half;
+    c.eax = out, c.ecx = out, c.edx = 0;
+}
+
+// StreamMem_GetBlock: the n-th block of the stream memory (mem: slot size +0x14, base +0x18, count +0x10; bits in edi:
+// sets +0 and +8): counting first the slots set in both sets, then those set in only one; past them all the count
+// itself is taken. out gets its address (base + slot * size, plus half a slot when the first set's bit is clear) and
+// its size (halved when only one set has the bit). The n argument's slot keeps the half offset. eax out, ecx the
+// halving shift, edx the address
+void StreamMem_GetBlock(X86Context& c, uint32_t mem, uint32_t out, uint32_t n_slot, uint32_t bits) {
+    const uint32_t count = at<uint32_t>(mem, 0x10), n = at<uint32_t>(n_slot, 0);
+    auto bit = [&](uint32_t i, uint32_t set) {
+        return (at<uint32_t>(bits, uint32_t(int32_t(i) >> 5) * 4 + set) & (1u << (i & 31))) != 0;
+    };
+    uint32_t slot = 0xFFFFFFFFu;
+    bool found = false;
+    for (uint32_t i = 0; i < count && !found; i++)
+        if (bit(i, 0) && bit(i, 8) && ++slot == n) slot = i, found = true;
+    for (uint32_t i = 0; i < count && !found; i++)
+        if (bit(i, 8) != bit(i, 0) && ++slot == n) slot = i, found = true;
+    const uint32_t word = uint32_t(int32_t(slot) >> 5) * 4, mask = 1u << (slot & 31);
+    const bool first = (at<uint32_t>(bits, word) & mask) != 0;
+    at<uint32_t>(n_slot, 0) = first ? 0 : at<uint32_t>(mem, 0x14) >> 1;
+    const uint32_t size = at<uint32_t>(mem, 0x14);
+    c.edx = size * slot + at<uint32_t>(mem, 0x18) + at<uint32_t>(n_slot, 0);
+    const bool second = (at<uint32_t>(bits, word + 8) & mask) != 0;
+    c.ecx = second != first ? 1 : 0;
+    at<uint32_t>(out, 0) = c.edx;
+    at<uint32_t>(out, 4) = size >> c.ecx;
+    c.eax = out;
+}
+
+// Pak_UpdateLoadProgress: the pak's (edx) load progress passed to its callback (+0x35c, none: nothing): over its
+// requests (from +0x368 linked by +0, the list's own head +0x36c meaning none; the last one is not counted), a request
+// not in state 1 (+0xdc) counts its load bits (LoadBits_Progress of +0x54); one in state 1 reading (+0xe0 2 or 3)
+// counts its file entry's items (the 24-byte entry +0x80 of +0x7c's +8: count +0xc, 28-byte items +0x10) flagged 4
+// whose size (+0x18) is the stream memory's slot size (0x95f62c +0x14, 1) or half of it (one half). The total over
+// the slot count (+0x10, unsigned, x87) times 1 - 0x8d9d3c - 0x8d9d40 is the callback's argument. The registers as the
+// callback leaves them
+void Pak_UpdateLoadProgress(X86Context& c, uint32_t pak, uint32_t entry) {
+    const uint32_t callback = at<uint32_t>(pak, 0x35C);
+    if (!callback) return;
+    const uint32_t mem = title_global<uint32_t>(0x0095F62C);
+    double slots = double(at<int32_t>(mem, 0x10));
+    if (at<int32_t>(mem, 0x10) < 0) slots = X87(slots + double(g(0x0083EB2C)));
+    const float total = float(slots);
+    float sum = 0.0f;
+    for (int i = 0; i < 4; i++) c.xmm[0].u[i] = 0;
+    uint32_t node = at<uint32_t>(pak, 0x368);
+    uint32_t next = node ? at<uint32_t>(node, 0) : 0;
+    c.edx = pak + 0x36C;
+    if (node == c.edx) next = 0, node = 0;
+    while (next) {
+        if (at<uint32_t>(node, 0xDC) != 1) {
+            LoadBits_Progress(c, node + 0x54);
+            sum = c.xmm[0].f[0] + sum;
+            c.xmm[0].f[0] = sum;
+        } else if (at<uint32_t>(node, 0xE0) == 2 || at<uint32_t>(node, 0xE0) == 3) {
+            const uint32_t file_entry = at<uint32_t>(at<uint32_t>(node, 0x7C), 8) + at<uint32_t>(node, 0x80) * 24;
+            const uint32_t count = at<uint16_t>(file_entry, 0xC);
+            const uint32_t items = at<uint32_t>(file_entry, 0x10);
+            const uint32_t grouped = count >= 4 ? ((count - 4) / 4 + 1) * 4 : 0;  // the game's unrolled part
+            c.edx = 0;
+            for (uint32_t i = 0; i < count; i++) {
+                const uint32_t item = items + i * 0x1C;
+                if (i == grouped && grouped) c.edx = grouped;
+                if (!(at<uint8_t>(item, 0xC) & 4)) continue;
+                const uint32_t size = at<uint32_t>(mem, 0x14);
+                c.edx = at<uint32_t>(item, 0x18);
+                if (c.edx == size) sum = sum + g(0x0083EB20);
+                else if (c.edx == size >> 1) sum = sum + g(0x0083EB24);
+            }
+            if (grouped && grouped == count) c.edx = grouped;
+            if (count >= 4) {
+                for (int k = 1; k < 4; k++) c.xmm[1].u[k] = c.xmm[2].u[k] = 0;
+                c.xmm[1].f[0] = g(0x0083EB24), c.xmm[2].f[0] = g(0x0083EB20);
+            }
+            c.xmm[0].f[0] = sum;
+        }
+        node = next;
+        next = at<uint32_t>(node, 0);
+    }
+    c.eax = node, c.ecx = 0;
+    float scale = g(0x0083EB20) - g(0x008D9D3C);
+    scale = scale - g(0x008D9D40);
+    const float part = c.xmm[0].f[0] / total;
+    scale = scale * part;
+    c.xmm[0].f[0] = part;
+    c.xmm[1].f[0] = scale;
+    c.xmm[1].u[1] = c.xmm[1].u[2] = c.xmm[1].u[3] = 0;
+    {
+        const uint32_t saved = c.esp;
+        c.esp = entry - 0x24;
+        CallScratch(callback, {{&X86Context::ebx, mem}, {&X86Context::esi, callback}}, {Bits(scale)});
+        c.esp = saved;
+    }
+}
+
+// Stream_GetLoadHandler: the loader of a stream file type: the type's name (eax) hashed into a key on the frame
+// (0x11060, ecx the key), whose hash picks the loader by the game's compare tree; 0 for none. ecx and edx as the
+// hash leaves them
+uint32_t Stream_GetLoadHandler(X86Context& c, uint32_t name, uint32_t entry) {
+    static const uint32_t kLoaders[][2] = {
+        {0x00000D42, 0x0028EE50}, {0x00000CE2, 0x0028EE20}, {0x00000C07, 0x002D0D40}, {0x00018665, 0x002911C0},
+        {0x000186F2, 0x0023A1B0}, {0x000194E6, 0x0028FC60}, {0x000195E9, 0x0028E030}, {0x00019C07, 0x002CABA0},
+        {0x00019CF3, 0x00290E50}, {0x00019DE7, 0x00299250}, {0x0001A8AC, 0x00290E10}, {0x0001C00E, 0x002EE680},
+        {0x0001C267, 0x002B7010}, {0x0001C2E2, 0x0028EE00}, {0x0001E422, 0x00291920}, {0x0001EDC2, 0x00290730},
+        {0x00312AE2, 0x0028D120}, {0x00315E22, 0x002AEB70}, {0x0037CEE8, 0x002906F0}, {0x003CCEE8, 0x00290DF0},
+        {0x003DBA62, 0x00291300}, {0x06172A73, 0x0028EE80}, {0x0673C1D0, 0x00290E30}, {0x06F24544, 0x0028D0E0},
+        {0x07098805, 0x0028BEA0}, {0x073134CC, 0x003393F0}, {0xC05242F2, 0x00298570}, {0xF61019EC, 0x00290920},
+        {0xF611354D, 0x00290760}, {0xF6171A08, 0x00290920}, {0xF61820CC, 0x002907F0},
+    };
+    const uint32_t key = entry - 0x20;
+    uint32_t hash;
+    {
+        const uint32_t esp = c.esp;
+        c.esp = entry - 0x20;
+        hash = at<uint32_t>(CallScratch(0x00011060, {{&X86Context::ecx, key}}, {name}), 0);
+        c.esp = esp;
+    }
+    for (const auto& l : kLoaders)
+        if (l[0] == hash) return l[1];
+    return 0;
+}
+
+// StreamMem_MoveSlots: slots moved from one stream memory's bit sets (edx: +0, +8) to another's (dst; its slot count
+// +0x10): with n -1 all of them, else only the n-th counted; first the slots set in both sets (both bits moved), and
+// when none of those was the one, the slots set in only one (that bit moved). The flag of a move, then each slot's
+// second bit, is kept in the low byte of dst's own argument slot as the game does. eax as the game leaves it, ecx the
+// count (the frame slot pushed as ecx)
+void StreamMem_MoveSlots(X86Context& c, uint32_t src, uint32_t dst, uint32_t n, uint32_t entry) {
+    const uint32_t flag = entry + 4;  // dst's argument slot, its low byte reused
+    auto word = [](uint32_t i) { return uint32_t(int32_t(i) >> 5) * 4; };
+    uint32_t counter = 0;
+    at<uint8_t>(flag, 0) = 0;
+    c.eax = at<uint32_t>(dst, 0x10);
+    bool second = c.eax != 0;
+    if (c.eax) {
+        for (uint32_t i = 0; i < at<uint32_t>(dst, 0x10); i++) {
+            const uint32_t w = word(i), bit = 1u << (i & 31);
+            if (!(at<uint32_t>(src, w) & bit) || !(at<uint32_t>(src, w + 8) & bit)) continue;
+            if (n == 0xFFFFFFFFu || counter == n) {
+                at<uint32_t>(src, w) &= ~bit;
+                at<uint32_t>(dst, w) |= bit;
+                at<uint32_t>(src, w + 8) &= ~bit;
+                at<uint32_t>(dst, w + 8) |= bit;
+                at<uint8_t>(flag, 0) = 1;
+            }
+            counter++;
+        }
+        c.eax = at<uint32_t>(dst, 0x10);
+        if (at<uint8_t>(flag, 0) && n != 0xFFFFFFFFu) {
+            c.eax = (c.eax & ~0xFFu) | 1;
+            second = false;
+        }
+    }
+    if (second) {
+        for (uint32_t i = 0; i < at<uint32_t>(dst, 0x10); i++) {
+            const uint32_t w = word(i), bit = 1u << (i & 31);
+            const bool a = (at<uint32_t>(src, w) & bit) != 0, b = (at<uint32_t>(src, w + 8) & bit) != 0;
+            at<uint8_t>(flag, 0) = b;
+            if (a == b) continue;
+            if (n == 0xFFFFFFFFu || counter == n) {
+                if (a) {
+                    at<uint32_t>(src, w) &= ~bit;
+                    at<uint32_t>(dst, w) |= bit;
+                }
+                if (b) {
+                    at<uint32_t>(src, w + 8) &= ~bit;
+                    at<uint32_t>(dst, w + 8) |= bit;
+                }
+            }
+            counter++;
+        }
+        c.eax = at<uint32_t>(dst, 0x10);
+    }
+    c.ecx = counter;
+}
 }  // namespace decomp
 
 // the size in ebx
@@ -1531,4 +1861,56 @@ DECOMP_FUNC(0028BEB0) {
 DECOMP_FUNC(0028C1C0) {
     decomp::Stream_AddFreeBlock(ctx, ctx.esi, ctx.eax, decomp::Arg(ctx, 0));
     ctx.esp += 8;
+}
+
+// the pak in ebx; the zone in eax
+DECOMP_FUNC(0028E460) {
+    ctx.eax = decomp::Pak_FindNextZoneToLoad(ctx, ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the pak and the zone id on the stack, removed by the function
+DECOMP_FUNC(00290FE0) {
+    decomp::Pak_SetCellMeshesForZone(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 1);
+    ctx.esp += 4 + 8;
+}
+DECOMP_FUNC(00291090) {
+    decomp::Pak_SetCellMeshesForZone(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 0);
+    ctx.esp += 4 + 8;
+}
+
+// the masks in eax; the progress in xmm0
+DECOMP_FUNC(00024A30) {
+    decomp::LoadBits_Progress(ctx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the memory in edx; out on the stack, removed by the function
+DECOMP_FUNC(0028D150) {
+    decomp::StreamMem_CountFree(ctx, ctx.edx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the bits in edi; the memory, out and n on the stack, removed by the function
+DECOMP_FUNC(0028D390) {
+    decomp::StreamMem_GetBlock(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 12, ctx.edi);
+    ctx.esp += 4 + 12;
+}
+
+// the pak in edx
+DECOMP_FUNC(0028E180) {
+    decomp::Pak_UpdateLoadProgress(ctx, ctx.edx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the type's name in eax; the loader in eax
+DECOMP_FUNC(00292420) {
+    ctx.eax = decomp::Stream_GetLoadHandler(ctx, ctx.eax, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the source in edx; the destination and n on the stack, removed by the function
+DECOMP_FUNC(0028D4C0) {
+    decomp::StreamMem_MoveSlots(ctx, ctx.edx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
+    ctx.esp += 4 + 8;
 }

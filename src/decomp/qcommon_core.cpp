@@ -4,8 +4,8 @@
 // devices by bit, a string appended within a bound and the forward vector of angles; also the std library's fill,
 // copy and erase of words, a 256-handle table's free, a name map's node, the string-keyed maps' lower and upper
 // bounds, a block's tail cleared and a vector turned by a physics body; a heap set up (also over zone memory) and its
-// region detached, the small heaps' setup, free and destroy, the aligned allocator's hooks, and a colour scaled,
-// clamped and packed.
+// region detached, the small heaps' setup, free and destroy, the aligned allocator's hooks, a colour scaled,
+// clamped and packed, and the current heap's summary.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -950,6 +950,38 @@ void Mem_SetAllocatorHooks(X86Context& c, uint32_t hooks) {
 }
 
 }  // namespace
+
+// Heap_GetMallInfo: the current heap's summary (dlmalloc's mallinfo) written as 10 words to out, the heap set up
+// first when it has no top chunk (+0x2c; Heap_EnsureInit 0x42f00): the system bytes (+0x464), the free chunks (1 for
+// the top, plus every chunk of the 127 bins from +0x34), the fast chunks of the 10 fast bins from +4 (linked at +8),
+// +0x450, +0x460, +0x470, the fast chunks' bytes, the bytes in use (system bytes less the free ones: the top, the
+// fast chunks and the binned ones, sizes +4 without the low two bits), the free bytes and the top's size. eax out,
+// ecx 0, edx +0x470
+void Heap_GetMallInfo(uint32_t out) {
+    X86Context& c = *t_ctx;
+    const uint32_t heap = Heap_GetCurrent();
+    if (!at<uint32_t>(heap, 0x2C)) CallScratch(0x00042F00, {}, {heap});
+    const uint32_t top = at<uint32_t>(at<uint32_t>(heap, 0x2C), 4) & ~3u;
+    uint32_t free_bytes = top, chunks = 1, fast_chunks = 0, fast_bytes = 0;
+    for (uint32_t b = 0; b < 10; b++)
+        for (uint32_t p = at<uint32_t>(heap, 4 + b * 4); p; p = at<uint32_t>(p, 8)) {
+            fast_chunks++;
+            fast_bytes += at<uint32_t>(p, 4) & ~3u;
+        }
+    free_bytes += fast_bytes;
+    for (uint32_t b = 0; b < 0x7F; b++) {
+        const uint32_t bin = heap + 0x34 + b * 8;
+        for (uint32_t p = at<uint32_t>(bin, 0xC); p != bin; p = at<uint32_t>(p, 0xC)) {
+            chunks++;
+            free_bytes += at<uint32_t>(p, 4) & ~3u;
+        }
+    }
+    const uint32_t info[10] = {at<uint32_t>(heap, 0x464), chunks, fast_chunks, at<uint32_t>(heap, 0x450),
+                               at<uint32_t>(heap, 0x460), at<uint32_t>(heap, 0x470), fast_bytes,
+                               at<uint32_t>(heap, 0x464) - free_bytes, free_bytes, top};
+    for (uint32_t i = 0; i < 10; i++) at<uint32_t>(out, i * 4) = info[i];
+    c.eax = out, c.ecx = 0, c.edx = at<uint32_t>(heap, 0x470);
+}
 }  // namespace decomp
 
 // the hooks' table on the stack
@@ -1319,5 +1351,11 @@ uint32_t apsColor_PackScaled(X86Context& c, uint32_t color, uint32_t scale) {
 // the colour and the scale vector on the stack
 DECOMP_FUNC(000A7670) {
     ctx.eax = decomp::apsColor_PackScaled(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the summary's address on the stack
+DECOMP_FUNC(00043020) {
+    decomp::Heap_GetMallInfo(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }

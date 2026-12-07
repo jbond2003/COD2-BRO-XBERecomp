@@ -6,7 +6,7 @@
 // axes of a yaw and of angles, and a vector's angles into out; also a 4x4 matrix's axes, the node ring, angles
 // wrapped near another, a random point in the unit circle, the plane through three points, a string searched for
 // another, a localization line's comment cut, a message's string line read, and 4x3 matrix products; also a
-// localized string looked up by name.
+// localized string looked up by name, and a localization file's next line read.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
@@ -1233,6 +1233,60 @@ void MatrixMultiply43To44(X86Context& ctx, uint32_t a, uint32_t b, uint32_t out)
     LoadSs(ctx.xmm[1], Bits(term));
 }
 
+
+// Loc_ReadLine: the next line of a localization file's text (the cursor at cursor) copied into out: up to its line
+// end (the C library's strchr and strncpy, 0x1ef5e0 and 0x1eed80), the cursor moved to the line end and on past the
+// characters of 0x008333a8; or, with no line end, the rest copied and the cursor moved to its end. A copied line has
+// its trailing white space (isspace) cleared and its comment cut (Loc_StripLineComment). 0 when the text is used up,
+// else 1; ecx and edx as the game leaves them. Its stack argument is not read
+uint32_t Loc_ReadLine(X86Context& ctx, uint32_t cursor, uint32_t out, uint32_t esp0) {
+    const uint32_t text = at<uint32_t>(cursor, 0);
+    if (at<uint8_t>(text, 0) == 0) return 0;
+    const uint32_t esp = ctx.esp;
+    ctx.esp = esp0 - 8;
+    const uint32_t nl = CallScratch(0x001EF5E0, {}, {text, 0x0A});
+    if (nl) {
+        const uint32_t len = nl - text;
+        CallScratch(0x001EED80, {}, {out, text, len});
+        at<uint8_t>(out, len) = 0;
+        ctx.edx = text + len;
+        at<uint32_t>(cursor, 0) = ctx.edx;
+        ctx.ecx = (ctx.ecx & ~0xFFu) | at<uint8_t>(ctx.edx, 0);
+        while (at<uint8_t>(at<uint32_t>(cursor, 0), 0) != 0) {
+            const int8_t ch = at<int8_t>(at<uint32_t>(cursor, 0), 0);
+            if (!CallScratch(0x001EF5E0, {}, {0x008333A8, uint32_t(int32_t(ch))})) break;
+            ctx.edx = at<uint32_t>(cursor, 0) + 1;
+            at<uint32_t>(cursor, 0) = ctx.edx;
+        }
+    } else {
+        uint32_t i = 0;
+        for (;;) {
+            const uint8_t ch = at<uint8_t>(text, i);
+            at<uint8_t>(out, i) = ch;
+            i++;
+            if (!ch) break;
+        }
+        ctx.ecx = (text + i) & ~0xFFu;
+        ctx.edx = text + (i - 1);
+        at<uint32_t>(cursor, 0) = ctx.edx;
+    }
+    ctx.esp = esp0 - 4;
+    if (at<uint8_t>(out, 0) != 0) {
+        uint32_t len = 0;
+        while (at<uint8_t>(out, len)) len++;
+        ctx.ecx &= ~0xFFu;  // the inline strlen's registers
+        ctx.edx = out + 1;
+        for (int32_t i = int32_t(len) - 1; i >= 0; i--) {
+            ctx.ecx = uint32_t(int32_t(at<int8_t>(out, uint32_t(i))));
+            if (!CallScratch(0x001EEFA0, {}, {ctx.ecx})) break;
+            at<uint8_t>(out, uint32_t(i)) = 0;
+        }
+        CallScratch(0x002A8960, {{&X86Context::eax, out}}, {});
+    }
+    ctx.esp = esp;
+    return 1;
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -1578,4 +1632,10 @@ uint32_t Loc_GetString(X86Context& c, uint32_t name) {
 DECOMP_FUNC(0029D5F0) {
     ctx.eax = decomp::Loc_GetString(ctx, ctx.esi);
     decomp::ReturnCdecl(ctx);
+}
+
+// the cursor's address in eax, the line's buffer in ebx; one stack argument, removed by the function
+DECOMP_FUNC(002AF930) {
+    ctx.eax = decomp::Loc_ReadLine(ctx, ctx.eax, ctx.ebx, ctx.esp);
+    ctx.esp += 4 + 4;
 }

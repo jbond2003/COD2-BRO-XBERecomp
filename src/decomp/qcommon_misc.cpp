@@ -1,7 +1,7 @@
 // The common engine's odds and ends: a block copy that touches its source first, a path built from the game folder,
 // a base folder and a name, the command tokenizer, an info string's key set, a localized string's text, items taken
 // out of an array, the floats' byte order helpers, the heap's summary taken and dropped, and a stream chunk that
-// needs no loading, and a save header checked against the game's magic and version.
+// needs no loading, and a save header checked against the game's magic and version; also a big info string's key set.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -426,6 +426,48 @@ float FloatSwap(uint32_t arg_addr) {
     return std::bit_cast<float>(swapped);
 }
 
+
+// Info_SetValueForKey_Big: the same for a big info string (0x400 bytes): an error (Com_Error 1, 0x008336e8) for an
+// info string already that long, the old pair removed by Info_RemoveKey_Big (0x2a9140, the string in ecx), and an
+// error (0x008336a0) when the new pair would not fit; the pair appended all the same. eax, ecx and edx as the game
+// leaves them; the frame's two buffers at the game's places from the entry esp
+void Info_SetValueForKey_Big(uint32_t key, uint32_t info, uint32_t value, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t clean = entry - 0x800, pair = entry - 0x400;
+    GameEsp esp(entry - 0x80C);
+    const RegArg game_regs[] = {{&X86Context::ebx, key}, {&X86Context::ebp, info}, {&X86Context::esi, value}};
+    if (StrLen(info) >= 0x400) CallScratch(kComError, {game_regs[0], game_regs[1]}, {1, 0x008336E8});
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < 0x3FF; i++) {
+        const uint8_t c = at<uint8_t>(value + i, 0);
+        if (!c) break;
+        if (c == '\\' || c == ';' || c == '"') continue;
+        at<uint8_t>(clean + n++, 0) = c;
+    }
+    at<uint8_t>(clean + n, 0) = 0;
+    auto strchr_ = [&](uint32_t c) { return CallScratch(kStrchr, {game_regs[0], game_regs[1], game_regs[2]}, {key, c}); };
+    if (strchr_('\\')) CallScratch(kComError, {game_regs[0], game_regs[1], game_regs[2]}, {1, 0x00833784, key, value});
+    if (strchr_(';')) CallScratch(kComError, {game_regs[0], game_regs[1], game_regs[2]}, {1, 0x0083374C, key, value});
+    if (strchr_('"')) CallScratch(kComError, {game_regs[0], game_regs[1], game_regs[2]}, {1, 0x0083371C, key, value});
+    CallScratch(0x002A9140, {{&X86Context::ecx, info}, game_regs[0], game_regs[1], game_regs[2]}, {});
+    const uint8_t first = at<uint8_t>(clean, 0);
+    ctx.eax = (ctx.eax & ~0xFFu) | first;
+    if (!first) return;
+    const uint32_t keep_edi = ctx.edi;
+    at<uint32_t>(entry, -0x810) = keep_edi;
+    t_ctx->esp = entry - 0x810;
+    CallScratch(kComSprintf, {{&X86Context::esi, 0x400}, {&X86Context::edi, pair}, game_regs[0], game_regs[1]},
+                {0x00833714, key, clean});
+    ctx.eax = StrLen(pair) + StrLen(info);
+    if (ctx.eax > 0x400)
+        CallScratch(kComError, {{&X86Context::esi, info + 1}, {&X86Context::edi, pair}, game_regs[0], game_regs[1]},
+                    {1, 0x008336A0, key, value, info});
+    const uint32_t size = StrLen(pair) + 1;
+    const uint32_t end = info + StrLen(info);
+    CopyBytes(end, pair, size);
+    ctx.eax = size, ctx.ecx = 0, ctx.edx = pair;
+}
+
 }  // namespace decomp
 
 // the header in edi; the answer in al
@@ -498,5 +540,11 @@ DECOMP_FUNC(0001EFD0) {
 // the name in eax, the mode in edi; out and the warning's subject on the stack; the answer in eax
 DECOMP_FUNC(002CA7E0) {
     ctx.eax = decomp::Loc_TranslateString(ctx.eax, ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the key in eax; the info string and the value on the stack
+DECOMP_FUNC(002AFDB0) {
+    decomp::Info_SetValueForKey_Big(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
     decomp::ReturnCdecl(ctx);
 }

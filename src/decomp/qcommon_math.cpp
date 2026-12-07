@@ -3,7 +3,8 @@
 // quaternion to a 4x4 matrix and back, a rigid 4x4 matrix inverted, a fast arc cosine, a ray's fraction to a plane,
 // angle differences wrapped into [-180, 180] (one angle, two angles against the view's, three against another set),
 // 2D and 3D distances, the pitch of a plane along a yaw, a rotation matrix's angles, a general 4x4 matrix inverted,
-// and a vector's angles (vectoangles, and its copy without the wrap to [0, 360)).
+// a vector's angles (vectoangles, and its copy without the wrap to [0, 360)), the noise tables made, and a
+// vector's yaw (two ways) and pitch.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
@@ -894,6 +895,215 @@ void VecToAngles2(X86Context& c, uint32_t v, uint32_t angles) {
     at<float>(angles, 8) = x[0];
 }
 
+
+// Noise_Init: the noise tables, made once (0x95f560): the permutation (0x93e758) 0..255 and the gradients (0x93eff0)
+// each a C library rand() % 512 - 256 times 0x83ebe4; the permutation shuffled from the top (each entry swapped with
+// rand() % 256), then both tables' first 258 entries copied after their 256 (0x93eb58, 0x93f3f0). eax 0x408, ecx and
+// edx the last words copied, xmm0's low lane the last gradient made (cvtsi2ss leaves the rest)
+void Noise_Init() {
+    X86Context& c = *t_ctx;
+    c.eax = title_global<uint32_t>(0x0095F560);
+    if (c.eax) return;
+    title_global<uint32_t>(0x0095F560) = 1;
+    constexpr uint32_t perm = 0x0093E758, grad = 0x0093EFF0;
+    for (uint32_t i = 0; i < 0x100; i++) {
+        title_global<uint32_t>(perm + i * 4) = i;
+        const int32_t r = int32_t(CallScratch(0x001EFCC0, {}, {})) % 512 - 0x100;
+        const float v = float(r) * g(0x0083EBE4);
+        c.xmm[0].f[0] = v;
+        title_global<float>(grad + i * 4) = v;
+    }
+    for (uint32_t i = 0xFF; i != 0; i--) {
+        const uint32_t old = title_global<uint32_t>(perm + i * 4);
+        const int32_t r = int32_t(CallScratch(0x001EFCC0, {}, {})) % 256;
+        title_global<uint32_t>(perm + i * 4) = title_global<uint32_t>(perm + uint32_t(r) * 4);
+        title_global<uint32_t>(perm + uint32_t(r) * 4) = old;
+    }
+    for (uint32_t k = 0; k < 0x102; k++) {
+        title_global<uint32_t>(perm + 0x400 + k * 4) = title_global<uint32_t>(perm + k * 4);
+        title_global<uint32_t>(grad + 0x400 + k * 4) = title_global<uint32_t>(grad + k * 4);
+    }
+    c.eax = 0x408;
+    c.ecx = title_global<uint32_t>(grad + 0x404);
+    c.edx = title_global<uint32_t>(perm + 0x404);
+}
+
+
+namespace {
+
+// xmm r set to a float with its other lanes cleared
+void Ss(int r, float v) {
+    X86Xmm& x = t_ctx->xmm[r];
+    x.f[0] = v;
+    x.u[1] = x.u[2] = x.u[3] = 0;
+}
+
+// the angle of (x, y) in radians in xmm0 (vectoyaw's and vectopitch's shared body, x and y on its frame): with
+// |x| + |y| (x87) equal to 0x83ed20 nothing (false, xmm0 left, ah 0x42 in eax); else the smaller of |x|, |y| over
+// the length (x87 through __CIsqrt and 1 / length) taken through the game's arc sine polynomials (small below 0.5,
+// else through the square root of (1 - t) / 2), from pi/2 (0x83ed0c) when |y| is the larger, then into the quadrant:
+// from pi (0x83ed00) for x below 0, negated for y below 0. xmm1 to xmm4, eax, ecx and edx as the game leaves them
+bool VecAtan2(float x, float y) {
+    X86Context& ctx = *t_ctx;
+    const float ax = float(std::fabs(double(x)));
+    const float ay = float(std::fabs(double(y)));
+    const double sum = X87(double(ay) + double(ax));
+    x87_push(ctx, sum);
+    x87_push(ctx, double(g(0x0083ED20)));
+    const bool zero = g(0x0083ED20) == sum;
+    x87_pop(ctx);
+    x87_pop(ctx);
+    if (zero) {
+        ctx.eax = (ctx.eax & 0xFFFF00FFu) | 0x4200u;
+        return false;
+    }
+    const double yy = X87(double(y) * double(y));
+    const double xx = X87(double(x) * double(x));
+    const float len = float(CrtSqrt(X87(yy + xx)));
+    const float inv = float(X87(double(g(0x0083EB20)) / double(len)));
+    const bool flip = ay > ax;
+    Ss(0, ay);
+    Ss(1, ax);
+    const float t = inv * (flip ? ax : ay);
+    Ss(4, t);
+    float angle;
+    if (g(0x0083EB24) > t) {
+        const float t2 = t * t;
+        const float t3 = t2 * t;
+        float a = t3 * g(0x0083EE9C);
+        const float t5 = t3 * t2;
+        float b = t5 * g(0x0083EE98);
+        const float t7 = t5 * t2;
+        const float c = t7 * g(0x0083EE94);
+        b = b + c;
+        a = a + b;
+        a = a + t;
+        Ss(1, b);
+        Ss(2, t2);
+        Ss(3, c);
+        if (flip) {
+            Ss(4, a);
+            angle = g(0x0083ED0C) - a;
+        } else {
+            angle = a;
+        }
+    } else {
+        double d = X87(double(g(0x0083EB20)) - double(t));
+        d = X87(d * double(g(0x0083EB24)));
+        float f = float(d);
+        f = float(std::fabs(double(f)));
+        const float sq = float(CrtSqrt(double(f)));
+        const float s2 = sq * sq;
+        const float s3 = s2 * sq;
+        const float k = sq * g(0x0083EBA8);
+        const float a = s3 * g(0x0083EE90);
+        const float s5 = s3 * s2;
+        const float b = s5 * g(0x0083ED2C);
+        const float s7 = s5 * s2;
+        float r = s7 * g(0x0083EE8C);
+        r = r - b;
+        r = r - a;
+        r = r - k;
+        r = r + g(0x0083EE88);
+        Ss(1, b);
+        Ss(2, k);
+        Ss(3, s2);
+        Ss(4, r);
+        angle = flip ? g(0x0083ED0C) - r : r;
+    }
+    Ss(0, angle);
+    Ss(1, 0.0f);
+    if (0.0f > x) {
+        angle = g(0x0083ED00) - angle;
+        Ss(2, angle);
+    }
+    if (0.0f > y) {
+        angle = 0.0f - angle;
+        Ss(1, angle);
+    }
+    Ss(0, angle);
+    return true;
+}
+
+}  // namespace
+
+// vectoyaw: a vector's yaw in degrees in [0, 360) (xmm0): 0 for no x and y, or when |x| + |y| is 0x83ed20; else its
+// angle (VecAtan2) times 180 (0x83eb60) over pi, 360 (0x83ebcc) added below 0. xmm1 0
+void vectoyaw(uint32_t v) {
+    X86Context& ctx = *t_ctx;
+    const float y = at<float>(v, 4), x = at<float>(v, 0);
+    for (int i = 0; i < 4; i++) ctx.xmm[1].u[i] = 0;
+    if (y == 0.0f && x == 0.0f) {
+        ctx.eax = (ctx.eax & 0xFFFF00FFu) | 0x4200u;
+        ctx.xmm[0] = ctx.xmm[1];
+        return;
+    }
+    ctx.eax = at<uint32_t>(v, 0), ctx.ecx = at<uint32_t>(v, 4);
+    if (!VecAtan2(x, y)) Ss(0, 0.0f);
+    float a = ctx.xmm[0].f[0] * g(0x0083EB60);
+    a = a / g(0x0083ED00);
+    Ss(1, 0.0f);
+    if (0.0f > a) a = a + g(0x0083EBCC);
+    Ss(0, a);
+}
+
+// vectoyaw_2: the same without the wrap: (-180, 180]. 0 for no x and y (xmm1 left the coordinate last tested), or
+// when |x| + |y| is 0x83ed20
+void vectoyaw_2(uint32_t v) {
+    X86Context& ctx = *t_ctx;
+    const float y = at<float>(v, 4), x = at<float>(v, 0);
+    Ss(0, 0.0f);
+    Ss(1, y);
+    if (y == 0.0f) {
+        Ss(1, x);
+        if (x == 0.0f) {
+            ctx.eax = (ctx.eax & 0xFFFF00FFu) | 0x4200u;
+            return;
+        }
+    }
+    ctx.eax = at<uint32_t>(v, 0), ctx.ecx = at<uint32_t>(v, 4);
+    if (VecAtan2(x, y)) {
+        float a = ctx.xmm[0].f[0] * g(0x0083EB60);
+        a = a / g(0x0083ED00);
+        Ss(0, a);
+    } else {
+        float a = 0.0f * g(0x0083EB60);
+        a = a / g(0x0083ED00);
+        Ss(0, a);
+    }
+}
+
+// vectopitch: a vector's pitch in degrees (xmm0): straight up or down (0x83efc8 for z above 0, else 0x83eb64) with
+// no x and y; else the angle of (forward, z), forward the length of x and y (__CIsqrt), times 0x83ebd0 over pi
+void vectopitch(uint32_t v) {
+    X86Context& ctx = *t_ctx;
+    Ss(0, 0.0f);
+    Ss(1, at<float>(v, 4));
+    if (at<float>(v, 4) == 0.0f) {
+        Ss(1, at<float>(v, 0));
+        if (at<float>(v, 0) == 0.0f) {
+            ctx.eax = (ctx.eax & 0xFFFF00FFu) | 0x4200u;
+            Ss(1, at<float>(v, 8));
+            Ss(0, at<float>(v, 8) > 0.0f ? g(0x0083EFC8) : g(0x0083EB64));
+            return;
+        }
+    }
+    const float y = at<float>(v, 4), x = at<float>(v, 0);
+    float sq = y * y;
+    const float xx = x * x;
+    sq = sq + xx;
+    Ss(0, xx);
+    Ss(1, x);
+    Ss(2, sq);
+    const float forward = float(CrtSqrt(double(sq)));
+    ctx.eax = at<uint32_t>(v, 8);
+    float a = 0.0f;
+    if (VecAtan2(forward, at<float>(v, 8))) a = ctx.xmm[0].f[0];
+    a = a * g(0x0083EBD0);
+    a = a / g(0x0083ED00);
+    Ss(0, a);
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -1028,5 +1238,25 @@ DECOMP_FUNC(002A0850) {
 // vectoangles_2: the vector in esi, the angles out in edi
 DECOMP_FUNC(002A0210) {
     decomp::VecToAngles2(ctx, ctx.esi, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002A7DA0) {
+    decomp::Noise_Init();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the vector in ecx; the yaw in xmm0
+DECOMP_FUNC(002A1830) {
+    decomp::vectoyaw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(002A1540) {
+    decomp::vectoyaw_2(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+// the vector in esi; the pitch in xmm0
+DECOMP_FUNC(002A0EA0) {
+    decomp::vectopitch(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }

@@ -2,7 +2,8 @@
 // case, the parser's white space, file names' paths and extensions, and the file and cvar name hashes; also the byte
 // order setup, comma-separated tokens and the text tokenizer (COM_ParseExt), an info string's value for a key and the
 // loopback packets; a vmCvar's update, a cvar set from a vmCvar's handle or to a number, a key taken out of an info
-// string and the console's filter match; console and server commands added and removed, and the seta and sets commands.
+// string and the console's filter match; console and server commands added and removed, and the seta and sets commands;
+// a file name added to a list.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <string>
@@ -1598,6 +1599,38 @@ void Cvar_SetFlagged_f(uint32_t flag) {
 }
 
 }  // namespace
+
+// FS_AddFileToList: a file name (esi) added to a list of up to 0xfff names unless one already matches it (Q_stricmpn
+// 0x441c0, 99999 characters): a zeroed copy made with Z_Malloc (0x42c10) and memset (0x2971a0), the count plus one
+// returned; the count as it was when full or found. ecx and edx as the game leaves them
+uint32_t FS_AddFileToList(uint32_t name, uint32_t list, uint32_t count, uint32_t entry) {
+    X86Context& c = *t_ctx;
+    if (count == 0xFFF) return count;
+    const uint32_t esp = c.esp;
+    c.esp = entry - 8;
+    for (int32_t i = 0; i < int32_t(count); i++) {
+        const uint32_t other = at<uint32_t>(list, uint32_t(i) * 4);
+        if (!name || !other) continue;
+        if (!CallScratch(0x000441C0, {}, {name, other, 0x1869F})) {
+            c.esp = esp;
+            return count;
+        }
+    }
+    uint32_t len = 0;
+    while (at<uint8_t>(name, len)) len++;
+    c.ecx &= ~0xFFu;  // the inline strlen's last byte
+    c.edx = name + 1;
+    c.esp = entry - 0xC;
+    const uint32_t copy = CallScratch(0x00042C10, {}, {len + 1});
+    c.esp = entry - 0x10;
+    CallScratch(0x002971A0, {{&X86Context::ebx, copy}}, {copy, 0, len + 1});
+    c.esp = esp;
+    for (uint32_t i = 0; i <= len; i++) at<uint8_t>(copy, i) = at<uint8_t>(name, i);
+    at<uint32_t>(list, count * 4) = copy;
+    c.ecx = list;
+    return count + 1;
+}
+
 }  // namespace decomp
 
 // the name and the function on the stack
@@ -2025,5 +2058,11 @@ DECOMP_FUNC(002A9140) {
 // Com_Filter: the filter in eax, the name and casesensitive on the stack
 DECOMP_FUNC(00297280) {
     ctx.eax = decomp::Com_Filter(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name in esi; the list and its count on the stack; the new count in eax
+DECOMP_FUNC(0029A810) {
+    ctx.eax = decomp::FS_AddFileToList(ctx.esi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
