@@ -223,6 +223,83 @@ uint32_t MemDlg_CheckFreeSpace(uint32_t screen, uint32_t eax) {
     return NotEnoughBlocksDialog(entry, screen, {0x0082B0F4, 0x00334410, 0x0082B0D8, 0x0030D040});
 }
 
+
+// a button added to the open dialog (the screen manager's top screen): its text (+0x30) set, its handler kept at
+// +0x38 + 4 n, the button enabled (+0x20 with 0) and the count (+0x34) moved on; answers the dialog
+uint32_t DialogAddButton(uint32_t text, uint32_t handler) {
+    const uint32_t mgr = title_global<uint32_t>(0x0095F900);
+    const uint32_t dialog = at<uint32_t>(at<uint32_t>(mgr, 4), (at<uint32_t>(mgr, 0x0C) != 0 ? 1u : 0u) * 4);
+    uint32_t n = at<uint32_t>(dialog, 0x34);
+    uint32_t button = at<uint32_t>(at<uint32_t>(dialog, 4), n * 4);
+    uint32_t vtable = at<uint32_t>(button, 0);
+    CallRegs(at<uint32_t>(vtable, 0x30), {{kEcx, button}, {kEdx, vtable}, {kEax, n}, {kEsi, dialog}}, {text});
+    n = at<uint32_t>(dialog, 0x34);
+    at<uint32_t>(dialog, n * 4 + 0x38) = handler;
+    n = at<uint32_t>(dialog, 0x34);
+    button = at<uint32_t>(at<uint32_t>(dialog, 4), n * 4);
+    vtable = at<uint32_t>(button, 0);
+    CallRegs(at<uint32_t>(vtable, 0x20), {{kEcx, button}, {kEax, vtable}, {kEdx, at<uint32_t>(dialog, 4)}, {kEsi, dialog}}, {0});
+    at<uint32_t>(dialog, 0x34) += 1;
+    return dialog;
+}
+
+// MemDlg_CheckSaveDevice (eax the device status; the "device found" flag, ret 4): true (al 1) unless the status is
+// -2 or no device was found; then the "no storage" dialog (0x82ad74) shown with its continue (0x334410) and retry
+// (0x82af70: 0x338470) buttons, the first selected, and false
+uint32_t MemDlg_CheckSaveDevice(uint32_t status, uint8_t found) {
+    if (status != 0xFFFFFFFEu) {
+        if (found != 0) return (status & ~0xFFu) | 1;
+    }
+    Depth d(8);  // push esi, edi
+    uint32_t mgr = title_global<uint32_t>(0x0095F900);
+    CallRegs(0x003319E0, {{kEax, 0x0082AD74}}, {mgr, 0, 0, 0x0082DFEB, 1});
+    DialogAddButton(0x0082B0F4, 0x00334410);
+    const uint32_t dialog = DialogAddButton(0x0082AF70, 0x00338470);
+    mgr = title_global<uint32_t>(0x0095F900);
+    const uint32_t index = at<uint32_t>(mgr, 0x0C) != 0 ? 1u : 0u;
+    const uint32_t list = at<uint32_t>(mgr, 4);
+    const uint32_t eax = CallRegs(0x0031F4B0, {{kEax, (mgr & ~0xFFu) | 1}, {kEcx, index}, {kEdx, list}, {kEsi, dialog},
+                                               {&X86Context::edi, at<uint32_t>(list, index * 4)}}, {});
+    return eax & ~0xFFu;
+}
+
+// FE_CheckStartupStorage (the screen, ret 4): at start up the save device checked: the profile's devices read
+// (0x31acf0), the device 8 selected (0xd0c90) and its free space read into the game's frame (0xd1b40, 8 words, the
+// device flag the seventh); without a device (MemDlg_CheckSaveDevice) the dialog's screen manager refreshed
+// (0x31f6e0) and the screens (0x95f8f8) told (+0xc with 0); then with room (MemDlg_CheckFreeSpace, the screen, al the
+// flag) the profile's +0x11e4 cleared and the same refresh
+uint32_t FE_CheckStartupStorage(uint32_t screen) {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    const uint32_t local = entry - 0x40;
+    c.esp = entry - 0x48;  // sub esp 0x40, push esi, edi
+    title_global<uint8_t>(0x008D50DD) = 0;
+    CallRegs(0x0031ACF0, {{kEax, title_global<uint32_t>(0x0095F480)}}, {});
+    for (uint32_t i = 0; i < 8; i++) kernel::W32(local + i * 4, 0);
+    for (uint32_t i = 0; i < 8; i++) kernel::W32(local + 0x20 + i * 4, 0);
+    Call(0x000D0C90, {8});
+    c.esp = entry - 0x4C;  // the 8 stays on the stack
+    const uint32_t status = Call(0x000D1B40, {local + 0x20});
+    c.esp = entry - 0x48;
+    uint32_t eax = CallRegs(0x003345D0, {{kEax, status}}, {kernel::R32(local + 0x38) != 0 ? 1u : 0u});
+    c.esp = entry - 0x40;
+    if ((eax & 0xFF) == 0) {
+        CallRegs(0x0031F6E0, {{kEax, title_global<uint32_t>(0x0095F900)}}, {});
+        const uint32_t screens = title_global<uint32_t>(0x0095F8F8);
+        eax = CallRegs(at<uint32_t>(at<uint32_t>(screens, 0), 0x0C), {{kEcx, screens}, {kEax, at<uint32_t>(screens, 0)}}, {0});
+    }
+    eax = (eax & ~0xFFu) | (kernel::R32(local + 0x38) != 0 ? 1u : 0u);
+    eax = CallRegs(0x003344E0, {{kEcx, screen}, {kEax, eax}}, {});
+    if (eax & 0xFF) {
+        at<uint8_t>(title_global<uint32_t>(0x0095F480), 0x11E4) = 0;
+        CallRegs(0x0031F6E0, {{kEax, title_global<uint32_t>(0x0095F900)}}, {});
+        const uint32_t screens = title_global<uint32_t>(0x0095F8F8);
+        eax = CallRegs(at<uint32_t>(at<uint32_t>(screens, 0), 0x0C), {{kEcx, screens}, {kEdx, at<uint32_t>(screens, 0)}}, {0});
+    }
+    c.esp = entry;
+    return eax;
+}
+
 }  // namespace
 }  // namespace decomp
 
@@ -264,4 +341,16 @@ DECOMP_FUNC(00335460) {
 DECOMP_FUNC(003344E0) {
     ctx.eax = decomp::MemDlg_CheckFreeSpace(ctx.ecx, ctx.eax);
     decomp::ReturnCdecl(ctx);
+}
+
+// the device status in eax; the found flag (ret 4)
+DECOMP_FUNC(003345D0) {
+    ctx.eax = decomp::MemDlg_CheckSaveDevice(ctx.eax, uint8_t(decomp::Arg(ctx, 0)));
+    ctx.esp += 4 + 4;
+}
+
+// the screen (ret 4)
+DECOMP_FUNC(003346E0) {
+    ctx.eax = decomp::FE_CheckStartupStorage(decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
 }
