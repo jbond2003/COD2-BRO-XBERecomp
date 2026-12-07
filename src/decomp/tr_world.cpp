@@ -1,7 +1,8 @@
 // The renderer's world cells and entities (tr_main): an entity linked into the cells its bounds touch, down the world's
 // node tree, the per-frame list of entities each visible cell holds with their bounds, and a point's cell lighting;
 // a visible cell's meshes and entities put on the frame's lists, an entity's lighting cached or sampled, an entity's
-// and a static model's lighting sampled from the light grid, and a model's bounds from its meshes' boxes through their bones; and
+// and a static model's lighting sampled from the light grid, a model's bounds from its meshes' boxes through their
+// bones, and a model's bone matrices from their parents; and
 // six small world helpers no code of this build calls (a word read from the world file, a plane's sign bits, a box
 // against a plane, a point compare, a cluster bit).
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
@@ -610,6 +611,68 @@ uint32_t R_ModelBoxBounds(uint32_t axis, uint32_t model, uint32_t mins, uint32_t
     return 1;
 }
 
+// R_ModelBoneMatrices: a model's bone matrices (four rows of four floats, 0x40 bytes each), worked out in place from
+// its first level of detail (the first non-zero pointer from +0x24; its +8 the bone info: +0 the count of local
+// transforms, +4 those transforms, 0x30 bytes each, +0x10 the bone count, +0x14 a 12-byte entry per bone with the
+// parent's slot at +8). A bone with no parent (negative) gets the rows at 0x0082e160 scaled by 0x0082e140 and the
+// origin at 0x0082e290; any other bone its local 3x4 transform times its parent's matrix, rows written before the
+// origin is summed (so a bone that is its own parent reads its new rows), sums in the game's SSE order
+uint32_t R_ModelBoneMatrices(uint32_t model, uint32_t matrices) {
+    uint32_t lod = 0;
+    while (!at<uint32_t>(model, 0x24 + lod * 4)) lod++;
+    const uint32_t info = at<uint32_t>(at<uint32_t>(model, 0x24 + lod * 4), 8);
+    const int32_t count = Wrap(at<uint32_t>(info, 0x10));
+    uint32_t i = 0;
+    for (; Wrap(i) < count; i++) {
+        const uint32_t out = matrices + (i << 6);
+        const uint32_t slot = i < at<uint32_t>(info, 0x10) ? i : 0;
+        const int32_t parent = Wrap(at<uint32_t>(at<uint32_t>(info, 0x14) + slot * 12, 8));
+        if (parent < 0) {
+            for (uint32_t r = 0; r < 3; r++) {
+                const float s = g(0x0082E140);
+                float row[4];
+                for (uint32_t j = 0; j < 4; j++) row[j] = g(0x0082E160 + r * 0x10 + j * 4) * s;
+                for (uint32_t j = 0; j < 4; j++) at<float>(out, r * 0x10 + j * 4) = row[j];
+            }
+            for (uint32_t j = 0; j < 4; j++) at<uint32_t>(out, 0x30 + j * 4) = title_global<uint32_t>(0x0082E290 + j * 4);
+            continue;
+        }
+        const uint32_t bone = i < at<uint32_t>(info, 0) ? i : 0;
+        const uint32_t local = bone * 0x30 + at<uint32_t>(info, 4);
+        const uint32_t m = (uint32_t(parent) << 6) + matrices;
+        float q[9], p[3][4];
+        for (uint32_t k = 0; k < 9; k++) q[k] = at<float>(local, k * 4);
+        for (uint32_t r = 0; r < 3; r++)
+            for (uint32_t j = 0; j < 4; j++) p[r][j] = at<float>(m, r * 0x10 + j * 4);
+        float rows[3][4];
+        for (uint32_t r = 0; r < 3; r++)
+            for (uint32_t j = 0; j < 4; j++) {
+                const float a = p[0][j] * q[r * 3];
+                const float b = p[1][j] * q[r * 3 + 1];
+                const float c = p[2][j] * q[r * 3 + 2];
+                float t = a + b;
+                t = t + c;
+                rows[r][j] = t;
+            }
+        for (uint32_t r = 0; r < 3; r++)
+            for (uint32_t j = 0; j < 4; j++) at<float>(out, r * 0x10 + j * 4) = rows[r][j];
+        // the origin: read after the rows are written, the parent's rows and the last three floats again
+        const float q9 = at<float>(local, 0x24), q10 = at<float>(local, 0x28), q11 = at<float>(local, 0x2C);
+        float org[4];
+        for (uint32_t j = 0; j < 4; j++) {
+            const float c = at<float>(m, 0x20 + j * 4) * q11;
+            const float b = at<float>(m, 0x10 + j * 4) * q10;
+            const float a = at<float>(m, j * 4) * q9;
+            float t = at<float>(m, 0x30 + j * 4) + a;
+            t = t + b;
+            t = t + c;
+            org[j] = t;
+        }
+        for (uint32_t j = 0; j < 4; j++) at<float>(out, 0x30 + j * 4) = org[j];
+    }
+    return i;
+}
+
 // R_LoadFloat / R_LoadInt (unused): the next four bytes of the world file being read (0x95e6f0 its data, 0x95e7e4
 // the read offset, moved past them), as a float or a little-endian int
 uint32_t R_LoadWord() {
@@ -731,6 +794,13 @@ DECOMP_FUNC(00242730) {
 DECOMP_FUNC(00240F70) {
     using decomp::Arg;
     ctx.eax = decomp::R_ModelBoxBounds(ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3));
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_ModelBoneMatrices (model, matrices; cdecl): eax the bone count (0 when none)
+DECOMP_FUNC(00241FF0) {
+    using decomp::Arg;
+    ctx.eax = decomp::R_ModelBoneMatrices(Arg(ctx, 0), Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
 
