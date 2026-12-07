@@ -66,14 +66,58 @@ inline bool g_stand = false;
 // a stand-in eax result set by the test (when g_force)
 inline bool g_force = false;
 inline uint32_t g_force_eax = 0;
+// results of the case's first 32 stand-in calls, by call number, when the bit of the mask is set (autotest.h), and
+// those each call returned
+inline uint32_t g_ret_mask_eax = 0, g_ret_mask_xmm0 = 0, g_ret_eax[32], g_ret_xmm0[32], g_seen_eax[32], g_seen_xmm0[32];
+// the loose log (autotest.h, for decomps not written register for register): of each callee only the registers it
+// reads (bits 0-6 eax ecx edx ebx esi edi ebp, 8-15 xmm0-7) and its stack arguments, no return address or esp, and
+// any of them pointing into the stack (below g_stack_top: the function's own frame, whose layout a decomp may change)
+// logged as 0x57AC0000; a callee returning on the x87 stack (x87) gets a made-up st0 pushed
+struct CalleeInfo {
+    uint32_t regs, args, x87;
+};
+inline std::unordered_map<uint32_t, CalleeInfo>& Callees() {
+    static std::unordered_map<uint32_t, CalleeInfo> m;
+    return m;
+}
+inline bool g_loose = false;
+// STANDIN_D stand-ins on for every decompiled callee, or (false: autotest.h) only for those in StandD(): a decomp may
+// call a decompiled callee of its own file directly, past its stand-in, so both runs run those as they are
+inline bool g_stand_decomp = true;
+inline std::set<uint32_t>& StandD() {
+    static std::set<uint32_t> s;
+    return s;
+}
+inline uint32_t g_stack_top = 0;
 inline void Log(X86Context& c, uint32_t fn) {
     uint32_t p = R32(g_scratch);
     if (p + 0x80 > g_scratch + 0x1000) p = g_scratch + 8;  // full: wrap round (both runs wrap at the same call)
+    // stand-in calls so far, from the log position (in guest memory: the checker puts it back for the second run)
     const uint32_t n = (p - g_scratch - 8) / 100;
-    const uint32_t v[] = {fn, c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi, c.ebp, c.esp,
-                          R32(c.esp), R32(c.esp + 4), R32(c.esp + 8), R32(c.esp + 12), R32(c.esp + 16), R32(c.esp + 20),
-                          R32(c.esp + 24), c.xmm[0].u[0], c.xmm[1].u[0], c.xmm[2].u[0], c.xmm[3].u[0], c.xmm[4].u[0],
-                          c.xmm[5].u[0], c.xmm[6].u[0], c.xmm[7].u[0], c.top};
+    uint32_t v[] = {fn, c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi, c.ebp, c.esp,
+                    R32(c.esp), R32(c.esp + 4), R32(c.esp + 8), R32(c.esp + 12), R32(c.esp + 16), R32(c.esp + 20),
+                    R32(c.esp + 24), c.xmm[0].u[0], c.xmm[1].u[0], c.xmm[2].u[0], c.xmm[3].u[0], c.xmm[4].u[0],
+                    c.xmm[5].u[0], c.xmm[6].u[0], c.xmm[7].u[0], c.top};
+    uint32_t x87 = 0;
+    if (g_loose) {
+        const auto it = Callees().find(fn);
+        const CalleeInfo ci = it != Callees().end() ? it->second : CalleeInfo{0xFF7F, 6, 0};
+        const auto stack = [&](uint32_t& x) {
+            if (x >= c.esp - 0x10000 && x < g_stack_top) x = 0x57AC0000;
+        };
+        for (uint32_t i = 0; i < 7; i++) {
+            if (!(ci.regs >> i & 1)) v[1 + i] = 0;
+            stack(v[1 + i]);
+        }
+        v[8] = v[9] = 0;
+        for (uint32_t i = 0; i < 6; i++) {
+            if (i >= ci.args) v[10 + i] = 0;
+            stack(v[10 + i]);
+        }
+        for (uint32_t i = 0; i < 8; i++)
+            if (!(ci.regs >> (8 + i) & 1)) v[16 + i] = 0;
+        x87 = ci.x87;
+    }
     for (uint32_t x : v) W32(p, x), p += 4;
     W32(g_scratch, p);
     const uint32_t r = p * 2654435761u;
@@ -88,6 +132,12 @@ inline void Log(X86Context& c, uint32_t fn) {
     c.xmm[0].u[0] = r ^ 0x3F800000;
     if (g_force) c.eax = g_force_eax;
     if (n < g_seq.size()) c.eax = g_seq[n];
+    if (n < 32) {
+        if (g_ret_mask_eax >> n & 1) c.eax = g_ret_eax[n];
+        if (g_ret_mask_xmm0 >> n & 1) c.xmm[0].u[0] = g_ret_xmm0[n];
+        g_seen_eax[n] = c.eax, g_seen_xmm0[n] = c.xmm[0].u[0];
+    }
+    if (x87) c.top = (c.top - 1) & 7, c.st[c.top] = double(int32_t(r)) / 65536.0;
 }
 // STANDIN(00203DE0, 0): the callee, popping its return address and `pop` more bytes (ret N)
 #define STANDIN(addr, pop)                                                         \
@@ -115,11 +165,17 @@ inline std::set<uint32_t>& Ids() {
     return s;
 }
 
+// an instrumented copy of a function's original to run in its place, when there is one (autotest.h measures which
+// branches the cases take this way)
+inline decomp::GuestFn (*g_probe)(uint32_t addr) = nullptr;
+
 // one case: ctx as the setup left it (registers, esp with the arguments and a return address pushed)
 inline void Case(X86Context& ctx, uint8_t* base, uint32_t id, decomp::GuestFn orig, decomp::GuestFn run) {
     // the first case of each function named on stderr, so a crash or a hang shows whose cases were running
     if (Ids().insert(id).second) std::fprintf(stderr, "dcase %08X\n", id & 0x0FFFFFFFu), std::fflush(stderr);
     g_testing = id & 0x0FFFFFFFu;
+    if (g_probe)
+        if (const decomp::GuestFn p = g_probe(g_testing)) orig = p;
     DTestCheck(ctx, base, id, orig, run);
     g_testing = 0;
 }
@@ -150,7 +206,7 @@ inline void Frame(X86Context& c, const X86Context& live, std::initializer_list<u
 }  // namespace dt
 
 extern "C" bool DTestStandIn(X86Context& ctx, uint32_t addr) {
-    if (!dt::g_stand || addr == dt::g_testing) return false;
+    if (!dt::g_stand || addr == dt::g_testing || (!dt::g_stand_decomp && !dt::StandD().count(addr))) return false;
     auto it = dt::DStand().find(addr);
     if (it == dt::DStand().end()) return false;
     dt::Log(ctx, addr);

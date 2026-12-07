@@ -25,10 +25,17 @@ extern "C" void DTestRun(X86Context& live, uint8_t* base);
 
 namespace {
 uint32_t g_scratch_base = 0;
+std::vector<uint32_t> g_flat;
 }
 
 // the scratch block for the cases: 1 MB in the system region past every snapshot range
 extern "C" uint32_t DTestScratchBase() { return g_scratch_base; }
+// the ranges committed only to make the guest space flat, {start, size} pairs (autotest.h makes them fault again in
+// its search runs, where a fault on a made-up pointer is what it learns from)
+extern "C" uint32_t DTestFlatRanges(const uint32_t** out) {
+    *out = g_flat.data();
+    return uint32_t(g_flat.size() / 2);
+}
 
 int main(int argc, char** argv) {
     if (argc < 2) {
@@ -79,7 +86,10 @@ int main(int argc, char** argv) {
         for (uint64_t p = 0; p <= 0x100000000ull; p += mem::kPage) {
             const bool free = p < 0x100000000ull && !mem::IsCommitted(uint32_t(p));
             if (free && !gap) start = p, gap = true;
-            if (!free && gap) mem::Commit(uint32_t(start), uint32_t(p - start)), gap = false;
+            if (!free && gap) {
+                mem::Commit(uint32_t(start), uint32_t(p - start)), gap = false;
+                g_flat.push_back(uint32_t(start)), g_flat.push_back(uint32_t(p - start));
+            }
         }
         // a read across the top of the guest space (a made-up pointer of FFFFFFFF) lands in one page past it
         mmap(mem::Base() + 0x100000000ull, mem::kPage, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE,
