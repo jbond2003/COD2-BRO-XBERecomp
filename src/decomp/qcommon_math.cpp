@@ -2,8 +2,8 @@
 // and cosine of its angle, from a rotation vector and between two vectors, a quaternion from a rotation vector, a
 // quaternion to a 4x4 matrix and back, a rigid 4x4 matrix inverted, a fast arc cosine, a ray's fraction to a plane,
 // angle differences wrapped into [-180, 180] (one angle, two angles against the view's, three against another set),
-// 2D and 3D distances, the pitch of a plane along a yaw, a rotation matrix's angles, and a general 4x4 matrix
-// inverted.
+// 2D and 3D distances, the pitch of a plane along a yaw, a rotation matrix's angles, a general 4x4 matrix inverted,
+// and a vector's angles (vectoangles).
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
@@ -20,6 +20,12 @@ constexpr uint32_t k360 = 0x0083EBCC;      // 360.0f
 constexpr uint32_t kMinus180 = 0x0083EBD0; // -180.0f
 constexpr uint32_t k360d = 0x0083ED40;     // 360.0 (double), the fmod divisor
 constexpr uint32_t kTinyLen = 0x0083EFFC;  // below this length a rotation is the identity
+constexpr uint32_t kZero = 0x0083ED20;     // 0.0f
+constexpr uint32_t kTwo = 0x0083EBA8;      // 2.0f
+constexpr uint32_t k90 = 0x0083EB64;       // 90.0f
+constexpr uint32_t k270 = 0x0083EFCC;      // 270.0f
+constexpr uint32_t kHalfPi = 0x0083ED0C;   // pi / 2
+constexpr uint32_t kPi = 0x0083ED00;       // pi
 
 // a call into recompiled code with registers set for it, leaving eax, ecx and edx as the callee leaves them (the
 // caller's ebx, esi, edi, ebp and esp kept)
@@ -609,6 +615,190 @@ void MatrixInverse4x4(X86Context& c, uint32_t in, uint32_t out) {
     c.xmm[1].u[0] = Bits(scale), c.xmm[1].u[1] = c.xmm[1].u[2] = c.xmm[1].u[3] = 0;
 }
 
+namespace {
+
+// eax after a compare of a with b (ucomiss, or fucomip at double width) and lahf: ah holds ZF, PF, bit 1 and CF
+uint32_t LahfCompareD(uint32_t eax, double a, double b) {
+    const bool nan = a != a || b != b;
+    const uint32_t ah = ((nan || a == b) ? 0x40u : 0u) | (nan ? 4u : 0u) | 2u | ((nan || a < b) ? 1u : 0u);
+    return (eax & 0xFFFF00FFu) | (ah << 8);
+}
+
+// vectoangles' SSE registers xmm0..xmm4: each write fills the low lane and clears the other three, as every write in
+// the game's code does (movss from memory, movaps from a register already so, xorps, or a scalar op on one)
+struct VecRegs {
+    X86Context& c;
+    float operator[](int i) const { return c.xmm[i].f[0]; }
+    void set(int i, float v) { SetLanes(c.xmm[i], v, 0.0f, 0.0f, 0.0f); }
+};
+
+// the arc sine of t (0 <= t < 0.5, 0x0083eb24) by its odd series t + t^3 c3 + t^5 c5 + t^7 c7 (SSE); xmm0 the
+// answer, xmm1 to xmm3 as the game leaves them
+void AsinSmall(VecRegs& x, float t) {
+    x.set(2, t * t);
+    x.set(0, x[2] * t);              // t^3
+    x.set(1, x[0]);
+    x.set(0, x[0] * g(0x0083EE9C));
+    x.set(1, x[1] * x[2]);           // t^5
+    x.set(3, x[1]);
+    x.set(1, x[1] * g(0x0083EE98));
+    x.set(3, x[3] * x[2]);           // t^7
+    x.set(3, x[3] * g(0x0083EE94));
+    x.set(1, x[1] + x[3]);
+    x.set(0, x[0] + x[1]);
+    x.set(0, x[0] + t);
+}
+
+// the arc sine of t (t >= 0.5, or not a number) as pi/2 (0x0083ee88) less the series in s = sqrt(|(1 - t) / 2|)
+// (x87 for s, through the C library's square root); xmm0 and xmm4 the answer, xmm1 to xmm3 as the game leaves them
+void AsinLarge(VecRegs& x, float t) {
+    double d = X87(double(g(kOne)) - double(t));
+    d = X87(d * double(g(kHalf)));
+    const float half_gap = std::fabs(float(d));
+    const float s = float(CrtSqrt(double(half_gap)));
+    x.set(2, s);
+    x.set(3, s * s);
+    x.set(0, x[3] * s);              // s^3
+    x.set(2, s * g(kTwo));
+    x.set(1, x[0]);
+    x.set(0, x[0] * g(0x0083EE90));
+    x.set(1, x[1] * x[3]);           // s^5
+    x.set(4, x[1]);
+    x.set(1, x[1] * g(0x0083ED2C));
+    x.set(4, x[4] * x[3]);           // s^7
+    x.set(4, x[4] * g(0x0083EE8C));
+    x.set(4, x[4] - x[1]);
+    x.set(4, x[4] - x[0]);
+    x.set(4, x[4] - x[2]);
+    x.set(4, x[4] + g(0x0083EE88));
+    x.set(0, x[4]);
+}
+
+// the arc sine of the smaller of a and b (both >= 0) over len, the hypotenuse: t = (1 / len) times it, then the
+// series by t's size. When a > b, the angle from b's axis: pi/2 less it. The answer in xmm0 and, when from_b_axis,
+// also in xmm1
+float AtanFromAsin(VecRegs& x, float a, float b, float len) {
+    const float inv = float(X87(double(g(kOne)) / double(len)));
+    x.set(0, a);
+    x.set(1, b);
+    x.set(4, inv);
+    const bool from_b_axis = a > b;
+    x.set(4, x[4] * (from_b_axis ? b : a));
+    const float t = x[4];
+    x.set(0, g(kHalf));
+    if (g(kHalf) > t) AsinSmall(x, t);
+    else AsinLarge(x, t);
+    if (from_b_axis) {
+        x.set(1, g(kHalfPi));
+        x.set(1, x[1] - x[0]);
+        x.set(0, x[1]);
+    }
+    return x[0];
+}
+
+}  // namespace
+
+// vectoangles: the pitch, yaw and roll (0) in degrees of the vector v (esi) into angles (edi; it may be v). A
+// vector along z (x and y both 0) gets yaw 0 and pitch 270 (up, z > 0) or 90. Otherwise each angle is an arc
+// tangent built from the game's arc sine series: the yaw of (x, y), then the pitch of z against the length of (x, y),
+// each skipped (0) when the two sizes add to 0 (0x0083ed20), turned into its quadrant, scaled to degrees (180 and
+// -180 over pi) and brought to [0, 360). Square roots go through the C library (__CIsqrt), x87 sums at the game's
+// precision. eax as the last lahf leaves it (after ecx = y and the square roots' eax, ecx and edx; edx = z), xmm0
+// the yaw, xmm1 0, xmm2 to xmm4 as the series leave them
+void VecToAngles(X86Context& c, uint32_t v, uint32_t angles) {
+    VecRegs x{c};
+    const float vx = at<float>(v, 0), vy = at<float>(v, 4), vz = at<float>(v, 8);
+    x.set(0, vy);
+    x.set(1, 0.0f);
+    c.eax = LahfCompareD(c.eax, vy, 0.0);
+    float yaw = 0.0f, pitch;
+    bool straight = false;
+    if (vy == 0.0f) {
+        x.set(0, vx);
+        c.eax = LahfCompareD(c.eax, vx, 0.0);
+        straight = vx == 0.0f;
+    }
+    if (straight) {
+        x.set(0, vz);
+        x.set(0, vz > 0.0f ? g(k270) : g(k90));
+        pitch = x[0];
+    } else {
+        // the yaw: atan2(y, x)
+        c.eax = Bits(vx);
+        c.ecx = Bits(vy);
+        const float ax = float(std::fabs(double(vx)));
+        const float ay = float(std::fabs(double(vy)));
+        const double sum = X87(double(ay) + double(ax));
+        c.eax = LahfCompareD(c.eax, double(g(kZero)), sum);
+        if (double(g(kZero)) == sum) {
+            x.set(0, x[1]);
+        } else {
+            const double yy = X87(double(vy) * double(vy));
+            const double xx = X87(double(vx) * double(vx));
+            const float len = float(CrtSqrt(X87(yy + xx)));
+            x.set(1, AtanFromAsin(x, ay, ax, len));
+            x.set(0, 0.0f);
+            if (0.0f > vx) {
+                x.set(2, g(kPi) - x[1]);
+                x.set(1, x[2]);
+            }
+            if (0.0f > vy) {
+                x.set(0, x[0] - x[1]);
+                x.set(1, x[0]);
+            }
+            x.set(0, x[1]);
+            x.set(1, 0.0f);
+        }
+        x.set(0, x[0] * g(k180));
+        x.set(0, x[0] / g(kPi));
+        yaw = x[0];
+        if (x[1] > x[0]) {
+            x.set(0, x[0] + g(k360));
+            yaw = x[0];
+        }
+        // the pitch: atan2(z, the length in the plane)
+        x.set(0, vy);
+        x.set(1, vx);
+        x.set(2, x[0]);
+        x.set(2, x[2] * x[0]);
+        x.set(0, x[1]);
+        x.set(0, x[0] * x[1]);
+        x.set(2, x[2] + x[0]);
+        const float flat = float(CrtSqrt(double(x[2])));
+        c.edx = Bits(vz);
+        const float ah = float(std::fabs(double(flat)));
+        const float az = float(std::fabs(double(vz)));
+        const double sum2 = X87(double(az) + double(ah));
+        c.eax = LahfCompareD(c.eax, double(g(kZero)), sum2);
+        if (double(g(kZero)) == sum2) {
+            x.set(0, 0.0f);
+        } else {
+            const double zz = X87(double(vz) * double(vz));
+            const double ff = X87(double(flat) * double(flat));
+            const float len = float(CrtSqrt(X87(zz + ff)));
+            AtanFromAsin(x, az, ah, len);
+            x.set(1, 0.0f);
+            if (0.0f > flat) {
+                x.set(2, g(kPi) - x[0]);
+                x.set(0, x[2]);
+            }
+            if (0.0f > vz) {
+                x.set(1, x[1] - x[0]);
+                x.set(0, x[1]);
+            }
+        }
+        x.set(0, x[0] * g(kMinus180));
+        x.set(0, x[0] / g(kPi));
+        x.set(1, 0.0f);
+        if (x[1] > x[0]) x.set(0, x[0] + g(k360));
+        pitch = x[0];
+    }
+    at<float>(angles, 0) = pitch;
+    x.set(0, yaw);
+    at<float>(angles, 4) = yaw;
+    at<float>(angles, 8) = x[1];
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -731,5 +921,11 @@ DECOMP_FUNC(002A27F0) {
 // MatrixInverse4x4: in in eax, out in ecx
 DECOMP_FUNC(00294610) {
     decomp::MatrixInverse4x4(ctx, ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// vectoangles: the vector in esi, the angles out in edi
+DECOMP_FUNC(002A0850) {
+    decomp::VecToAngles(ctx, ctx.esi, ctx.edi);
     decomp::ReturnCdecl(ctx);
 }

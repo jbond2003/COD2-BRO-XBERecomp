@@ -5,7 +5,6 @@ Collected from the agents' docs/decomp/large.md lists.
 | Address | Name | Instructions | Why it is hard |
 |---|---|---|---|
 | 0x002D62C0 | BG_EvaluateTrajectory | 278 | every trajectory type in one switch, x87 and SSE math (sin, gravity, sine and delta moves) to be matched bit for bit |
-| 0x002A0850 | vectoangles | 368 | x87 atan2 through the C library, many precision-sensitive branches; called everywhere |
 | 0x002D6BA0 | G_InitGentity | 225 | the entity's whole initial state, handle slots, pools and the script object; mostly reached at level load |
 | 0x00044EE0 | Water_GetHeight | 305 | packed SSE math over the water grid in an aligned frame |
 | 0x00267E10 | Player_UpdateCursorHints | 312 | many traces and entity cases each frame |
@@ -29,7 +28,7 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x00203280 | AnimScript_StartEvent (an anim script event's waiters built from its parameter set's anim names) | 198 | a 0x6fc-byte frame holding a parameter set (vtable 0x008376b8) and script string objects that its callees work on in place; never runs in the Oran play (its script string guard 0x0098bd08 is still 0) and needs an "ANIM" parameter definition from a loaded .anim file, which Oran does not have, so a made-up test means building the parameter-set data by hand; it also calls AnimScript_BuildEvent (0x200450, in LARGE.md) |
 | 0x002B0250 | COM_ParseExt | 321 | the text parser's whole tokenizer (comments, quotes, punctuation, line counts into the parse session); many branches to cover with made-up text |
 | 0x002B1780 | MSG_WriteDeltaUsercmd | 353 | every user command field delta-written bit by bit through the message's bit writer; long field-by-field setup to test |
-| 0x002A0210 | vectoangles_2 | 367 | the second copy of vectoangles (already in LARGE.md at 0x2A0850): x87 atan2 through the C library with precision-sensitive branches |
+| 0x002A0210 | vectoangles_2 | 367 | the second copy of vectoangles (the first, 0x2A0850, is decompiled in qcommon_math.cpp): x87 atan2 through the C library with precision-sensitive branches |
 | 0x00043500 | Heap_Malloc | 403 | the zone allocator's bins, splitting and system allocation; its state spans the whole heap, so a made-up test means building heaps by hand |
 | 0x002EA4F0 | S_UpdateAmbientEmitters | 248 | the ambient emitters' state machine (a five-way jump table), sound starts and random waits per emitter; near the size limit and long to set up off the play path |
 | 0x000C3700 | SndSys_Update | 527 | the sound system's frame: every voice's hardware slot, DirectSound calls and the sound clock |
