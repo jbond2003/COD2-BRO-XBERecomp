@@ -8,7 +8,8 @@
 // to unload; the pack's relocation chains and tables, a memory context's id push, allocations and frees, the search
 // zones listed, and the stream allocation and its free blocks made heaps; the pak's next zone to load, a zone's cell
 // meshes released or loaded, a load's progress from its bit masks, the stream memory's use and its n-th block, and
-// the pak's load progress passed to its callback, and a stream file type's loader.
+// the pak's load progress passed to its callback, a stream file type's loader, and slots moved between stream
+// memories.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
@@ -1794,6 +1795,60 @@ uint32_t Stream_GetLoadHandler(X86Context& c, uint32_t name, uint32_t entry) {
         if (l[0] == hash) return l[1];
     return 0;
 }
+
+// StreamMem_MoveSlots: slots moved from one stream memory's bit sets (edx: +0, +8) to another's (dst; its slot count
+// +0x10): with n -1 all of them, else only the n-th counted; first the slots set in both sets (both bits moved), and
+// when none of those was the one, the slots set in only one (that bit moved). The flag of a move, then each slot's
+// second bit, is kept in the low byte of dst's own argument slot as the game does. eax as the game leaves it, ecx the
+// count (the frame slot pushed as ecx)
+void StreamMem_MoveSlots(X86Context& c, uint32_t src, uint32_t dst, uint32_t n, uint32_t entry) {
+    const uint32_t flag = entry + 4;  // dst's argument slot, its low byte reused
+    auto word = [](uint32_t i) { return uint32_t(int32_t(i) >> 5) * 4; };
+    uint32_t counter = 0;
+    at<uint8_t>(flag, 0) = 0;
+    c.eax = at<uint32_t>(dst, 0x10);
+    bool second = c.eax != 0;
+    if (c.eax) {
+        for (uint32_t i = 0; i < at<uint32_t>(dst, 0x10); i++) {
+            const uint32_t w = word(i), bit = 1u << (i & 31);
+            if (!(at<uint32_t>(src, w) & bit) || !(at<uint32_t>(src, w + 8) & bit)) continue;
+            if (n == 0xFFFFFFFFu || counter == n) {
+                at<uint32_t>(src, w) &= ~bit;
+                at<uint32_t>(dst, w) |= bit;
+                at<uint32_t>(src, w + 8) &= ~bit;
+                at<uint32_t>(dst, w + 8) |= bit;
+                at<uint8_t>(flag, 0) = 1;
+            }
+            counter++;
+        }
+        c.eax = at<uint32_t>(dst, 0x10);
+        if (at<uint8_t>(flag, 0) && n != 0xFFFFFFFFu) {
+            c.eax = (c.eax & ~0xFFu) | 1;
+            second = false;
+        }
+    }
+    if (second) {
+        for (uint32_t i = 0; i < at<uint32_t>(dst, 0x10); i++) {
+            const uint32_t w = word(i), bit = 1u << (i & 31);
+            const bool a = (at<uint32_t>(src, w) & bit) != 0, b = (at<uint32_t>(src, w + 8) & bit) != 0;
+            at<uint8_t>(flag, 0) = b;
+            if (a == b) continue;
+            if (n == 0xFFFFFFFFu || counter == n) {
+                if (a) {
+                    at<uint32_t>(src, w) &= ~bit;
+                    at<uint32_t>(dst, w) |= bit;
+                }
+                if (b) {
+                    at<uint32_t>(src, w + 8) &= ~bit;
+                    at<uint32_t>(dst, w + 8) |= bit;
+                }
+            }
+            counter++;
+        }
+        c.eax = at<uint32_t>(dst, 0x10);
+    }
+    c.ecx = counter;
+}
 }  // namespace decomp
 
 // the size in ebx
@@ -1852,4 +1907,10 @@ DECOMP_FUNC(0028E180) {
 DECOMP_FUNC(00292420) {
     ctx.eax = decomp::Stream_GetLoadHandler(ctx, ctx.eax, ctx.esp);
     decomp::ReturnCdecl(ctx);
+}
+
+// the source in edx; the destination and n on the stack, removed by the function
+DECOMP_FUNC(0028D4C0) {
+    decomp::StreamMem_MoveSlots(ctx, ctx.edx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
+    ctx.esp += 4 + 8;
 }
