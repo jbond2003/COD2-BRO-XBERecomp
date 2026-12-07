@@ -3290,6 +3290,7 @@
 | Stream_GetLoadHandler (a stream file type's loader by its name's hash) | 0x00292420 | stream.cpp | the game's compare tree as a table, checked against an emulation of the tree on 200,000 values; checked in play, 50 calls, and 200 made-up names, all identical including eax, ecx, edx |
 | StreamMem_MoveSlots (slots moved from one stream memory's bit sets to another's: all, or only the n-th) | 0x0028D4C0 | stream.cpp | instruction by instruction, the move flag kept in the low byte of the destination's argument slot as the game does; checked in play, 10 calls, and 800 made-up bit sets, slot counts and n (-1, past the end), all identical including eax, ecx, edx and the argument slot |
 | FS_AddFileToList (a file name added to a list unless one already matches it, case-blind) | 0x0029A810 | qcommon.cpp | instruction by instruction; not reached in play, so checked with 400 made-up lists (empty entries, full at 0xfff, matches differing in case), all identical including eax, ecx, edx |
+| CM_SphereTriangleContact (a sphere's contact with a triangle: none when the center is beyond the plane or deeper than the radius; else the nearest corner, edge point or the face, on packed SSE, giving the contact point and the push-out normal) | 0x0001D340 | cm.cpp | instruction by instruction; not reached in play (its caller CM_SphereWorldMeshContacts was, 300 checks, none reached a triangle); 240,000 made-up cases compared directly (real triangles around spheres in every region, center on a corner, degenerate and collinear triangles, zero/negative radius, NaN/inf/denormal/huge, random bits, full-mantissa w lanes, outputs aliased over inputs): memory, eax and kept registers identical, all 13 paths taken; the only differences were NaN against NaN payloads (about 170 words) where two NaN inputs meet in one add; a planted add-order change was caught (2,566 cases differ) |
 
 ## Log
 
@@ -3701,3 +3702,4 @@
 - Large: G_InitGentity, a game entity slot set up (1 function, `g_utils.cpp`).
 - Large: the closest point of a triangle to a point (corners, edges, face) (1 function, `cm.cpp`).
 - Core/game: server traces and world, zone streaming and stream memory, loc text, net print, noise, yaw/pitch, heap info, info strings, file lists, static init stubs (32 functions, `sv_trace.cpp`, `sv_world.cpp`, `stream.cpp`, `cm.cpp`, `loc_text.cpp`, `net_msg.cpp`, `qcommon_math.cpp`, `qcommon_core.cpp`, `qcommon_fs.cpp`, `qcommon_misc.cpp`, `sv.cpp`, `qcommon.cpp`).
+- Large: sphere against triangle contact (plane test, corner/edge/face cases) (1 function, `cm.cpp`).
