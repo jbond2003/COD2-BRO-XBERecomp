@@ -2,7 +2,7 @@
 // node tree, the per-frame list of entities each visible cell holds with their bounds, and a point's cell lighting;
 // a visible cell's meshes and entities put on the frame's lists, an entity's lighting cached or sampled, an entity's
 // and a static model's lighting sampled from the light grid, a model's bounds from its meshes' boxes through their
-// bones, and a model's bone matrices from their parents; and
+// bones, a model's bone matrices from their parents, and a cell's static model put on the frame's lists; and
 // six small world helpers no code of this build calls (a word read from the world file, a plane's sign bits, a box
 // against a plane, a point compare, a cluster bit).
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
@@ -673,6 +673,138 @@ uint32_t R_ModelBoneMatrices(uint32_t model, uint32_t matrices) {
     return i;
 }
 
+// R_AddStaticModel: a cell's static model (eax; +0x68 its model data, whose first level of detail is the first non-zero
+// pointer from +0x24, its +8 the bone info with the bone count at +0x10, +0x28 the mesh count and +0x2c the meshes) put
+// on the frame's lists. A model of more than 32 bones is left out (eax that level of detail, or its slot's address when
+// the first slot is empty). Otherwise its bone matrices worked out into the game's 32 (0x98dc20, built once, guarded by
+// bit 0 of 0x98e420) and the lights made ready (0x6f7c0). The lighting state (+0x64): 0 the first time, when the cell
+// of its origin (+0x90, the point (x, y, z, x)) is looked for, the origin moved by 0x83f0d8 (-24) and then by 0x83ef04
+// (24) when not found; a cell found with a light set gives the light grid's sample into +0 (R_SampleLightGrid, state
+// 2); none gives the default ambient (1, 0, 0) at +0, the state 1 when a light set was found for no cell, else 0. State
+// 2 applies the cached lighting (R_ApplyCachedLighting 0x23c380). A model whose alpha (+0x9c) is not 1 gets its colour
+// (0x98dbe0: 2 and four of the alpha). The frame's scratch memory (0x9025a8, 8-aligned) gets a light state: two words
+// cleared, room for 0x902904 slots, the bit of slot 0x902914 set and the lights put in that slot. Then each bone's mesh
+// (by bone index, the first for one past the mesh count) that is there goes to nglListAddMesh (0x68850) with its bone
+// matrix times the model's (rows +0x6c, +0x78, +0x84 and the origin +0x90; sums in the game's SSE order), the colour
+// (or 0) and the light state. eax the bone count (0 when no bone info)
+uint32_t R_AddStaticModel(uint32_t inst) {
+    const uint32_t model = at<uint32_t>(inst, 0x68);
+    auto lod_info = [&]() {
+        uint32_t lod = 0;
+        while (!at<uint32_t>(model, 0x24 + lod * 4)) lod++;
+        return at<uint32_t>(at<uint32_t>(model, 0x24 + lod * 4), 8);
+    };
+    {
+        uint32_t lod = 0;
+        while (!at<uint32_t>(model, 0x24 + lod * 4)) lod++;
+        const uint32_t first = at<uint32_t>(model, 0x24 + lod * 4);
+        const uint32_t info = at<uint32_t>(first, 8);
+        // eax: the level of detail, or the address of its slot when the first slot is empty (the game's search
+        // leaves its pointer there)
+        const uint32_t eax = lod ? model + 0x24 + lod * 4 : first;
+        if (info && Wrap(at<uint32_t>(info, 0x10)) > 0x20) return eax;
+    }
+    if (!(title_global<uint8_t>(0x0098E420) & 1)) {
+        title_global<uint32_t>(0x0098E420) |= 1;
+        Call(0x00011240, {0x0098DC20, 0x40, 0x20, 0x0001B920});
+    }
+    // locals the callees read: +0 the origin, +0x10 a raised origin, +0x20 the cell, +0x24 the light state's
+    // address, +0x28 the sample's spare slot, +0x40 a mesh's matrix
+    GuestArray<uint32_t, 32> frame({});
+    const uint32_t point = frame.addr(), raised = point + 0x10, cell = point + 0x20, state = point + 0x24;
+    const uint32_t spare = point + 0x28, matrix = point + 0x40;
+    R_ModelBoneMatrices(model, 0x0098DC20);
+    // the model's matrix: three rows with w 0, the origin with w 1
+    uint32_t mrow[4][4];
+    for (uint32_t r = 0; r < 4; r++) {
+        for (uint32_t j = 0; j < 3; j++) mrow[r][j] = at<uint32_t>(inst, 0x6C + r * 0xC + j * 4);
+        mrow[r][3] = r == 3 ? title_global<uint32_t>(0x0083EB20) : 0;
+    }
+    const uint32_t lights = Call(0x0006F7C0, {});
+    for (uint32_t j = 0; j < 3; j++) at<uint32_t>(point, j * 4) = at<uint32_t>(inst, 0x90 + j * 4);
+    at<uint32_t>(point, 0xC) = at<uint32_t>(inst, 0x90);
+    const uint32_t lit = at<uint32_t>(inst, 0x64);
+    if (!lit) {
+        at<uint32_t>(inst, 0x64) = 1;
+        uint32_t grid = R_GetCellLighting(point, cell);
+        for (uint32_t k = 0; !grid && k < 2; k++) {
+            const float lift[4] = {0.0f, 0.0f, g(k ? 0x0083EF04 : 0x0083F0D8), 0.0f};
+            for (uint32_t j = 0; j < 4; j++) at<float>(raised, j * 4) = at<float>(point, j * 4) + lift[j];
+            grid = R_GetCellLighting(raised, cell);
+        }
+        if (!grid) at<uint32_t>(inst, 0x64) = 0;
+        if (!grid || Wrap(at<uint32_t>(cell, 0)) < 0) {
+            at<uint32_t>(inst, 0) = title_global<uint32_t>(0x0083EB20);
+            at<uint32_t>(inst, 4) = 0;
+            at<uint32_t>(inst, 8) = 0;
+        } else {
+            R_SampleLightGrid(at<uint32_t>(cell, 0), grid, point, inst, spare);
+            at<uint32_t>(inst, 0x64) = 2;
+        }
+    } else if (lit == 2) {
+        CallReg(&X86Context::esi, inst, 0x0023C380, {});
+    }
+    uint32_t color = 0;
+    if (!(at<float>(inst, 0x9C) == g(0x0083EB20))) {
+        if (!(title_global<uint8_t>(0x0098E420) & 2)) {
+            title_global<uint32_t>(0x0098E420) |= 2;
+            title_global<uint32_t>(0x0098DBE0) = 2;
+        }
+        const uint32_t a = at<uint32_t>(inst, 0x9C);
+        for (uint32_t j = 0; j < 4; j++) title_global<uint32_t>(0x0098DBF0 + j * 4) = a;
+        color = 0x0098DBE0;
+    }
+    // the light state in the frame's scratch memory
+    const uint32_t s = (title_global<uint32_t>(0x009025A8) + 7) & ~7u;
+    at<uint32_t>(state, 0) = s;
+    const uint32_t slots = title_global<uint32_t>(0x00902904);
+    at<uint32_t>(s, 0) = 0;
+    at<uint32_t>(s, 4) = 0;
+    const uint32_t mask = at<uint32_t>(s, 0);
+    title_global<uint32_t>(0x009025A8) = s + slots * 4 + 8;
+    const uint32_t slot = title_global<uint32_t>(0x00902914);
+    at<uint32_t>(s, 0) = mask | (1u << (slot & 31));
+    at<uint32_t>(s, 4) = at<uint32_t>(s, 4) | 0;
+    at<uint32_t>(s, 8 + slot * 4) = lights;
+    float m[4][4];
+    for (uint32_t r = 0; r < 4; r++)
+        for (uint32_t j = 0; j < 4; j++) m[r][j] = std::bit_cast<float>(mrow[r][j]);
+    for (uint32_t i = 0;; i++) {
+        const uint32_t info = lod_info();
+        const int32_t count = info ? Wrap(at<uint32_t>(info, 0x10)) : 0;
+        if (Wrap(i) >= count) return uint32_t(count);
+        const uint32_t k = i < at<uint32_t>(info, 0x28) ? i : 0;
+        const uint32_t mesh = at<uint32_t>(at<uint32_t>(info, 0x2C), k * 4);
+        if (!mesh) continue;
+        const uint32_t bone = 0x0098DC20 + i * 0x40;
+        float b[4][4];
+        for (uint32_t r = 0; r < 4; r++)
+            for (uint32_t j = 0; j < 4; j++) b[r][j] = at<float>(bone, r * 0x10 + j * 4);
+        float out[4][4];
+        for (uint32_t r = 0; r < 3; r++)
+            for (uint32_t j = 0; j < 4; j++) {
+                const float z = m[2][j] * b[r][2];
+                const float y = m[1][j] * b[r][1];
+                const float x = m[0][j] * b[r][0];
+                float t = x + y;
+                t = t + z;
+                out[r][j] = t;
+            }
+        for (uint32_t j = 0; j < 4; j++) {
+            const float z = m[2][j] * b[3][2];
+            const float y = m[1][j] * b[3][1];
+            const float x = m[0][j] * b[3][0];
+            float t = m[3][j] + x;
+            t = t + y;
+            t = t + z;
+            out[3][j] = t;
+        }
+        for (uint32_t r = 0; r < 4; r++)
+            for (uint32_t j = 0; j < 4; j++) at<float>(matrix, r * 0x10 + j * 4) = out[r][j];
+        Call(0x00068850, {mesh, matrix, color, state});
+    }
+}
+
 // R_LoadFloat / R_LoadInt (unused): the next four bytes of the world file being read (0x95e6f0 its data, 0x95e7e4
 // the read offset, moved past them), as a float or a little-endian int
 uint32_t R_LoadWord() {
@@ -801,6 +933,12 @@ DECOMP_FUNC(00240F70) {
 DECOMP_FUNC(00241FF0) {
     using decomp::Arg;
     ctx.eax = decomp::R_ModelBoneMatrices(Arg(ctx, 0), Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// R_AddStaticModel (eax the static model): eax the bone count, or as above for one with too many bones
+DECOMP_FUNC(002438B0) {
+    ctx.eax = decomp::R_AddStaticModel(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
