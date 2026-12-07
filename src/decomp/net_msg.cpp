@@ -1,6 +1,6 @@
 // The common engine's messages and addresses (Q3's msg.c and net_chan.c): a string written into a message, a user
-// command read against the one before it, a reliable command put into a client's command buffer, and an address
-// turned into text.
+// command written and read against the one before it, a reliable command put into a client's command buffer, and an
+// address turned into text.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -138,6 +138,66 @@ void MSG_ReadDeltaUsercmd(uint32_t from, uint32_t msg, uint32_t to) {
     ctx.ecx = slot;
 }
 
+// MSG_WriteDeltaUsercmd: a user command written into a message (data +4, size +0xc) against the one before it, a
+// byte at a time with no check of the message's room: the server time (+0) as a flag byte 1 and its low byte's delta
+// when the new one is less than 0x100 past the old (signed), else a flag byte 0 and the whole long; then a flag byte:
+// 0 when nothing else changed (the angles +8, +0xc, +0x10, the moves +0x14..+0x16, the buttons +4..+6 and five floats
+// from +0x18, compared as floats: a NaN always counts as changed), else 1 and the angles as shorts, the moves and the
+// buttons as bytes and the floats' four bytes each. eax comes back as the message's size, ecx the message; edx its
+// data when nothing changed, else the last float's high half; xmm0 the last float the comparison or the write loaded
+// (the game's own frame, below the entry esp, keeps ebx, esi and edi and the last long written through it)
+void MSG_WriteDeltaUsercmd(uint32_t from, uint32_t to, uint32_t msg, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t slot = entry - 8;
+    at<uint32_t>(entry - 0xC, 0) = ctx.ebx;  // the registers the game saves in its frame
+    at<uint32_t>(entry - 0x10, 0) = ctx.esi;
+    at<uint32_t>(entry - 0x14, 0) = ctx.edi;
+    auto put = [&](uint8_t b) {
+        const uint32_t size = at<uint32_t>(msg, 0xC);
+        at<uint8_t>(at<uint32_t>(msg, 4) + size, 0) = b;
+        at<uint32_t>(msg, 0xC) = size + 1;
+    };
+    auto put_bytes = [&](uint32_t v, int n) {
+        for (int i = 0; i < n; i++) put(uint8_t(v >> (i * 8)));
+    };
+    auto load_xmm0 = [&](uint32_t bits) {
+        ctx.xmm[0].u[0] = bits, ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    };
+    if (int32_t(at<uint32_t>(to, 0) - at<uint32_t>(from, 0)) < 0x100) {
+        put(1);
+        put(uint8_t(at<uint8_t>(to, 0) - at<uint8_t>(from, 0)));
+    } else {
+        put(0);
+        const uint32_t to_time = at<uint32_t>(to, 0);
+        at<uint32_t>(slot, 0) = to_time;
+        put_bytes(to_time, 4);
+    }
+    bool same = at<uint32_t>(from, 8) == at<uint32_t>(to, 8) && at<uint32_t>(from, 0xC) == at<uint32_t>(to, 0xC) &&
+                at<uint32_t>(from, 0x10) == at<uint32_t>(to, 0x10);
+    for (uint32_t i : {0x14u, 0x15u, 0x16u, 4u, 5u, 6u}) same = same && at<uint8_t>(from, i) == at<uint8_t>(to, i);
+    for (uint32_t i = 0x18; same && i <= 0x28; i += 4) {
+        load_xmm0(at<uint32_t>(from, i));
+        same = at<float>(from, i) == at<float>(to, i);
+    }
+    if (same) {
+        ctx.edx = at<uint32_t>(msg, 4);
+        put(0);
+        ctx.eax = at<uint32_t>(msg, 0xC), ctx.ecx = msg;
+        return;
+    }
+    put(1);
+    for (uint32_t i = 8; i <= 0x10; i += 4) put_bytes(at<uint32_t>(to, i), 2);
+    for (uint32_t i : {0x14u, 0x15u, 0x16u, 4u, 5u, 6u}) put(at<uint8_t>(to, i));
+    uint32_t bits = 0;
+    for (uint32_t i = 0x18; i <= 0x28; i += 4) {
+        bits = at<uint32_t>(to, i);
+        load_xmm0(bits);
+        at<uint32_t>(slot, 0) = bits;
+        put_bytes(bits, 4);
+    }
+    ctx.eax = at<uint32_t>(msg, 0xC), ctx.ecx = msg, ctx.edx = bits >> 16;
+}
+
 // SV_AddServerCommand: a reliable command's text put into a client's command buffer (buffer: its size +4, base +8,
 // the slots' text pointers +0xc and lengths +0x10, the write cursor +0x14) for slot: the cursor goes back to the
 // base when the text would run past the end; when the bytes there are not all free (0), the first run of len + 1
@@ -229,6 +289,12 @@ DECOMP_FUNC(002B1B60) {
 // the old command in eax, the message in esi, the new command in edi
 DECOMP_FUNC(002B1570) {
     decomp::MSG_ReadDeltaUsercmd(ctx.eax, ctx.esi, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the old command in eax, the message in ecx, the new command in edx
+DECOMP_FUNC(002B1780) {
+    decomp::MSG_WriteDeltaUsercmd(ctx.eax, ctx.edx, ctx.ecx, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
 
