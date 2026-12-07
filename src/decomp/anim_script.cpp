@@ -1,5 +1,5 @@
 // The AI's animation scripts: the per-script weight tables, the script objects and their teardown, the name hash,
-// the clip channel lookups and the small containers around them, and the animscript event builder.
+// the clip channel lookups and the small containers around them, and the animscript event builder and starter.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
@@ -1234,6 +1234,182 @@ void AnimScript_BuildEvent(uint32_t event) {
     restore();
 }
 
+namespace {
+constexpr uint32_t kEventDone = 0x001FDDA0;  // the event (edi) marked failed (+0x10) and its end announced
+constexpr uint32_t kMapHas = 0x00013DF0;     // a hash map (edx) holds the key (by address; ret 4): al
+}  // namespace
+
+// AnimScript_StartEvent: the anim script event (eax; +8 the entity's handle, +0xc the anim, +0x14 the parameter
+// definition) started. With no entity behind the handle the event is done (failed) at once. The entity's anim map
+// (+0x230) must hold the name hash 0x98bcfc (0x83ce88), else nothing happens; when it also holds 0x98bd04
+// (0x832b28) or 0x98bd00 (0x83ce54) the event is done and rebuilt (AnimScript_BuildEvent). Then a parameter set
+// (0x8376b8) on the stack gets the anim as parameter 2 and is resolved; for each choice, its parameter 1 (an anim
+// name) found in the map gives a waiter (0x20 bytes, 0x2028a0) for the entity named by its parameter 0 (import
+// +0x84, field 0x98a4d4), appended to the list at 0x8feba8. The three name hashes are made once (bits of 0x98bd08).
+// The frame is the game's own (0x6fc bytes, esi, edi, ebx, ebp saved), every call is made at the game's esp with its
+// return address and the registers the game's code has there
+void AnimScript_StartEvent(uint32_t event) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp, esi0 = ctx.esi, edi0 = ctx.edi, ebx0 = ctx.ebx, ebp0 = ctx.ebp;
+    kernel::W32(entry - 0x700, esi0);
+    kernel::W32(entry - 0x704, edi0);
+    auto restore = [&]() {
+        ctx.esp = entry;
+        ctx.esi = esi0, ctx.edi = edi0, ctx.ebx = ebx0, ctx.ebp = ebp0;
+    };
+    ctx.edi = event;
+    const uint32_t handle = at<uint32_t>(event, 8), slot = handle & 0xFFF;
+    ctx.ecx = handle;
+    ctx.eax = slot;
+    uint32_t ent = 0;
+    if (slot < 0x540) {
+        ctx.edx = title_global<uint32_t>(0x0097A96C + slot * 8);
+        ctx.ecx = handle >> 12;
+        if (ctx.ecx == ctx.edx) {
+            ent = title_global<uint32_t>(0x0097A968 + slot * 8);
+            ctx.eax = ent;
+            ctx.esi = 0;
+        }
+    }
+    if (ent == 0) {
+        CallAt(entry - 0x704, 0x002032BB, kEventDone, {});
+        return restore();
+    }
+    kernel::W32(entry - 0x708, ebx0);
+    kernel::W32(entry - 0x70C, ebp0);
+    const uint32_t frame = entry - 0x70C, key = entry - 0x6FC, index = key, cursor = entry - 0x6F8;
+    const uint32_t str = entry - 0x6F4, map_slot = entry - 0x6F0, name = entry - 0x6EC;
+    const uint32_t out = entry - 0x66C, set = entry - 0x460;
+    uint32_t made = title_global<uint32_t>(0x0098BD08);
+    ctx.ebx = made;
+    const uint32_t map = at<uint32_t>(ent, 0x230);
+    ctx.ebp = map;
+    kernel::W32(map_slot, map);
+    // the name hashes, made once
+    auto once = [&](uint32_t bit, uint32_t text, uint32_t global, uint32_t ret) {
+        if (made & bit) return;
+        made |= bit;
+        ctx.ebx = made;
+        ctx.edx = text;
+        title_global<uint32_t>(0x0098BD08) = made;
+        title_global<uint32_t>(global) = CallAt(frame, ret, kHash, {});
+    };
+    once(1, 0x00832B28, 0x0098BD04, 0x002032EE);
+    once(2, 0x0083CE54, 0x0098BD00, 0x0020330B);
+    once(4, 0x0083CE88, 0x0098BCFC, 0x00203328);
+    if (map == 0) {
+        return restore();
+    }
+    // the map holds the hash (stored in the key slot)
+    auto has = [&](uint32_t global, uint32_t ret) {
+        kernel::W32(key, title_global<uint32_t>(global));
+        return uint8_t(CallAt(frame, ret, kMapHas, {key}, {{&X86Context::edx, map}})) != 0;
+    };
+    ctx.eax = title_global<uint32_t>(0x0098BCFC);
+    ctx.ecx = key;
+    if (!has(0x0098BCFC, 0x0020334A)) {
+        return restore();
+    }
+    ctx.eax = key;
+    bool again = has(0x0098BD04, 0x00203368);
+    if (!again) {
+        ctx.ecx = title_global<uint32_t>(0x0098BD00);
+        again = has(0x0098BD00, 0x00203382);
+    }
+    if (again) {
+        CallAt(frame, 0x0020338B, kEventDone, {});
+        CallAt(frame, 0x00203391, 0x00200450, {event});  // AnimScript_BuildEvent
+    }
+    // the parameter set: the anim as parameter 2, resolved into two choice lists
+    at<uint32_t>(set, 4) = at<uint32_t>(event, 0x14);
+    at<uint32_t>(out, 0) = 0;      // list 0 count
+    at<uint32_t>(out, 0x104) = 0;  // list 1 count
+    at<uint32_t>(out, 0x208) = 0;  // the best priority
+    at<uint32_t>(set, 0) = 0x008376B8;
+    CallAt(frame, 0x002033C7, 0x00023690, {}, {{&X86Context::eax, set + 8}});  // ParamList_Init
+    const uint32_t anim = at<uint32_t>(event, 0x0C);
+    at<uint8_t>(set, 0x258) = 0;
+    at<uint32_t>(set, 0x45C) = 0;
+    CallAt(frame, 0x002033E6, 0x001EED80, {name, anim, 0x7F}, {{&X86Context::ecx, anim}, {&X86Context::edx, name}});
+    at<uint8_t>(name, 0x7F) = 0;
+    CallAt(frame, 0x00203406, 0x00024630, {2, name, 1}, {{&X86Context::eax, name}, {&X86Context::edx, set}});
+    const uint32_t vtable = at<uint32_t>(set, 0);
+    CallAt(frame, 0x0020341F, at<uint32_t>(vtable, 4), {out}, {{&X86Context::ecx, set}, {&X86Context::edx, vtable}});
+    kernel::W32(index, 0);
+    if (at<int32_t>(out, 0) <= 0) {
+        return restore();
+    }
+    ctx.eax = out + 0x108;
+    kernel::W32(cursor, out + 0x108);  // list 1
+    do {
+        const uint32_t choice = at<uint32_t>(kernel::R32(cursor), 0);
+        ctx.ecx = kernel::R32(cursor);
+        ctx.edi = choice;
+        ctx.ebx = 1;
+        const uint32_t p = CallAt(frame, 0x00203450, kGetValue, {});
+        const uint32_t anim_name = p ? at<uint32_t>(p, 0) : 0;
+        ctx.ebp = anim_name;
+        ctx.edx = anim_name;
+        const uint32_t hash = CallAt(frame, 0x00203461, kHash, {});
+        // the map's entries (+0x10, up to the end at +0x14), each tested only while it has a next one
+        const uint32_t end = kernel::R32(map_slot) + 0x14;
+        uint32_t node = at<uint32_t>(kernel::R32(map_slot), 0x10);
+        uint32_t next = node ? at<uint32_t>(node, 0) : 0;
+        ctx.esi = end;
+        bool found = false;
+        if (node != end && next != 0) {
+            for (;;) {
+                if (at<uint32_t>(node, 8) == hash) {
+                    found = true;
+                    break;
+                }
+                node = next;
+                next = at<uint32_t>(next, 0);
+                if (next == 0) break;
+            }
+        }
+        ctx.ecx = next;
+        ctx.edx = node;
+        if (found) {
+            ctx.ebx = 0;
+            const uint32_t q = CallAt(frame, 0x0020349E, kGetValue, {});
+            const uint32_t target = q ? at<uint32_t>(q, 0) : 0;
+            CallAt(frame, 0x002034B2, kStrCtor, {target}, {{&X86Context::eax, target}, {&X86Context::ecx, str}});
+            const uint32_t field = title_global<uint32_t>(0x0098A4D4);
+            const uint32_t who = CallAt(frame, 0x002034D0, Import(0x84), {str, field, 0, 0, 0},
+                                        {{&X86Context::eax, str},
+                                         {&X86Context::ecx, title_global<uint32_t>(0x0095F49C)},
+                                         {&X86Context::edx, field}});
+            ctx.esi = who;
+            CallAt(frame, 0x002034DE, kStrRelease, {}, {{&X86Context::ecx, str}});
+            uint32_t waiter = CallAt(frame, 0x002034E5, 0x00042C10, {0x20});
+            if (waiter != 0) {
+                waiter = CallAt(frame, 0x002034F6, 0x002028A0, {who},
+                                {{&X86Context::ecx, anim_name}, {&X86Context::edi, waiter}});
+            }
+            at<uint32_t>(waiter, 0) = 0x008FEBA8;
+            const uint32_t tail = title_global<uint32_t>(0x008FEBAC);
+            at<uint32_t>(waiter, 4) = tail;
+            at<uint32_t>(tail, 0) = waiter;
+            title_global<uint32_t>(0x008FEBAC) = waiter;
+            title_global<uint32_t>(0x008FEBA0) = title_global<uint32_t>(0x008FEBA0) + 1;
+            ctx.eax = waiter;
+            ctx.ecx = tail;
+            ctx.edx = tail;
+        }
+        const uint32_t i = kernel::R32(index) + 1;
+        const uint32_t c = kernel::R32(cursor) + 4;
+        const uint32_t count = at<uint32_t>(out, 0);
+        kernel::W32(index, i);
+        kernel::W32(cursor, c);
+        ctx.eax = i;
+        ctx.edx = c;
+        ctx.ecx = count;
+        if (int32_t(i) >= int32_t(count)) break;
+    } while (true);
+    restore();
+}
+
 }  // namespace decomp
 
 // the weights in esi, the tree in eax; this in eax
@@ -1524,4 +1700,10 @@ DECOMP_FUNC(000262A0) {
 DECOMP_FUNC(00200450) {
     decomp::AnimScript_BuildEvent(decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
+}
+
+// the event in eax
+DECOMP_FUNC(00203280) {
+    decomp::AnimScript_StartEvent(ctx.eax);
+    decomp::ReturnCdecl(ctx);
 }
