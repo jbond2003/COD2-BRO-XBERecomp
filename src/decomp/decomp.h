@@ -56,6 +56,28 @@ inline uint32_t Call(uint32_t fn, std::initializer_list<uint32_t> args) {
     return kernel::CallGuest(*t_ctx, fn, args);
 }
 
+// Call, with the game's own return address `ret` (the instruction after the game's call) pushed in place of Call's
+// 0xFFFFFFF0. For a callee the port's code knows by its caller (src/game reads R32(ctx.esp) in some overrides and
+// hooks): from a decompiled caller it sees the same return address as from the game's. Nothing returns through it.
+inline uint32_t CallRet(uint32_t ret, uint32_t fn, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[8] = {c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, ret);
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    const uint32_t result = c.eax;
+    c.eax = saved[0], c.ecx = saved[1], c.edx = saved[2], c.ebx = saved[3];
+    c.esi = saved[4], c.edi = saved[5], c.ebp = saved[6], c.esp = saved[7];
+    return result;
+}
+
 // a function taking arguments in registers (the game's register calls): each {register, value} is set for the call
 // only, so the overridden function hands its caller back the registers it was given
 struct RegArg {
