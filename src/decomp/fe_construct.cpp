@@ -413,6 +413,152 @@ uint32_t UIRoot_Construct(uint32_t self) {
     return self;
 }
 
+// in fe_panels.cpp and fe_elements.cpp
+uint32_t UIText_Construct(uint32_t ecx, uint32_t edx);
+uint32_t UIPicture_Init(uint32_t picture, uint32_t name);
+
+namespace {
+
+constexpr uint32_t X86Context::*kEax = &X86Context::eax;
+constexpr uint32_t X86Context::*kEcx = &X86Context::ecx;
+constexpr uint32_t X86Context::*kEdx = &X86Context::edx;
+
+// a virtual method of obj with one argument, the vtable in vreg as the game's call has it (more registers optional)
+void ScrollMethod(uint32_t obj, uint32_t X86Context::*vreg, uint32_t slot, uint32_t arg) {
+    const uint32_t vt = at<uint32_t>(obj, 0);
+    CallRegs(at<uint32_t>(vt, slot), {{vreg, vt}, {kEcx, obj}}, {arg});
+}
+
+// one of the scroll bar's texts: a UIText (0x98 bytes) at (x, y), depth 0, 1, scale 0.6, the colour 0 and both
+// alignments 0, its arguments pushed below the frame (esp) as the game's call at ret has them
+uint32_t ScrollText(uint32_t frame, uint32_t x, uint32_t y, uint32_t ret) {
+    X86Context& ctx = *t_ctx;
+    uint32_t text = Call(kAlloc, {0x98});
+    if (text == 0) return 0;
+    at<uint32_t>(frame, 0) = 0;
+    const uint32_t args[8] = {text, 0, x, y, 0, 1, 0x3F19999A, 0};
+    for (uint32_t i = 0; i < 8; i++) kernel::W32(frame - 0x20 + i * 4, args[i]);
+    kernel::W32(frame - 0x24, ret);
+    const uint32_t eax = ctx.eax, ecx = ctx.ecx, edx = ctx.edx;
+    ctx.esp = frame - 0x24;
+    ctx.eax = text, ctx.ecx = 0, ctx.edx = 0;
+    text = UIText_Construct(0, 0);
+    ctx.eax = eax, ctx.ecx = ecx, ctx.edx = edx;
+    ctx.esp = frame;
+    return text;
+}
+
+// the text's set-up: its +0x50 method given 0x40, its colour (+0x90) black and opaque (the dword at the frame's
+// base), its +0xe4 method 0x14, then the last method (with the vtable in edx) and its argument
+void ScrollTextSetup(uint32_t self, uint32_t slot, uint32_t frame, uint32_t last, uint32_t arg) {
+    uint32_t text = at<uint32_t>(self, slot);
+    uint32_t vt = at<uint32_t>(text, 0);
+    CallRegs(at<uint32_t>(vt, 0x50), {{kEax, text}, {kEcx, text}, {kEdx, vt}}, {0x40});
+    text = at<uint32_t>(self, slot);
+    vt = at<uint32_t>(text, 0);
+    at<uint8_t>(frame, 0) = 0;
+    at<uint8_t>(frame, 1) = 0;
+    at<uint8_t>(frame, 2) = 0;
+    at<uint8_t>(frame, 3) = 0xFF;
+    const uint32_t colour = at<uint32_t>(frame, 0);
+    CallRegs(at<uint32_t>(vt, 0x90), {{kEax, vt}, {kEcx, text}, {kEdx, colour}}, {colour});
+    ScrollMethod(at<uint32_t>(self, slot), kEax, 0xE4, 0x14);
+    ScrollMethod(at<uint32_t>(self, slot), kEdx, last, arg);
+}
+
+// a quad's four corners (x, y, 0) at the address, x and y from the constants' addresses
+void ScrollCorners(uint32_t quad, const uint32_t (&xy)[8]) {
+    for (uint32_t i = 0; i < 4; i++) {
+        at<float>(quad, i * 12) = g(xy[i * 2]);
+        at<float>(quad, i * 12 + 4) = g(xy[i * 2 + 1]);
+        at<float>(quad, i * 12 + 8) = 0.0f;
+    }
+}
+
+// the colour c8 c8 c8 ff at the four corners, at the address
+void ScrollColours(uint32_t colours) {
+    for (uint32_t i = 0; i < 16; i++) at<uint8_t>(colours, i) = (i & 3) == 3 ? 0xFF : 0xC8;
+}
+
+// the xmm registers as the game leaves them before a picture's allocation: xmm0 0, xmm1 up from the constants
+// (an address 0 leaves the register as it is)
+void ScrollXmm(uint32_t x1, uint32_t x2, uint32_t x3) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t v[4] = {0, x1, x2, x3};
+    for (int r = 0; r < 4; r++) {
+        if (r > 0 && v[r] == 0) continue;
+        for (int i = 0; i < 4; i++) ctx.xmm[r].u[i] = 0;
+        if (v[r] != 0) ctx.xmm[r].f[0] = g(v[r]);
+    }
+}
+
+// one of the scroll bar's pictures (0x40 bytes) of the given name, stored in the slot, its +0x3c method given the
+// quad, the colours, 1, the size and the empty string (its answer returned). The picture stays in esi as in the game
+uint32_t ScrollPicture(uint32_t self, uint32_t slot, uint32_t name, uint32_t quad, uint32_t colours, uint32_t size) {
+    X86Context& ctx = *t_ctx;
+    uint32_t picture = Call(kAlloc, {0x40});
+    if (picture != 0) {
+        kernel::W32(ctx.esp - 4, name);
+        ctx.esi = picture;
+        const uint32_t eax = ctx.eax;
+        ctx.eax = picture;
+        picture = UIPicture_Init(picture, name);
+        ctx.eax = eax;
+    }
+    at<uint32_t>(self, slot) = picture;
+    const uint32_t vt = at<uint32_t>(picture, 0);
+    return CallRegs(at<uint32_t>(vt, 0x3C), {{kEax, picture}, {kEcx, picture}, {kEdx, vt}}, {quad, colours, 1, size, 0x0082DFEB});
+}
+
+}  // namespace
+
+// UIScrollBar_Construct: the front end's scroll bar (this in edi): two texts, at (0, 0) (+0x28, its +0x13c method
+// 3) and at (-40, -40) (+0x2c, its +0x110 method 0.8), then its four pictures, each four corners in screen space with
+// the colour c8 c8 c8 ff at each: scroll_back (+0x08, x 471..475, y 132..348, size 80), scroll_arrow_top (+0x00, a
+// triangle: the tip (472.5, 125) twice, the base 467.5..477.5 at y 130), scroll_arrow_bottom (+0x04, the base at y
+// 350, the tip (472.5, 355) twice) and scroll_indicator (+0x0c, x 467.5..477.5, y 130..135, size 50); +0x34 472.5
+// (xmm0 too). The corners and colours are built in the game's own stack frame; eax is left as the last picture's
+// method answered
+uint32_t UIScrollBar_Construct(uint32_t self) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t frame = entry - 0xE4;  // sub esp, 0xe4
+    ctx.esp = frame;
+    at<uint32_t>(self, 0x28) = ScrollText(frame, 0, 0, 0x0032A127);
+    ScrollTextSetup(self, 0x28, frame, 0x13C, 3);
+    const uint32_t text = ScrollText(frame, 0xC2200000, 0xC2200000, 0x0032A1BA);
+    const uint32_t ebx = ctx.ebx, esi = ctx.esi;
+    kernel::W32(frame - 4, ebx);  // push ebx
+    kernel::W32(frame - 8, esi);  // push esi
+    ctx.esp = frame - 8;
+    at<uint32_t>(self, 0x2C) = text;
+    ScrollTextSetup(self, 0x2C, frame, 0x110, 0x3F4CCCCD);
+    ctx.ebx = (ebx & 0xFFFFFF00u) | 0xC8;  // mov bl, 0xc8
+
+    ScrollCorners(frame + 0x24, {0x0083EF5C, 0x0083EF58, 0x0083EF54, 0x0083EF58, 0x0083EF5C, 0x0083EF50, 0x0083EF54, 0x0083EF50});
+    ScrollColours(frame + 4);
+    ScrollXmm(0x0083EF50, 0x0083EF58, 0x0083EF54);
+    ScrollPicture(self, 0x08, 0x0082CA98, frame + 0x24, frame + 4, 0x42A00000);
+    ScrollCorners(frame + 0x84, {0x0083EF48, 0x0083EF4C, 0x0083EF48, 0x0083EF4C, 0x0083EF44, 0x0083EF3C, 0x0083EF40, 0x0083EF3C});
+    ScrollXmm(0x0083EF3C, 0x0083EF40, 0);
+    ScrollPicture(self, 0x00, 0x0082CA84, frame + 0x84, frame + 4, 0x42A00000);
+    ScrollCorners(frame + 0x54, {0x0083EF44, 0x0083EF38, 0x0083EF40, 0x0083EF38, 0x0083EF48, 0x0083EF34, 0x0083EF48, 0x0083EF34});
+    ScrollXmm(0x0083EF34, 0x0083EF48, 0);
+    ScrollPicture(self, 0x04, 0x0082CA70, frame + 0x54, frame + 4, 0x42A00000);
+    ScrollCorners(frame + 0xB4, {0x0083EF44, 0x0083EF3C, 0x0083EF40, 0x0083EF3C, 0x0083EF44, 0x0083EF30, 0x0083EF40, 0x0083EF30});
+    ScrollColours(frame + 0x14);
+    ScrollXmm(0x0083EF30, 0x0083EF3C, 0x0083EF40);
+    const uint32_t result = ScrollPicture(self, 0x0C, 0x0082CA5C, frame + 0xB4, frame + 0x14, 0x42480000);
+
+    for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = 0;
+    ctx.xmm[0].f[0] = g(0x0083EF48);
+    at<float>(self, 0x34) = ctx.xmm[0].f[0];
+    ctx.esi = esi;  // pop esi
+    ctx.ebx = ebx;  // pop ebx
+    ctx.esp = entry;
+    return result;
+}
+
 }  // namespace decomp
 
 namespace {
@@ -486,5 +632,11 @@ DECOMP_FUNC(00331CB0) {
 // the root in esi
 DECOMP_FUNC(00331E90) {
     ctx.eax = decomp::UIRoot_Construct(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the scroll bar in edi
+DECOMP_FUNC(0032A0E0) {
+    ctx.eax = decomp::UIScrollBar_Construct(ctx.edi);
     decomp::ReturnCdecl(ctx);
 }
