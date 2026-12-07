@@ -3221,6 +3221,7 @@
 | DynArray_AssignBytes (the same for bytes) | 0x0017BB40 | qcommon_arrays.cpp | as above, 40 made-up arrays, all identical |
 | std_list_BuyNode16 (a node with next, prev and a 16-byte value from Scr_Alloc) | 0x0017BC40 | qcommon_arrays.cpp | instruction by instruction, registers; not reached in play; 20 made-up calls, all identical |
 | DynArray_Resize4 (the count set; past the capacity new unfilled data, words copied, old data freed; within it the old count left in the argument slot) | 0x0017BCA0 | qcommon_arrays.cpp | instruction by instruction, registers, the argument slot kept; not reached in play; 60 made-up arrays (both paths, null data) with registers, all identical |
+| apsActionFrenetMove_Apply (each particle moved along its own Frenet frame: velocity from the tangent, tangent and binormal turned by the curvature and torsion, made unit length, normal their cross product, curvature and torsion drifted at random and clamped) | 0xA2300 | fx_actions.cpp | instruction by instruction; not reached in the 30 s play; 1,600 made-up cases through the checker (bad 5, all unaligned overlapping layouts where a NaN payload shows in bytes) and 1,500 compared directly (all equal word for word, NaNs equal; byte differences in 82, every one after a NaN, none without); random, zero, NaN and inf values, aligned and unaligned strides 1 to 0x100 and overlapping fields, empty and partial ranges; every path (no particles, zero, NaN and normal lengths, each clamp low, high, inside and NaN) taken; a planted change was caught |
 
 ## Log
 
@@ -3613,3 +3614,5 @@
   skeletons, mesh files, textures, zone resources, managers notified, zone unload begin and update); server
   skeletons; list, vector, map and dynamic array helpers (48 functions, `zlib.cpp`, `stream_unload.cpp`,
   `sv_skel.cpp`, `qcommon_arrays.cpp`).
+- Large: the Frenet-frame particle move action (1 function, `fx_actions.cpp`); made-up cases only (not reached in
+  play), equal apart from NaN payloads.
