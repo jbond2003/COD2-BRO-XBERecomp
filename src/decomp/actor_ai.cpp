@@ -302,7 +302,7 @@ uint32_t Actor_FreeAllCorpses() {
             uint32_t ent = 0;
             if (int32_t(index) < 0x540 && (handle >> 12) == title_global<uint32_t>(0x0097A96C + index * 8))
                 ent = title_global<uint32_t>(0x0097A968 + index * 8);
-            Call(0x002BE420, {ent, 0});
+            CallRet(0x00203226, 0x002BE420, {ent, 0});  // the game's return address: bodies.cpp's BodyFreed logs it
         }
         count = title_global<uint32_t>(0x00985418);
     }
