@@ -1,0 +1,202 @@
+// dtest.h: made-up test cases for decompiled functions (METHOD.md, "Made-up test cases").
+// A test file includes this and defines its cases in DT_SUITE(name) { ... } blocks (tools/decomp/tests/). Built into the
+// runner (tools/decomp/dtest_run.sh) it runs on a snapshot of the game without booting it; built into a play harness
+// (-e) it runs once during play. Each case runs the original and the decomp from the same state through the checker
+// (tools/decomp/check.cpp) and compares them.
+#pragma once
+#include <cstdio>
+#include <cstring>
+#include <cstdlib>
+#include <limits>
+#include <set>
+#include <unordered_map>
+#include <vector>
+
+#include "decomp/decomp.h"
+#include "kernel/memory.h"
+
+extern "C" void DTestCheck(X86Context& ctx, uint8_t* base, uint32_t id, decomp::GuestFn original, decomp::GuestFn run);
+extern "C" void DTestReport(uint32_t id, const char* name);
+// the runner gives the scratch block a place no snapshot range uses (a play run takes it from the system pool)
+extern "C" uint32_t DTestScratchBase() __attribute__((weak));
+
+namespace dt {
+
+inline uint64_t g_rng = 0x9E3779B97F4A7C15ull;
+inline uint32_t Rand() {
+    g_rng ^= g_rng << 13, g_rng ^= g_rng >> 7, g_rng ^= g_rng << 17;
+    return uint32_t(g_rng >> 16);
+}
+inline uint32_t Pick(std::initializer_list<uint32_t> v) { return v.begin()[Rand() % v.size()]; }
+inline float RandF(float lo, float hi) { return lo + (hi - lo) * float(Rand() & 0xFFFFFF) / float(0x1000000); }
+inline uint32_t Bits(float f) { uint32_t u; std::memcpy(&u, &f, 4); return u; }
+
+inline uint32_t R32(uint32_t a) { return kernel::R32(a); }
+inline void W32(uint32_t a, uint32_t v) { kernel::W32(a, v); }
+inline void W8(uint32_t a, uint8_t v) { kernel::G<uint8_t>(a) = v; }
+inline void W16(uint32_t a, uint16_t v) { kernel::G<uint16_t>(a) = v; }
+inline void WF(uint32_t a, float v) { W32(a, Bits(v)); }
+
+// scratch guest memory, made once (1 MB), handed out in blocks; Reset at the start of each case
+inline uint32_t g_scratch = 0, g_next = 0;
+constexpr uint32_t kScratch = 0x100000;
+inline void Reset() {
+    if (!g_scratch) g_scratch = DTestScratchBase ? DTestScratchBase() : mem::AllocSystem(kScratch, 0x1000);
+    g_next = g_scratch + 0x1000;  // the first page is the stand-in log
+    W32(g_scratch, g_scratch + 8);
+}
+// a block of n bytes, filled with random words (or zero)
+inline uint32_t Buf(uint32_t n, bool zero = false) {
+    const uint32_t a = g_next;
+    g_next += (n + 15) & ~15u;
+    for (uint32_t i = 0; i < n; i += 4) W32(a + i, zero ? 0 : Rand());
+    return a;
+}
+
+// stand-ins: a callee replaced while g_stand is set, logging what it was given into the log page and leaving
+// eax, ecx, edx and xmm0 with made-up values (both runs see the same)
+inline bool g_stand = false;
+// a stand-in eax result set by the test (when g_force)
+inline bool g_force = false;
+inline uint32_t g_force_eax = 0;
+inline void Log(X86Context& c, uint32_t fn) {
+    uint32_t p = R32(g_scratch);
+    if (p + 0x80 > g_scratch + 0x1000) return;
+    const uint32_t v[] = {fn, c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi, c.ebp, c.esp,
+                          R32(c.esp), R32(c.esp + 4), R32(c.esp + 8), R32(c.esp + 12), R32(c.esp + 16), R32(c.esp + 20),
+                          R32(c.esp + 24), c.xmm[0].u[0], c.xmm[1].u[0], c.xmm[2].u[0], c.xmm[3].u[0], c.xmm[4].u[0],
+                          c.xmm[5].u[0], c.xmm[6].u[0], c.xmm[7].u[0], c.top};
+    for (uint32_t x : v) W32(p, x), p += 4;
+    W32(g_scratch, p);
+    const uint32_t r = p * 2654435761u;
+    c.eax = r, c.ecx = r ^ 0x1111, c.edx = r ^ 0x2222;
+    c.xmm[0].u[0] = r ^ 0x3F800000;
+    if (g_force) c.eax = g_force_eax;
+}
+// STANDIN(00203DE0, 0): the callee, popping its return address and `pop` more bytes (ret N)
+#define STANDIN(addr, pop)                                                         \
+    X86_EXTERN_FUNC(__imp__sub_##addr);                                            \
+    X86_FUNC(sub_##addr) {                                                         \
+        if (!dt::g_stand || dt::g_testing == 0x##addr) return __imp__sub_##addr(ctx, base); \
+        dt::Log(ctx, 0x##addr);                                                    \
+        ctx.esp += 4 + (pop);                                                      \
+    }
+
+// STANDIN_D(addr, pop): the same for a callee that is already decompiled (caught in the checker's hook)
+inline std::unordered_map<uint32_t, uint32_t>& DStand() {
+    static std::unordered_map<uint32_t, uint32_t> m;
+    return m;
+}
+struct DStandReg {
+    DStandReg(uint32_t a, uint32_t pop) { DStand()[a] = pop; }
+};
+#define STANDIN_D(addr, pop) static dt::DStandReg dstand_##addr(0x##addr, pop);
+
+// the function a case tests (a stand-in of it does not stand in for it), and every case's id, for the report
+inline uint32_t g_testing = 0;
+inline std::set<uint32_t>& Ids() {
+    static std::set<uint32_t> s;
+    return s;
+}
+
+// one case: ctx as the setup left it (registers, esp with the arguments and a return address pushed)
+inline void Case(X86Context& ctx, uint8_t* base, uint32_t id, decomp::GuestFn orig, decomp::GuestFn run) {
+    Ids().insert(id);
+    g_testing = id & 0x0FFFFFFFu;
+    DTestCheck(ctx, base, id, orig, run);
+    g_testing = 0;
+}
+
+// suites: DT_SUITE(name) { ... } in a test file, all run by DTestRun (DTEST_SUITES=a,b runs only those)
+struct Suite {
+    const char* name;
+    void (*run)(X86Context& live, uint8_t* base);
+};
+inline std::vector<Suite>& Suites() {
+    static std::vector<Suite> v;
+    return v;
+}
+struct SuiteReg {
+    SuiteReg(const char* name, void (*run)(X86Context&, uint8_t*)) { Suites().push_back({name, run}); }
+};
+
+// the frame of a case: registers random, esp below the live frame with the arguments and a return address
+inline void Frame(X86Context& c, const X86Context& live, std::initializer_list<uint32_t> args) {
+    c = live;
+    c.eax = Rand(), c.ecx = Rand(), c.edx = Rand(), c.ebx = Rand(), c.esi = Rand(), c.edi = Rand(), c.ebp = Rand();
+    for (auto& x : c.xmm) x.u[0] = Rand(), x.u[1] = Rand(), x.u[2] = Rand(), x.u[3] = Rand();
+    c.esp = (live.esp - 0x4000) & ~15u;
+    for (const uint32_t* p = args.end(); p != args.begin();) c.esp -= 4, W32(c.esp, *--p);
+    c.esp -= 4, W32(c.esp, 0x00C0FFEE);
+}
+
+}  // namespace dt
+
+extern "C" bool DTestStandIn(X86Context& ctx, uint32_t addr) {
+    if (!dt::g_stand || addr == dt::g_testing) return false;
+    auto it = dt::DStand().find(addr);
+    if (it == dt::DStand().end()) return false;
+    dt::Log(ctx, addr);
+    ctx.esp += 4 + it->second;
+    return true;
+}
+
+// a test file's helpers
+namespace dt {
+// guest bytes kept and put back at the end of a scope (for live globals a case writes)
+struct Keep {
+    uint32_t a;
+    std::vector<uint8_t> v;
+    Keep(uint32_t addr, uint32_t n) : a(addr), v(n) { std::memcpy(v.data(), &kernel::G<uint8_t>(a), n); }
+    ~Keep() { std::memcpy(&kernel::G<uint8_t>(a), v.data(), v.size()); }
+};
+// a random word, or 0 a third of the time
+inline uint32_t MaybeZero(uint32_t v) { return Rand() % 3 == 0 ? 0 : v; }
+// a float with the edge values often: 0, -0, a NaN, infinity, else from -1e5 to 1e5
+inline float OddFloat() {
+    switch (Rand() % 6) {
+    case 0: return 0.0f;
+    case 1: return -0.0f;
+    case 2: return std::numeric_limits<float>::quiet_NaN();
+    case 3: return std::numeric_limits<float>::infinity();
+    default: return RandF(-1e5f, 1e5f);
+    }
+}
+// an entity handle (index in the low 12 bits, the slot serial above) to a live slot, its serial matching or not,
+// or out of range
+inline uint32_t Handle() {
+    const uint32_t i = Rand() % 0x560;
+    const uint32_t serial = i < 0x540 ? R32(0x0097A96C + i * 8) : Rand();
+    return i | ((Rand() % 4 ? serial : Rand()) << 12);
+}
+}  // namespace dt
+
+// DT_FN(addr): declares the original and a run function (the decomp, reached through sub_ inside the check)
+#define DT_FN(addr)                                                                \
+    X86_EXTERN_FUNC(__imp__sub_##addr);                                            \
+    X86_EXTERN_FUNC(sub_##addr);                                                   \
+    static void dt_run_##addr(X86Context& c, uint8_t* b) { sub_##addr(c, b); }
+#define DT_CASE(ctx, base, addr) dt::Case(ctx, base, 0xE0000000u | 0x##addr, __imp__sub_##addr, dt_run_##addr)
+#define DT_REPORT(addr, name) DTestReport(0xE0000000u | 0x##addr, name)
+#define DT_SUITE(name)                                                             \
+    static void dt_suite_##name(X86Context& live, uint8_t* base);                  \
+    static dt::SuiteReg dt_suite_reg_##name(#name, dt_suite_##name);               \
+    static void dt_suite_##name(X86Context& live, uint8_t* base)
+
+// every suite (or those named in DTEST_SUITES), stand-ins on, then one DTEST line per function tested
+extern "C" void DTestRun(X86Context& live, uint8_t* base) {
+    const char* only = std::getenv("DTEST_SUITES");
+    for (const dt::Suite& s : dt::Suites()) {
+        if (only && !std::strstr(only, s.name)) continue;
+        std::fprintf(stderr, "DTEST suite %s\n", s.name);
+        dt::g_stand = true;
+        s.run(live, base);
+        dt::g_stand = false;
+        dt::g_force = false;
+    }
+    for (const uint32_t id : dt::Ids()) {
+        char name[16];
+        std::snprintf(name, sizeof name, "%08X", id & 0x0FFFFFFFu);
+        DTestReport(id, name);
+    }
+}

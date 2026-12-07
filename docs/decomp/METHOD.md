@@ -47,3 +47,53 @@ Known false alarms: a status word written by the host sound thread (a DirectSoun
 E_ABORT 0x80004004, for example at 0x0090AA50) can change between the two runs and show as one BAD in a function
 that happens to share its page; a repeat run is clean. CG_vmMain and CG_RegisterGraphics read the clock through the
 loading screen and are left out of the play compare by `check_run.sh`.
+
+## Made-up test cases without the game
+
+The play only reaches the paths the first minutes of the mission take. Made-up cases run each function from inputs
+picked to take its other paths, in a small test program that loads a saved state instead of booting the game, so a
+batch is checked in seconds.
+
+**The saved state.** `tools/decomp/dtest_snap.sh EXE SNAPSHOT` plays the checker build (`EXE`, built with
+`tools/decomp/check.cpp`) into the mission and, at the 300th call of CG_ProcessSnapshots (0x28B220), writes all of guest
+memory and the game thread's registers to `SNAPSHOT`, then exits (about four minutes). `DTEST_HOST=ADDR` and
+`DTEST_AFTER=N` pick another moment. Make one again when the decompiled set has changed a lot; a snapshot is game
+data and stays out of git (keep it under `.local/`).
+
+**Running the cases.** `tools/decomp/dtest_run.sh tools/decomp/tests/all.cpp SNAPSHOT` builds the test program
+(`.local/dtest/dtest`: the game's code, `check.cpp`, `tools/decomp/dtest_main.cpp` and the test file) and runs every
+suite against the loaded state. Each case runs the original and the decompiled function from the same registers and
+memory and compares them as the play checker does; one line per function:
+
+    DTEST 0020EC50 Actor_CanSeePointIgnoringEnt ok 60 bad 0 eax 0 xmm0 0 skipped 0
+
+followed by `dtest bad: N` and `dtest crashed: N`, both to be 0. `DTEST_SUITES=g_ents_small` runs only the suites
+named; one function's cases are its suite with the others commented out, or a suite of their own.
+
+**Writing a suite.** A suite is a header in `tools/decomp/tests/`, included from `all.cpp`, with `DT_FN(ADDR)` for
+each function it tests and its cases in `DT_SUITE(name) { ... }` (`tools/decomp/dtest.h`): each case calls
+`dt::Reset()` (a clean 1 MB scratch area, `dt::Buf(n)` hands out pieces of it for made-up objects), sets the
+registers and objects the function reads, `dt::Frame(c, live, {args})` (random other registers, a stack below the
+saved one with the arguments and a return address), then `DT_CASE(c, base, ADDR)`. `dt::Rand`, `RandF`, `Pick`,
+`MaybeZero`, `OddFloat` and `Keep(addr, n)` (a game global set for the case and put back after) build the inputs; a
+generator that picks inputs for each branch in turn goes in `dtest.h` beside them.
+
+**Callees.** A function's calls go to stand-ins, so a case tests that function alone: `STANDIN(ADDR, POP)` in
+`tests/standins.h` for a callee still recompiled, `STANDIN_D(ADDR, POP)` for one already decompiled (`POP` is what its
+`ret N` pops). A stand-in logs its registers, stack words and xmm0 in the scratch area, which both runs compare, and
+returns made-up eax, ecx, edx and xmm0 (`dt::g_force_eax` fixes eax, for a callee whose result the function uses as a
+pointer). `tools/decomp/hooked.py ADDR` says which kind a callee needs.
+
+## Drafting small functions
+
+`tools/decomp/draft.py ADDR...` writes a first draft of each function from its instruction listing in
+`generated/game`, in the register-exact style of `src/decomp/regs.h`: the same registers, pushes, calls with the
+game's return addresses (`CallAt`), jumps into other functions (`Jump`), `Ret(c, N)`, and gotos to the game's labels,
+each line with the instruction it came from. `--tests` adds the suite skeleton: the callees' stand-in lines (their
+kind from `hooked.py`, their pops guessed from the pushes before the call: check the callee's `ret`), the `DT_FN`
+lines and one case per function. `--list` prints only each function's size and whether its draft is complete.
+
+A draft is a starting point to review against the listing, name, and turn into ifs and loops, never to commit as it
+comes. An instruction it does not translate (x87, packed SSE, `rep`, `lahf`, a branch on flags not set by the
+instruction straight before it) is left as a `// TODO` line and the draft says how many; on a sample of small named
+functions in 0x200000-0x2F3FFF two in three come out complete.

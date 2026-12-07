@@ -1,0 +1,9 @@
+// every suite of made-up cases: tools/decomp/dtest_run.sh tools/decomp/tests/all.cpp SNAPSHOT
+// (DTEST_SUITES=name,name runs only those). A new suite: a header here with its DT_FN lines and DT_SUITE, included
+// below; its callees' stand-ins go in standins.h.
+#include "../dtest.h"
+
+#include "standins.h"
+
+#include "ai_phys_small.h"
+#include "g_ents_small.h"

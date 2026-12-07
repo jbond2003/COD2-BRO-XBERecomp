@@ -15,6 +15,7 @@
 // Other guest threads that write memory during a check wait for it to end (a check is "skipped" when one waits
 // over 2 s). Env: DECOMP_CHECK=1 turns it on, DECOMP_CHECK_SKIP=addr,addr runs those functions unchecked,
 // DECOMP_CHECK_ONLY=addr,addr checks only those.
+// Made-up test cases (tools/decomp/dtest.h) and snapshots for the runner: see the end of this file and METHOD.md.
 #ifndef _WIN32
 #include <pthread.h>
 #include <sched.h>
@@ -320,6 +321,8 @@ std::set<uint32_t> ParseList(const char* s) {
     return out;
 }
 
+bool DTestHook(X86Context& ctx, uint8_t* base, uint32_t addr);
+
 struct Install {
     Install() {
         if (!std::getenv("DECOMP_CHECK")) return;
@@ -336,6 +339,7 @@ struct Install {
         decomp::g_check = [](X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn original,
                              decomp::GuestFn run) {
             if (!g_base) g_base = mem::Base();
+            if (DTestHook(ctx, base, addr)) return;
             Check(ctx, base, addr, original, run);
         };
         std::fprintf(stderr, "DCHECK on\n");
@@ -343,4 +347,81 @@ struct Install {
 } g_install;
 
 }  // namespace
+// ---- made-up test cases (tools/decomp/dtest.h) and snapshots ----
+// A test file built in (-e) defines DTestRun. In a play run it runs once, from the host function DTEST_HOST (default
+// CG_ProcessSnapshots 0x28B220, each frame of play) after DTEST_AFTER (default 300) calls of it. DTEST_SNAP=file writes a
+// snapshot of guest memory and the game thread's registers at that moment instead (and ends the run): the runner
+// (dtest_main.cpp) loads it and runs the test file's cases without booting the game.
+extern "C" void DTestRun(X86Context& ctx, uint8_t* base) __attribute__((weak));
+// a stand-in for a callee that is itself decompiled (its sub_ cannot be replaced): true when it ran
+extern "C" bool DTestStandIn(X86Context& ctx, uint32_t addr) __attribute__((weak));
+namespace {
+std::atomic<uint32_t> g_dtest_calls{0};
+bool g_dtest_done = false;
+
+// the snapshot: "DSNAP1\0\0", the X86Context, then {va, size, bytes} runs (the physical memory first), {0, 0} last
+bool WriteSnapshot(const char* path, const X86Context& ctx) {
+    FILE* f = std::fopen(path, "wb");
+    if (!f) return false;
+    std::fwrite("DSNAP1\0\0", 1, 8, f);
+    std::fwrite(&ctx, sizeof ctx, 1, f);
+    const auto put = [&](uint32_t va, uint32_t size) {
+        std::fwrite(&va, 4, 1, f);
+        std::fwrite(&size, 4, 1, f);
+        std::fwrite(g_base + va, 1, size, f);
+    };
+    put(mem::kContiguousBase, mem::kPhysicalSize);
+    uint32_t start = 0;
+    bool in = false;
+    for (uint64_t p = 0; p <= 0x100000000ull; p += mem::kPage) {
+        const uint32_t page = uint32_t(p);
+        const bool c = p < 0x100000000ull && !Physical(page) && mem::IsCommitted(page);
+        if (c && !in) start = page, in = true;
+        if (!c && in) put(start, uint32_t(p - start)), in = false;
+    }
+    const uint32_t end[2] = {0, 0};
+    std::fwrite(end, 4, 2, f);
+    return std::fclose(f) == 0;
+}
+
+bool DTestHook(X86Context& ctx, uint8_t* base, uint32_t addr) {
+    if (DTestStandIn && DTestStandIn(ctx, addr)) return true;
+    static const char* snap = std::getenv("DTEST_SNAP");
+    if ((!DTestRun && !snap) || g_dtest_done || t_in_check) return false;
+    static const uint32_t host = std::getenv("DTEST_HOST") ? std::strtoul(std::getenv("DTEST_HOST"), nullptr, 16) : 0x0028B220u;
+    static const uint32_t after = std::getenv("DTEST_AFTER") ? std::strtoul(std::getenv("DTEST_AFTER"), nullptr, 10) : 300u;
+    if (addr != host || ++g_dtest_calls < after) return false;
+    g_dtest_done = true;
+    if (snap) {
+        std::lock_guard<std::mutex> one(g_check_lock);
+        const bool ok = WriteSnapshot(snap, ctx);
+        std::fprintf(stderr, ok ? "DTEST snapshot %s\n" : "DTEST snapshot failed: %s\n", snap);
+        std::fflush(stderr);
+        _exit(0);
+    }
+    const X86Context saved = ctx;
+    std::fprintf(stderr, "DTEST start\n");
+    DTestRun(ctx, base);
+    ctx = saved;
+    std::fprintf(stderr, "DTEST end\n");
+    return false;
+}
+}  // namespace
+
+// one made-up case: the original and the decomp run from the same state and are compared (always sampled)
+extern "C" void DTestCheck(X86Context& ctx, uint8_t* base, uint32_t id, decomp::GuestFn original, decomp::GuestFn run) {
+    if (!g_base) g_base = mem::Base();
+    {
+        std::lock_guard<std::mutex> lock(g_stats_lock);
+        g_stats[id].calls = 0;
+    }
+    Check(ctx, base, id, original, run);
+}
+
+// the final count of an id, and its eax/xmm0 differences
+extern "C" void DTestReport(uint32_t id, const char* name) {
+    std::lock_guard<std::mutex> lock(g_stats_lock);
+    const Stats& s = g_stats[id];
+    std::fprintf(stderr, "DTEST %08X %s ok %u bad %u eax %u xmm0 %u skipped %u\n", id, name, s.ok, s.bad, s.eax, s.xmm0, s.skipped);
+}
 #endif

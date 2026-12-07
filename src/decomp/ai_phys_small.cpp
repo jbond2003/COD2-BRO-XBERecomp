@@ -8,44 +8,12 @@
 // the game leaves them, pushes land where the game's do, and calls are made at the game's stack depth with its
 // return addresses. Each function ends with the game's own ret (or its jump into the next function, which returns
 // to the caller).
-#include "decomp/decomp.h"
+#include "decomp/regs.h"
 
 namespace decomp {
 namespace {
 
-uint32_t R32(uint32_t a) { return kernel::R32(a); }
-void W32(uint32_t a, uint32_t v) { kernel::W32(a, v); }
-uint8_t R8(uint32_t a) { return kernel::G<uint8_t>(a); }
-void W8(uint32_t a, uint8_t v) { kernel::G<uint8_t>(a) = v; }
-
-void Push(X86Context& c, uint32_t v) {
-    c.esp -= 4;
-    W32(c.esp, v);
-}
-uint32_t Pop(X86Context& c) {
-    const uint32_t v = R32(c.esp);
-    c.esp += 4;
-    return v;
-}
-// the game's call: its return address pushed, the callee popping it (and its own arguments when it is ret N)
-void CallAt(X86Context& c, uint32_t fn, uint32_t ret) {
-    Push(c, ret);
-    X86GuestFp guest_fp(c);
-    x86_icall(c, kernel::g_base, fn);
-}
-// the game's jmp into another function: it returns to this function's caller
-void Jump(X86Context& c, uint32_t fn) {
-    X86GuestFp guest_fp(c);
-    x86_icall(c, kernel::g_base, fn);
-}
-// ret N
-void Ret(X86Context& c, uint32_t n = 0) { c.esp += 4 + n; }
-// movss xmm, [mem]: the low lane loaded, the others zero
-void LoadSS(X86Context& c, uint32_t i, uint32_t bits) {
-    c.xmm[i].u[0] = bits;
-    c.xmm[i].u[1] = c.xmm[i].u[2] = c.xmm[i].u[3] = 0;
-}
-float F(uint32_t a) { return kernel::G<float>(a); }
+using namespace decomp::regs;
 
 constexpr uint32_t kHandles = 0x0097A968;   // {entity, serial} for each of the 0x540 handles
 constexpr uint32_t kBadPlaces = 0x0098A574; // the bad places, 0x28 bytes each
