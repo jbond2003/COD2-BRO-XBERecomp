@@ -3619,6 +3619,7 @@
 | Ent_ClearAiFlag10 (an AI flag bit cleared by handle, warning when it has none) | 0x2FA1E0 | scr_handles.cpp | instruction by instruction; checked in play, all identical; 300 made-up cases (every path), all identical |
 | BroScr_SetImports2 (fifteen script builtin slots of the BRO import table filled) | 0x301DF0 | scr_handles.cpp | instruction by instruction; checked in play, all identical; 50 made-up cases, all identical |
 | Ent_CallWithNames (a call passed an entity and two script strings' texts, by handle) | 0x305150 | scr_handles.cpp | instruction by instruction; checked in play, all identical; 300 made-up cases (every path, strings or none), all identical |
+| Weapon_BulletTrace_r | 0x0026FCB0 | `g_bullet.cpp` | team: tester 5,000 + 2,000 made-up cases (every path incl. damage to player/actors/entities and a modelled death), 0 bad; planted side-dot constant change caught (11 bad); reviewer line by line, no findings; not reached in the play runs |
 
 ## Log
 
@@ -4050,3 +4051,4 @@
 - Large (team: writer, tester, reviewer): the player's capsule pushed out of entities, brushes and triangles (1 function, `g_capsule_push.cpp`).
 - Large (team): the world trees' box and capsule trace (1 function, `cm_trace_world.cpp`).
 - Core/game: the remaining 134 script entity field accessors and 16 script builtins by entity handle (150 functions, `scr_entfields.cpp`, `scr_handles.cpp`).
+- Large (team): the server's bullet trace with AI events, impacts, tracers, damage and going on through (1 function, `g_bullet.cpp`).
