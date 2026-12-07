@@ -3,7 +3,7 @@
 // quaternion to a 4x4 matrix and back, a rigid 4x4 matrix inverted, a fast arc cosine, a ray's fraction to a plane,
 // angle differences wrapped into [-180, 180] (one angle, two angles against the view's, three against another set),
 // 2D and 3D distances, the pitch of a plane along a yaw, a rotation matrix's angles, a general 4x4 matrix inverted,
-// and a vector's angles (vectoangles).
+// and a vector's angles (vectoangles, and its copy without the wrap to [0, 360)).
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <cmath>
@@ -24,6 +24,7 @@ constexpr uint32_t kZero = 0x0083ED20;     // 0.0f
 constexpr uint32_t kTwo = 0x0083EBA8;      // 2.0f
 constexpr uint32_t k90 = 0x0083EB64;       // 90.0f
 constexpr uint32_t k270 = 0x0083EFCC;      // 270.0f
+constexpr uint32_t kMinus90 = 0x0083EFC8;  // -90.0f
 constexpr uint32_t kHalfPi = 0x0083ED0C;   // pi / 2
 constexpr uint32_t kPi = 0x0083ED00;       // pi
 
@@ -799,6 +800,100 @@ void VecToAngles(X86Context& c, uint32_t v, uint32_t angles) {
     at<float>(angles, 8) = x[1];
 }
 
+// vectoangles_2: vectoangles (above) without the wrap to [0, 360): the pitch, yaw and roll (0) in degrees of the
+// vector v (esi) into angles (edi; it may be v), each in (-180, 180]. A vector along z (x and y both 0) gets yaw 0 and
+// pitch -90 (up, z > 0, 0x0083efc8) or 90. The same arc tangents as vectoangles, but the game keeps the vector's y
+// in xmm1 and the zero in xmm0 at the start, the yaw on the stack instead of xmm0, and leaves xmm0 0, xmm1 the pitch
+// and xmm2 the yaw at the end. eax as the last lahf leaves it (after ecx = y and the square roots' eax, ecx and edx;
+// edx = z), xmm3 and xmm4 as the series leave them
+void VecToAngles2(X86Context& c, uint32_t v, uint32_t angles) {
+    VecRegs x{c};
+    const float vx = at<float>(v, 0), vy = at<float>(v, 4), vz = at<float>(v, 8);
+    x.set(1, vy);
+    x.set(0, 0.0f);
+    c.eax = LahfCompareD(c.eax, vy, 0.0);
+    bool straight = false;
+    if (vy == 0.0f) {
+        x.set(1, vx);
+        c.eax = LahfCompareD(c.eax, vx, 0.0);
+        straight = vx == 0.0f;
+    }
+    if (straight) {
+        x.set(1, vz);
+        x.set(2, x[0]);
+        x.set(1, vz > 0.0f ? g(kMinus90) : g(k90));
+        at<float>(angles, 0) = x[1];
+        at<float>(angles, 4) = x[2];
+        at<float>(angles, 8) = x[0];
+        return;
+    }
+    // the yaw: atan2(y, x); xmm0 is still 0 when the two sizes add to 0
+    c.eax = Bits(vx);
+    c.ecx = Bits(vy);
+    const float ax = float(std::fabs(double(vx)));
+    const float ay = float(std::fabs(double(vy)));
+    const double sum = X87(double(ay) + double(ax));
+    c.eax = LahfCompareD(c.eax, double(g(kZero)), sum);
+    if (double(g(kZero)) != sum) {
+        const double yy = X87(double(vy) * double(vy));
+        const double xx = X87(double(vx) * double(vx));
+        const float len = float(CrtSqrt(X87(yy + xx)));
+        x.set(1, AtanFromAsin(x, ay, ax, len));
+        x.set(0, 0.0f);
+        if (0.0f > vx) {
+            x.set(2, g(kPi) - x[1]);
+            x.set(1, x[2]);
+        }
+        if (0.0f > vy) {
+            x.set(0, x[0] - x[1]);
+            x.set(1, x[0]);
+        }
+        x.set(0, x[1]);
+    }
+    x.set(0, x[0] * g(k180));
+    x.set(0, x[0] / g(kPi));
+    const float yaw = x[0];
+    // the pitch: atan2(z, the length in the plane)
+    x.set(1, vx);
+    x.set(0, vy);
+    x.set(2, x[0]);
+    x.set(2, x[2] * x[0]);
+    x.set(0, x[1]);
+    x.set(0, x[0] * x[1]);
+    x.set(2, x[2] + x[0]);
+    const float flat = float(CrtSqrt(double(x[2])));
+    c.edx = Bits(vz);
+    const float ah = float(std::fabs(double(flat)));
+    const float az = float(std::fabs(double(vz)));
+    const double sum2 = X87(double(az) + double(ah));
+    c.eax = LahfCompareD(c.eax, double(g(kZero)), sum2);
+    if (double(g(kZero)) == sum2) {
+        x.set(0, 0.0f);
+    } else {
+        const double zz = X87(double(vz) * double(vz));
+        const double ff = X87(double(flat) * double(flat));
+        const float len = float(CrtSqrt(X87(zz + ff)));
+        AtanFromAsin(x, az, ah, len);
+        x.set(1, 0.0f);
+        if (0.0f > flat) {
+            x.set(2, g(kPi) - x[0]);
+            x.set(0, x[2]);
+        }
+        if (0.0f > vz) {
+            x.set(1, x[1] - x[0]);
+            x.set(0, x[1]);
+        }
+    }
+    x.set(0, x[0] * g(kMinus180));
+    x.set(0, x[0] / g(kPi));
+    x.set(2, yaw);
+    x.set(1, x[0]);
+    x.set(0, 0.0f);
+    at<float>(angles, 0) = x[1];
+    at<float>(angles, 4) = x[2];
+    at<float>(angles, 8) = x[0];
+}
+
 }  // namespace decomp
 
 using decomp::Arg;
@@ -927,5 +1022,11 @@ DECOMP_FUNC(00294610) {
 // vectoangles: the vector in esi, the angles out in edi
 DECOMP_FUNC(002A0850) {
     decomp::VecToAngles(ctx, ctx.esi, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// vectoangles_2: the vector in esi, the angles out in edi
+DECOMP_FUNC(002A0210) {
+    decomp::VecToAngles2(ctx, ctx.esi, ctx.edi);
     decomp::ReturnCdecl(ctx);
 }
