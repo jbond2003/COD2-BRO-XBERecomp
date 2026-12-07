@@ -314,6 +314,8 @@ def draft(addr, nm, plain=False):
                 line = 'c.esp = c.ebp; c.ebp = Pop(c);'
             elif mnem == 'call':
                 t = Op(ops[0], 32)
+                if nxt is None:
+                    raise ValueError('a call as the last instruction: its return address is not known')
                 if t.kind != 'imm':
                     icall = True
                     line = 'CallAt(c, %s, 0x%08X);' % (t.read(), nxt)
