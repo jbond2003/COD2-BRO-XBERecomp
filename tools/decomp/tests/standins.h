@@ -3,7 +3,7 @@
 // number is what the callee pops past its return address (its ret N).
 
 STANDIN_D(00029680, 0)
-STANDIN(0002AFB0, 0)
+STANDIN_D(0002AFB0, 0)
 STANDIN(0002B0A0, 0)
 STANDIN(0002B2C0, 0)
 STANDIN(0002B300, 0)
@@ -101,10 +101,51 @@ STANDIN_D(00076210, 0)
 STANDIN(00093C70, 8)
 
 // tiny
-STANDIN(00314550, 0)
+STANDIN_D(00314550, 0)
 STANDIN_D(000C3F50, 0)
 STANDIN(0011A9B0, 0)
-STANDIN(0004EAA0, 0)
-STANDIN(0004EB10, 0)
+STANDIN_D(0004EAA0, 0)
+STANDIN_D(0004EB10, 0)
 STANDIN_D(00292FE0, 0)
 STANDIN_D(00296AB0, 0)
+
+// eng_small.h
+STANDIN_D(00028530, 4)
+STANDIN(00042C50, 0)
+STANDIN(00042C60, 0)
+STANDIN_D(00044850, 8)
+STANDIN_D(00044910, 4)
+STANDIN(000657B0, 0)
+STANDIN(00067950, 0)
+STANDIN_D(00068190, 0)
+STANDIN_D(0006A820, 0)
+STANDIN_D(0006A860, 0)
+STANDIN_D(0006A900, 0)
+STANDIN(0006B7E0, 0)
+STANDIN(0006EEA0, 0)
+STANDIN_D(00075280, 0)
+STANDIN(00093950, 0)
+STANDIN(000939B0, 0)
+STANDIN_D(0011D5E0, 4)
+STANDIN(001E76AA, 0x0C)
+STANDIN(001EFCC0, 0)
+STANDIN_D(002B6DE0, 0x0C)
+STANDIN(003E7FD0, 8)
+STANDIN(003F9994, 0x24)
+STANDIN(003F99E6, 0x18)
+
+// the std::length_error throw of std::list's size check (std_list_IncSize_*): its callees, ending in
+// _CxxThrowException (0x1F2302), which never returns. Their stand-ins return with edx as it was, so the code after
+// the throw (never run in the game) runs on the same list pointer in both runs.
+#define STANDIN_KEEP_EDX(addr, pop)                                                \
+    X86_EXTERN_FUNC(__imp__sub_##addr);                                            \
+    X86_FUNC(sub_##addr) {                                                         \
+        if (!dt::g_stand || dt::g_testing == 0x##addr) return __imp__sub_##addr(ctx, base); \
+        const uint32_t edx = ctx.edx;                                              \
+        dt::Log(ctx, 0x##addr);                                                    \
+        ctx.edx = edx;                                                             \
+        ctx.esp += 4 + (pop);                                                      \
+    }
+STANDIN_KEEP_EDX(00014CE0, 0x0C)
+STANDIN_KEEP_EDX(00015920, 8)
+STANDIN_KEEP_EDX(001F2302, 8)

@@ -11,3 +11,4 @@
 #include "scr_fields.h"
 #include "ngl_shader_reg.h"
 #include "tiny.h"
+#include "eng_small.h"
