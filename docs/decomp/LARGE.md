@@ -4,7 +4,6 @@ Collected from the agents' docs/decomp/large.md lists.
 
 | Address | Name | Instructions | Why it is hard |
 |---|---|---|---|
-| 0x00254060 | Vehicle_PlayerInputToMove | 345 | vehicle controls, float math with many branches |
 | 0x002EDA30 | G_FreeEntityContents | 363 | frees an entity's every subsystem; hard to test without freeing live entities |
 | 0x00264060 | Player_GetUseList | 635 | gathering and sorting usable entities |
 | 0x002DE420 | Vehicle_Controller (G_DObjSetBoneRotation) | 1056 | very large bone and controller math |
