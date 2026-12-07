@@ -143,7 +143,7 @@ void Player_GetUseList(X86Context& c) {
     ecx = s + 0x20;
     eax = s + 0x10;
     W32(c.esp, x[0].u[0]);
-    CallAt(c, kSinCos, 0x002640E4);  // pitch: sin s+0x10, cos s+0x20
+    CallAt(c, kSinCos, 0x002640E9);  // pitch: sin s+0x10, cos s+0x20
     LoadSS(c, 0, R32(s + 0x20));
     LoadSS(c, 5, R32(edi + 0x140));  // xmm5, xmm6, xmm4: the eye, kept through the first walk
     LoadSS(c, 4, R32(esi + 0xAC));
