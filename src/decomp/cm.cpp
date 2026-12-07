@@ -41,6 +41,7 @@ constexpr uint32_t kCrtSqrt = 0x0033ACF4;        // the C library's __CIsqrt (it
 constexpr uint32_t kQuadTreeTraceLeafs_r = 0x002C6BF0;  // (tree, index, start, end, center, half size)
 constexpr uint32_t kSegmentCrossesMesh = 0x002D1980;    // (esi mesh, edi maxs; start, end, delta, mins), a hit in al
 constexpr uint32_t kBreak = 0x002938F0;      // __break(level, text)
+constexpr uint32_t kSignMask = 0x007CC700;   // four 0x80000000, a packed negate
 
 uint32_t ClipMap() { return title_global<uint32_t>(kClipMap); }
 
@@ -1232,6 +1233,76 @@ uint32_t CM_LoadWorldTree(uint32_t manager, uint32_t tree, uint32_t id) {
     for (uint32_t i = 0; i < at<uint32_t>(tree, 0x38); i++) fix(at<uint32_t>(tree, 0x3C) + i * 0x40, 0x008325EC);
     for (uint32_t i = 0; i < at<uint32_t>(tree, 0x30); i++) fix(at<uint32_t>(tree, 0x34) + i * 0x50, 0x00832680);
     return at<uint32_t>(tree, 0x30);
+}
+
+// ClosestPointOnTriangle (Ericson's Voronoi region walk, on packed SSE): out gets the point of the triangle a, b, c
+// nearest to p, all four lanes. With ab = b - a, ca = a - c, ap = p - a, bp = p - b, bc = c - b and every dot product
+// summed x + y, then + z: vertex a, b or c (copied), else edge ab, bc or ca where the edge's normal in the plane
+// (ca * |ab|^2 - ab * (ca.ab), ab * |bc|^2 - bc * (ab.bc), -ab * |ca|^2 + ca * (ca.ab)) puts p outside it and the
+// projection's fraction is within [0, 1] (a + ab * t, b + bc * t, c + ca * t), else p itself. eax is out
+uint32_t ClosestPointOnTriangle(uint32_t out, uint32_t va, uint32_t vb, uint32_t vc, uint32_t vp) {
+    float A[4], B[4], C[4], P[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        A[k] = at<float>(va, k * 4), B[k] = at<float>(vb, k * 4);
+        C[k] = at<float>(vc, k * 4), P[k] = at<float>(vp, k * 4);
+    }
+    auto dot = [](const float u[4], const float v[4]) {
+        float m[3];
+        for (uint32_t k = 0; k < 3; k++) m[k] = u[k] * v[k];
+        const float xy = m[0] + m[1];
+        return xy + m[2];
+    };
+    auto copy = [&](uint32_t v) {
+        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(out, k * 4) = at<uint32_t>(v, k * 4);
+        return out;
+    };
+    // base + dir * t, the four lanes stored together
+    auto along = [&](const float base[4], const float dir[4], float t) {
+        float r[4];
+        for (uint32_t k = 0; k < 4; k++) {
+            const float s = dir[k] * t;
+            r[k] = base[k] + s;
+        }
+        for (uint32_t k = 0; k < 4; k++) at<float>(out, k * 4) = r[k];
+        return out;
+    };
+    float ap[4], ab[4], ca[4];
+    for (uint32_t k = 0; k < 4; k++) ap[k] = P[k] - A[k], ab[k] = B[k] - A[k], ca[k] = A[k] - C[k];
+    const float d_ab = dot(ap, ab);
+    const float d_ca = dot(ap, ca);
+    if (d_ca >= 0.0f && 0.0f >= d_ab) return copy(va);
+    const float caca = dot(ca, ca);
+    const float d_c = caca + d_ca;  // (p - c).(a - c)
+    const float abab = dot(ab, ab);
+    float bp[4], bc[4];
+    for (uint32_t k = 0; k < 4; k++) bp[k] = P[k] - B[k], bc[k] = C[k] - B[k];
+    const float d_bc = dot(bp, bc);
+    if (d_ab >= abab && 0.0f >= d_bc) return copy(vb);
+    const float bcbc = dot(bc, bc);
+    if (d_bc >= bcbc && 0.0f >= d_c) return copy(vc);
+    const float e = dot(ca, ab);
+    float n[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        const float s = e * ab[k];
+        const float t = ca[k] * abab;
+        n[k] = t - s;
+    }
+    if (dot(ap, n) >= 0.0f && d_ab >= 0.0f && abab >= d_ab) return along(A, ab, d_ab / abab);
+    const float f = dot(ab, bc);
+    for (uint32_t k = 0; k < 4; k++) {
+        const float s = bc[k] * f;
+        const float t = ab[k] * bcbc;
+        n[k] = t - s;
+    }
+    if (dot(bp, n) >= 0.0f && d_bc >= 0.0f && bcbc >= d_bc) return along(B, bc, d_bc / bcbc);
+    for (uint32_t k = 0; k < 4; k++) {
+        const float neg = std::bit_cast<float>(at<uint32_t>(kSignMask, k * 4) ^ Bits(ab[k]));  // -ab
+        const float s = neg * caca;
+        const float t = e * ca[k];
+        n[k] = s + t;
+    }
+    if (dot(ap, n) >= 0.0f && d_c >= 0.0f && caca >= d_c) return along(C, ca, d_c / caca);
+    return copy(vp);
 }
 
 // CM_SphereTouchesTriangle: 0 when the plane distance of the sphere's center is further than the radius (an x87
@@ -5452,4 +5523,11 @@ DECOMP_FUNC(002BB3D0) {
 DECOMP_FUNC(0001FA90) {
     decomp::CM_BrushArray_Alloc(ctx.eax, decomp::Arg(ctx, 0));
     ctx.esp += 8;
+}
+
+// out, a, b, c, p on the stack; out in eax
+DECOMP_FUNC(000B0190) {
+    ctx.eax = decomp::ClosestPointOnTriangle(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                             decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
+    decomp::ReturnCdecl(ctx);
 }
