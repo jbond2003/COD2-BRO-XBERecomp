@@ -57,6 +57,7 @@ std::vector<uint8_t> g_protected;      // page -> 1 while write-protected
 std::vector<std::pair<uint32_t, uint32_t>> g_ranges;  // protected ranges this check
 uint32_t g_used = 0;
 std::atomic<int> g_phase{0};           // 0 idle, 1 original runs, 2 decomp runs
+std::atomic<uint32_t> g_checking{0};   // the function being checked (for a fault message)
 std::atomic<pthread_t> g_owner{};
 std::atomic<bool> g_disturbed{false}, g_overflow{false};
 std::mutex g_check_lock;               // one check at a time
@@ -168,8 +169,8 @@ void OnFault(int sig, siginfo_t* info, void* uc) {
     // not ours
     {
         char m[160];
-        const int len = std::snprintf(m, sizeof m, "DCHECK fault at %p (guest %08lX) phase %d\n", info->si_addr,
-                                      (unsigned long)(a - g_base), g_phase.load());
+        const int len = std::snprintf(m, sizeof m, "DCHECK fault at %p (guest %08lX) phase %d checking %08X\n",
+                                      info->si_addr, (unsigned long)(a - g_base), g_phase.load(), g_checking.load());
         (void)!write(2, m, size_t(len));
         void* frames[32];
         backtrace_symbols_fd(frames, backtrace(frames, 32), 2);
@@ -186,6 +187,8 @@ struct Stats {
 std::mutex g_stats_lock;
 std::unordered_map<uint32_t, Stats> g_stats;
 std::set<uint32_t> g_skip, g_only;
+// DECOMP_CHECK_ORIG: functions that run their original instead of the decomp (to find which of a batch breaks play)
+std::set<uint32_t> g_orig;
 thread_local bool t_in_check = false;
 
 // Words the host's sound thread and clock change while the two runs happen, never the decomp's doing: the sound
@@ -223,6 +226,7 @@ void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn origin
     if (!sample) return run(ctx, base);
     std::lock_guard<std::mutex> one(g_check_lock);
     t_in_check = true;
+    g_checking = addr;
     FindRanges();
     g_used = 0;
     g_disturbed = false;
@@ -328,6 +332,7 @@ struct Install {
         if (!std::getenv("DECOMP_CHECK")) return;
         g_skip = ParseList(std::getenv("DECOMP_CHECK_SKIP"));
         g_only = ParseList(std::getenv("DECOMP_CHECK_ONLY"));
+        g_orig = ParseList(std::getenv("DECOMP_CHECK_ORIG"));
         g_dirty.resize(kMaxDirty);
         g_index.assign(kPages, -1);
         g_protected.assign(kPages, 0);
@@ -340,6 +345,7 @@ struct Install {
                              decomp::GuestFn run) {
             if (!g_base) g_base = mem::Base();
             if (DTestHook(ctx, base, addr)) return;
+            if (g_orig.count(addr)) return original(ctx, base);
             Check(ctx, base, addr, original, run);
         };
         std::fprintf(stderr, "DCHECK on\n");
