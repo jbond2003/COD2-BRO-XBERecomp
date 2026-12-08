@@ -5195,6 +5195,7 @@
 | G_PlayerMelee (the player's melee: view axis and origin, then the melee trace; in: EBX, ECX) | 0x00269700 | src/decomp/g_small4.cpp | instruction by instruction against the generated listing; branch search (autotest.py) 4 of 4 directions, 43 cases, all identical; 60 made-up cases, all identical |
 | Turret_ThinkAutoTarget (an automatic turret picks a sentient target, aims at it or tracks its target entity; in: EAX) | 0x0026CD70 | src/decomp/g_small4.cpp | instruction by instruction against the generated listing; branch search (autotest.py) 13 of 16 directions, 47 cases, all identical; 60 made-up cases, all identical |
 | G_FreeEntityContents (frees everything an entity holds: script object, block lists, memory, physics, model, ragdoll, sentient, corpse slot, handle, models, script strings) | 0x002EDA30 | src/decomp/g_freeent.cpp | instruction for instruction; tester 6000 made-up cases (fork test from the generated code, callees logged with return addresses), all identical; play check 50 calls, all identical; planted changes (jnl->jg at 0x2EDD94, skipped re-read at 0x2EDAEF, corpse slot 15 for 0 at 0x2EDC5F) all caught |
+| S_UpdateAmbientEmitters (the level's ambient sound emitters once a frame: first delay, trigger wait, sound start, random wait between repeats, effect components updated) | 0x2EA4F0 | snd_ambient.cpp | register for register; team test 4000 made-up and live cases, all 5 jump-table cases and 38/41 branch directions (3 unreachable), bad 0; play check 300 calls, bad 0; a planted change (state 0 timer jnbe -> jnb) caught in 511 of 1500 cases; reviewed line by line |
 
 ## Log
 
@@ -5646,3 +5647,4 @@
 - Large (team): a winding's points added to a convex hull, with its heap windings (1 function, `cm_hull.cpp`).
 - Small (0x200000-0x2F3FFF): 337 small actor, game, engine and loop functions drafted and checked with dtest, autotest and play (`*_small4.cpp`).
 - Large (team): an entity's every subsystem freed (1 function, `g_freeent.cpp`).
+- Large (team): ambient sound emitters' state machine (1 function, `snd_ambient.cpp`).
