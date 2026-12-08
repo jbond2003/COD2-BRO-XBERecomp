@@ -119,7 +119,18 @@ DT_SUITE(g_small5) {
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 00241280);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 00241F10);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 00243760);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00247320);
+        {
+            // R_AddSceneSurfaces: the world (0x95E608) missing or without surfaces (+0x100), the shadow pass
+            // (0x8DB148) off or on. Its world pass (0x246FA0) is overridden in src/game, so it cannot be stood in, and
+            // run on the live world after the earlier suites it never ended (R_AddEntitiesToCells); it is checked in play.
+            Keep w(0x0095E608, 4), s(0x008DB148, 4);
+            Soup();
+            const uint32_t world = Buf(0x200);
+            W32(world + 0x100, 0);
+            W32(0x0095E608, Pick({0, world}));
+            W32(0x008DB148, Pick({0, 1, Rand()}));
+            SoupFrame(c, live), DT_CASE(c, base, 00247320);
+        }
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 00247B30);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 00247BC0);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 00247C00);
