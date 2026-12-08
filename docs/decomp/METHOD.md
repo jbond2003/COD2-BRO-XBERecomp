@@ -111,9 +111,12 @@ and its branch. `--tests` adds the test skeleton: the callees' stand-in lines (`
 `hooked.py`, their pops from the callee's own `ret`), the `DT_FN` lines and a suite of generated cases. `--list`
 prints only each function's size, whether its draft is complete, and `loop` or `icall`.
 
-A draft is a starting point to review against the listing and name, never to commit unread. An instruction it does
-not translate (x87, packed SSE, `rep`, `lahf`, a branch on flags it does not follow, such as the carry of an add)
-is left as a `// TODO` line and the draft says how many. Of the 1252 free functions of up to 45 instructions in
+A draft is a starting point to review against the listing and name, never to commit unread. An instruction it has
+no rule for (x87, packed SSE, `rep`, fnstsw) is taken over from its generated translation when that reads no CPU
+flags and does not branch; it follows `ucomiss`/`fucomip` + `lahf` + `test ah` + `jp`/`jnp`, `sahf`, a parity jump
+and `sbb r, r` after a compare (the helpers they use, `ST`, `FstpF`, `LahfOf` and `EvenParity`, are printed once
+above the drafts, for the file's anonymous namespace). Anything else (a branch on flags it does not follow, such as
+the carry of an add or flags set before a label) is left as a `// TODO` line and the draft says how many. Of the 1252 free functions of up to 45 instructions in
 0x200000-0x2F3FFF, 888 come out complete with no loop or call through a pointer.
 
 ## Branch-covering cases (autotest)
