@@ -305,11 +305,25 @@ inline uint32_t Handle() {
     static dt::SuiteReg dt_suite_reg_##name(#name, dt_suite_##name);               \
     static void dt_suite_##name(X86Context& live, uint8_t* base)
 
-// every suite (or those named in DTEST_SUITES), stand-ins on, then one DTEST line per function tested
+// whether a comma-separated list names a suite (the whole name: g_small4 is not eng_small4)
+inline bool DTestNamed(const char* list, const char* name) {
+    const size_t n = std::strlen(name);
+    for (const char* p = list; *p;) {
+        const char* e = std::strchr(p, ',');
+        const size_t k = e ? size_t(e - p) : std::strlen(p);
+        if (k == n && std::strncmp(p, name, n) == 0) return true;
+        if (!e) break;
+        p = e + 1;
+    }
+    return false;
+}
+// every suite (or those named in DTEST_SUITES), stand-ins on, then one DTEST line per function tested. The autotest
+// suite (only in autotest.py's test file, which asks for it) runs whatever DTEST_SUITES says, so a filter on the
+// hand-written suites never hides its results.
 extern "C" void DTestRun(X86Context& live, uint8_t* base) {
     const char* only = std::getenv("DTEST_SUITES");
     for (const dt::Suite& s : dt::Suites()) {
-        if (only && !std::strstr(only, s.name)) continue;
+        if (only && *only && !DTestNamed(only, s.name) && std::strcmp(s.name, "autotest") != 0) continue;
         std::fprintf(stderr, "DTEST suite %s\n", s.name);
         dt::g_stand = true;
         s.run(live, base);

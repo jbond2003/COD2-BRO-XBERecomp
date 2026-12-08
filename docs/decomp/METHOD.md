@@ -68,7 +68,10 @@ memory and compares them as the play checker does; one line per function:
     DTEST 0020EC50 Actor_CanSeePointIgnoringEnt ok 60 bad 0 eax 0 xmm0 0 skipped 0
 
 followed by `dtest bad: N` and `dtest crashed: N`, both to be 0. `DTEST_SUITES=g_ents_small` runs only the suites
-named; one function's cases are its suite with the others commented out, or a suite of their own.
+named (whole names, comma-separated: `g_small4` does not also run `eng_small4`); one function's cases are its suite
+with the others commented out, or a suite of their own. The `autotest` suite runs whatever `DTEST_SUITES` says, so a
+filter on the hand-written suites never hides autotest.py's results (autotest.py adds it to a `DTEST_SUITES` it finds
+in the environment).
 
 **Writing a suite.** A suite is a header in `tools/decomp/tests/`, included from `all.cpp`, with `DT_FN(ADDR)` for
 each function it tests and its cases in `DT_SUITE(name) { ... }` (`tools/decomp/dtest.h`): each case calls
@@ -177,7 +180,9 @@ a value a callee writes through a pointer. Look at the line, and add a hand case
 differed, `DAUTO ADDR case K: INPUT (stand-in calls of the decomp: ...)` in `.local/dtest/run/run.out` gives its
 input and the callees the decomp's run reached, beside the checker's BAD lines. The cases are written to
 `.local/autotest/corpus/ADDR.txt`; `--replay .local/autotest/corpus` compares those again without searching (after
-a fix to the decomp). `--no-hand` leaves the hand-written suites out; `--random` searches nothing (fresh random
+a fix to the decomp). `--no-hand` leaves the hand-written suites out; `--hand-listed` builds and runs only the suites that hold cases of
+the listed functions (their headers and `standins.h` in place of all of `all.cpp`), so the hand numbers of a few
+functions come without compiling and running every suite; `--random` searches nothing (fresh random
 inputs only, as many runs: the baseline below). Environment as for `dtest_run.sh` (`CXX`, `DTEST_GEN` for the
 shared generated objects, `JOBS`); the search runs make the zero pages of the flat guest space fault again (a fault
 on a made-up pointer is what turns a slot into a pointer), the hand cases and the compare keep them. Each run
