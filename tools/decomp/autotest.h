@@ -289,9 +289,17 @@ inline bool Parse(const std::string& line, Input& in) {
 // ---- running one input in a child ----
 enum Status { kOk = 0, kFault = 3, kICall = 4, kOther = 5, kHang = 6 };
 inline uint8_t* g_base = nullptr;
+// the stand-in results the run has seen so far (eax and xmm0 by call number), for the search: also on a fault, so a
+// fault on a made-up pointer a stand-in returned can make that result a pointer to a buffer
+inline void SaveCalls() {
+    const uint32_t n = std::min<uint32_t>((dt::R32(dt::g_scratch) - dt::g_scratch - 8) / 100, std::min<uint32_t>(kMaxRet, 32));
+    g_sh->ncall = n;
+    for (uint32_t k = 0; k < n; k++) g_sh->ret_eax[k] = dt::g_seen_eax[k], g_sh->ret_xmm0[k] = dt::g_seen_xmm0[k];
+}
 inline void OnChildFault(int, siginfo_t* info, void*) {
     const uint8_t* a = static_cast<uint8_t*>(info->si_addr);
     g_sh->fault = (a >= g_base && a < g_base + 0x100000000ull) ? uint32_t(a - g_base) : 0xFFFFFFFFu;
+    SaveCalls();
     _exit(kFault);
 }
 inline int Wait(pid_t pid) {
@@ -330,9 +338,7 @@ inline int Exec(const Fn& f, const Input& in, const X86Context& live, uint8_t* b
         dt::g_testing = f.addr;
         f.probe(c, base);
         g_log = false;
-        const uint32_t n = std::min<uint32_t>((dt::R32(dt::g_scratch) - dt::g_scratch - 8) / 100, kMaxRet);
-        g_sh->ncall = n;
-        for (uint32_t k = 0; k < n; k++) g_sh->ret_eax[k] = dt::g_seen_eax[k], g_sh->ret_xmm0[k] = dt::g_seen_xmm0[k];
+        SaveCalls();
         g_sh->done = 1;
         _exit(kOk);
     }

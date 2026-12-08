@@ -156,7 +156,7 @@ and runs it with `dtest_run.sh`. In the program (`tools/decomp/autotest.h`):
    that value) and sets it to the other operand, +-1, +-1 ulp, 0, -1, NaN and the like; for a switch case, the
    table index of that case. Otherwise it changes kept inputs at random (the body's constants, compare operands
    seen, edge values, bit flips, pointers to buffers) or tries new random ones. A fault at an address just above a
-   slot's value makes that slot a pointer to a buffer; an indirect call to unknown code gets a function that only
+   slot's value (a stand-in's result too, kept when a run faults) makes that slot a pointer to a buffer; an indirect call to unknown code gets a function that only
    returns. It stops when every direction is taken or after `--execs` runs (4000) or `--secs` seconds (40).
 3. The compare: the kept inputs and `--extra` (40) variants of them run original (the probe) against decomp through
    the checker, each in a child from the snapshot, as DT_CASE does. The coverage reported is that of these runs.
