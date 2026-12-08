@@ -132,12 +132,16 @@ void Construct(X86Context& c, uint32_t array, uint32_t ret) {
     CallAt(c, kVectorConstruct, ret);
 }
 
-// this bone's index into the mesh's and the instance's bones, times 0x40
-uint32_t BoneOffset(uint32_t section, uint32_t i) { return uint32_t(R16(R32(section + 0xC) + i * 2)) << 6; }
+// the arguments, read from their stack slots each time the game reads them (after its callees)
+uint32_t Node(const X86Context& c) { return R32(c.ebp + 0xC); }
+uint32_t Section(const X86Context& c) { return R32(c.ebp + 0x10); }
+
+// bone i's index into the mesh's and the instance's bones, times 0x40
+uint32_t BoneOffset(uint32_t bones, uint32_t i) { return uint32_t(R16(bones + i * 2)) << 6; }
 
 // flags 4: mesh bone * instance bone * the node's world inverse
-void SkinWorld(X86Context& c, uint32_t S, uint32_t node, uint32_t section) {
-    const uint32_t count_ptr = section + 8;
+void SkinWorld(X86Context& c, uint32_t S) {
+    const uint32_t count_ptr = Section(c) + 8;
     c.ecx = count_ptr;
     c.eax = 0;
     W32(S + kIndex, 0);
@@ -146,8 +150,8 @@ void SkinWorld(X86Context& c, uint32_t S, uint32_t node, uint32_t section) {
     W32(S + kOut, kMatrices);
     uint32_t i = 0;
     do {
-        c.esi = node;
-        const uint32_t bone = BoneOffset(section, i);
+        if (i != 0) c.esi = Node(c);
+        const uint32_t bone = BoneOffset(R32(Section(c) + 0xC), i);
         const uint32_t a = bone + R32(S + kMeshBones);
         const uint32_t b = bone + R32(S + kInstanceBones);
         W32(S + kA, a);
@@ -196,15 +200,15 @@ void SkinWorld(X86Context& c, uint32_t S, uint32_t node, uint32_t section) {
 // its row 0: that part does the rest of the bone (constructing the rows twice and reading the instance bone again
 // after the first), its own copy of the loop over the bones, the rows sent and the return. Here the first bone up
 // to there, with the registers, frame and flags the part reads; true when it ran (the function has returned).
-bool SkinBones(X86Context& c, uint32_t S, uint32_t section) {
-    const uint32_t count_ptr = section + 8;
+bool SkinBones(X86Context& c, uint32_t S) {
+    const uint32_t count_ptr = Section(c) + 8;
     c.ecx = R32(count_ptr);
     c.eax = count_ptr;
     W32(S + kIndex, 0);
     W32(S + kCountPtr, count_ptr);
     if (c.ecx == 0) return false;
     W32(S + kOut, kMatrices);
-    const uint32_t bone = BoneOffset(section, R32(S + kIndex));
+    const uint32_t bone = BoneOffset(R32(Section(c) + 0xC), R32(S + kIndex));
     const uint32_t a = bone + R32(S + kMeshBones);
     const uint32_t b = bone + R32(S + kInstanceBones);
     const V A0 = Load4(a);
@@ -249,8 +253,8 @@ bool SkinBones(X86Context& c, uint32_t S, uint32_t section) {
 }
 
 // flags 0x10: the instance bone (copied to the frame, then transposed)
-void SkinInstance(X86Context& c, uint32_t S, uint32_t section) {
-    const uint32_t count_ptr = section + 8;
+void SkinInstance(X86Context& c, uint32_t S) {
+    const uint32_t count_ptr = Section(c) + 8;
     c.ecx = R32(count_ptr);
     c.eax = count_ptr;
     c.ebx = 0;
@@ -258,9 +262,9 @@ void SkinInstance(X86Context& c, uint32_t S, uint32_t section) {
     if (c.ecx == 0) return;
     W32(S + kMeshBones, kMatrices);
     do {
-        c.eax = R32(section + 0xC);  // the bones
+        c.eax = R32(Section(c) + 0xC);  // the bones
         c.edx = R32(S + kInstanceBones);
-        const uint32_t b = BoneOffset(section, c.ebx) + c.edx;
+        const uint32_t b = BoneOffset(c.eax, c.ebx) + c.edx;
         const V B[4] = {Load4(b), Load4(b + 0x10), Load4(b + 0x20), Load4(b + 0x30)};
         const Transposed t = Transpose(B[0], B[1], B[2], B[3]);
         c.esi = b + 0x40;
@@ -287,8 +291,8 @@ void SkinInstance(X86Context& c, uint32_t S, uint32_t section) {
 }
 
 // no flag: the identity rows scaled by 0x007BF4B0's x, the same for every bone
-void SkinIdentity(X86Context& c, uint32_t S, uint32_t section) {
-    const uint32_t count_ptr = section + 8;
+void SkinIdentity(X86Context& c, uint32_t S) {
+    const uint32_t count_ptr = Section(c) + 8;
     c.edx = R32(count_ptr);
     c.eax = count_ptr;
     c.ecx = 0;
@@ -335,8 +339,7 @@ void nglSetSkinningConstants(X86Context& c) {
         } while (--c.edi != 0);
     }
     const int32_t slot = int32_t(R32(c.ebp + 8));
-    const uint32_t node = R32(c.ebp + 0xC);
-    const uint32_t section = R32(c.ebp + 0x10);
+    const uint32_t node = Node(c);
     // constant 0
     V info;
     info.u[3] = R32(kInfoW);
@@ -359,14 +362,14 @@ void nglSetSkinningConstants(X86Context& c) {
     const uint32_t flags = R32(c.edi);
     c.eax = flags;
     if (flags & 4)
-        SkinWorld(c, S, node, section);
+        SkinWorld(c, S);
     else if (flags & 8) {
-        if (SkinBones(c, S, section)) return;
+        if (SkinBones(c, S)) return;
     }
     else if (flags & 0x10)
-        SkinInstance(c, S, section);
+        SkinInstance(c, S);
     else
-        SkinIdentity(c, S, section);
+        SkinIdentity(c, S);
     // the rows sent: one constant per row
     const uint32_t rows = R32(R32(S + kCountPtr)) * 3;
     c.eax = rows;
