@@ -27,3 +27,7 @@
 #include "eng_small5.h"
 #include "a1_r21.h"
 #include "a1_r22.h"
+#include "g_small6.h"
+#include "cg_small6.h"
+#include "qcom_small6.h"
+#include "eng_small6.h"
