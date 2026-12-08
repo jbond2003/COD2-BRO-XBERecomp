@@ -4,9 +4,12 @@
 // the list made by 0x28FF70 (stood in, nothing listed) and the early return while 0x95F636 is set.
 // Then src/decomp/fe_hud_r22.cpp: HudCompLed_Update (timers around each of the triangle wave's bounds, zero, NaN),
 // UIElement_SetTween (a tween record there or not, the allocation failing or not) and
-// UIScreen_ShowControllerDisconnected (the string table lookups finding nothing, an entry without a string, a string).
+// UIScreen_ShowControllerDisconnected (the string table lookups finding nothing, an entry without a string, a string);
+// and four screen functions on made-up screens whose elements' methods are stand-ins: UIScreen_EnterList,
+// UIScreen_EnterBonus, BonusViewer_Close (texture, movie and buffer there or not) and UIScreen_EnterWithSound.
 
 DT_FN(00323730) DT_FN(003210F0) DT_FN(0032D710)
+DT_FN(0031BC10) DT_FN(0031AB60) DT_FN(0031A6B0) DT_FN(0031F480)
 
 
 DT_SUITE(a1_r22) {
@@ -49,7 +52,8 @@ DT_SUITE(a1_r22) {
     // the decompiled callees of the three stood in for these cases (those not already), with their pops
     static const uint32_t kCallees[][2] = {{0x00321650, 4}, {0x00042C10, 0}, {0x00024440, 0}, {0x0011EB50, 4},
                                            {0x0030F4D0, 0}, {0x0011D5E0, 4}, {0x0011D640, 0}, {0x00310010, 0},
-                                           {0x00314C30, 0}};
+                                           {0x00314C30, 0}, {0x00314B20, 0}, {0x0030C130, 0}, {0x00064660, 0},
+                                           {0x00063630, 0}, {0x00055E40, 0}, {0x00056720, 8}};
     std::vector<uint32_t> added;
     for (const auto& e : kCallees)
         if (!DStand().count(e[0])) DStand()[e[0]] = e[1], added.push_back(e[0]);
@@ -124,6 +128,36 @@ DT_SUITE(a1_r22) {
             DT_CASE(c, base, 0032D710);
         }
         DStand().erase(0x000231F0);
+    }
+    // a made-up screen: every word a stand-in object, the flags and handles set per case
+    const auto Screen = [&](uint32_t pop) {
+        const uint32_t s = Obj(pop);
+        for (uint32_t i = 4; i < 0x200; i += 4) W32(s + i, Obj(pop));
+        return s;
+    };
+    {
+        Keep k4(0x0095F91A, 1), k5(0x0095F6FC, 4);
+        for (int k = 0; k < 100; k++) {
+            Reset();
+            W32(0x0095F6FC, Buf(0x5000));
+            Frame(c, live, {Rand()});
+            c.ecx = Screen(8);
+            DT_CASE(c, base, 0031BC10);
+            Frame(c, live, {Rand()});
+            c.ecx = Screen(8);
+            DT_CASE(c, base, 0031AB60);
+            Frame(c, live, {Rand()});
+            c.ecx = Screen(4);
+            DT_CASE(c, base, 0031F480);
+            // the viewer in esi: its texture +0x4c, movie +0x44 (-1: none) and buffer +0x48 there or not
+            const uint32_t v = Screen(4);
+            W32(v + 0x4C, Rand() % 2 ? Buf(0x40) : 0);
+            W32(v + 0x44, Rand() % 2 ? 0xFFFFFFFFu : Rand() % 8);
+            W32(v + 0x48, Rand() % 2 ? Buf(0x40) : 0);
+            Frame(c, live, {Rand()});
+            c.esi = v;
+            DT_CASE(c, base, 0031A6B0);
+        }
     }
     for (const uint32_t a : added) DStand().erase(a);
 }

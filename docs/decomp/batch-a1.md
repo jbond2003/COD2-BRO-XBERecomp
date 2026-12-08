@@ -20,6 +20,22 @@
 | UIScreen_EnterOptions (a screen's entry: pictures hidden, texts emptied, items refreshed, the current item selected) | 0x31DF90 | fe_hud_r22.cpp | instruction by instruction, no branches; not reached in play; 41 generated cases (autotest.py), all identical |
 | FE_RestartMission (the game unpaused and map_restart run) | 0x32DC70 | fe_hud_r22.cpp | instruction by instruction, no branches; not reached in play; 41 generated cases (autotest.py), all identical |
 | UIList_SelectPrev (a list's selection moved back, wrapping, and its text set) | 0x32E590 | fe_hud_r22.cpp | instruction by instruction; not reached in play; branch search 4 of 4 directions, 43 cases, all identical |
+| HudCompPair_SetShown (a HUD component's two pictures shown or hidden with an alpha, its third element faded in or set) | 0x318FB0 | fe_hud_r22.cpp | instruction by instruction; checked in play, 1 call, identical; branch search 2 of 2 directions, 42 cases, all identical |
+| UIScreen_ExitWhenActive (a screen's exit only in its active state: panels hidden, base exit) | 0x31B0E0 | fe_hud_r22.cpp | instruction by instruction; not reached in play; branch search 8 of 8 directions, 45 cases, all identical |
+| UIScreen_ExitResetItems (a screen's exit: panels hidden, background movie restarted, its four items reset) | 0x31B5F0 | fe_hud_r22.cpp | instruction by instruction; not reached in play; branch search 8 of 8 directions, 45 cases, all identical |
+| UIScreen_ExitOrClose (a screen's exit or close: panels hidden and lists cleared) | 0x31BB50 | fe_hud_r22.cpp | instruction by instruction; not reached in play; branch search 8 of 8 directions, 44 cases, all identical |
+| UIScreen_ExitOrCloseB (the same for another screen's layout) | 0x31A860 | fe_hud_r22.cpp | instruction by instruction; not reached in play; branch search 8 of 8 directions, 44 cases, all identical |
+| UIScreen_ExitClearList (a screen's exit: panels hidden, its list cleared, background movie restarted) | 0x31AAE0 | fe_hud_r22.cpp | instruction by instruction; not reached in play; branch search 10 of 10 directions, 45 cases, all identical |
+| UIScreen_EnterList (a screen's entry: its first item selected, its state reset, its list refreshed) | 0x31BC10 | fe_hud_r22.cpp | instruction by instruction, no branches; not reached in play; 100 made-up screens (methods stood in), all identical |
+| UIScreen_EnterBonus (a screen's entry: texts emptied, pictures hidden, refreshed, the current item selected) | 0x31AB60 | fe_hud_r22.cpp | instruction by instruction, no branches; not reached in play; 100 made-up screens, all identical |
+| UIScreen_EnterWithSound (a screen's entry with a front end sound played) | 0x31F480 | fe_hud_r22.cpp | instruction by instruction, no branches; not reached in play; 100 made-up screens, all identical |
+| BonusViewer_Close (the bonus viewer closed: helpbar text back, texture released, movie stopped, buffer freed) | 0x31A6B0 | fe_hud_r22.cpp | instruction by instruction; not reached in play; 100 made-up viewers (texture, movie and buffer there or not), 6 of 6 directions, all identical |
+| Save_HasFreeSpace (whether the save device has the blocks a save needs) | 0x31AC10 | fe_hud_r22.cpp | instruction by instruction; not reached in play; branch search 2 of 2 directions, 42 cases, all identical |
+| FE_ResumeGame (the game resumed from the pause menu: unpaused, cl_paused 0) | 0x32DD30 | fe_hud_r22.cpp | instruction by instruction, no branches; not reached in play; 41 generated cases (autotest.py), all identical |
+| FE_ResumeGameB (the same, its flag cleared first) | 0x32DD70 | fe_hud_r22.cpp | instruction by instruction, no branches; not reached in play; 41 generated cases, all identical |
+| FE_Reboot (g_reloading set and the reboot command run) | 0x32DD00 | fe_hud_r22.cpp | instruction by instruction, no branches; not reached in play; 41 generated cases, all identical |
+| UIScreen_OnCommand (a screen's commands 10 and 11) | 0x331550 | fe_hud_r22.cpp | instruction by instruction; not reached in play; branch search 4 of 4 directions, 43 cases, all identical |
+| UIScreen_BackToMenu (a screen closed and the menu screen shown) | 0x3310B0 | fe_hud_r22.cpp | instruction by instruction, no branches; not reached in play; 41 generated cases, all identical |
 
 ## Notes
 

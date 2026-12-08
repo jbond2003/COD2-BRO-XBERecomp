@@ -1,6 +1,7 @@
 // Front end and HUD screen functions (agent 1, round 22): the HUD components' setups (use hint, tank icon, health),
-// the led pulse, a profile slot made current, a localized texture lookup, the tween of an element, and the screens'
-// entry, exit, update and message functions around them.
+// the led pulse and a component's show/hide, a profile slot made current, the save space check, a localized texture
+// lookup, the tween of an element, the bonus viewer's close, the pause menu's resume, restart and reboot, and the
+// screens' entry, exit, update, command and message functions around them.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 //
@@ -999,6 +1000,479 @@ loc_0032D7F5:
     return Ret(c);  // 0032D7FF ret
 }
 
+// UIScreen_ExitWhenActive (0031B0E0): a screen's (ecx) exit, only while 0x95f91e is clear and its state +0x44 is 1: its panels hidden (+0x3c by 0x310010, +0x40 by its vtable +0x3c), then the base exit (0x314c30, jumped to)
+void UIScreen_ExitWhenActive(X86Context& c) {
+    uint32_t ua = 0;
+    SetLow8(c.eax, uint32_t(R8(0x95F91Eu)));  // 0031B0E0 mov al, byte ptr [0x0095F91E]
+    ua = (c.eax & 0xFF);
+    Push(c, c.edi);  // 0031B0E7 push edi
+    c.edi = c.ecx;  // 0031B0E8 mov edi, ecx
+    if (ua != 0) goto loc_0031B116;  // 0031B0EA jnz 0x0031B116
+    if (R32(c.edi + 0x44u) != 0x1u) goto loc_0031B116;  // 0031B0F0 jnz 0x0031B116
+    Push(c, c.esi);  // 0031B0F2 push esi
+    c.esi = R32(c.edi + 0x3Cu);  // 0031B0F3 mov esi, [edi+0x3C]
+    if (c.esi != 0) {  // 0031B0F8 jz 0x0031B0FF
+        CallAt(c, 0x00310010, 0x0031B0FF);  // 0031B0FA call 0x00310010
+    }
+    c.eax = R32(c.edi + 0x40u);  // 0031B0FF mov eax, [edi+0x40]
+    ua = c.eax;
+    c.esi = Pop(c);  // 0031B104 pop esi
+    if (ua != 0) {  // 0031B105 jz 0x0031B10E
+        c.ecx = c.eax;  // 0031B107 mov ecx, eax
+        c.eax = R32(c.ecx);  // 0031B109 mov eax, [ecx]
+        CallAt(c, R32(c.eax + 0x3Cu), 0x0031B10E);  // 0031B10B call [eax+0x3C]
+    }
+    c.ecx = c.edi;  // 0031B10E mov ecx, edi
+    c.edi = Pop(c);  // 0031B110 pop edi
+    return Jump(c, 0x00314C30);  // 0031B111 jmp 0x00314C30
+loc_0031B116:
+    c.edi = Pop(c);  // 0031B116 pop edi
+    return Ret(c);  // 0031B117 ret
+}
+
+// UIScreen_ExitResetItems (0031B5F0): a screen's (ecx) exit: with a panel +0x38, it hidden (0x310010) and the base exit; the panel +0x3c hidden (vtable +0x3c); the background movie restarted unless 0x95f916 is set (as UIScreen_ExitA); then its four items (+0x184 .. +0x190) reset (their vtable +0x44, the last jumped to)
+void UIScreen_ExitResetItems(X86Context& c) {
+    Push(c, c.esi);  // 0031B5F0 push esi
+    Push(c, c.edi);  // 0031B5F1 push edi
+    c.edi = c.ecx;  // 0031B5F2 mov edi, ecx
+    c.esi = R32(c.edi + 0x38u);  // 0031B5F4 mov esi, [edi+0x38]
+    if (c.esi != 0) {  // 0031B5F9 jz 0x0031B607
+        CallAt(c, 0x00310010, 0x0031B600);  // 0031B5FB call 0x00310010
+        c.ecx = c.edi;  // 0031B600 mov ecx, edi
+        CallAt(c, 0x00314C30, 0x0031B607);  // 0031B602 call 0x00314C30
+    }
+    c.eax = R32(c.edi + 0x3Cu);  // 0031B607 mov eax, [edi+0x3C]
+    if (c.eax != 0) {  // 0031B60C jz 0x0031B615
+        c.ecx = c.eax;  // 0031B60E mov ecx, eax
+        c.eax = R32(c.ecx);  // 0031B610 mov eax, [ecx]
+        CallAt(c, R32(c.eax + 0x3Cu), 0x0031B615);  // 0031B612 call [eax+0x3C]
+    }
+    SetLow8(c.eax, uint32_t(R8(0x95F916u)));  // 0031B615 mov al, byte ptr [0x0095F916]
+    if ((c.eax & 0xFF) != 0) goto loc_0031B64F;  // 0031B61C jnz 0x0031B64F
+    c.ecx = R32(0x95F454u);  // 0031B61E mov ecx, [0x0095F454]
+    if (c.ecx == 0) goto loc_0031B64F;  // 0031B626 jz 0x0031B64F
+    c.edx = R32(c.ecx);  // 0031B628 mov edx, [ecx]
+    CallAt(c, R32(c.edx + 0x8u), 0x0031B62D);  // 0031B62A call [edx+0x08]
+    CallAt(c, 0x0030FCA0, 0x0031B632);  // 0031B62D call 0x0030FCA0
+    c.ecx = R32(0x95F454u);  // 0031B632 mov ecx, [0x0095F454]
+    CallAt(c, 0x000CF100, 0x0031B63D);  // 0031B638 call 0x000CF100
+    c.ecx = R32(0x95F458u);  // 0031B63D mov ecx, [0x0095F458]
+    Push(c, c.ecx);  // 0031B643 push ecx
+    W32(c.ecx + 0x60u, c.eax);  // 0031B644 mov [ecx+0x60], eax
+    CallAt(c, 0x0005E270, 0x0031B64C);  // 0031B647 call 0x0005E270
+    c.esp = c.esp + 0x4u;  // 0031B64C add esp, 0x04
+loc_0031B64F:
+    c.ecx = R32(c.edi + 0x184u);  // 0031B64F mov ecx, [edi+0x184]
+    c.eax = R32(c.ecx);  // 0031B655 mov eax, [ecx]
+    CallAt(c, R32(c.eax + 0x44u), 0x0031B65A);  // 0031B657 call [eax+0x44]
+    c.ecx = R32(c.edi + 0x188u);  // 0031B65A mov ecx, [edi+0x188]
+    c.edx = R32(c.ecx);  // 0031B660 mov edx, [ecx]
+    CallAt(c, R32(c.edx + 0x44u), 0x0031B665);  // 0031B662 call [edx+0x44]
+    c.ecx = R32(c.edi + 0x18Cu);  // 0031B665 mov ecx, [edi+0x18C]
+    c.eax = R32(c.ecx);  // 0031B66B mov eax, [ecx]
+    CallAt(c, R32(c.eax + 0x44u), 0x0031B670);  // 0031B66D call [eax+0x44]
+    c.ecx = R32(c.edi + 0x190u);  // 0031B670 mov ecx, [edi+0x190]
+    c.edx = R32(c.ecx);  // 0031B676 mov edx, [ecx]
+    c.edi = Pop(c);  // 0031B678 pop edi
+    c.esi = Pop(c);  // 0031B679 pop esi
+    return Jump(c, R32(c.edx + 0x44u));  // 0031B67A jmp [edx+0x44]
+}
+
+// UIScreen_ExitOrClose (0031BB50): a screen's (ecx) exit while not closing (+0xc0 clear): its panels hidden, the list +0xd0 cleared (0x5e270) and the base exit (jumped to); closing: the lists +0x198 and +0x134 cleared and the panel +0x38 hidden (its vtable +0x3c, jumped to)
+void UIScreen_ExitOrClose(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.edi);  // 0031BB50 push edi
+    c.edi = c.ecx;  // 0031BB51 mov edi, ecx
+    SetLow8(c.eax, uint32_t(R8(c.edi + 0xC0u)));  // 0031BB53 mov al, byte ptr [edi+0xC0]
+    if ((c.eax & 0xFF) == 0) {  // 0031BB5B jnz 0x0031BB90
+        Push(c, c.esi);  // 0031BB5D push esi
+        c.esi = R32(c.edi + 0x34u);  // 0031BB5E mov esi, [edi+0x34]
+        if (c.esi != 0) {  // 0031BB63 jz 0x0031BB6A
+            CallAt(c, 0x00310010, 0x0031BB6A);  // 0031BB65 call 0x00310010
+        }
+        c.eax = R32(c.edi + 0x38u);  // 0031BB6A mov eax, [edi+0x38]
+        ua = c.eax;
+        c.esi = Pop(c);  // 0031BB6F pop esi
+        if (ua != 0) {  // 0031BB70 jz 0x0031BB79
+            c.ecx = c.eax;  // 0031BB72 mov ecx, eax
+            c.eax = R32(c.ecx);  // 0031BB74 mov eax, [ecx]
+            CallAt(c, R32(c.eax + 0x3Cu), 0x0031BB79);  // 0031BB76 call [eax+0x3C]
+        }
+        c.ecx = c.edi + 0xD0u;  // 0031BB79 lea ecx, [edi+0xD0]
+        Push(c, c.ecx);  // 0031BB7F push ecx
+        CallAt(c, 0x0005E270, 0x0031BB85);  // 0031BB80 call 0x0005E270
+        c.esp = c.esp + 0x4u;  // 0031BB85 add esp, 0x04
+        c.ecx = c.edi;  // 0031BB88 mov ecx, edi
+        c.edi = Pop(c);  // 0031BB8A pop edi
+        return Jump(c, 0x00314C30);  // 0031BB8B jmp 0x00314C30
+    }
+    c.edx = c.edi + 0x198u;  // 0031BB90 lea edx, [edi+0x198]
+    Push(c, c.edx);  // 0031BB96 push edx
+    CallAt(c, 0x0005E270, 0x0031BB9C);  // 0031BB97 call 0x0005E270
+    c.eax = c.edi + 0x134u;  // 0031BB9C lea eax, [edi+0x134]
+    Push(c, c.eax);  // 0031BBA2 push eax
+    CallAt(c, 0x0005E270, 0x0031BBA8);  // 0031BBA3 call 0x0005E270
+    c.eax = R32(c.edi + 0x38u);  // 0031BBA8 mov eax, [edi+0x38]
+    c.esp = c.esp + 0x8u;  // 0031BBAB add esp, 0x08
+    if (c.eax != 0) {  // 0031BBB0 jz 0x0031BBBA
+        c.ecx = c.eax;  // 0031BBB2 mov ecx, eax
+        c.edx = R32(c.ecx);  // 0031BBB4 mov edx, [ecx]
+        c.edi = Pop(c);  // 0031BBB6 pop edi
+        return Jump(c, R32(c.edx + 0x3Cu));  // 0031BBB7 jmp [edx+0x3C]
+    }
+    c.edi = Pop(c);  // 0031BBBA pop edi
+    return Ret(c);  // 0031BBBB ret
+}
+
+// UIScreen_EnterList (0031BC10): a screen's (ecx) entry: item 0 selected (vtable +0x88 with 0, 1), +0x22 cleared, +0x8c set to 1, +0xc0 cleared, then 0x312bd0, 0x31b730 (the screen in eax) and the base entry (0x314b20, jumped to)
+void UIScreen_EnterList(X86Context& c) {
+    Push(c, c.edi);  // 0031BC10 push edi
+    c.edi = c.ecx;  // 0031BC11 mov edi, ecx
+    c.eax = R32(c.edi);  // 0031BC13 mov eax, [edi]
+    Push(c, 0x1u);  // 0031BC15 push 0x01
+    Push(c, 0x0u);  // 0031BC17 push 0x00
+    W16(c.edi + 0x22u, uint16_t(0x0u));  // 0031BC19 mov word ptr [edi+0x22], 0x00
+    CallAt(c, R32(c.eax + 0x88u), 0x0031BC25);  // 0031BC1F call [eax+0x88]
+    W32(c.edi + 0x8Cu, 0x1u);  // 0031BC25 mov dword ptr [edi+0x8C], 0x01
+    W8(c.edi + 0xC0u, uint8_t(0x0u));  // 0031BC2F mov byte ptr [edi+0xC0], 0x00
+    CallAt(c, 0x00312BD0, 0x0031BC3B);  // 0031BC36 call 0x00312BD0
+    c.eax = c.edi;  // 0031BC3B mov eax, edi
+    CallAt(c, 0x0031B730, 0x0031BC42);  // 0031BC3D call 0x0031B730
+    c.ecx = c.edi;  // 0031BC42 mov ecx, edi
+    c.edi = Pop(c);  // 0031BC44 pop edi
+    return Jump(c, 0x00314B20);  // 0031BC45 jmp 0x00314B20
+}
+
+// UIScreen_ExitClearList (0031AAE0): UIScreen_ExitA's exit with the list +0x68 cleared before the base exit
+void UIScreen_ExitClearList(X86Context& c) {
+    uint32_t ua = 0;
+    SetLow8(c.eax, uint32_t(R8(0x95F91Eu)));  // 0031AAE0 mov al, byte ptr [0x0095F91E]
+    ua = (c.eax & 0xFF);
+    Push(c, c.edi);  // 0031AAE7 push edi
+    c.edi = c.ecx;  // 0031AAE8 mov edi, ecx
+    if (ua == 0) {  // 0031AAEA jnz 0x0031AB1B
+        Push(c, c.esi);  // 0031AAEC push esi
+        c.esi = R32(c.edi + 0x34u);  // 0031AAED mov esi, [edi+0x34]
+        if (c.esi != 0) {  // 0031AAF2 jz 0x0031AAF9
+            CallAt(c, 0x00310010, 0x0031AAF9);  // 0031AAF4 call 0x00310010
+        }
+        c.eax = R32(c.edi + 0x38u);  // 0031AAF9 mov eax, [edi+0x38]
+        ua = c.eax;
+        c.esi = Pop(c);  // 0031AAFE pop esi
+        if (ua != 0) {  // 0031AAFF jz 0x0031AB08
+            c.ecx = c.eax;  // 0031AB01 mov ecx, eax
+            c.eax = R32(c.ecx);  // 0031AB03 mov eax, [ecx]
+            CallAt(c, R32(c.eax + 0x3Cu), 0x0031AB08);  // 0031AB05 call [eax+0x3C]
+        }
+        c.ecx = c.edi + 0x68u;  // 0031AB08 lea ecx, [edi+0x68]
+        Push(c, c.ecx);  // 0031AB0B push ecx
+        CallAt(c, 0x0005E270, 0x0031AB11);  // 0031AB0C call 0x0005E270
+        c.esp = c.esp + 0x4u;  // 0031AB11 add esp, 0x04
+        c.ecx = c.edi;  // 0031AB14 mov ecx, edi
+        CallAt(c, 0x00314C30, 0x0031AB1B);  // 0031AB16 call 0x00314C30
+    }
+    SetLow8(c.eax, uint32_t(R8(0x95F916u)));  // 0031AB1B mov al, byte ptr [0x0095F916]
+    ua = (c.eax & 0xFF);
+    c.edi = Pop(c);  // 0031AB22 pop edi
+    if (ua != 0) goto loc_0031AB54;  // 0031AB23 jnz 0x0031AB54
+    c.ecx = R32(0x95F454u);  // 0031AB25 mov ecx, [0x0095F454]
+    if (c.ecx == 0) goto loc_0031AB54;  // 0031AB2D jz 0x0031AB54
+    c.edx = R32(c.ecx);  // 0031AB2F mov edx, [ecx]
+    CallAt(c, R32(c.edx + 0x8u), 0x0031AB34);  // 0031AB31 call [edx+0x08]
+    CallAt(c, 0x0030FCA0, 0x0031AB39);  // 0031AB34 call 0x0030FCA0
+    c.ecx = R32(0x95F454u);  // 0031AB39 mov ecx, [0x0095F454]
+    CallAt(c, 0x000CF100, 0x0031AB44);  // 0031AB3F call 0x000CF100
+    c.ecx = R32(0x95F458u);  // 0031AB44 mov ecx, [0x0095F458]
+    Push(c, c.ecx);  // 0031AB4A push ecx
+    W32(c.ecx + 0x60u, c.eax);  // 0031AB4B mov [ecx+0x60], eax
+    CallAt(c, 0x0005E270, 0x0031AB53);  // 0031AB4E call 0x0005E270
+    c.ecx = Pop(c);  // 0031AB53 pop ecx
+loc_0031AB54:
+    return Ret(c);  // 0031AB54 ret
+}
+
+// UIScreen_EnterBonus (0031AB60): a screen's (ecx) entry: the base entry (0x316320 with 0), 0x95f91a cleared, +0x48 cleared, two texts (+0x4c, +0x50) emptied and two pictures (+0x54, +0x58) hidden, then 0x30c130, 0x31a900 (the screen in eax), 0x314b20 and the item +0x40 selected (vtable +0x88 with 1)
+void UIScreen_EnterBonus(X86Context& c) {
+    Push(c, c.esi);  // 0031AB60 push esi
+    Push(c, 0x0u);  // 0031AB61 push 0x00
+    c.esi = c.ecx;  // 0031AB63 mov esi, ecx
+    CallAt(c, 0x00316320, 0x0031AB6A);  // 0031AB65 call 0x00316320
+    W8(0x95F91Au, uint8_t(0x0u));  // 0031AB6A mov byte ptr [0x0095F91A], 0x00
+    c.ecx = R32(c.esi + 0x4Cu);  // 0031AB71 mov ecx, [esi+0x4C]
+    c.esp = c.esp + 0x4u;  // 0031AB74 add esp, 0x04
+    W32(c.esi + 0x48u, 0x0u);  // 0031AB77 mov dword ptr [esi+0x48], 0x00
+    c.eax = R32(c.ecx);  // 0031AB7E mov eax, [ecx]
+    Push(c, 0x82DFEBu);  // 0031AB80 push 0x82DFEB
+    CallAt(c, R32(c.eax + 0x78u), 0x0031AB88);  // 0031AB85 call [eax+0x78]
+    c.ecx = R32(c.esi + 0x50u);  // 0031AB88 mov ecx, [esi+0x50]
+    c.edx = R32(c.ecx);  // 0031AB8B mov edx, [ecx]
+    Push(c, 0x82DFEBu);  // 0031AB8D push 0x82DFEB
+    CallAt(c, R32(c.edx + 0x78u), 0x0031AB95);  // 0031AB92 call [edx+0x78]
+    c.ecx = R32(c.esi + 0x54u);  // 0031AB95 mov ecx, [esi+0x54]
+    c.eax = R32(c.ecx);  // 0031AB98 mov eax, [ecx]
+    Push(c, 0x0u);  // 0031AB9A push 0x00
+    CallAt(c, R32(c.eax + 0x7Cu), 0x0031AB9F);  // 0031AB9C call [eax+0x7C]
+    c.ecx = R32(c.esi + 0x58u);  // 0031AB9F mov ecx, [esi+0x58]
+    c.edx = R32(c.ecx);  // 0031ABA2 mov edx, [ecx]
+    Push(c, 0x0u);  // 0031ABA4 push 0x00
+    CallAt(c, R32(c.edx + 0x7Cu), 0x0031ABA9);  // 0031ABA6 call [edx+0x7C]
+    CallAt(c, 0x0030C130, 0x0031ABAE);  // 0031ABA9 call 0x0030C130
+    c.eax = c.esi;  // 0031ABAE mov eax, esi
+    CallAt(c, 0x0031A900, 0x0031ABB5);  // 0031ABB0 call 0x0031A900
+    c.ecx = c.esi;  // 0031ABB5 mov ecx, esi
+    CallAt(c, 0x00314B20, 0x0031ABBC);  // 0031ABB7 call 0x00314B20
+    c.ecx = R32(c.esi + 0x40u);  // 0031ABBC mov ecx, [esi+0x40]
+    c.eax = R32(c.esi);  // 0031ABBF mov eax, [esi]
+    Push(c, 0x1u);  // 0031ABC1 push 0x01
+    Push(c, c.ecx);  // 0031ABC3 push ecx
+    c.ecx = c.esi;  // 0031ABC4 mov ecx, esi
+    CallAt(c, R32(c.eax + 0x88u), 0x0031ABCC);  // 0031ABC6 call [eax+0x88]
+    c.esi = Pop(c);  // 0031ABCC pop esi
+    return Ret(c);  // 0031ABCD ret
+}
+
+// Save_HasFreeSpace (0031AC10): the save space check: the blocks needed (0xd1e10 with 0x400, times 4, plus two 0xd1ec0 sizes weighted 2 and 5) less those in use (0xd1b40 into a frame buffer, its first word), given to 0xd1610 as a 64-bit count; its result, or 1 when that is 0 or less
+void Save_HasFreeSpace(X86Context& c) {
+    uint32_t ua = 0;
+    c.esp = c.esp - 0x20u;  // 0031AC10 sub esp, 0x20
+    Push(c, c.esi);  // 0031AC13 push esi
+    Push(c, 0x400u);  // 0031AC14 push 0x400
+    CallAt(c, 0x000D1E10, 0x0031AC1E);  // 0031AC19 call 0x000D1E10
+    c.esi = c.eax;  // 0031AC1E mov esi, eax
+    c.esi = c.esi << 2u;  // 0031AC20 shl esi, 0x02
+    CallAt(c, 0x000D1EC0, 0x0031AC28);  // 0031AC23 call 0x000D1EC0
+    c.esi = c.esi + c.eax * 2;  // 0031AC28 lea esi, [esi+eax*2]
+    CallAt(c, 0x000D1EC0, 0x0031AC30);  // 0031AC2B call 0x000D1EC0
+    c.esi = c.esi + c.eax * 4;  // 0031AC30 lea esi, [esi+eax*4]
+    c.esi = c.esi + c.eax;  // 0031AC33 add esi, eax
+    c.eax = c.esp + 0x8u;  // 0031AC35 lea eax, [esp+0x08]
+    Push(c, c.eax);  // 0031AC39 push eax
+    CallAt(c, 0x000D1B40, 0x0031AC3F);  // 0031AC3A call 0x000D1B40
+    c.esi = c.esi - R32(c.esp + 0xCu);  // 0031AC3F sub esi, [esp+0x0C]
+    c.eax = c.esi;  // 0031AC43 mov eax, esi
+    c.edx = int32_t(c.eax) < 0 ? 0xFFFFFFFFu : 0u;  // 0031AC45 cdq
+    Push(c, c.edx);  // 0031AC46 push edx
+    Push(c, c.eax);  // 0031AC47 push eax
+    CallAt(c, 0x000D1610, 0x0031AC4D);  // 0031AC48 call 0x000D1610
+    c.esp = c.esp + 0x10u;  // 0031AC4D add esp, 0x10
+    ua = c.eax;
+    c.esi = Pop(c);  // 0031AC52 pop esi
+    if (int32_t(ua) <= 0) {  // 0031AC53 jnle 0x0031AC5A
+        c.eax = 0x1u;  // 0031AC55 mov eax, 0x01
+    }
+    c.esp = c.esp + 0x20u;  // 0031AC5A add esp, 0x20
+    return Ret(c);  // 0031AC5D ret
+}
+
+// UIScreen_ExitOrCloseB (0031A860): UIScreen_ExitOrClose with the flag at +0x40, the list +0x50 cleared on exit and +0xb4 on closing
+void UIScreen_ExitOrCloseB(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.edi);  // 0031A860 push edi
+    c.edi = c.ecx;  // 0031A861 mov edi, ecx
+    SetLow8(c.eax, uint32_t(R8(c.edi + 0x40u)));  // 0031A863 mov al, byte ptr [edi+0x40]
+    if ((c.eax & 0xFF) == 0) {  // 0031A868 jnz 0x0031A89A
+        Push(c, c.esi);  // 0031A86A push esi
+        c.esi = R32(c.edi + 0x34u);  // 0031A86B mov esi, [edi+0x34]
+        if (c.esi != 0) {  // 0031A870 jz 0x0031A877
+            CallAt(c, 0x00310010, 0x0031A877);  // 0031A872 call 0x00310010
+        }
+        c.eax = R32(c.edi + 0x38u);  // 0031A877 mov eax, [edi+0x38]
+        ua = c.eax;
+        c.esi = Pop(c);  // 0031A87C pop esi
+        if (ua != 0) {  // 0031A87D jz 0x0031A886
+            c.ecx = c.eax;  // 0031A87F mov ecx, eax
+            c.eax = R32(c.ecx);  // 0031A881 mov eax, [ecx]
+            CallAt(c, R32(c.eax + 0x3Cu), 0x0031A886);  // 0031A883 call [eax+0x3C]
+        }
+        c.ecx = c.edi + 0x50u;  // 0031A886 lea ecx, [edi+0x50]
+        Push(c, c.ecx);  // 0031A889 push ecx
+        CallAt(c, 0x0005E270, 0x0031A88F);  // 0031A88A call 0x0005E270
+        c.esp = c.esp + 0x4u;  // 0031A88F add esp, 0x04
+        c.ecx = c.edi;  // 0031A892 mov ecx, edi
+        c.edi = Pop(c);  // 0031A894 pop edi
+        return Jump(c, 0x00314C30);  // 0031A895 jmp 0x00314C30
+    }
+    c.edx = c.edi + 0xB4u;  // 0031A89A lea edx, [edi+0xB4]
+    Push(c, c.edx);  // 0031A8A0 push edx
+    CallAt(c, 0x0005E270, 0x0031A8A6);  // 0031A8A1 call 0x0005E270
+    c.eax = R32(c.edi + 0x38u);  // 0031A8A6 mov eax, [edi+0x38]
+    c.esp = c.esp + 0x4u;  // 0031A8A9 add esp, 0x04
+    if (c.eax != 0) {  // 0031A8AE jz 0x0031A8B8
+        c.ecx = c.eax;  // 0031A8B0 mov ecx, eax
+        c.eax = R32(c.ecx);  // 0031A8B2 mov eax, [ecx]
+        c.edi = Pop(c);  // 0031A8B4 pop edi
+        return Jump(c, R32(c.eax + 0x3Cu));  // 0031A8B5 jmp [eax+0x3C]
+    }
+    c.edi = Pop(c);  // 0031A8B8 pop edi
+    return Ret(c);  // 0031A8B9 ret
+}
+
+// BonusViewer_Close (0031A6B0): the bonus viewer (esi) closed: the helpbar text set back to BONUS_HELPBAR_FULLSCREEN (+0x38, vtable +0x6c), +0x40 cleared, 0x64660, its texture +0x4c released (0x63630) and cleared, its movie +0x44 (unless -1) stopped (0xcac90) with its buffer +0x48 freed (0x939b0), +0x48 cleared, then 0x31a490 (jumped to, the viewer in eax)
+void BonusViewer_Close(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.ecx = R32(c.esi + 0x38u);  // 0031A6B0 mov ecx, [esi+0x38]
+    c.eax = R32(c.ecx);  // 0031A6B3 mov eax, [ecx]
+    Push(c, 0x82B618u);  // 0031A6B5 push 0x82B618
+    CallAt(c, R32(c.eax + 0x6Cu), 0x0031A6BD);  // 0031A6BA call [eax+0x6C]
+    W8(c.esi + 0x40u, uint8_t(0x0u));  // 0031A6BD mov byte ptr [esi+0x40], 0x00
+    CallAt(c, 0x00064660, 0x0031A6C6);  // 0031A6C1 call 0x00064660
+    c.eax = R32(c.esi + 0x4Cu);  // 0031A6C6 mov eax, [esi+0x4C]
+    if (c.eax != 0) {  // 0031A6CB jz 0x0031A6D6
+        Push(c, c.eax);  // 0031A6CD push eax
+        CallAt(c, 0x00063630, 0x0031A6D3);  // 0031A6CE call 0x00063630
+        c.esp = c.esp + 0x4u;  // 0031A6D3 add esp, 0x04
+    }
+    c.eax = R32(c.esi + 0x44u);  // 0031A6D6 mov eax, [esi+0x44]
+    ua = c.eax; ub = 0xFFFFFFFFu;
+    W32(c.esi + 0x4Cu, 0x0u);  // 0031A6DC mov dword ptr [esi+0x4C], 0x00
+    if (ua == ub) goto loc_0031A6FE;  // 0031A6E3 jz 0x0031A6FE
+    Push(c, c.eax);  // 0031A6E5 push eax
+    CallAt(c, 0x000CAC90, 0x0031A6EB);  // 0031A6E6 call 0x000CAC90
+    c.eax = R32(c.esi + 0x48u);  // 0031A6EB mov eax, [esi+0x48]
+    c.esp = c.esp + 0x4u;  // 0031A6EE add esp, 0x04
+    if (c.eax == 0) goto loc_0031A6FE;  // 0031A6F3 jz 0x0031A6FE
+    Push(c, c.eax);  // 0031A6F5 push eax
+    CallAt(c, 0x000939B0, 0x0031A6FB);  // 0031A6F6 call 0x000939B0
+    c.esp = c.esp + 0x4u;  // 0031A6FB add esp, 0x04
+loc_0031A6FE:
+    W32(c.esi + 0x48u, 0x0u);  // 0031A6FE mov dword ptr [esi+0x48], 0x00
+    c.eax = c.esi;  // 0031A705 mov eax, esi
+    return Jump(c, 0x0031A490);  // 0031A707 jmp 0x0031A490
+}
+
+// HudCompPair_SetShown (00318FB0): a HUD component's (ecx) two pictures (+8, +0xc) shown or hidden (the first argument's low byte) with the alpha (the second argument, a float) by 0x3166a0; its third element (+0x10) faded to 0.75 over 1 (vtable +0x5c, jumped to) when shown, else set to 1 (vtable +0x60); ret 8
+void HudCompPair_SetShown(X86Context& c) {
+    uint32_t ua = 0;
+    LoadSS(c, 3, R32(c.esp + 0x8u));  // 00318FB0 movss xmm3, dword ptr [esp+0x08]
+    Push(c, c.ebx);  // 00318FB6 push ebx
+    SetLow8(c.ebx, uint32_t(R8(c.esp + 0x8u)));  // 00318FB7 mov bl, byte ptr [esp+0x08]
+    Push(c, c.esi);  // 00318FBB push esi
+    c.esi = c.ecx;  // 00318FBC mov esi, ecx
+    c.edx = R32(c.esi + 0x8u);  // 00318FBE mov edx, [esi+0x08]
+    SetLow8(c.eax, (c.ebx & 0xFF));  // 00318FC1 mov al, bl
+    c.xmm[0] = c.xmm[3];  // 00318FC3 movaps xmm0, xmm3
+    CallAt(c, 0x003166A0, 0x00318FCB);  // 00318FC6 call 0x003166A0
+    c.edx = R32(c.esi + 0xCu);  // 00318FCB mov edx, [esi+0x0C]
+    SetLow8(c.eax, (c.ebx & 0xFF));  // 00318FCE mov al, bl
+    CallAt(c, 0x003166A0, 0x00318FD5);  // 00318FD0 call 0x003166A0
+    ua = (c.ebx & 0xFF);
+    c.ecx = R32(c.esi + 0x10u);  // 00318FD7 mov ecx, [esi+0x10]
+    if (ua != 0) {  // 00318FDA jz 0x00318FF3
+        c.eax = R32(c.ecx);  // 00318FDC mov eax, [ecx]
+        c.esi = Pop(c);  // 00318FDE pop esi
+        c.ebx = Pop(c);  // 00318FDF pop ebx
+        W32(c.esp + 0x8u, 0x3F800000u);  // 00318FE0 mov dword ptr [esp+0x08], 0x3F800000
+        W32(c.esp + 0x4u, 0x3F400000u);  // 00318FE8 mov dword ptr [esp+0x04], 0x3F400000
+        return Jump(c, R32(c.eax + 0x5Cu));  // 00318FF0 jmp [eax+0x5C]
+    }
+    c.edx = R32(c.ecx);  // 00318FF3 mov edx, [ecx]
+    Push(c, 0x3F800000u);  // 00318FF5 push 0x3F800000
+    CallAt(c, R32(c.edx + 0x60u), 0x00318FFD);  // 00318FFA call [edx+0x60]
+    c.esi = Pop(c);  // 00318FFD pop esi
+    c.ebx = Pop(c);  // 00318FFE pop ebx
+    return Ret(c, 0x8);  // 00318FFF ret 0x08
+}
+
+// FE_ResumeGame (0032DD30): the game resumed from the pause menu (ecx; an argument, ret 4): 0x2b6ba0 (eax 0x95f4c4), cl_paused set to 0 (Cvar_Set 0x29c030 forced), 0x95f919 cleared, 0x8dce69 from +0x40
+void FE_ResumeGame(X86Context& c) {
+    c.eax = R32(0x95F4C4u);  // 0032DD30 mov eax, [0x0095F4C4]
+    Push(c, c.esi);  // 0032DD35 push esi
+    c.esi = c.ecx;  // 0032DD36 mov esi, ecx
+    CallAt(c, 0x002B6BA0, 0x0032DD3D);  // 0032DD38 call 0x002B6BA0
+    Push(c, 0x1u);  // 0032DD3D push 0x01
+    Push(c, 0x82E098u);  // 0032DD3F push 0x82E098
+    Push(c, 0x82CA00u);  // 0032DD44 push 0x82CA00
+    CallAt(c, 0x0029C030, 0x0032DD4E);  // 0032DD49 call 0x0029C030
+    W8(0x95F919u, uint8_t(0x0u));  // 0032DD4E mov byte ptr [0x0095F919], 0x00
+    SetLow8(c.eax, uint32_t(R8(c.esi + 0x40u)));  // 0032DD55 mov al, byte ptr [esi+0x40]
+    c.esp = c.esp + 0xCu;  // 0032DD58 add esp, 0x0C
+    W8(0x8DCE69u, uint8_t((c.eax & 0xFF)));  // 0032DD5B mov byte ptr [0x008DCE69], al
+    c.esi = Pop(c);  // 0032DD60 pop esi
+    return Ret(c, 0x4);  // 0032DD61 ret 0x04
+}
+
+// FE_ResumeGameB (0032DD70): the same with 0x95f919 cleared first
+void FE_ResumeGameB(X86Context& c) {
+    c.eax = R32(0x95F4C4u);  // 0032DD70 mov eax, [0x0095F4C4]
+    Push(c, c.esi);  // 0032DD75 push esi
+    c.esi = c.ecx;  // 0032DD76 mov esi, ecx
+    W8(0x95F919u, uint8_t(0x0u));  // 0032DD78 mov byte ptr [0x0095F919], 0x00
+    CallAt(c, 0x002B6BA0, 0x0032DD84);  // 0032DD7F call 0x002B6BA0
+    Push(c, 0x1u);  // 0032DD84 push 0x01
+    Push(c, 0x82E098u);  // 0032DD86 push 0x82E098
+    Push(c, 0x82CA00u);  // 0032DD8B push 0x82CA00
+    CallAt(c, 0x0029C030, 0x0032DD95);  // 0032DD90 call 0x0029C030
+    SetLow8(c.eax, uint32_t(R8(c.esi + 0x40u)));  // 0032DD95 mov al, byte ptr [esi+0x40]
+    c.esp = c.esp + 0xCu;  // 0032DD98 add esp, 0x0C
+    W8(0x8DCE69u, uint8_t((c.eax & 0xFF)));  // 0032DD9B mov byte ptr [0x008DCE69], al
+    c.esi = Pop(c);  // 0032DDA0 pop esi
+    return Ret(c, 0x4);  // 0032DDA1 ret 0x04
+}
+
+// FE_Reboot (0032DD00): g_reloading set to 1 (Cvar_Set forced), 0x95ee08 set, and reboot run (0x2b1eb0). al 1
+void FE_Reboot(X86Context& c) {
+    Push(c, 0x1u);  // 0032DD00 push 0x01
+    Push(c, 0x82E058u);  // 0032DD02 push 0x82E058
+    Push(c, 0x82C89Cu);  // 0032DD07 push 0x82C89C
+    W8(0x95EE08u, uint8_t(0x1u));  // 0032DD0C mov byte ptr [0x0095EE08], 0x01
+    CallAt(c, 0x0029C030, 0x0032DD18);  // 0032DD13 call 0x0029C030
+    c.esp = c.esp + 0xCu;  // 0032DD18 add esp, 0x0C
+    c.eax = 0x82C894u;  // 0032DD1B mov eax, 0x82C894
+    CallAt(c, 0x002B1EB0, 0x0032DD25);  // 0032DD20 call 0x002B1EB0
+    SetLow8(c.eax, 0x1u);  // 0032DD25 mov al, 0x01
+    return Ret(c);  // 0032DD27 ret
+}
+
+// UIScreen_EnterWithSound (0031F480): a screen's (ecx) entry (0x314b20), the sound 0xe of the bank 0x8dcf18 played (0x55e40, 0x56720 on it), and 0x95f6fc +0x4474 set
+void UIScreen_EnterWithSound(X86Context& c) {
+    CallAt(c, 0x00314B20, 0x0031F485);  // 0031F480 call 0x00314B20
+    c.eax = R32(0x8DCF18u);  // 0031F485 mov eax, [0x008DCF18]
+    Push(c, 0xEu);  // 0031F48A push 0x0E
+    Push(c, c.eax);  // 0031F48C push eax
+    CallAt(c, 0x00055E40, 0x0031F492);  // 0031F48D call 0x00055E40
+    c.ecx = c.eax;  // 0031F492 mov ecx, eax
+    CallAt(c, 0x00056720, 0x0031F499);  // 0031F494 call 0x00056720
+    c.ecx = R32(0x95F6FCu);  // 0031F499 mov ecx, [0x0095F6FC]
+    W8(c.ecx + 0x4474u, uint8_t(0x1u));  // 0031F49F mov byte ptr [ecx+0x4474], 0x01
+    return Ret(c);  // 0031F4A6 ret
+}
+
+// UIScreen_OnCommand (00331550): a screen's (ecx) command (the argument, ret 4): 10 runs 0x329330; 11 runs 0x331340 and shows the screen 0x95f8fc with 0 (its vtable +0xc, jumped to); others nothing
+void UIScreen_OnCommand(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(c.esp + 0x4u);  // 00331550 mov eax, [esp+0x04]
+    ua = c.eax; ub = 0xAu;
+    c.eax = c.eax - 0xAu;  // 00331554 sub eax, 0x0A
+    Push(c, c.esi);  // 00331557 push esi
+    c.esi = c.ecx;  // 00331558 mov esi, ecx
+    if (ua != ub) {  // 0033155A jz 0x00331578
+        c.eax = c.eax - 1u;  // 0033155C dec eax
+        if (c.eax != 0) goto loc_0033157D;  // 0033155D jnz 0x0033157D
+        CallAt(c, 0x00331340, 0x00331564);  // 0033155F call 0x00331340
+        c.ecx = R32(0x95F8FCu);  // 00331564 mov ecx, [0x0095F8FC]
+        c.eax = R32(c.ecx);  // 0033156A mov eax, [ecx]
+        c.esi = Pop(c);  // 0033156C pop esi
+        W32(c.esp + 0x4u, 0x0u);  // 0033156D mov dword ptr [esp+0x04], 0x00
+        return Jump(c, R32(c.eax + 0xCu));  // 00331575 jmp [eax+0x0C]
+    }
+    CallAt(c, 0x00329330, 0x0033157D);  // 00331578 call 0x00329330
+loc_0033157D:
+    c.esi = Pop(c);  // 0033157D pop esi
+    return Ret(c, 0x4);  // 0033157E ret 0x04
+}
+
+// UIScreen_BackToMenu (003310B0): 0x331030 with the screen's +0xd4 in esi, then the screen 0x95f8f8 shown in mode 3 (its vtable +0xc, jumped to)
+void UIScreen_BackToMenu(X86Context& c) {
+    Push(c, c.esi);  // 003310B0 push esi
+    c.esi = R32(c.ecx + 0xD4u);  // 003310B1 mov esi, [ecx+0xD4]
+    CallAt(c, 0x00331030, 0x003310BC);  // 003310B7 call 0x00331030
+    c.ecx = R32(0x95F8F8u);  // 003310BC mov ecx, [0x0095F8F8]
+    c.eax = R32(c.ecx);  // 003310C2 mov eax, [ecx]
+    c.esi = Pop(c);  // 003310C4 pop esi
+    W32(c.esp + 0x4u, 0x3u);  // 003310C5 mov dword ptr [esp+0x04], 0x03
+    return Jump(c, R32(c.eax + 0xCu));  // 003310CD jmp [eax+0x0C]
+}
+
 }  // namespace decomp
 
 DECOMP_FUNC(00323970) { decomp::HudCompUseHint_Setup(ctx); }
@@ -1018,3 +1492,19 @@ DECOMP_FUNC(003308A0) { decomp::UIScreenCaption_Construct(ctx); }
 DECOMP_FUNC(0032DC70) { decomp::FE_RestartMission(ctx); }
 DECOMP_FUNC(0032E590) { decomp::UIList_SelectPrev(ctx); }
 DECOMP_FUNC(0032D710) { decomp::UIScreen_ShowControllerDisconnected(ctx); }
+DECOMP_FUNC(0031B0E0) { decomp::UIScreen_ExitWhenActive(ctx); }
+DECOMP_FUNC(0031B5F0) { decomp::UIScreen_ExitResetItems(ctx); }
+DECOMP_FUNC(0031BB50) { decomp::UIScreen_ExitOrClose(ctx); }
+DECOMP_FUNC(0031BC10) { decomp::UIScreen_EnterList(ctx); }
+DECOMP_FUNC(0031AAE0) { decomp::UIScreen_ExitClearList(ctx); }
+DECOMP_FUNC(0031AB60) { decomp::UIScreen_EnterBonus(ctx); }
+DECOMP_FUNC(0031AC10) { decomp::Save_HasFreeSpace(ctx); }
+DECOMP_FUNC(0031A860) { decomp::UIScreen_ExitOrCloseB(ctx); }
+DECOMP_FUNC(0031A6B0) { decomp::BonusViewer_Close(ctx); }
+DECOMP_FUNC(00318FB0) { decomp::HudCompPair_SetShown(ctx); }
+DECOMP_FUNC(0032DD30) { decomp::FE_ResumeGame(ctx); }
+DECOMP_FUNC(0032DD70) { decomp::FE_ResumeGameB(ctx); }
+DECOMP_FUNC(0032DD00) { decomp::FE_Reboot(ctx); }
+DECOMP_FUNC(0031F480) { decomp::UIScreen_EnterWithSound(ctx); }
+DECOMP_FUNC(00331550) { decomp::UIScreen_OnCommand(ctx); }
+DECOMP_FUNC(003310B0) { decomp::UIScreen_BackToMenu(ctx); }
