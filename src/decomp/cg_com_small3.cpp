@@ -293,7 +293,9 @@ void Stream_FindSkel(X86Context& c) {
     return Jump(c, 0x00290200);
 }
 
-// Stream_FindAnim (002902A0): / 0x00290350 (was FUN_00290350): the same for anims / the +0xa8 map (0x0095f636).
+// Stream_FindAnim (002902A0): an anim found by name (ebx) in the streamed zones: 0 while the flag at 0x0095f636 is
+// set; otherwise the zones listed into a frame array (0x0028FF70 when the third argument is set and 0x0095f638 is,
+// else 0x0028FB10), then each zone's +0x5c map searched (0x00290300 on, see below); 0 when none has it.
 void Stream_FindAnim(X86Context& c) {
     uint32_t ua = 0;
     SetLow8(c.eax, uint32_t(R8(0x95F636u)));
@@ -326,9 +328,9 @@ loc_002902F6:
     c.esi = 0u;
     ua = c.ebp;
     Push(c, c.edi);
-    if (int32_t(ua) > 0) {
-        c.ecx = c.ecx;
-    }
+    // 002902FD lea ecx, [ecx] (a no-op): with zones found the game runs on into the search over them, a function
+    // the recomp made of 0x290300 (it returns from this frame)
+    if (int32_t(ua) > 0) return Jump(c, 0x00290300);
     c.edi = Pop(c);
     c.esi = Pop(c);
     c.eax = 0u;
