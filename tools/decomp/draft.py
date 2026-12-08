@@ -340,6 +340,7 @@ def draft(addr, nm, plain=False):
     nexts = {ins[i][0]: (ins[i + 1][0] if i + 1 < len(ins) else None) for i in range(len(ins))}
     out = []  # [kind, text, va, asm]: kind 'code', 'label', 'goto' (if/goto line), 'flag' (a flag temporary)
     todo, flags, calls, loop, icall = 0, None, [], False, False
+    ran_on = None
     used_temps = set()
 
     def emit(kind, text, va=None, asm=None):
@@ -589,12 +590,20 @@ def draft(addr, nm, plain=False):
             todo += 1
         if line is not None:
             emit(kind, line, va, text)
+        # the generated code runs on from here into another function (a part of this one the recomp split off):
+        # it returns to this function's caller
+        m = re.search(r'\bsub_([0-9A-F]{8})\(ctx, base\); return; \}$', CODE.get((addr, va), ''))
+        if m and not mnem.startswith('j') and mnem not in ('call', 'ret'):
+            t = int(m.group(1), 16)
+            emit('code', 'return Jump(c, 0x%08X);' % t, va, 'runs on into %08X' % t)
+            calls.append((t, None))
+            ran_on = va
 
     # a call to itself is a loop too (a generated case can recurse without end)
     loop |= any(t == addr for t, _ in calls)
     # a function that runs on into the next one jumps there (it returns to this one's caller)
     last = ins[-1][1].split(' ')[0]
-    if last not in ('ret', 'jmp') and FALL.get(addr):
+    if last not in ('ret', 'jmp') and FALL.get(addr) and ran_on != ins[-1][0]:
         emit('code', 'return Jump(c, 0x%08X);' % FALL[addr], ins[-1][0], 'runs on into %08X' % FALL[addr])
         calls.append((FALL[addr], None))
     # labels never jumped to are dropped; a forward if-goto over a stretch with no labels and no gotos into it
