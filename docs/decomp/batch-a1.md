@@ -39,7 +39,7 @@
 | ScrNative_BoxTest_131180 (script code: the byte at the first argument: 1 when the three values worked out from the object's vector fields (0x6ff72745 through 0x12A500, 0xe2e8d8a5 through 0x12BCF0) and the vectors read through [0x922B20] (a difference projected on axes) each lie between their bounds, as a box test, else 0) | 0x00131180 | src/decomp/lahf_large.cpp | instruction by instruction (drafted); made-up cases: 200 hand 12 of 12 directions, 0 bad; play: 10 compared, 0 bad |
 
 Left out this round:
-- 0x0030B9E0 (the script threads' run, beside HudElem_SetShaderTimer; 254 instructions): it reads the time stamp
+- 0x0030B9E0 (a game frame step that clears the script wait lists and debug draws; 254 instructions): it reads the time stamp
   counter (rdtsc) and stores it (0x927318), so neither the play compare nor made-up cases can run it twice alike;
   it needs a check that leaves those two words out.
 - The front end setup functions' made-up cases: their panels' elements are called through vtables whose methods
