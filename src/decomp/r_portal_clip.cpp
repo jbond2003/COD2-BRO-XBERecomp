@@ -283,7 +283,7 @@ void R_ClipPortalWinding(X86Context& ctx) {
         x6 = F(S + 0x3C);
         x0 = F(S + 0x28);
         x3 = F(S + 0x2C) - F(kOrigin + 4);
-        x4 = F(S + 0x30);
+        x4 = F(S + 0x30), wrote4 = true;
         x6 = x6 - x5, WF(S + 0x78, x6);
         x6 = F(S + 0x40) - F(kOrigin), WF(S + 0x7C, x6);
         x6 = F(S + 0x44) - F(kOrigin + 4), WF(S + 0x80, x6);
