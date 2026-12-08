@@ -5231,6 +5231,7 @@
 | Anim_FillUnsetFloats (the anim parameters passed: each float equal to the unset value [0x922EAC] replaced by its default from the table at [0x922EE0] + 0x65C on (0x4B2AC0 lookups), then passed on) | 0x0016FA40 | src/decomp/lahf_large.cpp | instruction by instruction (drafted); made-up cases: 200 hand 12 of 12 directions, 0 bad; play: 10 compared, 0 bad |
 | Subtitle_Start (starts a subtitle unless one is shown ([0x95F5DC], al 0 then): a new speaker name (eax) copied to 0x926E44 resets the line count (0x926E7C) and time (0x92708C); the line's key is made with sprintf from the sound name (stack argument, else the default) and the count, its text found (Zone_FindByHash 0x2984F0, Loc_GetString 0x29D5F0) is copied to 0x926D80, and its times read from it (strtok 0x1EEEA4, atof 0x1EF056) into 0x926E74 on) | 0x0032F650 | src/decomp/lahf_large.cpp | instruction by instruction (drafted); made-up cases: 36 of 52 directions, 52 compared, 0 bad (the text lookup is the port's own, so the found paths come from the play); play: 10 compared, 0 bad |
 | ScrNative_BoxTest_131180 (script code: the byte at the first argument: 1 when the three values worked out from the object's vector fields (0x6ff72745 through 0x12A500, 0xe2e8d8a5 through 0x12BCF0) and the vectors read through [0x922B20] (a difference projected on axes) each lie between their bounds, as a box test, else 0) | 0x00131180 | src/decomp/lahf_large.cpp | instruction by instruction (drafted); made-up cases: 200 hand 12 of 12 directions, 0 bad; play: 10 compared, 0 bad |
+| nglDebugMesh_AddBox (the 24 corners of a box, six faces of four, appended to a debug mesh at start up) | 0x0006C2B0 | src/decomp/ngl_debugbox.cpp | instruction by instruction; tester 2500 made-up cases (2205 compared, 0 bad; NaN/denormal/huge sizes, index wraps, aliasing stores, mxcsr modes, real and stand-in 0x1D280); checked in play, 10 calls, all identical; planted change (centre re-read from a stale frame copy) caught in 19 of 1500 cases |
 
 ## Log
 
@@ -5684,3 +5685,4 @@
 - Large (team): an entity's every subsystem freed (1 function, `g_freeent.cpp`).
 - Large (team): ambient sound emitters' state machine (1 function, `snd_ambient.cpp`).
 - Small (a1 r21): FE_Setup* front end builders, 8 CRT hand cases, lahf/large leftovers; draft.py follows lahf/parity and mid-function run-ons (34 functions).
+- Large (team): the debug box mesh builder (1 function, `ngl_debugbox.cpp`).
