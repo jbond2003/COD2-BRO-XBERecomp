@@ -29,6 +29,7 @@ JCC = {'je': 'jz', 'jne': 'jnz', 'jae': 'jnb', 'jnc': 'jnb', 'jc': 'jb', 'jna': 
 
 _files = None
 FALL = {}
+CODE = {}  # (function, va): the generated translation of the instruction at va, on one line
 
 
 def listing(addr):
@@ -50,7 +51,10 @@ def listing(addr):
             m = re.match(r'\s+// ([0-9A-F]{8}) (.*)$', line)
             if m:
                 ins.append((int(m.group(1), 16), m.group(2).strip()))
+                CODE[(addr, ins[-1][0])] = ''
                 continue
+            if ins and not line.startswith('loc_'):
+                CODE[(addr, ins[-1][0])] += ' ' + line.strip()
             # the listing leaves out a memory operand's size when no register gives it (dec [eax+0x24]): the
             # generated code's access says it
             k = re.search(r'X86_MEM(8|16)\(', line)
@@ -196,6 +200,18 @@ def cond(jcc, flags):
     if not flags:
         return None
     kind, a, b, size = flags
+    if kind == 'ah':
+        # sahf: the flags from ah (sf 0x80, zf 0x40, pf 4, cf 1)
+        t = {'jz': 0x40, 'jb': 0x1, 'jbe': 0x41, 'jp': 0x4, 'js': 0x80}
+        n = {'jnz': 'jz', 'jnb': 'jb', 'jnbe': 'jbe', 'jnp': 'jp', 'jns': 'js'}
+        if jcc in t:
+            return '(%s & 0x%Xu) != 0' % (a, t[jcc])
+        if jcc in n:
+            return '(%s & 0x%Xu) == 0' % (a, t[n[jcc]])
+        return None
+    if jcc in ('jp', 'jnp') and kind != 'fcmp':
+        r = {'cmp': '%s - %s', 'test': '%s & %s'}.get(kind, '%s') % ((a, b) if kind in ('cmp', 'test') else (a,))
+        return '%sEvenParity(%s)' % ('' if jcc == 'jp' else '!', r)
     m = {8: '0xFFu', 16: '0xFFFFu'}.get(size)
     s = SIGNED.get(size, 'int32_t')
     if kind == 'cmp':
@@ -253,6 +269,55 @@ def negate(c):
 
 
 ARITH = {'add': '+', 'sub': '-', 'and': '&', 'or': '|', 'xor': '^'}
+FLAGNAMES = r'\b(?:cf|zf|sf|of|pf|af)\b'
+
+
+def from_generated(code):
+    """an instruction the draft does not know, taken over from its generated translation when that reads no CPU
+    flags and does not branch (x87 loads, stores and arithmetic, fnstsw, rep movs): (code, sets flags), or None"""
+    code = code.strip()
+    sets = bool(re.search(FLAGNAMES + r' = ', code))
+    code = re.sub(FLAGNAMES + r' = [^;]*;\s*', '', code)
+    if re.search(FLAGNAMES, code) or re.search(r'\bc[ab]\b|goto|return|x86_icall|X86_PUSH32|X86_POP32', code):
+        return None
+    for mac, ty in (('X86_MEMF32', 'float'), ('X86_MEMF64', 'double'), ('X86_MEM64', 'uint64_t'), ('X86_MEM32', 'uint32_t'), ('X86_MEM16', 'uint16_t'),
+                    ('X86_MEM8', 'uint8_t')):
+        code = code.replace(mac + '(', 'kernel::G<%s>(' % ty)
+    code = re.sub(r'\*X86_PTR\((\w+), ea\)', r'kernel::G<\1>(ea)', code)
+    code = re.sub(r'\bX87_ST\(', 'ST(c, ', code)
+    code = re.sub(r'\bctx\b', 'c', code)
+    code = re.sub(r'\bbase\b', 'kernel::g_base', code)
+    if 'X86_' in code:
+        return None
+    # the common shapes written plainly
+    m = re.match(r'\{ uint32_t ea = \(uint32_t\)\((.*?)\); kernel::G<float>\(ea\) = \(float\)ST\(c, 0\); x87_pop\(c\); \}$', code)
+    if m:
+        code = 'FstpF(c, %s);' % m.group(1)
+    m = re.match(r'\{ uint32_t ea = \(uint32_t\)\((.*?)\); x87_push\(c, \(double\)kernel::G<float>\(ea\)\); \}$', code)
+    if m:
+        code = 'x87_push(c, double(F(%s)));' % m.group(1)
+    code = re.sub(r'^\{ (x86_rep_(?:movs|stos)\(c, kernel::g_base, \d\);) \}$', r'\1', code)
+    return code, sets
+
+
+# helpers a draft may use, printed once before the drafts that need them (for the file's anonymous namespace)
+HELPERS = [
+    ('ST(c,', '// st(i) of the x87 stack\ninline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }'),
+    ('FstpF(', '// fstp dword [a]: st0 stored as a float and popped\ninline void FstpF(X86Context& c, uint32_t a) {\n'
+               '    kernel::G<float>(a) = float(ST(c, 0));\n    x87_pop(c);\n}'),
+    ('LahfOf(', '// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare\'s flags (zf 0x40, pf 4, cf 1;\n'
+                '// bit 1 is always set, sf and af clear)\ninline uint32_t LahfOf(double a, double b) {\n'
+                '    const bool un = a != a || b != b;\n'
+                '    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);\n}'),
+    ('EvenParity(', '// the parity flag: set when the low byte of a result has an even number of bits set\n'
+                    'inline bool EvenParity(uint32_t v) {\n    v &= 0xFF;\n    v ^= v >> 4;\n    v ^= v >> 2;\n    v ^= v >> 1;\n'
+                    '    return !(v & 1);\n}'),
+]
+
+
+def helpers(text):
+    """the helper definitions the drafts in text use"""
+    return '\n'.join(h for key, h in HELPERS if key in text or (key == 'ST(c,' and ('FstpF(' in text or 'ST(c, ' in text)))
 
 
 def draft(addr, nm, plain=False):
@@ -281,7 +346,7 @@ def draft(addr, nm, plain=False):
             return None
         kind, a, b, size, slot, after = flags
         ran = any(o[0] == 'code' for o in out[after:])
-        if not ran:
+        if not ran or a == 'da':
             return (kind, a, b, size)
         fl = kind == 'fcmp'
         ta, tb = ('fa', 'fb') if fl else ('ua', 'ub')
@@ -470,11 +535,44 @@ def draft(addr, nm, plain=False):
             elif mnem == 'cvtsi2ss':
                 d, s = Op(ops[0]), Op(ops[1], 32)
                 line = '%s.f[0] = float(int32_t(%s));' % (xmm(d), s.read())
+            elif mnem in ('fucomip', 'fcomip', 'fucomi', 'fcomi') and re.match(r'st0,st\(?\d\)?$', rest.replace(' ', '')):
+                # the compare's operands kept as doubles (the pop takes st0 away)
+                i = int(re.findall(r'\d', ops[1])[0])
+                emit('code', 'da = ST(c, 0); db = ST(c, %d);%s' % (i, ' x87_pop(c);' if mnem.endswith('p') else ''), va, text)
+                set_flags('fcmp', 'da', 'db', 64)
+                line, kind = None, 'none'
+            elif mnem == 'lahf':
+                f = use_flags()
+                if f and f[0] == 'fcmp':
+                    line = 'SetHigh8(c.eax, LahfOf(%s, %s));' % (f[1], f[2])
+                else:
+                    line = '// TODO: %s (flags not followed)' % text
+                    todo += 1
+            elif mnem == 'sahf':
+                set_flags('ah', '((c.eax >> 8) & 0xFF)', None, 8)
+                line, kind = None, 'none'
+            elif mnem == 'sbb' and len(ops) == 2 and ops[0] == ops[1] and ops[0] in REGS32:
+                f = use_flags()
+                cnd = cond('jb', f)
+                if cnd is None:
+                    line = '// TODO: %s (flags not followed)' % text
+                    todo += 1
+                else:
+                    line = 'c.%s = (%s) ? 0xFFFFFFFFu : 0u;' % (ops[0], cnd)
+                    flags = None
             elif mnem == 'nop':
                 line, kind = None, 'none'
             elif kind == 'code':
-                line = '// TODO: %s' % text
-                todo += 1
+                g = from_generated(CODE.get((addr, va), ''))
+                if g is None:
+                    line = '// TODO: %s' % text
+                    todo += 1
+                elif not g[0]:
+                    line, kind = None, 'none'  # no code (fwait)
+                else:
+                    line = g[0]
+                    if g[1]:
+                        flags = None
         except (ValueError, KeyError, IndexError, AttributeError) as e:
             line, kind = '// TODO: %s (%s)' % (text, e), 'code'
             todo += 1
@@ -548,7 +646,7 @@ def draft(addr, nm, plain=False):
     body = '\n'.join(lines)
     # the flag temporaries a branch needed (a compare's operands, kept past the code run between it and the branch)
     temps = ''
-    for ty, names_ in (('uint32_t', ('ua', 'ub')), ('float', ('fa', 'fb'))):
+    for ty, names_ in (('uint32_t', ('ua', 'ub')), ('float', ('fa', 'fb')), ('double', ('da', 'db'))):
         used = [n for n in names_ if re.search(r'\b%s\b' % n, body)]
         if used:
             temps += '    %s %s;\n' % (ty, ', '.join('%s = 0' % n for n in used))
@@ -575,6 +673,11 @@ def main():
     tests, only_list, plain = '--tests' in sys.argv, '--list' in sys.argv, '--plain' in sys.argv
     nm = names()
     drafts = []
+    if not only_list:
+        # the helpers come first: draft every function once to see which it uses
+        h = helpers(''.join((draft(int(a, 16), nm.get(int(a, 16)), plain) or ('',))[0] for a in args))
+        if h:
+            print('// helpers the drafts below use (in the file\'s anonymous namespace)\n%s\n' % h)
     for a in args:
         addr = int(a, 16)
         r = draft(addr, nm.get(addr), plain)
