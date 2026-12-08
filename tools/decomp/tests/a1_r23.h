@@ -3,9 +3,12 @@
 // serial above), stale handles, handles out of range and free slots. Client_IsLinkedTo (0x2F79D0: the second handle valid, stale,
 // out of range or of a free slot, linked or not), Actor_GetGoalPos (0x2F8480: no path, a path without or with a goal
 // node, whose lookup 0x145D0 is stood in), Actor_SetGoalRadius (0x2F86B0: no actor, radii around 20, NaN) and
-// Actor_Set268ByName (0x2F8B20: each of the three name compares, 0x11D820 stood in, true or false).
+// Actor_Set268ByName (0x2F8B20: each of the three name compares, 0x11D820 stood in, true or false). Then
+// src/decomp/scr_ent_api.cpp: Ent_GetAttachModel (0x2FACD0: attachments whose model's name goes to the out string,
+// 0x11DD20 stood in) and Ent_GetTeamString (0x2FB2B0: no handle, a live entity with the flag set or not, a stale or
+// out of range handle, whose null entity's +0x2a4 the runner's flat guest space reads as 0).
 
-DT_FN(002F79D0) DT_FN(002F8480) DT_FN(002F86B0) DT_FN(002F8B20)
+DT_FN(002F79D0) DT_FN(002F8480) DT_FN(002F86B0) DT_FN(002F8B20) DT_FN(002FACD0) DT_FN(002FB2B0)
 
 DT_SUITE(a1_r23) {
     using namespace dt;
@@ -66,6 +69,27 @@ DT_SUITE(a1_r23) {
             g_seq = {Pick({0, 1, 0x100}), Pick({0, 1, 0x100}), Pick({0, 1, 0x100})};
             Frame(c, live, {Ent(e), Buf(8)});
             DT_CASE(c, base, 002F8B20);
+        }
+    }
+    for (int k = 0; k < 300; k++) {
+        Reset();
+        // Ent_GetAttachModel: handle, out string, attachment index
+        {
+            const uint32_t e = Buf(0x500), idx = Rand() % 8;
+            W32(e + 0x3D8 + idx * 8, Buf(0x60));
+            Frame(c, live, {Ent(e), Buf(8), idx});
+            DT_CASE(c, base, 002FACD0);
+        }
+        // Ent_GetTeamString: handle (none, live, stale, out of range), out string in ecx
+        {
+            const uint32_t e = Buf(0x300);
+            W32(e + 0x2A4, Rand() % 2 ? 0x4000u : Rand() & ~0x4000u);
+            const uint32_t i = Rand() % 0x540, serial = Rand() % 0x100000;
+            W32(0x0097A968 + i * 8, e);
+            W32(0x0097A96C + i * 8, serial);
+            Frame(c, live, {Pick({0, serial << 12 | i, serial << 12 | i, (serial + 1) << 12 | i, serial << 12 | 0x7FF})});
+            c.ecx = Buf(8);
+            DT_CASE(c, base, 002FB2B0);
         }
     }
 }
