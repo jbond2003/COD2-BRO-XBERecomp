@@ -4856,6 +4856,7 @@
 | File_ServiceRequests (every reader of the table at 0x8bfe7c/0x8bfe80 polled (0xca150), the requests started or failed (0xca250) and completed (0xca380); whether any is still busy (+0x40)) | 0x000CA500 | src/decomp/sys_small2.cpp | made-up cases: 24 of 24 directions, 45 compared, 0 bad; not compared in play (host file requests and handles: run twice it kept the front end from loading the mission; skipped in check_run.sh) |
 | HandlePool_Init (a handle pool over a block of the count and item size given (power-of-two mask, a free and a used list), every item linked on the free list with its index; 0 for a bad count or size) | 0x000CB390 | src/decomp/sys_small2.cpp | made-up cases: 11 of 12 directions, 44 compared, 0 bad; not compared in play (host file requests and handles: run twice it kept the front end from loading the mission; skipped in check_run.sh) |
 | UIMovie_SetFrame (the movie panel's frame set on its pictures (+0x30, +0x28 through their +0x10 method) with the panel's flag +0x4e set by which one is shown (ret 4)) | 0x00315560 | src/decomp/ui_small.cpp | made-up cases: 18 of 18 directions, 48 compared, 0 bad; not compared in play (host file requests and handles: run twice it kept the front end from loading the mission; skipped in check_run.sh) |
+| AddWindingToConvexHull (a winding merged into a convex hull on a plane: each outside point replaces the hull edges it sees; old hull freed, new one allocated) | 0x2C10E0 | cm_hull.cpp | instruction by instruction, register-exact; not reached in play (110 s check, no call); 6,000 made-up cases (all 31 branches both ways), all identical; planted change (0x2C1320 jb -> jbe) caught, 43 bad in 1,500 |
 
 ## Log
 
@@ -5304,3 +5305,4 @@
 - Core/game: 220 small and mid-size CRT, engine, game, script, exception-handling, system and UI functions (11 files, drafter output); draft.py fixes.
 - Large (team): every model's skeleton: anim tree pose, NAL evaluation, base pose and the four root motion paths (1 function, `dobj_skel.cpp`).
 - Core/game: 131 small CRT, skip list, engine, UI, script builtin and lahf-compare functions (7 files).
+- Large (team): a winding's points added to a convex hull, with its heap windings (1 function, `cm_hull.cpp`).
