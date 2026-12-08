@@ -5194,6 +5194,7 @@
 | TossClientItems (the player's items dropped; in: EAX) | 0x00265500 | src/decomp/g_small4.cpp | instruction by instruction against the generated listing; branch search (autotest.py) 13 of 16 directions, 47 cases, all identical; 60 made-up cases, all identical |
 | G_PlayerMelee (the player's melee: view axis and origin, then the melee trace; in: EBX, ECX) | 0x00269700 | src/decomp/g_small4.cpp | instruction by instruction against the generated listing; branch search (autotest.py) 4 of 4 directions, 43 cases, all identical; 60 made-up cases, all identical |
 | Turret_ThinkAutoTarget (an automatic turret picks a sentient target, aims at it or tracks its target entity; in: EAX) | 0x0026CD70 | src/decomp/g_small4.cpp | instruction by instruction against the generated listing; branch search (autotest.py) 13 of 16 directions, 47 cases, all identical; 60 made-up cases, all identical |
+| G_FreeEntityContents (frees everything an entity holds: script object, block lists, memory, physics, model, ragdoll, sentient, corpse slot, handle, models, script strings) | 0x002EDA30 | src/decomp/g_freeent.cpp | instruction for instruction; tester 6000 made-up cases (fork test from the generated code, callees logged with return addresses), all identical; play check 50 calls, all identical; planted changes (jnl->jg at 0x2EDD94, skipped re-read at 0x2EDAEF, corpse slot 15 for 0 at 0x2EDC5F) all caught |
 
 ## Log
 
@@ -5644,3 +5645,4 @@
 - Core/game: 131 small CRT, skip list, engine, UI, script builtin and lahf-compare functions (7 files).
 - Large (team): a winding's points added to a convex hull, with its heap windings (1 function, `cm_hull.cpp`).
 - Small (0x200000-0x2F3FFF): 337 small actor, game, engine and loop functions drafted and checked with dtest, autotest and play (`*_small4.cpp`).
+- Large (team): an entity's every subsystem freed (1 function, `g_freeent.cpp`).
