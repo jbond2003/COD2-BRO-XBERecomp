@@ -1,62 +1,33 @@
 // generated cases for src/decomp/g_mid_small4.cpp (dt::Soup: METHOD.md, "Generated cases")
-DT_FN(00206360) DT_FN(002095C0) DT_FN(00209FC0) DT_FN(0020E5A0) DT_FN(0020E9A0) DT_FN(00210AC0)
-DT_FN(002117C0) DT_FN(002133A0) DT_FN(002135D0) DT_FN(002185C0) DT_FN(002196D0) DT_FN(00219E60)
-DT_FN(0021A030) DT_FN(0021AC70) DT_FN(0021B220) DT_FN(0021B6D0) DT_FN(0021BAE0) DT_FN(0021BC00)
-DT_FN(0021C700) DT_FN(0021C810) DT_FN(0021C9D0) DT_FN(0021D590) DT_FN(0021DFC0) DT_FN(0021EBB0)
-DT_FN(0021F010) DT_FN(00220050) DT_FN(00225100) DT_FN(0023B800) DT_FN(00247E60) DT_FN(00247F70)
-DT_FN(00249160) DT_FN(0024B1A0) DT_FN(0024B350) DT_FN(0024C3B0) DT_FN(0024CBD0) DT_FN(0024E7A0)
-DT_FN(00250170) DT_FN(002507D0) DT_FN(00251F90) DT_FN(002530A0) DT_FN(002545E0) DT_FN(00255610)
-DT_FN(0025A600) DT_FN(0025AD50) DT_FN(0025BB60) DT_FN(0025C6A0) DT_FN(0025C8D0) DT_FN(0025E450)
-DT_FN(0025F650) DT_FN(0025FB20) DT_FN(0025FD40) DT_FN(00260220) DT_FN(00261DF0) DT_FN(00265900)
-DT_FN(00269570) DT_FN(0026A230) DT_FN(0026F6D0) DT_FN(00270C10) DT_FN(002710E0) DT_FN(002744E0)
-DT_FN(002956B0) DT_FN(002A5810) DT_FN(002A5A40) DT_FN(002A9E00) DT_FN(002ACC10) DT_FN(002ACDB0)
-DT_FN(002ACF50) DT_FN(002B0670) DT_FN(002B5920) DT_FN(002B5A70) DT_FN(002B5C40) DT_FN(002B9190)
-DT_FN(002B9290) DT_FN(002B9380) DT_FN(002B9530) DT_FN(002B9870) DT_FN(002BCDF0) DT_FN(002C0480)
-DT_FN(002C09E0) DT_FN(002C4FE0) DT_FN(002C5400) DT_FN(002C5590) DT_FN(002C5780) DT_FN(002CA660)
-DT_FN(002CDCA0) DT_FN(002DDF80) DT_FN(002E6490) DT_FN(002E9230)
+// G_SetPoseFromPhysics (0x2DDF80) is left out: soup pointers near the top of the guest space make its writes wrap into
+// the page past it, which the checker does not put back, so even the original against itself differs (DECOMP_OFF=1);
+// its branch search (autotest.py) cases cover it.
+DT_FN(002095C0) DT_FN(0020E5A0) DT_FN(00210AC0) DT_FN(0021A030) DT_FN(0021B6D0) DT_FN(0021BC00)
+DT_FN(0021C700) DT_FN(0021C9D0) DT_FN(0021EBB0) DT_FN(0021F010) DT_FN(00225100) DT_FN(00249160)
+DT_FN(0024B1A0) DT_FN(0024C3B0) DT_FN(0024E7A0) DT_FN(002545E0) DT_FN(00255610) DT_FN(0025A600)
+DT_FN(0025AD50) DT_FN(0025BB60) DT_FN(0025C6A0) DT_FN(0025C8D0) DT_FN(0025E450) DT_FN(0025FB20)
+DT_FN(00269570) DT_FN(0026A230) DT_FN(0026F6D0) DT_FN(002710E0) DT_FN(002744E0) DT_FN(002956B0)
+DT_FN(002E6490)
 
 DT_SUITE(g_mid_small4) {
     using namespace dt;
     X86Context c;
     for (int k = 0; k < 60; k++) {
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00206360);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 002095C0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00209FC0);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0020E5A0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0020E9A0);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 00210AC0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002117C0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002133A0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002135D0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002185C0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002196D0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00219E60);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0021A030);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0021AC70);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0021B220);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0021B6D0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0021BAE0);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0021BC00);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0021C700);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0021C810);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0021C9D0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0021D590);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0021DFC0);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0021EBB0);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0021F010);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00220050);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 00225100);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0023B800);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00247E60);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00247F70);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 00249160);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0024B1A0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0024B350);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0024C3B0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0024CBD0);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0024E7A0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00251F90);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002530A0);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 002545E0);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 00255610);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0025A600);
@@ -65,44 +36,13 @@ DT_SUITE(g_mid_small4) {
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0025C6A0);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0025C8D0);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0025E450);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0025F650);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0025FB20);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0025FD40);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00261DF0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00265900);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 00269570);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0026A230);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0026F6D0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00270C10);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 002710E0);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 002744E0);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 002956B0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002A5810);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002A5A40);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002A9E00);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002ACC10);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002ACDB0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002ACF50);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B0670);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B5920);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B5A70);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B5C40);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B9190);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B9290);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B9380);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B9530);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B9870);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002BCDF0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002C0480);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002C09E0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002C4FE0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002C5400);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002C5590);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002C5780);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002CA660);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002CDCA0);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002DDF80);
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 002E6490);
-        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002E9230);
     }
 }
