@@ -284,6 +284,7 @@ def from_generated(code):
                     ('X86_MEM8', 'uint8_t')):
         code = code.replace(mac + '(', 'kernel::G<%s>(' % ty)
     code = re.sub(r'\*X86_PTR\((\w+), ea\)', r'kernel::G<\1>(ea)', code)
+    code = re.sub(r'\bc\b', 'c_', code)  # a local of the generated code named c (shrd's count) would hide the context
     code = re.sub(r'\bX87_ST\(', 'ST(c, ', code)
     code = re.sub(r'\bctx\b', 'c', code)
     code = re.sub(r'\bbase\b', 'kernel::g_base', code)
