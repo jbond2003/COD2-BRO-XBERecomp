@@ -6,7 +6,7 @@
 // Written in the game's own frame (the slots its callees see) with the registers as the game leaves them at each
 // call and on return: the stand-ins and the checker see the same registers, the frame words above each call and
 // xmm0-7. The packed products and sums keep the game's operand order (a NaN in both operands comes from the first).
-// The game's 0x08 path runs on into a split-off part (0x00077088) mid-iteration; here it is the loop below.
+// The game's 0x08 path runs on into a split-off part (0x00077088) in its first bone, which finishes the function.
 // Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
 // code is rebuilt from the game's own code.
 #include <xmmintrin.h>
@@ -192,69 +192,60 @@ void SkinWorld(X86Context& c, uint32_t S, uint32_t node, uint32_t section) {
     } while (i < R32(c.ecx));
 }
 
-// flags 8: mesh bone * instance bone. The game constructs the bone's rows twice (into the inverse's buffer, then
-// into the array) and reads the instance bone again after the first.
-void SkinBones(X86Context& c, uint32_t S, uint32_t section) {
+// flags 8: mesh bone * instance bone. The game runs on into a split-off part (0x00077088) in the first bone, after
+// its row 0: that part does the rest of the bone (constructing the rows twice and reading the instance bone again
+// after the first), its own copy of the loop over the bones, the rows sent and the return. Here the first bone up
+// to there, with the registers, frame and flags the part reads; true when it ran (the function has returned).
+bool SkinBones(X86Context& c, uint32_t S, uint32_t section) {
     const uint32_t count_ptr = section + 8;
     c.ecx = R32(count_ptr);
     c.eax = count_ptr;
     W32(S + kIndex, 0);
     W32(S + kCountPtr, count_ptr);
-    if (c.ecx == 0) return;
+    if (c.ecx == 0) return false;
     W32(S + kOut, kMatrices);
-    uint32_t i = 0;
-    do {
-        const uint32_t bone = BoneOffset(section, i);
-        const uint32_t a = bone + R32(S + kMeshBones);
-        const uint32_t b = bone + R32(S + kInstanceBones);
-        W32(S + kA, a);
-        const V A[3] = {Load4(a), Load4(a + 0x10), Load4(a + 0x20)};
-        const V B[3] = {Load4(b), Load4(b + 0x10), Load4(b + 0x20)};
-        const V r0 = Rotate(B, A[0]);
-        const V r1 = Rotate(B, A[1]);
-        // row 2, its terms as the registers hold them at the call
-        const V z2 = Mul(B[2], Lane(A[2], 2));
-        const V y2 = Mul(B[1], Lane(A[2], 1));
-        const V x = Lane(A[2], 0);
-        const V r2 = Add(Add(Mul(B[0], x), y2), z2);
-        c.eax = B[2].u[3];
-        c.edx = B[2].u[2];
-        c.ebx = b + 0x20;
-        c.esi = b;
-        c.edi = b + 0x10;
-        c.ecx = S + kBuffer;
-        c.xmm[0] = r2;
-        c.xmm[1] = x;
-        c.xmm[2] = z2;
-        c.xmm[3] = y2;
-        Construct(c, c.ecx, 0x000771F0);
-        // row 3 from the instance bone read again
-        const V B2[4] = {Load4(b), Load4(b + 0x10), Load4(b + 0x20), Load4(b + 0x30)};
-        const V a3 = Load4(R32(S + kA) + 0x30);
-        const V r3 = Transform(B2, a3);
-        const Transposed t = Transpose(r0, r1, r2, r3);
-        c.eax = S + kArray;
-        c.ecx = B2[3].u[3];
-        c.edx = R32(S + kA);
-        c.esi = b + 0x30;
-        c.xmm[0] = t.ys;
-        c.xmm[1] = t.zs;
-        c.xmm[2] = t.zhi;
-        c.xmm[3] = r3;
-        c.xmm[4] = t.hi;
-        c.xmm[5] = r1;
-        c.xmm[6] = t.xs;
-        Construct(c, c.eax, 0x000773EF);
-        const uint32_t out = R32(S + kOut);
-        StoreRows(out, t);
-        c.esi = S + kArray + 0x30;
-        c.edi = out + 0x30;
-        c.edx = out + 0x30;
-        c.ecx = R32(S + kCountPtr);
-        c.eax = ++i;
-        W32(S + kOut, out + 0x30);
-        W32(S + kIndex, i);
-    } while (i < R32(c.ecx));
+    const uint32_t bone = BoneOffset(section, R32(S + kIndex));
+    const uint32_t a = bone + R32(S + kMeshBones);
+    const uint32_t b = bone + R32(S + kInstanceBones);
+    const V A0 = Load4(a);
+    Store4(S + 0x20, A0);
+    const V A1 = Load4(a + 0x10);
+    Store4(S + 0x1B0, A1);
+    W32(S + kA, a);
+    Store4(S + 0x130, Load4(a + 0x20));  // A2
+    const V B0 = Load4(b);
+    Store4(S + 0x100, B0);
+    const V B1 = Load4(b + 0x10);
+    Store4(S + 0x60, B1);
+    const V B2 = Load4(b + 0x20);
+    Store4(S + 0x30, B2);
+    // row 0, its terms as the registers hold them at the run-on
+    const V z = Mul(B2, Lane(A0, 2));
+    const V y = Mul(B1, Lane(A0, 1));
+    const V x = Lane(A0, 0);
+    const V r0 = Add(Add(Mul(B0, x), y), z);
+    Store4(S + 0x150, Load4(b));       // B0 again
+    W32(S + 0x170, R32(b + 0x10));     // B1.x, B1.y (the part copies z and w)
+    c.eax = R32(b + 0x14);
+    W32(S + 0x174, c.eax);
+    c.edx = R32(b + 0x18);
+    c.ecx = b + 0x10;
+    c.ebx = b + 0x20;
+    c.esi = b;
+    c.edi = b + 0x10;
+    c.xmm[0] = r0;
+    c.xmm[1] = x;
+    c.xmm[2] = z;
+    c.xmm[3] = y;
+    // the flags of 00076F72 add eax, 0x20 (eax the mesh bone)
+    const uint32_t r = a + 0x20;
+    c.cf = r < a;
+    c.of = ((a ^ r) & (0x20u ^ r)) >> 31 & 1;
+    c.zf = r == 0;
+    c.sf = r >> 31 & 1;
+    c.pf = X86_PARITY(r);
+    Jump(c, 0x00077088);  // 00077081 runs on into 00077088
+    return true;
 }
 
 // flags 0x10: the instance bone (copied to the frame, then transposed)
@@ -369,8 +360,9 @@ void nglSetSkinningConstants(X86Context& c) {
     c.eax = flags;
     if (flags & 4)
         SkinWorld(c, S, node, section);
-    else if (flags & 8)
-        SkinBones(c, S, section);
+    else if (flags & 8) {
+        if (SkinBones(c, S, section)) return;
+    }
     else if (flags & 0x10)
         SkinInstance(c, S, section);
     else
