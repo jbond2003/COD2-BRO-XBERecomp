@@ -4721,6 +4721,7 @@
 | UIText_SetLocalizedLabel (the same through the +0x78 method (ret 4)) | 0x0032F5B0 | src/decomp/ui_small.cpp | made-up cases: 3 of 6 directions, 42 compared, 0 bad; play into Oran: 100 calls, 0 bad |
 | UIText_SetLocalizedLabel2 (the same as UIText_SetLocalizedLabel, a second copy (ret 4)) | 0x0032F600 | src/decomp/ui_small.cpp | made-up cases: 3 of 6 directions, 42 compared, 0 bad; play into Oran: 10 calls, 0 bad |
 | Panel_CreatePicture (a panel picture made from its text description (0x32c0b0): the object (vtable 0x82a2c0) set up, its text and methods run and pushed on the panel's list (0x138c0)) | 0x0032FBD0 | src/decomp/game_mid.cpp | made-up cases: 0 of 24 directions, 0 compared, 0 bad; play into Oran: 10 calls, 0 bad |
+| DObj_UpdateSkeletons (every model of an object re-posed: from its anim tree into its clip state and bones, or its base pose; then the owner's root motion into its tag link, its record or its axis and origin) | 0x2DF880 | src/decomp/dobj_skel.cpp | register-exact in the game's frame; tester fork test 6000 cases (live, modified and made-up DObjs, 42 of 43 branches both ways, the 43rd unreachable), bad 0; checked in play, 300 calls, all identical; planted changes (0x2DFABF jb to jbe, rsqrtss one ulp) caught; reviewer line-by-line |
 
 ## Log
 
@@ -5167,3 +5168,4 @@
 - Tools: autotest.py, branch-covering made-up cases searched automatically on the no-game tester (no functions).
 - Large (team): a trace against every visible bone's hit box of a model, by class priority (1 function, `dobj_trace.cpp`).
 - Core/game: 220 small and mid-size CRT, engine, game, script, exception-handling, system and UI functions (11 files, drafter output); draft.py fixes.
+- Large (team): every model's skeleton: anim tree pose, NAL evaluation, base pose and the four root motion paths (1 function, `dobj_skel.cpp`).
