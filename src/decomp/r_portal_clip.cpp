@@ -46,6 +46,17 @@ constexpr uint32_t kMagic = 0x5F3759DFu;
 
 void WF(uint32_t a, float v) { W32(a, Bits(v)); }
 
+// mulss / addss with the game's operand order: when both are NaN the first one's comes out, so the host compiler
+// must not swap them (it treats * and + as commutable)
+inline float Mul(float a, float b) {
+    __asm__("mulss %1, %0" : "+x"(a) : "x"(b));
+    return a;
+}
+inline float Add(float a, float b) {
+    __asm__("addss %1, %0" : "+x"(a) : "x"(b));
+    return a;
+}
+
 void SetXmm(X86Context& ctx, int i, float v) {
     ctx.xmm[i].u[0] = Bits(v);
     ctx.xmm[i].u[1] = ctx.xmm[i].u[2] = ctx.xmm[i].u[3] = 0;
@@ -58,11 +69,11 @@ float Rsqrt(uint32_t S, uint32_t guess, float len, float half, float three_halve
     const int32_t bits = int32_t(R32(S + kLenBits)) >> 1;
     W32(S + guess, kMagic - uint32_t(bits));
     y = F(S + guess);
-    const float h = len * half;
-    t = y * y;
-    t = t * h;
+    const float h = Mul(len, half);
+    t = Mul(y, y);
+    t = Mul(t, h);
     float r = three_halves - t;
-    r = r * y;
+    r = Mul(r, y);
     return r;
 }
 
@@ -80,45 +91,45 @@ bool Project(uint32_t p, int copy, float one, float& y2, float y3, float& sx, fl
     float w, t;
     switch (copy) {
     case 0:
-        w = z * F(kRowW + 8), t = y * F(kRowW + 4), w = w + t, t = F(kRowW) * x, w = w + t;
+        w = Mul(z, F(kRowW + 8)), t = Mul(y, F(kRowW + 4)), w = Add(w, t), t = Mul(F(kRowW), x), w = Add(w, t);
         break;
     case 3:
-        w = x * F(kRowW), t = z * F(kRowW + 8), w = w + t, t = y * F(kRowW + 4), w = w + t;
+        w = Mul(x, F(kRowW)), t = Mul(z, F(kRowW + 8)), w = Add(w, t), t = Mul(y, F(kRowW + 4)), w = Add(w, t);
         break;
     case 4:
-        w = y * F(kRowW + 4), t = z * F(kRowW + 8), w = w + t, t = F(kRowW) * x, w = w + t;
+        w = Mul(y, F(kRowW + 4)), t = Mul(z, F(kRowW + 8)), w = Add(w, t), t = Mul(F(kRowW), x), w = Add(w, t);
         break;
     default:
-        w = x * F(kRowW), t = z * F(kRowW + 8), w = w + t, t = F(kRowW + 4) * y, w = w + t;
+        w = Mul(x, F(kRowW)), t = Mul(z, F(kRowW + 8)), w = Add(w, t), t = Mul(F(kRowW + 4), y), w = Add(w, t);
         break;
     }
-    w = w + F(kRowW + 0xC);
+    w = Add(w, F(kRowW + 0xC));
     if (w > g(kZero)) return false;
     const float inv = one / w;
     switch (copy) {
     case 0:
-        sx = z * F(kRowX + 8), t = y * F(kRowX + 4), sx = sx + t, t = F(kRowX) * x, sx = sx + t;
-        sy = z * y2, t = y * F(kRowY + 4), sy = sy + t, t = F(kRowY) * x, sy = sy + t;
+        sx = Mul(z, F(kRowX + 8)), t = Mul(y, F(kRowX + 4)), sx = Add(sx, t), t = Mul(F(kRowX), x), sx = Add(sx, t);
+        sy = Mul(z, y2), t = Mul(y, F(kRowY + 4)), sy = Add(sy, t), t = Mul(F(kRowY), x), sy = Add(sy, t);
         y2 = F(kRowY + 8);
         break;
     case 3:
-        sx = x * F(kRowX), t = z * F(kRowX + 8), sx = sx + t, t = y * F(kRowX + 4), sx = sx + t;
-        sy = x * F(kRowY), t = z * y2, sy = sy + t, t = y * F(kRowY + 4), sy = sy + t;
+        sx = Mul(x, F(kRowX)), t = Mul(z, F(kRowX + 8)), sx = Add(sx, t), t = Mul(y, F(kRowX + 4)), sx = Add(sx, t);
+        sy = Mul(x, F(kRowY)), t = Mul(z, y2), sy = Add(sy, t), t = Mul(y, F(kRowY + 4)), sy = Add(sy, t);
         y2 = F(kRowY + 8);
         break;
     case 4:
-        sx = y * F(kRowX + 4), t = z * F(kRowX + 8), sx = sx + t, t = F(kRowX) * x, sx = sx + t;
-        sy = y * F(kRowY + 4), t = z * y2, sy = sy + t, t = F(kRowY) * x, sy = sy + t;
+        sx = Mul(y, F(kRowX + 4)), t = Mul(z, F(kRowX + 8)), sx = Add(sx, t), t = Mul(F(kRowX), x), sx = Add(sx, t);
+        sy = Mul(y, F(kRowY + 4)), t = Mul(z, y2), sy = Add(sy, t), t = Mul(F(kRowY), x), sy = Add(sy, t);
         break;
     default:
-        sx = x * F(kRowX), t = z * F(kRowX + 8), sx = sx + t, t = F(kRowX + 4) * y, sx = sx + t;
-        sy = x * F(kRowY), t = z * y2, sy = sy + t, t = F(kRowY + 4) * y, sy = sy + t;
+        sx = Mul(x, F(kRowX)), t = Mul(z, F(kRowX + 8)), sx = Add(sx, t), t = Mul(F(kRowX + 4), y), sx = Add(sx, t);
+        sy = Mul(x, F(kRowY)), t = Mul(z, y2), sy = Add(sy, t), t = Mul(F(kRowY + 4), y), sy = Add(sy, t);
         break;
     }
-    sx = sx + F(kRowX + 0xC);
-    sx = sx * inv;
-    sy = sy + y3;
-    sy = sy * inv;
+    sx = Add(sx, F(kRowX + 0xC));
+    sx = Mul(sx, inv);
+    sy = Add(sy, y3);
+    sy = Mul(sy, inv);
     return true;
 }
 
@@ -129,50 +140,50 @@ void EdgeNormal(uint32_t S, int k, int copy, float half, float three_halves) {
     float p, q, len, y, t;
     switch (copy) {
     case 0:
-        p = F(b + 4) * F(a + 8), q = F(b + 8) * F(a + 4), WF(n, p - q);
-        p = F(b + 8) * F(a), q = F(a + 8) * F(b), WF(n + 4, p - q);
-        p = F(b) * F(a + 4), q = F(a) * F(b + 4), p = p - q, WF(n + 8, p);
-        len = p * p, q = F(n + 4) * F(n + 4), len = len + q, q = F(n) * F(n), len = len + q;
+        p = Mul(F(b + 4), F(a + 8)), q = Mul(F(b + 8), F(a + 4)), WF(n, p - q);
+        p = Mul(F(b + 8), F(a)), q = Mul(F(a + 8), F(b)), WF(n + 4, p - q);
+        p = Mul(F(b), F(a + 4)), q = Mul(F(a), F(b + 4)), p = p - q, WF(n + 8, p);
+        len = Mul(p, p), q = Mul(F(n + 4), F(n + 4)), len = Add(len, q), q = Mul(F(n), F(n)), len = Add(len, q);
         break;
     case 1:
-        p = F(a + 8) * F(b + 4), q = F(b + 8) * F(a + 4), WF(n, p - q);
-        p = F(b + 8) * F(a), q = F(a + 8) * F(b), WF(n + 4, p - q);
-        p = F(a + 4) * F(b), q = F(b + 4) * F(a), p = p - q, WF(n + 8, p);
+        p = Mul(F(a + 8), F(b + 4)), q = Mul(F(b + 8), F(a + 4)), WF(n, p - q);
+        p = Mul(F(b + 8), F(a)), q = Mul(F(a + 8), F(b)), WF(n + 4, p - q);
+        p = Mul(F(a + 4), F(b)), q = Mul(F(b + 4), F(a)), p = p - q, WF(n + 8, p);
         break;
     case 2:
-        p = F(a + 8) * F(b + 4), q = F(b + 8) * F(a + 4), WF(n, p - q);
-        p = F(b + 8) * F(a), q = F(b) * F(a + 8), WF(n + 4, p - q);
-        p = F(b) * F(a + 4), q = F(b + 4) * F(a), p = p - q, WF(n + 8, p);
+        p = Mul(F(a + 8), F(b + 4)), q = Mul(F(b + 8), F(a + 4)), WF(n, p - q);
+        p = Mul(F(b + 8), F(a)), q = Mul(F(b), F(a + 8)), WF(n + 4, p - q);
+        p = Mul(F(b), F(a + 4)), q = Mul(F(b + 4), F(a)), p = p - q, WF(n + 8, p);
         break;
     case 3:
-        p = F(a + 8) * F(b + 4), q = F(b + 8) * F(a + 4), WF(n, p - q);
-        p = F(a) * F(b + 8), q = F(b) * F(a + 8), WF(n + 4, p - q);
-        p = F(b) * F(a + 4), q = F(a) * F(b + 4), p = p - q, WF(n + 8, p);
+        p = Mul(F(a + 8), F(b + 4)), q = Mul(F(b + 8), F(a + 4)), WF(n, p - q);
+        p = Mul(F(a), F(b + 8)), q = Mul(F(b), F(a + 8)), WF(n + 4, p - q);
+        p = Mul(F(b), F(a + 4)), q = Mul(F(a), F(b + 4)), p = p - q, WF(n + 8, p);
         break;
     default:
-        p = F(b + 4) * F(a + 8), q = F(b + 8) * F(a + 4), WF(n, p - q);
-        p = F(a) * F(b + 8), q = F(b) * F(a + 8), WF(n + 4, p - q);
-        p = F(b) * F(a + 4), q = F(a) * F(b + 4), p = p - q, WF(n + 8, p);
+        p = Mul(F(b + 4), F(a + 8)), q = Mul(F(b + 8), F(a + 4)), WF(n, p - q);
+        p = Mul(F(a), F(b + 8)), q = Mul(F(b), F(a + 8)), WF(n + 4, p - q);
+        p = Mul(F(b), F(a + 4)), q = Mul(F(a), F(b + 4)), p = p - q, WF(n + 8, p);
         break;
     }
     if (copy != 0) {  // (x * x + z * z) + y * y
-        const float z2 = p * p;
-        len = F(n) * F(n), len = len + z2, q = F(n + 4) * F(n + 4), len = len + q;
+        const float z2 = Mul(p, p);
+        len = Mul(F(n), F(n)), len = Add(len, z2), q = Mul(F(n + 4), F(n + 4)), len = Add(len, q);
     }
     const float r = Rsqrt(S, kScratch, len, half, three_halves, y, t);
     switch (copy) {
     case 0:
-        WF(n, F(n) * r), WF(n + 4, F(n + 4) * r), WF(n + 8, F(n + 8) * r);
+        WF(n, Mul(F(n), r)), WF(n + 4, Mul(F(n + 4), r)), WF(n + 8, Mul(F(n + 8), r));
         break;
     case 1:
     case 3:
-        WF(n, F(n) * r), WF(n + 4, r * F(n + 4)), WF(n + 8, F(n + 8) * r);
+        WF(n, Mul(F(n), r)), WF(n + 4, Mul(r, F(n + 4))), WF(n + 8, Mul(F(n + 8), r));
         break;
     case 2:
-        WF(n, r * F(n)), WF(n + 4, r * F(n + 4)), WF(n + 8, F(n + 8) * r);
+        WF(n, Mul(r, F(n))), WF(n + 4, Mul(r, F(n + 4))), WF(n + 8, Mul(F(n + 8), r));
         break;
     default:
-        WF(n, F(n) * r), WF(n + 4, F(n + 4) * r), WF(n + 8, r * F(n + 8));
+        WF(n, Mul(F(n), r)), WF(n + 4, Mul(F(n + 4), r)), WF(n + 8, Mul(r, F(n + 8)));
         break;
     }
 }
@@ -238,12 +249,12 @@ void R_ClipPortalWinding(X86Context& ctx) {
             x5 = c < 2 ? x7 : F(S + kMaxX);
             x4 = (c == 1 || c == 2) ? F(S + kMinY) : F(S + kMaxY);
             const uint32_t m = kInverse;
-            x0 = F(m + 0x10) * x4, x1 = F(m) * x5, x0 = x0 + x1, x0 = x0 + F(m + 0x30);
-            x1 = F(m + 0x14) * x4, x2 = F(m + 4) * x5, x1 = x1 + x2, x1 = x1 + F(m + 0x34);
-            x2 = F(m + 0x18) * x4, x3 = F(m + 8) * x5, x2 = x2 + x3, x2 = x2 + F(m + 0x38);
-            x3 = F(m + 0x1C) * x4, x4 = F(m + 0xC) * x5, x3 = x3 + x4, x3 = x3 + F(m + 0x3C);
+            x0 = Mul(F(m + 0x10), x4), x1 = Mul(F(m), x5), x0 = Add(x0, x1), x0 = Add(x0, F(m + 0x30));
+            x1 = Mul(F(m + 0x14), x4), x2 = Mul(F(m + 4), x5), x1 = Add(x1, x2), x1 = Add(x1, F(m + 0x34));
+            x2 = Mul(F(m + 0x18), x4), x3 = Mul(F(m + 8), x5), x2 = Add(x2, x3), x2 = Add(x2, F(m + 0x38));
+            x3 = Mul(F(m + 0x1C), x4), x4 = Mul(F(m + 0xC), x5), x3 = Add(x3, x4), x3 = Add(x3, F(m + 0x3C));
             x4 = x6 / x3;
-            x0 = x0 * x4, x1 = x1 * x4, x2 = x2 * x4;
+            x0 = Mul(x0, x4), x1 = Mul(x1, x4), x2 = Mul(x2, x4);
             const uint32_t corner = S + kCorners + 12 * c;
             WF(corner, x0), WF(corner + 4, x1), WF(corner + 8, x2);
         }
@@ -301,38 +312,38 @@ void R_ClipPortalWinding(X86Context& ctx) {
         ecx = S + 0x6C;               // the corner's z, the next corner after it
         W32(S + kScratch, 4);
         do {
-            x0 = F(ecx + 8) * F(ecx), x3 = F(ecx + 0xC) * F(ecx - 4), x0 = x0 - x3;
-            x3 = F(ecx + 4) * F(ecx);
+            x0 = Mul(F(ecx + 8), F(ecx)), x3 = Mul(F(ecx + 0xC), F(ecx - 4)), x0 = x0 - x3;
+            x3 = Mul(F(ecx + 4), F(ecx));
             WF(plane - 4, x0);
-            x0 = F(ecx + 0xC) * F(ecx - 8), x0 = x0 - x3;
-            x3 = F(ecx + 8) * F(ecx - 8);
+            x0 = Mul(F(ecx + 0xC), F(ecx - 8)), x0 = x0 - x3;
+            x3 = Mul(F(ecx + 8), F(ecx - 8));
             WF(plane, x0);
-            x0 = F(ecx - 4) * F(ecx + 4), x0 = x0 - x3;
+            x0 = Mul(F(ecx - 4), F(ecx + 4)), x0 = x0 - x3;
             WF(plane + 4, x0);
             // (y * y + x * x) + z * z
             x4 = F(plane - 4);
             x3 = x0;
-            x0 = F(plane), x0 = x0 * x0;
-            x5 = x4 * x4, x0 = x0 + x5;
-            x4 = x3 * x3, x0 = x0 + x4;
+            x0 = F(plane), x0 = Mul(x0, x0);
+            x5 = Mul(x4, x4), x0 = Add(x0, x5);
+            x4 = Mul(x3, x3), x0 = Add(x0, x4);
             x0 = Rsqrt(S, kMaxX, x0, x1, x2, x4, x5);
-            x3 = x0 * F(plane - 4), WF(plane - 4, x3);
-            x3 = x0 * F(plane);
-            x0 = x0 * F(plane + 4);
+            x3 = Mul(x0, F(plane - 4)), WF(plane - 4, x3);
+            x3 = Mul(x0, F(plane));
+            x0 = Mul(x0, F(plane + 4));
             WF(plane, x3), WF(plane + 4, x0);
             bool dropped = false;
             for (int32_t i = 0; i < n; i++) {
                 const uint32_t e = S + kNormals + 12 * i;
-                x0 = F(e) * F(plane - 4), x3 = F(e + 8) * F(plane + 4), x0 = x0 + x3;
-                x3 = F(e + 4) * F(plane), x0 = x0 + x3;
+                x0 = Mul(F(e), F(plane - 4)), x3 = Mul(F(e + 8), F(plane + 4)), x0 = Add(x0, x3);
+                x3 = Mul(F(e + 4), F(plane)), x0 = Add(x0, x3);
                 if (x0 > F(cvar2 + 0x1C)) {
                     dropped = true;
                     break;
                 }
             }
             if (!dropped) {
-                x0 = F(kOrigin + 8) * F(plane + 4), x3 = F(kOrigin + 4) * F(plane), x0 = x0 + x3;
-                x3 = F(kOrigin) * F(plane - 4), x0 = x0 + x3;
+                x0 = Mul(F(kOrigin + 8), F(plane + 4)), x3 = Mul(F(kOrigin + 4), F(plane)), x0 = Add(x0, x3);
+                x3 = Mul(F(kOrigin), F(plane - 4)), x0 = Add(x0, x3);
                 WF(plane + 8, x0);
                 PlaneBytes(plane - 4);
                 x0 = F(plane + 8) - x6, WF(plane + 8, x0);
@@ -353,35 +364,35 @@ void R_ClipPortalWinding(X86Context& ctx) {
         const int copy = k < full ? ((k & 3) == 0 ? 0 : 1) : 2;
         if (copy == 0) {  // (z * z + x * x) + y * y
             x0 = F(e + 8), x2 = F(e), x1 = F(e + 4);
-            x4 = x0 * x0, x0 = x2 * x2, x4 = x4 + x0, x0 = x1 * x1, x4 = x4 + x0;
+            x4 = Mul(x0, x0), x0 = Mul(x2, x2), x4 = Add(x4, x0), x0 = Mul(x1, x1), x4 = Add(x4, x0);
         } else if (copy == 1) {  // (z * z + y * y) + x * x
             x1 = F(e + 8), x0 = F(e + 4), x2 = F(e);
-            x4 = x1 * x1, x1 = x0 * x0, x0 = x2, x4 = x4 + x1, x0 = x0 * x2, x4 = x4 + x0;
+            x4 = Mul(x1, x1), x1 = Mul(x0, x0), x0 = x2, x4 = Add(x4, x1), x0 = Mul(x0, x2), x4 = Add(x4, x0);
         } else {  // (z * z + y * y) + x * x
             x0 = F(e + 8), x1 = F(e + 4), x2 = F(e);
-            x4 = x0 * x0, x0 = x1 * x1, x4 = x4 + x0, x0 = x2 * x2, x4 = x4 + x0;
+            x4 = Mul(x0, x0), x0 = Mul(x1, x1), x4 = Add(x4, x0), x0 = Mul(x2, x2), x4 = Add(x4, x0);
         }
         wrote4 = true;
         if (x4 == x3) continue;  // NaN is kept
         x0 = F(e + 8);
         if (copy == 2) {
             WF(plane + 8, x0), WF(plane, x2), WF(plane + 4, x1);
-            x0 = x0 * F(kOrigin + 8);
+            x0 = Mul(x0, F(kOrigin + 8));
             x4 = F(kOrigin);
-            x1 = x1 * F(kOrigin + 4);
-            x4 = x4 * x2;
-            x0 = x0 + x4, x0 = x0 + x1;
+            x1 = Mul(x1, F(kOrigin + 4));
+            x4 = Mul(x4, x2);
+            x0 = Add(x0, x4), x0 = Add(x0, x1);
         } else {
             WF(plane + 8, x0);
             x1 = x2;
             x2 = F(e + 4);
             WF(plane, x1), WF(plane + 4, x2);
             if (copy == 0) {
-                x0 = x0 * F(kOrigin + 8), x1 = x1 * F(kOrigin), x0 = x0 + x1;
-                x1 = F(kOrigin + 4), x1 = x1 * x2, x0 = x0 + x1;
+                x0 = Mul(x0, F(kOrigin + 8)), x1 = Mul(x1, F(kOrigin)), x0 = Add(x0, x1);
+                x1 = F(kOrigin + 4), x1 = Mul(x1, x2), x0 = Add(x0, x1);
             } else {
-                x0 = x0 * F(kOrigin + 8), x2 = x2 * F(kOrigin + 4), x1 = x1 * F(kOrigin);
-                x0 = x0 + x2, x0 = x0 + x1;
+                x0 = Mul(x0, F(kOrigin + 8)), x2 = Mul(x2, F(kOrigin + 4)), x1 = Mul(x1, F(kOrigin));
+                x0 = Add(x0, x2), x0 = Add(x0, x1);
             }
         }
         WF(plane + 0xC, x0);
