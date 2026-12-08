@@ -1,0 +1,103 @@
+// generated cases for src/decomp/g_loop_small4.cpp (dt::Soup: METHOD.md, "Generated cases")
+DT_FN(00204930) DT_FN(00205B20) DT_FN(00205DD0) DT_FN(0020FD20) DT_FN(00218EE0) DT_FN(00219180)
+DT_FN(0021AE00) DT_FN(0021F920) DT_FN(002207F0) DT_FN(00225010) DT_FN(002255D0) DT_FN(00225AE0)
+DT_FN(00225C80) DT_FN(00226120) DT_FN(00226310) DT_FN(002264F0) DT_FN(00229930) DT_FN(00229C90)
+DT_FN(00230350) DT_FN(00230390) DT_FN(00231770) DT_FN(00233B80) DT_FN(00236D30) DT_FN(0023B7B0)
+DT_FN(00245930) DT_FN(00249010) DT_FN(00249B90) DT_FN(00249CD0) DT_FN(00249FD0) DT_FN(0024C9F0)
+DT_FN(0024CB10) DT_FN(0024E980) DT_FN(0024FE10) DT_FN(00250010) DT_FN(00250960) DT_FN(00250BF0)
+DT_FN(00251140) DT_FN(00251240) DT_FN(002513C0) DT_FN(0025B4D0) DT_FN(0025B6B0) DT_FN(0025B8A0)
+DT_FN(0025DFC0) DT_FN(00262040) DT_FN(00262B40) DT_FN(00262BA0) DT_FN(00262D70) DT_FN(00269CB0)
+DT_FN(00269D80) DT_FN(00271210) DT_FN(0028BB50) DT_FN(0028C380) DT_FN(002A99A0) DT_FN(002A9DB0)
+DT_FN(002AB0B0) DT_FN(002AE840) DT_FN(002AFC00) DT_FN(002B0600) DT_FN(002B0760) DT_FN(002B07E0)
+DT_FN(002B0B90) DT_FN(002B0DD0) DT_FN(002B1060) DT_FN(002B12A0) DT_FN(002B1EB0) DT_FN(002B49A0)
+DT_FN(002B6A70) DT_FN(002B7900) DT_FN(002B82D0) DT_FN(002B86B0) DT_FN(002B99F0) DT_FN(002C08C0)
+DT_FN(002C0950) DT_FN(002C1FF0) DT_FN(002C3870) DT_FN(002C38C0) DT_FN(002C3960) DT_FN(002C5260)
+DT_FN(002C5310) DT_FN(002C5700) DT_FN(002C5920) DT_FN(002C5EF0) DT_FN(002C5FF0) DT_FN(002CEAD0)
+DT_FN(002E8BB0) DT_FN(002E9120) DT_FN(002E91F0) DT_FN(002E9370) DT_FN(002EE4D0) DT_FN(002A84E0)
+DT_FN(002A8580)
+
+DT_SUITE(g_loop_small4) {
+    using namespace dt;
+    X86Context c;
+    for (int k = 0; k < 60; k++) {
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00205B20);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0020FD20);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00218EE0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00219180);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0021AE00);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0021F920);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002207F0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00225010);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002255D0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00225AE0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00225C80);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00226120);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00226310);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002264F0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00229930);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00229C90);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00230350);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00230390);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00231770);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00233B80);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00236D30);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0023B7B0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00249010);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00249B90);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00249CD0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00249FD0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0024C9F0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0024CB10);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0024E980);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0024FE10);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00250010);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00251140);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002513C0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0025B4D0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0025B6B0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0025B8A0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0025DFC0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00262040);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00262B40);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00262BA0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00262D70);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00269D80);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 00271210);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 0028C380);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002A99A0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002A9DB0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002AB0B0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002AE840);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002AFC00);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B0600);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B0760);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B07E0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B0B90);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B0DD0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B1060);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B12A0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B49A0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B6A70);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B82D0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B86B0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002B99F0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002C08C0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002C0950);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002C1FF0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002C3870);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002C38C0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002C3960);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002C5260);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002C5310);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002C5700);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002C5920);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002C5EF0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002C5FF0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002CEAD0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002E8BB0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002E9120);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002E91F0);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002E9370);
+        Soup(), SoupFrame(c, live), DT_CASE(c, base, 002EE4D0);
+    }
+}

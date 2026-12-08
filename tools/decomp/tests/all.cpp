@@ -16,3 +16,8 @@
 #include "sv_cm_small3.h"
 #include "eng_small.h"
 #include "rest_small.h"
+#include "ai_live_small4.h"
+#include "g_small4.h"
+#include "eng_small4.h"
+#include "g_loop_small4.h"
+#include "g_mid_small4.h"

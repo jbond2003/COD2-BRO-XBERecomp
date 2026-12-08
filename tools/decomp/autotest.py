@@ -1,0 +1,565 @@
+#!/usr/bin/env python3
+"""autotest.py ADDR... --snap SNAPSHOT: branch-covering made-up cases for decompiled functions, found by search
+(METHOD.md, "Branch-covering cases").
+
+For each function it reads the generated body (generated/game, sub_ADDR), numbers every direction of every
+conditional branch (taken / not taken) and every switch case, and writes an instrumented copy of the body (the
+"probe") that marks the directions a run takes and logs compare operands, memory reads and indirect call targets.
+It writes a test file (.local/autotest/at_tests.cpp) with the probes, stand-ins for the callees the suites do not
+stand in for yet, and the hand-written suites of tools/decomp/tests (all.cpp), and runs it with dtest_run.sh on the
+snapshot. In it (tools/decomp/autotest.h) the hand-written cases are measured first (their DT_CASE runs the probe as
+the original), then each function's inputs are searched until every direction is taken or the budget is spent, and
+the kept inputs are compared original against decomp through the checker. Prints a report per function: directions
+taken by the hand-written cases and by the search, out of all, the compare result, and each direction not taken with
+its instruction and generated line.
+
+  --snap FILE     the snapshot (tools/decomp/dtest_snap.sh); default .local/autotest/snap.bin
+  --execs N       search runs per function (default 4000)        --secs S   seconds per function (default 40)
+  --extra N       variants of the kept inputs added to the compared cases (default 40)
+  --no-hand       do not run the hand-written suites (no "hand" numbers)
+  --corpus DIR    write each function's cases to DIR/ADDR.txt (default .local/autotest/corpus)
+  --replay DIR    compare the cases saved in DIR instead of searching
+  --gen-only      write the files, do not build or run
+  --verbose       print each kept input's coverage as the search goes
+  --random        a baseline: fresh random inputs only (as many runs), no search
+  --strict        stand-ins log every register, return address and stack word, as in the hand-written suites
+                  (default: only the registers and arguments each callee reads, frame addresses as one marker)
+env: CXX and DTEST_GEN as for dtest_run.sh (the compiler line, the generated objects' folder)
+"""
+import glob, os, re, struct, subprocess, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+GEN = os.path.join(ROOT, 'generated/game')
+OUT = os.path.join(ROOT, '.local/autotest')
+XBE = os.path.join(ROOT, 'assets/default.xbe')
+if not os.path.exists(XBE):
+    XBE = os.path.join(ROOT, 'assets/assets/default.xbe')
+
+IF_RE = re.compile(r'^(\s*)if \((.*)\) \{ (X86_BARRIER\(\); )?goto (loc_\w+); \}$')
+CASE_RE = re.compile(r'^(\s*)case (0x[0-9A-F]+)u: (.*)$')
+SWITCH_RE = re.compile(r'^(\s*)switch \((.*)\) \{$')
+INSN_RE = re.compile(r'^\s*// ([0-9A-F]{8}) (.*)$')
+
+
+class Image:
+    """the xbe's sections, to read the jump tables and the constants the body names"""
+    def __init__(self, path):
+        self.data, self.secs = b'', []
+        if not os.path.exists(path):
+            return
+        d = self.data = open(path, 'rb').read()
+        base = struct.unpack_from('<I', d, 0x104)[0]
+        n, sh = struct.unpack_from('<II', d, 0x11C)
+        for i in range(n):
+            fl, va, vs, ra, rs, na = struct.unpack_from('<IIIIII', d, sh - base + i * 56)
+            self.secs.append((va, vs, ra, rs))
+
+    def dword(self, va):
+        for v, vs, ra, rs in self.secs:
+            if v <= va and va + 4 <= v + min(vs, rs):
+                return struct.unpack_from('<I', self.data, ra + va - v)[0]
+        return None
+
+
+def bodies(addrs):
+    """{addr: (file, first line number, [lines])} of the generated functions"""
+    pats = ['X86_FUNC(__imp__sub_%08X) {' % a for a in addrs]
+    r = subprocess.run(['grep', '-l', '-F'] + sum([['-e', p] for p in pats], []) + sorted(glob.glob(GEN + '/x86_recomp.*.cpp')),
+                       capture_output=True, text=True).stdout.split()
+    out = {}
+    want = {p: a for p, a in zip(pats, addrs)}
+    for f in r:
+        lines = open(f, errors='replace').read().split('\n')
+        for i, l in enumerate(lines):
+            if l in want:
+                e = next(j for j in range(i, len(lines)) if lines[j] == '}')
+                out[want[l]] = (f, i + 1, lines[i:e + 1])
+    return out
+
+
+def ret_stub():
+    """a function that only returns (a known target for a made-up indirect call)"""
+    for f in sorted(glob.glob(GEN + '/x86_recomp.*.cpp'))[:40]:
+        src = open(f, errors='replace').read()
+        for m in re.finditer(r'X86_FUNC\(__imp__sub_([0-9A-F]{8})\) \{\n((?:.*\n){1,8}?)\}\n', src):
+            ins = re.findall(r'// [0-9A-F]{8} (.*)', m.group(2))
+            if ins == ['ret']:
+                return int(m.group(1), 16)
+    return 0
+
+
+def probe(addr, body, img):
+    """the instrumented copy, the directions [(addr, insn, which, line)], pair, switch indices, constants"""
+    f, first, lines = body
+    out, dirs, pair, sw, consts = [], [], [], [], set()
+    last = ('', '')
+    cases_of = {}  # switch first dir -> table
+    bytemap = {}   # switch first dir -> the byte table its index comes from
+    hist = []      # (instruction, its comment's place in out)
+    cur_switch = None
+    for n, l in enumerate(lines):
+        line = first + n
+        if n == 0:
+            out.append('static void at_probe_%08X(X86Context& __restrict ctx, uint8_t* base) {' % addr)
+            continue
+        m = INSN_RE.match(l)
+        if m:
+            hist.append((m.group(2), len(out)))
+            last = (m.group(1), m.group(2))
+            for c in re.findall(r'0x([0-9A-Fa-f]+)', m.group(2)):
+                v = int(c, 16) & 0xFFFFFFFF
+                consts.add(v)
+                dv = img.dword(v) if 0x7B2FE0 <= v < 0x98FB80 else None
+                if dv is not None:
+                    consts.add(dv)
+            for c in re.findall(r'(?<![\w.])(-?\d+)(?![\w.])', m.group(2).split(' ', 1)[-1]):
+                consts.add(int(c) & 0xFFFFFFFF)
+        m = IF_RE.match(l)
+        if m:
+            k = len(dirs)
+            dirs.append((last[0], last[1], 'taken', line))
+            dirs.append((last[0], last[1], 'not taken', line))
+            pair += [k + 1, k]
+            l = '%sif (%s) { at::Hit(%d, ca, cb); %sgoto %s; } at::Hit(%d, ca, cb);' % (m.group(1), m.group(2), k, m.group(3) or '', m.group(4), k + 1)
+        m = SWITCH_RE.match(l)
+        if m:
+            cur_switch = len(dirs)
+            t = re.search(r'ctx\.(\w+) \* 4u \+ 0x([0-9A-F]+)u', m.group(2))
+            if t:
+                cases_of[cur_switch] = int(t.group(2), 16)
+                b = re.match(r'movzx (\w+), byte ptr \[(\w+)\+0x([0-9A-F]+)\]$', hist[-2][0]) if len(hist) > 1 else None
+                if b and b.group(1) == t.group(1):
+                    # the index is a byte of a table at the input register: log that register, before the movzx
+                    bytemap[cur_switch] = int(b.group(3), 16)
+                    out.insert(hist[-2][1], '%sat::Sw(%d, ctx.%s);' % (m.group(1), cur_switch, b.group(2)))
+                else:
+                    out.append('%sat::Sw(%d, ctx.%s);' % (m.group(1), cur_switch, t.group(1)))
+        m = CASE_RE.match(l)
+        if m and cur_switch is not None:
+            k = len(dirs)
+            dirs.append((last[0], last[1], 'case 0x%08X' % int(m.group(2), 16), line))
+            pair.append(-1 - cur_switch)
+            l = '%scase %su: at::Hit(%d, 0, 0); %s' % (m.group(1), m.group(2), k, m.group(3))
+            table = cases_of.get(cur_switch)
+            if table is not None:
+                target = int(m.group(2), 16)
+                for i in range(1024):
+                    v = img.dword(table + 4 * i)
+                    if v is None or not (addr <= v < addr + 0x100000):
+                        break
+                    if v == target:
+                        if cur_switch in bytemap:
+                            sw += [(k, p) for p in range(256) if (img.dword(bytemap[cur_switch] + p) or 0) & 0xFF == i][:16]
+                        else:
+                            sw.append((k, i))
+        l = l.replace('bool u = a != a || b != b;', 'bool u = a != a || b != b; at::FCmp(a, b);')
+        out.append(l)
+    consts = sorted(consts)[:600]
+    return out, dirs, pair, sw, consts
+
+
+def callees(addr, body):
+    """the functions the body calls (a return address pushed first), and those it jumps to (no return address)"""
+    text = '\n'.join(body[2])
+    called = {int(x, 16) for x in re.findall(r'X86_PUSH32\(0x[0-9A-F]+u\); sub_([0-9A-F]{8})\(ctx, base\)', text)}
+    every = {int(x, 16) for x in re.findall(r'(?<![_\w])sub_([0-9A-F]{8})\(ctx, base\)', text)}
+    return sorted(called - {addr}), sorted(every - called - {addr})
+
+
+def pops(body):
+    """what the function's ret pops past its return address"""
+    for l in body[2]:
+        m = INSN_RE.match(l)
+        if m and m.group(2).startswith('ret'):
+            a = m.group(2).split()
+            return int(a[1], 16) if len(a) > 1 else 0
+    return None
+
+
+R32 = ['eax', 'ecx', 'edx', 'ebx', 'esi', 'edi', 'ebp']
+SUB = {'ax': 'eax', 'al': 'eax', 'ah': 'eax', 'cx': 'ecx', 'cl': 'ecx', 'ch': 'ecx', 'dx': 'edx', 'dl': 'edx',
+       'dh': 'edx', 'bx': 'ebx', 'bl': 'ebx', 'bh': 'ebx', 'si': 'esi', 'di': 'edi', 'bp': 'ebp'}
+WRITE_ONLY = {'mov', 'movzx', 'movsx', 'lea', 'movss', 'movsd', 'movaps', 'movups', 'movd', 'movq', 'pop', 'cvtsi2ss',
+              'cvttss2si', 'cvtss2si', 'cvtss2sd', 'cvtsd2ss', 'cvtsi2sd', 'cvttsd2si', 'sqrtss', 'rsqrtss', 'rcpss'}
+READ_ONLY = {'cmp', 'test', 'comiss', 'ucomiss', 'push', 'bt'}
+
+
+def regs_in(text):
+    out = set()
+    for w in re.findall(r'\b([a-z]{2,3}|xmm[0-7])\b', text):
+        if w in R32:
+            out.add(w)
+        elif w in SUB:
+            out.add(SUB[w])
+        elif w.startswith('xmm'):
+            out.add(w)
+    return out
+
+
+def insn_regs(t):
+    """the registers an instruction reads and writes (approximately: enough to find a callee's register inputs)"""
+    mn = t.split(' ', 1)[0]
+    ops = [o.strip() for o in t.split(' ', 1)[1].split(',')] if ' ' in t else []
+    if mn in ('rep', 'repe', 'repne'):
+        op = ops[0] if ops else ''
+        uses = {'ecx', 'edi'} | ({'eax'} if op.startswith(('stos', 'scas')) else {'esi'})
+        return mn, ops, uses, {'ecx', 'edi'} | ({'esi'} if 'esi' in uses else set())
+    src, dst = set(), set()
+    same = len(ops) == 2 and ops[0] == ops[1] and mn in ('xor', 'sub', 'pxor', 'xorps', 'sbb')
+    for k, o in enumerate(ops):
+        if '[' in o:
+            src |= regs_in(o[o.index('['):])
+        elif k == 0:
+            r = regs_in(o)
+            partial = False  # a write of al, ax and the like counts as a write of the whole register
+            if mn == 'push':
+                pass  # a register kept, or room made on the stack: not counted as an input
+            elif mn in READ_ONLY:
+                src |= r
+            elif (mn in WRITE_ONLY and not partial) or same or mn.startswith('set'):
+                dst |= r
+            else:
+                src |= r
+                dst |= r
+        elif not (same and k == 1):
+            src |= regs_in(o)
+    if mn == 'or' and len(ops) == 2 and ops[1] in ('0xFFFFFFFF', '-1'):
+        src -= regs_in(ops[0])
+    if mn == 'cdq':
+        src.add('eax'), dst.add('edx')
+    if mn == 'lahf' or (mn == 'fnstsw' and ops == ['ax']):
+        dst.add('eax')
+    if mn == 'sahf':
+        src.add('eax')
+    if mn in ('div', 'idiv'):
+        src |= {'eax', 'edx'}
+    if mn in ('div', 'idiv', 'mul') or (mn == 'imul' and len(ops) == 1):
+        src.add('eax'), dst.update({'eax', 'edx'})
+    if mn == 'call':
+        dst |= {'eax', 'ecx', 'edx'} | {'xmm%d' % i for i in range(8)}
+    return mn, ops, src, dst
+
+
+def callee_info(body):
+    """the registers live at a callee's entry (bits 0-6 eax..ebp, 8-15 xmm0-7), its stack arguments, and whether it
+    returns on the x87 stack, from its generated listing"""
+    if body is None:
+        return 0xFF7F, 6, 0
+    ins, labels = [], set()
+    for l in body[2][1:]:
+        m = re.match(r'loc_([0-9A-F]{8}):', l)
+        if m:
+            labels.add(int(m.group(1), 16))
+        m = INSN_RE.match(l)
+        if m:
+            ins.append((int(m.group(1), 16),) + insn_regs(m.group(2)) + (m.group(2),))
+    if not ins:
+        return 0xFF7F, 6, 0
+    allr = set(R32) | {'xmm%d' % i for i in range(8)}
+    # blocks: from each leader (the entry, each label, each instruction after a jump or ret)
+    lead = {0} | {i for i, x in enumerate(ins) if x[0] in labels}
+    lead |= {i + 1 for i, x in enumerate(ins) if (x[1].startswith('j') or x[1] == 'ret') and i + 1 < len(ins)}
+    starts = sorted(lead)
+    at = {ins[i][0]: k for k, i in enumerate(starts)}
+    blocks = []
+    for k, i in enumerate(starts):
+        e = starts[k + 1] if k + 1 < len(starts) else len(ins)
+        use, de = set(), set()
+        for x in ins[i:e]:
+            use |= x[3] - de
+            de |= x[4]
+        last = ins[e - 1]
+        succ, extra = [], set()
+        mn, ops = last[1], last[2]
+        if mn == 'ret':
+            pass
+        elif mn.startswith('j'):
+            tgt = int(ops[0], 16) if ops and re.match(r'0x[0-9A-F]+$', ops[0]) else None
+            if tgt is not None and tgt in at:
+                succ.append(at[tgt])
+            elif tgt is None:
+                succ += list(range(len(starts)))  # a jump table
+            else:
+                extra = set(R32)  # a jump into another function: what it reads is not known
+            if mn != 'jmp' and k + 1 < len(starts):
+                succ.append(k + 1)
+        elif k + 1 < len(starts):
+            succ.append(k + 1)
+        blocks.append((use | extra, de, succ))
+    live = [set() for _ in blocks]
+    changed = True
+    while changed:
+        changed = False
+        for k in range(len(blocks) - 1, -1, -1):
+            use, de, succ = blocks[k]
+            out = set().union(*[live[j] for j in succ]) if succ else set()
+            new = (use | (out - de)) & allr
+            if new != live[k]:
+                live[k], changed = new, True
+    reads = live[0]
+    # stack arguments: [esp+K] (or [ebp+K] after mov ebp, esp) past the return address; the x87 depth at the rets
+    delta, ebp_at, nargs, depth, x87_rets = 0, None, 0, 0, []
+    for _, mn, ops, _, _, t in ins:
+        if delta is None:
+            pass
+        elif mn == 'and' and ops and ops[0] == 'esp':
+            delta = None  # esp aligned: its offsets are no longer known
+        elif mn == 'push':
+            delta += 4
+        elif mn == 'pop':
+            delta -= 4
+        elif mn in ('sub', 'add') and len(ops) == 2 and ops[0] == 'esp' and re.match(r'0x[0-9A-F]+$|\d+$', ops[1]):
+            delta += int(ops[1], 0) * (1 if mn == 'sub' else -1)
+        elif mn == 'mov' and ops == ['ebp', 'esp']:
+            ebp_at = delta
+        for reg, base in (('esp', delta), ('ebp', ebp_at)):
+            if base is None:
+                continue
+            for k in re.findall(r'\[' + reg + r'\+(0x[0-9A-F]+|\d+)\]', t):
+                off = int(k, 0) - base
+                if off >= 4:
+                    nargs = max(nargs, (off - 4) // 4 + 1)
+        if re.match(r'f(i?ld|ld[z1]|ldpi|ldl2e|ldlg2|ldln2)$', mn):
+            depth += 1
+        elif mn in ('fcompp', 'fucompp'):
+            depth -= 2
+        elif re.match(r'f\w*p$', mn):
+            depth -= 1
+        if mn == 'ret':
+            x87_rets.append(depth)
+            if len(ops) == 1:
+                nargs = max(nargs, int(ops[0], 0) // 4)
+    mask = 0
+    for i, r in enumerate(R32):
+        if r in reads:
+            mask |= 1 << i
+    for i in range(8):
+        if 'xmm%d' % i in reads:
+            mask |= 1 << (8 + i)
+    x87 = 1 if x87_rets and x87_rets[0] == 1 else 0
+    return mask, min(nargs, 6), x87
+
+
+def hooked(addrs):
+    if not addrs:
+        return {}
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools/decomp/hooked.py')] + ['%X' % a for a in addrs],
+                       capture_output=True, text=True).stdout
+    return {int(m.group(1), 16): m.group(2) for m in re.finditer(r'^([0-9A-Fa-f]+): (.*)$', r, re.M)}
+
+
+def sdk_overrides(addrs):
+    out = set()
+    text = subprocess.run(['grep', '-rhoE', r'X86_FUNC\(sub_[0-9A-F]{8}\)', os.path.join(ROOT, 'sdk/runtime')],
+                          capture_output=True, text=True).stdout
+    for m in re.finditer(r'sub_([0-9A-F]{8})', text):
+        out.add(int(m.group(1), 16))
+    # library functions the runtime implements itself (HLE_...(Name, ...)), placed by generated/game/image_symbols.h
+    hle = set(re.findall(r'HLE_[A-Z_]+\(([A-Za-z0-9_]+)', subprocess.run(
+        ['grep', '-rhoE', r'HLE_[A-Z_]+\([A-Za-z0-9_]+', os.path.join(ROOT, 'sdk/runtime')], capture_output=True, text=True).stdout))
+    syms = os.path.join(GEN, 'image_symbols.h')
+    if os.path.exists(syms):
+        for m in re.finditer(r'#define SYM_(\w+) ([0-9A-F]{8})', open(syms).read()):
+            if m.group(1) in hle:
+                out.add(int(m.group(2), 16))
+    return out & set(addrs)
+
+
+def names():
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, os.path.join(ROOT, 'tools/decomp'))
+    try:
+        import draft
+        return draft.names()
+    except Exception:
+        return {}
+
+
+def main():
+    argv = sys.argv[1:]
+    opt = {}
+    addrs = []
+    flags = {'--no-hand', '--gen-only', '--verbose', '--random', '--strict'}
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in flags:
+            opt[a] = True
+        elif a.startswith('--'):
+            opt[a] = argv[i + 1]
+            i += 1
+        else:
+            addrs.append(int(a, 16))
+        i += 1
+    if not addrs:
+        print(__doc__)
+        return 2
+    snap = os.path.abspath(opt.get('--snap', os.path.join(OUT, 'snap.bin')))
+    os.makedirs(OUT, exist_ok=True)
+    img = Image(XBE)
+    nm = names()
+    found = bodies(addrs)
+    for a in addrs:
+        if a not in found:
+            print('%08X: no generated function' % a)
+    addrs = [a for a in addrs if a in found]
+    kinds = hooked(addrs)
+    for a in addrs:
+        if 'decompiled' not in kinds.get(a, ''):
+            print('%08X: not decompiled (%s): its cases compare the original with itself' % (a, kinds.get(a, '?')))
+
+    # the hand-written suites' functions and stand-ins
+    tests = os.path.join(ROOT, 'tools/decomp/tests')
+    suite_text = '\n'.join(open(f).read() for f in glob.glob(tests + '/*.h'))
+    have_fn = {int(x, 16) for x in re.findall(r'DT_FN\(([0-9A-F]{8})\)', suite_text)}
+    have_stand = {int(x, 16) for x in re.findall(r'^STANDIN\w*\(([0-9A-F]{8})', open(tests + '/standins.h').read(), re.M)}
+    jumped = sorted({c for a in addrs for c in callees(a, found[a])[1]})
+    all_calls = sorted({c for a in addrs for c in callees(a, found[a])[0]} - set(jumped))
+    calls = [c for c in all_calls if c not in have_stand]
+    cbodies = bodies(all_calls)
+    ckinds = hooked(calls)
+    sdk = sdk_overrides(calls)
+    stub = ret_stub()
+
+    src = ['// generated by tools/decomp/autotest.py (never committed): the hand-written suites, stand-ins for the other',
+           '// callees, an instrumented copy of each function\'s generated body and the search suite (autotest.h)',
+           '#include "%s/tools/decomp/tests/all.cpp"' % ROOT, '#include "%s/tools/decomp/autotest.h"' % ROOT,
+           '#include "x86_recomp_shared.h"', '']
+    notes = ['%08X is jumped to (a part of the function, or a tail call): runs as itself%s' % (
+        c, ' (but standins.h stands in for it: the cases may differ)' if c in have_stand else '') for c in jumped]
+    for c in calls:
+        k = ckinds.get(c, '')
+        if c in cbodies and any(re.search(r'// [0-9A-F]{8} (xchg esp,|xchg \w+, esp|mov esp, e[acd]x)', l) for l in cbodies[c][2]):
+            notes.append('callee %08X moves esp (a stack probe): runs as itself' % c)
+            continue
+        if 'overridden' in k or c in sdk:
+            notes.append('callee %08X runs as itself (%s)' % (c, k or 'overridden in sdk/runtime'))
+            continue
+        if c not in cbodies:
+            notes.append('callee %08X has no generated function: runs as itself' % c)
+            continue
+        p = pops(cbodies[c])
+        if p is None:
+            notes.append('callee %08X: no ret found, stand-in pops 0' % c)
+            p = 0
+        src.append('STANDIN%s(%08X, 0x%X)' % ('_D' if 'decompiled' in k else '', c, p))
+    src += ['DT_FN(%08X)' % a for a in addrs if a not in have_fn]
+    src += ['', '#pragma push_macro("X86_MEM8")', '#pragma push_macro("X86_MEM16")', '#pragma push_macro("X86_MEM32")',
+            '#pragma push_macro("X86_MEM64")', '#pragma push_macro("X86_MEMF32")', '#pragma push_macro("X86_MEMF64")',
+            '#undef X86_MEM8', '#undef X86_MEM16', '#undef X86_MEM32', '#undef X86_MEM64', '#undef X86_MEMF32', '#undef X86_MEMF64',
+            '#define X86_MEM8(a) (*(uint8_t*)at::Rd(base, (uint32_t)(a), 1))',
+            '#define X86_MEM16(a) (*(x86_u16u*)at::Rd(base, (uint32_t)(a), 2))',
+            '#define X86_MEM32(a) (*(x86_u32u*)at::Rd(base, (uint32_t)(a), 4))',
+            '#define X86_MEM64(a) (*(x86_u64u*)at::Rd(base, (uint32_t)(a), 8))',
+            '#define X86_MEMF32(a) (*(x86_f32u*)at::Rd(base, (uint32_t)(a), 4))',
+            '#define X86_MEMF64(a) (*(x86_f64u*)at::Rd(base, (uint32_t)(a), 8))',
+            '#define x87_compare(c, x, y) (at::FCmp((x), (y)), x87_compare(c, x, y))',
+            '#define x86_icall(c, b, t) at::ICall(c, b, t)', '#pragma GCC diagnostic push',
+            '#pragma GCC diagnostic ignored "-Wunused-variable"', '#pragma GCC diagnostic ignored "-Wunused-label"',
+            '#pragma GCC diagnostic ignored "-Wunused-but-set-variable"', '']
+    tables = []
+    info = {}
+    for a in addrs:
+        lines, dirs, pair, sw, consts = probe(a, found[a], img)
+        if len(dirs) > 8000:
+            print('%08X: %d directions, more than autotest.h keeps (kMaxDirs)' % (a, len(dirs)))
+            return 1
+        info[a] = dirs
+        src += lines + ['']
+        name = nm.get(a, '-')
+        tables += ['static const int at_pair_%08X[] = {%s};' % (a, ', '.join(map(str, pair or [0]))),
+                   'static const uint32_t at_sw_%08X[] = {%s};' % (a, ', '.join('%du, %du' % x for x in sw) + (', ' if sw else '') + '0xFFFFFFFFu'),
+                   'static const uint32_t at_consts_%08X[] = {%s};' % (a, ', '.join('0x%Xu' % c for c in consts) or '0'),
+                   'static at::Reg at_reg_%08X(0x%08X, "%s", at_probe_%08X, __imp__sub_%08X, dt_run_%08X, %d, at_pair_%08X, at_sw_%08X, at_consts_%08X, %d, 0x%X);'
+                   % (a, a, name, a, a, a, len(dirs), a, a, a, len(consts), stub)]
+        with open(os.path.join(OUT, '%08X.dirs' % a), 'w') as fo:
+            for k, (va, insn, which, line) in enumerate(dirs):
+                fo.write('%d %s %s | %s | %s:%d\n' % (k, va, insn, which, os.path.relpath(found[a][0], ROOT), line))
+    src += ['#pragma GCC diagnostic pop', '#undef x87_compare', '#undef x86_icall', '#pragma pop_macro("X86_MEM8")', '#pragma pop_macro("X86_MEM16")',
+            '#pragma pop_macro("X86_MEM32")', '#pragma pop_macro("X86_MEM64")', '#pragma pop_macro("X86_MEMF32")',
+            '#pragma pop_macro("X86_MEMF64")', ''] + tables
+    # what each callee reads (the loose stand-in log)
+    src += ['', 'static const struct AtCallees {', '    AtCallees() {']
+    target_files = {kinds[a].split('decompiled in ', 1)[1].split(';')[0] for a in addrs if 'decompiled in ' in kinds.get(a, '')}
+    ckinds_all = hooked(all_calls)
+    for c in all_calls:
+        m_, n_, x_ = callee_info(cbodies.get(c))
+        src.append('        dt::Callees()[0x%08X] = {0x%X, %d, %d};' % (c, m_, n_, x_))
+        k = ckinds_all.get(c, '')
+        if 'decompiled in ' in k and k.split('decompiled in ', 1)[1].split(';')[0] not in target_files:
+            src.append('        dt::StandD().insert(0x%08X);  // decompiled in another file: reached through its stand-in' % c)
+    src += ['    }', '} at_callees;']
+    src += ['', 'DT_SUITE(autotest) { at::RunAll(live, base); }', '']
+    test = os.path.join(OUT, 'at_tests.cpp')
+    open(test, 'w').write('\n'.join(src))
+    for n_ in notes:
+        print(n_)
+    print('wrote %s: %d functions, %d directions, %d new stand-ins' % (os.path.relpath(test, ROOT), len(addrs),
+          sum(len(d) for d in info.values()), sum(1 for l in src if l.startswith('STANDIN'))))
+    if opt.get('--gen-only'):
+        return 0
+    if not os.path.exists(snap):
+        print('no snapshot at %s (tools/decomp/dtest_snap.sh)' % snap)
+        return 1
+
+    env = dict(os.environ)
+    env.setdefault('DTEST_TIMEOUT', '7200')
+    env_args = ['AT_ONLY=' + ','.join('%08X' % a for a in addrs), 'AT_EXECS=' + opt.get('--execs', '4000'),
+                'AT_SECS=' + opt.get('--secs', '40'), 'AT_EXTRA=' + opt.get('--extra', '40')]
+    if '--replay' in opt:
+        env_args.append('AT_REPLAY=' + os.path.abspath(opt['--replay']))
+    else:
+        corpus = os.path.abspath(opt.get('--corpus', os.path.join(OUT, 'corpus')))
+        os.makedirs(corpus, exist_ok=True)
+        env_args.append('AT_CORPUS=' + corpus)
+    if opt.get('--no-hand'):
+        env_args.append('DTEST_SUITES=autotest')
+    if opt.get('--verbose'):
+        env_args.append('AT_VERBOSE=1')
+    if opt.get('--random'):
+        env_args.append('AT_RANDOM=1')
+    if opt.get('--strict'):
+        env_args.append('AT_STRICT=1')
+    r = subprocess.run(['bash', os.path.join(ROOT, 'tools/decomp/dtest_run.sh'), test, snap] + env_args, env=env,
+                       capture_output=True, text=True)
+    run_out = os.path.join(ROOT, '.local/dtest/run/run.out')
+    if r.returncode != 0 or not os.path.exists(run_out):
+        print(r.stdout[-4000:], r.stderr[-2000:])
+        return 1
+    text = open(run_out, errors='replace').read()
+    report = []
+    for a in addrs:
+        dirs = info[a]
+        cov = re.search(r'^DCOVER %08X (\w+) hand (\d+)/(\d+) auto (\d+)/(\d+) cases (\d+) kept (\d+) execs (\d+) secs ([\d.]+)(.*)$' % a, text, re.M)
+        cmp_ = re.search(r'^DTEST %08X auto (.*)$' % a, text, re.M)
+        hand_line = re.search(r'^DTEST %08X \S+ (.*)$' % (0xE0000000 | a), text, re.M)
+        if not cov:
+            report.append('%08X %s: no result (crashed? see .local/dtest/run/run.out)' % (a, nm.get(a, '-')))
+            continue
+        in_hand, h, n, au = cov.group(1) == 'yes', int(cov.group(2)), int(cov.group(3)), int(cov.group(4))
+        report.append('%08X %s: %d directions; hand %s; auto %d/%d (%d cases, %s kept, %s runs, %ss); compare %s'
+                      % (a, nm.get(a, '-'), n, '%d/%d' % (h, n) if in_hand else 'none', au, n, int(cov.group(6)),
+                         cov.group(7), cov.group(8), cov.group(9), cmp_.group(1) if cmp_ else '?'))
+        if cov.group(10).strip():
+            report.append('    search runs that failed:' + cov.group(10))
+        if hand_line and in_hand:
+            report.append('    hand-written cases: ' + hand_line.group(1))
+        miss = sorted(int(x) for x in re.findall(r'^DMISS %08X auto (\d+)$' % a, text, re.M))
+        for k in miss:
+            va, insn, which, line = dirs[k]
+            report.append('    not taken: %s %s | %s | %s:%d' % (va, insn, which, os.path.relpath(found[a][0], ROOT), line))
+        bad = re.findall(r'^DAUTO %08X case .*$' % a, text, re.M)
+        for b in bad[:3]:
+            report.append('    ' + b[:300])
+    tot = [re.search(r'^DCOVER %08X \w+ hand (\d+)/(\d+) auto (\d+)/' % a, text, re.M) for a in addrs]
+    tot = [t for t in tot if t]
+    report.append('total: hand %d, auto %d of %d directions; dtest bad lines %d, crashed %d' % (
+        sum(int(t.group(1)) for t in tot), sum(int(t.group(3)) for t in tot), sum(int(t.group(2)) for t in tot),
+        len(re.findall(r'^DCHECK E[0-9A-F]* BAD', text, re.M)), len(re.findall(r'^DAUTO \w+ case \d+ crashed', text, re.M))))
+    open(os.path.join(OUT, 'report.txt'), 'w').write('\n'.join(report) + '\n')
+    print('\n'.join(report))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
