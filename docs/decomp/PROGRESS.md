@@ -5266,6 +5266,7 @@
 | FE_Reboot (g_reloading set and the reboot command run) | 0x32DD00 | fe_hud_r22.cpp | instruction by instruction, no branches; not reached in play; 41 generated cases, all identical |
 | UIScreen_OnCommand (a screen's commands 10 and 11) | 0x331550 | fe_hud_r22.cpp | instruction by instruction; not reached in play; branch search 4 of 4 directions, 43 cases, all identical |
 | UIScreen_BackToMenu (a screen closed and the menu screen shown) | 0x3310B0 | fe_hud_r22.cpp | instruction by instruction, no branches; not reached in play; 41 generated cases, all identical |
+| R_ClipPortalWinding (the planes bounding the view through a portal: one through the view origin and each edge, plus 4 bevels from the screen bounds when the bevel cvar is on) | 0x238C50 | src/decomp/r_portal_clip.cpp | instruction by instruction (every unrolled copy has its own operand order; float mul/add through asm helpers in the x86 order); fork test 4000 made-up cases, all 112 branch directions taken, every non-NaN case identical (incl. +-0, denormal, inf, equality edges, overlaps); known difference: 7 cases with NaN coordinates differ only in which NaN is kept, because the generated C++ lets clang swap `*`/`+` operands while the decomp follows the x86 order; checked in play, 300 calls, all identical; planted jnbe->jnb at 0x239CC8 caught |
 
 ## Log
 
@@ -5721,3 +5722,4 @@
 - Small (a1 r21): FE_Setup* front end builders, 8 CRT hand cases, lahf/large leftovers; draft.py follows lahf/parity and mid-function run-ons (34 functions).
 - Large (team): the debug box mesh builder (1 function, `ngl_debugbox.cpp`).
 - Small (a1 r22): 33 front end/HUD functions; run-on audit of every decomp (1 fault fixed: Stream_FindAnim fell into its epilogue).
+- Large (team): portal view planes and bevels (1 function, `r_portal_clip.cpp`; NaN-only payload difference accepted).
