@@ -177,7 +177,7 @@ void G_DObjSetBoneRotation(X86Context& c) {
             Store(s + 0x120, Load(s + 0x40));
             c.xmm[0] = Load(s + 0x20);
             Store(s + 0x130, c.xmm[0]);
-            c.eax = R32(s + 0x98), c.ecx = s + 0x40, c.edx = s + 0x20;
+            c.eax = s + 0xC0, c.ecx = s + 0x40, c.edx = s + 0x20;
         }
     }
     if (!axis) {
@@ -235,11 +235,16 @@ void G_DObjSetBoneRotation(X86Context& c) {
         const Combo n0 = Rotate(m0, Load(b), Load(b + 0x10), Load(b + 0x20));
         const Combo n1 = Rotate(m1, Load(b), Load(b + 0x10), Load(b + 0x20));
         const Combo n2 = Rotate(m2, Load(b), Load(b + 0x10), Load(b + 0x20));
-        Store(b, n0.sum);
-        Store(b + 0x10, n1.sum);
-        Store(b + 0x20, n2.sum);
-        const X86Xmm b0 = Load(b), b1 = Load(b + 0x10), b2 = Load(b + 0x20), b3 = Load(b + 0x30);
+        // the new rows through the frame (0x80..0xAF, n1 also at 0xC0) into the bone's rows, then read back
+        Store(s + 0xC0, n1.sum);
+        Store(s + 0x80, n0.sum);
+        Store(s + 0x90, n1.sum);
+        Store(s + 0xA0, n2.sum);
+        Copy12(b, s + 0x80);
+        Copy4(s + 0x20, b), Copy4(s + 0x30, b + 0x10), Copy4(s + 0x10, b + 0x20), Copy4(s + 0x40, b + 0x30);
+        const X86Xmm b0 = Load(s + 0x20), b1 = Load(s + 0x30), b2 = Load(s + 0x10), b3 = Load(s + 0x40);
         const Combo t = Translate(c.xmm[7], b3, b0, b1, b2);
+        Store(s + 0x10, t.sum);
         Store(b + 0x30, t.sum);
         c.xmm[0] = t.sum, c.xmm[1] = t.pz, c.xmm[2] = t.py, c.xmm[3] = t.px;
         c.eax = b + 0x30, c.ebx = b + 0x20, c.ecx = t.sum.u[3], c.edx = t.sum.u[2];
@@ -274,7 +279,7 @@ void G_DObjSetBoneRotation(X86Context& c) {
         c.xmm[0] = Splat(a2.sum, 0), c.xmm[1] = y2.pz, c.xmm[2] = y2.sum, c.xmm[3] = y2.py;
         c.xmm[4] = y1.py, c.xmm[5] = y0.py;
         c.eax = R32(p + 0x2C), c.ecx = s + 0x80, c.edx = R32(p + 0x28);
-        c.ebx = p, c.esi = R32(p + 8), c.edi = R32(s + 0x5C);
+        c.ebx = p, c.esi = R32(p + 8), c.edi = R32(e + 0x1C);
         ConstructRows(c, s, 0x002DEE29);
         Copy4(s + 0x80, s + 0x40), Copy4(s + 0x90, s + 0x60), Copy4(s + 0xA0, s + 0x10);
         Copy12(R32(s + 0xBC), s + 0x80);
