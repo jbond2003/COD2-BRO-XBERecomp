@@ -46,13 +46,17 @@ cp -aL "$REPO/.local/decomp_hdd" hdd
 # waits forever; DSound_Alloc and DSound_CreateObject (0xDDA60, 0xDCE20) take host memory; nglRenderTranslucentList
 # and nglDrawQuad_Forward (0x754F0, 0x79010) and the dialog's draws (0x314550, 0x3145C0) write the push buffer at the
 # host's put pointer, and the overlay's sound opens files (host handle numbers); all checked by made-up calls
+# Cmd_ExecuteRegisteredCommand (0x2B1EB0) runs a console command such as the map load, which run twice loads the
+# level twice (host file handles and reads); VM_Call (0x2A84E0) runs the game module's frame, which reads the clock
+# (0x8D5A70 differs by a few ms); Stream_LoadStb (0x28EE00) loads a string table, whose allocations run twice leave the
+# script strings broken (a fault in ScriptString_SetText later on); all checked by made-up calls
 # the allocator thunks 0x42C10, 0x42C50, 0x42C60 and 0x66AF0 only jump into Z_Malloc and the aligned heap allocators,
 # whose second run cannot have the same allocation again (checked by reading: each is one jmp)
 # File_ServiceRequests and HandlePool_Init (0xCA500, 0xCB390) act on host file requests and handles: run twice, a
 # request completes twice and the front end never loads the mission; UIMovie_SetFrame (0x315560) reaches a movie open on its tenth call, and the
 # second run gets new host file handle numbers (0x920DA0, 0x920EAC); all checked by made-up calls
 # File_GetRequestProgress (0xC9EA0) reads a host read that goes on between the two runs (checked by made-up calls)
-env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=000C9EA0,00042C10,00042C50,00042C60,00066AF0,000CA500,000CB390,00315560,00012F10,00329FA0,00291EB0,00222FA0,00299780,002F2B00,002F2D30,00235FE0,0028B960,0028B6A0,0008E560,000A98A0,000AA370,000A7920,002CE9C0,002C8F60,000C6080,002C8C20,0030EF20,002AC450,00055E40,002C7A90,002CD450,002F2E40,00310010,00313CE0,000CB200,0033AC10,00335180,00333BB0,00335460,0032E6A0,0032CF50,0028E180,00299C80,0029C2D0,0030FE00,00336460,00011EE0,00012280,00043FB0,00044040,00044060,000440A0,000440C0,000440E0,000C9230,000C9D40,000C9D60,000CAD40,000CAE10,000CAE70,000CAED0,000CBA40,000CBB70,000CBC00,000D12C0,000D1300,000D17B0,000D2140,000DDA60,000DCE20,000754F0,00079010,00314550,003145C0 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
+env DECOMP_CHECK=1 DECOMP_FORCE=1 DECOMP_CHECK_SKIP=000C9EA0,00042C10,00042C50,00042C60,00066AF0,000CA500,000CB390,00315560,00012F10,00329FA0,00291EB0,00222FA0,00299780,002F2B00,002F2D30,00235FE0,0028B960,0028B6A0,0008E560,000A98A0,000AA370,000A7920,002CE9C0,002C8F60,000C6080,002C8C20,0030EF20,002AC450,00055E40,002C7A90,002CD450,002F2E40,00310010,00313CE0,000CB200,0033AC10,00335180,00333BB0,00335460,0032E6A0,0032CF50,0028E180,00299C80,0029C2D0,0030FE00,00336460,00011EE0,00012280,00043FB0,00044040,00044060,000440A0,000440C0,000440E0,000C9230,000C9D40,000C9D60,000CAD40,000CAE10,000CAE70,000CAED0,000CBA40,000CBB70,000CBC00,000D12C0,000D1300,000D17B0,000D2140,000DDA60,000DCE20,000754F0,00079010,00314550,003145C0,002B1EB0,002A84E0,0028EE00 "$@" nohup "$EXE" "$REPO/assets" > run.out 2>&1 &
 PID=$!
 press() { echo "$1" > cmd; sleep "$2"; }
 sleep 12
