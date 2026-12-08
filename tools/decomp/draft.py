@@ -258,6 +258,16 @@ def negate(c):
                 break
         if level == 0:
             return inner
+    m = re.match(r'(!?)(\w+)\((.*)\)$', c)
+    if m and m.group(2) != 'std':
+        # a single call (EvenParity(...)): its ! added or taken off
+        level = 0
+        for ch in m.group(3):
+            level += (ch == '(') - (ch == ')')
+            if level < 0:
+                break
+        if level == 0:
+            return c[1:] if m.group(1) else '!' + c
     if '.f[0]' in c or 'isnan' in c or '&&' in c or '||' in c:
         return '!(%s)' % c
     if c in ('true', 'false'):
