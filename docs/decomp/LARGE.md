@@ -4,7 +4,6 @@ Collected from the agents' docs/decomp/large.md lists.
 
 | Address | Name | Instructions | Why it is hard |
 |---|---|---|---|
-| 0x002DE420 | Vehicle_Controller (G_DObjSetBoneRotation) | 1056 | very large bone and controller math |
 | 0x0014D0A0 | BroScr_PanzerIVSetDifficultyHealth | 1102 | very large script builtin |
 | 0x00043500 | Heap_Malloc | 403 | the zone allocator's bins, splitting and system allocation; its state spans the whole heap, so a made-up test means building heaps by hand |
 | 0x000C3700 | SndSys_Update | 527 | the sound system's frame: every voice's hardware slot, DirectSound calls and the sound clock |
