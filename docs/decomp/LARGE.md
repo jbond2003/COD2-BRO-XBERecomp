@@ -12,7 +12,6 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x002F20A0 | CL_Init | 305 | the client's whole init (cvars, commands, renderer); runs once at boot |
 | 0x45850 | R_DrawFogPass | 357 | the fog pass's draw: D3D state and push buffer work per fog volume |
 | 0x64EC0 | nglEndFrame | 301 | the frame's end: present, kickoff and frame bookkeeping (D3D, render thread) |
-| 0x67950 | nglParseMesh | 583 | mesh file parsing with relocation of many sections |
 | 0x6B070 | nglLoadDDS | 355 | texture loading: resource manager and D3D object creation |
 | 0x6D390 | nglDebugLineBatch_Draw | 448 | D3D draw of the debug lines |
 | 0x6DA20 | nglInitDebugMeshes | 811 | builds every debug mesh, allocates |
