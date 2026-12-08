@@ -5759,6 +5759,7 @@
 | Com_FormatTableName2 (va of 0x833A5C with the name of entry eax (16-byte entries at 0x8D3990)) | 0x002BA510 | src/decomp/eng_small5.cpp | instruction by instruction against the generated listing (drafted by draft.py, reviewed); not reached in play; branch search (autotest.py) on a function with no branches, 41 cases, all identical; 60 generated cases, all identical |
 | CL_GetConfigString (configstring eax (0..1023) copied into edi (esi bytes); 0 and empty when it is unset) | 0x002BB770 | src/decomp/eng_small5.cpp | instruction by instruction against the generated listing (drafted by draft.py, reviewed); not reached in play; branch search (autotest.py) 9 of 10 directions, 45 cases, all identical; 60 generated cases, all identical |
 | CL_GetConfigStringPtr (the text of configstring eax, 0 when unset) | 0x002BB910 | src/decomp/eng_small5.cpp | instruction by instruction against the generated listing (drafted by draft.py, reviewed); not reached in play; branch search (autotest.py) 2 of 2 directions, 42 cases, all identical; 60 generated cases, all identical |
+| BroScr_VehicleHealthThink (listed as BroScr_PanzerIVSetDifficultyHealth): the tank and Panzer IV script thread: field defaults, the vehicle list, seven script_origin points spawned around it from its angles, kept in its two arrays and linked to it, then the thread that deletes them | 0x0014D0A0 | src/decomp/broscr_panzer.cpp | instruction by instruction; tester 3000 made-up cases (2503 compared, 497 both died, 0 bad; 87 of 88 directions, the other unreachable; callees, frame and registers exact); checked in play, 1 call (prologue), identical; a planted signed-to-unsigned change at 0x14DE19 caught (123 bad of 1500) |
 
 ## Log
 
@@ -6217,3 +6218,4 @@
 - Large (team): portal view planes and bevels (1 function, `r_portal_clip.cpp`; NaN-only payload difference accepted).
 - Large (team): vehicles' bone controller (1 function, `veh_controller.cpp`).
 - Small (a3): 491 small functions in 0x200000-0x2F3FFF (g_small5, cg_small5, qcom_small5, eng_small5).
+- Large (team): the vehicles' health script thread and its seven origin points (1 function, `broscr_panzer.cpp`).
