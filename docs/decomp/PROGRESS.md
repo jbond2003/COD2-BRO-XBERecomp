@@ -5866,6 +5866,7 @@
 | Ent_HandleOfNumber (an entity number (below 0x540, read as a handle of serial 0): its handle (+0x224), 0 for a number out of range, a slot whose serial is not 0 or a free slot) | 0x2FAFB0 | scr_ent_api.cpp | instruction by instruction; not reached in play; branch search 7 of 8 directions, 44 cases, all identical; the direction left (an index of 0x540 or more) cannot happen after the number's own check |
 | Ent_SetTargetname (an entity and a script string: its targetname +0x26c set (0x11d600) and its hash +0x270 (Com_HashKeyNoCase; of an empty name without one)) | 0x2FB0A0 | scr_ent_api.cpp | instruction by instruction; not reached in play; branch search 2 of 2 directions, 42 cases, all identical |
 | Ent_GetTeamString (an entity handle; ecx the out string: for no handle the string 0x984cb0 (0x11d600); else one of two strings (0x984cb4, 0x984cb8) by the entity's +0x2a4 bit 0x4000) | 0x2FB2B0 | scr_ent_api.cpp | instruction by instruction; not reached in play; branch search 1 of 8 directions, 41 cases, all identical; 300 made-up cases (tools/decomp/tests/a1_r23.h), 8 of 8 directions, all identical |
+| nglParseMesh (a mesh file's data checked, relocated from where it was saved and registered: materials, meshes with their parts' buffers and callbacks, type-3 records; then the meshes' bone matrices inverted, one bounding sphere for them all and the LOD lists resolved) | 0x67950 | ngl_parsemesh.cpp | instruction by instruction in the game's frame; tester 3 x 4000 made-up cases (real XBXM images from the sp .cod files, changed and made-up images, aliasing), 8569 compared, 0 bad, 46 of 47 branch directions (the other unreachable); checked in play, 10 calls, all identical; a planted change (matrix translation summed x + (y + z)) caught in 100 of 2000 cases |
 
 ## Log
 
@@ -6326,3 +6327,4 @@
 - Small (a3): 491 small functions in 0x200000-0x2F3FFF (g_small5, cg_small5, qcom_small5, eng_small5).
 - Large (team): the vehicles' health script thread and its seven origin points (1 function, `broscr_panzer.cpp`).
 - Small (a1 r23): script interface for vehicles, clients, actors, turrets and entities; server load commands; hud element timers (106 functions, `scr_game_api.cpp`, `scr_ent_api.cpp`).
+- Large (team): the mesh file parser and relocator (1 function, `ngl_parsemesh.cpp`).
