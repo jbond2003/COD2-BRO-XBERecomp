@@ -29,6 +29,7 @@ JCC = {'je': 'jz', 'jne': 'jnz', 'jae': 'jnb', 'jnc': 'jnb', 'jc': 'jb', 'jna': 
 
 _files = None
 FALL = {}
+MIDFALL = {}
 
 
 def listing(addr):
@@ -46,11 +47,17 @@ def listing(addr):
         # the generated code's fall-through into the function that follows
         m = re.search(r'\bsub_([0-9A-F]{8})\(ctx, base\); return; \}\s*$', body)
         FALL[addr] = int(m.group(1), 16) if m else None
+        # a stretch inside the body that runs on into another function (the code past it is that function's):
+        # the instruction before it, and the function it runs into
+        MIDFALL[addr] = {}
         for line in body.splitlines():
             m = re.match(r'\s+// ([0-9A-F]{8}) (.*)$', line)
             if m:
                 ins.append((int(m.group(1), 16), m.group(2).strip()))
                 continue
+            m = re.match(r'\s+\{ X86_SAVE_FLAGS\(\); sub_([0-9A-F]{8})\(ctx, base\); return; \}\s*$', line)
+            if m and ins and ins[-1][1].split(' ')[0] not in ('jmp', 'ret'):
+                MIDFALL[addr][ins[-1][0]] = int(m.group(1), 16)
             # the listing leaves out a memory operand's size when no register gives it (dec [eax+0x24]): the
             # generated code's access says it
             k = re.search(r'X86_MEM(8|16)\(', line)
@@ -480,6 +487,11 @@ def draft(addr, nm, plain=False):
             todo += 1
         if line is not None:
             emit(kind, line, va, text)
+        tgt = MIDFALL.get(addr, {}).get(va)
+        if tgt is not None and va != ins[-1][0]:
+            # the game runs on into another function here (it returns to this one's caller)
+            emit('code', 'return Jump(c, 0x%08X);' % tgt, va, 'runs on into %08X' % tgt)
+            calls.append((tgt, None))
 
     # a call to itself is a loop too (a generated case can recurse without end)
     loop |= any(t == addr for t, _ in calls)
