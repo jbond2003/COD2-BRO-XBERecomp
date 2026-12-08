@@ -21,3 +21,7 @@
 #include "eng_small4.h"
 #include "g_mid_small4.h"
 #include "g_loop_small4.h"
+#include "g_small5.h"
+#include "cg_small5.h"
+#include "qcom_small5.h"
+#include "eng_small5.h"
