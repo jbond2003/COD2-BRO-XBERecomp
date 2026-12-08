@@ -25,3 +25,5 @@
 #include "cg_small5.h"
 #include "qcom_small5.h"
 #include "eng_small5.h"
+#include "a1_r21.h"
+#include "a1_r22.h"

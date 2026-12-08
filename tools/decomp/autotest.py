@@ -357,6 +357,13 @@ def sdk_overrides(addrs):
     # library functions the runtime implements itself (HLE_...(Name, ...)), placed by generated/game/image_symbols.h
     hle = set(re.findall(r'HLE_[A-Z_]+\(([A-Za-z0-9_]+)', subprocess.run(
         ['grep', '-rhoE', r'HLE_[A-Z_]+\([A-Za-z0-9_]+', os.path.join(ROOT, 'sdk/runtime')], capture_output=True, text=True).stdout))
+    # and those a macro makes (#define COMPLEX_STATE(name, rs) HLE_STDCALL(D3DDevice_SetRenderState_##name, 1)),
+    # one for each use of the macro
+    for f in subprocess.run(['grep', '-rlE', r'HLE_[A-Z_]+\([A-Za-z0-9_]+##', os.path.join(ROOT, 'sdk/runtime')],
+                            capture_output=True, text=True).stdout.split():
+        src = open(f, errors='replace').read()
+        for m in re.finditer(r'#define (\w+)\((\w+)[^)]*\)[\s\\]*HLE_[A-Z_]+\((\w*)##\2\b', src):
+            hle |= {m.group(3) + n for n in re.findall(r'^\s*%s\((\w+)' % m.group(1), src, re.M)}
     syms = os.path.join(GEN, 'image_symbols.h')
     if os.path.exists(syms):
         for m in re.finditer(r'#define SYM_(\w+) ([0-9A-F]{8})', open(syms).read()):
