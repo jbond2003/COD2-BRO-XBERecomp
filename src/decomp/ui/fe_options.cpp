@@ -1,0 +1,727 @@
+// ui / fe_options: decompiled functions of this engine module, gathered from the batches they were done in
+// (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
+// (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
+#include "decomp/decomp.h"
+
+// ---- from fe_construct.cpp ----
+// The front end's menus built, decompiled: the base menu's and the grid menu's set-up, the screen manager's, and the
+// constructors of the front end's menus (each a menu set up for its owner, its vtable and its own fields cleared),
+// the dialog, the dialog manager and the front end's root. FrontEndMenu_Construct calls each constructor with the
+// new object in ecx and its owner (the screen manager) in eax; the object comes back in eax.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+constexpr uint32_t kAlloc16 = 0x00042C30;      // the same, 16-byte aligned (size)
+
+// a virtual method with this in ecx and no arguments; its answer in eax
+uint32_t Method(uint32_t self, uint32_t slot) {
+    return CallReg(&X86Context::ecx, self, at<uint32_t>(at<uint32_t>(self, 0), slot), {});
+}
+
+// zeros in count bytes at offsets of the object
+void Zero32(uint32_t self, std::initializer_list<uint32_t> offsets) {
+    for (uint32_t o : offsets) at<uint32_t>(self, o) = 0;
+}
+void Zero8(uint32_t self, std::initializer_list<uint32_t> offsets) {
+    for (uint32_t o : offsets) at<uint8_t>(self, o) = 0;
+}
+}  // namespace
+uint32_t UIMenu_Init(uint32_t self, int32_t count, uint32_t owner, uint32_t width, uint32_t height, uint16_t word,
+                     uint32_t flags);
+namespace {
+
+// the usual front-end menu: count items, 320 by 240, word 8, no flags
+void MenuInit(uint32_t self, uint32_t owner, int32_t count) { UIMenu_Init(self, count, owner, 0x140, 0xF0, 8, 0); }
+
+void SetXmm0(float v) { t_ctx->xmm[0].f[0] = v, t_ctx->xmm[0].u[1] = t_ctx->xmm[0].u[2] = t_ctx->xmm[0].u[3] = 0; }
+}  // namespace
+
+// AdvancedOptionsMenu_Construct (12 items, vtable 0x0082a388; flags 0x180)
+uint32_t AdvancedOptionsMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 12);
+    at<uint32_t>(self, 0) = 0x0082A388;
+    at<uint32_t>(self, 0xB4) = 0;
+    at<uint16_t>(self, 0x2A) |= 0x180;
+    at<uint8_t>(self, 0x33) = 0;
+    at<uint32_t>(self, 0x34) = 0;
+    at<float>(self, 0xB8) = 0.0f;
+    at<uint32_t>(self, 0xB0) = 0xFFFFFFFF;
+    SetXmm0(0.0f);
+    return self;
+}
+
+// ScreenMenu_Construct (3 items, vtable 0x00828b88; flag 0x40)
+uint32_t ScreenMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 3);
+    at<uint32_t>(self, 0) = 0x00828B88;
+    at<uint32_t>(self, 0x4C) = 0;
+    at<uint8_t>(self, 0x2A) |= 0x40;
+    at<uint8_t>(self, 0x33) = 5;
+    Zero32(self, {0x34, 0x38});
+    at<float>(self, 0x54) = 0.0f;
+    at<uint32_t>(self, 0x58) = 0xFFFFFFFF;
+    at<uint8_t>(self, 0x50) = 1;
+    SetXmm0(0.0f);
+    return self;
+}
+
+// GameplayMenu_Construct (7 items, vtable 0x00828930)
+uint32_t GameplayMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 7);
+    at<uint32_t>(self, 0) = 0x00828930;
+    at<uint32_t>(self, 0x78) = 0;
+    at<uint8_t>(self, 0x7D) = 1;
+    at<uint8_t>(self, 0x7E) = 1;
+    Zero32(self, {0x34, 0x38});
+    Zero8(self, {0x7C, 0x7F, 0x80});
+    at<uint8_t>(self, 0x33) = 5;
+    at<float>(self, 0x84) = 0.0f;
+    at<uint32_t>(self, 0x88) = 0xFFFFFFFF;
+    SetXmm0(0.0f);
+    return self;
+}
+
+// ControllerConfigMenu_Construct (7 items, vtable 0x00829c48; flags 0x180; +0xb8 and +0xbc 25)
+uint32_t ControllerConfigMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 7);
+    at<uint32_t>(self, 0) = 0x00829C48;
+    at<uint32_t>(self, 0xC4) = 0;
+    at<uint16_t>(self, 0x2A) |= 0x180;
+    at<uint32_t>(self, 0xB8) = 0x19;
+    at<uint32_t>(self, 0xBC) = 0x19;
+    Zero32(self, {0x34, 0x38, 0xC0, 0xD4});
+    at<uint8_t>(self, 0xCC) = 0;
+    at<uint8_t>(self, 0x33) = 5;
+    at<float>(self, 0xC8) = 0.0f;
+    at<uint32_t>(self, 0xD0) = 0xFFFFFFFF;
+    at<uint8_t>(self, 0xCD) = 1;
+    SetXmm0(0.0f);
+    return self;
+}
+}  // namespace
+#define MENU_CTOR(addr, call)                 \
+    DECOMP_FUNC(addr) {                       \
+        const uint32_t self = ctx.ecx;        \
+        const uint32_t owner = ctx.eax;       \
+        ctx.eax = (call);                     \
+        (void)self, (void)owner;              \
+        decomp::ReturnCdecl(ctx);             \
+    }
+
+MENU_CTOR(003315E0, decomp::AdvancedOptionsMenu_Construct(self, owner))
+MENU_CTOR(00330FD0, decomp::ScreenMenu_Construct(self, owner))
+MENU_CTOR(00331150, decomp::GameplayMenu_Construct(self, owner))
+MENU_CTOR(003310D0, decomp::ControllerConfigMenu_Construct(self, owner))
+
+// ---- from fe_draw.cpp ----
+// The front end's menus drawn and updated: the menu's items (all, or a scrolling window of them), a panel's pictures
+// and texts, the dialog, the background movie's frame and each screen's own draw (the loading screens, pause, the
+// options screens, bonus characters, the Live menus), decompiled.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// A UIMenu (ui_menu.cpp): +4 its items (an array of pointers), +0x1c a timer, +0x20 its first shown item, +0x22 the
+// selected one, +0x26 the item count, +0x28 how many are shown at once (all 16-bit), +0x2a its flags (bit 0 a
+// scrolling window, bit 1 the window wraps, bit 6 hidden items skipped, bit 7 the timer runs, bit 8 a short timer),
+// +0x32 a byte (0xff: the timer stopped), +0x34 its panel. An item: vtable +0x0c draw, +0x10 update (the time),
+// +0x24 whether hidden (al). A panel: +0 its pictures, +8 their count, +0xc its texts, +0x14 their count, +0x18 a
+// picture not drawn, +0x1c texts hidden. UI objects: vtable +0x3c draw, +0x44 draw (a text; al whether it drew
+// nothing), +0x58 set layer, +0x6c set label, +0x7c set alpha. Every method is thiscall; the vtable goes to the
+// callee in the register the game's code loads it into.
+namespace decomp {
+namespace {
+
+constexpr uint32_t kListAddQuad = 0x0005E270;   // nglListAddQuad (quad; cdecl)
+constexpr uint32_t kSubtitles = 0x0030FCA0;     // the background movie's subtitles drawn
+constexpr uint32_t kMovieTexture = 0x000CF100;  // a movie's frame texture (ecx the movie)
+constexpr uint32_t kNoMovie = 0x0095F916;       // the background movie off
+constexpr uint32_t kMovie = 0x0095F454;         // the background movie
+constexpr uint32_t kMovieQuad = 0x0095F458;     // the quad it is drawn on
+constexpr uint32_t kHelpBack = 0x0082C560;      // FEMENU_HELPBAR_BACK
+constexpr uint32_t kHelpOptions = 0x0082C37C;   // FEMENU_OP_HELPBAR
+
+// a method of a UI object by its vtable slot (thiscall), the vtable in eax (or in edx, eax then as given)
+uint32_t Method_fe_draw(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> args = {}) {
+    const uint32_t vtable = at<uint32_t>(object, 0);
+    return CallRegs(at<uint32_t>(vtable, slot), {{&X86Context::ecx, object}, {&X86Context::eax, vtable}}, args);
+}
+uint32_t MethodEdx(uint32_t object, uint32_t slot, uint32_t eax, std::initializer_list<uint32_t> args = {}) {
+    const uint32_t vtable = at<uint32_t>(object, 0);
+    return CallRegs(at<uint32_t>(vtable, slot), {{&X86Context::ecx, object}, {&X86Context::eax, eax}, {&X86Context::edx, vtable}}, args);
+}
+
+// the game's stack depth for the calls made in a scope (the registers its code pushed)
+struct Depth {
+    uint32_t entry;
+    explicit Depth(uint32_t bytes) : entry(t_ctx->esp) { t_ctx->esp = entry - bytes; }
+    ~Depth() { t_ctx->esp = entry; }
+};
+}  // namespace
+uint32_t UIMenu_Draw(uint32_t menu, uint32_t eax);
+uint32_t Panel_Draw(uint32_t panel);
+namespace {
+
+// Panel_Draw and UIMenu_Draw as the game's code calls them (a call: its return address below the caller's esp)
+uint32_t CallPanelDraw(uint32_t panel) {
+    Depth ret(4);
+    return Panel_Draw(panel);
+}
+uint32_t CallMenuDraw(uint32_t menu, uint32_t eax) {
+    Depth ret(4);
+    return UIMenu_Draw(menu, eax);
+}
+}  // namespace
+
+// the background movie's frame drawn when it plays (not 0x95f916, a movie at 0x95f454): its frame step (vtable +8),
+// the subtitles, its texture onto the movie quad, the quad listed. eax the list's
+uint32_t DrawMovieFrame(uint32_t eax) {
+    eax = (eax & ~0xFFu) | title_global<uint8_t>(kNoMovie);
+    if (eax & 0xFF) return eax;
+    const uint32_t movie = title_global<uint32_t>(kMovie);
+    if (!movie) return eax;
+    eax = MethodEdx(movie, 8, eax);
+    eax = CallEax(kSubtitles, eax, {});
+    eax = CallRegs(kMovieTexture, {{&X86Context::ecx, title_global<uint32_t>(kMovie)}, {&X86Context::eax, eax}}, {});
+    const uint32_t quad = title_global<uint32_t>(kMovieQuad);
+    at<uint32_t>(quad, 0x60) = eax;
+    return CallRegs(kListAddQuad, {{&X86Context::ecx, quad}, {&X86Context::eax, eax}}, {quad});
+}
+
+// the advanced options: the texts +0x98, +0x9c (from row 10 on) and +0xa0, the panel, the items
+uint32_t AdvancedOptionsMenu_Draw(uint32_t menu) {
+    uint32_t eax;
+    {
+        Depth depth(8);
+        eax = at<uint32_t>(menu, 0x98);
+        if (eax) eax = Method_fe_draw(eax, 0x3C);
+        if (at<int16_t>(menu, 0x22) >= 10) {
+            eax = at<uint32_t>(menu, 0x9C);
+            if (eax) eax = MethodEdx(eax, 0x3C, eax);
+        }
+        eax = at<uint32_t>(menu, 0xA0);
+        if (eax) eax = Method_fe_draw(eax, 0x3C);
+        if (const uint32_t panel = at<uint32_t>(menu, 0x34)) eax = CallPanelDraw(panel);
+    }
+    return UIMenu_Draw(menu, eax);
+}
+
+// the options screens: the panel, the help bar +0x38 (back above the given row, else the options help) drawn (when
+// there is one, for the gameplay menu), the items, then the background movie's frame
+uint32_t OptionsScreen_Draw(uint32_t menu, int16_t row, bool check_bar, uint32_t eax) {
+    {
+        Depth depth(8);
+        if (const uint32_t panel = at<uint32_t>(menu, 0x34)) eax = CallPanelDraw(panel);
+        const uint32_t bar = at<uint32_t>(menu, 0x38);
+        if (at<int16_t>(menu, 0x22) < row) eax = Method_fe_draw(bar, 0x6C, {kHelpBack});
+        else eax = MethodEdx(bar, 0x6C, eax, {kHelpOptions});
+        eax = at<uint32_t>(menu, 0x38);
+        if (eax || !check_bar) eax = Method_fe_draw(eax, 0x3C);
+        eax = CallMenuDraw(menu, eax);
+    }
+    return DrawMovieFrame(eax);
+}
+}  // namespace
+
+DECOMP_FUNC(0031F3E0) {
+    ctx.eax = decomp::AdvancedOptionsMenu_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ScreenMenu_Draw (back above row 1), ControllerConfigMenu_Draw (row 5), GameplayMenu_Draw (row 5, the bar checked)
+DECOMP_FUNC(0031E790) {
+    ctx.eax = decomp::OptionsScreen_Draw(ctx.ecx, 1, false, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0031EB90) {
+    ctx.eax = decomp::OptionsScreen_Draw(ctx.ecx, 5, false, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0031EC10) {
+    ctx.eax = decomp::OptionsScreen_Draw(ctx.ecx, 5, true, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from fe_input.cpp ----
+// The front end's menus answering the pad: up, down, left, right, A and back on the bonus, special, gameplay,
+// controller, pause and advanced options screens, what each does when it is left or shown again (its selection
+// restored), and the small helpers that drop a bonus screen's loaded picture, decompiled.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Every screen is a UIMenu (ui_menu.cpp, fe_draw.cpp): +8 its screen manager, +0x22 the selected item (16-bit), +0x38
+// its help bar. Its vtable: +0x10 refresh, +0x88 select (index, flag), +0xb0 / +0xb4 the previous / next item; the
+// handlers sit at +0x40 (shown again), +0x44 (left), +0x50 up, +0x54 down, +0x58 left, +0x5c right, +0x60 A, +0x64
+// back, each thiscall taking one stack argument it does not read. A bonus screen streams one picture at a time from
+// the disc: a texture, the open file's handle and its buffer, which the release helpers drop (the bound textures
+// reset first). The screens' own helpers take the menu in a register (eax, esi, ebx or edi, as the game's code
+// passes it); every method gets the vtable in the register the game's code loads it into.
+namespace decomp {
+namespace {
+constexpr uint32_t kRestoreSelection = 0x00314B20;  // UIMenu_RestoreSelection (ecx the menu)
+
+constexpr uint32_t X86Context::*kEax = &X86Context::eax;
+constexpr uint32_t X86Context::*kEcx = &X86Context::ecx;
+constexpr uint32_t X86Context::*kEbx = &X86Context::ebx;
+constexpr uint32_t X86Context::*kEsi = &X86Context::esi;
+
+// a method of a UI object by its vtable slot (thiscall), the vtable in eax (or in edx, eax then as given)
+uint32_t Method_fe_input(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> args = {}) {
+    const uint32_t vtable = at<uint32_t>(object, 0);
+    return CallRegs(at<uint32_t>(vtable, slot), {{kEcx, object}, {kEax, vtable}}, args);
+}
+uint32_t MethodEdx_fe_input(uint32_t object, uint32_t slot, uint32_t eax, std::initializer_list<uint32_t> args = {}) {
+    const uint32_t vtable = at<uint32_t>(object, 0);
+    return CallRegs(at<uint32_t>(vtable, slot), {{kEcx, object}, {kEax, eax}, {&X86Context::edx, vtable}}, args);
+}
+
+// the game's stack depth for the life of the scope with one register pushed there, as the game's push does
+struct Pushed {
+    uint32_t saved;
+    explicit Pushed(uint32_t value) : saved(t_ctx->esp) {
+        t_ctx->esp -= 4;
+        kernel::W32(t_ctx->esp, value);
+    }
+    ~Pushed() { t_ctx->esp = saved; }
+};
+
+int32_t Selected(uint32_t menu) { return at<int16_t>(menu, 0x22); }
+
+// a screen's helper taking the menu in esi, eax as the game's code leaves it
+uint32_t HelperEsi(uint32_t fn, uint32_t menu, uint32_t eax) { return CallRegs(fn, {{kEax, eax}, {kEsi, menu}}, {}); }
+
+// the pause and advanced options lists wrap: moving down from the last item (or up from the first) selects the first
+// (or the last) one and refreshes the screen; then (when given) a helper taking the menu in esi
+uint32_t MoveWrapping(uint32_t menu, uint32_t slot, int32_t from, uint32_t to, uint32_t then = 0) {
+    Pushed esi(t_ctx->esi);
+    Pushed edi(t_ctx->edi);
+    const int32_t old = Selected(menu);
+    uint32_t eax = Method_fe_input(menu, slot);
+    if (old == from) {
+        eax = MethodEdx_fe_input(menu, 0x88, eax, {to, 1});
+        eax = Method_fe_input(menu, 0x10);
+    }
+    if (then) eax = HelperEsi(then, menu, eax);
+    return eax;
+}
+
+// the gameplay screen moved up or down, its option texts refreshed (0x30e390, the menu in ebx)
+uint32_t GameplayMenu_Move(uint32_t menu, uint32_t slot) {
+    Pushed ebx(t_ctx->ebx);
+    const uint32_t eax = Method_fe_input(menu, slot);
+    return CallRegs(0x0030E390, {{kEbx, menu}, {kEax, eax}}, {});
+}
+
+// the controller screen moved up or down, its label colors refreshed (ControllerConfigMenu_UpdateLabelColors)
+uint32_t ControllerConfigMenu_Move(uint32_t menu, uint32_t slot) {
+    Pushed esi(t_ctx->esi);
+    const uint32_t eax = Method_fe_input(menu, slot);
+    return HelperEsi(0x0030E080, menu, eax);
+}
+}  // namespace
+
+uint32_t GameplayMenu_OnUp(uint32_t menu) { return GameplayMenu_Move(menu, 0xB0); }
+uint32_t GameplayMenu_OnDown(uint32_t menu) { return GameplayMenu_Move(menu, 0xB4); }
+uint32_t ControllerConfigMenu_OnUp(uint32_t menu) { return ControllerConfigMenu_Move(menu, 0xB0); }
+uint32_t ControllerConfigMenu_OnDown(uint32_t menu) { return ControllerConfigMenu_Move(menu, 0xB4); }
+
+// the advanced options wrap between their first and twelfth items, then their values are shown (0x30e4c0, esi)
+uint32_t AdvancedOptionsMenu_OnDown(uint32_t menu) { return MoveWrapping(menu, 0xB4, 0x0B, 0, 0x0030E4C0); }
+uint32_t AdvancedOptionsMenu_OnUp(uint32_t menu) { return MoveWrapping(menu, 0xB0, 0, 0x0B, 0x0030E4C0); }
+
+// the advanced options shown again: the selection restored, a sound flag (0x56720 on the sound object from 0x55e40,
+// with [0x8dcf18] and 14) cleared, the settings read back (AdvancedOptionsMenu_LoadSettings) and shown (0x30e4c0)
+uint32_t AdvancedOptionsMenu_RestoreSelection(uint32_t menu) {
+    Pushed esi(t_ctx->esi);
+    CallRegs(kRestoreSelection, {{kEcx, menu}, {kEsi, menu}}, {});
+    const uint32_t id = title_global<uint32_t>(0x008DCF18);
+    const uint32_t sound = CallRegs(0x00055E40, {{kEax, id}, {kEsi, menu}}, {id, 0x0E});
+    uint32_t eax = CallRegs(0x00056720, {{kEax, sound}, {kEcx, sound}, {kEsi, menu}}, {id, 0x0E});
+    eax = HelperEsi(0x003291A0, menu, eax);
+    return HelperEsi(0x0030E4C0, menu, eax);
+}
+}  // namespace
+#define FE_HANDLER(addr, call)       \
+    DECOMP_FUNC(addr) {              \
+        ctx.eax = decomp::call;      \
+        ctx.esp += 4 + 4;            \
+    }
+
+FE_HANDLER(000126B0, GameplayMenu_OnUp(ctx.ecx))
+FE_HANDLER(000126D0, GameplayMenu_OnDown(ctx.ecx))
+FE_HANDLER(000127C0, ControllerConfigMenu_OnUp(ctx.ecx))
+FE_HANDLER(000127E0, ControllerConfigMenu_OnDown(ctx.ecx))
+FE_HANDLER(00313BC0, AdvancedOptionsMenu_OnDown(ctx.ecx))
+FE_HANDLER(00313C00, AdvancedOptionsMenu_OnUp(ctx.ecx))
+
+DECOMP_FUNC(00329C50) {
+    ctx.eax = decomp::AdvancedOptionsMenu_RestoreSelection(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from fe_menus.cpp ----
+// The front end's menus (pause, loading, options, bonus, profile, special materials and the rest): their destructors,
+// decompiled. Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under
+// GPL-3.0); the code is rebuilt from the game's own code.
+//
+// Every one of these menus is a UIMenu (ui_menu.cpp) with a panel of pictures and texts and up to three child
+// objects of its own. Each destructor (the menu in eax) puts its vtable back, deletes the panel and the children
+// (some of them clearing the pointers as they go), then destroys the menu; each deleting destructor (thiscall, the
+// flags on the stack) calls it and frees the menu on request.
+namespace decomp {
+uint32_t Panel_Delete(uint32_t panel);;
+uint32_t UIMenu_Dtor(uint32_t menu);;
+namespace {
+
+struct Child {
+    uint32_t offset;
+    bool clear;  // the pointer set to 0 once deleted
+};
+
+// a menu's own vtable, its panel deleted (the pointer cleared after when clear_panel), its children deleted (each
+// through its deleting destructor, flags 1), then the UIMenu destructor; eax the menu items' free
+uint32_t FrontEndMenu_Dtor(uint32_t menu, uint32_t vtable, uint32_t panel_offset, bool clear_panel,
+                           std::initializer_list<Child> children) {
+    at<uint32_t>(menu, 0) = vtable;
+    if (const uint32_t panel = at<uint32_t>(menu, panel_offset)) {
+        Panel_Delete(panel);
+        if (clear_panel) at<uint32_t>(menu, panel_offset) = 0;
+    }
+    for (const Child& c : children) {
+        if (const uint32_t child = at<uint32_t>(menu, c.offset)) {
+            CallReg(&X86Context::ecx, child, at<uint32_t>(at<uint32_t>(child, 0), 0), {1});
+            if (c.clear) at<uint32_t>(menu, c.offset) = 0;
+        }
+    }
+    return UIMenu_Dtor(menu);
+}
+}  // namespace
+
+// panel +0x34, child +0x38
+uint32_t GameplayMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828930, 0x34, false, {{0x38, false}}); }
+
+// panel +0x34, child +0x38
+uint32_t ControllerConfigMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00829C48, 0x34, false, {{0x38, false}}); }
+
+// panel +0x34, child +0x38
+uint32_t ScreenMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828B88, 0x34, false, {{0x38, false}}); }
+
+// panel +0x34, child +0x38
+uint32_t OptionsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00829348, 0x34, false, {{0x38, false}}); }
+
+// panel +0x34
+uint32_t AdvancedOptionsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0082A388, 0x34, false, {}); }
+}  // namespace
+
+DECOMP_FUNC(00012640) {
+    ctx.eax = decomp::GameplayMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00012730) {
+    ctx.eax = decomp::ControllerConfigMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00012820) {
+    ctx.eax = decomp::ScreenMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00012A80) {
+    ctx.eax = decomp::OptionsMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00012C00) {
+    ctx.eax = decomp::AdvancedOptionsMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00012710) {
+    const uint32_t menu = ctx.ecx;
+    decomp::GameplayMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00012800) {
+    const uint32_t menu = ctx.ecx;
+    decomp::ControllerConfigMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00012930) {
+    const uint32_t menu = ctx.ecx;
+    decomp::ScreenMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00012B60) {
+    const uint32_t menu = ctx.ecx;
+    decomp::OptionsMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00012C80) {
+    const uint32_t menu = ctx.ecx;
+    decomp::AdvancedOptionsMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+// ---- from fe_options.cpp ----
+// The front end's options and profile screens, decompiled: the options and gameplay screens' selection restored (with
+// the background movie opened once), the advanced options' resume, the single player screen's update, an option
+// item's next value, the create profile screen's select and finish, the autosave slot.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+constexpr uint32_t X86Context::*kEdx = &X86Context::edx;
+constexpr uint32_t kMovieOpen = 0x00332030;         // Movie_Open (cdecl, the name; answers in al)
+constexpr uint32_t kSetQuadRect = 0x0005DED0;       // nglSetQuadRect (cdecl: quad, x, y, w, h)
+constexpr uint32_t kOn = 0x0082C550;                // the "on" text of an option
+constexpr uint32_t kOff = 0x0082C540;               // the "off" text
+
+uint32_t WithAl(uint32_t eax, uint8_t al) { return (eax & ~0xFFu) | al; }
+
+// the game's stack depth below the entry esp for the life of the scope (its pushes and locals), so the calls run on
+// the same stack addresses as in the game (some callees keep a stack address in a global)
+struct Depth_fe_options {
+    uint32_t saved;
+    explicit Depth_fe_options(uint32_t bytes) : saved(t_ctx->esp) { t_ctx->esp -= bytes; }
+    ~Depth_fe_options() { t_ctx->esp = saved; }
+};
+
+// a method of a UI object by its vtable slot (thiscall), the vtable in the given register
+uint32_t Method_fe_options(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> args, uint32_t X86Context::*vt_reg) {
+    const uint32_t vtable = at<uint32_t>(object, 0);
+    return CallRegs(at<uint32_t>(vtable, slot), {{kEcx, object}, {vt_reg, vtable}}, args);
+}
+
+// the background movie ("Propgnda") opened once, full screen (0x95f91a its flag); eax as the game's code leaves it
+uint32_t OpenBackgroundMovie(uint32_t eax) {
+    eax = WithAl(eax, title_global<uint8_t>(0x0095F91A));
+    if (eax & 0xFF) return eax;
+    eax = Call(kMovieOpen, {0x0082CACC});
+    if ((eax & 0xFF) == 0) return eax;
+    eax = title_global<uint32_t>(0x0095F458);
+    eax = Call(kSetQuadRect, {eax, 0, 0, 0x44200000, 0x43F00000});
+    title_global<uint8_t>(0x0095F91A) = 1;
+    return eax;
+}
+
+// an option's on or off text shown (the label's +0x6c), the vtable in edx and the text in eax
+uint32_t ShowOnOff(uint32_t label, uint8_t on) {
+    const uint32_t text = on ? kOn : kOff;
+    const uint32_t vtable = at<uint32_t>(label, 0);
+    return CallRegs(at<uint32_t>(vtable, 0x6C), {{kEcx, label}, {kEdx, vtable}, {kEax, text}}, {text});
+}
+
+// OptionsMenu_RestoreSelection: the selection restored, the remembered row (+0x3c) selected again (+0x88), the
+// background movie opened
+uint32_t OptionsMenu_RestoreSelection(uint32_t menu) {
+    uint32_t eax;
+    {
+        Depth_fe_options d(4);  // push esi
+        CallRegs(kRestoreSelection, {{kEcx, menu}, {kEsi, menu}}, {});
+        eax = Method_fe_options(menu, 0x88, {at<uint32_t>(menu, 0x3C), 1}, kEax);
+    }
+    return OpenBackgroundMovie(eax);
+}
+
+// GameplayMenu_RestoreSelection: the selection restored, the background movie opened, the five gameplay switches
+// copied from the settings (+0x7c..+0x80) and shown on or off (the first one only in language 0), the labels coloured
+uint32_t GameplayMenu_RestoreSelection(uint32_t menu) {
+    Depth_fe_options d(12);  // push ebx, esi, edi
+    uint32_t eax = CallRegs(kRestoreSelection, {{kEcx, menu}, {kEbx, menu}}, {});
+    OpenBackgroundMovie(eax);
+    at<uint8_t>(menu, 0x7C) = title_global<uint8_t>(0x008DCE68);
+    at<uint8_t>(menu, 0x7E) = title_global<uint8_t>(0x008DCE6A);
+    at<uint8_t>(menu, 0x7D) = title_global<uint8_t>(0x008DCE69);
+    at<uint8_t>(menu, 0x7F) = title_global<uint32_t>(0x008DCE6C) != 0;
+    at<uint8_t>(menu, 0x80) = title_global<uint8_t>(0x008DCE70);
+    for (uint32_t i = 0; i < 5; i++) {
+        if (title_global<uint32_t>(0x0095F5DC) != 0 && i == 0) continue;
+        ShowOnOff(at<uint32_t>(menu, 0x3C + i * 4), at<uint8_t>(menu, 0x7C + i));
+    }
+    return CallRegs(0x0030E390, {{kEbx, menu}}, {});
+}
+
+// AdvancedOptionsMenu_ResumeGame: the advanced settings applied (0x331340), the pause flag 0x95f919 cleared, the
+// bindings rebuilt (0x2b6ba0 with the table 0x95f4c4 in eax), the config written, the subtitle setting taken from
+// the profile
+uint32_t AdvancedOptionsMenu_ResumeGame(uint32_t menu) {
+    Depth_fe_options d(4);  // push esi
+    CallRegs(0x00331340, {{kEcx, menu}, {kEsi, menu}}, {});
+    title_global<uint8_t>(0x0095F919) = 0;
+    CallRegs(0x002B6BA0, {{kEax, title_global<uint32_t>(0x0095F4C4)}, {kEsi, menu}}, {});
+    Call(0x0029C030, {0x0082CA00, 0x0082E098, 1});
+    const uint32_t profiles = title_global<uint32_t>(0x0095F8FC);
+    const uint8_t subtitles = at<uint8_t>(at<uint32_t>(at<uint32_t>(profiles, 4), 0), 0x40);
+    title_global<uint8_t>(0x008DCE69) = subtitles;
+    return WithAl(profiles, subtitles);
+}
+}  // namespace
+}  // namespace
+
+// the menu in ecx
+DECOMP_FUNC(00339110) {
+    ctx.eax = decomp::OptionsMenu_RestoreSelection(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00339050) {
+    ctx.eax = decomp::GameplayMenu_RestoreSelection(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in ecx, one stack argument not read (ret 4)
+DECOMP_FUNC(00331590) {
+    ctx.eax = decomp::AdvancedOptionsMenu_ResumeGame(ctx.ecx);
+    ctx.esp += 8;
+}
+
+// ---- from fe_screens.cpp ----
+// The front end's screens shown again (their selection restored): the generic UIMenu one, the mission loading
+// screens with their mission ranges, the bonus characters' labels, the special concept art's pages and the chapter
+// menu's left and right, decompiled.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Every screen is a UIMenu (ui_menu.cpp): +0 the vtable, +4 its items, +0x22 the selected item and +0x24 the one to
+// fall back to (16-bit, -1 none), +0x2a flags, +0x32 a byte reset to 0xff. Menu vtable: +0x10 refresh, +0x1c, +0x34
+// (nothing selectable), +0x88 select (index, flag), +0x8c. Item vtable: +0x20 enable (flag), +0x24 whether it refuses
+// selection (al), +0x30 text, +0x6c text, +0x7c alpha, +0x9c a float. Every call gets the registers the game's code
+// leaves at it (the vtable in eax or edx, the object in ecx, the menu in esi, edi or ebx as the game keeps it).
+namespace decomp {
+namespace {
+constexpr uint32_t kChapter = 0x008DCE48;           // the chapter reached
+constexpr uint32_t X86Context::*kEdi = &X86Context::edi;
+
+uint32_t Vtable(uint32_t object) { return at<uint32_t>(object, 0); }
+uint32_t Slot(uint32_t object, uint32_t slot) { return at<uint32_t>(Vtable(object), slot); }
+
+// a chapter picture of a loading screen: its field, the chapter from which it is shown, whether the game's code reads
+// the chapter into eax before it and whether it calls through eax (else edx) holding the vtable
+struct ChapterPicture {
+    uint32_t field;
+    int32_t from;
+    bool loads_chapter, vtable_in_eax;
+};
+
+// a loading screen's missions up to first (eax, from 0) shown (alpha 1 through +0x7c) and, with bl, given the
+// screen's color (+0x70: the 4 bytes before flag, set to 0x40 0x40 0x40 0xff once, bit 0 of flag); its chapter
+// pictures shown from their chapters and, with bl, colored from the next one past. edi the menu; eax the last call's,
+// the chapter or as given
+template <size_t N>
+uint32_t LoadMenu_ShowMissions(uint32_t menu, int32_t first, uint8_t bl, uint32_t flag,
+                               const ChapterPicture (&pictures)[N]) {
+    const uint32_t color = flag - 4;
+    uint32_t eax = uint32_t(first);
+    if (!(title_global<uint8_t>(flag) & 1)) {
+        title_global<uint32_t>(flag) |= 1;
+        title_global<uint8_t>(color) = 0x40;
+        title_global<uint8_t>(color + 1) = 0x40;
+        title_global<uint8_t>(color + 2) = 0x40;
+        title_global<uint8_t>(color + 3) = 0xFF;
+    }
+    Pushed ebp(t_ctx->ebp);
+    Pushed esi(t_ctx->esi);
+    if (first >= 0) {
+        for (int32_t i = 0; i <= first; i++) {
+            const uint32_t o = at<uint32_t>(menu, 0x48 + uint32_t(i) * 4);
+            eax = CallRegs(Slot(o, 0x7C), {{kEcx, o}, {kEax, Vtable(o)}, {kEdi, menu}}, {0x3F800000});  // 1.0f
+            if (bl) {
+                const uint32_t rgba = title_global<uint32_t>(color);
+                eax = CallRegs(Slot(o, 0x70), {{kEcx, o}, {kEax, rgba}, {kEdx, Vtable(o)}, {kEdi, menu}}, {rgba});
+            }
+        }
+    }
+    for (const ChapterPicture& p : pictures) {
+        if (p.loads_chapter) eax = title_global<uint32_t>(kChapter);
+        if (title_global<int32_t>(kChapter) < p.from) continue;
+        const uint32_t o = at<uint32_t>(menu, p.field);
+        if (p.vtable_in_eax)
+            eax = CallRegs(Slot(o, 0x7C), {{kEcx, o}, {kEax, Vtable(o)}, {kEdi, menu}}, {0x3F800000});
+        else
+            eax = CallRegs(Slot(o, 0x7C), {{kEcx, o}, {kEax, eax}, {kEdx, Vtable(o)}, {kEdi, menu}}, {0x3F800000});
+    }
+    if (!bl) return eax;
+    for (const ChapterPicture& p : pictures) {
+        if (title_global<int32_t>(kChapter) <= p.from + 1) continue;
+        const uint32_t o = at<uint32_t>(menu, p.field), rgba = title_global<uint32_t>(color);
+        eax = CallRegs(Slot(o, 0x70), {{kEcx, o}, {kEax, Vtable(o)}, {kEdx, rgba}, {kEdi, menu}}, {rgba});
+    }
+    return eax;
+}
+constexpr ChapterPicture kLoadingPictures[] = {{0xF4, 9, false, false}, {0xF8, 0x0A, false, true},
+                                               {0xFC, 0x0B, false, false}, {0x100, 0x0C, true, true},
+                                               {0x104, 0x0D, true, false}};
+
+// a text set on an element (its vtable +0x6c), the vtable in edx and eax the text (as the game's code loads them)
+uint32_t SetTextEdx(uint32_t o, uint32_t text, uint32_t menu) {
+    return CallRegs(Slot(o, 0x6C), {{kEcx, o}, {kEax, text}, {kEdx, Vtable(o)}, {kEsi, menu}}, {text});
+}
+
+// the first items' value (their +0x84 into a word on the stack) shown on labels (+0x90): item 0, 1 and 4 onto the
+// controller screen's labels +0x3c, +0x40 and +0x44 (the menu in esi)
+uint32_t ControllerConfigMenu_UpdateLabelColors(uint32_t menu) {
+    X86Context& c = *t_ctx;
+    Pushed slot(c.ecx);
+    static constexpr uint32_t kPairs[3][2] = {{0, 0x3C}, {1, 0x40}, {4, 0x44}};
+    uint32_t eax = 0;
+    for (const auto& p : kPairs) {
+        const uint32_t item = at<uint32_t>(at<uint32_t>(menu, 4), p[0] * 4);
+        eax = CallRegs(Slot(item, 0x84), {{kEcx, item}, {kEax, c.esp}, {kEdx, Vtable(item)}, {kEsi, menu}}, {c.esp});
+        const uint32_t value = at<uint32_t>(eax, 0), label = at<uint32_t>(menu, p[1]);
+        eax = CallRegs(Slot(label, 0x90), {{kEcx, label}, {kEax, value}, {kEdx, Vtable(label)}, {kEsi, menu}},
+                       {value});
+    }
+    return eax;
+}
+
+// a controller option's on or off text (0x82c550 on, 0x82c540 off) by its flag, on its label, then the labels'
+// colors (the menu in eax)
+uint32_t ControllerConfigMenu_UpdateOptionText(uint32_t menu, uint32_t flag, uint32_t label) {
+    Pushed esi(t_ctx->esi);
+    const uint32_t text = at<uint8_t>(menu, flag) ? 0x0082C550u : 0x0082C540u;
+    const uint32_t eax = SetTextEdx(at<uint32_t>(menu, label), text, menu);
+    return CallRegs(0x0030E080, {{kEax, eax}, {kEsi, menu}}, {});
+}
+}  // namespace
+}  // namespace
+
+DECOMP_FUNC(00313610) {
+    ctx.eax = decomp::LoadMenu_ShowMissions(ctx.edi, int32_t(ctx.eax), uint8_t(ctx.ebx), 0x0098B830,
+                                            decomp::kLoadingPictures);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in esi
+DECOMP_FUNC(0030E080) {
+    ctx.eax = decomp::ControllerConfigMenu_UpdateLabelColors(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the vibration (+0xcd on +0x40) and invert aim (+0xcc on +0x3c) texts: the menu in eax
+DECOMP_FUNC(0030E2F0) {
+    ctx.eax = decomp::ControllerConfigMenu_UpdateOptionText(ctx.eax, 0xCD, 0x40);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0030E320) {
+    ctx.eax = decomp::ControllerConfigMenu_UpdateOptionText(ctx.eax, 0xCC, 0x3C);
+    decomp::ReturnCdecl(ctx);
+}
