@@ -1,0 +1,2557 @@
+// renderer / shaders: decompiled functions of this engine module, gathered from the batches they were done in
+// (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
+// (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
+#include "decomp/regs.h"
+#include "decomp/decomp.h"
+#include <cmath>
+#include <initializer_list>
+
+// ---- from eng_small.cpp ----
+// Small engine functions: the renderer's (ngl) materials, textures, fonts, vertex buffers and render lists, the
+// animation library's (NAL) small methods, memory pools, and other helpers of the engine below the game.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written instruction for instruction (each line has the instruction it comes from): every register the game's code
+// sets is set the same way, pushes land where the game's do, calls are made with the game's return addresses, and the
+// branches are the game's (ifs and loops where it jumps).
+namespace decomp {
+namespace {
+using namespace regs;
+
+// cdSimpleInstance_InitList: an instance list: two words kept, a block of 0xc000 bytes allocated (0x93950) (ret 8)
+void cdSimpleInstance_InitList(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00046320 mov eax, [esp+0x04]
+    Push(c, c.esi);  // 00046324 push esi
+    c.esi = c.ecx;  // 00046325 mov esi, ecx
+    c.ecx = R32(c.esp + 0xCu);  // 00046327 mov ecx, [esp+0x0C]
+    Push(c, 0x0u);  // 0004632B push 0x00
+    Push(c, 0x10u);  // 0004632D push 0x10
+    Push(c, 0xC000u);  // 0004632F push 0xC000
+    W32(c.esi, c.eax);  // 00046334 mov [esi], eax
+    W32(c.esi + 0x4u, c.ecx);  // 00046336 mov [esi+0x04], ecx
+    W32(c.esi + 0x8u, 0x0u);  // 00046339 mov dword ptr [esi+0x08], 0x00
+    CallAt(c, 0x00093950, 0x00046345);  // 00046340 call 0x00093950
+    c.esp = c.esp + 0xCu;  // 00046345 add esp, 0x0C
+    W32(c.esi + 0x10u, c.eax);  // 00046348 mov [esi+0x10], eax
+    W32(c.esi + 0xCu, 0x0u);  // 0004634B mov dword ptr [esi+0x0C], 0x00
+    c.esi = Pop(c);  // 00046352 pop esi
+    return Ret(c, 0x8);  // 00046353 ret 0x08
+}
+
+// cdSimpleInstance_FreeList: the instance list's block (+0x10) freed
+void cdSimpleInstance_FreeList(X86Context& c) {
+    c.eax = R32(c.ecx + 0x10u);  // 00046360 mov eax, [ecx+0x10]
+    Push(c, c.eax);  // 00046363 push eax
+    CallAt(c, 0x000939B0, 0x00046369);  // 00046364 call 0x000939B0
+    c.ecx = Pop(c);  // 00046369 pop ecx
+    return Ret(c);  // 0004636A ret
+}
+
+// ShaderPCUV_Init: the PCUV shader object made (vtable 0x7b4160), put on the shader list (0x909904) and kept at 0x901ecc
+void ShaderPCUV_Init(X86Context& c) {
+    Push(c, 0xCu);  // 000472A0 push 0x0C
+    CallAt(c, 0x00042C10, 0x000472A7);  // 000472A2 call 0x00042C10
+    c.esp = c.esp + 0x4u;  // 000472A7 add esp, 0x04
+    // test eax, eax
+    if (c.eax != 0) {  // 000472AC jz 0x000472CE
+        W32(c.eax, 0x7B3EC0u);  // 000472AE mov dword ptr [eax], 0x7B3EC0
+        c.ecx = R32(0x909904u);  // 000472B4 mov ecx, [0x00909904]
+        W32(c.eax + 0x4u, c.ecx);  // 000472BA mov [eax+0x04], ecx
+        W32(0x909904u, c.eax);  // 000472BD mov [0x00909904], eax
+        W32(c.eax, 0x7B4160u);  // 000472C2 mov dword ptr [eax], 0x7B4160
+        W32(0x901ECCu, c.eax);  // 000472C8 mov [0x00901ECC], eax
+        return Ret(c);  // 000472CD ret
+    }
+    W32(0x901ECCu, 0x0u);  // 000472CE mov dword ptr [0x00901ECC], 0x00
+    return Ret(c);  // 000472D8 ret
+}
+
+// cdGlass_Register: the glass shader's name registered, its settings and textures loaded and its constant set
+void cdGlass_Register(X86Context& c) {
+    c.eax = R32(0x9028ECu);  // 00048920 mov eax, [0x009028EC]
+    c.esp = c.esp - 0x20u;  // 00048925 sub esp, 0x20
+    Push(c, c.esi);  // 00048928 push esi
+    c.esi = c.ecx;  // 00048929 mov esi, ecx
+    W32(c.esi + 0x8u, c.eax);  // 0004892B mov [esi+0x08], eax
+    c.edx = R32(0x9028ECu);  // 0004892E mov edx, [0x009028EC]
+    c.edx = c.edx + 1u;  // 00048934 inc edx
+    c.eax = c.esp + 0x4u;  // 00048935 lea eax, [esp+0x04]
+    W32(0x9028ECu, c.edx);  // 00048939 mov [0x009028EC], edx
+    c.edx = R32(c.esi);  // 0004893F mov edx, [esi]
+    Push(c, c.eax);  // 00048941 push eax
+    CallAt(c, R32(c.edx + 0x4u), 0x00048945);  // 00048942 call [edx+0x04]
+    c.edx = R32(c.esi);  // 00048945 mov edx, [esi]
+    Push(c, c.esi);  // 00048947 push esi
+    c.eax = c.esp + 0x8u;  // 00048948 lea eax, [esp+0x08]
+    Push(c, c.eax);  // 0004894C push eax
+    c.ecx = c.esi;  // 0004894D mov ecx, esi
+    CallAt(c, R32(c.edx + 0x4u), 0x00048952);  // 0004894F call [edx+0x04]
+    Push(c, c.eax);  // 00048952 push eax
+    c.ecx = 0x902AC0u;  // 00048953 mov ecx, 0x902AC0
+    CallAt(c, 0x00093C70, 0x0004895D);  // 00048958 call 0x00093C70
+    Push(c, 0x897FB0u);  // 0004895D push 0x897FB0
+    CallAt(c, 0x00049060, 0x00048967);  // 00048962 call 0x00049060
+    CallAt(c, 0x000490A0, 0x0004896C);  // 00048967 call 0x000490A0
+    c.ecx = R32(0x89A9C8u);  // 0004896C mov ecx, [0x0089A9C8]
+    Push(c, c.ecx);  // 00048972 push ecx
+    Push(c, 0x901FF8u);  // 00048973 push 0x901FF8
+    CallAt(c, 0x00076210, 0x0004897D);  // 00048978 call 0x00076210
+    c.esp = c.esp + 0xCu;  // 0004897D add esp, 0x0C
+    c.esi = Pop(c);  // 00048980 pop esi
+    c.esp = c.esp + 0x20u;  // 00048981 add esp, 0x20
+    return Ret(c);  // 00048984 ret
+}
+
+// cdSimpleAlpha_Register: the simple alpha shader's name registered and its settings loaded
+void cdSimpleAlpha_Register(X86Context& c) {
+    c.eax = R32(0x9028ECu);  // 00049B90 mov eax, [0x009028EC]
+    c.esp = c.esp - 0x20u;  // 00049B95 sub esp, 0x20
+    Push(c, c.esi);  // 00049B98 push esi
+    c.esi = c.ecx;  // 00049B99 mov esi, ecx
+    W32(c.esi + 0x8u, c.eax);  // 00049B9B mov [esi+0x08], eax
+    c.edx = R32(0x9028ECu);  // 00049B9E mov edx, [0x009028EC]
+    c.edx = c.edx + 1u;  // 00049BA4 inc edx
+    c.eax = c.esp + 0x4u;  // 00049BA5 lea eax, [esp+0x04]
+    W32(0x9028ECu, c.edx);  // 00049BA9 mov [0x009028EC], edx
+    c.edx = R32(c.esi);  // 00049BAF mov edx, [esi]
+    Push(c, c.eax);  // 00049BB1 push eax
+    CallAt(c, R32(c.edx + 0x4u), 0x00049BB5);  // 00049BB2 call [edx+0x04]
+    c.edx = R32(c.esi);  // 00049BB5 mov edx, [esi]
+    Push(c, c.esi);  // 00049BB7 push esi
+    c.eax = c.esp + 0x8u;  // 00049BB8 lea eax, [esp+0x08]
+    Push(c, c.eax);  // 00049BBC push eax
+    c.ecx = c.esi;  // 00049BBD mov ecx, esi
+    CallAt(c, R32(c.edx + 0x4u), 0x00049BC2);  // 00049BBF call [edx+0x04]
+    Push(c, c.eax);  // 00049BC2 push eax
+    c.ecx = 0x902AC0u;  // 00049BC3 mov ecx, 0x902AC0
+    CallAt(c, 0x00093C70, 0x00049BCD);  // 00049BC8 call 0x00093C70
+    Push(c, 0x8980F0u);  // 00049BCD push 0x8980F0
+    CallAt(c, 0x0004A8A0, 0x00049BD7);  // 00049BD2 call 0x0004A8A0
+    c.esp = c.esp + 0x4u;  // 00049BD7 add esp, 0x04
+    CallAt(c, 0x0004A8E0, 0x00049BDF);  // 00049BDA call 0x0004A8E0
+    CallAt(c, 0x0004A910, 0x00049BE4);  // 00049BDF call 0x0004A910
+    c.esi = Pop(c);  // 00049BE4 pop esi
+    c.esp = c.esp + 0x20u;  // 00049BE5 add esp, 0x20
+    return Ret(c);  // 00049BE8 ret
+}
+
+// nglMaterial_ReleaseTexture1C: the texture at +0x1c of the material (first argument) released (ret 4)
+void nglMaterial_ReleaseTexture1C(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0004BFC0 mov eax, [esp+0x04]
+    c.ecx = R32(c.eax + 0x1Cu);  // 0004BFC4 mov ecx, [eax+0x1C]
+    Push(c, c.ecx);  // 0004BFC7 push ecx
+    CallAt(c, 0x00063630, 0x0004BFCD);  // 0004BFC8 call 0x00063630
+    c.ecx = Pop(c);  // 0004BFCD pop ecx
+    return Ret(c, 0x4);  // 0004BFCE ret 0x04
+}
+
+// cdPrelit_Register: the prelit shader's name registered and its four constants set
+void cdPrelit_Register(X86Context& c) {
+    c.eax = R32(0x9028ECu);  // 0004C380 mov eax, [0x009028EC]
+    c.esp = c.esp - 0x20u;  // 0004C385 sub esp, 0x20
+    Push(c, c.esi);  // 0004C388 push esi
+    c.esi = c.ecx;  // 0004C389 mov esi, ecx
+    W32(c.esi + 0x8u, c.eax);  // 0004C38B mov [esi+0x08], eax
+    c.edx = R32(0x9028ECu);  // 0004C38E mov edx, [0x009028EC]
+    c.edx = c.edx + 1u;  // 0004C394 inc edx
+    c.eax = c.esp + 0x4u;  // 0004C395 lea eax, [esp+0x04]
+    W32(0x9028ECu, c.edx);  // 0004C399 mov [0x009028EC], edx
+    c.edx = R32(c.esi);  // 0004C39F mov edx, [esi]
+    Push(c, c.eax);  // 0004C3A1 push eax
+    CallAt(c, R32(c.edx + 0x4u), 0x0004C3A5);  // 0004C3A2 call [edx+0x04]
+    c.edx = R32(c.esi);  // 0004C3A5 mov edx, [esi]
+    Push(c, c.esi);  // 0004C3A7 push esi
+    c.eax = c.esp + 0x8u;  // 0004C3A8 lea eax, [esp+0x08]
+    Push(c, c.eax);  // 0004C3AC push eax
+    c.ecx = c.esi;  // 0004C3AD mov ecx, esi
+    CallAt(c, R32(c.edx + 0x4u), 0x0004C3B2);  // 0004C3AF call [edx+0x04]
+    Push(c, c.eax);  // 0004C3B2 push eax
+    c.ecx = 0x902AC0u;  // 0004C3B3 mov ecx, 0x902AC0
+    CallAt(c, 0x00093C70, 0x0004C3BD);  // 0004C3B8 call 0x00093C70
+    c.ecx = R32(0x89BD94u);  // 0004C3BD mov ecx, [0x0089BD94]
+    Push(c, c.ecx);  // 0004C3C3 push ecx
+    Push(c, 0x8985F0u);  // 0004C3C4 push 0x8985F0
+    Push(c, 0x902064u);  // 0004C3C9 push 0x902064
+    CallAt(c, 0x000761F0, 0x0004C3D3);  // 0004C3CE call 0x000761F0
+    c.edx = R32(0x89BE88u);  // 0004C3D3 mov edx, [0x0089BE88]
+    Push(c, c.edx);  // 0004C3D9 push edx
+    Push(c, 0x902060u);  // 0004C3DA push 0x902060
+    CallAt(c, 0x00076210, 0x0004C3E4);  // 0004C3DF call 0x00076210
+    c.eax = R32(0x89BF80u);  // 0004C3E4 mov eax, [0x0089BF80]
+    Push(c, c.eax);  // 0004C3E9 push eax
+    Push(c, 0x902070u);  // 0004C3EA push 0x902070
+    CallAt(c, 0x00076210, 0x0004C3F4);  // 0004C3EF call 0x00076210
+    c.ecx = R32(0x89C078u);  // 0004C3F4 mov ecx, [0x0089C078]
+    Push(c, c.ecx);  // 0004C3FA push ecx
+    Push(c, 0x90206Cu);  // 0004C3FB push 0x90206C
+    CallAt(c, 0x00076210, 0x0004C405);  // 0004C400 call 0x00076210
+    c.esp = c.esp + 0x24u;  // 0004C405 add esp, 0x24
+    c.esi = Pop(c);  // 0004C408 pop esi
+    c.esp = c.esp + 0x20u;  // 0004C409 add esp, 0x20
+    return Ret(c);  // 0004C40C ret
+}
+
+// cdRiver_Register: the river shader's name registered, its settings loaded and its two constants set
+void cdRiver_Register(X86Context& c) {
+    c.eax = R32(0x9028ECu);  // 0004E8A0 mov eax, [0x009028EC]
+    c.esp = c.esp - 0x20u;  // 0004E8A5 sub esp, 0x20
+    Push(c, c.esi);  // 0004E8A8 push esi
+    c.esi = c.ecx;  // 0004E8A9 mov esi, ecx
+    W32(c.esi + 0x8u, c.eax);  // 0004E8AB mov [esi+0x08], eax
+    c.edx = R32(0x9028ECu);  // 0004E8AE mov edx, [0x009028EC]
+    c.edx = c.edx + 1u;  // 0004E8B4 inc edx
+    c.eax = c.esp + 0x4u;  // 0004E8B5 lea eax, [esp+0x04]
+    W32(0x9028ECu, c.edx);  // 0004E8B9 mov [0x009028EC], edx
+    c.edx = R32(c.esi);  // 0004E8BF mov edx, [esi]
+    Push(c, c.eax);  // 0004E8C1 push eax
+    CallAt(c, R32(c.edx + 0x4u), 0x0004E8C5);  // 0004E8C2 call [edx+0x04]
+    c.edx = R32(c.esi);  // 0004E8C5 mov edx, [esi]
+    Push(c, c.esi);  // 0004E8C7 push esi
+    c.eax = c.esp + 0x8u;  // 0004E8C8 lea eax, [esp+0x08]
+    Push(c, c.eax);  // 0004E8CC push eax
+    c.ecx = c.esi;  // 0004E8CD mov ecx, esi
+    CallAt(c, R32(c.edx + 0x4u), 0x0004E8D2);  // 0004E8CF call [edx+0x04]
+    Push(c, c.eax);  // 0004E8D2 push eax
+    c.ecx = 0x902AC0u;  // 0004E8D3 mov ecx, 0x902AC0
+    CallAt(c, 0x00093C70, 0x0004E8DD);  // 0004E8D8 call 0x00093C70
+    c.ecx = R32(0x89D174u);  // 0004E8DD mov ecx, [0x0089D174]
+    Push(c, c.ecx);  // 0004E8E3 push ecx
+    Push(c, 0x898C30u);  // 0004E8E4 push 0x898C30
+    Push(c, 0x9020E8u);  // 0004E8E9 push 0x9020E8
+    CallAt(c, 0x000761F0, 0x0004E8F3);  // 0004E8EE call 0x000761F0
+    CallAt(c, 0x0004E7C0, 0x0004E8F8);  // 0004E8F3 call 0x0004E7C0
+    c.edx = R32(0x89DA08u);  // 0004E8F8 mov edx, [0x0089DA08]
+    Push(c, c.edx);  // 0004E8FE push edx
+    Push(c, 0x9020C4u);  // 0004E8FF push 0x9020C4
+    CallAt(c, 0x00076210, 0x0004E909);  // 0004E904 call 0x00076210
+    c.esp = c.esp + 0x14u;  // 0004E909 add esp, 0x14
+    c.esi = Pop(c);  // 0004E90C pop esi
+    c.esp = c.esp + 0x20u;  // 0004E90D add esp, 0x20
+    return Ret(c);  // 0004E910 ret
+}
+
+// cdRiver_ConstantAddress: the address of entry (a*2+b)*2+c of the river constant table 0x9020c8 (ret 0xc)
+void cdRiver_ConstantAddress(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 0004E940 mov eax, [esp+0x08]
+    c.ecx = R32(c.esp + 0x4u);  // 0004E944 mov ecx, [esp+0x04]
+    c.edx = c.eax + c.ecx * 2;  // 0004E948 lea edx, [eax+ecx*2]
+    c.eax = R32(c.esp + 0xCu);  // 0004E94B mov eax, [esp+0x0C]
+    c.eax = c.eax + c.edx * 2;  // 0004E94F lea eax, [eax+edx*2]
+    c.eax = c.eax * 4 + 0x9020C8u;  // 0004E952 lea eax, [eax*4+0x9020C8]
+    return Ret(c, 0xC);  // 0004E959 ret 0x0C
+}
+
+// cdRiver_Init: the river shader object made (vtable 0x7b6664), put on the shader list, two flags of 0x901e8d cleared and kept at 0x901f38
+void cdRiver_Init(X86Context& c) {
+    Push(c, 0xCu);  // 0004E980 push 0x0C
+    CallAt(c, 0x00042C10, 0x0004E987);  // 0004E982 call 0x00042C10
+    c.esp = c.esp + 0x4u;  // 0004E987 add esp, 0x04
+    // test eax, eax
+    if (c.eax != 0) {  // 0004E98C jz 0x0004E9C2
+        W32(c.eax, 0x7B3EC0u);  // 0004E98E mov dword ptr [eax], 0x7B3EC0
+        c.ecx = R32(0x909904u);  // 0004E994 mov ecx, [0x00909904]
+        W32(c.eax + 0x4u, c.ecx);  // 0004E99A mov [eax+0x04], ecx
+        W32(0x909904u, c.eax);  // 0004E99D mov [0x00909904], eax
+        W32(c.eax, 0x7B6638u);  // 0004E9A2 mov dword ptr [eax], 0x7B6638
+        W8(0x901E8Du, uint8_t(uint32_t(R8(0x901E8Du)) & 0xFBu));  // 0004E9A8 and byte ptr [0x00901E8D], 0xFB
+        W32(c.eax, 0x7B6664u);  // 0004E9AF mov dword ptr [eax], 0x7B6664
+        W8(0x901E8Du, uint8_t(uint32_t(R8(0x901E8Du)) & 0xEFu));  // 0004E9B5 and byte ptr [0x00901E8D], 0xEF
+        W32(0x901F38u, c.eax);  // 0004E9BC mov [0x00901F38], eax
+        return Ret(c);  // 0004E9C1 ret
+    }
+    W32(0x901F38u, 0x0u);  // 0004E9C2 mov dword ptr [0x00901F38], 0x00
+    return Ret(c);  // 0004E9CC ret
+}
+
+// cdOcean_GetNameThunk: its two arguments passed on to 0x4ea50 (ret 8)
+void cdOcean_GetNameThunk(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 0004EA30 mov eax, [esp+0x08]
+    c.ecx = R32(c.esp + 0x4u);  // 0004EA34 mov ecx, [esp+0x04]
+    Push(c, c.eax);  // 0004EA38 push eax
+    CallAt(c, 0x0004EA50, 0x0004EA3E);  // 0004EA39 call 0x0004EA50
+    return Ret(c, 0x8);  // 0004EA3E ret 0x08
+}
+
+// cdOcean_Register: the ocean shader's name registered, its settings loaded and its two constants set
+void cdOcean_Register(X86Context& c) {
+    c.eax = R32(0x9028ECu);  // 0004F2A0 mov eax, [0x009028EC]
+    c.esp = c.esp - 0x20u;  // 0004F2A5 sub esp, 0x20
+    Push(c, c.esi);  // 0004F2A8 push esi
+    c.esi = c.ecx;  // 0004F2A9 mov esi, ecx
+    W32(c.esi + 0x8u, c.eax);  // 0004F2AB mov [esi+0x08], eax
+    c.edx = R32(0x9028ECu);  // 0004F2AE mov edx, [0x009028EC]
+    c.edx = c.edx + 1u;  // 0004F2B4 inc edx
+    c.eax = c.esp + 0x4u;  // 0004F2B5 lea eax, [esp+0x04]
+    W32(0x9028ECu, c.edx);  // 0004F2B9 mov [0x009028EC], edx
+    c.edx = R32(c.esi);  // 0004F2BF mov edx, [esi]
+    Push(c, c.eax);  // 0004F2C1 push eax
+    CallAt(c, R32(c.edx + 0x4u), 0x0004F2C5);  // 0004F2C2 call [edx+0x04]
+    c.edx = R32(c.esi);  // 0004F2C5 mov edx, [esi]
+    Push(c, c.esi);  // 0004F2C7 push esi
+    c.eax = c.esp + 0x8u;  // 0004F2C8 lea eax, [esp+0x08]
+    Push(c, c.eax);  // 0004F2CC push eax
+    c.ecx = c.esi;  // 0004F2CD mov ecx, esi
+    CallAt(c, R32(c.edx + 0x4u), 0x0004F2D2);  // 0004F2CF call [edx+0x04]
+    Push(c, c.eax);  // 0004F2D2 push eax
+    c.ecx = 0x902AC0u;  // 0004F2D3 mov ecx, 0x902AC0
+    CallAt(c, 0x00093C70, 0x0004F2DD);  // 0004F2D8 call 0x00093C70
+    c.ecx = R32(0x89DE04u);  // 0004F2DD mov ecx, [0x0089DE04]
+    Push(c, c.ecx);  // 0004F2E3 push ecx
+    Push(c, 0x898D70u);  // 0004F2E4 push 0x898D70
+    Push(c, 0x902118u);  // 0004F2E9 push 0x902118
+    CallAt(c, 0x000761F0, 0x0004F2F3);  // 0004F2EE call 0x000761F0
+    CallAt(c, 0x000508E0, 0x0004F2F8);  // 0004F2F3 call 0x000508E0
+    c.edx = R32(0x89E698u);  // 0004F2F8 mov edx, [0x0089E698]
+    Push(c, c.edx);  // 0004F2FE push edx
+    Push(c, 0x902114u);  // 0004F2FF push 0x902114
+    CallAt(c, 0x00076210, 0x0004F309);  // 0004F304 call 0x00076210
+    c.esp = c.esp + 0x14u;  // 0004F309 add esp, 0x14
+    c.esi = Pop(c);  // 0004F30C pop esi
+    c.esp = c.esp + 0x20u;  // 0004F30D add esp, 0x20
+    return Ret(c);  // 0004F310 ret
+}
+
+// cdWorldBlend_Register: the world blend shader's name registered, its settings and textures loaded and its constant set
+void cdWorldBlend_Register(X86Context& c) {
+    c.eax = R32(0x9028ECu);  // 00051890 mov eax, [0x009028EC]
+    c.esp = c.esp - 0x20u;  // 00051895 sub esp, 0x20
+    Push(c, c.esi);  // 00051898 push esi
+    c.esi = c.ecx;  // 00051899 mov esi, ecx
+    W32(c.esi + 0x8u, c.eax);  // 0005189B mov [esi+0x08], eax
+    c.edx = R32(0x9028ECu);  // 0005189E mov edx, [0x009028EC]
+    c.edx = c.edx + 1u;  // 000518A4 inc edx
+    c.eax = c.esp + 0x4u;  // 000518A5 lea eax, [esp+0x04]
+    W32(0x9028ECu, c.edx);  // 000518A9 mov [0x009028EC], edx
+    c.edx = R32(c.esi);  // 000518AF mov edx, [esi]
+    Push(c, c.eax);  // 000518B1 push eax
+    CallAt(c, R32(c.edx + 0x4u), 0x000518B5);  // 000518B2 call [edx+0x04]
+    c.edx = R32(c.esi);  // 000518B5 mov edx, [esi]
+    Push(c, c.esi);  // 000518B7 push esi
+    c.eax = c.esp + 0x8u;  // 000518B8 lea eax, [esp+0x08]
+    Push(c, c.eax);  // 000518BC push eax
+    c.ecx = c.esi;  // 000518BD mov ecx, esi
+    CallAt(c, R32(c.edx + 0x4u), 0x000518C2);  // 000518BF call [edx+0x04]
+    Push(c, c.eax);  // 000518C2 push eax
+    c.ecx = 0x902AC0u;  // 000518C3 mov ecx, 0x902AC0
+    CallAt(c, 0x00093C70, 0x000518CD);  // 000518C8 call 0x00093C70
+    Push(c, 0x898FF0u);  // 000518CD push 0x898FF0
+    CallAt(c, 0x00052600, 0x000518D7);  // 000518D2 call 0x00052600
+    Push(c, 0x898FF0u);  // 000518D7 push 0x898FF0
+    CallAt(c, 0x00052640, 0x000518E1);  // 000518DC call 0x00052640
+    CallAt(c, 0x00052680, 0x000518E6);  // 000518E1 call 0x00052680
+    CallAt(c, 0x000526B0, 0x000518EB);  // 000518E6 call 0x000526B0
+    c.ecx = R32(0x89F738u);  // 000518EB mov ecx, [0x0089F738]
+    Push(c, c.ecx);  // 000518F1 push ecx
+    Push(c, 0x9021ECu);  // 000518F2 push 0x9021EC
+    CallAt(c, 0x00076210, 0x000518FC);  // 000518F7 call 0x00076210
+    c.esp = c.esp + 0x10u;  // 000518FC add esp, 0x10
+    c.esi = Pop(c);  // 000518FF pop esi
+    c.esp = c.esp + 0x20u;  // 00051900 add esp, 0x20
+    return Ret(c);  // 00051903 ret
+}
+
+// cdWorldBlend_Relocate: the three name pointers of a material (+0x18, +0x20, +0x28) moved by the second argument where set (ret 8)
+void cdWorldBlend_Relocate(X86Context& c) {
+    uint32_t flags_a = 0;
+    c.eax = R32(c.esp + 0x4u);  // 00052700 mov eax, [esp+0x04]
+    c.ecx = R32(c.eax + 0x18u);  // 00052704 mov ecx, [eax+0x18]
+    flags_a = c.ecx;  // 00052707 test ecx, ecx
+    c.edx = R32(c.esp + 0x8u);  // 00052709 mov edx, [esp+0x08]
+    if (flags_a != 0) {  // 0005270D jz 0x00052714
+        c.ecx = c.ecx + c.edx;  // 0005270F add ecx, edx
+        W32(c.eax + 0x18u, c.ecx);  // 00052711 mov [eax+0x18], ecx
+    }
+    c.ecx = R32(c.eax + 0x20u);  // 00052714 mov ecx, [eax+0x20]
+    // test ecx, ecx
+    if (c.ecx != 0) {  // 00052719 jz 0x00052720
+        c.ecx = c.ecx + c.edx;  // 0005271B add ecx, edx
+        W32(c.eax + 0x20u, c.ecx);  // 0005271D mov [eax+0x20], ecx
+    }
+    c.ecx = R32(c.eax + 0x28u);  // 00052720 mov ecx, [eax+0x28]
+    // test ecx, ecx
+    if (c.ecx != 0) {  // 00052725 jz 0x0005272C
+        c.ecx = c.ecx + c.edx;  // 00052727 add ecx, edx
+        W32(c.eax + 0x28u, c.ecx);  // 00052729 mov [eax+0x28], ecx
+    }
+    return Ret(c, 0x8);  // 0005272C ret 0x08
+}
+
+// cdWorld_Register: the world shader's name registered, its settings and textures loaded and its constant set
+void cdWorld_Register(X86Context& c) {
+    c.eax = R32(0x9028ECu);  // 000531C0 mov eax, [0x009028EC]
+    c.esp = c.esp - 0x20u;  // 000531C5 sub esp, 0x20
+    Push(c, c.esi);  // 000531C8 push esi
+    c.esi = c.ecx;  // 000531C9 mov esi, ecx
+    W32(c.esi + 0x8u, c.eax);  // 000531CB mov [esi+0x08], eax
+    c.edx = R32(0x9028ECu);  // 000531CE mov edx, [0x009028EC]
+    c.edx = c.edx + 1u;  // 000531D4 inc edx
+    c.eax = c.esp + 0x4u;  // 000531D5 lea eax, [esp+0x04]
+    W32(0x9028ECu, c.edx);  // 000531D9 mov [0x009028EC], edx
+    c.edx = R32(c.esi);  // 000531DF mov edx, [esi]
+    Push(c, c.eax);  // 000531E1 push eax
+    CallAt(c, R32(c.edx + 0x4u), 0x000531E5);  // 000531E2 call [edx+0x04]
+    c.edx = R32(c.esi);  // 000531E5 mov edx, [esi]
+    Push(c, c.esi);  // 000531E7 push esi
+    c.eax = c.esp + 0x8u;  // 000531E8 lea eax, [esp+0x08]
+    Push(c, c.eax);  // 000531EC push eax
+    c.ecx = c.esi;  // 000531ED mov ecx, esi
+    CallAt(c, R32(c.edx + 0x4u), 0x000531F2);  // 000531EF call [edx+0x04]
+    Push(c, c.eax);  // 000531F2 push eax
+    c.ecx = 0x902AC0u;  // 000531F3 mov ecx, 0x902AC0
+    CallAt(c, 0x00093C70, 0x000531FD);  // 000531F8 call 0x00093C70
+    Push(c, 0x899270u);  // 000531FD push 0x899270
+    CallAt(c, 0x00053F20, 0x00053207);  // 00053202 call 0x00053F20
+    Push(c, 0x899270u);  // 00053207 push 0x899270
+    CallAt(c, 0x00053F60, 0x00053211);  // 0005320C call 0x00053F60
+    CallAt(c, 0x00053FA0, 0x00053216);  // 00053211 call 0x00053FA0
+    CallAt(c, 0x00053FD0, 0x0005321B);  // 00053216 call 0x00053FD0
+    c.ecx = R32(0x8A0748u);  // 0005321B mov ecx, [0x008A0748]
+    Push(c, c.ecx);  // 00053221 push ecx
+    Push(c, 0x902218u);  // 00053222 push 0x902218
+    CallAt(c, 0x00076210, 0x0005322C);  // 00053227 call 0x00076210
+    c.esp = c.esp + 0x10u;  // 0005322C add esp, 0x10
+    c.esi = Pop(c);  // 0005322F pop esi
+    c.esp = c.esp + 0x20u;  // 00053230 add esp, 0x20
+    return Ret(c);  // 00053233 ret
+}
+
+// ShaderCache_Init: the shader cache's tables allocated and filled with -1 and its list made, when not made yet
+void ShaderCache_Init(X86Context& c) {
+    Push(c, c.esi);  // 00094070 push esi
+    c.esi = c.ecx;  // 00094071 mov esi, ecx
+    // cmp dword ptr [esi], 0x00
+    if (R32(c.esi) == 0x0u) {  // 00094076 jnz 0x000940FB
+        Push(c, 0x0u);  // 0009407C push 0x00
+        Push(c, 0x4u);  // 0009407E push 0x04
+        Push(c, 0x2Cu);  // 00094080 push 0x2C
+        CallAt(c, 0x00093950, 0x00094087);  // 00094082 call 0x00093950
+        W32(c.esi, c.eax);  // 00094087 mov [esi], eax
+        c.ecx = c.ecx | 0xFFFFFFFFu;  // 00094089 or ecx, 0xFFFFFFFF
+        W32(c.eax, c.ecx);  // 0009408C mov [eax], ecx
+        W32(c.eax + 0x4u, c.ecx);  // 0009408E mov [eax+0x04], ecx
+        W32(c.eax + 0x8u, c.ecx);  // 00094091 mov [eax+0x08], ecx
+        W32(c.eax + 0xCu, c.ecx);  // 00094094 mov [eax+0x0C], ecx
+        W32(c.eax + 0x10u, c.ecx);  // 00094097 mov [eax+0x10], ecx
+        W32(c.eax + 0x14u, c.ecx);  // 0009409A mov [eax+0x14], ecx
+        W32(c.eax + 0x18u, c.ecx);  // 0009409D mov [eax+0x18], ecx
+        W32(c.eax + 0x1Cu, c.ecx);  // 000940A0 mov [eax+0x1C], ecx
+        CallAt(c, 0x001EFCC0, 0x000940A8);  // 000940A3 call 0x001EFCC0
+        Push(c, 0x0u);  // 000940A8 push 0x00
+        Push(c, 0x4u);  // 000940AA push 0x04
+        Push(c, 0x6Cu);  // 000940AC push 0x6C
+        W32(c.esi + 0xCu, c.eax);  // 000940AE mov [esi+0x0C], eax
+        W32(c.esi + 0x8u, 0x7u);  // 000940B1 mov dword ptr [esi+0x08], 0x07
+        W32(c.esi + 0x10u, 0x0u);  // 000940B8 mov dword ptr [esi+0x10], 0x00
+        CallAt(c, 0x00093950, 0x000940C4);  // 000940BF call 0x00093950
+        W32(c.esi + 0x4u, c.eax);  // 000940C4 mov [esi+0x04], eax
+        c.esp = c.esp + 0x18u;  // 000940C7 add esp, 0x18
+        c.eax = 0x2Cu;  // 000940CA mov eax, 0x2C
+        // nop
+        do {
+            c.edx = R32(c.esi + 0x4u);  // 000940D0 mov edx, [esi+0x04]
+            c.ecx = R32(c.esi);  // 000940D3 mov ecx, [esi]
+            W32(c.eax + c.edx * 1 - 0x4u, c.ecx);  // 000940D5 mov [eax+edx*1-0x04], ecx
+            c.edx = R32(c.esi + 0x4u);  // 000940D9 mov edx, [esi+0x04]
+            c.ecx = R32(c.esi);  // 000940DC mov ecx, [esi]
+            W32(c.eax + c.edx * 1, c.ecx);  // 000940DE mov [eax+edx*1], ecx
+            c.edx = R32(c.esi + 0x4u);  // 000940E1 mov edx, [esi+0x04]
+            c.ecx = R32(c.esi);  // 000940E4 mov ecx, [esi]
+            W32(c.eax + c.edx * 1 + 0x4u, c.ecx);  // 000940E6 mov [eax+edx*1+0x04], ecx
+            c.edx = R32(c.esi + 0x4u);  // 000940EA mov edx, [esi+0x04]
+            c.ecx = R32(c.esi);  // 000940ED mov ecx, [esi]
+            W32(c.eax + c.edx * 1 + 0x8u, c.ecx);  // 000940EF mov [eax+edx*1+0x08], ecx
+            c.eax = c.eax + 0x10u;  // 000940F3 add eax, 0x10
+            // cmp eax, 0x6C
+        } while (int32_t(c.eax) < int32_t(0x6Cu));  // 000940F9 jl 0x000940D0
+    }
+    c.esi = Pop(c);  // 000940FB pop esi
+    return Ret(c);  // 000940FC ret
+}
+}  // namespace
+}  // namespace
+
+using namespace decomp;
+DECOMP_FUNC(00046320) { cdSimpleInstance_InitList(ctx); }
+DECOMP_FUNC(00046360) { cdSimpleInstance_FreeList(ctx); }
+DECOMP_FUNC(000472A0) { ShaderPCUV_Init(ctx); }
+DECOMP_FUNC(00048920) { cdGlass_Register(ctx); }
+DECOMP_FUNC(00049B90) { cdSimpleAlpha_Register(ctx); }
+DECOMP_FUNC(0004BFC0) { nglMaterial_ReleaseTexture1C(ctx); }
+DECOMP_FUNC(0004C380) { cdPrelit_Register(ctx); }
+DECOMP_FUNC(0004E8A0) { cdRiver_Register(ctx); }
+DECOMP_FUNC(0004E940) { cdRiver_ConstantAddress(ctx); }
+DECOMP_FUNC(0004E980) { cdRiver_Init(ctx); }
+DECOMP_FUNC(0004EA30) { cdOcean_GetNameThunk(ctx); }
+DECOMP_FUNC(0004F2A0) { cdOcean_Register(ctx); }
+DECOMP_FUNC(00051890) { cdWorldBlend_Register(ctx); }
+DECOMP_FUNC(00052700) { cdWorldBlend_Relocate(ctx); }
+DECOMP_FUNC(000531C0) { cdWorld_Register(ctx); }
+DECOMP_FUNC(00094070) { ShaderCache_Init(ctx); }
+
+// ---- from eng_small2.cpp ----
+// Small engine functions, second batch: handle lookups, the heap, renderer resources (vertex buffers, textures,
+// render targets, meshes, shader lists), resource release passes and effect pools.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written instruction for instruction (each line has the instruction it comes from): every register the game's code
+// sets is set the same way, pushes land where the game's do, calls are made with the game's return addresses, and the
+// branches are the game's (a goto to the label of each instruction it jumps to).
+namespace decomp {
+namespace {
+using namespace regs;
+
+// nglInitShaders: the pixel and vertex shaders assembled (0x76120, 0x76220) and every material shader's set-up run in turn, the last one (the 0xc-byte shader object, vtable 0x7b3ecc) kept at 0x901ec4
+void nglInitShaders(X86Context& c) {
+    Push(c, 0x7B38C8u);  // 00045790 push 0x7B38C8
+    Push(c, 0x901E70u);  // 00045795 push 0x901E70
+    CallAt(c, 0x00076120, 0x0004579F);  // 0004579A call 0x00076120
+    Push(c, 0x7B37B0u);  // 0004579F push 0x7B37B0
+    Push(c, 0x901E74u);  // 000457A4 push 0x901E74
+    CallAt(c, 0x00076120, 0x000457AE);  // 000457A9 call 0x00076120
+    Push(c, 0x7B3760u);  // 000457AE push 0x7B3760
+    Push(c, 0x901E78u);  // 000457B3 push 0x901E78
+    CallAt(c, 0x00076120, 0x000457BD);  // 000457B8 call 0x00076120
+    Push(c, 0x7B3710u);  // 000457BD push 0x7B3710
+    Push(c, 0x1u);  // 000457C2 push 0x01
+    Push(c, 0x901E84u);  // 000457C4 push 0x901E84
+    Push(c, 0x8979A0u);  // 000457C9 push 0x8979A0
+    CallAt(c, 0x00076220, 0x000457D3);  // 000457CE call 0x00076220
+    c.esp = c.esp + 0x28u;  // 000457D3 add esp, 0x28
+    CallAt(c, 0x00054A90, 0x000457DB);  // 000457D6 call 0x00054A90
+    CallAt(c, 0x00054460, 0x000457E0);  // 000457DB call 0x00054460
+    CallAt(c, 0x00053240, 0x000457E5);  // 000457E0 call 0x00053240
+    CallAt(c, 0x00052C10, 0x000457EA);  // 000457E5 call 0x00052C10
+    CallAt(c, 0x00051910, 0x000457EF);  // 000457EA call 0x00051910
+    CallAt(c, 0x00051180, 0x000457F4);  // 000457EF call 0x00051180
+    CallAt(c, 0x0004F320, 0x000457F9);  // 000457F4 call 0x0004F320
+    CallAt(c, 0x0004E980, 0x000457FE);  // 000457F9 call 0x0004E980
+    CallAt(c, 0x0004E410, 0x00045803);  // 000457FE call 0x0004E410
+    CallAt(c, 0x0004DD10, 0x00045808);  // 00045803 call 0x0004DD10
+    CallAt(c, 0x0004D520, 0x0004580D);  // 00045808 call 0x0004D520
+    CallAt(c, 0x000462F0, 0x00045812);  // 0004580D call 0x000462F0
+    CallAt(c, 0x000472A0, 0x00045817);  // 00045812 call 0x000472A0
+    CallAt(c, 0x0004CB70, 0x0004581C);  // 00045817 call 0x0004CB70
+    CallAt(c, 0x0004C410, 0x00045821);  // 0004581C call 0x0004C410
+    CallAt(c, 0x0004BCC0, 0x00045826);  // 00045821 call 0x0004BCC0
+    CallAt(c, 0x0004B520, 0x0004582B);  // 00045826 call 0x0004B520
+    CallAt(c, 0x0004AD20, 0x00045830);  // 0004582B call 0x0004AD20
+    CallAt(c, 0x00049BF0, 0x00045835);  // 00045830 call 0x00049BF0
+    CallAt(c, 0x00048990, 0x0004583A);  // 00045835 call 0x00048990
+    CallAt(c, 0x000482E0, 0x0004583F);  // 0004583A call 0x000482E0
+    CallAt(c, 0x00047AD0, 0x00045844);  // 0004583F call 0x00047AD0
+    goto loc_00046970;  // 00045844 jmp 0x00046970
+loc_00046970:
+    Push(c, 0xCu);  // 00046970 push 0x0C
+    CallAt(c, 0x00042C10, 0x00046977);  // 00046972 call 0x00042C10
+    c.esp = c.esp + 0x4u;  // 00046977 add esp, 0x04
+    if (c.eax != 0) {  // 0004697C jz 0x000469A5
+        W32(c.eax, 0x7B3EC0u);  // 0004697E mov dword ptr [eax], 0x7B3EC0
+        c.ecx = R32(0x909904u);  // 00046984 mov ecx, [0x00909904]
+        W32(c.eax + 0x4u, c.ecx);  // 0004698A mov [eax+0x04], ecx
+        W32(0x909904u, c.eax);  // 0004698D mov [0x00909904], eax
+        W32(c.eax, 0x7B3ECCu);  // 00046992 mov dword ptr [eax], 0x7B3ECC
+        W8(0x901E8Cu, uint8_t(uint32_t(R8(0x901E8Cu)) & 0xF7u));  // 00046998 and byte ptr [0x00901E8C], 0xF7
+        W32(0x901EC4u, c.eax);  // 0004699F mov [0x00901EC4], eax
+        return Ret(c);  // 000469A4 ret
+    }
+    W32(0x901EC4u, 0x0u);  // 000469A5 mov dword ptr [0x00901EC4], 0x00
+    return Ret(c);  // 000469AF ret
+}
+
+// cdOcean_Init: the ocean shader object (0xc bytes, vtable 0x7b6638) made, linked on the shader list 0x909904 and kept at 0x901f40, its flag cleared, then the wave defaults set (0x44eb0)
+void cdOcean_Init(X86Context& c) {
+    Push(c, 0xCu);  // 0004F320 push 0x0C
+    CallAt(c, 0x00042C10, 0x0004F327);  // 0004F322 call 0x00042C10
+    c.esp = c.esp + 0x4u;  // 0004F327 add esp, 0x04
+    if (c.eax != 0) {  // 0004F32C jz 0x0004F359
+        W32(c.eax, 0x7B3EC0u);  // 0004F32E mov dword ptr [eax], 0x7B3EC0
+        c.ecx = R32(0x909904u);  // 0004F334 mov ecx, [0x00909904]
+        W32(c.eax + 0x4u, c.ecx);  // 0004F33A mov [eax+0x04], ecx
+        W32(0x909904u, c.eax);  // 0004F33D mov [0x00909904], eax
+        W32(c.eax, 0x7B6638u);  // 0004F342 mov dword ptr [eax], 0x7B6638
+        W8(0x901E8Du, uint8_t(uint32_t(R8(0x901E8Du)) & 0xFBu));  // 0004F348 and byte ptr [0x00901E8D], 0xFB
+        W32(0x901F40u, c.eax);  // 0004F34F mov [0x00901F40], eax
+        return Jump(c, 0x00044EB0);  // 0004F354 jmp 0x00044EB0
+    }
+    W32(0x901F40u, 0x0u);  // 0004F359 mov dword ptr [0x00901F40], 0x00
+    return Jump(c, 0x00044EB0);  // 0004F363 jmp 0x00044EB0
+}
+
+// nglShaderList_InitAll: every shader object on the list at 0x909904 has its first virtual method (its set-up) run
+void nglShaderList_InitAll(X86Context& c) {
+    Push(c, c.esi);  // 00093BE0 push esi
+    c.esi = R32(0x909904u);  // 00093BE1 mov esi, [0x00909904]
+    if (c.esi == 0) goto loc_00093BFD;  // 00093BE9 jz 0x00093BFD
+    goto loc_00093BF0;  // 00093BEB jmp 0x00093BF0
+loc_00093BF0:
+    c.eax = R32(c.esi);  // 00093BF0 mov eax, [esi]
+    c.ecx = c.esi;  // 00093BF2 mov ecx, esi
+    CallAt(c, R32(c.eax), 0x00093BF6);  // 00093BF4 call [eax]
+    c.esi = R32(c.esi + 0x4u);  // 00093BF6 mov esi, [esi+0x04]
+    if (c.esi != 0) goto loc_00093BF0;  // 00093BFB jnz 0x00093BF0
+loc_00093BFD:
+    c.esi = Pop(c);  // 00093BFD pop esi
+    return Ret(c);  // 00093BFE ret
+}
+}  // namespace
+}  // namespace
+
+using namespace decomp;
+DECOMP_FUNC(00045790) { nglInitShaders(ctx); }
+DECOMP_FUNC(0004F320) { cdOcean_Init(ctx); }
+DECOMP_FUNC(00093BE0) { nglShaderList_InitAll(ctx); }
+
+// ---- from mixed_small6.cpp ----
+// Small free functions of the engine (ngl matrices and lights, particle actions, bounds), game script builtins, hud
+// components and the CRT qsort (a1).
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written instruction for instruction (each line has the instruction it comes from): every register the game's code
+// sets is set the same way, pushes land where the game's do, calls are made with the game's return addresses, and the
+// branches are the game's (a goto to the label of each instruction it jumps to).
+namespace decomp {
+namespace {
+using namespace regs;
+
+// nglNode_GetWorldViewRotation: a mesh draw's world matrix (at its start) times the scene's view matrix, in packed SSE, written to the output given and returned (ret 4)
+void nglNode_GetWorldViewRotation(X86Context& c) {
+    Push(c, c.ebp);  // 00049280 push ebp
+    c.ebp = c.esp;  // 00049281 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 00049283 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x64u;  // 00049286 sub esp, 0x64
+    Push(c, c.ebx);  // 00049289 push ebx
+    Push(c, c.esi);  // 0004928A push esi
+    Push(c, c.edi);  // 0004928B push edi
+    c.eax = c.ecx;  // 0004928C mov eax, ecx
+    c.esi = R32(c.eax);  // 0004928E mov esi, [eax]
+    W32(c.esp + 0x10u, c.esi);  // 00049290 mov [esp+0x10], esi
+    c.esi = R32(c.eax + 0x4u);  // 00049294 mov esi, [eax+0x04]
+    W32(c.esp + 0x14u, c.esi);  // 00049297 mov [esp+0x14], esi
+    c.esi = R32(c.eax + 0x8u);  // 0004929B mov esi, [eax+0x08]
+    c.eax = R32(c.eax + 0xCu);  // 0004929E mov eax, [eax+0x0C]
+    W32(c.esp + 0x1Cu, c.eax);  // 000492A1 mov [esp+0x1C], eax
+    c.edx = R32(0x90259Cu);  // 000492A5 mov edx, [0x0090259C]
+    W32(c.esp + 0x18u, c.esi);  // 000492AB mov [esp+0x18], esi
+    c.eax = c.ecx + 0x10u;  // 000492AF lea eax, [ecx+0x10]
+    c.esi = R32(c.eax);  // 000492B2 mov esi, [eax]
+    W32(c.esp + 0x50u, c.esi);  // 000492B4 mov [esp+0x50], esi
+    c.esi = R32(c.eax + 0x4u);  // 000492B8 mov esi, [eax+0x04]
+    W32(c.esp + 0x54u, c.esi);  // 000492BB mov [esp+0x54], esi
+    c.esi = R32(c.eax + 0x8u);  // 000492BF mov esi, [eax+0x08]
+    c.eax = R32(c.eax + 0xCu);  // 000492C2 mov eax, [eax+0x0C]
+    W32(c.esp + 0x5Cu, c.eax);  // 000492C5 mov [esp+0x5C], eax
+    W32(c.esp + 0x58u, c.esi);  // 000492C9 mov [esp+0x58], esi
+    c.eax = c.ecx + 0x20u;  // 000492CD lea eax, [ecx+0x20]
+    c.esi = R32(c.eax);  // 000492D0 mov esi, [eax]
+    W32(c.esp + 0x60u, c.esi);  // 000492D2 mov [esp+0x60], esi
+    c.esi = R32(c.eax + 0x4u);  // 000492D6 mov esi, [eax+0x04]
+    W32(c.esp + 0x64u, c.esi);  // 000492D9 mov [esp+0x64], esi
+    c.esi = R32(c.eax + 0x8u);  // 000492DD mov esi, [eax+0x08]
+    c.eax = R32(c.eax + 0xCu);  // 000492E0 mov eax, [eax+0x0C]
+    W32(c.esp + 0x6Cu, c.eax);  // 000492E3 mov [esp+0x6C], eax
+    c.edx = c.edx + 0x150u;  // 000492E7 add edx, 0x150
+    W32(c.esp + 0x68u, c.esi);  // 000492ED mov [esp+0x68], esi
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 000492F1 movaps xmm0, [esp+0x10]
+    c.eax = c.edx;  // 000492F6 mov eax, edx
+    c.esi = R32(c.eax);  // 000492F8 mov esi, [eax]
+    W32(c.esp + 0x40u, c.esi);  // 000492FA mov [esp+0x40], esi
+    c.esi = R32(c.eax + 0x4u);  // 000492FE mov esi, [eax+0x04]
+    W32(c.esp + 0x44u, c.esi);  // 00049301 mov [esp+0x44], esi
+    c.esi = R32(c.eax + 0x8u);  // 00049305 mov esi, [eax+0x08]
+    c.eax = R32(c.eax + 0xCu);  // 00049308 mov eax, [eax+0x0C]
+    W32(c.esp + 0x4Cu, c.eax);  // 0004930B mov [esp+0x4C], eax
+    W32(c.esp + 0x48u, c.esi);  // 0004930F mov [esp+0x48], esi
+    c.esi = c.edx + 0x10u;  // 00049313 lea esi, [edx+0x10]
+    c.eax = c.esi;  // 00049316 mov eax, esi
+    c.edi = R32(c.eax);  // 00049318 mov edi, [eax]
+    W32(c.esp + 0x30u, c.edi);  // 0004931A mov [esp+0x30], edi
+    c.edi = R32(c.eax + 0x4u);  // 0004931E mov edi, [eax+0x04]
+    W32(c.esp + 0x34u, c.edi);  // 00049321 mov [esp+0x34], edi
+    c.edi = R32(c.eax + 0x8u);  // 00049325 mov edi, [eax+0x08]
+    c.eax = R32(c.eax + 0xCu);  // 00049328 mov eax, [eax+0x0C]
+    W32(c.esp + 0x3Cu, c.eax);  // 0004932B mov [esp+0x3C], eax
+    W32(c.esp + 0x38u, c.edi);  // 0004932F mov [esp+0x38], edi
+    { uint32_t ea = (uint32_t)(c.esp + 0x30u); c.xmm[3] = kernel::G<X86Xmm>(ea); }  // 00049333 movaps xmm3, [esp+0x30]
+    c.edi = c.edx + 0x20u;  // 00049338 lea edi, [edx+0x20]
+    c.eax = c.edi;  // 0004933B mov eax, edi
+    c.ebx = R32(c.eax);  // 0004933D mov ebx, [eax]
+    W32(c.esp + 0x20u, c.ebx);  // 0004933F mov [esp+0x20], ebx
+    c.ebx = R32(c.eax + 0x4u);  // 00049343 mov ebx, [eax+0x04]
+    W32(c.esp + 0x24u, c.ebx);  // 00049346 mov [esp+0x24], ebx
+    c.ebx = R32(c.eax + 0x8u);  // 0004934A mov ebx, [eax+0x08]
+    c.eax = R32(c.eax + 0xCu);  // 0004934D mov eax, [eax+0x0C]
+    c.xmm[1] = c.xmm[0];  // 00049350 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[2]; c.xmm[1].u[1] = a.u[2]; c.xmm[1].u[2] = b.u[2]; c.xmm[1].u[3] = b.u[2]; }  // 00049353 shufps xmm1, xmm0, 0xAA
+    W32(c.esp + 0x2Cu, c.eax);  // 00049357 mov [esp+0x2C], eax
+    W32(c.esp + 0x28u, c.ebx);  // 0004935B mov [esp+0x28], ebx
+    { uint32_t ea = (uint32_t)(c.esp + 0x20u); c.xmm[2] = kernel::G<X86Xmm>(ea); }  // 0004935F movaps xmm2, [esp+0x20]
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 00049364 mulps xmm2, xmm1
+    c.xmm[1] = c.xmm[0];  // 00049367 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[1]; c.xmm[1].u[1] = a.u[1]; c.xmm[1].u[2] = b.u[1]; c.xmm[1].u[3] = b.u[1]; }  // 0004936A shufps xmm1, xmm0, 0x55
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[3].f[i], b = v.f[i]; (void)a; c.xmm[3].f[i] = a * b; } }  // 0004936E mulps xmm3, xmm1
+    c.xmm[1] = c.xmm[0];  // 00049371 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[0]; c.xmm[1].u[1] = a.u[0]; c.xmm[1].u[2] = b.u[0]; c.xmm[1].u[3] = b.u[0]; }  // 00049374 shufps xmm1, xmm0, 0x00
+    { uint32_t ea = (uint32_t)(c.esp + 0x40u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 00049378 movaps xmm0, [esp+0x40]
+    c.eax = c.edx;  // 0004937D mov eax, edx
+    c.ebx = R32(c.eax);  // 0004937F mov ebx, [eax]
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a * b; } }  // 00049381 mulps xmm0, xmm1
+    { X86Xmm v = c.xmm[3]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a + b; } }  // 00049384 addps xmm0, xmm3
+    { X86Xmm v = c.xmm[2]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a + b; } }  // 00049387 addps xmm0, xmm2
+    W32(c.esp + 0x20u, c.ebx);  // 0004938A mov [esp+0x20], ebx
+    c.ebx = R32(c.eax + 0x4u);  // 0004938E mov ebx, [eax+0x04]
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 00049391 movaps [esp+0x10], xmm0
+    W32(c.esp + 0x24u, c.ebx);  // 00049396 mov [esp+0x24], ebx
+    c.ebx = R32(c.eax + 0x8u);  // 0004939A mov ebx, [eax+0x08]
+    c.eax = R32(c.eax + 0xCu);  // 0004939D mov eax, [eax+0x0C]
+    W32(c.esp + 0x2Cu, c.eax);  // 000493A0 mov [esp+0x2C], eax
+    W32(c.esp + 0x28u, c.ebx);  // 000493A4 mov [esp+0x28], ebx
+    c.eax = c.esi;  // 000493A8 mov eax, esi
+    c.ebx = R32(c.eax);  // 000493AA mov ebx, [eax]
+    W32(c.esp + 0x30u, c.ebx);  // 000493AC mov [esp+0x30], ebx
+    c.ebx = R32(c.eax + 0x4u);  // 000493B0 mov ebx, [eax+0x04]
+    W32(c.esp + 0x34u, c.ebx);  // 000493B3 mov [esp+0x34], ebx
+    c.ebx = R32(c.eax + 0x8u);  // 000493B7 mov ebx, [eax+0x08]
+    c.eax = R32(c.eax + 0xCu);  // 000493BA mov eax, [eax+0x0C]
+    W32(c.esp + 0x3Cu, c.eax);  // 000493BD mov [esp+0x3C], eax
+    W32(c.esp + 0x38u, c.ebx);  // 000493C1 mov [esp+0x38], ebx
+    { uint32_t ea = (uint32_t)(c.esp + 0x30u); c.xmm[3] = kernel::G<X86Xmm>(ea); }  // 000493C5 movaps xmm3, [esp+0x30]
+    { uint32_t ea = (uint32_t)(c.esp + 0x50u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 000493CA movaps xmm0, [esp+0x50]
+    c.eax = c.edi;  // 000493CF mov eax, edi
+    c.ebx = R32(c.eax);  // 000493D1 mov ebx, [eax]
+    W32(c.esp + 0x40u, c.ebx);  // 000493D3 mov [esp+0x40], ebx
+    c.ebx = R32(c.eax + 0x4u);  // 000493D7 mov ebx, [eax+0x04]
+    W32(c.esp + 0x44u, c.ebx);  // 000493DA mov [esp+0x44], ebx
+    c.ebx = R32(c.eax + 0x8u);  // 000493DE mov ebx, [eax+0x08]
+    c.eax = R32(c.eax + 0xCu);  // 000493E1 mov eax, [eax+0x0C]
+    W32(c.esp + 0x4Cu, c.eax);  // 000493E4 mov [esp+0x4C], eax
+    W32(c.esp + 0x48u, c.ebx);  // 000493E8 mov [esp+0x48], ebx
+    { uint32_t ea = (uint32_t)(c.esp + 0x40u); c.xmm[2] = kernel::G<X86Xmm>(ea); }  // 000493EC movaps xmm2, [esp+0x40]
+    c.eax = c.edx;  // 000493F1 mov eax, edx
+    c.ebx = R32(c.eax);  // 000493F3 mov ebx, [eax]
+    W32(c.esp + 0x30u, c.ebx);  // 000493F5 mov [esp+0x30], ebx
+    c.ebx = R32(c.eax + 0x4u);  // 000493F9 mov ebx, [eax+0x04]
+    W32(c.esp + 0x34u, c.ebx);  // 000493FC mov [esp+0x34], ebx
+    c.ebx = R32(c.eax + 0x8u);  // 00049400 mov ebx, [eax+0x08]
+    c.eax = R32(c.eax + 0xCu);  // 00049403 mov eax, [eax+0x0C]
+    W32(c.esp + 0x3Cu, c.eax);  // 00049406 mov [esp+0x3C], eax
+    W32(c.esp + 0x38u, c.ebx);  // 0004940A mov [esp+0x38], ebx
+    c.eax = c.esi;  // 0004940E mov eax, esi
+    c.ebx = R32(c.eax);  // 00049410 mov ebx, [eax]
+    W32(c.esp + 0x40u, c.ebx);  // 00049412 mov [esp+0x40], ebx
+    c.ebx = R32(c.eax + 0x4u);  // 00049416 mov ebx, [eax+0x04]
+    c.xmm[1] = c.xmm[0];  // 00049419 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[2]; c.xmm[1].u[1] = a.u[2]; c.xmm[1].u[2] = b.u[2]; c.xmm[1].u[3] = b.u[2]; }  // 0004941C shufps xmm1, xmm0, 0xAA
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 00049420 mulps xmm2, xmm1
+    W32(c.esp + 0x44u, c.ebx);  // 00049423 mov [esp+0x44], ebx
+    c.ebx = R32(c.eax + 0x8u);  // 00049427 mov ebx, [eax+0x08]
+    c.eax = R32(c.eax + 0xCu);  // 0004942A mov eax, [eax+0x0C]
+    c.xmm[1] = c.xmm[0];  // 0004942D movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[1]; c.xmm[1].u[1] = a.u[1]; c.xmm[1].u[2] = b.u[1]; c.xmm[1].u[3] = b.u[1]; }  // 00049430 shufps xmm1, xmm0, 0x55
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[3].f[i], b = v.f[i]; (void)a; c.xmm[3].f[i] = a * b; } }  // 00049434 mulps xmm3, xmm1
+    W32(c.esp + 0x4Cu, c.eax);  // 00049437 mov [esp+0x4C], eax
+    c.xmm[1] = c.xmm[0];  // 0004943B movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[0]; c.xmm[1].u[1] = a.u[0]; c.xmm[1].u[2] = b.u[0]; c.xmm[1].u[3] = b.u[0]; }  // 0004943E shufps xmm1, xmm0, 0x00
+    { uint32_t ea = (uint32_t)(c.esp + 0x20u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 00049442 movaps xmm0, [esp+0x20]
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a * b; } }  // 00049447 mulps xmm0, xmm1
+    W32(c.esp + 0x48u, c.ebx);  // 0004944A mov [esp+0x48], ebx
+    c.eax = c.edi;  // 0004944E mov eax, edi
+    c.ebx = R32(c.eax);  // 00049450 mov ebx, [eax]
+    { X86Xmm v = c.xmm[3]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a + b; } }  // 00049452 addps xmm0, xmm3
+    { uint32_t ea = (uint32_t)(c.esp + 0x40u); c.xmm[3] = kernel::G<X86Xmm>(ea); }  // 00049455 movaps xmm3, [esp+0x40]
+    { X86Xmm v = c.xmm[2]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a + b; } }  // 0004945A addps xmm0, xmm2
+    W32(c.esp + 0x50u, c.ebx);  // 0004945D mov [esp+0x50], ebx
+    c.ebx = R32(c.eax + 0x4u);  // 00049461 mov ebx, [eax+0x04]
+    { uint32_t ea = (uint32_t)(c.esp + 0x20u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 00049464 movaps [esp+0x20], xmm0
+    { uint32_t ea = (uint32_t)(c.esp + 0x60u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 00049469 movaps xmm0, [esp+0x60]
+    W32(c.esp + 0x54u, c.ebx);  // 0004946E mov [esp+0x54], ebx
+    c.ebx = R32(c.eax + 0x8u);  // 00049472 mov ebx, [eax+0x08]
+    c.eax = R32(c.eax + 0xCu);  // 00049475 mov eax, [eax+0x0C]
+    c.xmm[1] = c.xmm[0];  // 00049478 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[2]; c.xmm[1].u[1] = a.u[2]; c.xmm[1].u[2] = b.u[2]; c.xmm[1].u[3] = b.u[2]; }  // 0004947B shufps xmm1, xmm0, 0xAA
+    W32(c.esp + 0x58u, c.ebx);  // 0004947F mov [esp+0x58], ebx
+    W32(c.esp + 0x5Cu, c.eax);  // 00049483 mov [esp+0x5C], eax
+    { uint32_t ea = (uint32_t)(c.esp + 0x50u); c.xmm[2] = kernel::G<X86Xmm>(ea); }  // 00049487 movaps xmm2, [esp+0x50]
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 0004948C mulps xmm2, xmm1
+    c.xmm[1] = c.xmm[0];  // 0004948F movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[1]; c.xmm[1].u[1] = a.u[1]; c.xmm[1].u[2] = b.u[1]; c.xmm[1].u[3] = b.u[1]; }  // 00049492 shufps xmm1, xmm0, 0x55
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[3].f[i], b = v.f[i]; (void)a; c.xmm[3].f[i] = a * b; } }  // 00049496 mulps xmm3, xmm1
+    c.xmm[1] = c.xmm[0];  // 00049499 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[0]; c.xmm[1].u[1] = a.u[0]; c.xmm[1].u[2] = b.u[0]; c.xmm[1].u[3] = b.u[0]; }  // 0004949C shufps xmm1, xmm0, 0x00
+    { uint32_t ea = (uint32_t)(c.esp + 0x30u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 000494A0 movaps xmm0, [esp+0x30]
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a * b; } }  // 000494A5 mulps xmm0, xmm1
+    { X86Xmm v = c.xmm[3]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a + b; } }  // 000494A8 addps xmm0, xmm3
+    { X86Xmm v = c.xmm[2]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a + b; } }  // 000494AB addps xmm0, xmm2
+    c.ebx = R32(c.esp + 0x10u);  // 000494AE mov ebx, [esp+0x10]
+    c.eax = R32(c.ebp + 0x8u);  // 000494B2 mov eax, [ebp+0x08]
+    W32(c.eax, c.ebx);  // 000494B5 mov [eax], ebx
+    c.ebx = R32(c.esp + 0x14u);  // 000494B7 mov ebx, [esp+0x14]
+    W32(c.eax + 0x4u, c.ebx);  // 000494BB mov [eax+0x04], ebx
+    c.ebx = R32(c.esp + 0x18u);  // 000494BE mov ebx, [esp+0x18]
+    W32(c.eax + 0x8u, c.ebx);  // 000494C2 mov [eax+0x08], ebx
+    c.ebx = R32(c.esp + 0x1Cu);  // 000494C5 mov ebx, [esp+0x1C]
+    W32(c.eax + 0xCu, c.ebx);  // 000494C9 mov [eax+0x0C], ebx
+    c.ebx = R32(c.esp + 0x20u);  // 000494CC mov ebx, [esp+0x20]
+    c.eax = c.eax + 0x10u;  // 000494D0 add eax, 0x10
+    W32(c.eax, c.ebx);  // 000494D3 mov [eax], ebx
+    c.ebx = R32(c.esp + 0x24u);  // 000494D5 mov ebx, [esp+0x24]
+    W32(c.eax + 0x4u, c.ebx);  // 000494D9 mov [eax+0x04], ebx
+    c.ebx = R32(c.esp + 0x28u);  // 000494DC mov ebx, [esp+0x28]
+    W32(c.eax + 0x8u, c.ebx);  // 000494E0 mov [eax+0x08], ebx
+    c.ebx = R32(c.esp + 0x2Cu);  // 000494E3 mov ebx, [esp+0x2C]
+    W32(c.eax + 0xCu, c.ebx);  // 000494E7 mov [eax+0x0C], ebx
+    c.eax = R32(c.ebp + 0x8u);  // 000494EA mov eax, [ebp+0x08]
+    c.eax = c.eax + 0x20u;  // 000494ED add eax, 0x20
+    { uint32_t ea = (uint32_t)(c.esp + 0x60u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 000494F0 movaps [esp+0x60], xmm0
+    c.ebx = R32(c.esp + 0x60u);  // 000494F5 mov ebx, [esp+0x60]
+    W32(c.eax, c.ebx);  // 000494F9 mov [eax], ebx
+    c.ebx = R32(c.esp + 0x64u);  // 000494FB mov ebx, [esp+0x64]
+    W32(c.eax + 0x4u, c.ebx);  // 000494FF mov [eax+0x04], ebx
+    c.ebx = R32(c.esp + 0x68u);  // 00049502 mov ebx, [esp+0x68]
+    W32(c.eax + 0x8u, c.ebx);  // 00049506 mov [eax+0x08], ebx
+    c.ebx = R32(c.esp + 0x6Cu);  // 00049509 mov ebx, [esp+0x6C]
+    W32(c.eax + 0xCu, c.ebx);  // 0004950D mov [eax+0x0C], ebx
+    c.eax = c.edx;  // 00049510 mov eax, edx
+    c.ebx = R32(c.eax);  // 00049512 mov ebx, [eax]
+    { uint32_t ea = (uint32_t)(c.ecx + 0x30u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 00049514 movaps xmm0, [ecx+0x30]
+    W32(c.esp + 0x40u, c.ebx);  // 00049518 mov [esp+0x40], ebx
+    c.ebx = R32(c.eax + 0x4u);  // 0004951C mov ebx, [eax+0x04]
+    W32(c.esp + 0x44u, c.ebx);  // 0004951F mov [esp+0x44], ebx
+    c.ebx = R32(c.eax + 0x8u);  // 00049523 mov ebx, [eax+0x08]
+    c.eax = R32(c.eax + 0xCu);  // 00049526 mov eax, [eax+0x0C]
+    W32(c.esp + 0x4Cu, c.eax);  // 00049529 mov [esp+0x4C], eax
+    c.eax = R32(c.esi);  // 0004952D mov eax, [esi]
+    W32(c.esp + 0x50u, c.eax);  // 0004952F mov [esp+0x50], eax
+    c.eax = R32(c.esi + 0x4u);  // 00049533 mov eax, [esi+0x04]
+    W32(c.esp + 0x54u, c.eax);  // 00049536 mov [esp+0x54], eax
+    c.eax = R32(c.esi + 0x8u);  // 0004953A mov eax, [esi+0x08]
+    W32(c.esp + 0x58u, c.eax);  // 0004953D mov [esp+0x58], eax
+    c.eax = R32(c.esi + 0xCu);  // 00049541 mov eax, [esi+0x0C]
+    W32(c.esp + 0x5Cu, c.eax);  // 00049544 mov [esp+0x5C], eax
+    c.eax = R32(c.edi);  // 00049548 mov eax, [edi]
+    { uint32_t ea = (uint32_t)(c.esp + 0x50u); c.xmm[3] = kernel::G<X86Xmm>(ea); }  // 0004954A movaps xmm3, [esp+0x50]
+    W32(c.esp + 0x60u, c.eax);  // 0004954F mov [esp+0x60], eax
+    c.eax = R32(c.edi + 0x4u);  // 00049553 mov eax, [edi+0x04]
+    W32(c.esp + 0x64u, c.eax);  // 00049556 mov [esp+0x64], eax
+    c.eax = R32(c.edi + 0x8u);  // 0004955A mov eax, [edi+0x08]
+    W32(c.esp + 0x68u, c.eax);  // 0004955D mov [esp+0x68], eax
+    c.eax = R32(c.edi + 0xCu);  // 00049561 mov eax, [edi+0x0C]
+    W32(c.esp + 0x6Cu, c.eax);  // 00049564 mov [esp+0x6C], eax
+    { uint32_t ea = (uint32_t)(c.esp + 0x60u); c.xmm[2] = kernel::G<X86Xmm>(ea); }  // 00049568 movaps xmm2, [esp+0x60]
+    c.edx = c.edx + 0x30u;  // 0004956D add edx, 0x30
+    c.eax = R32(c.edx);  // 00049570 mov eax, [edx]
+    W32(c.esp + 0x30u, c.eax);  // 00049572 mov [esp+0x30], eax
+    c.eax = R32(c.edx + 0x4u);  // 00049576 mov eax, [edx+0x04]
+    c.xmm[1] = c.xmm[0];  // 00049579 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[2]; c.xmm[1].u[1] = a.u[2]; c.xmm[1].u[2] = b.u[2]; c.xmm[1].u[3] = b.u[2]; }  // 0004957C shufps xmm1, xmm0, 0xAA
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 00049580 mulps xmm2, xmm1
+    c.xmm[1] = c.xmm[0];  // 00049583 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[1]; c.xmm[1].u[1] = a.u[1]; c.xmm[1].u[2] = b.u[1]; c.xmm[1].u[3] = b.u[1]; }  // 00049586 shufps xmm1, xmm0, 0x55
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[3].f[i], b = v.f[i]; (void)a; c.xmm[3].f[i] = a * b; } }  // 0004958A mulps xmm3, xmm1
+    W32(c.esp + 0x34u, c.eax);  // 0004958D mov [esp+0x34], eax
+    c.eax = R32(c.edx + 0x8u);  // 00049591 mov eax, [edx+0x08]
+    c.edx = R32(c.edx + 0xCu);  // 00049594 mov edx, [edx+0x0C]
+    c.xmm[1] = c.xmm[0];  // 00049597 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[0]; c.xmm[1].u[1] = a.u[0]; c.xmm[1].u[2] = b.u[0]; c.xmm[1].u[3] = b.u[0]; }  // 0004959A shufps xmm1, xmm0, 0x00
+    W32(c.esp + 0x48u, c.ebx);  // 0004959E mov [esp+0x48], ebx
+    { uint32_t ea = (uint32_t)(c.esp + 0x40u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 000495A2 movaps xmm0, [esp+0x40]
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a * b; } }  // 000495A7 mulps xmm0, xmm1
+    W32(c.esp + 0x38u, c.eax);  // 000495AA mov [esp+0x38], eax
+    c.eax = R32(c.ebp + 0x8u);  // 000495AE mov eax, [ebp+0x08]
+    W32(c.esp + 0x3Cu, c.edx);  // 000495B1 mov [esp+0x3C], edx
+    { uint32_t ea = (uint32_t)(c.esp + 0x30u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 000495B5 movaps xmm1, [esp+0x30]
+    { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a + b; } }  // 000495BA addps xmm1, xmm0
+    { X86Xmm v = c.xmm[3]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a + b; } }  // 000495BD addps xmm1, xmm3
+    { X86Xmm v = c.xmm[2]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a + b; } }  // 000495C0 addps xmm1, xmm2
+    c.edi = Pop(c);  // 000495C3 pop edi
+    c.esi = Pop(c);  // 000495C4 pop esi
+    { uint32_t ea = (uint32_t)(c.eax + 0x30u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 000495C5 movups [eax+0x30], xmm1
+    c.ebx = Pop(c);  // 000495C9 pop ebx
+    c.esp = c.ebp;  // 000495CA mov esp, ebp
+    c.ebp = Pop(c);  // 000495CC pop ebp
+    return Ret(c, 0x4);  // 000495CD ret 0x04
+}
+}  // namespace
+}  // namespace
+
+using namespace decomp;
+DECOMP_FUNC(00049280) { nglNode_GetWorldViewRotation(ctx); }
+
+// ---- from ngl_lights.cpp ----
+// NGL's lights and light sets: a projector added to the current light set, a mesh's light set chosen and its lights
+// near the mesh gathered, a simple instance's record added, and a projector's six box planes built, decompiled.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// A light set (the current one at 0x00902e44) keeps eight lists, one per light group, each a list of lights linked
+// through the light's own word for that group (+0 .. +0x1c) and ending at the set itself; +0x20 starts the list of the
+// lights a mesh uses, linked through +0x20, and +0x30 .. +0x4c start the projector lists. A light has its kind at
+// +0x28 (0 a point light, 1 a directional one) and its data at +0x2c (a point light's centre, +0x24 its radius).
+namespace decomp {
+
+// cdSimpleInstance_AddInstance: a record (0x80 bytes) put last on a simple instance list (ecx: +0xc the count, +0x10
+// the records): the matrix's 16 words, its third row replaced by the cross product of the first two (the game's
+// shuffled SSE form), +0x40 the scale, +0x50 the colour, +0x60 the frame's first row and +0x70 its last row plus its
+// second and third rows times 0x83ec24
+void cdSimpleInstance_AddInstance(uint32_t list, uint32_t m, float scale, uint32_t color, uint32_t frame) {
+    const uint32_t rec = (at<uint32_t>(list, 0xC) << 7) + at<uint32_t>(list, 0x10);
+    for (uint32_t i = 0; i < 16; i++) at<uint32_t>(rec, i * 4) = at<uint32_t>(m, i * 4);
+    float a[4], b[4];
+    for (uint32_t i = 0; i < 4; i++) a[i] = at<float>(m, i * 4), b[i] = at<float>(m, 0x10 + i * 4);
+    static constexpr int kShuf[4] = {1, 2, 0, 3};  // shufps 0xc9
+    float c[4];
+    for (int i = 0; i < 4; i++) {
+        const float p = a[kShuf[i]] * b[i];
+        const float q = a[i] * b[kShuf[i]];
+        c[i] = q - p;
+    }
+    for (int i = 0; i < 4; i++) at<float>(rec, 0x20 + i * 4) = c[kShuf[i]];
+    at<float>(rec, 0x40) = scale;
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(rec, 0x50 + i * 4) = at<uint32_t>(color, i * 4);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(rec, 0x60 + i * 4) = at<uint32_t>(frame, i * 4);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(rec, 0x70 + i * 4) = at<uint32_t>(frame, 0x30 + i * 4);
+    const float k = g(0x0083EC24);
+    for (uint32_t i = 0; i < 4; i++) {
+        const float t = at<float>(frame, 0x20 + i * 4) * k;
+        at<float>(rec, 0x70 + i * 4) = at<float>(rec, 0x70 + i * 4) + t;
+    }
+    for (uint32_t i = 0; i < 4; i++) {
+        const float t = at<float>(frame, 0x10 + i * 4) * k;
+        at<float>(rec, 0x70 + i * 4) = at<float>(rec, 0x70 + i * 4) + t;
+    }
+    at<uint32_t>(list, 0xC) += 1;
+}
+}  // namespace
+
+// cdSimpleInstance_AddInstance (ecx the list; matrix, scale, colour, frame; ret 0x10): eax the list
+DECOMP_FUNC(000463C0) {
+    decomp::cdSimpleInstance_AddInstance(ctx.ecx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1), decomp::Arg(ctx, 2),
+                                         decomp::Arg(ctx, 3));
+    ctx.eax = ctx.ecx;
+    ctx.esp += 4 + 0x10;
+}
+
+// ---- from ngl_shader_reg.cpp ----
+// The material shaders' (cdGun, cdGlass, cdWorld, cdSky ...) small set-up functions, one copy for each shader class:
+// the creator that puts the class's vtable in place, the start-up registration of the class's name with its creator
+// in the shader factory map, the Init that makes the class's single instance, and the Register that gives the shader
+// its id, its name in the shader map and its shader constants. The copies differ only in their class's vtable, name,
+// globals and their own return addresses, so one function per kind takes those, and the DECOMP_FUNC lines at the
+// bottom are the table of copies.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written instruction for instruction: registers, pushes, the game's return addresses (each copy's start plus the
+// same offsets) and its stack frames as in its code.
+namespace decomp {
+namespace {
+using namespace regs;
+
+constexpr uint32_t kShaderFactoryMap = 0x00902AD4;  // class name -> creator
+constexpr uint32_t kShaderMap = 0x00902AC0;         // shader name -> shader
+constexpr uint32_t kShaderList = 0x00909904;        // every shader instance, linked through +4
+constexpr uint32_t kShaderBaseVtable = 0x007B3EC0;
+constexpr uint32_t kShaderNextId = 0x009028EC;
+constexpr uint32_t kMapInsert = 0x00093C70;       // thiscall (key, value), ret 8
+constexpr uint32_t kNameCtor = 0x00011060;        // the name object made from a C string (thiscall, ret 4)
+constexpr uint32_t kAlloc = 0x00042C10;           // the heap allocation (cdecl (size))
+constexpr uint32_t kSetVertexConst = 0x000761F0;  // cdecl (slot, name, value)
+constexpr uint32_t kSetPixelConst = 0x00076210;   // cdecl (slot, value)
+
+// cdX creator (p): the class's vtable put at p when p is not null
+void cd_Construct(X86Context& c, uint32_t, uint32_t vtable) {
+    c.eax = R32(c.esp + 4);
+    if (c.eax != 0) W32(c.eax, vtable);
+    Ret(c);
+}
+
+// the class name registration run at start up: the name object made in a 0x20-byte stack frame, and (name, creator)
+// put in the shader factory map
+void cd_RegisterName(X86Context& c, uint32_t start, uint32_t name, uint32_t creator) {
+    c.esp -= 0x20;
+    Push(c, name);
+    c.ecx = c.esp + 4;
+    CallAt(c, kNameCtor, start + 0x11);
+    Push(c, creator);
+    c.eax = c.esp + 4;
+    Push(c, c.eax);
+    c.ecx = kShaderFactoryMap;
+    CallAt(c, kMapInsert, start + 0x25);
+    c.esp += 0x20;
+    Ret(c);
+}
+
+// cdX_Init: the class's instance allocated (12 bytes), linked at the head of the shader list with the base vtable,
+// then given its own, its bit cleared in the shader flags, and stored in its global (0 when the allocation fails)
+void cd_Init(X86Context& c, uint32_t start, uint32_t vtable, uint32_t flags, uint32_t mask, uint32_t global) {
+    Push(c, 0xC);
+    CallAt(c, kAlloc, start + 7);
+    c.esp += 4;
+    if (c.eax == 0) {
+        W32(global, 0);
+        Ret(c);
+        return;
+    }
+    W32(c.eax, kShaderBaseVtable);
+    c.ecx = R32(kShaderList);
+    W32(c.eax + 4, c.ecx);
+    W32(kShaderList, c.eax);
+    W32(c.eax, vtable);
+    W8(flags, uint8_t(R8(flags) & mask));
+    W32(global, c.eax);
+    Ret(c);
+}
+
+// cdX_Register (this): its id (+8) the next shader id, its name (vtable +4, twice: into a 0x20-byte stack frame, then
+// for the map) put in the shader map, then its shader constants set: one vertex constant (slot p[2], name p[1], value
+// [p[0]]) and one or two pixel constants (slot p[4], value [p[3]]; slot p[6], value [p[5]])
+void cd_Register(X86Context& c, uint32_t start, const uint32_t* p, bool three) {
+    c.eax = R32(kShaderNextId);
+    c.esp -= 0x20;
+    Push(c, c.esi);
+    c.esi = c.ecx;
+    W32(c.esi + 8, c.eax);
+    c.edx = R32(kShaderNextId);
+    c.edx += 1;
+    c.eax = c.esp + 4;
+    W32(kShaderNextId, c.edx);
+    c.edx = R32(c.esi);
+    Push(c, c.eax);
+    CallAt(c, R32(c.edx + 4), start + 0x25);
+    c.edx = R32(c.esi);
+    Push(c, c.esi);
+    c.eax = c.esp + 8;
+    Push(c, c.eax);
+    c.ecx = c.esi;
+    CallAt(c, R32(c.edx + 4), start + 0x32);
+    Push(c, c.eax);
+    c.ecx = kShaderMap;
+    CallAt(c, kMapInsert, start + 0x3D);
+    c.ecx = R32(p[0]);
+    Push(c, c.ecx);
+    Push(c, p[1]);
+    Push(c, p[2]);
+    CallAt(c, kSetVertexConst, start + 0x53);
+    c.edx = R32(p[3]);
+    Push(c, c.edx);
+    Push(c, p[4]);
+    CallAt(c, kSetPixelConst, start + 0x64);
+    if (three) {
+        c.eax = R32(p[5]);
+        Push(c, c.eax);
+        Push(c, p[6]);
+        CallAt(c, kSetPixelConst, start + 0x74);
+        c.esp += 0x1C;
+    } else {
+        c.esp += 0x14;
+    }
+    c.esi = Pop(c);
+    c.esp += 0x20;
+    Ret(c);
+}
+void cd_Register2(X86Context& c, uint32_t start, std::initializer_list<uint32_t> p) { cd_Register(c, start, p.begin(), false); }
+void cd_Register3(X86Context& c, uint32_t start, std::initializer_list<uint32_t> p) { cd_Register(c, start, p.begin(), true); }
+}  // namespace
+}  // namespace
+
+using namespace decomp;
+
+// the copies: start, then the class's vtable, name, creator, globals and constants
+DECOMP_FUNC(00046900) { cd_Register2(ctx, 0x00046900, {0x008996E4, 0x00897AD0, 0x00901F88, 0x008997D8, 0x00901F90}); }  // cdDebug_Register
+DECOMP_FUNC(00047230) { cd_Register2(ctx, 0x00047230, {0x008998D4, 0x00897C00, 0x00901F98, 0x008999C8, 0x00901FA0}); }  // ShaderPCUV_Register
+DECOMP_FUNC(00047A50) { cd_Register3(ctx, 0x00047A50, {0x00899B44, 0x00897D30, 0x00901FAC, 0x00899C38, 0x00901FB4, 0x00899D30, 0x00901FA8}); }  // cdGunSight_Register
+DECOMP_FUNC(00047AD0) { cd_Init(ctx, 0x00047AD0, 0x007B43EC, 0x00901E8D, 0x000000FD, 0x00901ED4); }  // cdGunSight_Init
+DECOMP_FUNC(00047D70) { cd_Construct(ctx, 0x00047D70, 0x007B441C); }  // cdGunSight_Draw
+DECOMP_FUNC(00047D80) { cd_RegisterName(ctx, 0x00047D80, 0x007B4410, 0x00047D70); }  // cdGunSight_Draw
+DECOMP_FUNC(00048260) { cd_Register3(ctx, 0x00048260, {0x00899EB4, 0x00897E70, 0x00901FC0, 0x00899FA8, 0x00901FBC, 0x0089A0A0, 0x00901FC8}); }  // cdGun_Register
+DECOMP_FUNC(000482E0) { cd_Init(ctx, 0x000482E0, 0x007B46C8, 0x00901E8D, 0x000000FE, 0x00901EDC); }  // cdGun_Init
+DECOMP_FUNC(00048590) { cd_RegisterName(ctx, 0x00048590, 0x007B46EC, 0x00048580); }  // cdGun_Draw
+DECOMP_FUNC(00048990) { cd_Init(ctx, 0x00048990, 0x007B4990, 0x00901E8C, 0x000000BF, 0x00901EE4); }  // cdGlass_Init
+DECOMP_FUNC(000489D0) { cd_Construct(ctx, 0x000489D0, 0x007B49C4); }  // cdGlass_Init
+DECOMP_FUNC(000489E0) { cd_RegisterName(ctx, 0x000489E0, 0x007B49B4, 0x000489D0); }  // cdGlass_Init
+DECOMP_FUNC(00049BF0) { cd_Init(ctx, 0x00049BF0, 0x007B4C78, 0x00901E8E, 0x000000FE, 0x00901EEC); }  // cdSimpleAlpha_Init
+DECOMP_FUNC(0004A860) { cd_Construct(ctx, 0x0004A860, 0x007B4CAC); }  // cdSimpleAlpha_AddToList
+DECOMP_FUNC(0004A870) { cd_RegisterName(ctx, 0x0004A870, 0x007B4C9C, 0x0004A860); }  // cdSimpleAlpha_AddToList
+DECOMP_FUNC(0004ACA0) { cd_Register3(ctx, 0x0004ACA0, {0x0089B2A4, 0x00898230, 0x00902024, 0x0089B398, 0x00902030, 0x0089B490, 0x0090202C}); }  // cdPropeller_Register
+DECOMP_FUNC(0004AD20) { cd_Init(ctx, 0x0004AD20, 0x007B4F58, 0x00901E8D, 0x000000BF, 0x00901EF4); }  // cdPropeller_Init
+DECOMP_FUNC(0004B080) { cd_Construct(ctx, 0x0004B080, 0x007B4F88); }  // cdPropeller_AddToList
+DECOMP_FUNC(0004B090) { cd_RegisterName(ctx, 0x0004B090, 0x007B4F7C, 0x0004B080); }  // cdPropeller_AddToList
+DECOMP_FUNC(0004B4A0) { cd_Register3(ctx, 0x0004B4A0, {0x0089B594, 0x00898370, 0x00902040, 0x0089B688, 0x0090203C, 0x0089B780, 0x00902038}); }  // cdDecal_Register
+DECOMP_FUNC(0004B520) { cd_Init(ctx, 0x0004B520, 0x007B5228, 0x00901E8C, 0x000000EF, 0x00901F00); }  // cdDecal_Init
+DECOMP_FUNC(0004B840) { cd_Construct(ctx, 0x0004B840, 0x007B5254); }  // cdDecal_Draw
+DECOMP_FUNC(0004B850) { cd_RegisterName(ctx, 0x0004B850, 0x007B524C, 0x0004B840); }  // cdDecal_Draw
+DECOMP_FUNC(0004BC40) { cd_Register3(ctx, 0x0004BC40, {0x0089BAA4, 0x008984B0, 0x00902054, 0x0089BB98, 0x0090204C, 0x0089BC90, 0x00902050}); }  // cdChar_Register
+DECOMP_FUNC(0004BCC0) { cd_Init(ctx, 0x0004BCC0, 0x007B54F8, 0x00901E8C, 0x000000FB, 0x00901F08); }  // cdChar_Init
+DECOMP_FUNC(0004BF60) { cd_Construct(ctx, 0x0004BF60, 0x007B551C); }  // cdChar_Draw
+DECOMP_FUNC(0004BF70) { cd_RegisterName(ctx, 0x0004BF70, 0x008329A0, 0x0004BF60); }  // cdChar_Draw
+DECOMP_FUNC(0004C410) { cd_Init(ctx, 0x0004C410, 0x007B57C8, 0x00901E8D, 0x000000DF, 0x00901F10); }  // cdPrelit_Init
+DECOMP_FUNC(0004C690) { cd_RegisterName(ctx, 0x0004C690, 0x007B57EC, 0x0004C680); }  // cdPrelit_Draw
+DECOMP_FUNC(0004CAF0) { cd_Register3(ctx, 0x0004CAF0, {0x0089C2A4, 0x00898730, 0x00902080, 0x0089C398, 0x00902078, 0x0089C490, 0x0090207C}); }  // cdAirplaneMetal_Register
+DECOMP_FUNC(0004CB70) { cd_Init(ctx, 0x0004CB70, 0x007B5A98, 0x00901E8C, 0x000000FE, 0x00901F18); }  // cdAirplaneMetal_Init
+DECOMP_FUNC(0004CBC0) { cd_RegisterName(ctx, 0x0004CBC0, 0x007B5ABC, 0x0004CBB0); }  // cdAirplaneMetal_Init
+DECOMP_FUNC(0004D400) { cd_Register3(ctx, 0x0004D400, {0x0089C624, 0x00898870, 0x00902090, 0x0089C718, 0x0090208C, 0x0089C810, 0x00902098}); }  // cdSimpleUVAnim_Register
+DECOMP_FUNC(0004D520) { cd_Init(ctx, 0x0004D520, 0x007B5D78, 0x00901E8E, 0x000000F7, 0x00901F20); }  // cdSimpleUVAnim_Init
+DECOMP_FUNC(0004D880) { cd_Construct(ctx, 0x0004D880, 0x007B5DAC); }  // cdSimpleUVAnim_Draw
+DECOMP_FUNC(0004D890) { cd_RegisterName(ctx, 0x0004D890, 0x007B5D9C, 0x0004D880); }  // cdSimpleUVAnim_Draw
+DECOMP_FUNC(0004DCA0) { cd_Register2(ctx, 0x0004DCA0, {0x0089C914, 0x008989B0, 0x009020A4, 0x0089CA08, 0x009020A0}); }  // cdSimplePrelit_Register
+DECOMP_FUNC(0004DD10) { cd_Init(ctx, 0x0004DD10, 0x007B6058, 0x00901E8E, 0x000000FB, 0x00901F28); }  // cdSimplePrelit_Init
+DECOMP_FUNC(0004DF50) { cd_Construct(ctx, 0x0004DF50, 0x007B608C); }  // cdSimplePrelit_Draw
+DECOMP_FUNC(0004DF60) { cd_RegisterName(ctx, 0x0004DF60, 0x007B607C, 0x0004DF50); }  // cdSimplePrelit_Draw
+DECOMP_FUNC(0004E390) { cd_Register3(ctx, 0x0004E390, {0x0089CB84, 0x00898AF0, 0x009020B8, 0x0089CC78, 0x009020B4, 0x0089CD70, 0x009020B0}); }  // cdSimple_Register
+DECOMP_FUNC(0004E410) { cd_Init(ctx, 0x0004E410, 0x007B6338, 0x00901E8D, 0x0000007F, 0x00901F30); }  // cdSimple_Init
+DECOMP_FUNC(0004E6B0) { cd_Construct(ctx, 0x0004E6B0, 0x007B6368); }  // cdSimple_Draw
+DECOMP_FUNC(0004E6C0) { cd_RegisterName(ctx, 0x0004E6C0, 0x007B635C, 0x0004E6B0); }  // cdSimple_Draw
+DECOMP_FUNC(0004E9D0) { cd_Construct(ctx, 0x0004E9D0, 0x007B6690); }  // cdRiver_Init
+DECOMP_FUNC(0004E9E0) { cd_RegisterName(ctx, 0x0004E9E0, 0x007B6688, 0x0004E9D0); }  // cdRiver_Init
+DECOMP_FUNC(00051100) { cd_Register3(ctx, 0x00051100, {0x0089E7F4, 0x00898EB0, 0x009021A4, 0x0089E8E8, 0x009021A0, 0x0089E9E0, 0x009021AC}); }  // cdWater_Register
+DECOMP_FUNC(00051180) { cd_Init(ctx, 0x00051180, 0x007B6BD8, 0x00901E8E, 0x000000DF, 0x00901F48); }  // cdWater_Init
+DECOMP_FUNC(000514C0) { cd_RegisterName(ctx, 0x000514C0, 0x007B6BFC, 0x000514B0); }  // cdWater_Draw
+DECOMP_FUNC(00051910) { cd_Init(ctx, 0x00051910, 0x007B6EA8, 0x00901E8E, 0x000000BF, 0x00901F50); }  // cdWorldBlend_Init
+DECOMP_FUNC(00051AD0) { cd_Construct(ctx, 0x00051AD0, 0x007B6EDC); }  // cdWorldBlend_AddToList
+DECOMP_FUNC(00051AE0) { cd_RegisterName(ctx, 0x00051AE0, 0x007B6ECC, 0x00051AD0); }  // cdWorldBlend_AddToList
+DECOMP_FUNC(00052B90) { cd_Register3(ctx, 0x00052B90, {0x0089F834, 0x00899130, 0x009021F8, 0x0089F928, 0x00902200, 0x0089FA20, 0x009021F4}); }  // cdWorldVertexLit_Register
+DECOMP_FUNC(00052C10) { cd_Init(ctx, 0x00052C10, 0x007B7198, 0x00901E8F, 0x000000FE, 0x00901F60); }  // cdWorldVertexLit_Init
+DECOMP_FUNC(00052E50) { cd_RegisterName(ctx, 0x00052E50, 0x007B71BC, 0x00052E40); }  // cdWorldVertexLit_Draw
+DECOMP_FUNC(00053240) { cd_Init(ctx, 0x00053240, 0x007B7478, 0x00901E8E, 0x0000007F, 0x00901F68); }  // cdWorld_Init
+DECOMP_FUNC(00053400) { cd_Construct(ctx, 0x00053400, 0x007B74A4); }  // cdWorld_AddToList
+DECOMP_FUNC(00053410) { cd_RegisterName(ctx, 0x00053410, 0x007B749C, 0x00053400); }  // cdWorld_AddToList
+DECOMP_FUNC(000543E0) { cd_Register3(ctx, 0x000543E0, {0x008A0844, 0x008993B0, 0x0090224C, 0x008A0938, 0x00902248, 0x008A0A30, 0x00902254}); }  // cdBackground_Register
+DECOMP_FUNC(00054460) { cd_Init(ctx, 0x00054460, 0x007B7748, 0x00901E8C, 0x000000FD, 0x00901F78); }  // cdBackground_Init
+DECOMP_FUNC(000546B0) { cd_RegisterName(ctx, 0x000546B0, 0x007B776C, 0x000546A0); }  // cdBackground_Draw
+DECOMP_FUNC(00054A20) { cd_Register2(ctx, 0x00054A20, {0x008A0AE4, 0x008994F0, 0x0090225C, 0x008A0BD8, 0x00902264}); }  // cdSky_Register
+DECOMP_FUNC(00054A90) { cd_Init(ctx, 0x00054A90, 0x007B7A20, 0x00901E8E, 0x000000EF, 0x00901F80); }  // cdSky_Init
+DECOMP_FUNC(000552D0) { cd_Construct(ctx, 0x000552D0, 0x007B7A58); }  // cdSky_Draw
+DECOMP_FUNC(000552E0) { cd_RegisterName(ctx, 0x000552E0, 0x007B7A48, 0x000552D0); }  // cdSky_Draw
+DECOMP_FUNC(0007B600) { cd_Register2(ctx, 0x0007B600, {0x008BAEB4, 0x008BAFE0, 0x00903D68, 0x008BAFA8, 0x00903D64}); }  // nglSwizzleTextureLevels
+DECOMP_FUNC(0007B920) { cd_RegisterName(ctx, 0x0007B920, 0x007C19E4, 0x0007B910); }  // a shader class at the end of the ngl code
+
+// ---- from shaders.cpp ----
+// The NGL shader classes' small methods: their names, their on/off switches, their draws onto the frame's draw lists,
+// their vertex iterators, their shader tables, the ocean's wave tables and the debug view mode, decompiled.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Each shader class (cdSimple, cdWorld, cdGun, ...) has one bit in the four switch bytes at 0x00901e8c..0x00901e8f:
+// set, the class draws nothing (its AddToList returns at once). A class's name is a hashed name (0x11060 builds it
+// from text into a 32-byte string). The ocean keeps four wave sets of 0xd0 bytes at 0x00901b30: +0 the base height,
+// +4 a pair, then from +0x70 six tables of four waves (direction, falloff, length, amplitude, phase, speed).
+namespace decomp {
+
+void nglPixelShader_Init(uint32_t shader, uint32_t program);                           // ngl.cpp
+void nglVertexShader_Init(uint32_t shader, uint32_t declaration, uint32_t program);  // ngl.cpp
+uint32_t nglSphereInFrustum(const float center[3], float radius, float& last);           // ngl.cpp
+namespace {
+
+constexpr uint32_t kMakeName = 0x00011060;  // a hashed name from text (ecx the name, the text on the stack; ret 4)
+
+// the game's stack depth for the life of the scope (its pushes before a call)
+struct StackDepth {
+    uint32_t saved;
+    explicit StackDepth(uint32_t bytes) : saved(t_ctx->esp) { t_ctx->esp -= bytes; }
+    ~StackDepth() { t_ctx->esp = saved; }
+};
+
+// a register's low byte set, its upper bytes kept
+void SetLowByte(uint32_t& reg, uint8_t value) { reg = (reg & ~0xFFu) | value; }
+}  // namespace
+
+// a shader class's name: `out` made the hashed name of the text. Returns `out`
+uint32_t Shader_GetName(uint32_t out, uint32_t text) {
+    StackDepth push_esi(4);
+    CallRegs(kMakeName, {{&X86Context::ecx, out}, {&X86Context::esi, out}}, {text});
+    return out;
+}
+
+// a shader class switched on or off: its bit of a switch byte flipped. Returns the new switch byte
+uint8_t Shader_Toggle(uint32_t flags, uint8_t bit) {
+    title_global<uint8_t>(flags) ^= bit;
+    return title_global<uint8_t>(flags);
+}
+
+// the ocean's wave set `set`: its base height, its pair at +4, and one value of a wave (`table` one of the six wave
+// tables, as an address)
+constexpr uint32_t kWaveSets = 0x00901B30;
+void cdOcean_SetBaseHeight(uint32_t set, uint32_t height) { at<uint32_t>(kWaveSets, set * 0xD0) = height; }
+void cdOcean_SetWaveSetVec04(uint32_t set, uint32_t x, uint32_t y) {
+    at<uint32_t>(kWaveSets + 4, set * 0xD0) = x;
+    at<uint32_t>(kWaveSets + 8, set * 0xD0) = y;
+}
+void cdOcean_SetWaveValue(uint32_t table, uint32_t set, uint32_t wave, uint32_t value) {
+    at<uint32_t>(table, (set * 0x34 + wave) * 4) = value;
+}
+
+// the renderer's debug view mode and texture mip level
+void R_SetDebugViewMode(uint32_t mode) { title_global<uint32_t>(0x00901E94) = mode; }
+uint32_t R_GetDebugViewMode() { return title_global<uint32_t>(0x00901E94); }
+void R_SetTextureMip(uint32_t mip) { title_global<uint32_t>(0x00897964) = mip; }
+
+// the frame's draw lists. A draw node (0x18 bytes, 0x60 for the UV-animated class) is taken from the frame's scene
+// memory (0x009025a8, 16-aligned): +0 its vtable, +4 the next node, +8 its sort key, +0xc the mesh node, +0x10 the
+// section, +0x14 the material. The game's code fills a node only when the aligned pointer is not 0 (it is never 0 in
+// play)
+constexpr uint32_t kScene = 0x0090259C;
+constexpr uint32_t kSceneMemory = 0x009025A8;
+uint32_t NewDrawNode(uint32_t vtable, uint32_t mesh_node, uint32_t section, uint32_t material, uint32_t size = 0x18) {
+    const uint32_t node = (title_global<uint32_t>(kSceneMemory) + 0xF) & ~0xFu;
+    title_global<uint32_t>(kSceneMemory) = node + size;
+    if (node) {
+        at<uint32_t>(node, 0xC) = mesh_node;
+        at<uint32_t>(node, 0x10) = section;
+        at<uint32_t>(node, 0) = vtable;
+        at<uint32_t>(node, 0x14) = material;
+    }
+    return node;
+}
+
+// a node put at the head of the current scene's opaque list (+0x304, its count +0x30c) or translucent list (+0x308,
+// its count +0x310). Returns the old head
+uint32_t PushDrawNode(uint32_t node, uint32_t list, uint32_t count) {
+    const uint32_t head = at<uint32_t>(title_global<uint32_t>(kScene), list);
+    at<uint32_t>(node, 4) = head;
+    at<uint32_t>(title_global<uint32_t>(kScene), list) = node;
+    at<uint32_t>(title_global<uint32_t>(kScene), count) += 1;
+    return head;
+}
+uint32_t PushOpaque(uint32_t node) { return PushDrawNode(node, 0x304, 0x30C); }
+uint32_t PushTranslucent(uint32_t node) { return PushDrawNode(node, 0x308, 0x310); }
+
+// a node's depth for the translucent sort (0x46df0, ecx the node: its center through the mesh node's matrix and the
+// scene's view, left on the x87 stack), stored as a float in its key. The game's call is one push deeper
+void SetDepthKey(uint32_t node) {
+    X86Context& ctx = *t_ctx;
+    StackDepth push_esi(4);
+    CallRegs(0x00046DF0, {{&X86Context::ecx, node}, {&X86Context::esi, node}}, {});
+    at<float>(node, 8) = float(X87_ST(0));
+    x87_pop(ctx);
+}
+
+// a shader class's draw: unless the class is switched off (bit of a switch byte), a node of its vtable for the mesh
+// node, section and material, sorted by the class's number (its class object's +8, with the top bit set for decals)
+// on the opaque list
+void Shader_AddOpaqueByClass(uint32_t flags, uint8_t bit, uint32_t vtable, uint32_t size, uint32_t klass, uint32_t key_bits,
+                             uint32_t mesh_node, uint32_t section, uint32_t material) {
+    if (title_global<uint8_t>(flags) & bit) return;
+    const uint32_t node = NewDrawNode(vtable, mesh_node, section, material, size);
+    at<uint32_t>(node, 8) = at<uint32_t>(title_global<uint32_t>(klass), 8) | key_bits;
+    PushOpaque(node);
+}
+
+// the water classes: sorted by a fixed key (-2 the river and the ocean, -1 the water), drawn before every class
+void Shader_AddOpaqueWater(uint32_t flags, uint8_t bit, uint32_t vtable, uint32_t key, uint32_t mesh_node, uint32_t section,
+                           uint32_t material) {
+    if (title_global<uint8_t>(flags) & bit) return;
+    const uint32_t node = NewDrawNode(vtable, mesh_node, section, material);
+    at<uint32_t>(node, 8) = key;
+    PushOpaque(node);
+}
+
+// the blended classes (simple alpha, propeller): sorted by depth on the translucent list
+void Shader_AddTranslucent(uint32_t flags, uint8_t bit, uint32_t vtable, uint32_t mesh_node, uint32_t section, uint32_t material) {
+    if (title_global<uint8_t>(flags) & bit) return;
+    const uint32_t node = NewDrawNode(vtable, mesh_node, section, material);
+    SetDepthKey(node);
+    PushTranslucent(node);
+}
+
+// a section of a mesh node in view: its bounding sphere (the center +0x10 through the node's matrix, the radius
+// +0x20) inside the current scene's frustum
+bool Section_InView(uint32_t mesh_node, uint32_t section) {
+    float center[3];
+    for (uint32_t i = 0; i < 3; i++) {
+        float c = at<float>(mesh_node, 0x30 + i * 4);
+        float t = at<float>(mesh_node, i * 4) * at<float>(section, 0x10);
+        c = c + t;
+        t = at<float>(mesh_node, 0x10 + i * 4) * at<float>(section, 0x14);
+        c = c + t;
+        t = at<float>(mesh_node, 0x20 + i * 4) * at<float>(section, 0x18);
+        c = c + t;
+        center[i] = c;
+    }
+    float last;
+    return nglSphereInFrustum(center, at<float>(section, 0x20), last) == 6;
+}
+
+// the world classes: a section in view, on the opaque list by the class's number. The blended world's node is 0x18
+// bytes, the world's 0x1c (+0x18 cleared)
+void cdWorldBlend_AddToList(uint32_t mesh_node, uint32_t section, uint32_t material) {
+    if (title_global<uint8_t>(0x00901E8E) & 0x40) return;
+    if (!Section_InView(mesh_node, section)) return;
+    const uint32_t node = NewDrawNode(0x007B6EA0, mesh_node, section, material);
+    at<uint32_t>(node, 8) = at<uint32_t>(title_global<uint32_t>(0x00901F50), 8);
+    PushOpaque(node);
+}
+void cdWorld_AddToList(uint32_t mesh_node, uint32_t section, uint32_t material) {
+    if (title_global<uint8_t>(0x00901E8E) & 0x80) return;
+    if (!Section_InView(mesh_node, section)) return;
+    const uint32_t node = NewDrawNode(0x007B7470, mesh_node, section, material, 0x1C);
+    at<uint32_t>(node, 0x18) = 0;
+    at<uint32_t>(node, 8) = at<uint32_t>(title_global<uint32_t>(0x00901F68), 8);
+    PushOpaque(node);
+}
+
+// glass: as the blended classes, but nothing while the scene draws into the glass's own target (0x0095f6c8)
+void cdGlass_AddToList(uint32_t mesh_node, uint32_t section, uint32_t material) {
+    if (at<uint32_t>(title_global<uint32_t>(kScene), 0x2F8) == title_global<uint32_t>(0x0095F6C8)) return;
+    Shader_AddTranslucent(0x00901E8C, 0x40, 0x007B49BC, mesh_node, section, material);
+}
+
+// the sky: on the translucent list, its layers in order (the key 1 minus the material's layer, +0x30)
+void cdSky_AddToList(uint32_t mesh_node, uint32_t section, uint32_t material) {
+    if (title_global<uint8_t>(0x00901E8E) & 0x10) return;
+    const uint32_t node = NewDrawNode(0x007B7A50, mesh_node, section, material);
+    const float layer = float(at<int32_t>(material, 0x30));
+    at<float>(node, 8) = g(0x0083EB9C) - layer;
+    PushTranslucent(node);
+}
+
+// the position-color-UV class: a material blended (its blend mode +0x20 other than 0 and 1) sorted by depth on the
+// translucent list, an opaque one by the class's number
+void ShaderPCUV_AddToList(uint32_t mesh_node, uint32_t section, uint32_t material) {
+    const uint32_t node = NewDrawNode(0x007B4154, mesh_node, section, material);
+    const uint32_t blend = at<uint32_t>(material, 0x20);
+    if (blend != 0 && blend != 1) {
+        SetDepthKey(node);
+        PushTranslucent(node);
+        return;
+    }
+    at<uint32_t>(node, 8) = at<uint32_t>(title_global<uint32_t>(0x00901ECC), 8);
+    PushOpaque(node);
+}
+
+// a node on the list its sort key asks for: the node's vtable +4 (ecx the node, ret 4) fills a pair (where, key) in
+// the game's frame; where 1 the translucent list, else the opaque one; the key stored at +8. Called with the game's
+// stack as at its entry
+void nglListAddNode(uint32_t node) {
+    const uint32_t pair = t_ctx->esp - 8;  // the game's sub esp, 8
+    {
+        StackDepth frame(0xC);  // and its push esi
+        const uint32_t vtable = at<uint32_t>(node, 0);
+        CallRegs(at<uint32_t>(vtable, 4), {{&X86Context::ecx, node}, {&X86Context::eax, vtable}, {&X86Context::esi, node}}, {pair});
+    }
+    const uint32_t where = at<uint32_t>(pair, 0);
+    at<uint32_t>(node, 8) = at<uint32_t>(pair, 4);
+    if (where == 1) PushTranslucent(node);
+    else PushOpaque(node);
+}
+
+// the debug class: its nodes placed by nglListAddNode
+void cdDebug_AddToList(uint32_t mesh_node, uint32_t section, uint32_t material) {
+    if (title_global<uint8_t>(0x00901E8C) & 0x08) return;
+    const uint32_t node = NewDrawNode(0x007B3EC4, mesh_node, section, material);
+    StackDepth call(8);  // the game's push and call
+    kernel::W32(t_ctx->esp + 4, node);
+    nglListAddNode(node);
+}
+
+// a vertex iterator (12 bytes: its vtable, the mesh, a position) copied into new memory (`alloc`, the game's
+// operator new, one push deeper): first its base class's vtable, then its own. Returns the copy, 0 when out of memory
+uint32_t VertexIter_Clone(uint32_t iter, uint32_t alloc, uint32_t base_vtable, uint32_t vtable) {
+    uint32_t copy;
+    {
+        StackDepth push_esi(4);
+        copy = Call(alloc, {0xC});
+    }
+    if (!copy) return 0;
+    at<uint32_t>(copy, 0) = base_vtable;
+    at<uint32_t>(copy, 4) = at<uint32_t>(iter, 4);
+    at<uint32_t>(copy, 8) = at<uint32_t>(iter, 8);
+    at<uint32_t>(copy, 0) = vtable;
+    return copy;
+}
+
+// a shader class's new vertex iterator over a mesh: an iterator (vtable, mesh, 0) built in the game's frame
+// and copied by its vtable's +4 (Clone, ecx the iterator), the copy stored at `out`. Returns `out`. The position
+// material's vertex writer has the two swapped (vtable, 0, mesh): `mesh_at` 8
+uint32_t Shader_NewVertexIter(uint32_t out, uint32_t mesh, uint32_t vtable, uint32_t mesh_at = 4) {
+    const uint32_t iter = t_ctx->esp - 0xC;  // the game's sub esp, 0xc
+    at<uint32_t>(iter, mesh_at) = mesh;
+    at<uint32_t>(iter, 12 - mesh_at) = 0;
+    at<uint32_t>(iter, 0) = vtable;
+    StackDepth frame(0xC);
+    at<uint32_t>(out, 0) = CallRegs(title_global<uint32_t>(vtable + 4), {{&X86Context::ecx, iter}}, {});
+    return out;
+}
+
+// a class's shaders made from its programs: `count` pixel shaders (4 bytes each), or vertex shaders (8 bytes each,
+// with the vertex declaration)
+void Shader_InitPixelShaders(uint32_t shaders, uint32_t programs, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) nglPixelShader_Init(shaders + i * 4, at<uint32_t>(programs, i * 4));
+}
+void Shader_InitVertexShaders(uint32_t shaders, uint32_t programs, uint32_t count, uint32_t declaration) {
+    for (uint32_t i = 0; i < count; i++) nglVertexShader_Init(shaders + i * 8, declaration, at<uint32_t>(programs, i * 4));
+}
+}  // namespace
+
+// the simple instance shader's init: nothing on this build
+DECOMP_FUNC(000462F0) { decomp::ReturnCdecl(ctx); }
+
+// the debug view mode and mip level: cdecl; eax the value
+DECOMP_FUNC(00045610) {
+    ctx.eax = decomp::Arg(ctx, 0);
+    decomp::R_SetDebugViewMode(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00045620) {
+    ctx.eax = decomp::R_GetDebugViewMode();
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00045630) {
+    ctx.eax = decomp::Arg(ctx, 0);
+    decomp::R_SetTextureMip(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+namespace {
+void Movss(X86Context& ctx, uint32_t value) { ctx.xmm[0].u[0] = value, ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0; }
+void OceanWave(X86Context& ctx, uint32_t table) {
+    ctx.ecx = decomp::Arg(ctx, 1);
+    ctx.eax = decomp::Arg(ctx, 0) * 0x34 + ctx.ecx;
+    Movss(ctx, decomp::Arg(ctx, 2));
+    decomp::cdOcean_SetWaveValue(table, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+}
+}  // namespace
+DECOMP_FUNC(00044BC0) {
+    ctx.eax = decomp::Arg(ctx, 0) * 0xD0;
+    Movss(ctx, decomp::Arg(ctx, 1));
+    decomp::cdOcean_SetBaseHeight(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00044BE0) {
+    ctx.eax = decomp::Arg(ctx, 0) * 0xD0;
+    Movss(ctx, decomp::Arg(ctx, 2));
+    decomp::cdOcean_SetWaveSetVec04(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00044DF0) {  // cdOcean_SetWaveDirection
+    OceanWave(ctx, 0x00901BA0);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00044E10) {  // cdOcean_SetWaveFalloff
+    OceanWave(ctx, 0x00901BB0);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00044E30) {  // cdOcean_SetWaveLength
+    OceanWave(ctx, 0x00901BC0);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00044E50) {  // cdOcean_SetWaveAmplitude
+    OceanWave(ctx, 0x00901BD0);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00044E70) {  // cdOcean_SetWavePhase
+    OceanWave(ctx, 0x00901BE0);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00044E90) {  // cdOcean_SetWaveSpeed
+    OceanWave(ctx, 0x00901BF0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the shader names: the string on the stack (ret 4) given its text; eax the string
+DECOMP_FUNC(00046DD0) {  // cdDebug_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B3EF0);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(00047650) {  // ShaderPCUV_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B4188);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(00047E80) {  // cdGunSight_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B4410);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(000485C0) {  // cdGun_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B46EC);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(000490D0) {  // cdGlass_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B49B4);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004A940) {  // cdSimpleAlpha_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B4C9C);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004B0C0) {  // cdPropeller_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B4F7C);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004B880) {  // cdDecal_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B524C);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004BFA0) {  // cdChar_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x008329A0);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004C6C0) {  // cdPrelit_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B57EC);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004D090) {  // cdAirplaneMetal_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B5ABC);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004D8C0) {  // cdSimpleUVAnim_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B5D9C);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004DF90) {  // cdSimplePrelit_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B607C);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004E6F0) {  // cdSimple_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B635C);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004EA10) {  // cdOcean_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B665C);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004EB60) {  // cdRiver_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B6688);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(000514F0) {  // cdWater_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B6BFC);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(000526E0) {  // cdWorldBlend_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B6ECC);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(00052E80) {  // cdWorldVertexLit_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B71BC);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(00054000) {  // cdWorld_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B749C);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(000546E0) {  // cdBackground_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B776C);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(00055310) {  // cdSky_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B7A48);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0007B780) {  // nglDebugShader_GetName
+    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007C19E4);
+    ctx.esp += 4 + 4;
+}
+
+// the shaders' switches: al and cl as the game's code leaves them
+DECOMP_FUNC(00046300) {  // cdSimpleInstance_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8E, 0x02)), decomp::SetLowByte(ctx.ecx, 0x02);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00046890) {  // cdDebug_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8C, 0x08)), decomp::SetLowByte(ctx.ecx, 0x08);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00047A30) {  // cdGunSight_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8D, 0x02)), decomp::SetLowByte(ctx.ecx, 0x02);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00048240) {  // cdGun_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8D, 0x01)), decomp::SetLowByte(ctx.ecx, 0x01);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00048900) {  // cdGlass_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8C, 0x40)), decomp::SetLowByte(ctx.ecx, 0x40);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00049B70) {  // cdSimpleAlpha_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8E, 0x01)), decomp::SetLowByte(ctx.ecx, 0x01);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004AC80) {  // cdPropeller_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8D, 0x40)), decomp::SetLowByte(ctx.ecx, 0x40);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004B400) {  // cdDecal_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8C, 0x10)), decomp::SetLowByte(ctx.ecx, 0x10);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004BBA0) {  // cdChar_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8C, 0x04)), decomp::SetLowByte(ctx.ecx, 0x04);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004C2E0) {  // cdPrelit_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8D, 0x20)), decomp::SetLowByte(ctx.ecx, 0x20);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004CA50) {  // cdAirplaneMetal_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8C, 0x01)), decomp::SetLowByte(ctx.ecx, 0x01);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004D3E0) {  // cdSimpleUVAnim_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8E, 0x08)), decomp::SetLowByte(ctx.ecx, 0x08);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004DC00) {  // cdSimplePrelit_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8E, 0x04)), decomp::SetLowByte(ctx.ecx, 0x04);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004E2F0) {  // cdSimple_Toggle
+    const uint8_t flags = decomp::Shader_Toggle(0x00901E8D, 0x80);  // al the old flags inverted, cl the new
+    decomp::SetLowByte(ctx.eax, uint8_t(~(flags ^ 0x80))), decomp::SetLowByte(ctx.ecx, flags);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004E880) {  // cdRiver_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8D, 0x10)), decomp::SetLowByte(ctx.ecx, 0x10);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004EF60) {  // cdOcean_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8D, 0x04)), decomp::SetLowByte(ctx.ecx, 0x04);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(000510E0) {  // cdWater_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8E, 0x20)), decomp::SetLowByte(ctx.ecx, 0x20);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00051870) {  // cdWorldBlend_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8E, 0x40)), decomp::SetLowByte(ctx.ecx, 0x40);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00052AF0) {  // cdWorldVertexLit_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8F, 0x01)), decomp::SetLowByte(ctx.ecx, 0x01);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(000531A0) {  // cdWorld_Toggle
+    const uint8_t flags = decomp::Shader_Toggle(0x00901E8E, 0x80);  // al the old flags inverted, cl the new
+    decomp::SetLowByte(ctx.eax, uint8_t(~(flags ^ 0x80))), decomp::SetLowByte(ctx.ecx, flags);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00054340) {  // cdBackground_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8C, 0x02)), decomp::SetLowByte(ctx.ecx, 0x02);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00054A00) {  // cdSky_Toggle
+    decomp::SetLowByte(ctx.eax, decomp::Shader_Toggle(0x00901E8E, 0x10)), decomp::SetLowByte(ctx.ecx, 0x10);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the shader classes' draws: the class in ecx (unused), (mesh node, section, material) on the stack (ret 0xc)
+DECOMP_FUNC(000468B0) {  // cdDebug_AddToList
+    decomp::cdDebug_AddToList(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(000474E0) {  // ShaderPCUV_AddToList
+    decomp::ShaderPCUV_AddToList(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(000479B0) {  // cdGunSight_AddToList
+    decomp::Shader_AddOpaqueByClass(0x00901E8D, 0x02, 0x007B43E4, 0x18, 0x00901ED4, 0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(000481C0) {  // cdGun_AddToList
+    decomp::Shader_AddOpaqueByClass(0x00901E8D, 0x01, 0x007B46C0, 0x18, 0x00901EDC, 0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(00049150) {  // cdGlass_AddToList
+    decomp::cdGlass_AddToList(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(0004A7E0) {  // cdSimpleAlpha_AddToList
+    decomp::Shader_AddTranslucent(0x00901E8E, 0x01, 0x007B4C70, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(0004B000) {  // cdPropeller_AddToList
+    decomp::Shader_AddTranslucent(0x00901E8D, 0x40, 0x007B4F50, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(0004B420) {  // cdDecal_AddToList
+    decomp::Shader_AddOpaqueByClass(0x00901E8C, 0x10, 0x007B5220, 0x18, 0x00901F00, 0x80000000, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(0004BBC0) {  // cdChar_AddToList
+    decomp::Shader_AddOpaqueByClass(0x00901E8C, 0x04, 0x007B54F0, 0x18, 0x00901F08, 0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(0004C300) {  // cdPrelit_AddToList
+    decomp::Shader_AddOpaqueByClass(0x00901E8D, 0x20, 0x007B57C0, 0x18, 0x00901F10, 0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(0004CA70) {  // cdAirplaneMetal_AddToList
+    decomp::Shader_AddOpaqueByClass(0x00901E8C, 0x01, 0x007B5A90, 0x18, 0x00901F18, 0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(0004D4A0) {  // cdSimpleUVAnim_AddToList
+    decomp::Shader_AddOpaqueByClass(0x00901E8E, 0x08, 0x007B5D70, 0x60, 0x00901F20, 0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(0004DC20) {  // cdSimplePrelit_AddToList
+    decomp::Shader_AddOpaqueByClass(0x00901E8E, 0x04, 0x007B6050, 0x18, 0x00901F28, 0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(0004E310) {  // cdSimple_AddToList
+    decomp::Shader_AddOpaqueByClass(0x00901E8D, 0x80, 0x007B6330, 0x18, 0x00901F30, 0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(0004E810) {  // cdRiver_AddToList
+    decomp::Shader_AddOpaqueWater(0x00901E8D, 0x10, 0x007B661C, 0xFFFFFFFE, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(0004EEF0) {  // cdOcean_AddToList
+    decomp::Shader_AddOpaqueWater(0x00901E8D, 0x04, 0x007B6600, 0xFFFFFFFE, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(00051070) {  // cdWater_AddToList
+    decomp::Shader_AddOpaqueWater(0x00901E8E, 0x20, 0x007B6BD0, 0xFFFFFFFF, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(00051970) {  // cdWorldBlend_AddToList
+    decomp::cdWorldBlend_AddToList(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(000532A0) {  // cdWorld_AddToList
+    decomp::cdWorld_AddToList(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(00052B10) {  // cdWorldVertexLit_AddToList
+    decomp::Shader_AddOpaqueByClass(0x00901E8F, 0x01, 0x007B7190, 0x18, 0x00901F60, 0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(00054360) {  // cdBackground_AddToList
+    decomp::Shader_AddOpaqueByClass(0x00901E8C, 0x02, 0x007B7740, 0x18, 0x00901F78, 0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(00055330) {  // cdSky_AddToList
+    decomp::cdSky_AddToList(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    ctx.esp += 4 + 0xC;
+}
+DECOMP_FUNC(00047ED0) {  // cdGunSightVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B444C, 0x007B4430);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00048630) {  // cdGunVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B4724, 0x007B4708);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00049220) {  // cdGlassVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B49F4, 0x007B49D8);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004A990) {  // cdSimpleAlphaVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B4CDC, 0x007B4CC0);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004B110) {  // cdPropellerVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B4FB8, 0x007B4F9C);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004B8D0) {  // cdDecalVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B5284, 0x007B5268);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004C010) {  // cdCharVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B554C, 0x007B5530);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004C780) {  // cdPrelitVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B5828, 0x007B580C);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004D110) {  // cdAirplaneMetalVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B5AFC, 0x007B5AE0);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004D910) {  // cdSimpleUVAnimVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B5DDC, 0x007B5DC0);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004E000) {  // cdSimplePrelitVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B60BC, 0x007B60A0);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004E760) {  // cdSimpleVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B6398, 0x007B637C);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004EBB0) {  // cdRiverVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B66C0, 0x007B66A4);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00050D80) {  // cdOceanVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B6960, 0x007B6944);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(000515A0) {  // cdWaterVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B6C34, 0x007B6C18);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(000527E0) {  // cdWorldBlendVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B6F0C, 0x007B6EF0);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00052ED0) {  // cdWorldVertexLitVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B7200, 0x007B71E4);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00054050) {  // cdWorldVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B74D4, 0x007B74B8);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00054730) {  // cdBackgroundVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B77AC, 0x007B7790);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00055400) {  // cdSkyVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B7A88, 0x007B7A6C);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0006E920) {  // nglDebugMeshVertexIter_Clone
+    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00011040, 0x007BE7C0, 0x007BE7D8);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00047EA0) {  // cdGunSight_NewVertexIter
+    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B4430);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(00048600) {  // cdGun_NewVertexIter
+    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B4708);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(000491F0) {  // cdGlass_NewVertexIter
+    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B49D8);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004A960) {  // cdSimpleAlpha_NewVertexIter
+    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B4CC0);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004B0E0) {  // cdPropeller_NewVertexIter
+    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B4F9C);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004B8A0) {  // cdDecal_NewVertexIter
+    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B5268);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004BFE0) {  // cdChar_NewVertexIter
+    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B5530);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004C750) {  // cdPrelit_NewVertexIter
+    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B580C);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004D0E0) {  // cdAirplaneMetal_NewVertexIter
+    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B5AE0);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004D8E0) {  // cdSimpleUVAnim_NewVertexIter
+    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B5DC0);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004DFD0) {  // cdSimplePrelit_NewVertexIter
+    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B60A0);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004E730) {  // cdSimple_NewVertexIter
+    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B637C);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(0004EB80) {  // cdRiver_NewVertexIter
+    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B66A4);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(00051570) {  // cdWater_NewVertexIter
+    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B6C18);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(000527B0) {  // cdWorldBlend_NewVertexIter
+    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B6EF0);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(00052EA0) {  // cdWorldVertexLit_NewVertexIter
+    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B71E4);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(00054020) {  // cdWorld_NewVertexIter
+    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B74B8);
+    ctx.esp += 4 + 4;
+}
+DECOMP_FUNC(00054700) {  // cdBackground_NewVertexIter
+    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B7790);
+    ctx.esp += 4 + 4;
+}
+
+// the classes' shader tables filled from their program tables (cdecl; the vertex ones take the declaration);
+// eax and ecx (and edx) as the last nglPixelShader_Init or nglVertexShader_Init leaves them
+DECOMP_FUNC(00049060) {  // cdGlass_InitVertexShaders
+    const uint32_t declaration = decomp::Arg(ctx, 0);
+    decomp::Shader_InitVertexShaders(0x00901FD8, 0x0089A6DC, 4, declaration);
+    ctx.eax = 0x00901FF0, ctx.ecx = decomp::title_global<uint32_t>(0x0089A6E8), ctx.edx = declaration;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(000490A0) {  // cdGlass_InitPixelShaders
+    decomp::Shader_InitPixelShaders(0x00901FD0, 0x0089A8D0, 2);
+    ctx.eax = decomp::title_global<uint32_t>(0x0089A8D4), ctx.ecx = 0x00901FD4;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004A8A0) {  // cdSimpleAlpha_InitVertexShaders
+    const uint32_t declaration = decomp::Arg(ctx, 0);
+    decomp::Shader_InitVertexShaders(0x00902000, 0x0089ABDC, 2, declaration);
+    ctx.eax = 0x00902008, ctx.ecx = decomp::title_global<uint32_t>(0x0089ABE0), ctx.edx = declaration;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004A8E0) {  // cdSimpleAlpha_InitPixelShaders
+    decomp::Shader_InitPixelShaders(0x00902010, 0x0089ADC8, 2);
+    ctx.eax = decomp::title_global<uint32_t>(0x0089ADCC), ctx.ecx = 0x00902014;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004A910) {  // cdSimpleAlpha_InitPixelShaders2
+    decomp::Shader_InitPixelShaders(0x00902018, 0x0089AFB0, 2);
+    ctx.eax = decomp::title_global<uint32_t>(0x0089AFB4), ctx.ecx = 0x0090201C;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(0004E7C0) {  // cdRiver_InitPixelShaders
+    decomp::Shader_InitPixelShaders(0x009020C8, 0x0089D8F8, 8);
+    ctx.eax = decomp::title_global<uint32_t>(0x0089D914), ctx.ecx = 0x009020E4;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(000508E0) {  // cdOcean_InitPixelShaders
+    decomp::Shader_InitPixelShaders(0x009020F4, 0x0089E588, 8);
+    ctx.eax = decomp::title_global<uint32_t>(0x0089E5A4), ctx.ecx = 0x00902110;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00052600) {  // cdWorldBlend_InitVertexShaders
+    const uint32_t declaration = decomp::Arg(ctx, 0);
+    decomp::Shader_InitVertexShaders(0x009021B4, 0x0089EC3C, 2, declaration);
+    ctx.eax = 0x009021BC, ctx.ecx = decomp::title_global<uint32_t>(0x0089EC40), ctx.edx = declaration;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00052640) {  // cdWorldBlend_InitVertexShaders2
+    const uint32_t declaration = decomp::Arg(ctx, 0);
+    decomp::Shader_InitVertexShaders(0x009021C4, 0x0089F084, 2, declaration);
+    ctx.eax = 0x009021CC, ctx.ecx = decomp::title_global<uint32_t>(0x0089F088), ctx.edx = declaration;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00052680) {  // cdWorldBlend_InitPixelShaders
+    decomp::Shader_InitPixelShaders(0x009021D4, 0x0089F450, 4);
+    ctx.eax = decomp::title_global<uint32_t>(0x0089F45C), ctx.ecx = 0x009021E0;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(000526B0) {  // cdWorldBlend_InitPixelShaders2
+    decomp::Shader_InitPixelShaders(0x009021E4, 0x0089F640, 2);
+    ctx.eax = decomp::title_global<uint32_t>(0x0089F644), ctx.ecx = 0x009021E8;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00053F20) {  // cdWorld_InitVertexShaders
+    const uint32_t declaration = decomp::Arg(ctx, 0);
+    decomp::Shader_InitVertexShaders(0x00902208, 0x0089FC4C, 2, declaration);
+    ctx.eax = 0x00902210, ctx.ecx = decomp::title_global<uint32_t>(0x0089FC50), ctx.edx = declaration;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00053F60) {  // cdWorld_InitVertexShaders2
+    const uint32_t declaration = decomp::Arg(ctx, 0);
+    decomp::Shader_InitVertexShaders(0x0090221C, 0x008A0094, 2, declaration);
+    ctx.eax = 0x00902224, ctx.ecx = decomp::title_global<uint32_t>(0x008A0098), ctx.edx = declaration;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00053FA0) {  // cdWorld_InitPixelShaders
+    decomp::Shader_InitPixelShaders(0x0090222C, 0x008A0460, 4);
+    ctx.eax = decomp::title_global<uint32_t>(0x008A046C), ctx.ecx = 0x00902238;
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00053FD0) {  // cdWorld_InitPixelShaders2
+    decomp::Shader_InitPixelShaders(0x0090223C, 0x008A0650, 2);
+    ctx.eax = decomp::title_global<uint32_t>(0x008A0654), ctx.ecx = 0x00902240;
+    decomp::ReturnCdecl(ctx);
+}
+namespace decomp {
+
+// an ocean wave set (ecx) given its defaults: +0 (0, c, c, 0) with c the constant at 0x0083eb24; the 4-float
+// vectors at +0x10, +0x20, +0x50, +0x60, +0x70, +0xa0, +0xb0, +0xc0 the vector at 0x007b32d0; +0x80 and +0x90 the
+// one at 0x007b3290; +0x30 and +0x40 four copies of the constant at 0x0083f194
+void cdOcean_WaveSet_SetDefaults(uint32_t set) {
+    const uint32_t c = title_global<uint32_t>(0x0083EB24);
+    at<uint32_t>(set, 0) = 0;
+    at<uint32_t>(set, 4) = c;
+    at<uint32_t>(set, 8) = c;
+    at<uint32_t>(set, 0xC) = 0;
+    const uint32_t splat = title_global<uint32_t>(0x0083F194);
+    const uint32_t from[12] = {0x007B32D0, 0x007B32D0, 0, 0, 0x007B32D0, 0x007B32D0, 0x007B32D0, 0x007B3290, 0x007B3290,
+                               0x007B32D0, 0x007B32D0, 0x007B32D0};
+    for (uint32_t v = 0; v < 12; v++) {
+        for (uint32_t i = 0; i < 4; i++) at<uint32_t>(set, 0x10 + v * 0x10 + i * 4) = from[v] ? title_global<uint32_t>(from[v] + i * 4) : splat;
+    }
+}
+
+// the ocean's four wave sets (0x00901b30, 0xd0 bytes each) given their defaults
+void cdOcean_ResetWaveSets() {
+    for (uint32_t set = kWaveSets; set < 0x00901E70; set += 0xD0) cdOcean_WaveSet_SetDefaults(set);
+}
+
+// a wave set's pair of floats at `base` + which * 8 (which 0..count-1; any other is ignored). Returns whether set
+bool cdOcean_SetWaveSetPair(uint32_t base, uint32_t count, uint32_t set, uint32_t which, uint32_t x, uint32_t y) {
+    if (which >= count) return false;
+    at<uint32_t>(base + which * 8, set * 0xD0) = x;
+    at<uint32_t>(base + which * 8 + 4, set * 0xD0) = y;
+    return true;
+}
+
+// whether two strings with lengths match: lengths equal (or the second negative, unknown) and the first `len_a`
+// bytes the same
+bool Str_EqualN(uint32_t a, int32_t len_a, uint32_t b, int32_t len_b) {
+    if (len_a != len_b && len_b >= 0) return false;
+    for (uint32_t i = 0, n = uint32_t(len_a); n != 0; i++, n--) {
+        if (at<uint8_t>(a, i) != at<uint8_t>(b, i)) return false;
+    }
+    return true;
+}
+}  // namespace
+
+// cdOcean_WaveSet_SetDefaults (ecx the set): eax and edx the last two words of 0x007b32d0, ecx the set + 0xc0, xmm0
+// four copies of 0x0083f194, xmm1 0x0083eb24
+static void WaveSetDefaultsRegs(X86Context& ctx, uint32_t set) {
+    ctx.eax = decomp::title_global<uint32_t>(0x007B32D8), ctx.edx = decomp::title_global<uint32_t>(0x007B32DC);
+    ctx.ecx = set + 0xC0;
+    for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = decomp::title_global<uint32_t>(0x0083F194);
+    ctx.xmm[1].u[0] = decomp::title_global<uint32_t>(0x0083EB24), ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+}
+DECOMP_FUNC(000449B0) {
+    const uint32_t set = ctx.ecx;
+    decomp::cdOcean_WaveSet_SetDefaults(set);
+    WaveSetDefaultsRegs(ctx, set);
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdOcean_ResetWaveSets: the registers as the last set's defaults leave them
+DECOMP_FUNC(00044EB0) {
+    decomp::cdOcean_ResetWaveSets();
+    WaveSetDefaultsRegs(ctx, 0x00901E70 - 0xD0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the ocean's pair setters (set, which, x, y; cdecl): set, eax the set's offset and xmm0 y; ignored, eax which - 2
+// (the three-way ones, as their switch leaves it) or which, xmm0 unchanged
+static void OceanPair(X86Context& ctx, uint32_t base, uint32_t count) {
+    const uint32_t set = decomp::Arg(ctx, 0), which = decomp::Arg(ctx, 1), y = decomp::Arg(ctx, 3);
+    if (decomp::cdOcean_SetWaveSetPair(base, count, set, which, decomp::Arg(ctx, 2), y)) {
+        ctx.eax = set * 0xD0;
+        ctx.xmm[0].u[0] = y, ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
+    } else {
+        ctx.eax = count == 3 ? which - 2 : which;
+    }
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00044C10) { OceanPair(ctx, 0x00901B40, 3); }  // cdOcean_SetWaveSetVec10
+DECOMP_FUNC(00044CA0) { OceanPair(ctx, 0x00901B60, 3); }  // cdOcean_SetWaveSetVec30
+DECOMP_FUNC(00044D30) { OceanPair(ctx, 0x00901B80, 4); }  // cdOcean_SetWaveOrigin
+
+// Str_EqualN (a, len_a, b, len_b; cdecl): al the answer; eax's upper bytes those of len_b (lengths differ) or of the
+// pointer past the last byte compared, cl and dl the last bytes compared
+DECOMP_FUNC(000442A0) {
+    using decomp::Arg;
+    const uint32_t a = Arg(ctx, 0), b = Arg(ctx, 2);
+    const int32_t len_a = int32_t(Arg(ctx, 1)), len_b = int32_t(Arg(ctx, 3));
+    const bool equal = decomp::Str_EqualN(a, len_a, b, len_b);
+    if (len_a != len_b && len_b >= 0) {
+        ctx.eax = uint32_t(len_b) & ~0xFFu;
+    } else {
+        uint32_t i = 0;
+        if (len_a != 0) {
+            // the bytes compared up to and with the first that differs (all of them when none does)
+            do {
+                ctx.ecx = (ctx.ecx & ~0xFFu) | decomp::at<uint8_t>(a, i);
+                ctx.edx = (ctx.edx & ~0xFFu) | decomp::at<uint8_t>(b, i);
+                i++;
+            } while (uint8_t(ctx.ecx) == uint8_t(ctx.edx) && uint32_t(len_a) - i != 0);
+        }
+        ctx.eax = ((a + i) & ~0xFFu) | (equal ? 1 : 0);
+    }
+    decomp::ReturnCdecl(ctx);
+}
+namespace decomp {
+
+uint32_t nglSkipList_RandomLevel(uint32_t bits, uint32_t left);  // ngl.cpp
+
+// cdSimpleAlpha's debug pulse colour (four floats at 0x0089b020) each clamped to 0 .. the constant at 0x007b4c68
+// (a NaN kept). Returns the four
+void cdSimpleAlpha_ClampDebugPulse(float out[4]) {
+    const float top = g(0x007B4C68);
+    for (uint32_t i = 0; i < 4; i++) {
+        float v = title_global<float>(0x0089B020 + i * 4);
+        if (0.0f > v) v = 0.0f;
+        else if (v > top) v = top;
+        out[i] = v;
+    }
+    for (uint32_t i = 0; i < 4; i++) title_global<float>(0x0089B020 + i * 4) = out[i];
+}
+}  // namespace
+
+// ShaderCache_RandomLevel (ecx the cache: pairs left +8, bits +0xc): eax the level
+DECOMP_FUNC(00093C30) {
+    ctx.eax = decomp::nglSkipList_RandomLevel(ctx.ecx + 0xC, ctx.ecx + 8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdSimpleAlpha_ClampDebugPulse: xmm0 the fourth, xmm1 0, xmm2 the first, xmm5 the second, xmm4 the third, xmm3 the
+// fourth as it was
+DECOMP_FUNC(00049C30) {
+    const uint32_t fourth = decomp::title_global<uint32_t>(0x0089B02C);
+    float v[4];
+    decomp::cdSimpleAlpha_ClampDebugPulse(v);
+    X86Xmm* const regs[4] = {&ctx.xmm[2], &ctx.xmm[5], &ctx.xmm[4], &ctx.xmm[0]};
+    for (int i = 0; i < 4; i++) regs[i]->u[0] = decomp::Bits(v[i]), regs[i]->u[1] = regs[i]->u[2] = regs[i]->u[3] = 0;
+    for (int i = 0; i < 4; i++) ctx.xmm[1].u[i] = 0;
+    ctx.xmm[3].u[0] = fourth, ctx.xmm[3].u[1] = ctx.xmm[3].u[2] = ctx.xmm[3].u[3] = 0;
+    decomp::ReturnCdecl(ctx);
+}
+namespace decomp {
+
+// a cdDebug material: its shader (+4) the cdDebug shader (0x00901ec4), its other words (+0, +8 .. +0x14) 0
+void cdDebug_InitMaterial(uint32_t material) {
+    at<uint32_t>(material, 0) = 0;
+    at<uint32_t>(material, 4) = title_global<uint32_t>(0x00901EC4);
+    for (uint32_t off = 8; off <= 0x14; off += 4) at<uint32_t>(material, off) = 0;
+}
+
+// a ShaderPCUV material: its three parameters at +0x1c, +0x20, +0x24 and its shader (+4) ShaderPCUV's (0x00901ecc)
+void ShaderPCUV_InitMaterial(uint32_t material, uint32_t a, uint32_t b, uint32_t c) {
+    at<uint32_t>(material, 0x1C) = a;
+    at<uint32_t>(material, 0x20) = b;
+    at<uint32_t>(material, 0x24) = c;
+    at<uint32_t>(material, 4) = title_global<uint32_t>(0x00901ECC);
+}
+}  // namespace
+
+// cdDebug_InitMaterial (ecx the material): eax the material, ecx 0, edx the shader
+DECOMP_FUNC(00046870) {
+    const uint32_t material = ctx.ecx;
+    decomp::cdDebug_InitMaterial(material);
+    ctx.eax = material, ctx.ecx = 0, ctx.edx = decomp::at<uint32_t>(material, 4);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ShaderPCUV_InitMaterial (ecx the material; a, b, c; ret 0xc): eax the material, ecx c, edx the shader
+DECOMP_FUNC(00047200) {
+    const uint32_t material = ctx.ecx, c = decomp::Arg(ctx, 2);
+    decomp::ShaderPCUV_InitMaterial(material, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), c);
+    ctx.eax = material, ctx.ecx = c, ctx.edx = decomp::at<uint32_t>(material, 4);
+    ctx.esp += 4 + 0xC;
+}
+namespace decomp {
+
+// the texture frame (0x009026fc) of a shader's material (`self` +0xc; its frame set at +0x8c: a 64-bit mask of the
+// frames it has, then the frames from +8): the one for the frame index at 0x00902918 when the mask has it (the
+// index's bit as the game's code tests it: 1 << (index & 31) sign-extended to 64 bits), else the current scene's
+// default texture (+0x3d4)
+uint32_t nglSetTextureAnimFrame(uint32_t self) {
+    const uint32_t set = at<uint32_t>(at<uint32_t>(self, 0xC), 0x8C);
+    const uint32_t index = title_global<uint32_t>(0x00902918);
+    const uint32_t lo = 1u << (index & 31), hi = int32_t(lo) < 0 ? 0xFFFFFFFFu : 0;
+    uint32_t frame;
+    if ((at<uint32_t>(set, 0) & lo) == lo && (at<uint32_t>(set, 4) & hi) == hi) {
+        frame = at<uint32_t>(set, 8 + index * 4);
+    } else {
+        frame = at<uint32_t>(title_global<uint32_t>(0x0090259C), 0x3D4);
+    }
+    title_global<uint32_t>(0x009026FC) = frame;
+    return frame;
+}
+}  // namespace
+
+// nglSetTextureAnimFrame (ecx the shader): with the frame: eax the frame, ecx the index, edx the mask's high word;
+// without: eax the mask's low word, ecx the scene, edx the texture
+DECOMP_FUNC(000476B0) {
+    const uint32_t index = decomp::title_global<uint32_t>(0x00902918);
+    const uint32_t lo = 1u << (index & 31), hi = int32_t(lo) < 0 ? 0xFFFFFFFFu : 0;
+    const uint32_t set = decomp::at<uint32_t>(decomp::at<uint32_t>(ctx.ecx, 0xC), 0x8C);
+    const bool has = (decomp::at<uint32_t>(set, 0) & lo) == lo && (decomp::at<uint32_t>(set, 4) & hi) == hi;
+    const uint32_t frame = decomp::nglSetTextureAnimFrame(ctx.ecx);
+    if (has) ctx.eax = frame, ctx.ecx = index, ctx.edx = hi;
+    else ctx.eax = lo, ctx.ecx = decomp::title_global<uint32_t>(0x0090259C), ctx.edx = frame;
+    decomp::ReturnCdecl(ctx);
+}
+namespace decomp {
+namespace {
+
+// the parameter entry of a shader (`self`) for the current scene index; `found` whether its bit is set. (The game's
+// second test, a repeat of the first, falls back to the shader itself.)
+uint32_t SceneParam(uint32_t self, bool& found, uint32_t& lo, uint32_t& hi) {
+    const uint32_t set = at<uint32_t>(at<uint32_t>(self, 0xC), 0x8C);
+    const uint32_t index = title_global<uint32_t>(0x00902908);
+    lo = 1u << (index & 31), hi = int32_t(lo) < 0 ? 0xFFFFFFFFu : 0;
+    found = (at<uint32_t>(set, 0) & lo) == lo && (at<uint32_t>(set, 4) & hi) == hi;
+    return found ? at<uint32_t>(set, 8 + index * 4) : 0;
+}
+}  // namespace
+
+// cdSimpleUVAnim_GetUVParams: the UV animation's four parameters (the entry's +0x30) into `out`, the defaults at
+// 0x007b5b80 without an entry. Returns the last word copied
+uint32_t cdSimpleUVAnim_GetUVParams(uint32_t self, uint32_t out) {
+    bool found;
+    uint32_t lo, hi;
+    const uint32_t entry = SceneParam(self, found, lo, hi);
+    const uint32_t src = found && entry ? entry + 0x30 : 0x007B5B80;
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(out, i) = at<uint32_t>(src, i);
+    return at<uint32_t>(src, 0xC);
+}
+
+// cdDebug_GetSortInfo: how a debug-shaded node sorts (out: +0 translucent, +4 the key): its colour (the entry's four
+// floats, white without one) opaque (alpha 1): the opaque list's key (0x00901ec4 +8); else translucent at its view
+// depth (nglNode_ViewDepth 0x46df0). eax, ecx and edx as the game leaves them on the opaque path
+void cdDebug_GetSortInfo(uint32_t self, uint32_t out, uint32_t& eax, uint32_t& ecx, uint32_t& edx) {
+    X86Context& ctx = *t_ctx;
+    bool found;
+    uint32_t lo, hi;
+    const uint32_t entry = SceneParam(self, found, lo, hi);
+    const float alpha = found ? at<float>(entry, 0xC) : g(0x0083EB20);
+    if (alpha == g(0x0083EB20)) {
+        at<uint32_t>(out, 0) = 0;
+        ecx = title_global<uint32_t>(0x00901EC4);
+        edx = at<uint32_t>(ecx, 8);
+        at<uint32_t>(out, 4) = edx;
+        eax = out;
+    } else {
+        at<uint32_t>(out, 0) = 1;
+        CallReg(&X86Context::ecx, self, 0x00046DF0, {});
+        at<float>(out, 4) = float(ctx.st[ctx.top & 7]);
+        x87_pop(ctx);
+    }
+}
+
+// cdSimpleAlpha_PulseColor: a colour (ecx) pulsed by a sine (the time in xmm1, times the rate and 0x0083edac, through
+// the game's SSE sine polynomial): p = (sin + 1) / 2; the rgb blended toward white by 1 - v (v from `rgb_lo` to
+// `rgb_hi` by p, clamped to 0..1) and the alpha scaled by w (from `a_lo` to `a_hi`, clamped), into `out` (eax)
+void cdSimpleAlpha_PulseColor(uint32_t out, uint32_t color, float time, float rgb_lo, float rgb_hi, float a_lo,
+                              float a_hi, float rate) {
+    auto c = [](uint32_t a) { return title_global<float>(a); };
+    auto bits = [](uint32_t a) { return title_global<uint32_t>(a); };
+    float x = time * rate;
+    x = x * c(0x0083EDAC);
+    // the sine polynomial, lane 0
+    const uint32_t mask = bits(0x007B4A10);
+    float y = std::bit_cast<float>(mask ^ (Bits(x) & ~mask));
+    y = y * c(0x007B4B40);
+    float r = y - c(0x00898220);
+    r = r + c(0x00898220);
+    r = r - y;
+    r = r - c(0x007B4B50);
+    float t = std::bit_cast<float>(Bits(r) & ~mask);
+    t = t - c(0x007B4B60);
+    const float t2 = t * t;
+    const float t4 = t2 * t2;
+    const float t3 = t * t2;
+    const float t5 = t * t4;
+    float s = t5 * t4;
+    s = s * c(0x007B4BB0);
+    float u = t3 * t4;
+    u = u * c(0x007B4BA0);
+    s = s + u;
+    u = t5 * c(0x007B4B90);
+    s = s + u;
+    u = t3 * c(0x007B4B80);
+    s = s + u;
+    u = t * c(0x007B4B70);
+    s = s + u;
+    const float one = c(0x007B4C68);
+    float p = s + one;
+    p = p * c(0x0083EB24);
+    auto blend = [&](float lo, float hi) {
+        float v = hi - lo;
+        v = v * p;
+        v = v + lo;
+        if (0.0f > v) v = 0.0f;
+        else if (v > one) v = one;
+        return v;
+    };
+    const float v = blend(rgb_lo, rgb_hi);
+    const float inv = one - v;
+    float rgb[3];
+    for (int i = 0; i < 3; i++) {
+        const float m = v * at<float>(color, i * 4);
+        rgb[i] = m + inv;
+    }
+    const float w = blend(a_lo, a_hi);
+    const float a = w * at<float>(color, 0xC);
+    for (int i = 0; i < 3; i++) at<float>(out, i * 4) = rgb[i];
+    at<float>(out, 0xC) = a;
+}
+
+// cdOcean_LoadWaveSet: the wave set (eax, 0xd0 bytes each from 0x901b30) copied into the ocean's live parameters:
+// each word of the set to its own global (the game's table of 47 moves, in its order)
+void cdOcean_LoadWaveSet(uint32_t index) {
+    static constexpr uint32_t kMoves[47][2] = {
+        {0x00, 0x00902134}, {0x04, 0x0089E6DC}, {0x08, 0x0089E6E0}, {0x10, 0x00902138}, {0x14, 0x0090213C},
+        {0x18, 0x00902140}, {0x1C, 0x00902144}, {0x20, 0x00902148}, {0x24, 0x0090214C}, {0x30, 0x0089E6E4},
+        {0x34, 0x0089E6E8}, {0x38, 0x0089E6EC}, {0x3C, 0x0089E6F0}, {0x40, 0x0089E6F4}, {0x44, 0x0089E6F8},
+        {0x50, 0x00902150}, {0x54, 0x00902154}, {0x58, 0x00902158}, {0x5C, 0x0090215C}, {0x60, 0x00902160},
+        {0x64, 0x00902164}, {0x68, 0x00902168}, {0x6C, 0x0090216C}, {0x70, 0x00902170}, {0x74, 0x00902174},
+        {0x78, 0x00902178}, {0x7C, 0x0090217C}, {0x80, 0x0089E6FC}, {0x84, 0x0089E700}, {0x88, 0x0089E704},
+        {0x8C, 0x0089E708}, {0x90, 0x0089E70C}, {0x94, 0x0089E710}, {0x98, 0x0089E714}, {0x9C, 0x0089E718},
+        {0xA0, 0x00902180}, {0xA4, 0x00902184}, {0xA8, 0x00902188}, {0xAC, 0x0090218C}, {0xB0, 0x00902190},
+        {0xB4, 0x00902194}, {0xB8, 0x00902198}, {0xBC, 0x0090219C}, {0xC0, 0x0089E71C}, {0xC4, 0x0089E720},
+        {0xC8, 0x0089E724}, {0xCC, 0x0089E728},
+    };
+    const uint32_t set = index * 0xD0 + 0x00901B30;
+    for (const auto& m : kMoves) title_global<uint32_t>(m[1]) = at<uint32_t>(set, m[0]);
+}
+}  // namespace
+
+// cdSimpleUVAnim_GetUVParams (ecx the shader, out; ret 4): eax the last word copied
+DECOMP_FUNC(0004D560) {
+    ctx.eax = decomp::cdSimpleUVAnim_GetUVParams(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// cdDebug_GetSortInfo (ecx the node, out; ret 4)
+DECOMP_FUNC(00046BB0) {
+    decomp::cdDebug_GetSortInfo(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax, ctx.ecx, ctx.edx);
+    ctx.esp += 4 + 4;
+}
+
+// cdSimpleAlpha_PulseColor (eax the out, ecx the colour, xmm1 the time; rgb_lo, rgb_hi, a_lo, a_hi, rate; cdecl)
+DECOMP_FUNC(00049CD0) {
+    using decomp::ArgF;
+    decomp::cdSimpleAlpha_PulseColor(ctx.eax, ctx.ecx, ctx.xmm[1].f[0], ArgF(ctx, 0), ArgF(ctx, 1), ArgF(ctx, 2),
+                                     ArgF(ctx, 3), ArgF(ctx, 4));
+    decomp::ReturnCdecl(ctx);
+}
+
+// cdOcean_LoadWaveSet (eax the set): eax the set's address, xmm0 its last word
+DECOMP_FUNC(0004EF90) {
+    decomp::cdOcean_LoadWaveSet(ctx.eax);
+    ctx.eax = ctx.eax * 0xD0 + 0x00901B30;
+    ctx.xmm[0].u[0] = decomp::at<uint32_t>(ctx.eax, 0xCC), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from water.cpp ----
+// The ocean's height at a point: the sum of a wave set's four waves, worked out four lanes at a time as the game's
+// packed SSE code does it (its own polynomial sine, reciprocals with one Newton step), decompiled.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// A wave set (0xd0 bytes at 0x00901b30, four of them): +0 the base height, +0x50 and +0x60 the four waves' origins
+// (x, y pairs), then one float per wave: +0x70 direction (degrees), +0x80 falloff, +0x90 length, +0xa0 amplitude,
+// +0xb0 phase, +0xc0 speed.
+namespace decomp {
+namespace {
+constexpr uint32_t kWaveTime = 0x00901E90;  // the ocean's clock (seconds)
+constexpr uint32_t kPi = 0x007B3390;        // pi
+constexpr uint32_t k180 = 0x0083EB60;       // 180
+constexpr uint32_t k3PiOver2 = 0x0083EFE0;  // 3 pi / 2: sin(a + 3 pi / 2) is -cos(a)
+constexpr uint32_t kRound = 0x00897920;     // 4 x 1.5 * 2^23: (v + it) - it rounds v to an integer
+constexpr uint32_t kSignMask = 0x007B3270;  // 4 x -0.0
+constexpr uint32_t kInv2Pi = 0x007B33A0;    // 4 x 1 / (2 pi)
+constexpr uint32_t kHalf = 0x007B33B0;      // 4 x 0.5
+constexpr uint32_t kQuarter = 0x007B33C0;   // 4 x 0.25
+constexpr uint32_t kSin1 = 0x007B33D0;      // the sine's odd polynomial in the turn fraction: x, x^3, ... x^9
+constexpr uint32_t kSin3 = 0x007B33E0;
+constexpr uint32_t kSin5 = 0x007B33F0;
+constexpr uint32_t kSin7 = 0x007B3400;
+constexpr uint32_t kSin9 = 0x007B3410;
+constexpr uint32_t kOne = 0x0083EB20;   // 1
+constexpr uint32_t kZero = 0x0083EAFC;  // 0
+constexpr uint32_t kTwo = 0x0083EBA8;   // 2
+constexpr uint32_t kTwos = 0x007B32A0;  // 4 x 2
+constexpr uint32_t kOnes = 0x007B3290;  // 4 x 1
+
+// the packed operations, lane by lane as the game's instructions do them (a is the destination operand)
+X86Xmm Load(uint32_t va) { return kernel::G<X86Xmm>(va); }
+X86Xmm Splat(float v) { return X86Xmm{.f = {v, v, v, v}}; }
+X86Xmm Add(const X86Xmm& a, const X86Xmm& b) {
+    X86Xmm r;
+    for (int i = 0; i < 4; i++) r.f[i] = a.f[i] + b.f[i];
+    return r;
+}
+X86Xmm Sub(const X86Xmm& a, const X86Xmm& b) {
+    X86Xmm r;
+    for (int i = 0; i < 4; i++) r.f[i] = a.f[i] - b.f[i];
+    return r;
+}
+X86Xmm Mul(const X86Xmm& a, const X86Xmm& b) {
+    X86Xmm r;
+    for (int i = 0; i < 4; i++) r.f[i] = a.f[i] * b.f[i];
+    return r;
+}
+X86Xmm Div(const X86Xmm& a, const X86Xmm& b) {
+    X86Xmm r;
+    for (int i = 0; i < 4; i++) r.f[i] = a.f[i] / b.f[i];
+    return r;
+}
+X86Xmm Max(const X86Xmm& a, const X86Xmm& b) {
+    X86Xmm r;
+    for (int i = 0; i < 4; i++) r.f[i] = sse_max(a.f[i], b.f[i]);
+    return r;
+}
+X86Xmm Min(const X86Xmm& a, const X86Xmm& b) {
+    X86Xmm r;
+    for (int i = 0; i < 4; i++) r.f[i] = sse_min(a.f[i], b.f[i]);
+    return r;
+}
+// rcpps, as the recompiler gives it (an exact 1 / x)
+X86Xmm Rcp(const X86Xmm& a) {
+    X86Xmm r;
+    for (int i = 0; i < 4; i++) r.f[i] = 1.0f / a.f[i];
+    return r;
+}
+X86Xmm AndNot(const X86Xmm& a, const X86Xmm& b) {
+    X86Xmm r;
+    for (int i = 0; i < 4; i++) r.u[i] = ~a.u[i] & b.u[i];
+    return r;
+}
+X86Xmm Xor(const X86Xmm& a, const X86Xmm& b) {
+    X86Xmm r;
+    for (int i = 0; i < 4; i++) r.u[i] = a.u[i] ^ b.u[i];
+    return r;
+}
+// shufps a, b, imm: lanes 0 and 1 from a, 2 and 3 from b
+X86Xmm Shuf(const X86Xmm& a, const X86Xmm& b, uint32_t imm) {
+    X86Xmm r;
+    r.u[0] = a.u[imm & 3];
+    r.u[1] = a.u[(imm >> 2) & 3];
+    r.u[2] = b.u[(imm >> 4) & 3];
+    r.u[3] = b.u[(imm >> 6) & 3];
+    return r;
+}
+
+// the game's packed sine: the angle folded to a quarter-turn fraction u in [-1/4, 1/4], then an odd polynomial in u,
+// summed from the highest power down. The game leaves its registers as they are at the end; the caller picks them up.
+struct Sine {
+    X86Xmm u, u4, u3c, u7c, sum;  // sum is sin without its first term u * kSin1 (added last, by the caller's order)
+};
+Sine SinPoly(const X86Xmm& v, const X86Xmm& sign) {
+    const X86Xmm turns = Mul(Xor(sign, AndNot(sign, v)), Load(kInv2Pi));  // -|v| / 2 pi
+    X86Xmm w = Sub(turns, Load(kRound));
+    w = Add(w, Load(kRound));
+    w = Sub(w, turns);
+    w = Sub(w, Load(kHalf));
+    Sine s;
+    s.u = Sub(AndNot(sign, w), Load(kQuarter));
+    const X86Xmm u2 = Mul(s.u, s.u);
+    s.u4 = Mul(u2, u2);
+    const X86Xmm u3 = Mul(s.u, u2);
+    const X86Xmm u5 = Mul(s.u, s.u4);
+    const X86Xmm u9 = Mul(u5, s.u4);
+    const X86Xmm u7 = Mul(u3, s.u4);
+    s.u3c = Mul(u3, Load(kSin3));
+    s.u7c = Mul(u7, Load(kSin7));
+    s.sum = Add(Mul(u9, Load(kSin9)), s.u7c);
+    s.sum = Add(s.sum, Mul(u5, Load(kSin5)));
+    s.sum = Add(s.sum, s.u3c);
+    return s;
+}
+
+// the aligned frame's 16-byte rows, as the game leaves them
+struct Frame {
+    X86Xmm amp, speed, dist, two, result, rcp_length, pi, rcp_falloff, time, length;
+};
+}  // namespace
+
+// Water_GetHeight: the height of wave set `index`'s ocean at (x, y): its base height plus, for each of the four waves,
+// amplitude (kept only where the amplitude rounds to 1 or more) * (1 - min(1, distance / max(1, falloff))) *
+// sin(pi * 2 * (phase - (speed * time - round(speed)) + distance / max(1, length))), where distance is how far (x, y)
+// lies from the wave's origin along its direction. Returns the set's address (the game's eax) and fills `frame` and
+// `regs` with what the game's registers and aligned frame hold at its end.
+float Water_GetHeight(uint32_t index, uint32_t x, uint32_t y, Frame& f, X86Xmm regs[8], uint32_t& set_out) {
+    const uint32_t set = index * 0xD0u + kWaveSets;
+    set_out = set;
+    const X86Xmm sign = Load(kSignMask);
+    f.time = Splat(g(kWaveTime));
+    f.pi = Splat(g(kPi));
+    const X86Xmm radians = Div(Mul(at<X86Xmm>(set, 0x70), f.pi), Splat(g(k180)));
+
+    // the four directions' (sin(a + 3 pi / 2), sin(a)) pairs: waves 0 and 1, then 2 and 3
+    const float c = g(k3PiOver2);
+    const X86Xmm quarter = X86Xmm{.f = {c, 0.0f, c, 0.0f}};
+    const X86Xmm r01 = Shuf(Shuf(radians, radians, 0x00), Shuf(radians, radians, 0x11), 0x88);
+    const Sine sa = SinPoly(Add(r01, quarter), sign);
+    const X86Xmm r23 = Shuf(Shuf(radians, radians, 0x22), Shuf(radians, radians, 0x33), 0x88);
+    const Sine sb = SinPoly(Add(r23, quarter), sign);
+
+    const X86Xmm one = Splat(g(kOne));
+    f.length = Max(one, at<X86Xmm>(set, 0x90));
+    const X86Xmm falloff_max = Max(one, at<X86Xmm>(set, 0x80));
+    f.rcp_falloff = Rcp(falloff_max);
+    f.rcp_length = Rcp(f.length);
+    const X86Xmm zero = Splat(g(kZero));
+    const X86Xmm amplitude = at<X86Xmm>(set, 0xA0);
+    const X86Xmm amp_rounded = Sub(Add(amplitude, Load(kRound)), Load(kRound));
+    f.amp = Mul(amplitude, Min(one, Max(zero, amp_rounded)));
+
+    // distance along each direction: (x - ox) * sin(a + 3 pi / 2) + (y - oy) * sin(a)
+    const X86Xmm xy = X86Xmm{.u = {x, y, x, y}};
+    const X86Xmm dirs_a = Add(sa.sum, Mul(sa.u, Load(kSin1)));
+    const X86Xmm dirs_b = Add(sb.sum, Mul(sb.u, Load(kSin1)));
+    const X86Xmm pa = Mul(Sub(xy, at<X86Xmm>(set, 0x50)), dirs_a);
+    const X86Xmm pb = Mul(Sub(xy, at<X86Xmm>(set, 0x60)), dirs_b);
+    const X86Xmm pb3 = Add(pb, Shuf(pb, pb, 0xFF));
+    const X86Xmm pb1 = Add(pb, Shuf(pb, pb, 0x55));
+    const X86Xmm pa3 = Add(pa, Shuf(pa, pa, 0xFF));
+    const X86Xmm pa1 = Add(pa, Shuf(pa, pa, 0x55));
+    const X86Xmm db = Shuf(pb1, pb3, 0x20);
+    const X86Xmm dist = Shuf(Shuf(pa1, pa3, 0x20), db, 0x88);  // a0 + a1, a2 + a3, b0 + b1, b2 + b3
+    f.dist = AndNot(sign, dist);
+    f.speed = at<X86Xmm>(set, 0xC0);
+    f.two = Splat(g(kTwo));
+
+    // 1 / max(1, length) with one Newton step, then the wave's phase
+    const X86Xmm length_nr = Mul(f.rcp_length, f.length);
+    const X86Xmm inv_length = Mul(Sub(Load(kTwos), length_nr), f.rcp_length);
+    const X86Xmm along = Mul(f.dist, inv_length);
+    const X86Xmm speed_rounded = Sub(Add(f.speed, Load(kRound)), Load(kRound));
+    const X86Xmm cycles = Sub(Mul(f.speed, Shuf(f.time, f.time, 0x00)), speed_rounded);
+    X86Xmm phase = Sub(at<X86Xmm>(set, 0xB0), cycles);
+    phase = Add(phase, along);
+    phase = Mul(phase, f.two);
+    phase = Mul(phase, f.pi);
+    const Sine sw = SinPoly(phase, sign);
+    const X86Xmm sw_u1 = Mul(sw.u, Load(kSin1));
+    const X86Xmm wave = Add(sw.sum, sw_u1);
+
+    // the falloff: 1 - clamp(distance / max(1, falloff), 0, 1), with the same Newton step
+    const X86Xmm falloff_nr = Mul(f.rcp_falloff, falloff_max);
+    const X86Xmm inv_falloff = Mul(Sub(Load(kTwos), falloff_nr), f.rcp_falloff);
+    const X86Xmm ratio = Min(one, Mul(f.dist, inv_falloff));
+    const X86Xmm clamped = Max(zero, ratio);
+    const X86Xmm scale = Mul(Sub(Load(kOnes), clamped), f.amp);
+    const X86Xmm heights = Mul(wave, scale);
+
+    // (h0 + h2) + (h1 + h3), then the base height
+    X86Xmm sum = Add(heights, Shuf(heights, heights, 0x0E));
+    const X86Xmm sum1 = Shuf(sum, sum, 0x01);
+    sum.f[0] = sum.f[0] + sum1.f[0];
+    const X86Xmm base = at<X86Xmm>(set, 0x00);
+    sum.f[0] = sum.f[0] + base.f[0];
+    f.result = sum;
+
+    regs[0] = sum;
+    regs[1] = base;
+    regs[2] = scale;
+    regs[3] = ratio;
+    regs[4] = falloff_nr;
+    regs[5] = wave;
+    regs[6] = zero;
+    regs[7] = sw.u7c;
+    return sum.f[0];
+}
+}  // namespace
+
+// (index, x, y) on the stack; the height on the x87 stack. The game's aligned frame below its saved ebp and its
+// registers (eax the wave set, ecx and edx the amplitude row's last two words, xmm0-7) are left as it leaves them.
+DECOMP_FUNC(00044EE0) {
+    decomp::Frame f;
+    X86Xmm regs[8];
+    uint32_t set = 0;
+    const float h = decomp::Water_GetHeight(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), f, regs, set);
+    const uint32_t ebp = ctx.esp - 4;
+    kernel::W32(ebp, ctx.ebp);
+    const uint32_t frame = (ebp & 0xFFFFFFF0u) - 0xA0u;
+    const X86Xmm* rows[10] = {&f.amp, &f.speed, &f.dist, &f.two, &f.result,
+                              &f.rcp_length, &f.pi, &f.rcp_falloff, &f.time, &f.length};
+    for (uint32_t i = 0; i < 10; i++) kernel::G<X86Xmm>(frame + i * 0x10) = *rows[i];
+    for (int i = 0; i < 8; i++) ctx.xmm[i] = regs[i];
+    ctx.eax = set;
+    ctx.edx = decomp::at<uint32_t>(set, 0xA8);
+    ctx.ecx = decomp::at<uint32_t>(set, 0xAC);
+    x87_push(ctx, double(h));
+    decomp::ReturnCdecl(ctx);
+}

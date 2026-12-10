@@ -1,0 +1,1710 @@
+// game / g_client: decompiled functions of this engine module, gathered from the batches they were done in
+// (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
+// (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
+#include "decomp/regs.h"
+#include <cmath>
+#include "decomp/decomp.h"
+#include "kernel/memory.h"
+
+// ---- from ai_live_small4.cpp ----
+// Small actor, path, sentient and Live/voice helpers in 0x200000-0x224FFF, decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/ai_live_small4.h) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Player_RecordEyeHistory (00207C60): the player's eye position written into its ring of recent positions (one per
+// frame)
+void Player_RecordEyeHistory(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(0x98540Cu);
+    c.edx = R32(0x95F424u);
+    c.ecx = c.eax;
+    c.ecx = c.ecx - c.edx;
+    c.edx = R32(0x94D584u);
+    c.esp = c.esp - 0xCu;
+    if (int32_t(c.ecx) <= int32_t(c.edx)) goto loc_00207D32;
+    c.edx = R32(0x95F428u);
+    c.edx = c.edx + 1u;
+    c.edx = c.edx & 0x80000001u;
+    ua = c.edx;
+    W32(0x95F424u, c.eax);
+    if (int32_t(ua) < 0) {
+        c.edx = c.edx - 1u;
+        c.edx = c.edx | 0xFFFFFFFEu;
+        c.edx = c.edx + 1u;
+    }
+    c.eax = R32(c.esp + 0x10u);
+    W32(0x95F428u, c.edx);
+    c.ecx = R32(c.eax + 0x7Cu);
+    c.eax = c.ecx;
+    c.eax = c.eax & 0xFFFu;
+    c.edx = 0u;
+    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_00207CCD;
+    Push(c, c.esi);
+    c.esi = R32(c.eax * 8 + 0x97A96Cu);
+    c.ecx = c.ecx >> 12u;
+    ua = c.ecx; ub = c.esi;
+    c.esi = Pop(c);
+    if (ua != ub) goto loc_00207CCD;
+    c.edx = R32(c.eax * 8 + 0x97A968u);
+loc_00207CCD:
+    c.eax = R32(c.edx + 0x244u);
+    c.ecx = c.esp;
+    CallAt(c, 0x002066E0, 0x00207CDB);
+    c.eax = R32(0x95F428u);
+    LoadSS(c, 0, R32(c.esp));
+    c.ecx = c.eax + c.eax * 2;
+    W32(c.ecx * 4 + 0x95F42Cu, c.xmm[0].u[0]);
+    c.eax = R32(0x95F428u);
+    LoadSS(c, 0, R32(c.esp + 0x4u));
+    c.ecx = R32(0x98540Cu);
+    c.edx = c.eax + c.eax * 2;
+    W32(c.edx * 4 + 0x95F430u, c.xmm[0].u[0]);
+    c.eax = R32(0x95F428u);
+    LoadSS(c, 0, R32(c.esp + 0x8u));
+    c.eax = c.eax + c.eax * 2;
+    W32(c.eax * 4 + 0x95F434u, c.xmm[0].u[0]);
+    c.edx = R32(0x95F428u);
+    W32(c.edx * 4 + 0x95F444u, c.ecx);
+loc_00207D32:
+    c.esp = c.esp + 0xCu;
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00207C60) { decomp::Player_RecordEyeHistory(ctx); }
+
+// ---- from cg_com_small3.cpp ----
+// Small client game, view, rumble, cvar, string and common helpers, decompiled from drafts of tools/decomp/draft.py and checked against the original with made-up cases
+// (tools/decomp/tests/cg_com_small3.h).
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register: callers and callees see eax, ecx, edx, the SSE registers and the guest stack as
+// the game leaves them, pushes land where the game's do, and calls are made at the game's stack depth with its
+// return addresses. Each function ends with the game's own ret (or its jump into the next function, which returns
+// to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// ClientBegin (00272E90): (cdecl handle): Q3's ClientBegin.
+void ClientBegin(X86Context& c) {
+    c.esp = c.esp - 0x18u;
+    Push(c, c.ebx);
+    Push(c, c.esi);
+    Push(c, c.edi);
+    c.edi = R32(c.esp + 0x28u);
+    c.esi = c.edi;
+    c.esi = c.esi & 0xFFFu;
+    c.eax = 0u;
+    if (int32_t(c.esi) >= int32_t(0x540u)) goto loc_00272EC3;
+    c.edx = R32(c.esi * 8 + 0x97A96Cu);
+    c.ecx = c.edi;
+    c.ecx = c.ecx >> 12u;
+    if (c.ecx != c.edx) goto loc_00272EC3;
+    c.eax = R32(c.esi * 8 + 0x97A968u);
+loc_00272EC3:
+    c.edx = R32(c.eax + 0x23Cu);
+    c.eax = c.esp + 0xCu;
+    Push(c, c.eax);
+    c.eax = c.esp + 0x1Cu;
+    W32(c.edx + 0x520u, 0x2u);
+    CallAt(c, 0x0025B6B0, 0x00272EE1);
+    c.esp = c.esp + 0x4u;
+    c.ebx = 0u;
+    if (int32_t(c.esi) >= int32_t(0x540u)) goto loc_00272F03;
+    c.eax = R32(c.esi * 8 + 0x97A96Cu);
+    c.edi = c.edi >> 12u;
+    if (c.edi != c.eax) goto loc_00272F03;
+    c.ebx = R32(c.esi * 8 + 0x97A968u);
+loc_00272F03:
+    c.eax = c.esp + 0xCu;
+    c.ecx = c.esp + 0x18u;
+    CallAt(c, 0x00272800, 0x00272F10);
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebx = Pop(c);
+    c.esp = c.esp + 0x18u;
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00272E90) { decomp::ClientBegin(ctx); }
+
+// ---- from g_cursorhints.cpp ----
+// The server game's use hints: Player_UpdateCursorHints, each frame the hint shown when the player looks at something
+// usable (the player state's hint type +0x47c, the entity it is for +0x480, its string +0x484, the entity's use
+// number +0x4c0): a mount point in front of a player holding a mountable weapon, or the first entity of
+// Player_GetUseList that offers one (a trigger_use, a turret, an item, a door, an actor, a vehicle).
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+
+using decomp::regs::R16;
+using decomp::regs::R32;
+using decomp::regs::W32;
+
+constexpr uint32_t kWeaponDefs = 0x0095F4D8;            // bg_weaponDefs: a pointer to the weapon defs' pointers
+constexpr uint32_t kLevelPlayer = 0x0095F534;           // +8: the player's own entity
+constexpr uint32_t kGameState = 0x0095BF9C;             // 4: no hints (the game is ending)
+constexpr uint32_t kItemList = 0x0096BD10;              // bg_itemlist, 0x34 bytes an item
+constexpr uint32_t kConstTriggerUse = 0x0097A81C;       // scr_const_trigger_use
+constexpr uint32_t kConstDoorRotating = 0x0097A6E0;     // scr_const_func_door_rotating
+constexpr uint32_t kConstDoor = 0x0097A6DC;             // scr_const_func_door
+constexpr uint32_t kComBitCheck = 0x002A9890;           // Com_BitCheck(array; the bit in edx)
+constexpr uint32_t kUpdateLookAtActorInfo = 0x0024FEF0; // Player_UpdateLookAtActorInfo (the player in eax)
+constexpr uint32_t kGetUseList = 0x00264060;            // Player_GetUseList(player, out list): the count
+constexpr uint32_t kAnglesToForward = 0x00013C60;       // AngleVectors' forward (angles in edi, out in esi)
+constexpr uint32_t kFindMountTrigger = 0x002520F0;      // Player_FindMountTrigger(point in ecx, out entnum in ebx)
+constexpr uint32_t kTurretIsUsableBy = 0x00258A10;      // the player in eax, the turret in ecx
+constexpr uint32_t kPlayerCanUseTurret = 0x0024DC10;    // the player in ecx, the turret in edx
+constexpr uint32_t kFrame = 0x2A34;                     // the frame _chkstk makes
+
+inline uint8_t R8_g_cursorhints(uint32_t va) { return at<uint8_t>(va, 0); }
+inline void W8_g_cursorhints(uint32_t va, uint8_t v) { at<uint8_t>(va, 0) = v; }
+inline float F32(uint32_t va) { return at<float>(va, 0); }
+inline void WF32(uint32_t va, float v) { at<float>(va, 0) = v; }
+inline uint32_t Lo8(uint32_t r, uint8_t v) { return (r & 0xFFFFFF00u) | v; }
+
+// a call at the game's esp with its return address: the arguments pushed below esp, the registers as they stand in
+// ctx; eax, ecx, edx and the xmm registers come back as the callee leaves them, esp at the frame again
+void GameCall(uint32_t frame, uint32_t ret, uint32_t fn, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    c.esp = frame;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    W32(c.esp, ret);
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.esp = frame;
+}
+}  // namespace
+
+// Player_UpdateCursorHints(player): clears the player state's hint (+0x47c, +0x480, +0x4c0); a dead player shows none.
+// A player holding an offhand weapon (def +0x94 == 1, +0x6e4 set) still counting down (+0x3c, nonzero and below def
+// +0x618) that he owns (the bit in +0x3f0) shows none either. Otherwise Player_UpdateLookAtActorInfo runs, and unless
+// the player entity's +0x297 is set or the game state is 4, the hint is worked out: none (string -1), not at all with
+// a mountable weapon (class 3) while flag 0x20 of +0x2c is up, or while +0xc0 has 0x100000. With a mountable weapon a
+// mount trigger 25 units ahead (on the yaw only, one unit up) gives hint 7 and the weapon's hint string (+0x844 when
+// +0x840 is not empty), stored at once. Then the use list is walked, its first entity that answers decides:
+//   the player's own entity (level +8): 9 while +0x4b4 bit 3 is up and +0x2c bit 4 down;
+//   an actor (+0x240): 11 for a +0x244 of kind 2 or 3, its name string (+0x1380) when not negative;
+//   a trigger_use: its hint (+0xc0) and string (+5 unless 0xff);
+//   a turret (type 0x0a) the player can use: 6 and the turret weapon's string; the other turret (0x0e): 2 likewise;
+//   an item (type 2), by its item type (+0x24): a weapon 0x0b + its index (0x8b + index when the player owns it),
+//   ammo 0x8b + index, 3 and 5: 8, 4: 0x8c;
+//   a door or rotating door (type 4) that is closed (+0x298 0 or 7) or opening with +0x2a4 bit 7: 4, or 5 when
+//   locked (+0x3b4).
+// An entity's own hint (+0xc0, when positive) replaces a nonzero one, its string +0x28c the found one. Turrets that
+// cannot be used are passed over; any other entity ends the walk. A hint of 0 clears +0x4c0. Registers are left as
+// the game leaves them on every exit; the frame (0x2a34 bytes) holds the locals at the game's slots
+void Player_UpdateCursorHints(X86Context& c) {
+    uint32_t &eax = c.eax, &ecx = c.ecx, &edx = c.edx, &ebx = c.ebx, &esi = c.esi, &edi = c.edi, &ebp = c.ebp;
+    const uint32_t entry = c.esp;
+    const uint32_t saved_ebx = ebx, saved_ebp = ebp, saved_esi = esi, saved_edi = edi;
+    // _chkstk(0x2a34): its return address and the caller's ecx left above the frame, eax its return address
+    W32(entry - 4, 0x00267E1A);
+    W32(entry - 8, ecx);
+    eax = 0x00267E1A;
+    const uint32_t top = entry - kFrame;
+    W32(top - 4, ebx);
+    W32(top - 8, ebp);
+    W32(top - 12, edi);
+    const uint32_t player = R32(entry + 4);
+    ebp = player;
+    ebx = R32(player + 0x23C);
+    const uint32_t ps = ebx;
+    edi = 0;
+    W32(ps + 0x47C, 0);
+    W32(ps + 0x480, 0);
+    W32(ps + 0x4C0, 0);
+    const uint32_t s = top - 16;  // esp after the push of esi; the locals:
+    const uint32_t hint = s + 0x10, string_set = s + 0x17, string = s + 0x18, hint_ent = s + 0x1C;
+    const uint32_t found = s + 0x20, saved_ps = s + 0x24, count = s + 0x28, point = s + 0x2C;
+    const uint32_t forward = s + 0x38, list = s + 0x44;
+    W32(saved_ps, ps);
+
+    auto leave = [&](bool pushed_esi) {
+        if (pushed_esi) esi = saved_esi;
+        edi = saved_edi;
+        ebp = saved_ebp;
+        ebx = saved_ebx;
+        c.esp = entry;
+    };
+
+    if (int32_t(R32(player + 0x350)) <= 0) return leave(false);  // health
+    edx = R32(ps + 0x80);  // the weapon
+    eax = R32(R32(kWeaponDefs) + edx * 4);
+    W32(s, esi);
+    if (R32(eax + 0x94) == 1 && R32(eax + 0x6E4) != 0) {
+        ecx = R32(ps + 0x3C);
+        if (int32_t(ecx) < int32_t(R32(eax + 0x618)) && ecx != 0) {
+            ecx = ps + 0x3F0;
+            GameCall(s, 0x00267E89, kComBitCheck, {ecx});
+            if (eax != 0) return leave(true);
+        }
+    }
+
+    eax = ebp;
+    GameCall(s, 0x00267E9B, kUpdateLookAtActorInfo, {});
+    eax = Lo8(eax, R8_g_cursorhints(player + 0x297));
+    if (uint8_t(eax) != 0) return leave(true);
+    if (R32(kGameState) == 4) return leave(true);
+    ecx = R32(kWeaponDefs);
+    eax = 0xFFFFFFFFu;
+    W32(ps + 0x47C, edi);
+    W32(ps + 0x480, edi);
+    W32(ps + 0x484, eax);
+    W32(string, eax);
+    eax = R32(ebp + 0x23C);
+    edx = R32(eax + 0x80);
+    edx = R32(ecx + edx * 4);
+    esi = R32(edx + 0x98);  // the weapon's class
+    W32(hint, edi);
+    W32(hint_ent, edi);
+    if ((R8_g_cursorhints(eax + 0x2C) & 0x20) != 0 && esi == 3) return leave(true);
+    eax = R32(ebp + 0x23C);
+    if ((R32(eax + 0xC0) & 0x100000) != 0) return leave(true);
+    ecx = list;
+    GameCall(s, 0x00267F22, kGetUseList, {ebp, ecx});
+    W32(count, eax);
+
+    if (esi == 3) {
+        // a mountable weapon: the point 25 units ahead on the player's yaw, one unit up
+        edx = R32(ebp + 0x23C);
+        X86Xmm* x = c.xmm;
+        x[0] = X86Xmm{};
+        x[0].u[0] = R32(edx + 0xA0);
+        W32(point + 4, x[0].u[0]);
+        x[0] = X86Xmm{};
+        W32(found, edi);
+        esi = forward;
+        edi = point;
+        W32(point, x[0].u[0]);
+        W32(point + 8, x[0].u[0]);
+        GameCall(s, 0x00267F66, kAnglesToForward, {});
+        x[0] = X86Xmm{};
+        x[0].f[0] = g(0x0083EBC4);
+        for (uint32_t i = 0; i < 3; i++) {
+            x[1] = X86Xmm{};
+            x[1].f[0] = F32(forward + i * 4);
+            x[1].f[0] = x[1].f[0] * x[0].f[0];
+            x[1].f[0] = x[1].f[0] + F32(ebp + 0x140 + i * 4);
+            if (i == 2) x[1].f[0] = x[1].f[0] + g(0x0083EB20);
+            WF32(point + i * 4, x[1].f[0]);
+        }
+        ebx = found;
+        ecx = point;
+        GameCall(s, 0x00267FCB, kFindMountTrigger, {});
+        if (eax != 0) {
+            eax = R32(found);
+            ecx = R32(ebp + 0x23C);
+            edx = R32(ecx + 0x80);
+            W32(hint_ent, eax);
+            eax = R32(R32(kWeaponDefs) + edx * 4);
+            ecx = R32(eax + 0x840);
+            W32(hint, 7);
+            if (R8_g_cursorhints(ecx) != 0) {
+                edx = R32(eax + 0x844);
+                W32(string, edx);
+            }
+        }
+        eax = R32(saved_ps);
+        ecx = R32(hint);
+        edx = R32(hint_ent);
+        W32(eax + 0x47C, ecx);
+        ecx = R32(string);
+        W32(eax + 0x480, edx);
+        W32(eax + 0x484, ecx);
+        ebx = eax;
+        eax = R32(count);
+        edi = 0;
+    }
+
+    if (eax == edi) return leave(true);
+    W8_g_cursorhints(string_set, 0);
+    if (int32_t(eax) <= 0) return leave(true);
+
+    // the use list: entity, 8 bytes each; the first that answers decides
+    for (;;) {
+        esi = R32(list + edi * 8);
+        edx = R32(esi + 0x224);
+        eax = R32(kLevelPlayer);
+        W32(ebx + 0x4C0, edx);
+        if (esi == R32(eax + 8)) {
+            if ((R8_g_cursorhints(ebx + 0x4B4) & 0x08) != 0 && (R8_g_cursorhints(ebx + 0x2C) & 0x10) == 0) W32(hint, 9);
+            goto store;
+        }
+        eax = R32(esi + 0x240);
+        if (eax != 0) {
+            // an actor
+            eax = R32(esi + 0x244);
+            if (eax != 0) {
+                eax = R32(eax + 4);
+                if (eax == 2 || eax == 3) W32(hint, 0x0B);
+            }
+            ecx = R32(esi + 0x240);
+            eax = (eax & 0xFFFF0000u) | R16(ecx + 0x1380);
+            if (int16_t(eax) >= 0) {
+                edx = uint32_t(int32_t(int16_t(eax)));
+                W32(string, edx);
+            }
+            goto store;
+        }
+        eax = Lo8(eax, R8_g_cursorhints(esi));  // the entity's type
+        if (uint8_t(eax) == 0) {
+            // a trigger_use: its hint and string
+            eax = R32(esi + 0x260);
+            if (eax != R32(kConstTriggerUse)) goto own_hint;
+            eax = R32(esi + 0xC0);
+            W32(hint, eax);
+            if (eax == 0) goto own_hint;
+            eax = Lo8(eax, R8_g_cursorhints(esi + 5));
+            if (uint8_t(eax) == 0xFF) goto own_hint;
+            ecx = uint8_t(eax);
+            W32(string, ecx);
+            goto own_hint;
+        }
+        if (uint8_t(eax) == 0x0A) {
+            eax = ebp;
+            ecx = esi;
+            GameCall(s, 0x00268093, kTurretIsUsableBy, {});
+            if (eax == 0) goto next;
+            edx = R8_g_cursorhints(esi + 3);
+            eax = R32(R32(kWeaponDefs) + edx * 4);
+            ecx = R32(eax + 0x840);
+            W32(hint, 6);
+            if (R8_g_cursorhints(ecx) != 0) {
+                edx = R32(eax + 0x844);
+                W32(string, edx);
+            }
+            goto own_hint;
+        }
+        if (uint8_t(eax) == 0x0E) {
+            ecx = ebp;
+            edx = esi;
+            GameCall(s, 0x002680DA, kPlayerCanUseTurret, {});
+            if (eax == 0) goto next;
+            eax = R8_g_cursorhints(esi + 3);
+            ecx = R32(kWeaponDefs);
+            eax = R32(ecx + eax * 4);
+            edx = R32(eax + 0x840);
+            W32(hint, 2);
+            if (R8_g_cursorhints(edx) != 0) {
+                eax = R32(eax + 0x844);
+                W32(string, eax);
+            }
+            goto own_hint;
+        }
+        if (uint8_t(eax) == 2) {
+            // an item: its bg_itemlist entry from the pointer (the game's divide by 0x34)
+            ecx = R32(esi + 0x3B0);
+            ecx = ecx - kItemList;
+            eax = 0x4EC4EC4Fu;
+            const int64_t p = int64_t(int32_t(eax)) * int32_t(ecx);
+            eax = uint32_t(p);
+            edx = uint32_t(uint64_t(p) >> 32);
+            edx = uint32_t(int32_t(edx) >> 4);
+            ecx = edx;
+            ecx = ecx >> 31;
+            ecx = ecx + edx;
+            eax = ecx;
+            eax = eax * 0x34u;
+            eax = eax + kItemList;
+            ecx = R32(eax + 0x24);
+            ecx = ecx - 1;
+            if (ecx > 4) goto own_hint;
+            switch (ecx) {
+            case 0:  // a weapon: 0x8b + index when the player owns it, else 0x0b + index
+                edx = R32(ebp + 0x23C);
+                edi = R32(eax + 0x28);
+                edx = edx + 0x3F0;
+                {
+                    const uint32_t bits = edx;
+                    edx = edi;
+                    GameCall(s, 0x00268243, kComBitCheck, {bits});
+                }
+                edi = edi + (eax != 0 ? 0x8Bu : 0x0Bu);
+                W32(hint, edi);
+                break;
+            case 1:  // ammo
+                eax = R32(eax + 0x28);
+                eax = eax + 0x8B;
+                W32(hint, eax);
+                break;
+            case 3:
+                W32(hint, 0x8C);
+                break;
+            default:  // 2 and 4
+                W32(hint, 8);
+                break;
+            }
+            goto own_hint;
+        }
+        if (uint8_t(eax) == 4) {
+            // a door: closed, or opening with +0x2a4 bit 7
+            eax = R32(esi + 0x260);
+            bool usable;
+            if (eax == R32(kConstDoorRotating)) {
+                eax = Lo8(eax, R8_g_cursorhints(esi + 0x298));
+                if (uint8_t(eax) == 7) goto door;
+                usable = uint8_t(eax) == 8;
+            } else if (eax == R32(kConstDoor)) {
+                eax = Lo8(eax, R8_g_cursorhints(esi + 0x298));
+                if (uint8_t(eax) == 0) goto door;
+                usable = uint8_t(eax) == 1;
+            } else {
+                goto own_hint;
+            }
+            if (!usable) goto own_hint;
+            eax = Lo8(eax, R8_g_cursorhints(esi + 0x2A4));
+            if (int8_t(eax) >= 0) goto own_hint;
+        door:
+            eax = R32(esi + 0x3B4);
+            W32(hint, eax != 0 ? 5 : 4);
+        }
+        goto own_hint;
+
+    next:
+        eax = R32(count);
+        edi = edi + 1;
+        if (int32_t(edi) < int32_t(eax)) continue;
+        return leave(true);
+    }
+
+own_hint:
+    // the entity's own hint replaces a nonzero one, its own string the found one
+    eax = R32(esi + 0xC0);
+    if (int32_t(eax) > 0) {
+        ecx = R32(hint);
+        if (ecx != 0) W32(hint, eax);
+    }
+    esi = R32(esi + 0x28C);
+    if (esi != 0) {
+        W32(ebx + 0x484, esi);
+        W8_g_cursorhints(string_set, 1);
+    }
+store:
+    ecx = R32(hint_ent);
+    eax = R32(hint);
+    W32(ebx + 0x480, ecx);
+    ecx = Lo8(ecx, R8_g_cursorhints(string_set));
+    W32(ebx + 0x47C, eax);
+    if (uint8_t(ecx) == 0) {
+        edx = R32(string);
+        W32(ebx + 0x484, edx);
+    }
+    if (eax == 0) W32(ebx + 0x4C0, eax);
+    return leave(true);
+}
+}  // namespace
+
+// the player on the stack
+DECOMP_FUNC(00267E10) {
+    decomp::Player_UpdateCursorHints(ctx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from g_loop_small4.cpp ----
+// Small actor, ragdoll, renderer, game entity, path node, localisation and module helpers with loops or calls through tables in 0x200000-0x2F3FFF, decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/g_loop_small4.h) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// ClientThink_RunPendingTouch (00250960): the client's pending touch run and notified
+void ClientThink_RunPendingTouch(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebx);
+    c.ebx = R32(c.esp + 0x8u);
+    Push(c, c.esi);
+    c.esi = R32(c.ebx + 0x23Cu);
+    c.eax = R32(c.esi + 0x628u);
+    if (c.eax == 0) {
+        c.esi = Pop(c);
+        c.ebx = Pop(c);
+        return Ret(c);
+    }
+    c.ecx = c.eax;
+    c.ecx = c.ecx & 0xFFFu;
+    ua = c.ecx; ub = 0x540u;
+    Push(c, c.edi);
+    if (int32_t(ua) >= int32_t(ub)) goto loc_00250A08;
+    c.edx = R32(c.ecx * 8 + 0x97A96Cu);
+    c.eax = c.eax >> 12u;
+    if (c.eax != c.edx) goto loc_00250A08;
+    c.edi = R32(c.ecx * 8 + 0x97A968u);
+    if (c.edi == 0) goto loc_00250A08;
+    c.eax = c.edi;
+    CallAt(c, 0x00248E10, 0x002509AA);
+    if (c.eax == 0) goto loc_00250A08;
+    c.eax = R32(0x98540Cu);
+    c.edx = R32(c.esi + 0x62Cu);
+    c.ecx = R32(0x95BC34u);
+    c.eax = c.eax - c.edx;
+    if (int32_t(c.eax) <= int32_t(c.ecx)) goto loc_00250A08;
+    W32(c.esi + 0x628u, 0x0u);
+    c.ecx = R32(0x97A814u);
+    Push(c, c.ecx);
+    c.eax = c.ebx;
+    CallAt(c, 0x0024F570, 0x002509DD);
+    c.eax = R32(c.edi + 0x338u);
+    c.esp = c.esp + 0x4u;
+    if (c.eax == 0) goto loc_00250A08;
+    Push(c, 0x0u);
+    Push(c, c.ebx);
+    Push(c, c.edi);
+    W8(c.edi + 0x297u, uint8_t(0x1u));
+    CallAt(c, R32(c.eax * 4 + 0x8DA814u), 0x002509FC);
+    c.esp = c.esp + 0xCu;
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.eax = 0x1u;
+    c.ebx = Pop(c);
+    return Ret(c);
+loc_00250A08:
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.eax = 0u;
+    c.ebx = Pop(c);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00250960) { decomp::ClientThink_RunPendingTouch(ctx); }
+
+// ---- from g_misc_lists.cpp ----
+// Small game-side helpers: a node list purged of its finished nodes, an entity's physics body let go, the player's
+// view state copied out, a value taken out of an entity list, the corpse queue resized to its cvar, an object
+// registered and cleared, a box query that keeps the items of one list that overlap a box.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register: callers and callees see eax, ecx, edx (and the SSE registers) as the game leaves
+// them, and calls are made at the game's stack depth.
+namespace decomp {
+namespace {
+
+uint32_t R32_g_misc_lists(uint32_t a) { return kernel::R32(a); }
+void W32_g_misc_lists(uint32_t a, uint32_t v) { kernel::W32(a, v); }
+}  // namespace
+
+// Player_CopyViewState (ecx the entity): its view origin and angles (+0x140, +0x150) copied into its client (+0x248,
+// at +0xd0 and +0xf0), then the client's first 0x2e words copied to 0x9883b0 and its 0x2c words from +0xc0 to 0x988470
+void Player_CopyViewState(X86Context& c) {
+    const uint32_t esp0 = c.esp, esi0 = c.esi, edi0 = c.edi;
+    c.eax = R32_g_misc_lists(c.ecx + 0x248);
+    c.edx = R32_g_misc_lists(c.ecx + 0x140);
+    W32_g_misc_lists(c.eax + 0xD0, c.edx);
+    c.edx = R32_g_misc_lists(c.ecx + 0x144);
+    W32_g_misc_lists(c.eax + 0xD4, c.edx);
+    c.edx = R32_g_misc_lists(c.ecx + 0x148);
+    W32_g_misc_lists(c.eax + 0xD8, c.edx);
+    c.edx = R32_g_misc_lists(c.ecx + 0x150);
+    W32_g_misc_lists(c.eax + 0xF0, c.edx);
+    c.edx = R32_g_misc_lists(c.ecx + 0x154);
+    W32_g_misc_lists(c.eax + 0xF4, c.edx);
+    c.ecx = R32_g_misc_lists(c.ecx + 0x158);
+    W32_g_misc_lists(c.eax + 0xF8, c.ecx);
+    for (uint32_t i = 0; i < 0x2E; i++) W32_g_misc_lists(0x009883B0 + i * 4, R32_g_misc_lists(c.eax + i * 4));
+    for (uint32_t i = 0; i < 0x2C; i++) W32_g_misc_lists(0x00988470 + i * 4, R32_g_misc_lists(c.eax + 0xC0 + i * 4));
+    c.ecx = 0;  // rep movsd counts down to 0
+    c.esi = esi0, c.edi = edi0;
+    c.esp = esp0 + 4;
+}
+}  // namespace
+// ecx the entity
+DECOMP_FUNC(0024BEC0) { decomp::Player_CopyViewState(ctx); }
+
+// ---- from g_small4.cpp ----
+// Small ragdoll, memory pool, game entity, trigger, turret and command helpers in 0x225000-0x26FFFF, decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/g_small4.h) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Player_Touch (002538F0): the player touches a sentient: an actor's claimed node taken when it is at it
+void Player_Touch(X86Context& c) {
+    Push(c, c.ebp);
+    c.ebp = R32(c.esp + 0xCu);
+    Push(c, c.esi);
+    Push(c, c.edi);
+    c.edi = R32(c.esp + 0x10u);
+    c.edx = c.ebp;
+    CallAt(c, 0x0024D3C0, 0x00253902);
+    if (c.eax == 0) {
+        c.eax = R32(c.edi + 0x23Cu);
+        c.ecx = R32(0x98540Cu);
+        W32(c.eax + 0x620u, c.ecx);
+    }
+    c.edx = R32(c.edi + 0x23Cu);
+    c.eax = R32(0x98540Cu);
+    W32(c.edx + 0x624u, c.eax);
+    c.esi = R32(c.ebp + 0x240u);
+    if (c.esi == 0) goto loc_002539FE;
+    c.eax = R32(c.esi + 0x1390u);
+    if (c.eax != 0) goto loc_002539FE;
+    c.eax = R32(c.esi + 0x7D8u);
+    if (c.eax != 0) goto loc_002539FE;
+    if ((R32(c.esi + 0x310u) & 0x2000000u) == 0) goto loc_002539FE;
+    Push(c, c.ebx);
+    c.edx = c.esi;
+    CallAt(c, 0x00201D40, 0x0025396B);
+    if (c.eax != 0) {
+        c.eax = R32(c.edi + 0x23Cu);
+        LoadSS(c, 1, R32(c.eax + 0x5B4u));
+        c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.edi + 0x144u);
+        LoadSS(c, 0, R32(c.eax + 0x5B0u));
+        c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.edi + 0x140u);
+        c.eax = c.eax + 0x5B0u;
+        c.xmm[2] = c.xmm[1];
+        c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];
+        c.xmm[1] = c.xmm[0];
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
+        c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[1].f[0];
+        if (c.xmm[2].f[0] >= F(0x83EB94u)) goto loc_002539FD;
+        c.eax = R32(c.ebp + 0x244u);
+        c.ebx = R32(c.edi + 0x244u);
+        CallAt(c, 0x002048C0, 0x002539C6);
+    }
+    c.ecx = R32(c.edi + 0x244u);
+    c.edx = R32(c.ecx + 0x4u);
+    Push(c, c.edx);
+    CallAt(c, 0x000123D0, 0x002539D5);
+    c.ecx = c.eax;
+    c.eax = R32(c.ebp + 0x244u);
+    c.edx = 0x1u;
+    c.edx = c.edx << (c.ecx & 31);
+    c.ecx = R32(c.eax + 0x4u);
+    c.ebx = 0x1u;
+    c.ebx = c.ebx << (c.ecx & 31);
+    c.edx = ~c.edx;
+    c.esp = c.esp + 0x4u;
+    if ((c.ebx & c.edx) == 0) goto loc_002539FD;
+    W32(c.esi + 0x1390u, c.edi);
+loc_002539FD:
+    c.ebx = Pop(c);
+loc_002539FE:
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebp = Pop(c);
+    return Ret(c);
+}
+
+// G_ClientStopUsingTurret (0025B3F0): the player leaves a turret: event, teleport back, view angles, relink and
+// notify (in: EAX)
+void G_ClientStopUsingTurret(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebx);
+    Push(c, c.ebp);
+    Push(c, c.esi);
+    c.esi = c.eax;
+    c.ecx = R32(c.esi + 0x1A0u);
+    c.ebp = R32(c.esi + 0x24Cu);
+    c.eax = c.ecx;
+    Push(c, c.edi);
+    c.eax = c.eax & 0xFFFu;
+    c.ebx = 0u;
+    c.edi = 0u;
+    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_0025B429;
+    c.edx = R32(c.eax * 8 + 0x97A96Cu);
+    c.ecx = c.ecx >> 12u;
+    if (c.ecx != c.edx) goto loc_0025B429;
+    c.edi = R32(c.eax * 8 + 0x97A968u);
+loc_0025B429:
+    W8(c.esi + 0x1u, uint8_t((c.ebx & 0xFF)));
+    SetLow8(c.eax, uint32_t(R8(c.ebp + 0x51u)));
+    if ((c.eax & 0xFF) == 0xFFu) goto loc_0025B45D;
+    ua = (c.eax & 0xFF); ub = 0x2u;
+    Push(c, c.ebx);
+    if (ua == ub) {
+        Push(c, 0x90u);
+        goto loc_0025B44F;
+    }
+    if ((c.eax & 0xFF) == 0x1u) {
+        Push(c, 0x8Fu);
+        goto loc_0025B44F;
+    }
+    Push(c, 0x8Eu);
+loc_0025B44F:
+    c.eax = c.edi;
+    CallAt(c, 0x002A80B0, 0x0025B456);
+    c.esp = c.esp + 0x8u;
+    W8(c.ebp + 0x51u, uint8_t(0xFFu));
+loc_0025B45D:
+    c.ecx = c.ebp + 0x58u;
+    c.eax = c.edi;
+    CallAt(c, 0x0024EEC0, 0x0025B467);
+    c.eax = c.edi + 0x150u;
+    c.edx = c.edi;
+    CallAt(c, 0x0024EBF0, 0x0025B474);
+    CallAt(c, 0x002D7FE0, 0x0025B479);
+    c.eax = R32(c.edi + 0x23Cu);
+    W32(c.eax + 0xC0u, R32(c.eax + 0xC0u) & 0xFFFF9FFFu);
+    c.eax = R32(c.edi + 0x23Cu);
+    W32(c.eax + 0x464u, c.ebx);
+    c.ecx = R32(c.edi + 0x23Cu);
+    W32(c.ecx + 0x468u, c.ebx);
+    W8(c.edi + 0x297u, uint8_t((c.ebx & 0xFF)));
+    W8(c.esi + 0x297u, uint8_t((c.ebx & 0xFF)));
+    W32(c.esi + 0x1A0u, c.ebx);
+    W8(c.ebp + 0x3u, uint8_t(uint32_t(R8(c.ebp + 0x3u)) & 0xF7u));
+    c.edx = R32(0x97A864u);
+    Push(c, c.edx);
+    CallAt(c, 0x002B75C0, 0x0025B4C3);
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebp = Pop(c);
+    c.ebx = Pop(c);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002538F0) { decomp::Player_Touch(ctx); }
+DECOMP_FUNC(0025B3F0) { decomp::G_ClientStopUsingTurret(ctx); }
+
+// ---- from g_small5.cpp ----
+// Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/g_small5.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// G_ClientImpacts (00251920): ClientImpacts with the argument, the entity's touch count (+0x7C) and list (+0x80)
+// (in: EAX)
+void G_ClientImpacts(X86Context& c) {
+    c.edx = R32(c.eax + 0x7Cu);
+    c.ecx = c.eax + 0x80u;
+    c.eax = R32(c.esp + 0x4u);
+    Push(c, c.ecx);
+    Push(c, c.edx);
+    Push(c, c.eax);
+    CallAt(c, 0x00250BF0, 0x00251935);
+    c.esp = c.esp + 0xCu;
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00251920) { decomp::G_ClientImpacts(ctx); }
+
+// ---- from g_uselist.cpp ----
+// The server game's use list: Player_GetUseList, the entities a player could use (press the use button on) right
+// now, best first. Player_UpdateCursorHints takes the hint from its first entry.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+constexpr uint32_t kChkStk = 0x001F0FB0;             // _chkstk (eax the frame size)
+constexpr uint32_t kSinCos = 0x000110F0;             // SinCos(eax sin, ecx cos, radians)
+constexpr uint32_t kAreaEntities = 0x002CC400;       // SV_AreaEntities(list, max, contents; ecx mins, eax maxs)
+constexpr uint32_t kCanItemBeGrabbed = 0x002B68F0;   // BG_CanItemBeGrabbed(ecx entity state, edx 0, ps)
+constexpr uint32_t kQsort = 0x001EF880;              // qsort(base, count, size, compare)
+constexpr uint32_t kCompareUse = 0x00248AA0;         // UseList_CompareScore: the lower score first
+constexpr uint32_t kDObjGetBoneIndex = 0x0023A440;   // the bone of a name's hash in a DObj (eax), ret 4
+constexpr uint32_t kGetWorldTagMatrix = 0x002E3780;  // G_DObjGetWorldTagMatrix(ent, tag, out 4x4)
+constexpr uint32_t kCrtSqrt = 0x0033ACF4;            // __CIsqrt: its argument and result on the x87 stack
+constexpr uint32_t kSvTrace = 0x002E9AF0;            // SV_Trace(results, mins, maxs, end, pass, mask, 0...), ebx start
+constexpr uint32_t kEntHandles = 0x0097A968;         // the entity handles: entity, then its use count (8 bytes)
+constexpr uint32_t kHashBits = 0x0098F154;           // bit 1: kTagAimHash made, bit 2: kSecondHash made
+constexpr uint32_t kTagAimHash = 0x0098F150;         // the hash of "tag_aim" (0x00839A18)
+constexpr uint32_t kSecondHash = 0x0098F14C;         // the hash of "second_88" (0x0083B390)
+constexpr uint32_t kOriginBits = 0x0098B840;         // bit 1: kTagOriginHash made
+constexpr uint32_t kTagOriginHash = 0x0098B83C;      // the hash of "tag_origin" (0x00832B04)
+constexpr uint32_t kDegToRad = 0x0083EDD8;
+constexpr uint32_t kZero4 = 0x0082E680;              // 16 bytes of 0.0
+constexpr uint32_t kThree4 = 0x0082E660;             // 3.0 x 4
+constexpr uint32_t kHalf4 = 0x0082E670;              // 0.5 x 4
+constexpr uint32_t kZeroVec = 0x0082E290;            // vec4 (0, 0, 0, 1)
+constexpr uint32_t kOne = 0x0083EB20;
+constexpr uint32_t kZero = 0x0083EAFC;
+constexpr uint32_t kPenalty = 0x0083F0DC;            // 100000: the score of an entity behind something
+
+void LoadPS(X86Xmm& r, uint32_t a) {
+    for (uint32_t i = 0; i < 4; i++) r.u[i] = R32(a + i * 4);
+}
+void StorePS(uint32_t a, const X86Xmm& r) {
+    for (uint32_t i = 0; i < 4; i++) W32(a + i * 4, r.u[i]);
+}
+// shufps d, s, imm
+void Shufps(X86Xmm& d, const X86Xmm& s, uint32_t imm) {
+    const X86Xmm a = d, b = s;
+    d.u[0] = a.u[imm & 3];
+    d.u[1] = a.u[(imm >> 2) & 3];
+    d.u[2] = b.u[(imm >> 4) & 3];
+    d.u[3] = b.u[(imm >> 6) & 3];
+}
+
+// lahf after ucomiss / fucomip of a with b: ZF, PF, CF of the compare in ah (SF 0, bit 1 set)
+void Lahf(X86Context& c, double a, double b) {
+    const bool u = a != a || b != b;
+    const uint32_t zf = u || a == b, pf = u, cf = u || a < b;
+    SetHigh8(c.eax, zf << 6 | pf << 2 | 2u | cf);
+}
+// test ah, 0x44; jnp: false (the jump taken) when exactly one of ZF and PF is set, that is when equal and ordered
+bool AhParityEven(const X86Context& c) { return __builtin_parity(uint8_t(c.eax >> 8) & 0x44) == 0; }
+
+double& St(X86Context& c, uint32_t i) { return c.st[(c.top + i) & 7]; }
+void Fld(X86Context& c, uint32_t a) { x87_push(c, double(F(a))); }
+void Fstp(X86Context& c, uint32_t a) {
+    W32(a, Bits(float(St(c, 0))));
+    x87_pop(c);
+}
+
+// the game's hash of a name, lower case: h = rotl(h, 5) ^ character. ch holds the character in its low byte (the
+// first one already loaded), p points at it; tmp is the register the game rotates in
+void HashName(uint32_t& ch, uint32_t& h, uint32_t& tmp, uint32_t& p) {
+    do {
+        if (int8_t(ch) >= 0x41 && int8_t(ch) <= 0x5A) SetLow8(ch, uint8_t(ch) + 0x20);
+        tmp = h;
+        h = h << 5;
+        tmp = tmp >> 27;
+        tmp = tmp | h;
+        h = uint32_t(int32_t(int8_t(ch)));
+        SetLow8(ch, R8(p + 1));
+        h = h ^ tmp;
+        p = p + 1;
+    } while (uint8_t(ch) != 0);
+}
+}  // namespace
+
+// Player_GetUseList(player, list): fills list (8 bytes an entry: the entity, its score) with the entities near the
+// player he could use, and sorts it by score (lower first); returns how many of them are usable.
+// The candidates are SV_AreaEntities' entities (contents 0x204000) in the box 150 units around the eye (96 below it)
+// that are not the player: items (type 2), entities with contents 0x200000 (use triggers) and actors whose +0x1374
+// is set. One counts if its center (the middle of its absmin/absmax) is no higher than the player's origin + 100, no
+// farther from the eye than 100 (128 for a turret, type 0x0e) and in front of the view (the dot of the eye-to-center
+// direction with the view's forward is above 0; for a turret at least 0.38). Its score is (1 - (dot - 0.76) / 0.24)
+// * 200, 200 less for a trigger_use, 10000 more for an item the player cannot pick up (BG_CanItemBeGrabbed), plus the
+// distance. After the first sort the entities but the ungrabbable items are walked in order until one is usable:
+// its point is the center (the eye height for a turret 0x0e; the bone tag_aim, or tag_origin, for a turret 0x0a). A
+// trigger_use with a cone (+0x90 below 1) that the player does not face (the trigger's yaw +0x94 against the view's
+// flat forward, then against an old eye-to-center delta, the game's own leftover) is passed over with 100000 added;
+// a "second_88" entity (+0x268) or one whose point lies within 15 units of the player's origin (x and y) is usable;
+// otherwise a trace (mask 0x200011) from the eye to the point decides: a clear one or one ending on the entity is
+// usable, one stopped before gets 100000 added. The list is sorted again; the count is the walked entities less the
+// ones passed over. Registers, the frame and the x87 stack are left as the game leaves them.
+void Player_GetUseList(X86Context& c) {
+    uint32_t &eax = c.eax, &ecx = c.ecx, &edx = c.edx, &ebx = c.ebx, &esi = c.esi, &edi = c.edi, &ebp = c.ebp;
+    X86Xmm* x = c.xmm;
+    Push(c, ebp);
+    ebp = c.esp;
+    c.esp &= 0xFFFFFFF0u;
+    eax = 0x1664;
+    CallAt(c, kChkStk, 0x00264070);
+    Push(c, ebx);
+    Push(c, esi);
+    Push(c, edi);
+    const uint32_t s = c.esp;  // the frame; the locals at s + their offset
+    const uint32_t area = s + 0x170;  // SV_AreaEntities' list, 0x540 entity numbers
+
+    // rep stosd: the area list cleared
+    eax = 0;
+    for (uint32_t i = 0; i < 0x540; i++) W32(area + i * 4, eax);
+    ecx = 0;
+    edi = area + 0x540 * 4;
+
+    // the view's forward (s+0x54) from the player state's angles (+0x9c pitch, +0xa0 yaw)
+    edi = R32(ebp + 8);  // the player
+    esi = R32(edi + 0x23C);  // his player state
+    LoadSS(c, 0, R32(esi + 0xA0));
+    x[0].f[0] = x[0].f[0] * F(kDegToRad);
+    ebx = 0;
+    Push(c, ecx);  // SinCos' argument slot, esp = s - 4 until SV_AreaEntities
+    ecx = s + 0x0C;
+    eax = s + 0x18;
+    W32(s + 0x160, ebx);
+    W32(s + 0x1C, ebx);  // the entries filled
+    W32(s + 0x14, ebx);  // the items that cannot be grabbed
+    W32(s + 0xAC, esi);
+    W32(c.esp, x[0].u[0]);
+    CallAt(c, kSinCos, 0x002640C7);  // yaw: sin s+0x18, cos s+0x0c
+    LoadSS(c, 0, R32(esi + 0x9C));
+    x[0].f[0] = x[0].f[0] * F(kDegToRad);
+    ecx = s + 0x20;
+    eax = s + 0x10;
+    W32(c.esp, x[0].u[0]);
+    CallAt(c, kSinCos, 0x002640E9);  // pitch: sin s+0x10, cos s+0x20
+    LoadSS(c, 0, R32(s + 0x20));
+    LoadSS(c, 5, R32(edi + 0x140));  // xmm5, xmm6, xmm4: the eye, kept through the first walk
+    LoadSS(c, 4, R32(esi + 0xAC));
+    LoadSS(c, 6, R32(edi + 0x144));
+    x[1] = x[0];
+    x[0].f[0] = x[0].f[0] * F(s + 0x18);
+    x[1].f[0] = x[1].f[0] * F(s + 0x0C);
+    W32(s + 0x58, x[0].u[0]);
+    x[0] = X86Xmm{};
+    x[0].f[0] = x[0].f[0] - F(s + 0x10);
+    W32(s + 0x5C, x[0].u[0]);
+    LoadSS(c, 0, R32(edi + 0x148));
+    W32(s + 0x54, x[1].u[0]);
+    x[4].f[0] = x[4].f[0] + x[0].f[0];  // the eye's z: viewheight + origin z
+
+    // the box: mins s+0x80, maxs s+0x60; the eye at s+0xc0
+    LoadSS(c, 0, R32(0x0083EBF0));  // 150
+    x[1] = x[5];
+    x[1].f[0] = x[1].f[0] - x[0].f[0];
+    W32(s + 0x80, x[1].u[0]);
+    x[1] = x[6];
+    x[1].f[0] = x[1].f[0] - x[0].f[0];
+    W32(s + 0x84, x[1].u[0]);
+    LoadSS(c, 1, R32(0x00830BF0));  // 96
+    x[2] = x[4];
+    x[2].f[0] = x[2].f[0] - x[1].f[0];
+    W32(s + 0x88, x[2].u[0]);
+    x[2] = x[5];
+    x[2].f[0] = x[2].f[0] + x[0].f[0];
+    W32(s + 0x60, x[2].u[0]);
+    Push(c, 0x00204000);
+    x[2] = x[6];
+    x[2].f[0] = x[2].f[0] + x[0].f[0];
+    eax = area;
+    Push(c, 0x540);
+    x[0] = x[4];
+    Push(c, eax);
+    x[0].f[0] = x[0].f[0] + x[1].f[0];
+    eax = s + 0x60;
+    ecx = s + 0x80;
+    W32(s + 0xC0, x[5].u[0]);
+    W32(s + 0xC4, x[6].u[0]);
+    W32(s + 0xC8, x[4].u[0]);
+    W32(s + 0x64, x[2].u[0]);
+    W32(s + 0x68, x[0].u[0]);
+    CallAt(c, kAreaEntities, 0x002641E1);
+    c.esp += 0x10;
+    esi = 0;
+    W32(s + 0x20, eax);  // how many
+
+    // the first walk: each candidate's entry (ebx at its score)
+    if (int32_t(eax) > int32_t(ebx)) {
+        ebx = R32(ebp + 0xC) + 4;
+        do {
+            ecx = R32(area + esi * 4);
+            eax = ecx & 0xFFF;
+            edi = 0;
+            if (int32_t(eax) < 0x540) {
+                edx = R32(kEntHandles + 4 + eax * 8);
+                ecx = ecx >> 12;
+                if (ecx == edx) edi = R32(kEntHandles + eax * 8);
+            }
+            edx = R32(ebp + 8);
+            if (edx == edi) goto next1;
+            SetLow8(ecx, R8(edi));  // the entity's type, in cl to the end
+            if (uint8_t(ecx) != 2 && (R32(edi + 0x134) & 0x200000) == 0) {
+                eax = R32(edi + 0x240);  // an actor that can be used
+                if (eax == 0) goto next1;
+                if (R8(eax + 0x1374) == 0) goto next1;
+            }
+            LoadSS(c, 0, R32(0x0083EB90));  // the range: 100, 128 for a turret 0x0e
+            W32(s + 0x0C, x[0].u[0]);
+            if (uint8_t(ecx) == 0x0E) {
+                LoadSS(c, 0, R32(0x0083EBE8));
+                W32(s + 0x0C, x[0].u[0]);
+            }
+            // the delta from the eye to the center (absmin +0x100, absmax +0x110), s+0x30
+            LoadSS(c, 3, R32(0x0083EB24));  // 0.5
+            LoadSS(c, 1, R32(edi + 0x114));
+            x[1].f[0] = x[1].f[0] + F(edi + 0x104);
+            LoadSS(c, 0, R32(edi + 0x110));
+            x[0].f[0] = x[0].f[0] + F(edi + 0x100);
+            LoadSS(c, 2, R32(edi + 0x118));
+            x[2].f[0] = x[2].f[0] + F(edi + 0x108);
+            x[1].f[0] = x[1].f[0] * x[3].f[0];
+            x[0].f[0] = x[0].f[0] * x[3].f[0];
+            x[1].f[0] = x[1].f[0] - x[6].f[0];
+            x[0].f[0] = x[0].f[0] - x[5].f[0];
+            W32(s + 0x34, x[1].u[0]);
+            LoadSS(c, 1, R32(edx + 0x148));
+            x[1].f[0] = x[1].f[0] + F(0x008FF00C);  // 100
+            x[2].f[0] = x[2].f[0] * x[3].f[0];
+            {
+                const bool too_high = x[2].f[0] > x[1].f[0];
+                W32(s + 0x30, x[0].u[0]);
+                x[0] = x[2];
+                x[0].f[0] = x[0].f[0] - x[4].f[0];
+                W32(s + 0x38, x[0].u[0]);
+                if (too_high) goto next1;
+            }
+            // its length (s+0x40, rsqrt with one Newton step) and the delta normalized
+            LoadPS(x[2], s + 0x30);
+            x[1] = x[2];
+            for (int i = 0; i < 4; i++) x[1].f[i] = x[1].f[i] * x[2].f[i];
+            x[3] = x[1];
+            x[7] = x[1];
+            Shufps(x[3], x[1], 0xAA);
+            Shufps(x[7], x[1], 0x55);
+            x[1].f[0] = x[1].f[0] + x[7].f[0];
+            x[1].f[0] = x[1].f[0] + x[3].f[0];
+            {
+                const float a = x[1].f[0], b = F(kZero4);
+                const bool zf = a != a || b != b || a == b;
+                StorePS(s + 0x70, x[1]);
+                if (zf) {
+                    eax = R32(s + 0x70);
+                    W32(s + 0x40, eax);
+                    eax = R32(s + 0x74);
+                    W32(s + 0x44, eax);
+                    eax = R32(s + 0x78);
+                    W32(s + 0x48, eax);
+                    eax = R32(s + 0x7C);
+                    W32(s + 0x4C, eax);
+                } else {
+                    StorePS(s + 0x60, x[1]);
+                    x[3].f[0] = 1.0f / std::sqrt(x[1].f[0]);
+                    W32(s + 0x60, x[3].u[0]);
+                    LoadPS(x[3], s + 0x60);
+                    x[1].f[0] = x[1].f[0] * x[3].f[0];
+                    x[7] = x[1];
+                    x[7].f[0] = x[7].f[0] * x[3].f[0];
+                    LoadPS(x[3], kThree4);
+                    x[3].f[0] = x[3].f[0] - x[7].f[0];
+                    x[3].f[0] = x[3].f[0] * x[1].f[0];
+                    x[3].f[0] = x[3].f[0] * F(kHalf4);
+                    StorePS(s + 0x40, x[3]);
+                }
+            }
+            LoadSS(c, 3, R32(s + 0x40));
+            x[1] = X86Xmm{};
+            Lahf(c, x[3].f[0], x[1].f[0]);
+            if (AhParityEven(c)) {
+                x[0].u[0] = x[3].u[0];
+                Shufps(x[0], x[0], 0x00);
+                x[7] = x[0];
+                Shufps(x[7], x[0], 0x00);
+                for (int i = 0; i < 4; i++) x[2].f[i] = x[2].f[i] / x[7].f[i];
+                StorePS(s + 0x30, x[2]);
+                LoadSS(c, 0, R32(s + 0x38));
+            }
+            if (x[3].f[0] > F(s + 0x0C)) goto next1;  // too far
+            // in front: the dot with the forward
+            x[0].f[0] = x[0].f[0] * F(s + 0x5C);
+            LoadSS(c, 2, R32(s + 0x34));
+            x[2].f[0] = x[2].f[0] * F(s + 0x58);
+            x[0].f[0] = x[0].f[0] + x[2].f[0];
+            LoadSS(c, 2, R32(s + 0x30));
+            x[2].f[0] = x[2].f[0] * F(s + 0x54);
+            x[0].f[0] = x[0].f[0] + x[2].f[0];
+            if (x[1].f[0] >= x[0].f[0]) goto next1;
+            if (uint8_t(ecx) == 0x0E) {
+                LoadSS(c, 1, R32(0x0083F1AC));  // 0.38
+                if (x[1].f[0] > x[0].f[0]) goto next1;
+            }
+            // the score
+            x[0].f[0] = x[0].f[0] - F(0x0083F1A8);  // 0.76
+            x[0].f[0] = x[0].f[0] / F(0x0083F1A4);  // 0.24
+            LoadSS(c, 1, R32(kOne));
+            x[1].f[0] = x[1].f[0] - x[0].f[0];
+            LoadSS(c, 0, R32(0x0083EF08));  // 200
+            x[1].f[0] = x[1].f[0] * x[0].f[0];
+            W32(ebx, x[1].u[0]);
+            ecx = R32(edi + 0x260);  // the classname
+            if (ecx == R32(kConstTriggerUse)) {
+                x[1].f[0] = x[1].f[0] - x[0].f[0];
+                W32(ebx, x[1].u[0]);
+            }
+            if (R8(edi) == 2) {
+                edx = R32(edx + 0x23C);
+                Push(c, edx);
+                edx = 0;
+                ecx = edi;
+                CallAt(c, kCanItemBeGrabbed, 0x00264466);
+                c.esp += 4;
+                if (eax == 0) {
+                    eax = R32(s + 0x14);
+                    LoadSS(c, 0, R32(ebx));
+                    x[0].f[0] = x[0].f[0] + F(0x0083F010);  // 10000
+                    eax = eax + 1;
+                    W32(ebx, x[0].u[0]);
+                    W32(s + 0x14, eax);
+                }
+            }
+            ecx = R32(s + 0x1C);
+            x[3].f[0] = x[3].f[0] + F(ebx);
+            ecx = ecx + 1;
+            W32(ebx - 4, edi);
+            W32(ebx, x[3].u[0]);
+            W32(s + 0x1C, ecx);
+            ebx = ebx + 8;
+        next1:
+            eax = R32(s + 0x20);
+            esi = esi + 1;
+        } while (int32_t(esi) < int32_t(eax));
+    }
+
+    esi = R32(s + 0x1C);
+    eax = R32(ebp + 0xC);
+    Push(c, kCompareUse);
+    Push(c, 8);
+    Push(c, esi);
+    Push(c, eax);
+    CallAt(c, kQsort, 0x002644BF);
+    edx = R32(s + 0x14);
+    eax = 0;
+    esi = esi - edx;  // the ungrabbable items, sorted last, left out
+    c.esp += 0x10;
+    W32(s + 0x1C, esi);
+    W32(s + 0x10, eax);  // the entries passed over
+    W32(s + 0x20, eax);  // the index
+    if (int32_t(esi) <= int32_t(eax)) goto done;
+
+    // the second walk, in score order, until an entity is usable (edi and s+0x14 at the entry's score)
+    edi = R32(ebp + 0xC) + 4;
+    W32(s + 0x14, edi);
+    for (;;) {
+        esi = R32(edi - 4);
+        // the point: the center (s+0x40)
+        LoadSS(c, 3, R32(0x0083EB24));
+        LoadSS(c, 0, R32(esi + 0x110));
+        LoadSS(c, 1, R32(esi + 0x114));
+        LoadSS(c, 2, R32(esi + 0x118));
+        SetLow8(eax, R8(esi));
+        x[0].f[0] = x[0].f[0] + F(esi + 0x100);
+        x[1].f[0] = x[1].f[0] + F(esi + 0x104);
+        x[2].f[0] = x[2].f[0] + F(esi + 0x108);
+        x[0].f[0] = x[0].f[0] * x[3].f[0];
+        x[1].f[0] = x[1].f[0] * x[3].f[0];
+        x[2].f[0] = x[2].f[0] * x[3].f[0];
+        W32(s + 0x40, x[0].u[0]);
+        W32(s + 0x44, x[1].u[0]);
+        W32(s + 0x48, x[2].u[0]);
+        if (uint8_t(eax) == 0x0E) {
+            LoadSS(c, 0, R32(s + 0xC8));  // at the eye's height
+            W32(s + 0x48, x[0].u[0]);
+        }
+        if (uint8_t(eax) == 0x0A) {
+            // a turret: its tag_aim, or tag_origin, when its DObj has one
+            SetLow8(eax, R8(kHashBits));
+            ebx = 1;
+            if ((uint8_t(ebx) & uint8_t(eax)) == 0) {
+                W32(kHashBits, R32(kHashBits) | ebx);
+                ecx = 0;
+                edx = 0x00839A18;
+                SetLow8(eax, 0x74);
+                HashName(eax, ecx, ebx, edx);
+                W32(kTagAimHash, ecx);
+                ebx = 1;
+            } else {
+                ecx = R32(kTagAimHash);
+            }
+            eax = R32(esi + 0x22C);  // its DObj
+            if (eax == 0) {
+                eax = 0xFFFFFFFFu;
+            } else {
+                if (ecx != 0) {
+                    Push(c, ecx);
+                    CallAt(c, kDObjGetBoneIndex, 0x002645CB);
+                } else {
+                    eax = 0xFFFFFFFFu;
+                }
+                if ((uint8_t(ebx) & R8(kOriginBits)) == 0) {
+                    W32(kOriginBits, R32(kOriginBits) | ebx);
+                    edx = 0;
+                    edi = 0x00832B04;
+                    SetLow8(ecx, 0x74);
+                    HashName(ecx, edx, ebx, edi);
+                    edi = R32(s + 0x14);
+                    W32(kTagOriginHash, edx);
+                }
+                if (int32_t(eax) < 0) {
+                    ecx = R32(kTagOriginHash);
+                    if (R32(kTagAimHash) == ecx) eax = 0;
+                }
+            }
+            if (int32_t(eax) >= 0) {
+                edx = s + 0xF0;
+                Push(c, edx);
+                Push(c, eax);
+                Push(c, esi);
+                CallAt(c, kGetWorldTagMatrix, 0x00264641);
+                LoadSS(c, 0, R32(s + 0x120));
+                W32(s + 0x40, x[0].u[0]);
+                LoadSS(c, 0, R32(s + 0x124));
+                W32(s + 0x44, x[0].u[0]);
+                LoadSS(c, 0, R32(s + 0x128));
+                c.esp += 0xC;
+                W32(s + 0x48, x[0].u[0]);
+            }
+        }
+
+        // a trigger_use with a cone (+0x90 below 1, its yaw +0x94) the player must face
+        eax = R32(esi + 0x260);
+        if (eax == R32(kConstTriggerUse)) {
+            LoadSS(c, 0, R32(kOne));
+            if (x[0].f[0] > F(esi + 0x90)) {
+                // the view's forward flat (s+0x24)
+                LoadSS(c, 2, R32(s + 0x58));
+                LoadSS(c, 1, R32(s + 0x54));
+                x[0] = X86Xmm{};
+                x[3] = x[2];
+                x[3].f[0] = x[3].f[0] * x[2].f[0];
+                W32(s + 0x28, x[2].u[0]);
+                x[2] = x[1];
+                W32(s + 0x2C, x[0].u[0]);
+                x[0].f[0] = x[0].f[0] * x[0].f[0];
+                x[2].f[0] = x[2].f[0] * x[1].f[0];
+                x[3].f[0] = x[3].f[0] + x[2].f[0];
+                x[3].f[0] = x[3].f[0] + x[0].f[0];
+                W32(s + 0x18, x[3].u[0]);
+                Fld(c, s + 0x18);
+                W32(s + 0x24, x[1].u[0]);
+                W32(s + 0xA0, x[0].u[0]);
+                CallAt(c, kCrtSqrt, 0x002646EB);
+                Fstp(c, s + 0x0C);
+                Fld(c, s + 0x0C);
+                Fstp(c, s + 0x18);
+                Fld(c, kZero);
+                Fld(c, s + 0x18);
+                Lahf(c, St(c, 0), St(c, 1));
+                x87_pop(c);
+                x87_pop(c);
+                if (AhParityEven(c)) {
+                    LoadSS(c, 0, R32(kOne));
+                    x[0].f[0] = x[0].f[0] / F(s + 0x18);
+                    x[1] = x[0];
+                    x[1].f[0] = x[1].f[0] * F(s + 0x54);
+                    W32(s + 0x24, x[1].u[0]);
+                    x[1] = x[0];
+                    x[1].f[0] = x[1].f[0] * F(s + 0x58);
+                    x[0].f[0] = x[0].f[0] * F(kZero);
+                    W32(s + 0x28, x[1].u[0]);
+                    W32(s + 0x2C, x[0].u[0]);
+                }
+                // the trigger's direction (s+0x70)
+                LoadSS(c, 0, R32(esi + 0x94));
+                x[0].f[0] = x[0].f[0] * F(kDegToRad);
+                Push(c, ecx);
+                ecx = s + 0x9C;
+                eax = s + 0x98;
+                W32(c.esp, x[0].u[0]);
+                CallAt(c, kSinCos, 0x0026476E);
+                x[0] = X86Xmm{};
+                x[0].f[0] = x[0].f[0] * F(kDegToRad);
+                ecx = s + 0xA8;
+                eax = s + 0xA4;
+                W32(c.esp, x[0].u[0]);
+                CallAt(c, kSinCos, 0x00264791);
+                LoadSS(c, 0, R32(s + 0xA8));
+                x[2] = X86Xmm{};
+                x[1] = x[0];
+                x[0].f[0] = x[0].f[0] * F(s + 0x98);
+                x[1].f[0] = x[1].f[0] * F(s + 0x9C);
+                x[3] = x[0];
+                x[0] = x[2];
+                x[0].f[0] = x[0].f[0] - F(s + 0xA4);
+                W32(s + 0x78, x[0].u[0]);
+                x[0].f[0] = x[0].f[0] * F(s + 0x2C);
+                W32(s + 0x70, x[1].u[0]);
+                x[1].f[0] = x[1].f[0] * F(s + 0x24);
+                W32(s + 0x74, x[3].u[0]);
+                x[3].f[0] = x[3].f[0] * F(s + 0x28);
+                x[0].f[0] = x[0].f[0] + x[3].f[0];
+                x[0].f[0] = x[0].f[0] + x[1].f[0];
+                x[1] = x[2];
+                c.esp += 4;
+                x[1].f[0] = x[1].f[0] - x[0].f[0];
+                if (!(x[1].f[0] > F(esi + 0x90))) goto passed_over;
+                // again with the flat delta of s+0x30 (the first walk's last one)
+                Fld(c, s + 0x34);
+                LoadSS(c, 0, R32(s + 0x30));
+                St(c, 0) = x87_prec(c, St(c, 0) * double(F(s + 0x34)));
+                W32(s + 0x24, x[0].u[0]);
+                Fld(c, s + 0x30);
+                LoadSS(c, 0, R32(s + 0x34));
+                St(c, 0) = x87_prec(c, St(c, 0) * double(F(s + 0x30)));
+                W32(s + 0x28, x[0].u[0]);
+                W32(s + 0x2C, x[2].u[0]);
+                St(c, 1) = x87_prec(c, St(c, 1) + St(c, 0));
+                x87_pop(c);
+                St(c, 0) = x87_prec(c, St(c, 0) + double(F(s + 0xA0)));
+                Fstp(c, s + 0x0C);
+                Fld(c, s + 0x0C);
+                CallAt(c, kCrtSqrt, 0x00264848);
+                Fstp(c, s + 0x0C);
+                Fld(c, s + 0x0C);
+                Fstp(c, s + 0x0C);
+                Fld(c, kZero);
+                Fld(c, s + 0x0C);
+                Lahf(c, St(c, 0), St(c, 1));
+                x87_pop(c);
+                x87_pop(c);
+                if (AhParityEven(c)) {
+                    LoadSS(c, 0, R32(kOne));
+                    x[0].f[0] = x[0].f[0] / F(s + 0x0C);
+                    LoadSS(c, 2, R32(s + 0x30));
+                    LoadSS(c, 3, R32(s + 0x34));
+                    x[2].f[0] = x[2].f[0] * x[0].f[0];
+                    x[3].f[0] = x[3].f[0] * x[0].f[0];
+                    x[0].f[0] = x[0].f[0] * F(kZero);
+                } else {
+                    LoadSS(c, 3, R32(s + 0x28));
+                    LoadSS(c, 2, R32(s + 0x24));
+                    LoadSS(c, 0, R32(s + 0x2C));
+                }
+                LoadSS(c, 1, R32(s + 0x78));
+                x[1].f[0] = x[1].f[0] * x[0].f[0];
+                LoadSS(c, 0, R32(s + 0x74));
+                x[0].f[0] = x[0].f[0] * x[3].f[0];
+                x[1].f[0] = x[1].f[0] + x[0].f[0];
+                LoadSS(c, 0, R32(s + 0x70));
+                x[0].f[0] = x[0].f[0] * x[2].f[0];
+                x[1].f[0] = x[1].f[0] + x[0].f[0];
+                x[0] = X86Xmm{};
+                x[0].f[0] = x[0].f[0] - x[1].f[0];
+                LoadSS(c, 1, R32(esi + 0x90));
+                if (x[1].f[0] > x[0].f[0]) {
+                passed_over:
+                    LoadSS(c, 0, R32(edi));
+                    x[0].f[0] = x[0].f[0] + F(kPenalty);
+                    W32(edi, x[0].u[0]);
+                    goto next2;
+                }
+            }
+        }
+
+        // a "second_88" is usable as it is
+        SetLow8(ecx, R8(kHashBits));
+        eax = 2;
+        if ((uint8_t(eax) & uint8_t(ecx)) == 0) {
+            W32(kHashBits, R32(kHashBits) | eax);
+            ecx = 0;
+            edx = 0x0083B390;
+            SetLow8(eax, 0x73);
+            HashName(eax, ecx, edi, edx);
+            W32(kSecondHash, ecx);
+        }
+        edx = R32(kSecondHash);
+        if (R32(esi + 0x268) == edx) goto done;
+
+        // so is one whose point is within 15 units of the player's origin in x and y
+        LoadSS(c, 1, R32(0x0083EF10));  // 15
+        x[0] = X86Xmm{};
+        ecx = R32(ebp + 8);
+        LoadPS(x[3], kZero4);
+        W32(s + 0xB8, x[0].u[0]);
+        eax = ecx + 0x140;
+        ecx = R32(ecx + 0x23C);
+        W32(s + 0xBC, x[1].u[0]);
+        W32(s + 0xB4, x[1].u[0]);
+        W32(s + 0xB0, x[1].u[0]);
+        LoadPS(x[0], s + 0xB0);
+        x[2] = x[0];
+        LoadPS(x[0], eax);
+        edx = R32(eax);
+        for (int i = 0; i < 4; i++) x[0].f[i] = x[0].f[i] - x[2].f[i];
+        LoadSS(c, 2, R32(ecx + 0xAC));
+        ecx = R32(eax + 4);
+        W32(s + 0xD0, edx);
+        edx = R32(eax + 8);
+        eax = R32(eax + 0xC);
+        W32(s + 0xEC, x[1].u[0]);
+        W32(s + 0xE4, x[1].u[0]);
+        W32(s + 0xE0, x[1].u[0]);
+        W32(s + 0xE8, x[2].u[0]);
+        LoadPS(x[2], s + 0xE0);
+        W32(s + 0xD4, ecx);
+        W32(s + 0xD8, edx);
+        W32(s + 0xDC, eax);
+        LoadPS(x[1], s + 0xD0);
+        for (int i = 0; i < 4; i++) x[1].f[i] = x[1].f[i] + x[2].f[i];
+        LoadPS(x[2], s + 0x40);
+        x[4] = x[2];
+        for (int i = 0; i < 4; i++) x[0].f[i] = x[0].f[i] - x[2].f[i];
+        for (int i = 0; i < 4; i++) x[4].f[i] = x[4].f[i] - x[1].f[i];
+        for (int i = 0; i < 4; i++) x[0].f[i] = sse_max(x[0].f[i], x[4].f[i]);
+        for (int i = 0; i < 4; i++) x[0].u[i] = sse_cmp(x[0].f[i], x[3].f[i], 1);
+        ecx = (x[0].u[0] >> 31) | (x[0].u[1] >> 31) << 1 | (x[0].u[2] >> 31) << 2 | (x[0].u[3] >> 31) << 3;
+        ecx = ecx & 3;
+        if (uint8_t(ecx) == 3) goto done;
+
+        // else a trace from the eye (s+0xc0) to the point, a point's size (s+0x60, s+0x80), the player passed
+        edx = R32(kZeroVec + 8);
+        eax = R32(kZeroVec);
+        ecx = R32(kZeroVec + 4);
+        edi = R32(kZeroVec + 0xC);
+        for (int i = 0; i < 5; i++) Push(c, 0);
+        W32(s + 0x88, edx);
+        W32(s + 0x68, edx);
+        edx = R32(s + 0xAC);
+        W32(s + 0x80, eax);
+        W32(s + 0x60, eax);
+        eax = R32(edx + 0x7C);  // his client number
+        Push(c, 0x00200011);
+        Push(c, eax);
+        eax = s + 0x40;
+        Push(c, eax);
+        W32(s + 0x84, ecx);
+        W32(s + 0x64, ecx);
+        ecx = s + 0x80;
+        Push(c, ecx);
+        edx = s + 0x60;
+        Push(c, edx);
+        eax = s + 0x130;
+        Push(c, eax);
+        ebx = s + 0xC0;
+        W32(s + 0x8C, edi);
+        W32(s + 0x6C, edi);
+        CallAt(c, kSvTrace, 0x00264AB8);
+        ecx = R32(s + 0x160);  // the entity hit
+        eax = ecx & 0xFFF;
+        c.esp += 0x2C;
+        edx = 0;
+        if (int32_t(eax) < 0x540) {
+            edi = R32(kEntHandles + 4 + eax * 8);
+            ecx = ecx >> 12;
+            if (ecx == edi) edx = R32(kEntHandles + eax * 8);
+        }
+        LoadSS(c, 0, R32(kOne));
+        if (!(x[0].f[0] > F(s + 0x150))) goto done;  // clear
+        if (edx == esi) goto done;  // stopped on the entity
+        eax = R32(s + 0x14);
+        LoadSS(c, 0, R32(eax));
+        x[0].f[0] = x[0].f[0] + F(kPenalty);
+        W32(eax, x[0].u[0]);
+        edi = eax;
+
+    next2:
+        eax = R32(s + 0x10);
+        ecx = R32(s + 0x1C);
+        eax = eax + 1;
+        W32(s + 0x10, eax);
+        eax = R32(s + 0x20);
+        eax = eax + 1;
+        edi = edi + 8;
+        W32(s + 0x20, eax);
+        W32(s + 0x14, edi);
+        if (int32_t(eax) >= int32_t(ecx)) break;
+    }
+
+done:
+    esi = R32(s + 0x1C);
+    ecx = R32(ebp + 0xC);
+    Push(c, kCompareUse);
+    Push(c, 8);
+    Push(c, esi);
+    Push(c, ecx);
+    CallAt(c, kQsort, 0x00264B4D);
+    ecx = R32(s + 0x10);
+    c.esp += 0x10;
+    edi = Pop(c);
+    eax = esi;
+    esi = Pop(c);
+    eax = eax - ecx;
+    ebx = Pop(c);
+    c.esp = ebp;
+    ebp = Pop(c);
+}
+}  // namespace
+
+// the player and the list on the stack
+DECOMP_FUNC(00264060) {
+    decomp::Player_GetUseList(ctx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from g_utils.cpp ----
+// The server game's entity helpers: entity handles, setting an entity's origin and angles, trigger contents and the
+// triggers' use and think functions, finding entities in lists, the entity's events, the client list of 0x00960074,
+// traces, spawn vars, a few spawn functions, anim trees, weapon registration and the vehicles' references.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+constexpr uint32_t kHandleSlots = 0x0097A968;  // {entity, generation} for each of the 0x540 handle slots
+}  // namespace
+uint32_t G_EntHandleToEnt(uint32_t handle);
+uint32_t HandleToEntRegs(uint32_t handle);
+uint32_t VehicleDef(uint32_t rec);
+
+// the client of a player entity (+0x23c) has the vehicle flag (0x100000 in +0xc0) without 0x400000, and the entity
+// it rides (its handle at +0x1a0) is a vehicle (+0x248)
+uint32_t RidingVehicle(uint32_t ent) {
+    const uint32_t client = at<uint32_t>(ent, 0x23C);
+    if (!client) return 0;
+    const uint32_t flags = at<uint32_t>(client, 0xC0);
+    if (!(flags & 0x100000) || (flags & 0x400000)) return 0;
+    return 1;
+}
+
+// G_ClientInVehicle: 1 when the player rides a vehicle whose def is not of type 5 and has no open seat (+0x3c 0);
+// ecx and edx as the game leaves them
+uint32_t G_ClientInVehicle(uint32_t ent) {
+    X86Context& c = *t_ctx;
+    if (!RidingVehicle(ent)) return 0;
+    if (at<uint32_t>(ent, 0x1A0) == 0) return 0;
+    const uint32_t veh = HandleToEntRegs(ent + 0x1A0);
+    const uint32_t rec = at<uint32_t>(veh, 0x248);
+    if (!rec) return 0;
+    const uint32_t def = VehicleDef(rec);
+    if (at<uint16_t>(def, 0x20) == 5) return 0;
+    c.ecx = at<uint32_t>(def, 0x3C);
+    if (c.ecx) return 0;
+    return 1;
+}
+}  // namespace
+
+// the entity in ecx
+DECOMP_FUNC(0024BAD0) {
+    ctx.eax = decomp::G_ClientInVehicle(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from g_vehicle.cpp ----
+// The server game's vehicles: the vehicle slots (0x0095f694, 0x340 bytes each, g_vehicleSlotCount a word at
+// 0x00986000), the vehicle defs (0x00950a28, their count a word at 0x0095e228), the physics vehicles' frame, the
+// vehicle turrets and the use callback.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+
+// the game's aligned frame (push ebp; mov ebp, esp; and esp, -16; sub esp, size), built where the game builds it so
+// the stack its callees see is the same; Push then adds the registers the game saves below it
+class AlignedFrame {
+public:
+    explicit AlignedFrame(uint32_t size) {
+        X86Context& ctx = *t_ctx;
+        entry_esp_ = ctx.esp;
+        entry_ebp_ = ctx.ebp;
+        ctx.esp -= 4;
+        title_global<uint32_t>(ctx.esp) = ctx.ebp;
+        ctx.ebp = ctx.esp;
+        base_ = ctx.esp & ~15u;
+        ctx.esp = base_ - size;
+    }
+    ~AlignedFrame() {
+        t_ctx->esp = entry_esp_;
+        t_ctx->ebp = entry_ebp_;
+    }
+    AlignedFrame(const AlignedFrame&) = delete;
+    AlignedFrame& operator=(const AlignedFrame&) = delete;
+    void Push(uint32_t value) {
+        t_ctx->esp -= 4;
+        title_global<uint32_t>(t_ctx->esp) = value;
+    }
+    uint32_t base() const { return base_; }
+
+private:
+    uint32_t entry_esp_ = 0, entry_ebp_ = 0, base_ = 0;
+};
+}  // namespace
+
+// Player_GetViewOrigin: a player's eye position into out (edi): the origin (+0x140) raised by the client's view
+// height (+0xac), moved by the lean (0x002d9cc0: the client's lean +0x4c in xmm1, its yaw +0xa0, 16 and 20 on the
+// stack, the point at esi), then the client's view offset (+0x5c8). eax, ecx, edx end as the client
+void Player_GetViewOrigin(uint32_t ent, uint32_t out) {
+    X86Context& c = *t_ctx;
+    at<uint32_t>(out, 0) = at<uint32_t>(ent, 0x140);
+    at<uint32_t>(out, 4) = at<uint32_t>(ent, 0x144);
+    at<uint32_t>(out, 8) = at<uint32_t>(ent, 0x148);
+    uint32_t client = at<uint32_t>(ent, 0x23C);
+    at<float>(out, 8) = at<float>(client, 0xAC) + at<float>(out, 8);
+    // the point in the game's locals (below its sub esp, 0x0c), the call made at its esp (ebx and esi pushed)
+    const uint32_t e = c.esp;
+    const uint32_t v = e - 0xC;
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(v, i) = at<uint32_t>(out, i);
+    c.xmm[0] = X86Xmm{};
+    c.xmm[0].u[0] = at<uint32_t>(out, 8);
+    c.xmm[1] = X86Xmm{};
+    c.xmm[1].u[0] = at<uint32_t>(client, 0x4C);
+    at<uint32_t>(e - 0x10, 0) = c.ebx;
+    at<uint32_t>(e - 0x14, 0) = c.esi;
+    c.esp = e - 0x14;
+    CallReg(&X86Context::esi, v, 0x002D9CC0, {at<uint32_t>(client, 0xA0), 0x41800000, 0x41A00000});
+    c.esp = e;
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(out, i) = at<uint32_t>(v, i);
+    client = at<uint32_t>(ent, 0x23C);
+    at<float>(out, 0) = at<float>(client, 0x5C8) + at<float>(out, 0);
+    client = at<uint32_t>(ent, 0x23C);
+    at<float>(out, 4) = at<float>(client, 0x5CC) + at<float>(out, 4);
+    client = at<uint32_t>(ent, 0x23C);
+    const float z = at<float>(client, 0x5D0) + at<float>(out, 8);
+    c.xmm[0] = X86Xmm{};
+    c.xmm[0].f[0] = z;
+    at<float>(out, 8) = z;
+    c.eax = c.ecx = c.edx = client;
+}
+
+// Player_GetViewOriginAndAxis: a player's view (out: the axis from the client's view angles +0x5c0, +0x5c4 and
+// +0xa4 through AnglesToAxis 0x002a2af0, then the eye position from Player_GetViewOrigin at +0x24); the game's
+// aligned frame keeps the angles where the eye position then goes. xmm0 the position's z, eax, ecx, edx the client
+void Player_GetViewOriginAndAxis(uint32_t ent, uint32_t out) {
+    X86Context& c = *t_ctx;
+    AlignedFrame frame(0x14);
+    const uint32_t a = frame.base();
+    const uint32_t client = at<uint32_t>(ent, 0x23C);
+    at<uint32_t>(a - 0x8, 0) = at<uint32_t>(client, 0xA4);
+    at<uint32_t>(a - 0x10, 0) = at<uint32_t>(client, 0x5C0);
+    at<uint32_t>(a - 0xC, 0) = at<uint32_t>(client, 0x5C4);
+    at<uint32_t>(a - 0x18, 0) = c.ebx;
+    at<uint32_t>(a - 0x1C, 0) = c.esi;
+    at<uint32_t>(a - 0x20, 0) = c.edi;
+    c.esp = a - 0x20;
+    c.xmm[0] = X86Xmm{};
+    c.xmm[0].u[0] = at<uint32_t>(client, 0x5C4);
+    CallRegs(0x002A2AF0, {{&X86Context::eax, client}, {&X86Context::esi, out + 0x18}, {&X86Context::edi, out + 0xC},
+                          {&X86Context::ecx, a - 0x10}}, {a - 0x10, out});
+    CallRegs(0x00259090, {{&X86Context::esi, out + 0x18}, {&X86Context::edi, a - 0x10}}, {ent});
+    at<uint32_t>(out, 0x24) = at<uint32_t>(a - 0x10, 0);
+    at<uint32_t>(out, 0x28) = at<uint32_t>(a - 0xC, 0);
+    at<uint32_t>(out, 0x2C) = at<uint32_t>(a - 0x8, 0);
+    c.xmm[0] = X86Xmm{};
+    c.xmm[0].u[0] = at<uint32_t>(a - 0x8, 0);
+    c.eax = c.ecx = c.edx = at<uint32_t>(ent, 0x23C);
+}
+}  // namespace
+
+// the entity on the stack, out in edi
+DECOMP_FUNC(00259090) {
+    decomp::Player_GetViewOrigin(decomp::Arg(ctx, 0), ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity and out on the stack
+DECOMP_FUNC(0025B780) {
+    decomp::Player_GetViewOriginAndAxis(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}

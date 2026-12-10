@@ -40,4 +40,5 @@ This project is not a copy of his engine:
 ## Files
 
 - [METHOD.md](METHOD.md): how a function is decompiled and checked
+- [INDEX.md](INDEX.md): the folders of `src/decomp` by engine system, with what is done and what is left in each
 - [PROGRESS.md](PROGRESS.md): every decompiled function, how it was checked, and the log of the work

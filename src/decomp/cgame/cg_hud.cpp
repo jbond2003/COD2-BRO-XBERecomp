@@ -1,0 +1,2327 @@
+// cgame / cg_hud: decompiled functions of this engine module, gathered from the batches they were done in
+// (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
+// (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
+#include "decomp/decomp.h"
+#include "decomp/regs.h"
+
+// ---- from cg_hud.cpp ----
+// The client game's HUD, decompiled. Adapted from cgame.cpp of SmokeDoggy044's CoD2 BRO custom engine
+// (GPL-2.0-or-later, used here under GPL-3.0); names and addresses are his. His side anchoring for wide screens is
+// left out: this port's ultrawide HUD (src/game/ultrawide.cpp) places these texts where the game draws them.
+namespace decomp {
+
+// a HUD component's colour (the manager's components from +8, the component's SetColor, virtual +0x70) from the
+// four colours green, green-yellow (0x7d blue), cyan and blue by index; an index out of 0..3 takes blue. eax: as the
+// component's SetColor leaves it (the component, 0, without one)
+uint32_t HudManager_SetComponentColor(uint32_t manager, uint32_t component, int32_t color) {
+    static constexpr uint32_t kColors[4] = {0xFF00FF00, 0xFF7DFF00, 0xFFFFFF00, 0xFFFF0000};  // RGBA bytes
+    const uint32_t comp = at<uint32_t>(manager, 0x08 + component * 4);
+    if (comp == 0) return 0;
+    const uint32_t rgba = color >= 0 && color <= 3 ? kColors[color] : kColors[3];
+    return CallReg(&X86Context::ecx, comp, at<uint32_t>(at<uint32_t>(comp, 0), 0x70), {rgba});
+}
+
+// the tank shells count's frame: while shown (+4) with an element (+8), the "tankshells" ammo (the game's ammo lookup,
+// the interface 0x0095f49c +0x84, for the player 0x0095f8c8, by a script string made of 0x0082dd9c) and, when there
+// is one, its count (+0x798) into +0x10
+void HudCompTankShells_Update(uint32_t self) {
+    if (at<uint8_t>(self, 4) == 0 || at<uint32_t>(self, 8) == 0) return;
+    GuestArray<uint32_t, 1> name({0});
+    CallReg(&X86Context::ecx, name.addr(), 0x0011EB50, {0x0082DD9C});  // ScriptString(text)
+    const uint32_t player = title_global<uint32_t>(0x0095F8C8);
+    const uint32_t ammo = CallReg(&X86Context::ecx, name.addr(), at<uint32_t>(title_global<uint32_t>(0x0095F49C), 0x84),
+                                  {name.addr(), player, 0, 0, 0});
+    CallReg(&X86Context::ecx, name.addr(), 0x0011D640, {});  // ScriptString_Release
+    if (ammo != 0) at<uint8_t>(self, 0x10) = uint8_t(Call(at<uint32_t>(title_global<uint32_t>(0x0095F49C), 0x798), {ammo}));
+}
+
+// a scalar SSE load (movss from memory): the value in lane 0, the other lanes cleared
+static X86Xmm SsLoad(uint32_t va) {
+    X86Xmm r;
+    r.u[0] = title_global<uint32_t>(va), r.u[1] = r.u[2] = r.u[3] = 0;
+    return r;
+}
+
+// the compass marker's pulse (this: +0x10 its scale, +0x14 its phase, +0x18 on) from its start time (xmm2): the pulse
+// count (0x0094bd2c) and length in ms (0x0094ac44) give the step; while cg.time (0x0097253c) is within the length after
+// a start above -1 (0x0083eb34), the time since the start is reduced step by step, the phase is the rest over the
+// step, the scale rises to 1 (0x0083eb20) by twice (0x0083eba8) the phase up to a half (0x0083eb24) and falls after it,
+// and a phase past the first step is halved. eax: the steps taken (or the count); edx: the length; xmm0..xmm3 as the
+// game's code leaves them
+void HudCompCompass_UpdateMarkerPulse(uint32_t self) {
+    X86Context& ctx = *t_ctx;
+    X86Xmm &x0 = ctx.xmm[0], &x1 = ctx.xmm[1], &x2 = ctx.xmm[2], &x3 = ctx.xmm[3];
+    at<uint8_t>(self, 0x18) = 0;
+    const int32_t count = title_global<int32_t>(0x0094BD2C);
+    ctx.eax = uint32_t(count);
+    if (count <= 0) return;
+    const int32_t length = title_global<int32_t>(0x0094AC44);
+    ctx.edx = uint32_t(length);
+    if (length <= 0) return;
+    x0 = SsLoad(0x0083EB34);
+    const float start = x2.f[0];
+    if (x0.f[0] >= start) return;
+    x0.f[0] = float(title_global<int32_t>(0x0097253C));
+    x1.f[0] = float(length);
+    x3 = x1;
+    x3.f[0] = x3.f[0] + start;
+    if (x0.f[0] >= x3.f[0]) return;
+    x3.f[0] = float(count);
+    x1.f[0] = x1.f[0] / x3.f[0];
+    x0.f[0] = x0.f[0] - start;
+    uint32_t steps = 0;
+    while (x0.f[0] > x1.f[0]) {
+        x0.f[0] = x0.f[0] - x1.f[0];
+        steps++;
+    }
+    x0.f[0] = x0.f[0] / x1.f[0];
+    x1 = SsLoad(0x0083EB24);
+    x2 = x0;
+    if (x0.f[0] > x1.f[0]) {
+        x3 = SsLoad(0x0083EB20);
+        x2.f[0] = x2.f[0] - x1.f[0];
+        x2.f[0] = x2.f[0] * g(0x0083EBA8);
+        x3.f[0] = x3.f[0] - x2.f[0];
+        at<float>(self, 0x10) = x3.f[0];
+    } else {
+        x2.f[0] = x2.f[0] * g(0x0083EBA8);
+        at<float>(self, 0x10) = x2.f[0];
+    }
+    at<float>(self, 0x14) = x0.f[0];
+    if (steps != 0) {
+        x0.f[0] = x0.f[0] * x1.f[0];
+        at<float>(self, 0x14) = x0.f[0];
+    }
+    at<uint8_t>(self, 0x18) = 1;
+    ctx.eax = steps;
+}
+
+// a method of the compass's frame (+0x10) that answers on the x87 stack (+0x9c its centre x, +0xa0 its centre y)
+static double FrameCentre(uint32_t compass, uint32_t slot) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t frame = at<uint32_t>(compass, 0x10);
+    CallReg(&X86Context::ecx, frame, at<uint32_t>(at<uint32_t>(frame, 0), slot), {});
+    const double v = X87_ST(0);
+    x87_pop(ctx);
+    return v;
+}
+
+// a compass marker (+0 x, +4 y, +8 alpha, +0xc shown) placed for a distance and an angle in degrees: the distance
+// clamped between the far (0x00949080) and near (0x00947cd0) cvars gives the alpha (1 at near to 0x009486f0 at
+// far), clamped between near and the inner cvar (0x00949620) the radius (0x0094ab20 to 1, times 0x0094bc08 and
+// 0x0083f020); the marker sits about the frame's centre along the angle, x scaled by 0.75 (0x0083eb58) in
+// widescreen (0x00948f64), a scale the game keeps in the angle's argument slot (angle_slot, when there is one).
+// With pulse set, the pulse is updated from its start time. The cvars are read as truncated integers
+void HudCompCompass_PlaceMarker(uint32_t compass, uint32_t marker, float distance, float angle, float pulse_start,
+                                uint8_t pulse, uint32_t angle_slot) {
+    X86Context& ctx = *t_ctx;
+    const int32_t far_limit = sse_cvtt(g(0x00949080));
+    const int32_t near_limit = sse_cvtt(g(0x00947CD0));
+    const int32_t inner_limit = sse_cvtt(g(0x00949620));
+    const int32_t inner_scale = sse_cvtt(g(0x0094AB20));
+    const int32_t far_alpha = sse_cvtt(g(0x009486F0));
+    float clamped = distance;
+    if (distance > float(far_limit))
+        clamped = float(far_limit);
+    else if (float(near_limit) > distance)
+        clamped = float(near_limit);
+    const float one = g(0x0083EB20);
+    const float alpha_range = float(Wrap(uint32_t(far_limit) - uint32_t(near_limit)));
+    float alpha = 0.0f;
+    if (!(alpha_range == 0.0f)) {
+        alpha = clamped - float(near_limit);
+        alpha = alpha / alpha_range;
+        alpha = alpha * (float(far_alpha) - one);
+        alpha = alpha + one;
+    }
+    float near_clamped = distance;
+    if (distance > float(near_limit))
+        near_clamped = float(near_limit);
+    else if (float(inner_limit) > distance)
+        near_clamped = float(inner_limit);
+    const float radius_range = float(Wrap(uint32_t(near_limit) - uint32_t(inner_limit)));
+    float radius = 0.0f;
+    if (!(radius_range == 0.0f)) {
+        const float inner = float(inner_scale);
+        radius = near_clamped - float(inner_limit);
+        radius = radius / radius_range;
+        radius = radius * (one - inner);
+        radius = radius + inner;
+        radius = radius * g(0x0094BC08);
+        radius = radius * g(0x0083F020);
+    }
+    float radians = angle * g(0x0083ED00);
+    radians = radians * g(0x0083ECFC);
+    GuestArray<float, 2> sc({0.0f, 0.0f});
+    CallRegs(0x000110F0, {{&X86Context::eax, sc.addr()}, {&X86Context::ecx, sc.addr() + 4}}, {Bits(radians)});
+    const float sine = at<float>(sc.addr(), 0), cosine = at<float>(sc.addr(), 4);
+    const float scale = title_global<uint32_t>(0x00948F64) != 0 ? g(0x0083EB58) : one;
+    if (angle_slot) kernel::G<float>(angle_slot) = scale;
+    const double cx = FrameCentre(compass, 0x9C);
+    at<float>(marker, 0) = float(X87(cx - X87(X87(double(scale) * double(sine)) * double(radius))));
+    const double cy = FrameCentre(compass, 0xA0);
+    at<float>(marker, 8) = alpha;
+    at<uint8_t>(marker, 0xC) = 1;
+    at<float>(marker, 4) = float(X87(cy - X87(double(cosine) * double(radius))));
+    if (pulse != 0) {
+        ctx.xmm[2].f[0] = pulse_start;
+        HudCompCompass_UpdateMarkerPulse(marker);
+    }
+}
+
+// the compass's objective markers (this +0x1210, 0x1c bytes each): each active objective (0x009730c8, 16 of 0x98
+// bytes: state 4, a position not all zero) but the one hidden (+0x13d0 on, +0x13d2 its index) is placed by its yaw
+// from the view origin (0x00972bb0) less the compass's reference yaw (this +0x38 with 0x00948db4 set, else the
+// view's 0x00972bf4), in 1/65536 turns, and its flat distance (through __CIsqrt), pulsing from its start time
+// (+0x10); +0x19 set when it lies above (height past 0x0094aa00), +0x1a when below (under 0x00948660)
+void HudCompCompass_UpdateObjectives(uint32_t compass) {
+    X86Context& ctx = *t_ctx;
+    for (int32_t i = 0; i < 16; i++) {
+        const uint32_t objective = 0x009730C8 + uint32_t(i) * 0x98;
+        const uint32_t marker = compass + 0x1210 + uint32_t(i) * 0x1C;
+        at<uint8_t>(marker, 0xC) = 0;
+        if (at<int32_t>(objective, 0) != 4) continue;
+        if (at<int16_t>(compass, 0x13D0) != 0 && int32_t(at<int16_t>(compass, 0x13D2)) == i) continue;
+        if (at<float>(objective, 4) == 0.0f && at<float>(objective, 8) == 0.0f && at<float>(objective, 0xC) == 0.0f) continue;
+        GuestArray<float, 3> delta({at<float>(objective, 4) - g(0x00972BB0), at<float>(objective, 8) - g(0x00972BB4), 0.0f});
+        const float height = at<float>(objective, 0xC) - g(0x00972BB8);
+        const float reference = title_global<uint32_t>(0x00948DB4) != 0 ? at<float>(compass, 0x38) : g(0x00972BF4);
+        CallReg(&X86Context::ecx, delta.addr(), 0x002A1830, {});
+        float yaw = ctx.xmm[0].f[0] - reference;
+        yaw = yaw * g(0x0083EBD8);
+        const uint32_t turns = uint32_t(sse_cvtt(yaw)) & 0xFFFF;
+        const float angle = float(X87(double(float(int32_t(turns))) * double(g(0x0083EBD4))));
+        const double dx = double(at<float>(delta.addr(), 0)), dy = double(at<float>(delta.addr(), 4));
+        double sum = X87(X87(dy * dy) + X87(dx * dx));
+        sum = X87(sum + X87(double(g(0x0083EAFC)) * double(g(0x0083EAFC))));
+        x87_push(ctx, double(float(sum)));
+        Call(0x0033ACF4, {});
+        const float distance = float(X87_ST(0));
+        x87_pop(ctx);
+        const float pulse_start = float(at<int32_t>(objective, 0x10));
+        HudCompCompass_PlaceMarker(compass, marker, distance, angle, pulse_start, 1, 0);
+        at<uint8_t>(marker, 0x19) = 0;
+        at<uint8_t>(marker, 0x1A) = 0;
+        if (height > g(0x0094AA00))
+            at<uint8_t>(marker, 0x19) = 1;
+        else if (g(0x00948660) > height)
+            at<uint8_t>(marker, 0x1A) = 1;
+    }
+}
+
+// the stance icon (this: +0x04 shown, +0x0c its three pictures 8 bytes apart, +0x24 the stance, +0x28 the time it
+// changed, +0x2c the last flags, +0x30 fading): the stance from the player's flags (0x0097257c & 0x10003: 1 prone 2,
+// 2 crouched 1, else standing 0), the change time reset to cg.time (0x0097253c) when the flags change or it lies
+// ahead; for a second after a change the stance's picture faded by its virtual +0x78 (the ms left times 0.001 and
+// 0.8, 0x0083eb4c and 0x0083ebc0). eax, ecx and edx as the game's code leaves them where no call follows
+void HudCompStance_Update(uint32_t self) {
+    X86Context& ctx = *t_ctx;
+    if (at<uint8_t>(self, 0x04) == 0) {
+        ctx.eax &= ~0xFFu;
+        ctx.ecx = 0;
+        return;
+    }
+    const int32_t now = title_global<int32_t>(0x0097253C);
+    if (at<int32_t>(self, 0x28) > now || at<uint32_t>(self, 0x2C) != (title_global<uint32_t>(0x0097257C) & 0x10003))
+        at<int32_t>(self, 0x28) = now;
+    const uint32_t flags = title_global<uint32_t>(0x0097257C) & 0x10003;
+    at<uint32_t>(self, 0x2C) = flags;
+    at<uint32_t>(self, 0x24) = (flags & 1) ? 2 : (flags & 2) ? 1 : 0;
+    const uint32_t changed = at<uint32_t>(self, 0x28);
+    const uint32_t time = title_global<uint32_t>(0x0097253C);
+    if (Wrap(changed + 1000) <= Wrap(time)) {
+        at<uint8_t>(self, 0x30) = 0;
+        ctx.eax = changed, ctx.ecx = 0, ctx.edx = time;
+        return;
+    }
+    const uint32_t picture = at<uint32_t>(self, 0x0C + at<uint32_t>(self, 0x24) * 8);
+    float fade = float(Wrap(changed - time + 1000));
+    fade = fade * g(0x0083EB4C);
+    fade = fade * g(0x0083EBC0);
+    ctx.xmm[0].f[0] = fade;
+    ctx.eax = CallReg(&X86Context::ecx, picture, at<uint32_t>(at<uint32_t>(picture, 0), 0x78), {Bits(fade)});
+    at<uint8_t>(self, 0x30) = 1;
+}
+
+// the HUD manager's components (this +0x04 ... +0x40) shown (1) or hidden (0) in the order given, each by its virtual
+// +0x14 (the game loads the virtual tables into eax and edx in turn); after the first, the compass (+0x04) gets its
+// +0x3c flag. eax: the last call's answer
+// one show or hide call: the virtual table in eax, or in edx with eax still the previous call's answer
+static uint32_t ShowCall(uint32_t comp, uint32_t vtable, bool in_edx, uint32_t previous, uint32_t show) {
+    if (in_edx)
+        return CallRegs(at<uint32_t>(vtable, 0x14),
+                        {{&X86Context::ecx, comp}, {&X86Context::edx, vtable}, {&X86Context::eax, previous}}, {show});
+    return CallRegs(at<uint32_t>(vtable, 0x14), {{&X86Context::ecx, comp}, {&X86Context::eax, vtable}}, {show});
+}
+struct ShowEntry {
+    uint32_t offset, show;
+};
+static uint32_t HudManager_ShowComponents(uint32_t self, uint8_t compass_flag, std::initializer_list<ShowEntry> list) {
+    uint32_t r = 0, i = 0;
+    for (const ShowEntry& e : list) {
+        const uint32_t comp = at<uint32_t>(self, e.offset);
+        const uint32_t vtable = at<uint32_t>(comp, 0);
+        r = ShowCall(comp, vtable, i % 2 != 0, r, e.show);
+        if (i++ == 0) at<uint8_t>(at<uint32_t>(self, 0x04), 0x3C) = compass_flag;
+    }
+    return r;
+}
+
+// the second layout: the compass (its flag set) and +0x08, +0x0c, +0x18, +0x1c, +0x20 shown, the rest hidden
+uint32_t HudManager_Layout2(uint32_t self) {
+    return HudManager_ShowComponents(self, 1, {{0x04, 1}, {0x08, 1}, {0x0C, 1}, {0x10, 0}, {0x14, 0}, {0x18, 1}, {0x1C, 1},
+                                               {0x20, 1}, {0x28, 0}, {0x2C, 0}, {0x30, 0}, {0x34, 0}, {0x38, 0}});
+}
+
+// every component hidden (the compass' flag cleared)
+uint32_t HudManager_HideAll(uint32_t self) {
+    return HudManager_ShowComponents(self, 0, {{0x04, 0}, {0x08, 0}, {0x0C, 0}, {0x10, 0}, {0x14, 0}, {0x18, 0}, {0x1C, 0},
+                                               {0x20, 0}, {0x28, 0}, {0x2C, 0}, {0x30, 0}, {0x34, 0}, {0x38, 0}, {0x40, 0}});
+}
+
+// the default layout: the compass (its flag cleared) and +0x08 ... +0x18, +0x30, +0x34 shown, the rest hidden, +0x40
+// hidden and shown again
+uint32_t HudManager_LayoutDefault(uint32_t self) {
+    return HudManager_ShowComponents(self, 0, {{0x04, 1}, {0x08, 1}, {0x0C, 1}, {0x10, 1}, {0x14, 1}, {0x18, 1}, {0x1C, 0},
+                                               {0x20, 0}, {0x28, 0}, {0x2C, 0}, {0x30, 1}, {0x34, 1}, {0x38, 0}, {0x40, 0},
+                                               {0x40, 1}});
+}
+
+// the HUD manager's layout (this +0x5c) set to mode when it changes: 0 the default layout, 1 everything hidden, 2 the
+// second layout, 3 the third (below); other modes only stored. eax: the
+// mode, or the layout call's answer
+uint32_t HudManager_SetLayoutMode(uint32_t self, uint32_t mode) {
+    if (mode == at<uint32_t>(self, 0x5C)) return mode;
+    at<uint32_t>(self, 0x5C) = mode;
+    switch (mode) {
+    case 0: return HudManager_LayoutDefault(self);
+    case 1: return HudManager_HideAll(self);
+    case 2: return HudManager_Layout2(self);
+    case 3: {
+        // the game's code at 0x003246c0 (reached only by this jump, so not a function of its own): the default layout,
+        // then the components +0x08, +0x0c, +0x30, +0x34 hidden and +0x28, +0x2c, +0x38 shown
+        HudManager_LayoutDefault(self);
+        uint32_t r = 0, i = 0;
+        for (const ShowEntry& e : {ShowEntry{0x08, 0}, {0x0C, 0}, {0x28, 1}, {0x2C, 1}, {0x30, 0}, {0x34, 0}, {0x38, 1}}) {
+            const uint32_t comp = at<uint32_t>(self, e.offset);
+            const uint32_t vtable = at<uint32_t>(comp, 0);  // the game loads it into eax and edx in turn
+            r = ShowCall(comp, vtable, i++ % 2 != 0, r, e.show);
+        }
+        return r;
+    }
+    default: return mode;
+    }
+}
+
+// the weapon name text's style (this +0x0c, its virtual +0x3c): white (four 0xff bytes, four times over), font 7,
+// scale 10, the shader 0x0082dde0 and the vectors (0, 0, 0, 1), (0, 0, 0, 1), (0, 1, 1, 0), all in the game's frame
+// below the return address (esp, at entry) since the call takes their addresses. eax: the call's answer
+uint32_t HudCompWeaponName_Setup(uint32_t self, uint32_t esp) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t frame = esp - 0x40;
+    const uint32_t zero = 0, one = title_global<uint32_t>(0x0083EB20);
+    const uint32_t vectors[12] = {zero, zero, zero, one, zero, zero, zero, one, zero, one, one, zero};
+    for (uint32_t i = 0; i < 12; i++) title_global<uint32_t>(frame + 0x10 + i * 4) = vectors[i];
+    for (uint32_t i = 0; i < 16; i++) title_global<uint8_t>(frame + i) = 0xFF;
+    ctx.xmm[0] = X86Xmm{};
+    ctx.xmm[1] = SsLoad(0x0083EB20);
+    const uint32_t text = at<uint32_t>(self, 0x0C);
+    const uint32_t saved_esp = ctx.esp;
+    ctx.esp = frame;
+    const uint32_t vtable = at<uint32_t>(text, 0);
+    const uint32_t r = CallRegs(at<uint32_t>(vtable, 0x3C),
+                                {{&X86Context::ecx, text}, {&X86Context::eax, vtable}, {&X86Context::edx, frame + 0x10}},
+                                {frame + 0x10, frame, 7, 0x41200000, 0x0082DDE0});
+    ctx.esp = saved_esp;
+    return r;
+}
+}  // namespace
+
+// the manager in esi, the component in edx, the colour index in edi
+DECOMP_FUNC(00317AC0) {
+    ctx.eax = decomp::HudManager_SetComponentColor(ctx.esi, ctx.edx, int32_t(ctx.edi));
+    decomp::ReturnCdecl(ctx);
+}
+
+// thiscall: the component in ecx, one unused stack argument (ret 4)
+DECOMP_FUNC(00318780) {
+    decomp::HudCompTankShells_Update(ctx.ecx);
+    ctx.esp += 4 + 4;
+}
+
+// this in ecx, the start time in xmm2
+DECOMP_FUNC(003111A0) {
+    decomp::HudCompCompass_UpdateMarkerPulse(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// this in ecx, one stack argument (unused) that the callee removes
+DECOMP_FUNC(003116F0) {
+    decomp::HudCompStance_Update(ctx.ecx);
+    ctx.esp += 4 + 4;
+}
+
+// this in ecx, the mode in eax
+DECOMP_FUNC(0032CE80) {
+    ctx.eax = decomp::HudManager_SetLayoutMode(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// this in ecx, one stack argument (unused) that the callee removes; its frame from the entry esp
+DECOMP_FUNC(00318B30) {
+    ctx.eax = decomp::HudCompWeaponName_Setup(ctx.ecx, ctx.esp);
+    ctx.esp += 4 + 4;
+}
+
+// this in esi
+DECOMP_FUNC(00319C20) {
+    ctx.eax = decomp::HudManager_Layout2(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// this in esi
+DECOMP_FUNC(00319CB0) {
+    ctx.eax = decomp::HudManager_HideAll(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// this in esi
+DECOMP_FUNC(00319D50) {
+    ctx.eax = decomp::HudManager_LayoutDefault(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+namespace decomp {
+namespace {
+
+constexpr uint32_t kZFree = 0x000428D0;          // Z_Free(pointer)
+constexpr uint32_t kHudComponentVtable = 0x008286FC;
+
+// a child's deleting destructor (its vtable slot 0) with flag 1, when there is a child; the game loads the vtable
+// into eax or edx in turn
+void DeleteChild(uint32_t child, bool vtable_in_edx) {
+    if (child == 0) return;
+    const uint32_t vtable = at<uint32_t>(child, 0);
+    CallRegs(at<uint32_t>(vtable, 0),
+             {{&X86Context::ecx, child}, {vtable_in_edx ? &X86Context::edx : &X86Context::eax, vtable}}, {1});
+}
+
+// the children at the given offsets deleted in order, the vtable in eax, edx, eax, ...
+void DeleteChildren(uint32_t self, std::initializer_list<uint32_t> offsets) {
+    bool in_edx = false;
+    for (const uint32_t off : offsets) {
+        DeleteChild(at<uint32_t>(self, off), in_edx);
+        in_edx = !in_edx;
+    }
+}
+
+// the object freed when bit 0 of the flags is set; the object back in eax
+uint32_t DeleteIfFlagged(uint32_t self, uint32_t flags) {
+    if (flags & 1) Call(kZFree, {self});
+    return self;
+}
+
+// a component deleted: its vtable, its children, the base vtable, the object freed by the flags
+uint32_t HudComp_DeletingDtor(uint32_t self, uint32_t flags, uint32_t vtable, std::initializer_list<uint32_t> children) {
+    at<uint32_t>(self, 0) = vtable;
+    DeleteChildren(self, children);
+    at<uint32_t>(self, 0) = kHudComponentVtable;
+    return DeleteIfFlagged(self, flags);
+}
+
+// HudCompCompass_Dtor (and HudCompGrenadeCook_Dtor below; eax not kept by either, their one caller sets it): the
+// compass's eight pictures deleted (+0x14, +0x18, +0x2c, +0x30, +0x20, +0x24, +0x28, +0x1c)
+void HudCompCompass_Dtor(uint32_t self) {
+    at<uint32_t>(self, 0) = 0x0082884C;
+    DeleteChildren(self, {0x14, 0x18, 0x2C, 0x30, 0x20, 0x24, 0x28, 0x1C});
+    at<uint32_t>(self, 0) = kHudComponentVtable;
+}
+
+// HudCompGrenadeCook_Dtor: the six pictures at +0x08.. (the vtable always in eax) and the text at +0x20 deleted
+void HudCompGrenadeCook_Dtor(uint32_t self) {
+    at<uint32_t>(self, 0) = 0x0082A5BC;
+    for (uint32_t i = 0; i < 6; i++) DeleteChild(at<uint32_t>(self, 0x08 + i * 4), false);
+    DeleteChild(at<uint32_t>(self, 0x20), true);
+    at<uint32_t>(self, 0) = kHudComponentVtable;
+}
+
+// HudManager_Dtor: the manager's fifteen components deleted (+0x04 to +0x38, then +0x40, +0x3c) and its three
+// arrays (+0x48, +0x4c, +0x50) freed (eax not kept: no caller reads it)
+void HudManager_Dtor(uint32_t self) {
+    at<uint32_t>(self, 0) = 0x0082A5D8;
+    DeleteChildren(self, {0x04, 0x08, 0x0C, 0x10, 0x14, 0x18, 0x1C, 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x40, 0x3C});
+    Call(kZFree, {at<uint32_t>(self, 0x48)});
+    Call(kZFree, {at<uint32_t>(self, 0x4C)});
+    Call(kZFree, {at<uint32_t>(self, 0x50)});
+}
+}  // namespace
+}  // namespace
+#define HUD_DELETING_DTOR(addr, vtable, ...)                                                                \
+    DECOMP_FUNC(addr) {                                                                                     \
+        ctx.eax = decomp::HudComp_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), vtable, {__VA_ARGS__});       \
+        ctx.esp += 4 + 4;                                                                                   \
+    }
+
+HUD_DELETING_DTOR(00011FD0, 0x008290A8, 0x14)              // HudCompHealth
+HUD_DELETING_DTOR(00012010, 0x00828DDC, 0x0C, 0x10)        // HudCompAmmo
+HUD_DELETING_DTOR(00012050, 0x008287E4, 0x10, 0x08, 0x0C)  // HudCompGrenades
+HUD_DELETING_DTOR(000120A0, 0x00829D28, 0x08, 0x0C)        // HudCompWeaponName
+HUD_DELETING_DTOR(000120E0, 0x00829D0C, 0x218)             // HudCompHint
+
+// HudCompTankShells: no children
+DECOMP_FUNC(00012400) {
+    ctx.eax = decomp::HudComp_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x008286FC, {});
+    ctx.esp += 4 + 4;
+}
+
+// HudManager: HudManager_Dtor, then freed by the flags
+DECOMP_FUNC(000123B0) {
+    decomp::HudManager_Dtor(ctx.ecx);
+    ctx.eax = decomp::DeleteIfFlagged(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// HudCompGrenadeCook: its destructor (this in edi), then freed by the flags
+DECOMP_FUNC(00012420) {
+    decomp::HudCompGrenadeCook_Dtor(ctx.ecx);
+    ctx.eax = decomp::DeleteIfFlagged(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// HudCompCompass: its destructor (this in esi), then freed by the flags
+DECOMP_FUNC(00012440) {
+    decomp::HudCompCompass_Dtor(ctx.ecx);
+    ctx.eax = decomp::DeleteIfFlagged(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// this in esi
+DECOMP_FUNC(00318380) {
+    decomp::HudCompCompass_Dtor(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// this in edi
+DECOMP_FUNC(00318F30) {
+    decomp::HudCompGrenadeCook_Dtor(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// this in ecx
+DECOMP_FUNC(00319F20) {
+    decomp::HudManager_Dtor(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the compass in ebx, the marker in esi, the distance in xmm0; the angle, pulse start and pulse flag on the stack
+// (ret 0x0c)
+DECOMP_FUNC(00337810) {
+    decomp::HudCompCompass_PlaceMarker(ctx.ebx, ctx.esi, ctx.xmm[0].f[0], decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1),
+                                       uint8_t(decomp::Arg(ctx, 2)), ctx.esp + 4);
+    ctx.esp += 4 + 0x0C;
+}
+
+// the compass in eax
+DECOMP_FUNC(003379B0) {
+    decomp::HudCompCompass_UpdateObjectives(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from cg_setup.cpp ----
+// The client game's leftovers, decompiled: the ammo HUD set up from its panel, the bomber map drawn, the effects
+// restarted, and the client game shut down.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+
+// the game's stack depth for the life of the scope with its registers pushed, as the function's own pushes do
+struct Frame {
+    uint32_t saved;
+    Frame(std::initializer_list<uint32_t> values) : saved(t_ctx->esp) {
+        for (const uint32_t v : values) {
+            t_ctx->esp -= 4;
+            kernel::W32(t_ctx->esp, v);
+        }
+    }
+    ~Frame() { t_ctx->esp = saved; }
+};
+
+// a method of a game object by its vtable slot (thiscall: the object in ecx)
+uint32_t VCall(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> args = {}) {
+    return CallReg(&X86Context::ecx, object, at<uint32_t>(at<uint32_t>(object, 0), slot), args);
+}
+
+// HudCompAmmo_Setup (thiscall; the HUD panel on the stack, ret 4): the "hudammo" picture of the panel's pictures
+// (0x321650, the panel in eax) kept at +8; the "clipammo" and "totalammo" texts (0x3215c0, the name in ebx) at +0xc
+// and +0x10, each coloured 0xffb8b89b (+0x90) and scaled 0.6 (+0x60). The colour and the scale are built in the
+// argument's own slot, as the game's code does; eax the last call's
+uint32_t HudCompAmmo_Setup(uint32_t comp, uint32_t panel) {
+    X86Context& c = *t_ctx;
+    const uint32_t slot = c.esp + 4;
+    Frame frame({c.ebx, c.esi, c.edi});
+    at<uint32_t>(comp, 8) = CallRegs(0x00321650, {{&X86Context::eax, panel}}, {0x0082DEF4});  // "hudammo"
+    const uint32_t clip = CallReg(&X86Context::ebx, 0x0082DEE8, 0x003215C0, {panel});    // "clipammo"
+    kernel::W32(slot, 0xFFB8B89B);
+    at<uint32_t>(comp, 0xC) = clip;
+    VCall(clip, 0x90, {0xFFB8B89B});
+    VCall(at<uint32_t>(comp, 0xC), 0x60, {0x3F19999A});
+    const uint32_t total = CallReg(&X86Context::ebx, 0x0082DEDC, 0x003215C0, {panel});  // "totalammo"
+    kernel::W32(slot, 0xFFB8B89B);
+    at<uint32_t>(comp, 0x10) = total;
+    VCall(total, 0x90, {0xFFB8B89B});
+    kernel::W32(slot, 0x3F19999A);
+    return VCall(at<uint32_t>(comp, 0x10), 0x60, {0x3F19999A});
+}
+
+// the draw state reset for a pass of 2D pictures: 0x62fc0, 0x5e430, 0x5e4b0 and 0x5e490, each with 0
+void ResetDrawState() {
+    Call(0x00062FC0, {0});
+    Call(0x0005E430, {0});
+    Call(0x0005E4B0, {0});
+    Call(0x0005E490, {0});
+}
+
+// HudCompBomberMap_Draw (thiscall): while shown (+4) and with its map (+0x30): the map, then its ten markers (+8..)
+// drawn (+0x44), the draw state popped (0x5e730); then its three overlay pictures (+0x34, +0x38, +0x3c) the same
+// way. eax the last call's, else as the tests leave it
+uint32_t HudCompBomberMap_Draw(uint32_t comp, uint32_t eax) {
+    X86Context& c = *t_ctx;
+    Frame frame({c.esi});
+    if (at<uint8_t>(comp, 4) == 0) return (eax & ~0xFFu);
+    if (at<uint32_t>(comp, 0x30) == 0) return 0;
+    Frame regs({c.ebx, c.edi});
+    ResetDrawState();
+    VCall(at<uint32_t>(comp, 0x30), 0x44);
+    for (uint32_t i = 0; i < 10; i++) VCall(at<uint32_t>(comp, 8 + i * 4), 0x44);
+    Call(0x0005E730, {});
+    ResetDrawState();
+    VCall(at<uint32_t>(comp, 0x34), 0x44);
+    VCall(at<uint32_t>(comp, 0x38), 0x44);
+    VCall(at<uint32_t>(comp, 0x3C), 0x44);
+    return Call(0x0005E730, {});
+}
+}  // namespace
+}  // namespace
+
+// the component in ecx; the panel on the stack (ret 4)
+DECOMP_FUNC(003244C0) {
+    ctx.eax = decomp::HudCompAmmo_Setup(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the component in ecx
+DECOMP_FUNC(00310D60) {
+    ctx.eax = decomp::HudCompBomberMap_Draw(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from fe_hud_r22.cpp ----
+// Front end and HUD screen functions (agent 1, round 22): the HUD components' setups (use hint, tank icon, health),
+// the led pulse and a component's show/hide, a profile slot made current, the save space check, a localized texture
+// lookup, the tween of an element, the bonus viewer's close, the pause menu's resume, restart and reboot, and the
+// screens' entry, exit, update, command and message functions around them.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written instruction for instruction (each line has the instruction it comes from): every register the game's code
+// sets is set the same way, pushes land where the game's do, calls are made with the game's return addresses (methods
+// through their vtables, as the game does), and the branches are the game's.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// st(i) of the x87 stack
+inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+// fstp dword [a]: st0 stored as a float and popped
+inline void FstpF(X86Context& c, uint32_t a) {
+    kernel::G<float>(a) = float(ST(c, 0));
+    x87_pop(c);
+}
+// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
+// bit 1 is always set, sf and af clear)
+inline uint32_t LahfOf(double a, double b) {
+    const bool un = a != a || b != b;
+    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
+}
+// the parity flag: set when the low byte of a result has an even number of bits set
+inline bool EvenParity(uint32_t v) {
+    v &= 0xFF;
+    v ^= v >> 4;
+    v ^= v >> 2;
+    v ^= v >> 1;
+    return !(v & 1);
+}
+}  // namespace
+
+// HudCompUseHint_Setup (00323970): the use hint component (ecx; the HUD panel on the stack, ret 4): its pictures hint_usable (+0xc), hint_health (+8), hud_ammo2.tga (+0x10) and hint_usable_MG (+0x14), and a copy of the panel's Press[Use] text (0x98 bytes, UIText_Construct 0x320690, sized and placed from the original's vtable getters) kept at +0x218, set to layer 3 and coloured white (its vtable +0x90, jumped to)
+void HudCompUseHint_Setup(X86Context& c) {
+    Push(c, c.ebx);  // 00323970 push ebx
+    Push(c, c.esi);  // 00323971 push esi
+    c.esi = R32(c.esp + 0xCu);  // 00323972 mov esi, [esp+0x0C]
+    Push(c, c.edi);  // 00323976 push edi
+    Push(c, 0x82DC4Cu);  // 00323977 push 0x82DC4C
+    c.eax = c.esi;  // 0032397C mov eax, esi
+    c.edi = c.ecx;  // 0032397E mov edi, ecx
+    CallAt(c, 0x00321650, 0x00323985);  // 00323980 call 0x00321650
+    W32(c.edi + 0xCu, c.eax);  // 00323985 mov [edi+0x0C], eax
+    Push(c, 0x82DC40u);  // 00323988 push 0x82DC40
+    c.eax = c.esi;  // 0032398D mov eax, esi
+    CallAt(c, 0x00321650, 0x00323994);  // 0032398F call 0x00321650
+    W32(c.edi + 0x8u, c.eax);  // 00323994 mov [edi+0x08], eax
+    Push(c, 0x82DC30u);  // 00323997 push 0x82DC30
+    c.eax = c.esi;  // 0032399C mov eax, esi
+    CallAt(c, 0x00321650, 0x003239A3);  // 0032399E call 0x00321650
+    W32(c.edi + 0x10u, c.eax);  // 003239A3 mov [edi+0x10], eax
+    Push(c, 0x82DC20u);  // 003239A6 push 0x82DC20
+    c.eax = c.esi;  // 003239AB mov eax, esi
+    CallAt(c, 0x00321650, 0x003239B2);  // 003239AD call 0x00321650
+    Push(c, c.esi);  // 003239B2 push esi
+    c.ebx = 0x82DC14u;  // 003239B3 mov ebx, 0x82DC14
+    W32(c.edi + 0x14u, c.eax);  // 003239B8 mov [edi+0x14], eax
+    CallAt(c, 0x003215C0, 0x003239C0);  // 003239BB call 0x003215C0
+    Push(c, 0x98u);  // 003239C0 push 0x98
+    c.esi = c.eax;  // 003239C5 mov esi, eax
+    CallAt(c, 0x00042C10, 0x003239CC);  // 003239C7 call 0x00042C10
+    c.ebx = c.eax;  // 003239CC mov ebx, eax
+    c.esp = c.esp + 0x4u;  // 003239CE add esp, 0x04
+    if (c.ebx != 0) {  // 003239D3 jz 0x00323A2C
+        c.eax = R32(c.esi);  // 003239D5 mov eax, [esi]
+        c.ecx = c.esp + 0x10u;  // 003239D7 lea ecx, [esp+0x10]
+        Push(c, c.ecx);  // 003239DB push ecx
+        c.ecx = c.esi;  // 003239DC mov ecx, esi
+        CallAt(c, R32(c.eax + 0xB4u), 0x003239E4);  // 003239DE call [eax+0xB4]
+        c.edx = R32(c.eax);  // 003239E4 mov edx, [eax]
+        c.eax = R32(c.esi);  // 003239E6 mov eax, [esi]
+        Push(c, c.edx);  // 003239E8 push edx
+        c.ecx = c.esi;  // 003239E9 mov ecx, esi
+        CallAt(c, R32(c.eax + 0xA4u), 0x003239F1);  // 003239EB call [eax+0xA4]
+        c.edx = R32(c.esi);  // 003239F1 mov edx, [esi]
+        Push(c, c.ecx);  // 003239F3 push ecx
+        FstpF(c, c.esp);  // 003239F4 fstp [esp]
+        Push(c, 0x0u);  // 003239F7 push 0x00
+        Push(c, 0x0u);  // 003239F9 push 0x00
+        c.ecx = c.esi;  // 003239FB mov ecx, esi
+        CallAt(c, R32(c.edx + 0xCCu), 0x00323A03);  // 003239FD call [edx+0xCC]
+        c.eax = R32(c.esi);  // 00323A03 mov eax, [esi]
+        Push(c, c.ecx);  // 00323A05 push ecx
+        c.ecx = c.esi;  // 00323A06 mov ecx, esi
+        FstpF(c, c.esp);  // 00323A08 fstp [esp]
+        CallAt(c, R32(c.eax + 0xC8u), 0x00323A11);  // 00323A0B call [eax+0xC8]
+        c.edx = R32(c.esi);  // 00323A11 mov edx, [esi]
+        Push(c, c.ecx);  // 00323A13 push ecx
+        c.ecx = c.esi;  // 00323A14 mov ecx, esi
+        FstpF(c, c.esp);  // 00323A16 fstp [esp]
+        CallAt(c, R32(c.edx + 0xB0u), 0x00323A1F);  // 00323A19 call [edx+0xB0]
+        Push(c, c.eax);  // 00323A1F push eax
+        Push(c, c.ebx);  // 00323A20 push ebx
+        c.ecx = 0u;  // 00323A21 xor ecx, ecx
+        c.edx = 0u;  // 00323A23 xor edx, edx
+        CallAt(c, 0x00320690, 0x00323A2A);  // 00323A25 call 0x00320690
+        goto loc_00323A2E;  // 00323A2A jmp 0x00323A2E
+    }
+    c.eax = 0u;  // 00323A2C xor eax, eax
+loc_00323A2E:
+    W32(c.edi + 0x218u, c.eax);  // 00323A2E mov [edi+0x218], eax
+    c.edx = R32(c.eax);  // 00323A34 mov edx, [eax]
+    Push(c, 0x3u);  // 00323A36 push 0x03
+    c.ecx = c.eax;  // 00323A38 mov ecx, eax
+    CallAt(c, R32(c.edx + 0x13Cu), 0x00323A40);  // 00323A3A call [edx+0x13C]
+    c.ecx = R32(c.edi + 0x218u);  // 00323A40 mov ecx, [edi+0x218]
+    SetLow8(c.eax, 0xFFu);  // 00323A46 mov al, 0xFF
+    c.edi = Pop(c);  // 00323A48 pop edi
+    W8(c.esp + 0xCu, uint8_t((c.eax & 0xFF)));  // 00323A49 mov byte ptr [esp+0x0C], al
+    W8(c.esp + 0xDu, uint8_t((c.eax & 0xFF)));  // 00323A4D mov byte ptr [esp+0x0D], al
+    W8(c.esp + 0xEu, uint8_t((c.eax & 0xFF)));  // 00323A51 mov byte ptr [esp+0x0E], al
+    W8(c.esp + 0xFu, uint8_t((c.eax & 0xFF)));  // 00323A55 mov byte ptr [esp+0x0F], al
+    c.eax = R32(c.ecx);  // 00323A59 mov eax, [ecx]
+    c.edx = R32(c.esp + 0xCu);  // 00323A5B mov edx, [esp+0x0C]
+    c.esi = Pop(c);  // 00323A5F pop esi
+    c.ebx = Pop(c);  // 00323A60 pop ebx
+    W32(c.esp + 0x4u, c.edx);  // 00323A61 mov [esp+0x04], edx
+    return Jump(c, R32(c.eax + 0x90u));  // 00323A65 jmp [eax+0x90]
+}
+
+// HudCompLed_Update (00323730): the led1 picture of a component (ecx; dt on the stack, ret 4) while it is shown (+4) with a panel (+8): the timer +0xec run down by dt to 0, and the picture's alpha (its vtable +0x7c, jumped to) 1 at 0, else a triangle wave of the timer over the four bounds 0x83ed38, 0x83eeb8, 0x83eb10, 0x83ecb0
+void HudCompLed_Update(X86Context& c) {
+    double da = 0, db = 0;
+    SetLow8(c.eax, uint32_t(R8(c.ecx + 0x4u)));  // 00323730 mov al, byte ptr [ecx+0x04]
+    if ((c.eax & 0xFF) == 0) goto loc_00323799;  // 00323735 jz 0x00323799
+    c.edx = R32(c.ecx + 0x8u);  // 00323737 mov edx, [ecx+0x08]
+    if (c.edx == 0) goto loc_00323799;  // 0032373C jz 0x00323799
+    LoadSS(c, 1, R32(c.ecx + 0xECu));  // 0032373E movss xmm1, dword ptr [ecx+0xEC]
+    c.xmm[0] = X86Xmm{};  // 00323746 xorps xmm0, xmm0
+    SetHigh8(c.eax, LahfOf(c.xmm[1].f[0], c.xmm[0].f[0]));  // 0032374C lahf
+    if (!EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 00323750 jp 0x0032376D
+        Push(c, 0x82DAF4u);  // 00323752 push 0x82DAF4
+        c.eax = c.edx;  // 00323757 mov eax, edx
+        CallAt(c, 0x00321650, 0x0032375E);  // 00323759 call 0x00321650
+        c.edx = R32(c.eax);  // 0032375E mov edx, [eax]
+        W32(c.esp + 0x4u, 0x3F800000u);  // 00323760 mov dword ptr [esp+0x04], 0x3F800000
+        c.ecx = c.eax;  // 00323768 mov ecx, eax
+        return Jump(c, R32(c.edx + 0x7Cu));  // 0032376A jmp [edx+0x7C]
+    }
+    LoadSS(c, 1, R32(c.ecx + 0xECu));  // 0032376D movss xmm1, dword ptr [ecx+0xEC]
+    if (c.xmm[1].f[0] > c.xmm[0].f[0]) {  // 00323778 jbe 0x00323788
+        c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.esp + 0x4u);  // 0032377A subss xmm1, [esp+0x04]
+        W32(c.ecx + 0xECu, c.xmm[1].u[0]);  // 00323780 movss [ecx+0xEC], xmm1
+    }
+    if (!(c.xmm[0].f[0] > F(c.ecx + 0xECu))) goto loc_0032379C;  // 0032378F jbe 0x0032379C
+    W32(c.ecx + 0xECu, c.xmm[0].u[0]);  // 00323791 movss [ecx+0xEC], xmm0
+loc_00323799:
+    return Ret(c, 0x4);  // 00323799 ret 0x04
+loc_0032379C:
+    x87_push(c, double(F(c.ecx + 0xECu)));  // 0032379C fld [ecx+0xEC]
+    { uint32_t ea = (uint32_t)(0x83ED38u); x87_push(c, kernel::G<double>(ea)); }  // 003237A2 fld [0x0083ED38]
+    da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 003237A8 fcomip st0, st1
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 003237AA fstp st0
+    if (!(da >= db)) goto loc_003237D0;  // 003237AC jb 0x003237D0
+    { uint32_t ea = (uint32_t)(0x83EEB8u); x87_push(c, kernel::G<double>(ea)); }  // 003237AE fld [0x0083EEB8]
+    x87_push(c, double(F(c.ecx + 0xECu)));  // 003237B4 fld [ecx+0xEC]
+    da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 003237BA fcomip st0, st1
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 003237BC fstp st0
+    if (!(da > db)) goto loc_003237D0;  // 003237BE jbe 0x003237D0
+    x87_push(c, double(F(c.ecx + 0xECu)));  // 003237C0 fld [ecx+0xEC]
+    { uint32_t ea = (uint32_t)(0x83EEB8u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 003237C6 fsub [0x0083EEB8]
+    { double s = ST(c, 0); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 003237CC fadd st0, st0
+    goto loc_00323844;  // 003237CE jmp 0x00323844
+loc_003237D0:
+    x87_push(c, double(F(c.ecx + 0xECu)));  // 003237D0 fld [ecx+0xEC]
+    { uint32_t ea = (uint32_t)(0x83EEB8u); x87_push(c, kernel::G<double>(ea)); }  // 003237D6 fld [0x0083EEB8]
+    da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 003237DC fcomip st0, st1
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 003237DE fstp st0
+    if (!(da >= db)) goto loc_00323802;  // 003237E0 jb 0x00323802
+    { uint32_t ea = (uint32_t)(0x83EB10u); x87_push(c, kernel::G<double>(ea)); }  // 003237E2 fld [0x0083EB10]
+    x87_push(c, double(F(c.ecx + 0xECu)));  // 003237E8 fld [ecx+0xEC]
+    da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 003237EE fcomip st0, st1
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 003237F0 fstp st0
+    if (!(da > db)) goto loc_00323802;  // 003237F2 jbe 0x00323802
+    x87_push(c, double(F(c.ecx + 0xECu)));  // 003237F4 fld [ecx+0xEC]
+    { uint32_t ea = (uint32_t)(0x83EB10u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 003237FA fsub [0x0083EB10]
+    goto loc_0032383C;  // 00323800 jmp 0x0032383C
+loc_00323802:
+    x87_push(c, double(F(c.ecx + 0xECu)));  // 00323802 fld [ecx+0xEC]
+    { uint32_t ea = (uint32_t)(0x83EB10u); x87_push(c, kernel::G<double>(ea)); }  // 00323808 fld [0x0083EB10]
+    da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0032380E fcomip st0, st1
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00323810 fstp st0
+    if (!(da >= db)) goto loc_00323836;  // 00323812 jb 0x00323836
+    { uint32_t ea = (uint32_t)(0x83ECB0u); x87_push(c, kernel::G<double>(ea)); }  // 00323814 fld [0x0083ECB0]
+    x87_push(c, double(F(c.ecx + 0xECu)));  // 0032381A fld [ecx+0xEC]
+    da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 00323820 fcomip st0, st1
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00323822 fstp st0
+    if (!(da > db)) goto loc_00323836;  // 00323824 jbe 0x00323836
+    x87_push(c, double(F(c.ecx + 0xECu)));  // 00323826 fld [ecx+0xEC]
+    { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 0032382C fsub [0x0083ECB0]
+    { double s = ST(c, 0); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 00323832 fadd st0, st0
+    goto loc_00323844;  // 00323834 jmp 0x00323844
+loc_00323836:
+    x87_push(c, double(F(c.ecx + 0xECu)));  // 00323836 fld [ecx+0xEC]
+loc_0032383C:
+    { double s = ST(c, 0); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0032383C fadd st0, st0
+    { uint32_t ea = (uint32_t)(0x83EB10u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (s - d)); }  // 0032383E fsubr [0x0083EB10]
+loc_00323844:
+    Push(c, 0x82DAF4u);  // 00323844 push 0x82DAF4
+    FstpF(c, c.esp + 0x8u);  // 00323849 fstp [esp+0x08]
+    c.eax = c.edx;  // 0032384D mov eax, edx
+    CallAt(c, 0x00321650, 0x00323854);  // 0032384F call 0x00321650
+    c.ecx = R32(c.esp + 0x4u);  // 00323854 mov ecx, [esp+0x04]
+    c.edx = R32(c.eax);  // 00323858 mov edx, [eax]
+    W32(c.esp + 0x4u, c.ecx);  // 0032385A mov [esp+0x04], ecx
+    c.ecx = c.eax;  // 0032385E mov ecx, eax
+    return Jump(c, R32(c.edx + 0x7Cu));  // 00323860 jmp [edx+0x7C]
+}
+
+// HudCompTankIcon_Setup (00323FA0): the tank icon component (ecx; the HUD panel on the stack, ret 4): the stance_stand picture's position read, two pictures made (0x40 bytes each, 0x317050: Tank_Base at +8, Tank_Turret at +0xc), each given its texture (tankbody, tankturret: vtable +0x3c with a white colour and a unit square) and placed by the stance picture with offsets 0x83eb5c, 0x83ece8 and 0x83eed0 (vtable +0x8c)
+void HudCompTankIcon_Setup(X86Context& c) {
+    c.esp = c.esp - 0x44u;  // 00323FA0 sub esp, 0x44
+    c.eax = R32(c.esp + 0x48u);  // 00323FA3 mov eax, [esp+0x48]
+    Push(c, c.esi);  // 00323FA7 push esi
+    Push(c, c.edi);  // 00323FA8 push edi
+    Push(c, 0x82DF98u);  // 00323FA9 push 0x82DF98
+    c.edi = c.ecx;  // 00323FAE mov edi, ecx
+    CallAt(c, 0x00321650, 0x00323FB5);  // 00323FB0 call 0x00321650
+    c.esi = c.eax;  // 00323FB5 mov esi, eax
+    c.eax = R32(c.esi);  // 00323FB7 mov eax, [esi]
+    c.ecx = c.esi;  // 00323FB9 mov ecx, esi
+    CallAt(c, R32(c.eax + 0x9Cu), 0x00323FC1);  // 00323FBB call [eax+0x9C]
+    FstpF(c, c.esp + 0x8u);  // 00323FC1 fstp [esp+0x08]
+    c.edx = R32(c.esi);  // 00323FC5 mov edx, [esi]
+    c.ecx = c.esi;  // 00323FC7 mov ecx, esi
+    CallAt(c, R32(c.edx + 0xA0u), 0x00323FCF);  // 00323FC9 call [edx+0xA0]
+    FstpF(c, c.esp + 0x50u);  // 00323FCF fstp [esp+0x50]
+    c.xmm[0] = X86Xmm{};  // 00323FD3 xorps xmm0, xmm0
+    LoadSS(c, 1, R32(0x830C1Cu));  // 00323FD6 movss xmm1, dword ptr [0x00830C1C]
+    SetLow8(c.eax, 0xFFu);  // 00323FDE mov al, 0xFF
+    Push(c, 0x40u);  // 00323FE0 push 0x40
+    W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 00323FE2 movss [esp+0x20], xmm0
+    W32(c.esp + 0x24u, c.xmm[0].u[0]);  // 00323FE8 movss [esp+0x24], xmm0
+    W32(c.esp + 0x28u, c.xmm[0].u[0]);  // 00323FEE movss [esp+0x28], xmm0
+    W32(c.esp + 0x2Cu, c.xmm[1].u[0]);  // 00323FF4 movss [esp+0x2C], xmm1
+    W32(c.esp + 0x30u, c.xmm[0].u[0]);  // 00323FFA movss [esp+0x30], xmm0
+    W32(c.esp + 0x34u, c.xmm[0].u[0]);  // 00324000 movss [esp+0x34], xmm0
+    W32(c.esp + 0x38u, c.xmm[0].u[0]);  // 00324006 movss [esp+0x38], xmm0
+    W32(c.esp + 0x3Cu, c.xmm[1].u[0]);  // 0032400C movss [esp+0x3C], xmm1
+    W32(c.esp + 0x40u, c.xmm[0].u[0]);  // 00324012 movss [esp+0x40], xmm0
+    W32(c.esp + 0x44u, c.xmm[1].u[0]);  // 00324018 movss [esp+0x44], xmm1
+    W32(c.esp + 0x48u, c.xmm[1].u[0]);  // 0032401E movss [esp+0x48], xmm1
+    W32(c.esp + 0x4Cu, c.xmm[0].u[0]);  // 00324024 movss [esp+0x4C], xmm0
+    W8(c.esp + 0x10u, uint8_t((c.eax & 0xFF)));  // 0032402A mov byte ptr [esp+0x10], al
+    W8(c.esp + 0x11u, uint8_t((c.eax & 0xFF)));  // 0032402E mov byte ptr [esp+0x11], al
+    W8(c.esp + 0x12u, uint8_t((c.eax & 0xFF)));  // 00324032 mov byte ptr [esp+0x12], al
+    W8(c.esp + 0x13u, uint8_t((c.eax & 0xFF)));  // 00324036 mov byte ptr [esp+0x13], al
+    W8(c.esp + 0x14u, uint8_t((c.eax & 0xFF)));  // 0032403A mov byte ptr [esp+0x14], al
+    W8(c.esp + 0x15u, uint8_t((c.eax & 0xFF)));  // 0032403E mov byte ptr [esp+0x15], al
+    W8(c.esp + 0x16u, uint8_t((c.eax & 0xFF)));  // 00324042 mov byte ptr [esp+0x16], al
+    W8(c.esp + 0x17u, uint8_t((c.eax & 0xFF)));  // 00324046 mov byte ptr [esp+0x17], al
+    W8(c.esp + 0x18u, uint8_t((c.eax & 0xFF)));  // 0032404A mov byte ptr [esp+0x18], al
+    W8(c.esp + 0x19u, uint8_t((c.eax & 0xFF)));  // 0032404E mov byte ptr [esp+0x19], al
+    W8(c.esp + 0x1Au, uint8_t((c.eax & 0xFF)));  // 00324052 mov byte ptr [esp+0x1A], al
+    W8(c.esp + 0x1Bu, uint8_t((c.eax & 0xFF)));  // 00324056 mov byte ptr [esp+0x1B], al
+    W8(c.esp + 0x1Cu, uint8_t((c.eax & 0xFF)));  // 0032405A mov byte ptr [esp+0x1C], al
+    W8(c.esp + 0x1Du, uint8_t((c.eax & 0xFF)));  // 0032405E mov byte ptr [esp+0x1D], al
+    W8(c.esp + 0x1Eu, uint8_t((c.eax & 0xFF)));  // 00324062 mov byte ptr [esp+0x1E], al
+    W8(c.esp + 0x1Fu, uint8_t((c.eax & 0xFF)));  // 00324066 mov byte ptr [esp+0x1F], al
+    CallAt(c, 0x00042C10, 0x0032406F);  // 0032406A call 0x00042C10
+    c.esp = c.esp + 0x4u;  // 0032406F add esp, 0x04
+    if (c.eax != 0) {  // 00324074 jz 0x00324084
+        Push(c, 0x82DD30u);  // 00324076 push 0x82DD30
+        c.esi = c.eax;  // 0032407B mov esi, eax
+        CallAt(c, 0x00317050, 0x00324082);  // 0032407D call 0x00317050
+        goto loc_00324086;  // 00324082 jmp 0x00324086
+    }
+    c.eax = 0u;  // 00324084 xor eax, eax
+loc_00324086:
+    Push(c, 0x40u);  // 00324086 push 0x40
+    W32(c.edi + 0x8u, c.eax);  // 00324088 mov [edi+0x08], eax
+    CallAt(c, 0x00042C10, 0x00324090);  // 0032408B call 0x00042C10
+    c.esp = c.esp + 0x4u;  // 00324090 add esp, 0x04
+    if (c.eax != 0) {  // 00324095 jz 0x003240A5
+        Push(c, 0x82DD24u);  // 00324097 push 0x82DD24
+        c.esi = c.eax;  // 0032409C mov esi, eax
+        CallAt(c, 0x00317050, 0x003240A3);  // 0032409E call 0x00317050
+        goto loc_003240A7;  // 003240A3 jmp 0x003240A7
+    }
+    c.eax = 0u;  // 003240A5 xor eax, eax
+loc_003240A7:
+    c.ecx = R32(c.edi + 0x8u);  // 003240A7 mov ecx, [edi+0x08]
+    Push(c, 0x82DD18u);  // 003240AA push 0x82DD18
+    Push(c, 0x0u);  // 003240AF push 0x00
+    Push(c, 0x7u);  // 003240B1 push 0x07
+    c.edx = c.esp + 0x18u;  // 003240B3 lea edx, [esp+0x18]
+    Push(c, c.edx);  // 003240B7 push edx
+    c.edx = c.esp + 0x2Cu;  // 003240B8 lea edx, [esp+0x2C]
+    W32(c.edi + 0xCu, c.eax);  // 003240BC mov [edi+0x0C], eax
+    c.eax = R32(c.ecx);  // 003240BF mov eax, [ecx]
+    Push(c, c.edx);  // 003240C1 push edx
+    CallAt(c, R32(c.eax + 0x3Cu), 0x003240C5);  // 003240C2 call [eax+0x3C]
+    c.ecx = R32(c.edi + 0xCu);  // 003240C5 mov ecx, [edi+0x0C]
+    c.eax = R32(c.ecx);  // 003240C8 mov eax, [ecx]
+    Push(c, 0x82DD0Cu);  // 003240CA push 0x82DD0C
+    Push(c, 0x0u);  // 003240CF push 0x00
+    Push(c, 0x7u);  // 003240D1 push 0x07
+    c.edx = c.esp + 0x18u;  // 003240D3 lea edx, [esp+0x18]
+    Push(c, c.edx);  // 003240D7 push edx
+    c.edx = c.esp + 0x2Cu;  // 003240D8 lea edx, [esp+0x2C]
+    Push(c, c.edx);  // 003240DC push edx
+    CallAt(c, R32(c.eax + 0x3Cu), 0x003240E0);  // 003240DD call [eax+0x3C]
+    x87_push(c, double(F(c.esp + 0x8u)));  // 003240E0 fld [esp+0x08]
+    LoadSS(c, 0, R32(c.esp + 0x50u));  // 003240E4 movss xmm0, dword ptr [esp+0x50]
+    { uint32_t ea = (uint32_t)(0x83EB5Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 003240EA fadd [0x0083EB5C]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83ECE8u);  // 003240F0 subss xmm0, [0x0083ECE8]
+    c.ecx = R32(c.edi + 0x8u);  // 003240F8 mov ecx, [edi+0x08]
+    c.eax = R32(c.ecx);  // 003240FB mov eax, [ecx]
+    FstpF(c, c.esp + 0x8u);  // 003240FD fstp [esp+0x08]
+    c.esi = R32(c.esp + 0x8u);  // 00324101 mov esi, [esp+0x08]
+    W32(c.esp + 0x50u, c.xmm[0].u[0]);  // 00324105 movss [esp+0x50], xmm0
+    c.edx = R32(c.esp + 0x50u);  // 0032410B mov edx, [esp+0x50]
+    Push(c, c.edx);  // 0032410F push edx
+    Push(c, c.esi);  // 00324110 push esi
+    CallAt(c, R32(c.eax + 0x8Cu), 0x00324117);  // 00324111 call [eax+0x8C]
+    c.ecx = R32(c.edi + 0xCu);  // 00324117 mov ecx, [edi+0x0C]
+    LoadSS(c, 0, R32(c.esp + 0x50u));  // 0032411A movss xmm0, dword ptr [esp+0x50]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EED0u);  // 00324120 subss xmm0, [0x0083EED0]
+    c.eax = R32(c.ecx);  // 00324128 mov eax, [ecx]
+    Push(c, c.ecx);  // 0032412A push ecx
+    W32(c.esp, c.xmm[0].u[0]);  // 0032412B movss [esp], xmm0
+    Push(c, c.esi);  // 00324130 push esi
+    CallAt(c, R32(c.eax + 0x8Cu), 0x00324137);  // 00324131 call [eax+0x8C]
+    c.edi = Pop(c);  // 00324137 pop edi
+    c.esi = Pop(c);  // 00324138 pop esi
+    c.esp = c.esp + 0x44u;  // 00324139 add esp, 0x44
+    return Ret(c, 0x4);  // 0032413C ret 0x04
+}
+
+// HudCompHealth_Setup (00324560): the health component (ecx; the HUD panel on the stack, ret 4): the hudhealthbar (+8), hudhealthback (+0xc) and hudhealthcross (+0x10) pictures, and a 0x40-byte bar object made (vtable 0x82a2c0, kept at +0x14) on the bar picture, its width set from its own width getter plus 1
+void HudCompHealth_Setup(X86Context& c) {
+    Push(c, c.ebx);  // 00324560 push ebx
+    Push(c, c.esi);  // 00324561 push esi
+    c.esi = R32(c.esp + 0xCu);  // 00324562 mov esi, [esp+0x0C]
+    Push(c, c.edi);  // 00324566 push edi
+    Push(c, 0x82DF1Cu);  // 00324567 push 0x82DF1C
+    c.eax = c.esi;  // 0032456C mov eax, esi
+    c.edi = c.ecx;  // 0032456E mov edi, ecx
+    CallAt(c, 0x00321650, 0x00324575);  // 00324570 call 0x00321650
+    W32(c.edi + 0x8u, c.eax);  // 00324575 mov [edi+0x08], eax
+    Push(c, 0x82DF0Cu);  // 00324578 push 0x82DF0C
+    c.eax = c.esi;  // 0032457D mov eax, esi
+    CallAt(c, 0x00321650, 0x00324584);  // 0032457F call 0x00321650
+    W32(c.edi + 0xCu, c.eax);  // 00324584 mov [edi+0x0C], eax
+    Push(c, 0x82DEFCu);  // 00324587 push 0x82DEFC
+    c.eax = c.esi;  // 0032458C mov eax, esi
+    CallAt(c, 0x00321650, 0x00324593);  // 0032458E call 0x00321650
+    Push(c, 0x40u);  // 00324593 push 0x40
+    W32(c.edi + 0x10u, c.eax);  // 00324595 mov [edi+0x10], eax
+    CallAt(c, 0x00042C10, 0x0032459D);  // 00324598 call 0x00042C10
+    c.esi = c.eax;  // 0032459D mov esi, eax
+    c.ebx = 0u;  // 0032459F xor ebx, ebx
+    c.esp = c.esp + 0x4u;  // 003245A1 add esp, 0x04
+    if (c.esi != c.ebx) {  // 003245A6 jz 0x00324609
+        LoadSS(c, 0, R32(0x83EB20u));  // 003245A8 movss xmm0, dword ptr [0x0083EB20]
+        W32(c.esi + 0x4u, c.xmm[0].u[0]);  // 003245B0 movss [esi+0x04], xmm0
+        LoadSS(c, 0, R32(0x922EB8u));  // 003245B5 movss xmm0, dword ptr [0x00922EB8]
+        W8(c.esi + 0x10u, uint8_t(0x4u));  // 003245BD mov byte ptr [esi+0x10], 0x04
+        W32(c.esi, 0x82A2C0u);  // 003245C1 mov dword ptr [esi], 0x82A2C0
+        W32(c.esi + 0x14u, c.xmm[0].u[0]);  // 003245C7 movss [esi+0x14], xmm0
+        W32(c.esi + 0x18u, c.xmm[0].u[0]);  // 003245CC movss [esi+0x18], xmm0
+        W32(c.esi + 0x1Cu, c.xmm[0].u[0]);  // 003245D1 movss [esi+0x1C], xmm0
+        Push(c, c.ebx);  // 003245D6 push ebx
+        c.ecx = c.esi + 0x3Cu;  // 003245D7 lea ecx, [esi+0x3C]
+        W32(c.esi + 0x20u, c.ebx);  // 003245DA mov [esi+0x20], ebx
+        W32(c.esi + 0x24u, c.ebx);  // 003245DD mov [esi+0x24], ebx
+        W32(c.esi + 0x28u, c.ebx);  // 003245E0 mov [esi+0x28], ebx
+        CallAt(c, 0x0011D5D0, 0x003245E8);  // 003245E3 call 0x0011D5D0
+        c.xmm[0] = X86Xmm{};  // 003245E8 xorps xmm0, xmm0
+        W32(c.esi + 0x30u, c.xmm[0].u[0]);  // 003245EB movss [esi+0x30], xmm0
+        LoadSS(c, 0, R32(0x83EB20u));  // 003245F0 movss xmm0, dword ptr [0x0083EB20]
+        W32(c.esi + 0x34u, c.xmm[0].u[0]);  // 003245F8 movss [esi+0x34], xmm0
+        W32(c.esi + 0x38u, c.xmm[0].u[0]);  // 003245FD movss [esi+0x38], xmm0
+        W32(c.esi + 0x2Cu, c.ebx);  // 00324602 mov [esi+0x2C], ebx
+        c.ecx = c.esi;  // 00324605 mov ecx, esi
+        goto loc_0032460B;  // 00324607 jmp 0x0032460B
+    }
+    c.ecx = 0u;  // 00324609 xor ecx, ecx
+loc_0032460B:
+    c.edx = R32(c.edi + 0x8u);  // 0032460B mov edx, [edi+0x08]
+    W32(c.edi + 0x14u, c.ecx);  // 0032460E mov [edi+0x14], ecx
+    c.eax = R32(c.ecx);  // 00324611 mov eax, [ecx]
+    Push(c, c.edx);  // 00324613 push edx
+    CallAt(c, R32(c.eax + 0x38u), 0x00324617);  // 00324614 call [eax+0x38]
+    c.ecx = R32(c.edi + 0x14u);  // 00324617 mov ecx, [edi+0x14]
+    c.esi = R32(c.ecx);  // 0032461A mov esi, [ecx]
+    CallAt(c, R32(c.esi + 0x28u), 0x0032461F);  // 0032461C call [esi+0x28]
+    { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0032461F fadd [0x0083EB20]
+    Push(c, c.ecx);  // 00324625 push ecx
+    c.ecx = R32(c.edi + 0x14u);  // 00324626 mov ecx, [edi+0x14]
+    FstpF(c, c.esp);  // 00324629 fstp [esp]
+    CallAt(c, R32(c.esi + 0x24u), 0x0032462F);  // 0032462C call [esi+0x24]
+    c.edi = Pop(c);  // 0032462F pop edi
+    c.esi = Pop(c);  // 00324630 pop esi
+    c.ebx = Pop(c);  // 00324631 pop ebx
+    return Ret(c, 0x4);  // 00324632 ret 0x04
+}
+
+// HudCompPair_SetShown (00318FB0): a HUD component's (ecx) two pictures (+8, +0xc) shown or hidden (the first argument's low byte) with the alpha (the second argument, a float) by 0x3166a0; its third element (+0x10) faded to 0.75 over 1 (vtable +0x5c, jumped to) when shown, else set to 1 (vtable +0x60); ret 8
+void HudCompPair_SetShown(X86Context& c) {
+    uint32_t ua = 0;
+    LoadSS(c, 3, R32(c.esp + 0x8u));  // 00318FB0 movss xmm3, dword ptr [esp+0x08]
+    Push(c, c.ebx);  // 00318FB6 push ebx
+    SetLow8(c.ebx, uint32_t(R8(c.esp + 0x8u)));  // 00318FB7 mov bl, byte ptr [esp+0x08]
+    Push(c, c.esi);  // 00318FBB push esi
+    c.esi = c.ecx;  // 00318FBC mov esi, ecx
+    c.edx = R32(c.esi + 0x8u);  // 00318FBE mov edx, [esi+0x08]
+    SetLow8(c.eax, (c.ebx & 0xFF));  // 00318FC1 mov al, bl
+    c.xmm[0] = c.xmm[3];  // 00318FC3 movaps xmm0, xmm3
+    CallAt(c, 0x003166A0, 0x00318FCB);  // 00318FC6 call 0x003166A0
+    c.edx = R32(c.esi + 0xCu);  // 00318FCB mov edx, [esi+0x0C]
+    SetLow8(c.eax, (c.ebx & 0xFF));  // 00318FCE mov al, bl
+    CallAt(c, 0x003166A0, 0x00318FD5);  // 00318FD0 call 0x003166A0
+    ua = (c.ebx & 0xFF);
+    c.ecx = R32(c.esi + 0x10u);  // 00318FD7 mov ecx, [esi+0x10]
+    if (ua != 0) {  // 00318FDA jz 0x00318FF3
+        c.eax = R32(c.ecx);  // 00318FDC mov eax, [ecx]
+        c.esi = Pop(c);  // 00318FDE pop esi
+        c.ebx = Pop(c);  // 00318FDF pop ebx
+        W32(c.esp + 0x8u, 0x3F800000u);  // 00318FE0 mov dword ptr [esp+0x08], 0x3F800000
+        W32(c.esp + 0x4u, 0x3F400000u);  // 00318FE8 mov dword ptr [esp+0x04], 0x3F400000
+        return Jump(c, R32(c.eax + 0x5Cu));  // 00318FF0 jmp [eax+0x5C]
+    }
+    c.edx = R32(c.ecx);  // 00318FF3 mov edx, [ecx]
+    Push(c, 0x3F800000u);  // 00318FF5 push 0x3F800000
+    CallAt(c, R32(c.edx + 0x60u), 0x00318FFD);  // 00318FFA call [edx+0x60]
+    c.esi = Pop(c);  // 00318FFD pop esi
+    c.ebx = Pop(c);  // 00318FFE pop ebx
+    return Ret(c, 0x8);  // 00318FFF ret 0x08
+}
+}  // namespace
+
+DECOMP_FUNC(00323970) { decomp::HudCompUseHint_Setup(ctx); }
+DECOMP_FUNC(00323730) { decomp::HudCompLed_Update(ctx); }
+DECOMP_FUNC(00323FA0) { decomp::HudCompTankIcon_Setup(ctx); }
+DECOMP_FUNC(00324560) { decomp::HudCompHealth_Setup(ctx); }
+DECOMP_FUNC(00318FB0) { decomp::HudCompPair_SetShown(ctx); }
+
+// ---- from fe_misc.cpp ----
+// Front-end leftovers, decompiled: the memory unit's "not enough blocks" message and the three free space checks that
+// show it, the profile keyboard's backspace, the HUD weapon name's construction, a save slot's (and every slot's) set
+// up, a profile's defaults, the profile menu's choice of a save slot and its slot texts, the autosave menu's slots
+// read, and the difficulty menu's set up.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+constexpr uint32_t X86Context::*kEcx_fe_misc = &X86Context::ecx;
+constexpr uint32_t X86Context::*kEsi = &X86Context::esi;
+
+constexpr uint32_t kAlloc = 0x00042C10;    // Z_Malloc (cdecl, the size)
+
+// the game's stack depth below the entry esp for the life of the scope (its pushes and locals), so the calls run on
+// the same stack addresses as in the game (the C library keeps a stack address in a global)
+struct Depth {
+    uint32_t saved;
+    explicit Depth(uint32_t bytes) : saved(t_ctx->esp) { t_ctx->esp -= bytes; }
+    ~Depth() { t_ctx->esp = saved; }
+};
+
+// HudCompWeaponName_Ctor (edi the component): its vtable 0x829d28 and visible flag set, its text made (0x60 bytes,
+// UIText_Construct 0x315b10: at 538, 362, depth 7, scale 0x3f0a3d71, 0x20 by 0x40, the colour b2 cf d2 ff) and its
+// icon picture (0x40 bytes, 0x317050 with 0x82ddf0); the weapon -1, the shown flag 0. Answers the component
+uint32_t HudCompWeaponName_Ctor(uint32_t self) {
+    Depth d(8);  // push ecx (the colour), push esi
+    at<uint8_t>(self, 4) = 1;
+    at<uint32_t>(self, 0) = 0x00829D28;
+    uint32_t text = Call(kAlloc, {0x60});
+    if (text != 0) {
+        const uint32_t colour = 0xFFD2CFB2u;
+        kernel::W32(d.saved - 4, colour);
+        text = CallRegs(0x00315B10, {{kEcx_fe_misc, colour}, {kEsi, text}},
+                        {0, 0x0082DFEB, 0x44064000, 0x43B50000, 0, 7, 0x3F0A3D71, 0x20, 0x40, colour});
+    }
+    at<uint32_t>(self, 8) = text;
+    at<uint8_t>(self, 0x14) = 0;
+    at<uint32_t>(self, 0x10) = 0xFFFFFFFFu;
+    uint32_t picture = Call(kAlloc, {0x40});
+    if (picture != 0) picture = CallRegs(0x00317050, {{kEsi, picture}}, {0x0082DDF0});
+    at<uint32_t>(self, 0x0C) = picture;
+    return self;
+}
+}  // namespace
+}  // namespace
+
+// the component in edi
+DECOMP_FUNC(00318BF0) {
+    ctx.eax = decomp::HudCompWeaponName_Ctor(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from hud.cpp ----
+// The HUD's manager and its components (health, ammo, grenades, stance, hint, compass, the tank's parts), decompiled.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// The components are C++ objects of the game: +0 the vtable, +4 visible (a byte), then pointers to the UI elements
+// they draw (vtable +0x44 draws a picture, +0x3c a text). Their methods are thiscall (the object in ecx).
+namespace decomp {
+namespace {
+
+// the game's stack depth for the life of the scope with one register pushed there, as the game's push does, so that
+// the calls made meanwhile run as deep as the game's own
+struct Pushed {
+    uint32_t saved;
+    explicit Pushed(uint32_t value) : saved(t_ctx->esp) {
+        t_ctx->esp -= 4;
+        kernel::W32(t_ctx->esp, value);
+    }
+    ~Pushed() { t_ctx->esp = saved; }
+};
+
+// a method of a game object by its vtable slot (thiscall: the object in ecx)
+uint32_t VCall_hud(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> args = {}) {
+    return CallReg(&X86Context::ecx, object, at<uint32_t>(at<uint32_t>(object, 0), slot), args);
+}
+
+// a UI element's draw: a picture (vtable +0x44) or a text (+0x3c)
+void Draw(uint32_t element) { VCall_hud(element, 0x44); }
+void DrawText(uint32_t element) { VCall_hud(element, 0x3C); }
+
+bool Visible(uint32_t self) { return at<uint8_t>(self, 4) != 0; }
+// the component's own "shown" test (vtable +0x10), a byte
+bool Shown(uint32_t self) { return (VCall_hud(self, 0x10) & 0xFF) != 0; }
+uint32_t Element(uint32_t self, uint32_t offset) { return at<uint32_t>(self, offset); }
+}  // namespace
+
+// a component shown or hidden (+4)
+void HudComponent_SetVisible(uint32_t self, uint32_t on) { at<uint8_t>(self, 4) = uint8_t(on); }
+
+// the tank icon: its two pictures (+8, +0xc)
+void HudCompTankIcon_Draw(uint32_t self) {
+    Pushed esi(self);
+    if (!Visible(self)) return;
+    Draw(Element(self, 8));
+    Draw(Element(self, 0xC));
+}
+
+// the tank's shells: the loaded picture (+8) while +0x10 is set, else the empty one (+0xc); nothing without +8
+void HudCompTankShells_Draw(uint32_t self) {
+    if (!Visible(self) || Element(self, 8) == 0) return;
+    Draw(Element(self, at<uint8_t>(self, 0x10) ? 8 : 0xC));
+}
+
+// the tank's health: the bar's back (+0xc), the bar (+8), the frame (+0x10); nothing without +0xc
+void HudCompTankHealth_Draw(uint32_t self) {
+    Pushed esi(self);
+    if (!Visible(self) || Element(self, 0xC) == 0) return;
+    Draw(Element(self, 0xC));
+    Draw(Element(self, 8));
+    Draw(Element(self, 0x10));
+}
+
+// the tank's reticle (+8) while the player is in a vehicle (pm_flags 0x972610 bit 0x100000) and not in its third
+// person view (0x972a38 == 1); with a lock (+0x40 >= 0) the four corner pictures (+0xc..+0x18) too
+void HudCompTankReticle_Draw(uint32_t self) {
+    Pushed esi(self);
+    if (!Visible(self) || Element(self, 8) == 0) return;
+    if (!(title_global<uint32_t>(0x00972610) & 0x100000) || title_global<int32_t>(0x00972A38) == 1) return;
+    Draw(Element(self, 8));
+    if (at<int32_t>(self, 0x40) < 0) return;
+    Pushed edi(0);
+    for (uint32_t i = 0; i < 4; i++) Draw(Element(self, 0xC + i * 4));
+}
+
+// the weapon's name (a text, +8) and its picture (+0xc) while shown and not hidden by +0x14
+void HudCompWeaponName_Draw(uint32_t self) {
+    Pushed esi(self);
+    if (!Shown(self) || at<uint8_t>(self, 0x14)) return;
+    DrawText(Element(self, 8));
+    Draw(Element(self, 0xC));
+}
+
+// the stance: the picture pair of the current stance (+0x24, 8 bytes a stance from +8), its second picture only
+// while +0x30 is set
+void HudCompStance_Draw(uint32_t self) {
+    Pushed esi(self);
+    if (!Visible(self)) return;
+    Draw(Element(self, 8 + uint32_t(at<int32_t>(self, 0x24)) * 8));
+    if (!at<uint8_t>(self, 0x30)) return;
+    Draw(Element(self, 0xC + uint32_t(at<int32_t>(self, 0x24)) * 8));
+}
+
+// the grenades: two pictures (+8, +0xc) and the count (a text, +0x10), unless hidden by +0x18
+void HudCompGrenades_Draw(uint32_t self) {
+    Pushed esi(self);
+    if (!Visible(self) || at<uint8_t>(self, 0x18)) return;
+    Draw(Element(self, 8));
+    Draw(Element(self, 0xC));
+    DrawText(Element(self, 0x10));
+}
+
+// the ammo: its picture (+8) and the two counts (texts, +0xc and +0x10), unless hidden by +0x1c
+void HudCompAmmo_Draw(uint32_t self) {
+    Pushed esi(self);
+    if (!Visible(self) || at<uint8_t>(self, 0x1C)) return;
+    Draw(Element(self, 8));
+    DrawText(Element(self, 0xC));
+    DrawText(Element(self, 0x10));
+}
+
+// the hint: the button's picture (+0x21c, one of 0x84 from +8) and the hint's text (+0x218), while shown and not
+// hidden by +0x224
+void HudCompHint_Draw(uint32_t self) {
+    Pushed esi(self);
+    if (!Shown(self) || at<uint8_t>(self, 0x224)) return;
+    const int32_t button = at<int32_t>(self, 0x21C);
+    if (button >= 0 && button < 0x84) Draw(Element(self, 8 + uint32_t(button) * 4));
+    DrawText(Element(self, 0x218));
+}
+
+// the health: the damage overlay (+8) while the damage (+0x18) is above 0 ([0x83eafc]), the two bar pictures (+0xc,
+// +0x10), the flash (+0x14) while +0x20 is set
+void HudCompHealth_Draw(uint32_t self) {
+    Pushed esi(self);
+    if (!Visible(self)) return;
+    if (at<float>(self, 0x18) > g(0x0083EAFC)) Draw(Element(self, 8));
+    Draw(Element(self, 0xC));
+    Draw(Element(self, 0x10));
+    if (at<uint8_t>(self, 0x20)) Draw(Element(self, 0x14));
+}
+
+// the grenade cooking meter: six pictures (+8..+0x1c) and the grenade (+0x20), unless hidden by +0x2d
+void HudCompGrenadeCook_Draw(uint32_t self) {
+    Pushed ebx(self);
+    if (!Visible(self) || at<uint8_t>(self, 0x2D)) return;
+    Pushed esi(0), edi(0);
+    for (uint32_t i = 0; i < 6; i++) Draw(Element(self, 8 + i * 4));
+    Draw(Element(self, 0x20));
+}
+
+// the compass: with only the objectives shown (+0x3c) their markers alone (0x311270, edi the compass); else its three
+// pictures (+8, +0xc, +0x10), the actors' markers (0x317e50, ebx), the firing enemies' (0x317f00, ebx; while
+// 0x94d7d4 == 1), the tanks' (0x317d90, eax) and the objectives'
+void HudCompCompass_Draw(uint32_t self) {
+    Pushed edi(self);
+    if (!Visible(self)) return;
+    if (at<uint8_t>(self, 0x3C)) {
+        CallReg(&X86Context::edi, self, 0x00311270, {});
+        return;
+    }
+    Pushed ebx(t_ctx->ebx);
+    Draw(Element(self, 8));
+    Draw(Element(self, 0xC));
+    Draw(Element(self, 0x10));
+    CallRegs(0x00317E50, {{&X86Context::ebx, self}, {&X86Context::edi, self}}, {});
+    if (title_global<int32_t>(0x0094D7D4) == 1)
+        CallRegs(0x00317F00, {{&X86Context::ebx, self}, {&X86Context::edi, self}}, {});
+    CallRegs(0x00317D90, {{&X86Context::eax, self}, {&X86Context::ebx, self}, {&X86Context::edi, self}}, {});
+    CallRegs(0x00311270, {{&X86Context::eax, self}, {&X86Context::ebx, self}, {&X86Context::edi, self}}, {});
+}
+
+// the compass's update: unless only the objectives show (+0x3c), the needle (0x3180a0, esi), the actors' markers
+// (0x339830, eax), the firing enemies' (0x337b70, the compass on the stack; while 0x94d7d4 == 1) and the tanks'
+// (0x339450, eax); then the objectives' (0x3379b0, eax)
+void HudCompCompass_Update(uint32_t self) {
+    Pushed esi(self);
+    if (!Visible(self)) return;
+    if (!at<uint8_t>(self, 0x3C)) {
+        CallRegs(0x003180A0, {{&X86Context::esi, self}}, {});
+        CallRegs(0x00339830, {{&X86Context::eax, self}, {&X86Context::esi, self}}, {});
+        if (title_global<int32_t>(0x0094D7D4) == 1) CallRegs(0x00337B70, {{&X86Context::esi, self}}, {self});
+        CallRegs(0x00339450, {{&X86Context::eax, self}, {&X86Context::esi, self}}, {});
+    }
+    CallRegs(0x003379B0, {{&X86Context::eax, self}, {&X86Context::esi, self}}, {});
+}
+
+// a meter of 12 pips (pairs of on and off pictures from +0xc): the first `count` on (vtable +0x34 with 1 on the first,
+// 0 on the second), the rest off. The game stores each flag byte into the count's own argument word (arg) and passes
+// the whole word, so the upper bytes are the count's.
+void HudCompMeter_SetCount(uint32_t self, uint32_t arg) {
+    Pushed ebp(t_ctx->ebp), edi(t_ctx->edi);
+    if (Element(self, 8) == 0) return;
+    const int32_t count = int32_t(kernel::R32(arg));
+    Pushed ebx(t_ctx->ebx), esi(t_ctx->esi);
+    for (int32_t i = 0; i < 12; i++) {
+        const uint8_t on = i < count ? 1 : 0;
+        at<uint8_t>(arg, 0) = on;
+        const uint32_t word = kernel::R32(arg);
+        VCall_hud(Element(self, 0xC + uint32_t(i) * 8), 0x34, {word});
+        VCall_hud(Element(self, 0x10 + uint32_t(i) * 8), 0x34, {(word & 0xFFFFFF00u) | (on ? 0u : 1u)});
+    }
+}
+
+// the attached component (+0x3c) destroyed (its deleting destructor, vtable +0, with 1) and let go, +0x44 cleared
+void HudManager_Detach(uint32_t self) {
+    Pushed esi(self);
+    const uint32_t component = Element(self, 0x3C);
+    at<uint32_t>(self, 0x44) = 0;
+    if (component != 0) VCall_hud(component, 0, {1});
+    at<uint32_t>(self, 0x3C) = 0;
+}
+
+// a picture's x for the screen's aspect (0x3166a0: al wide or not, edx the picture, xmm0 the centre x; only al is read)
+uint32_t ScaleXForAspect(uint32_t wide_byte, uint32_t picture, float center_x) {
+    X86Context& ctx = *t_ctx;
+    ctx.xmm[0].u[0] = Bits(center_x), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    return CallRegs(0x003166A0, {{&X86Context::eax, wide_byte}, {&X86Context::edx, picture}}, {});
+}
+
+// the tank's shells for a wide screen or not: both pictures (+8, +0xc) about the centre x
+uint32_t HudCompTankShells_SetWidescreen(uint32_t self, uint32_t wide, float center_x) {
+    X86Context& ctx = *t_ctx;
+    Pushed push_ebx(ctx.ebx), push_esi(self);
+    ctx.xmm[3].u[0] = Bits(center_x), ctx.xmm[3].u[1] = 0, ctx.xmm[3].u[2] = 0, ctx.xmm[3].u[3] = 0;
+    ScaleXForAspect(wide & 0xFF, Element(self, 8), center_x);
+    return ScaleXForAspect(wide & 0xFF, Element(self, 0xC), center_x);
+}
+
+// an icon with a count for a wide screen or not: both pictures (+8, +0xc) about the centre x, when it has +0xc
+uint32_t HudCompIconCount_SetWidescreen(uint32_t self, uint32_t wide, float center_x) {
+    X86Context& ctx = *t_ctx;
+    Pushed push_esi(self);
+    if (Element(self, 0xC) == 0) return 0;
+    Pushed push_ebx(ctx.ebx);
+    ctx.xmm[3].u[0] = Bits(center_x), ctx.xmm[3].u[1] = 0, ctx.xmm[3].u[2] = 0, ctx.xmm[3].u[3] = 0;
+    ScaleXForAspect(wide & 0xFF, Element(self, 8), center_x);
+    return ScaleXForAspect(wide & 0xFF, Element(self, 0xC), center_x);
+}
+
+// the compass for a wide screen or not: the needle (+8) reset (+0x90) and turned to the heading (+0x38, degrees to
+// radians by 0x83edd8; +0x4c with 1); on a wide screen it is scaled about (50, its y) (+0xa0 gives the y on the x87
+// stack; +0x50 with 50, y, 0.75, 1, 1); then both pictures (+0xc, +0x10) about the centre x
+uint32_t HudCompCompass_SetWidescreen(uint32_t self, uint32_t wide, float center_x) {
+    X86Context& ctx = *t_ctx;
+    Pushed push_ebx(ctx.ebx), push_esi(self);
+    {
+        const uint32_t needle = Element(self, 8);
+        const uint32_t vt = at<uint32_t>(needle, 0);
+        CallRegs(at<uint32_t>(vt, 0x90), {{&X86Context::ecx, needle}, {&X86Context::eax, vt}}, {});
+    }
+    {
+        const uint32_t needle = Element(self, 8);
+        const float angle = at<float>(self, 0x38) * g(0x0083EDD8);
+        ctx.xmm[0].u[0] = Bits(angle), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+        const uint32_t vt = at<uint32_t>(needle, 0);
+        CallRegs(at<uint32_t>(vt, 0x4C), {{&X86Context::ecx, needle}, {&X86Context::edx, vt}}, {Bits(angle), 1});
+    }
+    if (wide & 0xFF) {
+        Pushed push_edi(ctx.edi);
+        const uint32_t needle = Element(self, 8);
+        const uint32_t vt = at<uint32_t>(needle, 0);
+        CallRegs(at<uint32_t>(vt, 0xA0), {{&X86Context::ecx, needle}, {&X86Context::edx, vt}, {&X86Context::eax, needle},
+                                          {&X86Context::edi, vt}},
+                 {});
+        const float y = float(X87_ST(0));
+        x87_pop(ctx);
+        CallRegs(at<uint32_t>(vt, 0x50), {{&X86Context::ecx, Element(self, 8)}, {&X86Context::edi, vt}},
+                 {0x42480000, Bits(y), 0x3F400000, 0x3F800000, 1});
+    }
+    ctx.xmm[3].u[0] = Bits(center_x), ctx.xmm[3].u[1] = 0, ctx.xmm[3].u[2] = 0, ctx.xmm[3].u[3] = 0;
+    ScaleXForAspect(wide & 0xFF, Element(self, 0xC), center_x);
+    return ScaleXForAspect(wide & 0xFF, Element(self, 0x10), center_x);
+}
+
+// HudCompCompass's constructor (this in edx): visible, its vtable 0x82884c, the pictures (+8..+0x30) none, the
+// heading and +0x34 zero, the marker lists (actors +0x40, firing enemies +0x540, +0xa40, tanks +0xe28, objectives
+// +0x1210) and the counts after them cleared. eax this, ecx 0 and xmm0 zero as the game leaves them
+uint32_t HudCompCompass_Ctor(uint32_t self) {
+    for (uint32_t o = 8; o <= 0x30; o += 4) at<uint32_t>(self, o) = 0;
+    at<uint8_t>(self, 0x3C) = 0;
+    at<uint8_t>(self, 4) = 1;
+    at<uint32_t>(self, 0) = 0x0082884C;
+    at<float>(self, 0x34) = 0.0f;
+    at<float>(self, 0x38) = 0.0f;
+    std::memset(kernel::HostPtr(self + 0x40), 0, 0x500);
+    std::memset(kernel::HostPtr(self + 0x540), 0, 0x500);
+    std::memset(kernel::HostPtr(self + 0xA40), 0, 0x3E8);
+    std::memset(kernel::HostPtr(self + 0xE28), 0, 0x3E8);
+    std::memset(kernel::HostPtr(self + 0x1210), 0, 0x1C0);
+    at<uint16_t>(self, 0x13D0) = 0;
+    at<uint16_t>(self, 0x13D2) = 0;
+    at<uint32_t>(self, 0x13D4) = 0;
+    at<uint32_t>(self, 0x13D8) = 0;
+    X86Context& ctx = *t_ctx;
+    ctx.ecx = 0;
+    for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = 0;
+    return self;
+}
+
+// a marker's angle on the compass: the view's yaw (0x972bf4) less the marker's, through the 16-bit angle (182.04 per
+// degree 0x83ebd8, & 0xffff, 360 / 65536 0x83ebd4)
+float CompassMarkerAngle(float yaw) {
+    float d = g(0x00972BF4) - yaw;
+    d = d * g(0x0083EBD8);
+    const int32_t n = sse_cvtt(d) & 0xFFFF;
+    return float(n) * g(0x0083EBD4);
+}
+
+// the actor markers (+0x40) or the firing enemies (+0x540), 32 of 0x28 bytes (+0 x, +4 y, +8 alpha, +0xc shown, +0x14
+// yaw), each drawn with the list's picture (+0x14 or +0x2c)
+void HudCompCompass_DrawMarkers(uint32_t self, uint32_t list, uint32_t picture) {
+    for (uint32_t i = 0; i < 32; i++) {
+        const uint32_t m = self + list + i * 0x28;
+        if (at<uint8_t>(m, 0xC) == 0) continue;
+        const uint32_t pic = at<uint32_t>(self, picture);
+        const uint32_t vt = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt, 0x90), {{&X86Context::ecx, pic}, {&X86Context::eax, vt}}, {});
+        const float angle = CompassMarkerAngle(at<float>(m, 0x14));
+        t_ctx->xmm[0].u[0] = Bits(angle);
+        const uint32_t vt1 = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt1, 0x8C), {{&X86Context::ecx, pic}, {&X86Context::edx, vt1}, {&X86Context::eax, at<uint32_t>(m, 4)}},
+                 {at<uint32_t>(m, 0), at<uint32_t>(m, 4)});
+        float r = angle * g(0x0083ED00);
+        r = r / g(0x0083EB60);
+        t_ctx->xmm[0].u[0] = Bits(r);
+        const uint32_t vt2 = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt2, 0x4C), {{&X86Context::ecx, pic}, {&X86Context::edx, vt2}}, {Bits(r), 1});
+        const uint32_t alpha = at<uint32_t>(m, 8);
+        const uint32_t vt3 = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt3, 0x78), {{&X86Context::ecx, pic}, {&X86Context::eax, vt3}}, {alpha});
+        const uint32_t vt4 = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt4, 0x44), {{&X86Context::ecx, pic}, {&X86Context::edx, vt4}}, {});
+    }
+}
+
+// the tank markers (+0xe28, 25 of 0x28 bytes, the same fields and their own picture at +0x24), turned a further 90
+// degrees (0x83eb64)
+void HudCompCompass_DrawTankMarkers(uint32_t self) {
+    for (uint32_t i = 0; i < 25; i++) {
+        const uint32_t m = self + 0xE28 + i * 0x28;
+        if (at<uint8_t>(m, 0xC) == 0 || at<uint32_t>(m, 0x24) == 0) continue;
+        const uint32_t pic = at<uint32_t>(m, 0x24);
+        const float angle = CompassMarkerAngle(at<float>(m, 0x14));
+        t_ctx->xmm[0].u[0] = Bits(angle);
+        const uint32_t vt = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt, 0x90), {{&X86Context::ecx, pic}, {&X86Context::edx, vt}}, {});
+        const uint32_t x = at<uint32_t>(m, 0), y = at<uint32_t>(m, 4);
+        const uint32_t vt1 = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt1, 0x8C), {{&X86Context::ecx, pic}, {&X86Context::eax, vt1}, {&X86Context::edx, x}}, {x, y});
+        float r = angle + g(0x0083EB64);
+        r = r * g(0x0083ED00);
+        r = r / g(0x0083EB60);
+        t_ctx->xmm[0].u[0] = Bits(r);
+        const uint32_t vt2 = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt2, 0x4C), {{&X86Context::ecx, pic}, {&X86Context::eax, vt2}}, {Bits(r), 1});
+        const uint32_t alpha = at<uint32_t>(m, 8);
+        const uint32_t vt3 = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt3, 0x78), {{&X86Context::ecx, pic}, {&X86Context::edx, vt3}, {&X86Context::eax, alpha}}, {alpha});
+        const uint32_t vt4 = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt4, 0x44), {{&X86Context::ecx, pic}, {&X86Context::edx, vt4}}, {});
+    }
+}
+
+// the objective markers (+0x1210, 16 of 0x1c bytes: +0 x, +4 y, +8 alpha, +0xc shown, +0x10 the arrow's alpha, +0x14
+// its angle, +0x18 the arrow shown, +0x19 and +0x1a the kind): each placed and drawn with the picture of its kind (+0x20,
+// +0x24, else +0x28), then with the arrow shown the arrow picture (+0x1c) reset, faded, placed, turned (+0x5c with 1)
+// and drawn
+void HudCompCompass_DrawMarkerList(uint32_t self) {
+    constexpr auto kEcx = &X86Context::ecx;
+    constexpr auto kEax = &X86Context::eax;
+    constexpr auto kEdx = &X86Context::edx;
+    for (uint32_t i = 0; i < 16; i++) {
+        const uint32_t m = self + 0x1210 + i * 0x1C;
+        if (at<uint8_t>(m, 0xC) == 0) continue;
+        const uint32_t pic = at<uint8_t>(m, 0x19) ? Element(self, 0x20) : at<uint8_t>(m, 0x1A) ? Element(self, 0x24) : Element(self, 0x28);
+        if (pic != 0) {
+            const uint32_t vt = at<uint32_t>(pic, 0);
+            CallRegs(at<uint32_t>(vt, 0x8C), {{kEcx, pic}, {kEax, vt}}, {at<uint32_t>(m, 0), at<uint32_t>(m, 4)});
+            const uint32_t vt1 = at<uint32_t>(pic, 0);
+            CallRegs(at<uint32_t>(vt1, 0x78), {{kEcx, pic}, {kEax, vt1}}, {at<uint32_t>(m, 8)});
+            const uint32_t vt2 = at<uint32_t>(pic, 0);
+            CallRegs(at<uint32_t>(vt2, 0x44), {{kEcx, pic}, {kEdx, vt2}}, {});
+        }
+        if (at<uint8_t>(m, 0x18) == 0) continue;
+        uint32_t arrow = Element(self, 0x1C);
+        uint32_t vt = at<uint32_t>(arrow, 0);
+        CallRegs(at<uint32_t>(vt, 0x90), {{kEcx, arrow}, {kEax, vt}}, {});
+        arrow = Element(self, 0x1C);
+        vt = at<uint32_t>(arrow, 0);
+        CallRegs(at<uint32_t>(vt, 0x78), {{kEcx, arrow}, {kEdx, vt}, {kEax, at<uint32_t>(m, 0x10)}}, {at<uint32_t>(m, 0x10)});
+        arrow = Element(self, 0x1C);
+        vt = at<uint32_t>(arrow, 0);
+        CallRegs(at<uint32_t>(vt, 0x8C), {{kEcx, arrow}, {kEdx, vt}, {kEax, at<uint32_t>(m, 0)}}, {at<uint32_t>(m, 0), at<uint32_t>(m, 4)});
+        arrow = Element(self, 0x1C);
+        vt = at<uint32_t>(arrow, 0);
+        CallRegs(at<uint32_t>(vt, 0x5C), {{kEcx, arrow}, {kEdx, vt}, {kEax, at<uint32_t>(m, 0x14)}}, {at<uint32_t>(m, 0x14), 1});
+        arrow = Element(self, 0x1C);
+        vt = at<uint32_t>(arrow, 0);
+        CallRegs(at<uint32_t>(vt, 0x44), {{kEcx, arrow}, {kEdx, vt}}, {});
+    }
+}
+
+// an icon with a count: its count (+0x10, one more with the extra icon +0x14) of icons in rows of 8 leftwards and
+// upwards from (580, 410), 24 pixels apart; the extra one (+0x18 its place) drawn with the second picture (+0xc),
+// the others with the first (+8); nothing when hidden or without the second picture
+void HudCompIconCount_Draw(uint32_t self) {
+    if (!Visible(self) || Element(self, 0xC) == 0) return;
+    int32_t n = at<int32_t>(self, 0x10);
+    if (at<uint8_t>(self, 0x14)) n++;
+    for (int32_t i = 0; i < n; i++) {
+        const uint32_t col = uint32_t(i) % 8, row = uint32_t(i) / 8;
+        const float x = float(int32_t(0x244 - col * 24));
+        const float y = float(int32_t(0x19A - row * 24));
+        const bool extra = at<uint8_t>(self, 0x14) && uint32_t(i) == at<uint32_t>(self, 0x18);
+        const uint32_t pic = Element(self, extra ? 0xC : 8);
+        const uint32_t vt = at<uint32_t>(pic, 0);
+        CallRegs(at<uint32_t>(vt, 0x8C), {{&X86Context::ecx, pic}, {extra ? &X86Context::edx : &X86Context::eax, vt}},
+                 {Bits(x), Bits(y)});
+        const uint32_t pic2 = Element(self, extra ? 0xC : 8);
+        const uint32_t vt2 = at<uint32_t>(pic2, 0);
+        CallRegs(at<uint32_t>(vt2, 0x44), {{&X86Context::ecx, pic2}, {extra ? &X86Context::edx : &X86Context::eax, vt2}}, {});
+    }
+}
+
+// HudCompMeter's constructor: visible, its vtable 0x8299b8, no panel (+8), the 12 pip pairs (+0xc..) empty,
+// +0xe4, +0xe8 and the float +0xec zero
+void HudCompMeter_Ctor(uint32_t self) {
+    at<uint8_t>(self, 4) = 1;
+    at<uint32_t>(self, 0) = 0x008299B8;
+    at<uint32_t>(self, 8) = 0;
+    for (uint32_t i = 0; i < 12; i++) {
+        at<uint32_t>(self, 0xC + i * 8) = 0;
+        at<uint32_t>(self, 0x10 + i * 8) = 0;
+    }
+    at<uint32_t>(self, 0xE4) = 0;
+    at<uint32_t>(self, 0xE8) = 0;
+    at<float>(self, 0xEC) = 0.0f;
+}
+
+// a panel's picture by name (0x321650: eax the panel, the name on the stack)
+uint32_t FindPicture(uint32_t panel, uint32_t name) { return CallEax(0x00321650, panel, {name}); }
+
+// the tank's shells from the panel: the loaded (0x82dd8c) and empty (0x82dd7c) pictures
+uint32_t HudCompTankShells_Setup(uint32_t self, uint32_t panel) {
+    Pushed push_esi(self), push_edi(panel);
+    at<uint32_t>(self, 8) = FindPicture(panel, 0x0082DD8C);
+    const uint32_t empty = FindPicture(panel, 0x0082DD7C);
+    at<uint32_t>(self, 0xC) = empty;
+    return empty;
+}
+
+// the grenades from the panel: two pictures (0x82dec8, 0x82deb8) and the count's text (0x3215c0, ebx the name 0x82dea8)
+uint32_t HudCompGrenades_Setup(uint32_t self, uint32_t panel) {
+    Pushed push_ebx(t_ctx->ebx), push_esi(self), push_edi(panel);
+    at<uint32_t>(self, 8) = FindPicture(panel, 0x0082DEC8);
+    at<uint32_t>(self, 0xC) = FindPicture(panel, 0x0082DEB8);
+    const uint32_t count = CallRegs(0x003215C0, {{&X86Context::ebx, 0x0082DEA8}}, {panel});
+    at<uint32_t>(self, 0x10) = count;
+    return count;
+}
+}  // namespace
+
+// the component in ecx, the flag on the stack (ret 4)
+DECOMP_FUNC(00011FC0) {
+    decomp::HudComponent_SetVisible(ctx.ecx, decomp::Arg(ctx, 0) & 0xFF);
+    ctx.esp += 4 + 4;
+}
+
+// the component in ecx in each of these
+DECOMP_FUNC(00311330) {
+    decomp::HudCompTankIcon_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(003113A0) {
+    decomp::HudCompTankShells_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(003113D0) {
+    decomp::HudCompTankHealth_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00311350) {
+    decomp::HudCompTankReticle_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00311400) {
+    decomp::HudCompWeaponName_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(003116C0) {
+    decomp::HudCompStance_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00311610) {
+    decomp::HudCompGrenades_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00311640) {
+    decomp::HudCompAmmo_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(003110E0) {
+    decomp::HudCompHint_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00311670) {
+    decomp::HudCompHealth_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(003115B0) {
+    decomp::HudCompGrenadeCook_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00318040) {
+    decomp::HudCompCompass_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the compass in ecx, the frame time on the stack unused (ret 4)
+DECOMP_FUNC(00339C30) {
+    decomp::HudCompCompass_Update(ctx.ecx);
+    ctx.esp += 4 + 4;
+}
+
+// the meter in eax, the count on the stack (ret 4)
+DECOMP_FUNC(00311090) {
+    decomp::HudCompMeter_SetCount(ctx.eax, ctx.esp + 4);
+    ctx.esp += 4 + 4;
+}
+
+// the manager in ecx, one unused stack argument (ret 4)
+DECOMP_FUNC(00311AE0) {
+    decomp::HudManager_Detach(ctx.ecx);
+    ctx.esp += 4 + 4;
+}
+
+// the component in ecx; the flag and the centre x on the stack (ret 8); eax as the last call left it
+DECOMP_FUNC(00318750) {
+    ctx.eax = decomp::HudCompTankShells_SetWidescreen(ctx.ecx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+DECOMP_FUNC(00317550) {
+    ctx.eax = decomp::HudCompIconCount_SetWidescreen(ctx.ecx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the meter in eax, which it returns; xmm0 left zero
+DECOMP_FUNC(00317BD0) {
+    decomp::HudCompMeter_Ctor(ctx.eax);
+    ctx.xmm[0].u[0] = 0, ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
+    decomp::ReturnCdecl(ctx);
+}
+
+// the component in ecx, the panel on the stack (ret 4); eax the last element found
+DECOMP_FUNC(003242B0) {
+    ctx.eax = decomp::HudCompTankShells_Setup(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00324480) {
+    ctx.eax = decomp::HudCompGrenades_Setup(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the compass in ecx; the flag and the centre x on the stack (ret 8); eax as the last call left it
+DECOMP_FUNC(00317FB0) {
+    ctx.eax = decomp::HudCompCompass_SetWidescreen(ctx.ecx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// this in edx; eax this
+DECOMP_FUNC(00318400) {
+    ctx.eax = decomp::HudCompCompass_Ctor(ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the compass in ebx
+DECOMP_FUNC(00317E50) {
+    decomp::HudCompCompass_DrawMarkers(ctx.ebx, 0x40, 0x14);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(00317F00) {
+    decomp::HudCompCompass_DrawMarkers(ctx.ebx, 0x540, 0x2C);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the compass in eax
+DECOMP_FUNC(00317D90) {
+    decomp::HudCompCompass_DrawTankMarkers(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the compass in edi
+DECOMP_FUNC(00311270) {
+    decomp::HudCompCompass_DrawMarkerList(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// this in ecx
+DECOMP_FUNC(00310B80) {
+    decomp::HudCompIconCount_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from hud_update.cpp ----
+// The HUD's per-frame updates, decompiled: the HUD manager's update of each component, its widescreen placement and
+// the ammo counter's texts.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// The HUD manager and its components are C++ objects of the game (thiscall: the object in ecx). The manager holds
+// its components at +4..+0x40; each component's vtable +8 is its update (the frame time on the stack), +0x18 its
+// widescreen placement, and a text element's vtable +0x78 sets its string.
+namespace decomp {
+namespace {
+
+constexpr uint32_t kSprintf = 0x001EE901;            // sprintf(buffer, format, ...)
+constexpr uint32_t kEmpty = 0x0082DFEB;              // ""
+constexpr uint32_t kWidescreen = 0x00948F64;         // the widescreen setting
+constexpr uint32_t kKeyNameForCommand = 0x00319B40;  // the manager's key names looked up (the manager in ebx)
+
+// a call that leaves eax, ecx and edx as the callee leaves them (the caller reads them on)
+uint32_t CallLeave(uint32_t fn, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+    return c.eax;
+}
+
+// a method of a game object by its vtable slot (thiscall: the object in ecx), eax, ecx and edx left as it leaves them
+uint32_t VCall_hud_update(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> args = {}) {
+    t_ctx->ecx = object;
+    return CallLeave(at<uint32_t>(at<uint32_t>(object, 0), slot), args);
+}
+}  // namespace
+
+// HudManager_SetWidescreen: each component placed for the widescreen setting (on, the whole word the caller
+// pushed): vtable +0x18 with its width, 50 (0x42480000), 590 (0x44138000) or 320 (0x43A00000); +0x3c has none
+void HudManager_SetWidescreen(uint32_t self, uint32_t on) {
+    static const struct {
+        uint32_t offset, width;
+    } kParts[] = {{0x04, 0x42480000}, {0x08, 0x42480000}, {0x0C, 0x44138000}, {0x10, 0x44138000},
+                  {0x14, 0x44138000}, {0x18, 0x43A00000}, {0x1C, 0x42480000}, {0x20, 0x44138000},
+                  {0x24, 0x43A00000}, {0x28, 0x44138000}, {0x2C, 0x44138000}, {0x30, 0x44138000},
+                  {0x34, 0x43A00000}, {0x38, 0x42480000}, {0x40, 0x43A00000}};
+    for (const auto& p : kParts) {
+        const uint32_t part = at<uint32_t>(self, p.offset);
+        t_ctx->eax = part != 0 ? at<uint32_t>(part, 0) : 0;  // eax as the game leaves it: the vtable, or 0
+        if (part != 0) VCall_hud_update(part, 0x18, {on, p.width});
+    }
+}
+
+// HudManager_Update: the key names looked up once (+0x54 clear), each component updated with the frame time
+// (+4..+0x18, +0x30..+0x38), the widescreen placement redone when the setting changed (+0x58 the last one), the
+// layout's own components (+0x5c: 1 the +0x24 one, 2 the +0x1c one, 3 the +0x28 and +0x2c ones), the fade timer
+// +0x60 run up to 0x83ED78 and back to 0 (0x83EB34) once there, and the +0x40 component last
+void HudManager_Update(uint32_t self, uint32_t dt) {
+    if (at<uint8_t>(self, 0x54) == 0) CallReg(&X86Context::ebx, self, kKeyNameForCommand, {});
+    uint32_t ecx = 0;
+    for (uint32_t offset : {0x04u, 0x08u, 0x0Cu, 0x10u, 0x14u, 0x18u, 0x30u, 0x34u, 0x38u}) {
+        ecx = at<uint32_t>(self, offset);
+        if (ecx != 0) {
+            VCall_hud_update(ecx, 8, {dt});
+            ecx = t_ctx->ecx;
+        }
+    }
+    const uint32_t widescreen = title_global<uint32_t>(kWidescreen);
+    if (at<uint32_t>(self, 0x58) != widescreen) {
+        // setnz cl: the low byte of ecx as the last call left it
+        HudManager_SetWidescreen(self, (ecx & ~0xFFu) | (widescreen != 0 ? 1u : 0u));
+        at<uint32_t>(self, 0x58) = title_global<uint32_t>(kWidescreen);
+    }
+    if (at<int32_t>(self, 0x5C) == 1) VCall_hud_update(at<uint32_t>(self, 0x24), 8, {dt});
+    if (at<uint32_t>(self, 0x1C) != 0 && at<int32_t>(self, 0x5C) == 2) VCall_hud_update(at<uint32_t>(self, 0x1C), 8, {dt});
+    if (at<int32_t>(self, 0x5C) == 3) {
+        if (at<uint32_t>(self, 0x28) != 0) VCall_hud_update(at<uint32_t>(self, 0x28), 8, {dt});
+        if (at<uint32_t>(self, 0x2C) != 0) VCall_hud_update(at<uint32_t>(self, 0x2C), 8, {dt});
+    }
+    const float fade = at<float>(self, 0x60);
+    const float zero = g(0x0083EB34);
+    if (fade > zero) {
+        const float next = fade + std::bit_cast<float>(dt);
+        at<float>(self, 0x60) = next;
+        if (next >= g(0x0083ED78)) at<float>(self, 0x60) = zero;
+    }
+    if (at<uint32_t>(self, 0x40) != 0) VCall_hud_update(at<uint32_t>(self, 0x40), 8, {dt});
+}
+
+// HudCompAmmo_Update: the ammo counter's texts: nothing while hidden (+4); none (+0x1c set) in a vehicle (pm_flags
+// 0x972610 bit 0x100000), without a player (0x971AA8) or a weapon. The weapon is the selected one (0x947FA4) when the
+// player owns it (bit set 0x972940, below the weapon count 0x95F4D4), else the player state's (via 0x13860, byte 3).
+// A grenade type (+0x98 == 5) is left as it was; else the clip (+0x14: the weapon's +0x5a0 ammo slot 0x9727D0, -1
+// when it has +0x6ec) and the reserve (+0x18: BG_GetAmmoNotInClip 0x2B4FD0) capped at 999 and written with "%i"
+// formats (0x82DED8, 0x82DED4) into the two texts (+0xc, +0x10); a weapon of type 8 shows no clip, and no reserve
+// unless it has +0x6f4
+void HudCompAmmo_Update(uint32_t self) {
+    if (at<uint8_t>(self, 4) == 0) return;
+    const uint32_t player = title_global<uint32_t>(0x00971AA8);
+    if ((title_global<uint32_t>(0x00972610) & 0x100000) != 0 || player == 0) {
+        at<uint8_t>(self, 0x1C) = 1;
+        return;
+    }
+    int32_t weapon = title_global<int32_t>(0x00947FA4);
+    if (weapon < 0 || weapon >= title_global<int32_t>(0x0095F4D4) ||
+        (title_global<uint32_t>(0x00972940 + uint32_t(weapon >> 5) * 4) & (1u << (weapon & 0x1F))) == 0)
+        weapon = at<uint8_t>(CallEax(0x00013860, player + 0x8C, {}), 3);
+    if (weapon == 0) {
+        at<uint8_t>(self, 0x1C) = 1;
+        return;
+    }
+    const uint32_t defs = title_global<uint32_t>(0x0095F4D8);
+    const uint32_t def = at<uint32_t>(defs, uint32_t(weapon) * 4);
+    if (at<int32_t>(def, 0x98) == 5) return;
+    const int32_t reserve = int32_t(CallEax(0x002B4FD0, uint32_t(weapon), {0x00972550}));
+    at<int32_t>(self, 0x18) = reserve;
+    at<int32_t>(self, 0x14) = -1;
+    const uint32_t def2 = at<uint32_t>(defs, uint32_t(weapon) * 4);
+    if (at<uint32_t>(def2, 0x6EC) == 0)
+        at<uint32_t>(self, 0x14) = title_global<uint32_t>(0x009727D0 + at<uint32_t>(def2, 0x5A0) * 4);
+    const int32_t clip = at<int32_t>(self, 0x14);
+    bool show_clip = clip >= 0;
+    bool show_reserve = reserve >= 0;
+    if (clip > 999) at<int32_t>(self, 0x14) = 999;
+    if (reserve > 999) at<int32_t>(self, 0x18) = 999;
+    if (at<int32_t>(def, 0x98) == 8) {
+        show_clip = false;
+        if (at<uint32_t>(def, 0x6F4) == 0) show_reserve = false;
+    }
+    // the text buffer where the game's frame has it (esp+0x14 under its four pushes), the calls at its depth
+    const uint32_t entry_esp = t_ctx->esp;
+    const uint32_t buffer = entry_esp - 0x20;
+    t_ctx->esp = entry_esp - 0x34;
+    at<uint8_t>(buffer, 0) = 0;
+    if (show_clip) {
+        Call(kSprintf, {buffer, 0x0082DED8, at<uint32_t>(self, 0x14)});
+        VCall_hud_update(at<uint32_t>(self, 0x0C), 0x78, {buffer});
+        if (show_reserve) {
+            Call(kSprintf, {buffer, 0x0082DED4, at<uint32_t>(self, 0x18)});
+            VCall_hud_update(at<uint32_t>(self, 0x10), 0x78, {buffer});
+        } else {
+            VCall_hud_update(at<uint32_t>(self, 0x10), 0x78, {kEmpty});
+        }
+    } else if (show_reserve) {
+        Call(kSprintf, {buffer, 0x0082DED4, at<uint32_t>(self, 0x18)});
+        VCall_hud_update(at<uint32_t>(self, 0x0C), 0x78, {kEmpty});
+        VCall_hud_update(at<uint32_t>(self, 0x10), 0x78, {buffer});
+    }
+    t_ctx->esp = entry_esp;
+    at<uint8_t>(self, 0x1C) = 0;
+}
+}  // namespace
+
+// the manager in esi, the setting on the stack (ret 4)
+DECOMP_FUNC(00311800) {
+    decomp::HudManager_SetWidescreen(ctx.esi, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the manager in ecx, the frame time on the stack (ret 4)
+DECOMP_FUNC(00319DF0) {
+    decomp::HudManager_Update(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the component in ecx, the frame time on the stack (ret 4, unused)
+DECOMP_FUNC(00319110) {
+    decomp::HudCompAmmo_Update(ctx.ecx);
+    ctx.esp += 4 + 4;
+}
+
+// ---- from mixed_small6.cpp ----
+// Small free functions of the engine (ngl matrices and lights, particle actions, bounds), game script builtins, hud
+// components and the CRT qsort (a1).
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written instruction for instruction (each line has the instruction it comes from): every register the game's code
+// sets is set the same way, pushes land where the game's do, calls are made with the game's return addresses, and the
+// branches are the game's (a goto to the label of each instruction it jumps to).
+namespace decomp {
+namespace {
+using namespace regs;
+
+// HudCompGrenadeCook_Update: the grenade cook hud component's update (0x3166a0): its two pictures' colours (+0x5c, +0x60 methods, 0.45 and 0.6 alpha) by whether it is shown, and its meter's fill (+0x9c, +0xb0 methods) from the cook time against the fuse (x87, the constants at 0x83ee10 and 0x83ec64)
+void HudCompGrenadeCook_Update(X86Context& c) {
+    uint32_t ua = 0;
+    LoadSS(c, 0, R32(c.esp + 0x8u));  // 00319030 movss xmm0, dword ptr [esp+0x08]
+    c.esp = c.esp - 0x8u;  // 00319036 sub esp, 0x08
+    Push(c, c.ebx);  // 00319039 push ebx
+    SetLow8(c.ebx, uint32_t(R8(c.esp + 0x10u)));  // 0031903A mov bl, byte ptr [esp+0x10]
+    Push(c, c.esi);  // 0031903E push esi
+    c.esi = c.ecx;  // 0031903F mov esi, ecx
+    c.edx = R32(c.esi + 0x8u);  // 00319041 mov edx, [esi+0x08]
+    Push(c, c.edi);  // 00319044 push edi
+    SetLow8(c.eax, (c.ebx & 0xFF));  // 00319045 mov al, bl
+    CallAt(c, 0x003166A0, 0x0031904C);  // 00319047 call 0x003166A0
+    ua = (c.ebx & 0xFF);
+    Push(c, 0x3F19999Au);  // 0031904E push 0x3F19999A
+    if (ua != 0) {  // 00319053 jz 0x00319076
+        c.ecx = R32(c.esi + 0xCu);  // 00319055 mov ecx, [esi+0x0C]
+        c.eax = R32(c.ecx);  // 00319058 mov eax, [ecx]
+        Push(c, 0x3EE66667u);  // 0031905A push 0x3EE66667
+        CallAt(c, R32(c.eax + 0x5Cu), 0x00319062);  // 0031905F call [eax+0x5C]
+        c.ecx = R32(c.esi + 0x10u);  // 00319062 mov ecx, [esi+0x10]
+        c.edx = R32(c.ecx);  // 00319065 mov edx, [ecx]
+        Push(c, 0x3F19999Au);  // 00319067 push 0x3F19999A
+        Push(c, 0x3EE66667u);  // 0031906C push 0x3EE66667
+        CallAt(c, R32(c.edx + 0x5Cu), 0x00319074);  // 00319071 call [edx+0x5C]
+        goto loc_0031908B;  // 00319074 jmp 0x0031908B
+    }
+    c.ecx = R32(c.esi + 0x10u);  // 00319076 mov ecx, [esi+0x10]
+    c.eax = R32(c.ecx);  // 00319079 mov eax, [ecx]
+    CallAt(c, R32(c.eax + 0x60u), 0x0031907E);  // 0031907B call [eax+0x60]
+    c.ecx = R32(c.esi + 0xCu);  // 0031907E mov ecx, [esi+0x0C]
+    c.edx = R32(c.ecx);  // 00319081 mov edx, [ecx]
+    Push(c, 0x3F19999Au);  // 00319083 push 0x3F19999A
+    CallAt(c, R32(c.edx + 0x60u), 0x0031908B);  // 00319088 call [edx+0x60]
+loc_0031908B:
+    c.ecx = R32(c.esi + 0x8u);  // 0031908B mov ecx, [esi+0x08]
+    c.eax = R32(c.esi + 0xCu);  // 0031908E mov eax, [esi+0x0C]
+    c.edx = R32(c.ecx);  // 00319091 mov edx, [ecx]
+    c.ebx = R32(c.eax);  // 00319093 mov ebx, [eax]
+    c.edi = c.ecx;  // 00319095 mov edi, ecx
+    CallAt(c, R32(c.edx + 0x9Cu), 0x0031909D);  // 00319097 call [edx+0x9C]
+    { uint32_t ea = (uint32_t)(c.esp + 0xCu); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }  // 0031909D fstp [esp+0x0C]
+    c.eax = R32(c.edi);  // 003190A1 mov eax, [edi]
+    c.ecx = c.edi;  // 003190A3 mov ecx, edi
+    CallAt(c, R32(c.eax + 0xB0u), 0x003190AB);  // 003190A5 call [eax+0xB0]
+    { uint32_t ea = (uint32_t)(0x83EE10u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 003190AB fmul [0x0083EE10]
+    Push(c, c.ecx);  // 003190B1 push ecx
+    c.ecx = R32(c.esi + 0xCu);  // 003190B2 mov ecx, [esi+0x0C]
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (s - d)); }  // 003190B5 fsubr [esp+0x10]
+    FstpF(c, c.esp);  // 003190B9 fstp [esp]
+    CallAt(c, R32(c.ebx + 0x80u), 0x003190C2);  // 003190BC call [ebx+0x80]
+    c.ecx = R32(c.esi + 0x8u);  // 003190C2 mov ecx, [esi+0x08]
+    c.edx = R32(c.esi + 0x10u);  // 003190C5 mov edx, [esi+0x10]
+    c.eax = R32(c.ecx);  // 003190C8 mov eax, [ecx]
+    c.ebx = R32(c.edx);  // 003190CA mov ebx, [edx]
+    c.edi = c.ecx;  // 003190CC mov edi, ecx
+    CallAt(c, R32(c.eax + 0xB0u), 0x003190D4);  // 003190CE call [eax+0xB0]
+    { uint32_t ea = (uint32_t)(0x83EE08u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 003190D4 fmul [0x0083EE08]
+    c.edx = R32(c.edi);  // 003190DA mov edx, [edi]
+    c.ecx = c.edi;  // 003190DC mov ecx, edi
+    { uint32_t ea = (uint32_t)(c.esp + 0xCu); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }  // 003190DE fstp [esp+0x0C]
+    CallAt(c, R32(c.edx + 0x9Cu), 0x003190E8);  // 003190E2 call [edx+0x9C]
+    { uint32_t ea = (uint32_t)(c.esp + 0xCu); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 003190E8 fadd [esp+0x0C]
+    Push(c, c.ecx);  // 003190EC push ecx
+    c.ecx = R32(c.esi + 0x10u);  // 003190ED mov ecx, [esi+0x10]
+    FstpF(c, c.esp);  // 003190F0 fstp [esp]
+    CallAt(c, R32(c.ebx + 0x80u), 0x003190F9);  // 003190F3 call [ebx+0x80]
+    c.edi = Pop(c);  // 003190F9 pop edi
+    c.esi = Pop(c);  // 003190FA pop esi
+    c.ebx = Pop(c);  // 003190FB pop ebx
+    c.esp = c.esp + 0x8u;  // 003190FC add esp, 0x08
+    return Ret(c, 0x8);  // 003190FF ret 0x08
+}
+
+// HudCompGrenadeCook_Setup: the grenade cook component's pictures (the names at 0x82dd.., through 0x321650) and its meter set up: sizes, positions and colours (their +0x78, +0x8c, +0x9c, +0xa0 methods) with the x87 layout constants
+void HudCompGrenadeCook_Setup(X86Context& c) {
+    uint32_t ua = 0;
+    c.esp = c.esp - 0x8u;  // 00324330 sub esp, 0x08
+    Push(c, c.ebx);  // 00324333 push ebx
+    c.ebx = R32(c.esp + 0x10u);  // 00324334 mov ebx, [esp+0x10]
+    Push(c, c.ebp);  // 00324338 push ebp
+    Push(c, c.esi);  // 00324339 push esi
+    Push(c, c.edi);  // 0032433A push edi
+    c.edi = c.ecx;  // 0032433B mov edi, ecx
+    Push(c, 0x82DE68u);  // 0032433D push 0x82DE68
+    c.eax = c.ebx;  // 00324342 mov eax, ebx
+    c.esi = c.edi + 0x8u;  // 00324344 lea esi, [edi+0x08]
+    CallAt(c, 0x00321650, 0x0032434C);  // 00324347 call 0x00321650
+    W32(c.esi, c.eax);  // 0032434C mov [esi], eax
+    Push(c, 0x82DE58u);  // 0032434E push 0x82DE58
+    c.eax = c.ebx;  // 00324353 mov eax, ebx
+    CallAt(c, 0x00321650, 0x0032435A);  // 00324355 call 0x00321650
+    W32(c.edi + 0xCu, c.eax);  // 0032435A mov [edi+0x0C], eax
+    Push(c, 0x82DE48u);  // 0032435D push 0x82DE48
+    c.eax = c.ebx;  // 00324362 mov eax, ebx
+    CallAt(c, 0x00321650, 0x00324369);  // 00324364 call 0x00321650
+    W32(c.edi + 0x10u, c.eax);  // 00324369 mov [edi+0x10], eax
+    Push(c, 0x82DE38u);  // 0032436C push 0x82DE38
+    c.eax = c.ebx;  // 00324371 mov eax, ebx
+    CallAt(c, 0x00321650, 0x00324378);  // 00324373 call 0x00321650
+    W32(c.edi + 0x14u, c.eax);  // 00324378 mov [edi+0x14], eax
+    Push(c, 0x82DE28u);  // 0032437B push 0x82DE28
+    c.eax = c.ebx;  // 00324380 mov eax, ebx
+    CallAt(c, 0x00321650, 0x00324387);  // 00324382 call 0x00321650
+    W32(c.edi + 0x18u, c.eax);  // 00324387 mov [edi+0x18], eax
+    Push(c, 0x82DE18u);  // 0032438A push 0x82DE18
+    c.eax = c.ebx;  // 0032438F mov eax, ebx
+    CallAt(c, 0x00321650, 0x00324396);  // 00324391 call 0x00321650
+    W32(c.edi + 0x1Cu, c.eax);  // 00324396 mov [edi+0x1C], eax
+    Push(c, 0x82DE08u);  // 00324399 push 0x82DE08
+    c.eax = c.ebx;  // 0032439E mov eax, ebx
+    CallAt(c, 0x00321650, 0x003243A5);  // 003243A0 call 0x00321650
+    W32(c.edi + 0x20u, c.eax);  // 003243A5 mov [edi+0x20], eax
+    c.edx = R32(c.eax);  // 003243A8 mov edx, [eax]
+    c.ecx = c.eax;  // 003243AA mov ecx, eax
+    CallAt(c, R32(c.edx + 0x9Cu), 0x003243B2);  // 003243AC call [edx+0x9C]
+    x87_push(c, double(F(0x83EC64u)));  // 003243B2 fld [0x0083EC64]
+    c.ecx = R32(c.edi + 0x20u);  // 003243B8 mov ecx, [edi+0x20]
+    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 003243BB fsub st0, st1
+    c.eax = R32(c.ecx);  // 003243BD mov eax, [ecx]
+    FstpF(c, c.esp + 0x14u);  // 003243BF fstp [esp+0x14]
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 003243C3 fstp st0
+    CallAt(c, R32(c.eax + 0xA0u), 0x003243CB);  // 003243C5 call [eax+0xA0]
+    { uint32_t ea = (uint32_t)(0x83EED4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (s - d)); }  // 003243CB fsubr [0x0083EED4]
+    W32(c.esp + 0x1Cu, 0x6u);  // 003243D1 mov dword ptr [esp+0x1C], 0x06
+    FstpF(c, c.esp + 0x10u);  // 003243D9 fstp [esp+0x10]
+    c.ecx = c.ecx;  // 003243DD lea ecx, [ecx]
+loc_003243E0:
+    c.ecx = R32(c.esi);  // 003243E0 mov ecx, [esi]
+    c.eax = R32(c.ecx);  // 003243E2 mov eax, [ecx]
+    c.edx = c.ecx;  // 003243E4 mov edx, ecx
+    c.ebp = R32(c.edx);  // 003243E6 mov ebp, [edx]
+    c.ebx = c.ecx;  // 003243E8 mov ebx, ecx
+    CallAt(c, R32(c.eax + 0xA0u), 0x003243F0);  // 003243EA call [eax+0xA0]
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 003243F0 fadd [esp+0x10]
+    c.edx = R32(c.ebx);  // 003243F4 mov edx, [ebx]
+    Push(c, c.ecx);  // 003243F6 push ecx
+    c.ecx = c.ebx;  // 003243F7 mov ecx, ebx
+    FstpF(c, c.esp);  // 003243F9 fstp [esp]
+    CallAt(c, R32(c.edx + 0x9Cu), 0x00324402);  // 003243FC call [edx+0x9C]
+    { uint32_t ea = (uint32_t)(c.esp + 0x18u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 00324402 fadd [esp+0x18]
+    Push(c, c.ecx);  // 00324406 push ecx
+    c.ecx = R32(c.esi);  // 00324407 mov ecx, [esi]
+    FstpF(c, c.esp);  // 00324409 fstp [esp]
+    CallAt(c, R32(c.ebp + 0x8Cu), 0x00324412);  // 0032440C call [ebp+0x8C]
+    c.ecx = R32(c.esi);  // 00324412 mov ecx, [esi]
+    c.eax = R32(c.ecx);  // 00324414 mov eax, [ecx]
+    Push(c, 0x42C80000u);  // 00324416 push 0x42C80000
+    CallAt(c, R32(c.eax + 0x78u), 0x0032441E);  // 0032441B call [eax+0x78]
+    c.eax = R32(c.esp + 0x1Cu);  // 0032441E mov eax, [esp+0x1C]
+    c.esi = c.esi + 0x4u;  // 00324422 add esi, 0x04
+    c.eax = c.eax - 1u;  // 00324425 dec eax
+    ua = c.eax;
+    W32(c.esp + 0x1Cu, c.eax);  // 00324426 mov [esp+0x1C], eax
+    if (ua != 0) goto loc_003243E0;  // 0032442A jnz 0x003243E0
+    c.eax = R32(c.edi + 0x20u);  // 0032442C mov eax, [edi+0x20]
+    c.ebx = R32(c.eax);  // 0032442F mov ebx, [eax]
+    c.esi = c.eax;  // 00324431 mov esi, eax
+    c.ecx = c.eax;  // 00324433 mov ecx, eax
+    CallAt(c, R32(c.ebx + 0xA0u), 0x0032443B);  // 00324435 call [ebx+0xA0]
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0032443B fadd [esp+0x10]
+    c.edx = R32(c.esi);  // 0032443F mov edx, [esi]
+    Push(c, c.ecx);  // 00324441 push ecx
+    c.ecx = c.esi;  // 00324442 mov ecx, esi
+    FstpF(c, c.esp);  // 00324444 fstp [esp]
+    CallAt(c, R32(c.edx + 0x9Cu), 0x0032444D);  // 00324447 call [edx+0x9C]
+    { uint32_t ea = (uint32_t)(c.esp + 0x18u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0032444D fadd [esp+0x18]
+    Push(c, c.ecx);  // 00324451 push ecx
+    c.ecx = R32(c.edi + 0x20u);  // 00324452 mov ecx, [edi+0x20]
+    FstpF(c, c.esp);  // 00324455 fstp [esp]
+    CallAt(c, R32(c.ebx + 0x8Cu), 0x0032445E);  // 00324458 call [ebx+0x8C]
+    c.edi = R32(c.edi + 0x20u);  // 0032445E mov edi, [edi+0x20]
+    c.eax = R32(c.edi);  // 00324461 mov eax, [edi]
+    Push(c, 0x42C80000u);  // 00324463 push 0x42C80000
+    c.ecx = c.edi;  // 00324468 mov ecx, edi
+    CallAt(c, R32(c.eax + 0x78u), 0x0032446D);  // 0032446A call [eax+0x78]
+    c.edi = Pop(c);  // 0032446D pop edi
+    c.esi = Pop(c);  // 0032446E pop esi
+    c.ebp = Pop(c);  // 0032446F pop ebp
+    c.ebx = Pop(c);  // 00324470 pop ebx
+    c.esp = c.esp + 0x8u;  // 00324471 add esp, 0x08
+    return Ret(c, 0x4);  // 00324474 ret 0x04
+}
+
+// HudCompTankIcon_Setup_mixed_small6: the tank icon component's five pictures (the names 0x82dd6c..0x82dd3c through 0x321650) set up: sizes, positions and colours through their +0x8c, +0x9c, +0xa0 and +0xb4 methods with the x87 layout constants
+void HudCompTankIcon_Setup_mixed_small6(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.esp = c.esp - 0x24u;  // 00324140 sub esp, 0x24
+    Push(c, c.ebx);  // 00324143 push ebx
+    Push(c, c.esi);  // 00324144 push esi
+    Push(c, c.edi);  // 00324145 push edi
+    c.edi = R32(c.esp + 0x34u);  // 00324146 mov edi, [esp+0x34]
+    Push(c, 0x82DD6Cu);  // 0032414A push 0x82DD6C
+    c.eax = c.edi;  // 0032414F mov eax, edi
+    c.esi = c.ecx;  // 00324151 mov esi, ecx
+    CallAt(c, 0x00321650, 0x00324158);  // 00324153 call 0x00321650
+    W32(c.esi + 0x8u, c.eax);  // 00324158 mov [esi+0x08], eax
+    Push(c, 0x82DD60u);  // 0032415B push 0x82DD60
+    c.eax = c.edi;  // 00324160 mov eax, edi
+    c.ebx = c.esi + 0xCu;  // 00324162 lea ebx, [esi+0x0C]
+    CallAt(c, 0x00321650, 0x0032416A);  // 00324165 call 0x00321650
+    W32(c.ebx, c.eax);  // 0032416A mov [ebx], eax
+    Push(c, 0x82DD54u);  // 0032416C push 0x82DD54
+    c.eax = c.edi;  // 00324171 mov eax, edi
+    CallAt(c, 0x00321650, 0x00324178);  // 00324173 call 0x00321650
+    W32(c.esi + 0x10u, c.eax);  // 00324178 mov [esi+0x10], eax
+    Push(c, 0x82DD48u);  // 0032417B push 0x82DD48
+    c.eax = c.edi;  // 00324180 mov eax, edi
+    CallAt(c, 0x00321650, 0x00324187);  // 00324182 call 0x00321650
+    W32(c.esi + 0x14u, c.eax);  // 00324187 mov [esi+0x14], eax
+    Push(c, 0x82DD3Cu);  // 0032418A push 0x82DD3C
+    c.eax = c.edi;  // 0032418F mov eax, edi
+    CallAt(c, 0x00321650, 0x00324196);  // 00324191 call 0x00321650
+    c.ecx = R32(c.esi + 0x8u);  // 00324196 mov ecx, [esi+0x08]
+    W32(c.esi + 0x18u, c.eax);  // 00324199 mov [esi+0x18], eax
+    c.eax = R32(c.ecx);  // 0032419C mov eax, [ecx]
+    CallAt(c, R32(c.eax + 0x9Cu), 0x003241A4);  // 0032419E call [eax+0x9C]
+    FstpF(c, c.esp + 0xCu);  // 003241A4 fstp [esp+0x0C]
+    c.ecx = R32(c.esi + 0x8u);  // 003241A8 mov ecx, [esi+0x08]
+    c.edx = R32(c.ecx);  // 003241AB mov edx, [ecx]
+    CallAt(c, R32(c.edx + 0xA0u), 0x003241B3);  // 003241AD call [edx+0xA0]
+    FstpF(c, c.esp + 0x34u);  // 003241B3 fstp [esp+0x34]
+    c.edi = 0u;  // 003241B7 xor edi, edi
+    c.esp = c.esp;  // 003241B9 lea esp, [esp]
+loc_003241C0:
+    c.ecx = R32(c.ebx);  // 003241C0 mov ecx, [ebx]
+    c.eax = R32(c.ecx);  // 003241C2 mov eax, [ecx]
+    CallAt(c, R32(c.eax + 0x9Cu), 0x003241CA);  // 003241C4 call [eax+0x9C]
+    { uint32_t ea = (uint32_t)(c.esp + 0xCu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (s - d)); }  // 003241CA fsubr [esp+0x0C]
+    c.ecx = R32(c.ebx);  // 003241CE mov ecx, [ebx]
+    c.edx = R32(c.ecx);  // 003241D0 mov edx, [ecx]
+    FstpF(c, c.esp + c.edi + 0x10u);  // 003241D2 fstp [esp+edi*1+0x10]
+    CallAt(c, R32(c.edx + 0xA0u), 0x003241DC);  // 003241D6 call [edx+0xA0]
+    { uint32_t ea = (uint32_t)(c.esp + 0x34u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (s - d)); }  // 003241DC fsubr [esp+0x34]
+    c.edi = c.edi + 0x4u;  // 003241E0 add edi, 0x04
+    c.ebx = c.ebx + 0x4u;  // 003241E3 add ebx, 0x04
+    ua = c.edi; ub = 0x10u;
+    FstpF(c, c.esp + c.edi + 0x1Cu);  // 003241E9 fstp [esp+edi*1+0x1C]
+    if (int32_t(ua) < int32_t(ub)) goto loc_003241C0;  // 003241ED jl 0x003241C0
+    c.ecx = R32(c.esi + 0x8u);  // 003241EF mov ecx, [esi+0x08]
+    c.eax = R32(c.ecx);  // 003241F2 mov eax, [ecx]
+    CallAt(c, R32(c.eax + 0xB4u), 0x003241FA);  // 003241F4 call [eax+0xB4]
+    { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 003241FA fmul [0x0083EB24]
+    c.edi = R32(c.esi + 0x8u);  // 00324200 mov edi, [esi+0x08]
+    c.ebx = R32(c.edi);  // 00324203 mov ebx, [edi]
+    { uint32_t ea = (uint32_t)(c.esp + 0x34u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (s - d)); }  // 00324205 fsubr [esp+0x34]
+    c.edx = c.ebx;  // 00324209 mov edx, ebx
+    c.ecx = c.edi;  // 0032420B mov ecx, edi
+    { uint32_t ea = (uint32_t)(0x83EED4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (s - d)); }  // 0032420D fsubr [0x0083EED4]
+    FstpF(c, c.esp + 0x34u);  // 00324213 fstp [esp+0x34]
+    CallAt(c, R32(c.edx + 0xA0u), 0x0032421D);  // 00324217 call [edx+0xA0]
+    { uint32_t ea = (uint32_t)(c.esp + 0x34u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0032421D fadd [esp+0x34]
+    c.eax = R32(c.edi);  // 00324221 mov eax, [edi]
+    Push(c, c.ecx);  // 00324223 push ecx
+    c.ecx = c.edi;  // 00324224 mov ecx, edi
+    FstpF(c, c.esp);  // 00324226 fstp [esp]
+    CallAt(c, R32(c.eax + 0x9Cu), 0x0032422F);  // 00324229 call [eax+0x9C]
+    x87_push(c, double(F(0x83EC64u)));  // 0032422F fld [0x0083EC64]
+    Push(c, c.ecx);  // 00324235 push ecx
+    { uint32_t ea = (uint32_t)(c.esp + 0x14u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 00324236 fsub [esp+0x14]
+    c.ecx = c.edi;  // 0032423A mov ecx, edi
+    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, (d + s)); x87_pop(c); }  // 0032423C faddp st1, st0
+    FstpF(c, c.esp);  // 0032423E fstp [esp]
+    CallAt(c, R32(c.ebx + 0x8Cu), 0x00324247);  // 00324241 call [ebx+0x8C]
+    c.edi = c.esi + 0x1Cu;  // 00324247 lea edi, [esi+0x1C]
+    c.ebx = 0u;  // 0032424A xor ebx, ebx
+    c.esp = c.esp;  // 0032424C lea esp, [esp]
+loc_00324250:
+    c.ecx = R32(c.esi + 0x8u);  // 00324250 mov ecx, [esi+0x08]
+    c.edx = R32(c.ecx);  // 00324253 mov edx, [ecx]
+    CallAt(c, R32(c.edx + 0x9Cu), 0x0032425B);  // 00324255 call [edx+0x9C]
+    { uint32_t ea = (uint32_t)(c.esp + c.ebx + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 0032425B fsub [esp+ebx*1+0x10]
+    FstpF(c, c.edi);  // 0032425F fstp [edi]
+    c.ecx = R32(c.esi + 0x8u);  // 00324261 mov ecx, [esi+0x08]
+    c.eax = R32(c.ecx);  // 00324264 mov eax, [ecx]
+    CallAt(c, R32(c.eax + 0xA0u), 0x0032426C);  // 00324266 call [eax+0xA0]
+    { uint32_t ea = (uint32_t)(c.esp + c.ebx + 0x20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 0032426C fsub [esp+ebx*1+0x20]
+    c.ecx = R32(c.edi - 0x10u);  // 00324270 mov ecx, [edi-0x10]
+    { uint32_t ea = (uint32_t)(c.esp + 0x34u); kernel::G<float>(ea) = (float)ST(c, 0); }  // 00324273 fst [esp+0x34]
+    c.eax = R32(c.esp + 0x34u);  // 00324277 mov eax, [esp+0x34]
+    FstpF(c, c.edi + 0x10u);  // 0032427B fstp [edi+0x10]
+    c.edx = R32(c.ecx);  // 0032427E mov edx, [ecx]
+    Push(c, c.eax);  // 00324280 push eax
+    c.eax = R32(c.edi);  // 00324281 mov eax, [edi]
+    Push(c, c.eax);  // 00324283 push eax
+    CallAt(c, R32(c.edx + 0x8Cu), 0x0032428A);  // 00324284 call [edx+0x8C]
+    c.ebx = c.ebx + 0x4u;  // 0032428A add ebx, 0x04
+    c.edi = c.edi + 0x4u;  // 0032428D add edi, 0x04
+    if (int32_t(c.ebx) < int32_t(0x10u)) goto loc_00324250;  // 00324293 jl 0x00324250
+    c.edi = Pop(c);  // 00324295 pop edi
+    W32(c.esi + 0x3Cu, 0x4u);  // 00324296 mov dword ptr [esi+0x3C], 0x04
+    c.esi = Pop(c);  // 0032429D pop esi
+    c.ebx = Pop(c);  // 0032429E pop ebx
+    c.esp = c.esp + 0x24u;  // 0032429F add esp, 0x24
+    return Ret(c, 0x4);  // 003242A2 ret 0x04
+}
+
+// HudCompWeaponName_Draw_mixed_small6: the weapon name hud element's draw (its +0x10 method first): unless the hud is off (0x972610 bit 0x100000), the current weapon's (0x947fa4 below 0x95f4d4, enabled in 0x972940) name fading by the time since it changed (0x83eb90, 0x83eb94), its text set and drawn through its +0x78, +0x84, +0x88 and +0xd0 methods; an error (0x2a93d0) for a bad weapon
+void HudCompWeaponName_Draw_mixed_small6(X86Context& c) {
+    uint32_t ua = 0;
+    float fa = 0, fb = 0;
+    Push(c, c.ecx);  // 00311430 push ecx
+    Push(c, c.esi);  // 00311431 push esi
+    c.esi = c.ecx;  // 00311432 mov esi, ecx
+    c.eax = R32(c.esi);  // 00311434 mov eax, [esi]
+    CallAt(c, R32(c.eax + 0x10u), 0x00311439);  // 00311436 call [eax+0x10]
+    if ((c.eax & 0xFF) == 0) goto loc_00311593;  // 0031143B jz 0x00311593
+    c.ecx = R32(0x94C23Cu);  // 00311441 mov ecx, [0x0094C23C]
+    c.edx = R32(0x97253Cu);  // 00311447 mov edx, [0x0097253C]
+    c.xmm[1] = X86Xmm{};  // 0031144D xorps xmm1, xmm1
+    c.ecx = c.ecx - c.edx;  // 00311450 sub ecx, edx
+    c.ecx = c.ecx + 0x708u;  // 00311452 add ecx, 0x708
+    c.xmm[0].f[0] = float(int32_t(c.ecx));  // 00311458 cvtsi2ss xmm0, ecx
+    if (c.xmm[1].f[0] > c.xmm[0].f[0]) goto loc_003115A3;  // 0031145F jnbe 0x003115A3
+    if ((R32(0x972610u) & 0x100000u) != 0) goto loc_003115A3;  // 0031146F jnz 0x003115A3
+    c.eax = R32(0x947FA4u);  // 00311475 mov eax, [0x00947FA4]
+    ua = c.eax;
+    Push(c, c.ebx);  // 0031147C push ebx
+    Push(c, c.edi);  // 0031147D push edi
+    c.edi = R32(0x972ACCu);  // 0031147E mov edi, [0x00972ACC]
+    if (int32_t(ua) < 0) goto loc_003114B1;  // 00311484 jl 0x003114B1
+    if (int32_t(c.eax) >= int32_t(R32(0x95F4D4u))) goto loc_003114B1;  // 0031148C jnl 0x003114B1
+    c.ecx = c.eax;  // 0031148E mov ecx, eax
+    c.ecx = c.ecx & 0x1Fu;  // 00311490 and ecx, 0x1F
+    c.edx = 0x1u;  // 00311493 mov edx, 0x01
+    c.edx = c.edx << (c.ecx & 31);  // 00311498 shl edx, cl
+    c.ecx = c.eax;  // 0031149A mov ecx, eax
+    c.ecx = uint32_t(int32_t(c.ecx) >> 5u);  // 0031149C sar ecx, 0x05
+    if ((R32(c.ecx * 4 + 0x972940u) & c.edx) == 0) goto loc_003114B1;  // 003114A6 jz 0x003114B1
+    c.edx = R32(0x95F4D8u);  // 003114A8 mov edx, [0x0095F4D8]
+    c.edi = R32(c.edx + c.eax * 4);  // 003114AE mov edi, [edx+eax*4]
+loc_003114B1:
+    if (c.edi == 0) goto loc_00311598;  // 003114B3 jz 0x00311598
+    if (R32(c.edi) == 0x0u) goto loc_00311598;  // 003114BC jz 0x00311598
+    LoadSS(c, 1, R32(0x83EB90u));  // 003114C2 movss xmm1, dword ptr [0x0083EB90]
+    fa = c.xmm[1].f[0]; fb = c.xmm[0].f[0];
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB94u);  // 003114CD mulss xmm0, [0x0083EB94]
+    if (fa <= fb) {  // 003114D5 jnbe 0x003114DF
+        LoadSS(c, 0, R32(0x83EB20u));  // 003114D7 movss xmm0, dword ptr [0x0083EB20]
+    }
+    c.ecx = R32(c.esi + 0x8u);  // 003114DF mov ecx, [esi+0x08]
+    W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 003114E2 movss [esp+0x0C], xmm0
+    c.ebx = R32(c.esp + 0xCu);  // 003114E8 mov ebx, [esp+0x0C]
+    W8(c.esi + 0x14u, uint8_t(0x0u));  // 003114EC mov byte ptr [esi+0x14], 0x00
+    c.eax = R32(c.ecx);  // 003114F0 mov eax, [ecx]
+    Push(c, c.ebx);  // 003114F2 push ebx
+    CallAt(c, R32(c.eax + 0x88u), 0x003114F9);  // 003114F3 call [eax+0x88]
+    c.ecx = R32(c.esi + 0xCu);  // 003114F9 mov ecx, [esi+0x0C]
+    c.edx = R32(c.ecx);  // 003114FC mov edx, [ecx]
+    Push(c, c.ebx);  // 003114FE push ebx
+    CallAt(c, R32(c.edx + 0x78u), 0x00311502);  // 003114FF call [edx+0x78]
+    c.eax = R32(c.edi);  // 00311502 mov eax, [edi]
+    if (R32(c.esi + 0x10u) == c.eax) goto loc_00311591;  // 00311507 jz 0x00311591
+    c.ecx = R32(c.edi + 0x90u);  // 0031150D mov ecx, [edi+0x90]
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0xC4u));  // 00311513 imul eax, eax, 0xC4
+    if (uint32_t(R8(c.ecx)) != 0x0u) {  // 0031151C jz 0x0031153B
+        c.edx = R32(c.eax + 0x976038u);  // 0031151E mov edx, [eax+0x976038]
+        c.eax = R32(c.eax + 0x976034u);  // 00311524 mov eax, [eax+0x976034]
+        Push(c, c.edx);  // 0031152A push edx
+        Push(c, c.eax);  // 0031152B push eax
+        Push(c, 0x82DDD8u);  // 0031152C push 0x82DDD8
+        CallAt(c, 0x002A93D0, 0x00311536);  // 00311531 call 0x002A93D0
+        c.esp = c.esp + 0xCu;  // 00311536 add esp, 0x0C
+        goto loc_0031154F;  // 00311539 jmp 0x0031154F
+    }
+    c.ecx = R32(c.eax + 0x976034u);  // 0031153B mov ecx, [eax+0x976034]
+    Push(c, c.ecx);  // 00311541 push ecx
+    Push(c, 0x82DDD4u);  // 00311542 push 0x82DDD4
+    CallAt(c, 0x002A93D0, 0x0031154C);  // 00311547 call 0x002A93D0
+    c.esp = c.esp + 0x8u;  // 0031154C add esp, 0x08
+loc_0031154F:
+    c.ecx = R32(c.esi + 0x8u);  // 0031154F mov ecx, [esi+0x08]
+    c.edx = R32(c.ecx);  // 00311552 mov edx, [ecx]
+    Push(c, c.eax);  // 00311554 push eax
+    CallAt(c, R32(c.edx + 0x78u), 0x00311558);  // 00311555 call [edx+0x78]
+    c.ecx = R32(c.esi + 0x8u);  // 00311558 mov ecx, [esi+0x08]
+    c.eax = R32(c.ecx);  // 0031155B mov eax, [ecx]
+    CallAt(c, R32(c.eax + 0xD0u), 0x00311563);  // 0031155D call [eax+0xD0]
+    { uint32_t ea = (uint32_t)(0x83EBB8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 00311563 fadd [0x0083EBB8]
+    c.ecx = R32(c.esi + 0xCu);  // 00311569 mov ecx, [esi+0x0C]
+    x87_push(c, double(F(0x83EC7Cu)));  // 0031156C fld [0x0083EC7C]
+    c.edx = R32(c.ecx);  // 00311572 mov edx, [ecx]
+    Push(c, 0x43C08000u);  // 00311574 push 0x43C08000
+    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 00311579 fsub st0, st1
+    Push(c, 0x44084000u);  // 0031157B push 0x44084000
+    Push(c, 0x43B68000u);  // 00311580 push 0x43B68000
+    Push(c, c.ecx);  // 00311585 push ecx
+    FstpF(c, c.esp);  // 00311586 fstp [esp]
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00311589 fstp st0
+    CallAt(c, R32(c.edx + 0x84u), 0x00311591);  // 0031158B call [edx+0x84]
+loc_00311591:
+    c.edi = Pop(c);  // 00311591 pop edi
+    c.ebx = Pop(c);  // 00311592 pop ebx
+loc_00311593:
+    c.esi = Pop(c);  // 00311593 pop esi
+    c.ecx = Pop(c);  // 00311594 pop ecx
+    return Ret(c, 0x4);  // 00311595 ret 0x04
+loc_00311598:
+    c.edi = Pop(c);  // 00311598 pop edi
+    c.ebx = Pop(c);  // 00311599 pop ebx
+    W8(c.esi + 0x14u, uint8_t(0x1u));  // 0031159A mov byte ptr [esi+0x14], 0x01
+    c.esi = Pop(c);  // 0031159E pop esi
+    c.ecx = Pop(c);  // 0031159F pop ecx
+    return Ret(c, 0x4);  // 003115A0 ret 0x04
+loc_003115A3:
+    W8(c.esi + 0x14u, uint8_t(0x1u));  // 003115A3 mov byte ptr [esi+0x14], 0x01
+    c.esi = Pop(c);  // 003115A7 pop esi
+    c.ecx = Pop(c);  // 003115A8 pop ecx
+    return Ret(c, 0x4);  // 003115A9 ret 0x04
+}
+}  // namespace
+}  // namespace
+
+using namespace decomp;
+DECOMP_FUNC(00311430) { HudCompWeaponName_Draw_mixed_small6(ctx); }
+DECOMP_FUNC(00319030) { HudCompGrenadeCook_Update(ctx); }
+DECOMP_FUNC(00324140) { HudCompTankIcon_Setup_mixed_small6(ctx); }
+DECOMP_FUNC(00324330) { HudCompGrenadeCook_Setup(ctx); }

@@ -1,0 +1,3962 @@
+// server / sv: decompiled functions of this engine module, gathered from the batches they were done in
+// (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
+// (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
+#include "decomp/decomp.h"
+#include <cmath>
+#include "decomp/regs.h"
+
+// ---- from cm.cpp ----
+// The collision model (Q3's cm_*.c): the clip map's leafs, clusters and areas, the box and point queries through its
+// node tree, and the brush and capsule tests of the traces against the temporary box model and the inline models.
+// clipMap_t is at 0x0095f6b8: +8 numLeafs, +0xc the leafs and nodes (0x10 bytes each; a node has 0xffff in its first
+// word, its plane at +4 and its children at +8/+0xc; a leaf has its cluster at +4 and its area as a word at +8), +0x38
+// numAreas, +0x3c the areas {floodnum, floodvalid}, +0x40 / +0x44 the area portal counts, +0x58 numClusters, +0x5c
+// floodvalid. Out of range leaf and area numbers read entry 0, as the game's code does. Also the static
+// initializers of the constant vectors and matrices, an object's vtable and the C library's empty ones.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+constexpr uint32_t kCandidateCapsuleTrace = 0x002E20E0;  // (eax maxs, ecx mins, ebx start; lists, results, end, mask)
+
+// t_ctx->esp put back on return, for functions that make their calls at the game's own stack depth
+struct KeepEsp {
+    uint32_t entry = t_ctx->esp;
+    ~KeepEsp() { t_ctx->esp = entry; }
+};
+}  // namespace
+
+// SV_CapsuleTrace (actor movement and path traces): the world part through CM_CandidateCapsuleTrace into a local
+// 0x40-byte result in the game's frame, its entity number the world's (0x0095f534 +8, +0x224) unless the fraction is
+// 1. A fraction of 0 is the answer; else SV_Trace's entity part: a move clip block in the frame (half-size box -hs, hs,
+// hs + 0x0082e640, the centered start and end, the trace, the pass entity, its owner (+0x1a0 of its record, read
+// without a null check), the content mask, capsule 1) through 0x002e88d0 over the sector tree 0x00935664; a nearer
+// entity hit moves endpos to start + (end - start) times its fraction. The clip's trace is the answer
+void SV_CapsuleTrace(uint32_t arg0, uint32_t arg1, uint32_t results, uint32_t start, uint32_t mins, uint32_t maxs,
+                     uint32_t end, uint32_t pass, uint32_t mask) {
+    KeepEsp keep;
+    const uint32_t sp = ((t_ctx->esp - 4) & ~15u) - 0x110;
+    const uint32_t world = sp + 0xD0, clip = sp + 0x30, trace = sp + 0x80;
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(world, i) = 0;
+    t_ctx->esp = sp;
+    CallRegs(kCandidateCapsuleTrace, {{&X86Context::eax, maxs}, {&X86Context::ecx, mins}, {&X86Context::ebx, start}},
+             {arg0, arg1, world, end, mask});
+    const float frac = at<float>(world, 0x20);
+    at<uint32_t>(world, 0x30) =
+        frac == g(0x0083EB20) ? 0 : at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F534), 8), 0x224);
+    if (frac == g(0x0083EAFC)) {
+        for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(results, i) = at<uint32_t>(world, i);
+        return;
+    }
+    at<uint32_t>(clip, 0x94) = 0;
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(trace, i) = at<uint32_t>(world, i);
+    at<uint32_t>(clip, 0x98) = mask;
+    at<uint32_t>(clip, 0x90) = pass;
+    at<uint32_t>(clip, 0x9C) = 1;
+    if (pass) {
+        const uint32_t index = pass & 0xFFF;
+        uint32_t ent = 0;
+        if (int32_t(index) < 0x540 && (pass >> 12) == title_global<uint32_t>(0x0097A96C + index * 8))
+            ent = title_global<uint32_t>(0x0097A968 + index * 8);
+        at<uint32_t>(clip, 0x94) = at<uint32_t>(ent, 0x1A0);
+    }
+    for (uint32_t k = 0; k < 4; k++) {
+        const float size = at<float>(maxs, k * 4) - at<float>(mins, k * 4);
+        const float hs = size * g(0x0083EB24);
+        at<float>(clip, k * 4) = std::bit_cast<float>(Bits(hs) ^ title_global<uint32_t>(0x0082E0B0 + k * 4));
+        at<float>(clip, 0x10 + k * 4) = hs;
+        at<float>(clip, 0x20 + k * 4) = hs + g(0x0082E640 + k * 4);
+        const float sum = at<float>(maxs, k * 4) + at<float>(mins, k * 4);
+        const float offs = sum * g(0x0083EB24);
+        at<float>(clip, 0x30 + k * 4) = at<float>(start, k * 4) + offs;
+        at<float>(clip, 0x40 + k * 4) = at<float>(end, k * 4) + offs;
+    }
+    Call(0x002E88D0, {clip, 0x00935664, 0, at<uint32_t>(trace, 0x20), clip + 0x30, clip + 0x40});
+    const float hit = at<float>(trace, 0x20);
+    if (at<float>(world, 0x20) > hit) {
+        for (uint32_t k = 0; k < 4; k++) {
+            const float d = at<float>(end, k * 4) - at<float>(start, k * 4);
+            const float step = hit * d;
+            at<float>(trace, k * 4) = at<float>(start, k * 4) + step;
+        }
+    }
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(results, i) = at<uint32_t>(trace, i);
+}
+
+// a constant 4-vector (a, a, b, a) built on the frame and stored with movaps; xmm0 the vector, xmm1 b
+void StaticInit_Vec4(uint32_t to, uint32_t a_va, uint32_t b_va) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t a = title_global<uint32_t>(a_va), b = title_global<uint32_t>(b_va);
+    const uint32_t v[4] = {a, a, b, a};
+    for (uint32_t i = 0; i < 4; i++) title_global<uint32_t>(to + i * 4) = v[i], ctx.xmm[0].u[i] = v[i];
+    ctx.xmm[1].u[0] = b;
+    ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
+}
+}  // namespace
+
+// all on the stack: two words for the world part, results, start, mins, maxs, end, pass entity, content mask
+DECOMP_FUNC(002E95B0) {
+    decomp::SV_CapsuleTrace(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3),
+                            decomp::Arg(ctx, 4), decomp::Arg(ctx, 5), decomp::Arg(ctx, 6), decomp::Arg(ctx, 7),
+                            decomp::Arg(ctx, 8));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the constant 4-vectors at 0x00960110 and 0x0095ff70
+DECOMP_FUNC(003767B0) {
+    decomp::StaticInit_Vec4(0x00960110, 0x0083F1F4, 0x0083F180);
+    decomp::ReturnCdecl(ctx);
+}
+DECOMP_FUNC(003767F0) {
+    decomp::StaticInit_Vec4(0x0095FF70, 0x00830C1C, 0x0083ECDC);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from eng_small4.cpp ----
+// Small stream, zone, FX/sound component, network, path node, entity and client helpers in 0x270000-0x2F3FFF, decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/eng_small4.h) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// SV_ConnectionlessPacket (002B8200): a connectionless packet: its command line tokenized and the known commands
+// handled (in: EAX)
+void SV_ConnectionlessPacket(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ebx);
+    Push(c, c.ebp);
+    Push(c, c.esi);
+    Push(c, c.edi);
+    c.edi = c.eax;
+    W32(c.edi + 0x10u, 0x0u);
+    CallAt(c, 0x002AA5B0, 0x002B8212);
+    CallAt(c, 0x002AA480, 0x002B8217);
+    Push(c, 0x0u);
+    CallAt(c, 0x002AA8B0, 0x002B821E);
+    c.eax = R32(0x934248u);
+    c.esp = c.esp + 0x4u;
+    ua = c.eax;
+    c.esi = 0x82DFEBu;
+    if (int32_t(ua) != 0) {
+        c.esi = R32(0x92DF90u);
+    }
+    c.edi = R32(c.esp + 0x14u);
+    c.ebx = R32(c.esp + 0x18u);
+    c.ebp = R32(c.esp + 0x1Cu);
+    c.ecx = R32(c.esp + 0x20u);
+    c.edx = R32(c.esp + 0x24u);
+    c.esp = c.esp - 0x14u;
+    c.eax = c.esp;
+    W32(c.eax, c.edi);
+    W32(c.eax + 0x4u, c.ebx);
+    W32(c.eax + 0x8u, c.ebp);
+    W32(c.eax + 0xCu, c.ecx);
+    W32(c.eax + 0x10u, c.edx);
+    CallAt(c, 0x002AA2F0, 0x002B8261);
+    c.esp = c.esp + 0x14u;
+    if (c.esi != 0) {
+        Push(c, 0x1869Fu);
+        Push(c, 0x8341E4u);
+        Push(c, c.esi);
+        CallAt(c, 0x000441C0, 0x002B8278);
+        c.esp = c.esp + 0xCu;
+        if (c.eax == 0) goto loc_002B82A2;
+    }
+    c.ecx = R32(c.esp + 0x20u);
+    c.edx = R32(c.esp + 0x24u);
+    c.esp = c.esp - 0x14u;
+    c.eax = c.esp;
+    W32(c.eax, c.edi);
+    W32(c.eax + 0x4u, c.ebx);
+    W32(c.eax + 0x8u, c.ebp);
+    W32(c.eax + 0xCu, c.ecx);
+    W32(c.eax + 0x10u, c.edx);
+    CallAt(c, 0x002AA2F0, 0x002B829F);
+    c.esp = c.esp + 0x14u;
+loc_002B82A2:
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebp = Pop(c);
+    c.ebx = Pop(c);
+    return Ret(c);
+}
+
+// SV_RestartClient (002F2E70): the client restarted: connected again, its game called and a game frame run (in: EDI,
+// EDX)
+void SV_RestartClient(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(0x927E8Cu);
+    c.ecx = c.edi;
+    c.ecx = c.ecx - c.eax;
+    c.eax = 0x22B63CBFu;
+    { const int64_t p = int64_t(int32_t(c.eax)) * int32_t(c.ecx); c.eax = uint32_t(p); c.edx = uint32_t(uint64_t(p) >> 32); }
+    c.ecx = R32(0x95F534u);
+    c.edx = uint32_t(int32_t(c.edx) >> 9u);
+    c.eax = c.edx;
+    c.eax = c.eax >> 31u;
+    Push(c, c.ebx);
+    c.ebx = R32(c.esp + 0xCu);
+    c.eax = c.eax + c.edx;
+    Push(c, c.esi);
+    c.esi = R32(c.ecx + c.eax * 4 + 0x4u);
+    c.eax = R32(c.esi + 0x224u);
+    W32(c.edi + 0x164u, c.eax);
+    c.eax = R32(c.esi + 0x224u);
+    Push(c, c.eax);
+    CallAt(c, 0x00251730, 0x002F2EB2);
+    c.edx = R32(0x95F50Cu);
+    W32(c.edi + 0x168u, 0xFFFFFFFFu);
+    c.esi = R32(c.esi + 0x224u);
+    Push(c, c.esi);
+    Push(c, 0x3u);
+    CallAt(c, 0x002A84E0, 0x002F2ED0);
+    c.eax = R32(c.esp + 0x18u);
+    c.esp = c.esp + 0xCu;
+    if (c.eax != 0) {
+        if (c.ebx != 0) goto loc_002F2F45;
+    }
+    Push(c, 0x32u);
+    CallAt(c, 0x002C4E50, 0x002F2EE6);
+    c.eax = R32(0x93FC28u);
+    c.esp = c.esp + 0x4u;
+    c.eax = c.eax + 1u;
+    ua = c.eax;
+    W32(0x93FC28u, c.eax);
+    c.esi = 0x1u;
+    if (ua == 0) {
+        W32(0x93FC28u, c.esi);
+    }
+    c.edx = R32(0x95F50Cu);
+    Push(c, c.ebx);
+    Push(c, 0x7u);
+    W32(0x95F510u, c.esi);
+    CallAt(c, 0x002A84E0, 0x002F2F15);
+    c.eax = R32(0x93FC28u);
+    c.esp = c.esp + 0x8u;
+    c.eax = c.eax + 1u;
+    ua = c.eax;
+    W32(0x93FC28u, c.eax);
+    if (ua == 0) {
+        W32(0x93FC28u, c.esi);
+    }
+    Push(c, 0x32u);
+    W32(0x95F510u, c.esi);
+    CallAt(c, 0x00274660, 0x002F2F38);
+    c.esp = c.esp + 0x4u;
+    W32(0x95F510u, 0x0u);
+loc_002F2F45:
+    c.esi = Pop(c);
+    c.ebx = Pop(c);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002B8200) { decomp::SV_ConnectionlessPacket(ctx); }
+DECOMP_FUNC(002F2E70) { decomp::SV_RestartClient(ctx); }
+
+// ---- from eng_small5.cpp ----
+// Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/eng_small5.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Table_GetOrDefault (002A8680): entry ecx of the table (+0xC) when it has one (+4) and its flag (+0x10) is set,
+// else the default 0x8FEF0C (in: EAX, ECX)
+void Table_GetOrDefault(X86Context& c) {
+    c.edx = R32(c.eax + 0x4u);
+    if (c.edx != 0) {
+        c.edx = R32(c.eax + 0x10u);
+        if (R32(c.edx + c.ecx * 4) != 0x0u) goto loc_002A8696;
+    }
+    c.eax = R32(0x8FEF0Cu);
+    return Ret(c);
+loc_002A8696:
+    c.eax = R32(c.eax + 0xCu);
+    c.eax = R32(c.eax + c.ecx * 4);
+    return Ret(c);
+}
+
+// SV_GetSnapshotNum (002A8CA0): +0x20 of 0x93F7FC
+void SV_GetSnapshotNum(X86Context& c) {
+    c.eax = R32(0x93F7FCu);
+    c.eax = R32(c.eax + 0x20u);
+    return Ret(c);
+}
+
+// SV_InitMessageBuffers (002AAC00): the two 8 KB message buffers (0x92BF90 at 0x935328, 0x929CE0 at 0x929C10) set up
+// empty
+void SV_InitMessageBuffers(X86Context& c) {
+    c.ecx = 0x2000u;
+    c.eax = 0u;
+    W32(0x935328u, 0x92BF90u);
+    W32(0x93532Cu, c.ecx);
+    W32(0x935330u, c.eax);
+    W32(0x929C10u, 0x929CE0u);
+    W32(0x929C14u, c.ecx);
+    W32(0x929C18u, c.eax);
+    return Ret(c);
+}
+
+// SV_GetGameField08 (002AB2D0): +8 of the +4 of 0x95F504
+void SV_GetGameField08(X86Context& c) {
+    c.eax = R32(0x95F504u);
+    c.ecx = R32(c.eax + 0x4u);
+    c.eax = R32(c.ecx + 0x8u);
+    return Ret(c);
+}
+
+// ClearState927C38 (002AF320): the 0x1A4 bytes at 0x927C38 cleared
+void ClearState927C38(X86Context& c) {
+    Push(c, 0x1A4u);
+    Push(c, 0x0u);
+    Push(c, 0x927C38u);
+    CallAt(c, 0x002971A0, 0x002AF331);
+    c.esp = c.esp + 0xCu;
+    return Ret(c);
+}
+
+// SV_UnlinkAndClearOwner (002AF340): +0xD0 of eax cleared and the entity unlinked (SV_UnlinkEntity) (in: EAX)
+void SV_UnlinkAndClearOwner(X86Context& c) {
+    c.eax = c.eax + 0xD0u;
+    W32(c.eax, 0x0u);
+    return Jump(c, 0x002AACB0);
+}
+
+// SV_IsNotState9to11 (002AFA20): 0 when 0x93F7FC's +0x20 is 9..11, else 1
+void SV_IsNotState9to11(X86Context& c) {
+    c.eax = R32(0x93F7FCu);
+    c.eax = R32(c.eax + 0x20u);
+    if (int32_t(c.eax) < int32_t(0x9u)) goto loc_002AFA35;
+    if (int32_t(c.eax) > int32_t(0xBu)) goto loc_002AFA35;
+    c.eax = 0u;
+    return Ret(c);
+loc_002AFA35:
+    c.eax = 0x1u;
+    return Ret(c);
+}
+
+// SV_SendServerCommandSlot (002B82B0): the client's command sequence (+0x18) raised and the command edx added in its
+// slot (of 64) (in: EAX)
+void SV_SendServerCommandSlot(X86Context& c) {
+    c.ecx = R32(c.eax + 0x18u);
+    c.ecx = c.ecx + 1u;
+    W32(c.eax + 0x18u, c.ecx);
+    Push(c, c.edx);
+    c.ecx = c.ecx & 0x3Fu;
+    Push(c, c.ecx);
+    CallAt(c, 0x002AF3D0, 0x002B82C1);
+    c.esp = c.esp + 0x8u;
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002A8680) { decomp::Table_GetOrDefault(ctx); }
+DECOMP_FUNC(002A8CA0) { decomp::SV_GetSnapshotNum(ctx); }
+DECOMP_FUNC(002AAC00) { decomp::SV_InitMessageBuffers(ctx); }
+DECOMP_FUNC(002AB2D0) { decomp::SV_GetGameField08(ctx); }
+DECOMP_FUNC(002AF320) { decomp::ClearState927C38(ctx); }
+DECOMP_FUNC(002AF340) { decomp::SV_UnlinkAndClearOwner(ctx); }
+DECOMP_FUNC(002AFA20) { decomp::SV_IsNotState9to11(ctx); }
+DECOMP_FUNC(002B82B0) { decomp::SV_SendServerCommandSlot(ctx); }
+
+// ---- from g_loop_small4.cpp ----
+// Small actor, ragdoll, renderer, game entity, path node, localisation and module helpers with loops or calls through tables in 0x200000-0x2F3FFF, decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/g_loop_small4.h) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// SV_ClearServer (002B82D0): the server's state cleared: client frames and script strings released
+void SV_ClearServer(X86Context& c) {
+    Push(c, c.ebp);
+    c.ebp = c.esp;
+    c.esp = c.esp - 0x8u;
+    Push(c, c.ebx);
+    Push(c, c.esi);
+    c.esi = R32(0x927E8Cu);
+    if (c.esi != 0) {
+        CallAt(c, 0x002AF4F0, 0x002B82E7);
+    }
+    c.esi = 0x964CE0u;
+    c.esp = c.esp;
+loc_002B82F0:
+    c.ecx = R32(c.esi);
+    if (c.ecx != 0) {
+        CallAt(c, 0x0011D5B0, 0x002B82FB);
+        W32(c.esi, 0x0u);
+    }
+    c.esi = c.esi + 0x4u;
+    if (int32_t(c.esi) < int32_t(0x965CE0u)) goto loc_002B82F0;
+    Push(c, 0x406u);
+    Push(c, 0x0u);
+    Push(c, 0x964CD0u);
+    W32(c.ebp - 0x8u, 0x1018u);
+    W32(c.ebp - 0x4u, 0x0u);
+    CallAt(c, 0x00293BE0, 0x002B832B);
+    c.esp = c.esp + 0xCu;
+    c.ecx = R32(c.ebp - 0x8u);
+    c.eax = c.ecx;
+    c.ecx = c.ecx & 0x3u;
+    if (c.ecx == 0) goto loc_002B835E;
+    c.eax = c.eax & 0xFFFFFFFCu;
+    c.ebx = 0x964CD0u;
+    c.ebx = c.ebx + c.eax;
+    c.eax = R32(c.ebp - 0x4u);
+    if (int32_t(c.ecx) >= int32_t(0x2u)) {
+        W16(c.ebx, uint16_t((c.eax & 0xFFFF)));
+        if (c.ecx == 0x2u) goto loc_002B835E;
+        W8(c.ebx + 0x2u, uint8_t((c.eax & 0xFF)));
+        goto loc_002B835E;
+    }
+    if (c.ecx == 0x0u) goto loc_002B835E;
+    W8(c.ebx, uint8_t((c.eax & 0xFF)));
+loc_002B835E:
+    c.esi = Pop(c);
+    W32(0x92F548u, 0x0u);
+    c.ebx = Pop(c);
+    c.esp = c.ebp;
+    c.ebp = Pop(c);
+    return Ret(c);
+}
+
+// LevelPersist_Free (002C1FF0): the level's persistent data freed (in: EAX)
+void LevelPersist_Free(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebx);
+    Push(c, c.esi);
+    Push(c, c.edi);
+    c.edi = c.eax;
+    c.eax = R32(c.edi + 0x580u);
+    c.ebx = 0u;
+    if (c.eax != c.ebx) {
+        Push(c, c.eax);
+        CallAt(c, 0x000428D0, 0x002C2007);
+        c.esp = c.esp + 0x4u;
+    }
+    c.esi = c.edi + 0x570u;
+    W32(c.edi + 0x580u, c.ebx);
+    W32(c.edi + 0x584u, c.ebx);
+    W32(c.edi + 0x588u, c.ebx);
+    CallAt(c, 0x00015810, 0x002C2027);
+    c.eax = R32(c.esi + 0x4u);
+    Push(c, c.eax);
+    CallAt(c, 0x000428D0, 0x002C2030);
+    W32(c.esi + 0x4u, c.ebx);
+    c.eax = R32(c.edi + 0x560u);
+    c.esp = c.esp + 0x4u;
+    if (c.eax != c.ebx) {
+        Push(c, c.eax);
+        CallAt(c, 0x000939B0, 0x002C2046);
+        c.esp = c.esp + 0x4u;
+        W32(c.edi + 0x560u, c.ebx);
+    }
+    Push(c, c.ebp);
+    c.ecx = c.edi + 0x55Cu;
+    CallAt(c, 0x0011D640, 0x002C205B);
+    c.ecx = c.edi + 0x558u;
+    CallAt(c, 0x0011D640, 0x002C2066);
+    c.esi = c.edi + 0x554u;
+    c.ebp = 0x10u;
+loc_002C2071:
+    c.esi = c.esi - 0x1Cu;
+    c.ecx = c.esi;
+    CallAt(c, 0x0011D640, 0x002C207B);
+    c.ebp = c.ebp - 1u;
+    if (c.ebp != 0) goto loc_002C2071;
+    c.eax = R32(c.edi + 0x364u);
+    ua = c.eax; ub = c.ebx;
+    c.ebp = Pop(c);
+    if (ua != ub) {
+        Push(c, c.eax);
+        CallAt(c, 0x000428D0, 0x002C208F);
+        c.esp = c.esp + 0x4u;
+    }
+    c.esi = c.edi + 0x354u;
+    W32(c.edi + 0x364u, c.ebx);
+    W32(c.edi + 0x368u, c.ebx);
+    W32(c.edi + 0x36Cu, c.ebx);
+    CallAt(c, 0x00015810, 0x002C20AF);
+    c.ecx = R32(c.esi + 0x4u);
+    Push(c, c.ecx);
+    CallAt(c, 0x000428D0, 0x002C20B8);
+    W32(c.esi + 0x4u, c.ebx);
+    c.esi = c.edi + 0x20u;
+    c.esp = c.esp + 0x4u;
+    c.edi = 0x6u;
+loc_002C20C6:
+    c.esi = c.esi - 0x4u;
+    c.ecx = c.esi;
+    CallAt(c, 0x0011D640, 0x002C20D0);
+    c.edi = c.edi - 1u;
+    if (c.edi != 0) goto loc_002C20C6;
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebx = Pop(c);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002B82D0) { decomp::SV_ClearServer(ctx); }
+DECOMP_FUNC(002C1FF0) { decomp::LevelPersist_Free(ctx); }
+
+// ---- from g_mid_small4.cpp ----
+// Mid-sized actor, game entity, vehicle, weapon, path node and localisation functions with drafts complete in 0x200000-0x2F3FFF, decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/g_mid_small4.h) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// SV_ExecuteClientMessage (002C4FE0): a client's message read and its commands run (in: EBX)
+void SV_ExecuteClientMessage(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebp);
+    c.ebp = R32(c.esp + 0x8u);
+    Push(c, c.esi);
+    c.eax = c.ebx;
+    CallAt(c, 0x002AA5B0, 0x002C4FED);
+    W32(c.ebp + 0x28u, c.eax);
+    c.eax = c.ebx;
+    CallAt(c, 0x002AA5B0, 0x002C4FF7);
+    W32(c.ebp + 0x24u, c.eax);
+    c.eax = c.ebx;
+    CallAt(c, 0x002AA5B0, 0x002C5001);
+    W32(c.ebp + 0x1Cu, c.eax);
+    c.eax = R32(c.ebp + 0x28u);
+    if (c.eax == R32(0x964CD8u)) goto loc_002C50B7;
+    if (c.eax != R32(0x964CDCu)) goto loc_002C5121;
+    Push(c, c.edi);
+loc_002C5020:
+    c.esi = R32(c.ebx + 0x10u);
+    c.eax = R32(c.ebx + 0x4u);
+    SetLow8(c.ecx, uint32_t(R8(c.eax + c.esi * 1)));
+    c.edi = R32(c.ebx + 0xCu);
+    c.esi = c.esi + 1u;
+    ua = c.esi; ub = c.edi;
+    W32(c.ebx + 0x10u, c.esi);
+    if (int32_t(ua) > int32_t(ub)) {
+        SetLow8(c.ecx, (c.ecx & 0xFF) | 0xFFu);
+    }
+    c.ecx = (c.ecx & 0xFF);
+    if (c.ecx == 0x3u) goto loc_002C5120;
+    if (c.ecx != 0x2u) goto loc_002C5120;
+    SetLow8(c.ecx, uint32_t(R8(c.esi + c.eax * 1)));
+    c.esi = c.esi + 1u;
+    W32(c.ebx + 0x10u, c.esi);
+    SetLow8(c.edx, uint32_t(R8(c.esi + c.eax * 1)));
+    c.esi = c.esi + 1u;
+    W32(c.ebx + 0x10u, c.esi);
+    W8(c.esp + 0x10u, uint8_t((c.ecx & 0xFF)));
+    SetLow8(c.ecx, uint32_t(R8(c.esi + c.eax * 1)));
+    W8(c.esp + 0x12u, uint8_t((c.ecx & 0xFF)));
+    c.ecx = c.esi + 0x1u;
+    W32(c.ebx + 0x10u, c.ecx);
+    W8(c.esp + 0x11u, uint8_t((c.edx & 0xFF)));
+    SetLow8(c.edx, uint32_t(R8(c.ecx + c.eax * 1)));
+    c.eax = c.ecx + 0x1u;
+    ua = c.eax; ub = c.edi;
+    W8(c.esp + 0x13u, uint8_t((c.edx & 0xFF)));
+    W32(c.ebx + 0x10u, c.eax);
+    if (int32_t(ua) > int32_t(ub)) {
+        c.esi = c.esi | 0xFFFFFFFFu;
+        W32(c.esp + 0x10u, c.esi);
+        goto loc_002C508D;
+    }
+    c.esi = R32(c.esp + 0x10u);
+loc_002C508D:
+    c.edi = c.ebx;
+    CallAt(c, 0x002AA4F0, 0x002C5094);
+    if (int32_t(R32(c.ebp + 0x60u)) >= int32_t(c.esi)) goto loc_002C5020;
+    Push(c, c.eax);
+    W32(c.ebp + 0x60u, c.esi);
+    Push(c, 0x82DDD4u);
+    c.edi = c.ebp + 0x64u;
+    c.esi = 0x100u;
+    CallAt(c, 0x002A9460, 0x002C50AF);
+    c.esp = c.esp + 0x8u;
+    goto loc_002C5020;
+loc_002C50B7:
+    c.esi = c.ebp;
+    CallAt(c, 0x002A8610, 0x002C50BE);
+    c.edi = c.edi;
+loc_002C50C0:
+    c.eax = R32(c.ebx + 0x10u);
+    c.ecx = R32(c.ebx + 0x4u);
+    SetLow8(c.ecx, uint32_t(R8(c.eax + c.ecx * 1)));
+    c.edx = R32(c.ebx + 0xCu);
+    c.eax = c.eax + 1u;
+    ua = c.eax; ub = c.edx;
+    W32(c.ebx + 0x10u, c.eax);
+    if (int32_t(ua) > int32_t(ub)) {
+        SetLow8(c.ecx, (c.ecx & 0xFF) | 0xFFu);
+    }
+    c.eax = (c.ecx & 0xFF);
+    if (c.eax == 0x3u) goto loc_002C50F4;
+    if (c.eax != 0x2u) goto loc_002C50F4;
+    c.eax = c.ebx;
+    c.ecx = c.ebp;
+    CallAt(c, 0x002C0040, 0x002C50ED);
+    if (c.eax != 0) goto loc_002C50C0;
+    c.esi = Pop(c);
+    c.ebp = Pop(c);
+    return Ret(c);
+loc_002C50F4:
+    if (c.eax == 0) {
+        Push(c, c.ebp);
+        c.eax = 0x1u;
+        c.ecx = c.ebx;
+        CallAt(c, 0x002B8560, 0x002C5105);
+        c.esp = c.esp + 0x4u;
+        c.esi = Pop(c);
+        c.ebp = Pop(c);
+        return Ret(c);
+    }
+    if (c.eax != 0x1u) goto loc_002C5121;
+    Push(c, c.ebp);
+    c.eax = 0u;
+    c.ecx = c.ebx;
+    CallAt(c, 0x002B8560, 0x002C511A);
+    c.esp = c.esp + 0x4u;
+    c.esi = Pop(c);
+    c.ebp = Pop(c);
+    return Ret(c);
+loc_002C5120:
+    c.edi = Pop(c);
+loc_002C5121:
+    c.esi = Pop(c);
+    c.ebp = Pop(c);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002C4FE0) { decomp::SV_ExecuteClientMessage(ctx); }
+
+// ---- from g_small5.cpp ----
+// Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/g_small5.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// SV_ClipToEntity_g_small5 (00241280): 0x2D03C0 with ecx, eax and 0
+void SV_ClipToEntity_g_small5(X86Context& c) {
+    Push(c, 0x0u);
+    Push(c, c.eax);
+    Push(c, c.ecx);
+    CallAt(c, 0x002D03C0, 0x00241289);
+    c.esp = c.esp + 0xCu;
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00241280) { decomp::SV_ClipToEntity_g_small5(ctx); }
+
+// ---- from game_small.cpp ----
+// Small game functions: server set-up, entity script methods (look targets, turning, sounds, spawning), HUD
+// elements, rumble, and front-end menus, dialogs and movie streams.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written instruction for instruction (each line has the instruction it comes from): every register the game's code
+// sets is set the same way, pushes land where the game's do, calls are made with the game's return addresses, and the
+// branches are the game's (ifs and loops where it jumps).
+namespace decomp {
+namespace {
+using namespace regs;
+
+// SV_AddOperatorCommands: the server's operator commands added once (0x2ba680 for each name and handler)
+void SV_AddOperatorCommands(X86Context& c) {
+    c.eax = R32(0x98F2CCu);  // 002F4770 mov eax, [0x0098F2CC]
+    // test eax, eax
+    if (c.eax == 0) {  // 002F4777 jnz 0x002F48AD
+        Push(c, 0x2CFC20u);  // 002F477D push 0x2CFC20
+        Push(c, 0x82ABDCu);  // 002F4782 push 0x82ABDC
+        W32(0x98F2CCu, 0x1u);  // 002F4787 mov dword ptr [0x0098F2CC], 0x01
+        CallAt(c, 0x002BA680, 0x002F4796);  // 002F4791 call 0x002BA680
+        Push(c, 0x2CFBA0u);  // 002F4796 push 0x2CFBA0
+        Push(c, 0x82C874u);  // 002F479B push 0x82C874
+        CallAt(c, 0x002BA680, 0x002F47A5);  // 002F47A0 call 0x002BA680
+        Push(c, 0x2C00B0u);  // 002F47A5 push 0x2C00B0
+        Push(c, 0x82ABF4u);  // 002F47AA push 0x82ABF4
+        CallAt(c, 0x002BA680, 0x002F47B4);  // 002F47AF call 0x002BA680
+        Push(c, 0x2C0100u);  // 002F47B4 push 0x2C0100
+        Push(c, 0x832F1Cu);  // 002F47B9 push 0x832F1C
+        CallAt(c, 0x002BA680, 0x002F47C3);  // 002F47BE call 0x002BA680
+        Push(c, 0x2A8870u);  // 002F47C3 push 0x2A8870
+        Push(c, 0x832F10u);  // 002F47C8 push 0x832F10
+        CallAt(c, 0x002BA680, 0x002F47D2);  // 002F47CD call 0x002BA680
+        Push(c, 0x2A8840u);  // 002F47D2 push 0x2A8840
+        Push(c, 0x832F08u);  // 002F47D7 push 0x832F08
+        CallAt(c, 0x002BA680, 0x002F47E1);  // 002F47DC call 0x002BA680
+        Push(c, 0x2CFA40u);  // 002F47E1 push 0x2CFA40
+        Push(c, 0x82C894u);  // 002F47E6 push 0x82C894
+        CallAt(c, 0x002BA680, 0x002F47F0);  // 002F47EB call 0x002BA680
+        Push(c, 0x2CF920u);  // 002F47F0 push 0x2CF920
+        Push(c, 0x82C51Cu);  // 002F47F5 push 0x82C51C
+        CallAt(c, 0x002BA680, 0x002F47FF);  // 002F47FA call 0x002BA680
+        c.esp = c.esp + 0x40u;  // 002F47FF add esp, 0x40
+        Push(c, 0x2F3F40u);  // 002F4802 push 0x2F3F40
+        Push(c, 0x832F00u);  // 002F4807 push 0x832F00
+        CallAt(c, 0x002BA680, 0x002F4811);  // 002F480C call 0x002BA680
+        Push(c, 0x2F3F40u);  // 002F4811 push 0x2F3F40
+        Push(c, 0x832EFCu);  // 002F4816 push 0x832EFC
+        CallAt(c, 0x002BA680, 0x002F4820);  // 002F481B call 0x002BA680
+        Push(c, 0x2F3F40u);  // 002F4820 push 0x2F3F40
+        Push(c, 0x832FA8u);  // 002F4825 push 0x832FA8
+        CallAt(c, 0x002BA680, 0x002F482F);  // 002F482A call 0x002BA680
+        Push(c, 0x2F4550u);  // 002F482F push 0x2F4550
+        Push(c, 0x832EF0u);  // 002F4834 push 0x832EF0
+        CallAt(c, 0x002BA680, 0x002F483E);  // 002F4839 call 0x002BA680
+        Push(c, 0x2F4510u);  // 002F483E push 0x2F4510
+        Push(c, 0x832EDCu);  // 002F4843 push 0x832EDC
+        CallAt(c, 0x002BA680, 0x002F484D);  // 002F4848 call 0x002BA680
+        Push(c, 0x2C5130u);  // 002F484D push 0x2C5130
+        Push(c, 0x832EC8u);  // 002F4852 push 0x832EC8
+        CallAt(c, 0x002BA680, 0x002F485C);  // 002F4857 call 0x002BA680
+        Push(c, 0x2C5200u);  // 002F485C push 0x2C5200
+        Push(c, 0x832EB8u);  // 002F4861 push 0x832EB8
+        CallAt(c, 0x002BA680, 0x002F486B);  // 002F4866 call 0x002BA680
+        Push(c, 0x2C51A0u);  // 002F486B push 0x2C51A0
+        Push(c, 0x832EA4u);  // 002F4870 push 0x832EA4
+        CallAt(c, 0x002BA680, 0x002F487A);  // 002F4875 call 0x002BA680
+        c.esp = c.esp + 0x40u;  // 002F487A add esp, 0x40
+        Push(c, 0x2C5140u);  // 002F487D push 0x2C5140
+        Push(c, 0x832E94u);  // 002F4882 push 0x832E94
+        CallAt(c, 0x002BA680, 0x002F488C);  // 002F4887 call 0x002BA680
+        Push(c, 0x2A8880u);  // 002F488C push 0x2A8880
+        Push(c, 0x832E88u);  // 002F4891 push 0x832E88
+        CallAt(c, 0x002BA680, 0x002F489B);  // 002F4896 call 0x002BA680
+        Push(c, 0x2AF760u);  // 002F489B push 0x2AF760
+        Push(c, 0x832E7Cu);  // 002F48A0 push 0x832E7C
+        CallAt(c, 0x002BA680, 0x002F48AA);  // 002F48A5 call 0x002BA680
+        c.esp = c.esp + 0x18u;  // 002F48AA add esp, 0x18
+    }
+    return Ret(c);  // 002F48AD ret
+}
+
+// SV_Init: the server's commands added and its dvars registered, the handles kept
+void SV_Init(X86Context& c) {
+    CallAt(c, 0x002F4770, 0x002F48E5);  // 002F48E0 call 0x002F4770
+    Push(c, 0x24u);  // 002F48E5 push 0x24
+    Push(c, 0x82E058u);  // 002F48E7 push 0x82E058
+    Push(c, 0x832FECu);  // 002F48EC push 0x832FEC
+    CallAt(c, 0x0029C2D0, 0x002F48F6);  // 002F48F1 call 0x0029C2D0
+    Push(c, 0x44u);  // 002F48F6 push 0x44
+    Push(c, 0x832C10u);  // 002F48F8 push 0x832C10
+    Push(c, 0x835230u);  // 002F48FD push 0x835230
+    W32(0x929BF0u, c.eax);  // 002F4902 mov [0x00929BF0], eax
+    CallAt(c, 0x0029C2D0, 0x002F490C);  // 002F4907 call 0x0029C2D0
+    Push(c, 0x0u);  // 002F490C push 0x00
+    Push(c, 0x82E098u);  // 002F490E push 0x82E098
+    Push(c, 0x832C00u);  // 002F4913 push 0x832C00
+    W32(0x929C08u, c.eax);  // 002F4918 mov [0x00929C08], eax
+    CallAt(c, 0x0029C2D0, 0x002F4922);  // 002F491D call 0x0029C2D0
+    Push(c, 0x48u);  // 002F4922 push 0x48
+    Push(c, 0x82E098u);  // 002F4924 push 0x82E098
+    Push(c, 0x8340D0u);  // 002F4929 push 0x8340D0
+    W32(0x929CCCu, c.eax);  // 002F492E mov [0x00929CCC], eax
+    CallAt(c, 0x0029C2D0, 0x002F4938);  // 002F4933 call 0x0029C2D0
+    Push(c, 0x48u);  // 002F4938 push 0x48
+    Push(c, 0x82E098u);  // 002F493A push 0x82E098
+    Push(c, 0x8340DCu);  // 002F493F push 0x8340DC
+    CallAt(c, 0x0029C2D0, 0x002F4949);  // 002F4944 call 0x0029C2D0
+    Push(c, 0x48u);  // 002F4949 push 0x48
+    Push(c, 0x82DFEBu);  // 002F494B push 0x82DFEB
+    Push(c, 0x8340C8u);  // 002F4950 push 0x8340C8
+    W32(0x93E6BCu, c.eax);  // 002F4955 mov [0x0093E6BC], eax
+    CallAt(c, 0x0029C2D0, 0x002F495F);  // 002F495A call 0x0029C2D0
+    c.esp = c.esp + 0x48u;  // 002F495F add esp, 0x48
+    Push(c, 0x48u);  // 002F4962 push 0x48
+    Push(c, 0x82DFEBu);  // 002F4964 push 0x82DFEB
+    Push(c, 0x8340BCu);  // 002F4969 push 0x8340BC
+    CallAt(c, 0x0029C2D0, 0x002F4973);  // 002F496E call 0x0029C2D0
+    Push(c, 0x48u);  // 002F4973 push 0x48
+    Push(c, 0x82DFEBu);  // 002F4975 push 0x82DFEB
+    Push(c, 0x8340A8u);  // 002F497A push 0x8340A8
+    CallAt(c, 0x0029C2D0, 0x002F4984);  // 002F497F call 0x0029C2D0
+    Push(c, 0x48u);  // 002F4984 push 0x48
+    Push(c, 0x82DFEBu);  // 002F4986 push 0x82DFEB
+    Push(c, 0x834090u);  // 002F498B push 0x834090
+    CallAt(c, 0x0029C2D0, 0x002F4995);  // 002F4990 call 0x0029C2D0
+    Push(c, 0x100u);  // 002F4995 push 0x100
+    Push(c, 0x82DFEBu);  // 002F499A push 0x82DFEB
+    Push(c, 0x8344C8u);  // 002F499F push 0x8344C8
+    CallAt(c, 0x0029C2D0, 0x002F49A9);  // 002F49A4 call 0x0029C2D0
+    Push(c, 0x0u);  // 002F49A9 push 0x00
+    Push(c, 0x82E098u);  // 002F49AB push 0x82E098
+    Push(c, 0x832BF0u);  // 002F49B0 push 0x832BF0
+    CallAt(c, 0x0029C2D0, 0x002F49BA);  // 002F49B5 call 0x0029C2D0
+    Push(c, 0x40u);  // 002F49BA push 0x40
+    Push(c, 0x82E098u);  // 002F49BC push 0x82E098
+    Push(c, 0x82C89Cu);  // 002F49C1 push 0x82C89C
+    W32(0x929B5Cu, c.eax);  // 002F49C6 mov [0x00929B5C], eax
+    CallAt(c, 0x0029C2D0, 0x002F49D0);  // 002F49CB call 0x0029C2D0
+    c.esp = c.esp + 0x48u;  // 002F49D0 add esp, 0x48
+    Push(c, 0x0u);  // 002F49D3 push 0x00
+    Push(c, 0x82E058u);  // 002F49D5 push 0x82E058
+    Push(c, 0x832BD8u);  // 002F49DA push 0x832BD8
+    W32(0x93F800u, c.eax);  // 002F49DF mov [0x0093F800], eax
+    CallAt(c, 0x0029C2D0, 0x002F49E9);  // 002F49E4 call 0x0029C2D0
+    c.esp = c.esp + 0xCu;  // 002F49E9 add esp, 0x0C
+    W32(0x933EE0u, c.eax);  // 002F49EC mov [0x00933EE0], eax
+    return Ret(c);  // 002F49F1 ret
+}
+}  // namespace
+}  // namespace
+
+using namespace decomp;
+DECOMP_FUNC(002F4770) { SV_AddOperatorCommands(ctx); }
+DECOMP_FUNC(002F48E0) { SV_Init(ctx); }
+
+// ---- from game_small2.cpp ----
+// Small game functions, second batch: the server frame, weapons and inventory script methods, movers, links, models,
+// sounds and anim trees of entities, script waits and threads, the script heaps.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written instruction for instruction (each line has the instruction it comes from): every register the game's code
+// sets is set the same way, pushes land where the game's do, calls are made with the game's return addresses, and the
+// branches are the game's (a goto to the label of each instruction it jumps to).
+namespace decomp {
+namespace {
+using namespace regs;
+
+// SV_Frame: the server frame: an error when the server is not running, the time limits checked (0x93fcf0, 0x93fcd8), frames run (0x2f3de0) and the game time advanced, a restart when the time would wrap (0x2aabb0)
+void SV_Frame(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(0x929B5Cu);  // 002F4400 mov eax, [0x00929B5C]
+    c.ecx = R32(c.eax + 0x20u);  // 002F4405 mov ecx, [eax+0x20]
+    Push(c, c.edi);  // 002F4408 push edi
+    c.edi = 0u;  // 002F4409 xor edi, edi
+    if (c.ecx != c.edi) {  // 002F440D jz 0x002F442A
+        CallAt(c, 0x002A6E00, 0x002F4414);  // 002F440F call 0x002A6E00
+        Push(c, 0x1u);  // 002F4414 push 0x01
+        Push(c, 0x82E098u);  // 002F4416 push 0x82E098
+        Push(c, 0x832BF0u);  // 002F441B push 0x832BF0
+        CallAt(c, 0x0029C030, 0x002F4425);  // 002F4420 call 0x0029C030
+        c.esp = c.esp + 0xCu;  // 002F4425 add esp, 0x0C
+        c.edi = Pop(c);  // 002F4428 pop edi
+        return Ret(c);  // 002F4429 ret
+    }
+    c.ecx = R32(0x93FCF0u);  // 002F442A mov ecx, [0x0093FCF0]
+    if (R32(c.ecx + 0x20u) == c.edi) goto loc_002F44F9;  // 002F4433 jz 0x002F44F9
+    c.edx = R32(0x93FCD8u);  // 002F4439 mov edx, [0x0093FCD8]
+    if (R32(c.edx + 0x20u) != c.edi) goto loc_002F4461;  // 002F4442 jnz 0x002F4461
+    if (R32(0x92BDF0u) == 0x2u) goto loc_002F4461;  // 002F444B jz 0x002F4461
+    Push(c, 0x1u);  // 002F444D push 0x01
+    Push(c, 0x82E058u);  // 002F444F push 0x82E058
+    Push(c, 0x82CA00u);  // 002F4454 push 0x82CA00
+    CallAt(c, 0x0029C030, 0x002F445E);  // 002F4459 call 0x0029C030
+    c.esp = c.esp + 0xCu;  // 002F445E add esp, 0x0C
+loc_002F4461:
+    c.eax = R32(0x93FCD8u);  // 002F4461 mov eax, [0x0093FCD8]
+    if (R32(c.eax + 0x20u) != c.edi) {  // 002F4469 jz 0x002F4477
+        if (R32(0x92F548u) == c.edi) goto loc_002F44F9;  // 002F4471 jz 0x002F44F9
+    }
+    CallAt(c, 0x002F3DE0, 0x002F447C);  // 002F4477 call 0x002F3DE0
+    if (c.eax != 0) {  // 002F447E jz 0x002F448E
+        W32(0x92BE90u, c.edi);  // 002F4480 mov [0x0092BE90], edi
+        W32(0x92BE94u, c.edi);  // 002F4486 mov [0x0092BE94], edi
+        c.edi = Pop(c);  // 002F448C pop edi
+        return Ret(c);  // 002F448D ret
+    }
+    if (R32(0x92F548u) == c.edi) {  // 002F4494 jnz 0x002F44A9
+        Push(c, c.esi);  // 002F4496 push esi
+        CallAt(c, 0x002C4E50, 0x002F449C);  // 002F4497 call 0x002C4E50
+        c.esp = c.esp + 0x4u;  // 002F449C add esp, 0x04
+        W32(0x92F548u, 0x1u);  // 002F449F mov dword ptr [0x0092F548], 0x01
+    }
+    c.edx = R32(0x95F50Cu);  // 002F44A9 mov edx, [0x0095F50C]
+    Push(c, 0x13u);  // 002F44AF push 0x13
+    CallAt(c, 0x002A84E0, 0x002F44B6);  // 002F44B1 call 0x002A84E0
+    c.esp = c.esp + 0x4u;  // 002F44B6 add esp, 0x04
+    ua = c.eax; ub = 0x70000000u;
+    W32(0x92F094u, c.eax);  // 002F44BE mov [0x0092F094], eax
+    if (int32_t(ua) <= int32_t(ub)) {  // 002F44C3 jnle 0x002F44DB
+        c.edx = R32(0x927E90u);  // 002F44C5 mov edx, [0x00927E90]
+        c.eax = R32(0x927E94u);  // 002F44CB mov eax, [0x00927E94]
+        c.ecx = 0x7FFFFFFEu;  // 002F44D0 mov ecx, 0x7FFFFFFE
+        c.ecx = c.ecx - c.edx;  // 002F44D5 sub ecx, edx
+        if (int32_t(c.eax) < int32_t(c.ecx)) goto loc_002F44EB;  // 002F44D9 jl 0x002F44EB
+    }
+    CallAt(c, 0x002A6E00, 0x002F44E0);  // 002F44DB call 0x002A6E00
+    c.eax = 0x832B88u;  // 002F44E0 mov eax, 0x832B88
+    c.edi = Pop(c);  // 002F44E5 pop edi
+    return Jump(c, 0x002AABB0);  // 002F44E6 jmp 0x002AABB0
+loc_002F44EB:
+    Push(c, c.esi);  // 002F44EB push esi
+    CallAt(c, 0x002F2E40, 0x002F44F1);  // 002F44EC call 0x002F2E40
+    c.esp = c.esp + 0x4u;  // 002F44F1 add esp, 0x04
+    CallAt(c, 0x002E6D80, 0x002F44F9);  // 002F44F4 call 0x002E6D80
+loc_002F44F9:
+    W32(0x92BE94u, c.edi);  // 002F44F9 mov [0x0092BE94], edi
+    W32(0x92BE90u, c.esi);  // 002F44FF mov [0x0092BE90], esi
+    c.edi = Pop(c);  // 002F4505 pop edi
+    return Ret(c);  // 002F4506 ret
+}
+}  // namespace
+}  // namespace
+
+using namespace decomp;
+
+DECOMP_FUNC(002F4400) { SV_Frame(ctx); }
+
+// ---- from net_msg.cpp ----
+// The common engine's messages and addresses (Q3's msg.c and net_chan.c): a string written into a message, a user
+// command written and read against the one before it, a reliable command put into a client's command buffer, and an
+// address turned into text, and an out of band text packet sent over the loopback.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+
+// a call into recompiled code with registers set for it, leaving eax, ecx and edx as the callee leaves them (the
+// caller's ebx, esi, edi, ebp and esp kept)
+uint32_t CallScratch(uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);  // calls return through the host stack
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+    return c.eax;
+}
+}  // namespace
+
+// SV_AddServerCommand: a reliable command's text put into a client's command buffer (buffer: its size +4, base +8,
+// the slots' text pointers +0xc and lengths +0x10, the write cursor +0x14) for slot: the cursor goes back to the
+// base when the text would run past the end; when the bytes there are not all free (0), the first run of len + 1
+// free bytes (at the base or after a 0) is searched from the base, an overflow error (Com_Error 1, 0x00832d10) when
+// none is found (and for a buffer of size 0); the text is copied with each '%' made '.', then a 0, and the cursor
+// moved past it. ecx comes back as the length (the game keeps it in the slot it saved ecx in), edx the text pointers
+void SV_AddServerCommand(uint32_t buffer, uint32_t slot, uint32_t text) {
+    X86Context& ctx = *t_ctx;
+    if (!at<uint32_t>(buffer, 4)) CallScratch(0x002938F0, {}, {1, 0x00832D10});
+    uint32_t len = 0;
+    while (at<uint8_t>(text + len, 0)) len++;
+    const uint32_t base = at<uint32_t>(buffer, 8);
+    if (int32_t(len - base + at<uint32_t>(buffer, 0x14) + 1) >= int32_t(at<uint32_t>(buffer, 4)))
+        at<uint32_t>(buffer, 0x14) = base;
+    if (len) {
+        uint32_t p = at<uint32_t>(buffer, 0x14), left = len;
+        while (left && !at<uint8_t>(p, 0)) left--, p++;
+        if (left && int32_t(at<uint32_t>(buffer, 4)) > 0) {
+            int32_t i = 0;
+            uint32_t q = base;
+            do {
+                if (!at<uint8_t>(q, 0) && (i == 0 || !at<uint8_t>(q - 1, 0))) {
+                    const int32_t last = int32_t(at<uint32_t>(buffer, 4)) - 1;
+                    uint32_t run = 0;
+                    while (i < last && int32_t(run) < int32_t(len + 1) && !at<uint8_t>(q + run, 0)) {
+                        i++, run++;
+                        if (!(i < int32_t(at<uint32_t>(buffer, 4)) - 1)) break;
+                    }
+                    if (run == len + 1) {
+                        at<uint32_t>(buffer, 0x14) = q;
+                        break;
+                    }
+                    if (i == last) CallScratch(0x002938F0, {}, {1, 0x00832D10});
+                    q = at<uint32_t>(buffer, 8) + uint32_t(i);
+                }
+                i++, q++;
+            } while (i < int32_t(at<uint32_t>(buffer, 4)));
+        }
+    }
+    at<uint32_t>(at<uint32_t>(buffer, 0xC) + slot * 4, 0) = at<uint32_t>(buffer, 0x14);
+    at<uint32_t>(at<uint32_t>(buffer, 0x10) + slot * 4, 0) = len;
+    for (uint32_t i = 0; i < len; i++) {
+        const uint32_t dst = at<uint32_t>(at<uint32_t>(buffer, 0xC) + slot * 4, 0) + i;
+        const uint8_t c = at<uint8_t>(text + i, 0);
+        at<uint8_t>(dst, 0) = c;
+        if (c == '%') at<uint8_t>(dst, 0) = '.';
+    }
+    at<uint8_t>(at<uint32_t>(at<uint32_t>(buffer, 0xC) + slot * 4, 0) + len, 0) = 0;
+    at<uint32_t>(buffer, 0x14) = at<uint32_t>(buffer, 0x14) + len + 1;
+    ctx.eax = buffer, ctx.ecx = len, ctx.edx = at<uint32_t>(buffer, 0xC);
+}
+}  // namespace
+
+// the buffer in eax; the slot and the text on the stack
+DECOMP_FUNC(002AF3D0) {
+    decomp::SV_AddServerCommand(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from qcom_small5.cpp ----
+// Small memory context, stream, common, math and cvar helpers in 0x28C000-0x29FFFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/qcom_small5.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// SV_IsClientReady (00298070): 0 when +0xC is set and either 0x940A04's +0x20 is set or +0x10 differs from
+// 0x93F7FC's +0x20, else 1 (in: ECX)
+void SV_IsClientReady(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(c.ecx + 0xCu);
+    if (c.eax == 0) goto loc_0029809B;
+    c.edx = R32(0x940A04u);
+    Push(c, c.esi);
+    c.esi = R32(c.edx + 0x20u);
+    ua = c.esi;
+    c.esi = Pop(c);
+    if (ua == 0) {
+        if (c.eax == 0) goto loc_0029809B;
+        c.eax = R32(c.ecx + 0x10u);
+        c.ecx = R32(0x93F7FCu);
+        if (c.eax == R32(c.ecx + 0x20u)) goto loc_0029809B;
+    }
+    c.eax = 0u;
+    return Ret(c);
+loc_0029809B:
+    c.eax = 0x1u;
+    return Ret(c);
+}
+
+// AddPointToBounds2 (00299E90): the mins at eax lowered to ecx's and the maxs at edx raised to esi's (in: EAX, ECX,
+// ESI, EDX)
+void AddPointToBounds2(X86Context& c) {
+    float fa = 0, fb = 0;
+    LoadSS(c, 0, R32(c.eax));
+    fa = c.xmm[0].f[0]; fb = F(c.ecx);
+    Push(c, c.edi);
+    if (fa > fb) {
+        c.edi = R32(c.ecx);
+        W32(c.eax, c.edi);
+    }
+    LoadSS(c, 0, R32(c.esi));
+    if (c.xmm[0].f[0] > F(c.edx)) {
+        c.edi = R32(c.esi);
+        W32(c.edx, c.edi);
+    }
+    LoadSS(c, 0, R32(c.eax + 0x4u));
+    if (c.xmm[0].f[0] > F(c.ecx + 0x4u)) {
+        c.edi = R32(c.ecx + 0x4u);
+        W32(c.eax + 0x4u, c.edi);
+    }
+    LoadSS(c, 0, R32(c.esi + 0x4u));
+    if (c.xmm[0].f[0] > F(c.edx + 0x4u)) {
+        c.edi = R32(c.esi + 0x4u);
+        W32(c.edx + 0x4u, c.edi);
+    }
+    LoadSS(c, 0, R32(c.eax + 0x8u));
+    fa = c.xmm[0].f[0]; fb = F(c.ecx + 0x8u);
+    c.edi = Pop(c);
+    if (fa > fb) {
+        c.ecx = R32(c.ecx + 0x8u);
+        W32(c.eax + 0x8u, c.ecx);
+    }
+    LoadSS(c, 0, R32(c.esi + 0x8u));
+    if (c.xmm[0].f[0] > F(c.edx + 0x8u)) {
+        c.eax = R32(c.esi + 0x8u);
+        W32(c.edx + 0x8u, c.eax);
+    }
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00298070) { decomp::SV_IsClientReady(ctx); }
+DECOMP_FUNC(00299E90) { decomp::AddPointToBounds2(ctx); }
+
+// ---- from scr_game_api.cpp ----
+// Game script interface functions (agent 1, round 23): the server's load commands, the functions the game's script
+// interface table (filled at 0x302xxx-0x30bxxx) points to for entities by handle (vehicles +0x248, clients +0x23c,
+// actors +0x240: flags, speeds, goals, weapons and buttons), hud elements' timed moves, values and timers, the game's
+// alloc and free, persistent values, the pad stick and two small event constructors.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from): every register the game's code sets is set the same way, pushes land where the game's do, calls are made
+// with the game's return addresses, and the branches are the game's. Entity handles hold the entity's index in the
+// low 12 bits (below 0x540) and the slot's serial above, checked against the table at 0x97a968 (entity, serial).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// SV_LoadLastSave_f (002F4510): the load-last-save command: the autosave checked (0x2ca360); without a last save (0x93ef68 clear) an error (0x2938f0, EXE_ERR_NO_LAST_SAVE); the level loaded (0x2f3de0, jumped to) unless the server runs (0x93fcf0 +0x20)
+void SV_LoadLastSave_f(X86Context& c) {
+    c.eax = 0x93EF68u;  // 002F4510 mov eax, 0x93EF68
+    CallAt(c, 0x002CA360, 0x002F451A);  // 002F4515 call 0x002CA360
+    SetLow8(c.eax, uint32_t(R8(0x93EF68u)));  // 002F451A mov al, byte ptr [0x0093EF68]
+    if ((c.eax & 0xFF) == 0) {  // 002F4521 jnz 0x002F4532
+        Push(c, 0x832F30u);  // 002F4523 push 0x832F30
+        Push(c, 0x1u);  // 002F4528 push 0x01
+        CallAt(c, 0x002938F0, 0x002F452F);  // 002F452A call 0x002938F0
+        c.esp = c.esp + 0x8u;  // 002F452F add esp, 0x08
+    }
+    c.eax = R32(0x93FCF0u);  // 002F4532 mov eax, [0x0093FCF0]
+    c.ecx = R32(c.eax + 0x20u);  // 002F4537 mov ecx, [eax+0x20]
+    if (c.ecx == 0) {  // 002F453C jnz 0x002F4543
+        return Jump(c, 0x002F3DE0);  // 002F453E jmp 0x002F3DE0
+    }
+    return Ret(c);  // 002F4543 ret
+}
+
+// SV_LoadCmdA (002F4730): a server command: debug drawing flushed (DebugDraw_Flush 1) and shut down, 0x929c00 set, the level loaded (0x2f3de0, jumped to) unless the server runs
+void SV_LoadCmdA(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, 0x1u);  // 002F4730 push 0x01
+    CallAt(c, 0x002AB560, 0x002F4737);  // 002F4732 call 0x002AB560
+    c.esp = c.esp + 0x4u;  // 002F4737 add esp, 0x04
+    CallAt(c, 0x002B2E80, 0x002F473F);  // 002F473A call 0x002B2E80
+    c.eax = R32(0x93FCF0u);  // 002F473F mov eax, [0x0093FCF0]
+    c.ecx = R32(c.eax + 0x20u);  // 002F4744 mov ecx, [eax+0x20]
+    ua = c.ecx;
+    W32(0x929C00u, 0x1u);  // 002F4749 mov dword ptr [0x00929C00], 0x01
+    if (ua == 0) {  // 002F4753 jnz 0x002F475A
+        return Jump(c, 0x002F3DE0);  // 002F4755 jmp 0x002F3DE0
+    }
+    return Ret(c);  // 002F475A ret
+}
+
+// SV_LoadCmdB (002F48B0): the same as SV_LoadCmdA for another command
+void SV_LoadCmdB(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, 0x1u);  // 002F48B0 push 0x01
+    CallAt(c, 0x002AB560, 0x002F48B7);  // 002F48B2 call 0x002AB560
+    c.esp = c.esp + 0x4u;  // 002F48B7 add esp, 0x04
+    CallAt(c, 0x002B2E80, 0x002F48BF);  // 002F48BA call 0x002B2E80
+    c.eax = R32(0x93FCF0u);  // 002F48BF mov eax, [0x0093FCF0]
+    c.ecx = R32(c.eax + 0x20u);  // 002F48C4 mov ecx, [eax+0x20]
+    ua = c.ecx;
+    W32(0x929C00u, 0x1u);  // 002F48C9 mov dword ptr [0x00929C00], 0x01
+    if (ua == 0) {  // 002F48D3 jnz 0x002F48DA
+        return Jump(c, 0x002F3DE0);  // 002F48D5 jmp 0x002F3DE0
+    }
+    return Ret(c);  // 002F48DA ret
+}
+}  // namespace
+
+DECOMP_FUNC(002F4510) { decomp::SV_LoadLastSave_f(ctx); }
+DECOMP_FUNC(002F4730) { decomp::SV_LoadCmdA(ctx); }
+DECOMP_FUNC(002F48B0) { decomp::SV_LoadCmdB(ctx); }
+
+// ---- from sv.cpp ----
+// The server (Q3's sv_*.c): the game module's frames and shutdown, the skill settings, the clip handles of entities,
+// the world sectors (made, split) and area queries, configstrings, and server commands to and from the client. The game
+// module is a VM record at 0x0095f50c (gvm), called through VM_Call (0x002a84e0, the record in edx); 0x00927e8c is
+// the server static. Also a segment tested against a box, and a client's snapshot frames allocated and freed.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+
+constexpr uint32_t kGvm = 0x0095F50C;          // the game module's VM record
+constexpr uint32_t kServerStatic = 0x00927E8C;
+constexpr uint32_t kVmCall = 0x002A84E0;       // VM_Call(edx vm; command, arguments...)
+constexpr uint32_t kCvarSet = 0x0029C030;      // Cvar_Set2(name, value, force)
+constexpr uint32_t kVa = 0x002A93D0;           // va(format, ...)
+constexpr uint32_t kComError = 0x002938F0;     // Com_Error(level, format, ...)
+constexpr uint32_t kStrncpy = 0x001EED80;      // the C library's strncpy
+constexpr uint32_t kGameFrameSeq = 0x0093FC28; // counts the game module's frames (never 0)
+constexpr uint32_t kInGameCall = 0x0095F510;   // 1 while the server runs a game module frame
+constexpr uint32_t kSendServerCommand = 0x002BFD10;
+constexpr uint32_t kConfigstrings = 0x00964CE0; // the 0x400 configstrings' records (the text at +6)
+constexpr uint32_t kPercentS = 0x0082DDD4;      // "%s"
+namespace {
+
+// words the game pushes (its saved registers) before the calls in a scope, so those calls run at the game's esp
+struct GuestPush {
+    uint32_t entry;
+    GuestPush(std::initializer_list<uint32_t> words) : entry(t_ctx->esp) {
+        for (uint32_t w : words) {
+            t_ctx->esp -= 4;
+            kernel::W32(t_ctx->esp, w);
+        }
+    }
+    ~GuestPush() { t_ctx->esp = entry; }
+    GuestPush(const GuestPush&) = delete;
+    GuestPush& operator=(const GuestPush&) = delete;
+};
+
+// the game module's frame count stepped (0 skipped) and the in-game-call flag set
+void BeginGameCall() {
+    uint32_t& seq = title_global<uint32_t>(kGameFrameSeq);
+    if (++seq == 0) seq = 1;
+    title_global<uint32_t>(kInGameCall) = 1;
+}
+}  // namespace
+
+// SV_EndGameFrame: with a server static, VM_Call(gvm, 0x15), SV_SendClientMessages (0x002e4750, the static in
+// ebx), 0x0092f548 = 0. eax as the game leaves it
+uint32_t SV_EndGameFrame() {
+    if (!title_global<uint32_t>(kServerStatic)) return 0;
+    // the game saves ebx first: VM_Call sees it above its command, and SV_SendClientMessages runs below it
+    struct EspGuard {
+        uint32_t entry = t_ctx->esp;
+        ~EspGuard() { t_ctx->esp = entry; }
+    } keep;
+    t_ctx->esp -= 4;
+    at<uint32_t>(t_ctx->esp, 0) = t_ctx->ebx;
+    CallReg(&X86Context::edx, title_global<uint32_t>(kGvm), kVmCall, {0x15});
+    const uint32_t r = CallReg(&X86Context::ebx, title_global<uint32_t>(kServerStatic), 0x002E4750, {});
+    title_global<uint32_t>(0x0092F548) = 0;
+    return r;
+}
+
+// the skill settings: g_player_maxhealth (0x00832ff8) and g_gameskill (0x00832fec, va("%i") 0x008325b8), and
+// 0x0082c89c set to "2" while the 0x0093f800 cvar is on. eax as the game leaves it
+static uint32_t SetSkill(uint32_t health, uint32_t skill) {
+    Call(kCvarSet, {0x00832FF8, health, 1});
+    uint32_t r = Call(kCvarSet, {0x00832FEC, Call(kVa, {0x008325B8, skill}), 1});
+    r = title_global<uint32_t>(0x0093F800);
+    if (at<uint32_t>(r, 0x20)) r = Call(kCvarSet, {0x0082C89C, Call(kVa, {0x008325B8, 2}), 1});
+    return r;
+}
+
+// SV_ClipHandleForEntity: the entity's clip model (+0xdc), else the temporary box model of its bounds (+0xe0
+// mins, +0xf0 maxs, contents +0x134; a capsule when +0xd4 has 0x200)
+uint32_t SV_ClipHandleForEntity(uint32_t ent) {
+    const uint32_t model = at<uint32_t>(ent, 0xDC);
+    if (model) return model;
+    const uint32_t capsule = (at<uint32_t>(ent, 0xD4) & 0x200) ? 1u : 0u;
+    return CallRegs(0x002CCC50, {{&X86Context::eax, ent + 0xF0}, {&X86Context::edx, capsule}},
+                    {ent + 0xE0, at<uint32_t>(ent, 0x134)});
+}
+
+// SV_RunGameFrame: the game module's frame (G_RunFrame 0x00274660) run for time with the in-game-call flag set; eax
+// as G_RunFrame leaves it
+uint32_t SV_RunGameFrame(uint32_t time) {
+    BeginGameCall();
+    const uint32_t r = CallScratch(0x00274660, {}, {time});
+    title_global<uint32_t>(kInGameCall) = 0;
+    return r;
+}
+
+// SV_GameRestartFrame: the game module told of a restart (VM_Call 8 with arg and 0x00964cd0) under the in-game-call
+// flag, then asked for its restart state (VM_Call 0x13, kept at 0x0092f094 and returned). The game's second call
+// finds the first call's arguments still on the stack after its own
+uint32_t SV_GameRestartFrame(uint32_t arg) {
+    BeginGameCall();
+    const uint32_t vm = title_global<uint32_t>(kGvm);
+    const uint32_t time = title_global<uint32_t>(0x00964CD0);
+    CallReg(&X86Context::edx, vm, kVmCall, {8, arg, time});
+    title_global<uint32_t>(kInGameCall) = 0;
+    const uint32_t r = CallReg(&X86Context::edx, title_global<uint32_t>(kGvm), kVmCall, {0x13, 8, arg, time});
+    title_global<uint32_t>(0x0092F094) = r;
+    return r;
+}
+
+// SV_ShutdownGameProgs: with a game module, VM_Call(gvm, 1, 0), its record cleared (Com_Memset 0x8c bytes) and
+// 0x0095f514 and gvm set to 0; eax as the game leaves it (the caller's eax when there is none)
+uint32_t SV_ShutdownGameProgs(uint32_t eax) {
+    if (!title_global<uint32_t>(kGvm)) return eax;
+    CallReg(&X86Context::edx, title_global<uint32_t>(kGvm), kVmCall, {1, 0});
+    // the clear's arguments are pushed above the VM_Call's, which the game removes together after
+    const uint32_t r = CallScratch(0x002971A0, {}, {title_global<uint32_t>(kGvm), 0, 0x8C, 1, 0});
+    title_global<uint32_t>(0x0095F514) = 0;
+    title_global<uint32_t>(kGvm) = 0;
+    return r;
+}
+
+// SV_UpdateInfoConfigstrings: 0x002ab560(1), then the server info (Cvar_InfoString 0x00299630 of the cvars with flag
+// 4) into configstring 0 and the system info (Cvar_InfoString_Big 0x002995f0, flag 8) into configstring 1
+// (SV_SetConfigstring 0x002bfd80) when 0x009403ec (cvar_modifiedFlags) has those flags, each flag cleared after;
+// then VM_Call(gvm, 0xa, arg). eax as VM_Call leaves it
+uint32_t SV_UpdateInfoConfigstrings(uint32_t arg) {
+    Call(0x002AB560, {1});
+    uint32_t& modified = title_global<uint32_t>(0x009403EC);
+    if (title_global<uint8_t>(0x009403EC) & 4) {
+        Call(0x002BFD80, {0, CallReg(&X86Context::edi, 4, 0x00299630, {})});
+        modified &= ~4u;
+    }
+    if (title_global<uint8_t>(0x009403EC) & 8) {
+        Call(0x002BFD80, {1, CallReg(&X86Context::edi, 8, 0x002995F0, {})});
+        modified &= ~8u;
+    }
+    return CallReg(&X86Context::edx, title_global<uint32_t>(kGvm), kVmCall, {0x0A, arg});
+}
+
+// SV_GetConfigstring: configstring index (0 to 0x3ff) copied into buffer, at most size - 1 characters and a 0 (from
+// a null text when it is not set); errors (Com_Error) for a size below 1 or an index out of range. eax as strncpy
+// leaves it
+uint32_t SV_GetConfigstring(int32_t index, int32_t size, uint32_t buffer) {
+    if (size < 1) Call(kComError, {1, 0x00832D58, uint32_t(size)});
+    if (index < 0 || index >= 0x400) Call(kComError, {1, 0x00832D34, uint32_t(index)});
+    const uint32_t cs = title_global<uint32_t>(kConfigstrings + uint32_t(index) * 4);
+    const uint32_t r = CallScratch(kStrncpy, {}, {buffer, cs ? cs + 6 : 0u, uint32_t(size - 1)});
+    at<uint8_t>(buffer, uint32_t(size - 1)) = 0;
+    return r;
+}
+
+// SV_SendServerCommand: the command printed (vsprintf 0x001eea95) into a 0x800-byte buffer on the stack and added to
+// the client's reliable commands (SV_AddServerCommand 0x002af3d0, the client in eax, its sequence +0x18 stepped and
+// taken modulo 0x40); a null client sends it to the server static's client when that is active (its +0 is 1).
+// entry is the game's esp at the call (the format and its arguments above it). eax as the game leaves it
+uint32_t SV_SendServerCommand(uint32_t client, uint32_t entry) {
+    struct EspGuard {
+        uint32_t esp = t_ctx->esp;
+        ~EspGuard() { t_ctx->esp = esp; }
+    } keep;
+    t_ctx->esp = entry - 0x800;
+    const uint32_t buffer = t_ctx->esp;
+    CallScratch(0x001EEA95, {}, {buffer, kernel::R32(entry + 4), entry + 8});
+    if (!client) {
+        client = title_global<uint32_t>(kServerStatic);
+        if (at<uint32_t>(client, 0) != 1) return client;
+    }
+    const uint32_t seq = at<uint32_t>(client, 0x18) + 1;
+    at<uint32_t>(client, 0x18) = seq;
+    return CallScratch(0x002AF3D0, {{&X86Context::eax, client}}, {seq & 0x3F, buffer});
+}
+
+// SV_GameSendServerCommand: text sent ("%s") to every client for client number 0, else to the client the handle
+// names (index the low 12 bits, below 0x540, in the table at 0x0097a968 of {client, serial}, serial the high bits)
+// when that client's +0x23c is set; that send goes to the server static's client. eax as the game leaves it
+uint32_t SV_GameSendServerCommand(uint32_t text, uint32_t handle) {
+    X86Context& c = *t_ctx;
+    GuestPush saved({c.esi});
+    if (handle == 0) return CallScratch(kSendServerCommand, {{&X86Context::esi, 0}}, {kPercentS, text});
+    const uint32_t index = handle & 0xFFF;
+    uint32_t client = 0;
+    if (int32_t(index) < 0x540 && (handle >> 12) == title_global<uint32_t>(0x0097A96C + index * 8))
+        client = title_global<uint32_t>(0x0097A968 + index * 8);
+    const uint32_t active = at<uint32_t>(client, 0x23C);
+    if (!active) return active;
+    return CallScratch(kSendServerCommand, {{&X86Context::esi, title_global<uint32_t>(kServerStatic)}},
+                       {kPercentS, text});
+}
+
+// SV_ClientCommand: a client's command read from the message (its sequence, MSG_ReadLong, and its text,
+// MSG_ReadString); when the sequence is newer than the client's last (+0x60), the game module runs it in single
+// player (0x00964cd4 = 2: Cmd_TokenizeString 0x002aa8b0, then VM_Call(gvm, 5, client number +0x164)), and the
+// sequence and text (+0x64, 0x100 bytes, Com_sprintf "%s") are kept. Returns 1
+uint32_t SV_ClientCommand(uint32_t msg, uint32_t client) {
+    X86Context& c = *t_ctx;
+    GuestPush saved({c.ebx, c.esi, c.edi});
+    const uint32_t seq = CallEax(0x002AA5B0, msg, {});
+    const uint32_t s = CallReg(&X86Context::edi, msg, 0x002AA4F0, {});
+    if (int32_t(at<uint32_t>(client, 0x60)) >= int32_t(seq)) return 1;
+    if (title_global<uint32_t>(0x00964CD4) == 2) {
+        GuestPush arg({0});  // Cmd_TokenizeString's argument, left on the stack under VM_Call's
+        CallEax(0x002AA8B0, s, {});
+        CallReg(&X86Context::edx, title_global<uint32_t>(kGvm), kVmCall, {5, at<uint32_t>(client, 0x164)});
+    }
+    at<uint32_t>(client, 0x60) = seq;
+    CallRegs(0x002A9460, {{&X86Context::ebx, seq}, {&X86Context::esi, 0x100}, {&X86Context::edi, client + 0x64}},
+             {kPercentS, s});
+    return 1;
+}
+
+// SV_AllocSector: a world sector taken from the free list (0x00935688, linked through +0x18) for the box mins to
+// maxs: split on its longer axis (x unless y is at least as long; +0) at the box's middle (+0xc, the sum times 0.5),
+// its entity lists (+0x1c, +0x20) set to the empty node 0x0093568c. None (0) when the list is empty or that side is
+// not longer than 0x0083ebf4. ecx as the game leaves it
+uint32_t SV_AllocSector(uint32_t mins, uint32_t maxs) {
+    X86Context& c = *t_ctx;
+    const uint32_t sector = title_global<uint32_t>(0x00935688);
+    if (!sector) return 0;
+    float size[2];
+    size[0] = at<float>(maxs, 0) - at<float>(mins, 0);
+    size[1] = at<float>(maxs, 4) - at<float>(mins, 4);
+    const uint32_t axis = size[1] >= size[0] ? 1u : 0u;  // comiss: an unordered compare takes x
+    c.ecx = axis;
+    for (int i = 1; i < 4; i++) c.xmm[1].u[i] = 0;  // movss loads
+    c.xmm[1].f[0] = size[1];
+    for (int i = 1; i < 4; i++) c.xmm[0].u[i] = 0;
+    c.xmm[0].f[0] = g(0x0083EBF4);
+    if (g(0x0083EBF4) >= size[axis]) return 0;
+    title_global<uint32_t>(0x00935688) = at<uint32_t>(sector, 0x18);
+    at<uint32_t>(sector, 0) = axis;
+    float dist = at<float>(mins, axis * 4) + at<float>(maxs, axis * 4);
+    dist = dist * g(0x0083EB24);
+    at<float>(sector, 0x0C) = dist;
+    c.xmm[0].f[0] = dist;
+    c.ecx = 0x0093568C;
+    at<uint32_t>(sector, 0x1C) = 0x0093568C;
+    at<uint32_t>(sector, 0x20) = 0x0093568C;
+    return sector;
+}
+
+// SV_AreaEntities: the entities in the box mins to maxs (4 floats each) whose contents match contentmask, at most
+// maxcount into list, gathered by SV_AreaEntities_r (0x002c72e0) from the sector tree at 0x00935664; returns their
+// count. The query record is 16-aligned on the stack: mins +0x10, maxs +0x20, list +0x30, count +0x34, maxcount
+// +0x38, contentmask +0x3c
+uint32_t SV_AreaEntities(uint32_t mins, uint32_t maxs, uint32_t list, uint32_t maxcount, uint32_t contentmask) {
+    GuestArray<uint32_t, 0x10> parms({});
+    const uint32_t p = parms.addr();
+    for (uint32_t i = 0; i < 4; i++) {
+        at<uint32_t>(p, 0x10 + i * 4) = at<uint32_t>(mins, i * 4);
+        at<uint32_t>(p, 0x20 + i * 4) = at<uint32_t>(maxs, i * 4);
+    }
+    at<uint32_t>(p, 0x30) = list;
+    at<uint32_t>(p, 0x34) = 0;
+    at<uint32_t>(p, 0x38) = maxcount;
+    at<uint32_t>(p, 0x3C) = contentmask;
+    Call(0x002C72E0, {0x00935664, p});
+    return at<uint32_t>(p, 0x34);
+}
+
+// SV_ClearAcknowledgedCommands: a client's reliable commands (texts +0xc, lengths +0x10, 0x40 of them) cleared
+// back from the one before its sequence (+0x1c) until the sequence's own slot or an empty one: each text's bytes
+// zeroed and its pointer and length set to 0. Nothing when the client has none (+4). eax as the game leaves it
+uint32_t SV_ClearAcknowledgedCommands(uint32_t client) {
+    if (!at<uint32_t>(client, 4)) return 0;
+    const uint32_t seq = at<uint32_t>(client, 0x1C);
+    const int32_t stop = int32_t(seq & 0x3F);
+    int32_t i = int32_t((seq - 1) & 0x3F);
+    uint32_t texts = at<uint32_t>(client, 0x0C);
+    uint32_t text = at<uint32_t>(texts, uint32_t(i) * 4);
+    while (text) {
+        const uint32_t len = at<uint32_t>(at<uint32_t>(client, 0x10), uint32_t(i) * 4);
+        for (uint32_t n = 0; n < len; n++) at<uint8_t>(text, n) = 0;
+        texts = at<uint32_t>(client, 0x0C);
+        at<uint32_t>(texts, uint32_t(i) * 4) = 0;
+        at<uint32_t>(at<uint32_t>(client, 0x10), uint32_t(i) * 4) = 0;
+        if (--i < 0) i = 0x3F;
+        if (i == stop) break;
+        texts = at<uint32_t>(client, 0x0C);
+        text = at<uint32_t>(texts, uint32_t(i) * 4);
+    }
+    return texts;
+}
+
+// SV_WriteSnapshotToClient: the snapshot written to the message (data +4, its write count +0xc): the byte 7, the
+// game module's restart state (VM_Call(gvm, 0x13), 4 bytes, low first) and the byte at 0x00927e88. eax the last
+// byte's place, as the game leaves it
+uint32_t SV_WriteSnapshotToClient(uint32_t msg) {
+    auto put = [&](uint8_t b) {
+        const uint32_t n = at<uint32_t>(msg, 0x0C);
+        at<uint8_t>(at<uint32_t>(msg, 4), n) = b;
+        at<uint32_t>(msg, 0x0C) = n + 1;
+        return n;
+    };
+    put(7);
+    const uint32_t state = CallReg(&X86Context::edx, title_global<uint32_t>(kGvm), kVmCall, {0x13});
+    put(uint8_t(state));
+    put(uint8_t(state >> 8));
+    put(uint8_t(state >> 16));
+    put(uint8_t(state >> 24));
+    return put(title_global<uint8_t>(0x00927E88));
+}
+
+// SV_SetBrushModel: an entity's brush model by its index (+6, a word): none for 0, the world's (0x0095f504) for
+// 0x1fe and 0x1ff, else the index looked up in the model handle +0x220 (or the level's, 0x0095f638 +0x34, for -1)
+// by 0x002afb10 (the table 0x0095f500 in ebx); its bounds (CM_ModelBounds 0x002b2790) become the entity's mins
+// +0xe0 and maxs +0xf0, the model +0xdc, the contents +0x134 -1, then SV_LinkEntity (0x002d7fe0, the entity in edi).
+// The index is a word, so the game's error for a negative one never runs. eax as SV_LinkEntity leaves it
+uint32_t SV_SetBrushModel(uint32_t ent) {
+    uint32_t handle = at<uint32_t>(ent, 0x220);
+    const uint32_t index = at<uint16_t>(ent, 6);
+    if (handle == 0xFFFFFFFFu) handle = at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x34);
+    uint32_t model;
+    if (index == 0) model = 0;
+    else if (index == 0x1FF || index == 0x1FE) model = title_global<uint32_t>(0x0095F504);
+    else
+        model = CallRegs(0x002AFB10, {{&X86Context::ebx, title_global<uint32_t>(0x0095F500)},
+                                      {&X86Context::ecx, handle}, {&X86Context::eax, index}}, {});
+    CallRegs(0x002B2790, {{&X86Context::eax, ent + 0xF0}, {&X86Context::ecx, ent + 0xE0}, {&X86Context::edx, model}},
+             {});
+    at<uint32_t>(ent, 0xDC) = model;
+    at<uint32_t>(ent, 0x134) = 0xFFFFFFFFu;
+    return CallScratch(0x002D7FE0, {{&X86Context::edi, ent}}, {});
+}
+
+// SV_UnlinkEntity: an entity taken out of its world sector's list (+0xdc the sector, +0xe0 the next entity; the
+// sector's list +0x10). A sector left with no entities, no static models (+0x14) and two empty children (+0x1c, +0x20
+// the empty node 0x0093568c) goes back on the free list (0x00935688, through +0x18) and its parent's link to it is
+// made empty, up the tree while that holds; then the contents (+8) of every sector up from there are recomputed: its
+// children's contents or'ed with its entities' (+0x64). eax 0 at the end, as the game leaves it
+uint32_t SV_UnlinkEntity(uint32_t ent) {
+    constexpr uint32_t kEmpty = 0x0093568C;
+    uint32_t sector = at<uint32_t>(ent, 0xDC);
+    if (!sector) return 0;
+    at<uint32_t>(ent, 0xDC) = 0;
+    uint32_t e = at<uint32_t>(sector, 0x10);
+    if (e == ent) {
+        at<uint32_t>(sector, 0x10) = at<uint32_t>(ent, 0xE0);
+    } else {
+        for (; e; e = at<uint32_t>(e, 0xE0)) {
+            if (at<uint32_t>(e, 0xE0) == ent) {
+                at<uint32_t>(e, 0xE0) = at<uint32_t>(ent, 0xE0);
+                break;
+            }
+        }
+    }
+    if (!at<uint32_t>(sector, 0x10)) {
+        for (;;) {
+            if (at<uint32_t>(sector, 0x14) || at<uint32_t>(sector, 0x1C) != kEmpty ||
+                at<uint32_t>(sector, 0x20) != kEmpty)
+                break;
+            const uint32_t parent = at<uint32_t>(sector, 0x18);
+            at<uint32_t>(sector, 8) = 0;
+            if (!parent) break;
+            at<uint32_t>(sector, 0x18) = title_global<uint32_t>(0x00935688);
+            title_global<uint32_t>(0x00935688) = sector;
+            if (at<uint32_t>(parent, 0x1C) == sector) at<uint32_t>(parent, 0x1C) = kEmpty;
+            else at<uint32_t>(parent, 0x20) = kEmpty;
+            const uint32_t list = at<uint32_t>(parent, 0x10);
+            sector = parent;
+            if (list) break;
+        }
+    }
+    X86Context& c = *t_ctx;
+    do {
+        uint32_t contents = 0;
+        if (const uint32_t a = at<uint32_t>(sector, 0x1C)) contents = at<uint32_t>(a, 8);
+        if (const uint32_t b = at<uint32_t>(sector, 0x20)) contents |= at<uint32_t>(b, 8);
+        for (uint32_t x = at<uint32_t>(sector, 0x10); x; x = at<uint32_t>(x, 0xE0)) contents |= at<uint32_t>(x, 0x64);
+        at<uint32_t>(sector, 8) = contents;
+        c.edx = contents;
+        sector = at<uint32_t>(sector, 0x18);
+    } while (sector);
+    return 0;
+}
+
+// SV_LinkStaticModelToSector: a static model linked into the world sector that holds it (its list +0x14, the
+// model's next +0xdc), walking down from the root sector (0x00935664) while the model's bounds (mins +0xa0, maxs
+// +0xac) lie on one side of a sector's split (axis +0, distance +0xc): every sector passed gets the model's contents
+// (+0x68 then +0x40) or'ed into its own (+4), and the world's bounds in x and y (0x0095f6b8 +0x64 mins, +0x70 maxs)
+// are cut down to the side taken. Then 0x002b1f70 (the sector in edi) gets those mins and maxs. eax as it leaves it
+uint32_t SV_LinkStaticModelToSector(uint32_t model) {
+    constexpr uint32_t kEmpty = 0x0093568C;
+    const uint32_t world = title_global<uint32_t>(0x0095F6B8);
+    const uint32_t contents = at<uint32_t>(at<uint32_t>(model, 0x68), 0x40);
+    // maxs x, y then mins x, y, as the game's frame holds them
+    GuestArray<float, 4> box({at<float>(world, 0x70), at<float>(world, 0x74), at<float>(world, 0x64),
+                              at<float>(world, 0x68)});
+    const uint32_t maxs = box.addr(), mins = box.addr() + 8;
+    uint32_t sector = 0x00935664;
+    for (;;) {
+        at<uint32_t>(sector, 4) |= contents;
+        const float dist = at<float>(sector, 0x0C);
+        const uint32_t axis = at<uint32_t>(sector, 0);
+        uint32_t next;
+        if (at<float>(model, 0xA0 + axis * 4) > dist) {
+            at<float>(mins, axis * 4) = dist;
+            next = at<uint32_t>(sector, 0x1C);
+        } else if (dist > at<float>(model, 0xAC + axis * 4)) {
+            at<float>(maxs, axis * 4) = dist;
+            next = at<uint32_t>(sector, 0x20);
+        } else {
+            break;
+        }
+        if (next == kEmpty) break;
+        sector = next;
+    }
+    at<uint32_t>(model, 0xDC) = at<uint32_t>(sector, 0x14);
+    at<uint32_t>(sector, 0x14) = model;
+    return CallReg(&X86Context::edi, sector, 0x002B1F70, {mins, maxs});
+}
+
+// SV_UpdateServerCommandsToClient: the reliable commands the client has not acknowledged (+0x1c) up to its last
+// (+0x18) written to the message: for each the byte 5, its sequence (4 bytes, low first) and its text
+// (MSG_WriteString 0x002b1b60, the string in eax and the message in ebx; the text +0xc of its slot modulo 0x40, or
+// the empty string at 0x008fef0c when the client has no commands +4 or the slot's length +0x10 is 0); then the last
+// sent (+0x20) is the last. eax as the game leaves it
+uint32_t SV_UpdateServerCommandsToClient(uint32_t msg, uint32_t client) {
+    uint32_t i = at<uint32_t>(client, 0x1C) + 1;
+    if (int32_t(i) > int32_t(at<uint32_t>(client, 0x18))) {
+        at<uint32_t>(client, 0x20) = at<uint32_t>(client, 0x18);
+        return i;
+    }
+    X86Context& c = *t_ctx;
+    GuestPush saved({i, c.ebx, c.ebp, c.edi});  // the sequence's slot and the saved registers
+    const uint32_t none = title_global<uint32_t>(0x008FEF0C);
+    auto put = [&](uint8_t b) {
+        const uint32_t n = at<uint32_t>(msg, 0x0C);
+        at<uint8_t>(at<uint32_t>(msg, 4), n) = b;
+        at<uint32_t>(msg, 0x0C) = n + 1;
+    };
+    do {
+        put(5);
+        put(uint8_t(i));
+        put(uint8_t(i >> 8));
+        put(uint8_t(i >> 16));
+        put(uint8_t(i >> 24));
+        const uint32_t slot = i & 0x3F;
+        uint32_t text = none;
+        if (at<uint32_t>(client, 4) && at<uint32_t>(at<uint32_t>(client, 0x10), slot * 4))
+            text = at<uint32_t>(at<uint32_t>(client, 0x0C), slot * 4);
+        CallRegs(0x002B1B60, {{&X86Context::eax, text}, {&X86Context::ebx, msg}, {&X86Context::ebp, none}}, {});
+        i++;
+    } while (int32_t(i) <= int32_t(at<uint32_t>(client, 0x18)));
+    const uint32_t last = at<uint32_t>(client, 0x18);
+    at<uint32_t>(client, 0x20) = last;
+    return last;
+}
+
+// SV_BuildClientSnapshot: the client's entity (the handle +0x164: index the low 12 bits, below 0x540, in the table
+// at 0x0097a968 of {entity, serial}) has its player state (+0x23c, 0x520 bytes) copied into the client (+0x170);
+// an error (Com_Error) when that state has no +0x7c. Its eye (origin +0, +4, +8 plus the view height +0xac) goes
+// through 0x002d9cc0 (the eye in esi, the lean +0x4c in xmm1, the z in xmm0, +0xa0, 16 and 20 on the stack), then the
+// entities seen from it are gathered (0x002c1060, eax 0, the eye in edx) and sent (0x002c4c50) for the entity's
+// +0x224. eax as the game leaves it (the index when there is no entity)
+uint32_t SV_BuildClientSnapshot(uint32_t client) {
+    X86Context& c = *t_ctx;
+    const uint32_t handle = at<uint32_t>(client, 0x164);
+    const uint32_t index = handle & 0xFFF;
+    if (int32_t(index) >= 0x540) return index;
+    if ((handle >> 12) != title_global<uint32_t>(0x0097A96C + index * 8)) return index;
+    const uint32_t ent = title_global<uint32_t>(0x0097A968 + index * 8);
+    if (!ent) return index;
+    const uint32_t ps = at<uint32_t>(ent, 0x23C);
+    const uint32_t copy = client + 0x170;
+    for (uint32_t i = 0; i < 0x148; i++) at<uint32_t>(copy, i * 4) = at<uint32_t>(ps, i * 4);
+    if (!at<uint32_t>(copy, 0x7C)) Call(kComError, {1, 0x00832B64});
+    // the game's frame: 12 bytes for the eye, then the saved esi and ebx
+    struct EspGuard {
+        uint32_t esp = t_ctx->esp;
+        ~EspGuard() { t_ctx->esp = esp; }
+    } keep;
+    const uint32_t entry = c.esp;
+    const uint32_t eye = entry - 0x0C;
+    kernel::W32(entry - 0x10, c.esi);
+    kernel::W32(entry - 0x14, c.ebx);
+    c.esp = entry - 0x14;
+    at<float>(eye, 0) = at<float>(copy, 0);
+    at<float>(eye, 4) = at<float>(copy, 4);
+    const float z = at<float>(copy, 0xAC) + at<float>(copy, 8);
+    at<float>(eye, 8) = z;
+    c.xmm[1].f[0] = at<float>(copy, 0x4C);
+    for (int i = 1; i < 4; i++) c.xmm[1].u[i] = 0;
+    c.xmm[0].f[0] = z;
+    for (int i = 1; i < 4; i++) c.xmm[0].u[i] = 0;
+    const uint32_t lean = at<uint32_t>(copy, 0xA0);
+    CallRegs(0x002D9CC0, {{&X86Context::esi, eye}, {&X86Context::ecx, lean}, {&X86Context::eax, copy},
+                          {&X86Context::ebx, ent}, {&X86Context::edx, client}},
+             {lean, 0x41800000, 0x41A00000});
+    const uint32_t other = at<uint32_t>(ent, 0x224);
+    kernel::W32(entry - 0x18, other);  // its slot stays for both calls
+    c.esp = entry - 0x18;
+    const uint32_t list = CallRegs(0x002C1060, {{&X86Context::eax, 0}, {&X86Context::edx, eye}, {&X86Context::esi, eye},
+                                                {&X86Context::ebx, other}}, {});
+    // the game calls on with the same argument slot, as the first call left it
+    return CallRegs(0x002C4C50, {{&X86Context::edx, list}, {&X86Context::esi, eye}, {&X86Context::ebx, other}}, {});
+}
+
+// SV_SendClientMessages: the client's snapshot built (SV_BuildClientSnapshot 0x002e02c0, the client in edx) and its
+// message made in a zeroed 0x800-byte buffer on the stack (the record: +0 0, +4 the buffer, +8 0x800, +0xc the size,
+// +0x10 0, +0x14 the client's +0x60): that value (4 bytes), the reliable commands (0x002b80f0), the snapshot header
+// (0x002af350) and the byte 8; 0x0093e6b8 = 0x00947b0c, then the message sent through the client's netchan (+0x690,
+// 0x002b1480, with the size and the buffer). The frame is the game's: 8-aligned below the saved ebp, 0x820 bytes, then
+// the saved esi and edi. eax as the game leaves it
+uint32_t SV_SendClientMessages(uint32_t client) {
+    X86Context& c = *t_ctx;
+    struct EspGuard {
+        uint32_t esp = t_ctx->esp;
+        ~EspGuard() { t_ctx->esp = esp; }
+    } keep;
+    const uint32_t entry = c.esp;
+    kernel::W32(entry - 4, c.ebp);
+    const uint32_t frame = ((entry - 4) & ~7u) - 0x820 - 8;
+    kernel::W32(frame + 4, c.esi);
+    kernel::W32(frame, c.edi);
+    c.esp = frame;
+    const uint32_t ebp = entry - 4;  // the game's frame pointer while it calls
+    CallRegs(0x002E02C0, {{&X86Context::edx, client}, {&X86Context::ebp, ebp}}, {});
+    const uint32_t msg = frame + 0x0C;
+    const uint32_t buffer = frame + 0x28;
+    at<uint32_t>(msg, 0) = 0;
+    at<uint32_t>(msg, 4) = 0;
+    at<uint32_t>(msg, 8) = 0;
+    at<uint32_t>(msg, 4) = buffer;
+    at<uint32_t>(msg, 0x10) = 0;
+    for (uint32_t i = 0; i < 0x800; i += 4) at<uint32_t>(buffer, i) = 0;
+    const uint32_t seq = at<uint32_t>(client, 0x60);
+    at<uint8_t>(buffer, 0) = uint8_t(seq);
+    at<uint8_t>(buffer, 1) = uint8_t(seq >> 8);
+    at<uint32_t>(msg, 0x14) = seq;
+    at<uint8_t>(buffer, 2) = uint8_t(seq >> 16);
+    at<uint8_t>(buffer, 3) = uint8_t(seq >> 24);
+    at<uint32_t>(msg, 8) = 0x800;
+    at<uint32_t>(msg, 0x0C) = 4;
+    CallRegs(0x002B80F0, {{&X86Context::eax, msg}, {&X86Context::esi, client}, {&X86Context::ebx, client},
+                          {&X86Context::ebp, ebp}}, {});
+    CallRegs(0x002AF350, {{&X86Context::esi, msg}, {&X86Context::ebx, client}, {&X86Context::ebp, ebp}}, {});
+    const uint32_t data = at<uint32_t>(msg, 4);
+    const uint32_t size = at<uint32_t>(msg, 0x0C);
+    at<uint8_t>(data, size) = 8;
+    title_global<uint32_t>(0x0093E6B8) = title_global<uint32_t>(0x00947B0C);
+    return CallRegs(0x002B1480, {{&X86Context::eax, client + 0x690}, {&X86Context::ebx, client}, {&X86Context::ebp, ebp}},
+                    {size + 1, data});
+}
+
+// SV_AreaEntities_r: the entities of a sector and the sectors below it gathered into the query record (see
+// SV_AreaEntities) when their contents (+8 a sector's, +0x64 an entity's) meet its mask (+0x3c): an entity whose
+// bounds (+0x30 mins, +0x40 maxs) overlap the query's box, every one of x, y and z by more than 0x0082e3c0 (packed:
+// the larger of the two gaps compared below it), has its number (+0x154) added to the list until it is full; then
+// the child +0x1c when the box reaches above the split (axis +0, distance +0xc), and the child +0x20 when it reaches
+// below, by a loop
+void SV_AreaEntities_r(uint32_t node, uint32_t parms) {
+    const uint32_t mask = at<uint32_t>(parms, 0x3C);
+    if (!(mask & at<uint32_t>(node, 8))) return;
+    for (;;) {
+        for (uint32_t e = at<uint32_t>(node, 0x10); e; e = at<uint32_t>(e, 0xE0)) {
+            if (!(at<uint32_t>(e, 0x64) & at<uint32_t>(parms, 0x3C))) continue;
+            uint32_t lanes = 0;
+            for (uint32_t i = 0; i < 3; i++) {
+                const float above = at<float>(e, 0x30 + i * 4) - at<float>(parms, 0x20 + i * 4);
+                const float below = at<float>(parms, 0x10 + i * 4) - at<float>(e, 0x40 + i * 4);
+                const float gap = below > above ? below : above;  // maxps: the second operand unless the first is greater
+                if (gap < title_global<float>(0x0082E3C0 + i * 4)) lanes |= 1u << i;
+            }
+            if (lanes != 7) continue;
+            const uint32_t count = at<uint32_t>(parms, 0x34);
+            if (count == at<uint32_t>(parms, 0x38)) return;
+            at<uint32_t>(at<uint32_t>(parms, 0x30), count * 4) = at<uint32_t>(e, 0x154);
+            at<uint32_t>(parms, 0x34) = count + 1;
+        }
+        const uint32_t axis = at<uint32_t>(node, 0);
+        if (at<float>(parms, 0x20 + axis * 4) > at<float>(node, 0x0C)) SV_AreaEntities_r(at<uint32_t>(node, 0x1C), parms);
+        const uint32_t axis2 = at<uint32_t>(node, 0);
+        if (!(at<float>(node, 0x0C) > at<float>(parms, 0x10 + axis2 * 4))) return;
+        node = at<uint32_t>(node, 0x20);
+        if (!(at<uint32_t>(node, 8) & at<uint32_t>(parms, 0x3C))) return;
+    }
+}
+
+// SV_PointContents: the world's contents at a point (CM_PointContents 0x002cc480, the point in eax, model 0 in ecx)
+// or'ed with those of every entity there but passEntityNum (SV_AreaEntities 0x002cc400 into a zeroed list of 0x540 on
+// the stack; each entity's clip model or a temporary box, as in SV_ClipHandleForEntity, then
+// CM_TransformedPointContents 0x002db500: origin +0x140 in eax, angles +0x150 in edx, the model in ebx, the point on
+// the stack), masked by contentmask. The frame is the game's (8-aligned below the saved ebp, 0x150c bytes, then the
+// saved ebx, esi, edi; the list at +0x18). ecx the mask, as the game leaves it
+uint32_t SV_PointContents(uint32_t p, uint32_t passEntityNum, uint32_t contentmask) {
+    X86Context& c = *t_ctx;
+    struct EspGuard {
+        uint32_t esp = t_ctx->esp;
+        ~EspGuard() { t_ctx->esp = esp; }
+    } keep;
+    const uint32_t entry = c.esp;
+    const uint32_t ebp = entry - 4;
+    kernel::W32(ebp, c.ebp);
+    const uint32_t frame = (ebp & ~7u) - 0x150C - 12;
+    kernel::W32(frame + 8, c.ebx);
+    kernel::W32(frame + 4, c.esi);
+    kernel::W32(frame, c.edi);
+    c.esp = frame;
+    const uint32_t list = frame + 0x18;
+    for (uint32_t i = 0; i < 0x540; i++) at<uint32_t>(list, i * 4) = 0;
+    uint32_t contents =
+        CallRegs(0x002CC480, {{&X86Context::eax, p}, {&X86Context::ecx, 0}, {&X86Context::edi, p}, {&X86Context::ebp, ebp}}, {});
+    const int32_t num = int32_t(CallRegs(0x002CC400, {{&X86Context::eax, p}, {&X86Context::ecx, p}, {&X86Context::edi, p},
+                                                      {&X86Context::ebp, ebp}},
+                                         {list, 0x540, contentmask}));
+    for (int32_t i = 0; i < num; i++) {
+        const uint32_t handle = at<uint32_t>(list, uint32_t(i) * 4);
+        if (handle == passEntityNum) continue;
+        const uint32_t index = handle & 0xFFF;
+        uint32_t ent = 0;
+        if (int32_t(index) < 0x540 && (handle >> 12) == title_global<uint32_t>(0x0097A96C + index * 8))
+            ent = title_global<uint32_t>(0x0097A968 + index * 8);
+        uint32_t model = at<uint32_t>(ent, 0xDC);
+        if (!model) {
+            const uint32_t capsule = (at<uint32_t>(ent, 0xD4) & 0x200) ? 1u : 0u;
+            model = CallRegs(0x002CCC50, {{&X86Context::eax, ent + 0xF0}, {&X86Context::edx, capsule},
+                                          {&X86Context::esi, ent}, {&X86Context::edi, p}, {&X86Context::ebp, ebp}},
+                             {ent + 0xE0, at<uint32_t>(ent, 0x134)});
+        }
+        contents |= CallRegs(0x002DB500, {{&X86Context::eax, ent + 0x140}, {&X86Context::edx, ent + 0x150},
+                                          {&X86Context::ebx, model}, {&X86Context::esi, ent}, {&X86Context::edi, p},
+                                          {&X86Context::ebp, ebp}},
+                             {p});
+    }
+    c.ecx = contentmask;
+    return contents & contentmask;
+}
+
+// SV_LinkToSector: an entity linked into the world sector that holds its box (mins, maxs), walking down from the
+// root sector (0x00935664) while the box lies on one side of a sector's split (axis +0, distance +0xc): every
+// sector passed gets the entity's contents (+0x64) or'ed into its own (+8), and the world's bounds in x and y
+// (0x0095f6b8 +0x64 mins, +0x70 maxs) are cut down to the side taken. When the entity is already in that sector
+// (+0xdc) and its linked contents (+0x134) hold no bits beyond the new ones, only the contents and the box's x and y
+// (+0x138 mins, +0x140 maxs) are kept; in another sector it is unlinked (SV_UnlinkEntity 0x002aacb0) and the walk
+// starts over; else it goes first in the sector's list (+0x10, the entity's next +0xe0), the contents and box are
+// kept and 0x002b1f70 (the sector in edi) gets the cut-down bounds. The frame is the game's (0x10 bytes of bounds,
+// maxs then mins, then the saved ebx, ebp, edi). eax as the game leaves it
+uint32_t SV_LinkToSector(uint32_t ent, uint32_t mins, uint32_t maxs) {
+    constexpr uint32_t kEmpty = 0x0093568C;
+    X86Context& c = *t_ctx;
+    struct EspGuard {
+        uint32_t esp = t_ctx->esp;
+        ~EspGuard() { t_ctx->esp = esp; }
+    } keep;
+    const uint32_t entry = c.esp;
+    const uint32_t box_maxs = entry - 0x10, box_mins = entry - 8;
+    kernel::W32(entry - 0x14, c.ebx);
+    kernel::W32(entry - 0x18, c.ebp);
+    kernel::W32(entry - 0x1C, c.edi);
+    c.esp = entry - 0x1C;
+    const uint32_t contents = at<uint32_t>(ent, 0x64);
+    auto keep_box = [&]() {
+        at<uint32_t>(ent, 0x134) = contents;
+        at<uint32_t>(ent, 0x138) = at<uint32_t>(mins, 0);
+        at<uint32_t>(ent, 0x13C) = at<uint32_t>(mins, 4);
+        at<uint32_t>(ent, 0x140) = at<uint32_t>(maxs, 0);
+        at<uint32_t>(ent, 0x144) = at<uint32_t>(maxs, 4);
+    };
+    for (;;) {
+        const uint32_t world = title_global<uint32_t>(0x0095F6B8);
+        at<float>(box_mins, 0) = at<float>(world, 0x64);
+        at<float>(box_mins, 4) = at<float>(world, 0x68);
+        at<float>(box_maxs, 0) = at<float>(world, 0x70);
+        at<float>(box_maxs, 4) = at<float>(world, 0x74);
+        uint32_t sector = 0x00935664;
+        for (;;) {
+            at<uint32_t>(sector, 8) |= contents;
+            const float dist = at<float>(sector, 0x0C);
+            for (int i = 1; i < 4; i++) c.xmm[0].u[i] = 0;
+            c.xmm[0].f[0] = dist;
+            const uint32_t axis = at<uint32_t>(sector, 0);
+            uint32_t next;
+            if (at<float>(mins, axis * 4) > dist) {
+                at<float>(box_mins, axis * 4) = dist;
+                next = at<uint32_t>(sector, 0x1C);
+            } else if (dist > at<float>(maxs, axis * 4)) {
+                at<float>(box_maxs, axis * 4) = dist;
+                next = at<uint32_t>(sector, 0x20);
+            } else {
+                if (sector == at<uint32_t>(ent, 0xDC) && !(~contents & at<uint32_t>(ent, 0x134))) {
+                    keep_box();
+                    c.ecx = at<uint32_t>(maxs, 4);
+                    return at<uint32_t>(maxs, 0);
+                }
+                break;
+            }
+            if (next == kEmpty) break;
+            sector = next;
+        }
+        const uint32_t current = at<uint32_t>(ent, 0xDC);
+        if (current) {
+            if (sector == current && !(~contents & at<uint32_t>(ent, 0x134))) {
+                keep_box();
+                return CallRegs(0x002B1F70, {{&X86Context::edi, sector}, {&X86Context::ebx, contents},
+                                             {&X86Context::ebp, mins}},
+                                {box_mins, box_maxs});
+            }
+            CallRegs(0x002AACB0, {{&X86Context::eax, ent}, {&X86Context::edi, sector}, {&X86Context::ebx, contents},
+                                  {&X86Context::ebp, mins}},
+                     {});
+            continue;
+        }
+        at<uint32_t>(ent, 0xDC) = sector;
+        at<uint32_t>(ent, 0xE0) = at<uint32_t>(sector, 0x10);
+        at<uint32_t>(sector, 0x10) = ent;
+        keep_box();
+        return CallRegs(0x002B1F70, {{&X86Context::edi, sector}, {&X86Context::ebx, contents}, {&X86Context::ebp, mins}},
+                        {box_mins, box_maxs});
+    }
+}
+
+// SegmentMissesBounds: whether the segment from start (esi) to end misses the box [mins (eax), maxs (edi)]: each
+// axis clips the entry and exit fractions, first against mins with its distances times 0x0083eb34, then against maxs
+// (times 1); true as soon as both ends lie outside one plane or the entry passes the exit. The exit fraction starts
+// as the caller's xmm4. The bounds go through the aligned frame; ecx, edx and xmm0 to xmm7 as the game leaves them
+uint32_t SegmentMissesBounds(X86Context& ctx, uint32_t mins, uint32_t maxs, uint32_t start, uint32_t esp0) {
+    X86Xmm* x = ctx.xmm;
+    auto ss = [&](int r, float v) {
+        x[r].f[0] = v;
+        x[r].u[1] = x[r].u[2] = x[r].u[3] = 0;
+    };
+    at<uint32_t>(esp0, -4) = ctx.ebp;
+    const uint32_t p = ((esp0 - 4) & ~15u) - 0x10;  // the bounds being clipped against
+    const uint32_t end = at<uint32_t>(esp0, 4);
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(p, i * 4) = at<uint32_t>(mins, i * 4);
+    for (int i = 0; i < 4; i++) x[6].u[i] = 0;
+    ss(5, g(0x0083EB34));
+    ss(7, g(0x0083EC68));
+    x[3] = x[6];
+    ctx.edx = end - start;
+    for (;;) {
+        for (uint32_t i = 0; i < 3; i++) {
+            ss(1, at<float>(start, i * 4));
+            x[1].f[0] = x[1].f[0] - at<float>(p, i * 4);
+            ctx.ecx = start + i * 4;
+            ss(0, at<float>(end, i * 4));
+            x[0].f[0] = x[0].f[0] - at<float>(p, i * 4);
+            x[0].f[0] = x[0].f[0] * x[5].f[0];
+            const bool out_end = x[0].f[0] > x[6].f[0];
+            x[1].f[0] = x[1].f[0] * x[5].f[0];
+            const bool out_start = x[1].f[0] > x[6].f[0];
+            if (out_end) {
+                if (out_start) return 1;
+                x[2] = x[0];
+                x[2].f[0] = x[2].f[0] - x[1].f[0];
+                x[1] = x[2];
+                x[0].f[0] = x[0].f[0] - x[7].f[0];
+                x[1].f[0] = x[1].f[0] * x[3].f[0];
+                if (!(x[0].f[0] > x[1].f[0])) continue;
+                x[0].f[0] = x[0].f[0] / x[2].f[0];
+                x[3] = x[0];
+            } else {
+                if (!out_start) continue;
+                x[2] = x[0];
+                x[2].f[0] = x[2].f[0] - x[1].f[0];
+                x[1] = x[2];
+                x[1].f[0] = x[1].f[0] * x[4].f[0];
+                if (!(x[0].f[0] > x[1].f[0])) continue;
+                x[0].f[0] = x[0].f[0] / x[2].f[0];
+                x[4] = x[0];
+            }
+            if (x[3].f[0] >= x[4].f[0]) return 1;
+        }
+        ss(0, g(0x0083EB20));
+        if (x[5].f[0] == x[0].f[0]) return 0;
+        for (uint32_t i = 0; i < 4; i++) at<uint32_t>(p, i * 4) = at<uint32_t>(maxs, i * 4);
+        x[5] = x[0];
+    }
+}
+
+
+// SV_SplitSector: a world sector (edi: axis +0, split +0xc, entities +0x10 linked by +0xe0, static models +0x14
+// linked by +0xdc, children +0x1c/+0x20, the empty node 0x0093568c for none) whose box is mins to maxs, split: each
+// entity wholly above the split (its absmin +0x138 by axis) or below it (absmax +0x140) moved into that child (made
+// from the free list as SV_AllocSector does it, the parent kept at the child's +0x18), the child's contents (+8)
+// taking the entity's (+0x64); then the static models likewise (bounds +0xa0, +0xac; children made by SV_AllocSector;
+// the child's +4 taking the model's contents, its record +0x68's +0x40). Stops when no child can be made. eax, ecx,
+// edx and xmm0..xmm4 as the game leaves them
+void SV_SplitSector(uint32_t node, uint32_t mins, uint32_t maxs) {
+    X86Context& c = *t_ctx;
+    const uint32_t axis = at<uint32_t>(node, 0);
+    c.eax = axis;
+    c.edx = at<uint32_t>(node, 0x10);
+    const float dist = at<float>(node, 0xC);
+    auto ss = [&](int r, float v) {
+        c.xmm[r].f[0] = v;
+        c.xmm[r].u[1] = c.xmm[r].u[2] = c.xmm[r].u[3] = 0;
+    };
+    ss(2, dist);
+    uint32_t prev = 0;
+    if (c.edx) {
+        ss(3, g(0x0083EBF4));
+        ss(4, g(0x0083EB24));
+    }
+    while (c.edx) {
+        const uint32_t ent = c.edx;
+        uint32_t side;
+        c.xmm[0].f[0] = at<float>(ent, axis * 4 + 0x138);
+        for (int i = 1; i < 4; i++) c.xmm[0].u[i] = 0;
+        if (c.xmm[0].f[0] > dist) side = 0x1C;
+        else if (dist > at<float>(ent, axis * 4 + 0x140)) side = 0x20;
+        else {
+            prev = ent;
+            c.edx = at<uint32_t>(ent, 0xE0);
+            continue;
+        }
+        c.eax = at<uint32_t>(node, side);
+        if (c.eax == 0x0093568C) {
+            // the child made in place (SV_AllocSector inlined)
+            c.eax = title_global<uint32_t>(0x00935688);
+            if (!c.eax) return;
+            const float sx = at<float>(maxs, 0) - at<float>(mins, 0);
+            const float sy = at<float>(maxs, 4) - at<float>(mins, 4);
+            ss(0, sx);
+            ss(1, sy);
+            c.ecx = sy >= sx ? 1u : 0u;
+            if (c.xmm[3].f[0] >= (c.ecx ? sy : sx)) return;
+            title_global<uint32_t>(0x00935688) = at<uint32_t>(c.eax, 0x18);
+            at<uint32_t>(c.eax, 0) = c.ecx;
+            float mid = at<float>(mins, c.ecx * 4) + at<float>(maxs, c.ecx * 4);
+            mid = mid * c.xmm[4].f[0];
+            c.xmm[0].f[0] = mid;
+            at<float>(c.eax, 0xC) = mid;
+            c.ecx = 0x0093568C;
+            at<uint32_t>(c.eax, 0x1C) = 0x0093568C;
+            at<uint32_t>(c.eax, 0x20) = 0x0093568C;
+            at<uint32_t>(node, side) = c.eax;
+            at<uint32_t>(c.eax, 0x18) = node;
+        }
+        const uint32_t child = c.eax;
+        c.ecx = at<uint32_t>(ent, 0xE0);
+        at<uint32_t>(ent, 0xDC) = child;
+        at<uint32_t>(ent, 0xE0) = at<uint32_t>(child, 0x10);
+        at<uint32_t>(child, 0x10) = ent;
+        at<uint32_t>(child, 8) |= at<uint32_t>(ent, 0x64);
+        if (!prev) at<uint32_t>(node, 0x10) = c.ecx;
+        else at<uint32_t>(prev, 0xE0) = c.ecx;
+        c.eax = axis;
+        c.edx = c.ecx;
+    }
+    prev = 0;
+    uint32_t model = at<uint32_t>(node, 0x14);
+    while (model) {
+        uint32_t side;
+        c.xmm[0].f[0] = at<float>(model, axis * 4 + 0xA0);
+        for (int i = 1; i < 4; i++) c.xmm[0].u[i] = 0;
+        if (c.xmm[0].f[0] > dist) side = 0x1C;
+        else if (dist > at<float>(model, axis * 4 + 0xAC)) side = 0x20;
+        else {
+            prev = model;
+            model = at<uint32_t>(model, 0xDC);
+            continue;
+        }
+        c.eax = at<uint32_t>(node, side);
+        if (c.eax == 0x0093568C) {
+            c.edx = maxs;
+            c.eax = CallScratch(0x002AAE40, {{&X86Context::esi, mins}, {&X86Context::edx, maxs}, {&X86Context::edi, node},
+                                             {&X86Context::ebx, model}}, {});
+            if (!c.eax) return;
+            at<uint32_t>(node, side) = c.eax;
+            at<uint32_t>(c.eax, 0x18) = node;
+        }
+        const uint32_t child = c.eax;
+        c.ecx = at<uint32_t>(model, 0xDC);
+        at<uint32_t>(model, 0xDC) = at<uint32_t>(child, 0x14);
+        at<uint32_t>(child, 0x14) = model;
+        c.edx = at<uint32_t>(at<uint32_t>(model, 0x68), 0x40);
+        at<uint32_t>(child, 4) |= c.edx;
+        if (!prev) at<uint32_t>(node, 0x14) = c.ecx;
+        else at<uint32_t>(prev, 0xDC) = c.ecx;
+        c.eax = axis;
+        model = c.ecx;
+    }
+}
+}  // namespace
+
+DECOMP_FUNC(002E6D80) {
+    ctx.eax = decomp::SV_EndGameFrame();
+    decomp::ReturnCdecl(ctx);
+}
+
+// easy, medium, hard
+DECOMP_FUNC(002C5140) {
+    ctx.eax = decomp::SetSkill(0x00832FE0, 2);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002C51A0) {
+    ctx.eax = decomp::SetSkill(0x00832FE4, 1);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002C5200) {
+    ctx.eax = decomp::SetSkill(0x0083300C, 0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in ecx
+DECOMP_FUNC(002CF830) {
+    ctx.eax = decomp::SV_ClipHandleForEntity(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the time on the stack
+DECOMP_FUNC(002F2E40) {
+    ctx.eax = decomp::SV_RunGameFrame(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the argument in ecx
+DECOMP_FUNC(002A86E0) {
+    ctx.eax = decomp::SV_GameRestartFrame(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(002AF5E0) {
+    ctx.eax = decomp::SV_ShutdownGameProgs(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the argument on the stack
+DECOMP_FUNC(002C4E50) {
+    ctx.eax = decomp::SV_UpdateInfoConfigstrings(decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the index in eax, the size in esi, the buffer in edi
+DECOMP_FUNC(002B8390) {
+    ctx.eax = decomp::SV_GetConfigstring(int32_t(ctx.eax), int32_t(ctx.esi), ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the client in esi, the format and its arguments on the stack
+DECOMP_FUNC(002BFD10) {
+    ctx.eax = decomp::SV_SendServerCommand(ctx.esi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the text in eax, the client handle on the stack
+DECOMP_FUNC(002BFFD0) {
+    ctx.eax = decomp::SV_GameSendServerCommand(ctx.eax, decomp::Arg(ctx, 0));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the message in eax, the client in ecx
+DECOMP_FUNC(002C0040) {
+    ctx.eax = decomp::SV_ClientCommand(ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the mins in esi, the maxs in edx
+DECOMP_FUNC(002AAE40) {
+    ctx.eax = decomp::SV_AllocSector(ctx.esi, ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the mins in ecx, the maxs in eax, the list, its size and the content mask on the stack
+DECOMP_FUNC(002CC400) {
+    using decomp::Arg;
+    ctx.eax = decomp::SV_AreaEntities(ctx.ecx, ctx.eax, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the client in esi
+DECOMP_FUNC(002A8610) {
+    ctx.eax = decomp::SV_ClearAcknowledgedCommands(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the message in esi
+DECOMP_FUNC(002AF350) {
+    ctx.eax = decomp::SV_WriteSnapshotToClient(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax
+DECOMP_FUNC(002D87A0) {
+    ctx.eax = decomp::SV_SetBrushModel(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in eax
+DECOMP_FUNC(002AACB0) {
+    ctx.eax = decomp::SV_UnlinkEntity(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the static model in ecx
+DECOMP_FUNC(002BA910) {
+    ctx.eax = decomp::SV_LinkStaticModelToSector(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the message in eax, the client in esi
+DECOMP_FUNC(002B80F0) {
+    ctx.eax = decomp::SV_UpdateServerCommandsToClient(ctx.eax, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the client in edx
+DECOMP_FUNC(002E02C0) {
+    ctx.eax = decomp::SV_BuildClientSnapshot(ctx.edx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the client in ebx
+DECOMP_FUNC(002E4750) {
+    ctx.eax = decomp::SV_SendClientMessages(ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the sector and the query record on the stack
+DECOMP_FUNC(002C72E0) {
+    decomp::SV_AreaEntities_r(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the point, passEntityNum and contentmask on the stack
+DECOMP_FUNC(002E01A0) {
+    using decomp::Arg;
+    ctx.eax = decomp::SV_PointContents(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in esi, its mins and maxs on the stack
+DECOMP_FUNC(002BA9D0) {
+    ctx.eax = decomp::SV_LinkToSector(ctx.esi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// mins in eax, maxs in edi, start in esi, end on the stack; the exit fraction starts as xmm4
+DECOMP_FUNC(002C0F60) {
+    ctx.eax = decomp::SegmentMissesBounds(ctx, ctx.eax, ctx.edi, ctx.esi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+namespace decomp {
+namespace {
+
+constexpr uint32_t kZMallocThunk = 0x00042C10;
+constexpr uint32_t kZFree = 0x000428D0;
+constexpr uint32_t kComMemset = 0x002971A0;
+
+// a block of size bytes from the zone heaps, cleared
+uint32_t ZMallocCleared(uint32_t size) {
+    const uint32_t block = CallScratch(kZMallocThunk, {}, {size});
+    CallScratch(kComMemset, {}, {block, 0, size});
+    return block;
+}
+
+// SV_AllocClientFrames: a client's frame records (in esi): count (in eax) frames of 0x180 bytes (+8, the size +4,
+// the current frame +0x14 at the first) and two arrays of count words (+0x10, +0xc), all cleared
+uint32_t SV_AllocClientFrames(X86Context& c, uint32_t frames, uint32_t count) {
+    at<uint32_t>(frames, 4) = count * 0x180;
+    at<uint32_t>(frames, 8) = ZMallocCleared(count * 0x180);
+    at<uint32_t>(frames, 0x10) = ZMallocCleared(count * 4);
+    const uint32_t third = ZMallocCleared(count * 4);
+    (void)c;
+    at<uint32_t>(frames, 0x0C) = third;
+    at<uint32_t>(frames, 0x14) = at<uint32_t>(frames, 8);
+    return at<uint32_t>(frames, 8);
+}
+
+// SV_FreeClientFrames: a client's frame records (in esi) freed when it has any, and its size (+4) cleared
+void SV_FreeClientFrames(X86Context& c, uint32_t frames) {
+    c.eax = at<uint32_t>(frames, 4);
+    if (c.eax == 0) return;
+    c.eax = at<uint32_t>(frames, 8);
+    CallScratch(kZFree, {}, {c.eax});
+    c.ecx = at<uint32_t>(frames, 0x10);
+    CallScratch(kZFree, {}, {c.ecx});
+    c.edx = at<uint32_t>(frames, 0x0C);
+    CallScratch(kZFree, {}, {c.edx});
+    at<uint32_t>(frames, 4) = 0;  // the game's inline memset of the word
+    c.eax = 0, c.ecx = 0, c.edx = frames + 8;
+}
+}  // namespace
+}  // namespace
+
+// the frames in esi, the count in eax
+DECOMP_FUNC(002AF580) {
+    ctx.eax = decomp::SV_AllocClientFrames(ctx, ctx.esi, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the frames in esi
+DECOMP_FUNC(002AF4F0) {
+    decomp::SV_FreeClientFrames(ctx, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the sector in edi; the mins and maxs on the stack
+DECOMP_FUNC(002B1F70) {
+    decomp::SV_SplitSector(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from sv_cm_small3.cpp ----
+// Small server, collision, script, model and sound helpers, decompiled from drafts of tools/decomp/draft.py and checked against the original with made-up cases
+// (tools/decomp/tests/sv_cm_small3.h).
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register: callers and callees see eax, ecx, edx, the SSE registers and the guest stack as
+// the game leaves them, pushes land where the game's do, and calls are made at the game's stack depth with its
+// return addresses. Each function ends with the game's own ret (or its jump into the next function, which returns
+// to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// SV_GameSystemCalls (002A8750): __break 1 "Bad game system trap" with the trap number; -1.
+void SV_GameSystemCalls(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);
+    c.ecx = R32(c.eax);
+    Push(c, c.ecx);
+    Push(c, 0x832DF8u);
+    Push(c, 0x1u);
+    CallAt(c, 0x002938F0, 0x002A8763);
+    c.esp = c.esp + 0xCu;
+    c.eax = c.eax | 0xFFFFFFFFu;
+    return Ret(c);
+}
+
+// SV_MapRestartComp_f (002C0100)
+void SV_MapRestartComp_f(X86Context& c) {
+    Push(c, 0x8DD1D8u);
+    CallAt(c, 0x002FC2A0, 0x002C010A);
+    W8(0x95F508u, uint8_t(0x1u));
+    return Ret(c);
+}
+
+// SV_AllocServerStatic (002C4ED0): the 0xec0-byte server static (0x00927e8c; __break 0 when already up or out of
+// memory), 0x540 at
+void SV_AllocServerStatic(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(0x927E84u);
+    if (c.eax != 0) {
+        Push(c, 0x832CF0u);
+        Push(c, 0x0u);
+        CallAt(c, 0x002938F0, 0x002C4EE5);
+        c.esp = c.esp + 0x8u;
+    }
+    Push(c, c.esi);
+    Push(c, 0xEC0u);
+    CallAt(c, 0x00042C10, 0x002C4EF3);
+    Push(c, 0xEC0u);
+    c.esi = c.eax;
+    Push(c, 0x0u);
+    Push(c, c.esi);
+    CallAt(c, 0x002971A0, 0x002C4F02);
+    c.esp = c.esp + 0x10u;
+    W32(0x927E8Cu, c.esi);
+    ua = c.esi;
+    c.esi = Pop(c);
+    if (ua == 0) {
+        Push(c, 0x832CC4u);
+        Push(c, 0x0u);
+        CallAt(c, 0x002938F0, 0x002C4F1C);
+        c.esp = c.esp + 0x8u;
+    }
+    Push(c, 0x1u);
+    Push(c, 0x82E058u);
+    Push(c, 0x832CB8u);
+    W32(0x927E90u, 0x540u);
+    W32(0x927E84u, 0x1u);
+    CallAt(c, 0x0029C030, 0x002C4F44);
+    c.esp = c.esp + 0xCu;
+    return Ret(c);
+}
+
+// SV_MapRestartInternal_f (002CFC20): "map_restart_internal": checkpoint "0" (forced), 0x0095f678/0x0095f679
+// cleared, the game's checkpoint (0x0095f4e0) cleared (G_ClearCheckpoint), 0x002fc2a0(0x008dd1d8), restart flag
+// 0x0095f508 = 1.
+void SV_MapRestartInternal_f(X86Context& c) {
+    Push(c, c.edi);
+    Push(c, 0x1u);
+    Push(c, 0x82E098u);
+    Push(c, 0x8353B8u);
+    W8(0x95F678u, uint8_t(0x0u));
+    W8(0x95F679u, uint8_t(0x0u));
+    CallAt(c, 0x0029C030, 0x002CFC40);
+    c.edi = R32(0x95F4E0u);
+    c.esp = c.esp + 0xCu;
+    W8(c.edi, uint8_t(0x0u));
+    CallAt(c, 0x002CDBC0, 0x002CFC51);
+    Push(c, 0x8DD1D8u);
+    CallAt(c, 0x002FC2A0, 0x002CFC5B);
+    W8(0x95F508u, uint8_t(0x1u));
+    c.edi = Pop(c);
+    return Ret(c);
+}
+
+// SV_InitGameProgs (002F2D30): Q3's SV_InitGameProgs - VM_Create("game", SV_GameSystemCalls) into gvm (__break 0
+// when null), no saved game buffer, VM_Call(0, Com_Milliseconds(), 0, savegame, sv +0), the client's +0x164
+// cleared.
+void SV_InitGameProgs(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, 0x2A8750u);
+    Push(c, 0x832DF0u);
+    CallAt(c, 0x002F2B80, 0x002F2D3F);
+    c.esp = c.esp + 0x8u;
+    ua = c.eax;
+    W32(0x95F50Cu, c.eax);
+    if (ua == 0) {
+        Push(c, 0x832DD4u);
+        Push(c, c.eax);
+        CallAt(c, 0x002938F0, 0x002F2D56);
+        c.esp = c.esp + 0x8u;
+    }
+    c.eax = R32(0x964CD0u);
+    c.ecx = R32(c.esp + 0x4u);
+    Push(c, c.eax);
+    Push(c, c.ecx);
+    Push(c, 0x0u);
+    W32(0x965CE4u, 0x0u);
+    W32(0x965CE0u, 0x0u);
+    CallAt(c, 0x0029C6B0, 0x002F2D7F);
+    c.edx = R32(0x95F50Cu);
+    Push(c, c.eax);
+    Push(c, 0x0u);
+    CallAt(c, 0x002A84E0, 0x002F2D8D);
+    c.edx = R32(0x927E8Cu);
+    c.esp = c.esp + 0x14u;
+    W32(c.edx + 0x164u, 0x0u);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002A8750) { decomp::SV_GameSystemCalls(ctx); }
+DECOMP_FUNC(002C0100) { decomp::SV_MapRestartComp_f(ctx); }
+DECOMP_FUNC(002C4ED0) { decomp::SV_AllocServerStatic(ctx); }
+DECOMP_FUNC(002CFC20) { decomp::SV_MapRestartInternal_f(ctx); }
+DECOMP_FUNC(002F2D30) { decomp::SV_InitGameProgs(ctx); }
+
+// ---- from sv_configstring.cpp ----
+// A server configstring set and sent to the client.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register: callers and callees see eax, ecx and edx as the game leaves them.
+namespace decomp {
+namespace {
+constexpr uint32_t kSvState = 0x00964CD4;        // sv.state (2: the game)
+constexpr uint32_t kClient = 0x00927E8C;         // the client (its state +0: 1 connected)
+
+// a call into recompiled code from the game's esp, every register as the game has it and left as the callee leaves
+// it; the arguments it pushes are taken off again
+uint32_t Raw(uint32_t fn, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t esp = c.esp;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);  // calls return through the host stack
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.esp = esp;
+    return c.eax;
+}
+
+uint8_t B(uint32_t a) { return kernel::G<uint8_t>(a); }
+void Low(uint32_t& r, uint8_t v) { r = (r & 0xFFFFFF00u) | v; }
+}  // namespace
+
+// SV_SetConfigstring (index, text): an index outside 0..1023 an error; a null text is "" (written back to the
+// argument); unchanged when equal to the configstring (the compiler's inline strcmp through cl, bl and dl); else
+// the configstring set, and while the game runs with the client connected it is sent: "cs %i \"%s\"" whole, or
+// for 0xe8 characters and more in 0xe7-character pieces "bcs0"/"bcs1"/"bcs2" ("%s %i \"%s\"").
+void SV_SetConfigstring(X86Context& c) {
+    const uint32_t esp0 = c.esp, ebx0 = c.ebx, ebp0 = c.ebp, esi0 = c.esi, edi0 = c.edi;
+    const uint32_t index = kernel::R32(esp0 + 4);
+    const uint32_t buf = esp0 - 0x100;
+    c.eax = index;
+    c.esp = buf;
+    if (int32_t(c.eax) < 0 || int32_t(c.eax) >= 0x400) Raw(0x002938F0, {1, 0x00832DB0, c.eax});
+    c.esp = esp0 - 0x110;
+    c.edi = kernel::R32(esp0 + 8);
+    if (c.edi == 0) {
+        kernel::W32(esp0 + 8, 0x0082DFEB);
+        c.edi = kernel::R32(esp0 + 8);
+    }
+    c.ebp = c.eax * 4 + kConfigstrings;
+    c.eax = kernel::R32(c.ebp);
+    c.esi = c.eax != 0 ? c.eax + 6 : 0;
+    // the compiler's inline strcmp of the text against the configstring
+    c.eax = c.edi;
+    bool same = false;
+    for (;;) {
+        Low(c.ecx, B(c.eax));
+        Low(c.ebx, B(c.esi));
+        Low(c.edx, uint8_t(c.ecx));
+        if (uint8_t(c.ecx) != uint8_t(c.ebx)) {
+            c.eax = uint8_t(c.ecx) < uint8_t(c.ebx) ? 0xFFFFFFFFu : 1u;
+            break;
+        }
+        if (uint8_t(c.edx) == 0) {
+            same = true;
+            break;
+        }
+        Low(c.ecx, B(c.eax + 1));
+        Low(c.ebx, B(c.esi + 1));
+        Low(c.edx, uint8_t(c.ecx));
+        if (uint8_t(c.ecx) != uint8_t(c.ebx)) {
+            c.eax = uint8_t(c.ecx) < uint8_t(c.ebx) ? 0xFFFFFFFFu : 1u;
+            break;
+        }
+        c.eax += 2;
+        c.esi += 2;
+        if (uint8_t(c.edx) == 0) {
+            same = true;
+            break;
+        }
+    }
+    if (same) c.eax = 0;
+    if (!same) {
+        c.ecx = c.ebp;
+        Raw(0x0011DD20, {c.edi});  // the configstring's string set (ecx the string, pops its argument)
+        if (kernel::R32(kSvState) == 2) {
+            c.ebx = kernel::R32(kClient);
+            if (kernel::R32(c.ebx) == 1) {
+                c.eax = c.edi;
+                c.edx = c.eax + 1;
+                do {
+                    Low(c.ecx, B(c.eax));
+                    c.eax++;
+                } while (uint8_t(c.ecx) != 0);
+                c.eax -= c.edx;
+                if (int32_t(c.eax) < 0xE8) {
+                    c.ecx = index;
+                    c.esi = c.ebx;
+                    Raw(kSendServerCommand, {0x00832D80, c.ecx, c.edi});  // "cs %i \"%s\""
+                } else {
+                    // in pieces: bcs0 first, bcs1 between, bcs2 last
+                    c.edi = 0;
+                    c.ebp = c.eax;
+                    while (int32_t(c.ebp) > 0) {
+                        if (c.edi == 0) c.esi = 0x00832DA8;
+                        else c.esi = int32_t(c.ebp) < 0xE8 ? 0x00832DA0 : 0x00832D98;
+                        c.edx = kernel::R32(esp0 + 8);
+                        c.eax = c.edi + c.edx;
+                        c.ecx = buf;
+                        Raw(0x001EED80, {c.ecx, c.eax, 0xE7});  // strncpy
+                        c.esp -= 0xC;  // strncpy's arguments stay until after the send
+                        c.eax = index;
+                        c.edx = buf;
+                        kernel::G<uint8_t>(buf + 0xE7) = 0;
+                        const uint32_t prefix = c.esi;
+                        c.esi = c.ebx;
+                        Raw(kSendServerCommand, {0x00832D8C, prefix, c.eax, c.edx});  // "%s %i \"%s\""
+                        c.esp += 0xC;
+                        c.ebp -= 0xE7;
+                        c.edi += 0xE7;
+                    }
+                }
+            }
+        }
+    }
+    c.ebx = ebx0, c.ebp = ebp0, c.esi = esi0, c.edi = edi0;
+    c.esp = esp0 + 4;
+}
+}  // namespace
+
+// index and text on the stack
+DECOMP_FUNC(002BFD80) { decomp::SV_SetConfigstring(ctx); }
+
+// ---- from sv_skel.cpp ----
+// The server's skeleton for an entity's model: made when the model (entity +0x22c) has none, then the entity's
+// skeleton callback (+0x34c, an index into the table at 0x8da8b0) run with a cleared or unset bone mask.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+
+constexpr uint32_t kHunkAlloc = 0x00042C20;      // (size, file, name, line)
+constexpr uint32_t kDObjSetSkeleton = 0x00240C00;  // (model, block)
+constexpr uint32_t kDObjResetSkeleton = 0x002DF880;  // (model)
+constexpr uint32_t kSkeletonCallbacks = 0x008DA8B0;  // (entity, mask)
+
+// the model's skeleton (+0x20) made when it has none ((bone count +0x2f) * 64 + 0x30 bytes of hunk, tagged with the
+// source line `line`), the model's skeleton reset, then the entity's callback, if it has one, given a 4-word mask of
+// `fill`. eax: the skeleton when there was one, else the callback's result or 0
+uint32_t MakeSkeleton(uint32_t ent, uint32_t line, uint32_t fill) {
+    const uint32_t model = at<uint32_t>(ent, 0x22C);
+    if (at<uint32_t>(model, 0x20) != 0) return at<uint32_t>(model, 0x20);
+    const uint32_t size = (uint32_t(at<uint8_t>(model, 0x2F)) << 6) + 0x30;
+    Call(kDObjSetSkeleton, {model, Call(kHunkAlloc, {size, 0x0083534C, 0x00832E14, line})});
+    GuestArray<uint32_t, 4> mask({fill, fill, fill, fill});
+    if (const uint32_t m = at<uint32_t>(ent, 0x22C); m != 0) Call(kDObjResetSkeleton, {m});
+    const uint32_t callback = at<uint32_t>(ent, 0x34C);
+    if (callback == 0) return 0;
+    return CallRegs(title_global<uint32_t>(kSkeletonCallbacks + callback * 4),
+                    {{&X86Context::eax, callback}, {&X86Context::ecx, mask.addr()}, {&X86Context::edi, ent}},
+                    {ent, mask.addr()});
+}
+}  // namespace
+}  // namespace
+
+// SV_DObjCreateSkeleton: the entity in edi; a cleared mask
+DECOMP_FUNC(002D7210) {
+    ctx.eax = decomp::MakeSkeleton(ctx.edi, 0x2AD, 0);
+    decomp::ReturnCdecl(ctx);
+}
+
+// SV_DObjEnsureSkeleton: the entity in edi; a mask of every bone
+DECOMP_FUNC(002D7290) {
+    ctx.eax = decomp::MakeSkeleton(ctx.edi, 0x2C7, 0xFFFFFFFFu);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from sv_trace.cpp ----
+// The server's traces: against the level's static models (the static model sector tree, its nodes split by an axis
+// plane, each node's models tested by their bounds and then traced, and the wrapper that runs it from a start to an
+// end and copies a closer hit back with its end position), and a box sight trace and a move through the entity sector
+// tree, and a trace against a model object's models; and SV_Trace itself (the world, the static models, the entities).
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+
+// the game's esp for the calls of a function with a frame of its own: its locals then sit where the game's do (the
+// callees may read parts of the frame the game never wrote, which are then the same bytes)
+struct GameEsp {
+    uint32_t saved;
+    explicit GameEsp(uint32_t esp) : saved(t_ctx->esp) { t_ctx->esp = esp; }
+    ~GameEsp() { t_ctx->esp = saved; }
+    GameEsp(const GameEsp&) = delete;
+    GameEsp& operator=(const GameEsp&) = delete;
+};
+
+// an aligned frame's base as the game makes it (push ebp; and esp, -16) from the entry esp (the return address)
+uint32_t AlignedFrame(uint32_t entry) { return (entry - 4) & ~15u; }
+
+void SetXmmLow(int r, float v) {
+    t_ctx->xmm[r].f[0] = v;
+    t_ctx->xmm[r].u[1] = t_ctx->xmm[r].u[2] = t_ctx->xmm[r].u[3] = 0;
+}
+
+// comiss: "below" is less or unordered
+bool Below(float a, float b) { return a < b || std::isnan(a) || std::isnan(b); }
+
+constexpr uint32_t kModelBoundsCull = 0x002C0F60;  // a box (eax mins, edi maxs) against a trace (esi start), xmm4 frac
+constexpr uint32_t kTraceStaticModel = 0x002CC880;
+}  // namespace
+
+// SV_TraceStaticModel: a trace (tw: fraction +0x20; results its first 0x40 bytes) from start to end against one static
+// model (its XModel +0x68, origin +0x90, axis +0xb8) for the contents mask. The model's skeleton is built on the
+// stack (alloca: 64 bytes a bone of its first lod's skeleton, none when it has none), the segment taken into the
+// model's space and traced (0x23d070) into a record on the frame that starts from the trace's fraction. On a hit
+// (not below 0) the record's end position is start + (end - start) * fraction, its normal turned back into the world
+// and normalized (__CIsqrt; left as it is when its length is exactly 0) and the record copied into the trace. The
+// frame and the skeleton sit where the game's do, so the callees see the same stack
+void SV_TraceStaticModel(uint32_t start, uint32_t model, uint32_t tw, uint32_t end, uint32_t mask, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t ebp = (entry - 8) & ~15u;
+    const uint32_t trace = ebp - 0x60, ls = ebp - 0x1C, le = ebp - 0x10;
+    at<uint32_t>(ebp, -0x30) = 0;
+    at<uint32_t>(ebp, -0x2C) = 0;
+    at<uint32_t>(trace, 0x20) = at<uint32_t>(tw, 0x20);
+    const uint32_t xmodel = at<uint32_t>(model, 0x68);
+    uint32_t lod = 0;
+    while (!at<uint32_t>(xmodel, 0x24 + lod * 4)) lod++;
+    const uint32_t skel = at<uint32_t>(at<uint32_t>(xmodel, 0x24 + lod * 4), 8);
+    const uint32_t bones = skel ? at<uint32_t>(skel, 0x10) : 0;
+    const uint32_t size = ((bones << 6) + 3) & ~3u;
+    const uint32_t buf = ebp - 0x70 - size;
+    at<uint32_t>(ebp, -4) = buf;
+    SetXmmLow(0, at<float>(tw, 0x20));
+    {
+        GameEsp game(buf);
+        CallScratch(0x0023DF00, {}, {xmodel, buf, 0});
+    }
+    const float ox = at<float>(model, 0x90), oy = at<float>(model, 0x94), oz = at<float>(model, 0x98);
+    // a point into the model's space: (m[6] dz + m[3] dy) + m[0] dx and so on
+    auto local = [&](uint32_t p, uint32_t out) {
+        const float dx = at<float>(p, 0) - ox, dy = at<float>(p, 4) - oy, dz = at<float>(p, 8) - oz;
+        for (uint32_t i = 0; i < 3; i++) {
+            float a = at<float>(model, 0xD0 + i * 4) * dz;
+            const float b = at<float>(model, 0xC4 + i * 4) * dy;
+            a = a + b;
+            const float c = at<float>(model, 0xB8 + i * 4) * dx;
+            at<float>(out, i * 4) = a + c;
+        }
+    };
+    local(start, ls);
+    local(end, le);
+    {
+        // the registers as the game's last point leaves them
+        const float dx = at<float>(end, 0) - ox, dy = at<float>(end, 4) - oy;
+        SetXmmLow(0, dx);
+        SetXmmLow(1, at<float>(model, 0xC0) * dx);
+        SetXmmLow(2, at<float>(model, 0xCC) * dy);
+        SetXmmLow(3, at<float>(le, 8));
+        SetXmmLow(4, at<float>(model, 0xBC) * dx);
+    }
+    uint32_t hit;
+    {
+        GameEsp game(buf - 0xC);
+        hit = CallScratch(0x0023D070, {}, {xmodel, trace, buf, ls, le, mask});
+    }
+    if (int32_t(hit) < 0) return;
+    const float frac = at<float>(trace, 0x20);
+    for (uint32_t i = 0; i < 3; i++) {
+        float v = at<float>(end, i * 4) - at<float>(start, i * 4);
+        v = v * frac;
+        at<float>(trace, i * 4) = v + at<float>(start, i * 4);
+    }
+    const float nx = at<float>(trace, 0x10), ny = at<float>(trace, 0x14), nz = at<float>(trace, 0x18);
+    float w[3];
+    for (uint32_t i = 0; i < 3; i++) {
+        float a = at<float>(model, 0xBC + i * 12) * ny;
+        const float b = at<float>(model, 0xC0 + i * 12) * nz;
+        a = a + b;
+        const float c = at<float>(model, 0xB8 + i * 12) * nx;
+        w[i] = a + c;
+    }
+    float sq = w[2] * w[2];
+    const float yy = w[1] * w[1];
+    sq = sq + yy;
+    const float xx = w[0] * w[0];
+    sq = sq + xx;
+    at<float>(ebp, -8) = w[2];
+    at<float>(ebp, -0xC) = w[1];
+    at<float>(ebp, -0x10) = w[0];
+    at<uint32_t>(ebp, -0x30) = 0;
+    x87_push(ctx, double(sq));
+    {
+        GameEsp game(buf);
+        CallScratch(0x0033ACF4, {}, {});
+    }
+    const float len = float(X87_ST(0));
+    x87_pop(ctx);
+    at<float>(ebp, -4) = len;
+    x87_push(ctx, double(g(0x0083EAFC)));
+    x87_push(ctx, double(len));
+    const float zero = g(0x0083EAFC);
+    x87_pop(ctx);
+    x87_pop(ctx);
+    const uint32_t ah = (len != len || zero != zero) ? 0x47 : len == zero ? 0x42 : len < zero ? 0x03 : 0x02;
+    ctx.eax = (ctx.eax & ~0xFF00u) | (ah << 8);
+    float r[3] = {w[0], w[1], w[2]};
+    if (ah != 0x42) {
+        const float inv = g(0x0083EB20) / len;
+        r[0] = inv * w[0];
+        r[1] = inv * w[1];
+        r[2] = inv * w[2];
+    }
+    for (int i = 0; i < 6; i++) ctx.xmm[i].u[1] = ctx.xmm[i].u[2] = ctx.xmm[i].u[3] = 0;
+    ctx.xmm[1].f[0] = r[0], ctx.xmm[2].f[0] = r[1], ctx.xmm[0].f[0] = r[2];
+    ctx.xmm[3].f[0] = sq, ctx.xmm[4].f[0] = nz, ctx.xmm[5].f[0] = nx;
+    at<float>(trace, 0x10) = r[0];
+    at<float>(trace, 0x14) = r[1];
+    at<float>(trace, 0x18) = r[2];
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(tw, i) = at<uint32_t>(trace, i);
+    ctx.ecx = 0;
+}
+
+// SV_TraceStaticModels_r: a trace (tw: fraction +0x20, contents mask +0x40, start +0x50, end +0x60) through the static
+// model sector tree from node (axis +0, contents +4, the split +0xc, models +0x14, children +0x1c/+0x20) for the
+// segment p1..p2 with fractions f1, f2. Nothing once f1 reaches the trace's fraction or the node's contents miss the
+// mask. A segment on one side goes down that side; one that crosses is split there (the middle point packed, its
+// fraction in single precision) and goes down the near side, then the far side. Then the node's models (linked by
+// +0xdc, their contents in the record at +0x68): one whose bounds (+0xa0, +0xac) the trace can reach is traced
+// (SV_TraceStaticModel). Its calls and the frames below them go where the game's do
+void SV_TraceStaticModels_r(uint32_t tw, uint32_t node, float f1, float f2, uint32_t p1, uint32_t p2, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t S = AlignedFrame(entry) - 0x50;
+    SetXmmLow(2, f1);
+    if (!Below(f1, at<float>(tw, 0x20))) return;
+    ctx.eax = at<uint32_t>(node, 4);
+    if (!(at<uint32_t>(tw, 0x40) & ctx.eax)) return;
+    const uint32_t axis = at<uint32_t>(node, 0) * 4;
+    ctx.eax = axis, ctx.ecx = p1;
+    const float d1 = at<float>(p1 + axis, 0) - at<float>(node, 0xC);
+    const float d2 = at<float>(p2 + axis, 0) - at<float>(node, 0xC);
+    SetXmmLow(1, d1);
+    SetXmmLow(0, d2);
+    for (int i = 0; i < 4; i++) ctx.xmm[3].u[i] = 0;
+    // a call of this function as the game makes it: its arguments and return address written where the game pushes
+    // them, the registers it is given set
+    auto recurse = [&](uint32_t at_esp, uint32_t child, float a, float b, uint32_t q1, uint32_t q2, uint32_t ret) {
+        const uint32_t args[6] = {tw, child, Bits(a), Bits(b), q1, q2};
+        for (uint32_t i = 0; i < 6; i++) kernel::W32(at_esp + i * 4, args[i]);
+        kernel::W32(at_esp - 4, ret);
+        SV_TraceStaticModels_r(tw, child, a, b, q1, q2, at_esp - 4);
+    };
+    if (!Below(d1, 0.0f) && !Below(d2, 0.0f)) {
+        ctx.eax = at<uint32_t>(node, 0x1C), ctx.ecx = Bits(f2), ctx.edx = Bits(f1);
+        recurse(S - 0x18, ctx.eax, f1, f2, p1, p2, 0x002D519D);
+    } else if (!Below(0.0f, d1) && !Below(0.0f, d2)) {
+        ctx.eax = at<uint32_t>(node, 0x20), ctx.ecx = Bits(f2), ctx.edx = Bits(f1);
+        recurse(S - 0x18, ctx.eax, f1, f2, p1, p2, 0x002D51C3);
+    } else {
+        const float diff = d1 - d2;
+        const float frac = d1 / diff;
+        float mid_f = f2 - f1;
+        mid_f = mid_f * frac;
+        mid_f = mid_f + f1;
+        at<float>(S, 0x1C) = mid_f;
+        const uint32_t mid = S + 0x20;
+        for (uint32_t i = 0; i < 4; i++) at<uint32_t>(mid, i * 4) = at<uint32_t>(p1, i * 4);
+        for (int i = 0; i < 4; i++) {
+            const float delta = at<float>(p2, uint32_t(i) * 4) - at<float>(p1, uint32_t(i) * 4);
+            const float step = frac * delta;
+            const float m = at<float>(mid, uint32_t(i) * 4) + step;
+            ctx.xmm[0].f[i] = step, ctx.xmm[2].f[i] = m, ctx.xmm[4].f[i] = at<float>(p1, uint32_t(i) * 4);
+        }
+        for (int i = 0; i < 4; i++) at<float>(mid, uint32_t(i) * 4) = ctx.xmm[2].f[i];
+        const uint32_t side = (0.0f > d1) ? 1u : 0u;
+        at<uint32_t>(S, 0x18) = side;
+        ctx.eax = side, ctx.ecx = at<uint32_t>(node, 0x1C + side * 4), ctx.edx = Bits(f1);
+        recurse(S - 0x18, ctx.ecx, f1, mid_f, p1, mid, 0x002D5261);
+        ctx.edx = 8 - side;
+        ctx.eax = at<uint32_t>(node, (8 - side) * 4), ctx.ecx = Bits(mid_f);
+        recurse(S - 0x30, ctx.eax, mid_f, f2, mid, p2, 0x002D5285);
+    }
+    GameEsp game(S);
+    for (uint32_t model = at<uint32_t>(node, 0x14); model; model = at<uint32_t>(model, 0xDC)) {
+        at<uint32_t>(S, 0x18) = model;
+        ctx.ecx = at<uint32_t>(model, 0x68);
+        ctx.eax = at<uint32_t>(tw, 0x40);
+        if (!(at<uint32_t>(ctx.ecx, 0x40) & ctx.eax)) continue;
+        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(S + 0x30, i) = at<uint32_t>(model, 0xAC + i);
+        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(S + 0x40, i) = at<uint32_t>(model, 0xA0 + i);
+        for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = at<uint32_t>(model, 0xA0 + uint32_t(i) * 4);
+        SetXmmLow(4, at<float>(tw, 0x20));
+        const uint32_t culled = CallScratch(kModelBoundsCull, {{&X86Context::eax, S + 0x40}, {&X86Context::ebx, tw}, {&X86Context::esi, tw + 0x60},
+                                                               {&X86Context::edi, S + 0x30}}, {tw + 0x50});
+        if (!culled) {
+            ctx.eax = at<uint32_t>(tw, 0x40);
+            CallScratch(kTraceStaticModel, {{&X86Context::eax, tw + 0x50}, {&X86Context::ecx, model}, {&X86Context::ebx, tw},
+                                            {&X86Context::esi, tw + 0x60}, {&X86Context::edi, S + 0x30}},
+                        {tw, tw + 0x60, ctx.eax});
+        }
+    }
+    at<uint32_t>(S, 0x18) = 0;
+}
+
+// SV_TraceStaticModels: a trace (results: fraction +0x20) from start to end against the static models: a trace record
+// on the frame (cleared, the results' fraction, the contents mask +0x40, the start +0x50 and end +0x60 copied, their
+// fourth words never written) run through the tree from its root (0x935664) over 0..its fraction; when it hit
+// closer, its end position (start + (end - start) * fraction, single precision) set and its first 0x40 bytes copied
+// into the results
+void SV_TraceStaticModels(uint32_t start, uint32_t results, uint32_t end, uint32_t mask, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t S = AlignedFrame(entry) - 0x80;
+    const uint32_t tw = S + 0x10;
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(tw, i) = 0;
+    at<uint32_t>(tw, 0x20) = at<uint32_t>(results, 0x20);
+    at<uint32_t>(tw, 0x40) = mask;
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(tw + 0x50, i) = at<uint32_t>(start, i);
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(tw + 0x60, i) = at<uint32_t>(end, i);
+    SetXmmLow(0, at<float>(end, 8));
+    {
+        GameEsp game(S);
+        CallScratch(0x002D5130, {{&X86Context::eax, S + 0x60}, {&X86Context::ecx, at<uint32_t>(tw, 0x20)},
+                                 {&X86Context::edx, tw}, {&X86Context::ebx, end}, {&X86Context::esi, start},
+                                 {&X86Context::edi, results}, {&X86Context::ebp, entry - 4}},
+                    {tw, 0x00935664, 0, at<uint32_t>(tw, 0x20), S + 0x60, S + 0x70});
+    }
+    const float hit = at<float>(results, 0x20);
+    const float frac = at<float>(tw, 0x20);
+    SetXmmLow(0, hit);
+    SetXmmLow(3, frac);
+    if (hit > frac) {
+        float x = at<float>(end, 0) - at<float>(start, 0);
+        float y = at<float>(end, 4) - at<float>(start, 4);
+        float z = at<float>(end, 8) - at<float>(start, 8);
+        x = x * frac;
+        x = x + at<float>(start, 0);
+        y = y * frac;
+        y = y + at<float>(start, 4);
+        z = z * frac;
+        z = z + at<float>(start, 8);
+        SetXmmLow(0, x);
+        SetXmmLow(1, y);
+        SetXmmLow(2, z);
+        at<float>(tw, 0) = x;
+        at<float>(tw, 4) = y;
+        at<float>(tw, 8) = z;
+        for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(results, i) = at<uint32_t>(tw, i);
+        ctx.ecx = 0;
+    }
+}
+
+
+constexpr uint32_t kBoxSightClipToEntity = 0x002E78B0;  // SV_BoxSightClipToEntity(eax clip, ecx entity record)
+
+// SV_SectorBoxSightTrace_r: a box sight trace (clip: its half sizes +0x20, the contents mask +0x60) through the sector
+// tree from node (axis +0, contents +8, the split +0xc, entities +0x10, children +0x1c/+0x20) for the segment p1..p2
+// with fractions f1, f2, as Q3's SV_ClipMoveToEntities_r splits a box: a segment at least the half size off the
+// split on one side goes down that side alone; else the near side gets the segment up to the far edge of the box
+// (its fraction clamped to 1) and the far side the rest from the near edge (clamped to 0), with the points packed;
+// then the node's entities (their link +0xe0). -1 on the first hit, else 0. Its calls and the frames below them go
+// where the game's do
+uint32_t SV_SectorBoxSightTrace_r(uint32_t clip, uint32_t node, float f1, float f2, uint32_t p1, uint32_t p2,
+                                  uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t S = AlignedFrame(entry) - 0x40;
+    ctx.ecx = at<uint32_t>(clip, 0x60);
+    if (!(at<uint32_t>(node, 8) & ctx.ecx)) return 0;
+    auto recurse = [&](uint32_t child, float a, float b, uint32_t q1, uint32_t q2, uint32_t ret) {
+        const uint32_t args[6] = {clip, child, Bits(a), Bits(b), q1, q2};
+        for (uint32_t i = 0; i < 6; i++) kernel::W32(S - 0x18 + i * 4, args[i]);
+        kernel::W32(S - 0x1C, ret);
+        return SV_SectorBoxSightTrace_r(clip, child, a, b, q1, q2, S - 0x1C);
+    };
+    const uint32_t axis = at<uint32_t>(node, 0) * 4;
+    const float d1 = at<float>(p1 + axis, 0) - at<float>(node, 0xC);
+    const float ext = at<float>(clip + axis, 0x20);
+    const float d2 = at<float>(p2 + axis, 0) - at<float>(node, 0xC);
+    SetXmmLow(0, d1);
+    SetXmmLow(1, ext);
+    SetXmmLow(2, d2);
+    uint32_t r;
+    if (!Below(d1, ext) && !Below(d2, ext)) {
+        ctx.eax = clip, ctx.ecx = Bits(f1), ctx.edx = at<uint32_t>(node, 0x1C);
+        r = recurse(ctx.edx, f1, f2, p1, p2, 0x002E86D2);
+        if (r) return r;
+    } else if (const float neg = 0.0f - ext; !Below(neg, d1) && !Below(neg, d2)) {
+        ctx.eax = clip, ctx.ecx = at<uint32_t>(node, 0x20), ctx.edx = Bits(f1);
+        r = recurse(ctx.ecx, f1, f2, p1, p2, 0x002E86D2);
+        if (r) return r;
+    } else {
+        float frac1, frac2;
+        uint32_t side;
+        bool clamp = true;
+        if (d2 > d1) {
+            const float diff = d1 - d2;
+            const float idist = g(0x0083EB20) / diff;
+            const float t = ext + d1;
+            frac2 = t * idist;
+            const float u = d1 - ext;
+            frac1 = u * idist;
+            side = 1;
+        } else if (d1 > d2) {
+            const float diff = d1 - d2;
+            const float idist = g(0x0083EB20) / diff;
+            const float u = d1 - ext;
+            const float t = ext + d1;
+            frac2 = u * idist;
+            frac1 = t * idist;
+            side = 0;
+        } else {
+            frac1 = g(0x0083EB20);
+            frac2 = 0.0f;
+            side = 0;
+            clamp = false;
+        }
+        at<uint32_t>(S, 0x18) = side;
+        at<float>(S, 0x14) = frac2;
+        if (clamp && frac1 > g(0x0083EB20)) frac1 = g(0x0083EB20);
+        const uint32_t mid = S + 0x30;
+        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(S + 0x20, i) = at<uint32_t>(p1, i);
+        for (uint32_t i = 0; i < 16; i += 4) {
+            const float delta = at<float>(p2, i) - at<float>(p1, i);
+            const float step = frac1 * delta;
+            at<float>(mid, i) = at<float>(S + 0x20, i) + step;
+        }
+        const float span = f2 - f1;
+        at<float>(S, 0x1C) = span;
+        float mid_f = span * frac1;
+        mid_f = mid_f + f1;
+        ctx.eax = clip, ctx.ecx = side, ctx.edx = at<uint32_t>(node, 0x1C + side * 4);
+        r = recurse(ctx.edx, f1, mid_f, p1, mid, 0x002E87A5);
+        if (r) return r;
+        frac2 = at<float>(S, 0x14);
+        if (0.0f > frac2) {
+            frac2 = 0.0f;
+            at<float>(S, 0x14) = frac2;
+        }
+        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(S + 0x20, i) = at<uint32_t>(p1, i);
+        for (uint32_t i = 0; i < 16; i += 4) {
+            const float delta = at<float>(p2, i) - at<float>(p1, i);
+            const float step = frac2 * delta;
+            at<float>(mid, i) = at<float>(S + 0x20, i) + step;
+        }
+        float mid_f2 = at<float>(S, 0x1C) * frac2;
+        mid_f2 = mid_f2 + f1;
+        ctx.eax = 8 - side, ctx.ecx = at<uint32_t>(node, (8 - side) * 4), ctx.edx = clip;
+        r = recurse(ctx.ecx, mid_f2, f2, mid, p2, 0x002E883A);
+        if (r) return r;
+    }
+    GameEsp game(S);
+    for (uint32_t e = at<uint32_t>(node, 0x10); e; e = at<uint32_t>(e, 0xE0)) {
+        r = CallScratch(kBoxSightClipToEntity, {{&X86Context::eax, clip}, {&X86Context::ecx, e}, {&X86Context::ebx, p2},
+                                                {&X86Context::esi, clip}, {&X86Context::edi, e}}, {});
+        if (r) return r;
+    }
+    return 0;
+}
+
+
+constexpr uint32_t kClipMoveToEntity = 0x002E80B0;  // SV_ClipMoveToEntity(eax clip, ecx entity record)
+
+// SV_ClipMoveToEntities_r: a move (clip: its half sizes +0x20, the trace's fraction +0x70, the contents mask +0x98)
+// through the sector tree from node, split as SV_SectorBoxSightTrace_r splits a box sight trace, but each side's
+// result not looked at, and nothing once f1 reaches the trace's fraction; then each of the node's entities clipped
+// (SV_ClipMoveToEntity). Its calls and the frames below them go where the game's do
+void SV_ClipMoveToEntities_r(uint32_t clip, uint32_t node, float f1, float f2, uint32_t p1, uint32_t p2,
+                             uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t S = AlignedFrame(entry) - 0x40;
+    SetXmmLow(5, f1);
+    if (!Below(f1, at<float>(clip, 0x70))) return;
+    ctx.eax = at<uint32_t>(clip, 0x98);
+    if (!(at<uint32_t>(node, 8) & ctx.eax)) return;
+    auto recurse = [&](uint32_t child, float a, float b, uint32_t q1, uint32_t q2, uint32_t ret) {
+        const uint32_t args[6] = {clip, child, Bits(a), Bits(b), q1, q2};
+        for (uint32_t i = 0; i < 6; i++) kernel::W32(S - 0x18 + i * 4, args[i]);
+        kernel::W32(S - 0x1C, ret);
+        SV_ClipMoveToEntities_r(clip, child, a, b, q1, q2, S - 0x1C);
+        SetXmmLow(5, f1);
+    };
+    const uint32_t axis = at<uint32_t>(node, 0) * 4;
+    const float d1 = at<float>(p1 + axis, 0) - at<float>(node, 0xC);
+    const float ext = at<float>(clip + axis, 0x20);
+    const float d2 = at<float>(p2 + axis, 0) - at<float>(node, 0xC);
+    SetXmmLow(0, d1);
+    SetXmmLow(1, ext);
+    SetXmmLow(2, d2);
+    if (!Below(d1, ext) && !Below(d2, ext)) {
+        ctx.eax = at<uint32_t>(node, 0x1C), ctx.ecx = Bits(f2), ctx.edx = Bits(f1);
+        recurse(ctx.eax, f1, f2, p1, p2, 0x002E8AAF);
+    } else if (const float neg = 0.0f - ext; !Below(neg, d1) && !Below(neg, d2)) {
+        ctx.eax = at<uint32_t>(node, 0x20), ctx.ecx = Bits(f2), ctx.edx = Bits(f1);
+        recurse(ctx.eax, f1, f2, p1, p2, 0x002E8AAF);
+    } else {
+        float frac1, frac2;
+        uint32_t side;
+        bool clamp = true;
+        if (d2 > d1) {
+            const float diff = d1 - d2;
+            const float idist = g(0x0083EB20) / diff;
+            const float t = ext + d1;
+            frac2 = t * idist;
+            const float u = d1 - ext;
+            frac1 = u * idist;
+            side = 1;
+        } else if (d1 > d2) {
+            const float diff = d1 - d2;
+            const float idist = g(0x0083EB20) / diff;
+            const float u = d1 - ext;
+            const float t = ext + d1;
+            frac2 = u * idist;
+            frac1 = t * idist;
+            side = 0;
+        } else {
+            frac1 = g(0x0083EB20);
+            frac2 = 0.0f;
+            side = 0;
+            clamp = false;
+        }
+        at<uint32_t>(S, 0x18) = side;
+        at<float>(S, 0x14) = frac2;
+        if (clamp && frac1 > g(0x0083EB20)) frac1 = g(0x0083EB20);
+        const uint32_t mid = S + 0x30;
+        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(S + 0x20, i) = at<uint32_t>(p1, i);
+        for (uint32_t i = 0; i < 16; i += 4) {
+            const float delta = at<float>(p2, i) - at<float>(p1, i);
+            const float step = frac1 * delta;
+            at<float>(mid, i) = at<float>(S + 0x20, i) + step;
+        }
+        const float span = f2 - f1;
+        at<float>(S, 0x1C) = span;
+        float mid_f = span * frac1;
+        mid_f = mid_f + f1;
+        ctx.eax = side, ctx.ecx = at<uint32_t>(node, 0x1C + side * 4), ctx.edx = Bits(f1);
+        recurse(ctx.ecx, f1, mid_f, p1, mid, 0x002E8A22);
+        frac2 = at<float>(S, 0x14);
+        if (0.0f > frac2) {
+            frac2 = 0.0f;
+            at<float>(S, 0x14) = frac2;
+        }
+        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(S + 0x20, i) = at<uint32_t>(p1, i);
+        for (uint32_t i = 0; i < 16; i += 4) {
+            const float delta = at<float>(p2, i) - at<float>(p1, i);
+            const float step = frac2 * delta;
+            at<float>(mid, i) = at<float>(S + 0x20, i) + step;
+        }
+        float mid_f2 = at<float>(S, 0x1C) * frac2;
+        mid_f2 = mid_f2 + f1;
+        ctx.eax = side, ctx.ecx = 8 - side, ctx.edx = at<uint32_t>(node, (8 - side) * 4);
+        recurse(ctx.edx, mid_f2, f2, mid, p2, 0x002E8AAF);
+    }
+    GameEsp game(S);
+    for (uint32_t e = at<uint32_t>(node, 0x10); e; e = at<uint32_t>(e, 0xE0)) {
+        CallScratch(kClipMoveToEntity, {{&X86Context::eax, clip}, {&X86Context::ecx, e}, {&X86Context::ebx, clip},
+                                        {&X86Context::esi, p1}, {&X86Context::edi, e}}, {});
+    }
+}
+
+
+// SV_TraceDObjModels: a trace against a model object's models (count the byte +0x2e, their records from +0x38): each
+// model's first level of detail (the first non-zero of +0x24..) traced (0x23d070) into a trace record on the frame
+// (its fraction from the results, the rest cleared as the game clears it, other words never written) with the bone
+// matrices (+0x20, from the byte +0x60's set of 64-byte matrices, 0x30 on; each model's bone count +0x10 of its
+// record moves them on); a hit bone (the answer, not below 0) gives its part's index (+0x14, 12-byte entries, the
+// first when out of range) to the results +0x14. The results then get the record's fraction, hit word and normal;
+// their +0x18 and two bytes +0x1c/+0x1d are cleared first. The answer the hit word (eax)
+uint32_t SV_TraceDObjModels(uint32_t obj, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t results, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t S = AlignedFrame(entry) - 0x60;
+    const uint32_t tr = S + 0x20;
+    at<uint32_t>(S, 0x50) = 0;
+    at<uint32_t>(S, 0x54) = 0;
+    uint32_t mats = 0;
+    if (at<uint32_t>(obj, 0x20)) {
+        ctx.edx = uint32_t(at<uint8_t>(obj, 0x60)) << 6;
+        mats = ctx.edx + at<uint32_t>(obj, 0x20) + 0x30;
+    }
+    at<uint32_t>(results, 0x14) = 0;
+    at<uint32_t>(results, 0x18) = 0;
+    at<uint8_t>(results, 0x1C) = 0;
+    at<uint8_t>(results, 0x1D) = 0;
+    at<uint32_t>(S, 0x40) = at<uint32_t>(results, 0);
+    at<uint32_t>(S, 0x44) = 0;
+    at<float>(S, 0x38) = 0.0f;
+    at<float>(S, 0x34) = 0.0f;
+    at<float>(S, 0x30) = 0.0f;
+    at<uint32_t>(S, 0x1C) = 0;
+    ctx.ecx = obj;
+    if (at<uint8_t>(obj, 0x2E)) {
+        at<uint32_t>(S, 0x18) = obj + 0x38;
+        GameEsp game(S);
+        for (int32_t i = 0;;) {
+            const uint32_t model = at<uint32_t>(at<uint32_t>(S, 0x18), 0);
+            uint32_t k = 0;
+            while (!at<uint32_t>(model + 0x24 + k * 4, 0)) k++;
+            const uint32_t lod = at<uint32_t>(model + k * 4, 0x24);
+            const uint32_t rec = at<uint32_t>(lod, 8);
+            uint32_t hit = CallScratch(0x0023D070, {{&X86Context::eax, model}, {&X86Context::ecx, tr},
+                                                    {&X86Context::edx, a1}, {&X86Context::ebx, results},
+                                                    {&X86Context::esi, rec}, {&X86Context::edi, mats}},
+                                       {model, tr, mats, a1, a2, a3});
+            if (int32_t(hit) >= 0) {
+                if (hit >= at<uint32_t>(rec, 0x10)) hit = 0;
+                ctx.ecx = at<uint32_t>(at<uint32_t>(rec, 0x14) + hit * 12, 4);
+                at<uint32_t>(results, 0x14) = ctx.ecx;
+            }
+            mats += at<uint32_t>(rec, 0x10) << 6;
+            at<uint32_t>(S, 0x18) += 4;
+            ctx.ecx = obj;
+            ctx.edx = at<uint8_t>(obj, 0x2E);
+            i++;
+            at<uint32_t>(S, 0x1C) = uint32_t(i);
+            if (!(i < int32_t(ctx.edx))) break;
+        }
+    }
+    at<uint32_t>(results, 0) = at<uint32_t>(S, 0x40);
+    const uint32_t word = at<uint32_t>(S, 0x44);
+    at<uint32_t>(results, 8) = at<uint32_t>(S, 0x30);
+    at<uint32_t>(results, 0xC) = at<uint32_t>(S, 0x34);
+    at<uint32_t>(results, 4) = word;
+    at<uint32_t>(results, 0x10) = at<uint32_t>(S, 0x38);
+    SetXmmLow(0, at<float>(S, 0x38));
+    return word;
+}
+}  // namespace
+
+// the trace, the node, the two fractions, start and end on the stack
+DECOMP_FUNC(002D5130) {
+    using decomp::Arg;
+    decomp::SV_TraceStaticModels_r(Arg(ctx, 0), Arg(ctx, 1), decomp::ArgF(ctx, 2), decomp::ArgF(ctx, 3), Arg(ctx, 4),
+                                   Arg(ctx, 5), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the start in eax; the results, the end and the contents mask on the stack
+DECOMP_FUNC(002DB3E0) {
+    using decomp::Arg;
+    decomp::SV_TraceStaticModels(ctx.eax, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// clip, node, the two fractions, start and end on the stack; the answer in eax
+DECOMP_FUNC(002E8650) {
+    using decomp::Arg;
+    ctx.eax = decomp::SV_SectorBoxSightTrace_r(Arg(ctx, 0), Arg(ctx, 1), decomp::ArgF(ctx, 2), decomp::ArgF(ctx, 3),
+                                               Arg(ctx, 4), Arg(ctx, 5), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// clip, node, the two fractions, start and end on the stack
+DECOMP_FUNC(002E88D0) {
+    using decomp::Arg;
+    decomp::SV_ClipMoveToEntities_r(Arg(ctx, 0), Arg(ctx, 1), decomp::ArgF(ctx, 2), decomp::ArgF(ctx, 3), Arg(ctx, 4),
+                                    Arg(ctx, 5), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the model object, three values for the traces and the results on the stack; the answer in eax
+DECOMP_FUNC(0023DA30) {
+    using decomp::Arg;
+    ctx.eax = decomp::SV_TraceDObjModels(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the start in eax, the static model in ecx; the trace, the end and the contents mask on the stack
+DECOMP_FUNC(002CC880) {
+    using decomp::Arg;
+    decomp::SV_TraceStaticModel(ctx.eax, ctx.ecx, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+namespace decomp {
+namespace {
+
+// a call made the way SV_Trace's are: the registers as the caller set them, its arguments pushed from the game's esp
+// with the game's own return address under them; eax, ecx and edx come back as the callee leaves them
+uint32_t CallFromFrame(uint32_t esp, uint32_t ret, uint32_t fn, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved = c.esp;
+    c.esp = esp;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, ret);
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.esp = saved;
+    return c.eax;
+}
+
+X86Xmm LoadXmm(uint32_t addr) {
+    X86Xmm v;
+    for (uint32_t i = 0; i < 4; i++) v.u[i] = at<uint32_t>(addr, i * 4);
+    return v;
+}
+
+void StoreXmm(uint32_t addr, const X86Xmm& v) {
+    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(addr, i * 4) = v.u[i];
+}
+
+X86Xmm Splat(float f) {
+    X86Xmm v;
+    for (uint32_t i = 0; i < 4; i++) v.f[i] = f;
+    return v;
+}
+
+constexpr uint32_t kBoxTrace = 0x002E5030;               // CM_BoxTrace(eax model 0, ecx maxs; trace, start, ...)
+constexpr uint32_t kEntHandleToEnt = 0x00013860;         // the entity of the handle at eax
+constexpr uint32_t kPointTraceToEntities = 0x002E84D0;   // SV_PointTraceToEntities_r(clip, node, f1, f2, p1, p2)
+constexpr uint32_t kClipMoveToEntities = 0x002E88D0;     // SV_ClipMoveToEntities_r(clip, node, f1, f2, p1, p2)
+constexpr uint32_t kEntitySectors = 0x00935664;          // the root of the entity sector tree
+}  // namespace
+
+// SV_Trace (start in ebx; results, mins, maxs, end, the pass entity's handle, the contents mask, the capsule flag,
+// two words for the point clip, the static models flag, a float for the point clip): Q3's SV_Trace. CM_BoxTrace
+// against the world into a 0x40-byte trace on the frame (+0xd0, cleared), its entity number (+0x30) the world's
+// (0x0095f534 +8, +0x224) unless the fraction is 1. A fraction of 0 is the answer; with the static models flag the
+// static models are traced too (0x002db3e0) and again a fraction of 0 is the answer. Then the entities: a box of no
+// size ((maxs - mins) summed over x, y, z is 0) through the point walk with a point clip on the frame (+0x30: start,
+// end, the trace, the pass entity, its owner (+0x1a0 of its entity when the handle is live), the mask and the extra
+// words); any other box through the move walk with a move clip (+0x30: -half size, half size, half size + 0x0082e640,
+// the centered start and end, the trace, pass, owner, mask, capsule), where a nearer entity hit than the world's
+// moves endpos to start + frac * (end - start). The clip's trace is the answer. The frame, the calls and the
+// registers are the game's (the frame at the game's esp, so the callees see the same stack)
+void SV_Trace(uint32_t start, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    auto arg = [&](uint32_t i) { return kernel::R32(entry + 4 + i * 4); };  // [ebp+8+4i]
+    const uint32_t caller_ebp = ctx.ebp, caller_esi = ctx.esi, caller_edi = ctx.edi;
+    const uint32_t ebp = entry - 4;
+    kernel::W32(ebp, caller_ebp);
+    const uint32_t A = AlignedFrame(entry) - 0x110;  // esp after the prologue's pushes
+    kernel::W32(A + 4, caller_esi);
+    kernel::W32(A, caller_edi);
+    ctx.ebp = ebp;
+    const uint32_t trace = A + 0xD0;
+    auto answer = [&](uint32_t from) {
+        for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(arg(0), i) = at<uint32_t>(from, i);
+        ctx.ecx = 0;
+        ctx.esi = caller_esi, ctx.edi = caller_edi, ctx.ebp = caller_ebp;
+    };
+
+    const uint32_t maxs = arg(2), mins = arg(1);
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(trace, i) = 0;
+    ctx.esi = maxs, ctx.edi = mins;
+    ctx.eax = 0, ctx.ecx = maxs, ctx.edx = arg(3);
+    CallFromFrame(A, 0x002E9B35, kBoxTrace, {trace, start, arg(3), mins, 0, arg(5), arg(6)});
+    float frac = at<float>(trace, 0x20);
+    SetXmmLow(0, frac);
+    if (frac == g(0x0083EB20)) {
+        ctx.eax = 0;
+    } else {
+        ctx.ecx = title_global<uint32_t>(0x0095F534);
+        ctx.edx = at<uint32_t>(ctx.ecx, 8);
+        ctx.eax = at<uint32_t>(ctx.edx, 0x224);
+    }
+    at<uint32_t>(trace, 0x30) = ctx.eax;
+    // each fraction compare's lahf leaves its flags in ah: 0x42 (zf, and the always-set bit) for an equal one
+    if (frac == g(0x0083EAFC)) {
+        ctx.eax = (ctx.eax & 0xFFFF00FFu) | 0x4200u;
+        return answer(trace);
+    }
+    if (arg(9)) {
+        ctx.ecx = arg(3), ctx.edx = trace, ctx.eax = start;
+        CallFromFrame(A, 0x002E9B93, 0x002DB3E0, {trace, arg(3), arg(5)});
+        frac = at<float>(trace, 0x20);
+        SetXmmLow(0, frac);
+        if (frac == g(0x0083EAFC)) {
+            ctx.eax = (ctx.eax & 0xFFFF00FFu) | 0x4200u;
+            return answer(trace);
+        }
+    }
+
+    float size = at<float>(maxs, 0) - at<float>(mins, 0);
+    size = size + at<float>(maxs, 4);
+    size = size - at<float>(mins, 4);
+    size = size + at<float>(maxs, 8);
+    size = size - at<float>(mins, 8);
+    SetXmmLow(0, size);
+    ctx.eax = arg(5);
+    ctx.esi = A + 0x110;  // the end of the rep movsd copying the trace into the clip
+    ctx.ecx = 0;
+
+    // the pass entity's owner into the clip (+0x94 / +0xc4) when its handle is live; the registers as the game leaves
+    // them
+    auto owner = [&](uint32_t slot, uint32_t ret, bool into_ecx) {
+        const uint32_t pass = ctx.ecx;
+        ctx.eax = pass & 0xFFF;
+        if (int32_t(ctx.eax) >= 0x540) return;
+        ctx.edx = title_global<uint32_t>(0x0097A96C + ctx.eax * 8);
+        ctx.ecx = pass >> 12;
+        if (ctx.ecx != ctx.edx) return;
+        ctx.ecx = title_global<uint32_t>(0x0097A968 + ctx.eax * 8);
+        if (!ctx.ecx) return;
+        ctx.eax = entry + 0x14;  // [ebp+0x18], the handle argument
+        CallFromFrame(A, ret, kEntHandleToEnt, {});
+        const uint32_t o = at<uint32_t>(ctx.eax, 0x1A0);
+        if (into_ecx) ctx.ecx = o; else ctx.eax = o;
+        at<uint32_t>(A, slot) = o;
+    };
+
+    if (size == g(0x0083EAFC)) {
+        // a point: the point clip at +0x30 (start, end, the trace +0x20, pass +0x60, owner, mask, two words, a float)
+        SetXmmLow(0, std::bit_cast<float>(arg(10)));
+        at<uint32_t>(A, 0x94) = 0;
+        for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(A + 0x50, i) = at<uint32_t>(trace, i);
+        ctx.edi = A + 0x90;
+        at<uint32_t>(A, 0x98) = ctx.eax;
+        for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(A + 0x30, i) = at<uint32_t>(start, i);
+        for (uint32_t i = 0; i < 0x10; i += 4) at<uint32_t>(A + 0x40, i) = at<uint32_t>(arg(3), i);
+        at<uint32_t>(A, 0xA4) = arg(8);
+        ctx.ecx = arg(4);
+        at<uint32_t>(A, 0x90) = ctx.ecx;
+        ctx.edx = arg(7);
+        at<uint32_t>(A, 0x9C) = ctx.edx;
+        at<uint32_t>(A, 0xA0) = arg(10);
+        owner(0x94, 0x002E9CAB, true);
+        ctx.ecx = at<uint32_t>(A, 0x70);
+        ctx.eax = ctx.edx = A + 0x30;
+        CallFromFrame(A, 0x002E9CD6, kPointTraceToEntities, {A + 0x30, kEntitySectors, 0, ctx.ecx, A + 0x30, A + 0x40});
+        return answer(A + 0x50);
+    }
+
+    // a box: the move clip at +0x30
+    ctx.edx = arg(6);
+    at<uint32_t>(A, 0xC4) = 0;
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(A + 0x80, i) = at<uint32_t>(trace, i);
+    ctx.edi = A + 0xC0;
+    ctx.ecx = arg(4);
+    at<uint32_t>(A, 0xC8) = ctx.eax;
+    at<uint32_t>(A, 0xC0) = ctx.ecx;
+    at<uint32_t>(A, 0xCC) = ctx.edx;
+    owner(0xC4, 0x002E9D4B, false);
+
+    const uint32_t end = arg(3);
+    X86Xmm* x = ctx.xmm;
+    ctx.ecx = arg(1);
+    x[1] = LoadXmm(ctx.ecx);
+    ctx.eax = arg(2);
+    x[0] = LoadXmm(ctx.eax);
+    for (int i = 0; i < 4; i++) { float a = x[0].f[i], b = x[1].f[i]; x[0].f[i] = a - b; }
+    x[1] = Splat(g(0x0083EB24));
+    x[2] = LoadXmm(0x0082E0B0);
+    for (int i = 0; i < 4; i++) { float a = x[0].f[i], b = x[1].f[i]; x[0].f[i] = a * b; }  // half size
+    StoreXmm(A + 0x50, x[0]);
+    StoreXmm(A + 0x40, x[0]);
+    ctx.esi = end;
+    StoreXmm(A + 0x20, LoadXmm(ctx.ecx));  // mins
+    StoreXmm(A + 0x10, LoadXmm(ctx.eax));  // maxs
+    for (int i = 0; i < 4; i++) x[2].u[i] = x[2].u[i] ^ x[0].u[i];
+    StoreXmm(A + 0x30, x[2]);  // -half size
+    x[2] = LoadXmm(0x0082E640);
+    for (int i = 0; i < 4; i++) { float a = x[0].f[i], b = x[2].f[i]; x[0].f[i] = a + b; }
+    x[2] = LoadXmm(A + 0x20);
+    StoreXmm(A + 0x50, x[0]);
+    x[0] = LoadXmm(A + 0x10);
+    StoreXmm(A + 0x10, LoadXmm(start));
+    for (int i = 0; i < 4; i++) { float a = x[0].f[i], b = x[2].f[i]; x[0].f[i] = a + b; }
+    for (int i = 0; i < 4; i++) { float a = x[0].f[i], b = x[1].f[i]; x[0].f[i] = a * b; }  // the center's offset
+    x[1] = LoadXmm(A + 0x10);
+    StoreXmm(A + 0x10, LoadXmm(end));
+    ctx.eax = at<uint32_t>(A, 0xA0);
+    ctx.edx = A + 0x60;
+    for (int i = 0; i < 4; i++) { float a = x[1].f[i], b = x[0].f[i]; x[1].f[i] = a + b; }
+    StoreXmm(A + 0x60, x[1]);
+    x[1] = LoadXmm(A + 0x10);
+    ctx.ecx = A + 0x30;
+    for (int i = 0; i < 4; i++) { float a = x[1].f[i], b = x[0].f[i]; x[1].f[i] = a + b; }
+    StoreXmm(A + 0x70, x[1]);
+    CallFromFrame(A, 0x002E9E7C, kClipMoveToEntities, {A + 0x30, kEntitySectors, 0, ctx.eax, A + 0x60, A + 0x70});
+    SetXmmLow(0, at<float>(A, 0xA0));
+    SetXmmLow(1, at<float>(A, 0xF0));
+    if (x[1].f[0] > x[0].f[0]) {
+        x[2] = LoadXmm(start);
+        x[1] = LoadXmm(ctx.esi);
+        ctx.eax = at<uint32_t>(start, 4);
+        ctx.edx = at<uint32_t>(start, 0xC);
+        StoreXmm(A + 0x10, LoadXmm(start));
+        for (int i = 0; i < 4; i++) { float a = x[1].f[i], b = x[2].f[i]; x[1].f[i] = a - b; }
+        x[0] = Splat(x[0].f[0]);
+        for (int i = 0; i < 4; i++) { float a = x[0].f[i], b = x[1].f[i]; x[0].f[i] = a * b; }
+        x[1] = LoadXmm(A + 0x10);
+        for (int i = 0; i < 4; i++) { float a = x[1].f[i], b = x[0].f[i]; x[1].f[i] = a + b; }
+        StoreXmm(A + 0x80, x[1]);
+    }
+    answer(A + 0x80);
+}
+}  // namespace
+
+// the start in ebx; results, mins, maxs, end, the pass entity, the contents mask, the capsule flag and four more
+// words on the stack
+DECOMP_FUNC(002E9AF0) {
+    decomp::SV_Trace(ctx.ebx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from sv_world.cpp ----
+// The server's world queries (Q3's sv_world.c): an entity's clip against a box trace, a sight trace or a box sight
+// trace, a move clipped against one entity, the sector tree walked by a sight trace, an entity's sight trace and
+// whether it can be seen from a point, the radius of a box, and the entities a point sees added to a snapshot.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+
+constexpr uint32_t kClipHandleForEntity = 0x002CF830;  // SV_ClipHandleForEntity(ecx entity)
+constexpr uint32_t kTransformedBoxTrace = 0x002E70C0;  // CM_TransformedBoxTrace(eax origin, ecx maxs; results, ...)
+constexpr uint32_t kTransformedSightTrace = 0x002E6DC0;  // CM_TransformedSightTrace(eax origin, ecx end; ...)
+constexpr uint32_t kCrtSqrt = 0x0033ACF4;  // the C library's __CIsqrt: its argument and result on the x87 stack
+constexpr uint32_t kIdentityRow = 0x0082E290;  // the row (0, 0, 0, 1) the game copies for an entity without a model
+constexpr uint32_t kAngleEpsilon = 0x008FEF08;  // below it (absolute) a flattened entity's pitch and roll read 0
+
+// the entity's handle (its clip model, else a box), the call leaving ecx and edx as it does
+uint32_t ClipHandle(uint32_t ent) { return CallScratch(kClipHandleForEntity, {{&X86Context::ecx, ent}}, {}); }
+
+// whether a trace passes through the entity: it is the pass entity (+0x224 its number), or the pass entity owns it
+// (+0x1a0 its owner), or both have the same owner (other); ecx as the game's compares leave it
+bool SkipsEntity(uint32_t ent, uint32_t pass, uint32_t other) {
+    if (!pass) return false;
+    if (at<uint32_t>(ent, 0x224) == pass) return true;
+    const uint32_t owner = at<uint32_t>(ent, 0x1A0);
+    t_ctx->ecx = owner;
+    if (owner == pass) return true;
+    return owner == other && other != 0;
+}
+
+// the entity's angles (+0x150), or the identity row for an entity without a clip model (+0xdc)
+void EntityAngles(uint32_t ent, uint32_t out) {
+    const uint32_t src = at<uint32_t>(ent, 0xDC) ? ent + 0x150 : kIdentityRow;
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(out, i) = at<uint32_t>(src, i);
+}
+
+void IdentityRow(uint32_t out) {
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(out, i) = title_global<uint32_t>(kIdentityRow + i);
+}
+
+// |x| through the x87 (fabs) and stored back as a float
+float AbsX87(float x) { return float(std::fabs(double(x))); }
+}  // namespace
+
+// RadiusFromBounds: the length of the box's farthest corner: on each axis the larger of |mins| and |maxs| (maxs's
+// when they are equal or not numbers), the squares summed z, y, x in single precision, its root through the C
+// library's square root, stored as a float; the answer on the x87 stack
+float RadiusFromBounds(uint32_t maxs, uint32_t mins) {
+    float corner[3];
+    for (uint32_t i = 0; i < 3; i++) {
+        const float a = AbsX87(at<float>(mins, i * 4));
+        const float b = AbsX87(at<float>(maxs, i * 4));
+        corner[i] = a > b ? a : b;
+    }
+    float sum = corner[2] * corner[2];
+    const float y2 = corner[1] * corner[1];
+    sum = sum + y2;
+    const float x2 = corner[0] * corner[0];
+    sum = sum + x2;
+    SetXmmLow(0, x2);
+    SetXmmLow(1, corner[1]);
+    SetXmmLow(2, corner[0]);
+    SetXmmLow(3, sum);
+    X86Context& ctx = *t_ctx;
+    x87_push(ctx, double(sum));
+    // the game's ecx and edx then: the two z words read last
+    CallScratch(kCrtSqrt, {{&X86Context::ecx, at<uint32_t>(mins, 8)}, {&X86Context::edx, at<uint32_t>(maxs, 8)}}, {});
+    const float root = float(ctx.st[ctx.top & 7]);
+    x87_pop(ctx);
+    return root;
+}
+
+// SV_ClipToEntity: whether a box trace from the identity row through the entity (its clip model or a box of its
+// bounds, its origin +0x140 and angles +0x150) starts in it: CM_TransformedBoxTrace with the results' fraction 1 and
+// +0x30, +0x34 cleared; the answer is the results' startsolid byte (+0x3d)
+uint32_t SV_ClipToEntity(uint32_t ent, uint32_t mins, uint32_t maxs, uint32_t capsule, uint32_t entry) {
+    const uint32_t base = AlignedFrame(entry);
+    GameEsp esp(base - 0x70);
+    uint32_t model = at<uint32_t>(ent, 0xDC);
+    if (!model) {
+        const uint32_t flag = (at<uint32_t>(ent, 0xD4) & 0x200) ? 1u : 0u;
+        model = CallScratch(0x002CCC50,
+                            {{&X86Context::eax, ent + 0xF0}, {&X86Context::ecx, ent + 0xE0}, {&X86Context::edx, flag}},
+                            {ent + 0xE0, at<uint32_t>(ent, 0x134)});
+    }
+    const uint32_t start = base - 0x60, end = base - 0x50, results = base - 0x40;
+    IdentityRow(start);
+    IdentityRow(end);
+    at<uint32_t>(results, 0x30) = 0;
+    at<uint32_t>(results, 0x34) = 0;
+    at<float>(results, 0x20) = g(0x0083EB20);
+    SetXmmLow(0, g(0x0083EB20));
+    CallScratch(kTransformedBoxTrace,
+                {{&X86Context::eax, ent + 0x140}, {&X86Context::ecx, maxs}, {&X86Context::edx, results}},
+                {results, end, start, mins, model, 0xFFFFFFFFu, ent + 0x150, capsule});
+    return at<uint8_t>(results, 0x3D);
+}
+
+// SV_SightClipToEntity: a sight trace (clip: start +0, end +0x10, mins +0x10 as the game passes it, the pass
+// entities +0x20/+0x24 and their owners +0x28/+0x2c, the contents mask +0x30) against the entity whose record
+// (+0xd0 into it) is given: 0 when its contents (+0x64 of the record) miss the mask or it is passed through, else
+// -1 when CM_TransformedSightTrace hits it
+uint32_t SV_SightClipToEntity(uint32_t rec, uint32_t clip, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t ent = rec - 0xD0;
+    ctx.ecx = at<uint32_t>(clip, 0x30);
+    if (!(ctx.ecx & at<uint32_t>(rec, 0x64))) return 0;
+    if (SkipsEntity(ent, at<uint32_t>(clip, 0x20), at<uint32_t>(clip, 0x28))) return 0;
+    if (SkipsEntity(ent, at<uint32_t>(clip, 0x24), at<uint32_t>(clip, 0x2C))) return 0;
+    const uint32_t base = AlignedFrame(entry);
+    GameEsp esp(base - 0x40);
+    const uint32_t handle = ClipHandle(ent);
+    const uint32_t row = base - 0x30, angles = base - 0x20, row2 = base - 0x10;
+    EntityAngles(ent, angles);
+    IdentityRow(row);
+    IdentityRow(row2);
+    const uint32_t hit = CallScratch(kTransformedSightTrace,
+                                     {{&X86Context::eax, ent + 0x140}, {&X86Context::ecx, clip + 0x10},
+                                      {&X86Context::edx, row}},
+                                     {0, clip, row2, row, handle, at<uint32_t>(clip, 0x30), angles, 0});
+    return hit ? 0xFFFFFFFFu : 0;
+}
+
+// SV_BoxSightClipToEntity: the same for a box sight trace (clip: mins +0, maxs +0x10, start +0x30, end +0x40, the
+// pass entities +0x50/+0x54 and owners +0x58/+0x5c, the contents mask +0x60 and the capsule flag +0x64)
+uint32_t SV_BoxSightClipToEntity(uint32_t clip, uint32_t rec) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t ent = rec - 0xD0;
+    ctx.ecx = at<uint32_t>(clip, 0x60);
+    if (!(ctx.ecx & at<uint32_t>(rec, 0x64))) return 0;
+    if (SkipsEntity(ent, at<uint32_t>(clip, 0x50), at<uint32_t>(clip, 0x58))) return 0;
+    if (SkipsEntity(ent, at<uint32_t>(clip, 0x54), at<uint32_t>(clip, 0x5C))) return 0;
+    const uint32_t handle = ClipHandle(ent);
+    GuestArray<uint32_t, 4> angles({});
+    EntityAngles(ent, angles.addr());
+    const uint32_t hit = CallScratch(kTransformedSightTrace,
+                                     {{&X86Context::eax, ent + 0x140}, {&X86Context::ecx, clip + 0x40},
+                                      {&X86Context::edx, at<uint32_t>(clip, 0x60)}},
+                                     {0, clip + 0x30, clip, clip + 0x10, handle, at<uint32_t>(clip, 0x60),
+                                      angles.addr(), at<uint32_t>(clip, 0x64)});
+    return hit ? 0xFFFFFFFFu : 0;
+}
+
+// SV_ClipMoveToEntity: a move (clip: mins +0, maxs +0x10, start +0x30, end +0x40, the pass entity +0x90 and its
+// owner +0x94, contents mask +0x98, capsule flag +0x9c, the trace so far +0x50 with its fraction +0x70 and its
+// allsolid and startsolid bytes +0x8c, +0x8d) clipped against the entity whose record (+0xd0 into it) is given. A
+// flattened entity (contents 0x800000) has its pitch and roll read as 0 below 0x008fef08. A closer hit replaces the
+// trace (its entity number +0x30 the entity's +0x224); the solid bytes are or'ed either way. eax, ecx and edx as the
+// game leaves them
+void SV_ClipMoveToEntity(uint32_t clip, uint32_t rec, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t base = AlignedFrame(entry);
+    at<uint32_t>(base, uint32_t(-0x10)) = 0;
+    at<uint32_t>(base, uint32_t(-0x0C)) = 0;
+    const uint32_t ent = rec - 0xD0;
+    ctx.ecx = at<uint32_t>(rec, 0x64);
+    ctx.eax = at<uint32_t>(clip, 0x98);
+    if (!(ctx.ecx & ctx.eax)) return;
+    const uint32_t pass = at<uint32_t>(clip, 0x90);
+    if (pass) {
+        ctx.eax = pass;
+        if (at<uint32_t>(ent, 0x224) == pass) return;
+        ctx.ecx = at<uint32_t>(ent, 0x1A0);
+        if (ctx.ecx == pass) return;
+        ctx.eax = at<uint32_t>(clip, 0x94);
+        if (ctx.ecx == ctx.eax && ctx.eax != 0) return;
+    }
+    GameEsp esp(base - 0x60);
+    const uint32_t handle = ClipHandle(ent);
+    const uint32_t angles = base - 0x50, results = base - 0x40;
+    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(angles, i) = at<uint32_t>(ent, 0x150 + i);
+    if (at<uint32_t>(ent, 0x134) & 0x800000) {
+        if (double(g(kAngleEpsilon)) > std::fabs(double(at<float>(angles, 8)))) at<float>(angles, 8) = 0.0f;
+        if (double(g(kAngleEpsilon)) > std::fabs(double(at<float>(angles, 0)))) at<float>(angles, 0) = 0.0f;
+    }
+    if (!at<uint32_t>(ent, 0xDC)) IdentityRow(angles);
+    at<float>(results, 0x20) = at<float>(clip, 0x70);
+    SetXmmLow(0, at<float>(clip, 0x70));
+    CallScratch(kTransformedBoxTrace,
+                {{&X86Context::eax, ent + 0x140}, {&X86Context::ecx, clip + 0x10}, {&X86Context::edx, results}},
+                {results, clip + 0x30, clip + 0x40, clip, handle, at<uint32_t>(clip, 0x98), angles,
+                 at<uint32_t>(clip, 0x9C)});
+    const float fraction = at<float>(results, 0x20);
+    SetXmmLow(0, fraction);
+    if (!(fraction < at<float>(clip, 0x70)) && !std::isnan(fraction) && !std::isnan(at<float>(clip, 0x70))) {
+        const uint8_t all = uint8_t(at<uint8_t>(clip, 0x8C) | at<uint8_t>(results, 0x3C));
+        const uint8_t start = uint8_t(at<uint8_t>(clip, 0x8D) | at<uint8_t>(results, 0x3D));
+        at<uint8_t>(clip, 0x8C) = all;
+        at<uint8_t>(clip, 0x8D) = start;
+        ctx.eax = (ctx.eax & ~0xFFu) | start;
+        ctx.ecx = (ctx.ecx & ~0xFFu) | at<uint8_t>(results, 0x3D);
+        return;
+    }
+    const uint8_t all8 = at<uint8_t>(clip, 0x8C), start8 = at<uint8_t>(clip, 0x8D);
+    at<uint8_t>(results, 0x3C) = uint8_t(at<uint8_t>(results, 0x3C) | all8);
+    at<uint8_t>(results, 0x3D) = uint8_t(at<uint8_t>(results, 0x3D) | start8);
+    at<uint32_t>(results, 0x30) = at<uint32_t>(ent, 0x224);
+    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(clip, 0x50 + i) = at<uint32_t>(results, i);
+    ctx.edx = (ctx.edx & ~0xFFu) | all8;
+    ctx.eax = (ctx.eax & ~0xFFu) | start8;
+    ctx.ecx = 0;
+}
+
+// SV_SectorSightTrace_r: a sight trace (clip as in SV_SightClipToEntity) through the sector tree from node (axis +0,
+// contents +8, the split +0xc, entities +0x10, children +0x1c/+0x20), for the segment start..end with fractions f1,
+// f2: a segment on one side goes down that side; one that crosses is split there (the middle point and fraction in
+// single precision, the point packed) and goes down the near side first, then the far side; then the node's own
+// entities (their link +0xe0). -1 on the first hit, else 0; eax, ecx and edx as the game leaves them
+uint32_t SV_SectorSightTrace_r(uint32_t clip, uint32_t node, float f1, float f2, uint32_t start, uint32_t end,
+                               uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    ctx.ecx = at<uint32_t>(node, 8);
+    if (!(ctx.ecx & at<uint32_t>(clip, 0x30))) return 0;
+    // the game's frame (from the entry esp): its esp after the prologue, the middle point at +0x20; its calls (and so
+    // the frames below them, whose addresses the traces keep) go where the game's do
+    const uint32_t game_esp = AlignedFrame(entry) - 0x30;
+    GameEsp esp(game_esp);
+    auto recurse = [&](uint32_t child, float a, float b, uint32_t p1, uint32_t p2, uint32_t ret) {
+        const uint32_t args[6] = {clip, child, Bits(a), Bits(b), p1, p2};
+        for (uint32_t i = 0; i < 6; i++) at<uint32_t>(game_esp - 0x18 + i * 4, 0) = args[i];
+        at<uint32_t>(game_esp - 0x1C, 0) = ret;
+        return SV_SectorSightTrace_r(clip, child, a, b, p1, p2, game_esp - 0x1C);
+    };
+    const uint32_t axis = at<uint32_t>(node, 0) * 4;
+    const float d1 = at<float>(start + axis, 0) - at<float>(node, 0xC);
+    const float d2 = at<float>(end + axis, 0) - at<float>(node, 0xC);
+    // comiss: "below" is less or unordered
+    auto below = [](float a, float b) { return a < b || std::isnan(a) || std::isnan(b); };
+    SetXmmLow(1, d1);
+    SetXmmLow(0, d2);
+    for (int i = 0; i < 4; i++) ctx.xmm[3].u[i] = 0;
+    uint32_t r;
+    if (!below(d1, 0.0f) && !below(d2, 0.0f)) {
+        ctx.eax = at<uint32_t>(node, 0x1C), ctx.ecx = Bits(f2), ctx.edx = Bits(f1);
+        r = recurse(ctx.eax, f1, f2, start, end, 0x002E83C1);
+        if (r) return r;
+    } else if (!below(0.0f, d1) && !below(0.0f, d2)) {
+        ctx.eax = at<uint32_t>(node, 0x20), ctx.ecx = Bits(f2), ctx.edx = Bits(f1);
+        r = recurse(ctx.eax, f1, f2, start, end, 0x002E83C1);
+        if (r) return r;
+    } else {
+        const float diff = d1 - d2;
+        const float frac = d1 / diff;
+        const float span = f2 - f1;
+        const float scaled = span * frac;
+        const float mid_f = scaled + f1;
+        const uint32_t mid = game_esp + 0x20;
+        for (int i = 0; i < 4; i++) {
+            const float delta = at<float>(end, i * 4) - at<float>(start, i * 4);
+            const float step = frac * delta;
+            const float m = at<float>(start, i * 4) + step;
+            at<float>(mid, uint32_t(i) * 4) = m;
+            ctx.xmm[0].f[i] = step, ctx.xmm[2].f[i] = m, ctx.xmm[4].f[i] = at<float>(start, i * 4);
+        }
+        const uint32_t side = (0.0f > d1) ? 1u : 0u;
+        at<uint32_t>(game_esp, 0x18) = side;
+        at<float>(game_esp, 0x1C) = mid_f;
+        ctx.eax = at<uint32_t>(node, 0x1C + side * 4), ctx.ecx = Bits(f1), ctx.edx = side;
+        r = recurse(ctx.eax, f1, mid_f, start, mid, 0x002E846E);
+        if (r) return r;
+        ctx.edx = at<uint32_t>(node, (8 - side) * 4), ctx.eax = Bits(mid_f), ctx.ecx = 8 - side;
+        r = recurse(ctx.edx, mid_f, f2, mid, end, 0x002E8499);
+        if (r) return r;
+    }
+    for (uint32_t e = at<uint32_t>(node, 0x10); e; e = at<uint32_t>(e, 0xE0)) {
+        at<uint32_t>(game_esp - 4, 0) = 0x002E84AE;
+        r = SV_SightClipToEntity(e, clip, game_esp - 4);
+        if (r) return r;
+    }
+    return 0;
+}
+
+
+// the entity of an entity handle: the table at 0x0097a968 (0x540 slots of {entity, serial}), the handle's low 12
+// bits the slot and the rest its serial; 0 for a stale handle. ecx and edx as the game's lookup leaves them
+uint32_t EntityFromHandle(uint32_t handle) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t slot = handle & 0xFFF;
+    ctx.ecx = handle;
+    if (int32_t(slot) >= 0x540) return 0;
+    ctx.edx = title_global<uint32_t>(0x0097A96C + slot * 8);
+    ctx.ecx = handle >> 12;
+    if (ctx.ecx != ctx.edx) return 0;
+    return title_global<uint32_t>(0x0097A968 + slot * 8);
+}
+
+// SV_EntitySightTrace: whether a sight trace (start, mins, end in edi, maxs in ebx) is blocked by the entity of a
+// handle: 0 when the entity's contents (+0x134) miss the mask or its bounds (+0x100 absmin, +0x110 absmax) miss the
+// trace's box (the start and end's packed min plus mins less 0x0082e640, their max plus maxs plus it); else -1 when
+// CM_TransformedSightTrace hits it, 0 when not
+uint32_t SV_EntitySightTrace(uint32_t start, uint32_t mins, uint32_t handle, uint32_t mask, uint32_t capsule,
+                             uint32_t end, uint32_t maxs) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t ent = EntityFromHandle(handle);
+    if (!(at<uint32_t>(ent, 0x134) & mask)) return 0;
+    const uint32_t pad = 0x0082E640;
+    float lo[4], hi[4];
+    for (uint32_t i = 0; i < 4; i++) {
+        const float a = at<float>(start, i * 4), b = at<float>(end, i * 4);
+        float mn = a < b ? a : b;  // minps: the second when unordered or equal
+        float mx = a > b ? a : b;  // maxps
+        mn = mn + at<float>(mins, i * 4);
+        mn = mn - title_global<float>(pad + i * 4);
+        mx = mx + at<float>(maxs, i * 4);
+        mx = mx + title_global<float>(pad + i * 4);
+        lo[i] = mn, hi[i] = mx;
+    }
+    ctx.edx = maxs;
+    ctx.eax = at<uint32_t>(maxs, 8);
+    ctx.ecx = at<uint32_t>(maxs, 0xC);
+    for (uint32_t i = 0; i < 3; i++) {
+        SetXmmLow(0, at<float>(ent, 0x100 + i * 4));
+        if (at<float>(ent, 0x100 + i * 4) > hi[i]) return 0;
+    }
+    for (uint32_t i = 0; i < 3; i++) {
+        SetXmmLow(0, lo[i]);
+        if (lo[i] > at<float>(ent, 0x110 + i * 4)) return 0;
+    }
+    const uint32_t model = ClipHandle(ent);
+    GuestArray<uint32_t, 4> row({});
+    const uint32_t angles = at<uint32_t>(ent, 0xDC) ? ent + 0x150 : row.addr();
+    if (!at<uint32_t>(ent, 0xDC)) IdentityRow(row.addr());
+    const uint32_t hit = CallScratch(kTransformedSightTrace,
+                                     {{&X86Context::eax, ent + 0x140}, {&X86Context::ecx, end},
+                                      {&X86Context::edx, start}},
+                                     {0, start, mins, maxs, model, mask, angles, capsule});
+    return hit ? 0xFFFFFFFFu : 0;
+}
+
+// SV_EntityVisibleFromPoint: whether the entity of a handle can be seen from a point (Q3's PVS test of
+// SV_AddEntitiesVisibleFromPoint): not when it is unlinked (+0xd0) or hidden (+0xd4 bit 1); always when broadcast
+// (+0xd4 bit 0x20), when +0x1a8 is set or when it has no clusters (+0x1b4); else the point's leaf, area, cluster
+// and PVS row: not when neither of the entity's areas (+0x1fc, +0x200) is connected to the point's; then visible
+// when one of its clusters (+0x1b8) is in the row; else when it has a last cluster (+0x1f8), the clusters from the
+// last one looked at up to it searched, read as Q3 does (not visible when the first in the row is the last one)
+uint32_t SV_EntityVisibleFromPoint(uint32_t point, uint32_t handle) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t ent = EntityFromHandle(handle);
+    ctx.eax = at<uint32_t>(ent, 0xD0);
+    if (!ctx.eax) return 0;
+    ctx.eax = at<uint32_t>(ent, 0xD4);
+    if (ctx.eax & 1) return 0;
+    if (ctx.eax & 0x20) return 1;
+    if (at<uint32_t>(ent, 0x1A8)) return 1;
+    if (!at<uint32_t>(ent, 0x1B4)) return 1;
+    // CM_PointLeafnum, CM_LeafArea, CM_LeafCluster, CM_ClusterPVS, CM_AreasConnected: register calls, the leaf kept
+    // in edx across CM_LeafArea as the game's code has it
+    const uint32_t leaf = CallScratch(0x002C1060, {{&X86Context::eax, 0}, {&X86Context::edx, point}}, {});
+    const uint32_t area = CallScratch(0x002AB2E0, {{&X86Context::edx, leaf}}, {});
+    const uint32_t cluster = CallScratch(0x002AB300, {{&X86Context::eax, ctx.edx}}, {});
+    const uint32_t row = CallScratch(0x002AAF90, {{&X86Context::ecx, cluster}}, {});
+    if (!CallScratch(0x002AAEC0, {{&X86Context::ecx, at<uint32_t>(ent, 0x1FC)}, {&X86Context::edx, area}}, {}) &&
+        !CallScratch(0x002AAEC0, {{&X86Context::ecx, at<uint32_t>(ent, 0x200)}, {&X86Context::edx, area}}, {}))
+        return 0;
+    auto in_row = [&](uint32_t c) {
+        ctx.edx = 1u << (c & 7);
+        ctx.ecx = (uint32_t(int32_t(c) >> 3) & ~0xFFu) | at<uint8_t>(row + uint32_t(int32_t(c) >> 3), 0);
+        return (at<uint8_t>(row + uint32_t(int32_t(c) >> 3), 0) & uint8_t(ctx.edx)) != 0;
+    };
+    uint32_t c = 0;
+    int32_t i = 0;
+    const int32_t count = int32_t(at<uint32_t>(ent, 0x1B4));
+    ctx.ecx = uint32_t(count);
+    for (; i < int32_t(at<uint32_t>(ent, 0x1B4)); i++) {
+        c = at<uint32_t>(ent, 0x1B8 + uint32_t(i) * 4);
+        if (in_row(c)) break;
+        ctx.ecx = at<uint32_t>(ent, 0x1B4);
+    }
+    if (uint32_t(i) != at<uint32_t>(ent, 0x1B4)) return 1;
+    const int32_t last = int32_t(at<uint32_t>(ent, 0x1F8));
+    if (!last) return 0;
+    int32_t l = int32_t(c);
+    if (l > last) return 1;
+    for (; l <= last; l++)
+        if (in_row(uint32_t(l))) break;
+    return l != last ? 1u : 0u;
+}
+
+// SV_AddEntitiesVisibleFromPoint: with entities linked (0x00964cd4), the leaf's area (a short) and cluster from the
+// clip map (0x0095f6b8: leaf count +8, leaves +0xc of 16 bytes, cluster count +0x58), the cluster's visibility row
+// (0x0093565c + its size 0x00935658 times the cluster when the map has them (0x00935660), else the first). Each
+// linked entity (0x0097d370, count 0x0097d36c) that is in use (+0xd0), not flagged 1, wanted by the client (flag
+// 0x800: owned by it (+0xd8); flag 0x2000: not; not the client's own entity +0x224) is sent (its server entity's
+// snapshot number +0xfc set to 0x00985414): at once with flag 0x20 or no clusters; else when one of its two areas
+// (+0x1fc, +0x200) is connected and one of its clusters (+0x1b8, count +0x1b4) is visible, or past them the clusters
+// up to +0x1f8 hold no visible one before its last; with its areas not connected or nothing found that way, only
+// when it is broadcast (+0x1a8), then flagged 0x80 in +0x10. eax, ecx and edx as the game leaves them
+void SV_AddEntitiesVisibleFromPoint(uint32_t leaf, uint32_t client, uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    ctx.eax = title_global<uint32_t>(0x00964CD4);
+    if (!ctx.eax) return;
+    const uint32_t cm = title_global<uint32_t>(0x0095F6B8);
+    const uint32_t row = (leaf < at<uint32_t>(cm, 8) ? leaf : 0) << 4;
+    const int32_t area = at<int16_t>(row + at<uint32_t>(cm, 0xC), 8);
+    ctx.edx = at<uint32_t>(cm, 0xC);
+    const int32_t cluster = at<int32_t>(row + ctx.edx, 4);
+    uint32_t pvs = title_global<uint32_t>(0x0093565C);
+    if (cluster >= 0 && cluster < at<int32_t>(cm, 0x58) && title_global<uint32_t>(0x00935660))
+        pvs = title_global<uint32_t>(0x00935658) * uint32_t(cluster) + title_global<uint32_t>(0x0093565C);
+    const uint32_t first = 0x0097D370;
+    const uint32_t end = title_global<uint32_t>(0x0097D36C) * 4 + first;
+    ctx.eax = first, ctx.ecx = end;
+    if (end == first) return;
+    GameEsp game(entry - 0x1C);
+    // the cluster's bit as the game tests it: edx the mask, ecx the byte index with the row's byte in its low byte
+    auto visible = [&](uint32_t c) {
+        ctx.edx = 1u << (c & 7);
+        ctx.ecx = (uint32_t(int32_t(c) >> 3) & ~0xFFu) | at<uint8_t>(uint32_t(int32_t(c) >> 3) + pvs, 0);
+        return (ctx.ecx & ctx.edx & 0xFF) != 0;
+    };
+    auto send = [&](uint32_t ent) {
+        const uint32_t sv_ent = CallScratch(0x002BE200, {{&X86Context::esi, ent}}, {});
+        at<uint32_t>(sv_ent, 0xFC) = title_global<uint32_t>(0x00985414);
+    };
+    for (uint32_t p = first; p != end; p += 4) {
+        const uint32_t ent = at<uint32_t>(p, 0);
+        if (!ent || !at<uint32_t>(ent, 0xD0)) continue;
+        const uint32_t flags = at<uint32_t>(ent, 0xD4);
+        if (flags & 1) continue;
+        if ((flags & 0x800) && at<uint32_t>(ent, 0xD8) != client) continue;
+        if ((flags & 0x2000) && at<uint32_t>(ent, 0xD8) == client) continue;
+        if (at<uint32_t>(ent, 0x224) == client) continue;
+        bool add = true;
+        const int32_t count = at<int32_t>(ent, 0x1B4);
+        if (!(flags & 0x20) && count) {
+            bool connected = CallScratch(0x002AAEC0, {{&X86Context::ecx, at<uint32_t>(ent, 0x1FC)}, {&X86Context::edx, uint32_t(area)}}, {}) != 0;
+            if (!connected)
+                connected = CallScratch(0x002AAEC0, {{&X86Context::ecx, at<uint32_t>(ent, 0x200)}, {&X86Context::edx, uint32_t(area)}}, {}) != 0;
+            add = false;
+            bool broadcast = !connected;
+            if (connected) {
+                uint32_t c = 0;
+                int32_t i = 0;
+                if (count > 0) {
+                    for (;;) {
+                        c = at<uint32_t>(ent, 0x1B8 + uint32_t(i) * 4);
+                        if (visible(c)) break;
+                        ctx.ecx = at<uint32_t>(ent, 0x1B4);
+                        i++;
+                        if (i >= int32_t(ctx.ecx)) break;
+                    }
+                }
+                if (i != at<int32_t>(ent, 0x1B4)) {
+                    add = true;
+                } else {
+                    const int32_t last = at<int32_t>(ent, 0x1F8);
+                    if (!last) {
+                        broadcast = true;
+                    } else if (int32_t(c) > last) {
+                        add = true;
+                    } else {
+                        do {
+                            if (visible(c)) break;
+                            c++;
+                        } while (int32_t(c) <= last);
+                        if (int32_t(c) != last) add = true;
+                        else broadcast = true;
+                    }
+                }
+            }
+            if (broadcast) {
+                if (!at<uint32_t>(ent, 0x1A8)) continue;
+                at<uint32_t>(ent, 0x10) |= 0x80;
+                send(ent);
+                ctx.edx = title_global<uint32_t>(0x00985414);
+                continue;
+            }
+            if (!add) continue;
+        }
+        send(ent);
+        ctx.ecx = title_global<uint32_t>(0x00985414);
+    }
+    ctx.eax = end, ctx.ecx = end;
+}
+}  // namespace
+
+// maxs in eax, mins in ecx; the radius on the x87 stack
+DECOMP_FUNC(00299F00) {
+    x87_push(ctx, double(decomp::RadiusFromBounds(ctx.eax, ctx.ecx)));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity in esi; mins, maxs and the capsule flag on the stack; the answer in eax
+DECOMP_FUNC(002E8270) {
+    ctx.eax = decomp::SV_ClipToEntity(ctx.esi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
+                                      ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the entity's record in eax, the clip in edi; the answer in eax
+DECOMP_FUNC(002E7770) {
+    ctx.eax = decomp::SV_SightClipToEntity(ctx.eax, ctx.edi, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the clip in eax, the entity's record in ecx; the answer in eax
+DECOMP_FUNC(002E78B0) {
+    ctx.eax = decomp::SV_BoxSightClipToEntity(ctx.eax, ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the clip in eax, the entity's record in ecx
+DECOMP_FUNC(002E80B0) {
+    decomp::SV_ClipMoveToEntity(ctx.eax, ctx.ecx, ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// clip, node, the two fractions, start and end on the stack; the answer in eax
+DECOMP_FUNC(002E8350) {
+    using decomp::Arg;
+    ctx.eax = decomp::SV_SectorSightTrace_r(Arg(ctx, 0), Arg(ctx, 1), decomp::ArgF(ctx, 2), decomp::ArgF(ctx, 3),
+                                            Arg(ctx, 4), Arg(ctx, 5), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// start, mins, the entity's handle, the contents mask and the capsule flag on the stack, end in edi, maxs in ebx; the
+// answer in eax
+DECOMP_FUNC(002E75D0) {
+    using decomp::Arg;
+    ctx.eax = decomp::SV_EntitySightTrace(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), ctx.edi,
+                                          ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+
+// the point and the entity's handle on the stack; the answer in eax
+DECOMP_FUNC(002CA1A0) {
+    ctx.eax = decomp::SV_EntityVisibleFromPoint(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the leaf in edx; the client's entity number on the stack
+DECOMP_FUNC(002C4C50) {
+    decomp::SV_AddEntitiesVisibleFromPoint(ctx.edx, decomp::Arg(ctx, 0), ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
