@@ -64,7 +64,8 @@ DT_SUITE(a1_r29) {
 
 // the global sweep: each function below run with the .data globals it reads (listed) set to varied values -
 // as they were, 0, small numbers, -1, floats and odd floats, pointers into a soup, random words - so a change
-// that only shows when such a global is not 0 (a scale, a fraction, a flag) cannot hide; args from SoupFrame, with an entity handle among the first three
+// that only shows when such a global is not 0 (a scale, a fraction, a flag) cannot hide; args from SoupFrame, with an entity handle among the first three, and the stood-in callees'
+// results (g_seq) a soup pointer or 0
 
 DT_FN(00121320) DT_FN(001216D0) DT_FN(00121B30) DT_FN(00122040) DT_FN(00122D10)
 DT_FN(00124CF0) DT_FN(00124F70) DT_FN(00125060) DT_FN(00128640) DT_FN(001286F0) DT_FN(001292F0)
@@ -105,11 +106,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[12];
         for (int i = 0; i < 12; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 12; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 001204A0);
+            g_seq.clear();
         }
         for (int i = 0; i < 12; i++) W32(gl[i], was[i]);
     }
@@ -119,11 +124,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00121320);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -133,11 +142,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[2];
         for (int i = 0; i < 2; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 2; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 001216D0);
+            g_seq.clear();
         }
         for (int i = 0; i < 2; i++) W32(gl[i], was[i]);
     }
@@ -148,11 +161,15 @@ DT_SUITE(a1_r29_globals) {
         for (int i = 0; i < 2; i++) was[i] = R32(gl[i]);
         W32(0x00922414, 0x0030F000);  // the trace slot at the bare ret: the result is the fill (0x922EB8)
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 2; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00121B30);
+            g_seq.clear();
         }
         for (int i = 0; i < 2; i++) W32(gl[i], was[i]);
     }
@@ -162,11 +179,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00122040);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -176,11 +197,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00122D10);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -190,11 +215,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[3];
         for (int i = 0; i < 3; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 3; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00124720);
+            g_seq.clear();
         }
         for (int i = 0; i < 3; i++) W32(gl[i], was[i]);
     }
@@ -204,11 +233,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00124A00);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -218,11 +251,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00124CF0);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -233,11 +270,15 @@ DT_SUITE(a1_r29_globals) {
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         W32(0x00922414, 0x0030F000);  // the trace slot at the bare ret: the result is the fill (0x922EB8)
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00124F70);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -247,11 +288,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00125060);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -261,11 +306,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00128640);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -275,11 +324,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 001286F0);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -289,11 +342,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 001292F0);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -303,11 +360,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 001293A0);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -317,11 +378,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129400);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -331,11 +396,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129440);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -345,11 +414,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129530);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -359,11 +432,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129580);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -373,11 +450,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 001296A0);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -387,11 +468,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129740);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -401,11 +486,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129790);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -415,11 +504,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 001297F0);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -429,11 +522,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129890);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -443,11 +540,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 001298D0);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -457,11 +558,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129930);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -471,11 +576,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129970);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -485,11 +594,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 001299D0);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -499,11 +612,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129A10);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -513,11 +630,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129A70);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -527,11 +648,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129AC0);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -541,11 +666,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129B20);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -555,11 +684,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129B60);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -569,11 +702,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129CA0);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -583,11 +720,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129D80);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -597,11 +738,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129DD0);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -611,11 +756,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129E30);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -625,11 +774,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129E70);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -639,11 +792,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129FB0);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -653,11 +810,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 00129FF0);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -667,11 +828,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 0012A100);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -681,11 +846,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 0012A140);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -695,11 +864,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 0012A1A0);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -709,11 +882,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 0012A200);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -723,11 +900,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 0012A2C0);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -737,11 +918,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 0012A320);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -751,11 +936,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 0012A3E0);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -765,11 +954,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 0012A440);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
@@ -779,11 +972,15 @@ DT_SUITE(a1_r29_globals) {
         uint32_t was[1];
         for (int i = 0; i < 1; i++) was[i] = R32(gl[i]);
         for (int k = 0; k < 300; k++) {
+            Reset();
             Soup();
+            // the stood-in callees (the table and key lookups, the name compares) found or not
+            g_seq = {Rand() % 4 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u, Rand() % 2 ? SoupArg() : 0u};
             for (int i = 0; i < 1; i++) W32(gl[i], G(was[i]));
             SoupFrame(c, live);
             Ent(c);
             DT_CASE(c, base, 0012A560);
+            g_seq.clear();
         }
         for (int i = 0; i < 1; i++) W32(gl[i], was[i]);
     }
