@@ -1,0 +1,1162 @@
+// ui / fe_profile: decompiled functions of this engine module, gathered from the batches they were done in
+// (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
+// (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
+#include "decomp/decomp.h"
+#include <utility>
+#include "decomp/regs.h"
+
+// ---- from fe_construct.cpp ----
+// The front end's menus built, decompiled: the base menu's and the grid menu's set-up, the screen manager's, and the
+// constructors of the front end's menus (each a menu set up for its owner, its vtable and its own fields cleared),
+// the dialog, the dialog manager and the front end's root. FrontEndMenu_Construct calls each constructor with the
+// new object in ecx and its owner (the screen manager) in eax; the object comes back in eax.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+constexpr uint32_t kAlloc16 = 0x00042C30;      // the same, 16-byte aligned (size)
+
+// a virtual method with this in ecx and no arguments; its answer in eax
+uint32_t Method(uint32_t self, uint32_t slot) {
+    return CallReg(&X86Context::ecx, self, at<uint32_t>(at<uint32_t>(self, 0), slot), {});
+}
+
+// zeros in count bytes at offsets of the object
+void Zero32(uint32_t self, std::initializer_list<uint32_t> offsets) {
+    for (uint32_t o : offsets) at<uint32_t>(self, o) = 0;
+}
+void Zero8(uint32_t self, std::initializer_list<uint32_t> offsets) {
+    for (uint32_t o : offsets) at<uint8_t>(self, o) = 0;
+}
+}  // namespace
+uint32_t UIMenu_Init(uint32_t self, int32_t count, uint32_t owner, uint32_t width, uint32_t height, uint16_t word,
+                     uint32_t flags);
+uint32_t UIGridMenu_Init(uint32_t self, int32_t count, uint32_t owner, uint32_t flags);
+namespace {
+
+// the usual front-end menu: count items, 320 by 240, word 8, no flags
+void MenuInit(uint32_t self, uint32_t owner, int32_t count) { UIMenu_Init(self, count, owner, 0x140, 0xF0, 8, 0); }
+
+void SetXmm0(float v) { t_ctx->xmm[0].f[0] = v, t_ctx->xmm[0].u[1] = t_ctx->xmm[0].u[2] = t_ctx->xmm[0].u[3] = 0; }
+}  // namespace
+
+// CreateProfileMenu_Construct (a grid of 40 keys, vtable 0x0082a068; flag 0x80)
+uint32_t CreateProfileMenu_Construct(uint32_t self, uint32_t owner) {
+    UIGridMenu_Init(self, 0x28, owner, 0);
+    at<uint8_t>(self, 0x2A) |= 0x80;
+    Zero32(self, {0x3C, 0x38, 0x1AC, 0x194});
+    Zero8(self, {0x198, 0x1A8, 0x1B0, 0x34});
+    at<uint32_t>(self, 0) = 0x0082A068;
+    at<uint8_t>(self, 0x33) = 8;
+    return self;
+}
+
+// AutosaveMenu_Construct and ProfileMenu_Construct: 4 slots, each slot's +0 flag (12 bytes apart) set
+uint32_t AutosaveMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 4);
+    at<uint32_t>(self, 0) = 0x0082A130;
+    at<uint8_t>(self, 0x33) = 0;
+    Zero32(self, {0x3C, 0x40, 0x44});
+    at<uint32_t>(self, 0x48) = 1;
+    Zero8(self, {0x84, 0x85, 0x50, 0x51, 0x52, 0x37, 0x34, 0x38, 0x39});
+    for (uint32_t i = 0; i < 4; i++) at<uint8_t>(self, 0x5C + i * 0x0C) = 1;
+    return self;
+}
+
+uint32_t ProfileMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 4);
+    at<uint32_t>(self, 0) = 0x00828ED0;
+    at<uint8_t>(self, 0x33) = 5;
+    Zero32(self, {0x3C, 0x40, 0x44, 0x48});
+    at<uint32_t>(self, 0x4C) = 1;
+    Zero8(self, {0x95, 0x96, 0x97});
+    at<float>(self, 0x98) = 0.0f;
+    at<uint8_t>(self, 0x54) = 0;
+    for (uint32_t i = 0; i < 4; i++) at<uint8_t>(self, 0x6C + i * 0x0C) = 1;
+    at<uint32_t>(self, 0x5C) = 0;
+    Zero8(self, {0x60, 0x34, 0x61, 0x35, 0x94, 0x37, 0x38, 0x39});
+    SetXmm0(0.0f);
+    return self;
+}
+}  // namespace
+#define MENU_CTOR(addr, call)                 \
+    DECOMP_FUNC(addr) {                       \
+        const uint32_t self = ctx.ecx;        \
+        const uint32_t owner = ctx.eax;       \
+        ctx.eax = (call);                     \
+        (void)self, (void)owner;              \
+        decomp::ReturnCdecl(ctx);             \
+    }
+MENU_CTOR(00335570, decomp::CreateProfileMenu_Construct(self, owner))
+MENU_CTOR(00330730, decomp::AutosaveMenu_Construct(self, owner))
+MENU_CTOR(003308F0, decomp::ProfileMenu_Construct(self, owner))
+
+// ---- from fe_dialogs.cpp ----
+// The front end's message dialogs, decompiled: the save, load, format and delete messages of the profile and
+// autosave screens, the pause menu's restart and quit questions, the mission end's retry question and the in-game
+// Live questions, the dialog manager's own layout, close, button and update steps, and the bonus materials screen's
+// selection.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// The dialog manager (0x95f900) is a screen manager of two dialogs (+4; the second is current while +0xc is set),
+// +0x1c the shared dialog contents (text panel, title). A dialog: +4 its button items, +0x22 the default button (a
+// short), +0x34 the button count, +0x38 the buttons' callbacks (4 bytes each), +0x58 the button row's mode, +0x5a set
+// when the default button must be selected again. A message is opened with UI_ShowDialog (its title text in eax), its
+// buttons added, then laid out (Dialog_LayoutButtons, the flag in al and the dialog in edi).
+namespace decomp {
+namespace {
+
+constexpr uint32_t kDialogMgr = 0x0095F900;      // the dialog manager
+constexpr uint32_t kShowDialog = 0x003319E0;     // UI_ShowDialog (eax the title; manager, 0, 0, text, flag; ret 0x14)
+constexpr uint32_t kExecCommand = 0x002B1EB0;    // Cmd_ExecuteRegisteredCommand (eax the name)
+constexpr uint32_t kEmpty = 0x0082DFEB;          // ""
+constexpr uint32_t kTextOk = 0x0082B0B0;         // "MEM_DIALOG_OK"
+constexpr uint32_t kTextYes = 0x0082C8B8;        // "MEM_DIALOG_YES"
+constexpr uint32_t kTextNo = 0x0082C8A8;         // "MEM_DIALOG_NO"
+constexpr uint32_t kReboot = 0x0082C894;         // "reboot"
+constexpr uint32_t kSaveSuccess = 0x0082AFDC;    // "MEM_SAVE_SUCCESS"
+constexpr uint32_t kOverwriteSuccess = 0x0082AFF0;  // "MEM_OVERWRITE_SUCCESS"
+
+// the game's stack depth for the life of the scope with its registers pushed, as the function's own pushes do, so
+// that the calls made meanwhile run as deep as the game's own
+struct Frame {
+    uint32_t saved;
+    Frame(std::initializer_list<uint32_t> values) : saved(t_ctx->esp) {
+        for (const uint32_t v : values) {
+            t_ctx->esp -= 4;
+            kernel::W32(t_ctx->esp, v);
+        }
+    }
+    ~Frame() { t_ctx->esp = saved; }
+};
+
+uint32_t Mgr() { return title_global<uint32_t>(kDialogMgr); }
+
+// the manager's current dialog
+uint32_t CurrentDialog() {
+    const uint32_t mgr = Mgr();
+    return at<uint32_t>(at<uint32_t>(mgr, 4), at<uint32_t>(mgr, 0xC) != 0 ? 4 : 0);
+}
+
+// a method of a game object by its vtable slot (thiscall: the object in ecx)
+uint32_t VCall(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> args = {}) {
+    return CallReg(&X86Context::ecx, object, at<uint32_t>(at<uint32_t>(object, 0), slot), args);
+}
+
+// a message opened in the manager: its title text, no body
+void ShowDialog(uint32_t title) { CallEax(kShowDialog, title, {Mgr(), 0, 0, kEmpty, 1}); }
+
+// the current dialog's next button: its text (+0x30), its callback, shown (+0x20, 0), the count raised (the game's
+// UI_DialogAddButton, written out in place)
+void AddButton(uint32_t text, uint32_t callback) {
+    const uint32_t dialog = CurrentDialog();
+    const auto item = [&] { return at<uint32_t>(at<uint32_t>(dialog, 4), at<uint32_t>(dialog, 0x34) * 4); };
+    VCall(item(), 0x30, {text});
+    at<uint32_t>(dialog, 0x38 + at<uint32_t>(dialog, 0x34) * 4) = callback;
+    VCall(item(), 0x20, {0});
+    at<uint32_t>(dialog, 0x34) += 1;
+}
+
+// the current dialog's first button made the default
+void SetDefaultButton() {
+    const uint32_t dialog = CurrentDialog();
+    at<uint16_t>(dialog, 0x22) = 1;
+    at<uint8_t>(dialog, 0x5A) = 1;
+}
+
+// the current dialog laid out (Dialog_LayoutButtons with the flag 1); eax its
+uint32_t Layout() {
+    return CallRegs(0x0031F4B0, {{&X86Context::eax, 1}, {&X86Context::edi, CurrentDialog()}}, {});
+}
+
+// a message with one OK button
+uint32_t ShowOkDialog(uint32_t title, uint32_t callback) {
+    ShowDialog(title);
+    AddButton(kTextOk, callback);
+    return Layout();
+}
+
+// a question with YES and NO buttons, YES the default
+uint32_t ShowYesNoDialog(uint32_t title, uint32_t yes, uint32_t no) {
+    ShowDialog(title);
+    AddButton(kTextYes, yes);
+    AddButton(kTextNo, no);
+    SetDefaultButton();
+    return Layout();
+}
+
+// AutosaveMenu_StartProfileLoad, ProfileMenu_StartProfileLoad: the "checking the Xbox" message without buttons, then
+// the profile (0x95f480) read: the saved-games flag 0x8d50dd cleared, its file list built (eax and esi the profile)
+// and the read of its storage started (0xd26f0 on the profile + 4); eax the last call's
+uint32_t StartProfileLoad() {
+    Frame frame({t_ctx->esi, t_ctx->edi});
+    ShowDialog(0x0082B064);  // "MEM_XBOX_CHECK_WARNING"
+    Layout();
+    const uint32_t profile = title_global<uint32_t>(0x0095F480);
+    title_global<uint8_t>(0x008D50DD) = 0;
+    CallRegs(0x0031ACF0, {{&X86Context::eax, profile}, {&X86Context::esi, profile}}, {});
+    return Call(0x000D26F0, {profile + 4});
+}
+
+// ProfileMenu_ShowFormatSuccessDialog: "format succeeded" without buttons, closed by itself: its timer (+0x54) from
+// 0x83eba8 and its timeout handler (+0x48) 0x3388c0
+uint32_t ProfileMenu_ShowFormatSuccessDialog() {
+    Frame frame({t_ctx->edi});
+    ShowDialog(0x0082AFC8);  // "MEM_FORMAT_SUCCESS"
+    const uint32_t dialog = CurrentDialog();
+    at<uint32_t>(dialog, 0x54) = title_global<uint32_t>(0x0083EBA8);
+    at<uint32_t>(dialog, 0x48) = 0x003388C0;
+    return Layout();
+}
+
+// the autosave screen's OK messages: no save data, format succeeded, delete succeeded (that one first clears the
+// menu's +0x39, the menu in eax)
+uint32_t AutosaveMenu_ShowNoSaveDataDialog() {
+    Frame frame({t_ctx->esi, t_ctx->edi});
+    return ShowOkDialog(0x0082B094, 0x003125D0);  // "MEM_XBOX_ERROR_NO_SAVE_DATA"
+}
+
+uint32_t AutosaveMenu_ShowFormatSuccessDialog() {
+    Frame frame({t_ctx->esi, t_ctx->edi});
+    return ShowOkDialog(0x0082AFC8, 0x003380D0);  // "MEM_FORMAT_SUCCESS"
+}
+
+uint32_t AutosaveMenu_ShowDeleteSuccessDialog(uint32_t menu) {
+    Frame frame({t_ctx->esi, t_ctx->edi});
+    at<uint8_t>(menu, 0x39) = 0;
+    return ShowOkDialog(0x0082AFAC, 0x00338300);  // "MEM_DELETE_SUCCESSFUL_XBOX"
+}
+
+// AutosaveMenu_ShowNoSaveDialog: unless the menu (eax) has already warned (+0x34), "insert a memory unit" with
+// "continue without saving"; eax the menu when skipped
+uint32_t AutosaveMenu_ShowNoSaveDialog(uint32_t menu) {
+    if (at<uint8_t>(menu, 0x34) != 0) return menu;
+    Frame frame({t_ctx->esi, t_ctx->edi});
+    ShowDialog(0x0082B0C0);  // "MEM_ERROR_INSERT_CARD"
+    AddButton(0x0082B0F4, 0x003125D0);  // "MEM_CONTINUE_WO_SAVING"
+    return Layout();
+}
+
+// ProfileMenu_ShowDeleteSuccessDialog: the profile screen (screen 0xf of the front end, 0x95f8f8 +4) told the
+// delete went through (+0x39), then "delete succeeded"
+uint32_t ProfileMenu_ShowDeleteSuccessDialog() {
+    const uint32_t screen = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F8F8), 4), 0x3C);
+    Frame frame({t_ctx->esi, t_ctx->edi});
+    at<uint8_t>(screen, 0x39) = 1;
+    return ShowOkDialog(0x0082AFAC, 0x00339F20);  // "MEM_DELETE_SUCCESSFUL_XBOX"
+}
+
+// ProfileMenu_ShowSaveSuccessDialog: the saved slot (+0x50) kept in 0x8dce40, the menu (eax) marked saved (+0x38),
+// then "save succeeded" or, when a save was overwritten (+0x54), "overwrite succeeded"
+uint32_t ProfileMenu_ShowSaveSuccessDialog(uint32_t menu) {
+    title_global<uint32_t>(0x008DCE40) = at<uint32_t>(menu, 0x50);
+    at<uint8_t>(menu, 0x38) = 1;
+    const uint32_t title = at<uint8_t>(menu, 0x54) != 0 ? kOverwriteSuccess : kSaveSuccess;
+    Frame frame({t_ctx->esi, t_ctx->edi});
+    return ShowOkDialog(title, 0x0030D240);
+}
+
+// AutosaveMenu_OnSaveSucceeded: the menu in eax. Unless it shows a result (+0x36), the reload flag 0x95ee08 set when
+// the front end's screen 7 is in mode 4 and the "reboot" command run (eax its); else "save succeeded" or
+// "overwrite succeeded" (+0x50) with OK
+uint32_t AutosaveMenu_OnSaveSucceeded(uint32_t menu) {
+    if (at<uint8_t>(menu, 0x36) == 0) {
+        const uint32_t screen = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F8FC), 4), 0x1C);
+        title_global<uint8_t>(0x0095EE08) = at<uint32_t>(screen, 0x48) == 4 ? 1 : 0;
+        return CallEax(kExecCommand, kReboot, {});
+    }
+    const uint32_t title = at<uint8_t>(menu, 0x50) != 0 ? kOverwriteSuccess : kSaveSuccess;
+    Frame frame({t_ctx->esi, t_ctx->edi});
+    return ShowOkDialog(title, 0x00312580);
+}
+
+// AutosaveMenu_ShowSaveWarning, ProfileMenu_ShowSaveWarning (the menu in esi): the play time so far (0x95fd14 made
+// the time since 0x8ddaa8, less what it held), plus the slot's saved time when the slot is used (the profile's
+// used flags +0x11e7, its slots +0x28c, 0x3cc bytes each: days +0x50, hours +0x4c, minutes +0x48, seconds +0x44),
+// split into days, hours, minutes and seconds (0x8dce58..64, the seconds in eax), the slot's labels set up
+// (SaveSlot_Init), then "save" or, over a used slot, "overwrite" asked without buttons; eax the layout's
+uint32_t ShowSaveWarning(uint32_t menu, uint32_t flag_off, bool profile_menu) {
+    X86Context& c = *t_ctx;
+    float t = g(0x008DDAA8);
+    t = t - g(0x0095FD14);
+    title_global<float>(0x0095FD14) = t;
+    const uint32_t profile = title_global<uint32_t>(0x0095F480);
+    Frame frame({c.ebx, c.edi});
+    const auto index = [&] { return profile_menu ? uint32_t(int32_t(at<int16_t>(menu, 0x22))) : at<uint32_t>(menu, 0x4C); };
+    if (at<uint8_t>(menu, flag_off) != 0) {
+        const uint32_t i = index();
+        if (at<uint8_t>(i + profile, 0x11E7) != 0) {
+            const uint32_t slot = at<uint8_t>(profile + i, 0x11E7) != 0 ? i * 0x3CC + profile + 0x28C : 0;
+            uint32_t total = at<uint32_t>(slot, 0x4C) + at<uint32_t>(slot, 0x50) * 24;
+            total = total * 0x3C + at<uint32_t>(slot, 0x48);
+            total = total * 0x3C + at<uint32_t>(slot, 0x44);
+            const float saved = float(Wrap(total));
+            t = saved + t;
+        }
+    }
+    CallEax(profile_menu ? 0x0030D140 : 0x0030CDF0, uint32_t(sse_cvtt(t)), {0x008DCE58, 0x008DCE5C, 0x008DCE60, 0x008DCE64});
+    CallReg(&X86Context::ebx, profile, 0x0030C4D0, {index(), 0});  // SaveSlot_Init (ebx the profile)
+    ShowDialog(at<uint8_t>(menu, flag_off) != 0 ? 0x0082AE24 : 0x0082AE0C);  // "MEM_XBOX_OVERWRITE_WARNING", "..._SAVE_WARNING"
+    return Layout();
+}
+
+// the YES/NO questions
+uint32_t AutosaveMenu_ShowUnformattedDialog() {
+    Frame frame({t_ctx->esi, t_ctx->edi});
+    return ShowYesNoDialog(0x0082B07C, 0x0030CEE0, 0x003125D0);  // "MEM_ERROR_UNFORMATTED"
+}
+
+uint32_t ProfileMenu_ShowUnformattedDialog() {
+    Frame frame({t_ctx->esi, t_ctx->edi});
+    return ShowYesNoDialog(0x0082B07C, 0x0030D2E0, 0x0031B250);
+}
+
+// AutosaveMenu_CheckStorage (the menu in esi): the profile's file list rebuilt, the menu's pending flags cleared
+// (+0x84, +0x85, +0x38, +0x52), the storage's device changes polled (0xd0c90 with 8, then 0xd1b40 into a frame
+// record). Nothing there (-2, or 0 with no device in the record's +0x18): by the menu's mode (+0x48) the slots
+// opened (1), "no save data" (2) or "unformatted" (0); else the profile's save looked for (0x30c300): when found
+// the profile load starts, else by the mode the slots opened (0, 1) or "no save data" with the menu marked (2).
+// The menu's state (+0x44) is 1 once the slots are opened; eax the last call's
+uint32_t AutosaveMenu_CheckStorage(uint32_t menu) {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    const uint32_t record = entry - 0x20;
+    Frame frame({});
+    kernel::W32(entry - 0x24, c.ebx);
+    c.esp = entry - 0x24;
+    uint32_t eax = CallEax(0x0031ACF0, title_global<uint32_t>(0x0095F480), {});
+    at<uint8_t>(menu, 0x84) = 0;
+    at<uint8_t>(menu, 0x85) = 0;
+    at<uint8_t>(menu, 0x38) = 0;
+    Call(0x000D0C90, {8});
+    at<uint8_t>(menu, 0x52) = 0;
+    c.esp = entry - 0x28;  // the game's 8 still pushed
+    const uint32_t r = Call(0x000D1B40, {record});
+    c.esp = entry - 0x24;
+    const auto open_slots = [&] {
+        eax = CallEax(0x0030CF70, menu, {});
+        at<uint32_t>(menu, 0x44) = 1;
+    };
+    if (r == 0xFFFFFFFEu || (r == 0 && kernel::R32(entry - 8) == 0)) {
+        const uint32_t mode = at<uint32_t>(menu, 0x48);
+        if (mode == 1) open_slots();
+        else if (mode == 2) eax = Call(0x00333D00, {});  // AutosaveMenu_ShowNoSaveDataDialog
+        else if (mode == 0) eax = Call(0x00333C10, {});  // AutosaveMenu_ShowUnformattedDialog
+        else eax = r;
+        return eax;
+    }
+    eax = Call(0x0030C300, {});
+    if (uint8_t(eax) != 0) return Call(0x00333BB0, {});  // AutosaveMenu_StartProfileLoad
+    const uint32_t mode = at<uint32_t>(menu, 0x48);
+    if (mode == 1 || mode == 0) {
+        open_slots();
+    } else if (mode == 2) {
+        at<uint8_t>(menu, 0x38) = 1;
+        eax = Call(0x00333D00, {});
+    }
+    return eax;
+}
+
+// AutosaveMenu_Update (thiscall; the time on the stack, ret 4): the storage polled (0xd24a0); a pending "no memory
+// unit" warning (+0x84) shown; a pending storage check (+0x85) done: closed (+0x40) once a result is shown (+0x38)
+// or in state 1, checked again in state 2, else closed when the mode (+0x48) is 0 or 2. Then, unless the front end
+// is paused (0x95f91e), the menu's own update (UIMenu_Update)
+void AutosaveMenu_Update(uint32_t menu, uint32_t time) {
+    X86Context& c = *t_ctx;
+    Frame frame({c.esi});
+    Call(0x000D24A0, {});
+    if (at<uint8_t>(menu, 0x84) != 0) {
+        at<uint8_t>(menu, 0x84) = 0;
+        CallEax(0x00333640, menu, {});  // AutosaveMenu_ShowNoSaveDialog
+    }
+    if (at<uint8_t>(menu, 0x85) != 0) {
+        const uint8_t shown = at<uint8_t>(menu, 0x38);
+        at<uint8_t>(menu, 0x85) = 0;
+        const uint32_t state = at<uint32_t>(menu, 0x44);
+        if (shown != 0 || state == 1) {
+            VCall(menu, 0x40);
+        } else if (state == 2) {
+            CallReg(&X86Context::esi, menu, 0x00333EE0, {});  // AutosaveMenu_CheckStorage
+        } else {
+            const uint32_t mode = at<uint32_t>(menu, 0x48);
+            if (mode == 0 || mode == 2) VCall(menu, 0x40);
+        }
+    }
+    if (title_global<uint8_t>(0x0095F91E) == 0) CallReg(&X86Context::ecx, menu, 0x00314BA0, {time});
+}
+}  // namespace
+}  // namespace
+
+DECOMP_FUNC(00333BB0) {
+    ctx.eax = decomp::StartProfileLoad();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00335180) {
+    ctx.eax = decomp::StartProfileLoad();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(003388F0) {
+    ctx.eax = decomp::ProfileMenu_ShowFormatSuccessDialog();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00333D00) {
+    ctx.eax = decomp::AutosaveMenu_ShowNoSaveDataDialog();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00338100) {
+    ctx.eax = decomp::AutosaveMenu_ShowFormatSuccessDialog();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in eax
+DECOMP_FUNC(00339C70) {
+    ctx.eax = decomp::AutosaveMenu_ShowDeleteSuccessDialog(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in eax
+DECOMP_FUNC(00333640) {
+    ctx.eax = decomp::AutosaveMenu_ShowNoSaveDialog(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00339FA0) {
+    ctx.eax = decomp::ProfileMenu_ShowDeleteSuccessDialog();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in eax
+DECOMP_FUNC(00334FE0) {
+    ctx.eax = decomp::ProfileMenu_ShowSaveSuccessDialog(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in eax
+DECOMP_FUNC(003339F0) {
+    ctx.eax = decomp::AutosaveMenu_OnSaveSucceeded(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in esi
+DECOMP_FUNC(003334B0) {
+    ctx.eax = decomp::ShowSaveWarning(ctx.esi, 0x50, false);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in esi
+DECOMP_FUNC(00334B70) {
+    ctx.eax = decomp::ShowSaveWarning(ctx.esi, 0x54, true);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00333C10) {
+    ctx.eax = decomp::AutosaveMenu_ShowUnformattedDialog();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(003351E0) {
+    ctx.eax = decomp::ProfileMenu_ShowUnformattedDialog();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in esi
+DECOMP_FUNC(00333EE0) {
+    ctx.eax = decomp::AutosaveMenu_CheckStorage(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in ecx; the time on the stack (ret 4)
+DECOMP_FUNC(00338040) {
+    decomp::AutosaveMenu_Update(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// ---- from fe_hud_r22.cpp ----
+// Front end and HUD screen functions (agent 1, round 22): the HUD components' setups (use hint, tank icon, health),
+// the led pulse and a component's show/hide, a profile slot made current, the save space check, a localized texture
+// lookup, the tween of an element, the bonus viewer's close, the pause menu's resume, restart and reboot, and the
+// screens' entry, exit, update, command and message functions around them.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written instruction for instruction (each line has the instruction it comes from): every register the game's code
+// sets is set the same way, pushes land where the game's do, calls are made with the game's return addresses (methods
+// through their vtables, as the game does), and the branches are the game's.
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// UIScreen_ExitResetItems (0031B5F0): a screen's (ecx) exit: with a panel +0x38, it hidden (0x310010) and the base exit; the panel +0x3c hidden (vtable +0x3c); the background movie restarted unless 0x95f916 is set (as UIScreen_ExitA); then its four items (+0x184 .. +0x190) reset (their vtable +0x44, the last jumped to)
+void UIScreen_ExitResetItems(X86Context& c) {
+    Push(c, c.esi);  // 0031B5F0 push esi
+    Push(c, c.edi);  // 0031B5F1 push edi
+    c.edi = c.ecx;  // 0031B5F2 mov edi, ecx
+    c.esi = R32(c.edi + 0x38u);  // 0031B5F4 mov esi, [edi+0x38]
+    if (c.esi != 0) {  // 0031B5F9 jz 0x0031B607
+        CallAt(c, 0x00310010, 0x0031B600);  // 0031B5FB call 0x00310010
+        c.ecx = c.edi;  // 0031B600 mov ecx, edi
+        CallAt(c, 0x00314C30, 0x0031B607);  // 0031B602 call 0x00314C30
+    }
+    c.eax = R32(c.edi + 0x3Cu);  // 0031B607 mov eax, [edi+0x3C]
+    if (c.eax != 0) {  // 0031B60C jz 0x0031B615
+        c.ecx = c.eax;  // 0031B60E mov ecx, eax
+        c.eax = R32(c.ecx);  // 0031B610 mov eax, [ecx]
+        CallAt(c, R32(c.eax + 0x3Cu), 0x0031B615);  // 0031B612 call [eax+0x3C]
+    }
+    SetLow8(c.eax, uint32_t(R8(0x95F916u)));  // 0031B615 mov al, byte ptr [0x0095F916]
+    if ((c.eax & 0xFF) != 0) goto loc_0031B64F;  // 0031B61C jnz 0x0031B64F
+    c.ecx = R32(0x95F454u);  // 0031B61E mov ecx, [0x0095F454]
+    if (c.ecx == 0) goto loc_0031B64F;  // 0031B626 jz 0x0031B64F
+    c.edx = R32(c.ecx);  // 0031B628 mov edx, [ecx]
+    CallAt(c, R32(c.edx + 0x8u), 0x0031B62D);  // 0031B62A call [edx+0x08]
+    CallAt(c, 0x0030FCA0, 0x0031B632);  // 0031B62D call 0x0030FCA0
+    c.ecx = R32(0x95F454u);  // 0031B632 mov ecx, [0x0095F454]
+    CallAt(c, 0x000CF100, 0x0031B63D);  // 0031B638 call 0x000CF100
+    c.ecx = R32(0x95F458u);  // 0031B63D mov ecx, [0x0095F458]
+    Push(c, c.ecx);  // 0031B643 push ecx
+    W32(c.ecx + 0x60u, c.eax);  // 0031B644 mov [ecx+0x60], eax
+    CallAt(c, 0x0005E270, 0x0031B64C);  // 0031B647 call 0x0005E270
+    c.esp = c.esp + 0x4u;  // 0031B64C add esp, 0x04
+loc_0031B64F:
+    c.ecx = R32(c.edi + 0x184u);  // 0031B64F mov ecx, [edi+0x184]
+    c.eax = R32(c.ecx);  // 0031B655 mov eax, [ecx]
+    CallAt(c, R32(c.eax + 0x44u), 0x0031B65A);  // 0031B657 call [eax+0x44]
+    c.ecx = R32(c.edi + 0x188u);  // 0031B65A mov ecx, [edi+0x188]
+    c.edx = R32(c.ecx);  // 0031B660 mov edx, [ecx]
+    CallAt(c, R32(c.edx + 0x44u), 0x0031B665);  // 0031B662 call [edx+0x44]
+    c.ecx = R32(c.edi + 0x18Cu);  // 0031B665 mov ecx, [edi+0x18C]
+    c.eax = R32(c.ecx);  // 0031B66B mov eax, [ecx]
+    CallAt(c, R32(c.eax + 0x44u), 0x0031B670);  // 0031B66D call [eax+0x44]
+    c.ecx = R32(c.edi + 0x190u);  // 0031B670 mov ecx, [edi+0x190]
+    c.edx = R32(c.ecx);  // 0031B676 mov edx, [ecx]
+    c.edi = Pop(c);  // 0031B678 pop edi
+    c.esi = Pop(c);  // 0031B679 pop esi
+    return Jump(c, R32(c.edx + 0x44u));  // 0031B67A jmp [edx+0x44]
+}
+}  // namespace
+DECOMP_FUNC(0031B5F0) { decomp::UIScreen_ExitResetItems(ctx); }
+
+// ---- from fe_input.cpp ----
+// The front end's menus answering the pad: up, down, left, right, A and back on the bonus, special, gameplay,
+// controller, pause and advanced options screens, what each does when it is left or shown again (its selection
+// restored), and the small helpers that drop a bonus screen's loaded picture, decompiled.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Every screen is a UIMenu (ui_menu.cpp, fe_draw.cpp): +8 its screen manager, +0x22 the selected item (16-bit), +0x38
+// its help bar. Its vtable: +0x10 refresh, +0x88 select (index, flag), +0xb0 / +0xb4 the previous / next item; the
+// handlers sit at +0x40 (shown again), +0x44 (left), +0x50 up, +0x54 down, +0x58 left, +0x5c right, +0x60 A, +0x64
+// back, each thiscall taking one stack argument it does not read. A bonus screen streams one picture at a time from
+// the disc: a texture, the open file's handle and its buffer, which the release helpers drop (the bound textures
+// reset first). The screens' own helpers take the menu in a register (eax, esi, ebx or edi, as the game's code
+// passes it); every method gets the vtable in the register the game's code loads it into.
+namespace decomp {
+namespace {
+
+constexpr uint32_t X86Context::*kEax = &X86Context::eax;
+constexpr uint32_t X86Context::*kEcx = &X86Context::ecx;
+uint32_t MethodEdx(uint32_t object, uint32_t slot, uint32_t eax, std::initializer_list<uint32_t> args = {}) {
+    const uint32_t vtable = at<uint32_t>(object, 0);
+    return CallRegs(at<uint32_t>(vtable, slot), {{kEcx, object}, {kEax, eax}, {&X86Context::edx, vtable}}, args);
+}
+
+// the game's stack depth for the life of the scope with one register pushed there, as the game's push does
+struct Pushed {
+    uint32_t saved;
+    explicit Pushed(uint32_t value) : saved(t_ctx->esp) {
+        t_ctx->esp -= 4;
+        kernel::W32(t_ctx->esp, value);
+    }
+    ~Pushed() { t_ctx->esp = saved; }
+};
+
+int32_t Selected(uint32_t menu) { return at<int16_t>(menu, 0x22); }
+
+// the keyboard's item at an index of the item list (+4)
+uint32_t Item(uint32_t menu, uint32_t index) { return at<uint32_t>(at<uint32_t>(menu, 4), index * 4); }
+
+// whether the keyboard's item at a byte offset of the item list can be selected (its vtable +0x24, the list in eax)
+uint32_t ItemSelectable(uint32_t menu, uint32_t off) {
+    const uint32_t items = at<uint32_t>(menu, 4);
+    const uint32_t item = at<uint32_t>(items, off);
+    const uint32_t vtable = at<uint32_t>(item, 0);
+    return CallRegs(at<uint32_t>(vtable, 0x24), {{kEcx, item}, {&X86Context::edx, vtable}, {kEax, items}}, {});
+}
+
+// the selected item's neighbour link (+8 up, +0xa down, +0xc left, +0xe right) set; eax the selection, as the game's
+// movsx leaves it
+uint32_t Link(uint32_t menu, uint32_t field, uint16_t to) {
+    const int32_t sel = Selected(menu);
+    at<uint16_t>(Item(menu, uint32_t(sel)), field) = to;
+    return uint32_t(sel);
+}
+
+// the grid move (ecx the menu), then the refresh (vtable +0x10, the vtable in edx, eax the selection) when the
+// selection changed; eax as the last call leaves it
+uint32_t GridMove(uint32_t menu, uint32_t move, int32_t old, uint32_t eax) {
+    eax = CallRegs(move, {{kEcx, menu}, {kEax, eax}}, {});
+    eax = uint32_t(Selected(menu));
+    if (int32_t(eax) != old) eax = MethodEdx(menu, 0x10, eax);
+    return eax;
+}
+
+// The profile name keyboard (CreateProfileMenu): letters and digits in a grid, the space bar (0x1b), the last row
+// (0x1c-0x23), the backspace (0x24), the case key (0x25), the done key (0x27). Before each grid move a key whose
+// neighbour is not selectable gets another neighbour; after it the links are put back.
+
+// up: from the case key the backspace's place is taken by the letters (0x13) when 0x24 can be selected
+uint32_t CreateProfileMenu_MoveUp(uint32_t menu, uint32_t eax) {
+    Pushed esi(t_ctx->esi);
+    eax = (eax & 0xFFFF0000u) | at<uint16_t>(menu, 0x22);
+    Pushed edi(t_ctx->edi);
+    const int32_t old = Selected(menu);
+    if (old == 0x25) {
+        eax = ItemSelectable(menu, 0x90);
+        if (eax & 0xFF) eax = Link(menu, 0x08, 0x13);
+    }
+    eax = GridMove(menu, 0x00314A00, old, eax);
+    if (Selected(menu) == 0x25) {
+        eax = at<uint32_t>(menu, 4);
+        at<uint16_t>(at<uint32_t>(eax, 0x94), 0x08) = 0x24;
+    }
+    return eax;
+}
+
+// down: the last row goes to the case key (0x25) or, when that and the done key (0x27) can be chosen, to the done
+// key; the space bar to 0x23
+uint32_t CreateProfileMenu_MoveDown(uint32_t menu, uint32_t eax) {
+    Pushed esi(t_ctx->esi);
+    const uint16_t ax = at<uint16_t>(menu, 0x22);
+    eax = (eax & 0xFFFF0000u) | ax;
+    Pushed edi(t_ctx->edi);
+    const int32_t old = int16_t(ax);
+    if (old >= 0x1C && old <= 0x23) {
+        eax = ItemSelectable(menu, 0x98);
+        if (eax & 0xFF) {
+            Link(menu, 0x0A, 0x25);
+            eax = ItemSelectable(menu, 0x94);
+            if (eax & 0xFF) eax = Link(menu, 0x0A, 0x27);
+        }
+    }
+    if (Selected(menu) == 0x1B) {
+        eax = ItemSelectable(menu, 0x9C);
+        if (eax & 0xFF) eax = Link(menu, 0x0A, 0x23);
+    }
+    eax = GridMove(menu, 0x00314990, old, eax);
+    const int16_t now = at<int16_t>(menu, 0x22);
+    eax = (eax & 0xFFFF0000u) | uint16_t(now);
+    if (now >= 0x1C && now <= 0x23) eax = Link(menu, 0x0A, 0x26);
+    if (Selected(menu) == 0x1B) {
+        eax = at<uint32_t>(menu, 4);
+        at<uint16_t>(at<uint32_t>(eax, 0x6C), 0x0A) = 0x27;
+    }
+    return eax;
+}
+
+// left: the done key goes to the case key (0x25), or to the backspace (0x24) when that can be chosen; from the
+// backspace nothing moves when the space bar (0x1b) cannot be chosen; the case key goes to 0x23
+uint32_t CreateProfileMenu_MoveLeft(uint32_t menu, uint32_t eax) {
+    Pushed ebx(t_ctx->ebx);
+    Pushed esi(t_ctx->esi);
+    const uint16_t ax = at<uint16_t>(menu, 0x22);
+    eax = (eax & 0xFFFF0000u) | ax;
+    const int32_t old = int16_t(ax);
+    if (old == 0x27) {
+        eax = ItemSelectable(menu, 0x8C);
+        if (eax & 0xFF) {
+            Link(menu, 0x0C, 0x25);
+            eax = ItemSelectable(menu, 0x94);
+            if (eax & 0xFF) eax = Link(menu, 0x0C, 0x24);
+        }
+    }
+    if (Selected(menu) == 0x24) {
+        eax = ItemSelectable(menu, 0x6C);
+        if (eax & 0xFF) return eax;
+    }
+    if (Selected(menu) == 0x25) {
+        eax = ItemSelectable(menu, 0x9C);
+        if (eax & 0xFF) eax = Link(menu, 0x0C, 0x23);
+    }
+    GridMove(menu, 0x00314920, old, eax);
+    eax = 0x27;
+    if (at<uint16_t>(menu, 0x22) == 0x27) {
+        at<uint16_t>(at<uint32_t>(at<uint32_t>(menu, 4), 0x9C), 0x0C) = 0x23;
+    }
+    if (Selected(menu) == 0x25) {
+        at<uint16_t>(at<uint32_t>(at<uint32_t>(menu, 4), 0x94), 0x0C) = 0x27;
+    }
+    return eax;
+}
+
+// right: the backspace goes to the done key (0x27) when 0x13 can be chosen, the space bar to the letters (0x13) when
+// 0x24 can be chosen; nothing moves from the done key when the case key cannot be chosen
+uint32_t CreateProfileMenu_MoveRight(uint32_t menu, uint32_t eax) {
+    Pushed esi(t_ctx->esi);
+    const uint16_t ax = at<uint16_t>(menu, 0x22);
+    eax = (eax & 0xFFFF0000u) | ax;
+    Pushed edi(t_ctx->edi);
+    const int32_t old = int16_t(ax);
+    if (old == 0x24) {
+        eax = ItemSelectable(menu, 0x4C);
+        if (eax & 0xFF) eax = Link(menu, 0x0E, 0x27);
+    }
+    if (Selected(menu) == 0x1B) {
+        eax = ItemSelectable(menu, 0x90);
+        if (eax & 0xFF) eax = Link(menu, 0x0E, 0x13);
+    }
+    if (Selected(menu) == 0x27) {
+        eax = ItemSelectable(menu, 0x94);
+        if (eax & 0xFF) return eax;
+    }
+    GridMove(menu, 0x003148B0, old, eax);
+    eax = 0x24;
+    if (at<uint16_t>(menu, 0x22) == 0x24) {
+        at<uint16_t>(at<uint32_t>(at<uint32_t>(menu, 4), 0x90), 0x0E) = 0x13;
+    }
+    if (Selected(menu) == 0x1B) {
+        at<uint16_t>(at<uint32_t>(at<uint32_t>(menu, 4), 0x6C), 0x0E) = 0x24;
+    }
+    return eax;
+}
+}  // namespace
+}  // namespace
+#define FE_KEYBOARD(addr, call)  \
+    DECOMP_FUNC(addr) {          \
+        ctx.eax = decomp::call;  \
+        decomp::ReturnCdecl(ctx); \
+    }
+
+FE_KEYBOARD(0031B580, CreateProfileMenu_MoveUp(ctx.ecx, ctx.eax))
+FE_KEYBOARD(0031B4B0, CreateProfileMenu_MoveDown(ctx.ecx, ctx.eax))
+FE_KEYBOARD(0031B3D0, CreateProfileMenu_MoveLeft(ctx.ecx, ctx.eax))
+FE_KEYBOARD(0031B310, CreateProfileMenu_MoveRight(ctx.ecx, ctx.eax))
+
+// ---- from fe_menus.cpp ----
+// The front end's menus (pause, loading, options, bonus, profile, special materials and the rest): their destructors,
+// decompiled. Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under
+// GPL-3.0); the code is rebuilt from the game's own code.
+//
+// Every one of these menus is a UIMenu (ui_menu.cpp) with a panel of pictures and texts and up to three child
+// objects of its own. Each destructor (the menu in eax) puts its vtable back, deletes the panel and the children
+// (some of them clearing the pointers as they go), then destroys the menu; each deleting destructor (thiscall, the
+// flags on the stack) calls it and frees the menu on request.
+namespace decomp {
+uint32_t Panel_Delete(uint32_t panel);;
+uint32_t UIMenu_Dtor(uint32_t menu);;
+namespace {
+
+struct Child {
+    uint32_t offset;
+    bool clear;  // the pointer set to 0 once deleted
+};
+
+// a menu's own vtable, its panel deleted (the pointer cleared after when clear_panel), its children deleted (each
+// through its deleting destructor, flags 1), then the UIMenu destructor; eax the menu items' free
+uint32_t FrontEndMenu_Dtor(uint32_t menu, uint32_t vtable, uint32_t panel_offset, bool clear_panel,
+                           std::initializer_list<Child> children) {
+    at<uint32_t>(menu, 0) = vtable;
+    if (const uint32_t panel = at<uint32_t>(menu, panel_offset)) {
+        Panel_Delete(panel);
+        if (clear_panel) at<uint32_t>(menu, panel_offset) = 0;
+    }
+    for (const Child& c : children) {
+        if (const uint32_t child = at<uint32_t>(menu, c.offset)) {
+            CallReg(&X86Context::ecx, child, at<uint32_t>(at<uint32_t>(child, 0), 0), {1});
+            if (c.clear) at<uint32_t>(menu, c.offset) = 0;
+        }
+    }
+    return UIMenu_Dtor(menu);
+}
+}  // namespace
+
+// panel +0x3C, child +0x40
+uint32_t ProfileMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828ED0, 0x3C, false, {{0x40, false}}); }
+
+// panel +0x3C, child +0x40
+uint32_t AutosaveMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0082A130, 0x3C, false, {{0x40, false}}); }
+
+// panel +0x38, child +0x3C
+uint32_t CreateProfileMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0082A068, 0x38, false, {{0x3C, false}}); }
+}  // namespace
+
+DECOMP_FUNC(00013290) {
+    ctx.eax = decomp::ProfileMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(000133D0) {
+    ctx.eax = decomp::AutosaveMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00330980) {
+    ctx.eax = decomp::CreateProfileMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00013310) {
+    const uint32_t menu = ctx.ecx;
+    decomp::ProfileMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00013440) {
+    const uint32_t menu = ctx.ecx;
+    decomp::AutosaveMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00013820) {
+    const uint32_t menu = ctx.ecx;
+    decomp::CreateProfileMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+// ---- from fe_misc.cpp ----
+// Front-end leftovers, decompiled: the memory unit's "not enough blocks" message and the three free space checks that
+// show it, the profile keyboard's backspace, the HUD weapon name's construction, a save slot's (and every slot's) set
+// up, a profile's defaults, the profile menu's choice of a save slot and its slot texts, the autosave menu's slots
+// read, and the difficulty menu's set up.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+constexpr uint32_t X86Context::*kEdx = &X86Context::edx;
+constexpr uint32_t X86Context::*kEbx = &X86Context::ebx;
+constexpr uint32_t X86Context::*kEsi = &X86Context::esi;
+
+// the game's stack depth below the entry esp for the life of the scope (its pushes and locals), so the calls run on
+// the same stack addresses as in the game (the C library keeps a stack address in a global)
+struct Depth {
+    uint32_t saved;
+    explicit Depth(uint32_t bytes) : saved(t_ctx->esp) { t_ctx->esp -= bytes; }
+    ~Depth() { t_ctx->esp = saved; }
+};
+
+// CreateProfileMenu_Backspace (esi the menu): with a name typed (+0x198, length +0x1ac) its last letter dropped (the
+// cursor "_" put in its place for the text shown: the name label found by 0x3215c0 under the panel +0x38 and set,
+// +0x6c), the name ended; below 15 letters all 40 keys (the menu's +4) enabled again (+0x20 with 0); with the name
+// empty the finish, space and backspace keys (items 0x26, 0x24, 0x27) disabled
+uint32_t CreateProfileMenu_Backspace(uint32_t menu) {
+    int32_t length = int32_t(at<uint32_t>(menu, 0x1AC));
+    if (length <= 0) return uint32_t(length);
+    length--;
+    at<uint32_t>(menu, 0x1AC) = uint32_t(length);
+    at<uint8_t>(menu, 0x198 + uint32_t(length)) = 0x5F;
+    at<uint8_t>(menu, 0x199 + at<uint32_t>(menu, 0x1AC)) = 0;
+    uint32_t eax;
+    {
+        Depth ebx(4);  // push ebx
+        const uint32_t label =
+            CallRegs(0x003215C0, {{kEbx, 0x0082B1BC}, {kEcx, at<uint32_t>(menu, 0x38)}, {kEsi, menu}}, {at<uint32_t>(menu, 0x38)});
+        const uint32_t vtable = at<uint32_t>(label, 0);
+        eax = CallRegs(at<uint32_t>(vtable, 0x6C), {{kEcx, label}, {kEdx, vtable}, {kEax, label}, {kEbx, 0x0082B1BC}, {kEsi, menu}},
+                       {menu + 0x198});
+    }
+    at<uint8_t>(menu, 0x198 + at<uint32_t>(menu, 0x1AC)) = 0;
+    if (int32_t(at<uint32_t>(menu, 0x1AC)) < 0x0F) {
+        Depth edi(4);  // push edi
+        for (uint32_t k = 0; k <= 0x9C; k += 4) {
+            const uint32_t key = at<uint32_t>(at<uint32_t>(menu, 4), k);
+            const uint32_t vtable = at<uint32_t>(key, 0);
+            eax = CallRegs(at<uint32_t>(vtable, 0x20), {{kEcx, key}, {kEdx, vtable}, {kEax, at<uint32_t>(menu, 4)}, {kEsi, menu},
+                                                         {&X86Context::edi, k}}, {0});
+        }
+    }
+    eax = at<uint32_t>(menu, 0x1AC);
+    if (eax != 0) return eax;
+    for (const uint32_t k : {0x98u, 0x90u, 0x9Cu}) {
+        const uint32_t key = at<uint32_t>(at<uint32_t>(menu, 4), k);
+        const uint32_t vtable = at<uint32_t>(key, 0);
+        eax = CallRegs(at<uint32_t>(vtable, 0x20), {{kEcx, key}, {kEdx, vtable}, {kEax, at<uint32_t>(menu, 4)}, {kEsi, menu}}, {1});
+    }
+    return eax;
+}
+
+// a jump to another function at the end of this one (the game's jmp): it runs at the entry esp, on the caller's return
+// address, and leaves eax, ecx and edx as it leaves them
+uint32_t TailCall(uint32_t fn, std::initializer_list<RegArg> regs) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+    return c.eax;
+}
+
+// AutosaveMenu_OnProfilesRead (ebx the autosave menu): after a pending save (+0x51, cleared) the save of the slot
+// +0x4c goes on (0x337f00, a jump: eax the slot, ecx the menu); else the slots looked at (0x8d50dd set, +0x36 cleared):
+// a used slot with a name gives its name (+0x5c - 8) and its time (0x30cd70, +0x5c - 4) and is not free (+0x5c 0;
+// 0x95fd14 from 0x8ddaa8), the autosave slot 0x8dce40 marked changed (+0x36, its id +0x38c kept in 0x8dcf14) when
+// autosaving (0x8dcf10); a used slot without a name is freed; a free slot gets +0x5c 1; when autosaving with every slot
+// free the id is cleared and +0x36 set. Then the texts redone (0x30ccb0), the dialogs refreshed (0x31f6e0) and the front
+// end's save screen told (+0x44 1), or when autosaving told 2 and the save of the slot 0x8dce40 goes on (a jump)
+uint32_t AutosaveMenu_OnProfilesRead(uint32_t menu) {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    if (at<uint8_t>(menu, 0x51) != 0) {
+        at<uint8_t>(menu, 0x51) = 0;
+        return TailCall(0x00337F00, {{kEax, at<uint32_t>(menu, 0x4C)}, {kEcx, menu}});
+    }
+    c.esp = entry - 0x0C;  // push ebp, esi, edi
+    uint32_t saves = title_global<uint32_t>(0x0095F480);
+    title_global<uint8_t>(0x008D50DD) = 1;
+    at<uint8_t>(menu, 0x36) = 0;
+    uint32_t eax = 0;
+    for (uint32_t slot = 0; slot < 4; slot++) {
+        const uint32_t off = slot * 0x3CC, flag = menu + 0x5C + slot * 12;
+        if (at<uint8_t>(saves, slot + 0x11E7) != 0) {
+            eax = saves + off + 0x2A8;
+            if (at<uint8_t>(saves, off + 0x2A8) != 0) {
+                if (title_global<uint8_t>(0x008DCF10) != 0 && slot == title_global<uint32_t>(0x008DCE40) &&
+                    at<uint32_t>(saves, off + 0x38C) != title_global<uint32_t>(0x008DCF14)) {
+                    title_global<uint32_t>(0x008DCF14) = at<uint32_t>(saves, off + 0x38C);
+                    at<uint8_t>(menu, 0x36) = 1;
+                }
+                at<uint32_t>(flag, -8u) = eax;
+                eax = CallRegs(0x0030CD70, {{kEax, eax}, {kEcx, saves}, {kEbx, menu}, {kEsi, slot}, {&X86Context::edi, flag},
+                                            {&X86Context::ebp, off}}, {});
+                saves = title_global<uint32_t>(0x0095F480);
+                at<uint32_t>(flag, -4u) = eax;
+                at<uint8_t>(flag, 0) = 0;
+                c.xmm[0].u[0] = title_global<uint32_t>(0x008DDAA8);  // movss: xmm0 the float, its upper lanes 0
+                c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
+                title_global<uint32_t>(0x0095FD14) = c.xmm[0].u[0];
+                continue;
+            }
+            at<uint8_t>(saves, slot + 0x11E7) = 0;
+        }
+        at<uint8_t>(flag, 0) = 1;
+    }
+    if (title_global<uint8_t>(0x008DCF10) != 0) {
+        bool all_free = true;
+        for (uint32_t slot = 0; slot < 4; slot++)
+            if (at<uint8_t>(menu, 0x5C + slot * 12) == 0) all_free = false;
+        if (all_free) {
+            title_global<uint32_t>(0x008DCF14) = 0;
+            at<uint8_t>(menu, 0x36) = 1;
+        }
+    }
+    CallRegs(0x0030CCB0, {{kEsi, menu}}, {});
+    eax = CallRegs(0x0031F6E0, {{kEax, title_global<uint32_t>(0x0095F900)}, {kEsi, menu}}, {});
+    const uint32_t screen = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F8FC), 4), 0x1C);
+    c.esp = entry;
+    if (title_global<uint8_t>(0x008DCF10) == 0) {
+        at<uint32_t>(screen, 0x44) = 1;
+        return title_global<uint32_t>(0x0095F8FC);
+    }
+    at<uint32_t>(screen, 0x44) = 2;
+    return TailCall(0x00337F00, {{kEax, title_global<uint32_t>(0x008DCE40)}, {kEcx, menu}});
+}
+}  // namespace
+}  // namespace
+
+// the menu in esi
+DECOMP_FUNC(003258C0) {
+    ctx.eax = decomp::CreateProfileMenu_Backspace(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the autosave menu in ebx
+DECOMP_FUNC(003381C0) {
+    ctx.eax = decomp::AutosaveMenu_OnProfilesRead(ctx.ebx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from fe_options.cpp ----
+// The front end's options and profile screens, decompiled: the options and gameplay screens' selection restored (with
+// the background movie opened once), the advanced options' resume, the single player screen's update, an option
+// item's next value, the create profile screen's select and finish, the autosave slot.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+constexpr uint32_t X86Context::*kEdi = &X86Context::edi;
+constexpr uint32_t kMovieOpen = 0x00332030;         // Movie_Open (cdecl, the name; answers in al)
+constexpr uint32_t kSetQuadRect = 0x0005DED0;       // nglSetQuadRect (cdecl: quad, x, y, w, h)
+
+uint32_t WithAl(uint32_t eax, uint8_t al) { return (eax & ~0xFFu) | al; }
+
+// a method of a UI object by its vtable slot (thiscall), the vtable in the given register
+uint32_t Method_fe_options(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> args, uint32_t X86Context::*vt_reg) {
+    const uint32_t vtable = at<uint32_t>(object, 0);
+    return CallRegs(at<uint32_t>(vtable, slot), {{kEcx, object}, {vt_reg, vtable}}, args);
+}
+
+// CreateProfileMenu_HandleSelect: the type sound played; a key below 0x24 typed (0x325980, the key in ebx), else
+// 0x24 to 0x27 through the game's jump table: backspace, the case switched, the name finished
+uint32_t CreateProfileMenu_HandleSelect(uint32_t menu, uint32_t key) {
+    Depth d(4);  // push esi
+    CallRegs(0x0032D660, {{kEsi, menu}}, {});
+    if (int32_t(key) <= 0x23) return CallRegs(0x00325980, {{kEax, key}, {kEsi, menu}}, {});
+    const uint32_t i = key - 0x24;
+    if (i > 3) return key;
+    // the game's jump table (0x338c84): one of the targets above, read as the game reads it
+    switch (title_global<uint32_t>(0x00338C84 + i * 4)) {
+    case 0x00338C60: return CallRegs(0x00325980, {{kEax, key}, {kEsi, menu}, {kEcx, i}}, {});
+    case 0x00338C69: return CallRegs(0x003258C0, {{kEax, key}, {kEsi, menu}, {kEcx, i}}, {});
+    case 0x00338C72: return CallRegs(0x0030D4C0, {{kEax, key}, {kEsi, menu}, {kEcx, i}}, {});
+    case 0x00338C7B: return CallRegs(0x00338B70, {{kEax, key}, {kEsi, menu}, {kEcx, i}}, {});
+    default: return key;
+    }
+}
+
+
+// CreateProfileMenu_Finish: the typed name (+0x198, length +0x1ac) stripped of trailing blanks and copied to the
+// profile name 0x8dce30 (16 bytes), the keyboard closed (0x316320), the background movie opened (no flag check
+// here); then the screen manager closed with 1 when the profile was made from the in-game menu (0x8dd1cf) or the
+// screen asked so once (+0x34), else the dialog state set to 3 and the menu's owner closed with 15
+uint32_t CreateProfileMenu_Finish(uint32_t menu) {
+    X86Context& c = *t_ctx;
+    int32_t n = int32_t(at<uint32_t>(menu, 0x1AC)) - 1;
+    if (n > 0) {
+        c.ecx = WithAl(c.ecx, 0x20);
+        while (at<uint8_t>(menu, 0x198 + uint32_t(n)) == 0x20) {
+            at<uint8_t>(menu, 0x198 + uint32_t(n)) = 0;
+            if (--n <= 0) break;
+        }
+    }
+    for (uint32_t i = 0; i < 0x10; i++) title_global<uint8_t>(0x008DCE30 + i) = at<uint8_t>(menu, 0x198 + i);
+    Call(0x00316320, {0});
+    if (Call(kMovieOpen, {0x0082CACC}) & 0xFF) {
+        Call(kSetQuadRect, {title_global<uint32_t>(0x0095F458), 0, 0, 0x44200000, 0x43F00000});
+        title_global<uint8_t>(0x0095F91A) = 1;
+    }
+    if (title_global<uint8_t>(0x008DD1CF) == 1) return Method_fe_options(title_global<uint32_t>(0x0095F8F8), 0x0C, {1}, kEax);
+    if (at<uint8_t>(menu, 0x34) != 0) {
+        at<uint8_t>(menu, 0x34) = 0;
+        return Method_fe_options(title_global<uint32_t>(0x0095F8F8), 0x0C, {1}, kEdx);
+    }
+    const uint32_t screens = title_global<uint32_t>(0x0095F8F8);
+    at<uint32_t>(at<uint32_t>(at<uint32_t>(screens, 4), 0x3C), 0x4C) = 3;
+    return Method_fe_options(at<uint32_t>(menu, 8), 0x0C, {0x0F}, kEax);
+}
+
+// AutosaveMenu_SelectSlot: when the save device has room (0x333e20) the slot taken (the profile's +0x11ec and the
+// menu's +0x4c); with no device trouble (+0x36, +0x37) the save started (0x3334b0), else the overwrite dialog shown,
+// its two buttons given their handlers and the first button selected and highlighted
+uint32_t AutosaveMenu_SelectSlot(uint32_t menu, uint32_t slot) {
+    Depth d(8);  // push esi, edi
+    uint32_t eax = CallRegs(0x00333E20, {{kEsi, menu}, {kEdi, slot}}, {});
+    if ((eax & 0xFF) == 0) return eax;
+    at<uint32_t>(title_global<uint32_t>(0x0095F480), 0x11EC) = slot;
+    at<uint32_t>(menu, 0x4C) = slot;
+    if (at<uint8_t>(menu, 0x36) == 0 && at<uint8_t>(menu, 0x37) == 0) {
+        at<uint8_t>(menu, 0x50) = 0;
+        return CallRegs(0x003334B0, {{kEsi, menu}, {kEdi, slot}}, {});
+    }
+    at<uint8_t>(menu, 0x50) = 1;
+    uint32_t mgr = title_global<uint32_t>(0x0095F900);
+    CallRegs(0x003319E0, {{kEax, 0x0082AE6C}, {kEcx, mgr}, {kEsi, menu}, {kEdi, slot}}, {mgr, 0, 0, 0x0082DFEB, 1});
+    mgr = title_global<uint32_t>(0x0095F900);
+    CallRegs(0x00012320, {{kEax, mgr}, {kEsi, menu}, {kEdi, slot}}, {0x0082C8B8, 0x003335A0});
+    mgr = title_global<uint32_t>(0x0095F900);
+    CallRegs(0x00012320, {{kEax, mgr}, {kEsi, menu}, {kEdi, slot}}, {0x0082C8A8, 0x003125D0});
+    mgr = title_global<uint32_t>(0x0095F900);
+    const uint32_t button = at<uint32_t>(at<uint32_t>(mgr, 4), (at<uint32_t>(mgr, 0x0C) != 0 ? 1u : 0u) * 4);
+    at<uint16_t>(button, 0x22) = 1;
+    at<uint8_t>(button, 0x5A) = 1;
+    mgr = title_global<uint32_t>(0x0095F900);
+    const uint32_t index = at<uint32_t>(mgr, 0x0C) != 0 ? 1u : 0u;
+    const uint32_t list = at<uint32_t>(mgr, 4);
+    return CallRegs(0x0031F4B0, {{kEax, WithAl(mgr, 1)}, {kEcx, index}, {kEdx, list}, {kEsi, at<uint32_t>(mgr, 0x0C)},
+                                 {kEdi, at<uint32_t>(list, index * 4)}}, {});
+}
+}  // namespace
+}  // namespace
+
+// the menu in ecx, the key (ret 4)
+DECOMP_FUNC(00338C40) {
+    ctx.eax = decomp::CreateProfileMenu_HandleSelect(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+// the menu in esi
+DECOMP_FUNC(00338B70) {
+    ctx.eax = decomp::CreateProfileMenu_Finish(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in ecx, the slot in eax
+DECOMP_FUNC(00337F00) {
+    ctx.eax = decomp::AutosaveMenu_SelectSlot(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from fe_profile.cpp ----
+// The create profile screen's keyboard, decompiled: its letter keys switched between lower and upper case.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+
+// a call that leaves eax, ecx and edx as the callee leaves them (the caller reads them on); the regs set first
+uint32_t CallLeave(uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+    return c.eax;
+}
+
+// CreateProfileMenu_ToggleCase: the keyboard's case flag (+0x1a8) flipped and its 26 letter keys (items 10 to 35 of
+// the menu's +4) given their letter (+0x30 text): lower case when the flag was set, else upper. The one-letter text
+// is built in the game's own frame (a word below the return address, its slot first holding ecx), so the keys get
+// the same pointer; eax and edx as the last call leaves them, ecx that frame word
+void CreateProfileMenu_ToggleCase(uint32_t menu) {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    const uint32_t slot = entry - 4;  // the game's push ecx
+    kernel::W32(slot, c.ecx);
+    kernel::G<uint8_t>(entry - 1) = 0;
+    const uint32_t text = entry - 2;
+    const bool was_lower = at<uint8_t>(menu, 0x1A8) != 0;
+    at<uint8_t>(menu, 0x1A8) = was_lower ? 0 : 1;
+    c.esp = entry - 8;  // the game's depth at its calls (push ecx, push ebx)
+    for (uint32_t key = 10; key <= 0x23; key++) {
+        kernel::G<uint8_t>(text) = uint8_t(key + (was_lower ? 0x57 : 0x37));
+        const uint32_t item = at<uint32_t>(at<uint32_t>(menu, 4), key * 4);
+        const uint32_t vt = at<uint32_t>(item, 0);
+        if (was_lower)
+            CallLeave(at<uint32_t>(vt, 0x30), {{&X86Context::ecx, item}, {&X86Context::edx, vt}, {&X86Context::eax, text}},
+                      {text});
+        else
+            CallLeave(at<uint32_t>(vt, 0x30), {{&X86Context::ecx, item}, {&X86Context::eax, vt}, {&X86Context::edx, text}},
+                      {text});
+    }
+    c.esp = entry;
+    c.ecx = kernel::R32(slot);
+}
+}  // namespace
+}  // namespace
+
+// the menu in esi
+DECOMP_FUNC(0030D4C0) {
+    decomp::CreateProfileMenu_ToggleCase(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}

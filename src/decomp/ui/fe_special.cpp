@@ -1,0 +1,678 @@
+// ui / fe_special: decompiled functions of this engine module, gathered from the batches they were done in
+// (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
+// (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
+#include "decomp/decomp.h"
+
+// ---- from fe_construct.cpp ----
+// The front end's menus built, decompiled: the base menu's and the grid menu's set-up, the screen manager's, and the
+// constructors of the front end's menus (each a menu set up for its owner, its vtable and its own fields cleared),
+// the dialog, the dialog manager and the front end's root. FrontEndMenu_Construct calls each constructor with the
+// new object in ecx and its owner (the screen manager) in eax; the object comes back in eax.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+constexpr uint32_t kAlloc16 = 0x00042C30;      // the same, 16-byte aligned (size)
+
+// a virtual method with this in ecx and no arguments; its answer in eax
+uint32_t Method(uint32_t self, uint32_t slot) {
+    return CallReg(&X86Context::ecx, self, at<uint32_t>(at<uint32_t>(self, 0), slot), {});
+}
+
+// zeros in count bytes at offsets of the object
+void Zero32(uint32_t self, std::initializer_list<uint32_t> offsets) {
+    for (uint32_t o : offsets) at<uint32_t>(self, o) = 0;
+}
+void Zero8(uint32_t self, std::initializer_list<uint32_t> offsets) {
+    for (uint32_t o : offsets) at<uint8_t>(self, o) = 0;
+}
+}  // namespace
+uint32_t UIMenu_Init(uint32_t self, int32_t count, uint32_t owner, uint32_t width, uint32_t height, uint16_t word,
+                     uint32_t flags);
+uint32_t UIGridMenu_Init(uint32_t self, int32_t count, uint32_t owner, uint32_t flags);
+namespace {
+
+// the usual front-end menu: count items, 320 by 240, word 8, no flags
+void MenuInit(uint32_t self, uint32_t owner, int32_t count) { UIMenu_Init(self, count, owner, 0x140, 0xF0, 8, 0); }
+
+void SetXmm0(float v) { t_ctx->xmm[0].f[0] = v, t_ctx->xmm[0].u[1] = t_ctx->xmm[0].u[2] = t_ctx->xmm[0].u[3] = 0; }
+}  // namespace
+uint32_t LiveMenu_Construct(uint32_t self, uint32_t owner, uint32_t vtable, uint8_t mode, bool flag);
+uint32_t MainMenu_Construct(uint32_t self, uint32_t owner, uint32_t vtable);
+
+// SpecialMaterialsMenu_Construct (5 items, vtable 0x00828ac0)
+uint32_t SpecialMaterialsMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 5);
+    Zero32(self, {0x34, 0x38, 0x4C, 0x50, 0x54, 0x58, 0x40, 0x44, 0x48, 0x60, 0x64});
+    at<uint32_t>(self, 0) = 0x00828AC0;
+    at<uint8_t>(self, 0x33) = 5;
+    at<uint32_t>(self, 0x5C) = 0xFFFFFFFF;
+    return self;
+}
+
+// ChapterMenu_Construct (a grid of 14, vtable 0x008299f0; flag 0x80; three floats from 0x0083066c, 0x0083ec64,
+// 0x00830f60)
+uint32_t ChapterMenu_Construct(uint32_t self, uint32_t owner) {
+    UIGridMenu_Init(self, 0x0E, owner, 0);
+    at<uint8_t>(self, 0x2A) |= 0x80;
+    at<float>(self, 0x19C) = g(0x0083066C);
+    at<float>(self, 0x1A0) = g(0x0083EC64);
+    Zero32(self, {0x38, 0x34, 0x18C, 0x190, 0x194, 0x1AC, 0x1B4});
+    Zero8(self, {0x1A8, 0x1B0});
+    at<uint32_t>(self, 0) = 0x008299F0;
+    at<uint8_t>(self, 0x33) = 5;
+    at<float>(self, 0x1A4) = g(0x00830F60);
+    SetXmm0(g(0x00830F60));
+    return self;
+}
+
+// SpecialConceptMenu_Construct (6 items, vtable 0x00829ed8)
+uint32_t SpecialConceptMenu_Construct(uint32_t self, uint32_t owner) {
+    MenuInit(self, owner, 6);
+    Zero32(self, {0x34, 0x38, 0x3C, 0x128, 0x12C, 0x48, 0x4C});
+    at<uint8_t>(self, 0x40) = 0;
+    at<uint32_t>(self, 0) = 0x00829ED8;
+    at<uint8_t>(self, 0x33) = 5;
+    at<uint32_t>(self, 0x44) = 0xFFFFFFFF;
+    Zero32(self, {0x130, 0x134, 0x138, 0x13C, 0x140, 0x144});
+    return self;
+}
+}  // namespace
+#define MENU_CTOR(addr, call)                 \
+    DECOMP_FUNC(addr) {                       \
+        const uint32_t self = ctx.ecx;        \
+        const uint32_t owner = ctx.eax;       \
+        ctx.eax = (call);                     \
+        (void)self, (void)owner;              \
+        decomp::ReturnCdecl(ctx);             \
+    }
+MENU_CTOR(00223ED0, decomp::LiveMenu_Construct(self, owner, 0x0083C7E0, 5, true))
+MENU_CTOR(00331210, decomp::MainMenu_Construct(self, owner, 0x00829410))
+MENU_CTOR(003305E0, decomp::SpecialMaterialsMenu_Construct(self, owner))
+MENU_CTOR(00333380, decomp::ChapterMenu_Construct(self, owner))
+MENU_CTOR(00330560, decomp::SpecialConceptMenu_Construct(self, owner))
+
+// ---- from fe_draw.cpp ----
+// The front end's menus drawn and updated: the menu's items (all, or a scrolling window of them), a panel's pictures
+// and texts, the dialog, the background movie's frame and each screen's own draw (the loading screens, pause, the
+// options screens, bonus characters, the Live menus), decompiled.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// A UIMenu (ui_menu.cpp): +4 its items (an array of pointers), +0x1c a timer, +0x20 its first shown item, +0x22 the
+// selected one, +0x26 the item count, +0x28 how many are shown at once (all 16-bit), +0x2a its flags (bit 0 a
+// scrolling window, bit 1 the window wraps, bit 6 hidden items skipped, bit 7 the timer runs, bit 8 a short timer),
+// +0x32 a byte (0xff: the timer stopped), +0x34 its panel. An item: vtable +0x0c draw, +0x10 update (the time),
+// +0x24 whether hidden (al). A panel: +0 its pictures, +8 their count, +0xc its texts, +0x14 their count, +0x18 a
+// picture not drawn, +0x1c texts hidden. UI objects: vtable +0x3c draw, +0x44 draw (a text; al whether it drew
+// nothing), +0x58 set layer, +0x6c set label, +0x7c set alpha. Every method is thiscall; the vtable goes to the
+// callee in the register the game's code loads it into.
+namespace decomp {
+namespace {
+
+constexpr uint32_t kListAddQuad = 0x0005E270;   // nglListAddQuad (quad; cdecl)
+constexpr uint32_t kSubtitles = 0x0030FCA0;     // the background movie's subtitles drawn
+constexpr uint32_t kMovieTexture = 0x000CF100;  // a movie's frame texture (ecx the movie)
+constexpr uint32_t kNoMovie = 0x0095F916;       // the background movie off
+constexpr uint32_t kMovie = 0x0095F454;         // the background movie
+constexpr uint32_t kMovieQuad = 0x0095F458;     // the quad it is drawn on
+
+// a method of a UI object by its vtable slot (thiscall), the vtable in eax (or in edx, eax then as given)
+uint32_t Method_fe_draw(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> args = {}) {
+    const uint32_t vtable = at<uint32_t>(object, 0);
+    return CallRegs(at<uint32_t>(vtable, slot), {{&X86Context::ecx, object}, {&X86Context::eax, vtable}}, args);
+}
+uint32_t MethodEdx(uint32_t object, uint32_t slot, uint32_t eax, std::initializer_list<uint32_t> args = {}) {
+    const uint32_t vtable = at<uint32_t>(object, 0);
+    return CallRegs(at<uint32_t>(vtable, slot), {{&X86Context::ecx, object}, {&X86Context::eax, eax}, {&X86Context::edx, vtable}}, args);
+}
+
+// the game's stack depth for the calls made in a scope (the registers its code pushed)
+struct Depth {
+    uint32_t entry;
+    explicit Depth(uint32_t bytes) : entry(t_ctx->esp) { t_ctx->esp = entry - bytes; }
+    ~Depth() { t_ctx->esp = entry; }
+};
+}  // namespace
+uint32_t UIMenu_Draw(uint32_t menu, uint32_t eax);
+uint32_t Panel_Draw(uint32_t panel);
+namespace {
+
+// Panel_Draw and UIMenu_Draw as the game's code calls them (a call: its return address below the caller's esp)
+uint32_t CallPanelDraw(uint32_t panel) {
+    Depth ret(4);
+    return Panel_Draw(panel);
+}
+}  // namespace
+uint32_t DrawMovieFrame(uint32_t eax);
+uint32_t LiveMenu_Draw(uint32_t menu, uint32_t eax);
+}  // namespace
+
+DECOMP_FUNC(00222750) {
+    ctx.eax = decomp::LiveMenu_Draw(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from fe_input.cpp ----
+// The front end's menus answering the pad: up, down, left, right, A and back on the bonus, special, gameplay,
+// controller, pause and advanced options screens, what each does when it is left or shown again (its selection
+// restored), and the small helpers that drop a bonus screen's loaded picture, decompiled.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Every screen is a UIMenu (ui_menu.cpp, fe_draw.cpp): +8 its screen manager, +0x22 the selected item (16-bit), +0x38
+// its help bar. Its vtable: +0x10 refresh, +0x88 select (index, flag), +0xb0 / +0xb4 the previous / next item; the
+// handlers sit at +0x40 (shown again), +0x44 (left), +0x50 up, +0x54 down, +0x58 left, +0x5c right, +0x60 A, +0x64
+// back, each thiscall taking one stack argument it does not read. A bonus screen streams one picture at a time from
+// the disc: a texture, the open file's handle and its buffer, which the release helpers drop (the bound textures
+// reset first). The screens' own helpers take the menu in a register (eax, esi, ebx or edi, as the game's code
+// passes it); every method gets the vtable in the register the game's code loads it into.
+namespace decomp {
+namespace {
+
+constexpr uint32_t kResetBindings = 0x00064660;  // nglResetDeviceBindings
+constexpr uint32_t kReleaseTexture = 0x00063630; // nglReleaseTexture (cdecl)
+constexpr uint32_t kCloseFile = 0x000CAC90;      // a pack file closed (cdecl)
+constexpr uint32_t kAlignedFree = 0x000939B0;    // Mem_AlignedFree (cdecl)
+constexpr uint32_t kRestoreSelection = 0x00314B20;  // UIMenu_RestoreSelection (ecx the menu)
+constexpr uint32_t kHelpSelect = 0x0082B854;     // the help bar's text while a bonus item is looked at
+
+constexpr uint32_t X86Context::*kEax = &X86Context::eax;
+constexpr uint32_t X86Context::*kEcx = &X86Context::ecx;
+constexpr uint32_t X86Context::*kEsi = &X86Context::esi;
+
+// a method of a UI object by its vtable slot (thiscall), the vtable in eax (or in edx, eax then as given)
+uint32_t Method_fe_input(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> args = {}) {
+    const uint32_t vtable = at<uint32_t>(object, 0);
+    return CallRegs(at<uint32_t>(vtable, slot), {{kEcx, object}, {kEax, vtable}}, args);
+}
+uint32_t MethodEdx_fe_input(uint32_t object, uint32_t slot, uint32_t eax, std::initializer_list<uint32_t> args = {}) {
+    const uint32_t vtable = at<uint32_t>(object, 0);
+    return CallRegs(at<uint32_t>(vtable, slot), {{kEcx, object}, {kEax, eax}, {&X86Context::edx, vtable}}, args);
+}
+
+// the game's stack depth for the life of the scope with one register pushed there, as the game's push does
+struct Pushed {
+    uint32_t saved;
+    explicit Pushed(uint32_t value) : saved(t_ctx->esp) {
+        t_ctx->esp -= 4;
+        kernel::W32(t_ctx->esp, value);
+    }
+    ~Pushed() { t_ctx->esp = saved; }
+};
+
+int32_t Selected(uint32_t menu) { return at<int16_t>(menu, 0x22); }
+
+// eax with its low byte loaded from a flag, as the game's mov al does
+uint32_t WithAl(uint32_t eax, uint8_t al) { return (eax & ~0xFFu) | al; }
+
+// a screen's helper taking the menu in eax (esi the menu too, as the game's code leaves it)
+uint32_t Helper(uint32_t fn, uint32_t menu) { return CallRegs(fn, {{kEax, menu}, {kEsi, menu}}, {}); }
+
+// a screen's helper taking the menu in esi, eax as the game's code leaves it
+uint32_t HelperEsi(uint32_t fn, uint32_t menu, uint32_t eax) { return CallRegs(fn, {{kEax, eax}, {kEsi, menu}}, {}); }
+
+// a bonus picture dropped: the bound textures reset, the texture released (the pointer cleared when clear_texture),
+// the file closed and its buffer freed when one is open, the buffer pointer cleared; eax the last call's or value read
+uint32_t ReleaseImage(uint32_t menu, uint32_t texture, uint32_t file, uint32_t buffer, bool clear_texture) {
+    uint32_t eax = Call(kResetBindings, {});
+    eax = at<uint32_t>(menu, texture);
+    if (eax != 0) eax = Call(kReleaseTexture, {eax});
+    eax = at<uint32_t>(menu, file);
+    if (clear_texture) at<uint32_t>(menu, texture) = 0;
+    if (eax != 0xFFFFFFFFu) {
+        eax = Call(kCloseFile, {eax});
+        eax = at<uint32_t>(menu, buffer);
+        if (eax != 0) eax = Call(kAlignedFree, {eax});
+    }
+    at<uint32_t>(menu, buffer) = 0;
+    return eax;
+}
+
+// the help bar's text set (its vtable +0x6c), eax the vtable
+uint32_t SetHelp(uint32_t menu, uint32_t text) { return Method_fe_input(at<uint32_t>(menu, 0x38), 0x6C, {text}); }
+
+// the help bar's offset set (its vtable +0x70: x, y), the vtable in edx, eax as given
+uint32_t SetHelpOffset(uint32_t menu, uint32_t x, uint32_t eax) {
+    return MethodEdx_fe_input(at<uint32_t>(menu, 0x38), 0x70, eax, {x, 0});
+}
+
+// the item before or after (vtable +0xb0 / +0xb4); when the selection moved, the picture loaded by load (eax the menu)
+uint32_t MoveThenLoad(uint32_t menu, uint32_t slot, uint32_t load) {
+    Pushed esi(t_ctx->esi);
+    Pushed edi(t_ctx->edi);
+    const int32_t old = Selected(menu);
+    uint32_t eax = Method_fe_input(menu, slot);
+    if (Selected(menu) != old) eax = Helper(load, menu);
+    return eax;
+}
+
+// the special materials' third row (+0x22 == 2) pages its picture (+0x48, 0 to 2), loaded again and refreshed
+uint32_t SpecialMaterialsMenu_Page(uint32_t menu, int32_t step, uint32_t eax) {
+    Pushed esi(t_ctx->esi);
+    if (at<int16_t>(menu, 0x22) != 2) return eax;
+    eax = at<uint32_t>(menu, 0x48);
+    if (step > 0 ? int32_t(eax) >= 2 : int32_t(eax) <= 0) return eax;
+    at<uint32_t>(menu, 0x48) = eax + uint32_t(step);
+    Helper(0x0031A900, menu);  // FE_BonusCEMainLoadImage
+    return Method_fe_input(menu, 0x10);
+}
+
+// A on a bonus item: the help bar shows the picture's text (moved 200 to the right when offset), the picture flag set,
+// the picture loaded by load
+uint32_t BonusMenu_ShowPicture(uint32_t menu, uint32_t flag, bool offset, uint32_t load) {
+    Pushed esi(t_ctx->esi);
+    uint32_t eax = SetHelp(menu, kHelpSelect);
+    if (offset) eax = SetHelpOffset(menu, 0x43480000, eax);  // 200.0f
+    at<uint8_t>(menu, flag) = 1;
+    return Helper(load, menu);
+}
+}  // namespace
+
+// the special materials' list moved, the main picture loaded again (FE_BonusCEMainLoadImage) when it changed
+uint32_t SpecialMaterialsMenu_OnUp(uint32_t menu) { return MoveThenLoad(menu, 0xB0, 0x0031A900); }
+uint32_t SpecialMaterialsMenu_OnDown(uint32_t menu) { return MoveThenLoad(menu, 0xB4, 0x0031A900); }
+uint32_t SpecialMaterialsMenu_OnLeft(uint32_t menu, uint32_t eax) { return SpecialMaterialsMenu_Page(menu, -1, eax); }
+uint32_t SpecialMaterialsMenu_OnRight(uint32_t menu, uint32_t eax) { return SpecialMaterialsMenu_Page(menu, 1, eax); }
+
+// leaving the special materials: their picture dropped (texture +0x64 kept, file +0x5c, buffer +0x60)
+uint32_t SpecialMaterialsMenu_OnLeave(uint32_t menu) {
+    Pushed esi(t_ctx->esi);
+    return ReleaseImage(menu, 0x64, 0x5C, 0x60, false);
+}
+
+// the special concept art moved up or down unless a picture is shown; a newly selected category starts at page 1
+// (+0x130, one per category), the picture loaded (FE_BonusCELoadImage)
+uint32_t SpecialConceptMenu_Move(uint32_t menu, uint32_t slot, uint32_t eax) {
+    Pushed esi(t_ctx->esi);
+    eax = WithAl(eax, at<uint8_t>(menu, 0x40));
+    if (eax & 0xFF) return eax;
+    {
+        Pushed edi(t_ctx->edi);
+        const int32_t old = Selected(menu);
+        Method_fe_input(menu, slot);
+        eax = uint32_t(Selected(menu));
+        if (int32_t(eax) == old) return eax;
+    }
+    const uint32_t page = menu + 0x130 + eax * 4;
+    if (at<uint32_t>(page, 0) == 0) at<uint32_t>(page, 0) = 1;
+    return Helper(0x0031A490, menu);
+}
+
+uint32_t SpecialConceptMenu_OnUp(uint32_t menu, uint32_t eax) { return SpecialConceptMenu_Move(menu, 0xB0, eax); }
+uint32_t SpecialConceptMenu_OnDown(uint32_t menu, uint32_t eax) { return SpecialConceptMenu_Move(menu, 0xB4, eax); }
+
+// right: the category's page forward (0x31a390, eax 1, ecx the menu), the picture loaded
+uint32_t SpecialConceptMenu_OnRight(uint32_t menu, uint32_t eax) {
+    Pushed esi(t_ctx->esi);
+    eax = WithAl(eax, at<uint8_t>(menu, 0x40));
+    if (eax & 0xFF) return eax;
+    CallRegs(0x0031A390, {{kEax, 1}, {kEcx, menu}, {kEsi, menu}}, {});
+    return Helper(0x0031A490, menu);
+}
+
+// left: the category's page back by one, not below 1 (refreshed when it moved), the picture loaded
+uint32_t SpecialConceptMenu_OnLeft(uint32_t menu, uint32_t eax) {
+    Pushed esi(t_ctx->esi);
+    eax = WithAl(eax, at<uint8_t>(menu, 0x40));
+    if (eax & 0xFF) return eax;
+    const uint32_t page = menu + 0x130 + uint32_t(Selected(menu)) * 4;
+    if (int32_t(at<uint32_t>(page, 0)) > 1) {
+        at<uint32_t>(page, 0) -= 1;
+        MethodEdx_fe_input(menu, 0x10, page);
+    }
+    return Helper(0x0031A490, menu);
+}
+
+// A: the picture shown (flag +0x40, FE_BonusCELoadImage)
+uint32_t SpecialConceptMenu_OnA(uint32_t menu) { return BonusMenu_ShowPicture(menu, 0x40, false, 0x0031A490); }
+
+// leaving the special concept art: the picture dropped (texture +0x4c cleared, file +0x44, buffer +0x48), the first
+// item selected
+uint32_t SpecialConceptMenu_OnLeave(uint32_t menu) {
+    Pushed esi(t_ctx->esi);
+    ReleaseImage(menu, 0x4C, 0x44, 0x48, true);
+    return Method_fe_input(menu, 0x88, {0, 1});
+}
+
+// the special concept art shown again: the first item selected at page 1, no picture, the category texts
+// (FE_BonusArtCategoryLabel, the menu in esi) and the picture loaded, the selection restored
+uint32_t SpecialConceptMenu_RestoreSelection(uint32_t menu) {
+    uint32_t eax;
+    {
+        Pushed esi(t_ctx->esi);
+        const uint32_t vtable = at<uint32_t>(menu, 0);
+        at<int16_t>(menu, 0x22) = 0;
+        at<uint32_t>(menu, 0x130) = 1;
+        eax = CallRegs(at<uint32_t>(vtable, 0x88), {{kEcx, menu}, {kEax, vtable}}, {0, 1});
+        at<uint8_t>(menu, 0x40) = 0;
+        eax = HelperEsi(0x0030C070, menu, eax);
+        eax = Helper(0x0031A490, menu);
+    }
+    return CallRegs(kRestoreSelection, {{kEcx, menu}, {kEsi, menu}, {kEax, eax}}, {});
+}
+}  // namespace
+#define FE_HANDLER(addr, call)       \
+    DECOMP_FUNC(addr) {              \
+        ctx.eax = decomp::call;      \
+        ctx.esp += 4 + 4;            \
+    }
+FE_HANDLER(0031AAB0, SpecialMaterialsMenu_OnUp(ctx.ecx))
+FE_HANDLER(0031AA80, SpecialMaterialsMenu_OnDown(ctx.ecx))
+FE_HANDLER(0031AA50, SpecialMaterialsMenu_OnLeft(ctx.ecx, ctx.eax))
+FE_HANDLER(0031AA20, SpecialMaterialsMenu_OnRight(ctx.ecx, ctx.eax))
+FE_HANDLER(00312340, SpecialMaterialsMenu_OnLeave(ctx.ecx))
+FE_HANDLER(0031A800, SpecialConceptMenu_OnUp(ctx.ecx, ctx.eax))
+FE_HANDLER(0031A7B0, SpecialConceptMenu_OnDown(ctx.ecx, ctx.eax))
+FE_HANDLER(0031A770, SpecialConceptMenu_OnLeft(ctx.ecx, ctx.eax))
+FE_HANDLER(0031A750, SpecialConceptMenu_OnRight(ctx.ecx, ctx.eax))
+FE_HANDLER(00013630, SpecialConceptMenu_OnA(ctx.ecx))
+FE_HANDLER(003122E0, SpecialConceptMenu_OnLeave(ctx.ecx))
+
+DECOMP_FUNC(0031A8C0) {
+    ctx.eax = decomp::SpecialConceptMenu_RestoreSelection(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from fe_menus.cpp ----
+// The front end's menus (pause, loading, options, bonus, profile, special materials and the rest): their destructors,
+// decompiled. Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under
+// GPL-3.0); the code is rebuilt from the game's own code.
+//
+// Every one of these menus is a UIMenu (ui_menu.cpp) with a panel of pictures and texts and up to three child
+// objects of its own. Each destructor (the menu in eax) puts its vtable back, deletes the panel and the children
+// (some of them clearing the pointers as they go), then destroys the menu; each deleting destructor (thiscall, the
+// flags on the stack) calls it and frees the menu on request.
+namespace decomp {
+uint32_t Panel_Delete(uint32_t panel);;
+uint32_t UIMenu_Dtor(uint32_t menu);;
+namespace {
+
+struct Child {
+    uint32_t offset;
+    bool clear;  // the pointer set to 0 once deleted
+};
+
+// a menu's own vtable, its panel deleted (the pointer cleared after when clear_panel), its children deleted (each
+// through its deleting destructor, flags 1), then the UIMenu destructor; eax the menu items' free
+uint32_t FrontEndMenu_Dtor(uint32_t menu, uint32_t vtable, uint32_t panel_offset, bool clear_panel,
+                           std::initializer_list<Child> children) {
+    at<uint32_t>(menu, 0) = vtable;
+    if (const uint32_t panel = at<uint32_t>(menu, panel_offset)) {
+        Panel_Delete(panel);
+        if (clear_panel) at<uint32_t>(menu, panel_offset) = 0;
+    }
+    for (const Child& c : children) {
+        if (const uint32_t child = at<uint32_t>(menu, c.offset)) {
+            CallReg(&X86Context::ecx, child, at<uint32_t>(at<uint32_t>(child, 0), 0), {1});
+            if (c.clear) at<uint32_t>(menu, c.offset) = 0;
+        }
+    }
+    return UIMenu_Dtor(menu);
+}
+}  // namespace
+
+// panel +0x38, child +0x34
+uint32_t SinglePlayerMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00829410, 0x38, false, {{0x34, false}}); }
+
+// panel +0x34, child +0x38
+uint32_t DifficultyMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828C50, 0x34, false, {{0x38, false}}); }
+
+// panel +0x34
+uint32_t ChapterMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x008299F0, 0x34, false, {}); }
+
+// panel +0x34, child +0x38
+uint32_t SpecialMaterialsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828AC0, 0x34, false, {{0x38, false}}); }
+
+// panel +0x34 (cleared), child +0x38 (cleared)
+uint32_t SpecialConceptMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00829ED8, 0x34, true, {{0x38, true}}); }
+}  // namespace
+
+// the destructors: the menu in eax
+DECOMP_FUNC(000125B0) {
+    ctx.eax = decomp::SinglePlayerMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00012EA0) {
+    ctx.eax = decomp::DifficultyMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00013460) {
+    ctx.eax = decomp::ChapterMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(000134E0) {
+    ctx.eax = decomp::SpecialMaterialsMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00013580) {
+    ctx.eax = decomp::SpecialConceptMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the deleting destructors: the menu in ecx, the flags on the stack (ret 4); they return the menu
+DECOMP_FUNC(00012620) {
+    const uint32_t menu = ctx.ecx;
+    decomp::SinglePlayerMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00012F60) {
+    const uint32_t menu = ctx.ecx;
+    decomp::DifficultyMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(000134C0) {
+    const uint32_t menu = ctx.ecx;
+    decomp::ChapterMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00013560) {
+    const uint32_t menu = ctx.ecx;
+    decomp::SpecialMaterialsMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00013650) {
+    const uint32_t menu = ctx.ecx;
+    decomp::SpecialConceptMenu_Dtor(menu);
+    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
+    ctx.eax = menu;
+    ctx.esp += 4 + 4;
+}
+
+// ---- from fe_options.cpp ----
+// The front end's options and profile screens, decompiled: the options and gameplay screens' selection restored (with
+// the background movie opened once), the advanced options' resume, the single player screen's update, an option
+// item's next value, the create profile screen's select and finish, the autosave slot.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+constexpr uint32_t kMenuUpdate = 0x00314BA0;        // UIMenu_Update (ecx the menu, the time)
+constexpr uint32_t kLoadingPump = 0x00331FB0;       // SCR_LoadingPump
+
+// the game's stack depth below the entry esp for the life of the scope (its pushes and locals), so the calls run on
+// the same stack addresses as in the game (some callees keep a stack address in a global)
+struct Depth_fe_options {
+    uint32_t saved;
+    explicit Depth_fe_options(uint32_t bytes) : saved(t_ctx->esp) { t_ctx->esp -= bytes; }
+    ~Depth_fe_options() { t_ctx->esp = saved; }
+};
+
+// SinglePlayerMenu_Update: the loading pump run; unless the front end is shut (0x95f91e) the menu updated and its
+// +0x44 flag cleared
+uint32_t SinglePlayerMenu_Update(uint32_t menu, uint32_t time) {
+    Depth_fe_options d(4);  // push esi
+    uint32_t eax = CallRegs(kLoadingPump, {{kEcx, menu}, {kEsi, menu}}, {});
+    eax = WithAl(eax, title_global<uint8_t>(0x0095F91E));
+    if (eax & 0xFF) return eax;
+    eax = CallRegs(kMenuUpdate, {{kEcx, menu}, {kEsi, menu}}, {time});
+    at<uint8_t>(menu, 0x44) = 0;
+    return eax;
+}
+}  // namespace
+}  // namespace
+
+// the menu in ecx, the time (ret 4)
+DECOMP_FUNC(00336460) {
+    ctx.eax = decomp::SinglePlayerMenu_Update(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 8;
+}
+
+// ---- from fe_screens.cpp ----
+// The front end's screens shown again (their selection restored): the generic UIMenu one, the mission loading
+// screens with their mission ranges, the bonus characters' labels, the special concept art's pages and the chapter
+// menu's left and right, decompiled.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Every screen is a UIMenu (ui_menu.cpp): +0 the vtable, +4 its items, +0x22 the selected item and +0x24 the one to
+// fall back to (16-bit, -1 none), +0x2a flags, +0x32 a byte reset to 0xff. Menu vtable: +0x10 refresh, +0x1c, +0x34
+// (nothing selectable), +0x88 select (index, flag), +0x8c. Item vtable: +0x20 enable (flag), +0x24 whether it refuses
+// selection (al), +0x30 text, +0x6c text, +0x7c alpha, +0x9c a float. Every call gets the registers the game's code
+// leaves at it (the vtable in eax or edx, the object in ecx, the menu in esi, edi or ebx as the game keeps it).
+namespace decomp {
+namespace {
+constexpr uint32_t X86Context::*kEdx = &X86Context::edx;
+constexpr uint32_t X86Context::*kEdi = &X86Context::edi;
+
+uint32_t Vtable(uint32_t object) { return at<uint32_t>(object, 0); }
+uint32_t Slot(uint32_t object, uint32_t slot) { return at<uint32_t>(Vtable(object), slot); }
+
+// the chapter menu moved right or left: with its intro on (+0x1b0) the intro step (+0x1b4) advances past the given
+// steps; unless at the edge item, the grid moved (move, edi the old item) and on a change the old and new items kept
+// (+0x194, +0x190), the slide flag (+0x1a8) set, the new item's +0x9c value (x87) stored at +0x198 and the menu
+// refreshed. eax the last call's, or the caller's with the intro step or the selection in it
+uint32_t ChapterMenu_Move(uint32_t menu, uint32_t eax, std::initializer_list<uint32_t> steps, int16_t edge,
+                          uint32_t move) {
+    X86Context& ctx = *t_ctx;
+    Pushed esi(ctx.esi);
+    const uint8_t intro = at<uint8_t>(menu, 0x1B0);
+    eax = (eax & ~0xFFu) | intro;
+    if (intro) {
+        eax = at<uint32_t>(menu, 0x1B4);
+        for (uint32_t s : steps) {
+            if (eax == s) {
+                at<uint32_t>(menu, 0x1B4) = ++eax;
+                break;
+            }
+        }
+    }
+    eax = (eax & 0xFFFF0000u) | at<uint16_t>(menu, 0x22);
+    if (int16_t(eax) == edge) return eax;
+    Pushed edi(ctx.edi);
+    const uint32_t old = uint32_t(int32_t(int16_t(eax)));
+    CallRegs(move, {{kEcx, menu}, {kEax, eax}, {kEsi, menu}, {kEdi, old}}, {});
+    const uint32_t now = uint32_t(int32_t(at<int16_t>(menu, 0x22)));
+    if (now == old) return now;
+    at<uint32_t>(menu, 0x190) = now;
+    at<uint32_t>(menu, 0x194) = old;
+    at<uint8_t>(menu, 0x1A8) = 1;
+    const uint32_t item = at<uint32_t>(menu + now * 4, 0x74);
+    CallRegs(Slot(item, 0x9C), {{kEcx, item}, {kEax, item}, {kEdx, Vtable(item)}, {kEsi, menu}, {kEdi, old}}, {});
+    const float value = float(X87_ST(0));
+    x87_pop(ctx);
+    at<float>(menu, 0x198) = value;
+    const uint32_t vt = Vtable(menu);
+    return CallRegs(at<uint32_t>(vt, 0x10), {{kEcx, menu}, {kEax, vt}, {kEsi, menu}, {kEdi, old}}, {});
+}
+
+// right: the intro steps 6, 7, 9 and 11 advance, the last item 13 (UIGridMenu_MoveRight)
+uint32_t ChapterMenu_OnRight(uint32_t menu, uint32_t eax) {
+    return ChapterMenu_Move(menu, eax, {6, 7, 9, 0x0B}, 0x0D, 0x003148B0);
+}
+
+// left: the intro steps 4 and 5 advance, the first item 0 (UIGridMenu_MoveLeft)
+uint32_t ChapterMenu_OnLeft(uint32_t menu, uint32_t eax) {
+    return ChapterMenu_Move(menu, eax, {4, 5}, 0, 0x00314920);
+}
+}  // namespace
+}  // namespace
+
+// the chapter menu's handlers: the menu in ecx, one stack argument not read (ret 4)
+DECOMP_FUNC(0031AE10) {
+    ctx.eax = decomp::ChapterMenu_OnRight(ctx.ecx, ctx.eax);
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(0031AE90) {
+    ctx.eax = decomp::ChapterMenu_OnLeft(ctx.ecx, ctx.eax);
+    ctx.esp += 4 + 4;
+}
+
+// ---- from fe_special.cpp ----
+// The chapter menu's hidden unlock, decompiled: a button pressed in the right order on the chapter screen.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+
+// a call that leaves eax, ecx and edx as the callee leaves them (the caller reads them on); the regs set first
+uint32_t CallLeave(uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[5] = {c.ebx, c.esi, c.edi, c.ebp, c.esp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        kernel::W32(c.esp, *--p);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+    return c.eax;
+}
+
+// ChapterMenu_OnButton100: with the sequence armed (+0x1b0), the step (+0x1b4) at 8 or 10 moves on; at 12 every
+// chapter is opened: the chapter reached 0x8dce44 set to 14 and the unlock flag 0x8dce54 set, then each of the 14
+// lock pictures (+0x3c on) hidden (+0x7c with 0) and each item (the menu's +4) enabled (+0x20 with 0). The registers
+// as the last call leaves them, or eax the step
+void ChapterMenu_OnButton100(uint32_t menu) {
+    X86Context& c = *t_ctx;
+    if (at<uint8_t>(menu, 0x1B0) == 0) {
+        c.eax = (c.eax & ~0xFFu) | 0;
+        return;
+    }
+    const uint32_t step = at<uint32_t>(menu, 0x1B4);
+    c.eax = step;
+    if (step == 8 || step == 10) {
+        at<uint32_t>(menu, 0x1B4) = step + 1;
+        c.eax = step + 1;
+        return;
+    }
+    if (step != 12) return;
+    title_global<uint32_t>(0x008DCE44) = 0x0E;
+    title_global<uint8_t>(0x008DCE54) = 1;
+    for (uint32_t i = 0; i < 14; i++) {
+        const uint32_t lock = at<uint32_t>(menu, 0x3C + i * 4);
+        CallLeave(at<uint32_t>(Vtable(lock), 0x7C), {{&X86Context::ecx, lock}, {&X86Context::eax, Vtable(lock)}}, {0});
+        const uint32_t item = at<uint32_t>(at<uint32_t>(menu, 4), i * 4);
+        CallLeave(at<uint32_t>(Vtable(item), 0x20), {{&X86Context::ecx, item}, {&X86Context::edx, Vtable(item)}}, {0});
+    }
+}
+}  // namespace
+}  // namespace
+
+// the menu in ecx, the button on the stack (ret 4)
+DECOMP_FUNC(0030CC20) {
+    decomp::ChapterMenu_OnButton100(ctx.ecx);
+    ctx.esp += 4 + 4;
+}

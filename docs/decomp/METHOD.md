@@ -5,7 +5,7 @@
 2. **Read the reference.** Find the function in SmokeDoggy044's engine by its address, if he has it.
 3. **Compare with the game.** Read the recomp's translation of the same address in `generated/game` line by line and
    check every value, address, branch and call against the reference. Where the two differ, the game's code wins.
-4. **Write it** in `src/decomp`, with the game's names, using the helpers in `decomp.h`:
+4. **Write it** in `src/decomp/<system>/<module>.cpp` (INDEX.md), with the game's names, using the helpers in `decomp.h`:
    - `title_global<T>(va)`, `g(va)`, `at<T>(addr, off)`: the game's globals, constants and structure fields
    - `Call`, `CallEax`, `CallReg`: calls into functions not yet decompiled
    - `Arg`, `ArgF`: the arguments the game passed in

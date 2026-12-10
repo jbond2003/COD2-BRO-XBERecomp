@@ -1,0 +1,3103 @@
+// ui / ui_menu: decompiled functions of this engine module, gathered from the batches they were done in
+// (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
+// (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
+#include "decomp/decomp.h"
+#include "decomp/regs.h"
+#include <utility>
+
+// ---- from cl_draw.cpp ----
+// The client's small screen draws, decompiled: a console character, the loading icon, the front end's pillarbox
+// bars, and the console's typed characters filtered.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// A front-end quad is a 0x64-byte record on the stack: set up (0x5ddb0), placed (0x5ded0: x0, y0, x1, y1), given a
+// texture (0x5de20), colour (0x5deb0), alpha (0x5df20) or blend mode (0x5de40), then drawn (0x5e270).
+namespace decomp {
+namespace {
+
+constexpr uint32_t kQuadInit = 0x0005DDB0;
+constexpr uint32_t kQuadRect = 0x0005DED0;
+constexpr uint32_t kQuadColor = 0x0005DEB0;
+constexpr uint32_t kQuadAlpha = 0x0005DF20;
+constexpr uint32_t kQuadDraw = 0x0005E270;
+
+// UI_DrawPillarboxBars (a menu on the stack, ret 4): two black bars, 0 to 80 and 560 to 640, the full height, their
+// alpha the menu's picture's (+0xc, vtable +0x28, on the x87 stack) less 100
+uint32_t UI_DrawPillarboxBars(uint32_t menu) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t quad = entry - 0x64;
+    ctx.esp = quad;
+    Call(kQuadInit, {quad});
+    const uint32_t picture = at<uint32_t>(menu, 0xC);
+    CallReg(&X86Context::ecx, picture, at<uint32_t>(at<uint32_t>(picture, 0), 0x28), {});
+    X87_ST(0) = x87_prec(ctx, X87_ST(0) - double(g(0x0083EB90)));
+    const float alpha = float(X87_ST(0));
+    x87_pop(ctx);
+    Call(kQuadAlpha, {quad, Bits(alpha)});
+    Call(kQuadRect, {quad, 0, 0, 0x42A00000, 0x43F00000});
+    Call(kQuadColor, {quad, 0xFF000000});
+    Call(kQuadDraw, {quad});
+    Call(kQuadRect, {quad, 0x440C0000, 0, 0x44200000, 0x43F00000});
+    const uint32_t r = Call(kQuadDraw, {quad});
+    ctx.esp = entry;
+    return r;
+}
+}  // namespace
+}  // namespace
+
+// the menu on the stack (ret 4)
+DECOMP_FUNC(00310E10) {
+    ctx.eax = decomp::UI_DrawPillarboxBars(decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// ---- from eng_small3.cpp ----
+// Small engine and game functions (a1, third batch): float helpers through the engine's function table, animation
+// names, entity weapons and UI text tokens.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written instruction for instruction (each line has the instruction it comes from): every register the game's code
+// sets is set the same way, pushes land where the game's do, calls are made with the game's return addresses, and the
+// branches are the game's (a goto to the label of each instruction it jumps to).
+namespace decomp {
+namespace {
+using namespace regs;
+
+// UI_TranslateButtonToken: a '~' token of the text at edi turned into a button image: each known token name (pairs from 0x82d7b4 down) tried with 0x30f9b0 until one matches, its value returned (0 for text not starting with '~')
+void UI_TranslateButtonToken(X86Context& c) {
+    Push(c, c.ecx);  // 00315620 push ecx
+    if (uint32_t(R8(c.edi)) != 0x7Eu) {  // 00315624 jz 0x0031562A
+        c.eax = 0u;  // 00315626 xor eax, eax
+        c.ecx = Pop(c);  // 00315628 pop ecx
+        return Ret(c);  // 00315629 ret
+    }
+    c.eax = c.esp;  // 0031562A lea eax, [esp]
+    Push(c, c.eax);  // 0031562D push eax
+    Push(c, 0x82D7BCu);  // 0031562E push 0x82D7BC
+    Push(c, c.esi);  // 00315633 push esi
+    c.eax = 0x82D7B4u;  // 00315634 mov eax, 0x82D7B4
+    c.ecx = c.edi;  // 00315639 mov ecx, edi
+    W32(c.esi, 0x82DFEBu);  // 0031563B mov dword ptr [esi], 0x82DFEB
+    CallAt(c, 0x0030F9B0, 0x00315646);  // 00315641 call 0x0030F9B0
+    c.esp = c.esp + 0xCu;  // 00315646 add esp, 0x0C
+    if ((c.eax & 0xFF) == 0) goto loc_00315652;  // 0031564B jz 0x00315652
+loc_0031564D:
+    c.eax = R32(c.esp);  // 0031564D mov eax, [esp]
+    c.ecx = Pop(c);  // 00315650 pop ecx
+    return Ret(c);  // 00315651 ret
+loc_00315652:
+    c.ecx = c.esp;  // 00315652 lea ecx, [esp]
+    Push(c, c.ecx);  // 00315655 push ecx
+    Push(c, 0x82D7B0u);  // 00315656 push 0x82D7B0
+    Push(c, c.esi);  // 0031565B push esi
+    c.eax = 0x82D7A8u;  // 0031565C mov eax, 0x82D7A8
+    c.ecx = c.edi;  // 00315661 mov ecx, edi
+    CallAt(c, 0x0030F9B0, 0x00315668);  // 00315663 call 0x0030F9B0
+    c.esp = c.esp + 0xCu;  // 00315668 add esp, 0x0C
+    if ((c.eax & 0xFF) != 0) goto loc_0031564D;  // 0031566D jnz 0x0031564D
+    c.edx = c.esp;  // 0031566F lea edx, [esp]
+    Push(c, c.edx);  // 00315672 push edx
+    Push(c, 0x82D7A4u);  // 00315673 push 0x82D7A4
+    Push(c, c.esi);  // 00315678 push esi
+    c.eax = 0x82D79Cu;  // 00315679 mov eax, 0x82D79C
+    c.ecx = c.edi;  // 0031567E mov ecx, edi
+    CallAt(c, 0x0030F9B0, 0x00315685);  // 00315680 call 0x0030F9B0
+    c.esp = c.esp + 0xCu;  // 00315685 add esp, 0x0C
+    if ((c.eax & 0xFF) != 0) goto loc_0031564D;  // 0031568A jnz 0x0031564D
+    c.eax = c.esp;  // 0031568C lea eax, [esp]
+    Push(c, c.eax);  // 0031568F push eax
+    Push(c, 0x82D798u);  // 00315690 push 0x82D798
+    Push(c, c.esi);  // 00315695 push esi
+    c.eax = 0x82D78Cu;  // 00315696 mov eax, 0x82D78C
+    c.ecx = c.edi;  // 0031569B mov ecx, edi
+    CallAt(c, 0x0030F9B0, 0x003156A2);  // 0031569D call 0x0030F9B0
+    c.esp = c.esp + 0xCu;  // 003156A2 add esp, 0x0C
+    if ((c.eax & 0xFF) != 0) goto loc_0031564D;  // 003156A7 jnz 0x0031564D
+    c.ecx = c.esp;  // 003156A9 lea ecx, [esp]
+    Push(c, c.ecx);  // 003156AC push ecx
+    Push(c, 0x82D788u);  // 003156AD push 0x82D788
+    Push(c, c.esi);  // 003156B2 push esi
+    c.eax = 0x82D780u;  // 003156B3 mov eax, 0x82D780
+    c.ecx = c.edi;  // 003156B8 mov ecx, edi
+    CallAt(c, 0x0030F9B0, 0x003156BF);  // 003156BA call 0x0030F9B0
+    c.esp = c.esp + 0xCu;  // 003156BF add esp, 0x0C
+    if ((c.eax & 0xFF) != 0) goto loc_0031564D;  // 003156C4 jnz 0x0031564D
+    c.edx = c.esp;  // 003156C6 lea edx, [esp]
+    Push(c, c.edx);  // 003156C9 push edx
+    Push(c, 0x82D788u);  // 003156CA push 0x82D788
+    Push(c, c.esi);  // 003156CF push esi
+    c.eax = 0x82D77Cu;  // 003156D0 mov eax, 0x82D77C
+    c.ecx = c.edi;  // 003156D5 mov ecx, edi
+    CallAt(c, 0x0030F9B0, 0x003156DC);  // 003156D7 call 0x0030F9B0
+    c.esp = c.esp + 0xCu;  // 003156DC add esp, 0x0C
+    if ((c.eax & 0xFF) != 0) goto loc_0031564D;  // 003156E1 jnz 0x0031564D
+    c.eax = c.esp;  // 003156E7 lea eax, [esp]
+    Push(c, c.eax);  // 003156EA push eax
+    Push(c, 0x82D778u);  // 003156EB push 0x82D778
+    Push(c, c.esi);  // 003156F0 push esi
+    c.eax = 0x82D774u;  // 003156F1 mov eax, 0x82D774
+    c.ecx = c.edi;  // 003156F6 mov ecx, edi
+    CallAt(c, 0x0030F9B0, 0x003156FD);  // 003156F8 call 0x0030F9B0
+    c.esp = c.esp + 0xCu;  // 003156FD add esp, 0x0C
+    if ((c.eax & 0xFF) != 0) goto loc_0031564D;  // 00315702 jnz 0x0031564D
+    c.ecx = c.esp;  // 00315708 lea ecx, [esp]
+    Push(c, c.ecx);  // 0031570B push ecx
+    Push(c, 0x82D7B0u);  // 0031570C push 0x82D7B0
+    Push(c, c.esi);  // 00315711 push esi
+    c.eax = 0x82D768u;  // 00315712 mov eax, 0x82D768
+    c.ecx = c.edi;  // 00315717 mov ecx, edi
+    CallAt(c, 0x0030F9B0, 0x0031571E);  // 00315719 call 0x0030F9B0
+    c.esp = c.esp + 0xCu;  // 0031571E add esp, 0x0C
+    if ((c.eax & 0xFF) != 0) goto loc_0031564D;  // 00315723 jnz 0x0031564D
+    c.edx = c.esp;  // 00315729 lea edx, [esp]
+    Push(c, c.edx);  // 0031572C push edx
+    Push(c, 0x82D764u);  // 0031572D push 0x82D764
+    Push(c, c.esi);  // 00315732 push esi
+    c.eax = 0x82D760u;  // 00315733 mov eax, 0x82D760
+    c.ecx = c.edi;  // 00315738 mov ecx, edi
+    CallAt(c, 0x0030F9B0, 0x0031573F);  // 0031573A call 0x0030F9B0
+    c.esp = c.esp + 0xCu;  // 0031573F add esp, 0x0C
+    if ((c.eax & 0xFF) != 0) goto loc_0031564D;  // 00315744 jnz 0x0031564D
+    c.eax = c.esp;  // 0031574A lea eax, [esp]
+    Push(c, c.eax);  // 0031574D push eax
+    Push(c, 0x82D75Cu);  // 0031574E push 0x82D75C
+    Push(c, c.esi);  // 00315753 push esi
+    c.eax = 0x82D758u;  // 00315754 mov eax, 0x82D758
+    c.ecx = c.edi;  // 00315759 mov ecx, edi
+    CallAt(c, 0x0030F9B0, 0x00315760);  // 0031575B call 0x0030F9B0
+    c.esp = c.esp + 0xCu;  // 00315760 add esp, 0x0C
+    if ((c.eax & 0xFF) != 0) goto loc_0031564D;  // 00315765 jnz 0x0031564D
+    c.ecx = c.esp;  // 0031576B lea ecx, [esp]
+    Push(c, c.ecx);  // 0031576E push ecx
+    Push(c, 0x82D754u);  // 0031576F push 0x82D754
+    Push(c, c.esi);  // 00315774 push esi
+    c.eax = 0x82D74Cu;  // 00315775 mov eax, 0x82D74C
+    c.ecx = c.edi;  // 0031577A mov ecx, edi
+    CallAt(c, 0x0030F9B0, 0x00315781);  // 0031577C call 0x0030F9B0
+    c.esp = c.esp + 0xCu;  // 00315781 add esp, 0x0C
+    if ((c.eax & 0xFF) != 0) goto loc_0031564D;  // 00315786 jnz 0x0031564D
+    c.edx = c.esp;  // 0031578C lea edx, [esp]
+    Push(c, c.edx);  // 0031578F push edx
+    Push(c, 0x82D748u);  // 00315790 push 0x82D748
+    Push(c, c.esi);  // 00315795 push esi
+    c.eax = 0x82D740u;  // 00315796 mov eax, 0x82D740
+    c.ecx = c.edi;  // 0031579B mov ecx, edi
+    CallAt(c, 0x0030F9B0, 0x003157A2);  // 0031579D call 0x0030F9B0
+    c.esp = c.esp + 0xCu;  // 003157A2 add esp, 0x0C
+    if ((c.eax & 0xFF) != 0) goto loc_0031564D;  // 003157A7 jnz 0x0031564D
+    c.eax = c.esp;  // 003157AD lea eax, [esp]
+    Push(c, c.eax);  // 003157B0 push eax
+    Push(c, 0x82D73Cu);  // 003157B1 push 0x82D73C
+    Push(c, c.esi);  // 003157B6 push esi
+    c.eax = 0x82D730u;  // 003157B7 mov eax, 0x82D730
+    c.ecx = c.edi;  // 003157BC mov ecx, edi
+    CallAt(c, 0x0030F9B0, 0x003157C3);  // 003157BE call 0x0030F9B0
+    c.esp = c.esp + 0xCu;  // 003157C3 add esp, 0x0C
+    if ((c.eax & 0xFF) != 0) goto loc_0031564D;  // 003157C8 jnz 0x0031564D
+    c.ecx = c.esp;  // 003157CE lea ecx, [esp]
+    Push(c, c.ecx);  // 003157D1 push ecx
+    Push(c, 0x82D72Cu);  // 003157D2 push 0x82D72C
+    Push(c, c.esi);  // 003157D7 push esi
+    c.eax = 0x82D724u;  // 003157D8 mov eax, 0x82D724
+    c.ecx = c.edi;  // 003157DD mov ecx, edi
+    CallAt(c, 0x0030F9B0, 0x003157E4);  // 003157DF call 0x0030F9B0
+    c.esp = c.esp + 0xCu;  // 003157E4 add esp, 0x0C
+    if ((c.eax & 0xFF) != 0) goto loc_0031564D;  // 003157E9 jnz 0x0031564D
+    c.edx = c.esp;  // 003157EF lea edx, [esp]
+    Push(c, c.edx);  // 003157F2 push edx
+    Push(c, 0x82D720u);  // 003157F3 push 0x82D720
+    Push(c, c.esi);  // 003157F8 push esi
+    c.eax = 0x82D718u;  // 003157F9 mov eax, 0x82D718
+    c.ecx = c.edi;  // 003157FE mov ecx, edi
+    CallAt(c, 0x0030F9B0, 0x00315805);  // 00315800 call 0x0030F9B0
+    c.esp = c.esp + 0xCu;  // 00315805 add esp, 0x0C
+    if ((c.eax & 0xFF) != 0) goto loc_0031564D;  // 0031580A jnz 0x0031564D
+    c.eax = c.esp;  // 00315810 lea eax, [esp]
+    Push(c, c.eax);  // 00315813 push eax
+    Push(c, 0x82E058u);  // 00315814 push 0x82E058
+    Push(c, c.esi);  // 00315819 push esi
+    c.eax = 0x82D710u;  // 0031581A mov eax, 0x82D710
+    c.ecx = c.edi;  // 0031581F mov ecx, edi
+    CallAt(c, 0x0030F9B0, 0x00315826);  // 00315821 call 0x0030F9B0
+    c.esp = c.esp + 0xCu;  // 00315826 add esp, 0x0C
+    if ((c.eax & 0xFF) != 0) goto loc_0031564D;  // 0031582B jnz 0x0031564D
+    c.ecx = c.esp;  // 00315831 lea ecx, [esp]
+    Push(c, c.ecx);  // 00315834 push ecx
+    Push(c, 0x82D70Cu);  // 00315835 push 0x82D70C
+    Push(c, c.esi);  // 0031583A push esi
+    c.eax = 0x82D704u;  // 0031583B mov eax, 0x82D704
+    c.ecx = c.edi;  // 00315840 mov ecx, edi
+    CallAt(c, 0x0030F9B0, 0x00315847);  // 00315842 call 0x0030F9B0
+    c.esp = c.esp + 0xCu;  // 00315847 add esp, 0x0C
+    if ((c.eax & 0xFF) != 0) goto loc_0031564D;  // 0031584C jnz 0x0031564D
+    c.edx = c.esp;  // 00315852 lea edx, [esp]
+    Push(c, c.edx);  // 00315855 push edx
+    Push(c, 0x82D700u);  // 00315856 push 0x82D700
+    Push(c, c.esi);  // 0031585B push esi
+    c.eax = 0x82D6F4u;  // 0031585C mov eax, 0x82D6F4
+    c.ecx = c.edi;  // 00315861 mov ecx, edi
+    CallAt(c, 0x0030F9B0, 0x00315868);  // 00315863 call 0x0030F9B0
+    c.esp = c.esp + 0xCu;  // 00315868 add esp, 0x0C
+    if ((c.eax & 0xFF) != 0) goto loc_0031564D;  // 0031586D jnz 0x0031564D
+    c.eax = c.esp;  // 00315873 lea eax, [esp]
+    Push(c, c.eax);  // 00315876 push eax
+    Push(c, 0x82E098u);  // 00315877 push 0x82E098
+    Push(c, c.esi);  // 0031587C push esi
+    c.eax = 0x82D6E8u;  // 0031587D mov eax, 0x82D6E8
+    c.ecx = c.edi;  // 00315882 mov ecx, edi
+    CallAt(c, 0x0030F9B0, 0x00315889);  // 00315884 call 0x0030F9B0
+    c.ecx = R32(c.esp + 0xCu);  // 00315889 mov ecx, [esp+0x0C]
+    c.esp = c.esp + 0xCu;  // 0031588D add esp, 0x0C
+    SetLow8(c.eax, 0u - (c.eax & 0xFF));  // 00315890 neg al
+    c.eax = ((c.eax & 0xFFu) != 0u) ? 0xFFFFFFFFu : 0u;  // 00315892 sbb eax, eax (the carry of 00315890 neg al)
+    c.eax = c.eax & c.ecx;  // 00315894 and eax, ecx
+    c.ecx = Pop(c);  // 00315896 pop ecx
+    return Ret(c);  // 00315897 ret
+}
+}  // namespace
+}  // namespace
+
+using namespace decomp;
+DECOMP_FUNC(00315620) { UI_TranslateButtonToken(ctx); }
+
+// ---- from fe.cpp ----
+// The front end's small helpers, decompiled: play times split and formatted for the save screens, a button token
+// matched in a text, a mesh list scaled for the screen's aspect, a panel's two triangles joined into a quad, the
+// chapter table's start values, a quad placed and scaled about its center and a picture's bounds.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+
+uint32_t Low8(uint32_t reg, uint8_t v) { return (reg & ~0xFFu) | v; }
+
+// UI_MatchButtonToken: whether text starts with token (eax), an upper case letter of the text matching its lower
+// case in the token: then *value_out = value and *length_out = the token's length. al the answer over the length in
+// eax; ecx and edx as the game's compare leaves them
+void UI_MatchButtonToken(uint32_t token, uint32_t text, uint32_t value_out, uint32_t value, uint32_t length_out) {
+    X86Context& c = *t_ctx;
+    uint32_t length = 0;
+    while (kernel::G<uint8_t>(token + length) != 0) length++;
+    uint32_t ecx = text, edx = token + 1;
+    for (uint32_t i = 0; int32_t(i) < int32_t(length); i++) {
+        const uint8_t a = kernel::G<uint8_t>(text + i);
+        const uint8_t b = kernel::G<uint8_t>(token + i);
+        ecx = Low8(ecx, a);
+        edx = Low8(edx, b);
+        if (a == b) {
+            if (a == 0 && b == 0) break;
+            continue;
+        }
+        if (a >= 0x41 && a <= 0x5A) {
+            ecx = uint32_t(int32_t(int8_t(a))) + 0x20;
+            edx = uint32_t(int32_t(int8_t(b)));
+            if (edx == ecx) continue;
+        }
+        c.eax = length & ~0xFFu;
+        c.ecx = ecx;
+        c.edx = edx;
+        return;
+    }
+    kernel::W32(value_out, value);
+    kernel::W32(length_out, length);
+    c.eax = Low8(length, 1);
+    c.ecx = value;
+    c.edx = value_out;
+}
+
+// UIRoot_InitChapterTable: the chapter table (eax, 14 rows of 0x48 bytes) cleared, then each chapter's start values
+// set. ecx 1, edx 2
+void UIRoot_InitChapterTable(uint32_t table) {
+    for (uint32_t o = 0; o < 14 * 0x48; o += 4) at<uint32_t>(table, o) = 0;
+    static constexpr struct {
+        uint16_t offset;
+        uint8_t value;
+    } kStart[] = {
+        {0xB8, 3},  {0x148, 3}, {0x48, 2},  {0x4C, 2},  {0x54, 1},  {0x58, 2},  {0x5C, 1},  {0x60, 1},  {0x64, 2},
+        {0x70, 2},  {0x74, 2},  {0x78, 1},  {0x88, 4},  {0x8C, 2},  {0xBC, 1},  {0xC4, 1},  {0xD4, 2},  {0xD8, 1},
+        {0xEC, 1},  {0xF0, 1},  {0xF4, 1},  {0x100, 6}, {0x11C, 2}, {0x164, 2}, {0x174, 1}, {0x194, 4}, {0x1AC, 2},
+        {0x1B0, 1}, {0x1B4, 1}, {0x1B8, 1}, {0x1D0, 1}, {0x1D8, 1}, {0x1DC, 2}, {0x1E8, 2}, {0x1F4, 2}, {0x1FC, 1},
+        {0x20C, 1}, {0x220, 1}, {0x23C, 2}, {0x248, 1}, {0x24C, 1}, {0x264, 1}, {0x268, 1}, {0x284, 2}, {0x29C, 1},
+        {0x2A8, 1}, {0x2B0, 1}, {0x2C0, 1}, {0x2C8, 1}, {0x2CC, 2}, {0x2FC, 1}, {0x310, 1}, {0x314, 2}, {0x31C, 1},
+        {0x338, 1}, {0x35C, 2}, {0x3A0, 1}, {0x3A4, 2}, {0x3CC, 1}, {0x3E4, 1}, {0x3EC, 2},
+    };
+    for (const auto& s : kStart) at<uint32_t>(table, s.offset) = s.value;
+    t_ctx->ecx = 1;
+    t_ctx->edx = 2;
+}
+}  // namespace
+}  // namespace
+
+// the token in eax, the text in ecx, then the value's pointer, the value and the length's pointer on the stack
+DECOMP_FUNC(0030F9B0) {
+    decomp::UI_MatchButtonToken(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the table in eax
+DECOMP_FUNC(00312F60) {
+    decomp::UIRoot_InitChapterTable(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from fe_construct.cpp ----
+// The front end's menus built, decompiled: the base menu's and the grid menu's set-up, the screen manager's, and the
+// constructors of the front end's menus (each a menu set up for its owner, its vtable and its own fields cleared),
+// the dialog, the dialog manager and the front end's root. FrontEndMenu_Construct calls each constructor with the
+// new object in ecx and its owner (the screen manager) in eax; the object comes back in eax.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+
+constexpr uint32_t kAlloc = 0x00042C10;        // the front end's allocation (size)
+constexpr uint32_t kAlloc16 = 0x00042C30;      // the same, 16-byte aligned (size)
+constexpr uint32_t kMenuItemInit = 0x0032A7E0;  // UIMenuItem_Init(edi item, eax type, text, owner, flag)
+
+// a virtual method with this in ecx and no arguments; its answer in eax
+uint32_t Method(uint32_t self, uint32_t slot) {
+    return CallReg(&X86Context::ecx, self, at<uint32_t>(at<uint32_t>(self, 0), slot), {});
+}
+
+// zeros in count bytes at offsets of the object
+void Zero32(uint32_t self, std::initializer_list<uint32_t> offsets) {
+    for (uint32_t o : offsets) at<uint32_t>(self, o) = 0;
+}
+void Zero8(uint32_t self, std::initializer_list<uint32_t> offsets) {
+    for (uint32_t o : offsets) at<uint8_t>(self, o) = 0;
+}
+}  // namespace
+uint32_t UIMenu_Init(uint32_t self, int32_t count, uint32_t owner, uint32_t width, uint32_t height, uint16_t word,
+                     uint32_t flags);
+
+// UIGridMenu_Init: as UIMenu_Init for a grid menu (vtable 0x008294d8): no size, +0x28 1, every field cleared first;
+// the owner's +0x24 method is asked without a check for none
+uint32_t UIGridMenu_Init(uint32_t self, int32_t count, uint32_t owner, uint32_t flags) {
+    at<uint32_t>(self, 0x2C) = 0;
+    at<uint16_t>(self, 0x28) = 1;
+    at<uint8_t>(self, 0x31) = 1;
+    Zero32(self, {0x0C, 0x10, 0x14, 0x18, 0x04, 0x08});
+    at<uint16_t>(self, 0x26) = 0;
+    at<uint16_t>(self, 0x2A) = 0;
+    at<uint16_t>(self, 0x20) = 0;
+    at<uint16_t>(self, 0x22) = 0xFFFF;
+    at<uint16_t>(self, 0x24) = 0xFFFF;
+    at<uint8_t>(self, 0x30) = 0;
+    at<uint32_t>(self, 0) = 0x008294D8;
+    at<uint32_t>(self, 4) = Call(kAlloc16, {uint32_t(count) * 4});
+    for (int32_t i = 0; i < count; i++) at<uint32_t>(at<uint32_t>(self, 4), uint32_t(i) * 4) = 0;
+    at<uint16_t>(self, 0x20) = 0;
+    at<uint16_t>(self, 0x22) = 0xFFFF;
+    at<uint32_t>(self, 8) = owner;
+    at<uint16_t>(self, 0x2A) = uint16_t(flags & 0xFFFFFDFF);
+    at<uint16_t>(self, 0x26) = uint16_t(count);
+    at<uint32_t>(self, 0x14) = 0x1C;
+    at<uint32_t>(self, 0x18) = 0;
+    at<uint8_t>(self, 0x33) = uint8_t(Method(owner, 0x24));
+    return self;
+}
+
+// UIScreenMgr_Init: a screen manager (vtable 0x0082a5f8) with room for count screens, its +0x08, no screen active
+// (+0x0c -1); its +0x18 method adds the screens, then each screen's +0x1c method runs
+uint32_t UIScreenMgr_Init(uint32_t self, uint32_t count, uint32_t arg) {
+    at<uint32_t>(self, 0x10) = count;
+    at<uint32_t>(self, 0) = 0x0082A5F8;
+    at<uint32_t>(self, 4) = Call(kAlloc16, {count << 2});
+    at<uint32_t>(self, 0x14) = 0;
+    at<uint32_t>(self, 8) = arg;
+    at<uint32_t>(self, 0xC) = 0xFFFFFFFF;
+    at<uint8_t>(self, 0x1A) = 0;
+    Method(self, 0x18);
+    for (int32_t i = 0; i < at<int32_t>(self, 0x14); i++) Method(at<uint32_t>(at<uint32_t>(self, 4), uint32_t(i) * 4), 0x1C);
+    return self;
+}
+namespace {
+
+// the usual front-end menu: count items, 320 by 240, word 8, no flags
+void MenuInit(uint32_t self, uint32_t owner, int32_t count) { UIMenu_Init(self, count, owner, 0x140, 0xF0, 8, 0); }
+
+void SetXmm0(float v) { t_ctx->xmm[0].f[0] = v, t_ctx->xmm[0].u[1] = t_ctx->xmm[0].u[2] = t_ctx->xmm[0].u[3] = 0; }
+}  // namespace
+uint32_t ScreenMenu_Construct(uint32_t self, uint32_t owner);
+uint32_t CreateProfileMenu_Construct(uint32_t self, uint32_t owner);
+uint32_t LiveMenu_Construct(uint32_t self, uint32_t owner, uint32_t vtable, uint8_t mode, bool flag);
+
+// the single-player and main menus (5 items): vtable 0x00829410 or 0x00829b80
+uint32_t MainMenu_Construct(uint32_t self, uint32_t owner, uint32_t vtable) {
+    MenuInit(self, owner, 5);
+    Zero32(self, {0x34, 0x38, 0x3C, 0x48});
+    at<uint8_t>(self, 0x44) = 0;
+    at<uint32_t>(self, 0) = vtable;
+    at<uint8_t>(self, 0x33) = 5;
+    at<float>(self, 0x40) = 0.0f;
+    SetXmm0(0.0f);
+    return self;
+}
+uint32_t SpecialMaterialsMenu_Construct(uint32_t self, uint32_t owner);
+uint32_t GameplayMenu_Construct(uint32_t self, uint32_t owner);
+uint32_t ChapterMenu_Construct(uint32_t self, uint32_t owner);
+uint32_t ControllerConfigMenu_Construct(uint32_t self, uint32_t owner);
+uint32_t SpecialConceptMenu_Construct(uint32_t self, uint32_t owner);
+
+// the bonus menus with a picture per item: count items, an alpha of 1 (0x0083eb20) at its offset, a cleared word
+// table and byte table of count entries, -1 at the selection; per menu the offsets differ
+struct BonusLayout {
+    uint32_t vtable;
+    int32_t count;
+    std::initializer_list<uint32_t> zero32;
+    std::initializer_list<uint32_t> zero8;
+    uint32_t alpha, none, words, bytes, words2;  // words2: a second word table (0 for none)
+};
+uint32_t BonusMenu_Construct(uint32_t self, uint32_t owner, const BonusLayout& l);
+uint32_t ProfileMenu_Construct(uint32_t self, uint32_t owner);
+
+// UIDialog_Construct (3 items, no size, vtable 0x00829d48): two cleared string slots (+0x4c, +0x50, through
+// 0x0011d5d0), three empty menu items of type 8 made for it, each item's +0x5c method given 0.6; flag 0x40, +0x54 -1
+uint32_t UIDialog_Construct(uint32_t self, uint32_t owner) {
+    UIMenu_Init(self, 3, owner, 0, 0, 8, 0);
+    at<uint32_t>(self, 0) = 0x00829D48;
+    CallReg(&X86Context::ecx, self + 0x4C, 0x0011D5D0, {0});
+    CallReg(&X86Context::ecx, self + 0x50, 0x0011D5D0, {0});
+    at<uint8_t>(self, 0x33) = 3;
+    for (uint32_t k = 0; k < 0x0C; k += 4) {
+        const uint32_t item = Call(kAlloc, {0x18});
+        uint32_t made = 0;
+        if (item != 0) made = CallRegs(kMenuItemInit, {{&X86Context::edi, item}, {&X86Context::eax, 8}}, {0x0082DFEB, self, 1});
+        at<uint32_t>(at<uint32_t>(self, 4), k) = made;
+    }
+    for (int32_t i = 0; i < int32_t(at<int16_t>(self, 0x26)); i++) {
+        const uint32_t item = at<uint32_t>(at<uint32_t>(self, 4), uint32_t(i) * 4);
+        CallReg(&X86Context::ecx, item, at<uint32_t>(at<uint32_t>(item, 0), 0x5C), {0x3F19999A});
+    }
+    at<uint8_t>(self, 0x2A) |= 0x40;
+    at<uint32_t>(self, 0x34) = 0;
+    Zero8(self, {0x58, 0x59, 0x5A});
+    Zero32(self, {0x44, 0x48});
+    at<float>(self, 0x54) = g(0x0083EB34);
+    SetXmm0(g(0x0083EB34));
+    return self;
+}
+
+// DialogMgr_Construct: a screen manager of 2 (vtable 0x0082881c, +0x1a on) with its cleared 0x48-byte state (+0x1c)
+// and two dialogs added
+uint32_t DialogMgr_Construct(uint32_t self) {
+    UIScreenMgr_Init(self, 2, 0);
+    at<uint32_t>(self, 0) = 0x0082881C;
+    at<uint8_t>(self, 0x1A) = 1;
+    const uint32_t state = Call(kAlloc, {0x48});
+    if (state != 0) {
+        Zero32(state, {0, 4, 8, 0x0C});
+        at<float>(state, 0x3C) = 0.0f;
+        at<float>(state, 0x40) = 0.0f;
+        Zero32(state, {0x30, 0x10, 0x14, 0x24, 0x28, 0x2C, 0x1C, 0x20});
+        Zero8(state, {0x44, 0x45});
+        SetXmm0(0.0f);
+    }
+    at<uint32_t>(self, 0x1C) = state;
+    for (int k = 0; k < 2; k++) {
+        const uint32_t mem = Call(kAlloc, {0x5C});
+        const uint32_t dialog = mem != 0 ? UIDialog_Construct(mem, self) : 0;
+        at<uint32_t>(at<uint32_t>(self, 4), at<uint32_t>(self, 0x14) * 4) = dialog;
+        at<uint32_t>(self, 0x14) += 1;
+    }
+    at<uint8_t>(self, 0x20) = 0;
+    return self;
+}
+
+// UIRoot_Construct (vtable 0x0082a5f4): its table at +0x54 set up (0x00312f60), every field cleared, +0x47 on,
+// +0x50 -1, and its 0x3c-byte empty menu (vtable 0x00829280) made at +0x24
+uint32_t UIRoot_Construct(uint32_t self) {
+    at<uint32_t>(self, 0) = 0x0082A5F4;
+    CallEax(0x00312F60, self + 0x54, {});
+    Zero32(self, {0x28, 0x2C, 0x30, 0x34});
+    at<uint8_t>(self, 0x43) = 0;
+    at<float>(self, 0x38) = 0.0f;
+    Zero8(self, {0x48, 0x49});
+    at<float>(self, 0x444) = 0.0f;
+    Zero8(self, {0x45, 0x44, 0x4A, 0x4B, 0x4C, 0x4D, 0x46, 0x4F, 0x4E});
+    at<uint8_t>(self, 0x47) = 1;
+    at<uint32_t>(self, 0x50) = 0xFFFFFFFF;
+    for (uint32_t i = 0; i < 7; i++) {
+        at<uint32_t>(self, 4 + i * 4) = 0;
+        at<uint8_t>(self, 0x3C + i) = 0;
+    }
+    SetXmm0(0.0f);
+    const uint32_t menu = Call(kAlloc, {0x3C});
+    if (menu != 0) {
+        Zero32(menu, {0x2C, 0x0C, 0x10, 0x14, 0x18, 0x04, 0x08, 0x34, 0x38});
+        at<uint16_t>(menu, 0x26) = 0;
+        at<uint16_t>(menu, 0x2A) = 0;
+        at<uint16_t>(menu, 0x20) = 0;
+        Zero8(menu, {0x30, 0x33});
+        at<uint16_t>(menu, 0x28) = 1;
+        at<uint16_t>(menu, 0x22) = 0xFFFF;
+        at<uint16_t>(menu, 0x24) = 0xFFFF;
+        at<uint8_t>(menu, 0x31) = 1;
+        at<uint32_t>(menu, 0) = 0x00829280;
+    }
+    at<uint32_t>(self, 0x24) = menu;
+    return self;
+}
+
+// in fe_panels.cpp and fe_elements.cpp
+uint32_t UIText_Construct(uint32_t ecx, uint32_t edx);
+uint32_t UIPicture_Init(uint32_t picture, uint32_t name);
+namespace {
+
+constexpr uint32_t X86Context::*kEax = &X86Context::eax;
+constexpr uint32_t X86Context::*kEcx = &X86Context::ecx;
+constexpr uint32_t X86Context::*kEdx = &X86Context::edx;
+
+// a virtual method of obj with one argument, the vtable in vreg as the game's call has it (more registers optional)
+void ScrollMethod(uint32_t obj, uint32_t X86Context::*vreg, uint32_t slot, uint32_t arg) {
+    const uint32_t vt = at<uint32_t>(obj, 0);
+    CallRegs(at<uint32_t>(vt, slot), {{vreg, vt}, {kEcx, obj}}, {arg});
+}
+
+// one of the scroll bar's texts: a UIText (0x98 bytes) at (x, y), depth 0, 1, scale 0.6, the colour 0 and both
+// alignments 0, its arguments pushed below the frame (esp) as the game's call at ret has them
+uint32_t ScrollText(uint32_t frame, uint32_t x, uint32_t y, uint32_t ret) {
+    X86Context& ctx = *t_ctx;
+    uint32_t text = Call(kAlloc, {0x98});
+    if (text == 0) return 0;
+    at<uint32_t>(frame, 0) = 0;
+    const uint32_t args[8] = {text, 0, x, y, 0, 1, 0x3F19999A, 0};
+    for (uint32_t i = 0; i < 8; i++) kernel::W32(frame - 0x20 + i * 4, args[i]);
+    kernel::W32(frame - 0x24, ret);
+    const uint32_t eax = ctx.eax, ecx = ctx.ecx, edx = ctx.edx;
+    ctx.esp = frame - 0x24;
+    ctx.eax = text, ctx.ecx = 0, ctx.edx = 0;
+    text = UIText_Construct(0, 0);
+    ctx.eax = eax, ctx.ecx = ecx, ctx.edx = edx;
+    ctx.esp = frame;
+    return text;
+}
+
+// the text's set-up: its +0x50 method given 0x40, its colour (+0x90) black and opaque (the dword at the frame's
+// base), its +0xe4 method 0x14, then the last method (with the vtable in edx) and its argument
+void ScrollTextSetup(uint32_t self, uint32_t slot, uint32_t frame, uint32_t last, uint32_t arg) {
+    uint32_t text = at<uint32_t>(self, slot);
+    uint32_t vt = at<uint32_t>(text, 0);
+    CallRegs(at<uint32_t>(vt, 0x50), {{kEax, text}, {kEcx, text}, {kEdx, vt}}, {0x40});
+    text = at<uint32_t>(self, slot);
+    vt = at<uint32_t>(text, 0);
+    at<uint8_t>(frame, 0) = 0;
+    at<uint8_t>(frame, 1) = 0;
+    at<uint8_t>(frame, 2) = 0;
+    at<uint8_t>(frame, 3) = 0xFF;
+    const uint32_t colour = at<uint32_t>(frame, 0);
+    CallRegs(at<uint32_t>(vt, 0x90), {{kEax, vt}, {kEcx, text}, {kEdx, colour}}, {colour});
+    ScrollMethod(at<uint32_t>(self, slot), kEax, 0xE4, 0x14);
+    ScrollMethod(at<uint32_t>(self, slot), kEdx, last, arg);
+}
+
+// a quad's four corners (x, y, 0) at the address, x and y from the constants' addresses
+void ScrollCorners(uint32_t quad, const uint32_t (&xy)[8]) {
+    for (uint32_t i = 0; i < 4; i++) {
+        at<float>(quad, i * 12) = g(xy[i * 2]);
+        at<float>(quad, i * 12 + 4) = g(xy[i * 2 + 1]);
+        at<float>(quad, i * 12 + 8) = 0.0f;
+    }
+}
+
+// the colour c8 c8 c8 ff at the four corners, at the address
+void ScrollColours(uint32_t colours) {
+    for (uint32_t i = 0; i < 16; i++) at<uint8_t>(colours, i) = (i & 3) == 3 ? 0xFF : 0xC8;
+}
+
+// the xmm registers as the game leaves them before a picture's allocation: xmm0 0, xmm1 up from the constants
+// (an address 0 leaves the register as it is)
+void ScrollXmm(uint32_t x1, uint32_t x2, uint32_t x3) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t v[4] = {0, x1, x2, x3};
+    for (int r = 0; r < 4; r++) {
+        if (r > 0 && v[r] == 0) continue;
+        for (int i = 0; i < 4; i++) ctx.xmm[r].u[i] = 0;
+        if (v[r] != 0) ctx.xmm[r].f[0] = g(v[r]);
+    }
+}
+
+// one of the scroll bar's pictures (0x40 bytes) of the given name, stored in the slot, its +0x3c method given the
+// quad, the colours, 1, the size and the empty string (its answer returned). The picture stays in esi as in the game
+uint32_t ScrollPicture(uint32_t self, uint32_t slot, uint32_t name, uint32_t quad, uint32_t colours, uint32_t size) {
+    X86Context& ctx = *t_ctx;
+    uint32_t picture = Call(kAlloc, {0x40});
+    if (picture != 0) {
+        kernel::W32(ctx.esp - 4, name);
+        ctx.esi = picture;
+        const uint32_t eax = ctx.eax;
+        ctx.eax = picture;
+        picture = UIPicture_Init(picture, name);
+        ctx.eax = eax;
+    }
+    at<uint32_t>(self, slot) = picture;
+    const uint32_t vt = at<uint32_t>(picture, 0);
+    return CallRegs(at<uint32_t>(vt, 0x3C), {{kEax, picture}, {kEcx, picture}, {kEdx, vt}}, {quad, colours, 1, size, 0x0082DFEB});
+}
+}  // namespace
+
+// UIScrollBar_Construct: the front end's scroll bar (this in edi): two texts, at (0, 0) (+0x28, its +0x13c method
+// 3) and at (-40, -40) (+0x2c, its +0x110 method 0.8), then its four pictures, each four corners in screen space with
+// the colour c8 c8 c8 ff at each: scroll_back (+0x08, x 471..475, y 132..348, size 80), scroll_arrow_top (+0x00, a
+// triangle: the tip (472.5, 125) twice, the base 467.5..477.5 at y 130), scroll_arrow_bottom (+0x04, the base at y
+// 350, the tip (472.5, 355) twice) and scroll_indicator (+0x0c, x 467.5..477.5, y 130..135, size 50); +0x34 472.5
+// (xmm0 too). The corners and colours are built in the game's own stack frame; eax is left as the last picture's
+// method answered
+uint32_t UIScrollBar_Construct(uint32_t self) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t frame = entry - 0xE4;  // sub esp, 0xe4
+    ctx.esp = frame;
+    at<uint32_t>(self, 0x28) = ScrollText(frame, 0, 0, 0x0032A127);
+    ScrollTextSetup(self, 0x28, frame, 0x13C, 3);
+    const uint32_t text = ScrollText(frame, 0xC2200000, 0xC2200000, 0x0032A1BA);
+    const uint32_t ebx = ctx.ebx, esi = ctx.esi;
+    kernel::W32(frame - 4, ebx);  // push ebx
+    kernel::W32(frame - 8, esi);  // push esi
+    ctx.esp = frame - 8;
+    at<uint32_t>(self, 0x2C) = text;
+    ScrollTextSetup(self, 0x2C, frame, 0x110, 0x3F4CCCCD);
+    ctx.ebx = (ebx & 0xFFFFFF00u) | 0xC8;  // mov bl, 0xc8
+
+    ScrollCorners(frame + 0x24, {0x0083EF5C, 0x0083EF58, 0x0083EF54, 0x0083EF58, 0x0083EF5C, 0x0083EF50, 0x0083EF54, 0x0083EF50});
+    ScrollColours(frame + 4);
+    ScrollXmm(0x0083EF50, 0x0083EF58, 0x0083EF54);
+    ScrollPicture(self, 0x08, 0x0082CA98, frame + 0x24, frame + 4, 0x42A00000);
+    ScrollCorners(frame + 0x84, {0x0083EF48, 0x0083EF4C, 0x0083EF48, 0x0083EF4C, 0x0083EF44, 0x0083EF3C, 0x0083EF40, 0x0083EF3C});
+    ScrollXmm(0x0083EF3C, 0x0083EF40, 0);
+    ScrollPicture(self, 0x00, 0x0082CA84, frame + 0x84, frame + 4, 0x42A00000);
+    ScrollCorners(frame + 0x54, {0x0083EF44, 0x0083EF38, 0x0083EF40, 0x0083EF38, 0x0083EF48, 0x0083EF34, 0x0083EF48, 0x0083EF34});
+    ScrollXmm(0x0083EF34, 0x0083EF48, 0);
+    ScrollPicture(self, 0x04, 0x0082CA70, frame + 0x54, frame + 4, 0x42A00000);
+    ScrollCorners(frame + 0xB4, {0x0083EF44, 0x0083EF3C, 0x0083EF40, 0x0083EF3C, 0x0083EF44, 0x0083EF30, 0x0083EF40, 0x0083EF30});
+    ScrollColours(frame + 0x14);
+    ScrollXmm(0x0083EF30, 0x0083EF3C, 0x0083EF40);
+    const uint32_t result = ScrollPicture(self, 0x0C, 0x0082CA5C, frame + 0xB4, frame + 0x14, 0x42480000);
+
+    for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = 0;
+    ctx.xmm[0].f[0] = g(0x0083EF48);
+    at<float>(self, 0x34) = ctx.xmm[0].f[0];
+    ctx.esi = esi;  // pop esi
+    ctx.ebx = ebx;  // pop ebx
+    ctx.esp = entry;
+    return result;
+}
+}  // namespace
+namespace {
+
+const decomp::BonusLayout kBonusConcepts{0x00828F98, 13, {0x34, 0x38, 0x3C, 0xC8, 0xCC}, {0x44, 0xC0}, 0x40, 0xC4, 0x48, 0x7C, 0x8C};
+const decomp::BonusLayout kBonusCharacters{0x00829728, 7, {0x34, 0x38, 0x70, 0x6C, 0x68, 0x78, 0x7C}, {0x40}, 0x3C, 0x74, 0x44, 0x60, 0};
+const decomp::BonusLayout kBonusVehicles{0x00829AB8, 6, {0x34, 0x38, 0x3C, 0x44, 0x40, 0x90, 0x94}, {0x4C, 0x88}, 0x48, 0x8C, 0x50, 0x68, 0x70};
+const decomp::BonusLayout kBonusWeapons{0x00828868, 10, {0x34, 0x38, 0x3C, 0x44, 0x40, 0xB4, 0xB8}, {0x4C, 0xAC}, 0x48, 0xB0, 0x50, 0x78, 0x84};
+const decomp::BonusLayout kBonusMaterials{0x0082A708, 6, {0x34, 0x38, 0x68, 0x6C, 0x70, 0x74, 0x80, 0x84, 0x78, 0x7C, 0x8C, 0x90}, {0x3C, 0x44}, 0x40, 0x88, 0x48, 0x60, 0};
+}  // namespace
+namespace decomp {
+namespace {
+constexpr uint32_t kQuadDepth = 0x0005DF20;  // a quad's depth (quad, depth; cdecl)
+
+// a screen added to the manager's table at its count (read after it was built), and the count up by one
+void AddScreen(uint32_t self, uint32_t screen) {
+    at<uint32_t>(at<uint32_t>(self, 4), at<uint32_t>(self, 0x14) * 4) = screen;
+    at<uint32_t>(self, 0x14) += 1;
+}
+
+// a screen allocated and built by its constructor (this in ecx, the owner in eax), or none if the allocation failed
+uint32_t NewScreen(uint32_t self, uint32_t size, uint32_t (*construct)(uint32_t, uint32_t)) {
+    const uint32_t screen = Call(kAlloc, {size});
+    return screen != 0 ? construct(screen, self) : 0;
+}
+uint32_t NewScreenAt(uint32_t self, uint32_t size, uint32_t fn) {
+    const uint32_t screen = Call(kAlloc, {size});
+    return screen != 0 ? CallRegs(fn, {{&X86Context::ecx, screen}, {&X86Context::eax, self}}, {}) : 0;
+}
+}  // namespace
+
+// FrontEndMenu_Construct: the front end's screen manager (vtable 0x0082905c, room for 21 screens) and its screens: a
+// blank menu (vtable 0x008297f0), the two main menus, an options menu (0x00829348), the gameplay, controller, screen,
+// sound, bonus, profile and chapter menus, a grid menu (0x00828c50), the special and live menus, each added in turn;
+// two full-screen quads (the left and right halves of 640 by 480) at depth 300, its fields cleared, its +0x18 method
+// run, then each screen's +0x1c method
+uint32_t FrontEndMenu_Construct(uint32_t self) {
+    UIScreenMgr_Init(self, 0x15, 0);
+    at<uint32_t>(self, 0) = 0x0082905C;
+
+    uint32_t screen = Call(kAlloc, {0x44});
+    if (screen != 0) {
+        MenuInit(screen, self, 0);
+        SetXmm0(0.0f);
+        at<uint8_t>(screen, 0x2A) |= 0x40;
+        at<uint32_t>(screen, 0) = 0x008297F0;
+        at<uint8_t>(screen, 0x33) = 0;
+        at<float>(screen, 0x38) = 0.0f;
+        at<uint8_t>(screen, 0x3C) = 0;
+        Zero32(screen, {0x40, 0x34});
+    }
+    AddScreen(self, screen);
+    AddScreen(self, NewScreen(self, 0x4C, [](uint32_t s, uint32_t o) { return MainMenu_Construct(s, o, 0x00829B80); }));
+    AddScreen(self, NewScreen(self, 0x4C, [](uint32_t s, uint32_t o) { return MainMenu_Construct(s, o, 0x00829410); }));
+
+    screen = Call(kAlloc, {0x40});
+    if (screen != 0) {
+        MenuInit(screen, self, 3);
+        at<uint8_t>(screen, 0x2A) |= 0x80;
+        at<uint32_t>(screen, 0) = 0x00829348;
+        at<uint8_t>(screen, 0x33) = 7;
+        Zero32(screen, {0x34, 0x38, 0x3C});
+    }
+    AddScreen(self, screen);
+    AddScreen(self, NewScreen(self, 0x8C, GameplayMenu_Construct));
+    AddScreen(self, NewScreen(self, 0xD8, ControllerConfigMenu_Construct));
+    AddScreen(self, NewScreen(self, 0x5C, ScreenMenu_Construct));
+    AddScreen(self, NewScreenAt(self, 0x44, 0x00330F80));  // SoundMenu_Construct
+    AddScreen(self, NewScreen(self, 0x108, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusMaterials); }));
+    AddScreen(self, NewScreen(self, 0xF4, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusCharacters); }));
+    AddScreen(self, NewScreen(self, 0x194, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusWeapons); }));
+    AddScreen(self, NewScreen(self, 0x1D4, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusVehicles); }));
+    AddScreen(self, NewScreen(self, 0x20C, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusConcepts); }));
+
+    screen = Call(kAlloc, {0x54});
+    if (screen != 0) {
+        UIGridMenu_Init(screen, 3, self, 0);
+        at<uint32_t>(screen, 0) = 0x00828C50;
+        at<uint8_t>(screen, 0x33) = 0;
+        Zero32(screen, {0x34, 0x38});
+        at<uint32_t>(screen, 0x48) = 0xFFFFFFFF;
+        at<uint32_t>(screen, 0x50) = 1;
+    }
+    AddScreen(self, screen);
+    AddScreen(self, NewScreen(self, 0x1B4, CreateProfileMenu_Construct));
+    AddScreen(self, NewScreen(self, 0x9C, ProfileMenu_Construct));
+    AddScreen(self, NewScreenAt(self, 0x44, 0x003308A0));
+    AddScreen(self, NewScreen(self, 0x1B8, ChapterMenu_Construct));
+    AddScreen(self, NewScreen(self, 0xDC, SpecialMaterialsMenu_Construct));
+    AddScreen(self, NewScreen(self, 0x148, SpecialConceptMenu_Construct));
+    AddScreen(self, NewScreen(self, 0x4C, [](uint32_t s, uint32_t o) { return LiveMenu_Construct(s, o, 0x0083C7E0, 5, true); }));
+
+    const uint32_t left = self + 0x20, right = self + 0x84;
+    Call(kQuadInit, {left});
+    Call(kQuadInit, {right});
+    Call(kQuadRect, {left, 0, 0, 0x44200000, 0x43A00000});
+    Call(kQuadRect, {right, 0, 0x43A00000, 0x44200000, 0x43F00000});
+    at<uint8_t>(self, 0xE8) = 0;
+    at<uint8_t>(self, 0xF5) = 1;
+    at<uint8_t>(self, 0xF4) = 0;
+    Zero32(self, {0xF0, 0xEC, 0x1C});
+    at<uint32_t>(self, 0x0C) = 0xFFFFFFFF;
+    Method(self, 0x18);
+    for (int32_t i = 0; i < at<int32_t>(self, 0x14); i++) Method(at<uint32_t>(at<uint32_t>(self, 4), uint32_t(i) * 4), 0x1C);
+    Call(kQuadDepth, {left, 0x43960000});
+    Call(kQuadDepth, {right, 0x43960000});
+    return self;
+}
+}  // namespace
+
+// this in esi, the item count in edi; owner and flags on the stack (ret 8)
+DECOMP_FUNC(00331DC0) {
+    ctx.eax = decomp::UIGridMenu_Init(ctx.esi, int32_t(ctx.edi), decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// this in esi, the count in eax; one stack argument (ret 4)
+DECOMP_FUNC(003147D0) {
+    ctx.eax = decomp::UIScreenMgr_Init(ctx.esi, ctx.eax, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+#define MENU_CTOR(addr, call)                 \
+    DECOMP_FUNC(addr) {                       \
+        const uint32_t self = ctx.ecx;        \
+        const uint32_t owner = ctx.eax;       \
+        ctx.eax = (call);                     \
+        (void)self, (void)owner;              \
+        decomp::ReturnCdecl(ctx);             \
+    }
+MENU_CTOR(003312F0, decomp::MainMenu_Construct(self, owner, 0x00829B80))
+MENU_CTOR(00331920, decomp::UIDialog_Construct(self, owner))
+
+// the dialog manager in eax
+DECOMP_FUNC(00331CB0) {
+    ctx.eax = decomp::DialogMgr_Construct(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the root in esi
+DECOMP_FUNC(00331E90) {
+    ctx.eax = decomp::UIRoot_Construct(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the scroll bar in edi
+DECOMP_FUNC(0032A0E0) {
+    ctx.eax = decomp::UIScrollBar_Construct(ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the manager on the stack (ret 4)
+DECOMP_FUNC(00336AD0) {
+    ctx.eax = decomp::FrontEndMenu_Construct(decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// ---- from fe_dialogs.cpp ----
+// The front end's message dialogs, decompiled: the save, load, format and delete messages of the profile and
+// autosave screens, the pause menu's restart and quit questions, the mission end's retry question and the in-game
+// Live questions, the dialog manager's own layout, close, button and update steps, and the bonus materials screen's
+// selection.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// The dialog manager (0x95f900) is a screen manager of two dialogs (+4; the second is current while +0xc is set),
+// +0x1c the shared dialog contents (text panel, title). A dialog: +4 its button items, +0x22 the default button (a
+// short), +0x34 the button count, +0x38 the buttons' callbacks (4 bytes each), +0x58 the button row's mode, +0x5a set
+// when the default button must be selected again. A message is opened with UI_ShowDialog (its title text in eax), its
+// buttons added, then laid out (Dialog_LayoutButtons, the flag in al and the dialog in edi).
+namespace decomp {
+namespace {
+
+constexpr uint32_t kDialogMgr = 0x0095F900;      // the dialog manager
+constexpr uint32_t kSetText = 0x00313F20;        // UIDialog_SetText (esi the contents; two script strings, ret 8)
+constexpr uint32_t kStringCopy = 0x0011D5E0;     // ScriptString_Copy (thiscall: ecx the new string; ret 4)
+constexpr uint32_t kSetPanel = 0x00313E40;       // the contents' panel sized to the rows (al, esi; the rows, ret 4)
+constexpr uint32_t kPauseOverlay = 0x0032DF90;   // CL_UpdatePauseOverlay (esi the contents; the time, ret 4)
+
+// the game's stack depth for the life of the scope with its registers pushed, as the function's own pushes do, so
+// that the calls made meanwhile run as deep as the game's own
+struct Frame {
+    uint32_t saved;
+    Frame(std::initializer_list<uint32_t> values) : saved(t_ctx->esp) {
+        for (const uint32_t v : values) {
+            t_ctx->esp -= 4;
+            kernel::W32(t_ctx->esp, v);
+        }
+    }
+    ~Frame() { t_ctx->esp = saved; }
+};
+
+uint32_t Mgr() { return title_global<uint32_t>(kDialogMgr); }
+
+// a method of a game object by its vtable slot (thiscall: the object in ecx)
+uint32_t VCall(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> args = {}) {
+    return CallReg(&X86Context::ecx, object, at<uint32_t>(at<uint32_t>(object, 0), slot), args);
+}
+
+// Dialog_LayoutButtons: the dialog (edi) laid out with flag (al; +0x58 keeps it): the contents' panel (0x95f900
+// +0x1c) sized for its rows (the buttons with the flag, else 1), every button item cleared (+0x4c, 0), then the
+// buttons placed: with the flag one under another at x 320, y (rows + 2 * i + 25) * 10, the rows being the
+// text's lines (+0x2c's +0xc4) and the title's (+0x28's, plus one when there is a title), at most 10; without the
+// flag the first two side by side at x 280 and 360, y 10 * (5 * rows + 125). Then the default button selected
+// (+0x88 with the index and 1) when +0x5a asks for it, else the dialog's own +0x34
+uint32_t Dialog_LayoutButtons(uint32_t dialog, uint32_t eax) {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    const uint32_t local = entry - 4;  // the game's push ecx: a word of its frame
+    Frame frame({c.ecx, c.ebx, c.ebp, c.esi});
+    const uint8_t flag = uint8_t(eax);
+    at<uint8_t>(dialog, 0x58) = flag;
+    const uint32_t rows = flag != 0 ? at<uint32_t>(dialog, 0x34) : 1;
+    CallRegs(kSetPanel, {{&X86Context::eax, (rows & ~0xFFu) | at<uint8_t>(dialog, 0x59)}, {&X86Context::esi, at<uint32_t>(Mgr(), 0x1C)}},
+             {rows});
+    for (int32_t i = 0; i < at<int32_t>(dialog, 0x34); i++) VCall(at<uint32_t>(at<uint32_t>(dialog, 4), uint32_t(i) * 4), 0x4C, {0});
+    // the rows of text: the text's lines (+0x2c) and the title's (+0x28) plus one when it has any, at most 10
+    const auto lines = [&](uint32_t contents) {
+        const int32_t text = int32_t(VCall(at<uint32_t>(contents, 0x2C), 0xC4));
+        int32_t title = 0;
+        if (int32_t(VCall(at<uint32_t>(contents, 0x28), 0xC4)) > 0) title = Wrap(VCall(at<uint32_t>(contents, 0x28), 0xC4) + 1);
+        int32_t n = Wrap(uint32_t(title) + uint32_t(text));
+        if (n > 10) n = 10;
+        return std::pair<int32_t, uint32_t>(n, uint32_t(text));
+    };
+    if (flag != 0) {
+        for (int32_t i = 0; i < at<int32_t>(dialog, 0x34); i++) {
+            const auto [n, text] = lines(at<uint32_t>(Mgr(), 0x1C));
+            kernel::W32(local, text);
+            const uint32_t y = (uint32_t(n) + uint32_t(i) * 2 + 0x19) * 5 * 2;
+            VCall(at<uint32_t>(at<uint32_t>(dialog, 4), uint32_t(i) * 4), 0x2C, {0x43A00000, Bits(float(Wrap(y)))});
+        }
+    } else {
+        const auto [n, text] = lines(at<uint32_t>(Mgr(), 0x1C));
+        const uint32_t y = Bits(float(Wrap((uint32_t(n) * 5 + 0x7D) * 2)));
+        kernel::W32(local, y);
+        VCall(at<uint32_t>(at<uint32_t>(dialog, 4), 0), 0x2C, {0x438C0000, y});
+        VCall(at<uint32_t>(at<uint32_t>(dialog, 4), 4), 0x2C, {0x43B40000, y});
+    }
+    if (at<uint8_t>(dialog, 0x5A) == 0) {
+        c.esp = entry;  // a tail call
+        return VCall(dialog, 0x34);
+    }
+    c.esp = local;
+    const uint32_t result = VCall(dialog, 0x88, {uint32_t(int32_t(at<int16_t>(dialog, 0x22))), 1});
+    at<uint8_t>(dialog, 0x5A) = 0;
+    return result;
+}
+
+// DialogMgr_CloseDialog (the manager in eax): when the second dialog is current (+0xc 1) and the manager is
+// stacked (+0x20 bit 1), screen 0 made current again (+0xc), its title (+0x50) and text (+0x4c) given back to the
+// contents (UIDialog_SetText, the two strings copied onto the stack), its buttons laid out in its own mode (+0x58)
+// and the stacked bit cleared; else the contents (+0x1c) told to close (+0x44 bit 3)
+uint32_t DialogMgr_CloseDialog(uint32_t mgr) {
+    X86Context& c = *t_ctx;
+    Frame frame({c.ebx, c.esi, c.edi});
+    const bool second = at<uint32_t>(mgr, 0xC) == 1;
+    if (second && (at<uint8_t>(mgr, 0x20) >> 1 & 1) != 0) {
+        VCall(mgr, 0x0C, {0});
+        const auto current = [&] { return at<uint32_t>(at<uint32_t>(mgr, 4), at<uint32_t>(mgr, 0xC) != 0 ? 4 : 0); };
+        const uint32_t top = c.esp;
+        c.esp = top - 4;
+        CallReg(&X86Context::ecx, top - 4, kStringCopy, {current() + 0x50});
+        c.esp = top - 8;
+        CallReg(&X86Context::ecx, top - 8, kStringCopy, {current() + 0x4C});
+        CallReg(&X86Context::esi, at<uint32_t>(mgr, 0x1C), kSetText, {});
+        c.esp = top;
+        const uint32_t dialog = current();
+        const uint32_t eax = CallRegs(0x0031F4B0, {{&X86Context::eax, at<uint8_t>(dialog, 0x58)}, {&X86Context::edi, dialog}}, {});
+        at<uint8_t>(mgr, 0x20) &= 0xFD;
+        return eax;
+    }
+    const uint32_t contents = at<uint32_t>(mgr, 0x1C);
+    at<uint8_t>(contents, 0x44) |= 0x08;
+    return ((second ? 0 : mgr) & ~0xFFu) | at<uint8_t>(contents, 0x44);  // eax as the tests leave it, al the flags
+}
+
+// DialogMgr_OnButtonUp (thiscall; the button and the pad on the stack, ret 8): the current dialog (+0xc, when
+// there is one) told first (+0x84, the pad first); then, while the contents (+0x1c) are scrolling (+0x44 bit 2), the up (4) or
+// down (8) button stops that direction (bits 0 and 1) and its arrow's alpha (+0 for up, +4 for down) set to 0.5
+void DialogMgr_OnButtonUp(uint32_t mgr, uint32_t button, uint32_t pad) {
+    X86Context& c = *t_ctx;
+    Frame frame({c.esi, c.edi});
+    const int32_t current = at<int32_t>(mgr, 0xC);
+    if (current >= 0 && at<uint32_t>(at<uint32_t>(mgr, 4), uint32_t(current) * 4) != 0)
+        VCall(at<uint32_t>(at<uint32_t>(mgr, 4), uint32_t(current) * 4), 0x84, {pad, button});  // the two swapped
+    const uint32_t contents = at<uint32_t>(mgr, 0x1C);
+    const uint8_t flags = at<uint8_t>(contents, 0x44);
+    if ((flags >> 2 & 1) == 0) return;
+    if (button == 4) {
+        at<uint8_t>(contents, 0x44) = flags & 0xFE;
+        VCall(at<uint32_t>(contents, 0), 0x78, {0x3F000000});
+    } else if (button == 8) {
+        at<uint8_t>(contents, 0x44) = flags & 0xFD;
+        VCall(at<uint32_t>(contents, 4), 0x78, {0x3F000000});
+    }
+}
+
+// DialogMgr_Update (thiscall; the time on the stack, ret 4): the current dialog updated (+0x30), the manager's own
+// update (+0x14), the contents' pause overlay (CL_UpdatePauseOverlay, esi the contents), then the manager drawn
+// (+0x20) with 1 while the front end (0x95f8f8) exists, else 4; eax that call's
+uint32_t DialogMgr_Update(uint32_t mgr, uint32_t time) {
+    X86Context& c = *t_ctx;
+    Frame frame({c.esi, c.edi});
+    const int32_t current = at<int32_t>(mgr, 0xC);
+    if (current >= 0 && at<uint32_t>(at<uint32_t>(mgr, 4), uint32_t(current) * 4) != 0)
+        VCall(at<uint32_t>(at<uint32_t>(mgr, 4), uint32_t(current) * 4), 0x30, {time});
+    VCall(mgr, 0x14);
+    CallReg(&X86Context::esi, at<uint32_t>(mgr, 0x1C), kPauseOverlay, {time});
+    const uint32_t fe = title_global<uint32_t>(0x0095F8F8);
+    // eax at the call: the front end, else the manager's vtable (the method sets al only)
+    return CallRegs(at<uint32_t>(at<uint32_t>(mgr, 0), 0x20), {{&X86Context::ecx, mgr}, {&X86Context::eax, fe != 0 ? fe : at<uint32_t>(mgr, 0)}},
+                    {fe != 0 ? 1u : 4u});
+}
+}  // namespace
+}  // namespace
+
+// the flag in al, the dialog in edi
+DECOMP_FUNC(0031F4B0) {
+    ctx.eax = decomp::Dialog_LayoutButtons(ctx.edi, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the manager in eax
+DECOMP_FUNC(0031F6E0) {
+    ctx.eax = decomp::DialogMgr_CloseDialog(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the manager in ecx; the button and the pad on the stack (ret 8)
+DECOMP_FUNC(0031F770) {
+    decomp::DialogMgr_OnButtonUp(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the manager in ecx; the time on the stack (ret 4)
+DECOMP_FUNC(00331C50) {
+    ctx.eax = decomp::DialogMgr_Update(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// ---- from fe_draw.cpp ----
+// The front end's menus drawn and updated: the menu's items (all, or a scrolling window of them), a panel's pictures
+// and texts, the dialog, the background movie's frame and each screen's own draw (the loading screens, pause, the
+// options screens, bonus characters, the Live menus), decompiled.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// A UIMenu (ui_menu.cpp): +4 its items (an array of pointers), +0x1c a timer, +0x20 its first shown item, +0x22 the
+// selected one, +0x26 the item count, +0x28 how many are shown at once (all 16-bit), +0x2a its flags (bit 0 a
+// scrolling window, bit 1 the window wraps, bit 6 hidden items skipped, bit 7 the timer runs, bit 8 a short timer),
+// +0x32 a byte (0xff: the timer stopped), +0x34 its panel. An item: vtable +0x0c draw, +0x10 update (the time),
+// +0x24 whether hidden (al). A panel: +0 its pictures, +8 their count, +0xc its texts, +0x14 their count, +0x18 a
+// picture not drawn, +0x1c texts hidden. UI objects: vtable +0x3c draw, +0x44 draw (a text; al whether it drew
+// nothing), +0x58 set layer, +0x6c set label, +0x7c set alpha. Every method is thiscall; the vtable goes to the
+// callee in the register the game's code loads it into.
+namespace decomp {
+namespace {
+uint32_t MethodEdx(uint32_t object, uint32_t slot, uint32_t eax, std::initializer_list<uint32_t> args = {}) {
+    const uint32_t vtable = at<uint32_t>(object, 0);
+    return CallRegs(at<uint32_t>(vtable, slot), {{&X86Context::ecx, object}, {&X86Context::eax, eax}, {&X86Context::edx, vtable}}, args);
+}
+
+// the game's stack depth for the calls made in a scope (the registers its code pushed)
+struct Depth {
+    uint32_t entry;
+    explicit Depth(uint32_t bytes) : entry(t_ctx->esp) { t_ctx->esp = entry - bytes; }
+    ~Depth() { t_ctx->esp = entry; }
+};
+}  // namespace
+uint32_t UIMenu_Draw(uint32_t menu, uint32_t eax);
+
+// a menu's update (the time on the stack): when its timer runs (flag bit 7, +0x32 not 0xff) the time is taken off it,
+// and once it is used up (0 or less) the menu's timer method (+0xc0) runs and the timer starts again (0x83ebf8, or
+// 0x83edd0 with flag bit 8); then every item updated (+0x10, the time). xmm0 and eax as the game's code leaves them
+uint32_t UIMenu_Update(uint32_t menu, uint32_t time, uint32_t eax) {
+    X86Context& ctx = *t_ctx;
+    Depth depth(8);
+    eax = uint32_t(at<uint8_t>(menu, 0x2A)) >> 7;
+    if ((eax & 1) && at<uint8_t>(menu, 0x32) != 0xFF) {
+        const float left = at<float>(menu, 0x1C) - std::bit_cast<float>(time);
+        ctx.xmm[0] = {};
+        ctx.xmm[0].f[0] = left;
+        ctx.xmm[1] = {};
+        at<float>(menu, 0x1C) = left;
+        if (left <= 0.0f) {
+            MethodEdx(menu, 0xC0, eax);
+            ctx.xmm[0] = {};
+            ctx.xmm[0].u[0] = title_global<uint32_t>(0x0083EBF8);
+            eax = uint32_t(at<uint16_t>(menu, 0x2A)) >> 8;
+            at<uint32_t>(menu, 0x1C) = title_global<uint32_t>(0x0083EBF8);
+            if (eax & 1) {
+                ctx.xmm[0].u[0] = title_global<uint32_t>(0x0083EDD0);
+                at<uint32_t>(menu, 0x1C) = title_global<uint32_t>(0x0083EDD0);
+            }
+        }
+    }
+    if (at<int16_t>(menu, 0x26) <= 0) return eax;
+    Depth more(4);
+    for (int32_t i = 0; i < at<int16_t>(menu, 0x26); i++) {
+        MethodEdx(at<uint32_t>(at<uint32_t>(menu, 4), uint32_t(i) * 4), 0x10, eax, {time});
+        eax = uint32_t(int32_t(at<int16_t>(menu, 0x26)));
+    }
+    return eax;
+}
+
+// the dialog drawn: its three buttons' layer (+0x58: 3 while a dialog is up at 0x95f8f8, else 4), then, when the
+// dialog manager's dialog (+0x1c) is shown (its alpha +0x40 at least 0x83eafc), its items. xmm0 that alpha
+uint32_t UIDialog_Draw(uint32_t dialog) {
+    {
+        Depth depth(8);
+        for (uint32_t i = 0; i < 3; i++) {
+            const uint32_t layer = title_global<uint32_t>(0x0095F8F8) ? 3 : 4;
+            MethodEdx(at<uint32_t>(at<uint32_t>(dialog, 4), i * 4), 0x58, at<uint32_t>(dialog, 4), {layer});
+        }
+    }
+    const uint32_t manager = title_global<uint32_t>(0x0095F900);
+    const float alpha = at<float>(at<uint32_t>(manager, 0x1C), 0x40);
+    t_ctx->xmm[0] = {};
+    t_ctx->xmm[0].f[0] = alpha;
+    if (!(alpha >= g(0x0083EAFC))) return manager;
+    return UIMenu_Draw(dialog, manager);
+}
+}  // namespace
+
+// the menu in ecx
+DECOMP_FUNC(00314C30) {
+    ctx.eax = decomp::UIMenu_Draw(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in ecx, the time on the stack (ret 4)
+DECOMP_FUNC(00314BA0) {
+    ctx.eax = decomp::UIMenu_Update(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax);
+    ctx.esp += 4 + 4;
+}
+
+// the draws: the menu (or dialog) in ecx
+DECOMP_FUNC(0031F690) {
+    ctx.eax = decomp::UIDialog_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from fe_elements.cpp ----
+// The front end's elements (texts, text lines and pictures): their destructors, setters and small getters, decompiled.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// The elements are C++ objects of the game (thiscall: the object in ecx; some of the game's own helpers take it in
+// esi or edi). A UI element: +0 the vtable, +8 its depth. A UITextBase: +0x14 a block of its own, +0x1c its text
+// (a script string), +0x2c its position (x, y, 0), +0x38 its scale (x, y, 0), +0x54 its name (a script string). A
+// UIText adds +0x80 its lines (an array of 0x20-byte text lines, the count in the word before it). A text line: +0x14
+// its text (a script string), +0x18 a block of its own. A UIPicture: +0x20 its quads (a pointer vector: data, capacity,
+// count +0x28), +0x2c a block, +0x3c its name (a script string).
+namespace decomp {
+namespace {
+
+constexpr uint32_t X86Context::*kRegEax = &X86Context::eax;
+constexpr uint32_t X86Context::*kRegEcx = &X86Context::ecx;
+constexpr uint32_t X86Context::*kRegEdx = &X86Context::edx;
+
+// a virtual method of an element (thiscall), the vtable in the register the game loads it into
+uint32_t Virtual(uint32_t object, uint32_t slot, uint32_t X86Context::*vtable_reg, std::initializer_list<uint32_t> args,
+                 std::initializer_list<RegArg> more = {}) {
+    X86Context& c = *t_ctx;
+    const uint32_t vtable = at<uint32_t>(object, 0);
+    const uint32_t saved_eax = c.eax, saved_edx = c.edx;
+    for (const RegArg& r : more) c.*r.reg = r.value;
+    const uint32_t eax = c.eax, edx = c.edx;
+    const uint32_t result = CallRegs(at<uint32_t>(vtable, slot),
+                                     {{kRegEcx, object}, {kRegEax, vtable_reg == kRegEax ? vtable : eax},
+                                      {kRegEdx, vtable_reg == kRegEdx ? vtable : edx}},
+                                     args);
+    c.eax = saved_eax, c.edx = saved_edx;
+    return result;
+}
+
+// UIMenu_ScrollTo: the menu's first shown item (+0x20) set and its rows (+0x28) placed from it: hidden items (vtable
+// +0x24, when the menu skips them, flag 0x40 of +0x2a) skipped, wrapping to item 0 past the count (+0x26) when the
+// menu wraps (flag 2); each row at x +0xc and y +0x10 + row * the spacing (+0x14), less the margin (+0x18, twice it
+// with flag 0x800) unless flag 0x400 (vtable +0x2c: x, y). eax the row count, or as given
+uint32_t UIMenu_ScrollTo(uint32_t menu, uint32_t first, uint32_t eax) {
+    int32_t item = int32_t(first);
+    at<uint16_t>(menu, 0x20) = uint16_t(first);
+    if (at<int16_t>(menu, 0x28) <= 0) return eax;
+    int32_t row = 0;
+    do {
+        for (;;) {
+            if (item < at<int16_t>(menu, 0x26)) {
+                if (!((at<uint8_t>(menu, 0x2A) >> 6) & 1)) break;
+                const uint32_t items = at<uint32_t>(menu, 4);
+                const uint32_t it = at<uint32_t>(items, uint32_t(item) * 4);
+                if (!(Virtual(it, 0x24, kRegEax, {}, {{kRegEdx, items}}) & 0xFF)) break;
+            }
+            item++;
+            if (item < at<int16_t>(menu, 0x26)) continue;
+            if (!((at<uint8_t>(menu, 0x2A) >> 1) & 1)) break;
+            item = 0;
+        }
+        const uint32_t flags = uint32_t(int32_t(at<int16_t>(menu, 0x2A)));
+        uint32_t y;
+        if ((flags >> 10) & 1) {
+            y = at<uint32_t>(menu, 0x14) * uint32_t(row);
+        } else {
+            uint32_t margin = at<uint32_t>(menu, 0x18);
+            if ((flags >> 11) & 1) margin <<= 1;
+            y = at<uint32_t>(menu, 0x14) * uint32_t(row) - margin;
+        }
+        y += at<uint32_t>(menu, 0x10);
+        const uint32_t it = at<uint32_t>(at<uint32_t>(menu, 4), uint32_t(item) * 4);
+        Virtual(it, 0x2C, kRegEdx, {Bits(float(at<int32_t>(menu, 0x0C))), Bits(float(int32_t(y)))}, {{kRegEax, y}});
+        row++;
+        item++;
+    } while (row < at<int16_t>(menu, 0x28));
+    return uint32_t(int32_t(at<int16_t>(menu, 0x28)));
+}
+}  // namespace
+}  // namespace
+
+// thiscall: the menu in ecx, the first item on the stack (ret 4)
+DECOMP_FUNC(00314E70) {
+    ctx.eax = decomp::UIMenu_ScrollTo(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax);
+    ctx.esp += 4 + 4;
+}
+
+// ---- from fe_items.cpp ----
+// Front-end drawing helpers, decompiled: a menu item's colour set from its state, the dialog manager's backdrop and
+// panel drawn, the pause overlay's fades and colours updated, a text element set up and the difficulty menu's
+// pictures shown.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// The UI elements are C++ objects of the game (thiscall: the object in ecx): vtable +0x3c draws a text, +0x44 a
+// picture, +0x7c places an element (x, y) or sets a picture's alpha, +0x90 sets a colour (one packed word),
+// +0xa0 gets a text's string (into a script string the caller releases with 0x11D640).
+namespace decomp {
+namespace {
+
+constexpr uint32_t kEmpty = 0x0082DFEB;      // ""
+constexpr uint32_t kFlush = 0x0005E730;      // the queued 2D draws flushed
+constexpr uint32_t kInGame = 0x0095F8F8;     // the front end runs over a game (the pause menus)
+
+// a method called with nothing put back but the callee-saved registers; the ecx it leaves
+uint32_t VCallEcx(uint32_t object, uint32_t slot) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[6] = {c.ebx, c.esi, c.edi, c.ebp, c.esp, c.eax};
+    c.ecx = object;
+    c.esp -= 4;
+    kernel::W32(c.esp, 0xFFFFFFF0u);
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, at<uint32_t>(at<uint32_t>(object, 0), slot));
+    }
+    const uint32_t ecx = c.ecx;
+    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = saved[4];
+    return ecx;
+}
+
+// the 2D render states the front end draws with, each set to 0 by a push and a call, the four arguments left on the
+// stack for the life of the scope as the game leaves them until its one add esp (the renderer keeps the address of
+// a later call's arguments, so the depth must be the game's)
+struct DrawStates {
+    uint32_t saved;
+    DrawStates() : saved(t_ctx->esp) {
+        for (uint32_t fn : {0x00062FC0u, 0x0005E430u, 0x0005E4B0u, 0x0005E490u}) {
+            t_ctx->esp -= 4;
+            kernel::W32(t_ctx->esp, 0);
+            Call(fn, {});
+        }
+    }
+    ~DrawStates() { t_ctx->esp = saved; }
+};
+void SetDrawStates() { DrawStates states; }
+
+// the game's stack depth for the life of the scope (the calls made meanwhile run as deep as the game's own)
+struct Depth_fe_items {
+    uint32_t saved;
+    explicit Depth_fe_items(uint32_t esp) : saved(t_ctx->esp) { t_ctx->esp = esp; }
+    ~Depth_fe_items() { t_ctx->esp = saved; }
+};
+
+// a text's string not empty: its string fetched into the scratch script string tmp, compared with "" (0x11D7C0)
+// and released
+bool HasText(uint32_t text, uint32_t tmp) {
+    const uint32_t s = VCall(text, 0xA0, {tmp});
+    const bool has = (Call(0x0011D7C0, {s, kEmpty}) & 0xFF) == 0;
+    CallReg(&X86Context::ecx, tmp, 0x0011D640, {});
+    return has;
+}
+}  // namespace
+
+// UIMenuItem_UpdateColor: a menu item's element (+0x10) coloured by its state (+0x14): state 11 takes the element's
+// own colour (+0xb4) through the item's alpha (+0x90; 0x8c, then 0xff for the second), the others the colour table
+// 0x95FD30 (16 bytes a state: two colours, a third, and a "no fade" byte). A selected item (+0x15) of a menu
+// (+4, its flags +0x2a) blinks between the two (+0x94, 0.4) unless the menu has flag 0x10 or the state no fade;
+// highlighted (+0x16, with menu flag 8) it is the first colour at alpha 0x64, else the second (the first with menu
+// flag 0x20). An item not selected takes the first colour (at alpha 0x64 when highlighted)
+void UIMenuItem_UpdateColor(uint32_t item) {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    Depth_fe_items frame(entry - 0x18);
+    const uint32_t tmp_a = entry - 8, tmp_b = entry - 4;
+    const uint8_t state = at<uint8_t>(item, 0x14);
+    uint32_t first, second, third = 0;
+    bool no_fade;
+    if (state == 0x0B) {
+        no_fade = true;
+        uint32_t color = kernel::R32(VCall(at<uint32_t>(item, 0x10), 0xB4, {tmp_a}));
+        first = kernel::R32(VCall(item, 0x90, {tmp_b, color, 0x8C}));
+        color = kernel::R32(VCall(at<uint32_t>(item, 0x10), 0xB4, {tmp_b}));
+        second = kernel::R32(VCall(item, 0x90, {tmp_a, color, 0xFF}));
+        third = second;
+    } else {
+        const uint32_t row = 0x0095FD30 + uint32_t(int32_t(int8_t(state)) * 16);
+        no_fade = title_global<uint8_t>(row + 0xC) == 0;
+        first = title_global<uint32_t>(row);
+        second = title_global<uint32_t>(row + 4);
+        third = title_global<uint32_t>(row + 8);
+    }
+    const uint32_t element = at<uint32_t>(item, 0x10);
+    if (at<uint8_t>(item, 0x15) != 0) {
+        const int32_t flags = at<int16_t>(at<uint32_t>(item, 4), 0x2A);
+        if (((flags >> 3) & 1) && at<uint8_t>(item, 0x16) != 0) {
+            const uint32_t dim = kernel::R32(VCall(item, 0x90, {tmp_b, first, 0x64}));
+            VCall(at<uint32_t>(item, 0x10), 0x90, {dim});
+            return;
+        }
+        if (!((flags >> 4) & 1) && !no_fade) {
+            VCall(element, 0x94, {second, third, 0x3ECCCCCD});
+            return;
+        }
+        VCall(element, 0x90, {((flags >> 5) & 1) ? first : second});
+        return;
+    }
+    if (element == 0) return;
+    if (at<uint8_t>(item, 0x16) != 0) {
+        const uint32_t dim = kernel::R32(VCall(item, 0x90, {tmp_b, first, 0x64}));
+        VCall(at<uint32_t>(item, 0x10), 0x90, {dim});
+        return;
+    }
+    VCall(element, 0x90, {first});
+}
+
+// DialogMgr_DrawBackground: a dialog's backdrop: over a game (0x95F8F8) its frame (+0x30) has +0x18 = -1 and only
+// its own picture (+0x10, alpha 1; +0x14 hidden) is drawn; else the picture hidden and either the two wide pictures
+// (+0x1c, +0x20; with +0x45) or the normal one (+0x14) shown and drawn; then the border (+0x18) and, while the top
+// screen of the dialog manager has items (+0x34), the title text (+0x24)
+void DialogMgr_DrawBackground(uint32_t dialog) {
+    Depth_fe_items pushed(t_ctx->esp - 4);  // under its push of ecx
+    SetDrawStates();
+    const uint32_t frame = at<uint32_t>(dialog, 0x30);
+    const uint32_t one = Bits(g(0x0083EB20));
+    if (title_global<uint32_t>(kInGame) != 0) {
+        at<uint32_t>(frame, 0x18) = 0xFFFFFFFF;
+        if (at<uint32_t>(dialog, 0x10) != 0) VCall(at<uint32_t>(dialog, 0x10), 0x7C, {0x3F800000});
+        if (at<uint32_t>(dialog, 0x14) != 0) VCall(at<uint32_t>(dialog, 0x14), 0x7C, {0});
+        VCall(at<uint32_t>(dialog, 0x10), 0x44);
+    } else {
+        at<uint32_t>(frame, 0x18) = 0;
+        const bool wide = at<uint8_t>(dialog, 0x45) != 0;
+        if (at<uint32_t>(dialog, 0x10) != 0) VCall(at<uint32_t>(dialog, 0x10), 0x7C, {0});
+        if (at<uint32_t>(dialog, 0x14) != 0) VCall(at<uint32_t>(dialog, 0x14), 0x7C, {wide ? 0u : one});
+        if (at<uint32_t>(dialog, 0x1C) != 0) VCall(at<uint32_t>(dialog, 0x1C), 0x7C, {wide ? one : 0u});
+        if (at<uint32_t>(dialog, 0x20) != 0) VCall(at<uint32_t>(dialog, 0x20), 0x7C, {wide ? one : 0u});
+        if (at<uint8_t>(dialog, 0x45) != 0) {
+            VCall(at<uint32_t>(dialog, 0x1C), 0x44);
+            VCall(at<uint32_t>(dialog, 0x20), 0x44);
+        } else {
+            VCall(at<uint32_t>(dialog, 0x14), 0x44);
+        }
+    }
+    VCall(at<uint32_t>(dialog, 0x18), 0x44);
+    Call(kFlush, {});
+    const uint32_t mgr = title_global<uint32_t>(kDialogMgr);
+    const uint32_t top = at<uint32_t>(at<uint32_t>(mgr, 4), at<uint32_t>(mgr, 0xC) != 0 ? 4 : 0);
+    if (at<int32_t>(top, 0x34) <= 0) return;
+    SetDrawStates();
+    VCall(at<uint32_t>(dialog, 0x24), 0x3C);
+    Call(kFlush, {});
+}
+
+// DialogMgr_Draw: the selected button (+4 by +0xc, none below 0) drawn (+0x28), then the dialog (+0x1c, the inlined
+// 0x314340): its backdrop; a normal dialog (+0x44 bit 2 clear) its body text (+0x2c) and its title (+0x28) when that
+// has a string; a scrolling one, clipped to 180,140..460,340, its title placed at 320 and the scroll (+0x3c) plus
+// 0x83EDCC, the body 0x8c below plus 20 a title line (+0xc4), and the body's window (+0x100) from the scroll
+// (0x83EDC8) less the title's lines
+void DialogMgr_Draw(uint32_t mgr) {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    const int32_t button = at<int32_t>(mgr, 0xC);
+    uint32_t ecx = mgr;  // ecx as the head leaves it: the manager, or what the button's draw leaves
+    if (button >= 0) {
+        Depth_fe_items head(entry - 4);  // under its push of esi
+        const uint32_t object = at<uint32_t>(at<uint32_t>(mgr, 4), uint32_t(button) * 4);
+        ecx = VCallEcx(object, 0x28);
+    }
+    // the body's pushes (ecx, ebx, esi): its scratch string slot starts as the pushed ecx
+    kernel::W32(entry - 4, ecx);
+    kernel::W32(entry - 8, c.ebx);
+    kernel::W32(entry - 0xC, c.esi);
+    const uint32_t dialog = at<uint32_t>(mgr, 0x1C);
+    const uint32_t tmp = entry - 4;
+    Depth_fe_items frame(entry - 0xC);
+    CallReg(&X86Context::esi, dialog, 0x003141C0, {});
+    if (!((at<uint8_t>(dialog, 0x44) >> 2) & 1)) {
+        SetDrawStates();
+        VCall(at<uint32_t>(dialog, 0x2C), 0x3C);
+        if (HasText(at<uint32_t>(dialog, 0x28), tmp)) VCall(at<uint32_t>(dialog, 0x28), 0x3C);
+        Call(kFlush, {});
+    }
+    if (!((at<uint8_t>(dialog, 0x44) >> 2) & 1)) return;
+    Depth_fe_items inner(entry - 0x10);
+    {
+        DrawStates states;
+        Call(0x00061B70, {0x43340000, 0x430C0000, 0x43E60000, 0x43AA0000});
+    }
+    int32_t y = 0;
+    if (HasText(at<uint32_t>(dialog, 0x28), tmp)) y = Wrap((VCall(at<uint32_t>(dialog, 0x28), 0xC4) + 1) * 20);
+    float title_y = at<float>(dialog, 0x3C);
+    title_y = title_y + g(0x0083EDCC);
+    VCall(at<uint32_t>(dialog, 0x28), 0x7C, {0x43A00000, Bits(title_y)});
+    y += 0x8C;
+    float body_y = float(y);
+    body_y = body_y + at<float>(dialog, 0x3C);
+    VCall(at<uint32_t>(dialog, 0x2C), 0x7C, {0x43A00000, Bits(body_y)});
+    const float scroll = at<float>(dialog, 0x3C) * g(0x0083EDC8);
+    int32_t top = Wrap(0xFFFFFFFFu - uint32_t(sse_cvtt(scroll)));
+    if (HasText(at<uint32_t>(dialog, 0x28), tmp)) {
+        VCall(at<uint32_t>(dialog, 0x28), 0x3C);
+        top = Wrap(uint32_t(top) - VCall(at<uint32_t>(dialog, 0x28), 0xC4));
+    }
+    VCall(at<uint32_t>(dialog, 0x2C), 0x100, {uint32_t(top), uint32_t(top + 0xC)});
+    Call(kFlush, {});
+}
+}  // namespace
+
+// the item in ecx
+DECOMP_FUNC(0031FD80) {
+    decomp::UIMenuItem_UpdateColor(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the dialog in esi
+DECOMP_FUNC(003141C0) {
+    decomp::DialogMgr_DrawBackground(ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the manager in ecx
+DECOMP_FUNC(0031F890) {
+    decomp::DialogMgr_Draw(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from fe_misc.cpp ----
+// Front-end leftovers, decompiled: the memory unit's "not enough blocks" message and the three free space checks that
+// show it, the profile keyboard's backspace, the HUD weapon name's construction, a save slot's (and every slot's) set
+// up, a profile's defaults, the profile menu's choice of a save slot and its slot texts, the autosave menu's slots
+// read, and the difficulty menu's set up.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+constexpr uint32_t X86Context::*kEbx = &X86Context::ebx;
+constexpr uint32_t X86Context::*kEsi = &X86Context::esi;
+constexpr uint32_t kStrncpy = 0x001EED80;  // strncpy (cdecl)
+
+// the game's stack depth below the entry esp for the life of the scope (its pushes and locals), so the calls run on
+// the same stack addresses as in the game (the C library keeps a stack address in a global)
+struct Depth_fe_misc {
+    uint32_t saved;
+    explicit Depth_fe_misc(uint32_t bytes) : saved(t_ctx->esp) { t_ctx->esp -= bytes; }
+    ~Depth_fe_misc() { t_ctx->esp = saved; }
+};
+
+// a localized string: the text's hash (0x24440, the text in eax) looked up in the string table 0x95f5d8 (0x2984f0,
+// the table in eax); the entry's text, or 0x8379b4 for an entry without one, or the key itself when there is none
+uint32_t Localize(uint32_t text) {
+    const uint32_t hash = CallRegs(0x00024440, {{kEax, text}}, {});
+    const uint32_t entry = CallRegs(0x002984F0, {{kEax, title_global<uint32_t>(0x0095F5D8)}}, {hash});
+    if (entry == 0) return text;
+    const uint32_t s = at<uint32_t>(entry, 8);
+    return s != 0 ? s : 0x008379B4;
+}
+
+// MemDlg_FormatNotEnoughBlocks (two stack arguments, the first unused; ret 8): the save device's free blocks read
+// (0xd1e10 with 0x400, then 0xd1ec0 twice), the message (0x82aabc) and the blocks unit (0x82aa9c) localized, and
+// "%s %d"-style text 0x82b1c8 printed into the buffer with the message and the blocks needed (0x31ac10 of the unit)
+uint32_t MemDlg_FormatNotEnoughBlocks(uint32_t buffer) {
+    Depth_fe_misc d(8);  // push esi, edi
+    Call(0x000D1E10, {0x400});
+    Call(0x000D1EC0, {});
+    Call(0x000D1EC0, {});
+    const uint32_t message = Localize(0x0082AABC);
+    uint32_t unit;
+    {
+        Depth_fe_misc ebx(4);  // push ebx
+        unit = Localize(0x0082AA9C);
+    }
+    const uint32_t blocks = Call(0x0031AC10, {unit});
+    Depth_fe_misc arg(4);  // the argument of 0x31ac10 left on the stack
+    return Call(0x001EE901, {buffer, 0x0082B1C8, message, blocks});
+}
+
+// SaveSlot_Init (ebx the save list; the slot and a keep flag, ret 8): the slot's (0x3cc bytes each) name set to the
+// new or the old default (0x82ab00 / 0x82aaf8 by 0x95e7f8, 0x19 bytes at +0x28c) and its device (+0x64c) to 0x920aa8;
+// marked used (+0x11e7 + slot); without the flag the list's totals redone (0x30c1a0); the slot's save buffer
+// (+0x11c0 + 4 slot) cleared (its size from 0xd1e10) and given the 0xf3 words from +0x28c, its byte +0x3cc the
+// list's +0x11e6; the profile written (0xd2620 with the list's +4) and the slot made current (+0x11e0)
+uint32_t SaveSlot_Init(uint32_t list, uint32_t slot, uint8_t keep) {
+    Depth_fe_misc d(12);  // push ebp, esi, edi
+    title_global<uint8_t>(0x008D50DD) = 0;
+    const uint32_t base = slot * 0x3CC + list;
+    const uint32_t name = base + 0x28C;
+    Call(kStrncpy, {name, title_global<uint8_t>(0x0095E7F8) != 0 ? 0x0082AB00u : 0x0082AAF8u, 0x19});
+    uint32_t device;
+    {
+        Depth_fe_misc arg(4);  // push 0xc, the strncpy's count, before the call that answers the source
+        device = Call(0x000D0C80, {});
+    }
+    Call(kStrncpy, {base + 0x64C, device, 0x0C});
+    at<uint8_t>(list, slot + 0x11E7) = 1;
+    if (keep == 0) CallRegs(0x0030C1A0, {{kEcx, list}, {kEbx, list}}, {});
+    const uint32_t size = Call(0x000D1E10, {0x400});
+    Depth_fe_misc arg(4);  // the 0x400 left on the stack
+    const uint32_t buffer = at<uint32_t>(list, slot * 4 + 0x11C0);
+    for (uint32_t i = 0; i < size; i++) kernel::G<uint8_t>(buffer + i) = 0;
+    for (uint32_t i = 0; i < 0xF3; i++) at<uint32_t>(buffer, i * 4) = at<uint32_t>(name, i * 4);
+    at<uint8_t>(buffer, 0x3CC) = at<uint8_t>(list, 0x11E6);
+    const uint32_t eax = CallRegs(0x000D2620, {{kEbx, list}}, {list + 4});
+    at<uint32_t>(list, 0x11E0) = slot;
+    return eax;
+}
+
+
+// the "not enough blocks" dialog of the three free space checks, from the game's push esi (and edi) on: the blocks
+// needed (0xd1610 of the save's size in bytes: 4 x 0xd1e10 + 2 x 0xd1ec0 + 5 x 0xd1ec0, as a 64-bit value; kept in
+// the screen's +0x38 when there is one), the message printed into the game's 0x200-byte frame buffer
+// (MemDlg_FormatNotEnoughBlocks), the dialog shown (UI_ShowDialog) with the given button handlers (0x12320), its
+// first button selected and highlighted (0x31f4b0). entry the function's entry esp; answers eax with al 0
+uint32_t NotEnoughBlocksDialog(uint32_t entry, uint32_t screen, std::initializer_list<uint32_t> handlers) {
+    X86Context& c = *t_ctx;
+    const uint32_t buffer = entry - 0x200;
+    c.esp = entry - 0x208;  // sub esp 0x200, push esi and edi (or edi and esi)
+    uint32_t esi = Call(0x000D1E10, {0x400}) << 2;
+    c.esp = entry - 0x20C;  // the 0x400 stays on the stack
+    esi = esi + Call(0x000D1EC0, {}) * 2;
+    const uint32_t n = Call(0x000D1EC0, {});
+    const uint32_t bytes = esi + n * 4 + n;
+    const uint32_t blocks = CallRegs(0x000D1610, {{kEsi, esi}}, {bytes, uint32_t(int32_t(bytes) >> 31)});
+    c.esp = entry - 0x208;
+    if (screen != 0) at<uint32_t>(screen, 0x38) = blocks;
+    Call(0x0032D130, {title_global<uint32_t>(0x0095F480), buffer});
+    if (screen != 0) at<uint8_t>(screen, 0x41) = 1;
+    uint32_t mgr = title_global<uint32_t>(0x0095F900);
+    CallRegs(0x003319E0, {{kEax, buffer}, {kEsi, esi}}, {mgr, 0, 0, 0x0082DFEB, 1});
+    const uint32_t* h = handlers.begin();
+    for (size_t i = 0; i + 1 < handlers.size(); i += 2) {
+        mgr = title_global<uint32_t>(0x0095F900);
+        CallRegs(0x00012320, {{kEax, mgr}, {kEsi, esi}}, {h[i], h[i + 1]});
+    }
+    mgr = title_global<uint32_t>(0x0095F900);
+    const uint32_t index = at<uint32_t>(mgr, 0x0C) != 0 ? 1u : 0u;
+    const uint32_t list = at<uint32_t>(mgr, 4);
+    const uint32_t eax = CallRegs(0x0031F4B0, {{kEax, (mgr & ~0xFFu) | 1}, {kEcx, index}, {kEdx, list}, {kEsi, esi},
+                                               {&X86Context::edi, at<uint32_t>(list, index * 4)}}, {});
+    c.esp = entry;
+    return eax & ~0xFFu;
+}
+
+// MemDlg_CheckFreeSpace3: true (al 1) when a save already exists (0x30c300) or the device has room (0x31ac60); else
+// the "not enough blocks" dialog shown with its continue button (0x82b0f4: 0x3125d0) and false
+uint32_t MemDlg_CheckFreeSpace3() {
+    const uint32_t entry = t_ctx->esp;
+    Depth_fe_misc d(0x200);
+    uint32_t eax = Call(0x0030C300, {});
+    if (eax & 0xFF) return (eax & ~0xFFu) | 1;
+    eax = Call(0x0031AC60, {});
+    if (eax & 0xFF) return (eax & ~0xFFu) | 1;
+    return NotEnoughBlocksDialog(entry, 0, {0x0082B0F4, 0x003125D0});
+}
+
+// MemDlg_CheckFreeSpace2: with room (as above) the save menu's warning (0x312870) shown unless 0x8dd1d0, and true;
+// else the dialog with its continue (0x31b2e0) and back (0x82b0d8: 0x335410) buttons, and false
+uint32_t MemDlg_CheckFreeSpace2() {
+    const uint32_t entry = t_ctx->esp;
+    Depth_fe_misc d(0x200);
+    uint32_t eax = Call(0x0030C300, {});
+    if ((eax & 0xFF) == 0) {
+        eax = Call(0x0031AC60, {});
+        if ((eax & 0xFF) == 0) return NotEnoughBlocksDialog(entry, 0, {0x0082B0F4, 0x0031B2E0, 0x0082B0D8, 0x00335410});
+    }
+    eax = (eax & ~0xFFu) | title_global<uint8_t>(0x008DD1D0);
+    if ((eax & 0xFF) == 0) eax = CallRegs(0x00312870, {{kEax, eax}}, {});  // it sets only al
+    return (eax & ~0xFFu) | 1;
+}
+
+// MemDlg_CheckFreeSpace (ecx the screen, al whether to check): true unless asked to check and there is no room; then
+// the dialog with its continue (0x334410) and back (0x30d040) buttons, the blocks kept in the screen's +0x38 and its
+// +0x41 set, and false
+uint32_t MemDlg_CheckFreeSpace(uint32_t screen, uint32_t eax) {
+    const uint32_t entry = t_ctx->esp;
+    if ((eax & 0xFF) == 0) return eax | 1;
+    Depth_fe_misc d(0x204);  // sub esp 0x200, push edi
+    eax = CallRegs(0x0030C300, {{&X86Context::edi, screen}}, {});
+    if (eax & 0xFF) return (eax & ~0xFFu) | 1;
+    eax = CallRegs(0x0031AC60, {{&X86Context::edi, screen}}, {});
+    if (eax & 0xFF) return (eax & ~0xFFu) | 1;
+    return NotEnoughBlocksDialog(entry, screen, {0x0082B0F4, 0x00334410, 0x0082B0D8, 0x0030D040});
+}
+
+
+// a button added to the open dialog (the screen manager's top screen): its text (+0x30) set, its handler kept at
+// +0x38 + 4 n, the button enabled (+0x20 with 0) and the count (+0x34) moved on; answers the dialog
+uint32_t DialogAddButton(uint32_t text, uint32_t handler) {
+    const uint32_t mgr = title_global<uint32_t>(0x0095F900);
+    const uint32_t dialog = at<uint32_t>(at<uint32_t>(mgr, 4), (at<uint32_t>(mgr, 0x0C) != 0 ? 1u : 0u) * 4);
+    uint32_t n = at<uint32_t>(dialog, 0x34);
+    uint32_t button = at<uint32_t>(at<uint32_t>(dialog, 4), n * 4);
+    uint32_t vtable = at<uint32_t>(button, 0);
+    CallRegs(at<uint32_t>(vtable, 0x30), {{kEcx, button}, {kEdx, vtable}, {kEax, n}, {kEsi, dialog}}, {text});
+    n = at<uint32_t>(dialog, 0x34);
+    at<uint32_t>(dialog, n * 4 + 0x38) = handler;
+    n = at<uint32_t>(dialog, 0x34);
+    button = at<uint32_t>(at<uint32_t>(dialog, 4), n * 4);
+    vtable = at<uint32_t>(button, 0);
+    CallRegs(at<uint32_t>(vtable, 0x20), {{kEcx, button}, {kEax, vtable}, {kEdx, at<uint32_t>(dialog, 4)}, {kEsi, dialog}}, {0});
+    at<uint32_t>(dialog, 0x34) += 1;
+    return dialog;
+}
+
+// MemDlg_CheckSaveDevice (eax the device status; the "device found" flag, ret 4): true (al 1) unless the status is
+// -2 or no device was found; then the "no storage" dialog (0x82ad74) shown with its continue (0x334410) and retry
+// (0x82af70: 0x338470) buttons, the first selected, and false
+uint32_t MemDlg_CheckSaveDevice(uint32_t status, uint8_t found) {
+    if (status != 0xFFFFFFFEu) {
+        if (found != 0) return (status & ~0xFFu) | 1;
+    }
+    Depth_fe_misc d(8);  // push esi, edi
+    uint32_t mgr = title_global<uint32_t>(0x0095F900);
+    CallRegs(0x003319E0, {{kEax, 0x0082AD74}}, {mgr, 0, 0, 0x0082DFEB, 1});
+    DialogAddButton(0x0082B0F4, 0x00334410);
+    const uint32_t dialog = DialogAddButton(0x0082AF70, 0x00338470);
+    mgr = title_global<uint32_t>(0x0095F900);
+    const uint32_t index = at<uint32_t>(mgr, 0x0C) != 0 ? 1u : 0u;
+    const uint32_t list = at<uint32_t>(mgr, 4);
+    const uint32_t eax = CallRegs(0x0031F4B0, {{kEax, (mgr & ~0xFFu) | 1}, {kEcx, index}, {kEdx, list}, {kEsi, dialog},
+                                               {&X86Context::edi, at<uint32_t>(list, index * 4)}}, {});
+    return eax & ~0xFFu;
+}
+
+// SaveSlot_InitAll (the save list, ret 4): every slot set up as by SaveSlot_Init from a default profile made in the
+// game's frame (0x32cf50: its +0xe8 -1; its first byte cleared again for each slot): the name and device, the slot
+// marked used, the profile copied into it (+0x1c, 0xe9 words), its save buffer cleared and given the slot's 0xf3
+// words, its +0x3cc the list's +0x11e6; then the profile written (0xd2620) and the count 4 kept at +0x11e0
+uint32_t SaveSlot_InitAll(uint32_t list) {
+    X86Context& c = *t_ctx;
+    const uint32_t entry = c.esp;
+    const uint32_t index = entry - 0x3A8, profile = entry - 0x3A4;
+    c.esp = entry - 0x3B8;  // sub esp 0x3a8, push ebx, ebp, esi, edi
+    title_global<uint8_t>(0x008D50DD) = 0;
+    kernel::W32(profile + 0xE8, 0xFFFFFFFFu);
+    CallRegs(0x0032CF50, {{kEsi, profile}}, {});
+    kernel::W32(index, 0);
+    uint32_t i = 0;
+    for (; int32_t(i) < 4; i++) {
+        const uint32_t slot = list + 0x28C + i * 0x3CC, buffer_slot = list + 0x11C0 + i * 4;
+        Call(kStrncpy, {slot, title_global<uint8_t>(0x0095E7F8) != 0 ? 0x0082AB00u : 0x0082AAF8u, 0x19});
+        uint32_t device;
+        {
+            Depth_fe_misc arg(4);  // push 0xc, the strncpy's count, before the call that answers the source
+            device = Call(0x000D0C80, {});
+        }
+        Call(kStrncpy, {slot + 0x3C0, device, 0x0C});
+        Depth_fe_misc args(0x0C);  // the strncpy's arguments stay on the stack
+        at<uint8_t>(list, kernel::R32(index) + 0x11E7) = 1;
+        title_global<uint8_t>(profile) = 0;
+        for (uint32_t k = 0; k < 0xE9 * 4; k += 4) at<uint32_t>(slot + 0x1C, k) = kernel::R32(profile + k);
+        const uint32_t size = Call(0x000D1E10, {0x400});
+        Depth_fe_misc arg(4);  // the 0x400 left on the stack
+        const uint32_t buffer = at<uint32_t>(buffer_slot, 0);
+        for (uint32_t k = 0; k < size; k++) title_global<uint8_t>(buffer + k) = 0;
+        for (uint32_t k = 0; k < 0xF3 * 4; k += 4) at<uint32_t>(at<uint32_t>(buffer_slot, 0), k) = at<uint32_t>(slot, k);
+        at<uint8_t>(at<uint32_t>(buffer_slot, 0), 0x3CC) = at<uint8_t>(list, 0x11E6);
+        kernel::W32(index, kernel::R32(index) + 1);
+    }
+    const uint32_t eax = Call(0x000D2620, {list + 4});
+    at<uint32_t>(list, 0x11E0) = kernel::R32(index);
+    c.esp = entry;
+    return eax;
+}
+}  // namespace
+}  // namespace
+
+// two stack arguments, the buffer second (ret 8)
+DECOMP_FUNC(0032D130) {
+    ctx.eax = decomp::MemDlg_FormatNotEnoughBlocks(decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the list in ebx; the slot and the keep flag (ret 8)
+DECOMP_FUNC(0030C4D0) {
+    ctx.eax = decomp::SaveSlot_Init(ctx.ebx, decomp::Arg(ctx, 0), uint8_t(decomp::Arg(ctx, 1)));
+    ctx.esp += 4 + 8;
+}
+
+DECOMP_FUNC(00333E20) {
+    ctx.eax = decomp::MemDlg_CheckFreeSpace3();
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00335460) {
+    ctx.eax = decomp::MemDlg_CheckFreeSpace2();
+    decomp::ReturnCdecl(ctx);
+}
+
+// the screen in ecx, the check flag in al
+DECOMP_FUNC(003344E0) {
+    ctx.eax = decomp::MemDlg_CheckFreeSpace(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the device status in eax; the found flag (ret 4)
+DECOMP_FUNC(003345D0) {
+    ctx.eax = decomp::MemDlg_CheckSaveDevice(ctx.eax, uint8_t(decomp::Arg(ctx, 0)));
+    ctx.esp += 4 + 4;
+}
+
+
+// the save list (ret 4)
+DECOMP_FUNC(0032D200) {
+    ctx.eax = decomp::SaveSlot_InitAll(decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// ---- from fe_options.cpp ----
+// The front end's options and profile screens, decompiled: the options and gameplay screens' selection restored (with
+// the background movie opened once), the advanced options' resume, the single player screen's update, an option
+// item's next value, the create profile screen's select and finish, the autosave slot.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+
+// the game's stack depth below the entry esp for the life of the scope (its pushes and locals), so the calls run on
+// the same stack addresses as in the game (some callees keep a stack address in a global)
+struct Depth_fe_options {
+    uint32_t saved;
+    explicit Depth_fe_options(uint32_t bytes) : saved(t_ctx->esp) { t_ctx->esp -= bytes; }
+    ~Depth_fe_options() { t_ctx->esp = saved; }
+};
+
+// UIOptionItem_Next: the option's index (+0x18) moved on, wrapping at the count (+0x1c), the select sound played,
+// the text (+0x10, its +0x78) set to the value's name (+6 into the entry of the table +0x20) or none; ax -1
+uint32_t UIOptionItem_Next(uint32_t item) {
+    Depth_fe_options d(4);  // push ebx
+    at<int16_t>(item, 0x18) = int16_t(at<uint16_t>(item, 0x18) + 1);
+    if (!(at<int16_t>(item, 0x18) < at<int16_t>(item, 0x1C))) at<int16_t>(item, 0x18) = 0;
+    CallRegs(0x0032E310, {{kEbx, item}}, {});
+    uint32_t entry = at<uint32_t>(at<uint32_t>(item, 0x20), uint32_t(int32_t(at<int16_t>(item, 0x18))) * 4);
+    const uint32_t text = at<uint32_t>(item, 0x10);
+    const uint32_t vtable = at<uint32_t>(text, 0);
+    if (entry != 0) entry += 6;
+    const uint32_t eax = CallRegs(at<uint32_t>(vtable, 0x78), {{kEcx, text}, {kEdx, vtable}, {kEbx, item}, {kEax, entry}}, {entry});
+    return eax | 0xFFFF;
+}
+}  // namespace
+}  // namespace
+
+// the item in ecx
+DECOMP_FUNC(0032E540) {
+    ctx.eax = decomp::UIOptionItem_Next(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from fe_screens.cpp ----
+// The front end's screens shown again (their selection restored): the generic UIMenu one, the mission loading
+// screens with their mission ranges, the bonus characters' labels, the special concept art's pages and the chapter
+// menu's left and right, decompiled.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Every screen is a UIMenu (ui_menu.cpp): +0 the vtable, +4 its items, +0x22 the selected item and +0x24 the one to
+// fall back to (16-bit, -1 none), +0x2a flags, +0x32 a byte reset to 0xff. Menu vtable: +0x10 refresh, +0x1c, +0x34
+// (nothing selectable), +0x88 select (index, flag), +0x8c. Item vtable: +0x20 enable (flag), +0x24 whether it refuses
+// selection (al), +0x30 text, +0x6c text, +0x7c alpha, +0x9c a float. Every call gets the registers the game's code
+// leaves at it (the vtable in eax or edx, the object in ecx, the menu in esi, edi or ebx as the game keeps it).
+namespace decomp {
+namespace {
+constexpr uint32_t kChapter = 0x008DCE48;           // the chapter reached
+constexpr uint32_t X86Context::*kEdi = &X86Context::edi;
+
+// the game's stack depth for the life of the scope with one register pushed there, as the game's push does
+struct Pushed {
+    uint32_t saved;
+    explicit Pushed(uint32_t value) : saved(t_ctx->esp) {
+        t_ctx->esp -= 4;
+        kernel::W32(t_ctx->esp, value);
+    }
+    ~Pushed() { t_ctx->esp = saved; }
+};
+
+uint32_t Vtable(uint32_t object) { return at<uint32_t>(object, 0); }
+uint32_t Slot(uint32_t object, uint32_t slot) { return at<uint32_t>(Vtable(object), slot); }
+
+// the game's jmp to another method at the caller's own depth: the call puts its return address in the dead return
+// slot, which is put back after
+uint32_t TailJump(uint32_t fn, std::initializer_list<RegArg> regs) {
+    X86Context& c = *t_ctx;
+    const uint32_t return_slot = kernel::R32(c.esp);
+    c.esp += 4;
+    const uint32_t eax = CallRegs(fn, regs, {});
+    c.esp -= 4;
+    kernel::W32(c.esp, return_slot);
+    return eax;
+}
+
+// the selection put back: the fallback (+0x24) when there is none; a selection whose item takes it is selected again
+// (+0x88 with the index, 0), else the menu's +0x34; +0x32 reset; then by the flags (+0x2a) bit 0 the menu's +0x8c with
+// the index, or bit 6 a jmp to its +0x1c. eax the last call's, or the caller's with the selection in ax
+uint32_t UIMenu_RestoreSelection(uint32_t menu, uint32_t eax) {
+    uint8_t flags;
+    {
+        Pushed esi(t_ctx->esi);
+        if (at<uint16_t>(menu, 0x22) == 0xFFFF) {
+            eax = (eax & 0xFFFF0000u) | at<uint16_t>(menu, 0x24);
+            at<uint16_t>(menu, 0x22) = uint16_t(eax);
+        }
+        eax = (eax & 0xFFFF0000u) | at<uint16_t>(menu, 0x22);
+        bool refused = true;
+        if (uint16_t(eax) != 0xFFFF) {
+            const uint32_t items = at<uint32_t>(menu, 4);
+            const uint32_t item = at<uint32_t>(items, uint32_t(int32_t(int16_t(eax))) * 4);
+            const uint32_t ivt = Vtable(item);
+            eax = CallRegs(at<uint32_t>(ivt, 0x24), {{kEcx, item}, {kEax, ivt}, {kEdx, items}, {kEsi, menu}}, {});
+            refused = (eax & 0xFF) != 0;
+        }
+        if (!refused) {
+            const uint32_t selected = uint32_t(int32_t(at<int16_t>(menu, 0x22)));
+            const uint32_t vt = Vtable(menu);
+            eax = CallRegs(at<uint32_t>(vt, 0x88), {{kEcx, menu}, {kEax, selected}, {kEdx, vt}, {kEsi, menu}},
+                           {selected, 0});
+        } else {
+            const uint32_t vt = Vtable(menu);
+            eax = CallRegs(at<uint32_t>(vt, 0x34), {{kEcx, menu}, {kEax, eax}, {kEdx, vt}, {kEsi, menu}}, {});
+        }
+        flags = at<uint8_t>(menu, 0x2A);
+        at<uint8_t>(menu, 0x32) = 0xFF;
+        if (flags & 1) {
+            const uint32_t selected = uint32_t(int32_t(at<int16_t>(menu, 0x22)));
+            const uint32_t vt = Vtable(menu);
+            return CallRegs(at<uint32_t>(vt, 0x8C), {{kEcx, menu}, {kEax, vt}, {kEsi, menu}}, {selected});
+        }
+        if (!((flags >> 6) & 1)) return eax;
+    }
+    const uint32_t vt = Vtable(menu);
+    return TailJump(at<uint32_t>(vt, 0x1C), {{kEcx, menu}, {kEax, vt}, {kEdx, uint32_t(flags >> 6)}});
+}
+
+// a chapter picture of a loading screen: its field, the chapter from which it is shown, whether the game's code reads
+// the chapter into eax before it and whether it calls through eax (else edx) holding the vtable
+struct ChapterPicture {
+    uint32_t field;
+    int32_t from;
+    bool loads_chapter, vtable_in_eax;
+};
+
+// a loading screen's missions up to first (eax, from 0) shown (alpha 1 through +0x7c) and, with bl, given the
+// screen's color (+0x70: the 4 bytes before flag, set to 0x40 0x40 0x40 0xff once, bit 0 of flag); its chapter
+// pictures shown from their chapters and, with bl, colored from the next one past. edi the menu; eax the last call's,
+// the chapter or as given
+template <size_t N>
+uint32_t LoadMenu_ShowMissions(uint32_t menu, int32_t first, uint8_t bl, uint32_t flag,
+                               const ChapterPicture (&pictures)[N]) {
+    const uint32_t color = flag - 4;
+    uint32_t eax = uint32_t(first);
+    if (!(title_global<uint8_t>(flag) & 1)) {
+        title_global<uint32_t>(flag) |= 1;
+        title_global<uint8_t>(color) = 0x40;
+        title_global<uint8_t>(color + 1) = 0x40;
+        title_global<uint8_t>(color + 2) = 0x40;
+        title_global<uint8_t>(color + 3) = 0xFF;
+    }
+    Pushed ebp(t_ctx->ebp);
+    Pushed esi(t_ctx->esi);
+    if (first >= 0) {
+        for (int32_t i = 0; i <= first; i++) {
+            const uint32_t o = at<uint32_t>(menu, 0x48 + uint32_t(i) * 4);
+            eax = CallRegs(Slot(o, 0x7C), {{kEcx, o}, {kEax, Vtable(o)}, {kEdi, menu}}, {0x3F800000});  // 1.0f
+            if (bl) {
+                const uint32_t rgba = title_global<uint32_t>(color);
+                eax = CallRegs(Slot(o, 0x70), {{kEcx, o}, {kEax, rgba}, {kEdx, Vtable(o)}, {kEdi, menu}}, {rgba});
+            }
+        }
+    }
+    for (const ChapterPicture& p : pictures) {
+        if (p.loads_chapter) eax = title_global<uint32_t>(kChapter);
+        if (title_global<int32_t>(kChapter) < p.from) continue;
+        const uint32_t o = at<uint32_t>(menu, p.field);
+        if (p.vtable_in_eax)
+            eax = CallRegs(Slot(o, 0x7C), {{kEcx, o}, {kEax, Vtable(o)}, {kEdi, menu}}, {0x3F800000});
+        else
+            eax = CallRegs(Slot(o, 0x7C), {{kEcx, o}, {kEax, eax}, {kEdx, Vtable(o)}, {kEdi, menu}}, {0x3F800000});
+    }
+    if (!bl) return eax;
+    for (const ChapterPicture& p : pictures) {
+        if (title_global<int32_t>(kChapter) <= p.from + 1) continue;
+        const uint32_t o = at<uint32_t>(menu, p.field), rgba = title_global<uint32_t>(color);
+        eax = CallRegs(Slot(o, 0x70), {{kEcx, o}, {kEax, Vtable(o)}, {kEdx, rgba}, {kEdi, menu}}, {rgba});
+    }
+    return eax;
+}
+
+constexpr ChapterPicture kSicilyPictures[] = {{0x98, 6, false, false}, {0x9C, 7, true, true}, {0xA0, 8, true, false}};
+constexpr ChapterPicture kAfricaPictures[] = {{0x10C, 1, false, false}, {0x110, 2, false, true},
+                                              {0x114, 3, true, false}, {0x118, 4, false, true},
+                                              {0x11C, 5, true, false}};
+}  // namespace
+}  // namespace
+
+DECOMP_FUNC(00314B20) {
+    ctx.eax = decomp::UIMenu_RestoreSelection(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the loading screens' missions shown: the first in eax, the color flag in bl, the menu in edi
+DECOMP_FUNC(00313120) {
+    ctx.eax = decomp::LoadMenu_ShowMissions(ctx.edi, int32_t(ctx.eax), uint8_t(ctx.ebx), 0x0098B810,
+                                            decomp::kSicilyPictures);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00313360) {
+    ctx.eax = decomp::LoadMenu_ShowMissions(ctx.edi, int32_t(ctx.eax), uint8_t(ctx.ebx), 0x0098B820,
+                                            decomp::kAfricaPictures);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from ui_menu.cpp ----
+// The front end's menus, dialogs and screen managers: their destructors, updates and small helpers, decompiled.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// The menus are C++ objects of the game (thiscall: the object in ecx, some of the game's own helpers take it in eax or
+// esi). A UIMenu: +0 the vtable, +4 its items (an array of pointers), +0x22 the selected item (a short), +0x26 the
+// item count (a short), +0x2c the handle of its select sound. A screen manager: +4 its screens, +0xc the active one,
+// +0x14 their count. Slot 0 of every vtable is the deleting destructor (flags on the stack, bit 0 frees).
+namespace decomp {
+namespace {
+
+constexpr uint32_t kFree = 0x000428D0;             // Z_Free (cdecl)
+constexpr uint32_t kAlignedFree = 0x000939B0;      // Mem_AlignedFree (cdecl)
+constexpr uint32_t kStringRelease = 0x0011D640;    // ScriptString_Release (thiscall: ecx the string)
+constexpr uint32_t kStopChannel = 0x002C3400;      // S_StopChannel (edi the channel)
+constexpr uint32_t kPtrVectorResize = 0x00013970;  // a pointer vector resized (esi the vector, ebx the size)
+constexpr uint32_t kLayoutButtons = 0x0031F4B0;    // Dialog_LayoutButtons (al the flag, edi the dialog)
+constexpr uint32_t kFindFont = 0x0030F2B0;         // R_FindFont (eax the name; the flag on the stack, ret 4)
+constexpr uint32_t kFixedString = 0x00011060;     // a fixed (hashed) string made from a name (thiscall, ret 4)
+constexpr uint32_t kFindTexture = 0x00063530;     // nglFindTexture (cdecl)
+constexpr uint32_t kFindFontAddRef = 0x000658C0;  // nglFindFontAddRef (cdecl)
+constexpr uint32_t kStickHeld = 0x0030EA00;        // whether the active pad points in a UI direction bit (cdecl)
+
+constexpr uint32_t kMenuVtable = 0x0082A628;      // UIMenu
+constexpr uint32_t kMenuItemVtable = 0x008290C8;  // UIMenuItem
+constexpr uint32_t kOptionVtable = 0x00829680;    // UIOptionItem
+constexpr uint32_t kScreenMgrVtable = 0x0082A5F8; // UIScreenMgr
+
+// a menu's item i (+4)
+uint32_t MenuItem(uint32_t menu, int32_t i) { return at<uint32_t>(at<uint32_t>(menu, 4), uint32_t(i) * 4); }
+
+// the font index of a name, through a 31-character copy of it on the stack; 8 when there is none
+uint32_t FontIndex(uint32_t name) {
+    GuestArray<uint8_t, 0x20> copy({});
+    Call(kStrncpy, {copy.addr(), name, 0x1F});
+    at<uint8_t>(copy.addr(), 0x1F) = 0;
+    return CallEax(kFindFont, copy.addr(), {1});
+}
+
+// the same with eax as the game's code leaves it at the call (some of these methods hand back eax with only al set)
+uint32_t VCallEax(uint32_t object, uint32_t slot, uint32_t eax, std::initializer_list<uint32_t> args = {}) {
+    return CallRegs(at<uint32_t>(at<uint32_t>(object, 0), slot), {{&X86Context::ecx, object}, {&X86Context::eax, eax}}, args);
+}
+
+// an object's deleting destructor (vtable slot 0) with flags 1: destroyed and freed
+uint32_t Delete(uint32_t object) { return VCall(object, 0, {1}); }
+
+// the sound table's channel of a handle (0x962860: {channel, generation} per slot), 0 when the handle is stale
+uint32_t LiveChannel(uint32_t handle) {
+    const uint32_t slot = handle & 0xFFF;
+    if (slot >= 0x200 || (handle >> 12) != title_global<uint32_t>(0x00962864 + slot * 8)) return 0;
+    return title_global<uint32_t>(0x00962860 + slot * 8);
+}
+}  // namespace
+
+// a panel's elements deleted: its pictures (a vector at +0, count +8) and texts (a vector at +0xc, count +0x14), each
+// vector then cut to 0; the panel in eax; eax the last resize's
+uint32_t Panel_FreeElements(uint32_t panel) {
+    for (int32_t i = 0; i < at<int32_t>(panel, 8); i++)
+        if (const uint32_t picture = at<uint32_t>(at<uint32_t>(panel, 0), uint32_t(i) * 4)) Delete(picture);
+    CallRegs(kPtrVectorResize, {{&X86Context::esi, panel}, {&X86Context::ebx, 0}}, {});
+    for (int32_t i = 0; i < at<int32_t>(panel, 0x14); i++)
+        if (const uint32_t text = at<uint32_t>(at<uint32_t>(panel, 0xC), uint32_t(i) * 4)) Delete(text);
+    return CallRegs(kPtrVectorResize, {{&X86Context::esi, panel + 0xC}, {&X86Context::ebx, 0}}, {});
+}
+
+// a panel's elements deleted and both vectors' storage freed (+0xc, then +0); eax the last free's, or 0
+uint32_t Panel_Clear(uint32_t panel) {
+    Panel_FreeElements(panel);
+    uint32_t eax = at<uint32_t>(panel, 0xC);
+    if (eax) {
+        Call(kAlignedFree, {eax});
+        at<uint32_t>(panel, 0xC) = 0;
+    }
+    eax = at<uint32_t>(panel, 0);
+    if (eax) {
+        eax = Call(kAlignedFree, {eax});
+        at<uint32_t>(panel, 0) = 0;
+    }
+    return eax;
+}
+
+// a menu's panel (when it has one) cleared and freed, as the menus' destructors do it inline
+uint32_t Panel_Delete(uint32_t panel) {
+    Panel_Clear(panel);
+    return Call(kFree, {panel});
+}
+
+// a menu's items deleted and their array freed (+4, count +0x26), its select sound (+0x2c) stopped while it plays,
+// then the three cleared; the menu in esi. eax: the stop's result, else the sound's slot
+uint32_t UIMenu_FreeItems(uint32_t menu) {
+    for (int32_t i = 0; i < at<int16_t>(menu, 0x26); i++) {
+        if (const uint32_t item = at<uint32_t>(at<uint32_t>(menu, 4), uint32_t(i) * 4)) Delete(item);
+        at<uint32_t>(at<uint32_t>(menu, 4), uint32_t(i) * 4) = 0;
+    }
+    Call(kFree, {at<uint32_t>(menu, 4)});
+    const uint32_t handle = at<uint32_t>(menu, 0x2C);
+    uint32_t eax = handle & 0xFFF;
+    if (const uint32_t channel = LiveChannel(handle)) eax = CallReg(&X86Context::edi, channel, kStopChannel, {});
+    at<uint32_t>(menu, 0x2C) = 0;
+    at<uint32_t>(menu, 4) = 0;
+    at<int16_t>(menu, 0x26) = 0;
+    return eax;
+}
+
+// UIMenu's destructor
+uint32_t UIMenu_Dtor(uint32_t menu) {
+    at<uint32_t>(menu, 0) = kMenuVtable;
+    return UIMenu_FreeItems(menu);
+}
+
+uint32_t UIMenu_DeletingDtor(uint32_t menu, uint32_t flags) {
+    UIMenu_Dtor(menu);
+    if (flags & 1) Call(kFree, {menu});
+    return menu;
+}
+
+// a dialog: its two strings (+0x50, +0x4c) released, then a menu's destruction
+uint32_t UIDialog_DeletingDtor(uint32_t dialog, uint32_t flags) {
+    at<uint32_t>(dialog, 0) = 0x00829D48;
+    CallReg(&X86Context::ecx, dialog + 0x50, kStringRelease, {});
+    CallReg(&X86Context::ecx, dialog + 0x4C, kStringRelease, {});
+    UIMenu_Dtor(dialog);
+    if (flags & 1) Call(kFree, {dialog});
+    return dialog;
+}
+
+// a menu item: its sub-element (+0x10) deleted when it owns it (+0x17)
+uint32_t UIMenuItem_DeletingDtor(uint32_t item, uint32_t flags) {
+    at<uint32_t>(item, 0) = kMenuItemVtable;
+    if (at<uint8_t>(item, 0x17) && at<uint32_t>(item, 0x10)) Delete(at<uint32_t>(item, 0x10));
+    if (flags & 1) Call(kFree, {item});
+    return item;
+}
+
+// an option item (stdcall): its choice strings released (an array at +0x20, its count in the word before it, from the
+// last) and the array freed, its sound (+0x24) stopped while it plays, then a menu item's destruction. eax: the
+// sub-element's delete, else the sound's result with its low byte the owns flag (+0x17). The delete is the game's tail
+// jump, which first writes its flags 1 over the item's own argument slot (arg_slot, when the caller passed one there)
+uint32_t UIOptionItem_Dtor(uint32_t item, uint32_t arg_slot) {
+    at<uint32_t>(item, 0) = kOptionVtable;
+    if (const uint32_t strings = at<uint32_t>(item, 0x20)) {
+        const int32_t count = at<int32_t>(strings, uint32_t(-4));
+        for (int32_t i = count - 1; i >= 0; i--) CallReg(&X86Context::ecx, strings + uint32_t(i) * 4, kStringRelease, {});
+        Call(kFree, {strings - 4});
+    }
+    const uint32_t handle = at<uint32_t>(item, 0x24);
+    uint32_t eax = handle & 0xFFF;
+    if (const uint32_t channel = LiveChannel(handle)) eax = CallReg(&X86Context::edi, channel, kStopChannel, {});
+    const uint8_t owns = at<uint8_t>(item, 0x17);
+    eax = (eax & ~0xFFu) | owns;
+    at<uint32_t>(item, 0) = kMenuItemVtable;
+    if (owns && at<uint32_t>(item, 0x10)) {
+        if (arg_slot) kernel::W32(arg_slot, 1);
+        eax = Delete(at<uint32_t>(item, 0x10));
+    }
+    return eax;
+}
+
+uint32_t UIOptionItem_DeletingDtor(uint32_t item, uint32_t flags) {
+    UIOptionItem_Dtor(item, 0);
+    if (flags & 1) Call(kFree, {item});
+    return item;
+}
+
+// a screen manager: its screens deleted (all but slot 0x10) and their array freed
+uint32_t UIScreenMgr_Dtor(uint32_t mgr) {
+    at<uint32_t>(mgr, 0) = kScreenMgrVtable;
+    for (int32_t i = 0; i < at<int32_t>(mgr, 0x14); i++) {
+        if (i == 0x10) continue;
+        if (const uint32_t screen = at<uint32_t>(at<uint32_t>(mgr, 4), uint32_t(i) * 4)) Delete(screen);
+    }
+    return Call(kFree, {at<uint32_t>(mgr, 4)});
+}
+
+uint32_t UIScreenMgr_DeletingDtor(uint32_t mgr, uint32_t flags) {
+    UIScreenMgr_Dtor(mgr);
+    if (flags & 1) Call(kFree, {mgr});
+    return mgr;
+}
+
+// the in-game screens: a screen manager with its own vtable
+uint32_t InGameScreens_DeletingDtor(uint32_t mgr, uint32_t flags) {
+    at<uint32_t>(mgr, 0) = 0x008286CC;
+    UIScreenMgr_Dtor(mgr);
+    if (flags & 1) Call(kFree, {mgr});
+    return mgr;
+}
+
+// the root menu: its panel (+0x34) and its child (+0x38) deleted, then a menu's destruction; the menu in eax
+uint32_t UIRootMenu_Dtor(uint32_t menu) {
+    at<uint32_t>(menu, 0) = 0x00829280;
+    if (const uint32_t panel = at<uint32_t>(menu, 0x34)) Panel_Delete(panel);
+    if (const uint32_t child = at<uint32_t>(menu, 0x38)) Delete(child);
+    return UIMenu_Dtor(menu);
+}
+
+uint32_t UIRootMenu_DeletingDtor(uint32_t menu, uint32_t flags) {
+    UIRootMenu_Dtor(menu);
+    if (flags & 1) Call(kFree, {menu});
+    return menu;
+}
+
+// the title menu: its panel (+0x34) deleted, then a menu's destruction; the menu in eax
+uint32_t TitleMenu_Dtor(uint32_t menu) {
+    at<uint32_t>(menu, 0) = 0x008297F0;
+    if (const uint32_t panel = at<uint32_t>(menu, 0x34)) Panel_Delete(panel);
+    return UIMenu_Dtor(menu);
+}
+
+uint32_t TitleMenu_DeletingDtor(uint32_t menu, uint32_t flags) {
+    TitleMenu_Dtor(menu);
+    if (flags & 1) Call(kFree, {menu});
+    return menu;
+}
+
+// the main menu: its panel (+0x38) and its child (+0x34) deleted, then a menu's destruction; the menu in eax
+uint32_t MainMenu_Dtor(uint32_t menu) {
+    at<uint32_t>(menu, 0) = 0x00829B80;
+    if (const uint32_t panel = at<uint32_t>(menu, 0x38)) Panel_Delete(panel);
+    if (const uint32_t child = at<uint32_t>(menu, 0x34)) Delete(child);
+    return UIMenu_Dtor(menu);
+}
+
+uint32_t MainMenu_DeletingDtor(uint32_t menu, uint32_t flags) {
+    MainMenu_Dtor(menu);
+    if (flags & 1) Call(kFree, {menu});
+    return menu;
+}
+
+// the UI root: its six screen managers deleted (+0x28, +0x2c, +0x30, +0x20, +0x24, +0x34); eax the last delete's, else
+// the caller's
+uint32_t UIRoot_Dtor(uint32_t root, uint32_t eax) {
+    at<uint32_t>(root, 0) = 0x0082A5F4;
+    for (uint32_t offset : {0x28u, 0x2Cu, 0x30u, 0x20u, 0x24u, 0x34u})
+        if (const uint32_t mgr = at<uint32_t>(root, offset)) eax = Delete(mgr);
+    return eax;
+}
+
+uint32_t UIRoot_DeletingDtor(uint32_t root, uint32_t flags, uint32_t eax) {
+    UIRoot_Dtor(root, eax);
+    if (flags & 1) Call(kFree, {root});
+    return root;
+}
+
+// the dialog manager's contents (the manager's data in edi): its six pictures and texts (+0x28, +0x2c, +0, +4, +8,
+// +0xc) deleted, its panel (+0x30) deleted, then +0x24; eax the last call's, else the caller's
+uint32_t DialogMgr_DestroyContents(uint32_t data, uint32_t eax) {
+    for (uint32_t offset : {0x28u, 0x2Cu, 0u, 4u, 8u, 0xCu})
+        if (const uint32_t element = at<uint32_t>(data, offset)) eax = Delete(element);
+    if (const uint32_t panel = at<uint32_t>(data, 0x30)) eax = Panel_Delete(panel);
+    if (const uint32_t element = at<uint32_t>(data, 0x24)) eax = Delete(element);
+    return eax;
+}
+
+// the dialog manager: its contents (+0x1c) destroyed and freed, its two dialogs (+4) deleted, then a screen
+// manager's destruction
+uint32_t DialogMgr_Dtor(uint32_t mgr, uint32_t eax) {
+    at<uint32_t>(mgr, 0) = 0x0082881C;
+    if (const uint32_t data = at<uint32_t>(mgr, 0x1C)) {
+        DialogMgr_DestroyContents(data, eax);
+        Call(kFree, {data});
+    }
+    for (uint32_t i = 0; i < 2; i++)
+        if (const uint32_t dialog = at<uint32_t>(at<uint32_t>(mgr, 4), i * 4)) Delete(dialog);
+    return UIScreenMgr_Dtor(mgr);
+}
+
+uint32_t DialogMgr_DeletingDtor(uint32_t mgr, uint32_t flags, uint32_t eax) {
+    DialogMgr_Dtor(mgr, eax);
+    if (flags & 1) Call(kFree, {mgr});
+    return mgr;
+}
+
+// the dialog manager's current dialog (+4, the second while +0xc is set): its default button (+0x22) set and its
+// layout marked dirty (+0x5a); the manager in eax; returns the dialog
+uint32_t UI_DialogSetDefaultButton(uint32_t mgr, uint16_t button) {
+    const uint32_t dialog = at<uint32_t>(at<uint32_t>(mgr, 4), at<uint32_t>(mgr, 0xC) != 0 ? 4 : 0);
+    at<uint16_t>(dialog, 0x22) = button;
+    at<uint8_t>(dialog, 0x5A) = 1;
+    return dialog;
+}
+
+// the current dialog's buttons laid out (Dialog_LayoutButtons: the flag in al, the dialog in edi); the manager in eax
+uint32_t UI_DialogLayoutButtons(uint32_t mgr, uint8_t flag) {
+    const uint32_t dialog = at<uint32_t>(at<uint32_t>(mgr, 4), at<uint32_t>(mgr, 0xC) != 0 ? 4 : 0);
+    return CallRegs(kLayoutButtons, {{&X86Context::eax, (mgr & ~0xFFu) | flag}, {&X86Context::edi, dialog}}, {});
+}
+
+// a menu's selected item (+0x22) accepted: when the item does not take it itself (its vtable +0x24 returns 0), the
+// menu's own accept (+0x38) with the index; eax the last call's, else the caller's
+uint32_t UIMenu_OnAccept(uint32_t menu, uint32_t eax) {
+    Pushed esi(t_ctx->esi);
+    const int16_t selected = at<int16_t>(menu, 0x22);
+    if (selected < 0) return eax;
+    eax = VCallEax(MenuItem(menu, selected), 0x24, uint32_t(int32_t(selected)));
+    if (eax & 0xFF) return eax;
+    return VCallEax(menu, 0x38, at<uint32_t>(menu, 0), {uint32_t(int32_t(selected))});
+}
+
+// the first item that does not refuse selection (vtable +0x24 returning 0 stops the walk) selected through the
+// menu's +0x88 (index, 0); eax the last call's, the count, or the caller's
+uint32_t UIMenu_SelectFirst(uint32_t menu, uint32_t eax) {
+    int32_t i = 0;
+    for (; i < at<int16_t>(menu, 0x26); i++) {
+        eax = VCallEax(MenuItem(menu, i), 0x24, at<uint32_t>(menu, 4));
+        if (!(eax & 0xFF)) break;
+        eax = uint32_t(int32_t(at<int16_t>(menu, 0x26)));
+    }
+    if (i < at<int16_t>(menu, 0x26)) eax = VCallEax(menu, 0x88, eax, {uint32_t(i), 0});
+    return eax;
+}
+
+// every item's layer set (vtable +0x60 with both arguments); eax the count, else the caller's
+uint32_t UIMenu_SetItemsLayer(uint32_t menu, uint32_t a, uint32_t b, uint32_t eax) {
+    for (int32_t i = 0; i < at<int16_t>(menu, 0x26); i++) {
+        VCallEax(MenuItem(menu, i), 0x60, at<uint32_t>(menu, 4), {a, b});
+        eax = uint32_t(int32_t(at<int16_t>(menu, 0x26)));
+    }
+    return eax;
+}
+
+// every item's scale set (vtable +0x5c); eax the count, else the caller's
+uint32_t UIMenu_SetItemsScale(uint32_t menu, uint32_t scale, uint32_t eax) {
+    for (int32_t i = 0; i < at<int16_t>(menu, 0x26); i++) {
+        VCallEax(MenuItem(menu, i), 0x5C, at<uint32_t>(menu, 4), {scale});
+        eax = uint32_t(int32_t(at<int16_t>(menu, 0x26)));
+    }
+    return eax;
+}
+
+// a screen manager's frame: the active screen's update (vtable +0x30, the argument passed on), then the manager's
+// own (+0x14); the in-game screens' update is the same code
+uint32_t UIScreenMgr_Update(uint32_t mgr, uint32_t arg) {
+    const int32_t active = at<int32_t>(mgr, 0xC);
+    uint32_t eax = uint32_t(active);
+    if (active >= 0) {
+        if (const uint32_t screen = at<uint32_t>(at<uint32_t>(mgr, 4), uint32_t(active) * 4))
+            eax = VCallEax(screen, 0x30, arg, {arg});
+    }
+    return VCallEax(mgr, 0x14, eax);
+}
+
+// the manager's layout (vtable +0x18), then each screen's (+0x1c); eax the count
+uint32_t UIScreenMgr_LayoutAll(uint32_t mgr) {
+    VCallEax(mgr, 0x18, at<uint32_t>(mgr, 0));
+    for (int32_t i = 0; i < at<int32_t>(mgr, 0x14); i++)
+        VCallEax(at<uint32_t>(at<uint32_t>(mgr, 4), uint32_t(i) * 4), 0x1C, uint32_t(at<int32_t>(mgr, 0x14)));
+    return uint32_t(at<int32_t>(mgr, 0x14));
+}
+
+// the stick's UI directions (bits 4 to 32) read into the manager's held bits (+0x18, a short); eax the last read's,
+// or the last bit's mask
+uint32_t UIScreenMgr_ReadStickDirections(uint32_t mgr) {
+    uint32_t eax = 0;
+    for (uint32_t bit = 4; bit <= 0x20; bit <<= 1) {
+        eax = Call(kStickHeld, {bit});
+        if (eax & 0xFF) {
+            at<uint16_t>(mgr, 0x18) |= uint16_t(bit);
+        } else {
+            eax = ~bit;
+            at<uint16_t>(mgr, 0x18) &= uint16_t(eax);
+        }
+    }
+    return eax;
+}
+
+// a font table's entry for a name (eax) set to a font (esi): the font (+4, 4 bytes an entry) and whether it is
+// loaded (+0x3c, a byte an entry); the table in edi. Returns the index (8: no such font, nothing set)
+uint32_t UIFontTable_SetByName(uint32_t table, uint32_t name, uint32_t font) {
+    const uint32_t index = FontIndex(name);
+    if (index == 8) return index;
+    at<uint32_t>(table, index * 4 + 4) = font;
+    at<uint8_t>(table, index + 0x3C) = font != 0;
+    return index;
+}
+
+// the same on the UI's own font table (ui_fonts 0x95f8d4, ui_fontLoaded 0x95f90c)
+uint32_t UI_SetFontByName(uint32_t name, uint32_t font) {
+    const uint32_t index = FontIndex(name);
+    if (index == 8) return index;
+    title_global<uint32_t>(0x0095F8D4 + index * 4) = font;
+    title_global<uint8_t>(0x0095F90C + index) = font != 0;
+    return index;
+}
+
+// a grid menu's move: the neighbour (a short at off of the selected item: +8 up, +0xa down, +0xc left, +0xe right),
+// then, unless flag 3 of +0x2a is set, past every item whose vtable +0x24 says so (hidden) along the same direction
+// until back at the selection (+0x22, then nothing done); a neighbour found is selected with sound (vtable +0x88,
+// (index, 1)). eax the select's, else the selection or the flag byte shifted as the game's code leaves them
+uint32_t UIGridMenu_Move(uint32_t menu, uint32_t off) {
+    int32_t index = at<int16_t>(MenuItem(menu, at<int16_t>(menu, 0x22)), off);
+    uint32_t eax = uint32_t(at<uint8_t>(menu, 0x2A)) >> 3;
+    if (!(eax & 1)) {
+        while (index >= 0) {
+            if (!(VCallEax(MenuItem(menu, index), 0x24, eax) & 0xFF)) break;
+            eax = uint32_t(int32_t(at<int16_t>(menu, 0x22)));
+            if (index == int32_t(eax)) break;
+            index = at<int16_t>(MenuItem(menu, index), off);
+        }
+        eax = uint32_t(int32_t(at<int16_t>(menu, 0x22)));
+        if (index == int32_t(eax)) return eax;
+    }
+    if (index >= 0) eax = VCallEax(menu, 0x88, eax, {uint32_t(index), 1});
+    return eax;
+}
+
+// the UI button of a pad bit (eax): 1 -> 15, 4 -> 3, 8 -> 1, 0x10 -> 0, 0x20 -> 2, 0x40 -> 5, 0x80 -> 6, 0x100 -> 4,
+// 0x200 -> 7, 0x400 -> 9, 0x800 -> 8, 0x1000 -> 11, 0x2000 -> 10, anything else 14
+uint32_t UIScreenMgr_PadBitToButton(int32_t bit) {
+    switch (bit) {
+        case 1: return 15;
+        case 4: return 3;
+        case 8: return 1;
+        case 0x10: return 0;
+        case 0x20: return 2;
+        case 0x40: return 5;
+        case 0x80: return 6;
+        case 0x100: return 4;
+        case 0x200: return 7;
+        case 0x400: return 9;
+        case 0x800: return 8;
+        case 0x1000: return 11;
+        case 0x2000: return 10;
+        default: return 14;
+    }
+}
+
+// a menu's selection set (ecx the menu, the index on the stack; the second argument is not read): unless the menu is
+// locked (+0x30), every item (+4, count +0x26 a short) told whether it is the selected one (vtable +0x1c,
+// (selected, 1)) and recoloured (+0x94), then the index stored (+0x22). eax the last recolour's, else the caller's
+// with its low byte the lock
+uint32_t UIMenu_SetSelection(uint32_t menu, int32_t index, uint32_t eax) {
+    const uint8_t locked = at<uint8_t>(menu, 0x30);
+    eax = (eax & ~0xFFu) | locked;
+    if (locked) return eax;
+    for (int16_t i = 0; i < at<int16_t>(menu, 0x26); i++) {
+        VCallEax(MenuItem(menu, i), 0x1C, at<uint32_t>(menu, 4), {int32_t(i) == index ? 1u : 0u, 1});
+        eax = VCallEax(MenuItem(menu, i), 0x94, at<uint32_t>(menu, 4));
+    }
+    at<int16_t>(menu, 0x22) = int16_t(index);
+    return eax;
+}
+
+// a menu item made (the item in esi): UIMenuItem's vtable, its text (+0x10, edi) and menu (+4, ecx), the menu's flag
+// from its vtable +0xa4 at +0x14, +0x15 and its hidden flag (+0x16) cleared, its four neighbours (+8 .. +0xe)
+// -1; its text told (vtable +0x40, 1) when there is one, then its colour updated (+0x94), and whether it owns its
+// text (+0x17) set. Returns the item
+uint32_t UIMenuItem_Ctor(uint32_t item, uint32_t text, uint32_t menu, uint8_t owns) {
+    at<uint32_t>(item, 0) = kMenuItemVtable;
+    at<uint32_t>(item, 0x10) = text;
+    at<uint32_t>(item, 4) = menu;
+    const uint32_t flag = VCallEax(menu, 0xA4, at<uint32_t>(menu, 0));
+    at<uint8_t>(item, 0x14) = uint8_t(flag);
+    at<uint8_t>(item, 0x15) = 0;
+    at<uint8_t>(item, 0x16) = 0;
+    for (uint32_t d = 0; d < 4; d++) at<int16_t>(item, 8 + d * 2) = -1;
+    if (text) VCallEax(text, 0x40, 0xFFFFFFFFu, {1});
+    VCallEax(item, 0x94, at<uint32_t>(item, 0));
+    at<uint8_t>(item, 0x17) = owns;
+    return item;
+}
+
+// a button added to the dialog manager's (eax) current dialog (+4: the first, or the second when +0xc is set): the
+// next button (the dialog's items at +4, the count so far +0x34) given its text (vtable +0x30) and shown (+0x20, 0),
+// its callback stored (+0x38, 4 bytes a button), the count raised. eax the show's
+uint32_t UI_DialogAddButton(uint32_t mgr, uint32_t text, uint32_t callback) {
+    const uint32_t dialog = at<uint32_t>(at<uint32_t>(mgr, 4), at<uint32_t>(mgr, 0xC) != 0 ? 4 : 0);
+    VCallEax(MenuItem(dialog, at<int32_t>(dialog, 0x34)), 0x30, text, {text});
+    at<uint32_t>(dialog, 0x38 + at<uint32_t>(dialog, 0x34) * 4) = callback;
+    const uint32_t eax = VCallEax(MenuItem(dialog, at<int32_t>(dialog, 0x34)), 0x20, at<uint32_t>(dialog, 0x34), {0});
+    at<uint32_t>(dialog, 0x34) += 1;
+    return eax;
+}
+
+// a font of the UI's font names (0x95f7e8, 32 bytes a name; the index in edi) loaded into a font table (+4, 4 bytes
+// a font): the name hashed into a fixed string in the game's frame (0x20 below the return address), its texture
+// looked up (nglFindTexture), then hashed again and the font found with a reference (nglFindFontAddRef); the calls
+// at the game's depth. eax the font
+uint32_t UIFontTable_AcquireFont(uint32_t index, uint32_t table) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t name = 0x0095F7E8 + index * 32;
+    const uint32_t entry = ctx.esp, fixed = entry - 0x20;
+    ctx.esp = entry - 0x24;
+    CallReg(&X86Context::ecx, fixed, kFixedString, {name});
+    Call(kFindTexture, {fixed});
+    CallReg(&X86Context::ecx, fixed, kFixedString, {name});
+    const uint32_t font = Call(kFindFontAddRef, {fixed});
+    ctx.esp = entry;
+    at<uint32_t>(table, index * 4 + 4) = font;
+    return font;
+}
+}  // namespace
+
+DECOMP_FUNC(0032EAB0) {
+    ctx.eax = decomp::UIMenu_Dtor(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the deleting destructors: the object in ecx, the flags on the stack (ret 4); they return the object
+DECOMP_FUNC(00013690) {
+    ctx.eax = decomp::UIMenu_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(000122E0) {
+    ctx.eax = decomp::UIDialog_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00011E70) {
+    ctx.eax = decomp::UIMenuItem_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// stdcall: the item on the stack (ret 4)
+DECOMP_FUNC(0032E5E0) {
+    ctx.eax = decomp::UIOptionItem_Dtor(decomp::Arg(ctx, 0), ctx.esp + 4);
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(000136C0) {
+    ctx.eax = decomp::UIOptionItem_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00314790) {
+    ctx.eax = decomp::UIScreenMgr_Dtor(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00011F90) {
+    ctx.eax = decomp::UIScreenMgr_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(000122B0) {
+    ctx.eax = decomp::InGameScreens_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the menu in eax
+DECOMP_FUNC(00012140) {
+    ctx.eax = decomp::UIRootMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(000121B0) {
+    ctx.eax = decomp::UIRootMenu_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the menu in eax
+DECOMP_FUNC(00012220) {
+    ctx.eax = decomp::TitleMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00012290) {
+    ctx.eax = decomp::TitleMenu_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// the menu in eax
+DECOMP_FUNC(00012520) {
+    ctx.eax = decomp::MainMenu_Dtor(ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00012590) {
+    ctx.eax = decomp::MainMenu_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(0030F470) {
+    ctx.eax = decomp::UIRoot_Dtor(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00013670) {
+    ctx.eax = decomp::UIRoot_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax);
+    ctx.esp += 4 + 4;
+}
+
+// the manager's data in edi
+DECOMP_FUNC(0032A5C0) {
+    ctx.eax = decomp::DialogMgr_DestroyContents(ctx.edi, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(0032DF40) {
+    ctx.eax = decomp::DialogMgr_Dtor(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(000137A0) {
+    ctx.eax = decomp::DialogMgr_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax);
+    ctx.esp += 4 + 4;
+}
+
+// the manager in eax, the button on the stack (ret 4)
+DECOMP_FUNC(00012370) {
+    ctx.eax = decomp::UI_DialogSetDefaultButton(ctx.eax, uint16_t(decomp::Arg(ctx, 0)));
+    ctx.esp += 4 + 4;
+}
+
+// the manager in eax, the flag on the stack (ret 4)
+DECOMP_FUNC(00012390) {
+    ctx.eax = decomp::UI_DialogLayoutButtons(ctx.eax, uint8_t(decomp::Arg(ctx, 0)));
+    ctx.esp += 4 + 4;
+}
+
+// the menu in ecx, one unused stack argument (ret 4)
+DECOMP_FUNC(0030EF20) {
+    ctx.eax = decomp::UIMenu_OnAccept(ctx.ecx, ctx.eax);
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(0030EF50) {
+    ctx.eax = decomp::UIMenu_SelectFirst(ctx.ecx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in ecx, two stack arguments (ret 8)
+DECOMP_FUNC(0030EF90) {
+    ctx.eax = decomp::UIMenu_SetItemsLayer(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.eax);
+    ctx.esp += 4 + 8;
+}
+
+// the menu in ecx, the scale on the stack (ret 4)
+DECOMP_FUNC(0030EFD0) {
+    ctx.eax = decomp::UIMenu_SetItemsScale(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax);
+    ctx.esp += 4 + 4;
+}
+
+// the manager in ecx, the argument on the stack (ret 4)
+DECOMP_FUNC(0030EEA0) {
+    ctx.eax = decomp::UIScreenMgr_Update(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(00313CE0) {
+    ctx.eax = decomp::UIScreenMgr_Update(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+DECOMP_FUNC(0030EED0) {
+    ctx.eax = decomp::UIScreenMgr_LayoutAll(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00314750) {
+    ctx.eax = decomp::UIScreenMgr_ReadStickDirections(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the table in edi, the name in eax, the font in esi
+DECOMP_FUNC(0030F380) {
+    ctx.eax = decomp::UIFontTable_SetByName(ctx.edi, ctx.eax, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the name in eax, the font in esi
+DECOMP_FUNC(00315360) {
+    ctx.eax = decomp::UI_SetFontByName(ctx.eax, ctx.esi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the grid moves: the menu in ecx
+DECOMP_FUNC(003148B0) {
+    ctx.eax = decomp::UIGridMenu_Move(ctx.ecx, 0xE);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00314920) {
+    ctx.eax = decomp::UIGridMenu_Move(ctx.ecx, 0xC);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00314990) {
+    ctx.eax = decomp::UIGridMenu_Move(ctx.ecx, 0xA);
+    decomp::ReturnCdecl(ctx);
+}
+
+DECOMP_FUNC(00314A00) {
+    ctx.eax = decomp::UIGridMenu_Move(ctx.ecx, 0x8);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the bit in eax
+DECOMP_FUNC(0030EB40) {
+    ctx.eax = decomp::UIScreenMgr_PadBitToButton(int32_t(ctx.eax));
+    decomp::ReturnCdecl(ctx);
+}
+
+// the menu in ecx, the index and a flag on the stack (ret 8)
+DECOMP_FUNC(0030F020) {
+    ctx.eax = decomp::UIMenu_SetSelection(ctx.ecx, int32_t(decomp::Arg(ctx, 0)), ctx.eax);
+    ctx.esp += 4 + 8;
+}
+
+// the item in esi, its text in edi, its menu in ecx, whether it owns the text on the stack (ret 4)
+DECOMP_FUNC(00011BA0) {
+    ctx.eax = decomp::UIMenuItem_Ctor(ctx.esi, ctx.edi, ctx.ecx, uint8_t(decomp::Arg(ctx, 0)));
+    ctx.ecx = (ctx.ecx & ~0xFFu) | (decomp::Arg(ctx, 0) & 0xFF);
+    ctx.esp += 4 + 4;
+}
+
+// the manager in eax, the text and the callback on the stack (ret 8)
+DECOMP_FUNC(00012320) {
+    ctx.eax = decomp::UI_DialogAddButton(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
+    ctx.esp += 4 + 8;
+}
+
+// the index in edi, the table on the stack (ret 4)
+DECOMP_FUNC(00320120) {
+    ctx.eax = decomp::UIFontTable_AcquireFont(ctx.edi, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
+
+// ---- from ui_small.cpp ----
+// Small front-end functions: menu movie panels, pictures and quads, HUD compass and weapon name, chapter menu, dialogs,
+// menu items and localized text.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written instruction for instruction (each line has the instruction it comes from): every register the game's code
+// sets is set the same way, pushes land where the game's do, calls are made with the game's return addresses, and the
+// branches are the game's (a goto to the label of each instruction it jumps to).
+namespace decomp {
+namespace {
+using namespace regs;
+
+// UIMovie_ShowFirst: a menu's movie panel (esi): when the device (0x90259c) and its flags allow, the screen cleared (0x62fc0, 0x5e430, 0x5e4b0, 0x5e490), the first picture (+0x2c) and the second (+0x30) shown, +0x4e set by whether the second was
+void UIMovie_ShowFirst(X86Context& c) {
+    c.eax = R32(0x90259Cu);  // 003153D0 mov eax, [0x0090259C]
+    if (c.eax == 0) goto loc_0031543C;  // 003153D7 jz 0x0031543C
+    SetLow8(c.eax, uint32_t(R8(c.esi + 0x49u)));  // 003153D9 mov al, byte ptr [esi+0x49]
+    if ((c.eax & 0xFF) == 0) goto loc_0031543C;  // 003153DE jz 0x0031543C
+    SetLow8(c.eax, uint32_t(R8(c.esi + 0x3Cu)));  // 003153E0 mov al, byte ptr [esi+0x3C]
+    if ((c.eax & 0xFF) == 0) goto loc_0031543C;  // 003153E5 jz 0x0031543C
+    c.eax = R32(c.esi + 0x30u);  // 003153E7 mov eax, [esi+0x30]
+    if (c.eax != 0) {  // 003153EC jz 0x003153F5
+        c.ecx = R32(c.eax + 0xCu);  // 003153EE mov ecx, [eax+0x0C]
+        if (int32_t(c.ecx) >= 0) goto loc_00315425;  // 003153F3 jnl 0x00315425
+    }
+    Push(c, 0x0u);  // 003153F5 push 0x00
+    CallAt(c, 0x00062FC0, 0x003153FC);  // 003153F7 call 0x00062FC0
+    Push(c, 0x0u);  // 003153FC push 0x00
+    CallAt(c, 0x0005E430, 0x00315403);  // 003153FE call 0x0005E430
+    Push(c, 0x0u);  // 00315403 push 0x00
+    CallAt(c, 0x0005E4B0, 0x0031540A);  // 00315405 call 0x0005E4B0
+    Push(c, 0x0u);  // 0031540A push 0x00
+    CallAt(c, 0x0005E490, 0x00315411);  // 0031540C call 0x0005E490
+    c.ecx = R32(c.esi + 0x2Cu);  // 00315411 mov ecx, [esi+0x2C]
+    c.eax = R32(c.ecx);  // 00315414 mov eax, [ecx]
+    c.esp = c.esp + 0x10u;  // 00315416 add esp, 0x10
+    CallAt(c, R32(c.eax + 0x1Cu), 0x0031541C);  // 00315419 call [eax+0x1C]
+    CallAt(c, 0x0005E730, 0x00315421);  // 0031541C call 0x0005E730
+    W8(c.esi + 0x4Eu, uint8_t(0x0u));  // 00315421 mov byte ptr [esi+0x4E], 0x00
+loc_00315425:
+    c.ecx = R32(c.esi + 0x30u);  // 00315425 mov ecx, [esi+0x30]
+    if (c.ecx == 0) goto loc_0031543C;  // 0031542A jz 0x0031543C
+    c.eax = R32(c.ecx + 0xCu);  // 0031542C mov eax, [ecx+0x0C]
+    if (int32_t(c.eax) < 0) goto loc_0031543C;  // 00315431 jl 0x0031543C
+    c.edx = R32(c.ecx);  // 00315433 mov edx, [ecx]
+    CallAt(c, R32(c.edx + 0x1Cu), 0x00315438);  // 00315435 call [edx+0x1C]
+    W8(c.esi + 0x4Eu, uint8_t(0x1u));  // 00315438 mov byte ptr [esi+0x4E], 0x01
+loc_0031543C:
+    return Ret(c);  // 0031543C ret
+}
+
+// UIMovie_SetFrame: the movie panel's frame set on its pictures (+0x30, +0x28 through their +0x10 method) with the panel's flag +0x4e set by which one is shown (ret 4)
+void UIMovie_SetFrame(X86Context& c) {
+    uint32_t ua = 0;
+    c.ecx = R32(c.esi + 0x30u);  // 00315560 mov ecx, [esi+0x30]
+    ua = c.ecx;
+    Push(c, c.edi);  // 00315565 push edi
+    c.edi = R32(c.esp + 0x8u);  // 00315566 mov edi, [esp+0x08]
+    if (ua == 0) goto loc_0031559F;  // 0031556A jz 0x0031559F
+    c.eax = R32(c.ecx + 0xCu);  // 0031556C mov eax, [ecx+0x0C]
+    if (int32_t(c.eax) < 0) goto loc_0031559F;  // 00315571 jl 0x0031559F
+    c.eax = R32(c.ecx);  // 00315573 mov eax, [ecx]
+    Push(c, c.edi);  // 00315575 push edi
+    CallAt(c, R32(c.eax + 0x10u), 0x00315579);  // 00315576 call [eax+0x10]
+    c.eax = R32(c.esi + 0x28u);  // 00315579 mov eax, [esi+0x28]
+    ua = c.eax;
+    W8(c.esi + 0x4Eu, uint8_t(0x1u));  // 0031557E mov byte ptr [esi+0x4E], 0x01
+    if (ua == 0) goto loc_003155C3;  // 00315582 jz 0x003155C3
+    c.ecx = R32(c.eax + 0xCu);  // 00315584 mov ecx, [eax+0x0C]
+    if (int32_t(c.ecx) < 0) goto loc_003155C3;  // 00315589 jl 0x003155C3
+    if (int32_t(c.ecx) >= int32_t(R32(c.eax + 0x10u))) goto loc_003155C3;  // 0031558E jnl 0x003155C3
+    c.edx = R32(c.eax + 0x4u);  // 00315590 mov edx, [eax+0x04]
+    c.ecx = R32(c.edx + c.ecx * 4);  // 00315593 mov ecx, [edx+ecx*4]
+    c.eax = R32(c.ecx);  // 00315596 mov eax, [ecx]
+    Push(c, 0x1u);  // 00315598 push 0x01
+    CallAt(c, R32(c.eax + 0x18u), 0x0031559D);  // 0031559A call [eax+0x18]
+    goto loc_003155C3;  // 0031559D jmp 0x003155C3
+loc_0031559F:
+    c.eax = R32(c.esi + 0x28u);  // 0031559F mov eax, [esi+0x28]
+    if (c.eax == 0) goto loc_003155BF;  // 003155A4 jz 0x003155BF
+    c.ecx = R32(c.eax + 0xCu);  // 003155A6 mov ecx, [eax+0x0C]
+    if (int32_t(c.ecx) < 0) goto loc_003155BF;  // 003155AB jl 0x003155BF
+    if (int32_t(c.ecx) >= int32_t(R32(c.eax + 0x10u))) goto loc_003155BF;  // 003155B0 jnl 0x003155BF
+    c.edx = R32(c.eax + 0x4u);  // 003155B2 mov edx, [eax+0x04]
+    c.ecx = R32(c.edx + c.ecx * 4);  // 003155B5 mov ecx, [edx+ecx*4]
+    c.eax = R32(c.ecx);  // 003155B8 mov eax, [ecx]
+    Push(c, 0x0u);  // 003155BA push 0x00
+    CallAt(c, R32(c.eax + 0x18u), 0x003155BF);  // 003155BC call [eax+0x18]
+loc_003155BF:
+    W8(c.esi + 0x4Eu, uint8_t(0x0u));  // 003155BF mov byte ptr [esi+0x4E], 0x00
+loc_003155C3:
+    c.ecx = R32(c.esi + 0x28u);  // 003155C3 mov ecx, [esi+0x28]
+    if (c.ecx != 0) {  // 003155C8 jz 0x003155D0
+        c.edx = R32(c.ecx);  // 003155CA mov edx, [ecx]
+        Push(c, c.edi);  // 003155CC push edi
+        CallAt(c, R32(c.edx + 0x10u), 0x003155D0);  // 003155CD call [edx+0x10]
+    }
+    c.edi = Pop(c);  // 003155D0 pop edi
+    return Ret(c, 0x4);  // 003155D1 ret 0x04
+}
+
+// Dialog_Update: a dialog's update (0x314ba0): its timer (+0x54) counted down by the time given, the callback (+0x48) run when it ends, and its state set to 3 or 4 (+0xa0 method) by 0x95f8f8 (ret 4)
+void Dialog_Update(X86Context& c) {
+    uint32_t ua = 0;
+    float fa = 0, fb = 0;
+    c.eax = R32(c.esp + 0x4u);  // 0031F630 mov eax, [esp+0x04]
+    Push(c, c.esi);  // 0031F634 push esi
+    Push(c, c.eax);  // 0031F635 push eax
+    c.esi = c.ecx;  // 0031F636 mov esi, ecx
+    CallAt(c, 0x00314BA0, 0x0031F63D);  // 0031F638 call 0x00314BA0
+    LoadSS(c, 0, R32(c.esi + 0x54u));  // 0031F63D movss xmm0, dword ptr [esi+0x54]
+    c.xmm[1] = X86Xmm{};  // 0031F642 xorps xmm1, xmm1
+    if (!(c.xmm[0].f[0] >= c.xmm[1].f[0])) goto loc_0031F663;  // 0031F648 jb 0x0031F663
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0x8u);  // 0031F64A subss xmm0, [esp+0x08]
+    fa = c.xmm[1].f[0]; fb = c.xmm[0].f[0];
+    W32(c.esi + 0x54u, c.xmm[0].u[0]);  // 0031F653 movss [esi+0x54], xmm0
+    if (!(fa > fb)) goto loc_0031F663;  // 0031F658 jbe 0x0031F663
+    c.eax = R32(c.esi + 0x48u);  // 0031F65A mov eax, [esi+0x48]
+    if (c.eax == 0) goto loc_0031F663;  // 0031F65F jz 0x0031F663
+    CallAt(c, c.eax, 0x0031F663);  // 0031F661 call eax
+loc_0031F663:
+    c.eax = R32(0x95F8F8u);  // 0031F663 mov eax, [0x0095F8F8]
+    ua = c.eax;
+    c.ecx = c.esi;  // 0031F66A mov ecx, esi
+    if (ua != 0) {  // 0031F66C jz 0x0031F67C
+        c.edx = R32(c.esi);  // 0031F66E mov edx, [esi]
+        Push(c, 0x3u);  // 0031F670 push 0x03
+        CallAt(c, R32(c.edx + 0xA0u), 0x0031F678);  // 0031F672 call [edx+0xA0]
+        c.esi = Pop(c);  // 0031F678 pop esi
+        return Ret(c, 0x4);  // 0031F679 ret 0x04
+    }
+    c.eax = R32(c.esi);  // 0031F67C mov eax, [esi]
+    Push(c, 0x4u);  // 0031F67E push 0x04
+    CallAt(c, R32(c.eax + 0xA0u), 0x0031F686);  // 0031F680 call [eax+0xA0]
+    c.esi = Pop(c);  // 0031F686 pop esi
+    return Ret(c, 0x4);  // 0031F687 ret 0x04
+}
+
+// UIMenuItem_Init: a menu item (edi, vtable 0x8290c8) made: its text object (0x315b10 or 0x320690) with the font and string given, its owner and flags set, its handler run (+0x94) (ret 0xc)
+void UIMenuItem_Init(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebx);  // 0032A7E0 push ebx
+    Push(c, c.ebp);  // 0032A7E1 push ebp
+    c.ebp = R32(c.esp + 0x10u);  // 0032A7E2 mov ebp, [esp+0x10]
+    Push(c, c.esi);  // 0032A7E6 push esi
+    c.esi = c.eax;  // 0032A7E7 mov esi, eax
+    ua = c.esi; ub = 0x8u;
+    W32(c.edi, 0x8290C8u);  // 0032A7EC mov dword ptr [edi], 0x8290C8
+    if (ua == ub) {  // 0032A7F2 jnz 0x0032A802
+        c.eax = R32(c.ebp);  // 0032A7F4 mov eax, [ebp]
+        c.ecx = c.ebp;  // 0032A7F7 mov ecx, ebp
+        CallAt(c, R32(c.eax + 0xA8u), 0x0032A7FF);  // 0032A7F9 call [eax+0xA8]
+        c.esi = R32(c.eax + 0x8u);  // 0032A7FF mov esi, [eax+0x08]
+    }
+    if (R32(c.esp + 0x18u) == 0x1u) {  // 0032A807 jnz 0x0032A84F
+        Push(c, 0x60u);  // 0032A809 push 0x60
+        CallAt(c, 0x00042C10, 0x0032A810);  // 0032A80B call 0x00042C10
+        c.ebx = 0u;  // 0032A810 xor ebx, ebx
+        c.esp = c.esp + 0x4u;  // 0032A812 add esp, 0x04
+        if (c.eax != c.ebx) {  // 0032A817 jz 0x0032A84B
+            c.edx = R32(c.esp + 0x10u);  // 0032A819 mov edx, [esp+0x10]
+            W8(c.esp + 0x18u, uint8_t((c.ebx & 0xFF)));  // 0032A81D mov byte ptr [esp+0x18], bl
+            W8(c.esp + 0x19u, uint8_t((c.ebx & 0xFF)));  // 0032A821 mov byte ptr [esp+0x19], bl
+            W8(c.esp + 0x1Au, uint8_t((c.ebx & 0xFF)));  // 0032A825 mov byte ptr [esp+0x1A], bl
+            W8(c.esp + 0x1Bu, uint8_t((c.ebx & 0xFF)));  // 0032A829 mov byte ptr [esp+0x1B], bl
+            c.ecx = R32(c.esp + 0x18u);  // 0032A82D mov ecx, [esp+0x18]
+            Push(c, c.ecx);  // 0032A831 push ecx
+            Push(c, c.ebx);  // 0032A832 push ebx
+            Push(c, c.ebx);  // 0032A833 push ebx
+            Push(c, 0x3F800000u);  // 0032A834 push 0x3F800000
+            Push(c, 0x2u);  // 0032A839 push 0x02
+            Push(c, c.ebx);  // 0032A83B push ebx
+            Push(c, c.ebx);  // 0032A83C push ebx
+            Push(c, c.ebx);  // 0032A83D push ebx
+            Push(c, c.edx);  // 0032A83E push edx
+            Push(c, c.esi);  // 0032A83F push esi
+            c.esi = c.eax;  // 0032A840 mov esi, eax
+            CallAt(c, 0x00315B10, 0x0032A847);  // 0032A842 call 0x00315B10
+            c.esi = c.eax;  // 0032A847 mov esi, eax
+            goto loc_0032A8AD;  // 0032A849 jmp 0x0032A8AD
+        }
+        c.esi = 0u;  // 0032A84B xor esi, esi
+        goto loc_0032A8AD;  // 0032A84D jmp 0x0032A8AD
+    }
+    Push(c, 0x98u);  // 0032A84F push 0x98
+    CallAt(c, 0x00042C10, 0x0032A859);  // 0032A854 call 0x00042C10
+    c.ebx = 0u;  // 0032A859 xor ebx, ebx
+    c.esp = c.esp + 0x4u;  // 0032A85B add esp, 0x04
+    if (c.eax != c.ebx) {  // 0032A860 jz 0x0032A890
+        W8(c.esp + 0x14u, uint8_t((c.ebx & 0xFF)));  // 0032A862 mov byte ptr [esp+0x14], bl
+        W8(c.esp + 0x15u, uint8_t((c.ebx & 0xFF)));  // 0032A866 mov byte ptr [esp+0x15], bl
+        W8(c.esp + 0x16u, uint8_t((c.ebx & 0xFF)));  // 0032A86A mov byte ptr [esp+0x16], bl
+        W8(c.esp + 0x17u, uint8_t((c.ebx & 0xFF)));  // 0032A86E mov byte ptr [esp+0x17], bl
+        c.ecx = R32(c.esp + 0x14u);  // 0032A872 mov ecx, [esp+0x14]
+        Push(c, c.ecx);  // 0032A876 push ecx
+        Push(c, 0x3F800000u);  // 0032A877 push 0x3F800000
+        Push(c, 0x2u);  // 0032A87C push 0x02
+        Push(c, c.ebx);  // 0032A87E push ebx
+        Push(c, c.ebx);  // 0032A87F push ebx
+        Push(c, c.ebx);  // 0032A880 push ebx
+        Push(c, c.esi);  // 0032A881 push esi
+        Push(c, c.eax);  // 0032A882 push eax
+        c.ecx = 0u;  // 0032A883 xor ecx, ecx
+        c.edx = 0u;  // 0032A885 xor edx, edx
+        CallAt(c, 0x00320690, 0x0032A88C);  // 0032A887 call 0x00320690
+        c.esi = c.eax;  // 0032A88C mov esi, eax
+        goto loc_0032A892;  // 0032A88E jmp 0x0032A892
+    }
+    c.esi = 0u;  // 0032A890 xor esi, esi
+loc_0032A892:
+    c.eax = R32(c.esp + 0x18u);  // 0032A892 mov eax, [esp+0x18]
+    c.edx = R32(c.esi);  // 0032A896 mov edx, [esi]
+    Push(c, c.eax);  // 0032A898 push eax
+    c.ecx = c.esi;  // 0032A899 mov ecx, esi
+    CallAt(c, R32(c.edx + 0x13Cu), 0x0032A8A1);  // 0032A89B call [edx+0x13C]
+    c.eax = R32(c.esp + 0x10u);  // 0032A8A1 mov eax, [esp+0x10]
+    c.edx = R32(c.esi);  // 0032A8A5 mov edx, [esi]
+    Push(c, c.eax);  // 0032A8A7 push eax
+    c.ecx = c.esi;  // 0032A8A8 mov ecx, esi
+    CallAt(c, R32(c.edx + 0x78u), 0x0032A8AD);  // 0032A8AA call [edx+0x78]
+loc_0032A8AD:
+    W32(c.edi + 0x10u, c.esi);  // 0032A8AD mov [edi+0x10], esi
+    W32(c.edi + 0x4u, c.ebp);  // 0032A8B0 mov [edi+0x04], ebp
+    c.edx = R32(c.ebp);  // 0032A8B3 mov edx, [ebp]
+    c.ecx = c.ebp;  // 0032A8B6 mov ecx, ebp
+    CallAt(c, R32(c.edx + 0xA4u), 0x0032A8BE);  // 0032A8B8 call [edx+0xA4]
+    W8(c.edi + 0x14u, uint8_t((c.eax & 0xFF)));  // 0032A8BE mov byte ptr [edi+0x14], al
+    c.eax = c.eax | 0xFFFFFFFFu;  // 0032A8C1 or eax, 0xFFFFFFFF
+    ua = c.esi; ub = c.ebx;
+    W8(c.edi + 0x15u, uint8_t((c.ebx & 0xFF)));  // 0032A8C6 mov byte ptr [edi+0x15], bl
+    W8(c.edi + 0x16u, uint8_t((c.ebx & 0xFF)));  // 0032A8C9 mov byte ptr [edi+0x16], bl
+    W16(c.edi + 0x8u, uint16_t((c.eax & 0xFFFF)));  // 0032A8CC mov word ptr [edi+0x08], ax
+    W16(c.edi + 0xAu, uint16_t((c.eax & 0xFFFF)));  // 0032A8D0 mov word ptr [edi+0x0A], ax
+    W16(c.edi + 0xCu, uint16_t((c.eax & 0xFFFF)));  // 0032A8D4 mov word ptr [edi+0x0C], ax
+    W16(c.edi + 0xEu, uint16_t((c.eax & 0xFFFF)));  // 0032A8D8 mov word ptr [edi+0x0E], ax
+    if (ua != ub) {  // 0032A8DC jz 0x0032A8E7
+        c.eax = R32(c.esi);  // 0032A8DE mov eax, [esi]
+        Push(c, 0x1u);  // 0032A8E0 push 0x01
+        c.ecx = c.esi;  // 0032A8E2 mov ecx, esi
+        CallAt(c, R32(c.eax + 0x40u), 0x0032A8E7);  // 0032A8E4 call [eax+0x40]
+    }
+    c.edx = R32(c.edi);  // 0032A8E7 mov edx, [edi]
+    c.ecx = c.edi;  // 0032A8E9 mov ecx, edi
+    CallAt(c, R32(c.edx + 0x94u), 0x0032A8F1);  // 0032A8EB call [edx+0x94]
+    W8(c.edi + 0x17u, uint8_t(0x1u));  // 0032A8F1 mov byte ptr [edi+0x17], 0x01
+    c.eax = R32(c.esi);  // 0032A8F5 mov eax, [esi]
+    Push(c, c.ebx);  // 0032A8F7 push ebx
+    c.ecx = c.esi;  // 0032A8F8 mov ecx, esi
+    CallAt(c, R32(c.eax + 0x40u), 0x0032A8FD);  // 0032A8FA call [eax+0x40]
+    c.esi = Pop(c);  // 0032A8FD pop esi
+    c.ebp = Pop(c);  // 0032A8FE pop ebp
+    c.eax = c.edi;  // 0032A8FF mov eax, edi
+    c.ebx = Pop(c);  // 0032A901 pop ebx
+    return Ret(c, 0xC);  // 0032A902 ret 0x0C
+}
+}  // namespace
+}  // namespace
+
+using namespace decomp;
+
+DECOMP_FUNC(003153D0) { UIMovie_ShowFirst(ctx); }
+DECOMP_FUNC(00315560) { UIMovie_SetFrame(ctx); }
+DECOMP_FUNC(0031F630) { Dialog_Update(ctx); }
+DECOMP_FUNC(0032A7E0) { UIMenuItem_Init(ctx); }
+
+// ---- from ui_sounds.cpp ----
+// The front end's sounds, decompiled: a menu's selection sound, its option item's, the keyboard's typing sound, the
+// screen manager's screen change with its sound, and an effect's sound resumed.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// A sound handle: its low 12 bits index the handle table 0x962860 (8 bytes each: the sound's entry, the generation),
+// the bits above its generation. The sounds are played by SoundSystem_Play (0x2c30a0, ecx the sound system
+// 0x95f4c4; the handle out, three words, the colour and position vectors, four -1.0) after the sound's id is looked up
+// by name (0xc5810), the id in eax.
+namespace decomp {
+namespace {
+
+constexpr uint32_t kSoundByName = 0x000C5810;  // the sound's id by its name (cdecl), -1 when none
+constexpr uint32_t kSoundStatus = 0x000C4400;  // a sound's status by its id (cdecl)
+constexpr uint32_t kPlay = 0x002C30A0;         // SoundSystem_Play (thiscall, ret 0x28)
+constexpr uint32_t kMinusOne = 0xBF800000;     // -1.0f
+
+// the frame of a function aligned to 16 below its push ebp, less size
+uint32_t AlignedFrame(uint32_t entry, uint32_t size) { return ((entry - 4) & ~15u) - size; }
+
+// the sound's table entry for a handle, 0 when the handle is stale
+uint32_t HandleEntry(uint32_t handle) {
+    const uint32_t index = handle & 0xFFF;
+    if (int32_t(index) >= 0x200) return 0;
+    if ((handle >> 12) != title_global<uint32_t>(index * 8 + 0x00962864)) return 0;
+    return title_global<uint32_t>(index * 8 + 0x00962860);
+}
+
+// whether the handle's sound is still going (its status 2, 3, 4 or 5), the status in eax
+bool StillPlaying(uint32_t handle, uint32_t& eax) {
+    const uint32_t entry = HandleEntry(handle);
+    if (entry == 0) return false;
+    const uint32_t id = at<uint32_t>(entry, 0);
+    if (id == 0xFFFFFFFFu) return false;
+    eax = Call(kSoundStatus, {id});
+    return eax == 4 || eax == 2 || eax == 3 || eax == 5;
+}
+
+// the default colour (0x82e110) and position (0x82e290) vectors put in the frame after the handle out
+void SoundVectors(uint32_t out) {
+    for (uint32_t i = 0; i < 4; i++) {
+        kernel::W32(out + 4 + i * 4, title_global<uint32_t>(0x0082E110 + i * 4));
+        kernel::W32(out + 0x14 + i * 4, title_global<uint32_t>(0x0082E290 + i * 4));
+    }
+}
+
+// SoundSystem_Play at the game's esp (after its pushes the call's own) of the sound id (eax): the handle into out;
+// regs as the game has them
+uint32_t Play(uint32_t id, uint32_t out, uint32_t loops, std::initializer_list<RegArg> regs) {
+    X86Context& c = *t_ctx;
+    const uint32_t saved[7] = {c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi, c.ebp};
+    for (const RegArg& r : regs) c.*r.reg = r.value;
+    c.eax = id;
+    c.ecx = title_global<uint32_t>(0x0095F4C4);
+    const uint32_t eax = kernel::CallGuest(c, kPlay, {out, 0, loops, 0, out + 0x14, out + 4, kMinusOne, kMinusOne, kMinusOne, kMinusOne});
+    c.eax = saved[0], c.ecx = saved[1], c.edx = saved[2], c.ebx = saved[3], c.esi = saved[4], c.edi = saved[5], c.ebp = saved[6];
+    return eax;
+}
+
+// UIMenu_PlaySelectSound (thiscall: the menu): the selection sound (0x82cc00) played once, its handle kept at +0x2c
+// (0 when there is no such sound)
+uint32_t UIMenu_PlaySelectSound(uint32_t menu) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t a = AlignedFrame(entry, 0x24);
+    const uint32_t out = a;
+    const uint32_t system = title_global<uint32_t>(0x0095F4C4);
+    ctx.esp = a - 0x0C;  // push ebx, esi, edi
+    SoundVectors(out);
+    const uint32_t id = CallRegs(kSoundByName, {{kEbx, system}, {kEsi, menu}}, {0x0082CC00});
+    uint32_t eax = 0;
+    if (id != 0xFFFFFFFFu) {
+        Play(id, out, 1, {{kEbx, system}, {kEsi, menu}, {kEdi, 0}});
+        eax = kernel::R32(out);
+    }
+    at<uint32_t>(menu, 0x2C) = eax;
+    ctx.esp = entry;
+    return eax;
+}
+
+// UIMenu_PlaySelectSoundIfIdle (thiscall: the menu): the same unless the sound of the handle +0x2c is still going
+uint32_t UIMenu_PlaySelectSoundIfIdle(uint32_t menu) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t a = AlignedFrame(entry, 0x24);
+    const uint32_t out = a;
+    ctx.esp = a - 0x0C;  // push ebx, esi, edi
+    uint32_t eax = 0;
+    if (StillPlaying(at<uint32_t>(menu, 0x2C), eax)) {
+        ctx.esp = entry;
+        return eax;
+    }
+    const uint32_t system = title_global<uint32_t>(0x0095F4C4);
+    SoundVectors(out);
+    const uint32_t id = CallRegs(kSoundByName, {{kEbx, menu}, {kEdi, system}}, {0x0082CC00});
+    eax = 0;
+    if (id != 0xFFFFFFFFu) {
+        Play(id, out, 1, {{kEbx, menu}, {kEsi, 0}, {kEdi, system}});
+        eax = kernel::R32(out);
+    }
+    at<uint32_t>(menu, 0x2C) = eax;
+    ctx.esp = entry;
+    return eax;
+}
+
+// UIOptionItem_PlaySelectSound (ebx the option item): with its sound flag (+0x28) the selection sound played unless
+// the sound of the handle +0x24 is still going; the handle kept at +0x24. eax as the game leaves it
+uint32_t UIOptionItem_PlaySelectSound(uint32_t item, uint32_t eax) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t a = AlignedFrame(entry, 0x28);
+    const uint32_t out = a + 4;
+    ctx.esp = a - 8;  // push esi, edi
+    eax = (eax & ~0xFFu) | at<uint8_t>(item, 0x28);
+    if ((eax & 0xFF) == 0 || StillPlaying(at<uint32_t>(item, 0x24), eax)) {
+        ctx.esp = entry;
+        return eax;
+    }
+    const uint32_t system = title_global<uint32_t>(0x0095F4C4);
+    SoundVectors(out);
+    const uint32_t id = CallRegs(kSoundByName, {{kEbx, item}, {kEdi, system}}, {0x0082CC00});
+    eax = 0;
+    if (id != 0xFFFFFFFFu) {
+        Play(id, out, 1, {{kEbx, item}, {kEsi, 0}, {kEdi, system}});
+        eax = kernel::R32(out);
+    }
+    at<uint32_t>(item, 0x24) = eax;
+    ctx.esp = entry;
+    return eax;
+}
+
+// UIScreenMgr_SetActiveScreen (thiscall: the screen manager; the screen's index, ret 4): the open screen (+0xc, -1 for
+// none) told it is left (its +0x44 method with the new screen, none for a negative index); with a screen the new one
+// told it is entered (its +0x3c method with the old index) and the screen change sound (0x82cbf0) played; the
+// manager's +0x18 method then, and the index kept at +0xc
+uint32_t UIScreenMgr_SetActiveScreen(uint32_t mgr, uint32_t index) {
+    X86Context& ctx = *t_ctx;
+    const uint32_t entry = ctx.esp;
+    const uint32_t a = AlignedFrame(entry, 0x24);
+    const uint32_t out = a;
+    ctx.esp = a - 0x0C;  // push ebx, esi, edi
+    uint32_t eax = at<uint32_t>(mgr, 0x0C);
+    if (eax != 0xFFFFFFFFu) {
+        const uint32_t next = int32_t(index) >= 0 ? at<uint32_t>(at<uint32_t>(mgr, 4), index * 4) : 0;
+        const uint32_t screen = at<uint32_t>(at<uint32_t>(mgr, 4), eax * 4);
+        const uint32_t vtable = at<uint32_t>(screen, 0);
+        CallRegs(at<uint32_t>(vtable, 0x44), {{kEax, vtable}, {kEcx, screen}, {kEdx, next}, {kEsi, mgr}, {kEdi, index}}, {next});
+    }
+    eax = at<uint32_t>(mgr, 0x0C);
+    at<uint32_t>(mgr, 0x0C) = index;
+    if (int32_t(index) >= 0) {
+        const uint32_t screen = at<uint32_t>(at<uint32_t>(mgr, 4), index * 4);
+        const uint32_t vtable = at<uint32_t>(screen, 0);
+        CallRegs(at<uint32_t>(vtable, 0x3C), {{kEax, eax}, {kEcx, screen}, {kEdx, vtable}, {kEsi, mgr}, {kEdi, index}}, {eax});
+        SoundVectors(out);
+        const uint32_t system = title_global<uint32_t>(0x0095F4C4);
+        kernel::W32(out, system);
+        const uint32_t id = CallRegs(kSoundByName, {{kEbx, 0}, {kEsi, mgr}, {kEdi, index}}, {0x0082CBF0});
+        if (id != 0xFFFFFFFFu) Play(id, out, 1, {{kEbx, 0}, {kEsi, mgr}, {kEdi, index}});
+    }
+    const uint32_t vtable = at<uint32_t>(mgr, 0);
+    eax = CallRegs(at<uint32_t>(vtable, 0x18), {{kEcx, mgr}, {kEdx, vtable}, {kEsi, mgr}, {kEdi, index}}, {});
+    at<uint32_t>(mgr, 0x0C) = index;
+    ctx.esp = entry;
+    return eax;
+}
+}  // namespace
+}  // namespace
+
+// thiscall: the menu in ecx
+DECOMP_FUNC(0032E8F0) {
+    ctx.eax = decomp::UIMenu_PlaySelectSound(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// thiscall: the menu in ecx
+DECOMP_FUNC(0032E7A0) {
+    ctx.eax = decomp::UIMenu_PlaySelectSoundIfIdle(ctx.ecx);
+    decomp::ReturnCdecl(ctx);
+}
+
+// the option item in ebx
+DECOMP_FUNC(0032E310) {
+    ctx.eax = decomp::UIOptionItem_PlaySelectSound(ctx.ebx, ctx.eax);
+    decomp::ReturnCdecl(ctx);
+}
+
+// thiscall: the screen manager in ecx; the index (ret 4)
+DECOMP_FUNC(0032E6A0) {
+    ctx.eax = decomp::UIScreenMgr_SetActiveScreen(ctx.ecx, decomp::Arg(ctx, 0));
+    ctx.esp += 4 + 4;
+}
