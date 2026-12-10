@@ -5964,6 +5964,7 @@
 | ScriptEnt_MoveAxis (ecx an entity handle: a script entity moved (Mover_SetupMove) along one axis by a distance over a time; a message for another entity) | 0x303080 | scr_misc_api.cpp | instruction by instruction (drafted by draft.py, reviewed); branch search (autotest.py) 9 of 14 directions, 44 cases, all identical; 300 made-up cases (tools/decomp/tests/a1_r24.h), 14 of 14 directions, all identical; not reached in play |
 | Ent_AttachTo (two entity handles: the first attached to the second (0x2df740, no tag) and then 0x2e3f10) | 0x303150 | scr_misc_api.cpp | instruction by instruction (drafted by draft.py, reviewed); branch search (autotest.py) 9 of 14 directions, 45 cases, all identical; 300 made-up cases (tools/decomp/tests/a1_r24.h), 14 of 14 directions, all identical; not reached in play |
 | Ent_AttachToTag (two entity handles and a tag name: the same with the tag) | 0x3031D0 | scr_misc_api.cpp | instruction by instruction (drafted by draft.py, reviewed); branch search (autotest.py) 16 of 16 directions, 49 cases, all identical; not reached in play |
+| nglSetSkinningConstants (writes the skinning matrices for a mesh node into the vertex shader constants: one header constant, then 3 rows per bone, from mesh bone x instance bone x world inverse, mesh x instance, the instance bone or scaled identity rows) | 0x00076620 | src/decomp/ngl_skinning.cpp | instruction by instruction (team: writer, tester, reviewer); checked in play, 300 calls, all identical; 3000 made-up cases against the original (live, modified live, made-up, overlapping inputs, stand-in callees, argument slots written by callees), 0 bad, 28 of 30 branch directions (the other unreachable); a planted add-order swap in the game body was caught (141 of 1000 bad) |
 
 ## Log
 
@@ -6429,3 +6430,4 @@
 ### 2026-12-09
 - Organised: the 202 batch files of `src/decomp` are now 58 files, one per engine module, in 13 system folders (INDEX.md), moved by a script; no code changed. PROGRESS rows name the new files. Play check bad 0 crashed 0.
 Small (a1 r24): 97 more script interface functions (weapons by name, level changes, objectives, hud timers, entity anims, models and links), `scr_misc_api.cpp`; autotest --hand-listed.
+Large (team): a mesh section's skinning matrices to the vertex shader constants (1 function, `ngl_skinning.cpp`).
