@@ -2762,3 +2762,257 @@ DECOMP_FUNC(002B7C60) {
     ctx.eax = decomp::AnimTree_CheckNotes_r(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 8);
     decomp::ReturnCdecl(ctx);
 }
+
+// ---- from eng_small6.cpp ----
+// Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/eng_small6.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// AnimTree_ClearGoalWeightAt (002C9B00): the time (the argument, 0 when below 0x83EB4C) passed to
+// AnimTree_ClearGoalWeight_r with edx and ecx
+void AnimTree_ClearGoalWeightAt(X86Context& c) {
+    LoadSS(c, 0, R32(0x83EB4Cu));
+    if (c.xmm[0].f[0] > F(c.esp + 0x4u)) {
+        c.xmm[0] = X86Xmm{};
+        W32(c.esp + 0x4u, c.xmm[0].u[0]);
+    }
+    c.eax = R32(c.esp + 0x4u);
+    Push(c, c.eax);
+    Push(c, c.ecx);
+    Push(c, c.edx);
+    CallAt(c, 0x002C3E60, 0x002C9B24);
+    c.esp = c.esp + 0xCu;
+    return Ret(c);
+}
+
+// DObj_DebugDrawIfModel (002CA180): the model's (eax +0x22C) animation trees drawn (DObj_DebugDrawAnimTrees) when it
+// has one (in: EAX)
+void DObj_DebugDrawIfModel(X86Context& c) {
+    Push(c, c.edi);
+    c.edi = R32(c.eax + 0x22Cu);
+    if (c.edi != 0) {
+        CallAt(c, 0x002C9B30, 0x002CA190);
+    }
+    c.edi = Pop(c);
+    return Ret(c);
+}
+
+// DObj_EnsureSkeleton_2CF8A0 (002CF8A0): true when the entity's model has a skeleton; else one allocated and made
+// (DObj_CreateSkeleton, line 0x2C7) and false (in: EAX)
+void DObj_EnsureSkeleton_2CF8A0(X86Context& c) {
+    Push(c, c.esi);
+    c.esi = R32(c.eax + 0x22Cu);
+    c.eax = R32(c.esi + 0x20u);
+    if (c.eax != 0) {
+        SetLow8(c.eax, 0x1u);
+        c.esi = Pop(c);
+        return Ret(c);
+    }
+    c.eax = uint32_t(R8(c.esi + 0x2Fu));
+    Push(c, 0x2C7u);
+    c.eax = c.eax << 6u;
+    Push(c, 0x832E14u);
+    c.eax = c.eax + 0x30u;
+    Push(c, 0x83534Cu);
+    Push(c, c.eax);
+    CallAt(c, 0x00042C20, 0x002CF8D1);
+    Push(c, c.eax);
+    Push(c, c.esi);
+    CallAt(c, 0x00240C00, 0x002CF8D8);
+    c.esp = c.esp + 0x18u;
+    SetLow8(c.eax, 0u);
+    c.esi = Pop(c);
+    return Ret(c);
+}
+
+// DObj_EnsureSkeleton_2CF8E0 (002CF8E0): true when the entity's model has a skeleton; else one allocated and made
+// (DObj_CreateSkeleton, line 0x2AD) and false (in: EAX)
+void DObj_EnsureSkeleton_2CF8E0(X86Context& c) {
+    Push(c, c.esi);
+    c.esi = R32(c.eax + 0x22Cu);
+    c.eax = R32(c.esi + 0x20u);
+    if (c.eax != 0) {
+        SetLow8(c.eax, 0x1u);
+        c.esi = Pop(c);
+        return Ret(c);
+    }
+    c.eax = uint32_t(R8(c.esi + 0x2Fu));
+    Push(c, 0x2ADu);
+    c.eax = c.eax << 6u;
+    Push(c, 0x832E14u);
+    c.eax = c.eax + 0x30u;
+    Push(c, 0x83534Cu);
+    Push(c, c.eax);
+    CallAt(c, 0x00042C20, 0x002CF911);
+    Push(c, c.eax);
+    Push(c, c.esi);
+    CallAt(c, 0x00240C00, 0x002CF918);
+    c.esp = c.esp + 0x18u;
+    SetLow8(c.eax, 0u);
+    c.esi = Pop(c);
+    return Ret(c);
+}
+
+// DObj_EnsureSkeleton_2D5970 (002D5970): 1 when the model (esi) has a skeleton; else one allocated and made
+// (DObj_CreateSkeleton, line 0x236) and 0 (in: ESI)
+void DObj_EnsureSkeleton_2D5970(X86Context& c) {
+    c.eax = R32(c.esi + 0x20u);
+    if (c.eax != 0) {
+        c.eax = 0x1u;
+        return Ret(c);
+    }
+    c.eax = uint32_t(R8(c.esi + 0x2Fu));
+    Push(c, 0x236u);
+    c.eax = c.eax << 6u;
+    Push(c, 0x835354u);
+    c.eax = c.eax + 0x30u;
+    Push(c, 0x83534Cu);
+    Push(c, c.eax);
+    CallAt(c, 0x00042C20, 0x002D599C);
+    Push(c, c.eax);
+    Push(c, c.esi);
+    CallAt(c, 0x00240C00, 0x002D59A3);
+    c.esp = c.esp + 0x18u;
+    c.eax = 0u;
+    return Ret(c);
+}
+
+// DObj_EnsureSkeleton_2D59B0 (002D59B0): 1 when the model (esi) has a skeleton; else one allocated and made
+// (DObj_CreateSkeleton, line 0x21C) and 0 (in: ESI)
+void DObj_EnsureSkeleton_2D59B0(X86Context& c) {
+    c.eax = R32(c.esi + 0x20u);
+    if (c.eax != 0) {
+        c.eax = 0x1u;
+        return Ret(c);
+    }
+    c.eax = uint32_t(R8(c.esi + 0x2Fu));
+    Push(c, 0x21Cu);
+    c.eax = c.eax << 6u;
+    Push(c, 0x835354u);
+    c.eax = c.eax + 0x30u;
+    Push(c, 0x83534Cu);
+    Push(c, c.eax);
+    CallAt(c, 0x00042C20, 0x002D59DC);
+    Push(c, c.eax);
+    Push(c, c.esi);
+    CallAt(c, 0x00240C00, 0x002D59E3);
+    c.esp = c.esp + 0x18u;
+    c.eax = 0u;
+    return Ret(c);
+}
+
+// AnimTree_AdvanceTimeMs (002DF3B0): when the entity has a model, its animation time advanced by the argument in ms
+// times 0x83EB4C; else false (in: EAX)
+void AnimTree_AdvanceTimeMs(X86Context& c) {
+    c.eax = R32(c.eax + 0x22Cu);
+    if (c.eax == 0) {
+        SetLow8(c.eax, 0u);
+        return Ret(c);
+    }
+    c.xmm[0].f[0] = float(int32_t(R32(c.esp + 0x4u)));
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB4Cu);
+    Push(c, c.esi);
+    Push(c, c.ecx);
+    Push(c, c.ecx);
+    W32(c.esp, c.xmm[0].u[0]);
+    Push(c, c.eax);
+    c.esi = 0u;
+    CallAt(c, 0x002D7F20, 0x002DF3DB);
+    c.esp = c.esp + 0xCu;
+    c.esi = Pop(c);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002C9B00) { decomp::AnimTree_ClearGoalWeightAt(ctx); }
+DECOMP_FUNC(002CA180) { decomp::DObj_DebugDrawIfModel(ctx); }
+DECOMP_FUNC(002CF8A0) { decomp::DObj_EnsureSkeleton_2CF8A0(ctx); }
+DECOMP_FUNC(002CF8E0) { decomp::DObj_EnsureSkeleton_2CF8E0(ctx); }
+DECOMP_FUNC(002D5970) { decomp::DObj_EnsureSkeleton_2D5970(ctx); }
+DECOMP_FUNC(002D59B0) { decomp::DObj_EnsureSkeleton_2D59B0(ctx); }
+DECOMP_FUNC(002DF3B0) { decomp::AnimTree_AdvanceTimeMs(ctx); }
+
+// ---- from g_small6.cpp ----
+// Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/g_small6.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Res_Destruct_23B0C0 (0023B0C0): the vtable set to 0x83BEA4, then on to ResourceManager_Destruct (in: ECX)
+void Res_Destruct_23B0C0(X86Context& c) {
+    W32(c.ecx, 0x83BEA4u);
+    return Jump(c, 0x0028D7D0);
+}
+
+// Res_Construct_23B0D0 (0023B0D0): a resource (edx) registered in the list at 0x9719F8 when it has room (20), its
+// 0x63 words cleared and its vtable set to 0x83BEB0; returned (in: EDX)
+void Res_Construct_23B0D0(X86Context& c) {
+    W32(c.edx, 0x838220u);
+    c.eax = R32(0x9719F8u);
+    if (int32_t(c.eax) < int32_t(0x14u)) {
+        W32(c.eax * 4 + 0x9719FCu, c.edx);
+        W32(0x9719F8u, R32(0x9719F8u) + 1u);
+    }
+    Push(c, c.edi);
+    c.eax = 0u;
+    c.edi = c.edx + 0x4u;
+    c.ecx = 0x63u;
+    x86_rep_stos(c, kernel::g_base, 4);
+    W32(c.edx, 0x83BEB0u);
+    c.eax = c.edx;
+    c.edi = Pop(c);
+    return Ret(c);
+}
+
+// Res_Destruct_23B110 (0023B110): the vtable set to 0x83BE8C, then on to ResourceManager_Destruct (in: ECX)
+void Res_Destruct_23B110(X86Context& c) {
+    W32(c.ecx, 0x83BE8Cu);
+    return Jump(c, 0x0028D7D0);
+}
+
+// Res_Construct_23B120 (0023B120): a resource (edx) registered in the list at 0x9719F8 when it has room (20), its
+// 0x63 words cleared and its vtable set to 0x83BE98; returned (in: EDX)
+void Res_Construct_23B120(X86Context& c) {
+    W32(c.edx, 0x838220u);
+    c.eax = R32(0x9719F8u);
+    if (int32_t(c.eax) < int32_t(0x14u)) {
+        W32(c.eax * 4 + 0x9719FCu, c.edx);
+        W32(0x9719F8u, R32(0x9719F8u) + 1u);
+    }
+    Push(c, c.edi);
+    c.eax = 0u;
+    c.edi = c.edx + 0x4u;
+    c.ecx = 0x63u;
+    x86_rep_stos(c, kernel::g_base, 4);
+    W32(c.edx, 0x83BE98u);
+    c.eax = c.edx;
+    c.edi = Pop(c);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(0023B0C0) { decomp::Res_Destruct_23B0C0(ctx); }
+DECOMP_FUNC(0023B0D0) { decomp::Res_Construct_23B0D0(ctx); }
+DECOMP_FUNC(0023B110) { decomp::Res_Destruct_23B110(ctx); }
+DECOMP_FUNC(0023B120) { decomp::Res_Construct_23B120(ctx); }

@@ -3579,3 +3579,453 @@ DECOMP_FUNC(000B4190) { CM_AllocWorld(ctx); }
 DECOMP_FUNC(000BE2A0) { CM_WorldSize(ctx); }
 DECOMP_FUNC(000BE8A0) { PhysWorld_Init(ctx); }
 DECOMP_FUNC(000C5790) { BitMask64_Test(ctx); }
+
+// ---- from a3_r11.cpp ----
+// Empty functions (ret only) that nothing in the game refers to, in 0x220000-0x2F3FFF (batch r11),
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/a3_r11.h, autotest.py) and in play where reached.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+//
+// Every function here is a bare ret: an empty function that nothing in the game's code or data refers to (no call,
+// no jump, no table entry holds its address), left over from the libraries and source files linked in. Its role
+// cannot be told, so each is named by its module (from the decompiled functions around it) and its address.
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Phys_EmptyUnused_2250C0 (002250C0)
+void Phys_EmptyUnused_2250C0(X86Context& c) {
+    return Ret(c);
+}
+
+// Ragdoll_EmptyUnused_225360 (00225360): an empty function (ret only); nothing in the game's code or data refers to
+// it (no caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void Ragdoll_EmptyUnused_225360(X86Context& c) {
+    return Ret(c);
+}
+
+// Ragdoll_EmptyUnused_225410 (00225410): an empty function (ret only); nothing in the game's code or data refers to
+// it (no caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void Ragdoll_EmptyUnused_225410(X86Context& c) {
+    return Ret(c);
+}
+
+// Phys_EmptyUnused_2259C0 (002259C0)
+void Phys_EmptyUnused_2259C0(X86Context& c) {
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002250C0) { decomp::Phys_EmptyUnused_2250C0(ctx); }
+DECOMP_FUNC(00225360) { decomp::Ragdoll_EmptyUnused_225360(ctx); }
+DECOMP_FUNC(00225410) { decomp::Ragdoll_EmptyUnused_225410(ctx); }
+DECOMP_FUNC(002259C0) { decomp::Phys_EmptyUnused_2259C0(ctx); }
+
+// ---- from a3_r8.cpp ----
+// Small renderer, physics, game and client game helpers in 0x220000-0x29FFFF (batch r8),
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/a3_r8.h, autotest.py) and in play where reached.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// st(i) of the x87 stack
+inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+// fstp dword [a]: st0 stored as a float and popped
+inline void FstpF(X86Context& c, uint32_t a) {
+    kernel::G<float>(a) = float(ST(c, 0));
+    x87_pop(c);
+}
+// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
+// bit 1 is always set, sf and af clear)
+inline uint32_t LahfOf(double a, double b) {
+    const bool un = a != a || b != b;
+    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
+}
+// the parity flag: set when the low byte of a result has an even number of bits set
+inline bool EvenParity(uint32_t v) {
+    v &= 0xFF;
+    v ^= v >> 4;
+    v ^= v >> 2;
+    v ^= v >> 1;
+    return !(v & 1);
+}
+
+// Phys_TransformBodyPoints (00226420): the four floats at eax and the transforms of body ecx (64-byte records at
+// 0x988D30 and 0x988FB0) and the argument's +0x564 passed to 0xBBB90, its two 16-byte results stored at the second
+// and third arguments (ret 0xC) (in: EAX, ECX)
+void Phys_TransformBodyPoints(X86Context& c) {
+    Push(c, c.ebp);
+    c.ebp = c.esp;
+    c.esp = c.esp & 0xFFFFFFF0u;
+    c.esp = c.esp - 0x30u;
+    c.edx = R32(c.eax);
+    W32(c.esp, c.edx);
+    c.edx = R32(c.eax + 0x4u);
+    W32(c.esp + 0x4u, c.edx);
+    c.edx = R32(c.eax + 0x8u);
+    c.eax = R32(c.eax + 0xCu);
+    W32(c.esp + 0xCu, c.eax);
+    LoadSS(c, 0, R32(c.esp + 0xCu));
+    W32(c.esp + 0x8u, c.edx);
+    { uint32_t ea = (uint32_t)(c.esp); c.xmm[1] = kernel::G<X86Xmm>(ea); }
+    c.edx = c.esp;
+    { uint32_t ea = (uint32_t)(c.edx); kernel::G<X86Xmm>(ea) = c.xmm[1]; }
+    c.eax = c.edx;
+    W32(c.esp + 0xCu, c.xmm[0].u[0]);
+    { uint32_t ea = (uint32_t)(c.eax); c.xmm[0] = kernel::G<X86Xmm>(ea); }
+    c.edx = c.esp + 0x20u;
+    Push(c, c.edx);
+    c.edx = R32(c.ebp + 0x8u);
+    c.eax = c.esp + 0x14u;
+    Push(c, c.eax);
+    c.eax = R32(c.edx + 0x564u);
+    Push(c, c.eax);
+    c.ecx = c.ecx << 6u;
+    c.edx = c.esp + 0xCu;
+    Push(c, c.edx);
+    c.eax = c.ecx + 0x988D30u;
+    Push(c, c.eax);
+    c.ecx = c.ecx + 0x988FB0u;
+    Push(c, c.ecx);
+    { uint32_t ea = (uint32_t)(c.esp + 0x18u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }
+    CallAt(c, 0x000BBB90, 0x00226492);
+    LoadSS(c, 0, R32(c.esp + 0x24u));
+    { uint32_t ea = (uint32_t)(c.esp + 0x28u); c.xmm[1] = kernel::G<X86Xmm>(ea); }
+    c.ecx = R32(c.ebp + 0xCu);
+    c.edx = c.esp + 0x18u;
+    { uint32_t ea = (uint32_t)(c.edx); kernel::G<X86Xmm>(ea) = c.xmm[1]; }
+    { uint32_t ea = (uint32_t)(c.esp + 0x38u); c.xmm[1] = kernel::G<X86Xmm>(ea); }
+    W32(c.esp + 0x24u, c.xmm[0].u[0]);
+    c.eax = c.edx;
+    { uint32_t ea = (uint32_t)(c.eax); c.xmm[0] = kernel::G<X86Xmm>(ea); }
+    { uint32_t ea = (uint32_t)(c.ecx); kernel::G<X86Xmm>(ea) = c.xmm[0]; }
+    LoadSS(c, 0, R32(c.esp + 0x24u));
+    c.ecx = R32(c.ebp + 0x10u);
+    c.edx = c.esp + 0x18u;
+    { uint32_t ea = (uint32_t)(c.edx); kernel::G<X86Xmm>(ea) = c.xmm[1]; }
+    c.eax = c.edx;
+    W32(c.esp + 0x24u, c.xmm[0].u[0]);
+    { uint32_t ea = (uint32_t)(c.eax); c.xmm[0] = kernel::G<X86Xmm>(ea); }
+    c.esp = c.esp + 0x18u;
+    { uint32_t ea = (uint32_t)(c.ecx); kernel::G<X86Xmm>(ea) = c.xmm[0]; }
+    c.esp = c.ebp;
+    c.ebp = Pop(c);
+    return Ret(c, 0xC);
+}
+
+// Phys_InitSystem (00234450): the physics system started: x87 and SSE set to round and flush (controlfp, mxcsr
+// 0x6000), its parameters set (0xB4000, 0xB4190 with 90, 5, 150, 96, 54 and 300; 0xB4070, 0xB40D0, 0xB4130), its
+// callbacks registered (0xB4160, 0xB2FF0) and 0x225370 added to the list at 0x988780 (32 at most)
+void Phys_InitSystem(X86Context& c) {
+    c.esp = c.esp - 0x3Cu;
+    Push(c, 0x300u);
+    Push(c, 0x300u);
+    CallAt(c, 0x001F0A40, 0x00234462);
+    Push(c, 0x30000u);
+    Push(c, 0x20000u);
+    CallAt(c, 0x001F0A40, 0x00234471);
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<uint32_t>(ea) = c.mxcsr; }
+    c.eax = R32(c.esp + 0x10u);
+    c.eax = c.eax | 0x6000u;
+    W32(c.esp + 0x10u, c.eax);
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); x86_set_mxcsr(c, kernel::G<uint32_t>(ea)); }
+    c.esp = c.esp + 0x10u;
+    c.ecx = c.esp + 0xCu;
+    CallAt(c, 0x000B4000, 0x00234494);
+    c.ecx = 0x1u;
+    W32(c.esp + 0x1Cu, c.ecx);
+    c.eax = 0u;
+    W32(c.esp + 0x24u, c.ecx);
+    c.edx = 0x5u;
+    c.ecx = c.esp + 0xCu;
+    Push(c, c.ecx);
+    W32(c.esp + 0x10u, 0x5Au);
+    W32(c.esp + 0x14u, c.edx);
+    W32(c.esp + 0x18u, 0x96u);
+    W32(c.esp + 0x1Cu, 0x60u);
+    W32(c.esp + 0x30u, 0x36u);
+    W32(c.esp + 0x38u, c.eax);
+    W32(c.esp + 0x24u, c.eax);
+    W32(c.esp + 0x34u, c.eax);
+    W32(c.esp + 0x2Cu, c.edx);
+    W32(c.esp + 0x3Cu, 0x12Cu);
+    CallAt(c, 0x000B4190, 0x002344EE);
+    Push(c, 0x4138F5C3u);
+    Push(c, 0x4u);
+    Push(c, 0x4u);
+    CallAt(c, 0x000B4070, 0x002344FC);
+    Push(c, 0x43908000u);
+    Push(c, 0x8u);
+    Push(c, 0x4u);
+    CallAt(c, 0x000B40D0, 0x0023450A);
+    Push(c, 0x430D9C29u);
+    CallAt(c, 0x000B4130, 0x00234514);
+    Push(c, 0x233C30u);
+    CallAt(c, 0x000B4160, 0x0023451E);
+    c.edx = c.esp + 0x28u;
+    Push(c, c.edx);
+    W32(c.esp + 0x2Cu, 0x230E40u);
+    W32(c.esp + 0x30u, 0x22CEC0u);
+    CallAt(c, 0x000B2FF0, 0x00234538);
+    c.eax = R32(0x988780u);
+    c.esp = c.esp + 0x28u;
+    if (int32_t(c.eax) < int32_t(0x20u)) {
+        W32(c.eax * 4 + 0x988784u, 0x225370u);
+        W32(0x988780u, R32(0x988780u) + 1u);
+    }
+    c.esp = c.esp + 0x3Cu;
+    return Ret(c);
+}
+
+// Phys_ApplyFriction (0024AF10): a velocity (ecx) slowed by the argument times 300 over its length (to zero when
+// that is the whole length or the velocity is zero) and added to the position edx (in: ECX, EDX)
+void Phys_ApplyFriction(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    double da = 0, db = 0;
+    Push(c, c.ecx);
+    LoadSS(c, 2, R32(c.ecx + 0x4u));
+    LoadSS(c, 1, R32(c.ecx + 0x8u));
+    LoadSS(c, 0, R32(c.ecx));
+    c.xmm[3] = c.xmm[2];
+    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[2].f[0];
+    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[0].f[0];
+    c.xmm[2] = c.xmm[1];
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];
+    c.xmm[1] = X86Xmm{};
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[3].f[0];
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];
+    SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], c.xmm[1].f[0]));
+    ua = ((c.eax >> 8) & 0xFF); ub = 0x44u;
+    W32(c.esp, c.xmm[0].u[0]);
+    if (EvenParity(ua & ub)) {
+        x87_push(c, double(F(c.esp + 0x8u)));
+        { uint32_t ea = (uint32_t)(0x83ED04u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }
+        x87_push(c, double(F(c.esp)));
+        { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }
+        { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }
+        { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }
+        { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, (d / s)); x87_pop(c); }
+        { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (s - d)); }
+        FstpF(c, c.esp);
+        x87_push(c, double(F(0x83EAFCu)));
+        x87_push(c, double(F(c.esp)));
+        da = ST(c, 0); db = ST(c, 1); x87_pop(c);
+        { ST(c, 0) = ST(c, 0); x87_pop(c); }
+        if (da > db) {
+            LoadSS(c, 1, R32(c.ecx));
+            LoadSS(c, 0, R32(c.esp));
+            c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
+            c.xmm[2] = c.xmm[0];
+            c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ecx + 0x8u);
+            c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.ecx + 0x4u);
+            W32(c.ecx + 0x8u, c.xmm[0].u[0]);
+            W32(c.ecx + 0x4u, c.xmm[2].u[0]);
+            W32(c.ecx, c.xmm[1].u[0]);
+            LoadSS(c, 0, R32(c.edx));
+            c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
+            W32(c.edx, c.xmm[0].u[0]);
+            LoadSS(c, 0, R32(c.edx + 0x4u));
+            c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ecx + 0x4u);
+            W32(c.edx + 0x4u, c.xmm[0].u[0]);
+            LoadSS(c, 0, R32(c.edx + 0x8u));
+            c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ecx + 0x8u);
+            W32(c.edx + 0x8u, c.xmm[0].u[0]);
+            c.ecx = Pop(c);
+            return Ret(c);
+        }
+        W32(c.ecx + 0x8u, c.xmm[1].u[0]);
+        W32(c.ecx + 0x4u, c.xmm[1].u[0]);
+        W32(c.ecx, c.xmm[1].u[0]);
+    }
+    c.ecx = Pop(c);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00226420) { decomp::Phys_TransformBodyPoints(ctx); }
+DECOMP_FUNC(00234450) { decomp::Phys_InitSystem(ctx); }
+DECOMP_FUNC(0024AF10) { decomp::Phys_ApplyFriction(ctx); }
+
+// ---- from g_small6.cpp ----
+// Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/g_small6.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Phys_FillContactRecord (00225420): a contact record (the argument) filled: the body (edx) and its +0x160, two
+// arguments, xmm0, the four words at ecx, a further argument and 16 words copied in, +0x48 cleared (ret 0x14) (in:
+// EDX, XMM0, ECX)
+void Phys_FillContactRecord(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);
+    Push(c, c.esi);
+    c.esi = R32(c.esp + 0xCu);
+    W32(c.eax, c.edx);
+    W32(c.eax + 0x4u, c.esi);
+    c.esi = R32(c.esp + 0x10u);
+    c.edx = c.edx + 0x160u;
+    W32(c.eax + 0xCu, c.edx);
+    W32(c.eax + 0x8u, c.esi);
+    W32(c.eax + 0x10u, c.xmm[0].u[0]);
+    c.esi = R32(c.ecx);
+    c.edx = c.eax + 0x20u;
+    W32(c.edx, c.esi);
+    c.esi = R32(c.ecx + 0x4u);
+    W32(c.edx + 0x4u, c.esi);
+    c.esi = R32(c.ecx + 0x8u);
+    W32(c.edx + 0x8u, c.esi);
+    c.ecx = R32(c.ecx + 0xCu);
+    c.esi = R32(c.esp + 0x18u);
+    Push(c, c.edi);
+    W32(c.edx + 0xCu, c.ecx);
+    c.edx = R32(c.esp + 0x18u);
+    c.edi = c.eax + 0x70u;
+    c.ecx = 0x10u;
+    W32(c.eax + 0x40u, c.edx);
+    x86_rep_movs(c, kernel::g_base, 4);
+    c.edi = Pop(c);
+    W32(c.eax + 0x48u, 0x0u);
+    c.esi = Pop(c);
+    return Ret(c, 0x14);
+}
+
+// Phys_DetachBody (00225960): unless already detached (+0x450 bit 0), the body's 16-word pose saved at +0x460, the
+// flag set, its physics object freed (0x2B150) and cleared, and the body reset (0x2ABB0) (in: ECX, EBX)
+void Phys_DetachBody(X86Context& c) {
+    SetLow8(c.ecx, uint32_t(R8(c.ebx + 0x450u)));
+    c.eax = 0x1u;
+    if (((c.eax & 0xFF) & (c.ecx & 0xFF)) == 0) {
+        c.edx = R32(c.ebx + 0x444u);
+        Push(c, c.esi);
+        c.esi = R32(c.edx + 0x8u);
+        Push(c, c.edi);
+        c.edi = c.ebx + 0x460u;
+        c.ecx = 0x10u;
+        x86_rep_movs(c, kernel::g_base, 4);
+        W32(c.ebx + 0x450u, R32(c.ebx + 0x450u) | c.eax);
+        c.eax = R32(c.ebx + 0x444u);
+        c.ecx = 0x8FB490u;
+        CallAt(c, 0x0002B150, 0x0022599D);
+        c.edi = Pop(c);
+        W32(c.ebx + 0x444u, 0x0u);
+        c.eax = c.ebx;
+        c.esi = Pop(c);
+        return Jump(c, 0x0002ABB0);
+    }
+    return Ret(c);
+}
+
+// Phys_SwapVectorsScratch (002260C0): three 16-byte vectors (eax, edx, the first argument) and the one at the second
+// argument moved through the stack's red zone; nothing kept (in: EAX, EDX)
+void Phys_SwapVectorsScratch(X86Context& c) {
+    { uint32_t ea = (uint32_t)(c.eax); c.xmm[0] = kernel::G<X86Xmm>(ea); }
+    { uint32_t ea = (uint32_t)(c.edx); c.xmm[1] = kernel::G<X86Xmm>(ea); }
+    c.ecx = c.esp - 0x10u;
+    { uint32_t ea = (uint32_t)(c.ecx); kernel::G<X86Xmm>(ea) = c.xmm[0]; }
+    c.ecx = R32(c.esp + 0x4u);
+    { uint32_t ea = (uint32_t)(c.ecx); c.xmm[2] = kernel::G<X86Xmm>(ea); }
+    c.ecx = R32(c.esp + 0x8u);
+    c.eax = c.esp - 0x10u;
+    { uint32_t ea = (uint32_t)(c.eax); kernel::G<X86Xmm>(ea) = c.xmm[1]; }
+    c.edx = c.esp - 0x10u;
+    { uint32_t ea = (uint32_t)(c.edx); kernel::G<X86Xmm>(ea) = c.xmm[2]; }
+    c.eax = c.esp - 0x10u;
+    { uint32_t ea = (uint32_t)(c.eax); kernel::G<X86Xmm>(ea) = c.xmm[0]; }
+    { uint32_t ea = (uint32_t)(c.ecx); c.xmm[0] = kernel::G<X86Xmm>(ea); }
+    c.edx = c.esp - 0x10u;
+    { uint32_t ea = (uint32_t)(c.edx); kernel::G<X86Xmm>(ea) = c.xmm[0]; }
+    c.eax = c.esp - 0x10u;
+    { uint32_t ea = (uint32_t)(c.eax); kernel::G<X86Xmm>(ea) = c.xmm[2]; }
+    c.ecx = c.esp - 0x10u;
+    c.edx = c.esp - 0x10u;
+    { uint32_t ea = (uint32_t)(c.ecx); kernel::G<X86Xmm>(ea) = c.xmm[1]; }
+    c.esp = c.esp - 0x10u;
+    { uint32_t ea = (uint32_t)(c.edx); kernel::G<X86Xmm>(ea) = c.xmm[0]; }
+    c.esp = c.esp + 0x10u;
+    return Ret(c);
+}
+
+// Phys_SetPoseFromBody (0022D3E0): the body's 16-word pose (+0x170) copied to its entity (+0x154)+0x160 and set
+// (G_SetPoseFromPhysics) (in: EAX)
+void Phys_SetPoseFromBody(X86Context& c) {
+    Push(c, c.esi);
+    Push(c, c.edi);
+    c.edi = R32(c.eax + 0x154u);
+    c.esi = c.eax + 0x170u;
+    c.edi = c.edi + 0x160u;
+    c.ecx = 0x10u;
+    x86_rep_movs(c, kernel::g_base, 4);
+    c.eax = R32(c.eax + 0x154u);
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    return Jump(c, 0x002DDF80);
+}
+
+// Phys_ApplyPendingDetach (00231710): when bit 1 of +0x450 is set it and bit 0 are cleared, 0x22D650 called, and
+// when bit 2 was set the 16-word pose at +0x460 copied back into the physics object (in: ECX)
+void Phys_ApplyPendingDetach(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.edi);
+    c.edi = c.ecx;
+    c.eax = R32(c.edi + 0x450u);
+    c.eax = c.eax >> 1u;
+    if (((c.eax & 0xFF) & 0x1u) == 0) goto loc_00231763;
+    c.eax = R32(c.edi + 0x450u);
+    Push(c, c.ebx);
+    c.eax = c.eax & 0xFFFFFFFDu;
+    c.ebx = c.eax;
+    c.ebx = c.ebx & 0xFFFFFFFEu;
+    W32(c.edi + 0x450u, c.eax);
+    W32(c.edi + 0x450u, c.ebx);
+    c.ebx = c.ebx >> 2u;
+    Push(c, c.edi);
+    SetLow8(c.ebx, (c.ebx & 0xFF) & 0x1u);
+    CallAt(c, 0x0022D650, 0x00231746);
+    ua = (c.ebx & 0xFF);
+    c.ebx = Pop(c);
+    if (ua == 0) goto loc_00231763;
+    c.edx = R32(c.edi + 0x444u);
+    Push(c, c.esi);
+    c.esi = c.edi + 0x460u;
+    c.edi = R32(c.edx + 0x8u);
+    c.ecx = 0x10u;
+    x86_rep_movs(c, kernel::g_base, 4);
+    c.esi = Pop(c);
+loc_00231763:
+    c.edi = Pop(c);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00225420) { decomp::Phys_FillContactRecord(ctx); }
+DECOMP_FUNC(00225960) { decomp::Phys_DetachBody(ctx); }
+DECOMP_FUNC(002260C0) { decomp::Phys_SwapVectorsScratch(ctx); }
+DECOMP_FUNC(0022D3E0) { decomp::Phys_SetPoseFromBody(ctx); }
+DECOMP_FUNC(00231710) { decomp::Phys_ApplyPendingDetach(ctx); }

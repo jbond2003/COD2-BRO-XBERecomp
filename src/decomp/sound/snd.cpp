@@ -3941,3 +3941,874 @@ void SndVoice_FreeThunk(X86Context& c) {
 
 using namespace decomp;
 DECOMP_FUNC(000C4140) { SndVoice_FreeThunk(ctx); }
+
+// ---- from a1_r27.cpp ----
+// Agent 1, round 27: small functions from 0x2F4550 to 0x302210: the game interface entries the tables at
+// [0x95F49C] and 0x8D20EC..0x8D2170 point at (setters of globals, script field accessors, empty and constant entries),
+// checkpoint values, HUD message and meter calls, script waits and threads, objectives, turrets, teams, hints,
+// weapon slots and ammo, actor angles, and the load command.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0) where
+// it names them; the others are named from what the code does. The code is rebuilt from the game's own code.
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from): every register the game's code sets is set the same way, pushes land where the game's do, calls are made
+// with the game's return addresses, and the branches are the game's. Entity handles hold the entity's index in the
+// low 12 bits (below 0x540) and the slot's serial above, checked against the table at 0x97a968 (entity, serial).
+// Script strings hold a pointer to their rep, whose text starts at +6.
+//
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// Sound_SetFadeTarget (002F6200): sets the sound system's +0x14 target, +0x18 to 0 and +0x1c to 2
+void Sound_SetFadeTarget(X86Context& c) {
+    c.eax = R32(0x95F4CCu);  // 002F6200 mov eax, [0x0095F4CC]
+    LoadSS(c, 0, R32(c.esp + 0x4u));  // 002F6205 movss xmm0, dword ptr [esp+0x04]
+    W32(c.eax + 0x14u, c.xmm[0].u[0]);  // 002F620B movss [eax+0x14], xmm0
+    c.xmm[0] = X86Xmm{};  // 002F6210 xorps xmm0, xmm0
+    W32(c.eax + 0x1Cu, 0x2u);  // 002F6213 mov dword ptr [eax+0x1C], 0x02
+    W32(c.eax + 0x18u, c.xmm[0].u[0]);  // 002F621A movss [eax+0x18], xmm0
+    return Ret(c);  // 002F621F ret
+}
+}  // namespace
+DECOMP_FUNC(002F6200) { decomp::Sound_SetFadeTarget(ctx); }
+
+// ---- from a3_r11.cpp ----
+// Empty functions (ret only) that nothing in the game refers to, in 0x220000-0x2F3FFF (batch r11),
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/a3_r11.h, autotest.py) and in play where reached.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+//
+// Every function here is a bare ret: an empty function that nothing in the game's code or data refers to (no call,
+// no jump, no table entry holds its address), left over from the libraries and source files linked in. Its role
+// cannot be told, so each is named by its module (from the decompiled functions around it) and its address.
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Snd_EmptyUnused_2AD8F0 (002AD8F0)
+void Snd_EmptyUnused_2AD8F0(X86Context& c) {
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002AD8F0) { decomp::Snd_EmptyUnused_2AD8F0(ctx); }
+
+// ---- from a3_r13.cpp ----
+// AI path and sight, spawn, vehicle, math, file and console functions (batch r13),
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/a3_r13.h, autotest.py) and in play where reached.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// S_SetListenerFromViewEntity (002DDD70): the sound listener placed at the view entity's (0x95F534) origin with the
+// axes of its angles (AnglesToAxis, 0xC65C0, 0xC6640)
+void S_SetListenerFromViewEntity(X86Context& c) {
+    Push(c, c.ebp);
+    c.ebp = c.esp;
+    c.esp = c.esp & 0xFFFFFFF0u;
+    c.esp = c.esp - 0x88u;
+    c.eax = R32(0x95F534u);
+    c.eax = R32(c.eax + 0x4u);
+    c.ecx = c.eax + 0x140u;
+    c.edx = R32(c.ecx);
+    W32(c.esp + 0x48u, c.edx);
+    c.edx = R32(c.ecx + 0x4u);
+    W32(c.esp + 0x4Cu, c.edx);
+    c.edx = R32(c.ecx + 0x8u);
+    c.ecx = R32(c.ecx + 0xCu);
+    Push(c, c.esi);
+    Push(c, c.edi);
+    W32(c.esp + 0x58u, c.edx);
+    c.edx = c.esp + 0x6Cu;
+    Push(c, c.edx);
+    c.eax = c.eax + 0x150u;
+    Push(c, c.eax);
+    c.esi = c.esp + 0x8Cu;
+    c.edi = c.esp + 0x18u;
+    W32(c.esp + 0x64u, c.ecx);
+    CallAt(c, 0x002A2AF0, 0x002DDDC2);
+    c.xmm[0] = X86Xmm{};
+    c.xmm[1] = c.xmm[0];
+    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.esp + 0x18u);
+    W32(c.esp + 0x80u, c.xmm[1].u[0]);
+    c.xmm[1] = c.xmm[0];
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0x20u);
+    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.esp + 0x1Cu);
+    W32(c.esp + 0x88u, c.xmm[0].u[0]);
+    W32(c.esp + 0x84u, c.xmm[1].u[0]);
+    c.eax = c.esp + 0x80u;
+    { uint32_t ea = (uint32_t)(c.eax); c.xmm[0] = kernel::G<X86Xmm>(ea); }
+    { uint32_t ea = (uint32_t)(c.esp + 0x38u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }
+    c.ecx = c.esi;
+    { uint32_t ea = (uint32_t)(c.ecx); c.xmm[0] = kernel::G<X86Xmm>(ea); }
+    { uint32_t ea = (uint32_t)(c.esp + 0x18u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }
+    LoadSS(c, 0, R32(c.esp + 0x58u));
+    W32(c.esp + 0x2Cu, c.xmm[0].u[0]);
+    LoadSS(c, 0, R32(c.esp + 0x5Cu));
+    W32(c.esp + 0x30u, c.xmm[0].u[0]);
+    LoadSS(c, 0, R32(c.esp + 0x60u));
+    W32(c.esp + 0x34u, c.xmm[0].u[0]);
+    LoadSS(c, 0, R32(c.esp + 0x38u));
+    W32(c.esp + 0x4Cu, c.xmm[0].u[0]);
+    LoadSS(c, 0, R32(c.esp + 0x3Cu));
+    W32(c.esp + 0x50u, c.xmm[0].u[0]);
+    LoadSS(c, 0, R32(c.esp + 0x40u));
+    W32(c.esp + 0x54u, c.xmm[0].u[0]);
+    LoadSS(c, 0, R32(c.esp + 0x18u));
+    W32(c.esp + 0x38u, c.xmm[0].u[0]);
+    LoadSS(c, 0, R32(c.esp + 0x1Cu));
+    c.edx = c.esp + 0x2Cu;
+    W32(c.esp + 0x3Cu, c.xmm[0].u[0]);
+    LoadSS(c, 0, R32(c.esp + 0x20u));
+    Push(c, c.edx);
+    W32(c.esp + 0x44u, c.xmm[0].u[0]);
+    CallAt(c, 0x000C65C0, 0x002DDE87);
+    c.eax = c.esp + 0x3Cu;
+    Push(c, c.eax);
+    c.ecx = c.esp + 0x54u;
+    Push(c, c.ecx);
+    CallAt(c, 0x000C6640, 0x002DDE96);
+    c.esp = c.esp + 0x14u;
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.esp = c.ebp;
+    c.ebp = Pop(c);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002DDD70) { decomp::S_SetListenerFromViewEntity(ctx); }
+
+// ---- from a3_r16.cpp ----
+// agent 3, batch r16: vehicle spawn, stream, file system, sound, script and server reload functions,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/a3_r16.h, autotest.py) and in play where reached.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Snd_RegisterSurfaceSounds (002B6B20): best name from what it does: for each of the 22 surface types (table
+// 0x8D4D08: "bark" to "opaqueglass", "default" for the first) the sound named "prefix_surface" (prefix the argument,
+// Com_sprintf "%s_%s") looked up (0xC5810) and its handle stored in the array (edi) (in: EAX)
+void Snd_RegisterSurfaceSounds(X86Context& c) {
+    c.esp = c.esp - 0x100u;
+    Push(c, c.ebx);
+    Push(c, c.ebp);
+    c.ebp = R32(c.esp + 0x10Cu);
+    Push(c, c.esi);
+    c.esi = 0x8D4D18u;
+    Push(c, c.edi);
+    c.edi = c.eax;
+    c.esi = c.esi - 0x10u;
+    c.ebx = 0x8D4D18u;
+loc_002B6B40:
+    if (int32_t(c.ebx) <= int32_t(0x8D4D18u)) goto loc_002B6B54;
+    if (int32_t(c.esi) >= int32_t(0x8D4E78u)) goto loc_002B6B54;
+    c.eax = R32(c.esi);
+    goto loc_002B6B59;
+loc_002B6B54:
+    c.eax = 0x831F70u;
+loc_002B6B59:
+    Push(c, c.eax);
+    Push(c, c.ebp);
+    c.eax = c.esp + 0x18u;
+    Push(c, 0x82D7D0u);
+    Push(c, c.eax);
+    CallAt(c, 0x001EE901, 0x002B6B6A);
+    c.ecx = c.esp + 0x20u;
+    Push(c, c.ecx);
+    CallAt(c, 0x000C5810, 0x002B6B74);
+    W32(c.edi, c.eax);
+    c.esi = c.esi + 0x10u;
+    c.esp = c.esp + 0x14u;
+    c.ebx = c.ebx + 0x10u;
+    c.edi = c.edi + 0x4u;
+    if (int32_t(c.esi) < int32_t(0x8D4E78u)) goto loc_002B6B40;
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebp = Pop(c);
+    c.ebx = Pop(c);
+    c.esp = c.esp + 0x100u;
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002B6B20) { decomp::Snd_RegisterSurfaceSounds(ctx); }
+
+// ---- from eng_small6.cpp ----
+// Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/eng_small6.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// st(i) of the x87 stack
+inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
+// bit 1 is always set, sf and af clear)
+inline uint32_t LahfOf(double a, double b) {
+    const bool un = a != a || b != b;
+    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
+}
+// the parity flag: set when the low byte of a result has an even number of bits set
+inline bool EvenParity(uint32_t v) {
+    v &= 0xFF;
+    v ^= v >> 4;
+    v ^= v >> 2;
+    v ^= v >> 1;
+    return !(v & 1);
+}
+
+// Snd_IsAliasDefault (002A8290): whether the alias of slot eax in ecx is missing or has default values (volume range
+// at 0x965D00 + 0x30 each, volume 1, distance range) (in: EAX, ECX, EDX)
+void Snd_IsAliasDefault(X86Context& c) {
+    SetLow16(c.eax, uint32_t(R16(c.ecx + c.eax * 2 + 0x18u)));
+    if ((c.eax & 0xFFFF) == 0) goto loc_002A82D1;
+    c.eax = (c.eax & 0xFFFF);
+    c.ecx = c.eax + c.eax * 2;
+    c.ecx = c.ecx << 4u;
+    c.ecx = c.ecx + 0x965D00u;
+    LoadSS(c, 0, R32(c.ecx + 0x4u));
+    if (c.xmm[0].f[0] > F(c.ecx)) goto loc_002A82D1;
+    LoadSS(c, 0, R32(c.ecx));
+    SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], F(0x83EB20u)));
+    if (!EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_002A82D1;
+    SetLow16(c.edx, uint32_t(R16(c.ecx + 0x8u)));
+    if (int16_t((c.edx & 0xFFFF)) > int16_t(uint32_t(R16(c.ecx + 0xAu)))) goto loc_002A82D1;
+    c.eax = 0u;
+    return Ret(c);
+loc_002A82D1:
+    c.eax = 0x1u;
+    return Ret(c);
+}
+
+// Snd_SetFadeTarget (002A8DF0): the fade target at ecx+0x1A0 set from xmm0: 0 kept when 0x83EB34 is given and it is
+// already 0, 0x83EBEC when 1 is given, else 0 (in: XMM0, ECX)
+void Snd_SetFadeTarget(X86Context& c) {
+    SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], F(0x83EB34u)));
+    if (!EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {
+        LoadSS(c, 1, R32(c.ecx + 0x1A0u));
+        c.xmm[0] = X86Xmm{};
+        SetHigh8(c.eax, LahfOf(c.xmm[1].f[0], c.xmm[0].f[0]));
+        if (!EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_002A8E27;
+        W32(c.ecx + 0x1A0u, c.xmm[0].u[0]);
+        return Ret(c);
+    }
+    SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], F(0x83EB20u)));
+    if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_002A8E2F;
+loc_002A8E27:
+    LoadSS(c, 0, R32(0x83EBECu));
+loc_002A8E2F:
+    W32(c.ecx + 0x1A0u, c.xmm[0].u[0]);
+    return Ret(c);
+}
+
+// S_ClearVoiceAttenuationThunk (002ADC10): a jump to S_ClearVoiceAttenuation
+void S_ClearVoiceAttenuationThunk(X86Context& c) {
+    return Jump(c, 0x000C53B0);
+}
+
+// Snd_SetVoiceVolumeScaleThunk (002ADC20): Snd_SetVoiceVolumeScale of the argument (ret 4)
+void Snd_SetVoiceVolumeScaleThunk(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);
+    Push(c, c.eax);
+    CallAt(c, 0x000C5390, 0x002ADC2A);
+    c.ecx = Pop(c);
+    return Ret(c, 0x4);
+}
+
+// Snd_IsReady (002ADC30): whether the sound system is up (0xC5B10) and its state (0xC5B40) is at least 2
+void Snd_IsReady(X86Context& c) {
+    CallAt(c, 0x000C5B10, 0x002ADC35);
+    if (c.eax == 0) {
+        SetLow8(c.eax, 0u);
+        return Ret(c);
+    }
+    CallAt(c, 0x000C5B40, 0x002ADC41);
+    SetLow8(c.eax, (int32_t(c.eax) >= int32_t(0x2u)) ? 1u : 0u);
+    return Ret(c);
+}
+
+// Snd_SetMasterVolumeClamped (002ADC70): the master volume (xmm0) clamped to 0..1 at eax+0x6018 and set
+// (S_SetMasterVolume) as 1 - (1 - v)^2 (in: XMM0, EAX)
+void Snd_SetMasterVolumeClamped(X86Context& c) {
+    float fa = 0, fb = 0;
+    c.xmm[1] = X86Xmm{};
+    fa = c.xmm[1].f[0]; fb = c.xmm[0].f[0];
+    W32(c.eax + 0x6018u, c.xmm[0].u[0]);
+    if (fa >= fb) {
+        W32(c.eax + 0x6018u, c.xmm[1].u[0]);
+    }
+    LoadSS(c, 0, R32(c.eax + 0x6018u));
+    LoadSS(c, 1, R32(0x83EB20u));
+    if (c.xmm[0].f[0] >= c.xmm[1].f[0]) {
+        W32(c.eax + 0x6018u, c.xmm[1].u[0]);
+    }
+    c.xmm[0] = c.xmm[1];
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.eax + 0x6018u);
+    c.xmm[2] = c.xmm[0];
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];
+    Push(c, c.ecx);
+    c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[2].f[0];
+    W32(c.esp, c.xmm[1].u[0]);
+    CallAt(c, 0x000C6490, 0x002ADCC6);
+    c.ecx = Pop(c);
+    return Ret(c);
+}
+
+// SndVoice_GetPosition (002ADCD0): a voice's (the handle at eax) position as an unsigned number on the x87 stack
+// (0xC43C0), or 0 without a voice (in: EAX)
+void SndVoice_GetPosition(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ecx);
+    c.eax = R32(c.eax);
+    if (c.eax == 0xFFFFFFFFu) {
+        x87_push(c, double(F(0x83EAFCu)));
+        c.ecx = Pop(c);
+        return Ret(c);
+    }
+    Push(c, c.eax);
+    CallAt(c, 0x000C43C0, 0x002ADCE6);
+    c.esp = c.esp + 0x4u;
+    ua = c.eax;
+    W32(c.esp, c.eax);
+    { uint32_t ea = (uint32_t)(c.esp); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }
+    if (int32_t(ua) < 0) {
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }
+    }
+    c.ecx = Pop(c);
+    return Ret(c);
+}
+
+// SndVoice_GetPaused (002ADD00): the byte at eax+8 (in: EAX)
+void SndVoice_GetPaused(X86Context& c) {
+    SetLow8(c.eax, uint32_t(R8(c.eax + 0x8u)));
+    return Ret(c);
+}
+
+// SndVoice_IsPlaying (002ADD10): whether a voice (the handle at eax) is in state 2, 3, 4 or 5 (SndVoice_GetState)
+// (in: EAX)
+void SndVoice_IsPlaying(X86Context& c) {
+    c.eax = R32(c.eax);
+    if (c.eax == 0xFFFFFFFFu) {
+        SetLow8(c.eax, 0u);
+        return Ret(c);
+    }
+    Push(c, c.eax);
+    CallAt(c, 0x000C4400, 0x002ADD20);
+    c.esp = c.esp + 0x4u;
+    if (c.eax == 0x4u) goto loc_002ADD3A;
+    if (c.eax == 0x2u) goto loc_002ADD3A;
+    if (c.eax == 0x3u) goto loc_002ADD3A;
+    if (c.eax == 0x5u) goto loc_002ADD3A;
+    c.eax = 0u;
+    return Ret(c);
+loc_002ADD3A:
+    c.eax = 0x1u;
+    return Ret(c);
+}
+
+// SndVoice_StopHandle (002ADD80): a voice (the handle at eax) stopped (0xC52F0) when set (in: EAX)
+void SndVoice_StopHandle(X86Context& c) {
+    c.eax = R32(c.eax);
+    if (c.eax != 0xFFFFFFFFu) {
+        Push(c, c.eax);
+        CallAt(c, 0x000C52F0, 0x002ADD8D);
+        c.ecx = Pop(c);
+    }
+    return Ret(c);
+}
+
+// SndVoice_ResumeHandle (002ADD90): a voice (the handle at esi) resumed (SndVoice_Resume) when set, its paused flag
+// (+8) cleared (in: ESI)
+void SndVoice_ResumeHandle(X86Context& c) {
+    c.eax = R32(c.esi);
+    if (c.eax != 0xFFFFFFFFu) {
+        Push(c, c.eax);
+        CallAt(c, 0x000C4220, 0x002ADD9D);
+        c.esp = c.esp + 0x4u;
+        W8(c.esi + 0x8u, uint8_t(0x0u));
+    }
+    return Ret(c);
+}
+
+// SndVoice_PauseHandle (002ADDB0): a voice (the handle at esi) paused (SndVoice_Pause) when set, its paused flag
+// (+8) set (in: ESI)
+void SndVoice_PauseHandle(X86Context& c) {
+    c.eax = R32(c.esi);
+    if (c.eax != 0xFFFFFFFFu) {
+        Push(c, c.eax);
+        CallAt(c, 0x000C41B0, 0x002ADDBD);
+        c.esp = c.esp + 0x4u;
+        W8(c.esi + 0x8u, uint8_t(0x1u));
+    }
+    return Ret(c);
+}
+
+// SndVoice_PlayHandle (002ADDD0): a voice (the handle at eax) played (SndVoice_Play) when set (in: EAX)
+void SndVoice_PlayHandle(X86Context& c) {
+    c.eax = R32(c.eax);
+    if (c.eax != 0xFFFFFFFFu) {
+        Push(c, c.eax);
+        CallAt(c, 0x000C3FF0, 0x002ADDDD);
+        c.ecx = Pop(c);
+    }
+    return Ret(c);
+}
+
+// SndVoice_SetDistances (002ADDE0): a voice's (the handle at esi) parameters 0x19, 0x1A and 0x1C (4.0) set
+// (SndVoice_SetParam) and the two distances kept at +0x14/+0x18 (ret 8) (in: ESI)
+void SndVoice_SetDistances(X86Context& c) {
+    c.eax = R32(c.esi);
+    if (c.eax != 0xFFFFFFFFu) {
+        c.ecx = R32(c.esp + 0x4u);
+        Push(c, c.ecx);
+        Push(c, 0x19u);
+        Push(c, c.eax);
+        CallAt(c, 0x000C44F0, 0x002ADDF4);
+        c.edx = R32(c.esp + 0x14u);
+        c.eax = R32(c.esi);
+        Push(c, c.edx);
+        Push(c, 0x1Au);
+        Push(c, c.eax);
+        CallAt(c, 0x000C44F0, 0x002ADE03);
+        c.ecx = R32(c.esi);
+        Push(c, 0x40800000u);
+        Push(c, 0x1Cu);
+        Push(c, c.ecx);
+        CallAt(c, 0x000C44F0, 0x002ADE12);
+        LoadSS(c, 0, R32(c.esp + 0x28u));
+        W32(c.esi + 0x14u, c.xmm[0].u[0]);
+        LoadSS(c, 0, R32(c.esp + 0x2Cu));
+        c.esp = c.esp + 0x24u;
+        W32(c.esi + 0x18u, c.xmm[0].u[0]);
+    }
+    return Ret(c, 0x8);
+}
+
+// SndVoice_SetVolume (002ADE30): a voice's (the handle at esi) parameter 1 set (SndVoice_SetParam) and kept at +0xC
+// (ret 4) (in: ESI)
+void SndVoice_SetVolume(X86Context& c) {
+    c.eax = R32(c.esi);
+    if (c.eax != 0xFFFFFFFFu) {
+        c.ecx = R32(c.esp + 0x4u);
+        Push(c, c.ecx);
+        Push(c, 0x1u);
+        Push(c, c.eax);
+        CallAt(c, 0x000C44F0, 0x002ADE44);
+        LoadSS(c, 0, R32(c.esp + 0x10u));
+        c.esp = c.esp + 0xCu;
+        W32(c.esi + 0xCu, c.xmm[0].u[0]);
+    }
+    return Ret(c, 0x4);
+}
+
+// SndVoice_GetLength (002ADE60): a voice's (the handle at eax) length (0xC4320), or 0 (in: EAX)
+void SndVoice_GetLength(X86Context& c) {
+    c.eax = R32(c.eax);
+    if (c.eax == 0xFFFFFFFFu) {
+        c.eax = 0u;
+        return Ret(c);
+    }
+    Push(c, c.eax);
+    CallAt(c, 0x000C4320, 0x002ADE70);
+    c.esp = c.esp + 0x4u;
+    return Ret(c);
+}
+
+// SndVoice_GetParamFloat (002ADE80): a voice's (the handle at eax) parameter 0 (0xC45D0 with -1.0), or 0x83EC5C on
+// the x87 stack without a voice (in: EAX)
+void SndVoice_GetParamFloat(X86Context& c) {
+    c.eax = R32(c.eax);
+    if (c.eax == 0xFFFFFFFFu) {
+        x87_push(c, double(F(0x83EC5Cu)));
+        return Ret(c);
+    }
+    Push(c, 0xBF800000u);
+    Push(c, 0x0u);
+    Push(c, c.eax);
+    CallAt(c, 0x000C45D0, 0x002ADE9B);
+    c.esp = c.esp + 0xCu;
+    return Ret(c);
+}
+
+// SndVoice_GetSoundHandle (002ADEE0): a voice's (the handle at eax) sound (SndVoice_GetSound, or 0xC5440 when cl is
+// 0) when set (in: EAX, ECX)
+void SndVoice_GetSoundHandle(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(c.eax);
+    if (c.eax != 0xFFFFFFFFu) {
+        ua = (c.ecx & 0xFF);
+        Push(c, c.eax);
+        if (ua != 0) {
+            CallAt(c, 0x000C5400, 0x002ADEF1);
+            c.esp = c.esp + 0x4u;
+            return Ret(c);
+        }
+        CallAt(c, 0x000C5440, 0x002ADEFA);
+        c.ecx = Pop(c);
+    }
+    return Ret(c);
+}
+
+// Snd_ReturnZeroFloat (002ADF00): returns 0.0 in xmm0
+void Snd_ReturnZeroFloat(X86Context& c) {
+    c.xmm[0] = X86Xmm{};
+    return Ret(c);
+}
+
+// Snd_GetCountFloat (002ADF10): 0xC5A30 of eax as a float in xmm0
+void Snd_GetCountFloat(X86Context& c) {
+    Push(c, c.eax);
+    CallAt(c, 0x000C5A30, 0x002ADF16);
+    c.esp = c.esp + 0x4u;
+    c.xmm[0].f[0] = float(int32_t(c.eax));
+    return Ret(c);
+}
+
+// S_FindSoundByHashThunk (002ADF20): S_FindSoundByHash of eax
+void S_FindSoundByHashThunk(X86Context& c) {
+    Push(c, c.eax);
+    CallAt(c, 0x000C5810, 0x002ADF26);
+    c.esp = c.esp + 0x4u;
+    return Ret(c);
+}
+
+// Snd_FindAliasByName (002AE160): the name (edx) hashed (Com_HashKeyNoCase) and looked up (0x2AE080) with the
+// argument (ret 4)
+void Snd_FindAliasByName(X86Context& c) {
+    CallAt(c, 0x00292FE0, 0x002AE165);
+    c.edx = R32(c.esp + 0x4u);
+    Push(c, c.eax);
+    CallAt(c, 0x002AE080, 0x002AE16F);
+    return Ret(c, 0x4);
+}
+
+// SndVoice_HandleValid (002BD110): whether a handle (at eax) names a live entry of the table at 0x962860 (index
+// below 0x200, serial matching) (in: EAX)
+void SndVoice_HandleValid(X86Context& c) {
+    c.ecx = R32(c.eax);
+    c.eax = c.ecx;
+    c.eax = c.eax & 0xFFFu;
+    if (int32_t(c.eax) >= int32_t(0x200u)) goto loc_002BD13C;
+    c.edx = R32(c.eax * 8 + 0x962864u);
+    c.ecx = c.ecx >> 12u;
+    if (c.ecx != c.edx) goto loc_002BD13C;
+    c.ecx = R32(c.eax * 8 + 0x962860u);
+    if (c.ecx == 0) goto loc_002BD13C;
+    SetLow8(c.eax, 0x1u);
+    return Ret(c);
+loc_002BD13C:
+    SetLow8(c.eax, 0u);
+    return Ret(c);
+}
+
+// Snd_InitParams (002BD2F0): a parameter record (eax) set to its defaults: 0, 0, 1, 1, 1, 1, 0, 0 (in: EAX)
+void Snd_InitParams(X86Context& c) {
+    LoadSS(c, 0, R32(0x83EB20u));
+    c.ecx = 0u;
+    W32(c.eax, c.ecx);
+    W32(c.eax + 0x4u, c.ecx);
+    W32(c.eax + 0x8u, c.xmm[0].u[0]);
+    W32(c.eax + 0x10u, c.xmm[0].u[0]);
+    W32(c.eax + 0xCu, c.xmm[0].u[0]);
+    W32(c.eax + 0x14u, c.xmm[0].u[0]);
+    c.xmm[0] = X86Xmm{};
+    W32(c.eax + 0x18u, c.xmm[0].u[0]);
+    W32(c.eax + 0x1Cu, c.ecx);
+    return Ret(c);
+}
+
+// SndVoice_SetVelocityHandle (002BD460): a voice's (the handle at eax) velocity set from the vector at ecx
+// (SndVoice_SetVelocity) (in: EAX, ECX)
+void SndVoice_SetVelocityHandle(X86Context& c) {
+    c.eax = R32(c.eax);
+    c.esp = c.esp - 0xCu;
+    if (c.eax != 0xFFFFFFFFu) {
+        LoadSS(c, 0, R32(c.ecx));
+        W32(c.esp, c.xmm[0].u[0]);
+        LoadSS(c, 0, R32(c.ecx + 0x4u));
+        W32(c.esp + 0x4u, c.xmm[0].u[0]);
+        LoadSS(c, 0, R32(c.ecx + 0x8u));
+        c.ecx = c.esp;
+        Push(c, c.ecx);
+        Push(c, c.eax);
+        W32(c.esp + 0x10u, c.xmm[0].u[0]);
+        CallAt(c, 0x000C47D0, 0x002BD493);
+        c.esp = c.esp + 0x8u;
+    }
+    c.esp = c.esp + 0xCu;
+    return Ret(c);
+}
+
+// SndVoice_SetOriginHandle (002BD4A0): a voice's (the handle at eax) origin set from the vector at ecx
+// (SndVoice_SetOrigin) (in: EAX, ECX)
+void SndVoice_SetOriginHandle(X86Context& c) {
+    c.eax = R32(c.eax);
+    c.esp = c.esp - 0xCu;
+    if (c.eax != 0xFFFFFFFFu) {
+        LoadSS(c, 0, R32(c.ecx));
+        W32(c.esp, c.xmm[0].u[0]);
+        LoadSS(c, 0, R32(c.ecx + 0x4u));
+        W32(c.esp + 0x4u, c.xmm[0].u[0]);
+        LoadSS(c, 0, R32(c.ecx + 0x8u));
+        c.ecx = c.esp;
+        Push(c, c.ecx);
+        Push(c, c.eax);
+        W32(c.esp + 0x10u, c.xmm[0].u[0]);
+        CallAt(c, 0x000C4690, 0x002BD4D3);
+        c.esp = c.esp + 0x8u;
+    }
+    c.esp = c.esp + 0xCu;
+    return Ret(c);
+}
+
+// Snd_InitVoiceRecord (002BDA00): a voice record (ecx) set to its defaults: handles -1, flags, volumes 1, ranges
+// 0x83EC30 and 0x83EDB0 (in: ECX)
+void Snd_InitVoiceRecord(X86Context& c) {
+    LoadSS(c, 1, R32(0x83EC30u));
+    LoadSS(c, 0, R32(0x83EB20u));
+    c.eax = c.ecx;
+    c.ecx = 0u;
+    W32(c.eax + 0x20u, c.ecx);
+    W32(c.eax + 0x24u, c.ecx);
+    W32(c.eax + 0x2Cu, c.ecx);
+    W32(c.eax + 0x14u, c.xmm[1].u[0]);
+    LoadSS(c, 1, R32(0x83EDB0u));
+    W32(c.eax, 0xFFFFFFFFu);
+    W32(c.eax + 0x4u, 0xFFFFFFFFu);
+    W8(c.eax + 0x8u, uint8_t((c.ecx & 0xFF)));
+    W8(c.eax + 0x9u, uint8_t(0x1u));
+    W32(c.eax + 0xCu, c.xmm[0].u[0]);
+    W32(c.eax + 0x10u, c.xmm[0].u[0]);
+    W32(c.eax + 0x18u, c.xmm[1].u[0]);
+    W32(c.eax + 0x1Cu, c.xmm[0].u[0]);
+    W32(c.eax + 0x2Cu, c.ecx);
+    W32(c.eax + 0x28u, c.ecx);
+    return Ret(c);
+}
+
+// SoundBank_Construct (002C36D0): a sound bank resource (esi) registered, its two flags cleared, its vtable set to
+// 0x8327A8 and its table set up (SoundBankTable_Init); returned (in: ESI)
+void SoundBank_Construct(X86Context& c) {
+    W32(c.esi, 0x838220u);
+    c.eax = R32(0x9719F8u);
+    if (int32_t(c.eax) < int32_t(0x14u)) {
+        W32(c.eax * 4 + 0x9719FCu, c.esi);
+        W32(0x9719F8u, R32(0x9719F8u) + 1u);
+    }
+    SetLow8(c.eax, 0u);
+    W8(c.esi + 0x4u, uint8_t((c.eax & 0xFF)));
+    W8(c.esi + 0x5u, uint8_t((c.eax & 0xFF)));
+    c.eax = c.esi + 0x8u;
+    W32(c.esi, 0x8327A8u);
+    CallAt(c, 0x0001ED50, 0x002C3703);
+    c.eax = c.esi;
+    return Ret(c);
+}
+
+// S_StopChannelByHandle (002C8E10): the channel of a sound handle (the argument, serial checked against 0x962860)
+// stopped (S_StopChannel) (ret 4)
+void S_StopChannelByHandle(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);
+    c.eax = c.ecx;
+    c.eax = c.eax & 0xFFFu;
+    if (int32_t(c.eax) >= int32_t(0x200u)) goto loc_002C8E5B;
+    c.edx = R32(c.eax * 8 + 0x962864u);
+    c.ecx = c.ecx >> 12u;
+    if (c.ecx != c.edx) goto loc_002C8E5B;
+    c.edx = R32(c.eax * 8 + 0x962860u);
+    if (c.edx == 0) goto loc_002C8E5B;
+    Push(c, c.edi);
+    c.edi = 0u;
+    if (int32_t(c.eax) >= int32_t(0x200u)) goto loc_002C8E55;
+    if (c.ecx != R32(c.eax * 8 + 0x962864u)) goto loc_002C8E55;
+    c.edi = R32(c.eax * 8 + 0x962860u);
+loc_002C8E55:
+    CallAt(c, 0x002C3400, 0x002C8E5A);
+    c.edi = Pop(c);
+loc_002C8E5B:
+    return Ret(c, 0x4);
+}
+
+// S_StopChannelThunk (002C8E60): a jump to S_StopChannel
+void S_StopChannelThunk(X86Context& c) {
+    return Jump(c, 0x002C3400);
+}
+
+// S_PlaySoundByHash (002C8E70): a sound by its hash (S_FindSoundByHash) played (S_PlaySoundAlias) with the ten
+// arguments into esi, or esi's handle cleared when it is not found (ret 0x28) (in: EAX, ESI)
+void S_PlaySoundByHash(X86Context& c) {
+    if (c.eax != 0) {
+        Push(c, c.eax);
+        CallAt(c, 0x000C5810, 0x002C8E7A);
+        c.esp = c.esp + 0x4u;
+        if (c.eax != 0xFFFFFFFFu) goto loc_002C8E8D;
+    }
+    W32(c.esi, 0x0u);
+    c.eax = c.esi;
+    return Ret(c, 0x28);
+loc_002C8E8D:
+    c.ecx = R32(c.esp + 0x28u);
+    c.edx = R32(c.esp + 0x24u);
+    Push(c, c.ecx);
+    c.ecx = R32(c.esp + 0x24u);
+    Push(c, c.edx);
+    c.edx = R32(c.esp + 0x24u);
+    Push(c, c.ecx);
+    c.ecx = R32(c.esp + 0x24u);
+    Push(c, c.edx);
+    c.edx = R32(c.esp + 0x24u);
+    Push(c, c.ecx);
+    c.ecx = R32(c.esp + 0x24u);
+    Push(c, c.edx);
+    c.edx = R32(c.esp + 0x24u);
+    Push(c, c.ecx);
+    c.ecx = R32(c.esp + 0x24u);
+    Push(c, c.edx);
+    Push(c, c.ecx);
+    c.ecx = R32(c.esp + 0x28u);
+    Push(c, c.esi);
+    CallAt(c, 0x002C30A0, 0x002C8EC4);
+    c.eax = c.esi;
+    return Ret(c, 0x28);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002A8290) { decomp::Snd_IsAliasDefault(ctx); }
+DECOMP_FUNC(002A8DF0) { decomp::Snd_SetFadeTarget(ctx); }
+DECOMP_FUNC(002ADC10) { decomp::S_ClearVoiceAttenuationThunk(ctx); }
+DECOMP_FUNC(002ADC20) { decomp::Snd_SetVoiceVolumeScaleThunk(ctx); }
+DECOMP_FUNC(002ADC30) { decomp::Snd_IsReady(ctx); }
+DECOMP_FUNC(002ADC70) { decomp::Snd_SetMasterVolumeClamped(ctx); }
+DECOMP_FUNC(002ADCD0) { decomp::SndVoice_GetPosition(ctx); }
+DECOMP_FUNC(002ADD00) { decomp::SndVoice_GetPaused(ctx); }
+DECOMP_FUNC(002ADD10) { decomp::SndVoice_IsPlaying(ctx); }
+DECOMP_FUNC(002ADD80) { decomp::SndVoice_StopHandle(ctx); }
+DECOMP_FUNC(002ADD90) { decomp::SndVoice_ResumeHandle(ctx); }
+DECOMP_FUNC(002ADDB0) { decomp::SndVoice_PauseHandle(ctx); }
+DECOMP_FUNC(002ADDD0) { decomp::SndVoice_PlayHandle(ctx); }
+DECOMP_FUNC(002ADDE0) { decomp::SndVoice_SetDistances(ctx); }
+DECOMP_FUNC(002ADE30) { decomp::SndVoice_SetVolume(ctx); }
+DECOMP_FUNC(002ADE60) { decomp::SndVoice_GetLength(ctx); }
+DECOMP_FUNC(002ADE80) { decomp::SndVoice_GetParamFloat(ctx); }
+DECOMP_FUNC(002ADEE0) { decomp::SndVoice_GetSoundHandle(ctx); }
+DECOMP_FUNC(002ADF00) { decomp::Snd_ReturnZeroFloat(ctx); }
+DECOMP_FUNC(002ADF10) { decomp::Snd_GetCountFloat(ctx); }
+DECOMP_FUNC(002ADF20) { decomp::S_FindSoundByHashThunk(ctx); }
+DECOMP_FUNC(002AE160) { decomp::Snd_FindAliasByName(ctx); }
+DECOMP_FUNC(002BD110) { decomp::SndVoice_HandleValid(ctx); }
+DECOMP_FUNC(002BD2F0) { decomp::Snd_InitParams(ctx); }
+DECOMP_FUNC(002BD460) { decomp::SndVoice_SetVelocityHandle(ctx); }
+DECOMP_FUNC(002BD4A0) { decomp::SndVoice_SetOriginHandle(ctx); }
+DECOMP_FUNC(002BDA00) { decomp::Snd_InitVoiceRecord(ctx); }
+DECOMP_FUNC(002C36D0) { decomp::SoundBank_Construct(ctx); }
+DECOMP_FUNC(002C8E10) { decomp::S_StopChannelByHandle(ctx); }
+DECOMP_FUNC(002C8E60) { decomp::S_StopChannelThunk(ctx); }
+DECOMP_FUNC(002C8E70) { decomp::S_PlaySoundByHash(ctx); }
+
+// ---- from scr_misc_api.cpp ----
+// Game script interface functions (agent 1, round 24): weapons by name, level changes, client names, queued
+// script events and waits on entities, objectives, noclip, players' ammo and teleport, shakes and rumbles, hud
+// timers, key bindings, hint strings, tracers, game messages, sounds, entity anims (goal weights, knobs, blends),
+// models, bounds, contents and links, from the table the game's script interface fills at 0x302xxx-0x30bxxx (after
+// those of scr_game_api.cpp and scr_ent_api.cpp).
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from): every register the game's code sets is set the same way, pushes land where the game's do, calls are made
+// with the game's return addresses, and the branches are the game's. Entity handles hold the entity's index in the
+// low 12 bits (below 0x540) and the slot's serial above, checked against the table at 0x97a968 (entity, serial).
+// Script strings hold a pointer to their rep, whose text starts at +6.
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// Sound_UnloadBankByName (003006D0): a script string: the sound bank of that name unloaded (0x2ce760)
+void Sound_UnloadBankByName(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 003006D0 mov eax, [esp+0x04]
+    c.eax = R32(c.eax);  // 003006D4 mov eax, [eax]
+    c.esp = c.esp - 0x20u;  // 003006D6 sub esp, 0x20
+    if (c.eax != 0) {  // 003006DB jz 0x003006E2
+        c.eax = c.eax + 0x6u;  // 003006DD add eax, 0x06
+        goto loc_003006E4;  // 003006E0 jmp 0x003006E4
+    }
+    c.eax = 0u;  // 003006E2 xor eax, eax
+loc_003006E4:
+    Push(c, c.edi);  // 003006E4 push edi
+    Push(c, c.eax);  // 003006E5 push eax
+    c.ecx = c.esp + 0x8u;  // 003006E6 lea ecx, [esp+0x08]
+    CallAt(c, 0x00011060, 0x003006EF);  // 003006EA call 0x00011060
+    c.edi = R32(0x95F4C0u);  // 003006EF mov edi, [0x0095F4C0]
+    Push(c, 0x1u);  // 003006F5 push 0x01
+    c.ecx = c.esp + 0x8u;  // 003006F7 lea ecx, [esp+0x08]
+    Push(c, c.ecx);  // 003006FB push ecx
+    CallAt(c, 0x002CE760, 0x00300701);  // 003006FC call 0x002CE760
+    c.edi = Pop(c);  // 00300701 pop edi
+    c.esp = c.esp + 0x20u;  // 00300702 add esp, 0x20
+    return Ret(c);  // 00300705 ret
+}
+
+// Sound_LoadBankByName (00300710): a script string: the sound bank of that name loaded (0x2ce8f0)
+void Sound_LoadBankByName(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00300710 mov eax, [esp+0x04]
+    c.eax = R32(c.eax);  // 00300714 mov eax, [eax]
+    c.esp = c.esp - 0x20u;  // 00300716 sub esp, 0x20
+    if (c.eax != 0) {  // 0030071B jz 0x00300722
+        c.eax = c.eax + 0x6u;  // 0030071D add eax, 0x06
+        goto loc_00300724;  // 00300720 jmp 0x00300724
+    }
+    c.eax = 0u;  // 00300722 xor eax, eax
+loc_00300724:
+    Push(c, c.eax);  // 00300724 push eax
+    c.ecx = c.esp + 0x4u;  // 00300725 lea ecx, [esp+0x04]
+    CallAt(c, 0x00011060, 0x0030072E);  // 00300729 call 0x00011060
+    c.edx = R32(0x95F4C0u);  // 0030072E mov edx, [0x0095F4C0]
+    Push(c, 0x1u);  // 00300734 push 0x01
+    c.ecx = c.esp + 0x4u;  // 00300736 lea ecx, [esp+0x04]
+    Push(c, c.ecx);  // 0030073A push ecx
+    Push(c, c.edx);  // 0030073B push edx
+    CallAt(c, 0x002CE8F0, 0x00300741);  // 0030073C call 0x002CE8F0
+    c.esp = c.esp + 0x20u;  // 00300741 add esp, 0x20
+    return Ret(c);  // 00300744 ret
+}
+}  // namespace
+DECOMP_FUNC(003006D0) { decomp::Sound_UnloadBankByName(ctx); }
+DECOMP_FUNC(00300710) { decomp::Sound_LoadBankByName(ctx); }

@@ -3,6 +3,7 @@
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
 #include <cmath>
+#include "decomp/regs.h"
 
 // ---- from fx.cpp ----
 // The effects system: effect definitions and systems, their emitters and particle pools, random numbers and the
@@ -168,3 +169,28 @@ DECOMP_FUNC(00296B80) {
                                             decomp::Arg(ctx, 3), true);
     ctx.esp += 4 + 0x10;
 }
+
+// ---- from qcom_small6.cpp ----
+// Small memory context, stream, common, math and cvar helpers in 0x28C000-0x29FFFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/qcom_small6.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Res_Destruct_296DE0 (00296DE0): the vtable set to 0x837728, then on to ResourceManager_Destruct (in: ECX)
+void Res_Destruct_296DE0(X86Context& c) {
+    W32(c.ecx, 0x837728u);
+    return Jump(c, 0x0028D7D0);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00296DE0) { decomp::Res_Destruct_296DE0(ctx); }

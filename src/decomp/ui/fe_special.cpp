@@ -2,6 +2,8 @@
 // (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
+#include <cmath>
+#include "decomp/regs.h"
 
 // ---- from fe_construct.cpp ----
 // The front end's menus built, decompiled: the base menu's and the grid menu's set-up, the screen manager's, and the
@@ -676,3 +678,162 @@ DECOMP_FUNC(0030CC20) {
     decomp::ChapterMenu_OnButton100(ctx.ecx);
     ctx.esp += 4 + 4;
 }
+
+// ---- from a1_r26.cpp ----
+// Agent 1, round 26: small front end functions (0x30BE60-0x338960): menu and dialog callbacks, save and profile
+// storage checks, bonus image loaders, UI text, picture and HUD element methods, pause screen unpausing and the
+// launch loading screen.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0) where
+// it names them; the others are named from what the code does. The code is rebuilt from the game's own code.
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from): every register the game's code sets is set the same way, pushes land where the game's do, calls are made
+// with the game's return addresses, and the branches are the game's. Methods take their object in ecx (thiscall)
+// unless a comment says otherwise; menu objects hang off the screens at [0x95F8F8]+4 (+0x3C, +0x40) and
+// [0x95F8FC]+4 (+0x1C), and the dialog manager is [0x95F900].
+//
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// SpecialMaterialsMenu_Update (0031A850): tail jump to UIMenu_Update
+void SpecialMaterialsMenu_Update(X86Context& c) {
+    return Jump(c, 0x00314BA0);  // 0031A850 jmp 0x00314BA0
+}
+
+// FrontEnd_Construct (00330640): constructs the front end save state: four profiles, save listener, default name "Alex"
+void FrontEnd_Construct(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ecx);  // 00330640 push ecx
+    Push(c, c.ebx);  // 00330641 push ebx
+    Push(c, c.ebp);  // 00330642 push ebp
+    Push(c, c.esi);  // 00330643 push esi
+    Push(c, 0x82DFEBu);  // 00330644 push 0x82DFEB
+    c.ecx = c.edi + 0x4u;  // 00330649 lea ecx, [edi+0x04]
+    W32(c.edi, 0x8287DCu);  // 0033064C mov dword ptr [edi], 0x8287DC
+    CallAt(c, 0x000D11D0, 0x00330657);  // 00330652 call 0x000D11D0
+    c.esi = c.edi + 0x2A8u;  // 00330657 lea esi, [edi+0x2A8]
+    c.ebp = 0x4u;  // 0033065D mov ebp, 0x04
+    c.ebx = 0u;  // 00330662 xor ebx, ebx
+loc_00330664:
+    W8(c.esi, uint8_t((c.ebx & 0xFF)));  // 00330664 mov byte ptr [esi], bl
+    W32(c.esi + 0xE8u, 0xFFFFFFFFu);  // 00330666 mov dword ptr [esi+0xE8], 0xFFFFFFFF
+    CallAt(c, 0x0032CF50, 0x00330675);  // 00330670 call 0x0032CF50
+    CallAt(c, 0x0032CF50, 0x0033067A);  // 00330675 call 0x0032CF50
+    c.eax = 0u;  // 0033067A xor eax, eax
+    c.ecx = c.esi + 0x3A4u;  // 0033067C lea ecx, [esi+0x3A4]
+    W32(c.ecx, c.eax);  // 00330682 mov [ecx], eax
+    W32(c.ecx + 0x4u, c.eax);  // 00330684 mov [ecx+0x04], eax
+    c.esi = c.esi + 0x3CCu;  // 00330687 add esi, 0x3CC
+    c.ebp = c.ebp - 1u;  // 0033068D dec ebp
+    ua = c.ebp;
+    W32(c.ecx + 0x8u, c.eax);  // 0033068E mov [ecx+0x08], eax
+    if (ua != 0) goto loc_00330664;  // 00330691 jnz 0x00330664
+    W8(c.edi + 0x11E5u, uint8_t((c.ebx & 0xFF)));  // 00330693 mov byte ptr [edi+0x11E5], bl
+    W32(c.edi + 0x11BCu, c.ebx);  // 00330699 mov [edi+0x11BC], ebx
+    c.ecx = c.edi + 0x11C0u;  // 0033069F lea ecx, [edi+0x11C0]
+loc_003306A5:
+    W8(c.edi + c.eax * 1 + 0x11E7u, uint8_t((c.ebx & 0xFF)));  // 003306A5 mov byte ptr [edi+eax*1+0x11E7], bl
+    W32(c.ecx, c.ebx);  // 003306AC mov [ecx], ebx
+    c.eax = c.eax + 1u;  // 003306AE inc eax
+    c.ecx = c.ecx + 0x4u;  // 003306AF add ecx, 0x04
+    if (int32_t(c.eax) < int32_t(0x4u)) goto loc_003306A5;  // 003306B5 jl 0x003306A5
+    Push(c, c.ebx);  // 003306B7 push ebx
+    CallAt(c, 0x000D1410, 0x003306BD);  // 003306B8 call 0x000D1410
+    c.esp = c.esp + 0x4u;  // 003306BD add esp, 0x04
+    Push(c, 0x82DFEBu);  // 003306C0 push 0x82DFEB
+    c.ecx = c.esp + 0x10u;  // 003306C5 lea ecx, [esp+0x10]
+    CallAt(c, 0x0011EB50, 0x003306CE);  // 003306C9 call 0x0011EB50
+    c.eax = R32(c.esp + 0xCu);  // 003306CE mov eax, [esp+0x0C]
+    if (c.eax != c.ebx) {  // 003306D4 jz 0x003306DB
+        c.eax = c.eax + 0x6u;  // 003306D6 add eax, 0x06
+        goto loc_003306DD;  // 003306D9 jmp 0x003306DD
+    }
+    c.eax = 0u;  // 003306DB xor eax, eax
+loc_003306DD:
+    Push(c, c.eax);  // 003306DD push eax
+    CallAt(c, 0x000D0C60, 0x003306E3);  // 003306DE call 0x000D0C60
+    Push(c, c.edi);  // 003306E3 push edi
+    CallAt(c, 0x000D0CB0, 0x003306E9);  // 003306E4 call 0x000D0CB0
+    Push(c, 0xCu);  // 003306E9 push 0x0C
+    c.edx = c.edi + 0x11D0u;  // 003306EB lea edx, [edi+0x11D0]
+    Push(c, 0x82AB0Cu);  // 003306F1 push 0x82AB0C
+    Push(c, c.edx);  // 003306F6 push edx
+    CallAt(c, 0x001EED80, 0x003306FC);  // 003306F7 call 0x001EED80
+    c.esp = c.esp + 0x14u;  // 003306FC add esp, 0x14
+    c.ecx = c.esp + 0xCu;  // 003306FF lea ecx, [esp+0x0C]
+    W8(c.edi + 0x11DBu, uint8_t((c.ebx & 0xFF)));  // 00330703 mov byte ptr [edi+0x11DB], bl
+    W8(c.edi + 0x11E4u, uint8_t((c.ebx & 0xFF)));  // 00330709 mov byte ptr [edi+0x11E4], bl
+    W32(c.edi + 0x11E0u, c.ebx);  // 0033070F mov [edi+0x11E0], ebx
+    W32(c.edi + 0x11ECu, c.ebx);  // 00330715 mov [edi+0x11EC], ebx
+    CallAt(c, 0x0011D640, 0x00330720);  // 0033071B call 0x0011D640
+    c.esi = Pop(c);  // 00330720 pop esi
+    c.ebp = Pop(c);  // 00330721 pop ebp
+    c.eax = c.edi;  // 00330722 mov eax, edi
+    c.ebx = Pop(c);  // 00330724 pop ebx
+    c.ecx = Pop(c);  // 00330725 pop ecx
+    return Ret(c);  // 00330726 ret
+}
+
+// ChapterMenu_UpdateWithCheat (003332F0): updates the menu and tracks the two-button cheat chord
+void ChapterMenu_UpdateWithCheat(X86Context& c) {
+    uint32_t ua = 0;
+    SetLow8(c.eax, uint32_t(R8(0x95F91Eu)));  // 003332F0 mov al, byte ptr [0x0095F91E]
+    ua = (c.eax & 0xFF);
+    Push(c, c.edi);  // 003332F7 push edi
+    c.edi = c.ecx;  // 003332F8 mov edi, ecx
+    if (ua != 0) goto loc_0033331C;  // 003332FA jnz 0x0033331C
+    SetLow8(c.eax, uint32_t(R8(c.edi + 0x1A8u)));  // 003332FC mov al, byte ptr [edi+0x1A8]
+    if ((c.eax & 0xFF) == 0) {  // 00333304 jnz 0x00333312
+        c.eax = R32(c.esp + 0x8u);  // 00333306 mov eax, [esp+0x08]
+        Push(c, c.eax);  // 0033330A push eax
+        CallAt(c, 0x00314BA0, 0x00333310);  // 0033330B call 0x00314BA0
+        goto loc_0033331C;  // 00333310 jmp 0x0033331C
+    }
+    c.ecx = R32(c.esp + 0x8u);  // 00333312 mov ecx, [esp+0x08]
+    Push(c, c.ecx);  // 00333316 push ecx
+    CallAt(c, 0x0030C6F0, 0x0033331C);  // 00333317 call 0x0030C6F0
+loc_0033331C:
+    c.edx = R32(0x8D50D8u);  // 0033331C mov edx, [0x008D50D8]
+    Push(c, 0x9u);  // 00333322 push 0x09
+    Push(c, c.edx);  // 00333324 push edx
+    CallAt(c, 0x00055E40, 0x0033332A);  // 00333325 call 0x00055E40
+    c.ecx = c.eax;  // 0033332A mov ecx, eax
+    CallAt(c, 0x00056100, 0x00333331);  // 0033332C call 0x00056100
+    if (c.eax == 0) goto loc_0033335D;  // 00333333 jz 0x0033335D
+    c.eax = R32(0x8D50D8u);  // 00333335 mov eax, [0x008D50D8]
+    Push(c, 0x8u);  // 0033333A push 0x08
+    Push(c, c.eax);  // 0033333C push eax
+    CallAt(c, 0x00055E40, 0x00333342);  // 0033333D call 0x00055E40
+    c.ecx = c.eax;  // 00333342 mov ecx, eax
+    CallAt(c, 0x00056100, 0x00333349);  // 00333344 call 0x00056100
+    if (c.eax == 0) goto loc_0033335D;  // 0033334B jz 0x0033335D
+    W8(c.edi + 0x1B0u, uint8_t(0x1u));  // 0033334D mov byte ptr [edi+0x1B0], 0x01
+    CallAt(c, 0x00331FB0, 0x00333359);  // 00333354 call 0x00331FB0
+    c.edi = Pop(c);  // 00333359 pop edi
+    return Ret(c, 0x4);  // 0033335A ret 0x04
+loc_0033335D:
+    W8(c.edi + 0x1B0u, uint8_t(0x0u));  // 0033335D mov byte ptr [edi+0x1B0], 0x00
+    W32(c.edi + 0x1B4u, 0x0u);  // 00333364 mov dword ptr [edi+0x1B4], 0x00
+    CallAt(c, 0x00331FB0, 0x00333373);  // 0033336E call 0x00331FB0
+    c.edi = Pop(c);  // 00333373 pop edi
+    return Ret(c, 0x4);  // 00333374 ret 0x04
+}
+
+// ExitMenu_Update (00336440): updates the menu unless a load is pending, then pumps the loading screen
+void ExitMenu_Update(X86Context& c) {
+    SetLow8(c.eax, uint32_t(R8(0x95F91Eu)));  // 00336440 mov al, byte ptr [0x0095F91E]
+    if ((c.eax & 0xFF) == 0) {  // 00336447 jnz 0x00336453
+        c.eax = R32(c.esp + 0x4u);  // 00336449 mov eax, [esp+0x04]
+        Push(c, c.eax);  // 0033644D push eax
+        CallAt(c, 0x00314BA0, 0x00336453);  // 0033644E call 0x00314BA0
+    }
+    CallAt(c, 0x00331FB0, 0x00336458);  // 00336453 call 0x00331FB0
+    return Ret(c, 0x4);  // 00336458 ret 0x04
+}
+}  // namespace
+DECOMP_FUNC(0031A850) { decomp::SpecialMaterialsMenu_Update(ctx); }
+DECOMP_FUNC(00330640) { decomp::FrontEnd_Construct(ctx); }
+DECOMP_FUNC(003332F0) { decomp::ChapterMenu_UpdateWithCheat(ctx); }
+DECOMP_FUNC(00336440) { decomp::ExitMenu_Update(ctx); }

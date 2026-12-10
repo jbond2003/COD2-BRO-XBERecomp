@@ -1816,3 +1816,176 @@ loc_0025FE30:
 }  // namespace
 }  // namespace
 DECOMP_FUNC(0025FD40) { decomp::Weapon_SpawnClusterGrenades(ctx); }
+
+// ---- from scr_misc_api.cpp ----
+// Game script interface functions (agent 1, round 24): weapons by name, level changes, client names, queued
+// script events and waits on entities, objectives, noclip, players' ammo and teleport, shakes and rumbles, hud
+// timers, key bindings, hint strings, tracers, game messages, sounds, entity anims (goal weights, knobs, blends),
+// models, bounds, contents and links, from the table the game's script interface fills at 0x302xxx-0x30bxxx (after
+// those of scr_game_api.cpp and scr_ent_api.cpp).
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from): every register the game's code sets is set the same way, pushes land where the game's do, calls are made
+// with the game's return addresses, and the branches are the game's. Entity handles hold the entity's index in the
+// low 12 bits (below 0x540) and the slot's serial above, checked against the table at 0x97a968 (entity, serial).
+// Script strings hold a pointer to their rep, whose text starts at +6.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// st(i) of the x87 stack
+inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+}  // namespace
+
+// Weapon_GetClassName (002FB620): out string and a weapon name: the class name (table 0x8d237c by the weapon def's +0x94) of the named weapon, "none" (0x832430) when no weapon has the name
+void Weapon_GetClassName(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 002FB620 mov eax, [esp+0x08]
+    c.eax = R32(c.eax);  // 002FB624 mov eax, [eax]
+    if (c.eax == 0) goto loc_002FB646;  // 002FB628 jz 0x002FB646
+    c.edx = c.eax + 0x6u;  // 002FB62A lea edx, [eax+0x06]
+    if (c.edx == 0) goto loc_002FB646;  // 002FB62F jz 0x002FB646
+    if (uint32_t(R8(c.edx)) == 0x0u) goto loc_002FB646;  // 002FB634 jz 0x002FB646
+    Push(c, c.esi);  // 002FB636 push esi
+    CallAt(c, 0x00292FE0, 0x002FB63C);  // 002FB637 call 0x00292FE0
+    c.esi = c.eax;  // 002FB63C mov esi, eax
+    CallAt(c, 0x002ACB00, 0x002FB643);  // 002FB63E call 0x002ACB00
+    c.esi = Pop(c);  // 002FB643 pop esi
+    goto loc_002FB648;  // 002FB644 jmp 0x002FB648
+loc_002FB646:
+    SetLow8(c.eax, 0u);  // 002FB646 xor al, al
+loc_002FB648:
+    c.eax = (c.eax & 0xFF);  // 002FB648 movzx eax, al
+    if (c.eax == 0) {  // 002FB64D jnz 0x002FB65E
+        c.ecx = R32(c.esp + 0x4u);  // 002FB64F mov ecx, [esp+0x04]
+        Push(c, 0x832430u);  // 002FB653 push 0x832430
+        CallAt(c, 0x0011DD20, 0x002FB65D);  // 002FB658 call 0x0011DD20
+        return Ret(c);  // 002FB65D ret
+    }
+    c.ecx = R32(0x95F4D8u);  // 002FB65E mov ecx, [0x0095F4D8]
+    c.edx = R32(c.ecx + c.eax * 4);  // 002FB664 mov edx, [ecx+eax*4]
+    c.eax = R32(c.edx + 0x94u);  // 002FB667 mov eax, [edx+0x94]
+    c.ecx = R32(c.eax * 4 + 0x8D237Cu);  // 002FB66D mov ecx, [eax*4+0x8D237C]
+    Push(c, c.ecx);  // 002FB674 push ecx
+    c.ecx = R32(c.esp + 0x8u);  // 002FB675 mov ecx, [esp+0x08]
+    CallAt(c, 0x0011DD20, 0x002FB67E);  // 002FB679 call 0x0011DD20
+    return Ret(c);  // 002FB67E ret
+}
+
+// Weapon_GetField6D8 (002FB680): a weapon name: the named weapon def's +0x6d8, 0 when no weapon has the name
+void Weapon_GetField6D8(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 002FB680 mov eax, [esp+0x04]
+    c.eax = R32(c.eax);  // 002FB684 mov eax, [eax]
+    if (c.eax == 0) goto loc_002FB6A6;  // 002FB688 jz 0x002FB6A6
+    c.edx = c.eax + 0x6u;  // 002FB68A lea edx, [eax+0x06]
+    if (c.edx == 0) goto loc_002FB6A6;  // 002FB68F jz 0x002FB6A6
+    if (uint32_t(R8(c.edx)) == 0x0u) goto loc_002FB6A6;  // 002FB694 jz 0x002FB6A6
+    Push(c, c.esi);  // 002FB696 push esi
+    CallAt(c, 0x00292FE0, 0x002FB69C);  // 002FB697 call 0x00292FE0
+    c.esi = c.eax;  // 002FB69C mov esi, eax
+    CallAt(c, 0x002ACB00, 0x002FB6A3);  // 002FB69E call 0x002ACB00
+    c.esi = Pop(c);  // 002FB6A3 pop esi
+    goto loc_002FB6A8;  // 002FB6A4 jmp 0x002FB6A8
+loc_002FB6A6:
+    SetLow8(c.eax, 0u);  // 002FB6A6 xor al, al
+loc_002FB6A8:
+    c.eax = (c.eax & 0xFF);  // 002FB6A8 movzx eax, al
+    if (c.eax == 0) {  // 002FB6AD jnz 0x002FB6B0
+        return Ret(c);  // 002FB6AF ret
+    }
+    c.ecx = R32(0x95F4D8u);  // 002FB6B0 mov ecx, [0x0095F4D8]
+    c.edx = R32(c.ecx + c.eax * 4);  // 002FB6B6 mov edx, [ecx+eax*4]
+    c.eax = R32(c.edx + 0x6D8u);  // 002FB6B9 mov eax, [edx+0x6D8]
+    return Ret(c);  // 002FB6BF ret
+}
+
+// Weapon_GetField6D4 (002FB6C0): a weapon name: the named weapon def's +0x6d4, 0 when no weapon has the name
+void Weapon_GetField6D4(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 002FB6C0 mov eax, [esp+0x04]
+    c.eax = R32(c.eax);  // 002FB6C4 mov eax, [eax]
+    if (c.eax == 0) goto loc_002FB6E6;  // 002FB6C8 jz 0x002FB6E6
+    c.edx = c.eax + 0x6u;  // 002FB6CA lea edx, [eax+0x06]
+    if (c.edx == 0) goto loc_002FB6E6;  // 002FB6CF jz 0x002FB6E6
+    if (uint32_t(R8(c.edx)) == 0x0u) goto loc_002FB6E6;  // 002FB6D4 jz 0x002FB6E6
+    Push(c, c.esi);  // 002FB6D6 push esi
+    CallAt(c, 0x00292FE0, 0x002FB6DC);  // 002FB6D7 call 0x00292FE0
+    c.esi = c.eax;  // 002FB6DC mov esi, eax
+    CallAt(c, 0x002ACB00, 0x002FB6E3);  // 002FB6DE call 0x002ACB00
+    c.esi = Pop(c);  // 002FB6E3 pop esi
+    goto loc_002FB6E8;  // 002FB6E4 jmp 0x002FB6E8
+loc_002FB6E6:
+    SetLow8(c.eax, 0u);  // 002FB6E6 xor al, al
+loc_002FB6E8:
+    c.eax = (c.eax & 0xFF);  // 002FB6E8 movzx eax, al
+    if (c.eax == 0) {  // 002FB6ED jnz 0x002FB6F0
+        return Ret(c);  // 002FB6EF ret
+    }
+    c.ecx = R32(0x95F4D8u);  // 002FB6F0 mov ecx, [0x0095F4D8]
+    c.edx = R32(c.ecx + c.eax * 4);  // 002FB6F6 mov edx, [ecx+eax*4]
+    c.eax = R32(c.edx + 0x6D4u);  // 002FB6F9 mov eax, [edx+0x6D4]
+    return Ret(c);  // 002FB6FF ret
+}
+
+// Weapon_GetAmmoTableValue (002FB700): a weapon name: the word of the table 0x935338 at the named weapon def's +0x5a0, 0 when no weapon has the name
+void Weapon_GetAmmoTableValue(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 002FB700 mov eax, [esp+0x04]
+    c.eax = R32(c.eax);  // 002FB704 mov eax, [eax]
+    if (c.eax == 0) goto loc_002FB726;  // 002FB708 jz 0x002FB726
+    c.edx = c.eax + 0x6u;  // 002FB70A lea edx, [eax+0x06]
+    if (c.edx == 0) goto loc_002FB726;  // 002FB70F jz 0x002FB726
+    if (uint32_t(R8(c.edx)) == 0x0u) goto loc_002FB726;  // 002FB714 jz 0x002FB726
+    Push(c, c.esi);  // 002FB716 push esi
+    CallAt(c, 0x00292FE0, 0x002FB71C);  // 002FB717 call 0x00292FE0
+    c.esi = c.eax;  // 002FB71C mov esi, eax
+    CallAt(c, 0x002ACB00, 0x002FB723);  // 002FB71E call 0x002ACB00
+    c.esi = Pop(c);  // 002FB723 pop esi
+    goto loc_002FB728;  // 002FB724 jmp 0x002FB728
+loc_002FB726:
+    SetLow8(c.eax, 0u);  // 002FB726 xor al, al
+loc_002FB728:
+    c.eax = (c.eax & 0xFF);  // 002FB728 movzx eax, al
+    if (c.eax == 0) {  // 002FB72D jnz 0x002FB730
+        return Ret(c);  // 002FB72F ret
+    }
+    c.ecx = R32(0x95F4D8u);  // 002FB730 mov ecx, [0x0095F4D8]
+    c.edx = R32(c.ecx + c.eax * 4);  // 002FB736 mov edx, [ecx+eax*4]
+    c.eax = R32(c.edx + 0x5A0u);  // 002FB739 mov eax, [edx+0x5A0]
+    c.eax = R32(c.eax * 4 + 0x935338u);  // 002FB73F mov eax, [eax*4+0x935338]
+    return Ret(c);  // 002FB746 ret
+}
+
+// Weapon_GetTimeSeconds (002FB750): a weapon name: st0 the named weapon def's +0x5dc (milliseconds) times 0x83eb4c, or 0x83eafc when no weapon has the name
+void Weapon_GetTimeSeconds(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 002FB750 mov eax, [esp+0x04]
+    c.eax = R32(c.eax);  // 002FB754 mov eax, [eax]
+    if (c.eax == 0) goto loc_002FB776;  // 002FB758 jz 0x002FB776
+    c.edx = c.eax + 0x6u;  // 002FB75A lea edx, [eax+0x06]
+    if (c.edx == 0) goto loc_002FB776;  // 002FB75F jz 0x002FB776
+    if (uint32_t(R8(c.edx)) == 0x0u) goto loc_002FB776;  // 002FB764 jz 0x002FB776
+    Push(c, c.esi);  // 002FB766 push esi
+    CallAt(c, 0x00292FE0, 0x002FB76C);  // 002FB767 call 0x00292FE0
+    c.esi = c.eax;  // 002FB76C mov esi, eax
+    CallAt(c, 0x002ACB00, 0x002FB773);  // 002FB76E call 0x002ACB00
+    c.esi = Pop(c);  // 002FB773 pop esi
+    goto loc_002FB778;  // 002FB774 jmp 0x002FB778
+loc_002FB776:
+    SetLow8(c.eax, 0u);  // 002FB776 xor al, al
+loc_002FB778:
+    c.eax = (c.eax & 0xFF);  // 002FB778 movzx eax, al
+    if (c.eax == 0) {  // 002FB77D jnz 0x002FB786
+        x87_push(c, double(F(0x83EAFCu)));  // 002FB77F fld [0x0083EAFC]
+        return Ret(c);  // 002FB785 ret
+    }
+    c.ecx = R32(0x95F4D8u);  // 002FB786 mov ecx, [0x0095F4D8]
+    c.edx = R32(c.ecx + c.eax * 4);  // 002FB78C mov edx, [ecx+eax*4]
+    { uint32_t ea = (uint32_t)(c.edx + 0x5DCu); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 002FB78F fild [edx+0x5DC]
+    { uint32_t ea = (uint32_t)(0x83EB4Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 002FB795 fmul [0x0083EB4C]
+    return Ret(c);  // 002FB79B ret
+}
+}  // namespace
+DECOMP_FUNC(002FB620) { decomp::Weapon_GetClassName(ctx); }
+DECOMP_FUNC(002FB680) { decomp::Weapon_GetField6D8(ctx); }
+DECOMP_FUNC(002FB6C0) { decomp::Weapon_GetField6D4(ctx); }
+DECOMP_FUNC(002FB700) { decomp::Weapon_GetAmmoTableValue(ctx); }
+DECOMP_FUNC(002FB750) { decomp::Weapon_GetTimeSeconds(ctx); }

@@ -4,6 +4,7 @@
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 #include <utility>
+#include <cmath>
 
 // ---- from cl_draw.cpp ----
 // The client's small screen draws, decompiled: a console character, the loading icon, the front end's pillarbox
@@ -3101,3 +3102,119 @@ DECOMP_FUNC(0032E6A0) {
     ctx.eax = decomp::UIScreenMgr_SetActiveScreen(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
 }
+
+// ---- from a1_r26.cpp ----
+// Agent 1, round 26: small front end functions (0x30BE60-0x338960): menu and dialog callbacks, save and profile
+// storage checks, bonus image loaders, UI text, picture and HUD element methods, pause screen unpausing and the
+// launch loading screen.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0) where
+// it names them; the others are named from what the code does. The code is rebuilt from the game's own code.
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from): every register the game's code sets is set the same way, pushes land where the game's do, calls are made
+// with the game's return addresses, and the branches are the game's. Methods take their object in ecx (thiscall)
+// unless a comment says otherwise; menu objects hang off the screens at [0x95F8F8]+4 (+0x3C, +0x40) and
+// [0x95F8FC]+4 (+0x1C), and the dialog manager is [0x95F900].
+//
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// ChapterMenu_AdvanceCheatStepB (0030C690): while +0x1B0 is set, steps the +0x1B4 sequence on from 2 or 3
+void ChapterMenu_AdvanceCheatStepB(X86Context& c) {
+    SetLow8(c.eax, uint32_t(R8(c.ecx + 0x1B0u)));  // 0030C690 mov al, byte ptr [ecx+0x1B0]
+    if ((c.eax & 0xFF) == 0) goto loc_0030C6B1;  // 0030C698 jz 0x0030C6B1
+    c.eax = R32(c.ecx + 0x1B4u);  // 0030C69A mov eax, [ecx+0x1B4]
+    if (c.eax != 0x2u) {  // 0030C6A3 jz 0x0030C6AA
+        if (c.eax != 0x3u) goto loc_0030C6B1;  // 0030C6A8 jnz 0x0030C6B1
+    }
+    c.eax = c.eax + 1u;  // 0030C6AA inc eax
+    W32(c.ecx + 0x1B4u, c.eax);  // 0030C6AB mov [ecx+0x1B4], eax
+loc_0030C6B1:
+    return Ret(c, 0x4);  // 0030C6B1 ret 0x04
+}
+
+// ChapterMenu_AdvanceCheatStepA (0030C6C0): while +0x1B0 is set, steps the +0x1B4 sequence on from 0 or 1
+void ChapterMenu_AdvanceCheatStepA(X86Context& c) {
+    SetLow8(c.eax, uint32_t(R8(c.ecx + 0x1B0u)));  // 0030C6C0 mov al, byte ptr [ecx+0x1B0]
+    if ((c.eax & 0xFF) == 0) goto loc_0030C6E0;  // 0030C6C8 jz 0x0030C6E0
+    c.eax = R32(c.ecx + 0x1B4u);  // 0030C6CA mov eax, [ecx+0x1B4]
+    if (c.eax != 0) {  // 0030C6D2 jz 0x0030C6D9
+        if (c.eax != 0x1u) goto loc_0030C6E0;  // 0030C6D7 jnz 0x0030C6E0
+    }
+    c.eax = c.eax + 1u;  // 0030C6D9 inc eax
+    W32(c.ecx + 0x1B4u, c.eax);  // 0030C6DA mov [ecx+0x1B4], eax
+loc_0030C6E0:
+    return Ret(c, 0x4);  // 0030C6E0 ret 0x04
+}
+
+// UIMenu_EmptyHook_30F000 (0030F000): empty menu virtual
+void UIMenu_EmptyHook_30F000(X86Context& c) {
+    return Ret(c);  // 0030F000 ret
+}
+
+// UIMenu_EmptyHook_30F010 (0030F010): empty menu virtual
+void UIMenu_EmptyHook_30F010(X86Context& c) {
+    return Ret(c);  // 0030F010 ret
+}
+
+// UIMenu_ClearRepeatDirection (00314AA0): clears the held direction when a matching direction key is released
+void UIMenu_ClearRepeatDirection(X86Context& c) {
+    c.eax = 0u;  // 00314AA0 xor eax, eax
+    SetLow8(c.eax, uint32_t(R8(c.ecx + 0x2Au)));  // 00314AA2 mov al, byte ptr [ecx+0x2A]
+    c.eax = c.eax >> 7u;  // 00314AA5 shr eax, 0x07
+    if (((c.eax & 0xFF) & 0x1u) == 0) goto loc_00314AD0;  // 00314AAA jz 0x00314AD0
+    c.eax = R32(c.esp + 0x8u);  // 00314AAC mov eax, [esp+0x08]
+    if (c.eax == 0x4u) goto loc_00314AC4;  // 00314AB3 jz 0x00314AC4
+    if (c.eax == 0x8u) goto loc_00314AC4;  // 00314AB8 jz 0x00314AC4
+    if (c.eax == 0x10u) goto loc_00314AC4;  // 00314ABD jz 0x00314AC4
+    if (c.eax != 0x20u) goto loc_00314AD0;  // 00314AC2 jnz 0x00314AD0
+loc_00314AC4:
+    c.edx = uint32_t(int32_t(int8_t(uint32_t(R8(c.ecx + 0x32u)))));  // 00314AC4 movsx edx, byte ptr [ecx+0x32]
+    if (c.eax != c.edx) goto loc_00314AD0;  // 00314ACA jnz 0x00314AD0
+    W8(c.ecx + 0x32u, uint8_t(0xFFu));  // 00314ACC mov byte ptr [ecx+0x32], 0xFF
+loc_00314AD0:
+    return Ret(c, 0x8);  // 00314AD0 ret 0x08
+}
+
+// UIMenu_SetScrollFlags (00314E30): clears the scroll flags and sets 0x400 or 0x800 from the arguments
+void UIMenu_SetScrollFlags(X86Context& c) {
+    uint32_t ua = 0;
+    W8(c.ecx + 0x2Bu, uint8_t(uint32_t(R8(c.ecx + 0x2Bu)) & 0xF3u));  // 00314E30 and byte ptr [ecx+0x2B], 0xF3
+    SetLow8(c.edx, uint32_t(R8(c.esp + 0x4u)));  // 00314E34 mov dl, byte ptr [esp+0x04]
+    c.eax = 0u;  // 00314E38 xor eax, eax
+    ua = (c.edx & 0xFF);
+    SetLow16(c.eax, uint32_t(R16(c.ecx + 0x2Au)));  // 00314E3C mov ax, word ptr [ecx+0x2A]
+    if (ua != 0) {  // 00314E40 jz 0x00314E4E
+        c.eax = c.eax | 0x400u;  // 00314E42 or eax, 0x400
+        W16(c.ecx + 0x2Au, uint16_t((c.eax & 0xFFFF)));  // 00314E47 mov word ptr [ecx+0x2A], ax
+        return Ret(c, 0x8);  // 00314E4B ret 0x08
+    }
+    SetLow8(c.edx, uint32_t(R8(c.esp + 0x8u)));  // 00314E4E mov dl, byte ptr [esp+0x08]
+    if ((c.edx & 0xFF) != 0) {  // 00314E54 jz 0x00314E5F
+        c.eax = c.eax | 0x800u;  // 00314E56 or eax, 0x800
+        W16(c.ecx + 0x2Au, uint16_t((c.eax & 0xFFFF)));  // 00314E5B mov word ptr [ecx+0x2A], ax
+    }
+    return Ret(c, 0x8);  // 00314E5F ret 0x08
+}
+
+// MainScreen_SetActive (00331C30): resets the fade state when no dialog is up, then makes the screen active
+void MainScreen_SetActive(X86Context& c) {
+    c.eax = R32(c.ecx + 0xCu);  // 00331C30 mov eax, [ecx+0x0C]
+    if (int32_t(c.eax) < 0) {  // 00331C35 jnl 0x00331C46
+        c.eax = R32(c.ecx + 0x1Cu);  // 00331C37 mov eax, [ecx+0x1C]
+        c.xmm[0] = X86Xmm{};  // 00331C3A xorps xmm0, xmm0
+        W8(c.eax + 0x45u, uint8_t(0x0u));  // 00331C3D mov byte ptr [eax+0x45], 0x00
+        W32(c.eax + 0x40u, c.xmm[0].u[0]);  // 00331C41 movss [eax+0x40], xmm0
+    }
+    return Jump(c, 0x0032E6A0);  // 00331C46 jmp 0x0032E6A0
+}
+}  // namespace
+DECOMP_FUNC(0030C690) { decomp::ChapterMenu_AdvanceCheatStepB(ctx); }
+DECOMP_FUNC(0030C6C0) { decomp::ChapterMenu_AdvanceCheatStepA(ctx); }
+DECOMP_FUNC(0030F000) { decomp::UIMenu_EmptyHook_30F000(ctx); }
+DECOMP_FUNC(0030F010) { decomp::UIMenu_EmptyHook_30F010(ctx); }
+DECOMP_FUNC(00314AA0) { decomp::UIMenu_ClearRepeatDirection(ctx); }
+DECOMP_FUNC(00314E30) { decomp::UIMenu_SetScrollFlags(ctx); }
+DECOMP_FUNC(00331C30) { decomp::MainScreen_SetActive(ctx); }

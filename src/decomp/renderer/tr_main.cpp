@@ -4534,3 +4534,1488 @@ DECOMP_FUNC(00236410) {
     ctx.ecx = decomp::Wrap(cluster) < 0 ? (cluster & 7) : decomp::at<uint32_t>(decomp::Arg(ctx, 0), 0x20);
     decomp::ReturnCdecl(ctx);
 }
+
+// ---- from a3_r11.cpp ----
+// Empty functions (ret only) that nothing in the game refers to, in 0x220000-0x2F3FFF (batch r11),
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/a3_r11.h, autotest.py) and in play where reached.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+//
+// Every function here is a bare ret: an empty function that nothing in the game's code or data refers to (no call,
+// no jump, no table entry holds its address), left over from the libraries and source files linked in. Its role
+// cannot be told, so each is named by its module (from the decompiled functions around it) and its address.
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// R_EmptyUnused_2349D0 (002349D0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_2349D0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_2349E0 (002349E0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_2349E0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_2349F0 (002349F0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_2349F0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_234CA0 (00234CA0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_234CA0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_234CB0 (00234CB0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_234CB0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_235A30 (00235A30): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_235A30(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_235A40 (00235A40): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_235A40(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_235A50 (00235A50): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_235A50(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_235A60 (00235A60): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_235A60(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_235AC0 (00235AC0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_235AC0(X86Context& c) {
+    return Ret(c);
+}
+
+// GLimp_EmptyUnused_235BF0 (00235BF0)
+void GLimp_EmptyUnused_235BF0(X86Context& c) {
+    return Ret(c);
+}
+
+// GLimp_EmptyUnused_235C00 (00235C00)
+void GLimp_EmptyUnused_235C00(X86Context& c) {
+    return Ret(c);
+}
+
+// GLimp_EmptyUnused_235C10 (00235C10)
+void GLimp_EmptyUnused_235C10(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_235C70 (00235C70): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_235C70(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_235C80 (00235C80): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_235C80(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_235C90 (00235C90): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_235C90(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_235CA0 (00235CA0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_235CA0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_235CB0 (00235CB0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_235CB0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_235D20 (00235D20): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_235D20(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_235D30 (00235D30): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_235D30(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_235F80 (00235F80): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_235F80(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_235F90 (00235F90): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_235F90(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_235FA0 (00235FA0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_235FA0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_235FB0 (00235FB0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_235FB0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_235FC0 (00235FC0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_235FC0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236210 (00236210): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236210(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236220 (00236220): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236220(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236260 (00236260): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236260(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_2363D0 (002363D0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_2363D0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_2364D0 (002364D0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_2364D0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_2364E0 (002364E0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_2364E0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_2364F0 (002364F0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_2364F0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236520 (00236520): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236520(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236530 (00236530): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236530(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236540 (00236540): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236540(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_2366D0 (002366D0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_2366D0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_2366E0 (002366E0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_2366E0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_2366F0 (002366F0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_2366F0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236700 (00236700): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236700(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236710 (00236710): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236710(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236720 (00236720): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236720(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236730 (00236730): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236730(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236740 (00236740): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236740(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236750 (00236750): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236750(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236760 (00236760): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236760(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236770 (00236770): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236770(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236780 (00236780): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236780(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236790 (00236790): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236790(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_2367A0 (002367A0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_2367A0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_2367B0 (002367B0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_2367B0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_2367C0 (002367C0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_2367C0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236820 (00236820): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236820(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236830 (00236830): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236830(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236840 (00236840): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236840(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_236850 (00236850): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_236850(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_237CC0 (00237CC0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_237CC0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_23A1A0 (0023A1A0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_23A1A0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_247B10 (00247B10): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_247B10(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_247B20 (00247B20): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_247B20(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_2483B0 (002483B0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_2483B0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_2483C0 (002483C0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_2483C0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_2483D0 (002483D0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_2483D0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_2483E0 (002483E0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_2483E0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_2483F0 (002483F0): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_2483F0(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_248400 (00248400): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_248400(X86Context& c) {
+    return Ret(c);
+}
+
+// R_EmptyUnused_248560 (00248560): an empty function (ret only); nothing in the game's code or data refers to it (no
+// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void R_EmptyUnused_248560(X86Context& c) {
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002349D0) { decomp::R_EmptyUnused_2349D0(ctx); }
+DECOMP_FUNC(002349E0) { decomp::R_EmptyUnused_2349E0(ctx); }
+DECOMP_FUNC(002349F0) { decomp::R_EmptyUnused_2349F0(ctx); }
+DECOMP_FUNC(00234CA0) { decomp::R_EmptyUnused_234CA0(ctx); }
+DECOMP_FUNC(00234CB0) { decomp::R_EmptyUnused_234CB0(ctx); }
+DECOMP_FUNC(00235A30) { decomp::R_EmptyUnused_235A30(ctx); }
+DECOMP_FUNC(00235A40) { decomp::R_EmptyUnused_235A40(ctx); }
+DECOMP_FUNC(00235A50) { decomp::R_EmptyUnused_235A50(ctx); }
+DECOMP_FUNC(00235A60) { decomp::R_EmptyUnused_235A60(ctx); }
+DECOMP_FUNC(00235AC0) { decomp::R_EmptyUnused_235AC0(ctx); }
+DECOMP_FUNC(00235BF0) { decomp::GLimp_EmptyUnused_235BF0(ctx); }
+DECOMP_FUNC(00235C00) { decomp::GLimp_EmptyUnused_235C00(ctx); }
+DECOMP_FUNC(00235C10) { decomp::GLimp_EmptyUnused_235C10(ctx); }
+DECOMP_FUNC(00235C70) { decomp::R_EmptyUnused_235C70(ctx); }
+DECOMP_FUNC(00235C80) { decomp::R_EmptyUnused_235C80(ctx); }
+DECOMP_FUNC(00235C90) { decomp::R_EmptyUnused_235C90(ctx); }
+DECOMP_FUNC(00235CA0) { decomp::R_EmptyUnused_235CA0(ctx); }
+DECOMP_FUNC(00235CB0) { decomp::R_EmptyUnused_235CB0(ctx); }
+DECOMP_FUNC(00235D20) { decomp::R_EmptyUnused_235D20(ctx); }
+DECOMP_FUNC(00235D30) { decomp::R_EmptyUnused_235D30(ctx); }
+DECOMP_FUNC(00235F80) { decomp::R_EmptyUnused_235F80(ctx); }
+DECOMP_FUNC(00235F90) { decomp::R_EmptyUnused_235F90(ctx); }
+DECOMP_FUNC(00235FA0) { decomp::R_EmptyUnused_235FA0(ctx); }
+DECOMP_FUNC(00235FB0) { decomp::R_EmptyUnused_235FB0(ctx); }
+DECOMP_FUNC(00235FC0) { decomp::R_EmptyUnused_235FC0(ctx); }
+DECOMP_FUNC(00236210) { decomp::R_EmptyUnused_236210(ctx); }
+DECOMP_FUNC(00236220) { decomp::R_EmptyUnused_236220(ctx); }
+DECOMP_FUNC(00236260) { decomp::R_EmptyUnused_236260(ctx); }
+DECOMP_FUNC(002363D0) { decomp::R_EmptyUnused_2363D0(ctx); }
+DECOMP_FUNC(002364D0) { decomp::R_EmptyUnused_2364D0(ctx); }
+DECOMP_FUNC(002364E0) { decomp::R_EmptyUnused_2364E0(ctx); }
+DECOMP_FUNC(002364F0) { decomp::R_EmptyUnused_2364F0(ctx); }
+DECOMP_FUNC(00236520) { decomp::R_EmptyUnused_236520(ctx); }
+DECOMP_FUNC(00236530) { decomp::R_EmptyUnused_236530(ctx); }
+DECOMP_FUNC(00236540) { decomp::R_EmptyUnused_236540(ctx); }
+DECOMP_FUNC(002366D0) { decomp::R_EmptyUnused_2366D0(ctx); }
+DECOMP_FUNC(002366E0) { decomp::R_EmptyUnused_2366E0(ctx); }
+DECOMP_FUNC(002366F0) { decomp::R_EmptyUnused_2366F0(ctx); }
+DECOMP_FUNC(00236700) { decomp::R_EmptyUnused_236700(ctx); }
+DECOMP_FUNC(00236710) { decomp::R_EmptyUnused_236710(ctx); }
+DECOMP_FUNC(00236720) { decomp::R_EmptyUnused_236720(ctx); }
+DECOMP_FUNC(00236730) { decomp::R_EmptyUnused_236730(ctx); }
+DECOMP_FUNC(00236740) { decomp::R_EmptyUnused_236740(ctx); }
+DECOMP_FUNC(00236750) { decomp::R_EmptyUnused_236750(ctx); }
+DECOMP_FUNC(00236760) { decomp::R_EmptyUnused_236760(ctx); }
+DECOMP_FUNC(00236770) { decomp::R_EmptyUnused_236770(ctx); }
+DECOMP_FUNC(00236780) { decomp::R_EmptyUnused_236780(ctx); }
+DECOMP_FUNC(00236790) { decomp::R_EmptyUnused_236790(ctx); }
+DECOMP_FUNC(002367A0) { decomp::R_EmptyUnused_2367A0(ctx); }
+DECOMP_FUNC(002367B0) { decomp::R_EmptyUnused_2367B0(ctx); }
+DECOMP_FUNC(002367C0) { decomp::R_EmptyUnused_2367C0(ctx); }
+DECOMP_FUNC(00236820) { decomp::R_EmptyUnused_236820(ctx); }
+DECOMP_FUNC(00236830) { decomp::R_EmptyUnused_236830(ctx); }
+DECOMP_FUNC(00236840) { decomp::R_EmptyUnused_236840(ctx); }
+DECOMP_FUNC(00236850) { decomp::R_EmptyUnused_236850(ctx); }
+DECOMP_FUNC(00237CC0) { decomp::R_EmptyUnused_237CC0(ctx); }
+DECOMP_FUNC(0023A1A0) { decomp::R_EmptyUnused_23A1A0(ctx); }
+DECOMP_FUNC(00247B10) { decomp::R_EmptyUnused_247B10(ctx); }
+DECOMP_FUNC(00247B20) { decomp::R_EmptyUnused_247B20(ctx); }
+DECOMP_FUNC(002483B0) { decomp::R_EmptyUnused_2483B0(ctx); }
+DECOMP_FUNC(002483C0) { decomp::R_EmptyUnused_2483C0(ctx); }
+DECOMP_FUNC(002483D0) { decomp::R_EmptyUnused_2483D0(ctx); }
+DECOMP_FUNC(002483E0) { decomp::R_EmptyUnused_2483E0(ctx); }
+DECOMP_FUNC(002483F0) { decomp::R_EmptyUnused_2483F0(ctx); }
+DECOMP_FUNC(00248400) { decomp::R_EmptyUnused_248400(ctx); }
+DECOMP_FUNC(00248560) { decomp::R_EmptyUnused_248560(ctx); }
+
+// ---- from a3_r12.cpp ----
+// Run-on parts and small renderer, client game, stream, effects command, network and server functions (batch r12),
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/a3_r12.h, autotest.py) and in play where reached.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// R_CallClearScene (00234BE0): a jump to the renderer's ClearScene through its export table (0x928514, slot 0xB)
+void R_CallClearScene(X86Context& c) {
+    return Jump(c, R32(0x928514u));
+}
+
+// R_ClearAlpha (00234D90): two full-screen quads that write only alpha: 0, then 0x80 where the depth test passes at
+// 0.9 of the far plane, then the custom scene (0x45EF0); off when bit 7 of the shader disable mask (0x901E8C) is set
+// (in: EAX)
+void R_ClearAlpha(X86Context& c) {
+    SetLow8(c.eax, uint32_t(R8(0x901E8Cu)));
+    c.esp = c.esp - 0xC8u;
+    if (int8_t((c.eax & 0xFF)) >= 0) {
+        Push(c, 0x1u);
+        CallAt(c, 0x00062FC0, 0x00234DAA);
+        Push(c, 0x0u);
+        CallAt(c, 0x0005E430, 0x00234DB1);
+        Push(c, 0x1000000u);
+        CallAt(c, 0x0005E470, 0x00234DBB);
+        Push(c, 0x0u);
+        CallAt(c, 0x0005E490, 0x00234DC2);
+        Push(c, 0x0u);
+        CallAt(c, 0x0005E4B0, 0x00234DC9);
+        c.eax = c.esp + 0x78u;
+        Push(c, c.eax);
+        CallAt(c, 0x0005DDB0, 0x00234DD3);
+        CallAt(c, 0x00064650, 0x00234DD8);
+        c.esp = c.esp + 0x14u;
+        c.xmm[0].f[0] = float(int32_t(c.eax));
+        W32(c.esp, c.xmm[0].u[0]);
+        CallAt(c, 0x00064640, 0x00234DE9);
+        Push(c, c.ecx);
+        c.xmm[0].f[0] = float(int32_t(c.eax));
+        W32(c.esp, c.xmm[0].u[0]);
+        Push(c, 0x0u);
+        c.ecx = c.esp + 0x70u;
+        Push(c, 0x0u);
+        Push(c, c.ecx);
+        CallAt(c, 0x0005DED0, 0x00234E01);
+        c.edx = c.esp + 0x78u;
+        Push(c, 0x0u);
+        Push(c, c.edx);
+        CallAt(c, 0x0005DEB0, 0x00234E0D);
+        Push(c, 0x0u);
+        c.eax = c.esp + 0x84u;
+        Push(c, 0x0u);
+        Push(c, c.eax);
+        CallAt(c, 0x0005DE40, 0x00234E1E);
+        c.ecx = c.esp + 0x8Cu;
+        Push(c, c.ecx);
+        CallAt(c, 0x0005E270, 0x00234E2B);
+        CallAt(c, 0x0005E730, 0x00234E30);
+        Push(c, 0x1u);
+        CallAt(c, 0x00062FC0, 0x00234E37);
+        Push(c, 0x0u);
+        CallAt(c, 0x0005E430, 0x00234E3E);
+        Push(c, 0x1000000u);
+        CallAt(c, 0x0005E470, 0x00234E48);
+        Push(c, 0x0u);
+        CallAt(c, 0x0005E490, 0x00234E4F);
+        Push(c, 0x1u);
+        CallAt(c, 0x0005E4B0, 0x00234E56);
+        c.edx = c.esp + 0x40u;
+        c.esp = c.esp + 0x40u;
+        Push(c, c.edx);
+        CallAt(c, 0x0005DDB0, 0x00234E63);
+        CallAt(c, 0x00064650, 0x00234E68);
+        c.xmm[0].f[0] = float(int32_t(c.eax));
+        W32(c.esp, c.xmm[0].u[0]);
+        CallAt(c, 0x00064640, 0x00234E76);
+        Push(c, c.ecx);
+        c.xmm[0].f[0] = float(int32_t(c.eax));
+        W32(c.esp, c.xmm[0].u[0]);
+        Push(c, 0x0u);
+        c.eax = c.esp + 0xCu;
+        Push(c, 0x0u);
+        Push(c, c.eax);
+        CallAt(c, 0x0005DED0, 0x00234E8E);
+        LoadSS(c, 0, R32(0x8DB194u));
+        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x95E514u);
+        c.esp = c.esp + 0x10u;
+        c.ecx = c.esp + 0x4u;
+        W32(c.esp, c.xmm[0].u[0]);
+        Push(c, c.ecx);
+        CallAt(c, 0x0005DF20, 0x00234EB0);
+        c.edx = c.esp + 0x8u;
+        Push(c, 0x80000000u);
+        Push(c, c.edx);
+        CallAt(c, 0x0005DEB0, 0x00234EBF);
+        Push(c, 0x0u);
+        c.eax = c.esp + 0x14u;
+        Push(c, 0x0u);
+        Push(c, c.eax);
+        CallAt(c, 0x0005DE40, 0x00234ECD);
+        c.ecx = c.esp + 0x1Cu;
+        Push(c, c.ecx);
+        CallAt(c, 0x0005E270, 0x00234ED7);
+        c.esp = c.esp + 0x20u;
+        CallAt(c, 0x0005E730, 0x00234EDF);
+        CallAt(c, 0x00045EF0, 0x00234EE4);
+    }
+    c.esp = c.esp + 0xC8u;
+    return Ret(c);
+}
+
+// R_DrawBackBufferOverlay (00234EF0): two full-screen quads in scenes of their own (no clears, colour write mask
+// 0x10101): a plain one, then the back buffer texture over it with blend mode 8; nothing calls it
+void R_DrawBackBufferOverlay(X86Context& c) {
+    c.esp = c.esp - 0x64u;
+    Push(c, 0x1u);
+    CallAt(c, 0x00062FC0, 0x00234EFA);
+    Push(c, 0x0u);
+    CallAt(c, 0x0005E430, 0x00234F01);
+    Push(c, 0x10101u);
+    CallAt(c, 0x0005E470, 0x00234F0B);
+    c.eax = c.esp + 0xCu;
+    Push(c, c.eax);
+    CallAt(c, 0x0005DDB0, 0x00234F15);
+    CallAt(c, 0x00064650, 0x00234F1A);
+    c.esp = c.esp + 0xCu;
+    c.xmm[0].f[0] = float(int32_t(c.eax));
+    W32(c.esp, c.xmm[0].u[0]);
+    CallAt(c, 0x00064640, 0x00234F2B);
+    Push(c, c.ecx);
+    c.xmm[0].f[0] = float(int32_t(c.eax));
+    W32(c.esp, c.xmm[0].u[0]);
+    Push(c, 0x0u);
+    c.ecx = c.esp + 0xCu;
+    Push(c, 0x0u);
+    Push(c, c.ecx);
+    CallAt(c, 0x0005DED0, 0x00234F43);
+    c.edx = c.esp + 0x14u;
+    Push(c, c.edx);
+    CallAt(c, 0x0005E270, 0x00234F4D);
+    CallAt(c, 0x0005E730, 0x00234F52);
+    Push(c, 0x1u);
+    CallAt(c, 0x00062FC0, 0x00234F59);
+    Push(c, 0x0u);
+    CallAt(c, 0x0005E430, 0x00234F60);
+    Push(c, 0x10101u);
+    CallAt(c, 0x0005E470, 0x00234F6A);
+    c.eax = c.esp + 0x24u;
+    Push(c, c.eax);
+    CallAt(c, 0x0005DDB0, 0x00234F74);
+    CallAt(c, 0x0006AAE0, 0x00234F79);
+    Push(c, c.eax);
+    c.ecx = c.esp + 0x2Cu;
+    Push(c, c.ecx);
+    CallAt(c, 0x0005DE20, 0x00234F84);
+    CallAt(c, 0x00064650, 0x00234F89);
+    c.esp = c.esp + 0x2Cu;
+    c.xmm[0].f[0] = float(int32_t(c.eax));
+    W32(c.esp, c.xmm[0].u[0]);
+    CallAt(c, 0x00064640, 0x00234F9A);
+    Push(c, c.ecx);
+    c.xmm[0].f[0] = float(int32_t(c.eax));
+    W32(c.esp, c.xmm[0].u[0]);
+    Push(c, 0x0u);
+    c.edx = c.esp + 0xCu;
+    Push(c, 0x0u);
+    Push(c, c.edx);
+    CallAt(c, 0x0005DED0, 0x00234FB2);
+    Push(c, 0x0u);
+    c.eax = c.esp + 0x18u;
+    Push(c, 0x8u);
+    Push(c, c.eax);
+    CallAt(c, 0x0005DE40, 0x00234FC0);
+    c.ecx = c.esp + 0x20u;
+    Push(c, c.ecx);
+    CallAt(c, 0x0005E270, 0x00234FCA);
+    CallAt(c, 0x0005E730, 0x00234FCF);
+    c.esp = c.esp + 0x88u;
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00234BE0) { decomp::R_CallClearScene(ctx); }
+DECOMP_FUNC(00234D90) { decomp::R_ClearAlpha(ctx); }
+DECOMP_FUNC(00234EF0) { decomp::R_DrawBackBufferOverlay(ctx); }
+
+// ---- from a3_r14.cpp ----
+// Renderer, stream, file system, effects, sound bank and client functions with loops (batch r14),
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/a3_r14.h, autotest.py) and in play where reached.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// st(i) of the x87 stack
+inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+
+// R_CheckCvarRange (002374A0): a renderer cvar (esi) checked: warned about and reset to its integer when it must be
+// integral (eax) and is not, or to the nearer bound when outside [minimum, maximum] (the float arguments) (in: EAX,
+// ESI)
+void R_CheckCvarRange(X86Context& c) {
+    if (c.eax == 0) goto loc_002374E4;
+    c.ecx = R32(c.esi + 0x20u);
+    c.eax = uint32_t(sse_cvtt(F(c.esi + 0x1Cu)));
+    if (c.eax == c.ecx) goto loc_002374E4;
+    x87_push(c, double(F(c.esi + 0x1Cu)));
+    c.ecx = R32(c.esi);
+    c.esp = c.esp - 0x8u;
+    { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }
+    Push(c, c.ecx);
+    Push(c, 0x83C4A8u);
+    Push(c, 0x2u);
+    CallAt(c, R32(0x95E630u), 0x002374C9);
+    c.edx = R32(c.esi + 0x20u);
+    Push(c, c.edx);
+    Push(c, 0x8325B8u);
+    CallAt(c, 0x002A93D0, 0x002374D7);
+    Push(c, c.eax);
+    c.eax = R32(c.esi);
+    Push(c, c.eax);
+    CallAt(c, R32(0x95E658u), 0x002374E1);
+    c.esp = c.esp + 0x24u;
+loc_002374E4:
+    LoadSS(c, 0, R32(c.esp + 0x4u));
+    if (c.xmm[0].f[0] > F(c.esi + 0x1Cu)) {
+        x87_push(c, double(F(c.esp + 0x4u)));
+        c.ecx = R32(c.esi);
+        c.esp = c.esp - 0x10u;
+        { uint32_t ea = (uint32_t)(c.esp + 0x8u); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }
+        x87_push(c, double(F(c.esi + 0x1Cu)));
+        { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }
+        Push(c, c.ecx);
+        Push(c, 0x83C47Cu);
+        Push(c, 0x2u);
+        CallAt(c, R32(0x95E630u), 0x00237511);
+        x87_push(c, double(F(c.esp + 0x20u)));
+        c.esp = c.esp + 0x14u;
+        { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }
+        Push(c, 0x8325B4u);
+        CallAt(c, 0x002A93D0, 0x00237525);
+        c.edx = R32(c.esi);
+        c.esp = c.esp + 0xCu;
+        W32(c.esp + 0x8u, c.eax);
+        W32(c.esp + 0x4u, c.edx);
+        return Jump(c, R32(0x95E658u));
+    }
+    LoadSS(c, 0, R32(c.esi + 0x1Cu));
+    if (c.xmm[0].f[0] > F(c.esp + 0x8u)) {
+        x87_push(c, double(F(c.esp + 0x8u)));
+        c.eax = R32(c.esi);
+        c.esp = c.esp - 0x10u;
+        { uint32_t ea = (uint32_t)(c.esp + 0x8u); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }
+        x87_push(c, double(F(c.esi + 0x1Cu)));
+        { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }
+        Push(c, c.eax);
+        Push(c, 0x83C450u);
+        Push(c, 0x2u);
+        CallAt(c, R32(0x95E630u), 0x00237565);
+        x87_push(c, double(F(c.esp + 0x24u)));
+        c.esp = c.esp + 0x14u;
+        { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }
+        Push(c, 0x8325B4u);
+        CallAt(c, 0x002A93D0, 0x00237579);
+        c.ecx = R32(c.esi);
+        c.esp = c.esp + 0xCu;
+        W32(c.esp + 0x8u, c.eax);
+        W32(c.esp + 0x4u, c.ecx);
+        return Jump(c, R32(0x95E658u));
+    }
+    return Ret(c);
+}
+
+// R_ClipFrustumToPortal (0023CB30): the frustum through a portal (edx): its winding clipped by the clip plane, the
+// near plane (0x95E2C8) and the current frustum's planes (ecx), the planes Z_Malloc'd; null with *count (eax) 0 when
+// nothing is left, a copy of the frustum when the view is within 1 of the portal (in: EAX, EDX, ECX)
+void R_ClipFrustumToPortal(X86Context& c) {
+    c.esp = c.esp - 0x400u;
+    Push(c, c.ebx);
+    Push(c, c.ebp);
+    c.ebp = R32(c.esp + 0x410u);
+    Push(c, c.esi);
+    Push(c, c.edi);
+    c.edi = c.eax;
+    c.ebx = c.edx;
+    c.eax = R32(c.ebx + 0x1Cu);
+    c.esi = c.ecx;
+    c.ecx = c.esp + 0x10u;
+    Push(c, c.ecx);
+    W32(c.edi, c.eax);
+    c.eax = R32(c.ebx + 0x18u);
+    Push(c, c.edi);
+    Push(c, c.eax);
+    c.eax = R32(c.esp + 0x420u);
+    CallAt(c, 0x0023BB70, 0x0023CB62);
+    c.ecx = R32(c.edi);
+    c.esp = c.esp + 0xCu;
+    if (c.ecx == 0) goto loc_0023CC6A;
+    LoadSS(c, 0, R32(c.ebx + 0x8u));
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x95E248u);
+    LoadSS(c, 1, R32(c.ebx + 0x4u));
+    c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x95E244u);
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
+    LoadSS(c, 1, R32(c.ebx));
+    c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x95E240u);
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
+    LoadSS(c, 1, R32(c.ebx + 0xCu));
+    c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[0].f[0];
+    LoadSS(c, 0, R32(0x83EB20u));
+    if (c.xmm[0].f[0] > c.xmm[1].f[0]) {
+        Push(c, 0x32Eu);
+        W32(c.edi, c.ebp);
+        Push(c, 0x83C504u);
+        c.edi = c.ebp + c.ebp * 4;
+        c.edi = c.edi << 2u;
+        Push(c, 0x83534Cu);
+        Push(c, c.edi);
+        CallAt(c, 0x00042C20, 0x0023CBD1);
+        c.ecx = c.edi;
+        c.edx = c.ecx;
+        c.ecx = c.ecx >> 2u;
+        c.edi = c.eax;
+        x86_rep_movs(c, kernel::g_base, 4);
+        c.esp = c.esp + 0x10u;
+        c.ecx = c.edx;
+        c.ecx = c.ecx & 0x3u;
+        x86_rep_movs(c, kernel::g_base, 1);
+        c.edi = Pop(c);
+        c.esi = Pop(c);
+        c.ebp = Pop(c);
+        c.ebx = Pop(c);
+        c.esp = c.esp + 0x400u;
+        return Ret(c);
+    }
+    c.ecx = R32(0x95E2C8u);
+    if (c.ecx != 0) {
+        c.edx = c.esp + 0x10u;
+        c.ebx = 0u;
+        SetLow8(c.ebx, (c.eax == c.edx) ? 1u : 0u);
+        c.ebx = c.ebx << 9u;
+        c.edx = c.esp + c.ebx * 1 + 0x10u;
+        Push(c, c.edx);
+        Push(c, c.edi);
+        Push(c, c.eax);
+        c.eax = c.ecx;
+        CallAt(c, 0x0023BB70, 0x0023CC17);
+        c.ecx = R32(c.edi);
+        c.esp = c.esp + 0xCu;
+        if (c.ecx == 0) goto loc_0023CC6A;
+    }
+    c.ebx = 0u;
+    if (int32_t(c.ebp) <= 0) goto loc_0023CC53;
+loc_0023CC26:
+    c.edx = 0u;
+    c.ecx = c.esp + 0x10u;
+    SetLow8(c.edx, (c.eax == c.ecx) ? 1u : 0u);
+    c.edx = c.edx << 9u;
+    c.ecx = c.esp + c.edx * 1 + 0x10u;
+    Push(c, c.ecx);
+    Push(c, c.edi);
+    Push(c, c.eax);
+    c.eax = c.esi;
+    CallAt(c, 0x0023BB70, 0x0023CC42);
+    c.ecx = R32(c.edi);
+    c.esp = c.esp + 0xCu;
+    if (c.ecx == 0) goto loc_0023CC6A;
+    c.ebx = c.ebx + 1u;
+    c.esi = c.esi + 0x14u;
+    if (int32_t(c.ebx) < int32_t(c.ebp)) goto loc_0023CC26;
+loc_0023CC53:
+    Push(c, c.eax);
+    c.eax = R32(c.edi);
+    Push(c, c.edi);
+    CallAt(c, 0x00238C50, 0x0023CC5C);
+    c.esp = c.esp + 0x8u;
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebp = Pop(c);
+    c.ebx = Pop(c);
+    c.esp = c.esp + 0x400u;
+    return Ret(c);
+loc_0023CC6A:
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebp = Pop(c);
+    c.eax = 0u;
+    c.ebx = Pop(c);
+    c.esp = c.esp + 0x400u;
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+
+DECOMP_FUNC(002374A0) { decomp::R_CheckCvarRange(ctx); }
+DECOMP_FUNC(0023CB30) { decomp::R_ClipFrustumToPortal(ctx); }
+
+// ---- from a3_r8.cpp ----
+// Small renderer, physics, game and client game helpers in 0x220000-0x29FFFF (batch r8),
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/a3_r8.h, autotest.py) and in play where reached.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// R_ResetRenderStates (00224970): the device's vertex and pixel shaders unset, the cached shader constants
+// (0x903C08.., 0x903C88..) cleared, the textures reset (0x6A6C0); when signed in and online the session's presence
+// sent (0xD35A4); the screen size constant (0x903C70, 0x903C74) set in shader constant 0, the constant mode set to
+// 0x11, the render states set up again (nglInitRenderStates) and 0x76470 run
+void R_ResetRenderStates(X86Context& c) {
+    Push(c, c.ebp);
+    c.ebp = c.esp;
+    c.esp = c.esp & 0xFFFFFFF0u;
+    c.esp = c.esp - 0x1Cu;
+    Push(c, c.ebx);
+    c.ebx = 0u;
+    Push(c, c.ebx);
+    CallAt(c, 0x003E72B0, 0x00224982);
+    Push(c, c.ebx);
+    CallAt(c, 0x003E7820, 0x00224988);
+    Push(c, c.ebx);
+    Push(c, c.ebx);
+    Push(c, c.ebx);
+    W32(0x903C08u, c.ebx);
+    W32(0x903C0Cu, c.ebx);
+    W32(0x903C10u, c.ebx);
+    W32(0x903C88u, c.ebx);
+    W32(0x903C8Cu, c.ebx);
+    W32(0x903C90u, c.ebx);
+    CallAt(c, 0x003E7620, 0x002249B4);
+    CallAt(c, 0x0006A6C0, 0x002249B9);
+    c.eax = R32(0x95F6FCu);
+    if (c.eax == c.ebx) goto loc_002249E8;
+    if (uint32_t(R8(0x95F538u)) != (c.ebx & 0xFF)) goto loc_002249E8;
+    if ((uint32_t(R8(c.eax + 0x442Cu)) & 0x1u) == 0) goto loc_002249E8;
+    if (uint32_t(R8(c.eax + 0x44CBu)) == (c.ebx & 0xFF)) goto loc_002249E8;
+    c.ecx = R32(c.eax + 0x28u);
+    c.edx = R32(c.eax + 0x14u);
+    Push(c, c.ecx);
+    Push(c, c.edx);
+    CallAt(c, 0x000D35A4, 0x002249E8);
+loc_002249E8:
+    LoadSS(c, 0, R32(0x903C74u));
+    W32(c.esp + 0x1Cu, c.xmm[0].u[0]);
+    LoadSS(c, 0, R32(0x903C70u));
+    W32(c.esp + 0x18u, c.xmm[0].u[0]);
+    c.xmm[0] = X86Xmm{};
+    W32(c.esp + 0x14u, c.xmm[0].u[0]);
+    W32(c.esp + 0x10u, c.xmm[0].u[0]);
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); c.xmm[0] = kernel::G<X86Xmm>(ea); }
+    c.edx = c.esp + 0x10u;
+    c.ecx = 0u;
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }
+    CallAt(c, 0x003E7440, 0x00224A28);
+    Push(c, 0x11u);
+    CallAt(c, 0x003E7050, 0x00224A2F);
+    c.ecx = 0x902F08u;
+    CallAt(c, 0x00075ED0, 0x00224A39);
+    Push(c, c.ebx);
+    CallAt(c, 0x00076470, 0x00224A3F);
+    c.esp = c.esp + 0x4u;
+    c.ebx = Pop(c);
+    c.esp = c.ebp;
+    c.ebp = Pop(c);
+    return Ret(c);
+}
+
+// RE_BeginFrame (0023BD90): once the renderer is registered (0x95E390): the frame count (0x95E398) raised, a new
+// frame begun (0x64690), the shader clock advanced (0x45640 by 0x8DDAA0), the fog colour read and the screen cleared
+// to it (nglSetClearColor), and the viewport set to the whole 640x480 screen (0x61B70)
+void RE_BeginFrame(X86Context& c) {
+    Push(c, c.ebp);
+    c.ebp = c.esp;
+    c.esp = c.esp & 0xFFFFFFF0u;
+    c.esp = c.esp - 0x20u;
+    c.eax = R32(0x95E390u);
+    if (c.eax != 0) {
+        LoadSS(c, 1, R32(0x95E424u));
+        c.edx = R32(0x95E398u);
+        LoadSS(c, 0, R32(0x95E41Cu));
+        W32(c.esp + 0x8u, c.xmm[1].u[0]);
+        LoadSS(c, 1, R32(0x95E420u));
+        c.edx = c.edx + 1u;
+        W32(c.esp + 0xCu, c.xmm[0].u[0]);
+        W32(c.esp + 0x4u, c.xmm[1].u[0]);
+        W32(c.esp, c.xmm[0].u[0]);
+        { uint32_t ea = (uint32_t)(c.esp); c.xmm[0] = kernel::G<X86Xmm>(ea); }
+        W32(0x95E398u, c.edx);
+        { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }
+        CallAt(c, 0x00064690, 0x0023BDF0);
+        c.eax = R32(0x8DDAA0u);
+        Push(c, c.eax);
+        c.ecx = c.esp + 0x14u;
+        Push(c, c.ecx);
+        CallAt(c, 0x00045640, 0x0023BE00);
+        Push(c, 0x3u);
+        CallAt(c, 0x0005E430, 0x0023BE07);
+        c.edx = c.esp + 0xCu;
+        Push(c, c.edx);
+        CallAt(c, 0x000456F0, 0x0023BE11);
+        c.eax = R32(c.esp + 0x18u);
+        c.ecx = R32(c.esp + 0x14u);
+        c.edx = R32(c.esp + 0x10u);
+        Push(c, 0x0u);
+        Push(c, c.eax);
+        Push(c, c.ecx);
+        Push(c, c.edx);
+        CallAt(c, 0x0005EAA0, 0x0023BE27);
+        Push(c, 0x3F800000u);
+        CallAt(c, 0x0005E450, 0x0023BE31);
+        CallAt(c, 0x00064650, 0x0023BE36);
+        c.xmm[0].f[0] = float(int32_t(c.eax));
+        c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EB20u);
+        c.esp = c.esp + 0x20u;
+        W32(c.esp, c.xmm[0].u[0]);
+        CallAt(c, 0x00064640, 0x0023BE4F);
+        Push(c, c.ecx);
+        c.xmm[0].f[0] = float(int32_t(c.eax));
+        c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EB20u);
+        W32(c.esp, c.xmm[0].u[0]);
+        Push(c, 0x0u);
+        Push(c, 0x0u);
+        CallAt(c, 0x00061B70, 0x0023BE6A);
+        c.esp = c.esp + 0x10u;
+    }
+    c.esp = c.ebp;
+    c.ebp = Pop(c);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+
+DECOMP_FUNC(00224970) { decomp::R_ResetRenderStates(ctx); }
+DECOMP_FUNC(0023BD90) { decomp::RE_BeginFrame(ctx); }
+
+// ---- from eng_small6.cpp ----
+// Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/eng_small6.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// R_RegisterModelFromZone (002D8780): a model registered (R_RegisterModel) from the argument with the zone (0x95F638
+// +0x34) and 0x95F6AC into esi; returned (in: ESI)
+void R_RegisterModelFromZone(X86Context& c) {
+    c.eax = R32(0x95F638u);
+    c.ecx = R32(c.eax + 0x34u);
+    c.edx = R32(0x95F6ACu);
+    c.eax = R32(c.esp + 0x4u);
+    Push(c, c.ecx);
+    Push(c, c.esi);
+    Push(c, c.edx);
+    CallAt(c, 0x00241F40, 0x002D879A);
+    c.eax = c.esi;
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002D8780) { decomp::R_RegisterModelFromZone(ctx); }
+
+// ---- from g_small6.cpp ----
+// Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/g_small6.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
+// bit 1 is always set, sf and af clear)
+inline uint32_t LahfOf(double a, double b) {
+    const bool un = a != a || b != b;
+    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
+}
+// the parity flag: set when the low byte of a result has an even number of bits set
+inline bool EvenParity(uint32_t v) {
+    v &= 0xFF;
+    v ^= v >> 4;
+    v ^= v >> 2;
+    v ^= v >> 1;
+    return !(v & 1);
+}
+
+// R_SetGlobal8DB1A8 (00234C80): eax stored at 0x8DB1A8 (in: EAX)
+void R_SetGlobal8DB1A8(X86Context& c) {
+    W32(0x8DB1A8u, c.eax);
+    return Ret(c);
+}
+
+// R_ReturnZero_234C90 (00234C90): returns 0
+void R_ReturnZero_234C90(X86Context& c) {
+    c.eax = 0u;
+    return Ret(c);
+}
+
+// R_SetFogScale (00235270): 0x95E514 set: 0x83EB7C when bit 0 of 0x95E600 is set, else the scene's +0x1C, or
+// 0x83EB78 when that is 0
+void R_SetFogScale(X86Context& c) {
+    if ((uint32_t(R8(0x95E600u)) & 0x1u) != 0) {
+        LoadSS(c, 0, R32(0x83EB7Cu));
+        W32(0x95E514u, c.xmm[0].u[0]);
+        return Ret(c);
+    }
+    c.ecx = R32(0x95E378u);
+    LoadSS(c, 0, R32(c.ecx + 0x1Cu));
+    SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], F(0x83EAFCu)));
+    if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {
+        W32(0x95E514u, c.xmm[0].u[0]);
+        return Ret(c);
+    }
+    LoadSS(c, 0, R32(0x83EB78u));
+    W32(0x95E514u, c.xmm[0].u[0]);
+    return Ret(c);
+}
+
+// R_SubtractHeader (00235AA0): eax - 0x80 (in: EAX)
+void R_SubtractHeader(X86Context& c) {
+    c.eax = c.eax + 0xFFFFFF80u;
+    return Ret(c);
+}
+
+// R_ClearRecord18 (00235AB0): 0x18 words at edx cleared; edx returned (in: EDX)
+void R_ClearRecord18(X86Context& c) {
+    Push(c, c.edi);
+    c.eax = 0u;
+    c.ecx = 0x18u;
+    c.edi = c.edx;
+    x86_rep_stos(c, kernel::g_base, 4);
+    c.eax = c.edx;
+    c.edi = Pop(c);
+    return Ret(c);
+}
+
+// R_ClearField108 (00236250): the word at eax+0x108 cleared (in: EAX)
+void R_ClearField108(X86Context& c) {
+    W32(c.eax + 0x108u, 0x0u);
+    return Ret(c);
+}
+
+// R_GetByte2F (002363B0): the byte at eax+0x2F (in: EAX)
+void R_GetByte2F(X86Context& c) {
+    c.eax = uint32_t(R8(c.eax + 0x2Fu));
+    return Ret(c);
+}
+
+// R_GetFirstWord_2363C0 (002363C0): the word at eax (in: EAX)
+void R_GetFirstWord_2363C0(X86Context& c) {
+    c.eax = R32(c.eax);
+    return Ret(c);
+}
+
+// R_NoMoreSurfaces_GetName (002363E0): returns the name "NoMoreSurfaces" (0x83C570)
+void R_NoMoreSurfaces_GetName(X86Context& c) {
+    c.eax = 0x83C570u;
+    return Ret(c);
+}
+
+// R_ReturnZero_2363F0 (002363F0): returns 0
+void R_ReturnZero_2363F0(X86Context& c) {
+    c.eax = 0u;
+    return Ret(c);
+}
+
+// R_ReturnZero_236400 (00236400): returns 0
+void R_ReturnZero_236400(X86Context& c) {
+    c.eax = 0u;
+    return Ret(c);
+}
+
+// R_ReturnOne_236450 (00236450): returns 1
+void R_ReturnOne_236450(X86Context& c) {
+    c.eax = 0x1u;
+    return Ret(c);
+}
+
+// R_GetByte2E (00236470): the byte at eax+0x2E (in: EAX)
+void R_GetByte2E(X86Context& c) {
+    c.eax = uint32_t(R8(c.eax + 0x2Eu));
+    return Ret(c);
+}
+
+// R_GetShort06 (002365A0): the signed short at eax+6 (in: EAX)
+void R_GetShort06(X86Context& c) {
+    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.eax + 0x6u)))));
+    return Ret(c);
+}
+
+// R_GetField18 (002365B0): the word at eax+0x18 (in: EAX)
+void R_GetField18(X86Context& c) {
+    c.eax = R32(c.eax + 0x18u);
+    return Ret(c);
+}
+
+// R_GetField24 (002365C0): the word at eax+0x24 (in: EAX)
+void R_GetField24(X86Context& c) {
+    c.eax = R32(c.eax + 0x24u);
+    return Ret(c);
+}
+
+// R_GetField20 (002365D0): the word at eax+0x20 (in: EAX)
+void R_GetField20(X86Context& c) {
+    c.eax = R32(c.eax + 0x20u);
+    return Ret(c);
+}
+
+// R_GetByte00 (00236650): the byte at eax (in: EAX)
+void R_GetByte00(X86Context& c) {
+    c.eax = uint32_t(R8(c.eax));
+    return Ret(c);
+}
+
+// R_GetShort04 (00236660): the signed short at eax+4 (in: EAX)
+void R_GetShort04(X86Context& c) {
+    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.eax + 0x4u)))));
+    return Ret(c);
+}
+
+// R_GetShort02 (00236670): the signed short at eax+2 (in: EAX)
+void R_GetShort02(X86Context& c) {
+    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.eax + 0x2u)))));
+    return Ret(c);
+}
+
+// R_NoSurfaces_GetName (00236680): returns the name "NoSurfaces" (0x83C5CC)
+void R_NoSurfaces_GetName(X86Context& c) {
+    c.eax = 0x83C5CCu;
+    return Ret(c);
+}
+
+// R_ReturnZero_2366A0 (002366A0): returns 0
+void R_ReturnZero_2366A0(X86Context& c) {
+    c.eax = 0u;
+    return Ret(c);
+}
+
+// R_SetGlobal95F6A8 (002366B0): eax stored at 0x95F6A8 (in: EAX)
+void R_SetGlobal95F6A8(X86Context& c) {
+    W32(0x95F6A8u, c.eax);
+    return Ret(c);
+}
+
+// R_SetXModelCheckCvar (002366C0): the cl_xmodelcheck cvar pointer (0x8DB11C) set from eax (in: EAX)
+void R_SetXModelCheckCvar(X86Context& c) {
+    W32(0x8DB11Cu, c.eax);
+    return Ret(c);
+}
+
+// R_SetWorldFogEnabled (00236A90): the world fog switch (0x8DB100) set from eax (in: EAX)
+void R_SetWorldFogEnabled(X86Context& c) {
+    W32(0x8DB100u, c.eax);
+    return Ret(c);
+}
+
+// RE_BeginRegistration (0023F0C0): the renderer set up (R_Init), the 0x28-word config copied to the argument, three
+// settings kept and a stretch pic drawn (RE_StretchPic)
+void RE_BeginRegistration(X86Context& c) {
+    Push(c, c.esi);
+    Push(c, c.edi);
+    CallAt(c, 0x0023D8A0, 0x0023F0C7);
+    c.edi = R32(c.esp + 0xCu);
+    c.eax = R32(0x95E628u);
+    c.edx = R32(0x95E738u);
+    Push(c, 0x0u);
+    Push(c, 0x3F800000u);
+    Push(c, 0x3F800000u);
+    Push(c, 0x0u);
+    Push(c, 0x0u);
+    Push(c, 0x0u);
+    Push(c, 0x0u);
+    c.ecx = 0x28u;
+    c.esi = 0x95E740u;
+    x86_rep_movs(c, kernel::g_base, 4);
+    c.ecx = R32(0x95E60Cu);
+    Push(c, 0x0u);
+    Push(c, 0x0u);
+    W32(0x95E6BCu, c.eax);
+    W32(0x95E710u, c.ecx);
+    W32(0x95E6F4u, c.edx);
+    W32(0x95E390u, 0x1u);
+    CallAt(c, 0x002360F0, 0x0023F120);
+    c.esp = c.esp + 0x24u;
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    return Ret(c);
+}
+
+// R_ClearGlobal94D4D8 (00247C70): the word at 0x94D4D8 cleared
+void R_ClearGlobal94D4D8(X86Context& c) {
+    W32(0x94D4D8u, 0x0u);
+    return Ret(c);
+}
+
+// R_SetGlobal8DB08C (002483A0): eax stored at 0x8DB08C (in: EAX)
+void R_SetGlobal8DB08C(X86Context& c) {
+    W32(0x8DB08Cu, c.eax);
+    return Ret(c);
+}
+
+// R_ReturnZeroShort (00248450): returns 0 in ax
+void R_ReturnZeroShort(X86Context& c) {
+    SetLow16(c.eax, 0u);
+    return Ret(c);
+}
+
+// R_ReturnZero_248610 (00248610): returns 0
+void R_ReturnZero_248610(X86Context& c) {
+    c.eax = 0u;
+    return Ret(c);
+}
+
+// R_ReturnZero_2488C0 (002488C0): returns 0
+void R_ReturnZero_2488C0(X86Context& c) {
+    c.eax = 0u;
+    return Ret(c);
+}
+
+// R_ClearFirstWord_248B80 (00248B80): the word at eax cleared (in: EAX)
+void R_ClearFirstWord_248B80(X86Context& c) {
+    W32(c.eax, 0x0u);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00234C80) { decomp::R_SetGlobal8DB1A8(ctx); }
+DECOMP_FUNC(00234C90) { decomp::R_ReturnZero_234C90(ctx); }
+DECOMP_FUNC(00235270) { decomp::R_SetFogScale(ctx); }
+DECOMP_FUNC(00235AA0) { decomp::R_SubtractHeader(ctx); }
+DECOMP_FUNC(00235AB0) { decomp::R_ClearRecord18(ctx); }
+DECOMP_FUNC(00236250) { decomp::R_ClearField108(ctx); }
+DECOMP_FUNC(002363B0) { decomp::R_GetByte2F(ctx); }
+DECOMP_FUNC(002363C0) { decomp::R_GetFirstWord_2363C0(ctx); }
+DECOMP_FUNC(002363E0) { decomp::R_NoMoreSurfaces_GetName(ctx); }
+DECOMP_FUNC(002363F0) { decomp::R_ReturnZero_2363F0(ctx); }
+DECOMP_FUNC(00236400) { decomp::R_ReturnZero_236400(ctx); }
+DECOMP_FUNC(00236450) { decomp::R_ReturnOne_236450(ctx); }
+DECOMP_FUNC(00236470) { decomp::R_GetByte2E(ctx); }
+DECOMP_FUNC(002365A0) { decomp::R_GetShort06(ctx); }
+DECOMP_FUNC(002365B0) { decomp::R_GetField18(ctx); }
+DECOMP_FUNC(002365C0) { decomp::R_GetField24(ctx); }
+DECOMP_FUNC(002365D0) { decomp::R_GetField20(ctx); }
+DECOMP_FUNC(00236650) { decomp::R_GetByte00(ctx); }
+DECOMP_FUNC(00236660) { decomp::R_GetShort04(ctx); }
+DECOMP_FUNC(00236670) { decomp::R_GetShort02(ctx); }
+DECOMP_FUNC(00236680) { decomp::R_NoSurfaces_GetName(ctx); }
+DECOMP_FUNC(002366A0) { decomp::R_ReturnZero_2366A0(ctx); }
+DECOMP_FUNC(002366B0) { decomp::R_SetGlobal95F6A8(ctx); }
+DECOMP_FUNC(002366C0) { decomp::R_SetXModelCheckCvar(ctx); }
+DECOMP_FUNC(00236A90) { decomp::R_SetWorldFogEnabled(ctx); }
+DECOMP_FUNC(0023F0C0) { decomp::RE_BeginRegistration(ctx); }
+DECOMP_FUNC(00247C70) { decomp::R_ClearGlobal94D4D8(ctx); }
+DECOMP_FUNC(002483A0) { decomp::R_SetGlobal8DB08C(ctx); }
+DECOMP_FUNC(00248450) { decomp::R_ReturnZeroShort(ctx); }
+DECOMP_FUNC(00248610) { decomp::R_ReturnZero_248610(ctx); }
+DECOMP_FUNC(002488C0) { decomp::R_ReturnZero_2488C0(ctx); }
+DECOMP_FUNC(00248B80) { decomp::R_ClearFirstWord_248B80(ctx); }
+
+// ---- from qcom_small6.cpp ----
+// Small memory context, stream, common, math and cvar helpers in 0x28C000-0x29FFFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/qcom_small6.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Res_Destruct_296650 (00296650): the vtable set to 0x83765C, then on to ResourceManager_Destruct (in: ECX)
+void Res_Destruct_296650(X86Context& c) {
+    W32(c.ecx, 0x83765Cu);
+    return Jump(c, 0x0028D7D0);
+}
+
+// Res_Construct_296660 (00296660): a resource (edx) registered in the list at 0x9719F8 when it has room (20), its
+// 0x63 words cleared and its vtable set to 0x837668; returned (in: EDX)
+void Res_Construct_296660(X86Context& c) {
+    W32(c.edx, 0x838220u);
+    c.eax = R32(0x9719F8u);
+    if (int32_t(c.eax) < int32_t(0x14u)) {
+        W32(c.eax * 4 + 0x9719FCu, c.edx);
+        W32(0x9719F8u, R32(0x9719F8u) + 1u);
+    }
+    Push(c, c.edi);
+    c.eax = 0u;
+    c.edi = c.edx + 0x4u;
+    c.ecx = 0x63u;
+    x86_rep_stos(c, kernel::g_base, 4);
+    W32(c.edx, 0x837668u);
+    c.eax = c.edx;
+    c.edi = Pop(c);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00296650) { decomp::Res_Destruct_296650(ctx); }
+DECOMP_FUNC(00296660) { decomp::Res_Construct_296660(ctx); }

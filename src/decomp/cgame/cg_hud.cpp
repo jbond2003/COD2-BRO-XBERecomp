@@ -3,6 +3,7 @@
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
+#include <cmath>
 
 // ---- from cg_hud.cpp ----
 // The client game's HUD, decompiled. Adapted from cgame.cpp of SmokeDoggy044's CoD2 BRO custom engine
@@ -2325,3 +2326,152 @@ DECOMP_FUNC(00311430) { HudCompWeaponName_Draw_mixed_small6(ctx); }
 DECOMP_FUNC(00319030) { HudCompGrenadeCook_Update(ctx); }
 DECOMP_FUNC(00324140) { HudCompTankIcon_Setup_mixed_small6(ctx); }
 DECOMP_FUNC(00324330) { HudCompGrenadeCook_Setup(ctx); }
+
+// ---- from a1_r26.cpp ----
+// Agent 1, round 26: small front end functions (0x30BE60-0x338960): menu and dialog callbacks, save and profile
+// storage checks, bonus image loaders, UI text, picture and HUD element methods, pause screen unpausing and the
+// launch loading screen.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0) where
+// it names them; the others are named from what the code does. The code is rebuilt from the game's own code.
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from): every register the game's code sets is set the same way, pushes land where the game's do, calls are made
+// with the game's return addresses, and the branches are the game's. Methods take their object in ecx (thiscall)
+// unless a comment says otherwise; menu objects hang off the screens at [0x95F8F8]+4 (+0x3C, +0x40) and
+// [0x95F8FC]+4 (+0x1C), and the dialog manager is [0x95F900].
+//
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// HudManager_EmptyHook (00311AD0): empty HudManager virtual
+void HudManager_EmptyHook(X86Context& c) {
+    return Ret(c);  // 00311AD0 ret
+}
+
+// HudComponent_SetEnabled (00317590): sets the enabled byte and resets the timer fields when enabled
+void HudComponent_SetEnabled(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0x4u)));  // 00317590 mov al, byte ptr [esp+0x04]
+    c.edx = 0u;  // 00317594 xor edx, edx
+    ua = (c.eax & 0xFF); ub = (c.edx & 0xFF);
+    W8(c.ecx + 0x4u, uint8_t((c.eax & 0xFF)));  // 00317598 mov byte ptr [ecx+0x04], al
+    if (ua != ub) {  // 0031759B jz 0x003175A3
+        W8(c.ecx + 0x14u, uint8_t((c.edx & 0xFF)));  // 0031759D mov byte ptr [ecx+0x14], dl
+        W32(c.ecx + 0x10u, c.edx);  // 003175A0 mov [ecx+0x10], edx
+    }
+    return Ret(c, 0x4);  // 003175A3 ret 0x04
+}
+
+// HudManager_ScaleComponents (00318C90): applies a scale to the six HUD components
+void HudManager_ScaleComponents(X86Context& c) {
+    uint32_t ua = 0;
+    LoadSS(c, 0, R32(c.esp + 0x8u));  // 00318C90 movss xmm0, dword ptr [esp+0x08]
+    LoadSS(c, 2, R32(0x83EB58u));  // 00318C96 movss xmm2, dword ptr [0x0083EB58]
+    LoadSS(c, 3, R32(0x83EB80u));  // 00318C9E movss xmm3, dword ptr [0x0083EB80]
+    Push(c, c.ebx);  // 00318CA6 push ebx
+    SetLow8(c.ebx, uint32_t(R8(c.esp + 0x8u)));  // 00318CA7 mov bl, byte ptr [esp+0x08]
+    Push(c, c.ebp);  // 00318CAB push ebp
+    Push(c, c.esi);  // 00318CAC push esi
+    Push(c, c.edi);  // 00318CAD push edi
+    c.edi = c.ecx + 0x8u;  // 00318CAE lea edi, [ecx+0x08]
+    c.ebp = 0x6u;  // 00318CB1 mov ebp, 0x06
+loc_00318CB6:
+    ua = (c.ebx & 0xFF);
+    c.edx = R32(c.edi);  // 00318CB8 mov edx, [edi]
+    c.xmm[1] = c.xmm[2];  // 00318CBA movaps xmm1, xmm2
+    if (ua == 0) {  // 00318CBD jnz 0x00318CC2
+        c.xmm[1] = c.xmm[3];  // 00318CBF movaps xmm1, xmm3
+    }
+    c.eax = R32(c.edx + 0x28u);  // 00318CC2 mov eax, [edx+0x28]
+    c.esi = 0u;  // 00318CC5 xor esi, esi
+    if (int32_t(c.eax) == 0) goto loc_00318D36;  // 00318CC9 jbe 0x00318D36
+    goto loc_00318CD0;  // 00318CCB jmp 0x00318CD0
+loc_00318CD0:
+    c.eax = R32(c.edx + 0x20u);  // 00318CD0 mov eax, [edx+0x20]
+    c.eax = R32(c.eax + c.esi * 4);  // 00318CD3 mov eax, [eax+esi*4]
+    LoadSS(c, 4, R32(c.eax + 0x40u));  // 00318CD6 movss xmm4, dword ptr [eax+0x40]
+    c.xmm[4].f[0] = c.xmm[4].f[0] - c.xmm[0].f[0];  // 00318CDB subss xmm4, xmm0
+    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[1].f[0];  // 00318CDF mulss xmm4, xmm1
+    c.xmm[4].f[0] = c.xmm[4].f[0] + c.xmm[0].f[0];  // 00318CE3 addss xmm4, xmm0
+    W32(c.eax + 0x40u, c.xmm[4].u[0]);  // 00318CE7 movss [eax+0x40], xmm4
+    LoadSS(c, 4, R32(c.eax + 0x54u));  // 00318CEC movss xmm4, dword ptr [eax+0x54]
+    c.xmm[4].f[0] = c.xmm[4].f[0] - c.xmm[0].f[0];  // 00318CF1 subss xmm4, xmm0
+    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[1].f[0];  // 00318CF5 mulss xmm4, xmm1
+    c.xmm[4].f[0] = c.xmm[4].f[0] + c.xmm[0].f[0];  // 00318CF9 addss xmm4, xmm0
+    W32(c.eax + 0x54u, c.xmm[4].u[0]);  // 00318CFD movss [eax+0x54], xmm4
+    LoadSS(c, 4, R32(c.eax + 0x68u));  // 00318D02 movss xmm4, dword ptr [eax+0x68]
+    c.xmm[4].f[0] = c.xmm[4].f[0] - c.xmm[0].f[0];  // 00318D07 subss xmm4, xmm0
+    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[1].f[0];  // 00318D0B mulss xmm4, xmm1
+    c.xmm[4].f[0] = c.xmm[4].f[0] + c.xmm[0].f[0];  // 00318D0F addss xmm4, xmm0
+    W32(c.eax + 0x68u, c.xmm[4].u[0]);  // 00318D13 movss [eax+0x68], xmm4
+    LoadSS(c, 4, R32(c.eax + 0x7Cu));  // 00318D18 movss xmm4, dword ptr [eax+0x7C]
+    c.xmm[4].f[0] = c.xmm[4].f[0] - c.xmm[0].f[0];  // 00318D1D subss xmm4, xmm0
+    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[1].f[0];  // 00318D21 mulss xmm4, xmm1
+    c.xmm[4].f[0] = c.xmm[4].f[0] + c.xmm[0].f[0];  // 00318D25 addss xmm4, xmm0
+    W32(c.eax + 0x7Cu, c.xmm[4].u[0]);  // 00318D29 movss [eax+0x7C], xmm4
+    c.eax = R32(c.edx + 0x28u);  // 00318D2E mov eax, [edx+0x28]
+    c.esi = c.esi + 1u;  // 00318D31 inc esi
+    if (c.esi < c.eax) goto loc_00318CD0;  // 00318D34 jb 0x00318CD0
+loc_00318D36:
+    LoadSS(c, 4, R32(c.edx + 0x14u));  // 00318D36 movss xmm4, dword ptr [edx+0x14]
+    c.xmm[4].f[0] = c.xmm[4].f[0] - c.xmm[0].f[0];  // 00318D3B subss xmm4, xmm0
+    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[1].f[0];  // 00318D3F mulss xmm4, xmm1
+    c.edi = c.edi + 0x4u;  // 00318D43 add edi, 0x04
+    c.ebp = c.ebp - 1u;  // 00318D46 dec ebp
+    ua = c.ebp;
+    c.xmm[4].f[0] = c.xmm[4].f[0] + c.xmm[0].f[0];  // 00318D47 addss xmm4, xmm0
+    W32(c.edx + 0x14u, c.xmm[4].u[0]);  // 00318D4B movss [edx+0x14], xmm4
+    if (ua != 0) goto loc_00318CB6;  // 00318D50 jnz 0x00318CB6
+    c.edx = R32(c.ecx + 0x20u);  // 00318D56 mov edx, [ecx+0x20]
+    c.edi = Pop(c);  // 00318D59 pop edi
+    c.esi = Pop(c);  // 00318D5A pop esi
+    c.ebp = Pop(c);  // 00318D5B pop ebp
+    ua = (c.ebx & 0xFF);
+    c.ebx = Pop(c);  // 00318D5E pop ebx
+    c.xmm[1] = c.xmm[2];  // 00318D5F movaps xmm1, xmm2
+    if (ua == 0) {  // 00318D62 jnz 0x00318D67
+        c.xmm[1] = c.xmm[3];  // 00318D64 movaps xmm1, xmm3
+    }
+    c.eax = R32(c.edx + 0x28u);  // 00318D67 mov eax, [edx+0x28]
+    c.ecx = 0u;  // 00318D6A xor ecx, ecx
+    if (int32_t(c.eax) == 0) goto loc_00318DD6;  // 00318D6E jbe 0x00318DD6
+loc_00318D70:
+    c.eax = R32(c.edx + 0x20u);  // 00318D70 mov eax, [edx+0x20]
+    c.eax = R32(c.eax + c.ecx * 4);  // 00318D73 mov eax, [eax+ecx*4]
+    LoadSS(c, 2, R32(c.eax + 0x40u));  // 00318D76 movss xmm2, dword ptr [eax+0x40]
+    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[0].f[0];  // 00318D7B subss xmm2, xmm0
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 00318D7F mulss xmm2, xmm1
+    c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[0].f[0];  // 00318D83 addss xmm2, xmm0
+    W32(c.eax + 0x40u, c.xmm[2].u[0]);  // 00318D87 movss [eax+0x40], xmm2
+    LoadSS(c, 2, R32(c.eax + 0x54u));  // 00318D8C movss xmm2, dword ptr [eax+0x54]
+    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[0].f[0];  // 00318D91 subss xmm2, xmm0
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 00318D95 mulss xmm2, xmm1
+    c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[0].f[0];  // 00318D99 addss xmm2, xmm0
+    W32(c.eax + 0x54u, c.xmm[2].u[0]);  // 00318D9D movss [eax+0x54], xmm2
+    LoadSS(c, 2, R32(c.eax + 0x68u));  // 00318DA2 movss xmm2, dword ptr [eax+0x68]
+    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[0].f[0];  // 00318DA7 subss xmm2, xmm0
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 00318DAB mulss xmm2, xmm1
+    c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[0].f[0];  // 00318DAF addss xmm2, xmm0
+    W32(c.eax + 0x68u, c.xmm[2].u[0]);  // 00318DB3 movss [eax+0x68], xmm2
+    LoadSS(c, 2, R32(c.eax + 0x7Cu));  // 00318DB8 movss xmm2, dword ptr [eax+0x7C]
+    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[0].f[0];  // 00318DBD subss xmm2, xmm0
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 00318DC1 mulss xmm2, xmm1
+    c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[0].f[0];  // 00318DC5 addss xmm2, xmm0
+    W32(c.eax + 0x7Cu, c.xmm[2].u[0]);  // 00318DC9 movss [eax+0x7C], xmm2
+    c.eax = R32(c.edx + 0x28u);  // 00318DCE mov eax, [edx+0x28]
+    c.ecx = c.ecx + 1u;  // 00318DD1 inc ecx
+    if (c.ecx < c.eax) goto loc_00318D70;  // 00318DD4 jb 0x00318D70
+loc_00318DD6:
+    LoadSS(c, 2, R32(c.edx + 0x14u));  // 00318DD6 movss xmm2, dword ptr [edx+0x14]
+    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[0].f[0];  // 00318DDB subss xmm2, xmm0
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 00318DDF mulss xmm2, xmm1
+    c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[0].f[0];  // 00318DE3 addss xmm2, xmm0
+    W32(c.edx + 0x14u, c.xmm[2].u[0]);  // 00318DE7 movss [edx+0x14], xmm2
+    return Ret(c, 0x8);  // 00318DEC ret 0x08
+}
+}  // namespace
+DECOMP_FUNC(00311AD0) { decomp::HudManager_EmptyHook(ctx); }
+DECOMP_FUNC(00317590) { decomp::HudComponent_SetEnabled(ctx); }
+DECOMP_FUNC(00318C90) { decomp::HudManager_ScaleComponents(ctx); }

@@ -9269,3 +9269,270 @@ void CM_BoxFilterList(X86Context& c) {
 }  // namespace
 // esi the output, edi the input; mins, maxs and the mask on the stack (cdecl)
 DECOMP_FUNC(002C0EC0) { decomp::CM_BoxFilterList(ctx); }
+
+// ---- from a3_r10.cpp ----
+// Small common, client, server and winding helpers in 0x2A0000-0x2F3FFF (batch r10),
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/a3_r10.h, autotest.py) and in play where reached.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// ChopWinding (002C7550): Q3's ChopWinding: a winding (esi) clipped by the plane of the arguments (0x2C1690, epsilon
+// 0.1), the original and the back part freed (with the warning when already freed), the front part returned (in:
+// ESI)
+void ChopWinding(X86Context& c) {
+    c.edx = R32(c.esp + 0x8u);
+    LoadSS(c, 1, R32(0x83EBF8u));
+    c.esp = c.esp - 0x8u;
+    c.eax = c.esp + 0x4u;
+    Push(c, c.eax);
+    c.eax = R32(c.esp + 0x10u);
+    c.ecx = c.esp + 0x4u;
+    Push(c, c.ecx);
+    Push(c, c.edx);
+    Push(c, c.eax);
+    Push(c, c.esi);
+    CallAt(c, 0x002C1690, 0x002C7575);
+    c.eax = R32(c.esi);
+    c.esp = c.esp + 0x14u;
+    if (c.eax == 0xDEADDEADu) {
+        Push(c, 0x833ED0u);
+        Push(c, 0x0u);
+        CallAt(c, 0x002938F0, 0x002C758D);
+        c.esp = c.esp + 0x8u;
+    }
+    c.ecx = R32(0x927B28u);
+    c.ecx = c.ecx - 1u;
+    Push(c, c.esi);
+    W32(c.esi, 0xDEADDEADu);
+    W32(0x927B28u, c.ecx);
+    CallAt(c, 0x000428D0, 0x002C75A9);
+    c.eax = R32(c.esp + 0x8u);
+    c.esp = c.esp + 0x4u;
+    if (c.eax != 0) {
+        if (R32(c.eax) == 0xDEADDEADu) {
+            Push(c, 0x833ED0u);
+            Push(c, 0x0u);
+            CallAt(c, 0x002938F0, 0x002C75C8);
+            c.esp = c.esp + 0x8u;
+        }
+        c.edx = R32(0x927B28u);
+        c.edx = c.edx - 1u;
+        Push(c, c.eax);
+        W32(c.eax, 0xDEADDEADu);
+        W32(0x927B28u, c.edx);
+        CallAt(c, 0x000428D0, 0x002C75E4);
+        c.esp = c.esp + 0x4u;
+    }
+    c.eax = R32(c.esp);
+    c.esp = c.esp + 0x8u;
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002C7550) { decomp::ChopWinding(ctx); }
+
+// ---- from a3_r11.cpp ----
+// Empty functions (ret only) that nothing in the game refers to, in 0x220000-0x2F3FFF (batch r11),
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/a3_r11.h, autotest.py) and in play where reached.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+//
+// Every function here is a bare ret: an empty function that nothing in the game's code or data refers to (no call,
+// no jump, no table entry holds its address), left over from the libraries and source files linked in. Its role
+// cannot be told, so each is named by its module (from the decompiled functions around it) and its address.
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// CM_EmptyUnused_2AB0A0 (002AB0A0)
+void CM_EmptyUnused_2AB0A0(X86Context& c) {
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002AB0A0) { decomp::CM_EmptyUnused_2AB0A0(ctx); }
+
+// ---- from a3_r15.cpp ----
+// File system, cvar, command buffer, game spawn and asset loading functions with loops (batch r15),
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/a3_r15.h, autotest.py) and in play where reached.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// st(i) of the x87 stack
+inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+
+// Winding_Print (002AB290): Q3's pw: every point of a winding (ebx, count at +0) printed as "(%5.1f, %5.1f, %5.1f)"
+// (in: EBX, ECX)
+void Winding_Print(X86Context& c) {
+    c.eax = R32(c.ebx);
+    Push(c, c.edi);
+    c.edi = 0u;
+    if (int32_t(c.eax) <= 0) goto loc_002AB2CE;
+    Push(c, c.esi);
+    c.esi = c.ebx + 0x8u;
+    c.ecx = c.ecx;
+loc_002AB2A0:
+    x87_push(c, double(F(c.esi + 0x4u)));
+    c.esp = c.esp - 0x18u;
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }
+    x87_push(c, double(F(c.esi)));
+    { uint32_t ea = (uint32_t)(c.esp + 0x8u); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }
+    x87_push(c, double(F(c.esi + 0xFFFFFFFCu)));
+    { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }
+    Push(c, 0x833EF4u);
+    CallAt(c, 0x001EFC4D, 0x002AB2C0);
+    c.eax = R32(c.ebx);
+    c.esp = c.esp + 0x1Cu;
+    c.edi = c.edi + 1u;
+    c.esi = c.esi + 0xCu;
+    if (int32_t(c.edi) < int32_t(c.eax)) goto loc_002AB2A0;
+    c.esi = Pop(c);
+loc_002AB2CE:
+    c.edi = Pop(c);
+    return Ret(c);
+}
+
+// Cbuf_ExecuteText (002C63A0): Q3's Cbuf_ExecuteText: when 0 the text run now (its length set and 0x2C6140 called,
+// else Cbuf_Execute), 1 inserted (0x2AAB40), 2 appended (Cbuf_AddText), else "Cbuf_ExecuteText: bad exec_when" (in:
+// ECX)
+void Cbuf_ExecuteText(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(c.esp + 0x4u);
+    ua = c.eax; ub = 0x0u;
+    c.eax = c.eax - 0x0u;
+    if (ua != ub) {
+        c.eax = c.eax - 1u;
+        if (c.eax != 0) {
+            c.eax = c.eax - 1u;
+            if (c.eax != 0) {
+                W32(c.esp + 0x8u, 0x833CF4u);
+                W32(c.esp + 0x4u, 0x0u);
+                return Jump(c, 0x002938F0);
+            }
+            c.eax = R32(c.esp + 0x8u);
+            return Jump(c, 0x002AABB0);
+        }
+        c.eax = R32(c.esp + 0x8u);
+        return Jump(c, 0x002AAB40);
+    }
+    Push(c, c.ebx);
+    c.ebx = R32(c.esp + 0xCu);
+    if (c.ebx == 0) goto loc_002C63FA;
+    c.eax = c.ebx;
+    c.edx = c.eax + 0x1u;
+loc_002C63E4:
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));
+    c.eax = c.eax + 1u;
+    if ((c.ecx & 0xFF) != 0) goto loc_002C63E4;
+    ua = c.eax; ub = c.edx;
+    c.eax = c.eax - c.edx;
+    W32(c.esp + 0x8u, c.eax);
+    if (ua == ub) goto loc_002C63FA;
+    CallAt(c, 0x002C6140, 0x002C63F8);
+    c.ebx = Pop(c);
+    return Ret(c);
+loc_002C63FA:
+    c.ebx = Pop(c);
+    return Jump(c, 0x002C62B0);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002AB290) { decomp::Winding_Print(ctx); }
+DECOMP_FUNC(002C63A0) { decomp::Cbuf_ExecuteText(ctx); }
+
+// ---- from eng_small6.cpp ----
+// Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/eng_small6.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// CM_ResDestruct (002AFB70): the brush array (+0x190) freed (CM_BrushArray_Free) and the resource (edi) destructed
+// (vtable 0x832734, ResourceManager_Destruct) (in: EDI)
+void CM_ResDestruct(X86Context& c) {
+    Push(c, c.esi);
+    c.esi = c.edi + 0x190u;
+    W32(c.edi, 0x832734u);
+    CallAt(c, 0x0001FDA0, 0x002AFB82);
+    c.ecx = c.edi;
+    c.esi = Pop(c);
+    return Jump(c, 0x0028D7D0);
+}
+
+// CM_FreeHunk (002B2820): the map loading hunk (0x93E6B0) freed (Z_Free)
+void CM_FreeHunk(X86Context& c) {
+    c.eax = R32(0x93E6B0u);
+    Push(c, c.eax);
+    CallAt(c, 0x000428D0, 0x002B282B);
+    c.ecx = Pop(c);
+    return Ret(c);
+}
+
+// CM_PointLeafnumFromRoot (002C7540): CM_PointLeafnum_r from node 0
+void CM_PointLeafnumFromRoot(X86Context& c) {
+    c.eax = 0u;
+    return Jump(c, 0x002C1060);
+}
+
+// CM_QuadTreeTraceLeafs (002CC3C0): the leaf list at 0x960030 cleared, its buffer set to 0x9638C0 and filled
+// (CM_QuadTreeTraceLeafs_r); returned (in: EAX)
+void CM_QuadTreeTraceLeafs(X86Context& c) {
+    W32(0x960030u, 0x0u);
+    W32(0x960034u, 0x9638C0u);
+    c.ecx = R32(c.eax + 0x20u);
+    Push(c, c.ecx);
+    c.ecx = R32(c.esp + 0xCu);
+    c.edx = c.eax + 0x10u;
+    Push(c, c.edx);
+    c.edx = R32(c.esp + 0xCu);
+    Push(c, c.ecx);
+    Push(c, c.edx);
+    Push(c, 0x0u);
+    Push(c, c.eax);
+    CallAt(c, 0x002C6BF0, 0x002CC3EE);
+    c.esp = c.esp + 0x18u;
+    c.eax = 0x960030u;
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002AFB70) { decomp::CM_ResDestruct(ctx); }
+DECOMP_FUNC(002B2820) { decomp::CM_FreeHunk(ctx); }
+DECOMP_FUNC(002C7540) { decomp::CM_PointLeafnumFromRoot(ctx); }
+DECOMP_FUNC(002CC3C0) { decomp::CM_QuadTreeTraceLeafs(ctx); }

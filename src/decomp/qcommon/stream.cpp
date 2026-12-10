@@ -5162,3 +5162,1459 @@ void Stream_LoadScn(X86Context& c) {
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002EE680) { decomp::Stream_LoadScn(ctx); }
+
+// ---- from a3_r11.cpp ----
+// Empty functions (ret only) that nothing in the game refers to, in 0x220000-0x2F3FFF (batch r11),
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/a3_r11.h, autotest.py) and in play where reached.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+//
+// Every function here is a bare ret: an empty function that nothing in the game's code or data refers to (no call,
+// no jump, no table entry holds its address), left over from the libraries and source files linked in. Its role
+// cannot be told, so each is named by its module (from the decompiled functions around it) and its address.
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Stream_EmptyUnused_28BC40 (0028BC40): an empty function (ret only); nothing in the game's code or data refers to
+// it (no caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void Stream_EmptyUnused_28BC40(X86Context& c) {
+    return Ret(c);
+}
+
+// Stream_EmptyUnused_28BD90 (0028BD90): an empty function (ret only); nothing in the game's code or data refers to
+// it (no caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void Stream_EmptyUnused_28BD90(X86Context& c) {
+    return Ret(c);
+}
+
+// Stream_EmptyUnused_28BE00 (0028BE00): an empty function (ret only); nothing in the game's code or data refers to
+// it (no caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void Stream_EmptyUnused_28BE00(X86Context& c) {
+    return Ret(c);
+}
+
+// Stream_EmptyUnused_28C230 (0028C230): an empty function (ret only); nothing in the game's code or data refers to
+// it (no caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void Stream_EmptyUnused_28C230(X86Context& c) {
+    return Ret(c);
+}
+
+// Stream_EmptyUnused_28D040 (0028D040): an empty function (ret only); nothing in the game's code or data refers to
+// it (no caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
+// address
+void Stream_EmptyUnused_28D040(X86Context& c) {
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(0028BC40) { decomp::Stream_EmptyUnused_28BC40(ctx); }
+DECOMP_FUNC(0028BD90) { decomp::Stream_EmptyUnused_28BD90(ctx); }
+DECOMP_FUNC(0028BE00) { decomp::Stream_EmptyUnused_28BE00(ctx); }
+DECOMP_FUNC(0028C230) { decomp::Stream_EmptyUnused_28C230(ctx); }
+DECOMP_FUNC(0028D040) { decomp::Stream_EmptyUnused_28D040(ctx); }
+
+// ---- from a3_r12.cpp ----
+// Run-on parts and small renderer, client game, stream, effects command, network and server functions (batch r12),
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/a3_r12.h, autotest.py) and in play where reached.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Stream_AddZoneRawFile (0028EAA0): a raw file record {data, size} made (from the zone's memory context, else an
+// aligned heap block) and stored under the hash of the name's base name; returns the entry's value address (ret 0xC)
+// (in: ECX)
+void Stream_AddZoneRawFile(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebp);
+    c.ebp = c.esp;
+    c.esp = c.esp & 0xFFFFFFF8u;
+    c.esp = c.esp - 0x104u;
+    Push(c, c.ebx);
+    Push(c, c.esi);
+    Push(c, c.edi);
+    Push(c, c.eax);
+    c.ebx = c.ecx;
+    Push(c, 0x7Fu);
+    c.ecx = c.esp + 0x14u;
+    Push(c, c.ecx);
+    c.edx = c.esp + 0x1Cu;
+    Push(c, c.edx);
+    CallAt(c, 0x000442E0, 0x0028EAC3);
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0x1Cu)));
+    c.esp = c.esp + 0x10u;
+    W8(c.esp + 0x8Fu, uint8_t((c.eax & 0xFF)));
+    Push(c, 0x1u);
+    c.esi = c.esp + 0x94u;
+    c.eax = c.esp + 0x14u;
+    CallAt(c, 0x0001F040, 0x0028EAE3);
+    ua = c.ebx; ub = 0xFFFFFFFFu;
+    c.ecx = 0x20u;
+    c.esi = c.eax;
+    c.edi = c.esp + 0x10u;
+    x86_rep_movs(c, kernel::g_base, 4);
+    if (ua == ub) goto loc_0028EB19;
+    if (int32_t(c.ebx) < 0) goto loc_0028EB0A;
+    if (int32_t(c.ebx) >= int32_t(0x63u)) goto loc_0028EB0A;
+    c.ecx = R32(0x95F638u);
+    c.ecx = R32(c.ecx + c.ebx * 4 + 0x38u);
+    goto loc_0028EB0C;
+loc_0028EB0A:
+    c.ecx = 0u;
+loc_0028EB0C:
+    Push(c, 0x8u);
+    Push(c, 0x10u);
+    CallAt(c, 0x0028C0F0, 0x0028EB15);
+    if (c.eax != 0) goto loc_0028EB25;
+loc_0028EB19:
+    Push(c, 0x8u);
+    Push(c, 0x10u);
+    CallAt(c, 0x00042C50, 0x0028EB22);
+    c.esp = c.esp + 0x8u;
+loc_0028EB25:
+    c.edx = R32(c.ebp + 0xCu);
+    c.ecx = R32(c.ebp + 0x8u);
+    c.esi = c.eax;
+    c.eax = R32(c.ebp + 0x10u);
+    W32(c.esi + 0x4u, c.eax);
+    W32(c.esi, c.edx);
+    c.edi = R32(c.ecx + c.ebx * 4 + 0x5Cu);
+    c.eax = c.esp + 0x10u;
+    c.ebx = c.edi + 0xD8u;
+    CallAt(c, 0x0001D830, 0x0028EB48);
+    c.edx = c.esp + 0xCu;
+    Push(c, c.edx);
+    Push(c, c.ebx);
+    W32(c.esp + 0x14u, c.eax);
+    CallAt(c, 0x000231F0, 0x0028EB57);
+    if (c.eax != 0) {
+        c.eax = R32(c.eax);
+        if (c.eax != 0xFFFFFFFFu) goto loc_0028EB6F;
+    }
+    c.eax = 0u;
+    W32(c.eax, c.esi);
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebx = Pop(c);
+    c.esp = c.ebp;
+    c.ebp = Pop(c);
+    return Ret(c, 0xC);
+loc_0028EB6F:
+    if (c.eax >= R32(c.edi + 0xE0u)) {
+        c.eax = 0u;
+    }
+    c.ecx = R32(c.edi + 0xE4u);
+    c.eax = c.ecx + c.eax * 8 + 0x4u;
+    c.edi = Pop(c);
+    W32(c.eax, c.esi);
+    c.esi = Pop(c);
+    c.ebx = Pop(c);
+    c.esp = c.ebp;
+    c.ebp = Pop(c);
+    return Ret(c, 0xC);
+}
+
+// Stream_RetireRequest (00291850): once the stream system's (esi) request slot is done (state 3, or no slot): it
+// unlinked, the current zone released, the slot id cleared for its memory context kind, state 2, and the request
+// destroyed and freed (in: ESI)
+void Stream_RetireRequest(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(c.esi + 0x20u);
+    Push(c, c.ebx);
+    Push(c, c.ebp);
+    c.ebp = c.ebp | 0xFFFFFFFFu;
+    c.ebx = 0u;
+    ua = c.eax; ub = c.ebp;
+    Push(c, c.edi);
+    if (ua == ub) goto loc_00291879;
+    c.ecx = R32(c.esi + c.eax * 4 + 0x38u);
+    if (c.ecx == c.ebx) goto loc_00291879;
+    SetLow8(c.ecx, (R32(c.ecx + 0xDCu) == 0x3u) ? 1u : 0u);
+    if ((c.ecx & 0xFF) == (c.ebx & 0xFF)) goto loc_0029191B;
+loc_00291879:
+    c.edi = R32(c.esi + c.eax * 4 + 0x38u);
+    c.eax = R32(c.edi);
+    c.ecx = R32(c.edi + 0x4u);
+    W32(c.eax + 0x4u, c.ecx);
+    c.edx = R32(c.edi + 0x4u);
+    c.eax = R32(c.edi);
+    W32(c.edx, c.eax);
+    W32(c.esi + 0x364u, R32(c.esi + 0x364u) - 1u);
+    c.eax = R32(c.esi + 0x354u);
+    if (c.eax != c.ebx) {
+        Push(c, c.eax);
+        c.ecx = c.esi;
+        CallAt(c, 0x0028C780, 0x002918A4);
+        c.ecx = R32(c.esi + 0x354u);
+        W32(c.ecx + 0x28u, c.ebp);
+        W32(c.esi + 0x354u, c.ebx);
+    }
+    if (R32(c.edi + 0x78u) == c.ebx) {
+        c.edx = R32(c.edi + 0x74u);
+        c.ecx = R32(0x95F638u);
+        Push(c, c.edx);
+        CallAt(c, 0x0028E550, 0x002918C7);
+        W32(c.edi + 0x78u, c.eax);
+    }
+    c.eax = R32(c.edi + 0x78u);
+    c.eax = R32(c.eax);
+    if (c.eax == c.ebx) {
+        W32(c.esi + 0x2Cu, c.ebp);
+        goto loc_002918EA;
+    }
+    if (c.eax == 0x7u) {
+        W32(c.esi + 0x28u, c.ebp);
+        goto loc_002918EA;
+    }
+    if (c.eax != 0x2u) goto loc_002918EA;
+    W32(c.esi + 0x34u, c.ebp);
+loc_002918EA:
+    c.ecx = R32(c.esi + 0x20u);
+    W32(c.esi + c.ecx * 4 + 0x38u, c.ebx);
+    c.edx = R32(c.esi + 0x20u);
+    W32(c.esi + c.edx * 4 + 0x1C4u, c.ebx);
+    c.eax = c.edi;
+    W32(c.esi + 0x10u, 0x2u);
+    W32(c.esi + 0x20u, c.ebp);
+    W32(c.esi + 0x24u, c.ebx);
+    CallAt(c, 0x00291380, 0x0029190F);
+    c.ecx = R32(0x95F624u);
+    Push(c, c.edi);
+    CallAt(c, 0x00044910, 0x0029191B);
+loc_0029191B:
+    c.edi = Pop(c);
+    c.ebp = Pop(c);
+    c.ebx = Pop(c);
+    return Ret(c);
+}
+
+// StreamRequest_Init (00291FD0): a stream request record (esi) cleared and set up for the name (eax), pak and zone
+// id (fixed name string, -1 handles, +0xDC 1, +0xE0 3), the load progress globals zeroed, then started
+// (StreamRequest_Start with the 16-byte block); the record returned (ret 0x18) (in: ESI)
+void StreamRequest_Init(X86Context& c) {
+    Push(c, c.ecx);
+    Push(c, c.ebx);
+    Push(c, c.edi);
+    Push(c, c.eax);
+    Push(c, 0x3Fu);
+    c.ecx = c.esp + 0x10u;
+    Push(c, c.ecx);
+    c.edi = 0u;
+    c.ebx = c.esi + 0x8u;
+    Push(c, c.ebx);
+    W32(c.esi, c.edi);
+    W32(c.esi + 0x4u, c.edi);
+    CallAt(c, 0x000442E0, 0x00291FEB);
+    SetLow8(c.edx, uint32_t(R8(c.esp + 0x18u)));
+    c.eax = R32(c.esp + 0x20u);
+    W8(c.ebx + 0x3Fu, uint8_t((c.edx & 0xFF)));
+    c.ecx = R32(c.esp + 0x24u);
+    W32(c.esi + 0x48u, c.eax);
+    c.xmm[0] = X86Xmm{};
+    W32(c.esi + 0x4Cu, c.edi);
+    c.eax = c.eax | 0xFFFFFFFFu;
+    W32(c.esi + 0x50u, c.eax);
+    W32(c.esi + 0x58u, c.edi);
+    W32(c.esi + 0x54u, c.edi);
+    W32(c.esi + 0x60u, c.edi);
+    W32(c.esi + 0x5Cu, c.edi);
+    W32(c.esi + 0x68u, c.edi);
+    W32(c.esi + 0x64u, c.edi);
+    W32(c.esi + 0x70u, c.edi);
+    W32(c.esi + 0x6Cu, c.edi);
+    W32(c.esi + 0x80u, c.eax);
+    W32(c.esi + 0x88u, c.eax);
+    W32(c.esi + 0x74u, c.ecx);
+    c.ecx = R32(c.esp + 0x2Cu);
+    W32(c.esi + 0x78u, c.edi);
+    W32(c.esi + 0x7Cu, c.edi);
+    W32(c.esi + 0x84u, c.edi);
+    W32(c.esi + 0x8Cu, c.edi);
+    W32(c.esi + 0xC0u, c.edi);
+    W32(c.esi + 0xD4u, c.eax);
+    c.eax = R32(c.esp + 0x28u);
+    c.edx = c.esp;
+    W32(c.edx, c.eax);
+    c.eax = R32(c.esp + 0x30u);
+    W32(c.edx + 0x4u, c.ecx);
+    c.ecx = R32(c.esp + 0x34u);
+    W32(c.esi + 0xD8u, c.edi);
+    W32(c.esi + 0xDCu, 0x1u);
+    W32(c.esi + 0xE0u, 0x3u);
+    W32(c.edx + 0x8u, c.eax);
+    c.eax = c.esi;
+    W32(0x95F618u, c.xmm[0].u[0]);
+    W32(0x95F61Cu, c.edi);
+    W32(0x95F738u, c.edi);
+    W32(0x95F73Cu, c.edi);
+    W32(0x95F740u, c.xmm[0].u[0]);
+    W32(0x95F744u, c.xmm[0].u[0]);
+    W32(c.edx + 0xCu, c.ecx);
+    CallAt(c, 0x00291F40, 0x002920B6);
+    c.edi = Pop(c);
+    c.eax = c.esi;
+    c.ebx = Pop(c);
+    c.ecx = Pop(c);
+    return Ret(c, 0x18);
+}
+
+// Stream_IsChunkReady (00292220): 1 in al when the request's (eax) current entry is read (flag 4, or its request
+// done) or its read has reached the entry's end; else 0, with the load progress shown (in: EAX)
+void Stream_IsChunkReady(X86Context& c) {
+    c.esp = c.esp - 0xCu;
+    Push(c, c.ebx);
+    Push(c, c.ebp);
+    Push(c, c.esi);
+    Push(c, c.edi);
+    c.edi = c.eax;
+    c.eax = R32(c.edi + 0x80u);
+    c.edx = R32(c.edi + 0x7Cu);
+    c.edx = R32(c.edx + 0x8u);
+    c.ecx = c.eax + c.eax * 2;
+    c.eax = R32(c.edi + 0xD4u);
+    c.ecx = R32(c.edx + c.ecx * 8 + 0x14u);
+    c.eax = c.eax + c.eax * 4;
+    c.ebx = c.ecx + c.eax * 4;
+    CallAt(c, 0x00291960, 0x0029224D);
+    c.esi = R32(c.ebx + 0xCu);
+    c.eax = R32(c.edi + 0x80u);
+    c.esi = uint32_t(int32_t(c.esi) * int32_t(0x1Cu));
+    c.edx = c.eax + c.eax * 2;
+    c.eax = R32(c.edi + 0x7Cu);
+    c.ecx = R32(c.eax + 0x8u);
+    c.ebp = R32(c.ecx + c.edx * 8 + 0x10u);
+    SetLow8(c.eax, uint32_t(R8(c.esi + c.ebp * 1 + 0xCu)));
+    c.esi = c.esi + c.ebp;
+    if (((c.eax & 0xFF) & 0x4u) != 0) goto loc_002922AC;
+    c.ebp = R32(c.esi + 0x10u);
+    if (c.ebp == 0xFFFFFFFFu) goto loc_002922C0;
+    Push(c, c.ebp);
+    CallAt(c, 0x000C9DB0, 0x0029227E);
+    c.esp = c.esp + 0x4u;
+    if (c.eax == 0xFFFFFFFFu) goto loc_002922AC;
+    c.edi = R32(c.edi + 0xD8u);
+    c.ecx = R32(c.esi + 0x14u);
+    c.eax = R32(c.ebx + 0x8u);
+    c.edx = c.esp + 0x10u;
+    Push(c, c.edx);
+    c.edi = c.edi - c.ecx;
+    Push(c, c.ebp);
+    c.edi = c.edi + c.eax;
+    CallAt(c, 0x000C9EA0, 0x002922A1);
+    c.edx = R32(c.esp + 0x18u);
+    c.esp = c.esp + 0x8u;
+    if (c.edx < c.edi) goto loc_002922B6;
+loc_002922AC:
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebp = Pop(c);
+    SetLow8(c.eax, 0x1u);
+    c.ebx = Pop(c);
+    c.esp = c.esp + 0xCu;
+    return Ret(c);
+loc_002922B6:
+    c.ecx = 0x95F738u;
+    CallAt(c, 0x00024E40, 0x002922C0);
+loc_002922C0:
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebp = Pop(c);
+    SetLow8(c.eax, 0u);
+    c.ebx = Pop(c);
+    c.esp = c.esp + 0xCu;
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(0028EAA0) { decomp::Stream_AddZoneRawFile(ctx); }
+DECOMP_FUNC(00291850) { decomp::Stream_RetireRequest(ctx); }
+DECOMP_FUNC(00291FD0) { decomp::StreamRequest_Init(ctx); }
+DECOMP_FUNC(00292220) { decomp::Stream_IsChunkReady(ctx); }
+
+// ---- from a3_r14.cpp ----
+// Renderer, stream, file system, effects, sound bank and client functions with loops (batch r14),
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/a3_r14.h, autotest.py) and in play where reached.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Stream_RemoveFreeBlocks (0028C050): each heap of a zone record (+0x90, count +0x8C) taken off the heap list
+// (0x8FF4A8, count 0x8FF5A8, the last moved in), released (0x42560) and its header returned to the header pool; then
+// the count 0 (stdcall)
+void Stream_RemoveFreeBlocks(X86Context& c) {
+    Push(c, c.ebx);
+    Push(c, c.ebp);
+    c.ebp = R32(c.esp + 0xCu);
+    c.eax = R32(c.ebp + 0x8Cu);
+    c.ebx = 0u;
+    if (int32_t(c.eax) <= int32_t(c.ebx)) goto loc_0028C0D9;
+    Push(c, c.esi);
+    Push(c, c.edi);
+    c.edi = c.ebp + 0x90u;
+    c.ebx = c.ebx;
+loc_0028C070:
+    c.ecx = R32(0x8FF5A8u);
+    c.esi = R32(c.edi);
+    c.eax = 0u;
+    if (int32_t(c.ecx) <= 0) goto loc_0028C0A5;
+    c.edi = c.edi;
+loc_0028C080:
+    if (R32(c.eax * 4 + 0x8FF4A8u) != c.esi) {
+        c.eax = c.eax + 1u;
+        if (int32_t(c.eax) < int32_t(c.ecx)) goto loc_0028C080;
+        goto loc_0028C0A5;
+    }
+    c.edx = R32(c.ecx * 4 + 0x8FF4A4u);
+    c.ecx = c.ecx - 1u;
+    W32(c.eax * 4 + 0x8FF4A8u, c.edx);
+    W32(0x8FF5A8u, c.ecx);
+loc_0028C0A5:
+    Push(c, c.esi);
+    CallAt(c, 0x00042560, 0x0028C0AB);
+    c.ecx = R32(0x95F628u);
+    c.esp = c.esp + 0x4u;
+    Push(c, c.esi);
+    CallAt(c, 0x00044910, 0x0028C0BA);
+    c.eax = R32(c.ebp + 0x8Cu);
+    c.ebx = c.ebx + 1u;
+    c.edi = c.edi + 0x4u;
+    if (int32_t(c.ebx) < int32_t(c.eax)) goto loc_0028C070;
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    W32(c.ebp + 0x8Cu, 0x0u);
+    c.ebp = Pop(c);
+    c.ebx = Pop(c);
+    return Ret(c, 0x4);
+loc_0028C0D9:
+    W32(c.ebp + 0x8Cu, c.ebx);
+    c.ebp = Pop(c);
+    c.ebx = Pop(c);
+    return Ret(c, 0x4);
+}
+
+// Stream_InitSmallHeaps (0028F4B0): the small heaps 0x95F624 (0xE4-byte blocks, 12 a page) and the heap header pool
+// 0x95F628 (0x494-byte headers, 16 a page) set up over Z_Malloc'd objects (0 when that fails)
+void Stream_InitSmallHeaps(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.esp = c.esp - 0xC4u;
+    Push(c, c.ebx);
+    Push(c, c.esi);
+    Push(c, c.edi);
+    c.edi = 0u;
+    W32(c.esp + 0xCu, c.edi);
+    c.eax = c.esp + 0x18u;
+    c.ecx = 0x10u;
+    c.ebx = 0x4u;
+    c.ecx = c.ecx;
+loc_0028F4D0:
+    W32(c.eax - 0x8u, c.edi);
+    W32(c.eax - 0x4u, c.ebx);
+    W32(c.eax, c.edi);
+    c.eax = c.eax + 0xCu;
+    c.ecx = c.ecx - 1u;
+    if (c.ecx != 0) goto loc_0028F4D0;
+    c.eax = R32(c.esp + 0xCu);
+    ua = c.eax; ub = 0x10u;
+    c.ecx = 0xE4u;
+    c.edx = c.ebx;
+    c.esi = 0xCu;
+    if (int32_t(ua) < int32_t(ub)) {
+        c.eax = c.eax + c.eax * 2;
+        c.eax = c.esp + c.eax * 4 + 0x10u;
+        W32(c.eax, c.ecx);
+        W32(c.eax + 0x4u, c.edx);
+        W32(c.eax + 0x8u, c.esi);
+        W32(c.esp + 0xCu, R32(c.esp + 0xCu) + 1u);
+    }
+    Push(c, 0x3Cu);
+    CallAt(c, 0x00042C10, 0x0028F50D);
+    c.esp = c.esp + 0x4u;
+    if (c.eax != c.edi) {
+        Push(c, c.edi);
+        Push(c, 0x1u);
+        c.ecx = c.esp + 0x14u;
+        Push(c, c.ecx);
+        c.ecx = c.eax;
+        CallAt(c, 0x00044770, 0x0028F523);
+        W32(0x95F624u, c.eax);
+        goto loc_0028F530;
+    }
+    W32(0x95F624u, c.edi);
+loc_0028F530:
+    W32(c.esp + 0xCu, c.edi);
+    c.eax = c.esp + 0x18u;
+    c.ecx = 0x10u;
+    c.ecx = c.ecx;
+loc_0028F540:
+    W32(c.eax - 0x8u, c.edi);
+    W32(c.eax - 0x4u, c.ebx);
+    W32(c.eax, c.edi);
+    c.eax = c.eax + 0xCu;
+    c.ecx = c.ecx - 1u;
+    if (c.ecx != 0) goto loc_0028F540;
+    c.eax = R32(c.esp + 0xCu);
+    c.esi = 0x10u;
+    ua = c.eax; ub = c.esi;
+    c.ecx = 0x494u;
+    c.edx = c.ebx;
+    if (int32_t(ua) < int32_t(ub)) {
+        c.eax = c.eax + c.eax * 2;
+        c.eax = c.esp + c.eax * 4 + 0x10u;
+        W32(c.eax, c.ecx);
+        W32(c.eax + 0x4u, c.edx);
+        W32(c.eax + 0x8u, c.esi);
+        W32(c.esp + 0xCu, R32(c.esp + 0xCu) + 1u);
+    }
+    Push(c, 0x3Cu);
+    CallAt(c, 0x00042C10, 0x0028F57C);
+    c.esp = c.esp + 0x4u;
+    if (c.eax != c.edi) {
+        Push(c, c.edi);
+        Push(c, 0x1u);
+        c.ecx = c.esp + 0x14u;
+        Push(c, c.ecx);
+        c.ecx = c.eax;
+        CallAt(c, 0x00044770, 0x0028F592);
+        c.edi = Pop(c);
+        c.esi = Pop(c);
+        W32(0x95F628u, c.eax);
+        c.ebx = Pop(c);
+        c.esp = c.esp + 0xC4u;
+        return Ret(c);
+    }
+    W32(0x95F628u, c.edi);
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebx = Pop(c);
+    c.esp = c.esp + 0xC4u;
+    return Ret(c);
+}
+
+// SoundBank_AddPart (002C3500): a sound bank part (index) set for the bank with a hashed name (eax) in the table
+// (0x84 bytes each, count +8): data at +0x3C + index * 4; a new bank (fewer than 16) is made with that name and zone
+// and every other field 0 or -1 (ret 0x10) (in: EAX)
+void SoundBank_AddPart(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.esp = c.esp - 0x8Cu;
+    Push(c, c.ebx);
+    Push(c, c.ebp);
+    Push(c, c.esi);
+    Push(c, c.edi);
+    c.edi = R32(c.esp + 0xA0u);
+    c.ecx = R32(c.edi + 0x8u);
+    c.esi = 0u;
+    c.ebx = 0u;
+    ua = c.ecx; ub = c.esi;
+    W32(c.esp + 0x14u, c.ecx);
+    if (int32_t(ua) <= int32_t(ub)) goto loc_002C358B;
+    c.ecx = c.edi + 0xCu;
+    c.edi = c.edi - c.eax;
+    W32(c.esp + 0x10u, c.ecx);
+    c.edi = c.edi + 0xCu;
+    c.esp = c.esp;
+loc_002C3530:
+    c.edx = 0u;
+    c.ecx = c.eax;
+loc_002C3534:
+    c.ebp = R32(c.edi + c.ecx * 1);
+    if (c.ebp == R32(c.ecx)) {
+        c.edx = c.edx + 1u;
+        c.ecx = c.ecx + 0x4u;
+        if (int32_t(c.edx) < int32_t(0x8u)) goto loc_002C3534;
+        c.edx = R32(c.esp + 0xACu);
+        c.eax = R32(c.esp + 0x10u);
+        c.ecx = R32(c.esp + 0xA4u);
+        c.edi = Pop(c);
+        c.esi = Pop(c);
+        c.ebp = Pop(c);
+        W32(c.eax + c.ecx * 4 + 0x3Cu, c.edx);
+        c.ebx = Pop(c);
+        c.esp = c.esp + 0x8Cu;
+        return Ret(c, 0x10);
+    }
+    c.ebp = R32(c.esp + 0x10u);
+    c.ecx = R32(c.esp + 0x14u);
+    c.ebx = c.ebx + 1u;
+    c.ebp = c.ebp + 0x84u;
+    c.edi = c.edi + 0x84u;
+    ua = c.ebx; ub = c.ecx;
+    W32(c.esp + 0x10u, c.ebp);
+    if (int32_t(ua) < int32_t(ub)) goto loc_002C3530;
+    c.edi = R32(c.esp + 0xA0u);
+loc_002C358B:
+    c.edx = R32(c.eax);
+    c.ecx = c.ecx | 0xFFFFFFFFu;
+    W32(c.esp + 0x6Cu, c.ecx);
+    W32(c.esp + 0x84u, c.ecx);
+    W32(c.esp + 0x70u, c.ecx);
+    W32(c.esp + 0x88u, c.ecx);
+    W32(c.esp + 0x74u, c.ecx);
+    W32(c.esp + 0x8Cu, c.ecx);
+    W32(c.esp + 0x78u, c.ecx);
+    W32(c.esp + 0x90u, c.ecx);
+    W32(c.esp + 0x7Cu, c.ecx);
+    W32(c.esp + 0x94u, c.ecx);
+    W32(c.esp + 0x80u, c.ecx);
+    W32(c.esp + 0x98u, c.ecx);
+    c.ecx = R32(c.eax + 0x4u);
+    W32(c.esp + 0x18u, c.edx);
+    c.edx = R32(c.eax + 0x8u);
+    W32(c.esp + 0x1Cu, c.ecx);
+    c.ecx = R32(c.eax + 0xCu);
+    W32(c.esp + 0x20u, c.edx);
+    c.edx = R32(c.eax + 0x10u);
+    W32(c.esp + 0x24u, c.ecx);
+    c.ecx = R32(c.eax + 0x14u);
+    W32(c.esp + 0x28u, c.edx);
+    c.edx = R32(c.eax + 0x18u);
+    c.eax = R32(c.eax + 0x1Cu);
+    W32(c.esp + 0x2Cu, c.ecx);
+    c.ecx = R32(c.esp + 0xA8u);
+    W32(c.esp + 0x38u, c.ecx);
+    c.ecx = R32(c.edi + 0x8u);
+    ua = c.ecx; ub = 0x10u;
+    W32(c.esp + 0x30u, c.edx);
+    c.edx = R32(c.esp + 0xA4u);
+    W32(c.esp + 0x34u, c.eax);
+    c.eax = R32(c.esp + 0xACu);
+    W32(c.esp + 0x3Cu, c.esi);
+    W32(c.esp + 0x54u, c.esi);
+    W32(c.esp + 0x40u, c.esi);
+    W32(c.esp + 0x58u, c.esi);
+    W32(c.esp + 0x44u, c.esi);
+    W32(c.esp + 0x5Cu, c.esi);
+    W32(c.esp + 0x48u, c.esi);
+    W32(c.esp + 0x60u, c.esi);
+    W32(c.esp + 0x4Cu, c.esi);
+    W32(c.esp + 0x64u, c.esi);
+    W32(c.esp + 0x50u, c.esi);
+    W32(c.esp + 0x68u, c.esi);
+    W32(c.esp + c.edx * 4 + 0x54u, c.eax);
+    if (int32_t(ua) < int32_t(ub)) {
+        c.edx = c.ecx;
+        c.edx = uint32_t(int32_t(c.edx) * int32_t(0x84u));
+        c.ecx = c.ecx + 1u;
+        W32(c.edi + 0x8u, c.ecx);
+        c.eax = c.edx + c.edi * 1 + 0xCu;
+        c.ecx = c.esp + 0x18u;
+        CallAt(c, 0x0001F740, 0x002C3678);
+    }
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebp = Pop(c);
+    c.ebx = Pop(c);
+    c.esp = c.esp + 0x8Cu;
+    return Ret(c, 0x10);
+}
+
+// CodNote_FreeForZone (002C4020): every note of the list 0x8DDA50 (sentinel 0x8DDA54) of the zone (ebx, at +0x24)
+// freed (CodNote_Free), the next one read first; the last node is not checked (in: EBX)
+void CodNote_FreeForZone(X86Context& c) {
+    uint32_t ua = 0;
+    c.esp = c.esp - 0x8u;
+    Push(c, c.esi);
+    Push(c, c.edi);
+    c.edi = R32(0x8DDA50u);
+    if (c.edi != 0) {
+        c.esi = R32(c.edi);
+        goto loc_002C4035;
+    }
+    c.esi = 0u;
+loc_002C4035:
+    if (c.edi == 0x8DDA54u) goto loc_002C4063;
+    if (c.esi == 0) goto loc_002C4063;
+loc_002C4041:
+    ua = c.esi;
+    c.eax = c.edi;
+    c.ecx = c.esi;
+    if (ua != 0) {
+        c.edi = c.esi;
+        c.esi = R32(c.esi);
+    }
+    W32(c.esp + 0xCu, c.ecx);
+    if (R32(c.eax + 0x24u) == c.ebx) {
+        Push(c, c.eax);
+        CallAt(c, 0x002BE860, 0x002C405C);
+        c.esp = c.esp + 0x4u;
+    }
+    if (c.esi != 0) goto loc_002C4041;
+loc_002C4063:
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.esp = c.esp + 0x8u;
+    return Ret(c);
+}
+
+// ResourceManager_RemoveZone (002C5C60): the zone taken off the active list (ids +0x19C, values +0x10, count +0xC,
+// the last moved in); when it was there every used actor's sentient info reset, the view entity's box emptied,
+// Vehicle_ResetCachedBounds and the vehicle records cleared (thiscall, ret 4) (in: ECX)
+void ResourceManager_RemoveZone(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ebp);
+    c.ebp = c.esp;
+    c.esp = c.esp & 0xFFFFFFF0u;
+    c.esp = c.esp - 0x14u;
+    Push(c, c.ebx);
+    Push(c, c.esi);
+    c.esi = R32(c.ecx + 0xCu);
+    SetLow8(c.edx, 0u);
+    c.eax = 0u;
+    ua = c.esi;
+    Push(c, c.edi);
+    if (int32_t(ua) <= 0) goto loc_002C5D92;
+    c.esi = c.ecx + 0x19Cu;
+    c.edi = c.ecx + 0x10u;
+loc_002C5C84:
+    c.ebx = R32(c.esi);
+    if (c.ebx == R32(c.ebp + 0x8u)) {
+        c.edx = R32(c.ecx + 0xCu);
+        c.ebx = c.edx - 0x1u;
+        if (int32_t(c.eax) < int32_t(c.ebx)) {
+            c.edx = R32(c.ecx + c.edx * 4 + 0xCu);
+            W32(c.edi, c.edx);
+            c.edx = R32(c.ecx + 0xCu);
+            c.edx = R32(c.ecx + c.edx * 4 + 0x198u);
+            W32(c.esi, c.edx);
+            c.eax = c.eax - 1u;
+            c.edi = c.edi - 0x4u;
+            c.esi = c.esi - 0x4u;
+        }
+        W32(c.ecx + 0xCu, R32(c.ecx + 0xCu) - 1u);
+        SetLow8(c.edx, 0x1u);
+    }
+    c.ebx = R32(c.ecx + 0xCu);
+    c.eax = c.eax + 1u;
+    c.edi = c.edi + 0x4u;
+    c.esi = c.esi + 0x4u;
+    if (int32_t(c.eax) < int32_t(c.ebx)) goto loc_002C5C84;
+    if ((c.edx & 0xFF) == 0) goto loc_002C5D92;
+    c.esi = 0x985384u;
+    c.edi = c.edi;
+loc_002C5CD0:
+    c.eax = R32(c.esi);
+    if (c.eax == 0) goto loc_002C5CE0;
+    if (R32(c.eax) == 0x0u) goto loc_002C5CE0;
+    CallAt(c, 0x00203130, 0x002C5CE0);
+loc_002C5CE0:
+    c.esi = c.esi + 0x4u;
+    if (int32_t(c.esi) < int32_t(0x985404u)) goto loc_002C5CD0;
+    c.eax = R32(0x95F534u);
+    c.eax = R32(c.eax + 0x4u);
+    if (c.eax != 0) {
+        LoadSS(c, 0, R32(0x82EED0u));
+        c.ecx = c.eax + 0x430u;
+        W32(c.esp + 0x1Cu, c.xmm[0].u[0]);
+        W32(c.esp + 0x18u, c.xmm[0].u[0]);
+        W32(c.esp + 0x14u, c.xmm[0].u[0]);
+        W32(c.esp + 0x10u, c.xmm[0].u[0]);
+        { uint32_t ea = (uint32_t)(c.esp + 0x10u); c.xmm[0] = kernel::G<X86Xmm>(ea); }
+        { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }
+        c.esi = R32(c.esp + 0x10u);
+        c.edx = c.ecx;
+        W32(c.edx, c.esi);
+        c.esi = R32(c.esp + 0x14u);
+        W32(c.edx + 0x4u, c.esi);
+        c.esi = R32(c.esp + 0x18u);
+        W32(c.edx + 0x8u, c.esi);
+        c.esi = R32(c.esp + 0x1Cu);
+        W32(c.edx + 0xCu, c.esi);
+        { uint32_t ea = (uint32_t)(0x82E0B0u); c.xmm[1] = kernel::G<X86Xmm>(ea); }
+        { uint32_t ea = (uint32_t)(c.ecx); c.xmm[0] = kernel::G<X86Xmm>(ea); }
+        { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { uint32_t a = c.xmm[1].u[i], b = v.u[i]; c.xmm[1].u[i] = a ^ b; } }
+        { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }
+        c.ecx = R32(c.esp + 0x10u);
+        c.edx = R32(c.esp + 0x14u);
+        c.eax = c.eax + 0x440u;
+        W32(c.eax, c.ecx);
+        c.ecx = R32(c.esp + 0x18u);
+        W32(c.eax + 0x4u, c.edx);
+        c.edx = R32(c.esp + 0x1Cu);
+        W32(c.eax + 0x8u, c.ecx);
+        W32(c.eax + 0xCu, c.edx);
+    }
+    CallAt(c, 0x0024F5F0, 0x002C5D7B);
+    c.eax = 0x94D95Cu;
+loc_002C5D80:
+    W32(c.eax, 0x0u);
+    c.eax = c.eax + 0x84u;
+    if (int32_t(c.eax) < int32_t(0x95029Cu)) goto loc_002C5D80;
+loc_002C5D92:
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebx = Pop(c);
+    c.esp = c.ebp;
+    c.ebp = Pop(c);
+    return Ret(c, 0x4);
+}
+
+// Scn_LoadZoneData (002EE600): a zone's scene data (eax) relocated (table ebx +0x4C) and stored at table + 4 + zone
+// (edi) * 4, its free block handed to the zone's memory context, the byte list cleared, then Scn_SpawnZone and table
+// +0x194 set (in: EAX, EBX, EDI)
+void Scn_LoadZoneData(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);
+    c.esi = c.eax;
+    c.edx = R32(c.esi + 0x4Cu);
+    c.edx = c.edx + c.esi;
+    Push(c, c.esi);
+    c.ecx = c.edx;
+    W32(c.esi + 0x4Cu, c.edx);
+    CallAt(c, 0x00055B00, 0x002EE613);
+    W32(c.ebx + c.edi * 4 + 0x4u, c.esi);
+    c.ecx = R32(c.esi + 0x48u);
+    if (c.ecx == 0) goto loc_002EE63D;
+    if (int32_t(c.edi) < 0) goto loc_002EE632;
+    if (int32_t(c.edi) >= int32_t(0x63u)) goto loc_002EE632;
+    c.eax = R32(0x95F638u);
+    c.eax = R32(c.eax + c.edi * 4 + 0x38u);
+    goto loc_002EE634;
+loc_002EE632:
+    c.eax = 0u;
+loc_002EE634:
+    c.edx = R32(c.esi + 0x8u);
+    Push(c, c.ecx);
+    CallAt(c, 0x0028D860, 0x002EE63D);
+loc_002EE63D:
+    c.ecx = R32(c.esi + 0x40u);
+    c.esi = c.esi + 0x40u;
+    c.eax = 0u;
+    if (int32_t(c.ecx) == 0) goto loc_002EE666;
+    c.esp = c.esp;
+loc_002EE650:
+    ua = c.eax; ub = R32(c.esi);
+    c.ecx = c.eax;
+    if (ua >= ub) {
+        c.ecx = 0u;
+    }
+    c.edx = R32(c.esi + 0x4u);
+    W8(c.ecx + c.edx * 1, uint8_t(0x0u));
+    c.ecx = R32(c.esi);
+    c.eax = c.eax + 1u;
+    if (c.eax < c.ecx) goto loc_002EE650;
+loc_002EE666:
+    Push(c, c.edi);
+    Push(c, c.ebx);
+    CallAt(c, 0x002EE550, 0x002EE66D);
+    if (R32(c.esi) > 0x0u) {
+        W32(c.ebx + 0x194u, c.esi);
+    }
+    c.esi = Pop(c);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(0028C050) { decomp::Stream_RemoveFreeBlocks(ctx); }
+DECOMP_FUNC(0028F4B0) { decomp::Stream_InitSmallHeaps(ctx); }
+DECOMP_FUNC(002C3500) { decomp::SoundBank_AddPart(ctx); }
+DECOMP_FUNC(002C4020) { decomp::CodNote_FreeForZone(ctx); }
+DECOMP_FUNC(002C5C60) { decomp::ResourceManager_RemoveZone(ctx); }
+DECOMP_FUNC(002EE600) { decomp::Scn_LoadZoneData(ctx); }
+
+// ---- from a3_r16.cpp ----
+// agent 3, batch r16: vehicle spawn, stream, file system, sound, script and server reload functions,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/a3_r16.h, autotest.py) and in play where reached.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// st(i) of the x87 stack
+inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+// fstp dword [a]: st0 stored as a float and popped
+inline void FstpF(X86Context& c, uint32_t a) {
+    kernel::G<float>(a) = float(ST(c, 0));
+    x87_pop(c);
+}
+
+// Stream_PrintSlotMap (0028C910): best name from what it does (the stream slot map as text): one character per slot
+// (count at +0x10 of 0x95F62C): '.' free, '/' or '\' in one of the two bit masks (arguments), 'X' in both (the debug
+// break 0x42460 called for each slot when the flag argument is clear), printed as "[%s]" into the buffer (argument);
+// returns a float sum that only ever adds 0 (in: EBX)
+void Stream_PrintSlotMap(X86Context& c) {
+    uint32_t ua = 0;
+    c.esp = c.esp - 0x404u;
+    c.eax = R32(0x95F62Cu);
+    c.xmm[0] = X86Xmm{};
+    Push(c, c.esi);
+    Push(c, c.edi);
+    c.edi = R32(c.eax + 0x10u);
+    c.esi = 0u;
+    ua = c.edi;
+    W32(c.esp + 0x8u, c.xmm[0].u[0]);
+    if (int32_t(ua) <= 0) goto loc_0028C9AE;
+    Push(c, c.ebx);
+loc_0028C930:
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0x428u)));
+    ua = (c.eax & 0xFF);
+    SetLow8(c.ebx, 0x2Eu);
+    if (ua == 0) goto loc_0028C99F;
+    c.ecx = c.esi;
+    c.ecx = c.ecx & 0x1Fu;
+    c.eax = c.esi;
+    c.edx = 0x1u;
+    c.eax = uint32_t(int32_t(c.eax) >> 5u);
+    c.edx = c.edx << (c.ecx & 31);
+    c.eax = c.eax << 2u;
+    c.ecx = R32(c.esp + c.eax * 1 + 0x418u);
+    c.ecx = c.ecx & c.edx;
+    if (c.ecx != 0) {
+        x87_push(c, double(F(c.esp + 0xCu)));
+        { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }
+        FstpF(c, c.esp + 0xCu);
+    }
+    c.eax = R32(c.esp + c.eax * 1 + 0x420u);
+    c.eax = c.eax & c.edx;
+    if (c.eax != 0) {
+        x87_push(c, double(F(c.esp + 0xCu)));
+        { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }
+        FstpF(c, c.esp + 0xCu);
+    }
+    if (c.ecx == 0) goto loc_0028C997;
+    if (c.eax != 0) {
+        SetLow8(c.ebx, 0x58u);
+        goto loc_0028C9A4;
+    }
+    if (c.ecx == 0) goto loc_0028C997;
+    SetLow8(c.ebx, 0x2Fu);
+    goto loc_0028C9A4;
+loc_0028C997:
+    if (c.eax == 0) goto loc_0028C9A4;
+    SetLow8(c.ebx, 0x5Cu);
+    goto loc_0028C9A4;
+loc_0028C99F:
+    CallAt(c, 0x00042460, 0x0028C9A4);
+loc_0028C9A4:
+    W8(c.esp + c.esi * 1 + 0x10u, uint8_t((c.ebx & 0xFF)));
+    c.esi = c.esi + 1u;
+    if (int32_t(c.esi) < int32_t(c.edi)) goto loc_0028C930;
+    c.ebx = Pop(c);
+loc_0028C9AE:
+    c.ecx = R32(0x95F62Cu);
+    c.eax = c.esp + 0xCu;
+    W8(c.esp + c.edi * 1 + 0xCu, uint8_t(0x0u));
+    c.edx = R32(c.ecx + 0x10u);
+    c.ecx = R32(c.esp + 0x410u);
+    Push(c, c.eax);
+    Push(c, 0x838364u);
+    Push(c, c.ecx);
+    W8(c.esp + c.edx * 1 + 0x18u, uint8_t(0x0u));
+    CallAt(c, 0x001EE901, 0x0028C9D8);
+    LoadSS(c, 0, R32(c.esp + 0x14u));
+    c.esp = c.esp + 0xCu;
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.esp = c.esp + 0x404u;
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(0028C910) { decomp::Stream_PrintSlotMap(ctx); }
+
+// ---- from cg_small6.cpp ----
+// Small client game (HUD, view, local entities, events) and stream helpers in 0x270000-0x28BFFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/cg_small6.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Stream_SetField1C0 (0028BBF0): ecx stored at eax+0x1C0 (in: EAX, ECX)
+void Stream_SetField1C0(X86Context& c) {
+    W32(c.eax + 0x1C0u, c.ecx);
+    return Ret(c);
+}
+
+// Stream_Thunk_CA690 (0028BC00): a jump to 0xCA690
+void Stream_Thunk_CA690(X86Context& c) {
+    return Jump(c, 0x000CA690);
+}
+
+// Stream_ClearField18 (0028BDA0): the word at eax+0x18 cleared (in: EAX)
+void Stream_ClearField18(X86Context& c) {
+    W32(c.eax + 0x18u, 0x0u);
+    return Ret(c);
+}
+
+// Stream_ClearSlot5C (0028BDF0): the word at eax+0x5C + ecx*4 cleared (in: EAX, ECX)
+void Stream_ClearSlot5C(X86Context& c) {
+    W32(c.eax + c.ecx * 4 + 0x5Cu, 0x0u);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(0028BBF0) { decomp::Stream_SetField1C0(ctx); }
+DECOMP_FUNC(0028BC00) { decomp::Stream_Thunk_CA690(ctx); }
+DECOMP_FUNC(0028BDA0) { decomp::Stream_ClearField18(ctx); }
+DECOMP_FUNC(0028BDF0) { decomp::Stream_ClearSlot5C(ctx); }
+
+// ---- from eng_small6.cpp ----
+// Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/eng_small6.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Res_Destruct_2AEB20 (002AEB20): the vtable set to 0x83261C, then on to ResourceManager_Destruct (in: ECX)
+void Res_Destruct_2AEB20(X86Context& c) {
+    W32(c.ecx, 0x83261Cu);
+    return Jump(c, 0x0028D7D0);
+}
+
+// Res_Construct_2AEB30 (002AEB30): a resource (edx) registered in the list at 0x9719F8 when it has room (20), its
+// vtable set to 0x83261C and its 0x63 words cleared; returned (in: EDX)
+void Res_Construct_2AEB30(X86Context& c) {
+    W32(c.edx, 0x838220u);
+    c.eax = R32(0x9719F8u);
+    if (int32_t(c.eax) < int32_t(0x14u)) {
+        W32(c.eax * 4 + 0x9719FCu, c.edx);
+        W32(0x9719F8u, R32(0x9719F8u) + 1u);
+    }
+    Push(c, c.edi);
+    c.eax = 0u;
+    c.edi = c.edx + 0x4u;
+    c.ecx = 0x63u;
+    W32(c.edx, 0x83261Cu);
+    x86_rep_stos(c, kernel::g_base, 4);
+    c.eax = c.edx;
+    c.edi = Pop(c);
+    return Ret(c);
+}
+
+// Zone_FindAssetByNameThunk (002B8980): a jump to Zone_FindAssetByName
+void Zone_FindAssetByNameThunk(X86Context& c) {
+    return Jump(c, 0x00298490);
+}
+
+// Zone_FindHashValue (002C02A0): the value of a zone entry by its hash (Zone_FindByHash): its +8, or +0xC when that
+// is 0; 0 when missing
+void Zone_FindHashValue(X86Context& c) {
+    Push(c, c.esi);
+    Push(c, c.eax);
+    c.eax = R32(0x95F5D8u);
+    c.esi = 0u;
+    CallAt(c, 0x002984F0, 0x002C02AE);
+    if (c.eax != 0) {
+        c.ecx = R32(c.eax + 0x8u);
+        if (c.ecx == 0) {
+            c.eax = R32(c.eax + 0xCu);
+            c.esi = Pop(c);
+            return Ret(c);
+        }
+        c.eax = c.ecx;
+        c.esi = Pop(c);
+        return Ret(c);
+    }
+    c.eax = c.esi;
+    c.esi = Pop(c);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002AEB20) { decomp::Res_Destruct_2AEB20(ctx); }
+DECOMP_FUNC(002AEB30) { decomp::Res_Construct_2AEB30(ctx); }
+DECOMP_FUNC(002B8980) { decomp::Zone_FindAssetByNameThunk(ctx); }
+DECOMP_FUNC(002C02A0) { decomp::Zone_FindHashValue(ctx); }
+
+// ---- from qcom_small6.cpp ----
+// Small memory context, stream, common, math and cvar helpers in 0x28C000-0x29FFFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/qcom_small6.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// st(i) of the x87 stack
+inline double& ST_qcom_small6(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+// fstp dword [a]: st0 stored as a float and popped
+inline void FstpF_qcom_small6(X86Context& c, uint32_t a) {
+    kernel::G<float>(a) = float(ST_qcom_small6(c, 0));
+    x87_pop(c);
+}
+
+// StreamRequest_GetProgress (0028C2D0): a request's progress on the x87 stack: its done count (+0xD4) over the
+// file's size when loading (+0xDC 1, +0xE0 2), 0 while waiting, 1 otherwise (in: EAX)
+void StreamRequest_GetProgress(X86Context& c) {
+    Push(c, c.ecx);
+    if (R32(c.eax + 0xDCu) == 0x1u) {
+        if (R32(c.eax + 0xE0u) == 0x2u) {
+            c.ecx = R32(c.eax + 0xD4u);
+            { uint32_t ea = (uint32_t)(c.eax + 0xD4u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }
+            if (int32_t(c.ecx) < 0) {
+                { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_qcom_small6(c, 0); ST_qcom_small6(c, 0) = x87_prec(c, (d + s)); }
+            }
+            c.ecx = R32(c.eax + 0x80u);
+            c.eax = R32(c.eax + 0x7Cu);
+            c.edx = c.ecx + c.ecx * 2;
+            c.ecx = R32(c.eax + 0x8u);
+            c.edx = uint32_t(R16(c.ecx + c.edx * 8 + 0xEu));
+            W32(c.esp, c.edx);
+            { uint32_t ea = (uint32_t)(c.esp); double s = (double)(int32_t)kernel::G<uint32_t>(ea); double d = ST_qcom_small6(c, 0); ST_qcom_small6(c, 0) = x87_prec(c, (d / s)); }
+            c.ecx = Pop(c);
+            return Ret(c);
+        }
+        x87_push(c, double(F(0x83EAFCu)));
+        c.ecx = Pop(c);
+        return Ret(c);
+    }
+    x87_push(c, double(F(0x83EB20u)));
+    c.ecx = Pop(c);
+    return Ret(c);
+}
+
+// Stream_SetLoadPercent (0028C430): with more than one client (0x934248) bit 0 of the stream's +0x190 set and its
+// +0x194 read from a cvar string (0x1EF056); else that bit cleared
+void Stream_SetLoadPercent(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.ecx = R32(0x934248u);
+    ua = c.ecx; ub = 0x1u;
+    c.eax = R32(0x95F640u);
+    if (int32_t(ua) > int32_t(ub)) {
+        Push(c, c.esi);
+        c.esi = R32(c.eax + 0x190u);
+        c.esi = c.esi | 0x1u;
+        ua = c.ecx; ub = 0x1u;
+        W32(c.eax + 0x190u, c.esi);
+        c.ecx = 0x82DFEBu;
+        if (ua > ub) {
+            c.ecx = R32(0x92DF94u);
+        }
+        Push(c, c.ecx);
+        c.esi = c.eax;
+        CallAt(c, 0x001EF056, 0x0028C468);
+        FstpF_qcom_small6(c, c.esi + 0x194u);
+        c.esp = c.esp + 0x4u;
+        c.esi = Pop(c);
+        return Ret(c);
+    }
+    c.ecx = R32(c.eax + 0x190u);
+    c.edx = R32(c.eax + 0x190u);
+    c.ecx = ~c.ecx;
+    c.ecx = c.ecx ^ c.edx;
+    c.ecx = c.ecx & 0x1u;
+    c.edx = c.edx ^ c.ecx;
+    W32(c.eax + 0x190u, c.edx);
+    return Ret(c);
+}
+
+// Stream_ReleaseEffectsThunk (0028D020): Stream_ReleaseEffects of the resource manager (0x95F630)
+void Stream_ReleaseEffectsThunk(X86Context& c) {
+    c.eax = R32(0x95F630u);
+    return Jump(c, 0x0028CD60);
+}
+
+// Stream_ReleaseZoneSkeletonsThunk (0028D030): Stream_ReleaseZoneSkeletons of the resource manager (0x95F630) and
+// the argument
+void Stream_ReleaseZoneSkeletonsThunk(X86Context& c) {
+    c.eax = R32(0x95F630u);
+    Push(c, c.eax);
+    c.eax = R32(c.esp + 0x8u);
+    CallAt(c, 0x0028CDE0, 0x0028D03F);
+    return Ret(c);
+}
+
+// Stream_ReleaseMeshFilesThunk (0028D050): Stream_ReleaseMeshFiles of eax and the resource manager (0x95F630)
+void Stream_ReleaseMeshFilesThunk(X86Context& c) {
+    c.ecx = R32(0x95F630u);
+    Push(c, c.eax);
+    Push(c, c.ecx);
+    CallAt(c, 0x0028CE60, 0x0028D05D);
+    return Ret(c);
+}
+
+// Stream_ReleaseFontsThunk (0028D060): Stream_ReleaseFonts of the resource manager (0x95F630)
+void Stream_ReleaseFontsThunk(X86Context& c) {
+    c.eax = R32(0x95F630u);
+    return Jump(c, 0x0028CEF0);
+}
+
+// Stream_ReleaseTexturesThunk (0028D070): Stream_ReleaseTextures of the resource manager (0x95F630) and the argument
+void Stream_ReleaseTexturesThunk(X86Context& c) {
+    c.eax = R32(0x95F630u);
+    Push(c, c.eax);
+    c.eax = R32(c.esp + 0x8u);
+    CallAt(c, 0x0028CF40, 0x0028D07F);
+    return Ret(c);
+}
+
+// Stream_MoveZoneToHeap (0028D8D0): a zone (ebx+0x7C) copied into a new 16-aligned block (Heap_Alloc16) unrelocated
+// and relocated there (Stream_UnrelocateZone, Stream_RelocateZone), the flag at 0x95F610 cleared (in: EBX)
+void Stream_MoveZoneToHeap(X86Context& c) {
+    c.eax = R32(c.ebx + 0x7Cu);
+    c.eax = R32(c.eax + 0x10u);
+    Push(c, c.ebp);
+    Push(c, c.esi);
+    Push(c, c.edi);
+    Push(c, c.eax);
+    CallAt(c, 0x00042C30, 0x0028D8DF);
+    c.esi = R32(c.ebx + 0x7Cu);
+    c.esp = c.esp + 0x4u;
+    c.ebp = c.eax;
+    CallAt(c, 0x00024B90, 0x0028D8EC);
+    c.esi = R32(c.ebx + 0x7Cu);
+    c.ecx = R32(c.esi + 0x10u);
+    c.edx = c.ecx;
+    c.ecx = c.ecx >> 2u;
+    c.edi = c.ebp;
+    x86_rep_movs(c, kernel::g_base, 4);
+    c.ecx = c.edx;
+    c.ecx = c.ecx & 0x3u;
+    x86_rep_movs(c, kernel::g_base, 1);
+    Push(c, 0x1u);
+    c.edx = c.ebp;
+    W8(0x95F610u, uint8_t(0x0u));
+    W32(c.ebx + 0x84u, c.ebp);
+    W32(c.ebx + 0x7Cu, c.ebp);
+    CallAt(c, 0x00024C10, 0x0028D91B);
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebp = Pop(c);
+    return Ret(c);
+}
+
+// Res_DestructWithCommand_28E010 (0028E010): the command 0x838320 removed (Cmd_RemoveCommand) and the resource (esi)
+// destructed (ResourceManager_Destruct) (in: ESI)
+void Res_DestructWithCommand_28E010(X86Context& c) {
+    Push(c, 0x838320u);
+    W32(c.esi, 0x838214u);
+    CallAt(c, 0x002B1DC0, 0x0028E020);
+    c.esp = c.esp + 0x4u;
+    W32(c.esi, 0x838308u);
+    c.ecx = c.esi;
+    return Jump(c, 0x0028D7D0);
+}
+
+// Stream_ShutdownList (0028E5E0): the command 0x8383A0 removed and the list at 0x95F608 (count 0x95F60C) freed and
+// cleared
+void Stream_ShutdownList(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, 0x8383A0u);
+    CallAt(c, 0x002B1DC0, 0x0028E5EA);
+    c.eax = R32(0x95F608u);
+    c.ecx = 0u;
+    c.esp = c.esp + 0x4u;
+    ua = c.eax; ub = c.ecx;
+    W32(0x95F60Cu, c.ecx);
+    W32(0x95F608u, c.ecx);
+    if (ua != ub) {
+        Push(c, c.eax);
+        CallAt(c, 0x000428D0, 0x0028E60A);
+        c.ecx = Pop(c);
+    }
+    return Ret(c);
+}
+
+// StreamRequest_Abort (0028F480): a loading request (esi, +0xDC 1) cancelled (StreamRequest_Cancel) and marked done
+// (+0xDC 2) and aborted (+0xE0 4) (in: ESI)
+void StreamRequest_Abort(X86Context& c) {
+    if (R32(c.esi + 0xDCu) == 0x1u) {
+        Push(c, c.esi);
+        CallAt(c, 0x0028F2F0, 0x0028F48F);
+    }
+    W32(c.esi + 0xDCu, 0x2u);
+    W32(c.esi + 0xE0u, 0x4u);
+    return Ret(c);
+}
+
+// Stream_CreateResourceManager (0028FC80): the resource manager allocated (0x42C60, 0x1E8 bytes) and constructed
+// (ResourceManager_Construct) into 0x95F630, or 0 when that fails
+void Stream_CreateResourceManager(X86Context& c) {
+    Push(c, 0x1E8u);
+    Push(c, 0x4u);
+    CallAt(c, 0x00042C60, 0x0028FC8C);
+    c.esp = c.esp + 0x8u;
+    if (c.eax != 0) {
+        Push(c, c.esi);
+        c.esi = c.eax;
+        CallAt(c, 0x0028EC30, 0x0028FC9B);
+        W32(0x95F630u, c.eax);
+        c.esi = Pop(c);
+        return Ret(c);
+    }
+    W32(0x95F630u, 0x0u);
+    return Ret(c);
+}
+
+// Stream_ReleaseAnimsThunk (00290DE0): Stream_ReleaseAnims of eax and the resource manager (0x95F630)
+void Stream_ReleaseAnimsThunk(X86Context& c) {
+    c.ecx = R32(0x95F630u);
+    Push(c, c.eax);
+    Push(c, c.ecx);
+    CallAt(c, 0x00290C00, 0x00290DED);
+    return Ret(c);
+}
+
+// StreamRequest_AbortCellMeshes (00291240): a loading request (esi, +0xDC 1) cancelled, marked done and aborted, and
+// its zone's cell meshes released (Pak_ReleaseCellMeshesForZone) (in: ESI)
+void StreamRequest_AbortCellMeshes(X86Context& c) {
+    if (R32(c.esi + 0xDCu) == 0x1u) {
+        Push(c, c.esi);
+        CallAt(c, 0x0028F2F0, 0x0029124F);
+    }
+    c.eax = R32(c.esi + 0x74u);
+    c.ecx = R32(0x95F640u);
+    Push(c, c.eax);
+    Push(c, c.ecx);
+    W32(c.esi + 0xE0u, 0x4u);
+    W32(c.esi + 0xDCu, 0x2u);
+    CallAt(c, 0x00290FE0, 0x00291273);
+    return Ret(c);
+}
+
+// Stream_OnEvent3 (00291940): on event 3 (the argument) 0x33AA20 called with 0x95F8D0
+void Stream_OnEvent3(X86Context& c) {
+    if (R32(c.esp + 0x4u) == 0x3u) {
+        Push(c, 0x95F8D0u);
+        CallAt(c, 0x0033AA20, 0x00291951);
+    }
+    return Ret(c);
+}
+
+// StreamRequest_Start (00291F40): a stream request (eax) started: its memory allocated (StreamMem_Alloc) from the
+// size rounded to a whole number when positive, its fields filled from the arguments (in: EAX)
+void StreamRequest_Start(X86Context& c) {
+    LoadSS(c, 0, R32(c.esp + 0x8u));
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB24u);
+    Push(c, c.esi);
+    c.esi = c.eax;
+    c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));
+    c.xmm[0].f[0] = float(int32_t(c.eax));
+    if (c.xmm[0].f[0] > F(0x83EAFCu)) {
+        c.edx = R32(c.esp + 0x8u);
+        c.eax = R32(c.esp + 0xCu);
+        c.esp = c.esp - 0x10u;
+        c.ecx = c.esp;
+        W32(c.ecx, c.edx);
+        c.edx = R32(c.esp + 0x20u);
+        W32(c.ecx + 0x4u, c.eax);
+        c.eax = R32(c.esp + 0x24u);
+        W32(c.ecx + 0x8u, c.edx);
+        W32(c.ecx + 0xCu, c.eax);
+        c.eax = R32(0x95F62Cu);
+        c.ecx = c.esp + 0x18u;
+        Push(c, c.ecx);
+        CallAt(c, 0x0028D5E0, 0x00291F91);
+        c.ecx = R32(c.eax);
+        c.edx = c.esi + 0x54u;
+        W32(c.edx, c.ecx);
+        c.ecx = R32(c.eax + 0x4u);
+        W32(c.edx + 0x4u, c.ecx);
+        c.ecx = R32(c.eax + 0x8u);
+        W32(c.edx + 0x8u, c.ecx);
+        c.eax = R32(c.eax + 0xCu);
+        W32(c.edx + 0xCu, c.eax);
+    }
+    W32(c.esi + 0xDCu, 0x1u);
+    W32(c.esi + 0xE0u, 0x0u);
+    CallAt(c, 0x00291EB0, 0x00291FC3);
+    c.esi = Pop(c);
+    return Ret(c, 0x10);
+}
+
+// Zone_FindValueByHash (0029AD60): the value (+4) of the zone entry with the hash eax (Zone_FindByHash), or 0
+void Zone_FindValueByHash(X86Context& c) {
+    Push(c, c.eax);
+    c.eax = R32(0x95F5D8u);
+    CallAt(c, 0x002984F0, 0x0029AD6B);
+    if (c.eax != 0) {
+        c.eax = R32(c.eax + 0x4u);
+        return Ret(c);
+    }
+    c.eax = 0u;
+    return Ret(c);
+}
+
+// Zone_FindByNameIn (0029ADB0): when the name (eax) is set, its zone entry by its case-free hash (String_HashNoCase,
+// Zone_FindByHash) in the argument's table (ret 4) (in: EAX)
+void Zone_FindByNameIn(X86Context& c) {
+    if (c.eax == 0) {
+        return Ret(c, 0x4);
+    }
+    CallAt(c, 0x00024440, 0x0029ADBC);
+    Push(c, c.eax);
+    c.eax = R32(c.esp + 0x8u);
+    CallAt(c, 0x002984F0, 0x0029ADC6);
+    return Ret(c, 0x4);
+}
+}  // namespace
+}  // namespace
+
+DECOMP_FUNC(0028C2D0) { decomp::StreamRequest_GetProgress(ctx); }
+DECOMP_FUNC(0028C430) { decomp::Stream_SetLoadPercent(ctx); }
+DECOMP_FUNC(0028D020) { decomp::Stream_ReleaseEffectsThunk(ctx); }
+DECOMP_FUNC(0028D030) { decomp::Stream_ReleaseZoneSkeletonsThunk(ctx); }
+DECOMP_FUNC(0028D050) { decomp::Stream_ReleaseMeshFilesThunk(ctx); }
+DECOMP_FUNC(0028D060) { decomp::Stream_ReleaseFontsThunk(ctx); }
+DECOMP_FUNC(0028D070) { decomp::Stream_ReleaseTexturesThunk(ctx); }
+DECOMP_FUNC(0028D8D0) { decomp::Stream_MoveZoneToHeap(ctx); }
+DECOMP_FUNC(0028E010) { decomp::Res_DestructWithCommand_28E010(ctx); }
+DECOMP_FUNC(0028E5E0) { decomp::Stream_ShutdownList(ctx); }
+DECOMP_FUNC(0028F480) { decomp::StreamRequest_Abort(ctx); }
+DECOMP_FUNC(0028FC80) { decomp::Stream_CreateResourceManager(ctx); }
+DECOMP_FUNC(00290DE0) { decomp::Stream_ReleaseAnimsThunk(ctx); }
+DECOMP_FUNC(00291240) { decomp::StreamRequest_AbortCellMeshes(ctx); }
+DECOMP_FUNC(00291940) { decomp::Stream_OnEvent3(ctx); }
+DECOMP_FUNC(00291F40) { decomp::StreamRequest_Start(ctx); }
+DECOMP_FUNC(0029AD60) { decomp::Zone_FindValueByHash(ctx); }
+DECOMP_FUNC(0029ADB0) { decomp::Zone_FindByNameIn(ctx); }

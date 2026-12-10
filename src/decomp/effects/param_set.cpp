@@ -3,6 +3,7 @@
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
 #include <cmath>
+#include "decomp/regs.h"
 
 // ---- from fx.cpp ----
 // The effects system: effect definitions and systems, their emitters and particle pools, random numbers and the
@@ -721,3 +722,42 @@ DECOMP_FUNC(000428D0) {
     decomp::Z_Free(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
+
+// ---- from qcom_small6.cpp ----
+// Small memory context, stream, common, math and cvar helpers in 0x28C000-0x29FFFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/qcom_small6.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Res_Construct_296DF0 (00296DF0): a resource (edx) registered in the list at 0x9719F8 when it has room (20), its
+// vtable set to 0x837728 and its 0x63 words cleared; returned (in: EDX)
+void Res_Construct_296DF0(X86Context& c) {
+    W32(c.edx, 0x838220u);
+    c.eax = R32(0x9719F8u);
+    if (int32_t(c.eax) < int32_t(0x14u)) {
+        W32(c.eax * 4 + 0x9719FCu, c.edx);
+        W32(0x9719F8u, R32(0x9719F8u) + 1u);
+    }
+    Push(c, c.edi);
+    c.eax = 0u;
+    c.edi = c.edx + 0x4u;
+    c.ecx = 0x63u;
+    W32(c.edx, 0x837728u);
+    x86_rep_stos(c, kernel::g_base, 4);
+    c.eax = c.edx;
+    c.edi = Pop(c);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00296DF0) { decomp::Res_Construct_296DF0(ctx); }

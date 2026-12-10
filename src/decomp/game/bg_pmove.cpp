@@ -6195,3 +6195,35 @@ loc_002D678C:
 }  // namespace
 DECOMP_FUNC(002BC7D0) { decomp::BG_ParseWeaponFile(ctx); }
 DECOMP_FUNC(002D6710) { decomp::BG_PlayerInTrajectoryBox(ctx); }
+
+// ---- from eng_small6.cpp ----
+// Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/eng_small6.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// BG_GetSharedAmmoCap (002ACB90): the shared ammo cap of group eax (0x934A68) (in: EAX)
+void BG_GetSharedAmmoCap(X86Context& c) {
+    c.eax = R32(c.eax * 4 + 0x934A68u);
+    return Ret(c);
+}
+
+// BG_GetMaxAmmo (002ACBC0): the most ammo of weapon eax (0x929818) (in: EAX)
+void BG_GetMaxAmmo(X86Context& c) {
+    c.eax = R32(c.eax * 4 + 0x929818u);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002ACB90) { decomp::BG_GetSharedAmmoCap(ctx); }
+DECOMP_FUNC(002ACBC0) { decomp::BG_GetMaxAmmo(ctx); }

@@ -4,6 +4,7 @@
 #include "decomp/decomp.h"
 #include <utility>
 #include "decomp/regs.h"
+#include <cmath>
 
 // ---- from fe_construct.cpp ----
 // The front end's menus built, decompiled: the base menu's and the grid menu's set-up, the screen manager's, and the
@@ -1160,3 +1161,305 @@ DECOMP_FUNC(0030D4C0) {
     decomp::CreateProfileMenu_ToggleCase(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
+
+// ---- from a1_r26.cpp ----
+// Agent 1, round 26: small front end functions (0x30BE60-0x338960): menu and dialog callbacks, save and profile
+// storage checks, bonus image loaders, UI text, picture and HUD element methods, pause screen unpausing and the
+// launch loading screen.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0) where
+// it names them; the others are named from what the code does. The code is rebuilt from the game's own code.
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from): every register the game's code sets is set the same way, pushes land where the game's do, calls are made
+// with the game's return addresses, and the branches are the game's. Methods take their object in ecx (thiscall)
+// unless a comment says otherwise; menu objects hang off the screens at [0x95F8F8]+4 (+0x3C, +0x40) and
+// [0x95F8FC]+4 (+0x1C), and the dialog manager is [0x95F900].
+//
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// ProfileMenu_StopMovieIfIdle (0031B680): stops the movie unless one is being kept
+void ProfileMenu_StopMovieIfIdle(X86Context& c) {
+    SetLow8(c.eax, uint32_t(R8(0x95F91Au)));  // 0031B680 mov al, byte ptr [0x0095F91A]
+    if ((c.eax & 0xFF) == 0) {  // 0031B687 jnz 0x0031B691
+        Push(c, 0x0u);  // 0031B689 push 0x00
+        CallAt(c, 0x00316320, 0x0031B690);  // 0031B68B call 0x00316320
+        c.ecx = Pop(c);  // 0031B690 pop ecx
+    }
+    return Ret(c, 0x4);  // 0031B691 ret 0x04
+}
+
+// ProfileMenu_RetrySaveAfterError (00325870): closes the dialog, marks the profile slots dirty and refreshes them
+void ProfileMenu_RetrySaveAfterError(X86Context& c) {
+    c.eax = R32(0x95F900u);  // 00325870 mov eax, [0x0095F900]
+    Push(c, c.esi);  // 00325875 push esi
+    CallAt(c, 0x0031F6E0, 0x0032587B);  // 00325876 call 0x0031F6E0
+    c.eax = R32(0x95F8F8u);  // 0032587B mov eax, [0x0095F8F8]
+    c.ecx = R32(c.eax + 0x4u);  // 00325880 mov ecx, [eax+0x04]
+    c.edx = R32(c.ecx + 0x3Cu);  // 00325883 mov edx, [ecx+0x3C]
+    W32(c.edx + 0x48u, 0x1u);  // 00325886 mov dword ptr [edx+0x48], 0x01
+    c.eax = R32(0x95F8F8u);  // 0032588D mov eax, [0x0095F8F8]
+    c.ecx = R32(c.eax + 0x4u);  // 00325892 mov ecx, [eax+0x04]
+    c.esi = R32(c.ecx + 0x3Cu);  // 00325895 mov esi, [ecx+0x3C]
+    c.eax = c.esi + 0x6Cu;  // 00325898 lea eax, [esi+0x6C]
+    c.ecx = 0x4u;  // 0032589B mov ecx, 0x04
+loc_003258A0:
+    W8(c.eax, uint8_t(0x1u));  // 003258A0 mov byte ptr [eax], 0x01
+    c.eax = c.eax + 0xCu;  // 003258A3 add eax, 0x0C
+    c.ecx = c.ecx - 1u;  // 003258A6 dec ecx
+    if (c.ecx != 0) goto loc_003258A0;  // 003258A7 jnz 0x003258A0
+    CallAt(c, 0x00312690, 0x003258AE);  // 003258A9 call 0x00312690
+    SetLow8(c.eax, 0x1u);  // 003258AE mov al, 0x01
+    c.esi = Pop(c);  // 003258B0 pop esi
+    return Ret(c);  // 003258B1 ret
+}
+
+// AutosaveDlg_ShowSaveWarning (003335A0): clears the autosave menu's busy flag and shows the save warning
+void AutosaveDlg_ShowSaveWarning(X86Context& c) {
+    c.eax = R32(0x95F8FCu);  // 003335A0 mov eax, [0x0095F8FC]
+    c.ecx = R32(c.eax + 0x4u);  // 003335A5 mov ecx, [eax+0x04]
+    c.edx = R32(c.ecx + 0x1Cu);  // 003335A8 mov edx, [ecx+0x1C]
+    W8(c.edx + 0x50u, uint8_t(0x0u));  // 003335AB mov byte ptr [edx+0x50], 0x00
+    c.eax = R32(0x95F8FCu);  // 003335AF mov eax, [0x0095F8FC]
+    c.ecx = R32(c.eax + 0x4u);  // 003335B4 mov ecx, [eax+0x04]
+    Push(c, c.esi);  // 003335B7 push esi
+    c.esi = R32(c.ecx + 0x1Cu);  // 003335B8 mov esi, [ecx+0x1C]
+    CallAt(c, 0x003334B0, 0x003335C0);  // 003335BB call 0x003334B0
+    SetLow8(c.eax, 0u);  // 003335C0 xor al, al
+    c.esi = Pop(c);  // 003335C2 pop esi
+    return Ret(c);  // 003335C3 ret
+}
+
+// AutosaveDlg_ShowDeleteWarning (003335D0): shows MEM_XBOX_DELETE_WARNING and rescans the save slots for the autosave menu
+void AutosaveDlg_ShowDeleteWarning(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(0x95F900u);  // 003335D0 mov eax, [0x0095F900]
+    Push(c, c.edi);  // 003335D5 push edi
+    Push(c, 0x1u);  // 003335D6 push 0x01
+    Push(c, 0x82DFEBu);  // 003335D8 push 0x82DFEB
+    Push(c, 0x0u);  // 003335DD push 0x00
+    Push(c, 0x0u);  // 003335DF push 0x00
+    Push(c, c.eax);  // 003335E1 push eax
+    c.eax = 0x82ADC4u;  // 003335E2 mov eax, 0x82ADC4
+    CallAt(c, 0x003319E0, 0x003335EC);  // 003335E7 call 0x003319E0
+    c.eax = R32(0x95F900u);  // 003335EC mov eax, [0x0095F900]
+    c.edx = R32(c.eax + 0xCu);  // 003335F1 mov edx, [eax+0x0C]
+    c.ecx = 0u;  // 003335F4 xor ecx, ecx
+    ua = c.edx;
+    c.edx = R32(c.eax + 0x4u);  // 003335F8 mov edx, [eax+0x04]
+    SetLow8(c.ecx, (ua != 0) ? 1u : 0u);  // 003335FB setnz cl
+    SetLow8(c.eax, 0x1u);  // 003335FE mov al, 0x01
+    c.edi = R32(c.edx + c.ecx * 4);  // 00333600 mov edi, [edx+ecx*4]
+    CallAt(c, 0x0031F4B0, 0x00333608);  // 00333603 call 0x0031F4B0
+    c.eax = R32(0x95F8FCu);  // 00333608 mov eax, [0x0095F8FC]
+    c.ecx = R32(c.eax + 0x4u);  // 0033360D mov ecx, [eax+0x04]
+    c.edx = R32(c.ecx + 0x1Cu);  // 00333610 mov edx, [ecx+0x1C]
+    W8(c.edx + 0x39u, uint8_t(0x1u));  // 00333613 mov byte ptr [edx+0x39], 0x01
+    c.eax = R32(0x95F8FCu);  // 00333617 mov eax, [0x0095F8FC]
+    c.ecx = R32(c.eax + 0x4u);  // 0033361C mov ecx, [eax+0x04]
+    c.eax = R32(0x95F480u);  // 0033361F mov eax, [0x0095F480]
+    c.edx = R32(c.ecx + 0x1Cu);  // 00333624 mov edx, [ecx+0x1C]
+    Push(c, c.eax);  // 00333627 push eax
+    W32(c.edx + 0x44u, 0x2u);  // 00333628 mov dword ptr [edx+0x44], 0x02
+    CallAt(c, 0x0032D200, 0x00333634);  // 0033362F call 0x0032D200
+    SetLow8(c.eax, 0u);  // 00333634 xor al, al
+    c.edi = Pop(c);  // 00333636 pop edi
+    return Ret(c);  // 00333637 ret
+}
+
+// ProfileDlg_ShowSaveWarning (00334C70): clears the profile menu's busy flag and shows the save warning
+void ProfileDlg_ShowSaveWarning(X86Context& c) {
+    c.eax = R32(0x95F8F8u);  // 00334C70 mov eax, [0x0095F8F8]
+    c.ecx = R32(c.eax + 0x4u);  // 00334C75 mov ecx, [eax+0x04]
+    c.edx = R32(c.ecx + 0x3Cu);  // 00334C78 mov edx, [ecx+0x3C]
+    W8(c.edx + 0x54u, uint8_t(0x0u));  // 00334C7B mov byte ptr [edx+0x54], 0x00
+    c.eax = R32(0x95F8F8u);  // 00334C7F mov eax, [0x0095F8F8]
+    c.ecx = R32(c.eax + 0x4u);  // 00334C84 mov ecx, [eax+0x04]
+    Push(c, c.esi);  // 00334C87 push esi
+    c.esi = R32(c.ecx + 0x3Cu);  // 00334C88 mov esi, [ecx+0x3C]
+    CallAt(c, 0x00334B70, 0x00334C90);  // 00334C8B call 0x00334B70
+    SetLow8(c.eax, 0u);  // 00334C90 xor al, al
+    c.esi = Pop(c);  // 00334C92 pop esi
+    return Ret(c);  // 00334C93 ret
+}
+
+// ProfileScreen_Update (00335550): updates the menu, pumps the loading screen and polls the storage
+void ProfileScreen_Update(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00335550 mov eax, [esp+0x04]
+    Push(c, c.esi);  // 00335554 push esi
+    Push(c, c.eax);  // 00335555 push eax
+    c.esi = c.ecx;  // 00335556 mov esi, ecx
+    CallAt(c, 0x00314BA0, 0x0033555D);  // 00335558 call 0x00314BA0
+    CallAt(c, 0x00331FB0, 0x00335562);  // 0033555D call 0x00331FB0
+    CallAt(c, 0x0030D3E0, 0x00335567);  // 00335562 call 0x0030D3E0
+    c.esi = Pop(c);  // 00335567 pop esi
+    return Ret(c, 0x4);  // 00335568 ret 0x04
+}
+
+// AutosaveMenu_OnSelect (00337FD0): picks the save slot when no dialog is up
+void AutosaveMenu_OnSelect(X86Context& c) {
+    c.eax = R32(0x95F900u);  // 00337FD0 mov eax, [0x0095F900]
+    c.edx = R32(c.eax + 0xCu);  // 00337FD5 mov edx, [eax+0x0C]
+    if (int32_t(c.edx) < 0) {  // 00337FDA jnl 0x00337FF3
+        c.eax = R32(c.esp + 0x4u);  // 00337FDC mov eax, [esp+0x04]
+        W8(c.ecx + 0x37u, uint8_t(0x1u));  // 00337FE0 mov byte ptr [ecx+0x37], 0x01
+        W32(c.ecx + 0x44u, 0x2u);  // 00337FE4 mov dword ptr [ecx+0x44], 0x02
+        W32(c.ecx + 0x4Cu, c.eax);  // 00337FEB mov [ecx+0x4C], eax
+        CallAt(c, 0x00337F00, 0x00337FF3);  // 00337FEE call 0x00337F00
+    }
+    return Ret(c, 0x4);  // 00337FF3 ret 0x04
+}
+
+// AutosaveDlg_SelectSlotNo (003380D0): answers no and picks the remembered slot
+void AutosaveDlg_SelectSlotNo(X86Context& c) {
+    c.eax = R32(0x95F8FCu);  // 003380D0 mov eax, [0x0095F8FC]
+    c.ecx = R32(c.eax + 0x4u);  // 003380D5 mov ecx, [eax+0x04]
+    c.edx = R32(c.ecx + 0x1Cu);  // 003380D8 mov edx, [ecx+0x1C]
+    W32(c.edx + 0x48u, 0x0u);  // 003380DB mov dword ptr [edx+0x48], 0x00
+    c.eax = R32(0x95F8FCu);  // 003380E2 mov eax, [0x0095F8FC]
+    c.ecx = R32(c.eax + 0x4u);  // 003380E7 mov ecx, [eax+0x04]
+    c.ecx = R32(c.ecx + 0x1Cu);  // 003380EA mov ecx, [ecx+0x1C]
+    c.eax = R32(c.ecx + 0x4Cu);  // 003380ED mov eax, [ecx+0x4C]
+    CallAt(c, 0x00337F00, 0x003380F5);  // 003380F0 call 0x00337F00
+    SetLow8(c.eax, 0u);  // 003380F5 xor al, al
+    return Ret(c);  // 003380F7 ret
+}
+
+// AutosaveDlg_SelectCurrentSlot (00338190): answers yes and picks the current slot
+void AutosaveDlg_SelectCurrentSlot(X86Context& c) {
+    c.eax = R32(0x95F8FCu);  // 00338190 mov eax, [0x0095F8FC]
+    c.ecx = R32(c.eax + 0x4u);  // 00338195 mov ecx, [eax+0x04]
+    c.edx = R32(c.ecx + 0x1Cu);  // 00338198 mov edx, [ecx+0x1C]
+    W32(c.edx + 0x44u, 0x2u);  // 0033819B mov dword ptr [edx+0x44], 0x02
+    c.eax = R32(0x95F8FCu);  // 003381A2 mov eax, [0x0095F8FC]
+    c.ecx = R32(c.eax + 0x4u);  // 003381A7 mov ecx, [eax+0x04]
+    c.eax = R32(0x8DCE40u);  // 003381AA mov eax, [0x008DCE40]
+    c.ecx = R32(c.ecx + 0x1Cu);  // 003381AF mov ecx, [ecx+0x1C]
+    CallAt(c, 0x00337F00, 0x003381B7);  // 003381B2 call 0x00337F00
+    SetLow8(c.eax, 0u);  // 003381B7 xor al, al
+    return Ret(c);  // 003381B9 ret
+}
+
+// AutosaveDlg_CheckStorage (00338300): clears the result and checks the storage again
+void AutosaveDlg_CheckStorage(X86Context& c) {
+    c.eax = R32(0x95F8FCu);  // 00338300 mov eax, [0x0095F8FC]
+    c.ecx = R32(c.eax + 0x4u);  // 00338305 mov ecx, [eax+0x04]
+    c.edx = R32(c.ecx + 0x1Cu);  // 00338308 mov edx, [ecx+0x1C]
+    W32(c.edx + 0x44u, 0x0u);  // 0033830B mov dword ptr [edx+0x44], 0x00
+    c.eax = R32(0x95F8FCu);  // 00338312 mov eax, [0x0095F8FC]
+    c.ecx = R32(c.eax + 0x4u);  // 00338317 mov ecx, [eax+0x04]
+    Push(c, c.esi);  // 0033831A push esi
+    c.esi = R32(c.ecx + 0x1Cu);  // 0033831B mov esi, [ecx+0x1C]
+    CallAt(c, 0x00333EE0, 0x00338323);  // 0033831E call 0x00333EE0
+    SetLow8(c.eax, 0u);  // 00338323 xor al, al
+    c.esi = Pop(c);  // 00338325 pop esi
+    return Ret(c);  // 00338326 ret
+}
+
+// ProfileDlg_SelectProfile (003388C0): clears the result and selects the remembered profile
+void ProfileDlg_SelectProfile(X86Context& c) {
+    c.eax = R32(0x95F8F8u);  // 003388C0 mov eax, [0x0095F8F8]
+    c.ecx = R32(c.eax + 0x4u);  // 003388C5 mov ecx, [eax+0x04]
+    c.edx = R32(c.ecx + 0x3Cu);  // 003388C8 mov edx, [ecx+0x3C]
+    W32(c.edx + 0x4Cu, 0x0u);  // 003388CB mov dword ptr [edx+0x4C], 0x00
+    c.eax = R32(0x95F8F8u);  // 003388D2 mov eax, [0x0095F8F8]
+    c.ecx = R32(c.eax + 0x4u);  // 003388D7 mov ecx, [eax+0x04]
+    c.eax = R32(c.ecx + 0x3Cu);  // 003388DA mov eax, [ecx+0x3C]
+    Push(c, c.eax);  // 003388DD push eax
+    c.eax = R32(c.eax + 0x50u);  // 003388DE mov eax, [eax+0x50]
+    CallAt(c, 0x00338710, 0x003388E6);  // 003388E1 call 0x00338710
+    return Ret(c);  // 003388E6 ret
+}
+
+// ProfileMenu_CheckStorage (00338960): checks the storage device and moves the profile menu to its next step
+void ProfileMenu_CheckStorage(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(0x95F480u);  // 00338960 mov eax, [0x0095F480]
+    c.esp = c.esp - 0x20u;  // 00338965 sub esp, 0x20
+    Push(c, c.ebx);  // 00338968 push ebx
+    CallAt(c, 0x0031ACF0, 0x0033896E);  // 00338969 call 0x0031ACF0
+    c.ebx = 0u;  // 0033896E xor ebx, ebx
+    Push(c, 0x8u);  // 00338970 push 0x08
+    W8(c.esi + 0x95u, uint8_t((c.ebx & 0xFF)));  // 00338972 mov byte ptr [esi+0x95], bl
+    W8(c.esi + 0x96u, uint8_t((c.ebx & 0xFF)));  // 00338978 mov byte ptr [esi+0x96], bl
+    W8(c.esi + 0x37u, uint8_t((c.ebx & 0xFF)));  // 0033897E mov byte ptr [esi+0x37], bl
+    CallAt(c, 0x000D0C90, 0x00338986);  // 00338981 call 0x000D0C90
+    c.eax = c.esp + 0x8u;  // 00338986 lea eax, [esp+0x08]
+    Push(c, c.eax);  // 0033898A push eax
+    W8(c.esi + 0x61u, uint8_t((c.ebx & 0xFF)));  // 0033898B mov byte ptr [esi+0x61], bl
+    CallAt(c, 0x000D1B40, 0x00338993);  // 0033898E call 0x000D1B40
+    c.esp = c.esp + 0x8u;  // 00338993 add esp, 0x08
+    if (c.eax != 0xFFFFFFFEu) {  // 00338999 jz 0x003389A5
+        if (c.eax != c.ebx) goto loc_003389DC;  // 0033899D jnz 0x003389DC
+        if (R32(c.esp + 0x1Cu) != c.ebx) goto loc_003389DC;  // 003389A3 jnz 0x003389DC
+    }
+    c.eax = R32(c.esi + 0x4Cu);  // 003389A5 mov eax, [esi+0x4C]
+    if (c.eax != 0x1u) goto loc_003389C0;  // 003389AB jnz 0x003389C0
+loc_003389AD:
+    c.eax = c.esi;  // 003389AD mov eax, esi
+    CallAt(c, 0x00312850, 0x003389B4);  // 003389AF call 0x00312850
+    W32(c.esi + 0x48u, 0x1u);  // 003389B4 mov dword ptr [esi+0x48], 0x01
+    c.ebx = Pop(c);  // 003389BB pop ebx
+    c.esp = c.esp + 0x20u;  // 003389BC add esp, 0x20
+    return Ret(c);  // 003389BF ret
+loc_003389C0:
+    if (c.eax == 0x2u) goto loc_00338A2C;  // 003389C3 jz 0x00338A2C
+    if (c.eax != c.ebx) {  // 003389C7 jz 0x003389CE
+        if (c.eax != 0x3u) goto loc_00338A3B;  // 003389CC jnz 0x00338A3B
+    }
+    W8(c.esi + 0x37u, uint8_t(0x1u));  // 003389CE mov byte ptr [esi+0x37], 0x01
+    CallAt(c, 0x003351E0, 0x003389D7);  // 003389D2 call 0x003351E0
+    c.ebx = Pop(c);  // 003389D7 pop ebx
+    c.esp = c.esp + 0x20u;  // 003389D8 add esp, 0x20
+    return Ret(c);  // 003389DB ret
+loc_003389DC:
+    if (uint32_t(R8(0x8DD1D0u)) == (c.ebx & 0xFF)) {  // 003389E2 jnz 0x003389ED
+        CallAt(c, 0x00335460, 0x003389E9);  // 003389E4 call 0x00335460
+        if ((c.eax & 0xFF) == 0) goto loc_00338A3B;  // 003389EB jz 0x00338A3B
+    }
+    CallAt(c, 0x0030C300, 0x003389F2);  // 003389ED call 0x0030C300
+    if ((c.eax & 0xFF) != 0) goto loc_00338A36;  // 003389F4 jnz 0x00338A36
+    ua = R32(c.esi + 0x48u); ub = 0x2u;
+    W8(c.esi + 0x39u, uint8_t((c.ebx & 0xFF)));  // 003389FA mov byte ptr [esi+0x39], bl
+    if (ua != ub) goto loc_00338A16;  // 003389FD jnz 0x00338A16
+    if (R32(c.esi + 0x4Cu) != 0x3u) goto loc_00338A16;  // 00338A03 jnz 0x00338A16
+    c.eax = R32(c.esi + 0x50u);  // 00338A05 mov eax, [esi+0x50]
+    Push(c, c.esi);  // 00338A08 push esi
+    W8(c.esi + 0x34u, uint8_t((c.ebx & 0xFF)));  // 00338A09 mov byte ptr [esi+0x34], bl
+    CallAt(c, 0x00338710, 0x00338A11);  // 00338A0C call 0x00338710
+    c.ebx = Pop(c);  // 00338A11 pop ebx
+    c.esp = c.esp + 0x20u;  // 00338A12 add esp, 0x20
+    return Ret(c);  // 00338A15 ret
+loc_00338A16:
+    c.eax = R32(c.esi + 0x4Cu);  // 00338A16 mov eax, [esi+0x4C]
+    if (c.eax == c.ebx) goto loc_003389AD;  // 00338A1B jz 0x003389AD
+    if (c.eax == 0x3u) goto loc_003389AD;  // 00338A20 jz 0x003389AD
+    if (c.eax == 0x1u) goto loc_003389AD;  // 00338A25 jz 0x003389AD
+    if (c.eax != 0x2u) goto loc_00338A3B;  // 00338A2A jnz 0x00338A3B
+loc_00338A2C:
+    CallAt(c, 0x003352D0, 0x00338A31);  // 00338A2C call 0x003352D0
+    c.ebx = Pop(c);  // 00338A31 pop ebx
+    c.esp = c.esp + 0x20u;  // 00338A32 add esp, 0x20
+    return Ret(c);  // 00338A35 ret
+loc_00338A36:
+    CallAt(c, 0x00335180, 0x00338A3B);  // 00338A36 call 0x00335180
+loc_00338A3B:
+    c.ebx = Pop(c);  // 00338A3B pop ebx
+    c.esp = c.esp + 0x20u;  // 00338A3C add esp, 0x20
+    return Ret(c);  // 00338A3F ret
+}
+}  // namespace
+DECOMP_FUNC(0031B680) { decomp::ProfileMenu_StopMovieIfIdle(ctx); }
+DECOMP_FUNC(00325870) { decomp::ProfileMenu_RetrySaveAfterError(ctx); }
+DECOMP_FUNC(003335A0) { decomp::AutosaveDlg_ShowSaveWarning(ctx); }
+DECOMP_FUNC(003335D0) { decomp::AutosaveDlg_ShowDeleteWarning(ctx); }
+DECOMP_FUNC(00334C70) { decomp::ProfileDlg_ShowSaveWarning(ctx); }
+DECOMP_FUNC(00335550) { decomp::ProfileScreen_Update(ctx); }
+DECOMP_FUNC(00337FD0) { decomp::AutosaveMenu_OnSelect(ctx); }
+DECOMP_FUNC(003380D0) { decomp::AutosaveDlg_SelectSlotNo(ctx); }
+DECOMP_FUNC(00338190) { decomp::AutosaveDlg_SelectCurrentSlot(ctx); }
+DECOMP_FUNC(00338300) { decomp::AutosaveDlg_CheckStorage(ctx); }
+DECOMP_FUNC(003388C0) { decomp::ProfileDlg_SelectProfile(ctx); }
+DECOMP_FUNC(00338960) { decomp::ProfileMenu_CheckStorage(ctx); }

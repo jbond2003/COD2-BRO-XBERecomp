@@ -2922,3 +2922,510 @@ DECOMP_FUNC(00022D10) {
     ctx.eax = decomp::NAL_Clip_FindChannelData(ctx.ebx, decomp::Arg(ctx, 0), ctx.esp);
     ctx.esp += 8;
 }
+
+// ---- from a1_r27.cpp ----
+// Agent 1, round 27: small functions from 0x2F4550 to 0x302210: the game interface entries the tables at
+// [0x95F49C] and 0x8D20EC..0x8D2170 point at (setters of globals, script field accessors, empty and constant entries),
+// checkpoint values, HUD message and meter calls, script waits and threads, objectives, turrets, teams, hints,
+// weapon slots and ammo, actor angles, and the load command.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0) where
+// it names them; the others are named from what the code does. The code is rebuilt from the game's own code.
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from): every register the game's code sets is set the same way, pushes land where the game's do, calls are made
+// with the game's return addresses, and the branches are the game's. Entity handles hold the entity's index in the
+// low 12 bits (below 0x540) and the slot's serial above, checked against the table at 0x97a968 (entity, serial).
+// Script strings hold a pointer to their rep, whose text starts at +6.
+//
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// ScrList_FreeAll (002F65D0): frees every node of the list at esi through the small heap at 0x95f490
+void ScrList_FreeAll(X86Context& c) {
+    if (R32(c.esi) == 0x0u) goto loc_002F65F0;  // 002F65D3 jz 0x002F65F0
+loc_002F65D5:
+    c.eax = R32(c.esi);  // 002F65D5 mov eax, [esi]
+    c.ecx = R32(c.eax + 0xFCu);  // 002F65D7 mov ecx, [eax+0xFC]
+    W32(c.esi, c.ecx);  // 002F65DD mov [esi], ecx
+    c.ecx = R32(0x95F490u);  // 002F65DF mov ecx, [0x0095F490]
+    Push(c, c.eax);  // 002F65E5 push eax
+    CallAt(c, 0x00044910, 0x002F65EB);  // 002F65E6 call 0x00044910
+    if (R32(c.esi) != 0x0u) goto loc_002F65D5;  // 002F65EE jnz 0x002F65D5
+loc_002F65F0:
+    return Ret(c);  // 002F65F0 ret
+}
+
+// Nop_002F6B70 (002F6B70): an empty function (ret)
+void Nop_002F6B70(X86Context& c) {
+    return Ret(c);  // 002F6B70 ret
+}
+}  // namespace
+DECOMP_FUNC(002F65D0) { decomp::ScrList_FreeAll(ctx); }
+DECOMP_FUNC(002F6B70) { decomp::Nop_002F6B70(ctx); }
+
+// ---- from eng_small6.cpp ----
+// Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/eng_small6.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// AnimTree_MarkSyncAll (002BE710): AnimTree_MarkSync_r of eax from 0
+void AnimTree_MarkSyncAll(X86Context& c) {
+    Push(c, 0x0u);
+    Push(c, c.eax);
+    CallAt(c, 0x002B7AD0, 0x002BE718);
+    c.esp = c.esp + 0x8u;
+    return Ret(c);
+}
+
+// Model_RelocatePointers (002C0C10): a model's (eax) offsets at +0x10, +0x14, +0x18 and +0x1C made pointers by
+// adding its base; a kind 9 kept at esi+0x194 and set up (0x2C0B80) (in: EAX, ECX)
+void Model_RelocatePointers(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.edx = R32(c.eax + 0x10u);
+    Push(c, c.esi);
+    c.esi = c.ecx;
+    W32(c.eax + 0x14u, R32(c.eax + 0x14u) + c.eax);
+    c.ecx = R32(c.eax + 0x18u);
+    c.edx = c.edx + c.eax;
+    c.ecx = c.ecx + c.eax;
+    W32(c.eax + 0x10u, c.edx);
+    c.edx = R32(c.eax + 0x1Cu);
+    W32(c.eax + 0x18u, c.ecx);
+    c.ecx = R32(c.eax);
+    c.edx = c.edx + c.eax;
+    ua = c.ecx; ub = 0x9u;
+    W32(c.eax + 0x1Cu, c.edx);
+    if (ua == ub) {
+        W32(c.esi + 0x194u, c.eax);
+        CallAt(c, 0x002C0B80, 0x002C0C40);
+    }
+    c.esi = Pop(c);
+    return Ret(c);
+}
+
+// AnimData_GetLooping (002C3A90): an animation's (eax in the list ecx, 0x38 each) loop bit (+0x34 bit 0), loaded
+// first when needed (AnimData_EnsureLoaded) (in: EAX, ECX)
+void AnimData_GetLooping(X86Context& c) {
+    if (c.eax >= R32(c.ecx + 0x4u)) {
+        c.eax = 0u;
+    }
+    c.edx = R32(c.ecx + 0x8u);
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x38u));
+    c.eax = c.eax + c.edx;
+    Push(c, c.edi);
+    c.edi = c.eax;
+    if (uint32_t(R16(c.edi + 0x20u)) != 0x0u) {
+        c.eax = 0u;
+        SetLow8(c.eax, uint32_t(R8(c.edi + 0x34u)));
+        c.edi = Pop(c);
+        c.eax = c.eax & 0x1u;
+        return Ret(c);
+    }
+    c.eax = R32(c.edi + 0x24u);
+    if (c.eax == 0) {
+        CallAt(c, 0x002BFB90, 0x002C3ABF);
+    }
+    c.edi = R32(c.edi + 0x24u);
+    if (c.edi != 0) {
+        SetLow8(c.eax, uint32_t(R8(c.edi + 0x34u)));
+        SetLow8(c.eax, (c.eax & 0xFF) & 0x1u);
+        c.eax = (c.eax & 0xFF);
+        c.edi = Pop(c);
+        return Ret(c);
+    }
+    SetLow8(c.eax, 0u);
+    c.eax = (c.eax & 0xFF);
+    c.edi = Pop(c);
+    return Ret(c);
+}
+
+// AnimData_GetName (002C4290): an animation's (eax in the list ecx) name (+0xC of its data, loaded first when
+// needed), or the defaults 0x832A60 and 0x832AEC (in: EAX, ECX)
+void AnimData_GetName(X86Context& c) {
+    uint32_t ua = 0;
+    if (c.eax >= R32(c.ecx + 0x4u)) {
+        c.eax = 0u;
+    }
+    c.edx = R32(c.ecx + 0x8u);
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x38u));
+    c.eax = c.eax + c.edx;
+    Push(c, c.edi);
+    c.edi = c.eax;
+    if (uint32_t(R16(c.edi + 0x20u)) != 0x0u) {
+        c.eax = 0x832A60u;
+        c.edi = Pop(c);
+        return Ret(c);
+    }
+    c.eax = R32(c.edi + 0x24u);
+    if (c.eax == 0) {
+        CallAt(c, 0x002BFB90, 0x002C42BC);
+    }
+    c.edi = R32(c.edi + 0x24u);
+    ua = c.edi;
+    c.eax = c.edi + 0xCu;
+    if (ua == 0) {
+        c.eax = 0x832AECu;
+    }
+    c.edi = Pop(c);
+    return Ret(c);
+}
+
+// AnimData_GetRate (002C42D0): an animation's (eax in the list ecx) rate (+0x38 of its data, loaded first when
+// needed), or 1.0 (in: EAX, ECX)
+void AnimData_GetRate(X86Context& c) {
+    if (c.eax >= R32(c.ecx + 0x4u)) {
+        c.eax = 0u;
+    }
+    c.edx = R32(c.ecx + 0x8u);
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x38u));
+    c.eax = c.eax + c.edx;
+    Push(c, c.edi);
+    c.edi = c.eax;
+    c.eax = R32(c.edi + 0x24u);
+    if (c.eax == 0) {
+        CallAt(c, 0x002BFB90, 0x002C42EE);
+    }
+    c.edi = R32(c.edi + 0x24u);
+    if (c.edi != 0) {
+        LoadSS(c, 0, R32(c.edi + 0x38u));
+        c.edi = Pop(c);
+        return Ret(c);
+    }
+    LoadSS(c, 0, R32(0x83EB20u));
+    c.edi = Pop(c);
+    return Ret(c);
+}
+
+// AnimTree_ClearNode (002C9A80): AnimTree_ClearNode_r of eax from 0
+void AnimTree_ClearNode(X86Context& c) {
+    Push(c, 0x0u);
+    Push(c, c.eax);
+    CallAt(c, 0x002C3AE0, 0x002C9A88);
+    c.esp = c.esp + 0x8u;
+    return Ret(c);
+}
+
+// Cbuf_AddText_832B98 (002C9DC0): the command text 0x832B98 added (Cbuf_AddText)
+void Cbuf_AddText_832B98(X86Context& c) {
+    c.eax = 0x832B98u;
+    return Jump(c, 0x002AABB0);
+}
+
+// Cbuf_AddText_832BB8 (002C9DD0): the command text 0x832BB8 added (Cbuf_AddText)
+void Cbuf_AddText_832BB8(X86Context& c) {
+    c.eax = 0x832BB8u;
+    return Jump(c, 0x002AABB0);
+}
+
+// AnimTree_QueueClear987874 (002CEDA0): ecx added to the clear list at 0x987874, then on to AnimTree_FlushClearLists
+// (in: ECX)
+void AnimTree_QueueClear987874(X86Context& c) {
+    c.eax = R32(0x987874u);
+    W32(c.eax * 4 + 0x987878u, c.ecx);
+    W32(0x987874u, R32(0x987874u) + 1u);
+    return Jump(c, 0x002CED30);
+}
+
+// AnimTree_QueueClear987070 (002CEDC0): ecx added to the clear list at 0x987070, then on to AnimTree_FlushClearLists
+// (in: ECX)
+void AnimTree_QueueClear987070(X86Context& c) {
+    c.eax = R32(0x987070u);
+    W32(c.eax * 4 + 0x987074u, c.ecx);
+    W32(0x987070u, R32(0x987070u) + 1u);
+    return Jump(c, 0x002CED30);
+}
+
+// AnimTree_SetGoalWeightAlone (002CF4E0): the time (0 when below 0x83EB4C), the node's siblings' goal weights
+// cleared (AnimTree_ClearSiblingGoalWeights) and its own set (AnimTree_SetGoalWeight) (in: EDI)
+void AnimTree_SetGoalWeightAlone(X86Context& c) {
+    LoadSS(c, 0, R32(0x83EB4Cu));
+    LoadSS(c, 2, R32(c.esp + 0x4u));
+    if (c.xmm[0].f[0] > c.xmm[2].f[0]) {
+        c.xmm[2] = X86Xmm{};
+        W32(c.esp + 0x4u, c.xmm[2].u[0]);
+    }
+    Push(c, c.esi);
+    c.esi = R32(c.esp + 0xCu);
+    Push(c, c.esi);
+    Push(c, c.edi);
+    Push(c, c.ebx);
+    CallAt(c, 0x002C3BD0, 0x002CF509);
+    c.eax = R32(c.esp + 0x28u);
+    c.ecx = R32(c.esp + 0x24u);
+    c.edx = R32(c.esp + 0x20u);
+    Push(c, c.eax);
+    c.eax = R32(c.esp + 0x20u);
+    Push(c, c.ecx);
+    c.ecx = R32(c.esp + 0x1Cu);
+    Push(c, c.edx);
+    Push(c, c.eax);
+    Push(c, c.esi);
+    Push(c, c.ecx);
+    Push(c, c.ebx);
+    c.eax = c.edi;
+    CallAt(c, 0x002CF090, 0x002CF52B);
+    c.esp = c.esp + 0x28u;
+    c.esi = Pop(c);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(002BE710) { decomp::AnimTree_MarkSyncAll(ctx); }
+DECOMP_FUNC(002C0C10) { decomp::Model_RelocatePointers(ctx); }
+DECOMP_FUNC(002C3A90) { decomp::AnimData_GetLooping(ctx); }
+DECOMP_FUNC(002C4290) { decomp::AnimData_GetName(ctx); }
+DECOMP_FUNC(002C42D0) { decomp::AnimData_GetRate(ctx); }
+DECOMP_FUNC(002C9A80) { decomp::AnimTree_ClearNode(ctx); }
+DECOMP_FUNC(002C9DC0) { decomp::Cbuf_AddText_832B98(ctx); }
+DECOMP_FUNC(002C9DD0) { decomp::Cbuf_AddText_832BB8(ctx); }
+DECOMP_FUNC(002CEDA0) { decomp::AnimTree_QueueClear987874(ctx); }
+DECOMP_FUNC(002CEDC0) { decomp::AnimTree_QueueClear987070(ctx); }
+DECOMP_FUNC(002CF4E0) { decomp::AnimTree_SetGoalWeightAlone(ctx); }
+
+// ---- from g_small6.cpp ----
+// Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
+// decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/g_small6.h, autotest.py) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// XAnim_CloneParts (00238190): a 0x34-byte copy of the argument made (0x42C10), its +0x2C and +0x30 cleared and its
+// table (8 bytes a part, +2 parts) copied (Z_MallocDebug, Com_MemcpyPrefetch); returned
+void XAnim_CloneParts(X86Context& c) {
+    Push(c, c.ebx);
+    Push(c, c.ebp);
+    c.ebp = R32(c.esp + 0xCu);
+    Push(c, c.esi);
+    Push(c, c.edi);
+    Push(c, 0x34u);
+    CallAt(c, 0x00042C10, 0x0023819F);
+    c.ebx = c.eax;
+    c.eax = 0u;
+    c.ecx = 0xDu;
+    c.esi = c.ebp;
+    c.edi = c.ebx;
+    x86_rep_movs(c, kernel::g_base, 4);
+    W32(c.ebx + 0x2Cu, c.eax);
+    W32(c.ebx + 0x30u, c.eax);
+    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.ebx + 0x2u)))));
+    Push(c, 0xF7u);
+    Push(c, 0x83C5B0u);
+    c.eax = c.eax << 3u;
+    Push(c, 0x83534Cu);
+    Push(c, c.eax);
+    CallAt(c, 0x00042C20, 0x002381D0);
+    c.ecx = uint32_t(int32_t(int16_t(uint32_t(R16(c.ebx + 0x2u)))));
+    c.ecx = c.ecx << 3u;
+    W32(c.ebx + 0x24u, c.eax);
+    c.edx = R32(c.ebp + 0x24u);
+    Push(c, c.ecx);
+    Push(c, c.edx);
+    Push(c, c.eax);
+    CallAt(c, 0x00293AB0, 0x002381E5);
+    c.esp = c.esp + 0x20u;
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebp = Pop(c);
+    c.eax = c.ebx;
+    c.ebx = Pop(c);
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00238190) { decomp::XAnim_CloneParts(ctx); }
+
+// ---- from scr_misc_api.cpp ----
+// Game script interface functions (agent 1, round 24): weapons by name, level changes, client names, queued
+// script events and waits on entities, objectives, noclip, players' ammo and teleport, shakes and rumbles, hud
+// timers, key bindings, hint strings, tracers, game messages, sounds, entity anims (goal weights, knobs, blends),
+// models, bounds, contents and links, from the table the game's script interface fills at 0x302xxx-0x30bxxx (after
+// those of scr_game_api.cpp and scr_ent_api.cpp).
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from): every register the game's code sets is set the same way, pushes land where the game's do, calls are made
+// with the game's return addresses, and the branches are the game's. Entity handles hold the entity's index in the
+// low 12 bits (below 0x540) and the slot's serial above, checked against the table at 0x97a968 (entity, serial).
+// Script strings hold a pointer to their rep, whose text starts at +6.
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// ScrHandles_Free (002FC340): ecx a holder: a handle given back to its 256-slot table (+0x30, 0x14850) unless 0
+void ScrHandles_Free(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 002FC340 mov eax, [esp+0x04]
+    if (c.eax != 0) {  // 002FC346 jz 0x002FC355
+        Push(c, c.esi);  // 002FC348 push esi
+        c.esi = c.ecx;  // 002FC349 mov esi, ecx
+        Push(c, c.eax);  // 002FC34B push eax
+        c.esi = c.esi + 0x30u;  // 002FC34C add esi, 0x30
+        CallAt(c, 0x00014850, 0x002FC354);  // 002FC34F call 0x00014850
+        c.esi = Pop(c);  // 002FC354 pop esi
+    }
+    return Ret(c, 0x4);  // 002FC355 ret 0x04
+}
+
+// ScrHandles_FreeOf (002FC360): ecx a holder, edi an object: the object's handle (+0x14) given back to the table (+0x30) and cleared
+void ScrHandles_FreeOf(X86Context& c) {
+    c.eax = R32(c.edi + 0x14u);  // 002FC360 mov eax, [edi+0x14]
+    if (c.eax != 0) {  // 002FC365 jz 0x002FC37B
+        Push(c, c.esi);  // 002FC367 push esi
+        c.esi = c.ecx;  // 002FC368 mov esi, ecx
+        Push(c, c.eax);  // 002FC36A push eax
+        c.esi = c.esi + 0x30u;  // 002FC36B add esi, 0x30
+        CallAt(c, 0x00014850, 0x002FC373);  // 002FC36E call 0x00014850
+        W32(c.edi + 0x14u, 0x0u);  // 002FC373 mov dword ptr [edi+0x14], 0x00
+        c.esi = Pop(c);  // 002FC37A pop esi
+    }
+    return Ret(c);  // 002FC37B ret
+}
+
+// ScrHandles_Alloc (002FC380): esi a holder, edi an object: a handle taken from the table (+0x30, 0x147e0), the object stored at its slot (+0x50) and the handle written to the object (+0x14) and the out argument
+void ScrHandles_Alloc(X86Context& c) {
+    Push(c, c.ebx);  // 002FC380 push ebx
+    Push(c, c.ebp);  // 002FC381 push ebp
+    c.ebp = R32(c.esp + 0xCu);  // 002FC382 mov ebp, [esp+0x0C]
+    c.eax = c.esi + 0x30u;  // 002FC386 lea eax, [esi+0x30]
+    c.ebx = c.esp + 0xCu;  // 002FC389 lea ebx, [esp+0x0C]
+    CallAt(c, 0x000147E0, 0x002FC392);  // 002FC38D call 0x000147E0
+    c.ecx = R32(c.eax);  // 002FC392 mov ecx, [eax]
+    c.eax = c.ecx;  // 002FC394 mov eax, ecx
+    c.eax = c.eax & 0xFFu;  // 002FC396 and eax, 0xFF
+    if (int32_t(c.eax) < int32_t(0x100u)) {  // 002FC3A0 jnl 0x002FC3A6
+        W32(c.esi + c.eax * 8 + 0x50u, c.edi);  // 002FC3A2 mov [esi+eax*8+0x50], edi
+    }
+    W32(c.edi + 0x14u, c.ecx);  // 002FC3A6 mov [edi+0x14], ecx
+    W32(c.ebp, c.ecx);  // 002FC3A9 mov [ebp], ecx
+    c.eax = c.ebp;  // 002FC3AC mov eax, ebp
+    c.ebp = Pop(c);  // 002FC3AE pop ebp
+    c.ebx = Pop(c);  // 002FC3AF pop ebx
+    return Ret(c, 0x4);  // 002FC3B0 ret 0x04
+}
+
+// ScrThread_LinkWaiter (002FC400): eax a thread: flags +0x10 or 0x212 and the waiter node (argument +4) appended to its list (+0x20, count +0x18)
+void ScrThread_LinkWaiter(X86Context& c) {
+    c.edx = R32(c.eax + 0x10u);  // 002FC400 mov edx, [eax+0x10]
+    c.edx = c.edx | 0x2u;  // 002FC403 or edx, 0x02
+    W32(c.eax + 0x10u, c.edx);  // 002FC406 mov [eax+0x10], edx
+    c.ecx = c.edx;  // 002FC409 mov ecx, edx
+    c.ecx = c.ecx | 0x10u;  // 002FC40B or ecx, 0x10
+    W32(c.eax + 0x10u, c.ecx);  // 002FC40E mov [eax+0x10], ecx
+    c.edx = c.ecx;  // 002FC411 mov edx, ecx
+    c.ecx = R32(c.esp + 0x4u);  // 002FC413 mov ecx, [esp+0x04]
+    c.edx = c.edx | 0x200u;  // 002FC417 or edx, 0x200
+    W32(c.eax + 0x10u, c.edx);  // 002FC41D mov [eax+0x10], edx
+    c.ecx = c.ecx + 0x4u;  // 002FC420 add ecx, 0x04
+    c.edx = c.eax + 0x20u;  // 002FC423 lea edx, [eax+0x20]
+    W32(c.ecx, c.edx);  // 002FC426 mov [ecx], edx
+    c.edx = R32(c.eax + 0x24u);  // 002FC428 mov edx, [eax+0x24]
+    W32(c.ecx + 0x4u, c.edx);  // 002FC42B mov [ecx+0x04], edx
+    W32(c.edx, c.ecx);  // 002FC42E mov [edx], ecx
+    W32(c.eax + 0x24u, c.ecx);  // 002FC430 mov [eax+0x24], ecx
+    W32(c.eax + 0x18u, R32(c.eax + 0x18u) + 1u);  // 002FC433 inc [eax+0x18]
+    return Ret(c, 0x4);  // 002FC436 ret 0x04
+}
+
+// ScrThread_Init (002FC5F0): eax a thread: its fields cleared, ecx and edx stored (+0x8, +0xc), its waiter list emptied and flags 1 (or 0x401 when the argument byte is set)
+void ScrThread_Init(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebx);  // 002FC5F0 push ebx
+    c.ebx = 0u;  // 002FC5F1 xor ebx, ebx
+    W32(c.eax, c.ebx);  // 002FC5F3 mov [eax], ebx
+    W32(c.eax + 0x4u, c.ebx);  // 002FC5F5 mov [eax+0x04], ebx
+    W32(c.eax + 0x8u, c.ecx);  // 002FC5F8 mov [eax+0x08], ecx
+    W32(c.eax + 0xCu, c.edx);  // 002FC5FB mov [eax+0x0C], edx
+    W32(c.eax + 0x10u, c.ebx);  // 002FC5FE mov [eax+0x10], ebx
+    W32(c.eax + 0x14u, c.ebx);  // 002FC601 mov [eax+0x14], ebx
+    W32(c.eax + 0x20u, c.ebx);  // 002FC604 mov [eax+0x20], ebx
+    W32(c.eax + 0x18u, c.ebx);  // 002FC607 mov [eax+0x18], ebx
+    c.ecx = c.eax + 0x20u;  // 002FC60A lea ecx, [eax+0x20]
+    W32(c.eax + 0x1Cu, c.ecx);  // 002FC60D mov [eax+0x1C], ecx
+    SetLow8(c.ecx, uint32_t(R8(c.esp + 0x8u)));  // 002FC610 mov cl, byte ptr [esp+0x08]
+    c.edx = c.eax + 0x1Cu;  // 002FC614 lea edx, [eax+0x1C]
+    W32(c.eax + 0x24u, c.edx);  // 002FC617 mov [eax+0x24], edx
+    W32(c.eax + 0x2Cu, c.ebx);  // 002FC61A mov [eax+0x2C], ebx
+    W32(c.eax + 0x30u, c.ebx);  // 002FC61D mov [eax+0x30], ebx
+    c.edx = R32(c.eax + 0x10u);  // 002FC620 mov edx, [eax+0x10]
+    c.edx = c.edx | 0x1u;  // 002FC623 or edx, 0x01
+    ua = (c.ecx & 0xFF); ub = (c.ebx & 0xFF);
+    W32(c.eax + 0x10u, c.edx);  // 002FC628 mov [eax+0x10], edx
+    c.ebx = Pop(c);  // 002FC62B pop ebx
+    if (ua != ub) {  // 002FC62C jz 0x002FC639
+        c.ecx = c.edx;  // 002FC62E mov ecx, edx
+        c.ecx = c.ecx | 0x400u;  // 002FC630 or ecx, 0x400
+        W32(c.eax + 0x10u, c.ecx);  // 002FC636 mov [eax+0x10], ecx
+    }
+    return Ret(c, 0x4);  // 002FC639 ret 0x04
+}
+
+// AnimTree_FreeAllNotetracks (002FC640): the notetracks of every anim tree from 1 below [0x927098] freed (AnimTree_FreeNotetracks)
+void AnimTree_FreeAllNotetracks(X86Context& c) {
+    c.eax = R32(0x927098u);  // 002FC640 mov eax, [0x00927098]
+    Push(c, c.esi);  // 002FC645 push esi
+    c.esi = 0x1u;  // 002FC646 mov esi, 0x01
+    if (int32_t(c.eax) <= int32_t(c.esi)) goto loc_002FC661;  // 002FC64D jle 0x002FC661
+loc_002FC650:
+    c.eax = c.esi;  // 002FC650 mov eax, esi
+    CallAt(c, 0x002F6840, 0x002FC657);  // 002FC652 call 0x002F6840
+    c.eax = R32(0x927098u);  // 002FC657 mov eax, [0x00927098]
+    c.esi = c.esi + 1u;  // 002FC65C inc esi
+    if (int32_t(c.esi) < int32_t(c.eax)) goto loc_002FC650;  // 002FC65F jl 0x002FC650
+loc_002FC661:
+    c.esi = Pop(c);  // 002FC661 pop esi
+    return Ret(c);  // 002FC662 ret
+}
+
+// Model_GetBoneCountByName (003022E0): a model name: its model (0x241f40) and XModel_GetBoneCount (jumped to)
+void Model_GetBoneCountByName(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 003022E0 mov eax, [esp+0x04]
+    c.eax = R32(c.eax);  // 003022E4 mov eax, [eax]
+    if (c.eax != 0) {  // 003022E8 jz 0x003022EF
+        c.eax = c.eax + 0x6u;  // 003022EA add eax, 0x06
+        goto loc_003022F1;  // 003022ED jmp 0x003022F1
+    }
+    c.eax = 0u;  // 003022EF xor eax, eax
+loc_003022F1:
+    c.ecx = R32(0x95F638u);  // 003022F1 mov ecx, [0x0095F638]
+    c.edx = R32(c.ecx + 0x34u);  // 003022F7 mov edx, [ecx+0x34]
+    Push(c, c.edx);  // 003022FA push edx
+    c.edx = R32(0x95F6ACu);  // 003022FB mov edx, [0x0095F6AC]
+    c.ecx = c.esp + 0x8u;  // 00302301 lea ecx, [esp+0x08]
+    Push(c, c.ecx);  // 00302305 push ecx
+    Push(c, c.edx);  // 00302306 push edx
+    CallAt(c, 0x00241F40, 0x0030230C);  // 00302307 call 0x00241F40
+    c.eax = R32(c.esp + 0x4u);  // 0030230C mov eax, [esp+0x04]
+    W32(c.esp + 0x4u, c.eax);  // 00302310 mov [esp+0x04], eax
+    return Jump(c, 0x0023B1E0);  // 00302314 jmp 0x0023B1E0
+}
+}  // namespace
+DECOMP_FUNC(002FC340) { decomp::ScrHandles_Free(ctx); }
+DECOMP_FUNC(002FC360) { decomp::ScrHandles_FreeOf(ctx); }
+DECOMP_FUNC(002FC380) { decomp::ScrHandles_Alloc(ctx); }
+DECOMP_FUNC(002FC400) { decomp::ScrThread_LinkWaiter(ctx); }
+DECOMP_FUNC(002FC5F0) { decomp::ScrThread_Init(ctx); }
+DECOMP_FUNC(002FC640) { decomp::AnimTree_FreeAllNotetracks(ctx); }
+DECOMP_FUNC(003022E0) { decomp::Model_GetBoneCountByName(ctx); }

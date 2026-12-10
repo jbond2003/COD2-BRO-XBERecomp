@@ -3,6 +3,8 @@
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
 #include <utility>
+#include <cmath>
+#include "decomp/regs.h"
 
 // ---- from fe_construct.cpp ----
 // The front end's menus built, decompiled: the base menu's and the grid menu's set-up, the screen manager's, and the
@@ -970,3 +972,72 @@ DECOMP_FUNC(0030CFD0) {
     ctx.eax = decomp::MissionSuccessFailMenu_SetFailedText(ctx.esi);
     ctx.esp += 4 + 4;
 }
+
+// ---- from a1_r26.cpp ----
+// Agent 1, round 26: small front end functions (0x30BE60-0x338960): menu and dialog callbacks, save and profile
+// storage checks, bonus image loaders, UI text, picture and HUD element methods, pause screen unpausing and the
+// launch loading screen.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0) where
+// it names them; the others are named from what the code does. The code is rebuilt from the game's own code.
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from): every register the game's code sets is set the same way, pushes land where the game's do, calls are made
+// with the game's return addresses, and the branches are the game's. Methods take their object in ecx (thiscall)
+// unless a comment says otherwise; menu objects hang off the screens at [0x95F8F8]+4 (+0x3C, +0x40) and
+// [0x95F8FC]+4 (+0x1C), and the dialog manager is [0x95F900].
+//
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// AutosaveMenu_ResetSlotsAndRefresh (0030CF70): marks the four save slots dirty and refreshes the autosave slot texts
+void AutosaveMenu_ResetSlotsAndRefresh(X86Context& c) {
+    Push(c, c.esi);  // 0030CF70 push esi
+    c.esi = c.eax;  // 0030CF71 mov esi, eax
+    c.eax = c.esi + 0x5Cu;  // 0030CF73 lea eax, [esi+0x5C]
+    c.ecx = 0x4u;  // 0030CF76 mov ecx, 0x04
+    goto loc_0030CF80;  // 0030CF7B jmp 0x0030CF80
+loc_0030CF80:
+    W8(c.eax, uint8_t(0x1u));  // 0030CF80 mov byte ptr [eax], 0x01
+    c.eax = c.eax + 0xCu;  // 0030CF83 add eax, 0x0C
+    c.ecx = c.ecx - 1u;  // 0030CF86 dec ecx
+    if (c.ecx != 0) goto loc_0030CF80;  // 0030CF87 jnz 0x0030CF80
+    CallAt(c, 0x0030CCB0, 0x0030CF8E);  // 0030CF89 call 0x0030CCB0
+    c.esi = Pop(c);  // 0030CF8E pop esi
+    return Ret(c);  // 0030CF8F ret
+}
+
+// MissionDlg_ReturnTrue_30CF90 (0030CF90): dialog button callback that returns true
+void MissionDlg_ReturnTrue_30CF90(X86Context& c) {
+    SetLow8(c.eax, 0x1u);  // 0030CF90 mov al, 0x01
+    return Ret(c);  // 0030CF92 ret
+}
+
+// StorageDlg_ReturnTrue_30D040 (0030D040): dialog button callback that returns true
+void StorageDlg_ReturnTrue_30D040(X86Context& c) {
+    SetLow8(c.eax, 0x1u);  // 0030D040 mov al, 0x01
+    return Ret(c);  // 0030D042 ret
+}
+
+// DialogMgr_ClearFlag8 (00313DB0): clears flag 8 on the dialog manager and returns true
+void DialogMgr_ClearFlag8(X86Context& c) {
+    c.eax = R32(0x95F900u);  // 00313DB0 mov eax, [0x0095F900]
+    W8(c.eax + 0x20u, uint8_t(uint32_t(R8(c.eax + 0x20u)) & 0xF7u));  // 00313DB5 and byte ptr [eax+0x20], 0xF7
+    SetLow8(c.eax, 0x1u);  // 00313DB9 mov al, 0x01
+    return Ret(c);  // 00313DBB ret
+}
+
+// DialogMgr_SetFlag8 (00313DC0): sets flag 8 on the dialog manager and returns true
+void DialogMgr_SetFlag8(X86Context& c) {
+    c.eax = R32(0x95F900u);  // 00313DC0 mov eax, [0x0095F900]
+    W8(c.eax + 0x20u, uint8_t(uint32_t(R8(c.eax + 0x20u)) | 0x8u));  // 00313DC5 or byte ptr [eax+0x20], 0x08
+    SetLow8(c.eax, 0x1u);  // 00313DC9 mov al, 0x01
+    return Ret(c);  // 00313DCB ret
+}
+}  // namespace
+DECOMP_FUNC(0030CF70) { decomp::AutosaveMenu_ResetSlotsAndRefresh(ctx); }
+DECOMP_FUNC(0030CF90) { decomp::MissionDlg_ReturnTrue_30CF90(ctx); }
+DECOMP_FUNC(0030D040) { decomp::StorageDlg_ReturnTrue_30D040(ctx); }
+DECOMP_FUNC(00313DB0) { decomp::DialogMgr_ClearFlag8(ctx); }
+DECOMP_FUNC(00313DC0) { decomp::DialogMgr_SetFlag8(ctx); }
