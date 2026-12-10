@@ -36,6 +36,7 @@
 #include "a3_r8.h"
 #include "a3_r9.h"
 #include "a3_r10.h"
+#include "a3_r11.h"
 #include "a1_r23.h"
 #include "a1_r24.h"
 #include "a1_r25.h"
