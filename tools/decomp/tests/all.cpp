@@ -33,6 +33,7 @@
 #include "eng_small6.h"
 #include "small6_extra.h"
 #include "a3_r7.h"
+#include "a3_r8.h"
 #include "a1_r23.h"
 #include "a1_r24.h"
 #include "a1_r25.h"
