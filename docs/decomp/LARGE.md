@@ -15,5 +15,4 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x6B070 | nglLoadDDS | 355 | texture loading: resource manager and D3D object creation |
 | 0x6D390 | nglDebugLineBatch_Draw | 448 | D3D draw of the debug lines |
 | 0x6DA20 | nglInitDebugMeshes | 811 | builds every debug mesh, allocates |
-| 0x76620 | nglSetSkinningConstants | 764 | long SSE matrix uploads to the push buffer |
 | 0x77B50 | nglAllocFrameMemory | 520 | frame memory setup, allocates |
