@@ -8301,3 +8301,4 @@ Small (a1 r30): 150 script field accessors 0x12A6D0-0x12E0C0 (`a1_r30.cpp`); Scr
 Small (a1 r31-r33): 244 mission script functions 0x12E160-0x17A440 (field accessors, array helpers, vehicle set ups, argument wrappers) (`a1_r31.cpp`, `a1_r32.cpp`, `a1_r33.cpp`).
 Small (a3 r14-r16): 44 functions with loops and lookups (renderer, streams, files, cvars, effects, client) (`a3_r14.cpp`, `a3_r15.cpp`, `a3_r16.cpp`).
 Small (a1 r34): 47 script runtime functions 0x17A550-0x17F490 (`a1_r34.cpp`); dtest stand-in logs now cover 16 stack arguments.
+- 2026-12-10 overnight: the night's batches moved into the module files; INDEX.md updated (7,886 done, about 3,693 engine functions left).
