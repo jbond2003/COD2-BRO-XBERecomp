@@ -1555,8 +1555,8 @@ void Ent_Call123900(X86Context& c) {
     return Ret(c);  // 00128F25 ret
 }
 
-// ScrField_Remove_E6F61FA4 (00129180): 0x458DA0 on key 0xE6F61FA4 of the entity's script table (the level table 0x922E94 when it has none)
-void ScrField_Remove_E6F61FA4(X86Context& c) {
+// ScrField_Slot_E6F61FA4 (00129180): the slot of key 0xE6F61FA4 in the entity's script table (0x458DA0 finds or adds it; the level table 0x922E94 when it has none)
+void ScrField_Slot_E6F61FA4(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 00129180 mov eax, [esp+0x04]
     Push(c, c.eax);  // 00129184 push eax
     CallAt(c, 0x0011DB20, 0x0012918A);  // 00129185 call 0x0011DB20
@@ -1758,8 +1758,8 @@ loc_00129469:
     return Ret(c);  // 0012949C ret
 }
 
-// ScrField_Remove_46861906 (001294A0): 0x458DA0 on key 0x46861906 of the entity's script table (the level table 0x922E94 when it has none)
-void ScrField_Remove_46861906(X86Context& c) {
+// ScrField_Slot_46861906 (001294A0): the slot of key 0x46861906 in the entity's script table (0x458DA0 finds or adds it; the level table 0x922E94 when it has none)
+void ScrField_Slot_46861906(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 001294A0 mov eax, [esp+0x04]
     Push(c, c.eax);  // 001294A4 push eax
     CallAt(c, 0x0011DB20, 0x001294AA);  // 001294A5 call 0x0011DB20
@@ -1895,8 +1895,8 @@ loc_001295D1:
     return Ret(c);  // 00129606 ret
 }
 
-// ScrField_Remove_55576ED6 (00129610): 0x458DA0 on key 0x55576ED6 of the entity's script table (the level table 0x922E94 when it has none)
-void ScrField_Remove_55576ED6(X86Context& c) {
+// ScrField_Slot_55576ED6 (00129610): the slot of key 0x55576ED6 in the entity's script table (0x458DA0 finds or adds it; the level table 0x922E94 when it has none)
+void ScrField_Slot_55576ED6(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 00129610 mov eax, [esp+0x04]
     Push(c, c.eax);  // 00129614 push eax
     CallAt(c, 0x0011DB20, 0x0012961A);  // 00129615 call 0x0011DB20
@@ -3301,17 +3301,17 @@ DECOMP_FUNC(00128780) { decomp::Turret_FireLoopQuiet_128780(ctx); }
 DECOMP_FUNC(00128860) { decomp::Turret_FireLoop_128860(ctx); }
 DECOMP_FUNC(00128EB0) { decomp::Ent_Call123670(ctx); }
 DECOMP_FUNC(00128EF0) { decomp::Ent_Call123900(ctx); }
-DECOMP_FUNC(00129180) { decomp::ScrField_Remove_E6F61FA4(ctx); }
+DECOMP_FUNC(00129180) { decomp::ScrField_Slot_E6F61FA4(ctx); }
 DECOMP_FUNC(001291B0) { decomp::ScrField_IsSet_E6F61FA4(ctx); }
 DECOMP_FUNC(001292F0) { decomp::ScrField_IsSet_7F3C9F90(ctx); }
 DECOMP_FUNC(001293A0) { decomp::ScrField_IsSet_19738AF8(ctx); }
 DECOMP_FUNC(00129400) { decomp::ScrField_Default_59CB9DD1(ctx); }
 DECOMP_FUNC(00129440) { decomp::ScrField_IsSet_59CB9DD1(ctx); }
-DECOMP_FUNC(001294A0) { decomp::ScrField_Remove_46861906(ctx); }
+DECOMP_FUNC(001294A0) { decomp::ScrField_Slot_46861906(ctx); }
 DECOMP_FUNC(001294D0) { decomp::ScrField_IsSet_46861906(ctx); }
 DECOMP_FUNC(00129530) { decomp::ScrField_Default_25BF26C6(ctx); }
 DECOMP_FUNC(00129580) { decomp::ScrField_IsSet_25BF26C6(ctx); }
-DECOMP_FUNC(00129610) { decomp::ScrField_Remove_55576ED6(ctx); }
+DECOMP_FUNC(00129610) { decomp::ScrField_Slot_55576ED6(ctx); }
 DECOMP_FUNC(00129640) { decomp::ScrField_IsSet_55576ED6(ctx); }
 DECOMP_FUNC(001296A0) { decomp::ScrField_Default_846E35F4(ctx); }
 DECOMP_FUNC(00129740) { decomp::ScrField_Default_C0F54BD4(ctx); }
