@@ -98,3 +98,15 @@ DT_SUITE(qcom_small6) {
         Soup(), SoupFrame(c, live), DT_CASE(c, base, 0029ECF0);
     }
 }
+
+// Math_ClampedSqrt (0x2978E0): its callee (0x1F0FF4, the runtime's own) runs as itself, so arguments it maps into
+// the range checked (above 0x83ED00, below 0x83ED48, between, not-a-number) are picked here
+DT_SUITE(qcom_small6_clamp) {
+    using namespace dt;
+    X86Context c;
+    const float edge[] = {-1.0f, 1.0f, 0.0f, -0.0f, 0.5f, -0.5f, 0.999f, -0.999f, 2.0f, -3.0f};
+    for (int k = 0; k < 400; k++) {
+        const float v = k < 10 ? edge[k] : k % 7 == 0 ? OddFloat() : RandF(-1.0f, 1.0f);
+        Frame(c, live, {Bits(v)}), DT_CASE(c, base, 002978E0);
+    }
+}

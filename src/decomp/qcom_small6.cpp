@@ -365,8 +365,8 @@ void Com_ClearGlobal95F604(X86Context& c) {
     return Ret(c);
 }
 
-// Com_GetTable8D5A80 (00292FC0): the word at 0x8D5A80 + eax*4 (in: EAX)
-void Com_GetTable8D5A80(X86Context& c) {
+// Com_GetLanguageName (00292FC0): the name of language eax (the table at 0x8D5A80) (in: EAX)
+void Com_GetLanguageName(X86Context& c) {
     c.eax = R32(c.eax * 4 + 0x8D5A80u);
     return Ret(c);
 }
@@ -487,8 +487,9 @@ void Com_InitTable100(X86Context& c) {
     return Ret(c);
 }
 
-// Com_ClearTable940400 (00293860): the 0x180 words at 0x940400 and the words at 0x95F588 and 0x95F58C cleared
-void Com_ClearTable940400(X86Context& c) {
+// Com_ClearEventQueue (00293860): the event queue cleared: its 64 entries of 0x18 bytes (0x940400) and its head and
+// tail (0x95F588, 0x95F58C)
+void Com_ClearEventQueue(X86Context& c) {
     Push(c, c.edi);
     c.eax = 0u;
     c.ecx = 0x180u;
@@ -570,14 +571,14 @@ void FS_Tell(X86Context& c) {
     return Ret(c);
 }
 
-// FS_ClearGlobal940A0C (00295DF0): the word at 0x940A0C cleared
-void FS_ClearGlobal940A0C(X86Context& c) {
+// FS_ClearLoadStack (00295DF0): the open file load count (fs_loadStack, 0x940A0C) cleared
+void FS_ClearLoadStack(X86Context& c) {
     W32(0x940A0Cu, 0x0u);
     return Ret(c);
 }
 
-// FS_GetGlobal940A0C (00296020): the word at 0x940A0C
-void FS_GetGlobal940A0C(X86Context& c) {
+// FS_GetLoadStack (00296020): the open file load count (fs_loadStack, 0x940A0C)
+void FS_GetLoadStack(X86Context& c) {
     c.eax = R32(0x940A0Cu);
     return Ret(c);
 }
@@ -775,9 +776,9 @@ void Vec3_Length(X86Context& c) {
     return Ret(c);
 }
 
-// Math_ClampedSqrt (002978E0): 0x1F0FF4 of the argument (x87) clamped to 0x83ED00 when above it; below 0x83ED48
-// returns 0x83ED00 in xmm0 (the run-on part follows)
-void Math_ClampedSqrt(X86Context& c) {
+// Math_AcosClamped (002978E0): the arc cosine (_CIacos, 0x1F0FF4, x87) of the argument, returned in xmm0; pi
+// (0x83ED00) when above pi or below -pi (0x83ED48)
+void Math_AcosClamped(X86Context& c) {
     double da = 0, db = 0;
     x87_push(c, double(F(c.esp + 0x4u)));
     CallAt(c, 0x001F0FF4, 0x002978E9);
@@ -788,7 +789,7 @@ void Math_ClampedSqrt(X86Context& c) {
     x87_push(c, double(F(c.esp + 0x4u)));
     da = ST(c, 0); db = ST(c, 1); x87_pop(c);
     { ST(c, 0) = ST(c, 0); x87_pop(c); }
-    if (da <= db) {
+    if (!(da > db)) {
         LoadSS(c, 1, R32(0x83ED48u));
         LoadSS(c, 0, R32(c.esp + 0x4u));
         if (!(c.xmm[1].f[0] > c.xmm[0].f[0])) goto loc_00297920;
@@ -1230,7 +1231,7 @@ DECOMP_FUNC(00291240) { decomp::StreamRequest_AbortCellMeshes(ctx); }
 DECOMP_FUNC(00291940) { decomp::Stream_OnEvent3(ctx); }
 DECOMP_FUNC(00291F40) { decomp::StreamRequest_Start(ctx); }
 DECOMP_FUNC(00292ED0) { decomp::Com_ClearGlobal95F604(ctx); }
-DECOMP_FUNC(00292FC0) { decomp::Com_GetTable8D5A80(ctx); }
+DECOMP_FUNC(00292FC0) { decomp::Com_GetLanguageName(ctx); }
 DECOMP_FUNC(00292FD0) { decomp::Com_GetTable8DDAAC(ctx); }
 DECOMP_FUNC(002930C0) { decomp::FX_ScaleEmitterParam(ctx); }
 DECOMP_FUNC(00293560) { decomp::Com_PickRandom104(ctx); }
@@ -1238,13 +1239,13 @@ DECOMP_FUNC(00293590) { decomp::Com_PickRandom0(ctx); }
 DECOMP_FUNC(00293680) { decomp::IN_PadConnected(ctx); }
 DECOMP_FUNC(002936F0) { decomp::Com_SetGlobal95F590(ctx); }
 DECOMP_FUNC(00293700) { decomp::Com_InitTable100(ctx); }
-DECOMP_FUNC(00293860) { decomp::Com_ClearTable940400(ctx); }
+DECOMP_FUNC(00293860) { decomp::Com_ClearEventQueue(ctx); }
 DECOMP_FUNC(00293890) { decomp::Com_SetGlobal95F594(ctx); }
 DECOMP_FUNC(00293C80) { decomp::Com_GetLocalTime(ctx); }
 DECOMP_FUNC(00293E60) { decomp::Com_SetGlobal8D5A70(ctx); }
 DECOMP_FUNC(00295C10) { decomp::FS_Tell(ctx); }
-DECOMP_FUNC(00295DF0) { decomp::FS_ClearGlobal940A0C(ctx); }
-DECOMP_FUNC(00296020) { decomp::FS_GetGlobal940A0C(ctx); }
+DECOMP_FUNC(00295DF0) { decomp::FS_ClearLoadStack(ctx); }
+DECOMP_FUNC(00296020) { decomp::FS_GetLoadStack(ctx); }
 DECOMP_FUNC(00296650) { decomp::Res_Destruct_296650(ctx); }
 DECOMP_FUNC(00296660) { decomp::Res_Construct_296660(ctx); }
 DECOMP_FUNC(002966C0) { decomp::Res_Destruct_2966C0(ctx); }
@@ -1259,7 +1260,7 @@ DECOMP_FUNC(00297070) { decomp::Z_MallocDebug_297070(ctx); }
 DECOMP_FUNC(00297250) { decomp::Mem_AllocZeroed_297250(ctx); }
 DECOMP_FUNC(00297270) { decomp::Z_FreeThunk_297270(ctx); }
 DECOMP_FUNC(00297890) { decomp::Vec3_Length(ctx); }
-DECOMP_FUNC(002978E0) { decomp::Math_ClampedSqrt(ctx); }
+DECOMP_FUNC(002978E0) { decomp::Math_AcosClamped(ctx); }
 DECOMP_FUNC(00297D70) { decomp::FS_FCloseFile(ctx); }
 DECOMP_FUNC(00298050) { decomp::FS_SeekEnd(ctx); }
 DECOMP_FUNC(00298DA0) { decomp::FX_StopEffectById_95F5B4(ctx); }

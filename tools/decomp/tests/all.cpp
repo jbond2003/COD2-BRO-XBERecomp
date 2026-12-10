@@ -31,4 +31,5 @@
 #include "cg_small6.h"
 #include "qcom_small6.h"
 #include "eng_small6.h"
+#include "small6_extra.h"
 #include "a1_r23.h"

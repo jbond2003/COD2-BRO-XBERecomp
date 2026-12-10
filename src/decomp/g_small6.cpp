@@ -369,8 +369,8 @@ void Live_ReturnZero_221250(X86Context& c) {
     return Ret(c);
 }
 
-// Live_GetEmptyName_221260 (00221260): returns the string at 0x83CAD8
-void Live_GetEmptyName_221260(X86Context& c) {
+// Live_GetDrivePrefix (00221260): returns the drive prefix "d:" (0x83CAD8)
+void Live_GetDrivePrefix(X86Context& c) {
     c.eax = 0x83CAD8u;
     return Ret(c);
 }
@@ -521,7 +521,7 @@ void Live_TogglePlayerReady(X86Context& c) {
     c.eax = R32(c.edx + 0x4470u);
     if (c.eax != 0x1u) goto loc_00221D64;
     c.esi = 0u;
-    if (c.eax != c.eax) goto loc_00221D64;
+    // (cmp eax, eax; jnz 0x221D64: a jump to the next instruction, never taken)
 loc_00221D64:
     c.eax = c.esi;
     c.eax = uint32_t(int32_t(c.eax) * int32_t(0xFE8u));
@@ -1141,8 +1141,8 @@ void R_GetFirstWord_2363C0(X86Context& c) {
     return Ret(c);
 }
 
-// R_GetName_2363E0 (002363E0): returns the string at 0x83C570
-void R_GetName_2363E0(X86Context& c) {
+// R_NoMoreSurfaces_GetName (002363E0): returns the name "NoMoreSurfaces" (0x83C570)
+void R_NoMoreSurfaces_GetName(X86Context& c) {
     c.eax = 0x83C570u;
     return Ret(c);
 }
@@ -1213,8 +1213,8 @@ void R_GetShort02(X86Context& c) {
     return Ret(c);
 }
 
-// R_GetName_236680 (00236680): returns the string at 0x83C5CC
-void R_GetName_236680(X86Context& c) {
+// R_NoSurfaces_GetName (00236680): returns the name "NoSurfaces" (0x83C5CC)
+void R_NoSurfaces_GetName(X86Context& c) {
     c.eax = 0x83C5CCu;
     return Ret(c);
 }
@@ -1231,14 +1231,14 @@ void R_SetGlobal95F6A8(X86Context& c) {
     return Ret(c);
 }
 
-// R_SetGlobal8DB11C (002366C0): eax stored at 0x8DB11C (in: EAX)
-void R_SetGlobal8DB11C(X86Context& c) {
+// R_SetXModelCheckCvar (002366C0): the cl_xmodelcheck cvar pointer (0x8DB11C) set from eax (in: EAX)
+void R_SetXModelCheckCvar(X86Context& c) {
     W32(0x8DB11Cu, c.eax);
     return Ret(c);
 }
 
-// R_SetGlobal8DB100 (00236A90): eax stored at 0x8DB100 (in: EAX)
-void R_SetGlobal8DB100(X86Context& c) {
+// R_SetWorldFogEnabled (00236A90): the world fog switch (0x8DB100) set from eax (in: EAX)
+void R_SetWorldFogEnabled(X86Context& c) {
     W32(0x8DB100u, c.eax);
     return Ret(c);
 }
@@ -1634,8 +1634,8 @@ void Vehicle_GetDefTable(X86Context& c) {
     return Ret(c);
 }
 
-// R_GetGlobal985414 (00248B40): the word at 0x985414
-void R_GetGlobal985414(X86Context& c) {
+// G_GetFrameStamp (00248B40): the frame stamp (0x985414)
+void G_GetFrameStamp(X86Context& c) {
     c.eax = R32(0x985414u);
     return Ret(c);
 }
@@ -1830,9 +1830,9 @@ void Turret_PickIdleTarget(X86Context& c) {
     return Ret(c);
 }
 
-// G_RegisterCvar_95F674 (00250CD0): the cvar 0x83BE30 made (Cvar_Get, default 0x82E098, flags 0x100) and kept at
+// G_RegisterStatusbarCvar (00250CD0): the statusbar cvar made (Cvar_Get, default 0x82E098, flags 0x100) and kept at
 // 0x95F674
-void G_RegisterCvar_95F674(X86Context& c) {
+void G_RegisterStatusbarCvar(X86Context& c) {
     Push(c, 0x100u);
     Push(c, 0x82E098u);
     Push(c, 0x83BE30u);
@@ -2087,7 +2087,7 @@ DECOMP_FUNC(00221090) { decomp::Live_StartPlayerQuery(ctx); }
 DECOMP_FUNC(002211B0) { decomp::Live_ReturnZero_2211B0(ctx); }
 DECOMP_FUNC(002211E0) { decomp::Live_ReturnMinusOne(ctx); }
 DECOMP_FUNC(00221250) { decomp::Live_ReturnZero_221250(ctx); }
-DECOMP_FUNC(00221260) { decomp::Live_GetEmptyName_221260(ctx); }
+DECOMP_FUNC(00221260) { decomp::Live_GetDrivePrefix(ctx); }
 DECOMP_FUNC(00221270) { decomp::Live_GetEmptyString_221270(ctx); }
 DECOMP_FUNC(00221370) { decomp::Live_ReleaseBuffer(ctx); }
 DECOMP_FUNC(00221390) { decomp::Live_SendVectorEvent(ctx); }
@@ -2131,7 +2131,7 @@ DECOMP_FUNC(00235AB0) { decomp::R_ClearRecord18(ctx); }
 DECOMP_FUNC(00236250) { decomp::R_ClearField108(ctx); }
 DECOMP_FUNC(002363B0) { decomp::R_GetByte2F(ctx); }
 DECOMP_FUNC(002363C0) { decomp::R_GetFirstWord_2363C0(ctx); }
-DECOMP_FUNC(002363E0) { decomp::R_GetName_2363E0(ctx); }
+DECOMP_FUNC(002363E0) { decomp::R_NoMoreSurfaces_GetName(ctx); }
 DECOMP_FUNC(002363F0) { decomp::R_ReturnZero_2363F0(ctx); }
 DECOMP_FUNC(00236400) { decomp::R_ReturnZero_236400(ctx); }
 DECOMP_FUNC(00236450) { decomp::R_ReturnOne_236450(ctx); }
@@ -2143,11 +2143,11 @@ DECOMP_FUNC(002365D0) { decomp::R_GetField20(ctx); }
 DECOMP_FUNC(00236650) { decomp::R_GetByte00(ctx); }
 DECOMP_FUNC(00236660) { decomp::R_GetShort04(ctx); }
 DECOMP_FUNC(00236670) { decomp::R_GetShort02(ctx); }
-DECOMP_FUNC(00236680) { decomp::R_GetName_236680(ctx); }
+DECOMP_FUNC(00236680) { decomp::R_NoSurfaces_GetName(ctx); }
 DECOMP_FUNC(002366A0) { decomp::R_ReturnZero_2366A0(ctx); }
 DECOMP_FUNC(002366B0) { decomp::R_SetGlobal95F6A8(ctx); }
-DECOMP_FUNC(002366C0) { decomp::R_SetGlobal8DB11C(ctx); }
-DECOMP_FUNC(00236A90) { decomp::R_SetGlobal8DB100(ctx); }
+DECOMP_FUNC(002366C0) { decomp::R_SetXModelCheckCvar(ctx); }
+DECOMP_FUNC(00236A90) { decomp::R_SetWorldFogEnabled(ctx); }
 DECOMP_FUNC(00238190) { decomp::XAnim_CloneParts(ctx); }
 DECOMP_FUNC(002381F0) { decomp::Quat_UnpackW1(ctx); }
 DECOMP_FUNC(00238240) { decomp::Quat_UnpackW3(ctx); }
@@ -2172,7 +2172,7 @@ DECOMP_FUNC(00248450) { decomp::R_ReturnZeroShort(ctx); }
 DECOMP_FUNC(00248610) { decomp::R_ReturnZero_248610(ctx); }
 DECOMP_FUNC(002488C0) { decomp::R_ReturnZero_2488C0(ctx); }
 DECOMP_FUNC(00248A70) { decomp::Vehicle_GetDefTable(ctx); }
-DECOMP_FUNC(00248B40) { decomp::R_GetGlobal985414(ctx); }
+DECOMP_FUNC(00248B40) { decomp::G_GetFrameStamp(ctx); }
 DECOMP_FUNC(00248B50) { decomp::Vehicle_GetHandle950230(ctx); }
 DECOMP_FUNC(00248B60) { decomp::Vehicle_ClearHandles(ctx); }
 DECOMP_FUNC(00248B80) { decomp::R_ClearFirstWord_248B80(ctx); }
@@ -2189,7 +2189,7 @@ DECOMP_FUNC(0024D760) { decomp::G_ReleaseClientEntity(ctx); }
 DECOMP_FUNC(0024E1B0) { decomp::G_FreeFieldStrings_82FB70(ctx); }
 DECOMP_FUNC(0024E1C0) { decomp::G_FreeFieldStrings_82FDC0(ctx); }
 DECOMP_FUNC(0024FCC0) { decomp::Turret_PickIdleTarget(ctx); }
-DECOMP_FUNC(00250CD0) { decomp::G_RegisterCvar_95F674(ctx); }
+DECOMP_FUNC(00250CD0) { decomp::G_RegisterStatusbarCvar(ctx); }
 DECOMP_FUNC(00251810) { decomp::G_SetPlayerHealth(ctx); }
 DECOMP_FUNC(002547D0) { decomp::Scr_MakeNamedString(ctx); }
 DECOMP_FUNC(00255150) { decomp::G_InitMover(ctx); }

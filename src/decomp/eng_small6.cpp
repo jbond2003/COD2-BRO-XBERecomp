@@ -373,8 +373,8 @@ void SV_SendClientView(X86Context& c) {
     return Ret(c);
 }
 
-// Com_GetGlobal93E750 (002A8B30): the word at 0x93E750
-void Com_GetGlobal93E750(X86Context& c) {
+// Com_IsAsianLanguage (002A8B30): whether the language is an Asian one (0x93E750)
+void Com_IsAsianLanguage(X86Context& c) {
     c.eax = R32(0x93E750u);
     return Ret(c);
 }
@@ -442,8 +442,8 @@ void Com_ClearSlot08(X86Context& c) {
     return Ret(c);
 }
 
-// Com_ClearTable98A570 (002AA0D0): the 0x140 words at 0x98A570 and the word at 0x929C34 cleared
-void Com_ClearTable98A570(X86Context& c) {
+// BadPlace_ClearAll (002AA0D0): every bad place cleared (32 of 0x28 bytes at 0x98A570) and their count (0x929C34)
+void BadPlace_ClearAll(X86Context& c) {
     Push(c, c.edi);
     c.ecx = 0x140u;
     c.eax = 0u;
@@ -610,8 +610,8 @@ void CL_CopyGameState28_2AB380(X86Context& c) {
     return Ret(c);
 }
 
-// CL_SetGlobal933EE4 (002AB3C0): 0x933EE4 set to 1
-void CL_SetGlobal933EE4(X86Context& c) {
+// CL_SetUIStarted (002AB3C0): the UI started flag (0x933EE4) set
+void CL_SetUIStarted(X86Context& c) {
     W32(0x933EE4u, 0x1u);
     return Ret(c);
 }
@@ -648,14 +648,14 @@ void UI_VMGetString(X86Context& c) {
     return Ret(c);
 }
 
-// CL_SetGlobal92858C (002ABAA0): eax stored at 0x92858C (in: EAX)
-void CL_SetGlobal92858C(X86Context& c) {
+// Key_SetOverstrikeMode (002ABAA0): the key overstrike mode (0x92858C) set from eax (in: EAX)
+void Key_SetOverstrikeMode(X86Context& c) {
     W32(0x92858Cu, c.eax);
     return Ret(c);
 }
 
-// CL_GetGlobal92858C (002ABAB0): the word at 0x92858C
-void CL_GetGlobal92858C(X86Context& c) {
+// Key_GetOverstrikeMode (002ABAB0): the key overstrike mode (0x92858C)
+void Key_GetOverstrikeMode(X86Context& c) {
     c.eax = R32(0x92858Cu);
     return Ret(c);
 }
@@ -666,8 +666,8 @@ void CL_ReturnZero_2ABAC0(X86Context& c) {
     return Ret(c);
 }
 
-// CL_ClearTable933EE8 (002ABAF0): the 0xB4 words at 0x933EE8 cleared
-void CL_ClearTable933EE8(X86Context& c) {
+// IN_ClearKeyButtons (002ABAF0): the key buttons (0xB4 words at 0x933EE8) cleared
+void IN_ClearKeyButtons(X86Context& c) {
     Push(c, c.edi);
     c.ecx = 0xB4u;
     c.eax = 0u;
@@ -778,8 +778,8 @@ void CL_ReturnOne_2AC7D0(X86Context& c) {
     return Ret(c);
 }
 
-// CL_GetTable8D23A8 (002ACB30): the word at 0x8D23A8 + eax*4 (in: EAX)
-void CL_GetTable8D23A8(X86Context& c) {
+// CG_GetWeaponSlotName (002ACB30): the name of weapon slot eax (0x8D23A8) (in: EAX)
+void CG_GetWeaponSlotName(X86Context& c) {
     c.eax = R32(c.eax * 4 + 0x8D23A8u);
     return Ret(c);
 }
@@ -796,8 +796,8 @@ void CL_GetTable935128(X86Context& c) {
     return Ret(c);
 }
 
-// CL_GetTable934A68 (002ACB90): the word at 0x934A68 + eax*4 (in: EAX)
-void CL_GetTable934A68(X86Context& c) {
+// BG_GetSharedAmmoCap (002ACB90): the shared ammo cap of group eax (0x934A68) (in: EAX)
+void BG_GetSharedAmmoCap(X86Context& c) {
     c.eax = R32(c.eax * 4 + 0x934A68u);
     return Ret(c);
 }
@@ -814,8 +814,8 @@ void CL_GetGlobal929B14(X86Context& c) {
     return Ret(c);
 }
 
-// CL_GetTable929818 (002ACBC0): the word at 0x929818 + eax*4 (in: EAX)
-void CL_GetTable929818(X86Context& c) {
+// BG_GetMaxAmmo (002ACBC0): the most ammo of weapon eax (0x929818) (in: EAX)
+void BG_GetMaxAmmo(X86Context& c) {
     c.eax = R32(c.eax * 4 + 0x929818u);
     return Ret(c);
 }
@@ -1502,9 +1502,9 @@ void Net_StoreLoopbackPacket2(X86Context& c) {
     return Ret(c);
 }
 
-// Com_FreeChecked (002B2700): a block (eax) freed (Z_Free) and marked 0xDEADDEAD, with a warning when it already
-// was, the count at 0x927B28 lowered (in: EAX)
-void Com_FreeChecked(X86Context& c) {
+// FreeWinding (002B2700): a winding freed (Z_Free) and marked 0xDEADDEAD, with the warning "freed a freed winding"
+// when it already was; the active count (0x927B28) lowered (in: EAX)
+void FreeWinding(X86Context& c) {
     if (R32(c.eax) == 0xDEADDEADu) {
         Push(c, 0x833ED0u);
         Push(c, 0x0u);
@@ -1551,8 +1551,8 @@ void Com_AllocCounted(X86Context& c) {
     return Ret(c);
 }
 
-// Com_FreeGlobal93E6B0 (002B2820): Z_Free of the buffer at 0x93E6B0
-void Com_FreeGlobal93E6B0(X86Context& c) {
+// CM_FreeHunk (002B2820): the map loading hunk (0x93E6B0) freed (Z_Free)
+void CM_FreeHunk(X86Context& c) {
     c.eax = R32(0x93E6B0u);
     Push(c, c.eax);
     CallAt(c, 0x000428D0, 0x002B282B);
@@ -2170,9 +2170,9 @@ void Zone_FindHashValue(X86Context& c) {
     return Ret(c);
 }
 
-// Com_SetWideScreen (002C02D0): the cvar 0x83349C made (Cvar_Get) and 0x93E750 set to 1 when the mode
-// (0x93F7FC+0x20) is 8..12, else 0
-void Com_SetWideScreen(X86Context& c) {
+// Com_UpdateAsianLanguage (002C02D0): the cl_language cvar made (Cvar_Get) and the Asian language flag (0x93E750)
+// set when the language is 8..12, else cleared
+void Com_UpdateAsianLanguage(X86Context& c) {
     uint32_t ua = 0, ub = 0;
     Push(c, 0x21u);
     Push(c, 0x82E098u);
@@ -3570,7 +3570,7 @@ DECOMP_FUNC(002A8790) { decomp::SV_GetClientView(ctx); }
 DECOMP_FUNC(002A87E0) { decomp::CG_ReturnOne_2A87E0(ctx); }
 DECOMP_FUNC(002A87F0) { decomp::CG_ReturnOne_2A87F0(ctx); }
 DECOMP_FUNC(002A8800) { decomp::SV_SendClientView(ctx); }
-DECOMP_FUNC(002A8B30) { decomp::Com_GetGlobal93E750(ctx); }
+DECOMP_FUNC(002A8B30) { decomp::Com_IsAsianLanguage(ctx); }
 DECOMP_FUNC(002A8CB0) { decomp::Com_ClearField0C(ctx); }
 DECOMP_FUNC(002A8CC0) { decomp::Com_GetSlot10(ctx); }
 DECOMP_FUNC(002A8D00) { decomp::Com_GetSlot04_2A8D00(ctx); }
@@ -3579,7 +3579,7 @@ DECOMP_FUNC(002A8DF0) { decomp::Snd_SetFadeTarget(ctx); }
 DECOMP_FUNC(002A9B20) { decomp::Com_GetGlobal9355D4(ctx); }
 DECOMP_FUNC(002A9F80) { decomp::Com_ClearShort46(ctx); }
 DECOMP_FUNC(002AA070) { decomp::Com_ClearSlot08(ctx); }
-DECOMP_FUNC(002AA0D0) { decomp::Com_ClearTable98A570(ctx); }
+DECOMP_FUNC(002AA0D0) { decomp::BadPlace_ClearAll(ctx); }
 DECOMP_FUNC(002AA130) { decomp::Com_Thunk_1FB470(ctx); }
 DECOMP_FUNC(002AA140) { decomp::Com_ReturnZero_2AA140(ctx); }
 DECOMP_FUNC(002AA180) { decomp::Net_StoreLoopbackPacket(ctx); }
@@ -3591,14 +3591,14 @@ DECOMP_FUNC(002AB350) { decomp::CL_SetGlobal92BDF4(ctx); }
 DECOMP_FUNC(002AB360) { decomp::CL_GetGlobal92BDF4(ctx); }
 DECOMP_FUNC(002AB370) { decomp::Com_ClearFirstByte(ctx); }
 DECOMP_FUNC(002AB380) { decomp::CL_CopyGameState28_2AB380(ctx); }
-DECOMP_FUNC(002AB3C0) { decomp::CL_SetGlobal933EE4(ctx); }
+DECOMP_FUNC(002AB3C0) { decomp::CL_SetUIStarted(ctx); }
 DECOMP_FUNC(002AB900) { decomp::CL_SetGlobal92BDF8(ctx); }
 DECOMP_FUNC(002AB910) { decomp::CL_SetGlobal92BDFC(ctx); }
 DECOMP_FUNC(002AB920) { decomp::UI_VMGetString(ctx); }
-DECOMP_FUNC(002ABAA0) { decomp::CL_SetGlobal92858C(ctx); }
-DECOMP_FUNC(002ABAB0) { decomp::CL_GetGlobal92858C(ctx); }
+DECOMP_FUNC(002ABAA0) { decomp::Key_SetOverstrikeMode(ctx); }
+DECOMP_FUNC(002ABAB0) { decomp::Key_GetOverstrikeMode(ctx); }
 DECOMP_FUNC(002ABAC0) { decomp::CL_ReturnZero_2ABAC0(ctx); }
-DECOMP_FUNC(002ABAF0) { decomp::CL_ClearTable933EE8(ctx); }
+DECOMP_FUNC(002ABAF0) { decomp::IN_ClearKeyButtons(ctx); }
 DECOMP_FUNC(002AC120) { decomp::UI_VMCall13(ctx); }
 DECOMP_FUNC(002AC140) { decomp::UI_VMCall10(ctx); }
 DECOMP_FUNC(002AC150) { decomp::UI_VMCall0F(ctx); }
@@ -3610,13 +3610,13 @@ DECOMP_FUNC(002AC5B0) { decomp::CG_VMCall14(ctx); }
 DECOMP_FUNC(002AC620) { decomp::CL_GetGlobal9622AC(ctx); }
 DECOMP_FUNC(002AC680) { decomp::CL_CopyGameState28_2AC680(ctx); }
 DECOMP_FUNC(002AC7D0) { decomp::CL_ReturnOne_2AC7D0(ctx); }
-DECOMP_FUNC(002ACB30) { decomp::CL_GetTable8D23A8(ctx); }
+DECOMP_FUNC(002ACB30) { decomp::CG_GetWeaponSlotName(ctx); }
 DECOMP_FUNC(002ACB70) { decomp::CL_GetTable928368(ctx); }
 DECOMP_FUNC(002ACB80) { decomp::CL_GetTable935128(ctx); }
-DECOMP_FUNC(002ACB90) { decomp::CL_GetTable934A68(ctx); }
+DECOMP_FUNC(002ACB90) { decomp::BG_GetSharedAmmoCap(ctx); }
 DECOMP_FUNC(002ACBA0) { decomp::CL_GetTable935338(ctx); }
 DECOMP_FUNC(002ACBB0) { decomp::CL_GetGlobal929B14(ctx); }
-DECOMP_FUNC(002ACBC0) { decomp::CL_GetTable929818(ctx); }
+DECOMP_FUNC(002ACBC0) { decomp::BG_GetMaxAmmo(ctx); }
 DECOMP_FUNC(002ACBD0) { decomp::CL_GetGlobal92F5EC(ctx); }
 DECOMP_FUNC(002ACBE0) { decomp::CL_GetGlobal95F4D4(ctx); }
 DECOMP_FUNC(002ACBF0) { decomp::CL_GetFirstWord_2ACBF0(ctx); }
@@ -3661,9 +3661,9 @@ DECOMP_FUNC(002AFD60) { decomp::Math_OneMinusSqrtOneMinus(ctx); }
 DECOMP_FUNC(002B1140) { decomp::Path_ResetFlags(ctx); }
 DECOMP_FUNC(002B12E0) { decomp::Com_FreeTable929C34(ctx); }
 DECOMP_FUNC(002B1330) { decomp::Net_StoreLoopbackPacket2(ctx); }
-DECOMP_FUNC(002B2700) { decomp::Com_FreeChecked(ctx); }
+DECOMP_FUNC(002B2700) { decomp::FreeWinding(ctx); }
 DECOMP_FUNC(002B2740) { decomp::Com_AllocCounted(ctx); }
-DECOMP_FUNC(002B2820) { decomp::Com_FreeGlobal93E6B0(ctx); }
+DECOMP_FUNC(002B2820) { decomp::CM_FreeHunk(ctx); }
 DECOMP_FUNC(002B2E40) { decomp::Netchan_ProcessThunk(ctx); }
 DECOMP_FUNC(002B2E50) { decomp::Netchan_SendByte3(ctx); }
 DECOMP_FUNC(002B4960) { decomp::Com_DupBlock_2B4960(ctx); }
@@ -3698,7 +3698,7 @@ DECOMP_FUNC(002BFCF0) { decomp::CG_StampEntityTime_2BFCF0(ctx); }
 DECOMP_FUNC(002BFF00) { decomp::CG_VMDrawFrame(ctx); }
 DECOMP_FUNC(002BFF30) { decomp::G_GetEntityBounds(ctx); }
 DECOMP_FUNC(002C02A0) { decomp::Zone_FindHashValue(ctx); }
-DECOMP_FUNC(002C02D0) { decomp::Com_SetWideScreen(ctx); }
+DECOMP_FUNC(002C02D0) { decomp::Com_UpdateAsianLanguage(ctx); }
 DECOMP_FUNC(002C03E0) { decomp::SceneFX_Init(ctx); }
 DECOMP_FUNC(002C0C10) { decomp::Model_RelocatePointers(ctx); }
 DECOMP_FUNC(002C3690) { decomp::Scr_NotifyPlayer_837560(ctx); }
