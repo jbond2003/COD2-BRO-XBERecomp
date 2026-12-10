@@ -340,7 +340,7 @@ def callee_info(body):
         if 'xmm%d' % i in reads:
             mask |= 1 << (8 + i)
     x87 = 1 if x87_rets and x87_rets[0] == 1 else 0
-    return mask, min(nargs, 6), x87
+    return mask, min(nargs, 16), x87
 
 
 def hooked(addrs):
