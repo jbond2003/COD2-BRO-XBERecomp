@@ -47,3 +47,6 @@
 #include "a1_r28.h"
 #include "a1_r29.h"
 #include "a1_r30.h"
+#include "a1_r31.h"
+#include "a1_r32.h"
+#include "a1_r33.h"
