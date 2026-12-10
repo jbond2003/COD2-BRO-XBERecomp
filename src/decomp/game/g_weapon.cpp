@@ -1,0 +1,1818 @@
+// game / g_weapon: decompiled functions of this engine module, gathered from the batches they were done in
+// (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
+// (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
+#include <cmath>
+#include "decomp/regs.h"
+#include "decomp/decomp.h"
+
+// ---- from ai_game_small3.cpp ----
+// Small actor, sentient, path, player, vehicle and game entity helpers, decompiled from drafts of tools/decomp/draft.py and checked against the original with made-up cases
+// (tools/decomp/tests/ai_game_small3.h).
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register: callers and callees see eax, ecx, edx, the SSE registers and the guest stack as
+// the game leaves them, pushes land where the game's do, and calls are made at the game's stack depth with its
+// return addresses. Each function ends with the game's own ret (or its jump into the next function, which returns
+// to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Bullet_Fire (0026F670): (fire in EAX, attacker in EBX; cdecl target, spread, damage, flags): dead.
+void Bullet_Fire(X86Context& c) {
+    c.esp = c.esp - 0xCu;
+    Push(c, c.esi);
+    Push(c, c.edi);
+    c.edi = c.eax;
+    c.eax = R32(c.esp + 0x1Cu);
+    Push(c, c.eax);
+    c.esi = c.esp + 0xCu;
+    CallAt(c, 0x00253CB0, 0x0026F685);
+    c.esp = c.esp + 0x4u;
+    if (c.ebx == 0) {
+        c.ecx = R32(0x95F534u);
+        c.edx = R32(c.ecx + 0x8u);
+        c.eax = R32(c.edx + 0x224u);
+        goto loc_0026F6A3;
+    }
+    c.eax = R32(c.ebx + 0x224u);
+loc_0026F6A3:
+    c.ecx = R32(c.esp + 0x24u);
+    c.edx = R32(c.esp + 0x20u);
+    Push(c, c.ecx);
+    Push(c, c.eax);
+    Push(c, c.edi);
+    Push(c, 0x0u);
+    Push(c, c.edx);
+    c.edx = R32(c.esp + 0x2Cu);
+    c.ecx = c.esp + 0x1Cu;
+    Push(c, c.ecx);
+    c.edi = c.edi + 0x24u;
+    Push(c, c.edi);
+    Push(c, c.edx);
+    Push(c, c.eax);
+    CallAt(c, 0x0026F0A0, 0x0026F6C5);
+    c.esp = c.esp + 0x24u;
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.esp = c.esp + 0xCu;
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(0026F670) { decomp::Bullet_Fire(ctx); }
+
+// ---- from bg_misc.cpp ----
+// Shared player code of the game module: weapon lookups and ammo, the player's inventory slots, the pmove helpers
+// (pm at 0x0092eff4, its player state first), player events, the player state copied into its entity state, the move
+// scale, weapon spread and a trajectory's position and velocity.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+
+// Bullet_RandomSpreadFixed: the end of a bullet with spread, from the axis and start in edi (forward, right, up,
+// then the start at +0x24) into esi: the start plus forward times the range (0x0083f010) plus right and up times
+// the spread circle's point, its radius tan(spread degrees, stack 0) times the range times a random fraction, its
+// angle random. In the game's frame: tan's result and then cos in the spread's slot, sin at -8, the fraction at
+// -0xc, the radius at -4. eax and ecx are left at the sin and cos slots
+void Bullet_RandomSpreadFixed(uint32_t out, uint32_t axis) {
+    X86Context& ctx = *t_ctx;
+    X86Context& c = ctx;
+    const uint32_t entry = c.esp;
+    struct EspGuard {
+        uint32_t e;
+        ~EspGuard() { t_ctx->esp = e; }
+    } keep{entry};
+    const uint32_t frame = entry - 0x0C;
+    c.esp = frame;
+    const uint32_t spread_slot = entry + 4, sin_slot = entry - 8, frac_slot = entry - 0x0C, radius_slot = entry - 4;
+    double a = X87(double(at<float>(spread_slot, 0)) * double(g(0x0083ED00)));
+    a = X87(a / double(g(0x0083EB60)));
+    x87_push(c, a);
+    Call(0x0033AF10, {});
+    at<float>(spread_slot, 0) = float(X87_ST(0));
+    x87_pop(c);
+    const double r = X87(double(at<float>(spread_slot, 0)) * double(g(0x0083F010)));
+    at<float>(radius_slot, 0) = float(r);
+    float angle = float(Wrap(Call(0x001EFCC0, {})));
+    angle = angle / g(0x0083EBC8);
+    angle = angle * g(0x0083EBCC);
+    at<float>(spread_slot, 0) = angle;
+    float frac = float(Wrap(Call(0x001EFCC0, {})));
+    frac = frac / g(0x0083EBC8);
+    at<float>(frac_slot, 0) = frac;
+    float rad = at<float>(spread_slot, 0);
+    rad = rad * g(0x0083ED00);
+    rad = rad / g(0x0083EB60);
+    CallRegs(0x000110F0, {{&X86Context::eax, sin_slot}, {&X86Context::ecx, spread_slot}}, {Bits(rad)});
+    c.eax = sin_slot;
+    c.ecx = spread_slot;
+    float x3 = at<float>(axis, 0);
+    float x2 = at<float>(frac_slot, 0);
+    float x0 = at<float>(spread_slot, 0);
+    float x1 = at<float>(sin_slot, 0);
+    x0 = x0 * x2;
+    x1 = x1 * x2;
+    x2 = at<float>(radius_slot, 0);
+    x0 = x0 * x2;
+    x1 = x1 * x2;
+    x2 = g(0x0083F010);
+    x3 = x3 * x2;
+    x3 = x3 + at<float>(axis, 0x24);
+    at<float>(out, 0) = x3;
+    x3 = at<float>(axis, 4);
+    x3 = x3 * x2;
+    x3 = x3 + at<float>(axis, 0x28);
+    at<float>(out, 4) = x3;
+    x3 = at<float>(axis, 8);
+    x3 = x3 * x2;
+    x3 = x3 + at<float>(axis, 0x2C);
+    at<float>(out, 8) = x3;
+    x2 = at<float>(axis, 0x0C);
+    x2 = x2 * x0;
+    x2 = x2 + at<float>(out, 0);
+    at<float>(out, 0) = x2;
+    x2 = at<float>(axis, 0x10);
+    x2 = x2 * x0;
+    x2 = x2 + at<float>(out, 4);
+    at<float>(out, 4) = x2;
+    x2 = at<float>(axis, 0x14);
+    x2 = x2 * x0;
+    x2 = x2 + x3;
+    at<float>(out, 8) = x2;
+    x0 = at<float>(axis, 0x18);
+    x0 = x0 * x1;
+    x0 = x0 + at<float>(out, 0);
+    at<float>(out, 0) = x0;
+    x0 = at<float>(axis, 0x1C);
+    x0 = x0 * x1;
+    x0 = x0 + at<float>(out, 4);
+    at<float>(out, 4) = x0;
+    x0 = at<float>(axis, 0x20);
+    x0 = x0 * x1;
+    x0 = x0 + x2;
+    at<float>(out, 8) = x0;
+    const float xs[4] = {x0, x1, x2, x3};
+    for (uint32_t i = 0; i < 4; i++) {
+        c.xmm[i] = X86Xmm{};
+        c.xmm[i].f[0] = xs[i];
+    }
+}
+}  // namespace
+
+// the end in esi, the axis and start in edi; the spread in degrees on the stack
+DECOMP_FUNC(002D5BF0) {
+    decomp::Bullet_RandomSpreadFixed(ctx.esi, ctx.edi);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from eng_small4.cpp ----
+// Small stream, zone, FX/sound component, network, path node, entity and client helpers in 0x270000-0x2F3FFF, decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/eng_small4.h) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Weapon_FireBullet (002704C0): one bullet: its random spread applied to the aim and the bullet trace run (in: EAX)
+void Weapon_FireBullet(X86Context& c) {
+    c.esp = c.esp - 0xCu;
+    Push(c, c.ebx);
+    c.ebx = R32(c.esp + 0x1Cu);
+    Push(c, c.ebp);
+    c.ebp = R32(c.esp + 0x18u);
+    Push(c, c.esi);
+    Push(c, c.edi);
+    c.edi = c.eax;
+    c.eax = R32(c.esp + 0x24u);
+    Push(c, c.eax);
+    c.esi = c.esp + 0x14u;
+    CallAt(c, 0x00253CB0, 0x002704DF);
+    c.eax = R32(c.ebp + 0x240u);
+    c.esp = c.esp + 0x4u;
+    if (c.eax == 0) goto loc_00270510;
+    c.eax = R32(c.edi + 0x3Cu);
+    LoadSS(c, 0, R32(c.eax + 0x808u));
+    if (!(c.xmm[0].f[0] > F(0x83EAFCu))) goto loc_00270510;
+    c.xmm[0].f[0] = float(int32_t(c.ebx));
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0x808u);
+    c.ebx = uint32_t(sse_cvtt(c.xmm[0].f[0]));
+loc_00270510:
+    c.eax = R32(c.esp + 0x2Cu);
+    if (c.eax == 0) {
+        c.ecx = R32(0x95F534u);
+        c.edx = R32(c.ecx + 0x8u);
+        c.eax = R32(c.edx + 0x224u);
+        goto loc_0027052F;
+    }
+    c.eax = R32(c.eax + 0x224u);
+loc_0027052F:
+    c.ecx = R32(c.esp + 0x30u);
+    Push(c, c.ecx);
+    Push(c, c.eax);
+    Push(c, c.edi);
+    Push(c, 0x0u);
+    Push(c, c.ebx);
+    c.edx = c.esp + 0x24u;
+    Push(c, c.edx);
+    c.edi = c.edi + 0x24u;
+    Push(c, c.edi);
+    Push(c, c.ebp);
+    Push(c, c.eax);
+    CallAt(c, 0x0026FCB0, 0x00270549);
+    c.esp = c.esp + 0x24u;
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebp = Pop(c);
+    c.ebx = Pop(c);
+    c.esp = c.esp + 0xCu;
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+
+DECOMP_FUNC(002704C0) { decomp::Weapon_FireBullet(ctx); }
+
+// ---- from g_bullet.cpp ----
+// A bullet's path through the world, with its impacts and tracers (Bullet_Trace_r): a point trace from start to end,
+// the impact effect where it hit (or a tracer when the surface takes none or the target is on the shooter's team), then
+// on through a surface the bullet goes through, or on from an entity it passes (a vehicle's rider, a teammate, a thin
+// entity hit from the side) by calling itself. And the server's bullet (Weapon_BulletTrace_r): the same path with the
+// AI told of it, the damage to the entity it hits, and on through a sentient at half the damage.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+
+constexpr uint32_t kBulletTrace_r = 0x0026F0A0;      // this function: its recursion goes through the game's entry
+constexpr uint32_t kLocationalTrace = 0x002600C0;    // G_LocationalTrace(results, start, end, pass, mask, priority, a7)
+constexpr uint32_t kVectorNormalize = 0x00297770;    // VectorNormalize (v in esi)
+constexpr uint32_t kBullet = 0x0028A370;             // CG_Bullet(end, surface type; normal in eax, cent in ecx, weapon in edi)
+constexpr uint32_t kMaybeSpawnTracer = 0x0027AB40;   // CG_MaybeSpawnTracer(start, end; weapon in esi)
+constexpr uint32_t kEntityHandles = 0x0097A968;      // {entity, its handle's upper bits} per entity number (0x540)
+constexpr uint32_t kBulletMask = 0x0280E031;         // the contents a bullet stops at
+constexpr uint32_t kPriorityPlayer = 0x008DA6F0;     // the hit location priorities: weapon def +0x6d0 clear
+constexpr uint32_t kPriorityOther = 0x008DA704;      // and set
+constexpr uint32_t kOne = 0x0083EB20;                // 1.0
+constexpr uint32_t kMinusTwo = 0x0083EC5C;           // -2.0, the reflection
+constexpr uint32_t kMinCos = 0x0083EC68;             // 0.125: the least -cos of the angle a bullet goes through at
+constexpr uint32_t kStep = 0x0083EC24;               // 0.25: how far past the surface it goes on (over that cos)
+constexpr uint32_t kSideDistance = 0x0083ED78;       // 8.0: the least sideways offset an entity is passed at
+constexpr uint32_t kWeapon_BulletTrace_r = 0x0026FCB0;  // Weapon_BulletTrace_r: its recursion through the game's entry
+constexpr uint32_t kPointEvent = 0x00214A90;   // stdcall (ent, 10, point, 0; team bits in eax): an AI event, a shot
+constexpr uint32_t kLineEvent = 0x00204390;    // stdcall (ent, 0x10, team bits, start, end, 0): an AI event, a bullet
+constexpr uint32_t kEntityTrace = 0x0025D960;  // (results, start, end, ent, damage, 1 or 2): the trace against entities
+constexpr uint32_t kEntityTest = 0x0024BAD0;   // (ent in ecx): nonzero takes no impact
+constexpr uint32_t kEntHandleToEnt = 0x00013860;           // G_EntHandleToEnt (the handle's address in eax)
+constexpr uint32_t kBulletTracerAndWhizBy = 0x00289270;    // CG_BulletTracerAndWhizBy(handle, end, weapon; tag in eax)
+constexpr uint32_t kDamage = 0x00250340;       // G_Damage(targ, inflictor, attacker, dir, damage, dflags, mod, hit
+                                               // location, weapon; trace in eax)
+constexpr uint32_t kTracerTag = 0x008DA6E0;    // the tag name CG_BulletTracerAndWhizBy gets
+
+uint32_t R32_g_bullet(uint32_t a) { return kernel::R32(a); }
+void W32_g_bullet(uint32_t a, uint32_t v) { kernel::W32(a, v); }
+float F32(uint32_t a) { return title_global<float>(a); }
+
+// movss loads (the upper lanes cleared) and stores; four lanes for movaps
+void Ld(X86Xmm& r, uint32_t a) {
+    r.u[0] = R32_g_bullet(a);
+    r.u[1] = r.u[2] = r.u[3] = 0;
+}
+void St(uint32_t a, const X86Xmm& r) { W32_g_bullet(a, r.u[0]); }
+X86Xmm Load4(uint32_t a) {
+    X86Xmm v;
+    for (uint32_t i = 0; i < 4; i++) v.u[i] = R32_g_bullet(a + i * 4);
+    return v;
+}
+void Store4(uint32_t a, const X86Xmm& v) {
+    for (uint32_t i = 0; i < 4; i++) W32_g_bullet(a + i * 4, v.u[i]);
+}
+
+// a call at the game's esp with its return address: the arguments pushed below esp, the registers as they stand in
+// ctx; they, the xmm and the x87 registers come back as the callee leaves them
+void GameCall(uint32_t esp, uint32_t ret, uint32_t fn, std::initializer_list<uint32_t> args) {
+    X86Context& c = *t_ctx;
+    c.esp = esp;
+    for (const uint32_t* p = args.end(); p != args.begin();) {
+        c.esp -= 4;
+        W32_g_bullet(c.esp, *--p);
+    }
+    c.esp -= 4;
+    W32_g_bullet(c.esp, ret);
+    X86GuestFp guest_fp(c);
+    x86_icall(c, kernel::g_base, fn);
+}
+}  // namespace
+
+// Bullet_Trace_r(pass, cent, start, end, a4, depth, bullet, a7, a8): the shooter's centity, start (moved along as the
+// bullet goes through surfaces), end; bullet +0x3c its weapon def (+0 the weapon number, +0x6d0 which hit location
+// priorities), +0 and +4 the shot's forward x and y; a4 and a7 handed down; a8 handed to the trace, cleared past the
+// first surface. Up to depth 12, in a loop:
+// - G_LocationalTrace (results at s+0x30: end position, +0x10 normal, +0x20 fraction, +0x24 surface flags, +0x28 its
+//   bit 0x10 the surface lets bullets through, +0x30 the entity's handle); the entity hit, when its handle is current.
+// - A hit (fraction under 1): its direction reflected about the normal (s+0x24; nothing reads it after). Surface flag
+//   4 (no impact), or the entity's team (+0x244, +4) the shooter's (cent +0x240 set, its +0x244): a tracer from start
+//   to the hit. Else CG_Bullet at the hit with the surface type (flags bits 20-24; 7 for an entity with +0x29c set that
+//   has +0x23c, or a team with surface flags 0). A miss: a tracer from start to end.
+// - Bit 0x10 of the result: start is set past the surface (0.25 / -cos along the shot, the hit itself when the shot
+//   grazes it, -cos under 0.125), depth one more, a8 cleared, and again.
+// - Else an entity hit with +0x29c set is passed by calling itself from the hit with its +0x224 as the pass number:
+//   the shooter's vehicle (cent +0x240 set, its +0x3cc pointing at the entity), a teammate, or one whose +0x23c (its
+//   origin) is more than 8 units to the side of the shot.
+// The frame (0x104 bytes, aligned) and its locals, the calls and their registers are the game's, as are the
+// registers it leaves
+void Bullet_Trace_r(uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    X86Xmm* x = ctx.xmm;
+    uint32_t &eax = ctx.eax, &ecx = ctx.ecx, &edx = ctx.edx, &ebx = ctx.ebx, &esi = ctx.esi, &edi = ctx.edi;
+    // push ebp; mov ebp, esp; and esp, -16; sub esp, 0x104; push ebx; push esi; push edi
+    const uint32_t frame = entry - 4;
+    W32_g_bullet(frame, ctx.ebp);
+    ctx.ebp = frame;
+    const uint32_t s = (frame & ~15u) - 0x110;
+    auto arg = [&](uint32_t i) { return R32_g_bullet(frame + 8 + i * 4); };
+    W32_g_bullet(s + 8, ebx);
+    ebx = arg(2);  // start
+    W32_g_bullet(s + 4, esi);
+    W32_g_bullet(s, edi);
+    ctx.esp = s;
+
+    // the trace results and the entity hit
+    const uint32_t trace = s + 0x30, endpos = s + 0x30, normal = s + 0x40, fraction = s + 0x50, flags = s + 0x54;
+    const uint32_t hit_ent = s + 0x14;
+
+    bool too_deep = false;
+    for (;;) {
+        ecx = arg(5);
+        eax = 0;
+        W32_g_bullet(s + 0x60, 0);
+        W32_g_bullet(s + 0x64, 0);
+        if (int32_t(ecx) > 12) {
+            too_deep = true;
+            break;
+        }
+
+        // the trace: end at s+0x100, start at s+0xc0 (16-byte vectors whose fourth lane is a copy of x)
+        esi = arg(6);
+        ecx = R32_g_bullet(esi + 0x3C);
+        eax = R32_g_bullet(ecx + 0x6D0) != 0 ? kPriorityOther : kPriorityPlayer;
+        edx = arg(8);
+        edi = arg(3);
+        Ld(x[0], edi);
+        Ld(x[1], edi + 8);
+        Ld(x[2], edi + 4);
+        const uint32_t priority = eax;
+        St(s + 0x8C, x[0]);
+        St(s + 0x80, x[0]);
+        eax = arg(0);
+        St(s + 0x88, x[1]);
+        Ld(x[1], ebx + 8);
+        St(s + 0x84, x[2]);
+        x[0] = Load4(s + 0x80);
+        Ld(x[2], ebx + 4);
+        ecx = s + 0x100;
+        Store4(s + 0x100, x[0]);
+        Ld(x[0], ebx);
+        edx = s + 0xC0;
+        St(s + 0xAC, x[0]);
+        St(s + 0xA8, x[1]);
+        St(s + 0xA4, x[2]);
+        St(s + 0xA0, x[0]);
+        x[0] = Load4(s + 0xA0);
+        eax = trace;
+        Store4(s + 0xC0, x[0]);
+        GameCall(s, 0x0026F18F, kLocationalTrace, {trace, s + 0xC0, s + 0x100, arg(0), kBulletMask, priority, arg(8)});
+        ecx = R32_g_bullet(s + 0x60);
+        eax = ecx & 0xFFF;
+        ctx.esp = s;
+        W32_g_bullet(hit_ent, 0);
+        if (int32_t(eax) < 0x540) {
+            edx = R32_g_bullet(eax * 8 + kEntityHandles + 4);
+            ecx >>= 12;
+            if (ecx == edx) {
+                ecx = R32_g_bullet(eax * 8 + kEntityHandles);
+                W32_g_bullet(hit_ent, ecx);
+            }
+        }
+
+        x[0].f[0] = g(kOne);  // comiss 1.0, fraction
+        const bool hit = x[0].f[0] > F32(fraction);
+        Ld(x[0], edi);
+        bool tracer;  // a tracer from start to the hit (else the impact)
+        if (hit) {
+            // the shot's direction, normalized, reflected about the normal
+            x[0].f[0] = x[0].f[0] - F32(ebx);
+            St(s + 0x24, x[0]);
+            Ld(x[0], edi + 4);
+            x[0].f[0] = x[0].f[0] - F32(ebx + 4);
+            St(s + 0x28, x[0]);
+            Ld(x[0], edi + 8);
+            x[0].f[0] = x[0].f[0] - F32(ebx + 8);
+            esi = s + 0x24;
+            St(s + 0x2C, x[0]);
+            GameCall(s, 0x0026F20F, kVectorNormalize, {});
+            ctx.esp = s;
+            Ld(x[6], normal + 8);
+            Ld(x[1], s + 0x2C);
+            Ld(x[5], normal + 4);
+            Ld(x[2], s + 0x28);
+            Ld(x[4], normal);
+            eax = R32_g_bullet(flags);
+            x[0] = x[6];
+            x[3] = x[5];
+            x[0].f[0] = x[0].f[0] * x[1].f[0];
+            x[3].f[0] = x[3].f[0] * x[2].f[0];
+            x[0].f[0] = x[0].f[0] + x[3].f[0];
+            Ld(x[3], s + 0x24);
+            x[7] = x[4];
+            x[7].f[0] = x[7].f[0] * x[3].f[0];
+            x[0].f[0] = x[0].f[0] + x[7].f[0];
+            x[0].f[0] = x[0].f[0] * g(kMinusTwo);
+            x[4].f[0] = x[4].f[0] * x[0].f[0];
+            x[5].f[0] = x[5].f[0] * x[0].f[0];
+            x[6].f[0] = x[6].f[0] * x[0].f[0];
+            x[4].f[0] = x[4].f[0] + x[3].f[0];
+            x[5].f[0] = x[5].f[0] + x[2].f[0];
+            x[6].f[0] = x[6].f[0] + x[1].f[0];
+            St(s + 0x24, x[4]);
+            St(s + 0x28, x[5]);
+            St(s + 0x2C, x[6]);
+            tracer = (eax & 4) != 0;  // no impact
+            if (!tracer) {
+                edx = R32_g_bullet(hit_ent);
+                if (edx != 0) {
+                    ecx = R32_g_bullet(edx + 0x244);
+                    if (ecx != 0) {
+                        esi = arg(1);
+                        if (R32_g_bullet(esi + 0x240) != 0) {
+                            edx = R32_g_bullet(esi + 0x244);
+                            esi = R32_g_bullet(ecx + 4);
+                            tracer = esi == R32_g_bullet(edx + 4);  // the shooter's team
+                            edx = R32_g_bullet(hit_ent);
+                        }
+                    }
+                    if (!tracer) {
+                        esi = R32_g_bullet(edx + 0x23C);
+                        if (esi != 0 || (ecx != 0 && eax == 0)) {
+                            ecx = R32_g_bullet(edx + 0x29C);
+                            if (ecx != 0) {
+                                eax = 0x700000;
+                                W32_g_bullet(flags, eax);
+                            }
+                        }
+                    }
+                }
+            }
+            if (!tracer) {
+                // the impact: CG_Bullet(end position, surface type)
+                eax = uint32_t(int32_t(eax) >> 20) & 0x1F;
+                const uint32_t surface = eax;
+                eax = arg(6);
+                ecx = R32_g_bullet(eax + 0x3C);
+                edi = R32_g_bullet(ecx);
+                ecx = arg(1);
+                edx = endpos;
+                eax = normal;
+                GameCall(s, 0x0026F2FF, kBullet, {endpos, surface});
+                edi = arg(3);
+            } else {
+                // start at s+0xf0
+                Ld(x[0], ebx);
+                Ld(x[1], ebx + 8);
+                Ld(x[2], ebx + 4);
+                eax = arg(6);
+                ecx = R32_g_bullet(eax + 0x3C);
+                St(s + 0xBC, x[0]);
+                St(s + 0xB8, x[1]);
+                St(s + 0xB4, x[2]);
+                St(s + 0xB0, x[0]);
+                x[0] = Load4(s + 0xB0);
+                Store4(s + 0xF0, x[0]);
+                edx = endpos;
+                eax = s + 0xF0;
+            }
+        } else {
+            // a miss: end at s+0xd0, start at s+0xe0
+            tracer = true;
+            Ld(x[1], edi + 8);
+            Ld(x[2], edi + 4);
+            ecx = R32_g_bullet(esi + 0x3C);
+            St(s + 0x7C, x[0]);
+            St(s + 0x70, x[0]);
+            St(s + 0x78, x[1]);
+            Ld(x[1], ebx + 8);
+            St(s + 0x74, x[2]);
+            x[0] = Load4(s + 0x70);
+            Ld(x[2], ebx + 4);
+            Store4(s + 0xD0, x[0]);
+            Ld(x[0], ebx);
+            St(s + 0x9C, x[0]);
+            St(s + 0x98, x[1]);
+            St(s + 0x94, x[2]);
+            St(s + 0x90, x[0]);
+            x[0] = Load4(s + 0x90);
+            Store4(s + 0xE0, x[0]);
+            edx = s + 0xD0;
+            eax = s + 0xE0;
+        }
+        if (tracer) {
+            esi = R32_g_bullet(ecx);  // the weapon number
+            GameCall(s, 0x0026F3EA, kMaybeSpawnTracer, {eax, edx});
+        }
+        eax = (eax & 0xFFFFFF00u) | title_global<uint8_t>(trace + 0x28);
+        ctx.esp = s;
+        if (!(eax & 0x10)) break;
+
+        // through the surface: start just past it, along the shot
+        Ld(x[0], edi);
+        x[0].f[0] = x[0].f[0] - F32(ebx);
+        St(s + 0x18, x[0]);
+        Ld(x[0], edi + 4);
+        x[0].f[0] = x[0].f[0] - F32(ebx + 4);
+        St(s + 0x1C, x[0]);
+        Ld(x[0], edi + 8);
+        x[0].f[0] = x[0].f[0] - F32(ebx + 8);
+        esi = s + 0x18;
+        St(s + 0x20, x[0]);
+        GameCall(s, 0x0026F430, kVectorNormalize, {});
+        ctx.esp = s;
+        Ld(x[3], s + 0x20);
+        Ld(x[0], normal + 8);
+        Ld(x[4], s + 0x1C);
+        Ld(x[1], normal + 4);
+        Ld(x[5], s + 0x18);
+        x[2] = X86Xmm{};
+        x[1].f[0] = x[1].f[0] * x[4].f[0];
+        x[0].f[0] = x[0].f[0] * x[3].f[0];
+        x[0].f[0] = x[0].f[0] + x[1].f[0];
+        Ld(x[1], normal);
+        x[1].f[0] = x[1].f[0] * x[5].f[0];
+        x[0].f[0] = x[0].f[0] + x[1].f[0];
+        x[1] = x[2];
+        x[1].f[0] = x[1].f[0] - x[0].f[0];  // -cos
+        if (x[1].f[0] >= g(kMinCos)) {  // comiss; jb (below or unordered) takes 0
+            Ld(x[0], kStep);
+            x[0].f[0] = x[0].f[0] / x[1].f[0];
+        } else {
+            x[0] = x[2];
+        }
+        eax = arg(5);
+        x[1] = x[0];
+        x[1].f[0] = x[1].f[0] * x[5].f[0];
+        x[1].f[0] = x[1].f[0] + F32(endpos);
+        St(ebx, x[1]);
+        x[1] = x[0];
+        x[1].f[0] = x[1].f[0] * x[4].f[0];
+        x[1].f[0] = x[1].f[0] + F32(endpos + 4);
+        x[0].f[0] = x[0].f[0] * x[3].f[0];
+        x[0].f[0] = x[0].f[0] + F32(endpos + 8);
+        eax++;
+        St(ebx + 4, x[1]);
+        St(ebx + 8, x[0]);
+        St(frame + 0x28, x[2]);  // a8 = 0
+        W32_g_bullet(frame + 0x1C, eax);  // depth + 1
+    }
+
+    // past an entity: Bullet_Trace_r again from the hit
+    if (!too_deep) [&] {
+        ebx = R32_g_bullet(hit_ent);
+        if (ebx == 0) return;
+        eax = R32_g_bullet(ebx + 0x29C);
+        if (eax == 0) return;
+        eax = arg(1);
+        edx = R32_g_bullet(eax + 0x240);
+        bool pass = false;
+        if (edx != 0) {
+            ecx = R32_g_bullet(eax + 0x3CC);
+            if (ecx != 0 && R32_g_bullet(ecx) == ebx) {
+                // the shooter's vehicle
+                edx = arg(4);
+                ecx = s + 0x18;
+                pass = true;
+            }
+        }
+        if (!pass) {
+            ecx = R32_g_bullet(ebx + 0x244);
+            if (ecx != 0 && edx != 0) {
+                edx = R32_g_bullet(eax + 0x244);
+                ecx = R32_g_bullet(ecx + 4);
+                pass = ecx == R32_g_bullet(edx + 4);  // a teammate
+            }
+            if (!pass) {
+                // one the shot passes to the side of: |side . (hit - its origin)| over 8, side = (fwd.y, -fwd.x, 0)
+                eax = R32_g_bullet(ebx + 0x23C);
+                if (eax == 0) return;
+                Ld(x[0], endpos);
+                x[0].f[0] = x[0].f[0] - F32(eax);
+                St(s + 0x24, x[0]);
+                Ld(x[0], endpos + 4);
+                x[0].f[0] = x[0].f[0] - F32(eax + 4);
+                St(s + 0x28, x[0]);
+                Ld(x[0], endpos + 8);
+                x[0].f[0] = x[0].f[0] - F32(eax + 8);
+                eax = arg(6);
+                St(s + 0x2C, x[0]);
+                Ld(x[0], eax + 4);
+                St(s + 0x18, x[0]);
+                x[0] = X86Xmm{};
+                x[1] = x[0];
+                x[1].f[0] = x[1].f[0] - F32(eax);
+                esi = s + 0x18;
+                St(s + 0x1C, x[1]);
+                St(s + 0x20, x[0]);
+                GameCall(s, 0x0026F5BF, kVectorNormalize, {});
+                ctx.esp = s;
+                Ld(x[0], s + 0x20);
+                x[0].f[0] = x[0].f[0] * F32(s + 0x2C);
+                Ld(x[1], s + 0x1C);
+                x[1].f[0] = x[1].f[0] * F32(s + 0x28);
+                x[0].f[0] = x[0].f[0] + x[1].f[0];
+                Ld(x[1], s + 0x18);
+                x[1].f[0] = x[1].f[0] * F32(s + 0x24);
+                x[0].f[0] = x[0].f[0] + x[1].f[0];
+                St(s + 0x14, x[0]);
+                eax = R32_g_bullet(s + 0x14) & 0x7FFFFFFF;
+                W32_g_bullet(s + 0x14, eax);
+                Ld(x[0], s + 0x14);
+                if (!(x[0].f[0] > g(kSideDistance))) return;  // comiss; jbe
+            }
+            eax = arg(1);
+            ecx = arg(4);
+            edx = s + 0x18;
+        }
+        // from the hit (s+0x18), the entity's +0x224 as the pass number
+        Ld(x[0], endpos);
+        ebx = R32_g_bullet(ebx + 0x224);
+        St(s + 0x18, x[0]);
+        Ld(x[0], endpos + 4);
+        St(s + 0x1C, x[0]);
+        Ld(x[0], endpos + 8);
+        St(s + 0x20, x[0]);
+        GameCall(s, 0x0026F65A, kBulletTrace_r,
+                 {ebx, eax, s + 0x18, edi, arg(4), arg(5) + 1, arg(6), arg(7), 0});
+        ctx.esp = s;
+    }();
+
+    ctx.edi = R32_g_bullet(s);
+    ctx.esi = R32_g_bullet(s + 4);
+    ctx.ebx = R32_g_bullet(s + 8);
+    ctx.ebp = R32_g_bullet(frame);
+    ctx.esp = entry;
+}
+
+// Weapon_BulletTrace_r(pass, attacker, start, end, damage, depth, bullet, a7, a8): a bullet fired by the server, with
+// its damage. Like Bullet_Trace_r: the attacker entity, start (moved along as the bullet goes through surfaces), end;
+// bullet +0x3c its weapon def (+0 the weapon number, +0x6d0: a rifle bullet, mod 2 with dflags 0x40, else mod 1),
+// +0 and +4 the shot's forward x and y; a7 handed down; a8 handed to the trace, cleared past the first surface. Up to
+// depth 12, in a loop:
+// - G_LocationalTrace (results at s+0x40: end position, +0x10 normal, +0x20 fraction, +0x24 surface flags, +0x28 its
+//   bit 0x10 the surface lets bullets through, +0x30 the entity's handle, +0x38 the hit location); an attacker with a
+//   team (+0x244, its +4) tells the AI of the shot and of the bullet's line, to the other teams; the trace against
+//   entities (s+0x40 again); the entity hit, when its handle is current.
+// - A hit (fraction under 1): its direction reflected about the normal (s+0x28; nothing reads it after). Surface flag
+//   4 (no impact), or the entity's team the attacker's (attacker +0x240 set): a tracer from start to the hit. An
+//   entity with +0x23c, or a team with surface flags 0, takes the impact unless the entity test says no (flesh, 7, when
+//   it has +0x29c); else none when it has +0x23c. The impact: CG_Bullet at the hit with the surface type (flags bits
+//   20-24) and the shooter's entity (pass's, else the attacker). A miss: a tracer from start to end.
+// - Bit 0x10 of the result: start is set past the surface (0.25 / -cos along the shot, the hit itself when the shot
+//   grazes it, -cos under 0.125), depth one more, a8 cleared, and again.
+// - Else an entity hit with +0x29c set: the attacker's vehicle (attacker +0x240 set, its +0x3cc pointing at the
+//   entity) or a teammate is passed by calling itself from the hit with its +0x224 (its handle) as the pass number.
+//   Else it takes the damage (and, more than 8 units to the side of its origin +0x23c, the tracer and whiz-by); and a
+//   rifle bullet goes on through one with +0x244 at half damage (when that is over 0).
+// The frame (0x174 bytes, aligned) and its locals, the calls and their registers are the game's, as are the
+// registers it leaves
+void Weapon_BulletTrace_r(uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    X86Xmm* x = ctx.xmm;
+    uint32_t &eax = ctx.eax, &ecx = ctx.ecx, &edx = ctx.edx, &ebx = ctx.ebx, &esi = ctx.esi, &edi = ctx.edi;
+    // push ebp; mov ebp, esp; and esp, -16; sub esp, 0x174; push ebx; push esi; push edi
+    const uint32_t frame = entry - 4;
+    W32_g_bullet(frame, ctx.ebp);
+    ctx.ebp = frame;
+    const uint32_t s = (frame & ~15u) - 0x180;
+    auto arg = [&](uint32_t i) { return R32_g_bullet(frame + 8 + i * 4); };
+    W32_g_bullet(s + 8, ebx);
+    ebx = arg(2);  // start
+    W32_g_bullet(s + 4, esi);
+    W32_g_bullet(s, edi);
+    ctx.esp = s;
+
+    // the trace results, the entity hit, the damage flags and means of death
+    const uint32_t trace = s + 0x40, endpos = s + 0x40, normal = s + 0x50, fraction = s + 0x60, flags = s + 0x64;
+    const uint32_t contents = s + 0x68, hit_location = s + 0x78;
+    const uint32_t hit_ent = s + 0x24, dflags = s + 0x38, mod = s + 0x3C;
+
+    // the recursion: from the hit (s+0x18), the entity's handle as the pass number
+    auto recurse = [&](uint32_t pass, uint32_t damage) {
+        Ld(x[0], endpos);
+        St(s + 0x18, x[0]);
+        Ld(x[0], endpos + 4);
+        St(s + 0x1C, x[0]);
+        Ld(x[0], endpos + 8);
+        St(s + 0x20, x[0]);
+        GameCall(s, 0x002704A8, kWeapon_BulletTrace_r,
+                 {pass, edi, s + 0x18, arg(3), damage, arg(5) + 1, arg(6), arg(7), 0});
+        ctx.esp = s;
+    };
+
+    for (;;) {
+        eax = arg(5);
+        ecx = 0;
+        W32_g_bullet(trace + 0x30, 0);
+        W32_g_bullet(trace + 0x34, 0);
+        W32_g_bullet(dflags, 0);
+        if (int32_t(eax) > 12) break;
+
+        eax = arg(6);
+        edx = R32_g_bullet(eax + 0x3C);
+        eax = R32_g_bullet(edx + 0x6D0);
+        if (eax != 0) {
+            W32_g_bullet(mod, 2);
+            W32_g_bullet(dflags, 0x40);
+        } else {
+            W32_g_bullet(mod, 1);
+        }
+        eax = eax != 0 ? kPriorityOther : kPriorityPlayer;
+
+        // the trace: end at s+0x150, start at s+0x110 (16-byte vectors whose fourth lane is a copy of x)
+        ecx = arg(8);
+        esi = arg(3);
+        Ld(x[0], esi);
+        Ld(x[1], esi + 8);
+        Ld(x[2], esi + 4);
+        edx = arg(0);
+        const uint32_t priority = eax;
+        St(s + 0xCC, x[0]);
+        St(s + 0xC0, x[0]);
+        St(s + 0xC8, x[1]);
+        Ld(x[1], ebx + 8);
+        St(s + 0xC4, x[2]);
+        x[0] = Load4(s + 0xC0);
+        Ld(x[2], ebx + 4);
+        eax = s + 0x150;
+        Store4(s + 0x150, x[0]);
+        Ld(x[0], ebx);
+        ecx = s + 0x110;
+        St(s + 0xAC, x[0]);
+        St(s + 0xA8, x[1]);
+        St(s + 0xA4, x[2]);
+        St(s + 0xA0, x[0]);
+        x[0] = Load4(s + 0xA0);
+        edx = trace;
+        Store4(s + 0x110, x[0]);
+        GameCall(s, 0x0026FDC3, kLocationalTrace, {trace, s + 0x110, s + 0x150, arg(0), kBulletMask, priority, arg(8)});
+        edi = arg(1);
+        ecx = 0;
+        ctx.esp = s;
+
+        // the AI hear the shot and the bullet's line: every team but the attacker's (and the player's, 1 << its team,
+        // when the attacker is a client)
+        if (edi != 0 && (eax = R32_g_bullet(edi + 0x244)) != 0) {
+            eax = R32_g_bullet(eax + 4);
+            Ld(x[0], ebx);
+            Ld(x[1], ebx + 8);
+            Ld(x[2], ebx + 4);
+            esi = 1;
+            W32_g_bullet(s + 0xFC, ecx);
+            W32_g_bullet(s + 0x108, ecx);
+            W32_g_bullet(s + 0x10C, ecx);
+            W32_g_bullet(s + 0x104, esi);
+            W32_g_bullet(s + 0x100, 2);
+            ecx = R32_g_bullet(s + eax * 4 + 0xFC);
+            esi <<= ecx & 31;
+            ecx = s + 0x170;
+            St(s + 0xDC, x[0]);
+            St(s + 0xD8, x[1]);
+            St(s + 0xD4, x[2]);
+            St(s + 0xD0, x[0]);
+            x[0] = Load4(s + 0xD0);
+            eax = esi;
+            Store4(s + 0x170, x[0]);
+            GameCall(s, 0x0026FE6F, kPointEvent, {edi, 0xA, s + 0x170, 0});
+            eax = R32_g_bullet(edi + 0x23C);
+            uint32_t bits;
+            if (eax != 0) {
+                eax = R32_g_bullet(edi + 0x244);
+                ecx = R32_g_bullet(eax + 4);
+                edx = 1u << (ecx & 31);
+                edx |= esi;
+                bits = edx;
+            } else {
+                eax = trace;
+                bits = esi;
+            }
+            GameCall(s, 0x0026FEA5, kLineEvent, {edi, 0x10, bits, ebx, trace, 0});
+            esi = arg(3);
+        }
+
+        // the trace against entities: start at s+0x160
+        ecx = R32_g_bullet(mod);
+        edx = arg(4);
+        Ld(x[0], ebx);
+        Ld(x[1], ebx + 8);
+        Ld(x[2], ebx + 4);
+        eax = trace;
+        ecx = s + 0x160;
+        St(s + 0xEC, x[0]);
+        St(s + 0xE8, x[1]);
+        St(s + 0xE4, x[2]);
+        St(s + 0xE0, x[0]);
+        x[0] = Load4(s + 0xE0);
+        Store4(s + 0x160, x[0]);
+        GameCall(s, 0x0026FF06, kEntityTrace, {edi, s + 0x160, trace, arg(4), R32_g_bullet(mod)});
+        ecx = R32_g_bullet(trace + 0x30);
+        eax = ecx & 0xFFF;
+        ctx.esp = s;
+        W32_g_bullet(hit_ent, 0);
+        if (int32_t(eax) < 0x540) {
+            edx = R32_g_bullet(eax * 8 + kEntityHandles + 4);
+            ecx >>= 12;
+            if (ecx == edx) {
+                edx = R32_g_bullet(eax * 8 + kEntityHandles);
+                W32_g_bullet(hit_ent, edx);
+            }
+        }
+
+        x[0].f[0] = g(kOne);  // comiss 1.0, fraction
+        const bool hit = x[0].f[0] > F32(fraction);
+        Ld(x[0], esi);
+        bool tracer = false;  // a tracer from start to the hit (else the impact, or nothing)
+        bool impact = false;
+        if (hit) {
+            // the shot's direction, normalized, reflected about the normal
+            x[0].f[0] = x[0].f[0] - F32(ebx);
+            St(s + 0x28, x[0]);
+            Ld(x[0], esi + 4);
+            x[0].f[0] = x[0].f[0] - F32(ebx + 4);
+            St(s + 0x2C, x[0]);
+            Ld(x[0], esi + 8);
+            x[0].f[0] = x[0].f[0] - F32(ebx + 8);
+            esi = s + 0x28;
+            St(s + 0x30, x[0]);
+            GameCall(s, 0x0026FF89, kVectorNormalize, {});
+            ctx.esp = s;
+            Ld(x[6], normal + 8);
+            Ld(x[1], s + 0x30);
+            Ld(x[5], normal + 4);
+            Ld(x[2], s + 0x2C);
+            Ld(x[4], normal);
+            const bool no_impact = (title_global<uint8_t>(flags) & 4) != 0;
+            x[0] = x[6];
+            x[3] = x[5];
+            x[0].f[0] = x[0].f[0] * x[1].f[0];
+            x[3].f[0] = x[3].f[0] * x[2].f[0];
+            x[0].f[0] = x[0].f[0] + x[3].f[0];
+            Ld(x[3], s + 0x28);
+            x[7] = x[4];
+            x[7].f[0] = x[7].f[0] * x[3].f[0];
+            x[0].f[0] = x[0].f[0] + x[7].f[0];
+            x[0].f[0] = x[0].f[0] * g(kMinusTwo);
+            x[4].f[0] = x[4].f[0] * x[0].f[0];
+            x[5].f[0] = x[5].f[0] * x[0].f[0];
+            x[6].f[0] = x[6].f[0] * x[0].f[0];
+            x[4].f[0] = x[4].f[0] + x[3].f[0];
+            x[5].f[0] = x[5].f[0] + x[2].f[0];
+            x[6].f[0] = x[6].f[0] + x[1].f[0];
+            St(s + 0x28, x[4]);
+            St(s + 0x2C, x[5]);
+            St(s + 0x30, x[6]);
+            if (no_impact) {
+                tracer = true;
+            } else {
+                esi = R32_g_bullet(hit_ent);
+                if (esi == 0) {
+                    impact = true;
+                } else [&] {
+                    eax = R32_g_bullet(esi + 0x244);
+                    if (eax != 0) {
+                        ecx = R32_g_bullet(edi + 0x240);
+                        if (ecx != 0) {
+                            ecx = R32_g_bullet(edi + 0x244);
+                            edx = R32_g_bullet(eax + 4);
+                            if (edx == R32_g_bullet(ecx + 4)) {  // the attacker's team
+                                tracer = true;
+                                return;
+                            }
+                        }
+                    }
+                    ecx = R32_g_bullet(esi + 0x23C);
+                    if (ecx != 0 || (eax != 0 && (eax = R32_g_bullet(flags)) == 0)) {
+                        ecx = esi;
+                        GameCall(s, 0x00270052, kEntityTest, {});
+                        ctx.esp = s;
+                        if (eax != 0) return;
+                        eax = R32_g_bullet(esi + 0x29C);
+                        if (eax == 0) return;
+                        W32_g_bullet(flags, 0x700000);  // flesh
+                    }
+                    eax = R32_g_bullet(esi + 0x23C);
+                    impact = eax == 0;
+                }();
+            }
+        } else {
+            // a miss: a tracer from start to end (end at s+0x120, start at s+0x130)
+            Ld(x[1], esi + 8);
+            Ld(x[2], esi + 4);
+            edx = arg(6);
+            eax = R32_g_bullet(edx + 0x3C);
+            esi = R32_g_bullet(eax);  // the weapon number
+            St(s + 0x9C, x[0]);
+            St(s + 0x90, x[0]);
+            St(s + 0x98, x[1]);
+            Ld(x[1], ebx + 8);
+            St(s + 0x94, x[2]);
+            x[0] = Load4(s + 0x90);
+            Ld(x[2], ebx + 4);
+            Store4(s + 0x120, x[0]);
+            Ld(x[0], ebx);
+            ecx = s + 0x120;
+            St(s + 0xBC, x[0]);
+            St(s + 0xB8, x[1]);
+            St(s + 0xB4, x[2]);
+            St(s + 0xB0, x[0]);
+            x[0] = Load4(s + 0xB0);
+            edx = s + 0x130;
+            Store4(s + 0x130, x[0]);
+            GameCall(s, 0x002701AF, kMaybeSpawnTracer, {s + 0x130, s + 0x120});
+            esi = R32_g_bullet(hit_ent);
+            ctx.esp = s;
+        }
+        if (impact) {
+            // the impact: CG_Bullet(end position, surface type), the shooter's entity in ecx
+            eax = frame + 8;
+            GameCall(s, 0x00270086, kEntHandleToEnt, {});
+            ecx = eax;
+            eax = R32_g_bullet(flags);
+            if (ecx == 0) ecx = edi;
+            eax = uint32_t(int32_t(eax) >> 20) & 0x1F;
+            const uint32_t surface = eax;
+            eax = arg(6);
+            edx = R32_g_bullet(eax + 0x3C);
+            edi = R32_g_bullet(edx);
+            eax = normal;
+            GameCall(s, 0x002700AE, kBullet, {endpos, surface});
+            edi = arg(1);
+            esi = R32_g_bullet(hit_ent);
+            ctx.esp = s;
+        } else if (tracer) {
+            // start at s+0x140
+            Ld(x[0], ebx);
+            ecx = arg(6);
+            Ld(x[1], ebx + 8);
+            Ld(x[2], ebx + 4);
+            edx = R32_g_bullet(ecx + 0x3C);
+            esi = R32_g_bullet(edx);  // the weapon number
+            eax = endpos;
+            St(s + 0x8C, x[0]);
+            St(s + 0x88, x[1]);
+            St(s + 0x84, x[2]);
+            St(s + 0x80, x[0]);
+            x[0] = Load4(s + 0x80);
+            ecx = s + 0x140;
+            Store4(s + 0x140, x[0]);
+            GameCall(s, 0x002701AF, kMaybeSpawnTracer, {s + 0x140, endpos});
+            esi = R32_g_bullet(hit_ent);
+            ctx.esp = s;
+        }
+
+        if (!(title_global<uint8_t>(contents) & 0x10)) {
+            // the entity hit
+            if (esi == 0) break;
+            eax = R32_g_bullet(esi + 0x29C);
+            if (eax == 0) break;
+            ecx = R32_g_bullet(edi + 0x240);
+            if (ecx != 0) {
+                eax = R32_g_bullet(edi + 0x3CC);
+                if (eax != 0 && R32_g_bullet(eax) == esi) {
+                    // the attacker's vehicle: passed
+                    eax = arg(7);
+                    ecx = arg(6);
+                    edx = arg(5) + 1;
+                    eax = arg(4);
+                    ecx = arg(3);
+                    edx = s + 0x18;
+                    esi = R32_g_bullet(esi + 0x224);
+                    recurse(esi, arg(4));
+                    break;
+                }
+            }
+            eax = R32_g_bullet(esi + 0x244);
+            if (eax != 0 && ecx != 0) {
+                ecx = R32_g_bullet(edi + 0x244);
+                edx = R32_g_bullet(eax + 4);
+                if (edx == R32_g_bullet(ecx + 4)) {
+                    // a teammate: passed
+                    eax = arg(4);
+                    ecx = arg(3);
+                    edx = s + 0x18;
+                    esi = R32_g_bullet(esi + 0x224);
+                    recurse(esi, arg(4));
+                    break;
+                }
+            }
+            ebx = R32_g_bullet(esi + 0x23C);
+            if (ebx != 0) {
+                // |side . (hit - its origin)|, side = (fwd.y, -fwd.x, 0): over 8, the tracer and whiz-by
+                Ld(x[0], endpos);
+                eax = arg(6);
+                esi = ebx;
+                x[0].f[0] = x[0].f[0] - F32(esi);
+                St(s + 0x28, x[0]);
+                Ld(x[0], endpos + 4);
+                x[0].f[0] = x[0].f[0] - F32(esi + 4);
+                St(s + 0x2C, x[0]);
+                Ld(x[0], endpos + 8);
+                x[0].f[0] = x[0].f[0] - F32(esi + 8);
+                St(s + 0x30, x[0]);
+                Ld(x[0], eax + 4);
+                St(s + 0x18, x[0]);
+                x[0] = X86Xmm{};
+                x[1] = x[0];
+                x[1].f[0] = x[1].f[0] - F32(eax);
+                esi = s + 0x18;
+                St(s + 0x1C, x[1]);
+                St(s + 0x20, x[0]);
+                GameCall(s, 0x00270374, kVectorNormalize, {});
+                ctx.esp = s;
+                Ld(x[0], s + 0x20);
+                x[0].f[0] = x[0].f[0] * F32(s + 0x30);
+                Ld(x[1], s + 0x1C);
+                x[1].f[0] = x[1].f[0] * F32(s + 0x2C);
+                x[0].f[0] = x[0].f[0] + x[1].f[0];
+                Ld(x[1], s + 0x18);
+                x[1].f[0] = x[1].f[0] * F32(s + 0x28);
+                x[0].f[0] = x[0].f[0] + x[1].f[0];
+                St(s + 0x34, x[0]);
+                eax = R32_g_bullet(s + 0x34) & 0x7FFFFFFF;
+                W32_g_bullet(s + 0x34, eax);
+                Ld(x[0], s + 0x34);
+                if (x[0].f[0] > g(kSideDistance)) {  // comiss; jbe
+                    // passed to the side
+                    ecx = R32_g_bullet(hit_ent);
+                    eax = R32_g_bullet(ecx + 0x224);
+                    edx = arg(3);
+                    ecx = s + 0x18;
+                    recurse(eax, arg(4));
+                    break;
+                }
+                esi = R32_g_bullet(hit_ent);
+                ebx = arg(6);
+                edx = R32_g_bullet(ebx + 0x3C);
+                eax = R32_g_bullet(edx);
+                edx = arg(0);
+                const uint32_t weapon = eax;
+                eax = R32_g_bullet(kTracerTag);
+                ecx = endpos;
+                GameCall(s, 0x00270413, kBulletTracerAndWhizBy, {edx, endpos, weapon});
+                ctx.esp = s;
+            } else {
+                ebx = arg(6);
+            }
+
+            // the damage
+            eax = R32_g_bullet(ebx + 0x3C);
+            ecx = R32_g_bullet(eax);
+            edx = R32_g_bullet(hit_location);
+            eax = R32_g_bullet(mod);
+            {
+                const uint32_t weapon = ecx, location = edx, means = eax;
+                ecx = R32_g_bullet(dflags);
+                edx = arg(4);
+                eax = trace;
+                GameCall(s, 0x00270441, kDamage, {esi, edi, edi, ebx, edx, ecx, means, location, weapon});
+            }
+            eax = R32_g_bullet(esi + 0x244);
+            ctx.esp = s;
+            if (eax == 0) break;
+            if (!(title_global<uint8_t>(dflags) & 0x40)) break;
+            // a rifle bullet goes on through a sentient at half the damage
+            eax = arg(4);
+            edx = uint32_t(int32_t(eax) >> 31);
+            eax -= edx;
+            eax = uint32_t(int32_t(eax) >> 1);
+            if (int32_t(eax) <= 0) break;
+            const uint32_t half = eax;
+            ecx = arg(7);
+            edx = arg(5) + 1;
+            eax = arg(3);
+            ecx = s + 0x18;
+            esi = R32_g_bullet(esi + 0x224);
+            recurse(esi, half);
+            break;
+        }
+
+        // through the surface: start just past it, along the shot
+        eax = arg(3);
+        Ld(x[0], eax);
+        x[0].f[0] = x[0].f[0] - F32(ebx);
+        St(s + 0x18, x[0]);
+        Ld(x[0], eax + 4);
+        x[0].f[0] = x[0].f[0] - F32(ebx + 4);
+        St(s + 0x1C, x[0]);
+        Ld(x[0], eax + 8);
+        x[0].f[0] = x[0].f[0] - F32(ebx + 8);
+        esi = s + 0x18;
+        St(s + 0x20, x[0]);
+        GameCall(s, 0x002701FB, kVectorNormalize, {});
+        ctx.esp = s;
+        Ld(x[3], s + 0x20);
+        Ld(x[0], normal + 8);
+        Ld(x[4], s + 0x1C);
+        Ld(x[1], normal + 4);
+        Ld(x[5], s + 0x18);
+        x[2] = X86Xmm{};
+        x[1].f[0] = x[1].f[0] * x[4].f[0];
+        x[0].f[0] = x[0].f[0] * x[3].f[0];
+        x[0].f[0] = x[0].f[0] + x[1].f[0];
+        Ld(x[1], normal);
+        x[1].f[0] = x[1].f[0] * x[5].f[0];
+        x[0].f[0] = x[0].f[0] + x[1].f[0];
+        x[1] = x[2];
+        x[1].f[0] = x[1].f[0] - x[0].f[0];  // -cos
+        if (x[1].f[0] >= g(kMinCos)) {  // comiss; jb (below or unordered) takes 0
+            Ld(x[0], kStep);
+            x[0].f[0] = x[0].f[0] / x[1].f[0];
+        } else {
+            x[0] = x[2];
+        }
+        eax = arg(5);
+        x[1] = x[0];
+        x[1].f[0] = x[1].f[0] * x[5].f[0];
+        x[1].f[0] = x[1].f[0] + F32(endpos);
+        St(ebx, x[1]);
+        x[1] = x[0];
+        x[1].f[0] = x[1].f[0] * x[4].f[0];
+        x[1].f[0] = x[1].f[0] + F32(endpos + 4);
+        x[0].f[0] = x[0].f[0] * x[3].f[0];
+        x[0].f[0] = x[0].f[0] + F32(endpos + 8);
+        eax++;
+        St(ebx + 4, x[1]);
+        St(ebx + 8, x[0]);
+        St(frame + 0x28, x[2]);  // a8 = 0
+        W32_g_bullet(frame + 0x1C, eax);  // depth + 1
+    }
+
+    ctx.edi = R32_g_bullet(s);
+    ctx.esi = R32_g_bullet(s + 4);
+    ctx.ebx = R32_g_bullet(s + 8);
+    ctx.ebp = R32_g_bullet(frame);
+    ctx.esp = entry;
+}
+}  // namespace
+
+// pass, cent, start, end, a4, depth, bullet, a7, a8 on the stack
+DECOMP_FUNC(0026F0A0) {
+    decomp::Bullet_Trace_r(ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// pass, attacker, start, end, damage, depth, bullet, a7, a8 on the stack
+DECOMP_FUNC(0026FCB0) {
+    decomp::Weapon_BulletTrace_r(ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from g_melee.cpp ----
+// A melee attack (Weapon_MeleeTrace): the trace from the attacker's eye along its aim, for a player first a search of
+// the entities in a box in front of it for one whose bounds come within reach (traced to the nearest point of its
+// bounds), then the trace against entities, the hit's effect (a temp entity with the surface's direction as a byte),
+// and the damage (the weapon's melee damage plus 0 to 4) with, on the player, a sound, a camera shake and a rumble; or
+// a notify to an entity that takes no damage.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+namespace decomp {
+namespace {
+constexpr uint32_t kAreaEntities = 0x002CC400;     // SV_AreaEntities(list, max, contents; maxs in eax, mins in ecx)
+constexpr uint32_t kTempEntity = 0x002DE2D0;       // G_TempEntity(origin, event)
+constexpr uint32_t kNotify = 0x00026670;           // stdcall (ent, string, 0 (s+0x4c), attacker's handle (s+0x2c))
+constexpr uint32_t kRand = 0x001EFCC0;             // rand
+                                                   // location, -1; trace in eax)
+constexpr uint32_t kStringFromText = 0x0011EB50;   // ScriptString_FromCString (thiscall, ret 4)
+constexpr uint32_t kStringRelease = 0x0011D640;    // ScriptString_Release (thiscall)
+constexpr uint32_t kStartShakeCamera = 0x0027FE10; // CG_StartShakeCamera(duration, radius; origin in eax, scale xmm0)
+constexpr uint32_t kRumbleInit = 0x000146A0;       // ShakeRumbleDesc_Init (desc in esi)
+constexpr uint32_t kRumbleStart = 0x0029B1F0;      // ShakeRumble_Start (stdcall (manager, a1, 1.0); desc in ecx)
+constexpr uint32_t kRumbleDestroy = 0x00014710;    // ShakeRumbleDesc_Destroy (desc in eax)
+constexpr uint32_t kWeaponDefs = 0x0095F4D8;       // bg_weaponDefs
+constexpr uint32_t kLevel = 0x0095F534;            // +4 the player's entity
+constexpr uint32_t kGameImport = 0x0095F49C;       // +0x4e4: a sound on an entity (handle, name, volume)
+constexpr uint32_t kRumbleManager = 0x0095F5C4;
+constexpr uint32_t kNotifyString = 0x0097A67C;
+constexpr uint32_t kByteDirs = 0x008D52D8;         // the 162 directions a byte names (x, y, z)
+constexpr uint32_t kMeleeMask = 0x0280E031;
+constexpr uint32_t kPriority = 0x008DA6F0;
+constexpr uint32_t kSoundName = 0x00831F70;
+constexpr uint32_t kRange = 0x0083EB64;            // the trace's length along the aim
+constexpr uint32_t kBoxDistance = 0x0083EE38;      // the search box's centre along the aim
+constexpr uint32_t kBoxHalf = 0x0083EB5C;          // and its half size
+constexpr uint32_t kPointDistance = 0x0083EF1C;    // the point bounds are measured from, along the aim
+constexpr uint32_t kReach = 0x008FEFE8;            // the reach from that point
+constexpr uint32_t kHitFraction = 0x0083EB24;      // the fraction given to a hit found by the search
+constexpr uint32_t kShakeScale = 0x0083ED28;
+constexpr uint32_t kRumbleValue = 0x0083EBF8;
+
+uint32_t R32_g_melee(uint32_t a) { return kernel::R32(a); }
+void W32_g_melee(uint32_t a, uint32_t v) { kernel::W32(a, v); }
+uint8_t R8_g_melee(uint32_t a) { return title_global<uint8_t>(a); }
+void W8_g_melee(uint32_t a, uint8_t v) { title_global<uint8_t>(a) = v; }
+
+// ucomiss a, b; lahf: ah as the game leaves it in eax; true when a == b (ordered), where `test ah, 0x44; jnp` jumps
+bool UcomissLahf(uint32_t& eax, float a, float b) {
+    const bool u = a != a || b != b;
+    const uint32_t zf = u || a == b, pf = u, cf = u || a < b;
+    eax = (eax & 0xFFFF00FFu) | ((zf << 6 | pf << 2 | 2u | cf) << 8);
+    return zf && !pf;
+}
+}  // namespace
+
+// Weapon_MeleeTrace(attacker; melee in eax): melee +0 the aim (forward), +0x24 the eye. The trace (results at s+0x50:
+// end position, +0x10 normal, +0x20 fraction, +0x24 surface flags, +0x30 the entity's handle, +0x38 hit location)
+// goes from the eye to kRange along the aim. For an attacker with a client (+0x23c), first the entities in a box in
+// front of it (SV_AreaEntities, contents 0x200c000, up to 0x80): the first current one with a client or +0x240, not the
+// attacker, whose bounds (+0x100 mins, +0x110 maxs) come within kReach of the point kPointDistance along the aim, is
+// traced to: the nearest point of its bounds, and when the trace reaches it (its handle, or fraction 1) the hit is
+// that point at kHitFraction with its handle. Then the trace against entities (the weapon def's +0x5cc damage, 7),
+// and a hit (surface flag 0x10 clear, fraction not 1, a current entity): a temp entity at the hit, event 0xab for an
+// entity with a client or +0x240 else 0xac, given the handle (+8), the normal as a byte direction (+4) and the weapon
+// (+3). An entity with +0x29c takes the damage (mod 7), and the player then hears the sound, its camera shakes and
+// the pad rumbles; else one not on the attacker's team is notified.
+// The frame (0x2b4 bytes, aligned) and its locals, the calls and their registers are the game's, as are the
+// registers it leaves
+void Weapon_MeleeTrace(uint32_t entry) {
+    X86Context& ctx = *t_ctx;
+    X86Xmm* x = ctx.xmm;
+    uint32_t &eax = ctx.eax, &ecx = ctx.ecx, &edx = ctx.edx, &ebx = ctx.ebx, &esi = ctx.esi, &edi = ctx.edi;
+    // push ebp; mov ebp, esp; and esp, -16; sub esp, 0x2b4; push ebx; push esi; push edi
+    const uint32_t frame = entry - 4;
+    W32_g_melee(frame, ctx.ebp);
+    ctx.ebp = frame;
+    const uint32_t s = (frame & ~15u) - 0x2C0;
+    Ld(x[0], kRange);
+    W32_g_melee(s + 8, ebx);
+    ebx = R32_g_melee(frame + 8);  // the attacker
+    W32_g_melee(s + 4, esi);
+    esi = eax;  // the melee: +0 aim, +0x24 eye
+    eax = R32_g_melee(ebx + 0x23C);
+    Ld(x[3], esi);
+    Ld(x[4], esi + 4);
+    Ld(x[5], esi + 8);
+    ecx = 0;
+    const bool client = eax != 0;
+    // the end: eye + aim * range
+    x[3].f[0] = x[3].f[0] * x[0].f[0];
+    x[3].f[0] = x[3].f[0] + F32(esi + 0x24);
+    x[4].f[0] = x[4].f[0] * x[0].f[0];
+    x[4].f[0] = x[4].f[0] + F32(esi + 0x28);
+    x[5].f[0] = x[5].f[0] * x[0].f[0];
+    x[5].f[0] = x[5].f[0] + F32(esi + 0x2C);
+    W32_g_melee(s, edi);
+    ctx.esp = s;
+
+    const uint32_t trace = s + 0x50, endpos = s + 0x50, normal = s + 0x60, fraction = s + 0x70, flags = s + 0x74;
+    const uint32_t handle = s + 0x80, hit_location = s + 0x88;
+    const uint32_t damage = s + 0x4C, temp = s + 0x2C, best = s + 0xF;
+    W32_g_melee(handle, ecx);
+    W32_g_melee(handle + 4, ecx);
+
+    [&] {
+        if (!client) {
+            // the trace: end at s+0x30, start (the eye) at s+0x10 (16-byte vectors whose fourth lane is a copy of x)
+            eax = R32_g_melee(ebx + 0x224);
+            Ld(x[1], esi + 0x2C);
+            Ld(x[2], esi + 0x28);
+            const uint32_t pass = eax;
+            St(s + 0x1C, x[3]);
+            St(s + 0x18, x[5]);
+            St(s + 0x14, x[4]);
+            St(s + 0x10, x[3]);
+            x[0] = Load4(s + 0x10);
+            eax = s + 0x30;
+            Store4(s + 0x30, x[0]);
+            Ld(x[0], esi + 0x24);
+            ecx = s + 0x10;
+            St(s + 0x1C, x[0]);
+            St(s + 0x18, x[1]);
+            St(s + 0x14, x[2]);
+            St(s + 0x10, x[0]);
+            x[0] = Load4(s + 0x10);
+            edx = trace;
+            Store4(s + 0x10, x[0]);
+            GameCall(s, 0x00265F7D, kLocationalTrace, {trace, s + 0x10, s + 0x30, pass, kMeleeMask, kPriority, 0});
+            ctx.esp = s;
+            return;
+        }
+
+        // the search box: the attacker's bounds moved kBoxDistance along the aim, kBoxHalf wider each way
+        Ld(x[1], kBoxDistance);
+        eax = 0;
+        x[1].u[1] = x[1].u[2] = x[1].u[3] = x[1].u[0];
+        ecx = 0x80;
+        edi = s + 0xC0;
+        for (uint32_t i = 0; i < 0x80; i++) W32_g_melee(s + 0xC0 + i * 4, 0);  // rep stosd
+        edi = s + 0x2C0;
+        ecx = 0;
+        Ld(x[0], esi);
+        Ld(x[2], esi + 8);
+        Ld(x[6], esi + 4);
+        St(s + 0x1C, x[0]);
+        St(s + 0x10, x[0]);
+        St(s + 0x18, x[2]);
+        St(s + 0x14, x[6]);
+        x[0] = Load4(s + 0x10);
+        for (int i = 0; i < 4; i++) x[0].f[i] = x[0].f[i] * x[1].f[i];
+        Ld(x[1], kBoxHalf);
+        St(s + 0x1C, x[1]);
+        St(s + 0x18, x[1]);
+        St(s + 0x14, x[1]);
+        St(s + 0x10, x[1]);
+        x[2] = Load4(s + 0x10);
+        eax = ebx + 0x100;
+        ecx = R32_g_melee(eax);
+        edx = R32_g_melee(eax + 4);
+        W32_g_melee(s + 0x10, ecx);
+        ecx = R32_g_melee(eax + 8);
+        W32_g_melee(s + 0x14, edx);
+        edx = R32_g_melee(eax + 0xC);
+        W32_g_melee(s + 0x18, ecx);
+        W32_g_melee(s + 0x1C, edx);
+        x[6] = Load4(s + 0x10);
+        eax = ebx + 0x110;
+        ecx = R32_g_melee(eax);
+        edx = R32_g_melee(eax + 4);
+        W32_g_melee(s + 0x10, ecx);
+        ecx = R32_g_melee(eax + 8);
+        x[1] = x[0];
+        for (int i = 0; i < 4; i++) x[1].f[i] = x[1].f[i] - x[2].f[i];
+        for (int i = 0; i < 4; i++) x[6].f[i] = x[6].f[i] + x[1].f[i];
+        W32_g_melee(s + 0x14, edx);
+        edx = R32_g_melee(eax + 0xC);
+        W32_g_melee(s + 0x18, ecx);
+        for (int i = 0; i < 4; i++) x[0].f[i] = x[0].f[i] + x[2].f[i];
+        W32_g_melee(s + 0x1C, edx);
+        x[1] = Load4(s + 0x10);
+        for (int i = 0; i < 4; i++) x[1].f[i] = x[1].f[i] + x[0].f[i];
+        Ld(x[0], kPointDistance);
+        Store4(s + 0xB0, x[1]);  // maxs
+        // the point: eye + aim * kPointDistance, at s+0x30 (its fourth lane as the stack holds it)
+        Ld(x[1], esi);
+        x[1].f[0] = x[1].f[0] * x[0].f[0];
+        x[1].f[0] = x[1].f[0] + F32(esi + 0x24);
+        St(s + 0x30, x[1]);
+        Ld(x[1], esi + 4);
+        x[1].f[0] = x[1].f[0] * x[0].f[0];
+        x[1].f[0] = x[1].f[0] + F32(esi + 0x28);
+        St(s + 0x34, x[1]);
+        Ld(x[1], esi + 8);
+        x[1].f[0] = x[1].f[0] * x[0].f[0];
+        x[1].f[0] = x[1].f[0] + F32(esi + 0x2C);
+        eax = s + 0xB0;
+        ecx = s + 0xA0;
+        Store4(s + 0xA0, x[6]);  // mins
+        St(s + 0x38, x[1]);
+        GameCall(s, 0x00265E2A, kAreaEntities, {s + 0xC0, 0x80, 0x0200C000});
+        edi = eax;  // the count
+        ctx.esp = s;
+        eax = 0;
+        W32_g_melee(s + 0x90, edi);
+        bool found = false;
+        if (int32_t(edi) > 0) {
+            Ld(x[2], kReach);
+            x[6] = Load4(s + 0x30);
+            do {
+                edx = R32_g_melee(s + eax * 4 + 0xC0);
+                ecx = edx & 0xFFF;
+                if (int32_t(ecx) >= 0x540) continue;
+                edx >>= 12;
+                if (edx != R32_g_melee(ecx * 8 + kEntityHandles + 4)) continue;
+                edi = R32_g_melee(ecx * 8 + kEntityHandles);
+                [&] {
+                    if (edi == 0) return;
+                    ecx = R32_g_melee(edi + 0x23C);
+                    if (ecx == 0) {
+                        ecx = R32_g_melee(edi + 0x240);
+                        if (ecx == 0) return;
+                    }
+                    if (ebx == edi) return;
+                    // the squared distance from the point to the nearest point of the entity's bounds
+                    x[1] = Load4(edi + 0x100);
+                    x[0] = x[6];
+                    for (int i = 0; i < 4; i++) x[0].f[i] = sse_max(x[0].f[i], x[1].f[i]);
+                    x[1] = Load4(edi + 0x110);
+                    for (int i = 0; i < 4; i++) x[0].f[i] = sse_min(x[0].f[i], x[1].f[i]);
+                    x[1] = x[0];
+                    x[0] = x[6];
+                    for (int i = 0; i < 4; i++) x[0].f[i] = x[0].f[i] - x[1].f[i];
+                    for (int i = 0; i < 4; i++) x[0].f[i] = x[0].f[i] * x[0].f[i];
+                    x[7] = x[0];
+                    Store4(s + 0x30, x[1]);  // the nearest point
+                    x[1] = x[0];
+                    {
+                        const X86Xmm a = x[1], b = x[0];
+                        x[1].u[0] = a.u[2], x[1].u[1] = a.u[2], x[1].u[2] = b.u[2], x[1].u[3] = b.u[2];
+                    }
+                    {
+                        const X86Xmm a = x[7], b = x[0];
+                        x[7].u[0] = a.u[1], x[7].u[1] = a.u[1], x[7].u[2] = b.u[1], x[7].u[3] = b.u[1];
+                    }
+                    x[0].f[0] = x[0].f[0] + x[7].f[0];
+                    x[0].f[0] = x[0].f[0] + x[1].f[0];
+                    Store4(s + 0x10, x[0]);
+                    x[0] = x[2];
+                    x[0].f[0] = x[0].f[0] * x[2].f[0];
+                    found = x[0].f[0] > F32(s + 0x10);  // comiss; jnbe
+                }();
+                if (found) break;
+                edi = R32_g_melee(s + 0x90);
+            } while (++eax, int32_t(eax) < int32_t(edi));
+        }
+
+        if (!found) {
+            // the trace: end at s+0x10, start (the eye) at s+0x30
+            eax = R32_g_melee(ebx + 0x224);
+            Ld(x[1], esi + 0x2C);
+            Ld(x[2], esi + 0x28);
+            St(s + 0x3C, x[3]);
+            St(s + 0x38, x[5]);
+            St(s + 0x34, x[4]);
+            St(s + 0x30, x[3]);
+            x[0] = Load4(s + 0x30);
+            const uint32_t pass = eax;
+            ecx = s + 0x10;
+            Store4(s + 0x10, x[0]);
+            Ld(x[0], esi + 0x24);
+            edx = s + 0x30;
+            St(s + 0x3C, x[0]);
+            St(s + 0x38, x[1]);
+            St(s + 0x34, x[2]);
+            St(s + 0x30, x[0]);
+            x[0] = Load4(s + 0x30);
+            eax = trace;
+            Store4(s + 0x30, x[0]);
+            GameCall(s, 0x00265F7D, kLocationalTrace, {trace, s + 0x30, s + 0x10, pass, kMeleeMask, kPriority, 0});
+            ctx.esp = s;
+            return;
+        }
+
+        // the trace to the entity's nearest point (s+0x30), start (the eye) at s+0x10
+        eax = R32_g_melee(ebx + 0x224);
+        Ld(x[0], esi + 0x24);
+        Ld(x[1], esi + 0x2C);
+        Ld(x[2], esi + 0x28);
+        const uint32_t pass = eax;
+        ecx = s + 0x30;
+        edx = s + 0x10;
+        St(s + 0x1C, x[0]);
+        St(s + 0x18, x[1]);
+        St(s + 0x14, x[2]);
+        St(s + 0x10, x[0]);
+        x[0] = Load4(s + 0x10);
+        eax = trace;
+        Store4(s + 0x10, x[0]);
+        GameCall(s, 0x002660C1, kLocationalTrace, {trace, s + 0x10, s + 0x30, pass, kMeleeMask, kPriority, 0});
+        edi = R32_g_melee(edi + 0x224);  // its handle
+        eax = R32_g_melee(handle);
+        ctx.esp = s;
+        if (eax != edi) {
+            Ld(x[0], fraction);
+            if (!UcomissLahf(eax, x[0].f[0], g(kOne))) return;
+        }
+        // reached: the hit is the nearest point, with the entity's handle
+        Ld(x[0], kHitFraction);
+        St(fraction, x[0]);
+        Ld(x[0], s + 0x30);
+        St(endpos, x[0]);
+        Ld(x[0], s + 0x34);
+        St(endpos + 4, x[0]);
+        Ld(x[0], s + 0x38);
+        W32_g_melee(handle, edi);
+        St(endpos + 8, x[0]);
+    }();
+
+    [&] {
+        // the trace against entities: start (the eye) at s+0x30, the weapon's melee damage
+        ecx = R8_g_melee(ebx + 3);
+        edx = R32_g_melee(kWeaponDefs);
+        eax = R32_g_melee(edx + ecx * 4);
+        eax = R32_g_melee(eax + 0x5CC);
+        Ld(x[0], esi + 0x24);
+        Ld(x[1], esi + 0x2C);
+        Ld(x[2], esi + 0x28);
+        const uint32_t amount = eax;
+        ecx = trace;
+        edx = s + 0x30;
+        St(s + 0x3C, x[0]);
+        St(s + 0x38, x[1]);
+        St(s + 0x34, x[2]);
+        St(s + 0x30, x[0]);
+        x[0] = Load4(s + 0x30);
+        W32_g_melee(damage, eax);
+        Store4(s + 0x30, x[0]);
+        GameCall(s, 0x00265FDB, kEntityTrace, {ebx, s + 0x30, trace, amount, 7});
+        eax = (eax & 0xFFFFFF00u) | R8_g_melee(flags);
+        ctx.esp = s;
+        if (eax & 0x10) return;
+        Ld(x[0], fraction);
+        if (UcomissLahf(eax, x[0].f[0], g(kOne))) return;  // no hit
+        ecx = R32_g_melee(handle);
+        eax = ecx & 0xFFF;
+        if (int32_t(eax) >= 0x540) return;
+        edx = R32_g_melee(eax * 8 + kEntityHandles + 4);
+        ecx >>= 12;
+        if (ecx != edx) return;
+        edi = R32_g_melee(eax * 8 + kEntityHandles);  // the entity hit
+        if (edi == 0) return;
+
+        // the hit's temp entity: the handle, the normal as a byte direction, the weapon
+        uint32_t event;
+        eax = R32_g_melee(edi + 0x23C);
+        if (eax == 0) eax = R32_g_melee(edi + 0x240);
+        if (eax != 0) {
+            event = 0xAB;
+            ecx = endpos;
+        } else {
+            event = 0xAC;
+            eax = endpos;
+        }
+        GameCall(s, 0x00266139, kTempEntity, {endpos, event});
+        edx = R32_g_melee(handle);
+        x[1] = X86Xmm{};
+        Ld(x[2], normal + 8);
+        Ld(x[3], normal);
+        Ld(x[4], normal + 4);
+        ctx.esp = s;
+        W32_g_melee(eax + 8, edx);
+        W32_g_melee(temp, eax);
+        W8_g_melee(best, 0);
+        ecx &= 0xFFFFFF00u;
+        edx = kByteDirs + 8;
+        do {
+            Ld(x[0], edx - 4);
+            Ld(x[5], edx - 8);
+            x[5].f[0] = x[5].f[0] * x[3].f[0];
+            x[0].f[0] = x[0].f[0] * x[4].f[0];
+            x[0].f[0] = x[0].f[0] + x[5].f[0];
+            x[5] = x[2];
+            x[5].f[0] = x[5].f[0] * F32(edx);
+            x[0].f[0] = x[0].f[0] + x[5].f[0];
+            if (x[0].f[0] > x[1].f[0]) {  // comiss; jbe
+                eax = R32_g_melee(temp);
+                x[1] = x[0];
+                W8_g_melee(best, uint8_t(ecx));
+            }
+            ecx = (ecx & 0xFFFFFF00u) | uint8_t(ecx + 1);
+            edx += 0xC;
+        } while (uint8_t(ecx) < 0xA2);
+        ecx = (ecx & 0xFFFFFF00u) | R8_g_melee(best);
+        W8_g_melee(eax + 4, uint8_t(ecx));
+        edx = (edx & 0xFFFFFF00u) | R8_g_melee(ebx + 3);
+        W8_g_melee(eax + 3, uint8_t(edx));
+        eax = R32_g_melee(handle);
+        if (eax == 0) return;
+
+        eax = R32_g_melee(edi + 0x29C);
+        if (eax == 0) {
+            // no damage: a notify, unless on the attacker's team
+            ecx = R32_g_melee(ebx + 0x244);
+            if (ecx != 0) {
+                eax = R32_g_melee(edi + 0x244);
+                if (eax != 0) {
+                    ecx = R32_g_melee(ecx + 4);
+                    if (ecx == R32_g_melee(eax + 4)) return;
+                }
+            }
+            edx = R32_g_melee(ebx + 0x224);
+            eax = temp;
+            ecx = damage;
+            W32_g_melee(temp, edx);
+            edx = R32_g_melee(kNotifyString);
+            W32_g_melee(damage, 0);
+            GameCall(s, 0x0026621A, kNotify, {edi, edx, damage, temp});
+            return;
+        }
+
+        // the damage: the weapon's plus rand % 5
+        GameCall(s, 0x00266226, kRand, {});
+        ctx.esp = s;
+        {
+            const int32_t r = int32_t(eax);
+            ecx = 5;
+            eax = uint32_t(r / 5);
+            edx = uint32_t(r % 5);
+        }
+        eax = R32_g_melee(damage);
+        eax += edx;
+        edx = R32_g_melee(hit_location);
+        {
+            const uint32_t amount = eax, location = edx;
+            eax = trace;
+            GameCall(s, 0x00266250, kDamage, {edi, ebx, ebx, esi, amount, 0, 7, location, 0xFFFFFFFFu});
+        }
+        eax = R32_g_melee(kLevel);
+        ecx = R32_g_melee(eax + 4);
+        ctx.esp = s;
+        if (edi != ecx) return;
+
+        // the player: the sound, the camera shake and the rumble
+        ecx = temp;
+        GameCall(s, 0x00266271, kStringFromText, {kSoundName});
+        eax = R32_g_melee(edi + 0x224);
+        edx = R32_g_melee(kGameImport);
+        ecx = temp;
+        GameCall(s, 0x0026628E, R32_g_melee(edx + 0x4E4), {eax, temp, 0x3E99999Au});
+        ctx.esp = s;
+        ecx = temp;
+        GameCall(s, 0x0026629A, kStringRelease, {});
+        ctx.esp = s;
+        edi = R32_g_melee(edi + 0x244);
+        eax = R32_g_melee(edi);
+        Ld(x[0], eax + 0x140);
+        St(s + 0x10, x[0]);
+        Ld(x[0], eax + 0x144);
+        St(s + 0x14, x[0]);
+        Ld(x[0], eax + 0x148);
+        St(s + 0x18, x[0]);
+        Ld(x[0], kShakeScale);
+        eax = s + 0x10;
+        GameCall(s, 0x002662E7, kStartShakeCamera, {0x1F4, 0x447A0000});
+        eax = R32_g_melee(kRumbleManager);
+        ctx.esp = s;
+        if (eax == 0) return;
+        esi = s + 0x50;
+        GameCall(s, 0x00266300, kRumbleInit, {});
+        ctx.esp = s;
+        ecx = R32_g_melee(kRumbleManager);
+        Ld(x[0], kHitFraction);
+        x[1] = X86Xmm{};
+        Ld(x[2], kShakeScale);
+        eax = (eax & 0xFFFFFF00u) | 1;
+        W8_g_melee(s + 0x50, 1);
+        W8_g_melee(s + 0x70, 1);
+        St(s + 0x58, x[0]);
+        Ld(x[0], kRumbleValue);
+        const uint32_t manager = ecx;
+        ecx = s + 0x50;
+        St(s + 0x60, x[0]);
+        St(s + 0x54, x[1]);
+        St(s + 0x78, x[2]);
+        St(s + 0x74, x[1]);
+        St(s + 0x80, x[0]);
+        St(s + 0x7C, x[1]);
+        St(s + 0x84, x[1]);
+        eax = s + 0x4C;
+        GameCall(s, 0x0026637E, kRumbleStart, {manager, s + 0x4C, 0x3F800000});
+        eax = esi;
+        GameCall(s, 0x00266385, kRumbleDestroy, {});
+        ctx.esp = s;
+    }();
+
+    ctx.edi = R32_g_melee(s);
+    ctx.esi = R32_g_melee(s + 4);
+    ctx.ebx = R32_g_melee(s + 8);
+    ctx.ebp = R32_g_melee(frame);
+    ctx.esp = entry;
+}
+}  // namespace
+
+// the attacker on the stack, the melee in eax
+DECOMP_FUNC(00265C10) {
+    decomp::Weapon_MeleeTrace(ctx.esp);
+    decomp::ReturnCdecl(ctx);
+}
+
+// ---- from g_mid_small4.cpp ----
+// Mid-sized actor, game entity, vehicle, weapon, path node and localisation functions with drafts complete in 0x200000-0x2F3FFF, decompiled from drafts of tools/decomp/draft.py.
+// Checked against the original with made-up cases (tools/decomp/tests/g_mid_small4.h) and in play.
+// Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine (GPL-2.0-or-later, used here under GPL-3.0); the
+// code is rebuilt from the game's own code.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret (or its jump into the next function,
+// which returns to the caller).
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// Weapon_SpawnClusterGrenades (0025FD40): the cluster grenades of an explosion spawned
+void Weapon_SpawnClusterGrenades(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(c.esp + 0x8u);
+    c.ecx = R32(c.eax + 0x3Cu);
+    c.eax = R32(0x8D5A70u);
+    c.esp = c.esp - 0xD0u;
+    Push(c, c.ebx);
+    c.ebx = R32(c.ecx + 0x754u);
+    Push(c, c.ebp);
+    c.ebp = R32(c.esp + 0xE4u);
+    Push(c, c.esi);
+    Push(c, c.edi);
+    c.esi = 0u;
+    goto loc_0025FD70;
+loc_0025FD70:
+    c.edx = R32(c.esp + 0xE8u);
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x343FDu));
+    c.edi = R32(c.edx + 0x3Cu);
+    c.eax = c.eax + 0x269EC3u;
+    W32(0x8D5A70u, c.eax);
+    c.eax = c.eax >> 17u;
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x168u));
+    c.eax = uint32_t(int32_t(c.eax) >> 15u);
+    W32(c.esp + c.esi * 1 + 0x68u, c.eax);
+    CallAt(c, 0x001EFCC0, 0x0025FD9F);
+    c.xmm[1].f[0] = float(int32_t(R32(c.edi + 0x750u)));
+    c.ecx = R32(c.edi + 0x758u);
+    c.edx = R32(c.edi + 0x75Cu);
+    c.xmm[0].f[0] = float(int32_t(c.eax));
+    c.xmm[0].f[0] = c.xmm[0].f[0] / F(0x83EBC8u);
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBA8u);
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EB20u);
+    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];
+    c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));
+    W32(c.esp + c.esi * 1 + 0x2Cu, c.eax);
+    c.eax = R32(0x8D5A70u);
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x343FDu));
+    c.eax = c.eax + 0x269EC3u;
+    c.edx = c.edx - c.ecx;
+    c.edi = c.eax;
+    c.edi = c.edi >> 17u;
+    c.edx = uint32_t(int32_t(c.edx) * int32_t(c.edi));
+    c.edx = uint32_t(int32_t(c.edx) >> 15u);
+    c.edx = c.edx + c.ecx;
+    W32(c.esp + c.esi * 1 + 0xA4u, c.edx);
+    c.esi = c.esi + 0x4u;
+    ua = c.esi; ub = 0x3Cu;
+    W32(0x8D5A70u, c.eax);
+    if (int32_t(ua) < int32_t(ub)) goto loc_0025FD70;
+    c.xmm[0] = X86Xmm{};
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EDD8u);
+    W32(c.esp + 0x10u, c.xmm[0].u[0]);
+    c.edi = R32(c.esp + 0x10u);
+    c.esi = 0u;
+    c.esp = c.esp;
+loc_0025FE30:
+    c.xmm[0].f[0] = float(int32_t(R32(c.esp + c.esi * 1 + 0x68u)));
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EDD8u);
+    Push(c, c.ecx);
+    c.ecx = c.esp + 0x20u;
+    c.eax = c.esp + 0x1Cu;
+    W32(c.esp, c.xmm[0].u[0]);
+    CallAt(c, 0x000110F0, 0x0025FE51);
+    Push(c, c.edi);
+    c.ecx = c.esp + 0x18u;
+    c.eax = c.esp + 0x1Cu;
+    CallAt(c, 0x000110F0, 0x0025FE5F);
+    LoadSS(c, 0, R32(c.esp + 0x18u));
+    c.xmm[3] = X86Xmm{};
+    c.xmm[3].f[0] = c.xmm[3].f[0] - F(c.esp + 0x1Cu);
+    c.xmm[2] = c.xmm[0];
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x20u);
+    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.esp + 0x24u);
+    c.xmm[4] = c.xmm[0];
+    c.xmm[0].f[0] = float(int32_t(R32(c.esp + c.esi * 1 + 0x34u)));
+    c.xmm[1] = c.xmm[0];
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[2].f[0];
+    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.ebp);
+    c.xmm[2] = c.xmm[0];
+    c.eax = uint32_t(sse_cvtt(c.xmm[1].f[0]));
+    c.xmm[1].f[0] = float(int32_t(c.eax));
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[4].f[0];
+    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.ebp + 0x4u);
+    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[3].f[0];
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ebp + 0x8u);
+    c.ecx = uint32_t(sse_cvtt(c.xmm[2].f[0]));
+    W32(c.esp + 0x28u, c.xmm[1].u[0]);
+    c.xmm[1].f[0] = float(int32_t(c.ecx));
+    c.ecx = R32(c.esp + 0xECu);
+    c.edx = uint32_t(sse_cvtt(c.xmm[0].f[0]));
+    c.xmm[0].f[0] = float(int32_t(c.edx));
+    Push(c, c.ebx);
+    c.eax = c.esp + 0x2Cu;
+    W32(c.esp + 0x30u, c.xmm[1].u[0]);
+    W32(c.esp + 0x34u, c.xmm[0].u[0]);
+    CallAt(c, 0x0025E450, 0x0025FEE2);
+    c.edx = R32(c.esp + c.esi * 1 + 0xB0u);
+    c.esi = c.esi + 0x4u;
+    c.esp = c.esp + 0xCu;
+    c.ebx = c.ebx + c.edx;
+    if (int32_t(c.esi) < int32_t(0x3Cu)) goto loc_0025FE30;
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebp = Pop(c);
+    c.ebx = Pop(c);
+    c.esp = c.esp + 0xD0u;
+    return Ret(c);
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(0025FD40) { decomp::Weapon_SpawnClusterGrenades(ctx); }

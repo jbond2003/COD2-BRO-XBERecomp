@@ -19,7 +19,7 @@ for f in glob.glob(os.path.join(root, 'src/game/*.cpp')):
     for m in re.finditer(r'X86_FUNC\(sub_([0-9A-Fa-f]{8})\)', open(f, errors='replace').read()):
         out.setdefault(int(m.group(1), 16), set()).add('overridden in ' + os.path.relpath(f, root))
 for d in [os.path.join(root, 'src/decomp')] + [x for x in os.environ.get('DECOMP_ALSO', '').split(':') if x]:
-    for f in glob.glob(os.path.join(d, '*.cpp')):
+    for f in glob.glob(os.path.join(d, '**', '*.cpp'), recursive=True):
         for m in re.finditer(r'^[A-Z][A-Z0-9_]*\(([0-9A-Fa-f]{8})[,)]', open(f, errors='replace').read(), re.M):
             out.setdefault(int(m.group(1), 16), set()).add('decompiled in ' + (os.path.relpath(f, root) if f.startswith(root) else f))
 calls = re.findall(r'^\s*call\s*=\s*"(\w+)"', open(os.path.join(root, 'config/game.toml')).read(), re.M)
