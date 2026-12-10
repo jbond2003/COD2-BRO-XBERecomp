@@ -360,6 +360,9 @@ def sdk_overrides(addrs):
     # library functions the runtime implements itself (HLE_...(Name, ...)), placed by generated/game/image_symbols.h
     hle = set(re.findall(r'HLE_[A-Z_]+\(([A-Za-z0-9_]+)', subprocess.run(
         ['grep', '-rhoE', r'HLE_[A-Z_]+\([A-Za-z0-9_]+', os.path.join(ROOT, 'sdk/runtime')], capture_output=True, text=True).stdout))
+    # and functions the runtime overrides by their symbol name (X86_FUNC(GUEST(_CIacos)))
+    hle |= set(re.findall(r'GUEST\((\w+)\)\)', subprocess.run(
+        ['grep', '-rhoE', r'X86_FUNC\(GUEST\(\w+\)\)', os.path.join(ROOT, 'sdk/runtime')], capture_output=True, text=True).stdout))
     # and those a macro makes (#define COMPLEX_STATE(name, rs) HLE_STDCALL(D3DDevice_SetRenderState_##name, 1)),
     # one for each use of the macro
     for f in subprocess.run(['grep', '-rlE', r'HLE_[A-Z_]+\([A-Za-z0-9_]+##', os.path.join(ROOT, 'sdk/runtime')],
