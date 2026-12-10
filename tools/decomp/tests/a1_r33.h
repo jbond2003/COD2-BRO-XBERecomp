@@ -1,7 +1,8 @@
 // made-up cases for the functions of src/decomp/a1_r33.cpp: the global sweep alone (the branches the search does
-// not reach are the level pointer (0x922EE0) being 0, which the sweep sets). A limit: a stood-in callee's log keeps
-// only its first six stack arguments, so a value a wrapper passes deeper (the undefined float and vector pushed
-// first for 0x15F380) is not compared; a planted change there was not caught, one in the second argument was.
+// not reach are the level pointer (0x922EE0) being 0, which the sweep sets). A stood-in callee's log entry keeps
+// its first six stack arguments, and arguments 7-16 folded into its esp word (dtest.h), so a value a wrapper passes
+// deeper (the undefined float and vector pushed first for 0x15F380) is compared too: a planted change in 0x164F20's
+// ninth argument was caught in 300 of 300 cases (before that fold it was not).
 
 // the global sweep: each function below run with the .data globals it reads (listed) set to varied values -
 // as they were, 0, small numbers, -1, floats and odd floats, pointers into a soup, random words - so a change

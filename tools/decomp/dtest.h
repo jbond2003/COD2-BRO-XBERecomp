@@ -98,6 +98,9 @@ inline void Log(X86Context& c, uint32_t fn) {
                     R32(c.esp), R32(c.esp + 4), R32(c.esp + 8), R32(c.esp + 12), R32(c.esp + 16), R32(c.esp + 20),
                     R32(c.esp + 24), c.xmm[0].u[0], c.xmm[1].u[0], c.xmm[2].u[0], c.xmm[3].u[0], c.xmm[4].u[0],
                     c.xmm[5].u[0], c.xmm[6].u[0], c.xmm[7].u[0], c.top};
+    // stack arguments 7-16 (the entry has room for 6), folded into the esp word: a caller passing a wrong deep
+    // argument changes the log
+    for (uint32_t i = 6; i < 16; i++) v[8] = (v[8] ^ R32(c.esp + 4 + 4 * i)) * 0x9E3779B1u + i;
     uint32_t x87 = 0;
     if (g_loose) {
         const auto it = Callees().find(fn);
@@ -113,6 +116,12 @@ inline void Log(X86Context& c, uint32_t fn) {
         for (uint32_t i = 0; i < 6; i++) {
             if (i >= ci.args) v[10 + i] = 0;
             stack(v[10 + i]);
+        }
+        // stack arguments 7-16 (of those the callee reads), folded into the esp word
+        for (uint32_t i = 6; i < 16 && i < ci.args; i++) {
+            uint32_t x = R32(c.esp + 4 + 4 * i);
+            stack(x);
+            v[8] = (v[8] ^ x) * 0x9E3779B1u + i;
         }
         for (uint32_t i = 0; i < 8; i++)
             if (!(ci.regs >> (8 + i) & 1)) v[16 + i] = 0;
