@@ -9843,6 +9843,11 @@
 | BroScr_CombatProneAim ((out, self): the prone aim: by the stance and field 0xa3b8e90e, while the aim holds ([0x9226f4]) and the time ([0x922efc] + 0x94) is within the field, the prone aim anim played ([0x9225e4] 0xd5f0267a) with note tracks and moved to the ground ([0x922408], [0x92263c])) | 0x001B6AB0 | script/g_script.cpp | dtest a2_r10, autotest |
 | BroScr_StandShootSideStep ((self): the stand shoot side step: the move test (0x1a0f70), the side step anims (0x1e5ec0), then up to the count of steps the step position tested (0x45ceb0, [0x922408], [0x92263c], [0x9226f4], 0x1ba990), the step anim played (0x181560) with note tracks and notify 0xeac9abbd) | 0x001CD080 | script/g_script.cpp | dtest a2_r10, autotest |
 | BroScr_RechamberRifle ((self): rechamber the rifle: by fields 0xfeddbea and 0xc786fa48 the rechamber anim played with note tracks, or the rechamber thread (0x1bfe70) and a random count of bolt pulls (0x1957e0, 0x1905d0, 0x1a2840, 0x1a1ce0) with waits) | 0x001C6840 | script/g_script.cpp | dtest a2_r10, autotest |
+| PM_CheckLadderMove (whether the player is on a ladder: the ladder brushes of the entity under it, two player traces, the ladder normal and flag) | 0x002EB610 | game/bg_pmove.cpp | play (not reached); hand cases a3_large (400 ok, 54/62 directions); autotest 53 ok |
+| CG_OffsetAltTankCamView (a tank player's view origin from the vehicle's turret or camera tags, the predicted origin delta, traces out of the world) | 0x00286DA0 | cgame/cg_main.cpp | play (not reached); hand cases a3_large (300 ok, 36/36 directions); autotest 36/36, 57 ok |
+| CM_SegmentMeshTriangleHit (a segment against the triangles of a mesh that a box overlaps, through the box tree walk; the crossing at the largest fraction, its point and plane) | 0x002D14B0 | collision/cm.cpp | play (not reached); hand cases a3_large (400 ok, 20/20 directions); autotest 20/20, 50 ok |
+| Ragdoll_BodyMatrixFromBone (a ragdoll body's world matrix from its bone's and its local axes and offset, then its point through it; straight SIMD) | 0x0022CA00 | collision/phys.cpp | play (not reached); hand cases a3_large (300 ok, no branches); autotest 41 ok |
+| G_ComputeGroundTilt (the ground's pitch, roll and height under an origin: the ground entity's cached candidates, a trace down, two tilt traces along the yaw's axes, a last trace for the height) | 0x00210150 | game/actor.cpp | play (not reached); hand cases a3_large (400 ok, 32/36 directions with _chkstk stood in, 35/36 without; 0x210275 jbe not taken is unreachable: it compares two constants); autotest 34/36 |
 
 ## Log
 
@@ -10355,3 +10360,4 @@ Small (a2 r9, 2026-12-11): 10 functions 0x1BF8B0-0x1DB090 (idle twitch cmov draf
 Small (a1 r7, 2026-12-11): 59 functions 0x23E00-0x17AFA0 (flak and vehicle rider scripts, gib launches, anim reach/loop helpers, drone and mortar loop calls).
 Large (a3L, 2026-12-11): G_Damage 0x250340 (hand cases 400, 91/92 directions, autotest 74).
 Small (a2 r10, 2026-12-11): 6 loop threads 0x1A1680-0x1DCE30 (combat main, cover prone, rechamber, side step), wider StopCrouchIdle cases.
+Large (a3L, 2026-12-11): PM_CheckLadderMove 0x2EB610, CG_OffsetAltTankCamView 0x286DA0, CM_SegmentMeshTriangleHit 0x2D14B0, Ragdoll_BodyMatrixFromBone 0x22CA00, G_ComputeGroundTilt 0x210150.
