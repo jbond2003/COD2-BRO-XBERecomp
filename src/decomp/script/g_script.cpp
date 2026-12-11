@@ -25640,3 +25640,1083 @@ DECOMP_FUNC(002FC710) { decomp::Objective_ToggleRing(ctx); }
 DECOMP_FUNC(002FC7F0) { decomp::Objective_SetOrigin(ctx); }
 DECOMP_FUNC(002FC8A0) { decomp::Objective_Delete(ctx); }
 DECOMP_FUNC(002FD8A0) { decomp::Config_SetFloat9(ctx); }
+
+// ---- a2 round 1 ----
+// agent 2, round 1: the smallest script functions of the mission script code (0x180000-0x1d0000): empty script
+// functions, the release of an unused string argument, waits, path node and vehicle node field getters, anim knob
+// setters and thunks into larger script functions, from drafts of tools/decomp/draft.py, each line reviewed against
+// the game's listing.
+// Checked against the original with made-up cases (tools/decomp/tests/a2_r1.h, autotest.py) and in play where
+// reached. Names follow Ghidra's list of the game; functions it does not name are named from what they do.
+//
+// Written register for register (src/decomp/regs.h): callers and callees see eax, ecx, edx, the SSE registers and
+// the guest stack as the game leaves them, pushes land where the game's do, and calls are made at the game's stack
+// depth with its return addresses. Each function ends with the game's own ret or its tail jump.
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// fstp dword [a]: st0 stored as a float and popped
+inline void FstpF_a2_r1(X86Context& c, uint32_t a) {
+    kernel::G<float>(a) = float(c.st[c.top & 7]);
+    x87_pop(c);
+}
+
+// BroScr_GetSentientRef3c (001814C0): (out; this in ecx): the word at this copied to a stack slot, passed by address
+// to [0x922e00], and the word the result points at stored into out; ret 4
+void BroScr_GetSentientRef3c(X86Context& c) {
+    Push(c, c.ecx);  // 001814C0 push ecx
+    c.eax = R32(c.ecx);  // 001814C1 mov eax, [ecx]
+    Push(c, c.eax);  // 001814C3 push eax
+    c.ecx = c.esp + 0x4u;  // 001814C4 lea ecx, [esp+0x04]
+    Push(c, c.ecx);  // 001814C8 push ecx
+    CallAt(c, R32(0x922E00u), 0x001814CF);  // 001814C9 call [0x00922E00]
+    c.edx = R32(c.eax);  // 001814CF mov edx, [eax]
+    c.eax = R32(c.esp + 0x10u);  // 001814D1 mov eax, [esp+0x10]
+    W32(c.eax, c.edx);  // 001814D5 mov [eax], edx
+    c.esp = c.esp + 0xCu;  // 001814D7 add esp, 0x0C
+    return Ret(c, 0x4);  // 001814DA ret 0x04
+}
+
+// BroScr_EmptyFunc_39 (001816B0): an empty script function: ret
+void BroScr_EmptyFunc_39(X86Context& c) {
+    return Ret(c);  // 001816B0 ret
+}
+
+// BroScr_EmptyFunc_40 (001816C0): an empty script function: ret
+void BroScr_EmptyFunc_40(X86Context& c) {
+    return Ret(c);  // 001816C0 ret
+}
+
+// BroScr_GetUseGearCvar (001816D0): (out): the cvar named at 0x825ab8 (the use-gear cvar) got through [0x9222dc]
+// into out; eax out
+void BroScr_GetUseGearCvar(X86Context& c) {
+    Push(c, 0x825AB8u);  // 001816D0 push 0x825AB8
+    CallAt(c, R32(0x9222DCu), 0x001816DB);  // 001816D5 call [0x009222DC]
+    c.ecx = R32(c.esp + 0x8u);  // 001816DB mov ecx, [esp+0x08]
+    W32(c.ecx, c.eax);  // 001816DF mov [ecx], eax
+    c.esp = c.esp + 0x4u;  // 001816E1 add esp, 0x04
+    c.eax = c.ecx;  // 001816E4 mov eax, ecx
+    return Ret(c);  // 001816E6 ret
+}
+
+// BroScr_EmptyFunc_41 (001816F0): an empty script function: ret
+void BroScr_EmptyFunc_41(X86Context& c) {
+    return Ret(c);  // 001816F0 ret
+}
+
+// BroScr_DeleteEntArg2 (001819B0): (x, ent): the entity in the second argument deleted through [0x922540]
+void BroScr_DeleteEntArg2(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 001819B0 mov eax, [esp+0x08]
+    Push(c, c.eax);  // 001819B4 push eax
+    CallAt(c, R32(0x922540u), 0x001819BB);  // 001819B5 call [0x00922540]
+    c.ecx = Pop(c);  // 001819BB pop ecx
+    return Ret(c);  // 001819BC ret
+}
+
+// BroScr_EmptyFunc_42 (00181B00): an empty script function: ret
+void BroScr_EmptyFunc_42(X86Context& c) {
+    return Ret(c);  // 00181B00 ret
+}
+
+// BroScr_EmptyFunc_43 (00181C70): an empty script function: ret
+void BroScr_EmptyFunc_43(X86Context& c) {
+    return Ret(c);  // 00181C70 ret
+}
+
+// BroScr_WaitFrame (00181CE0): the script thread waits 0.05 seconds (one frame: Scr_Wait 0x11e4f0)
+void BroScr_WaitFrame(X86Context& c) {
+    Push(c, 0x3D4CCCCDu);  // 00181CE0 push 0x3D4CCCCD
+    CallAt(c, 0x0011E4F0, 0x00181CEA);  // 00181CE5 call 0x0011E4F0
+    c.ecx = Pop(c);  // 00181CEA pop ecx
+    return Ret(c);  // 00181CEB ret
+}
+
+// ScrLocal_ReleaseString_2 (00182060): (str): an empty script function whose string argument at [esp+0x04] is
+// released (tail jump into ScriptString_Release 0x11d640)
+void ScrLocal_ReleaseString_2(X86Context& c) {
+    c.ecx = c.esp + 0x4u;  // 00182060 lea ecx, [esp+0x04]
+    return Jump(c, 0x0011D640);  // 00182064 jmp 0x0011D640
+}
+
+// BroScr_EmptyFunc_45 (00182070): an empty script function: ret
+void BroScr_EmptyFunc_45(X86Context& c) {
+    return Ret(c);  // 00182070 ret
+}
+
+// BroScr_EmptyFunc_46 (00182080): an empty script function: ret
+void BroScr_EmptyFunc_46(X86Context& c) {
+    return Ret(c);  // 00182080 ret
+}
+
+// BroScr_EmptyFuncStrArg_4 (001820F0): (str): an empty script function whose string argument at [esp+0x04] is
+// released (tail jump into ScriptString_Release 0x11d640)
+void BroScr_EmptyFuncStrArg_4(X86Context& c) {
+    c.ecx = c.esp + 0x4u;  // 001820F0 lea ecx, [esp+0x04]
+    return Jump(c, 0x0011D640);  // 001820F4 jmp 0x0011D640
+}
+
+// ScrLocal_ReleaseString_3 (00182480): (str): an empty script function whose string argument at [esp+0x04] is
+// released (tail jump into ScriptString_Release 0x11d640)
+void ScrLocal_ReleaseString_3(X86Context& c) {
+    c.ecx = c.esp + 0x4u;  // 00182480 lea ecx, [esp+0x04]
+    return Jump(c, 0x0011D640);  // 00182484 jmp 0x0011D640
+}
+
+// BroScr_MusicStopThenPlay (00182650): the music stopped ([0x92230c] with 0), a wait of 0.2 seconds, then a tail
+// jump into the music play import [0x922308]
+void BroScr_MusicStopThenPlay(X86Context& c) {
+    Push(c, 0x0u);  // 00182650 push 0x00
+    CallAt(c, R32(0x92230Cu), 0x00182658);  // 00182652 call [0x0092230C]
+    Push(c, 0x3E4CCCCDu);  // 00182658 push 0x3E4CCCCD
+    CallAt(c, 0x0011E4F0, 0x00182662);  // 0018265D call 0x0011E4F0
+    c.esp = c.esp + 0x8u;  // 00182662 add esp, 0x08
+    return Jump(c, R32(0x922308u));  // 00182665 jmp [0x00922308]
+}
+
+// BroScr_TurretSetAnimKnob_8cf684 (001827D0): (x, ent): the turret anim knob at [0x8cf684] set on the entity through
+// [0x9225d8] (weight 1, blend 0.15, rate 0, 1)
+void BroScr_TurretSetAnimKnob_8cf684(X86Context& c) {
+    c.eax = R32(0x8CF684u);  // 001827D0 mov eax, [0x008CF684]
+    c.ecx = R32(c.esp + 0x8u);  // 001827D5 mov ecx, [esp+0x08]
+    Push(c, 0x1u);  // 001827D9 push 0x01
+    Push(c, 0x0u);  // 001827DB push 0x00
+    Push(c, 0x3E19999Au);  // 001827DD push 0x3E19999A
+    Push(c, 0x3F800000u);  // 001827E2 push 0x3F800000
+    Push(c, c.eax);  // 001827E7 push eax
+    Push(c, c.ecx);  // 001827E8 push ecx
+    CallAt(c, R32(0x9225D8u), 0x001827EF);  // 001827E9 call [0x009225D8]
+    c.esp = c.esp + 0x18u;  // 001827EF add esp, 0x18
+    return Ret(c);  // 001827F2 ret
+}
+
+// BroScr_TurretSetAnimKnob_8cf684_2 (00182800): (x, ent): the same copy of BroScr_TurretSetAnimKnob_8cf684
+void BroScr_TurretSetAnimKnob_8cf684_2(X86Context& c) {
+    c.eax = R32(0x8CF684u);  // 00182800 mov eax, [0x008CF684]
+    c.ecx = R32(c.esp + 0x8u);  // 00182805 mov ecx, [esp+0x08]
+    Push(c, 0x1u);  // 00182809 push 0x01
+    Push(c, 0x0u);  // 0018280B push 0x00
+    Push(c, 0x3E19999Au);  // 0018280D push 0x3E19999A
+    Push(c, 0x3F800000u);  // 00182812 push 0x3F800000
+    Push(c, c.eax);  // 00182817 push eax
+    Push(c, c.ecx);  // 00182818 push ecx
+    CallAt(c, R32(0x9225D8u), 0x0018281F);  // 00182819 call [0x009225D8]
+    c.esp = c.esp + 0x18u;  // 0018281F add esp, 0x18
+    return Ret(c);  // 00182822 ret
+}
+
+// BroScr_TurretSetAnimKnob_8cf684_3 (001828A0): (x, ent): the same copy of BroScr_TurretSetAnimKnob_8cf684
+void BroScr_TurretSetAnimKnob_8cf684_3(X86Context& c) {
+    c.eax = R32(0x8CF684u);  // 001828A0 mov eax, [0x008CF684]
+    c.ecx = R32(c.esp + 0x8u);  // 001828A5 mov ecx, [esp+0x08]
+    Push(c, 0x1u);  // 001828A9 push 0x01
+    Push(c, 0x0u);  // 001828AB push 0x00
+    Push(c, 0x3E19999Au);  // 001828AD push 0x3E19999A
+    Push(c, 0x3F800000u);  // 001828B2 push 0x3F800000
+    Push(c, c.eax);  // 001828B7 push eax
+    Push(c, c.ecx);  // 001828B8 push ecx
+    CallAt(c, R32(0x9225D8u), 0x001828BF);  // 001828B9 call [0x009225D8]
+    c.esp = c.esp + 0x18u;  // 001828BF add esp, 0x18
+    return Ret(c);  // 001828C2 ret
+}
+
+// BroScr_EmptyFunc_47 (00182930): an empty script function: ret
+void BroScr_EmptyFunc_47(X86Context& c) {
+    return Ret(c);  // 00182930 ret
+}
+
+// BroScr_EmptyFuncStrArg_5 (00182940): (x, str): an empty script function whose string argument at [esp+0x08] is
+// released (tail jump into ScriptString_Release 0x11d640)
+void BroScr_EmptyFuncStrArg_5(X86Context& c) {
+    c.ecx = c.esp + 0x8u;  // 00182940 lea ecx, [esp+0x08]
+    return Jump(c, 0x0011D640);  // 00182944 jmp 0x0011D640
+}
+
+// BroScr_EmptyFunc_48 (00183160): an empty script function: ret
+void BroScr_EmptyFunc_48(X86Context& c) {
+    return Ret(c);  // 00183160 ret
+}
+
+// BroScr_EmptyFunc_49 (00183280): an empty script function: ret
+void BroScr_EmptyFunc_49(X86Context& c) {
+    return Ret(c);  // 00183280 ret
+}
+
+// BroScr_EmptyFunc_50 (00183490): an empty script function: ret
+void BroScr_EmptyFunc_50(X86Context& c) {
+    return Ret(c);  // 00183490 ret
+}
+
+// Bro_anim_exit_cover_left (001836A0): (ent): the anim alias hash 0x281d9462 played on the entity through
+// [0x9221a4]; eax 0
+void Bro_anim_exit_cover_left(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 001836A0 mov eax, [esp+0x04]
+    Push(c, 0x281D9462u);  // 001836A4 push 0x281D9462
+    Push(c, c.eax);  // 001836A9 push eax
+    CallAt(c, R32(0x9221A4u), 0x001836B0);  // 001836AA call [0x009221A4]
+    c.esp = c.esp + 0x8u;  // 001836B0 add esp, 0x08
+    c.eax = 0u;  // 001836B3 xor eax, eax
+    return Ret(c);  // 001836B5 ret
+}
+
+// Bro_anim_exit_cover_right (001836C0): (ent): the same as Bro_anim_exit_cover_left (the same hash 0x281d9462); eax 0
+void Bro_anim_exit_cover_right(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 001836C0 mov eax, [esp+0x04]
+    Push(c, 0x281D9462u);  // 001836C4 push 0x281D9462
+    Push(c, c.eax);  // 001836C9 push eax
+    CallAt(c, R32(0x9221A4u), 0x001836D0);  // 001836CA call [0x009221A4]
+    c.esp = c.esp + 0x8u;  // 001836D0 add esp, 0x08
+    c.eax = 0u;  // 001836D3 xor eax, eax
+    return Ret(c);  // 001836D5 ret
+}
+
+// BroScr_EmptyFunc_51 (001836F0): an empty script function: ret
+void BroScr_EmptyFunc_51(X86Context& c) {
+    return Ret(c);  // 001836F0 ret
+}
+
+// BroScr_EmptyFuncStrArg_6 (00183700): (x, str): an empty script function whose string argument at [esp+0x08] is
+// released (tail jump into ScriptString_Release 0x11d640)
+void BroScr_EmptyFuncStrArg_6(X86Context& c) {
+    c.ecx = c.esp + 0x8u;  // 00183700 lea ecx, [esp+0x08]
+    return Jump(c, 0x0011D640);  // 00183704 jmp 0x0011D640
+}
+
+// BroScr_EmptyFunc_52 (00183730): an empty script function: ret
+void BroScr_EmptyFunc_52(X86Context& c) {
+    return Ret(c);  // 00183730 ret
+}
+
+// BroScr_SetSettings_922EFC (00183740): the settings block at [0x922efc]: +0xec set to 8, +0x5c, +0xc4 and +0x12c
+// set to 1
+void BroScr_SetSettings_922EFC(X86Context& c) {
+    c.eax = R32(0x922EFCu);  // 00183740 mov eax, [0x00922EFC]
+    W32(c.eax + 0xECu, 0x8u);  // 00183745 mov dword ptr [eax+0xEC], 0x08
+    c.ecx = R32(0x922EFCu);  // 0018374F mov ecx, [0x00922EFC]
+    c.eax = 0x1u;  // 00183755 mov eax, 0x01
+    W32(c.ecx + 0x5Cu, c.eax);  // 0018375A mov [ecx+0x5C], eax
+    c.edx = R32(0x922EFCu);  // 0018375D mov edx, [0x00922EFC]
+    W32(c.edx + 0xC4u, c.eax);  // 00183763 mov [edx+0xC4], eax
+    c.ecx = R32(0x922EFCu);  // 00183769 mov ecx, [0x00922EFC]
+    W32(c.ecx + 0x12Cu, c.eax);  // 0018376F mov [ecx+0x12C], eax
+    return Ret(c);  // 00183775 ret
+}
+
+// BroScr_EmptyFunc_53 (00183780): an empty script function: ret
+void BroScr_EmptyFunc_53(X86Context& c) {
+    return Ret(c);  // 00183780 ret
+}
+
+// ScrLocal_ReleaseString (001837E0): (x, y, str): an empty script function whose string argument at [esp+0x0c] is
+// released (tail jump into ScriptString_Release 0x11d640)
+void ScrLocal_ReleaseString(X86Context& c) {
+    c.ecx = c.esp + 0xCu;  // 001837E0 lea ecx, [esp+0x0C]
+    return Jump(c, 0x0011D640);  // 001837E4 jmp 0x0011D640
+}
+
+// BroScr_EmptyFunc_55 (00183800): an empty script function: ret
+void BroScr_EmptyFunc_55(X86Context& c) {
+    return Ret(c);  // 00183800 ret
+}
+
+// BroScr_EmptyFunc_56 (001838B0): an empty script function: ret
+void BroScr_EmptyFunc_56(X86Context& c) {
+    return Ret(c);  // 001838B0 ret
+}
+
+// BroScr_EmptyFunc_57 (001838E0): an empty script function: ret
+void BroScr_EmptyFunc_57(X86Context& c) {
+    return Ret(c);  // 001838E0 ret
+}
+
+// BroScr_SetGlobal_922E8C (001838F0): (value): the argument stored into the global 0x922e8c
+void BroScr_SetGlobal_922E8C(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 001838F0 mov eax, [esp+0x04]
+    W32(0x922E8Cu, c.eax);  // 001838F4 mov [0x00922E8C], eax
+    return Ret(c);  // 001838F9 ret
+}
+
+// BroScr_EmptyFuncStrArg_7 (00183900): (x, str): an empty script function whose string argument at [esp+0x08] is
+// released (tail jump into ScriptString_Release 0x11d640)
+void BroScr_EmptyFuncStrArg_7(X86Context& c) {
+    c.ecx = c.esp + 0x8u;  // 00183900 lea ecx, [esp+0x08]
+    return Jump(c, 0x0011D640);  // 00183904 jmp 0x0011D640
+}
+
+// BroScr_EmptyFunc_58 (00183910): an empty script function: ret
+void BroScr_EmptyFunc_58(X86Context& c) {
+    return Ret(c);  // 00183910 ret
+}
+
+// BroScr_EmptyFunc_59 (00183920): an empty script function: ret
+void BroScr_EmptyFunc_59(X86Context& c) {
+    return Ret(c);  // 00183920 ret
+}
+
+// BroScr_TurretSetProneRecoverAnim (00183A70): (x, ent): the prone-recover anim knob [0x8cf7bc] set on the entity
+// through [0x9225d8] (weight 1, blend 0.2, rate 1, 1)
+void BroScr_TurretSetProneRecoverAnim(X86Context& c) {
+    c.eax = R32(0x8CF7BCu);  // 00183A70 mov eax, [0x008CF7BC]
+    c.ecx = R32(c.esp + 0x8u);  // 00183A75 mov ecx, [esp+0x08]
+    Push(c, 0x1u);  // 00183A79 push 0x01
+    Push(c, 0x3F800000u);  // 00183A7B push 0x3F800000
+    Push(c, 0x3E4CCCCDu);  // 00183A80 push 0x3E4CCCCD
+    Push(c, 0x3F800000u);  // 00183A85 push 0x3F800000
+    Push(c, c.eax);  // 00183A8A push eax
+    Push(c, c.ecx);  // 00183A8B push ecx
+    CallAt(c, R32(0x9225D8u), 0x00183A92);  // 00183A8C call [0x009225D8]
+    c.esp = c.esp + 0x18u;  // 00183A92 add esp, 0x18
+    return Ret(c);  // 00183A95 ret
+}
+
+// BroScr_TurretSetAnimKnob_8cf7a4 (00183AA0): (x, ent): the anim knob [0x8cf7a4] set on the entity through
+// [0x9225d8] (weight 1, blend 0.2, rate 1, 1)
+void BroScr_TurretSetAnimKnob_8cf7a4(X86Context& c) {
+    c.eax = R32(0x8CF7A4u);  // 00183AA0 mov eax, [0x008CF7A4]
+    c.ecx = R32(c.esp + 0x8u);  // 00183AA5 mov ecx, [esp+0x08]
+    Push(c, 0x1u);  // 00183AA9 push 0x01
+    Push(c, 0x3F800000u);  // 00183AAB push 0x3F800000
+    Push(c, 0x3E4CCCCDu);  // 00183AB0 push 0x3E4CCCCD
+    Push(c, 0x3F800000u);  // 00183AB5 push 0x3F800000
+    Push(c, c.eax);  // 00183ABA push eax
+    Push(c, c.ecx);  // 00183ABB push ecx
+    CallAt(c, R32(0x9225D8u), 0x00183AC2);  // 00183ABC call [0x009225D8]
+    c.esp = c.esp + 0x18u;  // 00183AC2 add esp, 0x18
+    return Ret(c);  // 00183AC5 ret
+}
+
+// BroScr_EmptyFunc_60 (00183BF0): an empty script function: ret
+void BroScr_EmptyFunc_60(X86Context& c) {
+    return Ret(c);  // 00183BF0 ret
+}
+
+// BroScr_EmptyFunc_61 (00183C00): an empty script function: ret
+void BroScr_EmptyFunc_61(X86Context& c) {
+    return Ret(c);  // 00183C00 ret
+}
+
+// BroScr_EmptyFunc_62 (00183C10): an empty script function: ret
+void BroScr_EmptyFunc_62(X86Context& c) {
+    return Ret(c);  // 00183C10 ret
+}
+
+// BroScr_EmptyFunc_63 (00183CD0): an empty script function: ret
+void BroScr_EmptyFunc_63(X86Context& c) {
+    return Ret(c);  // 00183CD0 ret
+}
+
+// BroScr_EmptyFunc_64 (00183DA0): an empty script function: ret
+void BroScr_EmptyFunc_64(X86Context& c) {
+    return Ret(c);  // 00183DA0 ret
+}
+
+// BroScr_EmptyFunc_65 (00183E90): an empty script function: ret
+void BroScr_EmptyFunc_65(X86Context& c) {
+    return Ret(c);  // 00183E90 ret
+}
+
+// BroScr_EmptyFunc_66 (00183F40): an empty script function: ret
+void BroScr_EmptyFunc_66(X86Context& c) {
+    return Ret(c);  // 00183F40 ret
+}
+
+// BroScr_EmptyFunc_67 (00184080): an empty script function: ret
+void BroScr_EmptyFunc_67(X86Context& c) {
+    return Ret(c);  // 00184080 ret
+}
+
+// BroScr_DeleteAfter300 (00184090): a wait of 300 seconds, then a tail jump into the entity delete [0x922540] (self
+// deleted)
+void BroScr_DeleteAfter300(X86Context& c) {
+    Push(c, 0x43960000u);  // 00184090 push 0x43960000
+    CallAt(c, 0x0011E4F0, 0x0018409A);  // 00184095 call 0x0011E4F0
+    c.esp = c.esp + 0x4u;  // 0018409A add esp, 0x04
+    return Jump(c, R32(0x922540u));  // 0018409D jmp [0x00922540]
+}
+
+// BroScr_GetSectionValue_9236DC (00184220): (out): the word at 0x9236dc (a value the section stored at load) into out
+void BroScr_GetSectionValue_9236DC(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00184220 mov eax, [esp+0x04]
+    c.ecx = R32(0x9236DCu);  // 00184224 mov ecx, [0x009236DC]
+    W32(c.eax, c.ecx);  // 0018422A mov [eax], ecx
+    return Ret(c);  // 0018422C ret
+}
+
+// BroScr_EmptyFunc_68 (00184450): an empty script function: ret
+void BroScr_EmptyFunc_68(X86Context& c) {
+    return Ret(c);  // 00184450 ret
+}
+
+// BroScr_EmptyFunc_69 (00184460): an empty script function: ret
+void BroScr_EmptyFunc_69(X86Context& c) {
+    return Ret(c);  // 00184460 ret
+}
+
+// BroScr_EmptyFunc_70 (00184470): an empty script function: ret
+void BroScr_EmptyFunc_70(X86Context& c) {
+    return Ret(c);  // 00184470 ret
+}
+
+// BroScr_EmptyFunc_71 (00184480): an empty script function: ret
+void BroScr_EmptyFunc_71(X86Context& c) {
+    return Ret(c);  // 00184480 ret
+}
+
+// BroScr_EmptyFunc_72 (00184490): an empty script function: ret
+void BroScr_EmptyFunc_72(X86Context& c) {
+    return Ret(c);  // 00184490 ret
+}
+
+// BroScr_EmptyFunc_73 (00184B20): an empty script function: ret
+void BroScr_EmptyFunc_73(X86Context& c) {
+    return Ret(c);  // 00184B20 ret
+}
+
+// BroScr_EmptyFuncStrArg_8 (00184B70): (x, str): an empty script function whose string argument at [esp+0x08] is
+// released (tail jump into ScriptString_Release 0x11d640)
+void BroScr_EmptyFuncStrArg_8(X86Context& c) {
+    c.ecx = c.esp + 0x8u;  // 00184B70 lea ecx, [esp+0x08]
+    return Jump(c, 0x0011D640);  // 00184B74 jmp 0x0011D640
+}
+
+// BroScr_EmptyFuncStrArg_9 (00184B80): (x, str): an empty script function whose string argument at [esp+0x08] is
+// released (tail jump into ScriptString_Release 0x11d640)
+void BroScr_EmptyFuncStrArg_9(X86Context& c) {
+    c.ecx = c.esp + 0x8u;  // 00184B80 lea ecx, [esp+0x08]
+    return Jump(c, 0x0011D640);  // 00184B84 jmp 0x0011D640
+}
+
+// BroScr_EmptyFunc_74 (00184C10): an empty script function: ret
+void BroScr_EmptyFunc_74(X86Context& c) {
+    return Ret(c);  // 00184C10 ret
+}
+
+// BroScr_ReturnQuarter (00184C20): (out): the float at 0x83ec24 (0.25) into out
+void BroScr_ReturnQuarter(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00184C20 mov eax, [esp+0x04]
+    LoadSS(c, 0, R32(0x83EC24u));  // 00184C24 movss xmm0, dword ptr [0x0083EC24]
+    W32(c.eax, c.xmm[0].u[0]);  // 00184C2C movss [eax], xmm0
+    return Ret(c);  // 00184C30 ret
+}
+
+// BroScr_EmptyFunc_75 (00184C40): an empty script function: ret
+void BroScr_EmptyFunc_75(X86Context& c) {
+    return Ret(c);  // 00184C40 ret
+}
+
+// BroScr_EmptyFunc_76 (00184C50): an empty script function: ret
+void BroScr_EmptyFunc_76(X86Context& c) {
+    return Ret(c);  // 00184C50 ret
+}
+
+// ScrPathNodeField_script_door (0018B130): (out, node): the field read into the script string out (set to 0 first)
+// by its copy function 0x181350 (thiscall (node)); eax out
+void ScrPathNodeField_script_door(X86Context& c) {
+    Push(c, c.ecx);  // 0018B130 push ecx
+    Push(c, c.esi);  // 0018B131 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018B132 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018B136 push esi
+    c.ecx = c.esp + 0x14u;  // 0018B137 lea ecx, [esp+0x14]
+    W32(c.esp + 0x8u, 0x0u);  // 0018B13B mov dword ptr [esp+0x08], 0x00
+    CallAt(c, 0x00181350, 0x0018B148);  // 0018B143 call 0x00181350
+    c.eax = c.esi;  // 0018B148 mov eax, esi
+    c.esi = Pop(c);  // 0018B14A pop esi
+    c.ecx = Pop(c);  // 0018B14B pop ecx
+    return Ret(c);  // 0018B14C ret
+}
+
+// ScrPathNodeField_script_delay (0018B150): (out, node): the float field hash 0x807116c4 of the node through
+// [0x922968] (x87) into out
+void ScrPathNodeField_script_delay(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 0018B150 mov eax, [esp+0x08]
+    Push(c, 0x807116C4u);  // 0018B154 push 0x807116C4
+    Push(c, c.eax);  // 0018B159 push eax
+    CallAt(c, R32(0x922968u), 0x0018B160);  // 0018B15A call [0x00922968]
+    c.eax = R32(c.esp + 0xCu);  // 0018B160 mov eax, [esp+0x0C]
+    FstpF_a2_r1(c, c.eax);  // 0018B164 fstp [eax]
+    c.esp = c.esp + 0x8u;  // 0018B166 add esp, 0x08
+    return Ret(c);  // 0018B169 ret
+}
+
+// ScrPathNodeField_spawnflags (0018B170): a tail jump into the path node spawnflags import [0x922ad0]
+void ScrPathNodeField_spawnflags(X86Context& c) {
+    return Jump(c, R32(0x922AD0u));  // 0018B170 jmp [0x00922AD0]
+}
+
+// ScrPathNodeField_script_noteworthy (0018B180): (out, node): the field read into the script string out (set to 0
+// first) by its copy function 0x11b9a0 (thiscall (node)); eax out
+void ScrPathNodeField_script_noteworthy(X86Context& c) {
+    Push(c, c.ecx);  // 0018B180 push ecx
+    Push(c, c.esi);  // 0018B181 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018B182 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018B186 push esi
+    c.ecx = c.esp + 0x14u;  // 0018B187 lea ecx, [esp+0x14]
+    W32(c.esp + 0x8u, 0x0u);  // 0018B18B mov dword ptr [esp+0x08], 0x00
+    CallAt(c, 0x0011B9A0, 0x0018B198);  // 0018B193 call 0x0011B9A0
+    c.eax = c.esi;  // 0018B198 mov eax, esi
+    c.esi = Pop(c);  // 0018B19A pop esi
+    c.ecx = Pop(c);  // 0018B19B pop ecx
+    return Ret(c);  // 0018B19C ret
+}
+
+// BroScr_GetNodeRadius (0018B1E0): (out, node): the node radius (float, through [0x922ac8], on the x87 stack) into out
+void BroScr_GetNodeRadius(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 0018B1E0 mov eax, [esp+0x08]
+    Push(c, c.eax);  // 0018B1E4 push eax
+    CallAt(c, R32(0x922AC8u), 0x0018B1EB);  // 0018B1E5 call [0x00922AC8]
+    c.eax = R32(c.esp + 0x8u);  // 0018B1EB mov eax, [esp+0x08]
+    FstpF_a2_r1(c, c.eax);  // 0018B1EF fstp [eax]
+    c.esp = c.esp + 0x4u;  // 0018B1F1 add esp, 0x04
+    return Ret(c);  // 0018B1F4 ret
+}
+
+// ScrPathNodeField_script_chain (0018B2C0): (out, node): the field read into the script string out (set to 0 first)
+// by its copy function 0x1812d0 (thiscall (node)); eax out
+void ScrPathNodeField_script_chain(X86Context& c) {
+    Push(c, c.ecx);  // 0018B2C0 push ecx
+    Push(c, c.esi);  // 0018B2C1 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018B2C2 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018B2C6 push esi
+    c.ecx = c.esp + 0x14u;  // 0018B2C7 lea ecx, [esp+0x14]
+    W32(c.esp + 0x8u, 0x0u);  // 0018B2CB mov dword ptr [esp+0x08], 0x00
+    CallAt(c, 0x001812D0, 0x0018B2D8);  // 0018B2D3 call 0x001812D0
+    c.eax = c.esi;  // 0018B2D8 mov eax, esi
+    c.esi = Pop(c);  // 0018B2DA pop esi
+    c.ecx = Pop(c);  // 0018B2DB pop ecx
+    return Ret(c);  // 0018B2DC ret
+}
+
+// ScrPathNodeField_script_fallback (0018B2E0): (out, node): the int field hash 0x8bbe4822 of the node through
+// [0x922960] into out; eax out
+void ScrPathNodeField_script_fallback(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 0018B2E0 mov eax, [esp+0x08]
+    Push(c, 0x8BBE4822u);  // 0018B2E4 push 0x8BBE4822
+    Push(c, c.eax);  // 0018B2E9 push eax
+    CallAt(c, R32(0x922960u), 0x0018B2F0);  // 0018B2EA call [0x00922960]
+    c.ecx = R32(c.esp + 0xCu);  // 0018B2F0 mov ecx, [esp+0x0C]
+    W32(c.ecx, c.eax);  // 0018B2F4 mov [ecx], eax
+    c.esp = c.esp + 0x8u;  // 0018B2F6 add esp, 0x08
+    c.eax = c.ecx;  // 0018B2F9 mov eax, ecx
+    return Ret(c);  // 0018B2FB ret
+}
+
+// ScrPathNodeField_targetname (0018B300): (out, node): the field read into the script string out (set to 0 first) by
+// its copy function 0x11cd30 (thiscall (node)); eax out
+void ScrPathNodeField_targetname(X86Context& c) {
+    Push(c, c.ecx);  // 0018B300 push ecx
+    Push(c, c.esi);  // 0018B301 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018B302 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018B306 push esi
+    c.ecx = c.esp + 0x14u;  // 0018B307 lea ecx, [esp+0x14]
+    W32(c.esp + 0x8u, 0x0u);  // 0018B30B mov dword ptr [esp+0x08], 0x00
+    CallAt(c, 0x0011CD30, 0x0018B318);  // 0018B313 call 0x0011CD30
+    c.eax = c.esi;  // 0018B318 mov eax, esi
+    c.esi = Pop(c);  // 0018B31A pop esi
+    c.ecx = Pop(c);  // 0018B31B pop ecx
+    return Ret(c);  // 0018B31C ret
+}
+
+// ScrPathNodeField_script_waittill (0018B360): (out, node): the field read into the script string out (set to 0
+// first) by its copy function 0x181250 (thiscall (node)); eax out
+void ScrPathNodeField_script_waittill(X86Context& c) {
+    Push(c, c.ecx);  // 0018B360 push ecx
+    Push(c, c.esi);  // 0018B361 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018B362 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018B366 push esi
+    c.ecx = c.esp + 0x14u;  // 0018B367 lea ecx, [esp+0x14]
+    W32(c.esp + 0x8u, 0x0u);  // 0018B36B mov dword ptr [esp+0x08], 0x00
+    CallAt(c, 0x00181250, 0x0018B378);  // 0018B373 call 0x00181250
+    c.eax = c.esi;  // 0018B378 mov eax, esi
+    c.esi = Pop(c);  // 0018B37A pop esi
+    c.ecx = Pop(c);  // 0018B37B pop ecx
+    return Ret(c);  // 0018B37C ret
+}
+
+// ScrPathNodeField_target (0018B380): (out, node): the field read into the script string out (set to 0 first) by its
+// copy function 0x119a80 (thiscall (node)); eax out
+void ScrPathNodeField_target(X86Context& c) {
+    Push(c, c.ecx);  // 0018B380 push ecx
+    Push(c, c.esi);  // 0018B381 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018B382 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018B386 push esi
+    c.ecx = c.esp + 0x14u;  // 0018B387 lea ecx, [esp+0x14]
+    W32(c.esp + 0x8u, 0x0u);  // 0018B38B mov dword ptr [esp+0x08], 0x00
+    CallAt(c, 0x00119A80, 0x0018B398);  // 0018B393 call 0x00119A80
+    c.eax = c.esi;  // 0018B398 mov eax, esi
+    c.esi = Pop(c);  // 0018B39A pop esi
+    c.ecx = Pop(c);  // 0018B39B pop ecx
+    return Ret(c);  // 0018B39C ret
+}
+
+// ScrPathNodeField_animscript (0018B3E0): (out, node): the field read into the script string out (set to 0 first) by
+// its copy function 0x181170 (thiscall (node)); eax out
+void ScrPathNodeField_animscript(X86Context& c) {
+    Push(c, c.ecx);  // 0018B3E0 push ecx
+    Push(c, c.esi);  // 0018B3E1 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018B3E2 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018B3E6 push esi
+    c.ecx = c.esp + 0x14u;  // 0018B3E7 lea ecx, [esp+0x14]
+    W32(c.esp + 0x8u, 0x0u);  // 0018B3EB mov dword ptr [esp+0x08], 0x00
+    CallAt(c, 0x00181170, 0x0018B3F8);  // 0018B3F3 call 0x00181170
+    c.eax = c.esi;  // 0018B3F8 mov eax, esi
+    c.esi = Pop(c);  // 0018B3FA pop esi
+    c.ecx = Pop(c);  // 0018B3FB pop ecx
+    return Ret(c);  // 0018B3FC ret
+}
+
+// ScrPathNodeField_script_mg42 (0018B440): (out, node): the int field hash 0xec070be6 of the node through [0x922960]
+// into out; eax out
+void ScrPathNodeField_script_mg42(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 0018B440 mov eax, [esp+0x08]
+    Push(c, 0xEC070BE6u);  // 0018B444 push 0xEC070BE6
+    Push(c, c.eax);  // 0018B449 push eax
+    CallAt(c, R32(0x922960u), 0x0018B450);  // 0018B44A call [0x00922960]
+    c.ecx = R32(c.esp + 0xCu);  // 0018B450 mov ecx, [esp+0x0C]
+    W32(c.ecx, c.eax);  // 0018B454 mov [ecx], eax
+    c.esp = c.esp + 0x8u;  // 0018B456 add esp, 0x08
+    c.eax = c.ecx;  // 0018B459 mov eax, ecx
+    return Ret(c);  // 0018B45B ret
+}
+
+// ScrPathNodeField_type (0018B460): (out, node): the field read into the script string out (set to 0 first) by its
+// copy function 0x1811e0 (thiscall (node)); eax out
+void ScrPathNodeField_type(X86Context& c) {
+    Push(c, c.ecx);  // 0018B460 push ecx
+    Push(c, c.esi);  // 0018B461 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018B462 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018B466 push esi
+    c.ecx = c.esp + 0x14u;  // 0018B467 lea ecx, [esp+0x14]
+    W32(c.esp + 0x8u, 0x0u);  // 0018B46B mov dword ptr [esp+0x08], 0x00
+    CallAt(c, 0x001811E0, 0x0018B478);  // 0018B473 call 0x001811E0
+    c.eax = c.esi;  // 0018B478 mov eax, esi
+    c.esi = Pop(c);  // 0018B47A pop esi
+    c.ecx = Pop(c);  // 0018B47B pop ecx
+    return Ret(c);  // 0018B47C ret
+}
+
+// ScrVehNodeField_script_noteworthy (0018B590): (out, node): the field read into the script string out (set to 0
+// first) by its copy function 0x119c90 (thiscall (node)); eax out
+void ScrVehNodeField_script_noteworthy(X86Context& c) {
+    Push(c, c.ecx);  // 0018B590 push ecx
+    Push(c, c.esi);  // 0018B591 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018B592 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018B596 push esi
+    c.ecx = c.esp + 0x14u;  // 0018B597 lea ecx, [esp+0x14]
+    W32(c.esp + 0x8u, 0x0u);  // 0018B59B mov dword ptr [esp+0x08], 0x00
+    CallAt(c, 0x00119C90, 0x0018B5A8);  // 0018B5A3 call 0x00119C90
+    c.eax = c.esi;  // 0018B5A8 mov eax, esi
+    c.esi = Pop(c);  // 0018B5AA pop esi
+    c.ecx = Pop(c);  // 0018B5AB pop ecx
+    return Ret(c);  // 0018B5AC ret
+}
+
+// ScrVehNodeField_detourstart (0018B5F0): (out, node): the int field hash 0xa2975d51 of the node through [0x922980]
+// into out; eax out
+void ScrVehNodeField_detourstart(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 0018B5F0 mov eax, [esp+0x08]
+    Push(c, 0xA2975D51u);  // 0018B5F4 push 0xA2975D51
+    Push(c, c.eax);  // 0018B5F9 push eax
+    CallAt(c, R32(0x922980u), 0x0018B600);  // 0018B5FA call [0x00922980]
+    c.ecx = R32(c.esp + 0xCu);  // 0018B600 mov ecx, [esp+0x0C]
+    W32(c.ecx, c.eax);  // 0018B604 mov [ecx], eax
+    c.esp = c.esp + 0x8u;  // 0018B606 add esp, 0x08
+    c.eax = c.ecx;  // 0018B609 mov eax, ecx
+    return Ret(c);  // 0018B60B ret
+}
+
+// ScrVehNodeField_hfefdb41b (0018B610): (out, node): the int field hash 0xfefdb41b of the node through [0x922980]
+// into out; eax out
+void ScrVehNodeField_hfefdb41b(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 0018B610 mov eax, [esp+0x08]
+    Push(c, 0xFEFDB41Bu);  // 0018B614 push 0xFEFDB41B
+    Push(c, c.eax);  // 0018B619 push eax
+    CallAt(c, R32(0x922980u), 0x0018B620);  // 0018B61A call [0x00922980]
+    c.ecx = R32(c.esp + 0xCu);  // 0018B620 mov ecx, [esp+0x0C]
+    W32(c.ecx, c.eax);  // 0018B624 mov [ecx], eax
+    c.esp = c.esp + 0x8u;  // 0018B626 add esp, 0x08
+    c.eax = c.ecx;  // 0018B629 mov eax, ecx
+    return Ret(c);  // 0018B62B ret
+}
+
+// ScrVehNodeField_detoured (0018B630): (out, node): the int field hash 0xaecb47fd of the node through [0x922980]
+// into out; eax out
+void ScrVehNodeField_detoured(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 0018B630 mov eax, [esp+0x08]
+    Push(c, 0xAECB47FDu);  // 0018B634 push 0xAECB47FD
+    Push(c, c.eax);  // 0018B639 push eax
+    CallAt(c, R32(0x922980u), 0x0018B640);  // 0018B63A call [0x00922980]
+    c.ecx = R32(c.esp + 0xCu);  // 0018B640 mov ecx, [esp+0x0C]
+    W32(c.ecx, c.eax);  // 0018B644 mov [ecx], eax
+    c.esp = c.esp + 0x8u;  // 0018B646 add esp, 0x08
+    c.eax = c.ecx;  // 0018B649 mov eax, ecx
+    return Ret(c);  // 0018B64B ret
+}
+
+// ScrVehNodeField_target (0018B670): (out, node): the field read into the script string out (set to 0 first) by its
+// copy function 0x119be0 (thiscall (node)); eax out
+void ScrVehNodeField_target(X86Context& c) {
+    Push(c, c.ecx);  // 0018B670 push ecx
+    Push(c, c.esi);  // 0018B671 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018B672 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018B676 push esi
+    c.ecx = c.esp + 0x14u;  // 0018B677 lea ecx, [esp+0x14]
+    W32(c.esp + 0x8u, 0x0u);  // 0018B67B mov dword ptr [esp+0x08], 0x00
+    CallAt(c, 0x00119BE0, 0x0018B688);  // 0018B683 call 0x00119BE0
+    c.eax = c.esi;  // 0018B688 mov eax, esi
+    c.esi = Pop(c);  // 0018B68A pop esi
+    c.ecx = Pop(c);  // 0018B68B pop ecx
+    return Ret(c);  // 0018B68C ret
+}
+
+// ScrVehNodeField_speed (0018B6D0): (out, node): the vehicle node speed (float, through [0x922b00]) into out
+void ScrVehNodeField_speed(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 0018B6D0 mov eax, [esp+0x08]
+    Push(c, c.eax);  // 0018B6D4 push eax
+    CallAt(c, R32(0x922B00u), 0x0018B6DB);  // 0018B6D5 call [0x00922B00]
+    c.eax = R32(c.esp + 0x8u);  // 0018B6DB mov eax, [esp+0x08]
+    FstpF_a2_r1(c, c.eax);  // 0018B6DF fstp [eax]
+    c.esp = c.esp + 0x4u;  // 0018B6E1 add esp, 0x04
+    return Ret(c);  // 0018B6E4 ret
+}
+
+// ScrVehNodeField_playerhasbeenhere (0018B730): (out, node): the int field hash 0xe40ab298 of the node through
+// [0x922980] into out; eax out
+void ScrVehNodeField_playerhasbeenhere(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 0018B730 mov eax, [esp+0x08]
+    Push(c, 0xE40AB298u);  // 0018B734 push 0xE40AB298
+    Push(c, c.eax);  // 0018B739 push eax
+    CallAt(c, R32(0x922980u), 0x0018B740);  // 0018B73A call [0x00922980]
+    c.ecx = R32(c.esp + 0xCu);  // 0018B740 mov ecx, [esp+0x0C]
+    W32(c.ecx, c.eax);  // 0018B744 mov [ecx], eax
+    c.esp = c.esp + 0x8u;  // 0018B746 add esp, 0x08
+    c.eax = c.ecx;  // 0018B749 mov eax, ecx
+    return Ret(c);  // 0018B74B ret
+}
+
+// ScrVehNodeField_lookahead (0018B750): (out, node): the vehicle node lookahead (float, through [0x922b08]) into out
+void ScrVehNodeField_lookahead(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 0018B750 mov eax, [esp+0x08]
+    Push(c, c.eax);  // 0018B754 push eax
+    CallAt(c, R32(0x922B08u), 0x0018B75B);  // 0018B755 call [0x00922B08]
+    c.eax = R32(c.esp + 0x8u);  // 0018B75B mov eax, [esp+0x08]
+    FstpF_a2_r1(c, c.eax);  // 0018B75F fstp [eax]
+    c.esp = c.esp + 0x4u;  // 0018B761 add esp, 0x04
+    return Ret(c);  // 0018B764 ret
+}
+
+// ScrVehNodeField_friendlywait (0018B7B0): (out, node): the int field hash 0xed6f4f3d of the node through [0x922980]
+// into out; eax out
+void ScrVehNodeField_friendlywait(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 0018B7B0 mov eax, [esp+0x08]
+    Push(c, 0xED6F4F3Du);  // 0018B7B4 push 0xED6F4F3D
+    Push(c, c.eax);  // 0018B7B9 push eax
+    CallAt(c, R32(0x922980u), 0x0018B7C0);  // 0018B7BA call [0x00922980]
+    c.ecx = R32(c.esp + 0xCu);  // 0018B7C0 mov ecx, [esp+0x0C]
+    W32(c.ecx, c.eax);  // 0018B7C4 mov [ecx], eax
+    c.esp = c.esp + 0x8u;  // 0018B7C6 add esp, 0x08
+    c.eax = c.ecx;  // 0018B7C9 mov eax, ecx
+    return Ret(c);  // 0018B7CB ret
+}
+
+// ScrVehNodeField_h93dff1d7 (0018B7D0): (out, node): the int field hash 0x93dff1d7 of the node through [0x922980]
+// into out; eax out
+void ScrVehNodeField_h93dff1d7(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 0018B7D0 mov eax, [esp+0x08]
+    Push(c, 0x93DFF1D7u);  // 0018B7D4 push 0x93DFF1D7
+    Push(c, c.eax);  // 0018B7D9 push eax
+    CallAt(c, R32(0x922980u), 0x0018B7E0);  // 0018B7DA call [0x00922980]
+    c.ecx = R32(c.esp + 0xCu);  // 0018B7E0 mov ecx, [esp+0x0C]
+    W32(c.ecx, c.eax);  // 0018B7E4 mov [ecx], eax
+    c.esp = c.esp + 0x8u;  // 0018B7E6 add esp, 0x08
+    c.eax = c.ecx;  // 0018B7E9 mov eax, ecx
+    return Ret(c);  // 0018B7EB ret
+}
+
+// ScrVehNodeField_detourpath (0018B8D0): (out, node): the int field hash 0x2d156c53 of the node through [0x922980]
+// into out; eax out
+void ScrVehNodeField_detourpath(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 0018B8D0 mov eax, [esp+0x08]
+    Push(c, 0x2D156C53u);  // 0018B8D4 push 0x2D156C53
+    Push(c, c.eax);  // 0018B8D9 push eax
+    CallAt(c, R32(0x922980u), 0x0018B8E0);  // 0018B8DA call [0x00922980]
+    c.ecx = R32(c.esp + 0xCu);  // 0018B8E0 mov ecx, [esp+0x0C]
+    W32(c.ecx, c.eax);  // 0018B8E4 mov [ecx], eax
+    c.esp = c.esp + 0x8u;  // 0018B8E6 add esp, 0x08
+    c.eax = c.ecx;  // 0018B8E9 mov eax, ecx
+    return Ret(c);  // 0018B8EB ret
+}
+
+// ScrVehNodeField_h37ff641a (0018B8F0): (out, node): the int field hash 0x37ff641a of the node through [0x922980]
+// into out; eax out
+void ScrVehNodeField_h37ff641a(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 0018B8F0 mov eax, [esp+0x08]
+    Push(c, 0x37FF641Au);  // 0018B8F4 push 0x37FF641A
+    Push(c, c.eax);  // 0018B8F9 push eax
+    CallAt(c, R32(0x922980u), 0x0018B900);  // 0018B8FA call [0x00922980]
+    c.ecx = R32(c.esp + 0xCu);  // 0018B900 mov ecx, [esp+0x0C]
+    W32(c.ecx, c.eax);  // 0018B904 mov [ecx], eax
+    c.esp = c.esp + 0x8u;  // 0018B906 add esp, 0x08
+    c.eax = c.ecx;  // 0018B909 mov eax, ecx
+    return Ret(c);  // 0018B90B ret
+}
+
+// ScrVehNodeField_derailed (0018B910): (out, node): the int field hash 0xa2253ffd of the node through [0x922980]
+// into out; eax out
+void ScrVehNodeField_derailed(X86Context& c) {
+    c.eax = R32(c.esp + 0x8u);  // 0018B910 mov eax, [esp+0x08]
+    Push(c, 0xA2253FFDu);  // 0018B914 push 0xA2253FFD
+    Push(c, c.eax);  // 0018B919 push eax
+    CallAt(c, R32(0x922980u), 0x0018B920);  // 0018B91A call [0x00922980]
+    c.ecx = R32(c.esp + 0xCu);  // 0018B920 mov ecx, [esp+0x0C]
+    W32(c.ecx, c.eax);  // 0018B924 mov [ecx], eax
+    c.esp = c.esp + 0x8u;  // 0018B926 add esp, 0x08
+    c.eax = c.ecx;  // 0018B929 mov eax, ecx
+    return Ret(c);  // 0018B92B ret
+}
+
+// ScrVehNodeField_targetname (0018B930): (out, node): the field read into the script string out (set to 0 first) by
+// its copy function 0x119b70 (thiscall (node)); eax out
+void ScrVehNodeField_targetname(X86Context& c) {
+    Push(c, c.ecx);  // 0018B930 push ecx
+    Push(c, c.esi);  // 0018B931 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0018B932 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0018B936 push esi
+    c.ecx = c.esp + 0x14u;  // 0018B937 lea ecx, [esp+0x14]
+    W32(c.esp + 0x8u, 0x0u);  // 0018B93B mov dword ptr [esp+0x08], 0x00
+    CallAt(c, 0x00119B70, 0x0018B948);  // 0018B943 call 0x00119B70
+    c.eax = c.esi;  // 0018B948 mov eax, esi
+    c.esi = Pop(c);  // 0018B94A pop esi
+    c.ecx = Pop(c);  // 0018B94B pop ecx
+    return Ret(c);  // 0018B94C ret
+}
+
+// BroScr_DeleteAfterFrame (0018C090): a wait of 0.05 seconds, then a tail jump into the entity delete [0x922540]
+// (self deleted)
+void BroScr_DeleteAfterFrame(X86Context& c) {
+    Push(c, 0x3D4CCCCDu);  // 0018C090 push 0x3D4CCCCD
+    CallAt(c, 0x0011E4F0, 0x0018C09A);  // 0018C095 call 0x0011E4F0
+    c.esp = c.esp + 0x4u;  // 0018C09A add esp, 0x04
+    return Jump(c, R32(0x922540u));  // 0018C09D jmp [0x00922540]
+}
+
+// BroScr_EmptyFunc_78 (0018C180): an empty script function: ret
+void BroScr_EmptyFunc_78(X86Context& c) {
+    return Ret(c);  // 0018C180 ret
+}
+
+// BroScr_EmptyFunc_79 (0018D9A0): an empty script function: ret
+void BroScr_EmptyFunc_79(X86Context& c) {
+    return Ret(c);  // 0018D9A0 ret
+}
+
+// BroScr_MeleeNoteTrackHandler (0018DA00): (ent, note): on the note hash 0x06e33cc5 the melee handler [0x9226a0]
+// called on the entity
+void BroScr_MeleeNoteTrackHandler(X86Context& c) {
+    if (R32(c.esp + 0x8u) == 0x6E33CC5u) {  // 0018DA08 jnz 0x0018DA16
+        c.eax = R32(c.esp + 0x4u);  // 0018DA0A mov eax, [esp+0x04]
+        Push(c, c.eax);  // 0018DA0E push eax
+        CallAt(c, R32(0x9226A0u), 0x0018DA15);  // 0018DA0F call [0x009226A0]
+        c.ecx = Pop(c);  // 0018DA15 pop ecx
+    }
+    return Ret(c);  // 0018DA16 ret
+}
+
+// BroScr_CompareIntEqual (0018E050): (out, a, b): out (a byte) set to whether the int at a equals b
+void BroScr_CompareIntEqual(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(c.esp + 0x8u);  // 0018E050 mov eax, [esp+0x08]
+    c.ecx = R32(c.eax);  // 0018E054 mov ecx, [eax]
+    ua = c.ecx; ub = R32(c.esp + 0xCu);
+    c.eax = R32(c.esp + 0x4u);  // 0018E05A mov eax, [esp+0x04]
+    SetLow8(c.edx, (ua == ub) ? 1u : 0u);  // 0018E05E setz dl
+    W8(c.eax, uint8_t((c.edx & 0xFF)));  // 0018E061 mov byte ptr [eax], dl
+    return Ret(c);  // 0018E063 ret
+}
+
+// BroScr_CompareIntNotEqual (0018E070): (out, a, b): out (a byte) set to whether the int at a differs from b
+void BroScr_CompareIntNotEqual(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(c.esp + 0x8u);  // 0018E070 mov eax, [esp+0x08]
+    c.ecx = R32(c.eax);  // 0018E074 mov ecx, [eax]
+    ua = c.ecx; ub = R32(c.esp + 0xCu);
+    c.eax = R32(c.esp + 0x4u);  // 0018E07A mov eax, [esp+0x04]
+    SetLow8(c.edx, (ua != ub) ? 1u : 0u);  // 0018E07E setnz dl
+    W8(c.eax, uint8_t((c.edx & 0xFF)));  // 0018E081 mov byte ptr [eax], dl
+    return Ret(c);  // 0018E083 ret
+}
+
+// BroScr_StopLookingAt_2 (001A0D20): (ent): BroScr_StopLookingAt (0x19e2d0) called with the entity in a stack slot
+void BroScr_StopLookingAt_2(X86Context& c) {
+    Push(c, c.ecx);  // 001A0D20 push ecx
+    c.ecx = R32(c.esp + 0x8u);  // 001A0D21 mov ecx, [esp+0x08]
+    c.eax = c.esp;  // 001A0D25 mov eax, esp
+    W32(c.eax, c.ecx);  // 001A0D27 mov [eax], ecx
+    CallAt(c, 0x0019E2D0, 0x001A0D2E);  // 001A0D29 call 0x0019E2D0
+    c.ecx = Pop(c);  // 001A0D2E pop ecx
+    return Ret(c);  // 001A0D2F ret
+}
+
+// BroScr_SetCreditsNameDefault (001A53C0): (ent): BroScr_SetCreditsName (0x199a20) with the default name at [0x922ebc]
+void BroScr_SetCreditsNameDefault(X86Context& c) {
+    c.eax = R32(0x922EBCu);  // 001A53C0 mov eax, [0x00922EBC]
+    Push(c, c.eax);  // 001A53C5 push eax
+    Push(c, c.ecx);  // 001A53C6 push ecx
+    c.ecx = R32(c.esp + 0xCu);  // 001A53C7 mov ecx, [esp+0x0C]
+    c.eax = c.esp;  // 001A53CB mov eax, esp
+    W32(c.eax, c.ecx);  // 001A53CD mov [eax], ecx
+    CallAt(c, 0x00199A20, 0x001A53D4);  // 001A53CF call 0x00199A20
+    c.esp = c.esp + 0x8u;  // 001A53D4 add esp, 0x08
+    return Ret(c);  // 001A53D7 ret
+}
+
+// BroScr_StandCombatRun_2 (001BA580): (ent): BroScr_StandCombatRun (0x1acd90) called with the entity in a stack slot
+void BroScr_StandCombatRun_2(X86Context& c) {
+    Push(c, c.ecx);  // 001BA580 push ecx
+    c.ecx = R32(c.esp + 0x8u);  // 001BA581 mov ecx, [esp+0x08]
+    c.eax = c.esp;  // 001BA585 mov eax, esp
+    W32(c.eax, c.ecx);  // 001BA587 mov [eax], ecx
+    CallAt(c, 0x001ACD90, 0x001BA58E);  // 001BA589 call 0x001ACD90
+    c.ecx = Pop(c);  // 001BA58E pop ecx
+    return Ret(c);  // 001BA58F ret
+}
+
+// BroScr_CrouchRun_2 (001C3B80): (ent): BroScr_CrouchRun (0x1ad1f0) called with the entity in a stack slot
+void BroScr_CrouchRun_2(X86Context& c) {
+    Push(c, c.ecx);  // 001C3B80 push ecx
+    c.ecx = R32(c.esp + 0x8u);  // 001C3B81 mov ecx, [esp+0x08]
+    c.eax = c.esp;  // 001C3B85 mov eax, esp
+    W32(c.eax, c.ecx);  // 001C3B87 mov [eax], ecx
+    CallAt(c, 0x001AD1F0, 0x001C3B8E);  // 001C3B89 call 0x001AD1F0
+    c.ecx = Pop(c);  // 001C3B8E pop ecx
+    return Ret(c);  // 001C3B8F ret
+}
+
+// BroScr_PoseMove_ProneWalk (001CEDF0): (ent): BroScr_PoseToProneCrawl (0x1c9370) with the move 0x3a09eb (prone walk)
+void BroScr_PoseMove_ProneWalk(X86Context& c) {
+    c.eax = 0x3A09EBu;  // 001CEDF0 mov eax, 0x3A09EB
+    Push(c, c.eax);  // 001CEDF5 push eax
+    Push(c, c.ecx);  // 001CEDF6 push ecx
+    c.ecx = R32(c.esp + 0xCu);  // 001CEDF7 mov ecx, [esp+0x0C]
+    c.eax = c.esp;  // 001CEDFB mov eax, esp
+    W32(c.eax, c.ecx);  // 001CEDFD mov [eax], ecx
+    CallAt(c, 0x001C9370, 0x001CEE04);  // 001CEDFF call 0x001C9370
+    c.esp = c.esp + 0x8u;  // 001CEE04 add esp, 0x08
+    return Ret(c);  // 001CEE07 ret
+}
+
+// BroScr_PoseMove_ProneRun (001CEE10): (ent): BroScr_PoseToProneCrawl (0x1c9370) with the move 0x1c6ce (prone run)
+void BroScr_PoseMove_ProneRun(X86Context& c) {
+    c.eax = 0x1C6CEu;  // 001CEE10 mov eax, 0x1C6CE
+    Push(c, c.eax);  // 001CEE15 push eax
+    Push(c, c.ecx);  // 001CEE16 push ecx
+    c.ecx = R32(c.esp + 0xCu);  // 001CEE17 mov ecx, [esp+0x0C]
+    c.eax = c.esp;  // 001CEE1B mov eax, esp
+    W32(c.eax, c.ecx);  // 001CEE1D mov [eax], ecx
+    CallAt(c, 0x001C9370, 0x001CEE24);  // 001CEE1F call 0x001C9370
+    c.esp = c.esp + 0x8u;  // 001CEE24 add esp, 0x08
+    return Ret(c);  // 001CEE27 ret
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(001814C0) { decomp::BroScr_GetSentientRef3c(ctx); }
+DECOMP_FUNC(001816B0) { decomp::BroScr_EmptyFunc_39(ctx); }
+DECOMP_FUNC(001816C0) { decomp::BroScr_EmptyFunc_40(ctx); }
+DECOMP_FUNC(001816D0) { decomp::BroScr_GetUseGearCvar(ctx); }
+DECOMP_FUNC(001816F0) { decomp::BroScr_EmptyFunc_41(ctx); }
+DECOMP_FUNC(001819B0) { decomp::BroScr_DeleteEntArg2(ctx); }
+DECOMP_FUNC(00181B00) { decomp::BroScr_EmptyFunc_42(ctx); }
+DECOMP_FUNC(00181C70) { decomp::BroScr_EmptyFunc_43(ctx); }
+DECOMP_FUNC(00181CE0) { decomp::BroScr_WaitFrame(ctx); }
+DECOMP_FUNC(00182060) { decomp::ScrLocal_ReleaseString_2(ctx); }
+DECOMP_FUNC(00182070) { decomp::BroScr_EmptyFunc_45(ctx); }
+DECOMP_FUNC(00182080) { decomp::BroScr_EmptyFunc_46(ctx); }
+DECOMP_FUNC(001820F0) { decomp::BroScr_EmptyFuncStrArg_4(ctx); }
+DECOMP_FUNC(00182480) { decomp::ScrLocal_ReleaseString_3(ctx); }
+DECOMP_FUNC(00182650) { decomp::BroScr_MusicStopThenPlay(ctx); }
+DECOMP_FUNC(001827D0) { decomp::BroScr_TurretSetAnimKnob_8cf684(ctx); }
+DECOMP_FUNC(00182800) { decomp::BroScr_TurretSetAnimKnob_8cf684_2(ctx); }
+DECOMP_FUNC(001828A0) { decomp::BroScr_TurretSetAnimKnob_8cf684_3(ctx); }
+DECOMP_FUNC(00182930) { decomp::BroScr_EmptyFunc_47(ctx); }
+DECOMP_FUNC(00182940) { decomp::BroScr_EmptyFuncStrArg_5(ctx); }
+DECOMP_FUNC(00183160) { decomp::BroScr_EmptyFunc_48(ctx); }
+DECOMP_FUNC(00183280) { decomp::BroScr_EmptyFunc_49(ctx); }
+DECOMP_FUNC(00183490) { decomp::BroScr_EmptyFunc_50(ctx); }
+DECOMP_FUNC(001836A0) { decomp::Bro_anim_exit_cover_left(ctx); }
+DECOMP_FUNC(001836C0) { decomp::Bro_anim_exit_cover_right(ctx); }
+DECOMP_FUNC(001836F0) { decomp::BroScr_EmptyFunc_51(ctx); }
+DECOMP_FUNC(00183700) { decomp::BroScr_EmptyFuncStrArg_6(ctx); }
+DECOMP_FUNC(00183730) { decomp::BroScr_EmptyFunc_52(ctx); }
+DECOMP_FUNC(00183740) { decomp::BroScr_SetSettings_922EFC(ctx); }
+DECOMP_FUNC(00183780) { decomp::BroScr_EmptyFunc_53(ctx); }
+DECOMP_FUNC(001837E0) { decomp::ScrLocal_ReleaseString(ctx); }
+DECOMP_FUNC(00183800) { decomp::BroScr_EmptyFunc_55(ctx); }
+DECOMP_FUNC(001838B0) { decomp::BroScr_EmptyFunc_56(ctx); }
+DECOMP_FUNC(001838E0) { decomp::BroScr_EmptyFunc_57(ctx); }
+DECOMP_FUNC(001838F0) { decomp::BroScr_SetGlobal_922E8C(ctx); }
+DECOMP_FUNC(00183900) { decomp::BroScr_EmptyFuncStrArg_7(ctx); }
+DECOMP_FUNC(00183910) { decomp::BroScr_EmptyFunc_58(ctx); }
+DECOMP_FUNC(00183920) { decomp::BroScr_EmptyFunc_59(ctx); }
+DECOMP_FUNC(00183A70) { decomp::BroScr_TurretSetProneRecoverAnim(ctx); }
+DECOMP_FUNC(00183AA0) { decomp::BroScr_TurretSetAnimKnob_8cf7a4(ctx); }
+DECOMP_FUNC(00183BF0) { decomp::BroScr_EmptyFunc_60(ctx); }
+DECOMP_FUNC(00183C00) { decomp::BroScr_EmptyFunc_61(ctx); }
+DECOMP_FUNC(00183C10) { decomp::BroScr_EmptyFunc_62(ctx); }
+DECOMP_FUNC(00183CD0) { decomp::BroScr_EmptyFunc_63(ctx); }
+DECOMP_FUNC(00183DA0) { decomp::BroScr_EmptyFunc_64(ctx); }
+DECOMP_FUNC(00183E90) { decomp::BroScr_EmptyFunc_65(ctx); }
+DECOMP_FUNC(00183F40) { decomp::BroScr_EmptyFunc_66(ctx); }
+DECOMP_FUNC(00184080) { decomp::BroScr_EmptyFunc_67(ctx); }
+DECOMP_FUNC(00184090) { decomp::BroScr_DeleteAfter300(ctx); }
+DECOMP_FUNC(00184220) { decomp::BroScr_GetSectionValue_9236DC(ctx); }
+DECOMP_FUNC(00184450) { decomp::BroScr_EmptyFunc_68(ctx); }
+DECOMP_FUNC(00184460) { decomp::BroScr_EmptyFunc_69(ctx); }
+DECOMP_FUNC(00184470) { decomp::BroScr_EmptyFunc_70(ctx); }
+DECOMP_FUNC(00184480) { decomp::BroScr_EmptyFunc_71(ctx); }
+DECOMP_FUNC(00184490) { decomp::BroScr_EmptyFunc_72(ctx); }
+DECOMP_FUNC(00184B20) { decomp::BroScr_EmptyFunc_73(ctx); }
+DECOMP_FUNC(00184B70) { decomp::BroScr_EmptyFuncStrArg_8(ctx); }
+DECOMP_FUNC(00184B80) { decomp::BroScr_EmptyFuncStrArg_9(ctx); }
+DECOMP_FUNC(00184C10) { decomp::BroScr_EmptyFunc_74(ctx); }
+DECOMP_FUNC(00184C20) { decomp::BroScr_ReturnQuarter(ctx); }
+DECOMP_FUNC(00184C40) { decomp::BroScr_EmptyFunc_75(ctx); }
+DECOMP_FUNC(00184C50) { decomp::BroScr_EmptyFunc_76(ctx); }
+DECOMP_FUNC(0018B130) { decomp::ScrPathNodeField_script_door(ctx); }
+DECOMP_FUNC(0018B150) { decomp::ScrPathNodeField_script_delay(ctx); }
+DECOMP_FUNC(0018B170) { decomp::ScrPathNodeField_spawnflags(ctx); }
+DECOMP_FUNC(0018B180) { decomp::ScrPathNodeField_script_noteworthy(ctx); }
+DECOMP_FUNC(0018B1E0) { decomp::BroScr_GetNodeRadius(ctx); }
+DECOMP_FUNC(0018B2C0) { decomp::ScrPathNodeField_script_chain(ctx); }
+DECOMP_FUNC(0018B2E0) { decomp::ScrPathNodeField_script_fallback(ctx); }
+DECOMP_FUNC(0018B300) { decomp::ScrPathNodeField_targetname(ctx); }
+DECOMP_FUNC(0018B360) { decomp::ScrPathNodeField_script_waittill(ctx); }
+DECOMP_FUNC(0018B380) { decomp::ScrPathNodeField_target(ctx); }
+DECOMP_FUNC(0018B3E0) { decomp::ScrPathNodeField_animscript(ctx); }
+DECOMP_FUNC(0018B440) { decomp::ScrPathNodeField_script_mg42(ctx); }
+DECOMP_FUNC(0018B460) { decomp::ScrPathNodeField_type(ctx); }
+DECOMP_FUNC(0018B590) { decomp::ScrVehNodeField_script_noteworthy(ctx); }
+DECOMP_FUNC(0018B5F0) { decomp::ScrVehNodeField_detourstart(ctx); }
+DECOMP_FUNC(0018B610) { decomp::ScrVehNodeField_hfefdb41b(ctx); }
+DECOMP_FUNC(0018B630) { decomp::ScrVehNodeField_detoured(ctx); }
+DECOMP_FUNC(0018B670) { decomp::ScrVehNodeField_target(ctx); }
+DECOMP_FUNC(0018B6D0) { decomp::ScrVehNodeField_speed(ctx); }
+DECOMP_FUNC(0018B730) { decomp::ScrVehNodeField_playerhasbeenhere(ctx); }
+DECOMP_FUNC(0018B750) { decomp::ScrVehNodeField_lookahead(ctx); }
+DECOMP_FUNC(0018B7B0) { decomp::ScrVehNodeField_friendlywait(ctx); }
+DECOMP_FUNC(0018B7D0) { decomp::ScrVehNodeField_h93dff1d7(ctx); }
+DECOMP_FUNC(0018B8D0) { decomp::ScrVehNodeField_detourpath(ctx); }
+DECOMP_FUNC(0018B8F0) { decomp::ScrVehNodeField_h37ff641a(ctx); }
+DECOMP_FUNC(0018B910) { decomp::ScrVehNodeField_derailed(ctx); }
+DECOMP_FUNC(0018B930) { decomp::ScrVehNodeField_targetname(ctx); }
+DECOMP_FUNC(0018C090) { decomp::BroScr_DeleteAfterFrame(ctx); }
+DECOMP_FUNC(0018C180) { decomp::BroScr_EmptyFunc_78(ctx); }
+DECOMP_FUNC(0018D9A0) { decomp::BroScr_EmptyFunc_79(ctx); }
+DECOMP_FUNC(0018DA00) { decomp::BroScr_MeleeNoteTrackHandler(ctx); }
+DECOMP_FUNC(0018E050) { decomp::BroScr_CompareIntEqual(ctx); }
+DECOMP_FUNC(0018E070) { decomp::BroScr_CompareIntNotEqual(ctx); }
+DECOMP_FUNC(001A0D20) { decomp::BroScr_StopLookingAt_2(ctx); }
+DECOMP_FUNC(001A53C0) { decomp::BroScr_SetCreditsNameDefault(ctx); }
+DECOMP_FUNC(001BA580) { decomp::BroScr_StandCombatRun_2(ctx); }
+DECOMP_FUNC(001C3B80) { decomp::BroScr_CrouchRun_2(ctx); }
+DECOMP_FUNC(001CEDF0) { decomp::BroScr_PoseMove_ProneWalk(ctx); }
+DECOMP_FUNC(001CEE10) { decomp::BroScr_PoseMove_ProneRun(ctx); }
