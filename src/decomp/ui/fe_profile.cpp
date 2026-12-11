@@ -1463,3 +1463,68 @@ DECOMP_FUNC(00338190) { decomp::AutosaveDlg_SelectCurrentSlot(ctx); }
 DECOMP_FUNC(00338300) { decomp::AutosaveDlg_CheckStorage(ctx); }
 DECOMP_FUNC(003388C0) { decomp::ProfileDlg_SelectProfile(ctx); }
 DECOMP_FUNC(00338960) { decomp::ProfileMenu_CheckStorage(ctx); }
+
+// ---- a3 round 2 ----
+// Agent 3, round 2: small functions of 0x1E0000 and above: a profile dialog.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r2.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// UI_ShowProfileDialog (003352D0): shows the dialog 0x82B094 (UI_ShowDialog), adds its button 0x82B0B0 with the handler 0x31B250 and lays out its buttons (Dialog_LayoutButtons)
+void UI_ShowProfileDialog(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(0x95F900u);  // 003352D0 mov eax, [0x0095F900]
+    Push(c, c.esi);  // 003352D5 push esi
+    Push(c, c.edi);  // 003352D6 push edi
+    Push(c, 0x1u);  // 003352D7 push 0x01
+    Push(c, 0x82DFEBu);  // 003352D9 push 0x82DFEB
+    Push(c, 0x0u);  // 003352DE push 0x00
+    Push(c, 0x0u);  // 003352E0 push 0x00
+    Push(c, c.eax);  // 003352E2 push eax
+    c.eax = 0x82B094u;  // 003352E3 mov eax, 0x82B094
+    CallAt(c, 0x003319E0, 0x003352ED);  // 003352E8 call 0x003319E0
+    c.eax = R32(0x95F900u);  // 003352ED mov eax, [0x0095F900]
+    c.edx = R32(c.eax + 0xCu);  // 003352F2 mov edx, [eax+0x0C]
+    c.ecx = 0u;  // 003352F5 xor ecx, ecx
+    ua = c.edx;
+    c.edx = R32(c.eax + 0x4u);  // 003352F9 mov edx, [eax+0x04]
+    SetLow8(c.ecx, (ua != 0) ? 1u : 0u);  // 003352FC setnz cl
+    Push(c, 0x82B0B0u);  // 003352FF push 0x82B0B0
+    c.esi = R32(c.edx + c.ecx * 4);  // 00335304 mov esi, [edx+ecx*4]
+    c.eax = R32(c.esi + 0x34u);  // 00335307 mov eax, [esi+0x34]
+    c.ecx = R32(c.esi + 0x4u);  // 0033530A mov ecx, [esi+0x04]
+    c.ecx = R32(c.ecx + c.eax * 4);  // 0033530D mov ecx, [ecx+eax*4]
+    c.edx = R32(c.ecx);  // 00335310 mov edx, [ecx]
+    CallAt(c, R32(c.edx + 0x30u), 0x00335315);  // 00335312 call [edx+0x30]
+    c.eax = R32(c.esi + 0x34u);  // 00335315 mov eax, [esi+0x34]
+    W32(c.esi + c.eax * 4 + 0x38u, 0x31B250u);  // 00335318 mov dword ptr [esi+eax*4+0x38], 0x31B250
+    c.ecx = R32(c.esi + 0x34u);  // 00335320 mov ecx, [esi+0x34]
+    c.edx = R32(c.esi + 0x4u);  // 00335323 mov edx, [esi+0x04]
+    c.ecx = R32(c.edx + c.ecx * 4);  // 00335326 mov ecx, [edx+ecx*4]
+    c.eax = R32(c.ecx);  // 00335329 mov eax, [ecx]
+    Push(c, 0x0u);  // 0033532B push 0x00
+    CallAt(c, R32(c.eax + 0x20u), 0x00335330);  // 0033532D call [eax+0x20]
+    W32(c.esi + 0x34u, R32(c.esi + 0x34u) + 1u);  // 00335330 inc [esi+0x34]
+    c.eax = R32(0x95F900u);  // 00335333 mov eax, [0x0095F900]
+    c.edx = R32(c.eax + 0xCu);  // 00335338 mov edx, [eax+0x0C]
+    c.ecx = 0u;  // 0033533B xor ecx, ecx
+    ua = c.edx;
+    c.edx = R32(c.eax + 0x4u);  // 0033533F mov edx, [eax+0x04]
+    SetLow8(c.ecx, (ua != 0) ? 1u : 0u);  // 00335342 setnz cl
+    SetLow8(c.eax, 0x1u);  // 00335345 mov al, 0x01
+    c.edi = R32(c.edx + c.ecx * 4);  // 00335347 mov edi, [edx+ecx*4]
+    CallAt(c, 0x0031F4B0, 0x0033534F);  // 0033534A call 0x0031F4B0
+    c.edi = Pop(c);  // 0033534F pop edi
+    c.esi = Pop(c);  // 00335350 pop esi
+    return Ret(c);  // 00335351 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(003352D0) { decomp::UI_ShowProfileDialog(ctx); }

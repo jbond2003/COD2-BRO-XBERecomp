@@ -9487,3 +9487,49 @@ DECOMP_FUNC(002AC150) { decomp::UI_VMCall0F(ctx); }
 DECOMP_FUNC(002AC160) { decomp::UI_VMCall0E(ctx); }
 DECOMP_FUNC(002AC170) { decomp::UI_VMCall0D(ctx); }
 DECOMP_FUNC(002AC1E0) { decomp::UI_VMCall02IfLoaded(ctx); }
+
+// ---- a3 round 2 ----
+// Agent 3, round 2: small functions of 0x1E0000 and above: a panel picture shown by name.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r2.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// Panel_SetPictureVisibleByName (003217B0): finds a picture of a panel by name (Panel_FindPicture) among its items and jumps to its set-visible (vtable +0x34); the item before the list when it is not found
+void Panel_SetPictureVisibleByName(X86Context& c) {
+    Push(c, c.esi);  // 003217B0 push esi
+    c.esi = c.ecx;  // 003217B1 mov esi, ecx
+    Push(c, c.eax);  // 003217B3 push eax
+    c.eax = c.esi;  // 003217B4 mov eax, esi
+    CallAt(c, 0x00321650, 0x003217BB);  // 003217B6 call 0x00321650
+    c.edx = R32(c.esi);  // 003217BB mov edx, [esi]
+    c.esi = R32(c.esi + 0x8u);  // 003217BD mov esi, [esi+0x08]
+    c.ecx = c.edx;  // 003217C0 mov ecx, edx
+    c.esi = c.edx + c.esi * 4;  // 003217C2 lea esi, [edx+esi*4]
+    if (c.ecx == c.esi) goto loc_003217DB;  // 003217C7 jz 0x003217DB
+    c.esp = c.esp;  // 003217C9 lea esp, [esp]
+loc_003217D0:
+    if (c.eax == R32(c.ecx)) goto loc_003217E7;  // 003217D2 jz 0x003217E7
+    c.ecx = c.ecx + 0x4u;  // 003217D4 add ecx, 0x04
+    if (c.ecx != c.esi) goto loc_003217D0;  // 003217D9 jnz 0x003217D0
+loc_003217DB:
+    c.ecx = c.ecx | 0xFFFFFFFFu;  // 003217DB or ecx, 0xFFFFFFFF
+loc_003217DE:
+    c.ecx = R32(c.edx + c.ecx * 4);  // 003217DE mov ecx, [edx+ecx*4]
+    c.edx = R32(c.ecx);  // 003217E1 mov edx, [ecx]
+    c.esi = Pop(c);  // 003217E3 pop esi
+    return Jump(c, R32(c.edx + 0x34u));  // 003217E4 jmp [edx+0x34]
+loc_003217E7:
+    c.ecx = c.ecx - c.edx;  // 003217E7 sub ecx, edx
+    c.ecx = uint32_t(int32_t(c.ecx) >> 2u);  // 003217E9 sar ecx, 0x02
+    goto loc_003217DE;  // 003217EC jmp 0x003217DE
+}
+}  // namespace decomp
+
+DECOMP_FUNC(003217B0) { decomp::Panel_SetPictureVisibleByName(ctx); }

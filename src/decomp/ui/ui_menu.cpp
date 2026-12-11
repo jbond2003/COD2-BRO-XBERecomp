@@ -3240,3 +3240,136 @@ void AtExit_UIRoot(X86Context& c) {
 }  // namespace decomp
 
 DECOMP_FUNC(00379890) { decomp::AtExit_UIRoot(ctx); }
+
+// ---- a3 round 2 ----
+// Agent 3, round 2: small functions of 0x1E0000 and above: the title menu constructor and panel and frame drawing.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r2.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// UI_PresentFramesWithContent (0030F190): when the screen esi has content (+0x24): one or two whole frames (nglBeginFrame ... nglEndFrame) with the content drawn in a cleared scene (vtable +0x28); one frame when the menu (+0x49) shows a state 2 to 5
+void UI_PresentFramesWithContent(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(c.esi + 0x24u);  // 0030F190 mov eax, [esi+0x24]
+    if (c.eax == 0) goto loc_0030F203;  // 0030F195 jz 0x0030F203
+    SetLow8(c.eax, uint32_t(R8(c.esi + 0x49u)));  // 0030F197 mov al, byte ptr [esi+0x49]
+    ua = (c.eax & 0xFF);
+    Push(c, c.edi);  // 0030F19C push edi
+    c.edi = 0x2u;  // 0030F19D mov edi, 0x02
+    if (ua == 0) goto loc_0030F1C2;  // 0030F1A2 jz 0x0030F1C2
+    c.eax = R32(c.esi + 0x2Cu);  // 0030F1A4 mov eax, [esi+0x2C]
+    c.eax = R32(c.eax + 0xCu);  // 0030F1A7 mov eax, [eax+0x0C]
+    if (c.eax == c.edi) goto loc_0030F1BD;  // 0030F1AC jz 0x0030F1BD
+    if (c.eax == 0x3u) goto loc_0030F1BD;  // 0030F1B1 jz 0x0030F1BD
+    if (c.eax == 0x4u) goto loc_0030F1BD;  // 0030F1B6 jz 0x0030F1BD
+    if (c.eax != 0x5u) goto loc_0030F1C2;  // 0030F1BB jnz 0x0030F1C2
+loc_0030F1BD:
+    c.edi = 0x1u;  // 0030F1BD mov edi, 0x01
+loc_0030F1C2:
+    if (int32_t(c.edi) <= 0) goto loc_0030F202;  // 0030F1C4 jle 0x0030F202
+loc_0030F1C6:
+    CallAt(c, 0x00064690, 0x0030F1CB);  // 0030F1C6 call 0x00064690
+    Push(c, 0x0u);  // 0030F1CB push 0x00
+    CallAt(c, 0x00062FC0, 0x0030F1D2);  // 0030F1CD call 0x00062FC0
+    Push(c, 0xF3u);  // 0030F1D2 push 0xF3
+    CallAt(c, 0x0005E430, 0x0030F1DC);  // 0030F1D7 call 0x0005E430
+    Push(c, 0x0u);  // 0030F1DC push 0x00
+    CallAt(c, 0x0005E4B0, 0x0030F1E3);  // 0030F1DE call 0x0005E4B0
+    Push(c, 0x0u);  // 0030F1E3 push 0x00
+    CallAt(c, 0x0005E490, 0x0030F1EA);  // 0030F1E5 call 0x0005E490
+    c.ecx = R32(c.esi + 0x24u);  // 0030F1EA mov ecx, [esi+0x24]
+    c.edx = R32(c.ecx);  // 0030F1ED mov edx, [ecx]
+    c.esp = c.esp + 0x10u;  // 0030F1EF add esp, 0x10
+    CallAt(c, R32(c.edx + 0x28u), 0x0030F1F5);  // 0030F1F2 call [edx+0x28]
+    CallAt(c, 0x0005E730, 0x0030F1FA);  // 0030F1F5 call 0x0005E730
+    CallAt(c, 0x00064EC0, 0x0030F1FF);  // 0030F1FA call 0x00064EC0
+    c.edi = c.edi - 1u;  // 0030F1FF dec edi
+    if (c.edi != 0) goto loc_0030F1C6;  // 0030F200 jnz 0x0030F1C6
+loc_0030F202:
+    c.edi = Pop(c);  // 0030F202 pop edi
+loc_0030F203:
+    return Ret(c);  // 0030F203 ret
+}
+
+// UIPanel_DrawScene (003154B0): draws a panel: its background (+0x20, vtable +0x18) unless hidden (+0x49), then unless +0x4F its content in its own scene (vtable +0x14 when it has no movie playing) and its movie (+0x30, vtable +0x1C)
+void UIPanel_DrawScene(X86Context& c) {
+    SetLow8(c.eax, uint32_t(R8(c.esi + 0x49u)));  // 003154B0 mov al, byte ptr [esi+0x49]
+    if ((c.eax & 0xFF) == 0) {  // 003154B5 jnz 0x003154BF
+        c.ecx = R32(c.esi + 0x20u);  // 003154B7 mov ecx, [esi+0x20]
+        c.eax = R32(c.ecx);  // 003154BA mov eax, [ecx]
+        CallAt(c, R32(c.eax + 0x18u), 0x003154BF);  // 003154BC call [eax+0x18]
+    }
+    SetLow8(c.eax, uint32_t(R8(c.esi + 0x4Fu)));  // 003154BF mov al, byte ptr [esi+0x4F]
+    if ((c.eax & 0xFF) != 0) goto loc_0031551C;  // 003154C4 jnz 0x0031551C
+    Push(c, 0x0u);  // 003154C6 push 0x00
+    CallAt(c, 0x00062FC0, 0x003154CD);  // 003154C8 call 0x00062FC0
+    Push(c, 0x0u);  // 003154CD push 0x00
+    CallAt(c, 0x0005E430, 0x003154D4);  // 003154CF call 0x0005E430
+    Push(c, 0x0u);  // 003154D4 push 0x00
+    CallAt(c, 0x0005E4B0, 0x003154DB);  // 003154D6 call 0x0005E4B0
+    Push(c, 0x0u);  // 003154DB push 0x00
+    CallAt(c, 0x0005E490, 0x003154E2);  // 003154DD call 0x0005E490
+    c.eax = R32(c.esi + 0x30u);  // 003154E2 mov eax, [esi+0x30]
+    c.esp = c.esp + 0x10u;  // 003154E5 add esp, 0x10
+    if (c.eax != 0) {  // 003154EA jz 0x003154FA
+        c.ecx = R32(c.eax + 0xCu);  // 003154EC mov ecx, [eax+0x0C]
+        if (int32_t(c.ecx) >= 0) goto loc_00315502;  // 003154F1 jnl 0x00315502
+        SetLow8(c.eax, uint32_t(R8(c.esi + 0x49u)));  // 003154F3 mov al, byte ptr [esi+0x49]
+        if ((c.eax & 0xFF) != 0) goto loc_00315502;  // 003154F8 jnz 0x00315502
+    }
+    c.ecx = R32(c.esi + 0x20u);  // 003154FA mov ecx, [esi+0x20]
+    c.edx = R32(c.ecx);  // 003154FD mov edx, [ecx]
+    CallAt(c, R32(c.edx + 0x14u), 0x00315502);  // 003154FF call [edx+0x14]
+loc_00315502:
+    CallAt(c, 0x0005E730, 0x00315507);  // 00315502 call 0x0005E730
+    c.eax = R32(c.esi + 0x30u);  // 00315507 mov eax, [esi+0x30]
+    if (c.eax == 0) goto loc_0031551C;  // 0031550C jz 0x0031551C
+    c.ecx = R32(c.eax + 0xCu);  // 0031550E mov ecx, [eax+0x0C]
+    if (int32_t(c.ecx) < 0) goto loc_0031551C;  // 00315513 jl 0x0031551C
+    c.ecx = c.eax;  // 00315515 mov ecx, eax
+    c.eax = R32(c.ecx);  // 00315517 mov eax, [ecx]
+    return Jump(c, R32(c.eax + 0x1Cu));  // 00315519 jmp [eax+0x1C]
+loc_0031551C:
+    return Ret(c);  // 0031551C ret
+}
+
+// TitleMenu_Construct (00331D80): constructs the title menu: a 320x240 menu (UIMenu_Init) with its flags (bit 0x40 of +0x2A set), its fields cleared and its vtable 0x8297F0
+void TitleMenu_Construct(X86Context& c) {
+    Push(c, c.ebx);  // 00331D80 push ebx
+    Push(c, c.esi);  // 00331D81 push esi
+    Push(c, c.edi);  // 00331D82 push edi
+    c.ebx = 0u;  // 00331D83 xor ebx, ebx
+    Push(c, c.ebx);  // 00331D85 push ebx
+    Push(c, 0x8u);  // 00331D86 push 0x08
+    Push(c, 0xF0u);  // 00331D88 push 0xF0
+    Push(c, 0x140u);  // 00331D8D push 0x140
+    c.esi = c.ecx;  // 00331D92 mov esi, ecx
+    Push(c, c.eax);  // 00331D94 push eax
+    c.edi = 0u;  // 00331D95 xor edi, edi
+    CallAt(c, 0x00315210, 0x00331D9C);  // 00331D97 call 0x00315210
+    c.xmm[0] = X86Xmm{};  // 00331D9C xorps xmm0, xmm0
+    W8(c.esi + 0x2Au, uint8_t(uint32_t(R8(c.esi + 0x2Au)) | 0x40u));  // 00331D9F or byte ptr [esi+0x2A], 0x40
+    c.edi = Pop(c);  // 00331DA3 pop edi
+    W8(c.esi + 0x33u, uint8_t((c.ebx & 0xFF)));  // 00331DA4 mov byte ptr [esi+0x33], bl
+    W8(c.esi + 0x3Cu, uint8_t((c.ebx & 0xFF)));  // 00331DA7 mov byte ptr [esi+0x3C], bl
+    W32(c.esi + 0x40u, c.ebx);  // 00331DAA mov [esi+0x40], ebx
+    W32(c.esi + 0x34u, c.ebx);  // 00331DAD mov [esi+0x34], ebx
+    W32(c.esi, 0x8297F0u);  // 00331DB0 mov dword ptr [esi], 0x8297F0
+    W32(c.esi + 0x38u, c.xmm[0].u[0]);  // 00331DB6 movss [esi+0x38], xmm0
+    c.eax = c.esi;  // 00331DBB mov eax, esi
+    c.esi = Pop(c);  // 00331DBD pop esi
+    c.ebx = Pop(c);  // 00331DBE pop ebx
+    return Ret(c);  // 00331DBF ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(0030F190) { decomp::UI_PresentFramesWithContent(ctx); }
+DECOMP_FUNC(003154B0) { decomp::UIPanel_DrawScene(ctx); }
+DECOMP_FUNC(00331D80) { decomp::TitleMenu_Construct(ctx); }

@@ -11949,3 +11949,106 @@ void AtExit_FreeAligned_988714(X86Context& c) {
 DECOMP_FUNC(00379C60) { decomp::AtExit_FxEffectList(ctx); }
 DECOMP_FUNC(00379C80) { decomp::AtExit_FxEffectPool(ctx); }
 DECOMP_FUNC(00379CA0) { decomp::AtExit_FreeAligned_988714(ctx); }
+
+// ---- a3 round 2 ----
+// Agent 3, round 2: small functions of 0x1E0000 and above: the at-exits of the effect tables' script strings.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r2.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// AtExit_FxScriptStrings_970844 (00379A50): at exit: the two effect tables before 0x9717E0 (0xF9C bytes each): their 15 script strings released (vector_call_iterator with ScriptString_Release)
+void AtExit_FxScriptStrings_970844(X86Context& c) {
+    Push(c, c.esi);  // 00379A50 push esi
+    Push(c, c.edi);  // 00379A51 push edi
+    c.esi = 0x9717E0u;  // 00379A52 mov esi, 0x9717E0
+    c.edi = 0x2u;  // 00379A57 mov edi, 0x02
+    c.esp = c.esp;  // 00379A5C lea esp, [esp]
+loc_00379A60:
+    Push(c, 0x11D640u);  // 00379A60 push 0x11D640
+    Push(c, 0xFu);  // 00379A65 push 0x0F
+    Push(c, 0x4u);  // 00379A67 push 0x04
+    c.esi = c.esi - 0xF9Cu;  // 00379A69 sub esi, 0xF9C
+    Push(c, c.esi);  // 00379A6F push esi
+    CallAt(c, 0x00011280, 0x00379A75);  // 00379A70 call 0x00011280
+    c.edi = c.edi - 1u;  // 00379A75 dec edi
+    if (c.edi != 0) goto loc_00379A60;  // 00379A76 jnz 0x00379A60
+    c.edi = Pop(c);  // 00379A78 pop edi
+    c.esi = Pop(c);  // 00379A79 pop esi
+    return Ret(c);  // 00379A7A ret
+}
+
+// AtExit_FxScriptStrings_9718a0 (00379A80): at exit: the two 0x60-byte records before 0x971900: their 15 script strings released
+void AtExit_FxScriptStrings_9718a0(X86Context& c) {
+    Push(c, c.esi);  // 00379A80 push esi
+    Push(c, c.edi);  // 00379A81 push edi
+    c.esi = 0x971900u;  // 00379A82 mov esi, 0x971900
+    c.edi = 0x2u;  // 00379A87 mov edi, 0x02
+    c.esp = c.esp;  // 00379A8C lea esp, [esp]
+loc_00379A90:
+    Push(c, 0x11D640u);  // 00379A90 push 0x11D640
+    Push(c, 0xFu);  // 00379A95 push 0x0F
+    Push(c, 0x4u);  // 00379A97 push 0x04
+    c.esi = c.esi - 0x60u;  // 00379A99 sub esi, 0x60
+    Push(c, c.esi);  // 00379A9C push esi
+    CallAt(c, 0x00011280, 0x00379AA2);  // 00379A9D call 0x00011280
+    c.edi = c.edi - 1u;  // 00379AA2 dec edi
+    if (c.edi != 0) goto loc_00379A90;  // 00379AA3 jnz 0x00379A90
+    c.edi = Pop(c);  // 00379AA5 pop edi
+    c.esi = Pop(c);  // 00379AA6 pop esi
+    return Ret(c);  // 00379AA7 ret
+}
+
+// AtExit_FxScriptStrings_96e90c (00379AB0): at exit: the two effect tables before 0x96F8A8 (0xF9C bytes each): their 15 script strings released
+void AtExit_FxScriptStrings_96e90c(X86Context& c) {
+    Push(c, c.esi);  // 00379AB0 push esi
+    Push(c, c.edi);  // 00379AB1 push edi
+    c.esi = 0x96F8A8u;  // 00379AB2 mov esi, 0x96F8A8
+    c.edi = 0x2u;  // 00379AB7 mov edi, 0x02
+    c.esp = c.esp;  // 00379ABC lea esp, [esp]
+loc_00379AC0:
+    Push(c, 0x11D640u);  // 00379AC0 push 0x11D640
+    Push(c, 0xFu);  // 00379AC5 push 0x0F
+    Push(c, 0x4u);  // 00379AC7 push 0x04
+    c.esi = c.esi - 0xF9Cu;  // 00379AC9 sub esi, 0xF9C
+    Push(c, c.esi);  // 00379ACF push esi
+    CallAt(c, 0x00011280, 0x00379AD5);  // 00379AD0 call 0x00011280
+    c.edi = c.edi - 1u;  // 00379AD5 dec edi
+    if (c.edi != 0) goto loc_00379AC0;  // 00379AD6 jnz 0x00379AC0
+    c.edi = Pop(c);  // 00379AD8 pop edi
+    c.esi = Pop(c);  // 00379AD9 pop esi
+    return Ret(c);  // 00379ADA ret
+}
+
+// AtExit_FxScriptStrings_971970 (00379AE0): at exit: the two 0x60-byte records before 0x9719D0: their 15 script strings released
+void AtExit_FxScriptStrings_971970(X86Context& c) {
+    Push(c, c.esi);  // 00379AE0 push esi
+    Push(c, c.edi);  // 00379AE1 push edi
+    c.esi = 0x9719D0u;  // 00379AE2 mov esi, 0x9719D0
+    c.edi = 0x2u;  // 00379AE7 mov edi, 0x02
+    c.esp = c.esp;  // 00379AEC lea esp, [esp]
+loc_00379AF0:
+    Push(c, 0x11D640u);  // 00379AF0 push 0x11D640
+    Push(c, 0xFu);  // 00379AF5 push 0x0F
+    Push(c, 0x4u);  // 00379AF7 push 0x04
+    c.esi = c.esi - 0x60u;  // 00379AF9 sub esi, 0x60
+    Push(c, c.esi);  // 00379AFC push esi
+    CallAt(c, 0x00011280, 0x00379B02);  // 00379AFD call 0x00011280
+    c.edi = c.edi - 1u;  // 00379B02 dec edi
+    if (c.edi != 0) goto loc_00379AF0;  // 00379B03 jnz 0x00379AF0
+    c.edi = Pop(c);  // 00379B05 pop edi
+    c.esi = Pop(c);  // 00379B06 pop esi
+    return Ret(c);  // 00379B07 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00379A50) { decomp::AtExit_FxScriptStrings_970844(ctx); }
+DECOMP_FUNC(00379A80) { decomp::AtExit_FxScriptStrings_9718a0(ctx); }
+DECOMP_FUNC(00379AB0) { decomp::AtExit_FxScriptStrings_96e90c(ctx); }
+DECOMP_FUNC(00379AE0) { decomp::AtExit_FxScriptStrings_971970(ctx); }

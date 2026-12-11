@@ -6019,3 +6019,69 @@ void Res_Construct_296660(X86Context& c) {
 }  // namespace
 DECOMP_FUNC(00296650) { decomp::Res_Destruct_296650(ctx); }
 DECOMP_FUNC(00296660) { decomp::Res_Construct_296660(ctx); }
+
+// ---- a3 round 2 ----
+// Agent 3, round 2: small functions of 0x1E0000 and above: the simple instances added to the scene.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r2.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// R_AddSimpleInstancesToScene (002A8D30): adds the simple instances of 99 cells (from the argument + 4): for each bucket of each cell (+0x20 count, +0x24 16-byte buckets) every instance in its chain (+0x14 next) goes to the scene (cdSimpleInstance_AddListToScene) (ret 4)
+void R_AddSimpleInstancesToScene(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebx);  // 002A8D30 push ebx
+    Push(c, c.ebp);  // 002A8D31 push ebp
+    c.ebp = R32(c.esp + 0xCu);  // 002A8D32 mov ebp, [esp+0x0C]
+    Push(c, c.esi);  // 002A8D36 push esi
+    Push(c, c.edi);  // 002A8D37 push edi
+    c.ebp = c.ebp + 0x4u;  // 002A8D38 add ebp, 0x04
+    W32(c.esp + 0x14u, 0x63u);  // 002A8D3B mov dword ptr [esp+0x14], 0x63
+loc_002A8D43:
+    c.edi = R32(c.ebp);  // 002A8D43 mov edi, [ebp]
+    if (c.edi == 0) goto loc_002A8D86;  // 002A8D48 jz 0x002A8D86
+    c.eax = R32(c.edi + 0x20u);  // 002A8D4A mov eax, [edi+0x20]
+    c.ebx = 0u;  // 002A8D4D xor ebx, ebx
+    if (int32_t(c.eax) == 0) goto loc_002A8D86;  // 002A8D51 jbe 0x002A8D86
+loc_002A8D53:
+    ua = c.ebx; ub = R32(c.edi + 0x20u);
+    c.eax = c.ebx;  // 002A8D56 mov eax, ebx
+    if (ua >= ub) {  // 002A8D58 jb 0x002A8D5C
+        c.eax = 0u;  // 002A8D5A xor eax, eax
+    }
+    c.ecx = R32(c.edi + 0x24u);  // 002A8D5C mov ecx, [edi+0x24]
+    c.eax = c.eax << 4u;  // 002A8D5F shl eax, 0x04
+    c.esi = R32(c.eax + c.ecx * 1 + 0x4u);  // 002A8D62 mov esi, [eax+ecx*1+0x04]
+    if (c.esi == 0) goto loc_002A8D7E;  // 002A8D68 jz 0x002A8D7E
+    c.ebx = c.ebx;  // 002A8D6A lea ebx, [ebx]
+loc_002A8D70:
+    c.ecx = c.esi;  // 002A8D70 mov ecx, esi
+    CallAt(c, 0x00046560, 0x002A8D77);  // 002A8D72 call 0x00046560
+    c.esi = R32(c.esi + 0x14u);  // 002A8D77 mov esi, [esi+0x14]
+    if (c.esi != 0) goto loc_002A8D70;  // 002A8D7C jnz 0x002A8D70
+loc_002A8D7E:
+    c.eax = R32(c.edi + 0x20u);  // 002A8D7E mov eax, [edi+0x20]
+    c.ebx = c.ebx + 1u;  // 002A8D81 inc ebx
+    if (c.ebx < c.eax) goto loc_002A8D53;  // 002A8D84 jb 0x002A8D53
+loc_002A8D86:
+    c.eax = R32(c.esp + 0x14u);  // 002A8D86 mov eax, [esp+0x14]
+    c.ebp = c.ebp + 0x4u;  // 002A8D8A add ebp, 0x04
+    c.eax = c.eax - 1u;  // 002A8D8D dec eax
+    ua = c.eax;
+    W32(c.esp + 0x14u, c.eax);  // 002A8D8E mov [esp+0x14], eax
+    if (ua != 0) goto loc_002A8D43;  // 002A8D92 jnz 0x002A8D43
+    c.edi = Pop(c);  // 002A8D94 pop edi
+    c.esi = Pop(c);  // 002A8D95 pop esi
+    c.ebp = Pop(c);  // 002A8D96 pop ebp
+    c.ebx = Pop(c);  // 002A8D97 pop ebx
+    return Ret(c, 0x4);  // 002A8D98 ret 0x04
+}
+}  // namespace decomp
+
+DECOMP_FUNC(002A8D30) { decomp::R_AddSimpleInstancesToScene(ctx); }

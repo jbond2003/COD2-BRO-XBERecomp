@@ -753,3 +753,47 @@ void OptionsDlg_ReturnTrue_30E6A0(X86Context& c) {
 }
 }  // namespace
 DECOMP_FUNC(0030E6A0) { decomp::OptionsDlg_ReturnTrue_30E6A0(ctx); }
+
+// ---- a3 round 2 ----
+// Agent 3, round 2: small functions of 0x1E0000 and above: the gameplay menu labels.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r2.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// GameplayMenu_UpdateLabelColors (0030E390): for each of the five option items of the menu ebx: the item's value (vtable +0x84) given to its label (+0x3C list, vtable +0x90)
+void GameplayMenu_UpdateLabelColors(X86Context& c) {
+    Push(c, c.ecx);  // 0030E390 push ecx
+    Push(c, c.esi);  // 0030E391 push esi
+    Push(c, c.edi);  // 0030E392 push edi
+    c.esi = 0u;  // 0030E393 xor esi, esi
+    c.edi = c.ebx + 0x3Cu;  // 0030E395 lea edi, [ebx+0x3C]
+loc_0030E398:
+    c.eax = R32(c.ebx + 0x4u);  // 0030E398 mov eax, [ebx+0x04]
+    c.ecx = R32(c.esi + c.eax * 1);  // 0030E39B mov ecx, [esi+eax*1]
+    c.edx = R32(c.ecx);  // 0030E39E mov edx, [ecx]
+    c.eax = c.esp + 0x8u;  // 0030E3A0 lea eax, [esp+0x08]
+    Push(c, c.eax);  // 0030E3A4 push eax
+    CallAt(c, R32(c.edx + 0x84u), 0x0030E3AB);  // 0030E3A5 call [edx+0x84]
+    c.ecx = R32(c.edi);  // 0030E3AB mov ecx, [edi]
+    c.eax = R32(c.eax);  // 0030E3AD mov eax, [eax]
+    c.edx = R32(c.ecx);  // 0030E3AF mov edx, [ecx]
+    Push(c, c.eax);  // 0030E3B1 push eax
+    CallAt(c, R32(c.edx + 0x90u), 0x0030E3B8);  // 0030E3B2 call [edx+0x90]
+    c.esi = c.esi + 0x4u;  // 0030E3B8 add esi, 0x04
+    c.edi = c.edi + 0x4u;  // 0030E3BB add edi, 0x04
+    if (int32_t(c.esi) < int32_t(0x14u)) goto loc_0030E398;  // 0030E3C1 jl 0x0030E398
+    c.edi = Pop(c);  // 0030E3C3 pop edi
+    c.esi = Pop(c);  // 0030E3C4 pop esi
+    c.ecx = Pop(c);  // 0030E3C5 pop ecx
+    return Ret(c);  // 0030E3C6 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(0030E390) { decomp::GameplayMenu_UpdateLabelColors(ctx); }

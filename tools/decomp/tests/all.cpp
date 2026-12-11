@@ -55,3 +55,4 @@
 #include "a1_r33.h"
 #include "a1_r34.h"
 #include "a3_r1.h"
+#include "a3_r2.h"

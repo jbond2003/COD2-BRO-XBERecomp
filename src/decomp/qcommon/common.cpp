@@ -10449,3 +10449,42 @@ void AtExit_LocStrings(X86Context& c) {
 }  // namespace decomp
 
 DECOMP_FUNC(00379950) { decomp::AtExit_LocStrings(ctx); }
+
+// ---- a3 round 2 ----
+// Agent 3, round 2: small functions of 0x1E0000 and above: the at-exit of a string vector.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r2.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// AtExit_StringVector_9600fc (003799C0): at exit: the strings of the vector 0x9600FC destroyed and its buffer freed (Z_Free), then the vector cleared
+void AtExit_StringVector_9600fc(X86Context& c) {
+    Push(c, c.ecx);  // 003799C0 push ecx
+    c.eax = R32(0x9600FCu);  // 003799C1 mov eax, [0x009600FC]
+    if (c.eax != 0) {  // 003799C8 jz 0x003799EA
+        c.ecx = R32(c.esp);  // 003799CA mov ecx, [esp]
+        Push(c, c.edi);  // 003799CD push edi
+        c.edi = R32(0x960100u);  // 003799CE mov edi, [0x00960100]
+        Push(c, c.ecx);  // 003799D4 push ecx
+        CallAt(c, 0x00023510, 0x003799DA);  // 003799D5 call 0x00023510
+        c.edx = R32(0x9600FCu);  // 003799DA mov edx, [0x009600FC]
+        Push(c, c.edx);  // 003799E0 push edx
+        CallAt(c, 0x000428D0, 0x003799E6);  // 003799E1 call 0x000428D0
+        c.esp = c.esp + 0x8u;  // 003799E6 add esp, 0x08
+        c.edi = Pop(c);  // 003799E9 pop edi
+    }
+    W32(0x9600FCu, 0x0u);  // 003799EA mov dword ptr [0x009600FC], 0x00
+    W32(0x960100u, 0x0u);  // 003799F4 mov dword ptr [0x00960100], 0x00
+    W32(0x960104u, 0x0u);  // 003799FE mov dword ptr [0x00960104], 0x00
+    c.ecx = Pop(c);  // 00379A08 pop ecx
+    return Ret(c);  // 00379A09 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(003799C0) { decomp::AtExit_StringVector_9600fc(ctx); }
