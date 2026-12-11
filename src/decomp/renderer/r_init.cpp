@@ -206,3 +206,94 @@ void SceneFX_Init(X86Context& c) {
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002C03E0) { decomp::SceneFX_Init(ctx); }
+
+// ---- a3 round 3 ----
+// Agent 3, round 3: game functions of 0x1E0000 and above: the zone simple instances.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r3.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// Zone_FreeSimpleInstances (002C0310): frees a zone's simple instance lists in its memory context
+void Zone_FreeSimpleInstances(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.esp = c.esp - 0x8u;  // 002C0310 sub esp, 0x08
+    Push(c, c.ebx);  // 002C0313 push ebx
+    Push(c, c.ebp);  // 002C0314 push ebp
+    c.ebp = R32(c.esp + 0x18u);  // 002C0315 mov ebp, [esp+0x18]
+    ua = c.ebp; ub = 0xFFFFFFFFu;
+    Push(c, c.esi);  // 002C031C push esi
+    Push(c, c.edi);  // 002C031D push edi
+    if (ua != ub) {  // 002C031E jz 0x002C0344
+        SetLow8(c.eax, uint32_t(R8(0x95F5D0u)));  // 002C0320 mov al, byte ptr [0x0095F5D0]
+        c.esi = R32(0x95F638u);  // 002C0325 mov esi, [0x0095F638]
+        c.edi = c.ebp;  // 002C032B mov edi, ebp
+        W8(0x95F5D1u, uint8_t(0x0u));  // 002C032D mov byte ptr [0x0095F5D1], 0x00
+        W8(0x95F5D0u, uint8_t(0x1u));  // 002C0334 mov byte ptr [0x0095F5D0], 0x01
+        W8(c.esp + 0x14u, uint8_t((c.eax & 0xFF)));  // 002C033B mov byte ptr [esp+0x14], al
+        CallAt(c, 0x0028F6C0, 0x002C0344);  // 002C033F call 0x0028F6C0
+    }
+    c.eax = R32(c.esp + 0x1Cu);  // 002C0344 mov eax, [esp+0x1C]
+    c.edi = R32(c.eax + c.ebp * 4 + 0x4u);  // 002C0348 mov edi, [eax+ebp*4+0x04]
+    c.eax = R32(c.edi + 0x20u);  // 002C034C mov eax, [edi+0x20]
+    c.ebx = 0u;  // 002C034F xor ebx, ebx
+    if (int32_t(c.eax) == 0) goto loc_002C03AC;  // 002C0353 jbe 0x002C03AC
+loc_002C0355:
+    ua = c.ebx; ub = R32(c.edi + 0x20u);
+    c.eax = c.ebx;  // 002C0358 mov eax, ebx
+    if (ua >= ub) {  // 002C035A jb 0x002C035E
+        c.eax = 0u;  // 002C035C xor eax, eax
+    }
+    c.ecx = R32(c.edi + 0x24u);  // 002C035E mov ecx, [edi+0x24]
+    c.eax = c.eax << 4u;  // 002C0361 shl eax, 0x04
+    c.esi = R32(c.ecx + c.eax * 1 + 0x4u);  // 002C0364 mov esi, [ecx+eax*1+0x04]
+    if (c.esi == 0) goto loc_002C038D;  // 002C036A jz 0x002C038D
+    c.esp = c.esp;  // 002C036C lea esp, [esp]
+loc_002C0370:
+    c.ebp = R32(c.esi + 0x14u);  // 002C0370 mov ebp, [esi+0x14]
+    c.ecx = c.esi;  // 002C0373 mov ecx, esi
+    CallAt(c, 0x00046360, 0x002C037A);  // 002C0375 call 0x00046360
+    Push(c, c.esi);  // 002C037A push esi
+    CallAt(c, 0x000939B0, 0x002C0380);  // 002C037B call 0x000939B0
+    c.esp = c.esp + 0x4u;  // 002C0380 add esp, 0x04
+    ua = c.ebp;
+    c.esi = c.ebp;  // 002C0385 mov esi, ebp
+    if (ua != 0) goto loc_002C0370;  // 002C0387 jnz 0x002C0370
+    c.ebp = R32(c.esp + 0x20u);  // 002C0389 mov ebp, [esp+0x20]
+loc_002C038D:
+    ua = c.ebx; ub = R32(c.edi + 0x20u);
+    c.eax = c.ebx;  // 002C0390 mov eax, ebx
+    if (ua >= ub) {  // 002C0392 jb 0x002C0396
+        c.eax = 0u;  // 002C0394 xor eax, eax
+    }
+    c.edx = R32(c.edi + 0x24u);  // 002C0396 mov edx, [edi+0x24]
+    c.eax = c.eax << 4u;  // 002C0399 shl eax, 0x04
+    W32(c.edx + c.eax * 1 + 0x4u, 0x0u);  // 002C039C mov dword ptr [edx+eax*1+0x04], 0x00
+    c.eax = R32(c.edi + 0x20u);  // 002C03A4 mov eax, [edi+0x20]
+    c.ebx = c.ebx + 1u;  // 002C03A7 inc ebx
+    if (c.ebx < c.eax) goto loc_002C0355;  // 002C03AA jb 0x002C0355
+loc_002C03AC:
+    c.edi = Pop(c);  // 002C03AC pop edi
+    c.esi = Pop(c);  // 002C03AD pop esi
+    ua = c.ebp; ub = 0xFFFFFFFFu;
+    c.ebp = Pop(c);  // 002C03B1 pop ebp
+    c.ebx = Pop(c);  // 002C03B2 pop ebx
+    if (ua != ub) {  // 002C03B3 jz 0x002C03D0
+        SetLow8(c.eax, uint32_t(R8(c.esp + 0x4u)));  // 002C03B5 mov al, byte ptr [esp+0x04]
+        c.edx = R32(0x95F638u);  // 002C03B9 mov edx, [0x0095F638]
+        W8(0x95F5D1u, uint8_t(0x0u));  // 002C03BF mov byte ptr [0x0095F5D1], 0x00
+        W8(0x95F5D0u, uint8_t((c.eax & 0xFF)));  // 002C03C6 mov byte ptr [0x0095F5D0], al
+        CallAt(c, 0x0028C690, 0x002C03D0);  // 002C03CB call 0x0028C690
+    }
+    c.esp = c.esp + 0x8u;  // 002C03D0 add esp, 0x08
+    return Ret(c, 0x8);  // 002C03D3 ret 0x08
+}
+}  // namespace decomp
+
+DECOMP_FUNC(002C0310) { decomp::Zone_FreeSimpleInstances(ctx); }

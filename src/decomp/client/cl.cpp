@@ -6293,3 +6293,32 @@ DECOMP_FUNC(00221EB0) { decomp::LiveMgr_StartFeatureForPadMask(ctx); }
 DECOMP_FUNC(00221FC0) { decomp::LiveMgr_StartFeatureForPadMaskEx(ctx); }
 DECOMP_FUNC(002931C0) { decomp::IN_StopRumbleBothPads(ctx); }
 DECOMP_FUNC(002BDE90) { decomp::ShakeRumble_StartByName(ctx); }
+
+// ---- a3 round 3 ----
+// Agent 3, round 3: game functions of 0x1E0000 and above: the pause into the front end.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r3.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// CL_PauseIntoFrontEnd (0032DE50): pauses into the front end: sets the pause flag (0x95F919) and its cvar, then the menu's vtable +0x0C
+void CL_PauseIntoFrontEnd(X86Context& c) {
+    Push(c, 0x1u);  // 0032DE50 push 0x01
+    Push(c, 0x82E058u);  // 0032DE52 push 0x82E058
+    Push(c, 0x82CA00u);  // 0032DE57 push 0x82CA00
+    W8(0x95F919u, uint8_t(0x1u));  // 0032DE5C mov byte ptr [0x0095F919], 0x01
+    CallAt(c, 0x0029C030, 0x0032DE68);  // 0032DE63 call 0x0029C030
+    c.eax = R32(c.esi);  // 0032DE68 mov eax, [esi]
+    c.esp = c.esp + 0xCu;  // 0032DE6A add esp, 0x0C
+    c.ecx = c.esi;  // 0032DE6D mov ecx, esi
+    return Jump(c, R32(c.eax + 0xCu));  // 0032DE6F jmp [eax+0x0C]
+}
+}  // namespace decomp
+
+DECOMP_FUNC(0032DE50) { decomp::CL_PauseIntoFrontEnd(ctx); }

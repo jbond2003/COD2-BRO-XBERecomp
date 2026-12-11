@@ -6771,3 +6771,94 @@ loc_0029268D:
 DECOMP_FUNC(0028E0B0) { decomp::Pak_HasZoneNamed(ctx); }
 DECOMP_FUNC(0028E610) { decomp::Pak_FindLoadedZoneEntry(ctx); }
 DECOMP_FUNC(00292650) { decomp::Stream_RunLoadHandler(ctx); }
+
+// ---- a3 round 3 ----
+// Agent 3, round 3: game functions of 0x1E0000 and above: the scene zone spawn.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r3.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// Scn_SpawnZone (002EE550): spawns a scene zone: its static models, model instances and entities, then its update groups
+void Scn_SpawnZone(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(c.esp + 0x4u);  // 002EE550 mov eax, [esp+0x04]
+    Push(c, c.ebp);  // 002EE554 push ebp
+    c.ebp = R32(c.esp + 0xCu);  // 002EE555 mov ebp, [esp+0x0C]
+    Push(c, c.esi);  // 002EE559 push esi
+    c.esi = R32(c.eax + c.ebp * 4 + 0x4u);  // 002EE55A mov esi, [eax+ebp*4+0x04]
+    c.eax = R32(c.esi + 0x18u);  // 002EE55E mov eax, [esi+0x18]
+    Push(c, c.edi);  // 002EE561 push edi
+    c.edi = 0u;  // 002EE562 xor edi, edi
+    if (int32_t(c.eax) == 0) goto loc_002EE594;  // 002EE566 jbe 0x002EE594
+    Push(c, c.ebx);  // 002EE568 push ebx
+    c.esp = c.esp;  // 002EE569 lea esp, [esp]
+loc_002EE570:
+    ua = c.edi; ub = R32(c.esi + 0x18u);
+    c.ebx = c.edi;  // 002EE573 mov ebx, edi
+    if (ua >= ub) {  // 002EE575 jb 0x002EE579
+        c.ebx = 0u;  // 002EE577 xor ebx, ebx
+    }
+    c.edx = R32(c.esi + 0x1Cu);  // 002EE579 mov edx, [esi+0x1C]
+    c.ebx = uint32_t(int32_t(c.ebx) * int32_t(0xECu));  // 002EE57C imul ebx, ebx, 0xEC
+    c.ebx = c.ebx + c.edx;  // 002EE582 add ebx, edx
+    c.ecx = c.ebp;  // 002EE584 mov ecx, ebp
+    CallAt(c, 0x002D9970, 0x002EE58B);  // 002EE586 call 0x002D9970
+    c.eax = R32(c.esi + 0x18u);  // 002EE58B mov eax, [esi+0x18]
+    c.edi = c.edi + 1u;  // 002EE58E inc edi
+    if (c.edi < c.eax) goto loc_002EE570;  // 002EE591 jb 0x002EE570
+    c.ebx = Pop(c);  // 002EE593 pop ebx
+loc_002EE594:
+    c.eax = R32(c.esi + 0x20u);  // 002EE594 mov eax, [esi+0x20]
+    c.edi = 0u;  // 002EE597 xor edi, edi
+    if (int32_t(c.eax) == 0) goto loc_002EE5C0;  // 002EE59B jbe 0x002EE5C0
+    c.ecx = c.ecx;  // 002EE59D lea ecx, [ecx]
+loc_002EE5A0:
+    ua = c.edi; ub = R32(c.esi + 0x20u);
+    c.eax = c.edi;  // 002EE5A3 mov eax, edi
+    if (ua >= ub) {  // 002EE5A5 jb 0x002EE5A9
+        c.eax = 0u;  // 002EE5A7 xor eax, eax
+    }
+    c.ecx = R32(c.esi + 0x24u);  // 002EE5A9 mov ecx, [esi+0x24]
+    c.eax = c.eax << 4u;  // 002EE5AC shl eax, 0x04
+    c.eax = c.eax + c.ecx;  // 002EE5AF add eax, ecx
+    Push(c, c.eax);  // 002EE5B1 push eax
+    Push(c, c.ebp);  // 002EE5B2 push ebp
+    CallAt(c, 0x002D90F0, 0x002EE5B8);  // 002EE5B3 call 0x002D90F0
+    c.eax = R32(c.esi + 0x20u);  // 002EE5B8 mov eax, [esi+0x20]
+    c.edi = c.edi + 1u;  // 002EE5BB inc edi
+    if (c.edi < c.eax) goto loc_002EE5A0;  // 002EE5BE jb 0x002EE5A0
+loc_002EE5C0:
+    c.eax = R32(0x92BDF0u);  // 002EE5C0 mov eax, [0x0092BDF0]
+    if (c.eax != 0x2u) {  // 002EE5C8 jz 0x002EE5CF
+        if (c.eax != 0x5u) goto loc_002EE5EC;  // 002EE5CD jnz 0x002EE5EC
+    }
+    c.eax = R32(c.esi + 0x10u);  // 002EE5CF mov eax, [esi+0x10]
+    c.edi = 0u;  // 002EE5D2 xor edi, edi
+    if (int32_t(c.eax) == 0) goto loc_002EE5EC;  // 002EE5D6 jbe 0x002EE5EC
+loc_002EE5D8:
+    c.edx = R32(c.esp + 0x10u);  // 002EE5D8 mov edx, [esp+0x10]
+    Push(c, c.ebp);  // 002EE5DC push ebp
+    c.ecx = c.edi;  // 002EE5DD mov ecx, edi
+    CallAt(c, 0x002EDF30, 0x002EE5E4);  // 002EE5DF call 0x002EDF30
+    c.eax = R32(c.esi + 0x10u);  // 002EE5E4 mov eax, [esi+0x10]
+    c.edi = c.edi + 1u;  // 002EE5E7 inc edi
+    if (c.edi < c.eax) goto loc_002EE5D8;  // 002EE5EA jb 0x002EE5D8
+loc_002EE5EC:
+    c.ecx = R32(c.esp + 0x10u);  // 002EE5EC mov ecx, [esp+0x10]
+    c.edx = c.esi;  // 002EE5F0 mov edx, esi
+    CallAt(c, 0x002B8D40, 0x002EE5F7);  // 002EE5F2 call 0x002B8D40
+    c.edi = Pop(c);  // 002EE5F7 pop edi
+    c.esi = Pop(c);  // 002EE5F8 pop esi
+    c.ebp = Pop(c);  // 002EE5F9 pop ebp
+    return Ret(c, 0x8);  // 002EE5FA ret 0x08
+}
+}  // namespace decomp
+
+DECOMP_FUNC(002EE550) { decomp::Scn_SpawnZone(ctx); }
