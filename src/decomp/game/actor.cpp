@@ -20765,3 +20765,453 @@ DECOMP_FUNC(001FB330) { decomp::Actor_DefaultPain(ctx); }
 DECOMP_FUNC(001FB380) { decomp::Actor_DefaultFinish(ctx); }
 DECOMP_FUNC(001FBEC0) { decomp::Actor_Callback348Stub(ctx); }
 DECOMP_FUNC(001FD2A0) { decomp::Actor_DefaultSlot5(ctx); }
+
+// ---- a1 round 2 ----
+// Agent 1, round 2: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// ScrPathNode_SetTargetname (00015ED0): a path node's (handle: table 0x95F4F4, 0x80 bytes each) targetname (+0x30) set from the string argument, through the field callback 0x8D20E8 when one is set; the argument then released
+void ScrPathNode_SetTargetname(X86Context& c) {
+    uint32_t ua = 0;
+    c.edx = R32(c.esp + 0x4u);  // 00015ED0 mov edx, [esp+0x04]
+    if ((c.edx & 0xFFFF) == 0) goto loc_00015F40;  // 00015ED7 jz 0x00015F40
+    if ((c.edx & 0xFFFF) == 0xFFFFu) goto loc_00015F40;  // 00015EDE jz 0x00015F40
+    c.ecx = R32(0x95F4F4u);  // 00015EE0 mov ecx, [0x0095F4F4]
+    c.eax = 0u;  // 00015EE6 xor eax, eax
+    SetLow16(c.eax, (c.edx & 0xFFFF));  // 00015EE8 mov ax, dx
+    SetLow16(c.eax, (c.eax & 0xFFFF) >> 9u);  // 00015EEB shr ax, 0x09
+    c.eax = c.eax - 1u;  // 00015EEF dec eax
+    c.eax = (c.eax & 0xFFFF);  // 00015EF0 movzx eax, ax
+    c.ecx = R32(c.ecx + c.eax * 4 + 0x8u);  // 00015EF3 mov ecx, [ecx+eax*4+0x08]
+    if (c.ecx == 0) goto loc_00015F40;  // 00015EF9 jz 0x00015F40
+    c.eax = c.edx;  // 00015EFB mov eax, edx
+    c.eax = c.eax & 0x1FFu;  // 00015EFD and eax, 0x1FF
+    Push(c, c.esi);  // 00015F02 push esi
+    c.esi = R32(c.ecx + 0x10u);  // 00015F03 mov esi, [ecx+0x10]
+    c.eax = c.eax << 7u;  // 00015F06 shl eax, 0x07
+    c.eax = c.eax + c.esi;  // 00015F09 add eax, esi
+    ua = c.eax;
+    c.esi = Pop(c);  // 00015F0B pop esi
+    if (ua == 0) goto loc_00015F40;  // 00015F0C jz 0x00015F40
+    if (c.edx == 0xFFFFFFFFu) goto loc_00015F40;  // 00015F11 jz 0x00015F40
+    c.ecx = R32(0x8D20E8u);  // 00015F13 mov ecx, [0x008D20E8]
+    if (c.ecx != 0) {  // 00015F1B jz 0x00015F33
+        c.edx = c.esp + 0x8u;  // 00015F1D lea edx, [esp+0x08]
+        Push(c, c.edx);  // 00015F21 push edx
+        Push(c, 0x30u);  // 00015F22 push 0x30
+        Push(c, c.eax);  // 00015F24 push eax
+        CallAt(c, c.ecx, 0x00015F27);  // 00015F25 call ecx
+        c.esp = c.esp + 0xCu;  // 00015F27 add esp, 0x0C
+        c.ecx = c.esp + 0x8u;  // 00015F2A lea ecx, [esp+0x08]
+        return Jump(c, 0x0011D640);  // 00015F2E jmp 0x0011D640
+    }
+    c.ecx = c.esp + 0x8u;  // 00015F33 lea ecx, [esp+0x08]
+    Push(c, c.ecx);  // 00015F37 push ecx
+    c.ecx = c.eax + 0x30u;  // 00015F38 lea ecx, [eax+0x30]
+    CallAt(c, 0x0011D600, 0x00015F40);  // 00015F3B call 0x0011D600
+loc_00015F40:
+    c.ecx = c.esp + 0x8u;  // 00015F40 lea ecx, [esp+0x08]
+    return Jump(c, 0x0011D640);  // 00015F44 jmp 0x0011D640
+}
+
+// ScrPathNode_SetTarget (00016010): a path node's target string set from the string argument (through the field callback 0x8D20E8 when set); the argument then released
+void ScrPathNode_SetTarget(X86Context& c) {
+    uint32_t ua = 0;
+    c.edx = R32(c.esp + 0x4u);  // 00016010 mov edx, [esp+0x04]
+    if ((c.edx & 0xFFFF) == 0) goto loc_00016080;  // 00016017 jz 0x00016080
+    if ((c.edx & 0xFFFF) == 0xFFFFu) goto loc_00016080;  // 0001601E jz 0x00016080
+    c.ecx = R32(0x95F4F4u);  // 00016020 mov ecx, [0x0095F4F4]
+    c.eax = 0u;  // 00016026 xor eax, eax
+    SetLow16(c.eax, (c.edx & 0xFFFF));  // 00016028 mov ax, dx
+    SetLow16(c.eax, (c.eax & 0xFFFF) >> 9u);  // 0001602B shr ax, 0x09
+    c.eax = c.eax - 1u;  // 0001602F dec eax
+    c.eax = (c.eax & 0xFFFF);  // 00016030 movzx eax, ax
+    c.ecx = R32(c.ecx + c.eax * 4 + 0x8u);  // 00016033 mov ecx, [ecx+eax*4+0x08]
+    if (c.ecx == 0) goto loc_00016080;  // 00016039 jz 0x00016080
+    c.eax = c.edx;  // 0001603B mov eax, edx
+    c.eax = c.eax & 0x1FFu;  // 0001603D and eax, 0x1FF
+    Push(c, c.esi);  // 00016042 push esi
+    c.esi = R32(c.ecx + 0x10u);  // 00016043 mov esi, [ecx+0x10]
+    c.eax = c.eax << 7u;  // 00016046 shl eax, 0x07
+    c.eax = c.eax + c.esi;  // 00016049 add eax, esi
+    ua = c.eax;
+    c.esi = Pop(c);  // 0001604B pop esi
+    if (ua == 0) goto loc_00016080;  // 0001604C jz 0x00016080
+    if (c.edx == 0xFFFFFFFFu) goto loc_00016080;  // 00016051 jz 0x00016080
+    c.ecx = R32(0x8D20E8u);  // 00016053 mov ecx, [0x008D20E8]
+    if (c.ecx != 0) {  // 0001605B jz 0x00016073
+        c.edx = c.esp + 0x8u;  // 0001605D lea edx, [esp+0x08]
+        Push(c, c.edx);  // 00016061 push edx
+        Push(c, 0x38u);  // 00016062 push 0x38
+        Push(c, c.eax);  // 00016064 push eax
+        CallAt(c, c.ecx, 0x00016067);  // 00016065 call ecx
+        c.esp = c.esp + 0xCu;  // 00016067 add esp, 0x0C
+        c.ecx = c.esp + 0x8u;  // 0001606A lea ecx, [esp+0x08]
+        return Jump(c, 0x0011D640);  // 0001606E jmp 0x0011D640
+    }
+    c.ecx = c.esp + 0x8u;  // 00016073 lea ecx, [esp+0x08]
+    Push(c, c.ecx);  // 00016077 push ecx
+    c.ecx = c.eax + 0x38u;  // 00016078 lea ecx, [eax+0x38]
+    CallAt(c, 0x0011D600, 0x00016080);  // 0001607B call 0x0011D600
+loc_00016080:
+    c.ecx = c.esp + 0x8u;  // 00016080 lea ecx, [esp+0x08]
+    return Jump(c, 0x0011D640);  // 00016084 jmp 0x0011D640
+}
+
+// ScrPathNode_SetAnimscript (00016150): a path node's animscript string set from the string argument (through the field callback 0x8D20E8 when set); the argument then released
+void ScrPathNode_SetAnimscript(X86Context& c) {
+    uint32_t ua = 0;
+    c.edx = R32(c.esp + 0x4u);  // 00016150 mov edx, [esp+0x04]
+    if ((c.edx & 0xFFFF) == 0) goto loc_000161C0;  // 00016157 jz 0x000161C0
+    if ((c.edx & 0xFFFF) == 0xFFFFu) goto loc_000161C0;  // 0001615E jz 0x000161C0
+    c.ecx = R32(0x95F4F4u);  // 00016160 mov ecx, [0x0095F4F4]
+    c.eax = 0u;  // 00016166 xor eax, eax
+    SetLow16(c.eax, (c.edx & 0xFFFF));  // 00016168 mov ax, dx
+    SetLow16(c.eax, (c.eax & 0xFFFF) >> 9u);  // 0001616B shr ax, 0x09
+    c.eax = c.eax - 1u;  // 0001616F dec eax
+    c.eax = (c.eax & 0xFFFF);  // 00016170 movzx eax, ax
+    c.ecx = R32(c.ecx + c.eax * 4 + 0x8u);  // 00016173 mov ecx, [ecx+eax*4+0x08]
+    if (c.ecx == 0) goto loc_000161C0;  // 00016179 jz 0x000161C0
+    c.eax = c.edx;  // 0001617B mov eax, edx
+    c.eax = c.eax & 0x1FFu;  // 0001617D and eax, 0x1FF
+    Push(c, c.esi);  // 00016182 push esi
+    c.esi = R32(c.ecx + 0x10u);  // 00016183 mov esi, [ecx+0x10]
+    c.eax = c.eax << 7u;  // 00016186 shl eax, 0x07
+    c.eax = c.eax + c.esi;  // 00016189 add eax, esi
+    ua = c.eax;
+    c.esi = Pop(c);  // 0001618B pop esi
+    if (ua == 0) goto loc_000161C0;  // 0001618C jz 0x000161C0
+    if (c.edx == 0xFFFFFFFFu) goto loc_000161C0;  // 00016191 jz 0x000161C0
+    c.ecx = R32(0x8D20E8u);  // 00016193 mov ecx, [0x008D20E8]
+    if (c.ecx != 0) {  // 0001619B jz 0x000161B3
+        c.edx = c.esp + 0x8u;  // 0001619D lea edx, [esp+0x08]
+        Push(c, c.edx);  // 000161A1 push edx
+        Push(c, 0x3Cu);  // 000161A2 push 0x3C
+        Push(c, c.eax);  // 000161A4 push eax
+        CallAt(c, c.ecx, 0x000161A7);  // 000161A5 call ecx
+        c.esp = c.esp + 0xCu;  // 000161A7 add esp, 0x0C
+        c.ecx = c.esp + 0x8u;  // 000161AA lea ecx, [esp+0x08]
+        return Jump(c, 0x0011D640);  // 000161AE jmp 0x0011D640
+    }
+    c.ecx = c.esp + 0x8u;  // 000161B3 lea ecx, [esp+0x08]
+    Push(c, c.ecx);  // 000161B7 push ecx
+    c.ecx = c.eax + 0x3Cu;  // 000161B8 lea ecx, [eax+0x3C]
+    CallAt(c, 0x0011D600, 0x000161C0);  // 000161BB call 0x0011D600
+loc_000161C0:
+    c.ecx = c.esp + 0x8u;  // 000161C0 lea ecx, [esp+0x08]
+    return Jump(c, 0x0011D640);  // 000161C4 jmp 0x0011D640
+}
+
+// ScrPathNode_SetScriptNoteworthy (00016290): a path node's script_noteworthy string set from the string argument (through the field callback 0x8D20E8 when set); the argument then released
+void ScrPathNode_SetScriptNoteworthy(X86Context& c) {
+    uint32_t ua = 0;
+    c.edx = R32(c.esp + 0x4u);  // 00016290 mov edx, [esp+0x04]
+    if ((c.edx & 0xFFFF) == 0) goto loc_00016300;  // 00016297 jz 0x00016300
+    if ((c.edx & 0xFFFF) == 0xFFFFu) goto loc_00016300;  // 0001629E jz 0x00016300
+    c.ecx = R32(0x95F4F4u);  // 000162A0 mov ecx, [0x0095F4F4]
+    c.eax = 0u;  // 000162A6 xor eax, eax
+    SetLow16(c.eax, (c.edx & 0xFFFF));  // 000162A8 mov ax, dx
+    SetLow16(c.eax, (c.eax & 0xFFFF) >> 9u);  // 000162AB shr ax, 0x09
+    c.eax = c.eax - 1u;  // 000162AF dec eax
+    c.eax = (c.eax & 0xFFFF);  // 000162B0 movzx eax, ax
+    c.ecx = R32(c.ecx + c.eax * 4 + 0x8u);  // 000162B3 mov ecx, [ecx+eax*4+0x08]
+    if (c.ecx == 0) goto loc_00016300;  // 000162B9 jz 0x00016300
+    c.eax = c.edx;  // 000162BB mov eax, edx
+    c.eax = c.eax & 0x1FFu;  // 000162BD and eax, 0x1FF
+    Push(c, c.esi);  // 000162C2 push esi
+    c.esi = R32(c.ecx + 0x10u);  // 000162C3 mov esi, [ecx+0x10]
+    c.eax = c.eax << 7u;  // 000162C6 shl eax, 0x07
+    c.eax = c.eax + c.esi;  // 000162C9 add eax, esi
+    ua = c.eax;
+    c.esi = Pop(c);  // 000162CB pop esi
+    if (ua == 0) goto loc_00016300;  // 000162CC jz 0x00016300
+    if (c.edx == 0xFFFFFFFFu) goto loc_00016300;  // 000162D1 jz 0x00016300
+    c.ecx = R32(0x8D20E8u);  // 000162D3 mov ecx, [0x008D20E8]
+    if (c.ecx != 0) {  // 000162DB jz 0x000162F3
+        c.edx = c.esp + 0x8u;  // 000162DD lea edx, [esp+0x08]
+        Push(c, c.edx);  // 000162E1 push edx
+        Push(c, 0x34u);  // 000162E2 push 0x34
+        Push(c, c.eax);  // 000162E4 push eax
+        CallAt(c, c.ecx, 0x000162E7);  // 000162E5 call ecx
+        c.esp = c.esp + 0xCu;  // 000162E7 add esp, 0x0C
+        c.ecx = c.esp + 0x8u;  // 000162EA lea ecx, [esp+0x08]
+        return Jump(c, 0x0011D640);  // 000162EE jmp 0x0011D640
+    }
+    c.ecx = c.esp + 0x8u;  // 000162F3 lea ecx, [esp+0x08]
+    Push(c, c.ecx);  // 000162F7 push ecx
+    c.ecx = c.eax + 0x34u;  // 000162F8 lea ecx, [eax+0x34]
+    CallAt(c, 0x0011D600, 0x00016300);  // 000162FB call 0x0011D600
+loc_00016300:
+    c.ecx = c.esp + 0x8u;  // 00016300 lea ecx, [esp+0x08]
+    return Jump(c, 0x0011D640);  // 00016304 jmp 0x0011D640
+}
+
+// ScrPathNode_SetOrigin (000163D0): a path node's origin set from the vector argument (through the field callback 0x8D20E8 when set)
+void ScrPathNode_SetOrigin(X86Context& c) {
+    uint32_t ua = 0;
+    c.edx = R32(c.esp + 0x4u);  // 000163D0 mov edx, [esp+0x04]
+    if ((c.edx & 0xFFFF) == 0) goto loc_00016442;  // 000163D7 jz 0x00016442
+    if ((c.edx & 0xFFFF) == 0xFFFFu) goto loc_00016442;  // 000163DE jz 0x00016442
+    c.ecx = R32(0x95F4F4u);  // 000163E0 mov ecx, [0x0095F4F4]
+    c.eax = 0u;  // 000163E6 xor eax, eax
+    SetLow16(c.eax, (c.edx & 0xFFFF));  // 000163E8 mov ax, dx
+    SetLow16(c.eax, (c.eax & 0xFFFF) >> 9u);  // 000163EB shr ax, 0x09
+    c.eax = c.eax - 1u;  // 000163EF dec eax
+    c.eax = (c.eax & 0xFFFF);  // 000163F0 movzx eax, ax
+    c.ecx = R32(c.ecx + c.eax * 4 + 0x8u);  // 000163F3 mov ecx, [ecx+eax*4+0x08]
+    if (c.ecx == 0) goto loc_00016442;  // 000163F9 jz 0x00016442
+    c.eax = c.edx;  // 000163FB mov eax, edx
+    c.eax = c.eax & 0x1FFu;  // 000163FD and eax, 0x1FF
+    Push(c, c.esi);  // 00016402 push esi
+    c.esi = R32(c.ecx + 0x10u);  // 00016403 mov esi, [ecx+0x10]
+    c.eax = c.eax << 7u;  // 00016406 shl eax, 0x07
+    c.eax = c.eax + c.esi;  // 00016409 add eax, esi
+    ua = c.eax;
+    c.esi = Pop(c);  // 0001640B pop esi
+    if (ua == 0) goto loc_00016442;  // 0001640C jz 0x00016442
+    if (c.edx == 0xFFFFFFFFu) goto loc_00016442;  // 00016411 jz 0x00016442
+    c.ecx = R32(0x8D20E8u);  // 00016413 mov ecx, [0x008D20E8]
+    if (c.ecx != 0) {  // 0001641B jz 0x0001642B
+        c.edx = c.esp + 0x8u;  // 0001641D lea edx, [esp+0x08]
+        Push(c, c.edx);  // 00016421 push edx
+        Push(c, 0x44u);  // 00016422 push 0x44
+        Push(c, c.eax);  // 00016424 push eax
+        CallAt(c, c.ecx, 0x00016427);  // 00016425 call ecx
+        c.esp = c.esp + 0xCu;  // 00016427 add esp, 0x0C
+        return Ret(c);  // 0001642A ret
+    }
+    c.ecx = R32(c.esp + 0x8u);  // 0001642B mov ecx, [esp+0x08]
+    c.eax = c.eax + 0x44u;  // 0001642F add eax, 0x44
+    W32(c.eax, c.ecx);  // 00016432 mov [eax], ecx
+    c.edx = R32(c.esp + 0xCu);  // 00016434 mov edx, [esp+0x0C]
+    W32(c.eax + 0x4u, c.edx);  // 00016438 mov [eax+0x04], edx
+    c.ecx = R32(c.esp + 0x10u);  // 0001643B mov ecx, [esp+0x10]
+    W32(c.eax + 0x8u, c.ecx);  // 0001643F mov [eax+0x08], ecx
+loc_00016442:
+    return Ret(c);  // 00016442 ret
+}
+
+// ScrPathNode_SetRadius (00016690): a path node's radius (+0x54) set (through the field callback 0x8D20E8 when set)
+void ScrPathNode_SetRadius(X86Context& c) {
+    uint32_t ua = 0;
+    c.edx = R32(c.esp + 0x4u);  // 00016690 mov edx, [esp+0x04]
+    if ((c.edx & 0xFFFF) == 0) goto loc_000166F6;  // 00016697 jz 0x000166F6
+    if ((c.edx & 0xFFFF) == 0xFFFFu) goto loc_000166F6;  // 0001669E jz 0x000166F6
+    c.ecx = R32(0x95F4F4u);  // 000166A0 mov ecx, [0x0095F4F4]
+    c.eax = 0u;  // 000166A6 xor eax, eax
+    SetLow16(c.eax, (c.edx & 0xFFFF));  // 000166A8 mov ax, dx
+    SetLow16(c.eax, (c.eax & 0xFFFF) >> 9u);  // 000166AB shr ax, 0x09
+    c.eax = c.eax - 1u;  // 000166AF dec eax
+    c.eax = (c.eax & 0xFFFF);  // 000166B0 movzx eax, ax
+    c.ecx = R32(c.ecx + c.eax * 4 + 0x8u);  // 000166B3 mov ecx, [ecx+eax*4+0x08]
+    if (c.ecx == 0) goto loc_000166F6;  // 000166B9 jz 0x000166F6
+    c.eax = c.edx;  // 000166BB mov eax, edx
+    c.eax = c.eax & 0x1FFu;  // 000166BD and eax, 0x1FF
+    Push(c, c.esi);  // 000166C2 push esi
+    c.esi = R32(c.ecx + 0x10u);  // 000166C3 mov esi, [ecx+0x10]
+    c.eax = c.eax << 7u;  // 000166C6 shl eax, 0x07
+    c.eax = c.eax + c.esi;  // 000166C9 add eax, esi
+    ua = c.eax;
+    c.esi = Pop(c);  // 000166CB pop esi
+    if (ua == 0) goto loc_000166F6;  // 000166CC jz 0x000166F6
+    if (c.edx == 0xFFFFFFFFu) goto loc_000166F6;  // 000166D1 jz 0x000166F6
+    c.ecx = R32(0x8D20E8u);  // 000166D3 mov ecx, [0x008D20E8]
+    if (c.ecx != 0) {  // 000166DB jz 0x000166EB
+        c.edx = c.esp + 0x8u;  // 000166DD lea edx, [esp+0x08]
+        Push(c, c.edx);  // 000166E1 push edx
+        Push(c, 0x54u);  // 000166E2 push 0x54
+        Push(c, c.eax);  // 000166E4 push eax
+        CallAt(c, c.ecx, 0x000166E7);  // 000166E5 call ecx
+        c.esp = c.esp + 0xCu;  // 000166E7 add esp, 0x0C
+        return Ret(c);  // 000166EA ret
+    }
+    LoadSS(c, 0, R32(c.esp + 0x8u));  // 000166EB movss xmm0, dword ptr [esp+0x08]
+    W32(c.eax + 0x54u, c.xmm[0].u[0]);  // 000166F1 movss [eax+0x54], xmm0
+loc_000166F6:
+    return Ret(c);  // 000166F6 ret
+}
+
+// ScrPathNode_GetRadius (00016700): a path node's radius (+0x54) on the x87 stack (through the field callback 0x8D20E8 when set), else the constant 0x83EAFC
+void ScrPathNode_GetRadius(X86Context& c) {
+    uint32_t ua = 0;
+    c.edx = R32(c.esp + 0x4u);  // 00016700 mov edx, [esp+0x04]
+    if ((c.edx & 0xFFFF) == 0) goto loc_00016763;  // 00016707 jz 0x00016763
+    if ((c.edx & 0xFFFF) == 0xFFFFu) goto loc_00016763;  // 0001670E jz 0x00016763
+    c.ecx = R32(0x95F4F4u);  // 00016710 mov ecx, [0x0095F4F4]
+    c.eax = 0u;  // 00016716 xor eax, eax
+    SetLow16(c.eax, (c.edx & 0xFFFF));  // 00016718 mov ax, dx
+    SetLow16(c.eax, (c.eax & 0xFFFF) >> 9u);  // 0001671B shr ax, 0x09
+    c.eax = c.eax - 1u;  // 0001671F dec eax
+    c.eax = (c.eax & 0xFFFF);  // 00016720 movzx eax, ax
+    c.ecx = R32(c.ecx + c.eax * 4 + 0x8u);  // 00016723 mov ecx, [ecx+eax*4+0x08]
+    if (c.ecx == 0) goto loc_00016763;  // 00016729 jz 0x00016763
+    c.eax = c.edx;  // 0001672B mov eax, edx
+    c.eax = c.eax & 0x1FFu;  // 0001672D and eax, 0x1FF
+    Push(c, c.esi);  // 00016732 push esi
+    c.esi = R32(c.ecx + 0x10u);  // 00016733 mov esi, [ecx+0x10]
+    c.eax = c.eax << 7u;  // 00016736 shl eax, 0x07
+    c.eax = c.eax + c.esi;  // 00016739 add eax, esi
+    ua = c.eax;
+    c.esi = Pop(c);  // 0001673B pop esi
+    if (ua == 0) goto loc_00016763;  // 0001673C jz 0x00016763
+    if (c.edx == 0xFFFFFFFFu) goto loc_00016763;  // 00016741 jz 0x00016763
+    c.ecx = R32(0x8D20E8u);  // 00016743 mov ecx, [0x008D20E8]
+    if (c.ecx != 0) {  // 0001674B jz 0x0001675F
+        c.edx = c.esp + 0x4u;  // 0001674D lea edx, [esp+0x04]
+        Push(c, c.edx);  // 00016751 push edx
+        Push(c, 0x54u);  // 00016752 push 0x54
+        Push(c, c.eax);  // 00016754 push eax
+        CallAt(c, c.ecx, 0x00016757);  // 00016755 call ecx
+        x87_push(c, double(F(c.esp + 0x10u)));  // 00016757 fld [esp+0x10]
+        c.esp = c.esp + 0xCu;  // 0001675B add esp, 0x0C
+        return Ret(c);  // 0001675E ret
+    }
+    x87_push(c, double(F(c.eax + 0x54u)));  // 0001675F fld [eax+0x54]
+    return Ret(c);  // 00016762 ret
+loc_00016763:
+    x87_push(c, double(F(0x83EAFCu)));  // 00016763 fld [0x0083EAFC]
+    return Ret(c);  // 00016769 ret
+}
+
+// ScrPathNode_SetSpawnflags (00016770): a path node's spawnflags set (through the field callback 0x8D20E8 when set)
+void ScrPathNode_SetSpawnflags(X86Context& c) {
+    uint32_t ua = 0;
+    c.edx = R32(c.esp + 0x4u);  // 00016770 mov edx, [esp+0x04]
+    if ((c.edx & 0xFFFF) == 0) goto loc_000167D4;  // 00016777 jz 0x000167D4
+    if ((c.edx & 0xFFFF) == 0xFFFFu) goto loc_000167D4;  // 0001677E jz 0x000167D4
+    c.ecx = R32(0x95F4F4u);  // 00016780 mov ecx, [0x0095F4F4]
+    c.eax = 0u;  // 00016786 xor eax, eax
+    SetLow16(c.eax, (c.edx & 0xFFFF));  // 00016788 mov ax, dx
+    SetLow16(c.eax, (c.eax & 0xFFFF) >> 9u);  // 0001678B shr ax, 0x09
+    c.eax = c.eax - 1u;  // 0001678F dec eax
+    c.eax = (c.eax & 0xFFFF);  // 00016790 movzx eax, ax
+    c.ecx = R32(c.ecx + c.eax * 4 + 0x8u);  // 00016793 mov ecx, [ecx+eax*4+0x08]
+    if (c.ecx == 0) goto loc_000167D4;  // 00016799 jz 0x000167D4
+    c.eax = c.edx;  // 0001679B mov eax, edx
+    c.eax = c.eax & 0x1FFu;  // 0001679D and eax, 0x1FF
+    Push(c, c.esi);  // 000167A2 push esi
+    c.esi = R32(c.ecx + 0x10u);  // 000167A3 mov esi, [ecx+0x10]
+    c.eax = c.eax << 7u;  // 000167A6 shl eax, 0x07
+    c.eax = c.eax + c.esi;  // 000167A9 add eax, esi
+    ua = c.eax;
+    c.esi = Pop(c);  // 000167AB pop esi
+    if (ua == 0) goto loc_000167D4;  // 000167AC jz 0x000167D4
+    if (c.edx == 0xFFFFFFFFu) goto loc_000167D4;  // 000167B1 jz 0x000167D4
+    c.ecx = R32(0x8D20E8u);  // 000167B3 mov ecx, [0x008D20E8]
+    if (c.ecx != 0) {  // 000167BB jz 0x000167CB
+        c.edx = c.esp + 0x8u;  // 000167BD lea edx, [esp+0x08]
+        Push(c, c.edx);  // 000167C1 push edx
+        Push(c, 0x2Cu);  // 000167C2 push 0x2C
+        Push(c, c.eax);  // 000167C4 push eax
+        CallAt(c, c.ecx, 0x000167C7);  // 000167C5 call ecx
+        c.esp = c.esp + 0xCu;  // 000167C7 add esp, 0x0C
+        return Ret(c);  // 000167CA ret
+    }
+    SetLow16(c.ecx, uint32_t(R16(c.esp + 0x8u)));  // 000167CB mov cx, word ptr [esp+0x08]
+    W16(c.eax + 0x2Cu, uint16_t((c.ecx & 0xFFFF)));  // 000167D0 mov word ptr [eax+0x2C], cx
+loc_000167D4:
+    return Ret(c);  // 000167D4 ret
+}
+
+// ScrPathNode_GetSpawnflags (000167E0): a path node's 16-bit spawnflags (+0x2C) in ax (through the field callback 0x8D20E8 when set), else 0
+void ScrPathNode_GetSpawnflags(X86Context& c) {
+    uint32_t ua = 0;
+    c.edx = R32(c.esp + 0x4u);  // 000167E0 mov edx, [esp+0x04]
+    if ((c.edx & 0xFFFF) == 0) goto loc_00016845;  // 000167E7 jz 0x00016845
+    if ((c.edx & 0xFFFF) == 0xFFFFu) goto loc_00016845;  // 000167EE jz 0x00016845
+    c.ecx = R32(0x95F4F4u);  // 000167F0 mov ecx, [0x0095F4F4]
+    c.eax = 0u;  // 000167F6 xor eax, eax
+    SetLow16(c.eax, (c.edx & 0xFFFF));  // 000167F8 mov ax, dx
+    SetLow16(c.eax, (c.eax & 0xFFFF) >> 9u);  // 000167FB shr ax, 0x09
+    c.eax = c.eax - 1u;  // 000167FF dec eax
+    c.eax = (c.eax & 0xFFFF);  // 00016800 movzx eax, ax
+    c.ecx = R32(c.ecx + c.eax * 4 + 0x8u);  // 00016803 mov ecx, [ecx+eax*4+0x08]
+    if (c.ecx == 0) goto loc_00016845;  // 00016809 jz 0x00016845
+    c.eax = c.edx;  // 0001680B mov eax, edx
+    c.eax = c.eax & 0x1FFu;  // 0001680D and eax, 0x1FF
+    Push(c, c.esi);  // 00016812 push esi
+    c.esi = R32(c.ecx + 0x10u);  // 00016813 mov esi, [ecx+0x10]
+    c.eax = c.eax << 7u;  // 00016816 shl eax, 0x07
+    c.eax = c.eax + c.esi;  // 00016819 add eax, esi
+    ua = c.eax;
+    c.esi = Pop(c);  // 0001681B pop esi
+    if (ua == 0) goto loc_00016845;  // 0001681C jz 0x00016845
+    if (c.edx == 0xFFFFFFFFu) goto loc_00016845;  // 00016821 jz 0x00016845
+    c.ecx = R32(0x8D20E8u);  // 00016823 mov ecx, [0x008D20E8]
+    if (c.ecx != 0) {  // 0001682B jz 0x00016840
+        c.edx = c.esp + 0x4u;  // 0001682D lea edx, [esp+0x04]
+        Push(c, c.edx);  // 00016831 push edx
+        Push(c, 0x2Cu);  // 00016832 push 0x2C
+        Push(c, c.eax);  // 00016834 push eax
+        CallAt(c, c.ecx, 0x00016837);  // 00016835 call ecx
+        SetLow16(c.eax, uint32_t(R16(c.esp + 0x10u)));  // 00016837 mov ax, word ptr [esp+0x10]
+        c.esp = c.esp + 0xCu;  // 0001683C add esp, 0x0C
+        return Ret(c);  // 0001683F ret
+    }
+    SetLow16(c.eax, uint32_t(R16(c.eax + 0x2Cu)));  // 00016840 mov ax, word ptr [eax+0x2C]
+    return Ret(c);  // 00016844 ret
+loc_00016845:
+    SetLow16(c.eax, 0u);  // 00016845 xor ax, ax
+    return Ret(c);  // 00016848 ret
+}
+
+// ScrPathNode_SetType (00016850): a path node's type string set from the string argument (through the field callback 0x8D20E8 when set); the argument then released
+void ScrPathNode_SetType(X86Context& c) {
+    uint32_t ua = 0;
+    c.edx = R32(c.esp + 0x4u);  // 00016850 mov edx, [esp+0x04]
+    if ((c.edx & 0xFFFF) == 0) goto loc_000168C0;  // 00016857 jz 0x000168C0
+    if ((c.edx & 0xFFFF) == 0xFFFFu) goto loc_000168C0;  // 0001685E jz 0x000168C0
+    c.ecx = R32(0x95F4F4u);  // 00016860 mov ecx, [0x0095F4F4]
+    c.eax = 0u;  // 00016866 xor eax, eax
+    SetLow16(c.eax, (c.edx & 0xFFFF));  // 00016868 mov ax, dx
+    SetLow16(c.eax, (c.eax & 0xFFFF) >> 9u);  // 0001686B shr ax, 0x09
+    c.eax = c.eax - 1u;  // 0001686F dec eax
+    c.eax = (c.eax & 0xFFFF);  // 00016870 movzx eax, ax
+    c.ecx = R32(c.ecx + c.eax * 4 + 0x8u);  // 00016873 mov ecx, [ecx+eax*4+0x08]
+    if (c.ecx == 0) goto loc_000168C0;  // 00016879 jz 0x000168C0
+    c.eax = c.edx;  // 0001687B mov eax, edx
+    c.eax = c.eax & 0x1FFu;  // 0001687D and eax, 0x1FF
+    Push(c, c.esi);  // 00016882 push esi
+    c.esi = R32(c.ecx + 0x10u);  // 00016883 mov esi, [ecx+0x10]
+    c.eax = c.eax << 7u;  // 00016886 shl eax, 0x07
+    c.eax = c.eax + c.esi;  // 00016889 add eax, esi
+    ua = c.eax;
+    c.esi = Pop(c);  // 0001688B pop esi
+    if (ua == 0) goto loc_000168C0;  // 0001688C jz 0x000168C0
+    if (c.edx == 0xFFFFFFFFu) goto loc_000168C0;  // 00016891 jz 0x000168C0
+    c.ecx = R32(0x8D216Cu);  // 00016893 mov ecx, [0x008D216C]
+    if (c.ecx != 0) {  // 0001689B jz 0x000168B3
+        c.edx = c.esp + 0x8u;  // 0001689D lea edx, [esp+0x08]
+        Push(c, c.edx);  // 000168A1 push edx
+        Push(c, 0x28u);  // 000168A2 push 0x28
+        Push(c, c.eax);  // 000168A4 push eax
+        CallAt(c, c.ecx, 0x000168A7);  // 000168A5 call ecx
+        c.esp = c.esp + 0xCu;  // 000168A7 add esp, 0x0C
+        c.ecx = c.esp + 0x8u;  // 000168AA lea ecx, [esp+0x08]
+        return Jump(c, 0x0011D640);  // 000168AE jmp 0x0011D640
+    }
+    c.ecx = c.esp + 0x8u;  // 000168B3 lea ecx, [esp+0x08]
+    Push(c, c.ecx);  // 000168B7 push ecx
+    c.ecx = c.eax + 0x28u;  // 000168B8 lea ecx, [eax+0x28]
+    CallAt(c, 0x0011D600, 0x000168C0);  // 000168BB call 0x0011D600
+loc_000168C0:
+    c.ecx = c.esp + 0x8u;  // 000168C0 lea ecx, [esp+0x08]
+    return Jump(c, 0x0011D640);  // 000168C4 jmp 0x0011D640
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00015ED0) { decomp::ScrPathNode_SetTargetname(ctx); }
+DECOMP_FUNC(00016010) { decomp::ScrPathNode_SetTarget(ctx); }
+DECOMP_FUNC(00016150) { decomp::ScrPathNode_SetAnimscript(ctx); }
+DECOMP_FUNC(00016290) { decomp::ScrPathNode_SetScriptNoteworthy(ctx); }
+DECOMP_FUNC(000163D0) { decomp::ScrPathNode_SetOrigin(ctx); }
+DECOMP_FUNC(00016690) { decomp::ScrPathNode_SetRadius(ctx); }
+DECOMP_FUNC(00016700) { decomp::ScrPathNode_GetRadius(ctx); }
+DECOMP_FUNC(00016770) { decomp::ScrPathNode_SetSpawnflags(ctx); }
+DECOMP_FUNC(000167E0) { decomp::ScrPathNode_GetSpawnflags(ctx); }
+DECOMP_FUNC(00016850) { decomp::ScrPathNode_SetType(ctx); }

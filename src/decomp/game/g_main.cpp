@@ -17350,3 +17350,72 @@ DECOMP_FUNC(00015E50) { decomp::ScrHudElem_SetColorByte1(ctx); }
 DECOMP_FUNC(00015E70) { decomp::ScrHudElem_GetColorByte1(ctx); }
 DECOMP_FUNC(00015E90) { decomp::ScrHudElem_SetColorByte2(ctx); }
 DECOMP_FUNC(00015EB0) { decomp::ScrHudElem_GetColorByte2(ctx); }
+
+// ---- a1 round 2 ----
+// Agent 1, round 2: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// G_GatherEntsByIntField (00028F60): the entities of the list 0x97D370 (count 0x97D36C) whose int at the given offset equals the value appended to the list at esi (at most 0x1000)
+void G_GatherEntsByIntField(X86Context& c) {
+    Push(c, c.ebp);  // 00028F60 push ebp
+    c.ebp = R32(c.esp + 0x8u);  // 00028F61 mov ebp, [esp+0x08]
+    Push(c, c.edi);  // 00028F65 push edi
+    c.edi = R32(0x97D36Cu);  // 00028F66 mov edi, [0x0097D36C]
+    c.edx = 0x97D370u;  // 00028F6C mov edx, 0x97D370
+    c.edi = c.edi * 4 + 0x97D370u;  // 00028F71 lea edi, [edi*4+0x97D370]
+    if (c.edi == c.edx) goto loc_00028FA4;  // 00028F7A jz 0x00028FA4
+    Push(c, c.ebx);  // 00028F7C push ebx
+    c.ebx = R32(c.esp + 0x14u);  // 00028F7D mov ebx, [esp+0x14]
+loc_00028F81:
+    c.eax = R32(c.edx);  // 00028F81 mov eax, [edx]
+    if (c.eax == 0) goto loc_00028F9C;  // 00028F85 jz 0x00028F9C
+    if (R32(c.eax + c.ebp * 1) != c.ebx) goto loc_00028F9C;  // 00028F8A jnz 0x00028F9C
+    c.ecx = R32(c.esi);  // 00028F8C mov ecx, [esi]
+    if (int32_t(c.ecx) >= int32_t(0x1000u)) goto loc_00028F9C;  // 00028F94 jnl 0x00028F9C
+    W32(c.esi + c.ecx * 4 + 0x4u, c.eax);  // 00028F96 mov [esi+ecx*4+0x04], eax
+    W32(c.esi, R32(c.esi) + 1u);  // 00028F9A inc [esi]
+loc_00028F9C:
+    c.edx = c.edx + 0x4u;  // 00028F9C add edx, 0x04
+    if (c.edx != c.edi) goto loc_00028F81;  // 00028FA1 jnz 0x00028F81
+    c.ebx = Pop(c);  // 00028FA3 pop ebx
+loc_00028FA4:
+    c.edi = Pop(c);  // 00028FA4 pop edi
+    c.ebp = Pop(c);  // 00028FA5 pop ebp
+    return Ret(c);  // 00028FA6 ret
+}
+
+// G_GatherEntsByShortField (00028FB0): the entities of the list 0x97D370 whose short at the given offset equals bx appended to the list at esi (at most 0x1000)
+void G_GatherEntsByShortField(X86Context& c) {
+    Push(c, c.ebp);  // 00028FB0 push ebp
+    c.ebp = R32(c.esp + 0x8u);  // 00028FB1 mov ebp, [esp+0x08]
+    Push(c, c.edi);  // 00028FB5 push edi
+    c.edi = R32(0x97D36Cu);  // 00028FB6 mov edi, [0x0097D36C]
+    c.edx = 0x97D370u;  // 00028FBC mov edx, 0x97D370
+    c.edi = c.edi * 4 + 0x97D370u;  // 00028FC1 lea edi, [edi*4+0x97D370]
+    if (c.edi == c.edx) goto loc_00028FF3;  // 00028FCA jz 0x00028FF3
+    c.esp = c.esp;  // 00028FCC lea esp, [esp]
+loc_00028FD0:
+    c.eax = R32(c.edx);  // 00028FD0 mov eax, [edx]
+    if (c.eax == 0) goto loc_00028FEC;  // 00028FD4 jz 0x00028FEC
+    if (uint32_t(R16(c.eax + c.ebp * 1)) != (c.ebx & 0xFFFF)) goto loc_00028FEC;  // 00028FDA jnz 0x00028FEC
+    c.ecx = R32(c.esi);  // 00028FDC mov ecx, [esi]
+    if (int32_t(c.ecx) >= int32_t(0x1000u)) goto loc_00028FEC;  // 00028FE4 jnl 0x00028FEC
+    W32(c.esi + c.ecx * 4 + 0x4u, c.eax);  // 00028FE6 mov [esi+ecx*4+0x04], eax
+    W32(c.esi, R32(c.esi) + 1u);  // 00028FEA inc [esi]
+loc_00028FEC:
+    c.edx = c.edx + 0x4u;  // 00028FEC add edx, 0x04
+    if (c.edx != c.edi) goto loc_00028FD0;  // 00028FF1 jnz 0x00028FD0
+loc_00028FF3:
+    c.edi = Pop(c);  // 00028FF3 pop edi
+    c.ebp = Pop(c);  // 00028FF4 pop ebp
+    return Ret(c);  // 00028FF5 ret
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00028F60) { decomp::G_GatherEntsByIntField(ctx); }
+DECOMP_FUNC(00028FB0) { decomp::G_GatherEntsByShortField(ctx); }
