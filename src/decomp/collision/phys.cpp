@@ -19712,3 +19712,365 @@ loc_000BEE40:
 }  // namespace
 }  // namespace
 DECOMP_FUNC(000B41A0) { decomp::Phys_DestroyWorld(ctx); }
+
+// ---- a3 large ----
+// Agent 3, the large functions of 0x1E0000 and above (300+ instructions), one at a time.
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked with hand-written cases (tools/decomp/tests/a3_large.h) and the branch search (autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// Ragdoll_BodyMatrixFromBone (0022CA00): a ragdoll body's (the argument) world matrix (the 4x4 at its +0xC) from its
+// bone's (the 4x4 at its +8): the body's local axes (+0x70, +0x80, +0x90) and offset (+0xA0) put through the bone's
+// axes, the offset plus the bone's origin; then the body's point (+0x20) through the new matrix into +0x30 (ret 4)
+void Ragdoll_BodyMatrixFromBone(X86Context& c) {
+    Push(c, c.ebp);  // 0022CA00 push ebp
+    c.ebp = c.esp;  // 0022CA01 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 0022CA03 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0xA4u;  // 0022CA06 sub esp, 0xA4
+    c.edx = R32(c.ebp + 0x8u);  // 0022CA0C mov edx, [ebp+0x08]
+    c.eax = R32(c.edx + 0x8u);  // 0022CA0F mov eax, [edx+0x08]
+    c.ecx = c.edx + 0x70u;  // 0022CA12 lea ecx, [edx+0x70]
+    Push(c, c.ebx);  // 0022CA15 push ebx
+    Push(c, c.esi);  // 0022CA16 push esi
+    Push(c, c.edi);  // 0022CA17 push edi
+    c.edi = R32(c.edx + 0xCu);  // 0022CA18 mov edi, [edx+0x0C]
+    c.edx = c.ecx;  // 0022CA1B mov edx, ecx
+    c.esi = R32(c.edx);  // 0022CA1D mov esi, [edx]
+    W32(c.esp + 0x60u, c.esi);  // 0022CA1F mov [esp+0x60], esi
+    c.esi = R32(c.edx + 0x4u);  // 0022CA23 mov esi, [edx+0x04]
+    W32(c.esp + 0x64u, c.esi);  // 0022CA26 mov [esp+0x64], esi
+    c.esi = R32(c.edx + 0x8u);  // 0022CA2A mov esi, [edx+0x08]
+    c.edx = R32(c.edx + 0xCu);  // 0022CA2D mov edx, [edx+0x0C]
+    W32(c.esp + 0x6Cu, c.edx);  // 0022CA30 mov [esp+0x6C], edx
+    c.edx = c.ecx + 0x10u;  // 0022CA34 lea edx, [ecx+0x10]
+    W32(c.esp + 0x68u, c.esi);  // 0022CA37 mov [esp+0x68], esi
+    c.esi = R32(c.edx);  // 0022CA3B mov esi, [edx]
+    c.ecx = c.ecx + 0x20u;  // 0022CA3D add ecx, 0x20
+    W32(c.esp + 0x40u, c.esi);  // 0022CA40 mov [esp+0x40], esi
+    c.esi = R32(c.edx + 0x4u);  // 0022CA44 mov esi, [edx+0x04]
+    W32(c.esp + 0x44u, c.esi);  // 0022CA47 mov [esp+0x44], esi
+    c.esi = R32(c.edx + 0x8u);  // 0022CA4B mov esi, [edx+0x08]
+    c.edx = R32(c.edx + 0xCu);  // 0022CA4E mov edx, [edx+0x0C]
+    W32(c.esp + 0x4Cu, c.edx);  // 0022CA51 mov [esp+0x4C], edx
+    c.edx = R32(c.ecx);  // 0022CA55 mov edx, [ecx]
+    W32(c.esp + 0x10u, c.edx);  // 0022CA57 mov [esp+0x10], edx
+    c.edx = R32(c.ecx + 0x4u);  // 0022CA5B mov edx, [ecx+0x04]
+    W32(c.esp + 0x14u, c.edx);  // 0022CA5E mov [esp+0x14], edx
+    c.edx = R32(c.ecx + 0x8u);  // 0022CA62 mov edx, [ecx+0x08]
+    c.ecx = R32(c.ecx + 0xCu);  // 0022CA65 mov ecx, [ecx+0x0C]
+    W32(c.esp + 0x1Cu, c.ecx);  // 0022CA68 mov [esp+0x1C], ecx
+    W32(c.esp + 0x18u, c.edx);  // 0022CA6C mov [esp+0x18], edx
+    c.edx = c.eax;  // 0022CA70 mov edx, eax
+    c.ecx = R32(c.edx);  // 0022CA72 mov ecx, [edx]
+    W32(c.esp + 0x30u, c.ecx);  // 0022CA74 mov [esp+0x30], ecx
+    c.ecx = R32(c.edx + 0x4u);  // 0022CA78 mov ecx, [edx+0x04]
+    W32(c.esp + 0x34u, c.ecx);  // 0022CA7B mov [esp+0x34], ecx
+    c.ecx = R32(c.edx + 0x8u);  // 0022CA7F mov ecx, [edx+0x08]
+    c.edx = R32(c.edx + 0xCu);  // 0022CA82 mov edx, [edx+0x0C]
+    { uint32_t ea = (uint32_t)(c.esp + 0x60u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0022CA85 movaps xmm0, [esp+0x60]
+    W32(c.esp + 0x38u, c.ecx);  // 0022CA8A mov [esp+0x38], ecx
+    W32(c.esp + 0x48u, c.esi);  // 0022CA8E mov [esp+0x48], esi
+    W32(c.esp + 0x3Cu, c.edx);  // 0022CA92 mov [esp+0x3C], edx
+    c.edx = c.eax + 0x10u;  // 0022CA96 lea edx, [eax+0x10]
+    c.ecx = c.edx;  // 0022CA99 mov ecx, edx
+    c.esi = R32(c.ecx);  // 0022CA9B mov esi, [ecx]
+    W32(c.esp + 0x20u, c.esi);  // 0022CA9D mov [esp+0x20], esi
+    c.esi = R32(c.ecx + 0x4u);  // 0022CAA1 mov esi, [ecx+0x04]
+    W32(c.esp + 0x24u, c.esi);  // 0022CAA4 mov [esp+0x24], esi
+    c.esi = R32(c.ecx + 0x8u);  // 0022CAA8 mov esi, [ecx+0x08]
+    c.ecx = R32(c.ecx + 0xCu);  // 0022CAAB mov ecx, [ecx+0x0C]
+    W32(c.esp + 0x2Cu, c.ecx);  // 0022CAAE mov [esp+0x2C], ecx
+    W32(c.esp + 0x28u, c.esi);  // 0022CAB2 mov [esp+0x28], esi
+    { uint32_t ea = (uint32_t)(c.esp + 0x20u); c.xmm[3] = kernel::G<X86Xmm>(ea); }  // 0022CAB6 movaps xmm3, [esp+0x20]
+    c.ebx = c.eax + 0x20u;  // 0022CABB lea ebx, [eax+0x20]
+    c.ecx = c.ebx;  // 0022CABE mov ecx, ebx
+    c.esi = R32(c.ecx);  // 0022CAC0 mov esi, [ecx]
+    W32(c.esp + 0x50u, c.esi);  // 0022CAC2 mov [esp+0x50], esi
+    c.esi = R32(c.ecx + 0x4u);  // 0022CAC6 mov esi, [ecx+0x04]
+    W32(c.esp + 0x54u, c.esi);  // 0022CAC9 mov [esp+0x54], esi
+    c.esi = R32(c.ecx + 0x8u);  // 0022CACD mov esi, [ecx+0x08]
+    c.ecx = R32(c.ecx + 0xCu);  // 0022CAD0 mov ecx, [ecx+0x0C]
+    c.xmm[1] = c.xmm[0];  // 0022CAD3 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[2]; c.xmm[1].u[1] = a.u[2]; c.xmm[1].u[2] = b.u[2]; c.xmm[1].u[3] = b.u[2]; }  // 0022CAD6 shufps xmm1, xmm0, 0xAA
+    W32(c.esp + 0x5Cu, c.ecx);  // 0022CADA mov [esp+0x5C], ecx
+    W32(c.esp + 0x58u, c.esi);  // 0022CADE mov [esp+0x58], esi
+    { uint32_t ea = (uint32_t)(c.esp + 0x50u); c.xmm[2] = kernel::G<X86Xmm>(ea); }  // 0022CAE2 movaps xmm2, [esp+0x50]
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 0022CAE7 mulps xmm2, xmm1
+    c.xmm[1] = c.xmm[0];  // 0022CAEA movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[1]; c.xmm[1].u[1] = a.u[1]; c.xmm[1].u[2] = b.u[1]; c.xmm[1].u[3] = b.u[1]; }  // 0022CAED shufps xmm1, xmm0, 0x55
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[3].f[i], b = v.f[i]; (void)a; c.xmm[3].f[i] = a * b; } }  // 0022CAF1 mulps xmm3, xmm1
+    c.xmm[1] = c.xmm[0];  // 0022CAF4 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[0]; c.xmm[1].u[1] = a.u[0]; c.xmm[1].u[2] = b.u[0]; c.xmm[1].u[3] = b.u[0]; }  // 0022CAF7 shufps xmm1, xmm0, 0x00
+    { uint32_t ea = (uint32_t)(c.esp + 0x30u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0022CAFB movaps xmm0, [esp+0x30]
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a * b; } }  // 0022CB00 mulps xmm0, xmm1
+    { X86Xmm v = c.xmm[3]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a + b; } }  // 0022CB03 addps xmm0, xmm3
+    { X86Xmm v = c.xmm[2]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a + b; } }  // 0022CB06 addps xmm0, xmm2
+    W32(c.esp + 0x7Cu, c.edi);  // 0022CB09 mov [esp+0x7C], edi
+    { uint32_t ea = (uint32_t)(c.esp + 0x60u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 0022CB0D movaps [esp+0x60], xmm0
+    c.ecx = c.eax;  // 0022CB12 mov ecx, eax
+    c.esi = R32(c.ecx);  // 0022CB14 mov esi, [ecx]
+    W32(c.esp + 0x50u, c.esi);  // 0022CB16 mov [esp+0x50], esi
+    c.esi = R32(c.ecx + 0x4u);  // 0022CB1A mov esi, [ecx+0x04]
+    W32(c.esp + 0x54u, c.esi);  // 0022CB1D mov [esp+0x54], esi
+    c.esi = R32(c.ecx + 0x8u);  // 0022CB21 mov esi, [ecx+0x08]
+    c.ecx = R32(c.ecx + 0xCu);  // 0022CB24 mov ecx, [ecx+0x0C]
+    W32(c.esp + 0x5Cu, c.ecx);  // 0022CB27 mov [esp+0x5C], ecx
+    W32(c.esp + 0x58u, c.esi);  // 0022CB2B mov [esp+0x58], esi
+    c.ecx = c.edx;  // 0022CB2F mov ecx, edx
+    c.esi = R32(c.ecx);  // 0022CB31 mov esi, [ecx]
+    W32(c.esp + 0x20u, c.esi);  // 0022CB33 mov [esp+0x20], esi
+    c.esi = R32(c.ecx + 0x4u);  // 0022CB37 mov esi, [ecx+0x04]
+    W32(c.esp + 0x24u, c.esi);  // 0022CB3A mov [esp+0x24], esi
+    c.esi = R32(c.ecx + 0x8u);  // 0022CB3E mov esi, [ecx+0x08]
+    c.ecx = R32(c.ecx + 0xCu);  // 0022CB41 mov ecx, [ecx+0x0C]
+    W32(c.esp + 0x2Cu, c.ecx);  // 0022CB44 mov [esp+0x2C], ecx
+    W32(c.esp + 0x28u, c.esi);  // 0022CB48 mov [esp+0x28], esi
+    { uint32_t ea = (uint32_t)(c.esp + 0x20u); c.xmm[3] = kernel::G<X86Xmm>(ea); }  // 0022CB4C movaps xmm3, [esp+0x20]
+    { uint32_t ea = (uint32_t)(c.esp + 0x40u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0022CB51 movaps xmm0, [esp+0x40]
+    c.ecx = c.ebx;  // 0022CB56 mov ecx, ebx
+    c.esi = R32(c.ecx);  // 0022CB58 mov esi, [ecx]
+    W32(c.esp + 0x30u, c.esi);  // 0022CB5A mov [esp+0x30], esi
+    c.esi = R32(c.ecx + 0x4u);  // 0022CB5E mov esi, [ecx+0x04]
+    W32(c.esp + 0x34u, c.esi);  // 0022CB61 mov [esp+0x34], esi
+    c.esi = R32(c.ecx + 0x8u);  // 0022CB65 mov esi, [ecx+0x08]
+    c.ecx = R32(c.ecx + 0xCu);  // 0022CB68 mov ecx, [ecx+0x0C]
+    W32(c.esp + 0x3Cu, c.ecx);  // 0022CB6B mov [esp+0x3C], ecx
+    W32(c.esp + 0x38u, c.esi);  // 0022CB6F mov [esp+0x38], esi
+    { uint32_t ea = (uint32_t)(c.esp + 0x30u); c.xmm[2] = kernel::G<X86Xmm>(ea); }  // 0022CB73 movaps xmm2, [esp+0x30]
+    c.ecx = c.eax;  // 0022CB78 mov ecx, eax
+    c.esi = R32(c.ecx);  // 0022CB7A mov esi, [ecx]
+    W32(c.esp + 0x20u, c.esi);  // 0022CB7C mov [esp+0x20], esi
+    c.esi = R32(c.ecx + 0x4u);  // 0022CB80 mov esi, [ecx+0x04]
+    W32(c.esp + 0x24u, c.esi);  // 0022CB83 mov [esp+0x24], esi
+    c.esi = R32(c.ecx + 0x8u);  // 0022CB87 mov esi, [ecx+0x08]
+    c.ecx = R32(c.ecx + 0xCu);  // 0022CB8A mov ecx, [ecx+0x0C]
+    W32(c.esp + 0x2Cu, c.ecx);  // 0022CB8D mov [esp+0x2C], ecx
+    W32(c.esp + 0x28u, c.esi);  // 0022CB91 mov [esp+0x28], esi
+    c.ecx = c.edx;  // 0022CB95 mov ecx, edx
+    c.esi = R32(c.ecx);  // 0022CB97 mov esi, [ecx]
+    W32(c.esp + 0x30u, c.esi);  // 0022CB99 mov [esp+0x30], esi
+    c.esi = R32(c.ecx + 0x4u);  // 0022CB9D mov esi, [ecx+0x04]
+    W32(c.esp + 0x34u, c.esi);  // 0022CBA0 mov [esp+0x34], esi
+    c.esi = R32(c.ecx + 0x8u);  // 0022CBA4 mov esi, [ecx+0x08]
+    c.ecx = R32(c.ecx + 0xCu);  // 0022CBA7 mov ecx, [ecx+0x0C]
+    c.xmm[1] = c.xmm[0];  // 0022CBAA movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[2]; c.xmm[1].u[1] = a.u[2]; c.xmm[1].u[2] = b.u[2]; c.xmm[1].u[3] = b.u[2]; }  // 0022CBAD shufps xmm1, xmm0, 0xAA
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 0022CBB1 mulps xmm2, xmm1
+    W32(c.esp + 0x3Cu, c.ecx);  // 0022CBB4 mov [esp+0x3C], ecx
+    c.xmm[1] = c.xmm[0];  // 0022CBB8 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[1]; c.xmm[1].u[1] = a.u[1]; c.xmm[1].u[2] = b.u[1]; c.xmm[1].u[3] = b.u[1]; }  // 0022CBBB shufps xmm1, xmm0, 0x55
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[3].f[i], b = v.f[i]; (void)a; c.xmm[3].f[i] = a * b; } }  // 0022CBBF mulps xmm3, xmm1
+    c.xmm[1] = c.xmm[0];  // 0022CBC2 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[0]; c.xmm[1].u[1] = a.u[0]; c.xmm[1].u[2] = b.u[0]; c.xmm[1].u[3] = b.u[0]; }  // 0022CBC5 shufps xmm1, xmm0, 0x00
+    { uint32_t ea = (uint32_t)(c.esp + 0x50u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0022CBC9 movaps xmm0, [esp+0x50]
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a * b; } }  // 0022CBCE mulps xmm0, xmm1
+    W32(c.esp + 0x38u, c.esi);  // 0022CBD1 mov [esp+0x38], esi
+    c.ecx = c.ebx;  // 0022CBD5 mov ecx, ebx
+    c.esi = R32(c.ecx);  // 0022CBD7 mov esi, [ecx]
+    W32(c.esp + 0x40u, c.esi);  // 0022CBD9 mov [esp+0x40], esi
+    c.esi = R32(c.ecx + 0x4u);  // 0022CBDD mov esi, [ecx+0x04]
+    { X86Xmm v = c.xmm[3]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a + b; } }  // 0022CBE0 addps xmm0, xmm3
+    { uint32_t ea = (uint32_t)(c.esp + 0x30u); c.xmm[3] = kernel::G<X86Xmm>(ea); }  // 0022CBE3 movaps xmm3, [esp+0x30]
+    { X86Xmm v = c.xmm[2]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a + b; } }  // 0022CBE8 addps xmm0, xmm2
+    W32(c.esp + 0x44u, c.esi);  // 0022CBEB mov [esp+0x44], esi
+    c.esi = R32(c.ecx + 0x8u);  // 0022CBEF mov esi, [ecx+0x08]
+    c.ecx = R32(c.ecx + 0xCu);  // 0022CBF2 mov ecx, [ecx+0x0C]
+    { uint32_t ea = (uint32_t)(c.esp + 0x50u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 0022CBF5 movaps [esp+0x50], xmm0
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0022CBFA movaps xmm0, [esp+0x10]
+    c.xmm[1] = c.xmm[0];  // 0022CBFF movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[2]; c.xmm[1].u[1] = a.u[2]; c.xmm[1].u[2] = b.u[2]; c.xmm[1].u[3] = b.u[2]; }  // 0022CC02 shufps xmm1, xmm0, 0xAA
+    W32(c.esp + 0x48u, c.esi);  // 0022CC06 mov [esp+0x48], esi
+    W32(c.esp + 0x4Cu, c.ecx);  // 0022CC0A mov [esp+0x4C], ecx
+    { uint32_t ea = (uint32_t)(c.esp + 0x40u); c.xmm[2] = kernel::G<X86Xmm>(ea); }  // 0022CC0E movaps xmm2, [esp+0x40]
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 0022CC13 mulps xmm2, xmm1
+    c.xmm[1] = c.xmm[0];  // 0022CC16 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[1]; c.xmm[1].u[1] = a.u[1]; c.xmm[1].u[2] = b.u[1]; c.xmm[1].u[3] = b.u[1]; }  // 0022CC19 shufps xmm1, xmm0, 0x55
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[3].f[i], b = v.f[i]; (void)a; c.xmm[3].f[i] = a * b; } }  // 0022CC1D mulps xmm3, xmm1
+    c.xmm[1] = c.xmm[0];  // 0022CC20 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[0]; c.xmm[1].u[1] = a.u[0]; c.xmm[1].u[2] = b.u[0]; c.xmm[1].u[3] = b.u[0]; }  // 0022CC23 shufps xmm1, xmm0, 0x00
+    { uint32_t ea = (uint32_t)(c.esp + 0x20u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0022CC27 movaps xmm0, [esp+0x20]
+    c.ecx = R32(c.esp + 0x60u);  // 0022CC2C mov ecx, [esp+0x60]
+    W32(c.esp + 0x80u, c.ecx);  // 0022CC30 mov [esp+0x80], ecx
+    c.ecx = R32(c.esp + 0x64u);  // 0022CC37 mov ecx, [esp+0x64]
+    W32(c.esp + 0x84u, c.ecx);  // 0022CC3B mov [esp+0x84], ecx
+    c.ecx = R32(c.esp + 0x68u);  // 0022CC42 mov ecx, [esp+0x68]
+    W32(c.esp + 0x88u, c.ecx);  // 0022CC46 mov [esp+0x88], ecx
+    c.ecx = R32(c.esp + 0x6Cu);  // 0022CC4D mov ecx, [esp+0x6C]
+    W32(c.esp + 0x8Cu, c.ecx);  // 0022CC51 mov [esp+0x8C], ecx
+    c.ecx = R32(c.esp + 0x50u);  // 0022CC58 mov ecx, [esp+0x50]
+    W32(c.esp + 0x90u, c.ecx);  // 0022CC5C mov [esp+0x90], ecx
+    c.ecx = R32(c.esp + 0x54u);  // 0022CC63 mov ecx, [esp+0x54]
+    W32(c.esp + 0x94u, c.ecx);  // 0022CC67 mov [esp+0x94], ecx
+    c.ecx = R32(c.esp + 0x58u);  // 0022CC6E mov ecx, [esp+0x58]
+    W32(c.esp + 0x98u, c.ecx);  // 0022CC72 mov [esp+0x98], ecx
+    c.ecx = R32(c.esp + 0x5Cu);  // 0022CC79 mov ecx, [esp+0x5C]
+    W32(c.esp + 0x9Cu, c.ecx);  // 0022CC7D mov [esp+0x9C], ecx
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a * b; } }  // 0022CC84 mulps xmm0, xmm1
+    { X86Xmm v = c.xmm[3]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a + b; } }  // 0022CC87 addps xmm0, xmm3
+    { X86Xmm v = c.xmm[2]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a + b; } }  // 0022CC8A addps xmm0, xmm2
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 0022CC8D movaps [esp+0x10], xmm0
+    c.ecx = R32(c.esp + 0x10u);  // 0022CC92 mov ecx, [esp+0x10]
+    W32(c.esp + 0xA0u, c.ecx);  // 0022CC96 mov [esp+0xA0], ecx
+    c.ecx = R32(c.esp + 0x14u);  // 0022CC9D mov ecx, [esp+0x14]
+    W32(c.esp + 0xA4u, c.ecx);  // 0022CCA1 mov [esp+0xA4], ecx
+    c.ecx = R32(c.esp + 0x18u);  // 0022CCA8 mov ecx, [esp+0x18]
+    W32(c.esp + 0xA8u, c.ecx);  // 0022CCAC mov [esp+0xA8], ecx
+    c.ecx = R32(c.esp + 0x1Cu);  // 0022CCB3 mov ecx, [esp+0x1C]
+    W32(c.esp + 0xACu, c.ecx);  // 0022CCB7 mov [esp+0xAC], ecx
+    c.ecx = 0xCu;  // 0022CCBE mov ecx, 0x0C
+    c.esi = c.esp + 0x80u;  // 0022CCC3 lea esi, [esp+0x80]
+    x86_rep_movs(c, kernel::g_base, 4);  // 0022CCCA rep movsd
+    c.ecx = c.eax;  // 0022CCCC mov ecx, eax
+    c.esi = R32(c.ecx);  // 0022CCCE mov esi, [ecx]
+    W32(c.esp + 0x30u, c.esi);  // 0022CCD0 mov [esp+0x30], esi
+    c.esi = R32(c.ecx + 0x4u);  // 0022CCD4 mov esi, [ecx+0x04]
+    W32(c.esp + 0x34u, c.esi);  // 0022CCD7 mov [esp+0x34], esi
+    c.esi = R32(c.ecx + 0x8u);  // 0022CCDB mov esi, [ecx+0x08]
+    c.ecx = R32(c.ecx + 0xCu);  // 0022CCDE mov ecx, [ecx+0x0C]
+    W32(c.esp + 0x3Cu, c.ecx);  // 0022CCE1 mov [esp+0x3C], ecx
+    c.ecx = R32(c.edx);  // 0022CCE5 mov ecx, [edx]
+    W32(c.esp + 0x40u, c.ecx);  // 0022CCE7 mov [esp+0x40], ecx
+    c.ecx = R32(c.edx + 0x4u);  // 0022CCEB mov ecx, [edx+0x04]
+    W32(c.esp + 0x44u, c.ecx);  // 0022CCEE mov [esp+0x44], ecx
+    c.ecx = R32(c.edx + 0x8u);  // 0022CCF2 mov ecx, [edx+0x08]
+    c.edx = R32(c.edx + 0xCu);  // 0022CCF5 mov edx, [edx+0x0C]
+    W32(c.esp + 0x48u, c.ecx);  // 0022CCF8 mov [esp+0x48], ecx
+    c.ecx = R32(c.ebx);  // 0022CCFC mov ecx, [ebx]
+    W32(c.esp + 0x4Cu, c.edx);  // 0022CCFE mov [esp+0x4C], edx
+    c.edx = R32(c.ebx + 0x4u);  // 0022CD02 mov edx, [ebx+0x04]
+    { uint32_t ea = (uint32_t)(c.esp + 0x40u); c.xmm[3] = kernel::G<X86Xmm>(ea); }  // 0022CD05 movaps xmm3, [esp+0x40]
+    W32(c.esp + 0x10u, c.ecx);  // 0022CD0A mov [esp+0x10], ecx
+    c.ecx = R32(c.ebx + 0x8u);  // 0022CD0E mov ecx, [ebx+0x08]
+    c.eax = c.eax + 0x30u;  // 0022CD11 add eax, 0x30
+    W32(c.esp + 0x14u, c.edx);  // 0022CD14 mov [esp+0x14], edx
+    c.edx = R32(c.ebx + 0xCu);  // 0022CD18 mov edx, [ebx+0x0C]
+    W32(c.esp + 0x18u, c.ecx);  // 0022CD1B mov [esp+0x18], ecx
+    c.ecx = R32(c.eax);  // 0022CD1F mov ecx, [eax]
+    W32(c.esp + 0x1Cu, c.edx);  // 0022CD21 mov [esp+0x1C], edx
+    c.edx = R32(c.eax + 0x4u);  // 0022CD25 mov edx, [eax+0x04]
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); c.xmm[2] = kernel::G<X86Xmm>(ea); }  // 0022CD28 movaps xmm2, [esp+0x10]
+    W32(c.esp + 0x20u, c.ecx);  // 0022CD2D mov [esp+0x20], ecx
+    c.ecx = R32(c.eax + 0x8u);  // 0022CD31 mov ecx, [eax+0x08]
+    W32(c.esp + 0x24u, c.edx);  // 0022CD34 mov [esp+0x24], edx
+    c.edx = R32(c.eax + 0xCu);  // 0022CD38 mov edx, [eax+0x0C]
+    c.eax = R32(c.ebp + 0x8u);  // 0022CD3B mov eax, [ebp+0x08]
+    { uint32_t ea = (uint32_t)(c.eax + 0xA0u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0022CD3E movaps xmm0, [eax+0xA0]
+    c.eax = c.eax + 0x70u;  // 0022CD45 add eax, 0x70
+    c.xmm[1] = c.xmm[0];  // 0022CD48 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[2]; c.xmm[1].u[1] = a.u[2]; c.xmm[1].u[2] = b.u[2]; c.xmm[1].u[3] = b.u[2]; }  // 0022CD4B shufps xmm1, xmm0, 0xAA
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 0022CD4F mulps xmm2, xmm1
+    c.xmm[1] = c.xmm[0];  // 0022CD52 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[1]; c.xmm[1].u[1] = a.u[1]; c.xmm[1].u[2] = b.u[1]; c.xmm[1].u[3] = b.u[1]; }  // 0022CD55 shufps xmm1, xmm0, 0x55
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[3].f[i], b = v.f[i]; (void)a; c.xmm[3].f[i] = a * b; } }  // 0022CD59 mulps xmm3, xmm1
+    c.xmm[1] = c.xmm[0];  // 0022CD5C movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[0]; c.xmm[1].u[1] = a.u[0]; c.xmm[1].u[2] = b.u[0]; c.xmm[1].u[3] = b.u[0]; }  // 0022CD5F shufps xmm1, xmm0, 0x00
+    W32(c.esp + 0x38u, c.esi);  // 0022CD63 mov [esp+0x38], esi
+    { uint32_t ea = (uint32_t)(c.esp + 0x30u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0022CD67 movaps xmm0, [esp+0x30]
+    W32(c.esp + 0x28u, c.ecx);  // 0022CD6C mov [esp+0x28], ecx
+    W32(c.esp + 0x2Cu, c.edx);  // 0022CD70 mov [esp+0x2C], edx
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a * b; } }  // 0022CD74 mulps xmm0, xmm1
+    { uint32_t ea = (uint32_t)(c.esp + 0x20u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 0022CD77 movaps xmm1, [esp+0x20]
+    c.eax = R32(c.esp + 0x7Cu);  // 0022CD7C mov eax, [esp+0x7C]
+    { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a + b; } }  // 0022CD80 addps xmm1, xmm0
+    { X86Xmm v = c.xmm[3]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a + b; } }  // 0022CD83 addps xmm1, xmm3
+    { X86Xmm v = c.xmm[2]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a + b; } }  // 0022CD86 addps xmm1, xmm2
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 0022CD89 movaps [esp+0x10], xmm1
+    c.ecx = R32(c.esp + 0x10u);  // 0022CD8E mov ecx, [esp+0x10]
+    c.edx = R32(c.esp + 0x14u);  // 0022CD92 mov edx, [esp+0x14]
+    c.eax = c.eax + 0x30u;  // 0022CD96 add eax, 0x30
+    W32(c.eax, c.ecx);  // 0022CD99 mov [eax], ecx
+    c.ecx = R32(c.esp + 0x18u);  // 0022CD9B mov ecx, [esp+0x18]
+    W32(c.eax + 0x4u, c.edx);  // 0022CD9F mov [eax+0x04], edx
+    c.edx = R32(c.esp + 0x1Cu);  // 0022CDA2 mov edx, [esp+0x1C]
+    W32(c.eax + 0x8u, c.ecx);  // 0022CDA6 mov [eax+0x08], ecx
+    c.ecx = R32(c.ebp + 0x8u);  // 0022CDA9 mov ecx, [ebp+0x08]
+    W32(c.eax + 0xCu, c.edx);  // 0022CDAC mov [eax+0x0C], edx
+    c.eax = c.ecx + 0x20u;  // 0022CDAF lea eax, [ecx+0x20]
+    c.edx = R32(c.eax);  // 0022CDB2 mov edx, [eax]
+    W32(c.esp + 0x10u, c.edx);  // 0022CDB4 mov [esp+0x10], edx
+    c.edx = R32(c.eax + 0x4u);  // 0022CDB8 mov edx, [eax+0x04]
+    W32(c.esp + 0x14u, c.edx);  // 0022CDBB mov [esp+0x14], edx
+    c.edx = R32(c.eax + 0x8u);  // 0022CDBF mov edx, [eax+0x08]
+    c.eax = R32(c.eax + 0xCu);  // 0022CDC2 mov eax, [eax+0x0C]
+    W32(c.esp + 0x18u, c.edx);  // 0022CDC5 mov [esp+0x18], edx
+    W32(c.esp + 0x1Cu, c.eax);  // 0022CDC9 mov [esp+0x1C], eax
+    c.eax = R32(c.ecx + 0xCu);  // 0022CDCD mov eax, [ecx+0x0C]
+    c.edx = c.eax;  // 0022CDD0 mov edx, eax
+    c.esi = R32(c.edx);  // 0022CDD2 mov esi, [edx]
+    W32(c.esp + 0x20u, c.esi);  // 0022CDD4 mov [esp+0x20], esi
+    c.esi = R32(c.edx + 0x4u);  // 0022CDD8 mov esi, [edx+0x04]
+    W32(c.esp + 0x24u, c.esi);  // 0022CDDB mov [esp+0x24], esi
+    c.esi = R32(c.edx + 0x8u);  // 0022CDDF mov esi, [edx+0x08]
+    c.edx = R32(c.edx + 0xCu);  // 0022CDE2 mov edx, [edx+0x0C]
+    W32(c.esp + 0x2Cu, c.edx);  // 0022CDE5 mov [esp+0x2C], edx
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0022CDE9 movaps xmm0, [esp+0x10]
+    c.edx = c.eax + 0x10u;  // 0022CDEE lea edx, [eax+0x10]
+    W32(c.esp + 0x28u, c.esi);  // 0022CDF1 mov [esp+0x28], esi
+    c.esi = R32(c.edx);  // 0022CDF5 mov esi, [edx]
+    W32(c.esp + 0x30u, c.esi);  // 0022CDF7 mov [esp+0x30], esi
+    c.esi = R32(c.edx + 0x4u);  // 0022CDFB mov esi, [edx+0x04]
+    W32(c.esp + 0x34u, c.esi);  // 0022CDFE mov [esp+0x34], esi
+    c.esi = R32(c.edx + 0x8u);  // 0022CE02 mov esi, [edx+0x08]
+    c.edx = R32(c.edx + 0xCu);  // 0022CE05 mov edx, [edx+0x0C]
+    W32(c.esp + 0x3Cu, c.edx);  // 0022CE08 mov [esp+0x3C], edx
+    c.edx = c.eax + 0x20u;  // 0022CE0C lea edx, [eax+0x20]
+    W32(c.esp + 0x38u, c.esi);  // 0022CE0F mov [esp+0x38], esi
+    c.esi = R32(c.edx);  // 0022CE13 mov esi, [edx]
+    { uint32_t ea = (uint32_t)(c.esp + 0x30u); c.xmm[3] = kernel::G<X86Xmm>(ea); }  // 0022CE15 movaps xmm3, [esp+0x30]
+    W32(c.esp + 0x40u, c.esi);  // 0022CE1A mov [esp+0x40], esi
+    c.esi = R32(c.edx + 0x4u);  // 0022CE1E mov esi, [edx+0x04]
+    W32(c.esp + 0x44u, c.esi);  // 0022CE21 mov [esp+0x44], esi
+    c.esi = R32(c.edx + 0x8u);  // 0022CE25 mov esi, [edx+0x08]
+    c.edx = R32(c.edx + 0xCu);  // 0022CE28 mov edx, [edx+0x0C]
+    c.eax = c.eax + 0x30u;  // 0022CE2B add eax, 0x30
+    W32(c.esp + 0x4Cu, c.edx);  // 0022CE2E mov [esp+0x4C], edx
+    c.edx = R32(c.eax);  // 0022CE32 mov edx, [eax]
+    W32(c.esp + 0x50u, c.edx);  // 0022CE34 mov [esp+0x50], edx
+    c.edx = R32(c.eax + 0x4u);  // 0022CE38 mov edx, [eax+0x04]
+    c.xmm[1] = c.xmm[0];  // 0022CE3B movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[2]; c.xmm[1].u[1] = a.u[2]; c.xmm[1].u[2] = b.u[2]; c.xmm[1].u[3] = b.u[2]; }  // 0022CE3E shufps xmm1, xmm0, 0xAA
+    W32(c.esp + 0x48u, c.esi);  // 0022CE42 mov [esp+0x48], esi
+    { uint32_t ea = (uint32_t)(c.esp + 0x40u); c.xmm[2] = kernel::G<X86Xmm>(ea); }  // 0022CE46 movaps xmm2, [esp+0x40]
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 0022CE4B mulps xmm2, xmm1
+    c.xmm[1] = c.xmm[0];  // 0022CE4E movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[1]; c.xmm[1].u[1] = a.u[1]; c.xmm[1].u[2] = b.u[1]; c.xmm[1].u[3] = b.u[1]; }  // 0022CE51 shufps xmm1, xmm0, 0x55
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[3].f[i], b = v.f[i]; (void)a; c.xmm[3].f[i] = a * b; } }  // 0022CE55 mulps xmm3, xmm1
+    W32(c.esp + 0x54u, c.edx);  // 0022CE58 mov [esp+0x54], edx
+    c.edx = R32(c.eax + 0x8u);  // 0022CE5C mov edx, [eax+0x08]
+    c.eax = R32(c.eax + 0xCu);  // 0022CE5F mov eax, [eax+0x0C]
+    c.xmm[1] = c.xmm[0];  // 0022CE62 movaps xmm1, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[0]; c.xmm[1].u[1] = a.u[0]; c.xmm[1].u[2] = b.u[0]; c.xmm[1].u[3] = b.u[0]; }  // 0022CE65 shufps xmm1, xmm0, 0x00
+    { uint32_t ea = (uint32_t)(c.esp + 0x20u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0022CE69 movaps xmm0, [esp+0x20]
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a * b; } }  // 0022CE6E mulps xmm0, xmm1
+    W32(c.esp + 0x58u, c.edx);  // 0022CE71 mov [esp+0x58], edx
+    W32(c.esp + 0x5Cu, c.eax);  // 0022CE75 mov [esp+0x5C], eax
+    { uint32_t ea = (uint32_t)(c.esp + 0x50u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 0022CE79 movaps xmm1, [esp+0x50]
+    { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a + b; } }  // 0022CE7E addps xmm1, xmm0
+    { X86Xmm v = c.xmm[3]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a + b; } }  // 0022CE81 addps xmm1, xmm3
+    { X86Xmm v = c.xmm[2]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a + b; } }  // 0022CE84 addps xmm1, xmm2
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 0022CE87 movaps [esp+0x10], xmm1
+    c.edx = R32(c.esp + 0x10u);  // 0022CE8C mov edx, [esp+0x10]
+    c.ecx = c.ecx + 0x30u;  // 0022CE90 add ecx, 0x30
+    c.eax = R32(c.esp + 0x14u);  // 0022CE93 mov eax, [esp+0x14]
+    W32(c.ecx, c.edx);  // 0022CE97 mov [ecx], edx
+    c.edx = R32(c.esp + 0x18u);  // 0022CE99 mov edx, [esp+0x18]
+    W32(c.ecx + 0x4u, c.eax);  // 0022CE9D mov [ecx+0x04], eax
+    c.eax = R32(c.esp + 0x1Cu);  // 0022CEA0 mov eax, [esp+0x1C]
+    c.edi = Pop(c);  // 0022CEA4 pop edi
+    W32(c.ecx + 0x8u, c.edx);  // 0022CEA5 mov [ecx+0x08], edx
+    c.esi = Pop(c);  // 0022CEA8 pop esi
+    W32(c.ecx + 0xCu, c.eax);  // 0022CEA9 mov [ecx+0x0C], eax
+    c.ebx = Pop(c);  // 0022CEAC pop ebx
+    c.esp = c.ebp;  // 0022CEAD mov esp, ebp
+    c.ebp = Pop(c);  // 0022CEAF pop ebp
+    return Ret(c, 0x4);  // 0022CEB0 ret 0x04
+}
+}  // namespace decomp
+
+DECOMP_FUNC(0022CA00) { decomp::Ragdoll_BodyMatrixFromBone(ctx); }

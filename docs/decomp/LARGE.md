@@ -26,7 +26,6 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x0020D430 | Actor_UpdateAimBlend | 397 | an actor's aim blend: anim tree creation and weights |
 | 0x0020DA90 | FUN_0020da90 | 426 | capsule and point traces for the ground tilt, through cached candidates |
 | 0x0020ED10 | ActorMove_StepSlideMove | 407 | an actor's step and slide move: repeated capsule traces |
-| 0x00210150 | G_ComputeGroundTilt | 343 | an entity's ground tilt from several capsule traces |
 | 0x00212A20 | Actor_MoveOutOfTheWay | 511 | an actor stepping aside: root anim delta, random choices and movement runs |
 | 0x00213850 | Path_StartLookahead | 353 | a path's first lookahead point along its segments |
 | 0x0021A260 | Actor_MoveAlongPath | 449 | moves an actor along its path: lookahead, movement runs and path ends |
@@ -68,10 +67,6 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x00326F20 | FE_SetupBonusCharactersMenu | 433 | builds the bonus characters menu: allocates texts and quads |
 | 0x00328210 | FE_SetupControllerConfigMenu | 393 | builds the controller config menu: allocates texts |
 | 0x00332390 | UIPicture_LoadMesh | 532 | loads a UI picture's mesh: allocates quads |
-| 0x0022CA00 | FUN_0022ca00 | 341 | SIMD ragdoll maths |
-| 0x00286DA0 | CG_OffsetAltTankCamView | 327 | the tank's alternate camera view from its tag and a trace |
-| 0x002D14B0 | FUN_002d14b0 | 340 | a box tree walk with a stack (collision) |
-| 0x002EB610 | FUN_002eb610 | 316 | player move traces against an entity |
 | 0x001AF0A0 | BroScr_Traverse_2 | 303 | a long run of script imports and anim calls through slots and fields |
 | 0x001AF480 | BroScr_Traverse_3 | 303 | a long run of script imports and anim calls through slots and fields |
 | 0x001AF860 | BroScr_Traverse_4 | 303 | a long run of script imports and anim calls through slots and fields |
