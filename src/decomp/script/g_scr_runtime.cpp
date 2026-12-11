@@ -11484,3 +11484,203 @@ DECOMP_FUNC(00300BA0) { decomp::Scr_Call2FE3B0ByName(ctx); }
 DECOMP_FUNC(003026C0) { decomp::ScriptEnt_SetSolid(ctx); }
 DECOMP_FUNC(00302BE0) { decomp::Scr_ActorAdvanceAnimTime(ctx); }
 DECOMP_FUNC(00303080) { decomp::ScriptEnt_MoveAxis(ctx); }
+
+// ---- a1 round 1 ----
+// Agent 1, round 1: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// AeThreadFunctor4_ent_f_f_b_Invoke (0017A3A0): a script functor run: its function (+4) called with its entity, two floats and a bool (+8..+0x14)
+void AeThreadFunctor4_ent_f_f_b_Invoke(X86Context& c) {
+    c.edx = R32(c.ecx + 0x10u);  // 0017A3A0 mov edx, [ecx+0x10]
+    c.eax = 0u;  // 0017A3A3 xor eax, eax
+    SetLow8(c.eax, uint32_t(R8(c.ecx + 0x14u)));  // 0017A3A5 mov al, byte ptr [ecx+0x14]
+    Push(c, c.eax);  // 0017A3A8 push eax
+    c.eax = R32(c.ecx + 0xCu);  // 0017A3A9 mov eax, [ecx+0x0C]
+    Push(c, c.edx);  // 0017A3AC push edx
+    c.edx = R32(c.ecx + 0x8u);  // 0017A3AD mov edx, [ecx+0x08]
+    Push(c, c.eax);  // 0017A3B0 push eax
+    Push(c, c.ecx);  // 0017A3B1 push ecx
+    c.eax = c.esp;  // 0017A3B2 mov eax, esp
+    W32(c.eax, c.edx);  // 0017A3B4 mov [eax], edx
+    CallAt(c, R32(c.ecx + 0x4u), 0x0017A3B9);  // 0017A3B6 call [ecx+0x04]
+    c.esp = c.esp + 0x10u;  // 0017A3B9 add esp, 0x10
+    return Ret(c);  // 0017A3BC ret
+}
+
+// AeThreadFunctor3_ent_vec_b_Invoke (0017AB40): a script functor run: its function (+4) called with its entity (+8), vector (+0xC) and bool (+0x18)
+void AeThreadFunctor3_ent_vec_b_Invoke(X86Context& c) {
+    c.eax = 0u;  // 0017AB40 xor eax, eax
+    SetLow8(c.eax, uint32_t(R8(c.ecx + 0x18u)));  // 0017AB42 mov al, byte ptr [ecx+0x18]
+    Push(c, c.esi);  // 0017AB45 push esi
+    c.edx = c.ecx + 0xCu;  // 0017AB46 lea edx, [ecx+0x0C]
+    c.esi = R32(c.edx);  // 0017AB49 mov esi, [edx]
+    Push(c, c.eax);  // 0017AB4B push eax
+    c.esp = c.esp - 0xCu;  // 0017AB4C sub esp, 0x0C
+    c.eax = c.esp;  // 0017AB4F mov eax, esp
+    W32(c.eax, c.esi);  // 0017AB51 mov [eax], esi
+    c.esi = R32(c.edx + 0x4u);  // 0017AB53 mov esi, [edx+0x04]
+    c.edx = R32(c.edx + 0x8u);  // 0017AB56 mov edx, [edx+0x08]
+    W32(c.eax + 0x4u, c.esi);  // 0017AB59 mov [eax+0x04], esi
+    W32(c.eax + 0x8u, c.edx);  // 0017AB5C mov [eax+0x08], edx
+    c.edx = R32(c.ecx + 0x8u);  // 0017AB5F mov edx, [ecx+0x08]
+    Push(c, c.ecx);  // 0017AB62 push ecx
+    c.eax = c.esp;  // 0017AB63 mov eax, esp
+    W32(c.eax, c.edx);  // 0017AB65 mov [eax], edx
+    CallAt(c, R32(c.ecx + 0x4u), 0x0017AB6A);  // 0017AB67 call [ecx+0x04]
+    c.esp = c.esp + 0x14u;  // 0017AB6A add esp, 0x14
+    c.esi = Pop(c);  // 0017AB6D pop esi
+    return Ret(c);  // 0017AB6E ret
+}
+
+// AeThreadFunctor4_ent_ent_str_vec_DeletingDtor (0017B680): a script functor's deleting destructor: destructed (0x17B6A0) and freed through the script interface (0x92292C) when bit 0 of the flag is set
+void AeThreadFunctor4_ent_ent_str_vec_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 0017B680 push esi
+    c.esi = c.ecx;  // 0017B681 mov esi, ecx
+    CallAt(c, 0x0017B6A0, 0x0017B688);  // 0017B683 call 0x0017B6A0
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0017B68D jz 0x0017B699
+        Push(c, c.esi);  // 0017B68F push esi
+        CallAt(c, R32(0x92292Cu), 0x0017B696);  // 0017B690 call [0x0092292C]
+        c.esp = c.esp + 0x4u;  // 0017B696 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0017B699 mov eax, esi
+    c.esi = Pop(c);  // 0017B69B pop esi
+    return Ret(c, 0x4);  // 0017B69C ret 0x04
+}
+
+// AeThreadFunctor5_ent_ent_i_str_b_DeletingDtor (0017B6F0): the same with the destructor 0x17B710
+void AeThreadFunctor5_ent_ent_i_str_b_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 0017B6F0 push esi
+    c.esi = c.ecx;  // 0017B6F1 mov esi, ecx
+    CallAt(c, 0x0017B710, 0x0017B6F8);  // 0017B6F3 call 0x0017B710
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0017B6FD jz 0x0017B709
+        Push(c, c.esi);  // 0017B6FF push esi
+        CallAt(c, R32(0x92292Cu), 0x0017B706);  // 0017B700 call [0x0092292C]
+        c.esp = c.esp + 0x4u;  // 0017B706 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0017B709 mov eax, esi
+    c.esi = Pop(c);  // 0017B70B pop esi
+    return Ret(c, 0x4);  // 0017B70C ret 0x04
+}
+
+// AeThreadFunctor5_ent_vec_str_vec_f_DeletingDtor (0017B7D0): the same with the destructor 0x17B7F0
+void AeThreadFunctor5_ent_vec_str_vec_f_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 0017B7D0 push esi
+    c.esi = c.ecx;  // 0017B7D1 mov esi, ecx
+    CallAt(c, 0x0017B7F0, 0x0017B7D8);  // 0017B7D3 call 0x0017B7F0
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0017B7DD jz 0x0017B7E9
+        Push(c, c.esi);  // 0017B7DF push esi
+        CallAt(c, R32(0x92292Cu), 0x0017B7E6);  // 0017B7E0 call [0x0092292C]
+        c.esp = c.esp + 0x4u;  // 0017B7E6 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0017B7E9 mov eax, esi
+    c.esi = Pop(c);  // 0017B7EB pop esi
+    return Ret(c, 0x4);  // 0017B7EC ret 0x04
+}
+
+// AeThreadFunctor5_ent_ent_RespawnerAttributes_i_str_DeletingDtor (0017B840): the same with the destructor 0x17B860
+void AeThreadFunctor5_ent_ent_RespawnerAttributes_i_str_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 0017B840 push esi
+    c.esi = c.ecx;  // 0017B841 mov esi, ecx
+    CallAt(c, 0x0017B860, 0x0017B848);  // 0017B843 call 0x0017B860
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0017B84D jz 0x0017B859
+        Push(c, c.esi);  // 0017B84F push esi
+        CallAt(c, R32(0x92292Cu), 0x0017B856);  // 0017B850 call [0x0092292C]
+        c.esp = c.esp + 0x4u;  // 0017B856 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0017B859 mov eax, esi
+    c.esi = Pop(c);  // 0017B85B pop esi
+    return Ret(c, 0x4);  // 0017B85C ret 0x04
+}
+
+// AeThreadFunctor2_ent_RespawnerAttributes_DeletingDtor (0017B8C0): the same with the destructor 0x17B8E0
+void AeThreadFunctor2_ent_RespawnerAttributes_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 0017B8C0 push esi
+    c.esi = c.ecx;  // 0017B8C1 mov esi, ecx
+    CallAt(c, 0x0017B8E0, 0x0017B8C8);  // 0017B8C3 call 0x0017B8E0
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0017B8CD jz 0x0017B8D9
+        Push(c, c.esi);  // 0017B8CF push esi
+        CallAt(c, R32(0x92292Cu), 0x0017B8D6);  // 0017B8D0 call [0x0092292C]
+        c.esp = c.esp + 0x4u;  // 0017B8D6 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0017B8D9 mov eax, esi
+    c.esi = Pop(c);  // 0017B8DB pop esi
+    return Ret(c, 0x4);  // 0017B8DC ret 0x04
+}
+
+// AeThreadFunctor4_ent_str_i_str_DeletingDtor (0017B930): the same with the destructor 0x17B950
+void AeThreadFunctor4_ent_str_i_str_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 0017B930 push esi
+    c.esi = c.ecx;  // 0017B931 mov esi, ecx
+    CallAt(c, 0x0017B950, 0x0017B938);  // 0017B933 call 0x0017B950
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0017B93D jz 0x0017B949
+        Push(c, c.esi);  // 0017B93F push esi
+        CallAt(c, R32(0x92292Cu), 0x0017B946);  // 0017B940 call [0x0092292C]
+        c.esp = c.esp + 0x4u;  // 0017B946 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0017B949 mov eax, esi
+    c.esi = Pop(c);  // 0017B94B pop esi
+    return Ret(c, 0x4);  // 0017B94C ret 0x04
+}
+
+// AeThreadFunctor4_ent_ent_arrf_i_DeletingDtor (0017C8B0): the same with the destructor 0x17C8D0
+void AeThreadFunctor4_ent_ent_arrf_i_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 0017C8B0 push esi
+    c.esi = c.ecx;  // 0017C8B1 mov esi, ecx
+    CallAt(c, 0x0017C8D0, 0x0017C8B8);  // 0017C8B3 call 0x0017C8D0
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0017C8BD jz 0x0017C8C9
+        Push(c, c.esi);  // 0017C8BF push esi
+        CallAt(c, R32(0x92292Cu), 0x0017C8C6);  // 0017C8C0 call [0x0092292C]
+        c.esp = c.esp + 0x4u;  // 0017C8C6 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0017C8C9 mov eax, esi
+    c.esi = Pop(c);  // 0017C8CB pop esi
+    return Ret(c, 0x4);  // 0017C8CC ret 0x04
+}
+
+// AeThreadFunctor9_ent_ent_arrent_f_f_hash_hash_i_arr_DeletingDtor (0017C920): the same with the destructor 0x17C940
+void AeThreadFunctor9_ent_ent_arrent_f_f_hash_hash_i_arr_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 0017C920 push esi
+    c.esi = c.ecx;  // 0017C921 mov esi, ecx
+    CallAt(c, 0x0017C940, 0x0017C928);  // 0017C923 call 0x0017C940
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0017C92D jz 0x0017C939
+        Push(c, c.esi);  // 0017C92F push esi
+        CallAt(c, R32(0x92292Cu), 0x0017C936);  // 0017C930 call [0x0092292C]
+        c.esp = c.esp + 0x4u;  // 0017C936 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0017C939 mov eax, esi
+    c.esi = Pop(c);  // 0017C93B pop esi
+    return Ret(c, 0x4);  // 0017C93C ret 0x04
+}
+
+// AeThreadFunctor4_ent_ent_ent_arrent_DeletingDtor (0017C9A0): the same with the destructor 0x17C9C0
+void AeThreadFunctor4_ent_ent_ent_arrent_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 0017C9A0 push esi
+    c.esi = c.ecx;  // 0017C9A1 mov esi, ecx
+    CallAt(c, 0x0017C9C0, 0x0017C9A8);  // 0017C9A3 call 0x0017C9C0
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0017C9AD jz 0x0017C9B9
+        Push(c, c.esi);  // 0017C9AF push esi
+        CallAt(c, R32(0x92292Cu), 0x0017C9B6);  // 0017C9B0 call [0x0092292C]
+        c.esp = c.esp + 0x4u;  // 0017C9B6 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0017C9B9 mov eax, esi
+    c.esi = Pop(c);  // 0017C9BB pop esi
+    return Ret(c, 0x4);  // 0017C9BC ret 0x04
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(0017A3A0) { decomp::AeThreadFunctor4_ent_f_f_b_Invoke(ctx); }
+DECOMP_FUNC(0017AB40) { decomp::AeThreadFunctor3_ent_vec_b_Invoke(ctx); }
+DECOMP_FUNC(0017B680) { decomp::AeThreadFunctor4_ent_ent_str_vec_DeletingDtor(ctx); }
+DECOMP_FUNC(0017B6F0) { decomp::AeThreadFunctor5_ent_ent_i_str_b_DeletingDtor(ctx); }
+DECOMP_FUNC(0017B7D0) { decomp::AeThreadFunctor5_ent_vec_str_vec_f_DeletingDtor(ctx); }
+DECOMP_FUNC(0017B840) { decomp::AeThreadFunctor5_ent_ent_RespawnerAttributes_i_str_DeletingDtor(ctx); }
+DECOMP_FUNC(0017B8C0) { decomp::AeThreadFunctor2_ent_RespawnerAttributes_DeletingDtor(ctx); }
+DECOMP_FUNC(0017B930) { decomp::AeThreadFunctor4_ent_str_i_str_DeletingDtor(ctx); }
+DECOMP_FUNC(0017C8B0) { decomp::AeThreadFunctor4_ent_ent_arrf_i_DeletingDtor(ctx); }
+DECOMP_FUNC(0017C920) { decomp::AeThreadFunctor9_ent_ent_arrent_f_f_hash_hash_i_arr_DeletingDtor(ctx); }
+DECOMP_FUNC(0017C9A0) { decomp::AeThreadFunctor4_ent_ent_ent_arrent_DeletingDtor(ctx); }

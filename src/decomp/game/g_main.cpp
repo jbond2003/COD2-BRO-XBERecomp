@@ -17068,3 +17068,223 @@ DECOMP_FUNC(003028D0) { decomp::Ent_SetDefaultBounds(ctx); }
 DECOMP_FUNC(003029B0) { decomp::Ent_SetContents(ctx); }
 DECOMP_FUNC(00303150) { decomp::Ent_AttachTo(ctx); }
 DECOMP_FUNC(003031D0) { decomp::Ent_AttachToTag(ctx); }
+
+// ---- a1 round 1 ----
+// Agent 1, round 1: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// GScr_PhysicsStop (00014590): the entity of a handle (its slot's serial matching, the entity set) has its physics released (Entity_ReleasePhysics)
+void GScr_PhysicsStop(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 00014590 mov ecx, [esp+0x04]
+    c.eax = c.ecx;  // 00014594 mov eax, ecx
+    c.eax = c.eax & 0xFFFu;  // 00014596 and eax, 0xFFF
+    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_000145C0;  // 000145A0 jnl 0x000145C0
+    c.edx = R32(c.eax * 8 + 0x97A96Cu);  // 000145A2 mov edx, [eax*8+0x97A96C]
+    c.ecx = c.ecx >> 12u;  // 000145A9 shr ecx, 0x0C
+    if (c.ecx != c.edx) goto loc_000145C0;  // 000145AE jnz 0x000145C0
+    c.eax = R32(c.eax * 8 + 0x97A968u);  // 000145B0 mov eax, [eax*8+0x97A968]
+    if (c.eax == 0) goto loc_000145C0;  // 000145B9 jz 0x000145C0
+    return Jump(c, 0x00231670);  // 000145BB jmp 0x00231670
+loc_000145C0:
+    return Ret(c);  // 000145C0 ret
+}
+
+// ScrHudElem_Get_04 (00015C70): a script HUD element's (0x94CC88, 0x7C each) word at +4 when in use, else 0
+void ScrHudElem_Get_04(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00015C70 mov eax, [esp+0x04]
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015C74 imul eax, eax, 0x7C
+    c.eax = c.eax + 0x94CC88u;  // 00015C77 add eax, 0x94CC88
+    if (c.eax == 0) goto loc_00015C87;  // 00015C7C jz 0x00015C87
+    if (R32(c.eax) == 0x0u) goto loc_00015C87;  // 00015C81 jz 0x00015C87
+    c.eax = R32(c.eax + 0x4u);  // 00015C83 mov eax, [eax+0x04]
+    return Ret(c);  // 00015C86 ret
+loc_00015C87:
+    c.eax = 0u;  // 00015C87 xor eax, eax
+    return Ret(c);  // 00015C89 ret
+}
+
+// ScrHudElem_Get_08 (00015CB0): a script HUD element's word at +8 when in use, else 0
+void ScrHudElem_Get_08(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00015CB0 mov eax, [esp+0x04]
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015CB4 imul eax, eax, 0x7C
+    c.eax = c.eax + 0x94CC88u;  // 00015CB7 add eax, 0x94CC88
+    if (c.eax == 0) goto loc_00015CC7;  // 00015CBC jz 0x00015CC7
+    if (R32(c.eax) == 0x0u) goto loc_00015CC7;  // 00015CC1 jz 0x00015CC7
+    c.eax = R32(c.eax + 0x8u);  // 00015CC3 mov eax, [eax+0x08]
+    return Ret(c);  // 00015CC6 ret
+loc_00015CC7:
+    c.eax = 0u;  // 00015CC7 xor eax, eax
+    return Ret(c);  // 00015CC9 ret
+}
+
+// ScrHudElem_Get_14 (00015CF0): a script HUD element's word at +0x14 when in use, else 0
+void ScrHudElem_Get_14(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00015CF0 mov eax, [esp+0x04]
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015CF4 imul eax, eax, 0x7C
+    c.eax = c.eax + 0x94CC88u;  // 00015CF7 add eax, 0x94CC88
+    if (c.eax == 0) goto loc_00015D07;  // 00015CFC jz 0x00015D07
+    if (R32(c.eax) == 0x0u) goto loc_00015D07;  // 00015D01 jz 0x00015D07
+    c.eax = R32(c.eax + 0x14u);  // 00015D03 mov eax, [eax+0x14]
+    return Ret(c);  // 00015D06 ret
+loc_00015D07:
+    c.eax = 0u;  // 00015D07 xor eax, eax
+    return Ret(c);  // 00015D09 ret
+}
+
+// ScrHudElem_Get_18 (00015D30): a script HUD element's word at +0x18 when in use, else 0
+void ScrHudElem_Get_18(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00015D30 mov eax, [esp+0x04]
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015D34 imul eax, eax, 0x7C
+    c.eax = c.eax + 0x94CC88u;  // 00015D37 add eax, 0x94CC88
+    if (c.eax == 0) goto loc_00015D47;  // 00015D3C jz 0x00015D47
+    if (R32(c.eax) == 0x0u) goto loc_00015D47;  // 00015D41 jz 0x00015D47
+    c.eax = R32(c.eax + 0x18u);  // 00015D43 mov eax, [eax+0x18]
+    return Ret(c);  // 00015D46 ret
+loc_00015D47:
+    c.eax = 0u;  // 00015D47 xor eax, eax
+    return Ret(c);  // 00015D49 ret
+}
+
+// ScrHudElem_GetFloat_6c (00015D70): a script HUD element's float at +0x6C on the x87 stack when in use, else the constant 0x83EAFC
+void ScrHudElem_GetFloat_6c(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00015D70 mov eax, [esp+0x04]
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015D74 imul eax, eax, 0x7C
+    c.eax = c.eax + 0x94CC88u;  // 00015D77 add eax, 0x94CC88
+    if (c.eax == 0) goto loc_00015D87;  // 00015D7C jz 0x00015D87
+    if (R32(c.eax) == 0x0u) goto loc_00015D87;  // 00015D81 jz 0x00015D87
+    x87_push(c, double(F(c.eax + 0x6Cu)));  // 00015D83 fld [eax+0x6C]
+    return Ret(c);  // 00015D86 ret
+loc_00015D87:
+    x87_push(c, double(F(0x83EAFCu)));  // 00015D87 fld [0x0083EAFC]
+    return Ret(c);  // 00015D8D ret
+}
+
+// ScrHudElem_GetFloat_0c (00015DB0): a script HUD element's float at +0xC on the x87 stack when in use, else the constant 0x83EAFC
+void ScrHudElem_GetFloat_0c(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00015DB0 mov eax, [esp+0x04]
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015DB4 imul eax, eax, 0x7C
+    c.eax = c.eax + 0x94CC88u;  // 00015DB7 add eax, 0x94CC88
+    if (c.eax == 0) goto loc_00015DC7;  // 00015DBC jz 0x00015DC7
+    if (R32(c.eax) == 0x0u) goto loc_00015DC7;  // 00015DC1 jz 0x00015DC7
+    x87_push(c, double(F(c.eax + 0xCu)));  // 00015DC3 fld [eax+0x0C]
+    return Ret(c);  // 00015DC6 ret
+loc_00015DC7:
+    x87_push(c, double(F(0x83EAFCu)));  // 00015DC7 fld [0x0083EAFC]
+    return Ret(c);  // 00015DCD ret
+}
+
+// ScrHudElem_GetAlpha (00015DF0): a script HUD element's alpha byte (+0x1F) in al when in use, else 0
+void ScrHudElem_GetAlpha(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00015DF0 mov eax, [esp+0x04]
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015DF4 imul eax, eax, 0x7C
+    c.eax = c.eax + 0x94CC88u;  // 00015DF7 add eax, 0x94CC88
+    if (c.eax == 0) goto loc_00015E07;  // 00015DFC jz 0x00015E07
+    if (R32(c.eax) == 0x0u) goto loc_00015E07;  // 00015E01 jz 0x00015E07
+    SetLow8(c.eax, uint32_t(R8(c.eax + 0x1Fu)));  // 00015E03 mov al, byte ptr [eax+0x1F]
+    return Ret(c);  // 00015E06 ret
+loc_00015E07:
+    SetLow8(c.eax, 0u);  // 00015E07 xor al, al
+    return Ret(c);  // 00015E09 ret
+}
+
+// ScrHudElem_SetColorByte0 (00015E10): a script HUD element's colour byte +0x1C set when in use
+void ScrHudElem_SetColorByte0(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00015E10 mov eax, [esp+0x04]
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015E14 imul eax, eax, 0x7C
+    c.eax = c.eax + 0x94CC88u;  // 00015E17 add eax, 0x94CC88
+    if (c.eax == 0) goto loc_00015E2A;  // 00015E1C jz 0x00015E2A
+    if (R32(c.eax) == 0x0u) goto loc_00015E2A;  // 00015E21 jz 0x00015E2A
+    SetLow8(c.ecx, uint32_t(R8(c.esp + 0x8u)));  // 00015E23 mov cl, byte ptr [esp+0x08]
+    W8(c.eax + 0x1Cu, uint8_t((c.ecx & 0xFF)));  // 00015E27 mov byte ptr [eax+0x1C], cl
+loc_00015E2A:
+    return Ret(c);  // 00015E2A ret
+}
+
+// ScrHudElem_GetColorByte0 (00015E30): a script HUD element's colour byte +0x1C in al when in use, else 0
+void ScrHudElem_GetColorByte0(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00015E30 mov eax, [esp+0x04]
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015E34 imul eax, eax, 0x7C
+    c.eax = c.eax + 0x94CC88u;  // 00015E37 add eax, 0x94CC88
+    if (c.eax == 0) goto loc_00015E47;  // 00015E3C jz 0x00015E47
+    if (R32(c.eax) == 0x0u) goto loc_00015E47;  // 00015E41 jz 0x00015E47
+    SetLow8(c.eax, uint32_t(R8(c.eax + 0x1Cu)));  // 00015E43 mov al, byte ptr [eax+0x1C]
+    return Ret(c);  // 00015E46 ret
+loc_00015E47:
+    SetLow8(c.eax, 0u);  // 00015E47 xor al, al
+    return Ret(c);  // 00015E49 ret
+}
+
+// ScrHudElem_SetColorByte1 (00015E50): a script HUD element's colour byte +0x1D set when in use
+void ScrHudElem_SetColorByte1(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00015E50 mov eax, [esp+0x04]
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015E54 imul eax, eax, 0x7C
+    c.eax = c.eax + 0x94CC88u;  // 00015E57 add eax, 0x94CC88
+    if (c.eax == 0) goto loc_00015E6A;  // 00015E5C jz 0x00015E6A
+    if (R32(c.eax) == 0x0u) goto loc_00015E6A;  // 00015E61 jz 0x00015E6A
+    SetLow8(c.ecx, uint32_t(R8(c.esp + 0x8u)));  // 00015E63 mov cl, byte ptr [esp+0x08]
+    W8(c.eax + 0x1Du, uint8_t((c.ecx & 0xFF)));  // 00015E67 mov byte ptr [eax+0x1D], cl
+loc_00015E6A:
+    return Ret(c);  // 00015E6A ret
+}
+
+// ScrHudElem_GetColorByte1 (00015E70): a script HUD element's colour byte +0x1D in al when in use, else 0
+void ScrHudElem_GetColorByte1(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00015E70 mov eax, [esp+0x04]
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015E74 imul eax, eax, 0x7C
+    c.eax = c.eax + 0x94CC88u;  // 00015E77 add eax, 0x94CC88
+    if (c.eax == 0) goto loc_00015E87;  // 00015E7C jz 0x00015E87
+    if (R32(c.eax) == 0x0u) goto loc_00015E87;  // 00015E81 jz 0x00015E87
+    SetLow8(c.eax, uint32_t(R8(c.eax + 0x1Du)));  // 00015E83 mov al, byte ptr [eax+0x1D]
+    return Ret(c);  // 00015E86 ret
+loc_00015E87:
+    SetLow8(c.eax, 0u);  // 00015E87 xor al, al
+    return Ret(c);  // 00015E89 ret
+}
+
+// ScrHudElem_SetColorByte2 (00015E90): a script HUD element's colour byte +0x1E set when in use
+void ScrHudElem_SetColorByte2(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00015E90 mov eax, [esp+0x04]
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015E94 imul eax, eax, 0x7C
+    c.eax = c.eax + 0x94CC88u;  // 00015E97 add eax, 0x94CC88
+    if (c.eax == 0) goto loc_00015EAA;  // 00015E9C jz 0x00015EAA
+    if (R32(c.eax) == 0x0u) goto loc_00015EAA;  // 00015EA1 jz 0x00015EAA
+    SetLow8(c.ecx, uint32_t(R8(c.esp + 0x8u)));  // 00015EA3 mov cl, byte ptr [esp+0x08]
+    W8(c.eax + 0x1Eu, uint8_t((c.ecx & 0xFF)));  // 00015EA7 mov byte ptr [eax+0x1E], cl
+loc_00015EAA:
+    return Ret(c);  // 00015EAA ret
+}
+
+// ScrHudElem_GetColorByte2 (00015EB0): a script HUD element's colour byte +0x1E in al when in use, else 0
+void ScrHudElem_GetColorByte2(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00015EB0 mov eax, [esp+0x04]
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015EB4 imul eax, eax, 0x7C
+    c.eax = c.eax + 0x94CC88u;  // 00015EB7 add eax, 0x94CC88
+    if (c.eax == 0) goto loc_00015EC7;  // 00015EBC jz 0x00015EC7
+    if (R32(c.eax) == 0x0u) goto loc_00015EC7;  // 00015EC1 jz 0x00015EC7
+    SetLow8(c.eax, uint32_t(R8(c.eax + 0x1Eu)));  // 00015EC3 mov al, byte ptr [eax+0x1E]
+    return Ret(c);  // 00015EC6 ret
+loc_00015EC7:
+    SetLow8(c.eax, 0u);  // 00015EC7 xor al, al
+    return Ret(c);  // 00015EC9 ret
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00014590) { decomp::GScr_PhysicsStop(ctx); }
+DECOMP_FUNC(00015C70) { decomp::ScrHudElem_Get_04(ctx); }
+DECOMP_FUNC(00015CB0) { decomp::ScrHudElem_Get_08(ctx); }
+DECOMP_FUNC(00015CF0) { decomp::ScrHudElem_Get_14(ctx); }
+DECOMP_FUNC(00015D30) { decomp::ScrHudElem_Get_18(ctx); }
+DECOMP_FUNC(00015D70) { decomp::ScrHudElem_GetFloat_6c(ctx); }
+DECOMP_FUNC(00015DB0) { decomp::ScrHudElem_GetFloat_0c(ctx); }
+DECOMP_FUNC(00015DF0) { decomp::ScrHudElem_GetAlpha(ctx); }
+DECOMP_FUNC(00015E10) { decomp::ScrHudElem_SetColorByte0(ctx); }
+DECOMP_FUNC(00015E30) { decomp::ScrHudElem_GetColorByte0(ctx); }
+DECOMP_FUNC(00015E50) { decomp::ScrHudElem_SetColorByte1(ctx); }
+DECOMP_FUNC(00015E70) { decomp::ScrHudElem_GetColorByte1(ctx); }
+DECOMP_FUNC(00015E90) { decomp::ScrHudElem_SetColorByte2(ctx); }
+DECOMP_FUNC(00015EB0) { decomp::ScrHudElem_GetColorByte2(ctx); }

@@ -8401,3 +8401,151 @@ DECOMP_FUNC(00249E10) { decomp::Vehicle_FreeTables(ctx); }
 DECOMP_FUNC(00249E60) { decomp::Vehicle_FindDefIndexThunk(ctx); }
 DECOMP_FUNC(0024FCC0) { decomp::Turret_PickIdleTarget(ctx); }
 DECOMP_FUNC(0025D000) { decomp::AnimTree_GetRootDeltaThunk(ctx); }
+
+// ---- a1 round 1 ----
+// Agent 1, round 1: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// ScrVehNode_SetTargetname (00016990): a vehicle node's (0x95C228 table) targetname string (+0) assigned from the string argument, which is then released
+void ScrVehNode_SetTargetname(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00016990 mov eax, [esp+0x04]
+    c.ecx = R32(c.eax * 4 + 0x95C228u);  // 00016994 mov ecx, [eax*4+0x95C228]
+    if (c.ecx == 0) goto loc_000169AE;  // 0001699D jz 0x000169AE
+    if (c.eax == 0xFFFFFFFFu) goto loc_000169AE;  // 000169A2 jz 0x000169AE
+    c.eax = c.esp + 0x8u;  // 000169A4 lea eax, [esp+0x08]
+    Push(c, c.eax);  // 000169A8 push eax
+    CallAt(c, 0x0011D600, 0x000169AE);  // 000169A9 call 0x0011D600
+loc_000169AE:
+    c.ecx = c.esp + 0x8u;  // 000169AE lea ecx, [esp+0x08]
+    return Jump(c, 0x0011D640);  // 000169B2 jmp 0x0011D640
+}
+
+// ScrVehNode_SetTarget (00016A00): a vehicle node's target string (+4) assigned from the string argument, which is then released
+void ScrVehNode_SetTarget(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 00016A00 mov ecx, [esp+0x04]
+    c.eax = R32(c.ecx * 4 + 0x95C228u);  // 00016A04 mov eax, [ecx*4+0x95C228]
+    if (c.eax == 0) goto loc_00016A21;  // 00016A0D jz 0x00016A21
+    if (c.ecx == 0xFFFFFFFFu) goto loc_00016A21;  // 00016A12 jz 0x00016A21
+    c.ecx = c.esp + 0x8u;  // 00016A14 lea ecx, [esp+0x08]
+    Push(c, c.ecx);  // 00016A18 push ecx
+    c.ecx = c.eax + 0x4u;  // 00016A19 lea ecx, [eax+0x04]
+    CallAt(c, 0x0011D600, 0x00016A21);  // 00016A1C call 0x0011D600
+loc_00016A21:
+    c.ecx = c.esp + 0x8u;  // 00016A21 lea ecx, [esp+0x08]
+    return Jump(c, 0x0011D640);  // 00016A25 jmp 0x0011D640
+}
+
+// ScrVehNode_SetOrigin (00016A70): a vehicle node's origin (+0x14) set from the vector argument
+void ScrVehNode_SetOrigin(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 00016A70 mov ecx, [esp+0x04]
+    c.eax = R32(c.ecx * 4 + 0x95C228u);  // 00016A74 mov eax, [ecx*4+0x95C228]
+    if (c.eax == 0) goto loc_00016A9B;  // 00016A7D jz 0x00016A9B
+    if (c.ecx == 0xFFFFFFFFu) goto loc_00016A9B;  // 00016A82 jz 0x00016A9B
+    c.ecx = R32(c.esp + 0x8u);  // 00016A84 mov ecx, [esp+0x08]
+    c.edx = R32(c.esp + 0xCu);  // 00016A88 mov edx, [esp+0x0C]
+    c.eax = c.eax + 0x14u;  // 00016A8C add eax, 0x14
+    W32(c.eax, c.ecx);  // 00016A8F mov [eax], ecx
+    c.ecx = R32(c.esp + 0x10u);  // 00016A91 mov ecx, [esp+0x10]
+    W32(c.eax + 0x4u, c.edx);  // 00016A95 mov [eax+0x04], edx
+    W32(c.eax + 0x8u, c.ecx);  // 00016A98 mov [eax+0x08], ecx
+loc_00016A9B:
+    return Ret(c);  // 00016A9B ret
+}
+
+// ScrVehNode_SetAngles (00016AF0): a vehicle node's angles (+0x2C) set from the vector argument
+void ScrVehNode_SetAngles(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 00016AF0 mov ecx, [esp+0x04]
+    c.eax = R32(c.ecx * 4 + 0x95C228u);  // 00016AF4 mov eax, [ecx*4+0x95C228]
+    if (c.eax == 0) goto loc_00016B1B;  // 00016AFD jz 0x00016B1B
+    if (c.ecx == 0xFFFFFFFFu) goto loc_00016B1B;  // 00016B02 jz 0x00016B1B
+    c.ecx = R32(c.esp + 0x8u);  // 00016B04 mov ecx, [esp+0x08]
+    c.edx = R32(c.esp + 0xCu);  // 00016B08 mov edx, [esp+0x0C]
+    c.eax = c.eax + 0x2Cu;  // 00016B0C add eax, 0x2C
+    W32(c.eax, c.ecx);  // 00016B0F mov [eax], ecx
+    c.ecx = R32(c.esp + 0x10u);  // 00016B11 mov ecx, [esp+0x10]
+    W32(c.eax + 0x4u, c.edx);  // 00016B15 mov [eax+0x04], edx
+    W32(c.eax + 0x8u, c.ecx);  // 00016B18 mov [eax+0x08], ecx
+loc_00016B1B:
+    return Ret(c);  // 00016B1B ret
+}
+
+// ScrVehNode_SetSpeed (00016B70): a vehicle node's speed (+8) set
+void ScrVehNode_SetSpeed(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 00016B70 mov ecx, [esp+0x04]
+    c.eax = R32(c.ecx * 4 + 0x95C228u);  // 00016B74 mov eax, [ecx*4+0x95C228]
+    if (c.eax == 0) goto loc_00016B8F;  // 00016B7D jz 0x00016B8F
+    if (c.ecx == 0xFFFFFFFFu) goto loc_00016B8F;  // 00016B82 jz 0x00016B8F
+    LoadSS(c, 0, R32(c.esp + 0x8u));  // 00016B84 movss xmm0, dword ptr [esp+0x08]
+    W32(c.eax + 0x8u, c.xmm[0].u[0]);  // 00016B8A movss [eax+0x08], xmm0
+loc_00016B8F:
+    return Ret(c);  // 00016B8F ret
+}
+
+// ScrVehNode_GetSpeed (00016B90): a vehicle node's speed (+8) on the x87 stack, else the constant 0x83EAFC
+void ScrVehNode_GetSpeed(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 00016B90 mov ecx, [esp+0x04]
+    c.eax = R32(c.ecx * 4 + 0x95C228u);  // 00016B94 mov eax, [ecx*4+0x95C228]
+    if (c.eax == 0) goto loc_00016BA8;  // 00016B9D jz 0x00016BA8
+    if (c.ecx == 0xFFFFFFFFu) goto loc_00016BA8;  // 00016BA2 jz 0x00016BA8
+    x87_push(c, double(F(c.eax + 0x8u)));  // 00016BA4 fld [eax+0x08]
+    return Ret(c);  // 00016BA7 ret
+loc_00016BA8:
+    x87_push(c, double(F(0x83EAFCu)));  // 00016BA8 fld [0x0083EAFC]
+    return Ret(c);  // 00016BAE ret
+}
+
+// ScrVehNode_SetLookahead (00016BB0): a vehicle node's lookahead (+0xC) set
+void ScrVehNode_SetLookahead(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 00016BB0 mov ecx, [esp+0x04]
+    c.eax = R32(c.ecx * 4 + 0x95C228u);  // 00016BB4 mov eax, [ecx*4+0x95C228]
+    if (c.eax == 0) goto loc_00016BCF;  // 00016BBD jz 0x00016BCF
+    if (c.ecx == 0xFFFFFFFFu) goto loc_00016BCF;  // 00016BC2 jz 0x00016BCF
+    LoadSS(c, 0, R32(c.esp + 0x8u));  // 00016BC4 movss xmm0, dword ptr [esp+0x08]
+    W32(c.eax + 0xCu, c.xmm[0].u[0]);  // 00016BCA movss [eax+0x0C], xmm0
+loc_00016BCF:
+    return Ret(c);  // 00016BCF ret
+}
+
+// ScrVehNode_GetLookahead (00016BD0): a vehicle node's lookahead (+0xC) on the x87 stack, else the constant 0x83EAFC
+void ScrVehNode_GetLookahead(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 00016BD0 mov ecx, [esp+0x04]
+    c.eax = R32(c.ecx * 4 + 0x95C228u);  // 00016BD4 mov eax, [ecx*4+0x95C228]
+    if (c.eax == 0) goto loc_00016BE8;  // 00016BDD jz 0x00016BE8
+    if (c.ecx == 0xFFFFFFFFu) goto loc_00016BE8;  // 00016BE2 jz 0x00016BE8
+    x87_push(c, double(F(c.eax + 0xCu)));  // 00016BE4 fld [eax+0x0C]
+    return Ret(c);  // 00016BE7 ret
+loc_00016BE8:
+    x87_push(c, double(F(0x83EAFCu)));  // 00016BE8 fld [0x0083EAFC]
+    return Ret(c);  // 00016BEE ret
+}
+
+// ScrVehNode_SetScriptNoteworthy (00016BF0): a vehicle node's script_noteworthy string (+0x10) assigned from the string argument, which is then released
+void ScrVehNode_SetScriptNoteworthy(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 00016BF0 mov ecx, [esp+0x04]
+    c.eax = R32(c.ecx * 4 + 0x95C228u);  // 00016BF4 mov eax, [ecx*4+0x95C228]
+    if (c.eax == 0) goto loc_00016C11;  // 00016BFD jz 0x00016C11
+    if (c.ecx == 0xFFFFFFFFu) goto loc_00016C11;  // 00016C02 jz 0x00016C11
+    c.ecx = c.esp + 0x8u;  // 00016C04 lea ecx, [esp+0x08]
+    Push(c, c.ecx);  // 00016C08 push ecx
+    c.ecx = c.eax + 0x10u;  // 00016C09 lea ecx, [eax+0x10]
+    CallAt(c, 0x0011D600, 0x00016C11);  // 00016C0C call 0x0011D600
+loc_00016C11:
+    c.ecx = c.esp + 0x8u;  // 00016C11 lea ecx, [esp+0x08]
+    return Jump(c, 0x0011D640);  // 00016C15 jmp 0x0011D640
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00016990) { decomp::ScrVehNode_SetTargetname(ctx); }
+DECOMP_FUNC(00016A00) { decomp::ScrVehNode_SetTarget(ctx); }
+DECOMP_FUNC(00016A70) { decomp::ScrVehNode_SetOrigin(ctx); }
+DECOMP_FUNC(00016AF0) { decomp::ScrVehNode_SetAngles(ctx); }
+DECOMP_FUNC(00016B70) { decomp::ScrVehNode_SetSpeed(ctx); }
+DECOMP_FUNC(00016B90) { decomp::ScrVehNode_GetSpeed(ctx); }
+DECOMP_FUNC(00016BB0) { decomp::ScrVehNode_SetLookahead(ctx); }
+DECOMP_FUNC(00016BD0) { decomp::ScrVehNode_GetLookahead(ctx); }
+DECOMP_FUNC(00016BF0) { decomp::ScrVehNode_SetScriptNoteworthy(ctx); }

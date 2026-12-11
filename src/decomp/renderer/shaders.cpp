@@ -2555,3 +2555,64 @@ DECOMP_FUNC(00044EE0) {
     x87_push(ctx, double(h));
     decomp::ReturnCdecl(ctx);
 }
+
+// ---- a1 round 1 ----
+// Agent 1, round 1: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// nglMaterial_LoadTextureRef (00047670): a material's texture (+0x1C) found by its name (+0x18) and referenced (nglFindTextureAddRef)
+void nglMaterial_LoadTextureRef(X86Context& c) {
+    Push(c, c.esi);  // 00047670 push esi
+    c.esi = R32(c.esp + 0x8u);  // 00047671 mov esi, [esp+0x08]
+    c.eax = R32(c.esi + 0x18u);  // 00047675 mov eax, [esi+0x18]
+    Push(c, c.eax);  // 00047678 push eax
+    CallAt(c, 0x00063570, 0x0004767E);  // 00047679 call 0x00063570
+    c.esp = c.esp + 0x4u;  // 0004767E add esp, 0x04
+    W32(c.esi + 0x1Cu, c.eax);  // 00047681 mov [esi+0x1C], eax
+    c.esi = Pop(c);  // 00047684 pop esi
+    return Ret(c, 0x4);  // 00047685 ret 0x04
+}
+
+// nglMaterial_LoadTwoTextures (00051510): a material's two textures (+0x1C, +0x24) found by their names (+0x18, +0x20) (nglMaterialFindTexture)
+void nglMaterial_LoadTwoTextures(X86Context& c) {
+    Push(c, c.esi);  // 00051510 push esi
+    c.esi = R32(c.esp + 0x8u);  // 00051511 mov esi, [esp+0x08]
+    c.eax = R32(c.esi + 0x18u);  // 00051515 mov eax, [esi+0x18]
+    Push(c, c.eax);  // 00051518 push eax
+    CallAt(c, 0x000456A0, 0x0005151E);  // 00051519 call 0x000456A0
+    c.ecx = R32(c.esi + 0x20u);  // 0005151E mov ecx, [esi+0x20]
+    Push(c, c.ecx);  // 00051521 push ecx
+    W32(c.esi + 0x1Cu, c.eax);  // 00051522 mov [esi+0x1C], eax
+    CallAt(c, 0x000456A0, 0x0005152A);  // 00051525 call 0x000456A0
+    c.esp = c.esp + 0x8u;  // 0005152A add esp, 0x08
+    W32(c.esi + 0x24u, c.eax);  // 0005152D mov [esi+0x24], eax
+    c.esi = Pop(c);  // 00051530 pop esi
+    return Ret(c, 0x4);  // 00051531 ret 0x04
+}
+
+// nglMaterial_ReleaseTwoTexturesClear (00051540): a material's two textures (+0x1C, +0x24) released (0x63630) and cleared
+void nglMaterial_ReleaseTwoTexturesClear(X86Context& c) {
+    Push(c, c.esi);  // 00051540 push esi
+    c.esi = R32(c.esp + 0x8u);  // 00051541 mov esi, [esp+0x08]
+    c.eax = R32(c.esi + 0x1Cu);  // 00051545 mov eax, [esi+0x1C]
+    Push(c, c.eax);  // 00051548 push eax
+    CallAt(c, 0x00063630, 0x0005154E);  // 00051549 call 0x00063630
+    c.ecx = R32(c.esi + 0x24u);  // 0005154E mov ecx, [esi+0x24]
+    Push(c, c.ecx);  // 00051551 push ecx
+    W32(c.esi + 0x1Cu, 0x0u);  // 00051552 mov dword ptr [esi+0x1C], 0x00
+    CallAt(c, 0x00063630, 0x0005155E);  // 00051559 call 0x00063630
+    c.esp = c.esp + 0x8u;  // 0005155E add esp, 0x08
+    W32(c.esi + 0x24u, 0x0u);  // 00051561 mov dword ptr [esi+0x24], 0x00
+    c.esi = Pop(c);  // 00051568 pop esi
+    return Ret(c, 0x4);  // 00051569 ret 0x04
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00047670) { decomp::nglMaterial_LoadTextureRef(ctx); }
+DECOMP_FUNC(00051510) { decomp::nglMaterial_LoadTwoTextures(ctx); }
+DECOMP_FUNC(00051540) { decomp::nglMaterial_ReleaseTwoTexturesClear(ctx); }
