@@ -63,12 +63,19 @@ DT_SUITE(a2_r9) {
             DT_CASE(c, base, 001C9370);
         }
         // stop crouched and idle: the move and pose tests, the twitch picked while the random number is under 50,
-        // a large number at the end
-        {
+        // a large number at the end; the second case with the three move tests (0x1a1600, 0x1a0f70, 0x1a1510) mostly
+        // false, so the stance ([0x922dc0]) and the pose tests (0x190dd0, 0x190070, 0x191d10) are reached
+        for (int f = 0; f < 2; f++) {
             Soup();
             Frame(c, live, {SoupArg(), SoupArg()});
             Seq(Rand() % 25, {0u, 1u, 49u, 50u, 0x80000000u, 0xC1165808u, 0x738B1A5u, 0x70B89A4u, Rand()},
                 0x7FFFFFFFu, 40);
+            if (f == 1) {
+                const uint32_t head[] = {Pick({0u, 0u, 0u, 1u}), Pick({0u, 0u, 1u}), Pick({0u, 0u, 1u}),
+                                         Pick({0u, 0xC1165808u, 0x738B1A5u, 0x70B89A4u, Rand()}), Pick({0u, 1u}),
+                                         Pick({0u, 1u}), Pick({0u, 1u}), Pick({0u, 1u}), Pick({0u, 1u})};
+                for (uint32_t i = 0; i < 9; i++) g_seq[i] = head[i];
+            }
             DT_CASE(c, base, 001DB090);
         }
         // the cover prone idle: field 0x738b1a5 and the cover check nonzero for a while, zero at the end

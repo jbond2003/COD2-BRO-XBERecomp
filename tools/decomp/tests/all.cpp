@@ -66,6 +66,7 @@
 #include "a2_r7.h"
 #include "a2_r8.h"
 #include "a2_r9.h"
+#include "a2_r10.h"
 #include "a1_r2.h"
 #include "a3_r3.h"
 #include "a3_r4.h"
