@@ -32223,3 +32223,214 @@ loc_0021FEB5:
 }  // namespace decomp
 
 DECOMP_FUNC(0021FC10) { decomp::Actor_Exposed_ReacquireSidestep(ctx); }
+// ---- a1 round 4 ----
+// Agent 1, round 4: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// ScrPathNode_GetTargetname (00015F50): a path node's (handle: table 0x95F4F4, 0x80 bytes each) targetname (+0x30), through the field callback 0x8D20E8 when one is set, or empty for a bad handle
+void ScrPathNode_GetTargetname(X86Context& c) {
+    uint32_t ua = 0;
+    c.ecx = R32(c.esp + 0x8u);  // 00015F50 mov ecx, [esp+0x08]
+    ua = (c.ecx & 0xFFFF);
+    Push(c, c.esi);  // 00015F57 push esi
+    if (ua == 0) goto loc_00015FF0;  // 00015F58 jz 0x00015FF0
+    if ((c.ecx & 0xFFFF) == 0xFFFFu) goto loc_00015FF0;  // 00015F63 jz 0x00015FF0
+    c.edx = R32(0x95F4F4u);  // 00015F69 mov edx, [0x0095F4F4]
+    c.eax = 0u;  // 00015F6F xor eax, eax
+    SetLow16(c.eax, (c.ecx & 0xFFFF));  // 00015F71 mov ax, cx
+    SetLow16(c.eax, (c.eax & 0xFFFF) >> 9u);  // 00015F74 shr ax, 0x09
+    c.eax = c.eax - 1u;  // 00015F78 dec eax
+    c.eax = (c.eax & 0xFFFF);  // 00015F79 movzx eax, ax
+    c.eax = R32(c.edx + c.eax * 4 + 0x8u);  // 00015F7C mov eax, [edx+eax*4+0x08]
+    if (c.eax == 0) goto loc_00015FF0;  // 00015F82 jz 0x00015FF0
+    c.edx = R32(c.eax + 0x10u);  // 00015F84 mov edx, [eax+0x10]
+    c.esi = c.ecx;  // 00015F87 mov esi, ecx
+    c.esi = c.esi & 0x1FFu;  // 00015F89 and esi, 0x1FF
+    c.esi = c.esi << 7u;  // 00015F8F shl esi, 0x07
+    c.esi = c.esi + c.edx;  // 00015F92 add esi, edx
+    if (c.esi == 0) goto loc_00015FF0;  // 00015F94 jz 0x00015FF0
+    if (c.ecx == 0xFFFFFFFFu) goto loc_00015FF0;  // 00015F99 jz 0x00015FF0
+    Push(c, c.edi);  // 00015F9B push edi
+    c.edi = R32(0x8D20E8u);  // 00015F9C mov edi, [0x008D20E8]
+    if (c.edi != 0) {  // 00015FA4 jz 0x00015FDC
+        Push(c, 0x0u);  // 00015FA6 push 0x00
+        c.ecx = c.esp + 0x14u;  // 00015FA8 lea ecx, [esp+0x14]
+        CallAt(c, 0x0011D5D0, 0x00015FB1);  // 00015FAC call 0x0011D5D0
+        c.eax = c.esp + 0x10u;  // 00015FB1 lea eax, [esp+0x10]
+        Push(c, c.eax);  // 00015FB5 push eax
+        Push(c, 0x30u);  // 00015FB6 push 0x30
+        Push(c, c.esi);  // 00015FB8 push esi
+        CallAt(c, c.edi, 0x00015FBB);  // 00015FB9 call edi
+        c.esi = R32(c.esp + 0x18u);  // 00015FBB mov esi, [esp+0x18]
+        c.esp = c.esp + 0xCu;  // 00015FBF add esp, 0x0C
+        c.ecx = c.esp + 0x10u;  // 00015FC2 lea ecx, [esp+0x10]
+        Push(c, c.ecx);  // 00015FC6 push ecx
+        c.ecx = c.esi;  // 00015FC7 mov ecx, esi
+        CallAt(c, 0x0011D5E0, 0x00015FCE);  // 00015FC9 call 0x0011D5E0
+        c.ecx = c.esp + 0x10u;  // 00015FCE lea ecx, [esp+0x10]
+        CallAt(c, 0x0011D640, 0x00015FD7);  // 00015FD2 call 0x0011D640
+        c.edi = Pop(c);  // 00015FD7 pop edi
+        c.eax = c.esi;  // 00015FD8 mov eax, esi
+        c.esi = Pop(c);  // 00015FDA pop esi
+        return Ret(c);  // 00015FDB ret
+    }
+    c.esi = c.esi + 0x30u;  // 00015FDC add esi, 0x30
+    Push(c, c.esi);  // 00015FDF push esi
+    c.esi = R32(c.esp + 0x10u);  // 00015FE0 mov esi, [esp+0x10]
+    c.ecx = c.esi;  // 00015FE4 mov ecx, esi
+    CallAt(c, 0x0011D5E0, 0x00015FEB);  // 00015FE6 call 0x0011D5E0
+    c.edi = Pop(c);  // 00015FEB pop edi
+    c.eax = c.esi;  // 00015FEC mov eax, esi
+    c.esi = Pop(c);  // 00015FEE pop esi
+    return Ret(c);  // 00015FEF ret
+loc_00015FF0:
+    c.esi = R32(c.esp + 0x8u);  // 00015FF0 mov esi, [esp+0x08]
+    Push(c, 0x0u);  // 00015FF4 push 0x00
+    c.ecx = c.esi;  // 00015FF6 mov ecx, esi
+    CallAt(c, 0x0011D5D0, 0x00015FFD);  // 00015FF8 call 0x0011D5D0
+    c.eax = c.esi;  // 00015FFD mov eax, esi
+    c.esi = Pop(c);  // 00015FFF pop esi
+    return Ret(c);  // 00016000 ret
+}
+
+// ScrPathNode_GetAnimscript (000161D0): a path node's animscript string, through the field callback 0x8D20E8 when set, or empty for a bad handle
+void ScrPathNode_GetAnimscript(X86Context& c) {
+    uint32_t ua = 0;
+    c.ecx = R32(c.esp + 0x8u);  // 000161D0 mov ecx, [esp+0x08]
+    ua = (c.ecx & 0xFFFF);
+    Push(c, c.esi);  // 000161D7 push esi
+    if (ua == 0) goto loc_00016270;  // 000161D8 jz 0x00016270
+    if ((c.ecx & 0xFFFF) == 0xFFFFu) goto loc_00016270;  // 000161E3 jz 0x00016270
+    c.edx = R32(0x95F4F4u);  // 000161E9 mov edx, [0x0095F4F4]
+    c.eax = 0u;  // 000161EF xor eax, eax
+    SetLow16(c.eax, (c.ecx & 0xFFFF));  // 000161F1 mov ax, cx
+    SetLow16(c.eax, (c.eax & 0xFFFF) >> 9u);  // 000161F4 shr ax, 0x09
+    c.eax = c.eax - 1u;  // 000161F8 dec eax
+    c.eax = (c.eax & 0xFFFF);  // 000161F9 movzx eax, ax
+    c.eax = R32(c.edx + c.eax * 4 + 0x8u);  // 000161FC mov eax, [edx+eax*4+0x08]
+    if (c.eax == 0) goto loc_00016270;  // 00016202 jz 0x00016270
+    c.edx = R32(c.eax + 0x10u);  // 00016204 mov edx, [eax+0x10]
+    c.esi = c.ecx;  // 00016207 mov esi, ecx
+    c.esi = c.esi & 0x1FFu;  // 00016209 and esi, 0x1FF
+    c.esi = c.esi << 7u;  // 0001620F shl esi, 0x07
+    c.esi = c.esi + c.edx;  // 00016212 add esi, edx
+    if (c.esi == 0) goto loc_00016270;  // 00016214 jz 0x00016270
+    if (c.ecx == 0xFFFFFFFFu) goto loc_00016270;  // 00016219 jz 0x00016270
+    Push(c, c.edi);  // 0001621B push edi
+    c.edi = R32(0x8D20E8u);  // 0001621C mov edi, [0x008D20E8]
+    if (c.edi != 0) {  // 00016224 jz 0x0001625C
+        Push(c, 0x0u);  // 00016226 push 0x00
+        c.ecx = c.esp + 0x14u;  // 00016228 lea ecx, [esp+0x14]
+        CallAt(c, 0x0011D5D0, 0x00016231);  // 0001622C call 0x0011D5D0
+        c.eax = c.esp + 0x10u;  // 00016231 lea eax, [esp+0x10]
+        Push(c, c.eax);  // 00016235 push eax
+        Push(c, 0x3Cu);  // 00016236 push 0x3C
+        Push(c, c.esi);  // 00016238 push esi
+        CallAt(c, c.edi, 0x0001623B);  // 00016239 call edi
+        c.esi = R32(c.esp + 0x18u);  // 0001623B mov esi, [esp+0x18]
+        c.esp = c.esp + 0xCu;  // 0001623F add esp, 0x0C
+        c.ecx = c.esp + 0x10u;  // 00016242 lea ecx, [esp+0x10]
+        Push(c, c.ecx);  // 00016246 push ecx
+        c.ecx = c.esi;  // 00016247 mov ecx, esi
+        CallAt(c, 0x0011D5E0, 0x0001624E);  // 00016249 call 0x0011D5E0
+        c.ecx = c.esp + 0x10u;  // 0001624E lea ecx, [esp+0x10]
+        CallAt(c, 0x0011D640, 0x00016257);  // 00016252 call 0x0011D640
+        c.edi = Pop(c);  // 00016257 pop edi
+        c.eax = c.esi;  // 00016258 mov eax, esi
+        c.esi = Pop(c);  // 0001625A pop esi
+        return Ret(c);  // 0001625B ret
+    }
+    c.esi = c.esi + 0x3Cu;  // 0001625C add esi, 0x3C
+    Push(c, c.esi);  // 0001625F push esi
+    c.esi = R32(c.esp + 0x10u);  // 00016260 mov esi, [esp+0x10]
+    c.ecx = c.esi;  // 00016264 mov ecx, esi
+    CallAt(c, 0x0011D5E0, 0x0001626B);  // 00016266 call 0x0011D5E0
+    c.edi = Pop(c);  // 0001626B pop edi
+    c.eax = c.esi;  // 0001626C mov eax, esi
+    c.esi = Pop(c);  // 0001626E pop esi
+    return Ret(c);  // 0001626F ret
+loc_00016270:
+    c.esi = R32(c.esp + 0x8u);  // 00016270 mov esi, [esp+0x08]
+    Push(c, 0x0u);  // 00016274 push 0x00
+    c.ecx = c.esi;  // 00016276 mov ecx, esi
+    CallAt(c, 0x0011D5D0, 0x0001627D);  // 00016278 call 0x0011D5D0
+    c.eax = c.esi;  // 0001627D mov eax, esi
+    c.esi = Pop(c);  // 0001627F pop esi
+    return Ret(c);  // 00016280 ret
+}
+
+// ScrPathNode_GetScriptNoteworthy (00016310): a path node's script_noteworthy string, through the field callback 0x8D20E8 when set, or empty for a bad handle
+void ScrPathNode_GetScriptNoteworthy(X86Context& c) {
+    uint32_t ua = 0;
+    c.ecx = R32(c.esp + 0x8u);  // 00016310 mov ecx, [esp+0x08]
+    ua = (c.ecx & 0xFFFF);
+    Push(c, c.esi);  // 00016317 push esi
+    if (ua == 0) goto loc_000163B0;  // 00016318 jz 0x000163B0
+    if ((c.ecx & 0xFFFF) == 0xFFFFu) goto loc_000163B0;  // 00016323 jz 0x000163B0
+    c.edx = R32(0x95F4F4u);  // 00016329 mov edx, [0x0095F4F4]
+    c.eax = 0u;  // 0001632F xor eax, eax
+    SetLow16(c.eax, (c.ecx & 0xFFFF));  // 00016331 mov ax, cx
+    SetLow16(c.eax, (c.eax & 0xFFFF) >> 9u);  // 00016334 shr ax, 0x09
+    c.eax = c.eax - 1u;  // 00016338 dec eax
+    c.eax = (c.eax & 0xFFFF);  // 00016339 movzx eax, ax
+    c.eax = R32(c.edx + c.eax * 4 + 0x8u);  // 0001633C mov eax, [edx+eax*4+0x08]
+    if (c.eax == 0) goto loc_000163B0;  // 00016342 jz 0x000163B0
+    c.edx = R32(c.eax + 0x10u);  // 00016344 mov edx, [eax+0x10]
+    c.esi = c.ecx;  // 00016347 mov esi, ecx
+    c.esi = c.esi & 0x1FFu;  // 00016349 and esi, 0x1FF
+    c.esi = c.esi << 7u;  // 0001634F shl esi, 0x07
+    c.esi = c.esi + c.edx;  // 00016352 add esi, edx
+    if (c.esi == 0) goto loc_000163B0;  // 00016354 jz 0x000163B0
+    if (c.ecx == 0xFFFFFFFFu) goto loc_000163B0;  // 00016359 jz 0x000163B0
+    Push(c, c.edi);  // 0001635B push edi
+    c.edi = R32(0x8D20E8u);  // 0001635C mov edi, [0x008D20E8]
+    if (c.edi != 0) {  // 00016364 jz 0x0001639C
+        Push(c, 0x0u);  // 00016366 push 0x00
+        c.ecx = c.esp + 0x14u;  // 00016368 lea ecx, [esp+0x14]
+        CallAt(c, 0x0011D5D0, 0x00016371);  // 0001636C call 0x0011D5D0
+        c.eax = c.esp + 0x10u;  // 00016371 lea eax, [esp+0x10]
+        Push(c, c.eax);  // 00016375 push eax
+        Push(c, 0x34u);  // 00016376 push 0x34
+        Push(c, c.esi);  // 00016378 push esi
+        CallAt(c, c.edi, 0x0001637B);  // 00016379 call edi
+        c.esi = R32(c.esp + 0x18u);  // 0001637B mov esi, [esp+0x18]
+        c.esp = c.esp + 0xCu;  // 0001637F add esp, 0x0C
+        c.ecx = c.esp + 0x10u;  // 00016382 lea ecx, [esp+0x10]
+        Push(c, c.ecx);  // 00016386 push ecx
+        c.ecx = c.esi;  // 00016387 mov ecx, esi
+        CallAt(c, 0x0011D5E0, 0x0001638E);  // 00016389 call 0x0011D5E0
+        c.ecx = c.esp + 0x10u;  // 0001638E lea ecx, [esp+0x10]
+        CallAt(c, 0x0011D640, 0x00016397);  // 00016392 call 0x0011D640
+        c.edi = Pop(c);  // 00016397 pop edi
+        c.eax = c.esi;  // 00016398 mov eax, esi
+        c.esi = Pop(c);  // 0001639A pop esi
+        return Ret(c);  // 0001639B ret
+    }
+    c.esi = c.esi + 0x34u;  // 0001639C add esi, 0x34
+    Push(c, c.esi);  // 0001639F push esi
+    c.esi = R32(c.esp + 0x10u);  // 000163A0 mov esi, [esp+0x10]
+    c.ecx = c.esi;  // 000163A4 mov ecx, esi
+    CallAt(c, 0x0011D5E0, 0x000163AB);  // 000163A6 call 0x0011D5E0
+    c.edi = Pop(c);  // 000163AB pop edi
+    c.eax = c.esi;  // 000163AC mov eax, esi
+    c.esi = Pop(c);  // 000163AE pop esi
+    return Ret(c);  // 000163AF ret
+loc_000163B0:
+    c.esi = R32(c.esp + 0x8u);  // 000163B0 mov esi, [esp+0x08]
+    Push(c, 0x0u);  // 000163B4 push 0x00
+    c.ecx = c.esi;  // 000163B6 mov ecx, esi
+    CallAt(c, 0x0011D5D0, 0x000163BD);  // 000163B8 call 0x0011D5D0
+    c.eax = c.esi;  // 000163BD mov eax, esi
+    c.esi = Pop(c);  // 000163BF pop esi
+    return Ret(c);  // 000163C0 ret
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00015F50) { decomp::ScrPathNode_GetTargetname(ctx); }
+DECOMP_FUNC(000161D0) { decomp::ScrPathNode_GetAnimscript(ctx); }
+DECOMP_FUNC(00016310) { decomp::ScrPathNode_GetScriptNoteworthy(ctx); }
