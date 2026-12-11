@@ -20765,3 +20765,209 @@ DECOMP_FUNC(001FB330) { decomp::Actor_DefaultPain(ctx); }
 DECOMP_FUNC(001FB380) { decomp::Actor_DefaultFinish(ctx); }
 DECOMP_FUNC(001FBEC0) { decomp::Actor_Callback348Stub(ctx); }
 DECOMP_FUNC(001FD2A0) { decomp::Actor_DefaultSlot5(ctx); }
+
+// ---- a3 round 2 ----
+// Agent 3, round 2: small functions of 0x1E0000 and above: actor state callbacks that jump through the state table, the bad place reset, the anim end notify queue, the shot direction and the actor box static inits.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r2.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// Actor_DefaultResume (001FB340): an actor state's resume: a jump to the resume callback (+4 of the 36-byte entry at 0x830C28) of the actor's current state ([ecx+0x20] indexes the state stack at +8)
+void Actor_DefaultResume(X86Context& c) {
+    c.eax = R32(c.ecx + 0x20u);  // 001FB340 mov eax, [ecx+0x20]
+    c.eax = R32(c.ecx + c.eax * 4 + 0x8u);  // 001FB343 mov eax, [ecx+eax*4+0x08]
+    c.eax = c.eax + c.eax * 8;  // 001FB347 lea eax, [eax+eax*8]
+    return Jump(c, R32(c.eax * 4 + 0x830C28u));  // 001FB34A jmp [eax*4+0x830C28]
+}
+
+// Actor_DefaultSuspend (001FB360): an actor state's suspend: a jump to the suspend callback (+8 of the 36-byte entry at 0x830C28) of the actor's current state
+void Actor_DefaultSuspend(X86Context& c) {
+    c.eax = R32(c.ecx + 0x20u);  // 001FB360 mov eax, [ecx+0x20]
+    c.eax = R32(c.ecx + c.eax * 4 + 0x8u);  // 001FB363 mov eax, [ecx+eax*4+0x08]
+    c.eax = c.eax + c.eax * 8;  // 001FB367 lea eax, [eax+eax*8]
+    return Jump(c, R32(c.eax * 4 + 0x830C2Cu));  // 001FB36A jmp [eax*4+0x830C2C]
+}
+
+// BadPlace_ResetTable (001FB470): clears all 32 bad places (0x98A570, 40 bytes each): each one's name made empty, then the whole table zeroed
+void BadPlace_ResetTable(X86Context& c) {
+    Push(c, c.ecx);  // 001FB470 push ecx
+    Push(c, c.esi);  // 001FB471 push esi
+    Push(c, c.edi);  // 001FB472 push edi
+    c.esi = 0x98A574u;  // 001FB473 mov esi, 0x98A574
+    c.edi = 0x20u;  // 001FB478 mov edi, 0x20
+    c.ecx = c.ecx;  // 001FB47D lea ecx, [ecx]
+loc_001FB480:
+    Push(c, 0x0u);  // 001FB480 push 0x00
+    c.ecx = c.esp + 0xCu;  // 001FB482 lea ecx, [esp+0x0C]
+    CallAt(c, 0x0011D5D0, 0x001FB48B);  // 001FB486 call 0x0011D5D0
+    c.eax = c.esp + 0x8u;  // 001FB48B lea eax, [esp+0x08]
+    Push(c, c.eax);  // 001FB48F push eax
+    c.ecx = c.esi;  // 001FB490 mov ecx, esi
+    CallAt(c, 0x0011D600, 0x001FB497);  // 001FB492 call 0x0011D600
+    c.ecx = c.esp + 0x8u;  // 001FB497 lea ecx, [esp+0x08]
+    CallAt(c, 0x0011D640, 0x001FB4A0);  // 001FB49B call 0x0011D640
+    c.esi = c.esi + 0x28u;  // 001FB4A0 add esi, 0x28
+    c.edi = c.edi - 1u;  // 001FB4A3 dec edi
+    if (c.edi != 0) goto loc_001FB480;  // 001FB4A4 jnz 0x001FB480
+    c.ecx = 0x140u;  // 001FB4A6 mov ecx, 0x140
+    c.eax = 0u;  // 001FB4AB xor eax, eax
+    c.edi = 0x98A570u;  // 001FB4AD mov edi, 0x98A570
+    x86_rep_stos(c, kernel::g_base, 4);  // 001FB4B2 rep stosd
+    c.edi = Pop(c);  // 001FB4B4 pop edi
+    c.esi = Pop(c);  // 001FB4B5 pop esi
+    c.ecx = Pop(c);  // 001FB4B6 pop ecx
+    return Ret(c);  // 001FB4B7 ret
+}
+
+// Actor_Touch (001FBED0): an actor entity's touch: a jump to the touch callback (+0x18 of the 36-byte entry at 0x830C28) of its actor's (+0x240) current state, edx the other entity
+void Actor_Touch(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 001FBED0 mov eax, [esp+0x04]
+    c.ecx = R32(c.eax + 0x240u);  // 001FBED4 mov ecx, [eax+0x240]
+    c.edx = R32(c.ecx + 0x20u);  // 001FBEDA mov edx, [ecx+0x20]
+    c.eax = R32(c.ecx + c.edx * 4 + 0x8u);  // 001FBEDD mov eax, [ecx+edx*4+0x08]
+    c.edx = R32(c.esp + 0x8u);  // 001FBEE1 mov edx, [esp+0x08]
+    c.eax = c.eax + c.eax * 8;  // 001FBEE5 lea eax, [eax+eax*8]
+    return Jump(c, R32(c.eax * 4 + 0x830C40u));  // 001FBEE8 jmp [eax*4+0x830C40]
+}
+
+// Scr_QueueAnimEndNotify (001FDDA0): queues an anim end notify for the script anim edi: a 20-byte node (SmallHeap_Alloc) with its owner (+8) and the hash of "end" (Com_HashKeyNoCase) linked at the tail of the list 0x8DD200 (count 0x8DD1F8); marks the anim notified (+0x10)
+void Scr_QueueAnimEndNotify(X86Context& c) {
+    c.ecx = R32(0x95F56Cu);  // 001FDDA0 mov ecx, [0x0095F56C]
+    Push(c, c.esi);  // 001FDDA6 push esi
+    Push(c, 0x0u);  // 001FDDA7 push 0x00
+    Push(c, 0x14u);  // 001FDDA9 push 0x14
+    CallAt(c, 0x00044850, 0x001FDDB0);  // 001FDDAB call 0x00044850
+    c.esi = c.eax;  // 001FDDB0 mov esi, eax
+    if (c.esi != 0) {  // 001FDDB4 jz 0x001FDDDF
+        c.edx = R32(c.edi + 0x18u);  // 001FDDB6 mov edx, [edi+0x18]
+        Push(c, c.ebx);  // 001FDDB9 push ebx
+        c.ebx = R32(c.edi + 0x8u);  // 001FDDBA mov ebx, [edi+0x08]
+        CallAt(c, 0x00292FE0, 0x001FDDC2);  // 001FDDBD call 0x00292FE0
+        W32(c.esi + 0xCu, c.ebx);  // 001FDDC2 mov [esi+0x0C], ebx
+        W32(c.esi, 0x0u);  // 001FDDC5 mov dword ptr [esi], 0x00
+        W32(c.esi + 0x4u, 0x0u);  // 001FDDCB mov dword ptr [esi+0x04], 0x00
+        W32(c.esi + 0x8u, c.eax);  // 001FDDD2 mov [esi+0x08], eax
+        W32(c.esi + 0x10u, 0x0u);  // 001FDDD5 mov dword ptr [esi+0x10], 0x00
+        c.ebx = Pop(c);  // 001FDDDC pop ebx
+        goto loc_001FDDE1;  // 001FDDDD jmp 0x001FDDE1
+    }
+    c.esi = 0u;  // 001FDDDF xor esi, esi
+loc_001FDDE1:
+    W32(c.esi, 0x8DD200u);  // 001FDDE1 mov dword ptr [esi], 0x8DD200
+    c.eax = R32(0x8DD204u);  // 001FDDE7 mov eax, [0x008DD204]
+    W32(c.esi + 0x4u, c.eax);  // 001FDDEC mov [esi+0x04], eax
+    W32(c.eax, c.esi);  // 001FDDEF mov [eax], esi
+    c.eax = R32(0x8DD1F8u);  // 001FDDF1 mov eax, [0x008DD1F8]
+    c.eax = c.eax + 1u;  // 001FDDF6 inc eax
+    W32(0x8DD204u, c.esi);  // 001FDDF7 mov [0x008DD204], esi
+    W32(0x8DD1F8u, c.eax);  // 001FDDFD mov [0x008DD1F8], eax
+    W8(c.edi + 0x10u, uint8_t(0x1u));  // 001FDE02 mov byte ptr [edi+0x10], 0x01
+    c.esi = Pop(c);  // 001FDE06 pop esi
+    return Ret(c);  // 001FDE07 ret
+}
+
+// Actor_ComputeShotDir (001FF2E0): an actor's shot direction (esi+0..8): the target point (eax) less the muzzle (esi+0x24), normalized when its length is not 0
+void Actor_ComputeShotDir(X86Context& c) {
+    double da = 0, db = 0;
+    Push(c, c.ecx);  // 001FF2E0 push ecx
+    LoadSS(c, 0, R32(c.eax));  // 001FF2E1 movss xmm0, dword ptr [eax]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esi + 0x24u);  // 001FF2E5 subss xmm0, [esi+0x24]
+    W32(c.esi, c.xmm[0].u[0]);  // 001FF2EA movss [esi], xmm0
+    LoadSS(c, 0, R32(c.eax + 0x4u));  // 001FF2EE movss xmm0, dword ptr [eax+0x04]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esi + 0x28u);  // 001FF2F3 subss xmm0, [esi+0x28]
+    LoadSS(c, 2, R32(c.esi));  // 001FF2F8 movss xmm2, dword ptr [esi]
+    W32(c.esi + 0x4u, c.xmm[0].u[0]);  // 001FF2FC movss [esi+0x04], xmm0
+    LoadSS(c, 1, R32(c.esi + 0x4u));  // 001FF301 movss xmm1, dword ptr [esi+0x04]
+    LoadSS(c, 0, R32(c.eax + 0x8u));  // 001FF306 movss xmm0, dword ptr [eax+0x08]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esi + 0x2Cu);  // 001FF30B subss xmm0, [esi+0x2C]
+    c.xmm[3] = c.xmm[2];  // 001FF310 movaps xmm3, xmm2
+    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[2].f[0];  // 001FF313 mulss xmm3, xmm2
+    c.xmm[2] = c.xmm[1];  // 001FF317 movaps xmm2, xmm1
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 001FF31A mulss xmm2, xmm1
+    c.xmm[1] = c.xmm[0];  // 001FF31E movaps xmm1, xmm0
+    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[2].f[0];  // 001FF321 addss xmm3, xmm2
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FF325 mulss xmm1, xmm0
+    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[1].f[0];  // 001FF329 addss xmm3, xmm1
+    W32(c.esp, c.xmm[3].u[0]);  // 001FF32D movss [esp], xmm3
+    x87_push(c, double(F(c.esp)));  // 001FF332 fld [esp]
+    W32(c.esi + 0x8u, c.xmm[0].u[0]);  // 001FF335 movss [esi+0x08], xmm0
+    CallAt(c, 0x0033ACF4, 0x001FF33F);  // 001FF33A call 0x0033ACF4
+    FstpF(c, c.esp);  // 001FF33F fstp [esp]
+    x87_push(c, double(F(c.esp)));  // 001FF342 fld [esp]
+    FstpF(c, c.esp);  // 001FF345 fstp [esp]
+    x87_push(c, double(F(0x83EAFCu)));  // 001FF348 fld [0x0083EAFC]
+    x87_push(c, double(F(c.esp)));  // 001FF34E fld [esp]
+    da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 001FF351 fucomip st0, st1
+    { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 001FF353 fstp st0
+    SetHigh8(c.eax, LahfOf(da, db));  // 001FF355 lahf
+    if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 001FF359 jnp 0x001FF390
+        LoadSS(c, 0, R32(0x83EB20u));  // 001FF35B movss xmm0, dword ptr [0x0083EB20]
+        c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esp);  // 001FF363 divss xmm0, [esp]
+        LoadSS(c, 1, R32(c.esi));  // 001FF368 movss xmm1, dword ptr [esi]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FF36C mulss xmm1, xmm0
+        W32(c.esi, c.xmm[1].u[0]);  // 001FF370 movss [esi], xmm1
+        LoadSS(c, 1, R32(c.esi + 0x4u));  // 001FF374 movss xmm1, dword ptr [esi+0x04]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FF379 mulss xmm1, xmm0
+        W32(c.esi + 0x4u, c.xmm[1].u[0]);  // 001FF37D movss [esi+0x04], xmm1
+        LoadSS(c, 1, R32(c.esi + 0x8u));  // 001FF382 movss xmm1, dword ptr [esi+0x08]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001FF387 mulss xmm1, xmm0
+        W32(c.esi + 0x8u, c.xmm[1].u[0]);  // 001FF38B movss [esi+0x08], xmm1
+    }
+    c.ecx = Pop(c);  // 001FF390 pop ecx
+    return Ret(c);  // 001FF391 ret
+}
+
+// StaticInit_g_actorMins (00377BC0): static init: the actor box mins (a, a, 0, a from 0x83EF14) at 0x98A560; xmm0 the vector
+void StaticInit_g_actorMins(X86Context& c) {
+    Push(c, c.ebp);  // 00377BC0 push ebp
+    c.ebp = c.esp;  // 00377BC1 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 00377BC3 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x10u;  // 00377BC6 sub esp, 0x10
+    LoadSS(c, 0, R32(0x83EF14u));  // 00377BC9 movss xmm0, dword ptr [0x0083EF14]
+    c.xmm[1] = X86Xmm{};  // 00377BD1 xorps xmm1, xmm1
+    W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 00377BD4 movss [esp+0x0C], xmm0
+    W32(c.esp + 0x8u, c.xmm[1].u[0]);  // 00377BDA movss [esp+0x08], xmm1
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 00377BE0 movss [esp+0x04], xmm0
+    W32(c.esp, c.xmm[0].u[0]);  // 00377BE6 movss [esp], xmm0
+    { uint32_t ea = (uint32_t)(c.esp); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 00377BEB movaps xmm0, [esp]
+    { uint32_t ea = (uint32_t)(0x98A560u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 00377BEF movaps [0x0098A560], xmm0
+    c.esp = c.ebp;  // 00377BF6 mov esp, ebp
+    c.ebp = Pop(c);  // 00377BF8 pop ebp
+    return Ret(c);  // 00377BF9 ret
+}
+
+// StaticInit_g_actorMaxs (00377C00): static init: the actor box maxs (a, a, b, a from 0x83EF10 and 0x83ECDC) at 0x98A550; xmm0 the vector
+void StaticInit_g_actorMaxs(X86Context& c) {
+    Push(c, c.ebp);  // 00377C00 push ebp
+    c.ebp = c.esp;  // 00377C01 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 00377C03 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x10u;  // 00377C06 sub esp, 0x10
+    LoadSS(c, 0, R32(0x83EF10u));  // 00377C09 movss xmm0, dword ptr [0x0083EF10]
+    LoadSS(c, 1, R32(0x83ECDCu));  // 00377C11 movss xmm1, dword ptr [0x0083ECDC]
+    W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 00377C19 movss [esp+0x0C], xmm0
+    W32(c.esp + 0x8u, c.xmm[1].u[0]);  // 00377C1F movss [esp+0x08], xmm1
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 00377C25 movss [esp+0x04], xmm0
+    W32(c.esp, c.xmm[0].u[0]);  // 00377C2B movss [esp], xmm0
+    { uint32_t ea = (uint32_t)(c.esp); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 00377C30 movaps xmm0, [esp]
+    { uint32_t ea = (uint32_t)(0x98A550u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 00377C34 movaps [0x0098A550], xmm0
+    c.esp = c.ebp;  // 00377C3B mov esp, ebp
+    c.ebp = Pop(c);  // 00377C3D pop ebp
+    return Ret(c);  // 00377C3E ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(001FB340) { decomp::Actor_DefaultResume(ctx); }
+DECOMP_FUNC(001FB360) { decomp::Actor_DefaultSuspend(ctx); }
+DECOMP_FUNC(001FB470) { decomp::BadPlace_ResetTable(ctx); }
+DECOMP_FUNC(001FBED0) { decomp::Actor_Touch(ctx); }
+DECOMP_FUNC(001FDDA0) { decomp::Scr_QueueAnimEndNotify(ctx); }
+DECOMP_FUNC(001FF2E0) { decomp::Actor_ComputeShotDir(ctx); }
+DECOMP_FUNC(00377BC0) { decomp::StaticInit_g_actorMins(ctx); }
+DECOMP_FUNC(00377C00) { decomp::StaticInit_g_actorMaxs(ctx); }

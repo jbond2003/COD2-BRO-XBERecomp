@@ -6618,3 +6618,156 @@ DECOMP_FUNC(00291940) { decomp::Stream_OnEvent3(ctx); }
 DECOMP_FUNC(00291F40) { decomp::StreamRequest_Start(ctx); }
 DECOMP_FUNC(0029AD60) { decomp::Zone_FindValueByHash(ctx); }
 DECOMP_FUNC(0029ADB0) { decomp::Zone_FindByNameIn(ctx); }
+
+// ---- a3 round 2 ----
+// Agent 3, round 2: small functions of 0x1E0000 and above: pak zone lookups and the stream load handler.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r2.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// Pak_HasZoneNamed (0028E0B0): whether a pak (eax) has a zone named ebx: its zone list (+0x368, end +0x36C) searched, each zone's memory context (+0x78, found by id +0x74 when not yet) compared by name (stricmp); al the answer
+void Pak_HasZoneNamed(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.esi);  // 0028E0B0 push esi
+    c.esi = R32(c.eax + 0x368u);  // 0028E0B1 mov esi, [eax+0x368]
+    ua = c.esi;
+    Push(c, c.edi);  // 0028E0B9 push edi
+    if (ua != 0) {  // 0028E0BA jz 0x0028E0C0
+        c.edi = R32(c.esi);  // 0028E0BC mov edi, [esi]
+        goto loc_0028E0C2;  // 0028E0BE jmp 0x0028E0C2
+    }
+    c.edi = 0u;  // 0028E0C0 xor edi, edi
+loc_0028E0C2:
+    c.eax = c.eax + 0x36Cu;  // 0028E0C2 add eax, 0x36C
+    if (c.esi == c.eax) goto loc_0028E105;  // 0028E0C9 jz 0x0028E105
+    if (c.edi == 0) goto loc_0028E105;  // 0028E0CD jz 0x0028E105
+loc_0028E0D0:
+    c.eax = R32(c.esi + 0x78u);  // 0028E0D0 mov eax, [esi+0x78]
+    if (c.eax == 0) {  // 0028E0D5 jnz 0x0028E0E9
+        c.eax = R32(c.esi + 0x74u);  // 0028E0D7 mov eax, [esi+0x74]
+        c.ecx = R32(0x95F638u);  // 0028E0DA mov ecx, [0x0095F638]
+        Push(c, c.eax);  // 0028E0E0 push eax
+        CallAt(c, 0x0028E550, 0x0028E0E6);  // 0028E0E1 call 0x0028E550
+        W32(c.esi + 0x78u, c.eax);  // 0028E0E6 mov [esi+0x78], eax
+    }
+    c.ecx = R32(c.esi + 0x78u);  // 0028E0E9 mov ecx, [esi+0x78]
+    c.eax = R32(c.ecx + 0x4u);  // 0028E0EC mov eax, [ecx+0x04]
+    Push(c, c.ebx);  // 0028E0EF push ebx
+    Push(c, c.eax);  // 0028E0F0 push eax
+    CallAt(c, 0x001F1443, 0x0028E0F6);  // 0028E0F1 call 0x001F1443
+    c.esp = c.esp + 0x8u;  // 0028E0F6 add esp, 0x08
+    if (c.eax == 0) goto loc_0028E10A;  // 0028E0FB jz 0x0028E10A
+    c.esi = c.edi;  // 0028E0FD mov esi, edi
+    c.edi = R32(c.edi);  // 0028E0FF mov edi, [edi]
+    if (c.edi != 0) goto loc_0028E0D0;  // 0028E103 jnz 0x0028E0D0
+loc_0028E105:
+    c.edi = Pop(c);  // 0028E105 pop edi
+    SetLow8(c.eax, 0u);  // 0028E106 xor al, al
+    c.esi = Pop(c);  // 0028E108 pop esi
+    return Ret(c);  // 0028E109 ret
+loc_0028E10A:
+    c.edi = Pop(c);  // 0028E10A pop edi
+    SetLow8(c.eax, 0x1u);  // 0028E10B mov al, 0x01
+    c.esi = Pop(c);  // 0028E10D pop esi
+    return Ret(c);  // 0028E10E ret
+}
+
+// Pak_FindLoadedZoneEntry (0028E610): the first loaded zone (Pak_CollectLoadedZoneIds) of the table in the first argument (+0x5C by id) whose map (ZoneMap98_Lookup) has the key ebx; returns the entry, or 0 (ret 8)
+void Pak_FindLoadedZoneEntry(X86Context& c) {
+    c.esp = c.esp - 0x84u;  // 0028E610 sub esp, 0x84
+    Push(c, c.ebp);  // 0028E616 push ebp
+    c.ebp = R32(c.esp + 0x8Cu);  // 0028E617 mov ebp, [esp+0x8C]
+    Push(c, c.esi);  // 0028E61E push esi
+    Push(c, c.edi);  // 0028E61F push edi
+    c.esi = c.esp + 0xCu;  // 0028E620 lea esi, [esp+0x0C]
+    W32(c.esp + 0xCu, 0x0u);  // 0028E624 mov dword ptr [esp+0x0C], 0x00
+    CallAt(c, 0x0028CCF0, 0x0028E631);  // 0028E62C call 0x0028CCF0
+    c.eax = R32(c.esp + 0xCu);  // 0028E631 mov eax, [esp+0x0C]
+    c.esi = 0u;  // 0028E635 xor esi, esi
+    if (int32_t(c.eax) <= 0) goto loc_0028E668;  // 0028E639 jle 0x0028E668
+    goto loc_0028E640;  // 0028E63B jmp 0x0028E640
+loc_0028E640:
+    c.eax = R32(c.esp + c.esi * 4 + 0x10u);  // 0028E640 mov eax, [esp+esi*4+0x10]
+    if (c.eax == 0xFFFFFFFFu) goto loc_0028E65F;  // 0028E647 jz 0x0028E65F
+    c.edi = R32(c.ebp + c.eax * 4 + 0x5Cu);  // 0028E649 mov edi, [ebp+eax*4+0x5C]
+    if (c.edi == 0) goto loc_0028E65F;  // 0028E64F jz 0x0028E65F
+    c.ecx = R32(c.ebx);  // 0028E651 mov ecx, [ebx]
+    c.eax = c.ebx + 0x4u;  // 0028E653 lea eax, [ebx+0x04]
+    CallAt(c, 0x00025060, 0x0028E65B);  // 0028E656 call 0x00025060
+    if (c.eax != 0) goto loc_0028E676;  // 0028E65D jnz 0x0028E676
+loc_0028E65F:
+    c.eax = R32(c.esp + 0xCu);  // 0028E65F mov eax, [esp+0x0C]
+    c.esi = c.esi + 1u;  // 0028E663 inc esi
+    if (int32_t(c.esi) < int32_t(c.eax)) goto loc_0028E640;  // 0028E666 jl 0x0028E640
+loc_0028E668:
+    c.edi = Pop(c);  // 0028E668 pop edi
+    c.esi = Pop(c);  // 0028E669 pop esi
+    c.eax = 0u;  // 0028E66A xor eax, eax
+    c.ebp = Pop(c);  // 0028E66C pop ebp
+    c.esp = c.esp + 0x84u;  // 0028E66D add esp, 0x84
+    return Ret(c, 0x8);  // 0028E673 ret 0x08
+loc_0028E676:
+    c.eax = R32(c.eax);  // 0028E676 mov eax, [eax]
+    c.edi = Pop(c);  // 0028E678 pop edi
+    c.esi = Pop(c);  // 0028E679 pop esi
+    c.ebp = Pop(c);  // 0028E67A pop ebp
+    c.esp = c.esp + 0x84u;  // 0028E67B add esp, 0x84
+    return Ret(c, 0x8);  // 0028E681 ret 0x08
+}
+
+// Stream_RunLoadHandler (00292650): runs the load handler of a file (ebx) by its extension (Stream_GetLoadHandler), with the three arguments, inside the memory context of its request (MemContext_Push and Pop) (ret 0xC)
+void Stream_RunLoadHandler(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 00292650 push esi
+    c.esi = R32(0x95F638u);  // 00292651 mov esi, [0x0095F638]
+    Push(c, c.edi);  // 00292657 push edi
+    c.edi = R32(c.eax + 0x74u);  // 00292658 mov edi, [eax+0x74]
+    CallAt(c, 0x0028F6C0, 0x00292660);  // 0029265B call 0x0028F6C0
+    ua = uint32_t(R8(c.ebx)); ub = 0x0u;
+    c.edi = Pop(c);  // 00292663 pop edi
+    c.eax = c.ebx;  // 00292664 mov eax, ebx
+    c.esi = Pop(c);  // 00292666 pop esi
+    if (ua == ub) goto loc_00292678;  // 00292667 jz 0x00292678
+    c.esp = c.esp;  // 00292669 lea esp, [esp]
+loc_00292670:
+    SetLow8(c.ecx, uint32_t(R8(c.eax + 0x1u)));  // 00292670 mov cl, byte ptr [eax+0x01]
+    c.eax = c.eax + 1u;  // 00292673 inc eax
+    if ((c.ecx & 0xFF) != 0) goto loc_00292670;  // 00292676 jnz 0x00292670
+loc_00292678:
+    if (uint32_t(R8(c.eax)) == 0x2Eu) goto loc_0029268D;  // 0029267B jz 0x0029268D
+    c.ecx = c.ecx;  // 0029267D lea ecx, [ecx]
+loc_00292680:
+    if (c.eax <= c.ebx) goto loc_0029268D;  // 00292682 jbe 0x0029268D
+    SetLow8(c.ecx, uint32_t(R8(c.eax - 0x1u)));  // 00292684 mov cl, byte ptr [eax-0x01]
+    c.eax = c.eax - 1u;  // 00292687 dec eax
+    if ((c.ecx & 0xFF) != 0x2Eu) goto loc_00292680;  // 0029268B jnz 0x00292680
+loc_0029268D:
+    c.eax = c.eax + 1u;  // 0029268D inc eax
+    CallAt(c, 0x00292420, 0x00292693);  // 0029268E call 0x00292420
+    if (c.eax != 0) {  // 00292695 jz 0x002926AC
+        c.ecx = R32(c.esp + 0xCu);  // 00292697 mov ecx, [esp+0x0C]
+        c.edx = R32(c.esp + 0x8u);  // 0029269B mov edx, [esp+0x08]
+        Push(c, c.ecx);  // 0029269F push ecx
+        c.ecx = R32(c.esp + 0x8u);  // 002926A0 mov ecx, [esp+0x08]
+        Push(c, c.edx);  // 002926A4 push edx
+        Push(c, c.ecx);  // 002926A5 push ecx
+        Push(c, c.ebx);  // 002926A6 push ebx
+        CallAt(c, c.eax, 0x002926A9);  // 002926A7 call eax
+        c.esp = c.esp + 0x10u;  // 002926A9 add esp, 0x10
+    }
+    c.edx = R32(0x95F638u);  // 002926AC mov edx, [0x0095F638]
+    CallAt(c, 0x0028C690, 0x002926B7);  // 002926B2 call 0x0028C690
+    return Ret(c, 0xC);  // 002926B7 ret 0x0C
+}
+}  // namespace decomp
+
+DECOMP_FUNC(0028E0B0) { decomp::Pak_HasZoneNamed(ctx); }
+DECOMP_FUNC(0028E610) { decomp::Pak_FindLoadedZoneEntry(ctx); }
+DECOMP_FUNC(00292650) { decomp::Stream_RunLoadHandler(ctx); }

@@ -18354,3 +18354,42 @@ DECOMP_FUNC(00022560) { decomp::std_tree_NodeCtor29(ctx); }
 DECOMP_FUNC(000232B0) { decomp::std_vector_string_Ucopy(ctx); }
 DECOMP_FUNC(00023550) { decomp::std_string_ConstructCopy(ctx); }
 DECOMP_FUNC(0002BE40) { decomp::SlotTable32_Reset(ctx); }
+
+// ---- a3 round 2 ----
+// Agent 3, round 2: small functions of 0x1E0000 and above: a list static initializer.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r2.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// StaticInit_List_95fe00 (00373230): static init: the name map list 0x95FE00 (its head node and a 9-entry table built, two 1 words) and its at-exit (0x3798B0) registered
+void StaticInit_List_95fe00(X86Context& c) {
+    c.esp = c.esp - 0x8u;  // 00373230 sub esp, 0x08
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0x3u)));  // 00373233 mov al, byte ptr [esp+0x03]
+    W8(0x95FE00u, uint8_t((c.eax & 0xFF)));  // 00373237 mov byte ptr [0x0095FE00], al
+    CallAt(c, 0x00015540, 0x00373241);  // 0037323C call 0x00015540
+    c.ecx = c.esp + 0x4u;  // 00373241 lea ecx, [esp+0x04]
+    Push(c, c.ecx);  // 00373245 push ecx
+    Push(c, 0x95FE10u);  // 00373246 push 0x95FE10
+    c.ecx = 0x9u;  // 0037324B mov ecx, 0x09
+    W32(0x95FE08u, c.eax);  // 00373250 mov [0x0095FE08], eax
+    W32(0x95FE0Cu, 0x0u);  // 00373255 mov dword ptr [0x0095FE0C], 0x00
+    W32(c.esp + 0xCu, c.eax);  // 0037325F mov [esp+0x0C], eax
+    CallAt(c, 0x00015650, 0x00373268);  // 00373263 call 0x00015650
+    c.eax = 0x1u;  // 00373268 mov eax, 0x01
+    Push(c, 0x3798B0u);  // 0037326D push 0x3798B0
+    W32(0x95FE20u, c.eax);  // 00373272 mov [0x0095FE20], eax
+    W32(0x95FE24u, c.eax);  // 00373277 mov [0x0095FE24], eax
+    CallAt(c, 0x001EED36, 0x00373281);  // 0037327C call 0x001EED36
+    c.esp = c.esp + 0xCu;  // 00373281 add esp, 0x0C
+    return Ret(c);  // 00373284 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00373230) { decomp::StaticInit_List_95fe00(ctx); }

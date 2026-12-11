@@ -17350,3 +17350,156 @@ DECOMP_FUNC(00015E50) { decomp::ScrHudElem_SetColorByte1(ctx); }
 DECOMP_FUNC(00015E70) { decomp::ScrHudElem_GetColorByte1(ctx); }
 DECOMP_FUNC(00015E90) { decomp::ScrHudElem_SetColorByte2(ctx); }
 DECOMP_FUNC(00015EB0) { decomp::ScrHudElem_GetColorByte2(ctx); }
+
+// ---- a3 round 2 ----
+// Agent 3, round 2: small functions of 0x1E0000 and above: cod notes, a debug entity count and the spawn function list static init.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r2.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// G_StartCodNote (002A8260): starts a cod note: its two parameters (+0x10, +0x14) set, the started flag (+0x19) set, and a jump to its handler's start (vtable +8 of +0xC)
+void G_StartCodNote(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 002A8260 mov eax, [esp+0x04]
+    c.ecx = R32(c.esp + 0x8u);  // 002A8264 mov ecx, [esp+0x08]
+    c.edx = R32(c.esp + 0xCu);  // 002A8268 mov edx, [esp+0x0C]
+    W32(c.eax + 0x10u, c.ecx);  // 002A826C mov [eax+0x10], ecx
+    W8(c.eax + 0x19u, uint8_t(0x1u));  // 002A826F mov byte ptr [eax+0x19], 0x01
+    W32(c.eax + 0x14u, c.edx);  // 002A8273 mov [eax+0x14], edx
+    c.eax = R32(c.eax + 0xCu);  // 002A8276 mov eax, [eax+0x0C]
+    c.edx = R32(c.eax);  // 002A8279 mov edx, [eax]
+    c.ecx = c.eax;  // 002A827B mov ecx, eax
+    return Jump(c, R32(c.edx + 0x8u));  // 002A827D jmp [edx+0x08]
+}
+
+// G_CountEntityTypes (002AE950): counts the entities of the list 0x97D370 (count 0x97D36C) by type (their first byte) into a local table that is then dropped (a debug count with no effect)
+void G_CountEntityTypes(X86Context& c) {
+    c.esp = c.esp - 0x44u;  // 002AE950 sub esp, 0x44
+    c.eax = 0u;  // 002AE953 xor eax, eax
+    W32(c.esp, c.eax);  // 002AE955 mov [esp], eax
+    W32(c.esp + 0x4u, c.eax);  // 002AE958 mov [esp+0x04], eax
+    W32(c.esp + 0x8u, c.eax);  // 002AE95C mov [esp+0x08], eax
+    W32(c.esp + 0xCu, c.eax);  // 002AE960 mov [esp+0x0C], eax
+    W32(c.esp + 0x10u, c.eax);  // 002AE964 mov [esp+0x10], eax
+    c.edx = R32(0x97D36Cu);  // 002AE968 mov edx, [0x0097D36C]
+    W32(c.esp + 0x14u, c.eax);  // 002AE96E mov [esp+0x14], eax
+    W32(c.esp + 0x18u, c.eax);  // 002AE972 mov [esp+0x18], eax
+    W32(c.esp + 0x1Cu, c.eax);  // 002AE976 mov [esp+0x1C], eax
+    W32(c.esp + 0x20u, c.eax);  // 002AE97A mov [esp+0x20], eax
+    W32(c.esp + 0x24u, c.eax);  // 002AE97E mov [esp+0x24], eax
+    W32(c.esp + 0x28u, c.eax);  // 002AE982 mov [esp+0x28], eax
+    W32(c.esp + 0x2Cu, c.eax);  // 002AE986 mov [esp+0x2C], eax
+    W32(c.esp + 0x30u, c.eax);  // 002AE98A mov [esp+0x30], eax
+    W32(c.esp + 0x34u, c.eax);  // 002AE98E mov [esp+0x34], eax
+    W32(c.esp + 0x38u, c.eax);  // 002AE992 mov [esp+0x38], eax
+    W32(c.esp + 0x3Cu, c.eax);  // 002AE996 mov [esp+0x3C], eax
+    W32(c.esp + 0x40u, c.eax);  // 002AE99A mov [esp+0x40], eax
+    c.eax = 0x97D370u;  // 002AE99E mov eax, 0x97D370
+    c.edx = c.edx * 4 + 0x97D370u;  // 002AE9A3 lea edx, [edx*4+0x97D370]
+    if (c.edx == c.eax) goto loc_002AE9CC;  // 002AE9AC jz 0x002AE9CC
+    Push(c, c.esi);  // 002AE9AE push esi
+loc_002AE9B0:
+    c.ecx = R32(c.eax);  // 002AE9B0 mov ecx, [eax]
+    if (c.ecx != 0) {  // 002AE9B4 jz 0x002AE9C4
+        c.ecx = uint32_t(R8(c.ecx));  // 002AE9B6 movzx ecx, byte ptr [ecx]
+        c.esi = R32(c.esp + c.ecx * 4 + 0x4u);  // 002AE9B9 mov esi, [esp+ecx*4+0x04]
+        c.ecx = c.esp + c.ecx * 4 + 0x4u;  // 002AE9BD lea ecx, [esp+ecx*4+0x04]
+        c.esi = c.esi + 1u;  // 002AE9C1 inc esi
+        W32(c.ecx, c.esi);  // 002AE9C2 mov [ecx], esi
+    }
+    c.eax = c.eax + 0x4u;  // 002AE9C4 add eax, 0x04
+    if (c.eax != c.edx) goto loc_002AE9B0;  // 002AE9C9 jnz 0x002AE9B0
+    c.esi = Pop(c);  // 002AE9CB pop esi
+loc_002AE9CC:
+    c.esp = c.esp + 0x44u;  // 002AE9CC add esp, 0x44
+    return Ret(c);  // 002AE9CF ret
+}
+
+// G_FreeAllCodNotes (002C4070): frees every cod note: takes each off the list 0x8DDA50 (count 0x8DDA4C) and CodNote_Free until the list is empty
+void G_FreeAllCodNotes(X86Context& c) {
+    if (R32(0x8DDA50u) == 0x8DDA54u) goto loc_002C40B8;  // 002C407A jz 0x002C40B8
+    c.esp = c.esp;  // 002C407C lea esp, [esp]
+loc_002C4080:
+    c.eax = R32(0x8DDA58u);  // 002C4080 mov eax, [0x008DDA58]
+    if (c.eax == 0x8DDA50u) {  // 002C408A jnz 0x002C4090
+        c.eax = 0u;  // 002C408C xor eax, eax
+        goto loc_002C40A3;  // 002C408E jmp 0x002C40A3
+    }
+    c.ecx = R32(c.eax + 0x4u);  // 002C4090 mov ecx, [eax+0x04]
+    W32(0x8DDA58u, c.ecx);  // 002C4093 mov [0x008DDA58], ecx
+    c.edx = R32(c.eax);  // 002C4099 mov edx, [eax]
+    W32(c.ecx, c.edx);  // 002C409B mov [ecx], edx
+    W32(0x8DDA4Cu, R32(0x8DDA4Cu) - 1u);  // 002C409D dec [0x008DDA4C]
+loc_002C40A3:
+    Push(c, c.eax);  // 002C40A3 push eax
+    CallAt(c, 0x002BE860, 0x002C40A9);  // 002C40A4 call 0x002BE860
+    c.eax = R32(0x8DDA50u);  // 002C40A9 mov eax, [0x008DDA50]
+    c.esp = c.esp + 0x4u;  // 002C40AE add esp, 0x04
+    if (c.eax != 0x8DDA54u) goto loc_002C4080;  // 002C40B6 jnz 0x002C4080
+loc_002C40B8:
+    return Ret(c);  // 002C40B8 ret
+}
+
+// G_FreeCodNote (002C40C0): frees one cod note: unlinks it from the list 0x8DDA50 when it is in it (count 0x8DDA4C) and jumps to CodNote_Free; a note not in the list jumps to Sys_DebugBreak
+void G_FreeCodNote(X86Context& c) {
+    c.edx = R32(0x8DDA50u);  // 002C40C0 mov edx, [0x008DDA50]
+    c.eax = R32(c.edx);  // 002C40C6 mov eax, [edx]
+    if (c.eax == 0) goto loc_002C40DC;  // 002C40CA jz 0x002C40DC
+    c.ecx = R32(c.esp + 0x4u);  // 002C40CC mov ecx, [esp+0x04]
+loc_002C40D0:
+    if (c.edx == c.ecx) goto loc_002C40E1;  // 002C40D2 jz 0x002C40E1
+    c.edx = c.eax;  // 002C40D4 mov edx, eax
+    c.eax = R32(c.eax);  // 002C40D6 mov eax, [eax]
+    if (c.eax != 0) goto loc_002C40D0;  // 002C40DA jnz 0x002C40D0
+loc_002C40DC:
+    return Jump(c, 0x00042460);  // 002C40DC jmp 0x00042460
+loc_002C40E1:
+    c.eax = R32(c.ecx);  // 002C40E1 mov eax, [ecx]
+    if (c.eax == 0) goto loc_002C40DC;  // 002C40E5 jz 0x002C40DC
+    c.edx = R32(c.ecx + 0x4u);  // 002C40E7 mov edx, [ecx+0x04]
+    W32(c.eax + 0x4u, c.edx);  // 002C40EA mov [eax+0x04], edx
+    c.eax = R32(c.ecx + 0x4u);  // 002C40ED mov eax, [ecx+0x04]
+    c.edx = R32(c.ecx);  // 002C40F0 mov edx, [ecx]
+    W32(c.eax, c.edx);  // 002C40F2 mov [eax], edx
+    W32(c.ecx, 0x0u);  // 002C40F4 mov dword ptr [ecx], 0x00
+    W32(c.ecx + 0x4u, 0x0u);  // 002C40FA mov dword ptr [ecx+0x04], 0x00
+    W32(0x8DDA4Cu, R32(0x8DDA4Cu) - 1u);  // 002C4101 dec [0x008DDA4C]
+    W32(c.esp + 0x4u, c.ecx);  // 002C4107 mov [esp+0x04], ecx
+    return Jump(c, 0x002BE860);  // 002C410B jmp 0x002BE860
+}
+
+// StaticInit_SpawnFuncList (00377660): static init: the spawn function list 0x983E1C (its head node and a 9-entry table built, two 1 words) and its at-exit (0x379C10) registered
+void StaticInit_SpawnFuncList(X86Context& c) {
+    c.esp = c.esp - 0x8u;  // 00377660 sub esp, 0x08
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0x3u)));  // 00377663 mov al, byte ptr [esp+0x03]
+    W8(0x983E1Cu, uint8_t((c.eax & 0xFF)));  // 00377667 mov byte ptr [0x00983E1C], al
+    CallAt(c, 0x000215E0, 0x00377671);  // 0037766C call 0x000215E0
+    c.ecx = c.esp + 0x4u;  // 00377671 lea ecx, [esp+0x04]
+    Push(c, c.ecx);  // 00377675 push ecx
+    Push(c, 0x983E2Cu);  // 00377676 push 0x983E2C
+    c.ecx = 0x9u;  // 0037767B mov ecx, 0x09
+    W32(0x983E24u, c.eax);  // 00377680 mov [0x00983E24], eax
+    W32(0x983E28u, 0x0u);  // 00377685 mov dword ptr [0x00983E28], 0x00
+    W32(c.esp + 0xCu, c.eax);  // 0037768F mov [esp+0x0C], eax
+    CallAt(c, 0x00028BD0, 0x00377698);  // 00377693 call 0x00028BD0
+    c.eax = 0x1u;  // 00377698 mov eax, 0x01
+    Push(c, 0x379C10u);  // 0037769D push 0x379C10
+    W32(0x983E3Cu, c.eax);  // 003776A2 mov [0x00983E3C], eax
+    W32(0x983E40u, c.eax);  // 003776A7 mov [0x00983E40], eax
+    CallAt(c, 0x001EED36, 0x003776B1);  // 003776AC call 0x001EED36
+    c.esp = c.esp + 0xCu;  // 003776B1 add esp, 0x0C
+    return Ret(c);  // 003776B4 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(002A8260) { decomp::G_StartCodNote(ctx); }
+DECOMP_FUNC(002AE950) { decomp::G_CountEntityTypes(ctx); }
+DECOMP_FUNC(002C4070) { decomp::G_FreeAllCodNotes(ctx); }
+DECOMP_FUNC(002C40C0) { decomp::G_FreeCodNote(ctx); }
+DECOMP_FUNC(00377660) { decomp::StaticInit_SpawnFuncList(ctx); }

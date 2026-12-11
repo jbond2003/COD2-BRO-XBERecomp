@@ -4827,3 +4827,173 @@ DECOMP_FUNC(000BAAE0) { decomp::Phys_SphereMassProperties(ctx); }
 DECOMP_FUNC(000BBCC0) { decomp::PhysBody_SetMass(ctx); }
 DECOMP_FUNC(000BCB40) { decomp::PhysContact_SolveNormalImpulse(ctx); }
 DECOMP_FUNC(000C2DA0) { decomp::PhysObj_SetTargetPoint(ctx); }
+
+// ---- a3 round 2 ----
+// Agent 3, round 2: small functions of 0x1E0000 and above: ragdoll bone matrices and the physics frame.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r2.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// PhysRagdoll_RestoreBoneMatrices (00225A40): copies a ragdoll's saved bone matrices (the second argument, 64 bytes each) back to its bones (+0x30 of +0x20 of the ragdoll +0x22C), one per bone (count +0x2F)
+void PhysRagdoll_RestoreBoneMatrices(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ebx);  // 00225A40 push ebx
+    c.ebx = R32(c.esp + 0x8u);  // 00225A41 mov ebx, [esp+0x08]
+    c.eax = R32(c.ebx + 0x22Cu);  // 00225A45 mov eax, [ebx+0x22C]
+    c.edx = uint32_t(R8(c.eax + 0x2Fu));  // 00225A4B movzx edx, byte ptr [eax+0x2F]
+    ua = c.edx;
+    Push(c, c.ebp);  // 00225A51 push ebp
+    c.ebp = R32(c.esp + 0x10u);  // 00225A52 mov ebp, [esp+0x10]
+    if (int32_t(ua) <= 0) goto loc_00225A7F;  // 00225A56 jle 0x00225A7F
+    Push(c, c.esi);  // 00225A58 push esi
+    c.eax = 0u;  // 00225A59 xor eax, eax
+    Push(c, c.edi);  // 00225A5B push edi
+    c.esp = c.esp;  // 00225A5C lea esp, [esp]
+loc_00225A60:
+    c.ecx = R32(c.ebx + 0x22Cu);  // 00225A60 mov ecx, [ebx+0x22C]
+    c.ecx = R32(c.ecx + 0x20u);  // 00225A66 mov ecx, [ecx+0x20]
+    c.edi = c.ecx + c.eax * 1 + 0x30u;  // 00225A69 lea edi, [ecx+eax*1+0x30]
+    c.esi = c.eax + c.ebp * 1;  // 00225A6D lea esi, [eax+ebp*1]
+    c.ecx = 0x10u;  // 00225A70 mov ecx, 0x10
+    c.eax = c.eax + 0x40u;  // 00225A75 add eax, 0x40
+    c.edx = c.edx - 1u;  // 00225A78 dec edx
+    ua = c.edx;
+    x86_rep_movs(c, kernel::g_base, 4);  // 00225A79 rep movsd
+    if (ua != 0) goto loc_00225A60;  // 00225A7B jnz 0x00225A60
+    c.edi = Pop(c);  // 00225A7D pop edi
+    c.esi = Pop(c);  // 00225A7E pop esi
+loc_00225A7F:
+    c.ebp = Pop(c);  // 00225A7F pop ebp
+    c.ebx = Pop(c);  // 00225A80 pop ebx
+    return Ret(c);  // 00225A81 ret
+}
+
+// PhysRagdoll_SaveBoneMatrices (00225A90): copies a ragdoll's bone matrices (+0x30 of +0x20 of the ragdoll +0x22C) to the second argument, 64 bytes per bone (count +0x2F)
+void PhysRagdoll_SaveBoneMatrices(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ebx);  // 00225A90 push ebx
+    c.ebx = R32(c.esp + 0x8u);  // 00225A91 mov ebx, [esp+0x08]
+    c.eax = R32(c.ebx + 0x22Cu);  // 00225A95 mov eax, [ebx+0x22C]
+    c.edx = uint32_t(R8(c.eax + 0x2Fu));  // 00225A9B movzx edx, byte ptr [eax+0x2F]
+    ua = c.edx;
+    Push(c, c.ebp);  // 00225AA1 push ebp
+    c.ebp = R32(c.esp + 0x10u);  // 00225AA2 mov ebp, [esp+0x10]
+    if (int32_t(ua) <= 0) goto loc_00225ACF;  // 00225AA6 jle 0x00225ACF
+    Push(c, c.esi);  // 00225AA8 push esi
+    c.eax = 0u;  // 00225AA9 xor eax, eax
+    Push(c, c.edi);  // 00225AAB push edi
+    c.esp = c.esp;  // 00225AAC lea esp, [esp]
+loc_00225AB0:
+    c.ecx = R32(c.ebx + 0x22Cu);  // 00225AB0 mov ecx, [ebx+0x22C]
+    c.ecx = R32(c.ecx + 0x20u);  // 00225AB6 mov ecx, [ecx+0x20]
+    c.esi = c.ecx + c.eax * 1 + 0x30u;  // 00225AB9 lea esi, [ecx+eax*1+0x30]
+    c.edi = c.eax + c.ebp * 1;  // 00225ABD lea edi, [eax+ebp*1]
+    c.ecx = 0x10u;  // 00225AC0 mov ecx, 0x10
+    c.eax = c.eax + 0x40u;  // 00225AC5 add eax, 0x40
+    c.edx = c.edx - 1u;  // 00225AC8 dec edx
+    ua = c.edx;
+    x86_rep_movs(c, kernel::g_base, 4);  // 00225AC9 rep movsd
+    if (ua != 0) goto loc_00225AB0;  // 00225ACB jnz 0x00225AB0
+    c.edi = Pop(c);  // 00225ACD pop edi
+    c.esi = Pop(c);  // 00225ACE pop esi
+loc_00225ACF:
+    c.ebp = Pop(c);  // 00225ACF pop ebp
+    c.ebx = Pop(c);  // 00225AD0 pop ebx
+    return Ret(c);  // 00225AD1 ret
+}
+
+// Ragdoll_RefreshBoneMatrices (0022C890): for a ragdoll's 10 bones (indices at +0x550): the bone's world matrix (G_DObjGetWorldBoneMatrix) copied to its current and previous matrices (+0x290.., +0x10..); xmm0 stored at +0x564 (ret 4)
+void Ragdoll_RefreshBoneMatrices(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ebp);  // 0022C890 push ebp
+    c.ebp = c.esp;  // 0022C891 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 0022C893 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x54u;  // 0022C896 sub esp, 0x54
+    c.eax = R32(c.ebp + 0x8u);  // 0022C899 mov eax, [ebp+0x08]
+    Push(c, c.ebx);  // 0022C89C push ebx
+    Push(c, c.esi);  // 0022C89D push esi
+    c.ecx = c.eax + 0x550u;  // 0022C89E lea ecx, [eax+0x550]
+    Push(c, c.edi);  // 0022C8A4 push edi
+    W32(c.eax + 0x564u, c.xmm[0].u[0]);  // 0022C8A5 movss [eax+0x564], xmm0
+    c.ebx = c.eax + 0x10u;  // 0022C8AD lea ebx, [eax+0x10]
+    W32(c.esp + 0x18u, c.ecx);  // 0022C8B0 mov [esp+0x18], ecx
+    W32(c.esp + 0x1Cu, 0xAu);  // 0022C8B4 mov dword ptr [esp+0x1C], 0x0A
+    goto loc_0022C8C1;  // 0022C8BC jmp 0x0022C8C1
+loc_0022C8BE:
+    c.eax = R32(c.ebp + 0x8u);  // 0022C8BE mov eax, [ebp+0x08]
+loc_0022C8C1:
+    c.edx = R32(c.esp + 0x18u);  // 0022C8C1 mov edx, [esp+0x18]
+    c.ecx = uint32_t(int32_t(int16_t(uint32_t(R16(c.edx)))));  // 0022C8C5 movsx ecx, word ptr [edx]
+    c.eax = R32(c.eax);  // 0022C8C8 mov eax, [eax]
+    c.edx = c.esp + 0x20u;  // 0022C8CA lea edx, [esp+0x20]
+    Push(c, c.edx);  // 0022C8CE push edx
+    CallAt(c, 0x002D6800, 0x0022C8D4);  // 0022C8CF call 0x002D6800
+    c.edx = R32(c.esp + 0x18u);  // 0022C8D4 mov edx, [esp+0x18]
+    c.esi = c.eax;  // 0022C8D8 mov esi, eax
+    c.edi = c.ebx + 0x280u;  // 0022C8DA lea edi, [ebx+0x280]
+    c.ecx = 0x10u;  // 0022C8E0 mov ecx, 0x10
+    x86_rep_movs(c, kernel::g_base, 4);  // 0022C8E5 rep movsd
+    c.esi = c.eax;  // 0022C8E7 mov esi, eax
+    c.eax = R32(c.esp + 0x1Cu);  // 0022C8E9 mov eax, [esp+0x1C]
+    c.edi = c.ebx;  // 0022C8ED mov edi, ebx
+    c.edx = c.edx + 0x2u;  // 0022C8EF add edx, 0x02
+    c.ebx = c.ebx + 0x40u;  // 0022C8F2 add ebx, 0x40
+    c.ecx = 0x10u;  // 0022C8F5 mov ecx, 0x10
+    c.eax = c.eax - 1u;  // 0022C8FA dec eax
+    ua = c.eax;
+    x86_rep_movs(c, kernel::g_base, 4);  // 0022C8FB rep movsd
+    W32(c.esp + 0x18u, c.edx);  // 0022C8FD mov [esp+0x18], edx
+    W32(c.esp + 0x1Cu, c.eax);  // 0022C901 mov [esp+0x1C], eax
+    if (ua != 0) goto loc_0022C8BE;  // 0022C905 jnz 0x0022C8BE
+    c.edi = Pop(c);  // 0022C907 pop edi
+    c.esi = Pop(c);  // 0022C908 pop esi
+    c.ebx = Pop(c);  // 0022C909 pop ebx
+    c.esp = c.ebp;  // 0022C90A mov esp, ebp
+    c.ebp = Pop(c);  // 0022C90C pop ebp
+    return Ret(c, 0x4);  // 0022C90D ret 0x04
+}
+
+// G_VehiclePhysicsFrame (00233BD0): a physics frame of the given time scaled by 0x8FF028: ragdolls from entities, Phys_RunFrame, physics objects, ragdolls, then every vehicle of the list 0x8FEB70 (count 0x8FEB9C) from its physics
+void G_VehiclePhysicsFrame(X86Context& c) {
+    x87_push(c, double(F(0x8FF028u)));  // 00233BD0 fld [0x008FF028]
+    Push(c, c.esi);  // 00233BD6 push esi
+    { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00233BD7 fmul [esp+0x08]
+    Push(c, c.edi);  // 00233BDB push edi
+    FstpF(c, c.esp + 0xCu);  // 00233BDC fstp [esp+0x0C]
+    c.esi = R32(c.esp + 0xCu);  // 00233BE0 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 00233BE4 push esi
+    CallAt(c, 0x00230390, 0x00233BEA);  // 00233BE5 call 0x00230390
+    Push(c, c.esi);  // 00233BEA push esi
+    CallAt(c, 0x000B4170, 0x00233BF0);  // 00233BEB call 0x000B4170
+    CallAt(c, 0x00230930, 0x00233BF5);  // 00233BF0 call 0x00230930
+    Push(c, c.esi);  // 00233BF5 push esi
+    CallAt(c, 0x00230350, 0x00233BFB);  // 00233BF6 call 0x00230350
+    c.edi = R32(0x8FEB9Cu);  // 00233BFB mov edi, [0x008FEB9C]
+    c.esi = 0x8FEB70u;  // 00233C01 mov esi, 0x8FEB70
+    c.edi = c.edi * 4 + 0x8FEB70u;  // 00233C06 lea edi, [edi*4+0x8FEB70]
+    c.esp = c.esp + 0xCu;  // 00233C0D add esp, 0x0C
+    if (c.edi == c.esi) goto loc_00233C23;  // 00233C12 jz 0x00233C23
+loc_00233C14:
+    c.eax = R32(c.esi);  // 00233C14 mov eax, [esi]
+    Push(c, c.eax);  // 00233C16 push eax
+    CallAt(c, 0x0022D230, 0x00233C1C);  // 00233C17 call 0x0022D230
+    c.esi = c.esi + 0x4u;  // 00233C1C add esi, 0x04
+    if (c.esi != c.edi) goto loc_00233C14;  // 00233C21 jnz 0x00233C14
+loc_00233C23:
+    c.edi = Pop(c);  // 00233C23 pop edi
+    c.esi = Pop(c);  // 00233C24 pop esi
+    return Ret(c);  // 00233C25 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00225A40) { decomp::PhysRagdoll_RestoreBoneMatrices(ctx); }
+DECOMP_FUNC(00225A90) { decomp::PhysRagdoll_SaveBoneMatrices(ctx); }
+DECOMP_FUNC(0022C890) { decomp::Ragdoll_RefreshBoneMatrices(ctx); }
+DECOMP_FUNC(00233BD0) { decomp::G_VehiclePhysicsFrame(ctx); }
