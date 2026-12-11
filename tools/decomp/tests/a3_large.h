@@ -1,5 +1,5 @@
 // cases for agent 3's large functions (0x1E0000 and above, 300+ instructions), each building what its function reads.
-DT_FN(00214050) DT_FN(002144F0)
+DT_FN(00214050) DT_FN(002144F0) DT_FN(00260B60)
 
 DT_SUITE(a3_large) {
     using namespace dt;
@@ -83,5 +83,48 @@ DT_SUITE(a3_large) {
             for (int i = 0; i < 48; i++) g_seq.push_back(Rand() % 4 ? 0u : Pick({1u, 0x100u, 0x101u}));
         }
         DT_CASE(c, base, 002144F0);
+    }
+
+    for (int k = 0; k < 300; k++) {
+        // Vehicle_UpdateTurretAim: the vehicle entity (argument), its info (+0x248) naming a turret def in the table
+        // at 0x950A28 (+0x178); every stand-in answers one made-up entity (the target and the owner: their origin,
+        // their client at +0x23C); the frame below the entry filled with small floats, as the stand-ins of the angle
+        // helpers leave their outputs unwritten, so the on-target compares go both ways; the rate helper 0x24C1D0
+        // runs as it is (a stand-in would clobber the ecx the function keeps across it)
+        Reset();
+        const uint32_t slot = Rand() % 8;
+        Keep k1(0x00950A28 + slot * 4, 4), k2(0x00947B0C, 4);
+        {
+            const uint32_t ent = Buf(0x400), info = Buf(0x400), def = Buf(0x100), tgt = Buf(0x300), cl = Buf(0x100);
+            for (uint32_t o = 0; o < 0x400; o += 4) WF(info + o, RandF(-200, 200));
+            for (uint32_t o = 0; o < 0x100; o += 4) WF(def + o, RandF(-90, 90)), WF(cl + o, RandF(-90, 90));
+            for (uint32_t o = 0x140; o < 0x14C; o += 4) WF(tgt + o, RandF(-500, 500));
+            W32(0x00950A28 + slot * 4, def);
+            W16(info + 0x178, uint16_t(slot));
+            W32(info + 0x1C8, Rand() % 6 ? 1 + Rand() % 4 : 0);
+            W32(info + 0x1CC, Rand() % 2 ? Rand() : 0);
+            W32(info + 0x2C4, Rand() % 6 ? Rand() % 32 : uint32_t(-1));
+            W32(info + 0x18C, Rand() % 4);
+            WF(info + 0x290, Rand() % 3 ? RandF(-120, 120) : RandF(-1, 1));
+            WF(info + 0x294, Rand() % 3 ? RandF(-120, 120) : RandF(-1, 1));
+            if (Rand() % 3 == 0) W32(info + 0x2F4, 0);
+            W32(ent + 0x248, info);
+            W32(ent + 0x350, Rand() % 6 ? 1 + Rand() % 100 : Pick({0u, uint32_t(-5)}));
+            W32(ent + 0x1A0, Rand() % 2 ? Rand() : 0);
+            W32(ent + 0x224, Rand()), W32(tgt + 0x224, Rand());
+            W32(def + 0x3C, Rand() % 2);
+            // the arcs at 0 sometimes, so a clamped angle is 0 and the aim state's equal compares go both ways
+            for (uint32_t o = 0xB8; o < 0xC8; o += 4)
+                if (Rand() % 3 == 0) W32(def + o, 0);
+            W32(tgt + 0x23C, cl);
+            W32(cl + 0xC0, Rand() % 2 ? 0x200000u : Rand() & ~0x200000u);
+            W32(0x00947B0C, Rand());
+            g_force = true, g_force_eax = tgt;
+            Frame(c, live, {ent});
+            for (uint32_t a = c.esp - 0x200; a < c.esp; a += 4)
+                WF(a, Rand() % 2 ? RandF(-4, 4) : Rand() % 4 ? RandF(-0.02f, 0.02f) : 0.0f);
+        }
+        DT_CASE(c, base, 00260B60);
+        g_force = false;
     }
 }

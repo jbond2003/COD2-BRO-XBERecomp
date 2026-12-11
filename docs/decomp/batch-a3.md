@@ -4,3 +4,4 @@
 |---|---|---|---|
 | Path_TryDodge (a path's dodge around a blocker: traces to and from the dodge point, the path's last points rebuilt as the detour) | 0x00214050 | game/actor.cpp | play (not reached); hand cases a3_large (200 ok); autotest 23/24 directions, 51 ok |
 | Path_BuildFromNodes (a path's points built from an A* node chain, negotiation pairs, directions and lengths) | 0x002144F0 | game/actor.cpp | play (not reached); hand cases a3_large (300 ok, 69/70 directions: 0x214792 jle taken is unreachable); autotest 53 ok |
+| Vehicle_UpdateTurretAim (a vehicle turret's yaw and pitch turned towards its target from the turret tag's matrix, aim state and on-target notifies) | 0x00260B60 | game/g_vehicle.cpp | play (10 ok); hand cases a3_large (300 ok, the rate helper 0x24C1D0 run as it is); autotest 46 ok |
