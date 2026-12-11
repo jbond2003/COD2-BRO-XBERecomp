@@ -9561,6 +9561,7 @@
 | BroScr_PlaneCrashSound (the plane's crash sound: its tag origin read (0x922B20, 0x9221E0), the sound alias (0x8245E8) and the thread 0x121540 started on it (Scr_StartThreadFunctorN)) | 0x001319D0 | script/g_script.cpp | instruction by instruction (drafted by draft.py, reviewed); made-up cases (a1_r4.h) 60, all identical, 1/2 branch directions; branch search (autotest.py) 2/2 directions, 42 cases, all identical; not reached in play |
 | BroScr_PlaneCrashSound_2 (the same for the second plane type (thread 0x1217B0)) | 0x00132020 | script/g_script.cpp | instruction by instruction (drafted by draft.py, reviewed); made-up cases (a1_r4.h) 60, all identical, 1/2 branch directions; branch search (autotest.py) 2/2 directions, 42 cases, all identical; not reached in play |
 | BroScr_PlaneCrashSound_3 (the same for the third plane type (thread 0x122DC0)) | 0x00134300 | script/g_script.cpp | instruction by instruction (drafted by draft.py, reviewed); made-up cases (a1_r4.h) 60, all identical, 1/2 branch directions; branch search (autotest.py) 2/2 directions, 42 cases, all identical; not reached in play |
+| Path_TryDodge (a path's dodge around a blocker: traces to and from the dodge point, the path's last points rebuilt as the detour) | 0x00214050 | game/actor.cpp | play (not reached); hand cases a3_large (200 ok); autotest 23/24 directions, 51 ok |
 
 ## Log
 
@@ -10061,3 +10062,4 @@ Small (a1 r3, 2026-12-11): 102 functions 0x144D0-0x17F230 (physics contacts, sol
 Small (a3 r5, 2026-12-11): 91 functions 0x1E09E0-0x339450 (actor think, shooting and grenades, A* searches, turrets, vehicles, movers, items, missiles, sight traces, HUD markers); draft.py negates x87 compares for NaN too; LARGE.md gets 63 rows.
 Small (a3 r6, 2026-12-11): 9 functions 0x21FC10-0x339830 checked by hand-built cases (actor sidestep, mount trigger, vehicle exit, bonus menu labels, compass actor markers).
 Small (a1 r4, 2026-12-11): 49 functions 0x15F50-0x17CCC0 (physics joints, bodies and contacts, box shapes, plane crash and flag scripts, script thread starters); three more NaN compares written to take the body.
+Large (a3L, 2026-12-11): Path_TryDodge 0x214050 (hand cases 200, autotest 23/24).
