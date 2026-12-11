@@ -791,3 +791,44 @@ void Netchan_SendByte3(X86Context& c) {
 }  // namespace
 DECOMP_FUNC(002B2E40) { decomp::Netchan_ProcessThunk(ctx); }
 DECOMP_FUNC(002B2E50) { decomp::Netchan_SendByte3(ctx); }
+
+// ---- a3 round 1 ----
+// Agent 3, round 1: small functions of 0x1E0000 and above: the at-exit frees of the debug draw buffers.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r1.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// AtExit_FreeAligned_984ce0 (00379BD0): at exit: the debug line buffer 0x984CE0 freed (Mem_AlignedFree) and cleared
+void AtExit_FreeAligned_984ce0(X86Context& c) {
+    c.eax = R32(0x984CE0u);  // 00379BD0 mov eax, [0x00984CE0]
+    if (c.eax != 0) {  // 00379BD7 jz 0x00379BEC
+        Push(c, c.eax);  // 00379BD9 push eax
+        CallAt(c, 0x000939B0, 0x00379BDF);  // 00379BDA call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 00379BDF add esp, 0x04
+        W32(0x984CE0u, 0x0u);  // 00379BE2 mov dword ptr [0x00984CE0], 0x00
+    }
+    return Ret(c);  // 00379BEC ret
+}
+
+// AtExit_FreeAligned_97a8b0 (00379BF0): at exit: the debug triangle buffer 0x97A8B0 freed (Mem_AlignedFree) and cleared
+void AtExit_FreeAligned_97a8b0(X86Context& c) {
+    c.eax = R32(0x97A8B0u);  // 00379BF0 mov eax, [0x0097A8B0]
+    if (c.eax != 0) {  // 00379BF7 jz 0x00379C0C
+        Push(c, c.eax);  // 00379BF9 push eax
+        CallAt(c, 0x000939B0, 0x00379BFF);  // 00379BFA call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 00379BFF add esp, 0x04
+        W32(0x97A8B0u, 0x0u);  // 00379C02 mov dword ptr [0x0097A8B0], 0x00
+    }
+    return Ret(c);  // 00379C0C ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00379BD0) { decomp::AtExit_FreeAligned_984ce0(ctx); }
+DECOMP_FUNC(00379BF0) { decomp::AtExit_FreeAligned_97a8b0(ctx); }

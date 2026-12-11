@@ -11895,3 +11895,57 @@ void FX_IsActive(X86Context& c) {
 }
 }  // namespace
 DECOMP_FUNC(002FD630) { decomp::FX_IsActive(ctx); }
+
+// ---- a3 round 1 ----
+// Agent 3, round 1: small functions of 0x1E0000 and above: the at-exit frees of the effect lists.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r1.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// AtExit_FxEffectList (00379C60): at exit: the effect list 0x988CE8 freed (Mem_AlignedFree) and cleared
+void AtExit_FxEffectList(X86Context& c) {
+    c.eax = R32(0x988CE8u);  // 00379C60 mov eax, [0x00988CE8]
+    if (c.eax != 0) {  // 00379C67 jz 0x00379C7C
+        Push(c, c.eax);  // 00379C69 push eax
+        CallAt(c, 0x000939B0, 0x00379C6F);  // 00379C6A call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 00379C6F add esp, 0x04
+        W32(0x988CE8u, 0x0u);  // 00379C72 mov dword ptr [0x00988CE8], 0x00
+    }
+    return Ret(c);  // 00379C7C ret
+}
+
+// AtExit_FxEffectPool (00379C80): at exit: the effect pool 0x988804 freed (Mem_AlignedFree) and cleared
+void AtExit_FxEffectPool(X86Context& c) {
+    c.eax = R32(0x988804u);  // 00379C80 mov eax, [0x00988804]
+    if (c.eax != 0) {  // 00379C87 jz 0x00379C9C
+        Push(c, c.eax);  // 00379C89 push eax
+        CallAt(c, 0x000939B0, 0x00379C8F);  // 00379C8A call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 00379C8F add esp, 0x04
+        W32(0x988804u, 0x0u);  // 00379C92 mov dword ptr [0x00988804], 0x00
+    }
+    return Ret(c);  // 00379C9C ret
+}
+
+// AtExit_FreeAligned_988714 (00379CA0): at exit: the effect light list 0x988714 freed (Mem_AlignedFree) and cleared
+void AtExit_FreeAligned_988714(X86Context& c) {
+    c.eax = R32(0x988714u);  // 00379CA0 mov eax, [0x00988714]
+    if (c.eax != 0) {  // 00379CA7 jz 0x00379CBC
+        Push(c, c.eax);  // 00379CA9 push eax
+        CallAt(c, 0x000939B0, 0x00379CAF);  // 00379CAA call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 00379CAF add esp, 0x04
+        W32(0x988714u, 0x0u);  // 00379CB2 mov dword ptr [0x00988714], 0x00
+    }
+    return Ret(c);  // 00379CBC ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00379C60) { decomp::AtExit_FxEffectList(ctx); }
+DECOMP_FUNC(00379C80) { decomp::AtExit_FxEffectPool(ctx); }
+DECOMP_FUNC(00379CA0) { decomp::AtExit_FreeAligned_988714(ctx); }

@@ -20720,3 +20720,48 @@ DECOMP_FUNC(002FF590) { decomp::Thunk_FreeAllCorpses(ctx); }
 DECOMP_FUNC(002FFCB0) { decomp::Actor_GetLookYaw(ctx); }
 DECOMP_FUNC(002FFFA0) { decomp::Actor_SetGoalPosAndYaw(ctx); }
 DECOMP_FUNC(00300E20) { decomp::Actor_StartAnimBlend(ctx); }
+
+// ---- a3 round 1 ----
+// Agent 3, round 1: small functions of 0x1E0000 and above: the empty default callbacks of actor states.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r1.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// Actor_Lmg_Finish (001FB270): the machine gunner's state finish callback: does nothing
+void Actor_Lmg_Finish(X86Context& c) {
+    return Ret(c);  // 001FB270 ret
+}
+
+// Actor_DefaultPain (001FB330): the default pain callback of an actor state: does nothing (ret 0x14)
+void Actor_DefaultPain(X86Context& c) {
+    return Ret(c, 0x14);  // 001FB330 ret 0x14
+}
+
+// Actor_DefaultFinish (001FB380): the default finish callback of an actor state: does nothing
+void Actor_DefaultFinish(X86Context& c) {
+    return Ret(c);  // 001FB380 ret
+}
+
+// Actor_Callback348Stub (001FBEC0): an empty actor callback (+0x348 of the state table): does nothing
+void Actor_Callback348Stub(X86Context& c) {
+    return Ret(c);  // 001FBEC0 ret
+}
+
+// Actor_DefaultSlot5 (001FD2A0): the default fifth callback of an actor state: does nothing
+void Actor_DefaultSlot5(X86Context& c) {
+    return Ret(c);  // 001FD2A0 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(001FB270) { decomp::Actor_Lmg_Finish(ctx); }
+DECOMP_FUNC(001FB330) { decomp::Actor_DefaultPain(ctx); }
+DECOMP_FUNC(001FB380) { decomp::Actor_DefaultFinish(ctx); }
+DECOMP_FUNC(001FBEC0) { decomp::Actor_Callback348Stub(ctx); }
+DECOMP_FUNC(001FD2A0) { decomp::Actor_DefaultSlot5(ctx); }

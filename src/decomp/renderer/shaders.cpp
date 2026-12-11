@@ -2555,3 +2555,32 @@ DECOMP_FUNC(00044EE0) {
     x87_push(ctx, double(h));
     decomp::ReturnCdecl(ctx);
 }
+
+// ---- a3 round 1 ----
+// Agent 3, round 1: small functions of 0x1E0000 and above: the at-exit clears of the shader cache maps.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r1.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// AtExit_ShaderCache_902ac0 (00379DA0): at exit: the shader cache map 0x902AC0 cleared (HashStrMap_Clear)
+void AtExit_ShaderCache_902ac0(X86Context& c) {
+    c.ecx = 0x902AC0u;  // 00379DA0 mov ecx, 0x902AC0
+    return Jump(c, 0x00094010);  // 00379DA5 jmp 0x00094010
+}
+
+// AtExit_ShaderCache_902ad4 (00379DB0): at exit: the shader cache map 0x902AD4 cleared (HashStrMap_Clear)
+void AtExit_ShaderCache_902ad4(X86Context& c) {
+    c.ecx = 0x902AD4u;  // 00379DB0 mov ecx, 0x902AD4
+    return Jump(c, 0x00094010);  // 00379DB5 jmp 0x00094010
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00379DA0) { decomp::AtExit_ShaderCache_902ac0(ctx); }
+DECOMP_FUNC(00379DB0) { decomp::AtExit_ShaderCache_902ad4(ctx); }

@@ -17068,3 +17068,66 @@ DECOMP_FUNC(003028D0) { decomp::Ent_SetDefaultBounds(ctx); }
 DECOMP_FUNC(003029B0) { decomp::Ent_SetContents(ctx); }
 DECOMP_FUNC(00303150) { decomp::Ent_AttachTo(ctx); }
 DECOMP_FUNC(003031D0) { decomp::Ent_AttachToTag(ctx); }
+
+// ---- a3 round 1 ----
+// Agent 3, round 1: small functions of 0x1E0000 and above: the entity list's static init and the at-exit frees of its buffers.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r1.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// StaticInit_G_EntityList (00376E00): static init: the entity list at 0x97A8C0 (G_EntityList_Init) and its count 0x97D36C cleared
+void StaticInit_G_EntityList(X86Context& c) {
+    c.eax = 0x97A8C0u;  // 00376E00 mov eax, 0x97A8C0
+    CallAt(c, 0x00028040, 0x00376E0A);  // 00376E05 call 0x00028040
+    W32(0x97D36Cu, 0x0u);  // 00376E0A mov dword ptr [0x0097D36C], 0x00
+    return Ret(c);  // 00376E14 ret
+}
+
+// AtExit_FreeAligned_984cec (00379B50): at exit: the entity list change buffer 0x984CEC freed (Mem_AlignedFree) and cleared
+void AtExit_FreeAligned_984cec(X86Context& c) {
+    c.eax = R32(0x984CECu);  // 00379B50 mov eax, [0x00984CEC]
+    if (c.eax != 0) {  // 00379B57 jz 0x00379B6C
+        Push(c, c.eax);  // 00379B59 push eax
+        CallAt(c, 0x000939B0, 0x00379B5F);  // 00379B5A call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 00379B5F add esp, 0x04
+        W32(0x984CECu, 0x0u);  // 00379B62 mov dword ptr [0x00984CEC], 0x00
+    }
+    return Ret(c);  // 00379B6C ret
+}
+
+// AtExit_g_entityRemoveQueue (00379B70): at exit: the entity remove queue buffer 0x987A78 freed (Mem_AlignedFree) and cleared
+void AtExit_g_entityRemoveQueue(X86Context& c) {
+    c.eax = R32(0x987A78u);  // 00379B70 mov eax, [0x00987A78]
+    if (c.eax != 0) {  // 00379B77 jz 0x00379B8C
+        Push(c, c.eax);  // 00379B79 push eax
+        CallAt(c, 0x000939B0, 0x00379B7F);  // 00379B7A call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 00379B7F add esp, 0x04
+        W32(0x987A78u, 0x0u);  // 00379B82 mov dword ptr [0x00987A78], 0x00
+    }
+    return Ret(c);  // 00379B8C ret
+}
+
+// AtExit_FreeAligned_97a640 (00379B90): at exit: the entity remove list 0x97A640 freed (Mem_AlignedFree) and cleared
+void AtExit_FreeAligned_97a640(X86Context& c) {
+    c.eax = R32(0x97A640u);  // 00379B90 mov eax, [0x0097A640]
+    if (c.eax != 0) {  // 00379B97 jz 0x00379BAC
+        Push(c, c.eax);  // 00379B99 push eax
+        CallAt(c, 0x000939B0, 0x00379B9F);  // 00379B9A call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 00379B9F add esp, 0x04
+        W32(0x97A640u, 0x0u);  // 00379BA2 mov dword ptr [0x0097A640], 0x00
+    }
+    return Ret(c);  // 00379BAC ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00376E00) { decomp::StaticInit_G_EntityList(ctx); }
+DECOMP_FUNC(00379B50) { decomp::AtExit_FreeAligned_984cec(ctx); }
+DECOMP_FUNC(00379B70) { decomp::AtExit_g_entityRemoveQueue(ctx); }
+DECOMP_FUNC(00379B90) { decomp::AtExit_FreeAligned_97a640(ctx); }

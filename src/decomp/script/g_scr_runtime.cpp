@@ -11484,3 +11484,85 @@ DECOMP_FUNC(00300BA0) { decomp::Scr_Call2FE3B0ByName(ctx); }
 DECOMP_FUNC(003026C0) { decomp::ScriptEnt_SetSolid(ctx); }
 DECOMP_FUNC(00302BE0) { decomp::Scr_ActorAdvanceAnimTime(ctx); }
 DECOMP_FUNC(00303080) { decomp::ScriptEnt_MoveAxis(ctx); }
+
+// ---- a3 round 1 ----
+// Agent 3, round 1: small functions of 0x1E0000 and above: at-exit and static-init code of script globals and a script key table getter.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r1.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// ScriptKeyTable_GetArray9EF08B23 (001E6300): the array under the key 0x9EF08B23 of the script key table 0xC before ecx, copied (0x1E60D0) into the result in the first argument, or empty; returns that argument (ret 4)
+void ScriptKeyTable_GetArray9EF08B23(X86Context& c) {
+    Push(c, c.ecx);  // 001E6300 push ecx
+    Push(c, c.esi);  // 001E6301 push esi
+    c.esi = R32(c.esp + 0xCu);  // 001E6302 mov esi, [esp+0x0C]
+    Push(c, 0x9EF08B23u);  // 001E6306 push 0x9EF08B23
+    Push(c, c.esi);  // 001E630B push esi
+    c.ecx = c.ecx + 0xFFFFFFF4u;  // 001E630C add ecx, 0xFFFFFFF4
+    W32(c.esp + 0xCu, 0x0u);  // 001E630F mov dword ptr [esp+0x0C], 0x00
+    CallAt(c, 0x001E60D0, 0x001E631C);  // 001E6317 call 0x001E60D0
+    c.eax = c.esi;  // 001E631C mov eax, esi
+    c.esi = Pop(c);  // 001E631E pop esi
+    c.ecx = Pop(c);  // 001E631F pop ecx
+    return Ret(c, 0x4);  // 001E6320 ret 0x04
+}
+
+// AtExit_ReleaseScriptString_971908 (00379B10): at exit: the script string 0x971908 released
+void AtExit_ReleaseScriptString_971908(X86Context& c) {
+    c.ecx = 0x971908u;  // 00379B10 mov ecx, 0x971908
+    return Jump(c, 0x0011D640);  // 00379B15 jmp 0x0011D640
+}
+
+// AtExit_ReleaseScriptStrings_986028 (00379B30): at exit: the script strings 0x986028 and 0x985EC0 released
+void AtExit_ReleaseScriptStrings_986028(X86Context& c) {
+    c.ecx = 0x986028u;  // 00379B30 mov ecx, 0x986028
+    CallAt(c, 0x0011D640, 0x00379B3A);  // 00379B35 call 0x0011D640
+    c.ecx = 0x985EC0u;  // 00379B3A mov ecx, 0x985EC0
+    return Jump(c, 0x0011D640);  // 00379B3F jmp 0x0011D640
+}
+
+// StaticInit_List_8feba0 (00379D70): static init: the anim notetrack list 0x8FEBA0 made empty (count 0, its head node 0x8FEBA4 linked to itself through 0x8FEBA8)
+void StaticInit_List_8feba0(X86Context& c) {
+    c.eax = 0u;  // 00379D70 xor eax, eax
+    W32(0x8FEBA0u, c.eax);  // 00379D72 mov [0x008FEBA0], eax
+    W32(0x8FEBA4u, 0x8FEBA8u);  // 00379D77 mov dword ptr [0x008FEBA4], 0x8FEBA8
+    W32(0x8FEBA8u, c.eax);  // 00379D81 mov [0x008FEBA8], eax
+    W32(0x8FEBACu, 0x8FEBA4u);  // 00379D86 mov dword ptr [0x008FEBAC], 0x8FEBA4
+    return Ret(c);  // 00379D90 ret
+}
+
+// AtExit_ScrFree_922e90 (00379E50): at exit: the reference count (+4, 16 bits) of the script object 0x922E90 dropped, and the object freed (Scr_Free) when none are left
+void AtExit_ScrFree_922e90(X86Context& c) {
+    c.eax = R32(0x922E90u);  // 00379E50 mov eax, [0x00922E90]
+    if (c.eax == 0) goto loc_00379E6E;  // 00379E57 jz 0x00379E6E
+    c.ecx = c.eax;  // 00379E59 mov ecx, eax
+    c.eax = c.eax + 0x4u;  // 00379E5B add eax, 0x04
+    W16(c.eax, uint16_t(uint32_t(R16(c.eax)) - 1u));  // 00379E5E dec word ptr [eax]
+    if (int16_t(uint32_t(R16(c.eax))) > int16_t(0x0u)) goto loc_00379E6E;  // 00379E65 jnle 0x00379E6E
+    Push(c, c.ecx);  // 00379E67 push ecx
+    CallAt(c, 0x002F5E10, 0x00379E6D);  // 00379E68 call 0x002F5E10
+    c.ecx = Pop(c);  // 00379E6D pop ecx
+loc_00379E6E:
+    return Ret(c);  // 00379E6E ret
+}
+
+// AtExit_ScriptKeyTable (00379E70): at exit: the script key table 0x922E94 cleared
+void AtExit_ScriptKeyTable(X86Context& c) {
+    c.ecx = 0x922E94u;  // 00379E70 mov ecx, 0x922E94
+    return Jump(c, 0x0011E910);  // 00379E75 jmp 0x0011E910
+}
+}  // namespace decomp
+
+DECOMP_FUNC(001E6300) { decomp::ScriptKeyTable_GetArray9EF08B23(ctx); }
+DECOMP_FUNC(00379B10) { decomp::AtExit_ReleaseScriptString_971908(ctx); }
+DECOMP_FUNC(00379B30) { decomp::AtExit_ReleaseScriptStrings_986028(ctx); }
+DECOMP_FUNC(00379D70) { decomp::StaticInit_List_8feba0(ctx); }
+DECOMP_FUNC(00379E50) { decomp::AtExit_ScrFree_922e90(ctx); }
+DECOMP_FUNC(00379E70) { decomp::AtExit_ScriptKeyTable(ctx); }

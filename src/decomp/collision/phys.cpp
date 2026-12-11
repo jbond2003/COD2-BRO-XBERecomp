@@ -4029,3 +4029,34 @@ DECOMP_FUNC(00225960) { decomp::Phys_DetachBody(ctx); }
 DECOMP_FUNC(002260C0) { decomp::Phys_SwapVectorsScratch(ctx); }
 DECOMP_FUNC(0022D3E0) { decomp::Phys_SetPoseFromBody(ctx); }
 DECOMP_FUNC(00231710) { decomp::Phys_ApplyPendingDetach(ctx); }
+
+// ---- a3 round 1 ----
+// Agent 3, round 1: small functions of 0x1E0000 and above: the at-exits of the ragdoll pools.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r1.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// AtExit_RagdollPool (00379CD0): at exit: the ragdoll pool 0x8DFDE0's physics released
+void AtExit_RagdollPool(X86Context& c) {
+    Push(c, 0x8DFDE0u);  // 00379CD0 push 0x8DFDE0
+    CallAt(c, 0x0002B570, 0x00379CDA);  // 00379CD5 call 0x0002B570
+    return Ret(c);  // 00379CDA ret
+}
+
+// AtExit_RagdollPhysPool (00379CE0): at exit: the ragdoll physics pool 0x8F0470 destroyed
+void AtExit_RagdollPhysPool(X86Context& c) {
+    Push(c, 0x8F0470u);  // 00379CE0 push 0x8F0470
+    CallAt(c, 0x0002B6D0, 0x00379CEA);  // 00379CE5 call 0x0002B6D0
+    return Ret(c);  // 00379CEA ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00379CD0) { decomp::AtExit_RagdollPool(ctx); }
+DECOMP_FUNC(00379CE0) { decomp::AtExit_RagdollPhysPool(ctx); }

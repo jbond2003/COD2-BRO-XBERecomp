@@ -10426,3 +10426,26 @@ loc_002FF874:
 DECOMP_FUNC(002FCA10) { decomp::Cmd_Noclip(ctx); }
 DECOMP_FUNC(002FDA60) { decomp::Cvar_GetValueByName(ctx); }
 DECOMP_FUNC(002FF850) { decomp::Cvar_SetFloatValue(ctx); }
+
+// ---- a3 round 1 ----
+// Agent 3, round 1: small functions of 0x1E0000 and above: the at-exit of the localized strings.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r1.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// AtExit_LocStrings (00379950): at exit: the localized string table 0x95FE70 destroyed (0x1D9D0)
+void AtExit_LocStrings(X86Context& c) {
+    Push(c, 0x95FE70u);  // 00379950 push 0x95FE70
+    CallAt(c, 0x0001D9D0, 0x0037995A);  // 00379955 call 0x0001D9D0
+    return Ret(c);  // 0037995A ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00379950) { decomp::AtExit_LocStrings(ctx); }

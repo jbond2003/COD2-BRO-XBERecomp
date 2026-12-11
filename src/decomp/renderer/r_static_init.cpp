@@ -2,6 +2,7 @@
 // (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
+#include "decomp/regs.h"
 
 // ---- from r_static_init.cpp ----
 // The renderer's static initializers (run once at start): a few constant vectors and a config pointer, decompiled.
@@ -60,3 +61,26 @@ DECOMP_FUNC(00378D40) {
     decomp::SetXmm(ctx.xmm[1], w);
     decomp::ReturnCdecl(ctx);
 }
+
+// ---- a3 round 1 ----
+// Agent 3, round 1: small functions of 0x1E0000 and above: a static initializer.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r1.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// StaticInit_Byte_901b20 (00377E00): static init: the byte 0x901B20 set from 0x9028DC
+void StaticInit_Byte_901b20(X86Context& c) {
+    SetLow8(c.eax, uint32_t(R8(0x9028DCu)));  // 00377E00 mov al, byte ptr [0x009028DC]
+    W8(0x901B20u, uint8_t((c.eax & 0xFF)));  // 00377E05 mov byte ptr [0x00901B20], al
+    return Ret(c);  // 00377E0A ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00377E00) { decomp::StaticInit_Byte_901b20(ctx); }

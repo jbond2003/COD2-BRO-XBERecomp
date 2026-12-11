@@ -6043,3 +6043,58 @@ loc_002FD913:
 }
 }  // namespace
 DECOMP_FUNC(002FD8C0) { decomp::Key_GetBindingNames(ctx); }
+
+// ---- a3 round 1 ----
+// Agent 3, round 1: small functions of 0x1E0000 and above: the at-exits of the Xbox Live UI (UIX) features.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r1.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// AtExit_UIXAlertFeature (00379DFB): at exit: the UIX alert feature 0x920EC0 given its base vtable (0x7CFED8) and destroyed
+void AtExit_UIXAlertFeature(X86Context& c) {
+    Push(c, 0x920EC0u);  // 00379DFB push 0x920EC0
+    W32(0x920EC0u, 0x7CFED8u);  // 00379E00 mov dword ptr [0x00920EC0], 0x7CFED8
+    CallAt(c, 0x000D3D6F, 0x00379E0F);  // 00379E0A call 0x000D3D6F
+    return Ret(c);  // 00379E0F ret
+}
+
+// AtExit_UIXFriendsFeature (00379E10): at exit: the UIX friends feature 0x9211C0 destroyed
+void AtExit_UIXFriendsFeature(X86Context& c) {
+    c.ecx = 0x9211C0u;  // 00379E10 mov ecx, 0x9211C0
+    return Jump(c, 0x000D6D7E);  // 00379E15 jmp 0x000D6D7E
+}
+
+// AtExit_UIXLogonFeature (00379E1A): at exit: the UIX logon feature 0x921288 destroyed
+void AtExit_UIXLogonFeature(X86Context& c) {
+    c.ecx = 0x921288u;  // 00379E1A mov ecx, 0x921288
+    return Jump(c, 0x000D7959);  // 00379E1F jmp 0x000D7959
+}
+
+// AtExit_UIXPlayersFeature (00379E24): at exit: the UIX players feature 0x9215A8 destroyed
+void AtExit_UIXPlayersFeature(X86Context& c) {
+    c.ecx = 0x9215A8u;  // 00379E24 mov ecx, 0x9215A8
+    return Jump(c, 0x000DAE20);  // 00379E29 jmp 0x000DAE20
+}
+
+// AtExit_UIXVoiceMailFeature (00379E2E): at exit: the UIX voice mail feature 0x921604 given its base vtables (0x7D0160, 0x7D0144) and destroyed
+void AtExit_UIXVoiceMailFeature(X86Context& c) {
+    Push(c, 0x921604u);  // 00379E2E push 0x921604
+    W32(0x921604u, 0x7D0160u);  // 00379E33 mov dword ptr [0x00921604], 0x7D0160
+    W32(0x92160Cu, 0x7D0144u);  // 00379E3D mov dword ptr [0x0092160C], 0x7D0144
+    CallAt(c, 0x000DBBCA, 0x00379E4C);  // 00379E47 call 0x000DBBCA
+    return Ret(c);  // 00379E4C ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00379DFB) { decomp::AtExit_UIXAlertFeature(ctx); }
+DECOMP_FUNC(00379E10) { decomp::AtExit_UIXFriendsFeature(ctx); }
+DECOMP_FUNC(00379E1A) { decomp::AtExit_UIXLogonFeature(ctx); }
+DECOMP_FUNC(00379E24) { decomp::AtExit_UIXPlayersFeature(ctx); }
+DECOMP_FUNC(00379E2E) { decomp::AtExit_UIXVoiceMailFeature(ctx); }

@@ -25640,3 +25640,152 @@ DECOMP_FUNC(002FC710) { decomp::Objective_ToggleRing(ctx); }
 DECOMP_FUNC(002FC7F0) { decomp::Objective_SetOrigin(ctx); }
 DECOMP_FUNC(002FC8A0) { decomp::Objective_Delete(ctx); }
 DECOMP_FUNC(002FD8A0) { decomp::Config_SetFloat9(ctx); }
+
+// ---- a3 round 1 ----
+// Agent 3, round 1: small functions of 0x1E0000 and above: script thread starters, path node field tests and at-exit cleanup of script globals.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r1.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// Bro_anim_main_stop (001E3C60): starts the script thread Bro_stop__main (0x1E3520) on the entity in the first argument (Scr_BeginThreadFunctor1)
+void Bro_anim_main_stop(X86Context& c) {
+    Push(c, c.ecx);  // 001E3C60 push ecx
+    c.ecx = R32(c.esp + 0x8u);  // 001E3C61 mov ecx, [esp+0x08]
+    c.eax = c.esp;  // 001E3C65 mov eax, esp
+    Push(c, 0x1E3520u);  // 001E3C67 push 0x1E3520
+    Push(c, 0x0u);  // 001E3C6C push 0x00
+    Push(c, 0x0u);  // 001E3C6E push 0x00
+    Push(c, 0x0u);  // 001E3C70 push 0x00
+    Push(c, 0x1u);  // 001E3C72 push 0x01
+    W32(c.eax, c.ecx);  // 001E3C74 mov [eax], ecx
+    CallAt(c, 0x0011B4D0, 0x001E3C7B);  // 001E3C76 call 0x0011B4D0
+    c.esp = c.esp + 0x18u;  // 001E3C7B add esp, 0x18
+    return Ret(c);  // 001E3C7E ret
+}
+
+// Bro_anim_main_reacquire (001E3DA0): starts the script thread BroScr_AnimScript_Reacquire (0x1E3C80) on the entity in the first argument (Scr_BeginThreadFunctor1)
+void Bro_anim_main_reacquire(X86Context& c) {
+    Push(c, c.ecx);  // 001E3DA0 push ecx
+    c.ecx = R32(c.esp + 0x8u);  // 001E3DA1 mov ecx, [esp+0x08]
+    c.eax = c.esp;  // 001E3DA5 mov eax, esp
+    Push(c, 0x1E3C80u);  // 001E3DA7 push 0x1E3C80
+    Push(c, 0x0u);  // 001E3DAC push 0x00
+    Push(c, 0x0u);  // 001E3DAE push 0x00
+    Push(c, 0x0u);  // 001E3DB0 push 0x00
+    Push(c, 0x1u);  // 001E3DB2 push 0x01
+    W32(c.eax, c.ecx);  // 001E3DB4 mov [eax], ecx
+    CallAt(c, 0x0011B4D0, 0x001E3DBB);  // 001E3DB6 call 0x0011B4D0
+    c.esp = c.esp + 0x18u;  // 001E3DBB add esp, 0x18
+    return Ret(c);  // 001E3DBE ret
+}
+
+// ScrPathNodeField_script_waittill_NonEmpty (001E4610): whether a path node's script_waittill string (copied by 0x181250, then released) is set; al the answer
+void ScrPathNodeField_script_waittill_NonEmpty(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ecx);  // 001E4610 push ecx
+    Push(c, c.ebx);  // 001E4611 push ebx
+    c.eax = c.esp + 0x4u;  // 001E4612 lea eax, [esp+0x04]
+    Push(c, c.eax);  // 001E4616 push eax
+    CallAt(c, 0x00181250, 0x001E461C);  // 001E4617 call 0x00181250
+    c.eax = R32(c.esp + 0x4u);  // 001E461C mov eax, [esp+0x04]
+    ua = c.eax;
+    c.ecx = c.esp + 0x4u;  // 001E4622 lea ecx, [esp+0x04]
+    SetLow8(c.ebx, (ua != 0) ? 1u : 0u);  // 001E4626 setnz bl
+    CallAt(c, 0x0011D640, 0x001E462E);  // 001E4629 call 0x0011D640
+    SetLow8(c.eax, (c.ebx & 0xFF));  // 001E462E mov al, bl
+    c.ebx = Pop(c);  // 001E4630 pop ebx
+    c.ecx = Pop(c);  // 001E4631 pop ecx
+    return Ret(c);  // 001E4632 ret
+}
+
+// BroScr_NodeHasScriptChain (001E4640): whether a path node's script_chain string (copied by 0x1812D0, then released) is set; al the answer
+void BroScr_NodeHasScriptChain(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ecx);  // 001E4640 push ecx
+    Push(c, c.ebx);  // 001E4641 push ebx
+    c.eax = c.esp + 0x4u;  // 001E4642 lea eax, [esp+0x04]
+    Push(c, c.eax);  // 001E4646 push eax
+    CallAt(c, 0x001812D0, 0x001E464C);  // 001E4647 call 0x001812D0
+    c.eax = R32(c.esp + 0x4u);  // 001E464C mov eax, [esp+0x04]
+    ua = c.eax;
+    c.ecx = c.esp + 0x4u;  // 001E4652 lea ecx, [esp+0x04]
+    SetLow8(c.ebx, (ua != 0) ? 1u : 0u);  // 001E4656 setnz bl
+    CallAt(c, 0x0011D640, 0x001E465E);  // 001E4659 call 0x0011D640
+    SetLow8(c.eax, (c.ebx & 0xFF));  // 001E465E mov al, bl
+    c.ebx = Pop(c);  // 001E4660 pop ebx
+    c.ecx = Pop(c);  // 001E4661 pop ecx
+    return Ret(c);  // 001E4662 ret
+}
+
+// ScrPathNodeField_script_door_IsSet (001E4670): whether a path node's script_door string (copied by 0x181350, then released) is set; al the answer
+void ScrPathNodeField_script_door_IsSet(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ecx);  // 001E4670 push ecx
+    Push(c, c.ebx);  // 001E4671 push ebx
+    c.eax = c.esp + 0x4u;  // 001E4672 lea eax, [esp+0x04]
+    Push(c, c.eax);  // 001E4676 push eax
+    CallAt(c, 0x00181350, 0x001E467C);  // 001E4677 call 0x00181350
+    c.eax = R32(c.esp + 0x4u);  // 001E467C mov eax, [esp+0x04]
+    ua = c.eax;
+    c.ecx = c.esp + 0x4u;  // 001E4682 lea ecx, [esp+0x04]
+    SetLow8(c.ebx, (ua != 0) ? 1u : 0u);  // 001E4686 setnz bl
+    CallAt(c, 0x0011D640, 0x001E468E);  // 001E4689 call 0x0011D640
+    SetLow8(c.eax, (c.ebx & 0xFF));  // 001E468E mov al, bl
+    c.ebx = Pop(c);  // 001E4690 pop ebx
+    c.ecx = Pop(c);  // 001E4691 pop ecx
+    return Ret(c);  // 001E4692 ret
+}
+
+// ScrVehNodeField_script_uniquename_IsNonEmpty (001E46A0): whether a vehicle node's script_uniquename string (copied by 0x1813D0, then released) is set; al the answer
+void ScrVehNodeField_script_uniquename_IsNonEmpty(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ecx);  // 001E46A0 push ecx
+    Push(c, c.ebx);  // 001E46A1 push ebx
+    c.eax = c.esp + 0x4u;  // 001E46A2 lea eax, [esp+0x04]
+    Push(c, c.eax);  // 001E46A6 push eax
+    CallAt(c, 0x001813D0, 0x001E46AC);  // 001E46A7 call 0x001813D0
+    c.eax = R32(c.esp + 0x4u);  // 001E46AC mov eax, [esp+0x04]
+    ua = c.eax;
+    c.ecx = c.esp + 0x4u;  // 001E46B2 lea ecx, [esp+0x04]
+    SetLow8(c.ebx, (ua != 0) ? 1u : 0u);  // 001E46B6 setnz bl
+    CallAt(c, 0x0011D640, 0x001E46BE);  // 001E46B9 call 0x0011D640
+    SetLow8(c.eax, (c.ebx & 0xFF));  // 001E46BE mov al, bl
+    c.ebx = Pop(c);  // 001E46C0 pop ebx
+    c.ecx = Pop(c);  // 001E46C1 pop ecx
+    return Ret(c);  // 001E46C2 ret
+}
+
+// AtExit_FreeList_95fdf0 (003798A0): at exit: the script list 0x95FDF0 freed (Z_Free)
+void AtExit_FreeList_95fdf0(X86Context& c) {
+    c.eax = R32(0x95FDF0u);  // 003798A0 mov eax, [0x0095FDF0]
+    Push(c, c.eax);  // 003798A5 push eax
+    CallAt(c, 0x000428D0, 0x003798AB);  // 003798A6 call 0x000428D0
+    c.ecx = Pop(c);  // 003798AB pop ecx
+    return Ret(c);  // 003798AC ret
+}
+
+// AtExit_984ac0 (00379BB0): at exit: the script constants table 0x984AC0 destroyed (0x27770)
+void AtExit_984ac0(X86Context& c) {
+    Push(c, c.esi);  // 00379BB0 push esi
+    c.esi = 0x984AC0u;  // 00379BB1 mov esi, 0x984AC0
+    CallAt(c, 0x00027770, 0x00379BBB);  // 00379BB6 call 0x00027770
+    c.esi = Pop(c);  // 00379BBB pop esi
+    return Ret(c);  // 00379BBC ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(001E3C60) { decomp::Bro_anim_main_stop(ctx); }
+DECOMP_FUNC(001E3DA0) { decomp::Bro_anim_main_reacquire(ctx); }
+DECOMP_FUNC(001E4610) { decomp::ScrPathNodeField_script_waittill_NonEmpty(ctx); }
+DECOMP_FUNC(001E4640) { decomp::BroScr_NodeHasScriptChain(ctx); }
+DECOMP_FUNC(001E4670) { decomp::ScrPathNodeField_script_door_IsSet(ctx); }
+DECOMP_FUNC(001E46A0) { decomp::ScrVehNodeField_script_uniquename_IsNonEmpty(ctx); }
+DECOMP_FUNC(003798A0) { decomp::AtExit_FreeList_95fdf0(ctx); }
+DECOMP_FUNC(00379BB0) { decomp::AtExit_984ac0(ctx); }

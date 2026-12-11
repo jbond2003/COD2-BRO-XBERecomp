@@ -6468,3 +6468,843 @@ DECOMP_FUNC(00114750) { decomp::Spec_FillNoise(ctx); }
 DECOMP_FUNC(00114C50) { decomp::Spec_PiecewiseLog(ctx); }
 DECOMP_FUNC(00117230) { decomp::Grid_LinearIndex(ctx); }
 DECOMP_FUNC(001199D0) { decomp::Rand_ParkMiller(ctx); }
+
+// ---- a3 round 1 ----
+// Agent 3, round 1: small functions of 0x1E0000 and above: the XAPI and C runtime functions the game links: thin XAPI wrappers, the CRT's lock finally blocks, errno and exit helpers.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r1.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// Xapi_GetCurrentThreadId (001E7904): XAPI GetCurrentThreadId: the current thread's id (+0x12C of the thread at fs:0x28)
+void Xapi_GetCurrentThreadId(X86Context& c) {
+    c.eax = R32(c.fs_base + 0x28u);  // 001E7904 mov eax, fs:[0x00000028]
+    c.eax = R32(c.eax + 0x12Cu);  // 001E790A mov eax, [eax+0x12C]
+    return Ret(c);  // 001E7910 ret
+}
+
+// Xapi_wvsprintfW (001E7917): XAPI wvsprintfW: _vswprintf of the three arguments (ret 0xC)
+void Xapi_wvsprintfW(X86Context& c) {
+    Push(c, R32(c.esp + 0xCu));  // 001E7917 push [esp+0x0C]
+    Push(c, R32(c.esp + 0xCu));  // 001E791B push [esp+0x0C]
+    Push(c, R32(c.esp + 0xCu));  // 001E791F push [esp+0x0C]
+    CallAt(c, 0x001F23F9, 0x001E7928);  // 001E7923 call 0x001F23F9
+    c.esp = c.esp + 0xCu;  // 001E7928 add esp, 0x0C
+    return Ret(c, 0xC);  // 001E792B ret 0x0C
+}
+
+// Xapi_wsprintfW (001E792E): XAPI wsprintfW: wvsprintfW with the variable arguments
+void Xapi_wsprintfW(X86Context& c) {
+    c.eax = c.esp + 0xCu;  // 001E792E lea eax, [esp+0x0C]
+    Push(c, c.eax);  // 001E7932 push eax
+    Push(c, R32(c.esp + 0xCu));  // 001E7933 push [esp+0x0C]
+    Push(c, R32(c.esp + 0xCu));  // 001E7937 push [esp+0x0C]
+    CallAt(c, 0x001E7917, 0x001E7940);  // 001E793B call 0x001E7917
+    return Ret(c);  // 001E7940 ret
+}
+
+// Xapi_GetLastError (001E7C84): XAPI GetLastError: the error word (+8) of the thread's TLS block (slot 0x9268B0 of fs:4)
+void Xapi_GetLastError(X86Context& c) {
+    c.eax = uint32_t(R8(c.fs_base + 0x24u));  // 001E7C84 movzx eax, byte ptr fs:[0x00000024]
+    if ((c.eax & 0xFF) < 0x2u) {  // 001E7C8E jnb 0x001E7C96
+        c.eax = R32(c.fs_base + 0x28u);  // 001E7C90 mov eax, fs:[0x00000028]
+    }
+    c.eax = R32(0x9268B0u);  // 001E7C96 mov eax, [0x009268B0]
+    c.ecx = R32(c.fs_base + 0x4u);  // 001E7C9B mov ecx, fs:[0x00000004]
+    c.eax = R32(c.ecx + c.eax * 4);  // 001E7CA2 mov eax, [ecx+eax*4]
+    c.eax = R32(c.eax + 0x8u);  // 001E7CA5 mov eax, [eax+0x08]
+    return Ret(c);  // 001E7CAB ret
+}
+
+// Xapi_SetLastError (001E7CAC): XAPI SetLastError: sets the error word (+8) of the thread's TLS block (slot 0x9268B0 of fs:4) (ret 4)
+void Xapi_SetLastError(X86Context& c) {
+    c.eax = uint32_t(R8(c.fs_base + 0x24u));  // 001E7CAC movzx eax, byte ptr fs:[0x00000024]
+    if ((c.eax & 0xFF) < 0x2u) {  // 001E7CB6 jnb 0x001E7CBE
+        c.eax = R32(c.fs_base + 0x28u);  // 001E7CB8 mov eax, fs:[0x00000028]
+    }
+    c.ecx = R32(c.fs_base + 0x4u);  // 001E7CBE mov ecx, fs:[0x00000004]
+    c.eax = R32(0x9268B0u);  // 001E7CC5 mov eax, [0x009268B0]
+    c.eax = R32(c.ecx + c.eax * 4);  // 001E7CCA mov eax, [ecx+eax*4]
+    c.ecx = R32(c.esp + 0x4u);  // 001E7CCD mov ecx, [esp+0x04]
+    W32(c.eax + 0x8u, c.ecx);  // 001E7CD1 mov [eax+0x08], ecx
+    return Ret(c, 0x4);  // 001E7CD7 ret 0x04
+}
+
+// Xapi_WaitForSingleObject (001E86AB): XAPI WaitForSingleObject: WaitForSingleObjectEx, not alertable (ret 8)
+void Xapi_WaitForSingleObject(X86Context& c) {
+    Push(c, 0x0u);  // 001E86AB push 0x00
+    Push(c, R32(c.esp + 0xCu));  // 001E86AD push [esp+0x0C]
+    Push(c, R32(c.esp + 0xCu));  // 001E86B1 push [esp+0x0C]
+    CallAt(c, 0x001E8615, 0x001E86BA);  // 001E86B5 call 0x001E8615
+    return Ret(c, 0x8);  // 001E86BA ret 0x08
+}
+
+// Xapi_Sleep (001E86BD): XAPI Sleep: SleepEx, not alertable (ret 4)
+void Xapi_Sleep(X86Context& c) {
+    Push(c, 0x0u);  // 001E86BD push 0x00
+    Push(c, R32(c.esp + 0x8u));  // 001E86BF push [esp+0x08]
+    CallAt(c, 0x001E8659, 0x001E86C8);  // 001E86C3 call 0x001E8659
+    return Ret(c, 0x4);  // 001E86C8 ret 0x04
+}
+
+// XcSHAUpdate_Thunk (001E881D): a jump to the kernel's XcSHAUpdate import (0x1E6D50)
+void XcSHAUpdate_Thunk(X86Context& c) {
+    return Jump(c, 0x001E6D50);  // 001E881D jmp 0x001E6D50
+}
+
+// Xapi_XCalculateSignatureUpdate (001E8A21): XAPI XCalculateSignatureUpdate: XcSHAUpdate of the data into the signature context's SHA state (+8); returns 0 (ret 0xC)
+void Xapi_XCalculateSignatureUpdate(X86Context& c) {
+    Push(c, R32(c.esp + 0xCu));  // 001E8A21 push [esp+0x0C]
+    c.eax = R32(c.esp + 0x8u);  // 001E8A25 mov eax, [esp+0x08]
+    Push(c, R32(c.esp + 0xCu));  // 001E8A29 push [esp+0x0C]
+    c.eax = c.eax + 0x8u;  // 001E8A2D add eax, 0x08
+    Push(c, c.eax);  // 001E8A30 push eax
+    CallAt(c, 0x001E6D50, 0x001E8A36);  // 001E8A31 call 0x001E6D50
+    c.eax = 0u;  // 001E8A36 xor eax, eax
+    return Ret(c, 0xC);  // 001E8A38 ret 0x0C
+}
+
+// Xapi_XCalculateSignatureBegin (001E8AC7): XAPI XCalculateSignatureBegin: XCalculateSignatureBeginEx with the word +8 of the XBE certificate (pointed to by 0x10118) (ret 4)
+void Xapi_XCalculateSignatureBegin(X86Context& c) {
+    c.eax = R32(0x10118u);  // 001E8AC7 mov eax, [0x00010118]
+    Push(c, R32(c.eax + 0x8u));  // 001E8ACC push [eax+0x08]
+    Push(c, R32(c.esp + 0x8u));  // 001E8ACF push [esp+0x08]
+    CallAt(c, 0x001E8A86, 0x001E8AD8);  // 001E8AD3 call 0x001E8A86
+    return Ret(c, 0x4);  // 001E8AD8 ret 0x04
+}
+
+// Xapi_XMemFree (001EA1BF): XAPI XMemFree: XPhysicalFree for a block allocated physical (bit 31 of the flags), LocalFree otherwise (ret 8)
+void Xapi_XMemFree(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    ua = uint32_t(R8(c.esp + 0xBu)); ub = 0x80u;
+    Push(c, R32(c.esp + 0x4u));  // 001EA1C4 push [esp+0x04]
+    if ((ua & ub) != 0) {  // 001EA1C8 jz 0x001EA1D1
+        CallAt(c, 0x001E76BA, 0x001EA1CF);  // 001EA1CA call 0x001E76BA
+        goto loc_001EA1D6;  // 001EA1CF jmp 0x001EA1D6
+    }
+    CallAt(c, 0x001EA27E, 0x001EA1D6);  // 001EA1D1 call 0x001EA27E
+loc_001EA1D6:
+    return Ret(c, 0x8);  // 001EA1D6 ret 0x08
+}
+
+// Xapi_HeapDestroy (001EA228): XAPI HeapDestroy: RtlDestroyHeap; 1 when it succeeds, else error 6 (invalid handle) and 0 (ret 4)
+void Xapi_HeapDestroy(X86Context& c) {
+    Push(c, R32(c.esp + 0x4u));  // 001EA228 push [esp+0x04]
+    CallAt(c, 0x001EB5E4, 0x001EA231);  // 001EA22C call 0x001EB5E4
+    if (c.eax == 0) {  // 001EA233 jnz 0x001EA238
+        c.eax = c.eax + 1u;  // 001EA235 inc eax
+        goto loc_001EA241;  // 001EA236 jmp 0x001EA241
+    }
+    Push(c, 0x6u);  // 001EA238 push 0x06
+    CallAt(c, 0x001E7CAC, 0x001EA23F);  // 001EA23A call 0x001E7CAC
+    c.eax = 0u;  // 001EA23F xor eax, eax
+loc_001EA241:
+    return Ret(c, 0x4);  // 001EA241 ret 0x04
+}
+
+// Xapi_HeapFree (001EA244): XAPI HeapFree: RtlFreeHeap, its byte result widened (ret 0xC)
+void Xapi_HeapFree(X86Context& c) {
+    Push(c, R32(c.esp + 0xCu));  // 001EA244 push [esp+0x0C]
+    Push(c, R32(c.esp + 0xCu));  // 001EA248 push [esp+0x0C]
+    Push(c, R32(c.esp + 0xCu));  // 001EA24C push [esp+0x0C]
+    CallAt(c, 0x001ECB8E, 0x001EA255);  // 001EA250 call 0x001ECB8E
+    c.eax = (c.eax & 0xFF);  // 001EA255 movzx eax, al
+    return Ret(c, 0xC);  // 001EA258 ret 0x0C
+}
+
+// Xapi_LocalAlloc (001EA261): XAPI LocalAlloc: RtlAllocateHeap on the process heap (0x98F660), LMEM_ZEROINIT (0x40) becoming HEAP_ZERO_MEMORY (8) (ret 8)
+void Xapi_LocalAlloc(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 001EA261 mov eax, [esp+0x04]
+    Push(c, R32(c.esp + 0x8u));  // 001EA265 push [esp+0x08]
+    c.eax = c.eax >> 3u;  // 001EA269 shr eax, 0x03
+    c.eax = c.eax & 0x8u;  // 001EA26C and eax, 0x08
+    Push(c, c.eax);  // 001EA26F push eax
+    Push(c, R32(0x98F660u));  // 001EA270 push [0x0098F660]
+    CallAt(c, 0x001EC413, 0x001EA27B);  // 001EA276 call 0x001EC413
+    return Ret(c, 0x8);  // 001EA27B ret 0x08
+}
+
+// Xapi_XComputeContentSignatureKey (001EAC79): XAPI XComputeContentSignatureKey: XcHMAC of the four-byte content id under the title's key (0x7B302C) into the result (ret 8)
+void Xapi_XComputeContentSignatureKey(X86Context& c) {
+    Push(c, R32(c.esp + 0x8u));  // 001EAC79 push [esp+0x08]
+    c.eax = c.esp + 0x8u;  // 001EAC7D lea eax, [esp+0x08]
+    Push(c, 0x0u);  // 001EAC81 push 0x00
+    Push(c, 0x0u);  // 001EAC83 push 0x00
+    Push(c, 0x4u);  // 001EAC85 push 0x04
+    Push(c, c.eax);  // 001EAC87 push eax
+    Push(c, 0x10u);  // 001EAC88 push 0x10
+    Push(c, R32(0x7B302Cu));  // 001EAC8A push [0x007B302C]
+    CallAt(c, 0x001E6D2C, 0x001EAC95);  // 001EAC90 call 0x001E6D2C
+    return Ret(c, 0x8);  // 001EAC95 ret 0x08
+}
+
+// Xapi_lstrlenW (001EAE5E): XAPI lstrlenW: wcslen inside an SEH frame, 0 for a null string (ret 4)
+void Xapi_lstrlenW(X86Context& c) {
+    Push(c, 0x8u);  // 001EAE5E push 0x08
+    Push(c, 0x8273A8u);  // 001EAE60 push 0x8273A8
+    CallAt(c, 0x001F1924, 0x001EAE6A);  // 001EAE65 call 0x001F1924
+    if (R32(c.ebp + 0x8u) != 0x0u) {  // 001EAE6E jz 0x001EAE8E
+        W32(c.ebp - 0x4u, R32(c.ebp - 0x4u) & 0x0u);  // 001EAE70 and dword ptr [ebp-0x04], 0x00
+        Push(c, R32(c.ebp + 0x8u));  // 001EAE74 push [ebp+0x08]
+        CallAt(c, 0x001F1343, 0x001EAE7C);  // 001EAE77 call 0x001F1343
+        c.ecx = Pop(c);  // 001EAE7C pop ecx
+        W32(c.ebp - 0x4u, R32(c.ebp - 0x4u) | 0xFFFFFFFFu);  // 001EAE7D or dword ptr [ebp-0x04], 0xFFFFFFFF
+        goto loc_001EAE90;  // 001EAE81 jmp 0x001EAE90
+    }
+    c.eax = 0u;  // 001EAE8E xor eax, eax
+loc_001EAE90:
+    CallAt(c, 0x001F195F, 0x001EAE95);  // 001EAE90 call 0x001F195F
+    return Ret(c, 0x4);  // 001EAE95 ret 0x04
+}
+
+// Xapi_QueryPerformanceFrequency (001ED6DB): XAPI QueryPerformanceFrequency: 733333333 (the CPU clock) written as 64 bits; returns 1 (ret 4)
+void Xapi_QueryPerformanceFrequency(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 001ED6DB mov eax, [esp+0x04]
+    W32(c.eax + 0x4u, R32(c.eax + 0x4u) & 0x0u);  // 001ED6DF and dword ptr [eax+0x04], 0x00
+    W32(c.eax, 0x2BB5C755u);  // 001ED6E3 mov dword ptr [eax], 0x2BB5C755
+    c.eax = 0u;  // 001ED6E9 xor eax, eax
+    c.eax = c.eax + 1u;  // 001ED6EB inc eax
+    return Ret(c, 0x4);  // 001ED6EC ret 0x04
+}
+
+// Xapi_XGetAVPack (001EDFDE): XAPI XGetAVPack: the word the kernel export pointer 0x7B31D4 points to
+void Xapi_XGetAVPack(X86Context& c) {
+    c.eax = R32(0x7B31D4u);  // 001EDFDE mov eax, [0x007B31D4]
+    c.eax = R32(c.eax);  // 001EDFE3 mov eax, [eax]
+    return Ret(c);  // 001EDFE5 ret
+}
+
+// Xapi_XGetSectionSize (001EE72A): XAPI XGetSectionSize: the size (+8) of a section header (ret 4)
+void Xapi_XGetSectionSize(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 001EE72A mov eax, [esp+0x04]
+    c.eax = R32(c.eax + 0x8u);  // 001EE72E mov eax, [eax+0x08]
+    return Ret(c, 0x4);  // 001EE731 ret 0x04
+}
+
+// CRT_atoi (001EEB81): atoi: a jump to atol (0x1EEB29)
+void CRT_atoi(X86Context& c) {
+    return Jump(c, 0x001EEB29);  // 001EEB81 jmp 0x001EEB29
+}
+
+// CRT_onexit (001EECFE): _onexit: _onexit_lk under the exit lock (_lockexit, the finally 0x1EED30) in an SEH frame
+void CRT_onexit(X86Context& c) {
+    Push(c, 0xCu);  // 001EECFE push 0x0C
+    Push(c, 0x8278F8u);  // 001EED00 push 0x8278F8
+    CallAt(c, 0x001F1924, 0x001EED0A);  // 001EED05 call 0x001F1924
+    CallAt(c, 0x001F2747, 0x001EED0F);  // 001EED0A call 0x001F2747
+    W32(c.ebp - 0x4u, R32(c.ebp - 0x4u) & 0x0u);  // 001EED0F and dword ptr [ebp-0x04], 0x00
+    c.edi = R32(c.ebp + 0x8u);  // 001EED13 mov edi, [ebp+0x08]
+    CallAt(c, 0x001EEC56, 0x001EED1B);  // 001EED16 call 0x001EEC56
+    W32(c.ebp - 0x1Cu, c.eax);  // 001EED1B mov [ebp-0x1C], eax
+    W32(c.ebp - 0x4u, R32(c.ebp - 0x4u) | 0xFFFFFFFFu);  // 001EED1E or dword ptr [ebp-0x04], 0xFFFFFFFF
+    CallAt(c, 0x001EED30, 0x001EED27);  // 001EED22 call 0x001EED30
+    c.eax = R32(c.ebp - 0x1Cu);  // 001EED27 mov eax, [ebp-0x1C]
+    CallAt(c, 0x001F195F, 0x001EED2F);  // 001EED2A call 0x001F195F
+    return Ret(c);  // 001EED2F ret
+}
+
+// CRT_exception_Dtor (001EF760): std::exception's destructor: its vtable back to 0x827904, the message (+4) freed when it owns it (+8)
+void CRT_exception_Dtor(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    ua = R32(c.ecx + 0x8u); ub = 0x0u;
+    W32(c.ecx, 0x827904u);  // 001EF764 mov dword ptr [ecx], 0x827904
+    if (ua != ub) {  // 001EF76A jz 0x001EF775
+        Push(c, R32(c.ecx + 0x4u));  // 001EF76C push [ecx+0x04]
+        CallAt(c, 0x001F0C69, 0x001EF774);  // 001EF76F call 0x001F0C69
+        c.ecx = Pop(c);  // 001EF774 pop ecx
+    }
+    return Ret(c);  // 001EF775 ret
+}
+
+// CRT_exception_DeletingDtor (001EF783): std::exception's deleting destructor: the destructor, then Z_Free of the object when bit 0 of the flags is set; returns it (ret 4)
+void CRT_exception_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 001EF783 push esi
+    c.esi = c.ecx;  // 001EF784 mov esi, ecx
+    CallAt(c, 0x001EF760, 0x001EF78B);  // 001EF786 call 0x001EF760
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 001EF790 jz 0x001EF799
+        Push(c, c.esi);  // 001EF792 push esi
+        CallAt(c, 0x00011050, 0x001EF798);  // 001EF793 call 0x00011050
+        c.ecx = Pop(c);  // 001EF798 pop ecx
+    }
+    c.eax = c.esi;  // 001EF799 mov eax, esi
+    c.esi = Pop(c);  // 001EF79B pop esi
+    return Ret(c, 0x4);  // 001EF79C ret 0x04
+}
+
+// CRT_type_info_Dtor_Finally (001EF7DC): the finally of type_info's destructor: _unlock of the type info lock (0xE)
+void CRT_type_info_Dtor_Finally(X86Context& c) {
+    Push(c, 0xEu);  // 001EF7DC push 0x0E
+    CallAt(c, 0x001F3E9C, 0x001EF7E3);  // 001EF7DE call 0x001F3E9C
+    c.ecx = Pop(c);  // 001EF7E3 pop ecx
+    return Ret(c);  // 001EF7E4 ret
+}
+
+// CRT_type_info_DeletingDtor (001EF7E5): type_info's deleting destructor: the destructor, then Z_Free of the object when bit 0 of the flags is set; returns it (ret 4)
+void CRT_type_info_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 001EF7E5 push esi
+    c.esi = c.ecx;  // 001EF7E6 mov esi, ecx
+    CallAt(c, 0x001EF79F, 0x001EF7ED);  // 001EF7E8 call 0x001EF79F
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 001EF7F2 jz 0x001EF7FB
+        Push(c, c.esi);  // 001EF7F4 push esi
+        CallAt(c, 0x00011050, 0x001EF7FA);  // 001EF7F5 call 0x00011050
+        c.ecx = Pop(c);  // 001EF7FA pop ecx
+    }
+    c.eax = c.esi;  // 001EF7FB mov eax, esi
+    c.esi = Pop(c);  // 001EF7FD pop esi
+    return Ret(c, 0x4);  // 001EF7FE ret 0x04
+}
+
+// CRT_wprintf_Finally (001EFCA8): the finally of wprintf: _unlock_file2 of stdout (index 1, esi the stream)
+void CRT_wprintf_Finally(X86Context& c) {
+    Push(c, c.esi);  // 001EFCA8 push esi
+    Push(c, 0x1u);  // 001EFCA9 push 0x01
+    CallAt(c, 0x001F1900, 0x001EFCB0);  // 001EFCAB call 0x001F1900
+    c.ecx = Pop(c);  // 001EFCB0 pop ecx
+    c.ecx = Pop(c);  // 001EFCB1 pop ecx
+    return Ret(c);  // 001EFCB2 ret
+}
+
+// CRT_srand (001EFCB3): srand: the seed stored in the thread's data (+0x14 of _getptd)
+void CRT_srand(X86Context& c) {
+    CallAt(c, 0x001F3327, 0x001EFCB8);  // 001EFCB3 call 0x001F3327
+    c.ecx = R32(c.esp + 0x4u);  // 001EFCB8 mov ecx, [esp+0x04]
+    W32(c.eax + 0x14u, c.ecx);  // 001EFCBC mov [eax+0x14], ecx
+    return Ret(c);  // 001EFCBF ret
+}
+
+// CRT_flsall_StreamFinally (001EFEC9): the inner finally of _flsall: _unlock_file2 of stream esi of the stream table (0x98F9F0)
+void CRT_flsall_StreamFinally(X86Context& c) {
+    c.eax = R32(0x98F9F0u);  // 001EFEC9 mov eax, [0x0098F9F0]
+    Push(c, R32(c.eax + c.esi * 4));  // 001EFECE push [eax+esi*4]
+    Push(c, c.esi);  // 001EFED1 push esi
+    CallAt(c, 0x001F1900, 0x001EFED7);  // 001EFED2 call 0x001F1900
+    c.ecx = Pop(c);  // 001EFED7 pop ecx
+    c.ecx = Pop(c);  // 001EFED8 pop ecx
+    return Ret(c);  // 001EFED9 ret
+}
+
+// CRT_flsall_Finally (001EFEF5): the finally of _flsall: _unlock of the stream table lock (1)
+void CRT_flsall_Finally(X86Context& c) {
+    Push(c, 0x1u);  // 001EFEF5 push 0x01
+    CallAt(c, 0x001F3E9C, 0x001EFEFC);  // 001EFEF7 call 0x001F3E9C
+    c.ecx = Pop(c);  // 001EFEFC pop ecx
+    return Ret(c);  // 001EFEFD ret
+}
+
+// CRT_fflush_Finally (001EFF44): the finally of fflush: _unlock_file of its stream (the first argument of its frame)
+void CRT_fflush_Finally(X86Context& c) {
+    Push(c, R32(c.ebp + 0x8u));  // 001EFF44 push [ebp+0x08]
+    CallAt(c, 0x001F18D1, 0x001EFF4C);  // 001EFF47 call 0x001F18D1
+    c.ecx = Pop(c);  // 001EFF4C pop ecx
+    return Ret(c);  // 001EFF4D ret
+}
+
+// CRT_flushall (001EFF4E): _flushall: _flsall(1)
+void CRT_flushall(X86Context& c) {
+    Push(c, 0x1u);  // 001EFF4E push 0x01
+    CallAt(c, 0x001EFE29, 0x001EFF55);  // 001EFF50 call 0x001EFE29
+    c.ecx = Pop(c);  // 001EFF55 pop ecx
+    return Ret(c);  // 001EFF56 ret
+}
+
+// CRT_fsopen_Finally (001EFFA9): the finally of _fsopen: _unlock_file of the stream it got ([ebp-0x1C])
+void CRT_fsopen_Finally(X86Context& c) {
+    Push(c, R32(c.ebp - 0x1Cu));  // 001EFFA9 push [ebp-0x1C]
+    CallAt(c, 0x001F18D1, 0x001EFFB1);  // 001EFFAC call 0x001F18D1
+    c.ecx = Pop(c);  // 001EFFB1 pop ecx
+    return Ret(c);  // 001EFFB2 ret
+}
+
+// CRT_fopen_Finally (001F0098): the finally of _fopen's stream search: _unlock_file of the stream ([ebp-0x20])
+void CRT_fopen_Finally(X86Context& c) {
+    Push(c, R32(c.ebp - 0x20u));  // 001F0098 push [ebp-0x20]
+    CallAt(c, 0x001F18D1, 0x001F00A0);  // 001F009B call 0x001F18D1
+    c.ecx = Pop(c);  // 001F00A0 pop ecx
+    return Ret(c);  // 001F00A1 ret
+}
+
+// CRT_fread_Finally (001F01DC): the finally of fread (0x1F019A): _unlock_file of its stream (the fourth argument of its frame)
+void CRT_fread_Finally(X86Context& c) {
+    Push(c, R32(c.ebp + 0x14u));  // 001F01DC push [ebp+0x14]
+    CallAt(c, 0x001F18D1, 0x001F01E4);  // 001F01DF call 0x001F18D1
+    c.ecx = Pop(c);  // 001F01E4 pop ecx
+    return Ret(c);  // 001F01E5 ret
+}
+
+// CRT_fwrite_Finally (001F04BF): the finally of the second fread-shaped function (0x1F047D, fwrite): _unlock_file of its stream (the fourth argument of its frame)
+void CRT_fwrite_Finally(X86Context& c) {
+    Push(c, R32(c.ebp + 0x14u));  // 001F04BF push [ebp+0x14]
+    CallAt(c, 0x001F18D1, 0x001F04C7);  // 001F04C2 call 0x001F18D1
+    c.ecx = Pop(c);  // 001F04C7 pop ecx
+    return Ret(c);  // 001F04C8 ret
+}
+
+// CRT_ftell_Finally (001F0662): the finally of ftell: _unlock_file of its stream
+void CRT_ftell_Finally(X86Context& c) {
+    Push(c, R32(c.ebp + 0x8u));  // 001F0662 push [ebp+0x08]
+    CallAt(c, 0x001F18D1, 0x001F066A);  // 001F0665 call 0x001F18D1
+    c.ecx = Pop(c);  // 001F066A pop ecx
+    return Ret(c);  // 001F066B ret
+}
+
+// CRT_fseek_Finally (001F073A): the finally of fseek: _unlock_file of its stream
+void CRT_fseek_Finally(X86Context& c) {
+    Push(c, R32(c.ebp + 0x8u));  // 001F073A push [ebp+0x08]
+    CallAt(c, 0x001F18D1, 0x001F0742);  // 001F073D call 0x001F18D1
+    c.ecx = Pop(c);  // 001F0742 pop ecx
+    return Ret(c);  // 001F0743 ret
+}
+
+// CRT_fclose_Finally (001F07D9): the finally of fclose: _unlock_file of its stream (esi)
+void CRT_fclose_Finally(X86Context& c) {
+    Push(c, c.esi);  // 001F07D9 push esi
+    CallAt(c, 0x001F18D1, 0x001F07DF);  // 001F07DA call 0x001F18D1
+    c.ecx = Pop(c);  // 001F07DF pop ecx
+    return Ret(c);  // 001F07E0 ret
+}
+
+// CRT_errno (001F0AC5): _errno: the address of the thread's errno (+8 of _getptd)
+void CRT_errno(X86Context& c) {
+    CallAt(c, 0x001F3327, 0x001F0ACA);  // 001F0AC5 call 0x001F3327
+    c.eax = c.eax + 0x8u;  // 001F0ACA add eax, 0x08
+    return Ret(c);  // 001F0ACD ret
+}
+
+// CRT_doserrno (001F0ACE): __doserrno: the address of the thread's DOS error (+0xC of _getptd)
+void CRT_doserrno(X86Context& c) {
+    CallAt(c, 0x001F3327, 0x001F0AD3);  // 001F0ACE call 0x001F3327
+    c.eax = c.eax + 0xCu;  // 001F0AD3 add eax, 0x0C
+    return Ret(c);  // 001F0AD6 ret
+}
+
+// CRT_fwprintf_Finally (001F0B9E): the finally of fwprintf: _unlock_file of its stream ([ebp-0x20])
+void CRT_fwprintf_Finally(X86Context& c) {
+    Push(c, R32(c.ebp - 0x20u));  // 001F0B9E push [ebp-0x20]
+    CallAt(c, 0x001F18D1, 0x001F0BA6);  // 001F0BA1 call 0x001F18D1
+    c.ecx = Pop(c);  // 001F0BA6 pop ecx
+    return Ret(c);  // 001F0BA7 ret
+}
+
+// CRT_free_Finally (001F0CB8): the finally of free: _unlock of the heap lock (4)
+void CRT_free_Finally(X86Context& c) {
+    Push(c, 0x4u);  // 001F0CB8 push 0x04
+    CallAt(c, 0x001F3E9C, 0x001F0CBF);  // 001F0CBA call 0x001F3E9C
+    c.ecx = Pop(c);  // 001F0CBF pop ecx
+    return Ret(c);  // 001F0CC0 ret
+}
+
+// CRT_malloc (001F0D14): malloc: _nh_malloc with the new-handler mode (0x926D10)
+void CRT_malloc(X86Context& c) {
+    Push(c, R32(0x926D10u));  // 001F0D14 push [0x00926D10]
+    Push(c, R32(c.esp + 0x8u));  // 001F0D1A push [esp+0x08]
+    CallAt(c, 0x001F0CE8, 0x001F0D23);  // 001F0D1E call 0x001F0CE8
+    c.ecx = Pop(c);  // 001F0D23 pop ecx
+    c.ecx = Pop(c);  // 001F0D24 pop ecx
+    return Ret(c);  // 001F0D25 ret
+}
+
+// CRT_aligned_malloc (001F114F): _aligned_malloc: _aligned_offset_malloc with offset 0
+void CRT_aligned_malloc(X86Context& c) {
+    Push(c, 0x0u);  // 001F114F push 0x00
+    Push(c, R32(c.esp + 0xCu));  // 001F1151 push [esp+0x0C]
+    Push(c, R32(c.esp + 0xCu));  // 001F1155 push [esp+0x0C]
+    CallAt(c, 0x001F10BF, 0x001F115E);  // 001F1159 call 0x001F10BF
+    c.esp = c.esp + 0xCu;  // 001F115E add esp, 0x0C
+    return Ret(c);  // 001F1161 ret
+}
+
+// CRT_SEH_epilog (001F195F): _SEH_epilog: unlinks the SEH frame ([ebp-0x10] back to fs:0), restores edi, esi, ebx and ebp and returns to the caller's caller's return address
+void CRT_SEH_epilog(X86Context& c) {
+    c.ecx = R32(c.ebp - 0x10u);  // 001F195F mov ecx, [ebp-0x10]
+    W32(c.fs_base, c.ecx);  // 001F1962 mov fs:[0x00000000], ecx
+    c.ecx = Pop(c);  // 001F1969 pop ecx
+    c.edi = Pop(c);  // 001F196A pop edi
+    c.esi = Pop(c);  // 001F196B pop esi
+    c.ebx = Pop(c);  // 001F196C pop ebx
+    c.esp = c.ebp; c.ebp = Pop(c);  // 001F196D leave
+    Push(c, c.ecx);  // 001F196E push ecx
+    return Ret(c);  // 001F196F ret
+}
+
+// CRT_realloc_Finally (001F1D24): the finally of realloc: _unlock of the heap lock (4)
+void CRT_realloc_Finally(X86Context& c) {
+    Push(c, 0x4u);  // 001F1D24 push 0x04
+    CallAt(c, 0x001F3E9C, 0x001F1D2B);  // 001F1D26 call 0x001F3E9C
+    c.ecx = Pop(c);  // 001F1D2B pop ecx
+    return Ret(c);  // 001F1D2C ret
+}
+
+// CRT_lockexit (001F2747): _lockexit: _lock of the exit lock (8)
+void CRT_lockexit(X86Context& c) {
+    Push(c, 0x8u);  // 001F2747 push 0x08
+    CallAt(c, 0x001F3F4E, 0x001F274E);  // 001F2749 call 0x001F3F4E
+    c.ecx = Pop(c);  // 001F274E pop ecx
+    return Ret(c);  // 001F274F ret
+}
+
+// CRT_doexit_Finally (001F280F): the finally of _doexit: _unlock of the exit lock (8) when its second argument is not esi
+void CRT_doexit_Finally(X86Context& c) {
+    if (R32(c.ebp + 0xCu) != c.esi) {  // 001F2812 jz 0x001F281C
+        Push(c, 0x8u);  // 001F2814 push 0x08
+        CallAt(c, 0x001F3E9C, 0x001F281B);  // 001F2816 call 0x001F3E9C
+        c.ecx = Pop(c);  // 001F281B pop ecx
+    }
+    return Ret(c);  // 001F281C ret
+}
+
+// CRT_cexit (001F281D): _cexit: _doexit(0, 0)
+void CRT_cexit(X86Context& c) {
+    Push(c, 0x0u);  // 001F281D push 0x00
+    Push(c, 0x0u);  // 001F281F push 0x00
+    CallAt(c, 0x001F2759, 0x001F2826);  // 001F2821 call 0x001F2759
+    c.ecx = Pop(c);  // 001F2826 pop ecx
+    c.ecx = Pop(c);  // 001F2827 pop ecx
+    return Ret(c);  // 001F2828 ret
+}
+
+// CRT_c_exit (001F2829): _c_exit: _doexit(1, 0)
+void CRT_c_exit(X86Context& c) {
+    Push(c, 0x0u);  // 001F2829 push 0x00
+    Push(c, 0x1u);  // 001F282B push 0x01
+    CallAt(c, 0x001F2759, 0x001F2832);  // 001F282D call 0x001F2759
+    c.ecx = Pop(c);  // 001F2832 pop ecx
+    c.ecx = Pop(c);  // 001F2833 pop ecx
+    return Ret(c);  // 001F2834 ret
+}
+
+// CRT_msize_Finally (001F32FD): the finally of _msize: _unlock of the heap lock (4)
+void CRT_msize_Finally(X86Context& c) {
+    Push(c, 0x4u);  // 001F32FD push 0x04
+    CallAt(c, 0x001F3E9C, 0x001F3304);  // 001F32FF call 0x001F3E9C
+    c.ecx = Pop(c);  // 001F3304 pop ecx
+    return Ret(c);  // 001F3305 ret
+}
+
+// CRT_set_errno_from_matherr (001F3A69): _set_errno_from_matherr: errno EDOM (0x21) for a domain error (1), ERANGE (0x22) for an overflow or underflow (2, 3)
+void CRT_set_errno_from_matherr(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 001F3A69 mov eax, [esp+0x04]
+    if (c.eax != 0x1u) {  // 001F3A70 jz 0x001F3A85
+        if (int32_t(c.eax) <= int32_t(0x1u)) goto loc_001F3A90;  // 001F3A72 jle 0x001F3A90
+        if (int32_t(c.eax) > int32_t(0x3u)) goto loc_001F3A90;  // 001F3A77 jnle 0x001F3A90
+        CallAt(c, 0x001F0AC5, 0x001F3A7E);  // 001F3A79 call 0x001F0AC5
+        W32(c.eax, 0x22u);  // 001F3A7E mov dword ptr [eax], 0x22
+        return Ret(c);  // 001F3A84 ret
+    }
+    CallAt(c, 0x001F0AC5, 0x001F3A8A);  // 001F3A85 call 0x001F0AC5
+    W32(c.eax, 0x21u);  // 001F3A8A mov dword ptr [eax], 0x21
+loc_001F3A90:
+    return Ret(c);  // 001F3A90 ret
+}
+
+// CRT_frnd (001F3C4F): _frnd: the double argument rounded to an integer (frndint) in st0
+void CRT_frnd(X86Context& c) {
+    Push(c, c.ecx);  // 001F3C4F push ecx
+    Push(c, c.ecx);  // 001F3C50 push ecx
+    { uint32_t ea = (uint32_t)(c.esp + 0xCu); x87_push(c, kernel::G<double>(ea)); }  // 001F3C51 fld [esp+0x0C]
+    { ST(c, 0) = x87_round(c, ST(c, 0)); }  // 001F3C55 frndint
+    { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }  // 001F3C57 fstp [esp]
+    { uint32_t ea = (uint32_t)(c.esp); x87_push(c, kernel::G<double>(ea)); }  // 001F3C5A fld [esp]
+    c.ecx = Pop(c);  // 001F3C5D pop ecx
+    c.ecx = Pop(c);  // 001F3C5E pop ecx
+    return Ret(c);  // 001F3C5F ret
+}
+
+// CRT_statfp (001F3D99): _statfp: the x87 status word, sign-extended
+void CRT_statfp(X86Context& c) {
+    Push(c, c.ecx);  // 001F3D99 push ecx
+    { uint32_t ea = (uint32_t)(c.esp); kernel::G<uint16_t>(ea) = x87_status(c); }  // 001F3D9B fnstsw word ptr [esp]
+    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.esp)))));  // 001F3D9E movsx eax, word ptr [esp]
+    c.ecx = Pop(c);  // 001F3DA2 pop ecx
+    return Ret(c);  // 001F3DA3 ret
+}
+
+// CRT_mtinitlocknum_Finally (001F3F45): the finally of _mtinitlocknum: _unlock of the lock table lock (0xA)
+void CRT_mtinitlocknum_Finally(X86Context& c) {
+    Push(c, 0xAu);  // 001F3F45 push 0x0A
+    CallAt(c, 0x001F3E9C, 0x001F3F4C);  // 001F3F47 call 0x001F3E9C
+    c.ecx = Pop(c);  // 001F3F4C pop ecx
+    return Ret(c);  // 001F3F4D ret
+}
+
+// CRT_write_Finally (001F4240): the finally of _write: _unlock_fhandle of its handle (ebx)
+void CRT_write_Finally(X86Context& c) {
+    Push(c, c.ebx);  // 001F4240 push ebx
+    CallAt(c, 0x001F8ECF, 0x001F4246);  // 001F4241 call 0x001F8ECF
+    c.ecx = Pop(c);  // 001F4246 pop ecx
+    return Ret(c);  // 001F4247 ret
+}
+
+// CRT_commit_Finally (001F4302): the finally of _commit: _unlock_fhandle of its handle (ebx)
+void CRT_commit_Finally(X86Context& c) {
+    Push(c, c.ebx);  // 001F4302 push ebx
+    CallAt(c, 0x001F8ECF, 0x001F4308);  // 001F4303 call 0x001F8ECF
+    c.ecx = Pop(c);  // 001F4308 pop ecx
+    return Ret(c);  // 001F4309 ret
+}
+
+// CRT_getstream_Finally (001F459F): the finally of _getstream: _unlock of the stream table lock (1)
+void CRT_getstream_Finally(X86Context& c) {
+    Push(c, 0x1u);  // 001F459F push 0x01
+    CallAt(c, 0x001F3E9C, 0x001F45A6);  // 001F45A1 call 0x001F3E9C
+    c.ecx = Pop(c);  // 001F45A6 pop ecx
+    return Ret(c);  // 001F45A7 ret
+}
+
+// CRT_read_Finally (001F4912): the finally of _read: _unlock_fhandle of its handle (ebx)
+void CRT_read_Finally(X86Context& c) {
+    Push(c, c.ebx);  // 001F4912 push ebx
+    CallAt(c, 0x001F8ECF, 0x001F4918);  // 001F4913 call 0x001F8ECF
+    c.ecx = Pop(c);  // 001F4918 pop ecx
+    return Ret(c);  // 001F4919 ret
+}
+
+// CRT_tzset_Finally (001F4D90): the finally of __tzset: _unlock of the time lock (6)
+void CRT_tzset_Finally(X86Context& c) {
+    Push(c, 0x6u);  // 001F4D90 push 0x06
+    CallAt(c, 0x001F3E9C, 0x001F4D97);  // 001F4D92 call 0x001F3E9C
+    c.ecx = Pop(c);  // 001F4D97 pop ecx
+    return Ret(c);  // 001F4D98 ret
+}
+
+// CRT_isindst_Finally (001F4DCE): the finally of _isindst: _unlock of the time lock (6)
+void CRT_isindst_Finally(X86Context& c) {
+    Push(c, 0x6u);  // 001F4DCE push 0x06
+    CallAt(c, 0x001F3E9C, 0x001F4DD5);  // 001F4DD0 call 0x001F3E9C
+    c.ecx = Pop(c);  // 001F4DD5 pop ecx
+    return Ret(c);  // 001F4DD6 ret
+}
+
+// CRT_lseek_Finally (001F503C): the finally of _lseek: _unlock_fhandle of its handle (ebx)
+void CRT_lseek_Finally(X86Context& c) {
+    Push(c, c.ebx);  // 001F503C push ebx
+    CallAt(c, 0x001F8ECF, 0x001F5042);  // 001F503D call 0x001F8ECF
+    c.ecx = Pop(c);  // 001F5042 pop ecx
+    return Ret(c);  // 001F5043 ret
+}
+
+// CRT_close_Finally (001F5158): the finally of _close: _unlock_fhandle of its handle (ebx)
+void CRT_close_Finally(X86Context& c) {
+    Push(c, c.ebx);  // 001F5158 push ebx
+    CallAt(c, 0x001F8ECF, 0x001F515E);  // 001F5159 call 0x001F8ECF
+    c.ecx = Pop(c);  // 001F515E pop ecx
+    return Ret(c);  // 001F515F ret
+}
+
+// CRT_inc (001F51AE): _inc (input of the scanf family): the next byte of the stream edx, or _filbuf when its buffer is empty
+void CRT_inc(X86Context& c) {
+    W32(c.edx + 0x4u, R32(c.edx + 0x4u) - 1u);  // 001F51AE dec [edx+0x04]
+    if (int32_t(R32(c.edx + 0x4u)) >= 0) {  // 001F51B1 js 0x001F51BC
+        c.ecx = R32(c.edx);  // 001F51B3 mov ecx, [edx]
+        c.eax = uint32_t(R8(c.ecx));  // 001F51B5 movzx eax, byte ptr [ecx]
+        c.ecx = c.ecx + 1u;  // 001F51B8 inc ecx
+        W32(c.edx, c.ecx);  // 001F51B9 mov [edx], ecx
+        return Ret(c);  // 001F51BB ret
+    }
+    Push(c, c.edx);  // 001F51BC push edx
+    CallAt(c, 0x001F45D3, 0x001F51C2);  // 001F51BD call 0x001F45D3
+    c.ecx = Pop(c);  // 001F51C2 pop ecx
+    return Ret(c);  // 001F51C3 ret
+}
+
+// CRT_fcloseall_Finally (001F7394): the finally of _fcloseall: _unlock of the stream table lock (1)
+void CRT_fcloseall_Finally(X86Context& c) {
+    Push(c, 0x1u);  // 001F7394 push 0x01
+    CallAt(c, 0x001F3E9C, 0x001F739B);  // 001F7396 call 0x001F3E9C
+    c.ecx = Pop(c);  // 001F739B pop ecx
+    return Ret(c);  // 001F739C ret
+}
+
+// CRT_FrameUnwindToState_Finally (001F7697): the finally of __FrameUnwindToState: the thread's processing-throw count (+0x80 of _getptd) taken down by one when above 0
+void CRT_FrameUnwindToState_Finally(X86Context& c) {
+    CallAt(c, 0x001F3327, 0x001F769C);  // 001F7697 call 0x001F3327
+    if (int32_t(R32(c.eax + 0x80u)) > int32_t(0x0u)) {  // 001F76A3 jle 0x001F76B1
+        CallAt(c, 0x001F3327, 0x001F76AA);  // 001F76A5 call 0x001F3327
+        c.eax = c.eax + 0x80u;  // 001F76AA add eax, 0x80
+        W32(c.eax, R32(c.eax) - 1u);  // 001F76AF dec [eax]
+    }
+    return Ret(c);  // 001F76B1 ret
+}
+
+// CRT_CxxRestoreUnhandledExceptionFilter (001F7EF4): __CxxRestoreUnhandledExceptionFilter: SetUnhandledExceptionFilter of the saved filter (0x926D34)
+void CRT_CxxRestoreUnhandledExceptionFilter(X86Context& c) {
+    Push(c, R32(0x926D34u));  // 001F7EF4 push [0x00926D34]
+    CallAt(c, 0x001E7767, 0x001F7EFF);  // 001F7EFA call 0x001E7767
+    return Ret(c);  // 001F7EFF ret
+}
+
+// CRT_rt_probe_read4 (001F7F00): __rt_probe_read4: reads the word at the argument inside an SEH frame; returns 1 (ret 4)
+void CRT_rt_probe_read4(X86Context& c) {
+    Push(c, 0xCu);  // 001F7F00 push 0x0C
+    Push(c, 0x8282B8u);  // 001F7F02 push 0x8282B8
+    CallAt(c, 0x001F1924, 0x001F7F0C);  // 001F7F07 call 0x001F1924
+    W32(c.ebp - 0x4u, R32(c.ebp - 0x4u) & 0x0u);  // 001F7F0C and dword ptr [ebp-0x04], 0x00
+    c.eax = R32(c.ebp + 0x8u);  // 001F7F10 mov eax, [ebp+0x08]
+    c.eax = R32(c.eax);  // 001F7F13 mov eax, [eax]
+    c.eax = 0u;  // 001F7F15 xor eax, eax
+    c.eax = c.eax + 1u;  // 001F7F17 inc eax
+    W32(c.ebp - 0x1Cu, c.eax);  // 001F7F18 mov [ebp-0x1C], eax
+    goto loc_001F7F36;  // 001F7F1B jmp 0x001F7F36
+loc_001F7F36:
+    W32(c.ebp - 0x4u, R32(c.ebp - 0x4u) | 0xFFFFFFFFu);  // 001F7F36 or dword ptr [ebp-0x04], 0xFFFFFFFF
+    CallAt(c, 0x001F195F, 0x001F7F3F);  // 001F7F3A call 0x001F195F
+    return Ret(c, 0x4);  // 001F7F3F ret 0x04
+}
+
+// CRT_isatty (001F8128): _isatty: the FDEV bit (0x40) of the handle's flags (+4 of its ioinfo, 0x98F8E0 table), 0 for a handle past the count (0x98F8C4)
+void CRT_isatty(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 001F8128 mov eax, [esp+0x04]
+    if (c.eax >= R32(0x98F8C4u)) {  // 001F8132 jb 0x001F8137
+        c.eax = 0u;  // 001F8134 xor eax, eax
+        return Ret(c);  // 001F8136 ret
+    }
+    c.ecx = c.eax;  // 001F8137 mov ecx, eax
+    c.eax = c.eax & 0x1Fu;  // 001F8139 and eax, 0x1F
+    c.ecx = uint32_t(int32_t(c.ecx) >> 5u);  // 001F813C sar ecx, 0x05
+    c.ecx = R32(c.ecx * 4 + 0x98F8E0u);  // 001F813F mov ecx, [ecx*4+0x98F8E0]
+    c.eax = c.eax + c.eax * 4;  // 001F8146 lea eax, [eax+eax*4]
+    c.eax = uint32_t(int32_t(int8_t(uint32_t(R8(c.ecx + c.eax * 8 + 0x4u)))));  // 001F8149 movsx eax, byte ptr [ecx+eax*8+0x04]
+    c.eax = c.eax & 0x40u;  // 001F814E and eax, 0x40
+    return Ret(c);  // 001F8151 ret
+}
+
+// CRT_setmbcp_Finally (001F83CF): the finally of _setmbcp: _unlock of the multibyte code page lock (0xD)
+void CRT_setmbcp_Finally(X86Context& c) {
+    Push(c, 0xDu);  // 001F83CF push 0x0D
+    CallAt(c, 0x001F3E9C, 0x001F83D6);  // 001F83D1 call 0x001F3E9C
+    c.ecx = Pop(c);  // 001F83D6 pop ecx
+    return Ret(c);  // 001F83D7 ret
+}
+
+// CRT_lock_fhandle_Finally (001F8EC6): the finally of _lock_fhandle: _unlock of the lock table lock (0xA)
+void CRT_lock_fhandle_Finally(X86Context& c) {
+    Push(c, 0xAu);  // 001F8EC6 push 0x0A
+    CallAt(c, 0x001F3E9C, 0x001F8ECD);  // 001F8EC8 call 0x001F3E9C
+    c.ecx = Pop(c);  // 001F8ECD pop ecx
+    return Ret(c);  // 001F8ECE ret
+}
+
+// CRT_alloc_osfhnd_LocktabFinally (001F8FCA): a finally of _alloc_osfhnd: _unlock of the lock table lock (0xA)
+void CRT_alloc_osfhnd_LocktabFinally(X86Context& c) {
+    Push(c, 0xAu);  // 001F8FCA push 0x0A
+    CallAt(c, 0x001F3E9C, 0x001F8FD1);  // 001F8FCC call 0x001F3E9C
+    c.ecx = Pop(c);  // 001F8FD1 pop ecx
+    return Ret(c);  // 001F8FD2 ret
+}
+
+// CRT_alloc_osfhnd_Finally (001F9064): the finally of _alloc_osfhnd: _unlock of the handle table lock (0xB)
+void CRT_alloc_osfhnd_Finally(X86Context& c) {
+    Push(c, 0xBu);  // 001F9064 push 0x0B
+    CallAt(c, 0x001F3E9C, 0x001F906B);  // 001F9066 call 0x001F3E9C
+    c.ecx = Pop(c);  // 001F906B pop ecx
+    return Ret(c);  // 001F906C ret
+}
+
+// CRT_sopen_Finally (001F9348): the finally of _sopen: _unlock_fhandle of its handle ([ebp-0x20]) when one was locked ([ebp-0x1C])
+void CRT_sopen_Finally(X86Context& c) {
+    if (R32(c.ebp - 0x1Cu) != 0x0u) {  // 001F934C jz 0x001F9357
+        Push(c, R32(c.ebp - 0x20u));  // 001F934E push [ebp-0x20]
+        CallAt(c, 0x001F8ECF, 0x001F9356);  // 001F9351 call 0x001F8ECF
+        c.ecx = Pop(c);  // 001F9356 pop ecx
+    }
+    return Ret(c);  // 001F9357 ret
+}
+
+// CRT_fptrap (001F965E): _fptrap: _amsg_exit(_RT_FLOAT, 2)
+void CRT_fptrap(X86Context& c) {
+    Push(c, 0x2u);  // 001F965E push 0x02
+    CallAt(c, 0x001F3537, 0x001F9665);  // 001F9660 call 0x001F3537
+    c.ecx = Pop(c);  // 001F9665 pop ecx
+    return Ret(c);  // 001F9666 ret
+}
+
+// Xapi_IsBadCodePtr (001FA3A4): XAPI IsBadCodePtr: IsBadReadPtr of one byte (ret 4)
+void Xapi_IsBadCodePtr(X86Context& c) {
+    Push(c, 0x1u);  // 001FA3A4 push 0x01
+    Push(c, R32(c.esp + 0x8u));  // 001FA3A6 push [esp+0x08]
+    CallAt(c, 0x001FA2D6, 0x001FA3AF);  // 001FA3AA call 0x001FA2D6
+    return Ret(c, 0x4);  // 001FA3AF ret 0x04
+}
+}  // namespace decomp
+
+DECOMP_FUNC(001E7904) { decomp::Xapi_GetCurrentThreadId(ctx); }
+DECOMP_FUNC(001E7917) { decomp::Xapi_wvsprintfW(ctx); }
+DECOMP_FUNC(001E792E) { decomp::Xapi_wsprintfW(ctx); }
+DECOMP_FUNC(001E7C84) { decomp::Xapi_GetLastError(ctx); }
+DECOMP_FUNC(001E7CAC) { decomp::Xapi_SetLastError(ctx); }
+DECOMP_FUNC(001E86AB) { decomp::Xapi_WaitForSingleObject(ctx); }
+DECOMP_FUNC(001E86BD) { decomp::Xapi_Sleep(ctx); }
+DECOMP_FUNC(001E881D) { decomp::XcSHAUpdate_Thunk(ctx); }
+DECOMP_FUNC(001E8A21) { decomp::Xapi_XCalculateSignatureUpdate(ctx); }
+DECOMP_FUNC(001E8AC7) { decomp::Xapi_XCalculateSignatureBegin(ctx); }
+DECOMP_FUNC(001EA1BF) { decomp::Xapi_XMemFree(ctx); }
+DECOMP_FUNC(001EA228) { decomp::Xapi_HeapDestroy(ctx); }
+DECOMP_FUNC(001EA244) { decomp::Xapi_HeapFree(ctx); }
+DECOMP_FUNC(001EA261) { decomp::Xapi_LocalAlloc(ctx); }
+DECOMP_FUNC(001EAC79) { decomp::Xapi_XComputeContentSignatureKey(ctx); }
+DECOMP_FUNC(001EAE5E) { decomp::Xapi_lstrlenW(ctx); }
+DECOMP_FUNC(001ED6DB) { decomp::Xapi_QueryPerformanceFrequency(ctx); }
+DECOMP_FUNC(001EDFDE) { decomp::Xapi_XGetAVPack(ctx); }
+DECOMP_FUNC(001EE72A) { decomp::Xapi_XGetSectionSize(ctx); }
+DECOMP_FUNC(001EEB81) { decomp::CRT_atoi(ctx); }
+DECOMP_FUNC(001EECFE) { decomp::CRT_onexit(ctx); }
+DECOMP_FUNC(001EF760) { decomp::CRT_exception_Dtor(ctx); }
+DECOMP_FUNC(001EF783) { decomp::CRT_exception_DeletingDtor(ctx); }
+DECOMP_FUNC(001EF7DC) { decomp::CRT_type_info_Dtor_Finally(ctx); }
+DECOMP_FUNC(001EF7E5) { decomp::CRT_type_info_DeletingDtor(ctx); }
+DECOMP_FUNC(001EFCA8) { decomp::CRT_wprintf_Finally(ctx); }
+DECOMP_FUNC(001EFCB3) { decomp::CRT_srand(ctx); }
+DECOMP_FUNC(001EFEC9) { decomp::CRT_flsall_StreamFinally(ctx); }
+DECOMP_FUNC(001EFEF5) { decomp::CRT_flsall_Finally(ctx); }
+DECOMP_FUNC(001EFF44) { decomp::CRT_fflush_Finally(ctx); }
+DECOMP_FUNC(001EFF4E) { decomp::CRT_flushall(ctx); }
+DECOMP_FUNC(001EFFA9) { decomp::CRT_fsopen_Finally(ctx); }
+DECOMP_FUNC(001F0098) { decomp::CRT_fopen_Finally(ctx); }
+DECOMP_FUNC(001F01DC) { decomp::CRT_fread_Finally(ctx); }
+DECOMP_FUNC(001F04BF) { decomp::CRT_fwrite_Finally(ctx); }
+DECOMP_FUNC(001F0662) { decomp::CRT_ftell_Finally(ctx); }
+DECOMP_FUNC(001F073A) { decomp::CRT_fseek_Finally(ctx); }
+DECOMP_FUNC(001F07D9) { decomp::CRT_fclose_Finally(ctx); }
+DECOMP_FUNC(001F0AC5) { decomp::CRT_errno(ctx); }
+DECOMP_FUNC(001F0ACE) { decomp::CRT_doserrno(ctx); }
+DECOMP_FUNC(001F0B9E) { decomp::CRT_fwprintf_Finally(ctx); }
+DECOMP_FUNC(001F0CB8) { decomp::CRT_free_Finally(ctx); }
+DECOMP_FUNC(001F0D14) { decomp::CRT_malloc(ctx); }
+DECOMP_FUNC(001F114F) { decomp::CRT_aligned_malloc(ctx); }
+DECOMP_FUNC(001F195F) { decomp::CRT_SEH_epilog(ctx); }
+DECOMP_FUNC(001F1D24) { decomp::CRT_realloc_Finally(ctx); }
+DECOMP_FUNC(001F2747) { decomp::CRT_lockexit(ctx); }
+DECOMP_FUNC(001F280F) { decomp::CRT_doexit_Finally(ctx); }
+DECOMP_FUNC(001F281D) { decomp::CRT_cexit(ctx); }
+DECOMP_FUNC(001F2829) { decomp::CRT_c_exit(ctx); }
+DECOMP_FUNC(001F32FD) { decomp::CRT_msize_Finally(ctx); }
+DECOMP_FUNC(001F3A69) { decomp::CRT_set_errno_from_matherr(ctx); }
+DECOMP_FUNC(001F3C4F) { decomp::CRT_frnd(ctx); }
+DECOMP_FUNC(001F3D99) { decomp::CRT_statfp(ctx); }
+DECOMP_FUNC(001F3F45) { decomp::CRT_mtinitlocknum_Finally(ctx); }
+DECOMP_FUNC(001F4240) { decomp::CRT_write_Finally(ctx); }
+DECOMP_FUNC(001F4302) { decomp::CRT_commit_Finally(ctx); }
+DECOMP_FUNC(001F459F) { decomp::CRT_getstream_Finally(ctx); }
+DECOMP_FUNC(001F4912) { decomp::CRT_read_Finally(ctx); }
+DECOMP_FUNC(001F4D90) { decomp::CRT_tzset_Finally(ctx); }
+DECOMP_FUNC(001F4DCE) { decomp::CRT_isindst_Finally(ctx); }
+DECOMP_FUNC(001F503C) { decomp::CRT_lseek_Finally(ctx); }
+DECOMP_FUNC(001F5158) { decomp::CRT_close_Finally(ctx); }
+DECOMP_FUNC(001F51AE) { decomp::CRT_inc(ctx); }
+DECOMP_FUNC(001F7394) { decomp::CRT_fcloseall_Finally(ctx); }
+DECOMP_FUNC(001F7697) { decomp::CRT_FrameUnwindToState_Finally(ctx); }
+DECOMP_FUNC(001F7EF4) { decomp::CRT_CxxRestoreUnhandledExceptionFilter(ctx); }
+DECOMP_FUNC(001F7F00) { decomp::CRT_rt_probe_read4(ctx); }
+DECOMP_FUNC(001F8128) { decomp::CRT_isatty(ctx); }
+DECOMP_FUNC(001F83CF) { decomp::CRT_setmbcp_Finally(ctx); }
+DECOMP_FUNC(001F8EC6) { decomp::CRT_lock_fhandle_Finally(ctx); }
+DECOMP_FUNC(001F8FCA) { decomp::CRT_alloc_osfhnd_LocktabFinally(ctx); }
+DECOMP_FUNC(001F9064) { decomp::CRT_alloc_osfhnd_Finally(ctx); }
+DECOMP_FUNC(001F9348) { decomp::CRT_sopen_Finally(ctx); }
+DECOMP_FUNC(001F965E) { decomp::CRT_fptrap(ctx); }
+DECOMP_FUNC(001FA3A4) { decomp::Xapi_IsBadCodePtr(ctx); }

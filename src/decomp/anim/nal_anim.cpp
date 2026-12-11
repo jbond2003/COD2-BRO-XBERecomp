@@ -2716,3 +2716,25 @@ DECOMP_FUNC(002BEB60) {
     ctx.eax = decomp::AnimTree_CalcPose_r(decomp::Arg(ctx, 0), ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
+
+// ---- a3 round 1 ----
+// Agent 3, round 1: small functions of 0x1E0000 and above: the at-exit clear of the NAL class map.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r1.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// AtExit_NalClassMap_903fe0 (00379DC0): at exit: the NAL class map 0x903FE0 cleared (HashStrMap_Clear)
+void AtExit_NalClassMap_903fe0(X86Context& c) {
+    c.ecx = 0x903FE0u;  // 00379DC0 mov ecx, 0x903FE0
+    return Jump(c, 0x00094010);  // 00379DC5 jmp 0x00094010
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00379DC0) { decomp::AtExit_NalClassMap_903fe0(ctx); }

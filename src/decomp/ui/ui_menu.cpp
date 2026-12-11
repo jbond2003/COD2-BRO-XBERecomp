@@ -3218,3 +3218,25 @@ DECOMP_FUNC(0030F010) { decomp::UIMenu_EmptyHook_30F010(ctx); }
 DECOMP_FUNC(00314AA0) { decomp::UIMenu_ClearRepeatDirection(ctx); }
 DECOMP_FUNC(00314E30) { decomp::UIMenu_SetScrollFlags(ctx); }
 DECOMP_FUNC(00331C30) { decomp::MainScreen_SetActive(ctx); }
+
+// ---- a3 round 1 ----
+// Agent 3, round 1: small functions of 0x1E0000 and above: the at-exit of the UI root.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r1.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// AtExit_UIRoot (00379890): at exit: the UI root 0x95F8D0 destroyed (UIRoot_Dtor)
+void AtExit_UIRoot(X86Context& c) {
+    c.ecx = 0x95F8D0u;  // 00379890 mov ecx, 0x95F8D0
+    return Jump(c, 0x0030F470);  // 00379895 jmp 0x0030F470
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00379890) { decomp::AtExit_UIRoot(ctx); }

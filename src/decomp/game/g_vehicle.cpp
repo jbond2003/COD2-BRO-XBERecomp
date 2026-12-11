@@ -8401,3 +8401,25 @@ DECOMP_FUNC(00249E10) { decomp::Vehicle_FreeTables(ctx); }
 DECOMP_FUNC(00249E60) { decomp::Vehicle_FindDefIndexThunk(ctx); }
 DECOMP_FUNC(0024FCC0) { decomp::Turret_PickIdleTarget(ctx); }
 DECOMP_FUNC(0025D000) { decomp::AnimTree_GetRootDeltaThunk(ctx); }
+
+// ---- a3 round 1 ----
+// Agent 3, round 1: small functions of 0x1E0000 and above: the at-exit of the vehicle physics state.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r1.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// AtExit_9883b0 (00379BC0): at exit: the vehicle physics state 0x9883B0 destroyed (0x27D30)
+void AtExit_9883b0(X86Context& c) {
+    c.eax = 0x9883B0u;  // 00379BC0 mov eax, 0x9883B0
+    return Jump(c, 0x00027D30);  // 00379BC5 jmp 0x00027D30
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00379BC0) { decomp::AtExit_9883b0(ctx); }

@@ -18048,3 +18048,41 @@ void ScrTable_GetVecOrAdd(X86Context& c) {
 }
 }  // namespace
 DECOMP_FUNC(0017ED70) { decomp::ScrTable_GetVecOrAdd(ctx); }
+
+// ---- a3 round 1 ----
+// Agent 3, round 1: small functions of 0x1E0000 and above: static initializers of a handle table and the vehicle physics pool.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r1.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// StaticInit_HandleTable_8dda2c (003731E0): static init: the handle table at 0x8DD208 (HandleTable256_Init) and the three words at 0x8DDA2C cleared
+void StaticInit_HandleTable_8dda2c(X86Context& c) {
+    c.eax = 0x8DD208u;  // 003731E0 mov eax, 0x8DD208
+    CallAt(c, 0x00014780, 0x003731EA);  // 003731E5 call 0x00014780
+    c.eax = 0u;  // 003731EA xor eax, eax
+    W32(0x8DDA2Cu, c.eax);  // 003731EC mov [0x008DDA2C], eax
+    W32(0x8DDA30u, c.eax);  // 003731F1 mov [0x008DDA30], eax
+    W32(0x8DDA34u, c.eax);  // 003731F6 mov [0x008DDA34], eax
+    return Ret(c);  // 003731FB ret
+}
+
+// StaticInit_VehiclePhysPool (00377A30): static init: the vehicle physics pool 0x8FE0D0 reset and its at-exit (0x379D40) registered
+void StaticInit_VehiclePhysPool(X86Context& c) {
+    c.eax = 0x8FE0D0u;  // 00377A30 mov eax, 0x8FE0D0
+    CallAt(c, 0x0002B8C0, 0x00377A3A);  // 00377A35 call 0x0002B8C0
+    Push(c, 0x379D40u);  // 00377A3A push 0x379D40
+    CallAt(c, 0x001EED36, 0x00377A44);  // 00377A3F call 0x001EED36
+    c.ecx = Pop(c);  // 00377A44 pop ecx
+    return Ret(c);  // 00377A45 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(003731E0) { decomp::StaticInit_HandleTable_8dda2c(ctx); }
+DECOMP_FUNC(00377A30) { decomp::StaticInit_VehiclePhysPool(ctx); }
