@@ -1,5 +1,5 @@
 // cases for agent 3's large functions (0x1E0000 and above, 300+ instructions), each building what its function reads.
-DT_FN(00214050)
+DT_FN(00214050) DT_FN(002144F0)
 
 DT_SUITE(a3_large) {
     using namespace dt;
@@ -39,5 +39,49 @@ DT_SUITE(a3_large) {
             for (int i = 0; i < 12; i++) g_seq.push_back(Rand() % 2);
         }
         DT_CASE(c, base, 00214050);
+    }
+
+    for (int k = 0; k < 300; k++) {
+        // Path_BuildFromNodes: the path (ecx), a chain of nodes from the start node to the goal by their parents
+        // (+0x74; 1 to 40 of them, past 32 spilling into the scratch at 0x950E00), node numbers naming records of a
+        // made-up node table (0x95F4F4: two blocks of eight records of types 0x10, 0x11 or other) for the negotiation
+        // walk, whose name compares (ScriptString_EqualsString) answer from g_seq after the trim's call
+        Reset();
+        Keep k1(0x00950E00, 0x4000), k2(0x0095F4F4, 4);
+        {
+            const uint32_t path = Buf(0x400), pt = Buf(16), tbl = Buf(0x20);
+            for (uint32_t o = 0; o < 0x400; o += 4) WF(path + o, RandF(-500, 500));
+            W16(path + 0x380, uint16_t(Pick({0u, 0u, 1u, Rand() % 40})));
+            W32(path + 0x3BC, Rand());
+            for (uint32_t o = 0; o < 12; o += 4) WF(pt + o, RandF(-500, 500));
+            W32(0x0095F4F4, tbl);
+            for (uint32_t b = 0; b < 2; b++) {
+                const uint32_t blk = Buf(0x20), recs = Buf(0x80 * 8);
+                W32(tbl + 8 + b * 4, Rand() % 8 ? blk : 0);
+                W32(blk + 0x10, Rand() % 8 ? recs : 0);
+                for (uint32_t r = 0; r < 8; r++) W32(recs + r * 0x80 + 0x28, Pick({0x10u, 0x11u, 0x10u, 0x11u, Rand() % 0x20}));
+            }
+            const int n = Rand() % 3 ? 1 + Rand() % 12 : Rand() % 8 ? 1 + Rand() % 40 : 0x240 + Rand() % 16;
+            std::vector<uint32_t> nodes;
+            for (int i = 0; i < n; i++) {
+                const uint32_t nd = Buf(0x80);
+                for (uint32_t o = 0x44; o < 0x50; o += 4) WF(nd + o, RandF(-500, 500));
+                W16(nd, uint16_t(Rand() % 8 ? ((1 + Rand() % 2) << 9) | (Rand() % 8) : Pick({0u, 0xFFFFu, Rand()})));
+                nodes.push_back(nd);
+            }
+            for (int i = 0; i + 1 < n; i++) W32(nodes[i] + 0x74, nodes[i + 1]);
+            W32(nodes[n - 1] + 0x74, 0);
+            // the start point on the start node sometimes, the first point on the path's end point sometimes
+            if (Rand() % 3 == 0) W32(pt, R32(nodes[0] + 0x44)), W32(pt + 4, Rand() % 3 ? R32(nodes[0] + 0x48) : Rand());
+            if (Rand() % 3 == 0) {
+                const uint32_t src = Rand() % 2 ? pt : nodes[0] + 0x44;
+                for (uint32_t o = 0; o < 12; o += 4) W32(path + 0x390 + o, Rand() % 6 ? R32(src + o) : Rand());
+            }
+            Frame(c, live, {Rand(), pt, nodes[n - 1], nodes[0], Pick({0u, 1u}), Pick({0u, 1u, Rand()})});
+            c.ecx = path, c.edx = Rand();
+            g_seq.push_back(Rand());
+            for (int i = 0; i < 48; i++) g_seq.push_back(Rand() % 4 ? 0u : Pick({1u, 0x100u, 0x101u}));
+        }
+        DT_CASE(c, base, 002144F0);
     }
 }
