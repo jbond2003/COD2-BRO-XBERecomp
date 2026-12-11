@@ -1,5 +1,6 @@
 // cases for agent 3's large functions (0x1E0000 and above, 300+ instructions), each building what its function reads.
 DT_FN(00214050) DT_FN(002144F0) DT_FN(00260B60) DT_FN(00266650)
+DT_FN(0026C010)
 
 DT_SUITE(a3_large) {
     using namespace dt;
@@ -153,5 +154,39 @@ DT_SUITE(a3_large) {
             c.eax = Pick({0u, 16u, 33u, 50u, 100u, Rand() % 1000}), c.ebx = ent;
         }
         DT_CASE(c, base, 00266650);
+    }
+
+    for (int k = 0; k < 300; k++) {
+        // G_ExplodeMissile: the missile entity (argument): its owner through a made-up entity slot (a vehicle, type
+        // 10, with a driver sometimes), its weapon def from a made-up table (0x95F4D8), stuck to a parent or not, the
+        // tag name registered or not (0x98F210 bit 1); the frame below the entry filled with small floats (the
+        // traces' results, which their stand-ins leave unwritten)
+        Reset();
+        const uint32_t slot = 0x500 + Rand() % 0x40;
+        Keep k1(0x0097A968 + slot * 8, 8), k2(0x0095F4D8, 4), k3(0x0098F20C, 8);
+        {
+            const uint32_t m = Buf(0x400), owner = Buf(0x200), tbl = Buf(0x40), def = Buf(0x800), parent = Buf(0x300);
+            for (uint32_t o = 0x14; o < 0x150; o += 4) WF(m + o, RandF(-500, 500));
+            W32(0x0095F4D8, tbl);
+            for (uint32_t o = 0; o < 0x40; o += 4) W32(tbl + o, def);
+            W8(m + 3, uint8_t(Rand() % 16));
+            const uint32_t serial = Rand() % 4;
+            W32(0x0097A968 + slot * 8, Rand() % 8 ? owner : 0), W32(0x0097A96C + slot * 8, serial);
+            W32(m + 0x2B0, Rand() % 4 ? slot | (Rand() % 4 ? serial : Rand() % 4) << 12 : Rand());
+            W8(owner, uint8_t(Rand() % 2 ? 10 : Rand() % 16));
+            W32(owner + 0x1A0, Rand() % 3 ? Rand() : 0);
+            W32(m + 0x378, Rand() % 2 ? parent : 0);
+            W32(parent + 0x240, Rand() % 4 ? 1 : 0), W32(parent + 0x22C, Rand() % 3 ? Rand() : 0);
+            W32(m + 0xD4, Rand());
+            W32(0x0098F210, Rand() % 2), W32(0x0098F20C, Rand());
+            W32(m + 0x35C, Rand() % 3 ? Rand() % 200 : 0);
+            W32(m + 0x360, Rand() % 200), W32(m + 0x364, Rand() % 200), W32(m + 0x36C, Rand());
+            Frame(c, live, {m});
+            for (uint32_t a = c.esp - 0x200; a < c.esp; a += 4) WF(a, Rand() % 3 ? RandF(-1, 1) : RandF(-500, 500));
+            // the stand-ins' results: the driver's entity, the tag registration, the tag index (below 0 or not),
+            // the point contents
+            for (int i = 0; i < 16; i++) g_seq.push_back(Pick({0u, 1u, uint32_t(-1), Rand() % 8}));
+        }
+        DT_CASE(c, base, 0026C010);
     }
 }
