@@ -1,6 +1,7 @@
 // cases for agent 3's large functions (0x1E0000 and above, 300+ instructions), each building what its function reads.
 DT_FN(00214050) DT_FN(002144F0) DT_FN(00260B60) DT_FN(00266650)
 DT_FN(0026C010) DT_FN(00250340) DT_FN(002EB610)
+DT_FN(00286DA0)
 
 DT_SUITE(a3_large) {
     using namespace dt;
@@ -281,5 +282,34 @@ DT_SUITE(a3_large) {
                 W32(a, Rand() % 2 ? Bits(Rand() % 3 ? RandF(0, 0.99f) : RandF(0.99f, 2)) : Rand() % 2 ? 8u : Rand());
         }
         DT_CASE(c, base, 002EB610);
+    }
+
+    for (int k = 0; k < 300; k++) {
+        // CG_OffsetAltTankCamView: the tank globals set (or not), the vehicle (both entity lookups answer it) and its
+        // def through the table at 0x950A28, the tags found or not (the stand-ins' answers in call order: the two
+        // lookups, the pose, then a name registration when its bit of 0x98EE6C is clear and each tag lookup), the
+        // frame below the entry filled with floats for the tag matrices and trace results
+        Reset();
+        const uint32_t slot = Rand() % 8;
+        Keep k1(0x009481E4, 4), k2(0x00972A38, 4), k3(0x00972610, 4), k4(0x009729B8, 4), k5(0x0098EE60, 16),
+            k6(0x009725D8, 4), k7(0x0098AD49, 1), k8(0x00972BB0, 12), k9(0x00961798, 12), k10(0x00972BF0, 16),
+            k11(0x00950A28 + slot * 4, 4);
+        {
+            const uint32_t ent = Buf(0x300), info = Buf(0x200), def = Buf(0x300);
+            W32(0x009481E4, Rand() % 8 ? 1 : 0), W32(0x00972A38, Rand() % 8 ? 2 : 1);
+            W32(0x00972610, Rand() % 8 ? 0x100000u : 0), W32(0x009729B8, Rand());
+            W32(0x0098EE6C, Rand() % 8);
+            WF(0x009725D8, Rand() % 2 ? 0.0f : RandF(-1, 1)), W8(0x0098AD49, uint8_t(Rand() % 2));
+            for (uint32_t o = 0; o < 12; o += 4) WF(0x00972BF0 + o, RandF(-90, 90));
+            W32(ent + 0x248, info), W16(info + 0x178, uint16_t(slot)), W32(0x00950A28 + slot * 4, def);
+            W8(ent + 2, uint8_t(Rand() % 3));
+            WF(def + 0x1C0, RandF(-50, 50));
+            g_seq = {Rand() % 8 ? ent : 0, ent};
+            for (int i = 0; i < 8; i++) g_seq.push_back(Rand() % 3 ? 1 : 0);
+            Frame(c, live, {});
+            for (uint32_t a = c.esp - 0x200; a < c.esp; a += 4)
+                WF(a, Rand() % 4 ? RandF(-2, 2) : Pick({0u, 1u}) ? 1.0f : 0.0f);
+        }
+        DT_CASE(c, base, 00286DA0);
     }
 }
