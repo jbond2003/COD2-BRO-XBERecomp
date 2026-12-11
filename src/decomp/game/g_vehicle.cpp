@@ -8570,3 +8570,70 @@ DECOMP_FUNC(00016B90) { decomp::ScrVehNode_GetSpeed(ctx); }
 DECOMP_FUNC(00016BB0) { decomp::ScrVehNode_SetLookahead(ctx); }
 DECOMP_FUNC(00016BD0) { decomp::ScrVehNode_GetLookahead(ctx); }
 DECOMP_FUNC(00016BF0) { decomp::ScrVehNode_SetScriptNoteworthy(ctx); }
+
+// ---- a1 round 2 ----
+// Agent 1, round 2: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// ScrVehNode_GetOrigin (00016AA0): a vehicle node's origin (+0x14) copied to the out vector, else the undefined vector value (0x922EB8)
+void ScrVehNode_GetOrigin(X86Context& c) {
+    c.ecx = R32(c.esp + 0x8u);  // 00016AA0 mov ecx, [esp+0x08]
+    c.eax = R32(c.ecx * 4 + 0x95C228u);  // 00016AA4 mov eax, [ecx*4+0x95C228]
+    if (c.eax == 0) goto loc_00016AD0;  // 00016AAD jz 0x00016AD0
+    if (c.ecx == 0xFFFFFFFFu) goto loc_00016AD0;  // 00016AB2 jz 0x00016AD0
+    c.ecx = c.eax + 0x14u;  // 00016AB4 lea ecx, [eax+0x14]
+    c.eax = R32(c.esp + 0x4u);  // 00016AB7 mov eax, [esp+0x04]
+    Push(c, c.esi);  // 00016ABB push esi
+    c.esi = R32(c.ecx);  // 00016ABC mov esi, [ecx]
+    c.edx = c.eax;  // 00016ABE mov edx, eax
+    W32(c.edx, c.esi);  // 00016AC0 mov [edx], esi
+    c.esi = R32(c.ecx + 0x4u);  // 00016AC2 mov esi, [ecx+0x04]
+    W32(c.edx + 0x4u, c.esi);  // 00016AC5 mov [edx+0x04], esi
+    c.ecx = R32(c.ecx + 0x8u);  // 00016AC8 mov ecx, [ecx+0x08]
+    W32(c.edx + 0x8u, c.ecx);  // 00016ACB mov [edx+0x08], ecx
+    c.esi = Pop(c);  // 00016ACE pop esi
+    return Ret(c);  // 00016ACF ret
+loc_00016AD0:
+    c.eax = R32(c.esp + 0x4u);  // 00016AD0 mov eax, [esp+0x04]
+    LoadSS(c, 0, R32(0x922EB8u));  // 00016AD4 movss xmm0, dword ptr [0x00922EB8]
+    W32(c.eax, c.xmm[0].u[0]);  // 00016ADC movss [eax], xmm0
+    W32(c.eax + 0x4u, c.xmm[0].u[0]);  // 00016AE0 movss [eax+0x04], xmm0
+    W32(c.eax + 0x8u, c.xmm[0].u[0]);  // 00016AE5 movss [eax+0x08], xmm0
+    return Ret(c);  // 00016AEA ret
+}
+
+// ScrVehNode_GetAngles (00016B20): a vehicle node's angles (+0x2C) copied to the out vector, else the undefined vector value (0x922EB8)
+void ScrVehNode_GetAngles(X86Context& c) {
+    c.ecx = R32(c.esp + 0x8u);  // 00016B20 mov ecx, [esp+0x08]
+    c.eax = R32(c.ecx * 4 + 0x95C228u);  // 00016B24 mov eax, [ecx*4+0x95C228]
+    if (c.eax == 0) goto loc_00016B50;  // 00016B2D jz 0x00016B50
+    if (c.ecx == 0xFFFFFFFFu) goto loc_00016B50;  // 00016B32 jz 0x00016B50
+    c.ecx = c.eax + 0x2Cu;  // 00016B34 lea ecx, [eax+0x2C]
+    c.eax = R32(c.esp + 0x4u);  // 00016B37 mov eax, [esp+0x04]
+    Push(c, c.esi);  // 00016B3B push esi
+    c.esi = R32(c.ecx);  // 00016B3C mov esi, [ecx]
+    c.edx = c.eax;  // 00016B3E mov edx, eax
+    W32(c.edx, c.esi);  // 00016B40 mov [edx], esi
+    c.esi = R32(c.ecx + 0x4u);  // 00016B42 mov esi, [ecx+0x04]
+    W32(c.edx + 0x4u, c.esi);  // 00016B45 mov [edx+0x04], esi
+    c.ecx = R32(c.ecx + 0x8u);  // 00016B48 mov ecx, [ecx+0x08]
+    W32(c.edx + 0x8u, c.ecx);  // 00016B4B mov [edx+0x08], ecx
+    c.esi = Pop(c);  // 00016B4E pop esi
+    return Ret(c);  // 00016B4F ret
+loc_00016B50:
+    c.eax = R32(c.esp + 0x4u);  // 00016B50 mov eax, [esp+0x04]
+    LoadSS(c, 0, R32(0x922EB8u));  // 00016B54 movss xmm0, dword ptr [0x00922EB8]
+    W32(c.eax, c.xmm[0].u[0]);  // 00016B5C movss [eax], xmm0
+    W32(c.eax + 0x4u, c.xmm[0].u[0]);  // 00016B60 movss [eax+0x04], xmm0
+    W32(c.eax + 0x8u, c.xmm[0].u[0]);  // 00016B65 movss [eax+0x08], xmm0
+    return Ret(c);  // 00016B6A ret
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00016AA0) { decomp::ScrVehNode_GetOrigin(ctx); }
+DECOMP_FUNC(00016B20) { decomp::ScrVehNode_GetAngles(ctx); }
