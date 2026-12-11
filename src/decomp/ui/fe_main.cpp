@@ -4984,7 +4984,7 @@ void UIPicture_SetQuadCorners(X86Context& c) {
     }
     fa = c.xmm[2].f[0]; fb = c.xmm[0].f[0];
     W32(c.esp + 0x8u, c.xmm[2].u[0]);  // 0032C7A1 movss [esp+0x08], xmm2
-    if (fa <= fb) {  // 0032C7A7 jnbe 0x0032C7AF
+    if (!(fa > fb)) {  // 0032C7A7 jnbe 0x0032C7AF
         W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 0032C7A9 movss [esp+0x08], xmm0
     }
     c.eax = R32(c.esp + 0x50u);  // 0032C7AF mov eax, [esp+0x50]
@@ -5001,7 +5001,7 @@ void UIPicture_SetQuadCorners(X86Context& c) {
     }
     fa = c.xmm[2].f[0]; fb = c.xmm[0].f[0];
     W32(c.esp + 0xCu, c.xmm[2].u[0]);  // 0032C7D9 movss [esp+0x0C], xmm2
-    if (fa <= fb) {  // 0032C7DF jnbe 0x0032C7E7
+    if (!(fa > fb)) {  // 0032C7DF jnbe 0x0032C7E7
         W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 0032C7E1 movss [esp+0x0C], xmm0
     }
     LoadSS(c, 0, R32(c.ecx + 0xCu));  // 0032C7E7 movss xmm0, dword ptr [ecx+0x0C]

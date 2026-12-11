@@ -10540,7 +10540,7 @@ loc_002FC14A:
     c.xmm[1] = X86Xmm{};  // 002FC157 xorps xmm1, xmm1
     fa = c.xmm[1].f[0]; fb = c.xmm[0].f[0];
     W32(c.esi + 0x1Cu, c.xmm[0].u[0]);  // 002FC15D movss [esi+0x1C], xmm0
-    if (fa < fb) {  // 002FC162 jnb 0x002FC192
+    if (!(fa >= fb)) {  // 002FC162 jnb 0x002FC192
         c.ecx = R32(c.esp + 0x8u);  // 002FC164 mov ecx, [esp+0x08]
         c.edx = R32(c.ecx + 0x10u);  // 002FC168 mov edx, [ecx+0x10]
         c.edx = c.edx >> 7u;  // 002FC16B shr edx, 0x07

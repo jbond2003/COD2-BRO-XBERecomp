@@ -2245,7 +2245,7 @@ loc_003114B1:
     LoadSS(c, 1, R32(0x83EB90u));  // 003114C2 movss xmm1, dword ptr [0x0083EB90]
     fa = c.xmm[1].f[0]; fb = c.xmm[0].f[0];
     c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB94u);  // 003114CD mulss xmm0, [0x0083EB94]
-    if (fa <= fb) {  // 003114D5 jnbe 0x003114DF
+    if (!(fa > fb)) {  // 003114D5 jnbe 0x003114DF
         LoadSS(c, 0, R32(0x83EB20u));  // 003114D7 movss xmm0, dword ptr [0x0083EB20]
     }
     c.ecx = R32(c.esi + 0x8u);  // 003114DF mov ecx, [esi+0x08]
