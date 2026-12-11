@@ -8072,7 +8072,7 @@ void ScrNative_DistanceCheck(X86Context& c) {
     LoadSS(c, 0, R32(0x7F6A08u));  // 0011FD29 movss xmm0, dword ptr [0x007F6A08]
     W32(c.esp + 0x8u, c.edx);  // 0011FD31 mov [esp+0x08], edx
     W32(c.esp + 0xCu, c.eax);  // 0011FD35 mov [esp+0x0C], eax
-    if (fa <= fb) {  // 0011FD39 jnbe 0x0011FD43
+    if (!(fa > fb)) {  // 0011FD39 jnbe 0x0011FD43
         LoadSS(c, 0, R32(0x83EE38u));  // 0011FD3B movss xmm0, dword ptr [0x0083EE38]
     }
     W32(c.esp, c.xmm[0].u[0]);  // 0011FD43 movss [esp], xmm0
