@@ -62,4 +62,5 @@
 #include "a2_r3.h"
 #include "a2_r4.h"
 #include "a2_r5.h"
+#include "a2_r6.h"
 #include "a1_r2.h"
