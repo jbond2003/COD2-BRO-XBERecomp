@@ -268,8 +268,8 @@ def negate(c):
                 break
         if level == 0:
             return c[1:] if m.group(1) else '!' + c
-    # a float compare (an xmm register or the fa/fb temporaries) is false on a NaN both ways: ! only
-    if '.f[0]' in c or re.search(r'\bf[ab]\b', c) or 'isnan' in c or '&&' in c or '||' in c:
+    # a float compare (an xmm register, the fa/fb temporaries or the x87 da/db ones) is false on a NaN both ways: ! only
+    if '.f[0]' in c or re.search(r'\b[fd][ab]\b', c) or 'isnan' in c or '&&' in c or '||' in c:
         return '!(%s)' % c
     if c in ('true', 'false'):
         return 'false' if c == 'true' else 'true'
