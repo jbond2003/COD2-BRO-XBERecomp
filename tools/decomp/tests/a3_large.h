@@ -1,6 +1,6 @@
 // cases for agent 3's large functions (0x1E0000 and above, 300+ instructions), each building what its function reads.
 DT_FN(00214050) DT_FN(002144F0) DT_FN(00260B60) DT_FN(00266650)
-DT_FN(0026C010)
+DT_FN(0026C010) DT_FN(00250340)
 
 DT_SUITE(a3_large) {
     using namespace dt;
@@ -60,7 +60,8 @@ DT_SUITE(a3_large) {
                 const uint32_t blk = Buf(0x20), recs = Buf(0x80 * 8);
                 W32(tbl + 8 + b * 4, Rand() % 8 ? blk : 0);
                 W32(blk + 0x10, Rand() % 8 ? recs : 0);
-                for (uint32_t r = 0; r < 8; r++) W32(recs + r * 0x80 + 0x28, Pick({0x10u, 0x11u, 0x10u, 0x11u, Rand() % 0x20}));
+                for (uint32_t r = 0; r < 8; r++)
+                    W32(recs + r * 0x80 + 0x28, Pick({0x10u, 0x11u, 0x10u, 0x11u, Rand() % 0x20}));
             }
             const int n = Rand() % 3 ? 1 + Rand() % 12 : Rand() % 8 ? 1 + Rand() % 40 : 0x240 + Rand() % 16;
             std::vector<uint32_t> nodes;
@@ -188,5 +189,50 @@ DT_SUITE(a3_large) {
             for (int i = 0; i < 16; i++) g_seq.push_back(Pick({0u, 1u, uint32_t(-1), Rand() % 8}));
         }
         DT_CASE(c, base, 0026C010);
+    }
+
+    for (int k = 0; k < 400; k++) {
+        // G_Damage: the point (eax), the target (a vehicle, a client, type 4 with a damage callback or type 7
+        // sometimes), inflictor and attacker (or none, or the target itself), the direction (or none), damage,
+        // flags, means 0-11, hit location 0-18 and weapon. The callees answer from g_seq in their order: the vehicle's
+        // class compare and refusal, the client's dvar (a block whose +0x20 is the god flag) and its two states, then
+        // the rest. The damage callback slot used points at a stand-in (G_ApplyDamage's). One case in two is a
+        // client knocked back: no vehicle, nothing sparing it, a direction and no flags, often its own explosion.
+        Reset();
+        const uint32_t cb = 1 + Rand() % 8;
+        Keep k1(0x0095BF9C, 4), k2(0x0095F678, 1), k3(0x008DA840 + cb * 4, 4);
+        {
+            const uint32_t targ = Buf(0x400), veh = Buf(0x40), cl = Buf(0x600), dv = Buf(0x40), inf = Buf(0x40),
+                           att = Buf(0x40), dir = Buf(16), pt = Buf(16);
+            W32(0x0095BF9C, Rand() % 8 ? 0 : 1), W8(0x0095F678, uint8_t(Rand() % 2));
+            W32(0x008DA840 + cb * 4, 0x00250170);
+            W32(targ + 0x29C, Rand() % 8 ? 1 : 0);
+            const bool knock = Rand() % 2;
+            const bool isveh = !knock && Rand() % 4 == 0, iscl = knock || Rand() % 2;
+            W32(targ + 0x248, isveh ? veh : 0);
+            W32(targ + 0x23C, iscl ? cl : 0);
+            W32(targ + 0x240, Rand() % 2);
+            W32(targ + 0x10, Rand());
+            W8(targ, uint8_t(knock ? 1u : Pick({4u, 7u, 1u, 0u, Rand() % 16})));
+            W32(targ + 0x33C, Rand() % 4 ? cb : 0), W8(targ + 0x298, uint8_t(Rand() % 4 ? 0 : 1));
+            W32(targ + 0x2A4, knock || Rand() % 3 ? 0 : Rand());
+            W32(cl + 0x584, knock || Rand() % 6 ? 0 : 1), W32(cl + 0x2C, Rand());
+            W32(cl + 0x30, Rand() % 3 ? 0 : Rand() % 300);
+            for (uint32_t o = 0x10; o < 0x1C; o += 4) WF(cl + o, RandF(-300, 300));
+            W32(dv + 0x20, knock || Rand() % 6 ? 0 : 1);
+            for (uint32_t o = 0; o < 12; o += 4) WF(dir + o, RandF(-1, 1)), WF(pt + o, RandF(-500, 500));
+            W8(inf + 3, uint8_t(Rand() % 32));
+            const uint32_t a = knock ? Pick({att, targ}) : Pick({att, 0u, targ, att});
+            const uint32_t dmg = knock ? 1 + Rand() % 120 : Pick({0u, 1u, 15u, 40u, 100u, Rand() % 1000});
+            const uint32_t mod = knock && Rand() % 2 ? 3 + Rand() % 4 : Rand() % 12;
+            Frame(c, live, {targ, Pick({inf, 0u, inf}), a, knock || Rand() % 4 ? dir : 0, dmg,
+                            knock ? 0u : Pick({0u, 8u, Rand() % 64}), mod, Rand() % 19, Pick({0u, 1u, Rand() % 64})});
+            c.eax = Rand() % 4 ? pt : 0;
+            if (isveh) g_seq.push_back(Pick({0u, 1u})), g_seq.push_back(Rand() % 3 ? 0 : 1);
+            if (iscl)
+                g_seq.push_back(dv), g_seq.push_back(Rand() % 3 ? 0 : 1), g_seq.push_back(knock || Rand() % 4 ? 0 : 1);
+            for (int i = 0; i < 8; i++) g_seq.push_back(Pick({0u, 1u, 5u, Rand() % 200}));
+        }
+        DT_CASE(c, base, 00250340);
     }
 }

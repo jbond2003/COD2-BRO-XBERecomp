@@ -72,4 +72,3 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x00286DA0 | CG_OffsetAltTankCamView | 327 | the tank's alternate camera view from its tag and a trace |
 | 0x002D14B0 | FUN_002d14b0 | 340 | a box tree walk with a stack (collision) |
 | 0x002EB610 | FUN_002eb610 | 316 | player move traces against an entity |
-| 0x00250340 | G_Damage | 308 | damages an entity: vehicles, actors, notifies and kill handling |
