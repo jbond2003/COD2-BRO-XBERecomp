@@ -11026,3 +11026,197 @@ DECOMP_FUNC(001967E0) { ScrField_InitFloat(ctx, 0x001967E0, 0x66DB43F0); }
 DECOMP_FUNC(001968C0) { ScrField_InitInt(ctx, 0x001968C0, 0x02F1DFC6, kUndefinedInt); }
 // ScrField_script_offtime_IsDefined
 DECOMP_FUNC(00196900) { ScrField_IsIntSet(ctx, 0x00196900, 0x02F1DFC6, kUndefinedInt); }
+
+// ---- a2 round 4 ----
+// agent 2, round 4: more copies of the script object's field functions, compared with the helpers' copies as in
+// round 2 above (instruction for instruction and offset for offset; the constants differ only in the name hash, the
+// undefined value or the string default setter), one line each. Checked with made-up cases
+// (tools/decomp/tests/a2_r4.h) and autotest.py.
+// ScrField_he223c6aa
+DECOMP_FUNC(00196960) { ScrField_InitFloat(ctx, 0x00196960, 0xE223C6AA); }
+// ScrField_he223c6aa_IsDefined
+DECOMP_FUNC(001969B0) { ScrField_IsFloatSet(ctx, 0x001969B0, 0xE223C6AA); }
+// ScrField_h9a44df1e
+DECOMP_FUNC(00196A40) { ScrField_InitFloat(ctx, 0x00196A40, 0x9A44DF1E); }
+// ScrField_h9a44df1e_IsDefined
+DECOMP_FUNC(00196A90) { ScrField_IsFloatSet(ctx, 0x00196A90, 0x9A44DF1E); }
+// ScrField_ai_size
+DECOMP_FUNC(00196B20) { ScrField_InitInt(ctx, 0x00196B20, 0x97C82B3D, kUndefinedInt); }
+// ScrField_ai_size_IsDefined
+DECOMP_FUNC(00196B60) { ScrField_IsIntSet(ctx, 0x00196B60, 0x97C82B3D, kUndefinedInt); }
+// ScrField_h83ccaf2a
+DECOMP_FUNC(00196BC0) { ScrField_InitByte(ctx, 0x00196BC0, 0x83CCAF2A); }
+// ScrField_h98b54d9f
+DECOMP_FUNC(00196D50) { ScrField_InitFloat(ctx, 0x00196D50, 0x98B54D9F); }
+// ScrField_h98b54d9f_IsDefined
+DECOMP_FUNC(00196DA0) { ScrField_IsFloatSet(ctx, 0x00196DA0, 0x98B54D9F); }
+// ScrField_script_grenades
+DECOMP_FUNC(00196E30) { ScrField_InitInt(ctx, 0x00196E30, 0x599FDCF6, kUndefinedInt); }
+// ScrField_hbb50e708_IsDefined
+DECOMP_FUNC(00196FC0) { ScrField_IsIntSet(ctx, 0x00196FC0, 0xBB50E708, kUndefinedInt2); }
+// ScrField_anim_meleestate
+DECOMP_FUNC(00197020) { ScrField_InitInt(ctx, 0x00197020, 0x2AFA5406, kUndefinedInt2); }
+// ScrField_anim_meleestate_IsDefined
+DECOMP_FUNC(00197060) { ScrField_IsIntSet(ctx, 0x00197060, 0x2AFA5406, kUndefinedInt2); }
+// ScrField_h8177124f
+DECOMP_FUNC(001970C0) { ScrField_InitInt(ctx, 0x001970C0, 0x8177124F, kUndefinedInt); }
+// ScrField_h8177124f_IsDefined
+DECOMP_FUNC(00197100) { ScrField_IsIntSet(ctx, 0x00197100, 0x8177124F, kUndefinedInt); }
+// ScrField_h0e297820
+DECOMP_FUNC(00197160) { ScrField_InitInt(ctx, 0x00197160, 0x0E297820, kUndefinedInt); }
+// ScrField_h0e297820_IsDefined
+DECOMP_FUNC(001971A0) { ScrField_IsIntSet(ctx, 0x001971A0, 0x0E297820, kUndefinedInt); }
+// ScrField_h42f377f3
+DECOMP_FUNC(001972B0) { ScrField_InitInt(ctx, 0x001972B0, 0x42F377F3, kUndefinedInt2); }
+// ScrField_h42f377f3_IsDefined
+DECOMP_FUNC(001972F0) { ScrField_IsIntSet(ctx, 0x001972F0, 0x42F377F3, kUndefinedInt2); }
+// ScrField_script_fxid
+DECOMP_FUNC(00197520) { ScrField_InitString(ctx, 0x00197520, 0xEC02FC10, 0x00458DA0); }
+// ScrField_script_balcony
+DECOMP_FUNC(001975B0) { ScrField_InitInt(ctx, 0x001975B0, 0x4C5A47B9, kUndefinedInt); }
+// ScrField_ha3b8e90e
+DECOMP_FUNC(00197650) { ScrField_InitFloat(ctx, 0x00197650, 0xA3B8E90E); }
+// ScrField_ha3b8e90e_IsDefined
+DECOMP_FUNC(001976A0) { ScrField_IsFloatSet(ctx, 0x001976A0, 0xA3B8E90E); }
+// ScrField_h0881aad6
+DECOMP_FUNC(00197730) { ScrField_InitInt(ctx, 0x00197730, 0x0881AAD6, kUndefinedInt); }
+// ScrField_h0881aad6_IsDefined
+DECOMP_FUNC(00197770) { ScrField_IsIntSet(ctx, 0x00197770, 0x0881AAD6, kUndefinedInt); }
+// ScrField_hc271a9cf
+DECOMP_FUNC(001977D0) { ScrField_InitString(ctx, 0x001977D0, 0xC271A9CF, 0x00458DA0); }
+// ScrField_hc271a9cf_IsDefined
+DECOMP_FUNC(00197800) { ScrField_IsStringSet(ctx, 0x00197800, 0xC271A9CF); }
+// ScrField_chain_name
+DECOMP_FUNC(00197860) { ScrField_InitString(ctx, 0x00197860, 0x99CA82D7, 0x00458DA0); }
+// ScrField_chain_name_IsDefined
+DECOMP_FUNC(00197890) { ScrField_IsStringSet(ctx, 0x00197890, 0x99CA82D7); }
+// ScrField_generic_dialogue
+DECOMP_FUNC(001978F0) { ScrField_InitInt(ctx, 0x001978F0, 0xEC5D0F65, kUndefinedInt); }
+// ScrField_had8f34a0
+DECOMP_FUNC(00197990) { ScrField_InitInt(ctx, 0x00197990, 0xAD8F34A0, kUndefinedInt); }
+// ScrField_h8135a338
+DECOMP_FUNC(00197A30) { ScrField_InitInt(ctx, 0x00197A30, 0x8135A338, kUndefinedInt); }
+// ScrField_h8135a338_IsDefined
+DECOMP_FUNC(00197A70) { ScrField_IsIntSet(ctx, 0x00197A70, 0x8135A338, kUndefinedInt); }
+// ScrField_h644536d0
+DECOMP_FUNC(00197AD0) { ScrField_InitInt(ctx, 0x00197AD0, 0x644536D0, kUndefinedInt); }
+// ScrField_h644536d0_IsDefined
+DECOMP_FUNC(00197B10) { ScrField_IsIntSet(ctx, 0x00197B10, 0x644536D0, kUndefinedInt); }
+// ScrField_ha1930943
+DECOMP_FUNC(00197B70) { ScrField_InitInt(ctx, 0x00197B70, 0xA1930943, kUndefinedInt); }
+// ScrField_ha1930943_IsDefined
+DECOMP_FUNC(00197BB0) { ScrField_IsIntSet(ctx, 0x00197BB0, 0xA1930943, kUndefinedInt); }
+// ScrField_h77749be9
+DECOMP_FUNC(00197C10) { ScrField_InitInt(ctx, 0x00197C10, 0x77749BE9, kUndefinedInt); }
+// ScrField_h77749be9_IsDefined
+DECOMP_FUNC(00197C50) { ScrField_IsIntSet(ctx, 0x00197C50, 0x77749BE9, kUndefinedInt); }
+// ScrField_script_grenadeawareness
+DECOMP_FUNC(00197CB0) { ScrField_InitFloat(ctx, 0x00197CB0, 0x3DBA7DEA); }
+// ScrField_hff7c2a57
+DECOMP_FUNC(00197D90) { ScrField_InitString(ctx, 0x00197D90, 0xFF7C2A57, 0x00458DA0); }
+// ScrField_hff7c2a57_IsDefined
+DECOMP_FUNC(00197DC0) { ScrField_IsStringSet(ctx, 0x00197DC0, 0xFF7C2A57); }
+// ScrField_ha31c116e
+DECOMP_FUNC(00197E20) { ScrField_InitInt(ctx, 0x00197E20, 0xA31C116E, kUndefinedInt); }
+// ScrField_ha31c116e_IsDefined
+DECOMP_FUNC(00197E60) { ScrField_IsIntSet(ctx, 0x00197E60, 0xA31C116E, kUndefinedInt); }
+// ScrField_h7a6bf1dd
+DECOMP_FUNC(00197EC0) { ScrField_InitString(ctx, 0x00197EC0, 0x7A6BF1DD, 0x00458DA0); }
+// ScrField_anim_woundedtime_IsDefined
+DECOMP_FUNC(00197F90) { ScrField_IsIntSet(ctx, 0x00197F90, 0x32292CF8, kUndefinedInt); }
+// ScrField_balcony_node
+DECOMP_FUNC(00197FF0) { ScrField_InitZero(ctx, 0x00197FF0, 0x474F5086); }
+// ScrField_hb13f0c5e
+DECOMP_FUNC(001980A0) { ScrField_InitString(ctx, 0x001980A0, 0xB13F0C5E, 0x00458DA0); }
+// ScrField_hb13f0c5e_IsDefined
+DECOMP_FUNC(001980D0) { ScrField_IsStringSet(ctx, 0x001980D0, 0xB13F0C5E); }
+// ScrField_h900ed884
+DECOMP_FUNC(00198130) { ScrField_InitInt(ctx, 0x00198130, 0x900ED884, kUndefinedInt); }
+// ScrField_h900ed884_IsDefined
+DECOMP_FUNC(00198170) { ScrField_IsIntSet(ctx, 0x00198170, 0x900ED884, kUndefinedInt); }
+// ScrField_script_min_friendlies
+DECOMP_FUNC(001981D0) { ScrField_InitInt(ctx, 0x001981D0, 0x7954A99E, kUndefinedInt); }
+// ScrField_script_min_friendlies_IsDefined
+DECOMP_FUNC(00198210) { ScrField_IsIntSet(ctx, 0x00198210, 0x7954A99E, kUndefinedInt); }
+// ScrField_h27ed5a85
+DECOMP_FUNC(00198270) { ScrField_InitInt(ctx, 0x00198270, 0x27ED5A85, kUndefinedInt); }
+// ScrField_h27ed5a85_IsDefined
+DECOMP_FUNC(001982B0) { ScrField_IsIntSet(ctx, 0x001982B0, 0x27ED5A85, kUndefinedInt); }
+// ScrField_script_wait
+DECOMP_FUNC(00198310) { ScrField_InitFloat(ctx, 0x00198310, 0xEC0A1800); }
+// ScrField_script_wait_IsDefined
+DECOMP_FUNC(00198360) { ScrField_IsFloatSet(ctx, 0x00198360, 0xEC0A1800); }
+// ScrField_hcbffac0d
+DECOMP_FUNC(001983F0) { ScrField_InitInt(ctx, 0x001983F0, 0xCBFFAC0D, kUndefinedInt2); }
+// ScrField_hcbffac0d_IsDefined
+DECOMP_FUNC(00198430) { ScrField_IsIntSet(ctx, 0x00198430, 0xCBFFAC0D, kUndefinedInt2); }
+// ScrField_h9cad0b77
+DECOMP_FUNC(00198490) { ScrField_InitInt(ctx, 0x00198490, 0x9CAD0B77, kUndefinedInt); }
+// ScrField_h9cad0b77_IsDefined
+DECOMP_FUNC(001984D0) { ScrField_IsIntSet(ctx, 0x001984D0, 0x9CAD0B77, kUndefinedInt); }
+// ScrField_script_mg42
+DECOMP_FUNC(00198530) { ScrField_InitInt(ctx, 0x00198530, 0xEC070BE6, kUndefinedInt); }
+// ScrField_transparent
+DECOMP_FUNC(001985D0) { ScrField_InitInt(ctx, 0x001985D0, 0x27F6BBD8, kUndefinedInt); }
+// ScrField_transparent_IsDefined
+DECOMP_FUNC(00198610) { ScrField_IsIntSet(ctx, 0x00198610, 0x27F6BBD8, kUndefinedInt); }
+// ScrField_h62271501
+DECOMP_FUNC(00198720) { ScrField_InitInt(ctx, 0x00198720, 0x62271501, kUndefinedInt); }
+// ScrField_h62271501_IsDefined
+DECOMP_FUNC(00198760) { ScrField_IsIntSet(ctx, 0x00198760, 0x62271501, kUndefinedInt); }
+// ScrField_script_path
+DECOMP_FUNC(001987C0) { ScrField_InitString(ctx, 0x001987C0, 0xEC099BBC, 0x00458DA0); }
+// ScrField_script_path_IsDefined
+DECOMP_FUNC(001987F0) { ScrField_IsStringSet(ctx, 0x001987F0, 0xEC099BBC); }
+// ScrField_h88c31fb5
+DECOMP_FUNC(00198850) { ScrField_InitInt(ctx, 0x00198850, 0x88C31FB5, kUndefinedInt); }
+// ScrField_h88c31fb5_IsDefined
+DECOMP_FUNC(00198890) { ScrField_IsIntSet(ctx, 0x00198890, 0x88C31FB5, kUndefinedInt); }
+// ScrField_h72e59ffd
+DECOMP_FUNC(001988F0) { ScrField_InitInt(ctx, 0x001988F0, 0x72E59FFD, kUndefinedInt2); }
+// ScrField_h72e59ffd_IsDefined
+DECOMP_FUNC(00198930) { ScrField_IsIntSet(ctx, 0x00198930, 0x72E59FFD, kUndefinedInt2); }
+// ScrField_ha33a251d
+DECOMP_FUNC(00198990) { ScrField_InitZero(ctx, 0x00198990, 0xA33A251D); }
+// ScrField_hb8e86881
+DECOMP_FUNC(001A3D90) { ScrField_InitZero(ctx, 0x001A3D90, 0xB8E86881); }
+// ScrField_hb8e86881_IsDefined
+DECOMP_FUNC(001A3DD0) { ScrField_IsTrue(ctx, 0x001A3DD0, 0xB8E86881); }
+// ScrField_anim_combatrunanim_IsDefined
+DECOMP_FUNC(001A3E70) { ScrField_IsTrue(ctx, 0x001A3E70, 0x66A44409); }
+// ScrField_deathanim
+DECOMP_FUNC(001A3ED0) { ScrField_InitZero(ctx, 0x001A3ED0, 0xAEB1527D); }
+// ScrField_h66973bee
+DECOMP_FUNC(001A3F70) { ScrField_InitZero(ctx, 0x001A3F70, 0x66973BEE); }
+// ScrField_h93348a05
+DECOMP_FUNC(001A4010) { ScrField_InitZero(ctx, 0x001A4010, 0x93348A05); }
+// ScrField_walk_combatanim
+DECOMP_FUNC(001A40B0) { ScrField_InitZero(ctx, 0x001A40B0, 0xB1812439); }
+// ScrField_h3d130364
+DECOMP_FUNC(001A4150) { ScrField_InitZero(ctx, 0x001A4150, 0x3D130364); }
+// ScrField_h30248704
+DECOMP_FUNC(001A41F0) { ScrField_InitZero(ctx, 0x001A41F0, 0x30248704); }
+// ScrField_h30248704_IsDefined
+DECOMP_FUNC(001A4230) { ScrField_IsTrue(ctx, 0x001A4230, 0x30248704); }
+// ScrField_h12993a44
+DECOMP_FUNC(001A4290) { ScrField_InitString(ctx, 0x001A4290, 0x12993A44, 0x001E4A20); }
+// ScrField_anim_crouchrunanim_IsDefined
+DECOMP_FUNC(001A4300) { ScrField_IsTrue(ctx, 0x001A4300, 0x682EA6E9); }
+// ScrField_standanim
+DECOMP_FUNC(001A4360) { ScrField_InitZero(ctx, 0x001A4360, 0x9A7145F5); }
+// ScrField_run_combatanim
+DECOMP_FUNC(001A4400) { ScrField_InitZero(ctx, 0x001A4400, 0x230139DE); }
+// ScrField_run_combatanim_IsDefined
+DECOMP_FUNC(001A4440) { ScrField_IsTrue(ctx, 0x001A4440, 0x230139DE); }
+// ScrField_h9dc74345
+DECOMP_FUNC(001A44A0) { ScrField_InitZero(ctx, 0x001A44A0, 0x9DC74345); }
+// ScrField_h8969d6d6
+DECOMP_FUNC(001B3060) { ScrField_InitString(ctx, 0x001B3060, 0x8969D6D6, 0x0045CD50); }
+// ScrField_chain
+DECOMP_FUNC(001B3100) { ScrField_InitString(ctx, 0x001B3100, 0x0605894E, 0x0045CD50); }
+// ScrField_h053fe992
+DECOMP_FUNC(001BBF70) { ScrField_InitString(ctx, 0x001BBF70, 0x053FE992, 0x001E6070); }
+// ScrField_fallback
+DECOMP_FUNC(001BC010) { ScrField_InitString(ctx, 0x001BC010, 0x9EF08B23, 0x001E6250); }
+// ScrField_h1791f035
+DECOMP_FUNC(001BC0B0) { ScrField_InitString(ctx, 0x001BC0B0, 0x1791F035, 0x001E61F0); }
