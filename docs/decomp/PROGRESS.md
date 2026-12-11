@@ -9503,6 +9503,15 @@
 | FE_SetupLiberatorMenu (sets up the liberator menu's meter and cross icons) | 0x00323160 | ui/fe_main.cpp | autotest bad 0 |
 | HudCompBomberMap_Update (updates the bomber map HUD component) | 0x003374E0 | cgame/cg_hud.cpp | autotest bad 0 |
 | HudCompCompass_UpdateTankMarkers (places the compass's tank markers) | 0x00339450 | cgame/cg_hud.cpp | autotest bad 0 |
+| Actor_Exposed_ReacquireSidestep (exposed state: sidesteps to reacquire the enemy) | 0x0021FC10 | game/actor.cpp | hand cases (a3_r6, dtest bad 0; branch directions taken 14/16) |
+| Player_FindMountTrigger (the mount trigger a player stands in: the area's triggers whose contents hold the player's origin) | 0x002520F0 | game/g_main.cpp | hand cases (a3_r6, dtest bad 0; branch directions taken 16/24) |
+| Vehicle_ExitPlayer (takes the player out of a vehicle and places them) | 0x00260480 | game/g_main.cpp | hand cases (a3_r6, dtest bad 0; branch directions taken 15/16) |
+| UIList_UpdateScrollLayout (lays out a menu list's scrolled rows and fades) | 0x0030C6F0 | ui/ui_menu.cpp | hand cases (a3_r6, dtest bad 0; branch directions taken 10/10) |
+| FE_BonusVehicleCategoryLabel (picks a bonus vehicle category's label from the mission stats) | 0x0031C5D0 | ui/fe_main.cpp | hand cases (a3_r6, dtest bad 0; branch directions taken 34/42) |
+| FE_BonusWeaponCategoryLabel (picks a bonus weapon category's label from the mission stats) | 0x0031D250 | ui/fe_main.cpp | hand cases (a3_r6, dtest bad 0; branch directions taken 54/66) |
+| FE_BonusMenuLabel (sets the bonus menu's labels' text and colours by whether each is unlocked) | 0x0031DE10 | ui/fe_main.cpp | hand cases (a3_r6, dtest bad 0; branch directions taken 22/22) |
+| AdvancedOptionsMenu_LoadSettings (loads the advanced options from the profile into the menu's sliders) | 0x003291A0 | ui/fe_options.cpp | hand cases (a3_r6, dtest bad 0; branch directions taken 15/16) |
+| HudCompCompass_UpdateActorMarkers (places the compass's actor markers) | 0x00339830 | cgame/cg_hud.cpp | hand cases (a3_r6, dtest bad 0; branch directions taken 24/44) |
 
 ## Log
 
@@ -10001,3 +10010,4 @@ Small (a3 r4, 2026-12-11): 70 functions 0x204100-0x372EF0 (actor paths and cover
 Small (a2 r7, 2026-12-11): 138 script functions 0x180020-0x1DE980 (anim scripts and pose moves, cover anim sets, MG42 turret use, spawner callbacks, per-team values).
 Small (a1 r3, 2026-12-11): 102 functions 0x144D0-0x17F230 (physics contacts, solver and pools, ragdoll joints, drone and mortar script calls, hash-map arrays); five NaN compares fixed (0x2AD30, 0xB8810, 0xB8C00, 0xBAA30, 0xC2BB0).
 Small (a3 r5, 2026-12-11): 91 functions 0x1E09E0-0x339450 (actor think, shooting and grenades, A* searches, turrets, vehicles, movers, items, missiles, sight traces, HUD markers); draft.py negates x87 compares for NaN too; LARGE.md gets 63 rows.
+Small (a3 r6, 2026-12-11): 9 functions 0x21FC10-0x339830 checked by hand-built cases (actor sidestep, mount trigger, vehicle exit, bonus menu labels, compass actor markers).
