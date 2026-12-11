@@ -4812,3 +4812,114 @@ loc_00300724:
 }  // namespace
 DECOMP_FUNC(003006D0) { decomp::Sound_UnloadBankByName(ctx); }
 DECOMP_FUNC(00300710) { decomp::Sound_LoadBankByName(ctx); }
+
+// ---- a3 round 3 ----
+// Agent 3, round 3: game functions of 0x1E0000 and above: a random sound variant.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r3.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// Spg_FindRandomVariant (002AE080): a random variant of a sound by its key (UintMap_Find, rand)
+void Spg_FindRandomVariant(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 002AE080 mov ecx, [esp+0x04]
+    c.eax = 0u;  // 002AE084 xor eax, eax
+    if (c.ecx == c.eax) {  // 002AE088 jnz 0x002AE095
+        W32(c.ebx, c.eax);  // 002AE08A mov [ebx], eax
+        W32(c.ebx + 0x4u, c.eax);  // 002AE08C mov [ebx+0x04], eax
+        W32(c.ebx + 0x8u, c.eax);  // 002AE08F mov [ebx+0x08], eax
+        return Ret(c, 0x4);  // 002AE092 ret 0x04
+    }
+    Push(c, c.ebp);  // 002AE095 push ebp
+    Push(c, c.edi);  // 002AE096 push edi
+    c.edi = c.edx;  // 002AE097 mov edi, edx
+    c.ebp = 0u;  // 002AE099 xor ebp, ebp
+    c.edi = c.edi + 0xCu;  // 002AE09B add edi, 0x0C
+    Push(c, c.esi);  // 002AE09E push esi
+loc_002AE0A0:
+    if (R32(c.edi - 0x8u) != 0xFFFFFFFFu) {  // 002AE0A4 jz 0x002AE0CF
+        c.esi = R32(c.edi);  // 002AE0A6 mov esi, [edi]
+        c.eax = c.esp + 0x10u;  // 002AE0A8 lea eax, [esp+0x10]
+        Push(c, c.eax);  // 002AE0AC push eax
+        c.ecx = c.esi + 0x8u;  // 002AE0AD lea ecx, [esi+0x08]
+        Push(c, c.ecx);  // 002AE0B0 push ecx
+        CallAt(c, 0x000231F0, 0x002AE0B6);  // 002AE0B1 call 0x000231F0
+        if (c.eax != 0) {  // 002AE0B8 jz 0x002AE0CD
+            c.eax = R32(c.eax);  // 002AE0BA mov eax, [eax]
+            if (c.eax >= R32(c.esi + 0x10u)) {  // 002AE0BF jb 0x002AE0C3
+                c.eax = 0u;  // 002AE0C1 xor eax, eax
+            }
+            c.edx = R32(c.esi + 0x14u);  // 002AE0C3 mov edx, [esi+0x14]
+            c.eax = R32(c.edx + c.eax * 4);  // 002AE0C6 mov eax, [edx+eax*4]
+            if (c.eax != 0) goto loc_002AE0E6;  // 002AE0CB jnz 0x002AE0E6
+        }
+        c.eax = 0u;  // 002AE0CD xor eax, eax
+    }
+    c.ebp = c.ebp + 1u;  // 002AE0CF inc ebp
+    c.edi = c.edi + 0xCu;  // 002AE0D0 add edi, 0x0C
+    if (int32_t(c.ebp) < int32_t(0x20u)) goto loc_002AE0A0;  // 002AE0D6 jl 0x002AE0A0
+loc_002AE0D8:
+    c.esi = Pop(c);  // 002AE0D8 pop esi
+    c.edi = Pop(c);  // 002AE0D9 pop edi
+    W32(c.ebx, c.eax);  // 002AE0DA mov [ebx], eax
+    W32(c.ebx + 0x4u, c.eax);  // 002AE0DC mov [ebx+0x04], eax
+    c.ebp = Pop(c);  // 002AE0DF pop ebp
+    W32(c.ebx + 0x8u, c.eax);  // 002AE0E0 mov [ebx+0x08], eax
+    return Ret(c, 0x4);  // 002AE0E3 ret 0x04
+loc_002AE0E6:
+    c.esi = R32(c.eax + 0x4u);  // 002AE0E6 mov esi, [eax+0x04]
+    c.eax = R32(c.esi);  // 002AE0E9 mov eax, [esi]
+    c.esi = c.esi + 0x4u;  // 002AE0EB add esi, 0x04
+    if (c.eax != 0x1u) {  // 002AE0F1 jz 0x002AE103
+        c.esi = Pop(c);  // 002AE0F3 pop esi
+        c.eax = 0u;  // 002AE0F4 xor eax, eax
+        c.edi = Pop(c);  // 002AE0F6 pop edi
+        W32(c.ebx, c.eax);  // 002AE0F7 mov [ebx], eax
+        W32(c.ebx + 0x4u, c.eax);  // 002AE0F9 mov [ebx+0x04], eax
+        c.ebp = Pop(c);  // 002AE0FC pop ebp
+        W32(c.ebx + 0x8u, c.eax);  // 002AE0FD mov [ebx+0x08], eax
+        return Ret(c, 0x4);  // 002AE100 ret 0x04
+    }
+    c.edi = R32(c.esi);  // 002AE103 mov edi, [esi]
+    c.eax = 0u;  // 002AE105 xor eax, eax
+    c.esi = c.esi + 0x4u;  // 002AE107 add esi, 0x04
+    if (c.edi == c.eax) goto loc_002AE0D8;  // 002AE10C jz 0x002AE0D8
+    CallAt(c, 0x001EFCC0, 0x002AE113);  // 002AE10E call 0x001EFCC0
+    c.edx = int32_t(c.eax) < 0 ? 0xFFFFFFFFu : 0u;  // 002AE113 cdq
+    { int64_t n = (int64_t)(((uint64_t)c.edx << 32) | c.eax); int32_t d = (int32_t)c.edi; if (!d) x86_trap(c, 0x2AE114, "divide error"); if (n == INT64_MIN && d == -1) x86_trap(c, 0x2AE114, "divide error"); int64_t q = n / d; if (q != (int32_t)q) x86_trap(c, 0x2AE114, "divide error"); c.eax = (uint32_t)q; c.edx = (uint32_t)(n % d); }  // 002AE114 idiv edi
+    c.eax = R32(c.esi);  // 002AE116 mov eax, [esi]
+    if (c.eax == 0xFFFFFFFFu) goto loc_002AE127;  // 002AE11B jz 0x002AE127
+    if (c.edx != c.eax) goto loc_002AE127;  // 002AE11F jnz 0x002AE127
+    c.eax = c.edx + 0x1u;  // 002AE121 lea eax, [edx+0x01]
+    c.edx = int32_t(c.eax) < 0 ? 0xFFFFFFFFu : 0u;  // 002AE124 cdq
+    { int64_t n = (int64_t)(((uint64_t)c.edx << 32) | c.eax); int32_t d = (int32_t)c.edi; if (!d) x86_trap(c, 0x2AE125, "divide error"); if (n == INT64_MIN && d == -1) x86_trap(c, 0x2AE125, "divide error"); int64_t q = n / d; if (q != (int32_t)q) x86_trap(c, 0x2AE125, "divide error"); c.eax = (uint32_t)q; c.edx = (uint32_t)(n % d); }  // 002AE125 idiv edi
+loc_002AE127:
+    W32(c.esi, c.edx);  // 002AE127 mov [esi], edx
+    c.esi = c.esi + 0x4u;  // 002AE129 add esi, 0x04
+    c.eax = c.edx + c.edx * 2;  // 002AE12C lea eax, [edx+edx*2]
+    c.edx = R32(c.esi + c.eax * 4);  // 002AE12F mov edx, [esi+eax*4]
+    c.ebp = R32(c.esi + c.eax * 4 + 0x4u);  // 002AE132 mov ebp, [esi+eax*4+0x04]
+    c.eax = c.esi + c.eax * 4;  // 002AE136 lea eax, [esi+eax*4]
+    c.eax = R32(c.eax + 0x8u);  // 002AE139 mov eax, [eax+0x08]
+    c.ecx = c.edi + c.edi * 2;  // 002AE13C lea ecx, [edi+edi*2]
+    c.ecx = c.esi + c.ecx * 4;  // 002AE13F lea ecx, [esi+ecx*4]
+    c.esi = Pop(c);  // 002AE142 pop esi
+    c.ebp = c.ebp + c.ecx;  // 002AE143 add ebp, ecx
+    c.edx = c.edx + c.ecx;  // 002AE145 add edx, ecx
+    c.eax = c.eax + c.ecx;  // 002AE147 add eax, ecx
+    c.edi = Pop(c);  // 002AE149 pop edi
+    W32(c.ebx + 0x4u, c.ebp);  // 002AE14A mov [ebx+0x04], ebp
+    W32(c.ebx, c.edx);  // 002AE14D mov [ebx], edx
+    c.ebp = Pop(c);  // 002AE14F pop ebp
+    W32(c.ebx + 0x8u, c.eax);  // 002AE150 mov [ebx+0x08], eax
+    return Ret(c, 0x4);  // 002AE153 ret 0x04
+}
+}  // namespace decomp
+
+DECOMP_FUNC(002AE080) { decomp::Spg_FindRandomVariant(ctx); }
