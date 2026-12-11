@@ -2644,3 +2644,51 @@ void nglMaterial_ReleaseTwoTexturesClear(X86Context& c) {
 DECOMP_FUNC(00047670) { decomp::nglMaterial_LoadTextureRef(ctx); }
 DECOMP_FUNC(00051510) { decomp::nglMaterial_LoadTwoTextures(ctx); }
 DECOMP_FUNC(00051540) { decomp::nglMaterial_ReleaseTwoTexturesClear(ctx); }
+
+// ---- a1 round 5 ----
+// Agent 1, round 5: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// cdSimpleInstance_ShrinkList (00046370): an instance list moved into a new aligned block of its used size (Mem_AlignedAlloc) and the old block freed
+void cdSimpleInstance_ShrinkList(X86Context& c) {
+    Push(c, c.ebx);  // 00046370 push ebx
+    Push(c, c.ebp);  // 00046371 push ebp
+    Push(c, c.esi);  // 00046372 push esi
+    Push(c, c.edi);  // 00046373 push edi
+    c.ebx = c.ecx;  // 00046374 mov ebx, ecx
+    c.eax = R32(c.ebx + 0xCu);  // 00046376 mov eax, [ebx+0x0C]
+    Push(c, 0x0u);  // 00046379 push 0x00
+    c.eax = c.eax << 7u;  // 0004637B shl eax, 0x07
+    Push(c, 0x10u);  // 0004637E push 0x10
+    Push(c, c.eax);  // 00046380 push eax
+    CallAt(c, 0x00093950, 0x00046386);  // 00046381 call 0x00093950
+    c.ecx = R32(c.ebx + 0xCu);  // 00046386 mov ecx, [ebx+0x0C]
+    c.esi = R32(c.ebx + 0x10u);  // 00046389 mov esi, [ebx+0x10]
+    c.ecx = c.ecx << 7u;  // 0004638C shl ecx, 0x07
+    c.edx = c.ecx;  // 0004638F mov edx, ecx
+    c.ebp = c.eax;  // 00046391 mov ebp, eax
+    c.ecx = c.ecx >> 2u;  // 00046393 shr ecx, 0x02
+    c.edi = c.ebp;  // 00046396 mov edi, ebp
+    x86_rep_movs(c, kernel::g_base, 4);  // 00046398 rep movsd
+    c.ecx = c.edx;  // 0004639A mov ecx, edx
+    c.ecx = c.ecx & 0x3u;  // 0004639C and ecx, 0x03
+    x86_rep_movs(c, kernel::g_base, 1);  // 0004639F rep movsb
+    c.eax = R32(c.ebx + 0x10u);  // 000463A1 mov eax, [ebx+0x10]
+    Push(c, c.eax);  // 000463A4 push eax
+    CallAt(c, 0x000939B0, 0x000463AA);  // 000463A5 call 0x000939B0
+    c.esp = c.esp + 0x10u;  // 000463AA add esp, 0x10
+    c.edi = Pop(c);  // 000463AD pop edi
+    c.esi = Pop(c);  // 000463AE pop esi
+    W32(c.ebx + 0x10u, c.ebp);  // 000463AF mov [ebx+0x10], ebp
+    c.ebp = Pop(c);  // 000463B2 pop ebp
+    c.ebx = Pop(c);  // 000463B3 pop ebx
+    return Ret(c);  // 000463B4 ret
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00046370) { decomp::cdSimpleInstance_ShrinkList(ctx); }
