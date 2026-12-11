@@ -18086,3 +18086,271 @@ void StaticInit_VehiclePhysPool(X86Context& c) {
 
 DECOMP_FUNC(003731E0) { decomp::StaticInit_HandleTable_8dda2c(ctx); }
 DECOMP_FUNC(00377A30) { decomp::StaticInit_VehiclePhysPool(ctx); }
+// ---- a1 round 1 ----
+// Agent 1, round 1: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// std_exception_CtorString (00013D90): an exception with a message string (vtable 0x7F6748): the base built (0x1EF700) and the string at +0xC copied from the argument
+void std_exception_CtorString(X86Context& c) {
+    Push(c, c.esi);  // 00013D90 push esi
+    c.esi = c.ecx;  // 00013D91 mov esi, ecx
+    CallAt(c, 0x001EF700, 0x00013D98);  // 00013D93 call 0x001EF700
+    c.eax = 0u;  // 00013D98 xor eax, eax
+    c.ecx = c.esi + 0xCu;  // 00013D9A lea ecx, [esi+0x0C]
+    W32(c.esi, 0x7F6748u);  // 00013D9D mov dword ptr [esi], 0x7F6748
+    Push(c, 0xFFFFFFFFu);  // 00013DA3 push 0xFFFFFFFF
+    W32(c.ecx + 0x14u, c.eax);  // 00013DA5 mov [ecx+0x14], eax
+    W32(c.ecx + 0x18u, 0xFu);  // 00013DA8 mov dword ptr [ecx+0x18], 0x0F
+    Push(c, c.eax);  // 00013DAF push eax
+    W8(c.ecx + 0x4u, uint8_t((c.eax & 0xFF)));  // 00013DB0 mov byte ptr [ecx+0x04], al
+    c.eax = R32(c.esp + 0x10u);  // 00013DB3 mov eax, [esp+0x10]
+    Push(c, c.eax);  // 00013DB7 push eax
+    CallAt(c, 0x00014CE0, 0x00013DBD);  // 00013DB8 call 0x00014CE0
+    c.eax = c.esi;  // 00013DBD mov eax, esi
+    c.esi = Pop(c);  // 00013DBF pop esi
+    return Ret(c, 0x4);  // 00013DC0 ret 0x04
+}
+
+// std_string_CtorCStr (000153B0): a std::string (ecx) built empty and assigned the C string argument (0x15920 with its length)
+void std_string_CtorCStr(X86Context& c) {
+    c.edx = R32(c.esp + 0x4u);  // 000153B0 mov edx, [esp+0x04]
+    Push(c, c.esi);  // 000153B4 push esi
+    c.esi = c.ecx;  // 000153B5 mov esi, ecx
+    c.eax = c.edx;  // 000153B7 mov eax, edx
+    Push(c, c.edi);  // 000153B9 push edi
+    W32(c.esi + 0x18u, 0xFu);  // 000153BA mov dword ptr [esi+0x18], 0x0F
+    W32(c.esi + 0x14u, 0x0u);  // 000153C1 mov dword ptr [esi+0x14], 0x00
+    W8(c.esi + 0x4u, uint8_t(0x0u));  // 000153C8 mov byte ptr [esi+0x04], 0x00
+    c.edi = c.eax + 0x1u;  // 000153CC lea edi, [eax+0x01]
+loc_000153D0:
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 000153D0 mov cl, byte ptr [eax]
+    c.eax = c.eax + 1u;  // 000153D2 inc eax
+    if ((c.ecx & 0xFF) != 0) goto loc_000153D0;  // 000153D5 jnz 0x000153D0
+    c.eax = c.eax - c.edi;  // 000153D7 sub eax, edi
+    Push(c, c.eax);  // 000153D9 push eax
+    Push(c, c.edx);  // 000153DA push edx
+    c.ecx = c.esi;  // 000153DB mov ecx, esi
+    CallAt(c, 0x00015920, 0x000153E2);  // 000153DD call 0x00015920
+    c.edi = Pop(c);  // 000153E2 pop edi
+    c.eax = c.esi;  // 000153E3 mov eax, esi
+    c.esi = Pop(c);  // 000153E5 pop esi
+    return Ret(c, 0x4);  // 000153E6 ret 0x04
+}
+
+// StringException_Dtor (0001C290): an exception with a message string (vtable 0x7F6748): the string's heap text freed when it has one, the string emptied, then the base destructor (0x1EF760)
+void StringException_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 0001C290 push esi
+    c.esi = c.ecx;  // 0001C291 mov esi, ecx
+    W32(c.esi, 0x7F6748u);  // 0001C293 mov dword ptr [esi], 0x7F6748
+    if (R32(c.esi + 0x24u) >= 0x10u) {  // 0001C29D jb 0x0001C2AB
+        c.eax = R32(c.esi + 0x10u);  // 0001C29F mov eax, [esi+0x10]
+        Push(c, c.eax);  // 0001C2A2 push eax
+        CallAt(c, 0x000428D0, 0x0001C2A8);  // 0001C2A3 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 0001C2A8 add esp, 0x04
+    }
+    c.eax = 0u;  // 0001C2AB xor eax, eax
+    W32(c.esi + 0x24u, 0xFu);  // 0001C2AD mov dword ptr [esi+0x24], 0x0F
+    W32(c.esi + 0x20u, c.eax);  // 0001C2B4 mov [esi+0x20], eax
+    W8(c.esi + 0x10u, uint8_t((c.eax & 0xFF)));  // 0001C2B7 mov byte ptr [esi+0x10], al
+    c.ecx = c.esi;  // 0001C2BA mov ecx, esi
+    c.esi = Pop(c);  // 0001C2BC pop esi
+    return Jump(c, 0x001EF760);  // 0001C2BD jmp 0x001EF760
+}
+
+// StringException_DeletingDtor (0001C2D0): the same, then the object freed when bit 0 of the flag is set (ret 4)
+void StringException_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 0001C2D0 push esi
+    c.esi = c.ecx;  // 0001C2D1 mov esi, ecx
+    W32(c.esi, 0x7F6748u);  // 0001C2D3 mov dword ptr [esi], 0x7F6748
+    if (R32(c.esi + 0x24u) >= 0x10u) {  // 0001C2DD jb 0x0001C2EB
+        c.eax = R32(c.esi + 0x10u);  // 0001C2DF mov eax, [esi+0x10]
+        Push(c, c.eax);  // 0001C2E2 push eax
+        CallAt(c, 0x000428D0, 0x0001C2E8);  // 0001C2E3 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 0001C2E8 add esp, 0x04
+    }
+    c.eax = 0u;  // 0001C2EB xor eax, eax
+    W32(c.esi + 0x24u, 0xFu);  // 0001C2ED mov dword ptr [esi+0x24], 0x0F
+    W32(c.esi + 0x20u, c.eax);  // 0001C2F4 mov [esi+0x20], eax
+    c.ecx = c.esi;  // 0001C2F7 mov ecx, esi
+    W8(c.esi + 0x10u, uint8_t((c.eax & 0xFF)));  // 0001C2F9 mov byte ptr [esi+0x10], al
+    CallAt(c, 0x001EF760, 0x0001C301);  // 0001C2FC call 0x001EF760
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0001C306 jz 0x0001C311
+        Push(c, c.esi);  // 0001C308 push esi
+        CallAt(c, 0x000428D0, 0x0001C30E);  // 0001C309 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 0001C30E add esp, 0x04
+    }
+    c.eax = c.esi;  // 0001C311 mov eax, esi
+    c.esi = Pop(c);  // 0001C313 pop esi
+    return Ret(c, 0x4);  // 0001C314 ret 0x04
+}
+
+// ResourceManager_DeletingDtor (0001EC40): a resource manager (vtable 0x832614) destructed (ResourceManager_Destruct) and freed when bit 0 of the flag is set
+void ResourceManager_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 0001EC40 push esi
+    c.esi = c.ecx;  // 0001EC41 mov esi, ecx
+    W32(c.esi, 0x832614u);  // 0001EC43 mov dword ptr [esi], 0x832614
+    CallAt(c, 0x0028D7D0, 0x0001EC4E);  // 0001EC49 call 0x0028D7D0
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0001EC53 jz 0x0001EC5E
+        Push(c, c.esi);  // 0001EC55 push esi
+        CallAt(c, 0x000428D0, 0x0001EC5B);  // 0001EC56 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 0001EC5B add esp, 0x04
+    }
+    c.eax = c.esi;  // 0001EC5E mov eax, esi
+    c.esi = Pop(c);  // 0001EC60 pop esi
+    return Ret(c, 0x4);  // 0001EC61 ret 0x04
+}
+
+// std_string_AssignCStr (0001EDD0): the std::string argument assigned the C string in edx (0x15920 with its length)
+void std_string_AssignCStr(X86Context& c) {
+    c.eax = c.edx;  // 0001EDD0 mov eax, edx
+    Push(c, c.esi);  // 0001EDD2 push esi
+    c.esi = c.eax + 0x1u;  // 0001EDD3 lea esi, [eax+0x01]
+loc_0001EDD6:
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0001EDD6 mov cl, byte ptr [eax]
+    c.eax = c.eax + 1u;  // 0001EDD8 inc eax
+    if ((c.ecx & 0xFF) != 0) goto loc_0001EDD6;  // 0001EDDB jnz 0x0001EDD6
+    c.ecx = R32(c.esp + 0x8u);  // 0001EDDD mov ecx, [esp+0x08]
+    c.eax = c.eax - c.esi;  // 0001EDE1 sub eax, esi
+    Push(c, c.eax);  // 0001EDE3 push eax
+    Push(c, c.edx);  // 0001EDE4 push edx
+    CallAt(c, 0x00015920, 0x0001EDEA);  // 0001EDE5 call 0x00015920
+    c.esi = Pop(c);  // 0001EDEA pop esi
+    return Ret(c, 0x4);  // 0001EDEB ret 0x04
+}
+
+// std_string_AppendCStr (0001EDF0): the C string in ecx and its length handed to 0x20890 with edx the argument (an append)
+void std_string_AppendCStr(X86Context& c) {
+    c.eax = c.ecx;  // 0001EDF0 mov eax, ecx
+    Push(c, c.esi);  // 0001EDF2 push esi
+    c.esi = c.eax + 0x1u;  // 0001EDF3 lea esi, [eax+0x01]
+loc_0001EDF6:
+    SetLow8(c.edx, uint32_t(R8(c.eax)));  // 0001EDF6 mov dl, byte ptr [eax]
+    c.eax = c.eax + 1u;  // 0001EDF8 inc eax
+    if ((c.edx & 0xFF) != 0) goto loc_0001EDF6;  // 0001EDFB jnz 0x0001EDF6
+    c.edx = R32(c.esp + 0x8u);  // 0001EDFD mov edx, [esp+0x08]
+    c.eax = c.eax - c.esi;  // 0001EE01 sub eax, esi
+    CallAt(c, 0x00020890, 0x0001EE08);  // 0001EE03 call 0x00020890
+    c.esi = Pop(c);  // 0001EE08 pop esi
+    return Ret(c, 0x4);  // 0001EE09 ret 0x04
+}
+
+// std_string_KeyLess (00020120): al 1 when the std::string key at ecx compares below the one at eax (0x23320)
+void std_string_KeyLess(X86Context& c) {
+    c.edx = R32(c.eax + 0x14u);  // 00020120 mov edx, [eax+0x14]
+    if (R32(c.eax + 0x18u) >= 0x10u) {  // 00020127 jb 0x0002012E
+        c.eax = R32(c.eax + 0x4u);  // 00020129 mov eax, [eax+0x04]
+        goto loc_00020131;  // 0002012C jmp 0x00020131
+    }
+    c.eax = c.eax + 0x4u;  // 0002012E add eax, 0x04
+loc_00020131:
+    Push(c, c.edx);  // 00020131 push edx
+    Push(c, c.eax);  // 00020132 push eax
+    c.eax = R32(c.ecx + 0x14u);  // 00020133 mov eax, [ecx+0x14]
+    Push(c, 0x0u);  // 00020136 push 0x00
+    CallAt(c, 0x00023320, 0x0002013D);  // 00020138 call 0x00023320
+    c.ecx = 0u;  // 0002013D xor ecx, ecx
+    SetLow8(c.ecx, (int32_t(c.eax) < 0) ? 1u : 0u);  // 00020141 setl cl
+    SetLow8(c.eax, (c.ecx & 0xFF));  // 00020144 mov al, cl
+    return Ret(c);  // 00020146 ret
+}
+
+// std_vector_string_Ufill (00020470): 0x23480 run on the arguments; returns edi + esi * 0x1C (the end of the filled range)
+void std_vector_string_Ufill(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00020470 mov eax, [esp+0x04]
+    Push(c, c.eax);  // 00020474 push eax
+    Push(c, c.ecx);  // 00020475 push ecx
+    c.ecx = R32(c.esp + 0xCu);  // 00020476 mov ecx, [esp+0x0C]
+    Push(c, c.esi);  // 0002047A push esi
+    Push(c, c.edi);  // 0002047B push edi
+    CallAt(c, 0x00023480, 0x00020481);  // 0002047C call 0x00023480
+    c.eax = c.esi;  // 00020481 mov eax, esi
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x1Cu));  // 00020483 imul eax, eax, 0x1C
+    c.esp = c.esp + 0x10u;  // 00020486 add esp, 0x10
+    c.eax = c.eax + c.edi;  // 00020489 add eax, edi
+    return Ret(c, 0x4);  // 0002048B ret 0x04
+}
+
+// std_tree_NodeCtor29 (00022560): a map node (esi) of links eax, ecx, edx, its std::string key at +0xC copied from the argument, its colour byte (+0x28) from the second, +0x29 cleared
+void std_tree_NodeCtor29(X86Context& c) {
+    W32(c.esi, c.eax);  // 00022560 mov [esi], eax
+    c.eax = R32(c.esp + 0x4u);  // 00022562 mov eax, [esp+0x04]
+    W32(c.esi + 0x4u, c.ecx);  // 00022566 mov [esi+0x04], ecx
+    Push(c, 0xFFFFFFFFu);  // 00022569 push 0xFFFFFFFF
+    c.ecx = c.esi + 0xCu;  // 0002256B lea ecx, [esi+0x0C]
+    W32(c.esi + 0x8u, c.edx);  // 0002256E mov [esi+0x08], edx
+    Push(c, 0x0u);  // 00022571 push 0x00
+    W32(c.ecx + 0x18u, 0xFu);  // 00022573 mov dword ptr [ecx+0x18], 0x0F
+    W32(c.ecx + 0x14u, 0x0u);  // 0002257A mov dword ptr [ecx+0x14], 0x00
+    Push(c, c.eax);  // 00022581 push eax
+    W8(c.ecx + 0x4u, uint8_t(0x0u));  // 00022582 mov byte ptr [ecx+0x04], 0x00
+    CallAt(c, 0x00014CE0, 0x0002258B);  // 00022586 call 0x00014CE0
+    SetLow8(c.ecx, uint32_t(R8(c.esp + 0x8u)));  // 0002258B mov cl, byte ptr [esp+0x08]
+    W8(c.esi + 0x28u, uint8_t((c.ecx & 0xFF)));  // 0002258F mov byte ptr [esi+0x28], cl
+    W8(c.esi + 0x29u, uint8_t(0x0u));  // 00022592 mov byte ptr [esi+0x29], 0x00
+    c.eax = c.esi;  // 00022596 mov eax, esi
+    return Ret(c, 0x8);  // 00022598 ret 0x08
+}
+
+// std_vector_string_Ucopy (000232B0): the copy (0x235B0) with the arguments and ecx, edx reordered (ret 8)
+void std_vector_string_Ucopy(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 000232B0 mov eax, [esp+0x04]
+    Push(c, c.eax);  // 000232B4 push eax
+    c.eax = R32(c.esp + 0x8u);  // 000232B5 mov eax, [esp+0x08]
+    Push(c, c.ecx);  // 000232B9 push ecx
+    c.ecx = R32(c.esp + 0x10u);  // 000232BA mov ecx, [esp+0x10]
+    Push(c, c.edx);  // 000232BE push edx
+    Push(c, c.eax);  // 000232BF push eax
+    CallAt(c, 0x000235B0, 0x000232C5);  // 000232C0 call 0x000235B0
+    c.esp = c.esp + 0x10u;  // 000232C5 add esp, 0x10
+    return Ret(c, 0x8);  // 000232C8 ret 0x08
+}
+
+// std_string_ConstructCopy (00023550): when ecx is set, a std::string built empty there and assigned the argument string (0x14CE0, whole)
+void std_string_ConstructCopy(X86Context& c) {
+    c.eax = 0u;  // 00023550 xor eax, eax
+    if (c.ecx != c.eax) {  // 00023554 jz 0x00023570
+        Push(c, 0xFFFFFFFFu);  // 00023556 push 0xFFFFFFFF
+        W32(c.ecx + 0x14u, c.eax);  // 00023558 mov [ecx+0x14], eax
+        W32(c.ecx + 0x18u, 0xFu);  // 0002355B mov dword ptr [ecx+0x18], 0x0F
+        Push(c, c.eax);  // 00023562 push eax
+        W8(c.ecx + 0x4u, uint8_t((c.eax & 0xFF)));  // 00023563 mov byte ptr [ecx+0x04], al
+        c.eax = R32(c.esp + 0xCu);  // 00023566 mov eax, [esp+0x0C]
+        Push(c, c.eax);  // 0002356A push eax
+        CallAt(c, 0x00014CE0, 0x00023570);  // 0002356B call 0x00014CE0
+    }
+    return Ret(c, 0x4);  // 00023570 ret 0x04
+}
+
+// SlotTable32_Reset (0002BE40): the 32 slots of 0x1C bytes from eax+0x18 marked free (their word cleared) and the count (+0x38C) cleared
+void SlotTable32_Reset(X86Context& c) {
+    c.ecx = c.eax + 0x18u;  // 0002BE40 lea ecx, [eax+0x18]
+    c.edx = 0x20u;  // 0002BE43 mov edx, 0x20
+    goto loc_0002BE50;  // 0002BE48 jmp 0x0002BE50
+loc_0002BE50:
+    W16(c.ecx, uint16_t(0x0u));  // 0002BE50 mov word ptr [ecx], 0x00
+    c.ecx = c.ecx + 0x1Cu;  // 0002BE55 add ecx, 0x1C
+    c.edx = c.edx - 1u;  // 0002BE58 dec edx
+    if (c.edx != 0) goto loc_0002BE50;  // 0002BE59 jnz 0x0002BE50
+    W32(c.eax + 0x38Cu, 0x0u);  // 0002BE5B mov dword ptr [eax+0x38C], 0x00
+    return Ret(c);  // 0002BE65 ret
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00013D90) { decomp::std_exception_CtorString(ctx); }
+DECOMP_FUNC(000153B0) { decomp::std_string_CtorCStr(ctx); }
+DECOMP_FUNC(0001C290) { decomp::StringException_Dtor(ctx); }
+DECOMP_FUNC(0001C2D0) { decomp::StringException_DeletingDtor(ctx); }
+DECOMP_FUNC(0001EC40) { decomp::ResourceManager_DeletingDtor(ctx); }
+DECOMP_FUNC(0001EDD0) { decomp::std_string_AssignCStr(ctx); }
+DECOMP_FUNC(0001EDF0) { decomp::std_string_AppendCStr(ctx); }
+DECOMP_FUNC(00020120) { decomp::std_string_KeyLess(ctx); }
+DECOMP_FUNC(00020470) { decomp::std_vector_string_Ufill(ctx); }
+DECOMP_FUNC(00022560) { decomp::std_tree_NodeCtor29(ctx); }
+DECOMP_FUNC(000232B0) { decomp::std_vector_string_Ucopy(ctx); }
+DECOMP_FUNC(00023550) { decomp::std_string_ConstructCopy(ctx); }
+DECOMP_FUNC(0002BE40) { decomp::SlotTable32_Reset(ctx); }

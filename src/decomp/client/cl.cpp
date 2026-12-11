@@ -6098,3 +6098,27 @@ DECOMP_FUNC(00379E10) { decomp::AtExit_UIXFriendsFeature(ctx); }
 DECOMP_FUNC(00379E1A) { decomp::AtExit_UIXLogonFeature(ctx); }
 DECOMP_FUNC(00379E24) { decomp::AtExit_UIXPlayersFeature(ctx); }
 DECOMP_FUNC(00379E2E) { decomp::AtExit_UIXVoiceMailFeature(ctx); }
+// ---- a1 round 1 ----
+// Agent 1, round 1: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// Live_GetCurrentUser (00011220): the current signed-in user's 0xFE8-byte record from +0x30 (index +0x44D0, the first one while +0x4470 is 1)
+void Live_GetCurrentUser(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    ua = R32(c.ecx + 0x4470u); ub = 0x1u;
+    c.eax = R32(c.ecx + 0x44D0u);  // 00011227 mov eax, [ecx+0x44D0]
+    if (ua == ub) {  // 0001122D jnz 0x00011231
+        c.eax = 0u;  // 0001122F xor eax, eax
+    }
+    c.eax = uint32_t(int32_t(c.eax) * int32_t(0xFE8u));  // 00011231 imul eax, eax, 0xFE8
+    c.eax = c.eax + c.ecx * 1 + 0x30u;  // 00011237 lea eax, [eax+ecx*1+0x30]
+    return Ret(c);  // 0001123B ret
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00011220) { decomp::Live_GetCurrentUser(ctx); }

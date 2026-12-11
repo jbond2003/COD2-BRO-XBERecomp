@@ -1271,3 +1271,29 @@ DECOMP_FUNC(0011E3F0) { decomp::ScrString_KeyEquals(ctx); }
 DECOMP_FUNC(0011E420) { decomp::ScrString_KeyEqualsR(ctx); }
 DECOMP_FUNC(0011E450) { decomp::ScrString_KeyDiffers(ctx); }
 DECOMP_FUNC(0011E480) { decomp::ScrString_KeyDiffersR(ctx); }
+
+// ---- a1 round 1 ----
+// Agent 1, round 1: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// ScriptString_IsEmpty (00011200): al 1 when the script string (ecx) is unset, or its text (+6) is empty
+void ScriptString_IsEmpty(X86Context& c) {
+    c.eax = R32(c.ecx);  // 00011200 mov eax, [ecx]
+    if (c.eax == 0) goto loc_00011213;  // 00011204 jz 0x00011213
+    c.eax = c.eax + 0x6u;  // 00011206 add eax, 0x06
+    if (c.eax == 0) goto loc_00011213;  // 00011209 jz 0x00011213
+    if (uint32_t(R8(c.eax)) == 0x0u) goto loc_00011213;  // 0001120E jz 0x00011213
+    SetLow8(c.eax, 0u);  // 00011210 xor al, al
+    return Ret(c);  // 00011212 ret
+loc_00011213:
+    SetLow8(c.eax, 0x1u);  // 00011213 mov al, 0x01
+    return Ret(c);  // 00011215 ret
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00011200) { decomp::ScriptString_IsEmpty(ctx); }

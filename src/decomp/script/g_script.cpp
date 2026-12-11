@@ -25789,3 +25789,134 @@ DECOMP_FUNC(001E4670) { decomp::ScrPathNodeField_script_door_IsSet(ctx); }
 DECOMP_FUNC(001E46A0) { decomp::ScrVehNodeField_script_uniquename_IsNonEmpty(ctx); }
 DECOMP_FUNC(003798A0) { decomp::AtExit_FreeList_95fdf0(ctx); }
 DECOMP_FUNC(00379BB0) { decomp::AtExit_984ac0(ctx); }
+// ---- a1 round 1 ----
+// Agent 1, round 1: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// BroScr_EmptyFunc2StrArgs_2 (001203E0): a script function that does nothing but release its two string arguments
+void BroScr_EmptyFunc2StrArgs_2(X86Context& c) {
+    c.eax = R32(c.fs_base);  // 001203E0 mov eax, fs:[0x00000000]
+    Push(c, 0xFFFFFFFFu);  // 001203E6 push 0xFFFFFFFF
+    Push(c, 0x36B17Au);  // 001203E8 push 0x36B17A
+    Push(c, c.eax);  // 001203ED push eax
+    W32(c.fs_base, c.esp);  // 001203EE mov fs:[0x00000000], esp
+    c.ecx = c.esp + 0x20u;  // 001203F5 lea ecx, [esp+0x20]
+    W32(c.esp + 0x8u, 0x0u);  // 001203F9 mov dword ptr [esp+0x08], 0x00
+    CallAt(c, 0x0011D640, 0x00120406);  // 00120401 call 0x0011D640
+    c.ecx = c.esp + 0x3Cu;  // 00120406 lea ecx, [esp+0x3C]
+    W32(c.esp + 0x8u, 0xFFFFFFFFu);  // 0012040A mov dword ptr [esp+0x08], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x00120417);  // 00120412 call 0x0011D640
+    c.ecx = R32(c.esp);  // 00120417 mov ecx, [esp]
+    W32(c.fs_base, c.ecx);  // 0012041A mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0xCu;  // 00120421 add esp, 0x0C
+    return Ret(c);  // 00120424 ret
+}
+
+// BroScr_VectorSubtract (001213E0): the first vector argument less the second, stored at the out argument
+void BroScr_VectorSubtract(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 001213E0 mov eax, [esp+0x04]
+    LoadSS(c, 0, R32(c.esp + 0x8u));  // 001213E4 movss xmm0, dword ptr [esp+0x08]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0x14u);  // 001213EA subss xmm0, [esp+0x14]
+    W32(c.eax, c.xmm[0].u[0]);  // 001213F0 movss [eax], xmm0
+    LoadSS(c, 0, R32(c.esp + 0xCu));  // 001213F4 movss xmm0, dword ptr [esp+0x0C]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0x18u);  // 001213FA subss xmm0, [esp+0x18]
+    W32(c.eax + 0x4u, c.xmm[0].u[0]);  // 00121400 movss [eax+0x04], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x10u));  // 00121405 movss xmm0, dword ptr [esp+0x10]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0x1Cu);  // 0012140B subss xmm0, [esp+0x1C]
+    W32(c.eax + 0x8u, c.xmm[0].u[0]);  // 00121411 movss [eax+0x08], xmm0
+    return Ret(c);  // 00121416 ret
+}
+
+// BroScr_EmptyFunc_77 (00124AA0): a script function that only returns (a jump to the shared ret at 0x18B080)
+void BroScr_EmptyFunc_77(X86Context& c) {
+    goto loc_0018B080;  // 00124AA0 jmp 0x0018B080
+loc_0018B080:
+    return Ret(c);  // 0018B080 ret
+}
+
+// BroScr_ReturnFalse (00124BC0): a script function that returns 0 (a jump to the shared one at 0x18B0D0)
+void BroScr_ReturnFalse(X86Context& c) {
+    goto loc_0018B0D0;  // 00124BC0 jmp 0x0018B0D0
+loc_0018B0D0:
+    c.eax = 0u;  // 0018B0D0 xor eax, eax
+    return Ret(c);  // 0018B0D2 ret
+}
+
+// BroScr_InitWingTurret_3 (00145C80): a wing turret's init: an argument other than the undefined value (0x922EC0) passed on as it is to the script call at 0x922B94; that one gets 300 (0x12C) there and then a script thread (0x11A910) on 0x13EB00
+void BroScr_InitWingTurret_3(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(c.esp + 0x8u);  // 00145C80 mov eax, [esp+0x08]
+    ua = c.eax; ub = R32(0x922EC0u);
+    Push(c, c.esi);  // 00145C8A push esi
+    if (ua != ub) {  // 00145C8B jz 0x00145C98
+        c.esi = Pop(c);  // 00145C8D pop esi
+        W32(c.esp + 0x8u, c.eax);  // 00145C8E mov [esp+0x08], eax
+        return Jump(c, R32(0x922B94u));  // 00145C92 jmp [0x00922B94]
+    }
+    c.esi = R32(c.esp + 0x8u);  // 00145C98 mov esi, [esp+0x08]
+    Push(c, 0x12Cu);  // 00145C9C push 0x12C
+    Push(c, c.esi);  // 00145CA1 push esi
+    CallAt(c, R32(0x922B94u), 0x00145CA8);  // 00145CA2 call [0x00922B94]
+    c.esp = c.esp + 0x4u;  // 00145CA8 add esp, 0x04
+    c.eax = c.esp;  // 00145CAB mov eax, esp
+    Push(c, 0x13EB00u);  // 00145CAD push 0x13EB00
+    Push(c, 0x0u);  // 00145CB2 push 0x00
+    Push(c, 0x0u);  // 00145CB4 push 0x00
+    Push(c, 0x0u);  // 00145CB6 push 0x00
+    Push(c, 0x0u);  // 00145CB8 push 0x00
+    W32(c.eax, c.esi);  // 00145CBA mov [eax], esi
+    CallAt(c, 0x0011A910, 0x00145CC1);  // 00145CBC call 0x0011A910
+    c.esp = c.esp + 0x18u;  // 00145CC1 add esp, 0x18
+    c.esi = Pop(c);  // 00145CC4 pop esi
+    return Ret(c);  // 00145CC5 ret
+}
+
+// ScrField_h85644aaa (001467E0): the script field 0x85644AAA of the argument's object (0x11DB20, else the level object 0x922E94) got or added as an array (ScriptKeyTable_GetOrAddArray_5)
+void ScrField_h85644aaa(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 001467E0 mov eax, [esp+0x04]
+    Push(c, c.eax);  // 001467E4 push eax
+    CallAt(c, 0x0011DB20, 0x001467EA);  // 001467E5 call 0x0011DB20
+    c.esp = c.esp + 0x4u;  // 001467EA add esp, 0x04
+    if (c.eax == 0) {  // 001467EF jnz 0x001467F6
+        c.eax = 0x922E94u;  // 001467F1 mov eax, 0x922E94
+    }
+    Push(c, 0x85644AAAu);  // 001467F6 push 0x85644AAA
+    c.ecx = c.eax;  // 001467FB mov ecx, eax
+    CallAt(c, 0x00602A40, 0x00146802);  // 001467FD call 0x00602A40
+    return Ret(c);  // 00146802 ret
+}
+
+// BroScr_HalftrackAttachAllPassengers (001555E0): the halftrack's passengers 1 to 5 attached (BroScr_HalftrackAttachPassengers)
+void BroScr_HalftrackAttachAllPassengers(X86Context& c) {
+    Push(c, c.esi);  // 001555E0 push esi
+    Push(c, c.edi);  // 001555E1 push edi
+    c.edi = R32(c.esp + 0xCu);  // 001555E2 mov edi, [esp+0x0C]
+    c.esi = 0x1u;  // 001555E6 mov esi, 0x01
+    goto loc_001555F0;  // 001555EB jmp 0x001555F0
+loc_001555F0:
+    Push(c, c.esi);  // 001555F0 push esi
+    Push(c, c.ecx);  // 001555F1 push ecx
+    c.eax = c.esp;  // 001555F2 mov eax, esp
+    W32(c.eax, c.edi);  // 001555F4 mov [eax], edi
+    CallAt(c, 0x001508D0, 0x001555FB);  // 001555F6 call 0x001508D0
+    c.esp = c.esp + 0x8u;  // 001555FB add esp, 0x08
+    c.esi = c.esi + 1u;  // 001555FE inc esi
+    if (int32_t(c.esi) <= int32_t(0x5u)) goto loc_001555F0;  // 00155602 jle 0x001555F0
+    c.edi = Pop(c);  // 00155604 pop edi
+    c.esi = Pop(c);  // 00155605 pop esi
+    return Ret(c);  // 00155606 ret
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(001203E0) { decomp::BroScr_EmptyFunc2StrArgs_2(ctx); }
+DECOMP_FUNC(001213E0) { decomp::BroScr_VectorSubtract(ctx); }
+DECOMP_FUNC(00124AA0) { decomp::BroScr_EmptyFunc_77(ctx); }
+DECOMP_FUNC(00124BC0) { decomp::BroScr_ReturnFalse(ctx); }
+DECOMP_FUNC(00145C80) { decomp::BroScr_InitWingTurret_3(ctx); }
+DECOMP_FUNC(001467E0) { decomp::ScrField_h85644aaa(ctx); }
+DECOMP_FUNC(001555E0) { decomp::BroScr_HalftrackAttachAllPassengers(ctx); }

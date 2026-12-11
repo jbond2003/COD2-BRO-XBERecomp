@@ -3240,3 +3240,31 @@ void AtExit_UIRoot(X86Context& c) {
 }  // namespace decomp
 
 DECOMP_FUNC(00379890) { decomp::AtExit_UIRoot(ctx); }
+// ---- a1 round 1 ----
+// Agent 1, round 1: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// UIMenu82A628_DeletingDtor (00013720): a menu's deleting destructor (vtables 0x82A628, 0x829E0C at +0x34): its items freed (UIMenu_FreeItems), the object freed when bit 0 of the flag is set
+void UIMenu82A628_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 00013720 push esi
+    c.esi = c.ecx;  // 00013721 mov esi, ecx
+    W32(c.esi + 0x34u, 0x829E0Cu);  // 00013723 mov dword ptr [esi+0x34], 0x829E0C
+    W32(c.esi, 0x82A628u);  // 0001372A mov dword ptr [esi], 0x82A628
+    CallAt(c, 0x0032EA00, 0x00013735);  // 00013730 call 0x0032EA00
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0001373A jz 0x00013745
+        Push(c, c.esi);  // 0001373C push esi
+        CallAt(c, 0x000428D0, 0x00013742);  // 0001373D call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00013742 add esp, 0x04
+    }
+    c.eax = c.esi;  // 00013745 mov eax, esi
+    c.esi = Pop(c);  // 00013747 pop esi
+    return Ret(c, 0x4);  // 00013748 ret 0x04
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00013720) { decomp::UIMenu82A628_DeletingDtor(ctx); }
