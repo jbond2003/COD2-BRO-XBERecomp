@@ -73,3 +73,80 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x002D14B0 | FUN_002d14b0 | 340 | a box tree walk with a stack (collision) |
 | 0x002EB610 | FUN_002eb610 | 316 | player move traces against an entity |
 | 0x00250340 | G_Damage | 308 | damages an entity: vehicles, actors, notifies and kill handling |
+| 0x001AF0A0 | BroScr_Traverse_2 | 303 | a long run of script imports and anim calls through slots and fields |
+| 0x001AF480 | BroScr_Traverse_3 | 303 | a long run of script imports and anim calls through slots and fields |
+| 0x001AF860 | BroScr_Traverse_4 | 303 | a long run of script imports and anim calls through slots and fields |
+| 0x001B12C0 | BroScr_Traverse_7 | 303 | a long run of script imports and anim calls through slots and fields |
+| 0x001A81B0 | FUN_001a81b0 | 309 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001AFC40 | BroScr_Traverse_11 | 316 | a long run of script imports and anim calls through slots and fields |
+| 0x001BA0D0 | FUN_001ba0d0 | 324 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001D6610 | BroScr_CornerBehavior | 329 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001D5410 | BroScr_ForceShoot | 337 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001A4910 | BroScr_Mg42AutoTriggerThink | 340 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x0019DB90 | BroScr_HelmetPop | 344 | a long run of script imports and anim calls through slots and fields |
+| 0x001B6600 | BroScr_AnimScript_Turret_2 | 345 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001B8EC0 | BroScr_AnimScript_Turret_3 | 345 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001AB050 | BroScr_ShootAtTarget | 348 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001BAD70 | BroScr_PlayFaceAnim_3 | 354 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001A6B10 | BroScr_FriendlyWaveSpawn | 356 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001CB310 | BroScr_ForceShootAtPoint | 356 | a long run of script imports and anim calls through slots and fields |
+| 0x001D5F70 | BroScr_ChooseFlankOrCoverMe | 363 | a long run of script imports and anim calls through slots and fields |
+| 0x001DABF0 | BroScr_StopStandIdle | 375 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001C70A0 | BroScr_BattleChatter | 378 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001AD3F0 | BroScr_PutGunInHand | 393 | a long run of script imports and anim calls through slots and fields |
+| 0x001BE170 | BroScr_MgUserGoToNode | 401 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001A7010 | BroScr_SetupFriendlyFireMissionFail | 418 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001A00C0 | BroScr_SetPoseMovement | 423 | a long run of script imports and anim calls through slots and fields |
+| 0x0019A9A0 | BroScr_FallbackNodeThink | 424 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001B3450 | BroScr_FriendlyChainThink | 428 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001AB530 | BroScr_ShootAtTarget_2 | 429 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001C4510 | BroScr_AnimScript_Walk | 429 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001A8FC0 | BroScr_GetClosestNodeFromArray | 430 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001C99F0 | BroScr_TryReload | 436 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001BEC70 | BroScr_FallbackerSetup | 444 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001A8A90 | BroScr_GetClosestFromArray | 450 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x00199BC0 | BroScr_TriggeredSpawnerThink | 453 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001BB930 | BroScr_WoundedWalk | 470 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001B5280 | BroScr_GoToBalconyNode | 471 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001C51A0 | BroScr_GrenadeThrowTriggers | 474 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001B7E70 | FUN_001b7e70 | 476 | a long run of script imports and anim calls through slots and fields |
+| 0x001BC150 | FUN_001bc150 | 492 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001B84A0 | BroScr_TurnToEnemy | 497 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001D6A10 | Bro_cover_crouch__cover_crouch | 501 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001B99C0 | BroScr_TurnToEnemy_2 | 510 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001CD420 | BroScr_ProneShootLoop | 523 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001CE710 | BroScr_ProneShootLoop_2 | 525 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001C4A80 | BroLvl_oran_SetupEvent4Chains | 544 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001DD8D0 | Bro_combat__MeleeCombat | 545 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001B58E0 | BroScr_FriendlyUseMg42 | 560 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001D0970 | BroScr_CornerCrouchRun2AlertRight | 572 | a long run of script imports and anim calls through slots and fields |
+| 0x001C6040 | Bro_combat__rechamber | 579 | a long run of script imports and anim calls through slots and fields |
+| 0x001D3210 | BroScr_CornerBCrouchRun2AlertLeft | 582 | a long run of script imports and anim calls through slots and fields |
+| 0x001C0460 | BroScr_StopCoverCrouchIdle | 585 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001D2A80 | BroScr_CornerCrouchRun2AlertLeft | 587 | a long run of script imports and anim calls through slots and fields |
+| 0x001B3990 | BroScr_HangarChainUpdateLoop | 618 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001D1960 | BroScr_CornerRun2AlertLeft | 621 | a long run of script imports and anim calls through slots and fields |
+| 0x001CF8B0 | BroScr_CornerRun2AlertRight | 629 | a long run of script imports and anim calls through slots and fields |
+| 0x001DC0C0 | Bro_cover_stand__cover_stand | 655 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001D10D0 | BroScr_CornerBCrouchRun2AlertRight | 656 | a long run of script imports and anim calls through slots and fields |
+| 0x001DE080 | Bro_combat__RangedCombat | 662 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001A9BF0 | BroScr_Exploder | 663 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001D00C0 | BroScr_CornerBRun2AlertRight | 668 | a long run of script imports and anim calls through slots and fields |
+| 0x0019E5C0 | BroScr_HeadLookThink | 686 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001D2160 | BroScr_CornerBRun2AlertLeft | 700 | a long run of script imports and anim calls through slots and fields |
+| 0x001CDB60 | BroScr_MeleeCharge | 712 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001D4A40 | BroScr_CoverShootBehavior | 747 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001C7BE0 | BroScr_AnimScript_Pain | 755 | a long run of script imports and anim calls through slots and fields |
+| 0x001C1860 | BroScr_AnimFaceWait | 811 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001B4130 | BroScr_HangarChainMoverThink | 915 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001A2E70 | BroScr_WeaponClassFor | 1003 | a long run of script imports, anim calls and branches by stance and weapon |
+| 0x001ADA20 | BroScr_HandleNoteTracks | 1049 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001CBC70 | BroScr_CoverAttack | 1062 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001D3980 | BroScr_FallbackThink | 1096 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001CA420 | BroScr_ForceShootThread | 1152 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001D8080 | BroScr_AnimScript_Death | 1312 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001D99E0 | Bro_run__main | 1329 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001DEAB0 | BroScr_MgTurretThink | 1821 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x001BC7C0 | BroScr_HangarChainAIThink | 1924 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x0018B090 | BroScr_BAnimHandle_GetSet | 7853 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x0018B0F0 | BroScr_BAnimHandle_Lookup | 7853 | a script thread with loops over waits and script imports; needs hand cases for each loop |
