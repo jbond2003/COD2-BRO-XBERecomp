@@ -2,6 +2,7 @@
 // (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
+#include "decomp/regs.h"
 #include <cmath>
 
 // ---- from bg_misc.cpp ----
@@ -489,3 +490,119 @@ DECOMP_FUNC(002B4D80) {
     ctx.xmm[0].f[0] = decomp::BG_GetWeaponSpread(ctx.edx, ctx.ecx, int32_t(decomp::Arg(ctx, 0)), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
+
+// ---- a3 round 3 ----
+// Agent 3, round 3: game functions of 0x1E0000 and above: reserve ammo.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r3.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// BG_GetTotalReserveAmmo (002B4FD0): the reserve ammo of a weapon summed over the weapons that share its ammo
+void BG_GetTotalReserveAmmo(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ebp);  // 002B4FD0 push ebp
+    c.ebp = c.esp;  // 002B4FD1 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF8u;  // 002B4FD3 and esp, 0xFFFFFFF8
+    c.esp = c.esp - 0x2ECu;  // 002B4FD6 sub esp, 0x2EC
+    Push(c, c.ebx);  // 002B4FDC push ebx
+    c.ebx = R32(0x95F4D8u);  // 002B4FDD mov ebx, [0x0095F4D8]
+    Push(c, c.esi);  // 002B4FE3 push esi
+    c.esi = R32(c.ebx + c.eax * 4);  // 002B4FE4 mov esi, [ebx+eax*4]
+    c.ecx = R32(c.esi + 0x598u);  // 002B4FE7 mov ecx, [esi+0x598]
+    c.eax = R32(c.esi + 0x5A0u);  // 002B4FED mov eax, [esi+0x5A0]
+    Push(c, c.edi);  // 002B4FF3 push edi
+    W32(c.esp + 0xCu, c.ecx);  // 002B4FF4 mov [esp+0x0C], ecx
+    W32(c.esp + 0x14u, c.eax);  // 002B4FF8 mov [esp+0x14], eax
+    c.eax = 0u;  // 002B4FFC xor eax, eax
+    c.ecx = 0x5Cu;  // 002B4FFE mov ecx, 0x5C
+    c.edi = c.esp + 0x188u;  // 002B5003 lea edi, [esp+0x188]
+    x86_rep_stos(c, kernel::g_base, 4);  // 002B500A rep stosd
+    c.ecx = 0x5Cu;  // 002B500C mov ecx, 0x5C
+    c.edi = c.esp + 0x18u;  // 002B5011 lea edi, [esp+0x18]
+    x86_rep_stos(c, kernel::g_base, 4);  // 002B5015 rep stosd
+    c.eax = R32(c.esi + 0x5B0u);  // 002B5017 mov eax, [esi+0x5B0]
+    c.edx = 0u;  // 002B501D xor edx, edx
+    ua = c.eax;
+    W32(c.esp + 0x10u, c.eax);  // 002B5021 mov [esp+0x10], eax
+    if (int32_t(ua) < 0) goto loc_002B50E4;  // 002B5025 jl 0x002B50E4
+    c.ecx = R32(0x95F4D4u);  // 002B502B mov ecx, [0x0095F4D4]
+    c.eax = 0x1u;  // 002B5031 mov eax, 0x01
+    if (int32_t(c.ecx) < int32_t(c.eax)) goto loc_002B50DB;  // 002B5038 jl 0x002B50DB
+    c.edi = c.edi;  // 002B503E mov edi, edi
+loc_002B5040:
+    c.esi = R32(c.ebp + 0x8u);  // 002B5040 mov esi, [ebp+0x08]
+    c.ecx = c.eax;  // 002B5043 mov ecx, eax
+    c.ecx = c.ecx & 0x1Fu;  // 002B5045 and ecx, 0x1F
+    c.edi = 0x1u;  // 002B5048 mov edi, 0x01
+    c.edi = c.edi << (c.ecx & 31);  // 002B504D shl edi, cl
+    c.ecx = c.eax;  // 002B504F mov ecx, eax
+    c.ecx = uint32_t(int32_t(c.ecx) >> 5u);  // 002B5051 sar ecx, 0x05
+    if ((R32(c.esi + c.ecx * 4 + 0x3F0u) & c.edi) == 0) goto loc_002B50CC;  // 002B505B jz 0x002B50CC
+    c.ecx = R32(c.ebx + c.eax * 4);  // 002B505D mov ecx, [ebx+eax*4]
+    c.edi = R32(c.esp + 0x10u);  // 002B5060 mov edi, [esp+0x10]
+    if (R32(c.ecx + 0x5B0u) != c.edi) goto loc_002B50CC;  // 002B506A jnz 0x002B50CC
+    c.edi = R32(c.ecx + 0x6ECu);  // 002B506C mov edi, [ecx+0x6EC]
+    if (c.edi != 0) {  // 002B5074 jz 0x002B509E
+        c.ecx = R32(c.ecx + 0x5A0u);  // 002B5076 mov ecx, [ecx+0x5A0]
+        c.edi = R32(c.esp + c.ecx * 4 + 0x18u);  // 002B507C mov edi, [esp+ecx*4+0x18]
+        if (c.edi != 0) goto loc_002B50CC;  // 002B5082 jnz 0x002B50CC
+        c.ecx = R32(c.ebx + c.eax * 4);  // 002B5084 mov ecx, [ebx+eax*4]
+        c.ecx = R32(c.ecx + 0x5A0u);  // 002B5087 mov ecx, [ecx+0x5A0]
+        c.edi = R32(c.esi + c.ecx * 4 + 0x280u);  // 002B508D mov edi, [esi+ecx*4+0x280]
+        W32(c.esp + c.ecx * 4 + 0x18u, 0x1u);  // 002B5094 mov dword ptr [esp+ecx*4+0x18], 0x01
+        goto loc_002B50CA;  // 002B509C jmp 0x002B50CA
+    }
+    c.ecx = R32(c.ecx + 0x598u);  // 002B509E mov ecx, [ecx+0x598]
+    c.edi = R32(c.esp + c.ecx * 4 + 0x188u);  // 002B50A4 mov edi, [esp+ecx*4+0x188]
+    if (c.edi != 0) goto loc_002B50CC;  // 002B50AD jnz 0x002B50CC
+    c.ecx = R32(c.ebx + c.eax * 4);  // 002B50AF mov ecx, [ebx+eax*4]
+    c.ecx = R32(c.ecx + 0x598u);  // 002B50B2 mov ecx, [ecx+0x598]
+    c.edi = R32(c.esi + c.ecx * 4 + 0x110u);  // 002B50B8 mov edi, [esi+ecx*4+0x110]
+    W32(c.esp + c.ecx * 4 + 0x188u, 0x1u);  // 002B50BF mov dword ptr [esp+ecx*4+0x188], 0x01
+loc_002B50CA:
+    c.edx = c.edx + c.edi;  // 002B50CA add edx, edi
+loc_002B50CC:
+    c.ecx = R32(0x95F4D4u);  // 002B50CC mov ecx, [0x0095F4D4]
+    c.eax = c.eax + 1u;  // 002B50D2 inc eax
+    if (int32_t(c.eax) <= int32_t(c.ecx)) goto loc_002B5040;  // 002B50D5 jle 0x002B5040
+loc_002B50DB:
+    c.eax = c.edx;  // 002B50DB mov eax, edx
+    c.edi = Pop(c);  // 002B50DD pop edi
+    c.esi = Pop(c);  // 002B50DE pop esi
+    c.ebx = Pop(c);  // 002B50DF pop ebx
+    c.esp = c.ebp;  // 002B50E0 mov esp, ebp
+    c.ebp = Pop(c);  // 002B50E2 pop ebp
+    return Ret(c);  // 002B50E3 ret
+loc_002B50E4:
+    c.eax = R32(c.esi + 0x6ECu);  // 002B50E4 mov eax, [esi+0x6EC]
+    if (c.eax != 0) {  // 002B50EC jz 0x002B5103
+        c.edx = R32(c.ebp + 0x8u);  // 002B50EE mov edx, [ebp+0x08]
+        c.eax = R32(c.esp + 0x14u);  // 002B50F1 mov eax, [esp+0x14]
+        c.eax = R32(c.edx + c.eax * 4 + 0x280u);  // 002B50F5 mov eax, [edx+eax*4+0x280]
+        c.edi = Pop(c);  // 002B50FC pop edi
+        c.esi = Pop(c);  // 002B50FD pop esi
+        c.ebx = Pop(c);  // 002B50FE pop ebx
+        c.esp = c.ebp;  // 002B50FF mov esp, ebp
+        c.ebp = Pop(c);  // 002B5101 pop ebp
+        return Ret(c);  // 002B5102 ret
+    }
+    c.ecx = R32(c.ebp + 0x8u);  // 002B5103 mov ecx, [ebp+0x08]
+    c.edx = R32(c.esp + 0xCu);  // 002B5106 mov edx, [esp+0x0C]
+    c.eax = R32(c.ecx + c.edx * 4 + 0x110u);  // 002B510A mov eax, [ecx+edx*4+0x110]
+    c.edi = Pop(c);  // 002B5111 pop edi
+    c.esi = Pop(c);  // 002B5112 pop esi
+    c.ebx = Pop(c);  // 002B5113 pop ebx
+    c.esp = c.ebp;  // 002B5114 mov esp, ebp
+    c.ebp = Pop(c);  // 002B5116 pop ebp
+    return Ret(c);  // 002B5117 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(002B4FD0) { decomp::BG_GetTotalReserveAmmo(ctx); }

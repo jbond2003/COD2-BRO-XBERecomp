@@ -10488,3 +10488,108 @@ void AtExit_StringVector_9600fc(X86Context& c) {
 }  // namespace decomp
 
 DECOMP_FUNC(003799C0) { decomp::AtExit_StringVector_9600fc(ctx); }
+
+// ---- a3 round 3 ----
+// Agent 3, round 3: game functions of 0x1E0000 and above: a vector rotation.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r3.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
+// bit 1 is always set, sf and af clear)
+inline uint32_t LahfOf(double a, double b) {
+    const bool un = a != a || b != b;
+    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
+}
+// the parity flag: set when the low byte of a result has an even number of bits set
+inline bool EvenParity(uint32_t v) {
+    v &= 0xFF;
+    v ^= v >> 4;
+    v ^= v >> 2;
+    v ^= v >> 1;
+    return !(v & 1);
+}
+}  // namespace
+
+// Vec3_RotateByAngles (002A2560): rotates a vector by yaw, pitch and roll angles (FastSinCos)
+void Vec3_RotateByAngles(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.esp = c.esp - 0x3Cu;  // 002A2560 sub esp, 0x3C
+    LoadSS(c, 2, R32(c.eax));  // 002A2563 movss xmm2, dword ptr [eax]
+    LoadSS(c, 1, R32(c.eax + 0x4u));  // 002A2567 movss xmm1, dword ptr [eax+0x04]
+    LoadSS(c, 0, R32(c.eax + 0x8u));  // 002A256C movss xmm0, dword ptr [eax+0x08]
+    Push(c, c.esi);  // 002A2571 push esi
+    c.ecx = 0x1u;  // 002A2572 mov ecx, 0x01
+    c.eax = 0x2u;  // 002A2577 mov eax, 0x02
+    c.esi = 0u;  // 002A257C xor esi, esi
+    W32(c.esp + 0x10u, c.xmm[2].u[0]);  // 002A257E movss [esp+0x10], xmm2
+    W32(c.esp + 0x14u, c.xmm[1].u[0]);  // 002A2584 movss [esp+0x14], xmm1
+    W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 002A258A movss [esp+0x18], xmm0
+    W32(c.esp + 0x1Cu, c.xmm[2].u[0]);  // 002A2590 movss [esp+0x1C], xmm2
+    W32(c.esp + 0x20u, c.xmm[1].u[0]);  // 002A2596 movss [esp+0x20], xmm1
+    W32(c.esp + 0x24u, c.xmm[0].u[0]);  // 002A259C movss [esp+0x24], xmm0
+    W32(c.esp + 0x28u, c.ecx);  // 002A25A2 mov [esp+0x28], ecx
+    W32(c.esp + 0x2Cu, c.eax);  // 002A25A6 mov [esp+0x2C], eax
+    W32(c.esp + 0x30u, c.eax);  // 002A25AA mov [esp+0x30], eax
+    W32(c.esp + 0x34u, c.esi);  // 002A25AE mov [esp+0x34], esi
+    W32(c.esp + 0x38u, c.esi);  // 002A25B2 mov [esp+0x38], esi
+    W32(c.esp + 0x3Cu, c.ecx);  // 002A25B6 mov [esp+0x3C], ecx
+    c.ebx = c.ebx;  // 002A25BA lea ebx, [ebx]
+loc_002A25C0:
+    LoadSS(c, 3, R32(c.edi + c.esi * 4));  // 002A25C0 movss xmm3, dword ptr [edi+esi*4]
+    SetHigh8(c.eax, LahfOf(c.xmm[3].f[0], F(0x83EAFCu)));  // 002A25CC lahf
+    if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 002A25D0 jnp 0x002A2668
+        x87_push(c, double(F(c.edi + c.esi * 4u)));  // 002A25D6 fld [edi+esi*4]
+        c.ecx = c.esp + 0x8u;  // 002A25D9 lea ecx, [esp+0x08]
+        { uint32_t ea = (uint32_t)(0x83ED00u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 002A25DD fmul [0x0083ED00]
+        { uint32_t ea = (uint32_t)(0x83EB60u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d / s)); }  // 002A25E3 fdiv [0x0083EB60]
+        FstpF(c, c.esp + 0x4u);  // 002A25E9 fstp [esp+0x04]
+        c.eax = R32(c.esp + 0x4u);  // 002A25ED mov eax, [esp+0x04]
+        Push(c, c.eax);  // 002A25F1 push eax
+        c.eax = c.esp + 0x10u;  // 002A25F2 lea eax, [esp+0x10]
+        CallAt(c, 0x000110F0, 0x002A25FB);  // 002A25F6 call 0x000110F0
+        c.eax = R32(c.esp + c.esi * 8 + 0x2Cu);  // 002A25FB mov eax, [esp+esi*8+0x2C]
+        c.ecx = R32(c.esp + c.esi * 8 + 0x30u);  // 002A25FF mov ecx, [esp+esi*8+0x30]
+        LoadSS(c, 0, R32(c.esp + 0xCu));  // 002A2603 movss xmm0, dword ptr [esp+0x0C]
+        LoadSS(c, 1, R32(c.esp + 0x10u));  // 002A2609 movss xmm1, dword ptr [esp+0x10]
+        c.eax = c.eax << 2u;  // 002A260F shl eax, 0x02
+        LoadSS(c, 2, R32(c.esp + c.eax * 1 + 0x14u));  // 002A2612 movss xmm2, dword ptr [esp+eax*1+0x14]
+        c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];  // 002A2618 mulss xmm2, xmm0
+        c.esp = c.esp + 0x4u;  // 002A261C add esp, 0x04
+        c.ecx = c.ecx << 2u;  // 002A261F shl ecx, 0x02
+        LoadSS(c, 3, R32(c.esp + c.ecx * 1 + 0x10u));  // 002A2622 movss xmm3, dword ptr [esp+ecx*1+0x10]
+        c.edx = c.esp + c.eax * 1 + 0x10u;  // 002A2628 lea edx, [esp+eax*1+0x10]
+        c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[1].f[0];  // 002A262C mulss xmm3, xmm1
+        c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[3].f[0];  // 002A2630 subss xmm2, xmm3
+        W32(c.esp + c.eax * 1 + 0x1Cu, c.xmm[2].u[0]);  // 002A2634 movss [esp+eax*1+0x1C], xmm2
+        LoadSS(c, 2, R32(c.edx));  // 002A263A movss xmm2, dword ptr [edx]
+        c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 002A263E mulss xmm2, xmm1
+        LoadSS(c, 1, R32(c.esp + c.ecx * 1 + 0x10u));  // 002A2642 movss xmm1, dword ptr [esp+ecx*1+0x10]
+        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 002A2648 mulss xmm1, xmm0
+        c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[1].f[0];  // 002A264C addss xmm2, xmm1
+        W32(c.esp + c.ecx * 1 + 0x1Cu, c.xmm[2].u[0]);  // 002A2650 movss [esp+ecx*1+0x1C], xmm2
+        LoadSS(c, 0, R32(c.esp + 0x24u));  // 002A2656 movss xmm0, dword ptr [esp+0x24]
+        LoadSS(c, 1, R32(c.esp + 0x20u));  // 002A265C movss xmm1, dword ptr [esp+0x20]
+        LoadSS(c, 2, R32(c.esp + 0x1Cu));  // 002A2662 movss xmm2, dword ptr [esp+0x1C]
+    }
+    c.esi = c.esi + 1u;  // 002A2668 inc esi
+    ua = c.esi; ub = 0x3u;
+    W32(c.esp + 0x10u, c.xmm[2].u[0]);  // 002A266C movss [esp+0x10], xmm2
+    W32(c.esp + 0x14u, c.xmm[1].u[0]);  // 002A2672 movss [esp+0x14], xmm1
+    W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 002A2678 movss [esp+0x18], xmm0
+    if (int32_t(ua) < int32_t(ub)) goto loc_002A25C0;  // 002A267E jl 0x002A25C0
+    W32(c.ebx, c.xmm[2].u[0]);  // 002A2684 movss [ebx], xmm2
+    W32(c.ebx + 0x4u, c.xmm[1].u[0]);  // 002A2688 movss [ebx+0x04], xmm1
+    W32(c.ebx + 0x8u, c.xmm[0].u[0]);  // 002A268D movss [ebx+0x08], xmm0
+    c.esi = Pop(c);  // 002A2692 pop esi
+    c.esp = c.esp + 0x3Cu;  // 002A2693 add esp, 0x3C
+    return Ret(c);  // 002A2696 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(002A2560) { decomp::Vec3_RotateByAngles(ctx); }

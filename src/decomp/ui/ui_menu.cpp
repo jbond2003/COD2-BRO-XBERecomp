@@ -3401,3 +3401,288 @@ void TitleMenu_Construct(X86Context& c) {
 DECOMP_FUNC(0030F190) { decomp::UI_PresentFramesWithContent(ctx); }
 DECOMP_FUNC(003154B0) { decomp::UIPanel_DrawScene(ctx); }
 DECOMP_FUNC(00331D80) { decomp::TitleMenu_Construct(ctx); }
+
+// ---- a3 round 3 ----
+// Agent 3, round 3: game functions of 0x1E0000 and above: menu widgets: text tables, toggles and scroll quads.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r3.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// UIScroll_NudgeQuad (00310EA0): nudges a quad of a scroll menu by a step in the direction pressed and redraws it
+void UIScroll_NudgeQuad(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.esp = c.esp - 0x8u;  // 00310EA0 sub esp, 0x08
+    if (int32_t(c.ecx) >= int32_t(0xCu)) goto loc_00310F67;  // 00310EA6 jnl 0x00310F67
+    c.eax = c.ecx;  // 00310EAC mov eax, ecx
+    c.edx = int32_t(c.eax) < 0 ? 0xFFFFFFFFu : 0u;  // 00310EAE cdq
+    c.edx = c.edx & 0x3u;  // 00310EAF and edx, 0x03
+    c.eax = c.eax + c.edx;  // 00310EB2 add eax, edx
+    c.eax = uint32_t(int32_t(c.eax) >> 2u);  // 00310EB4 sar eax, 0x02
+    c.eax = c.eax + 1u;  // 00310EB7 inc eax
+    c.ecx = c.ecx & 0x80000003u;  // 00310EB8 and ecx, 0x80000003
+    if (int32_t(c.ecx) < 0) {  // 00310EBE jns 0x00310EC5
+        c.ecx = c.ecx - 1u;  // 00310EC0 dec ecx
+        c.ecx = c.ecx | 0xFFFFFFFCu;  // 00310EC1 or ecx, 0xFFFFFFFC
+        c.ecx = c.ecx + 1u;  // 00310EC4 inc ecx
+    }
+    LoadSS(c, 0, R32(c.esi + c.eax * 4 + 0x84u));  // 00310EC5 movss xmm0, dword ptr [esi+eax*4+0x84]
+    LoadSS(c, 1, R32(c.esi + c.eax * 4 + 0x94u));  // 00310ECE movss xmm1, dword ptr [esi+eax*4+0x94]
+    c.eax = R32(0x948F64u);  // 00310ED7 mov eax, [0x00948F64]
+    ua = c.eax;
+    LoadSS(c, 2, R32(0x83EB5Cu));  // 00310EDE movss xmm2, dword ptr [0x0083EB5C]
+    if (ua == 0) goto loc_00310F05;  // 00310EE6 jz 0x00310F05
+    if (c.ecx == 0) goto loc_00310EFB;  // 00310EEA jz 0x00310EFB
+    if (c.ecx == 0x2u) goto loc_00310EFB;  // 00310EEF jz 0x00310EFB
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EC78u);  // 00310EF1 addss xmm0, [0x0083EC78]
+    goto loc_00310F18;  // 00310EF9 jmp 0x00310F18
+loc_00310EFB:
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EC78u);  // 00310EFB subss xmm0, [0x0083EC78]
+    goto loc_00310F18;  // 00310F03 jmp 0x00310F18
+loc_00310F05:
+    if (c.ecx == 0) goto loc_00310F14;  // 00310F07 jz 0x00310F14
+    if (c.ecx == 0x2u) goto loc_00310F14;  // 00310F0C jz 0x00310F14
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];  // 00310F0E addss xmm0, xmm2
+    goto loc_00310F18;  // 00310F12 jmp 0x00310F18
+loc_00310F14:
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[2].f[0];  // 00310F14 subss xmm0, xmm2
+loc_00310F18:
+    ua = c.ecx; ub = 0x2u;
+    W32(c.esp, c.xmm[0].u[0]);  // 00310F1B movss [esp], xmm0
+    if (int32_t(ua) < int32_t(ub)) {  // 00310F20 jnl 0x00310F28
+        c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[2].f[0];  // 00310F22 subss xmm1, xmm2
+        goto loc_00310F2C;  // 00310F26 jmp 0x00310F2C
+    }
+    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[2].f[0];  // 00310F28 addss xmm1, xmm2
+loc_00310F2C:
+    c.ecx = R32(c.esi + c.edi * 4 + 0x6Cu);  // 00310F2C mov ecx, [esi+edi*4+0x6C]
+    c.eax = R32(c.ecx);  // 00310F30 mov eax, [ecx]
+    Push(c, 0x1u);  // 00310F32 push 0x01
+    W32(c.esp + 0x8u, c.xmm[1].u[0]);  // 00310F34 movss [esp+0x08], xmm1
+    CallAt(c, R32(c.eax + 0x34u), 0x00310F3D);  // 00310F3A call [eax+0x34]
+    c.eax = R32(c.esp + 0x4u);  // 00310F3D mov eax, [esp+0x04]
+    c.ecx = R32(c.esi + c.edi * 4 + 0x6Cu);  // 00310F41 mov ecx, [esi+edi*4+0x6C]
+    c.edx = R32(c.ecx);  // 00310F45 mov edx, [ecx]
+    Push(c, c.eax);  // 00310F47 push eax
+    c.eax = R32(c.esp + 0x4u);  // 00310F48 mov eax, [esp+0x04]
+    Push(c, c.eax);  // 00310F4C push eax
+    CallAt(c, R32(c.edx + 0x8Cu), 0x00310F53);  // 00310F4D call [edx+0x8C]
+    c.ecx = R32(c.esi + c.edi * 4 + 0x6Cu);  // 00310F53 mov ecx, [esi+edi*4+0x6C]
+    c.edx = R32(c.ecx);  // 00310F57 mov edx, [ecx]
+    CallAt(c, R32(c.edx + 0x44u), 0x00310F5C);  // 00310F59 call [edx+0x44]
+    c.ecx = R32(c.esi + c.edi * 4 + 0x6Cu);  // 00310F5C mov ecx, [esi+edi*4+0x6C]
+    c.eax = R32(c.ecx);  // 00310F60 mov eax, [ecx]
+    Push(c, 0x0u);  // 00310F62 push 0x00
+    CallAt(c, R32(c.eax + 0x34u), 0x00310F67);  // 00310F64 call [eax+0x34]
+loc_00310F67:
+    c.esp = c.esp + 0x8u;  // 00310F67 add esp, 0x08
+    return Ret(c);  // 00310F6A ret
+}
+
+// UIToggle_OnSelect (003139F0): toggles the selected option of a menu (+0x7C) and sets its colour, the highlight and refreshes the menu
+void UIToggle_OnSelect(X86Context& c) {
+    uint32_t ua = 0;
+    SetLow16(c.eax, uint32_t(R16(c.esi + 0x22u)));  // 003139F0 mov ax, word ptr [esi+0x22]
+    if (int16_t((c.eax & 0xFFFF)) < 0) goto loc_00313AA3;  // 003139F7 jl 0x00313AA3
+    if (int16_t((c.eax & 0xFFFF)) >= int16_t(0x5u)) goto loc_00313AA3;  // 00313A01 jnl 0x00313AA3
+    c.eax = uint32_t(int32_t(int16_t((c.eax & 0xFFFF))));  // 00313A07 movsx eax, ax
+    SetLow8(c.edx, uint32_t(R8(c.eax + c.esi * 1 + 0x7Cu)));  // 00313A0A mov dl, byte ptr [eax+esi*1+0x7C]
+    c.eax = c.eax + c.esi * 1 + 0x7Cu;  // 00313A0E lea eax, [eax+esi*1+0x7C]
+    SetLow8(c.ecx, ((c.edx & 0xFF) == 0) ? 1u : 0u);  // 00313A14 setz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 00313A17 mov byte ptr [eax], cl
+    c.ecx = R32(0x95F5DCu);  // 00313A19 mov ecx, [0x0095F5DC]
+    ua = c.ecx;
+    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0x22u)))));  // 00313A21 movsx eax, word ptr [esi+0x22]
+    if (ua != 0) {  // 00313A25 jz 0x00313A2B
+        if (c.eax == 0) goto loc_00313A49;  // 00313A29 jz 0x00313A49
+    }
+    SetLow8(c.ecx, uint32_t(R8(c.eax + c.esi * 1 + 0x7Cu)));  // 00313A2B mov cl, byte ptr [eax+esi*1+0x7C]
+    ua = (c.ecx & 0xFF);
+    c.ecx = 0x82C550u;  // 00313A31 mov ecx, 0x82C550
+    if (ua == 0) {  // 00313A36 jnz 0x00313A3D
+        c.ecx = 0x82C540u;  // 00313A38 mov ecx, 0x82C540
+    }
+    c.eax = R32(c.esi + c.eax * 4 + 0x3Cu);  // 00313A3D mov eax, [esi+eax*4+0x3C]
+    c.edx = R32(c.eax);  // 00313A41 mov edx, [eax]
+    Push(c, c.ecx);  // 00313A43 push ecx
+    c.ecx = c.eax;  // 00313A44 mov ecx, eax
+    CallAt(c, R32(c.edx + 0x6Cu), 0x00313A49);  // 00313A46 call [edx+0x6C]
+loc_00313A49:
+    SetLow8(c.edx, uint32_t(R8(c.esp + 0x4u)));  // 00313A49 mov dl, byte ptr [esp+0x04]
+    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0x22u)))));  // 00313A4D movsx eax, word ptr [esi+0x22]
+    LoadSS(c, 0, R32(0x83EBF8u));  // 00313A51 movss xmm0, dword ptr [0x0083EBF8]
+    c.ecx = 0u;  // 00313A59 xor ecx, ecx
+    SetLow8(c.ecx, ((c.edx & 0xFF) != 0) ? 1u : 0u);  // 00313A5D setnz cl
+    W32(c.esi + 0x88u, c.eax);  // 00313A60 mov [esi+0x88], eax
+    W32(c.esi + 0x84u, c.xmm[0].u[0]);  // 00313A66 movss [esi+0x84], xmm0
+    c.eax = c.ecx + c.eax * 2 + 0x14u;  // 00313A6E lea eax, [ecx+eax*2+0x14]
+    c.ecx = R32(c.esi + c.eax * 4);  // 00313A72 mov ecx, [esi+eax*4]
+    ua = c.ecx;
+    c.eax = c.esi + c.eax * 4;  // 00313A77 lea eax, [esi+eax*4]
+    if (ua != 0) {  // 00313A7A jz 0x00313A9C
+        c.eax = R32(c.eax);  // 00313A7C mov eax, [eax]
+        c.edx = R32(c.eax);  // 00313A7E mov edx, [eax]
+        SetLow8(c.ecx, 0xFFu);  // 00313A80 mov cl, 0xFF
+        W8(c.esp + 0x4u, uint8_t((c.ecx & 0xFF)));  // 00313A82 mov byte ptr [esp+0x04], cl
+        W8(c.esp + 0x5u, uint8_t((c.ecx & 0xFF)));  // 00313A86 mov byte ptr [esp+0x05], cl
+        W8(c.esp + 0x6u, uint8_t((c.ecx & 0xFF)));  // 00313A8A mov byte ptr [esp+0x06], cl
+        W8(c.esp + 0x7u, uint8_t((c.ecx & 0xFF)));  // 00313A8E mov byte ptr [esp+0x07], cl
+        c.ecx = R32(c.esp + 0x4u);  // 00313A92 mov ecx, [esp+0x04]
+        Push(c, c.ecx);  // 00313A96 push ecx
+        c.ecx = c.eax;  // 00313A97 mov ecx, eax
+        CallAt(c, R32(c.edx + 0x70u), 0x00313A9C);  // 00313A99 call [edx+0x70]
+    }
+    c.edx = R32(c.esi);  // 00313A9C mov edx, [esi]
+    c.ecx = c.esi;  // 00313A9E mov ecx, esi
+    CallAt(c, R32(c.edx + 0x10u), 0x00313AA3);  // 00313AA0 call [edx+0x10]
+loc_00313AA3:
+    return Ret(c, 0x4);  // 00313AA3 ret 0x04
+}
+
+// UITextTable_SelectNext (0032E180): selects the next row of a text table, playing the move sound
+void UITextTable_SelectNext(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebp);  // 0032E180 push ebp
+    c.ebp = c.esp;  // 0032E181 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 0032E183 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x28u;  // 0032E186 sub esp, 0x28
+    c.edx = R32(c.ecx + 0x20u);  // 0032E189 mov edx, [ecx+0x20]
+    c.eax = R32(c.ecx + 0x50u);  // 0032E18C mov eax, [ecx+0x50]
+    c.edx = c.edx - 1u;  // 0032E18F dec edx
+    ua = c.eax; ub = c.edx;
+    Push(c, c.esi);  // 0032E192 push esi
+    Push(c, c.edi);  // 0032E193 push edi
+    if (ua >= ub) goto loc_0032E1AC;  // 0032E194 jnb 0x0032E1AC
+    c.edx = R32(c.ecx + 0x48u);  // 0032E196 mov edx, [ecx+0x48]
+    c.esi = R32(c.ecx + 0x4Cu);  // 0032E199 mov esi, [ecx+0x4C]
+    c.eax = c.eax + 1u;  // 0032E19C inc eax
+    c.esi = c.esi + c.edx;  // 0032E19D add esi, edx
+    ua = c.eax; ub = c.esi;
+    W32(c.ecx + 0x50u, c.eax);  // 0032E1A1 mov [ecx+0x50], eax
+    if (ua < ub) goto loc_0032E1AC;  // 0032E1A4 jb 0x0032E1AC
+    c.eax = c.eax - c.edx;  // 0032E1A6 sub eax, edx
+    c.eax = c.eax + 1u;  // 0032E1A8 inc eax
+    W32(c.ecx + 0x4Cu, c.eax);  // 0032E1A9 mov [ecx+0x4C], eax
+loc_0032E1AC:
+    c.eax = R32(0x82E110u);  // 0032E1AC mov eax, [0x0082E110]
+    c.ecx = R32(0x82E114u);  // 0032E1B1 mov ecx, [0x0082E114]
+    c.edx = R32(0x82E118u);  // 0032E1B7 mov edx, [0x0082E118]
+    c.edi = R32(0x95F4C4u);  // 0032E1BD mov edi, [0x0095F4C4]
+    W32(c.esp + 0x10u, c.eax);  // 0032E1C3 mov [esp+0x10], eax
+    c.eax = R32(0x82E11Cu);  // 0032E1C7 mov eax, [0x0082E11C]
+    W32(c.esp + 0x14u, c.ecx);  // 0032E1CC mov [esp+0x14], ecx
+    c.ecx = R32(0x82E290u);  // 0032E1D0 mov ecx, [0x0082E290]
+    W32(c.esp + 0x18u, c.edx);  // 0032E1D6 mov [esp+0x18], edx
+    c.edx = R32(0x82E294u);  // 0032E1DA mov edx, [0x0082E294]
+    W32(c.esp + 0x1Cu, c.eax);  // 0032E1E0 mov [esp+0x1C], eax
+    c.eax = R32(0x82E298u);  // 0032E1E4 mov eax, [0x0082E298]
+    W32(c.esp + 0x20u, c.ecx);  // 0032E1E9 mov [esp+0x20], ecx
+    c.ecx = R32(0x82E29Cu);  // 0032E1ED mov ecx, [0x0082E29C]
+    Push(c, 0x82CBF0u);  // 0032E1F3 push 0x82CBF0
+    W32(c.esp + 0x28u, c.edx);  // 0032E1F8 mov [esp+0x28], edx
+    W32(c.esp + 0x2Cu, c.eax);  // 0032E1FC mov [esp+0x2C], eax
+    W32(c.esp + 0x30u, c.ecx);  // 0032E200 mov [esp+0x30], ecx
+    c.esi = 0u;  // 0032E204 xor esi, esi
+    CallAt(c, 0x000C5810, 0x0032E20B);  // 0032E206 call 0x000C5810
+    c.esp = c.esp + 0x4u;  // 0032E20B add esp, 0x04
+    if (c.eax != 0xFFFFFFFFu) {  // 0032E211 jz 0x0032E241
+        Push(c, 0xBF800000u);  // 0032E213 push 0xBF800000
+        Push(c, 0xBF800000u);  // 0032E218 push 0xBF800000
+        Push(c, 0xBF800000u);  // 0032E21D push 0xBF800000
+        Push(c, 0xBF800000u);  // 0032E222 push 0xBF800000
+        c.edx = c.esp + 0x20u;  // 0032E227 lea edx, [esp+0x20]
+        Push(c, c.edx);  // 0032E22B push edx
+        c.ecx = c.esp + 0x34u;  // 0032E22C lea ecx, [esp+0x34]
+        Push(c, c.ecx);  // 0032E230 push ecx
+        Push(c, c.esi);  // 0032E231 push esi
+        Push(c, 0x1u);  // 0032E232 push 0x01
+        Push(c, c.esi);  // 0032E234 push esi
+        c.edx = c.esp + 0x30u;  // 0032E235 lea edx, [esp+0x30]
+        Push(c, c.edx);  // 0032E239 push edx
+        c.ecx = c.edi;  // 0032E23A mov ecx, edi
+        CallAt(c, 0x002C30A0, 0x0032E241);  // 0032E23C call 0x002C30A0
+    }
+    c.edi = Pop(c);  // 0032E241 pop edi
+    SetLow16(c.eax, (c.eax & 0xFFFF) | 0xFFFFu);  // 0032E242 or ax, 0xFFFF
+    c.esi = Pop(c);  // 0032E246 pop esi
+    c.esp = c.ebp;  // 0032E247 mov esp, ebp
+    c.ebp = Pop(c);  // 0032E249 pop ebp
+    return Ret(c);  // 0032E24A ret
+}
+
+// UITextTable_SelectPrev (0032E250): selects the previous row of a text table, playing the move sound
+void UITextTable_SelectPrev(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebp);  // 0032E250 push ebp
+    c.ebp = c.esp;  // 0032E251 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 0032E253 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x28u;  // 0032E256 sub esp, 0x28
+    c.eax = R32(c.ecx + 0x50u);  // 0032E259 mov eax, [ecx+0x50]
+    ua = c.eax;
+    Push(c, c.esi);  // 0032E25E push esi
+    Push(c, c.edi);  // 0032E25F push edi
+    if (int32_t(ua) == 0) goto loc_0032E270;  // 0032E260 jbe 0x0032E270
+    c.edx = R32(c.ecx + 0x4Cu);  // 0032E262 mov edx, [ecx+0x4C]
+    c.eax = c.eax - 1u;  // 0032E265 dec eax
+    ua = c.eax; ub = c.edx;
+    W32(c.ecx + 0x50u, c.eax);  // 0032E268 mov [ecx+0x50], eax
+    if (ua >= ub) goto loc_0032E270;  // 0032E26B jnb 0x0032E270
+    W32(c.ecx + 0x4Cu, c.eax);  // 0032E26D mov [ecx+0x4C], eax
+loc_0032E270:
+    c.eax = R32(0x82E110u);  // 0032E270 mov eax, [0x0082E110]
+    c.ecx = R32(0x82E114u);  // 0032E275 mov ecx, [0x0082E114]
+    c.edx = R32(0x82E118u);  // 0032E27B mov edx, [0x0082E118]
+    c.edi = R32(0x95F4C4u);  // 0032E281 mov edi, [0x0095F4C4]
+    W32(c.esp + 0x10u, c.eax);  // 0032E287 mov [esp+0x10], eax
+    c.eax = R32(0x82E11Cu);  // 0032E28B mov eax, [0x0082E11C]
+    W32(c.esp + 0x14u, c.ecx);  // 0032E290 mov [esp+0x14], ecx
+    c.ecx = R32(0x82E290u);  // 0032E294 mov ecx, [0x0082E290]
+    W32(c.esp + 0x18u, c.edx);  // 0032E29A mov [esp+0x18], edx
+    c.edx = R32(0x82E294u);  // 0032E29E mov edx, [0x0082E294]
+    W32(c.esp + 0x1Cu, c.eax);  // 0032E2A4 mov [esp+0x1C], eax
+    c.eax = R32(0x82E298u);  // 0032E2A8 mov eax, [0x0082E298]
+    W32(c.esp + 0x20u, c.ecx);  // 0032E2AD mov [esp+0x20], ecx
+    c.ecx = R32(0x82E29Cu);  // 0032E2B1 mov ecx, [0x0082E29C]
+    Push(c, 0x82CBF0u);  // 0032E2B7 push 0x82CBF0
+    W32(c.esp + 0x28u, c.edx);  // 0032E2BC mov [esp+0x28], edx
+    W32(c.esp + 0x2Cu, c.eax);  // 0032E2C0 mov [esp+0x2C], eax
+    W32(c.esp + 0x30u, c.ecx);  // 0032E2C4 mov [esp+0x30], ecx
+    c.esi = 0u;  // 0032E2C8 xor esi, esi
+    CallAt(c, 0x000C5810, 0x0032E2CF);  // 0032E2CA call 0x000C5810
+    c.esp = c.esp + 0x4u;  // 0032E2CF add esp, 0x04
+    if (c.eax != 0xFFFFFFFFu) {  // 0032E2D5 jz 0x0032E305
+        Push(c, 0xBF800000u);  // 0032E2D7 push 0xBF800000
+        Push(c, 0xBF800000u);  // 0032E2DC push 0xBF800000
+        Push(c, 0xBF800000u);  // 0032E2E1 push 0xBF800000
+        Push(c, 0xBF800000u);  // 0032E2E6 push 0xBF800000
+        c.edx = c.esp + 0x20u;  // 0032E2EB lea edx, [esp+0x20]
+        Push(c, c.edx);  // 0032E2EF push edx
+        c.ecx = c.esp + 0x34u;  // 0032E2F0 lea ecx, [esp+0x34]
+        Push(c, c.ecx);  // 0032E2F4 push ecx
+        Push(c, c.esi);  // 0032E2F5 push esi
+        Push(c, 0x1u);  // 0032E2F6 push 0x01
+        Push(c, c.esi);  // 0032E2F8 push esi
+        c.edx = c.esp + 0x30u;  // 0032E2F9 lea edx, [esp+0x30]
+        Push(c, c.edx);  // 0032E2FD push edx
+        c.ecx = c.edi;  // 0032E2FE mov ecx, edi
+        CallAt(c, 0x002C30A0, 0x0032E305);  // 0032E300 call 0x002C30A0
+    }
+    c.edi = Pop(c);  // 0032E305 pop edi
+    SetLow16(c.eax, (c.eax & 0xFFFF) | 0xFFFFu);  // 0032E306 or ax, 0xFFFF
+    c.esi = Pop(c);  // 0032E30A pop esi
+    c.esp = c.ebp;  // 0032E30B mov esp, ebp
+    c.ebp = Pop(c);  // 0032E30D pop ebp
+    return Ret(c);  // 0032E30E ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00310EA0) { decomp::UIScroll_NudgeQuad(ctx); }
+DECOMP_FUNC(003139F0) { decomp::UIToggle_OnSelect(ctx); }
+DECOMP_FUNC(0032E180) { decomp::UITextTable_SelectNext(ctx); }
+DECOMP_FUNC(0032E250) { decomp::UITextTable_SelectPrev(ctx); }
