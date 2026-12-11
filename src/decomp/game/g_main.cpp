@@ -23384,3 +23384,36 @@ loc_002607EB:
 
 DECOMP_FUNC(002520F0) { decomp::Player_FindMountTrigger(ctx); }
 DECOMP_FUNC(00260480) { decomp::Vehicle_ExitPlayer(ctx); }
+
+// ---- a1 round 7 ----
+// Agent 1, round 7: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// WaitTilOutputInst2_str_str_DeletingDtor (00029130): a waittill output instance's deleting destructor: its two script strings released and, when the flag argument asks, the object freed (SmallHeap_Free)
+void WaitTilOutputInst2_str_str_DeletingDtor(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 00029130 push esi
+    c.esi = c.ecx;  // 00029131 mov esi, ecx
+    c.ecx = c.esi + 0x10u;  // 00029133 lea ecx, [esi+0x10]
+    CallAt(c, 0x0011D640, 0x0002913B);  // 00029136 call 0x0011D640
+    c.ecx = c.esi + 0xCu;  // 0002913B lea ecx, [esi+0x0C]
+    CallAt(c, 0x0011D640, 0x00029143);  // 0002913E call 0x0011D640
+    ua = uint32_t(R8(c.esp + 0x8u)); ub = 0x1u;
+    W32(c.esi, 0x7F48C4u);  // 00029148 mov dword ptr [esi], 0x7F48C4
+    if ((ua & ub) != 0) {  // 0002914E jz 0x0002915C
+        c.ecx = R32(0x95F574u);  // 00029150 mov ecx, [0x0095F574]
+        Push(c, c.esi);  // 00029156 push esi
+        CallAt(c, 0x00044910, 0x0002915C);  // 00029157 call 0x00044910
+    }
+    c.eax = c.esi;  // 0002915C mov eax, esi
+    c.esi = Pop(c);  // 0002915E pop esi
+    return Ret(c, 0x4);  // 0002915F ret 0x04
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00029130) { decomp::WaitTilOutputInst2_str_str_DeletingDtor(ctx); }

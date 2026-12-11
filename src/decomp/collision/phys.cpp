@@ -19683,3 +19683,32 @@ DECOMP_FUNC(000BF4F0) { decomp::Mat3_Orthonormalize(ctx); }
 DECOMP_FUNC(000C0CA0) { decomp::PhysContact_ComputeEffectiveMass(ctx); }
 DECOMP_FUNC(000C17A0) { decomp::PhysObject1c0_PredictTransform(ctx); }
 DECOMP_FUNC(000C1B30) { decomp::PhysBody_IntegrateAngular(ctx); }
+
+// ---- a1 round 7 ----
+// Agent 1, round 7: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// Phys_DestroyWorld (000B41A0): the physics world destroyed (PhysWorld_Destroy), its block freed (Mem_AlignedFree) and the world pointers (0x90A87C to 0x90A884) cleared
+void Phys_DestroyWorld(X86Context& c) {
+    goto loc_000BEE40;  // 000B41A0 jmp 0x000BEE40
+loc_000BEE40:
+    c.ecx = R32(0x90A87Cu);  // 000BEE40 mov ecx, [0x0090A87C]
+    CallAt(c, 0x000C2A40, 0x000BEE4B);  // 000BEE46 call 0x000C2A40
+    c.eax = R32(0x90A87Cu);  // 000BEE4B mov eax, [0x0090A87C]
+    Push(c, c.eax);  // 000BEE50 push eax
+    CallAt(c, 0x000939B0, 0x000BEE56);  // 000BEE51 call 0x000939B0
+    c.eax = 0u;  // 000BEE56 xor eax, eax
+    c.esp = c.esp + 0x4u;  // 000BEE58 add esp, 0x04
+    W32(0x90A87Cu, c.eax);  // 000BEE5B mov [0x0090A87C], eax
+    W32(0x90A880u, c.eax);  // 000BEE60 mov [0x0090A880], eax
+    W32(0x90A884u, c.eax);  // 000BEE65 mov [0x0090A884], eax
+    return Ret(c);  // 000BEE6A ret
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(000B41A0) { decomp::Phys_DestroyWorld(ctx); }

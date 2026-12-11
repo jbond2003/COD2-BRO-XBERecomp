@@ -18884,3 +18884,47 @@ loc_0002A0DC:
 DECOMP_FUNC(0001D9D0) { decomp::ScrRecordA0_Clear(ctx); }
 DECOMP_FUNC(00022460) { decomp::StdTree_BuyHeadNode2C(ctx); }
 DECOMP_FUNC(00029FF0) { decomp::Quat_RotationBetween(ctx); }
+
+// ---- a1 round 7 ----
+// Agent 1, round 7: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// PakRender_Shutdown (00023E00): the pak renderer's console command removed (Cmd_RemoveCommand) and its two buffers freed (Z_Free)
+void PakRender_Shutdown(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(0x95F638u);  // 00023E00 mov eax, [0x0095F638]
+    Push(c, c.esi);  // 00023E05 push esi
+    Push(c, c.edi);  // 00023E06 push edi
+    c.edi = 0u;  // 00023E07 xor edi, edi
+    ua = c.eax; ub = c.edi;
+    c.esi = c.eax;  // 00023E0B mov esi, eax
+    if (ua != ub) {  // 00023E0D jz 0x00023E43
+        Push(c, 0x8383A0u);  // 00023E0F push 0x8383A0
+        CallAt(c, 0x002B1DC0, 0x00023E19);  // 00023E14 call 0x002B1DC0
+        c.eax = R32(0x95F608u);  // 00023E19 mov eax, [0x0095F608]
+        c.esp = c.esp + 0x4u;  // 00023E1E add esp, 0x04
+        ua = c.eax; ub = c.edi;
+        W32(0x95F60Cu, c.edi);  // 00023E23 mov [0x0095F60C], edi
+        W32(0x95F608u, c.edi);  // 00023E29 mov [0x0095F608], edi
+        if (ua != ub) {  // 00023E2F jz 0x00023E3A
+            Push(c, c.eax);  // 00023E31 push eax
+            CallAt(c, 0x000428D0, 0x00023E37);  // 00023E32 call 0x000428D0
+            c.esp = c.esp + 0x4u;  // 00023E37 add esp, 0x04
+        }
+        Push(c, c.esi);  // 00023E3A push esi
+        CallAt(c, 0x000428D0, 0x00023E40);  // 00023E3B call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00023E40 add esp, 0x04
+    }
+    W32(0x95F638u, c.edi);  // 00023E43 mov [0x0095F638], edi
+    c.edi = Pop(c);  // 00023E49 pop edi
+    c.esi = Pop(c);  // 00023E4A pop esi
+    return Ret(c);  // 00023E4B ret
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00023E00) { decomp::PakRender_Shutdown(ctx); }
