@@ -1,7 +1,7 @@
 // cases for agent 3's large functions (0x1E0000 and above, 300+ instructions), each building what its function reads.
 DT_FN(00214050) DT_FN(002144F0) DT_FN(00260B60) DT_FN(00266650)
 DT_FN(0026C010) DT_FN(00250340) DT_FN(002EB610)
-DT_FN(00286DA0) DT_FN(002D14B0)
+DT_FN(00286DA0) DT_FN(002D14B0) DT_FN(0022CA00)
 
 DT_SUITE(a3_large) {
     using namespace dt;
@@ -366,5 +366,18 @@ DT_SUITE(a3_large) {
             if (Rand() % 2) WF(mesh + 0x1C, 100);
         }
         DT_CASE(c, base, 002D14B0);
+    }
+
+    for (int k = 0; k < 300; k++) {
+        // Ragdoll_BodyMatrixFromBone: the body (axes +0x70.., offset +0xA0, point +0x20) and the bone and body matrices
+        // it points to (+8, +0xC), sometimes the same one; floats with odd values now and then
+        Reset();
+        const uint32_t body = Buf(0xC0), bone = Buf(0x40), mat = Rand() % 6 ? Buf(0x40) : bone;
+        const auto Fl = [] { return Rand() % 12 ? RandF(-50, 50) : Rand() % 2 ? OddFloat() : 0.0f; };
+        for (uint32_t o = 0; o < 0xC0; o += 4) WF(body + o, Fl());
+        for (uint32_t o = 0; o < 0x40; o += 4) WF(bone + o, Fl());
+        W32(body + 8, bone), W32(body + 0xC, mat);
+        Frame(c, live, {body});
+        DT_CASE(c, base, 0022CA00);
     }
 }

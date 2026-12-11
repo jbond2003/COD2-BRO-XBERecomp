@@ -68,7 +68,6 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x00326F20 | FE_SetupBonusCharactersMenu | 433 | builds the bonus characters menu: allocates texts and quads |
 | 0x00328210 | FE_SetupControllerConfigMenu | 393 | builds the controller config menu: allocates texts |
 | 0x00332390 | UIPicture_LoadMesh | 532 | loads a UI picture's mesh: allocates quads |
-| 0x0022CA00 | FUN_0022ca00 | 341 | SIMD ragdoll maths |
 | 0x001AF0A0 | BroScr_Traverse_2 | 303 | a long run of script imports and anim calls through slots and fields |
 | 0x001AF480 | BroScr_Traverse_3 | 303 | a long run of script imports and anim calls through slots and fields |
 | 0x001AF860 | BroScr_Traverse_4 | 303 | a long run of script imports and anim calls through slots and fields |
