@@ -26,7 +26,6 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x0020D430 | Actor_UpdateAimBlend | 397 | an actor's aim blend: anim tree creation and weights |
 | 0x0020DA90 | FUN_0020da90 | 426 | capsule and point traces for the ground tilt, through cached candidates |
 | 0x0020ED10 | ActorMove_StepSlideMove | 407 | an actor's step and slide move: repeated capsule traces |
-| 0x00210150 | G_ComputeGroundTilt | 343 | an entity's ground tilt from several capsule traces |
 | 0x00212A20 | Actor_MoveOutOfTheWay | 511 | an actor stepping aside: root anim delta, random choices and movement runs |
 | 0x00213850 | Path_StartLookahead | 353 | a path's first lookahead point along its segments |
 | 0x0021A260 | Actor_MoveAlongPath | 449 | moves an actor along its path: lookahead, movement runs and path ends |

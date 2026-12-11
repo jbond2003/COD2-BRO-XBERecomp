@@ -1,7 +1,7 @@
 // cases for agent 3's large functions (0x1E0000 and above, 300+ instructions), each building what its function reads.
 DT_FN(00214050) DT_FN(002144F0) DT_FN(00260B60) DT_FN(00266650)
 DT_FN(0026C010) DT_FN(00250340) DT_FN(002EB610)
-DT_FN(00286DA0) DT_FN(002D14B0) DT_FN(0022CA00)
+DT_FN(00286DA0) DT_FN(002D14B0) DT_FN(0022CA00) DT_FN(00210150)
 
 DT_SUITE(a3_large) {
     using namespace dt;
@@ -379,5 +379,33 @@ DT_SUITE(a3_large) {
         W32(body + 8, bone), W32(body + 0xC, mat);
         Frame(c, live, {body});
         DT_CASE(c, base, 0022CA00);
+    }
+
+    for (int k = 0; k < 400; k++) {
+        // G_ComputeGroundTilt: the origin (esi), the ground entity handle (a live entity in the table at 0x97A968 with
+        // a matching use count, or not), the mask, the yaw and the three outs (some null); the entity's collision
+        // model and cached bounds; the stand-ins answer in call order (the cell check, the candidate filter, ...);
+        // the frame below the entry (the 0x18D8 bytes _chkstk makes) filled with floats for the traces' results
+        Reset();
+        const uint32_t idx = Rand() % 4 ? Rand() % 0x540 : Pick({0x540u, 0xFFFu, Rand() % 0x1000});
+        Keep k1(0x0097A968 + (idx & 0xFFF) * 8, 8), k2(0x0098F1F0, 0x14);
+        const uint32_t ent = Buf(0x460), org = Buf(16), outs = Buf(16), use = Rand() % 4;
+        if (idx < 0x540) W32(0x0097A968 + idx * 8, Rand() % 6 ? ent : 0), W32(0x0097A96C + idx * 8, Rand() % 6 ? use : use + 1);
+        for (uint32_t a = 0; a < 3; a++) WF(org + a * 4, RandF(-500, 500));
+        W32(ent + 0x450, Rand() % 6 ? Rand() | 1 : 0), W32(ent + 0x454, Rand() % 6 ? Rand() | 1 : 0);
+        for (uint32_t a = 0; a < 4; a++) {
+            const float o = a < 3 ? kernel::G<float>(org + a * 4) : 0.0f, r = Rand() % 2 ? 200.0f : RandF(0, 40);
+            WF(ent + 0x430 + a * 4, o - r + RandF(-20, 20)), WF(ent + 0x440 + a * 4, o + r + RandF(-20, 20));
+        }
+        W32(0x0098F200, Rand() % 2), WF(0x0098F1F0, RandF(-30, 30));
+        for (uint32_t a = 0; a < 3; a++) W32(outs + a * 4, Rand());
+        g_seq = {uint32_t(Rand() % 4 ? 0 : 1)};
+        for (int i = 0; i < 8; i++) g_seq.push_back(Pick({0u, 1u, Rand()}));
+        Frame(c, live, {idx | use << 12, Rand(), Bits(RandF(-180, 180)), Rand() % 6 ? outs : 0,
+                        Rand() % 6 ? outs + 4 : 0, Rand() % 6 ? outs + 8 : 0});
+        c.esi = org;
+        for (uint32_t a = c.esp - 0x1A00; a < c.esp; a += 4)
+            WF(a, Rand() % 3 ? RandF(-1, 2) : Rand() % 2 ? 1.0f : RandF(-600, 600));
+        DT_CASE(c, base, 00210150);
     }
 }
