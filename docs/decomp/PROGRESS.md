@@ -9637,6 +9637,7 @@
 | PhysContact_ComputeEffectiveMass (a contact's effective mass along its normal from both bodies' inverse mass and inverse inertia (PhysBody_MulInvInertia) (ret 4)) | 0x000C0CA0 | collision/phys.cpp | instruction by instruction (drafted by draft.py, reviewed); made-up cases (a1_r5.h) 60, all identical, 2/2 branch directions; branch search (autotest.py) 2/2 directions, 42 cases, all identical; not reached in play |
 | PhysObject1c0_PredictTransform (an object's next frame: its position moved by its velocity and its rotation by its angular velocity (Mat34_FromRotationVector)) | 0x000C17A0 | collision/phys.cpp | instruction by instruction (drafted by draft.py, reviewed); made-up cases (a1_r5.h) 60, all identical, no branches; branch search (autotest.py) 41 cases, all identical; not reached in play |
 | PhysBody_IntegrateAngular (a body's angular step: its angular momentum through its inertia (PhysBody_InertiaDivide), the rotation turned (Mat34_FromRotationVector), the inertia recomputed (PhysBody_InertiaTimes) and the rotation orthonormalized (Mat3_Orthonormalize)) | 0x000C1B30 | collision/phys.cpp | instruction by instruction (drafted by draft.py, reviewed); made-up cases (a1_r5.h) 60, all identical, 2/2 branch directions; branch search (autotest.py) 2/2 directions, 42 cases, all identical; not reached in play |
+| Vehicle_UpdateEngineSound (a vehicle's engine idle and drive levels and their sound loops, turret turning sounds and a pending one-shot effect) | 0x00266650 | game/g_vehicle.cpp | play (10 ok); hand cases a3_large (300 ok, 56/56 directions); autotest 56/56, 63 ok |
 
 ## Log
 
@@ -10141,3 +10142,4 @@ Large (a3L, 2026-12-11): Path_TryDodge 0x214050 (hand cases 200, autotest 23/24)
 Large (a3L, 2026-12-11): Path_BuildFromNodes 0x2144F0 (hand cases 300, 69/70 directions, autotest 53).
 Large (a3L, 2026-12-11): Vehicle_UpdateTurretAim 0x260B60 (play 10 calls, hand cases 300, autotest 46).
 Small (a1 r5, 2026-12-11): 73 functions 0x1D9D0-0x16F650 (physics joints/contacts/bodies, oriented box queries, quaternion and matrix helpers, vehicle death/init and setup scripts).
+Large (a3L, 2026-12-11): Vehicle_UpdateEngineSound 0x266650 (play 10 calls, hand cases 300, 56/56 directions, autotest 63).

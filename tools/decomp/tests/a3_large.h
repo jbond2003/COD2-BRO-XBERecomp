@@ -1,5 +1,5 @@
 // cases for agent 3's large functions (0x1E0000 and above, 300+ instructions), each building what its function reads.
-DT_FN(00214050) DT_FN(002144F0) DT_FN(00260B60)
+DT_FN(00214050) DT_FN(002144F0) DT_FN(00260B60) DT_FN(00266650)
 
 DT_SUITE(a3_large) {
     using namespace dt;
@@ -126,5 +126,32 @@ DT_SUITE(a3_large) {
         }
         DT_CASE(c, base, 00260B60);
         g_force = false;
+    }
+
+    for (int k = 0; k < 300; k++) {
+        // Vehicle_UpdateEngineSound: the frame time (eax), the vehicle entity (ebx) and its info (+0x248): the levels
+        // often 0, 1 or near them, the loops' handles -1 or live, the aim state 0-3
+        Reset();
+        const uint32_t slot = Rand() % 8;
+        Keep k1(0x00950A28 + slot * 4, 4);
+        {
+            const uint32_t ent = Buf(0x400), info = Buf(0x400);
+            W32(0x00950A28 + slot * 4, Rand());
+            W16(info + 0x178, uint16_t(slot));
+            W32(ent + 0x248, info);
+            W32(ent + 0x1A0, Rand() % 4 ? Rand() : 0);
+            WF(ent + 0x2FC, Rand() % 2 ? RandF(0, 0.99f) : RandF(0, 30));
+            for (uint32_t o = 0x110; o < 0x11C; o += 4) WF(info + o, Rand() % 2 ? RandF(-0.5f, 0.5f) : RandF(-30, 30));
+            for (uint32_t o = 0x23C; o <= 0x240; o += 4)
+                WF(info + o, Rand() % 3 ? RandF(-1.5f, 1.5f) : Rand() % 2 ? 0.0f : Rand() % 2 ? 1.0f : OddFloat());
+            W8(info + 0x238, uint8_t(Rand() % 2));
+            W32(info + 0x200, Rand() % 4 ? 1 : 0);
+            for (uint32_t o = 0x20C; o <= 0x218; o += 4) W32(info + o, Rand() % 2 ? 0xFFFFFFFFu : Rand() % 64);
+            W32(info + 0x18C, Rand() % 4);
+            W32(info + 0x330, Rand() % 2 ? 0 : 1 + Rand() % 4), W32(info + 0x334, Rand());
+            Frame(c, live, {});
+            c.eax = Pick({0u, 16u, 33u, 50u, 100u, Rand() % 1000}), c.ebx = ent;
+        }
+        DT_CASE(c, base, 00266650);
     }
 }
