@@ -37483,3 +37483,13691 @@ void BroScr_BipodGunnerStateMain(X86Context& c) {
 DECOMP_FUNC(001E1B80) { decomp::BroScr_SpawnGlobalAmbient(ctx); }
 DECOMP_FUNC(001E1F60) { decomp::BroScr_SpawnerFinishSpawn(ctx); }
 DECOMP_FUNC(001E3430) { decomp::BroScr_BipodGunnerStateMain(ctx); }
+
+// ---- a2 round 7 ----
+// agent 2, round 7: mission script and anim script functions of 50 to 160 instructions (0x180020-0x1de980): pose
+// moves and stance transitions, anim sets and idle twitches, cover and turret helpers, spawner death and mission
+// fail checks, sound helpers, per-team values and hash map lookups, from drafts of tools/decomp/draft.py, each
+// reviewed against the game's listing (the copies of one shape compared with each other). Names follow Ghidra's
+// list of the game; the two it does not name are named from what they do. The jump table of
+// BroScr_ApplyAnimCommand is a switch on its four entries. Checked with made-up cases (tools/decomp/tests/a2_r7.h),
+// autotest.py and in play where reached. Written register for register (src/decomp/regs.h), as the rounds above.
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// st(i) of the x87 stack
+inline double& ST_a2_r7(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+// fstp dword [a]: st0 stored as a float and popped
+inline void FstpF_a2_r7(X86Context& c, uint32_t a) {
+    kernel::G<float>(a) = float(ST_a2_r7(c, 0));
+    x87_pop(c);
+}
+// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
+// bit 1 is always set, sf and af clear)
+inline uint32_t LahfOf_a2_r7(double a, double b) {
+    const bool un = a != a || b != b;
+    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
+}
+// the parity flag: set when the low byte of a result has an even number of bits set
+inline bool EvenParity_a2_r7(uint32_t v) {
+    v &= 0xFF;
+    v ^= v >> 4;
+    v ^= v >> 2;
+    v ^= v >> 1;
+    return !(v & 1);
+}
+
+// BroScr_AnimFaceWaitOnNotify (0019E1A0): (self): in a C++ exception frame, ends on death and 0x6730ae8; waits for the
+// notify string, then (unless it is the string at 0x825ea8) sets field 0x1cc76848 and notifies
+void BroScr_AnimFaceWaitOnNotify(X86Context& c) {
+    c.eax = R32(c.fs_base);  // 0019E1A0 mov eax, fs:[0x00000000]
+    Push(c, 0xFFFFFFFFu);  // 0019E1A6 push 0xFFFFFFFF
+    Push(c, 0x36FF71u);  // 0019E1A8 push 0x36FF71
+    Push(c, c.eax);  // 0019E1AD push eax
+    W32(c.fs_base, c.esp);  // 0019E1AE mov fs:[0x00000000], esp
+    Push(c, c.esi);  // 0019E1B5 push esi
+    c.esi = R32(c.esp + 0x14u);  // 0019E1B6 mov esi, [esp+0x14]
+    Push(c, 0x6730AE8u);  // 0019E1BA push 0x6730AE8
+    Push(c, c.esi);  // 0019E1BF push esi
+    W32(c.esp + 0x14u, 0x0u);  // 0019E1C0 mov dword ptr [esp+0x14], 0x00
+    CallAt(c, R32(0x922188u), 0x0019E1CE);  // 0019E1C8 call [0x00922188]
+    c.eax = R32(c.esp + 0x28u);  // 0019E1CE mov eax, [esp+0x28]
+    Push(c, c.eax);  // 0019E1D2 push eax
+    Push(c, c.esi);  // 0019E1D3 push esi
+    CallAt(c, R32(0x922188u), 0x0019E1DA);  // 0019E1D4 call [0x00922188]
+    c.ecx = c.esp + 0x28u;  // 0019E1DA lea ecx, [esp+0x28]
+    Push(c, c.ecx);  // 0019E1DE push ecx
+    c.edx = c.esp + 0x28u;  // 0019E1DF lea edx, [esp+0x28]
+    Push(c, c.edx);  // 0019E1E3 push edx
+    CallAt(c, 0x0011D8B0, 0x0019E1E9);  // 0019E1E4 call 0x0011D8B0
+    c.eax = R32(c.eax);  // 0019E1E9 mov eax, [eax]
+    c.esp = c.esp + 0x18u;  // 0019E1EB add esp, 0x18
+    Push(c, c.eax);  // 0019E1EE push eax
+    Push(c, c.ecx);  // 0019E1EF push ecx
+    c.eax = c.esp;  // 0019E1F0 mov eax, esp
+    W32(c.esp + 0x28u, c.esp);  // 0019E1F2 mov [esp+0x28], esp
+    W32(c.eax, c.esi);  // 0019E1F6 mov [eax], esi
+    CallAt(c, 0x0011E570, 0x0019E1FD);  // 0019E1F8 call 0x0011E570
+    c.esp = c.esp + 0x8u;  // 0019E1FD add esp, 0x08
+    Push(c, 0x825EA8u);  // 0019E200 push 0x825EA8
+    Push(c, c.esi);  // 0019E205 push esi
+    CallAt(c, 0x0011DB20, 0x0019E20B);  // 0019E206 call 0x0011DB20
+    c.esp = c.esp + 0x4u;  // 0019E20B add esp, 0x04
+    if (c.eax == 0) {  // 0019E210 jnz 0x0019E217
+        c.eax = 0x922E94u;  // 0019E212 mov eax, 0x922E94
+    }
+    Push(c, 0x1CC76848u);  // 0019E217 push 0x1CC76848
+    c.ecx = c.eax;  // 0019E21C mov ecx, eax
+    CallAt(c, 0x00458DA0, 0x0019E223);  // 0019E21E call 0x00458DA0
+    c.ecx = c.eax;  // 0019E223 mov ecx, eax
+    CallAt(c, 0x0011DD20, 0x0019E22A);  // 0019E225 call 0x0011DD20
+    c.ecx = R32(c.esp + 0x1Cu);  // 0019E22A mov ecx, [esp+0x1C]
+    Push(c, c.ecx);  // 0019E22E push ecx
+    Push(c, c.esi);  // 0019E22F push esi
+    CallAt(c, R32(0x9221A4u), 0x0019E236);  // 0019E230 call [0x009221A4]
+    c.esp = c.esp + 0x8u;  // 0019E236 add esp, 0x08
+    c.ecx = c.esp + 0x18u;  // 0019E239 lea ecx, [esp+0x18]
+    W32(c.esp + 0xCu, 0xFFFFFFFFu);  // 0019E23D mov dword ptr [esp+0x0C], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x0019E24A);  // 0019E245 call 0x0011D640
+    c.ecx = R32(c.esp + 0x4u);  // 0019E24A mov ecx, [esp+0x04]
+    W32(c.fs_base, c.ecx);  // 0019E24E mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 0019E255 pop esi
+    c.esp = c.esp + 0xCu;  // 0019E256 add esp, 0x0C
+    return Ret(c);  // 0019E259 ret
+}
+
+// BroScr_GetCoverLeftAnimSet (001AC2C0): (out, ent): out = the cover anim set of this side by the actor's weapon class
+// (0x1a0f70) and its stance ([0x922dc0]), else the default set
+void BroScr_GetCoverLeftAnimSet(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 001AC2C0 push esi
+    c.esi = R32(c.esp + 0x8u);  // 001AC2C1 mov esi, [esp+0x08]
+    Push(c, c.ecx);  // 001AC2C5 push ecx
+    c.eax = c.esp;  // 001AC2C6 mov eax, esp
+    W32(c.eax, c.esi);  // 001AC2C8 mov [eax], esi
+    c.eax = c.esp + 0xCu;  // 001AC2CA lea eax, [esp+0x0C]
+    Push(c, c.eax);  // 001AC2CE push eax
+    CallAt(c, 0x001A0F70, 0x001AC2D4);  // 001AC2CF call 0x001A0F70
+    c.eax = R32(c.esp + 0x10u);  // 001AC2D4 mov eax, [esp+0x10]
+    c.esp = c.esp + 0x8u;  // 001AC2D8 add esp, 0x08
+    if (c.eax == 0xA39D17DDu) {  // 001AC2E0 jnz 0x001AC2E9
+        c.eax = 0x9232B8u;  // 001AC2E2 mov eax, 0x9232B8
+        c.esi = Pop(c);  // 001AC2E7 pop esi
+        return Ret(c);  // 001AC2E8 ret
+    }
+    if (c.eax == 0xE6A85D8Cu) {  // 001AC2EE jnz 0x001AC30F
+        Push(c, c.esi);  // 001AC2F0 push esi
+        CallAt(c, R32(0x922DC0u), 0x001AC2F7);  // 001AC2F1 call [0x00922DC0]
+        c.esp = c.esp + 0x4u;  // 001AC2F7 add esp, 0x04
+        if (c.eax == 0x70B89A4u) {  // 001AC2FF jnz 0x001AC308
+            c.eax = 0x923188u;  // 001AC301 mov eax, 0x923188
+            c.esi = Pop(c);  // 001AC306 pop esi
+            return Ret(c);  // 001AC307 ret
+        }
+        c.eax = 0x923350u;  // 001AC308 mov eax, 0x923350
+        c.esi = Pop(c);  // 001AC30D pop esi
+        return Ret(c);  // 001AC30E ret
+    }
+    Push(c, c.ecx);  // 001AC30F push ecx
+    c.eax = c.esp;  // 001AC310 mov eax, esp
+    W32(c.eax, c.esi);  // 001AC312 mov [eax], esi
+    CallAt(c, 0x00191D10, 0x001AC319);  // 001AC314 call 0x00191D10
+    c.ecx = R32(c.eax);  // 001AC319 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001AC31B add esp, 0x04
+    ua = c.ecx; ub = 0x61u;
+    Push(c, c.esi);  // 001AC321 push esi
+    if (ua == ub) {  // 001AC322 jnz 0x001AC342
+        CallAt(c, R32(0x922DC0u), 0x001AC32A);  // 001AC324 call [0x00922DC0]
+        c.esp = c.esp + 0x4u;  // 001AC32A add esp, 0x04
+        if (c.eax == 0x70B89A4u) {  // 001AC332 jnz 0x001AC33B
+            c.eax = 0x923220u;  // 001AC334 mov eax, 0x923220
+            c.esi = Pop(c);  // 001AC339 pop esi
+            return Ret(c);  // 001AC33A ret
+        }
+        c.eax = 0x923480u;  // 001AC33B mov eax, 0x923480
+        c.esi = Pop(c);  // 001AC340 pop esi
+        return Ret(c);  // 001AC341 ret
+    }
+    CallAt(c, R32(0x922DC0u), 0x001AC348);  // 001AC342 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001AC348 add esp, 0x04
+    ua = c.eax; ub = 0x70B89A4u;
+    c.eax = 0x9235B0u;  // 001AC350 mov eax, 0x9235B0
+    if (ua != ub) {  // 001AC355 jz 0x001AC35C
+        c.eax = 0x9233E8u;  // 001AC357 mov eax, 0x9233E8
+    }
+    c.esi = Pop(c);  // 001AC35C pop esi
+    return Ret(c);  // 001AC35D ret
+}
+
+// BroScr_GetCoverRightAnimSet (001AC360): (out, ent): out = the cover anim set of this side by the actor's weapon class
+// (0x1a0f70) and its stance ([0x922dc0]), else the default set
+void BroScr_GetCoverRightAnimSet(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 001AC360 push esi
+    c.esi = R32(c.esp + 0x8u);  // 001AC361 mov esi, [esp+0x08]
+    Push(c, c.ecx);  // 001AC365 push ecx
+    c.eax = c.esp;  // 001AC366 mov eax, esp
+    W32(c.eax, c.esi);  // 001AC368 mov [eax], esi
+    c.eax = c.esp + 0xCu;  // 001AC36A lea eax, [esp+0x0C]
+    Push(c, c.eax);  // 001AC36E push eax
+    CallAt(c, 0x001A0F70, 0x001AC374);  // 001AC36F call 0x001A0F70
+    c.eax = R32(c.esp + 0x10u);  // 001AC374 mov eax, [esp+0x10]
+    c.esp = c.esp + 0x8u;  // 001AC378 add esp, 0x08
+    if (c.eax == 0xA39D17DDu) {  // 001AC380 jnz 0x001AC389
+        c.eax = 0x923518u;  // 001AC382 mov eax, 0x923518
+        c.esi = Pop(c);  // 001AC387 pop esi
+        return Ret(c);  // 001AC388 ret
+    }
+    if (c.eax == 0xE6A85D8Cu) {  // 001AC38E jnz 0x001AC3AF
+        Push(c, c.esi);  // 001AC390 push esi
+        CallAt(c, R32(0x922DC0u), 0x001AC397);  // 001AC391 call [0x00922DC0]
+        c.esp = c.esp + 0x4u;  // 001AC397 add esp, 0x04
+        if (c.eax == 0x70B89A4u) {  // 001AC39F jnz 0x001AC3A8
+            c.eax = 0x923648u;  // 001AC3A1 mov eax, 0x923648
+            c.esi = Pop(c);  // 001AC3A6 pop esi
+            return Ret(c);  // 001AC3A7 ret
+        }
+        c.eax = 0x922F08u;  // 001AC3A8 mov eax, 0x922F08
+        c.esi = Pop(c);  // 001AC3AD pop esi
+        return Ret(c);  // 001AC3AE ret
+    }
+    Push(c, c.ecx);  // 001AC3AF push ecx
+    c.eax = c.esp;  // 001AC3B0 mov eax, esp
+    W32(c.eax, c.esi);  // 001AC3B2 mov [eax], esi
+    CallAt(c, 0x00191D10, 0x001AC3B9);  // 001AC3B4 call 0x00191D10
+    c.ecx = R32(c.eax);  // 001AC3B9 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001AC3BB add esp, 0x04
+    ua = c.ecx; ub = 0x61u;
+    Push(c, c.esi);  // 001AC3C1 push esi
+    if (ua == ub) {  // 001AC3C2 jnz 0x001AC3E2
+        CallAt(c, R32(0x922DC0u), 0x001AC3CA);  // 001AC3C4 call [0x00922DC0]
+        c.esp = c.esp + 0x4u;  // 001AC3CA add esp, 0x04
+        if (c.eax == 0x70B89A4u) {  // 001AC3D2 jnz 0x001AC3DB
+            c.eax = 0x9230F0u;  // 001AC3D4 mov eax, 0x9230F0
+            c.esi = Pop(c);  // 001AC3D9 pop esi
+            return Ret(c);  // 001AC3DA ret
+        }
+        c.eax = 0x923058u;  // 001AC3DB mov eax, 0x923058
+        c.esi = Pop(c);  // 001AC3E0 pop esi
+        return Ret(c);  // 001AC3E1 ret
+    }
+    CallAt(c, R32(0x922DC0u), 0x001AC3E8);  // 001AC3E2 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001AC3E8 add esp, 0x04
+    ua = c.eax; ub = 0x70B89A4u;
+    c.eax = 0x922FC0u;  // 001AC3F0 mov eax, 0x922FC0
+    if (ua != ub) {  // 001AC3F5 jz 0x001AC3FC
+        c.eax = 0x923708u;  // 001AC3F7 mov eax, 0x923708
+    }
+    c.esi = Pop(c);  // 001AC3FC pop esi
+    return Ret(c);  // 001AC3FD ret
+}
+
+// BroScr_DecrementAiSizeOnDeath (0019BAB0): (self): waits for death, then lowers the int field 0x97c82b3d (the ai size)
+// and notifies 0xddc0d6b6 when it reaches 0 or below
+void BroScr_DecrementAiSizeOnDeath(X86Context& c) {
+    Push(c, c.esi);  // 0019BAB0 push esi
+    Push(c, c.edi);  // 0019BAB1 push edi
+    c.eax = 0x6730AE8u;  // 0019BAB2 mov eax, 0x6730AE8
+    Push(c, c.eax);  // 0019BAB7 push eax
+    Push(c, c.ecx);  // 0019BAB8 push ecx
+    c.ecx = R32(c.esp + 0x18u);  // 0019BAB9 mov ecx, [esp+0x18]
+    c.eax = c.esp;  // 0019BABD mov eax, esp
+    W32(c.eax, c.ecx);  // 0019BABF mov [eax], ecx
+    CallAt(c, 0x0011E570, 0x0019BAC6);  // 0019BAC1 call 0x0011E570
+    c.edi = R32(c.esp + 0x14u);  // 0019BAC6 mov edi, [esp+0x14]
+    Push(c, c.edi);  // 0019BACA push edi
+    CallAt(c, 0x0011DB20, 0x0019BAD0);  // 0019BACB call 0x0011DB20
+    c.esi = c.eax;  // 0019BAD0 mov esi, eax
+    c.esp = c.esp + 0xCu;  // 0019BAD2 add esp, 0x0C
+    if (c.esi == 0) {  // 0019BAD7 jnz 0x0019BADE
+        c.esi = 0x922E94u;  // 0019BAD9 mov esi, 0x922E94
+    }
+    Push(c, 0x97C82B3Du);  // 0019BADE push 0x97C82B3D
+    c.ecx = c.esi;  // 0019BAE3 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0019BAEA);  // 0019BAE5 call 0x0011DB70
+    if (c.eax == 0) {  // 0019BAEC jnz 0x0019BB00
+        c.eax = R32(0x922EC0u);  // 0019BAEE mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0019BAF3 push eax
+        Push(c, 0x97C82B3Du);  // 0019BAF4 push 0x97C82B3D
+        c.ecx = c.esi;  // 0019BAF9 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0019BB00);  // 0019BAFB call 0x0011EA10
+    }
+    c.esi = R32(c.eax);  // 0019BB00 mov esi, [eax]
+    c.esi = c.esi - 1u;  // 0019BB02 dec esi
+    Push(c, c.edi);  // 0019BB03 push edi
+    W32(c.eax, c.esi);  // 0019BB04 mov [eax], esi
+    CallAt(c, 0x0011DB20, 0x0019BB0B);  // 0019BB06 call 0x0011DB20
+    c.esi = c.eax;  // 0019BB0B mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0019BB0D add esp, 0x04
+    if (c.esi == 0) {  // 0019BB12 jnz 0x0019BB19
+        c.esi = 0x922E94u;  // 0019BB14 mov esi, 0x922E94
+    }
+    Push(c, 0x97C82B3Du);  // 0019BB19 push 0x97C82B3D
+    c.ecx = c.esi;  // 0019BB1E mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0019BB25);  // 0019BB20 call 0x0011DB70
+    if (c.eax == 0) {  // 0019BB27 jnz 0x0019BB3B
+        c.eax = R32(0x922EC0u);  // 0019BB29 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0019BB2E push eax
+        Push(c, 0x97C82B3Du);  // 0019BB2F push 0x97C82B3D
+        c.ecx = c.esi;  // 0019BB34 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0019BB3B);  // 0019BB36 call 0x0011EA10
+    }
+    if (int32_t(R32(c.eax)) <= int32_t(0x0u)) {  // 0019BB3E jnle 0x0019BB4F
+        Push(c, 0xDDC0D6B6u);  // 0019BB40 push 0xDDC0D6B6
+        Push(c, c.edi);  // 0019BB45 push edi
+        CallAt(c, R32(0x9221A4u), 0x0019BB4C);  // 0019BB46 call [0x009221A4]
+        c.esp = c.esp + 0x8u;  // 0019BB4C add esp, 0x08
+    }
+    c.edi = Pop(c);  // 0019BB4F pop edi
+    c.esi = Pop(c);  // 0019BB50 pop esi
+    return Ret(c);  // 0019BB51 ret
+}
+
+// BroScr_LookAtUntilKillAnimscript_1 (001B6DC0): (self, ent): the look-at thread started (0x52d0f0 or 0x52ced0), ends
+// on 0x6730ae8 and its note, waits, then stops looking (0x19e2d0) unless field 0x747cde6c is set
+void BroScr_LookAtUntilKillAnimscript_1(X86Context& c) {
+    Push(c, c.esi);  // 001B6DC0 push esi
+    c.esi = R32(c.esp + 0x8u);  // 001B6DC1 mov esi, [esp+0x08]
+    Push(c, c.edi);  // 001B6DC5 push edi
+    c.eax = c.esp + 0x10u;  // 001B6DC6 lea eax, [esp+0x10]
+    Push(c, c.eax);  // 001B6DCA push eax
+    Push(c, c.ecx);  // 001B6DCB push ecx
+    c.eax = c.esp;  // 001B6DCC mov eax, esp
+    Push(c, 0x1ABC70u);  // 001B6DCE push 0x1ABC70
+    Push(c, 0x0u);  // 001B6DD3 push 0x00
+    Push(c, 0x0u);  // 001B6DD5 push 0x00
+    Push(c, 0x0u);  // 001B6DD7 push 0x00
+    Push(c, 0x0u);  // 001B6DD9 push 0x00
+    W32(c.eax, c.esi);  // 001B6DDB mov [eax], esi
+    CallAt(c, 0x0052D0F0, 0x001B6DE2);  // 001B6DDD call 0x0052D0F0
+    Push(c, 0x6730AE8u);  // 001B6DE2 push 0x6730AE8
+    Push(c, c.esi);  // 001B6DE7 push esi
+    CallAt(c, R32(0x922188u), 0x001B6DEE);  // 001B6DE8 call [0x00922188]
+    Push(c, 0xA538F810u);  // 001B6DEE push 0xA538F810
+    Push(c, c.esi);  // 001B6DF3 push esi
+    CallAt(c, R32(0x922188u), 0x001B6DFA);  // 001B6DF4 call [0x00922188]
+    c.esp = c.esp + 0x2Cu;  // 001B6DFA add esp, 0x2C
+    c.eax = 0x7B4E7F7u;  // 001B6DFD mov eax, 0x7B4E7F7
+    Push(c, c.eax);  // 001B6E02 push eax
+    Push(c, c.ecx);  // 001B6E03 push ecx
+    c.eax = c.esp;  // 001B6E04 mov eax, esp
+    W32(c.eax, c.esi);  // 001B6E06 mov [eax], esi
+    CallAt(c, 0x0011E570, 0x001B6E0D);  // 001B6E08 call 0x0011E570
+    Push(c, 0xA538F810u);  // 001B6E0D push 0xA538F810
+    Push(c, c.esi);  // 001B6E12 push esi
+    CallAt(c, R32(0x9221A4u), 0x001B6E19);  // 001B6E13 call [0x009221A4]
+    Push(c, c.esi);  // 001B6E19 push esi
+    CallAt(c, 0x0011DB20, 0x001B6E1F);  // 001B6E1A call 0x0011DB20
+    c.edi = c.eax;  // 001B6E1F mov edi, eax
+    c.esp = c.esp + 0x14u;  // 001B6E21 add esp, 0x14
+    if (c.edi == 0) {  // 001B6E26 jnz 0x001B6E2D
+        c.edi = 0x922E94u;  // 001B6E28 mov edi, 0x922E94
+    }
+    Push(c, 0x747CDE6Cu);  // 001B6E2D push 0x747CDE6C
+    c.ecx = c.edi;  // 001B6E32 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001B6E39);  // 001B6E34 call 0x0011DB70
+    if (c.eax == 0) {  // 001B6E3B jnz 0x001B6E4F
+        c.eax = R32(0x922EC0u);  // 001B6E3D mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 001B6E42 push eax
+        Push(c, 0x747CDE6Cu);  // 001B6E43 push 0x747CDE6C
+        c.ecx = c.edi;  // 001B6E48 mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001B6E4F);  // 001B6E4A call 0x0011EA10
+    }
+    c.ecx = R32(c.eax);  // 001B6E4F mov ecx, [eax]
+    if (c.ecx == R32(c.esp + 0x10u)) {  // 001B6E55 jnz 0x001B6E64
+        Push(c, c.ecx);  // 001B6E57 push ecx
+        c.eax = c.esp;  // 001B6E58 mov eax, esp
+        W32(c.eax, c.esi);  // 001B6E5A mov [eax], esi
+        CallAt(c, 0x0019E2D0, 0x001B6E61);  // 001B6E5C call 0x0019E2D0
+        c.esp = c.esp + 0x4u;  // 001B6E61 add esp, 0x04
+    }
+    c.edi = Pop(c);  // 001B6E64 pop edi
+    c.esi = Pop(c);  // 001B6E65 pop esi
+    return Ret(c);  // 001B6E66 ret
+}
+
+// BroScr_LookAtUntilKillAnimscript_2 (001B6E70): (self, ent): the look-at thread started (0x52d0f0 or 0x52ced0), ends
+// on 0x6730ae8 and its note, waits, then stops looking (0x19e2d0) unless field 0x747cde6c is set
+void BroScr_LookAtUntilKillAnimscript_2(X86Context& c) {
+    Push(c, c.esi);  // 001B6E70 push esi
+    c.esi = R32(c.esp + 0x8u);  // 001B6E71 mov esi, [esp+0x08]
+    Push(c, c.edi);  // 001B6E75 push edi
+    c.eax = c.esp + 0x10u;  // 001B6E76 lea eax, [esp+0x10]
+    Push(c, c.eax);  // 001B6E7A push eax
+    Push(c, c.ecx);  // 001B6E7B push ecx
+    c.eax = c.esp;  // 001B6E7C mov eax, esp
+    Push(c, 0x1ABD00u);  // 001B6E7E push 0x1ABD00
+    Push(c, 0x0u);  // 001B6E83 push 0x00
+    Push(c, 0x0u);  // 001B6E85 push 0x00
+    Push(c, 0x0u);  // 001B6E87 push 0x00
+    Push(c, 0x0u);  // 001B6E89 push 0x00
+    W32(c.eax, c.esi);  // 001B6E8B mov [eax], esi
+    CallAt(c, 0x0052D0F0, 0x001B6E92);  // 001B6E8D call 0x0052D0F0
+    Push(c, 0x6730AE8u);  // 001B6E92 push 0x6730AE8
+    Push(c, c.esi);  // 001B6E97 push esi
+    CallAt(c, R32(0x922188u), 0x001B6E9E);  // 001B6E98 call [0x00922188]
+    Push(c, 0x671C92D3u);  // 001B6E9E push 0x671C92D3
+    Push(c, c.esi);  // 001B6EA3 push esi
+    CallAt(c, R32(0x922188u), 0x001B6EAA);  // 001B6EA4 call [0x00922188]
+    c.esp = c.esp + 0x2Cu;  // 001B6EAA add esp, 0x2C
+    c.eax = 0x7B4E7F7u;  // 001B6EAD mov eax, 0x7B4E7F7
+    Push(c, c.eax);  // 001B6EB2 push eax
+    Push(c, c.ecx);  // 001B6EB3 push ecx
+    c.eax = c.esp;  // 001B6EB4 mov eax, esp
+    W32(c.eax, c.esi);  // 001B6EB6 mov [eax], esi
+    CallAt(c, 0x0011E570, 0x001B6EBD);  // 001B6EB8 call 0x0011E570
+    Push(c, 0x671C92D3u);  // 001B6EBD push 0x671C92D3
+    Push(c, c.esi);  // 001B6EC2 push esi
+    CallAt(c, R32(0x9221A4u), 0x001B6EC9);  // 001B6EC3 call [0x009221A4]
+    Push(c, c.esi);  // 001B6EC9 push esi
+    CallAt(c, 0x0011DB20, 0x001B6ECF);  // 001B6ECA call 0x0011DB20
+    c.edi = c.eax;  // 001B6ECF mov edi, eax
+    c.esp = c.esp + 0x14u;  // 001B6ED1 add esp, 0x14
+    if (c.edi == 0) {  // 001B6ED6 jnz 0x001B6EDD
+        c.edi = 0x922E94u;  // 001B6ED8 mov edi, 0x922E94
+    }
+    Push(c, 0x747CDE6Cu);  // 001B6EDD push 0x747CDE6C
+    c.ecx = c.edi;  // 001B6EE2 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001B6EE9);  // 001B6EE4 call 0x0011DB70
+    if (c.eax == 0) {  // 001B6EEB jnz 0x001B6EFF
+        c.eax = R32(0x922EC0u);  // 001B6EED mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 001B6EF2 push eax
+        Push(c, 0x747CDE6Cu);  // 001B6EF3 push 0x747CDE6C
+        c.ecx = c.edi;  // 001B6EF8 mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001B6EFF);  // 001B6EFA call 0x0011EA10
+    }
+    c.ecx = R32(c.eax);  // 001B6EFF mov ecx, [eax]
+    if (c.ecx == R32(c.esp + 0x10u)) {  // 001B6F05 jnz 0x001B6F14
+        Push(c, c.ecx);  // 001B6F07 push ecx
+        c.eax = c.esp;  // 001B6F08 mov eax, esp
+        W32(c.eax, c.esi);  // 001B6F0A mov [eax], esi
+        CallAt(c, 0x0019E2D0, 0x001B6F11);  // 001B6F0C call 0x0019E2D0
+        c.esp = c.esp + 0x4u;  // 001B6F11 add esp, 0x04
+    }
+    c.edi = Pop(c);  // 001B6F14 pop edi
+    c.esi = Pop(c);  // 001B6F15 pop esi
+    return Ret(c);  // 001B6F16 ret
+}
+
+// BroScr_WoundedWalkLoop (001A2450): (self): the wounded walk: the pose by field 0xb7f3f874 ([0x922dc4]), the anim
+// refreshed (0x1a00c0) and the walk knob set through [0x9225d8], then a wait (tail jump 0x11e4f0)
+void BroScr_WoundedWalkLoop(X86Context& c) {
+    Push(c, c.esi);  // 001A2450 push esi
+    c.esi = R32(c.esp + 0x8u);  // 001A2451 mov esi, [esp+0x08]
+    Push(c, c.edi);  // 001A2455 push edi
+    Push(c, c.esi);  // 001A2456 push esi
+    CallAt(c, R32(0x922DC0u), 0x001A245D);  // 001A2457 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001A245D add esp, 0x04
+    if (c.eax != 0x19669CD9u) goto loc_001A24C3;  // 001A2465 jnz 0x001A24C3
+    Push(c, c.esi);  // 001A2467 push esi
+    CallAt(c, 0x0011DB20, 0x001A246D);  // 001A2468 call 0x0011DB20
+    c.edi = c.eax;  // 001A246D mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001A246F add esp, 0x04
+    if (c.edi == 0) {  // 001A2474 jnz 0x001A247B
+        c.edi = 0x922E94u;  // 001A2476 mov edi, 0x922E94
+    }
+    Push(c, 0xB7F3F874u);  // 001A247B push 0xB7F3F874
+    c.ecx = c.edi;  // 001A2480 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001A2487);  // 001A2482 call 0x0011DB70
+    if (c.eax == 0) {  // 001A2489 jnz 0x001A249D
+        c.eax = R32(0x922EB4u);  // 001A248B mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001A2490 push eax
+        Push(c, 0xB7F3F874u);  // 001A2491 push 0xB7F3F874
+        c.ecx = c.edi;  // 001A2496 mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001A249D);  // 001A2498 call 0x0011EA10
+    }
+    c.eax = R32(c.eax);  // 001A249D mov eax, [eax]
+    if (c.eax == 0x6088A8Cu) goto loc_001A24B4;  // 001A24A4 jz 0x001A24B4
+    if (c.eax == 0x68698D3u) goto loc_001A24B4;  // 001A24AB jz 0x001A24B4
+    Push(c, 0x70B89A4u);  // 001A24AD push 0x70B89A4
+    goto loc_001A24B9;  // 001A24B2 jmp 0x001A24B9
+loc_001A24B4:
+    Push(c, 0xC1165808u);  // 001A24B4 push 0xC1165808
+loc_001A24B9:
+    Push(c, c.esi);  // 001A24B9 push esi
+    CallAt(c, R32(0x922DC4u), 0x001A24C0);  // 001A24BA call [0x00922DC4]
+    c.esp = c.esp + 0x8u;  // 001A24C0 add esp, 0x08
+loc_001A24C3:
+    c.eax = 0x3A09EBu;  // 001A24C3 mov eax, 0x3A09EB
+    Push(c, c.eax);  // 001A24C8 push eax
+    c.ecx = 0x70B89A4u;  // 001A24C9 mov ecx, 0x70B89A4
+    Push(c, c.ecx);  // 001A24CE push ecx
+    Push(c, c.ecx);  // 001A24CF push ecx
+    c.eax = c.esp;  // 001A24D0 mov eax, esp
+    W32(c.eax, c.esi);  // 001A24D2 mov [eax], esi
+    CallAt(c, 0x001A00C0, 0x001A24D9);  // 001A24D4 call 0x001A00C0
+    c.eax = R32(0x8CF780u);  // 001A24D9 mov eax, [0x008CF780]
+    Push(c, 0x0u);  // 001A24DE push 0x00
+    Push(c, 0x3F800000u);  // 001A24E0 push 0x3F800000
+    Push(c, 0x3DCCCCCDu);  // 001A24E5 push 0x3DCCCCCD
+    Push(c, 0x3F800000u);  // 001A24EA push 0x3F800000
+    Push(c, c.eax);  // 001A24EF push eax
+    Push(c, c.esi);  // 001A24F0 push esi
+    CallAt(c, R32(0x9225D8u), 0x001A24F7);  // 001A24F1 call [0x009225D8]
+    c.esp = c.esp + 0x24u;  // 001A24F7 add esp, 0x24
+    c.edi = Pop(c);  // 001A24FA pop edi
+    c.esi = Pop(c);  // 001A24FB pop esi
+    W32(c.esp + 0x4u, 0x41200000u);  // 001A24FC mov dword ptr [esp+0x04], 0x41200000
+    return Jump(c, 0x0011E4F0);  // 001A2504 jmp 0x0011E4F0
+}
+
+// HashMap_Index_5 (00180020): (key; thiscall): hash map operator[]: the bucket of the key found (0x17cb40), else a node
+// inserted (0x17e3e0, 0x17eb20, 0x17fc80) in a C++ exception frame; ret 4
+void HashMap_Index_5(X86Context& c) {
+    c.eax = R32(c.fs_base);  // 00180020 mov eax, fs:[0x00000000]
+    Push(c, 0xFFFFFFFFu);  // 00180026 push 0xFFFFFFFF
+    Push(c, 0x36F870u);  // 00180028 push 0x36F870
+    Push(c, c.eax);  // 0018002D push eax
+    W32(c.fs_base, c.esp);  // 0018002E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x5Cu;  // 00180035 sub esp, 0x5C
+    Push(c, c.esi);  // 00180038 push esi
+    Push(c, c.edi);  // 00180039 push edi
+    c.edi = R32(c.esp + 0x74u);  // 0018003A mov edi, [esp+0x74]
+    Push(c, c.edi);  // 0018003E push edi
+    c.eax = c.esp + 0x78u;  // 0018003F lea eax, [esp+0x78]
+    Push(c, c.eax);  // 00180043 push eax
+    c.esi = c.ecx;  // 00180044 mov esi, ecx
+    CallAt(c, 0x0017CB40, 0x0018004B);  // 00180046 call 0x0017CB40
+    c.eax = R32(c.esi + 0x8u);  // 0018004B mov eax, [esi+0x08]
+    c.ecx = R32(c.esp + 0x74u);  // 0018004E mov ecx, [esp+0x74]
+    if (c.ecx == c.eax) {  // 00180054 jnz 0x001800D2
+        c.ecx = c.esp + 0x74u;  // 00180056 lea ecx, [esp+0x74]
+        Push(c, c.ecx);  // 0018005A push ecx
+        c.edx = c.esp + 0x78u;  // 0018005B lea edx, [esp+0x78]
+        Push(c, c.edx);  // 0018005F push edx
+        c.ecx = c.esp + 0x18u;  // 00180060 lea ecx, [esp+0x18]
+        CallAt(c, 0x0017E3E0, 0x00180069);  // 00180064 call 0x0017E3E0
+        c.eax = R32(c.edi);  // 00180069 mov eax, [edi]
+        c.ecx = c.esp + 0x10u;  // 0018006B lea ecx, [esp+0x10]
+        Push(c, c.ecx);  // 0018006F push ecx
+        c.ecx = c.esp + 0x40u;  // 00180070 lea ecx, [esp+0x40]
+        W32(c.esp + 0x70u, 0x0u);  // 00180074 mov dword ptr [esp+0x70], 0x00
+        W32(c.esp + 0x3Cu, c.eax);  // 0018007C mov [esp+0x3C], eax
+        CallAt(c, 0x0017EB20, 0x00180085);  // 00180080 call 0x0017EB20
+        c.edx = c.esp + 0x38u;  // 00180085 lea edx, [esp+0x38]
+        Push(c, c.edx);  // 00180089 push edx
+        c.eax = c.esp + 0xCu;  // 0018008A lea eax, [esp+0x0C]
+        Push(c, c.eax);  // 0018008E push eax
+        c.ecx = c.esi;  // 0018008F mov ecx, esi
+        W8(c.esp + 0x74u, uint8_t(0x1u));  // 00180091 mov byte ptr [esp+0x74], 0x01
+        CallAt(c, 0x0017FC80, 0x0018009B);  // 00180096 call 0x0017FC80
+        c.esi = R32(c.eax);  // 0018009B mov esi, [eax]
+        c.ecx = c.esp + 0x3Cu;  // 0018009D lea ecx, [esp+0x3C]
+        W8(c.esp + 0x6Cu, uint8_t(0x0u));  // 001800A1 mov byte ptr [esp+0x6C], 0x00
+        CallAt(c, 0x00460F10, 0x001800AB);  // 001800A6 call 0x00460F10
+        c.ecx = c.esp + 0x10u;  // 001800AB lea ecx, [esp+0x10]
+        W32(c.esp + 0x6Cu, 0xFFFFFFFFu);  // 001800AF mov dword ptr [esp+0x6C], 0xFFFFFFFF
+        CallAt(c, 0x00460F10, 0x001800BC);  // 001800B7 call 0x00460F10
+        c.edi = Pop(c);  // 001800BC pop edi
+        c.eax = c.esi + 0xCu;  // 001800BD lea eax, [esi+0x0C]
+        c.esi = Pop(c);  // 001800C0 pop esi
+        c.ecx = R32(c.esp + 0x5Cu);  // 001800C1 mov ecx, [esp+0x5C]
+        W32(c.fs_base, c.ecx);  // 001800C5 mov fs:[0x00000000], ecx
+        c.esp = c.esp + 0x68u;  // 001800CC add esp, 0x68
+        return Ret(c, 0x4);  // 001800CF ret 0x04
+    }
+    c.eax = c.ecx + 0xCu;  // 001800D2 lea eax, [ecx+0x0C]
+    c.ecx = R32(c.esp + 0x64u);  // 001800D5 mov ecx, [esp+0x64]
+    c.edi = Pop(c);  // 001800D9 pop edi
+    c.esi = Pop(c);  // 001800DA pop esi
+    W32(c.fs_base, c.ecx);  // 001800DB mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x68u;  // 001800E2 add esp, 0x68
+    return Ret(c, 0x4);  // 001800E5 ret 0x04
+}
+
+// HashMap_Index_8 (00180890): (key; thiscall): hash map operator[] of this value type: the bucket found (0x17cb40),
+// else a node made (0x17f020, 0x180380) and inserted; ret 4
+void HashMap_Index_8(X86Context& c) {
+    c.eax = R32(c.fs_base);  // 00180890 mov eax, fs:[0x00000000]
+    Push(c, 0xFFFFFFFFu);  // 00180896 push 0xFFFFFFFF
+    Push(c, 0x36F8F0u);  // 00180898 push 0x36F8F0
+    Push(c, c.eax);  // 0018089D push eax
+    W32(c.fs_base, c.esp);  // 0018089E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x24u;  // 001808A5 sub esp, 0x24
+    Push(c, c.esi);  // 001808A8 push esi
+    Push(c, c.edi);  // 001808A9 push edi
+    c.edi = R32(c.esp + 0x3Cu);  // 001808AA mov edi, [esp+0x3C]
+    Push(c, c.edi);  // 001808AE push edi
+    c.eax = c.esp + 0x40u;  // 001808AF lea eax, [esp+0x40]
+    Push(c, c.eax);  // 001808B3 push eax
+    c.esi = c.ecx;  // 001808B4 mov esi, ecx
+    CallAt(c, 0x0017CB40, 0x001808BB);  // 001808B6 call 0x0017CB40
+    c.eax = R32(c.esi + 0x8u);  // 001808BB mov eax, [esi+0x08]
+    c.ecx = R32(c.esp + 0x3Cu);  // 001808BE mov ecx, [esp+0x3C]
+    if (c.ecx == c.eax) {  // 001808C4 jnz 0x00180935
+        Push(c, c.ebx);  // 001808C6 push ebx
+        c.ebx = 0u;  // 001808C7 xor ebx, ebx
+        W32(c.esp + 0x14u, c.ebx);  // 001808C9 mov [esp+0x14], ebx
+        W32(c.esp + 0x18u, c.ebx);  // 001808CD mov [esp+0x18], ebx
+        W32(c.esp + 0x1Cu, c.ebx);  // 001808D1 mov [esp+0x1C], ebx
+        c.ecx = R32(c.edi);  // 001808D5 mov ecx, [edi]
+        c.edx = c.esp + 0x14u;  // 001808D7 lea edx, [esp+0x14]
+        W32(c.esp + 0x20u, c.ecx);  // 001808DB mov [esp+0x20], ecx
+        Push(c, c.edx);  // 001808DF push edx
+        c.ecx = c.esp + 0x28u;  // 001808E0 lea ecx, [esp+0x28]
+        W32(c.esp + 0x3Cu, c.ebx);  // 001808E4 mov [esp+0x3C], ebx
+        W32(c.esp + 0x28u, c.ebx);  // 001808E8 mov [esp+0x28], ebx
+        W32(c.esp + 0x2Cu, c.ebx);  // 001808EC mov [esp+0x2C], ebx
+        W32(c.esp + 0x30u, c.ebx);  // 001808F0 mov [esp+0x30], ebx
+        CallAt(c, 0x0017F020, 0x001808F9);  // 001808F4 call 0x0017F020
+        c.eax = c.esp + 0x20u;  // 001808F9 lea eax, [esp+0x20]
+        Push(c, c.eax);  // 001808FD push eax
+        c.ecx = c.esp + 0x10u;  // 001808FE lea ecx, [esp+0x10]
+        Push(c, c.ecx);  // 00180902 push ecx
+        c.ecx = c.esi;  // 00180903 mov ecx, esi
+        W8(c.esp + 0x40u, uint8_t(0x1u));  // 00180905 mov byte ptr [esp+0x40], 0x01
+        CallAt(c, 0x00180380, 0x0018090F);  // 0018090A call 0x00180380
+        c.esi = R32(c.eax);  // 0018090F mov esi, [eax]
+        c.ecx = c.esp + 0x20u;  // 00180911 lea ecx, [esp+0x20]
+        W8(c.esp + 0x38u, uint8_t((c.ebx & 0xFF)));  // 00180915 mov byte ptr [esp+0x38], bl
+        CallAt(c, 0x00460370, 0x0018091E);  // 00180919 call 0x00460370
+        c.ebx = Pop(c);  // 0018091E pop ebx
+        c.edi = Pop(c);  // 0018091F pop edi
+        c.eax = c.esi + 0xCu;  // 00180920 lea eax, [esi+0x0C]
+        c.esi = Pop(c);  // 00180923 pop esi
+        c.ecx = R32(c.esp + 0x24u);  // 00180924 mov ecx, [esp+0x24]
+        W32(c.fs_base, c.ecx);  // 00180928 mov fs:[0x00000000], ecx
+        c.esp = c.esp + 0x30u;  // 0018092F add esp, 0x30
+        return Ret(c, 0x4);  // 00180932 ret 0x04
+    }
+    c.eax = c.ecx + 0xCu;  // 00180935 lea eax, [ecx+0x0C]
+    c.ecx = R32(c.esp + 0x2Cu);  // 00180938 mov ecx, [esp+0x2C]
+    c.edi = Pop(c);  // 0018093C pop edi
+    c.esi = Pop(c);  // 0018093D pop esi
+    W32(c.fs_base, c.ecx);  // 0018093E mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x30u;  // 00180945 add esp, 0x30
+    return Ret(c, 0x4);  // 00180948 ret 0x04
+}
+
+// HashMap_Index_9 (00180950): (key; thiscall): hash map operator[] of this value type: the bucket found (0x17cb40),
+// else a node made (0x17f020, 0x180380) and inserted; ret 4
+void HashMap_Index_9(X86Context& c) {
+    c.eax = R32(c.fs_base);  // 00180950 mov eax, fs:[0x00000000]
+    Push(c, 0xFFFFFFFFu);  // 00180956 push 0xFFFFFFFF
+    Push(c, 0x36F910u);  // 00180958 push 0x36F910
+    Push(c, c.eax);  // 0018095D push eax
+    W32(c.fs_base, c.esp);  // 0018095E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x24u;  // 00180965 sub esp, 0x24
+    Push(c, c.esi);  // 00180968 push esi
+    Push(c, c.edi);  // 00180969 push edi
+    c.edi = R32(c.esp + 0x3Cu);  // 0018096A mov edi, [esp+0x3C]
+    Push(c, c.edi);  // 0018096E push edi
+    c.eax = c.esp + 0x40u;  // 0018096F lea eax, [esp+0x40]
+    Push(c, c.eax);  // 00180973 push eax
+    c.esi = c.ecx;  // 00180974 mov esi, ecx
+    CallAt(c, 0x0017CB40, 0x0018097B);  // 00180976 call 0x0017CB40
+    c.eax = R32(c.esi + 0x8u);  // 0018097B mov eax, [esi+0x08]
+    c.ecx = R32(c.esp + 0x3Cu);  // 0018097E mov ecx, [esp+0x3C]
+    if (c.ecx == c.eax) {  // 00180984 jnz 0x001809F5
+        Push(c, c.ebx);  // 00180986 push ebx
+        c.ebx = 0u;  // 00180987 xor ebx, ebx
+        W32(c.esp + 0x14u, c.ebx);  // 00180989 mov [esp+0x14], ebx
+        W32(c.esp + 0x18u, c.ebx);  // 0018098D mov [esp+0x18], ebx
+        W32(c.esp + 0x1Cu, c.ebx);  // 00180991 mov [esp+0x1C], ebx
+        c.ecx = R32(c.edi);  // 00180995 mov ecx, [edi]
+        c.edx = c.esp + 0x14u;  // 00180997 lea edx, [esp+0x14]
+        W32(c.esp + 0x20u, c.ecx);  // 0018099B mov [esp+0x20], ecx
+        Push(c, c.edx);  // 0018099F push edx
+        c.ecx = c.esp + 0x28u;  // 001809A0 lea ecx, [esp+0x28]
+        W32(c.esp + 0x3Cu, c.ebx);  // 001809A4 mov [esp+0x3C], ebx
+        W32(c.esp + 0x28u, c.ebx);  // 001809A8 mov [esp+0x28], ebx
+        W32(c.esp + 0x2Cu, c.ebx);  // 001809AC mov [esp+0x2C], ebx
+        W32(c.esp + 0x30u, c.ebx);  // 001809B0 mov [esp+0x30], ebx
+        CallAt(c, 0x0017F230, 0x001809B9);  // 001809B4 call 0x0017F230
+        c.eax = c.esp + 0x20u;  // 001809B9 lea eax, [esp+0x20]
+        Push(c, c.eax);  // 001809BD push eax
+        c.ecx = c.esp + 0x10u;  // 001809BE lea ecx, [esp+0x10]
+        Push(c, c.ecx);  // 001809C2 push ecx
+        c.ecx = c.esi;  // 001809C3 mov ecx, esi
+        W8(c.esp + 0x40u, uint8_t(0x1u));  // 001809C5 mov byte ptr [esp+0x40], 0x01
+        CallAt(c, 0x001805D0, 0x001809CF);  // 001809CA call 0x001805D0
+        c.esi = R32(c.eax);  // 001809CF mov esi, [eax]
+        c.ecx = c.esp + 0x20u;  // 001809D1 lea ecx, [esp+0x20]
+        W8(c.esp + 0x38u, uint8_t((c.ebx & 0xFF)));  // 001809D5 mov byte ptr [esp+0x38], bl
+        CallAt(c, 0x004610E0, 0x001809DE);  // 001809D9 call 0x004610E0
+        c.ebx = Pop(c);  // 001809DE pop ebx
+        c.edi = Pop(c);  // 001809DF pop edi
+        c.eax = c.esi + 0xCu;  // 001809E0 lea eax, [esi+0x0C]
+        c.esi = Pop(c);  // 001809E3 pop esi
+        c.ecx = R32(c.esp + 0x24u);  // 001809E4 mov ecx, [esp+0x24]
+        W32(c.fs_base, c.ecx);  // 001809E8 mov fs:[0x00000000], ecx
+        c.esp = c.esp + 0x30u;  // 001809EF add esp, 0x30
+        return Ret(c, 0x4);  // 001809F2 ret 0x04
+    }
+    c.eax = c.ecx + 0xCu;  // 001809F5 lea eax, [ecx+0x0C]
+    c.ecx = R32(c.esp + 0x2Cu);  // 001809F8 mov ecx, [esp+0x2C]
+    c.edi = Pop(c);  // 001809FC pop edi
+    c.esi = Pop(c);  // 001809FD pop esi
+    W32(c.fs_base, c.ecx);  // 001809FE mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x30u;  // 00180A05 add esp, 0x30
+    return Ret(c, 0x4);  // 00180A08 ret 0x04
+}
+
+// HashMap_Index_7 (001810A0): (key; thiscall): hash map operator[]: the bucket of the key found (0x17cb40), else a node
+// inserted (0x17e3e0, 0x17eb20, 0x17fc80) in a C++ exception frame; ret 4
+void HashMap_Index_7(X86Context& c) {
+    c.eax = R32(c.fs_base);  // 001810A0 mov eax, fs:[0x00000000]
+    Push(c, 0xFFFFFFFFu);  // 001810A6 push 0xFFFFFFFF
+    Push(c, 0x36F990u);  // 001810A8 push 0x36F990
+    Push(c, c.eax);  // 001810AD push eax
+    W32(c.fs_base, c.esp);  // 001810AE mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x5Cu;  // 001810B5 sub esp, 0x5C
+    Push(c, c.esi);  // 001810B8 push esi
+    Push(c, c.edi);  // 001810B9 push edi
+    c.edi = R32(c.esp + 0x74u);  // 001810BA mov edi, [esp+0x74]
+    Push(c, c.edi);  // 001810BE push edi
+    c.eax = c.esp + 0x78u;  // 001810BF lea eax, [esp+0x78]
+    Push(c, c.eax);  // 001810C3 push eax
+    c.esi = c.ecx;  // 001810C4 mov esi, ecx
+    CallAt(c, 0x0017CB40, 0x001810CB);  // 001810C6 call 0x0017CB40
+    c.eax = R32(c.esi + 0x8u);  // 001810CB mov eax, [esi+0x08]
+    c.ecx = R32(c.esp + 0x74u);  // 001810CE mov ecx, [esp+0x74]
+    if (c.ecx == c.eax) {  // 001810D4 jnz 0x00181152
+        c.ecx = c.esp + 0x74u;  // 001810D6 lea ecx, [esp+0x74]
+        Push(c, c.ecx);  // 001810DA push ecx
+        c.edx = c.esp + 0x78u;  // 001810DB lea edx, [esp+0x78]
+        Push(c, c.edx);  // 001810DF push edx
+        c.ecx = c.esp + 0x18u;  // 001810E0 lea ecx, [esp+0x18]
+        CallAt(c, 0x0017FED0, 0x001810E9);  // 001810E4 call 0x0017FED0
+        c.eax = R32(c.edi);  // 001810E9 mov eax, [edi]
+        c.ecx = c.esp + 0x10u;  // 001810EB lea ecx, [esp+0x10]
+        Push(c, c.ecx);  // 001810EF push ecx
+        c.ecx = c.esp + 0x40u;  // 001810F0 lea ecx, [esp+0x40]
+        W32(c.esp + 0x70u, 0x0u);  // 001810F4 mov dword ptr [esp+0x70], 0x00
+        W32(c.esp + 0x3Cu, c.eax);  // 001810FC mov [esp+0x3C], eax
+        CallAt(c, 0x00180820, 0x00181105);  // 00181100 call 0x00180820
+        c.edx = c.esp + 0x38u;  // 00181105 lea edx, [esp+0x38]
+        Push(c, c.edx);  // 00181109 push edx
+        c.eax = c.esp + 0xCu;  // 0018110A lea eax, [esp+0x0C]
+        Push(c, c.eax);  // 0018110E push eax
+        c.ecx = c.esi;  // 0018110F mov ecx, esi
+        W8(c.esp + 0x74u, uint8_t(0x1u));  // 00181111 mov byte ptr [esp+0x74], 0x01
+        CallAt(c, 0x00180D80, 0x0018111B);  // 00181116 call 0x00180D80
+        c.esi = R32(c.eax);  // 0018111B mov esi, [eax]
+        c.ecx = c.esp + 0x3Cu;  // 0018111D lea ecx, [esp+0x3C]
+        W8(c.esp + 0x6Cu, uint8_t(0x0u));  // 00181121 mov byte ptr [esp+0x6C], 0x00
+        CallAt(c, 0x00464A20, 0x0018112B);  // 00181126 call 0x00464A20
+        c.ecx = c.esp + 0x10u;  // 0018112B lea ecx, [esp+0x10]
+        W32(c.esp + 0x6Cu, 0xFFFFFFFFu);  // 0018112F mov dword ptr [esp+0x6C], 0xFFFFFFFF
+        CallAt(c, 0x00464A20, 0x0018113C);  // 00181137 call 0x00464A20
+        c.edi = Pop(c);  // 0018113C pop edi
+        c.eax = c.esi + 0xCu;  // 0018113D lea eax, [esi+0x0C]
+        c.esi = Pop(c);  // 00181140 pop esi
+        c.ecx = R32(c.esp + 0x5Cu);  // 00181141 mov ecx, [esp+0x5C]
+        W32(c.fs_base, c.ecx);  // 00181145 mov fs:[0x00000000], ecx
+        c.esp = c.esp + 0x68u;  // 0018114C add esp, 0x68
+        return Ret(c, 0x4);  // 0018114F ret 0x04
+    }
+    c.eax = c.ecx + 0xCu;  // 00181152 lea eax, [ecx+0x0C]
+    c.ecx = R32(c.esp + 0x64u);  // 00181155 mov ecx, [esp+0x64]
+    c.edi = Pop(c);  // 00181159 pop edi
+    c.esi = Pop(c);  // 0018115A pop esi
+    W32(c.fs_base, c.ecx);  // 0018115B mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x68u;  // 00181162 add esp, 0x68
+    return Ret(c, 0x4);  // 00181165 ret 0x04
+}
+
+// BroScr_RestoreGoalRadiusOnGoal (0019B0D0): (self): ends on death; keeps the goal radius, waits for the goal, then
+// sets the goal radius back from field 0xe223c6aa, or 400 when it is not above the floor
+void BroScr_RestoreGoalRadiusOnGoal(X86Context& c) {
+    double da = 0, db = 0;
+    Push(c, c.esi);  // 0019B0D0 push esi
+    Push(c, c.edi);  // 0019B0D1 push edi
+    c.edi = R32(c.esp + 0xCu);  // 0019B0D2 mov edi, [esp+0x0C]
+    Push(c, 0x831F60u);  // 0019B0D6 push 0x831F60
+    Push(c, c.ecx);  // 0019B0DB push ecx
+    c.eax = c.esp;  // 0019B0DC mov eax, esp
+    W32(c.eax, c.edi);  // 0019B0DE mov [eax], edi
+    CallAt(c, 0x0011D930, 0x0019B0E5);  // 0019B0E0 call 0x0011D930
+    c.esp = c.esp + 0x8u;  // 0019B0E5 add esp, 0x08
+    c.eax = 0x32304Cu;  // 0019B0E8 mov eax, 0x32304C
+    Push(c, c.eax);  // 0019B0ED push eax
+    Push(c, c.ecx);  // 0019B0EE push ecx
+    c.eax = c.esp;  // 0019B0EF mov eax, esp
+    W32(c.eax, c.edi);  // 0019B0F1 mov [eax], edi
+    CallAt(c, 0x0011E570, 0x0019B0F8);  // 0019B0F3 call 0x0011E570
+    Push(c, c.edi);  // 0019B0F8 push edi
+    CallAt(c, 0x0011DB20, 0x0019B0FE);  // 0019B0F9 call 0x0011DB20
+    c.esi = c.eax;  // 0019B0FE mov esi, eax
+    c.esp = c.esp + 0xCu;  // 0019B100 add esp, 0x0C
+    if (c.esi == 0) {  // 0019B105 jnz 0x0019B10C
+        c.esi = 0x922E94u;  // 0019B107 mov esi, 0x922E94
+    }
+    Push(c, 0xE223C6AAu);  // 0019B10C push 0xE223C6AA
+    c.ecx = c.esi;  // 0019B111 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0019B118);  // 0019B113 call 0x0011DB70
+    if (c.eax == 0) {  // 0019B11A jnz 0x0019B13B
+        LoadSS(c, 0, R32(0x922EACu));  // 0019B11C movss xmm0, dword ptr [0x00922EAC]
+        W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 0019B124 movss [esp+0x0C], xmm0
+        c.eax = R32(c.esp + 0xCu);  // 0019B12A mov eax, [esp+0x0C]
+        Push(c, c.eax);  // 0019B12E push eax
+        Push(c, 0xE223C6AAu);  // 0019B12F push 0xE223C6AA
+        c.ecx = c.esi;  // 0019B134 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0019B13B);  // 0019B136 call 0x0011EA10
+    }
+    c.ecx = R32(c.eax);  // 0019B13B mov ecx, [eax]
+    Push(c, c.ecx);  // 0019B13D push ecx
+    Push(c, c.edi);  // 0019B13E push edi
+    CallAt(c, R32(0x922DF4u), 0x0019B145);  // 0019B13F call [0x00922DF4]
+    Push(c, c.edi);  // 0019B145 push edi
+    CallAt(c, R32(0x922DF0u), 0x0019B14C);  // 0019B146 call [0x00922DF0]
+    x87_push(c, double(F(0x83EEACu)));  // 0019B14C fld [0x0083EEAC]
+    c.esp = c.esp + 0xCu;  // 0019B152 add esp, 0x0C
+    da = ST_a2_r7(c, 0); db = ST_a2_r7(c, 1); x87_pop(c);  // 0019B155 fcomip st0, st1
+    { ST_a2_r7(c, 0) = ST_a2_r7(c, 0); x87_pop(c); }  // 0019B157 fstp st0
+    if (da > db) {  // 0019B159 jbe 0x0019B162
+        c.eax = 0x1u;  // 0019B15B mov eax, 0x01
+        goto loc_0019B164;  // 0019B160 jmp 0x0019B164
+    }
+    c.eax = 0u;  // 0019B162 xor eax, eax
+loc_0019B164:
+    c.xmm[0].f[0] = float(int32_t(c.eax));  // 0019B164 cvtsi2ss xmm0, eax
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[0].f[0], F(0x83EAFCu)));  // 0019B16F lahf
+    if (EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 0019B173 jnp 0x0019B184
+        Push(c, 0x43C80000u);  // 0019B175 push 0x43C80000
+        Push(c, c.edi);  // 0019B17A push edi
+        CallAt(c, R32(0x922DF4u), 0x0019B181);  // 0019B17B call [0x00922DF4]
+        c.esp = c.esp + 0x8u;  // 0019B181 add esp, 0x08
+    }
+    c.edi = Pop(c);  // 0019B184 pop edi
+    c.esi = Pop(c);  // 0019B185 pop esi
+    return Ret(c);  // 0019B186 ret
+}
+
+// Bro__spawner_gmi__KillFriends_MissionFail_OnDamage (0019B6B0): (self, attacker): the friendly damage check: when the
+// attacker is the player and the actor is friendly (0x191420, 0x1913e0), the mission fail thread (0x181f70) started
+void Bro__spawner_gmi__KillFriends_MissionFail_OnDamage(X86Context& c) {
+    Push(c, c.ecx);  // 0019B6B0 push ecx
+    Push(c, c.esi);  // 0019B6B1 push esi
+    c.esi = R32(c.esp + 0x10u);  // 0019B6B2 mov esi, [esp+0x10]
+    Push(c, c.esi);  // 0019B6B6 push esi
+    CallAt(c, R32(0x922214u), 0x0019B6BD);  // 0019B6B7 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 0019B6BD add esp, 0x04
+    if (c.eax == 0) goto loc_0019B754;  // 0019B6C2 jz 0x0019B754
+    if (c.esi != R32(0x9236DCu)) goto loc_0019B754;  // 0019B6CE jnz 0x0019B754
+    c.esi = R32(c.esp + 0xCu);  // 0019B6D4 mov esi, [esp+0x0C]
+    Push(c, c.esi);  // 0019B6D8 push esi
+    CallAt(c, R32(0x922CE8u), 0x0019B6DF);  // 0019B6D9 call [0x00922CE8]
+    c.ecx = R32(0x922EB4u);  // 0019B6DF mov ecx, [0x00922EB4]
+    c.esp = c.esp + 0x4u;  // 0019B6E5 add esp, 0x04
+    if (c.eax != c.ecx) {  // 0019B6EA jz 0x0019B6FD
+        Push(c, c.esi);  // 0019B6EC push esi
+        CallAt(c, R32(0x922CE8u), 0x0019B6F3);  // 0019B6ED call [0x00922CE8]
+        c.esp = c.esp + 0x4u;  // 0019B6F3 add esp, 0x04
+        if (c.eax == 0x36B1A5u) goto loc_0019B754;  // 0019B6FB jz 0x0019B754
+    }
+    Push(c, c.ecx);  // 0019B6FD push ecx
+    c.eax = c.esp;  // 0019B6FE mov eax, esp
+    W32(c.eax, c.esi);  // 0019B700 mov [eax], esi
+    c.eax = c.esp + 0xBu;  // 0019B702 lea eax, [esp+0x0B]
+    Push(c, c.eax);  // 0019B706 push eax
+    CallAt(c, 0x00191420, 0x0019B70C);  // 0019B707 call 0x00191420
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0019B70C mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 0019B70E add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) {  // 0019B713 jz 0x0019B728
+        Push(c, c.ecx);  // 0019B715 push ecx
+        c.eax = c.esp;  // 0019B716 mov eax, esp
+        W32(c.eax, c.esi);  // 0019B718 mov [eax], esi
+        CallAt(c, 0x001913E0, 0x0019B71F);  // 0019B71A call 0x001913E0
+        c.ecx = R32(c.eax);  // 0019B71F mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 0019B721 add esp, 0x04
+        if (c.ecx == 0) goto loc_0019B754;  // 0019B726 jz 0x0019B754
+    }
+    c.eax = R32(0x922EF8u);  // 0019B728 mov eax, [0x00922EF8]
+    if (c.eax != 0) {  // 0019B72F jz 0x0019B736
+        c.eax = c.eax + 0x4u;  // 0019B731 add eax, 0x04
+        goto loc_0019B738;  // 0019B734 jmp 0x0019B738
+    }
+    c.eax = 0u;  // 0019B736 xor eax, eax
+loc_0019B738:
+    c.edx = R32(c.eax);  // 0019B738 mov edx, [eax]
+    Push(c, c.ecx);  // 0019B73A push ecx
+    c.ecx = c.esp;  // 0019B73B mov ecx, esp
+    Push(c, 0x181F70u);  // 0019B73D push 0x181F70
+    Push(c, 0x0u);  // 0019B742 push 0x00
+    Push(c, 0x0u);  // 0019B744 push 0x00
+    Push(c, 0x0u);  // 0019B746 push 0x00
+    Push(c, 0x0u);  // 0019B748 push 0x00
+    W32(c.ecx, c.edx);  // 0019B74A mov [ecx], edx
+    CallAt(c, 0x0011A910, 0x0019B751);  // 0019B74C call 0x0011A910
+    c.esp = c.esp + 0x18u;  // 0019B751 add esp, 0x18
+loc_0019B754:
+    c.esi = Pop(c);  // 0019B754 pop esi
+    c.ecx = Pop(c);  // 0019B755 pop ecx
+    return Ret(c);  // 0019B756 ret
+}
+
+// BroScr_PlaySoundOnTempOrigin_4 (001823A0): (ent, alias): the sound played on a temporary script origin spawned at the
+// entity ([0x9222f0], [0x922b24]), waited for 0x9a73c1c0 or half a second, then deleted
+void BroScr_PlaySoundOnTempOrigin_4(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001823A0 push 0xFFFFFFFF
+    Push(c, 0x36FABEu);  // 001823A2 push 0x36FABE
+    c.eax = R32(c.fs_base);  // 001823A7 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001823AD push eax
+    W32(c.fs_base, c.esp);  // 001823AE mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 001823B5 sub esp, 0x08
+    Push(c, c.esi);  // 001823B8 push esi
+    Push(c, 0x83AB88u);  // 001823B9 push 0x83AB88
+    c.ecx = c.esp + 0x8u;  // 001823BE lea ecx, [esp+0x08]
+    W32(c.esp + 0x18u, 0x0u);  // 001823C2 mov dword ptr [esp+0x18], 0x00
+    CallAt(c, 0x0011EB50, 0x001823CF);  // 001823CA call 0x0011EB50
+    Push(c, 0x0u);  // 001823CF push 0x00
+    c.eax = c.esp + 0x28u;  // 001823D1 lea eax, [esp+0x28]
+    Push(c, c.eax);  // 001823D5 push eax
+    c.ecx = c.esp + 0xCu;  // 001823D6 lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 001823DA push ecx
+    W8(c.esp + 0x20u, uint8_t(0x1u));  // 001823DB mov byte ptr [esp+0x20], 0x01
+    CallAt(c, R32(0x9222F0u), 0x001823E6);  // 001823E0 call [0x009222F0]
+    c.esp = c.esp + 0xCu;  // 001823E6 add esp, 0x0C
+    c.ecx = c.esp + 0x4u;  // 001823E9 lea ecx, [esp+0x04]
+    c.esi = c.eax;  // 001823ED mov esi, eax
+    W8(c.esp + 0x14u, uint8_t(0x0u));  // 001823EF mov byte ptr [esp+0x14], 0x00
+    CallAt(c, 0x0011D640, 0x001823F9);  // 001823F4 call 0x0011D640
+    c.eax = R32(c.esp + 0x24u);  // 001823F9 mov eax, [esp+0x24]
+    c.ecx = R32(c.esp + 0x28u);  // 001823FD mov ecx, [esp+0x28]
+    c.esp = c.esp - 0xCu;  // 00182401 sub esp, 0x0C
+    c.edx = c.esp;  // 00182404 mov edx, esp
+    W32(c.edx, c.eax);  // 00182406 mov [edx], eax
+    c.eax = R32(c.esp + 0x38u);  // 00182408 mov eax, [esp+0x38]
+    W32(c.edx + 0x4u, c.ecx);  // 0018240C mov [edx+0x04], ecx
+    Push(c, c.esi);  // 0018240F push esi
+    W32(c.edx + 0x8u, c.eax);  // 00182410 mov [edx+0x08], eax
+    CallAt(c, R32(0x922B24u), 0x00182419);  // 00182413 call [0x00922B24]
+    Push(c, 0x0u);  // 00182419 push 0x00
+    Push(c, 0x0u);  // 0018241B push 0x00
+    Push(c, 0x9A73C1C0u);  // 0018241D push 0x9A73C1C0
+    c.ecx = c.esp + 0x3Cu;  // 00182422 lea ecx, [esp+0x3C]
+    Push(c, c.ecx);  // 00182426 push ecx
+    Push(c, c.esi);  // 00182427 push esi
+    CallAt(c, R32(0x9221DCu), 0x0018242E);  // 00182428 call [0x009221DC]
+    c.esp = c.esp + 0x24u;  // 0018242E add esp, 0x24
+    c.eax = 0x9A73C1C0u;  // 00182431 mov eax, 0x9A73C1C0
+    Push(c, c.eax);  // 00182436 push eax
+    Push(c, c.ecx);  // 00182437 push ecx
+    c.eax = c.esp;  // 00182438 mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 0018243A mov [esp+0x10], esp
+    W32(c.eax, c.esi);  // 0018243E mov [eax], esi
+    CallAt(c, 0x0011E570, 0x00182445);  // 00182440 call 0x0011E570
+    Push(c, 0x3F000000u);  // 00182445 push 0x3F000000
+    CallAt(c, 0x0011E4F0, 0x0018244F);  // 0018244A call 0x0011E4F0
+    Push(c, c.esi);  // 0018244F push esi
+    CallAt(c, R32(0x922540u), 0x00182456);  // 00182450 call [0x00922540]
+    c.esp = c.esp + 0x10u;  // 00182456 add esp, 0x10
+    c.ecx = c.esp + 0x20u;  // 00182459 lea ecx, [esp+0x20]
+    W32(c.esp + 0x14u, 0xFFFFFFFFu);  // 0018245D mov dword ptr [esp+0x14], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x0018246A);  // 00182465 call 0x0011D640
+    c.ecx = R32(c.esp + 0xCu);  // 0018246A mov ecx, [esp+0x0C]
+    W32(c.fs_base, c.ecx);  // 0018246E mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 00182475 pop esi
+    c.esp = c.esp + 0x14u;  // 00182476 add esp, 0x14
+    return Ret(c);  // 00182479 ret
+}
+
+// BroScr_RandomTumble (001834A0): (ent, dir): a random tumble: random force and torque (three random floats [0x922230])
+// applied through physics ([0x9227b4], [0x922638]), then a wait of 10 seconds and delete
+void BroScr_RandomTumble(X86Context& c) {
+    float fa = 0, fb = 0;
+    c.esp = c.esp - 0x10u;  // 001834A0 sub esp, 0x10
+    Push(c, c.esi);  // 001834A3 push esi
+    Push(c, 0x43480000u);  // 001834A4 push 0x43480000
+    CallAt(c, R32(0x922230u), 0x001834AF);  // 001834A9 call [0x00922230]
+    { uint32_t ea = (uint32_t)(0x83EBF0u); double s = (double)kernel::G<float>(ea); double d = ST_a2_r7(c, 0); ST_a2_r7(c, 0) = x87_prec(c, (d + s)); }  // 001834AF fadd [0x0083EBF0]
+    Push(c, 0x43480000u);  // 001834B5 push 0x43480000
+    FstpF_a2_r7(c, c.esp + 0xCu);  // 001834BA fstp [esp+0x0C]
+    c.eax = R32(c.esp + 0xCu);  // 001834BE mov eax, [esp+0x0C]
+    W32(c.esp + 0xCu, c.eax);  // 001834C2 mov [esp+0x0C], eax
+    LoadSS(c, 0, R32(c.esp + 0xCu));  // 001834C6 movss xmm0, dword ptr [esp+0x0C]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x24u);  // 001834CC mulss xmm0, [esp+0x24]
+    W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 001834D2 movss [esp+0x10], xmm0
+    W32(c.esp + 0xCu, c.eax);  // 001834D8 mov [esp+0x0C], eax
+    LoadSS(c, 0, R32(c.esp + 0xCu));  // 001834DC movss xmm0, dword ptr [esp+0x0C]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x28u);  // 001834E2 mulss xmm0, [esp+0x28]
+    W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 001834E8 movss [esp+0x14], xmm0
+    CallAt(c, R32(0x922230u), 0x001834F4);  // 001834EE call [0x00922230]
+    { uint32_t ea = (uint32_t)(0x83EB90u); double s = (double)kernel::G<float>(ea); double d = ST_a2_r7(c, 0); ST_a2_r7(c, 0) = x87_prec(c, (d + s)); }  // 001834F4 fadd [0x0083EB90]
+    Push(c, 0x451C4000u);  // 001834FA push 0x451C4000
+    FstpF_a2_r7(c, c.esp + 0x1Cu);  // 001834FF fstp [esp+0x1C]
+    CallAt(c, R32(0x922230u), 0x00183509);  // 00183503 call [0x00922230]
+    LoadSS(c, 0, R32(c.esp + 0x14u));  // 00183509 movss xmm0, dword ptr [esp+0x14]
+    c.esi = R32(c.esp + 0x24u);  // 0018350F mov esi, [esp+0x24]
+    { uint32_t ea = (uint32_t)(0x83EC9Cu); double s = (double)kernel::G<float>(ea); double d = ST_a2_r7(c, 0); ST_a2_r7(c, 0) = x87_prec(c, (d * s)); }  // 00183513 fmul [0x0083EC9C]
+    c.esp = c.esp + 0xCu;  // 00183519 add esp, 0x0C
+    fa = c.xmm[0].f[0]; fb = F(0x83EAFCu);
+    { uint32_t ea = (uint32_t)(0x80E5ECu); double s = (double)kernel::G<float>(ea); double d = ST_a2_r7(c, 0); ST_a2_r7(c, 0) = x87_prec(c, (d + s)); }  // 00183523 fadd [0x0080E5EC]
+    Push(c, 0x0u);  // 00183529 push 0x00
+    Push(c, 0x0u);  // 0018352B push 0x00
+    Push(c, 0x40A00000u);  // 0018352D push 0x40A00000
+    FstpF_a2_r7(c, c.esp + 0x28u);  // 00183532 fstp [esp+0x28]
+    if (fa > fb) {  // 00183536 jbe 0x00183555
+        c.eax = R32(c.esp + 0x28u);  // 00183538 mov eax, [esp+0x28]
+        W32(c.esp + 0x28u, c.eax);  // 0018353C mov [esp+0x28], eax
+        x87_push(c, double(F(c.esp + 0x28u)));  // 00183540 fld [esp+0x28]
+        { uint32_t ea = (uint32_t)(0x83EB34u); double s = (double)kernel::G<float>(ea); double d = ST_a2_r7(c, 0); ST_a2_r7(c, 0) = x87_prec(c, (d * s)); }  // 00183544 fmul [0x0083EB34]
+        FstpF_a2_r7(c, c.esp + 0x28u);  // 0018354A fstp [esp+0x28]
+        c.ecx = R32(c.esp + 0x28u);  // 0018354E mov ecx, [esp+0x28]
+        Push(c, c.ecx);  // 00183552 push ecx
+        goto loc_0018355A;  // 00183553 jmp 0x0018355A
+    }
+    c.edx = R32(c.esp + 0x28u);  // 00183555 mov edx, [esp+0x28]
+    Push(c, c.edx);  // 00183559 push edx
+loc_0018355A:
+    Push(c, c.esi);  // 0018355A push esi
+    CallAt(c, R32(0x9227B4u), 0x00183561);  // 0018355B call [0x009227B4]
+    LoadSS(c, 0, R32(c.esp + 0x1Cu));  // 00183561 movss xmm0, dword ptr [esp+0x1C]
+    c.esp = c.esp + 0x14u;  // 00183567 add esp, 0x14
+    W32(c.esp + 0x1Cu, c.xmm[0].u[0]);  // 0018356A movss [esp+0x1C], xmm0
+    LoadSS(c, 0, R32(c.esp + 0xCu));  // 00183570 movss xmm0, dword ptr [esp+0x0C]
+    c.eax = c.esp + 0x1Cu;  // 00183576 lea eax, [esp+0x1C]
+    Push(c, c.eax);  // 0018357A push eax
+    W32(c.esp + 0x24u, c.xmm[0].u[0]);  // 0018357B movss [esp+0x24], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x14u));  // 00183581 movss xmm0, dword ptr [esp+0x14]
+    Push(c, c.esi);  // 00183587 push esi
+    W32(c.esp + 0x2Cu, c.xmm[0].u[0]);  // 00183588 movss [esp+0x2C], xmm0
+    CallAt(c, R32(0x922638u), 0x00183594);  // 0018358E call [0x00922638]
+    Push(c, 0x41200000u);  // 00183594 push 0x41200000
+    CallAt(c, 0x0011E4F0, 0x0018359E);  // 00183599 call 0x0011E4F0
+    Push(c, c.esi);  // 0018359E push esi
+    CallAt(c, R32(0x922540u), 0x001835A5);  // 0018359F call [0x00922540]
+    c.esp = c.esp + 0x10u;  // 001835A5 add esp, 0x10
+    c.esi = Pop(c);  // 001835A8 pop esi
+    c.esp = c.esp + 0x10u;  // 001835A9 add esp, 0x10
+    return Ret(c);  // 001835AC ret
+}
+
+// BroScr_FallbackOnGoalRestore (0019A500): (self): when field 0xac91e5fb is set: goal set ([0x922d24]), the goal radius
+// from field 0x62271501 ([0x922d0c]), then notifies 0xed4ff1b2 and 0x6a48b933
+void BroScr_FallbackOnGoalRestore(X86Context& c) {
+    Push(c, c.esi);  // 0019A500 push esi
+    Push(c, c.edi);  // 0019A501 push edi
+    c.edi = R32(c.esp + 0xCu);  // 0019A502 mov edi, [esp+0x0C]
+    c.eax = 0x32304Cu;  // 0019A506 mov eax, 0x32304C
+    Push(c, c.eax);  // 0019A50B push eax
+    Push(c, c.ecx);  // 0019A50C push ecx
+    c.eax = c.esp;  // 0019A50D mov eax, esp
+    W32(c.eax, c.edi);  // 0019A50F mov [eax], edi
+    CallAt(c, 0x0011E570, 0x0019A516);  // 0019A511 call 0x0011E570
+    Push(c, c.edi);  // 0019A516 push edi
+    CallAt(c, 0x0011DB20, 0x0019A51C);  // 0019A517 call 0x0011DB20
+    c.esi = c.eax;  // 0019A51C mov esi, eax
+    c.esp = c.esp + 0xCu;  // 0019A51E add esp, 0x0C
+    if (c.esi == 0) {  // 0019A523 jnz 0x0019A52A
+        c.esi = 0x922E94u;  // 0019A525 mov esi, 0x922E94
+    }
+    Push(c, 0xAC91E5FBu);  // 0019A52A push 0xAC91E5FB
+    c.ecx = c.esi;  // 0019A52F mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0019A536);  // 0019A531 call 0x0011DB70
+    if (c.eax == 0) {  // 0019A538 jnz 0x0019A54C
+        c.eax = R32(0x922EC0u);  // 0019A53A mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0019A53F push eax
+        Push(c, 0xAC91E5FBu);  // 0019A540 push 0xAC91E5FB
+        c.ecx = c.esi;  // 0019A545 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0019A54C);  // 0019A547 call 0x0011EA10
+    }
+    c.eax = R32(c.eax);  // 0019A54C mov eax, [eax]
+    Push(c, c.eax);  // 0019A54E push eax
+    Push(c, c.edi);  // 0019A54F push edi
+    CallAt(c, R32(0x922D24u), 0x0019A556);  // 0019A550 call [0x00922D24]
+    Push(c, c.edi);  // 0019A556 push edi
+    CallAt(c, 0x0011DB20, 0x0019A55C);  // 0019A557 call 0x0011DB20
+    c.esi = c.eax;  // 0019A55C mov esi, eax
+    c.esp = c.esp + 0xCu;  // 0019A55E add esp, 0x0C
+    if (c.esi == 0) {  // 0019A563 jnz 0x0019A56A
+        c.esi = 0x922E94u;  // 0019A565 mov esi, 0x922E94
+    }
+    Push(c, 0x62271501u);  // 0019A56A push 0x62271501
+    c.ecx = c.esi;  // 0019A56F mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0019A576);  // 0019A571 call 0x0011DB70
+    if (c.eax == 0) {  // 0019A578 jnz 0x0019A58C
+        c.eax = R32(0x922EC0u);  // 0019A57A mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0019A57F push eax
+        Push(c, 0x62271501u);  // 0019A580 push 0x62271501
+        c.ecx = c.esi;  // 0019A585 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0019A58C);  // 0019A587 call 0x0011EA10
+    }
+    c.xmm[0].f[0] = float(int32_t(R32(c.eax)));  // 0019A58C cvtsi2ss xmm0, [eax]
+    Push(c, c.ecx);  // 0019A590 push ecx
+    W32(c.esp, c.xmm[0].u[0]);  // 0019A591 movss [esp], xmm0
+    Push(c, c.edi);  // 0019A596 push edi
+    CallAt(c, R32(0x922D0Cu), 0x0019A59D);  // 0019A597 call [0x00922D0C]
+    Push(c, 0xED4FF1B2u);  // 0019A59D push 0xED4FF1B2
+    Push(c, c.edi);  // 0019A5A2 push edi
+    CallAt(c, R32(0x9221A4u), 0x0019A5A9);  // 0019A5A3 call [0x009221A4]
+    Push(c, 0x6A48B933u);  // 0019A5A9 push 0x6A48B933
+    Push(c, c.edi);  // 0019A5AE push edi
+    CallAt(c, R32(0x9221A4u), 0x0019A5B5);  // 0019A5AF call [0x009221A4]
+    c.esp = c.esp + 0x18u;  // 0019A5B5 add esp, 0x18
+    c.edi = Pop(c);  // 0019A5B8 pop edi
+    c.esi = Pop(c);  // 0019A5B9 pop esi
+    return Ret(c);  // 0019A5BA ret
+}
+
+// BroScr_UseAiOnMg42Hint (00181E30): (self, node): in a C++ exception frame, ends on 0x7b91738c; the use hint string
+// shown on the turret ([0x9225b8]) and cleared again when the ai uses it, then notifies 0x7b91738c
+void BroScr_UseAiOnMg42Hint(X86Context& c) {
+    c.eax = R32(c.fs_base);  // 00181E30 mov eax, fs:[0x00000000]
+    Push(c, 0xFFFFFFFFu);  // 00181E36 push 0xFFFFFFFF
+    Push(c, 0x36FA4Cu);  // 00181E38 push 0x36FA4C
+    Push(c, c.eax);  // 00181E3D push eax
+    W32(c.fs_base, c.esp);  // 00181E3E mov fs:[0x00000000], esp
+    Push(c, c.esi);  // 00181E45 push esi
+    Push(c, c.edi);  // 00181E46 push edi
+    c.edi = R32(c.esp + 0x1Cu);  // 00181E47 mov edi, [esp+0x1C]
+    Push(c, 0x7B91738Cu);  // 00181E4B push 0x7B91738C
+    Push(c, c.edi);  // 00181E50 push edi
+    CallAt(c, R32(0x922188u), 0x00181E57);  // 00181E51 call [0x00922188]
+    c.esi = R32(c.esp + 0x20u);  // 00181E57 mov esi, [esp+0x20]
+    Push(c, 0x1u);  // 00181E5B push 0x01
+    Push(c, c.esi);  // 00181E5D push esi
+    CallAt(c, R32(0x922D84u), 0x00181E64);  // 00181E5E call [0x00922D84]
+    c.esp = c.esp + 0x10u;  // 00181E64 add esp, 0x10
+    Push(c, 0x825B04u);  // 00181E67 push 0x825B04
+    c.ecx = c.esp + 0x20u;  // 00181E6C lea ecx, [esp+0x20]
+    CallAt(c, 0x0011EB50, 0x00181E75);  // 00181E70 call 0x0011EB50
+    c.eax = c.esp + 0x1Cu;  // 00181E75 lea eax, [esp+0x1C]
+    Push(c, c.eax);  // 00181E79 push eax
+    Push(c, c.esi);  // 00181E7A push esi
+    W32(c.esp + 0x18u, 0x0u);  // 00181E7B mov dword ptr [esp+0x18], 0x00
+    CallAt(c, R32(0x9225B8u), 0x00181E89);  // 00181E83 call [0x009225B8]
+    c.esp = c.esp + 0x8u;  // 00181E89 add esp, 0x08
+    c.ecx = c.esp + 0x1Cu;  // 00181E8C lea ecx, [esp+0x1C]
+    W32(c.esp + 0x10u, 0xFFFFFFFFu);  // 00181E90 mov dword ptr [esp+0x10], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x00181E9D);  // 00181E98 call 0x0011D640
+    Push(c, 0x83AA58u);  // 00181E9D push 0x83AA58
+    Push(c, c.ecx);  // 00181EA2 push ecx
+    c.eax = c.esp;  // 00181EA3 mov eax, esp
+    W32(c.esp + 0x24u, c.esp);  // 00181EA5 mov [esp+0x24], esp
+    W32(c.eax, c.esi);  // 00181EA9 mov [eax], esi
+    CallAt(c, 0x0011E750, 0x00181EB0);  // 00181EAB call 0x0011E750
+    Push(c, 0x0u);  // 00181EB0 push 0x00
+    Push(c, c.esi);  // 00181EB2 push esi
+    CallAt(c, R32(0x922D84u), 0x00181EB9);  // 00181EB3 call [0x00922D84]
+    c.esp = c.esp + 0x10u;  // 00181EB9 add esp, 0x10
+    Push(c, 0x82DFEBu);  // 00181EBC push 0x82DFEB
+    c.ecx = c.esp + 0x1Cu;  // 00181EC1 lea ecx, [esp+0x1C]
+    CallAt(c, 0x0011EB50, 0x00181ECA);  // 00181EC5 call 0x0011EB50
+    c.ecx = c.esp + 0x18u;  // 00181ECA lea ecx, [esp+0x18]
+    Push(c, c.ecx);  // 00181ECE push ecx
+    Push(c, c.esi);  // 00181ECF push esi
+    W32(c.esp + 0x18u, 0x1u);  // 00181ED0 mov dword ptr [esp+0x18], 0x01
+    CallAt(c, R32(0x9225B8u), 0x00181EDE);  // 00181ED8 call [0x009225B8]
+    c.esp = c.esp + 0x8u;  // 00181EDE add esp, 0x08
+    c.ecx = c.esp + 0x18u;  // 00181EE1 lea ecx, [esp+0x18]
+    W32(c.esp + 0x10u, 0xFFFFFFFFu);  // 00181EE5 mov dword ptr [esp+0x10], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x00181EF2);  // 00181EED call 0x0011D640
+    Push(c, c.esi);  // 00181EF2 push esi
+    CallAt(c, R32(0x922730u), 0x00181EF9);  // 00181EF3 call [0x00922730]
+    Push(c, 0x7B91738Cu);  // 00181EF9 push 0x7B91738C
+    Push(c, c.edi);  // 00181EFE push edi
+    CallAt(c, R32(0x9221A4u), 0x00181F05);  // 00181EFF call [0x009221A4]
+    c.ecx = R32(c.esp + 0x14u);  // 00181F05 mov ecx, [esp+0x14]
+    c.esp = c.esp + 0xCu;  // 00181F09 add esp, 0x0C
+    c.edi = Pop(c);  // 00181F0C pop edi
+    W32(c.fs_base, c.ecx);  // 00181F0D mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 00181F14 pop esi
+    c.esp = c.esp + 0xCu;  // 00181F15 add esp, 0x0C
+    return Ret(c);  // 00181F18 ret
+}
+
+// BroScr_PrecacheModelBySpawn (00182100): (self): spawns a script model at the origin ([0x9222f0]), sets its model from
+// the spawn string and angles ([0x922524], [0x922548]), in a C++ exception frame
+void BroScr_PrecacheModelBySpawn(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 00182100 push 0xFFFFFFFF
+    Push(c, 0x36FA78u);  // 00182102 push 0x36FA78
+    c.eax = R32(c.fs_base);  // 00182107 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 0018210D push eax
+    W32(c.fs_base, c.esp);  // 0018210E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x1Cu;  // 00182115 sub esp, 0x1C
+    Push(c, c.esi);  // 00182118 push esi
+    c.xmm[0] = X86Xmm{};  // 00182119 xorps xmm0, xmm0
+    Push(c, 0x83AB98u);  // 0018211C push 0x83AB98
+    c.ecx = c.esp + 0x8u;  // 00182121 lea ecx, [esp+0x08]
+    W32(c.esp + 0x2Cu, 0x0u);  // 00182125 mov dword ptr [esp+0x2C], 0x00
+    W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 0018212D movss [esp+0x18], xmm0
+    W32(c.esp + 0x1Cu, c.xmm[0].u[0]);  // 00182133 movss [esp+0x1C], xmm0
+    W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 00182139 movss [esp+0x20], xmm0
+    CallAt(c, 0x0011EB50, 0x00182144);  // 0018213F call 0x0011EB50
+    Push(c, 0x0u);  // 00182144 push 0x00
+    c.eax = c.esp + 0x18u;  // 00182146 lea eax, [esp+0x18]
+    Push(c, c.eax);  // 0018214A push eax
+    c.ecx = c.esp + 0xCu;  // 0018214B lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 0018214F push ecx
+    W8(c.esp + 0x34u, uint8_t(0x1u));  // 00182150 mov byte ptr [esp+0x34], 0x01
+    CallAt(c, R32(0x9222F0u), 0x0018215B);  // 00182155 call [0x009222F0]
+    c.esp = c.esp + 0xCu;  // 0018215B add esp, 0x0C
+    c.ecx = c.esp + 0x4u;  // 0018215E lea ecx, [esp+0x04]
+    c.esi = c.eax;  // 00182162 mov esi, eax
+    W8(c.esp + 0x28u, uint8_t(0x0u));  // 00182164 mov byte ptr [esp+0x28], 0x00
+    CallAt(c, 0x0011D640, 0x0018216E);  // 00182169 call 0x0011D640
+    LoadSS(c, 0, R32(0x922EB8u));  // 0018216E movss xmm0, dword ptr [0x00922EB8]
+    c.eax = R32(0x9236DCu);  // 00182176 mov eax, [0x009236DC]
+    c.edx = c.esp + 0x8u;  // 0018217B lea edx, [esp+0x08]
+    Push(c, c.edx);  // 0018217F push edx
+    Push(c, c.eax);  // 00182180 push eax
+    W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 00182181 movss [esp+0x10], xmm0
+    W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 00182187 movss [esp+0x14], xmm0
+    W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 0018218D movss [esp+0x18], xmm0
+    CallAt(c, R32(0x922524u), 0x00182199);  // 00182193 call [0x00922524]
+    c.edx = R32(c.esp + 0x10u);  // 00182199 mov edx, [esp+0x10]
+    c.eax = R32(c.esp + 0x14u);  // 0018219D mov eax, [esp+0x14]
+    Push(c, c.ecx);  // 001821A1 push ecx
+    c.ecx = c.esp;  // 001821A2 mov ecx, esp
+    W32(c.ecx, c.edx);  // 001821A4 mov [ecx], edx
+    c.edx = R32(c.esp + 0x1Cu);  // 001821A6 mov edx, [esp+0x1C]
+    W32(c.ecx + 0x4u, c.eax);  // 001821AA mov [ecx+0x04], eax
+    Push(c, c.esi);  // 001821AD push esi
+    W32(c.ecx + 0x8u, c.edx);  // 001821AE mov [ecx+0x08], edx
+    CallAt(c, R32(0x922B24u), 0x001821B7);  // 001821B1 call [0x00922B24]
+    Push(c, 0x0u);  // 001821B7 push 0x00
+    c.eax = c.esp + 0x44u;  // 001821B9 lea eax, [esp+0x44]
+    Push(c, c.eax);  // 001821BD push eax
+    Push(c, c.esi);  // 001821BE push esi
+    CallAt(c, R32(0x922548u), 0x001821C5);  // 001821BF call [0x00922548]
+    Push(c, c.esi);  // 001821C5 push esi
+    CallAt(c, R32(0x922540u), 0x001821CC);  // 001821C6 call [0x00922540]
+    c.esp = c.esp + 0x20u;  // 001821CC add esp, 0x20
+    c.ecx = c.esp + 0x30u;  // 001821CF lea ecx, [esp+0x30]
+    W32(c.esp + 0x28u, 0xFFFFFFFFu);  // 001821D3 mov dword ptr [esp+0x28], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001821E0);  // 001821DB call 0x0011D640
+    c.ecx = R32(c.esp + 0x20u);  // 001821E0 mov ecx, [esp+0x20]
+    W32(c.fs_base, c.ecx);  // 001821E4 mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001821EB pop esi
+    c.esp = c.esp + 0x28u;  // 001821EC add esp, 0x28
+    return Ret(c);  // 001821EF ret
+}
+
+// BroScr_CrouchWalkLoop (001AD330): (self, out): the crouch walk: knob set by field 0x66973bee ([0x9225c8]) when the
+// anim test 0x1a3fb0 fails, else the stance transition anim (0x1a07d0) with a rate
+void BroScr_CrouchWalkLoop(X86Context& c) {
+    Push(c, c.esi);  // 001AD330 push esi
+    Push(c, c.edi);  // 001AD331 push edi
+    c.edi = R32(c.esp + 0xCu);  // 001AD332 mov edi, [esp+0x0C]
+    Push(c, c.ecx);  // 001AD336 push ecx
+    c.eax = c.esp;  // 001AD337 mov eax, esp
+    W32(c.eax, c.edi);  // 001AD339 mov [eax], edi
+    c.eax = c.esp + 0x10u;  // 001AD33B lea eax, [esp+0x10]
+    Push(c, c.eax);  // 001AD33F push eax
+    CallAt(c, 0x001A3FB0, 0x001AD345);  // 001AD340 call 0x001A3FB0
+    SetLow8(c.eax, uint32_t(R8(c.eax)));  // 001AD345 mov al, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001AD347 add esp, 0x08
+    if ((c.eax & 0xFF) != 0) {  // 001AD34C jz 0x001AD3A7
+        Push(c, c.edi);  // 001AD34E push edi
+        CallAt(c, 0x0011DB20, 0x001AD354);  // 001AD34F call 0x0011DB20
+        c.esi = c.eax;  // 001AD354 mov esi, eax
+        c.esp = c.esp + 0x4u;  // 001AD356 add esp, 0x04
+        if (c.esi == 0) {  // 001AD35B jnz 0x001AD362
+            c.esi = 0x922E94u;  // 001AD35D mov esi, 0x922E94
+        }
+        Push(c, 0x66973BEEu);  // 001AD362 push 0x66973BEE
+        c.ecx = c.esi;  // 001AD367 mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x001AD36E);  // 001AD369 call 0x0011DB70
+        if (c.eax == 0) {  // 001AD370 jnz 0x001AD37F
+            Push(c, c.eax);  // 001AD372 push eax
+            Push(c, 0x66973BEEu);  // 001AD373 push 0x66973BEE
+            c.ecx = c.esi;  // 001AD378 mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x001AD37F);  // 001AD37A call 0x0011EA10
+        }
+        c.ecx = R32(0x8CD7DCu);  // 001AD37F mov ecx, [0x008CD7DC]
+        c.edx = R32(c.eax);  // 001AD385 mov edx, [eax]
+        Push(c, 0x0u);  // 001AD387 push 0x00
+        Push(c, 0x3F800000u);  // 001AD389 push 0x3F800000
+        Push(c, 0x3ECCCCCDu);  // 001AD38E push 0x3ECCCCCD
+        Push(c, 0x3F800000u);  // 001AD393 push 0x3F800000
+        Push(c, c.ecx);  // 001AD398 push ecx
+        Push(c, c.edx);  // 001AD399 push edx
+        Push(c, c.edi);  // 001AD39A push edi
+        CallAt(c, R32(0x9225C8u), 0x001AD3A1);  // 001AD39B call [0x009225C8]
+        c.esp = c.esp + 0x1Cu;  // 001AD3A1 add esp, 0x1C
+        c.edi = Pop(c);  // 001AD3A4 pop edi
+        c.esi = Pop(c);  // 001AD3A5 pop esi
+        return Ret(c);  // 001AD3A6 ret
+    }
+    LoadSS(c, 0, R32(0x83EBC0u));  // 001AD3A7 movss xmm0, dword ptr [0x0083EBC0]
+    Push(c, c.ecx);  // 001AD3AF push ecx
+    c.eax = c.esp;  // 001AD3B0 mov eax, esp
+    W32(c.eax, 0x1u);  // 001AD3B2 mov dword ptr [eax], 0x01
+    c.eax = 0x3A09EBu;  // 001AD3B8 mov eax, 0x3A09EB
+    Push(c, c.eax);  // 001AD3BD push eax
+    c.ecx = 0xC1165808u;  // 001AD3BE mov ecx, 0xC1165808
+    Push(c, c.ecx);  // 001AD3C3 push ecx
+    Push(c, c.ecx);  // 001AD3C4 push ecx
+    c.eax = c.esp;  // 001AD3C5 mov eax, esp
+    W32(c.eax, c.xmm[0].u[0]);  // 001AD3C7 movss [eax], xmm0
+    c.eax = R32(0x8CE760u);  // 001AD3CB mov eax, [0x008CE760]
+    Push(c, c.eax);  // 001AD3D0 push eax
+    Push(c, c.ecx);  // 001AD3D1 push ecx
+    c.eax = c.esp;  // 001AD3D2 mov eax, esp
+    W32(c.eax, c.edi);  // 001AD3D4 mov [eax], edi
+    CallAt(c, 0x001A07D0, 0x001AD3DB);  // 001AD3D6 call 0x001A07D0
+    c.esp = c.esp + 0x18u;  // 001AD3DB add esp, 0x18
+    c.edi = Pop(c);  // 001AD3DE pop edi
+    c.esi = Pop(c);  // 001AD3DF pop esi
+    return Ret(c);  // 001AD3E0 ret
+}
+
+// BroScr_LookAtUntilKillAnimscript_3 (001B6F20): (self, a, b): the look-at thread (0x52ced0) started, ends on 0x6730ae8
+// and the note 0x1651c9e7, then stops looking (0x19e2d0) unless field 0x747cde6c is set
+void BroScr_LookAtUntilKillAnimscript_3(X86Context& c) {
+    Push(c, c.esi);  // 001B6F20 push esi
+    c.esi = R32(c.esp + 0x8u);  // 001B6F21 mov esi, [esp+0x08]
+    Push(c, c.edi);  // 001B6F25 push edi
+    c.eax = c.esp + 0x14u;  // 001B6F26 lea eax, [esp+0x14]
+    Push(c, c.eax);  // 001B6F2A push eax
+    c.ecx = c.esp + 0x14u;  // 001B6F2B lea ecx, [esp+0x14]
+    Push(c, c.ecx);  // 001B6F2F push ecx
+    Push(c, c.ecx);  // 001B6F30 push ecx
+    c.eax = c.esp;  // 001B6F31 mov eax, esp
+    Push(c, 0x1ABD90u);  // 001B6F33 push 0x1ABD90
+    Push(c, 0x0u);  // 001B6F38 push 0x00
+    Push(c, 0x0u);  // 001B6F3A push 0x00
+    Push(c, 0x0u);  // 001B6F3C push 0x00
+    Push(c, 0x0u);  // 001B6F3E push 0x00
+    W32(c.eax, c.esi);  // 001B6F40 mov [eax], esi
+    CallAt(c, 0x0052CED0, 0x001B6F47);  // 001B6F42 call 0x0052CED0
+    Push(c, 0x6730AE8u);  // 001B6F47 push 0x6730AE8
+    Push(c, c.esi);  // 001B6F4C push esi
+    CallAt(c, R32(0x922188u), 0x001B6F53);  // 001B6F4D call [0x00922188]
+    c.edx = R32(c.esp + 0x38u);  // 001B6F53 mov edx, [esp+0x38]
+    Push(c, 0x6730AE8u);  // 001B6F57 push 0x6730AE8
+    Push(c, c.edx);  // 001B6F5C push edx
+    CallAt(c, R32(0x922188u), 0x001B6F63);  // 001B6F5D call [0x00922188]
+    Push(c, 0x1651C9E7u);  // 001B6F63 push 0x1651C9E7
+    Push(c, c.esi);  // 001B6F68 push esi
+    CallAt(c, R32(0x922188u), 0x001B6F6F);  // 001B6F69 call [0x00922188]
+    c.esp = c.esp + 0x38u;  // 001B6F6F add esp, 0x38
+    c.eax = 0x7B4E7F7u;  // 001B6F72 mov eax, 0x7B4E7F7
+    Push(c, c.eax);  // 001B6F77 push eax
+    Push(c, c.ecx);  // 001B6F78 push ecx
+    c.eax = c.esp;  // 001B6F79 mov eax, esp
+    W32(c.eax, c.esi);  // 001B6F7B mov [eax], esi
+    CallAt(c, 0x0011E570, 0x001B6F82);  // 001B6F7D call 0x0011E570
+    Push(c, 0x1651C9E7u);  // 001B6F82 push 0x1651C9E7
+    Push(c, c.esi);  // 001B6F87 push esi
+    CallAt(c, R32(0x9221A4u), 0x001B6F8E);  // 001B6F88 call [0x009221A4]
+    Push(c, c.esi);  // 001B6F8E push esi
+    CallAt(c, 0x0011DB20, 0x001B6F94);  // 001B6F8F call 0x0011DB20
+    c.edi = c.eax;  // 001B6F94 mov edi, eax
+    c.esp = c.esp + 0x14u;  // 001B6F96 add esp, 0x14
+    if (c.edi == 0) {  // 001B6F9B jnz 0x001B6FA2
+        c.edi = 0x922E94u;  // 001B6F9D mov edi, 0x922E94
+    }
+    Push(c, 0x747CDE6Cu);  // 001B6FA2 push 0x747CDE6C
+    c.ecx = c.edi;  // 001B6FA7 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001B6FAE);  // 001B6FA9 call 0x0011DB70
+    if (c.eax == 0) {  // 001B6FB0 jnz 0x001B6FC4
+        c.eax = R32(0x922EC0u);  // 001B6FB2 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 001B6FB7 push eax
+        Push(c, 0x747CDE6Cu);  // 001B6FB8 push 0x747CDE6C
+        c.ecx = c.edi;  // 001B6FBD mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001B6FC4);  // 001B6FBF call 0x0011EA10
+    }
+    c.eax = R32(c.eax);  // 001B6FC4 mov eax, [eax]
+    if (c.eax == R32(c.esp + 0x14u)) {  // 001B6FCA jnz 0x001B6FD9
+        Push(c, c.ecx);  // 001B6FCC push ecx
+        c.eax = c.esp;  // 001B6FCD mov eax, esp
+        W32(c.eax, c.esi);  // 001B6FCF mov [eax], esi
+        CallAt(c, 0x0019E2D0, 0x001B6FD6);  // 001B6FD1 call 0x0019E2D0
+        c.esp = c.esp + 0x4u;  // 001B6FD6 add esp, 0x04
+    }
+    c.edi = Pop(c);  // 001B6FD9 pop edi
+    c.esi = Pop(c);  // 001B6FDA pop esi
+    return Ret(c);  // 001B6FDB ret
+}
+
+// BroScr_AmbientPlayOutside (0018C320): (self, alias): the ambient sound switched for the level ([0x922ef8]): played
+// outside or inside with a fade ([0x922310], [0x922314]) unless already playing, then a wait of 0.25
+void BroScr_AmbientPlayOutside(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, 0xFFFFFFFFu);  // 0018C320 push 0xFFFFFFFF
+    Push(c, 0x36FCE9u);  // 0018C322 push 0x36FCE9
+    c.eax = R32(c.fs_base);  // 0018C327 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 0018C32D push eax
+    W32(c.fs_base, c.esp);  // 0018C32E mov fs:[0x00000000], esp
+    Push(c, c.ecx);  // 0018C335 push ecx
+    c.eax = R32(0x922EF8u);  // 0018C336 mov eax, [0x00922EF8]
+    SetLow8(c.ecx, uint32_t(R8(c.eax + 0xCCu)));  // 0018C33B mov cl, byte ptr [eax+0xCC]
+    ua = (c.ecx & 0xFF);
+    W32(c.esp + 0xCu, 0x0u);  // 0018C343 mov dword ptr [esp+0x0C], 0x00
+    if (ua != 0) goto loc_0018C409;  // 0018C34B jnz 0x0018C409
+    W8(c.eax + 0xCCu, uint8_t(0x1u));  // 0018C351 mov byte ptr [eax+0xCC], 0x01
+    c.eax = R32(c.esp + 0x14u);  // 0018C358 mov eax, [esp+0x14]
+    if (c.eax == 0) goto loc_0018C3C0;  // 0018C35E jz 0x0018C3C0
+    c.eax = c.esp + 0x14u;  // 0018C360 lea eax, [esp+0x14]
+    Push(c, 0x81DEE0u);  // 0018C364 push 0x81DEE0
+    Push(c, c.eax);  // 0018C369 push eax
+    CallAt(c, 0x0011D7C0, 0x0018C36F);  // 0018C36A call 0x0011D7C0
+    c.esp = c.esp + 0x8u;  // 0018C36F add esp, 0x08
+    if ((c.eax & 0xFF) != 0) goto loc_0018C3C0;  // 0018C374 jnz 0x0018C3C0
+    c.ecx = c.esp + 0x14u;  // 0018C376 lea ecx, [esp+0x14]
+    Push(c, c.ecx);  // 0018C37A push ecx
+    c.edx = c.esp + 0x4u;  // 0018C37B lea edx, [esp+0x04]
+    Push(c, c.edx);  // 0018C37F push edx
+    CallAt(c, 0x0011D8B0, 0x0018C385);  // 0018C380 call 0x0011D8B0
+    c.eax = R32(0x922EF8u);  // 0018C385 mov eax, [0x00922EF8]
+    c.ecx = R32(c.eax + 0x150u);  // 0018C38A mov ecx, [eax+0x150]
+    c.eax = R32(c.esp + 0x8u);  // 0018C390 mov eax, [esp+0x08]
+    c.esp = c.esp + 0x8u;  // 0018C394 add esp, 0x08
+    if (c.ecx == c.eax) goto loc_0018C3EF;  // 0018C399 jz 0x0018C3EF
+    c.edx = c.esp + 0x14u;  // 0018C39B lea edx, [esp+0x14]
+    Push(c, 0x3F800000u);  // 0018C39F push 0x3F800000
+    Push(c, c.edx);  // 0018C3A4 push edx
+    CallAt(c, R32(0x922310u), 0x0018C3AB);  // 0018C3A5 call [0x00922310]
+    c.eax = R32(c.esp + 0x8u);  // 0018C3AB mov eax, [esp+0x08]
+    c.ecx = R32(0x922EF8u);  // 0018C3AF mov ecx, [0x00922EF8]
+    c.esp = c.esp + 0x8u;  // 0018C3B5 add esp, 0x08
+    W32(c.ecx + 0x150u, c.eax);  // 0018C3B8 mov [ecx+0x150], eax
+    goto loc_0018C3EF;  // 0018C3BE jmp 0x0018C3EF
+loc_0018C3C0:
+    c.edx = R32(0x922EF8u);  // 0018C3C0 mov edx, [0x00922EF8]
+    if (R32(c.edx + 0x150u) == 0x2D7828FEu) goto loc_0018C3EF;  // 0018C3D0 jz 0x0018C3EF
+    Push(c, 0x3F800000u);  // 0018C3D2 push 0x3F800000
+    CallAt(c, R32(0x922314u), 0x0018C3DD);  // 0018C3D7 call [0x00922314]
+    c.eax = R32(0x922EF8u);  // 0018C3DD mov eax, [0x00922EF8]
+    c.esp = c.esp + 0x4u;  // 0018C3E2 add esp, 0x04
+    W32(c.eax + 0x150u, 0x2D7828FEu);  // 0018C3E5 mov dword ptr [eax+0x150], 0x2D7828FE
+loc_0018C3EF:
+    Push(c, 0x3E800000u);  // 0018C3EF push 0x3E800000
+    CallAt(c, 0x0011E4F0, 0x0018C3F9);  // 0018C3F4 call 0x0011E4F0
+    c.ecx = R32(0x922EF8u);  // 0018C3F9 mov ecx, [0x00922EF8]
+    c.esp = c.esp + 0x4u;  // 0018C3FF add esp, 0x04
+    W8(c.ecx + 0xCCu, uint8_t(0x0u));  // 0018C402 mov byte ptr [ecx+0xCC], 0x00
+loc_0018C409:
+    c.ecx = c.esp + 0x14u;  // 0018C409 lea ecx, [esp+0x14]
+    W32(c.esp + 0xCu, 0xFFFFFFFFu);  // 0018C40D mov dword ptr [esp+0x0C], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x0018C41A);  // 0018C415 call 0x0011D640
+    c.ecx = R32(c.esp + 0x4u);  // 0018C41A mov ecx, [esp+0x04]
+    W32(c.fs_base, c.ecx);  // 0018C41E mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x10u;  // 0018C425 add esp, 0x10
+    return Ret(c);  // 0018C428 ret
+}
+
+// BroScr_SetPerTeamValue_d4 (00182DA0): (value, team; on the actor table): the per-team value of this copy set into the
+// team's slot ([0x922efc] + its offset) for "allies", "axis", "neutral" or "team3"
+void BroScr_SetPerTeamValue_d4(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 00182DA0 push 0xFFFFFFFF
+    Push(c, 0x36FB44u);  // 00182DA2 push 0x36FB44
+    c.eax = R32(c.fs_base);  // 00182DA7 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 00182DAD push eax
+    W32(c.fs_base, c.esp);  // 00182DAE mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 00182DB5 sub esp, 0x08
+    Push(c, c.esi);  // 00182DB8 push esi
+    c.eax = c.esp + 0x4u;  // 00182DB9 lea eax, [esp+0x04]
+    Push(c, c.eax);  // 00182DBD push eax
+    c.ecx = c.esp + 0x20u;  // 00182DBE lea ecx, [esp+0x20]
+    CallAt(c, 0x0011B2D0, 0x00182DC7);  // 00182DC2 call 0x0011B2D0
+    Push(c, c.eax);  // 00182DC7 push eax
+    c.ecx = c.esp + 0xCu;  // 00182DC8 lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 00182DCC push ecx
+    W32(c.esp + 0x1Cu, 0x0u);  // 00182DCD mov dword ptr [esp+0x1C], 0x00
+    CallAt(c, 0x0011D8B0, 0x00182DDA);  // 00182DD5 call 0x0011D8B0
+    c.esi = R32(c.eax);  // 00182DDA mov esi, [eax]
+    c.esp = c.esp + 0x8u;  // 00182DDC add esp, 0x08
+    c.ecx = c.esp + 0x4u;  // 00182DDF lea ecx, [esp+0x04]
+    W32(c.esp + 0x14u, 0xFFFFFFFFu);  // 00182DE3 mov dword ptr [esp+0x14], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x00182DF0);  // 00182DEB call 0x0011D640
+    if (c.esi <= 0x4D6BC457u) {  // 00182DF6 jnbe 0x00182E66
+        if (c.esi != 0x4D6BC457u) {  // 00182DF8 jz 0x00182E46
+            if (c.esi != 0x189ECu) {  // 00182E00 jz 0x00182E26
+                if (c.esi != 0x316D53u) goto loc_00182E7A;  // 00182E08 jnz 0x00182E7A
+                c.edx = R32(c.esp + 0x20u);  // 00182E0A mov edx, [esp+0x20]
+                c.eax = R32(0x922EFCu);  // 00182E0E mov eax, [0x00922EFC]
+                W32(c.eax + 0x20u, c.edx);  // 00182E13 mov [eax+0x20], edx
+                c.esi = Pop(c);  // 00182E16 pop esi
+                c.ecx = R32(c.esp + 0x8u);  // 00182E17 mov ecx, [esp+0x08]
+                W32(c.fs_base, c.ecx);  // 00182E1B mov fs:[0x00000000], ecx
+                c.esp = c.esp + 0x14u;  // 00182E22 add esp, 0x14
+                return Ret(c);  // 00182E25 ret
+            }
+            c.ecx = R32(c.esp + 0x20u);  // 00182E26 mov ecx, [esp+0x20]
+            c.edx = R32(0x922EFCu);  // 00182E2A mov edx, [0x00922EFC]
+            W32(c.edx + 0xFCu, c.ecx);  // 00182E30 mov [edx+0xFC], ecx
+            c.esi = Pop(c);  // 00182E36 pop esi
+            c.ecx = R32(c.esp + 0x8u);  // 00182E37 mov ecx, [esp+0x08]
+            W32(c.fs_base, c.ecx);  // 00182E3B mov fs:[0x00000000], ecx
+            c.esp = c.esp + 0x14u;  // 00182E42 add esp, 0x14
+            return Ret(c);  // 00182E45 ret
+        }
+        c.eax = R32(c.esp + 0x20u);  // 00182E46 mov eax, [esp+0x20]
+        c.ecx = R32(0x922EFCu);  // 00182E4A mov ecx, [0x00922EFC]
+        W32(c.ecx + 0xD4u, c.eax);  // 00182E50 mov [ecx+0xD4], eax
+        c.esi = Pop(c);  // 00182E56 pop esi
+        c.ecx = R32(c.esp + 0x8u);  // 00182E57 mov ecx, [esp+0x08]
+        W32(c.fs_base, c.ecx);  // 00182E5B mov fs:[0x00000000], ecx
+        c.esp = c.esp + 0x14u;  // 00182E62 add esp, 0x14
+        return Ret(c);  // 00182E65 ret
+    }
+    if (c.esi != 0xC4F7A8D3u) goto loc_00182E7A;  // 00182E6C jnz 0x00182E7A
+    c.edx = R32(c.esp + 0x20u);  // 00182E6E mov edx, [esp+0x20]
+    c.eax = R32(0x922EFCu);  // 00182E72 mov eax, [0x00922EFC]
+    W32(c.eax + 0x78u, c.edx);  // 00182E77 mov [eax+0x78], edx
+loc_00182E7A:
+    c.ecx = R32(c.esp + 0xCu);  // 00182E7A mov ecx, [esp+0x0C]
+    c.esi = Pop(c);  // 00182E7E pop esi
+    W32(c.fs_base, c.ecx);  // 00182E7F mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x14u;  // 00182E86 add esp, 0x14
+    return Ret(c);  // 00182E89 ret
+}
+
+// BroScr_SetPerTeamValue_d8 (00182E90): (value, team; on the actor table): the per-team value of this copy set into the
+// team's slot ([0x922efc] + its offset) for "allies", "axis", "neutral" or "team3"
+void BroScr_SetPerTeamValue_d8(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 00182E90 push 0xFFFFFFFF
+    Push(c, 0x36FB56u);  // 00182E92 push 0x36FB56
+    c.eax = R32(c.fs_base);  // 00182E97 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 00182E9D push eax
+    W32(c.fs_base, c.esp);  // 00182E9E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 00182EA5 sub esp, 0x08
+    Push(c, c.esi);  // 00182EA8 push esi
+    c.eax = c.esp + 0x4u;  // 00182EA9 lea eax, [esp+0x04]
+    Push(c, c.eax);  // 00182EAD push eax
+    c.ecx = c.esp + 0x20u;  // 00182EAE lea ecx, [esp+0x20]
+    CallAt(c, 0x0011B2D0, 0x00182EB7);  // 00182EB2 call 0x0011B2D0
+    Push(c, c.eax);  // 00182EB7 push eax
+    c.ecx = c.esp + 0xCu;  // 00182EB8 lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 00182EBC push ecx
+    W32(c.esp + 0x1Cu, 0x0u);  // 00182EBD mov dword ptr [esp+0x1C], 0x00
+    CallAt(c, 0x0011D8B0, 0x00182ECA);  // 00182EC5 call 0x0011D8B0
+    c.esi = R32(c.eax);  // 00182ECA mov esi, [eax]
+    c.esp = c.esp + 0x8u;  // 00182ECC add esp, 0x08
+    c.ecx = c.esp + 0x4u;  // 00182ECF lea ecx, [esp+0x04]
+    W32(c.esp + 0x14u, 0xFFFFFFFFu);  // 00182ED3 mov dword ptr [esp+0x14], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x00182EE0);  // 00182EDB call 0x0011D640
+    if (c.esi <= 0x4D6BC457u) {  // 00182EE6 jnbe 0x00182F56
+        if (c.esi != 0x4D6BC457u) {  // 00182EE8 jz 0x00182F36
+            if (c.esi != 0x189ECu) {  // 00182EF0 jz 0x00182F16
+                if (c.esi != 0x316D53u) goto loc_00182F6A;  // 00182EF8 jnz 0x00182F6A
+                c.edx = R32(c.esp + 0x20u);  // 00182EFA mov edx, [esp+0x20]
+                c.eax = R32(0x922EFCu);  // 00182EFE mov eax, [0x00922EFC]
+                W32(c.eax + 0x24u, c.edx);  // 00182F03 mov [eax+0x24], edx
+                c.esi = Pop(c);  // 00182F06 pop esi
+                c.ecx = R32(c.esp + 0x8u);  // 00182F07 mov ecx, [esp+0x08]
+                W32(c.fs_base, c.ecx);  // 00182F0B mov fs:[0x00000000], ecx
+                c.esp = c.esp + 0x14u;  // 00182F12 add esp, 0x14
+                return Ret(c);  // 00182F15 ret
+            }
+            c.ecx = R32(c.esp + 0x20u);  // 00182F16 mov ecx, [esp+0x20]
+            c.edx = R32(0x922EFCu);  // 00182F1A mov edx, [0x00922EFC]
+            W32(c.edx + 0x100u, c.ecx);  // 00182F20 mov [edx+0x100], ecx
+            c.esi = Pop(c);  // 00182F26 pop esi
+            c.ecx = R32(c.esp + 0x8u);  // 00182F27 mov ecx, [esp+0x08]
+            W32(c.fs_base, c.ecx);  // 00182F2B mov fs:[0x00000000], ecx
+            c.esp = c.esp + 0x14u;  // 00182F32 add esp, 0x14
+            return Ret(c);  // 00182F35 ret
+        }
+        c.eax = R32(c.esp + 0x20u);  // 00182F36 mov eax, [esp+0x20]
+        c.ecx = R32(0x922EFCu);  // 00182F3A mov ecx, [0x00922EFC]
+        W32(c.ecx + 0xD8u, c.eax);  // 00182F40 mov [ecx+0xD8], eax
+        c.esi = Pop(c);  // 00182F46 pop esi
+        c.ecx = R32(c.esp + 0x8u);  // 00182F47 mov ecx, [esp+0x08]
+        W32(c.fs_base, c.ecx);  // 00182F4B mov fs:[0x00000000], ecx
+        c.esp = c.esp + 0x14u;  // 00182F52 add esp, 0x14
+        return Ret(c);  // 00182F55 ret
+    }
+    if (c.esi != 0xC4F7A8D3u) goto loc_00182F6A;  // 00182F5C jnz 0x00182F6A
+    c.edx = R32(c.esp + 0x20u);  // 00182F5E mov edx, [esp+0x20]
+    c.eax = R32(0x922EFCu);  // 00182F62 mov eax, [0x00922EFC]
+    W32(c.eax + 0x7Cu, c.edx);  // 00182F67 mov [eax+0x7C], edx
+loc_00182F6A:
+    c.ecx = R32(c.esp + 0xCu);  // 00182F6A mov ecx, [esp+0x0C]
+    c.esi = Pop(c);  // 00182F6E pop esi
+    W32(c.fs_base, c.ecx);  // 00182F6F mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x14u;  // 00182F76 add esp, 0x14
+    return Ret(c);  // 00182F79 ret
+}
+
+// BroScr_SetPerTeamValue_d0 (00182F80): (value, team; on the actor table): the per-team value of this copy set into the
+// team's slot ([0x922efc] + its offset) for "allies", "axis", "neutral" or "team3"
+void BroScr_SetPerTeamValue_d0(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 00182F80 push 0xFFFFFFFF
+    Push(c, 0x36FB68u);  // 00182F82 push 0x36FB68
+    c.eax = R32(c.fs_base);  // 00182F87 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 00182F8D push eax
+    W32(c.fs_base, c.esp);  // 00182F8E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 00182F95 sub esp, 0x08
+    Push(c, c.esi);  // 00182F98 push esi
+    c.eax = c.esp + 0x4u;  // 00182F99 lea eax, [esp+0x04]
+    Push(c, c.eax);  // 00182F9D push eax
+    c.ecx = c.esp + 0x20u;  // 00182F9E lea ecx, [esp+0x20]
+    CallAt(c, 0x0011B2D0, 0x00182FA7);  // 00182FA2 call 0x0011B2D0
+    Push(c, c.eax);  // 00182FA7 push eax
+    c.ecx = c.esp + 0xCu;  // 00182FA8 lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 00182FAC push ecx
+    W32(c.esp + 0x1Cu, 0x0u);  // 00182FAD mov dword ptr [esp+0x1C], 0x00
+    CallAt(c, 0x0011D8B0, 0x00182FBA);  // 00182FB5 call 0x0011D8B0
+    c.esi = R32(c.eax);  // 00182FBA mov esi, [eax]
+    c.esp = c.esp + 0x8u;  // 00182FBC add esp, 0x08
+    c.ecx = c.esp + 0x4u;  // 00182FBF lea ecx, [esp+0x04]
+    W32(c.esp + 0x14u, 0xFFFFFFFFu);  // 00182FC3 mov dword ptr [esp+0x14], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x00182FD0);  // 00182FCB call 0x0011D640
+    if (c.esi <= 0x4D6BC457u) {  // 00182FD6 jnbe 0x00183046
+        if (c.esi != 0x4D6BC457u) {  // 00182FD8 jz 0x00183026
+            if (c.esi != 0x189ECu) {  // 00182FE0 jz 0x00183006
+                if (c.esi != 0x316D53u) goto loc_0018305A;  // 00182FE8 jnz 0x0018305A
+                c.edx = R32(c.esp + 0x20u);  // 00182FEA mov edx, [esp+0x20]
+                c.eax = R32(0x922EFCu);  // 00182FEE mov eax, [0x00922EFC]
+                W32(c.eax + 0x1Cu, c.edx);  // 00182FF3 mov [eax+0x1C], edx
+                c.esi = Pop(c);  // 00182FF6 pop esi
+                c.ecx = R32(c.esp + 0x8u);  // 00182FF7 mov ecx, [esp+0x08]
+                W32(c.fs_base, c.ecx);  // 00182FFB mov fs:[0x00000000], ecx
+                c.esp = c.esp + 0x14u;  // 00183002 add esp, 0x14
+                return Ret(c);  // 00183005 ret
+            }
+            c.ecx = R32(c.esp + 0x20u);  // 00183006 mov ecx, [esp+0x20]
+            c.edx = R32(0x922EFCu);  // 0018300A mov edx, [0x00922EFC]
+            W32(c.edx + 0xF8u, c.ecx);  // 00183010 mov [edx+0xF8], ecx
+            c.esi = Pop(c);  // 00183016 pop esi
+            c.ecx = R32(c.esp + 0x8u);  // 00183017 mov ecx, [esp+0x08]
+            W32(c.fs_base, c.ecx);  // 0018301B mov fs:[0x00000000], ecx
+            c.esp = c.esp + 0x14u;  // 00183022 add esp, 0x14
+            return Ret(c);  // 00183025 ret
+        }
+        c.eax = R32(c.esp + 0x20u);  // 00183026 mov eax, [esp+0x20]
+        c.ecx = R32(0x922EFCu);  // 0018302A mov ecx, [0x00922EFC]
+        W32(c.ecx + 0xD0u, c.eax);  // 00183030 mov [ecx+0xD0], eax
+        c.esi = Pop(c);  // 00183036 pop esi
+        c.ecx = R32(c.esp + 0x8u);  // 00183037 mov ecx, [esp+0x08]
+        W32(c.fs_base, c.ecx);  // 0018303B mov fs:[0x00000000], ecx
+        c.esp = c.esp + 0x14u;  // 00183042 add esp, 0x14
+        return Ret(c);  // 00183045 ret
+    }
+    if (c.esi != 0xC4F7A8D3u) goto loc_0018305A;  // 0018304C jnz 0x0018305A
+    c.edx = R32(c.esp + 0x20u);  // 0018304E mov edx, [esp+0x20]
+    c.eax = R32(0x922EFCu);  // 00183052 mov eax, [0x00922EFC]
+    W32(c.eax + 0x74u, c.edx);  // 00183057 mov [eax+0x74], edx
+loc_0018305A:
+    c.ecx = R32(c.esp + 0xCu);  // 0018305A mov ecx, [esp+0x0C]
+    c.esi = Pop(c);  // 0018305E pop esi
+    W32(c.fs_base, c.ecx);  // 0018305F mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x14u;  // 00183066 add esp, 0x14
+    return Ret(c);  // 00183069 ret
+}
+
+// BroScr_SetPerTeamValue_dc (00183070): (value, team; on the actor table): the per-team value of this copy set into the
+// team's slot ([0x922efc] + its offset) for "allies", "axis", "neutral" or "team3"
+void BroScr_SetPerTeamValue_dc(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 00183070 push 0xFFFFFFFF
+    Push(c, 0x36FB7Au);  // 00183072 push 0x36FB7A
+    c.eax = R32(c.fs_base);  // 00183077 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 0018307D push eax
+    W32(c.fs_base, c.esp);  // 0018307E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 00183085 sub esp, 0x08
+    Push(c, c.esi);  // 00183088 push esi
+    c.eax = c.esp + 0x4u;  // 00183089 lea eax, [esp+0x04]
+    Push(c, c.eax);  // 0018308D push eax
+    c.ecx = c.esp + 0x20u;  // 0018308E lea ecx, [esp+0x20]
+    CallAt(c, 0x0011B2D0, 0x00183097);  // 00183092 call 0x0011B2D0
+    Push(c, c.eax);  // 00183097 push eax
+    c.ecx = c.esp + 0xCu;  // 00183098 lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 0018309C push ecx
+    W32(c.esp + 0x1Cu, 0x0u);  // 0018309D mov dword ptr [esp+0x1C], 0x00
+    CallAt(c, 0x0011D8B0, 0x001830AA);  // 001830A5 call 0x0011D8B0
+    c.esi = R32(c.eax);  // 001830AA mov esi, [eax]
+    c.esp = c.esp + 0x8u;  // 001830AC add esp, 0x08
+    c.ecx = c.esp + 0x4u;  // 001830AF lea ecx, [esp+0x04]
+    W32(c.esp + 0x14u, 0xFFFFFFFFu);  // 001830B3 mov dword ptr [esp+0x14], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001830C0);  // 001830BB call 0x0011D640
+    if (c.esi <= 0x4D6BC457u) {  // 001830C6 jnbe 0x00183136
+        if (c.esi != 0x4D6BC457u) {  // 001830C8 jz 0x00183116
+            if (c.esi != 0x189ECu) {  // 001830D0 jz 0x001830F6
+                if (c.esi != 0x316D53u) goto loc_0018314D;  // 001830D8 jnz 0x0018314D
+                c.edx = R32(c.esp + 0x20u);  // 001830DA mov edx, [esp+0x20]
+                c.eax = R32(0x922EFCu);  // 001830DE mov eax, [0x00922EFC]
+                W32(c.eax + 0x28u, c.edx);  // 001830E3 mov [eax+0x28], edx
+                c.esi = Pop(c);  // 001830E6 pop esi
+                c.ecx = R32(c.esp + 0x8u);  // 001830E7 mov ecx, [esp+0x08]
+                W32(c.fs_base, c.ecx);  // 001830EB mov fs:[0x00000000], ecx
+                c.esp = c.esp + 0x14u;  // 001830F2 add esp, 0x14
+                return Ret(c);  // 001830F5 ret
+            }
+            c.ecx = R32(c.esp + 0x20u);  // 001830F6 mov ecx, [esp+0x20]
+            c.edx = R32(0x922EFCu);  // 001830FA mov edx, [0x00922EFC]
+            W32(c.edx + 0x104u, c.ecx);  // 00183100 mov [edx+0x104], ecx
+            c.esi = Pop(c);  // 00183106 pop esi
+            c.ecx = R32(c.esp + 0x8u);  // 00183107 mov ecx, [esp+0x08]
+            W32(c.fs_base, c.ecx);  // 0018310B mov fs:[0x00000000], ecx
+            c.esp = c.esp + 0x14u;  // 00183112 add esp, 0x14
+            return Ret(c);  // 00183115 ret
+        }
+        c.eax = R32(c.esp + 0x20u);  // 00183116 mov eax, [esp+0x20]
+        c.ecx = R32(0x922EFCu);  // 0018311A mov ecx, [0x00922EFC]
+        W32(c.ecx + 0xDCu, c.eax);  // 00183120 mov [ecx+0xDC], eax
+        c.esi = Pop(c);  // 00183126 pop esi
+        c.ecx = R32(c.esp + 0x8u);  // 00183127 mov ecx, [esp+0x08]
+        W32(c.fs_base, c.ecx);  // 0018312B mov fs:[0x00000000], ecx
+        c.esp = c.esp + 0x14u;  // 00183132 add esp, 0x14
+        return Ret(c);  // 00183135 ret
+    }
+    if (c.esi != 0xC4F7A8D3u) goto loc_0018314D;  // 0018313C jnz 0x0018314D
+    c.edx = R32(c.esp + 0x20u);  // 0018313E mov edx, [esp+0x20]
+    c.eax = R32(0x922EFCu);  // 00183142 mov eax, [0x00922EFC]
+    W32(c.eax + 0x80u, c.edx);  // 00183147 mov [eax+0x80], edx
+loc_0018314D:
+    c.ecx = R32(c.esp + 0xCu);  // 0018314D mov ecx, [esp+0x0C]
+    c.esi = Pop(c);  // 00183151 pop esi
+    W32(c.fs_base, c.ecx);  // 00183152 mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x14u;  // 00183159 add esp, 0x14
+    return Ret(c);  // 0018315C ret
+}
+
+// BroScr_NotifyFallbackerDied (001A6A40): (self): waits for its death, then notifies the string at 0x825ff8 on the
+// level object and clears its slot in the fallback list (0x17b9a0)
+void BroScr_NotifyFallbackerDied(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001A6A40 push 0xFFFFFFFF
+    Push(c, 0x3704B0u);  // 001A6A42 push 0x3704B0
+    c.eax = R32(c.fs_base);  // 001A6A47 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001A6A4D push eax
+    W32(c.fs_base, c.esp);  // 001A6A4E mov fs:[0x00000000], esp
+    Push(c, c.ecx);  // 001A6A55 push ecx
+    Push(c, c.esi);  // 001A6A56 push esi
+    Push(c, c.edi);  // 001A6A57 push edi
+    c.eax = 0x6730AE8u;  // 001A6A58 mov eax, 0x6730AE8
+    Push(c, c.eax);  // 001A6A5D push eax
+    Push(c, c.ecx);  // 001A6A5E push ecx
+    c.ecx = R32(c.esp + 0x28u);  // 001A6A5F mov ecx, [esp+0x28]
+    c.eax = c.esp;  // 001A6A63 mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 001A6A65 mov [esp+0x10], esp
+    W32(c.eax, c.ecx);  // 001A6A69 mov [eax], ecx
+    CallAt(c, 0x0011E570, 0x001A6A70);  // 001A6A6B call 0x0011E570
+    c.esp = c.esp + 0x8u;  // 001A6A70 add esp, 0x08
+    Push(c, 0x825FF8u);  // 001A6A73 push 0x825FF8
+    c.ecx = c.esp + 0x24u;  // 001A6A78 lea ecx, [esp+0x24]
+    CallAt(c, 0x0011EB50, 0x001A6A81);  // 001A6A7C call 0x0011EB50
+    c.edi = R32(c.esp + 0x24u);  // 001A6A81 mov edi, [esp+0x24]
+    c.esi = 0u;  // 001A6A85 xor esi, esi
+    Push(c, c.edi);  // 001A6A87 push edi
+    c.ecx = c.esp + 0x24u;  // 001A6A88 lea ecx, [esp+0x24]
+    W32(c.esp + 0x18u, c.esi);  // 001A6A8C mov [esp+0x18], esi
+    CallAt(c, 0x0011EC30, 0x001A6A95);  // 001A6A90 call 0x0011EC30
+    c.eax = R32(0x922EF8u);  // 001A6A95 mov eax, [0x00922EF8]
+    if (c.eax != c.esi) {  // 001A6A9C jz 0x001A6AA1
+        c.esi = c.eax + 0x4u;  // 001A6A9E lea esi, [eax+0x04]
+    }
+    c.edx = c.esp + 0x20u;  // 001A6AA1 lea edx, [esp+0x20]
+    Push(c, c.edx);  // 001A6AA5 push edx
+    c.eax = c.esp + 0x28u;  // 001A6AA6 lea eax, [esp+0x28]
+    Push(c, c.eax);  // 001A6AAA push eax
+    CallAt(c, 0x0011D8B0, 0x001A6AB0);  // 001A6AAB call 0x0011D8B0
+    c.eax = R32(c.eax);  // 001A6AB0 mov eax, [eax]
+    c.ecx = R32(c.esi);  // 001A6AB2 mov ecx, [esi]
+    Push(c, c.eax);  // 001A6AB4 push eax
+    Push(c, c.ecx);  // 001A6AB5 push ecx
+    CallAt(c, R32(0x9221A4u), 0x001A6ABC);  // 001A6AB6 call [0x009221A4]
+    c.esi = R32(0x922EF8u);  // 001A6ABC mov esi, [0x00922EF8]
+    c.eax = R32(c.esi + 0x74u);  // 001A6AC2 mov eax, [esi+0x74]
+    c.esi = c.esi + 0x6Cu;  // 001A6AC5 add esi, 0x6C
+    c.esp = c.esp + 0x10u;  // 001A6AC8 add esp, 0x10
+    if (c.edi >= c.eax) {  // 001A6ACD jb 0x001A6ADE
+        c.edx = c.edi + 0x4u;  // 001A6ACF lea edx, [edi+0x04]
+        Push(c, c.edx);  // 001A6AD2 push edx
+        c.eax = c.edi + 0x1u;  // 001A6AD3 lea eax, [edi+0x01]
+        Push(c, c.eax);  // 001A6AD6 push eax
+        c.ecx = c.esi;  // 001A6AD7 mov ecx, esi
+        CallAt(c, 0x0017B9A0, 0x001A6ADE);  // 001A6AD9 call 0x0017B9A0
+    }
+    c.ecx = R32(c.esi);  // 001A6ADE mov ecx, [esi]
+    c.eax = c.ecx + c.edi * 4;  // 001A6AE0 lea eax, [ecx+edi*4]
+    W32(c.eax, R32(c.eax) - 1u);  // 001A6AE3 dec [eax]
+    c.ecx = c.esp + 0x20u;  // 001A6AE5 lea ecx, [esp+0x20]
+    W32(c.esp + 0x14u, 0xFFFFFFFFu);  // 001A6AE9 mov dword ptr [esp+0x14], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001A6AF6);  // 001A6AF1 call 0x0011D640
+    c.ecx = R32(c.esp + 0xCu);  // 001A6AF6 mov ecx, [esp+0x0C]
+    c.edi = Pop(c);  // 001A6AFA pop edi
+    W32(c.fs_base, c.ecx);  // 001A6AFB mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001A6B02 pop esi
+    c.esp = c.esp + 0x10u;  // 001A6B03 add esp, 0x10
+    return Ret(c);  // 001A6B06 ret
+}
+
+// ScrField_h8b05303f_IsDefined (00191860): (out, ent): out = whether the vector field of this copy is set (not the
+// undefined vector [0x922eb8]); entity test [0x922214]
+void ScrField_h8b05303f_IsDefined(X86Context& c) {
+    uint32_t ua = 0;
+    c.esp = c.esp - 0xCu;  // 00191860 sub esp, 0x0C
+    Push(c, c.esi);  // 00191863 push esi
+    c.esi = R32(c.esp + 0x18u);  // 00191864 mov esi, [esp+0x18]
+    Push(c, c.esi);  // 00191868 push esi
+    CallAt(c, R32(0x922214u), 0x0019186F);  // 00191869 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 0019186F add esp, 0x04
+    if (c.eax != 0) {  // 00191874 jz 0x00191883
+        Push(c, c.esi);  // 00191876 push esi
+        CallAt(c, 0x0011DB20, 0x0019187C);  // 00191877 call 0x0011DB20
+        c.esp = c.esp + 0x4u;  // 0019187C add esp, 0x04
+        if (c.eax != 0) goto loc_0019188F;  // 00191881 jnz 0x0019188F
+    }
+    c.eax = R32(c.esp + 0x14u);  // 00191883 mov eax, [esp+0x14]
+    W8(c.eax, uint8_t(0x0u));  // 00191887 mov byte ptr [eax], 0x00
+    c.esi = Pop(c);  // 0019188A pop esi
+    c.esp = c.esp + 0xCu;  // 0019188B add esp, 0x0C
+    return Ret(c);  // 0019188E ret
+loc_0019188F:
+    Push(c, 0x8B05303Fu);  // 0019188F push 0x8B05303F
+    c.ecx = c.eax;  // 00191894 mov ecx, eax
+    CallAt(c, 0x0011DB70, 0x0019189B);  // 00191896 call 0x0011DB70
+    ua = c.eax;
+    LoadSS(c, 0, R32(0x922EB8u));  // 0019189D movss xmm0, dword ptr [0x00922EB8]
+    if (ua != 0) {  // 001918A5 jz 0x001918D1
+        c.eax = R32(c.eax);  // 001918A7 mov eax, [eax]
+        c.ecx = R32(c.eax);  // 001918A9 mov ecx, [eax]
+        c.edx = R32(c.eax + 0x4u);  // 001918AB mov edx, [eax+0x04]
+        c.eax = R32(c.eax + 0x8u);  // 001918AE mov eax, [eax+0x08]
+        W32(c.esp + 0x4u, c.ecx);  // 001918B1 mov [esp+0x04], ecx
+        LoadSS(c, 1, R32(c.esp + 0x4u));  // 001918B5 movss xmm1, dword ptr [esp+0x04]
+        W32(c.esp + 0x8u, c.edx);  // 001918BB mov [esp+0x08], edx
+        LoadSS(c, 2, R32(c.esp + 0x8u));  // 001918BF movss xmm2, dword ptr [esp+0x08]
+        W32(c.esp + 0xCu, c.eax);  // 001918C5 mov [esp+0x0C], eax
+        LoadSS(c, 3, R32(c.esp + 0xCu));  // 001918C9 movss xmm3, dword ptr [esp+0x0C]
+        goto loc_001918DA;  // 001918CF jmp 0x001918DA
+    }
+    c.xmm[1] = c.xmm[0];  // 001918D1 movaps xmm1, xmm0
+    c.xmm[2] = c.xmm[0];  // 001918D4 movaps xmm2, xmm0
+    c.xmm[3] = c.xmm[0];  // 001918D7 movaps xmm3, xmm0
+loc_001918DA:
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[1].f[0], c.xmm[0].f[0]));  // 001918DD lahf
+    if (EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_00191907;  // 001918E1 jp 0x00191907
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[2].f[0], c.xmm[0].f[0]));  // 001918E6 lahf
+    if (EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_00191907;  // 001918EA jp 0x00191907
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[3].f[0], c.xmm[0].f[0]));  // 001918EF lahf
+    if (EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_00191907;  // 001918F3 jp 0x00191907
+    c.eax = 0u;  // 001918F5 xor eax, eax
+    ua = (c.eax & 0xFF);
+    c.eax = R32(c.esp + 0x14u);  // 001918F9 mov eax, [esp+0x14]
+    SetLow8(c.ecx, (ua != 0) ? 1u : 0u);  // 001918FD setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 00191900 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 00191902 pop esi
+    c.esp = c.esp + 0xCu;  // 00191903 add esp, 0x0C
+    return Ret(c);  // 00191906 ret
+loc_00191907:
+    c.eax = 0x1u;  // 00191907 mov eax, 0x01
+    ua = (c.eax & 0xFF);
+    c.eax = R32(c.esp + 0x14u);  // 0019190E mov eax, [esp+0x14]
+    SetLow8(c.ecx, (ua != 0) ? 1u : 0u);  // 00191912 setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 00191915 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 00191917 pop esi
+    c.esp = c.esp + 0xCu;  // 00191918 add esp, 0x0C
+    return Ret(c);  // 0019191B ret
+}
+
+// ScrField_org_IsDefined (001921A0): (out, ent): out = whether the vector field of this copy is set (not the undefined
+// vector [0x922eb8]); entity test [0x922214]
+void ScrField_org_IsDefined(X86Context& c) {
+    uint32_t ua = 0;
+    c.esp = c.esp - 0xCu;  // 001921A0 sub esp, 0x0C
+    Push(c, c.esi);  // 001921A3 push esi
+    c.esi = R32(c.esp + 0x18u);  // 001921A4 mov esi, [esp+0x18]
+    Push(c, c.esi);  // 001921A8 push esi
+    CallAt(c, R32(0x922214u), 0x001921AF);  // 001921A9 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 001921AF add esp, 0x04
+    if (c.eax != 0) {  // 001921B4 jz 0x001921C3
+        Push(c, c.esi);  // 001921B6 push esi
+        CallAt(c, 0x0011DB20, 0x001921BC);  // 001921B7 call 0x0011DB20
+        c.esp = c.esp + 0x4u;  // 001921BC add esp, 0x04
+        if (c.eax != 0) goto loc_001921CF;  // 001921C1 jnz 0x001921CF
+    }
+    c.eax = R32(c.esp + 0x14u);  // 001921C3 mov eax, [esp+0x14]
+    W8(c.eax, uint8_t(0x0u));  // 001921C7 mov byte ptr [eax], 0x00
+    c.esi = Pop(c);  // 001921CA pop esi
+    c.esp = c.esp + 0xCu;  // 001921CB add esp, 0x0C
+    return Ret(c);  // 001921CE ret
+loc_001921CF:
+    Push(c, 0x1B227u);  // 001921CF push 0x1B227
+    c.ecx = c.eax;  // 001921D4 mov ecx, eax
+    CallAt(c, 0x0011DB70, 0x001921DB);  // 001921D6 call 0x0011DB70
+    ua = c.eax;
+    LoadSS(c, 0, R32(0x922EB8u));  // 001921DD movss xmm0, dword ptr [0x00922EB8]
+    if (ua != 0) {  // 001921E5 jz 0x00192211
+        c.eax = R32(c.eax);  // 001921E7 mov eax, [eax]
+        c.ecx = R32(c.eax);  // 001921E9 mov ecx, [eax]
+        c.edx = R32(c.eax + 0x4u);  // 001921EB mov edx, [eax+0x04]
+        c.eax = R32(c.eax + 0x8u);  // 001921EE mov eax, [eax+0x08]
+        W32(c.esp + 0x4u, c.ecx);  // 001921F1 mov [esp+0x04], ecx
+        LoadSS(c, 1, R32(c.esp + 0x4u));  // 001921F5 movss xmm1, dword ptr [esp+0x04]
+        W32(c.esp + 0x8u, c.edx);  // 001921FB mov [esp+0x08], edx
+        LoadSS(c, 2, R32(c.esp + 0x8u));  // 001921FF movss xmm2, dword ptr [esp+0x08]
+        W32(c.esp + 0xCu, c.eax);  // 00192205 mov [esp+0x0C], eax
+        LoadSS(c, 3, R32(c.esp + 0xCu));  // 00192209 movss xmm3, dword ptr [esp+0x0C]
+        goto loc_0019221A;  // 0019220F jmp 0x0019221A
+    }
+    c.xmm[1] = c.xmm[0];  // 00192211 movaps xmm1, xmm0
+    c.xmm[2] = c.xmm[0];  // 00192214 movaps xmm2, xmm0
+    c.xmm[3] = c.xmm[0];  // 00192217 movaps xmm3, xmm0
+loc_0019221A:
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[1].f[0], c.xmm[0].f[0]));  // 0019221D lahf
+    if (EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_00192247;  // 00192221 jp 0x00192247
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[2].f[0], c.xmm[0].f[0]));  // 00192226 lahf
+    if (EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_00192247;  // 0019222A jp 0x00192247
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[3].f[0], c.xmm[0].f[0]));  // 0019222F lahf
+    if (EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_00192247;  // 00192233 jp 0x00192247
+    c.eax = 0u;  // 00192235 xor eax, eax
+    ua = (c.eax & 0xFF);
+    c.eax = R32(c.esp + 0x14u);  // 00192239 mov eax, [esp+0x14]
+    SetLow8(c.ecx, (ua != 0) ? 1u : 0u);  // 0019223D setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 00192240 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 00192242 pop esi
+    c.esp = c.esp + 0xCu;  // 00192243 add esp, 0x0C
+    return Ret(c);  // 00192246 ret
+loc_00192247:
+    c.eax = 0x1u;  // 00192247 mov eax, 0x01
+    ua = (c.eax & 0xFF);
+    c.eax = R32(c.esp + 0x14u);  // 0019224E mov eax, [esp+0x14]
+    SetLow8(c.ecx, (ua != 0) ? 1u : 0u);  // 00192252 setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 00192255 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 00192257 pop esi
+    c.esp = c.esp + 0xCu;  // 00192258 add esp, 0x0C
+    return Ret(c);  // 0019225B ret
+}
+
+// ScrField_realorigin_IsDefined (00193940): (out, ent): out = whether the vector field of this copy is set (not the
+// undefined vector [0x922eb8]); entity test [0x922214]
+void ScrField_realorigin_IsDefined(X86Context& c) {
+    uint32_t ua = 0;
+    c.esp = c.esp - 0xCu;  // 00193940 sub esp, 0x0C
+    Push(c, c.esi);  // 00193943 push esi
+    c.esi = R32(c.esp + 0x18u);  // 00193944 mov esi, [esp+0x18]
+    Push(c, c.esi);  // 00193948 push esi
+    CallAt(c, R32(0x922214u), 0x0019394F);  // 00193949 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 0019394F add esp, 0x04
+    if (c.eax != 0) {  // 00193954 jz 0x00193963
+        Push(c, c.esi);  // 00193956 push esi
+        CallAt(c, 0x0011DB20, 0x0019395C);  // 00193957 call 0x0011DB20
+        c.esp = c.esp + 0x4u;  // 0019395C add esp, 0x04
+        if (c.eax != 0) goto loc_0019396F;  // 00193961 jnz 0x0019396F
+    }
+    c.eax = R32(c.esp + 0x14u);  // 00193963 mov eax, [esp+0x14]
+    W8(c.eax, uint8_t(0x0u));  // 00193967 mov byte ptr [eax], 0x00
+    c.esi = Pop(c);  // 0019396A pop esi
+    c.esp = c.esp + 0xCu;  // 0019396B add esp, 0x0C
+    return Ret(c);  // 0019396E ret
+loc_0019396F:
+    Push(c, 0xD91B375Du);  // 0019396F push 0xD91B375D
+    c.ecx = c.eax;  // 00193974 mov ecx, eax
+    CallAt(c, 0x0011DB70, 0x0019397B);  // 00193976 call 0x0011DB70
+    ua = c.eax;
+    LoadSS(c, 0, R32(0x922EB8u));  // 0019397D movss xmm0, dword ptr [0x00922EB8]
+    if (ua != 0) {  // 00193985 jz 0x001939B1
+        c.eax = R32(c.eax);  // 00193987 mov eax, [eax]
+        c.ecx = R32(c.eax);  // 00193989 mov ecx, [eax]
+        c.edx = R32(c.eax + 0x4u);  // 0019398B mov edx, [eax+0x04]
+        c.eax = R32(c.eax + 0x8u);  // 0019398E mov eax, [eax+0x08]
+        W32(c.esp + 0x4u, c.ecx);  // 00193991 mov [esp+0x04], ecx
+        LoadSS(c, 1, R32(c.esp + 0x4u));  // 00193995 movss xmm1, dword ptr [esp+0x04]
+        W32(c.esp + 0x8u, c.edx);  // 0019399B mov [esp+0x08], edx
+        LoadSS(c, 2, R32(c.esp + 0x8u));  // 0019399F movss xmm2, dword ptr [esp+0x08]
+        W32(c.esp + 0xCu, c.eax);  // 001939A5 mov [esp+0x0C], eax
+        LoadSS(c, 3, R32(c.esp + 0xCu));  // 001939A9 movss xmm3, dword ptr [esp+0x0C]
+        goto loc_001939BA;  // 001939AF jmp 0x001939BA
+    }
+    c.xmm[1] = c.xmm[0];  // 001939B1 movaps xmm1, xmm0
+    c.xmm[2] = c.xmm[0];  // 001939B4 movaps xmm2, xmm0
+    c.xmm[3] = c.xmm[0];  // 001939B7 movaps xmm3, xmm0
+loc_001939BA:
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[1].f[0], c.xmm[0].f[0]));  // 001939BD lahf
+    if (EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_001939E7;  // 001939C1 jp 0x001939E7
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[2].f[0], c.xmm[0].f[0]));  // 001939C6 lahf
+    if (EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_001939E7;  // 001939CA jp 0x001939E7
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[3].f[0], c.xmm[0].f[0]));  // 001939CF lahf
+    if (EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_001939E7;  // 001939D3 jp 0x001939E7
+    c.eax = 0u;  // 001939D5 xor eax, eax
+    ua = (c.eax & 0xFF);
+    c.eax = R32(c.esp + 0x14u);  // 001939D9 mov eax, [esp+0x14]
+    SetLow8(c.ecx, (ua != 0) ? 1u : 0u);  // 001939DD setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 001939E0 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 001939E2 pop esi
+    c.esp = c.esp + 0xCu;  // 001939E3 add esp, 0x0C
+    return Ret(c);  // 001939E6 ret
+loc_001939E7:
+    c.eax = 0x1u;  // 001939E7 mov eax, 0x01
+    ua = (c.eax & 0xFF);
+    c.eax = R32(c.esp + 0x14u);  // 001939EE mov eax, [esp+0x14]
+    SetLow8(c.ecx, (ua != 0) ? 1u : 0u);  // 001939F2 setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 001939F5 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 001939F7 pop esi
+    c.esp = c.esp + 0xCu;  // 001939F8 add esp, 0x0C
+    return Ret(c);  // 001939FB ret
+}
+
+// ScrField_hb217897f_IsDefined (00196540): (out, ent): out = whether the vector field of this copy is set (not the
+// undefined vector [0x922eb8]); entity test [0x922214]
+void ScrField_hb217897f_IsDefined(X86Context& c) {
+    uint32_t ua = 0;
+    c.esp = c.esp - 0xCu;  // 00196540 sub esp, 0x0C
+    Push(c, c.esi);  // 00196543 push esi
+    c.esi = R32(c.esp + 0x18u);  // 00196544 mov esi, [esp+0x18]
+    Push(c, c.esi);  // 00196548 push esi
+    CallAt(c, R32(0x922214u), 0x0019654F);  // 00196549 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 0019654F add esp, 0x04
+    if (c.eax != 0) {  // 00196554 jz 0x00196563
+        Push(c, c.esi);  // 00196556 push esi
+        CallAt(c, 0x0011DB20, 0x0019655C);  // 00196557 call 0x0011DB20
+        c.esp = c.esp + 0x4u;  // 0019655C add esp, 0x04
+        if (c.eax != 0) goto loc_0019656F;  // 00196561 jnz 0x0019656F
+    }
+    c.eax = R32(c.esp + 0x14u);  // 00196563 mov eax, [esp+0x14]
+    W8(c.eax, uint8_t(0x0u));  // 00196567 mov byte ptr [eax], 0x00
+    c.esi = Pop(c);  // 0019656A pop esi
+    c.esp = c.esp + 0xCu;  // 0019656B add esp, 0x0C
+    return Ret(c);  // 0019656E ret
+loc_0019656F:
+    Push(c, 0xB217897Fu);  // 0019656F push 0xB217897F
+    c.ecx = c.eax;  // 00196574 mov ecx, eax
+    CallAt(c, 0x0011DB70, 0x0019657B);  // 00196576 call 0x0011DB70
+    ua = c.eax;
+    LoadSS(c, 0, R32(0x922EB8u));  // 0019657D movss xmm0, dword ptr [0x00922EB8]
+    if (ua != 0) {  // 00196585 jz 0x001965B1
+        c.eax = R32(c.eax);  // 00196587 mov eax, [eax]
+        c.ecx = R32(c.eax);  // 00196589 mov ecx, [eax]
+        c.edx = R32(c.eax + 0x4u);  // 0019658B mov edx, [eax+0x04]
+        c.eax = R32(c.eax + 0x8u);  // 0019658E mov eax, [eax+0x08]
+        W32(c.esp + 0x4u, c.ecx);  // 00196591 mov [esp+0x04], ecx
+        LoadSS(c, 1, R32(c.esp + 0x4u));  // 00196595 movss xmm1, dword ptr [esp+0x04]
+        W32(c.esp + 0x8u, c.edx);  // 0019659B mov [esp+0x08], edx
+        LoadSS(c, 2, R32(c.esp + 0x8u));  // 0019659F movss xmm2, dword ptr [esp+0x08]
+        W32(c.esp + 0xCu, c.eax);  // 001965A5 mov [esp+0x0C], eax
+        LoadSS(c, 3, R32(c.esp + 0xCu));  // 001965A9 movss xmm3, dword ptr [esp+0x0C]
+        goto loc_001965BA;  // 001965AF jmp 0x001965BA
+    }
+    c.xmm[1] = c.xmm[0];  // 001965B1 movaps xmm1, xmm0
+    c.xmm[2] = c.xmm[0];  // 001965B4 movaps xmm2, xmm0
+    c.xmm[3] = c.xmm[0];  // 001965B7 movaps xmm3, xmm0
+loc_001965BA:
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[1].f[0], c.xmm[0].f[0]));  // 001965BD lahf
+    if (EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_001965E7;  // 001965C1 jp 0x001965E7
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[2].f[0], c.xmm[0].f[0]));  // 001965C6 lahf
+    if (EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_001965E7;  // 001965CA jp 0x001965E7
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[3].f[0], c.xmm[0].f[0]));  // 001965CF lahf
+    if (EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_001965E7;  // 001965D3 jp 0x001965E7
+    c.eax = 0u;  // 001965D5 xor eax, eax
+    ua = (c.eax & 0xFF);
+    c.eax = R32(c.esp + 0x14u);  // 001965D9 mov eax, [esp+0x14]
+    SetLow8(c.ecx, (ua != 0) ? 1u : 0u);  // 001965DD setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 001965E0 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 001965E2 pop esi
+    c.esp = c.esp + 0xCu;  // 001965E3 add esp, 0x0C
+    return Ret(c);  // 001965E6 ret
+loc_001965E7:
+    c.eax = 0x1u;  // 001965E7 mov eax, 0x01
+    ua = (c.eax & 0xFF);
+    c.eax = R32(c.esp + 0x14u);  // 001965EE mov eax, [esp+0x14]
+    SetLow8(c.ecx, (ua != 0) ? 1u : 0u);  // 001965F2 setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 001965F5 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 001965F7 pop esi
+    c.esp = c.esp + 0xCu;  // 001965F8 add esp, 0x0C
+    return Ret(c);  // 001965FB ret
+}
+
+// ScrField_h7aeb941a_IsDefined (001973B0): (out, ent): out = whether the vector field of this copy is set (not the
+// undefined vector [0x922eb8]); entity test [0x922214]
+void ScrField_h7aeb941a_IsDefined(X86Context& c) {
+    uint32_t ua = 0;
+    c.esp = c.esp - 0xCu;  // 001973B0 sub esp, 0x0C
+    Push(c, c.esi);  // 001973B3 push esi
+    c.esi = R32(c.esp + 0x18u);  // 001973B4 mov esi, [esp+0x18]
+    Push(c, c.esi);  // 001973B8 push esi
+    CallAt(c, R32(0x922214u), 0x001973BF);  // 001973B9 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 001973BF add esp, 0x04
+    if (c.eax != 0) {  // 001973C4 jz 0x001973D3
+        Push(c, c.esi);  // 001973C6 push esi
+        CallAt(c, 0x0011DB20, 0x001973CC);  // 001973C7 call 0x0011DB20
+        c.esp = c.esp + 0x4u;  // 001973CC add esp, 0x04
+        if (c.eax != 0) goto loc_001973DF;  // 001973D1 jnz 0x001973DF
+    }
+    c.eax = R32(c.esp + 0x14u);  // 001973D3 mov eax, [esp+0x14]
+    W8(c.eax, uint8_t(0x0u));  // 001973D7 mov byte ptr [eax], 0x00
+    c.esi = Pop(c);  // 001973DA pop esi
+    c.esp = c.esp + 0xCu;  // 001973DB add esp, 0x0C
+    return Ret(c);  // 001973DE ret
+loc_001973DF:
+    Push(c, 0x7AEB941Au);  // 001973DF push 0x7AEB941A
+    c.ecx = c.eax;  // 001973E4 mov ecx, eax
+    CallAt(c, 0x0011DB70, 0x001973EB);  // 001973E6 call 0x0011DB70
+    ua = c.eax;
+    LoadSS(c, 0, R32(0x922EB8u));  // 001973ED movss xmm0, dword ptr [0x00922EB8]
+    if (ua != 0) {  // 001973F5 jz 0x00197421
+        c.eax = R32(c.eax);  // 001973F7 mov eax, [eax]
+        c.ecx = R32(c.eax);  // 001973F9 mov ecx, [eax]
+        c.edx = R32(c.eax + 0x4u);  // 001973FB mov edx, [eax+0x04]
+        c.eax = R32(c.eax + 0x8u);  // 001973FE mov eax, [eax+0x08]
+        W32(c.esp + 0x4u, c.ecx);  // 00197401 mov [esp+0x04], ecx
+        LoadSS(c, 1, R32(c.esp + 0x4u));  // 00197405 movss xmm1, dword ptr [esp+0x04]
+        W32(c.esp + 0x8u, c.edx);  // 0019740B mov [esp+0x08], edx
+        LoadSS(c, 2, R32(c.esp + 0x8u));  // 0019740F movss xmm2, dword ptr [esp+0x08]
+        W32(c.esp + 0xCu, c.eax);  // 00197415 mov [esp+0x0C], eax
+        LoadSS(c, 3, R32(c.esp + 0xCu));  // 00197419 movss xmm3, dword ptr [esp+0x0C]
+        goto loc_0019742A;  // 0019741F jmp 0x0019742A
+    }
+    c.xmm[1] = c.xmm[0];  // 00197421 movaps xmm1, xmm0
+    c.xmm[2] = c.xmm[0];  // 00197424 movaps xmm2, xmm0
+    c.xmm[3] = c.xmm[0];  // 00197427 movaps xmm3, xmm0
+loc_0019742A:
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[1].f[0], c.xmm[0].f[0]));  // 0019742D lahf
+    if (EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_00197457;  // 00197431 jp 0x00197457
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[2].f[0], c.xmm[0].f[0]));  // 00197436 lahf
+    if (EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_00197457;  // 0019743A jp 0x00197457
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[3].f[0], c.xmm[0].f[0]));  // 0019743F lahf
+    if (EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_00197457;  // 00197443 jp 0x00197457
+    c.eax = 0u;  // 00197445 xor eax, eax
+    ua = (c.eax & 0xFF);
+    c.eax = R32(c.esp + 0x14u);  // 00197449 mov eax, [esp+0x14]
+    SetLow8(c.ecx, (ua != 0) ? 1u : 0u);  // 0019744D setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 00197450 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 00197452 pop esi
+    c.esp = c.esp + 0xCu;  // 00197453 add esp, 0x0C
+    return Ret(c);  // 00197456 ret
+loc_00197457:
+    c.eax = 0x1u;  // 00197457 mov eax, 0x01
+    ua = (c.eax & 0xFF);
+    c.eax = R32(c.esp + 0x14u);  // 0019745E mov eax, [esp+0x14]
+    SetLow8(c.ecx, (ua != 0) ? 1u : 0u);  // 00197462 setnz cl
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 00197465 mov byte ptr [eax], cl
+    c.esi = Pop(c);  // 00197467 pop esi
+    c.esp = c.esp + 0xCu;  // 00197468 add esp, 0x0C
+    return Ret(c);  // 0019746B ret
+}
+
+// BroScr_AnimScript_Aim (001D4970): (self): the aim anim script: ends on 0x7b4e7f7, sets up the anims (0x1a1f50,
+// 0x1a2260), then aims at the target (0x18c430, 0x1c5c60, 0x1c5f20) with the blend times
+void BroScr_AnimScript_Aim(X86Context& c) {
+    Push(c, c.esi);  // 001D4970 push esi
+    c.esi = R32(c.esp + 0x8u);  // 001D4971 mov esi, [esp+0x08]
+    Push(c, 0x7B4E7F7u);  // 001D4975 push 0x7B4E7F7
+    Push(c, c.esi);  // 001D497A push esi
+    CallAt(c, R32(0x922188u), 0x001D4981);  // 001D497B call [0x00922188]
+    c.esp = c.esp + 0x8u;  // 001D4981 add esp, 0x08
+    c.eax = 0x1894Du;  // 001D4984 mov eax, 0x1894D
+    Push(c, c.eax);  // 001D4989 push eax
+    Push(c, c.ecx);  // 001D498A push ecx
+    c.eax = c.esp;  // 001D498B mov eax, esp
+    W32(c.eax, c.esi);  // 001D498D mov [eax], esi
+    CallAt(c, 0x001A1F50, 0x001D4994);  // 001D498F call 0x001A1F50
+    c.esp = c.esp + 0x4u;  // 001D4994 add esp, 0x04
+    c.eax = c.esp;  // 001D4997 mov eax, esp
+    W32(c.eax, c.esi);  // 001D4999 mov [eax], esi
+    CallAt(c, 0x001A2260, 0x001D49A0);  // 001D499B call 0x001A2260
+    Push(c, c.esi);  // 001D49A0 push esi
+    CallAt(c, R32(0x922DC0u), 0x001D49A7);  // 001D49A1 call [0x00922DC0]
+    c.esp = c.esp + 0x8u;  // 001D49A7 add esp, 0x08
+    if (c.eax == 0x19669CD9u) {  // 001D49AF jnz 0x001D49E0
+        Push(c, c.ecx);  // 001D49B1 push ecx
+        W32(c.esp + 0xCu, c.esp);  // 001D49B2 mov [esp+0x0C], esp
+        c.eax = c.esp;  // 001D49B6 mov eax, esp
+        Push(c, c.ecx);  // 001D49B8 push ecx
+        c.ecx = c.esp;  // 001D49B9 mov ecx, esp
+        W32(c.esp + 0x10u, c.esp);  // 001D49BB mov [esp+0x10], esp
+        Push(c, 0x826928u);  // 001D49BF push 0x826928
+        W32(c.eax, 0x0u);  // 001D49C4 mov dword ptr [eax], 0x00
+        CallAt(c, 0x0011EB50, 0x001D49CF);  // 001D49CA call 0x0011EB50
+        Push(c, c.ecx);  // 001D49CF push ecx
+        c.eax = c.esp;  // 001D49D0 mov eax, esp
+        W32(c.esp + 0x14u, c.esp);  // 001D49D2 mov [esp+0x14], esp
+        W32(c.eax, c.esi);  // 001D49D6 mov [eax], esi
+        CallAt(c, 0x001BB610, 0x001D49DD);  // 001D49D8 call 0x001BB610
+        c.esp = c.esp + 0xCu;  // 001D49DD add esp, 0x0C
+    }
+    c.eax = 0x385D90u;  // 001D49E0 mov eax, 0x385D90
+    Push(c, c.eax);  // 001D49E5 push eax
+    Push(c, c.ecx);  // 001D49E6 push ecx
+    c.eax = c.esp;  // 001D49E7 mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 001D49E9 mov [esp+0x10], esp
+    Push(c, c.ecx);  // 001D49ED push ecx
+    W32(c.eax, 0x0u);  // 001D49EE mov dword ptr [eax], 0x00
+    c.eax = c.esp;  // 001D49F4 mov eax, esp
+    W32(c.esp + 0x14u, c.esp);  // 001D49F6 mov [esp+0x14], esp
+    W32(c.eax, c.esi);  // 001D49FA mov [eax], esi
+    CallAt(c, 0x001A00C0, 0x001D4A01);  // 001D49FC call 0x001A00C0
+    c.eax = R32(0x92379Cu);  // 001D4A01 mov eax, [0x0092379C]
+    c.ecx = R32(0x9230ECu);  // 001D4A06 mov ecx, [0x009230EC]
+    Push(c, c.eax);  // 001D4A0C push eax
+    Push(c, c.ecx);  // 001D4A0D push ecx
+    CallAt(c, 0x0018C430, 0x001D4A13);  // 001D4A0E call 0x0018C430
+    c.esp = c.esp + 0x10u;  // 001D4A13 add esp, 0x10
+    c.eax = c.esp;  // 001D4A16 mov eax, esp
+    W32(c.eax, c.esi);  // 001D4A18 mov [eax], esi
+    CallAt(c, 0x001C5C60, 0x001D4A1F);  // 001D4A1A call 0x001C5C60
+    c.edx = R32(0x92379Cu);  // 001D4A1F mov edx, [0x0092379C]
+    c.eax = R32(0x9230ECu);  // 001D4A25 mov eax, [0x009230EC]
+    c.esp = c.esp + 0x4u;  // 001D4A2A add esp, 0x04
+    Push(c, c.edx);  // 001D4A2D push edx
+    Push(c, c.eax);  // 001D4A2E push eax
+    Push(c, c.ecx);  // 001D4A2F push ecx
+    c.eax = c.esp;  // 001D4A30 mov eax, esp
+    W32(c.eax, c.esi);  // 001D4A32 mov [eax], esi
+    CallAt(c, 0x001C5F20, 0x001D4A39);  // 001D4A34 call 0x001C5F20
+    c.esp = c.esp + 0xCu;  // 001D4A39 add esp, 0x0C
+    c.esi = Pop(c);  // 001D4A3C pop esi
+    return Ret(c);  // 001D4A3D ret
+}
+
+// BroScr_FriendlyFireMissionFail (00181F70): (self, attacker): when friendly fire is on (cvar 0x825b50): the friendly
+// fire count raised and the mission failed (string 0x825b38 through [0x922438]) once over the limit
+void BroScr_FriendlyFireMissionFail(X86Context& c) {
+    c.eax = R32(c.fs_base);  // 00181F70 mov eax, fs:[0x00000000]
+    Push(c, 0xFFFFFFFFu);  // 00181F76 push 0xFFFFFFFF
+    Push(c, 0x36FA5Eu);  // 00181F78 push 0x36FA5E
+    Push(c, c.eax);  // 00181F7D push eax
+    W32(c.fs_base, c.esp);  // 00181F7E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 00181F85 sub esp, 0x08
+    Push(c, 0x825B50u);  // 00181F88 push 0x825B50
+    CallAt(c, R32(0x9222DCu), 0x00181F93);  // 00181F8D call [0x009222DC]
+    c.esp = c.esp + 0x4u;  // 00181F93 add esp, 0x04
+    if (c.eax == 0x1u) goto loc_0018204D;  // 00181F99 jz 0x0018204D
+    Push(c, 0x831F60u);  // 00181F9F push 0x831F60
+    Push(c, c.ecx);  // 00181FA4 push ecx
+    c.ecx = R32(0x9236DCu);  // 00181FA5 mov ecx, [0x009236DC]
+    c.eax = c.esp;  // 00181FAB mov eax, esp
+    W32(c.esp + 0xCu, c.esp);  // 00181FAD mov [esp+0x0C], esp
+    W32(c.eax, c.ecx);  // 00181FB1 mov [eax], ecx
+    CallAt(c, 0x0011D930, 0x00181FB8);  // 00181FB3 call 0x0011D930
+    c.eax = R32(0x922EF8u);  // 00181FB8 mov eax, [0x00922EF8]
+    c.esp = c.esp + 0x8u;  // 00181FBD add esp, 0x08
+    if (c.eax != 0) {  // 00181FC2 jz 0x00181FC9
+        c.ecx = c.eax + 0x4u;  // 00181FC4 lea ecx, [eax+0x04]
+        goto loc_00181FCB;  // 00181FC7 jmp 0x00181FCB
+    }
+    c.ecx = 0u;  // 00181FC9 xor ecx, ecx
+loc_00181FCB:
+    c.edx = R32(c.ecx);  // 00181FCB mov edx, [ecx]
+    Push(c, 0x8242E4u);  // 00181FCD push 0x8242E4
+    Push(c, c.ecx);  // 00181FD2 push ecx
+    c.eax = c.esp;  // 00181FD3 mov eax, esp
+    W32(c.esp + 0xCu, c.esp);  // 00181FD5 mov [esp+0x0C], esp
+    W32(c.eax, c.edx);  // 00181FD9 mov [eax], edx
+    CallAt(c, 0x0011D930, 0x00181FE0);  // 00181FDB call 0x0011D930
+    c.eax = R32(0x922EF8u);  // 00181FE0 mov eax, [0x00922EF8]
+    c.esp = c.esp + 0x8u;  // 00181FE5 add esp, 0x08
+    if (c.eax != 0) {  // 00181FEA jz 0x00181FF1
+        c.eax = c.eax + 0x4u;  // 00181FEC add eax, 0x04
+        goto loc_00181FF3;  // 00181FEF jmp 0x00181FF3
+    }
+    c.eax = 0u;  // 00181FF1 xor eax, eax
+loc_00181FF3:
+    c.eax = R32(c.eax);  // 00181FF3 mov eax, [eax]
+    Push(c, 0xA264707Fu);  // 00181FF5 push 0xA264707F
+    Push(c, c.eax);  // 00181FFA push eax
+    CallAt(c, R32(0x9221A4u), 0x00182001);  // 00181FFB call [0x009221A4]
+    c.eax = R32(0x922EF8u);  // 00182001 mov eax, [0x00922EF8]
+    SetLow8(c.ecx, uint32_t(R8(c.eax + 0xF0u)));  // 00182006 mov cl, byte ptr [eax+0xF0]
+    c.esp = c.esp + 0x8u;  // 0018200C add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) goto loc_0018204D;  // 00182011 jnz 0x0018204D
+    Push(c, 0x825B38u);  // 00182013 push 0x825B38
+    c.ecx = c.esp + 0x4u;  // 00182018 lea ecx, [esp+0x04]
+    W8(c.eax + 0xF0u, uint8_t(0x1u));  // 0018201C mov byte ptr [eax+0xF0], 0x01
+    CallAt(c, 0x0011EB50, 0x00182028);  // 00182023 call 0x0011EB50
+    c.eax = c.esp;  // 00182028 lea eax, [esp]
+    Push(c, c.eax);  // 0018202B push eax
+    W32(c.esp + 0x14u, 0x0u);  // 0018202C mov dword ptr [esp+0x14], 0x00
+    CallAt(c, R32(0x922438u), 0x0018203A);  // 00182034 call [0x00922438]
+    c.esp = c.esp + 0x4u;  // 0018203A add esp, 0x04
+    c.ecx = c.esp;  // 0018203D lea ecx, [esp]
+    W32(c.esp + 0x10u, 0xFFFFFFFFu);  // 00182040 mov dword ptr [esp+0x10], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x0018204D);  // 00182048 call 0x0011D640
+loc_0018204D:
+    c.ecx = R32(c.esp + 0x8u);  // 0018204D mov ecx, [esp+0x08]
+    W32(c.fs_base, c.ecx);  // 00182051 mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x14u;  // 00182058 add esp, 0x14
+    return Ret(c);  // 0018205B ret
+}
+
+// BroScr_MgTurretCanTargetStance (0018BAB0): (out, turret, ent): out = whether the turret can target the entity in its
+// stance ("prone", "crouch", "stand" against the turret's strings)
+void BroScr_MgTurretCanTargetStance(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 0018BAB0 push 0xFFFFFFFF
+    Push(c, 0x36FC3Eu);  // 0018BAB2 push 0x36FC3E
+    c.eax = R32(c.fs_base);  // 0018BAB7 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 0018BABD push eax
+    W32(c.fs_base, c.esp);  // 0018BABE mov fs:[0x00000000], esp
+    Push(c, c.ecx);  // 0018BAC5 push ecx
+    c.eax = R32(0x922EF8u);  // 0018BAC6 mov eax, [0x00922EF8]
+    c.ecx = R32(c.eax + 0x190u);  // 0018BACB mov ecx, [eax+0x190]
+    Push(c, c.ecx);  // 0018BAD1 push ecx
+    CallAt(c, R32(0x922214u), 0x0018BAD8);  // 0018BAD2 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 0018BAD8 add esp, 0x04
+    if (c.eax == 0) {  // 0018BADD jnz 0x0018BAF5
+        c.eax = R32(c.esp + 0x14u);  // 0018BADF mov eax, [esp+0x14]
+        W8(c.eax, uint8_t(0x0u));  // 0018BAE3 mov byte ptr [eax], 0x00
+        c.ecx = R32(c.esp + 0x4u);  // 0018BAE6 mov ecx, [esp+0x04]
+        W32(c.fs_base, c.ecx);  // 0018BAEA mov fs:[0x00000000], ecx
+        c.esp = c.esp + 0x10u;  // 0018BAF1 add esp, 0x10
+        return Ret(c);  // 0018BAF4 ret
+    }
+    Push(c, c.esi);  // 0018BAF5 push esi
+    Push(c, 0x0u);  // 0018BAF6 push 0x00
+    c.ecx = c.esp + 0x8u;  // 0018BAF8 lea ecx, [esp+0x08]
+    CallAt(c, 0x0011D5D0, 0x0018BB01);  // 0018BAFC call 0x0011D5D0
+    c.eax = R32(0x9236DCu);  // 0018BB01 mov eax, [0x009236DC]
+    c.edx = c.esp + 0x4u;  // 0018BB06 lea edx, [esp+0x04]
+    Push(c, c.edx);  // 0018BB0A push edx
+    Push(c, c.eax);  // 0018BB0B push eax
+    W32(c.esp + 0x18u, 0x0u);  // 0018BB0C mov dword ptr [esp+0x18], 0x00
+    CallAt(c, R32(0x922600u), 0x0018BB1A);  // 0018BB14 call [0x00922600]
+    c.ecx = c.esp + 0xCu;  // 0018BB1A lea ecx, [esp+0x0C]
+    Push(c, 0x8367FCu);  // 0018BB1E push 0x8367FC
+    Push(c, c.ecx);  // 0018BB23 push ecx
+    CallAt(c, 0x0011D7C0, 0x0018BB29);  // 0018BB24 call 0x0011D7C0
+    c.esp = c.esp + 0x10u;  // 0018BB29 add esp, 0x10
+    if ((c.eax & 0xFF) == 0) {  // 0018BB2E jnz 0x0018BB64
+        c.edx = R32(0x922EF8u);  // 0018BB30 mov edx, [0x00922EF8]
+        c.edx = c.edx + 0x1C8u;  // 0018BB36 add edx, 0x1C8
+        Push(c, 0x825C70u);  // 0018BB3C push 0x825C70
+        Push(c, c.edx);  // 0018BB41 push edx
+        CallAt(c, 0x0011D7C0, 0x0018BB47);  // 0018BB42 call 0x0011D7C0
+        c.esp = c.esp + 0x8u;  // 0018BB47 add esp, 0x08
+        if ((c.eax & 0xFF) == 0) goto loc_0018BB6D;  // 0018BB4C jz 0x0018BB6D
+        c.eax = c.esp + 0x4u;  // 0018BB4E lea eax, [esp+0x04]
+        Push(c, 0x83AE7Cu);  // 0018BB52 push 0x83AE7C
+        Push(c, c.eax);  // 0018BB57 push eax
+        CallAt(c, 0x0011D7C0, 0x0018BB5D);  // 0018BB58 call 0x0011D7C0
+        c.esp = c.esp + 0x8u;  // 0018BB5D add esp, 0x08
+        if ((c.eax & 0xFF) == 0) goto loc_0018BB6D;  // 0018BB62 jz 0x0018BB6D
+    }
+    c.esi = R32(c.esp + 0x18u);  // 0018BB64 mov esi, [esp+0x18]
+    W8(c.esi, uint8_t(0x1u));  // 0018BB68 mov byte ptr [esi], 0x01
+    goto loc_0018BB74;  // 0018BB6B jmp 0x0018BB74
+loc_0018BB6D:
+    c.esi = R32(c.esp + 0x18u);  // 0018BB6D mov esi, [esp+0x18]
+    W8(c.esi, uint8_t(0x0u));  // 0018BB71 mov byte ptr [esi], 0x00
+loc_0018BB74:
+    c.ecx = c.esp + 0x4u;  // 0018BB74 lea ecx, [esp+0x04]
+    W32(c.esp + 0x10u, 0xFFFFFFFFu);  // 0018BB78 mov dword ptr [esp+0x10], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x0018BB85);  // 0018BB80 call 0x0011D640
+    c.ecx = R32(c.esp + 0x8u);  // 0018BB85 mov ecx, [esp+0x08]
+    c.eax = c.esi;  // 0018BB89 mov eax, esi
+    c.esi = Pop(c);  // 0018BB8B pop esi
+    W32(c.fs_base, c.ecx);  // 0018BB8C mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x10u;  // 0018BB93 add esp, 0x10
+    return Ret(c);  // 0018BB96 ret
+}
+
+// BroScr_ExploderPlaySound (0019BEC0): (self): the exploder sound: after its delay (0x190ec0, 0x190e70), the sound
+// field 0x81047339 played at the origin ([0x922b20]) through 0x1823a0
+void BroScr_ExploderPlaySound(X86Context& c) {
+    c.esp = c.esp - 0x18u;  // 0019BEC0 sub esp, 0x18
+    Push(c, c.esi);  // 0019BEC3 push esi
+    c.esi = R32(c.esp + 0x20u);  // 0019BEC4 mov esi, [esp+0x20]
+    Push(c, c.edi);  // 0019BEC8 push edi
+    Push(c, c.ecx);  // 0019BEC9 push ecx
+    c.eax = c.esp;  // 0019BECA mov eax, esp
+    W32(c.eax, c.esi);  // 0019BECC mov [eax], esi
+    c.eax = c.esp + 0x28u;  // 0019BECE lea eax, [esp+0x28]
+    Push(c, c.eax);  // 0019BED2 push eax
+    CallAt(c, 0x00190EC0, 0x0019BED8);  // 0019BED3 call 0x00190EC0
+    SetLow8(c.eax, uint32_t(R8(c.eax)));  // 0019BED8 mov al, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 0019BEDA add esp, 0x08
+    if ((c.eax & 0xFF) != 0) {  // 0019BEDF jz 0x0019BEFC
+        Push(c, c.ecx);  // 0019BEE1 push ecx
+        c.eax = c.esp;  // 0019BEE2 mov eax, esp
+        W32(c.eax, c.esi);  // 0019BEE4 mov [eax], esi
+        CallAt(c, 0x00190E70, 0x0019BEEB);  // 0019BEE6 call 0x00190E70
+        c.ecx = R32(c.eax);  // 0019BEEB mov ecx, [eax]
+        c.edx = c.ecx;  // 0019BEED mov edx, ecx
+        Push(c, c.edx);  // 0019BEEF push edx
+        W32(c.esp + 0x2Cu, c.ecx);  // 0019BEF0 mov [esp+0x2C], ecx
+        CallAt(c, 0x0011E4F0, 0x0019BEF9);  // 0019BEF4 call 0x0011E4F0
+        c.esp = c.esp + 0x8u;  // 0019BEF9 add esp, 0x08
+    }
+    c.eax = R32(0x922EF8u);  // 0019BEFC mov eax, [0x00922EF8]
+    if (c.eax != 0) {  // 0019BF03 jz 0x0019BF0A
+        c.edi = c.eax + 0x4u;  // 0019BF05 lea edi, [eax+0x04]
+        goto loc_0019BF0C;  // 0019BF08 jmp 0x0019BF0C
+    }
+    c.edi = 0u;  // 0019BF0A xor edi, edi
+loc_0019BF0C:
+    c.eax = c.esp + 0x14u;  // 0019BF0C lea eax, [esp+0x14]
+    Push(c, c.esi);  // 0019BF10 push esi
+    Push(c, c.eax);  // 0019BF11 push eax
+    CallAt(c, R32(0x922B20u), 0x0019BF18);  // 0019BF12 call [0x00922B20]
+    c.ecx = R32(c.eax);  // 0019BF18 mov ecx, [eax]
+    c.edx = R32(c.eax + 0x4u);  // 0019BF1A mov edx, [eax+0x04]
+    c.eax = R32(c.eax + 0x8u);  // 0019BF1D mov eax, [eax+0x08]
+    W32(c.esp + 0x10u, c.ecx);  // 0019BF20 mov [esp+0x10], ecx
+    c.esp = c.esp + 0x8u;  // 0019BF24 add esp, 0x08
+    c.ecx = c.esp + 0x8u;  // 0019BF27 lea ecx, [esp+0x08]
+    Push(c, c.ecx);  // 0019BF2B push ecx
+    Push(c, c.esi);  // 0019BF2C push esi
+    W32(c.esp + 0x14u, c.edx);  // 0019BF2D mov [esp+0x14], edx
+    W32(c.esp + 0x18u, c.eax);  // 0019BF31 mov [esp+0x18], eax
+    CallAt(c, 0x0011DB20, 0x0019BF3A);  // 0019BF35 call 0x0011DB20
+    c.esp = c.esp + 0x4u;  // 0019BF3A add esp, 0x04
+    if (c.eax == 0) {  // 0019BF3F jnz 0x0019BF46
+        c.eax = 0x922E94u;  // 0019BF41 mov eax, 0x922E94
+    }
+    Push(c, 0x81047339u);  // 0019BF46 push 0x81047339
+    c.ecx = c.eax;  // 0019BF4B mov ecx, eax
+    CallAt(c, 0x00458DA0, 0x0019BF52);  // 0019BF4D call 0x00458DA0
+    c.edx = R32(c.edi);  // 0019BF52 mov edx, [edi]
+    Push(c, c.eax);  // 0019BF54 push eax
+    Push(c, c.ecx);  // 0019BF55 push ecx
+    c.eax = c.esp;  // 0019BF56 mov eax, esp
+    Push(c, 0x1823A0u);  // 0019BF58 push 0x1823A0
+    Push(c, 0x0u);  // 0019BF5D push 0x00
+    Push(c, 0x0u);  // 0019BF5F push 0x00
+    Push(c, 0x0u);  // 0019BF61 push 0x00
+    Push(c, 0x0u);  // 0019BF63 push 0x00
+    W32(c.eax, c.edx);  // 0019BF65 mov [eax], edx
+    CallAt(c, 0x0017B150, 0x0019BF6C);  // 0019BF67 call 0x0017B150
+    c.esp = c.esp + 0x20u;  // 0019BF6C add esp, 0x20
+    c.edi = Pop(c);  // 0019BF6F pop edi
+    c.esi = Pop(c);  // 0019BF70 pop esi
+    c.esp = c.esp + 0x18u;  // 0019BF71 add esp, 0x18
+    return Ret(c);  // 0019BF74 ret
+}
+
+// BroScr_FaceEnemyAnim (001C1770): (self): face the enemy: orient mode set ([0x922740] "face enemy"), the anim played
+// with note tracks (0x1ba730) and field 0x175567a8 set
+void BroScr_FaceEnemyAnim(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001C1770 push 0xFFFFFFFF
+    Push(c, 0x3713D3u);  // 001C1772 push 0x3713D3
+    c.eax = R32(c.fs_base);  // 001C1777 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001C177D push eax
+    W32(c.fs_base, c.esp);  // 001C177E mov fs:[0x00000000], esp
+    Push(c, c.ecx);  // 001C1785 push ecx
+    Push(c, c.esi);  // 001C1786 push esi
+    Push(c, 0x83ADC0u);  // 001C1787 push 0x83ADC0
+    c.ecx = c.esp + 0x8u;  // 001C178C lea ecx, [esp+0x08]
+    CallAt(c, 0x0011EB50, 0x001C1795);  // 001C1790 call 0x0011EB50
+    c.esi = R32(c.esp + 0x18u);  // 001C1795 mov esi, [esp+0x18]
+    Push(c, 0x0u);  // 001C1799 push 0x00
+    Push(c, 0x0u);  // 001C179B push 0x00
+    c.eax = c.esp + 0xCu;  // 001C179D lea eax, [esp+0x0C]
+    Push(c, c.eax);  // 001C17A1 push eax
+    Push(c, c.esi);  // 001C17A2 push esi
+    W32(c.esp + 0x20u, 0x0u);  // 001C17A3 mov dword ptr [esp+0x20], 0x00
+    CallAt(c, R32(0x922740u), 0x001C17B1);  // 001C17AB call [0x00922740]
+    c.esp = c.esp + 0x10u;  // 001C17B1 add esp, 0x10
+    c.ecx = c.esp + 0x4u;  // 001C17B4 lea ecx, [esp+0x04]
+    W32(c.esp + 0x10u, 0xFFFFFFFFu);  // 001C17B8 mov dword ptr [esp+0x10], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001C17C5);  // 001C17C0 call 0x0011D640
+    c.ecx = R32(0x922EA8u);  // 001C17C5 mov ecx, [0x00922EA8]
+    Push(c, c.ecx);  // 001C17CB push ecx
+    Push(c, c.ecx);  // 001C17CC push ecx
+    c.eax = c.esp;  // 001C17CD mov eax, esp
+    W32(c.esp + 0x20u, c.esp);  // 001C17CF mov [esp+0x20], esp
+    Push(c, c.ecx);  // 001C17D3 push ecx
+    W32(c.eax, 0x0u);  // 001C17D4 mov dword ptr [eax], 0x00
+    c.eax = c.esp;  // 001C17DA mov eax, esp
+    W32(c.eax, 0x1u);  // 001C17DC mov dword ptr [eax], 0x01
+    c.edx = R32(0x8CE6ACu);  // 001C17E2 mov edx, [0x008CE6AC]
+    W32(c.esp + 0x24u, c.esp);  // 001C17E8 mov [esp+0x24], esp
+    c.eax = 0x385D90u;  // 001C17EC mov eax, 0x385D90
+    Push(c, c.eax);  // 001C17F1 push eax
+    c.ecx = 0x70B89A4u;  // 001C17F2 mov ecx, 0x70B89A4
+    Push(c, c.ecx);  // 001C17F7 push ecx
+    Push(c, c.edx);  // 001C17F8 push edx
+    Push(c, c.ecx);  // 001C17F9 push ecx
+    c.eax = c.esp;  // 001C17FA mov eax, esp
+    W32(c.esp + 0x34u, c.esp);  // 001C17FC mov [esp+0x34], esp
+    W32(c.eax, c.esi);  // 001C1800 mov [eax], esi
+    CallAt(c, 0x001BA730, 0x001C1807);  // 001C1802 call 0x001BA730
+    Push(c, c.esi);  // 001C1807 push esi
+    CallAt(c, 0x0011DB20, 0x001C180D);  // 001C1808 call 0x0011DB20
+    c.esi = c.eax;  // 001C180D mov esi, eax
+    c.esp = c.esp + 0x20u;  // 001C180F add esp, 0x20
+    if (c.esi == 0) {  // 001C1814 jnz 0x001C181B
+        c.esi = 0x922E94u;  // 001C1816 mov esi, 0x922E94
+    }
+    Push(c, 0x175567A8u);  // 001C181B push 0x175567A8
+    c.ecx = c.esi;  // 001C1820 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001C1827);  // 001C1822 call 0x0011DB70
+    if (c.eax == 0) {  // 001C1829 jnz 0x001C183D
+        c.eax = R32(0x922EB4u);  // 001C182B mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001C1830 push eax
+        Push(c, 0x175567A8u);  // 001C1831 push 0x175567A8
+        c.ecx = c.esi;  // 001C1836 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001C183D);  // 001C1838 call 0x0011EA10
+    }
+    c.ecx = R32(c.esp + 0x8u);  // 001C183D mov ecx, [esp+0x08]
+    W32(c.eax, 0x36B1A5u);  // 001C1841 mov dword ptr [eax], 0x36B1A5
+    W32(c.fs_base, c.ecx);  // 001C1847 mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001C184E pop esi
+    c.esp = c.esp + 0x10u;  // 001C184F add esp, 0x10
+    return Ret(c);  // 001C1852 ret
+}
+
+// BroScr_GetClosestAI (001A94C0): (out, origin, team): out = the closest ai of the team ([0x9223d0] or [0x9223d4] when
+// no team) to the origin, through 0x1a8a90; the array freed (0x2f5e10)
+void BroScr_GetClosestAI(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, 0xFFFFFFFFu);  // 001A94C0 push 0xFFFFFFFF
+    Push(c, 0x37071Cu);  // 001A94C2 push 0x37071C
+    c.eax = R32(c.fs_base);  // 001A94C7 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001A94CD push eax
+    W32(c.fs_base, c.esp);  // 001A94CE mov fs:[0x00000000], esp
+    c.esp = c.esp - 0xCu;  // 001A94D5 sub esp, 0x0C
+    Push(c, c.ebx);  // 001A94D8 push ebx
+    Push(c, c.esi);  // 001A94D9 push esi
+    c.ebx = 0u;  // 001A94DA xor ebx, ebx
+    W32(c.esp + 0x1Cu, c.ebx);  // 001A94DC mov [esp+0x1C], ebx
+    W32(c.esp + 0x8u, c.ebx);  // 001A94E0 mov [esp+0x08], ebx
+    W32(c.esp + 0xCu, c.ebx);  // 001A94E4 mov [esp+0x0C], ebx
+    W32(c.esp + 0x10u, c.ebx);  // 001A94E8 mov [esp+0x10], ebx
+    ua = R32(c.esp + 0x34u); ub = c.ebx;
+    W8(c.esp + 0x1Cu, uint8_t(0x1u));  // 001A94F0 mov byte ptr [esp+0x1C], 0x01
+    if (ua != ub) {  // 001A94F5 jz 0x001A950C
+        c.eax = c.esp + 0x34u;  // 001A94F7 lea eax, [esp+0x34]
+        Push(c, c.eax);  // 001A94FB push eax
+        c.ecx = c.esp + 0xCu;  // 001A94FC lea ecx, [esp+0x0C]
+        Push(c, c.ecx);  // 001A9500 push ecx
+        CallAt(c, R32(0x9223D0u), 0x001A9507);  // 001A9501 call [0x009223D0]
+        c.esp = c.esp + 0x8u;  // 001A9507 add esp, 0x08
+        goto loc_001A951A;  // 001A950A jmp 0x001A951A
+    }
+    c.edx = c.esp + 0x8u;  // 001A950C lea edx, [esp+0x08]
+    Push(c, c.edx);  // 001A9510 push edx
+    CallAt(c, R32(0x9223D4u), 0x001A9517);  // 001A9511 call [0x009223D4]
+    c.esp = c.esp + 0x4u;  // 001A9517 add esp, 0x04
+loc_001A951A:
+    ua = R32(c.esp + 0x10u); ub = c.ebx;
+    c.esi = R32(c.esp + 0x24u);  // 001A951E mov esi, [esp+0x24]
+    if (ua == ub) {  // 001A9522 jnz 0x001A952D
+        c.eax = R32(0x922E84u);  // 001A9524 mov eax, [0x00922E84]
+        W32(c.esi, c.eax);  // 001A9529 mov [esi], eax
+        goto loc_001A9559;  // 001A952B jmp 0x001A9559
+    }
+    c.ecx = R32(c.esp + 0x38u);  // 001A952D mov ecx, [esp+0x38]
+    Push(c, c.ecx);  // 001A9531 push ecx
+    c.ecx = R32(c.esp + 0x2Cu);  // 001A9532 mov ecx, [esp+0x2C]
+    c.edx = c.esp + 0xCu;  // 001A9536 lea edx, [esp+0x0C]
+    Push(c, c.edx);  // 001A953A push edx
+    c.edx = R32(c.esp + 0x34u);  // 001A953B mov edx, [esp+0x34]
+    c.esp = c.esp - 0xCu;  // 001A953F sub esp, 0x0C
+    c.eax = c.esp;  // 001A9542 mov eax, esp
+    W32(c.eax, c.ecx);  // 001A9544 mov [eax], ecx
+    c.ecx = R32(c.esp + 0x44u);  // 001A9546 mov ecx, [esp+0x44]
+    W32(c.eax + 0x4u, c.edx);  // 001A954A mov [eax+0x04], edx
+    Push(c, c.esi);  // 001A954D push esi
+    W32(c.eax + 0x8u, c.ecx);  // 001A954E mov [eax+0x08], ecx
+    CallAt(c, 0x001A8A90, 0x001A9556);  // 001A9551 call 0x001A8A90
+    c.esp = c.esp + 0x18u;  // 001A9556 add esp, 0x18
+loc_001A9559:
+    c.eax = R32(c.esp + 0x8u);  // 001A9559 mov eax, [esp+0x08]
+    ua = c.eax; ub = c.ebx;
+    W8(c.esp + 0x1Cu, uint8_t((c.ebx & 0xFF)));  // 001A955F mov byte ptr [esp+0x1C], bl
+    if (ua != ub) {  // 001A9563 jz 0x001A956E
+        Push(c, c.eax);  // 001A9565 push eax
+        CallAt(c, 0x002F5E10, 0x001A956B);  // 001A9566 call 0x002F5E10
+        c.esp = c.esp + 0x4u;  // 001A956B add esp, 0x04
+    }
+    c.ecx = c.esp + 0x34u;  // 001A956E lea ecx, [esp+0x34]
+    W32(c.esp + 0x1Cu, 0xFFFFFFFFu);  // 001A9572 mov dword ptr [esp+0x1C], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001A957F);  // 001A957A call 0x0011D640
+    c.ecx = R32(c.esp + 0x14u);  // 001A957F mov ecx, [esp+0x14]
+    c.eax = c.esi;  // 001A9583 mov eax, esi
+    c.esi = Pop(c);  // 001A9585 pop esi
+    W32(c.fs_base, c.ecx);  // 001A9586 mov fs:[0x00000000], ecx
+    c.ebx = Pop(c);  // 001A958D pop ebx
+    c.esp = c.esp + 0x18u;  // 001A958E add esp, 0x18
+    return Ret(c);  // 001A9591 ret
+}
+
+// BroScr_StandMoveToStop (001C37A0): (self): the stand move stop: the stop anim by weapon class and field (0x1a0f70,
+// 0x191d10) played with note tracks (0x1ba730), then the anim mode reset ([0x9225d4])
+void BroScr_StandMoveToStop(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 001C37A0 push esi
+    c.esi = R32(c.esp + 0x8u);  // 001C37A1 mov esi, [esp+0x08]
+    Push(c, c.ecx);  // 001C37A5 push ecx
+    c.eax = c.esp;  // 001C37A6 mov eax, esp
+    W32(c.eax, c.esi);  // 001C37A8 mov [eax], esi
+    c.eax = c.esp + 0xCu;  // 001C37AA lea eax, [esp+0x0C]
+    Push(c, c.eax);  // 001C37AE push eax
+    CallAt(c, 0x001A0F70, 0x001C37B4);  // 001C37AF call 0x001A0F70
+    c.eax = R32(c.esp + 0x10u);  // 001C37B4 mov eax, [esp+0x10]
+    c.esp = c.esp + 0x8u;  // 001C37B8 add esp, 0x08
+    if (c.eax == 0xE6A85D8Cu) goto loc_001C3827;  // 001C37C0 jz 0x001C3827
+    if (c.eax == 0x36B1A5u) goto loc_001C3827;  // 001C37C7 jz 0x001C3827
+    Push(c, 0x64u);  // 001C37C9 push 0x64
+    CallAt(c, R32(0x92222Cu), 0x001C37D1);  // 001C37CB call [0x0092222C]
+    c.esp = c.esp + 0x4u;  // 001C37D1 add esp, 0x04
+    Push(c, c.ecx);  // 001C37D4 push ecx
+    ua = c.eax; ub = 0x32u;
+    c.eax = c.esp;  // 001C37D8 mov eax, esp
+    W32(c.eax, c.esi);  // 001C37DA mov [eax], esi
+    if (int32_t(ua) < int32_t(ub)) {  // 001C37DC jnl 0x001C37EB
+        CallAt(c, 0x00191D10, 0x001C37E3);  // 001C37DE call 0x00191D10
+        W32(c.eax, 0x61u);  // 001C37E3 mov dword ptr [eax], 0x61
+        goto loc_001C37F6;  // 001C37E9 jmp 0x001C37F6
+    }
+    CallAt(c, 0x00191D10, 0x001C37F0);  // 001C37EB call 0x00191D10
+    W32(c.eax, 0x62u);  // 001C37F0 mov dword ptr [eax], 0x62
+loc_001C37F6:
+    c.ecx = R32(0x922EA8u);  // 001C37F6 mov ecx, [0x00922EA8]
+    c.esp = c.esp + 0x4u;  // 001C37FC add esp, 0x04
+    Push(c, c.ecx);  // 001C37FF push ecx
+    Push(c, c.ecx);  // 001C3800 push ecx
+    c.eax = c.esp;  // 001C3801 mov eax, esp
+    Push(c, c.ecx);  // 001C3803 push ecx
+    W32(c.eax, 0x1u);  // 001C3804 mov dword ptr [eax], 0x01
+    c.eax = c.esp;  // 001C380A mov eax, esp
+    W32(c.eax, 0x1u);  // 001C380C mov dword ptr [eax], 0x01
+    c.edx = R32(0x8CE4CCu);  // 001C3812 mov edx, [0x008CE4CC]
+    c.eax = 0x385D90u;  // 001C3818 mov eax, 0x385D90
+    Push(c, c.eax);  // 001C381D push eax
+    c.ecx = 0x70B89A4u;  // 001C381E mov ecx, 0x70B89A4
+    Push(c, c.ecx);  // 001C3823 push ecx
+    Push(c, c.edx);  // 001C3824 push edx
+    goto loc_001C3852;  // 001C3825 jmp 0x001C3852
+loc_001C3827:
+    c.eax = R32(0x922EA8u);  // 001C3827 mov eax, [0x00922EA8]
+    Push(c, c.eax);  // 001C382C push eax
+    Push(c, c.ecx);  // 001C382D push ecx
+    c.eax = c.esp;  // 001C382E mov eax, esp
+    Push(c, c.ecx);  // 001C3830 push ecx
+    W32(c.eax, 0x1u);  // 001C3831 mov dword ptr [eax], 0x01
+    c.eax = c.esp;  // 001C3837 mov eax, esp
+    W32(c.eax, 0x1u);  // 001C3839 mov dword ptr [eax], 0x01
+    c.eax = 0x385D90u;  // 001C383F mov eax, 0x385D90
+    c.ecx = 0x70B89A4u;  // 001C3844 mov ecx, 0x70B89A4
+    Push(c, c.eax);  // 001C3849 push eax
+    Push(c, c.ecx);  // 001C384A push ecx
+    c.ecx = R32(0x8CED0Cu);  // 001C384B mov ecx, [0x008CED0C]
+    Push(c, c.ecx);  // 001C3851 push ecx
+loc_001C3852:
+    Push(c, c.ecx);  // 001C3852 push ecx
+    c.eax = c.esp;  // 001C3853 mov eax, esp
+    W32(c.eax, c.esi);  // 001C3855 mov [eax], esi
+    CallAt(c, 0x001BA730, 0x001C385C);  // 001C3857 call 0x001BA730
+    c.edx = R32(0x8CF318u);  // 001C385C mov edx, [0x008CF318]
+    c.esp = c.esp + 0x1Cu;  // 001C3862 add esp, 0x1C
+    Push(c, 0x0u);  // 001C3865 push 0x00
+    Push(c, c.edx);  // 001C3867 push edx
+    Push(c, c.esi);  // 001C3868 push esi
+    CallAt(c, R32(0x9225D4u), 0x001C386F);  // 001C3869 call [0x009225D4]
+    c.esp = c.esp + 0xCu;  // 001C386F add esp, 0x0C
+    c.esi = Pop(c);  // 001C3872 pop esi
+    return Ret(c);  // 001C3873 ret
+}
+
+// BroScr_AnimScript_Combat (001DCD30): (self): the combat anim script: ends on 0x7b4e7f7, sets the anim string
+// 0x826c88, starts 0x1b99c0, then runs the combat think 0x1de080 by name 0x826c74
+void BroScr_AnimScript_Combat(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001DCD30 push 0xFFFFFFFF
+    Push(c, 0x371CFBu);  // 001DCD32 push 0x371CFB
+    c.eax = R32(c.fs_base);  // 001DCD37 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001DCD3D push eax
+    W32(c.fs_base, c.esp);  // 001DCD3E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 001DCD45 sub esp, 0x08
+    Push(c, c.esi);  // 001DCD48 push esi
+    c.esi = R32(c.esp + 0x1Cu);  // 001DCD49 mov esi, [esp+0x1C]
+    Push(c, 0x7B4E7F7u);  // 001DCD4D push 0x7B4E7F7
+    Push(c, c.esi);  // 001DCD52 push esi
+    W32(c.esp + 0x1Cu, 0x0u);  // 001DCD53 mov dword ptr [esp+0x1C], 0x00
+    CallAt(c, R32(0x922188u), 0x001DCD61);  // 001DCD5B call [0x00922188]
+    c.esp = c.esp + 0x8u;  // 001DCD61 add esp, 0x08
+    Push(c, 0x826C88u);  // 001DCD64 push 0x826C88
+    c.ecx = c.esp + 0x20u;  // 001DCD69 lea ecx, [esp+0x20]
+    CallAt(c, 0x0011EB50, 0x001DCD72);  // 001DCD6D call 0x0011EB50
+    c.ecx = c.esp + 0x1Cu;  // 001DCD72 lea ecx, [esp+0x1C]
+    CallAt(c, 0x0011D640, 0x001DCD7B);  // 001DCD76 call 0x0011D640
+    c.eax = c.esp + 0x1Cu;  // 001DCD7B lea eax, [esp+0x1C]
+    Push(c, c.eax);  // 001DCD7F push eax
+    c.ecx = c.esp + 0x8u;  // 001DCD80 lea ecx, [esp+0x08]
+    Push(c, c.ecx);  // 001DCD84 push ecx
+    Push(c, c.ecx);  // 001DCD85 push ecx
+    c.eax = c.esp;  // 001DCD86 mov eax, esp
+    W32(c.esp + 0x14u, c.esp);  // 001DCD88 mov [esp+0x14], esp
+    Push(c, 0x1B99C0u);  // 001DCD8C push 0x1B99C0
+    Push(c, 0x0u);  // 001DCD91 push 0x00
+    Push(c, 0x0u);  // 001DCD93 push 0x00
+    Push(c, 0x0u);  // 001DCD95 push 0x00
+    Push(c, 0x0u);  // 001DCD97 push 0x00
+    W32(c.esp + 0x24u, 0x1D9750u);  // 001DCD99 mov dword ptr [esp+0x24], 0x1D9750
+    W32(c.esp + 0x3Cu, 0x6E5FD3A8u);  // 001DCDA1 mov dword ptr [esp+0x3C], 0x6E5FD3A8
+    W32(c.eax, c.esi);  // 001DCDA9 mov [eax], esi
+    CallAt(c, 0x001E4C00, 0x001DCDB0);  // 001DCDAB call 0x001E4C00
+    c.esp = c.esp + 0x20u;  // 001DCDB0 add esp, 0x20
+    c.eax = 0x6E5FD3A8u;  // 001DCDB3 mov eax, 0x6E5FD3A8
+    Push(c, c.eax);  // 001DCDB8 push eax
+    Push(c, c.ecx);  // 001DCDB9 push ecx
+    c.eax = c.esp;  // 001DCDBA mov eax, esp
+    W32(c.esp + 0x24u, c.esp);  // 001DCDBC mov [esp+0x24], esp
+    W32(c.eax, c.esi);  // 001DCDC0 mov [eax], esi
+    CallAt(c, 0x0011E570, 0x001DCDC7);  // 001DCDC2 call 0x0011E570
+    c.esp = c.esp + 0x8u;  // 001DCDC7 add esp, 0x08
+    Push(c, 0x826C74u);  // 001DCDCA push 0x826C74
+    c.ecx = c.esp + 0x20u;  // 001DCDCF lea ecx, [esp+0x20]
+    CallAt(c, 0x0011EB50, 0x001DCDD8);  // 001DCDD3 call 0x0011EB50
+    Push(c, c.eax);  // 001DCDD8 push eax
+    Push(c, c.ecx);  // 001DCDD9 push ecx
+    c.eax = c.esp;  // 001DCDDA mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 001DCDDC mov [esp+0x10], esp
+    Push(c, 0x1DE080u);  // 001DCDE0 push 0x1DE080
+    Push(c, 0x0u);  // 001DCDE5 push 0x00
+    Push(c, 0x0u);  // 001DCDE7 push 0x00
+    Push(c, 0x0u);  // 001DCDE9 push 0x00
+    Push(c, 0x0u);  // 001DCDEB push 0x00
+    W8(c.esp + 0x30u, uint8_t(0x1u));  // 001DCDED mov byte ptr [esp+0x30], 0x01
+    W32(c.eax, c.esi);  // 001DCDF2 mov [eax], esi
+    CallAt(c, 0x0045B2B0, 0x001DCDF9);  // 001DCDF4 call 0x0045B2B0
+    c.esp = c.esp + 0x1Cu;  // 001DCDF9 add esp, 0x1C
+    c.ecx = c.esp + 0x1Cu;  // 001DCDFC lea ecx, [esp+0x1C]
+    W8(c.esp + 0x14u, uint8_t(0x0u));  // 001DCE00 mov byte ptr [esp+0x14], 0x00
+    CallAt(c, 0x0011D640, 0x001DCE0A);  // 001DCE05 call 0x0011D640
+    c.ecx = c.esp + 0x20u;  // 001DCE0A lea ecx, [esp+0x20]
+    W32(c.esp + 0x14u, 0xFFFFFFFFu);  // 001DCE0E mov dword ptr [esp+0x14], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001DCE1B);  // 001DCE16 call 0x0011D640
+    c.ecx = R32(c.esp + 0xCu);  // 001DCE1B mov ecx, [esp+0x0C]
+    W32(c.fs_base, c.ecx);  // 001DCE1F mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001DCE26 pop esi
+    c.esp = c.esp + 0x14u;  // 001DCE27 add esp, 0x14
+    return Ret(c);  // 001DCE2A ret
+}
+
+// BroScr_ActorRunToEntIgnoringAll (00199120): (self, ent): run to the entity ignoring all: ends on 0x6730ae8, ignore
+// set ([0x9223a0]), goal on the entity origin ([0x922684]), waits for the goal, then notifies 0x455955a2
+void BroScr_ActorRunToEntIgnoringAll(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.esp = c.esp - 0x1Cu;  // 00199120 sub esp, 0x1C
+    Push(c, c.esi);  // 00199123 push esi
+    c.esi = R32(c.esp + 0x24u);  // 00199124 mov esi, [esp+0x24]
+    Push(c, c.edi);  // 00199128 push edi
+    Push(c, 0x6730AE8u);  // 00199129 push 0x6730AE8
+    Push(c, c.esi);  // 0019912E push esi
+    CallAt(c, R32(0x922188u), 0x00199135);  // 0019912F call [0x00922188]
+    c.edi = R32(c.esp + 0x34u);  // 00199135 mov edi, [esp+0x34]
+    c.esp = c.esp + 0x8u;  // 00199139 add esp, 0x08
+    c.eax = c.esp + 0x28u;  // 0019913C lea eax, [esp+0x28]
+    Push(c, c.eax);  // 00199140 push eax
+    Push(c, c.ecx);  // 00199141 push ecx
+    c.eax = c.esp;  // 00199142 mov eax, esp
+    Push(c, 0x181670u);  // 00199144 push 0x181670
+    Push(c, 0x0u);  // 00199149 push 0x00
+    Push(c, 0x0u);  // 0019914B push 0x00
+    Push(c, 0x0u);  // 0019914D push 0x00
+    Push(c, 0x0u);  // 0019914F push 0x00
+    W32(c.eax, c.edi);  // 00199151 mov [eax], edi
+    CallAt(c, 0x0045A6D0, 0x00199158);  // 00199153 call 0x0045A6D0
+    Push(c, 0x1u);  // 00199158 push 0x01
+    Push(c, 0x1u);  // 0019915A push 0x01
+    Push(c, 0x1u);  // 0019915C push 0x01
+    Push(c, c.esi);  // 0019915E push esi
+    CallAt(c, R32(0x9223A0u), 0x00199165);  // 0019915F call [0x009223A0]
+    c.ecx = c.esp + 0x44u;  // 00199165 lea ecx, [esp+0x44]
+    Push(c, c.edi);  // 00199169 push edi
+    Push(c, c.ecx);  // 0019916A push ecx
+    CallAt(c, R32(0x922B20u), 0x00199171);  // 0019916B call [0x00922B20]
+    c.edx = R32(c.eax);  // 00199171 mov edx, [eax]
+    W32(c.esp + 0x40u, c.edx);  // 00199173 mov [esp+0x40], edx
+    c.ecx = R32(c.eax + 0x4u);  // 00199177 mov ecx, [eax+0x04]
+    W32(c.esp + 0x44u, c.ecx);  // 0019917A mov [esp+0x44], ecx
+    c.edx = R32(c.eax + 0x8u);  // 0019917E mov edx, [eax+0x08]
+    c.eax = c.esp + 0x40u;  // 00199181 lea eax, [esp+0x40]
+    Push(c, c.eax);  // 00199185 push eax
+    Push(c, c.esi);  // 00199186 push esi
+    W32(c.esp + 0x50u, c.edx);  // 00199187 mov [esp+0x50], edx
+    CallAt(c, R32(0x922684u), 0x00199191);  // 0019918B call [0x00922684]
+    c.esp = c.esp + 0x3Cu;  // 00199191 add esp, 0x3C
+    c.eax = 0x32304Cu;  // 00199194 mov eax, 0x32304C
+    Push(c, c.eax);  // 00199199 push eax
+    Push(c, c.ecx);  // 0019919A push ecx
+    c.eax = c.esp;  // 0019919B mov eax, esp
+    W32(c.eax, c.esi);  // 0019919D mov [eax], esi
+    CallAt(c, 0x0011E570, 0x001991A4);  // 0019919F call 0x0011E570
+    Push(c, 0x0u);  // 001991A4 push 0x00
+    Push(c, 0x0u);  // 001991A6 push 0x00
+    Push(c, 0x0u);  // 001991A8 push 0x00
+    Push(c, c.esi);  // 001991AA push esi
+    CallAt(c, R32(0x9223A0u), 0x001991B1);  // 001991AB call [0x009223A0]
+    c.ecx = R32(0x8CD76Cu);  // 001991B1 mov ecx, [0x008CD76C]
+    Push(c, 0x1u);  // 001991B7 push 0x01
+    Push(c, c.ecx);  // 001991B9 push ecx
+    Push(c, c.esi);  // 001991BA push esi
+    CallAt(c, R32(0x9226ECu), 0x001991C1);  // 001991BB call [0x009226EC]
+    c.esp = c.esp + 0x24u;  // 001991C1 add esp, 0x24
+    ua = c.eax; ub = 0xFFFFFFFFu;
+    W32(c.esp + 0x8u, c.eax);  // 001991C7 mov [esp+0x08], eax
+    if (ua == ub) {  // 001991CB jnz 0x001991D5
+        W32(c.esp + 0x8u, 0x0u);  // 001991CD mov dword ptr [esp+0x08], 0x00
+    }
+    c.edx = c.esp + 0x8u;  // 001991D5 lea edx, [esp+0x08]
+    Push(c, c.edx);  // 001991D9 push edx
+    Push(c, c.esi);  // 001991DA push esi
+    CallAt(c, R32(0x922688u), 0x001991E1);  // 001991DB call [0x00922688]
+    Push(c, 0x455955A2u);  // 001991E1 push 0x455955A2
+    Push(c, c.edi);  // 001991E6 push edi
+    CallAt(c, R32(0x9221A4u), 0x001991ED);  // 001991E7 call [0x009221A4]
+    c.esp = c.esp + 0x10u;  // 001991ED add esp, 0x10
+    c.edi = Pop(c);  // 001991F0 pop edi
+    c.esi = Pop(c);  // 001991F1 pop esi
+    c.esp = c.esp + 0x1Cu;  // 001991F2 add esp, 0x1C
+    return Ret(c);  // 001991F5 ret
+}
+
+// BroScr_ActorRunToEntIgnoringAll_2 (00199200): (self, ent): run to the entity ignoring all: ends on 0x6730ae8, ignore
+// set ([0x9223a0]), goal on the entity origin ([0x922684]), waits for the goal, then notifies 0x455955a2
+void BroScr_ActorRunToEntIgnoringAll_2(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.esp = c.esp - 0x1Cu;  // 00199200 sub esp, 0x1C
+    Push(c, c.esi);  // 00199203 push esi
+    c.esi = R32(c.esp + 0x24u);  // 00199204 mov esi, [esp+0x24]
+    Push(c, c.edi);  // 00199208 push edi
+    Push(c, 0x6730AE8u);  // 00199209 push 0x6730AE8
+    Push(c, c.esi);  // 0019920E push esi
+    CallAt(c, R32(0x922188u), 0x00199215);  // 0019920F call [0x00922188]
+    c.edi = R32(c.esp + 0x34u);  // 00199215 mov edi, [esp+0x34]
+    c.esp = c.esp + 0x8u;  // 00199219 add esp, 0x08
+    c.eax = c.esp + 0x28u;  // 0019921C lea eax, [esp+0x28]
+    Push(c, c.eax);  // 00199220 push eax
+    Push(c, c.ecx);  // 00199221 push ecx
+    c.eax = c.esp;  // 00199222 mov eax, esp
+    Push(c, 0x181670u);  // 00199224 push 0x181670
+    Push(c, 0x0u);  // 00199229 push 0x00
+    Push(c, 0x0u);  // 0019922B push 0x00
+    Push(c, 0x0u);  // 0019922D push 0x00
+    Push(c, 0x0u);  // 0019922F push 0x00
+    W32(c.eax, c.edi);  // 00199231 mov [eax], edi
+    CallAt(c, 0x0045A6D0, 0x00199238);  // 00199233 call 0x0045A6D0
+    Push(c, 0x0u);  // 00199238 push 0x00
+    Push(c, 0x1u);  // 0019923A push 0x01
+    Push(c, 0x1u);  // 0019923C push 0x01
+    Push(c, c.esi);  // 0019923E push esi
+    CallAt(c, R32(0x9223A0u), 0x00199245);  // 0019923F call [0x009223A0]
+    c.ecx = c.esp + 0x44u;  // 00199245 lea ecx, [esp+0x44]
+    Push(c, c.edi);  // 00199249 push edi
+    Push(c, c.ecx);  // 0019924A push ecx
+    CallAt(c, R32(0x922B20u), 0x00199251);  // 0019924B call [0x00922B20]
+    c.edx = R32(c.eax);  // 00199251 mov edx, [eax]
+    W32(c.esp + 0x40u, c.edx);  // 00199253 mov [esp+0x40], edx
+    c.ecx = R32(c.eax + 0x4u);  // 00199257 mov ecx, [eax+0x04]
+    W32(c.esp + 0x44u, c.ecx);  // 0019925A mov [esp+0x44], ecx
+    c.edx = R32(c.eax + 0x8u);  // 0019925E mov edx, [eax+0x08]
+    c.eax = c.esp + 0x40u;  // 00199261 lea eax, [esp+0x40]
+    Push(c, c.eax);  // 00199265 push eax
+    Push(c, c.esi);  // 00199266 push esi
+    W32(c.esp + 0x50u, c.edx);  // 00199267 mov [esp+0x50], edx
+    CallAt(c, R32(0x922684u), 0x00199271);  // 0019926B call [0x00922684]
+    c.esp = c.esp + 0x3Cu;  // 00199271 add esp, 0x3C
+    c.eax = 0x32304Cu;  // 00199274 mov eax, 0x32304C
+    Push(c, c.eax);  // 00199279 push eax
+    Push(c, c.ecx);  // 0019927A push ecx
+    c.eax = c.esp;  // 0019927B mov eax, esp
+    W32(c.eax, c.esi);  // 0019927D mov [eax], esi
+    CallAt(c, 0x0011E570, 0x00199284);  // 0019927F call 0x0011E570
+    Push(c, 0x0u);  // 00199284 push 0x00
+    Push(c, 0x0u);  // 00199286 push 0x00
+    Push(c, 0x0u);  // 00199288 push 0x00
+    Push(c, c.esi);  // 0019928A push esi
+    CallAt(c, R32(0x9223A0u), 0x00199291);  // 0019928B call [0x009223A0]
+    c.ecx = R32(0x8CD76Cu);  // 00199291 mov ecx, [0x008CD76C]
+    Push(c, 0x1u);  // 00199297 push 0x01
+    Push(c, c.ecx);  // 00199299 push ecx
+    Push(c, c.esi);  // 0019929A push esi
+    CallAt(c, R32(0x9226ECu), 0x001992A1);  // 0019929B call [0x009226EC]
+    c.esp = c.esp + 0x24u;  // 001992A1 add esp, 0x24
+    ua = c.eax; ub = 0xFFFFFFFFu;
+    W32(c.esp + 0x8u, c.eax);  // 001992A7 mov [esp+0x08], eax
+    if (ua == ub) {  // 001992AB jnz 0x001992B5
+        W32(c.esp + 0x8u, 0x0u);  // 001992AD mov dword ptr [esp+0x08], 0x00
+    }
+    c.edx = c.esp + 0x8u;  // 001992B5 lea edx, [esp+0x08]
+    Push(c, c.edx);  // 001992B9 push edx
+    Push(c, c.esi);  // 001992BA push esi
+    CallAt(c, R32(0x922688u), 0x001992C1);  // 001992BB call [0x00922688]
+    Push(c, 0x455955A2u);  // 001992C1 push 0x455955A2
+    Push(c, c.edi);  // 001992C6 push edi
+    CallAt(c, R32(0x9221A4u), 0x001992CD);  // 001992C7 call [0x009221A4]
+    c.esp = c.esp + 0x10u;  // 001992CD add esp, 0x10
+    c.edi = Pop(c);  // 001992D0 pop edi
+    c.esi = Pop(c);  // 001992D1 pop esi
+    c.esp = c.esp + 0x1Cu;  // 001992D2 add esp, 0x1C
+    return Ret(c);  // 001992D5 ret
+}
+
+// Bro__spawner_gmi__KillFriends_MissionFail_OnDeath (0019B760): (self, attacker): the kill-friends death: the string at
+// 0x7f5164 looked up, and the mission fail thread (0x181f70) started when the player killed a friendly
+void Bro__spawner_gmi__KillFriends_MissionFail_OnDeath(X86Context& c) {
+    c.esp = c.esp - 0x8u;  // 0019B760 sub esp, 0x08
+    Push(c, c.esi);  // 0019B763 push esi
+    Push(c, c.edi);  // 0019B764 push edi
+    c.eax = c.esp + 0xCu;  // 0019B765 lea eax, [esp+0x0C]
+    Push(c, 0x7F5164u);  // 0019B769 push 0x7F5164
+    Push(c, c.eax);  // 0019B76E push eax
+    CallAt(c, 0x0011D890, 0x0019B774);  // 0019B76F call 0x0011D890
+    c.eax = R32(c.eax);  // 0019B774 mov eax, [eax]
+    c.esi = R32(c.esp + 0x1Cu);  // 0019B776 mov esi, [esp+0x1C]
+    Push(c, c.eax);  // 0019B77A push eax
+    Push(c, 0x6730AE8u);  // 0019B77B push 0x6730AE8
+    Push(c, c.esi);  // 0019B780 push esi
+    CallAt(c, R32(0x9221C0u), 0x0019B787);  // 0019B781 call [0x009221C0]
+    c.edi = R32(c.esp + 0x2Cu);  // 0019B787 mov edi, [esp+0x2C]
+    Push(c, c.edi);  // 0019B78B push edi
+    CallAt(c, R32(0x922214u), 0x0019B792);  // 0019B78C call [0x00922214]
+    c.esp = c.esp + 0x18u;  // 0019B792 add esp, 0x18
+    if (c.eax == 0) goto loc_0019B821;  // 0019B797 jz 0x0019B821
+    if (c.edi != R32(0x9236DCu)) goto loc_0019B821;  // 0019B7A3 jnz 0x0019B821
+    Push(c, c.esi);  // 0019B7A5 push esi
+    CallAt(c, R32(0x922CE8u), 0x0019B7AC);  // 0019B7A6 call [0x00922CE8]
+    c.ecx = R32(0x922EB4u);  // 0019B7AC mov ecx, [0x00922EB4]
+    c.esp = c.esp + 0x4u;  // 0019B7B2 add esp, 0x04
+    if (c.eax != c.ecx) {  // 0019B7B7 jz 0x0019B7CA
+        Push(c, c.esi);  // 0019B7B9 push esi
+        CallAt(c, R32(0x922CE8u), 0x0019B7C0);  // 0019B7BA call [0x00922CE8]
+        c.esp = c.esp + 0x4u;  // 0019B7C0 add esp, 0x04
+        if (c.eax == 0x36B1A5u) goto loc_0019B821;  // 0019B7C8 jz 0x0019B821
+    }
+    Push(c, c.ecx);  // 0019B7CA push ecx
+    c.eax = c.esp;  // 0019B7CB mov eax, esp
+    c.ecx = c.esp + 0xFu;  // 0019B7CD lea ecx, [esp+0x0F]
+    Push(c, c.ecx);  // 0019B7D1 push ecx
+    W32(c.eax, c.esi);  // 0019B7D2 mov [eax], esi
+    CallAt(c, 0x00191420, 0x0019B7D9);  // 0019B7D4 call 0x00191420
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0019B7D9 mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 0019B7DB add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) {  // 0019B7E0 jz 0x0019B7F5
+        Push(c, c.ecx);  // 0019B7E2 push ecx
+        c.eax = c.esp;  // 0019B7E3 mov eax, esp
+        W32(c.eax, c.esi);  // 0019B7E5 mov [eax], esi
+        CallAt(c, 0x001913E0, 0x0019B7EC);  // 0019B7E7 call 0x001913E0
+        c.ecx = R32(c.eax);  // 0019B7EC mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 0019B7EE add esp, 0x04
+        if (c.ecx == 0) goto loc_0019B821;  // 0019B7F3 jz 0x0019B821
+    }
+    c.eax = R32(0x922EF8u);  // 0019B7F5 mov eax, [0x00922EF8]
+    if (c.eax != 0) {  // 0019B7FC jz 0x0019B803
+        c.eax = c.eax + 0x4u;  // 0019B7FE add eax, 0x04
+        goto loc_0019B805;  // 0019B801 jmp 0x0019B805
+    }
+    c.eax = 0u;  // 0019B803 xor eax, eax
+loc_0019B805:
+    c.edx = R32(c.eax);  // 0019B805 mov edx, [eax]
+    Push(c, c.ecx);  // 0019B807 push ecx
+    c.ecx = c.esp;  // 0019B808 mov ecx, esp
+    Push(c, 0x181F70u);  // 0019B80A push 0x181F70
+    Push(c, 0x0u);  // 0019B80F push 0x00
+    Push(c, 0x0u);  // 0019B811 push 0x00
+    Push(c, 0x0u);  // 0019B813 push 0x00
+    Push(c, 0x0u);  // 0019B815 push 0x00
+    W32(c.ecx, c.edx);  // 0019B817 mov [ecx], edx
+    CallAt(c, 0x0011A910, 0x0019B81E);  // 0019B819 call 0x0011A910
+    c.esp = c.esp + 0x18u;  // 0019B81E add esp, 0x18
+loc_0019B821:
+    c.edi = Pop(c);  // 0019B821 pop edi
+    c.esi = Pop(c);  // 0019B822 pop esi
+    c.esp = c.esp + 0x8u;  // 0019B823 add esp, 0x08
+    return Ret(c);  // 0019B826 ret
+}
+
+// Bro__spawner_gmi__friendly_wave_callback (00181CF0): (self): the friendly wave callback: waits for the wave trigger
+// 0xe2a210cf, notifies 0xaf6b65f9, then plays the wave sound or waits a second
+void Bro__spawner_gmi__friendly_wave_callback(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(c.fs_base);  // 00181CF0 mov eax, fs:[0x00000000]
+    Push(c, 0xFFFFFFFFu);  // 00181CF6 push 0xFFFFFFFF
+    Push(c, 0x36FA32u);  // 00181CF8 push 0x36FA32
+    Push(c, c.eax);  // 00181CFD push eax
+    W32(c.fs_base, c.esp);  // 00181CFE mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 00181D05 sub esp, 0x08
+    Push(c, c.esi);  // 00181D08 push esi
+    c.eax = c.esp + 0x4u;  // 00181D09 lea eax, [esp+0x04]
+    Push(c, 0x825ADCu);  // 00181D0D push 0x825ADC
+    Push(c, c.eax);  // 00181D12 push eax
+    CallAt(c, 0x0011D890, 0x00181D18);  // 00181D13 call 0x0011D890
+    c.eax = R32(c.eax);  // 00181D18 mov eax, [eax]
+    c.esi = R32(c.esp + 0x24u);  // 00181D1A mov esi, [esp+0x24]
+    Push(c, c.eax);  // 00181D1E push eax
+    Push(c, 0xE2A210CFu);  // 00181D1F push 0xE2A210CF
+    Push(c, c.esi);  // 00181D24 push esi
+    CallAt(c, R32(0x9221C0u), 0x00181D2B);  // 00181D25 call [0x009221C0]
+    c.eax = R32(0x922EF8u);  // 00181D2B mov eax, [0x00922EF8]
+    c.esp = c.esp + 0x14u;  // 00181D30 add esp, 0x14
+    if (c.eax != 0) {  // 00181D35 jz 0x00181D3C
+        c.eax = c.eax + 0x4u;  // 00181D37 add eax, 0x04
+        goto loc_00181D3E;  // 00181D3A jmp 0x00181D3E
+    }
+    c.eax = 0u;  // 00181D3C xor eax, eax
+loc_00181D3E:
+    c.eax = R32(c.eax);  // 00181D3E mov eax, [eax]
+    Push(c, c.ebx);  // 00181D40 push ebx
+    Push(c, 0xAF6B65F9u);  // 00181D41 push 0xAF6B65F9
+    Push(c, c.eax);  // 00181D46 push eax
+    CallAt(c, R32(0x9221A4u), 0x00181D4D);  // 00181D47 call [0x009221A4]
+    c.esp = c.esp + 0x8u;  // 00181D4D add esp, 0x08
+    c.ecx = c.esp + 0x8u;  // 00181D50 lea ecx, [esp+0x08]
+    Push(c, c.ecx);  // 00181D54 push ecx
+    c.ecx = c.esp + 0x24u;  // 00181D55 lea ecx, [esp+0x24]
+    CallAt(c, 0x00119EF0, 0x00181D5E);  // 00181D59 call 0x00119EF0
+    Push(c, 0x81351Cu);  // 00181D5E push 0x81351C
+    Push(c, c.eax);  // 00181D63 push eax
+    W32(c.esp + 0x20u, 0x0u);  // 00181D64 mov dword ptr [esp+0x20], 0x00
+    CallAt(c, 0x0011D7C0, 0x00181D71);  // 00181D6C call 0x0011D7C0
+    c.esp = c.esp + 0x8u;  // 00181D71 add esp, 0x08
+    c.ecx = c.esp + 0x8u;  // 00181D74 lea ecx, [esp+0x08]
+    SetLow8(c.ebx, (c.eax & 0xFF));  // 00181D78 mov bl, al
+    W32(c.esp + 0x18u, 0xFFFFFFFFu);  // 00181D7A mov dword ptr [esp+0x18], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x00181D87);  // 00181D82 call 0x0011D640
+    ua = (c.ebx & 0xFF);
+    c.ebx = Pop(c);  // 00181D89 pop ebx
+    if (ua != 0) {  // 00181D8A jz 0x00181D9A
+        c.edx = R32(0x922EF8u);  // 00181D8C mov edx, [0x00922EF8]
+        W32(c.edx + 0x1D0u, c.esi);  // 00181D92 mov [edx+0x1D0], esi
+        goto loc_00181DAB;  // 00181D98 jmp 0x00181DAB
+    }
+    c.eax = R32(0x922EF8u);  // 00181D9A mov eax, [0x00922EF8]
+    c.ecx = R32(0x922E84u);  // 00181D9F mov ecx, [0x00922E84]
+    W32(c.eax + 0x1D0u, c.ecx);  // 00181DA5 mov [eax+0x1D0], ecx
+loc_00181DAB:
+    Push(c, 0x3F800000u);  // 00181DAB push 0x3F800000
+    CallAt(c, 0x0011E4F0, 0x00181DB5);  // 00181DB0 call 0x0011E4F0
+    c.edx = c.esp + 0xCu;  // 00181DB5 lea edx, [esp+0x0C]
+    Push(c, 0x825ADCu);  // 00181DB9 push 0x825ADC
+    Push(c, c.edx);  // 00181DBE push edx
+    CallAt(c, 0x0011D890, 0x00181DC4);  // 00181DBF call 0x0011D890
+    c.eax = R32(c.eax);  // 00181DC4 mov eax, [eax]
+    Push(c, c.eax);  // 00181DC6 push eax
+    Push(c, 0xE2A210CFu);  // 00181DC7 push 0xE2A210CF
+    Push(c, c.esi);  // 00181DCC push esi
+    CallAt(c, R32(0x9221BCu), 0x00181DD3);  // 00181DCD call [0x009221BC]
+    c.ecx = R32(c.esp + 0x24u);  // 00181DD3 mov ecx, [esp+0x24]
+    c.esp = c.esp + 0x18u;  // 00181DD7 add esp, 0x18
+    c.esi = Pop(c);  // 00181DDA pop esi
+    W32(c.fs_base, c.ecx);  // 00181DDB mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x14u;  // 00181DE2 add esp, 0x14
+    return Ret(c);  // 00181DE5 ret
+}
+
+// BroScr_GetShotInterval (001A2840): (out, self): out = the shot interval by the weapon table (0x1a10c0, 0x1a1140) and
+// the fire rate, or a random interval (0.4 * [0x922230]) when none
+void BroScr_GetShotInterval(X86Context& c) {
+    Push(c, c.ecx);  // 001A2840 push ecx
+    Push(c, c.esi);  // 001A2841 push esi
+    c.esi = R32(c.esp + 0x10u);  // 001A2842 mov esi, [esp+0x10]
+    Push(c, c.ecx);  // 001A2846 push ecx
+    c.eax = c.esp;  // 001A2847 mov eax, esp
+    W32(c.eax, c.esi);  // 001A2849 mov [eax], esi
+    c.eax = c.esp + 0x8u;  // 001A284B lea eax, [esp+0x08]
+    Push(c, c.eax);  // 001A284F push eax
+    CallAt(c, 0x001A10C0, 0x001A2855);  // 001A2850 call 0x001A10C0
+    c.esp = c.esp + 0x4u;  // 001A2855 add esp, 0x04
+    c.eax = c.esp;  // 001A2858 mov eax, esp
+    c.ecx = c.esp + 0x14u;  // 001A285A lea ecx, [esp+0x14]
+    Push(c, c.ecx);  // 001A285E push ecx
+    W32(c.eax, c.esi);  // 001A285F mov [eax], esi
+    CallAt(c, 0x001A1040, 0x001A2866);  // 001A2861 call 0x001A1040
+    c.edx = R32(c.esp + 0x18u);  // 001A2866 mov edx, [esp+0x18]
+    c.esp = c.esp + 0x8u;  // 001A286A add esp, 0x08
+    SetLow8(c.eax, (c.edx == 0x315AEFu) ? 1u : 0u);  // 001A2873 setz al
+    if ((c.eax & 0xFF) == 0) {  // 001A2878 jnz 0x001A289D
+        Push(c, c.ecx);  // 001A287A push ecx
+        c.eax = c.esp;  // 001A287B mov eax, esp
+        c.edx = c.esp + 0x14u;  // 001A287D lea edx, [esp+0x14]
+        Push(c, c.edx);  // 001A2881 push edx
+        W32(c.eax, c.esi);  // 001A2882 mov [eax], esi
+        CallAt(c, 0x001A1040, 0x001A2889);  // 001A2884 call 0x001A1040
+        c.edx = R32(c.esp + 0x18u);  // 001A2889 mov edx, [esp+0x18]
+        c.esp = c.esp + 0x8u;  // 001A288D add esp, 0x08
+        SetLow8(c.eax, (c.edx == 0x1BDC7u) ? 1u : 0u);  // 001A2896 setz al
+        if ((c.eax & 0xFF) == 0) goto loc_001A28DB;  // 001A289B jz 0x001A28DB
+    }
+    LoadSS(c, 0, R32(c.esp + 0x4u));  // 001A289D movss xmm0, dword ptr [esp+0x04]
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[0].f[0], F(0x83EAFCu)));  // 001A28AA lahf
+    if (!EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_001A28DB;  // 001A28AE jnp 0x001A28DB
+    Push(c, c.ecx);  // 001A28B0 push ecx
+    c.eax = c.esp;  // 001A28B1 mov eax, esp
+    W32(c.eax, c.esi);  // 001A28B3 mov [eax], esi
+    c.eax = c.esp + 0x14u;  // 001A28B5 lea eax, [esp+0x14]
+    Push(c, c.eax);  // 001A28B9 push eax
+    CallAt(c, 0x001A10C0, 0x001A28BF);  // 001A28BA call 0x001A10C0
+    LoadSS(c, 0, R32(0x83EB20u));  // 001A28BF movss xmm0, dword ptr [0x0083EB20]
+    c.eax = R32(c.esp + 0x14u);  // 001A28C7 mov eax, [esp+0x14]
+    c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esp + 0x18u);  // 001A28CB divss xmm0, [esp+0x18]
+    c.esp = c.esp + 0x8u;  // 001A28D1 add esp, 0x08
+    W32(c.eax, c.xmm[0].u[0]);  // 001A28D4 movss [eax], xmm0
+    c.esi = Pop(c);  // 001A28D8 pop esi
+    c.ecx = Pop(c);  // 001A28D9 pop ecx
+    return Ret(c);  // 001A28DA ret
+loc_001A28DB:
+    Push(c, 0x3ECCCCCDu);  // 001A28DB push 0x3ECCCCCD
+    CallAt(c, R32(0x922230u), 0x001A28E6);  // 001A28E0 call [0x00922230]
+    { uint32_t ea = (uint32_t)(0x83EBC0u); double s = (double)kernel::G<float>(ea); double d = ST_a2_r7(c, 0); ST_a2_r7(c, 0) = x87_prec(c, (d + s)); }  // 001A28E6 fadd [0x0083EBC0]
+    c.eax = c.esp;  // 001A28EC mov eax, esp
+    c.ecx = c.esp + 0x8u;  // 001A28EE lea ecx, [esp+0x08]
+    Push(c, c.ecx);  // 001A28F2 push ecx
+    FstpF_a2_r7(c, c.esp + 0x18u);  // 001A28F3 fstp [esp+0x18]
+    W32(c.eax, c.esi);  // 001A28F7 mov [eax], esi
+    CallAt(c, 0x001A1140, 0x001A28FE);  // 001A28F9 call 0x001A1140
+    c.eax = R32(c.esp + 0xCu);  // 001A28FE mov eax, [esp+0x0C]
+    c.edx = R32(c.esp + 0x18u);  // 001A2902 mov edx, [esp+0x18]
+    W32(c.esp + 0xCu, c.eax);  // 001A2906 mov [esp+0x0C], eax
+    c.eax = R32(c.esp + 0x14u);  // 001A290A mov eax, [esp+0x14]
+    W32(c.esp + 0x18u, c.edx);  // 001A290E mov [esp+0x18], edx
+    LoadSS(c, 0, R32(c.esp + 0x18u));  // 001A2912 movss xmm0, dword ptr [esp+0x18]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0xCu);  // 001A2918 mulss xmm0, [esp+0x0C]
+    c.esp = c.esp + 0x8u;  // 001A291E add esp, 0x08
+    W32(c.eax, c.xmm[0].u[0]);  // 001A2921 movss [eax], xmm0
+    c.esi = Pop(c);  // 001A2925 pop esi
+    c.ecx = Pop(c);  // 001A2926 pop ecx
+    return Ret(c);  // 001A2927 ret
+}
+
+// BroScr_StandToCrouchStop (001C3CA0): (self): stand to crouch stop: field 0xbfc60f36 set by the random pick, the anim
+// played with note tracks (0x1ba730), the anim mode reset ([0x9225d4])
+void BroScr_StandToCrouchStop(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 001C3CA0 push esi
+    Push(c, c.edi);  // 001C3CA1 push edi
+    Push(c, 0x64u);  // 001C3CA2 push 0x64
+    CallAt(c, R32(0x92222Cu), 0x001C3CAA);  // 001C3CA4 call [0x0092222C]
+    c.edi = R32(c.esp + 0x10u);  // 001C3CAA mov edi, [esp+0x10]
+    c.esp = c.esp + 0x4u;  // 001C3CAE add esp, 0x04
+    ua = c.eax; ub = 0x32u;
+    Push(c, c.edi);  // 001C3CB4 push edi
+    if (int32_t(ua) < int32_t(ub)) {  // 001C3CB5 jnl 0x001C3CF4
+        CallAt(c, 0x0011DB20, 0x001C3CBC);  // 001C3CB7 call 0x0011DB20
+        c.esi = c.eax;  // 001C3CBC mov esi, eax
+        c.esp = c.esp + 0x4u;  // 001C3CBE add esp, 0x04
+        if (c.esi == 0) {  // 001C3CC3 jnz 0x001C3CCA
+            c.esi = 0x922E94u;  // 001C3CC5 mov esi, 0x922E94
+        }
+        Push(c, 0xBFC60F36u);  // 001C3CCA push 0xBFC60F36
+        c.ecx = c.esi;  // 001C3CCF mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x001C3CD6);  // 001C3CD1 call 0x0011DB70
+        if (c.eax == 0) {  // 001C3CD8 jnz 0x001C3CEC
+            c.eax = R32(0x922EB4u);  // 001C3CDA mov eax, [0x00922EB4]
+            Push(c, c.eax);  // 001C3CDF push eax
+            Push(c, 0xBFC60F36u);  // 001C3CE0 push 0xBFC60F36
+            c.ecx = c.esi;  // 001C3CE5 mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x001C3CEC);  // 001C3CE7 call 0x0011EA10
+        }
+        W32(c.eax, 0x61u);  // 001C3CEC mov dword ptr [eax], 0x61
+        goto loc_001C3D2F;  // 001C3CF2 jmp 0x001C3D2F
+    }
+    CallAt(c, 0x0011DB20, 0x001C3CF9);  // 001C3CF4 call 0x0011DB20
+    c.esi = c.eax;  // 001C3CF9 mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001C3CFB add esp, 0x04
+    if (c.esi == 0) {  // 001C3D00 jnz 0x001C3D07
+        c.esi = 0x922E94u;  // 001C3D02 mov esi, 0x922E94
+    }
+    Push(c, 0xBFC60F36u);  // 001C3D07 push 0xBFC60F36
+    c.ecx = c.esi;  // 001C3D0C mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001C3D13);  // 001C3D0E call 0x0011DB70
+    if (c.eax == 0) {  // 001C3D15 jnz 0x001C3D29
+        c.eax = R32(0x922EB4u);  // 001C3D17 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001C3D1C push eax
+        Push(c, 0xBFC60F36u);  // 001C3D1D push 0xBFC60F36
+        c.ecx = c.esi;  // 001C3D22 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001C3D29);  // 001C3D24 call 0x0011EA10
+    }
+    W32(c.eax, 0x62u);  // 001C3D29 mov dword ptr [eax], 0x62
+loc_001C3D2F:
+    c.eax = R32(0x922EA8u);  // 001C3D2F mov eax, [0x00922EA8]
+    Push(c, c.eax);  // 001C3D34 push eax
+    Push(c, c.ecx);  // 001C3D35 push ecx
+    c.eax = c.esp;  // 001C3D36 mov eax, esp
+    Push(c, c.ecx);  // 001C3D38 push ecx
+    W32(c.eax, 0x1u);  // 001C3D39 mov dword ptr [eax], 0x01
+    c.eax = c.esp;  // 001C3D3F mov eax, esp
+    W32(c.eax, 0x1u);  // 001C3D41 mov dword ptr [eax], 0x01
+    c.eax = 0x385D90u;  // 001C3D47 mov eax, 0x385D90
+    Push(c, c.eax);  // 001C3D4C push eax
+    c.ecx = 0xC1165808u;  // 001C3D4D mov ecx, 0xC1165808
+    Push(c, c.ecx);  // 001C3D52 push ecx
+    c.ecx = R32(0x8CF324u);  // 001C3D53 mov ecx, [0x008CF324]
+    Push(c, c.ecx);  // 001C3D59 push ecx
+    Push(c, c.ecx);  // 001C3D5A push ecx
+    c.eax = c.esp;  // 001C3D5B mov eax, esp
+    W32(c.eax, c.edi);  // 001C3D5D mov [eax], edi
+    CallAt(c, 0x001BA730, 0x001C3D64);  // 001C3D5F call 0x001BA730
+    c.edx = R32(0x8CF318u);  // 001C3D64 mov edx, [0x008CF318]
+    Push(c, 0x0u);  // 001C3D6A push 0x00
+    Push(c, c.edx);  // 001C3D6C push edx
+    Push(c, c.edi);  // 001C3D6D push edi
+    CallAt(c, R32(0x9225D4u), 0x001C3D74);  // 001C3D6E call [0x009225D4]
+    c.esp = c.esp + 0x28u;  // 001C3D74 add esp, 0x28
+    c.edi = Pop(c);  // 001C3D77 pop edi
+    c.esi = Pop(c);  // 001C3D78 pop esi
+    return Ret(c);  // 001C3D79 ret
+}
+
+// BroScr_CoverLeftAnimSet_4 (0018CC90): (out): the cover left anim set table 4 filled (its floats and anim globals in
+// their slots)
+void BroScr_CoverLeftAnimSet_4(X86Context& c) {
+    c.esp = c.esp - 0xCu;  // 0018CC90 sub esp, 0x0C
+    c.eax = R32(c.esp + 0x10u);  // 0018CC93 mov eax, [esp+0x10]
+    c.xmm[0] = X86Xmm{};  // 0018CC97 xorps xmm0, xmm0
+    W32(c.eax, c.xmm[0].u[0]);  // 0018CC9A movss [eax], xmm0
+    LoadSS(c, 1, R32(0x83EE2Cu));  // 0018CC9E movss xmm1, dword ptr [0x0083EE2C]
+    W32(c.eax + 0x24u, c.xmm[1].u[0]);  // 0018CCA6 movss [eax+0x24], xmm1
+    LoadSS(c, 1, R32(0x83EF14u));  // 0018CCAB movss xmm1, dword ptr [0x0083EF14]
+    W32(c.eax + 0x28u, c.xmm[1].u[0]);  // 0018CCB3 movss [eax+0x28], xmm1
+    LoadSS(c, 1, R32(0x83EE38u));  // 0018CCB8 movss xmm1, dword ptr [0x0083EE38]
+    W32(c.eax + 0x2Cu, c.xmm[1].u[0]);  // 0018CCC0 movss [eax+0x2C], xmm1
+    c.ecx = R32(0x8CE0A0u);  // 0018CCC5 mov ecx, [0x008CE0A0]
+    W32(c.eax + 0x40u, c.ecx);  // 0018CCCB mov [eax+0x40], ecx
+    c.edx = R32(0x8CE088u);  // 0018CCCE mov edx, [0x008CE088]
+    W32(c.eax + 0x44u, c.edx);  // 0018CCD4 mov [eax+0x44], edx
+    c.ecx = R32(0x8CE094u);  // 0018CCD7 mov ecx, [0x008CE094]
+    W32(c.eax + 0x48u, c.ecx);  // 0018CCDD mov [eax+0x48], ecx
+    c.edx = R32(0x8CDFA4u);  // 0018CCE0 mov edx, [0x008CDFA4]
+    W32(c.eax + 0x4Cu, c.edx);  // 0018CCE6 mov [eax+0x4C], edx
+    c.ecx = R32(0x8CDF8Cu);  // 0018CCE9 mov ecx, [0x008CDF8C]
+    W32(c.eax + 0x50u, c.ecx);  // 0018CCEF mov [eax+0x50], ecx
+    c.edx = R32(0x8CDF98u);  // 0018CCF2 mov edx, [0x008CDF98]
+    W32(c.eax + 0x54u, c.edx);  // 0018CCF8 mov [eax+0x54], edx
+    c.ecx = R32(0x8CDF5Cu);  // 0018CCFB mov ecx, [0x008CDF5C]
+    W32(c.eax + 0x58u, c.ecx);  // 0018CD01 mov [eax+0x58], ecx
+    c.edx = R32(0x8CDF44u);  // 0018CD04 mov edx, [0x008CDF44]
+    W32(c.eax + 0x5Cu, c.edx);  // 0018CD0A mov [eax+0x5C], edx
+    c.ecx = R32(0x8CDF50u);  // 0018CD0D mov ecx, [0x008CDF50]
+    W32(c.eax + 0x60u, c.ecx);  // 0018CD13 mov [eax+0x60], ecx
+    c.edx = R32(0x8CE028u);  // 0018CD16 mov edx, [0x008CE028]
+    W32(c.eax + 0x64u, c.edx);  // 0018CD1C mov [eax+0x64], edx
+    c.ecx = R32(0x8CE010u);  // 0018CD1F mov ecx, [0x008CE010]
+    W32(c.eax + 0x68u, c.ecx);  // 0018CD25 mov [eax+0x68], ecx
+    c.edx = R32(0x8CE01Cu);  // 0018CD28 mov edx, [0x008CE01C]
+    W32(c.eax + 0x6Cu, c.edx);  // 0018CD2E mov [eax+0x6C], edx
+    c.ecx = R32(0x8CE100u);  // 0018CD31 mov ecx, [0x008CE100]
+    W32(c.eax + 0x70u, c.ecx);  // 0018CD37 mov [eax+0x70], ecx
+    c.edx = R32(0x8CE0E8u);  // 0018CD3A mov edx, [0x008CE0E8]
+    W32(c.eax + 0x74u, c.edx);  // 0018CD40 mov [eax+0x74], edx
+    c.ecx = R32(0x8CE0F4u);  // 0018CD43 mov ecx, [0x008CE0F4]
+    W32(c.eax + 0x78u, c.ecx);  // 0018CD49 mov [eax+0x78], ecx
+    c.edx = R32(0x8CE100u);  // 0018CD4C mov edx, [0x008CE100]
+    W32(c.eax + 0x7Cu, c.edx);  // 0018CD52 mov [eax+0x7C], edx
+    c.ecx = R32(0x8CE0E8u);  // 0018CD55 mov ecx, [0x008CE0E8]
+    W32(c.eax + 0x80u, c.ecx);  // 0018CD5B mov [eax+0x80], ecx
+    c.edx = R32(0x8CE0F4u);  // 0018CD61 mov edx, [0x008CE0F4]
+    W32(c.eax + 0x84u, c.edx);  // 0018CD67 mov [eax+0x84], edx
+    c.ecx = R32(0x8CDF14u);  // 0018CD6D mov ecx, [0x008CDF14]
+    W32(c.eax + 0x88u, c.ecx);  // 0018CD73 mov [eax+0x88], ecx
+    c.edx = R32(0x8CDEFCu);  // 0018CD79 mov edx, [0x008CDEFC]
+    W32(c.eax + 0x8Cu, c.edx);  // 0018CD7F mov [eax+0x8C], edx
+    c.ecx = R32(0x8CDF08u);  // 0018CD85 mov ecx, [0x008CDF08]
+    W32(c.eax + 0x90u, c.ecx);  // 0018CD8B mov [eax+0x90], ecx
+    c.edx = R32(0x8CDFBCu);  // 0018CD91 mov edx, [0x008CDFBC]
+    W32(c.eax + 0x10u, c.edx);  // 0018CD97 mov [eax+0x10], edx
+    c.ecx = R32(0x8CDFD4u);  // 0018CD9A mov ecx, [0x008CDFD4]
+    W32(c.eax + 0x4u, c.ecx);  // 0018CDA0 mov [eax+0x04], ecx
+    c.edx = R32(0x8CF2A0u);  // 0018CDA3 mov edx, [0x008CF2A0]
+    W32(c.eax + 0x8u, c.edx);  // 0018CDA9 mov [eax+0x08], edx
+    W32(c.esp, c.xmm[0].u[0]);  // 0018CDAC movss [esp], xmm0
+    c.edx = R32(c.esp);  // 0018CDB1 mov edx, [esp]
+    LoadSS(c, 0, R32(0x83EC84u));  // 0018CDB4 movss xmm0, dword ptr [0x0083EC84]
+    c.ecx = c.eax + 0x30u;  // 0018CDBC lea ecx, [eax+0x30]
+    W32(c.ecx, c.edx);  // 0018CDBF mov [ecx], edx
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 0018CDC1 movss [esp+0x04], xmm0
+    c.edx = R32(c.esp + 0x4u);  // 0018CDC7 mov edx, [esp+0x04]
+    LoadSS(c, 0, R32(0x825CA4u));  // 0018CDCB movss xmm0, dword ptr [0x00825CA4]
+    W32(c.ecx + 0x4u, c.edx);  // 0018CDD3 mov [ecx+0x04], edx
+    W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 0018CDD6 movss [esp+0x08], xmm0
+    c.edx = R32(c.esp + 0x8u);  // 0018CDDC mov edx, [esp+0x08]
+    W32(c.ecx + 0x8u, c.edx);  // 0018CDE0 mov [ecx+0x08], edx
+    c.ecx = R32(0x8CE040u);  // 0018CDE3 mov ecx, [0x008CE040]
+    W32(c.eax + 0xCu, c.ecx);  // 0018CDE9 mov [eax+0x0C], ecx
+    W32(c.eax + 0x20u, 0x7151174u);  // 0018CDEC mov dword ptr [eax+0x20], 0x7151174
+    c.esp = c.esp + 0xCu;  // 0018CDF3 add esp, 0x0C
+    return Ret(c);  // 0018CDF6 ret
+}
+
+// BroScr_ProneFaceCurrent (001C3B90): (self): prone face current: orient mode, the prone knobs ([0x9226b4], [0x9225c8],
+// [0x9226bc]) and the anim played with note tracks
+void BroScr_ProneFaceCurrent(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001C3B90 push 0xFFFFFFFF
+    Push(c, 0x37147Du);  // 001C3B92 push 0x37147D
+    c.eax = R32(c.fs_base);  // 001C3B97 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001C3B9D push eax
+    W32(c.fs_base, c.esp);  // 001C3B9E mov fs:[0x00000000], esp
+    Push(c, c.ecx);  // 001C3BA5 push ecx
+    Push(c, c.esi);  // 001C3BA6 push esi
+    Push(c, 0x83ADECu);  // 001C3BA7 push 0x83ADEC
+    c.ecx = c.esp + 0x8u;  // 001C3BAC lea ecx, [esp+0x08]
+    CallAt(c, 0x0011EB50, 0x001C3BB5);  // 001C3BB0 call 0x0011EB50
+    c.esi = R32(c.esp + 0x18u);  // 001C3BB5 mov esi, [esp+0x18]
+    Push(c, 0x0u);  // 001C3BB9 push 0x00
+    Push(c, 0x0u);  // 001C3BBB push 0x00
+    c.eax = c.esp + 0xCu;  // 001C3BBD lea eax, [esp+0x0C]
+    Push(c, c.eax);  // 001C3BC1 push eax
+    Push(c, c.esi);  // 001C3BC2 push esi
+    W32(c.esp + 0x20u, 0x0u);  // 001C3BC3 mov dword ptr [esp+0x20], 0x00
+    CallAt(c, R32(0x922740u), 0x001C3BD1);  // 001C3BCB call [0x00922740]
+    c.esp = c.esp + 0x10u;  // 001C3BD1 add esp, 0x10
+    c.ecx = c.esp + 0x4u;  // 001C3BD4 lea ecx, [esp+0x04]
+    W32(c.esp + 0x10u, 0xFFFFFFFFu);  // 001C3BD8 mov dword ptr [esp+0x10], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001C3BE5);  // 001C3BE0 call 0x0011D640
+    Push(c, 0x3F800000u);  // 001C3BE5 push 0x3F800000
+    Push(c, c.esi);  // 001C3BEA push esi
+    CallAt(c, R32(0x9226B4u), 0x001C3BF1);  // 001C3BEB call [0x009226B4]
+    c.ecx = R32(0x8CD7DCu);  // 001C3BF1 mov ecx, [0x008CD7DC]
+    c.edx = R32(0x8CF138u);  // 001C3BF7 mov edx, [0x008CF138]
+    Push(c, 0x0u);  // 001C3BFD push 0x00
+    Push(c, 0x3F800000u);  // 001C3BFF push 0x3F800000
+    Push(c, 0x3E4CCCCDu);  // 001C3C04 push 0x3E4CCCCD
+    Push(c, 0x3F800000u);  // 001C3C09 push 0x3F800000
+    Push(c, c.ecx);  // 001C3C0E push ecx
+    Push(c, c.edx);  // 001C3C0F push edx
+    Push(c, c.esi);  // 001C3C10 push esi
+    CallAt(c, R32(0x9225C8u), 0x001C3C17);  // 001C3C11 call [0x009225C8]
+    c.eax = R32(0x8CF1C8u);  // 001C3C17 mov eax, [0x008CF1C8]
+    c.ecx = R32(0x8CF1D4u);  // 001C3C1C mov ecx, [0x008CF1D4]
+    Push(c, 0x3F800000u);  // 001C3C22 push 0x3F800000
+    Push(c, 0x3DCCCCCDu);  // 001C3C27 push 0x3DCCCCCD
+    Push(c, 0x3F800000u);  // 001C3C2C push 0x3F800000
+    Push(c, c.eax);  // 001C3C31 push eax
+    Push(c, c.ecx);  // 001C3C32 push ecx
+    Push(c, c.esi);  // 001C3C33 push esi
+    CallAt(c, R32(0x9226BCu), 0x001C3C3A);  // 001C3C34 call [0x009226BC]
+    c.edx = R32(0x8CE70Cu);  // 001C3C3A mov edx, [0x008CE70C]
+    c.esp = c.esp + 0x3Cu;  // 001C3C40 add esp, 0x3C
+    Push(c, c.edx);  // 001C3C43 push edx
+    Push(c, c.ecx);  // 001C3C44 push ecx
+    c.eax = c.esp;  // 001C3C45 mov eax, esp
+    W32(c.esp + 0x20u, c.esp);  // 001C3C47 mov [esp+0x20], esp
+    Push(c, c.ecx);  // 001C3C4B push ecx
+    W32(c.eax, 0x1u);  // 001C3C4C mov dword ptr [eax], 0x01
+    c.eax = c.esp;  // 001C3C52 mov eax, esp
+    W32(c.eax, 0x0u);  // 001C3C54 mov dword ptr [eax], 0x00
+    W32(c.esp + 0x24u, c.esp);  // 001C3C5A mov [esp+0x24], esp
+    c.eax = 0x1C6CEu;  // 001C3C5E mov eax, 0x1C6CE
+    Push(c, c.eax);  // 001C3C63 push eax
+    c.eax = R32(0x8CF0CCu);  // 001C3C64 mov eax, [0x008CF0CC]
+    c.ecx = 0xC1165808u;  // 001C3C69 mov ecx, 0xC1165808
+    Push(c, c.ecx);  // 001C3C6E push ecx
+    Push(c, c.eax);  // 001C3C6F push eax
+    Push(c, c.ecx);  // 001C3C70 push ecx
+    c.eax = c.esp;  // 001C3C71 mov eax, esp
+    W32(c.esp + 0x34u, c.esp);  // 001C3C73 mov [esp+0x34], esp
+    W32(c.eax, c.esi);  // 001C3C77 mov [eax], esi
+    CallAt(c, 0x001BA730, 0x001C3C7E);  // 001C3C79 call 0x001BA730
+    c.ecx = R32(c.esp + 0x24u);  // 001C3C7E mov ecx, [esp+0x24]
+    c.esp = c.esp + 0x1Cu;  // 001C3C82 add esp, 0x1C
+    W32(c.fs_base, c.ecx);  // 001C3C85 mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001C3C8C pop esi
+    c.esp = c.esp + 0x10u;  // 001C3C8D add esp, 0x10
+    return Ret(c);  // 001C3C90 ret
+}
+
+// BroScr_CoverLeftAnimSet_3 (0018CB20): (out): the cover left anim set table 3 filled
+void BroScr_CoverLeftAnimSet_3(X86Context& c) {
+    c.esp = c.esp - 0xCu;  // 0018CB20 sub esp, 0x0C
+    c.eax = R32(c.esp + 0x10u);  // 0018CB23 mov eax, [esp+0x10]
+    LoadSS(c, 0, R32(0x83EB60u));  // 0018CB27 movss xmm0, dword ptr [0x0083EB60]
+    W32(c.eax, c.xmm[0].u[0]);  // 0018CB2F movss [eax], xmm0
+    LoadSS(c, 0, R32(0x83EE2Cu));  // 0018CB33 movss xmm0, dword ptr [0x0083EE2C]
+    W32(c.eax + 0x24u, c.xmm[0].u[0]);  // 0018CB3B movss [eax+0x24], xmm0
+    LoadSS(c, 0, R32(0x83EF14u));  // 0018CB40 movss xmm0, dword ptr [0x0083EF14]
+    W32(c.eax + 0x28u, c.xmm[0].u[0]);  // 0018CB48 movss [eax+0x28], xmm0
+    LoadSS(c, 0, R32(0x83EE38u));  // 0018CB4D movss xmm0, dword ptr [0x0083EE38]
+    W32(c.eax + 0x2Cu, c.xmm[0].u[0]);  // 0018CB55 movss [eax+0x2C], xmm0
+    c.ecx = R32(0x8CDC68u);  // 0018CB5A mov ecx, [0x008CDC68]
+    W32(c.eax + 0x40u, c.ecx);  // 0018CB60 mov [eax+0x40], ecx
+    c.edx = R32(0x8CDC50u);  // 0018CB63 mov edx, [0x008CDC50]
+    W32(c.eax + 0x44u, c.edx);  // 0018CB69 mov [eax+0x44], edx
+    c.ecx = R32(0x8CDC5Cu);  // 0018CB6C mov ecx, [0x008CDC5C]
+    W32(c.eax + 0x48u, c.ecx);  // 0018CB72 mov [eax+0x48], ecx
+    c.edx = R32(0x8CDBC0u);  // 0018CB75 mov edx, [0x008CDBC0]
+    W32(c.eax + 0x4Cu, c.edx);  // 0018CB7B mov [eax+0x4C], edx
+    c.ecx = R32(0x8CDBA8u);  // 0018CB7E mov ecx, [0x008CDBA8]
+    W32(c.eax + 0x50u, c.ecx);  // 0018CB84 mov [eax+0x50], ecx
+    c.edx = R32(0x8CDBB4u);  // 0018CB87 mov edx, [0x008CDBB4]
+    W32(c.eax + 0x54u, c.edx);  // 0018CB8D mov [eax+0x54], edx
+    c.ecx = R32(0x8CDB78u);  // 0018CB90 mov ecx, [0x008CDB78]
+    W32(c.eax + 0x58u, c.ecx);  // 0018CB96 mov [eax+0x58], ecx
+    c.edx = R32(0x8CDB60u);  // 0018CB99 mov edx, [0x008CDB60]
+    W32(c.eax + 0x5Cu, c.edx);  // 0018CB9F mov [eax+0x5C], edx
+    c.ecx = R32(0x8CDB6Cu);  // 0018CBA2 mov ecx, [0x008CDB6C]
+    W32(c.eax + 0x60u, c.ecx);  // 0018CBA8 mov [eax+0x60], ecx
+    c.edx = R32(0x8CDC08u);  // 0018CBAB mov edx, [0x008CDC08]
+    W32(c.eax + 0x64u, c.edx);  // 0018CBB1 mov [eax+0x64], edx
+    c.ecx = R32(0x8CDBF0u);  // 0018CBB4 mov ecx, [0x008CDBF0]
+    W32(c.eax + 0x68u, c.ecx);  // 0018CBBA mov [eax+0x68], ecx
+    c.edx = R32(0x8CDBFCu);  // 0018CBBD mov edx, [0x008CDBFC]
+    W32(c.eax + 0x6Cu, c.edx);  // 0018CBC3 mov [eax+0x6C], edx
+    c.ecx = R32(0x8CDCC8u);  // 0018CBC6 mov ecx, [0x008CDCC8]
+    W32(c.eax + 0x70u, c.ecx);  // 0018CBCC mov [eax+0x70], ecx
+    c.edx = R32(0x8CDCB0u);  // 0018CBCF mov edx, [0x008CDCB0]
+    W32(c.eax + 0x74u, c.edx);  // 0018CBD5 mov [eax+0x74], edx
+    c.ecx = R32(0x8CDCBCu);  // 0018CBD8 mov ecx, [0x008CDCBC]
+    W32(c.eax + 0x78u, c.ecx);  // 0018CBDE mov [eax+0x78], ecx
+    c.edx = R32(0x8CDCC8u);  // 0018CBE1 mov edx, [0x008CDCC8]
+    W32(c.eax + 0x7Cu, c.edx);  // 0018CBE7 mov [eax+0x7C], edx
+    c.ecx = R32(0x8CDCB0u);  // 0018CBEA mov ecx, [0x008CDCB0]
+    W32(c.eax + 0x80u, c.ecx);  // 0018CBF0 mov [eax+0x80], ecx
+    c.edx = R32(0x8CDCBCu);  // 0018CBF6 mov edx, [0x008CDCBC]
+    W32(c.eax + 0x84u, c.edx);  // 0018CBFC mov [eax+0x84], edx
+    c.ecx = R32(0x8CDB30u);  // 0018CC02 mov ecx, [0x008CDB30]
+    c.xmm[0] = X86Xmm{};  // 0018CC08 xorps xmm0, xmm0
+    W32(c.eax + 0x88u, c.ecx);  // 0018CC0B mov [eax+0x88], ecx
+    c.edx = R32(0x8CDB18u);  // 0018CC11 mov edx, [0x008CDB18]
+    W32(c.eax + 0x8Cu, c.edx);  // 0018CC17 mov [eax+0x8C], edx
+    c.ecx = R32(0x8CDB24u);  // 0018CC1D mov ecx, [0x008CDB24]
+    W32(c.eax + 0x90u, c.ecx);  // 0018CC23 mov [eax+0x90], ecx
+    c.edx = R32(0x8CE3A0u);  // 0018CC29 mov edx, [0x008CE3A0]
+    W32(c.eax + 0x10u, c.edx);  // 0018CC2F mov [eax+0x10], edx
+    c.ecx = R32(0x8CE388u);  // 0018CC32 mov ecx, [0x008CE388]
+    W32(c.eax + 0x4u, c.ecx);  // 0018CC38 mov [eax+0x04], ecx
+    c.edx = R32(0x8CF270u);  // 0018CC3B mov edx, [0x008CF270]
+    W32(c.eax + 0x8u, c.edx);  // 0018CC41 mov [eax+0x08], edx
+    W32(c.esp, c.xmm[0].u[0]);  // 0018CC44 movss [esp], xmm0
+    c.edx = R32(c.esp);  // 0018CC49 mov edx, [esp]
+    LoadSS(c, 0, R32(0x83F19Cu));  // 0018CC4C movss xmm0, dword ptr [0x0083F19C]
+    c.ecx = c.eax + 0x30u;  // 0018CC54 lea ecx, [eax+0x30]
+    W32(c.ecx, c.edx);  // 0018CC57 mov [ecx], edx
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 0018CC59 movss [esp+0x04], xmm0
+    c.edx = R32(c.esp + 0x4u);  // 0018CC5F mov edx, [esp+0x04]
+    LoadSS(c, 0, R32(0x825CA4u));  // 0018CC63 movss xmm0, dword ptr [0x00825CA4]
+    W32(c.ecx + 0x4u, c.edx);  // 0018CC6B mov [ecx+0x04], edx
+    W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 0018CC6E movss [esp+0x08], xmm0
+    c.edx = R32(c.esp + 0x8u);  // 0018CC74 mov edx, [esp+0x08]
+    W32(c.ecx + 0x8u, c.edx);  // 0018CC78 mov [ecx+0x08], edx
+    c.ecx = R32(0x8CDC20u);  // 0018CC7B mov ecx, [0x008CDC20]
+    W32(c.eax + 0xCu, c.ecx);  // 0018CC81 mov [eax+0x0C], ecx
+    W32(c.eax + 0x20u, 0x7151174u);  // 0018CC84 mov dword ptr [eax+0x20], 0x7151174
+    c.esp = c.esp + 0xCu;  // 0018CC8B add esp, 0x0C
+    return Ret(c);  // 0018CC8E ret
+}
+
+// BroScr_CoverRightAnimSet_3 (0018D370): (out): the cover right anim set table 3 filled
+void BroScr_CoverRightAnimSet_3(X86Context& c) {
+    c.esp = c.esp - 0xCu;  // 0018D370 sub esp, 0x0C
+    c.eax = R32(c.esp + 0x10u);  // 0018D373 mov eax, [esp+0x10]
+    LoadSS(c, 0, R32(0x83EB60u));  // 0018D377 movss xmm0, dword ptr [0x0083EB60]
+    W32(c.eax, c.xmm[0].u[0]);  // 0018D37F movss [eax], xmm0
+    LoadSS(c, 0, R32(0x7F6A08u));  // 0018D383 movss xmm0, dword ptr [0x007F6A08]
+    W32(c.eax + 0x24u, c.xmm[0].u[0]);  // 0018D38B movss [eax+0x24], xmm0
+    LoadSS(c, 0, R32(0x83EF10u));  // 0018D390 movss xmm0, dword ptr [0x0083EF10]
+    W32(c.eax + 0x28u, c.xmm[0].u[0]);  // 0018D398 movss [eax+0x28], xmm0
+    LoadSS(c, 0, R32(0x83EB3Cu));  // 0018D39D movss xmm0, dword ptr [0x0083EB3C]
+    W32(c.eax + 0x2Cu, c.xmm[0].u[0]);  // 0018D3A5 movss [eax+0x2C], xmm0
+    c.ecx = R32(0x8CDC38u);  // 0018D3AA mov ecx, [0x008CDC38]
+    W32(c.eax + 0x40u, c.ecx);  // 0018D3B0 mov [eax+0x40], ecx
+    c.edx = R32(0x8CDC2Cu);  // 0018D3B3 mov edx, [0x008CDC2C]
+    W32(c.eax + 0x44u, c.edx);  // 0018D3B9 mov [eax+0x44], edx
+    c.ecx = R32(0x8CDC44u);  // 0018D3BC mov ecx, [0x008CDC44]
+    W32(c.eax + 0x48u, c.ecx);  // 0018D3C2 mov [eax+0x48], ecx
+    c.edx = R32(0x8CDB90u);  // 0018D3C5 mov edx, [0x008CDB90]
+    W32(c.eax + 0x4Cu, c.edx);  // 0018D3CB mov [eax+0x4C], edx
+    c.ecx = R32(0x8CDB84u);  // 0018D3CE mov ecx, [0x008CDB84]
+    W32(c.eax + 0x50u, c.ecx);  // 0018D3D4 mov [eax+0x50], ecx
+    c.edx = R32(0x8CDB9Cu);  // 0018D3D7 mov edx, [0x008CDB9C]
+    W32(c.eax + 0x54u, c.edx);  // 0018D3DD mov [eax+0x54], edx
+    c.ecx = R32(0x8CDB48u);  // 0018D3E0 mov ecx, [0x008CDB48]
+    W32(c.eax + 0x58u, c.ecx);  // 0018D3E6 mov [eax+0x58], ecx
+    c.edx = R32(0x8CDB3Cu);  // 0018D3E9 mov edx, [0x008CDB3C]
+    W32(c.eax + 0x5Cu, c.edx);  // 0018D3EF mov [eax+0x5C], edx
+    c.ecx = R32(0x8CDB54u);  // 0018D3F2 mov ecx, [0x008CDB54]
+    W32(c.eax + 0x60u, c.ecx);  // 0018D3F8 mov [eax+0x60], ecx
+    c.edx = R32(0x8CDBD8u);  // 0018D3FB mov edx, [0x008CDBD8]
+    W32(c.eax + 0x64u, c.edx);  // 0018D401 mov [eax+0x64], edx
+    c.ecx = R32(0x8CDBCCu);  // 0018D404 mov ecx, [0x008CDBCC]
+    W32(c.eax + 0x68u, c.ecx);  // 0018D40A mov [eax+0x68], ecx
+    c.edx = R32(0x8CDBE4u);  // 0018D40D mov edx, [0x008CDBE4]
+    W32(c.eax + 0x6Cu, c.edx);  // 0018D413 mov [eax+0x6C], edx
+    c.ecx = R32(0x8CDC98u);  // 0018D416 mov ecx, [0x008CDC98]
+    W32(c.eax + 0x70u, c.ecx);  // 0018D41C mov [eax+0x70], ecx
+    c.edx = R32(0x8CDC8Cu);  // 0018D41F mov edx, [0x008CDC8C]
+    W32(c.eax + 0x74u, c.edx);  // 0018D425 mov [eax+0x74], edx
+    c.ecx = R32(0x8CDCA4u);  // 0018D428 mov ecx, [0x008CDCA4]
+    W32(c.eax + 0x78u, c.ecx);  // 0018D42E mov [eax+0x78], ecx
+    c.edx = R32(0x8CDC98u);  // 0018D431 mov edx, [0x008CDC98]
+    W32(c.eax + 0x7Cu, c.edx);  // 0018D437 mov [eax+0x7C], edx
+    c.ecx = R32(0x8CDC8Cu);  // 0018D43A mov ecx, [0x008CDC8C]
+    W32(c.eax + 0x80u, c.ecx);  // 0018D440 mov [eax+0x80], ecx
+    c.edx = R32(0x8CDCA4u);  // 0018D446 mov edx, [0x008CDCA4]
+    W32(c.eax + 0x84u, c.edx);  // 0018D44C mov [eax+0x84], edx
+    c.ecx = R32(0x8CDB00u);  // 0018D452 mov ecx, [0x008CDB00]
+    LoadSS(c, 0, R32(0x7FCDC0u));  // 0018D458 movss xmm0, dword ptr [0x007FCDC0]
+    W32(c.eax + 0x88u, c.ecx);  // 0018D460 mov [eax+0x88], ecx
+    c.edx = R32(0x8CDAF4u);  // 0018D466 mov edx, [0x008CDAF4]
+    W32(c.eax + 0x8Cu, c.edx);  // 0018D46C mov [eax+0x8C], edx
+    c.ecx = R32(0x8CDB0Cu);  // 0018D472 mov ecx, [0x008CDB0C]
+    W32(c.eax + 0x90u, c.ecx);  // 0018D478 mov [eax+0x90], ecx
+    c.edx = R32(0x8CE394u);  // 0018D47E mov edx, [0x008CE394]
+    W32(c.eax + 0x10u, c.edx);  // 0018D484 mov [eax+0x10], edx
+    c.ecx = R32(0x8CE37Cu);  // 0018D487 mov ecx, [0x008CE37C]
+    W32(c.eax + 0x4u, c.ecx);  // 0018D48D mov [eax+0x04], ecx
+    c.edx = R32(0x8CF264u);  // 0018D490 mov edx, [0x008CF264]
+    W32(c.eax + 0x8u, c.edx);  // 0018D496 mov [eax+0x08], edx
+    W32(c.esp, c.xmm[0].u[0]);  // 0018D499 movss [esp], xmm0
+    c.edx = R32(c.esp);  // 0018D49E mov edx, [esp]
+    LoadSS(c, 0, R32(0x7FCDBCu));  // 0018D4A1 movss xmm0, dword ptr [0x007FCDBC]
+    c.ecx = c.eax + 0x30u;  // 0018D4A9 lea ecx, [eax+0x30]
+    W32(c.ecx, c.edx);  // 0018D4AC mov [ecx], edx
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 0018D4AE movss [esp+0x04], xmm0
+    c.edx = R32(c.esp + 0x4u);  // 0018D4B4 mov edx, [esp+0x04]
+    LoadSS(c, 0, R32(0x83F01Cu));  // 0018D4B8 movss xmm0, dword ptr [0x0083F01C]
+    W32(c.ecx + 0x4u, c.edx);  // 0018D4C0 mov [ecx+0x04], edx
+    W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 0018D4C3 movss [esp+0x08], xmm0
+    c.edx = R32(c.esp + 0x8u);  // 0018D4C9 mov edx, [esp+0x08]
+    W32(c.ecx + 0x8u, c.edx);  // 0018D4CD mov [ecx+0x08], edx
+    c.ecx = R32(0x8CDC14u);  // 0018D4D0 mov ecx, [0x008CDC14]
+    W32(c.eax + 0xCu, c.ecx);  // 0018D4D6 mov [eax+0x0C], ecx
+    W32(c.eax + 0x20u, 0x3798B4u);  // 0018D4D9 mov dword ptr [eax+0x20], 0x3798B4
+    c.esp = c.esp + 0xCu;  // 0018D4E0 add esp, 0x0C
+    return Ret(c);  // 0018D4E3 ret
+}
+
+// BroScr_CoverRightAnimSet_4 (0018D4F0): (out): the cover right anim set table 4 filled
+void BroScr_CoverRightAnimSet_4(X86Context& c) {
+    c.esp = c.esp - 0xCu;  // 0018D4F0 sub esp, 0x0C
+    c.eax = R32(c.esp + 0x10u);  // 0018D4F3 mov eax, [esp+0x10]
+    c.xmm[0] = X86Xmm{};  // 0018D4F7 xorps xmm0, xmm0
+    W32(c.eax, c.xmm[0].u[0]);  // 0018D4FA movss [eax], xmm0
+    LoadSS(c, 0, R32(0x7F6A08u));  // 0018D4FE movss xmm0, dword ptr [0x007F6A08]
+    W32(c.eax + 0x24u, c.xmm[0].u[0]);  // 0018D506 movss [eax+0x24], xmm0
+    LoadSS(c, 0, R32(0x83EF10u));  // 0018D50B movss xmm0, dword ptr [0x0083EF10]
+    W32(c.eax + 0x28u, c.xmm[0].u[0]);  // 0018D513 movss [eax+0x28], xmm0
+    LoadSS(c, 0, R32(0x83EB3Cu));  // 0018D518 movss xmm0, dword ptr [0x0083EB3C]
+    W32(c.eax + 0x2Cu, c.xmm[0].u[0]);  // 0018D520 movss [eax+0x2C], xmm0
+    c.ecx = R32(0x8CE058u);  // 0018D525 mov ecx, [0x008CE058]
+    W32(c.eax + 0x40u, c.ecx);  // 0018D52B mov [eax+0x40], ecx
+    c.edx = R32(0x8CE04Cu);  // 0018D52E mov edx, [0x008CE04C]
+    W32(c.eax + 0x44u, c.edx);  // 0018D534 mov [eax+0x44], edx
+    c.ecx = R32(0x8CE064u);  // 0018D537 mov ecx, [0x008CE064]
+    W32(c.eax + 0x48u, c.ecx);  // 0018D53D mov [eax+0x48], ecx
+    c.edx = R32(0x8CDF74u);  // 0018D540 mov edx, [0x008CDF74]
+    W32(c.eax + 0x4Cu, c.edx);  // 0018D546 mov [eax+0x4C], edx
+    c.ecx = R32(0x8CDF68u);  // 0018D549 mov ecx, [0x008CDF68]
+    W32(c.eax + 0x50u, c.ecx);  // 0018D54F mov [eax+0x50], ecx
+    c.edx = R32(0x8CDF80u);  // 0018D552 mov edx, [0x008CDF80]
+    W32(c.eax + 0x54u, c.edx);  // 0018D558 mov [eax+0x54], edx
+    c.ecx = R32(0x8CDF2Cu);  // 0018D55B mov ecx, [0x008CDF2C]
+    W32(c.eax + 0x58u, c.ecx);  // 0018D561 mov [eax+0x58], ecx
+    c.edx = R32(0x8CDF20u);  // 0018D564 mov edx, [0x008CDF20]
+    W32(c.eax + 0x5Cu, c.edx);  // 0018D56A mov [eax+0x5C], edx
+    c.ecx = R32(0x8CDF38u);  // 0018D56D mov ecx, [0x008CDF38]
+    W32(c.eax + 0x60u, c.ecx);  // 0018D573 mov [eax+0x60], ecx
+    c.edx = R32(0x8CDFF8u);  // 0018D576 mov edx, [0x008CDFF8]
+    W32(c.eax + 0x64u, c.edx);  // 0018D57C mov [eax+0x64], edx
+    c.ecx = R32(0x8CDFECu);  // 0018D57F mov ecx, [0x008CDFEC]
+    W32(c.eax + 0x68u, c.ecx);  // 0018D585 mov [eax+0x68], ecx
+    c.edx = R32(0x8CE004u);  // 0018D588 mov edx, [0x008CE004]
+    W32(c.eax + 0x6Cu, c.edx);  // 0018D58E mov [eax+0x6C], edx
+    c.ecx = R32(0x8CE0D0u);  // 0018D591 mov ecx, [0x008CE0D0]
+    W32(c.eax + 0x70u, c.ecx);  // 0018D597 mov [eax+0x70], ecx
+    c.edx = R32(0x8CE0C4u);  // 0018D59A mov edx, [0x008CE0C4]
+    W32(c.eax + 0x74u, c.edx);  // 0018D5A0 mov [eax+0x74], edx
+    c.ecx = R32(0x8CE0DCu);  // 0018D5A3 mov ecx, [0x008CE0DC]
+    W32(c.eax + 0x78u, c.ecx);  // 0018D5A9 mov [eax+0x78], ecx
+    c.edx = R32(0x8CE0D0u);  // 0018D5AC mov edx, [0x008CE0D0]
+    W32(c.eax + 0x7Cu, c.edx);  // 0018D5B2 mov [eax+0x7C], edx
+    c.ecx = R32(0x8CE0C4u);  // 0018D5B5 mov ecx, [0x008CE0C4]
+    W32(c.eax + 0x80u, c.ecx);  // 0018D5BB mov [eax+0x80], ecx
+    c.edx = R32(0x8CE0DCu);  // 0018D5C1 mov edx, [0x008CE0DC]
+    W32(c.eax + 0x84u, c.edx);  // 0018D5C7 mov [eax+0x84], edx
+    c.ecx = R32(0x8CDEE4u);  // 0018D5CD mov ecx, [0x008CDEE4]
+    LoadSS(c, 0, R32(0x83EBC4u));  // 0018D5D3 movss xmm0, dword ptr [0x0083EBC4]
+    W32(c.eax + 0x88u, c.ecx);  // 0018D5DB mov [eax+0x88], ecx
+    c.edx = R32(0x8CDED8u);  // 0018D5E1 mov edx, [0x008CDED8]
+    W32(c.eax + 0x8Cu, c.edx);  // 0018D5E7 mov [eax+0x8C], edx
+    c.ecx = R32(0x8CDEF0u);  // 0018D5ED mov ecx, [0x008CDEF0]
+    W32(c.eax + 0x90u, c.ecx);  // 0018D5F3 mov [eax+0x90], ecx
+    c.edx = R32(0x8CDFB0u);  // 0018D5F9 mov edx, [0x008CDFB0]
+    W32(c.eax + 0x10u, c.edx);  // 0018D5FF mov [eax+0x10], edx
+    c.ecx = R32(0x8CDFC8u);  // 0018D602 mov ecx, [0x008CDFC8]
+    W32(c.eax + 0x4u, c.ecx);  // 0018D608 mov [eax+0x04], ecx
+    c.edx = R32(0x8CF294u);  // 0018D60B mov edx, [0x008CF294]
+    W32(c.eax + 0x8u, c.edx);  // 0018D611 mov [eax+0x08], edx
+    W32(c.esp, c.xmm[0].u[0]);  // 0018D614 movss [esp], xmm0
+    c.edx = R32(c.esp);  // 0018D619 mov edx, [esp]
+    LoadSS(c, 0, R32(0x825CA8u));  // 0018D61C movss xmm0, dword ptr [0x00825CA8]
+    c.ecx = c.eax + 0x30u;  // 0018D624 lea ecx, [eax+0x30]
+    W32(c.ecx, c.edx);  // 0018D627 mov [ecx], edx
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 0018D629 movss [esp+0x04], xmm0
+    c.edx = R32(c.esp + 0x4u);  // 0018D62F mov edx, [esp+0x04]
+    LoadSS(c, 0, R32(0x83F01Cu));  // 0018D633 movss xmm0, dword ptr [0x0083F01C]
+    W32(c.ecx + 0x4u, c.edx);  // 0018D63B mov [ecx+0x04], edx
+    W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 0018D63E movss [esp+0x08], xmm0
+    c.edx = R32(c.esp + 0x8u);  // 0018D644 mov edx, [esp+0x08]
+    W32(c.ecx + 0x8u, c.edx);  // 0018D648 mov [ecx+0x08], edx
+    c.ecx = R32(0x8CE034u);  // 0018D64B mov ecx, [0x008CE034]
+    W32(c.eax + 0xCu, c.ecx);  // 0018D651 mov [eax+0x0C], ecx
+    W32(c.eax + 0x20u, 0x3798B4u);  // 0018D654 mov dword ptr [eax+0x20], 0x3798B4
+    c.esp = c.esp + 0xCu;  // 0018D65B add esp, 0x0C
+    return Ret(c);  // 0018D65E ret
+}
+
+// BroScr_StopForceShoot (001C0030): (self): stop force shoot: field 0x88c31fb5 cleared, the thread 0x1bf600 ended,
+// three notifies, field 0x33a4ea6c cleared and two fields removed, then [0x9226cc]
+void BroScr_StopForceShoot(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 001C0030 mov eax, [esp+0x04]
+    Push(c, c.esi);  // 001C0034 push esi
+    Push(c, c.eax);  // 001C0035 push eax
+    CallAt(c, 0x0011DB20, 0x001C003B);  // 001C0036 call 0x0011DB20
+    c.esi = c.eax;  // 001C003B mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001C003D add esp, 0x04
+    if (c.esi == 0) {  // 001C0042 jnz 0x001C0049
+        c.esi = 0x922E94u;  // 001C0044 mov esi, 0x922E94
+    }
+    Push(c, 0x88C31FB5u);  // 001C0049 push 0x88C31FB5
+    c.ecx = c.esi;  // 001C004E mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001C0055);  // 001C0050 call 0x0011DB70
+    if (c.eax == 0) {  // 001C0057 jnz 0x001C006B
+        c.eax = R32(0x922EC0u);  // 001C0059 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 001C005E push eax
+        Push(c, 0x88C31FB5u);  // 001C005F push 0x88C31FB5
+        c.ecx = c.esi;  // 001C0064 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001C006B);  // 001C0066 call 0x0011EA10
+    }
+    Push(c, c.ecx);  // 001C006B push ecx
+    W32(c.eax, 0x0u);  // 001C006C mov dword ptr [eax], 0x00
+    c.ecx = R32(c.esp + 0xCu);  // 001C0072 mov ecx, [esp+0x0C]
+    c.eax = c.esp;  // 001C0076 mov eax, esp
+    Push(c, 0x1BF600u);  // 001C0078 push 0x1BF600
+    Push(c, 0x0u);  // 001C007D push 0x00
+    Push(c, 0x0u);  // 001C007F push 0x00
+    Push(c, 0x0u);  // 001C0081 push 0x00
+    Push(c, 0x0u);  // 001C0083 push 0x00
+    W32(c.eax, c.ecx);  // 001C0085 mov [eax], ecx
+    CallAt(c, 0x0011B4D0, 0x001C008C);  // 001C0087 call 0x0011B4D0
+    c.edx = R32(c.esp + 0x20u);  // 001C008C mov edx, [esp+0x20]
+    Push(c, 0xD6604BA3u);  // 001C0090 push 0xD6604BA3
+    Push(c, c.edx);  // 001C0095 push edx
+    CallAt(c, R32(0x9221A4u), 0x001C009C);  // 001C0096 call [0x009221A4]
+    c.eax = R32(c.esp + 0x28u);  // 001C009C mov eax, [esp+0x28]
+    Push(c, 0xFC3C1C9u);  // 001C00A0 push 0xFC3C1C9
+    Push(c, c.eax);  // 001C00A5 push eax
+    CallAt(c, R32(0x9221A4u), 0x001C00AC);  // 001C00A6 call [0x009221A4]
+    c.ecx = R32(c.esp + 0x30u);  // 001C00AC mov ecx, [esp+0x30]
+    Push(c, 0x259B8110u);  // 001C00B0 push 0x259B8110
+    Push(c, c.ecx);  // 001C00B5 push ecx
+    CallAt(c, R32(0x9221A4u), 0x001C00BC);  // 001C00B6 call [0x009221A4]
+    c.edx = R32(c.esp + 0x38u);  // 001C00BC mov edx, [esp+0x38]
+    Push(c, c.edx);  // 001C00C0 push edx
+    CallAt(c, 0x0011DB20, 0x001C00C6);  // 001C00C1 call 0x0011DB20
+    c.esi = c.eax;  // 001C00C6 mov esi, eax
+    c.esp = c.esp + 0x34u;  // 001C00C8 add esp, 0x34
+    if (c.esi == 0) {  // 001C00CD jnz 0x001C00D4
+        c.esi = 0x922E94u;  // 001C00CF mov esi, 0x922E94
+    }
+    Push(c, 0x33A4EA6Cu);  // 001C00D4 push 0x33A4EA6C
+    c.ecx = c.esi;  // 001C00D9 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001C00E0);  // 001C00DB call 0x0011DB70
+    if (c.eax == 0) {  // 001C00E2 jnz 0x001C00F6
+        c.eax = R32(0x922EC0u);  // 001C00E4 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 001C00E9 push eax
+        Push(c, 0x33A4EA6Cu);  // 001C00EA push 0x33A4EA6C
+        c.ecx = c.esi;  // 001C00EF mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001C00F6);  // 001C00F1 call 0x0011EA10
+    }
+    Push(c, 0x27CC2178u);  // 001C00F6 push 0x27CC2178
+    c.ecx = c.esp + 0xCu;  // 001C00FB lea ecx, [esp+0x0C]
+    W32(c.eax, 0x0u);  // 001C00FF mov dword ptr [eax], 0x00
+    CallAt(c, 0x0011EB30, 0x001C010A);  // 001C0105 call 0x0011EB30
+    Push(c, 0x7AEB941Au);  // 001C010A push 0x7AEB941A
+    c.ecx = c.esp + 0xCu;  // 001C010F lea ecx, [esp+0x0C]
+    CallAt(c, 0x0011EB30, 0x001C0118);  // 001C0113 call 0x0011EB30
+    c.eax = R32(c.esp + 0x8u);  // 001C0118 mov eax, [esp+0x08]
+    Push(c, 0x0u);  // 001C011C push 0x00
+    Push(c, c.eax);  // 001C011E push eax
+    CallAt(c, R32(0x9226CCu), 0x001C0125);  // 001C011F call [0x009226CC]
+    c.esp = c.esp + 0x8u;  // 001C0125 add esp, 0x08
+    c.esi = Pop(c);  // 001C0128 pop esi
+    return Ret(c);  // 001C0129 ret
+}
+
+// BroScr_PlayAnimWaitEndNotes (001BAC80): (self, anim, rate): the anim played ([0x9225e4]) and its end notes waited for
+// in a thread (0x1b2e20), then notifies 0x47e458b4
+void BroScr_PlayAnimWaitEndNotes(X86Context& c) {
+    c.esp = c.esp - 0x8u;  // 001BAC80 sub esp, 0x08
+    Push(c, c.ebx);  // 001BAC83 push ebx
+    Push(c, c.esi);  // 001BAC84 push esi
+    Push(c, c.edi);  // 001BAC85 push edi
+    c.edi = R32(c.esp + 0x1Cu);  // 001BAC86 mov edi, [esp+0x1C]
+    if (c.edi != 0) {  // 001BAC8C jz 0x001BAD5E
+        c.eax = R32(0x8CF300u);  // 001BAC92 mov eax, [0x008CF300]
+        c.esi = R32(c.esp + 0x18u);  // 001BAC97 mov esi, [esp+0x18]
+        Push(c, 0x1u);  // 001BAC9B push 0x01
+        Push(c, 0x3F800000u);  // 001BAC9D push 0x3F800000
+        Push(c, 0x3DCCCCCDu);  // 001BACA2 push 0x3DCCCCCD
+        Push(c, 0x3F800000u);  // 001BACA7 push 0x3F800000
+        Push(c, c.eax);  // 001BACAC push eax
+        Push(c, c.edi);  // 001BACAD push edi
+        Push(c, 0xC5A136D6u);  // 001BACAE push 0xC5A136D6
+        c.ebx = 0xF8A618A1u;  // 001BACB3 mov ebx, 0xF8A618A1
+        Push(c, c.esi);  // 001BACB8 push esi
+        W32(c.esp + 0x3Cu, c.ebx);  // 001BACB9 mov [esp+0x3C], ebx
+        CallAt(c, R32(0x9225E4u), 0x001BACC3);  // 001BACBD call [0x009225E4]
+        Push(c, c.edi);  // 001BACC3 push edi
+        Push(c, c.esi);  // 001BACC4 push esi
+        CallAt(c, R32(0x9225CCu), 0x001BACCB);  // 001BACC5 call [0x009225CC]
+        c.esp = c.esp + 0x28u;  // 001BACCB add esp, 0x28
+        c.ecx = c.esp + 0x1Cu;  // 001BACCE lea ecx, [esp+0x1C]
+        Push(c, c.ecx);  // 001BACD2 push ecx
+        c.edx = c.ecx;  // 001BACD3 mov edx, ecx
+        Push(c, c.edx);  // 001BACD5 push edx
+        c.eax = c.esp + 0x14u;  // 001BACD6 lea eax, [esp+0x14]
+        Push(c, c.eax);  // 001BACDA push eax
+        Push(c, c.ecx);  // 001BACDB push ecx
+        c.eax = c.esp;  // 001BACDC mov eax, esp
+        Push(c, 0x1B2E20u);  // 001BACDE push 0x1B2E20
+        Push(c, 0x0u);  // 001BACE3 push 0x00
+        Push(c, 0x0u);  // 001BACE5 push 0x00
+        FstpF_a2_r7(c, c.esp + 0x28u);  // 001BACE7 fstp [esp+0x28]
+        LoadSS(c, 0, R32(c.esp + 0x28u));  // 001BACEB movss xmm0, dword ptr [esp+0x28]
+        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EC9Cu);  // 001BACF1 mulss xmm0, [0x0083EC9C]
+        c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB20u);  // 001BACF9 addss xmm0, [0x0083EB20]
+        Push(c, 0x0u);  // 001BAD01 push 0x00
+        Push(c, 0x0u);  // 001BAD03 push 0x00
+        W32(c.esp + 0x34u, c.xmm[0].u[0]);  // 001BAD05 movss [esp+0x34], xmm0
+        W32(c.esp + 0x30u, 0xC5A136D6u);  // 001BAD0B mov dword ptr [esp+0x30], 0xC5A136D6
+        W32(c.eax, c.esi);  // 001BAD13 mov [eax], esi
+        CallAt(c, 0x0052C8A0, 0x001BAD1A);  // 001BAD15 call 0x0052C8A0
+        c.esp = c.esp + 0x24u;  // 001BAD1A add esp, 0x24
+        c.ecx = c.esp + 0x10u;  // 001BAD1D lea ecx, [esp+0x10]
+        Push(c, c.ecx);  // 001BAD21 push ecx
+        c.edx = c.esp + 0x20u;  // 001BAD22 lea edx, [esp+0x20]
+        Push(c, c.edx);  // 001BAD26 push edx
+        c.eax = c.edx;  // 001BAD27 mov eax, edx
+        Push(c, c.eax);  // 001BAD29 push eax
+        Push(c, c.ecx);  // 001BAD2A push ecx
+        c.eax = c.esp;  // 001BAD2B mov eax, esp
+        Push(c, 0x184B30u);  // 001BAD2D push 0x184B30
+        Push(c, 0x0u);  // 001BAD32 push 0x00
+        Push(c, 0x0u);  // 001BAD34 push 0x00
+        Push(c, 0x0u);  // 001BAD36 push 0x00
+        Push(c, 0x0u);  // 001BAD38 push 0x00
+        W32(c.eax, c.esi);  // 001BAD3A mov [eax], esi
+        CallAt(c, 0x001E55C0, 0x001BAD41);  // 001BAD3C call 0x001E55C0
+        c.esp = c.esp + 0x24u;  // 001BAD41 add esp, 0x24
+        Push(c, c.ebx);  // 001BAD44 push ebx
+        Push(c, c.ecx);  // 001BAD45 push ecx
+        c.eax = c.esp;  // 001BAD46 mov eax, esp
+        W32(c.eax, c.esi);  // 001BAD48 mov [eax], esi
+        CallAt(c, 0x0011E570, 0x001BAD4F);  // 001BAD4A call 0x0011E570
+        Push(c, 0x47E458B4u);  // 001BAD4F push 0x47E458B4
+        Push(c, c.esi);  // 001BAD54 push esi
+        CallAt(c, R32(0x9221A4u), 0x001BAD5B);  // 001BAD55 call [0x009221A4]
+        c.esp = c.esp + 0x10u;  // 001BAD5B add esp, 0x10
+    }
+    c.edi = Pop(c);  // 001BAD5E pop edi
+    c.esi = Pop(c);  // 001BAD5F pop esi
+    c.ebx = Pop(c);  // 001BAD60 pop ebx
+    c.esp = c.esp + 0x8u;  // 001BAD61 add esp, 0x08
+    return Ret(c);  // 001BAD64 ret
+}
+
+// BroScr_AnimScript_CoverCrouch (001DBB90): (self): the cover crouch anim script: ends on 0x7b4e7f7, sets up the anims,
+// then runs the think 0x1d6a10 by name 0x826b90
+void BroScr_AnimScript_CoverCrouch(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001DBB90 push 0xFFFFFFFF
+    Push(c, 0x371C5Au);  // 001DBB92 push 0x371C5A
+    c.eax = R32(c.fs_base);  // 001DBB97 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001DBB9D push eax
+    W32(c.fs_base, c.esp);  // 001DBB9E mov fs:[0x00000000], esp
+    Push(c, c.ecx);  // 001DBBA5 push ecx
+    Push(c, c.esi);  // 001DBBA6 push esi
+    c.esi = R32(c.esp + 0x18u);  // 001DBBA7 mov esi, [esp+0x18]
+    Push(c, 0x7B4E7F7u);  // 001DBBAB push 0x7B4E7F7
+    Push(c, c.esi);  // 001DBBB0 push esi
+    CallAt(c, R32(0x922188u), 0x001DBBB7);  // 001DBBB1 call [0x00922188]
+    c.esp = c.esp + 0x8u;  // 001DBBB7 add esp, 0x08
+    c.eax = 0x3124FE8Fu;  // 001DBBBA mov eax, 0x3124FE8F
+    Push(c, c.eax);  // 001DBBBF push eax
+    Push(c, c.ecx);  // 001DBBC0 push ecx
+    c.eax = c.esp;  // 001DBBC1 mov eax, esp
+    W32(c.eax, c.esi);  // 001DBBC3 mov [eax], esi
+    CallAt(c, 0x001A1F50, 0x001DBBCA);  // 001DBBC5 call 0x001A1F50
+    c.esp = c.esp + 0x4u;  // 001DBBCA add esp, 0x04
+    c.eax = c.esp;  // 001DBBCD mov eax, esp
+    W32(c.eax, c.esi);  // 001DBBCF mov [eax], esi
+    CallAt(c, 0x001A2260, 0x001DBBD6);  // 001DBBD1 call 0x001A2260
+    Push(c, c.esi);  // 001DBBD6 push esi
+    CallAt(c, R32(0x922DC0u), 0x001DBBDD);  // 001DBBD7 call [0x00922DC0]
+    c.esp = c.esp + 0x8u;  // 001DBBDD add esp, 0x08
+    if (c.eax == 0x19669CD9u) {  // 001DBBE5 jnz 0x001DBC0F
+        c.eax = 0xC1165808u;  // 001DBBE7 mov eax, 0xC1165808
+        Push(c, c.eax);  // 001DBBEC push eax
+        Push(c, c.ecx);  // 001DBBED push ecx
+        c.ecx = c.esp;  // 001DBBEE mov ecx, esp
+        W32(c.esp + 0xCu, c.esp);  // 001DBBF0 mov [esp+0x0C], esp
+        Push(c, 0x826928u);  // 001DBBF4 push 0x826928
+        CallAt(c, 0x0011EB50, 0x001DBBFE);  // 001DBBF9 call 0x0011EB50
+        Push(c, c.ecx);  // 001DBBFE push ecx
+        c.eax = c.esp;  // 001DBBFF mov eax, esp
+        W32(c.esp + 0x10u, c.esp);  // 001DBC01 mov [esp+0x10], esp
+        W32(c.eax, c.esi);  // 001DBC05 mov [eax], esi
+        CallAt(c, 0x001BB610, 0x001DBC0C);  // 001DBC07 call 0x001BB610
+        c.esp = c.esp + 0xCu;  // 001DBC0C add esp, 0x0C
+    }
+    c.eax = 0x385D90u;  // 001DBC0F mov eax, 0x385D90
+    Push(c, c.eax);  // 001DBC14 push eax
+    c.ecx = 0xC1165808u;  // 001DBC15 mov ecx, 0xC1165808
+    Push(c, c.ecx);  // 001DBC1A push ecx
+    Push(c, c.ecx);  // 001DBC1B push ecx
+    c.eax = c.esp;  // 001DBC1C mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 001DBC1E mov [esp+0x10], esp
+    W32(c.eax, c.esi);  // 001DBC22 mov [eax], esi
+    CallAt(c, 0x001A00C0, 0x001DBC29);  // 001DBC24 call 0x001A00C0
+    c.esp = c.esp + 0xCu;  // 001DBC29 add esp, 0x0C
+    Push(c, 0x826B90u);  // 001DBC2C push 0x826B90
+    c.ecx = c.esp + 0x1Cu;  // 001DBC31 lea ecx, [esp+0x1C]
+    CallAt(c, 0x0011EB50, 0x001DBC3A);  // 001DBC35 call 0x0011EB50
+    Push(c, c.eax);  // 001DBC3A push eax
+    Push(c, c.ecx);  // 001DBC3B push ecx
+    c.eax = c.esp;  // 001DBC3C mov eax, esp
+    W32(c.esp + 0xCu, c.esp);  // 001DBC3E mov [esp+0x0C], esp
+    Push(c, 0x1D6A10u);  // 001DBC42 push 0x1D6A10
+    Push(c, 0x0u);  // 001DBC47 push 0x00
+    Push(c, 0x0u);  // 001DBC49 push 0x00
+    Push(c, 0x0u);  // 001DBC4B push 0x00
+    Push(c, 0x0u);  // 001DBC4D push 0x00
+    W32(c.esp + 0x2Cu, 0x0u);  // 001DBC4F mov dword ptr [esp+0x2C], 0x00
+    W32(c.eax, c.esi);  // 001DBC57 mov [eax], esi
+    CallAt(c, 0x0045B2B0, 0x001DBC5E);  // 001DBC59 call 0x0045B2B0
+    c.esp = c.esp + 0x1Cu;  // 001DBC5E add esp, 0x1C
+    c.ecx = c.esp + 0x18u;  // 001DBC61 lea ecx, [esp+0x18]
+    W32(c.esp + 0x10u, 0xFFFFFFFFu);  // 001DBC65 mov dword ptr [esp+0x10], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001DBC72);  // 001DBC6D call 0x0011D640
+    c.ecx = R32(c.esp + 0x8u);  // 001DBC72 mov ecx, [esp+0x08]
+    W32(c.fs_base, c.ecx);  // 001DBC76 mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001DBC7D pop esi
+    c.esp = c.esp + 0x10u;  // 001DBC7E add esp, 0x10
+    return Ret(c);  // 001DBC81 ret
+}
+
+// BroScr_GetPerTeamValue_d8 (00182950): (out, team): out = the per-team value of this copy ([0x922efc] + its offset)
+// for the team string, 0 for another
+void BroScr_GetPerTeamValue_d8(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 00182950 push 0xFFFFFFFF
+    Push(c, 0x36FAFCu);  // 00182952 push 0x36FAFC
+    c.eax = R32(c.fs_base);  // 00182957 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 0018295D push eax
+    W32(c.fs_base, c.esp);  // 0018295E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 00182965 sub esp, 0x08
+    Push(c, c.esi);  // 00182968 push esi
+    c.eax = c.esp + 0x4u;  // 00182969 lea eax, [esp+0x04]
+    Push(c, c.eax);  // 0018296D push eax
+    c.ecx = c.esp + 0x24u;  // 0018296E lea ecx, [esp+0x24]
+    CallAt(c, 0x0011B2D0, 0x00182977);  // 00182972 call 0x0011B2D0
+    Push(c, c.eax);  // 00182977 push eax
+    c.ecx = c.esp + 0xCu;  // 00182978 lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 0018297C push ecx
+    W32(c.esp + 0x1Cu, 0x0u);  // 0018297D mov dword ptr [esp+0x1C], 0x00
+    CallAt(c, 0x0011D8B0, 0x0018298A);  // 00182985 call 0x0011D8B0
+    c.esi = R32(c.eax);  // 0018298A mov esi, [eax]
+    c.esp = c.esp + 0x8u;  // 0018298C add esp, 0x08
+    c.ecx = c.esp + 0x4u;  // 0018298F lea ecx, [esp+0x04]
+    W32(c.esp + 0x14u, 0xFFFFFFFFu);  // 00182993 mov dword ptr [esp+0x14], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001829A0);  // 0018299B call 0x0011D640
+    if (c.esi <= 0x4D6BC457u) {  // 001829A6 jnbe 0x00182A1D
+        if (c.esi != 0x4D6BC457u) {  // 001829A8 jz 0x001829FB
+            if (c.esi != 0x189ECu) {  // 001829B0 jz 0x001829D9
+                if (c.esi != 0x316D53u) goto loc_00182A25;  // 001829B8 jnz 0x00182A25
+                c.edx = R32(0x922EFCu);  // 001829BA mov edx, [0x00922EFC]
+                c.ecx = R32(c.edx + 0x24u);  // 001829C0 mov ecx, [edx+0x24]
+                c.eax = R32(c.esp + 0x1Cu);  // 001829C3 mov eax, [esp+0x1C]
+                W32(c.eax, c.ecx);  // 001829C7 mov [eax], ecx
+                c.esi = Pop(c);  // 001829C9 pop esi
+                c.ecx = R32(c.esp + 0x8u);  // 001829CA mov ecx, [esp+0x08]
+                W32(c.fs_base, c.ecx);  // 001829CE mov fs:[0x00000000], ecx
+                c.esp = c.esp + 0x14u;  // 001829D5 add esp, 0x14
+                return Ret(c);  // 001829D8 ret
+            }
+            c.edx = R32(0x922EFCu);  // 001829D9 mov edx, [0x00922EFC]
+            c.ecx = R32(c.edx + 0x100u);  // 001829DF mov ecx, [edx+0x100]
+            c.eax = R32(c.esp + 0x1Cu);  // 001829E5 mov eax, [esp+0x1C]
+            W32(c.eax, c.ecx);  // 001829E9 mov [eax], ecx
+            c.esi = Pop(c);  // 001829EB pop esi
+            c.ecx = R32(c.esp + 0x8u);  // 001829EC mov ecx, [esp+0x08]
+            W32(c.fs_base, c.ecx);  // 001829F0 mov fs:[0x00000000], ecx
+            c.esp = c.esp + 0x14u;  // 001829F7 add esp, 0x14
+            return Ret(c);  // 001829FA ret
+        }
+        c.edx = R32(0x922EFCu);  // 001829FB mov edx, [0x00922EFC]
+        c.ecx = R32(c.edx + 0xD8u);  // 00182A01 mov ecx, [edx+0xD8]
+        c.eax = R32(c.esp + 0x1Cu);  // 00182A07 mov eax, [esp+0x1C]
+        W32(c.eax, c.ecx);  // 00182A0B mov [eax], ecx
+        c.esi = Pop(c);  // 00182A0D pop esi
+        c.ecx = R32(c.esp + 0x8u);  // 00182A0E mov ecx, [esp+0x08]
+        W32(c.fs_base, c.ecx);  // 00182A12 mov fs:[0x00000000], ecx
+        c.esp = c.esp + 0x14u;  // 00182A19 add esp, 0x14
+        return Ret(c);  // 00182A1C ret
+    }
+    if (c.esi == 0xC4F7A8D3u) goto loc_00182A3F;  // 00182A23 jz 0x00182A3F
+loc_00182A25:
+    c.eax = R32(c.esp + 0x1Cu);  // 00182A25 mov eax, [esp+0x1C]
+    W32(c.eax, 0x0u);  // 00182A29 mov dword ptr [eax], 0x00
+    c.esi = Pop(c);  // 00182A2F pop esi
+    c.ecx = R32(c.esp + 0x8u);  // 00182A30 mov ecx, [esp+0x08]
+    W32(c.fs_base, c.ecx);  // 00182A34 mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x14u;  // 00182A3B add esp, 0x14
+    return Ret(c);  // 00182A3E ret
+loc_00182A3F:
+    c.edx = R32(0x922EFCu);  // 00182A3F mov edx, [0x00922EFC]
+    c.ecx = R32(c.edx + 0x7Cu);  // 00182A45 mov ecx, [edx+0x7C]
+    c.eax = R32(c.esp + 0x1Cu);  // 00182A48 mov eax, [esp+0x1C]
+    W32(c.eax, c.ecx);  // 00182A4C mov [eax], ecx
+    c.ecx = R32(c.esp + 0xCu);  // 00182A4E mov ecx, [esp+0x0C]
+    c.esi = Pop(c);  // 00182A52 pop esi
+    W32(c.fs_base, c.ecx);  // 00182A53 mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x14u;  // 00182A5A add esp, 0x14
+    return Ret(c);  // 00182A5D ret
+}
+
+// BroScr_GetPerTeamValue_dc (00182A60): (out, team): out = the per-team value of this copy ([0x922efc] + its offset)
+// for the team string, 0 for another
+void BroScr_GetPerTeamValue_dc(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 00182A60 push 0xFFFFFFFF
+    Push(c, 0x36FB0Eu);  // 00182A62 push 0x36FB0E
+    c.eax = R32(c.fs_base);  // 00182A67 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 00182A6D push eax
+    W32(c.fs_base, c.esp);  // 00182A6E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 00182A75 sub esp, 0x08
+    Push(c, c.esi);  // 00182A78 push esi
+    c.eax = c.esp + 0x4u;  // 00182A79 lea eax, [esp+0x04]
+    Push(c, c.eax);  // 00182A7D push eax
+    c.ecx = c.esp + 0x24u;  // 00182A7E lea ecx, [esp+0x24]
+    CallAt(c, 0x0011B2D0, 0x00182A87);  // 00182A82 call 0x0011B2D0
+    Push(c, c.eax);  // 00182A87 push eax
+    c.ecx = c.esp + 0xCu;  // 00182A88 lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 00182A8C push ecx
+    W32(c.esp + 0x1Cu, 0x0u);  // 00182A8D mov dword ptr [esp+0x1C], 0x00
+    CallAt(c, 0x0011D8B0, 0x00182A9A);  // 00182A95 call 0x0011D8B0
+    c.esi = R32(c.eax);  // 00182A9A mov esi, [eax]
+    c.esp = c.esp + 0x8u;  // 00182A9C add esp, 0x08
+    c.ecx = c.esp + 0x4u;  // 00182A9F lea ecx, [esp+0x04]
+    W32(c.esp + 0x14u, 0xFFFFFFFFu);  // 00182AA3 mov dword ptr [esp+0x14], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x00182AB0);  // 00182AAB call 0x0011D640
+    if (c.esi <= 0x4D6BC457u) {  // 00182AB6 jnbe 0x00182B2D
+        if (c.esi != 0x4D6BC457u) {  // 00182AB8 jz 0x00182B0B
+            if (c.esi != 0x189ECu) {  // 00182AC0 jz 0x00182AE9
+                if (c.esi != 0x316D53u) goto loc_00182B35;  // 00182AC8 jnz 0x00182B35
+                c.edx = R32(0x922EFCu);  // 00182ACA mov edx, [0x00922EFC]
+                c.ecx = R32(c.edx + 0x28u);  // 00182AD0 mov ecx, [edx+0x28]
+                c.eax = R32(c.esp + 0x1Cu);  // 00182AD3 mov eax, [esp+0x1C]
+                W32(c.eax, c.ecx);  // 00182AD7 mov [eax], ecx
+                c.esi = Pop(c);  // 00182AD9 pop esi
+                c.ecx = R32(c.esp + 0x8u);  // 00182ADA mov ecx, [esp+0x08]
+                W32(c.fs_base, c.ecx);  // 00182ADE mov fs:[0x00000000], ecx
+                c.esp = c.esp + 0x14u;  // 00182AE5 add esp, 0x14
+                return Ret(c);  // 00182AE8 ret
+            }
+            c.edx = R32(0x922EFCu);  // 00182AE9 mov edx, [0x00922EFC]
+            c.ecx = R32(c.edx + 0x104u);  // 00182AEF mov ecx, [edx+0x104]
+            c.eax = R32(c.esp + 0x1Cu);  // 00182AF5 mov eax, [esp+0x1C]
+            W32(c.eax, c.ecx);  // 00182AF9 mov [eax], ecx
+            c.esi = Pop(c);  // 00182AFB pop esi
+            c.ecx = R32(c.esp + 0x8u);  // 00182AFC mov ecx, [esp+0x08]
+            W32(c.fs_base, c.ecx);  // 00182B00 mov fs:[0x00000000], ecx
+            c.esp = c.esp + 0x14u;  // 00182B07 add esp, 0x14
+            return Ret(c);  // 00182B0A ret
+        }
+        c.edx = R32(0x922EFCu);  // 00182B0B mov edx, [0x00922EFC]
+        c.ecx = R32(c.edx + 0xDCu);  // 00182B11 mov ecx, [edx+0xDC]
+        c.eax = R32(c.esp + 0x1Cu);  // 00182B17 mov eax, [esp+0x1C]
+        W32(c.eax, c.ecx);  // 00182B1B mov [eax], ecx
+        c.esi = Pop(c);  // 00182B1D pop esi
+        c.ecx = R32(c.esp + 0x8u);  // 00182B1E mov ecx, [esp+0x08]
+        W32(c.fs_base, c.ecx);  // 00182B22 mov fs:[0x00000000], ecx
+        c.esp = c.esp + 0x14u;  // 00182B29 add esp, 0x14
+        return Ret(c);  // 00182B2C ret
+    }
+    if (c.esi == 0xC4F7A8D3u) goto loc_00182B4F;  // 00182B33 jz 0x00182B4F
+loc_00182B35:
+    c.eax = R32(c.esp + 0x1Cu);  // 00182B35 mov eax, [esp+0x1C]
+    W32(c.eax, 0x0u);  // 00182B39 mov dword ptr [eax], 0x00
+    c.esi = Pop(c);  // 00182B3F pop esi
+    c.ecx = R32(c.esp + 0x8u);  // 00182B40 mov ecx, [esp+0x08]
+    W32(c.fs_base, c.ecx);  // 00182B44 mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x14u;  // 00182B4B add esp, 0x14
+    return Ret(c);  // 00182B4E ret
+loc_00182B4F:
+    c.edx = R32(0x922EFCu);  // 00182B4F mov edx, [0x00922EFC]
+    c.ecx = R32(c.edx + 0x80u);  // 00182B55 mov ecx, [edx+0x80]
+    c.eax = R32(c.esp + 0x1Cu);  // 00182B5B mov eax, [esp+0x1C]
+    W32(c.eax, c.ecx);  // 00182B5F mov [eax], ecx
+    c.ecx = R32(c.esp + 0xCu);  // 00182B61 mov ecx, [esp+0x0C]
+    c.esi = Pop(c);  // 00182B65 pop esi
+    W32(c.fs_base, c.ecx);  // 00182B66 mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x14u;  // 00182B6D add esp, 0x14
+    return Ret(c);  // 00182B70 ret
+}
+
+// BroScr_GetPerTeamValue_d0 (00182B80): (out, team): out = the per-team value of this copy ([0x922efc] + its offset)
+// for the team string, 0 for another
+void BroScr_GetPerTeamValue_d0(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 00182B80 push 0xFFFFFFFF
+    Push(c, 0x36FB20u);  // 00182B82 push 0x36FB20
+    c.eax = R32(c.fs_base);  // 00182B87 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 00182B8D push eax
+    W32(c.fs_base, c.esp);  // 00182B8E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 00182B95 sub esp, 0x08
+    Push(c, c.esi);  // 00182B98 push esi
+    c.eax = c.esp + 0x4u;  // 00182B99 lea eax, [esp+0x04]
+    Push(c, c.eax);  // 00182B9D push eax
+    c.ecx = c.esp + 0x24u;  // 00182B9E lea ecx, [esp+0x24]
+    CallAt(c, 0x0011B2D0, 0x00182BA7);  // 00182BA2 call 0x0011B2D0
+    Push(c, c.eax);  // 00182BA7 push eax
+    c.ecx = c.esp + 0xCu;  // 00182BA8 lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 00182BAC push ecx
+    W32(c.esp + 0x1Cu, 0x0u);  // 00182BAD mov dword ptr [esp+0x1C], 0x00
+    CallAt(c, 0x0011D8B0, 0x00182BBA);  // 00182BB5 call 0x0011D8B0
+    c.esi = R32(c.eax);  // 00182BBA mov esi, [eax]
+    c.esp = c.esp + 0x8u;  // 00182BBC add esp, 0x08
+    c.ecx = c.esp + 0x4u;  // 00182BBF lea ecx, [esp+0x04]
+    W32(c.esp + 0x14u, 0xFFFFFFFFu);  // 00182BC3 mov dword ptr [esp+0x14], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x00182BD0);  // 00182BCB call 0x0011D640
+    if (c.esi <= 0x4D6BC457u) {  // 00182BD6 jnbe 0x00182C4D
+        if (c.esi != 0x4D6BC457u) {  // 00182BD8 jz 0x00182C2B
+            if (c.esi != 0x189ECu) {  // 00182BE0 jz 0x00182C09
+                if (c.esi != 0x316D53u) goto loc_00182C55;  // 00182BE8 jnz 0x00182C55
+                c.edx = R32(0x922EFCu);  // 00182BEA mov edx, [0x00922EFC]
+                c.ecx = R32(c.edx + 0x1Cu);  // 00182BF0 mov ecx, [edx+0x1C]
+                c.eax = R32(c.esp + 0x1Cu);  // 00182BF3 mov eax, [esp+0x1C]
+                W32(c.eax, c.ecx);  // 00182BF7 mov [eax], ecx
+                c.esi = Pop(c);  // 00182BF9 pop esi
+                c.ecx = R32(c.esp + 0x8u);  // 00182BFA mov ecx, [esp+0x08]
+                W32(c.fs_base, c.ecx);  // 00182BFE mov fs:[0x00000000], ecx
+                c.esp = c.esp + 0x14u;  // 00182C05 add esp, 0x14
+                return Ret(c);  // 00182C08 ret
+            }
+            c.edx = R32(0x922EFCu);  // 00182C09 mov edx, [0x00922EFC]
+            c.ecx = R32(c.edx + 0xF8u);  // 00182C0F mov ecx, [edx+0xF8]
+            c.eax = R32(c.esp + 0x1Cu);  // 00182C15 mov eax, [esp+0x1C]
+            W32(c.eax, c.ecx);  // 00182C19 mov [eax], ecx
+            c.esi = Pop(c);  // 00182C1B pop esi
+            c.ecx = R32(c.esp + 0x8u);  // 00182C1C mov ecx, [esp+0x08]
+            W32(c.fs_base, c.ecx);  // 00182C20 mov fs:[0x00000000], ecx
+            c.esp = c.esp + 0x14u;  // 00182C27 add esp, 0x14
+            return Ret(c);  // 00182C2A ret
+        }
+        c.edx = R32(0x922EFCu);  // 00182C2B mov edx, [0x00922EFC]
+        c.ecx = R32(c.edx + 0xD0u);  // 00182C31 mov ecx, [edx+0xD0]
+        c.eax = R32(c.esp + 0x1Cu);  // 00182C37 mov eax, [esp+0x1C]
+        W32(c.eax, c.ecx);  // 00182C3B mov [eax], ecx
+        c.esi = Pop(c);  // 00182C3D pop esi
+        c.ecx = R32(c.esp + 0x8u);  // 00182C3E mov ecx, [esp+0x08]
+        W32(c.fs_base, c.ecx);  // 00182C42 mov fs:[0x00000000], ecx
+        c.esp = c.esp + 0x14u;  // 00182C49 add esp, 0x14
+        return Ret(c);  // 00182C4C ret
+    }
+    if (c.esi == 0xC4F7A8D3u) goto loc_00182C6F;  // 00182C53 jz 0x00182C6F
+loc_00182C55:
+    c.eax = R32(c.esp + 0x1Cu);  // 00182C55 mov eax, [esp+0x1C]
+    W32(c.eax, 0x0u);  // 00182C59 mov dword ptr [eax], 0x00
+    c.esi = Pop(c);  // 00182C5F pop esi
+    c.ecx = R32(c.esp + 0x8u);  // 00182C60 mov ecx, [esp+0x08]
+    W32(c.fs_base, c.ecx);  // 00182C64 mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x14u;  // 00182C6B add esp, 0x14
+    return Ret(c);  // 00182C6E ret
+loc_00182C6F:
+    c.edx = R32(0x922EFCu);  // 00182C6F mov edx, [0x00922EFC]
+    c.ecx = R32(c.edx + 0x74u);  // 00182C75 mov ecx, [edx+0x74]
+    c.eax = R32(c.esp + 0x1Cu);  // 00182C78 mov eax, [esp+0x1C]
+    W32(c.eax, c.ecx);  // 00182C7C mov [eax], ecx
+    c.ecx = R32(c.esp + 0xCu);  // 00182C7E mov ecx, [esp+0x0C]
+    c.esi = Pop(c);  // 00182C82 pop esi
+    W32(c.fs_base, c.ecx);  // 00182C83 mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x14u;  // 00182C8A add esp, 0x14
+    return Ret(c);  // 00182C8D ret
+}
+
+// BroScr_GetPerTeamValue_d4 (00182C90): (out, team): out = the per-team value of this copy ([0x922efc] + its offset)
+// for the team string, 0 for another
+void BroScr_GetPerTeamValue_d4(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 00182C90 push 0xFFFFFFFF
+    Push(c, 0x36FB32u);  // 00182C92 push 0x36FB32
+    c.eax = R32(c.fs_base);  // 00182C97 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 00182C9D push eax
+    W32(c.fs_base, c.esp);  // 00182C9E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 00182CA5 sub esp, 0x08
+    Push(c, c.esi);  // 00182CA8 push esi
+    c.eax = c.esp + 0x4u;  // 00182CA9 lea eax, [esp+0x04]
+    Push(c, c.eax);  // 00182CAD push eax
+    c.ecx = c.esp + 0x24u;  // 00182CAE lea ecx, [esp+0x24]
+    CallAt(c, 0x0011B2D0, 0x00182CB7);  // 00182CB2 call 0x0011B2D0
+    Push(c, c.eax);  // 00182CB7 push eax
+    c.ecx = c.esp + 0xCu;  // 00182CB8 lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 00182CBC push ecx
+    W32(c.esp + 0x1Cu, 0x0u);  // 00182CBD mov dword ptr [esp+0x1C], 0x00
+    CallAt(c, 0x0011D8B0, 0x00182CCA);  // 00182CC5 call 0x0011D8B0
+    c.esi = R32(c.eax);  // 00182CCA mov esi, [eax]
+    c.esp = c.esp + 0x8u;  // 00182CCC add esp, 0x08
+    c.ecx = c.esp + 0x4u;  // 00182CCF lea ecx, [esp+0x04]
+    W32(c.esp + 0x14u, 0xFFFFFFFFu);  // 00182CD3 mov dword ptr [esp+0x14], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x00182CE0);  // 00182CDB call 0x0011D640
+    if (c.esi <= 0x4D6BC457u) {  // 00182CE6 jnbe 0x00182D5D
+        if (c.esi != 0x4D6BC457u) {  // 00182CE8 jz 0x00182D3B
+            if (c.esi != 0x189ECu) {  // 00182CF0 jz 0x00182D19
+                if (c.esi != 0x316D53u) goto loc_00182D65;  // 00182CF8 jnz 0x00182D65
+                c.edx = R32(0x922EFCu);  // 00182CFA mov edx, [0x00922EFC]
+                c.ecx = R32(c.edx + 0x20u);  // 00182D00 mov ecx, [edx+0x20]
+                c.eax = R32(c.esp + 0x1Cu);  // 00182D03 mov eax, [esp+0x1C]
+                W32(c.eax, c.ecx);  // 00182D07 mov [eax], ecx
+                c.esi = Pop(c);  // 00182D09 pop esi
+                c.ecx = R32(c.esp + 0x8u);  // 00182D0A mov ecx, [esp+0x08]
+                W32(c.fs_base, c.ecx);  // 00182D0E mov fs:[0x00000000], ecx
+                c.esp = c.esp + 0x14u;  // 00182D15 add esp, 0x14
+                return Ret(c);  // 00182D18 ret
+            }
+            c.edx = R32(0x922EFCu);  // 00182D19 mov edx, [0x00922EFC]
+            c.ecx = R32(c.edx + 0xFCu);  // 00182D1F mov ecx, [edx+0xFC]
+            c.eax = R32(c.esp + 0x1Cu);  // 00182D25 mov eax, [esp+0x1C]
+            W32(c.eax, c.ecx);  // 00182D29 mov [eax], ecx
+            c.esi = Pop(c);  // 00182D2B pop esi
+            c.ecx = R32(c.esp + 0x8u);  // 00182D2C mov ecx, [esp+0x08]
+            W32(c.fs_base, c.ecx);  // 00182D30 mov fs:[0x00000000], ecx
+            c.esp = c.esp + 0x14u;  // 00182D37 add esp, 0x14
+            return Ret(c);  // 00182D3A ret
+        }
+        c.edx = R32(0x922EFCu);  // 00182D3B mov edx, [0x00922EFC]
+        c.ecx = R32(c.edx + 0xD4u);  // 00182D41 mov ecx, [edx+0xD4]
+        c.eax = R32(c.esp + 0x1Cu);  // 00182D47 mov eax, [esp+0x1C]
+        W32(c.eax, c.ecx);  // 00182D4B mov [eax], ecx
+        c.esi = Pop(c);  // 00182D4D pop esi
+        c.ecx = R32(c.esp + 0x8u);  // 00182D4E mov ecx, [esp+0x08]
+        W32(c.fs_base, c.ecx);  // 00182D52 mov fs:[0x00000000], ecx
+        c.esp = c.esp + 0x14u;  // 00182D59 add esp, 0x14
+        return Ret(c);  // 00182D5C ret
+    }
+    if (c.esi == 0xC4F7A8D3u) goto loc_00182D7F;  // 00182D63 jz 0x00182D7F
+loc_00182D65:
+    c.eax = R32(c.esp + 0x1Cu);  // 00182D65 mov eax, [esp+0x1C]
+    W32(c.eax, 0x0u);  // 00182D69 mov dword ptr [eax], 0x00
+    c.esi = Pop(c);  // 00182D6F pop esi
+    c.ecx = R32(c.esp + 0x8u);  // 00182D70 mov ecx, [esp+0x08]
+    W32(c.fs_base, c.ecx);  // 00182D74 mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x14u;  // 00182D7B add esp, 0x14
+    return Ret(c);  // 00182D7E ret
+loc_00182D7F:
+    c.edx = R32(0x922EFCu);  // 00182D7F mov edx, [0x00922EFC]
+    c.ecx = R32(c.edx + 0x78u);  // 00182D85 mov ecx, [edx+0x78]
+    c.eax = R32(c.esp + 0x1Cu);  // 00182D88 mov eax, [esp+0x1C]
+    W32(c.eax, c.ecx);  // 00182D8C mov [eax], ecx
+    c.ecx = R32(c.esp + 0xCu);  // 00182D8E mov ecx, [esp+0x0C]
+    c.esi = Pop(c);  // 00182D92 pop esi
+    W32(c.fs_base, c.ecx);  // 00182D93 mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x14u;  // 00182D9A add esp, 0x14
+    return Ret(c);  // 00182D9D ret
+}
+
+// BroScr_GetNodeAtPosition (00184230): (out, ent): out = the path node at the entity position ([0x922de0], [0x922784])
+// when within the distance (0x83ebb8), else undefined
+void BroScr_GetNodeAtPosition(X86Context& c) {
+    double da = 0, db = 0;
+    c.esp = c.esp - 0x34u;  // 00184230 sub esp, 0x34
+    Push(c, c.esi);  // 00184233 push esi
+    Push(c, c.edi);  // 00184234 push edi
+    c.edi = R32(c.esp + 0x44u);  // 00184235 mov edi, [esp+0x44]
+    c.eax = c.esp + 0x8u;  // 00184239 lea eax, [esp+0x08]
+    Push(c, c.edi);  // 0018423D push edi
+    Push(c, c.eax);  // 0018423E push eax
+    CallAt(c, R32(0x922DE0u), 0x00184245);  // 0018423F call [0x00922DE0]
+    c.esi = R32(c.eax);  // 00184245 mov esi, [eax]
+    c.ecx = c.esp + 0x10u;  // 00184247 lea ecx, [esp+0x10]
+    Push(c, c.edi);  // 0018424B push edi
+    Push(c, c.ecx);  // 0018424C push ecx
+    CallAt(c, R32(0x922DE0u), 0x00184253);  // 0018424D call [0x00922DE0]
+    c.eax = R32(c.eax);  // 00184253 mov eax, [eax]
+    c.esp = c.esp + 0x10u;  // 00184255 add esp, 0x10
+    if (c.eax != 0) {  // 0018425A jz 0x00184261
+        if (c.eax != 0xFFFFFFFFu) goto loc_00184274;  // 0018425F jnz 0x00184274
+    }
+    Push(c, c.edi);  // 00184261 push edi
+    CallAt(c, R32(0x922784u), 0x00184268);  // 00184262 call [0x00922784]
+    c.esp = c.esp + 0x4u;  // 00184268 add esp, 0x04
+    if (c.eax == 0xFFFFFFFFu) {  // 0018426E jnz 0x00184272
+        c.eax = 0u;  // 00184270 xor eax, eax
+    }
+    c.esi = c.eax;  // 00184272 mov esi, eax
+loc_00184274:
+    if (c.esi == 0) goto loc_001842FE;  // 00184276 jz 0x001842FE
+    if (c.esi == 0xFFFFFFFFu) goto loc_001842FE;  // 0018427F jz 0x001842FE
+    c.edx = c.esp + 0x24u;  // 00184281 lea edx, [esp+0x24]
+    Push(c, c.edi);  // 00184285 push edi
+    Push(c, c.edx);  // 00184286 push edx
+    CallAt(c, R32(0x922B20u), 0x0018428D);  // 00184287 call [0x00922B20]
+    c.ecx = R32(c.eax);  // 0018428D mov ecx, [eax]
+    W32(c.esp + 0x14u, c.ecx);  // 0018428F mov [esp+0x14], ecx
+    c.edx = R32(c.eax + 0x4u);  // 00184293 mov edx, [eax+0x04]
+    W32(c.esp + 0x18u, c.edx);  // 00184296 mov [esp+0x18], edx
+    c.eax = R32(c.eax + 0x8u);  // 0018429A mov eax, [eax+0x08]
+    c.ecx = c.esp + 0x38u;  // 0018429D lea ecx, [esp+0x38]
+    Push(c, c.esi);  // 001842A1 push esi
+    Push(c, c.ecx);  // 001842A2 push ecx
+    W32(c.esp + 0x24u, c.eax);  // 001842A3 mov [esp+0x24], eax
+    CallAt(c, R32(0x922AB8u), 0x001842AD);  // 001842A7 call [0x00922AB8]
+    c.edx = R32(c.eax);  // 001842AD mov edx, [eax]
+    W32(c.esp + 0x28u, c.edx);  // 001842AF mov [esp+0x28], edx
+    c.ecx = R32(c.eax + 0x4u);  // 001842B3 mov ecx, [eax+0x04]
+    W32(c.esp + 0x2Cu, c.ecx);  // 001842B6 mov [esp+0x2C], ecx
+    c.edx = R32(c.eax + 0x8u);  // 001842BA mov edx, [eax+0x08]
+    c.eax = c.esp + 0x1Cu;  // 001842BD lea eax, [esp+0x1C]
+    Push(c, c.eax);  // 001842C1 push eax
+    c.ecx = c.esp + 0x2Cu;  // 001842C2 lea ecx, [esp+0x2C]
+    Push(c, c.ecx);  // 001842C6 push ecx
+    W32(c.esp + 0x38u, c.edx);  // 001842C7 mov [esp+0x38], edx
+    CallAt(c, R32(0x922268u), 0x001842D1);  // 001842CB call [0x00922268]
+    x87_push(c, double(F(0x83EBB8u)));  // 001842D1 fld [0x0083EBB8]
+    { double t = ST_a2_r7(c, 0); ST_a2_r7(c, 0) = ST_a2_r7(c, 1); ST_a2_r7(c, 1) = t; }  // 001842D7 fxch st1
+    c.esp = c.esp + 0x18u;  // 001842D9 add esp, 0x18
+    da = ST_a2_r7(c, 0); db = ST_a2_r7(c, 1); x87_pop(c);  // 001842DC fcomip st0, st1
+    { ST_a2_r7(c, 0) = ST_a2_r7(c, 0); x87_pop(c); }  // 001842DE fstp st0
+    if (da > db) {  // 001842E0 jbe 0x001842E9
+        c.eax = 0x1u;  // 001842E2 mov eax, 0x01
+        goto loc_001842EB;  // 001842E7 jmp 0x001842EB
+    }
+    c.eax = 0u;  // 001842E9 xor eax, eax
+loc_001842EB:
+    c.xmm[0].f[0] = float(int32_t(c.eax));  // 001842EB cvtsi2ss xmm0, eax
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[0].f[0], F(0x83EAFCu)));  // 001842F6 lahf
+    if (!EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_001842FE;  // 001842FA jnp 0x001842FE
+    c.esi = 0u;  // 001842FC xor esi, esi
+loc_001842FE:
+    c.eax = R32(c.esp + 0x40u);  // 001842FE mov eax, [esp+0x40]
+    c.edi = Pop(c);  // 00184302 pop edi
+    W32(c.eax, c.esi);  // 00184303 mov [eax], esi
+    c.esi = Pop(c);  // 00184305 pop esi
+    c.esp = c.esp + 0x34u;  // 00184306 add esp, 0x34
+    return Ret(c);  // 00184309 ret
+}
+
+// BroScr_ApplyAnimCommand (00183DB0): (cmd, args): the anim command applied by its number 1 .. 4: set anim ([0x9225dc])
+// or one of 0x183d10, 0x183d40, 0x183d70 with the arguments copied (a jump table at 0x183e78)
+void BroScr_ApplyAnimCommand(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(c.esp + 0x8u);  // 00183DB0 mov eax, [esp+0x08]
+    c.esp = c.esp - 0x34u;  // 00183DB4 sub esp, 0x34
+    c.eax = c.eax - 1u;  // 00183DB7 dec eax
+    ua = c.eax; ub = 0x3u;
+    Push(c, c.esi);  // 00183DBB push esi
+    Push(c, c.edi);  // 00183DBC push edi
+    if (ua > ub) goto loc_00183E72;  // 00183DBD jnbe 0x00183E72
+    switch (R32(c.eax * 4 + 0x183E78u)) {  // 00183DC3 jmp [eax*4+0x183E78] (the table of the four cases)
+    case 0x183DCAu: goto loc_00183DCA;
+    case 0x183E03u: goto loc_00183E03;
+    case 0x183E2Au: goto loc_00183E2A;
+    case 0x183E51u: goto loc_00183E51;
+    default: return Jump(c, R32(c.eax * 4 + 0x183E78u));
+    }
+loc_00183DCA:
+    Push(c, 0x0u);  // 00183DCA push 0x00
+    c.ecx = 0xDu;  // 00183DCC mov ecx, 0x0D
+    c.esi = c.esp + 0x48u;  // 00183DD1 lea esi, [esp+0x48]
+    c.edi = c.esp + 0xCu;  // 00183DD5 lea edi, [esp+0x0C]
+    x86_rep_movs(c, kernel::g_base, 4);  // 00183DD9 rep movsd
+    c.eax = R32(c.esp + 0x24u);  // 00183DDB mov eax, [esp+0x24]
+    c.ecx = R32(c.esp + 0x20u);  // 00183DDF mov ecx, [esp+0x20]
+    c.edx = R32(c.esp + 0x1Cu);  // 00183DE3 mov edx, [esp+0x1C]
+    Push(c, c.eax);  // 00183DE7 push eax
+    c.eax = R32(c.esp + 0x14u);  // 00183DE8 mov eax, [esp+0x14]
+    Push(c, c.ecx);  // 00183DEC push ecx
+    c.ecx = R32(c.esp + 0x4Cu);  // 00183DED mov ecx, [esp+0x4C]
+    Push(c, c.edx);  // 00183DF1 push edx
+    Push(c, c.eax);  // 00183DF2 push eax
+    Push(c, c.ecx);  // 00183DF3 push ecx
+    CallAt(c, R32(0x9225DCu), 0x00183DFA);  // 00183DF4 call [0x009225DC]
+    c.esp = c.esp + 0x18u;  // 00183DFA add esp, 0x18
+    c.edi = Pop(c);  // 00183DFD pop edi
+    c.esi = Pop(c);  // 00183DFE pop esi
+    c.esp = c.esp + 0x34u;  // 00183DFF add esp, 0x34
+    return Ret(c);  // 00183E02 ret
+loc_00183E03:
+    c.edx = R32(c.esp + 0x40u);  // 00183E03 mov edx, [esp+0x40]
+    c.esp = c.esp - 0x34u;  // 00183E07 sub esp, 0x34
+    c.edi = c.esp;  // 00183E0A mov edi, esp
+    c.ecx = 0xDu;  // 00183E0C mov ecx, 0x0D
+    c.esi = c.esp + 0x78u;  // 00183E11 lea esi, [esp+0x78]
+    x86_rep_movs(c, kernel::g_base, 4);  // 00183E15 rep movsd
+    Push(c, c.ecx);  // 00183E17 push ecx
+    c.eax = c.esp;  // 00183E18 mov eax, esp
+    W32(c.eax, c.edx);  // 00183E1A mov [eax], edx
+    CallAt(c, 0x00183D10, 0x00183E21);  // 00183E1C call 0x00183D10
+    c.esp = c.esp + 0x38u;  // 00183E21 add esp, 0x38
+    c.edi = Pop(c);  // 00183E24 pop edi
+    c.esi = Pop(c);  // 00183E25 pop esi
+    c.esp = c.esp + 0x34u;  // 00183E26 add esp, 0x34
+    return Ret(c);  // 00183E29 ret
+loc_00183E2A:
+    c.esp = c.esp - 0x34u;  // 00183E2A sub esp, 0x34
+    c.edi = c.esp;  // 00183E2D mov edi, esp
+    c.ecx = 0xDu;  // 00183E2F mov ecx, 0x0D
+    c.esi = c.esp + 0x78u;  // 00183E34 lea esi, [esp+0x78]
+    x86_rep_movs(c, kernel::g_base, 4);  // 00183E38 rep movsd
+    Push(c, c.ecx);  // 00183E3A push ecx
+    c.ecx = R32(c.esp + 0x78u);  // 00183E3B mov ecx, [esp+0x78]
+    c.eax = c.esp;  // 00183E3F mov eax, esp
+    W32(c.eax, c.ecx);  // 00183E41 mov [eax], ecx
+    CallAt(c, 0x00183D40, 0x00183E48);  // 00183E43 call 0x00183D40
+    c.esp = c.esp + 0x38u;  // 00183E48 add esp, 0x38
+    c.edi = Pop(c);  // 00183E4B pop edi
+    c.esi = Pop(c);  // 00183E4C pop esi
+    c.esp = c.esp + 0x34u;  // 00183E4D add esp, 0x34
+    return Ret(c);  // 00183E50 ret
+loc_00183E51:
+    c.edx = R32(c.esp + 0x40u);  // 00183E51 mov edx, [esp+0x40]
+    c.esp = c.esp - 0x34u;  // 00183E55 sub esp, 0x34
+    c.edi = c.esp;  // 00183E58 mov edi, esp
+    c.ecx = 0xDu;  // 00183E5A mov ecx, 0x0D
+    c.esi = c.esp + 0x78u;  // 00183E5F lea esi, [esp+0x78]
+    x86_rep_movs(c, kernel::g_base, 4);  // 00183E63 rep movsd
+    Push(c, c.ecx);  // 00183E65 push ecx
+    c.eax = c.esp;  // 00183E66 mov eax, esp
+    W32(c.eax, c.edx);  // 00183E68 mov [eax], edx
+    CallAt(c, 0x00183D70, 0x00183E6F);  // 00183E6A call 0x00183D70
+    c.esp = c.esp + 0x38u;  // 00183E6F add esp, 0x38
+loc_00183E72:
+    c.edi = Pop(c);  // 00183E72 pop edi
+    c.esi = Pop(c);  // 00183E73 pop esi
+    c.esp = c.esp + 0x34u;  // 00183E74 add esp, 0x34
+    return Ret(c);  // 00183E77 ret
+}
+
+// BroScr_SetWoundedPose (001A3C90): (self): the wounded pose set from field 0xb7f3f874: prone, crouch (0x190960) or
+// stand ([0x922dc4])
+void BroScr_SetWoundedPose(X86Context& c) {
+    c.eax = R32(c.fs_base);  // 001A3C90 mov eax, fs:[0x00000000]
+    Push(c, 0xFFFFFFFFu);  // 001A3C96 push 0xFFFFFFFF
+    Push(c, 0x370230u);  // 001A3C98 push 0x370230
+    Push(c, c.eax);  // 001A3C9D push eax
+    W32(c.fs_base, c.esp);  // 001A3C9E mov fs:[0x00000000], esp
+    Push(c, c.esi);  // 001A3CA5 push esi
+    Push(c, c.edi);  // 001A3CA6 push edi
+    c.edi = R32(c.esp + 0x18u);  // 001A3CA7 mov edi, [esp+0x18]
+    Push(c, c.edi);  // 001A3CAB push edi
+    W32(c.esp + 0x14u, 0x0u);  // 001A3CAC mov dword ptr [esp+0x14], 0x00
+    CallAt(c, 0x0011DB20, 0x001A3CB9);  // 001A3CB4 call 0x0011DB20
+    c.esi = c.eax;  // 001A3CB9 mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001A3CBB add esp, 0x04
+    if (c.esi == 0) {  // 001A3CC0 jnz 0x001A3CC7
+        c.esi = 0x922E94u;  // 001A3CC2 mov esi, 0x922E94
+    }
+    Push(c, 0xB7F3F874u);  // 001A3CC7 push 0xB7F3F874
+    c.ecx = c.esi;  // 001A3CCC mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001A3CD3);  // 001A3CCE call 0x0011DB70
+    if (c.eax == 0) {  // 001A3CD5 jnz 0x001A3CE9
+        c.eax = R32(0x922EB4u);  // 001A3CD7 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001A3CDC push eax
+        Push(c, 0xB7F3F874u);  // 001A3CDD push 0xB7F3F874
+        c.ecx = c.esi;  // 001A3CE2 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001A3CE9);  // 001A3CE4 call 0x0011EA10
+    }
+    if (R32(c.eax) == 0x6088A8Cu) {  // 001A3CEF jnz 0x001A3CF8
+        Push(c, 0x738B1A5u);  // 001A3CF1 push 0x738B1A5
+        goto loc_001A3D5D;  // 001A3CF6 jmp 0x001A3D5D
+    }
+    Push(c, c.edi);  // 001A3CF8 push edi
+    CallAt(c, 0x0011DB20, 0x001A3CFE);  // 001A3CF9 call 0x0011DB20
+    c.esi = c.eax;  // 001A3CFE mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001A3D00 add esp, 0x04
+    if (c.esi == 0) {  // 001A3D05 jnz 0x001A3D0C
+        c.esi = 0x922E94u;  // 001A3D07 mov esi, 0x922E94
+    }
+    Push(c, 0xB7F3F874u);  // 001A3D0C push 0xB7F3F874
+    c.ecx = c.esi;  // 001A3D11 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001A3D18);  // 001A3D13 call 0x0011DB70
+    if (c.eax == 0) {  // 001A3D1A jnz 0x001A3D2E
+        c.eax = R32(0x922EB4u);  // 001A3D1C mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001A3D21 push eax
+        Push(c, 0xB7F3F874u);  // 001A3D22 push 0xB7F3F874
+        c.ecx = c.esi;  // 001A3D27 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001A3D2E);  // 001A3D29 call 0x0011EA10
+    }
+    if (R32(c.eax) == 0x68698D3u) goto loc_001A3D58;  // 001A3D34 jz 0x001A3D58
+    Push(c, c.ecx);  // 001A3D36 push ecx
+    c.eax = c.esp;  // 001A3D37 mov eax, esp
+    W32(c.esp + 0x1Cu, c.esp);  // 001A3D39 mov [esp+0x1C], esp
+    W32(c.eax, c.edi);  // 001A3D3D mov [eax], edi
+    CallAt(c, 0x00190960, 0x001A3D44);  // 001A3D3F call 0x00190960
+    c.ecx = R32(c.eax);  // 001A3D44 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001A3D46 add esp, 0x04
+    if (c.ecx != 0x70B89A4u) goto loc_001A3D58;  // 001A3D4F jnz 0x001A3D58
+    Push(c, 0x70B89A4u);  // 001A3D51 push 0x70B89A4
+    goto loc_001A3D5D;  // 001A3D56 jmp 0x001A3D5D
+loc_001A3D58:
+    Push(c, 0xC1165808u);  // 001A3D58 push 0xC1165808
+loc_001A3D5D:
+    Push(c, c.edi);  // 001A3D5D push edi
+    CallAt(c, R32(0x922DC4u), 0x001A3D64);  // 001A3D5E call [0x00922DC4]
+    c.esp = c.esp + 0x8u;  // 001A3D64 add esp, 0x08
+    c.ecx = c.esp + 0x1Cu;  // 001A3D67 lea ecx, [esp+0x1C]
+    W32(c.esp + 0x10u, 0xFFFFFFFFu);  // 001A3D6B mov dword ptr [esp+0x10], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001A3D78);  // 001A3D73 call 0x0011D640
+    c.ecx = R32(c.esp + 0x8u);  // 001A3D78 mov ecx, [esp+0x08]
+    c.edi = Pop(c);  // 001A3D7C pop edi
+    W32(c.fs_base, c.ecx);  // 001A3D7D mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001A3D84 pop esi
+    c.esp = c.esp + 0xCu;  // 001A3D85 add esp, 0x0C
+    return Ret(c);  // 001A3D88 ret
+}
+
+// BroScr_AnimScript_CoverStand (001DD750): (self): the cover stand anim script: ends on 0x7b4e7f7, sets up the anims,
+// then runs the think 0x1dc0c0 by name 0x826d4c
+void BroScr_AnimScript_CoverStand(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001DD750 push 0xFFFFFFFF
+    Push(c, 0x371D7Du);  // 001DD752 push 0x371D7D
+    c.eax = R32(c.fs_base);  // 001DD757 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001DD75D push eax
+    W32(c.fs_base, c.esp);  // 001DD75E mov fs:[0x00000000], esp
+    Push(c, c.ecx);  // 001DD765 push ecx
+    Push(c, c.esi);  // 001DD766 push esi
+    c.esi = R32(c.esp + 0x18u);  // 001DD767 mov esi, [esp+0x18]
+    Push(c, 0x7B4E7F7u);  // 001DD76B push 0x7B4E7F7
+    Push(c, c.esi);  // 001DD770 push esi
+    CallAt(c, R32(0x922188u), 0x001DD777);  // 001DD771 call [0x00922188]
+    c.esp = c.esp + 0x8u;  // 001DD777 add esp, 0x08
+    c.eax = 0x388A1C90u;  // 001DD77A mov eax, 0x388A1C90
+    Push(c, c.eax);  // 001DD77F push eax
+    Push(c, c.ecx);  // 001DD780 push ecx
+    c.eax = c.esp;  // 001DD781 mov eax, esp
+    W32(c.eax, c.esi);  // 001DD783 mov [eax], esi
+    CallAt(c, 0x001A1F50, 0x001DD78A);  // 001DD785 call 0x001A1F50
+    c.esp = c.esp + 0x4u;  // 001DD78A add esp, 0x04
+    c.eax = c.esp;  // 001DD78D mov eax, esp
+    W32(c.eax, c.esi);  // 001DD78F mov [eax], esi
+    CallAt(c, 0x001A2260, 0x001DD796);  // 001DD791 call 0x001A2260
+    Push(c, c.esi);  // 001DD796 push esi
+    CallAt(c, R32(0x922DC0u), 0x001DD79D);  // 001DD797 call [0x00922DC0]
+    c.esp = c.esp + 0x8u;  // 001DD79D add esp, 0x08
+    if (c.eax == 0x19669CD9u) {  // 001DD7A5 jnz 0x001DD7D6
+        Push(c, c.ecx);  // 001DD7A7 push ecx
+        W32(c.esp + 0x8u, c.esp);  // 001DD7A8 mov [esp+0x08], esp
+        c.eax = c.esp;  // 001DD7AC mov eax, esp
+        Push(c, c.ecx);  // 001DD7AE push ecx
+        c.ecx = c.esp;  // 001DD7AF mov ecx, esp
+        W32(c.esp + 0xCu, c.esp);  // 001DD7B1 mov [esp+0x0C], esp
+        Push(c, 0x826928u);  // 001DD7B5 push 0x826928
+        W32(c.eax, 0x0u);  // 001DD7BA mov dword ptr [eax], 0x00
+        CallAt(c, 0x0011EB50, 0x001DD7C5);  // 001DD7C0 call 0x0011EB50
+        Push(c, c.ecx);  // 001DD7C5 push ecx
+        c.eax = c.esp;  // 001DD7C6 mov eax, esp
+        W32(c.esp + 0x10u, c.esp);  // 001DD7C8 mov [esp+0x10], esp
+        W32(c.eax, c.esi);  // 001DD7CC mov [eax], esi
+        CallAt(c, 0x001BB610, 0x001DD7D3);  // 001DD7CE call 0x001BB610
+        c.esp = c.esp + 0xCu;  // 001DD7D3 add esp, 0x0C
+    }
+    c.eax = 0x385D90u;  // 001DD7D6 mov eax, 0x385D90
+    Push(c, c.eax);  // 001DD7DB push eax
+    c.ecx = 0x70B89A4u;  // 001DD7DC mov ecx, 0x70B89A4
+    Push(c, c.ecx);  // 001DD7E1 push ecx
+    Push(c, c.ecx);  // 001DD7E2 push ecx
+    c.eax = c.esp;  // 001DD7E3 mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 001DD7E5 mov [esp+0x10], esp
+    W32(c.eax, c.esi);  // 001DD7E9 mov [eax], esi
+    CallAt(c, 0x001A00C0, 0x001DD7F0);  // 001DD7EB call 0x001A00C0
+    c.esp = c.esp + 0xCu;  // 001DD7F0 add esp, 0x0C
+    Push(c, 0x826D4Cu);  // 001DD7F3 push 0x826D4C
+    c.ecx = c.esp + 0x1Cu;  // 001DD7F8 lea ecx, [esp+0x1C]
+    CallAt(c, 0x0011EB50, 0x001DD801);  // 001DD7FC call 0x0011EB50
+    Push(c, c.eax);  // 001DD801 push eax
+    Push(c, c.ecx);  // 001DD802 push ecx
+    c.eax = c.esp;  // 001DD803 mov eax, esp
+    W32(c.esp + 0xCu, c.esp);  // 001DD805 mov [esp+0x0C], esp
+    Push(c, 0x1DC0C0u);  // 001DD809 push 0x1DC0C0
+    Push(c, 0x0u);  // 001DD80E push 0x00
+    Push(c, 0x0u);  // 001DD810 push 0x00
+    Push(c, 0x0u);  // 001DD812 push 0x00
+    Push(c, 0x0u);  // 001DD814 push 0x00
+    W32(c.esp + 0x2Cu, 0x0u);  // 001DD816 mov dword ptr [esp+0x2C], 0x00
+    W32(c.eax, c.esi);  // 001DD81E mov [eax], esi
+    CallAt(c, 0x0045B2B0, 0x001DD825);  // 001DD820 call 0x0045B2B0
+    c.esp = c.esp + 0x1Cu;  // 001DD825 add esp, 0x1C
+    c.ecx = c.esp + 0x18u;  // 001DD828 lea ecx, [esp+0x18]
+    W32(c.esp + 0x10u, 0xFFFFFFFFu);  // 001DD82C mov dword ptr [esp+0x10], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001DD839);  // 001DD834 call 0x0011D640
+    c.ecx = R32(c.esp + 0x8u);  // 001DD839 mov ecx, [esp+0x08]
+    W32(c.fs_base, c.ecx);  // 001DD83D mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001DD844 pop esi
+    c.esp = c.esp + 0x10u;  // 001DD845 add esp, 0x10
+    return Ret(c);  // 001DD848 ret
+}
+
+// BroScr_CoverLeftAnimSet_2 (0018C990): (out): the cover left anim set table 2 filled
+void BroScr_CoverLeftAnimSet_2(X86Context& c) {
+    c.esp = c.esp - 0xCu;  // 0018C990 sub esp, 0x0C
+    c.ecx = R32(0x8CE118u);  // 0018C993 mov ecx, [0x008CE118]
+    c.eax = R32(c.esp + 0x10u);  // 0018C999 mov eax, [esp+0x10]
+    W32(c.eax + 0x14u, c.ecx);  // 0018C99D mov [eax+0x14], ecx
+    c.xmm[0] = X86Xmm{};  // 0018C9A0 xorps xmm0, xmm0
+    W32(c.eax, c.xmm[0].u[0]);  // 0018C9A3 movss [eax], xmm0
+    LoadSS(c, 1, R32(0x83EE2Cu));  // 0018C9A7 movss xmm1, dword ptr [0x0083EE2C]
+    W32(c.eax + 0x24u, c.xmm[1].u[0]);  // 0018C9AF movss [eax+0x24], xmm1
+    LoadSS(c, 1, R32(0x83EF14u));  // 0018C9B4 movss xmm1, dword ptr [0x0083EF14]
+    W32(c.eax + 0x28u, c.xmm[1].u[0]);  // 0018C9BC movss [eax+0x28], xmm1
+    LoadSS(c, 1, R32(0x83EE38u));  // 0018C9C1 movss xmm1, dword ptr [0x0083EE38]
+    W32(c.eax + 0x2Cu, c.xmm[1].u[0]);  // 0018C9C9 movss [eax+0x2C], xmm1
+    c.edx = R32(0x8CE2F8u);  // 0018C9CE mov edx, [0x008CE2F8]
+    W32(c.eax + 0x40u, c.edx);  // 0018C9D4 mov [eax+0x40], edx
+    c.ecx = R32(0x8CE2E0u);  // 0018C9D7 mov ecx, [0x008CE2E0]
+    W32(c.eax + 0x44u, c.ecx);  // 0018C9DD mov [eax+0x44], ecx
+    c.edx = R32(0x8CE2ECu);  // 0018C9E0 mov edx, [0x008CE2EC]
+    W32(c.eax + 0x48u, c.edx);  // 0018C9E6 mov [eax+0x48], edx
+    c.ecx = R32(0x8CE208u);  // 0018C9E9 mov ecx, [0x008CE208]
+    W32(c.eax + 0x4Cu, c.ecx);  // 0018C9EF mov [eax+0x4C], ecx
+    c.edx = R32(0x8CE1F0u);  // 0018C9F2 mov edx, [0x008CE1F0]
+    W32(c.eax + 0x50u, c.edx);  // 0018C9F8 mov [eax+0x50], edx
+    c.ecx = R32(0x8CE1FCu);  // 0018C9FB mov ecx, [0x008CE1FC]
+    W32(c.eax + 0x54u, c.ecx);  // 0018CA01 mov [eax+0x54], ecx
+    c.edx = R32(0x8CE1C0u);  // 0018CA04 mov edx, [0x008CE1C0]
+    W32(c.eax + 0x58u, c.edx);  // 0018CA0A mov [eax+0x58], edx
+    c.ecx = R32(0x8CE1A8u);  // 0018CA0D mov ecx, [0x008CE1A8]
+    W32(c.eax + 0x5Cu, c.ecx);  // 0018CA13 mov [eax+0x5C], ecx
+    c.edx = R32(0x8CE1B4u);  // 0018CA16 mov edx, [0x008CE1B4]
+    W32(c.eax + 0x60u, c.edx);  // 0018CA1C mov [eax+0x60], edx
+    c.ecx = R32(0x8CE280u);  // 0018CA1F mov ecx, [0x008CE280]
+    W32(c.eax + 0x64u, c.ecx);  // 0018CA25 mov [eax+0x64], ecx
+    c.edx = R32(0x8CE268u);  // 0018CA28 mov edx, [0x008CE268]
+    W32(c.eax + 0x68u, c.edx);  // 0018CA2E mov [eax+0x68], edx
+    c.ecx = R32(0x8CE274u);  // 0018CA31 mov ecx, [0x008CE274]
+    W32(c.eax + 0x6Cu, c.ecx);  // 0018CA37 mov [eax+0x6C], ecx
+    c.edx = R32(0x8CE340u);  // 0018CA3A mov edx, [0x008CE340]
+    W32(c.eax + 0x70u, c.edx);  // 0018CA40 mov [eax+0x70], edx
+    c.ecx = R32(0x8CE328u);  // 0018CA43 mov ecx, [0x008CE328]
+    W32(c.eax + 0x74u, c.ecx);  // 0018CA49 mov [eax+0x74], ecx
+    c.edx = R32(0x8CE334u);  // 0018CA4C mov edx, [0x008CE334]
+    W32(c.eax + 0x78u, c.edx);  // 0018CA52 mov [eax+0x78], edx
+    c.ecx = R32(0x8CE340u);  // 0018CA55 mov ecx, [0x008CE340]
+    W32(c.eax + 0x7Cu, c.ecx);  // 0018CA5B mov [eax+0x7C], ecx
+    c.edx = R32(0x8CE328u);  // 0018CA5E mov edx, [0x008CE328]
+    W32(c.eax + 0x80u, c.edx);  // 0018CA64 mov [eax+0x80], edx
+    c.ecx = R32(0x8CE334u);  // 0018CA6A mov ecx, [0x008CE334]
+    W32(c.eax + 0x84u, c.ecx);  // 0018CA70 mov [eax+0x84], ecx
+    c.edx = R32(0x8CE178u);  // 0018CA76 mov edx, [0x008CE178]
+    W32(c.eax + 0x88u, c.edx);  // 0018CA7C mov [eax+0x88], edx
+    c.ecx = R32(0x8CE160u);  // 0018CA82 mov ecx, [0x008CE160]
+    W32(c.eax + 0x8Cu, c.ecx);  // 0018CA88 mov [eax+0x8C], ecx
+    c.edx = R32(0x8CE16Cu);  // 0018CA8E mov edx, [0x008CE16C]
+    W32(c.eax + 0x90u, c.edx);  // 0018CA94 mov [eax+0x90], edx
+    c.ecx = R32(0x8CE220u);  // 0018CA9A mov ecx, [0x008CE220]
+    W32(c.eax + 0x10u, c.ecx);  // 0018CAA0 mov [eax+0x10], ecx
+    c.edx = R32(0x922EA8u);  // 0018CAA3 mov edx, [0x00922EA8]
+    W32(c.eax + 0x18u, c.edx);  // 0018CAA9 mov [eax+0x18], edx
+    c.ecx = R32(0x922EA8u);  // 0018CAAC mov ecx, [0x00922EA8]
+    W32(c.eax + 0x1Cu, c.ecx);  // 0018CAB2 mov [eax+0x1C], ecx
+    c.edx = R32(0x8CE238u);  // 0018CAB5 mov edx, [0x008CE238]
+    W32(c.eax + 0x4u, c.edx);  // 0018CABB mov [eax+0x04], edx
+    c.ecx = R32(0x8CF2B8u);  // 0018CABE mov ecx, [0x008CF2B8]
+    W32(c.eax + 0x8u, c.ecx);  // 0018CAC4 mov [eax+0x08], ecx
+    c.edx = R32(0x8CE298u);  // 0018CAC7 mov edx, [0x008CE298]
+    W32(c.eax + 0xCu, c.edx);  // 0018CACD mov [eax+0x0C], edx
+    W32(c.esp, c.xmm[0].u[0]);  // 0018CAD0 movss [esp], xmm0
+    c.edx = R32(c.esp);  // 0018CAD5 mov edx, [esp]
+    LoadSS(c, 0, R32(0x83F160u));  // 0018CAD8 movss xmm0, dword ptr [0x0083F160]
+    c.ecx = c.eax + 0x30u;  // 0018CAE0 lea ecx, [eax+0x30]
+    W32(c.ecx, c.edx);  // 0018CAE3 mov [ecx], edx
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 0018CAE5 movss [esp+0x04], xmm0
+    c.edx = R32(c.esp + 0x4u);  // 0018CAEB mov edx, [esp+0x04]
+    LoadSS(c, 0, R32(0x8053D4u));  // 0018CAEF movss xmm0, dword ptr [0x008053D4]
+    W32(c.ecx + 0x4u, c.edx);  // 0018CAF7 mov [ecx+0x04], edx
+    W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 0018CAFA movss [esp+0x08], xmm0
+    c.edx = R32(c.esp + 0x8u);  // 0018CB00 mov edx, [esp+0x08]
+    W32(c.ecx + 0x8u, c.edx);  // 0018CB04 mov [ecx+0x08], edx
+    W32(c.eax + 0x20u, 0x7151174u);  // 0018CB07 mov dword ptr [eax+0x20], 0x7151174
+    c.esp = c.esp + 0xCu;  // 0018CB0E add esp, 0x0C
+    return Ret(c);  // 0018CB11 ret
+}
+
+// BroScr_TurretOwnerChangeSwap (001B8B50): (self, turret): the turret owner change: a short wait, a script origin
+// spawned at the turret, linked ([0x922ba0], [0x922ba4]), the weapon dropped (0x1ad3f0) and notify 0x2b740dd3
+void BroScr_TurretOwnerChangeSwap(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001B8B50 push 0xFFFFFFFF
+    Push(c, 0x370F94u);  // 001B8B52 push 0x370F94
+    c.eax = R32(c.fs_base);  // 001B8B57 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001B8B5D push eax
+    W32(c.fs_base, c.esp);  // 001B8B5E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x1Cu;  // 001B8B65 sub esp, 0x1C
+    Push(c, c.esi);  // 001B8B68 push esi
+    Push(c, c.edi);  // 001B8B69 push edi
+    Push(c, 0x3DCCCCCDu);  // 001B8B6A push 0x3DCCCCCD
+    W32(c.esp + 0x30u, 0x0u);  // 001B8B6F mov dword ptr [esp+0x30], 0x00
+    CallAt(c, 0x0011E4F0, 0x001B8B7C);  // 001B8B77 call 0x0011E4F0
+    c.esi = R32(c.esp + 0x38u);  // 001B8B7C mov esi, [esp+0x38]
+    c.esp = c.esp + 0x4u;  // 001B8B80 add esp, 0x04
+    c.eax = 0x2B740DD3u;  // 001B8B83 mov eax, 0x2B740DD3
+    Push(c, c.eax);  // 001B8B88 push eax
+    Push(c, c.ecx);  // 001B8B89 push ecx
+    c.eax = c.esp;  // 001B8B8A mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 001B8B8C mov [esp+0x10], esp
+    W32(c.eax, c.esi);  // 001B8B90 mov [eax], esi
+    CallAt(c, 0x0011E570, 0x001B8B97);  // 001B8B92 call 0x0011E570
+    c.eax = c.esp + 0x20u;  // 001B8B97 lea eax, [esp+0x20]
+    Push(c, c.esi);  // 001B8B9B push esi
+    Push(c, c.eax);  // 001B8B9C push eax
+    CallAt(c, R32(0x922B20u), 0x001B8BA3);  // 001B8B9D call [0x00922B20]
+    c.ecx = R32(c.eax);  // 001B8BA3 mov ecx, [eax]
+    W32(c.esp + 0x1Cu, c.ecx);  // 001B8BA5 mov [esp+0x1C], ecx
+    c.edx = R32(c.eax + 0x4u);  // 001B8BA9 mov edx, [eax+0x04]
+    W32(c.esp + 0x20u, c.edx);  // 001B8BAC mov [esp+0x20], edx
+    c.eax = R32(c.eax + 0x8u);  // 001B8BB0 mov eax, [eax+0x08]
+    Push(c, 0x0u);  // 001B8BB3 push 0x00
+    c.ecx = c.esp + 0x20u;  // 001B8BB5 lea ecx, [esp+0x20]
+    W32(c.esp + 0x28u, c.eax);  // 001B8BB9 mov [esp+0x28], eax
+    LoadSS(c, 0, R32(c.esp + 0x28u));  // 001B8BBD movss xmm0, dword ptr [esp+0x28]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB20u);  // 001B8BC3 addss xmm0, [0x0083EB20]
+    Push(c, c.ecx);  // 001B8BCB push ecx
+    c.edx = c.esp + 0x54u;  // 001B8BCC lea edx, [esp+0x54]
+    Push(c, c.edx);  // 001B8BD0 push edx
+    W32(c.esp + 0x30u, c.xmm[0].u[0]);  // 001B8BD1 movss [esp+0x30], xmm0
+    CallAt(c, R32(0x9222F0u), 0x001B8BDD);  // 001B8BD7 call [0x009222F0]
+    c.edi = c.eax;  // 001B8BDD mov edi, eax
+    c.eax = c.esp + 0x34u;  // 001B8BDF lea eax, [esp+0x34]
+    Push(c, c.esi);  // 001B8BE3 push esi
+    Push(c, c.eax);  // 001B8BE4 push eax
+    CallAt(c, R32(0x922BA0u), 0x001B8BEB);  // 001B8BE5 call [0x00922BA0]
+    c.edx = R32(c.eax);  // 001B8BEB mov edx, [eax]
+    c.esp = c.esp + 0x18u;  // 001B8BED add esp, 0x18
+    c.ecx = c.esp;  // 001B8BF0 mov ecx, esp
+    W32(c.ecx, c.edx);  // 001B8BF2 mov [ecx], edx
+    c.edx = R32(c.eax + 0x4u);  // 001B8BF4 mov edx, [eax+0x04]
+    c.eax = R32(c.eax + 0x8u);  // 001B8BF7 mov eax, [eax+0x08]
+    W32(c.ecx + 0x4u, c.edx);  // 001B8BFA mov [ecx+0x04], edx
+    Push(c, c.edi);  // 001B8BFD push edi
+    W32(c.ecx + 0x8u, c.eax);  // 001B8BFE mov [ecx+0x08], eax
+    CallAt(c, R32(0x922BA4u), 0x001B8C07);  // 001B8C01 call [0x00922BA4]
+    c.edi = R32(c.esp + 0x48u);  // 001B8C07 mov edi, [esp+0x48]
+    c.esp = c.esp + 0x10u;  // 001B8C0B add esp, 0x10
+    c.eax = 0x7151174u;  // 001B8C0E mov eax, 0x7151174
+    Push(c, c.eax);  // 001B8C13 push eax
+    Push(c, c.ecx);  // 001B8C14 push ecx
+    c.eax = c.esp;  // 001B8C15 mov eax, esp
+    W32(c.esp + 0x3Cu, c.esp);  // 001B8C17 mov [esp+0x3C], esp
+    W32(c.eax, c.edi);  // 001B8C1B mov [eax], edi
+    CallAt(c, 0x001AD3F0, 0x001B8C22);  // 001B8C1D call 0x001AD3F0
+    Push(c, 0x2B740DD3u);  // 001B8C22 push 0x2B740DD3
+    Push(c, c.edi);  // 001B8C27 push edi
+    CallAt(c, R32(0x9221A4u), 0x001B8C2E);  // 001B8C28 call [0x009221A4]
+    Push(c, c.esi);  // 001B8C2E push esi
+    CallAt(c, R32(0x922540u), 0x001B8C35);  // 001B8C2F call [0x00922540]
+    c.esp = c.esp + 0x14u;  // 001B8C35 add esp, 0x14
+    c.ecx = c.esp + 0x3Cu;  // 001B8C38 lea ecx, [esp+0x3C]
+    W32(c.esp + 0x2Cu, 0xFFFFFFFFu);  // 001B8C3C mov dword ptr [esp+0x2C], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001B8C49);  // 001B8C44 call 0x0011D640
+    c.ecx = R32(c.esp + 0x24u);  // 001B8C49 mov ecx, [esp+0x24]
+    c.edi = Pop(c);  // 001B8C4D pop edi
+    W32(c.fs_base, c.ecx);  // 001B8C4E mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001B8C55 pop esi
+    c.esp = c.esp + 0x28u;  // 001B8C56 add esp, 0x28
+    return Ret(c);  // 001B8C59 ret
+}
+
+// BroScr_UpdateCombatDelay (001A1510): (out, self): out = whether the combat delay is over: the time against the actor
+// table delay and field 0x900ed884 (0x198130 updates it)
+void BroScr_UpdateCombatDelay(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebx);  // 001A1510 push ebx
+    Push(c, c.ebp);  // 001A1511 push ebp
+    c.ebp = R32(c.esp + 0x10u);  // 001A1512 mov ebp, [esp+0x10]
+    Push(c, c.esi);  // 001A1516 push esi
+    Push(c, c.edi);  // 001A1517 push edi
+    c.eax = c.esp + 0x18u;  // 001A1518 lea eax, [esp+0x18]
+    Push(c, c.ebp);  // 001A151C push ebp
+    Push(c, c.eax);  // 001A151D push eax
+    CallAt(c, R32(0x922E00u), 0x001A1524);  // 001A151E call [0x00922E00]
+    c.eax = R32(c.eax);  // 001A1524 mov eax, [eax]
+    Push(c, c.eax);  // 001A1526 push eax
+    CallAt(c, R32(0x922214u), 0x001A152D);  // 001A1527 call [0x00922214]
+    c.esp = c.esp + 0xCu;  // 001A152D add esp, 0x0C
+    if (c.eax == 0) goto loc_001A15A6;  // 001A1532 jz 0x001A15A6
+    c.ecx = R32(0x922EFCu);  // 001A1534 mov ecx, [0x00922EFC]
+    c.esi = R32(c.ecx + 0x8u);  // 001A153A mov esi, [ecx+0x08]
+    CallAt(c, R32(0x9223C4u), 0x001A1543);  // 001A153D call [0x009223C4]
+    c.edx = R32(0x922EFCu);  // 001A1543 mov edx, [0x00922EFC]
+    c.ecx = R32(c.edx + 0x18Cu);  // 001A1549 mov ecx, [edx+0x18C]
+    Push(c, c.esi);  // 001A154F push esi
+    c.ebx = c.ecx + c.eax * 1;  // 001A1550 lea ebx, [ecx+eax*1]
+    CallAt(c, R32(0x92222Cu), 0x001A1559);  // 001A1553 call [0x0092222C]
+    c.edi = c.eax;  // 001A1559 mov edi, eax
+    Push(c, c.ebp);  // 001A155B push ebp
+    c.edi = c.edi + c.ebx;  // 001A155C add edi, ebx
+    CallAt(c, 0x0011DB20, 0x001A1563);  // 001A155E call 0x0011DB20
+    c.esi = c.eax;  // 001A1563 mov esi, eax
+    c.esp = c.esp + 0x8u;  // 001A1565 add esp, 0x08
+    if (c.esi == 0) {  // 001A156A jnz 0x001A1571
+        c.esi = 0x922E94u;  // 001A156C mov esi, 0x922E94
+    }
+    Push(c, 0x900ED884u);  // 001A1571 push 0x900ED884
+    c.ecx = c.esi;  // 001A1576 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001A157D);  // 001A1578 call 0x0011DB70
+    if (c.eax == 0) {  // 001A157F jnz 0x001A1593
+        c.eax = R32(0x922EC0u);  // 001A1581 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 001A1586 push eax
+        Push(c, 0x900ED884u);  // 001A1587 push 0x900ED884
+        c.ecx = c.esi;  // 001A158C mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001A1593);  // 001A158E call 0x0011EA10
+    }
+    if (int32_t(c.edi) <= int32_t(R32(c.eax))) goto loc_001A15A6;  // 001A1595 jle 0x001A15A6
+    Push(c, c.ecx);  // 001A1597 push ecx
+    c.eax = c.esp;  // 001A1598 mov eax, esp
+    W32(c.eax, c.ebp);  // 001A159A mov [eax], ebp
+    CallAt(c, 0x00198130, 0x001A15A1);  // 001A159C call 0x00198130
+    c.esp = c.esp + 0x4u;  // 001A15A1 add esp, 0x04
+    W32(c.eax, c.edi);  // 001A15A4 mov [eax], edi
+loc_001A15A6:
+    CallAt(c, R32(0x9223C4u), 0x001A15AC);  // 001A15A6 call [0x009223C4]
+    Push(c, c.ebp);  // 001A15AC push ebp
+    c.edi = c.eax;  // 001A15AD mov edi, eax
+    CallAt(c, 0x0011DB20, 0x001A15B4);  // 001A15AF call 0x0011DB20
+    c.esi = c.eax;  // 001A15B4 mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001A15B6 add esp, 0x04
+    if (c.esi == 0) {  // 001A15BB jnz 0x001A15C2
+        c.esi = 0x922E94u;  // 001A15BD mov esi, 0x922E94
+    }
+    Push(c, 0x900ED884u);  // 001A15C2 push 0x900ED884
+    c.ecx = c.esi;  // 001A15C7 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001A15CE);  // 001A15C9 call 0x0011DB70
+    if (c.eax == 0) {  // 001A15D0 jnz 0x001A15E4
+        c.eax = R32(0x922EC0u);  // 001A15D2 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 001A15D7 push eax
+        Push(c, 0x900ED884u);  // 001A15D8 push 0x900ED884
+        c.ecx = c.esi;  // 001A15DD mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001A15E4);  // 001A15DF call 0x0011EA10
+    }
+    c.ecx = R32(c.eax);  // 001A15E4 mov ecx, [eax]
+    c.eax = R32(c.esp + 0x14u);  // 001A15E6 mov eax, [esp+0x14]
+    ua = c.ecx; ub = c.edi;
+    c.edi = Pop(c);  // 001A15EC pop edi
+    c.esi = Pop(c);  // 001A15ED pop esi
+    SetLow8(c.ecx, (int32_t(ua) > int32_t(ub)) ? 1u : 0u);  // 001A15EE setnle cl
+    c.ebp = Pop(c);  // 001A15F1 pop ebp
+    W8(c.eax, uint8_t((c.ecx & 0xFF)));  // 001A15F2 mov byte ptr [eax], cl
+    c.ebx = Pop(c);  // 001A15F4 pop ebx
+    return Ret(c);  // 001A15F5 ret
+}
+
+// BroScr_GoToChainNode (001B3360): (self, node): go to the chain node: ends on 0xb633d42e and 0x6730ae8, the goal set
+// on the node ([0x922684]), waits for the goal
+void BroScr_GoToChainNode(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.esp = c.esp - 0x18u;  // 001B3360 sub esp, 0x18
+    Push(c, c.esi);  // 001B3363 push esi
+    c.esi = R32(c.esp + 0x20u);  // 001B3364 mov esi, [esp+0x20]
+    Push(c, c.edi);  // 001B3368 push edi
+    Push(c, 0xB633D42Eu);  // 001B3369 push 0xB633D42E
+    Push(c, c.esi);  // 001B336E push esi
+    CallAt(c, R32(0x922188u), 0x001B3375);  // 001B336F call [0x00922188]
+    Push(c, 0x6730AE8u);  // 001B3375 push 0x6730AE8
+    Push(c, c.esi);  // 001B337A push esi
+    CallAt(c, R32(0x922188u), 0x001B3381);  // 001B337B call [0x00922188]
+    Push(c, 0x0u);  // 001B3381 push 0x00
+    Push(c, 0x1u);  // 001B3383 push 0x01
+    Push(c, 0x1u);  // 001B3385 push 0x01
+    Push(c, c.esi);  // 001B3387 push esi
+    CallAt(c, R32(0x9223A0u), 0x001B338E);  // 001B3388 call [0x009223A0]
+    c.eax = R32(c.esp + 0x48u);  // 001B338E mov eax, [esp+0x48]
+    Push(c, c.eax);  // 001B3392 push eax
+    CallAt(c, 0x0011DB20, 0x001B3398);  // 001B3393 call 0x0011DB20
+    c.esp = c.esp + 0x24u;  // 001B3398 add esp, 0x24
+    if (c.eax == 0) {  // 001B339D jnz 0x001B33A4
+        c.eax = 0x922E94u;  // 001B339F mov eax, 0x922E94
+    }
+    Push(c, 0x605894Eu);  // 001B33A4 push 0x605894E
+    c.ecx = c.eax;  // 001B33A9 mov ecx, eax
+    CallAt(c, 0x0045CD50, 0x001B33B0);  // 001B33AB call 0x0045CD50
+    c.edi = c.eax;  // 001B33B0 mov edi, eax
+    c.eax = R32(c.edi + 0x8u);  // 001B33B2 mov eax, [edi+0x08]
+    if (int32_t(c.eax) == 0) {  // 001B33B7 jnbe 0x001B33C4
+        Push(c, 0x4u);  // 001B33B9 push 0x04
+        Push(c, 0x1u);  // 001B33BB push 0x01
+        c.ecx = c.edi;  // 001B33BD mov ecx, edi
+        CallAt(c, 0x00015A90, 0x001B33C4);  // 001B33BF call 0x00015A90
+    }
+    c.edi = R32(c.edi);  // 001B33C4 mov edi, [edi]
+    c.ecx = R32(c.edi);  // 001B33C6 mov ecx, [edi]
+    Push(c, c.ecx);  // 001B33C8 push ecx
+    c.edx = c.esp + 0x18u;  // 001B33C9 lea edx, [esp+0x18]
+    Push(c, c.edx);  // 001B33CD push edx
+    CallAt(c, R32(0x922B20u), 0x001B33D4);  // 001B33CE call [0x00922B20]
+    c.ecx = R32(c.eax);  // 001B33D4 mov ecx, [eax]
+    W32(c.esp + 0x10u, c.ecx);  // 001B33D6 mov [esp+0x10], ecx
+    c.edx = R32(c.eax + 0x4u);  // 001B33DA mov edx, [eax+0x04]
+    c.ecx = c.esp + 0x10u;  // 001B33DD lea ecx, [esp+0x10]
+    W32(c.esp + 0x14u, c.edx);  // 001B33E1 mov [esp+0x14], edx
+    c.eax = R32(c.eax + 0x8u);  // 001B33E5 mov eax, [eax+0x08]
+    Push(c, c.ecx);  // 001B33E8 push ecx
+    Push(c, c.esi);  // 001B33E9 push esi
+    W32(c.esp + 0x20u, c.eax);  // 001B33EA mov [esp+0x20], eax
+    CallAt(c, R32(0x922684u), 0x001B33F4);  // 001B33EE call [0x00922684]
+    c.esp = c.esp + 0x10u;  // 001B33F4 add esp, 0x10
+    c.eax = 0x32304Cu;  // 001B33F7 mov eax, 0x32304C
+    Push(c, c.eax);  // 001B33FC push eax
+    Push(c, c.ecx);  // 001B33FD push ecx
+    c.eax = c.esp;  // 001B33FE mov eax, esp
+    W32(c.eax, c.esi);  // 001B3400 mov [eax], esi
+    CallAt(c, 0x0011E570, 0x001B3407);  // 001B3402 call 0x0011E570
+    Push(c, 0x0u);  // 001B3407 push 0x00
+    Push(c, 0x0u);  // 001B3409 push 0x00
+    Push(c, 0x0u);  // 001B340B push 0x00
+    Push(c, c.esi);  // 001B340D push esi
+    CallAt(c, R32(0x9223A0u), 0x001B3414);  // 001B340E call [0x009223A0]
+    c.edx = R32(0x8CD76Cu);  // 001B3414 mov edx, [0x008CD76C]
+    Push(c, 0x1u);  // 001B341A push 0x01
+    Push(c, c.edx);  // 001B341C push edx
+    Push(c, c.esi);  // 001B341D push esi
+    CallAt(c, R32(0x9226ECu), 0x001B3424);  // 001B341E call [0x009226EC]
+    c.esp = c.esp + 0x24u;  // 001B3424 add esp, 0x24
+    ua = c.eax; ub = 0xFFFFFFFFu;
+    W32(c.esp + 0x24u, c.eax);  // 001B342A mov [esp+0x24], eax
+    if (ua == ub) {  // 001B342E jnz 0x001B3438
+        W32(c.esp + 0x24u, 0x0u);  // 001B3430 mov dword ptr [esp+0x24], 0x00
+    }
+    c.eax = c.esp + 0x24u;  // 001B3438 lea eax, [esp+0x24]
+    Push(c, c.eax);  // 001B343C push eax
+    Push(c, c.esi);  // 001B343D push esi
+    CallAt(c, R32(0x922688u), 0x001B3444);  // 001B343E call [0x00922688]
+    c.esp = c.esp + 0x8u;  // 001B3444 add esp, 0x08
+    c.edi = Pop(c);  // 001B3447 pop edi
+    c.esi = Pop(c);  // 001B3448 pop esi
+    c.esp = c.esp + 0x18u;  // 001B3449 add esp, 0x18
+    return Ret(c);  // 001B344C ret
+}
+
+// BroScr_CoverLeftAnimSet_1 (0018C800): (out): the cover left anim set table 1 filled
+void BroScr_CoverLeftAnimSet_1(X86Context& c) {
+    c.esp = c.esp - 0xCu;  // 0018C800 sub esp, 0x0C
+    c.ecx = R32(0x8CDCECu);  // 0018C803 mov ecx, [0x008CDCEC]
+    c.eax = R32(c.esp + 0x10u);  // 0018C809 mov eax, [esp+0x10]
+    W32(c.eax + 0x14u, c.ecx);  // 0018C80D mov [eax+0x14], ecx
+    LoadSS(c, 0, R32(0x83EB60u));  // 0018C810 movss xmm0, dword ptr [0x0083EB60]
+    W32(c.eax, c.xmm[0].u[0]);  // 0018C818 movss [eax], xmm0
+    LoadSS(c, 0, R32(0x83EE2Cu));  // 0018C81C movss xmm0, dword ptr [0x0083EE2C]
+    W32(c.eax + 0x24u, c.xmm[0].u[0]);  // 0018C824 movss [eax+0x24], xmm0
+    LoadSS(c, 0, R32(0x83EF14u));  // 0018C829 movss xmm0, dword ptr [0x0083EF14]
+    W32(c.eax + 0x28u, c.xmm[0].u[0]);  // 0018C831 movss [eax+0x28], xmm0
+    LoadSS(c, 0, R32(0x83EE38u));  // 0018C836 movss xmm0, dword ptr [0x0083EE38]
+    W32(c.eax + 0x2Cu, c.xmm[0].u[0]);  // 0018C83E movss [eax+0x2C], xmm0
+    c.edx = R32(0x8CDE6Cu);  // 0018C843 mov edx, [0x008CDE6C]
+    W32(c.eax + 0x40u, c.edx);  // 0018C849 mov [eax+0x40], edx
+    c.ecx = R32(0x8CDE54u);  // 0018C84C mov ecx, [0x008CDE54]
+    W32(c.eax + 0x44u, c.ecx);  // 0018C852 mov [eax+0x44], ecx
+    c.edx = R32(0x8CDE60u);  // 0018C855 mov edx, [0x008CDE60]
+    W32(c.eax + 0x48u, c.edx);  // 0018C85B mov [eax+0x48], edx
+    c.ecx = R32(0x8CDDC4u);  // 0018C85E mov ecx, [0x008CDDC4]
+    W32(c.eax + 0x4Cu, c.ecx);  // 0018C864 mov [eax+0x4C], ecx
+    c.edx = R32(0x8CDDACu);  // 0018C867 mov edx, [0x008CDDAC]
+    W32(c.eax + 0x50u, c.edx);  // 0018C86D mov [eax+0x50], edx
+    c.ecx = R32(0x8CDDB8u);  // 0018C870 mov ecx, [0x008CDDB8]
+    W32(c.eax + 0x54u, c.ecx);  // 0018C876 mov [eax+0x54], ecx
+    c.edx = R32(0x8CDD7Cu);  // 0018C879 mov edx, [0x008CDD7C]
+    W32(c.eax + 0x58u, c.edx);  // 0018C87F mov [eax+0x58], edx
+    c.ecx = R32(0x8CDD64u);  // 0018C882 mov ecx, [0x008CDD64]
+    W32(c.eax + 0x5Cu, c.ecx);  // 0018C888 mov [eax+0x5C], ecx
+    c.edx = R32(0x8CDD70u);  // 0018C88B mov edx, [0x008CDD70]
+    W32(c.eax + 0x60u, c.edx);  // 0018C891 mov [eax+0x60], edx
+    c.ecx = R32(0x8CDE0Cu);  // 0018C894 mov ecx, [0x008CDE0C]
+    W32(c.eax + 0x64u, c.ecx);  // 0018C89A mov [eax+0x64], ecx
+    c.edx = R32(0x8CDDF4u);  // 0018C89D mov edx, [0x008CDDF4]
+    W32(c.eax + 0x68u, c.edx);  // 0018C8A3 mov [eax+0x68], edx
+    c.ecx = R32(0x8CDE00u);  // 0018C8A6 mov ecx, [0x008CDE00]
+    W32(c.eax + 0x6Cu, c.ecx);  // 0018C8AC mov [eax+0x6C], ecx
+    c.edx = R32(0x8CDEB4u);  // 0018C8AF mov edx, [0x008CDEB4]
+    W32(c.eax + 0x70u, c.edx);  // 0018C8B5 mov [eax+0x70], edx
+    c.ecx = R32(0x8CDE9Cu);  // 0018C8B8 mov ecx, [0x008CDE9C]
+    W32(c.eax + 0x74u, c.ecx);  // 0018C8BE mov [eax+0x74], ecx
+    c.edx = R32(0x8CDEA8u);  // 0018C8C1 mov edx, [0x008CDEA8]
+    W32(c.eax + 0x78u, c.edx);  // 0018C8C7 mov [eax+0x78], edx
+    c.ecx = R32(0x8CDEB4u);  // 0018C8CA mov ecx, [0x008CDEB4]
+    W32(c.eax + 0x7Cu, c.ecx);  // 0018C8D0 mov [eax+0x7C], ecx
+    c.edx = R32(0x8CDE9Cu);  // 0018C8D3 mov edx, [0x008CDE9C]
+    W32(c.eax + 0x80u, c.edx);  // 0018C8D9 mov [eax+0x80], edx
+    c.ecx = R32(0x8CDEA8u);  // 0018C8DF mov ecx, [0x008CDEA8]
+    W32(c.eax + 0x84u, c.ecx);  // 0018C8E5 mov [eax+0x84], ecx
+    c.edx = R32(0x8CDD34u);  // 0018C8EB mov edx, [0x008CDD34]
+    W32(c.eax + 0x88u, c.edx);  // 0018C8F1 mov [eax+0x88], edx
+    c.ecx = R32(0x8CDD1Cu);  // 0018C8F7 mov ecx, [0x008CDD1C]
+    W32(c.eax + 0x8Cu, c.ecx);  // 0018C8FD mov [eax+0x8C], ecx
+    c.edx = R32(0x8CDD28u);  // 0018C903 mov edx, [0x008CDD28]
+    c.xmm[0] = X86Xmm{};  // 0018C909 xorps xmm0, xmm0
+    W32(c.eax + 0x90u, c.edx);  // 0018C90C mov [eax+0x90], edx
+    c.ecx = R32(0x8CE424u);  // 0018C912 mov ecx, [0x008CE424]
+    W32(c.eax + 0x10u, c.ecx);  // 0018C918 mov [eax+0x10], ecx
+    c.edx = R32(0x8CDAE8u);  // 0018C91B mov edx, [0x008CDAE8]
+    W32(c.eax + 0x18u, c.edx);  // 0018C921 mov [eax+0x18], edx
+    c.ecx = R32(0x8CF234u);  // 0018C924 mov ecx, [0x008CF234]
+    W32(c.eax + 0x1Cu, c.ecx);  // 0018C92A mov [eax+0x1C], ecx
+    c.edx = R32(0x8CE40Cu);  // 0018C92D mov edx, [0x008CE40C]
+    W32(c.eax + 0x4u, c.edx);  // 0018C933 mov [eax+0x04], edx
+    c.ecx = R32(0x8CF288u);  // 0018C936 mov ecx, [0x008CF288]
+    W32(c.eax + 0x8u, c.ecx);  // 0018C93C mov [eax+0x08], ecx
+    W32(c.esp, c.xmm[0].u[0]);  // 0018C93F movss [esp], xmm0
+    c.ecx = R32(c.esp);  // 0018C944 mov ecx, [esp]
+    LoadSS(c, 0, R32(0x8061F4u));  // 0018C947 movss xmm0, dword ptr [0x008061F4]
+    c.edx = c.eax + 0x30u;  // 0018C94F lea edx, [eax+0x30]
+    W32(c.edx, c.ecx);  // 0018C952 mov [edx], ecx
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 0018C954 movss [esp+0x04], xmm0
+    c.ecx = R32(c.esp + 0x4u);  // 0018C95A mov ecx, [esp+0x04]
+    LoadSS(c, 0, R32(0x8053D4u));  // 0018C95E movss xmm0, dword ptr [0x008053D4]
+    W32(c.edx + 0x4u, c.ecx);  // 0018C966 mov [edx+0x04], ecx
+    W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 0018C969 movss [esp+0x08], xmm0
+    c.ecx = R32(c.esp + 0x8u);  // 0018C96F mov ecx, [esp+0x08]
+    W32(c.edx + 0x8u, c.ecx);  // 0018C973 mov [edx+0x08], ecx
+    c.edx = R32(0x8CDE24u);  // 0018C976 mov edx, [0x008CDE24]
+    W32(c.eax + 0xCu, c.edx);  // 0018C97C mov [eax+0x0C], edx
+    W32(c.eax + 0x20u, 0x7151174u);  // 0018C97F mov dword ptr [eax+0x20], 0x7151174
+    c.esp = c.esp + 0xCu;  // 0018C986 add esp, 0x0C
+    return Ret(c);  // 0018C989 ret
+}
+
+// BroScr_CoverRightAnimSet_1 (0018D050): (out): the cover right anim set table 1 filled
+void BroScr_CoverRightAnimSet_1(X86Context& c) {
+    c.esp = c.esp - 0xCu;  // 0018D050 sub esp, 0x0C
+    c.ecx = R32(0x8CDCE0u);  // 0018D053 mov ecx, [0x008CDCE0]
+    c.eax = R32(c.esp + 0x10u);  // 0018D059 mov eax, [esp+0x10]
+    W32(c.eax + 0x14u, c.ecx);  // 0018D05D mov [eax+0x14], ecx
+    LoadSS(c, 0, R32(0x83EB60u));  // 0018D060 movss xmm0, dword ptr [0x0083EB60]
+    W32(c.eax, c.xmm[0].u[0]);  // 0018D068 movss [eax], xmm0
+    LoadSS(c, 0, R32(0x7F6A08u));  // 0018D06C movss xmm0, dword ptr [0x007F6A08]
+    W32(c.eax + 0x24u, c.xmm[0].u[0]);  // 0018D074 movss [eax+0x24], xmm0
+    LoadSS(c, 0, R32(0x83EF10u));  // 0018D079 movss xmm0, dword ptr [0x0083EF10]
+    W32(c.eax + 0x28u, c.xmm[0].u[0]);  // 0018D081 movss [eax+0x28], xmm0
+    LoadSS(c, 0, R32(0x83EB3Cu));  // 0018D086 movss xmm0, dword ptr [0x0083EB3C]
+    W32(c.eax + 0x2Cu, c.xmm[0].u[0]);  // 0018D08E movss [eax+0x2C], xmm0
+    c.edx = R32(0x8CDE3Cu);  // 0018D093 mov edx, [0x008CDE3C]
+    W32(c.eax + 0x40u, c.edx);  // 0018D099 mov [eax+0x40], edx
+    c.ecx = R32(0x8CDE30u);  // 0018D09C mov ecx, [0x008CDE30]
+    W32(c.eax + 0x44u, c.ecx);  // 0018D0A2 mov [eax+0x44], ecx
+    c.edx = R32(0x8CDE48u);  // 0018D0A5 mov edx, [0x008CDE48]
+    W32(c.eax + 0x48u, c.edx);  // 0018D0AB mov [eax+0x48], edx
+    c.ecx = R32(0x8CDD94u);  // 0018D0AE mov ecx, [0x008CDD94]
+    W32(c.eax + 0x4Cu, c.ecx);  // 0018D0B4 mov [eax+0x4C], ecx
+    c.edx = R32(0x8CDD88u);  // 0018D0B7 mov edx, [0x008CDD88]
+    W32(c.eax + 0x50u, c.edx);  // 0018D0BD mov [eax+0x50], edx
+    c.ecx = R32(0x8CDDA0u);  // 0018D0C0 mov ecx, [0x008CDDA0]
+    W32(c.eax + 0x54u, c.ecx);  // 0018D0C6 mov [eax+0x54], ecx
+    c.edx = R32(0x8CDD4Cu);  // 0018D0C9 mov edx, [0x008CDD4C]
+    W32(c.eax + 0x58u, c.edx);  // 0018D0CF mov [eax+0x58], edx
+    c.ecx = R32(0x8CDD40u);  // 0018D0D2 mov ecx, [0x008CDD40]
+    W32(c.eax + 0x5Cu, c.ecx);  // 0018D0D8 mov [eax+0x5C], ecx
+    c.edx = R32(0x8CDD58u);  // 0018D0DB mov edx, [0x008CDD58]
+    W32(c.eax + 0x60u, c.edx);  // 0018D0E1 mov [eax+0x60], edx
+    c.ecx = R32(0x8CDDDCu);  // 0018D0E4 mov ecx, [0x008CDDDC]
+    W32(c.eax + 0x64u, c.ecx);  // 0018D0EA mov [eax+0x64], ecx
+    c.edx = R32(0x8CDDD0u);  // 0018D0ED mov edx, [0x008CDDD0]
+    W32(c.eax + 0x68u, c.edx);  // 0018D0F3 mov [eax+0x68], edx
+    c.ecx = R32(0x8CDDE8u);  // 0018D0F6 mov ecx, [0x008CDDE8]
+    W32(c.eax + 0x6Cu, c.ecx);  // 0018D0FC mov [eax+0x6C], ecx
+    c.edx = R32(0x8CDE84u);  // 0018D0FF mov edx, [0x008CDE84]
+    W32(c.eax + 0x70u, c.edx);  // 0018D105 mov [eax+0x70], edx
+    c.ecx = R32(0x8CDE78u);  // 0018D108 mov ecx, [0x008CDE78]
+    W32(c.eax + 0x74u, c.ecx);  // 0018D10E mov [eax+0x74], ecx
+    c.edx = R32(0x8CDE90u);  // 0018D111 mov edx, [0x008CDE90]
+    W32(c.eax + 0x78u, c.edx);  // 0018D117 mov [eax+0x78], edx
+    c.ecx = R32(0x8CDE84u);  // 0018D11A mov ecx, [0x008CDE84]
+    W32(c.eax + 0x7Cu, c.ecx);  // 0018D120 mov [eax+0x7C], ecx
+    c.edx = R32(0x8CDE78u);  // 0018D123 mov edx, [0x008CDE78]
+    W32(c.eax + 0x80u, c.edx);  // 0018D129 mov [eax+0x80], edx
+    c.ecx = R32(0x8CDE90u);  // 0018D12F mov ecx, [0x008CDE90]
+    W32(c.eax + 0x84u, c.ecx);  // 0018D135 mov [eax+0x84], ecx
+    c.edx = R32(0x8CDD04u);  // 0018D13B mov edx, [0x008CDD04]
+    W32(c.eax + 0x88u, c.edx);  // 0018D141 mov [eax+0x88], edx
+    c.ecx = R32(0x8CDCF8u);  // 0018D147 mov ecx, [0x008CDCF8]
+    W32(c.eax + 0x8Cu, c.ecx);  // 0018D14D mov [eax+0x8C], ecx
+    c.edx = R32(0x8CDD10u);  // 0018D153 mov edx, [0x008CDD10]
+    LoadSS(c, 0, R32(0x7FCDC0u));  // 0018D159 movss xmm0, dword ptr [0x007FCDC0]
+    W32(c.eax + 0x90u, c.edx);  // 0018D161 mov [eax+0x90], edx
+    c.ecx = R32(0x8CE418u);  // 0018D167 mov ecx, [0x008CE418]
+    W32(c.eax + 0x10u, c.ecx);  // 0018D16D mov [eax+0x10], ecx
+    c.edx = R32(0x8CDADCu);  // 0018D170 mov edx, [0x008CDADC]
+    W32(c.eax + 0x18u, c.edx);  // 0018D176 mov [eax+0x18], edx
+    c.ecx = R32(0x8CF228u);  // 0018D179 mov ecx, [0x008CF228]
+    W32(c.eax + 0x1Cu, c.ecx);  // 0018D17F mov [eax+0x1C], ecx
+    c.edx = R32(0x8CE400u);  // 0018D182 mov edx, [0x008CE400]
+    W32(c.eax + 0x4u, c.edx);  // 0018D188 mov [eax+0x04], edx
+    c.ecx = R32(0x8CF27Cu);  // 0018D18B mov ecx, [0x008CF27C]
+    W32(c.eax + 0x8u, c.ecx);  // 0018D191 mov [eax+0x08], ecx
+    W32(c.esp, c.xmm[0].u[0]);  // 0018D194 movss [esp], xmm0
+    c.ecx = R32(c.esp);  // 0018D199 mov ecx, [esp]
+    LoadSS(c, 0, R32(0x7FCDBCu));  // 0018D19C movss xmm0, dword ptr [0x007FCDBC]
+    c.edx = c.eax + 0x30u;  // 0018D1A4 lea edx, [eax+0x30]
+    W32(c.edx, c.ecx);  // 0018D1A7 mov [edx], ecx
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 0018D1A9 movss [esp+0x04], xmm0
+    c.ecx = R32(c.esp + 0x4u);  // 0018D1AF mov ecx, [esp+0x04]
+    LoadSS(c, 0, R32(0x83F01Cu));  // 0018D1B3 movss xmm0, dword ptr [0x0083F01C]
+    W32(c.edx + 0x4u, c.ecx);  // 0018D1BB mov [edx+0x04], ecx
+    W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 0018D1BE movss [esp+0x08], xmm0
+    c.ecx = R32(c.esp + 0x8u);  // 0018D1C4 mov ecx, [esp+0x08]
+    W32(c.edx + 0x8u, c.ecx);  // 0018D1C8 mov [edx+0x08], ecx
+    c.edx = R32(0x8CDE18u);  // 0018D1CB mov edx, [0x008CDE18]
+    W32(c.eax + 0xCu, c.edx);  // 0018D1D1 mov [eax+0x0C], edx
+    W32(c.eax + 0x20u, 0x3798B4u);  // 0018D1D4 mov dword ptr [eax+0x20], 0x3798B4
+    c.esp = c.esp + 0xCu;  // 0018D1DB add esp, 0x0C
+    return Ret(c);  // 0018D1DE ret
+}
+
+// BroScr_CoverRightAnimSet_2 (0018D1E0): (out): the cover right anim set table 2 filled
+void BroScr_CoverRightAnimSet_2(X86Context& c) {
+    c.esp = c.esp - 0xCu;  // 0018D1E0 sub esp, 0x0C
+    c.ecx = R32(0x8CE10Cu);  // 0018D1E3 mov ecx, [0x008CE10C]
+    c.eax = R32(c.esp + 0x10u);  // 0018D1E9 mov eax, [esp+0x10]
+    W32(c.eax + 0x14u, c.ecx);  // 0018D1ED mov [eax+0x14], ecx
+    c.xmm[0] = X86Xmm{};  // 0018D1F0 xorps xmm0, xmm0
+    W32(c.eax, c.xmm[0].u[0]);  // 0018D1F3 movss [eax], xmm0
+    LoadSS(c, 0, R32(0x7F6A08u));  // 0018D1F7 movss xmm0, dword ptr [0x007F6A08]
+    W32(c.eax + 0x24u, c.xmm[0].u[0]);  // 0018D1FF movss [eax+0x24], xmm0
+    LoadSS(c, 0, R32(0x83EF10u));  // 0018D204 movss xmm0, dword ptr [0x0083EF10]
+    W32(c.eax + 0x28u, c.xmm[0].u[0]);  // 0018D20C movss [eax+0x28], xmm0
+    LoadSS(c, 0, R32(0x83EB3Cu));  // 0018D211 movss xmm0, dword ptr [0x0083EB3C]
+    W32(c.eax + 0x2Cu, c.xmm[0].u[0]);  // 0018D219 movss [eax+0x2C], xmm0
+    c.edx = R32(0x8CE2B0u);  // 0018D21E mov edx, [0x008CE2B0]
+    W32(c.eax + 0x40u, c.edx);  // 0018D224 mov [eax+0x40], edx
+    c.ecx = R32(0x8CE2A4u);  // 0018D227 mov ecx, [0x008CE2A4]
+    W32(c.eax + 0x44u, c.ecx);  // 0018D22D mov [eax+0x44], ecx
+    c.edx = R32(0x8CE2BCu);  // 0018D230 mov edx, [0x008CE2BC]
+    W32(c.eax + 0x48u, c.edx);  // 0018D236 mov [eax+0x48], edx
+    c.ecx = R32(0x8CE1D8u);  // 0018D239 mov ecx, [0x008CE1D8]
+    W32(c.eax + 0x4Cu, c.ecx);  // 0018D23F mov [eax+0x4C], ecx
+    c.edx = R32(0x8CE1CCu);  // 0018D242 mov edx, [0x008CE1CC]
+    W32(c.eax + 0x50u, c.edx);  // 0018D248 mov [eax+0x50], edx
+    c.ecx = R32(0x8CE1E4u);  // 0018D24B mov ecx, [0x008CE1E4]
+    W32(c.eax + 0x54u, c.ecx);  // 0018D251 mov [eax+0x54], ecx
+    c.edx = R32(0x8CE190u);  // 0018D254 mov edx, [0x008CE190]
+    W32(c.eax + 0x58u, c.edx);  // 0018D25A mov [eax+0x58], edx
+    c.ecx = R32(0x8CE184u);  // 0018D25D mov ecx, [0x008CE184]
+    W32(c.eax + 0x5Cu, c.ecx);  // 0018D263 mov [eax+0x5C], ecx
+    c.edx = R32(0x8CE19Cu);  // 0018D266 mov edx, [0x008CE19C]
+    W32(c.eax + 0x60u, c.edx);  // 0018D26C mov [eax+0x60], edx
+    c.ecx = R32(0x8CE250u);  // 0018D26F mov ecx, [0x008CE250]
+    W32(c.eax + 0x64u, c.ecx);  // 0018D275 mov [eax+0x64], ecx
+    c.edx = R32(0x8CE244u);  // 0018D278 mov edx, [0x008CE244]
+    W32(c.eax + 0x68u, c.edx);  // 0018D27E mov [eax+0x68], edx
+    c.ecx = R32(0x8CE25Cu);  // 0018D281 mov ecx, [0x008CE25C]
+    W32(c.eax + 0x6Cu, c.ecx);  // 0018D287 mov [eax+0x6C], ecx
+    c.edx = R32(0x8CE310u);  // 0018D28A mov edx, [0x008CE310]
+    W32(c.eax + 0x70u, c.edx);  // 0018D290 mov [eax+0x70], edx
+    c.ecx = R32(0x8CE304u);  // 0018D293 mov ecx, [0x008CE304]
+    W32(c.eax + 0x74u, c.ecx);  // 0018D299 mov [eax+0x74], ecx
+    c.edx = R32(0x8CE31Cu);  // 0018D29C mov edx, [0x008CE31C]
+    W32(c.eax + 0x78u, c.edx);  // 0018D2A2 mov [eax+0x78], edx
+    c.ecx = R32(0x8CE310u);  // 0018D2A5 mov ecx, [0x008CE310]
+    W32(c.eax + 0x7Cu, c.ecx);  // 0018D2AB mov [eax+0x7C], ecx
+    c.edx = R32(0x8CE304u);  // 0018D2AE mov edx, [0x008CE304]
+    W32(c.eax + 0x80u, c.edx);  // 0018D2B4 mov [eax+0x80], edx
+    c.ecx = R32(0x8CE31Cu);  // 0018D2BA mov ecx, [0x008CE31C]
+    W32(c.eax + 0x84u, c.ecx);  // 0018D2C0 mov [eax+0x84], ecx
+    c.edx = R32(0x8CE148u);  // 0018D2C6 mov edx, [0x008CE148]
+    W32(c.eax + 0x88u, c.edx);  // 0018D2CC mov [eax+0x88], edx
+    c.ecx = R32(0x8CE13Cu);  // 0018D2D2 mov ecx, [0x008CE13C]
+    W32(c.eax + 0x8Cu, c.ecx);  // 0018D2D8 mov [eax+0x8C], ecx
+    c.edx = R32(0x8CE154u);  // 0018D2DE mov edx, [0x008CE154]
+    LoadSS(c, 0, R32(0x83EBC4u));  // 0018D2E4 movss xmm0, dword ptr [0x0083EBC4]
+    W32(c.eax + 0x90u, c.edx);  // 0018D2EC mov [eax+0x90], edx
+    c.ecx = R32(0x8CE214u);  // 0018D2F2 mov ecx, [0x008CE214]
+    W32(c.eax + 0x10u, c.ecx);  // 0018D2F8 mov [eax+0x10], ecx
+    c.edx = R32(0x922EA8u);  // 0018D2FB mov edx, [0x00922EA8]
+    W32(c.eax + 0x18u, c.edx);  // 0018D301 mov [eax+0x18], edx
+    c.ecx = R32(0x922EA8u);  // 0018D304 mov ecx, [0x00922EA8]
+    W32(c.eax + 0x1Cu, c.ecx);  // 0018D30A mov [eax+0x1C], ecx
+    c.edx = R32(0x8CE22Cu);  // 0018D30D mov edx, [0x008CE22C]
+    W32(c.eax + 0x4u, c.edx);  // 0018D313 mov [eax+0x04], edx
+    c.ecx = R32(0x8CF2ACu);  // 0018D316 mov ecx, [0x008CF2AC]
+    W32(c.eax + 0x8u, c.ecx);  // 0018D31C mov [eax+0x08], ecx
+    W32(c.esp, c.xmm[0].u[0]);  // 0018D31F movss [esp], xmm0
+    c.ecx = R32(c.esp);  // 0018D324 mov ecx, [esp]
+    LoadSS(c, 0, R32(0x825CA8u));  // 0018D327 movss xmm0, dword ptr [0x00825CA8]
+    c.edx = c.eax + 0x30u;  // 0018D32F lea edx, [eax+0x30]
+    W32(c.edx, c.ecx);  // 0018D332 mov [edx], ecx
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 0018D334 movss [esp+0x04], xmm0
+    c.ecx = R32(c.esp + 0x4u);  // 0018D33A mov ecx, [esp+0x04]
+    LoadSS(c, 0, R32(0x83F01Cu));  // 0018D33E movss xmm0, dword ptr [0x0083F01C]
+    W32(c.edx + 0x4u, c.ecx);  // 0018D346 mov [edx+0x04], ecx
+    W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 0018D349 movss [esp+0x08], xmm0
+    c.ecx = R32(c.esp + 0x8u);  // 0018D34F mov ecx, [esp+0x08]
+    W32(c.edx + 0x8u, c.ecx);  // 0018D353 mov [edx+0x08], ecx
+    c.edx = R32(0x8CE28Cu);  // 0018D356 mov edx, [0x008CE28C]
+    W32(c.eax + 0xCu, c.edx);  // 0018D35C mov [eax+0x0C], edx
+    W32(c.eax + 0x20u, 0x3798B4u);  // 0018D35F mov dword ptr [eax+0x20], 0x3798B4
+    c.esp = c.esp + 0xCu;  // 0018D366 add esp, 0x0C
+    return Ret(c);  // 0018D369 ret
+}
+
+// BroScr_ShouldGoProne (001C24E0): (out, self): out = whether the actor should go prone: the enemy distance
+// ([0x922690]) against the prone range and the prone test 0x18d9b0
+void BroScr_ShouldGoProne(X86Context& c) {
+    Push(c, c.ecx);  // 001C24E0 push ecx
+    Push(c, c.esi);  // 001C24E1 push esi
+    c.esi = R32(c.esp + 0x10u);  // 001C24E2 mov esi, [esp+0x10]
+    Push(c, c.esi);  // 001C24E6 push esi
+    CallAt(c, R32(0x922690u), 0x001C24ED);  // 001C24E7 call [0x00922690]
+    FstpF_a2_r7(c, c.esp + 0x14u);  // 001C24ED fstp [esp+0x14]
+    c.eax = R32(c.esp + 0x14u);  // 001C24F1 mov eax, [esp+0x14]
+    W32(c.esp + 0x8u, c.eax);  // 001C24F5 mov [esp+0x08], eax
+    LoadSS(c, 0, R32(c.esp + 0x8u));  // 001C24F9 movss xmm0, dword ptr [esp+0x08]
+    c.esp = c.esp + 0x4u;  // 001C24FF add esp, 0x04
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[0].f[0], F(0x922EACu)));  // 001C2509 lahf
+    if (!EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 001C250D jp 0x001C251D
+        LoadSS(c, 0, R32(0x83EBECu));  // 001C250F movss xmm0, dword ptr [0x0083EBEC]
+        W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 001C2517 movss [esp+0x10], xmm0
+    }
+    c.ecx = R32(0x922EFCu);  // 001C251D mov ecx, [0x00922EFC]
+    c.edx = R32(c.ecx + 0x90u);  // 001C2523 mov edx, [ecx+0x90]
+    c.eax = R32(c.esp + 0x10u);  // 001C2529 mov eax, [esp+0x10]
+    W32(c.esp + 0x4u, c.edx);  // 001C252D mov [esp+0x04], edx
+    LoadSS(c, 0, R32(c.esp + 0x4u));  // 001C2531 movss xmm0, dword ptr [esp+0x04]
+    W32(c.esp + 0x10u, c.eax);  // 001C2537 mov [esp+0x10], eax
+    if (c.xmm[0].f[0] > F(c.esp + 0x10u)) {  // 001C2540 jbe 0x001C2549
+        c.eax = 0x1u;  // 001C2542 mov eax, 0x01
+        goto loc_001C254B;  // 001C2547 jmp 0x001C254B
+    }
+    c.eax = 0u;  // 001C2549 xor eax, eax
+loc_001C254B:
+    c.xmm[0].f[0] = float(int32_t(c.eax));  // 001C254B cvtsi2ss xmm0, eax
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[0].f[0], F(0x83EAFCu)));  // 001C2556 lahf
+    if (!EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 001C255A jp 0x001C25A0
+        c.ecx = R32(0x922EBCu);  // 001C255C mov ecx, [0x00922EBC]
+        Push(c, c.ecx);  // 001C2562 push ecx
+        c.ecx = R32(0x922EC4u);  // 001C2563 mov ecx, [0x00922EC4]
+        c.esp = c.esp - 0xCu;  // 001C2569 sub esp, 0x0C
+        c.edx = c.esp;  // 001C256C mov edx, esp
+        W32(c.edx, c.ecx);  // 001C256E mov [edx], ecx
+        c.ecx = R32(0x922EC8u);  // 001C2570 mov ecx, [0x00922EC8]
+        W32(c.edx + 0x4u, c.ecx);  // 001C2576 mov [edx+0x04], ecx
+        c.ecx = R32(0x922ECCu);  // 001C2579 mov ecx, [0x00922ECC]
+        c.eax = 0x738B1A5u;  // 001C257F mov eax, 0x738B1A5
+        Push(c, c.eax);  // 001C2584 push eax
+        Push(c, c.ecx);  // 001C2585 push ecx
+        W32(c.edx + 0x8u, c.ecx);  // 001C2586 mov [edx+0x08], ecx
+        c.eax = c.esp;  // 001C2589 mov eax, esp
+        c.edx = c.esp + 0x28u;  // 001C258B lea edx, [esp+0x28]
+        Push(c, c.edx);  // 001C258F push edx
+        W32(c.eax, c.esi);  // 001C2590 mov [eax], esi
+        CallAt(c, 0x001BA990, 0x001C2597);  // 001C2592 call 0x001BA990
+        SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001C2597 mov cl, byte ptr [eax]
+        c.esp = c.esp + 0x1Cu;  // 001C2599 add esp, 0x1C
+        if ((c.ecx & 0xFF) != 0) goto loc_001C25AD;  // 001C259E jnz 0x001C25AD
+    }
+    c.eax = R32(c.esp + 0xCu);  // 001C25A0 mov eax, [esp+0x0C]
+    W32(c.eax, 0x0u);  // 001C25A4 mov dword ptr [eax], 0x00
+    c.esi = Pop(c);  // 001C25AA pop esi
+    c.ecx = Pop(c);  // 001C25AB pop ecx
+    return Ret(c);  // 001C25AC ret
+loc_001C25AD:
+    c.eax = R32(c.esp + 0x20u);  // 001C25AD mov eax, [esp+0x20]
+    c.edx = R32(c.esp + 0x14u);  // 001C25B1 mov edx, [esp+0x14]
+    Push(c, c.eax);  // 001C25B5 push eax
+    c.eax = R32(c.esp + 0x1Cu);  // 001C25B6 mov eax, [esp+0x1C]
+    c.esp = c.esp - 0xCu;  // 001C25BA sub esp, 0x0C
+    c.ecx = c.esp;  // 001C25BD mov ecx, esp
+    W32(c.ecx, c.edx);  // 001C25BF mov [ecx], edx
+    c.edx = R32(c.esp + 0x2Cu);  // 001C25C1 mov edx, [esp+0x2C]
+    W32(c.ecx + 0x4u, c.eax);  // 001C25C5 mov [ecx+0x04], eax
+    Push(c, c.ecx);  // 001C25C8 push ecx
+    c.eax = c.esp;  // 001C25C9 mov eax, esp
+    W32(c.eax, c.esi);  // 001C25CB mov [eax], esi
+    c.esi = R32(c.esp + 0x20u);  // 001C25CD mov esi, [esp+0x20]
+    Push(c, c.esi);  // 001C25D1 push esi
+    W32(c.ecx + 0x8u, c.edx);  // 001C25D2 mov [ecx+0x08], edx
+    CallAt(c, 0x0018D9B0, 0x001C25DA);  // 001C25D5 call 0x0018D9B0
+    c.esp = c.esp + 0x18u;  // 001C25DA add esp, 0x18
+    c.eax = c.esi;  // 001C25DD mov eax, esi
+    c.esi = Pop(c);  // 001C25DF pop esi
+    c.ecx = Pop(c);  // 001C25E0 pop ecx
+    return Ret(c);  // 001C25E1 ret
+}
+
+// BroScr_SetDesiredPoseStandStop (001BFD80): (self): the desired pose stand: fields 0x8cb5047a and 0xccee5c1 set, the
+// pose applied (0x1a2260, [0x92274c]), and the turret threads 0x19d180 and 0x1b6a80 started
+void BroScr_SetDesiredPoseStandStop(X86Context& c) {
+    Push(c, c.ecx);  // 001BFD80 push ecx
+    Push(c, c.esi);  // 001BFD81 push esi
+    Push(c, c.edi);  // 001BFD82 push edi
+    c.edi = R32(c.esp + 0x10u);  // 001BFD83 mov edi, [esp+0x10]
+    Push(c, c.edi);  // 001BFD87 push edi
+    CallAt(c, 0x0011DB20, 0x001BFD8D);  // 001BFD88 call 0x0011DB20
+    c.esi = c.eax;  // 001BFD8D mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001BFD8F add esp, 0x04
+    if (c.esi == 0) {  // 001BFD94 jnz 0x001BFD9B
+        c.esi = 0x922E94u;  // 001BFD96 mov esi, 0x922E94
+    }
+    Push(c, 0x8CB5047Au);  // 001BFD9B push 0x8CB5047A
+    c.ecx = c.esi;  // 001BFDA0 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001BFDA7);  // 001BFDA2 call 0x0011DB70
+    if (c.eax == 0) {  // 001BFDA9 jnz 0x001BFDBD
+        c.eax = R32(0x922EB4u);  // 001BFDAB mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001BFDB0 push eax
+        Push(c, 0x8CB5047Au);  // 001BFDB1 push 0x8CB5047A
+        c.ecx = c.esi;  // 001BFDB6 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001BFDBD);  // 001BFDB8 call 0x0011EA10
+    }
+    W32(c.eax, 0x70B89A4u);  // 001BFDBD mov dword ptr [eax], 0x70B89A4
+    Push(c, c.ecx);  // 001BFDC3 push ecx
+    c.eax = c.esp;  // 001BFDC4 mov eax, esp
+    W32(c.eax, c.edi);  // 001BFDC6 mov [eax], edi
+    CallAt(c, 0x001A2260, 0x001BFDCD);  // 001BFDC8 call 0x001A2260
+    Push(c, c.edi);  // 001BFDCD push edi
+    CallAt(c, 0x0011DB20, 0x001BFDD3);  // 001BFDCE call 0x0011DB20
+    c.esi = c.eax;  // 001BFDD3 mov esi, eax
+    c.esp = c.esp + 0x8u;  // 001BFDD5 add esp, 0x08
+    if (c.esi == 0) {  // 001BFDDA jnz 0x001BFDE1
+        c.esi = 0x922E94u;  // 001BFDDC mov esi, 0x922E94
+    }
+    Push(c, 0xCCEE5C1u);  // 001BFDE1 push 0xCCEE5C1
+    c.ecx = c.esi;  // 001BFDE6 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001BFDED);  // 001BFDE8 call 0x0011DB70
+    if (c.eax == 0) {  // 001BFDEF jnz 0x001BFE03
+        c.eax = R32(0x922EB4u);  // 001BFDF1 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001BFDF6 push eax
+        Push(c, 0xCCEE5C1u);  // 001BFDF7 push 0xCCEE5C1
+        c.ecx = c.esi;  // 001BFDFC mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001BFE03);  // 001BFDFE call 0x0011EA10
+    }
+    Push(c, c.edi);  // 001BFE03 push edi
+    W32(c.eax, 0x385D90u);  // 001BFE04 mov dword ptr [eax], 0x385D90
+    CallAt(c, R32(0x92274Cu), 0x001BFE10);  // 001BFE0A call [0x0092274C]
+    c.esi = c.eax;  // 001BFE10 mov esi, eax
+    Push(c, c.esi);  // 001BFE12 push esi
+    W32(c.esp + 0x10u, c.esi);  // 001BFE13 mov [esp+0x10], esi
+    CallAt(c, R32(0x922214u), 0x001BFE1D);  // 001BFE17 call [0x00922214]
+    c.esp = c.esp + 0x8u;  // 001BFE1D add esp, 0x08
+    if (c.eax != 0) {  // 001BFE22 jz 0x001BFE62
+        c.eax = c.esp + 0x10u;  // 001BFE24 lea eax, [esp+0x10]
+        Push(c, c.eax);  // 001BFE28 push eax
+        Push(c, c.ecx);  // 001BFE29 push ecx
+        c.eax = c.esp;  // 001BFE2A mov eax, esp
+        Push(c, 0x19D180u);  // 001BFE2C push 0x19D180
+        Push(c, 0x0u);  // 001BFE31 push 0x00
+        Push(c, 0x0u);  // 001BFE33 push 0x00
+        Push(c, 0x0u);  // 001BFE35 push 0x00
+        Push(c, 0x0u);  // 001BFE37 push 0x00
+        W32(c.eax, c.esi);  // 001BFE39 mov [eax], esi
+        CallAt(c, 0x004B09E0, 0x001BFE40);  // 001BFE3B call 0x004B09E0
+        c.esp = c.esp + 0x1Cu;  // 001BFE40 add esp, 0x1C
+        c.ecx = c.esp + 0x8u;  // 001BFE43 lea ecx, [esp+0x08]
+        Push(c, c.ecx);  // 001BFE47 push ecx
+        Push(c, c.ecx);  // 001BFE48 push ecx
+        c.eax = c.esp;  // 001BFE49 mov eax, esp
+        Push(c, 0x1B6A80u);  // 001BFE4B push 0x1B6A80
+        Push(c, 0x0u);  // 001BFE50 push 0x00
+        Push(c, 0x0u);  // 001BFE52 push 0x00
+        Push(c, 0x0u);  // 001BFE54 push 0x00
+        Push(c, 0x0u);  // 001BFE56 push 0x00
+        W32(c.eax, c.edi);  // 001BFE58 mov [eax], edi
+        CallAt(c, 0x004B09E0, 0x001BFE5F);  // 001BFE5A call 0x004B09E0
+        c.esp = c.esp + 0x1Cu;  // 001BFE5F add esp, 0x1C
+    }
+    c.edi = Pop(c);  // 001BFE62 pop edi
+    c.esi = Pop(c);  // 001BFE63 pop esi
+    c.ecx = Pop(c);  // 001BFE64 pop ecx
+    return Ret(c);  // 001BFE65 ret
+}
+
+// BroScr_TurretPoseStand (001C28D0): (self): the desired pose stand: fields 0x8cb5047a and 0xccee5c1 set, the pose
+// applied (0x1a2260, [0x92274c]), and the turret threads 0x19d180 and 0x1b6a80 started
+void BroScr_TurretPoseStand(X86Context& c) {
+    Push(c, c.ecx);  // 001C28D0 push ecx
+    Push(c, c.esi);  // 001C28D1 push esi
+    Push(c, c.edi);  // 001C28D2 push edi
+    c.edi = R32(c.esp + 0x10u);  // 001C28D3 mov edi, [esp+0x10]
+    Push(c, c.edi);  // 001C28D7 push edi
+    CallAt(c, 0x0011DB20, 0x001C28DD);  // 001C28D8 call 0x0011DB20
+    c.esi = c.eax;  // 001C28DD mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001C28DF add esp, 0x04
+    if (c.esi == 0) {  // 001C28E4 jnz 0x001C28EB
+        c.esi = 0x922E94u;  // 001C28E6 mov esi, 0x922E94
+    }
+    Push(c, 0x8CB5047Au);  // 001C28EB push 0x8CB5047A
+    c.ecx = c.esi;  // 001C28F0 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001C28F7);  // 001C28F2 call 0x0011DB70
+    if (c.eax == 0) {  // 001C28F9 jnz 0x001C290D
+        c.eax = R32(0x922EB4u);  // 001C28FB mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001C2900 push eax
+        Push(c, 0x8CB5047Au);  // 001C2901 push 0x8CB5047A
+        c.ecx = c.esi;  // 001C2906 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001C290D);  // 001C2908 call 0x0011EA10
+    }
+    W32(c.eax, 0x70B89A4u);  // 001C290D mov dword ptr [eax], 0x70B89A4
+    Push(c, c.ecx);  // 001C2913 push ecx
+    c.eax = c.esp;  // 001C2914 mov eax, esp
+    W32(c.eax, c.edi);  // 001C2916 mov [eax], edi
+    CallAt(c, 0x001A2260, 0x001C291D);  // 001C2918 call 0x001A2260
+    Push(c, c.edi);  // 001C291D push edi
+    CallAt(c, 0x0011DB20, 0x001C2923);  // 001C291E call 0x0011DB20
+    c.esi = c.eax;  // 001C2923 mov esi, eax
+    c.esp = c.esp + 0x8u;  // 001C2925 add esp, 0x08
+    if (c.esi == 0) {  // 001C292A jnz 0x001C2931
+        c.esi = 0x922E94u;  // 001C292C mov esi, 0x922E94
+    }
+    Push(c, 0xCCEE5C1u);  // 001C2931 push 0xCCEE5C1
+    c.ecx = c.esi;  // 001C2936 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001C293D);  // 001C2938 call 0x0011DB70
+    if (c.eax == 0) {  // 001C293F jnz 0x001C2953
+        c.eax = R32(0x922EB4u);  // 001C2941 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001C2946 push eax
+        Push(c, 0xCCEE5C1u);  // 001C2947 push 0xCCEE5C1
+        c.ecx = c.esi;  // 001C294C mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001C2953);  // 001C294E call 0x0011EA10
+    }
+    Push(c, c.edi);  // 001C2953 push edi
+    W32(c.eax, 0x385D90u);  // 001C2954 mov dword ptr [eax], 0x385D90
+    CallAt(c, R32(0x92274Cu), 0x001C2960);  // 001C295A call [0x0092274C]
+    c.esi = c.eax;  // 001C2960 mov esi, eax
+    Push(c, c.esi);  // 001C2962 push esi
+    W32(c.esp + 0x10u, c.esi);  // 001C2963 mov [esp+0x10], esi
+    CallAt(c, R32(0x922214u), 0x001C296D);  // 001C2967 call [0x00922214]
+    c.esp = c.esp + 0x8u;  // 001C296D add esp, 0x08
+    if (c.eax != 0) {  // 001C2972 jz 0x001C29B2
+        c.eax = c.esp + 0x10u;  // 001C2974 lea eax, [esp+0x10]
+        Push(c, c.eax);  // 001C2978 push eax
+        Push(c, c.ecx);  // 001C2979 push ecx
+        c.eax = c.esp;  // 001C297A mov eax, esp
+        Push(c, 0x1B9770u);  // 001C297C push 0x1B9770
+        Push(c, 0x0u);  // 001C2981 push 0x00
+        Push(c, 0x0u);  // 001C2983 push 0x00
+        Push(c, 0x0u);  // 001C2985 push 0x00
+        Push(c, 0x0u);  // 001C2987 push 0x00
+        W32(c.eax, c.esi);  // 001C2989 mov [eax], esi
+        CallAt(c, 0x004B09E0, 0x001C2990);  // 001C298B call 0x004B09E0
+        c.esp = c.esp + 0x1Cu;  // 001C2990 add esp, 0x1C
+        c.ecx = c.esp + 0x8u;  // 001C2993 lea ecx, [esp+0x08]
+        Push(c, c.ecx);  // 001C2997 push ecx
+        Push(c, c.ecx);  // 001C2998 push ecx
+        c.eax = c.esp;  // 001C2999 mov eax, esp
+        Push(c, 0x1B9740u);  // 001C299B push 0x1B9740
+        Push(c, 0x0u);  // 001C29A0 push 0x00
+        Push(c, 0x0u);  // 001C29A2 push 0x00
+        Push(c, 0x0u);  // 001C29A4 push 0x00
+        Push(c, 0x0u);  // 001C29A6 push 0x00
+        W32(c.eax, c.edi);  // 001C29A8 mov [eax], edi
+        CallAt(c, 0x004B09E0, 0x001C29AF);  // 001C29AA call 0x004B09E0
+        c.esp = c.esp + 0x1Cu;  // 001C29AF add esp, 0x1C
+    }
+    c.edi = Pop(c);  // 001C29B2 pop edi
+    c.esi = Pop(c);  // 001C29B3 pop esi
+    c.ecx = Pop(c);  // 001C29B4 pop ecx
+    return Ret(c);  // 001C29B5 ret
+}
+
+// BroScr_AnimScript_ConcealmentCrouch (001DBA80): (self): the concealment crouch anim script: ends on 0x7b4e7f7, sets
+// up the anims and the combat timer (0x1d5e30), then runs the think 0x1d6a10 by name 0x826b74
+void BroScr_AnimScript_ConcealmentCrouch(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001DBA80 push 0xFFFFFFFF
+    Push(c, 0x371C48u);  // 001DBA82 push 0x371C48
+    c.eax = R32(c.fs_base);  // 001DBA87 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001DBA8D push eax
+    W32(c.fs_base, c.esp);  // 001DBA8E mov fs:[0x00000000], esp
+    Push(c, c.ecx);  // 001DBA95 push ecx
+    Push(c, c.esi);  // 001DBA96 push esi
+    c.esi = R32(c.esp + 0x18u);  // 001DBA97 mov esi, [esp+0x18]
+    Push(c, 0x7B4E7F7u);  // 001DBA9B push 0x7B4E7F7
+    Push(c, c.esi);  // 001DBAA0 push esi
+    CallAt(c, R32(0x922188u), 0x001DBAA7);  // 001DBAA1 call [0x00922188]
+    c.esp = c.esp + 0x8u;  // 001DBAA7 add esp, 0x08
+    c.eax = 0x2AA2FDB3u;  // 001DBAAA mov eax, 0x2AA2FDB3
+    Push(c, c.eax);  // 001DBAAF push eax
+    Push(c, c.ecx);  // 001DBAB0 push ecx
+    c.eax = c.esp;  // 001DBAB1 mov eax, esp
+    W32(c.eax, c.esi);  // 001DBAB3 mov [eax], esi
+    CallAt(c, 0x001A1F50, 0x001DBABA);  // 001DBAB5 call 0x001A1F50
+    c.esp = c.esp + 0x4u;  // 001DBABA add esp, 0x04
+    c.eax = c.esp;  // 001DBABD mov eax, esp
+    W32(c.eax, c.esi);  // 001DBABF mov [eax], esi
+    CallAt(c, 0x001A2260, 0x001DBAC6);  // 001DBAC1 call 0x001A2260
+    Push(c, c.esi);  // 001DBAC6 push esi
+    CallAt(c, R32(0x922DC0u), 0x001DBACD);  // 001DBAC7 call [0x00922DC0]
+    c.esp = c.esp + 0x8u;  // 001DBACD add esp, 0x08
+    if (c.eax == 0x19669CD9u) {  // 001DBAD5 jnz 0x001DBAFF
+        c.eax = 0xC1165808u;  // 001DBAD7 mov eax, 0xC1165808
+        Push(c, c.eax);  // 001DBADC push eax
+        Push(c, c.ecx);  // 001DBADD push ecx
+        c.ecx = c.esp;  // 001DBADE mov ecx, esp
+        W32(c.esp + 0xCu, c.esp);  // 001DBAE0 mov [esp+0x0C], esp
+        Push(c, 0x826928u);  // 001DBAE4 push 0x826928
+        CallAt(c, 0x0011EB50, 0x001DBAEE);  // 001DBAE9 call 0x0011EB50
+        Push(c, c.ecx);  // 001DBAEE push ecx
+        c.eax = c.esp;  // 001DBAEF mov eax, esp
+        W32(c.esp + 0x10u, c.esp);  // 001DBAF1 mov [esp+0x10], esp
+        W32(c.eax, c.esi);  // 001DBAF5 mov [eax], esi
+        CallAt(c, 0x001BB610, 0x001DBAFC);  // 001DBAF7 call 0x001BB610
+        c.esp = c.esp + 0xCu;  // 001DBAFC add esp, 0x0C
+    }
+    Push(c, c.ecx);  // 001DBAFF push ecx
+    c.eax = c.esp;  // 001DBB00 mov eax, esp
+    W32(c.esp + 0x8u, c.esp);  // 001DBB02 mov [esp+0x08], esp
+    W32(c.eax, c.esi);  // 001DBB06 mov [eax], esi
+    CallAt(c, 0x001D5E30, 0x001DBB0D);  // 001DBB08 call 0x001D5E30
+    c.esp = c.esp + 0x4u;  // 001DBB0D add esp, 0x04
+    c.eax = 0x385D90u;  // 001DBB10 mov eax, 0x385D90
+    Push(c, c.eax);  // 001DBB15 push eax
+    c.ecx = 0xC1165808u;  // 001DBB16 mov ecx, 0xC1165808
+    Push(c, c.ecx);  // 001DBB1B push ecx
+    Push(c, c.ecx);  // 001DBB1C push ecx
+    c.eax = c.esp;  // 001DBB1D mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 001DBB1F mov [esp+0x10], esp
+    W32(c.eax, c.esi);  // 001DBB23 mov [eax], esi
+    CallAt(c, 0x001A00C0, 0x001DBB2A);  // 001DBB25 call 0x001A00C0
+    c.esp = c.esp + 0xCu;  // 001DBB2A add esp, 0x0C
+    Push(c, 0x826B74u);  // 001DBB2D push 0x826B74
+    c.ecx = c.esp + 0x1Cu;  // 001DBB32 lea ecx, [esp+0x1C]
+    CallAt(c, 0x0011EB50, 0x001DBB3B);  // 001DBB36 call 0x0011EB50
+    Push(c, c.eax);  // 001DBB3B push eax
+    Push(c, c.ecx);  // 001DBB3C push ecx
+    c.eax = c.esp;  // 001DBB3D mov eax, esp
+    W32(c.esp + 0xCu, c.esp);  // 001DBB3F mov [esp+0x0C], esp
+    Push(c, 0x1D6A10u);  // 001DBB43 push 0x1D6A10
+    Push(c, 0x0u);  // 001DBB48 push 0x00
+    Push(c, 0x0u);  // 001DBB4A push 0x00
+    Push(c, 0x0u);  // 001DBB4C push 0x00
+    Push(c, 0x0u);  // 001DBB4E push 0x00
+    W32(c.esp + 0x2Cu, 0x0u);  // 001DBB50 mov dword ptr [esp+0x2C], 0x00
+    W32(c.eax, c.esi);  // 001DBB58 mov [eax], esi
+    CallAt(c, 0x0045B2B0, 0x001DBB5F);  // 001DBB5A call 0x0045B2B0
+    c.esp = c.esp + 0x1Cu;  // 001DBB5F add esp, 0x1C
+    c.ecx = c.esp + 0x18u;  // 001DBB62 lea ecx, [esp+0x18]
+    W32(c.esp + 0x10u, 0xFFFFFFFFu);  // 001DBB66 mov dword ptr [esp+0x10], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001DBB73);  // 001DBB6E call 0x0011D640
+    c.ecx = R32(c.esp + 0x8u);  // 001DBB73 mov ecx, [esp+0x08]
+    W32(c.fs_base, c.ecx);  // 001DBB77 mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001DBB7E pop esi
+    c.esp = c.esp + 0x10u;  // 001DBB7F add esp, 0x10
+    return Ret(c);  // 001DBB82 ret
+}
+
+// Bro__spawner_gmi__Allies_Death (0019B440): (self, attacker): the allies spawner death: the string at 0x7f5194 looked
+// up, and the mission fail thread (0x181f70) started when the player killed a friendly
+void Bro__spawner_gmi__Allies_Death(X86Context& c) {
+    c.esp = c.esp - 0x8u;  // 0019B440 sub esp, 0x08
+    Push(c, c.esi);  // 0019B443 push esi
+    Push(c, c.edi);  // 0019B444 push edi
+    c.eax = c.esp + 0xCu;  // 0019B445 lea eax, [esp+0x0C]
+    Push(c, 0x7F5194u);  // 0019B449 push 0x7F5194
+    Push(c, c.eax);  // 0019B44E push eax
+    CallAt(c, 0x0011D890, 0x0019B454);  // 0019B44F call 0x0011D890
+    c.eax = R32(c.eax);  // 0019B454 mov eax, [eax]
+    c.esi = R32(c.esp + 0x1Cu);  // 0019B456 mov esi, [esp+0x1C]
+    Push(c, c.eax);  // 0019B45A push eax
+    Push(c, 0x6730AE8u);  // 0019B45B push 0x6730AE8
+    Push(c, c.esi);  // 0019B460 push esi
+    CallAt(c, R32(0x9221C0u), 0x0019B467);  // 0019B461 call [0x009221C0]
+    c.edi = R32(c.esp + 0x2Cu);  // 0019B467 mov edi, [esp+0x2C]
+    Push(c, c.edi);  // 0019B46B push edi
+    CallAt(c, R32(0x922214u), 0x0019B472);  // 0019B46C call [0x00922214]
+    c.esp = c.esp + 0x18u;  // 0019B472 add esp, 0x18
+    if (c.eax == 0) goto loc_0019B532;  // 0019B477 jz 0x0019B532
+    if (c.edi != R32(0x9236DCu)) goto loc_0019B532;  // 0019B483 jnz 0x0019B532
+    Push(c, c.ecx);  // 0019B489 push ecx
+    c.eax = c.esp;  // 0019B48A mov eax, esp
+    c.ecx = c.esp + 0xFu;  // 0019B48C lea ecx, [esp+0x0F]
+    Push(c, c.ecx);  // 0019B490 push ecx
+    W32(c.eax, c.esi);  // 0019B491 mov [eax], esi
+    CallAt(c, 0x00191420, 0x0019B498);  // 0019B493 call 0x00191420
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0019B498 mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 0019B49A add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) {  // 0019B49F jz 0x0019B4B4
+        Push(c, c.ecx);  // 0019B4A1 push ecx
+        c.eax = c.esp;  // 0019B4A2 mov eax, esp
+        W32(c.eax, c.esi);  // 0019B4A4 mov [eax], esi
+        CallAt(c, 0x001913E0, 0x0019B4AB);  // 0019B4A6 call 0x001913E0
+        c.ecx = R32(c.eax);  // 0019B4AB mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 0019B4AD add esp, 0x04
+        if (c.ecx == 0) goto loc_0019B532;  // 0019B4B2 jz 0x0019B532
+    }
+    c.eax = R32(0x922EF8u);  // 0019B4B4 mov eax, [0x00922EF8]
+    if (int32_t(R32(c.eax + 0xDCu)) >= int32_t(0x4u)) goto loc_0019B519;  // 0019B4C0 jnl 0x0019B519
+    Push(c, c.esi);  // 0019B4C2 push esi
+    CallAt(c, R32(0x922CE8u), 0x0019B4C9);  // 0019B4C3 call [0x00922CE8]
+    c.ecx = R32(0x922EB4u);  // 0019B4C9 mov ecx, [0x00922EB4]
+    c.esp = c.esp + 0x4u;  // 0019B4CF add esp, 0x04
+    if (c.eax != c.ecx) {  // 0019B4D4 jz 0x0019B4E7
+        Push(c, c.esi);  // 0019B4D6 push esi
+        CallAt(c, R32(0x922CE8u), 0x0019B4DD);  // 0019B4D7 call [0x00922CE8]
+        c.esp = c.esp + 0x4u;  // 0019B4DD add esp, 0x04
+        if (c.eax == 0x36B1A5u) goto loc_0019B532;  // 0019B4E5 jz 0x0019B532
+    }
+    c.eax = R32(0x922EF8u);  // 0019B4E7 mov eax, [0x00922EF8]
+    if (c.eax != 0) {  // 0019B4EE jz 0x0019B4F5
+        c.eax = c.eax + 0x4u;  // 0019B4F0 add eax, 0x04
+        goto loc_0019B4F7;  // 0019B4F3 jmp 0x0019B4F7
+    }
+    c.eax = 0u;  // 0019B4F5 xor eax, eax
+loc_0019B4F7:
+    c.edx = R32(c.eax);  // 0019B4F7 mov edx, [eax]
+    Push(c, c.ecx);  // 0019B4F9 push ecx
+    c.ecx = c.esp;  // 0019B4FA mov ecx, esp
+    Push(c, 0x181F70u);  // 0019B4FC push 0x181F70
+    Push(c, 0x0u);  // 0019B501 push 0x00
+    Push(c, 0x0u);  // 0019B503 push 0x00
+    Push(c, 0x0u);  // 0019B505 push 0x00
+    Push(c, 0x0u);  // 0019B507 push 0x00
+    W32(c.ecx, c.edx);  // 0019B509 mov [ecx], edx
+    CallAt(c, 0x0011A910, 0x0019B510);  // 0019B50B call 0x0011A910
+    c.esp = c.esp + 0x18u;  // 0019B510 add esp, 0x18
+    c.edi = Pop(c);  // 0019B513 pop edi
+    c.esi = Pop(c);  // 0019B514 pop esi
+    c.esp = c.esp + 0x8u;  // 0019B515 add esp, 0x08
+    return Ret(c);  // 0019B518 ret
+loc_0019B519:
+    W32(c.eax + 0xF4u, 0x0u);  // 0019B519 mov dword ptr [eax+0xF4], 0x00
+    c.eax = R32(0x922EF8u);  // 0019B523 mov eax, [0x00922EF8]
+    W32(c.eax + 0xDCu, 0x0u);  // 0019B528 mov dword ptr [eax+0xDC], 0x00
+loc_0019B532:
+    c.edi = Pop(c);  // 0019B532 pop edi
+    c.esi = Pop(c);  // 0019B533 pop esi
+    c.esp = c.esp + 0x8u;  // 0019B534 add esp, 0x08
+    return Ret(c);  // 0019B537 ret
+}
+
+// BroScr_SetTargetnameFromOrigin (001A5830): (self): the targetname set from the origin string ([0x922b54]) and the
+// entity linked to the level slot of field 0x70b8a34 ([0x922928], [0x92216c])
+void BroScr_SetTargetnameFromOrigin(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001A5830 push 0xFFFFFFFF
+    Push(c, 0x37033Bu);  // 001A5832 push 0x37033B
+    c.eax = R32(c.fs_base);  // 001A5837 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001A583D push eax
+    W32(c.fs_base, c.esp);  // 001A583E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x10u;  // 001A5845 sub esp, 0x10
+    Push(c, c.esi);  // 001A5848 push esi
+    Push(c, c.edi);  // 001A5849 push edi
+    c.edi = R32(c.esp + 0x28u);  // 001A584A mov edi, [esp+0x28]
+    c.eax = c.esp + 0xCu;  // 001A584E lea eax, [esp+0x0C]
+    Push(c, c.edi);  // 001A5852 push edi
+    Push(c, c.eax);  // 001A5853 push eax
+    CallAt(c, R32(0x922B20u), 0x001A585A);  // 001A5854 call [0x00922B20]
+    c.edx = R32(c.eax);  // 001A585A mov edx, [eax]
+    Push(c, c.ecx);  // 001A585C push ecx
+    c.ecx = c.esp;  // 001A585D mov ecx, esp
+    W32(c.ecx, c.edx);  // 001A585F mov [ecx], edx
+    c.edx = R32(c.eax + 0x4u);  // 001A5861 mov edx, [eax+0x04]
+    c.eax = R32(c.eax + 0x8u);  // 001A5864 mov eax, [eax+0x08]
+    W32(c.ecx + 0x4u, c.edx);  // 001A5867 mov [ecx+0x04], edx
+    W32(c.ecx + 0x8u, c.eax);  // 001A586A mov [ecx+0x08], eax
+    c.ecx = c.esp + 0x34u;  // 001A586D lea ecx, [esp+0x34]
+    Push(c, 0x802464u);  // 001A5871 push 0x802464
+    Push(c, c.ecx);  // 001A5876 push ecx
+    CallAt(c, 0x0011A880, 0x001A587C);  // 001A5877 call 0x0011A880
+    c.esp = c.esp + 0x10u;  // 001A587C add esp, 0x10
+    c.ecx = c.esp;  // 001A587F mov ecx, esp
+    W32(c.esp + 0xCu, c.esp);  // 001A5881 mov [esp+0x0C], esp
+    Push(c, c.eax);  // 001A5885 push eax
+    W32(c.esp + 0x28u, 0x0u);  // 001A5886 mov dword ptr [esp+0x28], 0x00
+    CallAt(c, 0x0011D5E0, 0x001A5893);  // 001A588E call 0x0011D5E0
+    Push(c, c.edi);  // 001A5893 push edi
+    CallAt(c, R32(0x922B54u), 0x001A589A);  // 001A5894 call [0x00922B54]
+    c.esp = c.esp + 0x8u;  // 001A589A add esp, 0x08
+    c.ecx = c.esp + 0x28u;  // 001A589D lea ecx, [esp+0x28]
+    W32(c.esp + 0x20u, 0xFFFFFFFFu);  // 001A58A1 mov dword ptr [esp+0x20], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001A58AE);  // 001A58A9 call 0x0011D640
+    Push(c, c.edi);  // 001A58AE push edi
+    CallAt(c, 0x0011DB20, 0x001A58B4);  // 001A58AF call 0x0011DB20
+    c.esi = c.eax;  // 001A58B4 mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001A58B6 add esp, 0x04
+    if (c.esi == 0) {  // 001A58BB jnz 0x001A58C2
+        c.esi = 0x922E94u;  // 001A58BD mov esi, 0x922E94
+    }
+    Push(c, 0x70B8A34u);  // 001A58C2 push 0x70B8A34
+    c.ecx = c.esi;  // 001A58C7 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001A58CE);  // 001A58C9 call 0x0011DB70
+    if (c.eax == 0) {  // 001A58D0 jnz 0x001A58E4
+        c.eax = R32(0x922EC0u);  // 001A58D2 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 001A58D7 push eax
+        Push(c, 0x70B8A34u);  // 001A58D8 push 0x70B8A34
+        c.ecx = c.esi;  // 001A58DD mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001A58E4);  // 001A58DF call 0x0011EA10
+    }
+    Push(c, 0xCu);  // 001A58E4 push 0x0C
+    W32(c.eax, 0x1u);  // 001A58E6 mov dword ptr [eax], 0x01
+    CallAt(c, R32(0x922928u), 0x001A58F2);  // 001A58EC call [0x00922928]
+    c.esp = c.esp + 0x4u;  // 001A58F2 add esp, 0x04
+    if (c.eax != 0) {  // 001A58F7 jz 0x001A590B
+        W32(c.eax, 0x7F5BA0u);  // 001A58F9 mov dword ptr [eax], 0x7F5BA0
+        W32(c.eax + 0x4u, 0x19A150u);  // 001A58FF mov dword ptr [eax+0x04], 0x19A150
+        W32(c.eax + 0x8u, c.edi);  // 001A5906 mov [eax+0x08], edi
+        goto loc_001A590D;  // 001A5909 jmp 0x001A590D
+    }
+    c.eax = 0u;  // 001A590B xor eax, eax
+loc_001A590D:
+    Push(c, 0x0u);  // 001A590D push 0x00
+    Push(c, c.eax);  // 001A590F push eax
+    Push(c, c.edi);  // 001A5910 push edi
+    Push(c, 0x0u);  // 001A5911 push 0x00
+    Push(c, 0x0u);  // 001A5913 push 0x00
+    Push(c, 0x0u);  // 001A5915 push 0x00
+    CallAt(c, R32(0x92216Cu), 0x001A591D);  // 001A5917 call [0x0092216C]
+    c.ecx = R32(c.esp + 0x30u);  // 001A591D mov ecx, [esp+0x30]
+    c.esp = c.esp + 0x18u;  // 001A5921 add esp, 0x18
+    c.edi = Pop(c);  // 001A5924 pop edi
+    W32(c.fs_base, c.ecx);  // 001A5925 mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001A592C pop esi
+    c.esp = c.esp + 0x1Cu;  // 001A592D add esp, 0x1C
+    return Ret(c);  // 001A5930 ret
+}
+
+// BroScr_MeleeAttackAnim (001C7AD0): (self): the melee attack anim: anim string set (0x1c70a0), the anim played
+// ([0x9225e4]) with note tracks (0x1ada20), fields 0x2afa5406 and 0xccee5c1 set
+void BroScr_MeleeAttackAnim(X86Context& c) {
+    Push(c, c.ecx);  // 001C7AD0 push ecx
+    Push(c, c.esi);  // 001C7AD1 push esi
+    Push(c, c.edi);  // 001C7AD2 push edi
+    Push(c, c.ecx);  // 001C7AD3 push ecx
+    c.ecx = c.esp;  // 001C7AD4 mov ecx, esp
+    W32(c.esp + 0xCu, c.esp);  // 001C7AD6 mov [esp+0x0C], esp
+    Push(c, 0x8267C0u);  // 001C7ADA push 0x8267C0
+    CallAt(c, 0x0011EB50, 0x001C7AE4);  // 001C7ADF call 0x0011EB50
+    c.esi = R32(c.esp + 0x14u);  // 001C7AE4 mov esi, [esp+0x14]
+    Push(c, c.ecx);  // 001C7AE8 push ecx
+    c.eax = c.esp;  // 001C7AE9 mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 001C7AEB mov [esp+0x10], esp
+    W32(c.eax, c.esi);  // 001C7AEF mov [eax], esi
+    CallAt(c, 0x001C70A0, 0x001C7AF6);  // 001C7AF1 call 0x001C70A0
+    c.eax = R32(0x8CD7DCu);  // 001C7AF6 mov eax, [0x008CD7DC]
+    c.ecx = R32(0x8CE9D0u);  // 001C7AFB mov ecx, [0x008CE9D0]
+    Push(c, 0x0u);  // 001C7B01 push 0x00
+    Push(c, 0x3F800000u);  // 001C7B03 push 0x3F800000
+    Push(c, 0x3DCCCCCDu);  // 001C7B08 push 0x3DCCCCCD
+    Push(c, 0x3F800000u);  // 001C7B0D push 0x3F800000
+    Push(c, c.eax);  // 001C7B12 push eax
+    Push(c, c.ecx);  // 001C7B13 push ecx
+    Push(c, 0xCC615B7Eu);  // 001C7B14 push 0xCC615B7E
+    Push(c, c.esi);  // 001C7B19 push esi
+    CallAt(c, R32(0x9225E4u), 0x001C7B20);  // 001C7B1A call [0x009225E4]
+    c.esp = c.esp + 0x24u;  // 001C7B20 add esp, 0x24
+    c.ecx = c.esp;  // 001C7B23 mov ecx, esp
+    W32(c.esp + 0x14u, c.esp);  // 001C7B25 mov [esp+0x14], esp
+    Push(c, 0x922E90u);  // 001C7B29 push 0x922E90
+    CallAt(c, 0x0011D5E0, 0x001C7B33);  // 001C7B2E call 0x0011D5E0
+    Push(c, 0x18DA00u);  // 001C7B33 push 0x18DA00
+    c.eax = 0xCC615B7Eu;  // 001C7B38 mov eax, 0xCC615B7E
+    Push(c, c.eax);  // 001C7B3D push eax
+    Push(c, c.ecx);  // 001C7B3E push ecx
+    c.eax = c.esp;  // 001C7B3F mov eax, esp
+    c.edx = c.esp + 0x20u;  // 001C7B41 lea edx, [esp+0x20]
+    W32(c.esp + 0x18u, c.esp);  // 001C7B45 mov [esp+0x18], esp
+    Push(c, c.edx);  // 001C7B49 push edx
+    W32(c.eax, c.esi);  // 001C7B4A mov [eax], esi
+    CallAt(c, 0x001ADA20, 0x001C7B51);  // 001C7B4C call 0x001ADA20
+    c.esp = c.esp + 0x14u;  // 001C7B51 add esp, 0x14
+    c.ecx = c.esp + 0x10u;  // 001C7B54 lea ecx, [esp+0x10]
+    CallAt(c, 0x0011D640, 0x001C7B5D);  // 001C7B58 call 0x0011D640
+    Push(c, c.esi);  // 001C7B5D push esi
+    CallAt(c, 0x0011DB20, 0x001C7B63);  // 001C7B5E call 0x0011DB20
+    c.edi = c.eax;  // 001C7B63 mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001C7B65 add esp, 0x04
+    if (c.edi == 0) {  // 001C7B6A jnz 0x001C7B71
+        c.edi = 0x922E94u;  // 001C7B6C mov edi, 0x922E94
+    }
+    Push(c, 0x2AFA5406u);  // 001C7B71 push 0x2AFA5406
+    c.ecx = c.edi;  // 001C7B76 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001C7B7D);  // 001C7B78 call 0x0011DB70
+    if (c.eax == 0) {  // 001C7B7F jnz 0x001C7B93
+        c.eax = R32(0x922EB4u);  // 001C7B81 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001C7B86 push eax
+        Push(c, 0x2AFA5406u);  // 001C7B87 push 0x2AFA5406
+        c.ecx = c.edi;  // 001C7B8C mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001C7B93);  // 001C7B8E call 0x0011EA10
+    }
+    Push(c, c.esi);  // 001C7B93 push esi
+    W32(c.eax, 0x7151174u);  // 001C7B94 mov dword ptr [eax], 0x7151174
+    CallAt(c, 0x0011DB20, 0x001C7B9F);  // 001C7B9A call 0x0011DB20
+    c.esi = c.eax;  // 001C7B9F mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001C7BA1 add esp, 0x04
+    if (c.esi == 0) {  // 001C7BA6 jnz 0x001C7BAD
+        c.esi = 0x922E94u;  // 001C7BA8 mov esi, 0x922E94
+    }
+    Push(c, 0xCCEE5C1u);  // 001C7BAD push 0xCCEE5C1
+    c.ecx = c.esi;  // 001C7BB2 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001C7BB9);  // 001C7BB4 call 0x0011DB70
+    if (c.eax == 0) {  // 001C7BBB jnz 0x001C7BCF
+        c.eax = R32(0x922EB4u);  // 001C7BBD mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001C7BC2 push eax
+        Push(c, 0xCCEE5C1u);  // 001C7BC3 push 0xCCEE5C1
+        c.ecx = c.esi;  // 001C7BC8 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001C7BCF);  // 001C7BCA call 0x0011EA10
+    }
+    c.edi = Pop(c);  // 001C7BCF pop edi
+    W32(c.eax, 0x385D90u);  // 001C7BD0 mov dword ptr [eax], 0x385D90
+    c.esi = Pop(c);  // 001C7BD6 pop esi
+    c.ecx = Pop(c);  // 001C7BD7 pop ecx
+    return Ret(c);  // 001C7BD8 ret
+}
+
+// BroScr_DropWeapon (001AD910): (self): drop weapon: when it has one ([0x922d90], [0x922d30]), its model detached
+// ([0x9226f0]) and dropped, then the weapon thread 0x184090 and 0x1ad3f0
+void BroScr_DropWeapon(X86Context& c) {
+    c.eax = R32(c.fs_base);  // 001AD910 mov eax, fs:[0x00000000]
+    Push(c, 0xFFFFFFFFu);  // 001AD916 push 0xFFFFFFFF
+    Push(c, 0x3708F2u);  // 001AD918 push 0x3708F2
+    Push(c, c.eax);  // 001AD91D push eax
+    W32(c.fs_base, c.esp);  // 001AD91E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 001AD925 sub esp, 0x08
+    Push(c, c.esi);  // 001AD928 push esi
+    c.esi = R32(c.esp + 0x1Cu);  // 001AD929 mov esi, [esp+0x1C]
+    Push(c, c.edi);  // 001AD92D push edi
+    Push(c, c.esi);  // 001AD92E push esi
+    CallAt(c, R32(0x922D90u), 0x001AD935);  // 001AD92F call [0x00922D90]
+    c.esp = c.esp + 0x4u;  // 001AD935 add esp, 0x04
+    if (c.eax == 0) goto loc_001AD9F0;  // 001AD93A jz 0x001AD9F0
+    Push(c, c.esi);  // 001AD940 push esi
+    CallAt(c, R32(0x922D30u), 0x001AD947);  // 001AD941 call [0x00922D30]
+    c.esp = c.esp + 0x4u;  // 001AD947 add esp, 0x04
+    if (int32_t(c.eax) == 0) goto loc_001AD9F0;  // 001AD94C jbe 0x001AD9F0
+    Push(c, 0x32u);  // 001AD952 push 0x32
+    CallAt(c, R32(0x92222Cu), 0x001AD95A);  // 001AD954 call [0x0092222C]
+    c.eax = c.eax + 0x4Bu;  // 001AD95A add eax, 0x4B
+    Push(c, c.esi);  // 001AD95D push esi
+    W32(c.esp + 0x10u, c.eax);  // 001AD95E mov [esp+0x10], eax
+    CallAt(c, R32(0x922D30u), 0x001AD968);  // 001AD962 call [0x00922D30]
+    Push(c, c.eax);  // 001AD968 push eax
+    CallAt(c, R32(0x922A28u), 0x001AD96F);  // 001AD969 call [0x00922A28]
+    c.esp = c.esp + 0xCu;  // 001AD96F add esp, 0x0C
+    Push(c, c.eax);  // 001AD972 push eax
+    c.ecx = c.esp + 0x24u;  // 001AD973 lea ecx, [esp+0x24]
+    CallAt(c, 0x0011EB50, 0x001AD97C);  // 001AD977 call 0x0011EB50
+    Push(c, c.ecx);  // 001AD97C push ecx
+    c.eax = c.esp;  // 001AD97D mov eax, esp
+    W32(c.esp + 0x1Cu, 0x0u);  // 001AD97F mov dword ptr [esp+0x1C], 0x00
+    W32(c.esp + 0x10u, c.esp);  // 001AD987 mov [esp+0x10], esp
+    W32(c.eax, c.esi);  // 001AD98B mov [eax], esi
+    CallAt(c, 0x00196060, 0x001AD992);  // 001AD98D call 0x00196060
+    { uint32_t ea = (uint32_t)(c.esp + 0xCu); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 001AD992 fild [esp+0x0C]
+    c.eax = R32(c.eax);  // 001AD996 mov eax, [eax]
+    c.edx = c.esp + 0x24u;  // 001AD998 lea edx, [esp+0x24]
+    FstpF_a2_r7(c, c.esp + 0xCu);  // 001AD99C fstp [esp+0x0C]
+    c.ecx = R32(c.esp + 0xCu);  // 001AD9A0 mov ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 001AD9A4 push ecx
+    Push(c, c.eax);  // 001AD9A5 push eax
+    Push(c, c.edx);  // 001AD9A6 push edx
+    Push(c, c.esi);  // 001AD9A7 push esi
+    CallAt(c, R32(0x9226F0u), 0x001AD9AE);  // 001AD9A8 call [0x009226F0]
+    c.esp = c.esp + 0x14u;  // 001AD9AE add esp, 0x14
+    c.ecx = c.esp + 0x20u;  // 001AD9B1 lea ecx, [esp+0x20]
+    c.edi = c.eax;  // 001AD9B5 mov edi, eax
+    W32(c.esp + 0x18u, 0xFFFFFFFFu);  // 001AD9B7 mov dword ptr [esp+0x18], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001AD9C4);  // 001AD9BF call 0x0011D640
+    Push(c, c.edi);  // 001AD9C4 push edi
+    CallAt(c, R32(0x922214u), 0x001AD9CB);  // 001AD9C5 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 001AD9CB add esp, 0x04
+    if (c.eax == 0) goto loc_001AD9F0;  // 001AD9D0 jz 0x001AD9F0
+    Push(c, c.ecx);  // 001AD9D2 push ecx
+    c.eax = c.esp;  // 001AD9D3 mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 001AD9D5 mov [esp+0x10], esp
+    Push(c, 0x184090u);  // 001AD9D9 push 0x184090
+    Push(c, 0x0u);  // 001AD9DE push 0x00
+    Push(c, 0x0u);  // 001AD9E0 push 0x00
+    Push(c, 0x0u);  // 001AD9E2 push 0x00
+    Push(c, 0x0u);  // 001AD9E4 push 0x00
+    W32(c.eax, c.edi);  // 001AD9E6 mov [eax], edi
+    CallAt(c, 0x0011B4D0, 0x001AD9ED);  // 001AD9E8 call 0x0011B4D0
+    c.esp = c.esp + 0x18u;  // 001AD9ED add esp, 0x18
+loc_001AD9F0:
+    c.eax = 0x36B1A5u;  // 001AD9F0 mov eax, 0x36B1A5
+    Push(c, c.eax);  // 001AD9F5 push eax
+    Push(c, c.ecx);  // 001AD9F6 push ecx
+    c.eax = c.esp;  // 001AD9F7 mov eax, esp
+    W32(c.esp + 0x14u, c.esp);  // 001AD9F9 mov [esp+0x14], esp
+    W32(c.eax, c.esi);  // 001AD9FD mov [eax], esi
+    CallAt(c, 0x001AD3F0, 0x001ADA04);  // 001AD9FF call 0x001AD3F0
+    c.ecx = R32(c.esp + 0x18u);  // 001ADA04 mov ecx, [esp+0x18]
+    c.esp = c.esp + 0x8u;  // 001ADA08 add esp, 0x08
+    c.edi = Pop(c);  // 001ADA0B pop edi
+    W32(c.fs_base, c.ecx);  // 001ADA0C mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001ADA13 pop esi
+    c.esp = c.esp + 0x14u;  // 001ADA14 add esp, 0x14
+    return Ret(c);  // 001ADA17 ret
+}
+
+// BroScr_CoverCrouchIdleTwitch (001B7060): (self): cover crouch idle twitch: orient mode, a random pick (under 50) of
+// two twitch anims, the anim played with note tracks
+void BroScr_CoverCrouchIdleTwitch(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, 0xFFFFFFFFu);  // 001B7060 push 0xFFFFFFFF
+    Push(c, 0x370F20u);  // 001B7062 push 0x370F20
+    c.eax = R32(c.fs_base);  // 001B7067 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001B706D push eax
+    W32(c.fs_base, c.esp);  // 001B706E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 001B7075 sub esp, 0x08
+    Push(c, c.esi);  // 001B7078 push esi
+    c.esi = R32(c.esp + 0x1Cu);  // 001B7079 mov esi, [esp+0x1C]
+    Push(c, c.edi);  // 001B707D push edi
+    Push(c, c.ecx);  // 001B707E push ecx
+    c.eax = c.esp;  // 001B707F mov eax, esp
+    W32(c.eax, c.esi);  // 001B7081 mov [eax], esi
+    c.eax = c.esp + 0xCu;  // 001B7083 lea eax, [esp+0x0C]
+    W32(c.esp + 0xCu, c.esp);  // 001B7087 mov [esp+0x0C], esp
+    Push(c, c.eax);  // 001B708B push eax
+    CallAt(c, 0x00184310, 0x001B7091);  // 001B708C call 0x00184310
+    c.esp = c.esp + 0x8u;  // 001B7091 add esp, 0x08
+    Push(c, 0x83ADFCu);  // 001B7094 push 0x83ADFC
+    c.ecx = c.esp + 0x24u;  // 001B7099 lea ecx, [esp+0x24]
+    CallAt(c, 0x0011EB50, 0x001B70A2);  // 001B709D call 0x0011EB50
+    c.ecx = R32(c.esp + 0x8u);  // 001B70A2 mov ecx, [esp+0x08]
+    Push(c, 0x0u);  // 001B70A6 push 0x00
+    Push(c, c.ecx);  // 001B70A8 push ecx
+    c.edx = c.esp + 0x28u;  // 001B70A9 lea edx, [esp+0x28]
+    Push(c, c.edx);  // 001B70AD push edx
+    Push(c, c.esi);  // 001B70AE push esi
+    W32(c.esp + 0x28u, 0x0u);  // 001B70AF mov dword ptr [esp+0x28], 0x00
+    CallAt(c, R32(0x922740u), 0x001B70BD);  // 001B70B7 call [0x00922740]
+    c.esp = c.esp + 0x10u;  // 001B70BD add esp, 0x10
+    c.ecx = c.esp + 0x20u;  // 001B70C0 lea ecx, [esp+0x20]
+    W32(c.esp + 0x18u, 0xFFFFFFFFu);  // 001B70C4 mov dword ptr [esp+0x18], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001B70D1);  // 001B70CC call 0x0011D640
+    Push(c, 0x64u);  // 001B70D1 push 0x64
+    CallAt(c, R32(0x92222Cu), 0x001B70D9);  // 001B70D3 call [0x0092222C]
+    Push(c, 0x3E4CCCCDu);  // 001B70D9 push 0x3E4CCCCD
+    c.edi = c.eax;  // 001B70DE mov edi, eax
+    CallAt(c, R32(0x922230u), 0x001B70E6);  // 001B70E0 call [0x00922230]
+    c.ecx = R32(0x8CD7DCu);  // 001B70E6 mov ecx, [0x008CD7DC]
+    c.edx = R32(0x8CE8BCu);  // 001B70EC mov edx, [0x008CE8BC]
+    c.esp = c.esp + 0x8u;  // 001B70F2 add esp, 0x08
+    c.eax = 0u;  // 001B70F5 xor eax, eax
+    SetLow8(c.eax, (int32_t(c.edi) < int32_t(0x32u)) ? 1u : 0u);  // 001B70FA setl al
+    { uint32_t ea = (uint32_t)(0x83EC18u); double s = (double)kernel::G<float>(ea); double d = ST_a2_r7(c, 0); ST_a2_r7(c, 0) = x87_prec(c, (d + s)); }  // 001B70FD fadd [0x0083EC18]
+    Push(c, 0x1u);  // 001B7103 push 0x01
+    FstpF_a2_r7(c, c.esp + 0x24u);  // 001B7105 fstp [esp+0x24]
+    ua = c.eax;
+    c.eax = R32(c.esp + 0x24u);  // 001B710B mov eax, [esp+0x24]
+    Push(c, c.eax);  // 001B710F push eax
+    Push(c, 0x3DCCCCCDu);  // 001B7110 push 0x3DCCCCCD
+    Push(c, 0x3F800000u);  // 001B7115 push 0x3F800000
+    Push(c, c.ecx);  // 001B711A push ecx
+    if (ua == 0) {  // 001B711B jnz 0x001B7123
+        c.edx = R32(0x8CE8C8u);  // 001B711D mov edx, [0x008CE8C8]
+    }
+    Push(c, c.edx);  // 001B7123 push edx
+    Push(c, 0x54E3B2B6u);  // 001B7124 push 0x54E3B2B6
+    Push(c, c.esi);  // 001B7129 push esi
+    CallAt(c, R32(0x9225E4u), 0x001B7130);  // 001B712A call [0x009225E4]
+    c.esp = c.esp + 0x20u;  // 001B7130 add esp, 0x20
+    Push(c, c.ecx);  // 001B7133 push ecx
+    c.ecx = c.esp;  // 001B7134 mov ecx, esp
+    W32(c.esp + 0x24u, c.esp);  // 001B7136 mov [esp+0x24], esp
+    Push(c, 0x922E90u);  // 001B713A push 0x922E90
+    CallAt(c, 0x0011D5E0, 0x001B7144);  // 001B713F call 0x0011D5E0
+    Push(c, 0x0u);  // 001B7144 push 0x00
+    c.eax = 0x54E3B2B6u;  // 001B7146 mov eax, 0x54E3B2B6
+    Push(c, c.eax);  // 001B714B push eax
+    Push(c, c.ecx);  // 001B714C push ecx
+    c.eax = c.esp;  // 001B714D mov eax, esp
+    W32(c.eax, c.esi);  // 001B714F mov [eax], esi
+    c.eax = c.esp + 0x1Cu;  // 001B7151 lea eax, [esp+0x1C]
+    W32(c.esp + 0x30u, c.esp);  // 001B7155 mov [esp+0x30], esp
+    Push(c, c.eax);  // 001B7159 push eax
+    CallAt(c, 0x001ADA20, 0x001B715F);  // 001B715A call 0x001ADA20
+    c.esp = c.esp + 0x14u;  // 001B715F add esp, 0x14
+    c.ecx = c.esp + 0xCu;  // 001B7162 lea ecx, [esp+0x0C]
+    CallAt(c, 0x0011D640, 0x001B716B);  // 001B7166 call 0x0011D640
+    c.ecx = R32(c.esp + 0x10u);  // 001B716B mov ecx, [esp+0x10]
+    c.edi = Pop(c);  // 001B716F pop edi
+    W32(c.fs_base, c.ecx);  // 001B7170 mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001B7177 pop esi
+    c.esp = c.esp + 0x14u;  // 001B7178 add esp, 0x14
+    return Ret(c);  // 001B717B ret
+}
+
+// BroScr_MgWaitNewUser (0019A400): (self, turret): waits for a new turret user: field 0x7b1e85ba tested and set, the
+// turret waited for (0x18e960), then notifies the string 0x7fff6c
+void BroScr_MgWaitNewUser(X86Context& c) {
+    Push(c, c.ebx);  // 0019A400 push ebx
+    c.ebx = R32(c.esp + 0x8u);  // 0019A401 mov ebx, [esp+0x08]
+    Push(c, c.esi);  // 0019A405 push esi
+    Push(c, c.edi);  // 0019A406 push edi
+    Push(c, c.ebx);  // 0019A407 push ebx
+    CallAt(c, 0x0011DB20, 0x0019A40D);  // 0019A408 call 0x0011DB20
+    c.esi = c.eax;  // 0019A40D mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0019A40F add esp, 0x04
+    if (c.esi == 0) {  // 0019A414 jnz 0x0019A41B
+        c.esi = 0x922E94u;  // 0019A416 mov esi, 0x922E94
+    }
+    Push(c, 0x7B1E85BAu);  // 0019A41B push 0x7B1E85BA
+    c.ecx = c.esi;  // 0019A420 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0019A427);  // 0019A422 call 0x0011DB70
+    if (c.eax == 0) {  // 0019A429 jnz 0x0019A43D
+        c.eax = R32(0x922EC0u);  // 0019A42B mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0019A430 push eax
+        Push(c, 0x7B1E85BAu);  // 0019A431 push 0x7B1E85BA
+        c.ecx = c.esi;  // 0019A436 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0019A43D);  // 0019A438 call 0x0011EA10
+    }
+    if (R32(c.eax) == 0x0u) {  // 0019A440 jnz 0x0019A4FB
+        c.edi = R32(c.esp + 0x14u);  // 0019A446 mov edi, [esp+0x14]
+        Push(c, c.ecx);  // 0019A44A push ecx
+        c.eax = c.esp;  // 0019A44B mov eax, esp
+        W32(c.eax, c.edi);  // 0019A44D mov [eax], edi
+        CallAt(c, 0x0018E960, 0x0019A454);  // 0019A44F call 0x0018E960
+        Push(c, c.ebx);  // 0019A454 push ebx
+        W8(c.eax, uint8_t(0x1u));  // 0019A455 mov byte ptr [eax], 0x01
+        CallAt(c, 0x0011DB20, 0x0019A45D);  // 0019A458 call 0x0011DB20
+        c.esi = c.eax;  // 0019A45D mov esi, eax
+        c.esp = c.esp + 0x8u;  // 0019A45F add esp, 0x08
+        if (c.esi == 0) {  // 0019A464 jnz 0x0019A46B
+            c.esi = 0x922E94u;  // 0019A466 mov esi, 0x922E94
+        }
+        Push(c, 0x7B1E85BAu);  // 0019A46B push 0x7B1E85BA
+        c.ecx = c.esi;  // 0019A470 mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x0019A477);  // 0019A472 call 0x0011DB70
+        if (c.eax == 0) {  // 0019A479 jnz 0x0019A48D
+            c.eax = R32(0x922EC0u);  // 0019A47B mov eax, [0x00922EC0]
+            Push(c, c.eax);  // 0019A480 push eax
+            Push(c, 0x7B1E85BAu);  // 0019A481 push 0x7B1E85BA
+            c.ecx = c.esi;  // 0019A486 mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x0019A48D);  // 0019A488 call 0x0011EA10
+        }
+        W32(c.eax, 0x1u);  // 0019A48D mov dword ptr [eax], 0x01
+        c.eax = 0x6730AE8u;  // 0019A493 mov eax, 0x6730AE8
+        Push(c, c.eax);  // 0019A498 push eax
+        Push(c, c.ecx);  // 0019A499 push ecx
+        c.eax = c.esp;  // 0019A49A mov eax, esp
+        W32(c.eax, c.edi);  // 0019A49C mov [eax], edi
+        CallAt(c, 0x0011E570, 0x0019A4A3);  // 0019A49E call 0x0011E570
+        Push(c, c.ebx);  // 0019A4A3 push ebx
+        CallAt(c, 0x0011DB20, 0x0019A4A9);  // 0019A4A4 call 0x0011DB20
+        c.esi = c.eax;  // 0019A4A9 mov esi, eax
+        c.esp = c.esp + 0xCu;  // 0019A4AB add esp, 0x0C
+        if (c.esi == 0) {  // 0019A4B0 jnz 0x0019A4B7
+            c.esi = 0x922E94u;  // 0019A4B2 mov esi, 0x922E94
+        }
+        Push(c, 0x7B1E85BAu);  // 0019A4B7 push 0x7B1E85BA
+        c.ecx = c.esi;  // 0019A4BC mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x0019A4C3);  // 0019A4BE call 0x0011DB70
+        if (c.eax == 0) {  // 0019A4C5 jnz 0x0019A4D9
+            c.eax = R32(0x922EC0u);  // 0019A4C7 mov eax, [0x00922EC0]
+            Push(c, c.eax);  // 0019A4CC push eax
+            Push(c, 0x7B1E85BAu);  // 0019A4CD push 0x7B1E85BA
+            c.ecx = c.esi;  // 0019A4D2 mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x0019A4D9);  // 0019A4D4 call 0x0011EA10
+        }
+        W32(c.eax, 0x0u);  // 0019A4D9 mov dword ptr [eax], 0x00
+        c.eax = c.esp + 0x10u;  // 0019A4DF lea eax, [esp+0x10]
+        Push(c, 0x7FFF6Cu);  // 0019A4E3 push 0x7FFF6C
+        Push(c, c.eax);  // 0019A4E8 push eax
+        CallAt(c, 0x0011D890, 0x0019A4EE);  // 0019A4E9 call 0x0011D890
+        c.ecx = R32(c.eax);  // 0019A4EE mov ecx, [eax]
+        Push(c, c.ecx);  // 0019A4F0 push ecx
+        Push(c, c.ebx);  // 0019A4F1 push ebx
+        CallAt(c, R32(0x9221A4u), 0x0019A4F8);  // 0019A4F2 call [0x009221A4]
+        c.esp = c.esp + 0x10u;  // 0019A4F8 add esp, 0x10
+    }
+    c.edi = Pop(c);  // 0019A4FB pop edi
+    c.esi = Pop(c);  // 0019A4FC pop esi
+    c.ebx = Pop(c);  // 0019A4FD pop ebx
+    return Ret(c);  // 0019A4FE ret
+}
+
+// BroScr_TriggerOff (0019B830): (self): trigger off: unless it is already off (0x193940), its origin kept in field
+// 0x1938e0 and moved down by 10000 ([0x83f010]), then linked (0x119d70)
+void BroScr_TriggerOff(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    float fa = 0, fb = 0;
+    c.esp = c.esp - 0x1Cu;  // 0019B830 sub esp, 0x1C
+    Push(c, c.esi);  // 0019B833 push esi
+    c.esi = R32(c.esp + 0x24u);  // 0019B834 mov esi, [esp+0x24]
+    ua = c.esi;
+    Push(c, c.edi);  // 0019B83A push edi
+    if (ua == 0) goto loc_0019B93A;  // 0019B83B jz 0x0019B93A
+    Push(c, c.esi);  // 0019B841 push esi
+    CallAt(c, R32(0x922214u), 0x0019B848);  // 0019B842 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 0019B848 add esp, 0x04
+    if (c.eax == 0) goto loc_0019B93A;  // 0019B84D jz 0x0019B93A
+    Push(c, c.ecx);  // 0019B853 push ecx
+    c.eax = c.esp;  // 0019B854 mov eax, esp
+    W32(c.eax, c.esi);  // 0019B856 mov [eax], esi
+    c.eax = c.esp + 0xFu;  // 0019B858 lea eax, [esp+0x0F]
+    Push(c, c.eax);  // 0019B85C push eax
+    CallAt(c, 0x00193940, 0x0019B862);  // 0019B85D call 0x00193940
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0019B862 mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 0019B864 add esp, 0x08
+    if ((c.ecx & 0xFF) == 0) {  // 0019B869 jnz 0x0019B898
+        Push(c, c.ecx);  // 0019B86B push ecx
+        c.eax = c.esp;  // 0019B86C mov eax, esp
+        W32(c.eax, c.esi);  // 0019B86E mov [eax], esi
+        CallAt(c, 0x001938E0, 0x0019B875);  // 0019B870 call 0x001938E0
+        c.esp = c.esp + 0x4u;  // 0019B875 add esp, 0x04
+        c.ecx = c.esp + 0xCu;  // 0019B878 lea ecx, [esp+0x0C]
+        Push(c, c.ecx);  // 0019B87C push ecx
+        c.ecx = c.esp + 0x2Cu;  // 0019B87D lea ecx, [esp+0x2C]
+        c.edi = c.eax;  // 0019B881 mov edi, eax
+        CallAt(c, 0x00119DA0, 0x0019B888);  // 0019B883 call 0x00119DA0
+        c.edx = R32(c.eax);  // 0019B888 mov edx, [eax]
+        W32(c.edi, c.edx);  // 0019B88A mov [edi], edx
+        c.ecx = R32(c.eax + 0x4u);  // 0019B88C mov ecx, [eax+0x04]
+        W32(c.edi + 0x4u, c.ecx);  // 0019B88F mov [edi+0x04], ecx
+        c.edx = R32(c.eax + 0x8u);  // 0019B892 mov edx, [eax+0x08]
+        W32(c.edi + 0x8u, c.edx);  // 0019B895 mov [edi+0x08], edx
+    }
+    Push(c, c.ecx);  // 0019B898 push ecx
+    c.eax = c.esp;  // 0019B899 mov eax, esp
+    W32(c.eax, c.esi);  // 0019B89B mov [eax], esi
+    CallAt(c, 0x001938E0, 0x0019B8A2);  // 0019B89D call 0x001938E0
+    c.edi = c.eax;  // 0019B8A2 mov edi, eax
+    c.eax = c.esp + 0x1Cu;  // 0019B8A4 lea eax, [esp+0x1C]
+    Push(c, c.esi);  // 0019B8A8 push esi
+    Push(c, c.eax);  // 0019B8A9 push eax
+    CallAt(c, R32(0x922B20u), 0x0019B8B0);  // 0019B8AA call [0x00922B20]
+    c.ecx = R32(c.eax);  // 0019B8B0 mov ecx, [eax]
+    c.edx = R32(c.eax + 0x4u);  // 0019B8B2 mov edx, [eax+0x04]
+    c.eax = R32(c.eax + 0x8u);  // 0019B8B5 mov eax, [eax+0x08]
+    c.esp = c.esp + 0xCu;  // 0019B8B8 add esp, 0x0C
+    W32(c.esp + 0xCu, c.ecx);  // 0019B8BB mov [esp+0x0C], ecx
+    LoadSS(c, 0, R32(c.esp + 0xCu));  // 0019B8BF movss xmm0, dword ptr [esp+0x0C]
+    fa = c.xmm[0].f[0]; fb = F(c.edi);
+    W32(c.esp + 0x14u, c.eax);  // 0019B8C8 mov [esp+0x14], eax
+    SetHigh8(c.eax, LahfOf_a2_r7(fa, fb));  // 0019B8CC lahf
+    ua = ((c.eax >> 8) & 0xFF); ub = 0x44u;
+    W32(c.esp + 0x10u, c.edx);  // 0019B8D0 mov [esp+0x10], edx
+    if (EvenParity_a2_r7(ua & ub)) goto loc_0019B93A;  // 0019B8D4 jp 0x0019B93A
+    LoadSS(c, 0, R32(c.esp + 0x10u));  // 0019B8D6 movss xmm0, dword ptr [esp+0x10]
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[0].f[0], F(c.edi + 0x4u)));  // 0019B8E0 lahf
+    if (EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_0019B93A;  // 0019B8E4 jp 0x0019B93A
+    LoadSS(c, 0, R32(c.esp + 0x14u));  // 0019B8E6 movss xmm0, dword ptr [esp+0x14]
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[0].f[0], F(c.edi + 0x8u)));  // 0019B8F0 lahf
+    if (EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_0019B93A;  // 0019B8F4 jp 0x0019B93A
+    c.ecx = c.esp + 0x18u;  // 0019B8F6 lea ecx, [esp+0x18]
+    Push(c, c.ecx);  // 0019B8FA push ecx
+    c.ecx = c.esp + 0x2Cu;  // 0019B8FB lea ecx, [esp+0x2C]
+    CallAt(c, 0x00119DA0, 0x0019B904);  // 0019B8FF call 0x00119DA0
+    LoadSS(c, 0, R32(c.eax));  // 0019B904 movss xmm0, dword ptr [eax]
+    W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 0019B908 movss [esp+0x0C], xmm0
+    LoadSS(c, 0, R32(c.eax + 0x4u));  // 0019B90E movss xmm0, dword ptr [eax+0x04]
+    W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 0019B913 movss [esp+0x10], xmm0
+    LoadSS(c, 0, R32(c.eax + 0x8u));  // 0019B919 movss xmm0, dword ptr [eax+0x08]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83F010u);  // 0019B91E subss xmm0, [0x0083F010]
+    c.edx = c.esp + 0xCu;  // 0019B926 lea edx, [esp+0x0C]
+    Push(c, c.edx);  // 0019B92A push edx
+    c.ecx = c.esp + 0x2Cu;  // 0019B92B lea ecx, [esp+0x2C]
+    W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 0019B92F movss [esp+0x18], xmm0
+    CallAt(c, 0x00119D70, 0x0019B93A);  // 0019B935 call 0x00119D70
+loc_0019B93A:
+    c.edi = Pop(c);  // 0019B93A pop edi
+    c.esi = Pop(c);  // 0019B93B pop esi
+    c.esp = c.esp + 0x1Cu;  // 0019B93C add esp, 0x1C
+    return Ret(c);  // 0019B93F ret
+}
+
+// BroScr_MeleePair_Link (001A19A0): (a, b): the melee pair linked: errors (0x825ee0) when either is not an actor or is
+// in a pair; fields 0x236fc839 and 0x31aaf853 set to each other
+void BroScr_MeleePair_Link(X86Context& c) {
+    Push(c, c.ebx);  // 001A19A0 push ebx
+    c.ebx = R32(c.esp + 0xCu);  // 001A19A1 mov ebx, [esp+0x0C]
+    Push(c, c.esi);  // 001A19A5 push esi
+    Push(c, c.edi);  // 001A19A6 push edi
+    Push(c, c.ebx);  // 001A19A7 push ebx
+    CallAt(c, R32(0x922214u), 0x001A19AE);  // 001A19A8 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 001A19AE add esp, 0x04
+    if (c.eax == 0) {  // 001A19B3 jnz 0x001A19CC
+        Push(c, 0x825EE0u);  // 001A19B5 push 0x825EE0
+        c.ecx = c.esp + 0x18u;  // 001A19BA lea ecx, [esp+0x18]
+        CallAt(c, 0x0011EB50, 0x001A19C3);  // 001A19BE call 0x0011EB50
+        c.ecx = c.esp + 0x14u;  // 001A19C3 lea ecx, [esp+0x14]
+        CallAt(c, 0x0011D640, 0x001A19CC);  // 001A19C7 call 0x0011D640
+    }
+    Push(c, c.ecx);  // 001A19CC push ecx
+    c.eax = c.esp;  // 001A19CD mov eax, esp
+    W32(c.esp + 0x18u, c.esp);  // 001A19CF mov [esp+0x18], esp
+    W32(c.eax, c.ebx);  // 001A19D3 mov [eax], ebx
+    c.eax = c.esp + 0x18u;  // 001A19D5 lea eax, [esp+0x18]
+    Push(c, c.eax);  // 001A19D9 push eax
+    CallAt(c, 0x0018F650, 0x001A19DF);  // 001A19DA call 0x0018F650
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001A19DF mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001A19E1 add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) {  // 001A19E6 jz 0x001A19FF
+        Push(c, 0x825EE0u);  // 001A19E8 push 0x825EE0
+        c.ecx = c.esp + 0x18u;  // 001A19ED lea ecx, [esp+0x18]
+        CallAt(c, 0x0011EB50, 0x001A19F6);  // 001A19F1 call 0x0011EB50
+        c.ecx = c.esp + 0x14u;  // 001A19F6 lea ecx, [esp+0x14]
+        CallAt(c, 0x0011D640, 0x001A19FF);  // 001A19FA call 0x0011D640
+    }
+    c.edi = R32(c.esp + 0x10u);  // 001A19FF mov edi, [esp+0x10]
+    Push(c, c.ecx);  // 001A1A03 push ecx
+    W32(c.esp + 0x18u, c.esp);  // 001A1A04 mov [esp+0x18], esp
+    c.eax = c.esp;  // 001A1A08 mov eax, esp
+    c.ecx = c.esp + 0x18u;  // 001A1A0A lea ecx, [esp+0x18]
+    Push(c, c.ecx);  // 001A1A0E push ecx
+    W32(c.eax, c.edi);  // 001A1A0F mov [eax], edi
+    CallAt(c, 0x00194400, 0x001A1A16);  // 001A1A11 call 0x00194400
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001A1A16 mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001A1A18 add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) {  // 001A1A1D jz 0x001A1A36
+        Push(c, 0x825EE0u);  // 001A1A1F push 0x825EE0
+        c.ecx = c.esp + 0x18u;  // 001A1A24 lea ecx, [esp+0x18]
+        CallAt(c, 0x0011EB50, 0x001A1A2D);  // 001A1A28 call 0x0011EB50
+        c.ecx = c.esp + 0x14u;  // 001A1A2D lea ecx, [esp+0x14]
+        CallAt(c, 0x0011D640, 0x001A1A36);  // 001A1A31 call 0x0011D640
+    }
+    Push(c, c.ebx);  // 001A1A36 push ebx
+    CallAt(c, 0x0011DB20, 0x001A1A3C);  // 001A1A37 call 0x0011DB20
+    c.esi = c.eax;  // 001A1A3C mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001A1A3E add esp, 0x04
+    if (c.esi == 0) {  // 001A1A43 jnz 0x001A1A4A
+        c.esi = 0x922E94u;  // 001A1A45 mov esi, 0x922E94
+    }
+    Push(c, 0x236FC839u);  // 001A1A4A push 0x236FC839
+    c.ecx = c.esi;  // 001A1A4F mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001A1A56);  // 001A1A51 call 0x0011DB70
+    if (c.eax == 0) {  // 001A1A58 jnz 0x001A1A67
+        Push(c, c.eax);  // 001A1A5A push eax
+        Push(c, 0x236FC839u);  // 001A1A5B push 0x236FC839
+        c.ecx = c.esi;  // 001A1A60 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001A1A67);  // 001A1A62 call 0x0011EA10
+    }
+    Push(c, c.edi);  // 001A1A67 push edi
+    W32(c.eax, c.edi);  // 001A1A68 mov [eax], edi
+    CallAt(c, 0x0011DB20, 0x001A1A6F);  // 001A1A6A call 0x0011DB20
+    c.esi = c.eax;  // 001A1A6F mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001A1A71 add esp, 0x04
+    if (c.esi == 0) {  // 001A1A76 jnz 0x001A1A7D
+        c.esi = 0x922E94u;  // 001A1A78 mov esi, 0x922E94
+    }
+    Push(c, 0x31AAF853u);  // 001A1A7D push 0x31AAF853
+    c.ecx = c.esi;  // 001A1A82 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001A1A89);  // 001A1A84 call 0x0011DB70
+    if (c.eax == 0) {  // 001A1A8B jnz 0x001A1A9A
+        Push(c, c.eax);  // 001A1A8D push eax
+        Push(c, 0x31AAF853u);  // 001A1A8E push 0x31AAF853
+        c.ecx = c.esi;  // 001A1A93 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001A1A9A);  // 001A1A95 call 0x0011EA10
+    }
+    c.edi = Pop(c);  // 001A1A9A pop edi
+    c.esi = Pop(c);  // 001A1A9B pop esi
+    W32(c.eax, c.ebx);  // 001A1A9C mov [eax], ebx
+    c.ebx = Pop(c);  // 001A1A9E pop ebx
+    return Ret(c);  // 001A1A9F ret
+}
+
+// BroScr_ShouldGoProne_2 (001C30E0): (out, self): out = whether the actor should go prone (copy 2): the enemy distance
+// against the prone range and the test 0x18def0
+void BroScr_ShouldGoProne_2(X86Context& c) {
+    Push(c, c.ecx);  // 001C30E0 push ecx
+    Push(c, c.esi);  // 001C30E1 push esi
+    c.esi = R32(c.esp + 0x10u);  // 001C30E2 mov esi, [esp+0x10]
+    Push(c, c.esi);  // 001C30E6 push esi
+    CallAt(c, R32(0x922690u), 0x001C30ED);  // 001C30E7 call [0x00922690]
+    FstpF_a2_r7(c, c.esp + 0x14u);  // 001C30ED fstp [esp+0x14]
+    c.eax = R32(c.esp + 0x14u);  // 001C30F1 mov eax, [esp+0x14]
+    W32(c.esp + 0x8u, c.eax);  // 001C30F5 mov [esp+0x08], eax
+    LoadSS(c, 0, R32(c.esp + 0x8u));  // 001C30F9 movss xmm0, dword ptr [esp+0x08]
+    c.esp = c.esp + 0x4u;  // 001C30FF add esp, 0x04
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[0].f[0], F(0x922EACu)));  // 001C3109 lahf
+    if (!EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 001C310D jp 0x001C311D
+        LoadSS(c, 0, R32(0x83EBECu));  // 001C310F movss xmm0, dword ptr [0x0083EBEC]
+        W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 001C3117 movss [esp+0x10], xmm0
+    }
+    c.ecx = R32(0x922EFCu);  // 001C311D mov ecx, [0x00922EFC]
+    c.edx = R32(c.ecx + 0x90u);  // 001C3123 mov edx, [ecx+0x90]
+    c.eax = R32(c.esp + 0x10u);  // 001C3129 mov eax, [esp+0x10]
+    W32(c.esp + 0x4u, c.edx);  // 001C312D mov [esp+0x04], edx
+    LoadSS(c, 0, R32(c.esp + 0x4u));  // 001C3131 movss xmm0, dword ptr [esp+0x04]
+    W32(c.esp + 0x10u, c.eax);  // 001C3137 mov [esp+0x10], eax
+    if (c.xmm[0].f[0] > F(c.esp + 0x10u)) {  // 001C3140 jbe 0x001C3149
+        c.eax = 0x1u;  // 001C3142 mov eax, 0x01
+        goto loc_001C314B;  // 001C3147 jmp 0x001C314B
+    }
+    c.eax = 0u;  // 001C3149 xor eax, eax
+loc_001C314B:
+    c.xmm[0].f[0] = float(int32_t(c.eax));  // 001C314B cvtsi2ss xmm0, eax
+    SetHigh8(c.eax, LahfOf_a2_r7(c.xmm[0].f[0], F(0x83EAFCu)));  // 001C3156 lahf
+    if (!EvenParity_a2_r7(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 001C315A jp 0x001C31A4
+        Push(c, c.ecx);  // 001C315C push ecx
+        c.eax = c.esp;  // 001C315D mov eax, esp
+        W32(c.eax, 0x1u);  // 001C315F mov dword ptr [eax], 0x01
+        c.edx = R32(0x922EC4u);  // 001C3165 mov edx, [0x00922EC4]
+        c.esp = c.esp - 0xCu;  // 001C316B sub esp, 0x0C
+        c.ecx = c.esp;  // 001C316E mov ecx, esp
+        W32(c.ecx, c.edx);  // 001C3170 mov [ecx], edx
+        c.edx = R32(0x922EC8u);  // 001C3172 mov edx, [0x00922EC8]
+        c.eax = 0x738B1A5u;  // 001C3178 mov eax, 0x738B1A5
+        Push(c, c.eax);  // 001C317D push eax
+        W32(c.ecx + 0x4u, c.edx);  // 001C317E mov [ecx+0x04], edx
+        c.edx = R32(0x922ECCu);  // 001C3181 mov edx, [0x00922ECC]
+        Push(c, c.ecx);  // 001C3187 push ecx
+        c.eax = c.esp;  // 001C3188 mov eax, esp
+        W32(c.eax, c.esi);  // 001C318A mov [eax], esi
+        c.eax = c.esp + 0x28u;  // 001C318C lea eax, [esp+0x28]
+        Push(c, c.eax);  // 001C3190 push eax
+        W32(c.ecx + 0x8u, c.edx);  // 001C3191 mov [ecx+0x08], edx
+        CallAt(c, 0x001BA990, 0x001C3199);  // 001C3194 call 0x001BA990
+        SetLow8(c.eax, uint32_t(R8(c.esp + 0x2Cu)));  // 001C3199 mov al, byte ptr [esp+0x2C]
+        c.esp = c.esp + 0x1Cu;  // 001C319D add esp, 0x1C
+        if ((c.eax & 0xFF) != 0) goto loc_001C31B1;  // 001C31A2 jnz 0x001C31B1
+    }
+    c.eax = R32(c.esp + 0xCu);  // 001C31A4 mov eax, [esp+0x0C]
+    W32(c.eax, 0x0u);  // 001C31A8 mov dword ptr [eax], 0x00
+    c.esi = Pop(c);  // 001C31AE pop esi
+    c.ecx = Pop(c);  // 001C31AF pop ecx
+    return Ret(c);  // 001C31B0 ret
+loc_001C31B1:
+    c.ecx = R32(c.esp + 0x20u);  // 001C31B1 mov ecx, [esp+0x20]
+    c.eax = R32(c.esp + 0x14u);  // 001C31B5 mov eax, [esp+0x14]
+    Push(c, c.ecx);  // 001C31B9 push ecx
+    c.ecx = R32(c.esp + 0x1Cu);  // 001C31BA mov ecx, [esp+0x1C]
+    c.esp = c.esp - 0xCu;  // 001C31BE sub esp, 0x0C
+    c.edx = c.esp;  // 001C31C1 mov edx, esp
+    W32(c.edx, c.eax);  // 001C31C3 mov [edx], eax
+    c.eax = R32(c.esp + 0x2Cu);  // 001C31C5 mov eax, [esp+0x2C]
+    W32(c.edx + 0x4u, c.ecx);  // 001C31C9 mov [edx+0x04], ecx
+    Push(c, c.ecx);  // 001C31CC push ecx
+    W32(c.edx + 0x8u, c.eax);  // 001C31CD mov [edx+0x08], eax
+    c.eax = c.esp;  // 001C31D0 mov eax, esp
+    c.ecx = c.esp + 0x24u;  // 001C31D2 lea ecx, [esp+0x24]
+    Push(c, c.ecx);  // 001C31D6 push ecx
+    W32(c.eax, c.esi);  // 001C31D7 mov [eax], esi
+    CallAt(c, 0x0018DEF0, 0x001C31DE);  // 001C31D9 call 0x0018DEF0
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001C31DE mov cl, byte ptr [eax]
+    c.eax = R32(c.esp + 0x24u);  // 001C31E0 mov eax, [esp+0x24]
+    c.edx = 0u;  // 001C31E4 xor edx, edx
+    c.esp = c.esp + 0x18u;  // 001C31E6 add esp, 0x18
+    SetLow8(c.edx, ((c.ecx & 0xFF) != 0) ? 1u : 0u);  // 001C31EB setnz dl
+    c.esi = Pop(c);  // 001C31EE pop esi
+    W32(c.eax, c.edx);  // 001C31EF mov [eax], edx
+    c.ecx = Pop(c);  // 001C31F1 pop ecx
+    return Ret(c);  // 001C31F2 ret
+}
+
+// BroScr_TriggerNotifyLevelTargetname (001DE980): (self): the trigger notifies the level by its targetname, then its
+// target entities triggered (0x45e6d0, 0x4608a0)
+void BroScr_TriggerNotifyLevelTargetname(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001DE980 push 0xFFFFFFFF
+    Push(c, 0x371E0Cu);  // 001DE982 push 0x371E0C
+    c.eax = R32(c.fs_base);  // 001DE987 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001DE98D push eax
+    W32(c.fs_base, c.esp);  // 001DE98E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x1Cu;  // 001DE995 sub esp, 0x1C
+    Push(c, c.esi);  // 001DE998 push esi
+    Push(c, c.edi);  // 001DE999 push edi
+    c.eax = 0xE2A210CFu;  // 001DE99A mov eax, 0xE2A210CF
+    Push(c, c.eax);  // 001DE99F push eax
+    Push(c, c.ecx);  // 001DE9A0 push ecx
+    c.ecx = R32(c.esp + 0x3Cu);  // 001DE9A1 mov ecx, [esp+0x3C]
+    c.eax = c.esp;  // 001DE9A5 mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 001DE9A7 mov [esp+0x10], esp
+    W32(c.eax, c.ecx);  // 001DE9AB mov [eax], ecx
+    CallAt(c, 0x0011E570, 0x001DE9B2);  // 001DE9AD call 0x0011E570
+    c.eax = R32(0x922EF8u);  // 001DE9B2 mov eax, [0x00922EF8]
+    c.esp = c.esp + 0x8u;  // 001DE9B7 add esp, 0x08
+    if (c.eax != 0) {  // 001DE9BC jz 0x001DE9C3
+        c.esi = c.eax + 0x4u;  // 001DE9BE lea esi, [eax+0x04]
+        goto loc_001DE9C5;  // 001DE9C1 jmp 0x001DE9C5
+    }
+    c.esi = 0u;  // 001DE9C3 xor esi, esi
+loc_001DE9C5:
+    c.edx = c.esp + 0x8u;  // 001DE9C5 lea edx, [esp+0x08]
+    Push(c, c.edx);  // 001DE9C9 push edx
+    c.ecx = c.esp + 0x38u;  // 001DE9CA lea ecx, [esp+0x38]
+    CallAt(c, 0x00119EF0, 0x001DE9D3);  // 001DE9CE call 0x00119EF0
+    Push(c, c.eax);  // 001DE9D3 push eax
+    c.eax = c.esp + 0x14u;  // 001DE9D4 lea eax, [esp+0x14]
+    Push(c, c.eax);  // 001DE9D8 push eax
+    W32(c.esp + 0x34u, 0x0u);  // 001DE9D9 mov dword ptr [esp+0x34], 0x00
+    CallAt(c, 0x0011D8B0, 0x001DE9E6);  // 001DE9E1 call 0x0011D8B0
+    c.eax = R32(c.eax);  // 001DE9E6 mov eax, [eax]
+    c.ecx = R32(c.esi);  // 001DE9E8 mov ecx, [esi]
+    Push(c, c.eax);  // 001DE9EA push eax
+    Push(c, c.ecx);  // 001DE9EB push ecx
+    CallAt(c, R32(0x9221A4u), 0x001DE9F2);  // 001DE9EC call [0x009221A4]
+    c.esp = c.esp + 0x10u;  // 001DE9F2 add esp, 0x10
+    c.ecx = c.esp + 0x8u;  // 001DE9F5 lea ecx, [esp+0x08]
+    W32(c.esp + 0x2Cu, 0xFFFFFFFFu);  // 001DE9F9 mov dword ptr [esp+0x2C], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001DEA06);  // 001DEA01 call 0x0011D640
+    c.ecx = c.esp + 0xCu;  // 001DEA06 lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 001DEA0A push ecx
+    c.ecx = c.esp + 0x38u;  // 001DEA0B lea ecx, [esp+0x38]
+    CallAt(c, 0x00119EF0, 0x001DEA14);  // 001DEA0F call 0x00119EF0
+    Push(c, c.eax);  // 001DEA14 push eax
+    c.edx = c.esp + 0x1Cu;  // 001DEA15 lea edx, [esp+0x1C]
+    Push(c, c.edx);  // 001DEA19 push edx
+    W32(c.esp + 0x34u, 0x1u);  // 001DEA1A mov dword ptr [esp+0x34], 0x01
+    CallAt(c, 0x0011D8B0, 0x001DEA27);  // 001DEA22 call 0x0011D8B0
+    c.esi = R32(0x922EF8u);  // 001DEA27 mov esi, [0x00922EF8]
+    c.esp = c.esp + 0x8u;  // 001DEA2D add esp, 0x08
+    c.edi = c.eax;  // 001DEA30 mov edi, eax
+    Push(c, c.edi);  // 001DEA32 push edi
+    c.eax = c.esp + 0xCu;  // 001DEA33 lea eax, [esp+0x0C]
+    c.esi = c.esi + 0xFCu;  // 001DEA37 add esi, 0xFC
+    Push(c, c.eax);  // 001DEA3D push eax
+    c.ecx = c.esi;  // 001DEA3E mov ecx, esi
+    CallAt(c, 0x0045E6D0, 0x001DEA45);  // 001DEA40 call 0x0045E6D0
+    c.eax = R32(c.esi + 0x8u);  // 001DEA45 mov eax, [esi+0x08]
+    c.ecx = R32(c.esp + 0x8u);  // 001DEA48 mov ecx, [esp+0x08]
+    if (c.ecx == c.eax) {  // 001DEA4E jnz 0x001DEA73
+        c.ecx = R32(c.edi);  // 001DEA50 mov ecx, [edi]
+        SetLow8(c.edx, uint32_t(R8(0x922ED0u)));  // 001DEA52 mov dl, byte ptr [0x00922ED0]
+        W32(c.esp + 0x10u, c.ecx);  // 001DEA58 mov [esp+0x10], ecx
+        c.eax = c.esp + 0x10u;  // 001DEA5C lea eax, [esp+0x10]
+        Push(c, c.eax);  // 001DEA60 push eax
+        c.ecx = c.esp + 0x20u;  // 001DEA61 lea ecx, [esp+0x20]
+        Push(c, c.ecx);  // 001DEA65 push ecx
+        c.ecx = c.esi;  // 001DEA66 mov ecx, esi
+        W8(c.esp + 0x1Cu, uint8_t((c.edx & 0xFF)));  // 001DEA68 mov byte ptr [esp+0x1C], dl
+        CallAt(c, 0x004608A0, 0x001DEA71);  // 001DEA6C call 0x004608A0
+        c.ecx = R32(c.eax);  // 001DEA71 mov ecx, [eax]
+    }
+    W8(c.ecx + 0xCu, uint8_t(0x1u));  // 001DEA73 mov byte ptr [ecx+0x0C], 0x01
+    c.ecx = c.esp + 0xCu;  // 001DEA77 lea ecx, [esp+0x0C]
+    W32(c.esp + 0x2Cu, 0xFFFFFFFFu);  // 001DEA7B mov dword ptr [esp+0x2C], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001DEA88);  // 001DEA83 call 0x0011D640
+    c.edx = R32(c.esp + 0x34u);  // 001DEA88 mov edx, [esp+0x34]
+    Push(c, c.edx);  // 001DEA8C push edx
+    CallAt(c, R32(0x922540u), 0x001DEA93);  // 001DEA8D call [0x00922540]
+    c.ecx = R32(c.esp + 0x28u);  // 001DEA93 mov ecx, [esp+0x28]
+    c.esp = c.esp + 0x4u;  // 001DEA97 add esp, 0x04
+    c.edi = Pop(c);  // 001DEA9A pop edi
+    W32(c.fs_base, c.ecx);  // 001DEA9B mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001DEAA2 pop esi
+    c.esp = c.esp + 0x28u;  // 001DEAA3 add esp, 0x28
+    return Ret(c);  // 001DEAA6 ret
+}
+
+// BroScr_SetCreditsName (00199A20): (self, name): the credits name set ([0x922d2c]) from the string or, for "none"
+// (0x82c528), from field 0xa1763cc1 or the default (0x18bba0)
+void BroScr_SetCreditsName(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, 0xFFFFFFFFu);  // 00199A20 push 0xFFFFFFFF
+    Push(c, 0x36FD43u);  // 00199A22 push 0x36FD43
+    c.eax = R32(c.fs_base);  // 00199A27 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 00199A2D push eax
+    W32(c.fs_base, c.esp);  // 00199A2E mov fs:[0x00000000], esp
+    Push(c, c.ecx);  // 00199A35 push ecx
+    c.eax = R32(c.esp + 0x18u);  // 00199A36 mov eax, [esp+0x18]
+    ua = c.eax; ub = R32(0x922EC0u);
+    Push(c, c.ebx);  // 00199A40 push ebx
+    Push(c, c.esi);  // 00199A41 push esi
+    if (ua == ub) {  // 00199A42 jnz 0x00199A66
+        c.ecx = R32(0x922EF8u);  // 00199A44 mov ecx, [0x00922EF8]
+        c.ecx = c.ecx + 0x1C4u;  // 00199A4A add ecx, 0x1C4
+        Push(c, 0x82C528u);  // 00199A50 push 0x82C528
+        Push(c, c.ecx);  // 00199A55 push ecx
+        CallAt(c, 0x0011D7C0, 0x00199A5B);  // 00199A56 call 0x0011D7C0
+        c.esp = c.esp + 0x8u;  // 00199A5B add esp, 0x08
+        if ((c.eax & 0xFF) != 0) goto loc_00199B32;  // 00199A60 jnz 0x00199B32
+    }
+    c.esi = R32(c.esp + 0x1Cu);  // 00199A66 mov esi, [esp+0x1C]
+    Push(c, c.ecx);  // 00199A6A push ecx
+    W32(c.esp + 0x24u, c.esp);  // 00199A6B mov [esp+0x24], esp
+    c.eax = c.esp;  // 00199A6F mov eax, esp
+    c.edx = c.esp + 0x24u;  // 00199A71 lea edx, [esp+0x24]
+    Push(c, c.edx);  // 00199A75 push edx
+    W32(c.eax, c.esi);  // 00199A76 mov [eax], esi
+    CallAt(c, 0x001963F0, 0x00199A7D);  // 00199A78 call 0x001963F0
+    SetLow8(c.eax, uint32_t(R8(c.eax)));  // 00199A7D mov al, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 00199A7F add esp, 0x08
+    if ((c.eax & 0xFF) != 0) {  // 00199A84 jz 0x00199ACC
+        Push(c, c.esi);  // 00199A86 push esi
+        CallAt(c, 0x0011DB20, 0x00199A8C);  // 00199A87 call 0x0011DB20
+        c.esp = c.esp + 0x4u;  // 00199A8C add esp, 0x04
+        if (c.eax == 0) {  // 00199A91 jnz 0x00199A98
+            c.eax = 0x922E94u;  // 00199A93 mov eax, 0x922E94
+        }
+        Push(c, 0xA1763CC1u);  // 00199A98 push 0xA1763CC1
+        c.ecx = c.eax;  // 00199A9D mov ecx, eax
+        CallAt(c, 0x00458DA0, 0x00199AA4);  // 00199A9F call 0x00458DA0
+        Push(c, c.ecx);  // 00199AA4 push ecx
+        c.ecx = c.esp;  // 00199AA5 mov ecx, esp
+        W32(c.esp + 0x24u, c.esp);  // 00199AA7 mov [esp+0x24], esp
+        Push(c, c.eax);  // 00199AAB push eax
+        CallAt(c, 0x0011D5E0, 0x00199AB1);  // 00199AAC call 0x0011D5E0
+        Push(c, c.esi);  // 00199AB1 push esi
+        CallAt(c, R32(0x922D2Cu), 0x00199AB8);  // 00199AB2 call [0x00922D2C]
+        c.esp = c.esp + 0x8u;  // 00199AB8 add esp, 0x08
+        c.ecx = R32(c.esp + 0xCu);  // 00199ABB mov ecx, [esp+0x0C]
+        W32(c.fs_base, c.ecx);  // 00199ABF mov fs:[0x00000000], ecx
+        c.esi = Pop(c);  // 00199AC6 pop esi
+        c.ebx = Pop(c);  // 00199AC7 pop ebx
+        c.esp = c.esp + 0x10u;  // 00199AC8 add esp, 0x10
+        return Ret(c);  // 00199ACB ret
+    }
+    c.eax = c.esp + 0x20u;  // 00199ACC lea eax, [esp+0x20]
+    Push(c, c.eax);  // 00199AD0 push eax
+    c.ecx = c.esp + 0x20u;  // 00199AD1 lea ecx, [esp+0x20]
+    CallAt(c, 0x0011CAE0, 0x00199ADA);  // 00199AD5 call 0x0011CAE0
+    ua = R32(c.eax); ub = 0x0u;
+    c.ecx = c.esp + 0x20u;  // 00199ADD lea ecx, [esp+0x20]
+    SetLow8(c.ebx, (ua == ub) ? 1u : 0u);  // 00199AE1 setz bl
+    CallAt(c, 0x0011D640, 0x00199AE9);  // 00199AE4 call 0x0011D640
+    if ((c.ebx & 0xFF) == 0) goto loc_00199B32;  // 00199AEB jz 0x00199B32
+    Push(c, c.ecx);  // 00199AED push ecx
+    c.eax = c.esp;  // 00199AEE mov eax, esp
+    c.ecx = c.esp + 0xCu;  // 00199AF0 lea ecx, [esp+0x0C]
+    W32(c.esp + 0x24u, c.esp);  // 00199AF4 mov [esp+0x24], esp
+    Push(c, c.ecx);  // 00199AF8 push ecx
+    W32(c.eax, c.esi);  // 00199AF9 mov [eax], esi
+    CallAt(c, 0x0018BBA0, 0x00199B00);  // 00199AFB call 0x0018BBA0
+    c.esp = c.esp + 0x4u;  // 00199B00 add esp, 0x04
+    c.ecx = c.esp;  // 00199B03 mov ecx, esp
+    W32(c.esp + 0x24u, c.esp);  // 00199B05 mov [esp+0x24], esp
+    Push(c, c.eax);  // 00199B09 push eax
+    W32(c.esp + 0x1Cu, 0x0u);  // 00199B0A mov dword ptr [esp+0x1C], 0x00
+    CallAt(c, 0x0011D5E0, 0x00199B17);  // 00199B12 call 0x0011D5E0
+    Push(c, c.esi);  // 00199B17 push esi
+    CallAt(c, R32(0x922D2Cu), 0x00199B1E);  // 00199B18 call [0x00922D2C]
+    c.esp = c.esp + 0x8u;  // 00199B1E add esp, 0x08
+    c.ecx = c.esp + 0x8u;  // 00199B21 lea ecx, [esp+0x08]
+    W32(c.esp + 0x14u, 0xFFFFFFFFu);  // 00199B25 mov dword ptr [esp+0x14], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x00199B32);  // 00199B2D call 0x0011D640
+loc_00199B32:
+    c.ecx = R32(c.esp + 0xCu);  // 00199B32 mov ecx, [esp+0x0C]
+    c.esi = Pop(c);  // 00199B36 pop esi
+    W32(c.fs_base, c.ecx);  // 00199B37 mov fs:[0x00000000], ecx
+    c.ebx = Pop(c);  // 00199B3E pop ebx
+    c.esp = c.esp + 0x10u;  // 00199B3F add esp, 0x10
+    return Ret(c);  // 00199B42 ret
+}
+
+// BroScr_CoverCrouchIdleTwitch_2 (001B7230): (self): cover crouch idle twitch (copy 2): a random pick (under 50, under
+// 75) of three twitch anims, played with note tracks
+void BroScr_CoverCrouchIdleTwitch_2(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001B7230 push 0xFFFFFFFF
+    Push(c, 0x370F32u);  // 001B7232 push 0x370F32
+    c.eax = R32(c.fs_base);  // 001B7237 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001B723D push eax
+    W32(c.fs_base, c.esp);  // 001B723E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 001B7245 sub esp, 0x08
+    Push(c, c.esi);  // 001B7248 push esi
+    c.esi = R32(c.esp + 0x1Cu);  // 001B7249 mov esi, [esp+0x1C]
+    Push(c, c.edi);  // 001B724D push edi
+    Push(c, c.ecx);  // 001B724E push ecx
+    c.eax = c.esp;  // 001B724F mov eax, esp
+    W32(c.eax, c.esi);  // 001B7251 mov [eax], esi
+    c.eax = c.esp + 0xCu;  // 001B7253 lea eax, [esp+0x0C]
+    W32(c.esp + 0xCu, c.esp);  // 001B7257 mov [esp+0x0C], esp
+    Push(c, c.eax);  // 001B725B push eax
+    CallAt(c, 0x00184310, 0x001B7261);  // 001B725C call 0x00184310
+    c.esp = c.esp + 0x8u;  // 001B7261 add esp, 0x08
+    Push(c, 0x83ADFCu);  // 001B7264 push 0x83ADFC
+    c.ecx = c.esp + 0x24u;  // 001B7269 lea ecx, [esp+0x24]
+    CallAt(c, 0x0011EB50, 0x001B7272);  // 001B726D call 0x0011EB50
+    c.ecx = R32(c.esp + 0x8u);  // 001B7272 mov ecx, [esp+0x08]
+    Push(c, 0x0u);  // 001B7276 push 0x00
+    Push(c, c.ecx);  // 001B7278 push ecx
+    c.edx = c.esp + 0x28u;  // 001B7279 lea edx, [esp+0x28]
+    Push(c, c.edx);  // 001B727D push edx
+    Push(c, c.esi);  // 001B727E push esi
+    W32(c.esp + 0x28u, 0x0u);  // 001B727F mov dword ptr [esp+0x28], 0x00
+    CallAt(c, R32(0x922740u), 0x001B728D);  // 001B7287 call [0x00922740]
+    c.esp = c.esp + 0x10u;  // 001B728D add esp, 0x10
+    c.ecx = c.esp + 0x20u;  // 001B7290 lea ecx, [esp+0x20]
+    W32(c.esp + 0x18u, 0xFFFFFFFFu);  // 001B7294 mov dword ptr [esp+0x18], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001B72A1);  // 001B729C call 0x0011D640
+    Push(c, 0x64u);  // 001B72A1 push 0x64
+    CallAt(c, R32(0x92222Cu), 0x001B72A9);  // 001B72A3 call [0x0092222C]
+    Push(c, 0x3E4CCCCDu);  // 001B72A9 push 0x3E4CCCCD
+    c.edi = c.eax;  // 001B72AE mov edi, eax
+    CallAt(c, R32(0x922230u), 0x001B72B6);  // 001B72B0 call [0x00922230]
+    c.eax = 0u;  // 001B72B6 xor eax, eax
+    c.esp = c.esp + 0x8u;  // 001B72B8 add esp, 0x08
+    SetLow8(c.eax, (int32_t(c.edi) < int32_t(0x32u)) ? 1u : 0u);  // 001B72BE setl al
+    { uint32_t ea = (uint32_t)(0x83EC18u); double s = (double)kernel::G<float>(ea); double d = ST_a2_r7(c, 0); ST_a2_r7(c, 0) = x87_prec(c, (d + s)); }  // 001B72C1 fadd [0x0083EC18]
+    FstpF_a2_r7(c, c.esp + 0x20u);  // 001B72C7 fstp [esp+0x20]
+    if (c.eax != 0) {  // 001B72CD jz 0x001B72D7
+        c.edx = R32(0x8CE910u);  // 001B72CF mov edx, [0x008CE910]
+        goto loc_001B72EF;  // 001B72D5 jmp 0x001B72EF
+    }
+    c.edx = R32(0x8CE91Cu);  // 001B72D7 mov edx, [0x008CE91C]
+    c.eax = 0u;  // 001B72DD xor eax, eax
+    SetLow8(c.eax, (int32_t(c.edi) < int32_t(0x4Bu)) ? 1u : 0u);  // 001B72E2 setl al
+    if (c.eax != 0) goto loc_001B72EF;  // 001B72E7 jnz 0x001B72EF
+    c.edx = R32(0x8CE928u);  // 001B72E9 mov edx, [0x008CE928]
+loc_001B72EF:
+    c.eax = R32(c.esp + 0x20u);  // 001B72EF mov eax, [esp+0x20]
+    c.ecx = R32(0x8CD7DCu);  // 001B72F3 mov ecx, [0x008CD7DC]
+    Push(c, 0x1u);  // 001B72F9 push 0x01
+    Push(c, c.eax);  // 001B72FB push eax
+    Push(c, 0x3DCCCCCDu);  // 001B72FC push 0x3DCCCCCD
+    Push(c, 0x3F800000u);  // 001B7301 push 0x3F800000
+    Push(c, c.ecx);  // 001B7306 push ecx
+    Push(c, c.edx);  // 001B7307 push edx
+    Push(c, 0x54E3B2B6u);  // 001B7308 push 0x54E3B2B6
+    Push(c, c.esi);  // 001B730D push esi
+    CallAt(c, R32(0x9225E4u), 0x001B7314);  // 001B730E call [0x009225E4]
+    c.esp = c.esp + 0x20u;  // 001B7314 add esp, 0x20
+    Push(c, c.ecx);  // 001B7317 push ecx
+    c.ecx = c.esp;  // 001B7318 mov ecx, esp
+    W32(c.esp + 0x24u, c.esp);  // 001B731A mov [esp+0x24], esp
+    Push(c, 0x922E90u);  // 001B731E push 0x922E90
+    CallAt(c, 0x0011D5E0, 0x001B7328);  // 001B7323 call 0x0011D5E0
+    Push(c, 0x0u);  // 001B7328 push 0x00
+    c.eax = 0x54E3B2B6u;  // 001B732A mov eax, 0x54E3B2B6
+    Push(c, c.eax);  // 001B732F push eax
+    Push(c, c.ecx);  // 001B7330 push ecx
+    c.eax = c.esp;  // 001B7331 mov eax, esp
+    W32(c.eax, c.esi);  // 001B7333 mov [eax], esi
+    c.eax = c.esp + 0x1Cu;  // 001B7335 lea eax, [esp+0x1C]
+    W32(c.esp + 0x30u, c.esp);  // 001B7339 mov [esp+0x30], esp
+    Push(c, c.eax);  // 001B733D push eax
+    CallAt(c, 0x001ADA20, 0x001B7343);  // 001B733E call 0x001ADA20
+    c.esp = c.esp + 0x14u;  // 001B7343 add esp, 0x14
+    c.ecx = c.esp + 0xCu;  // 001B7346 lea ecx, [esp+0x0C]
+    CallAt(c, 0x0011D640, 0x001B734F);  // 001B734A call 0x0011D640
+    c.ecx = R32(c.esp + 0x10u);  // 001B734F mov ecx, [esp+0x10]
+    c.edi = Pop(c);  // 001B7353 pop edi
+    W32(c.fs_base, c.ecx);  // 001B7354 mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001B735B pop esi
+    c.esp = c.esp + 0x14u;  // 001B735C add esp, 0x14
+    return Ret(c);  // 001B735F ret
+}
+
+// BroScr_ReloadLauncher (001C98D0): (self): reload the launcher when its weapon (0x1abb00) is a launcher: the reload
+// anim threads (0x19d460, 0x1c6040), the weapon swapped and field 0xc786fa48 set
+void BroScr_ReloadLauncher(X86Context& c) {
+    Push(c, c.ecx);  // 001C98D0 push ecx
+    Push(c, c.esi);  // 001C98D1 push esi
+    c.esi = R32(c.esp + 0xCu);  // 001C98D2 mov esi, [esp+0x0C]
+    Push(c, c.ecx);  // 001C98D6 push ecx
+    c.eax = c.esp;  // 001C98D7 mov eax, esp
+    W32(c.eax, c.esi);  // 001C98D9 mov [eax], esi
+    c.eax = c.esp + 0x10u;  // 001C98DB lea eax, [esp+0x10]
+    Push(c, c.eax);  // 001C98DF push eax
+    CallAt(c, 0x001A0F70, 0x001C98E5);  // 001C98E0 call 0x001A0F70
+    c.esp = c.esp + 0x4u;  // 001C98E5 add esp, 0x04
+    c.eax = c.esp;  // 001C98E8 mov eax, esp
+    c.ecx = c.esp + 0x8u;  // 001C98EA lea ecx, [esp+0x08]
+    Push(c, c.ecx);  // 001C98EE push ecx
+    W32(c.eax, c.esi);  // 001C98EF mov [eax], esi
+    CallAt(c, 0x001ABB00, 0x001C98F6);  // 001C98F1 call 0x001ABB00
+    c.eax = R32(c.eax);  // 001C98F6 mov eax, [eax]
+    c.esp = c.esp + 0x8u;  // 001C98F8 add esp, 0x08
+    if (c.eax == 0) goto loc_001C99DE;  // 001C98FD jz 0x001C99DE
+    c.eax = R32(c.esp + 0xCu);  // 001C9903 mov eax, [esp+0x0C]
+    if (c.eax == 0xA39D17DDu) goto loc_001C9965;  // 001C990C jz 0x001C9965
+    if (c.eax == 0x318FBE80u) goto loc_001C9965;  // 001C9913 jz 0x001C9965
+    if (c.eax == 0x45963119u) goto loc_001C9965;  // 001C991A jz 0x001C9965
+    Push(c, c.ecx);  // 001C991C push ecx
+    c.eax = c.esp;  // 001C991D mov eax, esp
+    Push(c, 0x19D460u);  // 001C991F push 0x19D460
+    Push(c, 0x0u);  // 001C9924 push 0x00
+    Push(c, 0x0u);  // 001C9926 push 0x00
+    Push(c, 0x0u);  // 001C9928 push 0x00
+    Push(c, 0x0u);  // 001C992A push 0x00
+    W32(c.eax, c.esi);  // 001C992C mov [eax], esi
+    CallAt(c, 0x0011B4D0, 0x001C9933);  // 001C992E call 0x0011B4D0
+    c.esp = c.esp + 0x14u;  // 001C9933 add esp, 0x14
+    c.eax = c.esp;  // 001C9936 mov eax, esp
+    Push(c, 0x1C6040u);  // 001C9938 push 0x1C6040
+    Push(c, 0x0u);  // 001C993D push 0x00
+    Push(c, 0x0u);  // 001C993F push 0x00
+    Push(c, 0x0u);  // 001C9941 push 0x00
+    Push(c, 0x0u);  // 001C9943 push 0x00
+    W32(c.eax, c.esi);  // 001C9945 mov [eax], esi
+    CallAt(c, 0x0011B4D0, 0x001C994C);  // 001C9947 call 0x0011B4D0
+    c.esp = c.esp + 0x18u;  // 001C994C add esp, 0x18
+    c.eax = 0x5E12D3D2u;  // 001C994F mov eax, 0x5E12D3D2
+    Push(c, c.eax);  // 001C9954 push eax
+    Push(c, c.ecx);  // 001C9955 push ecx
+    c.eax = c.esp;  // 001C9956 mov eax, esp
+    W32(c.eax, c.esi);  // 001C9958 mov [eax], esi
+    CallAt(c, 0x0011E570, 0x001C995F);  // 001C995A call 0x0011E570
+    c.esp = c.esp + 0x8u;  // 001C995F add esp, 0x08
+    c.esi = Pop(c);  // 001C9962 pop esi
+    c.ecx = Pop(c);  // 001C9963 pop ecx
+    return Ret(c);  // 001C9964 ret
+loc_001C9965:
+    Push(c, c.esi);  // 001C9965 push esi
+    CallAt(c, R32(0x922D38u), 0x001C996C);  // 001C9966 call [0x00922D38]
+    Push(c, c.eax);  // 001C996C push eax
+    Push(c, c.esi);  // 001C996D push esi
+    CallAt(c, R32(0x922D34u), 0x001C9974);  // 001C996E call [0x00922D34]
+    c.esp = c.esp + 0x8u;  // 001C9974 add esp, 0x08
+    c.eax = c.esp;  // 001C9977 mov eax, esp
+    W32(c.eax, c.esi);  // 001C9979 mov [eax], esi
+    CallAt(c, 0x0018F550, 0x001C9980);  // 001C997B call 0x0018F550
+    W8(c.eax, uint8_t(0x1u));  // 001C9980 mov byte ptr [eax], 0x01
+    c.esp = c.esp + 0x4u;  // 001C9983 add esp, 0x04
+    c.eax = 0x7151174u;  // 001C9986 mov eax, 0x7151174
+    Push(c, c.eax);  // 001C998B push eax
+    Push(c, c.ecx);  // 001C998C push ecx
+    c.eax = c.esp;  // 001C998D mov eax, esp
+    W32(c.eax, c.esi);  // 001C998F mov [eax], esi
+    CallAt(c, 0x001AD3F0, 0x001C9996);  // 001C9991 call 0x001AD3F0
+    c.esp = c.esp + 0x4u;  // 001C9996 add esp, 0x04
+    c.eax = c.esp;  // 001C9999 mov eax, esp
+    W32(c.eax, c.esi);  // 001C999B mov [eax], esi
+    CallAt(c, 0x001A2CD0, 0x001C99A2);  // 001C999D call 0x001A2CD0
+    Push(c, c.esi);  // 001C99A2 push esi
+    CallAt(c, 0x0011DB20, 0x001C99A8);  // 001C99A3 call 0x0011DB20
+    c.esi = c.eax;  // 001C99A8 mov esi, eax
+    c.esp = c.esp + 0x8u;  // 001C99AA add esp, 0x08
+    if (c.esi == 0) {  // 001C99AF jnz 0x001C99B6
+        c.esi = 0x922E94u;  // 001C99B1 mov esi, 0x922E94
+    }
+    Push(c, 0xC786FA48u);  // 001C99B6 push 0xC786FA48
+    c.ecx = c.esi;  // 001C99BB mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001C99C2);  // 001C99BD call 0x0011DB70
+    if (c.eax == 0) {  // 001C99C4 jnz 0x001C99D8
+        c.eax = R32(0x922EC0u);  // 001C99C6 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 001C99CB push eax
+        Push(c, 0xC786FA48u);  // 001C99CC push 0xC786FA48
+        c.ecx = c.esi;  // 001C99D1 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001C99D8);  // 001C99D3 call 0x0011EA10
+    }
+    W32(c.eax, 0x0u);  // 001C99D8 mov dword ptr [eax], 0x00
+loc_001C99DE:
+    c.esi = Pop(c);  // 001C99DE pop esi
+    c.ecx = Pop(c);  // 001C99DF pop ecx
+    return Ret(c);  // 001C99E0 ret
+}
+
+// BroScr_NotSolidAfterDelay (0019C6C0): (self): not solid after its delay: by its spawn flags string, notsolid
+// ([0x9227c0]) or solid ([0x9227bc]), and linked ([0x922b30], [0x922574])
+void BroScr_NotSolidAfterDelay(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, 0xFFFFFFFFu);  // 0019C6C0 push 0xFFFFFFFF
+    Push(c, 0x36FE3Du);  // 0019C6C2 push 0x36FE3D
+    c.eax = R32(c.fs_base);  // 0019C6C7 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 0019C6CD push eax
+    W32(c.fs_base, c.esp);  // 0019C6CE mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x10u;  // 0019C6D5 sub esp, 0x10
+    Push(c, c.ebx);  // 0019C6D8 push ebx
+    Push(c, c.esi);  // 0019C6D9 push esi
+    Push(c, c.ecx);  // 0019C6DA push ecx
+    W32(c.esp + 0x10u, 0x0u);  // 0019C6DB mov dword ptr [esp+0x10], 0x00
+    c.esi = R32(c.esp + 0x2Cu);  // 0019C6E3 mov esi, [esp+0x2C]
+    c.eax = c.esp;  // 0019C6E7 mov eax, esp
+    W32(c.eax, c.esi);  // 0019C6E9 mov [eax], esi
+    c.eax = c.esp + 0xFu;  // 0019C6EB lea eax, [esp+0x0F]
+    W32(c.esp + 0x10u, c.esp);  // 0019C6EF mov [esp+0x10], esp
+    Push(c, c.eax);  // 0019C6F3 push eax
+    CallAt(c, 0x00190EC0, 0x0019C6F9);  // 0019C6F4 call 0x00190EC0
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0019C6F9 mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 0019C6FB add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) {  // 0019C700 jz 0x0019C721
+        Push(c, c.ecx);  // 0019C702 push ecx
+        c.eax = c.esp;  // 0019C703 mov eax, esp
+        W32(c.esp + 0x10u, c.esp);  // 0019C705 mov [esp+0x10], esp
+        W32(c.eax, c.esi);  // 0019C709 mov [eax], esi
+        CallAt(c, 0x00190E70, 0x0019C710);  // 0019C70B call 0x00190E70
+        c.ecx = R32(c.eax);  // 0019C710 mov ecx, [eax]
+        c.edx = c.ecx;  // 0019C712 mov edx, ecx
+        Push(c, c.edx);  // 0019C714 push edx
+        W32(c.esp + 0x14u, c.ecx);  // 0019C715 mov [esp+0x14], ecx
+        CallAt(c, 0x0011E4F0, 0x0019C71E);  // 0019C719 call 0x0011E4F0
+        c.esp = c.esp + 0x8u;  // 0019C71E add esp, 0x08
+    }
+    Push(c, c.esi);  // 0019C721 push esi
+    CallAt(c, R32(0x922564u), 0x0019C728);  // 0019C722 call [0x00922564]
+    c.esp = c.esp + 0x4u;  // 0019C728 add esp, 0x04
+    c.eax = c.esp + 0x14u;  // 0019C72B lea eax, [esp+0x14]
+    Push(c, c.eax);  // 0019C72F push eax
+    c.ecx = c.esp + 0x2Cu;  // 0019C730 lea ecx, [esp+0x2C]
+    CallAt(c, 0x0011A0D0, 0x0019C739);  // 0019C734 call 0x0011A0D0
+    ua = R32(c.eax); ub = 0x0u;
+    c.ebx = 0x1u;  // 0019C73C mov ebx, 0x01
+    W32(c.esp + 0x20u, 0x0u);  // 0019C741 mov dword ptr [esp+0x20], 0x00
+    W32(c.esp + 0xCu, c.ebx);  // 0019C749 mov [esp+0x0C], ebx
+    if (ua != ub) {  // 0019C74D jz 0x0019C781
+        c.ecx = c.esp + 0x10u;  // 0019C74F lea ecx, [esp+0x10]
+        Push(c, c.ecx);  // 0019C753 push ecx
+        c.ecx = c.esp + 0x2Cu;  // 0019C754 lea ecx, [esp+0x2C]
+        CallAt(c, 0x0011A0D0, 0x0019C75D);  // 0019C758 call 0x0011A0D0
+        W32(c.esp + 0x20u, c.ebx);  // 0019C75D mov [esp+0x20], ebx
+        Push(c, 0x8246F0u);  // 0019C761 push 0x8246F0
+        c.ebx = 0x3u;  // 0019C766 mov ebx, 0x03
+        Push(c, c.eax);  // 0019C76B push eax
+        W32(c.esp + 0x14u, c.ebx);  // 0019C76C mov [esp+0x14], ebx
+        CallAt(c, 0x0011D7C0, 0x0019C775);  // 0019C770 call 0x0011D7C0
+        c.esp = c.esp + 0x8u;  // 0019C775 add esp, 0x08
+        ua = (c.eax & 0xFF);
+        W8(c.esp + 0x28u, uint8_t(0x1u));  // 0019C77A mov byte ptr [esp+0x28], 0x01
+        if (ua != 0) goto loc_0019C786;  // 0019C77F jnz 0x0019C786
+    }
+    W8(c.esp + 0x28u, uint8_t(0x0u));  // 0019C781 mov byte ptr [esp+0x28], 0x00
+loc_0019C786:
+    ua = (c.ebx & 0xFF); ub = 0x2u;
+    W32(c.esp + 0x20u, 0x0u);  // 0019C789 mov dword ptr [esp+0x20], 0x00
+    if ((ua & ub) != 0) {  // 0019C791 jz 0x0019C7A3
+        c.ebx = c.ebx & 0xFFFFFFFDu;  // 0019C793 and ebx, 0xFFFFFFFD
+        c.ecx = c.esp + 0x10u;  // 0019C796 lea ecx, [esp+0x10]
+        W32(c.esp + 0xCu, c.ebx);  // 0019C79A mov [esp+0x0C], ebx
+        CallAt(c, 0x0011D640, 0x0019C7A3);  // 0019C79E call 0x0011D640
+    }
+    ua = (c.ebx & 0xFF); ub = 0x1u;
+    W32(c.esp + 0x20u, 0xFFFFFFFFu);  // 0019C7A6 mov dword ptr [esp+0x20], 0xFFFFFFFF
+    if ((ua & ub) != 0) {  // 0019C7AE jz 0x0019C7B9
+        c.ecx = c.esp + 0x14u;  // 0019C7B0 lea ecx, [esp+0x14]
+        CallAt(c, 0x0011D640, 0x0019C7B9);  // 0019C7B4 call 0x0011D640
+    }
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0x28u)));  // 0019C7B9 mov al, byte ptr [esp+0x28]
+    ua = (c.eax & 0xFF);
+    Push(c, c.esi);  // 0019C7BF push esi
+    if (ua != 0) {  // 0019C7C0 jz 0x0019C7CA
+        CallAt(c, R32(0x9227C0u), 0x0019C7C8);  // 0019C7C2 call [0x009227C0]
+        goto loc_0019C7D0;  // 0019C7C8 jmp 0x0019C7D0
+    }
+    CallAt(c, R32(0x9227BCu), 0x0019C7D0);  // 0019C7CA call [0x009227BC]
+loc_0019C7D0:
+    c.esp = c.esp + 0x4u;  // 0019C7D0 add esp, 0x04
+    Push(c, c.esi);  // 0019C7D3 push esi
+    CallAt(c, R32(0x922B30u), 0x0019C7DA);  // 0019C7D4 call [0x00922B30]
+    c.esp = c.esp + 0x4u;  // 0019C7DA add esp, 0x04
+    if (((c.eax & 0xFF) & 0x1u) != 0) {  // 0019C7DF jz 0x0019C7EB
+        Push(c, c.esi);  // 0019C7E1 push esi
+        CallAt(c, R32(0x922574u), 0x0019C7E8);  // 0019C7E2 call [0x00922574]
+        c.esp = c.esp + 0x4u;  // 0019C7E8 add esp, 0x04
+    }
+    c.ecx = R32(c.esp + 0x18u);  // 0019C7EB mov ecx, [esp+0x18]
+    c.esi = Pop(c);  // 0019C7EF pop esi
+    W32(c.fs_base, c.ecx);  // 0019C7F0 mov fs:[0x00000000], ecx
+    c.ebx = Pop(c);  // 0019C7F7 pop ebx
+    c.esp = c.esp + 0x1Cu;  // 0019C7F8 add esp, 0x1C
+    return Ret(c);  // 0019C7FB ret
+}
+
+// BroScr_KeepAimingAtTarget (001C5F20): (self): keep aiming at the target: the aim target (0x18c430, 0x191680) or field
+// 0x33a4ea6c, the aim point from the entity or origin, then aim (0x1bf8b0) with the blend times
+void BroScr_KeepAimingAtTarget(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(c.esp + 0xCu);  // 001C5F20 mov eax, [esp+0x0C]
+    c.ecx = R32(c.esp + 0x8u);  // 001C5F24 mov ecx, [esp+0x08]
+    c.esp = c.esp - 0xCu;  // 001C5F28 sub esp, 0x0C
+    Push(c, c.esi);  // 001C5F2B push esi
+    Push(c, c.edi);  // 001C5F2C push edi
+    Push(c, c.eax);  // 001C5F2D push eax
+    Push(c, c.ecx);  // 001C5F2E push ecx
+    CallAt(c, 0x0018C430, 0x001C5F34);  // 001C5F2F call 0x0018C430
+    c.esi = R32(c.esp + 0x20u);  // 001C5F34 mov esi, [esp+0x20]
+    c.esp = c.esp + 0x4u;  // 001C5F38 add esp, 0x04
+    c.eax = c.esp;  // 001C5F3B mov eax, esp
+    c.edx = c.esp + 0x1Cu;  // 001C5F3D lea edx, [esp+0x1C]
+    Push(c, c.edx);  // 001C5F41 push edx
+    W32(c.eax, c.esi);  // 001C5F42 mov [eax], esi
+    CallAt(c, 0x00191680, 0x001C5F49);  // 001C5F44 call 0x00191680
+    SetLow8(c.eax, uint32_t(R8(c.eax)));  // 001C5F49 mov al, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001C5F4B add esp, 0x08
+    if ((c.eax & 0xFF) == 0) goto loc_001C5F9C;  // 001C5F50 jz 0x001C5F9C
+    Push(c, c.esi);  // 001C5F52 push esi
+    CallAt(c, 0x0011DB20, 0x001C5F58);  // 001C5F53 call 0x0011DB20
+    c.edi = c.eax;  // 001C5F58 mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001C5F5A add esp, 0x04
+    if (c.edi == 0) {  // 001C5F5F jnz 0x001C5F66
+        c.edi = 0x922E94u;  // 001C5F61 mov edi, 0x922E94
+    }
+    Push(c, 0x33A4EA6Cu);  // 001C5F66 push 0x33A4EA6C
+    c.ecx = c.edi;  // 001C5F6B mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001C5F72);  // 001C5F6D call 0x0011DB70
+    if (c.eax == 0) {  // 001C5F74 jnz 0x001C5F88
+        c.eax = R32(0x922EC0u);  // 001C5F76 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 001C5F7B push eax
+        Push(c, 0x33A4EA6Cu);  // 001C5F7C push 0x33A4EA6C
+        c.ecx = c.edi;  // 001C5F81 mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001C5F88);  // 001C5F83 call 0x0011EA10
+    }
+    if (R32(c.eax) == 0x0u) goto loc_001C5F9C;  // 001C5F8B jz 0x001C5F9C
+    Push(c, c.ecx);  // 001C5F8D push ecx
+    c.eax = c.esp;  // 001C5F8E mov eax, esp
+    W32(c.eax, c.esi);  // 001C5F90 mov [eax], esi
+    CallAt(c, 0x00197350, 0x001C5F97);  // 001C5F92 call 0x00197350
+    c.esp = c.esp + 0x4u;  // 001C5F97 add esp, 0x04
+    goto loc_001C6004;  // 001C5F9A jmp 0x001C6004
+loc_001C5F9C:
+    Push(c, c.ecx);  // 001C5F9C push ecx
+    c.eax = c.esp;  // 001C5F9D mov eax, esp
+    W32(c.eax, c.esi);  // 001C5F9F mov [eax], esi
+    c.eax = c.esp + 0x1Cu;  // 001C5FA1 lea eax, [esp+0x1C]
+    Push(c, c.eax);  // 001C5FA5 push eax
+    CallAt(c, 0x0018E690, 0x001C5FAB);  // 001C5FA6 call 0x0018E690
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001C5FAB mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001C5FAD add esp, 0x08
+    ua = (c.ecx & 0xFF);
+    Push(c, c.ecx);  // 001C5FB2 push ecx
+    c.eax = c.esp;  // 001C5FB3 mov eax, esp
+    W32(c.eax, c.esi);  // 001C5FB5 mov [eax], esi
+    if (ua != 0) {  // 001C5FB7 jz 0x001C5FF7
+        CallAt(c, 0x0018E640, 0x001C5FBE);  // 001C5FB9 call 0x0018E640
+        LoadSS(c, 0, R32(0x922EB8u));  // 001C5FBE movss xmm0, dword ptr [0x00922EB8]
+        c.eax = R32(c.eax);  // 001C5FC6 mov eax, [eax]
+        c.ecx = c.esp + 0xCu;  // 001C5FC8 lea ecx, [esp+0x0C]
+        Push(c, c.ecx);  // 001C5FCC push ecx
+        Push(c, c.eax);  // 001C5FCD push eax
+        W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 001C5FCE movss [esp+0x14], xmm0
+        W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 001C5FD4 movss [esp+0x18], xmm0
+        W32(c.esp + 0x1Cu, c.xmm[0].u[0]);  // 001C5FDA movss [esp+0x1C], xmm0
+        CallAt(c, R32(0x922524u), 0x001C5FE6);  // 001C5FE0 call [0x00922524]
+        c.ecx = R32(c.esp + 0x14u);  // 001C5FE6 mov ecx, [esp+0x14]
+        c.edx = R32(c.esp + 0x18u);  // 001C5FEA mov edx, [esp+0x18]
+        c.eax = R32(c.esp + 0x1Cu);  // 001C5FEE mov eax, [esp+0x1C]
+        c.esp = c.esp + 0xCu;  // 001C5FF2 add esp, 0x0C
+        goto loc_001C600C;  // 001C5FF5 jmp 0x001C600C
+    }
+    c.edx = c.esp + 0xCu;  // 001C5FF7 lea edx, [esp+0x0C]
+    Push(c, c.edx);  // 001C5FFB push edx
+    CallAt(c, 0x001A1680, 0x001C6001);  // 001C5FFC call 0x001A1680
+    c.esp = c.esp + 0x8u;  // 001C6001 add esp, 0x08
+loc_001C6004:
+    c.edx = R32(c.eax + 0x4u);  // 001C6004 mov edx, [eax+0x04]
+    c.ecx = R32(c.eax);  // 001C6007 mov ecx, [eax]
+    c.eax = R32(c.eax + 0x8u);  // 001C6009 mov eax, [eax+0x08]
+loc_001C600C:
+    c.edi = R32(0x92379Cu);  // 001C600C mov edi, [0x0092379C]
+    Push(c, c.edi);  // 001C6012 push edi
+    c.edi = R32(0x9230ECu);  // 001C6013 mov edi, [0x009230EC]
+    Push(c, c.edi);  // 001C6019 push edi
+    c.esp = c.esp - 0xCu;  // 001C601A sub esp, 0x0C
+    c.edi = c.esp;  // 001C601D mov edi, esp
+    W32(c.edi, c.ecx);  // 001C601F mov [edi], ecx
+    W32(c.edi + 0x4u, c.edx);  // 001C6021 mov [edi+0x04], edx
+    Push(c, c.ecx);  // 001C6024 push ecx
+    W32(c.edi + 0x8u, c.eax);  // 001C6025 mov [edi+0x08], eax
+    c.eax = c.esp;  // 001C6028 mov eax, esp
+    W32(c.eax, c.esi);  // 001C602A mov [eax], esi
+    CallAt(c, 0x001BF8B0, 0x001C6031);  // 001C602C call 0x001BF8B0
+    c.esp = c.esp + 0x18u;  // 001C6031 add esp, 0x18
+    c.edi = Pop(c);  // 001C6034 pop edi
+    c.esi = Pop(c);  // 001C6035 pop esi
+    c.esp = c.esp + 0xCu;  // 001C6036 add esp, 0x0C
+    return Ret(c);  // 001C6039 ret
+}
+
+// BroScr_CoverProneBehavior (001DD3C0): (self): the cover prone behavior: sets up the anims and combat timer, the
+// weapon reload (0x1c98d0), orient mode, then runs the think 0x1dcd30 by name 0x826d28
+void BroScr_CoverProneBehavior(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001DD3C0 push 0xFFFFFFFF
+    Push(c, 0x371D59u);  // 001DD3C2 push 0x371D59
+    c.eax = R32(c.fs_base);  // 001DD3C7 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001DD3CD push eax
+    W32(c.fs_base, c.esp);  // 001DD3CE mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x14u;  // 001DD3D5 sub esp, 0x14
+    Push(c, c.esi);  // 001DD3D8 push esi
+    c.esi = R32(c.esp + 0x28u);  // 001DD3D9 mov esi, [esp+0x28]
+    Push(c, c.ecx);  // 001DD3DD push ecx
+    c.eax = c.esp;  // 001DD3DE mov eax, esp
+    W32(c.eax, c.esi);  // 001DD3E0 mov [eax], esi
+    c.eax = c.esp + 0x10u;  // 001DD3E2 lea eax, [esp+0x10]
+    W32(c.esp + 0xCu, c.esp);  // 001DD3E6 mov [esp+0x0C], esp
+    Push(c, c.eax);  // 001DD3EA push eax
+    CallAt(c, 0x0018E1B0, 0x001DD3F0);  // 001DD3EB call 0x0018E1B0
+    Push(c, c.esi);  // 001DD3F0 push esi
+    CallAt(c, R32(0x922DC0u), 0x001DD3F7);  // 001DD3F1 call [0x00922DC0]
+    c.esp = c.esp + 0xCu;  // 001DD3F7 add esp, 0x0C
+    if (c.eax == 0x19669CD9u) {  // 001DD3FF jnz 0x001DD429
+        c.eax = 0x738B1A5u;  // 001DD401 mov eax, 0x738B1A5
+        Push(c, c.eax);  // 001DD406 push eax
+        Push(c, c.ecx);  // 001DD407 push ecx
+        c.ecx = c.esp;  // 001DD408 mov ecx, esp
+        W32(c.esp + 0x30u, c.esp);  // 001DD40A mov [esp+0x30], esp
+        Push(c, 0x826928u);  // 001DD40E push 0x826928
+        CallAt(c, 0x0011EB50, 0x001DD418);  // 001DD413 call 0x0011EB50
+        Push(c, c.ecx);  // 001DD418 push ecx
+        c.eax = c.esp;  // 001DD419 mov eax, esp
+        W32(c.esp + 0x34u, c.esp);  // 001DD41B mov [esp+0x34], esp
+        W32(c.eax, c.esi);  // 001DD41F mov [eax], esi
+        CallAt(c, 0x001BB610, 0x001DD426);  // 001DD421 call 0x001BB610
+        c.esp = c.esp + 0xCu;  // 001DD426 add esp, 0x0C
+    }
+    Push(c, c.ecx);  // 001DD429 push ecx
+    c.eax = c.esp;  // 001DD42A mov eax, esp
+    W32(c.esp + 0x2Cu, c.esp);  // 001DD42C mov [esp+0x2C], esp
+    W32(c.eax, c.esi);  // 001DD430 mov [eax], esi
+    CallAt(c, 0x001D5E30, 0x001DD437);  // 001DD432 call 0x001D5E30
+    c.esp = c.esp + 0x4u;  // 001DD437 add esp, 0x04
+    c.eax = 0x385D90u;  // 001DD43A mov eax, 0x385D90
+    Push(c, c.eax);  // 001DD43F push eax
+    c.ecx = 0x738B1A5u;  // 001DD440 mov ecx, 0x738B1A5
+    Push(c, c.ecx);  // 001DD445 push ecx
+    Push(c, c.ecx);  // 001DD446 push ecx
+    c.eax = c.esp;  // 001DD447 mov eax, esp
+    W32(c.esp + 0x34u, c.esp);  // 001DD449 mov [esp+0x34], esp
+    W32(c.eax, c.esi);  // 001DD44D mov [eax], esi
+    CallAt(c, 0x001A00C0, 0x001DD454);  // 001DD44F call 0x001A00C0
+    Push(c, 0x0u);  // 001DD454 push 0x00
+    Push(c, 0x0u);  // 001DD456 push 0x00
+    c.ecx = c.esp + 0x20u;  // 001DD458 lea ecx, [esp+0x20]
+    Push(c, c.ecx);  // 001DD45C push ecx
+    Push(c, c.esi);  // 001DD45D push esi
+    CallAt(c, R32(0x9226F8u), 0x001DD464);  // 001DD45E call [0x009226F8]
+    c.esp = c.esp + 0x18u;  // 001DD464 add esp, 0x18
+    c.eax = c.esp;  // 001DD467 mov eax, esp
+    W32(c.esp + 0x2Cu, c.esp);  // 001DD469 mov [esp+0x2C], esp
+    W32(c.eax, c.esi);  // 001DD46D mov [eax], esi
+    CallAt(c, 0x001C98D0, 0x001DD474);  // 001DD46F call 0x001C98D0
+    c.esp = c.esp + 0x4u;  // 001DD474 add esp, 0x04
+    Push(c, 0x83ADC0u);  // 001DD477 push 0x83ADC0
+    c.ecx = c.esp + 0x2Cu;  // 001DD47C lea ecx, [esp+0x2C]
+    CallAt(c, 0x0011EB50, 0x001DD485);  // 001DD480 call 0x0011EB50
+    Push(c, 0x0u);  // 001DD485 push 0x00
+    Push(c, 0x0u);  // 001DD487 push 0x00
+    c.edx = c.esp + 0x30u;  // 001DD489 lea edx, [esp+0x30]
+    Push(c, c.edx);  // 001DD48D push edx
+    Push(c, c.esi);  // 001DD48E push esi
+    W32(c.esp + 0x30u, 0x0u);  // 001DD48F mov dword ptr [esp+0x30], 0x00
+    CallAt(c, R32(0x922740u), 0x001DD49D);  // 001DD497 call [0x00922740]
+    c.esp = c.esp + 0x10u;  // 001DD49D add esp, 0x10
+    c.ecx = c.esp + 0x28u;  // 001DD4A0 lea ecx, [esp+0x28]
+    W32(c.esp + 0x20u, 0xFFFFFFFFu);  // 001DD4A4 mov dword ptr [esp+0x20], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001DD4B1);  // 001DD4AC call 0x0011D640
+    Push(c, 0x826D28u);  // 001DD4B1 push 0x826D28
+    c.ecx = c.esp + 0x8u;  // 001DD4B6 lea ecx, [esp+0x08]
+    CallAt(c, 0x0011EB50, 0x001DD4BF);  // 001DD4BA call 0x0011EB50
+    Push(c, c.eax);  // 001DD4BF push eax
+    Push(c, c.ecx);  // 001DD4C0 push ecx
+    c.eax = c.esp;  // 001DD4C1 mov eax, esp
+    W32(c.esp + 0x30u, c.esp);  // 001DD4C3 mov [esp+0x30], esp
+    Push(c, 0x1DCD30u);  // 001DD4C7 push 0x1DCD30
+    Push(c, 0x0u);  // 001DD4CC push 0x00
+    Push(c, 0x0u);  // 001DD4CE push 0x00
+    Push(c, 0x0u);  // 001DD4D0 push 0x00
+    Push(c, 0x0u);  // 001DD4D2 push 0x00
+    W32(c.esp + 0x3Cu, 0x1u);  // 001DD4D4 mov dword ptr [esp+0x3C], 0x01
+    W32(c.eax, c.esi);  // 001DD4DC mov [eax], esi
+    CallAt(c, 0x0045B2B0, 0x001DD4E3);  // 001DD4DE call 0x0045B2B0
+    c.esp = c.esp + 0x1Cu;  // 001DD4E3 add esp, 0x1C
+    c.ecx = c.esp + 0x4u;  // 001DD4E6 lea ecx, [esp+0x04]
+    W32(c.esp + 0x20u, 0xFFFFFFFFu);  // 001DD4EA mov dword ptr [esp+0x20], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001DD4F7);  // 001DD4F2 call 0x0011D640
+    c.ecx = R32(c.esp + 0x18u);  // 001DD4F7 mov ecx, [esp+0x18]
+    W32(c.fs_base, c.ecx);  // 001DD4FB mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001DD502 pop esi
+    c.esp = c.esp + 0x20u;  // 001DD503 add esp, 0x20
+    return Ret(c);  // 001DD506 ret
+}
+
+// Bro__util__Switch_Music (0018C190): (alias): switch the music: waits for the wave trigger, then the music stopped
+// ([0x922310]) or faded ([0x922314]) and played again, then the wave trigger notified
+void Bro__util__Switch_Music(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(c.fs_base);  // 0018C190 mov eax, fs:[0x00000000]
+    Push(c, 0xFFFFFFFFu);  // 0018C196 push 0xFFFFFFFF
+    Push(c, 0x36FCD7u);  // 0018C198 push 0x36FCD7
+    Push(c, c.eax);  // 0018C19D push eax
+    c.eax = R32(0x922EF8u);  // 0018C19E mov eax, [0x00922EF8]
+    W32(c.fs_base, c.esp);  // 0018C1A3 mov fs:[0x00000000], esp
+    SetLow8(c.ecx, uint32_t(R8(c.eax + 0xCCu)));  // 0018C1AA mov cl, byte ptr [eax+0xCC]
+    c.esp = c.esp - 0xCu;  // 0018C1B0 sub esp, 0x0C
+    if ((c.ecx & 0xFF) != 0) goto loc_0018C310;  // 0018C1B5 jnz 0x0018C310
+    SetLow8(c.ecx, uint32_t(R8(c.eax + 0x68u)));  // 0018C1BB mov cl, byte ptr [eax+0x68]
+    if ((c.ecx & 0xFF) == 0) goto loc_0018C310;  // 0018C1C0 jz 0x0018C310
+    Push(c, c.ebx);  // 0018C1C6 push ebx
+    Push(c, c.esi);  // 0018C1C7 push esi
+    W8(c.eax + 0xCCu, uint8_t(0x1u));  // 0018C1C8 mov byte ptr [eax+0xCC], 0x01
+    c.eax = c.esp + 0xCu;  // 0018C1CF lea eax, [esp+0x0C]
+    Push(c, 0x825C7Cu);  // 0018C1D3 push 0x825C7C
+    Push(c, c.eax);  // 0018C1D8 push eax
+    CallAt(c, 0x0011D890, 0x0018C1DE);  // 0018C1D9 call 0x0011D890
+    c.eax = R32(c.eax);  // 0018C1DE mov eax, [eax]
+    c.esi = R32(c.esp + 0x2Cu);  // 0018C1E0 mov esi, [esp+0x2C]
+    Push(c, c.eax);  // 0018C1E4 push eax
+    Push(c, 0xE2A210CFu);  // 0018C1E5 push 0xE2A210CF
+    Push(c, c.esi);  // 0018C1EA push esi
+    CallAt(c, R32(0x9221C0u), 0x0018C1F1);  // 0018C1EB call [0x009221C0]
+    c.esp = c.esp + 0x14u;  // 0018C1F1 add esp, 0x14
+    c.ecx = c.esp + 0x8u;  // 0018C1F4 lea ecx, [esp+0x08]
+    Push(c, c.ecx);  // 0018C1F8 push ecx
+    c.ecx = c.esp + 0x28u;  // 0018C1F9 lea ecx, [esp+0x28]
+    CallAt(c, 0x0011A0D0, 0x0018C202);  // 0018C1FD call 0x0011A0D0
+    ua = R32(c.eax); ub = 0x0u;
+    c.ecx = c.esp + 0x8u;  // 0018C205 lea ecx, [esp+0x08]
+    SetLow8(c.ebx, (ua != ub) ? 1u : 0u);  // 0018C209 setnz bl
+    CallAt(c, 0x0011D640, 0x0018C211);  // 0018C20C call 0x0011D640
+    if ((c.ebx & 0xFF) != 0) {  // 0018C213 jz 0x0018C2A8
+        c.edx = c.esp + 0xCu;  // 0018C219 lea edx, [esp+0x0C]
+        Push(c, c.edx);  // 0018C21D push edx
+        c.ecx = c.esp + 0x28u;  // 0018C21E lea ecx, [esp+0x28]
+        CallAt(c, 0x0011A0D0, 0x0018C227);  // 0018C222 call 0x0011A0D0
+        Push(c, c.eax);  // 0018C227 push eax
+        c.eax = c.esp + 0xCu;  // 0018C228 lea eax, [esp+0x0C]
+        Push(c, c.eax);  // 0018C22C push eax
+        W32(c.esp + 0x24u, 0x0u);  // 0018C22D mov dword ptr [esp+0x24], 0x00
+        CallAt(c, 0x0011D8B0, 0x0018C23A);  // 0018C235 call 0x0011D8B0
+        c.esp = c.esp + 0x8u;  // 0018C23A add esp, 0x08
+        c.ecx = c.esp + 0xCu;  // 0018C23D lea ecx, [esp+0x0C]
+        W32(c.esp + 0x1Cu, 0xFFFFFFFFu);  // 0018C241 mov dword ptr [esp+0x1C], 0xFFFFFFFF
+        CallAt(c, 0x0011D640, 0x0018C24E);  // 0018C249 call 0x0011D640
+        c.ecx = R32(0x922EF8u);  // 0018C24E mov ecx, [0x00922EF8]
+        c.edx = R32(c.ecx + 0x150u);  // 0018C254 mov edx, [ecx+0x150]
+        if (c.edx == R32(c.esp + 0x8u)) goto loc_0018C2D7;  // 0018C25E jz 0x0018C2D7
+        c.eax = c.esp + 0xCu;  // 0018C260 lea eax, [esp+0x0C]
+        Push(c, c.eax);  // 0018C264 push eax
+        c.ecx = c.esp + 0x28u;  // 0018C265 lea ecx, [esp+0x28]
+        CallAt(c, 0x0011A0D0, 0x0018C26E);  // 0018C269 call 0x0011A0D0
+        Push(c, 0x3F800000u);  // 0018C26E push 0x3F800000
+        Push(c, c.eax);  // 0018C273 push eax
+        W32(c.esp + 0x24u, 0x1u);  // 0018C274 mov dword ptr [esp+0x24], 0x01
+        CallAt(c, R32(0x922310u), 0x0018C282);  // 0018C27C call [0x00922310]
+        c.esp = c.esp + 0x8u;  // 0018C282 add esp, 0x08
+        c.ecx = c.esp + 0xCu;  // 0018C285 lea ecx, [esp+0x0C]
+        W32(c.esp + 0x1Cu, 0xFFFFFFFFu);  // 0018C289 mov dword ptr [esp+0x1C], 0xFFFFFFFF
+        CallAt(c, 0x0011D640, 0x0018C296);  // 0018C291 call 0x0011D640
+        c.ecx = R32(c.esp + 0x8u);  // 0018C296 mov ecx, [esp+0x08]
+        c.edx = R32(0x922EF8u);  // 0018C29A mov edx, [0x00922EF8]
+        W32(c.edx + 0x150u, c.ecx);  // 0018C2A0 mov [edx+0x150], ecx
+        goto loc_0018C2D7;  // 0018C2A6 jmp 0x0018C2D7
+    }
+    c.eax = R32(0x922EF8u);  // 0018C2A8 mov eax, [0x00922EF8]
+    if (R32(c.eax + 0x150u) == 0x2D7828FEu) goto loc_0018C2D7;  // 0018C2B7 jz 0x0018C2D7
+    Push(c, 0x3F800000u);  // 0018C2B9 push 0x3F800000
+    CallAt(c, R32(0x922314u), 0x0018C2C4);  // 0018C2BE call [0x00922314]
+    c.ecx = R32(0x922EF8u);  // 0018C2C4 mov ecx, [0x00922EF8]
+    c.esp = c.esp + 0x4u;  // 0018C2CA add esp, 0x04
+    W32(c.ecx + 0x150u, 0x2D7828FEu);  // 0018C2CD mov dword ptr [ecx+0x150], 0x2D7828FE
+loc_0018C2D7:
+    Push(c, 0x3E800000u);  // 0018C2D7 push 0x3E800000
+    CallAt(c, 0x0011E4F0, 0x0018C2E1);  // 0018C2DC call 0x0011E4F0
+    c.edx = c.esp + 0x14u;  // 0018C2E1 lea edx, [esp+0x14]
+    Push(c, 0x825C7Cu);  // 0018C2E5 push 0x825C7C
+    Push(c, c.edx);  // 0018C2EA push edx
+    CallAt(c, 0x0011D890, 0x0018C2F0);  // 0018C2EB call 0x0011D890
+    c.eax = R32(c.eax);  // 0018C2F0 mov eax, [eax]
+    Push(c, c.eax);  // 0018C2F2 push eax
+    Push(c, 0xE2A210CFu);  // 0018C2F3 push 0xE2A210CF
+    Push(c, c.esi);  // 0018C2F8 push esi
+    CallAt(c, R32(0x9221BCu), 0x0018C2FF);  // 0018C2F9 call [0x009221BC]
+    c.eax = R32(0x922EF8u);  // 0018C2FF mov eax, [0x00922EF8]
+    c.esp = c.esp + 0x18u;  // 0018C304 add esp, 0x18
+    c.esi = Pop(c);  // 0018C307 pop esi
+    W8(c.eax + 0xCCu, uint8_t(0x0u));  // 0018C308 mov byte ptr [eax+0xCC], 0x00
+    c.ebx = Pop(c);  // 0018C30F pop ebx
+loc_0018C310:
+    c.ecx = R32(c.esp + 0xCu);  // 0018C310 mov ecx, [esp+0x0C]
+    W32(c.fs_base, c.ecx);  // 0018C314 mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x18u;  // 0018C31B add esp, 0x18
+    return Ret(c);  // 0018C31E ret
+}
+
+// BroScr_UnarmedCrouchIdle (001AED40): (self): unarmed crouch idle: field 0x6937c3b9, the idle anim played ([0x9225e4])
+// with note tracks, then a second idle by a random pick
+void BroScr_UnarmedCrouchIdle(X86Context& c) {
+    Push(c, c.ecx);  // 001AED40 push ecx
+    Push(c, c.esi);  // 001AED41 push esi
+    c.esi = R32(c.esp + 0xCu);  // 001AED42 mov esi, [esp+0x0C]
+    Push(c, c.edi);  // 001AED46 push edi
+    Push(c, c.esi);  // 001AED47 push esi
+    CallAt(c, 0x0011DB20, 0x001AED4D);  // 001AED48 call 0x0011DB20
+    c.edi = c.eax;  // 001AED4D mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001AED4F add esp, 0x04
+    if (c.edi == 0) {  // 001AED54 jnz 0x001AED5B
+        c.edi = 0x922E94u;  // 001AED56 mov edi, 0x922E94
+    }
+    Push(c, 0x6937C3B9u);  // 001AED5B push 0x6937C3B9
+    c.ecx = c.edi;  // 001AED60 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001AED67);  // 001AED62 call 0x0011DB70
+    if (c.eax == 0) {  // 001AED69 jnz 0x001AED8A
+        LoadSS(c, 0, R32(0x922EACu));  // 001AED6B movss xmm0, dword ptr [0x00922EAC]
+        W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 001AED73 movss [esp+0x10], xmm0
+        c.eax = R32(c.esp + 0x10u);  // 001AED79 mov eax, [esp+0x10]
+        Push(c, c.eax);  // 001AED7D push eax
+        Push(c, 0x6937C3B9u);  // 001AED7E push 0x6937C3B9
+        c.ecx = c.edi;  // 001AED83 mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001AED8A);  // 001AED85 call 0x0011EA10
+    }
+    c.ecx = R32(c.eax);  // 001AED8A mov ecx, [eax]
+    c.eax = R32(0x8CD7DCu);  // 001AED8C mov eax, [0x008CD7DC]
+    Push(c, 0x0u);  // 001AED91 push 0x00
+    c.edx = c.ecx;  // 001AED93 mov edx, ecx
+    Push(c, c.edx);  // 001AED95 push edx
+    Push(c, 0x3DCCCCCDu);  // 001AED96 push 0x3DCCCCCD
+    Push(c, 0x3F800000u);  // 001AED9B push 0x3F800000
+    Push(c, c.eax);  // 001AEDA0 push eax
+    W32(c.esp + 0x24u, c.ecx);  // 001AEDA1 mov [esp+0x24], ecx
+    c.ecx = R32(0x8CF690u);  // 001AEDA5 mov ecx, [0x008CF690]
+    Push(c, c.ecx);  // 001AEDAB push ecx
+    Push(c, 0x80BD2428u);  // 001AEDAC push 0x80BD2428
+    Push(c, c.esi);  // 001AEDB1 push esi
+    CallAt(c, R32(0x9225E4u), 0x001AEDB8);  // 001AEDB2 call [0x009225E4]
+    c.esp = c.esp + 0x1Cu;  // 001AEDB8 add esp, 0x1C
+    c.ecx = c.esp;  // 001AEDBB mov ecx, esp
+    W32(c.esp + 0x14u, c.esp);  // 001AEDBD mov [esp+0x14], esp
+    Push(c, 0x922E90u);  // 001AEDC1 push 0x922E90
+    CallAt(c, 0x0011D5E0, 0x001AEDCB);  // 001AEDC6 call 0x0011D5E0
+    Push(c, 0x0u);  // 001AEDCB push 0x00
+    c.eax = 0x80BD2428u;  // 001AEDCD mov eax, 0x80BD2428
+    Push(c, c.eax);  // 001AEDD2 push eax
+    Push(c, c.ecx);  // 001AEDD3 push ecx
+    c.eax = c.esp;  // 001AEDD4 mov eax, esp
+    c.edx = c.esp + 0x20u;  // 001AEDD6 lea edx, [esp+0x20]
+    W32(c.esp + 0x18u, c.esp);  // 001AEDDA mov [esp+0x18], esp
+    Push(c, c.edx);  // 001AEDDE push edx
+    W32(c.eax, c.esi);  // 001AEDDF mov [eax], esi
+    CallAt(c, 0x001ADA20, 0x001AEDE6);  // 001AEDE1 call 0x001ADA20
+    c.esp = c.esp + 0x14u;  // 001AEDE6 add esp, 0x14
+    c.ecx = c.esp + 0x10u;  // 001AEDE9 lea ecx, [esp+0x10]
+    CallAt(c, 0x0011D640, 0x001AEDF2);  // 001AEDED call 0x0011D640
+    Push(c, 0x64u);  // 001AEDF2 push 0x64
+    CallAt(c, R32(0x92222Cu), 0x001AEDFA);  // 001AEDF4 call [0x0092222C]
+    c.esp = c.esp + 0x4u;  // 001AEDFA add esp, 0x04
+    if (int32_t(c.eax) < int32_t(0x3Cu)) {  // 001AEE00 jnl 0x001AEE78
+        Push(c, c.ecx);  // 001AEE02 push ecx
+        c.eax = c.esp;  // 001AEE03 mov eax, esp
+        W32(c.esp + 0x14u, c.esp);  // 001AEE05 mov [esp+0x14], esp
+        W32(c.eax, c.esi);  // 001AEE09 mov [eax], esi
+        CallAt(c, 0x00196C70, 0x001AEE10);  // 001AEE0B call 0x00196C70
+        c.eax = R32(c.eax);  // 001AEE10 mov eax, [eax]
+        c.edx = R32(0x8CD7DCu);  // 001AEE12 mov edx, [0x008CD7DC]
+        Push(c, 0x0u);  // 001AEE18 push 0x00
+        c.ecx = c.eax;  // 001AEE1A mov ecx, eax
+        Push(c, c.ecx);  // 001AEE1C push ecx
+        Push(c, 0x3DCCCCCDu);  // 001AEE1D push 0x3DCCCCCD
+        Push(c, 0x3F800000u);  // 001AEE22 push 0x3F800000
+        Push(c, c.edx);  // 001AEE27 push edx
+        W32(c.esp + 0x28u, c.eax);  // 001AEE28 mov [esp+0x28], eax
+        c.eax = R32(0x8CF69Cu);  // 001AEE2C mov eax, [0x008CF69C]
+        Push(c, c.eax);  // 001AEE31 push eax
+        Push(c, 0x80BD2428u);  // 001AEE32 push 0x80BD2428
+        Push(c, c.esi);  // 001AEE37 push esi
+        CallAt(c, R32(0x9225E4u), 0x001AEE3E);  // 001AEE38 call [0x009225E4]
+        c.esp = c.esp + 0x20u;  // 001AEE3E add esp, 0x20
+        c.ecx = c.esp;  // 001AEE41 mov ecx, esp
+        W32(c.esp + 0x14u, c.esp);  // 001AEE43 mov [esp+0x14], esp
+        Push(c, 0x922E90u);  // 001AEE47 push 0x922E90
+        CallAt(c, 0x0011D5E0, 0x001AEE51);  // 001AEE4C call 0x0011D5E0
+        Push(c, 0x0u);  // 001AEE51 push 0x00
+        c.eax = 0x80BD2428u;  // 001AEE53 mov eax, 0x80BD2428
+        Push(c, c.eax);  // 001AEE58 push eax
+        Push(c, c.ecx);  // 001AEE59 push ecx
+        c.eax = c.esp;  // 001AEE5A mov eax, esp
+        c.ecx = c.esp + 0x20u;  // 001AEE5C lea ecx, [esp+0x20]
+        W32(c.esp + 0x18u, c.esp);  // 001AEE60 mov [esp+0x18], esp
+        Push(c, c.ecx);  // 001AEE64 push ecx
+        W32(c.eax, c.esi);  // 001AEE65 mov [eax], esi
+        CallAt(c, 0x001ADA20, 0x001AEE6C);  // 001AEE67 call 0x001ADA20
+        c.esp = c.esp + 0x14u;  // 001AEE6C add esp, 0x14
+        c.ecx = c.esp + 0x10u;  // 001AEE6F lea ecx, [esp+0x10]
+        CallAt(c, 0x0011D640, 0x001AEE78);  // 001AEE73 call 0x0011D640
+    }
+    c.edi = Pop(c);  // 001AEE78 pop edi
+    c.esi = Pop(c);  // 001AEE79 pop esi
+    c.ecx = Pop(c);  // 001AEE7A pop ecx
+    return Ret(c);  // 001AEE7B ret
+}
+
+// BroScr_SetDesiredPoseProne (001BFC50): (self): the desired pose prone: fields 0x8cb5047a and 0xccee5c1 set, the pose
+// applied, and the turret threads 0x19cfc0 and 0x1b6a50 started
+void BroScr_SetDesiredPoseProne(X86Context& c) {
+    Push(c, c.ecx);  // 001BFC50 push ecx
+    Push(c, c.esi);  // 001BFC51 push esi
+    Push(c, c.edi);  // 001BFC52 push edi
+    c.edi = R32(c.esp + 0x10u);  // 001BFC53 mov edi, [esp+0x10]
+    Push(c, c.edi);  // 001BFC57 push edi
+    CallAt(c, 0x0011DB20, 0x001BFC5D);  // 001BFC58 call 0x0011DB20
+    c.esi = c.eax;  // 001BFC5D mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001BFC5F add esp, 0x04
+    if (c.esi == 0) {  // 001BFC64 jnz 0x001BFC6B
+        c.esi = 0x922E94u;  // 001BFC66 mov esi, 0x922E94
+    }
+    Push(c, 0x8CB5047Au);  // 001BFC6B push 0x8CB5047A
+    c.ecx = c.esi;  // 001BFC70 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001BFC77);  // 001BFC72 call 0x0011DB70
+    if (c.eax == 0) {  // 001BFC79 jnz 0x001BFC8D
+        c.eax = R32(0x922EB4u);  // 001BFC7B mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001BFC80 push eax
+        Push(c, 0x8CB5047Au);  // 001BFC81 push 0x8CB5047A
+        c.ecx = c.esi;  // 001BFC86 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001BFC8D);  // 001BFC88 call 0x0011EA10
+    }
+    W32(c.eax, 0xC1165808u);  // 001BFC8D mov dword ptr [eax], 0xC1165808
+    Push(c, c.ecx);  // 001BFC93 push ecx
+    c.eax = c.esp;  // 001BFC94 mov eax, esp
+    W32(c.eax, c.edi);  // 001BFC96 mov [eax], edi
+    CallAt(c, 0x001A2260, 0x001BFC9D);  // 001BFC98 call 0x001A2260
+    Push(c, c.edi);  // 001BFC9D push edi
+    CallAt(c, 0x0011DB20, 0x001BFCA3);  // 001BFC9E call 0x0011DB20
+    c.esi = c.eax;  // 001BFCA3 mov esi, eax
+    c.esp = c.esp + 0x8u;  // 001BFCA5 add esp, 0x08
+    if (c.esi == 0) {  // 001BFCAA jnz 0x001BFCB1
+        c.esi = 0x922E94u;  // 001BFCAC mov esi, 0x922E94
+    }
+    Push(c, 0x8CB5047Au);  // 001BFCB1 push 0x8CB5047A
+    c.ecx = c.esi;  // 001BFCB6 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001BFCBD);  // 001BFCB8 call 0x0011DB70
+    if (c.eax == 0) {  // 001BFCBF jnz 0x001BFCD3
+        c.eax = R32(0x922EB4u);  // 001BFCC1 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001BFCC6 push eax
+        Push(c, 0x8CB5047Au);  // 001BFCC7 push 0x8CB5047A
+        c.ecx = c.esi;  // 001BFCCC mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001BFCD3);  // 001BFCCE call 0x0011EA10
+    }
+    Push(c, c.edi);  // 001BFCD3 push edi
+    W32(c.eax, 0x738B1A5u);  // 001BFCD4 mov dword ptr [eax], 0x738B1A5
+    CallAt(c, 0x0011DB20, 0x001BFCDF);  // 001BFCDA call 0x0011DB20
+    c.esi = c.eax;  // 001BFCDF mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001BFCE1 add esp, 0x04
+    if (c.esi == 0) {  // 001BFCE6 jnz 0x001BFCED
+        c.esi = 0x922E94u;  // 001BFCE8 mov esi, 0x922E94
+    }
+    Push(c, 0xCCEE5C1u);  // 001BFCED push 0xCCEE5C1
+    c.ecx = c.esi;  // 001BFCF2 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001BFCF9);  // 001BFCF4 call 0x0011DB70
+    if (c.eax == 0) {  // 001BFCFB jnz 0x001BFD0F
+        c.eax = R32(0x922EB4u);  // 001BFCFD mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001BFD02 push eax
+        Push(c, 0xCCEE5C1u);  // 001BFD03 push 0xCCEE5C1
+        c.ecx = c.esi;  // 001BFD08 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001BFD0F);  // 001BFD0A call 0x0011EA10
+    }
+    Push(c, c.edi);  // 001BFD0F push edi
+    W32(c.eax, 0x385D90u);  // 001BFD10 mov dword ptr [eax], 0x385D90
+    CallAt(c, R32(0x92274Cu), 0x001BFD1C);  // 001BFD16 call [0x0092274C]
+    c.esi = c.eax;  // 001BFD1C mov esi, eax
+    Push(c, c.esi);  // 001BFD1E push esi
+    W32(c.esp + 0x10u, c.esi);  // 001BFD1F mov [esp+0x10], esi
+    CallAt(c, R32(0x922214u), 0x001BFD29);  // 001BFD23 call [0x00922214]
+    c.esp = c.esp + 0x8u;  // 001BFD29 add esp, 0x08
+    if (c.eax != 0) {  // 001BFD2E jz 0x001BFD6E
+        c.eax = c.esp + 0x10u;  // 001BFD30 lea eax, [esp+0x10]
+        Push(c, c.eax);  // 001BFD34 push eax
+        Push(c, c.ecx);  // 001BFD35 push ecx
+        c.eax = c.esp;  // 001BFD36 mov eax, esp
+        Push(c, 0x19CFC0u);  // 001BFD38 push 0x19CFC0
+        Push(c, 0x0u);  // 001BFD3D push 0x00
+        Push(c, 0x0u);  // 001BFD3F push 0x00
+        Push(c, 0x0u);  // 001BFD41 push 0x00
+        Push(c, 0x0u);  // 001BFD43 push 0x00
+        W32(c.eax, c.esi);  // 001BFD45 mov [eax], esi
+        CallAt(c, 0x004B09E0, 0x001BFD4C);  // 001BFD47 call 0x004B09E0
+        c.esp = c.esp + 0x1Cu;  // 001BFD4C add esp, 0x1C
+        c.ecx = c.esp + 0x8u;  // 001BFD4F lea ecx, [esp+0x08]
+        Push(c, c.ecx);  // 001BFD53 push ecx
+        Push(c, c.ecx);  // 001BFD54 push ecx
+        c.eax = c.esp;  // 001BFD55 mov eax, esp
+        Push(c, 0x1B6A50u);  // 001BFD57 push 0x1B6A50
+        Push(c, 0x0u);  // 001BFD5C push 0x00
+        Push(c, 0x0u);  // 001BFD5E push 0x00
+        Push(c, 0x0u);  // 001BFD60 push 0x00
+        Push(c, 0x0u);  // 001BFD62 push 0x00
+        W32(c.eax, c.edi);  // 001BFD64 mov [eax], edi
+        CallAt(c, 0x004B09E0, 0x001BFD6B);  // 001BFD66 call 0x004B09E0
+        c.esp = c.esp + 0x1Cu;  // 001BFD6B add esp, 0x1C
+    }
+    c.edi = Pop(c);  // 001BFD6E pop edi
+    c.esi = Pop(c);  // 001BFD6F pop esi
+    c.ecx = Pop(c);  // 001BFD70 pop ecx
+    return Ret(c);  // 001BFD71 ret
+}
+
+// BroScr_TurretPoseProne (001C27A0): (self): the desired pose prone: fields 0x8cb5047a and 0xccee5c1 set, the pose
+// applied, and the turret threads 0x19cfc0 and 0x1b6a50 started
+void BroScr_TurretPoseProne(X86Context& c) {
+    Push(c, c.ecx);  // 001C27A0 push ecx
+    Push(c, c.esi);  // 001C27A1 push esi
+    Push(c, c.edi);  // 001C27A2 push edi
+    c.edi = R32(c.esp + 0x10u);  // 001C27A3 mov edi, [esp+0x10]
+    Push(c, c.edi);  // 001C27A7 push edi
+    CallAt(c, 0x0011DB20, 0x001C27AD);  // 001C27A8 call 0x0011DB20
+    c.esi = c.eax;  // 001C27AD mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001C27AF add esp, 0x04
+    if (c.esi == 0) {  // 001C27B4 jnz 0x001C27BB
+        c.esi = 0x922E94u;  // 001C27B6 mov esi, 0x922E94
+    }
+    Push(c, 0x8CB5047Au);  // 001C27BB push 0x8CB5047A
+    c.ecx = c.esi;  // 001C27C0 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001C27C7);  // 001C27C2 call 0x0011DB70
+    if (c.eax == 0) {  // 001C27C9 jnz 0x001C27DD
+        c.eax = R32(0x922EB4u);  // 001C27CB mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001C27D0 push eax
+        Push(c, 0x8CB5047Au);  // 001C27D1 push 0x8CB5047A
+        c.ecx = c.esi;  // 001C27D6 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001C27DD);  // 001C27D8 call 0x0011EA10
+    }
+    W32(c.eax, 0x738B1A5u);  // 001C27DD mov dword ptr [eax], 0x738B1A5
+    Push(c, c.ecx);  // 001C27E3 push ecx
+    c.eax = c.esp;  // 001C27E4 mov eax, esp
+    W32(c.eax, c.edi);  // 001C27E6 mov [eax], edi
+    CallAt(c, 0x001A2260, 0x001C27ED);  // 001C27E8 call 0x001A2260
+    Push(c, c.edi);  // 001C27ED push edi
+    CallAt(c, 0x0011DB20, 0x001C27F3);  // 001C27EE call 0x0011DB20
+    c.esi = c.eax;  // 001C27F3 mov esi, eax
+    c.esp = c.esp + 0x8u;  // 001C27F5 add esp, 0x08
+    if (c.esi == 0) {  // 001C27FA jnz 0x001C2801
+        c.esi = 0x922E94u;  // 001C27FC mov esi, 0x922E94
+    }
+    Push(c, 0x8CB5047Au);  // 001C2801 push 0x8CB5047A
+    c.ecx = c.esi;  // 001C2806 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001C280D);  // 001C2808 call 0x0011DB70
+    if (c.eax == 0) {  // 001C280F jnz 0x001C2823
+        c.eax = R32(0x922EB4u);  // 001C2811 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001C2816 push eax
+        Push(c, 0x8CB5047Au);  // 001C2817 push 0x8CB5047A
+        c.ecx = c.esi;  // 001C281C mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001C2823);  // 001C281E call 0x0011EA10
+    }
+    Push(c, c.edi);  // 001C2823 push edi
+    W32(c.eax, 0x738B1A5u);  // 001C2824 mov dword ptr [eax], 0x738B1A5
+    CallAt(c, 0x0011DB20, 0x001C282F);  // 001C282A call 0x0011DB20
+    c.esi = c.eax;  // 001C282F mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001C2831 add esp, 0x04
+    if (c.esi == 0) {  // 001C2836 jnz 0x001C283D
+        c.esi = 0x922E94u;  // 001C2838 mov esi, 0x922E94
+    }
+    Push(c, 0xCCEE5C1u);  // 001C283D push 0xCCEE5C1
+    c.ecx = c.esi;  // 001C2842 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001C2849);  // 001C2844 call 0x0011DB70
+    if (c.eax == 0) {  // 001C284B jnz 0x001C285F
+        c.eax = R32(0x922EB4u);  // 001C284D mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001C2852 push eax
+        Push(c, 0xCCEE5C1u);  // 001C2853 push 0xCCEE5C1
+        c.ecx = c.esi;  // 001C2858 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001C285F);  // 001C285A call 0x0011EA10
+    }
+    Push(c, c.edi);  // 001C285F push edi
+    W32(c.eax, 0x385D90u);  // 001C2860 mov dword ptr [eax], 0x385D90
+    CallAt(c, R32(0x92274Cu), 0x001C286C);  // 001C2866 call [0x0092274C]
+    c.esi = c.eax;  // 001C286C mov esi, eax
+    Push(c, c.esi);  // 001C286E push esi
+    W32(c.esp + 0x10u, c.esi);  // 001C286F mov [esp+0x10], esi
+    CallAt(c, R32(0x922214u), 0x001C2879);  // 001C2873 call [0x00922214]
+    c.esp = c.esp + 0x8u;  // 001C2879 add esp, 0x08
+    if (c.eax != 0) {  // 001C287E jz 0x001C28BE
+        c.eax = c.esp + 0x10u;  // 001C2880 lea eax, [esp+0x10]
+        Push(c, c.eax);  // 001C2884 push eax
+        Push(c, c.ecx);  // 001C2885 push ecx
+        c.eax = c.esp;  // 001C2886 mov eax, esp
+        Push(c, 0x19F770u);  // 001C2888 push 0x19F770
+        Push(c, 0x0u);  // 001C288D push 0x00
+        Push(c, 0x0u);  // 001C288F push 0x00
+        Push(c, 0x0u);  // 001C2891 push 0x00
+        Push(c, 0x0u);  // 001C2893 push 0x00
+        W32(c.eax, c.esi);  // 001C2895 mov [eax], esi
+        CallAt(c, 0x004B09E0, 0x001C289C);  // 001C2897 call 0x004B09E0
+        c.esp = c.esp + 0x1Cu;  // 001C289C add esp, 0x1C
+        c.ecx = c.esp + 0x8u;  // 001C289F lea ecx, [esp+0x08]
+        Push(c, c.ecx);  // 001C28A3 push ecx
+        Push(c, c.ecx);  // 001C28A4 push ecx
+        c.eax = c.esp;  // 001C28A5 mov eax, esp
+        Push(c, 0x1B9710u);  // 001C28A7 push 0x1B9710
+        Push(c, 0x0u);  // 001C28AC push 0x00
+        Push(c, 0x0u);  // 001C28AE push 0x00
+        Push(c, 0x0u);  // 001C28B0 push 0x00
+        Push(c, 0x0u);  // 001C28B2 push 0x00
+        W32(c.eax, c.edi);  // 001C28B4 mov [eax], edi
+        CallAt(c, 0x004B09E0, 0x001C28BB);  // 001C28B6 call 0x004B09E0
+        c.esp = c.esp + 0x1Cu;  // 001C28BB add esp, 0x1C
+    }
+    c.edi = Pop(c);  // 001C28BE pop edi
+    c.esi = Pop(c);  // 001C28BF pop esi
+    c.ecx = Pop(c);  // 001C28C0 pop ecx
+    return Ret(c);  // 001C28C1 ret
+}
+
+// BroScr_CrouchRun (001AD1F0): (self, out): the crouch run: the knob by field 0x66973bee, or field 0x682ea6e9, the run
+// knobs and the anim set by direction (0x1e53e0), then the stance transition (0x1a07d0)
+void BroScr_CrouchRun(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.esi);  // 001AD1F0 push esi
+    c.esi = R32(c.esp + 0x8u);  // 001AD1F1 mov esi, [esp+0x08]
+    Push(c, c.edi);  // 001AD1F5 push edi
+    Push(c, c.ecx);  // 001AD1F6 push ecx
+    c.eax = c.esp;  // 001AD1F7 mov eax, esp
+    W32(c.eax, c.esi);  // 001AD1F9 mov [eax], esi
+    c.eax = c.esp + 0x10u;  // 001AD1FB lea eax, [esp+0x10]
+    Push(c, c.eax);  // 001AD1FF push eax
+    CallAt(c, 0x001A3FB0, 0x001AD205);  // 001AD200 call 0x001A3FB0
+    SetLow8(c.eax, uint32_t(R8(c.eax)));  // 001AD205 mov al, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001AD207 add esp, 0x08
+    ua = (c.eax & 0xFF);
+    Push(c, c.esi);  // 001AD20C push esi
+    if (ua != 0) {  // 001AD20D jz 0x001AD267
+        CallAt(c, 0x0011DB20, 0x001AD214);  // 001AD20F call 0x0011DB20
+        c.edi = c.eax;  // 001AD214 mov edi, eax
+        c.esp = c.esp + 0x4u;  // 001AD216 add esp, 0x04
+        if (c.edi == 0) {  // 001AD21B jnz 0x001AD222
+            c.edi = 0x922E94u;  // 001AD21D mov edi, 0x922E94
+        }
+        Push(c, 0x66973BEEu);  // 001AD222 push 0x66973BEE
+        c.ecx = c.edi;  // 001AD227 mov ecx, edi
+        CallAt(c, 0x0011DB70, 0x001AD22E);  // 001AD229 call 0x0011DB70
+        if (c.eax == 0) {  // 001AD230 jnz 0x001AD23F
+            Push(c, c.eax);  // 001AD232 push eax
+            Push(c, 0x66973BEEu);  // 001AD233 push 0x66973BEE
+            c.ecx = c.edi;  // 001AD238 mov ecx, edi
+            CallAt(c, 0x0011EA10, 0x001AD23F);  // 001AD23A call 0x0011EA10
+        }
+        c.ecx = R32(0x8CD7DCu);  // 001AD23F mov ecx, [0x008CD7DC]
+        c.edx = R32(c.eax);  // 001AD245 mov edx, [eax]
+        Push(c, 0x0u);  // 001AD247 push 0x00
+        Push(c, 0x3F800000u);  // 001AD249 push 0x3F800000
+        Push(c, 0x3ECCCCCDu);  // 001AD24E push 0x3ECCCCCD
+        Push(c, 0x3F800000u);  // 001AD253 push 0x3F800000
+        Push(c, c.ecx);  // 001AD258 push ecx
+        Push(c, c.edx);  // 001AD259 push edx
+        Push(c, c.esi);  // 001AD25A push esi
+        CallAt(c, R32(0x9225C8u), 0x001AD261);  // 001AD25B call [0x009225C8]
+        c.esp = c.esp + 0x1Cu;  // 001AD261 add esp, 0x1C
+        c.edi = Pop(c);  // 001AD264 pop edi
+        c.esi = Pop(c);  // 001AD265 pop esi
+        return Ret(c);  // 001AD266 ret
+    }
+    CallAt(c, 0x0011DB20, 0x001AD26C);  // 001AD267 call 0x0011DB20
+    c.edi = c.eax;  // 001AD26C mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001AD26E add esp, 0x04
+    if (c.edi == 0) {  // 001AD273 jnz 0x001AD27A
+        c.edi = 0x922E94u;  // 001AD275 mov edi, 0x922E94
+    }
+    Push(c, 0x682EA6E9u);  // 001AD27A push 0x682EA6E9
+    c.ecx = c.edi;  // 001AD27F mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001AD286);  // 001AD281 call 0x0011DB70
+    if (c.eax == 0) {  // 001AD288 jnz 0x001AD297
+        Push(c, c.eax);  // 001AD28A push eax
+        Push(c, 0x682EA6E9u);  // 001AD28B push 0x682EA6E9
+        c.ecx = c.edi;  // 001AD290 mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001AD297);  // 001AD292 call 0x0011EA10
+    }
+    c.eax = R32(c.eax);  // 001AD297 mov eax, [eax]
+    Push(c, 0x0u);  // 001AD299 push 0x00
+    Push(c, 0x3F800000u);  // 001AD29B push 0x3F800000
+    Push(c, 0x3ECCCCCDu);  // 001AD2A0 push 0x3ECCCCCD
+    Push(c, 0x3F800000u);  // 001AD2A5 push 0x3F800000
+    Push(c, c.eax);  // 001AD2AA push eax
+    Push(c, c.esi);  // 001AD2AB push esi
+    CallAt(c, R32(0x9225D8u), 0x001AD2B2);  // 001AD2AC call [0x009225D8]
+    c.esp = c.esp + 0x18u;  // 001AD2B2 add esp, 0x18
+    Push(c, 0x8CE724u);  // 001AD2B5 push 0x8CE724
+    Push(c, 0x8CE730u);  // 001AD2BA push 0x8CE730
+    Push(c, 0x8CE748u);  // 001AD2BF push 0x8CE748
+    Push(c, 0x8CE73Cu);  // 001AD2C4 push 0x8CE73C
+    Push(c, 0x8CE700u);  // 001AD2C9 push 0x8CE700
+    Push(c, 0x8CE70Cu);  // 001AD2CE push 0x8CE70C
+    Push(c, c.ecx);  // 001AD2D3 push ecx
+    c.eax = c.esp;  // 001AD2D4 mov eax, esp
+    Push(c, 0x19FF70u);  // 001AD2D6 push 0x19FF70
+    Push(c, 0x0u);  // 001AD2DB push 0x00
+    Push(c, 0x0u);  // 001AD2DD push 0x00
+    Push(c, 0x0u);  // 001AD2DF push 0x00
+    Push(c, 0x0u);  // 001AD2E1 push 0x00
+    W32(c.eax, c.esi);  // 001AD2E3 mov [eax], esi
+    CallAt(c, 0x001E53E0, 0x001AD2EA);  // 001AD2E5 call 0x001E53E0
+    LoadSS(c, 0, R32(0x83EBA4u));  // 001AD2EA movss xmm0, dword ptr [0x0083EBA4]
+    c.esp = c.esp + 0x2Cu;  // 001AD2F2 add esp, 0x2C
+    c.eax = c.esp;  // 001AD2F5 mov eax, esp
+    W32(c.eax, 0x0u);  // 001AD2F7 mov dword ptr [eax], 0x00
+    c.eax = 0x1C6CEu;  // 001AD2FD mov eax, 0x1C6CE
+    Push(c, c.eax);  // 001AD302 push eax
+    c.ecx = 0xC1165808u;  // 001AD303 mov ecx, 0xC1165808
+    Push(c, c.ecx);  // 001AD308 push ecx
+    Push(c, c.ecx);  // 001AD309 push ecx
+    c.eax = c.esp;  // 001AD30A mov eax, esp
+    W32(c.eax, c.xmm[0].u[0]);  // 001AD30C movss [eax], xmm0
+    c.eax = R32(0x8CE6B8u);  // 001AD310 mov eax, [0x008CE6B8]
+    Push(c, c.eax);  // 001AD315 push eax
+    Push(c, c.ecx);  // 001AD316 push ecx
+    c.eax = c.esp;  // 001AD317 mov eax, esp
+    W32(c.eax, c.esi);  // 001AD319 mov [eax], esi
+    CallAt(c, 0x001A07D0, 0x001AD320);  // 001AD31B call 0x001A07D0
+    c.esp = c.esp + 0x18u;  // 001AD320 add esp, 0x18
+    c.edi = Pop(c);  // 001AD323 pop edi
+    c.esi = Pop(c);  // 001AD324 pop esi
+    return Ret(c);  // 001AD325 ret
+}
+
+// BroScr_InitScriptRadius (0019BD80): (self): the script radius initialized from field 0x2266f963 (or the default
+// 0x83ebe8), and the trigger radius and height from field 0xe625b35 ([0x922428])
+void BroScr_InitScriptRadius(X86Context& c) {
+    c.esp = c.esp - 0x18u;  // 0019BD80 sub esp, 0x18
+    Push(c, c.ebx);  // 0019BD83 push ebx
+    c.ebx = R32(c.esp + 0x20u);  // 0019BD84 mov ebx, [esp+0x20]
+    Push(c, c.esi);  // 0019BD88 push esi
+    Push(c, c.edi);  // 0019BD89 push edi
+    Push(c, c.ecx);  // 0019BD8A push ecx
+    c.eax = c.esp;  // 0019BD8B mov eax, esp
+    W32(c.eax, c.ebx);  // 0019BD8D mov [eax], ebx
+    c.eax = c.esp + 0x2Cu;  // 0019BD8F lea eax, [esp+0x2C]
+    Push(c, c.eax);  // 0019BD93 push eax
+    CallAt(c, 0x00190490, 0x0019BD99);  // 0019BD94 call 0x00190490
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0019BD99 mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 0019BD9B add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) {  // 0019BDA0 jz 0x0019BDF2
+        Push(c, c.ebx);  // 0019BDA2 push ebx
+        CallAt(c, 0x0011DB20, 0x0019BDA8);  // 0019BDA3 call 0x0011DB20
+        c.esi = c.eax;  // 0019BDA8 mov esi, eax
+        c.esp = c.esp + 0x4u;  // 0019BDAA add esp, 0x04
+        if (c.esi == 0) {  // 0019BDAF jnz 0x0019BDB6
+            c.esi = 0x922E94u;  // 0019BDB1 mov esi, 0x922E94
+        }
+        Push(c, 0x2266F963u);  // 0019BDB6 push 0x2266F963
+        c.ecx = c.esi;  // 0019BDBB mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x0019BDC2);  // 0019BDBD call 0x0011DB70
+        if (c.eax == 0) {  // 0019BDC4 jnz 0x0019BDD8
+            c.eax = R32(0x922EC0u);  // 0019BDC6 mov eax, [0x00922EC0]
+            Push(c, c.eax);  // 0019BDCB push eax
+            Push(c, 0x2266F963u);  // 0019BDCC push 0x2266F963
+            c.ecx = c.esi;  // 0019BDD1 mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x0019BDD8);  // 0019BDD3 call 0x0011EA10
+        }
+        c.eax = R32(c.eax);  // 0019BDD8 mov eax, [eax]
+        if (c.eax != R32(0x922EC0u)) {  // 0019BDE0 jz 0x0019BDE8
+            c.xmm[0].f[0] = float(int32_t(c.eax));  // 0019BDE2 cvtsi2ss xmm0, eax
+            goto loc_0019BDFA;  // 0019BDE6 jmp 0x0019BDFA
+        }
+        LoadSS(c, 0, R32(0x922EACu));  // 0019BDE8 movss xmm0, dword ptr [0x00922EAC]
+        goto loc_0019BDFA;  // 0019BDF0 jmp 0x0019BDFA
+    }
+    LoadSS(c, 0, R32(0x83EBE8u));  // 0019BDF2 movss xmm0, dword ptr [0x0083EBE8]
+loc_0019BDFA:
+    Push(c, c.ebx);  // 0019BDFA push ebx
+    W32(c.esp + 0x2Cu, c.xmm[0].u[0]);  // 0019BDFB movss [esp+0x2C], xmm0
+    CallAt(c, 0x0011DB20, 0x0019BE06);  // 0019BE01 call 0x0011DB20
+    c.esi = c.eax;  // 0019BE06 mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0019BE08 add esp, 0x04
+    if (c.esi == 0) {  // 0019BE0D jnz 0x0019BE14
+        c.esi = 0x922E94u;  // 0019BE0F mov esi, 0x922E94
+    }
+    Push(c, 0xE625B35u);  // 0019BE14 push 0xE625B35
+    c.ecx = c.esi;  // 0019BE19 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0019BE20);  // 0019BE1B call 0x0011DB70
+    if (c.eax == 0) {  // 0019BE22 jnz 0x0019BE36
+        c.eax = R32(0x922EC0u);  // 0019BE24 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0019BE29 push eax
+        Push(c, 0xE625B35u);  // 0019BE2A push 0xE625B35
+        c.ecx = c.esi;  // 0019BE2F mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0019BE36);  // 0019BE31 call 0x0011EA10
+    }
+    c.edi = R32(c.eax);  // 0019BE36 mov edi, [eax]
+    Push(c, c.ebx);  // 0019BE38 push ebx
+    CallAt(c, 0x0011DB20, 0x0019BE3E);  // 0019BE39 call 0x0011DB20
+    c.esi = c.eax;  // 0019BE3E mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0019BE40 add esp, 0x04
+    if (c.esi == 0) {  // 0019BE45 jnz 0x0019BE4C
+        c.esi = 0x922E94u;  // 0019BE47 mov esi, 0x922E94
+    }
+    Push(c, 0xE625B35u);  // 0019BE4C push 0xE625B35
+    c.ecx = c.esi;  // 0019BE51 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0019BE58);  // 0019BE53 call 0x0011DB70
+    if (c.eax == 0) {  // 0019BE5A jnz 0x0019BE6E
+        c.eax = R32(0x922EC0u);  // 0019BE5C mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0019BE61 push eax
+        Push(c, 0xE625B35u);  // 0019BE62 push 0xE625B35
+        c.ecx = c.esi;  // 0019BE67 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0019BE6E);  // 0019BE69 call 0x0011EA10
+    }
+    c.esi = R32(c.eax);  // 0019BE6E mov esi, [eax]
+    c.ecx = c.esp + 0x18u;  // 0019BE70 lea ecx, [esp+0x18]
+    Push(c, c.ebx);  // 0019BE74 push ebx
+    Push(c, c.ecx);  // 0019BE75 push ecx
+    CallAt(c, R32(0x922B20u), 0x0019BE7C);  // 0019BE76 call [0x00922B20]
+    c.edx = R32(c.eax);  // 0019BE7C mov edx, [eax]
+    W32(c.esp + 0x14u, c.edx);  // 0019BE7E mov [esp+0x14], edx
+    c.ecx = R32(c.eax + 0x4u);  // 0019BE82 mov ecx, [eax+0x04]
+    W32(c.esp + 0x18u, c.ecx);  // 0019BE85 mov [esp+0x18], ecx
+    c.edx = R32(c.eax + 0x8u);  // 0019BE89 mov edx, [eax+0x08]
+    c.eax = R32(c.esp + 0x30u);  // 0019BE8C mov eax, [esp+0x30]
+    c.xmm[0].f[0] = float(int32_t(c.edi));  // 0019BE90 cvtsi2ss xmm0, edi
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 0019BE94 movss [esp+0x04], xmm0
+    c.xmm[0].f[0] = float(int32_t(c.esi));  // 0019BE9A cvtsi2ss xmm0, esi
+    W32(c.esp, c.xmm[0].u[0]);  // 0019BE9E movss [esp], xmm0
+    Push(c, c.eax);  // 0019BEA3 push eax
+    c.ecx = c.esp + 0x18u;  // 0019BEA4 lea ecx, [esp+0x18]
+    Push(c, c.ecx);  // 0019BEA8 push ecx
+    W32(c.esp + 0x24u, c.edx);  // 0019BEA9 mov [esp+0x24], edx
+    CallAt(c, R32(0x922428u), 0x0019BEB3);  // 0019BEAD call [0x00922428]
+    c.esp = c.esp + 0x10u;  // 0019BEB3 add esp, 0x10
+    c.edi = Pop(c);  // 0019BEB6 pop edi
+    c.esi = Pop(c);  // 0019BEB7 pop esi
+    c.ebx = Pop(c);  // 0019BEB8 pop ebx
+    c.esp = c.esp + 0x18u;  // 0019BEB9 add esp, 0x18
+    return Ret(c);  // 0019BEBC ret
+}
+
+// BroScr_PlayStanceTransitionAnim (001A07D0): (self, anim, rate, time): the stance transition anim played ([0x9225e4])
+// for its scaled time, the pose set ([0x922dc4]) and fields 0xccee5c1 and 0x764918ae, then the rest waited
+void BroScr_PlayStanceTransitionAnim(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ebx);  // 001A07D0 push ebx
+    Push(c, c.esi);  // 001A07D1 push esi
+    c.esi = R32(c.esp + 0x14u);  // 001A07D2 mov esi, [esp+0x14]
+    W32(c.esp + 0x14u, c.esi);  // 001A07D6 mov [esp+0x14], esi
+    LoadSS(c, 0, R32(c.esp + 0x14u));  // 001A07DA movss xmm0, dword ptr [esp+0x14]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB9Cu);  // 001A07E0 mulss xmm0, [0x0083EB9C]
+    Push(c, c.edi);  // 001A07E8 push edi
+    W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 001A07E9 movss [esp+0x18], xmm0
+    CallAt(c, R32(0x9223C4u), 0x001A07F5);  // 001A07EF call [0x009223C4]
+    c.ecx = R32(c.esp + 0x14u);  // 001A07F5 mov ecx, [esp+0x14]
+    c.edi = R32(c.esp + 0x10u);  // 001A07F9 mov edi, [esp+0x10]
+    Push(c, 0x0u);  // 001A07FD push 0x00
+    Push(c, 0x3F800000u);  // 001A07FF push 0x3F800000
+    Push(c, c.esi);  // 001A0804 push esi
+    c.xmm[0].f[0] = float(int32_t(c.eax));  // 001A0805 cvtsi2ss xmm0, eax
+    c.eax = R32(0x8CD7DCu);  // 001A0809 mov eax, [0x008CD7DC]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x24u);  // 001A080E addss xmm0, [esp+0x24]
+    Push(c, 0x3F800000u);  // 001A0814 push 0x3F800000
+    Push(c, c.eax);  // 001A0819 push eax
+    Push(c, c.ecx);  // 001A081A push ecx
+    Push(c, 0x54E3B2B6u);  // 001A081B push 0x54E3B2B6
+    Push(c, c.edi);  // 001A0820 push edi
+    c.ebx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 001A0821 cvttss2si ebx, xmm0
+    CallAt(c, R32(0x9225E4u), 0x001A082B);  // 001A0825 call [0x009225E4]
+    W32(c.esp + 0x38u, c.esi);  // 001A082B mov [esp+0x38], esi
+    LoadSS(c, 0, R32(c.esp + 0x38u));  // 001A082F movss xmm0, dword ptr [esp+0x38]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB24u);  // 001A0835 mulss xmm0, [0x0083EB24]
+    c.esp = c.esp + 0x1Cu;  // 001A083D add esp, 0x1C
+    W32(c.esp, c.xmm[0].u[0]);  // 001A0840 movss [esp], xmm0
+    CallAt(c, 0x0011E4F0, 0x001A084A);  // 001A0845 call 0x0011E4F0
+    c.edx = R32(c.esp + 0x20u);  // 001A084A mov edx, [esp+0x20]
+    Push(c, c.edx);  // 001A084E push edx
+    Push(c, c.edi);  // 001A084F push edi
+    CallAt(c, R32(0x922DC4u), 0x001A0856);  // 001A0850 call [0x00922DC4]
+    Push(c, c.edi);  // 001A0856 push edi
+    CallAt(c, 0x0011DB20, 0x001A085C);  // 001A0857 call 0x0011DB20
+    c.esi = c.eax;  // 001A085C mov esi, eax
+    c.esp = c.esp + 0x10u;  // 001A085E add esp, 0x10
+    if (c.esi == 0) {  // 001A0863 jnz 0x001A086A
+        c.esi = 0x922E94u;  // 001A0865 mov esi, 0x922E94
+    }
+    Push(c, 0xCCEE5C1u);  // 001A086A push 0xCCEE5C1
+    c.ecx = c.esi;  // 001A086F mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001A0876);  // 001A0871 call 0x0011DB70
+    if (c.eax == 0) {  // 001A0878 jnz 0x001A088C
+        c.eax = R32(0x922EB4u);  // 001A087A mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001A087F push eax
+        Push(c, 0xCCEE5C1u);  // 001A0880 push 0xCCEE5C1
+        c.ecx = c.esi;  // 001A0885 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001A088C);  // 001A0887 call 0x0011EA10
+    }
+    c.ecx = R32(c.esp + 0x20u);  // 001A088C mov ecx, [esp+0x20]
+    W32(c.eax, c.ecx);  // 001A0890 mov [eax], ecx
+    c.eax = R32(c.esp + 0x24u);  // 001A0892 mov eax, [esp+0x24]
+    ua = c.eax;
+    Push(c, c.edi);  // 001A0898 push edi
+    if (ua != 0) {  // 001A0899 jz 0x001A08D8
+        CallAt(c, 0x0011DB20, 0x001A08A0);  // 001A089B call 0x0011DB20
+        c.esi = c.eax;  // 001A08A0 mov esi, eax
+        c.esp = c.esp + 0x4u;  // 001A08A2 add esp, 0x04
+        if (c.esi == 0) {  // 001A08A7 jnz 0x001A08AE
+            c.esi = 0x922E94u;  // 001A08A9 mov esi, 0x922E94
+        }
+        Push(c, 0x764918AEu);  // 001A08AE push 0x764918AE
+        c.ecx = c.esi;  // 001A08B3 mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x001A08BA);  // 001A08B5 call 0x0011DB70
+        if (c.eax == 0) {  // 001A08BC jnz 0x001A08D0
+            c.eax = R32(0x922EB4u);  // 001A08BE mov eax, [0x00922EB4]
+            Push(c, c.eax);  // 001A08C3 push eax
+            Push(c, 0x764918AEu);  // 001A08C4 push 0x764918AE
+            c.ecx = c.esi;  // 001A08C9 mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x001A08D0);  // 001A08CB call 0x0011EA10
+        }
+        W32(c.eax, 0xC4A729A7u);  // 001A08D0 mov dword ptr [eax], 0xC4A729A7
+        goto loc_001A0913;  // 001A08D6 jmp 0x001A0913
+    }
+    CallAt(c, 0x0011DB20, 0x001A08DD);  // 001A08D8 call 0x0011DB20
+    c.esi = c.eax;  // 001A08DD mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001A08DF add esp, 0x04
+    if (c.esi == 0) {  // 001A08E4 jnz 0x001A08EB
+        c.esi = 0x922E94u;  // 001A08E6 mov esi, 0x922E94
+    }
+    Push(c, 0x764918AEu);  // 001A08EB push 0x764918AE
+    c.ecx = c.esi;  // 001A08F0 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001A08F7);  // 001A08F2 call 0x0011DB70
+    if (c.eax == 0) {  // 001A08F9 jnz 0x001A090D
+        c.eax = R32(0x922EB4u);  // 001A08FB mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001A0900 push eax
+        Push(c, 0x764918AEu);  // 001A0901 push 0x764918AE
+        c.ecx = c.esi;  // 001A0906 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001A090D);  // 001A0908 call 0x0011EA10
+    }
+    W32(c.eax, 0xC028584Cu);  // 001A090D mov dword ptr [eax], 0xC028584C
+loc_001A0913:
+    CallAt(c, R32(0x9223C4u), 0x001A0919);  // 001A0913 call [0x009223C4]
+    c.ebx = c.ebx - c.eax;  // 001A0919 sub ebx, eax
+    c.xmm[0].f[0] = float(int32_t(c.ebx));  // 001A091B cvtsi2ss xmm0, ebx
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB4Cu);  // 001A091F mulss xmm0, [0x0083EB4C]
+    Push(c, c.ecx);  // 001A0927 push ecx
+    W32(c.esp, c.xmm[0].u[0]);  // 001A0928 movss [esp], xmm0
+    CallAt(c, 0x0011E4F0, 0x001A0932);  // 001A092D call 0x0011E4F0
+    c.esp = c.esp + 0x4u;  // 001A0932 add esp, 0x04
+    c.edi = Pop(c);  // 001A0935 pop edi
+    c.esi = Pop(c);  // 001A0936 pop esi
+    c.ebx = Pop(c);  // 001A0937 pop ebx
+    return Ret(c);  // 001A0938 ret
+}
+
+// BroScr_SetAimAnimsForWeapon (001A2930): (self): the aim anims for the weapon set into the actor table ([0x922efc]) by
+// weapon class (0x1a0f70) and type (0x1a1040)
+void BroScr_SetAimAnimsForWeapon(X86Context& c) {
+    Push(c, c.esi);  // 001A2930 push esi
+    c.esi = R32(c.esp + 0x8u);  // 001A2931 mov esi, [esp+0x08]
+    Push(c, c.ecx);  // 001A2935 push ecx
+    c.eax = c.esp;  // 001A2936 mov eax, esp
+    W32(c.eax, c.esi);  // 001A2938 mov [eax], esi
+    c.eax = c.esp + 0xCu;  // 001A293A lea eax, [esp+0x0C]
+    Push(c, c.eax);  // 001A293E push eax
+    CallAt(c, 0x001A0F70, 0x001A2944);  // 001A293F call 0x001A0F70
+    c.eax = R32(c.esp + 0x10u);  // 001A2944 mov eax, [esp+0x10]
+    c.esp = c.esp + 0x8u;  // 001A2948 add esp, 0x08
+    if (c.eax == 0xE6A85D8Cu) {  // 001A2950 jnz 0x001A29AA
+        c.ecx = R32(0x922EFCu);  // 001A2952 mov ecx, [0x00922EFC]
+        c.edx = R32(0x8CF084u);  // 001A2958 mov edx, [0x008CF084]
+        W32(c.ecx + 0x3Cu, c.edx);  // 001A295E mov [ecx+0x3C], edx
+        c.eax = R32(0x922EFCu);  // 001A2961 mov eax, [0x00922EFC]
+        c.ecx = R32(0x8CF078u);  // 001A2966 mov ecx, [0x008CF078]
+        W32(c.eax + 0x40u, c.ecx);  // 001A296C mov [eax+0x40], ecx
+        c.edx = R32(0x922EFCu);  // 001A296F mov edx, [0x00922EFC]
+        c.eax = R32(0x8CF09Cu);  // 001A2975 mov eax, [0x008CF09C]
+        W32(c.edx + 0x44u, c.eax);  // 001A297A mov [edx+0x44], eax
+        c.ecx = R32(0x922EFCu);  // 001A297D mov ecx, [0x00922EFC]
+        c.edx = R32(0x8CF084u);  // 001A2983 mov edx, [0x008CF084]
+        W32(c.ecx + 0x48u, c.edx);  // 001A2989 mov [ecx+0x48], edx
+        c.eax = R32(0x922EFCu);  // 001A298C mov eax, [0x00922EFC]
+        c.ecx = R32(0x8CF090u);  // 001A2991 mov ecx, [0x008CF090]
+        W32(c.eax + 0x4Cu, c.ecx);  // 001A2997 mov [eax+0x4C], ecx
+        c.edx = R32(0x922EFCu);  // 001A299A mov edx, [0x00922EFC]
+        c.eax = R32(0x8CF09Cu);  // 001A29A0 mov eax, [0x008CF09C]
+        W32(c.edx + 0x50u, c.eax);  // 001A29A5 mov [edx+0x50], eax
+        c.esi = Pop(c);  // 001A29A8 pop esi
+        return Ret(c);  // 001A29A9 ret
+    }
+    if (c.eax == 0xE5AA1EE7u) {  // 001A29AF jnz 0x001A2A09
+        c.ecx = R32(0x922EFCu);  // 001A29B1 mov ecx, [0x00922EFC]
+        c.edx = R32(0x8CE820u);  // 001A29B7 mov edx, [0x008CE820]
+        W32(c.ecx + 0x3Cu, c.edx);  // 001A29BD mov [ecx+0x3C], edx
+        c.eax = R32(0x922EFCu);  // 001A29C0 mov eax, [0x00922EFC]
+        c.ecx = R32(0x8CE82Cu);  // 001A29C5 mov ecx, [0x008CE82C]
+        W32(c.eax + 0x40u, c.ecx);  // 001A29CB mov [eax+0x40], ecx
+        c.edx = R32(0x922EFCu);  // 001A29CE mov edx, [0x00922EFC]
+        c.eax = R32(0x8CE838u);  // 001A29D4 mov eax, [0x008CE838]
+        W32(c.edx + 0x44u, c.eax);  // 001A29D9 mov [edx+0x44], eax
+        c.ecx = R32(0x922EFCu);  // 001A29DC mov ecx, [0x00922EFC]
+        c.edx = R32(0x8CE844u);  // 001A29E2 mov edx, [0x008CE844]
+        W32(c.ecx + 0x48u, c.edx);  // 001A29E8 mov [ecx+0x48], edx
+        c.eax = R32(0x922EFCu);  // 001A29EB mov eax, [0x00922EFC]
+        c.ecx = R32(0x8CE850u);  // 001A29F0 mov ecx, [0x008CE850]
+        W32(c.eax + 0x4Cu, c.ecx);  // 001A29F6 mov [eax+0x4C], ecx
+        c.edx = R32(0x922EFCu);  // 001A29F9 mov edx, [0x00922EFC]
+        c.eax = R32(0x8CE85Cu);  // 001A29FF mov eax, [0x008CE85C]
+        W32(c.edx + 0x50u, c.eax);  // 001A2A04 mov [edx+0x50], eax
+        c.esi = Pop(c);  // 001A2A07 pop esi
+        return Ret(c);  // 001A2A08 ret
+    }
+    Push(c, c.ecx);  // 001A2A09 push ecx
+    c.eax = c.esp;  // 001A2A0A mov eax, esp
+    c.ecx = c.esp + 0xCu;  // 001A2A0C lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 001A2A10 push ecx
+    W32(c.eax, c.esi);  // 001A2A11 mov [eax], esi
+    CallAt(c, 0x001A1040, 0x001A2A18);  // 001A2A13 call 0x001A1040
+    c.eax = R32(c.esp + 0x10u);  // 001A2A18 mov eax, [esp+0x10]
+    c.esp = c.esp + 0x8u;  // 001A2A1C add esp, 0x08
+    if (c.eax > 0x315AEFu) goto loc_001A2A34;  // 001A2A24 jnbe 0x001A2A34
+    if (c.eax == 0x315AEFu) goto loc_001A2A8C;  // 001A2A26 jz 0x001A2A8C
+    if (c.eax == 0x1BDC7u) goto loc_001A2A34;  // 001A2A2D jz 0x001A2A34
+loc_001A2A34:
+    c.eax = R32(0x8CF384u);  // 001A2A34 mov eax, [0x008CF384]
+    c.edx = R32(0x922EFCu);  // 001A2A39 mov edx, [0x00922EFC]
+    W32(c.edx + 0x3Cu, c.eax);  // 001A2A3F mov [edx+0x3C], eax
+    c.edx = R32(0x8CF390u);  // 001A2A42 mov edx, [0x008CF390]
+    c.ecx = R32(0x922EFCu);  // 001A2A48 mov ecx, [0x00922EFC]
+    W32(c.ecx + 0x40u, c.edx);  // 001A2A4E mov [ecx+0x40], edx
+    c.ecx = R32(0x8CF3CCu);  // 001A2A51 mov ecx, [0x008CF3CC]
+    c.eax = R32(0x922EFCu);  // 001A2A57 mov eax, [0x00922EFC]
+    W32(c.eax + 0x44u, c.ecx);  // 001A2A5C mov [eax+0x44], ecx
+    c.eax = R32(0x8CF540u);  // 001A2A5F mov eax, [0x008CF540]
+    c.edx = R32(0x922EFCu);  // 001A2A64 mov edx, [0x00922EFC]
+    W32(c.edx + 0x48u, c.eax);  // 001A2A6A mov [edx+0x48], eax
+    c.ecx = R32(0x922EFCu);  // 001A2A6D mov ecx, [0x00922EFC]
+    c.edx = R32(0x8CF5B8u);  // 001A2A73 mov edx, [0x008CF5B8]
+    W32(c.ecx + 0x4Cu, c.edx);  // 001A2A79 mov [ecx+0x4C], edx
+    c.ecx = R32(0x8CF5C4u);  // 001A2A7C mov ecx, [0x008CF5C4]
+    c.eax = R32(0x922EFCu);  // 001A2A82 mov eax, [0x00922EFC]
+    W32(c.eax + 0x50u, c.ecx);  // 001A2A87 mov [eax+0x50], ecx
+    c.esi = Pop(c);  // 001A2A8A pop esi
+    return Ret(c);  // 001A2A8B ret
+loc_001A2A8C:
+    c.edx = R32(0x922EFCu);  // 001A2A8C mov edx, [0x00922EFC]
+    c.eax = R32(0x8CF384u);  // 001A2A92 mov eax, [0x008CF384]
+    W32(c.edx + 0x3Cu, c.eax);  // 001A2A97 mov [edx+0x3C], eax
+    c.ecx = R32(0x922EFCu);  // 001A2A9A mov ecx, [0x00922EFC]
+    c.edx = R32(0x8CF390u);  // 001A2AA0 mov edx, [0x008CF390]
+    W32(c.ecx + 0x40u, c.edx);  // 001A2AA6 mov [ecx+0x40], edx
+    c.eax = R32(0x922EFCu);  // 001A2AA9 mov eax, [0x00922EFC]
+    c.ecx = R32(0x8CF3CCu);  // 001A2AAE mov ecx, [0x008CF3CC]
+    W32(c.eax + 0x44u, c.ecx);  // 001A2AB4 mov [eax+0x44], ecx
+    c.edx = R32(0x922EFCu);  // 001A2AB7 mov edx, [0x00922EFC]
+    c.eax = R32(0x8CF51Cu);  // 001A2ABD mov eax, [0x008CF51C]
+    W32(c.edx + 0x48u, c.eax);  // 001A2AC2 mov [edx+0x48], eax
+    c.ecx = R32(0x922EFCu);  // 001A2AC5 mov ecx, [0x00922EFC]
+    c.edx = R32(0x8CF528u);  // 001A2ACB mov edx, [0x008CF528]
+    W32(c.ecx + 0x4Cu, c.edx);  // 001A2AD1 mov [ecx+0x4C], edx
+    c.ecx = R32(0x8CF534u);  // 001A2AD4 mov ecx, [0x008CF534]
+    c.eax = R32(0x922EFCu);  // 001A2ADA mov eax, [0x00922EFC]
+    W32(c.eax + 0x50u, c.ecx);  // 001A2ADF mov [eax+0x50], ecx
+    c.esi = Pop(c);  // 001A2AE2 pop esi
+    return Ret(c);  // 001A2AE3 ret
+}
+
+// Bro__spawner_gmi__KillFriends_Damage_Think (0019B540): (self): the kill-friends damage think: ends on 0xa264707f and
+// 0x6730ae8; on damage by the player to a friendly, the count raised and the mission fail thread started
+void Bro__spawner_gmi__KillFriends_Damage_Think(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(0x922EF8u);  // 0019B540 mov eax, [0x00922EF8]
+    ua = c.eax;
+    Push(c, c.esi);  // 0019B547 push esi
+    Push(c, c.edi);  // 0019B548 push edi
+    if (ua != 0) {  // 0019B549 jz 0x0019B550
+        c.eax = c.eax + 0x4u;  // 0019B54B add eax, 0x04
+        goto loc_0019B552;  // 0019B54E jmp 0x0019B552
+    }
+    c.eax = 0u;  // 0019B550 xor eax, eax
+loc_0019B552:
+    c.eax = R32(c.eax);  // 0019B552 mov eax, [eax]
+    Push(c, 0xA264707Fu);  // 0019B554 push 0xA264707F
+    Push(c, c.eax);  // 0019B559 push eax
+    CallAt(c, R32(0x922188u), 0x0019B560);  // 0019B55A call [0x00922188]
+    c.esi = R32(c.esp + 0x14u);  // 0019B560 mov esi, [esp+0x14]
+    Push(c, 0x6730AE8u);  // 0019B564 push 0x6730AE8
+    Push(c, c.esi);  // 0019B569 push esi
+    CallAt(c, R32(0x922188u), 0x0019B570);  // 0019B56A call [0x00922188]
+    c.eax = R32(c.esp + 0x24u);  // 0019B570 mov eax, [esp+0x24]
+    c.ecx = R32(0x9236DCu);  // 0019B574 mov ecx, [0x009236DC]
+    c.esp = c.esp + 0x10u;  // 0019B57A add esp, 0x10
+    if (c.eax != c.ecx) goto loc_0019B6A7;  // 0019B57F jnz 0x0019B6A7
+    c.edi = R32(c.esp + 0x10u);  // 0019B585 mov edi, [esp+0x10]
+    if (c.edi == R32(0x922EC0u)) goto loc_0019B6A7;  // 0019B58F jz 0x0019B6A7
+    Push(c, c.eax);  // 0019B595 push eax
+    CallAt(c, R32(0x922214u), 0x0019B59C);  // 0019B596 call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 0019B59C add esp, 0x04
+    if (c.eax == 0) goto loc_0019B6A7;  // 0019B5A1 jz 0x0019B6A7
+    Push(c, c.ecx);  // 0019B5A7 push ecx
+    c.eax = c.esp;  // 0019B5A8 mov eax, esp
+    W32(c.eax, c.esi);  // 0019B5AA mov [eax], esi
+    c.eax = c.esp + 0x10u;  // 0019B5AC lea eax, [esp+0x10]
+    Push(c, c.eax);  // 0019B5B0 push eax
+    CallAt(c, 0x00191420, 0x0019B5B6);  // 0019B5B1 call 0x00191420
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0019B5B6 mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 0019B5B8 add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) {  // 0019B5BD jz 0x0019B5D6
+        Push(c, c.ecx);  // 0019B5BF push ecx
+        c.eax = c.esp;  // 0019B5C0 mov eax, esp
+        W32(c.eax, c.esi);  // 0019B5C2 mov [eax], esi
+        CallAt(c, 0x001913E0, 0x0019B5C9);  // 0019B5C4 call 0x001913E0
+        c.ecx = R32(c.eax);  // 0019B5C9 mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 0019B5CB add esp, 0x04
+        if (c.ecx == 0) goto loc_0019B6A7;  // 0019B5D0 jz 0x0019B6A7
+    }
+    c.eax = R32(0x922EF8u);  // 0019B5D6 mov eax, [0x00922EF8]
+    c.ecx = R32(c.eax + 0xF4u);  // 0019B5DB mov ecx, [eax+0xF4]
+    c.ecx = c.ecx + c.edi;  // 0019B5E1 add ecx, edi
+    W32(c.eax + 0xF4u, c.ecx);  // 0019B5E3 mov [eax+0xF4], ecx
+    c.ecx = R32(0x922EF8u);  // 0019B5E9 mov ecx, [0x00922EF8]
+    c.eax = R32(c.ecx + 0xF4u);  // 0019B5EF mov eax, [ecx+0xF4]
+    if (int32_t(c.eax) < int32_t(0x258u)) goto loc_0019B6A7;  // 0019B5FA jl 0x0019B6A7
+    if (int32_t(R32(c.ecx + 0xDCu)) >= int32_t(0x4u)) goto loc_0019B67E;  // 0019B607 jnl 0x0019B67E
+    Push(c, c.esi);  // 0019B609 push esi
+    CallAt(c, R32(0x922CE8u), 0x0019B610);  // 0019B60A call [0x00922CE8]
+    c.ecx = R32(0x922EB4u);  // 0019B610 mov ecx, [0x00922EB4]
+    c.esp = c.esp + 0x4u;  // 0019B616 add esp, 0x04
+    if (c.eax != c.ecx) {  // 0019B61B jz 0x0019B62E
+        Push(c, c.esi);  // 0019B61D push esi
+        CallAt(c, R32(0x922CE8u), 0x0019B624);  // 0019B61E call [0x00922CE8]
+        c.esp = c.esp + 0x4u;  // 0019B624 add esp, 0x04
+        if (c.eax == 0x36B1A5u) goto loc_0019B6A7;  // 0019B62C jz 0x0019B6A7
+    }
+    c.ecx = c.esp + 0xCu;  // 0019B62E lea ecx, [esp+0x0C]
+    Push(c, 0x825D90u);  // 0019B632 push 0x825D90
+    Push(c, c.ecx);  // 0019B637 push ecx
+    CallAt(c, 0x0011D890, 0x0019B63D);  // 0019B638 call 0x0011D890
+    c.eax = R32(c.eax);  // 0019B63D mov eax, [eax]
+    Push(c, c.eax);  // 0019B63F push eax
+    Push(c, 0xCE270885u);  // 0019B640 push 0xCE270885
+    Push(c, c.esi);  // 0019B645 push esi
+    CallAt(c, R32(0x9221C0u), 0x0019B64C);  // 0019B646 call [0x009221C0]
+    c.eax = R32(0x922EF8u);  // 0019B64C mov eax, [0x00922EF8]
+    c.esp = c.esp + 0x14u;  // 0019B651 add esp, 0x14
+    if (c.eax != 0) {  // 0019B656 jz 0x0019B65D
+        c.eax = c.eax + 0x4u;  // 0019B658 add eax, 0x04
+        goto loc_0019B65F;  // 0019B65B jmp 0x0019B65F
+    }
+    c.eax = 0u;  // 0019B65D xor eax, eax
+loc_0019B65F:
+    c.edx = R32(c.eax);  // 0019B65F mov edx, [eax]
+    Push(c, c.ecx);  // 0019B661 push ecx
+    c.ecx = c.esp;  // 0019B662 mov ecx, esp
+    Push(c, 0x181F70u);  // 0019B664 push 0x181F70
+    Push(c, 0x0u);  // 0019B669 push 0x00
+    Push(c, 0x0u);  // 0019B66B push 0x00
+    Push(c, 0x0u);  // 0019B66D push 0x00
+    Push(c, 0x0u);  // 0019B66F push 0x00
+    W32(c.ecx, c.edx);  // 0019B671 mov [ecx], edx
+    CallAt(c, 0x0011A910, 0x0019B678);  // 0019B673 call 0x0011A910
+    c.esp = c.esp + 0x18u;  // 0019B678 add esp, 0x18
+    c.edi = Pop(c);  // 0019B67B pop edi
+    c.esi = Pop(c);  // 0019B67C pop esi
+    return Ret(c);  // 0019B67D ret
+loc_0019B67E:
+    if (int32_t(c.eax) < int32_t(0x258u)) goto loc_0019B6A7;  // 0019B683 jl 0x0019B6A7
+    if (int32_t(R32(c.ecx + 0xDCu)) < int32_t(0x4u)) goto loc_0019B6A7;  // 0019B68C jl 0x0019B6A7
+    W32(c.ecx + 0xF4u, 0x0u);  // 0019B68E mov dword ptr [ecx+0xF4], 0x00
+    c.eax = R32(0x922EF8u);  // 0019B698 mov eax, [0x00922EF8]
+    W32(c.eax + 0xDCu, 0x0u);  // 0019B69D mov dword ptr [eax+0xDC], 0x00
+loc_0019B6A7:
+    c.edi = Pop(c);  // 0019B6A7 pop edi
+    c.esi = Pop(c);  // 0019B6A8 pop esi
+    return Ret(c);  // 0019B6A9 ret
+}
+
+// BroScr_TurretUseTimeCheck (0019AEF0): (out, self, turret): out = whether the turret use time is up: the use time
+// field (0x18efd0), the distance to the node ([0x922268]) and the user ([0x922de8])
+void BroScr_TurretUseTimeCheck(X86Context& c) {
+    double da = 0, db = 0;
+    c.esp = c.esp - 0x3Cu;  // 0019AEF0 sub esp, 0x3C
+    Push(c, c.esi);  // 0019AEF3 push esi
+    c.esi = R32(c.esp + 0x48u);  // 0019AEF4 mov esi, [esp+0x48]
+    Push(c, c.edi);  // 0019AEF8 push edi
+    Push(c, c.esi);  // 0019AEF9 push esi
+    CallAt(c, R32(0x922D80u), 0x0019AF00);  // 0019AEFA call [0x00922D80]
+    c.esp = c.esp + 0x4u;  // 0019AF00 add esp, 0x04
+    if ((c.eax & 0xFF) != 0) goto loc_0019B02E;  // 0019AF05 jnz 0x0019B02E
+    Push(c, c.ecx);  // 0019AF0B push ecx
+    c.eax = c.esp;  // 0019AF0C mov eax, esp
+    W32(c.eax, c.esi);  // 0019AF0E mov [eax], esi
+    c.eax = c.esp + 0xFu;  // 0019AF10 lea eax, [esp+0x0F]
+    Push(c, c.eax);  // 0019AF14 push eax
+    CallAt(c, 0x0018EFD0, 0x0019AF1A);  // 0019AF15 call 0x0018EFD0
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0019AF1A mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 0019AF1C add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) {  // 0019AF21 jz 0x0019AF40
+        Push(c, c.ecx);  // 0019AF23 push ecx
+        c.eax = c.esp;  // 0019AF24 mov eax, esp
+        W32(c.eax, c.esi);  // 0019AF26 mov [eax], esi
+        CallAt(c, 0x0018EF90, 0x0019AF2D);  // 0019AF28 call 0x0018EF90
+        c.esp = c.esp + 0x4u;  // 0019AF2D add esp, 0x04
+        c.edi = c.eax;  // 0019AF30 mov edi, eax
+        CallAt(c, R32(0x9223C4u), 0x0019AF38);  // 0019AF32 call [0x009223C4]
+        if (int32_t(c.eax) < int32_t(R32(c.edi))) goto loc_0019B02E;  // 0019AF3A jl 0x0019B02E
+    }
+    c.ecx = R32(c.esp + 0x54u);  // 0019AF40 mov ecx, [esp+0x54]
+    Push(c, c.ecx);  // 0019AF44 push ecx
+    c.edx = c.esp + 0x3Cu;  // 0019AF45 lea edx, [esp+0x3C]
+    Push(c, c.edx);  // 0019AF49 push edx
+    CallAt(c, R32(0x922AB8u), 0x0019AF50);  // 0019AF4A call [0x00922AB8]
+    c.ecx = R32(c.eax);  // 0019AF50 mov ecx, [eax]
+    LoadSS(c, 0, R32(0x922EB8u));  // 0019AF52 movss xmm0, dword ptr [0x00922EB8]
+    W32(c.esp + 0x28u, c.ecx);  // 0019AF5A mov [esp+0x28], ecx
+    c.edx = R32(c.eax + 0x4u);  // 0019AF5E mov edx, [eax+0x04]
+    W32(c.esp + 0x2Cu, c.edx);  // 0019AF61 mov [esp+0x2C], edx
+    c.edx = R32(0x9236DCu);  // 0019AF65 mov edx, [0x009236DC]
+    c.eax = R32(c.eax + 0x8u);  // 0019AF6B mov eax, [eax+0x08]
+    c.ecx = c.esp + 0x1Cu;  // 0019AF6E lea ecx, [esp+0x1C]
+    Push(c, c.ecx);  // 0019AF72 push ecx
+    Push(c, c.edx);  // 0019AF73 push edx
+    W32(c.esp + 0x38u, c.eax);  // 0019AF74 mov [esp+0x38], eax
+    W32(c.esp + 0x24u, c.xmm[0].u[0]);  // 0019AF78 movss [esp+0x24], xmm0
+    W32(c.esp + 0x28u, c.xmm[0].u[0]);  // 0019AF7E movss [esp+0x28], xmm0
+    W32(c.esp + 0x2Cu, c.xmm[0].u[0]);  // 0019AF84 movss [esp+0x2C], xmm0
+    CallAt(c, R32(0x922524u), 0x0019AF90);  // 0019AF8A call [0x00922524]
+    c.eax = R32(c.esp + 0x24u);  // 0019AF90 mov eax, [esp+0x24]
+    c.ecx = R32(c.esp + 0x28u);  // 0019AF94 mov ecx, [esp+0x28]
+    c.edx = R32(c.esp + 0x2Cu);  // 0019AF98 mov edx, [esp+0x2C]
+    W32(c.esp + 0x3Cu, c.eax);  // 0019AF9C mov [esp+0x3C], eax
+    c.eax = c.esp + 0x30u;  // 0019AFA0 lea eax, [esp+0x30]
+    W32(c.esp + 0x40u, c.ecx);  // 0019AFA4 mov [esp+0x40], ecx
+    Push(c, c.eax);  // 0019AFA8 push eax
+    c.ecx = c.esp + 0x40u;  // 0019AFA9 lea ecx, [esp+0x40]
+    Push(c, c.ecx);  // 0019AFAD push ecx
+    W32(c.esp + 0x4Cu, c.edx);  // 0019AFAE mov [esp+0x4C], edx
+    CallAt(c, R32(0x922268u), 0x0019AFB8);  // 0019AFB2 call [0x00922268]
+    x87_push(c, double(F(0x83EB90u)));  // 0019AFB8 fld [0x0083EB90]
+    c.esp = c.esp + 0x18u;  // 0019AFBE add esp, 0x18
+    da = ST_a2_r7(c, 0); db = ST_a2_r7(c, 1); x87_pop(c);  // 0019AFC1 fcomip st0, st1
+    { ST_a2_r7(c, 0) = ST_a2_r7(c, 0); x87_pop(c); }  // 0019AFC3 fstp st0
+    if (da > db) goto loc_0019B02E;  // 0019AFC5 jnbe 0x0019B02E
+    c.edx = c.esp + 0xCu;  // 0019AFC7 lea edx, [esp+0x0C]
+    Push(c, c.esi);  // 0019AFCB push esi
+    Push(c, c.edx);  // 0019AFCC push edx
+    CallAt(c, R32(0x922DE8u), 0x0019AFD3);  // 0019AFCD call [0x00922DE8]
+    c.eax = R32(c.eax);  // 0019AFD3 mov eax, [eax]
+    c.esp = c.esp + 0x8u;  // 0019AFD5 add esp, 0x08
+    if (c.eax == 0) goto loc_0019B03B;  // 0019AFDA jz 0x0019B03B
+    if (c.eax == 0xFFFFFFFFu) goto loc_0019B03B;  // 0019AFDF jz 0x0019B03B
+    c.eax = c.esp + 0x10u;  // 0019AFE1 lea eax, [esp+0x10]
+    Push(c, c.esi);  // 0019AFE5 push esi
+    Push(c, c.eax);  // 0019AFE6 push eax
+    CallAt(c, R32(0x922DE8u), 0x0019AFED);  // 0019AFE7 call [0x00922DE8]
+    c.ecx = R32(c.eax);  // 0019AFED mov ecx, [eax]
+    c.esp = c.esp + 0x8u;  // 0019AFEF add esp, 0x08
+    c.edx = c.esp + 0x38u;  // 0019AFF2 lea edx, [esp+0x38]
+    W32(c.esp + 0xCu, c.ecx);  // 0019AFF6 mov [esp+0x0C], ecx
+    Push(c, c.edx);  // 0019AFFA push edx
+    c.ecx = c.esp + 0x10u;  // 0019AFFB lea ecx, [esp+0x10]
+    CallAt(c, 0x00119AF0, 0x0019B004);  // 0019AFFF call 0x00119AF0
+    c.esi = c.eax;  // 0019B004 mov esi, eax
+    c.eax = c.esp + 0x2Cu;  // 0019B006 lea eax, [esp+0x2C]
+    Push(c, 0x9236DCu);  // 0019B00A push 0x9236DC
+    Push(c, c.eax);  // 0019B00F push eax
+    CallAt(c, 0x0011BA30, 0x0019B015);  // 0019B010 call 0x0011BA30
+    Push(c, c.esi);  // 0019B015 push esi
+    Push(c, c.eax);  // 0019B016 push eax
+    CallAt(c, R32(0x922268u), 0x0019B01D);  // 0019B017 call [0x00922268]
+    x87_push(c, double(F(0x825D7Cu)));  // 0019B01D fld [0x00825D7C]
+    { double t = ST_a2_r7(c, 0); ST_a2_r7(c, 0) = ST_a2_r7(c, 1); ST_a2_r7(c, 1) = t; }  // 0019B023 fxch st1
+    c.esp = c.esp + 0x10u;  // 0019B025 add esp, 0x10
+    da = ST_a2_r7(c, 0); db = ST_a2_r7(c, 1); x87_pop(c);  // 0019B028 fcomip st0, st1
+    { ST_a2_r7(c, 0) = ST_a2_r7(c, 0); x87_pop(c); }  // 0019B02A fstp st0
+    if (!(da > db)) goto loc_0019B03B;  // 0019B02C jbe 0x0019B03B
+loc_0019B02E:
+    c.eax = R32(c.esp + 0x48u);  // 0019B02E mov eax, [esp+0x48]
+    W8(c.eax, uint8_t(0x0u));  // 0019B032 mov byte ptr [eax], 0x00
+    c.edi = Pop(c);  // 0019B035 pop edi
+    c.esi = Pop(c);  // 0019B036 pop esi
+    c.esp = c.esp + 0x3Cu;  // 0019B037 add esp, 0x3C
+    return Ret(c);  // 0019B03A ret
+loc_0019B03B:
+    c.eax = R32(c.esp + 0x48u);  // 0019B03B mov eax, [esp+0x48]
+    c.edi = Pop(c);  // 0019B03F pop edi
+    W8(c.eax, uint8_t(0x1u));  // 0019B040 mov byte ptr [eax], 0x01
+    c.esi = Pop(c);  // 0019B043 pop esi
+    c.esp = c.esp + 0x3Cu;  // 0019B044 add esp, 0x3C
+    return Ret(c);  // 0019B047 ret
+}
+
+// BroScr_MiscCombatTimer (001D5E30): (self): the combat timer: the misc timers (0x1d5a50, 0x1a1510), field 0xad8f34a0
+// and a random delay (0x197990), and the grenade throw check (0x1cb7b0, 0x1c70a0)
+void BroScr_MiscCombatTimer(X86Context& c) {
+    Push(c, c.ecx);  // 001D5E30 push ecx
+    Push(c, c.ebx);  // 001D5E31 push ebx
+    Push(c, c.esi);  // 001D5E32 push esi
+    c.esi = R32(c.esp + 0x10u);  // 001D5E33 mov esi, [esp+0x10]
+    Push(c, c.edi);  // 001D5E37 push edi
+    Push(c, c.ecx);  // 001D5E38 push ecx
+    c.eax = c.esp;  // 001D5E39 mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 001D5E3B mov [esp+0x10], esp
+    W32(c.eax, c.esi);  // 001D5E3F mov [eax], esi
+    CallAt(c, 0x001D5A50, 0x001D5E46);  // 001D5E41 call 0x001D5A50
+    c.eax = c.esp;  // 001D5E46 mov eax, esp
+    W32(c.esp + 0x18u, c.esp);  // 001D5E48 mov [esp+0x18], esp
+    W32(c.eax, c.esi);  // 001D5E4C mov [eax], esi
+    c.eax = c.esp + 0x18u;  // 001D5E4E lea eax, [esp+0x18]
+    Push(c, c.eax);  // 001D5E52 push eax
+    CallAt(c, 0x001A1510, 0x001D5E58);  // 001D5E53 call 0x001A1510
+    SetLow8(c.eax, uint32_t(R8(c.eax)));  // 001D5E58 mov al, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001D5E5A add esp, 0x08
+    if ((c.eax & 0xFF) == 0) {  // 001D5E5F jnz 0x001D5EBA
+        CallAt(c, R32(0x9223C4u), 0x001D5E67);  // 001D5E61 call [0x009223C4]
+        Push(c, c.esi);  // 001D5E67 push esi
+        c.ebx = c.eax;  // 001D5E68 mov ebx, eax
+        CallAt(c, 0x0011DB20, 0x001D5E6F);  // 001D5E6A call 0x0011DB20
+        c.edi = c.eax;  // 001D5E6F mov edi, eax
+        c.esp = c.esp + 0x4u;  // 001D5E71 add esp, 0x04
+        if (c.edi == 0) {  // 001D5E76 jnz 0x001D5E7D
+            c.edi = 0x922E94u;  // 001D5E78 mov edi, 0x922E94
+        }
+        Push(c, 0xAD8F34A0u);  // 001D5E7D push 0xAD8F34A0
+        c.ecx = c.edi;  // 001D5E82 mov ecx, edi
+        CallAt(c, 0x0011DB70, 0x001D5E89);  // 001D5E84 call 0x0011DB70
+        if (c.eax == 0) {  // 001D5E8B jnz 0x001D5E9F
+            c.eax = R32(0x922EC0u);  // 001D5E8D mov eax, [0x00922EC0]
+            Push(c, c.eax);  // 001D5E92 push eax
+            Push(c, 0xAD8F34A0u);  // 001D5E93 push 0xAD8F34A0
+            c.ecx = c.edi;  // 001D5E98 mov ecx, edi
+            CallAt(c, 0x0011EA10, 0x001D5E9F);  // 001D5E9A call 0x0011EA10
+        }
+        Push(c, c.ecx);  // 001D5E9F push ecx
+        W32(c.eax, c.ebx);  // 001D5EA0 mov [eax], ebx
+        c.eax = c.esp;  // 001D5EA2 mov eax, esp
+        W32(c.esp + 0x18u, c.esp);  // 001D5EA4 mov [esp+0x18], esp
+        W32(c.eax, c.esi);  // 001D5EA8 mov [eax], esi
+        CallAt(c, 0x001950A0, 0x001D5EAF);  // 001D5EAA call 0x001950A0
+        W8(c.eax, uint8_t(0x0u));  // 001D5EAF mov byte ptr [eax], 0x00
+        c.esp = c.esp + 0x4u;  // 001D5EB2 add esp, 0x04
+        c.edi = Pop(c);  // 001D5EB5 pop edi
+        c.esi = Pop(c);  // 001D5EB6 pop esi
+        c.ebx = Pop(c);  // 001D5EB7 pop ebx
+        c.ecx = Pop(c);  // 001D5EB8 pop ecx
+        return Ret(c);  // 001D5EB9 ret
+    }
+    Push(c, c.ecx);  // 001D5EBA push ecx
+    W32(c.esp + 0x18u, c.esp);  // 001D5EBB mov [esp+0x18], esp
+    c.eax = c.esp;  // 001D5EBF mov eax, esp
+    c.ecx = c.esp + 0x18u;  // 001D5EC1 lea ecx, [esp+0x18]
+    Push(c, c.ecx);  // 001D5EC5 push ecx
+    W32(c.eax, c.esi);  // 001D5EC6 mov [eax], esi
+    CallAt(c, 0x001CB7B0, 0x001D5ECD);  // 001D5EC8 call 0x001CB7B0
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001D5ECD mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001D5ECF add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) goto loc_001D5F6B;  // 001D5ED4 jnz 0x001D5F6B
+    Push(c, c.ecx);  // 001D5EDA push ecx
+    c.eax = c.esp;  // 001D5EDB mov eax, esp
+    W32(c.esp + 0x18u, c.esp);  // 001D5EDD mov [esp+0x18], esp
+    W32(c.eax, c.esi);  // 001D5EE1 mov [eax], esi
+    CallAt(c, 0x001923A0, 0x001D5EE8);  // 001D5EE3 call 0x001923A0
+    c.edx = R32(c.eax);  // 001D5EE8 mov edx, [eax]
+    W32(c.esp + 0x18u, c.edx);  // 001D5EEA mov [esp+0x18], edx
+    LoadSS(c, 0, R32(c.esp + 0x18u));  // 001D5EEE movss xmm0, dword ptr [esp+0x18]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x805688u);  // 001D5EF4 mulss xmm0, [0x00805688]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EDE0u);  // 001D5EFC addss xmm0, [0x0083EDE0]
+    c.eax = c.esp;  // 001D5F04 mov eax, esp
+    c.edi = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 001D5F06 cvttss2si edi, xmm0
+    W32(c.esp + 0x18u, c.esp);  // 001D5F0A mov [esp+0x18], esp
+    W32(c.eax, c.esi);  // 001D5F0E mov [eax], esi
+    CallAt(c, 0x00197990, 0x001D5F15);  // 001D5F10 call 0x00197990
+    c.eax = R32(c.eax);  // 001D5F15 mov eax, [eax]
+    c.esp = c.esp + 0x4u;  // 001D5F17 add esp, 0x04
+    c.edi = c.edi + c.eax;  // 001D5F1A add edi, eax
+    CallAt(c, R32(0x9223C4u), 0x001D5F22);  // 001D5F1C call [0x009223C4]
+    c.ecx = 0u;  // 001D5F22 xor ecx, ecx
+    SetLow8(c.ecx, (int32_t(c.eax) > int32_t(c.edi)) ? 1u : 0u);  // 001D5F26 setnle cl
+    c.eax = c.ecx;  // 001D5F29 mov eax, ecx
+    if (c.eax == 0) goto loc_001D5F6B;  // 001D5F2D jz 0x001D5F6B
+    Push(c, c.ecx);  // 001D5F2F push ecx
+    c.ecx = c.esp;  // 001D5F30 mov ecx, esp
+    W32(c.esp + 0x18u, c.esp);  // 001D5F32 mov [esp+0x18], esp
+    Push(c, 0x826948u);  // 001D5F36 push 0x826948
+    CallAt(c, 0x0011EB50, 0x001D5F40);  // 001D5F3B call 0x0011EB50
+    Push(c, c.ecx);  // 001D5F40 push ecx
+    c.eax = c.esp;  // 001D5F41 mov eax, esp
+    W32(c.esp + 0x1Cu, c.esp);  // 001D5F43 mov [esp+0x1C], esp
+    W32(c.eax, c.esi);  // 001D5F47 mov [eax], esi
+    CallAt(c, 0x001C70A0, 0x001D5F4E);  // 001D5F49 call 0x001C70A0
+    CallAt(c, R32(0x9223C4u), 0x001D5F54);  // 001D5F4E call [0x009223C4]
+    c.esp = c.esp + 0x4u;  // 001D5F54 add esp, 0x04
+    c.edi = c.eax;  // 001D5F57 mov edi, eax
+    c.eax = c.esp;  // 001D5F59 mov eax, esp
+    W32(c.esp + 0x18u, c.esp);  // 001D5F5B mov [esp+0x18], esp
+    W32(c.eax, c.esi);  // 001D5F5F mov [eax], esi
+    CallAt(c, 0x00197990, 0x001D5F66);  // 001D5F61 call 0x00197990
+    W32(c.eax, c.edi);  // 001D5F66 mov [eax], edi
+    c.esp = c.esp + 0x4u;  // 001D5F68 add esp, 0x04
+loc_001D5F6B:
+    c.edi = Pop(c);  // 001D5F6B pop edi
+    c.esi = Pop(c);  // 001D5F6C pop esi
+    c.ebx = Pop(c);  // 001D5F6D pop ebx
+    c.ecx = Pop(c);  // 001D5F6E pop ecx
+    return Ret(c);  // 001D5F6F ret
+}
+
+// BroScr_SetAimAnimsForWeapon_2 (001A2AF0): (self): the aim anims for the weapon set into the actor table (copy 2) by
+// weapon class and type
+void BroScr_SetAimAnimsForWeapon_2(X86Context& c) {
+    Push(c, c.esi);  // 001A2AF0 push esi
+    c.esi = R32(c.esp + 0x8u);  // 001A2AF1 mov esi, [esp+0x08]
+    Push(c, c.ecx);  // 001A2AF5 push ecx
+    c.eax = c.esp;  // 001A2AF6 mov eax, esp
+    W32(c.eax, c.esi);  // 001A2AF8 mov [eax], esi
+    c.eax = c.esp + 0xCu;  // 001A2AFA lea eax, [esp+0x0C]
+    Push(c, c.eax);  // 001A2AFE push eax
+    CallAt(c, 0x001A0F70, 0x001A2B04);  // 001A2AFF call 0x001A0F70
+    c.eax = R32(c.esp + 0x10u);  // 001A2B04 mov eax, [esp+0x10]
+    c.esp = c.esp + 0x8u;  // 001A2B08 add esp, 0x08
+    if (c.eax == 0xE6A85D8Cu) {  // 001A2B10 jnz 0x001A2B6A
+        c.ecx = R32(0x922EFCu);  // 001A2B12 mov ecx, [0x00922EFC]
+        c.edx = R32(0x8CED24u);  // 001A2B18 mov edx, [0x008CED24]
+        W32(c.ecx + 0x3Cu, c.edx);  // 001A2B1E mov [ecx+0x3C], edx
+        c.eax = R32(0x922EFCu);  // 001A2B21 mov eax, [0x00922EFC]
+        c.ecx = R32(0x8CED00u);  // 001A2B26 mov ecx, [0x008CED00]
+        W32(c.eax + 0x40u, c.ecx);  // 001A2B2C mov [eax+0x40], ecx
+        c.edx = R32(0x922EFCu);  // 001A2B2F mov edx, [0x00922EFC]
+        c.eax = R32(0x8CED3Cu);  // 001A2B35 mov eax, [0x008CED3C]
+        W32(c.edx + 0x44u, c.eax);  // 001A2B3A mov [edx+0x44], eax
+        c.ecx = R32(0x922EFCu);  // 001A2B3D mov ecx, [0x00922EFC]
+        c.edx = R32(0x8CED24u);  // 001A2B43 mov edx, [0x008CED24]
+        W32(c.ecx + 0x48u, c.edx);  // 001A2B49 mov [ecx+0x48], edx
+        c.eax = R32(0x922EFCu);  // 001A2B4C mov eax, [0x00922EFC]
+        c.ecx = R32(0x8CED30u);  // 001A2B51 mov ecx, [0x008CED30]
+        W32(c.eax + 0x4Cu, c.ecx);  // 001A2B57 mov [eax+0x4C], ecx
+        c.edx = R32(0x922EFCu);  // 001A2B5A mov edx, [0x00922EFC]
+        c.eax = R32(0x8CED3Cu);  // 001A2B60 mov eax, [0x008CED3C]
+        W32(c.edx + 0x50u, c.eax);  // 001A2B65 mov [edx+0x50], eax
+        c.esi = Pop(c);  // 001A2B68 pop esi
+        return Ret(c);  // 001A2B69 ret
+    }
+    if (c.eax == 0xA39D17DDu) goto loc_001A2C6D;  // 001A2B6F jz 0x001A2C6D
+    if (c.eax == 0x45963119u) goto loc_001A2C6D;  // 001A2B7A jz 0x001A2C6D
+    if (c.eax == 0x318FBE80u) goto loc_001A2C6D;  // 001A2B85 jz 0x001A2C6D
+    Push(c, c.ecx);  // 001A2B8B push ecx
+    c.eax = c.esp;  // 001A2B8C mov eax, esp
+    c.ecx = c.esp + 0xCu;  // 001A2B8E lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 001A2B92 push ecx
+    W32(c.eax, c.esi);  // 001A2B93 mov [eax], esi
+    CallAt(c, 0x001A1040, 0x001A2B9A);  // 001A2B95 call 0x001A1040
+    c.eax = R32(c.esp + 0x10u);  // 001A2B9A mov eax, [esp+0x10]
+    c.esp = c.esp + 0x8u;  // 001A2B9E add esp, 0x08
+    if (c.eax > 0x315AEFu) goto loc_001A2C10;  // 001A2BA6 jnbe 0x001A2C10
+    if (c.eax == 0x315AEFu) goto loc_001A2BB8;  // 001A2BA8 jz 0x001A2BB8
+    if (c.eax == 0x1BDC7u) goto loc_001A2BB8;  // 001A2BAF jz 0x001A2BB8
+    goto loc_001A2C15;  // 001A2BB6 jmp 0x001A2C15
+loc_001A2BB8:
+    c.edx = R32(0x922EFCu);  // 001A2BB8 mov edx, [0x00922EFC]
+    c.eax = R32(0x8CE514u);  // 001A2BBE mov eax, [0x008CE514]
+    W32(c.edx + 0x3Cu, c.eax);  // 001A2BC3 mov [edx+0x3C], eax
+    c.ecx = R32(0x922EFCu);  // 001A2BC6 mov ecx, [0x00922EFC]
+    c.edx = R32(0x8CE520u);  // 001A2BCC mov edx, [0x008CE520]
+    W32(c.ecx + 0x40u, c.edx);  // 001A2BD2 mov [ecx+0x40], edx
+    c.eax = R32(0x922EFCu);  // 001A2BD5 mov eax, [0x00922EFC]
+    c.ecx = R32(0x8CE52Cu);  // 001A2BDA mov ecx, [0x008CE52C]
+    W32(c.eax + 0x44u, c.ecx);  // 001A2BE0 mov [eax+0x44], ecx
+    c.edx = R32(0x922EFCu);  // 001A2BE3 mov edx, [0x00922EFC]
+    c.eax = R32(0x8CE610u);  // 001A2BE9 mov eax, [0x008CE610]
+    W32(c.edx + 0x48u, c.eax);  // 001A2BEE mov [edx+0x48], eax
+    c.ecx = R32(0x922EFCu);  // 001A2BF1 mov ecx, [0x00922EFC]
+    c.edx = R32(0x8CE61Cu);  // 001A2BF7 mov edx, [0x008CE61C]
+    W32(c.ecx + 0x4Cu, c.edx);  // 001A2BFD mov [ecx+0x4C], edx
+    c.ecx = R32(0x8CE628u);  // 001A2C00 mov ecx, [0x008CE628]
+    c.eax = R32(0x922EFCu);  // 001A2C06 mov eax, [0x00922EFC]
+    W32(c.eax + 0x50u, c.ecx);  // 001A2C0B mov [eax+0x50], ecx
+    c.esi = Pop(c);  // 001A2C0E pop esi
+    return Ret(c);  // 001A2C0F ret
+loc_001A2C10:
+loc_001A2C15:
+    c.eax = R32(0x8CE514u);  // 001A2C15 mov eax, [0x008CE514]
+    c.edx = R32(0x922EFCu);  // 001A2C1A mov edx, [0x00922EFC]
+    W32(c.edx + 0x3Cu, c.eax);  // 001A2C20 mov [edx+0x3C], eax
+    c.edx = R32(0x8CE520u);  // 001A2C23 mov edx, [0x008CE520]
+    c.ecx = R32(0x922EFCu);  // 001A2C29 mov ecx, [0x00922EFC]
+    W32(c.ecx + 0x40u, c.edx);  // 001A2C2F mov [ecx+0x40], edx
+    c.ecx = R32(0x8CE52Cu);  // 001A2C32 mov ecx, [0x008CE52C]
+    c.eax = R32(0x922EFCu);  // 001A2C38 mov eax, [0x00922EFC]
+    W32(c.eax + 0x44u, c.ecx);  // 001A2C3D mov [eax+0x44], ecx
+    c.eax = R32(0x8CE634u);  // 001A2C40 mov eax, [0x008CE634]
+    c.edx = R32(0x922EFCu);  // 001A2C45 mov edx, [0x00922EFC]
+    W32(c.edx + 0x48u, c.eax);  // 001A2C4B mov [edx+0x48], eax
+    c.ecx = R32(0x922EFCu);  // 001A2C4E mov ecx, [0x00922EFC]
+    c.edx = R32(0x8CE694u);  // 001A2C54 mov edx, [0x008CE694]
+    W32(c.ecx + 0x4Cu, c.edx);  // 001A2C5A mov [ecx+0x4C], edx
+    c.ecx = R32(0x8CE6A0u);  // 001A2C5D mov ecx, [0x008CE6A0]
+    c.eax = R32(0x922EFCu);  // 001A2C63 mov eax, [0x00922EFC]
+    W32(c.eax + 0x50u, c.ecx);  // 001A2C68 mov [eax+0x50], ecx
+    c.esi = Pop(c);  // 001A2C6B pop esi
+    return Ret(c);  // 001A2C6C ret
+loc_001A2C6D:
+    c.edx = R32(0x922EFCu);  // 001A2C6D mov edx, [0x00922EFC]
+    c.eax = R32(0x8CEC70u);  // 001A2C73 mov eax, [0x008CEC70]
+    W32(c.edx + 0x3Cu, c.eax);  // 001A2C78 mov [edx+0x3C], eax
+    c.ecx = R32(0x922EFCu);  // 001A2C7B mov ecx, [0x00922EFC]
+    c.edx = R32(0x8CEC7Cu);  // 001A2C81 mov edx, [0x008CEC7C]
+    W32(c.ecx + 0x40u, c.edx);  // 001A2C87 mov [ecx+0x40], edx
+    c.eax = R32(0x922EFCu);  // 001A2C8A mov eax, [0x00922EFC]
+    c.ecx = R32(0x8CEC88u);  // 001A2C8F mov ecx, [0x008CEC88]
+    W32(c.eax + 0x44u, c.ecx);  // 001A2C95 mov [eax+0x44], ecx
+    c.edx = R32(0x922EFCu);  // 001A2C98 mov edx, [0x00922EFC]
+    c.eax = R32(0x8CEC94u);  // 001A2C9E mov eax, [0x008CEC94]
+    W32(c.edx + 0x48u, c.eax);  // 001A2CA3 mov [edx+0x48], eax
+    c.ecx = R32(0x922EFCu);  // 001A2CA6 mov ecx, [0x00922EFC]
+    c.edx = R32(0x8CECA0u);  // 001A2CAC mov edx, [0x008CECA0]
+    W32(c.ecx + 0x4Cu, c.edx);  // 001A2CB2 mov [ecx+0x4C], edx
+    c.ecx = R32(0x8CECACu);  // 001A2CB5 mov ecx, [0x008CECAC]
+    c.eax = R32(0x922EFCu);  // 001A2CBB mov eax, [0x00922EFC]
+    W32(c.eax + 0x50u, c.ecx);  // 001A2CC0 mov [eax+0x50], ecx
+    c.esi = Pop(c);  // 001A2CC3 pop esi
+    return Ret(c);  // 001A2CC4 ret
+}
+
+// BroScr_IdleFaceCurrent (001C3D80): (self): idle face current: field 0xbfc60f36, orient mode, the knobs and the anim
+// played with note tracks
+void BroScr_IdleFaceCurrent(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(c.fs_base);  // 001C3D80 mov eax, fs:[0x00000000]
+    Push(c, 0xFFFFFFFFu);  // 001C3D86 push 0xFFFFFFFF
+    Push(c, 0x37148Fu);  // 001C3D88 push 0x37148F
+    Push(c, c.eax);  // 001C3D8D push eax
+    W32(c.fs_base, c.esp);  // 001C3D8E mov fs:[0x00000000], esp
+    Push(c, c.esi);  // 001C3D95 push esi
+    Push(c, c.edi);  // 001C3D96 push edi
+    Push(c, 0x64u);  // 001C3D97 push 0x64
+    CallAt(c, R32(0x92222Cu), 0x001C3D9F);  // 001C3D99 call [0x0092222C]
+    c.esi = R32(c.esp + 0x1Cu);  // 001C3D9F mov esi, [esp+0x1C]
+    c.esp = c.esp + 0x4u;  // 001C3DA3 add esp, 0x04
+    ua = c.eax; ub = 0x32u;
+    Push(c, c.esi);  // 001C3DA9 push esi
+    if (int32_t(ua) < int32_t(ub)) {  // 001C3DAA jnl 0x001C3DE9
+        CallAt(c, 0x0011DB20, 0x001C3DB1);  // 001C3DAC call 0x0011DB20
+        c.edi = c.eax;  // 001C3DB1 mov edi, eax
+        c.esp = c.esp + 0x4u;  // 001C3DB3 add esp, 0x04
+        if (c.edi == 0) {  // 001C3DB8 jnz 0x001C3DBF
+            c.edi = 0x922E94u;  // 001C3DBA mov edi, 0x922E94
+        }
+        Push(c, 0xBFC60F36u);  // 001C3DBF push 0xBFC60F36
+        c.ecx = c.edi;  // 001C3DC4 mov ecx, edi
+        CallAt(c, 0x0011DB70, 0x001C3DCB);  // 001C3DC6 call 0x0011DB70
+        if (c.eax == 0) {  // 001C3DCD jnz 0x001C3DE1
+            c.eax = R32(0x922EB4u);  // 001C3DCF mov eax, [0x00922EB4]
+            Push(c, c.eax);  // 001C3DD4 push eax
+            Push(c, 0xBFC60F36u);  // 001C3DD5 push 0xBFC60F36
+            c.ecx = c.edi;  // 001C3DDA mov ecx, edi
+            CallAt(c, 0x0011EA10, 0x001C3DE1);  // 001C3DDC call 0x0011EA10
+        }
+        W32(c.eax, 0x61u);  // 001C3DE1 mov dword ptr [eax], 0x61
+        goto loc_001C3E24;  // 001C3DE7 jmp 0x001C3E24
+    }
+    CallAt(c, 0x0011DB20, 0x001C3DEE);  // 001C3DE9 call 0x0011DB20
+    c.edi = c.eax;  // 001C3DEE mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001C3DF0 add esp, 0x04
+    if (c.edi == 0) {  // 001C3DF5 jnz 0x001C3DFC
+        c.edi = 0x922E94u;  // 001C3DF7 mov edi, 0x922E94
+    }
+    Push(c, 0xBFC60F36u);  // 001C3DFC push 0xBFC60F36
+    c.ecx = c.edi;  // 001C3E01 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001C3E08);  // 001C3E03 call 0x0011DB70
+    if (c.eax == 0) {  // 001C3E0A jnz 0x001C3E1E
+        c.eax = R32(0x922EB4u);  // 001C3E0C mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001C3E11 push eax
+        Push(c, 0xBFC60F36u);  // 001C3E12 push 0xBFC60F36
+        c.ecx = c.edi;  // 001C3E17 mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001C3E1E);  // 001C3E19 call 0x0011EA10
+    }
+    W32(c.eax, 0x62u);  // 001C3E1E mov dword ptr [eax], 0x62
+loc_001C3E24:
+    Push(c, 0x83ADECu);  // 001C3E24 push 0x83ADEC
+    c.ecx = c.esp + 0x1Cu;  // 001C3E29 lea ecx, [esp+0x1C]
+    CallAt(c, 0x0011EB50, 0x001C3E32);  // 001C3E2D call 0x0011EB50
+    Push(c, 0x0u);  // 001C3E32 push 0x00
+    Push(c, 0x0u);  // 001C3E34 push 0x00
+    c.eax = c.esp + 0x20u;  // 001C3E36 lea eax, [esp+0x20]
+    Push(c, c.eax);  // 001C3E3A push eax
+    Push(c, c.esi);  // 001C3E3B push esi
+    W32(c.esp + 0x20u, 0x0u);  // 001C3E3C mov dword ptr [esp+0x20], 0x00
+    CallAt(c, R32(0x922740u), 0x001C3E4A);  // 001C3E44 call [0x00922740]
+    c.esp = c.esp + 0x10u;  // 001C3E4A add esp, 0x10
+    c.ecx = c.esp + 0x18u;  // 001C3E4D lea ecx, [esp+0x18]
+    W32(c.esp + 0x10u, 0xFFFFFFFFu);  // 001C3E51 mov dword ptr [esp+0x10], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001C3E5E);  // 001C3E59 call 0x0011D640
+    Push(c, 0x3F800000u);  // 001C3E5E push 0x3F800000
+    Push(c, c.esi);  // 001C3E63 push esi
+    CallAt(c, R32(0x9226B4u), 0x001C3E6A);  // 001C3E64 call [0x009226B4]
+    c.ecx = R32(0x8CD7DCu);  // 001C3E6A mov ecx, [0x008CD7DC]
+    c.edx = R32(0x8CF138u);  // 001C3E70 mov edx, [0x008CF138]
+    Push(c, 0x0u);  // 001C3E76 push 0x00
+    Push(c, 0x3F800000u);  // 001C3E78 push 0x3F800000
+    Push(c, 0x3DCCCCCDu);  // 001C3E7D push 0x3DCCCCCD
+    Push(c, 0x3F800000u);  // 001C3E82 push 0x3F800000
+    Push(c, c.ecx);  // 001C3E87 push ecx
+    Push(c, c.edx);  // 001C3E88 push edx
+    Push(c, c.esi);  // 001C3E89 push esi
+    CallAt(c, R32(0x9225C8u), 0x001C3E90);  // 001C3E8A call [0x009225C8]
+    c.eax = R32(0x8CF1C8u);  // 001C3E90 mov eax, [0x008CF1C8]
+    c.ecx = R32(0x8CF1D4u);  // 001C3E95 mov ecx, [0x008CF1D4]
+    Push(c, 0x3F800000u);  // 001C3E9B push 0x3F800000
+    Push(c, 0x3DCCCCCDu);  // 001C3EA0 push 0x3DCCCCCD
+    Push(c, 0x3F800000u);  // 001C3EA5 push 0x3F800000
+    Push(c, c.eax);  // 001C3EAA push eax
+    Push(c, c.ecx);  // 001C3EAB push ecx
+    Push(c, c.esi);  // 001C3EAC push esi
+    CallAt(c, R32(0x9226BCu), 0x001C3EB3);  // 001C3EAD call [0x009226BC]
+    c.edx = R32(0x922EA8u);  // 001C3EB3 mov edx, [0x00922EA8]
+    c.esp = c.esp + 0x3Cu;  // 001C3EB9 add esp, 0x3C
+    Push(c, c.edx);  // 001C3EBC push edx
+    Push(c, c.ecx);  // 001C3EBD push ecx
+    c.eax = c.esp;  // 001C3EBE mov eax, esp
+    W32(c.esp + 0x20u, c.esp);  // 001C3EC0 mov [esp+0x20], esp
+    Push(c, c.ecx);  // 001C3EC4 push ecx
+    W32(c.eax, 0x1u);  // 001C3EC5 mov dword ptr [eax], 0x01
+    c.eax = c.esp;  // 001C3ECB mov eax, esp
+    W32(c.eax, 0x1u);  // 001C3ECD mov dword ptr [eax], 0x01
+    W32(c.esp + 0x24u, c.esp);  // 001C3ED3 mov [esp+0x24], esp
+    c.eax = 0x385D90u;  // 001C3ED7 mov eax, 0x385D90
+    Push(c, c.eax);  // 001C3EDC push eax
+    c.eax = R32(0x8CF0C0u);  // 001C3EDD mov eax, [0x008CF0C0]
+    c.ecx = 0xC1165808u;  // 001C3EE2 mov ecx, 0xC1165808
+    Push(c, c.ecx);  // 001C3EE7 push ecx
+    Push(c, c.eax);  // 001C3EE8 push eax
+    Push(c, c.ecx);  // 001C3EE9 push ecx
+    c.eax = c.esp;  // 001C3EEA mov eax, esp
+    W32(c.esp + 0x34u, c.esp);  // 001C3EEC mov [esp+0x34], esp
+    W32(c.eax, c.esi);  // 001C3EF0 mov [eax], esi
+    CallAt(c, 0x001BA730, 0x001C3EF7);  // 001C3EF2 call 0x001BA730
+    c.ecx = R32(c.esp + 0x24u);  // 001C3EF7 mov ecx, [esp+0x24]
+    c.esp = c.esp + 0x1Cu;  // 001C3EFB add esp, 0x1C
+    c.edi = Pop(c);  // 001C3EFE pop edi
+    W32(c.fs_base, c.ecx);  // 001C3EFF mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001C3F06 pop esi
+    c.esp = c.esp + 0xCu;  // 001C3F07 add esp, 0x0C
+    return Ret(c);  // 001C3F0A ret
+}
+
+// BroScr_CrouchWalkToCrouchStop (001C38C0): (self): crouch walk to crouch stop: field 0xbfc60f36, then the stop anim by
+// the anim test (0x1a3fb0), the weapon class and 0x190dd0, played with note tracks
+void BroScr_CrouchWalkToCrouchStop(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 001C38C0 push esi
+    Push(c, c.edi);  // 001C38C1 push edi
+    Push(c, 0x64u);  // 001C38C2 push 0x64
+    CallAt(c, R32(0x92222Cu), 0x001C38CA);  // 001C38C4 call [0x0092222C]
+    c.edi = R32(c.esp + 0x10u);  // 001C38CA mov edi, [esp+0x10]
+    c.esp = c.esp + 0x4u;  // 001C38CE add esp, 0x04
+    ua = c.eax; ub = 0x32u;
+    Push(c, c.edi);  // 001C38D4 push edi
+    if (int32_t(ua) < int32_t(ub)) {  // 001C38D5 jnl 0x001C3914
+        CallAt(c, 0x0011DB20, 0x001C38DC);  // 001C38D7 call 0x0011DB20
+        c.esi = c.eax;  // 001C38DC mov esi, eax
+        c.esp = c.esp + 0x4u;  // 001C38DE add esp, 0x04
+        if (c.esi == 0) {  // 001C38E3 jnz 0x001C38EA
+            c.esi = 0x922E94u;  // 001C38E5 mov esi, 0x922E94
+        }
+        Push(c, 0xBFC60F36u);  // 001C38EA push 0xBFC60F36
+        c.ecx = c.esi;  // 001C38EF mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x001C38F6);  // 001C38F1 call 0x0011DB70
+        if (c.eax == 0) {  // 001C38F8 jnz 0x001C390C
+            c.eax = R32(0x922EB4u);  // 001C38FA mov eax, [0x00922EB4]
+            Push(c, c.eax);  // 001C38FF push eax
+            Push(c, 0xBFC60F36u);  // 001C3900 push 0xBFC60F36
+            c.ecx = c.esi;  // 001C3905 mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x001C390C);  // 001C3907 call 0x0011EA10
+        }
+        W32(c.eax, 0x61u);  // 001C390C mov dword ptr [eax], 0x61
+        goto loc_001C394F;  // 001C3912 jmp 0x001C394F
+    }
+    CallAt(c, 0x0011DB20, 0x001C3919);  // 001C3914 call 0x0011DB20
+    c.esi = c.eax;  // 001C3919 mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001C391B add esp, 0x04
+    if (c.esi == 0) {  // 001C3920 jnz 0x001C3927
+        c.esi = 0x922E94u;  // 001C3922 mov esi, 0x922E94
+    }
+    Push(c, 0xBFC60F36u);  // 001C3927 push 0xBFC60F36
+    c.ecx = c.esi;  // 001C392C mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001C3933);  // 001C392E call 0x0011DB70
+    if (c.eax == 0) {  // 001C3935 jnz 0x001C3949
+        c.eax = R32(0x922EB4u);  // 001C3937 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001C393C push eax
+        Push(c, 0xBFC60F36u);  // 001C393D push 0xBFC60F36
+        c.ecx = c.esi;  // 001C3942 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001C3949);  // 001C3944 call 0x0011EA10
+    }
+    W32(c.eax, 0x62u);  // 001C3949 mov dword ptr [eax], 0x62
+loc_001C394F:
+    Push(c, c.ecx);  // 001C394F push ecx
+    c.eax = c.esp;  // 001C3950 mov eax, esp
+    W32(c.eax, c.edi);  // 001C3952 mov [eax], edi
+    c.eax = c.esp + 0x10u;  // 001C3954 lea eax, [esp+0x10]
+    Push(c, c.eax);  // 001C3958 push eax
+    CallAt(c, 0x001A3FB0, 0x001C395E);  // 001C3959 call 0x001A3FB0
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001C395E mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001C3960 add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) {  // 001C3965 jz 0x001C39A6
+        Push(c, c.edi);  // 001C3967 push edi
+        CallAt(c, 0x0011DB20, 0x001C396D);  // 001C3968 call 0x0011DB20
+        c.esi = c.eax;  // 001C396D mov esi, eax
+        c.esp = c.esp + 0x4u;  // 001C396F add esp, 0x04
+        if (c.esi == 0) {  // 001C3974 jnz 0x001C397B
+            c.esi = 0x922E94u;  // 001C3976 mov esi, 0x922E94
+        }
+        Push(c, 0xCCEE5C1u);  // 001C397B push 0xCCEE5C1
+        c.ecx = c.esi;  // 001C3980 mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x001C3987);  // 001C3982 call 0x0011DB70
+        if (c.eax == 0) {  // 001C3989 jnz 0x001C399D
+            c.eax = R32(0x922EB4u);  // 001C398B mov eax, [0x00922EB4]
+            Push(c, c.eax);  // 001C3990 push eax
+            Push(c, 0xCCEE5C1u);  // 001C3991 push 0xCCEE5C1
+            c.ecx = c.esi;  // 001C3996 mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x001C399D);  // 001C3998 call 0x0011EA10
+        }
+        W32(c.eax, 0x385D90u);  // 001C399D mov dword ptr [eax], 0x385D90
+        c.edi = Pop(c);  // 001C39A3 pop edi
+        c.esi = Pop(c);  // 001C39A4 pop esi
+        return Ret(c);  // 001C39A5 ret
+    }
+    Push(c, c.ecx);  // 001C39A6 push ecx
+    c.eax = c.esp;  // 001C39A7 mov eax, esp
+    c.ecx = c.esp + 0x10u;  // 001C39A9 lea ecx, [esp+0x10]
+    Push(c, c.ecx);  // 001C39AD push ecx
+    W32(c.eax, c.edi);  // 001C39AE mov [eax], edi
+    CallAt(c, 0x001A0F70, 0x001C39B5);  // 001C39B0 call 0x001A0F70
+    c.ecx = R32(c.eax);  // 001C39B5 mov ecx, [eax]
+    c.esp = c.esp + 0x8u;  // 001C39B7 add esp, 0x08
+    if (c.ecx == 0x36B1A5u) {  // 001C39C0 jnz 0x001C39D8
+        Push(c, c.ecx);  // 001C39C2 push ecx
+        c.eax = c.esp;  // 001C39C3 mov eax, esp
+        W32(c.eax, c.edi);  // 001C39C5 mov [eax], edi
+        CallAt(c, 0x00190DD0, 0x001C39CC);  // 001C39C7 call 0x00190DD0
+        c.esp = c.esp + 0x4u;  // 001C39CC add esp, 0x04
+        W32(c.eax, 0x385D90u);  // 001C39CF mov dword ptr [eax], 0x385D90
+        c.edi = Pop(c);  // 001C39D5 pop edi
+        c.esi = Pop(c);  // 001C39D6 pop esi
+        return Ret(c);  // 001C39D7 ret
+    }
+    c.edx = R32(0x8CE520u);  // 001C39D8 mov edx, [0x008CE520]
+    Push(c, c.edx);  // 001C39DE push edx
+    Push(c, c.ecx);  // 001C39DF push ecx
+    c.eax = c.esp;  // 001C39E0 mov eax, esp
+    Push(c, c.ecx);  // 001C39E2 push ecx
+    W32(c.eax, 0x1u);  // 001C39E3 mov dword ptr [eax], 0x01
+    c.eax = c.esp;  // 001C39E9 mov eax, esp
+    W32(c.eax, 0x1u);  // 001C39EB mov dword ptr [eax], 0x01
+    c.eax = 0x385D90u;  // 001C39F1 mov eax, 0x385D90
+    Push(c, c.eax);  // 001C39F6 push eax
+    c.eax = R32(0x8CE76Cu);  // 001C39F7 mov eax, [0x008CE76C]
+    c.ecx = 0xC1165808u;  // 001C39FC mov ecx, 0xC1165808
+    Push(c, c.ecx);  // 001C3A01 push ecx
+    Push(c, c.eax);  // 001C3A02 push eax
+    Push(c, c.ecx);  // 001C3A03 push ecx
+    c.eax = c.esp;  // 001C3A04 mov eax, esp
+    W32(c.eax, c.edi);  // 001C3A06 mov [eax], edi
+    CallAt(c, 0x001BA730, 0x001C3A0D);  // 001C3A08 call 0x001BA730
+    c.esp = c.esp + 0x1Cu;  // 001C3A0D add esp, 0x1C
+    c.edi = Pop(c);  // 001C3A10 pop edi
+    c.esi = Pop(c);  // 001C3A11 pop esi
+    return Ret(c);  // 001C3A12 ret
+}
+
+// BroScr_CrouchWalkToCrouchStop_2 (001C3A20): (self): crouch walk to crouch stop: field 0xbfc60f36, then the stop anim
+// by the anim test (0x1a3fb0), the weapon class and 0x190dd0, played with note tracks
+void BroScr_CrouchWalkToCrouchStop_2(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 001C3A20 push esi
+    Push(c, c.edi);  // 001C3A21 push edi
+    Push(c, 0x64u);  // 001C3A22 push 0x64
+    CallAt(c, R32(0x92222Cu), 0x001C3A2A);  // 001C3A24 call [0x0092222C]
+    c.edi = R32(c.esp + 0x10u);  // 001C3A2A mov edi, [esp+0x10]
+    c.esp = c.esp + 0x4u;  // 001C3A2E add esp, 0x04
+    ua = c.eax; ub = 0x32u;
+    Push(c, c.edi);  // 001C3A34 push edi
+    if (int32_t(ua) < int32_t(ub)) {  // 001C3A35 jnl 0x001C3A74
+        CallAt(c, 0x0011DB20, 0x001C3A3C);  // 001C3A37 call 0x0011DB20
+        c.esi = c.eax;  // 001C3A3C mov esi, eax
+        c.esp = c.esp + 0x4u;  // 001C3A3E add esp, 0x04
+        if (c.esi == 0) {  // 001C3A43 jnz 0x001C3A4A
+            c.esi = 0x922E94u;  // 001C3A45 mov esi, 0x922E94
+        }
+        Push(c, 0xBFC60F36u);  // 001C3A4A push 0xBFC60F36
+        c.ecx = c.esi;  // 001C3A4F mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x001C3A56);  // 001C3A51 call 0x0011DB70
+        if (c.eax == 0) {  // 001C3A58 jnz 0x001C3A6C
+            c.eax = R32(0x922EB4u);  // 001C3A5A mov eax, [0x00922EB4]
+            Push(c, c.eax);  // 001C3A5F push eax
+            Push(c, 0xBFC60F36u);  // 001C3A60 push 0xBFC60F36
+            c.ecx = c.esi;  // 001C3A65 mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x001C3A6C);  // 001C3A67 call 0x0011EA10
+        }
+        W32(c.eax, 0x61u);  // 001C3A6C mov dword ptr [eax], 0x61
+        goto loc_001C3AAF;  // 001C3A72 jmp 0x001C3AAF
+    }
+    CallAt(c, 0x0011DB20, 0x001C3A79);  // 001C3A74 call 0x0011DB20
+    c.esi = c.eax;  // 001C3A79 mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001C3A7B add esp, 0x04
+    if (c.esi == 0) {  // 001C3A80 jnz 0x001C3A87
+        c.esi = 0x922E94u;  // 001C3A82 mov esi, 0x922E94
+    }
+    Push(c, 0xBFC60F36u);  // 001C3A87 push 0xBFC60F36
+    c.ecx = c.esi;  // 001C3A8C mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001C3A93);  // 001C3A8E call 0x0011DB70
+    if (c.eax == 0) {  // 001C3A95 jnz 0x001C3AA9
+        c.eax = R32(0x922EB4u);  // 001C3A97 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001C3A9C push eax
+        Push(c, 0xBFC60F36u);  // 001C3A9D push 0xBFC60F36
+        c.ecx = c.esi;  // 001C3AA2 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001C3AA9);  // 001C3AA4 call 0x0011EA10
+    }
+    W32(c.eax, 0x62u);  // 001C3AA9 mov dword ptr [eax], 0x62
+loc_001C3AAF:
+    Push(c, c.ecx);  // 001C3AAF push ecx
+    c.eax = c.esp;  // 001C3AB0 mov eax, esp
+    W32(c.eax, c.edi);  // 001C3AB2 mov [eax], edi
+    c.eax = c.esp + 0x10u;  // 001C3AB4 lea eax, [esp+0x10]
+    Push(c, c.eax);  // 001C3AB8 push eax
+    CallAt(c, 0x001A3FB0, 0x001C3ABE);  // 001C3AB9 call 0x001A3FB0
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001C3ABE mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001C3AC0 add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) {  // 001C3AC5 jz 0x001C3B06
+        Push(c, c.edi);  // 001C3AC7 push edi
+        CallAt(c, 0x0011DB20, 0x001C3ACD);  // 001C3AC8 call 0x0011DB20
+        c.esi = c.eax;  // 001C3ACD mov esi, eax
+        c.esp = c.esp + 0x4u;  // 001C3ACF add esp, 0x04
+        if (c.esi == 0) {  // 001C3AD4 jnz 0x001C3ADB
+            c.esi = 0x922E94u;  // 001C3AD6 mov esi, 0x922E94
+        }
+        Push(c, 0xCCEE5C1u);  // 001C3ADB push 0xCCEE5C1
+        c.ecx = c.esi;  // 001C3AE0 mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x001C3AE7);  // 001C3AE2 call 0x0011DB70
+        if (c.eax == 0) {  // 001C3AE9 jnz 0x001C3AFD
+            c.eax = R32(0x922EB4u);  // 001C3AEB mov eax, [0x00922EB4]
+            Push(c, c.eax);  // 001C3AF0 push eax
+            Push(c, 0xCCEE5C1u);  // 001C3AF1 push 0xCCEE5C1
+            c.ecx = c.esi;  // 001C3AF6 mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x001C3AFD);  // 001C3AF8 call 0x0011EA10
+        }
+        W32(c.eax, 0x385D90u);  // 001C3AFD mov dword ptr [eax], 0x385D90
+        c.edi = Pop(c);  // 001C3B03 pop edi
+        c.esi = Pop(c);  // 001C3B04 pop esi
+        return Ret(c);  // 001C3B05 ret
+    }
+    Push(c, c.ecx);  // 001C3B06 push ecx
+    c.eax = c.esp;  // 001C3B07 mov eax, esp
+    c.ecx = c.esp + 0x10u;  // 001C3B09 lea ecx, [esp+0x10]
+    Push(c, c.ecx);  // 001C3B0D push ecx
+    W32(c.eax, c.edi);  // 001C3B0E mov [eax], edi
+    CallAt(c, 0x001A0F70, 0x001C3B15);  // 001C3B10 call 0x001A0F70
+    c.ecx = R32(c.eax);  // 001C3B15 mov ecx, [eax]
+    c.esp = c.esp + 0x8u;  // 001C3B17 add esp, 0x08
+    if (c.ecx == 0x36B1A5u) {  // 001C3B20 jnz 0x001C3B38
+        Push(c, c.ecx);  // 001C3B22 push ecx
+        c.eax = c.esp;  // 001C3B23 mov eax, esp
+        W32(c.eax, c.edi);  // 001C3B25 mov [eax], edi
+        CallAt(c, 0x00190DD0, 0x001C3B2C);  // 001C3B27 call 0x00190DD0
+        c.esp = c.esp + 0x4u;  // 001C3B2C add esp, 0x04
+        W32(c.eax, 0x385D90u);  // 001C3B2F mov dword ptr [eax], 0x385D90
+        c.edi = Pop(c);  // 001C3B35 pop edi
+        c.esi = Pop(c);  // 001C3B36 pop esi
+        return Ret(c);  // 001C3B37 ret
+    }
+    c.edx = R32(0x8CE520u);  // 001C3B38 mov edx, [0x008CE520]
+    Push(c, c.edx);  // 001C3B3E push edx
+    Push(c, c.ecx);  // 001C3B3F push ecx
+    c.eax = c.esp;  // 001C3B40 mov eax, esp
+    Push(c, c.ecx);  // 001C3B42 push ecx
+    W32(c.eax, 0x1u);  // 001C3B43 mov dword ptr [eax], 0x01
+    c.eax = c.esp;  // 001C3B49 mov eax, esp
+    W32(c.eax, 0x1u);  // 001C3B4B mov dword ptr [eax], 0x01
+    c.eax = 0x385D90u;  // 001C3B51 mov eax, 0x385D90
+    Push(c, c.eax);  // 001C3B56 push eax
+    c.eax = R32(0x8CE76Cu);  // 001C3B57 mov eax, [0x008CE76C]
+    c.ecx = 0xC1165808u;  // 001C3B5C mov ecx, 0xC1165808
+    Push(c, c.ecx);  // 001C3B61 push ecx
+    Push(c, c.eax);  // 001C3B62 push eax
+    Push(c, c.ecx);  // 001C3B63 push ecx
+    c.eax = c.esp;  // 001C3B64 mov eax, esp
+    W32(c.eax, c.edi);  // 001C3B66 mov [eax], edi
+    CallAt(c, 0x001BA730, 0x001C3B6D);  // 001C3B68 call 0x001BA730
+    c.esp = c.esp + 0x1Cu;  // 001C3B6D add esp, 0x1C
+    c.edi = Pop(c);  // 001C3B70 pop edi
+    c.esi = Pop(c);  // 001C3B71 pop esi
+    return Ret(c);  // 001C3B72 ret
+}
+
+// BroScr_AnimScriptEntInit (001DCA00): (self): the anim script entity initialized: the debug cvar 0x826c64 made, the
+// actor table floats set to their defaults, then 0x1dab60 and 0x1a2e70
+void BroScr_AnimScriptEntInit(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(0x922EFCu);  // 001DCA00 mov eax, [0x00922EFC]
+    c.ecx = R32(c.eax + 0x158u);  // 001DCA05 mov ecx, [eax+0x158]
+    ua = c.ecx; ub = R32(0x922EC0u);
+    Push(c, c.ebx);  // 001DCA11 push ebx
+    Push(c, c.esi);  // 001DCA12 push esi
+    Push(c, c.edi);  // 001DCA13 push edi
+    if (ua != ub) goto loc_001DCC5E;  // 001DCA14 jnz 0x001DCC5E
+    c.ebx = 0x1u;  // 001DCA1A mov ebx, 0x01
+    Push(c, 0x826C64u);  // 001DCA1F push 0x826C64
+    W32(c.eax + 0x158u, c.ebx);  // 001DCA24 mov [eax+0x158], ebx
+    CallAt(c, R32(0x9222DCu), 0x001DCA30);  // 001DCA2A call [0x009222DC]
+    c.esp = c.esp + 0x4u;  // 001DCA30 add esp, 0x04
+    if (int32_t(c.eax) <= 0) {  // 001DCA35 jnle 0x001DCA4A
+        Push(c, 0x832C8Cu);  // 001DCA37 push 0x832C8C
+        Push(c, 0x826C64u);  // 001DCA3C push 0x826C64
+        CallAt(c, R32(0x9222E4u), 0x001DCA47);  // 001DCA41 call [0x009222E4]
+        c.esp = c.esp + 0x8u;  // 001DCA47 add esp, 0x08
+    }
+    c.eax = R32(0x922EF8u);  // 001DCA4A mov eax, [0x00922EF8]
+    c.edi = 0u;  // 001DCA4F xor edi, edi
+    if (c.eax != c.edi) {  // 001DCA53 jz 0x001DCA5A
+        c.ecx = c.eax + 0x4u;  // 001DCA55 lea ecx, [eax+0x04]
+        goto loc_001DCA5C;  // 001DCA58 jmp 0x001DCA5C
+    }
+    c.ecx = 0u;  // 001DCA5A xor ecx, ecx
+loc_001DCA5C:
+    Push(c, c.ecx);  // 001DCA5C push ecx
+    c.ecx = R32(c.ecx);  // 001DCA5D mov ecx, [ecx]
+    c.eax = c.esp;  // 001DCA5F mov eax, esp
+    Push(c, 0x1837F0u);  // 001DCA61 push 0x1837F0
+    Push(c, c.edi);  // 001DCA66 push edi
+    Push(c, c.edi);  // 001DCA67 push edi
+    Push(c, c.edi);  // 001DCA68 push edi
+    Push(c, c.edi);  // 001DCA69 push edi
+    W32(c.eax, c.ecx);  // 001DCA6A mov [eax], ecx
+    CallAt(c, 0x0011B4D0, 0x001DCA71);  // 001DCA6C call 0x0011B4D0
+    c.edx = R32(0x922EFCu);  // 001DCA71 mov edx, [0x00922EFC]
+    W32(c.edx + 0xA0u, c.ebx);  // 001DCA77 mov [edx+0xA0], ebx
+    c.eax = R32(0x922EFCu);  // 001DCA7D mov eax, [0x00922EFC]
+    W32(c.eax + 0x190u, c.edi);  // 001DCA82 mov [eax+0x190], edi
+    c.ecx = R32(0x922EFCu);  // 001DCA88 mov ecx, [0x00922EFC]
+    LoadSS(c, 0, R32(0x83ED4Cu));  // 001DCA8E movss xmm0, dword ptr [0x0083ED4C]
+    W32(c.ecx + 0x38u, c.edi);  // 001DCA96 mov [ecx+0x38], edi
+    c.edx = R32(0x922EFCu);  // 001DCA99 mov edx, [0x00922EFC]
+    W32(c.edx + 0x9Cu, c.xmm[0].u[0]);  // 001DCA9F movss [edx+0x9C], xmm0
+    c.eax = R32(0x922EFCu);  // 001DCAA7 mov eax, [0x00922EFC]
+    LoadSS(c, 0, R32(0x826C60u));  // 001DCAAC movss xmm0, dword ptr [0x00826C60]
+    W32(c.eax + 0x198u, c.xmm[0].u[0]);  // 001DCAB4 movss [eax+0x198], xmm0
+    c.ecx = R32(0x922EFCu);  // 001DCABC mov ecx, [0x00922EFC]
+    LoadSS(c, 0, R32(0x7F5144u));  // 001DCAC2 movss xmm0, dword ptr [0x007F5144]
+    W32(c.ecx + 0x118u, c.xmm[0].u[0]);  // 001DCACA movss [ecx+0x118], xmm0
+    c.edx = R32(0x922EFCu);  // 001DCAD2 mov edx, [0x00922EFC]
+    W32(c.edx + 0x94u, c.xmm[0].u[0]);  // 001DCAD8 movss [edx+0x94], xmm0
+    c.eax = R32(0x922EFCu);  // 001DCAE0 mov eax, [0x00922EFC]
+    LoadSS(c, 0, R32(0x83F150u));  // 001DCAE5 movss xmm0, dword ptr [0x0083F150]
+    W32(c.eax + 0x90u, c.xmm[0].u[0]);  // 001DCAED movss [eax+0x90], xmm0
+    c.ecx = R32(0x922EFCu);  // 001DCAF5 mov ecx, [0x00922EFC]
+    LoadSS(c, 0, R32(0x7F71FCu));  // 001DCAFB movss xmm0, dword ptr [0x007F71FC]
+    W32(c.ecx + 0x68u, c.xmm[0].u[0]);  // 001DCB03 movss [ecx+0x68], xmm0
+    c.edx = R32(0x922EFCu);  // 001DCB08 mov edx, [0x00922EFC]
+    LoadSS(c, 0, R32(0x83EC30u));  // 001DCB0E movss xmm0, dword ptr [0x0083EC30]
+    W32(c.edx + 0xC0u, c.xmm[0].u[0]);  // 001DCB16 movss [edx+0xC0], xmm0
+    c.eax = R32(0x922EFCu);  // 001DCB1E mov eax, [0x00922EFC]
+    LoadSS(c, 0, R32(0x83EB20u));  // 001DCB23 movss xmm0, dword ptr [0x0083EB20]
+    c.esi = R32(c.esp + 0x28u);  // 001DCB2B mov esi, [esp+0x28]
+    W32(c.eax + 0x58u, c.xmm[0].u[0]);  // 001DCB2F movss [eax+0x58], xmm0
+    c.ecx = R32(0x922EFCu);  // 001DCB34 mov ecx, [0x00922EFC]
+    LoadSS(c, 0, R32(0x83EB24u));  // 001DCB3A movss xmm0, dword ptr [0x0083EB24]
+    W32(c.ecx + 0x154u, c.xmm[0].u[0]);  // 001DCB42 movss [ecx+0x154], xmm0
+    c.edx = R32(0x922EFCu);  // 001DCB4A mov edx, [0x00922EFC]
+    W32(c.edx + 0x18Cu, 0x2710u);  // 001DCB50 mov dword ptr [edx+0x18C], 0x2710
+    c.eax = R32(0x922EFCu);  // 001DCB5A mov eax, [0x00922EFC]
+    W32(c.eax + 0x8u, 0x1770u);  // 001DCB5F mov dword ptr [eax+0x08], 0x1770
+    c.ecx = R32(0x922EFCu);  // 001DCB66 mov ecx, [0x00922EFC]
+    W32(c.ecx + 0x15Cu, c.xmm[0].u[0]);  // 001DCB6C movss [ecx+0x15C], xmm0
+    c.edx = R32(0x922EFCu);  // 001DCB74 mov edx, [0x00922EFC]
+    LoadSS(c, 0, R32(0x83EBF8u));  // 001DCB7A movss xmm0, dword ptr [0x0083EBF8]
+    c.esp = c.esp + 0x14u;  // 001DCB82 add esp, 0x14
+    c.eax = c.esp;  // 001DCB85 mov eax, esp
+    W32(c.edx + 0x54u, c.xmm[0].u[0]);  // 001DCB87 movss [edx+0x54], xmm0
+    W32(c.eax, c.esi);  // 001DCB8C mov [eax], esi
+    CallAt(c, 0x001DAB60, 0x001DCB93);  // 001DCB8E call 0x001DAB60
+    c.eax = c.esp;  // 001DCB93 mov eax, esp
+    W32(c.eax, c.esi);  // 001DCB95 mov [eax], esi
+    CallAt(c, 0x001A2E70, 0x001DCB9C);  // 001DCB97 call 0x001A2E70
+    c.eax = R32(0x922EFCu);  // 001DCB9C mov eax, [0x00922EFC]
+    W32(c.eax + 0xECu, 0x8u);  // 001DCBA1 mov dword ptr [eax+0xEC], 0x08
+    c.ecx = R32(0x922EFCu);  // 001DCBAB mov ecx, [0x00922EFC]
+    W32(c.ecx + 0x5Cu, c.ebx);  // 001DCBB1 mov [ecx+0x5C], ebx
+    c.edx = R32(0x922EFCu);  // 001DCBB4 mov edx, [0x00922EFC]
+    W32(c.edx + 0xC4u, c.ebx);  // 001DCBBA mov [edx+0xC4], ebx
+    c.eax = R32(0x922EFCu);  // 001DCBC0 mov eax, [0x00922EFC]
+    W32(c.eax + 0x12Cu, c.ebx);  // 001DCBC5 mov [eax+0x12C], ebx
+    c.ecx = R32(0x922EFCu);  // 001DCBCB mov ecx, [0x00922EFC]
+    c.eax = 0x61u;  // 001DCBD1 mov eax, 0x61
+    W32(c.ecx + 0xA8u, c.eax);  // 001DCBD6 mov [ecx+0xA8], eax
+    c.ecx = R32(0x922EFCu);  // 001DCBDC mov ecx, [0x00922EFC]
+    c.edx = 0x62u;  // 001DCBE2 mov edx, 0x62
+    W32(c.ecx + 0xACu, c.edx);  // 001DCBE7 mov [ecx+0xAC], edx
+    c.ecx = R32(0x922EFCu);  // 001DCBED mov ecx, [0x00922EFC]
+    W32(c.ecx + 0xB0u, c.edi);  // 001DCBF3 mov [ecx+0xB0], edi
+    c.ecx = R32(0x922EFCu);  // 001DCBF9 mov ecx, [0x00922EFC]
+    W32(c.ecx + 0x11Cu, c.eax);  // 001DCBFF mov [ecx+0x11C], eax
+    c.ecx = R32(0x922EFCu);  // 001DCC05 mov ecx, [0x00922EFC]
+    W32(c.ecx + 0x120u, c.edi);  // 001DCC0B mov [ecx+0x120], edi
+    c.esp = c.esp + 0x4u;  // 001DCC11 add esp, 0x04
+    c.ecx = 0x63u;  // 001DCC14 mov ecx, 0x63
+    c.esi = R32(0x922EFCu);  // 001DCC19 mov esi, [0x00922EFC]
+    W32(c.esi + 0x124u, c.ecx);  // 001DCC1F mov [esi+0x124], ecx
+    c.esi = R32(0x922EFCu);  // 001DCC25 mov esi, [0x00922EFC]
+    W32(c.esi + 0xB4u, c.eax);  // 001DCC2B mov [esi+0xB4], eax
+    c.eax = R32(0x922EFCu);  // 001DCC31 mov eax, [0x00922EFC]
+    W32(c.eax + 0xB8u, c.edx);  // 001DCC36 mov [eax+0xB8], edx
+    c.edx = R32(0x922EFCu);  // 001DCC3C mov edx, [0x00922EFC]
+    W32(c.edx + 0xBCu, c.ecx);  // 001DCC42 mov [edx+0xBC], ecx
+    c.ecx = R32(0x922EFCu);  // 001DCC48 mov ecx, [0x00922EFC]
+    Push(c, 0x826C44u);  // 001DCC4E push 0x826C44
+    c.ecx = c.ecx + 0x114u;  // 001DCC53 add ecx, 0x114
+    CallAt(c, 0x0011DD20, 0x001DCC5E);  // 001DCC59 call 0x0011DD20
+loc_001DCC5E:
+    c.edi = Pop(c);  // 001DCC5E pop edi
+    c.esi = Pop(c);  // 001DCC5F pop esi
+    c.ebx = Pop(c);  // 001DCC60 pop ebx
+    return Ret(c);  // 001DCC61 ret
+}
+
+// BroScr_PoseMove_ProneStop (001C9210): (self): the prone pose move stop: by the stance ([0x922dc0]) and 0x190dd0, one
+// of the stop transitions 0x1c40f0, 0x1c4030, 0x1c41b0 or 0x1c3fa0
+void BroScr_PoseMove_ProneStop(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 001C9210 push esi
+    c.esi = R32(c.esp + 0x8u);  // 001C9211 mov esi, [esp+0x08]
+    Push(c, c.edi);  // 001C9215 push edi
+    Push(c, c.esi);  // 001C9216 push esi
+    CallAt(c, R32(0x922DC0u), 0x001C921D);  // 001C9217 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001C921D add esp, 0x04
+    ua = c.eax; ub = 0x70B89A4u;
+    Push(c, c.esi);  // 001C9225 push esi
+    if (ua == ub) {  // 001C9226 jnz 0x001C928C
+        CallAt(c, 0x0011DB20, 0x001C922D);  // 001C9228 call 0x0011DB20
+        c.edi = c.eax;  // 001C922D mov edi, eax
+        c.esp = c.esp + 0x4u;  // 001C922F add esp, 0x04
+        if (c.edi == 0) {  // 001C9234 jnz 0x001C923B
+            c.edi = 0x922E94u;  // 001C9236 mov edi, 0x922E94
+        }
+        Push(c, 0xCCEE5C1u);  // 001C923B push 0xCCEE5C1
+        c.ecx = c.edi;  // 001C9240 mov ecx, edi
+        CallAt(c, 0x0011DB70, 0x001C9247);  // 001C9242 call 0x0011DB70
+        if (c.eax == 0) {  // 001C9249 jnz 0x001C925D
+            c.eax = R32(0x922EB4u);  // 001C924B mov eax, [0x00922EB4]
+            Push(c, c.eax);  // 001C9250 push eax
+            Push(c, 0xCCEE5C1u);  // 001C9251 push 0xCCEE5C1
+            c.ecx = c.edi;  // 001C9256 mov ecx, edi
+            CallAt(c, 0x0011EA10, 0x001C925D);  // 001C9258 call 0x0011EA10
+        }
+        ua = R32(c.eax); ub = 0x385D90u;
+        Push(c, c.ecx);  // 001C9263 push ecx
+        c.eax = c.esp;  // 001C9264 mov eax, esp
+        W32(c.eax, c.esi);  // 001C9266 mov [eax], esi
+        if (ua != ub) {  // 001C9268 jz 0x001C9281
+            CallAt(c, 0x00190DD0, 0x001C926F);  // 001C926A call 0x00190DD0
+            c.ecx = R32(c.eax);  // 001C926F mov ecx, [eax]
+            c.esp = c.esp + 0x4u;  // 001C9271 add esp, 0x04
+            ua = c.ecx; ub = 0x3A09EBu;
+            Push(c, c.ecx);  // 001C927A push ecx
+            c.eax = c.esp;  // 001C927B mov eax, esp
+            W32(c.eax, c.esi);  // 001C927D mov [eax], esi
+            if (ua != ub) goto loc_001C92DA;  // 001C927F jnz 0x001C92DA
+        }
+        CallAt(c, 0x001C40F0, 0x001C9286);  // 001C9281 call 0x001C40F0
+        c.esp = c.esp + 0x4u;  // 001C9286 add esp, 0x04
+        c.edi = Pop(c);  // 001C9289 pop edi
+        c.esi = Pop(c);  // 001C928A pop esi
+        return Ret(c);  // 001C928B ret
+    }
+    CallAt(c, R32(0x922DC0u), 0x001C9292);  // 001C928C call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001C9292 add esp, 0x04
+    if (c.eax != 0xC1165808u) goto loc_001C92FC;  // 001C929A jnz 0x001C92FC
+    Push(c, c.ecx);  // 001C929C push ecx
+    c.eax = c.esp;  // 001C929D mov eax, esp
+    W32(c.eax, c.esi);  // 001C929F mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C92A6);  // 001C92A1 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C92A6 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C92A8 add esp, 0x04
+    ua = c.ecx; ub = 0x385D90u;
+    Push(c, c.ecx);  // 001C92B1 push ecx
+    c.eax = c.esp;  // 001C92B2 mov eax, esp
+    W32(c.eax, c.esi);  // 001C92B4 mov [eax], esi
+    if (ua != ub) {  // 001C92B6 jz 0x001C92CF
+        CallAt(c, 0x00190DD0, 0x001C92BD);  // 001C92B8 call 0x00190DD0
+        c.ecx = R32(c.eax);  // 001C92BD mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 001C92BF add esp, 0x04
+        ua = c.ecx; ub = 0x3A09EBu;
+        Push(c, c.ecx);  // 001C92C8 push ecx
+        c.eax = c.esp;  // 001C92C9 mov eax, esp
+        W32(c.eax, c.esi);  // 001C92CB mov [eax], esi
+        if (ua != ub) goto loc_001C92DA;  // 001C92CD jnz 0x001C92DA
+    }
+    CallAt(c, 0x001C4030, 0x001C92D4);  // 001C92CF call 0x001C4030
+    c.esp = c.esp + 0x4u;  // 001C92D4 add esp, 0x04
+    c.edi = Pop(c);  // 001C92D7 pop edi
+    c.esi = Pop(c);  // 001C92D8 pop esi
+    return Ret(c);  // 001C92D9 ret
+loc_001C92DA:
+    CallAt(c, 0x00190DD0, 0x001C92DF);  // 001C92DA call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C92DF mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C92E1 add esp, 0x04
+    if (c.ecx != 0x1C6CEu) goto loc_001C935F;  // 001C92EA jnz 0x001C935F
+    Push(c, c.ecx);  // 001C92EC push ecx
+    c.eax = c.esp;  // 001C92ED mov eax, esp
+    W32(c.eax, c.esi);  // 001C92EF mov [eax], esi
+    CallAt(c, 0x001C41B0, 0x001C92F6);  // 001C92F1 call 0x001C41B0
+    c.esp = c.esp + 0x4u;  // 001C92F6 add esp, 0x04
+    c.edi = Pop(c);  // 001C92F9 pop edi
+    c.esi = Pop(c);  // 001C92FA pop esi
+    return Ret(c);  // 001C92FB ret
+loc_001C92FC:
+    Push(c, c.esi);  // 001C92FC push esi
+    CallAt(c, R32(0x922DC0u), 0x001C9303);  // 001C92FD call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001C9303 add esp, 0x04
+    if (c.eax != 0x738B1A5u) goto loc_001C935F;  // 001C930B jnz 0x001C935F
+    Push(c, c.ecx);  // 001C930D push ecx
+    c.eax = c.esp;  // 001C930E mov eax, esp
+    W32(c.eax, c.esi);  // 001C9310 mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C9317);  // 001C9312 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C9317 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C9319 add esp, 0x04
+    if (c.ecx == 0x385D90u) goto loc_001C935F;  // 001C9322 jz 0x001C935F
+    Push(c, c.ecx);  // 001C9324 push ecx
+    c.eax = c.esp;  // 001C9325 mov eax, esp
+    W32(c.eax, c.esi);  // 001C9327 mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C932E);  // 001C9329 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C932E mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C9330 add esp, 0x04
+    if (c.ecx != 0x3A09EBu) {  // 001C9339 jz 0x001C9352
+        Push(c, c.ecx);  // 001C933B push ecx
+        c.eax = c.esp;  // 001C933C mov eax, esp
+        W32(c.eax, c.esi);  // 001C933E mov [eax], esi
+        CallAt(c, 0x00190DD0, 0x001C9345);  // 001C9340 call 0x00190DD0
+        c.ecx = R32(c.eax);  // 001C9345 mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 001C9347 add esp, 0x04
+        if (c.ecx != 0x1C6CEu) goto loc_001C935F;  // 001C9350 jnz 0x001C935F
+    }
+    Push(c, c.ecx);  // 001C9352 push ecx
+    c.eax = c.esp;  // 001C9353 mov eax, esp
+    W32(c.eax, c.esi);  // 001C9355 mov [eax], esi
+    CallAt(c, 0x001C3FA0, 0x001C935C);  // 001C9357 call 0x001C3FA0
+    c.esp = c.esp + 0x4u;  // 001C935C add esp, 0x04
+loc_001C935F:
+    c.edi = Pop(c);  // 001C935F pop edi
+    c.esi = Pop(c);  // 001C9360 pop esi
+    return Ret(c);  // 001C9361 ret
+}
+
+// BroScr_StandIdleTwitch_2 (001CEFA0): (self): stand idle twitch (copy 2): the anim reset, a random pick (under 30,
+// under 65) of three twitch anims, played with note tracks
+void BroScr_StandIdleTwitch_2(X86Context& c) {
+    Push(c, c.ecx);  // 001CEFA0 push ecx
+    Push(c, c.ebx);  // 001CEFA1 push ebx
+    Push(c, c.esi);  // 001CEFA2 push esi
+    c.esi = R32(c.esp + 0x10u);  // 001CEFA3 mov esi, [esp+0x10]
+    Push(c, c.edi);  // 001CEFA7 push edi
+    Push(c, c.esi);  // 001CEFA8 push esi
+    CallAt(c, 0x0011DB20, 0x001CEFAE);  // 001CEFA9 call 0x0011DB20
+    c.edi = c.eax;  // 001CEFAE mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001CEFB0 add esp, 0x04
+    if (c.edi == 0) {  // 001CEFB5 jnz 0x001CEFBC
+        c.edi = 0x922E94u;  // 001CEFB7 mov edi, 0x922E94
+    }
+    Push(c, 0xBFC60F36u);  // 001CEFBC push 0xBFC60F36
+    c.ecx = c.edi;  // 001CEFC1 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001CEFC8);  // 001CEFC3 call 0x0011DB70
+    if (c.eax == 0) {  // 001CEFCA jnz 0x001CEFDE
+        c.eax = R32(0x922EB4u);  // 001CEFCC mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001CEFD1 push eax
+        Push(c, 0xBFC60F36u);  // 001CEFD2 push 0xBFC60F36
+        c.ecx = c.edi;  // 001CEFD7 mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001CEFDE);  // 001CEFD9 call 0x0011EA10
+    }
+    W32(c.eax, 0x61u);  // 001CEFDE mov dword ptr [eax], 0x61
+    c.eax = 0x385D90u;  // 001CEFE4 mov eax, 0x385D90
+    Push(c, c.eax);  // 001CEFE9 push eax
+    c.ecx = 0x70B89A4u;  // 001CEFEA mov ecx, 0x70B89A4
+    Push(c, c.ecx);  // 001CEFEF push ecx
+    Push(c, c.ecx);  // 001CEFF0 push ecx
+    c.eax = c.esp;  // 001CEFF1 mov eax, esp
+    W32(c.esp + 0x20u, c.esp);  // 001CEFF3 mov [esp+0x20], esp
+    W32(c.eax, c.esi);  // 001CEFF7 mov [eax], esi
+    CallAt(c, 0x001A00C0, 0x001CEFFE);  // 001CEFF9 call 0x001A00C0
+    c.eax = R32(0x922EA8u);  // 001CEFFE mov eax, [0x00922EA8]
+    LoadSS(c, 0, R32(0x83EB24u));  // 001CF003 movss xmm0, dword ptr [0x0083EB24]
+    c.esp = c.esp + 0xCu;  // 001CF00B add esp, 0x0C
+    Push(c, c.eax);  // 001CF00E push eax
+    Push(c, c.ecx);  // 001CF00F push ecx
+    c.eax = c.esp;  // 001CF010 mov eax, esp
+    W32(c.esp + 0x1Cu, c.esp);  // 001CF012 mov [esp+0x1C], esp
+    Push(c, c.ecx);  // 001CF016 push ecx
+    W32(c.eax, c.xmm[0].u[0]);  // 001CF017 movss [eax], xmm0
+    c.eax = c.esp;  // 001CF01B mov eax, esp
+    W32(c.esp + 0x20u, c.esp);  // 001CF01D mov [esp+0x20], esp
+    W32(c.eax, c.esi);  // 001CF021 mov [eax], esi
+    CallAt(c, 0x001C99F0, 0x001CF028);  // 001CF023 call 0x001C99F0
+    c.esp = c.esp + 0x8u;  // 001CF028 add esp, 0x08
+    c.eax = c.esp;  // 001CF02B mov eax, esp
+    W32(c.esp + 0x18u, c.esp);  // 001CF02D mov [esp+0x18], esp
+    W32(c.eax, c.esi);  // 001CF031 mov [eax], esi
+    CallAt(c, 0x001BF600, 0x001CF038);  // 001CF033 call 0x001BF600
+    Push(c, 0x64u);  // 001CF038 push 0x64
+    CallAt(c, R32(0x92222Cu), 0x001CF040);  // 001CF03A call [0x0092222C]
+    c.ecx = 0u;  // 001CF040 xor ecx, ecx
+    c.esp = c.esp + 0x8u;  // 001CF042 add esp, 0x08
+    SetLow8(c.ecx, (int32_t(c.eax) < int32_t(0x1Eu)) ? 1u : 0u);  // 001CF048 setl cl
+    if (c.ecx != 0) {  // 001CF04D jz 0x001CF057
+        c.ebx = R32(0x8CF3E4u);  // 001CF04F mov ebx, [0x008CF3E4]
+        goto loc_001CF071;  // 001CF055 jmp 0x001CF071
+    }
+    c.ebx = R32(0x8CF3F0u);  // 001CF057 mov ebx, [0x008CF3F0]
+    c.ecx = 0u;  // 001CF05D xor ecx, ecx
+    SetLow8(c.ecx, (int32_t(c.eax) < int32_t(0x41u)) ? 1u : 0u);  // 001CF062 setl cl
+    c.eax = c.ecx;  // 001CF065 mov eax, ecx
+    if (c.eax != 0) goto loc_001CF071;  // 001CF069 jnz 0x001CF071
+    c.ebx = R32(0x8CF3FCu);  // 001CF06B mov ebx, [0x008CF3FC]
+loc_001CF071:
+    Push(c, c.esi);  // 001CF071 push esi
+    CallAt(c, 0x0011DB20, 0x001CF077);  // 001CF072 call 0x0011DB20
+    c.edi = c.eax;  // 001CF077 mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001CF079 add esp, 0x04
+    if (c.edi == 0) {  // 001CF07E jnz 0x001CF085
+        c.edi = 0x922E94u;  // 001CF080 mov edi, 0x922E94
+    }
+    Push(c, 0x6937C3B9u);  // 001CF085 push 0x6937C3B9
+    c.ecx = c.edi;  // 001CF08A mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001CF091);  // 001CF08C call 0x0011DB70
+    if (c.eax == 0) {  // 001CF093 jnz 0x001CF0B4
+        LoadSS(c, 0, R32(0x922EACu));  // 001CF095 movss xmm0, dword ptr [0x00922EAC]
+        W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 001CF09D movss [esp+0x14], xmm0
+        c.edx = R32(c.esp + 0x14u);  // 001CF0A3 mov edx, [esp+0x14]
+        Push(c, c.edx);  // 001CF0A7 push edx
+        Push(c, 0x6937C3B9u);  // 001CF0A8 push 0x6937C3B9
+        c.ecx = c.edi;  // 001CF0AD mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001CF0B4);  // 001CF0AF call 0x0011EA10
+    }
+    c.eax = R32(c.eax);  // 001CF0B4 mov eax, [eax]
+    c.edx = R32(0x8CD7DCu);  // 001CF0B6 mov edx, [0x008CD7DC]
+    Push(c, 0x1u);  // 001CF0BC push 0x01
+    c.ecx = c.eax;  // 001CF0BE mov ecx, eax
+    Push(c, c.ecx);  // 001CF0C0 push ecx
+    Push(c, 0x3DCCCCCDu);  // 001CF0C1 push 0x3DCCCCCD
+    Push(c, 0x3F800000u);  // 001CF0C6 push 0x3F800000
+    Push(c, c.edx);  // 001CF0CB push edx
+    Push(c, c.ebx);  // 001CF0CC push ebx
+    Push(c, 0x54E3B2B6u);  // 001CF0CD push 0x54E3B2B6
+    Push(c, c.esi);  // 001CF0D2 push esi
+    W32(c.esp + 0x34u, c.eax);  // 001CF0D3 mov [esp+0x34], eax
+    CallAt(c, R32(0x9225E4u), 0x001CF0DD);  // 001CF0D7 call [0x009225E4]
+    c.esp = c.esp + 0x1Cu;  // 001CF0DD add esp, 0x1C
+    c.ecx = c.esp;  // 001CF0E0 mov ecx, esp
+    W32(c.esp + 0x18u, c.esp);  // 001CF0E2 mov [esp+0x18], esp
+    Push(c, 0x922E90u);  // 001CF0E6 push 0x922E90
+    CallAt(c, 0x0011D5E0, 0x001CF0F0);  // 001CF0EB call 0x0011D5E0
+    Push(c, 0x0u);  // 001CF0F0 push 0x00
+    c.eax = 0x54E3B2B6u;  // 001CF0F2 mov eax, 0x54E3B2B6
+    Push(c, c.eax);  // 001CF0F7 push eax
+    Push(c, c.ecx);  // 001CF0F8 push ecx
+    c.eax = c.esp;  // 001CF0F9 mov eax, esp
+    W32(c.eax, c.esi);  // 001CF0FB mov [eax], esi
+    c.eax = c.esp + 0x24u;  // 001CF0FD lea eax, [esp+0x24]
+    W32(c.esp + 0x1Cu, c.esp);  // 001CF101 mov [esp+0x1C], esp
+    Push(c, c.eax);  // 001CF105 push eax
+    CallAt(c, 0x001ADA20, 0x001CF10B);  // 001CF106 call 0x001ADA20
+    c.esp = c.esp + 0x14u;  // 001CF10B add esp, 0x14
+    c.ecx = c.esp + 0x14u;  // 001CF10E lea ecx, [esp+0x14]
+    CallAt(c, 0x0011D640, 0x001CF117);  // 001CF112 call 0x0011D640
+    c.edi = Pop(c);  // 001CF117 pop edi
+    c.esi = Pop(c);  // 001CF118 pop esi
+    c.ebx = Pop(c);  // 001CF119 pop ebx
+    c.ecx = Pop(c);  // 001CF11A pop ecx
+    return Ret(c);  // 001CF11B ret
+}
+
+// BroScr_PoseMove_StandWalk (001C8AD0): (self): the stand walk pose move: by the stance and 0x190dd0, the start walk
+// (0x1c3200) or the transitions 0x1acf80, 0x1c3d80, 0x1c3880
+void BroScr_PoseMove_StandWalk(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 001C8AD0 push esi
+    c.esi = R32(c.esp + 0x8u);  // 001C8AD1 mov esi, [esp+0x08]
+    Push(c, c.edi);  // 001C8AD5 push edi
+    Push(c, c.esi);  // 001C8AD6 push esi
+    CallAt(c, R32(0x922DC0u), 0x001C8ADD);  // 001C8AD7 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001C8ADD add esp, 0x04
+    ua = c.eax; ub = 0x70B89A4u;
+    Push(c, c.esi);  // 001C8AE5 push esi
+    if (ua == ub) {  // 001C8AE6 jnz 0x001C8B52
+        CallAt(c, 0x0011DB20, 0x001C8AED);  // 001C8AE8 call 0x0011DB20
+        c.edi = c.eax;  // 001C8AED mov edi, eax
+        c.esp = c.esp + 0x4u;  // 001C8AEF add esp, 0x04
+        if (c.edi == 0) {  // 001C8AF4 jnz 0x001C8AFB
+            c.edi = 0x922E94u;  // 001C8AF6 mov edi, 0x922E94
+        }
+        Push(c, 0xCCEE5C1u);  // 001C8AFB push 0xCCEE5C1
+        c.ecx = c.edi;  // 001C8B00 mov ecx, edi
+        CallAt(c, 0x0011DB70, 0x001C8B07);  // 001C8B02 call 0x0011DB70
+        if (c.eax == 0) {  // 001C8B09 jnz 0x001C8B1D
+            c.eax = R32(0x922EB4u);  // 001C8B0B mov eax, [0x00922EB4]
+            Push(c, c.eax);  // 001C8B10 push eax
+            Push(c, 0xCCEE5C1u);  // 001C8B11 push 0xCCEE5C1
+            c.ecx = c.edi;  // 001C8B16 mov ecx, edi
+            CallAt(c, 0x0011EA10, 0x001C8B1D);  // 001C8B18 call 0x0011EA10
+        }
+        ua = R32(c.eax); ub = 0x385D90u;
+        Push(c, c.ecx);  // 001C8B23 push ecx
+        c.eax = c.esp;  // 001C8B24 mov eax, esp
+        W32(c.eax, c.esi);  // 001C8B26 mov [eax], esi
+        if (ua == ub) {  // 001C8B28 jnz 0x001C8B35
+            CallAt(c, 0x001C3200, 0x001C8B2F);  // 001C8B2A call 0x001C3200
+            c.esp = c.esp + 0x4u;  // 001C8B2F add esp, 0x04
+            c.edi = Pop(c);  // 001C8B32 pop edi
+            c.esi = Pop(c);  // 001C8B33 pop esi
+            return Ret(c);  // 001C8B34 ret
+        }
+        CallAt(c, 0x00190DD0, 0x001C8B3A);  // 001C8B35 call 0x00190DD0
+        c.ecx = R32(c.eax);  // 001C8B3A mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 001C8B3C add esp, 0x04
+        if (c.ecx == 0x3A09EBu) goto loc_001C8C38;  // 001C8B45 jz 0x001C8C38
+        Push(c, c.ecx);  // 001C8B4B push ecx
+        c.eax = c.esp;  // 001C8B4C mov eax, esp
+        W32(c.eax, c.esi);  // 001C8B4E mov [eax], esi
+        goto loc_001C8B9D;  // 001C8B50 jmp 0x001C8B9D
+    }
+    CallAt(c, R32(0x922DC0u), 0x001C8B58);  // 001C8B52 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001C8B58 add esp, 0x04
+    if (c.eax != 0xC1165808u) goto loc_001C8BC3;  // 001C8B60 jnz 0x001C8BC3
+    Push(c, c.ecx);  // 001C8B62 push ecx
+    c.eax = c.esp;  // 001C8B63 mov eax, esp
+    W32(c.eax, c.esi);  // 001C8B65 mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C8B6C);  // 001C8B67 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C8B6C mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C8B6E add esp, 0x04
+    ua = c.ecx; ub = 0x385D90u;
+    Push(c, c.ecx);  // 001C8B77 push ecx
+    c.eax = c.esp;  // 001C8B78 mov eax, esp
+    W32(c.eax, c.esi);  // 001C8B7A mov [eax], esi
+    if (ua == ub) goto loc_001C8C27;  // 001C8B7C jz 0x001C8C27
+    CallAt(c, 0x00190DD0, 0x001C8B87);  // 001C8B82 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C8B87 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C8B89 add esp, 0x04
+    ua = c.ecx; ub = 0x3A09EBu;
+    Push(c, c.ecx);  // 001C8B92 push ecx
+    c.eax = c.esp;  // 001C8B93 mov eax, esp
+    W32(c.eax, c.esi);  // 001C8B95 mov [eax], esi
+    if (ua == ub) goto loc_001C8C30;  // 001C8B97 jz 0x001C8C30
+loc_001C8B9D:
+    CallAt(c, 0x00190DD0, 0x001C8BA2);  // 001C8B9D call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C8BA2 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C8BA4 add esp, 0x04
+    if (c.ecx != 0x1C6CEu) goto loc_001C8C38;  // 001C8BAD jnz 0x001C8C38
+    Push(c, c.ecx);  // 001C8BB3 push ecx
+    c.eax = c.esp;  // 001C8BB4 mov eax, esp
+    W32(c.eax, c.esi);  // 001C8BB6 mov [eax], esi
+    CallAt(c, 0x001ACF80, 0x001C8BBD);  // 001C8BB8 call 0x001ACF80
+    c.esp = c.esp + 0x4u;  // 001C8BBD add esp, 0x04
+    c.edi = Pop(c);  // 001C8BC0 pop edi
+    c.esi = Pop(c);  // 001C8BC1 pop esi
+    return Ret(c);  // 001C8BC2 ret
+loc_001C8BC3:
+    Push(c, c.esi);  // 001C8BC3 push esi
+    CallAt(c, R32(0x922DC0u), 0x001C8BCA);  // 001C8BC4 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001C8BCA add esp, 0x04
+    if (c.eax != 0x738B1A5u) goto loc_001C8C38;  // 001C8BD2 jnz 0x001C8C38
+    Push(c, c.ecx);  // 001C8BD4 push ecx
+    c.eax = c.esp;  // 001C8BD5 mov eax, esp
+    W32(c.eax, c.esi);  // 001C8BD7 mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C8BDE);  // 001C8BD9 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C8BDE mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C8BE0 add esp, 0x04
+    if (c.ecx == 0x385D90u) goto loc_001C8C19;  // 001C8BE9 jz 0x001C8C19
+    Push(c, c.ecx);  // 001C8BEB push ecx
+    c.eax = c.esp;  // 001C8BEC mov eax, esp
+    W32(c.eax, c.esi);  // 001C8BEE mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C8BF5);  // 001C8BF0 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C8BF5 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C8BF7 add esp, 0x04
+    if (c.ecx == 0x3A09EBu) goto loc_001C8C19;  // 001C8C00 jz 0x001C8C19
+    Push(c, c.ecx);  // 001C8C02 push ecx
+    c.eax = c.esp;  // 001C8C03 mov eax, esp
+    W32(c.eax, c.esi);  // 001C8C05 mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C8C0C);  // 001C8C07 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C8C0C mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C8C0E add esp, 0x04
+    if (c.ecx != 0x1C6CEu) goto loc_001C8C38;  // 001C8C17 jnz 0x001C8C38
+loc_001C8C19:
+    Push(c, c.ecx);  // 001C8C19 push ecx
+    c.eax = c.esp;  // 001C8C1A mov eax, esp
+    W32(c.eax, c.esi);  // 001C8C1C mov [eax], esi
+    CallAt(c, 0x001C3D80, 0x001C8C23);  // 001C8C1E call 0x001C3D80
+    c.eax = c.esp;  // 001C8C23 mov eax, esp
+    W32(c.eax, c.esi);  // 001C8C25 mov [eax], esi
+loc_001C8C27:
+    CallAt(c, 0x001C3880, 0x001C8C2C);  // 001C8C27 call 0x001C3880
+    c.eax = c.esp;  // 001C8C2C mov eax, esp
+    W32(c.eax, c.esi);  // 001C8C2E mov [eax], esi
+loc_001C8C30:
+    CallAt(c, 0x001ACF80, 0x001C8C35);  // 001C8C30 call 0x001ACF80
+    c.esp = c.esp + 0x4u;  // 001C8C35 add esp, 0x04
+loc_001C8C38:
+    c.edi = Pop(c);  // 001C8C38 pop edi
+    c.esi = Pop(c);  // 001C8C39 pop esi
+    return Ret(c);  // 001C8C3A ret
+}
+
+// BroScr_CrouchRunToProne (001C41B0): (self): crouch run to prone: the prone knobs, the anim by direction (0x184a20)
+// moved to the ground ([0x922408]), played with note tracks
+void BroScr_CrouchRunToProne(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(0x8CF144u);  // 001C41B0 mov eax, [0x008CF144]
+    c.ecx = R32(0x8CF138u);  // 001C41B5 mov ecx, [0x008CF138]
+    c.edx = R32(0x8CF12Cu);  // 001C41BB mov edx, [0x008CF12C]
+    c.esp = c.esp - 0x18u;  // 001C41C1 sub esp, 0x18
+    Push(c, c.esi);  // 001C41C4 push esi
+    c.esi = R32(c.esp + 0x20u);  // 001C41C5 mov esi, [esp+0x20]
+    Push(c, c.edi);  // 001C41C9 push edi
+    Push(c, c.eax);  // 001C41CA push eax
+    Push(c, c.ecx);  // 001C41CB push ecx
+    Push(c, c.edx);  // 001C41CC push edx
+    Push(c, 0x42340000u);  // 001C41CD push 0x42340000
+    Push(c, 0xC2340000u);  // 001C41D2 push 0xC2340000
+    Push(c, c.esi);  // 001C41D7 push esi
+    CallAt(c, R32(0x9226B8u), 0x001C41DE);  // 001C41D8 call [0x009226B8]
+    Push(c, 0x3F800000u);  // 001C41DE push 0x3F800000
+    Push(c, c.esi);  // 001C41E3 push esi
+    CallAt(c, R32(0x9226B0u), 0x001C41EA);  // 001C41E4 call [0x009226B0]
+    c.eax = R32(0x8CD7DCu);  // 001C41EA mov eax, [0x008CD7DC]
+    c.ecx = R32(0x8CF138u);  // 001C41EF mov ecx, [0x008CF138]
+    Push(c, 0x0u);  // 001C41F5 push 0x00
+    Push(c, 0x3F800000u);  // 001C41F7 push 0x3F800000
+    Push(c, 0x3E4CCCCDu);  // 001C41FC push 0x3E4CCCCD
+    Push(c, 0x3F800000u);  // 001C4201 push 0x3F800000
+    Push(c, c.eax);  // 001C4206 push eax
+    Push(c, c.ecx);  // 001C4207 push ecx
+    Push(c, c.esi);  // 001C4208 push esi
+    CallAt(c, R32(0x9225C8u), 0x001C420F);  // 001C4209 call [0x009225C8]
+    c.edx = R32(0x8CF1C8u);  // 001C420F mov edx, [0x008CF1C8]
+    c.eax = R32(0x8CF1D4u);  // 001C4215 mov eax, [0x008CF1D4]
+    Push(c, 0x3F800000u);  // 001C421A push 0x3F800000
+    Push(c, 0x3DCCCCCDu);  // 001C421F push 0x3DCCCCCD
+    Push(c, 0x3F800000u);  // 001C4224 push 0x3F800000
+    Push(c, c.edx);  // 001C4229 push edx
+    Push(c, c.eax);  // 001C422A push eax
+    Push(c, c.esi);  // 001C422B push esi
+    CallAt(c, R32(0x9226BCu), 0x001C4232);  // 001C422C call [0x009226BC]
+    c.esp = c.esp + 0x54u;  // 001C4232 add esp, 0x54
+    Push(c, c.esi);  // 001C4235 push esi
+    CallAt(c, R32(0x922744u), 0x001C423C);  // 001C4236 call [0x00922744]
+    c.eax = c.esp;  // 001C423C mov eax, esp
+    c.ecx = c.esp + 0x28u;  // 001C423E lea ecx, [esp+0x28]
+    FstpF_a2_r7(c, c.eax);  // 001C4242 fstp [eax]
+    Push(c, c.ecx);  // 001C4244 push ecx
+    CallAt(c, 0x00184A20, 0x001C424A);  // 001C4245 call 0x00184A20
+    c.eax = R32(c.esp + 0x2Cu);  // 001C424A mov eax, [esp+0x2C]
+    c.esp = c.esp + 0x8u;  // 001C424E add esp, 0x08
+    if (c.eax == 0x658B1B4u) {  // 001C4256 jnz 0x001C4260
+        c.edi = R32(0x8CE6DCu);  // 001C4258 mov edi, [0x008CE6DC]
+        goto loc_001C4282;  // 001C425E jmp 0x001C4282
+    }
+    if (c.eax == 0x3798B4u) {  // 001C4265 jnz 0x001C426F
+        c.edi = R32(0x8CE6C4u);  // 001C4267 mov edi, [0x008CE6C4]
+        goto loc_001C4282;  // 001C426D jmp 0x001C4282
+    }
+    ua = c.eax; ub = 0x7151174u;
+    c.edi = R32(0x8CE6D0u);  // 001C4274 mov edi, [0x008CE6D0]
+    if (ua == ub) goto loc_001C4282;  // 001C427A jz 0x001C4282
+    c.edi = R32(0x8CE4C0u);  // 001C427C mov edi, [0x008CE4C0]
+loc_001C4282:
+    LoadSS(c, 0, R32(0x922EB8u));  // 001C4282 movss xmm0, dword ptr [0x00922EB8]
+    Push(c, 0x3F800000u);  // 001C428A push 0x3F800000
+    Push(c, 0x0u);  // 001C428F push 0x00
+    c.edx = c.esp + 0x10u;  // 001C4291 lea edx, [esp+0x10]
+    Push(c, c.edi);  // 001C4295 push edi
+    Push(c, c.edx);  // 001C4296 push edx
+    W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 001C4297 movss [esp+0x18], xmm0
+    W32(c.esp + 0x1Cu, c.xmm[0].u[0]);  // 001C429D movss [esp+0x1C], xmm0
+    W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 001C42A3 movss [esp+0x20], xmm0
+    W32(c.esp + 0x24u, c.xmm[0].u[0]);  // 001C42A9 movss [esp+0x24], xmm0
+    W32(c.esp + 0x28u, c.xmm[0].u[0]);  // 001C42AF movss [esp+0x28], xmm0
+    W32(c.esp + 0x2Cu, c.xmm[0].u[0]);  // 001C42B5 movss [esp+0x2C], xmm0
+    CallAt(c, R32(0x922408u), 0x001C42C1);  // 001C42BB call [0x00922408]
+    c.eax = c.esp + 0x24u;  // 001C42C1 lea eax, [esp+0x24]
+    Push(c, c.eax);  // 001C42C5 push eax
+    c.ecx = c.esp + 0x1Cu;  // 001C42C6 lea ecx, [esp+0x1C]
+    Push(c, c.ecx);  // 001C42CA push ecx
+    Push(c, c.esi);  // 001C42CB push esi
+    CallAt(c, R32(0x92263Cu), 0x001C42D2);  // 001C42CC call [0x0092263C]
+    c.edx = c.esp + 0x30u;  // 001C42D2 lea edx, [esp+0x30]
+    Push(c, c.edx);  // 001C42D6 push edx
+    Push(c, c.esi);  // 001C42D7 push esi
+    CallAt(c, R32(0x9226F4u), 0x001C42DE);  // 001C42D8 call [0x009226F4]
+    c.esp = c.esp + 0x24u;  // 001C42DE add esp, 0x24
+    if ((c.eax & 0xFF) != 0) {  // 001C42E3 jz 0x001C431D
+        c.eax = R32(0x922EA8u);  // 001C42E5 mov eax, [0x00922EA8]
+        Push(c, c.eax);  // 001C42EA push eax
+        Push(c, c.ecx);  // 001C42EB push ecx
+        c.eax = c.esp;  // 001C42EC mov eax, esp
+        Push(c, c.ecx);  // 001C42EE push ecx
+        W32(c.eax, 0x1u);  // 001C42EF mov dword ptr [eax], 0x01
+        c.eax = c.esp;  // 001C42F5 mov eax, esp
+        W32(c.eax, 0x1u);  // 001C42F7 mov dword ptr [eax], 0x01
+        c.eax = 0x385D90u;  // 001C42FD mov eax, 0x385D90
+        Push(c, c.eax);  // 001C4302 push eax
+        c.ecx = 0x738B1A5u;  // 001C4303 mov ecx, 0x738B1A5
+        Push(c, c.ecx);  // 001C4308 push ecx
+        Push(c, c.edi);  // 001C4309 push edi
+        Push(c, c.ecx);  // 001C430A push ecx
+        c.eax = c.esp;  // 001C430B mov eax, esp
+        W32(c.eax, c.esi);  // 001C430D mov [eax], esi
+        CallAt(c, 0x001BA730, 0x001C4314);  // 001C430F call 0x001BA730
+        c.esp = c.esp + 0x1Cu;  // 001C4314 add esp, 0x1C
+        c.edi = Pop(c);  // 001C4317 pop edi
+        c.esi = Pop(c);  // 001C4318 pop esi
+        c.esp = c.esp + 0x18u;  // 001C4319 add esp, 0x18
+        return Ret(c);  // 001C431C ret
+    }
+    c.ecx = R32(0x922EA8u);  // 001C431D mov ecx, [0x00922EA8]
+    Push(c, c.ecx);  // 001C4323 push ecx
+    Push(c, c.ecx);  // 001C4324 push ecx
+    c.eax = c.esp;  // 001C4325 mov eax, esp
+    Push(c, c.ecx);  // 001C4327 push ecx
+    W32(c.eax, 0x1u);  // 001C4328 mov dword ptr [eax], 0x01
+    c.eax = c.esp;  // 001C432E mov eax, esp
+    W32(c.eax, 0x1u);  // 001C4330 mov dword ptr [eax], 0x01
+    c.edx = R32(0x8CE4C0u);  // 001C4336 mov edx, [0x008CE4C0]
+    c.eax = 0x385D90u;  // 001C433C mov eax, 0x385D90
+    Push(c, c.eax);  // 001C4341 push eax
+    c.ecx = 0x738B1A5u;  // 001C4342 mov ecx, 0x738B1A5
+    Push(c, c.ecx);  // 001C4347 push ecx
+    Push(c, c.edx);  // 001C4348 push edx
+    Push(c, c.ecx);  // 001C4349 push ecx
+    c.eax = c.esp;  // 001C434A mov eax, esp
+    W32(c.eax, c.esi);  // 001C434C mov [eax], esi
+    CallAt(c, 0x001BA730, 0x001C4353);  // 001C434E call 0x001BA730
+    c.esp = c.esp + 0x1Cu;  // 001C4353 add esp, 0x1C
+    c.edi = Pop(c);  // 001C4356 pop edi
+    c.esi = Pop(c);  // 001C4357 pop esi
+    c.esp = c.esp + 0x18u;  // 001C4358 add esp, 0x18
+    return Ret(c);  // 001C435B ret
+}
+
+// BroScr_PoseMove_StandRun (001C8C40): (self): the stand run pose move: by the stance and 0x190dd0, the crouch run
+// (0x1ad1f0) or the transitions 0x1acd90, 0x1c3b90
+void BroScr_PoseMove_StandRun(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 001C8C40 push esi
+    c.esi = R32(c.esp + 0x8u);  // 001C8C41 mov esi, [esp+0x08]
+    Push(c, c.edi);  // 001C8C45 push edi
+    Push(c, c.esi);  // 001C8C46 push esi
+    CallAt(c, R32(0x922DC0u), 0x001C8C4D);  // 001C8C47 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001C8C4D add esp, 0x04
+    ua = c.eax; ub = 0x70B89A4u;
+    Push(c, c.esi);  // 001C8C55 push esi
+    if (ua == ub) {  // 001C8C56 jnz 0x001C8CC4
+        CallAt(c, 0x0011DB20, 0x001C8C5D);  // 001C8C58 call 0x0011DB20
+        c.edi = c.eax;  // 001C8C5D mov edi, eax
+        c.esp = c.esp + 0x4u;  // 001C8C5F add esp, 0x04
+        if (c.edi == 0) {  // 001C8C64 jnz 0x001C8C6B
+            c.edi = 0x922E94u;  // 001C8C66 mov edi, 0x922E94
+        }
+        Push(c, 0xCCEE5C1u);  // 001C8C6B push 0xCCEE5C1
+        c.ecx = c.edi;  // 001C8C70 mov ecx, edi
+        CallAt(c, 0x0011DB70, 0x001C8C77);  // 001C8C72 call 0x0011DB70
+        if (c.eax == 0) {  // 001C8C79 jnz 0x001C8C8D
+            c.eax = R32(0x922EB4u);  // 001C8C7B mov eax, [0x00922EB4]
+            Push(c, c.eax);  // 001C8C80 push eax
+            Push(c, 0xCCEE5C1u);  // 001C8C81 push 0xCCEE5C1
+            c.ecx = c.edi;  // 001C8C86 mov ecx, edi
+            CallAt(c, 0x0011EA10, 0x001C8C8D);  // 001C8C88 call 0x0011EA10
+        }
+        ua = R32(c.eax); ub = 0x385D90u;
+        Push(c, c.ecx);  // 001C8C93 push ecx
+        c.eax = c.esp;  // 001C8C94 mov eax, esp
+        W32(c.eax, c.esi);  // 001C8C96 mov [eax], esi
+        if (ua == ub) goto loc_001C8DA5;  // 001C8C98 jz 0x001C8DA5
+        CallAt(c, 0x00190DD0, 0x001C8CA3);  // 001C8C9E call 0x00190DD0
+        c.ecx = R32(c.eax);  // 001C8CA3 mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 001C8CA5 add esp, 0x04
+        ua = c.ecx; ub = 0x3A09EBu;
+        Push(c, c.ecx);  // 001C8CAE push ecx
+        c.eax = c.esp;  // 001C8CAF mov eax, esp
+        W32(c.eax, c.esi);  // 001C8CB1 mov [eax], esi
+        if (ua == ub) goto loc_001C8DA5;  // 001C8CB3 jz 0x001C8DA5
+        CallAt(c, 0x00190DD0, 0x001C8CBE);  // 001C8CB9 call 0x00190DD0
+        c.esp = c.esp + 0x4u;  // 001C8CBE add esp, 0x04
+        c.edi = Pop(c);  // 001C8CC1 pop edi
+        c.esi = Pop(c);  // 001C8CC2 pop esi
+        return Ret(c);  // 001C8CC3 ret
+    }
+    CallAt(c, R32(0x922DC0u), 0x001C8CCA);  // 001C8CC4 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001C8CCA add esp, 0x04
+    if (c.eax == 0xC1165808u) {  // 001C8CD2 jnz 0x001C8D41
+        Push(c, c.ecx);  // 001C8CD4 push ecx
+        c.eax = c.esp;  // 001C8CD5 mov eax, esp
+        W32(c.eax, c.esi);  // 001C8CD7 mov [eax], esi
+        CallAt(c, 0x00190DD0, 0x001C8CDE);  // 001C8CD9 call 0x00190DD0
+        c.ecx = R32(c.eax);  // 001C8CDE mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 001C8CE0 add esp, 0x04
+        ua = c.ecx; ub = 0x385D90u;
+        Push(c, c.ecx);  // 001C8CE9 push ecx
+        c.eax = c.esp;  // 001C8CEA mov eax, esp
+        W32(c.eax, c.esi);  // 001C8CEC mov [eax], esi
+        if (ua == ub) {  // 001C8CEE jnz 0x001C8D04
+            CallAt(c, 0x001AD1F0, 0x001C8CF5);  // 001C8CF0 call 0x001AD1F0
+            c.eax = c.esp;  // 001C8CF5 mov eax, esp
+            W32(c.eax, c.esi);  // 001C8CF7 mov [eax], esi
+            CallAt(c, 0x001ACD90, 0x001C8CFE);  // 001C8CF9 call 0x001ACD90
+            c.esp = c.esp + 0x4u;  // 001C8CFE add esp, 0x04
+            c.edi = Pop(c);  // 001C8D01 pop edi
+            c.esi = Pop(c);  // 001C8D02 pop esi
+            return Ret(c);  // 001C8D03 ret
+        }
+        CallAt(c, 0x00190DD0, 0x001C8D09);  // 001C8D04 call 0x00190DD0
+        c.ecx = R32(c.eax);  // 001C8D09 mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 001C8D0B add esp, 0x04
+        ua = c.ecx; ub = 0x3A09EBu;
+        Push(c, c.ecx);  // 001C8D14 push ecx
+        c.eax = c.esp;  // 001C8D15 mov eax, esp
+        W32(c.eax, c.esi);  // 001C8D17 mov [eax], esi
+        if (ua == ub) goto loc_001C8DA5;  // 001C8D19 jz 0x001C8DA5
+        CallAt(c, 0x00190DD0, 0x001C8D24);  // 001C8D1F call 0x00190DD0
+        c.ecx = R32(c.eax);  // 001C8D24 mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 001C8D26 add esp, 0x04
+        if (c.ecx != 0x1C6CEu) goto loc_001C8DAD;  // 001C8D2F jnz 0x001C8DAD
+        Push(c, c.ecx);  // 001C8D31 push ecx
+        c.eax = c.esp;  // 001C8D32 mov eax, esp
+        W32(c.eax, c.esi);  // 001C8D34 mov [eax], esi
+        CallAt(c, 0x001ACD90, 0x001C8D3B);  // 001C8D36 call 0x001ACD90
+        c.esp = c.esp + 0x4u;  // 001C8D3B add esp, 0x04
+        c.edi = Pop(c);  // 001C8D3E pop edi
+        c.esi = Pop(c);  // 001C8D3F pop esi
+        return Ret(c);  // 001C8D40 ret
+    }
+    Push(c, c.esi);  // 001C8D41 push esi
+    CallAt(c, R32(0x922DC0u), 0x001C8D48);  // 001C8D42 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001C8D48 add esp, 0x04
+    if (c.eax != 0x738B1A5u) goto loc_001C8DAD;  // 001C8D50 jnz 0x001C8DAD
+    Push(c, c.ecx);  // 001C8D52 push ecx
+    c.eax = c.esp;  // 001C8D53 mov eax, esp
+    W32(c.eax, c.esi);  // 001C8D55 mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C8D5C);  // 001C8D57 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C8D5C mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C8D5E add esp, 0x04
+    if (c.ecx == 0x385D90u) goto loc_001C8D97;  // 001C8D67 jz 0x001C8D97
+    Push(c, c.ecx);  // 001C8D69 push ecx
+    c.eax = c.esp;  // 001C8D6A mov eax, esp
+    W32(c.eax, c.esi);  // 001C8D6C mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C8D73);  // 001C8D6E call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C8D73 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C8D75 add esp, 0x04
+    if (c.ecx == 0x3A09EBu) goto loc_001C8D97;  // 001C8D7E jz 0x001C8D97
+    Push(c, c.ecx);  // 001C8D80 push ecx
+    c.eax = c.esp;  // 001C8D81 mov eax, esp
+    W32(c.eax, c.esi);  // 001C8D83 mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C8D8A);  // 001C8D85 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C8D8A mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C8D8C add esp, 0x04
+    if (c.ecx != 0x1C6CEu) goto loc_001C8DAD;  // 001C8D95 jnz 0x001C8DAD
+loc_001C8D97:
+    Push(c, c.ecx);  // 001C8D97 push ecx
+    c.eax = c.esp;  // 001C8D98 mov eax, esp
+    W32(c.eax, c.esi);  // 001C8D9A mov [eax], esi
+    CallAt(c, 0x001C3B90, 0x001C8DA1);  // 001C8D9C call 0x001C3B90
+    c.eax = c.esp;  // 001C8DA1 mov eax, esp
+    W32(c.eax, c.esi);  // 001C8DA3 mov [eax], esi
+loc_001C8DA5:
+    CallAt(c, 0x001ACD90, 0x001C8DAA);  // 001C8DA5 call 0x001ACD90
+    c.esp = c.esp + 0x4u;  // 001C8DAA add esp, 0x04
+loc_001C8DAD:
+    c.edi = Pop(c);  // 001C8DAD pop edi
+    c.esi = Pop(c);  // 001C8DAE pop esi
+    return Ret(c);  // 001C8DAF ret
+}
+
+// BroScr_CoverLeftPose_1 (001D70F0): (self): cover left pose 1: in a C++ exception frame, the cover setup (0x1b7360),
+// the stance knobs, the anim played with note tracks and the cover anim set (0x1ac2c0, 0x1d6610)
+void BroScr_CoverLeftPose_1(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001D70F0 push 0xFFFFFFFF
+    Push(c, 0x371A55u);  // 001D70F2 push 0x371A55
+    c.eax = R32(c.fs_base);  // 001D70F7 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001D70FD push eax
+    W32(c.fs_base, c.esp);  // 001D70FE mov fs:[0x00000000], esp
+    Push(c, c.ecx);  // 001D7105 push ecx
+    Push(c, c.ebx);  // 001D7106 push ebx
+    Push(c, c.esi);  // 001D7107 push esi
+    Push(c, c.edi);  // 001D7108 push edi
+    c.eax = c.esp + 0xCu;  // 001D7109 lea eax, [esp+0x0C]
+    Push(c, c.eax);  // 001D710D push eax
+    c.ecx = c.esp + 0x24u;  // 001D710E lea ecx, [esp+0x24]
+    CallAt(c, 0x0011F740, 0x001D7117);  // 001D7112 call 0x0011F740
+    c.ebx = R32(c.esp + 0x28u);  // 001D7117 mov ebx, [esp+0x28]
+    c.esi = R32(c.esp + 0x20u);  // 001D711B mov esi, [esp+0x20]
+    Push(c, c.ebx);  // 001D711F push ebx
+    Push(c, c.ecx);  // 001D7120 push ecx
+    c.eax = c.esp;  // 001D7121 mov eax, esp
+    W32(c.esp + 0x20u, 0x0u);  // 001D7123 mov dword ptr [esp+0x20], 0x00
+    W32(c.esp + 0x30u, c.esp);  // 001D712B mov [esp+0x30], esp
+    W32(c.eax, c.esi);  // 001D712F mov [eax], esi
+    CallAt(c, 0x001B7360, 0x001D7136);  // 001D7131 call 0x001B7360
+    Push(c, c.esi);  // 001D7136 push esi
+    CallAt(c, R32(0x922DC0u), 0x001D713D);  // 001D7137 call [0x00922DC0]
+    c.esp = c.esp + 0xCu;  // 001D713D add esp, 0x0C
+    if (c.eax == 0x738B1A5u) {  // 001D7145 jnz 0x001D7156
+        Push(c, 0x3F000000u);  // 001D7147 push 0x3F000000
+        Push(c, c.esi);  // 001D714C push esi
+        CallAt(c, R32(0x9226B4u), 0x001D7153);  // 001D714D call [0x009226B4]
+        c.esp = c.esp + 0x8u;  // 001D7153 add esp, 0x08
+    }
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0x30u)));  // 001D7156 mov al, byte ptr [esp+0x30]
+    if ((c.eax & 0xFF) == 0) goto loc_001D7217;  // 001D715C jz 0x001D7217
+    Push(c, c.esi);  // 001D7162 push esi
+    CallAt(c, 0x0011DB20, 0x001D7168);  // 001D7163 call 0x0011DB20
+    c.edi = c.eax;  // 001D7168 mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001D716A add esp, 0x04
+    if (c.edi == 0) {  // 001D716F jnz 0x001D7176
+        c.edi = 0x922E94u;  // 001D7171 mov edi, 0x922E94
+    }
+    Push(c, 0xBFC60F36u);  // 001D7176 push 0xBFC60F36
+    c.ecx = c.edi;  // 001D717B mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001D7182);  // 001D717D call 0x0011DB70
+    if (c.eax == 0) {  // 001D7184 jnz 0x001D7198
+        c.eax = R32(0x922EB4u);  // 001D7186 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001D718B push eax
+        Push(c, 0xBFC60F36u);  // 001D718C push 0xBFC60F36
+        c.ecx = c.edi;  // 001D7191 mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001D7198);  // 001D7193 call 0x0011EA10
+    }
+    if (R32(c.eax) == 0x61u) {  // 001D719B jnz 0x001D71D3
+        c.ecx = R32(0x922EA8u);  // 001D719D mov ecx, [0x00922EA8]
+        Push(c, c.ecx);  // 001D71A3 push ecx
+        Push(c, c.ecx);  // 001D71A4 push ecx
+        c.eax = c.esp;  // 001D71A5 mov eax, esp
+        W32(c.esp + 0x28u, c.esp);  // 001D71A7 mov [esp+0x28], esp
+        Push(c, c.ecx);  // 001D71AB push ecx
+        W32(c.eax, 0x1u);  // 001D71AC mov dword ptr [eax], 0x01
+        c.eax = c.esp;  // 001D71B2 mov eax, esp
+        W32(c.eax, 0x0u);  // 001D71B4 mov dword ptr [eax], 0x00
+        c.edx = R32(0x8CE358u);  // 001D71BA mov edx, [0x008CE358]
+        W32(c.esp + 0x2Cu, c.esp);  // 001D71C0 mov [esp+0x2C], esp
+        c.eax = 0x385D90u;  // 001D71C4 mov eax, 0x385D90
+        Push(c, c.eax);  // 001D71C9 push eax
+        c.ecx = 0x70B89A4u;  // 001D71CA mov ecx, 0x70B89A4
+        Push(c, c.ecx);  // 001D71CF push ecx
+        Push(c, c.edx);  // 001D71D0 push edx
+        goto loc_001D7206;  // 001D71D1 jmp 0x001D7206
+    }
+    c.eax = R32(0x922EA8u);  // 001D71D3 mov eax, [0x00922EA8]
+    Push(c, c.eax);  // 001D71D8 push eax
+    Push(c, c.ecx);  // 001D71D9 push ecx
+    c.eax = c.esp;  // 001D71DA mov eax, esp
+    W32(c.esp + 0x28u, c.esp);  // 001D71DC mov [esp+0x28], esp
+    Push(c, c.ecx);  // 001D71E0 push ecx
+    W32(c.eax, 0x1u);  // 001D71E1 mov dword ptr [eax], 0x01
+    c.eax = c.esp;  // 001D71E7 mov eax, esp
+    W32(c.eax, 0x0u);  // 001D71E9 mov dword ptr [eax], 0x00
+    W32(c.esp + 0x2Cu, c.esp);  // 001D71EF mov [esp+0x2C], esp
+    c.eax = 0x385D90u;  // 001D71F3 mov eax, 0x385D90
+    c.ecx = 0x70B89A4u;  // 001D71F8 mov ecx, 0x70B89A4
+    Push(c, c.eax);  // 001D71FD push eax
+    Push(c, c.ecx);  // 001D71FE push ecx
+    c.ecx = R32(0x8CDECCu);  // 001D71FF mov ecx, [0x008CDECC]
+    Push(c, c.ecx);  // 001D7205 push ecx
+loc_001D7206:
+    Push(c, c.ecx);  // 001D7206 push ecx
+    c.eax = c.esp;  // 001D7207 mov eax, esp
+    W32(c.eax, c.esi);  // 001D7209 mov [eax], esi
+    W32(c.esp + 0x3Cu, c.esp);  // 001D720B mov [esp+0x3C], esp
+    CallAt(c, 0x001BA730, 0x001D7214);  // 001D720F call 0x001BA730
+    c.esp = c.esp + 0x1Cu;  // 001D7214 add esp, 0x1C
+loc_001D7217:
+    Push(c, c.ecx);  // 001D7217 push ecx
+    c.eax = c.esp;  // 001D7218 mov eax, esp
+    W32(c.esp + 0x24u, c.esp);  // 001D721A mov [esp+0x24], esp
+    W32(c.eax, c.esi);  // 001D721E mov [eax], esi
+    CallAt(c, 0x001AC2C0, 0x001D7225);  // 001D7220 call 0x001AC2C0
+    c.edx = R32(c.esp + 0x30u);  // 001D7225 mov edx, [esp+0x30]
+    c.ecx = R32(c.edx);  // 001D7229 mov ecx, [edx]
+    c.esp = c.esp + 0x4u;  // 001D722B add esp, 0x04
+    Push(c, c.eax);  // 001D722E push eax
+    Push(c, c.ebx);  // 001D722F push ebx
+    c.esp = c.esp - 0xCu;  // 001D7230 sub esp, 0x0C
+    c.eax = c.esp;  // 001D7233 mov eax, esp
+    W32(c.eax, c.ecx);  // 001D7235 mov [eax], ecx
+    c.ecx = R32(c.edx + 0x4u);  // 001D7237 mov ecx, [edx+0x04]
+    c.edx = R32(c.edx + 0x8u);  // 001D723A mov edx, [edx+0x08]
+    W32(c.eax + 0x4u, c.ecx);  // 001D723D mov [eax+0x04], ecx
+    Push(c, c.ecx);  // 001D7240 push ecx
+    W32(c.eax + 0x8u, c.edx);  // 001D7241 mov [eax+0x08], edx
+    c.eax = c.esp;  // 001D7244 mov eax, esp
+    W32(c.esp + 0x38u, c.esp);  // 001D7246 mov [esp+0x38], esp
+    W32(c.eax, c.esi);  // 001D724A mov [eax], esi
+    CallAt(c, 0x001D6610, 0x001D7251);  // 001D724C call 0x001D6610
+    c.esp = c.esp + 0x18u;  // 001D7251 add esp, 0x18
+    c.ecx = c.esp + 0xCu;  // 001D7254 lea ecx, [esp+0x0C]
+    W32(c.esp + 0x18u, 0xFFFFFFFFu);  // 001D7258 mov dword ptr [esp+0x18], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001D7265);  // 001D7260 call 0x0011D640
+    c.ecx = R32(c.esp + 0x10u);  // 001D7265 mov ecx, [esp+0x10]
+    c.edi = Pop(c);  // 001D7269 pop edi
+    c.esi = Pop(c);  // 001D726A pop esi
+    W32(c.fs_base, c.ecx);  // 001D726B mov fs:[0x00000000], ecx
+    c.ebx = Pop(c);  // 001D7272 pop ebx
+    c.esp = c.esp + 0x10u;  // 001D7273 add esp, 0x10
+    return Ret(c);  // 001D7276 ret
+}
+
+// BroScr_SetTimerFieldsAndNotify (001A0B80): (self, type, time): the timer field 0x644536d0 set to the time plus the
+// scaled delay, field 0x5e1a2a0c to 800 or 1600 by the type, then notify 0x758409ea or 0x189e36ec
+void BroScr_SetTimerFieldsAndNotify(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(c.esp + 0x20u);  // 001A0B80 mov eax, [esp+0x20]
+    ua = c.eax; ub = R32(0x922EB4u);
+    Push(c, c.ebx);  // 001A0B8A push ebx
+    c.ebx = R32(c.esp + 0x8u);  // 001A0B8B mov ebx, [esp+0x08]
+    Push(c, c.esi);  // 001A0B8F push esi
+    Push(c, c.edi);  // 001A0B90 push edi
+    if (ua == ub) goto loc_001A0BE2;  // 001A0B91 jz 0x001A0BE2
+    if (c.eax == 0x71B01AEAu) goto loc_001A0BE2;  // 001A0B98 jz 0x001A0BE2
+    Push(c, c.ebx);  // 001A0B9A push ebx
+    CallAt(c, 0x0011DB20, 0x001A0BA0);  // 001A0B9B call 0x0011DB20
+    c.esi = c.eax;  // 001A0BA0 mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001A0BA2 add esp, 0x04
+    if (c.esi == 0) {  // 001A0BA7 jnz 0x001A0BAE
+        c.esi = 0x922E94u;  // 001A0BA9 mov esi, 0x922E94
+    }
+    Push(c, 0x644536D0u);  // 001A0BAE push 0x644536D0
+    c.ecx = c.esi;  // 001A0BB3 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001A0BBA);  // 001A0BB5 call 0x0011DB70
+    c.edi = c.eax;  // 001A0BBA mov edi, eax
+    if (c.edi == 0) {  // 001A0BBE jnz 0x001A0BD4
+        c.eax = R32(0x922EC0u);  // 001A0BC0 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 001A0BC5 push eax
+        Push(c, 0x644536D0u);  // 001A0BC6 push 0x644536D0
+        c.ecx = c.esi;  // 001A0BCB mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001A0BD2);  // 001A0BCD call 0x0011EA10
+        c.edi = c.eax;  // 001A0BD2 mov edi, eax
+    }
+    CallAt(c, R32(0x9223C4u), 0x001A0BDA);  // 001A0BD4 call [0x009223C4]
+    if (int32_t(c.eax) <= int32_t(R32(c.edi))) goto loc_001A0D12;  // 001A0BDC jle 0x001A0D12
+loc_001A0BE2:
+    Push(c, c.ecx);  // 001A0BE2 push ecx
+    c.eax = c.esp;  // 001A0BE3 mov eax, esp
+    W32(c.eax, c.ebx);  // 001A0BE5 mov [eax], ebx
+    CallAt(c, 0x001964E0, 0x001A0BEC);  // 001A0BE7 call 0x001964E0
+    c.ecx = R32(c.esp + 0x18u);  // 001A0BEC mov ecx, [esp+0x18]
+    c.edx = R32(c.esp + 0x1Cu);  // 001A0BF0 mov edx, [esp+0x1C]
+    W32(c.eax, c.ecx);  // 001A0BF4 mov [eax], ecx
+    c.ecx = R32(c.esp + 0x20u);  // 001A0BF6 mov ecx, [esp+0x20]
+    W32(c.eax + 0x4u, c.edx);  // 001A0BFA mov [eax+0x04], edx
+    c.edx = R32(c.esp + 0x24u);  // 001A0BFD mov edx, [esp+0x24]
+    W32(c.eax + 0x8u, c.ecx);  // 001A0C01 mov [eax+0x08], ecx
+    W32(c.esp + 0x30u, c.edx);  // 001A0C04 mov [esp+0x30], edx
+    CallAt(c, R32(0x9223C4u), 0x001A0C0E);  // 001A0C08 call [0x009223C4]
+    LoadSS(c, 0, R32(c.esp + 0x30u));  // 001A0C0E movss xmm0, dword ptr [esp+0x30]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB9Cu);  // 001A0C14 mulss xmm0, [0x0083EB9C]
+    c.edi = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 001A0C1C cvttss2si edi, xmm0
+    Push(c, c.ebx);  // 001A0C20 push ebx
+    c.edi = c.edi + c.eax;  // 001A0C21 add edi, eax
+    CallAt(c, 0x0011DB20, 0x001A0C28);  // 001A0C23 call 0x0011DB20
+    c.esi = c.eax;  // 001A0C28 mov esi, eax
+    c.esp = c.esp + 0x8u;  // 001A0C2A add esp, 0x08
+    if (c.esi == 0) {  // 001A0C2F jnz 0x001A0C36
+        c.esi = 0x922E94u;  // 001A0C31 mov esi, 0x922E94
+    }
+    Push(c, 0x644536D0u);  // 001A0C36 push 0x644536D0
+    c.ecx = c.esi;  // 001A0C3B mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001A0C42);  // 001A0C3D call 0x0011DB70
+    if (c.eax == 0) {  // 001A0C44 jnz 0x001A0C58
+        c.eax = R32(0x922EC0u);  // 001A0C46 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 001A0C4B push eax
+        Push(c, 0x644536D0u);  // 001A0C4C push 0x644536D0
+        c.ecx = c.esi;  // 001A0C51 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001A0C58);  // 001A0C53 call 0x0011EA10
+    }
+    W32(c.eax, c.edi);  // 001A0C58 mov [eax], edi
+    ua = R32(c.esp + 0x24u); ub = 0xC028584Cu;
+    Push(c, c.ebx);  // 001A0C62 push ebx
+    if (ua == ub) {  // 001A0C63 jnz 0x001A0CA2
+        CallAt(c, 0x0011DB20, 0x001A0C6A);  // 001A0C65 call 0x0011DB20
+        c.esi = c.eax;  // 001A0C6A mov esi, eax
+        c.esp = c.esp + 0x4u;  // 001A0C6C add esp, 0x04
+        if (c.esi == 0) {  // 001A0C71 jnz 0x001A0C78
+            c.esi = 0x922E94u;  // 001A0C73 mov esi, 0x922E94
+        }
+        Push(c, 0x5E1A2A0Cu);  // 001A0C78 push 0x5E1A2A0C
+        c.ecx = c.esi;  // 001A0C7D mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x001A0C84);  // 001A0C7F call 0x0011DB70
+        if (c.eax == 0) {  // 001A0C86 jnz 0x001A0C9A
+            c.eax = R32(0x922EC0u);  // 001A0C88 mov eax, [0x00922EC0]
+            Push(c, c.eax);  // 001A0C8D push eax
+            Push(c, 0x5E1A2A0Cu);  // 001A0C8E push 0x5E1A2A0C
+            c.ecx = c.esi;  // 001A0C93 mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x001A0C9A);  // 001A0C95 call 0x0011EA10
+        }
+        W32(c.eax, 0x320u);  // 001A0C9A mov dword ptr [eax], 0x320
+        goto loc_001A0CDD;  // 001A0CA0 jmp 0x001A0CDD
+    }
+    CallAt(c, 0x0011DB20, 0x001A0CA7);  // 001A0CA2 call 0x0011DB20
+    c.esi = c.eax;  // 001A0CA7 mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001A0CA9 add esp, 0x04
+    if (c.esi == 0) {  // 001A0CAE jnz 0x001A0CB5
+        c.esi = 0x922E94u;  // 001A0CB0 mov esi, 0x922E94
+    }
+    Push(c, 0x5E1A2A0Cu);  // 001A0CB5 push 0x5E1A2A0C
+    c.ecx = c.esi;  // 001A0CBA mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001A0CC1);  // 001A0CBC call 0x0011DB70
+    if (c.eax == 0) {  // 001A0CC3 jnz 0x001A0CD7
+        c.eax = R32(0x922EC0u);  // 001A0CC5 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 001A0CCA push eax
+        Push(c, 0x5E1A2A0Cu);  // 001A0CCB push 0x5E1A2A0C
+        c.ecx = c.esi;  // 001A0CD0 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001A0CD7);  // 001A0CD2 call 0x0011EA10
+    }
+    W32(c.eax, 0x640u);  // 001A0CD7 mov dword ptr [eax], 0x640
+loc_001A0CDD:
+    c.eax = R32(c.esp + 0x28u);  // 001A0CDD mov eax, [esp+0x28]
+    if (c.eax == R32(0x922EB4u)) goto loc_001A0D03;  // 001A0CE7 jz 0x001A0D03
+    if (c.eax != 0xA3C65328u) goto loc_001A0D03;  // 001A0CEE jnz 0x001A0D03
+    Push(c, 0x758409EAu);  // 001A0CF0 push 0x758409EA
+    Push(c, c.ebx);  // 001A0CF5 push ebx
+    CallAt(c, R32(0x9221A4u), 0x001A0CFC);  // 001A0CF6 call [0x009221A4]
+    c.esp = c.esp + 0x8u;  // 001A0CFC add esp, 0x08
+    c.edi = Pop(c);  // 001A0CFF pop edi
+    c.esi = Pop(c);  // 001A0D00 pop esi
+    c.ebx = Pop(c);  // 001A0D01 pop ebx
+    return Ret(c);  // 001A0D02 ret
+loc_001A0D03:
+    Push(c, 0x189E36ECu);  // 001A0D03 push 0x189E36EC
+    Push(c, c.ebx);  // 001A0D08 push ebx
+    CallAt(c, R32(0x9221A4u), 0x001A0D0F);  // 001A0D09 call [0x009221A4]
+    c.esp = c.esp + 0x8u;  // 001A0D0F add esp, 0x08
+loc_001A0D12:
+    c.edi = Pop(c);  // 001A0D12 pop edi
+    c.esi = Pop(c);  // 001A0D13 pop esi
+    c.ebx = Pop(c);  // 001A0D14 pop ebx
+    return Ret(c);  // 001A0D15 ret
+}
+
+// BroScr_PlayIdleAnimByAnimSet (001B2ED0): (self): the idle anim of the anim set by field 0xbfc60f36 played ([0x9225e4]
+// 0x5fa04364) with note tracks
+void BroScr_PlayIdleAnimByAnimSet(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ecx);  // 001B2ED0 push ecx
+    Push(c, c.esi);  // 001B2ED1 push esi
+    Push(c, c.edi);  // 001B2ED2 push edi
+    c.edi = R32(c.esp + 0x10u);  // 001B2ED3 mov edi, [esp+0x10]
+    c.eax = 0x385D90u;  // 001B2ED7 mov eax, 0x385D90
+    Push(c, c.eax);  // 001B2EDC push eax
+    c.ecx = 0x70B89A4u;  // 001B2EDD mov ecx, 0x70B89A4
+    Push(c, c.ecx);  // 001B2EE2 push ecx
+    Push(c, c.ecx);  // 001B2EE3 push ecx
+    c.eax = c.esp;  // 001B2EE4 mov eax, esp
+    W32(c.esp + 0x14u, c.esp);  // 001B2EE6 mov [esp+0x14], esp
+    W32(c.eax, c.edi);  // 001B2EEA mov [eax], edi
+    CallAt(c, 0x001A00C0, 0x001B2EF1);  // 001B2EEC call 0x001A00C0
+    Push(c, c.edi);  // 001B2EF1 push edi
+    CallAt(c, 0x0011DB20, 0x001B2EF7);  // 001B2EF2 call 0x0011DB20
+    c.esi = c.eax;  // 001B2EF7 mov esi, eax
+    c.esp = c.esp + 0x10u;  // 001B2EF9 add esp, 0x10
+    if (c.esi == 0) {  // 001B2EFE jnz 0x001B2F05
+        c.esi = 0x922E94u;  // 001B2F00 mov esi, 0x922E94
+    }
+    Push(c, 0xBFC60F36u);  // 001B2F05 push 0xBFC60F36
+    c.ecx = c.esi;  // 001B2F0A mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001B2F11);  // 001B2F0C call 0x0011DB70
+    if (c.eax == 0) {  // 001B2F13 jnz 0x001B2F27
+        c.eax = R32(0x922EB4u);  // 001B2F15 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001B2F1A push eax
+        Push(c, 0xBFC60F36u);  // 001B2F1B push 0xBFC60F36
+        c.ecx = c.esi;  // 001B2F20 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001B2F27);  // 001B2F22 call 0x0011EA10
+    }
+    if (R32(c.eax) != 0x36B1A5u) {  // 001B2F2D jz 0x001B2F6A
+        Push(c, c.edi);  // 001B2F2F push edi
+        CallAt(c, 0x0011DB20, 0x001B2F35);  // 001B2F30 call 0x0011DB20
+        c.esi = c.eax;  // 001B2F35 mov esi, eax
+        c.esp = c.esp + 0x4u;  // 001B2F37 add esp, 0x04
+        if (c.esi == 0) {  // 001B2F3C jnz 0x001B2F43
+            c.esi = 0x922E94u;  // 001B2F3E mov esi, 0x922E94
+        }
+        Push(c, 0xBFC60F36u);  // 001B2F43 push 0xBFC60F36
+        c.ecx = c.esi;  // 001B2F48 mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x001B2F4F);  // 001B2F4A call 0x0011DB70
+        if (c.eax == 0) {  // 001B2F51 jnz 0x001B2F65
+            c.eax = R32(0x922EB4u);  // 001B2F53 mov eax, [0x00922EB4]
+            Push(c, c.eax);  // 001B2F58 push eax
+            Push(c, 0xBFC60F36u);  // 001B2F59 push 0xBFC60F36
+            c.ecx = c.esi;  // 001B2F5E mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x001B2F65);  // 001B2F60 call 0x0011EA10
+        }
+        if (R32(c.eax) != 0x77u) goto loc_001B2FA6;  // 001B2F68 jnz 0x001B2FA6
+    }
+    Push(c, c.edi);  // 001B2F6A push edi
+    CallAt(c, 0x0011DB20, 0x001B2F70);  // 001B2F6B call 0x0011DB20
+    c.esi = c.eax;  // 001B2F70 mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001B2F72 add esp, 0x04
+    if (c.esi == 0) {  // 001B2F77 jnz 0x001B2F7E
+        c.esi = 0x922E94u;  // 001B2F79 mov esi, 0x922E94
+    }
+    Push(c, 0xBFC60F36u);  // 001B2F7E push 0xBFC60F36
+    c.ecx = c.esi;  // 001B2F83 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001B2F8A);  // 001B2F85 call 0x0011DB70
+    if (c.eax == 0) {  // 001B2F8C jnz 0x001B2FA0
+        c.eax = R32(0x922EB4u);  // 001B2F8E mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001B2F93 push eax
+        Push(c, 0xBFC60F36u);  // 001B2F94 push 0xBFC60F36
+        c.ecx = c.esi;  // 001B2F99 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001B2FA0);  // 001B2F9B call 0x0011EA10
+    }
+    W32(c.eax, 0x61u);  // 001B2FA0 mov dword ptr [eax], 0x61
+loc_001B2FA6:
+    Push(c, c.edi);  // 001B2FA6 push edi
+    CallAt(c, 0x0011DB20, 0x001B2FAC);  // 001B2FA7 call 0x0011DB20
+    c.esi = c.eax;  // 001B2FAC mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001B2FAE add esp, 0x04
+    if (c.esi == 0) {  // 001B2FB3 jnz 0x001B2FBA
+        c.esi = 0x922E94u;  // 001B2FB5 mov esi, 0x922E94
+    }
+    Push(c, 0xBFC60F36u);  // 001B2FBA push 0xBFC60F36
+    c.ecx = c.esi;  // 001B2FBF mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001B2FC6);  // 001B2FC1 call 0x0011DB70
+    if (c.eax == 0) {  // 001B2FC8 jnz 0x001B2FDC
+        c.eax = R32(0x922EB4u);  // 001B2FCA mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001B2FCF push eax
+        Push(c, 0xBFC60F36u);  // 001B2FD0 push 0xBFC60F36
+        c.ecx = c.esi;  // 001B2FD5 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001B2FDC);  // 001B2FD7 call 0x0011EA10
+    }
+    ua = R32(c.eax); ub = 0x61u;
+    Push(c, 0x0u);  // 001B2FDF push 0x00
+    Push(c, 0x3F800000u);  // 001B2FE1 push 0x3F800000
+    Push(c, 0x3D4CCCCDu);  // 001B2FE6 push 0x3D4CCCCD
+    Push(c, 0x3F800000u);  // 001B2FEB push 0x3F800000
+    if (ua == ub) {  // 001B2FF0 jnz 0x001B3001
+        c.eax = R32(0x8CD7DCu);  // 001B2FF2 mov eax, [0x008CD7DC]
+        c.ecx = R32(0x8CF408u);  // 001B2FF7 mov ecx, [0x008CF408]
+        Push(c, c.eax);  // 001B2FFD push eax
+        Push(c, c.ecx);  // 001B2FFE push ecx
+        goto loc_001B300E;  // 001B2FFF jmp 0x001B300E
+    }
+    c.edx = R32(0x8CD7DCu);  // 001B3001 mov edx, [0x008CD7DC]
+    c.eax = R32(0x8CF42Cu);  // 001B3007 mov eax, [0x008CF42C]
+    Push(c, c.edx);  // 001B300C push edx
+    Push(c, c.eax);  // 001B300D push eax
+loc_001B300E:
+    Push(c, 0x5FA04364u);  // 001B300E push 0x5FA04364
+    Push(c, c.edi);  // 001B3013 push edi
+    CallAt(c, R32(0x9225E4u), 0x001B301A);  // 001B3014 call [0x009225E4]
+    c.esp = c.esp + 0x20u;  // 001B301A add esp, 0x20
+    Push(c, c.ecx);  // 001B301D push ecx
+    c.ecx = c.esp;  // 001B301E mov ecx, esp
+    W32(c.esp + 0x14u, c.esp);  // 001B3020 mov [esp+0x14], esp
+    Push(c, 0x922E90u);  // 001B3024 push 0x922E90
+    CallAt(c, 0x0011D5E0, 0x001B302E);  // 001B3029 call 0x0011D5E0
+    Push(c, 0x0u);  // 001B302E push 0x00
+    c.eax = 0x5FA04364u;  // 001B3030 mov eax, 0x5FA04364
+    Push(c, c.eax);  // 001B3035 push eax
+    Push(c, c.ecx);  // 001B3036 push ecx
+    c.eax = c.esp;  // 001B3037 mov eax, esp
+    c.ecx = c.esp + 0x20u;  // 001B3039 lea ecx, [esp+0x20]
+    W32(c.esp + 0x18u, c.esp);  // 001B303D mov [esp+0x18], esp
+    Push(c, c.ecx);  // 001B3041 push ecx
+    W32(c.eax, c.edi);  // 001B3042 mov [eax], edi
+    CallAt(c, 0x001ADA20, 0x001B3049);  // 001B3044 call 0x001ADA20
+    c.esp = c.esp + 0x14u;  // 001B3049 add esp, 0x14
+    c.ecx = c.esp + 0x10u;  // 001B304C lea ecx, [esp+0x10]
+    CallAt(c, 0x0011D640, 0x001B3055);  // 001B3050 call 0x0011D640
+    c.edi = Pop(c);  // 001B3055 pop edi
+    c.esi = Pop(c);  // 001B3056 pop esi
+    c.ecx = Pop(c);  // 001B3057 pop ecx
+    return Ret(c);  // 001B3058 ret
+}
+
+// BroScr_PoseMove_CrouchWalk (001C8F50): (self): the crouch walk pose move: by the stance and 0x190dd0, the start walk
+// (0x1c3200) and crouch walk (0x1ad330) or the transitions 0x1c3880, 0x1c3b90
+void BroScr_PoseMove_CrouchWalk(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 001C8F50 push esi
+    c.esi = R32(c.esp + 0x8u);  // 001C8F51 mov esi, [esp+0x08]
+    Push(c, c.edi);  // 001C8F55 push edi
+    Push(c, c.esi);  // 001C8F56 push esi
+    CallAt(c, R32(0x922DC0u), 0x001C8F5D);  // 001C8F57 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001C8F5D add esp, 0x04
+    ua = c.eax; ub = 0x70B89A4u;
+    Push(c, c.esi);  // 001C8F65 push esi
+    if (ua == ub) {  // 001C8F66 jnz 0x001C8FDB
+        CallAt(c, 0x0011DB20, 0x001C8F6D);  // 001C8F68 call 0x0011DB20
+        c.edi = c.eax;  // 001C8F6D mov edi, eax
+        c.esp = c.esp + 0x4u;  // 001C8F6F add esp, 0x04
+        if (c.edi == 0) {  // 001C8F74 jnz 0x001C8F7B
+            c.edi = 0x922E94u;  // 001C8F76 mov edi, 0x922E94
+        }
+        Push(c, 0xCCEE5C1u);  // 001C8F7B push 0xCCEE5C1
+        c.ecx = c.edi;  // 001C8F80 mov ecx, edi
+        CallAt(c, 0x0011DB70, 0x001C8F87);  // 001C8F82 call 0x0011DB70
+        if (c.eax == 0) {  // 001C8F89 jnz 0x001C8F9D
+            c.eax = R32(0x922EB4u);  // 001C8F8B mov eax, [0x00922EB4]
+            Push(c, c.eax);  // 001C8F90 push eax
+            Push(c, 0xCCEE5C1u);  // 001C8F91 push 0xCCEE5C1
+            c.ecx = c.edi;  // 001C8F96 mov ecx, edi
+            CallAt(c, 0x0011EA10, 0x001C8F9D);  // 001C8F98 call 0x0011EA10
+        }
+        ua = R32(c.eax); ub = 0x385D90u;
+        Push(c, c.ecx);  // 001C8FA3 push ecx
+        c.eax = c.esp;  // 001C8FA4 mov eax, esp
+        W32(c.eax, c.esi);  // 001C8FA6 mov [eax], esi
+        if (ua == ub) {  // 001C8FA8 jnz 0x001C8FBE
+            CallAt(c, 0x001C3200, 0x001C8FAF);  // 001C8FAA call 0x001C3200
+            c.eax = c.esp;  // 001C8FAF mov eax, esp
+            W32(c.eax, c.esi);  // 001C8FB1 mov [eax], esi
+            CallAt(c, 0x001AD330, 0x001C8FB8);  // 001C8FB3 call 0x001AD330
+            c.esp = c.esp + 0x4u;  // 001C8FB8 add esp, 0x04
+            c.edi = Pop(c);  // 001C8FBB pop edi
+            c.esi = Pop(c);  // 001C8FBC pop esi
+            return Ret(c);  // 001C8FBD ret
+        }
+        CallAt(c, 0x00190DD0, 0x001C8FC3);  // 001C8FBE call 0x00190DD0
+        c.ecx = R32(c.eax);  // 001C8FC3 mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 001C8FC5 add esp, 0x04
+        ua = c.ecx; ub = 0x3A09EBu;
+        Push(c, c.ecx);  // 001C8FCE push ecx
+        c.eax = c.esp;  // 001C8FCF mov eax, esp
+        W32(c.eax, c.esi);  // 001C8FD1 mov [eax], esi
+        if (ua == ub) goto loc_001C90B3;  // 001C8FD3 jz 0x001C90B3
+        goto loc_001C902D;  // 001C8FD9 jmp 0x001C902D
+    }
+    CallAt(c, R32(0x922DC0u), 0x001C8FE1);  // 001C8FDB call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001C8FE1 add esp, 0x04
+    if (c.eax != 0xC1165808u) goto loc_001C904F;  // 001C8FE9 jnz 0x001C904F
+    Push(c, c.ecx);  // 001C8FEB push ecx
+    c.eax = c.esp;  // 001C8FEC mov eax, esp
+    W32(c.eax, c.esi);  // 001C8FEE mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C8FF5);  // 001C8FF0 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C8FF5 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C8FF7 add esp, 0x04
+    ua = c.ecx; ub = 0x385D90u;
+    Push(c, c.ecx);  // 001C9000 push ecx
+    c.eax = c.esp;  // 001C9001 mov eax, esp
+    W32(c.eax, c.esi);  // 001C9003 mov [eax], esi
+    if (ua == ub) {  // 001C9005 jnz 0x001C9012
+        CallAt(c, 0x001C3880, 0x001C900C);  // 001C9007 call 0x001C3880
+        c.esp = c.esp + 0x4u;  // 001C900C add esp, 0x04
+        c.edi = Pop(c);  // 001C900F pop edi
+        c.esi = Pop(c);  // 001C9010 pop esi
+        return Ret(c);  // 001C9011 ret
+    }
+    CallAt(c, 0x00190DD0, 0x001C9017);  // 001C9012 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C9017 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C9019 add esp, 0x04
+    if (c.ecx == 0x3A09EBu) goto loc_001C90BB;  // 001C9022 jz 0x001C90BB
+    Push(c, c.ecx);  // 001C9028 push ecx
+    c.eax = c.esp;  // 001C9029 mov eax, esp
+    W32(c.eax, c.esi);  // 001C902B mov [eax], esi
+loc_001C902D:
+    CallAt(c, 0x00190DD0, 0x001C9032);  // 001C902D call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C9032 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C9034 add esp, 0x04
+    if (c.ecx != 0x1C6CEu) goto loc_001C90BB;  // 001C903D jnz 0x001C90BB
+    Push(c, c.ecx);  // 001C903F push ecx
+    c.eax = c.esp;  // 001C9040 mov eax, esp
+    W32(c.eax, c.esi);  // 001C9042 mov [eax], esi
+    CallAt(c, 0x001AD330, 0x001C9049);  // 001C9044 call 0x001AD330
+    c.esp = c.esp + 0x4u;  // 001C9049 add esp, 0x04
+    c.edi = Pop(c);  // 001C904C pop edi
+    c.esi = Pop(c);  // 001C904D pop esi
+    return Ret(c);  // 001C904E ret
+loc_001C904F:
+    Push(c, c.esi);  // 001C904F push esi
+    CallAt(c, R32(0x922DC0u), 0x001C9056);  // 001C9050 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001C9056 add esp, 0x04
+    if (c.eax != 0x738B1A5u) goto loc_001C90BB;  // 001C905E jnz 0x001C90BB
+    Push(c, c.ecx);  // 001C9060 push ecx
+    c.eax = c.esp;  // 001C9061 mov eax, esp
+    W32(c.eax, c.esi);  // 001C9063 mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C906A);  // 001C9065 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C906A mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C906C add esp, 0x04
+    if (c.ecx == 0x385D90u) goto loc_001C90A5;  // 001C9075 jz 0x001C90A5
+    Push(c, c.ecx);  // 001C9077 push ecx
+    c.eax = c.esp;  // 001C9078 mov eax, esp
+    W32(c.eax, c.esi);  // 001C907A mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C9081);  // 001C907C call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C9081 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C9083 add esp, 0x04
+    if (c.ecx == 0x3A09EBu) goto loc_001C90A5;  // 001C908C jz 0x001C90A5
+    Push(c, c.ecx);  // 001C908E push ecx
+    c.eax = c.esp;  // 001C908F mov eax, esp
+    W32(c.eax, c.esi);  // 001C9091 mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C9098);  // 001C9093 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C9098 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C909A add esp, 0x04
+    if (c.ecx != 0x1C6CEu) goto loc_001C90BB;  // 001C90A3 jnz 0x001C90BB
+loc_001C90A5:
+    Push(c, c.ecx);  // 001C90A5 push ecx
+    c.eax = c.esp;  // 001C90A6 mov eax, esp
+    W32(c.eax, c.esi);  // 001C90A8 mov [eax], esi
+    CallAt(c, 0x001C3B90, 0x001C90AF);  // 001C90AA call 0x001C3B90
+    c.eax = c.esp;  // 001C90AF mov eax, esp
+    W32(c.eax, c.esi);  // 001C90B1 mov [eax], esi
+loc_001C90B3:
+    CallAt(c, 0x001AD330, 0x001C90B8);  // 001C90B3 call 0x001AD330
+    c.esp = c.esp + 0x4u;  // 001C90B8 add esp, 0x04
+loc_001C90BB:
+    c.edi = Pop(c);  // 001C90BB pop edi
+    c.esi = Pop(c);  // 001C90BC pop esi
+    return Ret(c);  // 001C90BD ret
+}
+
+// BroScr_SetIdlePoseByAllowedStance (0019A200): (self): the idle pose set by the allowed stance ([0x922714]): stand,
+// crouch or prone knobs, then notifies 0x2c6a01b1 and 0x8d403617 on the string 0x832b28
+void BroScr_SetIdlePoseByAllowedStance(X86Context& c) {
+    c.eax = R32(c.fs_base);  // 0019A200 mov eax, fs:[0x00000000]
+    Push(c, 0xFFFFFFFFu);  // 0019A206 push 0xFFFFFFFF
+    Push(c, 0x36FD5Du);  // 0019A208 push 0x36FD5D
+    Push(c, c.eax);  // 0019A20D push eax
+    W32(c.fs_base, c.esp);  // 0019A20E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 0019A215 sub esp, 0x08
+    Push(c, c.esi);  // 0019A218 push esi
+    Push(c, 0x3DCCCCCDu);  // 0019A219 push 0x3DCCCCCD
+    CallAt(c, 0x0011E4F0, 0x0019A223);  // 0019A21E call 0x0011E4F0
+    c.esi = R32(c.esp + 0x20u);  // 0019A223 mov esi, [esp+0x20]
+    Push(c, c.esi);  // 0019A227 push esi
+    CallAt(c, R32(0x922210u), 0x0019A22E);  // 0019A228 call [0x00922210]
+    c.esp = c.esp + 0x8u;  // 0019A22E add esp, 0x08
+    if (c.eax == 0) goto loc_0019A3E2;  // 0019A233 jz 0x0019A3E2
+    Push(c, 0x70B89A4u);  // 0019A239 push 0x70B89A4
+    Push(c, c.esi);  // 0019A23E push esi
+    CallAt(c, R32(0x922714u), 0x0019A245);  // 0019A23F call [0x00922714]
+    c.esp = c.esp + 0x8u;  // 0019A245 add esp, 0x08
+    if ((c.eax & 0xFF) != 0) goto loc_0019A31D;  // 0019A24A jnz 0x0019A31D
+    Push(c, 0xC1165808u);  // 0019A250 push 0xC1165808
+    Push(c, c.esi);  // 0019A255 push esi
+    CallAt(c, R32(0x922714u), 0x0019A25C);  // 0019A256 call [0x00922714]
+    c.esp = c.esp + 0x8u;  // 0019A25C add esp, 0x08
+    if ((c.eax & 0xFF) != 0) {  // 0019A261 jz 0x0019A2A2
+        c.edx = R32(0x8CF300u);  // 0019A263 mov edx, [0x008CF300]
+        c.eax = R32(0x8CE544u);  // 0019A269 mov eax, [0x008CE544]
+        Push(c, 0x0u);  // 0019A26E push 0x00
+        Push(c, 0x3F800000u);  // 0019A270 push 0x3F800000
+        Push(c, 0x3E4CCCCDu);  // 0019A275 push 0x3E4CCCCD
+        Push(c, 0x3F800000u);  // 0019A27A push 0x3F800000
+        Push(c, c.edx);  // 0019A27F push edx
+        Push(c, c.eax);  // 0019A280 push eax
+        Push(c, c.esi);  // 0019A281 push esi
+        CallAt(c, R32(0x9225C8u), 0x0019A288);  // 0019A282 call [0x009225C8]
+        c.esp = c.esp + 0x18u;  // 0019A288 add esp, 0x18
+        c.eax = c.esp;  // 0019A28B mov eax, esp
+        W32(c.esp + 0x8u, c.esp);  // 0019A28D mov [esp+0x08], esp
+        W32(c.eax, c.esi);  // 0019A291 mov [eax], esi
+        CallAt(c, 0x00191D10, 0x0019A298);  // 0019A293 call 0x00191D10
+        Push(c, 0xC1165808u);  // 0019A298 push 0xC1165808
+        goto loc_0019A357;  // 0019A29D jmp 0x0019A357
+    }
+    Push(c, 0x738B1A5u);  // 0019A2A2 push 0x738B1A5
+    Push(c, c.esi);  // 0019A2A7 push esi
+    CallAt(c, R32(0x922714u), 0x0019A2AE);  // 0019A2A8 call [0x00922714]
+    c.esp = c.esp + 0x8u;  // 0019A2AE add esp, 0x08
+    if ((c.eax & 0xFF) == 0) goto loc_0019A31D;  // 0019A2B3 jz 0x0019A31D
+    c.ecx = R32(0x8CF300u);  // 0019A2B5 mov ecx, [0x008CF300]
+    c.edx = R32(0x8CF0F0u);  // 0019A2BB mov edx, [0x008CF0F0]
+    Push(c, 0x0u);  // 0019A2C1 push 0x00
+    Push(c, 0x3F800000u);  // 0019A2C3 push 0x3F800000
+    Push(c, 0x3E4CCCCDu);  // 0019A2C8 push 0x3E4CCCCD
+    Push(c, 0x3F800000u);  // 0019A2CD push 0x3F800000
+    Push(c, c.ecx);  // 0019A2D2 push ecx
+    Push(c, c.edx);  // 0019A2D3 push edx
+    Push(c, c.esi);  // 0019A2D4 push esi
+    CallAt(c, R32(0x9225C8u), 0x0019A2DB);  // 0019A2D5 call [0x009225C8]
+    c.eax = R32(0x8CF144u);  // 0019A2DB mov eax, [0x008CF144]
+    c.ecx = R32(0x8CF138u);  // 0019A2E0 mov ecx, [0x008CF138]
+    c.edx = R32(0x8CF12Cu);  // 0019A2E6 mov edx, [0x008CF12C]
+    Push(c, c.eax);  // 0019A2EC push eax
+    Push(c, c.ecx);  // 0019A2ED push ecx
+    Push(c, c.edx);  // 0019A2EE push edx
+    Push(c, 0x42340000u);  // 0019A2EF push 0x42340000
+    Push(c, 0xC2340000u);  // 0019A2F4 push 0xC2340000
+    Push(c, c.esi);  // 0019A2F9 push esi
+    CallAt(c, R32(0x9226B8u), 0x0019A300);  // 0019A2FA call [0x009226B8]
+    Push(c, 0x3F800000u);  // 0019A300 push 0x3F800000
+    Push(c, c.esi);  // 0019A305 push esi
+    CallAt(c, R32(0x9226B0u), 0x0019A30C);  // 0019A306 call [0x009226B0]
+    Push(c, 0x738B1A5u);  // 0019A30C push 0x738B1A5
+    Push(c, c.esi);  // 0019A311 push esi
+    CallAt(c, R32(0x922DC4u), 0x0019A318);  // 0019A312 call [0x00922DC4]
+    c.esp = c.esp + 0x44u;  // 0019A318 add esp, 0x44
+    goto loc_0019A367;  // 0019A31B jmp 0x0019A367
+loc_0019A31D:
+    c.eax = R32(0x8CF300u);  // 0019A31D mov eax, [0x008CF300]
+    c.ecx = R32(0x8CF3E4u);  // 0019A322 mov ecx, [0x008CF3E4]
+    Push(c, 0x0u);  // 0019A328 push 0x00
+    Push(c, 0x3F800000u);  // 0019A32A push 0x3F800000
+    Push(c, 0x3E4CCCCDu);  // 0019A32F push 0x3E4CCCCD
+    Push(c, 0x3F800000u);  // 0019A334 push 0x3F800000
+    Push(c, c.eax);  // 0019A339 push eax
+    Push(c, c.ecx);  // 0019A33A push ecx
+    Push(c, c.esi);  // 0019A33B push esi
+    CallAt(c, R32(0x9225C8u), 0x0019A342);  // 0019A33C call [0x009225C8]
+    c.esp = c.esp + 0x18u;  // 0019A342 add esp, 0x18
+    c.eax = c.esp;  // 0019A345 mov eax, esp
+    W32(c.eax, c.esi);  // 0019A347 mov [eax], esi
+    W32(c.esp + 0x8u, c.esp);  // 0019A349 mov [esp+0x08], esp
+    CallAt(c, 0x00191D10, 0x0019A352);  // 0019A34D call 0x00191D10
+    Push(c, 0x70B89A4u);  // 0019A352 push 0x70B89A4
+loc_0019A357:
+    Push(c, c.esi);  // 0019A357 push esi
+    W32(c.eax, 0x61u);  // 0019A358 mov dword ptr [eax], 0x61
+    CallAt(c, R32(0x922DC4u), 0x0019A364);  // 0019A35E call [0x00922DC4]
+    c.esp = c.esp + 0xCu;  // 0019A364 add esp, 0x0C
+loc_0019A367:
+    Push(c, 0x3E4CCCCDu);  // 0019A367 push 0x3E4CCCCD
+    CallAt(c, 0x0011E4F0, 0x0019A371);  // 0019A36C call 0x0011E4F0
+    c.esp = c.esp + 0x4u;  // 0019A371 add esp, 0x04
+    Push(c, 0x832B28u);  // 0019A374 push 0x832B28
+    c.ecx = c.esp + 0x8u;  // 0019A379 lea ecx, [esp+0x08]
+    CallAt(c, 0x0011EB50, 0x0019A382);  // 0019A37D call 0x0011EB50
+    Push(c, c.eax);  // 0019A382 push eax
+    Push(c, 0x2C6A01B1u);  // 0019A383 push 0x2C6A01B1
+    Push(c, c.esi);  // 0019A388 push esi
+    W32(c.esp + 0x20u, 0x0u);  // 0019A389 mov dword ptr [esp+0x20], 0x00
+    CallAt(c, R32(0x9221ACu), 0x0019A397);  // 0019A391 call [0x009221AC]
+    c.esp = c.esp + 0xCu;  // 0019A397 add esp, 0x0C
+    c.ecx = c.esp + 0x4u;  // 0019A39A lea ecx, [esp+0x04]
+    W32(c.esp + 0x14u, 0xFFFFFFFFu);  // 0019A39E mov dword ptr [esp+0x14], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x0019A3AB);  // 0019A3A6 call 0x0011D640
+    Push(c, 0x832B28u);  // 0019A3AB push 0x832B28
+    c.ecx = c.esp + 0xCu;  // 0019A3B0 lea ecx, [esp+0x0C]
+    CallAt(c, 0x0011EB50, 0x0019A3B9);  // 0019A3B4 call 0x0011EB50
+    Push(c, c.eax);  // 0019A3B9 push eax
+    Push(c, 0x8D403617u);  // 0019A3BA push 0x8D403617
+    Push(c, c.esi);  // 0019A3BF push esi
+    W32(c.esp + 0x20u, 0x1u);  // 0019A3C0 mov dword ptr [esp+0x20], 0x01
+    CallAt(c, R32(0x9221ACu), 0x0019A3CE);  // 0019A3C8 call [0x009221AC]
+    c.esp = c.esp + 0xCu;  // 0019A3CE add esp, 0x0C
+    c.ecx = c.esp + 0x8u;  // 0019A3D1 lea ecx, [esp+0x08]
+    W32(c.esp + 0x14u, 0xFFFFFFFFu);  // 0019A3D5 mov dword ptr [esp+0x14], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x0019A3E2);  // 0019A3DD call 0x0011D640
+loc_0019A3E2:
+    c.ecx = R32(c.esp + 0xCu);  // 0019A3E2 mov ecx, [esp+0x0C]
+    W32(c.fs_base, c.ecx);  // 0019A3E6 mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 0019A3ED pop esi
+    c.esp = c.esp + 0x14u;  // 0019A3EE add esp, 0x14
+    return Ret(c);  // 0019A3F1 ret
+}
+
+// BroScr_CachePerTeamValues (0019D820): (self): the per-team values cached into 0x922fa0 .. 0x922fbc from the actor
+// table for the team string, with field 0xad8f34a0
+void BroScr_CachePerTeamValues(X86Context& c) {
+    c.eax = R32(c.fs_base);  // 0019D820 mov eax, fs:[0x00000000]
+    Push(c, 0xFFFFFFFFu);  // 0019D826 push 0xFFFFFFFF
+    Push(c, 0x36FF25u);  // 0019D828 push 0x36FF25
+    Push(c, c.eax);  // 0019D82D push eax
+    c.eax = R32(c.esp + 0x10u);  // 0019D82E mov eax, [esp+0x10]
+    W32(c.fs_base, c.esp);  // 0019D832 mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 0019D839 sub esp, 0x08
+    Push(c, c.esi);  // 0019D83C push esi
+    Push(c, c.eax);  // 0019D83D push eax
+    CallAt(c, 0x0011DB20, 0x0019D843);  // 0019D83E call 0x0011DB20
+    c.esi = c.eax;  // 0019D843 mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0019D845 add esp, 0x04
+    if (c.esi == 0) {  // 0019D84A jnz 0x0019D851
+        c.esi = 0x922E94u;  // 0019D84C mov esi, 0x922E94
+    }
+    Push(c, 0xAD8F34A0u);  // 0019D851 push 0xAD8F34A0
+    c.ecx = c.esi;  // 0019D856 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0019D85D);  // 0019D858 call 0x0011DB70
+    if (c.eax == 0) {  // 0019D85F jnz 0x0019D873
+        c.eax = R32(0x922EC0u);  // 0019D861 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0019D866 push eax
+        Push(c, 0xAD8F34A0u);  // 0019D867 push 0xAD8F34A0
+        c.ecx = c.esi;  // 0019D86C mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0019D873);  // 0019D86E call 0x0011EA10
+    }
+    c.ecx = R32(c.eax);  // 0019D873 mov ecx, [eax]
+    c.edx = c.esp + 0x4u;  // 0019D875 lea edx, [esp+0x04]
+    W32(0x922FA0u, c.ecx);  // 0019D879 mov [0x00922FA0], ecx
+    Push(c, c.edx);  // 0019D87F push edx
+    c.ecx = c.esp + 0x20u;  // 0019D880 lea ecx, [esp+0x20]
+    CallAt(c, 0x0011B2D0, 0x0019D889);  // 0019D884 call 0x0011B2D0
+    Push(c, c.eax);  // 0019D889 push eax
+    c.eax = c.esp + 0xCu;  // 0019D88A lea eax, [esp+0x0C]
+    Push(c, c.eax);  // 0019D88E push eax
+    W32(c.esp + 0x1Cu, 0x0u);  // 0019D88F mov dword ptr [esp+0x1C], 0x00
+    CallAt(c, 0x0011D8B0, 0x0019D89C);  // 0019D897 call 0x0011D8B0
+    c.esi = R32(c.eax);  // 0019D89C mov esi, [eax]
+    c.esp = c.esp + 0x8u;  // 0019D89E add esp, 0x08
+    c.ecx = c.esp + 0x4u;  // 0019D8A1 lea ecx, [esp+0x04]
+    W32(c.esp + 0x14u, 0xFFFFFFFFu);  // 0019D8A5 mov dword ptr [esp+0x14], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x0019D8B2);  // 0019D8AD call 0x0011D640
+    if (c.esi <= 0x4D6BC457u) {  // 0019D8B8 jnbe 0x0019D9FB
+        if (c.esi != 0x4D6BC457u) {  // 0019D8BE jz 0x0019D993
+            if (c.esi != 0x189ECu) {  // 0019D8CA jz 0x0019D92B
+                if (c.esi != 0x316D53u) goto loc_0019DA4C;  // 0019D8D2 jnz 0x0019DA4C
+                c.eax = R32(0x922EFCu);  // 0019D8D8 mov eax, [0x00922EFC]
+                c.ecx = R32(c.eax + 0x1Cu);  // 0019D8DD mov ecx, [eax+0x1C]
+                W32(0x922FA4u, c.ecx);  // 0019D8E0 mov [0x00922FA4], ecx
+                c.edx = R32(c.eax + 0x20u);  // 0019D8E6 mov edx, [eax+0x20]
+                W32(0x922FA8u, c.edx);  // 0019D8E9 mov [0x00922FA8], edx
+                c.ecx = R32(c.eax + 0x28u);  // 0019D8EF mov ecx, [eax+0x28]
+                W32(0x922FB0u, c.ecx);  // 0019D8F2 mov [0x00922FB0], ecx
+                c.edx = R32(c.eax + 0x24u);  // 0019D8F8 mov edx, [eax+0x24]
+                W32(0x922FACu, c.edx);  // 0019D8FB mov [0x00922FAC], edx
+                c.ecx = R32(c.eax + 0x1Cu);  // 0019D901 mov ecx, [eax+0x1C]
+                W32(0x922FB4u, c.ecx);  // 0019D904 mov [0x00922FB4], ecx
+                c.edx = R32(c.eax + 0x20u);  // 0019D90A mov edx, [eax+0x20]
+                W32(0x922FBCu, c.edx);  // 0019D90D mov [0x00922FBC], edx
+                c.eax = R32(c.eax + 0x28u);  // 0019D913 mov eax, [eax+0x28]
+                W32(0x922FB8u, c.eax);  // 0019D916 mov [0x00922FB8], eax
+                c.esi = Pop(c);  // 0019D91B pop esi
+                c.ecx = R32(c.esp + 0x8u);  // 0019D91C mov ecx, [esp+0x08]
+                W32(c.fs_base, c.ecx);  // 0019D920 mov fs:[0x00000000], ecx
+                c.esp = c.esp + 0x14u;  // 0019D927 add esp, 0x14
+                return Ret(c);  // 0019D92A ret
+            }
+            c.eax = R32(0x922EFCu);  // 0019D92B mov eax, [0x00922EFC]
+            c.ecx = R32(c.eax + 0xF8u);  // 0019D930 mov ecx, [eax+0xF8]
+            W32(0x922FA4u, c.ecx);  // 0019D936 mov [0x00922FA4], ecx
+            c.edx = R32(c.eax + 0xFCu);  // 0019D93C mov edx, [eax+0xFC]
+            W32(0x922FA8u, c.edx);  // 0019D942 mov [0x00922FA8], edx
+            c.ecx = R32(c.eax + 0x104u);  // 0019D948 mov ecx, [eax+0x104]
+            W32(0x922FB0u, c.ecx);  // 0019D94E mov [0x00922FB0], ecx
+            c.edx = R32(c.eax + 0x100u);  // 0019D954 mov edx, [eax+0x100]
+            W32(0x922FACu, c.edx);  // 0019D95A mov [0x00922FAC], edx
+            c.ecx = R32(c.eax + 0xF8u);  // 0019D960 mov ecx, [eax+0xF8]
+            W32(0x922FB4u, c.ecx);  // 0019D966 mov [0x00922FB4], ecx
+            c.edx = R32(c.eax + 0xFCu);  // 0019D96C mov edx, [eax+0xFC]
+            W32(0x922FBCu, c.edx);  // 0019D972 mov [0x00922FBC], edx
+            c.eax = R32(c.eax + 0x104u);  // 0019D978 mov eax, [eax+0x104]
+            W32(0x922FB8u, c.eax);  // 0019D97E mov [0x00922FB8], eax
+            c.esi = Pop(c);  // 0019D983 pop esi
+            c.ecx = R32(c.esp + 0x8u);  // 0019D984 mov ecx, [esp+0x08]
+            W32(c.fs_base, c.ecx);  // 0019D988 mov fs:[0x00000000], ecx
+            c.esp = c.esp + 0x14u;  // 0019D98F add esp, 0x14
+            return Ret(c);  // 0019D992 ret
+        }
+        c.eax = R32(0x922EFCu);  // 0019D993 mov eax, [0x00922EFC]
+        c.ecx = R32(c.eax + 0xD0u);  // 0019D998 mov ecx, [eax+0xD0]
+        W32(0x922FA4u, c.ecx);  // 0019D99E mov [0x00922FA4], ecx
+        c.edx = R32(c.eax + 0xD4u);  // 0019D9A4 mov edx, [eax+0xD4]
+        W32(0x922FA8u, c.edx);  // 0019D9AA mov [0x00922FA8], edx
+        c.ecx = R32(c.eax + 0xDCu);  // 0019D9B0 mov ecx, [eax+0xDC]
+        W32(0x922FB0u, c.ecx);  // 0019D9B6 mov [0x00922FB0], ecx
+        c.edx = R32(c.eax + 0xD8u);  // 0019D9BC mov edx, [eax+0xD8]
+        W32(0x922FACu, c.edx);  // 0019D9C2 mov [0x00922FAC], edx
+        c.ecx = R32(c.eax + 0xD0u);  // 0019D9C8 mov ecx, [eax+0xD0]
+        W32(0x922FB4u, c.ecx);  // 0019D9CE mov [0x00922FB4], ecx
+        c.edx = R32(c.eax + 0xD4u);  // 0019D9D4 mov edx, [eax+0xD4]
+        W32(0x922FBCu, c.edx);  // 0019D9DA mov [0x00922FBC], edx
+        c.eax = R32(c.eax + 0xDCu);  // 0019D9E0 mov eax, [eax+0xDC]
+        W32(0x922FB8u, c.eax);  // 0019D9E6 mov [0x00922FB8], eax
+        c.esi = Pop(c);  // 0019D9EB pop esi
+        c.ecx = R32(c.esp + 0x8u);  // 0019D9EC mov ecx, [esp+0x08]
+        W32(c.fs_base, c.ecx);  // 0019D9F0 mov fs:[0x00000000], ecx
+        c.esp = c.esp + 0x14u;  // 0019D9F7 add esp, 0x14
+        return Ret(c);  // 0019D9FA ret
+    }
+    if (c.esi != 0xC4F7A8D3u) goto loc_0019DA4C;  // 0019DA01 jnz 0x0019DA4C
+    c.eax = R32(0x922EFCu);  // 0019DA03 mov eax, [0x00922EFC]
+    c.ecx = R32(c.eax + 0x74u);  // 0019DA08 mov ecx, [eax+0x74]
+    W32(0x922FA4u, c.ecx);  // 0019DA0B mov [0x00922FA4], ecx
+    c.edx = R32(c.eax + 0x78u);  // 0019DA11 mov edx, [eax+0x78]
+    W32(0x922FA8u, c.edx);  // 0019DA14 mov [0x00922FA8], edx
+    c.ecx = R32(c.eax + 0x80u);  // 0019DA1A mov ecx, [eax+0x80]
+    W32(0x922FB0u, c.ecx);  // 0019DA20 mov [0x00922FB0], ecx
+    c.edx = R32(c.eax + 0x7Cu);  // 0019DA26 mov edx, [eax+0x7C]
+    W32(0x922FACu, c.edx);  // 0019DA29 mov [0x00922FAC], edx
+    c.ecx = R32(c.eax + 0x74u);  // 0019DA2F mov ecx, [eax+0x74]
+    W32(0x922FB4u, c.ecx);  // 0019DA32 mov [0x00922FB4], ecx
+    c.edx = R32(c.eax + 0x78u);  // 0019DA38 mov edx, [eax+0x78]
+    W32(0x922FBCu, c.edx);  // 0019DA3B mov [0x00922FBC], edx
+    c.eax = R32(c.eax + 0x80u);  // 0019DA41 mov eax, [eax+0x80]
+    W32(0x922FB8u, c.eax);  // 0019DA47 mov [0x00922FB8], eax
+loc_0019DA4C:
+    c.ecx = R32(c.esp + 0xCu);  // 0019DA4C mov ecx, [esp+0x0C]
+    c.esi = Pop(c);  // 0019DA50 pop esi
+    W32(c.fs_base, c.ecx);  // 0019DA51 mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x14u;  // 0019DA58 add esp, 0x14
+    return Ret(c);  // 0019DA5B ret
+}
+
+// BroScr_PlayPoseTransitionAnim (001BA590): (self, anim): the pose transition anim played ([0x9225e4] 0x8d403614) with
+// note tracks, the pose set and fields 0xccee5c1 and 0x764918ae
+void BroScr_PlayPoseTransitionAnim(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(c.esp + 0x18u);  // 001BA590 mov eax, [esp+0x18]
+    Push(c, c.ebx);  // 001BA594 push ebx
+    Push(c, c.esi);  // 001BA595 push esi
+    c.esi = R32(c.esp + 0xCu);  // 001BA596 mov esi, [esp+0x0C]
+    c.ebx = 0u;  // 001BA59A xor ebx, ebx
+    ua = c.eax;
+    Push(c, c.edi);  // 001BA59E push edi
+    if (ua == 0) goto loc_001BA5BF;  // 001BA59F jz 0x001BA5BF
+    Push(c, c.esi);  // 001BA5A1 push esi
+    CallAt(c, R32(0x922704u), 0x001BA5A8);  // 001BA5A2 call [0x00922704]
+    c.esp = c.esp + 0x4u;  // 001BA5A8 add esp, 0x04
+    if (c.eax != 0) goto loc_001BA5BF;  // 001BA5AD jnz 0x001BA5BF
+    Push(c, c.eax);  // 001BA5AF push eax
+    Push(c, c.esi);  // 001BA5B0 push esi
+    CallAt(c, R32(0x9226FCu), 0x001BA5B7);  // 001BA5B1 call [0x009226FC]
+    c.esp = c.esp + 0x8u;  // 001BA5B7 add esp, 0x08
+    c.ebx = 0x1u;  // 001BA5BA mov ebx, 0x01
+loc_001BA5BF:
+    c.eax = R32(0x8CD7DCu);  // 001BA5BF mov eax, [0x008CD7DC]
+    c.ecx = R32(c.esp + 0x14u);  // 001BA5C4 mov ecx, [esp+0x14]
+    Push(c, 0x0u);  // 001BA5C8 push 0x00
+    Push(c, 0x3F800000u);  // 001BA5CA push 0x3F800000
+    Push(c, 0x3F800000u);  // 001BA5CF push 0x3F800000
+    Push(c, 0x3F800000u);  // 001BA5D4 push 0x3F800000
+    Push(c, c.eax);  // 001BA5D9 push eax
+    Push(c, c.ecx);  // 001BA5DA push ecx
+    Push(c, 0x8D403614u);  // 001BA5DB push 0x8D403614
+    Push(c, c.esi);  // 001BA5E0 push esi
+    CallAt(c, R32(0x9225E4u), 0x001BA5E7);  // 001BA5E1 call [0x009225E4]
+    c.esp = c.esp + 0x1Cu;  // 001BA5E7 add esp, 0x1C
+    c.ecx = c.esp;  // 001BA5EA mov ecx, esp
+    W32(c.esp + 0x28u, c.esp);  // 001BA5EC mov [esp+0x28], esp
+    Push(c, 0x922E90u);  // 001BA5F0 push 0x922E90
+    CallAt(c, 0x0011D5E0, 0x001BA5FA);  // 001BA5F5 call 0x0011D5E0
+    Push(c, 0x0u);  // 001BA5FA push 0x00
+    c.eax = 0x8D403614u;  // 001BA5FC mov eax, 0x8D403614
+    Push(c, c.eax);  // 001BA601 push eax
+    Push(c, c.ecx);  // 001BA602 push ecx
+    c.eax = c.esp;  // 001BA603 mov eax, esp
+    c.edx = c.esp + 0x34u;  // 001BA605 lea edx, [esp+0x34]
+    W32(c.esp + 0x20u, c.esp);  // 001BA609 mov [esp+0x20], esp
+    Push(c, c.edx);  // 001BA60D push edx
+    W32(c.eax, c.esi);  // 001BA60E mov [eax], esi
+    CallAt(c, 0x001ADA20, 0x001BA615);  // 001BA610 call 0x001ADA20
+    c.esp = c.esp + 0x14u;  // 001BA615 add esp, 0x14
+    c.ecx = c.esp + 0x24u;  // 001BA618 lea ecx, [esp+0x24]
+    CallAt(c, 0x0011D640, 0x001BA621);  // 001BA61C call 0x0011D640
+    c.eax = R32(c.esp + 0x18u);  // 001BA621 mov eax, [esp+0x18]
+    Push(c, c.eax);  // 001BA625 push eax
+    Push(c, c.esi);  // 001BA626 push esi
+    CallAt(c, R32(0x922DC4u), 0x001BA62D);  // 001BA627 call [0x00922DC4]
+    Push(c, c.esi);  // 001BA62D push esi
+    CallAt(c, 0x0011DB20, 0x001BA633);  // 001BA62E call 0x0011DB20
+    c.edi = c.eax;  // 001BA633 mov edi, eax
+    c.esp = c.esp + 0xCu;  // 001BA635 add esp, 0x0C
+    if (c.edi == 0) {  // 001BA63A jnz 0x001BA641
+        c.edi = 0x922E94u;  // 001BA63C mov edi, 0x922E94
+    }
+    Push(c, 0xCCEE5C1u);  // 001BA641 push 0xCCEE5C1
+    c.ecx = c.edi;  // 001BA646 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001BA64D);  // 001BA648 call 0x0011DB70
+    if (c.eax == 0) {  // 001BA64F jnz 0x001BA663
+        c.eax = R32(0x922EB4u);  // 001BA651 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001BA656 push eax
+        Push(c, 0xCCEE5C1u);  // 001BA657 push 0xCCEE5C1
+        c.ecx = c.edi;  // 001BA65C mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001BA663);  // 001BA65E call 0x0011EA10
+    }
+    c.ecx = R32(c.esp + 0x1Cu);  // 001BA663 mov ecx, [esp+0x1C]
+    W32(c.eax, c.ecx);  // 001BA667 mov [eax], ecx
+    c.eax = R32(c.esp + 0x20u);  // 001BA669 mov eax, [esp+0x20]
+    ua = c.eax;
+    Push(c, c.esi);  // 001BA66F push esi
+    if (ua != 0) {  // 001BA670 jz 0x001BA6AF
+        CallAt(c, 0x0011DB20, 0x001BA677);  // 001BA672 call 0x0011DB20
+        c.edi = c.eax;  // 001BA677 mov edi, eax
+        c.esp = c.esp + 0x4u;  // 001BA679 add esp, 0x04
+        if (c.edi == 0) {  // 001BA67E jnz 0x001BA685
+            c.edi = 0x922E94u;  // 001BA680 mov edi, 0x922E94
+        }
+        Push(c, 0x764918AEu);  // 001BA685 push 0x764918AE
+        c.ecx = c.edi;  // 001BA68A mov ecx, edi
+        CallAt(c, 0x0011DB70, 0x001BA691);  // 001BA68C call 0x0011DB70
+        if (c.eax == 0) {  // 001BA693 jnz 0x001BA6A7
+            c.eax = R32(0x922EB4u);  // 001BA695 mov eax, [0x00922EB4]
+            Push(c, c.eax);  // 001BA69A push eax
+            Push(c, 0x764918AEu);  // 001BA69B push 0x764918AE
+            c.ecx = c.edi;  // 001BA6A0 mov ecx, edi
+            CallAt(c, 0x0011EA10, 0x001BA6A7);  // 001BA6A2 call 0x0011EA10
+        }
+        W32(c.eax, 0xC4A729A7u);  // 001BA6A7 mov dword ptr [eax], 0xC4A729A7
+        goto loc_001BA6EA;  // 001BA6AD jmp 0x001BA6EA
+    }
+    CallAt(c, 0x0011DB20, 0x001BA6B4);  // 001BA6AF call 0x0011DB20
+    c.edi = c.eax;  // 001BA6B4 mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001BA6B6 add esp, 0x04
+    if (c.edi == 0) {  // 001BA6BB jnz 0x001BA6C2
+        c.edi = 0x922E94u;  // 001BA6BD mov edi, 0x922E94
+    }
+    Push(c, 0x764918AEu);  // 001BA6C2 push 0x764918AE
+    c.ecx = c.edi;  // 001BA6C7 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001BA6CE);  // 001BA6C9 call 0x0011DB70
+    if (c.eax == 0) {  // 001BA6D0 jnz 0x001BA6E4
+        c.eax = R32(0x922EB4u);  // 001BA6D2 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001BA6D7 push eax
+        Push(c, 0x764918AEu);  // 001BA6D8 push 0x764918AE
+        c.ecx = c.edi;  // 001BA6DD mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001BA6E4);  // 001BA6DF call 0x0011EA10
+    }
+    W32(c.eax, 0xC028584Cu);  // 001BA6E4 mov dword ptr [eax], 0xC028584C
+loc_001BA6EA:
+    c.eax = R32(c.esp + 0x28u);  // 001BA6EA mov eax, [esp+0x28]
+    if (c.eax != 0) {  // 001BA6F0 jz 0x001BA712
+        c.edx = R32(0x8CD7DCu);  // 001BA6F2 mov edx, [0x008CD7DC]
+        Push(c, 0x0u);  // 001BA6F8 push 0x00
+        Push(c, 0x3F800000u);  // 001BA6FA push 0x3F800000
+        Push(c, 0x0u);  // 001BA6FF push 0x00
+        Push(c, 0x3F800000u);  // 001BA701 push 0x3F800000
+        Push(c, c.edx);  // 001BA706 push edx
+        Push(c, c.eax);  // 001BA707 push eax
+        Push(c, c.esi);  // 001BA708 push esi
+        CallAt(c, R32(0x9225C8u), 0x001BA70F);  // 001BA709 call [0x009225C8]
+        c.esp = c.esp + 0x1Cu;  // 001BA70F add esp, 0x1C
+    }
+    if (c.ebx != 0) {  // 001BA714 jz 0x001BA720
+        Push(c, c.esi);  // 001BA716 push esi
+        CallAt(c, R32(0x922700u), 0x001BA71D);  // 001BA717 call [0x00922700]
+        c.esp = c.esp + 0x4u;  // 001BA71D add esp, 0x04
+    }
+    c.edi = Pop(c);  // 001BA720 pop edi
+    c.esi = Pop(c);  // 001BA721 pop esi
+    c.ebx = Pop(c);  // 001BA722 pop ebx
+    return Ret(c);  // 001BA723 ret
+}
+
+// BroScr_ChatterGrenadeAttack (001C76A0): (self): the grenade attack chatter: ends on 0x7b4e7f7, the throw anim by
+// stance played, orient mode and a short wait, then the chatter string 0x8244e4 (0x1c70a0)
+void BroScr_ChatterGrenadeAttack(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, 0xFFFFFFFFu);  // 001C76A0 push 0xFFFFFFFF
+    Push(c, 0x3716A2u);  // 001C76A2 push 0x3716A2
+    c.eax = R32(c.fs_base);  // 001C76A7 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001C76AD push eax
+    W32(c.fs_base, c.esp);  // 001C76AE mov fs:[0x00000000], esp
+    Push(c, c.ecx);  // 001C76B5 push ecx
+    Push(c, c.esi);  // 001C76B6 push esi
+    c.esi = R32(c.esp + 0x18u);  // 001C76B7 mov esi, [esp+0x18]
+    Push(c, 0x7B4E7F7u);  // 001C76BB push 0x7B4E7F7
+    Push(c, c.esi);  // 001C76C0 push esi
+    CallAt(c, R32(0x922188u), 0x001C76C7);  // 001C76C1 call [0x00922188]
+    Push(c, c.esi);  // 001C76C7 push esi
+    CallAt(c, R32(0x922DC0u), 0x001C76CE);  // 001C76C8 call [0x00922DC0]
+    c.esp = c.esp + 0xCu;  // 001C76CE add esp, 0x0C
+    ua = c.eax; ub = 0x70B89A4u;
+    Push(c, 0x1u);  // 001C76D6 push 0x01
+    Push(c, 0x3F800000u);  // 001C76D8 push 0x3F800000
+    Push(c, 0x3E99999Au);  // 001C76DD push 0x3E99999A
+    Push(c, 0x3F800000u);  // 001C76E2 push 0x3F800000
+    if (ua == ub) {  // 001C76E7 jnz 0x001C76F8
+        c.eax = R32(0x8CD7DCu);  // 001C76E9 mov eax, [0x008CD7DC]
+        c.ecx = R32(0x8CF4A4u);  // 001C76EE mov ecx, [0x008CF4A4]
+        Push(c, c.eax);  // 001C76F4 push eax
+        Push(c, c.ecx);  // 001C76F5 push ecx
+        goto loc_001C7705;  // 001C76F6 jmp 0x001C7705
+    }
+    c.edx = R32(0x8CD7DCu);  // 001C76F8 mov edx, [0x008CD7DC]
+    c.eax = R32(0x8CE5BCu);  // 001C76FE mov eax, [0x008CE5BC]
+    Push(c, c.edx);  // 001C7703 push edx
+    Push(c, c.eax);  // 001C7704 push eax
+loc_001C7705:
+    Push(c, 0x59414211u);  // 001C7705 push 0x59414211
+    Push(c, c.esi);  // 001C770A push esi
+    CallAt(c, R32(0x9225E4u), 0x001C7711);  // 001C770B call [0x009225E4]
+    c.esp = c.esp + 0x20u;  // 001C7711 add esp, 0x20
+    Push(c, c.ecx);  // 001C7714 push ecx
+    c.eax = c.esp;  // 001C7715 mov eax, esp
+    W32(c.esp + 0x1Cu, c.esp);  // 001C7717 mov [esp+0x1C], esp
+    Push(c, c.ecx);  // 001C771B push ecx
+    W32(c.eax, 0x0u);  // 001C771C mov dword ptr [eax], 0x00
+    c.eax = c.esp;  // 001C7722 mov eax, esp
+    W32(c.eax, 0x0u);  // 001C7724 mov dword ptr [eax], 0x00
+    W32(c.esp + 0x20u, c.esp);  // 001C772A mov [esp+0x20], esp
+    c.eax = 0xE6A022D0u;  // 001C772E mov eax, 0xE6A022D0
+    Push(c, c.eax);  // 001C7733 push eax
+    c.ecx = 0x59414211u;  // 001C7734 mov ecx, 0x59414211
+    Push(c, c.ecx);  // 001C7739 push ecx
+    Push(c, c.ecx);  // 001C773A push ecx
+    c.eax = c.esp;  // 001C773B mov eax, esp
+    W32(c.esp + 0x2Cu, c.esp);  // 001C773D mov [esp+0x2C], esp
+    W32(c.eax, c.esi);  // 001C7741 mov [eax], esi
+    CallAt(c, 0x0011E650, 0x001C7748);  // 001C7743 call 0x0011E650
+    Push(c, c.esi);  // 001C7748 push esi
+    CallAt(c, R32(0x922728u), 0x001C774F);  // 001C7749 call [0x00922728]
+    c.esp = c.esp + 0x18u;  // 001C774F add esp, 0x18
+    Push(c, 0x83ADECu);  // 001C7752 push 0x83ADEC
+    c.ecx = c.esp + 0x1Cu;  // 001C7757 lea ecx, [esp+0x1C]
+    CallAt(c, 0x0011EB50, 0x001C7760);  // 001C775B call 0x0011EB50
+    Push(c, 0x0u);  // 001C7760 push 0x00
+    Push(c, 0x0u);  // 001C7762 push 0x00
+    c.ecx = c.esp + 0x20u;  // 001C7764 lea ecx, [esp+0x20]
+    Push(c, c.ecx);  // 001C7768 push ecx
+    Push(c, c.esi);  // 001C7769 push esi
+    W32(c.esp + 0x20u, 0x0u);  // 001C776A mov dword ptr [esp+0x20], 0x00
+    CallAt(c, R32(0x922740u), 0x001C7778);  // 001C7772 call [0x00922740]
+    c.esp = c.esp + 0x10u;  // 001C7778 add esp, 0x10
+    c.ecx = c.esp + 0x18u;  // 001C777B lea ecx, [esp+0x18]
+    W32(c.esp + 0x10u, 0xFFFFFFFFu);  // 001C777F mov dword ptr [esp+0x10], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001C778C);  // 001C7787 call 0x0011D640
+    Push(c, 0x3E4CCCCDu);  // 001C778C push 0x3E4CCCCD
+    CallAt(c, 0x0011E4F0, 0x001C7796);  // 001C7791 call 0x0011E4F0
+    c.esp = c.esp + 0x4u;  // 001C7796 add esp, 0x04
+    Push(c, 0x83ADDCu);  // 001C7799 push 0x83ADDC
+    c.ecx = c.esp + 0x8u;  // 001C779E lea ecx, [esp+0x08]
+    CallAt(c, 0x0011EB50, 0x001C77A7);  // 001C77A2 call 0x0011EB50
+    Push(c, 0x0u);  // 001C77A7 push 0x00
+    Push(c, 0x0u);  // 001C77A9 push 0x00
+    c.edx = c.esp + 0xCu;  // 001C77AB lea edx, [esp+0x0C]
+    Push(c, c.edx);  // 001C77AF push edx
+    Push(c, c.esi);  // 001C77B0 push esi
+    W32(c.esp + 0x20u, 0x1u);  // 001C77B1 mov dword ptr [esp+0x20], 0x01
+    CallAt(c, R32(0x922740u), 0x001C77BF);  // 001C77B9 call [0x00922740]
+    c.esp = c.esp + 0x10u;  // 001C77BF add esp, 0x10
+    c.ecx = c.esp + 0x4u;  // 001C77C2 lea ecx, [esp+0x04]
+    W32(c.esp + 0x10u, 0xFFFFFFFFu);  // 001C77C6 mov dword ptr [esp+0x10], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001C77D3);  // 001C77CE call 0x0011D640
+    Push(c, c.ecx);  // 001C77D3 push ecx
+    c.ecx = c.esp;  // 001C77D4 mov ecx, esp
+    W32(c.esp + 0x1Cu, c.esp);  // 001C77D6 mov [esp+0x1C], esp
+    Push(c, 0x8244E4u);  // 001C77DA push 0x8244E4
+    CallAt(c, 0x0011EB50, 0x001C77E4);  // 001C77DF call 0x0011EB50
+    Push(c, c.ecx);  // 001C77E4 push ecx
+    c.eax = c.esp;  // 001C77E5 mov eax, esp
+    W32(c.esp + 0x20u, c.esp);  // 001C77E7 mov [esp+0x20], esp
+    W32(c.eax, c.esi);  // 001C77EB mov [eax], esi
+    CallAt(c, 0x001C70A0, 0x001C77F2);  // 001C77ED call 0x001C70A0
+    c.esp = c.esp + 0x4u;  // 001C77F2 add esp, 0x04
+    c.eax = c.esp;  // 001C77F5 mov eax, esp
+    W32(c.esp + 0x1Cu, c.esp);  // 001C77F7 mov [esp+0x1C], esp
+    Push(c, c.ecx);  // 001C77FB push ecx
+    W32(c.eax, 0x0u);  // 001C77FC mov dword ptr [eax], 0x00
+    c.eax = c.esp;  // 001C7802 mov eax, esp
+    W32(c.esp + 0x20u, c.esp);  // 001C7804 mov [esp+0x20], esp
+    W32(c.eax, 0x0u);  // 001C7808 mov dword ptr [eax], 0x00
+    c.eax = 0x32AA25u;  // 001C780E mov eax, 0x32AA25
+    c.ecx = 0x59414211u;  // 001C7813 mov ecx, 0x59414211
+    Push(c, c.eax);  // 001C7818 push eax
+    Push(c, c.ecx);  // 001C7819 push ecx
+    Push(c, c.ecx);  // 001C781A push ecx
+    W32(c.esp + 0x2Cu, c.esp);  // 001C781B mov [esp+0x2C], esp
+    c.eax = c.esp;  // 001C781F mov eax, esp
+    W32(c.eax, c.esi);  // 001C7821 mov [eax], esi
+    CallAt(c, 0x0011E650, 0x001C7828);  // 001C7823 call 0x0011E650
+    Push(c, c.esi);  // 001C7828 push esi
+    CallAt(c, R32(0x922724u), 0x001C782F);  // 001C7829 call [0x00922724]
+    c.esp = c.esp + 0x14u;  // 001C782F add esp, 0x14
+    c.eax = c.esp;  // 001C7832 mov eax, esp
+    W32(c.esp + 0x1Cu, c.esp);  // 001C7834 mov [esp+0x1C], esp
+    Push(c, c.ecx);  // 001C7838 push ecx
+    W32(c.eax, 0x0u);  // 001C7839 mov dword ptr [eax], 0x00
+    c.eax = c.esp;  // 001C783F mov eax, esp
+    W32(c.eax, 0x0u);  // 001C7841 mov dword ptr [eax], 0x00
+    W32(c.esp + 0x20u, c.esp);  // 001C7847 mov [esp+0x20], esp
+    c.eax = 0xCAA6AA08u;  // 001C784B mov eax, 0xCAA6AA08
+    Push(c, c.eax);  // 001C7850 push eax
+    c.ecx = 0x59414211u;  // 001C7851 mov ecx, 0x59414211
+    Push(c, c.ecx);  // 001C7856 push ecx
+    Push(c, c.ecx);  // 001C7857 push ecx
+    c.eax = c.esp;  // 001C7858 mov eax, esp
+    W32(c.esp + 0x2Cu, c.esp);  // 001C785A mov [esp+0x2C], esp
+    W32(c.eax, c.esi);  // 001C785E mov [eax], esi
+    CallAt(c, 0x0011E650, 0x001C7865);  // 001C7860 call 0x0011E650
+    c.ecx = R32(c.esp + 0x1Cu);  // 001C7865 mov ecx, [esp+0x1C]
+    c.esp = c.esp + 0x14u;  // 001C7869 add esp, 0x14
+    W32(c.fs_base, c.ecx);  // 001C786C mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001C7873 pop esi
+    c.esp = c.esp + 0x10u;  // 001C7874 add esp, 0x10
+    return Ret(c);  // 001C7877 ret
+}
+
+// BroScr_PlayStepSounds (001A2510): (self): the step sounds: the anim refreshed and field 0xccee5c1, then four random
+// waits each playing the step sound strings 0x825b98 and 0x825b8c ([0x9221dc])
+void BroScr_PlayStepSounds(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001A2510 push 0xFFFFFFFF
+    Push(c, 0x37001Au);  // 001A2512 push 0x37001A
+    c.eax = R32(c.fs_base);  // 001A2517 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001A251D push eax
+    W32(c.fs_base, c.esp);  // 001A251E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 001A2525 sub esp, 0x08
+    Push(c, c.esi);  // 001A2528 push esi
+    c.esi = R32(c.esp + 0x1Cu);  // 001A2529 mov esi, [esp+0x1C]
+    Push(c, c.edi);  // 001A252D push edi
+    c.eax = 0x1C6CEu;  // 001A252E mov eax, 0x1C6CE
+    Push(c, c.eax);  // 001A2533 push eax
+    c.ecx = 0x70B89A4u;  // 001A2534 mov ecx, 0x70B89A4
+    Push(c, c.ecx);  // 001A2539 push ecx
+    Push(c, c.ecx);  // 001A253A push ecx
+    c.eax = c.esp;  // 001A253B mov eax, esp
+    W32(c.esp + 0x14u, c.esp);  // 001A253D mov [esp+0x14], esp
+    W32(c.eax, c.esi);  // 001A2541 mov [eax], esi
+    CallAt(c, 0x001A00C0, 0x001A2548);  // 001A2543 call 0x001A00C0
+    Push(c, c.esi);  // 001A2548 push esi
+    CallAt(c, 0x0011DB20, 0x001A254E);  // 001A2549 call 0x0011DB20
+    c.edi = c.eax;  // 001A254E mov edi, eax
+    c.esp = c.esp + 0x10u;  // 001A2550 add esp, 0x10
+    if (c.edi == 0) {  // 001A2555 jnz 0x001A255C
+        c.edi = 0x922E94u;  // 001A2557 mov edi, 0x922E94
+    }
+    Push(c, 0xCCEE5C1u);  // 001A255C push 0xCCEE5C1
+    c.ecx = c.edi;  // 001A2561 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001A2568);  // 001A2563 call 0x0011DB70
+    if (c.eax == 0) {  // 001A256A jnz 0x001A257E
+        c.eax = R32(0x922EB4u);  // 001A256C mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001A2571 push eax
+        Push(c, 0xCCEE5C1u);  // 001A2572 push 0xCCEE5C1
+        c.ecx = c.edi;  // 001A2577 mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001A257E);  // 001A2579 call 0x0011EA10
+    }
+    Push(c, 0x70B89A4u);  // 001A257E push 0x70B89A4
+    Push(c, c.esi);  // 001A2583 push esi
+    W32(c.eax, 0x1C6CEu);  // 001A2584 mov dword ptr [eax], 0x1C6CE
+    CallAt(c, R32(0x922DC4u), 0x001A2590);  // 001A258A call [0x00922DC4]
+    Push(c, 0x3F333333u);  // 001A2590 push 0x3F333333
+    CallAt(c, R32(0x922230u), 0x001A259B);  // 001A2595 call [0x00922230]
+    FstpF_a2_r7(c, c.esp + 0x2Cu);  // 001A259B fstp [esp+0x2C]
+    c.eax = R32(c.esp + 0x2Cu);  // 001A259F mov eax, [esp+0x2C]
+    Push(c, c.eax);  // 001A25A3 push eax
+    CallAt(c, 0x0011E4F0, 0x001A25A9);  // 001A25A4 call 0x0011E4F0
+    c.esp = c.esp + 0x10u;  // 001A25A9 add esp, 0x10
+    Push(c, 0x825B98u);  // 001A25AC push 0x825B98
+    c.ecx = c.esp + 0xCu;  // 001A25B1 lea ecx, [esp+0x0C]
+    CallAt(c, 0x0011EB50, 0x001A25BA);  // 001A25B5 call 0x0011EB50
+    Push(c, 0x0u);  // 001A25BA push 0x00
+    Push(c, 0x0u);  // 001A25BC push 0x00
+    Push(c, 0x0u);  // 001A25BE push 0x00
+    c.ecx = c.esp + 0x14u;  // 001A25C0 lea ecx, [esp+0x14]
+    Push(c, c.ecx);  // 001A25C4 push ecx
+    Push(c, c.esi);  // 001A25C5 push esi
+    W32(c.esp + 0x2Cu, 0x0u);  // 001A25C6 mov dword ptr [esp+0x2C], 0x00
+    CallAt(c, R32(0x9221DCu), 0x001A25D4);  // 001A25CE call [0x009221DC]
+    c.edi = c.edi | 0xFFFFFFFFu;  // 001A25D4 or edi, 0xFFFFFFFF
+    c.esp = c.esp + 0x14u;  // 001A25D7 add esp, 0x14
+    c.ecx = c.esp + 0x8u;  // 001A25DA lea ecx, [esp+0x08]
+    W32(c.esp + 0x18u, c.edi);  // 001A25DE mov [esp+0x18], edi
+    CallAt(c, 0x0011D640, 0x001A25E7);  // 001A25E2 call 0x0011D640
+    Push(c, 0x3F333333u);  // 001A25E7 push 0x3F333333
+    CallAt(c, R32(0x922230u), 0x001A25F2);  // 001A25EC call [0x00922230]
+    FstpF_a2_r7(c, c.esp + 0x24u);  // 001A25F2 fstp [esp+0x24]
+    c.edx = R32(c.esp + 0x24u);  // 001A25F6 mov edx, [esp+0x24]
+    Push(c, c.edx);  // 001A25FA push edx
+    CallAt(c, 0x0011E4F0, 0x001A2600);  // 001A25FB call 0x0011E4F0
+    c.esp = c.esp + 0x8u;  // 001A2600 add esp, 0x08
+    Push(c, 0x825B8Cu);  // 001A2603 push 0x825B8C
+    c.ecx = c.esp + 0xCu;  // 001A2608 lea ecx, [esp+0x0C]
+    CallAt(c, 0x0011EB50, 0x001A2611);  // 001A260C call 0x0011EB50
+    Push(c, 0x0u);  // 001A2611 push 0x00
+    Push(c, 0x0u);  // 001A2613 push 0x00
+    Push(c, 0x0u);  // 001A2615 push 0x00
+    c.eax = c.esp + 0x14u;  // 001A2617 lea eax, [esp+0x14]
+    Push(c, c.eax);  // 001A261B push eax
+    Push(c, c.esi);  // 001A261C push esi
+    W32(c.esp + 0x2Cu, 0x1u);  // 001A261D mov dword ptr [esp+0x2C], 0x01
+    CallAt(c, R32(0x9221DCu), 0x001A262B);  // 001A2625 call [0x009221DC]
+    c.esp = c.esp + 0x14u;  // 001A262B add esp, 0x14
+    c.ecx = c.esp + 0x8u;  // 001A262E lea ecx, [esp+0x08]
+    W32(c.esp + 0x18u, c.edi);  // 001A2632 mov [esp+0x18], edi
+    CallAt(c, 0x0011D640, 0x001A263B);  // 001A2636 call 0x0011D640
+    Push(c, 0x3F333333u);  // 001A263B push 0x3F333333
+    CallAt(c, R32(0x922230u), 0x001A2646);  // 001A2640 call [0x00922230]
+    FstpF_a2_r7(c, c.esp + 0x24u);  // 001A2646 fstp [esp+0x24]
+    c.ecx = R32(c.esp + 0x24u);  // 001A264A mov ecx, [esp+0x24]
+    Push(c, c.ecx);  // 001A264E push ecx
+    CallAt(c, 0x0011E4F0, 0x001A2654);  // 001A264F call 0x0011E4F0
+    c.esp = c.esp + 0x8u;  // 001A2654 add esp, 0x08
+    Push(c, 0x825B98u);  // 001A2657 push 0x825B98
+    c.ecx = c.esp + 0xCu;  // 001A265C lea ecx, [esp+0x0C]
+    CallAt(c, 0x0011EB50, 0x001A2665);  // 001A2660 call 0x0011EB50
+    Push(c, 0x0u);  // 001A2665 push 0x00
+    Push(c, 0x0u);  // 001A2667 push 0x00
+    Push(c, 0x0u);  // 001A2669 push 0x00
+    c.edx = c.esp + 0x14u;  // 001A266B lea edx, [esp+0x14]
+    Push(c, c.edx);  // 001A266F push edx
+    Push(c, c.esi);  // 001A2670 push esi
+    W32(c.esp + 0x2Cu, 0x2u);  // 001A2671 mov dword ptr [esp+0x2C], 0x02
+    CallAt(c, R32(0x9221DCu), 0x001A267F);  // 001A2679 call [0x009221DC]
+    c.esp = c.esp + 0x14u;  // 001A267F add esp, 0x14
+    c.ecx = c.esp + 0x8u;  // 001A2682 lea ecx, [esp+0x08]
+    W32(c.esp + 0x18u, c.edi);  // 001A2686 mov [esp+0x18], edi
+    CallAt(c, 0x0011D640, 0x001A268F);  // 001A268A call 0x0011D640
+    Push(c, 0x3F333333u);  // 001A268F push 0x3F333333
+    CallAt(c, R32(0x922230u), 0x001A269A);  // 001A2694 call [0x00922230]
+    FstpF_a2_r7(c, c.esp + 0x24u);  // 001A269A fstp [esp+0x24]
+    c.eax = R32(c.esp + 0x24u);  // 001A269E mov eax, [esp+0x24]
+    Push(c, c.eax);  // 001A26A2 push eax
+    CallAt(c, 0x0011E4F0, 0x001A26A8);  // 001A26A3 call 0x0011E4F0
+    c.esp = c.esp + 0x8u;  // 001A26A8 add esp, 0x08
+    Push(c, 0x825B8Cu);  // 001A26AB push 0x825B8C
+    c.ecx = c.esp + 0x10u;  // 001A26B0 lea ecx, [esp+0x10]
+    CallAt(c, 0x0011EB50, 0x001A26B9);  // 001A26B4 call 0x0011EB50
+    Push(c, 0x0u);  // 001A26B9 push 0x00
+    Push(c, 0x0u);  // 001A26BB push 0x00
+    Push(c, 0x0u);  // 001A26BD push 0x00
+    c.ecx = c.esp + 0x18u;  // 001A26BF lea ecx, [esp+0x18]
+    Push(c, c.ecx);  // 001A26C3 push ecx
+    Push(c, c.esi);  // 001A26C4 push esi
+    W32(c.esp + 0x2Cu, 0x3u);  // 001A26C5 mov dword ptr [esp+0x2C], 0x03
+    CallAt(c, R32(0x9221DCu), 0x001A26D3);  // 001A26CD call [0x009221DC]
+    c.esp = c.esp + 0x14u;  // 001A26D3 add esp, 0x14
+    c.ecx = c.esp + 0xCu;  // 001A26D6 lea ecx, [esp+0x0C]
+    W32(c.esp + 0x18u, c.edi);  // 001A26DA mov [esp+0x18], edi
+    CallAt(c, 0x0011D640, 0x001A26E3);  // 001A26DE call 0x0011D640
+    Push(c, 0x3F800000u);  // 001A26E3 push 0x3F800000
+    CallAt(c, 0x0011E4F0, 0x001A26ED);  // 001A26E8 call 0x0011E4F0
+    c.ecx = R32(c.esp + 0x14u);  // 001A26ED mov ecx, [esp+0x14]
+    c.esp = c.esp + 0x4u;  // 001A26F1 add esp, 0x04
+    c.edi = Pop(c);  // 001A26F4 pop edi
+    W32(c.fs_base, c.ecx);  // 001A26F5 mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001A26FC pop esi
+    c.esp = c.esp + 0x14u;  // 001A26FD add esp, 0x14
+    return Ret(c);  // 001A2700 ret
+}
+
+// BroScr_MeleePair_Relink (001B2C80): (a, b): the melee pair relinked: the old pair cleared (0x1943b0, 0x1a1aa0,
+// 0x18f600) and field 0x236fc839 removed, errors (0x825ee0) when either is in a pair
+void BroScr_MeleePair_Relink(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(c.esp + 0xCu);  // 001B2C80 mov eax, [esp+0x0C]
+    c.esp = c.esp - 0x8u;  // 001B2C84 sub esp, 0x08
+    Push(c, c.esi);  // 001B2C87 push esi
+    Push(c, c.edi);  // 001B2C88 push edi
+    Push(c, c.eax);  // 001B2C89 push eax
+    CallAt(c, R32(0x922214u), 0x001B2C90);  // 001B2C8A call [0x00922214]
+    c.esp = c.esp + 0x4u;  // 001B2C90 add esp, 0x04
+    if (c.eax == 0) goto loc_001B2D80;  // 001B2C95 jz 0x001B2D80
+    c.esi = R32(c.esp + 0x18u);  // 001B2C9B mov esi, [esp+0x18]
+    Push(c, c.ecx);  // 001B2C9F push ecx
+    c.eax = c.esp;  // 001B2CA0 mov eax, esp
+    c.ecx = c.esp + 0xFu;  // 001B2CA2 lea ecx, [esp+0x0F]
+    W32(c.esp + 0x10u, c.esp);  // 001B2CA6 mov [esp+0x10], esp
+    Push(c, c.ecx);  // 001B2CAA push ecx
+    W32(c.eax, c.esi);  // 001B2CAB mov [eax], esi
+    CallAt(c, 0x00194400, 0x001B2CB2);  // 001B2CAD call 0x00194400
+    SetLow8(c.eax, uint32_t(R8(c.eax)));  // 001B2CB2 mov al, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001B2CB4 add esp, 0x08
+    if ((c.eax & 0xFF) == 0) goto loc_001B2D16;  // 001B2CB9 jz 0x001B2D16
+    Push(c, c.ecx);  // 001B2CBB push ecx
+    c.eax = c.esp;  // 001B2CBC mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 001B2CBE mov [esp+0x10], esp
+    W32(c.eax, c.esi);  // 001B2CC2 mov [eax], esi
+    CallAt(c, 0x001943B0, 0x001B2CC9);  // 001B2CC4 call 0x001943B0
+    c.edx = R32(c.eax);  // 001B2CC9 mov edx, [eax]
+    c.ecx = c.esp;  // 001B2CCB mov ecx, esp
+    W32(c.esp + 0x10u, c.esp);  // 001B2CCD mov [esp+0x10], esp
+    Push(c, c.ecx);  // 001B2CD1 push ecx
+    c.eax = c.esp;  // 001B2CD2 mov eax, esp
+    W32(c.ecx, c.edx);  // 001B2CD4 mov [ecx], edx
+    W32(c.esp + 0x14u, c.esp);  // 001B2CD6 mov [esp+0x14], esp
+    W32(c.eax, c.esi);  // 001B2CDA mov [eax], esi
+    CallAt(c, 0x001A1AA0, 0x001B2CE1);  // 001B2CDC call 0x001A1AA0
+    c.esp = c.esp + 0x4u;  // 001B2CE1 add esp, 0x04
+    c.eax = c.esp;  // 001B2CE4 mov eax, esp
+    W32(c.eax, c.esi);  // 001B2CE6 mov [eax], esi
+    c.eax = c.esp + 0xFu;  // 001B2CE8 lea eax, [esp+0x0F]
+    W32(c.esp + 0x10u, c.esp);  // 001B2CEC mov [esp+0x10], esp
+    Push(c, c.eax);  // 001B2CF0 push eax
+    CallAt(c, 0x00194400, 0x001B2CF6);  // 001B2CF1 call 0x00194400
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001B2CF6 mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001B2CF8 add esp, 0x08
+    if ((c.ecx & 0xFF) == 0) goto loc_001B2D16;  // 001B2CFD jz 0x001B2D16
+    Push(c, 0x825EE0u);  // 001B2CFF push 0x825EE0
+    c.ecx = c.esp + 0x10u;  // 001B2D04 lea ecx, [esp+0x10]
+    CallAt(c, 0x0011EB50, 0x001B2D0D);  // 001B2D08 call 0x0011EB50
+    c.ecx = c.esp + 0xCu;  // 001B2D0D lea ecx, [esp+0x0C]
+    CallAt(c, 0x0011D640, 0x001B2D16);  // 001B2D11 call 0x0011D640
+loc_001B2D16:
+    Push(c, c.ecx);  // 001B2D16 push ecx
+    c.ecx = R32(c.esp + 0x20u);  // 001B2D17 mov ecx, [esp+0x20]
+    c.eax = c.esp;  // 001B2D1B mov eax, esp
+    c.edx = c.esp + 0xFu;  // 001B2D1D lea edx, [esp+0x0F]
+    W32(c.esp + 0x10u, c.esp);  // 001B2D21 mov [esp+0x10], esp
+    Push(c, c.edx);  // 001B2D25 push edx
+    W32(c.eax, c.ecx);  // 001B2D26 mov [eax], ecx
+    CallAt(c, 0x0018F650, 0x001B2D2D);  // 001B2D28 call 0x0018F650
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001B2D2D mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001B2D2F add esp, 0x08
+    ua = (c.ecx & 0xFF);
+    Push(c, c.ecx);  // 001B2D34 push ecx
+    c.eax = c.esp;  // 001B2D35 mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 001B2D37 mov [esp+0x10], esp
+    if (ua == 0) goto loc_001B2DA2;  // 001B2D3B jz 0x001B2DA2
+    c.ecx = R32(c.esp + 0x20u);  // 001B2D3D mov ecx, [esp+0x20]
+    W32(c.eax, c.ecx);  // 001B2D41 mov [eax], ecx
+    CallAt(c, 0x0018F600, 0x001B2D48);  // 001B2D43 call 0x0018F600
+    c.edi = R32(c.eax);  // 001B2D48 mov edi, [eax]
+    c.eax = c.esp;  // 001B2D4A mov eax, esp
+    c.edx = c.esp + 0xFu;  // 001B2D4C lea edx, [esp+0x0F]
+    W32(c.esp + 0x10u, c.esp);  // 001B2D50 mov [esp+0x10], esp
+    Push(c, c.edx);  // 001B2D54 push edx
+    W32(c.eax, c.edi);  // 001B2D55 mov [eax], edi
+    CallAt(c, 0x00194400, 0x001B2D5C);  // 001B2D57 call 0x00194400
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001B2D5C mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001B2D5E add esp, 0x08
+    if ((c.ecx & 0xFF) == 0) goto loc_001B2D8D;  // 001B2D63 jz 0x001B2D8D
+    Push(c, c.ecx);  // 001B2D65 push ecx
+    c.eax = c.esp;  // 001B2D66 mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 001B2D68 mov [esp+0x10], esp
+    W32(c.eax, c.edi);  // 001B2D6C mov [eax], edi
+    CallAt(c, 0x001943B0, 0x001B2D73);  // 001B2D6E call 0x001943B0
+    c.eax = R32(c.eax);  // 001B2D73 mov eax, [eax]
+    c.ecx = R32(c.esp + 0x20u);  // 001B2D75 mov ecx, [esp+0x20]
+    c.esp = c.esp + 0x4u;  // 001B2D79 add esp, 0x04
+    if (c.eax != c.ecx) goto loc_001B2D8D;  // 001B2D7E jnz 0x001B2D8D
+loc_001B2D80:
+    c.eax = R32(c.esp + 0x14u);  // 001B2D80 mov eax, [esp+0x14]
+    W8(c.eax, uint8_t(0x0u));  // 001B2D84 mov byte ptr [eax], 0x00
+    c.edi = Pop(c);  // 001B2D87 pop edi
+    c.esi = Pop(c);  // 001B2D88 pop esi
+    c.esp = c.esp + 0x8u;  // 001B2D89 add esp, 0x08
+    return Ret(c);  // 001B2D8C ret
+loc_001B2D8D:
+    Push(c, 0x236FC839u);  // 001B2D8D push 0x236FC839
+    c.ecx = c.esp + 0x20u;  // 001B2D92 lea ecx, [esp+0x20]
+    CallAt(c, 0x0011EB30, 0x001B2D9B);  // 001B2D96 call 0x0011EB30
+    Push(c, c.ecx);  // 001B2D9B push ecx
+    W32(c.esp + 0x10u, c.esp);  // 001B2D9C mov [esp+0x10], esp
+    c.eax = c.esp;  // 001B2DA0 mov eax, esp
+loc_001B2DA2:
+    c.ecx = c.esp + 0xFu;  // 001B2DA2 lea ecx, [esp+0x0F]
+    Push(c, c.ecx);  // 001B2DA6 push ecx
+    W32(c.eax, c.esi);  // 001B2DA7 mov [eax], esi
+    CallAt(c, 0x00194400, 0x001B2DAE);  // 001B2DA9 call 0x00194400
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001B2DAE mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001B2DB0 add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) {  // 001B2DB5 jz 0x001B2DCE
+        c.ecx = c.esp + 0xCu;  // 001B2DB7 lea ecx, [esp+0x0C]
+        Push(c, 0x825EE0u);  // 001B2DBB push 0x825EE0
+        CallAt(c, 0x0011EB50, 0x001B2DC5);  // 001B2DC0 call 0x0011EB50
+        c.ecx = c.esp + 0xCu;  // 001B2DC5 lea ecx, [esp+0x0C]
+        CallAt(c, 0x0011D640, 0x001B2DCE);  // 001B2DC9 call 0x0011D640
+    }
+    c.edx = R32(c.esp + 0x1Cu);  // 001B2DCE mov edx, [esp+0x1C]
+    Push(c, c.ecx);  // 001B2DD2 push ecx
+    c.eax = c.esp;  // 001B2DD3 mov eax, esp
+    W32(c.eax, c.edx);  // 001B2DD5 mov [eax], edx
+    c.eax = c.esp + 0xFu;  // 001B2DD7 lea eax, [esp+0x0F]
+    W32(c.esp + 0x10u, c.esp);  // 001B2DDB mov [esp+0x10], esp
+    Push(c, c.eax);  // 001B2DDF push eax
+    CallAt(c, 0x0018F650, 0x001B2DE5);  // 001B2DE0 call 0x0018F650
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001B2DE5 mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001B2DE7 add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) {  // 001B2DEC jz 0x001B2E05
+        c.ecx = c.esp + 0xCu;  // 001B2DEE lea ecx, [esp+0x0C]
+        Push(c, 0x825EE0u);  // 001B2DF2 push 0x825EE0
+        CallAt(c, 0x0011EB50, 0x001B2DFC);  // 001B2DF7 call 0x0011EB50
+        c.ecx = c.esp + 0xCu;  // 001B2DFC lea ecx, [esp+0x0C]
+        CallAt(c, 0x0011D640, 0x001B2E05);  // 001B2E00 call 0x0011D640
+    }
+    c.eax = R32(c.esp + 0x14u);  // 001B2E05 mov eax, [esp+0x14]
+    c.edi = Pop(c);  // 001B2E09 pop edi
+    W8(c.eax, uint8_t(0x1u));  // 001B2E0A mov byte ptr [eax], 0x01
+    c.esi = Pop(c);  // 001B2E0D pop esi
+    c.esp = c.esp + 0x8u;  // 001B2E0E add esp, 0x08
+    return Ret(c);  // 001B2E11 ret
+}
+
+// BroScr_Mg30calAnimTree (0019CFC0): (self): the mg anim tree: the turret anim tree set ([0x9225f0]), field 0xabc1df0a
+// raised, the turret used (0x192ac0), then the field lowered and the tree cleared ([0x9225f4])
+void BroScr_Mg30calAnimTree(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 0019CFC0 push 0xFFFFFFFF
+    Push(c, 0x36FEE7u);  // 0019CFC2 push 0x36FEE7
+    c.eax = R32(c.fs_base);  // 0019CFC7 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 0019CFCD push eax
+    W32(c.fs_base, c.esp);  // 0019CFCE mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 0019CFD5 sub esp, 0x08
+    Push(c, c.esi);  // 0019CFD8 push esi
+    Push(c, 0x825DE0u);  // 0019CFD9 push 0x825DE0
+    c.ecx = c.esp + 0xCu;  // 0019CFDE lea ecx, [esp+0x0C]
+    CallAt(c, 0x0011EB50, 0x0019CFE7);  // 0019CFE2 call 0x0011EB50
+    c.ecx = R32(c.esp + 0x1Cu);  // 0019CFE7 mov ecx, [esp+0x1C]
+    c.eax = c.esp + 0x8u;  // 0019CFEB lea eax, [esp+0x08]
+    Push(c, c.eax);  // 0019CFEF push eax
+    Push(c, c.ecx);  // 0019CFF0 push ecx
+    W32(c.esp + 0x1Cu, 0x0u);  // 0019CFF1 mov dword ptr [esp+0x1C], 0x00
+    CallAt(c, R32(0x9225F0u), 0x0019CFFF);  // 0019CFF9 call [0x009225F0]
+    c.esp = c.esp + 0x8u;  // 0019CFFF add esp, 0x08
+    c.ecx = c.esp + 0x8u;  // 0019D002 lea ecx, [esp+0x08]
+    W32(c.esp + 0x14u, 0xFFFFFFFFu);  // 0019D006 mov dword ptr [esp+0x14], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x0019D013);  // 0019D00E call 0x0011D640
+    c.edx = R32(c.esp + 0x1Cu);  // 0019D013 mov edx, [esp+0x1C]
+    Push(c, c.ecx);  // 0019D017 push ecx
+    c.eax = c.esp;  // 0019D018 mov eax, esp
+    W32(c.eax, c.edx);  // 0019D01A mov [eax], edx
+    c.eax = c.esp + 0xBu;  // 0019D01C lea eax, [esp+0x0B]
+    W32(c.esp + 0xCu, c.esp);  // 0019D020 mov [esp+0x0C], esp
+    Push(c, c.eax);  // 0019D024 push eax
+    CallAt(c, 0x00192AC0, 0x0019D02A);  // 0019D025 call 0x00192AC0
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0019D02A mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 0019D02C add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) {  // 0019D031 jz 0x0019D071
+        c.ecx = R32(c.esp + 0x1Cu);  // 0019D033 mov ecx, [esp+0x1C]
+        Push(c, c.ecx);  // 0019D037 push ecx
+        CallAt(c, 0x0011DB20, 0x0019D03D);  // 0019D038 call 0x0011DB20
+        c.esi = c.eax;  // 0019D03D mov esi, eax
+        c.esp = c.esp + 0x4u;  // 0019D03F add esp, 0x04
+        if (c.esi == 0) {  // 0019D044 jnz 0x0019D04B
+            c.esi = 0x922E94u;  // 0019D046 mov esi, 0x922E94
+        }
+        Push(c, 0xABC1DF0Au);  // 0019D04B push 0xABC1DF0A
+        c.ecx = c.esi;  // 0019D050 mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x0019D057);  // 0019D052 call 0x0011DB70
+        if (c.eax == 0) {  // 0019D059 jnz 0x0019D06D
+            c.eax = R32(0x922EC0u);  // 0019D05B mov eax, [0x00922EC0]
+            Push(c, c.eax);  // 0019D060 push eax
+            Push(c, 0xABC1DF0Au);  // 0019D061 push 0xABC1DF0A
+            c.ecx = c.esi;  // 0019D066 mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x0019D06D);  // 0019D068 call 0x0011EA10
+        }
+        W32(c.eax, R32(c.eax) + 1u);  // 0019D06D inc [eax]
+        goto loc_0019D0B1;  // 0019D06F jmp 0x0019D0B1
+    }
+    c.edx = R32(c.esp + 0x1Cu);  // 0019D071 mov edx, [esp+0x1C]
+    Push(c, c.edx);  // 0019D075 push edx
+    CallAt(c, 0x0011DB20, 0x0019D07B);  // 0019D076 call 0x0011DB20
+    c.esi = c.eax;  // 0019D07B mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0019D07D add esp, 0x04
+    if (c.esi == 0) {  // 0019D082 jnz 0x0019D089
+        c.esi = 0x922E94u;  // 0019D084 mov esi, 0x922E94
+    }
+    Push(c, 0xABC1DF0Au);  // 0019D089 push 0xABC1DF0A
+    c.ecx = c.esi;  // 0019D08E mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0019D095);  // 0019D090 call 0x0011DB70
+    if (c.eax == 0) {  // 0019D097 jnz 0x0019D0AB
+        c.eax = R32(0x922EC0u);  // 0019D099 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0019D09E push eax
+        Push(c, 0xABC1DF0Au);  // 0019D09F push 0xABC1DF0A
+        c.ecx = c.esi;  // 0019D0A4 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0019D0AB);  // 0019D0A6 call 0x0011EA10
+    }
+    W32(c.eax, 0x0u);  // 0019D0AB mov dword ptr [eax], 0x00
+loc_0019D0B1:
+    c.eax = 0x7B4E7F7u;  // 0019D0B1 mov eax, 0x7B4E7F7
+    Push(c, c.eax);  // 0019D0B6 push eax
+    Push(c, c.ecx);  // 0019D0B7 push ecx
+    c.ecx = R32(c.esp + 0x28u);  // 0019D0B8 mov ecx, [esp+0x28]
+    c.eax = c.esp;  // 0019D0BC mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 0019D0BE mov [esp+0x10], esp
+    W32(c.eax, c.ecx);  // 0019D0C2 mov [eax], ecx
+    CallAt(c, 0x0011E570, 0x0019D0C9);  // 0019D0C4 call 0x0011E570
+    c.edx = R32(c.esp + 0x24u);  // 0019D0C9 mov edx, [esp+0x24]
+    Push(c, c.edx);  // 0019D0CD push edx
+    CallAt(c, 0x0011DB20, 0x0019D0D3);  // 0019D0CE call 0x0011DB20
+    c.esi = c.eax;  // 0019D0D3 mov esi, eax
+    c.esp = c.esp + 0xCu;  // 0019D0D5 add esp, 0x0C
+    if (c.esi == 0) {  // 0019D0DA jnz 0x0019D0E1
+        c.esi = 0x922E94u;  // 0019D0DC mov esi, 0x922E94
+    }
+    Push(c, 0xABC1DF0Au);  // 0019D0E1 push 0xABC1DF0A
+    c.ecx = c.esi;  // 0019D0E6 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0019D0ED);  // 0019D0E8 call 0x0011DB70
+    if (c.eax == 0) {  // 0019D0EF jnz 0x0019D103
+        c.eax = R32(0x922EC0u);  // 0019D0F1 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0019D0F6 push eax
+        Push(c, 0xABC1DF0Au);  // 0019D0F7 push 0xABC1DF0A
+        c.ecx = c.esi;  // 0019D0FC mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0019D103);  // 0019D0FE call 0x0011EA10
+    }
+    if (R32(c.eax) != 0x0u) {  // 0019D106 jz 0x0019D154
+        c.eax = R32(c.esp + 0x1Cu);  // 0019D108 mov eax, [esp+0x1C]
+        Push(c, c.eax);  // 0019D10C push eax
+        CallAt(c, 0x0011DB20, 0x0019D112);  // 0019D10D call 0x0011DB20
+        c.esi = c.eax;  // 0019D112 mov esi, eax
+        c.esp = c.esp + 0x4u;  // 0019D114 add esp, 0x04
+        if (c.esi == 0) {  // 0019D119 jnz 0x0019D120
+            c.esi = 0x922E94u;  // 0019D11B mov esi, 0x922E94
+        }
+        Push(c, 0xABC1DF0Au);  // 0019D120 push 0xABC1DF0A
+        c.ecx = c.esi;  // 0019D125 mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x0019D12C);  // 0019D127 call 0x0011DB70
+        if (c.eax == 0) {  // 0019D12E jnz 0x0019D142
+            c.eax = R32(0x922EC0u);  // 0019D130 mov eax, [0x00922EC0]
+            Push(c, c.eax);  // 0019D135 push eax
+            Push(c, 0xABC1DF0Au);  // 0019D136 push 0xABC1DF0A
+            c.ecx = c.esi;  // 0019D13B mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x0019D142);  // 0019D13D call 0x0011EA10
+        }
+        W32(c.eax, R32(c.eax) - 1u);  // 0019D142 dec [eax]
+        c.ecx = R32(c.esp + 0xCu);  // 0019D144 mov ecx, [esp+0x0C]
+        W32(c.fs_base, c.ecx);  // 0019D148 mov fs:[0x00000000], ecx
+        c.esi = Pop(c);  // 0019D14F pop esi
+        c.esp = c.esp + 0x14u;  // 0019D150 add esp, 0x14
+        return Ret(c);  // 0019D153 ret
+    }
+    Push(c, 0xABC1DF0Au);  // 0019D154 push 0xABC1DF0A
+    c.ecx = c.esp + 0x20u;  // 0019D159 lea ecx, [esp+0x20]
+    CallAt(c, 0x0011EB30, 0x0019D162);  // 0019D15D call 0x0011EB30
+    c.ecx = R32(c.esp + 0x1Cu);  // 0019D162 mov ecx, [esp+0x1C]
+    Push(c, c.ecx);  // 0019D166 push ecx
+    CallAt(c, R32(0x9225F4u), 0x0019D16D);  // 0019D167 call [0x009225F4]
+    c.ecx = R32(c.esp + 0x10u);  // 0019D16D mov ecx, [esp+0x10]
+    c.esp = c.esp + 0x4u;  // 0019D171 add esp, 0x04
+    W32(c.fs_base, c.ecx);  // 0019D174 mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 0019D17B pop esi
+    c.esp = c.esp + 0x14u;  // 0019D17C add esp, 0x14
+    return Ret(c);  // 0019D17F ret
+}
+
+// BroScr_Mg42AnimTree (0019F390): (self): the mg anim tree: the turret anim tree set ([0x9225f0]), field 0xabc1df0a
+// raised, the turret used (0x192ac0), then the field lowered and the tree cleared ([0x9225f4])
+void BroScr_Mg42AnimTree(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 0019F390 push 0xFFFFFFFF
+    Push(c, 0x36FFAAu);  // 0019F392 push 0x36FFAA
+    c.eax = R32(c.fs_base);  // 0019F397 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 0019F39D push eax
+    W32(c.fs_base, c.esp);  // 0019F39E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 0019F3A5 sub esp, 0x08
+    Push(c, c.esi);  // 0019F3A8 push esi
+    Push(c, 0x7F49A8u);  // 0019F3A9 push 0x7F49A8
+    c.ecx = c.esp + 0xCu;  // 0019F3AE lea ecx, [esp+0x0C]
+    CallAt(c, 0x0011EB50, 0x0019F3B7);  // 0019F3B2 call 0x0011EB50
+    c.ecx = R32(c.esp + 0x1Cu);  // 0019F3B7 mov ecx, [esp+0x1C]
+    c.eax = c.esp + 0x8u;  // 0019F3BB lea eax, [esp+0x08]
+    Push(c, c.eax);  // 0019F3BF push eax
+    Push(c, c.ecx);  // 0019F3C0 push ecx
+    W32(c.esp + 0x1Cu, 0x0u);  // 0019F3C1 mov dword ptr [esp+0x1C], 0x00
+    CallAt(c, R32(0x9225F0u), 0x0019F3CF);  // 0019F3C9 call [0x009225F0]
+    c.esp = c.esp + 0x8u;  // 0019F3CF add esp, 0x08
+    c.ecx = c.esp + 0x8u;  // 0019F3D2 lea ecx, [esp+0x08]
+    W32(c.esp + 0x14u, 0xFFFFFFFFu);  // 0019F3D6 mov dword ptr [esp+0x14], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x0019F3E3);  // 0019F3DE call 0x0011D640
+    c.edx = R32(c.esp + 0x1Cu);  // 0019F3E3 mov edx, [esp+0x1C]
+    Push(c, c.ecx);  // 0019F3E7 push ecx
+    c.eax = c.esp;  // 0019F3E8 mov eax, esp
+    W32(c.eax, c.edx);  // 0019F3EA mov [eax], edx
+    c.eax = c.esp + 0xBu;  // 0019F3EC lea eax, [esp+0x0B]
+    W32(c.esp + 0xCu, c.esp);  // 0019F3F0 mov [esp+0x0C], esp
+    Push(c, c.eax);  // 0019F3F4 push eax
+    CallAt(c, 0x00192AC0, 0x0019F3FA);  // 0019F3F5 call 0x00192AC0
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0019F3FA mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 0019F3FC add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) {  // 0019F401 jz 0x0019F441
+        c.ecx = R32(c.esp + 0x1Cu);  // 0019F403 mov ecx, [esp+0x1C]
+        Push(c, c.ecx);  // 0019F407 push ecx
+        CallAt(c, 0x0011DB20, 0x0019F40D);  // 0019F408 call 0x0011DB20
+        c.esi = c.eax;  // 0019F40D mov esi, eax
+        c.esp = c.esp + 0x4u;  // 0019F40F add esp, 0x04
+        if (c.esi == 0) {  // 0019F414 jnz 0x0019F41B
+            c.esi = 0x922E94u;  // 0019F416 mov esi, 0x922E94
+        }
+        Push(c, 0xABC1DF0Au);  // 0019F41B push 0xABC1DF0A
+        c.ecx = c.esi;  // 0019F420 mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x0019F427);  // 0019F422 call 0x0011DB70
+        if (c.eax == 0) {  // 0019F429 jnz 0x0019F43D
+            c.eax = R32(0x922EC0u);  // 0019F42B mov eax, [0x00922EC0]
+            Push(c, c.eax);  // 0019F430 push eax
+            Push(c, 0xABC1DF0Au);  // 0019F431 push 0xABC1DF0A
+            c.ecx = c.esi;  // 0019F436 mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x0019F43D);  // 0019F438 call 0x0011EA10
+        }
+        W32(c.eax, R32(c.eax) + 1u);  // 0019F43D inc [eax]
+        goto loc_0019F481;  // 0019F43F jmp 0x0019F481
+    }
+    c.edx = R32(c.esp + 0x1Cu);  // 0019F441 mov edx, [esp+0x1C]
+    Push(c, c.edx);  // 0019F445 push edx
+    CallAt(c, 0x0011DB20, 0x0019F44B);  // 0019F446 call 0x0011DB20
+    c.esi = c.eax;  // 0019F44B mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0019F44D add esp, 0x04
+    if (c.esi == 0) {  // 0019F452 jnz 0x0019F459
+        c.esi = 0x922E94u;  // 0019F454 mov esi, 0x922E94
+    }
+    Push(c, 0xABC1DF0Au);  // 0019F459 push 0xABC1DF0A
+    c.ecx = c.esi;  // 0019F45E mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0019F465);  // 0019F460 call 0x0011DB70
+    if (c.eax == 0) {  // 0019F467 jnz 0x0019F47B
+        c.eax = R32(0x922EC0u);  // 0019F469 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0019F46E push eax
+        Push(c, 0xABC1DF0Au);  // 0019F46F push 0xABC1DF0A
+        c.ecx = c.esi;  // 0019F474 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0019F47B);  // 0019F476 call 0x0011EA10
+    }
+    W32(c.eax, 0x0u);  // 0019F47B mov dword ptr [eax], 0x00
+loc_0019F481:
+    c.eax = 0x7B4E7F7u;  // 0019F481 mov eax, 0x7B4E7F7
+    Push(c, c.eax);  // 0019F486 push eax
+    Push(c, c.ecx);  // 0019F487 push ecx
+    c.ecx = R32(c.esp + 0x28u);  // 0019F488 mov ecx, [esp+0x28]
+    c.eax = c.esp;  // 0019F48C mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 0019F48E mov [esp+0x10], esp
+    W32(c.eax, c.ecx);  // 0019F492 mov [eax], ecx
+    CallAt(c, 0x0011E570, 0x0019F499);  // 0019F494 call 0x0011E570
+    c.edx = R32(c.esp + 0x24u);  // 0019F499 mov edx, [esp+0x24]
+    Push(c, c.edx);  // 0019F49D push edx
+    CallAt(c, 0x0011DB20, 0x0019F4A3);  // 0019F49E call 0x0011DB20
+    c.esi = c.eax;  // 0019F4A3 mov esi, eax
+    c.esp = c.esp + 0xCu;  // 0019F4A5 add esp, 0x0C
+    if (c.esi == 0) {  // 0019F4AA jnz 0x0019F4B1
+        c.esi = 0x922E94u;  // 0019F4AC mov esi, 0x922E94
+    }
+    Push(c, 0xABC1DF0Au);  // 0019F4B1 push 0xABC1DF0A
+    c.ecx = c.esi;  // 0019F4B6 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0019F4BD);  // 0019F4B8 call 0x0011DB70
+    if (c.eax == 0) {  // 0019F4BF jnz 0x0019F4D3
+        c.eax = R32(0x922EC0u);  // 0019F4C1 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0019F4C6 push eax
+        Push(c, 0xABC1DF0Au);  // 0019F4C7 push 0xABC1DF0A
+        c.ecx = c.esi;  // 0019F4CC mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0019F4D3);  // 0019F4CE call 0x0011EA10
+    }
+    if (R32(c.eax) != 0x0u) {  // 0019F4D6 jz 0x0019F524
+        c.eax = R32(c.esp + 0x1Cu);  // 0019F4D8 mov eax, [esp+0x1C]
+        Push(c, c.eax);  // 0019F4DC push eax
+        CallAt(c, 0x0011DB20, 0x0019F4E2);  // 0019F4DD call 0x0011DB20
+        c.esi = c.eax;  // 0019F4E2 mov esi, eax
+        c.esp = c.esp + 0x4u;  // 0019F4E4 add esp, 0x04
+        if (c.esi == 0) {  // 0019F4E9 jnz 0x0019F4F0
+            c.esi = 0x922E94u;  // 0019F4EB mov esi, 0x922E94
+        }
+        Push(c, 0xABC1DF0Au);  // 0019F4F0 push 0xABC1DF0A
+        c.ecx = c.esi;  // 0019F4F5 mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x0019F4FC);  // 0019F4F7 call 0x0011DB70
+        if (c.eax == 0) {  // 0019F4FE jnz 0x0019F512
+            c.eax = R32(0x922EC0u);  // 0019F500 mov eax, [0x00922EC0]
+            Push(c, c.eax);  // 0019F505 push eax
+            Push(c, 0xABC1DF0Au);  // 0019F506 push 0xABC1DF0A
+            c.ecx = c.esi;  // 0019F50B mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x0019F512);  // 0019F50D call 0x0011EA10
+        }
+        W32(c.eax, R32(c.eax) - 1u);  // 0019F512 dec [eax]
+        c.ecx = R32(c.esp + 0xCu);  // 0019F514 mov ecx, [esp+0x0C]
+        W32(c.fs_base, c.ecx);  // 0019F518 mov fs:[0x00000000], ecx
+        c.esi = Pop(c);  // 0019F51F pop esi
+        c.esp = c.esp + 0x14u;  // 0019F520 add esp, 0x14
+        return Ret(c);  // 0019F523 ret
+    }
+    Push(c, 0xABC1DF0Au);  // 0019F524 push 0xABC1DF0A
+    c.ecx = c.esp + 0x20u;  // 0019F529 lea ecx, [esp+0x20]
+    CallAt(c, 0x0011EB30, 0x0019F532);  // 0019F52D call 0x0011EB30
+    c.ecx = R32(c.esp + 0x1Cu);  // 0019F532 mov ecx, [esp+0x1C]
+    Push(c, c.ecx);  // 0019F536 push ecx
+    CallAt(c, R32(0x9225F4u), 0x0019F53D);  // 0019F537 call [0x009225F4]
+    c.ecx = R32(c.esp + 0x10u);  // 0019F53D mov ecx, [esp+0x10]
+    c.esp = c.esp + 0x4u;  // 0019F541 add esp, 0x04
+    W32(c.fs_base, c.ecx);  // 0019F544 mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 0019F54B pop esi
+    c.esp = c.esp + 0x14u;  // 0019F54C add esp, 0x14
+    return Ret(c);  // 0019F54F ret
+}
+
+// BroScr_Mg42AnimTree_2 (0019F770): (self): the mg anim tree: the turret anim tree set ([0x9225f0]), field 0xabc1df0a
+// raised, the turret used (0x192ac0), then the field lowered and the tree cleared ([0x9225f4])
+void BroScr_Mg42AnimTree_2(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 0019F770 push 0xFFFFFFFF
+    Push(c, 0x36FFBCu);  // 0019F772 push 0x36FFBC
+    c.eax = R32(c.fs_base);  // 0019F777 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 0019F77D push eax
+    W32(c.fs_base, c.esp);  // 0019F77E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 0019F785 sub esp, 0x08
+    Push(c, c.esi);  // 0019F788 push esi
+    Push(c, 0x7F49A8u);  // 0019F789 push 0x7F49A8
+    c.ecx = c.esp + 0xCu;  // 0019F78E lea ecx, [esp+0x0C]
+    CallAt(c, 0x0011EB50, 0x0019F797);  // 0019F792 call 0x0011EB50
+    c.ecx = R32(c.esp + 0x1Cu);  // 0019F797 mov ecx, [esp+0x1C]
+    c.eax = c.esp + 0x8u;  // 0019F79B lea eax, [esp+0x08]
+    Push(c, c.eax);  // 0019F79F push eax
+    Push(c, c.ecx);  // 0019F7A0 push ecx
+    W32(c.esp + 0x1Cu, 0x0u);  // 0019F7A1 mov dword ptr [esp+0x1C], 0x00
+    CallAt(c, R32(0x9225F0u), 0x0019F7AF);  // 0019F7A9 call [0x009225F0]
+    c.esp = c.esp + 0x8u;  // 0019F7AF add esp, 0x08
+    c.ecx = c.esp + 0x8u;  // 0019F7B2 lea ecx, [esp+0x08]
+    W32(c.esp + 0x14u, 0xFFFFFFFFu);  // 0019F7B6 mov dword ptr [esp+0x14], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x0019F7C3);  // 0019F7BE call 0x0011D640
+    c.edx = R32(c.esp + 0x1Cu);  // 0019F7C3 mov edx, [esp+0x1C]
+    Push(c, c.ecx);  // 0019F7C7 push ecx
+    c.eax = c.esp;  // 0019F7C8 mov eax, esp
+    W32(c.eax, c.edx);  // 0019F7CA mov [eax], edx
+    c.eax = c.esp + 0xBu;  // 0019F7CC lea eax, [esp+0x0B]
+    W32(c.esp + 0xCu, c.esp);  // 0019F7D0 mov [esp+0x0C], esp
+    Push(c, c.eax);  // 0019F7D4 push eax
+    CallAt(c, 0x00192AC0, 0x0019F7DA);  // 0019F7D5 call 0x00192AC0
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0019F7DA mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 0019F7DC add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) {  // 0019F7E1 jz 0x0019F821
+        c.ecx = R32(c.esp + 0x1Cu);  // 0019F7E3 mov ecx, [esp+0x1C]
+        Push(c, c.ecx);  // 0019F7E7 push ecx
+        CallAt(c, 0x0011DB20, 0x0019F7ED);  // 0019F7E8 call 0x0011DB20
+        c.esi = c.eax;  // 0019F7ED mov esi, eax
+        c.esp = c.esp + 0x4u;  // 0019F7EF add esp, 0x04
+        if (c.esi == 0) {  // 0019F7F4 jnz 0x0019F7FB
+            c.esi = 0x922E94u;  // 0019F7F6 mov esi, 0x922E94
+        }
+        Push(c, 0xABC1DF0Au);  // 0019F7FB push 0xABC1DF0A
+        c.ecx = c.esi;  // 0019F800 mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x0019F807);  // 0019F802 call 0x0011DB70
+        if (c.eax == 0) {  // 0019F809 jnz 0x0019F81D
+            c.eax = R32(0x922EC0u);  // 0019F80B mov eax, [0x00922EC0]
+            Push(c, c.eax);  // 0019F810 push eax
+            Push(c, 0xABC1DF0Au);  // 0019F811 push 0xABC1DF0A
+            c.ecx = c.esi;  // 0019F816 mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x0019F81D);  // 0019F818 call 0x0011EA10
+        }
+        W32(c.eax, R32(c.eax) + 1u);  // 0019F81D inc [eax]
+        goto loc_0019F861;  // 0019F81F jmp 0x0019F861
+    }
+    c.edx = R32(c.esp + 0x1Cu);  // 0019F821 mov edx, [esp+0x1C]
+    Push(c, c.edx);  // 0019F825 push edx
+    CallAt(c, 0x0011DB20, 0x0019F82B);  // 0019F826 call 0x0011DB20
+    c.esi = c.eax;  // 0019F82B mov esi, eax
+    c.esp = c.esp + 0x4u;  // 0019F82D add esp, 0x04
+    if (c.esi == 0) {  // 0019F832 jnz 0x0019F839
+        c.esi = 0x922E94u;  // 0019F834 mov esi, 0x922E94
+    }
+    Push(c, 0xABC1DF0Au);  // 0019F839 push 0xABC1DF0A
+    c.ecx = c.esi;  // 0019F83E mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0019F845);  // 0019F840 call 0x0011DB70
+    if (c.eax == 0) {  // 0019F847 jnz 0x0019F85B
+        c.eax = R32(0x922EC0u);  // 0019F849 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0019F84E push eax
+        Push(c, 0xABC1DF0Au);  // 0019F84F push 0xABC1DF0A
+        c.ecx = c.esi;  // 0019F854 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0019F85B);  // 0019F856 call 0x0011EA10
+    }
+    W32(c.eax, 0x0u);  // 0019F85B mov dword ptr [eax], 0x00
+loc_0019F861:
+    c.eax = 0x7B4E7F7u;  // 0019F861 mov eax, 0x7B4E7F7
+    Push(c, c.eax);  // 0019F866 push eax
+    Push(c, c.ecx);  // 0019F867 push ecx
+    c.ecx = R32(c.esp + 0x28u);  // 0019F868 mov ecx, [esp+0x28]
+    c.eax = c.esp;  // 0019F86C mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 0019F86E mov [esp+0x10], esp
+    W32(c.eax, c.ecx);  // 0019F872 mov [eax], ecx
+    CallAt(c, 0x0011E570, 0x0019F879);  // 0019F874 call 0x0011E570
+    c.edx = R32(c.esp + 0x24u);  // 0019F879 mov edx, [esp+0x24]
+    Push(c, c.edx);  // 0019F87D push edx
+    CallAt(c, 0x0011DB20, 0x0019F883);  // 0019F87E call 0x0011DB20
+    c.esi = c.eax;  // 0019F883 mov esi, eax
+    c.esp = c.esp + 0xCu;  // 0019F885 add esp, 0x0C
+    if (c.esi == 0) {  // 0019F88A jnz 0x0019F891
+        c.esi = 0x922E94u;  // 0019F88C mov esi, 0x922E94
+    }
+    Push(c, 0xABC1DF0Au);  // 0019F891 push 0xABC1DF0A
+    c.ecx = c.esi;  // 0019F896 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x0019F89D);  // 0019F898 call 0x0011DB70
+    if (c.eax == 0) {  // 0019F89F jnz 0x0019F8B3
+        c.eax = R32(0x922EC0u);  // 0019F8A1 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 0019F8A6 push eax
+        Push(c, 0xABC1DF0Au);  // 0019F8A7 push 0xABC1DF0A
+        c.ecx = c.esi;  // 0019F8AC mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x0019F8B3);  // 0019F8AE call 0x0011EA10
+    }
+    if (R32(c.eax) != 0x0u) {  // 0019F8B6 jz 0x0019F904
+        c.eax = R32(c.esp + 0x1Cu);  // 0019F8B8 mov eax, [esp+0x1C]
+        Push(c, c.eax);  // 0019F8BC push eax
+        CallAt(c, 0x0011DB20, 0x0019F8C2);  // 0019F8BD call 0x0011DB20
+        c.esi = c.eax;  // 0019F8C2 mov esi, eax
+        c.esp = c.esp + 0x4u;  // 0019F8C4 add esp, 0x04
+        if (c.esi == 0) {  // 0019F8C9 jnz 0x0019F8D0
+            c.esi = 0x922E94u;  // 0019F8CB mov esi, 0x922E94
+        }
+        Push(c, 0xABC1DF0Au);  // 0019F8D0 push 0xABC1DF0A
+        c.ecx = c.esi;  // 0019F8D5 mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x0019F8DC);  // 0019F8D7 call 0x0011DB70
+        if (c.eax == 0) {  // 0019F8DE jnz 0x0019F8F2
+            c.eax = R32(0x922EC0u);  // 0019F8E0 mov eax, [0x00922EC0]
+            Push(c, c.eax);  // 0019F8E5 push eax
+            Push(c, 0xABC1DF0Au);  // 0019F8E6 push 0xABC1DF0A
+            c.ecx = c.esi;  // 0019F8EB mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x0019F8F2);  // 0019F8ED call 0x0011EA10
+        }
+        W32(c.eax, R32(c.eax) - 1u);  // 0019F8F2 dec [eax]
+        c.ecx = R32(c.esp + 0xCu);  // 0019F8F4 mov ecx, [esp+0x0C]
+        W32(c.fs_base, c.ecx);  // 0019F8F8 mov fs:[0x00000000], ecx
+        c.esi = Pop(c);  // 0019F8FF pop esi
+        c.esp = c.esp + 0x14u;  // 0019F900 add esp, 0x14
+        return Ret(c);  // 0019F903 ret
+    }
+    Push(c, 0xABC1DF0Au);  // 0019F904 push 0xABC1DF0A
+    c.ecx = c.esp + 0x20u;  // 0019F909 lea ecx, [esp+0x20]
+    CallAt(c, 0x0011EB30, 0x0019F912);  // 0019F90D call 0x0011EB30
+    c.ecx = R32(c.esp + 0x1Cu);  // 0019F912 mov ecx, [esp+0x1C]
+    Push(c, c.ecx);  // 0019F916 push ecx
+    CallAt(c, R32(0x9225F4u), 0x0019F91D);  // 0019F917 call [0x009225F4]
+    c.ecx = R32(c.esp + 0x10u);  // 0019F91D mov ecx, [esp+0x10]
+    c.esp = c.esp + 0x4u;  // 0019F921 add esp, 0x04
+    W32(c.fs_base, c.ecx);  // 0019F924 mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 0019F92B pop esi
+    c.esp = c.esp + 0x14u;  // 0019F92C add esp, 0x14
+    return Ret(c);  // 0019F92F ret
+}
+
+// BroScr_ProneAimFaceDefault (001A05F0): (self): prone aim face default: ends on 0x7b4e7f7 and 0x6730ae8, the knobs and
+// orient mode by stance, the pose set and fields 0xccee5c1 and 0x764918ae
+void BroScr_ProneAimFaceDefault(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(c.fs_base);  // 001A05F0 mov eax, fs:[0x00000000]
+    Push(c, 0xFFFFFFFFu);  // 001A05F6 push 0xFFFFFFFF
+    Push(c, 0x36FFCEu);  // 001A05F8 push 0x36FFCE
+    Push(c, c.eax);  // 001A05FD push eax
+    W32(c.fs_base, c.esp);  // 001A05FE mov fs:[0x00000000], esp
+    Push(c, c.esi);  // 001A0605 push esi
+    c.esi = R32(c.esp + 0x14u);  // 001A0606 mov esi, [esp+0x14]
+    Push(c, c.edi);  // 001A060A push edi
+    Push(c, 0x7B4E7F7u);  // 001A060B push 0x7B4E7F7
+    Push(c, c.esi);  // 001A0610 push esi
+    CallAt(c, R32(0x922188u), 0x001A0617);  // 001A0611 call [0x00922188]
+    Push(c, 0x6730AE8u);  // 001A0617 push 0x6730AE8
+    Push(c, c.esi);  // 001A061C push esi
+    CallAt(c, R32(0x922188u), 0x001A0623);  // 001A061D call [0x00922188]
+    c.eax = R32(c.esp + 0x30u);  // 001A0623 mov eax, [esp+0x30]
+    Push(c, c.eax);  // 001A0627 push eax
+    Push(c, c.esi);  // 001A0628 push esi
+    CallAt(c, R32(0x922188u), 0x001A062F);  // 001A0629 call [0x00922188]
+    c.ecx = R32(c.esp + 0x34u);  // 001A062F mov ecx, [esp+0x34]
+    Push(c, c.ecx);  // 001A0633 push ecx
+    CallAt(c, 0x0011E4F0, 0x001A0639);  // 001A0634 call 0x0011E4F0
+    c.edi = R32(c.esp + 0x40u);  // 001A0639 mov edi, [esp+0x40]
+    c.esp = c.esp + 0x1Cu;  // 001A063D add esp, 0x1C
+    Push(c, c.esi);  // 001A0640 push esi
+    CallAt(c, R32(0x922DC0u), 0x001A0647);  // 001A0641 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001A0647 add esp, 0x04
+    if (c.edi == 0x738B1A5u) {  // 001A0650 jnz 0x001A068E
+        if (c.eax == c.edi) goto loc_001A06DE;  // 001A0654 jz 0x001A06DE
+        c.edx = R32(0x8CF1C8u);  // 001A065A mov edx, [0x008CF1C8]
+        c.eax = R32(0x8CF1D4u);  // 001A0660 mov eax, [0x008CF1D4]
+        Push(c, 0x3F800000u);  // 001A0665 push 0x3F800000
+        Push(c, 0x3DCCCCCDu);  // 001A066A push 0x3DCCCCCD
+        Push(c, 0x3F800000u);  // 001A066F push 0x3F800000
+        Push(c, c.edx);  // 001A0674 push edx
+        Push(c, c.eax);  // 001A0675 push eax
+        Push(c, c.esi);  // 001A0676 push esi
+        CallAt(c, R32(0x9226BCu), 0x001A067D);  // 001A0677 call [0x009226BC]
+        Push(c, 0x3F800000u);  // 001A067D push 0x3F800000
+        Push(c, c.esi);  // 001A0682 push esi
+        CallAt(c, R32(0x9226B0u), 0x001A0689);  // 001A0683 call [0x009226B0]
+        c.esp = c.esp + 0x20u;  // 001A0689 add esp, 0x20
+        goto loc_001A06DE;  // 001A068C jmp 0x001A06DE
+    }
+    if (c.eax != 0x738B1A5u) goto loc_001A06DE;  // 001A0693 jnz 0x001A06DE
+    Push(c, 0x3F800000u);  // 001A0695 push 0x3F800000
+    Push(c, c.esi);  // 001A069A push esi
+    CallAt(c, R32(0x9226B4u), 0x001A06A1);  // 001A069B call [0x009226B4]
+    c.esp = c.esp + 0x8u;  // 001A06A1 add esp, 0x08
+    Push(c, 0x83ADDCu);  // 001A06A4 push 0x83ADDC
+    c.ecx = c.esp + 0x1Cu;  // 001A06A9 lea ecx, [esp+0x1C]
+    CallAt(c, 0x0011EB50, 0x001A06B2);  // 001A06AD call 0x0011EB50
+    Push(c, 0x0u);  // 001A06B2 push 0x00
+    Push(c, 0x0u);  // 001A06B4 push 0x00
+    c.ecx = c.esp + 0x20u;  // 001A06B6 lea ecx, [esp+0x20]
+    Push(c, c.ecx);  // 001A06BA push ecx
+    Push(c, c.esi);  // 001A06BB push esi
+    W32(c.esp + 0x20u, 0x0u);  // 001A06BC mov dword ptr [esp+0x20], 0x00
+    CallAt(c, R32(0x922740u), 0x001A06CA);  // 001A06C4 call [0x00922740]
+    c.esp = c.esp + 0x10u;  // 001A06CA add esp, 0x10
+    c.ecx = c.esp + 0x18u;  // 001A06CD lea ecx, [esp+0x18]
+    W32(c.esp + 0x10u, 0xFFFFFFFFu);  // 001A06D1 mov dword ptr [esp+0x10], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001A06DE);  // 001A06D9 call 0x0011D640
+loc_001A06DE:
+    Push(c, c.edi);  // 001A06DE push edi
+    Push(c, c.esi);  // 001A06DF push esi
+    CallAt(c, R32(0x922DC4u), 0x001A06E6);  // 001A06E0 call [0x00922DC4]
+    Push(c, c.esi);  // 001A06E6 push esi
+    CallAt(c, 0x0011DB20, 0x001A06EC);  // 001A06E7 call 0x0011DB20
+    c.edi = c.eax;  // 001A06EC mov edi, eax
+    c.esp = c.esp + 0xCu;  // 001A06EE add esp, 0x0C
+    if (c.edi == 0) {  // 001A06F3 jnz 0x001A06FA
+        c.edi = 0x922E94u;  // 001A06F5 mov edi, 0x922E94
+    }
+    Push(c, 0xCCEE5C1u);  // 001A06FA push 0xCCEE5C1
+    c.ecx = c.edi;  // 001A06FF mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001A0706);  // 001A0701 call 0x0011DB70
+    if (c.eax == 0) {  // 001A0708 jnz 0x001A071C
+        c.eax = R32(0x922EB4u);  // 001A070A mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001A070F push eax
+        Push(c, 0xCCEE5C1u);  // 001A0710 push 0xCCEE5C1
+        c.ecx = c.edi;  // 001A0715 mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001A071C);  // 001A0717 call 0x0011EA10
+    }
+    c.edx = R32(c.esp + 0x28u);  // 001A071C mov edx, [esp+0x28]
+    W32(c.eax, c.edx);  // 001A0720 mov [eax], edx
+    c.eax = R32(c.esp + 0x2Cu);  // 001A0722 mov eax, [esp+0x2C]
+    ua = c.eax;
+    Push(c, c.esi);  // 001A0728 push esi
+    if (ua != 0) {  // 001A0729 jz 0x001A0777
+        CallAt(c, 0x0011DB20, 0x001A0730);  // 001A072B call 0x0011DB20
+        c.esi = c.eax;  // 001A0730 mov esi, eax
+        c.esp = c.esp + 0x4u;  // 001A0732 add esp, 0x04
+        if (c.esi == 0) {  // 001A0737 jnz 0x001A073E
+            c.esi = 0x922E94u;  // 001A0739 mov esi, 0x922E94
+        }
+        Push(c, 0x764918AEu);  // 001A073E push 0x764918AE
+        c.ecx = c.esi;  // 001A0743 mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x001A074A);  // 001A0745 call 0x0011DB70
+        if (c.eax == 0) {  // 001A074C jnz 0x001A0760
+            c.eax = R32(0x922EB4u);  // 001A074E mov eax, [0x00922EB4]
+            Push(c, c.eax);  // 001A0753 push eax
+            Push(c, 0x764918AEu);  // 001A0754 push 0x764918AE
+            c.ecx = c.esi;  // 001A0759 mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x001A0760);  // 001A075B call 0x0011EA10
+        }
+        W32(c.eax, 0xC4A729A7u);  // 001A0760 mov dword ptr [eax], 0xC4A729A7
+        c.ecx = R32(c.esp + 0x8u);  // 001A0766 mov ecx, [esp+0x08]
+        W32(c.fs_base, c.ecx);  // 001A076A mov fs:[0x00000000], ecx
+        c.edi = Pop(c);  // 001A0771 pop edi
+        c.esi = Pop(c);  // 001A0772 pop esi
+        c.esp = c.esp + 0xCu;  // 001A0773 add esp, 0x0C
+        return Ret(c);  // 001A0776 ret
+    }
+    CallAt(c, 0x0011DB20, 0x001A077C);  // 001A0777 call 0x0011DB20
+    c.esi = c.eax;  // 001A077C mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001A077E add esp, 0x04
+    if (c.esi == 0) {  // 001A0783 jnz 0x001A078A
+        c.esi = 0x922E94u;  // 001A0785 mov esi, 0x922E94
+    }
+    Push(c, 0x764918AEu);  // 001A078A push 0x764918AE
+    c.ecx = c.esi;  // 001A078F mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001A0796);  // 001A0791 call 0x0011DB70
+    if (c.eax == 0) {  // 001A0798 jnz 0x001A07AC
+        c.eax = R32(0x922EB4u);  // 001A079A mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001A079F push eax
+        Push(c, 0x764918AEu);  // 001A07A0 push 0x764918AE
+        c.ecx = c.esi;  // 001A07A5 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001A07AC);  // 001A07A7 call 0x0011EA10
+    }
+    c.ecx = R32(c.esp + 0x8u);  // 001A07AC mov ecx, [esp+0x08]
+    c.edi = Pop(c);  // 001A07B0 pop edi
+    W32(c.eax, 0xC028584Cu);  // 001A07B1 mov dword ptr [eax], 0xC028584C
+    W32(c.fs_base, c.ecx);  // 001A07B7 mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001A07BE pop esi
+    c.esp = c.esp + 0xCu;  // 001A07BF add esp, 0x0C
+    return Ret(c);  // 001A07C2 ret
+}
+
+// BroScr_PlaySoundOnTag (0019CA70): (self, alias, tag): the sound played on the tag: a script origin spawned, linked at
+// the tag ([0x9224f4]) or the origin, played ([0x9224fc]) and waited for, then deleted
+void BroScr_PlaySoundOnTag(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 0019CA70 push 0xFFFFFFFF
+    Push(c, 0x36FEA3u);  // 0019CA72 push 0x36FEA3
+    c.eax = R32(c.fs_base);  // 0019CA77 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 0019CA7D push eax
+    W32(c.fs_base, c.esp);  // 0019CA7E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x1Cu;  // 0019CA85 sub esp, 0x1C
+    Push(c, c.esi);  // 0019CA88 push esi
+    Push(c, c.edi);  // 0019CA89 push edi
+    c.edi = R32(c.esp + 0x34u);  // 0019CA8A mov edi, [esp+0x34]
+    Push(c, c.edi);  // 0019CA8E push edi
+    W32(c.esp + 0x30u, 0x1u);  // 0019CA8F mov dword ptr [esp+0x30], 0x01
+    CallAt(c, R32(0x922220u), 0x0019CA9D);  // 0019CA97 call [0x00922220]
+    c.esp = c.esp + 0x4u;  // 0019CA9D add esp, 0x04
+    if (c.eax != 0) {  // 0019CAA2 jz 0x0019CAB6
+        Push(c, c.edi);  // 0019CAA4 push edi
+        CallAt(c, R32(0x922210u), 0x0019CAAB);  // 0019CAA5 call [0x00922210]
+        c.esp = c.esp + 0x4u;  // 0019CAAB add esp, 0x04
+        if (c.eax == 0) goto loc_0019CC0F;  // 0019CAB0 jz 0x0019CC0F
+    }
+    Push(c, 0x83AB88u);  // 0019CAB6 push 0x83AB88
+    c.ecx = c.esp + 0xCu;  // 0019CABB lea ecx, [esp+0x0C]
+    CallAt(c, 0x0011EB50, 0x0019CAC4);  // 0019CABF call 0x0011EB50
+    c.xmm[0] = X86Xmm{};  // 0019CAC4 xorps xmm0, xmm0
+    Push(c, 0x0u);  // 0019CAC7 push 0x00
+    c.eax = c.esp + 0x10u;  // 0019CAC9 lea eax, [esp+0x10]
+    Push(c, c.eax);  // 0019CACD push eax
+    c.ecx = c.esp + 0x10u;  // 0019CACE lea ecx, [esp+0x10]
+    Push(c, c.ecx);  // 0019CAD2 push ecx
+    W8(c.esp + 0x38u, uint8_t(0x2u));  // 0019CAD3 mov byte ptr [esp+0x38], 0x02
+    W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 0019CAD8 movss [esp+0x18], xmm0
+    W32(c.esp + 0x1Cu, c.xmm[0].u[0]);  // 0019CADE movss [esp+0x1C], xmm0
+    W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 0019CAE4 movss [esp+0x20], xmm0
+    CallAt(c, R32(0x9222F0u), 0x0019CAF0);  // 0019CAEA call [0x009222F0]
+    c.esp = c.esp + 0xCu;  // 0019CAF0 add esp, 0x0C
+    c.ecx = c.esp + 0x8u;  // 0019CAF3 lea ecx, [esp+0x08]
+    c.esi = c.eax;  // 0019CAF7 mov esi, eax
+    W8(c.esp + 0x2Cu, uint8_t(0x1u));  // 0019CAF9 mov byte ptr [esp+0x2C], 0x01
+    CallAt(c, 0x0011D640, 0x0019CB03);  // 0019CAFE call 0x0011D640
+    Push(c, 0x831F60u);  // 0019CB03 push 0x831F60
+    Push(c, c.ecx);  // 0019CB08 push ecx
+    c.eax = c.esp;  // 0019CB09 mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 0019CB0B mov [esp+0x10], esp
+    W32(c.eax, c.esi);  // 0019CB0F mov [eax], esi
+    CallAt(c, 0x0011D930, 0x0019CB16);  // 0019CB11 call 0x0011D930
+    Push(c, 0x10u);  // 0019CB16 push 0x10
+    CallAt(c, R32(0x922928u), 0x0019CB1E);  // 0019CB18 call [0x00922928]
+    c.esp = c.esp + 0xCu;  // 0019CB1E add esp, 0x0C
+    if (c.eax != 0) {  // 0019CB23 jz 0x0019CB3A
+        W32(c.eax, 0x7F4A28u);  // 0019CB25 mov dword ptr [eax], 0x7F4A28
+        W32(c.eax + 0x4u, 0x18C130u);  // 0019CB2B mov dword ptr [eax+0x04], 0x18C130
+        W32(c.eax + 0x8u, c.edi);  // 0019CB32 mov [eax+0x08], edi
+        W32(c.eax + 0xCu, c.esi);  // 0019CB35 mov [eax+0x0C], esi
+        goto loc_0019CB3C;  // 0019CB38 jmp 0x0019CB3C
+    }
+    c.eax = 0u;  // 0019CB3A xor eax, eax
+loc_0019CB3C:
+    Push(c, 0x0u);  // 0019CB3C push 0x00
+    Push(c, c.eax);  // 0019CB3E push eax
+    Push(c, c.edi);  // 0019CB3F push edi
+    Push(c, 0x0u);  // 0019CB40 push 0x00
+    Push(c, 0x0u);  // 0019CB42 push 0x00
+    Push(c, 0x0u);  // 0019CB44 push 0x00
+    CallAt(c, R32(0x92216Cu), 0x0019CB4C);  // 0019CB46 call [0x0092216C]
+    c.eax = R32(c.esp + 0x54u);  // 0019CB4C mov eax, [esp+0x54]
+    c.esp = c.esp + 0x18u;  // 0019CB50 add esp, 0x18
+    if (c.eax != 0) {  // 0019CB55 jz 0x0019CB99
+        c.xmm[0] = X86Xmm{};  // 0019CB57 xorps xmm0, xmm0
+        Push(c, 0x0u);  // 0019CB5A push 0x00
+        c.edx = c.esp + 0x10u;  // 0019CB5C lea edx, [esp+0x10]
+        Push(c, c.edx);  // 0019CB60 push edx
+        c.eax = c.esp + 0x20u;  // 0019CB61 lea eax, [esp+0x20]
+        Push(c, c.eax);  // 0019CB65 push eax
+        c.ecx = c.esp + 0x48u;  // 0019CB66 lea ecx, [esp+0x48]
+        Push(c, c.ecx);  // 0019CB6A push ecx
+        Push(c, c.edi);  // 0019CB6B push edi
+        Push(c, c.esi);  // 0019CB6C push esi
+        W32(c.esp + 0x24u, c.xmm[0].u[0]);  // 0019CB6D movss [esp+0x24], xmm0
+        W32(c.esp + 0x28u, c.xmm[0].u[0]);  // 0019CB73 movss [esp+0x28], xmm0
+        W32(c.esp + 0x2Cu, c.xmm[0].u[0]);  // 0019CB79 movss [esp+0x2C], xmm0
+        W32(c.esp + 0x30u, c.xmm[0].u[0]);  // 0019CB7F movss [esp+0x30], xmm0
+        W32(c.esp + 0x34u, c.xmm[0].u[0]);  // 0019CB85 movss [esp+0x34], xmm0
+        W32(c.esp + 0x38u, c.xmm[0].u[0]);  // 0019CB8B movss [esp+0x38], xmm0
+        CallAt(c, R32(0x9224F4u), 0x0019CB97);  // 0019CB91 call [0x009224F4]
+        goto loc_0019CBEF;  // 0019CB97 jmp 0x0019CBEF
+    }
+    c.edx = c.esp + 0x18u;  // 0019CB99 lea edx, [esp+0x18]
+    Push(c, c.edi);  // 0019CB9D push edi
+    Push(c, c.edx);  // 0019CB9E push edx
+    CallAt(c, R32(0x922B20u), 0x0019CBA5);  // 0019CB9F call [0x00922B20]
+    c.edx = R32(c.eax);  // 0019CBA5 mov edx, [eax]
+    Push(c, c.ecx);  // 0019CBA7 push ecx
+    c.ecx = c.esp;  // 0019CBA8 mov ecx, esp
+    W32(c.ecx, c.edx);  // 0019CBAA mov [ecx], edx
+    c.edx = R32(c.eax + 0x4u);  // 0019CBAC mov edx, [eax+0x04]
+    c.eax = R32(c.eax + 0x8u);  // 0019CBAF mov eax, [eax+0x08]
+    W32(c.ecx + 0x4u, c.edx);  // 0019CBB2 mov [ecx+0x04], edx
+    Push(c, c.esi);  // 0019CBB5 push esi
+    W32(c.ecx + 0x8u, c.eax);  // 0019CBB6 mov [ecx+0x08], eax
+    CallAt(c, R32(0x922B24u), 0x0019CBBF);  // 0019CBB9 call [0x00922B24]
+    c.ecx = c.esp + 0x28u;  // 0019CBBF lea ecx, [esp+0x28]
+    Push(c, c.edi);  // 0019CBC3 push edi
+    Push(c, c.ecx);  // 0019CBC4 push ecx
+    CallAt(c, R32(0x922BA0u), 0x0019CBCB);  // 0019CBC5 call [0x00922BA0]
+    c.ecx = R32(c.eax);  // 0019CBCB mov ecx, [eax]
+    c.esp = c.esp + 0xCu;  // 0019CBCD add esp, 0x0C
+    c.edx = c.esp;  // 0019CBD0 mov edx, esp
+    W32(c.edx, c.ecx);  // 0019CBD2 mov [edx], ecx
+    c.ecx = R32(c.eax + 0x4u);  // 0019CBD4 mov ecx, [eax+0x04]
+    c.eax = R32(c.eax + 0x8u);  // 0019CBD7 mov eax, [eax+0x08]
+    W32(c.edx + 0x4u, c.ecx);  // 0019CBDA mov [edx+0x04], ecx
+    Push(c, c.esi);  // 0019CBDD push esi
+    W32(c.edx + 0x8u, c.eax);  // 0019CBDE mov [edx+0x08], eax
+    CallAt(c, R32(0x922BA4u), 0x0019CBE7);  // 0019CBE1 call [0x00922BA4]
+    Push(c, c.edi);  // 0019CBE7 push edi
+    Push(c, c.esi);  // 0019CBE8 push esi
+    CallAt(c, R32(0x9224FCu), 0x0019CBEF);  // 0019CBE9 call [0x009224FC]
+loc_0019CBEF:
+    c.esp = c.esp + 0x18u;  // 0019CBEF add esp, 0x18
+    Push(c, 0x825DC8u);  // 0019CBF2 push 0x825DC8
+    Push(c, c.ecx);  // 0019CBF7 push ecx
+    c.eax = c.esp;  // 0019CBF8 mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 0019CBFA mov [esp+0x10], esp
+    W32(c.eax, c.esi);  // 0019CBFE mov [eax], esi
+    CallAt(c, 0x0011E750, 0x0019CC05);  // 0019CC00 call 0x0011E750
+    Push(c, c.esi);  // 0019CC05 push esi
+    CallAt(c, R32(0x922540u), 0x0019CC0C);  // 0019CC06 call [0x00922540]
+    c.esp = c.esp + 0xCu;  // 0019CC0C add esp, 0x0C
+loc_0019CC0F:
+    c.ecx = c.esp + 0x38u;  // 0019CC0F lea ecx, [esp+0x38]
+    W8(c.esp + 0x2Cu, uint8_t(0x0u));  // 0019CC13 mov byte ptr [esp+0x2C], 0x00
+    CallAt(c, 0x0011D640, 0x0019CC1D);  // 0019CC18 call 0x0011D640
+    c.ecx = c.esp + 0x3Cu;  // 0019CC1D lea ecx, [esp+0x3C]
+    W32(c.esp + 0x2Cu, 0xFFFFFFFFu);  // 0019CC21 mov dword ptr [esp+0x2C], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x0019CC2E);  // 0019CC29 call 0x0011D640
+    c.ecx = R32(c.esp + 0x24u);  // 0019CC2E mov ecx, [esp+0x24]
+    c.edi = Pop(c);  // 0019CC32 pop edi
+    W32(c.fs_base, c.ecx);  // 0019CC33 mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 0019CC3A pop esi
+    c.esp = c.esp + 0x28u;  // 0019CC3B add esp, 0x28
+    return Ret(c);  // 0019CC3E ret
+}
+
+// BroScr_MgBurstSettings (0019F550): (self): the mg burst settings: the burst and pause times from fields 0x190540,
+// 0x18fb60, 0x194680, 0x193360 or their defaults by name (0x181810)
+void BroScr_MgBurstSettings(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ecx);  // 0019F550 push ecx
+    Push(c, c.esi);  // 0019F551 push esi
+    c.esi = R32(c.esp + 0x10u);  // 0019F552 mov esi, [esp+0x10]
+    Push(c, c.ecx);  // 0019F556 push ecx
+    c.eax = c.esp;  // 0019F557 mov eax, esp
+    W32(c.eax, c.esi);  // 0019F559 mov [eax], esi
+    c.eax = c.esp + 0x14u;  // 0019F55B lea eax, [esp+0x14]
+    W32(c.esp + 0x8u, c.esp);  // 0019F55F mov [esp+0x08], esp
+    Push(c, c.eax);  // 0019F563 push eax
+    CallAt(c, 0x00190540, 0x0019F569);  // 0019F564 call 0x00190540
+    SetLow8(c.eax, uint32_t(R8(c.eax)));  // 0019F569 mov al, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 0019F56B add esp, 0x08
+    ua = (c.eax & 0xFF);
+    Push(c, c.ecx);  // 0019F570 push ecx
+    W32(c.esp + 0x14u, c.esp);  // 0019F571 mov [esp+0x14], esp
+    if (ua != 0) {  // 0019F575 jz 0x0019F585
+        c.eax = c.esp;  // 0019F577 mov eax, esp
+        W32(c.eax, c.esi);  // 0019F579 mov [eax], esi
+        CallAt(c, 0x001904F0, 0x0019F580);  // 0019F57B call 0x001904F0
+        c.esp = c.esp + 0x4u;  // 0019F580 add esp, 0x04
+        goto loc_0019F59E;  // 0019F583 jmp 0x0019F59E
+    }
+    c.ecx = c.esp;  // 0019F585 mov ecx, esp
+    Push(c, 0x839EF0u);  // 0019F587 push 0x839EF0
+    CallAt(c, 0x0011EB50, 0x0019F591);  // 0019F58C call 0x0011EB50
+    c.eax = c.esp + 0x14u;  // 0019F591 lea eax, [esp+0x14]
+    Push(c, c.eax);  // 0019F595 push eax
+    CallAt(c, 0x00181810, 0x0019F59B);  // 0019F596 call 0x00181810
+    c.esp = c.esp + 0x8u;  // 0019F59B add esp, 0x08
+loc_0019F59E:
+    c.ecx = R32(c.eax);  // 0019F59E mov ecx, [eax]
+    c.edx = R32(c.esp + 0x14u);  // 0019F5A0 mov edx, [esp+0x14]
+    Push(c, c.ecx);  // 0019F5A4 push ecx
+    c.eax = c.esp;  // 0019F5A5 mov eax, esp
+    W32(c.esp + 0x14u, c.esp);  // 0019F5A7 mov [esp+0x14], esp
+    W32(c.edx, c.ecx);  // 0019F5AB mov [edx], ecx
+    W32(c.eax, c.esi);  // 0019F5AD mov [eax], esi
+    c.eax = c.esp + 0x14u;  // 0019F5AF lea eax, [esp+0x14]
+    Push(c, c.eax);  // 0019F5B3 push eax
+    CallAt(c, 0x0018FB60, 0x0019F5B9);  // 0019F5B4 call 0x0018FB60
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0019F5B9 mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 0019F5BB add esp, 0x08
+    ua = (c.ecx & 0xFF);
+    Push(c, c.ecx);  // 0019F5C0 push ecx
+    W32(c.esp + 0x14u, c.esp);  // 0019F5C1 mov [esp+0x14], esp
+    if (ua != 0) {  // 0019F5C5 jz 0x0019F602
+        c.eax = c.esp;  // 0019F5C7 mov eax, esp
+        W32(c.eax, c.esi);  // 0019F5C9 mov [eax], esi
+        CallAt(c, 0x0018FB10, 0x0019F5D0);  // 0019F5CB call 0x0018FB10
+        LoadSS(c, 0, R32(c.eax));  // 0019F5D0 movss xmm0, dword ptr [eax]
+        c.eax = c.esp;  // 0019F5D4 mov eax, esp
+        W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 0019F5D6 movss [esp+0x14], xmm0
+        W32(c.esp + 0x8u, c.esp);  // 0019F5DC mov [esp+0x08], esp
+        W32(c.eax, c.esi);  // 0019F5E0 mov [eax], esi
+        CallAt(c, 0x001904F0, 0x0019F5E7);  // 0019F5E2 call 0x001904F0
+        LoadSS(c, 1, R32(c.eax));  // 0019F5E7 movss xmm1, dword ptr [eax]
+        LoadSS(c, 0, R32(c.esp + 0x14u));  // 0019F5EB movss xmm0, dword ptr [esp+0x14]
+        c.ecx = R32(c.esp + 0x1Cu);  // 0019F5F1 mov ecx, [esp+0x1C]
+        c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];  // 0019F5F5 subss xmm0, xmm1
+        c.esp = c.esp + 0x4u;  // 0019F5F9 add esp, 0x04
+        W32(c.ecx, c.xmm[0].u[0]);  // 0019F5FC movss [ecx], xmm0
+        goto loc_0019F623;  // 0019F600 jmp 0x0019F623
+    }
+    c.ecx = c.esp;  // 0019F602 mov ecx, esp
+    Push(c, 0x825D00u);  // 0019F604 push 0x825D00
+    CallAt(c, 0x0011EB50, 0x0019F60E);  // 0019F609 call 0x0011EB50
+    c.edx = c.esp + 0x14u;  // 0019F60E lea edx, [esp+0x14]
+    Push(c, c.edx);  // 0019F612 push edx
+    CallAt(c, 0x00181810, 0x0019F618);  // 0019F613 call 0x00181810
+    c.eax = R32(c.eax);  // 0019F618 mov eax, [eax]
+    c.ecx = R32(c.esp + 0x20u);  // 0019F61A mov ecx, [esp+0x20]
+    c.esp = c.esp + 0x8u;  // 0019F61E add esp, 0x08
+    W32(c.ecx, c.eax);  // 0019F621 mov [ecx], eax
+loc_0019F623:
+    Push(c, c.ecx);  // 0019F623 push ecx
+    W32(c.esp + 0x14u, c.esp);  // 0019F624 mov [esp+0x14], esp
+    c.eax = c.esp;  // 0019F628 mov eax, esp
+    c.edx = c.esp + 0x14u;  // 0019F62A lea edx, [esp+0x14]
+    Push(c, c.edx);  // 0019F62E push edx
+    W32(c.eax, c.esi);  // 0019F62F mov [eax], esi
+    CallAt(c, 0x00194680, 0x0019F636);  // 0019F631 call 0x00194680
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0019F636 mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 0019F638 add esp, 0x08
+    ua = (c.ecx & 0xFF);
+    Push(c, c.ecx);  // 0019F63D push ecx
+    W32(c.esp + 0x14u, c.esp);  // 0019F63E mov [esp+0x14], esp
+    if (ua != 0) {  // 0019F642 jz 0x0019F652
+        c.eax = c.esp;  // 0019F644 mov eax, esp
+        W32(c.eax, c.esi);  // 0019F646 mov [eax], esi
+        CallAt(c, 0x00194630, 0x0019F64D);  // 0019F648 call 0x00194630
+        c.esp = c.esp + 0x4u;  // 0019F64D add esp, 0x04
+        goto loc_0019F66B;  // 0019F650 jmp 0x0019F66B
+    }
+    c.ecx = c.esp;  // 0019F652 mov ecx, esp
+    Push(c, 0x825CF8u);  // 0019F654 push 0x825CF8
+    CallAt(c, 0x0011EB50, 0x0019F65E);  // 0019F659 call 0x0011EB50
+    c.edx = c.esp + 0x14u;  // 0019F65E lea edx, [esp+0x14]
+    Push(c, c.edx);  // 0019F662 push edx
+    CallAt(c, 0x00181810, 0x0019F668);  // 0019F663 call 0x00181810
+    c.esp = c.esp + 0x8u;  // 0019F668 add esp, 0x08
+loc_0019F66B:
+    c.eax = R32(c.eax);  // 0019F66B mov eax, [eax]
+    c.ecx = R32(c.esp + 0x1Cu);  // 0019F66D mov ecx, [esp+0x1C]
+    Push(c, c.ecx);  // 0019F671 push ecx
+    W32(c.ecx, c.eax);  // 0019F672 mov [ecx], eax
+    W32(c.esp + 0x14u, c.esp);  // 0019F674 mov [esp+0x14], esp
+    c.eax = c.esp;  // 0019F678 mov eax, esp
+    c.edx = c.esp + 0x14u;  // 0019F67A lea edx, [esp+0x14]
+    Push(c, c.edx);  // 0019F67E push edx
+    W32(c.eax, c.esi);  // 0019F67F mov [eax], esi
+    CallAt(c, 0x00193360, 0x0019F686);  // 0019F681 call 0x00193360
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0019F686 mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 0019F688 add esp, 0x08
+    ua = (c.ecx & 0xFF);
+    Push(c, c.ecx);  // 0019F68D push ecx
+    W32(c.esp + 0x14u, c.esp);  // 0019F68E mov [esp+0x14], esp
+    if (ua != 0) {  // 0019F692 jz 0x0019F6CC
+        c.eax = c.esp;  // 0019F694 mov eax, esp
+        W32(c.eax, c.esi);  // 0019F696 mov [eax], esi
+        CallAt(c, 0x00193310, 0x0019F69D);  // 0019F698 call 0x00193310
+        LoadSS(c, 0, R32(c.eax));  // 0019F69D movss xmm0, dword ptr [eax]
+        c.eax = c.esp;  // 0019F6A1 mov eax, esp
+        W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 0019F6A3 movss [esp+0x14], xmm0
+        W32(c.esp + 0x8u, c.esp);  // 0019F6A9 mov [esp+0x08], esp
+        W32(c.eax, c.esi);  // 0019F6AD mov [eax], esi
+        CallAt(c, 0x00194630, 0x0019F6B4);  // 0019F6AF call 0x00194630
+        LoadSS(c, 0, R32(c.esp + 0x14u));  // 0019F6B4 movss xmm0, dword ptr [esp+0x14]
+        c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.eax);  // 0019F6BA subss xmm0, [eax]
+        c.eax = R32(c.esp + 0x24u);  // 0019F6BE mov eax, [esp+0x24]
+        c.esp = c.esp + 0x4u;  // 0019F6C2 add esp, 0x04
+        W32(c.eax, c.xmm[0].u[0]);  // 0019F6C5 movss [eax], xmm0
+        c.esi = Pop(c);  // 0019F6C9 pop esi
+        c.ecx = Pop(c);  // 0019F6CA pop ecx
+        return Ret(c);  // 0019F6CB ret
+    }
+    c.ecx = c.esp;  // 0019F6CC mov ecx, esp
+    Push(c, 0x825CECu);  // 0019F6CE push 0x825CEC
+    CallAt(c, 0x0011EB50, 0x0019F6D8);  // 0019F6D3 call 0x0011EB50
+    c.ecx = c.esp + 0x14u;  // 0019F6D8 lea ecx, [esp+0x14]
+    Push(c, c.ecx);  // 0019F6DC push ecx
+    CallAt(c, 0x00181810, 0x0019F6E2);  // 0019F6DD call 0x00181810
+    c.edx = R32(c.eax);  // 0019F6E2 mov edx, [eax]
+    c.eax = R32(c.esp + 0x28u);  // 0019F6E4 mov eax, [esp+0x28]
+    c.esp = c.esp + 0x8u;  // 0019F6E8 add esp, 0x08
+    W32(c.eax, c.edx);  // 0019F6EB mov [eax], edx
+    c.esi = Pop(c);  // 0019F6ED pop esi
+    c.ecx = Pop(c);  // 0019F6EE pop ecx
+    return Ret(c);  // 0019F6EF ret
+}
+
+// BroScr_PoseMove_CrouchStop (001C8DB0): (self): the crouch stop pose move: by the stance and 0x190dd0, the stop
+// transitions 0x1c3390, 0x1c35b0, 0x1c38c0, 0x1c3a20, 0x1c3d80 and 0x1c3ca0
+void BroScr_PoseMove_CrouchStop(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 001C8DB0 push esi
+    c.esi = R32(c.esp + 0x8u);  // 001C8DB1 mov esi, [esp+0x08]
+    Push(c, c.edi);  // 001C8DB5 push edi
+    Push(c, c.esi);  // 001C8DB6 push esi
+    CallAt(c, R32(0x922DC0u), 0x001C8DBD);  // 001C8DB7 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001C8DBD add esp, 0x04
+    ua = c.eax; ub = 0x70B89A4u;
+    Push(c, c.esi);  // 001C8DC5 push esi
+    if (ua == ub) {  // 001C8DC6 jnz 0x001C8E68
+        CallAt(c, 0x0011DB20, 0x001C8DD1);  // 001C8DCC call 0x0011DB20
+        c.edi = c.eax;  // 001C8DD1 mov edi, eax
+        c.esp = c.esp + 0x4u;  // 001C8DD3 add esp, 0x04
+        if (c.edi == 0) {  // 001C8DD8 jnz 0x001C8DDF
+            c.edi = 0x922E94u;  // 001C8DDA mov edi, 0x922E94
+        }
+        Push(c, 0xCCEE5C1u);  // 001C8DDF push 0xCCEE5C1
+        c.ecx = c.edi;  // 001C8DE4 mov ecx, edi
+        CallAt(c, 0x0011DB70, 0x001C8DEB);  // 001C8DE6 call 0x0011DB70
+        if (c.eax == 0) {  // 001C8DED jnz 0x001C8E01
+            c.eax = R32(0x922EB4u);  // 001C8DEF mov eax, [0x00922EB4]
+            Push(c, c.eax);  // 001C8DF4 push eax
+            Push(c, 0xCCEE5C1u);  // 001C8DF5 push 0xCCEE5C1
+            c.ecx = c.edi;  // 001C8DFA mov ecx, edi
+            CallAt(c, 0x0011EA10, 0x001C8E01);  // 001C8DFC call 0x0011EA10
+        }
+        ua = R32(c.eax); ub = 0x385D90u;
+        Push(c, c.ecx);  // 001C8E07 push ecx
+        c.eax = c.esp;  // 001C8E08 mov eax, esp
+        W32(c.eax, c.esi);  // 001C8E0A mov [eax], esi
+        if (ua != ub) {  // 001C8E0C jz 0x001C8E5D
+            CallAt(c, 0x00190DD0, 0x001C8E13);  // 001C8E0E call 0x00190DD0
+            c.ecx = R32(c.eax);  // 001C8E13 mov ecx, [eax]
+            c.esp = c.esp + 0x4u;  // 001C8E15 add esp, 0x04
+            ua = c.ecx; ub = 0x3A09EBu;
+            Push(c, c.ecx);  // 001C8E1E push ecx
+            c.eax = c.esp;  // 001C8E1F mov eax, esp
+            W32(c.eax, c.esi);  // 001C8E21 mov [eax], esi
+            if (ua == ub) {  // 001C8E23 jnz 0x001C8E39
+                CallAt(c, 0x001C3390, 0x001C8E2A);  // 001C8E25 call 0x001C3390
+                c.eax = c.esp;  // 001C8E2A mov eax, esp
+                W32(c.eax, c.esi);  // 001C8E2C mov [eax], esi
+                CallAt(c, 0x001C3CA0, 0x001C8E33);  // 001C8E2E call 0x001C3CA0
+                c.esp = c.esp + 0x4u;  // 001C8E33 add esp, 0x04
+                c.edi = Pop(c);  // 001C8E36 pop edi
+                c.esi = Pop(c);  // 001C8E37 pop esi
+                return Ret(c);  // 001C8E38 ret
+            }
+            CallAt(c, 0x00190DD0, 0x001C8E3E);  // 001C8E39 call 0x00190DD0
+            c.ecx = R32(c.eax);  // 001C8E3E mov ecx, [eax]
+            c.esp = c.esp + 0x4u;  // 001C8E40 add esp, 0x04
+            if (c.ecx != 0x1C6CEu) goto loc_001C8F3F;  // 001C8E49 jnz 0x001C8F3F
+            Push(c, c.ecx);  // 001C8E4F push ecx
+            c.eax = c.esp;  // 001C8E50 mov eax, esp
+            W32(c.eax, c.esi);  // 001C8E52 mov [eax], esi
+            CallAt(c, 0x001C35B0, 0x001C8E59);  // 001C8E54 call 0x001C35B0
+            c.eax = c.esp;  // 001C8E59 mov eax, esp
+            W32(c.eax, c.esi);  // 001C8E5B mov [eax], esi
+        }
+        CallAt(c, 0x001C3CA0, 0x001C8E62);  // 001C8E5D call 0x001C3CA0
+        c.esp = c.esp + 0x4u;  // 001C8E62 add esp, 0x04
+        c.edi = Pop(c);  // 001C8E65 pop edi
+        c.esi = Pop(c);  // 001C8E66 pop esi
+        return Ret(c);  // 001C8E67 ret
+    }
+    CallAt(c, R32(0x922DC0u), 0x001C8E6E);  // 001C8E68 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001C8E6E add esp, 0x04
+    if (c.eax == 0xC1165808u) {  // 001C8E76 jnz 0x001C8EDC
+        Push(c, c.ecx);  // 001C8E78 push ecx
+        c.eax = c.esp;  // 001C8E79 mov eax, esp
+        W32(c.eax, c.esi);  // 001C8E7B mov [eax], esi
+        CallAt(c, 0x00190DD0, 0x001C8E82);  // 001C8E7D call 0x00190DD0
+        c.ecx = R32(c.eax);  // 001C8E82 mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 001C8E84 add esp, 0x04
+        if (c.ecx == 0x385D90u) goto loc_001C8F3F;  // 001C8E8D jz 0x001C8F3F
+        Push(c, c.ecx);  // 001C8E93 push ecx
+        c.eax = c.esp;  // 001C8E94 mov eax, esp
+        W32(c.eax, c.esi);  // 001C8E96 mov [eax], esi
+        CallAt(c, 0x00190DD0, 0x001C8E9D);  // 001C8E98 call 0x00190DD0
+        c.ecx = R32(c.eax);  // 001C8E9D mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 001C8E9F add esp, 0x04
+        ua = c.ecx; ub = 0x3A09EBu;
+        Push(c, c.ecx);  // 001C8EA8 push ecx
+        c.eax = c.esp;  // 001C8EA9 mov eax, esp
+        W32(c.eax, c.esi);  // 001C8EAB mov [eax], esi
+        if (ua == ub) {  // 001C8EAD jnz 0x001C8EBA
+            CallAt(c, 0x001C38C0, 0x001C8EB4);  // 001C8EAF call 0x001C38C0
+            c.esp = c.esp + 0x4u;  // 001C8EB4 add esp, 0x04
+            c.edi = Pop(c);  // 001C8EB7 pop edi
+            c.esi = Pop(c);  // 001C8EB8 pop esi
+            return Ret(c);  // 001C8EB9 ret
+        }
+        CallAt(c, 0x00190DD0, 0x001C8EBF);  // 001C8EBA call 0x00190DD0
+        c.ecx = R32(c.eax);  // 001C8EBF mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 001C8EC1 add esp, 0x04
+        if (c.ecx != 0x1C6CEu) goto loc_001C8F3F;  // 001C8ECA jnz 0x001C8F3F
+        Push(c, c.ecx);  // 001C8ECC push ecx
+        c.eax = c.esp;  // 001C8ECD mov eax, esp
+        W32(c.eax, c.esi);  // 001C8ECF mov [eax], esi
+        CallAt(c, 0x001C3A20, 0x001C8ED6);  // 001C8ED1 call 0x001C3A20
+        c.esp = c.esp + 0x4u;  // 001C8ED6 add esp, 0x04
+        c.edi = Pop(c);  // 001C8ED9 pop edi
+        c.esi = Pop(c);  // 001C8EDA pop esi
+        return Ret(c);  // 001C8EDB ret
+    }
+    Push(c, c.esi);  // 001C8EDC push esi
+    CallAt(c, R32(0x922DC0u), 0x001C8EE3);  // 001C8EDD call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001C8EE3 add esp, 0x04
+    if (c.eax != 0x738B1A5u) goto loc_001C8F3F;  // 001C8EEB jnz 0x001C8F3F
+    Push(c, c.ecx);  // 001C8EED push ecx
+    c.eax = c.esp;  // 001C8EEE mov eax, esp
+    W32(c.eax, c.esi);  // 001C8EF0 mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C8EF7);  // 001C8EF2 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C8EF7 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C8EF9 add esp, 0x04
+    if (c.ecx == 0x385D90u) goto loc_001C8F32;  // 001C8F02 jz 0x001C8F32
+    Push(c, c.ecx);  // 001C8F04 push ecx
+    c.eax = c.esp;  // 001C8F05 mov eax, esp
+    W32(c.eax, c.esi);  // 001C8F07 mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C8F0E);  // 001C8F09 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C8F0E mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C8F10 add esp, 0x04
+    if (c.ecx == 0x3A09EBu) goto loc_001C8F32;  // 001C8F19 jz 0x001C8F32
+    Push(c, c.ecx);  // 001C8F1B push ecx
+    c.eax = c.esp;  // 001C8F1C mov eax, esp
+    W32(c.eax, c.esi);  // 001C8F1E mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C8F25);  // 001C8F20 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C8F25 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C8F27 add esp, 0x04
+    if (c.ecx != 0x1C6CEu) goto loc_001C8F3F;  // 001C8F30 jnz 0x001C8F3F
+loc_001C8F32:
+    Push(c, c.ecx);  // 001C8F32 push ecx
+    c.eax = c.esp;  // 001C8F33 mov eax, esp
+    W32(c.eax, c.esi);  // 001C8F35 mov [eax], esi
+    CallAt(c, 0x001C3D80, 0x001C8F3C);  // 001C8F37 call 0x001C3D80
+    c.esp = c.esp + 0x4u;  // 001C8F3C add esp, 0x04
+loc_001C8F3F:
+    c.edi = Pop(c);  // 001C8F3F pop edi
+    c.esi = Pop(c);  // 001C8F40 pop esi
+    return Ret(c);  // 001C8F41 ret
+}
+
+// BroScr_ApplyDesiredAnimPose (001A2260): (self): the desired anim pose applied: the stance from field 0x8cb5047a (or
+// 0x1959e0 / 0x1959a0), the prone knobs or the crouch, the pose set and the field removed
+void BroScr_ApplyDesiredAnimPose(X86Context& c) {
+    Push(c, c.ecx);  // 001A2260 push ecx
+    Push(c, c.esi);  // 001A2261 push esi
+    Push(c, c.edi);  // 001A2262 push edi
+    Push(c, c.ecx);  // 001A2263 push ecx
+    c.ecx = R32(c.esp + 0x14u);  // 001A2264 mov ecx, [esp+0x14]
+    c.eax = c.esp;  // 001A2268 mov eax, esp
+    c.edx = c.esp + 0xFu;  // 001A226A lea edx, [esp+0x0F]
+    Push(c, c.edx);  // 001A226E push edx
+    W32(c.eax, c.ecx);  // 001A226F mov [eax], ecx
+    CallAt(c, 0x001959E0, 0x001A2276);  // 001A2271 call 0x001959E0
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001A2276 mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001A2278 add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) goto loc_001A2330;  // 001A227D jnz 0x001A2330
+    c.eax = R32(c.esp + 0x10u);  // 001A2283 mov eax, [esp+0x10]
+    Push(c, c.eax);  // 001A2287 push eax
+    CallAt(c, R32(0x922DC0u), 0x001A228E);  // 001A2288 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001A228E add esp, 0x04
+    if (c.eax != 0x30880Bu) goto loc_001A22E7;  // 001A2296 jnz 0x001A22E7
+    Push(c, c.ecx);  // 001A2298 push ecx
+    c.ecx = R32(c.esp + 0x14u);  // 001A2299 mov ecx, [esp+0x14]
+    c.eax = c.esp;  // 001A229D mov eax, esp
+    W32(c.eax, c.ecx);  // 001A229F mov [eax], ecx
+    CallAt(c, 0x00192300, 0x001A22A6);  // 001A22A1 call 0x00192300
+    c.ecx = R32(c.eax);  // 001A22A6 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001A22A8 add esp, 0x04
+    if (c.ecx == 0x39894Eu) goto loc_001A22E7;  // 001A22B1 jz 0x001A22E7
+    c.edx = R32(c.esp + 0x10u);  // 001A22B3 mov edx, [esp+0x10]
+    Push(c, c.ecx);  // 001A22B7 push ecx
+    c.eax = c.esp;  // 001A22B8 mov eax, esp
+    W32(c.eax, c.edx);  // 001A22BA mov [eax], edx
+    CallAt(c, 0x00192300, 0x001A22C1);  // 001A22BC call 0x00192300
+    c.ecx = R32(c.eax);  // 001A22C1 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001A22C3 add esp, 0x04
+    if (c.ecx == 0x6730AE8u) goto loc_001A22E7;  // 001A22CC jz 0x001A22E7
+    Push(c, c.ecx);  // 001A22CE push ecx
+    c.ecx = R32(c.esp + 0x14u);  // 001A22CF mov ecx, [esp+0x14]
+    c.eax = c.esp;  // 001A22D3 mov eax, esp
+    W32(c.eax, c.ecx);  // 001A22D5 mov [eax], ecx
+    CallAt(c, 0x001959A0, 0x001A22DC);  // 001A22D7 call 0x001959A0
+    c.esp = c.esp + 0x4u;  // 001A22DC add esp, 0x04
+    W32(c.eax, 0x738B1A5u);  // 001A22DF mov dword ptr [eax], 0x738B1A5
+    goto loc_001A2330;  // 001A22E5 jmp 0x001A2330
+loc_001A22E7:
+    c.edx = R32(c.esp + 0x10u);  // 001A22E7 mov edx, [esp+0x10]
+    Push(c, c.edx);  // 001A22EB push edx
+    CallAt(c, R32(0x922DC0u), 0x001A22F2);  // 001A22EC call [0x00922DC0]
+    c.edi = c.eax;  // 001A22F2 mov edi, eax
+    c.eax = R32(c.esp + 0x14u);  // 001A22F4 mov eax, [esp+0x14]
+    Push(c, c.eax);  // 001A22F8 push eax
+    CallAt(c, 0x0011DB20, 0x001A22FE);  // 001A22F9 call 0x0011DB20
+    c.esi = c.eax;  // 001A22FE mov esi, eax
+    c.esp = c.esp + 0x8u;  // 001A2300 add esp, 0x08
+    if (c.esi == 0) {  // 001A2305 jnz 0x001A230C
+        c.esi = 0x922E94u;  // 001A2307 mov esi, 0x922E94
+    }
+    Push(c, 0x8CB5047Au);  // 001A230C push 0x8CB5047A
+    c.ecx = c.esi;  // 001A2311 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001A2318);  // 001A2313 call 0x0011DB70
+    if (c.eax == 0) {  // 001A231A jnz 0x001A232E
+        c.eax = R32(0x922EB4u);  // 001A231C mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001A2321 push eax
+        Push(c, 0x8CB5047Au);  // 001A2322 push 0x8CB5047A
+        c.ecx = c.esi;  // 001A2327 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001A232E);  // 001A2329 call 0x0011EA10
+    }
+    W32(c.eax, c.edi);  // 001A232E mov [eax], edi
+loc_001A2330:
+    c.ecx = R32(c.esp + 0x10u);  // 001A2330 mov ecx, [esp+0x10]
+    Push(c, c.ecx);  // 001A2334 push ecx
+    CallAt(c, 0x0011DB20, 0x001A233A);  // 001A2335 call 0x0011DB20
+    c.esi = c.eax;  // 001A233A mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001A233C add esp, 0x04
+    if (c.esi == 0) {  // 001A2341 jnz 0x001A2348
+        c.esi = 0x922E94u;  // 001A2343 mov esi, 0x922E94
+    }
+    Push(c, 0x8CB5047Au);  // 001A2348 push 0x8CB5047A
+    c.ecx = c.esi;  // 001A234D mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001A2354);  // 001A234F call 0x0011DB70
+    if (c.eax == 0) {  // 001A2356 jnz 0x001A236A
+        c.eax = R32(0x922EB4u);  // 001A2358 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001A235D push eax
+        Push(c, 0x8CB5047Au);  // 001A235E push 0x8CB5047A
+        c.ecx = c.esi;  // 001A2363 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001A236A);  // 001A2365 call 0x0011EA10
+    }
+    if (R32(c.eax) == 0x738B1A5u) {  // 001A2370 jnz 0x001A23B0
+        c.edx = R32(0x8CF144u);  // 001A2372 mov edx, [0x008CF144]
+        c.eax = R32(0x8CF138u);  // 001A2378 mov eax, [0x008CF138]
+        c.ecx = R32(0x8CF12Cu);  // 001A237D mov ecx, [0x008CF12C]
+        Push(c, c.edx);  // 001A2383 push edx
+        c.edx = R32(c.esp + 0x14u);  // 001A2384 mov edx, [esp+0x14]
+        Push(c, c.eax);  // 001A2388 push eax
+        Push(c, c.ecx);  // 001A2389 push ecx
+        Push(c, 0x42340000u);  // 001A238A push 0x42340000
+        Push(c, 0xC2340000u);  // 001A238F push 0xC2340000
+        Push(c, c.edx);  // 001A2394 push edx
+        CallAt(c, R32(0x9226B8u), 0x001A239B);  // 001A2395 call [0x009226B8]
+        c.eax = R32(c.esp + 0x28u);  // 001A239B mov eax, [esp+0x28]
+        Push(c, 0x3F000000u);  // 001A239F push 0x3F000000
+        Push(c, c.eax);  // 001A23A4 push eax
+        CallAt(c, R32(0x9226B0u), 0x001A23AB);  // 001A23A5 call [0x009226B0]
+        c.esp = c.esp + 0x20u;  // 001A23AB add esp, 0x20
+        goto loc_001A23C3;  // 001A23AE jmp 0x001A23C3
+    }
+    c.ecx = R32(c.esp + 0x10u);  // 001A23B0 mov ecx, [esp+0x10]
+    Push(c, 0x3F000000u);  // 001A23B4 push 0x3F000000
+    Push(c, c.ecx);  // 001A23B9 push ecx
+    CallAt(c, R32(0x9226B4u), 0x001A23C0);  // 001A23BA call [0x009226B4]
+    c.esp = c.esp + 0x8u;  // 001A23C0 add esp, 0x08
+loc_001A23C3:
+    c.edx = R32(c.esp + 0x10u);  // 001A23C3 mov edx, [esp+0x10]
+    Push(c, c.edx);  // 001A23C7 push edx
+    CallAt(c, 0x0011DB20, 0x001A23CD);  // 001A23C8 call 0x0011DB20
+    c.esi = c.eax;  // 001A23CD mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001A23CF add esp, 0x04
+    if (c.esi == 0) {  // 001A23D4 jnz 0x001A23DB
+        c.esi = 0x922E94u;  // 001A23D6 mov esi, 0x922E94
+    }
+    Push(c, 0x8CB5047Au);  // 001A23DB push 0x8CB5047A
+    c.ecx = c.esi;  // 001A23E0 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001A23E7);  // 001A23E2 call 0x0011DB70
+    if (c.eax == 0) {  // 001A23E9 jnz 0x001A23FD
+        c.eax = R32(0x922EB4u);  // 001A23EB mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001A23F0 push eax
+        Push(c, 0x8CB5047Au);  // 001A23F1 push 0x8CB5047A
+        c.ecx = c.esi;  // 001A23F6 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001A23FD);  // 001A23F8 call 0x0011EA10
+    }
+    c.eax = R32(c.eax);  // 001A23FD mov eax, [eax]
+    c.ecx = R32(c.esp + 0x10u);  // 001A23FF mov ecx, [esp+0x10]
+    Push(c, c.eax);  // 001A2403 push eax
+    Push(c, c.ecx);  // 001A2404 push ecx
+    CallAt(c, R32(0x922DC4u), 0x001A240B);  // 001A2405 call [0x00922DC4]
+    c.esp = c.esp + 0x8u;  // 001A240B add esp, 0x08
+    Push(c, 0x8CB5047Au);  // 001A240E push 0x8CB5047A
+    c.ecx = c.esp + 0x14u;  // 001A2413 lea ecx, [esp+0x14]
+    CallAt(c, 0x0011EB30, 0x001A241C);  // 001A2417 call 0x0011EB30
+    c.edi = Pop(c);  // 001A241C pop edi
+    c.esi = Pop(c);  // 001A241D pop esi
+    c.ecx = Pop(c);  // 001A241E pop ecx
+    return Ret(c);  // 001A241F ret
+}
+
+// BroScr_PoseMove_StandStop (001C8920): (self): the stand stop pose move: by the stance and 0x190dd0, the stop
+// transitions 0x1c3390, 0x1c35b0, 0x1c38c0, 0x1c3a20, 0x1c3d80 and 0x1c37a0
+void BroScr_PoseMove_StandStop(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 001C8920 push esi
+    c.esi = R32(c.esp + 0x8u);  // 001C8921 mov esi, [esp+0x08]
+    Push(c, c.edi);  // 001C8925 push edi
+    Push(c, c.esi);  // 001C8926 push esi
+    CallAt(c, R32(0x922DC0u), 0x001C892D);  // 001C8927 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001C892D add esp, 0x04
+    ua = c.eax; ub = 0x70B89A4u;
+    Push(c, c.esi);  // 001C8935 push esi
+    if (ua == ub) {  // 001C8936 jnz 0x001C89CA
+        CallAt(c, 0x0011DB20, 0x001C8941);  // 001C893C call 0x0011DB20
+        c.edi = c.eax;  // 001C8941 mov edi, eax
+        c.esp = c.esp + 0x4u;  // 001C8943 add esp, 0x04
+        if (c.edi == 0) {  // 001C8948 jnz 0x001C894F
+            c.edi = 0x922E94u;  // 001C894A mov edi, 0x922E94
+        }
+        Push(c, 0xCCEE5C1u);  // 001C894F push 0xCCEE5C1
+        c.ecx = c.edi;  // 001C8954 mov ecx, edi
+        CallAt(c, 0x0011DB70, 0x001C895B);  // 001C8956 call 0x0011DB70
+        if (c.eax == 0) {  // 001C895D jnz 0x001C8971
+            c.eax = R32(0x922EB4u);  // 001C895F mov eax, [0x00922EB4]
+            Push(c, c.eax);  // 001C8964 push eax
+            Push(c, 0xCCEE5C1u);  // 001C8965 push 0xCCEE5C1
+            c.ecx = c.edi;  // 001C896A mov ecx, edi
+            CallAt(c, 0x0011EA10, 0x001C8971);  // 001C896C call 0x0011EA10
+        }
+        if (R32(c.eax) == 0x385D90u) goto loc_001C8AC0;  // 001C8977 jz 0x001C8AC0
+        Push(c, c.ecx);  // 001C897D push ecx
+        c.eax = c.esp;  // 001C897E mov eax, esp
+        W32(c.eax, c.esi);  // 001C8980 mov [eax], esi
+        CallAt(c, 0x00190DD0, 0x001C8987);  // 001C8982 call 0x00190DD0
+        c.ecx = R32(c.eax);  // 001C8987 mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 001C8989 add esp, 0x04
+        ua = c.ecx; ub = 0x3A09EBu;
+        Push(c, c.ecx);  // 001C8992 push ecx
+        c.eax = c.esp;  // 001C8993 mov eax, esp
+        W32(c.eax, c.esi);  // 001C8995 mov [eax], esi
+        if (ua == ub) {  // 001C8997 jnz 0x001C89A4
+            CallAt(c, 0x001C3390, 0x001C899E);  // 001C8999 call 0x001C3390
+            c.esp = c.esp + 0x4u;  // 001C899E add esp, 0x04
+            c.edi = Pop(c);  // 001C89A1 pop edi
+            c.esi = Pop(c);  // 001C89A2 pop esi
+            return Ret(c);  // 001C89A3 ret
+        }
+        CallAt(c, 0x00190DD0, 0x001C89A9);  // 001C89A4 call 0x00190DD0
+        c.ecx = R32(c.eax);  // 001C89A9 mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 001C89AB add esp, 0x04
+        if (c.ecx != 0x1C6CEu) goto loc_001C8AC0;  // 001C89B4 jnz 0x001C8AC0
+        Push(c, c.ecx);  // 001C89BA push ecx
+        c.eax = c.esp;  // 001C89BB mov eax, esp
+        W32(c.eax, c.esi);  // 001C89BD mov [eax], esi
+        CallAt(c, 0x001C35B0, 0x001C89C4);  // 001C89BF call 0x001C35B0
+        c.esp = c.esp + 0x4u;  // 001C89C4 add esp, 0x04
+        c.edi = Pop(c);  // 001C89C7 pop edi
+        c.esi = Pop(c);  // 001C89C8 pop esi
+        return Ret(c);  // 001C89C9 ret
+    }
+    CallAt(c, R32(0x922DC0u), 0x001C89D0);  // 001C89CA call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001C89D0 add esp, 0x04
+    if (c.eax == 0xC1165808u) {  // 001C89D8 jnz 0x001C8A54
+        Push(c, c.ecx);  // 001C89DA push ecx
+        c.eax = c.esp;  // 001C89DB mov eax, esp
+        W32(c.eax, c.esi);  // 001C89DD mov [eax], esi
+        CallAt(c, 0x00190DD0, 0x001C89E4);  // 001C89DF call 0x00190DD0
+        c.ecx = R32(c.eax);  // 001C89E4 mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 001C89E6 add esp, 0x04
+        ua = c.ecx; ub = 0x385D90u;
+        Push(c, c.ecx);  // 001C89EF push ecx
+        c.eax = c.esp;  // 001C89F0 mov eax, esp
+        W32(c.eax, c.esi);  // 001C89F2 mov [eax], esi
+        if (ua == ub) goto loc_001C8AB8;  // 001C89F4 jz 0x001C8AB8
+        CallAt(c, 0x00190DD0, 0x001C89FF);  // 001C89FA call 0x00190DD0
+        c.ecx = R32(c.eax);  // 001C89FF mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 001C8A01 add esp, 0x04
+        ua = c.ecx; ub = 0x3A09EBu;
+        Push(c, c.ecx);  // 001C8A0A push ecx
+        c.eax = c.esp;  // 001C8A0B mov eax, esp
+        W32(c.eax, c.esi);  // 001C8A0D mov [eax], esi
+        if (ua == ub) {  // 001C8A0F jnz 0x001C8A25
+            CallAt(c, 0x001C38C0, 0x001C8A16);  // 001C8A11 call 0x001C38C0
+            c.eax = c.esp;  // 001C8A16 mov eax, esp
+            W32(c.eax, c.esi);  // 001C8A18 mov [eax], esi
+            CallAt(c, 0x001C37A0, 0x001C8A1F);  // 001C8A1A call 0x001C37A0
+            c.esp = c.esp + 0x4u;  // 001C8A1F add esp, 0x04
+            c.edi = Pop(c);  // 001C8A22 pop edi
+            c.esi = Pop(c);  // 001C8A23 pop esi
+            return Ret(c);  // 001C8A24 ret
+        }
+        CallAt(c, 0x00190DD0, 0x001C8A2A);  // 001C8A25 call 0x00190DD0
+        c.ecx = R32(c.eax);  // 001C8A2A mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 001C8A2C add esp, 0x04
+        if (c.ecx != 0x1C6CEu) goto loc_001C8AC0;  // 001C8A35 jnz 0x001C8AC0
+        Push(c, c.ecx);  // 001C8A3B push ecx
+        c.eax = c.esp;  // 001C8A3C mov eax, esp
+        W32(c.eax, c.esi);  // 001C8A3E mov [eax], esi
+        CallAt(c, 0x001C3A20, 0x001C8A45);  // 001C8A40 call 0x001C3A20
+        c.eax = c.esp;  // 001C8A45 mov eax, esp
+        W32(c.eax, c.esi);  // 001C8A47 mov [eax], esi
+        CallAt(c, 0x001C37A0, 0x001C8A4E);  // 001C8A49 call 0x001C37A0
+        c.esp = c.esp + 0x4u;  // 001C8A4E add esp, 0x04
+        c.edi = Pop(c);  // 001C8A51 pop edi
+        c.esi = Pop(c);  // 001C8A52 pop esi
+        return Ret(c);  // 001C8A53 ret
+    }
+    Push(c, c.esi);  // 001C8A54 push esi
+    CallAt(c, R32(0x922DC0u), 0x001C8A5B);  // 001C8A55 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001C8A5B add esp, 0x04
+    if (c.eax != 0x738B1A5u) goto loc_001C8AC0;  // 001C8A63 jnz 0x001C8AC0
+    Push(c, c.ecx);  // 001C8A65 push ecx
+    c.eax = c.esp;  // 001C8A66 mov eax, esp
+    W32(c.eax, c.esi);  // 001C8A68 mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C8A6F);  // 001C8A6A call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C8A6F mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C8A71 add esp, 0x04
+    if (c.ecx == 0x385D90u) goto loc_001C8AAA;  // 001C8A7A jz 0x001C8AAA
+    Push(c, c.ecx);  // 001C8A7C push ecx
+    c.eax = c.esp;  // 001C8A7D mov eax, esp
+    W32(c.eax, c.esi);  // 001C8A7F mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C8A86);  // 001C8A81 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C8A86 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C8A88 add esp, 0x04
+    if (c.ecx == 0x3A09EBu) goto loc_001C8AAA;  // 001C8A91 jz 0x001C8AAA
+    Push(c, c.ecx);  // 001C8A93 push ecx
+    c.eax = c.esp;  // 001C8A94 mov eax, esp
+    W32(c.eax, c.esi);  // 001C8A96 mov [eax], esi
+    CallAt(c, 0x00190DD0, 0x001C8A9D);  // 001C8A98 call 0x00190DD0
+    c.ecx = R32(c.eax);  // 001C8A9D mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C8A9F add esp, 0x04
+    if (c.ecx != 0x1C6CEu) goto loc_001C8AC0;  // 001C8AA8 jnz 0x001C8AC0
+loc_001C8AAA:
+    Push(c, c.ecx);  // 001C8AAA push ecx
+    c.eax = c.esp;  // 001C8AAB mov eax, esp
+    W32(c.eax, c.esi);  // 001C8AAD mov [eax], esi
+    CallAt(c, 0x001C3D80, 0x001C8AB4);  // 001C8AAF call 0x001C3D80
+    c.eax = c.esp;  // 001C8AB4 mov eax, esp
+    W32(c.eax, c.esi);  // 001C8AB6 mov [eax], esi
+loc_001C8AB8:
+    CallAt(c, 0x001C37A0, 0x001C8ABD);  // 001C8AB8 call 0x001C37A0
+    c.esp = c.esp + 0x4u;  // 001C8ABD add esp, 0x04
+loc_001C8AC0:
+    c.edi = Pop(c);  // 001C8AC0 pop edi
+    c.esi = Pop(c);  // 001C8AC1 pop esi
+    return Ret(c);  // 001C8AC2 ret
+}
+
+// BroScr_CheckCanShoot (001C4360): (out, self): out = whether the actor can shoot: field 0xa31c116e (the shoot count)
+// against the visible enemy (0x1b2990, 0x197e60, 0x197e20), then [0x9226e8]
+void BroScr_CheckCanShoot(X86Context& c) {
+    c.esp = c.esp - 0xCu;  // 001C4360 sub esp, 0x0C
+    Push(c, c.ebx);  // 001C4363 push ebx
+    Push(c, c.esi);  // 001C4364 push esi
+    Push(c, c.edi);  // 001C4365 push edi
+    c.edi = R32(c.esp + 0x20u);  // 001C4366 mov edi, [esp+0x20]
+    Push(c, c.ecx);  // 001C436A push ecx
+    c.eax = c.esp;  // 001C436B mov eax, esp
+    W32(c.eax, c.edi);  // 001C436D mov [eax], edi
+    c.eax = c.esp + 0x24u;  // 001C436F lea eax, [esp+0x24]
+    Push(c, c.eax);  // 001C4373 push eax
+    CallAt(c, 0x00197E60, 0x001C4379);  // 001C4374 call 0x00197E60
+    SetLow8(c.eax, uint32_t(R8(c.eax)));  // 001C4379 mov al, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001C437B add esp, 0x08
+    if ((c.eax & 0xFF) == 0) {  // 001C4380 jnz 0x001C43BE
+        Push(c, c.edi);  // 001C4382 push edi
+        CallAt(c, 0x0011DB20, 0x001C4388);  // 001C4383 call 0x0011DB20
+        c.esi = c.eax;  // 001C4388 mov esi, eax
+        c.esp = c.esp + 0x4u;  // 001C438A add esp, 0x04
+        if (c.esi == 0) {  // 001C438F jnz 0x001C4396
+            c.esi = 0x922E94u;  // 001C4391 mov esi, 0x922E94
+        }
+        Push(c, 0xA31C116Eu);  // 001C4396 push 0xA31C116E
+        c.ecx = c.esi;  // 001C439B mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x001C43A2);  // 001C439D call 0x0011DB70
+        if (c.eax == 0) {  // 001C43A4 jnz 0x001C43B8
+            c.eax = R32(0x922EC0u);  // 001C43A6 mov eax, [0x00922EC0]
+            Push(c, c.eax);  // 001C43AB push eax
+            Push(c, 0xA31C116Eu);  // 001C43AC push 0xA31C116E
+            c.ecx = c.esi;  // 001C43B1 mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x001C43B8);  // 001C43B3 call 0x0011EA10
+        }
+        W32(c.eax, 0x0u);  // 001C43B8 mov dword ptr [eax], 0x00
+    }
+    c.esi = R32(c.esp + 0x24u);  // 001C43BE mov esi, [esp+0x24]
+    if (c.esi == R32(0x922EC0u)) {  // 001C43C8 jnz 0x001C43CF
+        c.esi = 0x1u;  // 001C43CA mov esi, 0x01
+    }
+    c.ecx = R32(0x922EBCu);  // 001C43CF mov ecx, [0x00922EBC]
+    c.edx = R32(0x922E84u);  // 001C43D5 mov edx, [0x00922E84]
+    c.xmm[0] = X86Xmm{};  // 001C43DB xorps xmm0, xmm0
+    Push(c, c.ecx);  // 001C43DE push ecx
+    Push(c, c.ecx);  // 001C43DF push ecx
+    c.eax = c.esp;  // 001C43E0 mov eax, esp
+    W32(c.eax, c.edx);  // 001C43E2 mov [eax], edx
+    c.esp = c.esp - 0xCu;  // 001C43E4 sub esp, 0x0C
+    W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 001C43E7 movss [esp+0x20], xmm0
+    c.ecx = R32(c.esp + 0x20u);  // 001C43ED mov ecx, [esp+0x20]
+    c.eax = c.esp;  // 001C43F1 mov eax, esp
+    W32(c.eax, c.ecx);  // 001C43F3 mov [eax], ecx
+    W32(c.esp + 0x24u, c.xmm[0].u[0]);  // 001C43F5 movss [esp+0x24], xmm0
+    c.edx = R32(c.esp + 0x24u);  // 001C43FB mov edx, [esp+0x24]
+    W32(c.esp + 0x28u, c.xmm[0].u[0]);  // 001C43FF movss [esp+0x28], xmm0
+    c.ecx = R32(c.esp + 0x28u);  // 001C4405 mov ecx, [esp+0x28]
+    W32(c.eax + 0x4u, c.edx);  // 001C4409 mov [eax+0x04], edx
+    Push(c, c.ecx);  // 001C440C push ecx
+    W32(c.eax + 0x8u, c.ecx);  // 001C440D mov [eax+0x08], ecx
+    c.eax = c.esp;  // 001C4410 mov eax, esp
+    c.edx = c.esp + 0x38u;  // 001C4412 lea edx, [esp+0x38]
+    Push(c, c.edx);  // 001C4416 push edx
+    W32(c.eax, c.edi);  // 001C4417 mov [eax], edi
+    CallAt(c, 0x001B2990, 0x001C441E);  // 001C4419 call 0x001B2990
+    SetLow8(c.ecx, uint32_t(R8(c.esp + 0x3Cu)));  // 001C441E mov cl, byte ptr [esp+0x3C]
+    c.ebx = 0u;  // 001C4422 xor ebx, ebx
+    c.esp = c.esp + 0x1Cu;  // 001C4424 add esp, 0x1C
+    SetLow8(c.ebx, ((c.ecx & 0xFF) != 0) ? 1u : 0u);  // 001C4429 setnz bl
+    if (c.ebx == 0) {  // 001C442E jnz 0x001C4448
+        if (c.esi == 0) goto loc_001C4484;  // 001C4432 jz 0x001C4484
+        Push(c, c.ecx);  // 001C4434 push ecx
+        c.eax = c.esp;  // 001C4435 mov eax, esp
+        W32(c.eax, c.edi);  // 001C4437 mov [eax], edi
+        CallAt(c, 0x00197E20, 0x001C443E);  // 001C4439 call 0x00197E20
+        c.ecx = R32(c.eax);  // 001C443E mov ecx, [eax]
+        c.esp = c.esp + 0x4u;  // 001C4440 add esp, 0x04
+        c.ecx = c.ecx + 1u;  // 001C4443 inc ecx
+        W32(c.eax, c.ecx);  // 001C4444 mov [eax], ecx
+        goto loc_001C4484;  // 001C4446 jmp 0x001C4484
+    }
+    Push(c, c.edi);  // 001C4448 push edi
+    CallAt(c, 0x0011DB20, 0x001C444E);  // 001C4449 call 0x0011DB20
+    c.esi = c.eax;  // 001C444E mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001C4450 add esp, 0x04
+    if (c.esi == 0) {  // 001C4455 jnz 0x001C445C
+        c.esi = 0x922E94u;  // 001C4457 mov esi, 0x922E94
+    }
+    Push(c, 0xA31C116Eu);  // 001C445C push 0xA31C116E
+    c.ecx = c.esi;  // 001C4461 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001C4468);  // 001C4463 call 0x0011DB70
+    if (c.eax == 0) {  // 001C446A jnz 0x001C447E
+        c.eax = R32(0x922EC0u);  // 001C446C mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 001C4471 push eax
+        Push(c, 0xA31C116Eu);  // 001C4472 push 0xA31C116E
+        c.ecx = c.esi;  // 001C4477 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001C447E);  // 001C4479 call 0x0011EA10
+    }
+    W32(c.eax, 0x0u);  // 001C447E mov dword ptr [eax], 0x00
+loc_001C4484:
+    Push(c, c.edi);  // 001C4484 push edi
+    CallAt(c, 0x0011DB20, 0x001C448A);  // 001C4485 call 0x0011DB20
+    c.esi = c.eax;  // 001C448A mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001C448C add esp, 0x04
+    if (c.esi == 0) {  // 001C4491 jnz 0x001C4498
+        c.esi = 0x922E94u;  // 001C4493 mov esi, 0x922E94
+    }
+    Push(c, 0xA31C116Eu);  // 001C4498 push 0xA31C116E
+    c.ecx = c.esi;  // 001C449D mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001C44A4);  // 001C449F call 0x0011DB70
+    if (c.eax == 0) {  // 001C44A6 jnz 0x001C44BA
+        c.eax = R32(0x922EC0u);  // 001C44A8 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 001C44AD push eax
+        Push(c, 0xA31C116Eu);  // 001C44AE push 0xA31C116E
+        c.ecx = c.esi;  // 001C44B3 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001C44BA);  // 001C44B5 call 0x0011EA10
+    }
+    if (int32_t(R32(c.eax)) > int32_t(0x4u)) {  // 001C44BD jle 0x001C4502
+        Push(c, c.edi);  // 001C44BF push edi
+        CallAt(c, R32(0x9226E8u), 0x001C44C6);  // 001C44C0 call [0x009226E8]
+        Push(c, c.edi);  // 001C44C6 push edi
+        CallAt(c, 0x0011DB20, 0x001C44CC);  // 001C44C7 call 0x0011DB20
+        c.esi = c.eax;  // 001C44CC mov esi, eax
+        c.esp = c.esp + 0x8u;  // 001C44CE add esp, 0x08
+        if (c.esi == 0) {  // 001C44D3 jnz 0x001C44DA
+            c.esi = 0x922E94u;  // 001C44D5 mov esi, 0x922E94
+        }
+        Push(c, 0xA31C116Eu);  // 001C44DA push 0xA31C116E
+        c.ecx = c.esi;  // 001C44DF mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x001C44E6);  // 001C44E1 call 0x0011DB70
+        if (c.eax == 0) {  // 001C44E8 jnz 0x001C44FC
+            c.eax = R32(0x922EC0u);  // 001C44EA mov eax, [0x00922EC0]
+            Push(c, c.eax);  // 001C44EF push eax
+            Push(c, 0xA31C116Eu);  // 001C44F0 push 0xA31C116E
+            c.ecx = c.esi;  // 001C44F5 mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x001C44FC);  // 001C44F7 call 0x0011EA10
+        }
+        W32(c.eax, 0x0u);  // 001C44FC mov dword ptr [eax], 0x00
+    }
+    c.eax = R32(c.esp + 0x1Cu);  // 001C4502 mov eax, [esp+0x1C]
+    c.edi = Pop(c);  // 001C4506 pop edi
+    c.esi = Pop(c);  // 001C4507 pop esi
+    W32(c.eax, c.ebx);  // 001C4508 mov [eax], ebx
+    c.ebx = Pop(c);  // 001C450A pop ebx
+    c.esp = c.esp + 0xCu;  // 001C450B add esp, 0x0C
+    return Ret(c);  // 001C450E ret
+}
+
+// BroScr_CoverRightPose_1 (001D74B0): (self): cover right pose 1: in a C++ exception frame, the cover setup (0x1b7670),
+// the stance knobs, the anim played with note tracks and the cover anim set (0x1ac360, 0x1d6610)
+void BroScr_CoverRightPose_1(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001D74B0 push 0xFFFFFFFF
+    Push(c, 0x371A81u);  // 001D74B2 push 0x371A81
+    c.eax = R32(c.fs_base);  // 001D74B7 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001D74BD push eax
+    W32(c.fs_base, c.esp);  // 001D74BE mov fs:[0x00000000], esp
+    Push(c, c.ecx);  // 001D74C5 push ecx
+    Push(c, c.ebx);  // 001D74C6 push ebx
+    Push(c, c.esi);  // 001D74C7 push esi
+    Push(c, c.edi);  // 001D74C8 push edi
+    c.eax = c.esp + 0xCu;  // 001D74C9 lea eax, [esp+0x0C]
+    Push(c, c.eax);  // 001D74CD push eax
+    c.ecx = c.esp + 0x24u;  // 001D74CE lea ecx, [esp+0x24]
+    CallAt(c, 0x0011F740, 0x001D74D7);  // 001D74D2 call 0x0011F740
+    c.ebx = R32(c.esp + 0x28u);  // 001D74D7 mov ebx, [esp+0x28]
+    c.esi = R32(c.esp + 0x20u);  // 001D74DB mov esi, [esp+0x20]
+    Push(c, c.ebx);  // 001D74DF push ebx
+    Push(c, c.ecx);  // 001D74E0 push ecx
+    c.eax = c.esp;  // 001D74E1 mov eax, esp
+    W32(c.esp + 0x20u, 0x0u);  // 001D74E3 mov dword ptr [esp+0x20], 0x00
+    W32(c.esp + 0x30u, c.esp);  // 001D74EB mov [esp+0x30], esp
+    W32(c.eax, c.esi);  // 001D74EF mov [eax], esi
+    CallAt(c, 0x001B7670, 0x001D74F6);  // 001D74F1 call 0x001B7670
+    Push(c, c.esi);  // 001D74F6 push esi
+    CallAt(c, 0x0011DB20, 0x001D74FC);  // 001D74F7 call 0x0011DB20
+    c.edi = c.eax;  // 001D74FC mov edi, eax
+    c.esp = c.esp + 0xCu;  // 001D74FE add esp, 0x0C
+    if (c.edi == 0) {  // 001D7503 jnz 0x001D750A
+        c.edi = 0x922E94u;  // 001D7505 mov edi, 0x922E94
+    }
+    Push(c, 0xCCEE5C1u);  // 001D750A push 0xCCEE5C1
+    c.ecx = c.edi;  // 001D750F mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001D7516);  // 001D7511 call 0x0011DB70
+    if (c.eax == 0) {  // 001D7518 jnz 0x001D752C
+        c.eax = R32(0x922EB4u);  // 001D751A mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001D751F push eax
+        Push(c, 0xCCEE5C1u);  // 001D7520 push 0xCCEE5C1
+        c.ecx = c.edi;  // 001D7525 mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001D752C);  // 001D7527 call 0x0011EA10
+    }
+    Push(c, c.esi);  // 001D752C push esi
+    W32(c.eax, 0x385D90u);  // 001D752D mov dword ptr [eax], 0x385D90
+    CallAt(c, R32(0x922DC0u), 0x001D7539);  // 001D7533 call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001D7539 add esp, 0x04
+    if (c.eax == 0x738B1A5u) {  // 001D7541 jnz 0x001D7552
+        Push(c, 0x3F000000u);  // 001D7543 push 0x3F000000
+        Push(c, c.esi);  // 001D7548 push esi
+        CallAt(c, R32(0x9226B4u), 0x001D754F);  // 001D7549 call [0x009226B4]
+        c.esp = c.esp + 0x8u;  // 001D754F add esp, 0x08
+    }
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0x30u)));  // 001D7552 mov al, byte ptr [esp+0x30]
+    if ((c.eax & 0xFF) == 0) goto loc_001D7613;  // 001D7558 jz 0x001D7613
+    Push(c, c.esi);  // 001D755E push esi
+    CallAt(c, 0x0011DB20, 0x001D7564);  // 001D755F call 0x0011DB20
+    c.edi = c.eax;  // 001D7564 mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001D7566 add esp, 0x04
+    if (c.edi == 0) {  // 001D756B jnz 0x001D7572
+        c.edi = 0x922E94u;  // 001D756D mov edi, 0x922E94
+    }
+    Push(c, 0xBFC60F36u);  // 001D7572 push 0xBFC60F36
+    c.ecx = c.edi;  // 001D7577 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001D757E);  // 001D7579 call 0x0011DB70
+    if (c.eax == 0) {  // 001D7580 jnz 0x001D7594
+        c.eax = R32(0x922EB4u);  // 001D7582 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001D7587 push eax
+        Push(c, 0xBFC60F36u);  // 001D7588 push 0xBFC60F36
+        c.ecx = c.edi;  // 001D758D mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001D7594);  // 001D758F call 0x0011EA10
+    }
+    if (R32(c.eax) == 0x61u) {  // 001D7597 jnz 0x001D75CF
+        c.ecx = R32(0x922EA8u);  // 001D7599 mov ecx, [0x00922EA8]
+        Push(c, c.ecx);  // 001D759F push ecx
+        Push(c, c.ecx);  // 001D75A0 push ecx
+        c.eax = c.esp;  // 001D75A1 mov eax, esp
+        W32(c.esp + 0x28u, c.esp);  // 001D75A3 mov [esp+0x28], esp
+        Push(c, c.ecx);  // 001D75A7 push ecx
+        W32(c.eax, 0x1u);  // 001D75A8 mov dword ptr [eax], 0x01
+        c.eax = c.esp;  // 001D75AE mov eax, esp
+        W32(c.eax, 0x0u);  // 001D75B0 mov dword ptr [eax], 0x00
+        c.edx = R32(0x8CE34Cu);  // 001D75B6 mov edx, [0x008CE34C]
+        W32(c.esp + 0x2Cu, c.esp);  // 001D75BC mov [esp+0x2C], esp
+        c.eax = 0x385D90u;  // 001D75C0 mov eax, 0x385D90
+        Push(c, c.eax);  // 001D75C5 push eax
+        c.ecx = 0x70B89A4u;  // 001D75C6 mov ecx, 0x70B89A4
+        Push(c, c.ecx);  // 001D75CB push ecx
+        Push(c, c.edx);  // 001D75CC push edx
+        goto loc_001D7602;  // 001D75CD jmp 0x001D7602
+    }
+    c.eax = R32(0x922EA8u);  // 001D75CF mov eax, [0x00922EA8]
+    Push(c, c.eax);  // 001D75D4 push eax
+    Push(c, c.ecx);  // 001D75D5 push ecx
+    c.eax = c.esp;  // 001D75D6 mov eax, esp
+    W32(c.esp + 0x28u, c.esp);  // 001D75D8 mov [esp+0x28], esp
+    Push(c, c.ecx);  // 001D75DC push ecx
+    W32(c.eax, 0x1u);  // 001D75DD mov dword ptr [eax], 0x01
+    c.eax = c.esp;  // 001D75E3 mov eax, esp
+    W32(c.eax, 0x0u);  // 001D75E5 mov dword ptr [eax], 0x00
+    W32(c.esp + 0x2Cu, c.esp);  // 001D75EB mov [esp+0x2C], esp
+    c.eax = 0x385D90u;  // 001D75EF mov eax, 0x385D90
+    c.ecx = 0x70B89A4u;  // 001D75F4 mov ecx, 0x70B89A4
+    Push(c, c.eax);  // 001D75F9 push eax
+    Push(c, c.ecx);  // 001D75FA push ecx
+    c.ecx = R32(0x8CDEC0u);  // 001D75FB mov ecx, [0x008CDEC0]
+    Push(c, c.ecx);  // 001D7601 push ecx
+loc_001D7602:
+    Push(c, c.ecx);  // 001D7602 push ecx
+    c.eax = c.esp;  // 001D7603 mov eax, esp
+    W32(c.eax, c.esi);  // 001D7605 mov [eax], esi
+    W32(c.esp + 0x3Cu, c.esp);  // 001D7607 mov [esp+0x3C], esp
+    CallAt(c, 0x001BA730, 0x001D7610);  // 001D760B call 0x001BA730
+    c.esp = c.esp + 0x1Cu;  // 001D7610 add esp, 0x1C
+loc_001D7613:
+    Push(c, c.ecx);  // 001D7613 push ecx
+    c.eax = c.esp;  // 001D7614 mov eax, esp
+    W32(c.esp + 0x24u, c.esp);  // 001D7616 mov [esp+0x24], esp
+    W32(c.eax, c.esi);  // 001D761A mov [eax], esi
+    CallAt(c, 0x001AC360, 0x001D7621);  // 001D761C call 0x001AC360
+    c.edx = R32(c.esp + 0x30u);  // 001D7621 mov edx, [esp+0x30]
+    c.ecx = R32(c.edx);  // 001D7625 mov ecx, [edx]
+    c.esp = c.esp + 0x4u;  // 001D7627 add esp, 0x04
+    Push(c, c.eax);  // 001D762A push eax
+    Push(c, c.ebx);  // 001D762B push ebx
+    c.esp = c.esp - 0xCu;  // 001D762C sub esp, 0x0C
+    c.eax = c.esp;  // 001D762F mov eax, esp
+    W32(c.eax, c.ecx);  // 001D7631 mov [eax], ecx
+    c.ecx = R32(c.edx + 0x4u);  // 001D7633 mov ecx, [edx+0x04]
+    c.edx = R32(c.edx + 0x8u);  // 001D7636 mov edx, [edx+0x08]
+    W32(c.eax + 0x4u, c.ecx);  // 001D7639 mov [eax+0x04], ecx
+    Push(c, c.ecx);  // 001D763C push ecx
+    W32(c.eax + 0x8u, c.edx);  // 001D763D mov [eax+0x08], edx
+    c.eax = c.esp;  // 001D7640 mov eax, esp
+    W32(c.esp + 0x38u, c.esp);  // 001D7642 mov [esp+0x38], esp
+    W32(c.eax, c.esi);  // 001D7646 mov [eax], esi
+    CallAt(c, 0x001D6610, 0x001D764D);  // 001D7648 call 0x001D6610
+    c.esp = c.esp + 0x18u;  // 001D764D add esp, 0x18
+    c.ecx = c.esp + 0xCu;  // 001D7650 lea ecx, [esp+0x0C]
+    W32(c.esp + 0x18u, 0xFFFFFFFFu);  // 001D7654 mov dword ptr [esp+0x18], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001D7661);  // 001D765C call 0x0011D640
+    c.ecx = R32(c.esp + 0x10u);  // 001D7661 mov ecx, [esp+0x10]
+    c.edi = Pop(c);  // 001D7665 pop edi
+    c.esi = Pop(c);  // 001D7666 pop esi
+    W32(c.fs_base, c.ecx);  // 001D7667 mov fs:[0x00000000], ecx
+    c.ebx = Pop(c);  // 001D766E pop ebx
+    c.esp = c.esp + 0x10u;  // 001D766F add esp, 0x10
+    return Ret(c);  // 001D7672 ret
+}
+
+// BroScr_StandStartWalk (001C3200): (self): the stand start walk: by the move tests (0x1a40f0, 0x1a44e0, 0x1a43a0), a
+// random pick of the start anims played with note tracks, else 0x1acf80
+void BroScr_StandStartWalk(X86Context& c) {
+    Push(c, c.ecx);  // 001C3200 push ecx
+    Push(c, c.esi);  // 001C3201 push esi
+    c.esi = R32(c.esp + 0xCu);  // 001C3202 mov esi, [esp+0x0C]
+    Push(c, c.ecx);  // 001C3206 push ecx
+    c.eax = c.esp;  // 001C3207 mov eax, esp
+    W32(c.eax, c.esi);  // 001C3209 mov [eax], esi
+    c.eax = c.esp + 0x10u;  // 001C320B lea eax, [esp+0x10]
+    Push(c, c.eax);  // 001C320F push eax
+    CallAt(c, 0x001A40F0, 0x001C3215);  // 001C3210 call 0x001A40F0
+    SetLow8(c.eax, uint32_t(R8(c.eax)));  // 001C3215 mov al, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001C3217 add esp, 0x08
+    if ((c.eax & 0xFF) != 0) {  // 001C321C jz 0x001C323A
+        Push(c, c.ecx);  // 001C321E push ecx
+        c.eax = c.esp;  // 001C321F mov eax, esp
+        c.ecx = c.esp + 0x9u;  // 001C3221 lea ecx, [esp+0x09]
+        Push(c, c.ecx);  // 001C3225 push ecx
+        W32(c.eax, c.esi);  // 001C3226 mov [eax], esi
+        CallAt(c, 0x001A1510, 0x001C322D);  // 001C3228 call 0x001A1510
+        SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001C322D mov cl, byte ptr [eax]
+        c.esp = c.esp + 0x8u;  // 001C322F add esp, 0x08
+        if ((c.ecx & 0xFF) != 0) goto loc_001C337D;  // 001C3234 jnz 0x001C337D
+    }
+    Push(c, c.ecx);  // 001C323A push ecx
+    c.eax = c.esp;  // 001C323B mov eax, esp
+    c.edx = c.esp + 0xAu;  // 001C323D lea edx, [esp+0x0A]
+    Push(c, c.edx);  // 001C3241 push edx
+    W32(c.eax, c.esi);  // 001C3242 mov [eax], esi
+    CallAt(c, 0x001A44E0, 0x001C3249);  // 001C3244 call 0x001A44E0
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001C3249 mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001C324B add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) {  // 001C3250 jz 0x001C326E
+        Push(c, c.ecx);  // 001C3252 push ecx
+        c.eax = c.esp;  // 001C3253 mov eax, esp
+        W32(c.eax, c.esi);  // 001C3255 mov [eax], esi
+        c.eax = c.esp + 0xBu;  // 001C3257 lea eax, [esp+0x0B]
+        Push(c, c.eax);  // 001C325B push eax
+        CallAt(c, 0x001A1510, 0x001C3261);  // 001C325C call 0x001A1510
+        SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001C3261 mov cl, byte ptr [eax]
+        c.esp = c.esp + 0x8u;  // 001C3263 add esp, 0x08
+        if ((c.ecx & 0xFF) == 0) goto loc_001C337D;  // 001C3268 jz 0x001C337D
+    }
+    Push(c, c.ecx);  // 001C326E push ecx
+    c.eax = c.esp;  // 001C326F mov eax, esp
+    c.ecx = c.esp + 0x10u;  // 001C3271 lea ecx, [esp+0x10]
+    Push(c, c.ecx);  // 001C3275 push ecx
+    W32(c.eax, c.esi);  // 001C3276 mov [eax], esi
+    CallAt(c, 0x001A43A0, 0x001C327D);  // 001C3278 call 0x001A43A0
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001C327D mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001C327F add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) goto loc_001C337D;  // 001C3284 jnz 0x001C337D
+    Push(c, c.ecx);  // 001C328A push ecx
+    c.eax = c.esp;  // 001C328B mov eax, esp
+    W32(c.eax, c.esi);  // 001C328D mov [eax], esi
+    CallAt(c, 0x00190070, 0x001C3294);  // 001C328F call 0x00190070
+    c.ecx = R32(c.eax);  // 001C3294 mov ecx, [eax]
+    c.esp = c.esp + 0x4u;  // 001C3296 add esp, 0x04
+    if (c.ecx == 0xC028584Cu) {  // 001C329F jnz 0x001C32D9
+        c.edx = R32(0x922EA8u);  // 001C32A1 mov edx, [0x00922EA8]
+        Push(c, c.edx);  // 001C32A7 push edx
+        Push(c, c.ecx);  // 001C32A8 push ecx
+        c.eax = c.esp;  // 001C32A9 mov eax, esp
+        Push(c, c.ecx);  // 001C32AB push ecx
+        W32(c.eax, 0x1u);  // 001C32AC mov dword ptr [eax], 0x01
+        c.eax = c.esp;  // 001C32B2 mov eax, esp
+        W32(c.eax, 0x1u);  // 001C32B4 mov dword ptr [eax], 0x01
+        c.eax = 0x385D90u;  // 001C32BA mov eax, 0x385D90
+        Push(c, c.eax);  // 001C32BF push eax
+        c.eax = R32(0x8CF3D8u);  // 001C32C0 mov eax, [0x008CF3D8]
+        c.ecx = 0x70B89A4u;  // 001C32C5 mov ecx, 0x70B89A4
+        Push(c, c.ecx);  // 001C32CA push ecx
+        Push(c, c.eax);  // 001C32CB push eax
+        Push(c, c.ecx);  // 001C32CC push ecx
+        c.eax = c.esp;  // 001C32CD mov eax, esp
+        W32(c.eax, c.esi);  // 001C32CF mov [eax], esi
+        CallAt(c, 0x001BA730, 0x001C32D6);  // 001C32D1 call 0x001BA730
+        c.esp = c.esp + 0x1Cu;  // 001C32D6 add esp, 0x1C
+    }
+    Push(c, 0x64u);  // 001C32D9 push 0x64
+    CallAt(c, R32(0x92222Cu), 0x001C32E1);  // 001C32DB call [0x0092222C]
+    c.ecx = 0u;  // 001C32E1 xor ecx, ecx
+    c.esp = c.esp + 0x4u;  // 001C32E3 add esp, 0x04
+    SetLow8(c.ecx, (int32_t(c.eax) < int32_t(0x32u)) ? 1u : 0u);  // 001C32E9 setl cl
+    if (c.ecx != 0) {  // 001C32EE jz 0x001C32F8
+        c.ecx = R32(0x8CF5E8u);  // 001C32F0 mov ecx, [0x008CF5E8]
+        goto loc_001C3347;  // 001C32F6 jmp 0x001C3347
+    }
+    c.ecx = 0u;  // 001C32F8 xor ecx, ecx
+    SetLow8(c.ecx, (int32_t(c.eax) < int32_t(0x50u)) ? 1u : 0u);  // 001C32FD setl cl
+    c.eax = c.ecx;  // 001C3300 mov eax, ecx
+    if (c.eax != 0) {  // 001C3304 jz 0x001C3341
+        c.edx = R32(0x8CF5F4u);  // 001C3306 mov edx, [0x008CF5F4]
+        Push(c, c.edx);  // 001C330C push edx
+        Push(c, c.ecx);  // 001C330D push ecx
+        c.eax = c.esp;  // 001C330E mov eax, esp
+        Push(c, c.ecx);  // 001C3310 push ecx
+        W32(c.eax, 0x1u);  // 001C3311 mov dword ptr [eax], 0x01
+        c.eax = c.esp;  // 001C3317 mov eax, esp
+        W32(c.eax, 0x1u);  // 001C3319 mov dword ptr [eax], 0x01
+        c.eax = 0x3A09EBu;  // 001C331F mov eax, 0x3A09EB
+        Push(c, c.eax);  // 001C3324 push eax
+        c.eax = R32(0x8CF60Cu);  // 001C3325 mov eax, [0x008CF60C]
+        c.ecx = 0x70B89A4u;  // 001C332A mov ecx, 0x70B89A4
+        Push(c, c.ecx);  // 001C332F push ecx
+        Push(c, c.eax);  // 001C3330 push eax
+        Push(c, c.ecx);  // 001C3331 push ecx
+        c.eax = c.esp;  // 001C3332 mov eax, esp
+        W32(c.eax, c.esi);  // 001C3334 mov [eax], esi
+        CallAt(c, 0x001BA730, 0x001C333B);  // 001C3336 call 0x001BA730
+        c.esp = c.esp + 0x1Cu;  // 001C333B add esp, 0x1C
+        c.esi = Pop(c);  // 001C333E pop esi
+        c.ecx = Pop(c);  // 001C333F pop ecx
+        return Ret(c);  // 001C3340 ret
+    }
+    c.ecx = R32(0x8CF600u);  // 001C3341 mov ecx, [0x008CF600]
+loc_001C3347:
+    Push(c, c.ecx);  // 001C3347 push ecx
+    Push(c, c.ecx);  // 001C3348 push ecx
+    c.eax = c.esp;  // 001C3349 mov eax, esp
+    Push(c, c.ecx);  // 001C334B push ecx
+    W32(c.eax, 0x1u);  // 001C334C mov dword ptr [eax], 0x01
+    c.eax = c.esp;  // 001C3352 mov eax, esp
+    W32(c.eax, 0x1u);  // 001C3354 mov dword ptr [eax], 0x01
+    c.edx = R32(0x8CF60Cu);  // 001C335A mov edx, [0x008CF60C]
+    c.eax = 0x3A09EBu;  // 001C3360 mov eax, 0x3A09EB
+    Push(c, c.eax);  // 001C3365 push eax
+    c.ecx = 0x70B89A4u;  // 001C3366 mov ecx, 0x70B89A4
+    Push(c, c.ecx);  // 001C336B push ecx
+    Push(c, c.edx);  // 001C336C push edx
+    Push(c, c.ecx);  // 001C336D push ecx
+    c.eax = c.esp;  // 001C336E mov eax, esp
+    W32(c.eax, c.esi);  // 001C3370 mov [eax], esi
+    CallAt(c, 0x001BA730, 0x001C3377);  // 001C3372 call 0x001BA730
+    c.esp = c.esp + 0x1Cu;  // 001C3377 add esp, 0x1C
+    c.esi = Pop(c);  // 001C337A pop esi
+    c.ecx = Pop(c);  // 001C337B pop ecx
+    return Ret(c);  // 001C337C ret
+loc_001C337D:
+    Push(c, c.ecx);  // 001C337D push ecx
+    c.eax = c.esp;  // 001C337E mov eax, esp
+    W32(c.eax, c.esi);  // 001C3380 mov [eax], esi
+    CallAt(c, 0x001ACF80, 0x001C3387);  // 001C3382 call 0x001ACF80
+    c.esp = c.esp + 0x4u;  // 001C3387 add esp, 0x04
+    c.esi = Pop(c);  // 001C338A pop esi
+    c.ecx = Pop(c);  // 001C338B pop ecx
+    return Ret(c);  // 001C338C ret
+}
+
+// BroScr_LeaveTurretToNode (0019B190): (self, node): leave the turret to the node: the turret left ([0x922730],
+// [0x922d84]), the goal radius kept, then the node goal set and waited for, and the radius set back
+void BroScr_LeaveTurretToNode(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, 0xFFFFFFFFu);  // 0019B190 push 0xFFFFFFFF
+    Push(c, 0x36FDCBu);  // 0019B192 push 0x36FDCB
+    c.eax = R32(c.fs_base);  // 0019B197 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 0019B19D push eax
+    W32(c.fs_base, c.esp);  // 0019B19E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x10u;  // 0019B1A5 sub esp, 0x10
+    Push(c, c.ebx);  // 0019B1A8 push ebx
+    Push(c, c.esi);  // 0019B1A9 push esi
+    c.esi = R32(c.esp + 0x28u);  // 0019B1AA mov esi, [esp+0x28]
+    Push(c, c.edi);  // 0019B1AE push edi
+    Push(c, 0x831F60u);  // 0019B1AF push 0x831F60
+    Push(c, c.ecx);  // 0019B1B4 push ecx
+    c.eax = c.esp;  // 0019B1B5 mov eax, esp
+    W32(c.esp + 0x1Cu, c.esp);  // 0019B1B7 mov [esp+0x1C], esp
+    W32(c.eax, c.esi);  // 0019B1BB mov [eax], esi
+    CallAt(c, 0x0011D930, 0x0019B1C2);  // 0019B1BD call 0x0011D930
+    Push(c, c.esi);  // 0019B1C2 push esi
+    CallAt(c, 0x0011DB20, 0x0019B1C8);  // 0019B1C3 call 0x0011DB20
+    c.edi = c.eax;  // 0019B1C8 mov edi, eax
+    c.esp = c.esp + 0xCu;  // 0019B1CA add esp, 0x0C
+    if (c.edi == 0) {  // 0019B1CF jnz 0x0019B1D6
+        c.edi = 0x922E94u;  // 0019B1D1 mov edi, 0x922E94
+    }
+    Push(c, 0xAF6FD78Fu);  // 0019B1D6 push 0xAF6FD78F
+    c.ecx = c.edi;  // 0019B1DB mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x0019B1E2);  // 0019B1DD call 0x0011DB70
+    if (c.eax == 0) {  // 0019B1E4 jnz 0x0019B1F3
+        Push(c, c.eax);  // 0019B1E6 push eax
+        Push(c, 0xAF6FD78Fu);  // 0019B1E7 push 0xAF6FD78F
+        c.ecx = c.edi;  // 0019B1EC mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x0019B1F3);  // 0019B1EE call 0x0011EA10
+    }
+    c.ebx = R32(c.eax);  // 0019B1F3 mov ebx, [eax]
+    Push(c, c.esi);  // 0019B1F5 push esi
+    W32(c.esp + 0x30u, c.ebx);  // 0019B1F6 mov [esp+0x30], ebx
+    CallAt(c, 0x0011DB20, 0x0019B1FF);  // 0019B1FA call 0x0011DB20
+    c.edi = c.eax;  // 0019B1FF mov edi, eax
+    c.esp = c.esp + 0x4u;  // 0019B201 add esp, 0x04
+    if (c.edi == 0) {  // 0019B206 jnz 0x0019B20D
+        c.edi = 0x922E94u;  // 0019B208 mov edi, 0x922E94
+    }
+    Push(c, 0xAF6FD78Fu);  // 0019B20D push 0xAF6FD78F
+    c.ecx = c.edi;  // 0019B212 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x0019B219);  // 0019B214 call 0x0011DB70
+    if (c.eax == 0) {  // 0019B21B jnz 0x0019B22A
+        Push(c, c.eax);  // 0019B21D push eax
+        Push(c, 0xAF6FD78Fu);  // 0019B21E push 0xAF6FD78F
+        c.ecx = c.edi;  // 0019B223 mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x0019B22A);  // 0019B225 call 0x0011EA10
+    }
+    c.ecx = R32(0x922E84u);  // 0019B22A mov ecx, [0x00922E84]
+    Push(c, c.esi);  // 0019B230 push esi
+    W32(c.eax, c.ecx);  // 0019B231 mov [eax], ecx
+    CallAt(c, R32(0x922730u), 0x0019B239);  // 0019B233 call [0x00922730]
+    Push(c, 0x0u);  // 0019B239 push 0x00
+    Push(c, c.esi);  // 0019B23B push esi
+    CallAt(c, R32(0x922D84u), 0x0019B242);  // 0019B23C call [0x00922D84]
+    Push(c, c.esi);  // 0019B242 push esi
+    CallAt(c, 0x0011DB20, 0x0019B248);  // 0019B243 call 0x0011DB20
+    c.edi = c.eax;  // 0019B248 mov edi, eax
+    c.esp = c.esp + 0x10u;  // 0019B24A add esp, 0x10
+    if (c.edi == 0) {  // 0019B24F jnz 0x0019B256
+        c.edi = 0x922E94u;  // 0019B251 mov edi, 0x922E94
+    }
+    Push(c, 0xE223C6AAu);  // 0019B256 push 0xE223C6AA
+    c.ecx = c.edi;  // 0019B25B mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x0019B262);  // 0019B25D call 0x0011DB70
+    if (c.eax == 0) {  // 0019B264 jnz 0x0019B285
+        LoadSS(c, 0, R32(0x922EACu));  // 0019B266 movss xmm0, dword ptr [0x00922EAC]
+        W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 0019B26E movss [esp+0x14], xmm0
+        c.edx = R32(c.esp + 0x14u);  // 0019B274 mov edx, [esp+0x14]
+        Push(c, c.edx);  // 0019B278 push edx
+        Push(c, 0xE223C6AAu);  // 0019B279 push 0xE223C6AA
+        c.ecx = c.edi;  // 0019B27E mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x0019B285);  // 0019B280 call 0x0011EA10
+    }
+    c.eax = R32(c.eax);  // 0019B285 mov eax, [eax]
+    c.ecx = c.eax;  // 0019B287 mov ecx, eax
+    Push(c, c.ecx);  // 0019B289 push ecx
+    Push(c, c.esi);  // 0019B28A push esi
+    W32(c.esp + 0x1Cu, c.eax);  // 0019B28B mov [esp+0x1C], eax
+    CallAt(c, R32(0x922DF4u), 0x0019B295);  // 0019B28F call [0x00922DF4]
+    Push(c, c.ebx);  // 0019B295 push ebx
+    CallAt(c, R32(0x922214u), 0x0019B29C);  // 0019B296 call [0x00922214]
+    c.esp = c.esp + 0xCu;  // 0019B29C add esp, 0x0C
+    if (c.eax == 0) goto loc_0019B372;  // 0019B2A1 jz 0x0019B372
+    c.edx = c.esp + 0x14u;  // 0019B2A7 lea edx, [esp+0x14]
+    Push(c, c.edx);  // 0019B2AB push edx
+    c.ecx = c.esp + 0x30u;  // 0019B2AC lea ecx, [esp+0x30]
+    CallAt(c, 0x00119E50, 0x0019B2B5);  // 0019B2B0 call 0x00119E50
+    ua = R32(c.eax); ub = 0x0u;
+    c.ecx = c.esp + 0x14u;  // 0019B2B8 lea ecx, [esp+0x14]
+    SetLow8(c.ebx, (ua == ub) ? 1u : 0u);  // 0019B2BC setz bl
+    CallAt(c, 0x0011D640, 0x0019B2C4);  // 0019B2BF call 0x0011D640
+    if ((c.ebx & 0xFF) != 0) goto loc_0019B372;  // 0019B2C6 jnz 0x0019B372
+    Push(c, 0x82DDA8u);  // 0019B2CC push 0x82DDA8
+    c.ecx = c.esp + 0x10u;  // 0019B2D1 lea ecx, [esp+0x10]
+    CallAt(c, 0x0011EB50, 0x0019B2DA);  // 0019B2D5 call 0x0011EB50
+    c.eax = c.esp + 0x18u;  // 0019B2DA lea eax, [esp+0x18]
+    Push(c, c.eax);  // 0019B2DE push eax
+    c.ecx = c.esp + 0x30u;  // 0019B2DF lea ecx, [esp+0x30]
+    W32(c.esp + 0x28u, 0x0u);  // 0019B2E3 mov dword ptr [esp+0x28], 0x00
+    CallAt(c, 0x00119E50, 0x0019B2F0);  // 0019B2EB call 0x00119E50
+    Push(c, 0x0u);  // 0019B2F0 push 0x00
+    Push(c, 0x0u);  // 0019B2F2 push 0x00
+    c.ecx = c.esp + 0x14u;  // 0019B2F4 lea ecx, [esp+0x14]
+    Push(c, c.ecx);  // 0019B2F8 push ecx
+    Push(c, c.eax);  // 0019B2F9 push eax
+    W8(c.esp + 0x34u, uint8_t(0x1u));  // 0019B2FA mov byte ptr [esp+0x34], 0x01
+    CallAt(c, R32(0x9221CCu), 0x0019B305);  // 0019B2FF call [0x009221CC]
+    c.esp = c.esp + 0x10u;  // 0019B305 add esp, 0x10
+    ua = c.eax; ub = 0xFFFFFFFFu;
+    W32(c.esp + 0x10u, c.eax);  // 0019B30B mov [esp+0x10], eax
+    if (ua == ub) {  // 0019B30F jnz 0x0019B319
+        W32(c.esp + 0x10u, 0x0u);  // 0019B311 mov dword ptr [esp+0x10], 0x00
+    }
+    c.ecx = c.esp + 0x18u;  // 0019B319 lea ecx, [esp+0x18]
+    W8(c.esp + 0x24u, uint8_t(0x0u));  // 0019B31D mov byte ptr [esp+0x24], 0x00
+    CallAt(c, 0x0011D640, 0x0019B327);  // 0019B322 call 0x0011D640
+    c.ecx = c.esp + 0xCu;  // 0019B327 lea ecx, [esp+0x0C]
+    W32(c.esp + 0x24u, 0xFFFFFFFFu);  // 0019B32B mov dword ptr [esp+0x24], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x0019B338);  // 0019B333 call 0x0011D640
+    Push(c, c.esi);  // 0019B338 push esi
+    CallAt(c, R32(0x922DF0u), 0x0019B33F);  // 0019B339 call [0x00922DF0]
+    { ST_a2_r7(c, 0) = ST_a2_r7(c, 0); x87_pop(c); }  // 0019B33F fstp st0
+    Push(c, 0x41000000u);  // 0019B341 push 0x41000000
+    Push(c, c.esi);  // 0019B346 push esi
+    CallAt(c, R32(0x922DF4u), 0x0019B34D);  // 0019B347 call [0x00922DF4]
+    c.edx = c.esp + 0x1Cu;  // 0019B34D lea edx, [esp+0x1C]
+    Push(c, c.edx);  // 0019B351 push edx
+    Push(c, c.esi);  // 0019B352 push esi
+    CallAt(c, R32(0x922688u), 0x0019B359);  // 0019B353 call [0x00922688]
+    Push(c, 0x40000000u);  // 0019B359 push 0x40000000
+    CallAt(c, 0x0011E4F0, 0x0019B363);  // 0019B35E call 0x0011E4F0
+    Push(c, 0x43C00000u);  // 0019B363 push 0x43C00000
+    Push(c, c.esi);  // 0019B368 push esi
+    CallAt(c, R32(0x922DF4u), 0x0019B36F);  // 0019B369 call [0x00922DF4]
+    c.esp = c.esp + 0x20u;  // 0019B36F add esp, 0x20
+loc_0019B372:
+    c.ecx = R32(c.esp + 0x1Cu);  // 0019B372 mov ecx, [esp+0x1C]
+    c.edi = Pop(c);  // 0019B376 pop edi
+    c.esi = Pop(c);  // 0019B377 pop esi
+    W32(c.fs_base, c.ecx);  // 0019B378 mov fs:[0x00000000], ecx
+    c.ebx = Pop(c);  // 0019B37F pop ebx
+    c.esp = c.esp + 0x1Cu;  // 0019B380 add esp, 0x1C
+    return Ret(c);  // 0019B383 ret
+}
+
+// BroScr_Mg42AnimTree_3 (001B9770): (self): the mg42 anim tree (copy 3): the turret anim tree set, field 0xabc1df0a
+// raised, the turret used, the weapon dropped and the tree cleared
+void BroScr_Mg42AnimTree_3(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001B9770 push 0xFFFFFFFF
+    Push(c, 0x370FCAu);  // 001B9772 push 0x370FCA
+    c.eax = R32(c.fs_base);  // 001B9777 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001B977D push eax
+    W32(c.fs_base, c.esp);  // 001B977E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 001B9785 sub esp, 0x08
+    Push(c, c.esi);  // 001B9788 push esi
+    Push(c, c.edi);  // 001B9789 push edi
+    Push(c, 0x7F49A8u);  // 001B978A push 0x7F49A8
+    c.ecx = c.esp + 0x10u;  // 001B978F lea ecx, [esp+0x10]
+    CallAt(c, 0x0011EB50, 0x001B9798);  // 001B9793 call 0x0011EB50
+    c.ecx = R32(c.esp + 0x20u);  // 001B9798 mov ecx, [esp+0x20]
+    c.eax = c.esp + 0xCu;  // 001B979C lea eax, [esp+0x0C]
+    Push(c, c.eax);  // 001B97A0 push eax
+    Push(c, c.ecx);  // 001B97A1 push ecx
+    W32(c.esp + 0x20u, 0x0u);  // 001B97A2 mov dword ptr [esp+0x20], 0x00
+    CallAt(c, R32(0x9225F0u), 0x001B97B0);  // 001B97AA call [0x009225F0]
+    c.esp = c.esp + 0x8u;  // 001B97B0 add esp, 0x08
+    c.ecx = c.esp + 0xCu;  // 001B97B3 lea ecx, [esp+0x0C]
+    W32(c.esp + 0x18u, 0xFFFFFFFFu);  // 001B97B7 mov dword ptr [esp+0x18], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x001B97C4);  // 001B97BF call 0x0011D640
+    c.edx = R32(c.esp + 0x20u);  // 001B97C4 mov edx, [esp+0x20]
+    Push(c, c.ecx);  // 001B97C8 push ecx
+    c.eax = c.esp;  // 001B97C9 mov eax, esp
+    W32(c.eax, c.edx);  // 001B97CB mov [eax], edx
+    c.eax = c.esp + 0xFu;  // 001B97CD lea eax, [esp+0x0F]
+    W32(c.esp + 0x10u, c.esp);  // 001B97D1 mov [esp+0x10], esp
+    Push(c, c.eax);  // 001B97D5 push eax
+    CallAt(c, 0x00192AC0, 0x001B97DB);  // 001B97D6 call 0x00192AC0
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 001B97DB mov cl, byte ptr [eax]
+    c.esp = c.esp + 0x8u;  // 001B97DD add esp, 0x08
+    if ((c.ecx & 0xFF) != 0) {  // 001B97E2 jz 0x001B9822
+        c.ecx = R32(c.esp + 0x20u);  // 001B97E4 mov ecx, [esp+0x20]
+        Push(c, c.ecx);  // 001B97E8 push ecx
+        CallAt(c, 0x0011DB20, 0x001B97EE);  // 001B97E9 call 0x0011DB20
+        c.esi = c.eax;  // 001B97EE mov esi, eax
+        c.esp = c.esp + 0x4u;  // 001B97F0 add esp, 0x04
+        if (c.esi == 0) {  // 001B97F5 jnz 0x001B97FC
+            c.esi = 0x922E94u;  // 001B97F7 mov esi, 0x922E94
+        }
+        Push(c, 0xABC1DF0Au);  // 001B97FC push 0xABC1DF0A
+        c.ecx = c.esi;  // 001B9801 mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x001B9808);  // 001B9803 call 0x0011DB70
+        if (c.eax == 0) {  // 001B980A jnz 0x001B981E
+            c.eax = R32(0x922EC0u);  // 001B980C mov eax, [0x00922EC0]
+            Push(c, c.eax);  // 001B9811 push eax
+            Push(c, 0xABC1DF0Au);  // 001B9812 push 0xABC1DF0A
+            c.ecx = c.esi;  // 001B9817 mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x001B981E);  // 001B9819 call 0x0011EA10
+        }
+        W32(c.eax, R32(c.eax) + 1u);  // 001B981E inc [eax]
+        goto loc_001B9862;  // 001B9820 jmp 0x001B9862
+    }
+    c.edx = R32(c.esp + 0x20u);  // 001B9822 mov edx, [esp+0x20]
+    Push(c, c.edx);  // 001B9826 push edx
+    CallAt(c, 0x0011DB20, 0x001B982C);  // 001B9827 call 0x0011DB20
+    c.esi = c.eax;  // 001B982C mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001B982E add esp, 0x04
+    if (c.esi == 0) {  // 001B9833 jnz 0x001B983A
+        c.esi = 0x922E94u;  // 001B9835 mov esi, 0x922E94
+    }
+    Push(c, 0xABC1DF0Au);  // 001B983A push 0xABC1DF0A
+    c.ecx = c.esi;  // 001B983F mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001B9846);  // 001B9841 call 0x0011DB70
+    if (c.eax == 0) {  // 001B9848 jnz 0x001B985C
+        c.eax = R32(0x922EC0u);  // 001B984A mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 001B984F push eax
+        Push(c, 0xABC1DF0Au);  // 001B9850 push 0xABC1DF0A
+        c.ecx = c.esi;  // 001B9855 mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001B985C);  // 001B9857 call 0x0011EA10
+    }
+    W32(c.eax, 0x0u);  // 001B985C mov dword ptr [eax], 0x00
+loc_001B9862:
+    c.edi = R32(c.esp + 0x24u);  // 001B9862 mov edi, [esp+0x24]
+    c.eax = 0x7B4E7F7u;  // 001B9866 mov eax, 0x7B4E7F7
+    Push(c, c.eax);  // 001B986B push eax
+    Push(c, c.ecx);  // 001B986C push ecx
+    c.eax = c.esp;  // 001B986D mov eax, esp
+    W32(c.esp + 0x14u, c.esp);  // 001B986F mov [esp+0x14], esp
+    W32(c.eax, c.edi);  // 001B9873 mov [eax], edi
+    CallAt(c, 0x0011E570, 0x001B987A);  // 001B9875 call 0x0011E570
+    c.eax = R32(c.esp + 0x28u);  // 001B987A mov eax, [esp+0x28]
+    Push(c, c.eax);  // 001B987E push eax
+    CallAt(c, 0x0011DB20, 0x001B9884);  // 001B987F call 0x0011DB20
+    c.esi = c.eax;  // 001B9884 mov esi, eax
+    c.esp = c.esp + 0xCu;  // 001B9886 add esp, 0x0C
+    if (c.esi == 0) {  // 001B988B jnz 0x001B9892
+        c.esi = 0x922E94u;  // 001B988D mov esi, 0x922E94
+    }
+    Push(c, 0xABC1DF0Au);  // 001B9892 push 0xABC1DF0A
+    c.ecx = c.esi;  // 001B9897 mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001B989E);  // 001B9899 call 0x0011DB70
+    if (c.eax == 0) {  // 001B98A0 jnz 0x001B98B4
+        c.eax = R32(0x922EC0u);  // 001B98A2 mov eax, [0x00922EC0]
+        Push(c, c.eax);  // 001B98A7 push eax
+        Push(c, 0xABC1DF0Au);  // 001B98A8 push 0xABC1DF0A
+        c.ecx = c.esi;  // 001B98AD mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001B98B4);  // 001B98AF call 0x0011EA10
+    }
+    if (R32(c.eax) != 0x0u) {  // 001B98B7 jz 0x001B9906
+        c.ecx = R32(c.esp + 0x20u);  // 001B98B9 mov ecx, [esp+0x20]
+        Push(c, c.ecx);  // 001B98BD push ecx
+        CallAt(c, 0x0011DB20, 0x001B98C3);  // 001B98BE call 0x0011DB20
+        c.esi = c.eax;  // 001B98C3 mov esi, eax
+        c.esp = c.esp + 0x4u;  // 001B98C5 add esp, 0x04
+        if (c.esi == 0) {  // 001B98CA jnz 0x001B98D1
+            c.esi = 0x922E94u;  // 001B98CC mov esi, 0x922E94
+        }
+        Push(c, 0xABC1DF0Au);  // 001B98D1 push 0xABC1DF0A
+        c.ecx = c.esi;  // 001B98D6 mov ecx, esi
+        CallAt(c, 0x0011DB70, 0x001B98DD);  // 001B98D8 call 0x0011DB70
+        if (c.eax == 0) {  // 001B98DF jnz 0x001B98F3
+            c.eax = R32(0x922EC0u);  // 001B98E1 mov eax, [0x00922EC0]
+            Push(c, c.eax);  // 001B98E6 push eax
+            Push(c, 0xABC1DF0Au);  // 001B98E7 push 0xABC1DF0A
+            c.ecx = c.esi;  // 001B98EC mov ecx, esi
+            CallAt(c, 0x0011EA10, 0x001B98F3);  // 001B98EE call 0x0011EA10
+        }
+        W32(c.eax, R32(c.eax) - 1u);  // 001B98F3 dec [eax]
+        c.ecx = R32(c.esp + 0x10u);  // 001B98F5 mov ecx, [esp+0x10]
+        W32(c.fs_base, c.ecx);  // 001B98F9 mov fs:[0x00000000], ecx
+        c.edi = Pop(c);  // 001B9900 pop edi
+        c.esi = Pop(c);  // 001B9901 pop esi
+        c.esp = c.esp + 0x14u;  // 001B9902 add esp, 0x14
+        return Ret(c);  // 001B9905 ret
+    }
+    c.eax = 0x7151174u;  // 001B9906 mov eax, 0x7151174
+    Push(c, c.eax);  // 001B990B push eax
+    Push(c, c.ecx);  // 001B990C push ecx
+    c.eax = c.esp;  // 001B990D mov eax, esp
+    W32(c.esp + 0x2Cu, c.esp);  // 001B990F mov [esp+0x2C], esp
+    W32(c.eax, c.edi);  // 001B9913 mov [eax], edi
+    CallAt(c, 0x001AD3F0, 0x001B991A);  // 001B9915 call 0x001AD3F0
+    c.esp = c.esp + 0x8u;  // 001B991A add esp, 0x08
+    Push(c, 0xABC1DF0Au);  // 001B991D push 0xABC1DF0A
+    c.ecx = c.esp + 0x24u;  // 001B9922 lea ecx, [esp+0x24]
+    CallAt(c, 0x0011EB30, 0x001B992B);  // 001B9926 call 0x0011EB30
+    c.edx = R32(c.esp + 0x20u);  // 001B992B mov edx, [esp+0x20]
+    Push(c, c.edx);  // 001B992F push edx
+    CallAt(c, R32(0x9225F4u), 0x001B9936);  // 001B9930 call [0x009225F4]
+    c.ecx = R32(c.esp + 0x14u);  // 001B9936 mov ecx, [esp+0x14]
+    c.esp = c.esp + 0x4u;  // 001B993A add esp, 0x04
+    c.edi = Pop(c);  // 001B993D pop edi
+    W32(c.fs_base, c.ecx);  // 001B993E mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001B9945 pop esi
+    c.esp = c.esp + 0x14u;  // 001B9946 add esp, 0x14
+    return Ret(c);  // 001B9949 ret
+}
+
+// BroScr_GrenadeCowerHide (001B7C70): (self): the grenade cower hide: by field 0x2181000b and the stance, the cower
+// anims played with a random wait, then field 0xe057503b set
+void BroScr_GrenadeCowerHide(X86Context& c) {
+    Push(c, c.ecx);  // 001B7C70 push ecx
+    Push(c, c.ebx);  // 001B7C71 push ebx
+    Push(c, c.esi);  // 001B7C72 push esi
+    c.esi = R32(c.esp + 0x10u);  // 001B7C73 mov esi, [esp+0x10]
+    Push(c, c.edi);  // 001B7C77 push edi
+    Push(c, c.esi);  // 001B7C78 push esi
+    CallAt(c, 0x0011DB20, 0x001B7C7E);  // 001B7C79 call 0x0011DB20
+    c.edi = c.eax;  // 001B7C7E mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001B7C80 add esp, 0x04
+    if (c.edi == 0) {  // 001B7C85 jnz 0x001B7C8C
+        c.edi = 0x922E94u;  // 001B7C87 mov edi, 0x922E94
+    }
+    Push(c, 0x2181000Bu);  // 001B7C8C push 0x2181000B
+    c.ecx = c.edi;  // 001B7C91 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001B7C98);  // 001B7C93 call 0x0011DB70
+    if (c.eax == 0) {  // 001B7C9A jnz 0x001B7CAE
+        c.eax = R32(0x922EB4u);  // 001B7C9C mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001B7CA1 push eax
+        Push(c, 0x2181000Bu);  // 001B7CA2 push 0x2181000B
+        c.ecx = c.edi;  // 001B7CA7 mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001B7CAE);  // 001B7CA9 call 0x0011EA10
+    }
+    if (R32(c.eax) == 0x39894Eu) goto loc_001B7E25;  // 001B7CB4 jz 0x001B7E25
+    Push(c, c.esi);  // 001B7CBA push esi
+    CallAt(c, 0x0011DB20, 0x001B7CC0);  // 001B7CBB call 0x0011DB20
+    c.edi = c.eax;  // 001B7CC0 mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001B7CC2 add esp, 0x04
+    if (c.edi == 0) {  // 001B7CC7 jnz 0x001B7CCE
+        c.edi = 0x922E94u;  // 001B7CC9 mov edi, 0x922E94
+    }
+    Push(c, 0x2181000Bu);  // 001B7CCE push 0x2181000B
+    c.ecx = c.edi;  // 001B7CD3 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001B7CDA);  // 001B7CD5 call 0x0011DB70
+    if (c.eax == 0) {  // 001B7CDC jnz 0x001B7CF0
+        c.eax = R32(0x922EB4u);  // 001B7CDE mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001B7CE3 push eax
+        Push(c, 0x2181000Bu);  // 001B7CE4 push 0x2181000B
+        c.ecx = c.edi;  // 001B7CE9 mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001B7CF0);  // 001B7CEB call 0x0011EA10
+    }
+    if (R32(c.eax) == 0x6730AE8u) goto loc_001B7E25;  // 001B7CF6 jz 0x001B7E25
+    Push(c, c.esi);  // 001B7CFC push esi
+    CallAt(c, R32(0x922DC0u), 0x001B7D03);  // 001B7CFD call [0x00922DC0]
+    c.esp = c.esp + 0x4u;  // 001B7D03 add esp, 0x04
+    if (c.eax == 0x738B1A5u) {  // 001B7D0B jnz 0x001B7D1B
+        c.edi = R32(0x8CD824u);  // 001B7D0D mov edi, [0x008CD824]
+        c.ebx = R32(0x8CD83Cu);  // 001B7D13 mov ebx, [0x008CD83C]
+        goto loc_001B7D74;  // 001B7D19 jmp 0x001B7D74
+    }
+    Push(c, 0x83B7C4u);  // 001B7D1B push 0x83B7C4
+    Push(c, c.esi);  // 001B7D20 push esi
+    CallAt(c, 0x0011DB20, 0x001B7D26);  // 001B7D21 call 0x0011DB20
+    c.esp = c.esp + 0x4u;  // 001B7D26 add esp, 0x04
+    if (c.eax == 0) {  // 001B7D2B jnz 0x001B7D32
+        c.eax = 0x922E94u;  // 001B7D2D mov eax, 0x922E94
+    }
+    Push(c, 0x75F8CAEAu);  // 001B7D32 push 0x75F8CAEA
+    c.ecx = c.eax;  // 001B7D37 mov ecx, eax
+    CallAt(c, 0x00458DA0, 0x001B7D3E);  // 001B7D39 call 0x00458DA0
+    Push(c, c.eax);  // 001B7D3E push eax
+    CallAt(c, 0x0011D7C0, 0x001B7D44);  // 001B7D3F call 0x0011D7C0
+    c.esp = c.esp + 0x8u;  // 001B7D44 add esp, 0x08
+    if ((c.eax & 0xFF) != 0) {  // 001B7D49 jz 0x001B7D59
+        c.edi = R32(0x8CE880u);  // 001B7D4B mov edi, [0x008CE880]
+        c.ebx = R32(0x8CE88Cu);  // 001B7D51 mov ebx, [0x008CE88C]
+        goto loc_001B7D65;  // 001B7D57 jmp 0x001B7D65
+    }
+    c.edi = R32(0x8CE898u);  // 001B7D59 mov edi, [0x008CE898]
+    c.ebx = R32(0x8CE8A4u);  // 001B7D5F mov ebx, [0x008CE8A4]
+loc_001B7D65:
+    Push(c, 0xC1165808u);  // 001B7D65 push 0xC1165808
+    Push(c, c.esi);  // 001B7D6A push esi
+    CallAt(c, R32(0x922DC4u), 0x001B7D71);  // 001B7D6B call [0x00922DC4]
+    c.esp = c.esp + 0x8u;  // 001B7D71 add esp, 0x08
+loc_001B7D74:
+    c.eax = R32(0x8CD7DCu);  // 001B7D74 mov eax, [0x008CD7DC]
+    Push(c, 0x0u);  // 001B7D79 push 0x00
+    Push(c, 0x3F800000u);  // 001B7D7B push 0x3F800000
+    Push(c, 0x3ECCCCCDu);  // 001B7D80 push 0x3ECCCCCD
+    Push(c, 0x3F800000u);  // 001B7D85 push 0x3F800000
+    Push(c, c.eax);  // 001B7D8A push eax
+    Push(c, c.edi);  // 001B7D8B push edi
+    Push(c, c.esi);  // 001B7D8C push esi
+    CallAt(c, R32(0x9225C8u), 0x001B7D93);  // 001B7D8D call [0x009225C8]
+    Push(c, 0x3E800000u);  // 001B7D93 push 0x3E800000
+    CallAt(c, R32(0x922230u), 0x001B7D9E);  // 001B7D98 call [0x00922230]
+    FstpF_a2_r7(c, c.esp + 0x1Cu);  // 001B7D9E fstp [esp+0x1C]
+    c.esp = c.esp + 0x1Cu;  // 001B7DA2 add esp, 0x1C
+    CallAt(c, 0x0011E4F0, 0x001B7DAA);  // 001B7DA5 call 0x0011E4F0
+    c.ecx = R32(0x8CD7DCu);  // 001B7DAA mov ecx, [0x008CD7DC]
+    Push(c, 0x1u);  // 001B7DB0 push 0x01
+    Push(c, 0x3F800000u);  // 001B7DB2 push 0x3F800000
+    Push(c, 0x3ECCCCCDu);  // 001B7DB7 push 0x3ECCCCCD
+    Push(c, 0x3F800000u);  // 001B7DBC push 0x3F800000
+    Push(c, c.ecx);  // 001B7DC1 push ecx
+    Push(c, c.ebx);  // 001B7DC2 push ebx
+    Push(c, 0x8E613617u);  // 001B7DC3 push 0x8E613617
+    Push(c, c.esi);  // 001B7DC8 push esi
+    CallAt(c, R32(0x9225E4u), 0x001B7DCF);  // 001B7DC9 call [0x009225E4]
+    c.esp = c.esp + 0x20u;  // 001B7DCF add esp, 0x20
+    c.ecx = c.esp;  // 001B7DD2 mov ecx, esp
+    W32(c.esp + 0x18u, c.esp);  // 001B7DD4 mov [esp+0x18], esp
+    Push(c, 0x922E90u);  // 001B7DD8 push 0x922E90
+    CallAt(c, 0x0011D5E0, 0x001B7DE2);  // 001B7DDD call 0x0011D5E0
+    Push(c, 0x0u);  // 001B7DE2 push 0x00
+    c.eax = 0x8E613617u;  // 001B7DE4 mov eax, 0x8E613617
+    Push(c, c.eax);  // 001B7DE9 push eax
+    Push(c, c.ecx);  // 001B7DEA push ecx
+    c.eax = c.esp;  // 001B7DEB mov eax, esp
+    c.edx = c.esp + 0x24u;  // 001B7DED lea edx, [esp+0x24]
+    W32(c.esp + 0x1Cu, c.esp);  // 001B7DF1 mov [esp+0x1C], esp
+    Push(c, c.edx);  // 001B7DF5 push edx
+    W32(c.eax, c.esi);  // 001B7DF6 mov [eax], esi
+    CallAt(c, 0x001ADA20, 0x001B7DFD);  // 001B7DF8 call 0x001ADA20
+    c.esp = c.esp + 0x14u;  // 001B7DFD add esp, 0x14
+    c.ecx = c.esp + 0x14u;  // 001B7E00 lea ecx, [esp+0x14]
+    CallAt(c, 0x0011D640, 0x001B7E09);  // 001B7E04 call 0x0011D640
+    Push(c, c.ecx);  // 001B7E09 push ecx
+    c.eax = c.esp;  // 001B7E0A mov eax, esp
+    W32(c.esp + 0x18u, c.esp);  // 001B7E0C mov [esp+0x18], esp
+    W32(c.eax, c.esi);  // 001B7E10 mov [eax], esi
+    CallAt(c, 0x00190110, 0x001B7E17);  // 001B7E12 call 0x00190110
+    c.esp = c.esp + 0x4u;  // 001B7E17 add esp, 0x04
+    W32(c.eax, 0x0u);  // 001B7E1A mov dword ptr [eax], 0x00
+    c.edi = Pop(c);  // 001B7E20 pop edi
+    c.esi = Pop(c);  // 001B7E21 pop esi
+    c.ebx = Pop(c);  // 001B7E22 pop ebx
+    c.ecx = Pop(c);  // 001B7E23 pop ecx
+    return Ret(c);  // 001B7E24 ret
+loc_001B7E25:
+    Push(c, c.esi);  // 001B7E25 push esi
+    CallAt(c, 0x0011DB20, 0x001B7E2B);  // 001B7E26 call 0x0011DB20
+    c.esi = c.eax;  // 001B7E2B mov esi, eax
+    c.esp = c.esp + 0x4u;  // 001B7E2D add esp, 0x04
+    if (c.esi == 0) {  // 001B7E32 jnz 0x001B7E39
+        c.esi = 0x922E94u;  // 001B7E34 mov esi, 0x922E94
+    }
+    Push(c, 0xE057503Bu);  // 001B7E39 push 0xE057503B
+    c.ecx = c.esi;  // 001B7E3E mov ecx, esi
+    CallAt(c, 0x0011DB70, 0x001B7E45);  // 001B7E40 call 0x0011DB70
+    if (c.eax == 0) {  // 001B7E47 jnz 0x001B7E56
+        Push(c, c.eax);  // 001B7E49 push eax
+        Push(c, 0xE057503Bu);  // 001B7E4A push 0xE057503B
+        c.ecx = c.esi;  // 001B7E4F mov ecx, esi
+        CallAt(c, 0x0011EA10, 0x001B7E56);  // 001B7E51 call 0x0011EA10
+    }
+    c.edi = Pop(c);  // 001B7E56 pop edi
+    c.esi = Pop(c);  // 001B7E57 pop esi
+    W32(c.eax, 0x0u);  // 001B7E58 mov dword ptr [eax], 0x00
+    c.ebx = Pop(c);  // 001B7E5E pop ebx
+    c.ecx = Pop(c);  // 001B7E5F pop ecx
+    return Ret(c);  // 001B7E60 ret
+}
+
+// BroScr_PlayLoopSoundOnTag (0019CC40): (self, alias, tag): the loop sound played on the tag: a script origin spawned
+// and linked, the loop played until the stop string, then deleted
+void BroScr_PlayLoopSoundOnTag(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, 0xFFFFFFFFu);  // 0019CC40 push 0xFFFFFFFF
+    Push(c, 0x36FED5u);  // 0019CC42 push 0x36FED5
+    c.eax = R32(c.fs_base);  // 0019CC47 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 0019CC4D push eax
+    W32(c.fs_base, c.esp);  // 0019CC4E mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x1Cu;  // 0019CC55 sub esp, 0x1C
+    Push(c, c.esi);  // 0019CC58 push esi
+    Push(c, c.edi);  // 0019CC59 push edi
+    Push(c, 0x83AB88u);  // 0019CC5A push 0x83AB88
+    c.ecx = c.esp + 0xCu;  // 0019CC5F lea ecx, [esp+0x0C]
+    W32(c.esp + 0x30u, 0x1u);  // 0019CC63 mov dword ptr [esp+0x30], 0x01
+    CallAt(c, 0x0011EB50, 0x0019CC70);  // 0019CC6B call 0x0011EB50
+    c.xmm[0] = X86Xmm{};  // 0019CC70 xorps xmm0, xmm0
+    Push(c, 0x0u);  // 0019CC73 push 0x00
+    c.eax = c.esp + 0x10u;  // 0019CC75 lea eax, [esp+0x10]
+    Push(c, c.eax);  // 0019CC79 push eax
+    c.ecx = c.esp + 0x10u;  // 0019CC7A lea ecx, [esp+0x10]
+    Push(c, c.ecx);  // 0019CC7E push ecx
+    W8(c.esp + 0x38u, uint8_t(0x2u));  // 0019CC7F mov byte ptr [esp+0x38], 0x02
+    W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 0019CC84 movss [esp+0x18], xmm0
+    W32(c.esp + 0x1Cu, c.xmm[0].u[0]);  // 0019CC8A movss [esp+0x1C], xmm0
+    W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 0019CC90 movss [esp+0x20], xmm0
+    CallAt(c, R32(0x9222F0u), 0x0019CC9C);  // 0019CC96 call [0x009222F0]
+    c.esp = c.esp + 0xCu;  // 0019CC9C add esp, 0x0C
+    c.ecx = c.esp + 0x8u;  // 0019CC9F lea ecx, [esp+0x08]
+    c.esi = c.eax;  // 0019CCA3 mov esi, eax
+    W8(c.esp + 0x2Cu, uint8_t(0x1u));  // 0019CCA5 mov byte ptr [esp+0x2C], 0x01
+    CallAt(c, 0x0011D640, 0x0019CCAF);  // 0019CCAA call 0x0011D640
+    Push(c, 0x831F60u);  // 0019CCAF push 0x831F60
+    Push(c, c.ecx);  // 0019CCB4 push ecx
+    c.eax = c.esp;  // 0019CCB5 mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 0019CCB7 mov [esp+0x10], esp
+    W32(c.eax, c.esi);  // 0019CCBB mov [eax], esi
+    CallAt(c, 0x0011D930, 0x0019CCC2);  // 0019CCBD call 0x0011D930
+    Push(c, 0x10u);  // 0019CCC2 push 0x10
+    CallAt(c, R32(0x922928u), 0x0019CCCA);  // 0019CCC4 call [0x00922928]
+    c.edi = R32(c.esp + 0x40u);  // 0019CCCA mov edi, [esp+0x40]
+    c.esp = c.esp + 0xCu;  // 0019CCCE add esp, 0x0C
+    if (c.eax != 0) {  // 0019CCD3 jz 0x0019CCEA
+        W32(c.eax, 0x7F4A28u);  // 0019CCD5 mov dword ptr [eax], 0x7F4A28
+        W32(c.eax + 0x4u, 0x18C130u);  // 0019CCDB mov dword ptr [eax+0x04], 0x18C130
+        W32(c.eax + 0x8u, c.edi);  // 0019CCE2 mov [eax+0x08], edi
+        W32(c.eax + 0xCu, c.esi);  // 0019CCE5 mov [eax+0x0C], esi
+        goto loc_0019CCEC;  // 0019CCE8 jmp 0x0019CCEC
+    }
+    c.eax = 0u;  // 0019CCEA xor eax, eax
+loc_0019CCEC:
+    Push(c, 0x0u);  // 0019CCEC push 0x00
+    Push(c, c.eax);  // 0019CCEE push eax
+    Push(c, c.edi);  // 0019CCEF push edi
+    Push(c, 0x0u);  // 0019CCF0 push 0x00
+    Push(c, 0x0u);  // 0019CCF2 push 0x00
+    Push(c, 0x0u);  // 0019CCF4 push 0x00
+    CallAt(c, R32(0x92216Cu), 0x0019CCFC);  // 0019CCF6 call [0x0092216C]
+    c.eax = R32(c.esp + 0x54u);  // 0019CCFC mov eax, [esp+0x54]
+    c.esp = c.esp + 0x18u;  // 0019CD00 add esp, 0x18
+    if (c.eax != 0) {  // 0019CD05 jz 0x0019CD49
+        c.xmm[0] = X86Xmm{};  // 0019CD07 xorps xmm0, xmm0
+        Push(c, 0x0u);  // 0019CD0A push 0x00
+        c.edx = c.esp + 0x10u;  // 0019CD0C lea edx, [esp+0x10]
+        Push(c, c.edx);  // 0019CD10 push edx
+        c.eax = c.esp + 0x20u;  // 0019CD11 lea eax, [esp+0x20]
+        Push(c, c.eax);  // 0019CD15 push eax
+        c.ecx = c.esp + 0x48u;  // 0019CD16 lea ecx, [esp+0x48]
+        Push(c, c.ecx);  // 0019CD1A push ecx
+        Push(c, c.edi);  // 0019CD1B push edi
+        Push(c, c.esi);  // 0019CD1C push esi
+        W32(c.esp + 0x24u, c.xmm[0].u[0]);  // 0019CD1D movss [esp+0x24], xmm0
+        W32(c.esp + 0x28u, c.xmm[0].u[0]);  // 0019CD23 movss [esp+0x28], xmm0
+        W32(c.esp + 0x2Cu, c.xmm[0].u[0]);  // 0019CD29 movss [esp+0x2C], xmm0
+        W32(c.esp + 0x30u, c.xmm[0].u[0]);  // 0019CD2F movss [esp+0x30], xmm0
+        W32(c.esp + 0x34u, c.xmm[0].u[0]);  // 0019CD35 movss [esp+0x34], xmm0
+        W32(c.esp + 0x38u, c.xmm[0].u[0]);  // 0019CD3B movss [esp+0x38], xmm0
+        CallAt(c, R32(0x9224F4u), 0x0019CD47);  // 0019CD41 call [0x009224F4]
+        goto loc_0019CD9F;  // 0019CD47 jmp 0x0019CD9F
+    }
+    c.edx = c.esp + 0x18u;  // 0019CD49 lea edx, [esp+0x18]
+    Push(c, c.edi);  // 0019CD4D push edi
+    Push(c, c.edx);  // 0019CD4E push edx
+    CallAt(c, R32(0x922B20u), 0x0019CD55);  // 0019CD4F call [0x00922B20]
+    c.edx = R32(c.eax);  // 0019CD55 mov edx, [eax]
+    Push(c, c.ecx);  // 0019CD57 push ecx
+    c.ecx = c.esp;  // 0019CD58 mov ecx, esp
+    W32(c.ecx, c.edx);  // 0019CD5A mov [ecx], edx
+    c.edx = R32(c.eax + 0x4u);  // 0019CD5C mov edx, [eax+0x04]
+    c.eax = R32(c.eax + 0x8u);  // 0019CD5F mov eax, [eax+0x08]
+    W32(c.ecx + 0x4u, c.edx);  // 0019CD62 mov [ecx+0x04], edx
+    Push(c, c.esi);  // 0019CD65 push esi
+    W32(c.ecx + 0x8u, c.eax);  // 0019CD66 mov [ecx+0x08], eax
+    CallAt(c, R32(0x922B24u), 0x0019CD6F);  // 0019CD69 call [0x00922B24]
+    c.ecx = c.esp + 0x28u;  // 0019CD6F lea ecx, [esp+0x28]
+    Push(c, c.edi);  // 0019CD73 push edi
+    Push(c, c.ecx);  // 0019CD74 push ecx
+    CallAt(c, R32(0x922BA0u), 0x0019CD7B);  // 0019CD75 call [0x00922BA0]
+    c.ecx = R32(c.eax);  // 0019CD7B mov ecx, [eax]
+    c.esp = c.esp + 0xCu;  // 0019CD7D add esp, 0x0C
+    c.edx = c.esp;  // 0019CD80 mov edx, esp
+    W32(c.edx, c.ecx);  // 0019CD82 mov [edx], ecx
+    c.ecx = R32(c.eax + 0x4u);  // 0019CD84 mov ecx, [eax+0x04]
+    c.eax = R32(c.eax + 0x8u);  // 0019CD87 mov eax, [eax+0x08]
+    W32(c.edx + 0x4u, c.ecx);  // 0019CD8A mov [edx+0x04], ecx
+    Push(c, c.esi);  // 0019CD8D push esi
+    W32(c.edx + 0x8u, c.eax);  // 0019CD8E mov [edx+0x08], eax
+    CallAt(c, R32(0x922BA4u), 0x0019CD97);  // 0019CD91 call [0x00922BA4]
+    Push(c, c.edi);  // 0019CD97 push edi
+    Push(c, c.esi);  // 0019CD98 push esi
+    CallAt(c, R32(0x9224FCu), 0x0019CD9F);  // 0019CD99 call [0x009224FC]
+loc_0019CD9F:
+    c.esp = c.esp + 0x18u;  // 0019CD9F add esp, 0x18
+    Push(c, 0x825DD4u);  // 0019CDA2 push 0x825DD4
+    c.ecx = c.esp + 0x38u;  // 0019CDA7 lea ecx, [esp+0x38]
+    CallAt(c, 0x0011EB50, 0x0019CDB0);  // 0019CDAB call 0x0011EB50
+    c.ecx = c.esp + 0x38u;  // 0019CDB0 lea ecx, [esp+0x38]
+    Push(c, c.ecx);  // 0019CDB4 push ecx
+    c.edx = c.esp + 0x38u;  // 0019CDB5 lea edx, [esp+0x38]
+    Push(c, c.edx);  // 0019CDB9 push edx
+    c.eax = c.esp + 0x10u;  // 0019CDBA lea eax, [esp+0x10]
+    Push(c, c.eax);  // 0019CDBE push eax
+    W8(c.esp + 0x38u, uint8_t(0x3u));  // 0019CDBF mov byte ptr [esp+0x38], 0x03
+    CallAt(c, 0x0011E340, 0x0019CDC9);  // 0019CDC4 call 0x0011E340
+    c.esp = c.esp + 0xCu;  // 0019CDC9 add esp, 0x0C
+    c.eax = R32(c.eax);  // 0019CDCC mov eax, [eax]
+    ua = c.eax;
+    W8(c.esp + 0x2Cu, uint8_t(0x4u));  // 0019CDD0 mov byte ptr [esp+0x2C], 0x04
+    if (ua != 0) {  // 0019CDD5 jz 0x0019CDDC
+        c.eax = c.eax + 0x6u;  // 0019CDD7 add eax, 0x06
+        goto loc_0019CDDE;  // 0019CDDA jmp 0x0019CDDE
+    }
+    c.eax = 0u;  // 0019CDDC xor eax, eax
+loc_0019CDDE:
+    Push(c, c.eax);  // 0019CDDE push eax
+    Push(c, c.ecx);  // 0019CDDF push ecx
+    c.eax = c.esp;  // 0019CDE0 mov eax, esp
+    W32(c.eax, c.edi);  // 0019CDE2 mov [eax], edi
+    CallAt(c, 0x0011E750, 0x0019CDE9);  // 0019CDE4 call 0x0011E750
+    c.esp = c.esp + 0x8u;  // 0019CDE9 add esp, 0x08
+    c.ecx = c.esp + 0x8u;  // 0019CDEC lea ecx, [esp+0x08]
+    W8(c.esp + 0x2Cu, uint8_t(0x3u));  // 0019CDF0 mov byte ptr [esp+0x2C], 0x03
+    CallAt(c, 0x0011D640, 0x0019CDFA);  // 0019CDF5 call 0x0011D640
+    c.ecx = c.esp + 0x34u;  // 0019CDFA lea ecx, [esp+0x34]
+    W8(c.esp + 0x2Cu, uint8_t(0x1u));  // 0019CDFE mov byte ptr [esp+0x2C], 0x01
+    CallAt(c, 0x0011D640, 0x0019CE08);  // 0019CE03 call 0x0011D640
+    Push(c, c.esi);  // 0019CE08 push esi
+    CallAt(c, R32(0x922540u), 0x0019CE0F);  // 0019CE09 call [0x00922540]
+    c.esp = c.esp + 0x4u;  // 0019CE0F add esp, 0x04
+    c.ecx = c.esp + 0x38u;  // 0019CE12 lea ecx, [esp+0x38]
+    W8(c.esp + 0x2Cu, uint8_t(0x0u));  // 0019CE16 mov byte ptr [esp+0x2C], 0x00
+    CallAt(c, 0x0011D640, 0x0019CE20);  // 0019CE1B call 0x0011D640
+    c.ecx = c.esp + 0x3Cu;  // 0019CE20 lea ecx, [esp+0x3C]
+    W32(c.esp + 0x2Cu, 0xFFFFFFFFu);  // 0019CE24 mov dword ptr [esp+0x2C], 0xFFFFFFFF
+    CallAt(c, 0x0011D640, 0x0019CE31);  // 0019CE2C call 0x0011D640
+    c.ecx = R32(c.esp + 0x24u);  // 0019CE31 mov ecx, [esp+0x24]
+    c.edi = Pop(c);  // 0019CE35 pop edi
+    W32(c.fs_base, c.ecx);  // 0019CE36 mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 0019CE3D pop esi
+    c.esp = c.esp + 0x28u;  // 0019CE3E add esp, 0x28
+    return Ret(c);  // 0019CE41 ret
+}
+
+// BroScr_Traverse (001AEE80): (self): traverse: the pose stand, ends on 0x7b4e7f7, the traverse anim played ([0x9225e4]
+// 0xb8092bb9) with note tracks, fields set and the knob reset
+void BroScr_Traverse(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001AEE80 push 0xFFFFFFFF
+    Push(c, 0x370A94u);  // 001AEE82 push 0x370A94
+    c.eax = R32(c.fs_base);  // 001AEE87 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001AEE8D push eax
+    W32(c.fs_base, c.esp);  // 001AEE8E mov fs:[0x00000000], esp
+    Push(c, c.ecx);  // 001AEE95 push ecx
+    Push(c, c.esi);  // 001AEE96 push esi
+    c.esi = R32(c.esp + 0x18u);  // 001AEE97 mov esi, [esp+0x18]
+    Push(c, c.edi);  // 001AEE9B push edi
+    Push(c, c.esi);  // 001AEE9C push esi
+    CallAt(c, 0x0011DB20, 0x001AEEA2);  // 001AEE9D call 0x0011DB20
+    c.edi = c.eax;  // 001AEEA2 mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001AEEA4 add esp, 0x04
+    if (c.edi == 0) {  // 001AEEA9 jnz 0x001AEEB0
+        c.edi = 0x922E94u;  // 001AEEAB mov edi, 0x922E94
+    }
+    Push(c, 0x8CB5047Au);  // 001AEEB0 push 0x8CB5047A
+    c.ecx = c.edi;  // 001AEEB5 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001AEEBC);  // 001AEEB7 call 0x0011DB70
+    if (c.eax == 0) {  // 001AEEBE jnz 0x001AEED2
+        c.eax = R32(0x922EB4u);  // 001AEEC0 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001AEEC5 push eax
+        Push(c, 0x8CB5047Au);  // 001AEEC6 push 0x8CB5047A
+        c.ecx = c.edi;  // 001AEECB mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001AEED2);  // 001AEECD call 0x0011EA10
+    }
+    Push(c, c.ecx);  // 001AEED2 push ecx
+    W32(c.eax, 0x70B89A4u);  // 001AEED3 mov dword ptr [eax], 0x70B89A4
+    c.eax = c.esp;  // 001AEED9 mov eax, esp
+    W32(c.esp + 0x20u, c.esp);  // 001AEEDB mov [esp+0x20], esp
+    W32(c.eax, c.esi);  // 001AEEDF mov [eax], esi
+    CallAt(c, 0x001A2260, 0x001AEEE6);  // 001AEEE1 call 0x001A2260
+    Push(c, 0x7B4E7F7u);  // 001AEEE6 push 0x7B4E7F7
+    Push(c, c.esi);  // 001AEEEB push esi
+    CallAt(c, R32(0x922188u), 0x001AEEF2);  // 001AEEEC call [0x00922188]
+    c.esp = c.esp + 0xCu;  // 001AEEF2 add esp, 0x0C
+    Push(c, 0x83AC50u);  // 001AEEF5 push 0x83AC50
+    c.ecx = c.esp + 0x20u;  // 001AEEFA lea ecx, [esp+0x20]
+    CallAt(c, 0x0011EB50, 0x001AEF03);  // 001AEEFE call 0x0011EB50
+    c.eax = c.esp + 0x1Cu;  // 001AEF03 lea eax, [esp+0x1C]
+    Push(c, c.eax);  // 001AEF07 push eax
+    Push(c, c.esi);  // 001AEF08 push esi
+    W32(c.esp + 0x1Cu, 0x0u);  // 001AEF09 mov dword ptr [esp+0x1C], 0x00
+    CallAt(c, R32(0x922738u), 0x001AEF17);  // 001AEF11 call [0x00922738]
+    c.edi = c.edi | 0xFFFFFFFFu;  // 001AEF17 or edi, 0xFFFFFFFF
+    c.esp = c.esp + 0x8u;  // 001AEF1A add esp, 0x08
+    c.ecx = c.esp + 0x1Cu;  // 001AEF1D lea ecx, [esp+0x1C]
+    W32(c.esp + 0x14u, c.edi);  // 001AEF21 mov [esp+0x14], edi
+    CallAt(c, 0x0011D640, 0x001AEF2A);  // 001AEF25 call 0x0011D640
+    Push(c, 0x83BB08u);  // 001AEF2A push 0x83BB08
+    c.ecx = c.esp + 0x20u;  // 001AEF2F lea ecx, [esp+0x20]
+    CallAt(c, 0x0011EB50, 0x001AEF38);  // 001AEF33 call 0x0011EB50
+    c.ecx = c.esp + 0x1Cu;  // 001AEF38 lea ecx, [esp+0x1C]
+    Push(c, c.ecx);  // 001AEF3C push ecx
+    Push(c, c.esi);  // 001AEF3D push esi
+    W32(c.esp + 0x1Cu, 0x1u);  // 001AEF3E mov dword ptr [esp+0x1C], 0x01
+    CallAt(c, R32(0x922738u), 0x001AEF4C);  // 001AEF46 call [0x00922738]
+    c.esp = c.esp + 0x8u;  // 001AEF4C add esp, 0x08
+    c.ecx = c.esp + 0x1Cu;  // 001AEF4F lea ecx, [esp+0x1C]
+    W32(c.esp + 0x14u, c.edi);  // 001AEF53 mov [esp+0x14], edi
+    CallAt(c, 0x0011D640, 0x001AEF5C);  // 001AEF57 call 0x0011D640
+    c.edx = R32(0x8CD7DCu);  // 001AEF5C mov edx, [0x008CD7DC]
+    c.eax = R32(0x8CD7E8u);  // 001AEF62 mov eax, [0x008CD7E8]
+    Push(c, 0x1u);  // 001AEF67 push 0x01
+    Push(c, 0x3F800000u);  // 001AEF69 push 0x3F800000
+    Push(c, 0x3DCCCCCDu);  // 001AEF6E push 0x3DCCCCCD
+    Push(c, 0x3F800000u);  // 001AEF73 push 0x3F800000
+    Push(c, c.edx);  // 001AEF78 push edx
+    Push(c, c.eax);  // 001AEF79 push eax
+    Push(c, 0xB8092BB9u);  // 001AEF7A push 0xB8092BB9
+    Push(c, c.esi);  // 001AEF7F push esi
+    CallAt(c, R32(0x9225E4u), 0x001AEF86);  // 001AEF80 call [0x009225E4]
+    c.esp = c.esp + 0x1Cu;  // 001AEF86 add esp, 0x1C
+    c.ecx = c.esp;  // 001AEF89 mov ecx, esp
+    W32(c.esp + 0x20u, c.esp);  // 001AEF8B mov [esp+0x20], esp
+    Push(c, 0x922E90u);  // 001AEF8F push 0x922E90
+    CallAt(c, 0x0011D5E0, 0x001AEF99);  // 001AEF94 call 0x0011D5E0
+    Push(c, 0x0u);  // 001AEF99 push 0x00
+    c.eax = 0xB8092BB9u;  // 001AEF9B mov eax, 0xB8092BB9
+    Push(c, c.eax);  // 001AEFA0 push eax
+    Push(c, c.ecx);  // 001AEFA1 push ecx
+    c.eax = c.esp;  // 001AEFA2 mov eax, esp
+    c.ecx = c.esp + 0x2Cu;  // 001AEFA4 lea ecx, [esp+0x2C]
+    W32(c.esp + 0x18u, c.esp);  // 001AEFA8 mov [esp+0x18], esp
+    Push(c, c.ecx);  // 001AEFAC push ecx
+    W32(c.eax, c.esi);  // 001AEFAD mov [eax], esi
+    CallAt(c, 0x001ADA20, 0x001AEFB4);  // 001AEFAF call 0x001ADA20
+    c.esp = c.esp + 0x14u;  // 001AEFB4 add esp, 0x14
+    c.ecx = c.esp + 0x1Cu;  // 001AEFB7 lea ecx, [esp+0x1C]
+    CallAt(c, 0x0011D640, 0x001AEFC0);  // 001AEFBB call 0x0011D640
+    Push(c, c.esi);  // 001AEFC0 push esi
+    CallAt(c, 0x0011DB20, 0x001AEFC6);  // 001AEFC1 call 0x0011DB20
+    c.edi = c.eax;  // 001AEFC6 mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001AEFC8 add esp, 0x04
+    if (c.edi == 0) {  // 001AEFCD jnz 0x001AEFD4
+        c.edi = 0x922E94u;  // 001AEFCF mov edi, 0x922E94
+    }
+    Push(c, 0xCCEE5C1u);  // 001AEFD4 push 0xCCEE5C1
+    c.ecx = c.edi;  // 001AEFD9 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001AEFE0);  // 001AEFDB call 0x0011DB70
+    if (c.eax == 0) {  // 001AEFE2 jnz 0x001AEFF6
+        c.eax = R32(0x922EB4u);  // 001AEFE4 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001AEFE9 push eax
+        Push(c, 0xCCEE5C1u);  // 001AEFEA push 0xCCEE5C1
+        c.ecx = c.edi;  // 001AEFEF mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001AEFF6);  // 001AEFF1 call 0x0011EA10
+    }
+    Push(c, c.esi);  // 001AEFF6 push esi
+    W32(c.eax, 0x1C6CEu);  // 001AEFF7 mov dword ptr [eax], 0x1C6CE
+    CallAt(c, 0x0011DB20, 0x001AF002);  // 001AEFFD call 0x0011DB20
+    c.edi = c.eax;  // 001AF002 mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001AF004 add esp, 0x04
+    if (c.edi == 0) {  // 001AF009 jnz 0x001AF010
+        c.edi = 0x922E94u;  // 001AF00B mov edi, 0x922E94
+    }
+    Push(c, 0x764918AEu);  // 001AF010 push 0x764918AE
+    c.ecx = c.edi;  // 001AF015 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001AF01C);  // 001AF017 call 0x0011DB70
+    if (c.eax == 0) {  // 001AF01E jnz 0x001AF032
+        c.eax = R32(0x922EB4u);  // 001AF020 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001AF025 push eax
+        Push(c, 0x764918AEu);  // 001AF026 push 0x764918AE
+        c.ecx = c.edi;  // 001AF02B mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001AF032);  // 001AF02D call 0x0011EA10
+    }
+    Push(c, c.esi);  // 001AF032 push esi
+    W32(c.eax, 0xC028584Cu);  // 001AF033 mov dword ptr [eax], 0xC028584C
+    CallAt(c, 0x0011DB20, 0x001AF03E);  // 001AF039 call 0x0011DB20
+    c.edi = c.eax;  // 001AF03E mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001AF040 add esp, 0x04
+    if (c.edi == 0) {  // 001AF045 jnz 0x001AF04C
+        c.edi = 0x922E94u;  // 001AF047 mov edi, 0x922E94
+    }
+    Push(c, 0x682EA6E9u);  // 001AF04C push 0x682EA6E9
+    c.ecx = c.edi;  // 001AF051 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001AF058);  // 001AF053 call 0x0011DB70
+    if (c.eax == 0) {  // 001AF05A jnz 0x001AF069
+        Push(c, c.eax);  // 001AF05C push eax
+        Push(c, 0x682EA6E9u);  // 001AF05D push 0x682EA6E9
+        c.ecx = c.edi;  // 001AF062 mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001AF069);  // 001AF064 call 0x0011EA10
+    }
+    c.edx = R32(0x8CD7DCu);  // 001AF069 mov edx, [0x008CD7DC]
+    c.eax = R32(c.eax);  // 001AF06F mov eax, [eax]
+    Push(c, 0x1u);  // 001AF071 push 0x01
+    Push(c, 0x3F800000u);  // 001AF073 push 0x3F800000
+    Push(c, 0x3DCCCCCDu);  // 001AF078 push 0x3DCCCCCD
+    Push(c, 0x3F800000u);  // 001AF07D push 0x3F800000
+    Push(c, c.edx);  // 001AF082 push edx
+    Push(c, c.eax);  // 001AF083 push eax
+    Push(c, c.esi);  // 001AF084 push esi
+    CallAt(c, R32(0x9225C8u), 0x001AF08B);  // 001AF085 call [0x009225C8]
+    c.ecx = R32(c.esp + 0x28u);  // 001AF08B mov ecx, [esp+0x28]
+    c.esp = c.esp + 0x1Cu;  // 001AF08F add esp, 0x1C
+    c.edi = Pop(c);  // 001AF092 pop edi
+    W32(c.fs_base, c.ecx);  // 001AF093 mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001AF09A pop esi
+    c.esp = c.esp + 0x10u;  // 001AF09B add esp, 0x10
+    return Ret(c);  // 001AF09E ret
+}
+
+// BroScr_PlayAnimWithNoteTracks (001BA730): (self, anim, rate): the anim played with note tracks (0x1a05f0 thread,
+// 0x1ada20), notify 0x97d5fe54, the pose set and fields 0xccee5c1 and 0x764918ae
+void BroScr_PlayAnimWithNoteTracks(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(c.esp + 0x18u);  // 001BA730 mov eax, [esp+0x18]
+    Push(c, c.ebx);  // 001BA734 push ebx
+    Push(c, c.esi);  // 001BA735 push esi
+    c.esi = R32(c.esp + 0xCu);  // 001BA736 mov esi, [esp+0x0C]
+    c.ebx = 0u;  // 001BA73A xor ebx, ebx
+    ua = c.eax;
+    Push(c, c.edi);  // 001BA73E push edi
+    if (ua == 0) goto loc_001BA75F;  // 001BA73F jz 0x001BA75F
+    Push(c, c.esi);  // 001BA741 push esi
+    CallAt(c, R32(0x922704u), 0x001BA748);  // 001BA742 call [0x00922704]
+    c.esp = c.esp + 0x4u;  // 001BA748 add esp, 0x04
+    if (c.eax != 0) goto loc_001BA75F;  // 001BA74D jnz 0x001BA75F
+    Push(c, c.eax);  // 001BA74F push eax
+    Push(c, c.esi);  // 001BA750 push esi
+    CallAt(c, R32(0x9226FCu), 0x001BA757);  // 001BA751 call [0x009226FC]
+    c.esp = c.esp + 0x8u;  // 001BA757 add esp, 0x08
+    c.ebx = 0x1u;  // 001BA75A mov ebx, 0x01
+loc_001BA75F:
+    c.edi = R32(c.esp + 0x14u);  // 001BA75F mov edi, [esp+0x14]
+    Push(c, c.edi);  // 001BA763 push edi
+    Push(c, c.esi);  // 001BA764 push esi
+    W32(c.esp + 0x2Cu, 0x97D5FE54u);  // 001BA765 mov dword ptr [esp+0x2C], 0x97D5FE54
+    CallAt(c, R32(0x9225CCu), 0x001BA773);  // 001BA76D call [0x009225CC]
+    c.esp = c.esp + 0x8u;  // 001BA773 add esp, 0x08
+    c.eax = c.esp + 0x20u;  // 001BA776 lea eax, [esp+0x20]
+    Push(c, c.eax);  // 001BA77A push eax
+    c.ecx = c.esp + 0x20u;  // 001BA77B lea ecx, [esp+0x20]
+    Push(c, c.ecx);  // 001BA77F push ecx
+    c.edx = c.esp + 0x20u;  // 001BA780 lea edx, [esp+0x20]
+    Push(c, c.edx);  // 001BA784 push edx
+    c.eax = c.esp + 0x30u;  // 001BA785 lea eax, [esp+0x30]
+    Push(c, c.eax);  // 001BA789 push eax
+    c.ecx = c.esp + 0x20u;  // 001BA78A lea ecx, [esp+0x20]
+    Push(c, c.ecx);  // 001BA78E push ecx
+    Push(c, c.ecx);  // 001BA78F push ecx
+    c.eax = c.esp;  // 001BA790 mov eax, esp
+    W32(c.esp + 0x2Cu, c.esp);  // 001BA792 mov [esp+0x2C], esp
+    Push(c, 0x1A05F0u);  // 001BA796 push 0x1A05F0
+    Push(c, 0x0u);  // 001BA79B push 0x00
+    Push(c, 0x0u);  // 001BA79D push 0x00
+    { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST_a2_r7(c, 0); ST_a2_r7(c, 0) = x87_prec(c, (d * s)); }  // 001BA79F fmul [0x0083EB24]
+    Push(c, 0x0u);  // 001BA7A5 push 0x00
+    Push(c, 0x0u);  // 001BA7A7 push 0x00
+    FstpF_a2_r7(c, c.esp + 0x3Cu);  // 001BA7A9 fstp [esp+0x3C]
+    W32(c.eax, c.esi);  // 001BA7AD mov [eax], esi
+    CallAt(c, 0x001E5530, 0x001BA7B4);  // 001BA7AF call 0x001E5530
+    c.edx = R32(0x8CD7DCu);  // 001BA7B4 mov edx, [0x008CD7DC]
+    Push(c, 0x0u);  // 001BA7BA push 0x00
+    Push(c, 0x3F800000u);  // 001BA7BC push 0x3F800000
+    Push(c, 0x3F800000u);  // 001BA7C1 push 0x3F800000
+    Push(c, 0x3F800000u);  // 001BA7C6 push 0x3F800000
+    Push(c, c.edx);  // 001BA7CB push edx
+    Push(c, c.edi);  // 001BA7CC push edi
+    Push(c, 0x8D403617u);  // 001BA7CD push 0x8D403617
+    Push(c, c.esi);  // 001BA7D2 push esi
+    CallAt(c, R32(0x9225E4u), 0x001BA7D9);  // 001BA7D3 call [0x009225E4]
+    c.esp = c.esp + 0x48u;  // 001BA7D9 add esp, 0x48
+    c.ecx = c.esp;  // 001BA7DC mov ecx, esp
+    W32(c.esp + 0x28u, c.esp);  // 001BA7DE mov [esp+0x28], esp
+    Push(c, 0x922E90u);  // 001BA7E2 push 0x922E90
+    CallAt(c, 0x0011D5E0, 0x001BA7EC);  // 001BA7E7 call 0x0011D5E0
+    Push(c, 0x0u);  // 001BA7EC push 0x00
+    c.eax = 0x8D403617u;  // 001BA7EE mov eax, 0x8D403617
+    Push(c, c.eax);  // 001BA7F3 push eax
+    Push(c, c.ecx);  // 001BA7F4 push ecx
+    c.eax = c.esp;  // 001BA7F5 mov eax, esp
+    W32(c.eax, c.esi);  // 001BA7F7 mov [eax], esi
+    c.eax = c.esp + 0x34u;  // 001BA7F9 lea eax, [esp+0x34]
+    W32(c.esp + 0x20u, c.esp);  // 001BA7FD mov [esp+0x20], esp
+    Push(c, c.eax);  // 001BA801 push eax
+    CallAt(c, 0x001ADA20, 0x001BA807);  // 001BA802 call 0x001ADA20
+    c.esp = c.esp + 0x14u;  // 001BA807 add esp, 0x14
+    c.ecx = c.esp + 0x24u;  // 001BA80A lea ecx, [esp+0x24]
+    CallAt(c, 0x0011D640, 0x001BA813);  // 001BA80E call 0x0011D640
+    Push(c, 0x97D5FE54u);  // 001BA813 push 0x97D5FE54
+    Push(c, c.esi);  // 001BA818 push esi
+    CallAt(c, R32(0x9221A4u), 0x001BA81F);  // 001BA819 call [0x009221A4]
+    c.ecx = R32(c.esp + 0x20u);  // 001BA81F mov ecx, [esp+0x20]
+    Push(c, c.ecx);  // 001BA823 push ecx
+    Push(c, c.esi);  // 001BA824 push esi
+    CallAt(c, R32(0x922DC4u), 0x001BA82B);  // 001BA825 call [0x00922DC4]
+    Push(c, c.esi);  // 001BA82B push esi
+    CallAt(c, 0x0011DB20, 0x001BA831);  // 001BA82C call 0x0011DB20
+    c.edi = c.eax;  // 001BA831 mov edi, eax
+    c.esp = c.esp + 0x14u;  // 001BA833 add esp, 0x14
+    if (c.edi == 0) {  // 001BA838 jnz 0x001BA83F
+        c.edi = 0x922E94u;  // 001BA83A mov edi, 0x922E94
+    }
+    Push(c, 0xCCEE5C1u);  // 001BA83F push 0xCCEE5C1
+    c.ecx = c.edi;  // 001BA844 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001BA84B);  // 001BA846 call 0x0011DB70
+    if (c.eax == 0) {  // 001BA84D jnz 0x001BA861
+        c.eax = R32(0x922EB4u);  // 001BA84F mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001BA854 push eax
+        Push(c, 0xCCEE5C1u);  // 001BA855 push 0xCCEE5C1
+        c.ecx = c.edi;  // 001BA85A mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001BA861);  // 001BA85C call 0x0011EA10
+    }
+    c.edx = R32(c.esp + 0x1Cu);  // 001BA861 mov edx, [esp+0x1C]
+    W32(c.eax, c.edx);  // 001BA865 mov [eax], edx
+    c.eax = R32(c.esp + 0x20u);  // 001BA867 mov eax, [esp+0x20]
+    ua = c.eax;
+    Push(c, c.esi);  // 001BA86D push esi
+    if (ua != 0) {  // 001BA86E jz 0x001BA8AD
+        CallAt(c, 0x0011DB20, 0x001BA875);  // 001BA870 call 0x0011DB20
+        c.edi = c.eax;  // 001BA875 mov edi, eax
+        c.esp = c.esp + 0x4u;  // 001BA877 add esp, 0x04
+        if (c.edi == 0) {  // 001BA87C jnz 0x001BA883
+            c.edi = 0x922E94u;  // 001BA87E mov edi, 0x922E94
+        }
+        Push(c, 0x764918AEu);  // 001BA883 push 0x764918AE
+        c.ecx = c.edi;  // 001BA888 mov ecx, edi
+        CallAt(c, 0x0011DB70, 0x001BA88F);  // 001BA88A call 0x0011DB70
+        if (c.eax == 0) {  // 001BA891 jnz 0x001BA8A5
+            c.eax = R32(0x922EB4u);  // 001BA893 mov eax, [0x00922EB4]
+            Push(c, c.eax);  // 001BA898 push eax
+            Push(c, 0x764918AEu);  // 001BA899 push 0x764918AE
+            c.ecx = c.edi;  // 001BA89E mov ecx, edi
+            CallAt(c, 0x0011EA10, 0x001BA8A5);  // 001BA8A0 call 0x0011EA10
+        }
+        W32(c.eax, 0xC4A729A7u);  // 001BA8A5 mov dword ptr [eax], 0xC4A729A7
+        goto loc_001BA8E8;  // 001BA8AB jmp 0x001BA8E8
+    }
+    CallAt(c, 0x0011DB20, 0x001BA8B2);  // 001BA8AD call 0x0011DB20
+    c.edi = c.eax;  // 001BA8B2 mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001BA8B4 add esp, 0x04
+    if (c.edi == 0) {  // 001BA8B9 jnz 0x001BA8C0
+        c.edi = 0x922E94u;  // 001BA8BB mov edi, 0x922E94
+    }
+    Push(c, 0x764918AEu);  // 001BA8C0 push 0x764918AE
+    c.ecx = c.edi;  // 001BA8C5 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001BA8CC);  // 001BA8C7 call 0x0011DB70
+    if (c.eax == 0) {  // 001BA8CE jnz 0x001BA8E2
+        c.eax = R32(0x922EB4u);  // 001BA8D0 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001BA8D5 push eax
+        Push(c, 0x764918AEu);  // 001BA8D6 push 0x764918AE
+        c.ecx = c.edi;  // 001BA8DB mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001BA8E2);  // 001BA8DD call 0x0011EA10
+    }
+    W32(c.eax, 0xC028584Cu);  // 001BA8E2 mov dword ptr [eax], 0xC028584C
+loc_001BA8E8:
+    c.eax = R32(c.esp + 0x28u);  // 001BA8E8 mov eax, [esp+0x28]
+    if (c.eax != 0) {  // 001BA8EE jz 0x001BA910
+        c.ecx = R32(0x8CD7DCu);  // 001BA8F0 mov ecx, [0x008CD7DC]
+        Push(c, 0x0u);  // 001BA8F6 push 0x00
+        Push(c, 0x3F800000u);  // 001BA8F8 push 0x3F800000
+        Push(c, 0x0u);  // 001BA8FD push 0x00
+        Push(c, 0x3F800000u);  // 001BA8FF push 0x3F800000
+        Push(c, c.ecx);  // 001BA904 push ecx
+        Push(c, c.eax);  // 001BA905 push eax
+        Push(c, c.esi);  // 001BA906 push esi
+        CallAt(c, R32(0x9225C8u), 0x001BA90D);  // 001BA907 call [0x009225C8]
+        c.esp = c.esp + 0x1Cu;  // 001BA90D add esp, 0x1C
+    }
+    if (c.ebx != 0) {  // 001BA912 jz 0x001BA91E
+        Push(c, c.esi);  // 001BA914 push esi
+        CallAt(c, R32(0x922700u), 0x001BA91B);  // 001BA915 call [0x00922700]
+        c.esp = c.esp + 0x4u;  // 001BA91B add esp, 0x04
+    }
+    c.edi = Pop(c);  // 001BA91E pop edi
+    c.esi = Pop(c);  // 001BA91F pop esi
+    c.ebx = Pop(c);  // 001BA920 pop ebx
+    return Ret(c);  // 001BA921 ret
+}
+
+// BroScr_Traverse_9 (001B2150): (self): traverse 9: the pose stand, the three anim strings, a wait, the anim with note
+// tracks, fields set, the knob reset and the step sounds thread (0x183f50)
+void BroScr_Traverse_9(X86Context& c) {
+    Push(c, 0xFFFFFFFFu);  // 001B2150 push 0xFFFFFFFF
+    Push(c, 0x370C96u);  // 001B2152 push 0x370C96
+    c.eax = R32(c.fs_base);  // 001B2157 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 001B215D push eax
+    W32(c.fs_base, c.esp);  // 001B215E mov fs:[0x00000000], esp
+    Push(c, c.ecx);  // 001B2165 push ecx
+    Push(c, c.esi);  // 001B2166 push esi
+    c.esi = R32(c.esp + 0x18u);  // 001B2167 mov esi, [esp+0x18]
+    Push(c, c.edi);  // 001B216B push edi
+    Push(c, c.esi);  // 001B216C push esi
+    CallAt(c, 0x0011DB20, 0x001B2172);  // 001B216D call 0x0011DB20
+    c.edi = c.eax;  // 001B2172 mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001B2174 add esp, 0x04
+    if (c.edi == 0) {  // 001B2179 jnz 0x001B2180
+        c.edi = 0x922E94u;  // 001B217B mov edi, 0x922E94
+    }
+    Push(c, 0x8CB5047Au);  // 001B2180 push 0x8CB5047A
+    c.ecx = c.edi;  // 001B2185 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001B218C);  // 001B2187 call 0x0011DB70
+    if (c.eax == 0) {  // 001B218E jnz 0x001B21A2
+        c.eax = R32(0x922EB4u);  // 001B2190 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001B2195 push eax
+        Push(c, 0x8CB5047Au);  // 001B2196 push 0x8CB5047A
+        c.ecx = c.edi;  // 001B219B mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001B21A2);  // 001B219D call 0x0011EA10
+    }
+    Push(c, c.ecx);  // 001B21A2 push ecx
+    W32(c.eax, 0x70B89A4u);  // 001B21A3 mov dword ptr [eax], 0x70B89A4
+    c.eax = c.esp;  // 001B21A9 mov eax, esp
+    W32(c.esp + 0x20u, c.esp);  // 001B21AB mov [esp+0x20], esp
+    W32(c.eax, c.esi);  // 001B21AF mov [eax], esi
+    CallAt(c, 0x001A2260, 0x001B21B6);  // 001B21B1 call 0x001A2260
+    Push(c, 0x7B4E7F7u);  // 001B21B6 push 0x7B4E7F7
+    Push(c, c.esi);  // 001B21BB push esi
+    CallAt(c, R32(0x922188u), 0x001B21C2);  // 001B21BC call [0x00922188]
+    c.esp = c.esp + 0xCu;  // 001B21C2 add esp, 0x0C
+    Push(c, 0x83AC50u);  // 001B21C5 push 0x83AC50
+    c.ecx = c.esp + 0x20u;  // 001B21CA lea ecx, [esp+0x20]
+    CallAt(c, 0x0011EB50, 0x001B21D3);  // 001B21CE call 0x0011EB50
+    c.eax = c.esp + 0x1Cu;  // 001B21D3 lea eax, [esp+0x1C]
+    Push(c, c.eax);  // 001B21D7 push eax
+    Push(c, c.esi);  // 001B21D8 push esi
+    W32(c.esp + 0x1Cu, 0x0u);  // 001B21D9 mov dword ptr [esp+0x1C], 0x00
+    CallAt(c, R32(0x922738u), 0x001B21E7);  // 001B21E1 call [0x00922738]
+    c.edi = c.edi | 0xFFFFFFFFu;  // 001B21E7 or edi, 0xFFFFFFFF
+    c.esp = c.esp + 0x8u;  // 001B21EA add esp, 0x08
+    c.ecx = c.esp + 0x1Cu;  // 001B21ED lea ecx, [esp+0x1C]
+    W32(c.esp + 0x14u, c.edi);  // 001B21F1 mov [esp+0x14], edi
+    CallAt(c, 0x0011D640, 0x001B21FA);  // 001B21F5 call 0x0011D640
+    Push(c, 0x83BB08u);  // 001B21FA push 0x83BB08
+    c.ecx = c.esp + 0x20u;  // 001B21FF lea ecx, [esp+0x20]
+    CallAt(c, 0x0011EB50, 0x001B2208);  // 001B2203 call 0x0011EB50
+    c.ecx = c.esp + 0x1Cu;  // 001B2208 lea ecx, [esp+0x1C]
+    Push(c, c.ecx);  // 001B220C push ecx
+    Push(c, c.esi);  // 001B220D push esi
+    W32(c.esp + 0x1Cu, 0x1u);  // 001B220E mov dword ptr [esp+0x1C], 0x01
+    CallAt(c, R32(0x922738u), 0x001B221C);  // 001B2216 call [0x00922738]
+    c.esp = c.esp + 0x8u;  // 001B221C add esp, 0x08
+    c.ecx = c.esp + 0x1Cu;  // 001B221F lea ecx, [esp+0x1C]
+    W32(c.esp + 0x14u, c.edi);  // 001B2223 mov [esp+0x14], edi
+    CallAt(c, 0x0011D640, 0x001B222C);  // 001B2227 call 0x0011D640
+    Push(c, 0x3F800000u);  // 001B222C push 0x3F800000
+    CallAt(c, 0x0011E4F0, 0x001B2236);  // 001B2231 call 0x0011E4F0
+    c.esp = c.esp + 0x4u;  // 001B2236 add esp, 0x04
+    Push(c, 0x83AD10u);  // 001B2239 push 0x83AD10
+    c.ecx = c.esp + 0x20u;  // 001B223E lea ecx, [esp+0x20]
+    CallAt(c, 0x0011EB50, 0x001B2247);  // 001B2242 call 0x0011EB50
+    c.edx = c.esp + 0x1Cu;  // 001B2247 lea edx, [esp+0x1C]
+    Push(c, c.edx);  // 001B224B push edx
+    Push(c, c.esi);  // 001B224C push esi
+    W32(c.esp + 0x1Cu, 0x2u);  // 001B224D mov dword ptr [esp+0x1C], 0x02
+    CallAt(c, R32(0x922738u), 0x001B225B);  // 001B2255 call [0x00922738]
+    c.esp = c.esp + 0x8u;  // 001B225B add esp, 0x08
+    c.ecx = c.esp + 0x1Cu;  // 001B225E lea ecx, [esp+0x1C]
+    W32(c.esp + 0x14u, c.edi);  // 001B2262 mov [esp+0x14], edi
+    CallAt(c, 0x0011D640, 0x001B226B);  // 001B2266 call 0x0011D640
+    Push(c, c.ecx);  // 001B226B push ecx
+    c.ecx = c.esp;  // 001B226C mov ecx, esp
+    W32(c.esp + 0x20u, c.esp);  // 001B226E mov [esp+0x20], esp
+    Push(c, 0x922E90u);  // 001B2272 push 0x922E90
+    CallAt(c, 0x0011D5E0, 0x001B227C);  // 001B2277 call 0x0011D5E0
+    Push(c, 0x0u);  // 001B227C push 0x00
+    c.eax = 0x99CA28C2u;  // 001B227E mov eax, 0x99CA28C2
+    Push(c, c.eax);  // 001B2283 push eax
+    Push(c, c.ecx);  // 001B2284 push ecx
+    c.eax = c.esp;  // 001B2285 mov eax, esp
+    W32(c.eax, c.esi);  // 001B2287 mov [eax], esi
+    c.eax = c.esp + 0x2Cu;  // 001B2289 lea eax, [esp+0x2C]
+    W32(c.esp + 0x18u, c.esp);  // 001B228D mov [esp+0x18], esp
+    Push(c, c.eax);  // 001B2291 push eax
+    CallAt(c, 0x001ADA20, 0x001B2297);  // 001B2292 call 0x001ADA20
+    c.esp = c.esp + 0x14u;  // 001B2297 add esp, 0x14
+    c.ecx = c.esp + 0x1Cu;  // 001B229A lea ecx, [esp+0x1C]
+    CallAt(c, 0x0011D640, 0x001B22A3);  // 001B229E call 0x0011D640
+    Push(c, c.esi);  // 001B22A3 push esi
+    CallAt(c, 0x0011DB20, 0x001B22A9);  // 001B22A4 call 0x0011DB20
+    c.edi = c.eax;  // 001B22A9 mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001B22AB add esp, 0x04
+    if (c.edi == 0) {  // 001B22B0 jnz 0x001B22B7
+        c.edi = 0x922E94u;  // 001B22B2 mov edi, 0x922E94
+    }
+    Push(c, 0xCCEE5C1u);  // 001B22B7 push 0xCCEE5C1
+    c.ecx = c.edi;  // 001B22BC mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001B22C3);  // 001B22BE call 0x0011DB70
+    if (c.eax == 0) {  // 001B22C5 jnz 0x001B22D9
+        c.eax = R32(0x922EB4u);  // 001B22C7 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001B22CC push eax
+        Push(c, 0xCCEE5C1u);  // 001B22CD push 0xCCEE5C1
+        c.ecx = c.edi;  // 001B22D2 mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001B22D9);  // 001B22D4 call 0x0011EA10
+    }
+    Push(c, c.esi);  // 001B22D9 push esi
+    W32(c.eax, 0x1C6CEu);  // 001B22DA mov dword ptr [eax], 0x1C6CE
+    CallAt(c, 0x0011DB20, 0x001B22E5);  // 001B22E0 call 0x0011DB20
+    c.edi = c.eax;  // 001B22E5 mov edi, eax
+    c.esp = c.esp + 0x4u;  // 001B22E7 add esp, 0x04
+    if (c.edi == 0) {  // 001B22EC jnz 0x001B22F3
+        c.edi = 0x922E94u;  // 001B22EE mov edi, 0x922E94
+    }
+    Push(c, 0x764918AEu);  // 001B22F3 push 0x764918AE
+    c.ecx = c.edi;  // 001B22F8 mov ecx, edi
+    CallAt(c, 0x0011DB70, 0x001B22FF);  // 001B22FA call 0x0011DB70
+    if (c.eax == 0) {  // 001B2301 jnz 0x001B2315
+        c.eax = R32(0x922EB4u);  // 001B2303 mov eax, [0x00922EB4]
+        Push(c, c.eax);  // 001B2308 push eax
+        Push(c, 0x764918AEu);  // 001B2309 push 0x764918AE
+        c.ecx = c.edi;  // 001B230E mov ecx, edi
+        CallAt(c, 0x0011EA10, 0x001B2315);  // 001B2310 call 0x0011EA10
+    }
+    Push(c, 0x1u);  // 001B2315 push 0x01
+    Push(c, 0x3F800000u);  // 001B2317 push 0x3F800000
+    Push(c, 0x3DCCCCCDu);  // 001B231C push 0x3DCCCCCD
+    W32(c.eax, 0xC028584Cu);  // 001B2321 mov dword ptr [eax], 0xC028584C
+    c.ecx = R32(0x8CD7DCu);  // 001B2327 mov ecx, [0x008CD7DC]
+    c.edx = R32(0x8CDA7Cu);  // 001B232D mov edx, [0x008CDA7C]
+    Push(c, 0x3F800000u);  // 001B2333 push 0x3F800000
+    Push(c, c.ecx);  // 001B2338 push ecx
+    Push(c, c.edx);  // 001B2339 push edx
+    Push(c, c.esi);  // 001B233A push esi
+    CallAt(c, R32(0x9225C8u), 0x001B2341);  // 001B233B call [0x009225C8]
+    c.esp = c.esp + 0x1Cu;  // 001B2341 add esp, 0x1C
+    c.eax = c.esp + 0x1Cu;  // 001B2344 lea eax, [esp+0x1C]
+    Push(c, c.eax);  // 001B2348 push eax
+    Push(c, c.ecx);  // 001B2349 push ecx
+    c.eax = c.esp;  // 001B234A mov eax, esp
+    W32(c.esp + 0x10u, c.esp);  // 001B234C mov [esp+0x10], esp
+    Push(c, 0x183F50u);  // 001B2350 push 0x183F50
+    Push(c, 0x0u);  // 001B2355 push 0x00
+    Push(c, 0x0u);  // 001B2357 push 0x00
+    Push(c, 0x0u);  // 001B2359 push 0x00
+    Push(c, 0x0u);  // 001B235B push 0x00
+    W32(c.esp + 0x38u, 0x19791439u);  // 001B235D mov dword ptr [esp+0x38], 0x19791439
+    W32(c.eax, c.esi);  // 001B2365 mov [eax], esi
+    CallAt(c, 0x004B08E0, 0x001B236C);  // 001B2367 call 0x004B08E0
+    c.ecx = R32(c.esp + 0x28u);  // 001B236C mov ecx, [esp+0x28]
+    c.esp = c.esp + 0x1Cu;  // 001B2370 add esp, 0x1C
+    c.edi = Pop(c);  // 001B2373 pop edi
+    W32(c.fs_base, c.ecx);  // 001B2374 mov fs:[0x00000000], ecx
+    c.esi = Pop(c);  // 001B237B pop esi
+    c.esp = c.esp + 0x10u;  // 001B237C add esp, 0x10
+    return Ret(c);  // 001B237F ret
+}
+}  // namespace
+}  // namespace
+DECOMP_FUNC(0019E1A0) { decomp::BroScr_AnimFaceWaitOnNotify(ctx); }
+DECOMP_FUNC(001AC2C0) { decomp::BroScr_GetCoverLeftAnimSet(ctx); }
+DECOMP_FUNC(001AC360) { decomp::BroScr_GetCoverRightAnimSet(ctx); }
+DECOMP_FUNC(0019BAB0) { decomp::BroScr_DecrementAiSizeOnDeath(ctx); }
+DECOMP_FUNC(001B6DC0) { decomp::BroScr_LookAtUntilKillAnimscript_1(ctx); }
+DECOMP_FUNC(001B6E70) { decomp::BroScr_LookAtUntilKillAnimscript_2(ctx); }
+DECOMP_FUNC(001A2450) { decomp::BroScr_WoundedWalkLoop(ctx); }
+DECOMP_FUNC(00180020) { decomp::HashMap_Index_5(ctx); }
+DECOMP_FUNC(00180890) { decomp::HashMap_Index_8(ctx); }
+DECOMP_FUNC(00180950) { decomp::HashMap_Index_9(ctx); }
+DECOMP_FUNC(001810A0) { decomp::HashMap_Index_7(ctx); }
+DECOMP_FUNC(0019B0D0) { decomp::BroScr_RestoreGoalRadiusOnGoal(ctx); }
+DECOMP_FUNC(0019B6B0) { decomp::Bro__spawner_gmi__KillFriends_MissionFail_OnDamage(ctx); }
+DECOMP_FUNC(001823A0) { decomp::BroScr_PlaySoundOnTempOrigin_4(ctx); }
+DECOMP_FUNC(001834A0) { decomp::BroScr_RandomTumble(ctx); }
+DECOMP_FUNC(0019A500) { decomp::BroScr_FallbackOnGoalRestore(ctx); }
+DECOMP_FUNC(00181E30) { decomp::BroScr_UseAiOnMg42Hint(ctx); }
+DECOMP_FUNC(00182100) { decomp::BroScr_PrecacheModelBySpawn(ctx); }
+DECOMP_FUNC(001AD330) { decomp::BroScr_CrouchWalkLoop(ctx); }
+DECOMP_FUNC(001B6F20) { decomp::BroScr_LookAtUntilKillAnimscript_3(ctx); }
+DECOMP_FUNC(0018C320) { decomp::BroScr_AmbientPlayOutside(ctx); }
+DECOMP_FUNC(00182DA0) { decomp::BroScr_SetPerTeamValue_d4(ctx); }
+DECOMP_FUNC(00182E90) { decomp::BroScr_SetPerTeamValue_d8(ctx); }
+DECOMP_FUNC(00182F80) { decomp::BroScr_SetPerTeamValue_d0(ctx); }
+DECOMP_FUNC(00183070) { decomp::BroScr_SetPerTeamValue_dc(ctx); }
+DECOMP_FUNC(001A6A40) { decomp::BroScr_NotifyFallbackerDied(ctx); }
+DECOMP_FUNC(00191860) { decomp::ScrField_h8b05303f_IsDefined(ctx); }
+DECOMP_FUNC(001921A0) { decomp::ScrField_org_IsDefined(ctx); }
+DECOMP_FUNC(00193940) { decomp::ScrField_realorigin_IsDefined(ctx); }
+DECOMP_FUNC(00196540) { decomp::ScrField_hb217897f_IsDefined(ctx); }
+DECOMP_FUNC(001973B0) { decomp::ScrField_h7aeb941a_IsDefined(ctx); }
+DECOMP_FUNC(001D4970) { decomp::BroScr_AnimScript_Aim(ctx); }
+DECOMP_FUNC(00181F70) { decomp::BroScr_FriendlyFireMissionFail(ctx); }
+DECOMP_FUNC(0018BAB0) { decomp::BroScr_MgTurretCanTargetStance(ctx); }
+DECOMP_FUNC(0019BEC0) { decomp::BroScr_ExploderPlaySound(ctx); }
+DECOMP_FUNC(001C1770) { decomp::BroScr_FaceEnemyAnim(ctx); }
+DECOMP_FUNC(001A94C0) { decomp::BroScr_GetClosestAI(ctx); }
+DECOMP_FUNC(001C37A0) { decomp::BroScr_StandMoveToStop(ctx); }
+DECOMP_FUNC(001DCD30) { decomp::BroScr_AnimScript_Combat(ctx); }
+DECOMP_FUNC(00199120) { decomp::BroScr_ActorRunToEntIgnoringAll(ctx); }
+DECOMP_FUNC(00199200) { decomp::BroScr_ActorRunToEntIgnoringAll_2(ctx); }
+DECOMP_FUNC(0019B760) { decomp::Bro__spawner_gmi__KillFriends_MissionFail_OnDeath(ctx); }
+DECOMP_FUNC(00181CF0) { decomp::Bro__spawner_gmi__friendly_wave_callback(ctx); }
+DECOMP_FUNC(001A2840) { decomp::BroScr_GetShotInterval(ctx); }
+DECOMP_FUNC(001C3CA0) { decomp::BroScr_StandToCrouchStop(ctx); }
+DECOMP_FUNC(0018CC90) { decomp::BroScr_CoverLeftAnimSet_4(ctx); }
+DECOMP_FUNC(001C3B90) { decomp::BroScr_ProneFaceCurrent(ctx); }
+DECOMP_FUNC(0018CB20) { decomp::BroScr_CoverLeftAnimSet_3(ctx); }
+DECOMP_FUNC(0018D370) { decomp::BroScr_CoverRightAnimSet_3(ctx); }
+DECOMP_FUNC(0018D4F0) { decomp::BroScr_CoverRightAnimSet_4(ctx); }
+DECOMP_FUNC(001C0030) { decomp::BroScr_StopForceShoot(ctx); }
+DECOMP_FUNC(001BAC80) { decomp::BroScr_PlayAnimWaitEndNotes(ctx); }
+DECOMP_FUNC(001DBB90) { decomp::BroScr_AnimScript_CoverCrouch(ctx); }
+DECOMP_FUNC(00182950) { decomp::BroScr_GetPerTeamValue_d8(ctx); }
+DECOMP_FUNC(00182A60) { decomp::BroScr_GetPerTeamValue_dc(ctx); }
+DECOMP_FUNC(00182B80) { decomp::BroScr_GetPerTeamValue_d0(ctx); }
+DECOMP_FUNC(00182C90) { decomp::BroScr_GetPerTeamValue_d4(ctx); }
+DECOMP_FUNC(00184230) { decomp::BroScr_GetNodeAtPosition(ctx); }
+DECOMP_FUNC(00183DB0) { decomp::BroScr_ApplyAnimCommand(ctx); }
+DECOMP_FUNC(001A3C90) { decomp::BroScr_SetWoundedPose(ctx); }
+DECOMP_FUNC(001DD750) { decomp::BroScr_AnimScript_CoverStand(ctx); }
+DECOMP_FUNC(0018C990) { decomp::BroScr_CoverLeftAnimSet_2(ctx); }
+DECOMP_FUNC(001B8B50) { decomp::BroScr_TurretOwnerChangeSwap(ctx); }
+DECOMP_FUNC(001A1510) { decomp::BroScr_UpdateCombatDelay(ctx); }
+DECOMP_FUNC(001B3360) { decomp::BroScr_GoToChainNode(ctx); }
+DECOMP_FUNC(0018C800) { decomp::BroScr_CoverLeftAnimSet_1(ctx); }
+DECOMP_FUNC(0018D050) { decomp::BroScr_CoverRightAnimSet_1(ctx); }
+DECOMP_FUNC(0018D1E0) { decomp::BroScr_CoverRightAnimSet_2(ctx); }
+DECOMP_FUNC(001C24E0) { decomp::BroScr_ShouldGoProne(ctx); }
+DECOMP_FUNC(001BFD80) { decomp::BroScr_SetDesiredPoseStandStop(ctx); }
+DECOMP_FUNC(001C28D0) { decomp::BroScr_TurretPoseStand(ctx); }
+DECOMP_FUNC(001DBA80) { decomp::BroScr_AnimScript_ConcealmentCrouch(ctx); }
+DECOMP_FUNC(0019B440) { decomp::Bro__spawner_gmi__Allies_Death(ctx); }
+DECOMP_FUNC(001A5830) { decomp::BroScr_SetTargetnameFromOrigin(ctx); }
+DECOMP_FUNC(001C7AD0) { decomp::BroScr_MeleeAttackAnim(ctx); }
+DECOMP_FUNC(001AD910) { decomp::BroScr_DropWeapon(ctx); }
+DECOMP_FUNC(001B7060) { decomp::BroScr_CoverCrouchIdleTwitch(ctx); }
+DECOMP_FUNC(0019A400) { decomp::BroScr_MgWaitNewUser(ctx); }
+DECOMP_FUNC(0019B830) { decomp::BroScr_TriggerOff(ctx); }
+DECOMP_FUNC(001A19A0) { decomp::BroScr_MeleePair_Link(ctx); }
+DECOMP_FUNC(001C30E0) { decomp::BroScr_ShouldGoProne_2(ctx); }
+DECOMP_FUNC(001DE980) { decomp::BroScr_TriggerNotifyLevelTargetname(ctx); }
+DECOMP_FUNC(00199A20) { decomp::BroScr_SetCreditsName(ctx); }
+DECOMP_FUNC(001B7230) { decomp::BroScr_CoverCrouchIdleTwitch_2(ctx); }
+DECOMP_FUNC(001C98D0) { decomp::BroScr_ReloadLauncher(ctx); }
+DECOMP_FUNC(0019C6C0) { decomp::BroScr_NotSolidAfterDelay(ctx); }
+DECOMP_FUNC(001C5F20) { decomp::BroScr_KeepAimingAtTarget(ctx); }
+DECOMP_FUNC(001DD3C0) { decomp::BroScr_CoverProneBehavior(ctx); }
+DECOMP_FUNC(0018C190) { decomp::Bro__util__Switch_Music(ctx); }
+DECOMP_FUNC(001AED40) { decomp::BroScr_UnarmedCrouchIdle(ctx); }
+DECOMP_FUNC(001BFC50) { decomp::BroScr_SetDesiredPoseProne(ctx); }
+DECOMP_FUNC(001C27A0) { decomp::BroScr_TurretPoseProne(ctx); }
+DECOMP_FUNC(001AD1F0) { decomp::BroScr_CrouchRun(ctx); }
+DECOMP_FUNC(0019BD80) { decomp::BroScr_InitScriptRadius(ctx); }
+DECOMP_FUNC(001A07D0) { decomp::BroScr_PlayStanceTransitionAnim(ctx); }
+DECOMP_FUNC(001A2930) { decomp::BroScr_SetAimAnimsForWeapon(ctx); }
+DECOMP_FUNC(0019B540) { decomp::Bro__spawner_gmi__KillFriends_Damage_Think(ctx); }
+DECOMP_FUNC(0019AEF0) { decomp::BroScr_TurretUseTimeCheck(ctx); }
+DECOMP_FUNC(001D5E30) { decomp::BroScr_MiscCombatTimer(ctx); }
+DECOMP_FUNC(001A2AF0) { decomp::BroScr_SetAimAnimsForWeapon_2(ctx); }
+DECOMP_FUNC(001C3D80) { decomp::BroScr_IdleFaceCurrent(ctx); }
+DECOMP_FUNC(001C38C0) { decomp::BroScr_CrouchWalkToCrouchStop(ctx); }
+DECOMP_FUNC(001C3A20) { decomp::BroScr_CrouchWalkToCrouchStop_2(ctx); }
+DECOMP_FUNC(001DCA00) { decomp::BroScr_AnimScriptEntInit(ctx); }
+DECOMP_FUNC(001C9210) { decomp::BroScr_PoseMove_ProneStop(ctx); }
+DECOMP_FUNC(001CEFA0) { decomp::BroScr_StandIdleTwitch_2(ctx); }
+DECOMP_FUNC(001C8AD0) { decomp::BroScr_PoseMove_StandWalk(ctx); }
+DECOMP_FUNC(001C41B0) { decomp::BroScr_CrouchRunToProne(ctx); }
+DECOMP_FUNC(001C8C40) { decomp::BroScr_PoseMove_StandRun(ctx); }
+DECOMP_FUNC(001D70F0) { decomp::BroScr_CoverLeftPose_1(ctx); }
+DECOMP_FUNC(001A0B80) { decomp::BroScr_SetTimerFieldsAndNotify(ctx); }
+DECOMP_FUNC(001B2ED0) { decomp::BroScr_PlayIdleAnimByAnimSet(ctx); }
+DECOMP_FUNC(001C8F50) { decomp::BroScr_PoseMove_CrouchWalk(ctx); }
+DECOMP_FUNC(0019A200) { decomp::BroScr_SetIdlePoseByAllowedStance(ctx); }
+DECOMP_FUNC(0019D820) { decomp::BroScr_CachePerTeamValues(ctx); }
+DECOMP_FUNC(001BA590) { decomp::BroScr_PlayPoseTransitionAnim(ctx); }
+DECOMP_FUNC(001C76A0) { decomp::BroScr_ChatterGrenadeAttack(ctx); }
+DECOMP_FUNC(001A2510) { decomp::BroScr_PlayStepSounds(ctx); }
+DECOMP_FUNC(001B2C80) { decomp::BroScr_MeleePair_Relink(ctx); }
+DECOMP_FUNC(0019CFC0) { decomp::BroScr_Mg30calAnimTree(ctx); }
+DECOMP_FUNC(0019F390) { decomp::BroScr_Mg42AnimTree(ctx); }
+DECOMP_FUNC(0019F770) { decomp::BroScr_Mg42AnimTree_2(ctx); }
+DECOMP_FUNC(001A05F0) { decomp::BroScr_ProneAimFaceDefault(ctx); }
+DECOMP_FUNC(0019CA70) { decomp::BroScr_PlaySoundOnTag(ctx); }
+DECOMP_FUNC(0019F550) { decomp::BroScr_MgBurstSettings(ctx); }
+DECOMP_FUNC(001C8DB0) { decomp::BroScr_PoseMove_CrouchStop(ctx); }
+DECOMP_FUNC(001A2260) { decomp::BroScr_ApplyDesiredAnimPose(ctx); }
+DECOMP_FUNC(001C8920) { decomp::BroScr_PoseMove_StandStop(ctx); }
+DECOMP_FUNC(001C4360) { decomp::BroScr_CheckCanShoot(ctx); }
+DECOMP_FUNC(001D74B0) { decomp::BroScr_CoverRightPose_1(ctx); }
+DECOMP_FUNC(001C3200) { decomp::BroScr_StandStartWalk(ctx); }
+DECOMP_FUNC(0019B190) { decomp::BroScr_LeaveTurretToNode(ctx); }
+DECOMP_FUNC(001B9770) { decomp::BroScr_Mg42AnimTree_3(ctx); }
+DECOMP_FUNC(001B7C70) { decomp::BroScr_GrenadeCowerHide(ctx); }
+DECOMP_FUNC(0019CC40) { decomp::BroScr_PlayLoopSoundOnTag(ctx); }
+DECOMP_FUNC(001AEE80) { decomp::BroScr_Traverse(ctx); }
+DECOMP_FUNC(001BA730) { decomp::BroScr_PlayAnimWithNoteTracks(ctx); }
+DECOMP_FUNC(001B2150) { decomp::BroScr_Traverse_9(ctx); }
