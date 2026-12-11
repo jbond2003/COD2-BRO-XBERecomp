@@ -15415,3 +15415,355 @@ DECOMP_FUNC(001E67D0) { decomp::std_list_InsertRange_6(ctx); }
 DECOMP_FUNC(001E6880) { decomp::HashMap_CopyFrom_6(ctx); }
 DECOMP_FUNC(0029AC20) { decomp::Scr_EntityWaitList_FreeWaits(ctx); }
 DECOMP_FUNC(002BE2E0) { decomp::SoundParams_Clear(ctx); }
+// ---- a1 round 3 ----
+// Agent 1, round 3: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// DynArray_AllocHashMap (0017EC50): an array of n 0x28-byte hash maps allocated (Scr_Alloc) and each one built (0x45F8B0) in a loop
+void DynArray_AllocHashMap(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, 0xFFFFFFFFu);  // 0017EC50 push 0xFFFFFFFF
+    Push(c, 0x36F6D1u);  // 0017EC52 push 0x36F6D1
+    c.eax = R32(c.fs_base);  // 0017EC57 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 0017EC5D push eax
+    W32(c.fs_base, c.esp);  // 0017EC5E mov fs:[0x00000000], esp
+    Push(c, c.ecx);  // 0017EC65 push ecx
+    c.eax = R32(c.esp + 0x14u);  // 0017EC66 mov eax, [esp+0x14]
+    Push(c, c.ebx);  // 0017EC6A push ebx
+    Push(c, c.esi);  // 0017EC6B push esi
+    Push(c, c.edi);  // 0017EC6C push edi
+    c.edi = c.eax + c.eax * 4;  // 0017EC6D lea edi, [eax+eax*4]
+    c.edi = c.edi << 3u;  // 0017EC70 shl edi, 0x03
+    Push(c, 0x4u);  // 0017EC73 push 0x04
+    Push(c, c.edi);  // 0017EC75 push edi
+    CallAt(c, 0x002FB3D0, 0x0017EC7B);  // 0017EC76 call 0x002FB3D0
+    c.ebx = c.eax;  // 0017EC7B mov ebx, eax
+    c.edi = c.edi + c.ebx;  // 0017EC7D add edi, ebx
+    c.esp = c.esp + 0x8u;  // 0017EC7F add esp, 0x08
+    ua = c.ebx; ub = c.edi;
+    c.esi = c.ebx;  // 0017EC84 mov esi, ebx
+    W32(c.esp + 0x20u, c.esi);  // 0017EC86 mov [esp+0x20], esi
+    if (ua == ub) goto loc_0017ECC4;  // 0017EC8A jz 0x0017ECC4
+    c.esp = c.esp;  // 0017EC8C lea esp, [esp]
+loc_0017EC90:
+    W32(c.esp + 0xCu, c.esi);  // 0017EC90 mov [esp+0x0C], esi
+    ua = c.esi;
+    W32(c.esp + 0x18u, 0x0u);  // 0017EC96 mov dword ptr [esp+0x18], 0x00
+    if (ua != 0) {  // 0017EC9E jz 0x0017ECB1
+        c.eax = c.esp + 0x20u;  // 0017ECA0 lea eax, [esp+0x20]
+        Push(c, c.eax);  // 0017ECA4 push eax
+        c.ecx = c.esp + 0x24u;  // 0017ECA5 lea ecx, [esp+0x24]
+        Push(c, c.ecx);  // 0017ECA9 push ecx
+        c.ecx = c.esi;  // 0017ECAA mov ecx, esi
+        CallAt(c, 0x0045F8B0, 0x0017ECB1);  // 0017ECAC call 0x0045F8B0
+    }
+    c.esi = c.esi + 0x28u;  // 0017ECB1 add esi, 0x28
+    ua = c.esi; ub = c.edi;
+    W32(c.esp + 0x18u, 0xFFFFFFFFu);  // 0017ECB6 mov dword ptr [esp+0x18], 0xFFFFFFFF
+    W32(c.esp + 0x20u, c.esi);  // 0017ECBE mov [esp+0x20], esi
+    if (ua != ub) goto loc_0017EC90;  // 0017ECC2 jnz 0x0017EC90
+loc_0017ECC4:
+    c.ecx = R32(c.esp + 0x10u);  // 0017ECC4 mov ecx, [esp+0x10]
+    c.edi = Pop(c);  // 0017ECC8 pop edi
+    c.esi = Pop(c);  // 0017ECC9 pop esi
+    c.eax = c.ebx;  // 0017ECCA mov eax, ebx
+    c.ebx = Pop(c);  // 0017ECCC pop ebx
+    W32(c.fs_base, c.ecx);  // 0017ECCD mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x10u;  // 0017ECD4 add esp, 0x10
+    return Ret(c, 0x4);  // 0017ECD7 ret 0x04
+}
+
+// DynArray_AllocHashMap_2 (0017ECE0): an array of n 0x28-byte hash maps of the second kind allocated (Scr_Alloc) and each one built (0x45FC30) in a loop
+void DynArray_AllocHashMap_2(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, 0xFFFFFFFFu);  // 0017ECE0 push 0xFFFFFFFF
+    Push(c, 0x36F6D1u);  // 0017ECE2 push 0x36F6D1
+    c.eax = R32(c.fs_base);  // 0017ECE7 mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 0017ECED push eax
+    W32(c.fs_base, c.esp);  // 0017ECEE mov fs:[0x00000000], esp
+    Push(c, c.ecx);  // 0017ECF5 push ecx
+    c.eax = R32(c.esp + 0x14u);  // 0017ECF6 mov eax, [esp+0x14]
+    Push(c, c.ebx);  // 0017ECFA push ebx
+    Push(c, c.esi);  // 0017ECFB push esi
+    Push(c, c.edi);  // 0017ECFC push edi
+    c.edi = c.eax + c.eax * 4;  // 0017ECFD lea edi, [eax+eax*4]
+    c.edi = c.edi << 3u;  // 0017ED00 shl edi, 0x03
+    Push(c, 0x4u);  // 0017ED03 push 0x04
+    Push(c, c.edi);  // 0017ED05 push edi
+    CallAt(c, 0x002FB3D0, 0x0017ED0B);  // 0017ED06 call 0x002FB3D0
+    c.ebx = c.eax;  // 0017ED0B mov ebx, eax
+    c.edi = c.edi + c.ebx;  // 0017ED0D add edi, ebx
+    c.esp = c.esp + 0x8u;  // 0017ED0F add esp, 0x08
+    ua = c.ebx; ub = c.edi;
+    c.esi = c.ebx;  // 0017ED14 mov esi, ebx
+    W32(c.esp + 0x20u, c.esi);  // 0017ED16 mov [esp+0x20], esi
+    if (ua == ub) goto loc_0017ED54;  // 0017ED1A jz 0x0017ED54
+    c.esp = c.esp;  // 0017ED1C lea esp, [esp]
+loc_0017ED20:
+    W32(c.esp + 0xCu, c.esi);  // 0017ED20 mov [esp+0x0C], esi
+    ua = c.esi;
+    W32(c.esp + 0x18u, 0x0u);  // 0017ED26 mov dword ptr [esp+0x18], 0x00
+    if (ua != 0) {  // 0017ED2E jz 0x0017ED41
+        c.eax = c.esp + 0x20u;  // 0017ED30 lea eax, [esp+0x20]
+        Push(c, c.eax);  // 0017ED34 push eax
+        c.ecx = c.esp + 0x24u;  // 0017ED35 lea ecx, [esp+0x24]
+        Push(c, c.ecx);  // 0017ED39 push ecx
+        c.ecx = c.esi;  // 0017ED3A mov ecx, esi
+        CallAt(c, 0x0045FC30, 0x0017ED41);  // 0017ED3C call 0x0045FC30
+    }
+    c.esi = c.esi + 0x28u;  // 0017ED41 add esi, 0x28
+    ua = c.esi; ub = c.edi;
+    W32(c.esp + 0x18u, 0xFFFFFFFFu);  // 0017ED46 mov dword ptr [esp+0x18], 0xFFFFFFFF
+    W32(c.esp + 0x20u, c.esi);  // 0017ED4E mov [esp+0x20], esi
+    if (ua != ub) goto loc_0017ED20;  // 0017ED52 jnz 0x0017ED20
+loc_0017ED54:
+    c.ecx = R32(c.esp + 0x10u);  // 0017ED54 mov ecx, [esp+0x10]
+    c.edi = Pop(c);  // 0017ED58 pop edi
+    c.esi = Pop(c);  // 0017ED59 pop esi
+    c.eax = c.ebx;  // 0017ED5A mov eax, ebx
+    c.ebx = Pop(c);  // 0017ED5C pop ebx
+    W32(c.fs_base, c.ecx);  // 0017ED5D mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x10u;  // 0017ED64 add esp, 0x10
+    return Ret(c, 0x4);  // 0017ED67 ret 0x04
+}
+
+// HashMap_Index_2 (0017EDF0): a hash map's slot for the key: found (0x17CB40), or a new entry inserted (HashMap_Insert_3) and its value returned
+void HashMap_Index_2(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(c.fs_base);  // 0017EDF0 mov eax, fs:[0x00000000]
+    Push(c, 0xFFFFFFFFu);  // 0017EDF6 push 0xFFFFFFFF
+    Push(c, 0x36F6F0u);  // 0017EDF8 push 0x36F6F0
+    Push(c, c.eax);  // 0017EDFD push eax
+    W32(c.fs_base, c.esp);  // 0017EDFE mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x24u;  // 0017EE05 sub esp, 0x24
+    Push(c, c.esi);  // 0017EE08 push esi
+    Push(c, c.edi);  // 0017EE09 push edi
+    c.edi = R32(c.esp + 0x3Cu);  // 0017EE0A mov edi, [esp+0x3C]
+    Push(c, c.edi);  // 0017EE0E push edi
+    c.eax = c.esp + 0x40u;  // 0017EE0F lea eax, [esp+0x40]
+    Push(c, c.eax);  // 0017EE13 push eax
+    c.esi = c.ecx;  // 0017EE14 mov esi, ecx
+    CallAt(c, 0x0017CB40, 0x0017EE1B);  // 0017EE16 call 0x0017CB40
+    c.eax = R32(c.esi + 0x8u);  // 0017EE1B mov eax, [esi+0x08]
+    c.ecx = R32(c.esp + 0x3Cu);  // 0017EE1E mov ecx, [esp+0x3C]
+    if (c.ecx == c.eax) {  // 0017EE24 jnz 0x0017EE9D
+        Push(c, c.ebx);  // 0017EE26 push ebx
+        c.ebx = 0u;  // 0017EE27 xor ebx, ebx
+        W32(c.esp + 0x14u, c.ebx);  // 0017EE29 mov [esp+0x14], ebx
+        W32(c.esp + 0x18u, c.ebx);  // 0017EE2D mov [esp+0x18], ebx
+        W32(c.esp + 0x1Cu, c.ebx);  // 0017EE31 mov [esp+0x1C], ebx
+        c.ecx = R32(c.edi);  // 0017EE35 mov ecx, [edi]
+        c.edx = c.esp + 0x14u;  // 0017EE37 lea edx, [esp+0x14]
+        W32(c.esp + 0x20u, c.ecx);  // 0017EE3B mov [esp+0x20], ecx
+        Push(c, c.edx);  // 0017EE3F push edx
+        c.ecx = c.esp + 0x28u;  // 0017EE40 lea ecx, [esp+0x28]
+        W32(c.esp + 0x3Cu, c.ebx);  // 0017EE44 mov [esp+0x3C], ebx
+        W32(c.esp + 0x28u, c.ebx);  // 0017EE48 mov [esp+0x28], ebx
+        W32(c.esp + 0x2Cu, c.ebx);  // 0017EE4C mov [esp+0x2C], ebx
+        W32(c.esp + 0x30u, c.ebx);  // 0017EE50 mov [esp+0x30], ebx
+        CallAt(c, 0x0017BA30, 0x0017EE59);  // 0017EE54 call 0x0017BA30
+        c.eax = c.esp + 0x20u;  // 0017EE59 lea eax, [esp+0x20]
+        Push(c, c.eax);  // 0017EE5D push eax
+        c.ecx = c.esp + 0x10u;  // 0017EE5E lea ecx, [esp+0x10]
+        Push(c, c.ecx);  // 0017EE62 push ecx
+        c.ecx = c.esi;  // 0017EE63 mov ecx, esi
+        W8(c.esp + 0x40u, uint8_t(0x1u));  // 0017EE65 mov byte ptr [esp+0x40], 0x01
+        CallAt(c, 0x0017E8D0, 0x0017EE6F);  // 0017EE6A call 0x0017E8D0
+        c.esi = R32(c.eax);  // 0017EE6F mov esi, [eax]
+        c.eax = R32(c.esp + 0x24u);  // 0017EE71 mov eax, [esp+0x24]
+        W8(c.esp + 0x38u, uint8_t((c.ebx & 0xFF)));  // 0017EE75 mov byte ptr [esp+0x38], bl
+        ua = c.eax; ub = c.ebx;
+        c.ebx = Pop(c);  // 0017EE7B pop ebx
+        if (ua != ub) {  // 0017EE7C jz 0x0017EE87
+            Push(c, c.eax);  // 0017EE7E push eax
+            CallAt(c, 0x002F5E10, 0x0017EE84);  // 0017EE7F call 0x002F5E10
+            c.esp = c.esp + 0x4u;  // 0017EE84 add esp, 0x04
+        }
+        c.edi = Pop(c);  // 0017EE87 pop edi
+        c.eax = c.esi + 0xCu;  // 0017EE88 lea eax, [esi+0x0C]
+        c.esi = Pop(c);  // 0017EE8B pop esi
+        c.ecx = R32(c.esp + 0x24u);  // 0017EE8C mov ecx, [esp+0x24]
+        W32(c.fs_base, c.ecx);  // 0017EE90 mov fs:[0x00000000], ecx
+        c.esp = c.esp + 0x30u;  // 0017EE97 add esp, 0x30
+        return Ret(c, 0x4);  // 0017EE9A ret 0x04
+    }
+    c.eax = c.ecx + 0xCu;  // 0017EE9D lea eax, [ecx+0x0C]
+    c.ecx = R32(c.esp + 0x2Cu);  // 0017EEA0 mov ecx, [esp+0x2C]
+    c.edi = Pop(c);  // 0017EEA4 pop edi
+    c.esi = Pop(c);  // 0017EEA5 pop esi
+    W32(c.fs_base, c.ecx);  // 0017EEA6 mov fs:[0x00000000], ecx
+    c.esp = c.esp + 0x30u;  // 0017EEAD add esp, 0x30
+    return Ret(c, 0x4);  // 0017EEB0 ret 0x04
+}
+
+// DynArray_AssignHashMap (0017F020): an array of hash maps assigned from another: the old elements destroyed (0x11AA90) and freed, a new array allocated (DynArray_AllocHashMap) and each element copied (0x45F650)
+void DynArray_AssignHashMap(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ecx);  // 0017F020 push ecx
+    Push(c, c.ebx);  // 0017F021 push ebx
+    Push(c, c.ebp);  // 0017F022 push ebp
+    Push(c, c.esi);  // 0017F023 push esi
+    Push(c, c.edi);  // 0017F024 push edi
+    c.edi = c.ecx;  // 0017F025 mov edi, ecx
+    c.esi = R32(c.edi);  // 0017F027 mov esi, [edi]
+    c.ebp = 0u;  // 0017F029 xor ebp, ebp
+    ua = c.esi; ub = c.ebp;
+    W32(c.esp + 0x10u, c.edi);  // 0017F02D mov [esp+0x10], edi
+    if (ua == ub) goto loc_0017F059;  // 0017F031 jz 0x0017F059
+    c.eax = R32(c.edi + 0x8u);  // 0017F033 mov eax, [edi+0x08]
+    c.eax = c.eax + c.eax * 4;  // 0017F036 lea eax, [eax+eax*4]
+    c.ebx = c.esi + c.eax * 8;  // 0017F039 lea ebx, [esi+eax*8]
+    if (c.esi == c.ebx) goto loc_0017F04E;  // 0017F03E jz 0x0017F04E
+loc_0017F040:
+    c.ecx = c.esi;  // 0017F040 mov ecx, esi
+    CallAt(c, 0x0011AA90, 0x0017F047);  // 0017F042 call 0x0011AA90
+    c.esi = c.esi + 0x28u;  // 0017F047 add esi, 0x28
+    if (c.esi != c.ebx) goto loc_0017F040;  // 0017F04C jnz 0x0017F040
+loc_0017F04E:
+    c.ecx = R32(c.edi);  // 0017F04E mov ecx, [edi]
+    Push(c, c.ecx);  // 0017F050 push ecx
+    CallAt(c, 0x002F5E10, 0x0017F056);  // 0017F051 call 0x002F5E10
+    c.esp = c.esp + 0x4u;  // 0017F056 add esp, 0x04
+loc_0017F059:
+    c.esi = R32(c.esp + 0x18u);  // 0017F059 mov esi, [esp+0x18]
+    if (R32(c.esi + 0x8u) == c.ebp) goto loc_0017F0BC;  // 0017F060 jz 0x0017F0BC
+    c.eax = R32(c.esi + 0x4u);  // 0017F062 mov eax, [esi+0x04]
+    Push(c, c.eax);  // 0017F065 push eax
+    c.ecx = c.edi;  // 0017F066 mov ecx, edi
+    CallAt(c, 0x0017EC50, 0x0017F06D);  // 0017F068 call 0x0017EC50
+    ua = R32(c.esi + 0x8u); ub = c.ebp;
+    W32(c.esp + 0x18u, c.eax);  // 0017F070 mov [esp+0x18], eax
+    if (int32_t(ua) <= int32_t(ub)) goto loc_0017F0A6;  // 0017F074 jle 0x0017F0A6
+    c.ebx = 0u;  // 0017F076 xor ebx, ebx
+    c.edi = c.eax;  // 0017F078 mov edi, eax
+    c.ebx = c.ebx;  // 0017F07A lea ebx, [ebx]
+loc_0017F080:
+    c.eax = R32(c.esi);  // 0017F080 mov eax, [esi]
+    c.eax = c.eax + c.ebx;  // 0017F082 add eax, ebx
+    if (c.edi != c.eax) {  // 0017F086 jz 0x0017F090
+        Push(c, c.eax);  // 0017F088 push eax
+        c.ecx = c.edi;  // 0017F089 mov ecx, edi
+        CallAt(c, 0x0045F650, 0x0017F090);  // 0017F08B call 0x0045F650
+    }
+    c.eax = R32(c.esi + 0x8u);  // 0017F090 mov eax, [esi+0x08]
+    c.ebp = c.ebp + 1u;  // 0017F093 inc ebp
+    c.ebx = c.ebx + 0x28u;  // 0017F094 add ebx, 0x28
+    c.edi = c.edi + 0x28u;  // 0017F097 add edi, 0x28
+    if (int32_t(c.ebp) < int32_t(c.eax)) goto loc_0017F080;  // 0017F09C jl 0x0017F080
+    c.edi = R32(c.esp + 0x10u);  // 0017F09E mov edi, [esp+0x10]
+    c.eax = R32(c.esp + 0x18u);  // 0017F0A2 mov eax, [esp+0x18]
+loc_0017F0A6:
+    W32(c.edi, c.eax);  // 0017F0A6 mov [edi], eax
+    c.edx = R32(c.esi + 0x8u);  // 0017F0A8 mov edx, [esi+0x08]
+    W32(c.edi + 0x8u, c.edx);  // 0017F0AB mov [edi+0x08], edx
+    c.eax = R32(c.esi + 0x4u);  // 0017F0AE mov eax, [esi+0x04]
+    W32(c.edi + 0x4u, c.eax);  // 0017F0B1 mov [edi+0x04], eax
+    c.edi = Pop(c);  // 0017F0B4 pop edi
+    c.esi = Pop(c);  // 0017F0B5 pop esi
+    c.ebp = Pop(c);  // 0017F0B6 pop ebp
+    c.ebx = Pop(c);  // 0017F0B7 pop ebx
+    c.ecx = Pop(c);  // 0017F0B8 pop ecx
+    return Ret(c, 0x4);  // 0017F0B9 ret 0x04
+loc_0017F0BC:
+    W32(c.edi, c.ebp);  // 0017F0BC mov [edi], ebp
+    W32(c.edi + 0x8u, c.ebp);  // 0017F0BE mov [edi+0x08], ebp
+    W32(c.edi + 0x4u, c.ebp);  // 0017F0C1 mov [edi+0x04], ebp
+    c.edi = Pop(c);  // 0017F0C4 pop edi
+    c.esi = Pop(c);  // 0017F0C5 pop esi
+    c.ebp = Pop(c);  // 0017F0C6 pop ebp
+    c.ebx = Pop(c);  // 0017F0C7 pop ebx
+    c.ecx = Pop(c);  // 0017F0C8 pop ecx
+    return Ret(c, 0x4);  // 0017F0C9 ret 0x04
+}
+
+// DynArray_AssignHashMap_2 (0017F230): the same for the second hash-map kind (0x45F220, DynArray_AllocHashMap_2, 0x45F760)
+void DynArray_AssignHashMap_2(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ecx);  // 0017F230 push ecx
+    Push(c, c.ebx);  // 0017F231 push ebx
+    Push(c, c.ebp);  // 0017F232 push ebp
+    Push(c, c.esi);  // 0017F233 push esi
+    Push(c, c.edi);  // 0017F234 push edi
+    c.edi = c.ecx;  // 0017F235 mov edi, ecx
+    c.esi = R32(c.edi);  // 0017F237 mov esi, [edi]
+    c.ebp = 0u;  // 0017F239 xor ebp, ebp
+    ua = c.esi; ub = c.ebp;
+    W32(c.esp + 0x10u, c.edi);  // 0017F23D mov [esp+0x10], edi
+    if (ua == ub) goto loc_0017F269;  // 0017F241 jz 0x0017F269
+    c.eax = R32(c.edi + 0x8u);  // 0017F243 mov eax, [edi+0x08]
+    c.eax = c.eax + c.eax * 4;  // 0017F246 lea eax, [eax+eax*4]
+    c.ebx = c.esi + c.eax * 8;  // 0017F249 lea ebx, [esi+eax*8]
+    if (c.esi == c.ebx) goto loc_0017F25E;  // 0017F24E jz 0x0017F25E
+loc_0017F250:
+    c.ecx = c.esi;  // 0017F250 mov ecx, esi
+    CallAt(c, 0x0045F220, 0x0017F257);  // 0017F252 call 0x0045F220
+    c.esi = c.esi + 0x28u;  // 0017F257 add esi, 0x28
+    if (c.esi != c.ebx) goto loc_0017F250;  // 0017F25C jnz 0x0017F250
+loc_0017F25E:
+    c.ecx = R32(c.edi);  // 0017F25E mov ecx, [edi]
+    Push(c, c.ecx);  // 0017F260 push ecx
+    CallAt(c, 0x002F5E10, 0x0017F266);  // 0017F261 call 0x002F5E10
+    c.esp = c.esp + 0x4u;  // 0017F266 add esp, 0x04
+loc_0017F269:
+    c.esi = R32(c.esp + 0x18u);  // 0017F269 mov esi, [esp+0x18]
+    if (R32(c.esi + 0x8u) == c.ebp) goto loc_0017F2CC;  // 0017F270 jz 0x0017F2CC
+    c.eax = R32(c.esi + 0x4u);  // 0017F272 mov eax, [esi+0x04]
+    Push(c, c.eax);  // 0017F275 push eax
+    c.ecx = c.edi;  // 0017F276 mov ecx, edi
+    CallAt(c, 0x0017ECE0, 0x0017F27D);  // 0017F278 call 0x0017ECE0
+    ua = R32(c.esi + 0x8u); ub = c.ebp;
+    W32(c.esp + 0x18u, c.eax);  // 0017F280 mov [esp+0x18], eax
+    if (int32_t(ua) <= int32_t(ub)) goto loc_0017F2B6;  // 0017F284 jle 0x0017F2B6
+    c.ebx = 0u;  // 0017F286 xor ebx, ebx
+    c.edi = c.eax;  // 0017F288 mov edi, eax
+    c.ebx = c.ebx;  // 0017F28A lea ebx, [ebx]
+loc_0017F290:
+    c.eax = R32(c.esi);  // 0017F290 mov eax, [esi]
+    c.eax = c.eax + c.ebx;  // 0017F292 add eax, ebx
+    if (c.edi != c.eax) {  // 0017F296 jz 0x0017F2A0
+        Push(c, c.eax);  // 0017F298 push eax
+        c.ecx = c.edi;  // 0017F299 mov ecx, edi
+        CallAt(c, 0x0045F760, 0x0017F2A0);  // 0017F29B call 0x0045F760
+    }
+    c.eax = R32(c.esi + 0x8u);  // 0017F2A0 mov eax, [esi+0x08]
+    c.ebp = c.ebp + 1u;  // 0017F2A3 inc ebp
+    c.ebx = c.ebx + 0x28u;  // 0017F2A4 add ebx, 0x28
+    c.edi = c.edi + 0x28u;  // 0017F2A7 add edi, 0x28
+    if (int32_t(c.ebp) < int32_t(c.eax)) goto loc_0017F290;  // 0017F2AC jl 0x0017F290
+    c.edi = R32(c.esp + 0x10u);  // 0017F2AE mov edi, [esp+0x10]
+    c.eax = R32(c.esp + 0x18u);  // 0017F2B2 mov eax, [esp+0x18]
+loc_0017F2B6:
+    W32(c.edi, c.eax);  // 0017F2B6 mov [edi], eax
+    c.edx = R32(c.esi + 0x8u);  // 0017F2B8 mov edx, [esi+0x08]
+    W32(c.edi + 0x8u, c.edx);  // 0017F2BB mov [edi+0x08], edx
+    c.eax = R32(c.esi + 0x4u);  // 0017F2BE mov eax, [esi+0x04]
+    W32(c.edi + 0x4u, c.eax);  // 0017F2C1 mov [edi+0x04], eax
+    c.edi = Pop(c);  // 0017F2C4 pop edi
+    c.esi = Pop(c);  // 0017F2C5 pop esi
+    c.ebp = Pop(c);  // 0017F2C6 pop ebp
+    c.ebx = Pop(c);  // 0017F2C7 pop ebx
+    c.ecx = Pop(c);  // 0017F2C8 pop ecx
+    return Ret(c, 0x4);  // 0017F2C9 ret 0x04
+loc_0017F2CC:
+    W32(c.edi, c.ebp);  // 0017F2CC mov [edi], ebp
+    W32(c.edi + 0x8u, c.ebp);  // 0017F2CE mov [edi+0x08], ebp
+    W32(c.edi + 0x4u, c.ebp);  // 0017F2D1 mov [edi+0x04], ebp
+    c.edi = Pop(c);  // 0017F2D4 pop edi
+    c.esi = Pop(c);  // 0017F2D5 pop esi
+    c.ebp = Pop(c);  // 0017F2D6 pop ebp
+    c.ebx = Pop(c);  // 0017F2D7 pop ebx
+    c.ecx = Pop(c);  // 0017F2D8 pop ecx
+    return Ret(c, 0x4);  // 0017F2D9 ret 0x04
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(0017EC50) { decomp::DynArray_AllocHashMap(ctx); }
+DECOMP_FUNC(0017ECE0) { decomp::DynArray_AllocHashMap_2(ctx); }
+DECOMP_FUNC(0017EDF0) { decomp::HashMap_Index_2(ctx); }
+DECOMP_FUNC(0017F020) { decomp::DynArray_AssignHashMap(ctx); }
+DECOMP_FUNC(0017F230) { decomp::DynArray_AssignHashMap_2(ctx); }

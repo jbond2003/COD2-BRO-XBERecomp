@@ -1349,3 +1349,63 @@ loc_0001B800:
 }  // namespace
 }  // namespace
 DECOMP_FUNC(0001B7B0) { decomp::ScrStringArray_FreeData(ctx); }
+
+// ---- a1 round 3 ----
+// Agent 1, round 3: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// ScrStringArray_PushBack (00015BE0): a script-string array (ecx) grown when full (ScrStringArray_AllocData, each string copied, ScrStringArray_FreeData) and the string appended
+void ScrStringArray_PushBack(X86Context& c) {
+    Push(c, c.esi);  // 00015BE0 push esi
+    c.esi = c.ecx;  // 00015BE1 mov esi, ecx
+    c.eax = R32(c.esi + 0x8u);  // 00015BE3 mov eax, [esi+0x08]
+    if (c.eax < R32(c.esi + 0x4u)) goto loc_00015C3B;  // 00015BE9 jb 0x00015C3B
+    Push(c, c.ebx);  // 00015BEB push ebx
+    Push(c, c.ebp);  // 00015BEC push ebp
+    c.ebp = c.eax + 0x4u;  // 00015BED lea ebp, [eax+0x04]
+    Push(c, c.edi);  // 00015BF0 push edi
+    c.eax = c.eax + 1u;  // 00015BF1 inc eax
+    Push(c, c.eax);  // 00015BF2 push eax
+    Push(c, c.ebp);  // 00015BF3 push ebp
+    c.ecx = c.esi;  // 00015BF4 mov ecx, esi
+    CallAt(c, 0x0001B740, 0x00015BFB);  // 00015BF6 call 0x0001B740
+    c.ebx = c.eax;  // 00015BFB mov ebx, eax
+    c.eax = R32(c.esi + 0x8u);  // 00015BFD mov eax, [esi+0x08]
+    c.edi = 0u;  // 00015C00 xor edi, edi
+    if (int32_t(c.eax) == 0) goto loc_00015C2C;  // 00015C04 jbe 0x00015C2C
+    goto loc_00015C10;  // 00015C06 jmp 0x00015C10
+loc_00015C10:
+    c.ecx = R32(c.esi);  // 00015C10 mov ecx, [esi]
+    c.eax = c.edi * 4;  // 00015C12 lea eax, [edi*4]
+    c.ecx = c.ecx + c.eax;  // 00015C19 add ecx, eax
+    Push(c, c.ecx);  // 00015C1B push ecx
+    c.ecx = c.eax + c.ebx * 1;  // 00015C1C lea ecx, [eax+ebx*1]
+    CallAt(c, 0x0011D600, 0x00015C24);  // 00015C1F call 0x0011D600
+    c.eax = R32(c.esi + 0x8u);  // 00015C24 mov eax, [esi+0x08]
+    c.edi = c.edi + 1u;  // 00015C27 inc edi
+    if (c.edi < c.eax) goto loc_00015C10;  // 00015C2A jb 0x00015C10
+loc_00015C2C:
+    c.ecx = c.esi;  // 00015C2C mov ecx, esi
+    CallAt(c, 0x0001B7B0, 0x00015C33);  // 00015C2E call 0x0001B7B0
+    c.edi = Pop(c);  // 00015C33 pop edi
+    W32(c.esi + 0x4u, c.ebp);  // 00015C34 mov [esi+0x04], ebp
+    c.ebp = Pop(c);  // 00015C37 pop ebp
+    W32(c.esi, c.ebx);  // 00015C38 mov [esi], ebx
+    c.ebx = Pop(c);  // 00015C3A pop ebx
+loc_00015C3B:
+    c.eax = R32(c.esi + 0x8u);  // 00015C3B mov eax, [esi+0x08]
+    c.edx = R32(c.esi);  // 00015C3E mov edx, [esi]
+    c.ecx = c.edx + c.eax * 4;  // 00015C40 lea ecx, [edx+eax*4]
+    c.eax = c.eax + 1u;  // 00015C43 inc eax
+    W32(c.esi + 0x8u, c.eax);  // 00015C44 mov [esi+0x08], eax
+    c.esi = Pop(c);  // 00015C47 pop esi
+    return Jump(c, 0x0011D600);  // 00015C48 jmp 0x0011D600
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00015BE0) { decomp::ScrStringArray_PushBack(ctx); }

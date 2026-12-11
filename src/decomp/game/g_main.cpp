@@ -19495,6 +19495,209 @@ DECOMP_FUNC(00267AC0) { decomp::Turret_PickSentientTarget(ctx); }
 DECOMP_FUNC(00267C30) { decomp::Turret_AimAtTarget(ctx); }
 DECOMP_FUNC(002E4280) { decomp::G_CalcLinkedEntityMatrix(ctx); }
 DECOMP_FUNC(002E8EF0) { decomp::Path_DisconnectPathsForEntity(ctx); }
+// ---- a1 round 3 ----
+// Agent 1, round 3: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// GScr_PhysicsLaunch (000144D0): the entity (handle in ecx, checked against the entity table at 0x97A968) launched with the two vectors (G_PhysicsLaunch)
+void GScr_PhysicsLaunch(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebp);  // 000144D0 push ebp
+    c.ebp = c.esp;  // 000144D1 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 000144D3 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x20u;  // 000144D6 sub esp, 0x20
+    c.eax = R32(c.ebp + 0xCu);  // 000144D9 mov eax, [ebp+0x0C]
+    LoadSS(c, 1, R32(c.eax + 0x8u));  // 000144DC movss xmm1, dword ptr [eax+0x08]
+    LoadSS(c, 0, R32(c.eax));  // 000144E1 movss xmm0, dword ptr [eax]
+    c.ecx = R32(c.ebp + 0x8u);  // 000144E5 mov ecx, [ebp+0x08]
+    W32(c.esp + 0x8u, c.xmm[1].u[0]);  // 000144E8 movss [esp+0x08], xmm1
+    LoadSS(c, 1, R32(c.eax + 0x4u));  // 000144EE movss xmm1, dword ptr [eax+0x04]
+    c.eax = R32(c.ebp + 0x10u);  // 000144F3 mov eax, [ebp+0x10]
+    W32(c.esp + 0x4u, c.xmm[1].u[0]);  // 000144F6 movss [esp+0x04], xmm1
+    LoadSS(c, 1, R32(c.eax + 0x8u));  // 000144FC movss xmm1, dword ptr [eax+0x08]
+    W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 00014501 movss [esp+0x0C], xmm0
+    W32(c.esp, c.xmm[0].u[0]);  // 00014507 movss [esp], xmm0
+    { uint32_t ea = (uint32_t)(c.esp); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0001450C movaps xmm0, [esp]
+    W32(c.esp + 0x8u, c.xmm[1].u[0]);  // 00014510 movss [esp+0x08], xmm1
+    LoadSS(c, 1, R32(c.eax + 0x4u));  // 00014516 movss xmm1, dword ptr [eax+0x04]
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 0001451B movaps [esp+0x10], xmm0
+    LoadSS(c, 0, R32(c.eax));  // 00014520 movss xmm0, dword ptr [eax]
+    c.eax = c.ecx;  // 00014524 mov eax, ecx
+    W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 00014526 movss [esp+0x0C], xmm0
+    W32(c.esp + 0x4u, c.xmm[1].u[0]);  // 0001452C movss [esp+0x04], xmm1
+    W32(c.esp, c.xmm[0].u[0]);  // 00014532 movss [esp], xmm0
+    { uint32_t ea = (uint32_t)(c.esp); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 00014537 movaps xmm0, [esp]
+    c.eax = c.eax & 0xFFFu;  // 0001453B and eax, 0xFFF
+    ua = c.eax; ub = 0x540u;
+    { uint32_t ea = (uint32_t)(c.esp); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 00014545 movaps [esp], xmm0
+    if (int32_t(ua) >= int32_t(ub)) goto loc_00014580;  // 00014549 jnl 0x00014580
+    c.edx = R32(c.eax * 8 + 0x97A96Cu);  // 0001454B mov edx, [eax*8+0x97A96C]
+    c.ecx = c.ecx >> 12u;  // 00014552 shr ecx, 0x0C
+    if (c.ecx != c.edx) goto loc_00014580;  // 00014557 jnz 0x00014580
+    c.eax = R32(c.eax * 8 + 0x97A968u);  // 00014559 mov eax, [eax*8+0x97A968]
+    if (c.eax == 0) goto loc_00014580;  // 00014562 jz 0x00014580
+    c.ecx = R32(c.ebp + 0x18u);  // 00014564 mov ecx, [ebp+0x18]
+    c.edx = R32(c.ebp + 0x14u);  // 00014567 mov edx, [ebp+0x14]
+    Push(c, 0x4u);  // 0001456A push 0x04
+    Push(c, c.ecx);  // 0001456C push ecx
+    Push(c, c.edx);  // 0001456D push edx
+    c.ecx = c.esp + 0xCu;  // 0001456E lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 00014572 push ecx
+    c.edx = c.esp + 0x20u;  // 00014573 lea edx, [esp+0x20]
+    Push(c, c.edx);  // 00014577 push edx
+    CallAt(c, 0x002345A0, 0x0001457D);  // 00014578 call 0x002345A0
+    c.esp = c.esp + 0x14u;  // 0001457D add esp, 0x14
+loc_00014580:
+    c.esp = c.ebp;  // 00014580 mov esp, ebp
+    c.ebp = Pop(c);  // 00014582 pop ebp
+    return Ret(c);  // 00014583 ret
+}
+
+// G_NotifyWithEntity_2 (000264D0): a notify with an entity argument: a 0x14-byte record (0x44850) with an entity payload (vtable 0x8317D8) queued on the list at 0x8DD200, then sent (0x2B6DE0) when the entity has a script object
+void G_NotifyWithEntity_2(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.ecx = R32(0x95F56Cu);  // 000264D0 mov ecx, [0x0095F56C]
+    c.esp = c.esp - 0x10u;  // 000264D6 sub esp, 0x10
+    Push(c, c.ebx);  // 000264D9 push ebx
+    Push(c, c.ebp);  // 000264DA push ebp
+    c.ebp = R32(c.esp + 0x20u);  // 000264DB mov ebp, [esp+0x20]
+    Push(c, c.esi);  // 000264DF push esi
+    c.ebx = 0u;  // 000264E0 xor ebx, ebx
+    Push(c, c.ebx);  // 000264E2 push ebx
+    Push(c, 0x14u);  // 000264E3 push 0x14
+    CallAt(c, 0x00044850, 0x000264EA);  // 000264E5 call 0x00044850
+    c.esi = c.eax;  // 000264EA mov esi, eax
+    if (c.esi == c.ebx) goto loc_00026532;  // 000264EE jz 0x00026532
+    c.ecx = R32(0x95F574u);  // 000264F0 mov ecx, [0x0095F574]
+    Push(c, c.ebx);  // 000264F6 push ebx
+    Push(c, 0x10u);  // 000264F7 push 0x10
+    CallAt(c, 0x00044850, 0x000264FE);  // 000264F9 call 0x00044850
+    if (c.eax != c.ebx) {  // 00026500 jz 0x00026516
+        W32(c.eax + 0x4u, c.ebx);  // 00026502 mov [eax+0x04], ebx
+        W32(c.eax + 0x8u, c.ebx);  // 00026505 mov [eax+0x08], ebx
+        W32(c.eax, 0x8317D8u);  // 00026508 mov dword ptr [eax], 0x8317D8
+        c.ecx = R32(c.ebp);  // 0002650E mov ecx, [ebp]
+        W32(c.eax + 0xCu, c.ecx);  // 00026511 mov [eax+0x0C], ecx
+        goto loc_00026518;  // 00026514 jmp 0x00026518
+    }
+    c.eax = 0u;  // 00026516 xor eax, eax
+loc_00026518:
+    c.ecx = R32(c.edi + 0x224u);  // 00026518 mov ecx, [edi+0x224]
+    c.edx = R32(c.esp + 0x20u);  // 0002651E mov edx, [esp+0x20]
+    W32(c.esi, c.ebx);  // 00026522 mov [esi], ebx
+    W32(c.esi + 0x4u, c.ebx);  // 00026524 mov [esi+0x04], ebx
+    W32(c.esi + 0x8u, c.edx);  // 00026527 mov [esi+0x08], edx
+    W32(c.esi + 0xCu, c.ecx);  // 0002652A mov [esi+0x0C], ecx
+    W32(c.esi + 0x10u, c.eax);  // 0002652D mov [esi+0x10], eax
+    goto loc_00026534;  // 00026530 jmp 0x00026534
+loc_00026532:
+    c.esi = 0u;  // 00026532 xor esi, esi
+loc_00026534:
+    LoadSS(c, 0, R32(0x922EB8u));  // 00026534 movss xmm0, dword ptr [0x00922EB8]
+    W32(c.esi, 0x8DD200u);  // 0002653C mov dword ptr [esi], 0x8DD200
+    c.eax = R32(0x8DD204u);  // 00026542 mov eax, [0x008DD204]
+    W32(c.esi + 0x4u, c.eax);  // 00026547 mov [esi+0x04], eax
+    W32(c.eax, c.esi);  // 0002654A mov [eax], esi
+    c.ecx = R32(0x8DD1F8u);  // 0002654C mov ecx, [0x008DD1F8]
+    c.ecx = c.ecx + 1u;  // 00026552 inc ecx
+    W32(0x8DD204u, c.esi);  // 00026553 mov [0x008DD204], esi
+    W32(0x8DD1F8u, c.ecx);  // 00026559 mov [0x008DD1F8], ecx
+    c.eax = R32(c.ebp);  // 0002655F mov eax, [ebp]
+    c.ecx = R32(c.edi + 0x234u);  // 00026562 mov ecx, [edi+0x234]
+    c.esi = Pop(c);  // 00026568 pop esi
+    c.ebp = Pop(c);  // 00026569 pop ebp
+    W32(c.esp + 0x8u, c.ebx);  // 0002656A mov [esp+0x08], ebx
+    ua = c.ecx; ub = c.ebx;
+    W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 00026570 movss [esp+0x0C], xmm0
+    W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 00026576 movss [esp+0x10], xmm0
+    W32(c.esp + 0x4u, c.eax);  // 0002657C mov [esp+0x04], eax
+    c.ebx = Pop(c);  // 00026580 pop ebx
+    if (ua != ub) {  // 00026581 jz 0x00026592
+        c.eax = R32(c.esp + 0x14u);  // 00026583 mov eax, [esp+0x14]
+        c.edx = c.esp;  // 00026587 lea edx, [esp]
+        Push(c, c.edx);  // 0002658A push edx
+        Push(c, c.eax);  // 0002658B push eax
+        Push(c, c.edi);  // 0002658C push edi
+        CallAt(c, 0x002B6DE0, 0x00026592);  // 0002658D call 0x002B6DE0
+    }
+    c.esp = c.esp + 0x10u;  // 00026592 add esp, 0x10
+    return Ret(c, 0x8);  // 00026595 ret 0x08
+}
+
+// G_NotifyWithTwoStrings (00029000): a notify with two string arguments: a 0x14-byte record (0x44850) carrying a two-string payload (vtable 0x839C2C) queued on the list at 0x8DD200, then sent to the entity (0x2B6DE0) when it has a script object
+void G_NotifyWithTwoStrings(X86Context& c) {
+    uint32_t ua = 0;
+    c.ecx = R32(0x95F56Cu);  // 00029000 mov ecx, [0x0095F56C]
+    Push(c, c.esi);  // 00029006 push esi
+    Push(c, 0x0u);  // 00029007 push 0x00
+    Push(c, 0x14u);  // 00029009 push 0x14
+    CallAt(c, 0x00044850, 0x00029010);  // 0002900B call 0x00044850
+    c.esi = c.eax;  // 00029010 mov esi, eax
+    if (c.esi == 0) goto loc_00029081;  // 00029014 jz 0x00029081
+    c.ecx = R32(0x95F574u);  // 00029016 mov ecx, [0x0095F574]
+    Push(c, c.edi);  // 0002901C push edi
+    Push(c, 0x0u);  // 0002901D push 0x00
+    Push(c, 0x14u);  // 0002901F push 0x14
+    CallAt(c, 0x00044850, 0x00029026);  // 00029021 call 0x00044850
+    c.edi = c.eax;  // 00029026 mov edi, eax
+    if (c.edi != 0) {  // 0002902A jz 0x0002905C
+        c.eax = R32(c.esp + 0x10u);  // 0002902C mov eax, [esp+0x10]
+        W32(c.edi + 0x4u, 0x0u);  // 00029030 mov dword ptr [edi+0x04], 0x00
+        W32(c.edi + 0x8u, 0x0u);  // 00029037 mov dword ptr [edi+0x08], 0x00
+        Push(c, c.eax);  // 0002903E push eax
+        c.ecx = c.edi + 0xCu;  // 0002903F lea ecx, [edi+0x0C]
+        W32(c.edi, 0x839C2Cu);  // 00029042 mov dword ptr [edi], 0x839C2C
+        CallAt(c, 0x0011D5E0, 0x0002904D);  // 00029048 call 0x0011D5E0
+        c.ecx = R32(c.esp + 0x14u);  // 0002904D mov ecx, [esp+0x14]
+        Push(c, c.ecx);  // 00029051 push ecx
+        c.ecx = c.edi + 0x10u;  // 00029052 lea ecx, [edi+0x10]
+        CallAt(c, 0x0011D5E0, 0x0002905A);  // 00029055 call 0x0011D5E0
+        goto loc_0002905E;  // 0002905A jmp 0x0002905E
+    }
+    c.edi = 0u;  // 0002905C xor edi, edi
+loc_0002905E:
+    c.eax = R32(c.ebx + 0x224u);  // 0002905E mov eax, [ebx+0x224]
+    c.edx = R32(c.esp + 0xCu);  // 00029064 mov edx, [esp+0x0C]
+    W32(c.esi + 0x10u, c.edi);  // 00029068 mov [esi+0x10], edi
+    W32(c.esi, 0x0u);  // 0002906B mov dword ptr [esi], 0x00
+    W32(c.esi + 0x4u, 0x0u);  // 00029071 mov dword ptr [esi+0x04], 0x00
+    W32(c.esi + 0x8u, c.edx);  // 00029078 mov [esi+0x08], edx
+    W32(c.esi + 0xCu, c.eax);  // 0002907B mov [esi+0x0C], eax
+    c.edi = Pop(c);  // 0002907E pop edi
+    goto loc_00029083;  // 0002907F jmp 0x00029083
+loc_00029081:
+    c.esi = 0u;  // 00029081 xor esi, esi
+loc_00029083:
+    W32(c.esi, 0x8DD200u);  // 00029083 mov dword ptr [esi], 0x8DD200
+    c.eax = R32(0x8DD204u);  // 00029089 mov eax, [0x008DD204]
+    W32(c.esi + 0x4u, c.eax);  // 0002908E mov [esi+0x04], eax
+    W32(c.eax, c.esi);  // 00029091 mov [eax], esi
+    c.ecx = R32(0x8DD1F8u);  // 00029093 mov ecx, [0x008DD1F8]
+    c.ecx = c.ecx + 1u;  // 00029099 inc ecx
+    W32(0x8DD204u, c.esi);  // 0002909A mov [0x008DD204], esi
+    W32(0x8DD1F8u, c.ecx);  // 000290A0 mov [0x008DD1F8], ecx
+    c.ecx = R32(c.ebx + 0x234u);  // 000290A6 mov ecx, [ebx+0x234]
+    ua = c.ecx;
+    c.esi = Pop(c);  // 000290AE pop esi
+    if (ua != 0) {  // 000290AF jz 0x000290CA
+        c.eax = R32(c.esp + 0x4u);  // 000290B1 mov eax, [esp+0x04]
+        W32(c.esp + 0xCu, 0x0u);  // 000290B5 mov dword ptr [esp+0x0C], 0x00
+        W32(c.esp + 0x8u, c.eax);  // 000290BD mov [esp+0x08], eax
+        W32(c.esp + 0x4u, c.ebx);  // 000290C1 mov [esp+0x04], ebx
+        return Jump(c, 0x002B6DE0);  // 000290C5 jmp 0x002B6DE0
+    }
+    return Ret(c, 0xC);  // 000290CA ret 0x0C
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(000144D0) { decomp::GScr_PhysicsLaunch(ctx); }
+DECOMP_FUNC(000264D0) { decomp::G_NotifyWithEntity_2(ctx); }
+DECOMP_FUNC(00029000) { decomp::G_NotifyWithTwoStrings(ctx); }
 
 // ---- a3 round 5 ----
 // Agent 3, round 5: game functions of 0x1E0000 and above: view angles, vehicle paths and exits, movers, items, doors, turrets, radius damage, missiles and tag links.
