@@ -71,7 +71,6 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x0022CA00 | FUN_0022ca00 | 341 | SIMD ragdoll maths |
 | 0x00286DA0 | CG_OffsetAltTankCamView | 327 | the tank's alternate camera view from its tag and a trace |
 | 0x002D14B0 | FUN_002d14b0 | 340 | a box tree walk with a stack (collision) |
-<<<<<<< HEAD
 | 0x001AF0A0 | BroScr_Traverse_2 | 303 | a long run of script imports and anim calls through slots and fields |
 | 0x001AF480 | BroScr_Traverse_3 | 303 | a long run of script imports and anim calls through slots and fields |
 | 0x001AF860 | BroScr_Traverse_4 | 303 | a long run of script imports and anim calls through slots and fields |
@@ -149,5 +148,3 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x001BC7C0 | BroScr_HangarChainAIThink | 1924 | a script thread with loops over waits and script imports; needs hand cases for each loop |
 | 0x0018B090 | BroScr_BAnimHandle_GetSet | 7853 | a script thread with loops over waits and script imports; needs hand cases for each loop |
 | 0x0018B0F0 | BroScr_BAnimHandle_Lookup | 7853 | a script thread with loops over waits and script imports; needs hand cases for each loop |
-=======
->>>>>>> decomp-a3
