@@ -18393,3 +18393,167 @@ void StaticInit_List_95fe00(X86Context& c) {
 }  // namespace decomp
 
 DECOMP_FUNC(00373230) { decomp::StaticInit_List_95fe00(ctx); }
+
+// ---- a3 round 4 ----
+// Agent 3, round 4: game functions of 0x1E0000 and above: a UI colour table static init.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, globals).
+//
+// Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction it comes
+// from) and reviewed against the generated listing: every register the game's code sets is set the same way, pushes
+// land where the game's do, calls are made with the game's return addresses and the branches are the game's.
+// Checked against the original in play where reached and with made-up cases (tools/decomp/tests/a3_r4.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// StaticInit_UIColors_95fd30 (00372EF0): static init: the UI colour table at 0x95FD30
+void StaticInit_UIColors_95fd30(X86Context& c) {
+    c.esp = c.esp - 0x8u;  // 00372EF0 sub esp, 0x08
+    SetLow8(c.eax, 0xFFu);  // 00372EF3 mov al, 0xFF
+    SetLow8(c.ecx, 0xB4u);  // 00372EF5 mov cl, 0xB4
+    SetLow8(c.edx, 0x8Cu);  // 00372EF7 mov dl, 0x8C
+    W8(c.esp, uint8_t((c.ecx & 0xFF)));  // 00372EF9 mov byte ptr [esp], cl
+    W8(c.esp + 0x1u, uint8_t((c.ecx & 0xFF)));  // 00372EFC mov byte ptr [esp+0x01], cl
+    W8(c.esp + 0x2u, uint8_t((c.ecx & 0xFF)));  // 00372F00 mov byte ptr [esp+0x02], cl
+    W8(c.esp + 0x3u, uint8_t((c.eax & 0xFF)));  // 00372F04 mov byte ptr [esp+0x03], al
+    Push(c, c.ebx);  // 00372F08 push ebx
+    Push(c, c.esi);  // 00372F09 push esi
+    c.esi = R32(c.esp + 0x8u);  // 00372F0A mov esi, [esp+0x08]
+    W32(0x95FD30u, c.esi);  // 00372F0E mov [0x0095FD30], esi
+    SetLow8(c.ebx, 0x32u);  // 00372F14 mov bl, 0x32
+    W8(c.esp + 0xCu, uint8_t((c.ebx & 0xFF)));  // 00372F16 mov byte ptr [esp+0x0C], bl
+    W8(c.esp + 0xDu, uint8_t((c.ebx & 0xFF)));  // 00372F1A mov byte ptr [esp+0x0D], bl
+    W8(c.esp + 0xEu, uint8_t((c.edx & 0xFF)));  // 00372F1E mov byte ptr [esp+0x0E], dl
+    W8(c.esp + 0xFu, uint8_t((c.eax & 0xFF)));  // 00372F22 mov byte ptr [esp+0x0F], al
+    c.esi = R32(c.esp + 0xCu);  // 00372F26 mov esi, [esp+0x0C]
+    W32(0x95FD34u, c.esi);  // 00372F2A mov [0x0095FD34], esi
+    W32(0x95FD38u, c.esi);  // 00372F30 mov [0x0095FD38], esi
+    W8(c.esp + 0xCu, uint8_t((c.edx & 0xFF)));  // 00372F36 mov byte ptr [esp+0x0C], dl
+    W8(c.esp + 0xDu, uint8_t((c.edx & 0xFF)));  // 00372F3A mov byte ptr [esp+0x0D], dl
+    W8(c.esp + 0xEu, uint8_t((c.edx & 0xFF)));  // 00372F3E mov byte ptr [esp+0x0E], dl
+    W8(c.esp + 0xFu, uint8_t((c.edx & 0xFF)));  // 00372F42 mov byte ptr [esp+0x0F], dl
+    c.esi = R32(c.esp + 0xCu);  // 00372F46 mov esi, [esp+0x0C]
+    W32(0x95FD40u, c.esi);  // 00372F4A mov [0x0095FD40], esi
+    W8(c.esp + 0x8u, uint8_t((c.ecx & 0xFF)));  // 00372F50 mov byte ptr [esp+0x08], cl
+    W8(c.esp + 0x9u, uint8_t((c.ecx & 0xFF)));  // 00372F54 mov byte ptr [esp+0x09], cl
+    W8(c.esp + 0xAu, uint8_t((c.ecx & 0xFF)));  // 00372F58 mov byte ptr [esp+0x0A], cl
+    W8(c.esp + 0xBu, uint8_t((c.eax & 0xFF)));  // 00372F5C mov byte ptr [esp+0x0B], al
+    c.esi = R32(c.esp + 0x8u);  // 00372F60 mov esi, [esp+0x08]
+    W32(0x95FD44u, c.esi);  // 00372F64 mov [0x0095FD44], esi
+    W32(0x95FD48u, c.esi);  // 00372F6A mov [0x0095FD48], esi
+    W8(c.esp + 0xCu, uint8_t((c.ecx & 0xFF)));  // 00372F70 mov byte ptr [esp+0x0C], cl
+    W8(c.esp + 0xDu, uint8_t((c.ecx & 0xFF)));  // 00372F74 mov byte ptr [esp+0x0D], cl
+    W8(c.esp + 0xEu, uint8_t((c.ecx & 0xFF)));  // 00372F78 mov byte ptr [esp+0x0E], cl
+    W8(c.esp + 0xFu, uint8_t((c.eax & 0xFF)));  // 00372F7C mov byte ptr [esp+0x0F], al
+    c.esi = R32(c.esp + 0xCu);  // 00372F80 mov esi, [esp+0x0C]
+    W32(0x95FD50u, c.esi);  // 00372F84 mov [0x0095FD50], esi
+    W8(c.esp + 0x8u, uint8_t((c.eax & 0xFF)));  // 00372F8A mov byte ptr [esp+0x08], al
+    W8(c.esp + 0x9u, uint8_t((c.eax & 0xFF)));  // 00372F8E mov byte ptr [esp+0x09], al
+    W8(c.esp + 0xAu, uint8_t((c.eax & 0xFF)));  // 00372F92 mov byte ptr [esp+0x0A], al
+    W8(c.esp + 0xBu, uint8_t((c.eax & 0xFF)));  // 00372F96 mov byte ptr [esp+0x0B], al
+    c.esi = R32(c.esp + 0x8u);  // 00372F9A mov esi, [esp+0x08]
+    W32(0x95FD54u, c.esi);  // 00372F9E mov [0x0095FD54], esi
+    W32(0x95FD58u, c.esi);  // 00372FA4 mov [0x0095FD58], esi
+    W8(c.esp + 0xCu, uint8_t(0x0u));  // 00372FAA mov byte ptr [esp+0x0C], 0x00
+    W8(c.esp + 0xDu, uint8_t(0x0u));  // 00372FAF mov byte ptr [esp+0x0D], 0x00
+    W8(c.esp + 0xEu, uint8_t(0x0u));  // 00372FB4 mov byte ptr [esp+0x0E], 0x00
+    W8(c.esp + 0xFu, uint8_t((c.eax & 0xFF)));  // 00372FB9 mov byte ptr [esp+0x0F], al
+    c.esi = R32(c.esp + 0xCu);  // 00372FBD mov esi, [esp+0x0C]
+    W8(c.esp + 0x8u, uint8_t((c.ebx & 0xFF)));  // 00372FC1 mov byte ptr [esp+0x08], bl
+    W8(c.esp + 0x9u, uint8_t((c.ebx & 0xFF)));  // 00372FC5 mov byte ptr [esp+0x09], bl
+    W32(0x95FD60u, c.esi);  // 00372FC9 mov [0x0095FD60], esi
+    W8(c.esp + 0xAu, uint8_t((c.edx & 0xFF)));  // 00372FCF mov byte ptr [esp+0x0A], dl
+    W8(c.esp + 0xBu, uint8_t((c.eax & 0xFF)));  // 00372FD3 mov byte ptr [esp+0x0B], al
+    c.esi = R32(c.esp + 0x8u);  // 00372FD7 mov esi, [esp+0x08]
+    W32(0x95FD64u, c.esi);  // 00372FDB mov [0x0095FD64], esi
+    W32(0x95FD68u, c.esi);  // 00372FE1 mov [0x0095FD68], esi
+    W8(c.esp + 0xCu, uint8_t((c.eax & 0xFF)));  // 00372FE7 mov byte ptr [esp+0x0C], al
+    W8(c.esp + 0xDu, uint8_t((c.eax & 0xFF)));  // 00372FEB mov byte ptr [esp+0x0D], al
+    W8(c.esp + 0xEu, uint8_t((c.eax & 0xFF)));  // 00372FEF mov byte ptr [esp+0x0E], al
+    W8(c.esp + 0xFu, uint8_t((c.eax & 0xFF)));  // 00372FF3 mov byte ptr [esp+0x0F], al
+    c.esi = R32(c.esp + 0xCu);  // 00372FF7 mov esi, [esp+0x0C]
+    W8(c.esp + 0x8u, uint8_t((c.ebx & 0xFF)));  // 00372FFB mov byte ptr [esp+0x08], bl
+    W8(c.esp + 0x9u, uint8_t((c.ebx & 0xFF)));  // 00372FFF mov byte ptr [esp+0x09], bl
+    W8(c.esp + 0xAu, uint8_t((c.edx & 0xFF)));  // 00373003 mov byte ptr [esp+0x0A], dl
+    W8(c.esp + 0xBu, uint8_t((c.eax & 0xFF)));  // 00373007 mov byte ptr [esp+0x0B], al
+    W32(0x95FD70u, c.esi);  // 0037300B mov [0x0095FD70], esi
+    c.esi = R32(c.esp + 0x8u);  // 00373011 mov esi, [esp+0x08]
+    SetLow8(c.ebx, 0x28u);  // 00373015 mov bl, 0x28
+    W32(0x95FD74u, c.esi);  // 00373017 mov [0x0095FD74], esi
+    W32(0x95FD78u, c.esi);  // 0037301D mov [0x0095FD78], esi
+    W8(c.esp + 0xCu, uint8_t(0x19u));  // 00373023 mov byte ptr [esp+0x0C], 0x19
+    W8(c.esp + 0xDu, uint8_t(0x21u));  // 00373028 mov byte ptr [esp+0x0D], 0x21
+    W8(c.esp + 0xEu, uint8_t((c.ebx & 0xFF)));  // 0037302D mov byte ptr [esp+0x0E], bl
+    W8(c.esp + 0xFu, uint8_t(0xAAu));  // 00373031 mov byte ptr [esp+0x0F], 0xAA
+    c.esi = R32(c.esp + 0xCu);  // 00373036 mov esi, [esp+0x0C]
+    W8(c.esp + 0x8u, uint8_t(0x19u));  // 0037303A mov byte ptr [esp+0x08], 0x19
+    W8(c.esp + 0x9u, uint8_t(0x21u));  // 0037303F mov byte ptr [esp+0x09], 0x21
+    W8(c.esp + 0xAu, uint8_t((c.ebx & 0xFF)));  // 00373044 mov byte ptr [esp+0x0A], bl
+    W8(c.esp + 0xBu, uint8_t((c.eax & 0xFF)));  // 00373048 mov byte ptr [esp+0x0B], al
+    SetLow8(c.ebx, 0x2Cu);  // 0037304C mov bl, 0x2C
+    W8(c.esp + 0xCu, uint8_t((c.ebx & 0xFF)));  // 0037304E mov byte ptr [esp+0x0C], bl
+    W8(c.esp + 0xDu, uint8_t((c.ebx & 0xFF)));  // 00373052 mov byte ptr [esp+0x0D], bl
+    W32(0x95FD80u, c.esi);  // 00373056 mov [0x0095FD80], esi
+    c.esi = R32(c.esp + 0x8u);  // 0037305C mov esi, [esp+0x08]
+    W8(c.esp + 0x8u, uint8_t((c.ebx & 0xFF)));  // 00373060 mov byte ptr [esp+0x08], bl
+    W8(c.esp + 0x9u, uint8_t((c.ebx & 0xFF)));  // 00373064 mov byte ptr [esp+0x09], bl
+    W8(c.esp + 0xFu, uint8_t((c.edx & 0xFF)));  // 00373068 mov byte ptr [esp+0x0F], dl
+    W8(c.esp + 0xEu, uint8_t(0x1Fu));  // 0037306C mov byte ptr [esp+0x0E], 0x1F
+    W32(0x95FD84u, c.esi);  // 00373071 mov [0x0095FD84], esi
+    W32(0x95FD88u, c.esi);  // 00373077 mov [0x0095FD88], esi
+    c.esi = R32(c.esp + 0xCu);  // 0037307D mov esi, [esp+0x0C]
+    SetLow8(c.ebx, 0x49u);  // 00373081 mov bl, 0x49
+    W8(c.esp + 0xEu, uint8_t((c.ebx & 0xFF)));  // 00373083 mov byte ptr [esp+0x0E], bl
+    W8(c.esp + 0xFu, uint8_t((c.edx & 0xFF)));  // 00373087 mov byte ptr [esp+0x0F], dl
+    W8(c.esp + 0xAu, uint8_t(0x1Fu));  // 0037308B mov byte ptr [esp+0x0A], 0x1F
+    W8(c.esp + 0xBu, uint8_t((c.eax & 0xFF)));  // 00373090 mov byte ptr [esp+0x0B], al
+    W8(c.esp + 0xCu, uint8_t(0x1Bu));  // 00373094 mov byte ptr [esp+0x0C], 0x1B
+    W8(c.esp + 0xDu, uint8_t(0x1Cu));  // 00373099 mov byte ptr [esp+0x0D], 0x1C
+    c.edx = R32(c.esp + 0xCu);  // 0037309E mov edx, [esp+0x0C]
+    W32(0x95FD90u, c.esi);  // 003730A2 mov [0x0095FD90], esi
+    c.esi = R32(c.esp + 0x8u);  // 003730A8 mov esi, [esp+0x08]
+    W8(c.esp + 0xAu, uint8_t((c.ebx & 0xFF)));  // 003730AC mov byte ptr [esp+0x0A], bl
+    W8(c.esp + 0x8u, uint8_t(0x1Bu));  // 003730B0 mov byte ptr [esp+0x08], 0x1B
+    W8(c.esp + 0x9u, uint8_t(0x1Cu));  // 003730B5 mov byte ptr [esp+0x09], 0x1C
+    W8(c.esp + 0xBu, uint8_t((c.eax & 0xFF)));  // 003730BA mov byte ptr [esp+0x0B], al
+    W32(0x95FDA0u, c.edx);  // 003730BE mov [0x0095FDA0], edx
+    c.edx = R32(c.esp + 0x8u);  // 003730C4 mov edx, [esp+0x08]
+    W8(c.esp + 0x8u, uint8_t((c.ecx & 0xFF)));  // 003730C8 mov byte ptr [esp+0x08], cl
+    W8(c.esp + 0x9u, uint8_t((c.ecx & 0xFF)));  // 003730CC mov byte ptr [esp+0x09], cl
+    W8(c.esp + 0xAu, uint8_t((c.ecx & 0xFF)));  // 003730D0 mov byte ptr [esp+0x0A], cl
+    W8(c.esp + 0xCu, uint8_t((c.ecx & 0xFF)));  // 003730D4 mov byte ptr [esp+0x0C], cl
+    W8(c.esp + 0xDu, uint8_t((c.ecx & 0xFF)));  // 003730D8 mov byte ptr [esp+0x0D], cl
+    W8(c.esp + 0xEu, uint8_t((c.ecx & 0xFF)));  // 003730DC mov byte ptr [esp+0x0E], cl
+    W8(c.esp + 0xFu, uint8_t((c.eax & 0xFF)));  // 003730E0 mov byte ptr [esp+0x0F], al
+    c.ecx = R32(c.esp + 0xCu);  // 003730E4 mov ecx, [esp+0x0C]
+    W8(c.esp + 0xBu, uint8_t((c.eax & 0xFF)));  // 003730E8 mov byte ptr [esp+0x0B], al
+    W32(0x95FDB0u, c.ecx);  // 003730EC mov [0x0095FDB0], ecx
+    c.ecx = R32(c.esp + 0x8u);  // 003730F2 mov ecx, [esp+0x08]
+    W8(c.esp + 0xFu, uint8_t((c.eax & 0xFF)));  // 003730F6 mov byte ptr [esp+0x0F], al
+    W32(0x95FD94u, c.esi);  // 003730FA mov [0x0095FD94], esi
+    W32(0x95FD98u, c.esi);  // 00373100 mov [0x0095FD98], esi
+    W32(0x95FDA4u, c.edx);  // 00373106 mov [0x0095FDA4], edx
+    W32(0x95FDA8u, c.edx);  // 0037310C mov [0x0095FDA8], edx
+    W8(c.esp + 0x8u, uint8_t(0x50u));  // 00373112 mov byte ptr [esp+0x08], 0x50
+    W8(c.esp + 0x9u, uint8_t(0xBAu));  // 00373117 mov byte ptr [esp+0x09], 0xBA
+    W8(c.esp + 0xAu, uint8_t(0xEBu));  // 0037311C mov byte ptr [esp+0x0A], 0xEB
+    W8(c.esp + 0xBu, uint8_t((c.eax & 0xFF)));  // 00373121 mov byte ptr [esp+0x0B], al
+    c.eax = R32(c.esp + 0x8u);  // 00373125 mov eax, [esp+0x08]
+    W8(c.esp + 0xCu, uint8_t(0x8Du));  // 00373129 mov byte ptr [esp+0x0C], 0x8D
+    W8(c.esp + 0xDu, uint8_t(0x9Cu));  // 0037312E mov byte ptr [esp+0x0D], 0x9C
+    W8(c.esp + 0xEu, uint8_t(0xA8u));  // 00373133 mov byte ptr [esp+0x0E], 0xA8
+    c.edx = R32(c.esp + 0xCu);  // 00373138 mov edx, [esp+0x0C]
+    c.esi = Pop(c);  // 0037313C pop esi
+    W32(0x95FDB4u, c.ecx);  // 0037313D mov [0x0095FDB4], ecx
+    W32(0x95FDB8u, c.ecx);  // 00373143 mov [0x0095FDB8], ecx
+    W32(0x95FDC0u, c.edx);  // 00373149 mov [0x0095FDC0], edx
+    W32(0x95FDC4u, c.eax);  // 0037314F mov [0x0095FDC4], eax
+    W32(0x95FDC8u, c.eax);  // 00373154 mov [0x0095FDC8], eax
+    c.ebx = Pop(c);  // 00373159 pop ebx
+    c.esp = c.esp + 0x8u;  // 0037315A add esp, 0x08
+    return Ret(c);  // 0037315D ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00372EF0) { decomp::StaticInit_UIColors_95fd30(ctx); }
