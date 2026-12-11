@@ -9836,6 +9836,7 @@
 | BroScr_AnimLoopAtNodeArrayCall (BroScr_AnimLoopAtNodeCall_2 called with a one-guy array and a copy of the anim name, freed after) | 0x00179650 | script/g_script.cpp | instruction by instruction (drafted by draft.py, reviewed); made-up cases (a1_r7.h) 60, all identical, 1/2 branch directions; branch search (autotest.py) 1/2 directions, 41 cases, all identical; not reached in play |
 | BroScr_AnimLoopSoloAtNode (BroScr_AnimLoopAtNode_2 called with a one-guy array and a copy of the anim name, freed after) | 0x0017A2A0 | script/g_script.cpp | instruction by instruction (drafted by draft.py, reviewed); made-up cases (a1_r7.h) 60, all identical, 1/2 branch directions; branch search (autotest.py) 1/2 directions, 41 cases, all identical; not reached in play |
 | Scr_CallThread_ent_ent_str (a thread functor (ent, ent, str) made and run on the entity through the script interface, then a frame wait) | 0x0017AFA0 | script/g_scr_runtime.cpp | instruction by instruction (drafted by draft.py, reviewed); made-up cases (a1_r7.h) 60, all identical, 2/4 branch directions; branch search (autotest.py) 4/4 directions, 43 cases, all identical; not reached in play |
+| G_Damage (damages an entity: vehicle, client and hit-location scaling, actor and turret callbacks, knockback, armour, then G_ApplyDamage) | 0x00250340 | game/g_main.cpp | play (not reached); hand cases a3_large (400 ok, 91/92 directions: 0x2506F1 jle not taken is unreachable, the knockback is at most 0x3C); autotest 74 ok |
 
 ## Log
 
@@ -10346,3 +10347,4 @@ Small (a2 r8, 2026-12-11): 70 functions 0x18BBA0-0x1DD510 (anim scripts, travers
 Small (a1 r6, 2026-12-11): 58 functions 0x11BAC0-0x1754B0 (vehicle death/init and rider unload scripts, flak, drones, tank inits, wall hop points).
 Small (a2 r9, 2026-12-11): 10 functions 0x1BF8B0-0x1DB090 (idle twitch cmov drafts, aim keep-aiming, cover/prone loops) plus 77 LARGE.md rows.
 Small (a1 r7, 2026-12-11): 59 functions 0x23E00-0x17AFA0 (flak and vehicle rider scripts, gib launches, anim reach/loop helpers, drone and mortar loop calls).
+Large (a3L, 2026-12-11): G_Damage 0x250340 (hand cases 400, 91/92 directions, autotest 74).
