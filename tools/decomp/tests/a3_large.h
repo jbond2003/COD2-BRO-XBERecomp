@@ -1,6 +1,6 @@
 // cases for agent 3's large functions (0x1E0000 and above, 300+ instructions), each building what its function reads.
 DT_FN(00214050) DT_FN(002144F0) DT_FN(00260B60) DT_FN(00266650)
-DT_FN(0026C010) DT_FN(00250340)
+DT_FN(0026C010) DT_FN(00250340) DT_FN(002EB610)
 
 DT_SUITE(a3_large) {
     using namespace dt;
@@ -234,5 +234,52 @@ DT_SUITE(a3_large) {
             for (int i = 0; i < 8; i++) g_seq.push_back(Pick({0u, 1u, 5u, Rand() % 200}));
         }
         DT_CASE(c, base, 00250340);
+    }
+
+    for (int k = 0; k < 400; k++) {
+        // PM_CheckLadderMove: a made-up pmove (0x92EFF4) and player state, the entity of +0x7C (the stand-in's first
+        // result) with its bounds (mins, maxs) and two lists of brushes (ladders or not; a centre and half size, near
+        // the player or not), the frame below
+        // the entry filled with fractions and surface flags for the traces' results
+        Reset();
+        Keep k1(0x0092EFF4, 4), k2(0x0095FF80, 8), k3(0x0095FFAC, 8);
+        {
+            const uint32_t pm = Buf(0x200), ps = Buf(0x500), ent = Buf(0x500), l1 = Buf(0x1010), l2 = Buf(0x810);
+            W32(0x0092EFF4, pm), W32(pm, ps);
+            W32(pm + 4, Rand() % 2000), W32(pm + 0x5C, Rand());
+            for (uint32_t o = 0x100; o < 0x11C; o += 4) WF(pm + o, RandF(-40, 40));
+            for (uint32_t o = 0; o < 12; o += 4) WF(ps + o, RandF(-60, 60));
+            W32(ps + 0x30, Rand() % 2), W32(ps + 0x2C, Rand() % 2 ? Rand() & ~0x300u : Rand());
+            W32(ps + 0x60, Rand() % 2), W32(ps + 0x24, Rand() % 6);
+            for (uint32_t o = 0x64; o < 0x70; o += 4) WF(ps + o, RandF(-1, 1));
+            W32(ps + 0xA8, Rand() % 4), W32(ps + 0x420, Rand() % 4), W32(ps + 0x424, Rand() % 4);
+            W32(ps + 0x70, Rand() % 2 ? 0 : Rand() % 2000);
+            W32(ps + 0x7C, Rand());
+            W32(0x0095FFAC, Rand() % 2), W32(0x0095FFB0, Rand());
+            WF(0x0095FF80, RandF(-1, 1)), WF(0x0095FF84, RandF(-1, 1));
+            for (uint32_t o = 0; o < 16; o += 4)
+                WF(ent + 0x430 + o, Rand() % 4 ? RandF(-300, -150) : RandF(-200, 10)),
+                    WF(ent + 0x440 + o, Rand() % 4 ? RandF(150, 300) : RandF(-200, 0));
+            W32(ent + 0x450, Rand() % 8 ? l1 : 0), W32(ent + 0x454, Rand() % 8 ? l2 : 0);
+            const auto Brush = [&]() {
+                const uint32_t b = Buf(0x30);
+                W32(b + 4, Pick({8u, 0u, Rand()}));
+                const bool wide = Rand() % 2;
+                for (uint32_t o = 0; o < 16; o += 4)
+                    WF(b + 0x10 + o, wide ? RandF(-60, 60) : RandF(-300, 300)),
+                        WF(b + 0x20 + o, wide ? RandF(60, 200) : RandF(0, 100));
+                return b;
+            };
+            const uint32_t n1 = Rand() % 5, n2 = Rand() % 5, a1 = Buf(8 * 8), a2 = Buf(4 * 8);
+            for (uint32_t i = 0; i < n1; i++) W32(a1 + i * 8, Brush());
+            for (uint32_t i = 0; i < n2; i++) W32(a2 + i * 4, Brush());
+            W32(l1 + 0x1000, a1), W32(l1 + 0x1004, Rand() % 8 ? n1 : uint32_t(-1));
+            W32(l2 + 0x800, a2), W32(l2 + 0x804, n2);
+            g_seq = {Rand() % 8 ? ent : 0};
+            Frame(c, live, {});
+            for (uint32_t a = c.esp - 0x200; a < c.esp; a += 4)
+                W32(a, Rand() % 2 ? Bits(Rand() % 3 ? RandF(0, 0.99f) : RandF(0.99f, 2)) : Rand() % 2 ? 8u : Rand());
+        }
+        DT_CASE(c, base, 002EB610);
     }
 }
