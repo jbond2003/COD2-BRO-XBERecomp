@@ -1,7 +1,7 @@
 // cases for agent 3's large functions (0x1E0000 and above, 300+ instructions), each building what its function reads.
 DT_FN(00214050) DT_FN(002144F0) DT_FN(00260B60) DT_FN(00266650)
 DT_FN(0026C010) DT_FN(00250340) DT_FN(002EB610)
-DT_FN(00286DA0)
+DT_FN(00286DA0) DT_FN(002D14B0)
 
 DT_SUITE(a3_large) {
     using namespace dt;
@@ -311,5 +311,60 @@ DT_SUITE(a3_large) {
                 WF(a, Rand() % 4 ? RandF(-2, 2) : Pick({0u, 1u}) ? 1.0f : 0.0f);
         }
         DT_CASE(c, base, 00286DA0);
+    }
+
+    for (int k = 0; k < 400; k++) {
+        // CM_SegmentMeshTriangleHit: the mesh (esi: sphere +0x10/+0x1C, corners +0x34, corner indices +0x3C, root
+        // +0x40, planes +0x44) with 8 triangles of corners in a small cube; the start, end and direction (aligned),
+        // the box and the out block. The walk (0x0001bf40, stood in) answers triangle numbers from g_seq, then 0xffff
+        Reset();
+        Keep k1(0x0090A020, 8), k2(0x0090A620, 2);
+        const uint32_t mesh = Buf(0x50), corners = Buf(16 * 16), idx = Buf(8 * 4), planes = Buf(8 * 16);
+        const uint32_t start = Buf(16), end = Buf(16), dir = Buf(16), mins = Buf(16), maxs = Buf(16), out = Buf(32);
+        const float big = Rand() % 4 ? 8.0f : 1.0f;
+        for (uint32_t i = 0; i < 16 * 4; i++) WF(corners + i * 4, Rand() % 8 ? RandF(-big, big) : 0.0f);
+        for (uint32_t i = 0; i < 8; i++) W32(idx + i * 4, (Rand() % 16) | (Rand() % 16) << 6 | (Rand() % 16) << 12 |
+                                                             (Rand() % 4 ? 0 : Rand() << 18));
+        for (uint32_t i = 0; i < 8; i++) {
+            float n[3] = {RandF(-1, 1), RandF(-1, 1), RandF(-1, 1)};
+            if (Rand() % 4 == 0) n[0] = 0, n[1] = 0, n[2] = Pick({0, 1}) ? 1.0f : -1.0f;
+            for (uint32_t a = 0; a < 3; a++) WF(planes + i * 16 + a * 4, n[a]);
+            WF(planes + i * 16 + 12, Rand() % 4 ? RandF(-4, 4) : 0.0f);
+        }
+        for (uint32_t a = 0; a < 4; a++) {
+            const float s = Rand() % 4 ? RandF(-6, 6) : 0.0f, e = Rand() % 6 ? RandF(-6, 6) : s;
+            WF(start + a * 4, s), WF(end + a * 4, e), WF(dir + a * 4, Rand() % 8 ? e - s : RandF(-1, 1));
+            WF(mesh + 0x10 + a * 4, Rand() % 4 ? RandF(-3, 3) : 0.0f);
+            const float lo = Rand() % 6 ? RandF(-9, 0) : RandF(-1, 3), hi = Rand() % 6 ? RandF(0, 9) : RandF(-3, 1);
+            WF(mins + a * 4, lo), WF(maxs + a * 4, hi);
+        }
+        WF(mesh + 0x1C, Pick({0, 1, 2}) ? RandF(0, 12) : RandF(0, 2));
+        W32(mesh + 0x34, corners), W32(mesh + 0x3C, idx), W16(mesh + 0x40, uint16_t(Rand())), W32(mesh + 0x44, planes);
+        const uint32_t n = Rand() % 10;
+        for (uint32_t i = 0; i < n; i++) g_seq.push_back(Rand() % 8 | (Rand() % 4 ? 0 : Rand() << 16));
+        g_seq.push_back(Rand() % 4 ? 0xFFFFu : 0x1234FFFFu);
+        Frame(c, live, {start, end, dir, mins, maxs, out});
+        c.esi = mesh;
+        if (Rand() % 3 == 0) {
+            const uint32_t p = Rand() % 8;
+            // a triangle whose corners and plane the segment surely meets: a big triangle at z = 0 facing up or down,
+            // wound either way, the box around it
+            const bool flip = Rand() % 2;
+            for (uint32_t q = 0; q < 3; q++) {
+                const float cx[3] = {-20, 20, 0}, cy[3] = {-20, -20, 20};
+                const uint32_t r = flip ? 2 - q : q;
+                WF(corners + q * 16, cx[r]), WF(corners + q * 16 + 4, cy[r]), WF(corners + q * 16 + 8, 0);
+            }
+            W32(idx + p * 4, 0 | 1 << 6 | 2 << 12);
+            WF(planes + p * 16, 0), WF(planes + p * 16 + 4, 0), WF(planes + p * 16 + 8, Pick({0, 1}) ? 1.0f : -1.0f),
+                WF(planes + p * 16 + 12, 0);
+            WF(start + 8, RandF(0.5f, 5)), WF(end + 8, RandF(-5, -0.5f));
+            const bool back = Rand() % 4 != 0;  // the direction from the end back to the start, as the game's callers pass it
+            for (uint32_t a = 0; a < 3; a++)
+                WF(dir + a * 4, (back ? -1.0f : 1.0f) * (kernel::G<float>(end + a * 4) - kernel::G<float>(start + a * 4))),
+                    WF(mins + a * 4, -30), WF(maxs + a * 4, 30);
+            if (Rand() % 2) WF(mesh + 0x1C, 100);
+        }
+        DT_CASE(c, base, 002D14B0);
     }
 }
