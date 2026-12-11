@@ -68,7 +68,6 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x00326F20 | FE_SetupBonusCharactersMenu | 433 | builds the bonus characters menu: allocates texts and quads |
 | 0x00328210 | FE_SetupControllerConfigMenu | 393 | builds the controller config menu: allocates texts |
 | 0x00332390 | UIPicture_LoadMesh | 532 | loads a UI picture's mesh: allocates quads |
-| 0x002144F0 | Path_BuildFromNodes | 314 | builds a path's points from an A* node chain |
 | 0x00260B60 | Vehicle_UpdateTurretAim | 338 | a vehicle turret's aim from its tag matrices |
 | 0x00266650 | Vehicle_UpdateEngineSound | 318 | a vehicle's engine sound and effects from its speed |
 | 0x0022CA00 | FUN_0022ca00 | 341 | SIMD ragdoll maths |
