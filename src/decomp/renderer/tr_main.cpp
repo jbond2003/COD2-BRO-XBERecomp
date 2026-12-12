@@ -6931,3 +6931,223 @@ loc_0023FE89:
 }  // namespace decomp
 
 DECOMP_FUNC(0023FC70) { decomp::RE_TextWidth(ctx); }
+
+// ---- a3 round 7 ----
+// Agent 3, round 7: game functions of 0x209000-0x373400 (Live and voice, streaming and file system, loading screens, menus, actors, doors, ragdolls, renderer and client init).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n7.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// RE_Shutdown (002372E0): the renderer shut down (the argument printed, Com_Printf): its 22 commands removed (Cmd_RemoveCommand [0x95e660]), its texture 0x95f6c8 freed (nglFreeTexture) and the renderer's started flag 0x95e390 cleared
+void RE_Shutdown(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 002372E0 mov eax, [esp+0x04]
+    Push(c, c.eax);  // 002372E4 push eax
+    Push(c, 0x83C058u);  // 002372E5 push 0x83C058
+    Push(c, 0x0u);  // 002372EA push 0x00
+    CallAt(c, R32(0x95E630u), 0x002372F2);  // 002372EC call [0x0095E630]
+    Push(c, 0x83C04Cu);  // 002372F2 push 0x83C04C
+    CallAt(c, R32(0x95E660u), 0x002372FD);  // 002372F7 call [0x0095E660]
+    Push(c, 0x83C108u);  // 002372FD push 0x83C108
+    CallAt(c, R32(0x95E660u), 0x00237308);  // 00237302 call [0x0095E660]
+    Push(c, 0x83C118u);  // 00237308 push 0x83C118
+    CallAt(c, R32(0x95E660u), 0x00237313);  // 0023730D call [0x0095E660]
+    Push(c, 0x83C040u);  // 00237313 push 0x83C040
+    CallAt(c, R32(0x95E660u), 0x0023731E);  // 00237318 call [0x0095E660]
+    Push(c, 0x83C034u);  // 0023731E push 0x83C034
+    CallAt(c, R32(0x95E660u), 0x00237329);  // 00237323 call [0x0095E660]
+    Push(c, 0x83C028u);  // 00237329 push 0x83C028
+    CallAt(c, R32(0x95E660u), 0x00237334);  // 0023732E call [0x0095E660]
+    Push(c, 0x83C020u);  // 00237334 push 0x83C020
+    CallAt(c, R32(0x95E660u), 0x0023733F);  // 00237339 call [0x0095E660]
+    Push(c, 0x83C014u);  // 0023733F push 0x83C014
+    CallAt(c, R32(0x95E660u), 0x0023734A);  // 00237344 call [0x0095E660]
+    Push(c, 0x83C008u);  // 0023734A push 0x83C008
+    CallAt(c, R32(0x95E660u), 0x00237355);  // 0023734F call [0x0095E660]
+    Push(c, 0x83C000u);  // 00237355 push 0x83C000
+    CallAt(c, R32(0x95E660u), 0x00237360);  // 0023735A call [0x0095E660]
+    Push(c, 0x83BFF4u);  // 00237360 push 0x83BFF4
+    CallAt(c, R32(0x95E660u), 0x0023736B);  // 00237365 call [0x0095E660]
+    Push(c, 0x83BFE8u);  // 0023736B push 0x83BFE8
+    CallAt(c, R32(0x95E660u), 0x00237376);  // 00237370 call [0x0095E660]
+    Push(c, 0x83BFDCu);  // 00237376 push 0x83BFDC
+    CallAt(c, R32(0x95E660u), 0x00237381);  // 0023737B call [0x0095E660]
+    c.esp = c.esp + 0x40u;  // 00237381 add esp, 0x40
+    Push(c, 0x83BFD0u);  // 00237384 push 0x83BFD0
+    CallAt(c, R32(0x95E660u), 0x0023738F);  // 00237389 call [0x0095E660]
+    Push(c, 0x83BFC4u);  // 0023738F push 0x83BFC4
+    CallAt(c, R32(0x95E660u), 0x0023739A);  // 00237394 call [0x0095E660]
+    Push(c, 0x83BFB8u);  // 0023739A push 0x83BFB8
+    CallAt(c, R32(0x95E660u), 0x002373A5);  // 0023739F call [0x0095E660]
+    Push(c, 0x83BFACu);  // 002373A5 push 0x83BFAC
+    CallAt(c, R32(0x95E660u), 0x002373B0);  // 002373AA call [0x0095E660]
+    Push(c, 0x83BFA0u);  // 002373B0 push 0x83BFA0
+    CallAt(c, R32(0x95E660u), 0x002373BB);  // 002373B5 call [0x0095E660]
+    Push(c, 0x83BF90u);  // 002373BB push 0x83BF90
+    CallAt(c, R32(0x95E660u), 0x002373C6);  // 002373C0 call [0x0095E660]
+    c.eax = R32(0x95F6C8u);  // 002373C6 mov eax, [0x0095F6C8]
+    c.esp = c.esp + 0x18u;  // 002373CB add esp, 0x18
+    if (c.eax != 0) {  // 002373D0 jz 0x002373E5
+        Push(c, c.eax);  // 002373D2 push eax
+        CallAt(c, 0x0006ECE0, 0x002373D8);  // 002373D3 call 0x0006ECE0
+        c.esp = c.esp + 0x4u;  // 002373D8 add esp, 0x04
+        W32(0x95F6C8u, 0x0u);  // 002373DB mov dword ptr [0x0095F6C8], 0x00
+    }
+    W32(0x95E390u, 0x0u);  // 002373E5 mov dword ptr [0x0095E390], 0x00
+    return Ret(c);  // 002373EF ret
+}
+
+// R_Init (0023D8A0): the renderer's init: the banner printed (Com_Printf [0x95e630]), the 0x9f dwords of 0x95e390 cleared, Swap_Init, R_Register, R_ClearFrameLists and GLimp_Init, 0x95f6a8 cleared and the finished banner printed
+void R_Init(X86Context& c) {
+    Push(c, c.edi);  // 0023D8A0 push edi
+    Push(c, 0x83C08Cu);  // 0023D8A1 push 0x83C08C
+    Push(c, 0x0u);  // 0023D8A6 push 0x00
+    CallAt(c, R32(0x95E630u), 0x0023D8AE);  // 0023D8A8 call [0x0095E630]
+    c.eax = 0u;  // 0023D8AE xor eax, eax
+    c.ecx = 0x9Fu;  // 0023D8B0 mov ecx, 0x9F
+    c.edi = 0x95E390u;  // 0023D8B5 mov edi, 0x95E390
+    x86_rep_stos(c, kernel::g_base, 4);  // 0023D8BA rep stosd
+    CallAt(c, 0x002B0140, 0x0023D8C1);  // 0023D8BC call 0x002B0140
+    CallAt(c, 0x0023C4E0, 0x0023D8C6);  // 0023D8C1 call 0x0023C4E0
+    CallAt(c, 0x00234CF0, 0x0023D8CB);  // 0023D8C6 call 0x00234CF0
+    CallAt(c, 0x00235AD0, 0x0023D8D0);  // 0023D8CB call 0x00235AD0
+    Push(c, 0x83C06Cu);  // 0023D8D0 push 0x83C06C
+    Push(c, 0x0u);  // 0023D8D5 push 0x00
+    W32(0x95F6A8u, 0x0u);  // 0023D8D7 mov dword ptr [0x0095F6A8], 0x00
+    CallAt(c, R32(0x95E630u), 0x0023D8E7);  // 0023D8E1 call [0x0095E630]
+    c.esp = c.esp + 0x10u;  // 0023D8E7 add esp, 0x10
+    c.edi = Pop(c);  // 0023D8EA pop edi
+    return Ret(c);  // 0023D8EB ret
+}
+
+// Actor_CopySpawnerFields (00248460): the spawn fields of the spawner edi copied to the new actor (the argument): each field of the table 0x82ff38 (16 bytes: offset, type) by its type (strings assigned with ScriptString_Assign, vectors three words, ints, shorts, bytes, floats), then the five script strings +0x260 .. +0x280
+void Actor_CopySpawnerFields(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(0x82FF38u);  // 00248460 mov eax, [0x0082FF38]
+    ua = c.eax;
+    Push(c, c.ebx);  // 00248467 push ebx
+    c.ebx = R32(c.esp + 0x8u);  // 00248468 mov ebx, [esp+0x08]
+    if (ua == 0) goto loc_002484EB;  // 0024846C jz 0x002484EB
+    Push(c, c.esi);  // 0024846E push esi
+    c.esi = 0x82FF3Cu;  // 0024846F mov esi, 0x82FF3C
+loc_00248474:
+    c.eax = R32(c.esi + 0x4u);  // 00248474 mov eax, [esi+0x04]
+    if (c.eax > 0xEu) goto loc_002484E0;  // 0024847A jnbe 0x002484E0
+    c.eax = uint32_t(R8(c.eax + 0x248548u));  // 0024847C movzx eax, byte ptr [eax+0x248548]
+    switch (R32(c.eax * 4 + 0x24852Cu)) {  // 00248483 jmp [eax*4+0x24852C]
+    case 0x2484B8u: goto loc_002484B8;
+    case 0x2484C2u: goto loc_002484C2;
+    case 0x2484D8u: goto loc_002484D8;
+    case 0x2484CEu: goto loc_002484CE;
+    case 0x24849Au: goto loc_0024849A;
+    case 0x24848Au: goto loc_0024848A;
+    case 0x2484E0u: goto loc_002484E0;
+    default: return Jump(c, R32(c.eax * 4 + 0x24852Cu));
+    }
+loc_0024848A:
+    c.eax = R32(c.esi);  // 0024848A mov eax, [esi]
+    c.ecx = c.eax + c.edi * 1;  // 0024848C lea ecx, [eax+edi*1]
+    Push(c, c.ecx);  // 0024848F push ecx
+    c.ecx = c.eax + c.ebx * 1;  // 00248490 lea ecx, [eax+ebx*1]
+    CallAt(c, 0x0011D600, 0x00248498);  // 00248493 call 0x0011D600
+    goto loc_002484E0;  // 00248498 jmp 0x002484E0
+loc_0024849A:
+    c.eax = R32(c.esi);  // 0024849A mov eax, [esi]
+    c.edx = R32(c.eax + c.edi * 1);  // 0024849C mov edx, [eax+edi*1]
+    W32(c.eax + c.ebx * 1, c.edx);  // 0024849F mov [eax+ebx*1], edx
+    c.eax = R32(c.esi);  // 002484A2 mov eax, [esi]
+    c.ecx = R32(c.eax + c.edi * 1 + 0x4u);  // 002484A4 mov ecx, [eax+edi*1+0x04]
+    W32(c.eax + c.ebx * 1 + 0x4u, c.ecx);  // 002484A8 mov [eax+ebx*1+0x04], ecx
+    c.eax = R32(c.esi);  // 002484AC mov eax, [esi]
+    c.edx = R32(c.eax + c.edi * 1 + 0x8u);  // 002484AE mov edx, [eax+edi*1+0x08]
+    W32(c.eax + c.ebx * 1 + 0x8u, c.edx);  // 002484B2 mov [eax+ebx*1+0x08], edx
+    goto loc_002484E0;  // 002484B6 jmp 0x002484E0
+loc_002484B8:
+    c.eax = R32(c.esi);  // 002484B8 mov eax, [esi]
+    c.ecx = R32(c.eax + c.edi * 1);  // 002484BA mov ecx, [eax+edi*1]
+    W32(c.eax + c.ebx * 1, c.ecx);  // 002484BD mov [eax+ebx*1], ecx
+    goto loc_002484E0;  // 002484C0 jmp 0x002484E0
+loc_002484C2:
+    c.eax = R32(c.esi);  // 002484C2 mov eax, [esi]
+    SetLow16(c.edx, uint32_t(R16(c.eax + c.edi * 1)));  // 002484C4 mov dx, word ptr [eax+edi*1]
+    W16(c.eax + c.ebx * 1, uint16_t((c.edx & 0xFFFF)));  // 002484C8 mov word ptr [eax+ebx*1], dx
+    goto loc_002484E0;  // 002484CC jmp 0x002484E0
+loc_002484CE:
+    c.eax = R32(c.esi);  // 002484CE mov eax, [esi]
+    c.edx = R32(c.eax + c.edi * 1);  // 002484D0 mov edx, [eax+edi*1]
+    W32(c.eax + c.ebx * 1, c.edx);  // 002484D3 mov [eax+ebx*1], edx
+    goto loc_002484E0;  // 002484D6 jmp 0x002484E0
+loc_002484D8:
+    c.eax = R32(c.esi);  // 002484D8 mov eax, [esi]
+    SetLow8(c.ecx, uint32_t(R8(c.eax + c.edi * 1)));  // 002484DA mov cl, byte ptr [eax+edi*1]
+    W8(c.eax + c.ebx * 1, uint8_t((c.ecx & 0xFF)));  // 002484DD mov byte ptr [eax+ebx*1], cl
+loc_002484E0:
+    c.eax = R32(c.esi + 0xCu);  // 002484E0 mov eax, [esi+0x0C]
+    c.esi = c.esi + 0x10u;  // 002484E3 add esi, 0x10
+    if (c.eax != 0) goto loc_00248474;  // 002484E8 jnz 0x00248474
+    c.esi = Pop(c);  // 002484EA pop esi
+loc_002484EB:
+    c.edx = R32(c.edi + 0x260u);  // 002484EB mov edx, [edi+0x260]
+    W32(c.ebx + 0x260u, c.edx);  // 002484F1 mov [ebx+0x260], edx
+    c.eax = R32(c.edi + 0x270u);  // 002484F7 mov eax, [edi+0x270]
+    W32(c.ebx + 0x270u, c.eax);  // 002484FD mov [ebx+0x270], eax
+    c.ecx = R32(c.edi + 0x268u);  // 00248503 mov ecx, [edi+0x268]
+    W32(c.ebx + 0x268u, c.ecx);  // 00248509 mov [ebx+0x268], ecx
+    c.edx = R32(c.edi + 0x278u);  // 0024850F mov edx, [edi+0x278]
+    W32(c.ebx + 0x278u, c.edx);  // 00248515 mov [ebx+0x278], edx
+    c.eax = R32(c.edi + 0x280u);  // 0024851B mov eax, [edi+0x280]
+    W32(c.ebx + 0x280u, c.eax);  // 00248521 mov [ebx+0x280], eax
+    c.ebx = Pop(c);  // 00248527 pop ebx
+    return Ret(c);  // 00248528 ret
+}
+
+// Loc_InitLanguageFromDashboard (0030F210): the game's language (0x95f5dc) from the dashboard's (XGetLanguage, by a jump table: English 0, German 1, French 2, Spanish 3, Italian 4); any other: 2 when the video standard (XGetVideoStandard) is 3, else 0
+//@file renderer/tr_main.cpp
+void Loc_InitLanguageFromDashboard(X86Context& c) {
+    CallAt(c, 0x001E6F2A, 0x0030F215);  // 0030F210 call 0x001E6F2A
+    c.eax = c.eax - 1u;  // 0030F215 dec eax
+    if (c.eax > 0x5u) goto loc_0030F259;  // 0030F219 jnbe 0x0030F259
+    switch (R32(c.eax * 4 + 0x30F274u)) {  // 0030F21B jmp [eax*4+0x30F274]
+    case 0x30F24Eu: goto loc_0030F24E;
+    case 0x30F259u: goto loc_0030F259;
+    case 0x30F22Du: goto loc_0030F22D;
+    case 0x30F243u: goto loc_0030F243;
+    case 0x30F222u: goto loc_0030F222;
+    case 0x30F238u: goto loc_0030F238;
+    default: return Jump(c, R32(c.eax * 4 + 0x30F274u));
+    }
+loc_0030F222:
+    W32(0x95F5DCu, 0x3u);  // 0030F222 mov dword ptr [0x0095F5DC], 0x03
+    return Ret(c);  // 0030F22C ret
+loc_0030F22D:
+    W32(0x95F5DCu, 0x1u);  // 0030F22D mov dword ptr [0x0095F5DC], 0x01
+    return Ret(c);  // 0030F237 ret
+loc_0030F238:
+    W32(0x95F5DCu, 0x4u);  // 0030F238 mov dword ptr [0x0095F5DC], 0x04
+    return Ret(c);  // 0030F242 ret
+loc_0030F243:
+    W32(0x95F5DCu, 0x2u);  // 0030F243 mov dword ptr [0x0095F5DC], 0x02
+    return Ret(c);  // 0030F24D ret
+loc_0030F24E:
+    W32(0x95F5DCu, 0x0u);  // 0030F24E mov dword ptr [0x0095F5DC], 0x00
+    return Ret(c);  // 0030F258 ret
+loc_0030F259:
+    CallAt(c, 0x001E75DF, 0x0030F25E);  // 0030F259 call 0x001E75DF
+    c.ecx = 0u;  // 0030F25E xor ecx, ecx
+    SetLow8(c.ecx, (c.eax != 0x3u) ? 1u : 0u);  // 0030F263 setnz cl
+    c.ecx = c.ecx - 1u;  // 0030F266 dec ecx
+    c.ecx = c.ecx & 0x2u;  // 0030F267 and ecx, 0x02
+    W32(0x95F5DCu, c.ecx);  // 0030F26A mov [0x0095F5DC], ecx
+    return Ret(c);  // 0030F270 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(002372E0) { decomp::RE_Shutdown(ctx); }
+DECOMP_FUNC(0023D8A0) { decomp::R_Init(ctx); }
+DECOMP_FUNC(00248460) { decomp::Actor_CopySpawnerFields(ctx); }
+DECOMP_FUNC(0030F210) { decomp::Loc_InitLanguageFromDashboard(ctx); }

@@ -23747,3 +23747,228 @@ loc_0025076C:
 }  // namespace decomp
 
 DECOMP_FUNC(00250340) { decomp::G_Damage(ctx); }
+
+// ---- a3 round 7 ----
+// Agent 3, round 7: game functions of 0x209000-0x373400 (Live and voice, streaming and file system, loading screens, menus, actors, doors, ragdolls, renderer and client init).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n7.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// TriggerDamage_AcceptsMeansOfDeath (002481D0): whether a damage trigger (ecx, its spawnflags +0x2a0) is hurt by the means of death eax: 0 when a flag excludes it (pistol, rifle, bullets 3 .. 6, explosives 9 .. 13 and 23, the jump table's 4 .. 12, 7, 25, melee 0 and 15 .. 22), else 1
+void TriggerDamage_AcceptsMeansOfDeath(X86Context& c) {
+    c.ecx = R32(c.ecx + 0x2A0u);  // 002481D0 mov ecx, [ecx+0x2A0]
+    if (((c.ecx & 0xFF) & 0x1u) != 0) {  // 002481D9 jz 0x002481E0
+        if (c.eax == 0x1u) goto loc_00248228;  // 002481DE jz 0x00248228
+    }
+    if (((c.ecx & 0xFF) & 0x2u) != 0) {  // 002481E3 jz 0x002481EA
+        if (c.eax == 0x2u) goto loc_00248228;  // 002481E8 jz 0x00248228
+    }
+    if (((c.ecx & 0xFF) & 0x4u) == 0) goto loc_002481F9;  // 002481ED jz 0x002481F9
+    if (int32_t(c.eax) < int32_t(0x3u)) goto loc_002481F9;  // 002481F2 jl 0x002481F9
+    if (int32_t(c.eax) <= int32_t(0x6u)) goto loc_00248228;  // 002481F7 jle 0x00248228
+loc_002481F9:
+    if (((c.ecx & 0xFF) & 0x8u) == 0) goto loc_0024820D;  // 002481FC jz 0x0024820D
+    if (int32_t(c.eax) < int32_t(0x9u)) goto loc_0024820D;  // 00248201 jl 0x0024820D
+    if (int32_t(c.eax) <= int32_t(0xDu)) goto loc_00248228;  // 00248206 jle 0x00248228
+    if (c.eax == 0x17u) goto loc_00248228;  // 0024820B jz 0x00248228
+loc_0024820D:
+    if (((c.ecx & 0xFF) & 0x10u) == 0) goto loc_0024822B;  // 00248210 jz 0x0024822B
+    c.edx = c.eax - 0x4u;  // 00248212 lea edx, [eax-0x04]
+    if (c.edx > 0x8u) goto loc_0024822B;  // 00248218 jnbe 0x0024822B
+    c.edx = uint32_t(R8(c.edx + 0x248260u));  // 0024821A movzx edx, byte ptr [edx+0x248260]
+    switch (R32(c.edx * 4 + 0x248258u)) {  // 00248221 jmp [edx*4+0x248258]
+    case 0x248228u: goto loc_00248228;
+    case 0x24822Bu: goto loc_0024822B;
+    default: return Jump(c, R32(c.edx * 4 + 0x248258u));
+    }
+loc_00248228:
+    c.eax = 0u;  // 00248228 xor eax, eax
+    return Ret(c);  // 0024822A ret
+loc_0024822B:
+    if (((c.ecx & 0xFF) & 0x20u) != 0) {  // 0024822E jz 0x00248235
+        if (c.eax == 0x7u) goto loc_00248228;  // 00248233 jz 0x00248228
+    }
+    if (((c.ecx & 0xFF) & 0x40u) != 0) {  // 00248238 jz 0x0024823F
+        if (c.eax == 0x19u) goto loc_00248228;  // 0024823D jz 0x00248228
+    }
+    if ((((c.ecx >> 8) & 0xFF) & 0x1u) == 0) goto loc_00248252;  // 00248242 jz 0x00248252
+    if (c.eax == 0) goto loc_00248228;  // 00248246 jz 0x00248228
+    if (int32_t(c.eax) <= int32_t(0xEu)) goto loc_00248252;  // 0024824B jle 0x00248252
+    if (int32_t(c.eax) <= int32_t(0x16u)) goto loc_00248228;  // 00248250 jle 0x00248228
+loc_00248252:
+    c.eax = 0x1u;  // 00248252 mov eax, 0x01
+    return Ret(c);  // 00248257 ret
+}
+
+// Think_InitDoor (0024C6F0): a door's first think (the entity in the argument): its next think 100 ms on; unless spawned toggled (+0x2a4 bit 0x10), its state +0x32c set (0x19 with +0x29c set, 0x1b when +0x260 is the string 0x97a6e0, else 0x19 or 0x1a by spawnflag 8) and its +0x3b4 copied down its team chain (+0x37c)
+//@file game/g_main.cpp
+void Think_InitDoor(X86Context& c) {
+    c.eax = R32(0x98540Cu);  // 0024C6F0 mov eax, [0x0098540C]
+    c.ecx = R32(c.esp + 0x4u);  // 0024C6F5 mov ecx, [esp+0x04]
+    c.eax = c.eax + 0x64u;  // 0024C6F9 add eax, 0x64
+    W32(c.ecx + 0x328u, c.eax);  // 0024C6FC mov [ecx+0x328], eax
+    if ((uint32_t(R8(c.ecx + 0x2A4u)) & 0x10u) != 0) goto loc_0024C76E;  // 0024C709 jnz 0x0024C76E
+    c.eax = R32(c.ecx + 0x29Cu);  // 0024C70B mov eax, [ecx+0x29C]
+    if (c.eax != 0) {  // 0024C713 jz 0x0024C721
+        W32(c.ecx + 0x32Cu, 0x19u);  // 0024C715 mov dword ptr [ecx+0x32C], 0x19
+        goto loc_0024C752;  // 0024C71F jmp 0x0024C752
+    }
+    c.edx = R32(c.ecx + 0x260u);  // 0024C721 mov edx, [ecx+0x260]
+    if (c.edx == R32(0x97A6E0u)) {  // 0024C72D jnz 0x0024C73B
+        W32(c.ecx + 0x32Cu, 0x1Bu);  // 0024C72F mov dword ptr [ecx+0x32C], 0x1B
+        goto loc_0024C752;  // 0024C739 jmp 0x0024C752
+    }
+    SetLow8(c.eax, uint32_t(R8(c.ecx + 0x2A0u)));  // 0024C73B mov al, byte ptr [ecx+0x2A0]
+    SetLow8(c.eax, (c.eax & 0xFF) & 0x8u);  // 0024C741 and al, 0x08
+    c.eax = ((c.eax & 0xFF) != 0) ? 0xFFFFFFFFu : 0u;  // 0024C743 neg al; 0024C745 sbb eax, eax (-1 when al was not 0)
+    c.eax = 0u - c.eax;  // 0024C747 neg eax
+    c.eax = c.eax + 0x19u;  // 0024C749 add eax, 0x19
+    W32(c.ecx + 0x32Cu, c.eax);  // 0024C74C mov [ecx+0x32C], eax
+loc_0024C752:
+    c.eax = c.ecx;  // 0024C752 mov eax, ecx
+loc_0024C754:
+    if (c.eax != c.ecx) {  // 0024C756 jz 0x0024C764
+        c.edx = R32(c.ecx + 0x3B4u);  // 0024C758 mov edx, [ecx+0x3B4]
+        W32(c.eax + 0x3B4u, c.edx);  // 0024C75E mov [eax+0x3B4], edx
+    }
+    c.eax = R32(c.eax + 0x37Cu);  // 0024C764 mov eax, [eax+0x37C]
+    if (c.eax != 0) goto loc_0024C754;  // 0024C76C jnz 0x0024C754
+loc_0024C76E:
+    return Ret(c);  // 0024C76E ret
+}
+
+// ConsoleCommand (0024D8B0): the game's console command: the first argument (or an empty string, 0x934248 arguments) copied to 127 characters; 1 when it is entitylist or listvehicles, else 0
+void ConsoleCommand(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(0x934248u);  // 0024D8B0 mov eax, [0x00934248]
+    c.esp = c.esp - 0x80u;  // 0024D8B5 sub esp, 0x80
+    ua = c.eax;
+    c.eax = 0x82DFEBu;  // 0024D8BD mov eax, 0x82DFEB
+    if (int32_t(ua) != 0) {  // 0024D8C2 jbe 0x0024D8C9
+        c.eax = R32(0x92DF90u);  // 0024D8C4 mov eax, [0x0092DF90]
+    }
+    Push(c, 0x7Fu);  // 0024D8C9 push 0x7F
+    Push(c, c.eax);  // 0024D8CB push eax
+    c.eax = c.esp + 0x8u;  // 0024D8CC lea eax, [esp+0x08]
+    Push(c, c.eax);  // 0024D8D0 push eax
+    CallAt(c, 0x001EED80, 0x0024D8D6);  // 0024D8D1 call 0x001EED80
+    Push(c, 0x1869Fu);  // 0024D8D6 push 0x1869F
+    c.ecx = c.esp + 0x10u;  // 0024D8DB lea ecx, [esp+0x10]
+    Push(c, 0x839D08u);  // 0024D8DF push 0x839D08
+    Push(c, c.ecx);  // 0024D8E4 push ecx
+    W8(c.esp + 0x97u, uint8_t(0x0u));  // 0024D8E5 mov byte ptr [esp+0x97], 0x00
+    CallAt(c, 0x000441C0, 0x0024D8F2);  // 0024D8ED call 0x000441C0
+    c.esp = c.esp + 0x18u;  // 0024D8F2 add esp, 0x18
+    if (c.eax == 0) {  // 0024D8F7 jnz 0x0024D905
+        c.eax = 0x1u;  // 0024D8F9 mov eax, 0x01
+        c.esp = c.esp + 0x80u;  // 0024D8FE add esp, 0x80
+        return Ret(c);  // 0024D904 ret
+    }
+    Push(c, 0x1869Fu);  // 0024D905 push 0x1869F
+    c.edx = c.esp + 0x4u;  // 0024D90A lea edx, [esp+0x04]
+    Push(c, 0x839CF8u);  // 0024D90E push 0x839CF8
+    Push(c, c.edx);  // 0024D913 push edx
+    CallAt(c, 0x000441C0, 0x0024D919);  // 0024D914 call 0x000441C0
+    c.esp = c.esp + 0xCu;  // 0024D919 add esp, 0x0C
+    // 0024D91C neg eax; 0024D91E sbb eax, eax (-1 when eax was not 0); 0024D920 inc eax
+    c.eax = (c.eax == 0) ? 1u : 0u;
+    c.esp = c.esp + 0x80u;  // 0024D921 add esp, 0x80
+    return Ret(c);  // 0024D927 ret
+}
+
+// player_die (00269450): a player (self, inflictor, attacker, ...) killed: unless already dead (client +0x24 at 4 or more), the death notify sent (G_NotifyWithEntity, 0x97a684) with the attacker's entity, the killer looked at (LookAtKiller), the HUD's two fades (0x95f8f0 +0x34) set, the client's state set to 5 (or 4 when it was 1) and the death set up (G_PlayerDeathSetup)
+void player_die(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.esi);  // 00269450 push esi
+    c.esi = R32(c.esp + 0x8u);  // 00269451 mov esi, [esp+0x08]
+    c.eax = R32(c.esi + 0x23Cu);  // 00269455 mov eax, [esi+0x23C]
+    if (int32_t(R32(c.eax + 0x24u)) < int32_t(0x4u)) {  // 0026945F jnl 0x002694DC
+        c.eax = R32(0x97A684u);  // 00269461 mov eax, [0x0097A684]
+        Push(c, c.ebx);  // 00269466 push ebx
+        c.ebx = R32(c.esp + 0x14u);  // 00269467 mov ebx, [esp+0x14]
+        c.ecx = R32(c.ebx + 0x224u);  // 0026946B mov ecx, [ebx+0x224]
+        Push(c, c.edi);  // 00269471 push edi
+        c.edx = c.esp + 0x10u;  // 00269472 lea edx, [esp+0x10]
+        Push(c, c.edx);  // 00269476 push edx
+        Push(c, c.eax);  // 00269477 push eax
+        c.edi = c.esi;  // 00269478 mov edi, esi
+        W32(c.esp + 0x18u, c.ecx);  // 0026947A mov [esp+0x18], ecx
+        CallAt(c, 0x000265A0, 0x00269483);  // 0026947E call 0x000265A0
+        c.ecx = R32(c.esp + 0x14u);  // 00269483 mov ecx, [esp+0x14]
+        c.eax = c.ebx;  // 00269487 mov eax, ebx
+        W32(c.esi + 0x374u, c.ebx);  // 00269489 mov [esi+0x374], ebx
+        CallAt(c, 0x00253440, 0x00269494);  // 0026948F call 0x00253440
+        c.ecx = R32(0x95F8F0u);  // 00269494 mov ecx, [0x0095F8F0]
+        c.eax = R32(c.ecx + 0x34u);  // 0026949A mov eax, [ecx+0x34]
+        ua = c.eax;
+        c.edi = Pop(c);  // 0026949F pop edi
+        c.ebx = Pop(c);  // 002694A0 pop ebx
+        if (ua != 0) {  // 002694A1 jz 0x002694B5
+            LoadSS(c, 0, R32(0x83EB34u));  // 002694A3 movss xmm0, dword ptr [0x0083EB34]
+            W32(c.eax + 0x24u, c.xmm[0].u[0]);  // 002694AB movss [eax+0x24], xmm0
+            W32(c.eax + 0x28u, c.xmm[0].u[0]);  // 002694B0 movss [eax+0x28], xmm0
+        }
+        c.eax = R32(c.esi + 0x23Cu);  // 002694B5 mov eax, [esi+0x23C]
+        c.edx = R32(c.eax + 0x24u);  // 002694BB mov edx, [eax+0x24]
+        c.edx = c.edx - 1u;  // 002694BE dec edx
+        c.edx = (c.edx != 0) ? 0xFFFFFFFFu : 0u;  // 002694BF neg edx; 002694C1 sbb edx, edx (-1 when edx was not 0)
+        c.edx = c.edx + 0x5u;  // 002694C3 add edx, 0x05
+        W32(c.eax + 0x24u, c.edx);  // 002694C6 mov [eax+0x24], edx
+        c.eax = R32(c.esp + 0x1Cu);  // 002694C9 mov eax, [esp+0x1C]
+        Push(c, c.eax);  // 002694CD push eax
+        c.eax = R32(c.esp + 0x1Cu);  // 002694CE mov eax, [esp+0x1C]
+        c.ecx = c.esi;  // 002694D2 mov ecx, esi
+        CallAt(c, 0x002691A0, 0x002694D9);  // 002694D4 call 0x002691A0
+        c.esp = c.esp + 0x4u;  // 002694D9 add esp, 0x04
+    }
+    c.esi = Pop(c);  // 002694DC pop esi
+    return Ret(c);  // 002694DD ret
+}
+
+// G_LoadLevelScriptModule (0030B960): the level's script module (slot +0x34 of 0x95f638, under 99, loaded) found (MemContext_FindById, G_FindLevelScriptModule): missing, a debug break; else its entry called with the import tables (0x95f49c, 0x9270d0), its result kept at 0x927090, the imports set up (0x30adb0), the result called and the module's [0x927144] jumped to
+void G_LoadLevelScriptModule(X86Context& c) {
+    c.ecx = R32(0x95F638u);  // 0030B960 mov ecx, [0x0095F638]
+    c.eax = R32(c.ecx + 0x34u);  // 0030B966 mov eax, [ecx+0x34]
+    if (int32_t(c.eax) < 0) goto loc_0030B9D9;  // 0030B96B jl 0x0030B9D9
+    if (int32_t(c.eax) >= int32_t(0x63u)) goto loc_0030B9D9;  // 0030B970 jnl 0x0030B9D9
+    c.edx = R32(c.ecx + c.eax * 4 + 0x38u);  // 0030B972 mov edx, [ecx+eax*4+0x38]
+    if (c.edx == 0) goto loc_0030B9D9;  // 0030B978 jz 0x0030B9D9
+    Push(c, c.esi);  // 0030B97A push esi
+    Push(c, c.eax);  // 0030B97B push eax
+    CallAt(c, 0x0028E550, 0x0030B981);  // 0030B97C call 0x0028E550
+    c.esi = R32(c.eax + 0x4u);  // 0030B981 mov esi, [eax+0x04]
+    c.eax = c.eax + 0x4u;  // 0030B984 add eax, 0x04
+    CallAt(c, 0x002F54C0, 0x0030B98C);  // 0030B987 call 0x002F54C0
+    if (c.eax == 0) {  // 0030B98E jnz 0x0030B996
+        c.esi = Pop(c);  // 0030B990 pop esi
+        return Jump(c, 0x00042460);  // 0030B991 jmp 0x00042460
+    }
+    Push(c, 0x9270D0u);  // 0030B996 push 0x9270D0
+    Push(c, 0x95F49Cu);  // 0030B99B push 0x95F49C
+    W32(0x927160u, 0x2F4FF0u);  // 0030B9A0 mov dword ptr [0x00927160], 0x2F4FF0
+    W32(0x927164u, 0x2F4F90u);  // 0030B9AA mov dword ptr [0x00927164], 0x2F4F90
+    W32(0x9270D0u, 0x2F5130u);  // 0030B9B4 mov dword ptr [0x009270D0], 0x2F5130
+    CallAt(c, c.eax, 0x0030B9C0);  // 0030B9BE call eax
+    c.esi = c.eax;  // 0030B9C0 mov esi, eax
+    c.esp = c.esp + 0x8u;  // 0030B9C2 add esp, 0x08
+    W32(0x927090u, c.esi);  // 0030B9C5 mov [0x00927090], esi
+    CallAt(c, 0x0030ADB0, 0x0030B9D0);  // 0030B9CB call 0x0030ADB0
+    CallAt(c, c.esi, 0x0030B9D2);  // 0030B9D0 call esi
+    c.esi = Pop(c);  // 0030B9D2 pop esi
+    return Jump(c, R32(0x927144u));  // 0030B9D3 jmp [0x00927144]
+loc_0030B9D9:
+    return Ret(c);  // 0030B9D9 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(002481D0) { decomp::TriggerDamage_AcceptsMeansOfDeath(ctx); }
+DECOMP_FUNC(0024C6F0) { decomp::Think_InitDoor(ctx); }
+DECOMP_FUNC(0024D8B0) { decomp::ConsoleCommand(ctx); }
+DECOMP_FUNC(00269450) { decomp::player_die(ctx); }
+DECOMP_FUNC(0030B960) { decomp::G_LoadLevelScriptModule(ctx); }

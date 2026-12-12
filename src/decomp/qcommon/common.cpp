@@ -10727,3 +10727,85 @@ loc_002C80A3:
 }  // namespace decomp
 
 DECOMP_FUNC(002C7F00) { decomp::G_ApplyCheckpointStart(ctx); }
+
+// ---- a3 round 7 ----
+// Agent 3, round 7: game functions of 0x209000-0x373400 (Live and voice, streaming and file system, loading screens, menus, actors, doors, ragdolls, renderer and client init).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n7.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+inline double& ST_a3r7(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+inline void FstpF_a3r7(X86Context& c, uint32_t a) {
+    kernel::G<float>(a) = float(ST_a3r7(c, 0));
+    x87_pop(c);
+}
+}  // namespace
+
+// Com_Freeze_f (0029E8D0): the freeze command: with two arguments (0x934248), busy-waits (Com_Milliseconds) until the seconds of the argument (atof) have passed
+void Com_Freeze_f(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    double da = 0, db = 0;
+    Push(c, c.ebp);  // 0029E8D0 push ebp
+    c.ebp = c.esp;  // 0029E8D1 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF8u;  // 0029E8D3 and esp, 0xFFFFFFF8
+    c.esp = c.esp - 0x14u;  // 0029E8D6 sub esp, 0x14
+    ua = R32(0x934248u); ub = 0x2u;
+    Push(c, c.esi);  // 0029E8E0 push esi
+    if (ua != ub) goto loc_0029E929;  // 0029E8E1 jnz 0x0029E929
+    c.eax = R32(0x92DF94u);  // 0029E8E3 mov eax, [0x0092DF94]
+    Push(c, c.eax);  // 0029E8E8 push eax
+    CallAt(c, 0x001EF056, 0x0029E8EE);  // 0029E8E9 call 0x001EF056
+    FstpF_a3r7(c, c.esp + 0x18u);  // 0029E8EE fstp [esp+0x18]
+    c.esp = c.esp + 0x4u;  // 0029E8F2 add esp, 0x04
+    CallAt(c, 0x0029C6B0, 0x0029E8FA);  // 0029E8F5 call 0x0029C6B0
+    c.esi = c.eax;  // 0029E8FA mov esi, eax
+    c.esp = c.esp;  // 0029E8FC lea esp, [esp]
+loc_0029E900:
+    CallAt(c, 0x0029C6B0, 0x0029E905);  // 0029E900 call 0x0029C6B0
+    c.eax = c.eax - c.esi;  // 0029E905 sub eax, esi
+    W32(c.esp + 0x8u, c.eax);  // 0029E907 mov [esp+0x08], eax
+    { uint32_t ea = (uint32_t)(c.esp + 0x8u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0029E90B fild [esp+0x08]
+    { uint32_t ea = (uint32_t)(c.esp + 0x8u); kernel::G<double>(ea) = ST_a3r7(c, 0); x87_pop(c); }  // 0029E90F fstp [esp+0x08]
+    { uint32_t ea = (uint32_t)(c.esp + 0x8u); x87_push(c, kernel::G<double>(ea)); }  // 0029E913 fld [esp+0x08]
+    { uint32_t ea = (uint32_t)(0x83EF88u); double s = kernel::G<double>(ea); double d = ST_a3r7(c, 0); ST_a3r7(c, 0) = x87_prec(c, (d * s)); }  // 0029E917 fmul [0x0083EF88]
+    x87_push(c, double(F(c.esp + 0x14u)));  // 0029E91D fld [esp+0x14]
+    { double t = ST_a3r7(c, 0); ST_a3r7(c, 0) = ST_a3r7(c, 1); ST_a3r7(c, 1) = t; }  // 0029E921 fxch st1
+    da = ST_a3r7(c, 0); db = ST_a3r7(c, 1); x87_pop(c);  // 0029E923 fcomip st0, st1
+    { ST_a3r7(c, 0) = ST_a3r7(c, 0); x87_pop(c); }  // 0029E925 fstp st0
+    if (!(da > db)) goto loc_0029E900;  // 0029E927 jbe 0x0029E900
+loc_0029E929:
+    c.esi = Pop(c);  // 0029E929 pop esi
+    c.esp = c.ebp;  // 0029E92A mov esp, ebp
+    c.ebp = Pop(c);  // 0029E92C pop ebp
+    return Ret(c);  // 0029E92D ret
+}
+
+// PathNodeTree_ReservoirPickDeepest (002A9D70): a path node esi offered to the pick [edi] with count [ebx]: a deeper one (+0x5e) replaces it and resets the count to 1; one as deep replaces it with chance 1/count (rand 0x1efcc0)
+void PathNodeTree_ReservoirPickDeepest(X86Context& c) {
+    c.eax = R32(c.edi);  // 002A9D70 mov eax, [edi]
+    if (c.eax != 0) {  // 002A9D74 jz 0x002A9D99
+        SetLow16(c.ecx, uint32_t(R16(c.esi + 0x5Eu)));  // 002A9D76 mov cx, word ptr [esi+0x5E]
+        SetLow16(c.eax, uint32_t(R16(c.eax + 0x5Eu)));  // 002A9D7A mov ax, word ptr [eax+0x5E]
+        if ((c.ecx & 0xFFFF) == (c.eax & 0xFFFF)) {  // 002A9D81 jnz 0x002A9D97
+            W32(c.ebx, R32(c.ebx) + 1u);  // 002A9D83 inc [ebx]
+            CallAt(c, 0x001EFCC0, 0x002A9D8A);  // 002A9D85 call 0x001EFCC0
+            c.eax = uint32_t(int32_t(c.eax) * int32_t(R32(c.ebx)));  // 002A9D8A imul eax, [ebx]
+            if (int32_t(c.eax) > int32_t(0x7FFFu)) goto loc_002A9DA1;  // 002A9D92 jnle 0x002A9DA1
+            W32(c.edi, c.esi);  // 002A9D94 mov [edi], esi
+            return Ret(c);  // 002A9D96 ret
+        }
+        if (int16_t(c.ecx) <= int16_t(c.eax)) goto loc_002A9DA1;  // 002A9D97 jle 0x002A9DA1 (cmp cx, ax)
+    }
+    W32(c.edi, c.esi);  // 002A9D99 mov [edi], esi
+    W32(c.ebx, 0x1u);  // 002A9D9B mov dword ptr [ebx], 0x01
+loc_002A9DA1:
+    return Ret(c);  // 002A9DA1 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(0029E8D0) { decomp::Com_Freeze_f(ctx); }
+DECOMP_FUNC(002A9D70) { decomp::PathNodeTree_ReservoirPickDeepest(ctx); }

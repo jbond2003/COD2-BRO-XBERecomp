@@ -90852,3 +90852,64 @@ DECOMP_FUNC(001B6A80) { decomp::BroScr_AnimScript_TurretCall_2(ctx); }
 DECOMP_FUNC(001B9310) { decomp::BroScr_AnimScript_TurretCall_3(ctx); }
 DECOMP_FUNC(001B9710) { decomp::BroScr_AnimScript_TurretCall_4(ctx); }
 DECOMP_FUNC(001B9740) { decomp::BroScr_AnimScript_TurretCall_5(ctx); }
+// ---- a3 round 7 ----
+// Agent 3, round 7: game functions of 0x209000-0x373400 (Live and voice, streaming and file system, loading screens, menus, actors, doors, ragdolls, renderer and client init).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n7.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// Scn_InitUpdateGroups (002B8D40): the update groups of the scene ecx for a zone edx: its +0x38 list linked (+0x190) when set; each of the zone's +0x30 models (96 bytes, +0x34) given a group (+0x58, the scene's +0x19c) and +0x54 cleared, 21 models to a group (+0x198 counting)
+void Scn_InitUpdateGroups(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 002B8D40 push esi
+    c.esi = R32(c.edx + 0x38u);  // 002B8D41 mov esi, [edx+0x38]
+    c.eax = c.edx + 0x38u;  // 002B8D44 lea eax, [edx+0x38]
+    Push(c, c.edi);  // 002B8D47 push edi
+    c.edi = 0u;  // 002B8D48 xor edi, edi
+    if (c.esi != c.edi) {  // 002B8D4C jz 0x002B8D54
+        W32(c.ecx + 0x190u, c.eax);  // 002B8D4E mov [ecx+0x190], eax
+    }
+    c.eax = R32(c.edx + 0x30u);  // 002B8D54 mov eax, [edx+0x30]
+    c.esi = 0u;  // 002B8D57 xor esi, esi
+    if (c.eax <= c.edi) goto loc_002B8DB3;  // 002B8D5B jbe 0x002B8DB3
+    Push(c, c.ebx);  // 002B8D5D push ebx
+    c.edi = c.edi;  // 002B8D5E mov edi, edi
+loc_002B8D60:
+    ua = R32(c.edx + 0x30u);  // 002B8D60 cmp esi, [edx+0x30]
+    c.ebx = R32(c.edx + 0x34u);  // 002B8D63 mov ebx, [edx+0x34]
+    c.eax = c.esi;  // 002B8D66 mov eax, esi
+    if (c.esi >= ua) c.eax = c.edi;  // 002B8D68 cmovnb eax, edi
+    c.eax = c.eax + c.eax * 2;  // 002B8D6B lea eax, [eax+eax*2]
+    c.eax = c.eax << 5u;  // 002B8D6E shl eax, 0x05
+    c.eax = c.eax + c.ebx;  // 002B8D71 add eax, ebx
+    W32(c.eax + 0x54u, c.edi);  // 002B8D73 mov [eax+0x54], edi
+    c.xmm[0].f[0] = float(int32_t(R32(c.ecx + 0x19Cu)));  // 002B8D76 cvtsi2ss xmm0, [ecx+0x19C]
+    W32(c.eax + 0x58u, c.xmm[0].u[0]);  // 002B8D7E movss [eax+0x58], xmm0
+    c.eax = R32(c.ecx + 0x198u);  // 002B8D83 mov eax, [ecx+0x198]
+    ua = c.eax; ub = 0x14u;
+    c.ebx = c.eax + 0x1u;  // 002B8D8C lea ebx, [eax+0x01]
+    W32(c.ecx + 0x198u, c.ebx);  // 002B8D8F mov [ecx+0x198], ebx
+    if (int32_t(ua) > int32_t(ub)) {  // 002B8D95 jle 0x002B8DAA
+        c.eax = R32(c.ecx + 0x19Cu);  // 002B8D97 mov eax, [ecx+0x19C]
+        c.eax = c.eax + 1u;  // 002B8D9D inc eax
+        W32(c.ecx + 0x198u, c.edi);  // 002B8D9E mov [ecx+0x198], edi
+        W32(c.ecx + 0x19Cu, c.eax);  // 002B8DA4 mov [ecx+0x19C], eax
+    }
+    c.eax = R32(c.edx + 0x30u);  // 002B8DAA mov eax, [edx+0x30]
+    c.esi = c.esi + 1u;  // 002B8DAD inc esi
+    if (c.esi < c.eax) goto loc_002B8D60;  // 002B8DB0 jb 0x002B8D60
+    c.ebx = Pop(c);  // 002B8DB2 pop ebx
+loc_002B8DB3:
+    c.edi = Pop(c);  // 002B8DB3 pop edi
+    c.esi = Pop(c);  // 002B8DB4 pop esi
+    return Ret(c);  // 002B8DB5 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(002B8D40) { decomp::Scn_InitUpdateGroups(ctx); }

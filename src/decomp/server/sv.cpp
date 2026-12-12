@@ -6818,3 +6818,67 @@ loc_002EA153:
 
 DECOMP_FUNC(002E9840) { decomp::G_SightTrace(ctx); }
 DECOMP_FUNC(002E9EF0) { decomp::SV_ClipCapsuleToEntities(ctx); }
+
+// ---- a3 round 7 ----
+// Agent 3, round 7: game functions of 0x209000-0x373400 (Live and voice, streaming and file system, loading screens, menus, actors, doors, ragdolls, renderer and client init).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n7.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// CL_InitCGame (002F2DB0): the client game started: the map's bsp name (mapname of the server info 0x9606b8, maps/%s.bsp into 0x9616b8), the cgame VM created (VM_Create, CL_CgameSystemCalls) into 0x93f7f8 (an error if it fails), its init called (VM_Call 0), the renderer's end-registration hook [0x928510] called, and Sys_Milliseconds read again when the client state 0x934c68 is not yet active
+void CL_InitCGame(X86Context& c) {
+    uint32_t ua = 0;
+    CallAt(c, 0x002B1CA0, 0x002F2DB5);  // 002F2DB0 call 0x002B1CA0
+    c.eax = R32(0x9606B8u);  // 002F2DB5 mov eax, [0x009606B8]
+    if (c.eax != 0) {  // 002F2DBC jz 0x002F2DC3
+        c.ecx = c.eax + 0x6u;  // 002F2DBE lea ecx, [eax+0x06]
+        goto loc_002F2DC5;  // 002F2DC1 jmp 0x002F2DC5
+    }
+    c.ecx = 0u;  // 002F2DC3 xor ecx, ecx
+loc_002F2DC5:
+    Push(c, c.esi);  // 002F2DC5 push esi
+    Push(c, c.edi);  // 002F2DC6 push edi
+    c.edi = 0x835230u;  // 002F2DC7 mov edi, 0x835230
+    CallAt(c, 0x002B8F50, 0x002F2DD1);  // 002F2DCC call 0x002B8F50
+    Push(c, c.eax);  // 002F2DD1 push eax
+    Push(c, 0x835224u);  // 002F2DD2 push 0x835224
+    c.esi = 0x80u;  // 002F2DD7 mov esi, 0x80
+    c.edi = 0x9616B8u;  // 002F2DDC mov edi, 0x9616B8
+    CallAt(c, 0x002A9460, 0x002F2DE6);  // 002F2DE1 call 0x002A9460
+    Push(c, 0x2AC200u);  // 002F2DE6 push 0x2AC200
+    Push(c, 0x83521Cu);  // 002F2DEB push 0x83521C
+    CallAt(c, 0x002F2B80, 0x002F2DF5);  // 002F2DF0 call 0x002F2B80
+    c.esp = c.esp + 0x10u;  // 002F2DF5 add esp, 0x10
+    ua = c.eax;
+    c.edi = Pop(c);  // 002F2DFA pop edi
+    W32(0x93F7F8u, c.eax);  // 002F2DFB mov [0x0093F7F8], eax
+    c.esi = Pop(c);  // 002F2E00 pop esi
+    if (ua == 0) {  // 002F2E01 jnz 0x002F2E12
+        Push(c, 0x835200u);  // 002F2E03 push 0x835200
+        Push(c, 0x1u);  // 002F2E08 push 0x01
+        CallAt(c, 0x002938F0, 0x002F2E0F);  // 002F2E0A call 0x002938F0
+        c.esp = c.esp + 0x8u;  // 002F2E0F add esp, 0x08
+    }
+    Push(c, 0x0u);  // 002F2E12 push 0x00
+    c.edx = c.eax;  // 002F2E14 mov edx, eax
+    CallAt(c, 0x002A84E0, 0x002F2E1B);  // 002F2E16 call 0x002A84E0
+    c.esp = c.esp + 0x4u;  // 002F2E1B add esp, 0x04
+    CallAt(c, 0x002B1CA0, 0x002F2E23);  // 002F2E1E call 0x002B1CA0
+    CallAt(c, R32(0x928510u), 0x002F2E29);  // 002F2E23 call [0x00928510]
+    c.eax = R32(0x934C68u);  // 002F2E29 mov eax, [0x00934C68]
+    if (c.eax == 0) goto loc_002F2E3E;  // 002F2E30 jz 0x002F2E3E
+    c.ecx = R32(c.eax + 0x20u);  // 002F2E32 mov ecx, [eax+0x20]
+    if (c.ecx != 0) goto loc_002F2E3E;  // 002F2E37 jnz 0x002F2E3E
+    return Jump(c, 0x002B1CA0);  // 002F2E39 jmp 0x002B1CA0
+loc_002F2E3E:
+    return Ret(c);  // 002F2E3E ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(002F2DB0) { decomp::CL_InitCGame(ctx); }

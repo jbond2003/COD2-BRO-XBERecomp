@@ -4923,3 +4923,83 @@ loc_002AE127:
 }  // namespace decomp
 
 DECOMP_FUNC(002AE080) { decomp::Spg_FindRandomVariant(ctx); }
+
+// ---- a3 round 7 ----
+// Agent 3, round 7: game functions of 0x209000-0x373400 (Live and voice, streaming and file system, loading screens, menus, actors, doors, ragdolls, renderer and client init).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n7.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// S_OpenWaveBank (002CE830): the wave bank esi of the sound set edi opened (File_OpenRead of eax into +0x54) and its bank loaded (SndBank_LoadFromFile into +0x6c, +0x24 set); with the first argument (+5) set on failure; unless the second argument is set, waited for (SndBank_IsLoading, S_CheckWaveBankNotifies) and the load progress reported (ret 8)
+void S_OpenWaveBank(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.ecx = R32(0x95F6F4u);  // 002CE830 mov ecx, [0x0095F6F4]
+    Push(c, c.ebx);  // 002CE836 push ebx
+    c.ebx = R32(c.edi + c.esi * 4 + 0x3Cu);  // 002CE837 mov ebx, [edi+esi*4+0x3C]
+    Push(c, c.ebp);  // 002CE83B push ebp
+    c.ebp = R32(c.esp + 0xCu);  // 002CE83C mov ebp, [esp+0x0C]
+    Push(c, c.eax);  // 002CE840 push eax
+    Push(c, c.ecx);  // 002CE841 push ecx
+    CallAt(c, 0x000C9D40, 0x002CE847);  // 002CE842 call 0x000C9D40
+    c.esp = c.esp + 0x8u;  // 002CE847 add esp, 0x08
+    ua = c.eax; ub = 0xFFFFFFFFu;
+    W32(c.edi + c.esi * 4 + 0x54u, c.eax);  // 002CE84D mov [edi+esi*4+0x54], eax
+    if (ua == ub) goto loc_002CE8DD;  // 002CE851 jz 0x002CE8DD
+    if (R32(c.edi + c.esi * 4 + 0x6Cu) != 0xFFFFFFFFu) goto loc_002CE8DD;  // 002CE85C jnz 0x002CE8DD
+    Push(c, c.ebx);  // 002CE862 push ebx
+    Push(c, c.eax);  // 002CE863 push eax
+    Push(c, 0x0u);  // 002CE864 push 0x00
+    CallAt(c, 0x000C6180, 0x002CE86B);  // 002CE866 call 0x000C6180
+    c.esp = c.esp + 0xCu;  // 002CE86B add esp, 0x0C
+    ua = c.eax; ub = 0xFFFFFFFFu;
+    c.ebx = 0x1u;  // 002CE871 mov ebx, 0x01
+    W32(c.edi + c.esi * 4 + 0x6Cu, c.eax);  // 002CE876 mov [edi+esi*4+0x6C], eax
+    W32(c.edi + c.esi * 4 + 0x24u, c.ebx);  // 002CE87A mov [edi+esi*4+0x24], ebx
+    if (ua == ub) {  // 002CE87E jnz 0x002CE89D
+        W8(c.ebp + 0x5u, uint8_t((c.ebx & 0xFF)));  // 002CE880 mov byte ptr [ebp+0x05], bl
+        c.edx = R32(c.edi + c.esi * 4 + 0x54u);  // 002CE883 mov edx, [edi+esi*4+0x54]
+        Push(c, c.edx);  // 002CE887 push edx
+        CallAt(c, 0x000CAC90, 0x002CE88D);  // 002CE888 call 0x000CAC90
+        c.esp = c.esp + 0x4u;  // 002CE88D add esp, 0x04
+        c.ebp = Pop(c);  // 002CE890 pop ebp
+        W32(c.edi + c.esi * 4 + 0x54u, 0xFFFFFFFFu);  // 002CE891 mov dword ptr [edi+esi*4+0x54], 0xFFFFFFFF
+        c.ebx = Pop(c);  // 002CE899 pop ebx
+        return Ret(c, 0x8);  // 002CE89A ret 0x08
+    }
+    SetLow8(c.ecx, uint32_t(R8(c.esp + 0x10u)));  // 002CE89D mov cl, byte ptr [esp+0x10]
+    if ((c.ecx & 0xFF) != 0) goto loc_002CE8E1;  // 002CE8A3 jnz 0x002CE8E1
+    Push(c, c.eax);  // 002CE8A5 push eax
+    CallAt(c, 0x000C5C20, 0x002CE8AB);  // 002CE8A6 call 0x000C5C20
+    c.esp = c.esp + 0x4u;  // 002CE8AB add esp, 0x04
+    if (c.eax != c.ebx) goto loc_002CE8C9;  // 002CE8B0 jnz 0x002CE8C9
+loc_002CE8B2:
+    Push(c, c.ebp);  // 002CE8B2 push ebp
+    CallAt(c, 0x002C8F60, 0x002CE8B8);  // 002CE8B3 call 0x002C8F60
+    c.eax = R32(c.edi + c.esi * 4 + 0x6Cu);  // 002CE8B8 mov eax, [edi+esi*4+0x6C]
+    Push(c, c.eax);  // 002CE8BC push eax
+    CallAt(c, 0x000C5C20, 0x002CE8C2);  // 002CE8BD call 0x000C5C20
+    c.esp = c.esp + 0x4u;  // 002CE8C2 add esp, 0x04
+    if (c.eax == c.ebx) goto loc_002CE8B2;  // 002CE8C7 jz 0x002CE8B2
+loc_002CE8C9:
+    c.eax = R32(0x95F638u);  // 002CE8C9 mov eax, [0x0095F638]
+    Push(c, 0x3F800000u);  // 002CE8CE push 0x3F800000
+    CallAt(c, 0x0028BD30, 0x002CE8D8);  // 002CE8D3 call 0x0028BD30
+    c.ebp = Pop(c);  // 002CE8D8 pop ebp
+    c.ebx = Pop(c);  // 002CE8D9 pop ebx
+    return Ret(c, 0x8);  // 002CE8DA ret 0x08
+loc_002CE8DD:
+    W8(c.ebp + 0x5u, uint8_t(0x1u));  // 002CE8DD mov byte ptr [ebp+0x05], 0x01
+loc_002CE8E1:
+    c.ebp = Pop(c);  // 002CE8E1 pop ebp
+    c.ebx = Pop(c);  // 002CE8E2 pop ebx
+    return Ret(c, 0x8);  // 002CE8E3 ret 0x08
+}
+}  // namespace decomp
+
+DECOMP_FUNC(002CE830) { decomp::S_OpenWaveBank(ctx); }

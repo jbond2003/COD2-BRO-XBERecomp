@@ -606,3 +606,49 @@ loc_002B50E4:
 }  // namespace decomp
 
 DECOMP_FUNC(002B4FD0) { decomp::BG_GetTotalReserveAmmo(ctx); }
+
+// ---- a3 round 7 ----
+// Agent 3, round 7: game functions of 0x209000-0x373400 (Live and voice, streaming and file system, loading screens, menus, actors, doors, ragdolls, renderer and client init).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n7.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// BG_GetFreeWeaponSlot (002B5390): the slot a weapon (index ecx in the table 0x95f4d8, its slot type +0x9c 1 .. 6) would take in the player state edx: the primary slots (+0x3f9, +0x3fa) give 1 or 2 when free, the other types their own byte (+0x3f8 + type) or 0
+void BG_GetFreeWeaponSlot(X86Context& c) {
+    c.eax = R32(0x95F4D8u);  // 002B5390 mov eax, [0x0095F4D8]
+    c.eax = R32(c.eax + c.ecx * 4);  // 002B5395 mov eax, [eax+ecx*4]
+    c.eax = R32(c.eax + 0x9Cu);  // 002B5398 mov eax, [eax+0x9C]
+    c.ecx = c.eax - 0x1u;  // 002B539E lea ecx, [eax-0x01]
+    if (c.ecx > 0x5u) goto loc_002B53D8;  // 002B53A4 jnbe 0x002B53D8
+    switch (R32(c.ecx * 4 + 0x2B53DCu)) {  // 002B53A6 jmp [ecx*4+0x2B53DC]
+    case 0x2B53ADu: goto loc_002B53AD;
+    case 0x2B53CDu: goto loc_002B53CD;
+    default: return Jump(c, R32(c.ecx * 4 + 0x2B53DCu));
+    }
+loc_002B53AD:
+    SetLow8(c.eax, uint32_t(R8(c.edx + 0x3F9u)));  // 002B53AD mov al, byte ptr [edx+0x3F9]
+    if ((c.eax & 0xFF) == 0) {  // 002B53B5 jnz 0x002B53BD
+        c.eax = 0x1u;  // 002B53B7 mov eax, 0x01
+        return Ret(c);  // 002B53BC ret
+    }
+    SetLow8(c.eax, uint32_t(R8(c.edx + 0x3FAu)));  // 002B53BD mov al, byte ptr [edx+0x3FA]
+    if ((c.eax & 0xFF) != 0) goto loc_002B53D8;  // 002B53C5 jnz 0x002B53D8
+    c.eax = 0x2u;  // 002B53C7 mov eax, 0x02
+    return Ret(c);  // 002B53CC ret
+loc_002B53CD:
+    SetLow8(c.ecx, uint32_t(R8(c.eax + c.edx * 1 + 0x3F8u)));  // 002B53CD mov cl, byte ptr [eax+edx*1+0x3F8]
+    if ((c.ecx & 0xFF) == 0) goto loc_002B53DA;  // 002B53D6 jz 0x002B53DA
+loc_002B53D8:
+    c.eax = 0u;  // 002B53D8 xor eax, eax
+loc_002B53DA:
+    return Ret(c);  // 002B53DA ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(002B5390) { decomp::BG_GetFreeWeaponSlot(ctx); }

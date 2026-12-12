@@ -319,3 +319,62 @@ DECOMP_FUNC(00377290) { decomp::StaticInit_Vec4_988390(ctx); }
 DECOMP_FUNC(003772D0) { decomp::StaticInit_Vec4_985360(ctx); }
 DECOMP_FUNC(00377870) { decomp::StaticInit_Vec4_989230(ctx); }
 DECOMP_FUNC(00377B80) { decomp::StaticInit_DownVec4_98aa80(ctx); }
+
+// ---- a3 round 7 ----
+// Agent 3, round 7: game functions of 0x209000-0x373400 (Live and voice, streaming and file system, loading screens, menus, actors, doors, ragdolls, renderer and client init).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n7.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// StaticInit_ItemList (00373380): the static init of the empty item table 0x96bd44 (52-byte entries): each entry's name hash (Com_HashKeyNoCase of emptyitem_"w01", "w02", ...), its name, six empty strings and five zeros; runs on into the rest (0x373450)
+void StaticInit_ItemList(X86Context& c) {
+    Push(c, c.ebx);  // 00373380 push ebx
+    Push(c, c.ebp);  // 00373381 push ebp
+    Push(c, c.esi);  // 00373382 push esi
+    Push(c, c.edi);  // 00373383 push edi
+    c.edx = 0x836904u;  // 00373384 mov edx, 0x836904
+    CallAt(c, 0x00292FE0, 0x0037338E);  // 00373389 call 0x00292FE0
+    c.esi = 0x82DFEBu;  // 0037338E mov esi, 0x82DFEB
+    c.edi = 0u;  // 00373393 xor edi, edi
+    c.edx = 0x836914u;  // 00373395 mov edx, 0x836914
+    W32(0x96BD44u, c.eax);  // 0037339A mov [0x0096BD44], eax
+    W32(0x96BD48u, 0x836904u);  // 0037339F mov dword ptr [0x0096BD48], 0x836904
+    W32(0x96BD4Cu, c.esi);  // 003733A9 mov [0x0096BD4C], esi
+    W32(0x96BD50u, c.esi);  // 003733AF mov [0x0096BD50], esi
+    W32(0x96BD54u, c.esi);  // 003733B5 mov [0x0096BD54], esi
+    W32(0x96BD58u, c.esi);  // 003733BB mov [0x0096BD58], esi
+    W32(0x96BD5Cu, c.esi);  // 003733C1 mov [0x0096BD5C], esi
+    W32(0x96BD60u, c.esi);  // 003733C7 mov [0x0096BD60], esi
+    W32(0x96BD64u, c.edi);  // 003733CD mov [0x0096BD64], edi
+    W32(0x96BD68u, c.edi);  // 003733D3 mov [0x0096BD68], edi
+    W32(0x96BD6Cu, c.edi);  // 003733D9 mov [0x0096BD6C], edi
+    W32(0x96BD70u, c.edi);  // 003733DF mov [0x0096BD70], edi
+    W32(0x96BD74u, c.edi);  // 003733E5 mov [0x0096BD74], edi
+    CallAt(c, 0x00292FE0, 0x003733F0);  // 003733EB call 0x00292FE0
+    c.edx = 0x836924u;  // 003733F0 mov edx, 0x836924
+    W32(0x96BD78u, c.eax);  // 003733F5 mov [0x0096BD78], eax
+    W32(0x96BD7Cu, 0x836914u);  // 003733FA mov dword ptr [0x0096BD7C], 0x836914
+    W32(0x96BD80u, c.esi);  // 00373404 mov [0x0096BD80], esi
+    W32(0x96BD84u, c.esi);  // 0037340A mov [0x0096BD84], esi
+    W32(0x96BD88u, c.esi);  // 00373410 mov [0x0096BD88], esi
+    W32(0x96BD8Cu, c.esi);  // 00373416 mov [0x0096BD8C], esi
+    W32(0x96BD90u, c.esi);  // 0037341C mov [0x0096BD90], esi
+    W32(0x96BD94u, c.esi);  // 00373422 mov [0x0096BD94], esi
+    W32(0x96BD98u, c.edi);  // 00373428 mov [0x0096BD98], edi
+    W32(0x96BD9Cu, c.edi);  // 0037342E mov [0x0096BD9C], edi
+    W32(0x96BDA0u, c.edi);  // 00373434 mov [0x0096BDA0], edi
+    W32(0x96BDA4u, c.edi);  // 0037343A mov [0x0096BDA4], edi
+    W32(0x96BDA8u, c.edi);  // 00373440 mov [0x0096BDA8], edi
+    CallAt(c, 0x00292FE0, 0x0037344B);  // 00373446 call 0x00292FE0
+    c.edx = 0x836934u;  // 0037344B mov edx, 0x836934
+    return Jump(c, 0x00373450);  // 0037344B runs on into 00373450
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00373380) { decomp::StaticInit_ItemList(ctx); }
