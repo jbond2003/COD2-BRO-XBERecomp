@@ -24,6 +24,7 @@ inline void Tame(X86Context& c) {
 
 DT_SUITE(a1_r8) {
     using namespace dt;
+    g_rng = 0x9E3779B97F4A7C15ull;  // the same cases whatever suites ran before
     X86Context c;
     const uint32_t kStand = 0x0011D640;  // a stand-in (pops nothing)
     Keep slots(0x00922150, 0xE00);
