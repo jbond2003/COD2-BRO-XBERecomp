@@ -13061,3 +13061,237 @@ loc_002C7772:
 }  // namespace decomp
 
 DECOMP_FUNC(002C75F0) { decomp::CM_LoadMapFile(ctx); }
+
+// ---- a3 round 10 ----
+// Agent 3, round 10: actor, vehicle, mover, cgame, file system, stream, input and front end functions.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n10.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// CL_InitInput (002E23B0): adds the input commands
+void CL_InitInput(X86Context& c) {
+    Push(c, 0x2ABE80u);  // 002E23B0 push 0x2ABE80
+    Push(c, 0x835134u);  // 002E23B5 push 0x835134
+    CallAt(c, 0x002BA5C0, 0x002E23BF);  // 002E23BA call 0x002BA5C0
+    Push(c, 0x2C7DE0u);  // 002E23BF push 0x2C7DE0
+    Push(c, 0x82D62Cu);  // 002E23C4 push 0x82D62C
+    CallAt(c, 0x002BA5C0, 0x002E23CE);  // 002E23C9 call 0x002BA5C0
+    Push(c, 0x2B48F0u);  // 002E23CE push 0x2B48F0
+    Push(c, 0x83512Cu);  // 002E23D3 push 0x83512C
+    CallAt(c, 0x002BA5C0, 0x002E23DD);  // 002E23D8 call 0x002BA5C0
+    Push(c, 0x2CD640u);  // 002E23DD push 0x2CD640
+    Push(c, 0x835120u);  // 002E23E2 push 0x835120
+    CallAt(c, 0x002BA5C0, 0x002E23EC);  // 002E23E7 call 0x002BA5C0
+    Push(c, 0x2CD5F0u);  // 002E23EC push 0x2CD5F0
+    Push(c, 0x835114u);  // 002E23F1 push 0x835114
+    CallAt(c, 0x002BA5C0, 0x002E23FB);  // 002E23F6 call 0x002BA5C0
+    Push(c, 0x2B48E0u);  // 002E23FB push 0x2B48E0
+    Push(c, 0x83510Cu);  // 002E2400 push 0x83510C
+    CallAt(c, 0x002BA5C0, 0x002E240A);  // 002E2405 call 0x002BA5C0
+    Push(c, 0x2B48D0u);  // 002E240A push 0x2B48D0
+    Push(c, 0x835104u);  // 002E240F push 0x835104
+    CallAt(c, 0x002BA5C0, 0x002E2419);  // 002E2414 call 0x002BA5C0
+    Push(c, 0x2B48C0u);  // 002E2419 push 0x2B48C0
+    Push(c, 0x8350FCu);  // 002E241E push 0x8350FC
+    CallAt(c, 0x002BA5C0, 0x002E2428);  // 002E2423 call 0x002BA5C0
+    c.esp = c.esp + 0x40u;  // 002E2428 add esp, 0x40
+    Push(c, 0x2B48B0u);  // 002E242B push 0x2B48B0
+    Push(c, 0x8350F4u);  // 002E2430 push 0x8350F4
+    CallAt(c, 0x002BA5C0, 0x002E243A);  // 002E2435 call 0x002BA5C0
+    Push(c, 0x2B48A0u);  // 002E243A push 0x2B48A0
+    Push(c, 0x8350E8u);  // 002E243F push 0x8350E8
+    CallAt(c, 0x002BA5C0, 0x002E2449);  // 002E2444 call 0x002BA5C0
+    Push(c, 0x2B4890u);  // 002E2449 push 0x2B4890
+    Push(c, 0x8350DCu);  // 002E244E push 0x8350DC
+    CallAt(c, 0x002BA5C0, 0x002E2458);  // 002E2453 call 0x002BA5C0
+    Push(c, 0x2B4880u);  // 002E2458 push 0x2B4880
+    Push(c, 0x8350D4u);  // 002E245D push 0x8350D4
+    CallAt(c, 0x002BA5C0, 0x002E2467);  // 002E2462 call 0x002BA5C0
+    Push(c, 0x2B4870u);  // 002E2467 push 0x2B4870
+    Push(c, 0x8350CCu);  // 002E246C push 0x8350CC
+    CallAt(c, 0x002BA5C0, 0x002E2476);  // 002E2471 call 0x002BA5C0
+    Push(c, 0x2B4860u);  // 002E2476 push 0x2B4860
+    Push(c, 0x8350C4u);  // 002E247B push 0x8350C4
+    CallAt(c, 0x002BA5C0, 0x002E2485);  // 002E2480 call 0x002BA5C0
+    Push(c, 0x2B4850u);  // 002E2485 push 0x2B4850
+    Push(c, 0x8350BCu);  // 002E248A push 0x8350BC
+    CallAt(c, 0x002BA5C0, 0x002E2494);  // 002E248F call 0x002BA5C0
+    Push(c, 0x2B4840u);  // 002E2494 push 0x2B4840
+    Push(c, 0x8350B0u);  // 002E2499 push 0x8350B0
+    CallAt(c, 0x002BA5C0, 0x002E24A3);  // 002E249E call 0x002BA5C0
+    c.esp = c.esp + 0x40u;  // 002E24A3 add esp, 0x40
+    Push(c, 0x2B4830u);  // 002E24A6 push 0x2B4830
+    Push(c, 0x8350A4u);  // 002E24AB push 0x8350A4
+    CallAt(c, 0x002BA5C0, 0x002E24B5);  // 002E24B0 call 0x002BA5C0
+    Push(c, 0x2B47C0u);  // 002E24B5 push 0x2B47C0
+    Push(c, 0x83509Cu);  // 002E24BA push 0x83509C
+    CallAt(c, 0x002BA5C0, 0x002E24C4);  // 002E24BF call 0x002BA5C0
+    Push(c, 0x2B47B0u);  // 002E24C4 push 0x2B47B0
+    Push(c, 0x835094u);  // 002E24C9 push 0x835094
+    CallAt(c, 0x002BA5C0, 0x002E24D3);  // 002E24CE call 0x002BA5C0
+    Push(c, 0x2B4820u);  // 002E24D3 push 0x2B4820
+    Push(c, 0x835088u);  // 002E24D8 push 0x835088
+    CallAt(c, 0x002BA5C0, 0x002E24E2);  // 002E24DD call 0x002BA5C0
+    Push(c, 0x2B4810u);  // 002E24E2 push 0x2B4810
+    Push(c, 0x83507Cu);  // 002E24E7 push 0x83507C
+    CallAt(c, 0x002BA5C0, 0x002E24F1);  // 002E24EC call 0x002BA5C0
+    Push(c, 0x2B4800u);  // 002E24F1 push 0x2B4800
+    Push(c, 0x835070u);  // 002E24F6 push 0x835070
+    CallAt(c, 0x002BA5C0, 0x002E2500);  // 002E24FB call 0x002BA5C0
+    Push(c, 0x2B47F0u);  // 002E2500 push 0x2B47F0
+    Push(c, 0x835064u);  // 002E2505 push 0x835064
+    CallAt(c, 0x002BA5C0, 0x002E250F);  // 002E250A call 0x002BA5C0
+    Push(c, 0x2B47E0u);  // 002E250F push 0x2B47E0
+    Push(c, 0x82DFA8u);  // 002E2514 push 0x82DFA8
+    CallAt(c, 0x002BA5C0, 0x002E251E);  // 002E2519 call 0x002BA5C0
+    c.esp = c.esp + 0x40u;  // 002E251E add esp, 0x40
+    Push(c, 0x2B47D0u);  // 002E2521 push 0x2B47D0
+    Push(c, 0x83505Cu);  // 002E2526 push 0x83505C
+    CallAt(c, 0x002BA5C0, 0x002E2530);  // 002E252B call 0x002BA5C0
+    Push(c, 0x2B47A0u);  // 002E2530 push 0x2B47A0
+    Push(c, 0x82D6ACu);  // 002E2535 push 0x82D6AC
+    CallAt(c, 0x002BA5C0, 0x002E253F);  // 002E253A call 0x002BA5C0
+    Push(c, 0x2B4790u);  // 002E253F push 0x2B4790
+    Push(c, 0x835054u);  // 002E2544 push 0x835054
+    CallAt(c, 0x002BA5C0, 0x002E254E);  // 002E2549 call 0x002BA5C0
+    Push(c, 0x2B4720u);  // 002E254E push 0x2B4720
+    Push(c, 0x82D694u);  // 002E2553 push 0x82D694
+    CallAt(c, 0x002BA5C0, 0x002E255D);  // 002E2558 call 0x002BA5C0
+    Push(c, 0x2B4710u);  // 002E255D push 0x2B4710
+    Push(c, 0x83504Cu);  // 002E2562 push 0x83504C
+    CallAt(c, 0x002BA5C0, 0x002E256C);  // 002E2567 call 0x002BA5C0
+    Push(c, 0x2B4700u);  // 002E256C push 0x2B4700
+    Push(c, 0x82DFC0u);  // 002E2571 push 0x82DFC0
+    CallAt(c, 0x002BA5C0, 0x002E257B);  // 002E2576 call 0x002BA5C0
+    Push(c, 0x2B46F0u);  // 002E257B push 0x2B46F0
+    Push(c, 0x835040u);  // 002E2580 push 0x835040
+    CallAt(c, 0x002BA5C0, 0x002E258A);  // 002E2585 call 0x002BA5C0
+    Push(c, 0x2B46A0u);  // 002E258A push 0x2B46A0
+    Push(c, 0x82D640u);  // 002E258F push 0x82D640
+    CallAt(c, 0x002BA5C0, 0x002E2599);  // 002E2594 call 0x002BA5C0
+    c.esp = c.esp + 0x40u;  // 002E2599 add esp, 0x40
+    Push(c, 0x2B4690u);  // 002E259C push 0x2B4690
+    Push(c, 0x835038u);  // 002E25A1 push 0x835038
+    CallAt(c, 0x002BA5C0, 0x002E25AB);  // 002E25A6 call 0x002BA5C0
+    Push(c, 0x2B4680u);  // 002E25AB push 0x2B4680
+    Push(c, 0x82BE38u);  // 002E25B0 push 0x82BE38
+    CallAt(c, 0x002BA5C0, 0x002E25BA);  // 002E25B5 call 0x002BA5C0
+    Push(c, 0x2B4670u);  // 002E25BA push 0x2B4670
+    Push(c, 0x83502Cu);  // 002E25BF push 0x83502C
+    CallAt(c, 0x002BA5C0, 0x002E25C9);  // 002E25C4 call 0x002BA5C0
+    Push(c, 0x2B4660u);  // 002E25C9 push 0x2B4660
+    Push(c, 0x82BE5Cu);  // 002E25CE push 0x82BE5C
+    CallAt(c, 0x002BA5C0, 0x002E25D8);  // 002E25D3 call 0x002BA5C0
+    Push(c, 0x2B4650u);  // 002E25D8 push 0x2B4650
+    Push(c, 0x835020u);  // 002E25DD push 0x835020
+    CallAt(c, 0x002BA5C0, 0x002E25E7);  // 002E25E2 call 0x002BA5C0
+    Push(c, 0x2CD5A0u);  // 002E25E7 push 0x2CD5A0
+    Push(c, 0x835018u);  // 002E25EC push 0x835018
+    CallAt(c, 0x002BA5C0, 0x002E25F6);  // 002E25F1 call 0x002BA5C0
+    Push(c, 0x2CD550u);  // 002E25F6 push 0x2CD550
+    Push(c, 0x835010u);  // 002E25FB push 0x835010
+    CallAt(c, 0x002BA5C0, 0x002E2605);  // 002E2600 call 0x002BA5C0
+    Push(c, 0x2ABEC0u);  // 002E2605 push 0x2ABEC0
+    Push(c, 0x82D654u);  // 002E260A push 0x82D654
+    CallAt(c, 0x002BA5C0, 0x002E2614);  // 002E260F call 0x002BA5C0
+    c.esp = c.esp + 0x40u;  // 002E2614 add esp, 0x40
+    Push(c, 0x2ABEB0u);  // 002E2617 push 0x2ABEB0
+    Push(c, 0x835008u);  // 002E261C push 0x835008
+    CallAt(c, 0x002BA5C0, 0x002E2626);  // 002E2621 call 0x002BA5C0
+    Push(c, 0x2AC0B0u);  // 002E2626 push 0x2AC0B0
+    Push(c, 0x835000u);  // 002E262B push 0x835000
+    CallAt(c, 0x002BA5C0, 0x002E2635);  // 002E2630 call 0x002BA5C0
+    Push(c, 0x2AC060u);  // 002E2635 push 0x2AC060
+    Push(c, 0x834FF8u);  // 002E263A push 0x834FF8
+    CallAt(c, 0x002BA5C0, 0x002E2644);  // 002E263F call 0x002BA5C0
+    Push(c, 0x2C7D90u);  // 002E2644 push 0x2C7D90
+    Push(c, 0x82D610u);  // 002E2649 push 0x82D610
+    CallAt(c, 0x002BA5C0, 0x002E2653);  // 002E264E call 0x002BA5C0
+    Push(c, 0x2C7D40u);  // 002E2653 push 0x2C7D40
+    Push(c, 0x82BED8u);  // 002E2658 push 0x82BED8
+    CallAt(c, 0x002BA5C0, 0x002E2662);  // 002E265D call 0x002BA5C0
+    Push(c, 0x2C7CF0u);  // 002E2662 push 0x2C7CF0
+    Push(c, 0x834FE8u);  // 002E2667 push 0x834FE8
+    CallAt(c, 0x002BA5C0, 0x002E2671);  // 002E266C call 0x002BA5C0
+    Push(c, 0x2C7CA0u);  // 002E2671 push 0x2C7CA0
+    Push(c, 0x834FDCu);  // 002E2676 push 0x834FDC
+    CallAt(c, 0x002BA5C0, 0x002E2680);  // 002E267B call 0x002BA5C0
+    Push(c, 0x2C7C70u);  // 002E2680 push 0x2C7C70
+    Push(c, 0x834FD4u);  // 002E2685 push 0x834FD4
+    CallAt(c, 0x002BA5C0, 0x002E268F);  // 002E268A call 0x002BA5C0
+    c.esp = c.esp + 0x40u;  // 002E268F add esp, 0x40
+    Push(c, 0x2C7C40u);  // 002E2692 push 0x2C7C40
+    Push(c, 0x834FC8u);  // 002E2697 push 0x834FC8
+    CallAt(c, 0x002BA5C0, 0x002E26A1);  // 002E269C call 0x002BA5C0
+    Push(c, 0x2C7BC0u);  // 002E26A1 push 0x2C7BC0
+    Push(c, 0x834FBCu);  // 002E26A6 push 0x834FBC
+    CallAt(c, 0x002BA5C0, 0x002E26B0);  // 002E26AB call 0x002BA5C0
+    Push(c, 0x2B45F0u);  // 002E26B0 push 0x2B45F0
+    Push(c, 0x834FB0u);  // 002E26B5 push 0x834FB0
+    CallAt(c, 0x002BA5C0, 0x002E26BF);  // 002E26BA call 0x002BA5C0
+    Push(c, 0x2DB660u);  // 002E26BF push 0x2DB660
+    Push(c, 0x82D5ACu);  // 002E26C4 push 0x82D5AC
+    CallAt(c, 0x002BA5C0, 0x002E26CE);  // 002E26C9 call 0x002BA5C0
+    Push(c, 0x2BB900u);  // 002E26CE push 0x2BB900
+    Push(c, 0x834F98u);  // 002E26D3 push 0x834F98
+    CallAt(c, 0x002BA5C0, 0x002E26DD);  // 002E26D8 call 0x002BA5C0
+    Push(c, 0x2DB640u);  // 002E26DD push 0x2DB640
+    Push(c, 0x82D5D4u);  // 002E26E2 push 0x82D5D4
+    CallAt(c, 0x002BA5C0, 0x002E26EC);  // 002E26E7 call 0x002BA5C0
+    Push(c, 0x2BB8F0u);  // 002E26EC push 0x2BB8F0
+    Push(c, 0x834F84u);  // 002E26F1 push 0x834F84
+    CallAt(c, 0x002BA5C0, 0x002E26FB);  // 002E26F6 call 0x002BA5C0
+    Push(c, 0x2D58B0u);  // 002E26FB push 0x2D58B0
+    Push(c, 0x82D678u);  // 002E2700 push 0x82D678
+    CallAt(c, 0x002BA5C0, 0x002E270A);  // 002E2705 call 0x002BA5C0
+    c.esp = c.esp + 0x40u;  // 002E270A add esp, 0x40
+    Push(c, 0x2CD500u);  // 002E270D push 0x2CD500
+    Push(c, 0x834F74u);  // 002E2712 push 0x834F74
+    CallAt(c, 0x002BA5C0, 0x002E271C);  // 002E2717 call 0x002BA5C0
+    Push(c, 0x2CD4D0u);  // 002E271C push 0x2CD4D0
+    Push(c, 0x834F64u);  // 002E2721 push 0x834F64
+    CallAt(c, 0x002BA5C0, 0x002E272B);  // 002E2726 call 0x002BA5C0
+    Push(c, 0x2BB8C0u);  // 002E272B push 0x2BB8C0
+    Push(c, 0x834F54u);  // 002E2730 push 0x834F54
+    CallAt(c, 0x002BA5C0, 0x002E273A);  // 002E2735 call 0x002BA5C0
+    Push(c, 0x2BB890u);  // 002E273A push 0x2BB890
+    Push(c, 0x834F44u);  // 002E273F push 0x834F44
+    CallAt(c, 0x002BA5C0, 0x002E2749);  // 002E2744 call 0x002BA5C0
+    Push(c, 0x2BB870u);  // 002E2749 push 0x2BB870
+    Push(c, 0x834F34u);  // 002E274E push 0x834F34
+    CallAt(c, 0x002BA5C0, 0x002E2758);  // 002E2753 call 0x002BA5C0
+    Push(c, 0x2BB840u);  // 002E2758 push 0x2BB840
+    Push(c, 0x82D6CCu);  // 002E275D push 0x82D6CC
+    CallAt(c, 0x002BA5C0, 0x002E2767);  // 002E2762 call 0x002BA5C0
+    Push(c, 0x2BB820u);  // 002E2767 push 0x2BB820
+    Push(c, 0x834F24u);  // 002E276C push 0x834F24
+    CallAt(c, 0x002BA5C0, 0x002E2776);  // 002E2771 call 0x002BA5C0
+    Push(c, 0x2ABE70u);  // 002E2776 push 0x2ABE70
+    Push(c, 0x834F10u);  // 002E277B push 0x834F10
+    CallAt(c, 0x002BA5C0, 0x002E2785);  // 002E2780 call 0x002BA5C0
+    c.esp = c.esp + 0x40u;  // 002E2785 add esp, 0x40
+    Push(c, 0x2ABE60u);  // 002E2788 push 0x2ABE60
+    Push(c, 0x834EFCu);  // 002E278D push 0x834EFC
+    CallAt(c, 0x002BA5C0, 0x002E2797);  // 002E2792 call 0x002BA5C0
+    Push(c, 0x0u);  // 002E2797 push 0x00
+    Push(c, 0x82E098u);  // 002E2799 push 0x82E098
+    Push(c, 0x834EF0u);  // 002E279E push 0x834EF0
+    CallAt(c, 0x0029C2D0, 0x002E27A8);  // 002E27A3 call 0x0029C2D0
+    Push(c, 0x0u);  // 002E27A8 push 0x00
+    Push(c, 0x82E098u);  // 002E27AA push 0x82E098
+    Push(c, 0x834EE0u);  // 002E27AF push 0x834EE0
+    W32(0x929808u, c.eax);  // 002E27B4 mov [0x00929808], eax
+    CallAt(c, 0x0029C2D0, 0x002E27BE);  // 002E27B9 call 0x0029C2D0
+    c.esp = c.esp + 0x20u;  // 002E27BE add esp, 0x20
+    W32(0x935334u, c.eax);  // 002E27C1 mov [0x00935334], eax
+    return Ret(c);  // 002E27C6 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(002E23B0) { decomp::CL_InitInput(ctx); }
