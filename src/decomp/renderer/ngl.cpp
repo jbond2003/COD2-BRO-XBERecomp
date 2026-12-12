@@ -10977,3 +10977,50 @@ DECOMP_FUNC(00078500) { decomp::nglInitMultisample(ctx); }
 DECOMP_FUNC(00079020) { decomp::nglParseDDSPalette(ctx); }
 DECOMP_FUNC(00079950) { decomp::nglDumpSceneMeshes(ctx); }
 DECOMP_FUNC(0007B810) { decomp::nglDumpPrintf(ctx); }
+
+// ---- a2 round 13 ----
+// agent 2, round 13: drafted by tools/decomp/draft.py and reviewed against the game's listing, written register
+// for register (src/decomp/regs.h); checked with made-up cases (tools/decomp/tests/a2_r13.h), autotest.py and in
+// play where reached.
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// nglFreeFileBuffer (00093B90): (buffer): frees a file buffer: physical memory (XPhysicalFree) or the heap (free), by where it was allocated
+void nglFreeFileBuffer(X86Context& c) {
+    c.eax = R32(0x9098DCu);  // 00093B90 mov eax, [0x009098DC]
+    if (c.eax != 0) {  // 00093B97 jz 0x00093B9B
+        return Jump(c, c.eax);  // 00093B99 jmp eax
+    }
+    c.ecx = R32(0x9098C4u);  // 00093B9B mov ecx, [0x009098C4]
+    c.edx = R32(c.esp + 0x4u);  // 00093BA1 mov edx, [esp+0x04]
+    c.eax = R32(c.edx);  // 00093BA5 mov eax, [edx]
+    c.ecx = c.ecx - 1u;  // 00093BA7 dec ecx
+    W32(0x9098C4u, c.ecx);  // 00093BA8 mov [0x009098C4], ecx
+    c.ecx = R32(0x9098ECu);  // 00093BAE mov ecx, [0x009098EC]
+    if (c.ecx != 0) {  // 00093BB6 jz 0x00093BBE
+        W32(c.esp + 0x4u, c.eax);  // 00093BB8 mov [esp+0x04], eax
+        return Jump(c, c.ecx);  // 00093BBC jmp ecx
+    }
+    if (int32_t(c.eax) < 0) {  // 00093BC0 jns 0x00093BC9
+        Push(c, c.eax);  // 00093BC2 push eax
+        CallAt(c, 0x001E76BA, 0x00093BC8);  // 00093BC3 call 0x001E76BA
+        return Ret(c);  // 00093BC8 ret
+    }
+    W32(c.esp + 0x4u, c.eax);  // 00093BC9 mov [esp+0x04], eax
+    goto loc_001F113A;  // 00093BCD jmp 0x001F113A
+loc_001F113A:
+    c.eax = R32(c.esp + 0x4u);  // 001F113A mov eax, [esp+0x04]
+    if (c.eax != 0) {  // 001F1140 jz 0x001F114E
+        c.eax = c.eax & 0xFFFFFFFCu;  // 001F1142 and eax, 0xFFFFFFFC
+        Push(c, R32(c.eax - 0x4u));  // 001F1145 push [eax-0x04]
+        CallAt(c, 0x001F0C69, 0x001F114D);  // 001F1148 call 0x001F0C69
+        c.ecx = Pop(c);  // 001F114D pop ecx
+    }
+    return Ret(c);  // 001F114E ret
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00093B90) { decomp::nglFreeFileBuffer(ctx); }
