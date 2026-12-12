@@ -143,7 +143,7 @@ void XAnim_IsLeaf(X86Context& c) {
         c.eax = 0u;
     }
     c.ecx = R32(c.ecx + 0x8u);
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x38u));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x38u));
     c.edx = 0u;
     SetLow8(c.edx, (uint32_t(R16(c.eax + c.ecx * 1 + 0x20u)) == (c.edx & 0xFFFF)) ? 1u : 0u);
     c.eax = c.edx;
@@ -165,7 +165,7 @@ void XAnim_GetNoteOffset(X86Context& c) {
         c.eax = 0u;
     }
     c.ecx = R32(c.ecx + 0x8u);
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x38u));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x38u));
     c.eax = uint32_t(R16(c.eax + c.ecx * 1 + 0x36u));
     c.eax = c.eax + R32(c.esp + 0x4u);
     return Ret(c);
@@ -178,7 +178,7 @@ void XAnim_GetNumChildren(X86Context& c) {
         c.eax = 0u;
     }
     c.ecx = R32(c.ecx + 0x8u);
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x38u));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x38u));
     c.eax = uint32_t(R16(c.eax + c.ecx * 1 + 0x20u));
     return Ret(c);
 }
@@ -3023,7 +3023,7 @@ void AnimData_GetLooping(X86Context& c) {
         c.eax = 0u;
     }
     c.edx = R32(c.ecx + 0x8u);
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x38u));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x38u));
     c.eax = c.eax + c.edx;
     Push(c, c.edi);
     c.edi = c.eax;
@@ -3060,7 +3060,7 @@ void AnimData_GetName(X86Context& c) {
         c.eax = 0u;
     }
     c.edx = R32(c.ecx + 0x8u);
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x38u));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x38u));
     c.eax = c.eax + c.edx;
     Push(c, c.edi);
     c.edi = c.eax;
@@ -3090,7 +3090,7 @@ void AnimData_GetRate(X86Context& c) {
         c.eax = 0u;
     }
     c.edx = R32(c.ecx + 0x8u);
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x38u));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x38u));
     c.eax = c.eax + c.edx;
     Push(c, c.edi);
     c.edi = c.eax;

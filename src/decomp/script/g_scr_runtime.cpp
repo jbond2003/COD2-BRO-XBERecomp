@@ -12283,7 +12283,7 @@ void DynArray_Erase28(X86Context& c) {
     c.ebx = c.ecx;  // 001E4881 mov ebx, ecx
     c.eax = R32(c.ebx + 0x8u);  // 001E4883 mov eax, [ebx+0x08]
     c.ecx = R32(c.ebx);  // 001E4886 mov ecx, [ebx]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x1Cu));  // 001E4888 imul eax, eax, 0x1C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x1Cu));  // 001E4888 imul eax, eax, 0x1C
     c.eax = c.eax + c.ecx;  // 001E488B add eax, ecx
     c.ecx = R32(c.esp + 0x8u);  // 001E488D mov ecx, [esp+0x08]
     if (c.ecx == c.eax) goto loc_001E48EC;  // 001E4893 jz 0x001E48EC
@@ -12973,7 +12973,7 @@ void DynArray_Alloc28(X86Context& c) {
     Push(c, c.esi);  // 001E58B7 push esi
     Push(c, c.edi);  // 001E58B8 push edi
     c.edi = R32(c.esp + 0x20u);  // 001E58B9 mov edi, [esp+0x20]
-    c.edi = uint32_t(int32_t(c.edi) * int32_t(0x1Cu));  // 001E58BD imul edi, edi, 0x1C
+    c.edi = uint32_t(uint32_t(c.edi) * uint32_t(0x1Cu));  // 001E58BD imul edi, edi, 0x1C
     Push(c, 0x4u);  // 001E58C0 push 0x04
     Push(c, c.edi);  // 001E58C2 push edi
     CallAt(c, 0x002FB3D0, 0x001E58C8);  // 001E58C3 call 0x002FB3D0

@@ -2262,7 +2262,7 @@ loc_003114B1:
     c.eax = R32(c.edi);  // 00311502 mov eax, [edi]
     if (R32(c.esi + 0x10u) == c.eax) goto loc_00311591;  // 00311507 jz 0x00311591
     c.ecx = R32(c.edi + 0x90u);  // 0031150D mov ecx, [edi+0x90]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0xC4u));  // 00311513 imul eax, eax, 0xC4
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0xC4u));  // 00311513 imul eax, eax, 0xC4
     if (uint32_t(R8(c.ecx)) != 0x0u) {  // 0031151C jz 0x0031153B
         c.edx = R32(c.eax + 0x976038u);  // 0031151E mov edx, [eax+0x976038]
         c.eax = R32(c.eax + 0x976034u);  // 00311524 mov eax, [eax+0x976034]
