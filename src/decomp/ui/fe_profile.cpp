@@ -1528,3 +1528,76 @@ void UI_ShowProfileDialog(X86Context& c) {
 }  // namespace decomp
 
 DECOMP_FUNC(003352D0) { decomp::UI_ShowProfileDialog(ctx); }
+
+// ---- a3 round 7 ----
+// Agent 3, round 7: game functions of 0x209000-0x373400 (Live and voice, streaming and file system, loading screens, menus, actors, doors, ragdolls, renderer and client init).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n7.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// ProfileSave_OnProfilesRead (0033A490): the profiles read (the save object in the argument, ret 4): each of the four profiles (pointers from +0x11c0) copied (0xf3 words) to +0x28c and its version checked (Save_CheckVersion) into +0x11e7; +0x11e5 cleared; then the open menu told (ProfileMenu_OnProfilesRead when menu 0xf is up, else the autosave menu's AutosaveMenu_OnProfilesRead)
+void ProfileSave_OnProfilesRead(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ecx);  // 0033A490 push ecx
+    c.eax = R32(c.esp + 0x8u);  // 0033A491 mov eax, [esp+0x08]
+    Push(c, c.ebx);  // 0033A495 push ebx
+    Push(c, c.ebp);  // 0033A496 push ebp
+    c.ebx = 0u;  // 0033A497 xor ebx, ebx
+    c.ebp = c.eax + 0x28Cu;  // 0033A499 lea ebp, [eax+0x28C]
+    c.eax = c.eax + 0x11C0u;  // 0033A49F add eax, 0x11C0
+    Push(c, c.esi);  // 0033A4A4 push esi
+    W32(c.esp + 0xCu, c.eax);  // 0033A4A5 mov [esp+0x0C], eax
+    Push(c, c.edi);  // 0033A4A9 push edi
+    c.ebx = c.ebx;  // 0033A4AA lea ebx, [ebx]
+loc_0033A4B0:
+    c.eax = R32(c.esp + 0x10u);  // 0033A4B0 mov eax, [esp+0x10]
+    c.esi = R32(c.eax);  // 0033A4B4 mov esi, [eax]
+    c.ecx = 0xF3u;  // 0033A4B6 mov ecx, 0xF3
+    c.edi = c.ebp;  // 0033A4BB mov edi, ebp
+    x86_rep_movs(c, kernel::g_base, 4);  // 0033A4BD rep movsd
+    c.edi = c.ebp;  // 0033A4BF mov edi, ebp
+    CallAt(c, 0x0030C240, 0x0033A4C6);  // 0033A4C1 call 0x0030C240
+    c.ecx = R32(c.esp + 0x18u);  // 0033A4C6 mov ecx, [esp+0x18]
+    c.edx = R32(c.esp + 0x10u);  // 0033A4CA mov edx, [esp+0x10]
+    W8(c.ecx + c.ebx * 1 + 0x11E7u, uint8_t((c.eax & 0xFF)));  // 0033A4CE mov byte ptr [ecx+ebx*1+0x11E7], al
+    c.ebx = c.ebx + 1u;  // 0033A4D5 inc ebx
+    c.edx = c.edx + 0x4u;  // 0033A4D6 add edx, 0x04
+    c.ebp = c.ebp + 0x3CCu;  // 0033A4D9 add ebp, 0x3CC
+    ua = c.ebx; ub = 0x4u;
+    W32(c.esp + 0x10u, c.edx);  // 0033A4E2 mov [esp+0x10], edx
+    if (int32_t(ua) < int32_t(ub)) goto loc_0033A4B0;  // 0033A4E6 jl 0x0033A4B0
+    c.edx = c.ecx;  // 0033A4E8 mov edx, ecx
+    W8(c.edx + 0x11E5u, uint8_t(0x0u));  // 0033A4EA mov byte ptr [edx+0x11E5], 0x00
+    c.eax = R32(0x95F8F8u);  // 0033A4F1 mov eax, [0x0095F8F8]
+    ua = c.eax;
+    c.edi = Pop(c);  // 0033A4F8 pop edi
+    c.esi = Pop(c);  // 0033A4F9 pop esi
+    if (ua != 0) {  // 0033A4FA jz 0x0033A516
+        if (R32(c.eax + 0xCu) != 0xFu) goto loc_0033A527;  // 0033A500 jnz 0x0033A527
+        c.eax = R32(c.eax + 0x4u);  // 0033A502 mov eax, [eax+0x04]
+        c.ecx = R32(c.eax + 0x3Cu);  // 0033A505 mov ecx, [eax+0x3C]
+        c.ebp = Pop(c);  // 0033A508 pop ebp
+        c.ebx = Pop(c);  // 0033A509 pop ebx
+        c.esp = c.esp + 0x4u;  // 0033A50A add esp, 0x04
+        W32(c.esp + 0x4u, c.ecx);  // 0033A50D mov [esp+0x04], ecx
+        return Jump(c, 0x0033A2A0);  // 0033A511 jmp 0x0033A2A0
+    }
+    c.edx = R32(0x95F8FCu);  // 0033A516 mov edx, [0x0095F8FC]
+    c.eax = R32(c.edx + 0x4u);  // 0033A51C mov eax, [edx+0x04]
+    c.ebx = R32(c.eax + 0x1Cu);  // 0033A51F mov ebx, [eax+0x1C]
+    CallAt(c, 0x003381C0, 0x0033A527);  // 0033A522 call 0x003381C0
+loc_0033A527:
+    c.ebp = Pop(c);  // 0033A527 pop ebp
+    c.ebx = Pop(c);  // 0033A528 pop ebx
+    c.ecx = Pop(c);  // 0033A529 pop ecx
+    return Ret(c, 0x4);  // 0033A52A ret 0x04
+}
+}  // namespace decomp
+
+DECOMP_FUNC(0033A490) { decomp::ProfileSave_OnProfilesRead(ctx); }

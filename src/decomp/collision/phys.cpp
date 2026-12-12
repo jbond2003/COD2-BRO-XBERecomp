@@ -20074,3 +20074,170 @@ void Ragdoll_BodyMatrixFromBone(X86Context& c) {
 }  // namespace decomp
 
 DECOMP_FUNC(0022CA00) { decomp::Ragdoll_BodyMatrixFromBone(ctx); }
+
+// ---- a3 round 7 ----
+// Agent 3, round 7: game functions of 0x209000-0x373400 (Live and voice, streaming and file system, loading screens, menus, actors, doors, ragdolls, renderer and client init).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n7.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// RagdollDef_RemoveBody (00225250): the first ragdoll body def (0x8dfdd0, count 0x8dfdd4, 96 bytes) whose +0x54 is ebx freed (+0x54 set to -1), and every def whose next (+0x58) was ebx given the freed one's next
+void RagdollDef_RemoveBody(X86Context& c) {
+    Push(c, c.esi);  // 00225250 push esi
+    c.esi = R32(0x8DFDD4u);  // 00225251 mov esi, [0x008DFDD4]
+    c.eax = c.eax | 0xFFFFFFFFu;  // 00225257 or eax, 0xFFFFFFFF
+    c.ecx = 0u;  // 0022525A xor ecx, ecx
+    if (int32_t(c.esi) <= 0) goto loc_002252D3;  // 0022525E jle 0x002252D3
+    Push(c, c.edi);  // 00225260 push edi
+    c.edi = R32(0x8DFDD0u);  // 00225261 mov edi, [0x008DFDD0]
+    c.edx = c.edi + 0x54u;  // 00225267 lea edx, [edi+0x54]
+    c.ebx = c.ebx;  // 0022526A lea ebx, [ebx]
+loc_00225270:
+    if (c.eax == 0xFFFFFFFFu) {  // 00225273 jnz 0x00225287
+        if (R32(c.edx) == c.ebx) c.eax = c.ecx;  // 00225275 cmp [edx], ebx; 00225277 cmovz eax, ecx
+        c.ecx = c.ecx + 1u;  // 0022527A inc ecx
+        c.edx = c.edx + 0x60u;  // 0022527B add edx, 0x60
+        if (int32_t(c.ecx) < int32_t(c.esi)) goto loc_00225270;  // 00225280 jl 0x00225270
+        if (c.eax == 0xFFFFFFFFu) goto loc_002252D2;  // 00225285 jz 0x002252D2
+    }
+    c.eax = c.eax + c.eax * 2;  // 00225287 lea eax, [eax+eax*2]
+    c.eax = c.eax << 5u;  // 0022528A shl eax, 0x05
+    W32(c.eax + c.edi * 1 + 0x54u, 0xFFFFFFFFu);  // 0022528D mov dword ptr [eax+edi*1+0x54], 0xFFFFFFFF
+    c.ecx = R32(0x8DFDD4u);  // 00225295 mov ecx, [0x008DFDD4]
+    c.esi = 0u;  // 0022529B xor esi, esi
+    if (int32_t(c.ecx) <= 0) goto loc_002252D2;  // 0022529F jle 0x002252D2
+    c.edx = R32(0x8DFDD0u);  // 002252A1 mov edx, [0x008DFDD0]
+    c.ecx = 0u;  // 002252A7 xor ecx, ecx
+    c.esp = c.esp;  // 002252A9 lea esp, [esp]
+loc_002252B0:
+    if (R32(c.ecx + c.edx * 1 + 0x58u) == c.ebx) {  // 002252B4 jnz 0x002252C4
+        c.edi = R32(c.eax + c.edx * 1 + 0x58u);  // 002252B6 mov edi, [eax+edx*1+0x58]
+        W32(c.ecx + c.edx * 1 + 0x58u, c.edi);  // 002252BA mov [ecx+edx*1+0x58], edi
+        c.edx = R32(0x8DFDD0u);  // 002252BE mov edx, [0x008DFDD0]
+    }
+    c.edi = R32(0x8DFDD4u);  // 002252C4 mov edi, [0x008DFDD4]
+    c.esi = c.esi + 1u;  // 002252CA inc esi
+    c.ecx = c.ecx + 0x60u;  // 002252CB add ecx, 0x60
+    if (int32_t(c.esi) < int32_t(c.edi)) goto loc_002252B0;  // 002252D0 jl 0x002252B0
+loc_002252D2:
+    c.edi = Pop(c);  // 002252D2 pop edi
+loc_002252D3:
+    c.esi = Pop(c);  // 002252D3 pop esi
+    return Ret(c);  // 002252D4 ret
+}
+
+// PhysLaunch_ImpactClass (00225480): the impact class (0 .. 9) G_PhysicsLaunch uses for its launch kind eax (0 .. 18, through the byte table 0x2254f4 and a jump table); 0 above 18
+void PhysLaunch_ImpactClass(X86Context& c) {
+    if (c.eax > 0x12u) goto loc_002254C9;  // 00225483 jnbe 0x002254C9
+    c.eax = uint32_t(R8(c.eax + 0x2254F4u));  // 00225485 movzx eax, byte ptr [eax+0x2254F4]
+    switch (R32(c.eax * 4 + 0x2254CCu)) {  // 0022548C jmp [eax*4+0x2254CC]
+    case 0x2254C9u: goto loc_002254C9;
+    case 0x225493u: goto loc_00225493;
+    case 0x225499u: goto loc_00225499;
+    case 0x22549Fu: goto loc_0022549F;
+    case 0x2254A5u: goto loc_002254A5;
+    case 0x2254ABu: goto loc_002254AB;
+    case 0x2254B1u: goto loc_002254B1;
+    case 0x2254B7u: goto loc_002254B7;
+    case 0x2254BDu: goto loc_002254BD;
+    case 0x2254C3u: goto loc_002254C3;
+    default: return Jump(c, R32(c.eax * 4 + 0x2254CCu));
+    }
+loc_00225493:
+    c.eax = 0x1u;  // 00225493 mov eax, 0x01
+    return Ret(c);  // 00225498 ret
+loc_00225499:
+    c.eax = 0x4u;  // 00225499 mov eax, 0x04
+    return Ret(c);  // 0022549E ret
+loc_0022549F:
+    c.eax = 0x2u;  // 0022549F mov eax, 0x02
+    return Ret(c);  // 002254A4 ret
+loc_002254A5:
+    c.eax = 0x5u;  // 002254A5 mov eax, 0x05
+    return Ret(c);  // 002254AA ret
+loc_002254AB:
+    c.eax = 0x3u;  // 002254AB mov eax, 0x03
+    return Ret(c);  // 002254B0 ret
+loc_002254B1:
+    c.eax = 0x8u;  // 002254B1 mov eax, 0x08
+    return Ret(c);  // 002254B6 ret
+loc_002254B7:
+    c.eax = 0x6u;  // 002254B7 mov eax, 0x06
+    return Ret(c);  // 002254BC ret
+loc_002254BD:
+    c.eax = 0x9u;  // 002254BD mov eax, 0x09
+    return Ret(c);  // 002254C2 ret
+loc_002254C3:
+    c.eax = 0x7u;  // 002254C3 mov eax, 0x07
+    return Ret(c);  // 002254C8 ret
+loc_002254C9:
+    c.eax = 0u;  // 002254C9 xor eax, eax
+    return Ret(c);  // 002254CB ret
+}
+
+// PhysRagdoll_Build (00231860): a ragdoll (the first argument) built for the entity in the second: its matrix (G_GetEntityMatrix), 90 bone matrices constructed (0x1b920) and saved (PhysRagdoll_SaveBoneMatrices), its body (0x227bd0), the model's base pose (DObj_CalcBasePose), the bone offsets and body defs; runs on into the rest (0x231900)
+void PhysRagdoll_Build(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ebp);  // 00231860 push ebp
+    c.ebp = c.esp;  // 00231861 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 00231863 and esp, 0xFFFFFFF0
+    c.eax = 0x1E34u;  // 00231866 mov eax, 0x1E34
+    CallAt(c, 0x001F0FB0, 0x00231870);  // 0023186B call 0x001F0FB0
+    Push(c, c.ebx);  // 00231870 push ebx
+    c.ebx = R32(c.ebp + 0xCu);  // 00231871 mov ebx, [ebp+0x0C]
+    Push(c, c.esi);  // 00231874 push esi
+    Push(c, c.edi);  // 00231875 push edi
+    c.eax = c.esp + 0x290u;  // 00231876 lea eax, [esp+0x290]
+    Push(c, c.eax);  // 0023187D push eax
+    Push(c, c.ebx);  // 0023187E push ebx
+    CallAt(c, 0x002DE120, 0x00231884);  // 0023187F call 0x002DE120
+    c.edi = R32(c.ebp + 0x8u);  // 00231884 mov edi, [ebp+0x08]
+    W32(c.edi + 0x1010u, c.ebx);  // 00231887 mov [edi+0x1010], ebx
+    c.esi = c.esp + 0x7C0u;  // 0023188D lea esi, [esp+0x7C0]
+    W32(c.esp + 0x1Cu, 0x5Au);  // 00231894 mov dword ptr [esp+0x1C], 0x5A
+    c.esp = c.esp;  // 0023189C lea esp, [esp]
+loc_002318A0:
+    Push(c, 0x1B920u);  // 002318A0 push 0x1B920
+    Push(c, 0x3u);  // 002318A5 push 0x03
+    Push(c, 0x10u);  // 002318A7 push 0x10
+    Push(c, c.esi);  // 002318A9 push esi
+    CallAt(c, 0x00011240, 0x002318AF);  // 002318AA call 0x00011240
+    c.eax = R32(c.esp + 0x1Cu);  // 002318AF mov eax, [esp+0x1C]
+    c.esi = c.esi + 0x40u;  // 002318B3 add esi, 0x40
+    c.eax = c.eax - 1u;  // 002318B6 dec eax
+    ua = c.eax;
+    W32(c.esp + 0x1Cu, c.eax);  // 002318B7 mov [esp+0x1C], eax
+    if (ua != 0) goto loc_002318A0;  // 002318BB jnz 0x002318A0
+    c.ecx = c.esp + 0x7C0u;  // 002318BD lea ecx, [esp+0x7C0]
+    Push(c, c.ecx);  // 002318C4 push ecx
+    Push(c, c.ebx);  // 002318C5 push ebx
+    CallAt(c, 0x00225A90, 0x002318CB);  // 002318C6 call 0x00225A90
+    c.esp = c.esp + 0x8u;  // 002318CB add esp, 0x08
+    c.eax = c.edi + 0x4B0u;  // 002318CE lea eax, [edi+0x4B0]
+    Push(c, c.ebx);  // 002318D4 push ebx
+    Push(c, c.eax);  // 002318D5 push eax
+    CallAt(c, 0x00227BD0, 0x002318DB);  // 002318D6 call 0x00227BD0
+    c.edx = R32(c.ebx + 0x22Cu);  // 002318DB mov edx, [ebx+0x22C]
+    Push(c, c.edx);  // 002318E1 push edx
+    CallAt(c, 0x00240F00, 0x002318E7);  // 002318E2 call 0x00240F00
+    c.esp = c.esp + 0x4u;  // 002318E7 add esp, 0x04
+    Push(c, c.ebx);  // 002318EA push ebx
+    CallAt(c, 0x00228460, 0x002318F0);  // 002318EB call 0x00228460
+    Push(c, c.ebx);  // 002318F0 push ebx
+    CallAt(c, 0x0022EBE0, 0x002318F6);  // 002318F1 call 0x0022EBE0
+    c.eax = R32(c.edi + 0x1D30u);  // 002318F6 mov eax, [edi+0x1D30]
+    c.esp = c.esp + 0x4u;  // 002318FC add esp, 0x04
+    Push(c, c.eax);  // 002318FF push eax
+    return Jump(c, 0x00231900);  // 002318FF runs on into 00231900
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00225250) { decomp::RagdollDef_RemoveBody(ctx); }
+DECOMP_FUNC(00225480) { decomp::PhysLaunch_ImpactClass(ctx); }
+DECOMP_FUNC(00231860) { decomp::PhysRagdoll_Build(ctx); }

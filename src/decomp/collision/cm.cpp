@@ -12217,3 +12217,73 @@ loc_002D1973:
 }  // namespace decomp
 
 DECOMP_FUNC(002D14B0) { decomp::CM_SegmentMeshTriangleHit(ctx); }
+
+// ---- a3 round 7 ----
+// Agent 3, round 7: game functions of 0x209000-0x373400 (Live and voice, streaming and file system, loading screens, menus, actors, doors, ragdolls, renderer and client init).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n7.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// Loc_LoadStringFileOrSte (002E0440): a localized string file eax loaded (Loc_LoadStringFile, ebx the table); when it is missing and its name has a 4-character extension, the name with .ste in its place loaded instead (as a binary file, 1)
+void Loc_LoadStringFileOrSte(X86Context& c) {
+    c.esp = c.esp - 0x80u;  // 002E0440 sub esp, 0x80
+    Push(c, c.esi);  // 002E0446 push esi
+    Push(c, c.edi);  // 002E0447 push edi
+    c.esi = c.eax;  // 002E0448 mov esi, eax
+    Push(c, 0x0u);  // 002E044A push 0x00
+    Push(c, c.ebx);  // 002E044C push ebx
+    c.ecx = c.esi;  // 002E044D mov ecx, esi
+    CallAt(c, 0x002D8850, 0x002E0454);  // 002E044F call 0x002D8850
+    c.edi = c.eax;  // 002E0454 mov edi, eax
+    c.esp = c.esp + 0x8u;  // 002E0456 add esp, 0x08
+    if (c.edi != 0) goto loc_002E04C7;  // 002E045B jnz 0x002E04C7
+    Push(c, 0x7Fu);  // 002E045D push 0x7F
+    c.eax = c.esp + 0xCu;  // 002E045F lea eax, [esp+0x0C]
+    Push(c, c.esi);  // 002E0463 push esi
+    Push(c, c.eax);  // 002E0464 push eax
+    CallAt(c, 0x001EED80, 0x002E046A);  // 002E0465 call 0x001EED80
+    c.ecx = c.esp + 0x14u;  // 002E046A lea ecx, [esp+0x14]
+    Push(c, 0x2Eu);  // 002E046E push 0x2E
+    Push(c, c.ecx);  // 002E0470 push ecx
+    W8(c.esp + 0x9Bu, uint8_t(0x0u));  // 002E0471 mov byte ptr [esp+0x9B], 0x00
+    CallAt(c, 0x001EFD40, 0x002E047E);  // 002E0479 call 0x001EFD40
+    c.esp = c.esp + 0x14u;  // 002E047E add esp, 0x14
+    if (c.eax == 0) goto loc_002E04C7;  // 002E0483 jz 0x002E04C7
+    c.ecx = c.eax;  // 002E0485 mov ecx, eax
+    c.esi = c.ecx + 0x1u;  // 002E0487 lea esi, [ecx+0x01]
+    c.ebx = c.ebx;  // 002E048A lea ebx, [ebx]
+loc_002E0490:
+    SetLow8(c.edx, uint32_t(R8(c.ecx)));  // 002E0490 mov dl, byte ptr [ecx]
+    c.ecx = c.ecx + 1u;  // 002E0492 inc ecx
+    if ((c.edx & 0xFF) != 0) goto loc_002E0490;  // 002E0495 jnz 0x002E0490
+    c.ecx = c.ecx - c.esi;  // 002E0497 sub ecx, esi
+    if (c.ecx != 0x4u) goto loc_002E04C7;  // 002E049C jnz 0x002E04C7
+    c.edx = R32(0x833224u);  // 002E049E mov edx, [0x00833224]
+    W32(c.eax, c.edx);  // 002E04A4 mov [eax], edx
+    SetLow8(c.ecx, uint32_t(R8(0x833228u)));  // 002E04A6 mov cl, byte ptr [0x00833228]
+    W8(c.eax + 0x4u, uint8_t((c.ecx & 0xFF)));  // 002E04AC mov byte ptr [eax+0x04], cl
+    Push(c, 0x1u);  // 002E04AF push 0x01
+    Push(c, c.ebx);  // 002E04B1 push ebx
+    c.ecx = c.esp + 0x10u;  // 002E04B2 lea ecx, [esp+0x10]
+    CallAt(c, 0x002D8850, 0x002E04BB);  // 002E04B6 call 0x002D8850
+    c.esp = c.esp + 0x8u;  // 002E04BB add esp, 0x08
+    c.edi = Pop(c);  // 002E04BE pop edi
+    c.esi = Pop(c);  // 002E04BF pop esi
+    c.esp = c.esp + 0x80u;  // 002E04C0 add esp, 0x80
+    return Ret(c);  // 002E04C6 ret
+loc_002E04C7:
+    c.eax = c.edi;  // 002E04C7 mov eax, edi
+    c.edi = Pop(c);  // 002E04C9 pop edi
+    c.esi = Pop(c);  // 002E04CA pop esi
+    c.esp = c.esp + 0x80u;  // 002E04CB add esp, 0x80
+    return Ret(c);  // 002E04D1 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(002E0440) { decomp::Loc_LoadStringFileOrSte(ctx); }

@@ -3772,3 +3772,85 @@ loc_002CF05D:
 }  // namespace decomp
 
 DECOMP_FUNC(002CEDE0) { decomp::Matrix_Orthonormalize(ctx); }
+
+// ---- a3 round 7 ----
+// Agent 3, round 7: game functions of 0x209000-0x373400 (Live and voice, streaming and file system, loading screens, menus, actors, doors, ragdolls, renderer and client init).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n7.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// Path_FindZoneBlockIndex (002C0C50): the index of a zone (found by name, Pak_FindZoneByName, from the second argument) among the path data blocks of the first argument's +0x194 (+0xc names at +0x18, an inline strcmp with the zone's name +0x20); -1 when the zone or the name is not found (ret 8)
+void Path_FindZoneBlockIndex(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(0x95F640u);  // 002C0C50 mov eax, [0x0095F640]
+    Push(c, c.eax);  // 002C0C55 push eax
+    c.eax = R32(c.esp + 0xCu);  // 002C0C56 mov eax, [esp+0x0C]
+    CallAt(c, 0x0028F5C0, 0x002C0C5F);  // 002C0C5A call 0x0028F5C0
+    if (c.eax == 0) {  // 002C0C61 jnz 0x002C0C69
+        c.eax = c.eax | 0xFFFFFFFFu;  // 002C0C63 or eax, 0xFFFFFFFF
+        return Ret(c, 0x8);  // 002C0C66 ret 0x08
+    }
+    c.ecx = R32(c.esp + 0x4u);  // 002C0C69 mov ecx, [esp+0x04]
+    c.ecx = R32(c.ecx + 0x194u);  // 002C0C6D mov ecx, [ecx+0x194]
+    Push(c, c.ebx);  // 002C0C73 push ebx
+    c.ebx = R32(c.ecx + 0xCu);  // 002C0C74 mov ebx, [ecx+0x0C]
+    Push(c, c.ebp);  // 002C0C77 push ebp
+    Push(c, c.esi);  // 002C0C78 push esi
+    c.ebp = 0u;  // 002C0C79 xor ebp, ebp
+    ua = c.ebx;
+    Push(c, c.edi);  // 002C0C7D push edi
+    if (int32_t(ua) <= 0) goto loc_002C0CCB;  // 002C0C7E jle 0x002C0CCB
+    c.edx = R32(c.eax + 0x20u);  // 002C0C80 mov edx, [eax+0x20]
+    c.edi = R32(c.ecx + 0x18u);  // 002C0C83 mov edi, [ecx+0x18]
+    W32(c.esp + 0x18u, c.edx);  // 002C0C86 mov [esp+0x18], edx
+    c.ebx = c.ebx;  // 002C0C8A lea ebx, [ebx]
+loc_002C0C90:
+    c.esi = R32(c.esp + 0x18u);  // 002C0C90 mov esi, [esp+0x18]
+    c.ecx = R32(c.edi);  // 002C0C94 mov ecx, [edi]
+loc_002C0C96:
+    SetLow8(c.eax, uint32_t(R8(c.ecx)));  // 002C0C96 mov al, byte ptr [ecx]
+    SetLow8(c.edx, (c.eax & 0xFF));  // 002C0C98 mov dl, al
+    ua = (c.eax & 0xFF); ub = uint32_t(R8(c.esi));  // 002C0C9A cmp al, [esi]
+    if (ua != ub) goto loc_002C0CBA;  // 002C0C9C jnz 0x002C0CBA
+    if ((c.edx & 0xFF) != 0) {  // 002C0CA0 jz 0x002C0CB6
+        SetLow8(c.eax, uint32_t(R8(c.ecx + 0x1u)));  // 002C0CA2 mov al, byte ptr [ecx+0x01]
+        SetLow8(c.edx, (c.eax & 0xFF));  // 002C0CA5 mov dl, al
+        ua = (c.eax & 0xFF); ub = uint32_t(R8(c.esi + 0x1u));  // 002C0CA7 cmp al, [esi+0x01]
+        if (ua != ub) goto loc_002C0CBA;  // 002C0CAA jnz 0x002C0CBA
+        c.ecx = c.ecx + 0x2u;  // 002C0CAC add ecx, 0x02
+        c.esi = c.esi + 0x2u;  // 002C0CAF add esi, 0x02
+        if ((c.edx & 0xFF) != 0) goto loc_002C0C96;  // 002C0CB4 jnz 0x002C0C96
+    }
+    c.ecx = 0u;  // 002C0CB6 xor ecx, ecx
+    goto loc_002C0CBF;  // 002C0CB8 jmp 0x002C0CBF
+loc_002C0CBA:
+    c.ecx = (ua < ub) ? 0xFFFFFFFFu : 1u;  // 002C0CBA sbb ecx, ecx; 002C0CBC sbb ecx, 0xFFFFFFFF (the strcmp's -1 or 1)
+loc_002C0CBF:
+    if (c.ecx == 0) goto loc_002C0CD5;  // 002C0CC1 jz 0x002C0CD5
+    c.ebp = c.ebp + 1u;  // 002C0CC3 inc ebp
+    c.edi = c.edi + 0x4u;  // 002C0CC4 add edi, 0x04
+    if (int32_t(c.ebp) < int32_t(c.ebx)) goto loc_002C0C90;  // 002C0CC9 jl 0x002C0C90
+loc_002C0CCB:
+    c.edi = Pop(c);  // 002C0CCB pop edi
+    c.esi = Pop(c);  // 002C0CCC pop esi
+    c.ebp = Pop(c);  // 002C0CCD pop ebp
+    c.eax = c.eax | 0xFFFFFFFFu;  // 002C0CCE or eax, 0xFFFFFFFF
+    c.ebx = Pop(c);  // 002C0CD1 pop ebx
+    return Ret(c, 0x8);  // 002C0CD2 ret 0x08
+loc_002C0CD5:
+    c.edi = Pop(c);  // 002C0CD5 pop edi
+    c.esi = Pop(c);  // 002C0CD6 pop esi
+    c.eax = c.ebp;  // 002C0CD7 mov eax, ebp
+    c.ebp = Pop(c);  // 002C0CD9 pop ebp
+    c.ebx = Pop(c);  // 002C0CDA pop ebx
+    return Ret(c, 0x8);  // 002C0CDB ret 0x08
+}
+}  // namespace decomp
+
+DECOMP_FUNC(002C0C50) { decomp::Path_FindZoneBlockIndex(ctx); }

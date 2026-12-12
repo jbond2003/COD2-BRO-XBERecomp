@@ -1757,3 +1757,63 @@ loc_00297920:
 }  // namespace
 DECOMP_FUNC(00297890) { decomp::Vec3_Length(ctx); }
 DECOMP_FUNC(002978E0) { decomp::Math_AcosClamped(ctx); }
+
+// ---- a3 round 7 ----
+// Agent 3, round 7: game functions of 0x209000-0x373400 (Live and voice, streaming and file system, loading screens, menus, actors, doors, ragdolls, renderer and client init).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n7.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// VM_Clear (002AF280): the VM table (0x927c38, three 0x8c-byte entries) cleared (Com_Memset32 of 0x23 words, then the tail bytes the game's inline memset writes) and the VM count 0x95f514 zeroed
+void VM_Clear(X86Context& c) {
+    Push(c, c.ebp);  // 002AF280 push ebp
+    c.ebp = c.esp;  // 002AF281 mov ebp, esp
+    c.esp = c.esp - 0xCu;  // 002AF283 sub esp, 0x0C
+    Push(c, c.ebx);  // 002AF286 push ebx
+    Push(c, c.esi);  // 002AF287 push esi
+    W32(c.ebp - 0xCu, 0x8Cu);  // 002AF288 mov dword ptr [ebp-0x0C], 0x8C
+    W32(c.ebp - 0x4u, 0x0u);  // 002AF28F mov dword ptr [ebp-0x04], 0x00
+    c.esi = 0x927C38u;  // 002AF296 mov esi, 0x927C38
+    goto loc_002AF2A0;  // 002AF29B jmp 0x002AF2A0
+loc_002AF2A0:
+    Push(c, 0x23u);  // 002AF2A0 push 0x23
+    Push(c, 0x0u);  // 002AF2A2 push 0x00
+    Push(c, c.esi);  // 002AF2A4 push esi
+    W32(c.ebp - 0x8u, c.esi);  // 002AF2A5 mov [ebp-0x08], esi
+    CallAt(c, 0x00293BE0, 0x002AF2AD);  // 002AF2A8 call 0x00293BE0
+    c.esp = c.esp + 0xCu;  // 002AF2AD add esp, 0x0C
+    c.ecx = R32(c.ebp - 0xCu);  // 002AF2B0 mov ecx, [ebp-0x0C]
+    c.eax = c.ecx;  // 002AF2B3 mov eax, ecx
+    c.ecx = c.ecx & 0x3u;  // 002AF2B5 and ecx, 0x03
+    if (c.ecx == 0) goto loc_002AF2DE;  // 002AF2B8 jz 0x002AF2DE
+    c.eax = c.eax & 0xFFFFFFFCu;  // 002AF2BA and eax, 0xFFFFFFFC
+    c.ebx = R32(c.ebp - 0x8u);  // 002AF2BD mov ebx, [ebp-0x08]
+    c.ebx = c.ebx + c.eax;  // 002AF2C0 add ebx, eax
+    c.eax = R32(c.ebp - 0x4u);  // 002AF2C2 mov eax, [ebp-0x04]
+    if (int32_t(c.ecx) >= int32_t(0x2u)) {  // 002AF2C8 jl 0x002AF2D7
+        W16(c.ebx, uint16_t((c.eax & 0xFFFF)));  // 002AF2CA mov word ptr [ebx], ax
+        if (c.ecx == 0x2u) goto loc_002AF2DE;  // 002AF2D0 jz 0x002AF2DE
+        W8(c.ebx + 0x2u, uint8_t((c.eax & 0xFF)));  // 002AF2D2 mov byte ptr [ebx+0x02], al
+        goto loc_002AF2DE;  // 002AF2D5 jmp 0x002AF2DE
+    }
+    if (c.ecx == 0x0u) goto loc_002AF2DE;  // 002AF2DA jz 0x002AF2DE
+    W8(c.ebx, uint8_t((c.eax & 0xFF)));  // 002AF2DC mov byte ptr [ebx], al
+loc_002AF2DE:
+    c.esi = c.esi + 0x8Cu;  // 002AF2DE add esi, 0x8C
+    if (int32_t(c.esi) < int32_t(0x927DDCu)) goto loc_002AF2A0;  // 002AF2EA jl 0x002AF2A0
+    c.esi = Pop(c);  // 002AF2EC pop esi
+    W32(0x95F514u, 0x0u);  // 002AF2ED mov dword ptr [0x0095F514], 0x00
+    c.ebx = Pop(c);  // 002AF2F7 pop ebx
+    c.esp = c.ebp;  // 002AF2F8 mov esp, ebp
+    c.ebp = Pop(c);  // 002AF2FA pop ebp
+    return Ret(c);  // 002AF2FB ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(002AF280) { decomp::VM_Clear(ctx); }

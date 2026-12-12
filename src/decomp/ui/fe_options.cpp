@@ -1761,3 +1761,42 @@ void AdvancedOptionsMenu_LoadSettings(X86Context& c) {
 }  // namespace decomp
 
 DECOMP_FUNC(003291A0) { decomp::AdvancedOptionsMenu_LoadSettings(ctx); }
+
+// ---- a3 round 7 ----
+// Agent 3, round 7: game functions of 0x209000-0x373400 (Live and voice, streaming and file system, loading screens, menus, actors, doors, ragdolls, renderer and client init).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n7.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// FE_AspectOptionToggle (00313900): the aspect option item esi selected (unless locked, +0x22): its 16:9 flag (+0x50) flipped and its label (+0x3c, method +0x6c) set to FEMENU_COP_4X3 or FEMENU_COP_16X9; runs on into the rest of the handler (0x313931, ret 4)
+void FE_AspectOptionToggle(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ecx);  // 00313900 push ecx
+    if (uint32_t(R16(c.esi + 0x22u)) == 0x0u) {  // 00313906 jnz 0x003139A2
+        SetLow8(c.edx, uint32_t(R8(c.esi + 0x50u)));  // 0031390C mov dl, byte ptr [esi+0x50]
+        SetLow8(c.eax, ((c.edx & 0xFF) == 0) ? 1u : 0u);  // 00313911 setz al
+        W8(c.esi + 0x50u, uint8_t((c.eax & 0xFF)));  // 00313914 mov byte ptr [esi+0x50], al
+        ua = (c.eax & 0xFF);
+        c.eax = 0x82BD44u;  // 00313919 mov eax, 0x82BD44
+        if (ua == 0) {  // 0031391E jnz 0x00313925
+            c.eax = 0x82BD34u;  // 00313920 mov eax, 0x82BD34
+        }
+        c.ecx = R32(c.esi + 0x3Cu);  // 00313925 mov ecx, [esi+0x3C]
+        c.edx = R32(c.ecx);  // 00313928 mov edx, [ecx]
+        Push(c, c.eax);  // 0031392A push eax
+        CallAt(c, R32(c.edx + 0x6Cu), 0x0031392E);  // 0031392B call [edx+0x6C]
+        c.eax = R32(c.esi + 0x4u);  // 0031392E mov eax, [esi+0x04]
+        return Jump(c, 0x00313931);  // 0031392E runs on into 00313931
+    }
+    c.ecx = Pop(c);  // 003139A2 pop ecx
+    return Ret(c, 0x4);  // 003139A3 ret 0x04
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00313900) { decomp::FE_AspectOptionToggle(ctx); }

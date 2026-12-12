@@ -11659,3 +11659,221 @@ void RotatePointAroundVector(X86Context& c) {
 }  // namespace decomp
 
 DECOMP_FUNC(002A2C80) { decomp::RotatePointAroundVector(ctx); }
+
+// ---- a3 round 7 ----
+// Agent 3, round 7: game functions of 0x209000-0x373400 (Live and voice, streaming and file system, loading screens, menus, actors, doors, ragdolls, renderer and client init).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n7.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// FS_InitPackBuffers (0028C490): the file system's buffers: the config (1 KB blocks, 32, 3) sized (File_SetConfig) and allocated (Z_Malloc, 0x95f63c), the file system started (File_InitSystem), the device of 0x95f6f4 asked for its sector sizes (File_GetDeviceInfoForBit) and the largest of the three kept at 0x8d9d44
+void FS_InitPackBuffers(X86Context& c) {
+    c.esp = c.esp - 0x20u;  // 0028C490 sub esp, 0x20
+    c.eax = 0x400u;  // 0028C493 mov eax, 0x400
+    W32(c.esp + 0xCu, c.eax);  // 0028C498 mov [esp+0x0C], eax
+    W32(c.esp + 0x14u, c.eax);  // 0028C49C mov [esp+0x14], eax
+    c.eax = c.esp + 0xCu;  // 0028C4A0 lea eax, [esp+0x0C]
+    Push(c, c.eax);  // 0028C4A4 push eax
+    W32(c.esp + 0x14u, 0x20u);  // 0028C4A5 mov dword ptr [esp+0x14], 0x20
+    W32(c.esp + 0x1Cu, 0x3u);  // 0028C4AD mov dword ptr [esp+0x1C], 0x03
+    W32(c.esp + 0x20u, 0x0u);  // 0028C4B5 mov dword ptr [esp+0x20], 0x00
+    CallAt(c, 0x000C9880, 0x0028C4C2);  // 0028C4BD call 0x000C9880
+    Push(c, c.eax);  // 0028C4C2 push eax
+    CallAt(c, 0x00042C10, 0x0028C4C8);  // 0028C4C3 call 0x00042C10
+    Push(c, c.eax);  // 0028C4C8 push eax
+    W32(0x95F63Cu, c.eax);  // 0028C4C9 mov [0x0095F63C], eax
+    CallAt(c, 0x000CAD40, 0x0028C4D3);  // 0028C4CE call 0x000CAD40
+    c.edx = R32(0x95F6F4u);  // 0028C4D3 mov edx, [0x0095F6F4]
+    c.ecx = c.esp + 0xCu;  // 0028C4D9 lea ecx, [esp+0x0C]
+    Push(c, c.ecx);  // 0028C4DD push ecx
+    Push(c, c.edx);  // 0028C4DE push edx
+    CallAt(c, 0x000C9940, 0x0028C4E4);  // 0028C4DF call 0x000C9940
+    c.eax = R32(c.esp + 0x14u);  // 0028C4E4 mov eax, [esp+0x14]
+    c.ecx = R32(c.esp + 0x18u);  // 0028C4E8 mov ecx, [esp+0x18]
+    c.esp = c.esp + 0x14u;  // 0028C4EC add esp, 0x14
+    Push(c, c.esi);  // 0028C4F1 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0028C4F2 mov esi, [esp+0x0C]
+    c.edx = c.eax;  // 0028C4F6 mov edx, eax
+    if (c.eax <= c.ecx) c.edx = c.ecx;  // 0028C4EF cmp eax, ecx; 0028C4F8 cmovbe edx, ecx
+    if (c.edx > c.esi) {  // 0028C4FD jbe 0x0028C518
+        if (c.eax > c.ecx) {  // 0028C501 jbe 0x0028C50D
+            W32(0x8D9D44u, c.eax);  // 0028C503 mov [0x008D9D44], eax
+            c.esi = Pop(c);  // 0028C508 pop esi
+            c.esp = c.esp + 0x20u;  // 0028C509 add esp, 0x20
+            return Ret(c);  // 0028C50C ret
+        }
+        W32(0x8D9D44u, c.ecx);  // 0028C50D mov [0x008D9D44], ecx
+        c.esi = Pop(c);  // 0028C513 pop esi
+        c.esp = c.esp + 0x20u;  // 0028C514 add esp, 0x20
+        return Ret(c);  // 0028C517 ret
+    }
+    W32(0x8D9D44u, c.esi);  // 0028C518 mov [0x008D9D44], esi
+    c.esi = Pop(c);  // 0028C51E pop esi
+    c.esp = c.esp + 0x20u;  // 0028C51F add esp, 0x20
+    return Ret(c);  // 0028C522 ret
+}
+
+// FS_Printf (0029AAC0): (f, fmt, ...): the arguments formatted (_vsprintf) into a 4 KB frame buffer (_chkstk) and written to the file f (FS_Write) by its length
+void FS_Printf(X86Context& c) {
+    c.eax = 0x1000u;  // 0029AAC0 mov eax, 0x1000
+    CallAt(c, 0x001F0FB0, 0x0029AACA);  // 0029AAC5 call 0x001F0FB0
+    c.ecx = R32(c.esp + 0x1008u);  // 0029AACA mov ecx, [esp+0x1008]
+    c.eax = c.esp + 0x100Cu;  // 0029AAD1 lea eax, [esp+0x100C]
+    Push(c, c.eax);  // 0029AAD8 push eax
+    Push(c, c.ecx);  // 0029AAD9 push ecx
+    c.edx = c.esp + 0x8u;  // 0029AADA lea edx, [esp+0x08]
+    Push(c, c.edx);  // 0029AADE push edx
+    CallAt(c, 0x001EEA95, 0x0029AAE4);  // 0029AADF call 0x001EEA95
+    c.eax = c.esp + 0xCu;  // 0029AAE4 lea eax, [esp+0x0C]
+    c.esp = c.esp + 0xCu;  // 0029AAE8 add esp, 0x0C
+    c.edx = c.eax + 0x1u;  // 0029AAEB lea edx, [eax+0x01]
+    c.edi = c.edi;  // 0029AAEE mov edi, edi
+loc_0029AAF0:
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0029AAF0 mov cl, byte ptr [eax]
+    c.eax = c.eax + 1u;  // 0029AAF2 inc eax
+    if ((c.ecx & 0xFF) != 0) goto loc_0029AAF0;  // 0029AAF5 jnz 0x0029AAF0
+    c.ecx = R32(c.esp + 0x1004u);  // 0029AAF7 mov ecx, [esp+0x1004]
+    c.eax = c.eax - c.edx;  // 0029AAFE sub eax, edx
+    Push(c, c.ecx);  // 0029AB00 push ecx
+    Push(c, c.eax);  // 0029AB01 push eax
+    c.edx = c.esp + 0x8u;  // 0029AB02 lea edx, [esp+0x08]
+    Push(c, c.edx);  // 0029AB06 push edx
+    CallAt(c, 0x00297A60, 0x0029AB0C);  // 0029AB07 call 0x00297A60
+    c.esp = c.esp + 0x100Cu;  // 0029AB0C add esp, 0x100C
+    return Ret(c);  // 0029AB12 ret
+}
+
+// Com_PushAllRealEvents (0029C620): every pending real event (Com_GetRealEvent, 24 bytes into a frame copy) pushed to the event queue (Com_PushEvent) until one of type 0
+void Com_PushAllRealEvents(X86Context& c) {
+    uint32_t ua = 0;
+    c.esp = c.esp - 0x30u;  // 0029C620 sub esp, 0x30
+    Push(c, c.ebx);  // 0029C623 push ebx
+    c.ebx = c.esp + 0x1Cu;  // 0029C624 lea ebx, [esp+0x1C]
+    CallAt(c, 0x00299890, 0x0029C62D);  // 0029C628 call 0x00299890
+    c.edx = R32(c.eax + 0x8u);  // 0029C62D mov edx, [eax+0x08]
+    c.ecx = R32(c.eax);  // 0029C630 mov ecx, [eax]
+    W32(c.esp + 0xCu, c.edx);  // 0029C632 mov [esp+0x0C], edx
+    c.edx = R32(c.eax + 0xCu);  // 0029C636 mov edx, [eax+0x0C]
+    W32(c.esp + 0x4u, c.ecx);  // 0029C639 mov [esp+0x04], ecx
+    c.ecx = R32(c.eax + 0x4u);  // 0029C63D mov ecx, [eax+0x04]
+    ua = c.ecx;
+    W32(c.esp + 0x10u, c.edx);  // 0029C642 mov [esp+0x10], edx
+    c.edx = R32(c.eax + 0x10u);  // 0029C646 mov edx, [eax+0x10]
+    c.eax = R32(c.eax + 0x14u);  // 0029C649 mov eax, [eax+0x14]
+    W32(c.esp + 0x8u, c.ecx);  // 0029C64C mov [esp+0x08], ecx
+    W32(c.esp + 0x14u, c.edx);  // 0029C650 mov [esp+0x14], edx
+    W32(c.esp + 0x18u, c.eax);  // 0029C654 mov [esp+0x18], eax
+    if (ua == 0) goto loc_0029C6A0;  // 0029C658 jz 0x0029C6A0
+    Push(c, c.edi);  // 0029C65A push edi
+    goto loc_0029C660;  // 0029C65B jmp 0x0029C660
+loc_0029C660:
+    c.edi = c.esp + 0x8u;  // 0029C660 lea edi, [esp+0x08]
+    CallAt(c, 0x00299800, 0x0029C669);  // 0029C664 call 0x00299800
+    c.ebx = c.esp + 0x20u;  // 0029C669 lea ebx, [esp+0x20]
+    CallAt(c, 0x00299890, 0x0029C672);  // 0029C66D call 0x00299890
+    c.edx = R32(c.eax + 0x8u);  // 0029C672 mov edx, [eax+0x08]
+    c.ecx = R32(c.eax);  // 0029C675 mov ecx, [eax]
+    W32(c.esp + 0x10u, c.edx);  // 0029C677 mov [esp+0x10], edx
+    c.edx = R32(c.eax + 0xCu);  // 0029C67B mov edx, [eax+0x0C]
+    W32(c.esp + 0x8u, c.ecx);  // 0029C67E mov [esp+0x08], ecx
+    c.ecx = R32(c.eax + 0x4u);  // 0029C682 mov ecx, [eax+0x04]
+    ua = c.ecx;
+    W32(c.esp + 0x14u, c.edx);  // 0029C687 mov [esp+0x14], edx
+    c.edx = R32(c.eax + 0x10u);  // 0029C68B mov edx, [eax+0x10]
+    c.eax = R32(c.eax + 0x14u);  // 0029C68E mov eax, [eax+0x14]
+    W32(c.esp + 0xCu, c.ecx);  // 0029C691 mov [esp+0x0C], ecx
+    W32(c.esp + 0x18u, c.edx);  // 0029C695 mov [esp+0x18], edx
+    W32(c.esp + 0x1Cu, c.eax);  // 0029C699 mov [esp+0x1C], eax
+    if (ua != 0) goto loc_0029C660;  // 0029C69D jnz 0x0029C660
+    c.edi = Pop(c);  // 0029C69F pop edi
+loc_0029C6A0:
+    c.ebx = Pop(c);  // 0029C6A0 pop ebx
+    c.esp = c.esp + 0x30u;  // 0029C6A1 add esp, 0x30
+    return Ret(c);  // 0029C6A4 ret
+}
+
+// Save_ProfilesDirExists (0030C300): whether the save games enumerated (0xd19e0 into a 0x1db0-byte frame buffer, 0x4c-byte entries) include one named Profiles; al 1 or 0
+void Save_ProfilesDirExists(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = 0x1DB0u;  // 0030C300 mov eax, 0x1DB0
+    CallAt(c, 0x001F0FB0, 0x0030C30A);  // 0030C305 call 0x001F0FB0
+    c.eax = c.esp;  // 0030C30A lea eax, [esp]
+    Push(c, c.eax);  // 0030C30D push eax
+    CallAt(c, 0x000D19E0, 0x0030C313);  // 0030C30E call 0x000D19E0
+    c.esp = c.esp + 0x4u;  // 0030C313 add esp, 0x04
+    if (int32_t(c.eax) < 0) {  // 0030C318 jnl 0x0030C323
+        SetLow8(c.eax, 0u);  // 0030C31A xor al, al
+        c.esp = c.esp + 0x1DB0u;  // 0030C31C add esp, 0x1DB0
+        return Ret(c);  // 0030C322 ret
+    }
+    Push(c, c.ebx);  // 0030C323 push ebx
+    Push(c, c.ebp);  // 0030C324 push ebp
+    Push(c, c.esi);  // 0030C325 push esi
+    c.edx = 0u;  // 0030C326 xor edx, edx
+    ua = c.eax;
+    Push(c, c.edi);  // 0030C32A push edi
+    if (int32_t(ua) <= 0) goto loc_0030C34B;  // 0030C32B jle 0x0030C34B
+    c.ebx = c.esp + 0x10u;  // 0030C32D lea ebx, [esp+0x10]
+loc_0030C331:
+    c.edi = c.ebx;  // 0030C331 mov edi, ebx
+    c.esi = 0x82AAECu;  // 0030C333 mov esi, 0x82AAEC
+    c.ecx = 0x9u;  // 0030C338 mov ecx, 0x09
+    c.ebp = 0u;  // 0030C33D xor ebp, ebp
+    // 0030C33F repe cmpsb: the entry's name against the 9 bytes at 0x82aaec (ecx the bytes left, as the game leaves it)
+    ua = 0u;
+    while (c.ecx != 0) {
+        const uint8_t a = R8(c.esi), b = R8(c.edi);
+        c.esi = c.esi + (c.df ? 0xFFFFFFFFu : 1u);
+        c.edi = c.edi + (c.df ? 0xFFFFFFFFu : 1u);
+        c.ecx = c.ecx - 1u;
+        ua = (a != b) ? 1u : 0u;
+        if (ua != 0) break;
+    }
+    if (ua == 0) goto loc_0030C358;  // 0030C341 jz 0x0030C358
+    c.edx = c.edx + 1u;  // 0030C343 inc edx
+    c.ebx = c.ebx + 0x4Cu;  // 0030C344 add ebx, 0x4C
+    if (int32_t(c.edx) < int32_t(c.eax)) goto loc_0030C331;  // 0030C349 jl 0x0030C331
+loc_0030C34B:
+    c.edi = Pop(c);  // 0030C34B pop edi
+    c.esi = Pop(c);  // 0030C34C pop esi
+    c.ebp = Pop(c);  // 0030C34D pop ebp
+    SetLow8(c.eax, 0u);  // 0030C34E xor al, al
+    c.ebx = Pop(c);  // 0030C350 pop ebx
+    c.esp = c.esp + 0x1DB0u;  // 0030C351 add esp, 0x1DB0
+    return Ret(c);  // 0030C357 ret
+loc_0030C358:
+    c.edi = Pop(c);  // 0030C358 pop edi
+    c.esi = Pop(c);  // 0030C359 pop esi
+    c.ebp = Pop(c);  // 0030C35A pop ebp
+    SetLow8(c.eax, 0x1u);  // 0030C35B mov al, 0x01
+    c.ebx = Pop(c);  // 0030C35D pop ebx
+    c.esp = c.esp + 0x1DB0u;  // 0030C35E add esp, 0x1DB0
+    return Ret(c);  // 0030C364 ret
+}
+
+// SaveSlotMenu_IsSlotEmpty (003123C0): whether the save slot of the menu in eax (+0x11e0) initialises empty: 1 when SaveSlot_Init (0x30c4d0, slot, 0) returns 0, else 0
+void SaveSlotMenu_IsSlotEmpty(X86Context& c) {
+    Push(c, c.ebx);  // 003123C0 push ebx
+    c.ebx = c.eax;  // 003123C1 mov ebx, eax
+    c.eax = R32(c.ebx + 0x11E0u);  // 003123C3 mov eax, [ebx+0x11E0]
+    Push(c, 0x0u);  // 003123C9 push 0x00
+    Push(c, c.eax);  // 003123CB push eax
+    CallAt(c, 0x0030C4D0, 0x003123D1);  // 003123CC call 0x0030C4D0
+    // 003123D1 neg eax; 003123D3 sbb eax, eax (-1 when eax was not 0); 003123D5 inc eax
+    c.eax = (c.eax == 0) ? 1u : 0u;
+    c.ebx = Pop(c);  // 003123D6 pop ebx
+    return Ret(c);  // 003123D7 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(0028C490) { decomp::FS_InitPackBuffers(ctx); }
+DECOMP_FUNC(0029AAC0) { decomp::FS_Printf(ctx); }
+DECOMP_FUNC(0029C620) { decomp::Com_PushAllRealEvents(ctx); }
+DECOMP_FUNC(0030C300) { decomp::Save_ProfilesDirExists(ctx); }
+DECOMP_FUNC(003123C0) { decomp::SaveSlotMenu_IsSlotEmpty(ctx); }

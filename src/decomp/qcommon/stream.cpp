@@ -6862,3 +6862,206 @@ loc_002EE5EC:
 }  // namespace decomp
 
 DECOMP_FUNC(002EE550) { decomp::Scn_SpawnZone(ctx); }
+
+// ---- a3 round 7 ----
+// Agent 3, round 7: game functions of 0x209000-0x373400 (Live and voice, streaming and file system, loading screens, menus, actors, doors, ragdolls, renderer and client init).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n7.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// StreamRequest_Destroy (00291380): a stream request eax freed: by its state (+0xdc) unloaded now (0, Stream_UnloadZoneNow) or a debug break (1, 2); its buffer (+0x84) freed (Z_Free) unless it is the shared one (0x95f608); each of its +0x8c blocks (+0x90) freed to the small heap (0x95f628)
+void StreamRequest_Destroy(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 00291380 push esi
+    Push(c, c.edi);  // 00291381 push edi
+    c.edi = c.eax;  // 00291382 mov edi, eax
+    c.eax = R32(c.edi + 0xDCu);  // 00291384 mov eax, [edi+0xDC]
+    c.esi = 0u;  // 0029138A xor esi, esi
+    ua = c.eax; ub = c.esi;
+    c.eax = c.eax - c.esi;  // 0029138C sub eax, esi
+    if (ua != ub) {  // 0029138E jz 0x0029139D
+        c.eax = c.eax - 1u;  // 00291390 dec eax
+        if (c.eax != 0) {  // 00291391 jz 0x00291396
+            c.eax = c.eax - 1u;  // 00291393 dec eax
+            if (c.eax != 0) goto loc_002913A4;  // 00291394 jnz 0x002913A4
+        }
+        CallAt(c, 0x00042460, 0x0029139B);  // 00291396 call 0x00042460
+        goto loc_002913A4;  // 0029139B jmp 0x002913A4
+    }
+    c.eax = c.edi;  // 0029139D mov eax, edi
+    CallAt(c, 0x00291330, 0x002913A4);  // 0029139F call 0x00291330
+loc_002913A4:
+    c.eax = R32(c.edi + 0x84u);  // 002913A4 mov eax, [edi+0x84]
+    if (c.eax != R32(0x95F608u)) {  // 002913B0 jz 0x002913C4
+        Push(c, c.eax);  // 002913B2 push eax
+        CallAt(c, 0x000428D0, 0x002913B8);  // 002913B3 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 002913B8 add esp, 0x04
+        W32(c.edi + 0x84u, c.esi);  // 002913BB mov [edi+0x84], esi
+        W32(c.edi + 0x7Cu, c.esi);  // 002913C1 mov [edi+0x7C], esi
+    }
+    c.eax = R32(c.edi + 0x8Cu);  // 002913C4 mov eax, [edi+0x8C]
+    c.esi = c.edi + 0x90u;  // 002913CA lea esi, [edi+0x90]
+    c.edi = c.edi + c.eax * 4 + 0x90u;  // 002913D0 lea edi, [edi+eax*4+0x90]
+    if (c.esi == c.edi) goto loc_002913F5;  // 002913D9 jz 0x002913F5
+    goto loc_002913E0;  // 002913DB jmp 0x002913E0
+loc_002913E0:
+    c.ecx = R32(c.esi);  // 002913E0 mov ecx, [esi]
+    Push(c, c.ecx);  // 002913E2 push ecx
+    c.ecx = R32(0x95F628u);  // 002913E3 mov ecx, [0x0095F628]
+    CallAt(c, 0x00044910, 0x002913EE);  // 002913E9 call 0x00044910
+    c.esi = c.esi + 0x4u;  // 002913EE add esi, 0x04
+    if (c.esi != c.edi) goto loc_002913E0;  // 002913F3 jnz 0x002913E0
+loc_002913F5:
+    c.edi = Pop(c);  // 002913F5 pop edi
+    c.esi = Pop(c);  // 002913F6 pop esi
+    return Ret(c);  // 002913F7 ret
+}
+
+// Stream_WaitForLoad (00292CB0): the zone ebx of the streamer eax unloaded (Stream_BeginZoneUnload) and Stream_Update run while its state (+0x10) is 1; when the zone's slot (+0x38) is then empty and a request of the list +0x368 still names it (+0x74), a debug break
+void Stream_WaitForLoad(X86Context& c) {
+    Push(c, c.edi);  // 00292CB0 push edi
+    c.edi = c.eax;  // 00292CB1 mov edi, eax
+    c.eax = c.ebx;  // 00292CB3 mov eax, ebx
+    CallAt(c, 0x00291280, 0x00292CBA);  // 00292CB5 call 0x00291280
+    c.ebx = c.ebx;  // 00292CBA lea ebx, [ebx]
+loc_00292CC0:
+    c.eax = c.edi;  // 00292CC0 mov eax, edi
+    CallAt(c, 0x00292C20, 0x00292CC7);  // 00292CC2 call 0x00292C20
+    if (R32(c.edi + 0x10u) == 0x1u) goto loc_00292CC0;  // 00292CCB jz 0x00292CC0
+    c.eax = R32(c.edi + c.ebx * 4 + 0x38u);  // 00292CCD mov eax, [edi+ebx*4+0x38]
+    if (c.eax != 0) goto loc_00292D04;  // 00292CD3 jnz 0x00292D04
+    c.ecx = R32(c.edi + 0x368u);  // 00292CD5 mov ecx, [edi+0x368]
+    if (c.ecx != 0) {  // 00292CDD jz 0x00292CE3
+        c.eax = R32(c.ecx);  // 00292CDF mov eax, [ecx]
+        goto loc_00292CE5;  // 00292CE1 jmp 0x00292CE5
+    }
+    c.eax = 0u;  // 00292CE3 xor eax, eax
+loc_00292CE5:
+    c.edi = c.edi + 0x36Cu;  // 00292CE5 add edi, 0x36C
+    if (c.ecx == c.edi) goto loc_00292D04;  // 00292CED jz 0x00292D04
+    if (c.eax == 0) goto loc_00292D04;  // 00292CF1 jz 0x00292D04
+loc_00292CF3:
+    if (R32(c.ecx + 0x74u) == c.ebx) goto loc_00292D06;  // 00292CF6 jz 0x00292D06
+    if (c.eax == 0) goto loc_00292D04;  // 00292CFA jz 0x00292D04
+    c.ecx = c.eax;  // 00292CFC mov ecx, eax
+    c.eax = R32(c.eax);  // 00292CFE mov eax, [eax]
+    if (c.eax != 0) goto loc_00292CF3;  // 00292D02 jnz 0x00292CF3
+loc_00292D04:
+    c.edi = Pop(c);  // 00292D04 pop edi
+    return Ret(c);  // 00292D05 ret
+loc_00292D06:
+    c.edi = Pop(c);  // 00292D06 pop edi
+    return Jump(c, 0x00042460);  // 00292D07 jmp 0x00042460
+}
+
+// Stream_LoadSync (00292D10): a stream load made synchronous: the request (eax the streamer, five arguments, ret 0x18) queued (Stream_QueueLoad) and, unless it failed (-1), Stream_Update run until the streamer's done flag (+0x10) is set; returns the request
+void Stream_LoadSync(X86Context& c) {
+    c.ecx = R32(c.esp + 0xCu);  // 00292D10 mov ecx, [esp+0x0C]
+    c.edx = R32(c.esp + 0x10u);  // 00292D14 mov edx, [esp+0x10]
+    Push(c, c.esi);  // 00292D18 push esi
+    Push(c, c.edi);  // 00292D19 push edi
+    c.edi = c.eax;  // 00292D1A mov edi, eax
+    c.esp = c.esp - 0x10u;  // 00292D1C sub esp, 0x10
+    c.eax = c.esp;  // 00292D1F mov eax, esp
+    W32(c.eax, c.ecx);  // 00292D21 mov [eax], ecx
+    c.ecx = R32(c.esp + 0x2Cu);  // 00292D23 mov ecx, [esp+0x2C]
+    W32(c.eax + 0x4u, c.edx);  // 00292D27 mov [eax+0x04], edx
+    c.edx = R32(c.esp + 0x30u);  // 00292D2A mov edx, [esp+0x30]
+    W32(c.eax + 0x8u, c.ecx);  // 00292D2E mov [eax+0x08], ecx
+    W32(c.eax + 0xCu, c.edx);  // 00292D31 mov [eax+0x0C], edx
+    c.eax = R32(c.esp + 0x1Cu);  // 00292D34 mov eax, [esp+0x1C]
+    Push(c, c.eax);  // 00292D38 push eax
+    c.eax = R32(c.esp + 0x24u);  // 00292D39 mov eax, [esp+0x24]
+    CallAt(c, 0x002920C0, 0x00292D42);  // 00292D3D call 0x002920C0
+    c.esi = c.eax;  // 00292D42 mov esi, eax
+    if (c.esi == 0xFFFFFFFFu) goto loc_00292D5E;  // 00292D47 jz 0x00292D5E
+    c.esp = c.esp;  // 00292D49 lea esp, [esp]
+loc_00292D50:
+    c.eax = c.edi;  // 00292D50 mov eax, edi
+    CallAt(c, 0x00292C20, 0x00292D57);  // 00292D52 call 0x00292C20
+    c.eax = R32(c.edi + 0x10u);  // 00292D57 mov eax, [edi+0x10]
+    if (c.eax == 0) goto loc_00292D50;  // 00292D5C jz 0x00292D50
+loc_00292D5E:
+    c.edi = Pop(c);  // 00292D5E pop edi
+    c.eax = c.esi;  // 00292D5F mov eax, esi
+    c.esi = Pop(c);  // 00292D61 pop esi
+    return Ret(c, 0x18);  // 00292D62 ret 0x18
+}
+
+// Stream_StartRequest (00292D70): a stream request (the argument, ret 4) for the streamer ecx started unless its zone (+0x28) is already loaded and idle: its progress (+0x34) cleared, the request counter 0x8d9d38 raised, every unloaded child zone (Zone_FindUnloadedChild) started first (recursively), then the load queued (Stream_QueueLoad, the 16 bytes at +0xc) into +0x28 and Stream_Update run until the streamer is done (+0x10); returns +0x28
+void Stream_StartRequest(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebx);  // 00292D70 push ebx
+    Push(c, c.esi);  // 00292D71 push esi
+    c.esi = R32(c.esp + 0xCu);  // 00292D72 mov esi, [esp+0x0C]
+    c.eax = R32(c.esi + 0x28u);  // 00292D76 mov eax, [esi+0x28]
+    ua = c.eax; ub = 0xFFFFFFFFu;
+    Push(c, c.edi);  // 00292D7C push edi
+    c.edi = c.ecx;  // 00292D7D mov edi, ecx
+    if (ua == ub) goto loc_00292D98;  // 00292D7F jz 0x00292D98
+    c.ecx = R32(c.edi + c.eax * 4 + 0x38u);  // 00292D81 mov ecx, [edi+eax*4+0x38]
+    if (c.ecx == 0) goto loc_00292D98;  // 00292D87 jz 0x00292D98
+    c.ebx = R32(c.ecx + 0xDCu);  // 00292D89 mov ebx, [ecx+0xDC]
+    SetLow8(c.ecx, (c.ebx == 0) ? 1u : 0u);  // 00292D91 setz cl
+    if ((c.ecx & 0xFF) != 0) goto loc_00292E11;  // 00292D96 jnz 0x00292E11
+loc_00292D98:
+    c.ebx = R32(0x8D9D38u);  // 00292D98 mov ebx, [0x008D9D38]
+    c.xmm[0] = X86Xmm{};  // 00292D9E xorps xmm0, xmm0
+    c.ebx = c.ebx + 1u;  // 00292DA1 inc ebx
+    Push(c, c.edi);  // 00292DA2 push edi
+    W32(c.esi + 0x34u, c.xmm[0].u[0]);  // 00292DA3 movss [esi+0x34], xmm0
+    W32(0x8D9D38u, c.ebx);  // 00292DA8 mov [0x008D9D38], ebx
+    CallAt(c, 0x0028C820, 0x00292DB3);  // 00292DAE call 0x0028C820
+    if (c.eax == 0) goto loc_00292DC9;  // 00292DB5 jz 0x00292DC9
+loc_00292DB7:
+    Push(c, c.eax);  // 00292DB7 push eax
+    c.ecx = c.edi;  // 00292DB8 mov ecx, edi
+    CallAt(c, 0x00292D70, 0x00292DBF);  // 00292DBA call 0x00292D70
+    Push(c, c.edi);  // 00292DBF push edi
+    CallAt(c, 0x0028C820, 0x00292DC5);  // 00292DC0 call 0x0028C820
+    if (c.eax != 0) goto loc_00292DB7;  // 00292DC7 jnz 0x00292DB7
+loc_00292DC9:
+    W32(c.edi + 0x354u, c.esi);  // 00292DC9 mov [edi+0x354], esi
+    c.eax = R32(c.esi + 0x8u);  // 00292DCF mov eax, [esi+0x08]
+    c.esp = c.esp - 0x10u;  // 00292DD2 sub esp, 0x10
+    c.ecx = c.esi + 0xCu;  // 00292DD5 lea ecx, [esi+0x0C]
+    c.ebx = R32(c.ecx);  // 00292DD8 mov ebx, [ecx]
+    c.edx = c.esp;  // 00292DDA mov edx, esp
+    W32(c.edx, c.ebx);  // 00292DDC mov [edx], ebx
+    c.ebx = R32(c.ecx + 0x4u);  // 00292DDE mov ebx, [ecx+0x04]
+    W32(c.edx + 0x4u, c.ebx);  // 00292DE1 mov [edx+0x04], ebx
+    c.ebx = R32(c.ecx + 0x8u);  // 00292DE4 mov ebx, [ecx+0x08]
+    c.ecx = R32(c.ecx + 0xCu);  // 00292DE7 mov ecx, [ecx+0x0C]
+    W32(c.edx + 0x8u, c.ebx);  // 00292DEA mov [edx+0x08], ebx
+    W32(c.edx + 0xCu, c.ecx);  // 00292DED mov [edx+0x0C], ecx
+    c.edx = R32(c.esi);  // 00292DF0 mov edx, [esi]
+    Push(c, c.edx);  // 00292DF2 push edx
+    CallAt(c, 0x002920C0, 0x00292DF8);  // 00292DF3 call 0x002920C0
+    ua = c.eax; ub = 0xFFFFFFFFu;
+    W32(c.esi + 0x28u, c.eax);  // 00292DFB mov [esi+0x28], eax
+    if (ua == ub) goto loc_00292E0E;  // 00292DFE jz 0x00292E0E
+loc_00292E00:
+    c.eax = c.edi;  // 00292E00 mov eax, edi
+    CallAt(c, 0x00292C20, 0x00292E07);  // 00292E02 call 0x00292C20
+    c.eax = R32(c.edi + 0x10u);  // 00292E07 mov eax, [edi+0x10]
+    if (c.eax == 0) goto loc_00292E00;  // 00292E0C jz 0x00292E00
+loc_00292E0E:
+    c.eax = R32(c.esi + 0x28u);  // 00292E0E mov eax, [esi+0x28]
+loc_00292E11:
+    c.edi = Pop(c);  // 00292E11 pop edi
+    c.esi = Pop(c);  // 00292E12 pop esi
+    c.ebx = Pop(c);  // 00292E13 pop ebx
+    return Ret(c, 0x4);  // 00292E14 ret 0x04
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00291380) { decomp::StreamRequest_Destroy(ctx); }
+DECOMP_FUNC(00292CB0) { decomp::Stream_WaitForLoad(ctx); }
+DECOMP_FUNC(00292D10) { decomp::Stream_LoadSync(ctx); }
+DECOMP_FUNC(00292D70) { decomp::Stream_StartRequest(ctx); }
