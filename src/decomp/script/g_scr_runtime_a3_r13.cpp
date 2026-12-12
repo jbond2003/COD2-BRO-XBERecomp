@@ -19,6 +19,9 @@ using namespace decomp::regs;
 // strings) while it fits the capacity, else moved into a new block of the second argument's capacity (0x45C120: the
 // elements copied, the old ones destroyed and the old block freed)
 void DynArray_Reserve28(X86Context& c) {
+    // a C++ throw out of a callee resumes in the game's handler (X86Resume), as in the translated code
+    const uint32_t x86_frame = c.esp;
+    try {
     uint32_t ua = 0, ub = 0;
     Push(c, 0xFFFFFFFFu);  // 001E59F0 push 0xFFFFFFFF
     c.eax = R32(c.fs_base);  // 001E59F2 mov eax, fs:[0x00000000]
@@ -172,6 +175,10 @@ loc_001E5BA3:
     W32(c.fs_base, c.ecx);  // 001E5BAE mov fs:[0x00000000], ecx
     c.esp = c.esp + 0x14u;  // 001E5BB5 add esp, 0x14
     return Ret(c, 0x8);  // 001E5BB8 ret 0x08
+    } catch (const X86Resume& r) {
+        if (r.esp >= x86_frame) throw;
+        x86_resume(c, kernel::g_base, r);
+    }
 }
 
 // DynArray_PushBack28 (001E5BC0): a copy of the 0x1C-byte element in the argument appended to the vector in ecx (ret
