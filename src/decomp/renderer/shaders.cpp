@@ -3695,3 +3695,14 @@ DECOMP_FUNC(00047590) { decomp::nglSetDecalZBias(ctx); }
 DECOMP_FUNC(0004DD50) { decomp::cdSimplePrelit_Draw(ctx); }
 DECOMP_FUNC(00052C50) { decomp::cdWorldVertexLit_Draw(ctx); }
 DECOMP_FUNC(000544A0) { decomp::cdBackground_Draw(ctx); }
+// ---- a2 round 12 ----
+// agent 2, round 12: drafted by tools/decomp/draft.py and reviewed against the game's listing, written register
+// for register (src/decomp/regs.h); checked with made-up cases (tools/decomp/tests/a2_r12.h), autotest.py and in
+// play where reached.
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+}  // namespace
+}  // namespace
