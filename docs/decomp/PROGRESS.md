@@ -10480,7 +10480,7 @@
 | nglSkipList_ClearIndirect (removes every entry of an indirect skip list) | 0x00069CA0 | renderer/ngl.cpp | not reached in play; autotest only (loop or indirect call) |
 | nglSkipList_NewIterator (makes an iterator over a skip list) | 0x00069DA0 | renderer/ngl.cpp | not reached in play; made-up cases (a3_n11); autotest |
 | nglSkipList_DeletingDtor (skip list destructor, freeing it when asked) | 0x00069DE0 | renderer/ngl.cpp | not reached in play; made-up cases (a3_n11); autotest |
-| nglSkipList_RemoveThunk (adjusts this by 4 and goes on to nglSkipList_RemoveIndirect) | 0x00069FF0 | renderer/ngl.cpp | not reached in play; made-up cases (a3_n11); autotest |
+| nglSkipList_RemoveIndirectThunk (adjusts this by 4 and goes on to nglSkipList_RemoveIndirect) | 0x00069FF0 | renderer/ngl.cpp | not reached in play; made-up cases (a3_n11); autotest |
 | nglSkipList2_NewIterator (makes an iterator over a second kind of skip list) | 0x0006A000 | renderer/ngl.cpp | not reached in play; made-up cases (a3_n11); autotest |
 | nglSkipListIter_Reset (sets an iterator to its list's first entry) | 0x0006A040 | renderer/ngl.cpp | not reached in play; made-up cases (a3_n11); autotest |
 | nglSkipList2_DeletingDtor (second skip list destructor, freeing it when asked) | 0x0006A060 | renderer/ngl.cpp | not reached in play; made-up cases (a3_n11); autotest |

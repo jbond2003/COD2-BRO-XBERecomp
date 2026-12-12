@@ -14418,8 +14418,8 @@ void nglSkipList_DeletingDtor(X86Context& c) {
     return Ret(c, 0x4);  // 00069DFC ret 0x04
 }
 
-// nglSkipList_RemoveThunk (00069FF0): adjusts this by 4 and goes on to nglSkipList_RemoveIndirect
-void nglSkipList_RemoveThunk(X86Context& c) {
+// nglSkipList_RemoveIndirectThunk (00069FF0): adjusts this by 4 and goes on to nglSkipList_RemoveIndirect
+void nglSkipList_RemoveIndirectThunk(X86Context& c) {
     c.ecx = c.ecx + 0x4u;  // 00069FF0 add ecx, 0x04
     return Jump(c, 0x00069B40);  // 00069FF3 jmp 0x00069B40
 }
@@ -16112,7 +16112,7 @@ DECOMP_FUNC(00069C60) { decomp::nglSkipList_Clear(ctx); }
 DECOMP_FUNC(00069CA0) { decomp::nglSkipList_ClearIndirect(ctx); }
 DECOMP_FUNC(00069DA0) { decomp::nglSkipList_NewIterator(ctx); }
 DECOMP_FUNC(00069DE0) { decomp::nglSkipList_DeletingDtor(ctx); }
-DECOMP_FUNC(00069FF0) { decomp::nglSkipList_RemoveThunk(ctx); }
+DECOMP_FUNC(00069FF0) { decomp::nglSkipList_RemoveIndirectThunk(ctx); }
 DECOMP_FUNC(0006A000) { decomp::nglSkipList2_NewIterator(ctx); }
 DECOMP_FUNC(0006A040) { decomp::nglSkipListIter_Reset(ctx); }
 DECOMP_FUNC(0006A060) { decomp::nglSkipList2_DeletingDtor(ctx); }

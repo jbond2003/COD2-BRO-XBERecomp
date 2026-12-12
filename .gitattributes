@@ -1,3 +1,8 @@
 * text=auto
 *.bat text eol=crlf
 *.tga binary
+# decomp agents only append independent lines to these lists: on a merge keep both sides' lines
+tools/decomp/tests/standins.h merge=union
+tools/decomp/tests/all.cpp merge=union
+docs/decomp/LARGE.md merge=union
+docs/decomp/batch-*.md merge=union
