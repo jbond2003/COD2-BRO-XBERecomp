@@ -16341,3 +16341,226 @@ loc_00025635:
 }  // namespace
 DECOMP_FUNC(000253F0) { decomp::nglTextureManager_ForEachPass(ctx); }
 DECOMP_FUNC(00025570) { decomp::nglMeshManager_ForEachPass(ctx); }
+
+// ---- a3 round 12 ----
+// Agent 3, round 12: ngl, stream, unzip and zlib helpers (0x54300 to 0x5E570).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n12.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+inline double& ST_a3r12(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+inline void FstpF_a3r12(X86Context& c, uint32_t a) {
+    kernel::G<float>(a) = float(ST_a3r12(c, 0));
+    x87_pop(c);
+}
+}  // namespace
+
+// nglSetVertexShaderConstants3 (00054300): vertex shader constants from register ecx+0x60: one through the single setter, more by count
+void nglSetVertexShaderConstants3(X86Context& c) {
+    c.ecx = c.ecx + 0x60u;  // 00054300 add ecx, 0x60
+    if (c.eax == 0x1u) {  // 00054306 jnz 0x0005430D
+        return Jump(c, 0x003E7440);  // 00054308 jmp 0x003E7440
+    }
+    c.eax = c.eax << 2u;  // 0005430D shl eax, 0x02
+    Push(c, c.eax);  // 00054310 push eax
+    CallAt(c, 0x003E7490, 0x00054316);  // 00054311 call 0x003E7490
+    return Ret(c);  // 00054316 ret
+}
+
+// nglRenderItem_Init (00054320): an item in ecx cleared (+0x18), its key (+0x1C) set and the current frame number (+4) stored
+void nglRenderItem_Init(X86Context& c) {
+    c.eax = c.ecx;  // 00054320 mov eax, ecx
+    c.ecx = R32(c.esp + 0x4u);  // 00054322 mov ecx, [esp+0x04]
+    W32(c.eax + 0x18u, 0x0u);  // 00054326 mov dword ptr [eax+0x18], 0x00
+    W32(c.eax + 0x1Cu, c.ecx);  // 0005432D mov [eax+0x1C], ecx
+    c.edx = R32(0x901F74u);  // 00054330 mov edx, [0x00901F74]
+    W32(c.eax + 0x4u, c.edx);  // 00054336 mov [eax+0x04], edx
+    return Ret(c, 0x4);  // 00054339 ret 0x04
+}
+
+// nglNodeRef_Construct (000546A0): a node reference constructed in place: its vtable set when the pointer is not null
+void nglNodeRef_Construct(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 000546A0 mov eax, [esp+0x04]
+    if (c.eax != 0) {  // 000546A6 jz 0x000546AE
+        W32(c.eax, 0x7B777Cu);  // 000546A8 mov dword ptr [eax], 0x7B777C
+    }
+    return Ret(c);  // 000546AE ret
+}
+
+// nglNodeRef_New (00054760): a node reference allocated (8 bytes), its vtable and target set
+void nglNodeRef_New(X86Context& c) {
+    Push(c, 0x0u);  // 00054760 push 0x00
+    Push(c, 0x4u);  // 00054762 push 0x04
+    Push(c, 0x8u);  // 00054764 push 0x08
+    CallAt(c, 0x00093950, 0x0005476B);  // 00054766 call 0x00093950
+    c.esp = c.esp + 0xCu;  // 0005476B add esp, 0x0C
+    if (c.eax != 0) {  // 00054770 jz 0x00054782
+        c.ecx = R32(c.esp + 0x4u);  // 00054772 mov ecx, [esp+0x04]
+        W32(c.eax, 0x7B777Cu);  // 00054776 mov dword ptr [eax], 0x7B777C
+        W32(c.eax + 0x4u, c.ecx);  // 0005477C mov [eax+0x04], ecx
+        return Ret(c, 0x4);  // 0005477F ret 0x04
+    }
+    c.edx = R32(c.esp + 0x4u);  // 00054782 mov edx, [esp+0x04]
+    W32(c.eax + 0x4u, c.edx);  // 00054786 mov [eax+0x04], edx
+    return Ret(c, 0x4);  // 00054789 ret 0x04
+}
+
+// nglSetVertexShaderConstants4 (000549E0): the same vertex shader constant setter, a second copy
+void nglSetVertexShaderConstants4(X86Context& c) {
+    c.ecx = c.ecx + 0x60u;  // 000549E0 add ecx, 0x60
+    if (c.eax == 0x1u) {  // 000549E6 jnz 0x000549ED
+        return Jump(c, 0x003E7440);  // 000549E8 jmp 0x003E7440
+    }
+    c.eax = c.eax << 2u;  // 000549ED shl eax, 0x02
+    Push(c, c.eax);  // 000549F0 push eax
+    CallAt(c, 0x003E7490, 0x000549F6);  // 000549F1 call 0x003E7490
+    return Ret(c);  // 000549F6 ret
+}
+
+// nglScaleQuadAboutPoint (0005E1A0): a quad's four corners moved toward a point by x and y factors
+void nglScaleQuadAboutPoint(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0005E1A0 mov eax, [esp+0x04]
+    LoadSS(c, 0, R32(c.esp + 0x8u));  // 0005E1A4 movss xmm0, dword ptr [esp+0x08]
+    LoadSS(c, 1, R32(c.eax + 0x8u));  // 0005E1AA movss xmm1, dword ptr [eax+0x08]
+    LoadSS(c, 2, R32(c.esp + 0x10u));  // 0005E1AF movss xmm2, dword ptr [esp+0x10]
+    LoadSS(c, 4, R32(c.eax + 0xCu));  // 0005E1B5 movss xmm4, dword ptr [eax+0x0C]
+    LoadSS(c, 3, R32(c.esp + 0x14u));  // 0005E1BA movss xmm3, dword ptr [esp+0x14]
+    c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[0].f[0];  // 0005E1C0 subss xmm1, xmm0
+    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[2].f[0];  // 0005E1C4 mulss xmm1, xmm2
+    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[0].f[0];  // 0005E1C8 addss xmm1, xmm0
+    W32(c.eax + 0x8u, c.xmm[1].u[0]);  // 0005E1CC movss [eax+0x08], xmm1
+    LoadSS(c, 1, R32(c.esp + 0xCu));  // 0005E1D1 movss xmm1, dword ptr [esp+0x0C]
+    c.xmm[4].f[0] = c.xmm[4].f[0] - c.xmm[1].f[0];  // 0005E1D7 subss xmm4, xmm1
+    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[3].f[0];  // 0005E1DB mulss xmm4, xmm3
+    c.xmm[4].f[0] = c.xmm[4].f[0] + c.xmm[1].f[0];  // 0005E1DF addss xmm4, xmm1
+    W32(c.eax + 0xCu, c.xmm[4].u[0]);  // 0005E1E3 movss [eax+0x0C], xmm4
+    LoadSS(c, 4, R32(c.eax + 0x1Cu));  // 0005E1E8 movss xmm4, dword ptr [eax+0x1C]
+    c.xmm[4].f[0] = c.xmm[4].f[0] - c.xmm[0].f[0];  // 0005E1ED subss xmm4, xmm0
+    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[2].f[0];  // 0005E1F1 mulss xmm4, xmm2
+    c.xmm[4].f[0] = c.xmm[4].f[0] + c.xmm[0].f[0];  // 0005E1F5 addss xmm4, xmm0
+    W32(c.eax + 0x1Cu, c.xmm[4].u[0]);  // 0005E1F9 movss [eax+0x1C], xmm4
+    LoadSS(c, 4, R32(c.eax + 0x20u));  // 0005E1FE movss xmm4, dword ptr [eax+0x20]
+    c.xmm[4].f[0] = c.xmm[4].f[0] - c.xmm[1].f[0];  // 0005E203 subss xmm4, xmm1
+    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[3].f[0];  // 0005E207 mulss xmm4, xmm3
+    c.xmm[4].f[0] = c.xmm[4].f[0] + c.xmm[1].f[0];  // 0005E20B addss xmm4, xmm1
+    W32(c.eax + 0x20u, c.xmm[4].u[0]);  // 0005E20F movss [eax+0x20], xmm4
+    LoadSS(c, 4, R32(c.eax + 0x30u));  // 0005E214 movss xmm4, dword ptr [eax+0x30]
+    c.xmm[4].f[0] = c.xmm[4].f[0] - c.xmm[0].f[0];  // 0005E219 subss xmm4, xmm0
+    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[2].f[0];  // 0005E21D mulss xmm4, xmm2
+    c.xmm[4].f[0] = c.xmm[4].f[0] + c.xmm[0].f[0];  // 0005E221 addss xmm4, xmm0
+    W32(c.eax + 0x30u, c.xmm[4].u[0]);  // 0005E225 movss [eax+0x30], xmm4
+    LoadSS(c, 4, R32(c.eax + 0x34u));  // 0005E22A movss xmm4, dword ptr [eax+0x34]
+    c.xmm[4].f[0] = c.xmm[4].f[0] - c.xmm[1].f[0];  // 0005E22F subss xmm4, xmm1
+    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[3].f[0];  // 0005E233 mulss xmm4, xmm3
+    c.xmm[4].f[0] = c.xmm[4].f[0] + c.xmm[1].f[0];  // 0005E237 addss xmm4, xmm1
+    W32(c.eax + 0x34u, c.xmm[4].u[0]);  // 0005E23B movss [eax+0x34], xmm4
+    LoadSS(c, 4, R32(c.eax + 0x44u));  // 0005E240 movss xmm4, dword ptr [eax+0x44]
+    c.xmm[4].f[0] = c.xmm[4].f[0] - c.xmm[0].f[0];  // 0005E245 subss xmm4, xmm0
+    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[2].f[0];  // 0005E249 mulss xmm4, xmm2
+    c.xmm[4].f[0] = c.xmm[4].f[0] + c.xmm[0].f[0];  // 0005E24D addss xmm4, xmm0
+    LoadSS(c, 0, R32(c.eax + 0x48u));  // 0005E251 movss xmm0, dword ptr [eax+0x48]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];  // 0005E256 subss xmm0, xmm1
+    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[3].f[0];  // 0005E25A mulss xmm0, xmm3
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0005E25E addss xmm0, xmm1
+    W32(c.eax + 0x44u, c.xmm[4].u[0]);  // 0005E262 movss [eax+0x44], xmm4
+    W32(c.eax + 0x48u, c.xmm[0].u[0]);  // 0005E267 movss [eax+0x48], xmm0
+    return Ret(c);  // 0005E26C ret
+}
+
+// nglSetQuadPosFromTexture (0005E350): a quad placed at x,y with its size from its texture (or the default size)
+void nglSetQuadPosFromTexture(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ecx);  // 0005E350 push ecx
+    c.eax = R32(c.esp + 0x8u);  // 0005E351 mov eax, [esp+0x08]
+    c.ecx = R32(c.eax + 0x60u);  // 0005E355 mov ecx, [eax+0x60]
+    if (c.ecx != 0) {  // 0005E35A jz 0x0005E393
+        c.edx = R32(c.ecx + 0x10u);  // 0005E35C mov edx, [ecx+0x10]
+        { uint32_t ea = (uint32_t)(c.ecx + 0x10u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0005E35F fild [ecx+0x10]
+        if (int32_t(c.edx) < 0) {  // 0005E364 jnl 0x0005E36C
+            { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r12(c, 0); ST_a3r12(c, 0) = x87_prec(c, (d + s)); }  // 0005E366 fadd [0x0083EB2C]
+        }
+        c.ecx = R32(c.ecx + 0x14u);  // 0005E36C mov ecx, [ecx+0x14]
+        FstpF_a3r12(c, c.esp + 0x8u);  // 0005E36F fstp [esp+0x08]
+        ua = c.ecx;
+        W32(c.esp, c.ecx);  // 0005E375 mov [esp], ecx
+        { uint32_t ea = (uint32_t)(c.esp); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0005E378 fild [esp]
+        if (int32_t(ua) < 0) {  // 0005E37B jnl 0x0005E383
+            { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r12(c, 0); ST_a3r12(c, 0) = x87_prec(c, (d + s)); }  // 0005E37D fadd [0x0083EB2C]
+        }
+        LoadSS(c, 1, R32(c.esp + 0x8u));  // 0005E383 movss xmm1, dword ptr [esp+0x08]
+        FstpF_a3r12(c, c.esp);  // 0005E389 fstp [esp]
+        LoadSS(c, 0, R32(c.esp));  // 0005E38C movss xmm0, dword ptr [esp]
+        goto loc_0005E39E;  // 0005E391 jmp 0x0005E39E
+    }
+    LoadSS(c, 0, R32(0x83EC30u));  // 0005E393 movss xmm0, dword ptr [0x0083EC30]
+    c.xmm[1] = c.xmm[0];  // 0005E39B movaps xmm1, xmm0
+loc_0005E39E:
+    LoadSS(c, 2, R32(c.esp + 0x10u));  // 0005E39E movss xmm2, dword ptr [esp+0x10]
+    LoadSS(c, 3, R32(c.esp + 0xCu));  // 0005E3A4 movss xmm3, dword ptr [esp+0x0C]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];  // 0005E3AA addss xmm0, xmm2
+    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[3].f[0];  // 0005E3AE addss xmm1, xmm3
+    W32(c.eax, c.xmm[3].u[0]);  // 0005E3B2 movss [eax], xmm3
+    W32(c.eax + 0x4u, c.xmm[2].u[0]);  // 0005E3B6 movss [eax+0x04], xmm2
+    W32(c.eax + 0x14u, c.xmm[1].u[0]);  // 0005E3BB movss [eax+0x14], xmm1
+    W32(c.eax + 0x18u, c.xmm[2].u[0]);  // 0005E3C0 movss [eax+0x18], xmm2
+    W32(c.eax + 0x28u, c.xmm[3].u[0]);  // 0005E3C5 movss [eax+0x28], xmm3
+    W32(c.eax + 0x2Cu, c.xmm[0].u[0]);  // 0005E3CA movss [eax+0x2C], xmm0
+    W32(c.eax + 0x3Cu, c.xmm[1].u[0]);  // 0005E3CF movss [eax+0x3C], xmm1
+    W32(c.eax + 0x40u, c.xmm[0].u[0]);  // 0005E3D4 movss [eax+0x40], xmm0
+    c.ecx = Pop(c);  // 0005E3D9 pop ecx
+    return Ret(c);  // 0005E3DA ret
+}
+
+// nglGetRenderStateBlock (0005E3E0): a pointer to the renderer globals' block at +0x3D8
+void nglGetRenderStateBlock(X86Context& c) {
+    c.eax = R32(0x90259Cu);  // 0005E3E0 mov eax, [0x0090259C]
+    c.eax = c.eax + 0x3D8u;  // 0005E3E5 add eax, 0x3D8
+    return Ret(c);  // 0005E3EA ret
+}
+
+// nglSetGlobalFloat3B4 (0005E530): the renderer globals' float at +0x3B4 set
+void nglSetGlobalFloat3B4(X86Context& c) {
+    c.eax = R32(0x90259Cu);  // 0005E530 mov eax, [0x0090259C]
+    LoadSS(c, 0, R32(c.esp + 0x4u));  // 0005E535 movss xmm0, dword ptr [esp+0x04]
+    W32(c.eax + 0x3B4u, c.xmm[0].u[0]);  // 0005E53B movss [eax+0x3B4], xmm0
+    return Ret(c);  // 0005E543 ret
+}
+
+// nglGetScreenDims (0005E570): the renderer globals' three values at +0x3C0, +0x3C4 and +0x3C8 copied to the out pointers given
+void nglGetScreenDims(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0005E570 mov eax, [esp+0x04]
+    if (c.eax != 0) {  // 0005E576 jz 0x0005E586
+        c.ecx = R32(0x90259Cu);  // 0005E578 mov ecx, [0x0090259C]
+        c.edx = R32(c.ecx + 0x3C0u);  // 0005E57E mov edx, [ecx+0x3C0]
+        W32(c.eax, c.edx);  // 0005E584 mov [eax], edx
+    }
+    c.eax = R32(c.esp + 0x8u);  // 0005E586 mov eax, [esp+0x08]
+    if (c.eax != 0) {  // 0005E58C jz 0x0005E59C
+        c.ecx = R32(0x90259Cu);  // 0005E58E mov ecx, [0x0090259C]
+        c.edx = R32(c.ecx + 0x3C4u);  // 0005E594 mov edx, [ecx+0x3C4]
+        W32(c.eax, c.edx);  // 0005E59A mov [eax], edx
+    }
+    c.eax = R32(c.esp + 0xCu);  // 0005E59C mov eax, [esp+0x0C]
+    if (c.eax != 0) {  // 0005E5A2 jz 0x0005E5B2
+        c.ecx = R32(0x90259Cu);  // 0005E5A4 mov ecx, [0x0090259C]
+        c.edx = R32(c.ecx + 0x3C8u);  // 0005E5AA mov edx, [ecx+0x3C8]
+        W32(c.eax, c.edx);  // 0005E5B0 mov [eax], edx
+    }
+    return Ret(c);  // 0005E5B2 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00054300) { decomp::nglSetVertexShaderConstants3(ctx); }
+DECOMP_FUNC(00054320) { decomp::nglRenderItem_Init(ctx); }
+DECOMP_FUNC(000546A0) { decomp::nglNodeRef_Construct(ctx); }
+DECOMP_FUNC(00054760) { decomp::nglNodeRef_New(ctx); }
+DECOMP_FUNC(000549E0) { decomp::nglSetVertexShaderConstants4(ctx); }
+DECOMP_FUNC(0005E1A0) { decomp::nglScaleQuadAboutPoint(ctx); }
+DECOMP_FUNC(0005E350) { decomp::nglSetQuadPosFromTexture(ctx); }
+DECOMP_FUNC(0005E3E0) { decomp::nglGetRenderStateBlock(ctx); }
+DECOMP_FUNC(0005E530) { decomp::nglSetGlobalFloat3B4(ctx); }
+DECOMP_FUNC(0005E570) { decomp::nglGetScreenDims(ctx); }

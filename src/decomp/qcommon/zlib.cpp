@@ -2,6 +2,7 @@
 // (each part below keeps its batch's notes). Names and addresses follow SmokeDoggy044's CoD2 BRO custom engine
 // (GPL-2.0-or-later, used here under GPL-3.0); the code is rebuilt from the game's own code.
 #include "decomp/decomp.h"
+#include "decomp/regs.h"
 
 // ---- from qcommon_glue.cpp ----
 // Small engine-core functions that hand their work on: three of the stream's zone loaders (anim trees, dcg, the
@@ -1879,3 +1880,97 @@ DECOMP_FUNC(0005C620) {
     ctx.eax = r.eax, ctx.ecx = r.ecx, ctx.edx = r.edx;
     decomp::ReturnCdecl(ctx);
 }
+
+// ---- a3 round 12 ----
+// Agent 3, round 12: ngl, stream, unzip and zlib helpers (0x54300 to 0x5E570).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n12.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// Zlib_Version (000585B0): zlibVersion: the version string
+void Zlib_Version(X86Context& c) {
+    c.eax = 0x7BAE58u;  // 000585B0 mov eax, 0x7BAE58
+    return Ret(c);  // 000585B5 ret
+}
+
+// Zlib_GetCrcTable (0005AED0): get_crc_table: the CRC-32 table
+void Zlib_GetCrcTable(X86Context& c) {
+    c.eax = 0x7BADDCu;  // 0005AED0 mov eax, 0x7BADDC
+    return Ret(c);  // 0005AED5 ret
+}
+
+// Zlib_Error (0005AEE0): zError: the message for an error code
+void Zlib_Error(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 0005AEE0 mov eax, [esp+0x04]
+    c.ecx = c.eax * 4;  // 0005AEE4 lea ecx, [eax*4]
+    c.edx = 0x8A0C1Cu;  // 0005AEEB mov edx, 0x8A0C1C
+    c.edx = c.edx - c.ecx;  // 0005AEF0 sub edx, ecx
+    c.eax = R32(c.edx);  // 0005AEF2 mov eax, [edx]
+    return Ret(c);  // 0005AEF4 ret
+}
+
+// Zlib_NoOp (0005AF30): does nothing
+void Zlib_NoOp(X86Context& c) {
+    return Ret(c);  // 0005AF30 ret
+}
+
+// Zlib_TrTally (0005BB20): _tr_tally: a literal or match recorded in the deflate buffers and its frequency counted; true when the buffer is full
+void Zlib_TrTally(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(c.esp + 0x4u);  // 0005BB20 mov eax, [esp+0x04]
+    c.edx = R32(c.eax + 0x1698u);  // 0005BB24 mov edx, [eax+0x1698]
+    c.ecx = R32(c.esp + 0x8u);  // 0005BB2A mov ecx, [esp+0x08]
+    Push(c, c.esi);  // 0005BB2E push esi
+    c.esi = R32(c.eax + 0x169Cu);  // 0005BB2F mov esi, [eax+0x169C]
+    W16(c.esi + c.edx * 2, uint16_t((c.ecx & 0xFFFF)));  // 0005BB35 mov word ptr [esi+edx*2], cx
+    c.esi = R32(c.eax + 0x1690u);  // 0005BB39 mov esi, [eax+0x1690]
+    c.edx = R32(c.esp + 0x10u);  // 0005BB3F mov edx, [esp+0x10]
+    Push(c, c.edi);  // 0005BB43 push edi
+    c.edi = R32(c.eax + 0x1698u);  // 0005BB44 mov edi, [eax+0x1698]
+    W8(c.esi + c.edi * 1, uint8_t((c.edx & 0xFF)));  // 0005BB4A mov byte ptr [esi+edi*1], dl
+    c.edi = R32(c.eax + 0x1698u);  // 0005BB4D mov edi, [eax+0x1698]
+    c.edi = c.edi + 1u;  // 0005BB53 inc edi
+    ua = c.ecx;
+    W32(c.eax + 0x1698u, c.edi);  // 0005BB56 mov [eax+0x1698], edi
+    if (ua == 0) {  // 0005BB5C jnz 0x0005BB68
+        W16(c.eax + c.edx * 4 + 0x8Cu, uint16_t(uint32_t(R16(c.eax + c.edx * 4 + 0x8Cu)) + 1u));  // 0005BB5E inc word ptr [eax+edx*4+0x8C]
+        goto loc_0005BBA8;  // 0005BB66 jmp 0x0005BBA8
+    }
+    W32(c.eax + 0x16A8u, R32(c.eax + 0x16A8u) + 1u);  // 0005BB68 inc [eax+0x16A8]
+    c.edx = uint32_t(R8(c.edx + 0x7BBC80u));  // 0005BB6E movzx edx, byte ptr [edx+0x7BBC80]
+    c.ecx = c.ecx - 1u;  // 0005BB75 dec ecx
+    W16(c.eax + c.edx * 4 + 0x490u, uint16_t(uint32_t(R16(c.eax + c.edx * 4 + 0x490u)) + 1u));  // 0005BB76 inc word ptr [eax+edx*4+0x490]
+    ua = c.ecx; ub = 0x100u;
+    c.edx = c.eax + c.edx * 4 + 0x490u;  // 0005BB84 lea edx, [eax+edx*4+0x490]
+    if (ua < ub) {  // 0005BB8B jnb 0x0005BB96
+        c.ecx = uint32_t(R8(c.ecx + 0x7BBA80u));  // 0005BB8D movzx ecx, byte ptr [ecx+0x7BBA80]
+        goto loc_0005BBA0;  // 0005BB94 jmp 0x0005BBA0
+    }
+    c.ecx = c.ecx >> 7u;  // 0005BB96 shr ecx, 0x07
+    c.ecx = uint32_t(R8(c.ecx + 0x7BBB80u));  // 0005BB99 movzx ecx, byte ptr [ecx+0x7BBB80]
+loc_0005BBA0:
+    W16(c.eax + c.ecx * 4 + 0x980u, uint16_t(uint32_t(R16(c.eax + c.ecx * 4 + 0x980u)) + 1u));  // 0005BBA0 inc word ptr [eax+ecx*4+0x980]
+loc_0005BBA8:
+    c.ecx = R32(c.eax + 0x1694u);  // 0005BBA8 mov ecx, [eax+0x1694]
+    c.esi = R32(c.eax + 0x1698u);  // 0005BBAE mov esi, [eax+0x1698]
+    c.edx = 0u;  // 0005BBB4 xor edx, edx
+    c.ecx = c.ecx - 1u;  // 0005BBB6 dec ecx
+    SetLow8(c.edx, (c.esi == c.ecx) ? 1u : 0u);  // 0005BBB9 setz dl
+    c.edi = Pop(c);  // 0005BBBC pop edi
+    c.esi = Pop(c);  // 0005BBBD pop esi
+    c.eax = c.edx;  // 0005BBBE mov eax, edx
+    return Ret(c);  // 0005BBC0 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(000585B0) { decomp::Zlib_Version(ctx); }
+DECOMP_FUNC(0005AED0) { decomp::Zlib_GetCrcTable(ctx); }
+DECOMP_FUNC(0005AEE0) { decomp::Zlib_Error(ctx); }
+DECOMP_FUNC(0005AF30) { decomp::Zlib_NoOp(ctx); }
+DECOMP_FUNC(0005BB20) { decomp::Zlib_TrTally(ctx); }

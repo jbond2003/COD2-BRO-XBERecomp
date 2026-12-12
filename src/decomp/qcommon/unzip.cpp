@@ -260,3 +260,100 @@ loc_00057CC4:
 DECOMP_FUNC(00057260) { decomp::unzGoToNextFile(ctx); }
 DECOMP_FUNC(00057B90) { decomp::unzClose(ctx); }
 DECOMP_FUNC(00057BD0) { decomp::unzOpenCurrentFile(ctx); }
+
+// ---- a3 round 12 ----
+// Agent 3, round 12: ngl, stream, unzip and zlib helpers (0x54300 to 0x5E570).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n12.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// Unz_GetGlobalInfo (00056DA0): unzGetGlobalInfo: the archive's entry count and comment size copied out; UNZ_PARAMERROR without a file
+void Unz_GetGlobalInfo(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00056DA0 mov eax, [esp+0x04]
+    if (c.eax == 0) {  // 00056DA6 jnz 0x00056DAE
+        c.eax = 0xFFFFFF9Au;  // 00056DA8 mov eax, 0xFFFFFF9A
+        return Ret(c);  // 00056DAD ret
+    }
+    c.edx = R32(c.eax + 0x4u);  // 00056DAE mov edx, [eax+0x04]
+    c.ecx = R32(c.esp + 0x8u);  // 00056DB1 mov ecx, [esp+0x08]
+    W32(c.ecx, c.edx);  // 00056DB5 mov [ecx], edx
+    c.eax = R32(c.eax + 0x8u);  // 00056DB7 mov eax, [eax+0x08]
+    W32(c.ecx + 0x4u, c.eax);  // 00056DBA mov [ecx+0x04], eax
+    c.eax = 0u;  // 00056DBD xor eax, eax
+    return Ret(c);  // 00056DBF ret
+}
+
+// Unz_DosDateToTmuDate (00056DC0): unzlocal_DosDateToTmuDate: a DOS date and time split into the tm fields
+void Unz_DosDateToTmuDate(X86Context& c) {
+    Push(c, c.esi);  // 00056DC0 push esi
+    c.eax = c.ecx;  // 00056DC1 mov eax, ecx
+    c.eax = c.eax >> 16u;  // 00056DC3 shr eax, 0x10
+    c.esi = c.eax;  // 00056DC6 mov esi, eax
+    c.esi = c.esi & 0x1Fu;  // 00056DC8 and esi, 0x1F
+    W32(c.edx + 0xCu, c.esi);  // 00056DCB mov [edx+0x0C], esi
+    c.esi = c.eax;  // 00056DCE mov esi, eax
+    c.eax = c.eax >> 9u;  // 00056DD0 shr eax, 0x09
+    c.eax = c.eax & 0x7Fu;  // 00056DD3 and eax, 0x7F
+    c.eax = c.eax + 0x7BCu;  // 00056DD6 add eax, 0x7BC
+    W32(c.edx + 0x14u, c.eax);  // 00056DDB mov [edx+0x14], eax
+    c.eax = c.ecx;  // 00056DDE mov eax, ecx
+    c.eax = c.eax >> 11u;  // 00056DE0 shr eax, 0x0B
+    c.eax = c.eax & 0x1Fu;  // 00056DE3 and eax, 0x1F
+    c.esi = c.esi >> 5u;  // 00056DE6 shr esi, 0x05
+    W32(c.edx + 0x8u, c.eax);  // 00056DE9 mov [edx+0x08], eax
+    c.eax = c.ecx;  // 00056DEC mov eax, ecx
+    c.esi = c.esi & 0xFu;  // 00056DEE and esi, 0x0F
+    c.esi = c.esi - 1u;  // 00056DF1 dec esi
+    c.eax = c.eax >> 5u;  // 00056DF2 shr eax, 0x05
+    c.ecx = c.ecx & 0x1Fu;  // 00056DF5 and ecx, 0x1F
+    c.eax = c.eax & 0x3Fu;  // 00056DF8 and eax, 0x3F
+    c.ecx = c.ecx << 1u;  // 00056DFB shl ecx, 0x01
+    W32(c.edx + 0x10u, c.esi);  // 00056DFD mov [edx+0x10], esi
+    W32(c.edx + 0x4u, c.eax);  // 00056E00 mov [edx+0x04], eax
+    W32(c.edx, c.ecx);  // 00056E03 mov [edx], ecx
+    c.esi = Pop(c);  // 00056E05 pop esi
+    return Ret(c);  // 00056E06 ret
+}
+
+// Unz_GetCentralDirPos (000572D0): the current entry's position in the central directory copied out; UNZ_PARAMERROR without a file
+void Unz_GetCentralDirPos(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 000572D0 mov eax, [esp+0x04]
+    if (c.eax == 0) {  // 000572D6 jnz 0x000572DE
+        c.eax = 0xFFFFFF9Au;  // 000572D8 mov eax, 0xFFFFFF9A
+        return Ret(c);  // 000572DD ret
+    }
+    c.eax = R32(c.eax + 0x14u);  // 000572DE mov eax, [eax+0x14]
+    c.ecx = R32(c.esp + 0x8u);  // 000572E1 mov ecx, [esp+0x08]
+    W32(c.ecx, c.eax);  // 000572E5 mov [ecx], eax
+    c.eax = 0u;  // 000572E7 xor eax, eax
+    return Ret(c);  // 000572E9 ret
+}
+
+// Unz_Eof (00057830): unzeof: 1 when the open entry has nothing left to read; UNZ_PARAMERROR without one
+void Unz_Eof(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00057830 mov eax, [esp+0x04]
+    if (c.eax != 0) {  // 00057836 jz 0x0005783F
+        c.eax = R32(c.eax + 0x7Cu);  // 00057838 mov eax, [eax+0x7C]
+        if (c.eax != 0) goto loc_00057845;  // 0005783D jnz 0x00057845
+    }
+    c.eax = 0xFFFFFF9Au;  // 0005783F mov eax, 0xFFFFFF9A
+    return Ret(c);  // 00057844 ret
+loc_00057845:
+    c.edx = R32(c.eax + 0x5Cu);  // 00057845 mov edx, [eax+0x5C]
+    c.ecx = 0u;  // 00057848 xor ecx, ecx
+    SetLow8(c.ecx, (c.edx == 0) ? 1u : 0u);  // 0005784C setz cl
+    c.eax = c.ecx;  // 0005784F mov eax, ecx
+    return Ret(c);  // 00057851 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00056DA0) { decomp::Unz_GetGlobalInfo(ctx); }
+DECOMP_FUNC(00056DC0) { decomp::Unz_DosDateToTmuDate(ctx); }
+DECOMP_FUNC(000572D0) { decomp::Unz_GetCentralDirPos(ctx); }
+DECOMP_FUNC(00057830) { decomp::Unz_Eof(ctx); }

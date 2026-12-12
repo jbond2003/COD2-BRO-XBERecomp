@@ -9054,3 +9054,155 @@ loc_00025E10:
 }  // namespace
 }  // namespace
 DECOMP_FUNC(00025DD0) { decomp::ZoneClipSetManager_Add(ctx); }
+
+// ---- a3 round 12 ----
+// Agent 3, round 12: ngl, stream, unzip and zlib helpers (0x54300 to 0x5E570).
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n12.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// StreamReader_DeletingDtor (000553B0): the reader's vtable restored and its memory freed when flag 1 is set; eax the object
+void StreamReader_DeletingDtor(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    ua = uint32_t(R8(c.esp + 0x4u)); ub = 0x1u;
+    Push(c, c.esi);  // 000553B5 push esi
+    c.esi = c.ecx;  // 000553B6 mov esi, ecx
+    W32(c.esi, 0x7B7A20u);  // 000553B8 mov dword ptr [esi], 0x7B7A20
+    if ((ua & ub) != 0) {  // 000553BE jz 0x000553C9
+        Push(c, c.esi);  // 000553C0 push esi
+        CallAt(c, 0x000428D0, 0x000553C6);  // 000553C1 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 000553C6 add esp, 0x04
+    }
+    c.eax = c.esi;  // 000553C9 mov eax, esi
+    c.esi = Pop(c);  // 000553CB pop esi
+    return Ret(c, 0x4);  // 000553CC ret 0x04
+}
+
+// StreamReader_New (00055430): a stream reader allocated (8 bytes), its vtable and stream set
+void StreamReader_New(X86Context& c) {
+    Push(c, 0x0u);  // 00055430 push 0x00
+    Push(c, 0x4u);  // 00055432 push 0x04
+    Push(c, 0x8u);  // 00055434 push 0x08
+    CallAt(c, 0x00093950, 0x0005543B);  // 00055436 call 0x00093950
+    c.esp = c.esp + 0xCu;  // 0005543B add esp, 0x0C
+    if (c.eax != 0) {  // 00055440 jz 0x00055452
+        c.ecx = R32(c.esp + 0x4u);  // 00055442 mov ecx, [esp+0x04]
+        W32(c.eax, 0x7B7A58u);  // 00055446 mov dword ptr [eax], 0x7B7A58
+        W32(c.eax + 0x4u, c.ecx);  // 0005544C mov [eax+0x04], ecx
+        return Ret(c, 0x4);  // 0005544F ret 0x04
+    }
+    c.edx = R32(c.esp + 0x4u);  // 00055452 mov edx, [esp+0x04]
+    W32(c.eax + 0x4u, c.edx);  // 00055456 mov [eax+0x04], edx
+    return Ret(c, 0x4);  // 00055459 ret 0x04
+}
+
+// MemStream2_DeletingDtor (00055460): the memory stream's vtable restored and its memory freed when flag 1 is set; eax the object
+void MemStream2_DeletingDtor(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    ua = uint32_t(R8(c.esp + 0x4u)); ub = 0x1u;
+    Push(c, c.esi);  // 00055465 push esi
+    c.esi = c.ecx;  // 00055466 mov esi, ecx
+    W32(c.esi, 0x7BAD80u);  // 00055468 mov dword ptr [esi], 0x7BAD80
+    if ((ua & ub) != 0) {  // 0005546E jz 0x00055479
+        Push(c, c.esi);  // 00055470 push esi
+        CallAt(c, 0x000428D0, 0x00055476);  // 00055471 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00055476 add esp, 0x04
+    }
+    c.eax = c.esi;  // 00055479 mov eax, esi
+    c.esi = Pop(c);  // 0005547B pop esi
+    return Ret(c, 0x4);  // 0005547C ret 0x04
+}
+
+// MemStream2_Construct (00055480): a memory stream on a buffer: data copied by the helper, size, position 0 and the own flag set
+void MemStream2_Construct(X86Context& c) {
+    Push(c, c.esi);  // 00055480 push esi
+    Push(c, c.edi);  // 00055481 push edi
+    c.edi = R32(c.esp + 0xCu);  // 00055482 mov edi, [esp+0x0C]
+    c.esi = c.ecx;  // 00055486 mov esi, ecx
+    Push(c, c.edi);  // 00055488 push edi
+    W32(c.esi, 0x7BAD98u);  // 00055489 mov dword ptr [esi], 0x7BAD98
+    CallAt(c, 0x00042C30, 0x00055494);  // 0005548F call 0x00042C30
+    c.esp = c.esp + 0x4u;  // 00055494 add esp, 0x04
+    W32(c.esi + 0x8u, c.edi);  // 00055497 mov [esi+0x08], edi
+    W32(c.esi + 0x4u, c.eax);  // 0005549A mov [esi+0x04], eax
+    c.edi = Pop(c);  // 0005549D pop edi
+    W32(c.esi + 0xCu, 0x0u);  // 0005549E mov dword ptr [esi+0x0C], 0x00
+    W8(c.esi + 0x10u, uint8_t(0x1u));  // 000554A5 mov byte ptr [esi+0x10], 0x01
+    c.eax = c.esi;  // 000554A9 mov eax, esi
+    c.esi = Pop(c);  // 000554AB pop esi
+    return Ret(c, 0x4);  // 000554AC ret 0x04
+}
+
+// MemStream2_IsEmpty (00055530): true when the stream's size (+8) is 0
+void MemStream2_IsEmpty(X86Context& c) {
+    c.edx = R32(c.ecx + 0x8u);  // 00055530 mov edx, [ecx+0x08]
+    c.eax = 0u;  // 00055533 xor eax, eax
+    SetLow8(c.eax, (c.edx == 0) ? 1u : 0u);  // 00055537 setz al
+    return Ret(c);  // 0005553A ret
+}
+
+// MemStream2_GetSize (00055540): the stream's size (+8)
+void MemStream2_GetSize(X86Context& c) {
+    c.eax = R32(c.ecx + 0x8u);  // 00055540 mov eax, [ecx+0x08]
+    return Ret(c);  // 00055543 ret
+}
+
+// MemStream2_GetPos (00055550): the stream's position (+0xC)
+void MemStream2_GetPos(X86Context& c) {
+    c.eax = R32(c.ecx + 0xCu);  // 00055550 mov eax, [ecx+0x0C]
+    return Ret(c);  // 00055553 ret
+}
+
+// MemStream2_SetPos (00055560): the stream's position (+0xC) set
+void MemStream2_SetPos(X86Context& c) {
+    c.eax = R32(c.esp + 0x4u);  // 00055560 mov eax, [esp+0x04]
+    W32(c.ecx + 0xCu, c.eax);  // 00055564 mov [ecx+0x0C], eax
+    return Ret(c, 0x4);  // 00055567 ret 0x04
+}
+
+// MemStream2_Skip (00055570): the stream's position (+0xC) moved on by n
+void MemStream2_Skip(X86Context& c) {
+    c.edx = R32(c.ecx + 0xCu);  // 00055570 mov edx, [ecx+0x0C]
+    c.eax = R32(c.esp + 0x4u);  // 00055573 mov eax, [esp+0x04]
+    c.edx = c.edx + c.eax;  // 00055577 add edx, eax
+    W32(c.ecx + 0xCu, c.edx);  // 00055579 mov [ecx+0x0C], edx
+    return Ret(c, 0x4);  // 0005557C ret 0x04
+}
+
+// MemStream2_GetData (00055580): the stream's data pointer (+4)
+void MemStream2_GetData(X86Context& c) {
+    c.eax = R32(c.ecx + 0x4u);  // 00055580 mov eax, [ecx+0x04]
+    return Ret(c);  // 00055583 ret
+}
+
+// MemStream2_GetCurPtr (000555E0): the stream's data pointer plus its position
+void MemStream2_GetCurPtr(X86Context& c) {
+    c.eax = R32(c.ecx + 0xCu);  // 000555E0 mov eax, [ecx+0x0C]
+    c.eax = c.eax + R32(c.ecx + 0x4u);  // 000555E3 add eax, [ecx+0x04]
+    return Ret(c);  // 000555E6 ret
+}
+
+// Stream_NoOp (00055630): does nothing
+void Stream_NoOp(X86Context& c) {
+    return Ret(c);  // 00055630 ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(000553B0) { decomp::StreamReader_DeletingDtor(ctx); }
+DECOMP_FUNC(00055430) { decomp::StreamReader_New(ctx); }
+DECOMP_FUNC(00055460) { decomp::MemStream2_DeletingDtor(ctx); }
+DECOMP_FUNC(00055480) { decomp::MemStream2_Construct(ctx); }
+DECOMP_FUNC(00055530) { decomp::MemStream2_IsEmpty(ctx); }
+DECOMP_FUNC(00055540) { decomp::MemStream2_GetSize(ctx); }
+DECOMP_FUNC(00055550) { decomp::MemStream2_GetPos(ctx); }
+DECOMP_FUNC(00055560) { decomp::MemStream2_SetPos(ctx); }
+DECOMP_FUNC(00055570) { decomp::MemStream2_Skip(ctx); }
+DECOMP_FUNC(00055580) { decomp::MemStream2_GetData(ctx); }
+DECOMP_FUNC(000555E0) { decomp::MemStream2_GetCurPtr(ctx); }
+DECOMP_FUNC(00055630) { decomp::Stream_NoOp(ctx); }
