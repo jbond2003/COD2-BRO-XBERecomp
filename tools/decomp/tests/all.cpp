@@ -86,3 +86,4 @@
 #include "a1_r7.h"
 #include "a1_r8.h"
 #include "a1_r9.h"
+#include "a1_r10.h"
