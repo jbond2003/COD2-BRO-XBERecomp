@@ -9009,3 +9009,48 @@ DECOMP_FUNC(0028EF90) { decomp::Stream_SetupZoneHeaps(ctx); }
 DECOMP_FUNC(00291610) { decomp::Stream_ParseZbb(ctx); }
 DECOMP_FUNC(00291B00) { decomp::Stream_BeginZoneLoad(ctx); }
 DECOMP_FUNC(00292C20) { decomp::Stream_Update(ctx); }
+
+// ---- a1 round 11 ----
+// Agent 1, round 11: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// ZoneClipSetManager_Add (00025DD0): a zone set manager's add: the argument given back when the manager is off (+9 clear), else handed to the member's add method (+4, vtable slot 3) unless the current zone (0x95F638) has a live entry, when it goes to the stream list (0x28E6E0)
+void ZoneClipSetManager_Add(X86Context& c) {
+    Push(c, c.esi);  // 00025DD0 push esi
+    c.esi = c.ecx;  // 00025DD1 mov esi, ecx
+    SetLow8(c.eax, uint32_t(R8(c.esi + 0x9u)));  // 00025DD3 mov al, byte ptr [esi+0x09]
+    if ((c.eax & 0xFF) == 0) {  // 00025DD8 jnz 0x00025DE2
+        c.eax = R32(c.esp + 0x8u);  // 00025DDA mov eax, [esp+0x08]
+        c.esi = Pop(c);  // 00025DDE pop esi
+        return Ret(c, 0x4);  // 00025DDF ret 0x04
+    }
+    c.edx = R32(0x95F638u);  // 00025DE2 mov edx, [0x0095F638]
+    c.eax = R32(c.edx + 0x374u);  // 00025DE8 mov eax, [edx+0x374]
+    if (c.eax != 0) {  // 00025DF0 jz 0x00025E07
+        c.eax = c.eax - 1u;  // 00025DF2 dec eax
+        c.ecx = 0u;  // 00025DF3 xor ecx, ecx
+        SetLow8(c.ecx, (int32_t(c.eax) <= 0) ? 1u : 0u);  // 00025DF7 setle cl
+        c.ecx = c.ecx - 1u;  // 00025DFA dec ecx
+        c.eax = c.eax & c.ecx;  // 00025DFB and eax, ecx
+        if (R32(c.edx + c.eax * 4 + 0x378u) != 0xFFFFFFFFu) goto loc_00025E10;  // 00025E05 jnz 0x00025E10
+    }
+    c.ecx = R32(c.esi + 0x4u);  // 00025E07 mov ecx, [esi+0x04]
+    c.edx = R32(c.ecx);  // 00025E0A mov edx, [ecx]
+    c.esi = Pop(c);  // 00025E0C pop esi
+    return Jump(c, R32(c.edx + 0xCu));  // 00025E0D jmp [edx+0x0C]
+loc_00025E10:
+    c.ecx = R32(0x95F630u);  // 00025E10 mov ecx, [0x0095F630]
+    c.esi = R32(c.esp + 0x8u);  // 00025E16 mov esi, [esp+0x08]
+    Push(c, c.ecx);  // 00025E1A push ecx
+    CallAt(c, 0x0028E6E0, 0x00025E20);  // 00025E1B call 0x0028E6E0
+    c.esi = Pop(c);  // 00025E20 pop esi
+    return Ret(c, 0x4);  // 00025E21 ret 0x04
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00025DD0) { decomp::ZoneClipSetManager_Add(ctx); }

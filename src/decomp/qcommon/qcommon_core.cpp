@@ -21004,3 +21004,75 @@ DECOMP_FUNC(00020150) { decomp::std_vector_string_InsertN(ctx); }
 DECOMP_FUNC(00020490) { decomp::std_set_string_InsertHint(ctx); }
 DECOMP_FUNC(00020890) { decomp::std_string_AppendSubstr(ctx); }
 DECOMP_FUNC(00021500) { decomp::std_string_AppendRange(ctx); }
+
+// ---- a1 round 11 ----
+// Agent 1, round 11: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// std_string_CompareSubstr (00023320): string::compare(pos, n, ptr, count): the substring (length clamped to what is left) compared byte by byte with the characters (repe cmpsb), then by length: -1, 0 or 1
+void std_string_CompareSubstr(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebx);  // 00023320 push ebx
+    Push(c, c.ebp);  // 00023321 push ebp
+    c.ebp = R32(c.esp + 0xCu);  // 00023322 mov ebp, [esp+0x0C]
+    Push(c, c.esi);  // 00023326 push esi
+    c.esi = c.ecx;  // 00023327 mov esi, ecx
+    c.ebx = c.eax;  // 00023329 mov ebx, eax
+    if (R32(c.esi + 0x14u) < c.ebp) {  // 0002332E jnb 0x00023335
+        CallAt(c, 0x001EE881, 0x00023335);  // 00023330 call 0x001EE881
+    }
+    c.eax = R32(c.esi + 0x14u);  // 00023335 mov eax, [esi+0x14]
+    c.edx = R32(c.esp + 0x18u);  // 00023338 mov edx, [esp+0x18]
+    c.eax = c.eax - c.ebp;  // 0002333C sub eax, ebp
+    if (c.eax < c.ebx) c.ebx = c.eax;  // 0002333E cmp eax, ebx; 00023340 cmovb ebx, eax
+    if (c.ebx == 0) goto loc_00023375;  // 00023345 jz 0x00023375
+    c.eax = R32(c.esi + 0x18u);  // 00023347 mov eax, [esi+0x18]
+    c.ecx = c.ebx;  // 0002334C mov ecx, ebx
+    if (c.ebx >= c.edx) c.ecx = c.edx;  // 0002334A cmp ebx, edx; 0002334E cmovnb ecx, edx
+    if (c.eax >= 0x10u) {  // 00023354 jb 0x0002335B
+        c.esi = R32(c.esi + 0x4u);  // 00023356 mov esi, [esi+0x04]
+        goto loc_0002335E;  // 00023359 jmp 0x0002335E
+    }
+    c.esi = c.esi + 0x4u;  // 0002335B add esi, 0x04
+loc_0002335E:
+    Push(c, c.edi);  // 0002335E push edi
+    c.edi = R32(c.esp + 0x18u);  // 0002335F mov edi, [esp+0x18]
+    c.esi = c.esi + c.ebp;  // 00023363 add esi, ebp
+    c.eax = 0u;  // 00023365 xor eax, eax
+    ua = 1, ub = 0;  // the flags of xor eax, eax (ZF set, CF clear) when the count is 0
+    while (c.ecx != 0) {  // 00023367 repe cmpsb
+        const uint8_t x = R8(c.esi), y = R8(c.edi);
+        c.esi = c.esi + 1u, c.edi = c.edi + 1u, c.ecx = c.ecx - 1u;
+        ua = x == y, ub = x < y;
+        if (!ua) break;
+    }
+    c.edi = Pop(c);  // 00023369 pop edi
+    if (ua == 0) {  // 0002336A jz 0x00023371
+        c.eax = ub ? 0xFFFFFFFFu : 0u;  // 0002336C sbb eax, eax
+        c.eax = c.eax + 1u - (ub ? 1u : 0u);  // 0002336E sbb eax, 0xFFFFFFFF
+    }
+    if (c.eax != 0) goto loc_00023389;  // 00023373 jnz 0x00023389
+loc_00023375:
+    if (c.ebx < c.edx) {  // 00023377 jnb 0x00023382
+        c.esi = Pop(c);  // 00023379 pop esi
+        c.ebp = Pop(c);  // 0002337A pop ebp
+        c.eax = c.eax | 0xFFFFFFFFu;  // 0002337B or eax, 0xFFFFFFFF
+        c.ebx = Pop(c);  // 0002337E pop ebx
+        return Ret(c, 0xC);  // 0002337F ret 0x0C
+    }
+    c.eax = 0u;  // 00023382 xor eax, eax
+    SetLow8(c.eax, (c.ebx != c.edx) ? 1u : 0u);  // 00023386 setnz al
+loc_00023389:
+    c.esi = Pop(c);  // 00023389 pop esi
+    c.ebp = Pop(c);  // 0002338A pop ebp
+    c.ebx = Pop(c);  // 0002338B pop ebx
+    return Ret(c, 0xC);  // 0002338C ret 0x0C
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00023320) { decomp::std_string_CompareSubstr(ctx); }
