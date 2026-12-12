@@ -255,3 +255,20 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x001757F0 | BroScr_AnimNotetrackCommands | 1123 | a script thread: many script interface calls, key table fields, waits and notifies |
 | 0x00176720 | BroScr_AnimLoopGuys | 977 | a script thread: many script interface calls, key table fields, waits and notifies |
 | 0x00177450 | BroScr_AnimSingleGuys | 868 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x000270E0 | ScrConstStrings_Construct | 410 | the constant script strings table (0x984AC0) built: 136 empty script string slots, one call each (simple but long; the stand-in log wraps) |
+| 0x0001E150 | AnimScript_Update | 559 | an anim script's frame: loops over its commands with calls through tables |
+| 0x00045F40 | nglToggleShaderByName | 310 | a shader found by name in the shader lists and switched on or off (string compares, list walks) |
+| 0x00048A10 | cdGlass_Draw | 389 | the glass shader's draw (render states, textures, constants; one cmovz) |
+| 0x00049E40 | cdSimpleAlpha_Draw | 627 | the alpha shader's draw with its sorted passes |
+| 0x0004F810 | cdOcean_SetWaveConstants | 714 | the ocean's wave vertex shader constants (much float maths, calls through pointers) |
+| 0x00051B10 | cdWorldBlend_Draw | 583 | the blended world shader's draw over its layers |
+| 0x00053440 | cdWorld_Draw | 695 | the world shader's draw over its layers and lights |
+| 0x00054AD0 | cdSky_Draw | 469 | the sky shader's draw |
+| 0x00056E10 | unzlocal_GetCurrentFileInfoInternal | 336 | minizip's central directory entry read (many fread calls through stand-ins) |
+| 0x00058020 | inflate | 331 | zlib's inflate state machine |
+| 0x00059700 | deflate_slow | 315 | zlib's lazy-match deflate |
+| 0x0005A130 | inflate_blocks | 879 | zlib's block decoder state machine (calls through pointers) |
+| 0x0005B3A0 | send_tree | 356 | zlib's tree send (bit buffer writes in loops) |
+| 0x0005CA50 | inflate_codes | 574 | zlib's code decoder state machine |
+| 0x0005D190 | huft_build | 378 | zlib's Huffman table build (large stack arrays) |
+| 0x0005DA20 | inflate_fast | 330 | zlib's fast decode loop |
