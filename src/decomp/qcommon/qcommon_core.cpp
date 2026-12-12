@@ -18928,3 +18928,85 @@ void PakRender_Shutdown(X86Context& c) {
 }  // namespace
 }  // namespace
 DECOMP_FUNC(00023E00) { decomp::PakRender_Shutdown(ctx); }
+
+// ---- a1 round 8 ----
+// Agent 1, round 8: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// DynArray_PushBack12 (0001EF30): a 12-byte element appended to a dynamic array, the array grown into a new block (DynArray_Alloc12, Mem_AlignedFree) when full
+void DynArray_PushBack12(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ecx);  // 0001EF30 push ecx
+    c.eax = R32(c.edi + 0x8u);  // 0001EF31 mov eax, [edi+0x08]
+    ua = c.eax; ub = R32(c.edi + 0x4u);
+    Push(c, c.ebp);  // 0001EF37 push ebp
+    c.ebp = R32(c.esp + 0xCu);  // 0001EF38 mov ebp, [esp+0x0C]
+    if (int32_t(ua) < int32_t(ub)) goto loc_0001EFAC;  // 0001EF3C jl 0x0001EFAC
+    ua = c.eax; ub = 0x3u;
+    Push(c, c.ebx);  // 0001EF41 push ebx
+    Push(c, c.esi);  // 0001EF42 push esi
+    c.ebx = c.eax + 0x4u;  // 0001EF43 lea ebx, [eax+0x04]
+    if (int32_t(ua) <= int32_t(ub)) {  // 0001EF46 jnle 0x0001EF4B
+        c.ebx = c.eax + 0x1u;  // 0001EF48 lea ebx, [eax+0x01]
+    }
+    c.esi = c.eax + 0x1u;  // 0001EF4B lea esi, [eax+0x01]
+    c.eax = c.ebx;  // 0001EF4E mov eax, ebx
+    W32(c.esp + 0xCu, c.ebx);  // 0001EF50 mov [esp+0x0C], ebx
+    CallAt(c, 0x0001FF10, 0x0001EF59);  // 0001EF54 call 0x0001FF10
+    c.esi = c.eax;  // 0001EF59 mov esi, eax
+    c.eax = R32(c.edi + 0x8u);  // 0001EF5B mov eax, [edi+0x08]
+    c.ecx = 0u;  // 0001EF5E xor ecx, ecx
+    if (int32_t(c.eax) <= 0) goto loc_0001EF90;  // 0001EF62 jle 0x0001EF90
+    c.eax = 0u;  // 0001EF64 xor eax, eax
+loc_0001EF66:
+    c.edx = R32(c.edi);  // 0001EF66 mov edx, [edi]
+    c.edx = c.edx + c.eax;  // 0001EF68 add edx, eax
+    c.ebp = R32(c.edx);  // 0001EF6A mov ebp, [edx]
+    c.ebx = c.eax + c.esi * 1;  // 0001EF6C lea ebx, [eax+esi*1]
+    W32(c.ebx, c.ebp);  // 0001EF6F mov [ebx], ebp
+    c.ebp = R32(c.edx + 0x4u);  // 0001EF71 mov ebp, [edx+0x04]
+    W32(c.ebx + 0x4u, c.ebp);  // 0001EF74 mov [ebx+0x04], ebp
+    c.edx = R32(c.edx + 0x8u);  // 0001EF77 mov edx, [edx+0x08]
+    W32(c.ebx + 0x8u, c.edx);  // 0001EF7A mov [ebx+0x08], edx
+    c.edx = R32(c.edi + 0x8u);  // 0001EF7D mov edx, [edi+0x08]
+    c.ecx = c.ecx + 1u;  // 0001EF80 inc ecx
+    c.eax = c.eax + 0xCu;  // 0001EF81 add eax, 0x0C
+    if (int32_t(c.ecx) < int32_t(c.edx)) goto loc_0001EF66;  // 0001EF86 jl 0x0001EF66
+    c.ebx = R32(c.esp + 0xCu);  // 0001EF88 mov ebx, [esp+0x0C]
+    c.ebp = R32(c.esp + 0x14u);  // 0001EF8C mov ebp, [esp+0x14]
+loc_0001EF90:
+    c.eax = R32(c.edi);  // 0001EF90 mov eax, [edi]
+    if (c.eax != 0) {  // 0001EF94 jz 0x0001EFA5
+        Push(c, c.eax);  // 0001EF96 push eax
+        CallAt(c, 0x000939B0, 0x0001EF9C);  // 0001EF97 call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 0001EF9C add esp, 0x04
+        W32(c.edi, 0x0u);  // 0001EF9F mov dword ptr [edi], 0x00
+    }
+    W32(c.edi, c.esi);  // 0001EFA5 mov [edi], esi
+    c.esi = Pop(c);  // 0001EFA7 pop esi
+    W32(c.edi + 0x4u, c.ebx);  // 0001EFA8 mov [edi+0x04], ebx
+    c.ebx = Pop(c);  // 0001EFAB pop ebx
+loc_0001EFAC:
+    c.eax = R32(c.edi + 0x8u);  // 0001EFAC mov eax, [edi+0x08]
+    c.ecx = R32(c.edi);  // 0001EFAF mov ecx, [edi]
+    c.eax = c.eax + c.eax * 2;  // 0001EFB1 lea eax, [eax+eax*2]
+    c.edx = c.ecx + c.eax * 4;  // 0001EFB4 lea edx, [ecx+eax*4]
+    c.eax = R32(c.ebp);  // 0001EFB7 mov eax, [ebp]
+    W32(c.edx, c.eax);  // 0001EFBA mov [edx], eax
+    c.ecx = R32(c.ebp + 0x4u);  // 0001EFBC mov ecx, [ebp+0x04]
+    W32(c.edx + 0x4u, c.ecx);  // 0001EFBF mov [edx+0x04], ecx
+    c.eax = R32(c.ebp + 0x8u);  // 0001EFC2 mov eax, [ebp+0x08]
+    W32(c.edx + 0x8u, c.eax);  // 0001EFC5 mov [edx+0x08], eax
+    W32(c.edi + 0x8u, R32(c.edi + 0x8u) + 1u);  // 0001EFC8 inc [edi+0x08]
+    c.ebp = Pop(c);  // 0001EFCB pop ebp
+    c.ecx = Pop(c);  // 0001EFCC pop ecx
+    return Ret(c, 0x4);  // 0001EFCD ret 0x04
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(0001EF30) { decomp::DynArray_PushBack12(ctx); }

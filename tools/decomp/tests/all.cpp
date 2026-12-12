@@ -78,3 +78,4 @@
 #include "a1_r5.h"
 #include "a1_r6.h"
 #include "a1_r7.h"
+#include "a1_r8.h"
