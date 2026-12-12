@@ -9816,6 +9816,11 @@ loc_0006ACE9:
 loc_0006ACF1:
     c.edi = Pop(c);  // 0006ACF1 pop edi
     return Ret(c);  // 0006ACF2 ret
+}
+
+}  // namespace
+}  // namespace
+
 // ---- a2 round 12 ----
 // agent 2, round 12: drafted by tools/decomp/draft.py and reviewed against the game's listing, written register
 // for register (src/decomp/regs.h); checked with made-up cases (tools/decomp/tests/a2_r12.h), autotest.py and in
