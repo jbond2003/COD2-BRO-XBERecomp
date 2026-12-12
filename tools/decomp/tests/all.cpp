@@ -90,3 +90,4 @@
 #include "a1_r9.h"
 #include "a1_r10.h"
 #include "a1_r11.h"
+#include "a1_r12.h"
