@@ -832,3 +832,268 @@ void AtExit_FreeAligned_97a8b0(X86Context& c) {
 
 DECOMP_FUNC(00379BD0) { decomp::AtExit_FreeAligned_984ce0(ctx); }
 DECOMP_FUNC(00379BF0) { decomp::AtExit_FreeAligned_97a8b0(ctx); }
+
+// ---- a1 round 9 ----
+// Agent 1, round 9: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// nglDebugDrawSphereMesh (0006CB80): a debug sphere queued: a node mask made on the scene arena and the sphere mesh added with the given matrix and colour
+void nglDebugDrawSphereMesh(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ebp);  // 0006CB80 push ebp
+    c.ebp = c.esp;  // 0006CB81 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 0006CB83 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x3Cu;  // 0006CB86 sub esp, 0x3C
+    c.eax = R32(0x9025A8u);  // 0006CB89 mov eax, [0x009025A8]
+    c.ecx = R32(0x902904u);  // 0006CB8E mov ecx, [0x00902904]
+    c.eax = c.eax + 0x7u;  // 0006CB94 add eax, 0x07
+    c.eax = c.eax & 0xFFFFFFF8u;  // 0006CB97 and eax, 0xFFFFFFF8
+    c.edx = c.eax + c.ecx * 4 + 0x8u;  // 0006CB9A lea edx, [eax+ecx*4+0x08]
+    W32(c.esp + 0x8u, c.eax);  // 0006CB9E mov [esp+0x08], eax
+    W32(0x9025A8u, c.edx);  // 0006CBA2 mov [0x009025A8], edx
+    W32(c.eax, 0x0u);  // 0006CBA8 mov dword ptr [eax], 0x00
+    W32(c.eax + 0x4u, 0x0u);  // 0006CBAE mov dword ptr [eax+0x04], 0x00
+    c.eax = R32(0x9025A8u);  // 0006CBB5 mov eax, [0x009025A8]
+    c.eax = c.eax + 0xFu;  // 0006CBBA add eax, 0x0F
+    c.eax = c.eax & 0xFFFFFFF0u;  // 0006CBBD and eax, 0xFFFFFFF0
+    ua = c.eax;
+    c.ecx = c.eax + 0x10u;  // 0006CBC0 lea ecx, [eax+0x10]
+    Push(c, c.edi);  // 0006CBC3 push edi
+    W32(0x9025A8u, c.ecx);  // 0006CBC4 mov [0x009025A8], ecx
+    if (ua != 0) {  // 0006CBCA jz 0x0006CBDB
+        c.edx = R32(c.ebp + 0x10u);  // 0006CBCC mov edx, [ebp+0x10]
+        Push(c, c.edx);  // 0006CBCF push edx
+        Push(c, c.eax);  // 0006CBD0 push eax
+        CallAt(c, 0x0006E780, 0x0006CBD6);  // 0006CBD1 call 0x0006E780
+        c.esp = c.esp + 0x8u;  // 0006CBD6 add esp, 0x08
+        goto loc_0006CBDD;  // 0006CBD9 jmp 0x0006CBDD
+    }
+    c.eax = 0u;  // 0006CBDB xor eax, eax
+loc_0006CBDD:
+    c.ecx = R32(0x902908u);  // 0006CBDD mov ecx, [0x00902908]
+    c.edx = c.ecx;  // 0006CBE3 mov edx, ecx
+    c.edi = 0x1u;  // 0006CBE5 mov edi, 0x01
+    c.edi = c.edi << (c.ecx & 31);  // 0006CBEA shl edi, cl
+    c.ecx = R32(c.esp + 0xCu);  // 0006CBEC mov ecx, [esp+0x0C]
+    W32(c.ecx, R32(c.ecx) | c.edi);  // 0006CBF0 or [ecx], edi
+    c.ecx = R32(c.esp + 0xCu);  // 0006CBF2 mov ecx, [esp+0x0C]
+    c.edi = R32(c.ecx + 0x4u);  // 0006CBF6 mov edi, [ecx+0x04]
+    W32(c.ecx + 0x4u, c.edi);  // 0006CBF9 mov [ecx+0x04], edi
+    c.ecx = R32(c.esp + 0xCu);  // 0006CBFC mov ecx, [esp+0x0C]
+    W32(c.ecx + c.edx * 4 + 0x8u, c.eax);  // 0006CC00 mov [ecx+edx*4+0x08], eax
+    c.edx = R32(c.ebp + 0xCu);  // 0006CC04 mov edx, [ebp+0x0C]
+    c.eax = R32(c.edx);  // 0006CC07 mov eax, [edx]
+    c.ecx = R32(c.edx + 0x4u);  // 0006CC09 mov ecx, [edx+0x04]
+    W32(c.esp + 0x20u, c.eax);  // 0006CC0C mov [esp+0x20], eax
+    c.eax = R32(c.edx + 0x8u);  // 0006CC10 mov eax, [edx+0x08]
+    W32(c.esp + 0x24u, c.ecx);  // 0006CC13 mov [esp+0x24], ecx
+    c.ecx = R32(c.edx + 0xCu);  // 0006CC17 mov ecx, [edx+0x0C]
+    c.edx = c.esp + 0xCu;  // 0006CC1A lea edx, [esp+0x0C]
+    Push(c, c.edx);  // 0006CC1E push edx
+    c.edx = R32(0x902C98u);  // 0006CC1F mov edx, [0x00902C98]
+    W32(c.esp + 0x2Cu, c.eax);  // 0006CC25 mov [esp+0x2C], eax
+    c.eax = c.esp + 0x14u;  // 0006CC29 lea eax, [esp+0x14]
+    W32(c.esp + 0x30u, c.ecx);  // 0006CC2D mov [esp+0x30], ecx
+    c.ecx = R32(c.ebp + 0x8u);  // 0006CC31 mov ecx, [ebp+0x08]
+    Push(c, c.eax);  // 0006CC34 push eax
+    Push(c, c.ecx);  // 0006CC35 push ecx
+    Push(c, c.edx);  // 0006CC36 push edx
+    W32(c.esp + 0x20u, 0x2u);  // 0006CC37 mov dword ptr [esp+0x20], 0x02
+    CallAt(c, 0x00068850, 0x0006CC44);  // 0006CC3F call 0x00068850
+    c.esp = c.esp + 0x10u;  // 0006CC44 add esp, 0x10
+    c.edi = Pop(c);  // 0006CC47 pop edi
+    c.esp = c.ebp;  // 0006CC48 mov esp, ebp
+    c.ebp = Pop(c);  // 0006CC4A pop ebp
+    return Ret(c);  // 0006CC4B ret
+}
+
+// nglDebugDrawPyramidMesh (0006CD30): a debug pyramid queued: a node mask made on the scene arena and the pyramid mesh added with the given matrix and colour
+void nglDebugDrawPyramidMesh(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ebp);  // 0006CD30 push ebp
+    c.ebp = c.esp;  // 0006CD31 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 0006CD33 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x3Cu;  // 0006CD36 sub esp, 0x3C
+    c.eax = R32(0x9025A8u);  // 0006CD39 mov eax, [0x009025A8]
+    c.ecx = R32(0x902904u);  // 0006CD3E mov ecx, [0x00902904]
+    c.eax = c.eax + 0x7u;  // 0006CD44 add eax, 0x07
+    c.eax = c.eax & 0xFFFFFFF8u;  // 0006CD47 and eax, 0xFFFFFFF8
+    c.edx = c.eax + c.ecx * 4 + 0x8u;  // 0006CD4A lea edx, [eax+ecx*4+0x08]
+    W32(c.esp + 0x8u, c.eax);  // 0006CD4E mov [esp+0x08], eax
+    W32(0x9025A8u, c.edx);  // 0006CD52 mov [0x009025A8], edx
+    W32(c.eax, 0x0u);  // 0006CD58 mov dword ptr [eax], 0x00
+    W32(c.eax + 0x4u, 0x0u);  // 0006CD5E mov dword ptr [eax+0x04], 0x00
+    c.eax = R32(0x9025A8u);  // 0006CD65 mov eax, [0x009025A8]
+    c.eax = c.eax + 0xFu;  // 0006CD6A add eax, 0x0F
+    c.eax = c.eax & 0xFFFFFFF0u;  // 0006CD6D and eax, 0xFFFFFFF0
+    ua = c.eax;
+    c.ecx = c.eax + 0x10u;  // 0006CD70 lea ecx, [eax+0x10]
+    Push(c, c.edi);  // 0006CD73 push edi
+    W32(0x9025A8u, c.ecx);  // 0006CD74 mov [0x009025A8], ecx
+    if (ua != 0) {  // 0006CD7A jz 0x0006CD8B
+        c.edx = R32(c.ebp + 0x10u);  // 0006CD7C mov edx, [ebp+0x10]
+        Push(c, c.edx);  // 0006CD7F push edx
+        Push(c, c.eax);  // 0006CD80 push eax
+        CallAt(c, 0x0006E780, 0x0006CD86);  // 0006CD81 call 0x0006E780
+        c.esp = c.esp + 0x8u;  // 0006CD86 add esp, 0x08
+        goto loc_0006CD8D;  // 0006CD89 jmp 0x0006CD8D
+    }
+    c.eax = 0u;  // 0006CD8B xor eax, eax
+loc_0006CD8D:
+    c.ecx = R32(0x902908u);  // 0006CD8D mov ecx, [0x00902908]
+    c.edx = c.ecx;  // 0006CD93 mov edx, ecx
+    c.edi = 0x1u;  // 0006CD95 mov edi, 0x01
+    c.edi = c.edi << (c.ecx & 31);  // 0006CD9A shl edi, cl
+    c.ecx = R32(c.esp + 0xCu);  // 0006CD9C mov ecx, [esp+0x0C]
+    W32(c.ecx, R32(c.ecx) | c.edi);  // 0006CDA0 or [ecx], edi
+    c.ecx = R32(c.esp + 0xCu);  // 0006CDA2 mov ecx, [esp+0x0C]
+    c.edi = R32(c.ecx + 0x4u);  // 0006CDA6 mov edi, [ecx+0x04]
+    W32(c.ecx + 0x4u, c.edi);  // 0006CDA9 mov [ecx+0x04], edi
+    c.ecx = R32(c.esp + 0xCu);  // 0006CDAC mov ecx, [esp+0x0C]
+    W32(c.ecx + c.edx * 4 + 0x8u, c.eax);  // 0006CDB0 mov [ecx+edx*4+0x08], eax
+    c.edx = R32(c.ebp + 0xCu);  // 0006CDB4 mov edx, [ebp+0x0C]
+    c.eax = R32(c.edx);  // 0006CDB7 mov eax, [edx]
+    c.ecx = R32(c.edx + 0x4u);  // 0006CDB9 mov ecx, [edx+0x04]
+    W32(c.esp + 0x20u, c.eax);  // 0006CDBC mov [esp+0x20], eax
+    c.eax = R32(c.edx + 0x8u);  // 0006CDC0 mov eax, [edx+0x08]
+    W32(c.esp + 0x24u, c.ecx);  // 0006CDC3 mov [esp+0x24], ecx
+    c.ecx = R32(c.edx + 0xCu);  // 0006CDC7 mov ecx, [edx+0x0C]
+    c.edx = c.esp + 0xCu;  // 0006CDCA lea edx, [esp+0x0C]
+    Push(c, c.edx);  // 0006CDCE push edx
+    c.edx = R32(0x902C9Cu);  // 0006CDCF mov edx, [0x00902C9C]
+    W32(c.esp + 0x2Cu, c.eax);  // 0006CDD5 mov [esp+0x2C], eax
+    c.eax = c.esp + 0x14u;  // 0006CDD9 lea eax, [esp+0x14]
+    W32(c.esp + 0x30u, c.ecx);  // 0006CDDD mov [esp+0x30], ecx
+    c.ecx = R32(c.ebp + 0x8u);  // 0006CDE1 mov ecx, [ebp+0x08]
+    Push(c, c.eax);  // 0006CDE4 push eax
+    Push(c, c.ecx);  // 0006CDE5 push ecx
+    Push(c, c.edx);  // 0006CDE6 push edx
+    W32(c.esp + 0x20u, 0x2u);  // 0006CDE7 mov dword ptr [esp+0x20], 0x02
+    CallAt(c, 0x00068850, 0x0006CDF4);  // 0006CDEF call 0x00068850
+    c.esp = c.esp + 0x10u;  // 0006CDF4 add esp, 0x10
+    c.edi = Pop(c);  // 0006CDF7 pop edi
+    c.esp = c.ebp;  // 0006CDF8 mov esp, ebp
+    c.ebp = Pop(c);  // 0006CDFA pop ebp
+    return Ret(c);  // 0006CDFB ret
+}
+
+// nglDebugDrawAxes (0006D240): a matrix's three axes drawn as debug lines from its origin, each scaled by the length and given its own colour
+void nglDebugDrawAxes(X86Context& c) {
+    Push(c, c.ebp);  // 0006D240 push ebp
+    c.ebp = c.esp;  // 0006D241 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 0006D243 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x28u;  // 0006D246 sub esp, 0x28
+    LoadSS(c, 0, R32(c.ebp + 0xCu));  // 0006D249 movss xmm0, dword ptr [ebp+0x0C]
+    Push(c, c.esi);  // 0006D24E push esi
+    Push(c, c.edi);  // 0006D24F push edi
+    c.edi = R32(c.ebp + 0x8u);  // 0006D250 mov edi, [ebp+0x08]
+    c.eax = c.edi;  // 0006D253 mov eax, edi
+    c.ecx = R32(c.eax);  // 0006D255 mov ecx, [eax]
+    c.edx = R32(c.eax + 0x4u);  // 0006D257 mov edx, [eax+0x04]
+    W32(c.esp + 0x10u, c.ecx);  // 0006D25A mov [esp+0x10], ecx
+    c.ecx = R32(c.eax + 0x8u);  // 0006D25E mov ecx, [eax+0x08]
+    W32(c.esp + 0x14u, c.edx);  // 0006D261 mov [esp+0x14], edx
+    c.edx = R32(c.eax + 0xCu);  // 0006D265 mov edx, [eax+0x0C]
+    W32(c.esp + 0x18u, c.ecx);  // 0006D268 mov [esp+0x18], ecx
+    W32(c.esp + 0x1Cu, c.edx);  // 0006D26C mov [esp+0x1C], edx
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 0006D270 movaps xmm1, [esp+0x10]
+    c.esi = c.edi + 0x30u;  // 0006D275 lea esi, [edi+0x30]
+    c.eax = c.esi;  // 0006D278 mov eax, esi
+    c.ecx = R32(c.eax);  // 0006D27A mov ecx, [eax]
+    c.edx = R32(c.eax + 0x4u);  // 0006D27C mov edx, [eax+0x04]
+    W32(c.esp + 0x10u, c.ecx);  // 0006D27F mov [esp+0x10], ecx
+    c.ecx = R32(c.eax + 0x8u);  // 0006D283 mov ecx, [eax+0x08]
+    W32(c.esp + 0x14u, c.edx);  // 0006D286 mov [esp+0x14], edx
+    c.edx = R32(c.eax + 0xCu);  // 0006D28A mov edx, [eax+0x0C]
+    c.eax = R32(c.ebp + 0x10u);  // 0006D28D mov eax, [ebp+0x10]
+    W32(c.esp + 0x18u, c.ecx);  // 0006D290 mov [esp+0x18], ecx
+    Push(c, 0x1u);  // 0006D294 push 0x01
+    { X86Xmm a = c.xmm[0], b = c.xmm[0]; c.xmm[0].u[0] = a.u[0]; c.xmm[0].u[1] = a.u[0]; c.xmm[0].u[2] = b.u[0]; c.xmm[0].u[3] = b.u[0]; }  // 0006D296 shufps xmm0, xmm0, 0x00
+    Push(c, c.eax);  // 0006D29A push eax
+    c.ecx = c.esp + 0x18u;  // 0006D29B lea ecx, [esp+0x18]
+    { uint32_t ea = (uint32_t)(c.esp + 0x28u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 0006D29F movaps [esp+0x28], xmm0
+    { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a * b; } }  // 0006D2A4 mulps xmm1, xmm0
+    W32(c.esp + 0x24u, c.edx);  // 0006D2A7 mov [esp+0x24], edx
+    { uint32_t ea = (uint32_t)(c.esp + 0x18u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0006D2AB movaps xmm0, [esp+0x18]
+    Push(c, c.ecx);  // 0006D2B0 push ecx
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a + b; } }  // 0006D2B1 addps xmm0, xmm1
+    Push(c, c.esi);  // 0006D2B4 push esi
+    { uint32_t ea = (uint32_t)(c.esp + 0x20u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 0006D2B5 movaps [esp+0x20], xmm0
+    CallAt(c, 0x0006CE00, 0x0006D2BF);  // 0006D2BA call 0x0006CE00
+    c.edx = c.edi + 0x10u;  // 0006D2BF lea edx, [edi+0x10]
+    c.eax = R32(c.edx);  // 0006D2C2 mov eax, [edx]
+    c.ecx = R32(c.edx + 0x4u);  // 0006D2C4 mov ecx, [edx+0x04]
+    W32(c.esp + 0x20u, c.eax);  // 0006D2C7 mov [esp+0x20], eax
+    c.eax = R32(c.edx + 0x8u);  // 0006D2CB mov eax, [edx+0x08]
+    W32(c.esp + 0x24u, c.ecx);  // 0006D2CE mov [esp+0x24], ecx
+    c.ecx = R32(c.edx + 0xCu);  // 0006D2D2 mov ecx, [edx+0x0C]
+    W32(c.esp + 0x28u, c.eax);  // 0006D2D5 mov [esp+0x28], eax
+    W32(c.esp + 0x2Cu, c.ecx);  // 0006D2D9 mov [esp+0x2C], ecx
+    { uint32_t ea = (uint32_t)(c.esp + 0x20u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0006D2DD movaps xmm0, [esp+0x20]
+    { uint32_t ea = (uint32_t)(c.esp + 0x30u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a * b; } }  // 0006D2E2 mulps xmm0, [esp+0x30]
+    c.edx = c.esi;  // 0006D2E7 mov edx, esi
+    c.eax = R32(c.edx);  // 0006D2E9 mov eax, [edx]
+    c.ecx = R32(c.edx + 0x4u);  // 0006D2EB mov ecx, [edx+0x04]
+    W32(c.esp + 0x20u, c.eax);  // 0006D2EE mov [esp+0x20], eax
+    c.eax = R32(c.edx + 0x8u);  // 0006D2F2 mov eax, [edx+0x08]
+    W32(c.esp + 0x24u, c.ecx);  // 0006D2F5 mov [esp+0x24], ecx
+    c.ecx = R32(c.edx + 0xCu);  // 0006D2F9 mov ecx, [edx+0x0C]
+    c.edx = R32(c.ebp + 0x14u);  // 0006D2FC mov edx, [ebp+0x14]
+    W32(c.esp + 0x28u, c.eax);  // 0006D2FF mov [esp+0x28], eax
+    Push(c, 0x1u);  // 0006D303 push 0x01
+    Push(c, c.edx);  // 0006D305 push edx
+    c.eax = c.esp + 0x28u;  // 0006D306 lea eax, [esp+0x28]
+    W32(c.esp + 0x34u, c.ecx);  // 0006D30A mov [esp+0x34], ecx
+    { uint32_t ea = (uint32_t)(c.esp + 0x28u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 0006D30E movaps xmm1, [esp+0x28]
+    Push(c, c.eax);  // 0006D313 push eax
+    { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a + b; } }  // 0006D314 addps xmm1, xmm0
+    Push(c, c.esi);  // 0006D317 push esi
+    { uint32_t ea = (uint32_t)(c.esp + 0x30u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 0006D318 movaps [esp+0x30], xmm1
+    CallAt(c, 0x0006CE00, 0x0006D322);  // 0006D31D call 0x0006CE00
+    c.edi = c.edi + 0x20u;  // 0006D322 add edi, 0x20
+    c.ecx = R32(c.edi);  // 0006D325 mov ecx, [edi]
+    c.edx = R32(c.edi + 0x4u);  // 0006D327 mov edx, [edi+0x04]
+    c.eax = R32(c.edi + 0x8u);  // 0006D32A mov eax, [edi+0x08]
+    W32(c.esp + 0x30u, c.ecx);  // 0006D32D mov [esp+0x30], ecx
+    c.ecx = R32(c.edi + 0xCu);  // 0006D331 mov ecx, [edi+0x0C]
+    W32(c.esp + 0x34u, c.edx);  // 0006D334 mov [esp+0x34], edx
+    W32(c.esp + 0x38u, c.eax);  // 0006D338 mov [esp+0x38], eax
+    c.edx = c.esi;  // 0006D33C mov edx, esi
+    c.eax = R32(c.edx);  // 0006D33E mov eax, [edx]
+    W32(c.esp + 0x3Cu, c.ecx);  // 0006D340 mov [esp+0x3C], ecx
+    { uint32_t ea = (uint32_t)(c.esp + 0x30u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0006D344 movaps xmm0, [esp+0x30]
+    { uint32_t ea = (uint32_t)(c.esp + 0x40u); X86Xmm v = kernel::G<X86Xmm>(ea); for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a * b; } }  // 0006D349 mulps xmm0, [esp+0x40]
+    W32(c.esp + 0x30u, c.eax);  // 0006D34E mov [esp+0x30], eax
+    c.ecx = R32(c.edx + 0x4u);  // 0006D352 mov ecx, [edx+0x04]
+    c.eax = R32(c.edx + 0x8u);  // 0006D355 mov eax, [edx+0x08]
+    W32(c.esp + 0x34u, c.ecx);  // 0006D358 mov [esp+0x34], ecx
+    c.ecx = R32(c.edx + 0xCu);  // 0006D35C mov ecx, [edx+0x0C]
+    c.edx = R32(c.ebp + 0x18u);  // 0006D35F mov edx, [ebp+0x18]
+    Push(c, 0x1u);  // 0006D362 push 0x01
+    W32(c.esp + 0x3Cu, c.eax);  // 0006D364 mov [esp+0x3C], eax
+    Push(c, c.edx);  // 0006D368 push edx
+    c.eax = c.esp + 0x48u;  // 0006D369 lea eax, [esp+0x48]
+    W32(c.esp + 0x44u, c.ecx);  // 0006D36D mov [esp+0x44], ecx
+    { uint32_t ea = (uint32_t)(c.esp + 0x38u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 0006D371 movaps xmm1, [esp+0x38]
+    Push(c, c.eax);  // 0006D376 push eax
+    { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a + b; } }  // 0006D377 addps xmm1, xmm0
+    Push(c, c.esi);  // 0006D37A push esi
+    { uint32_t ea = (uint32_t)(c.esp + 0x50u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 0006D37B movaps [esp+0x50], xmm1
+    CallAt(c, 0x0006CE00, 0x0006D385);  // 0006D380 call 0x0006CE00
+    c.esp = c.esp + 0x30u;  // 0006D385 add esp, 0x30
+    c.edi = Pop(c);  // 0006D388 pop edi
+    c.esi = Pop(c);  // 0006D389 pop esi
+    c.esp = c.ebp;  // 0006D38A mov esp, ebp
+    c.ebp = Pop(c);  // 0006D38C pop ebp
+    return Ret(c);  // 0006D38D ret
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(0006CB80) { decomp::nglDebugDrawSphereMesh(ctx); }
+DECOMP_FUNC(0006CD30) { decomp::nglDebugDrawPyramidMesh(ctx); }
+DECOMP_FUNC(0006D240) { decomp::nglDebugDrawAxes(ctx); }

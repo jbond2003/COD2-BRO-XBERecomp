@@ -11043,3 +11043,20 @@ loc_0029E853:
 }  // namespace decomp
 
 DECOMP_FUNC(0029E700) { decomp::CG_ShellShock_ParseParams(ctx); }
+
+// ---- a1 round 9 ----
+// Agent 1, round 9: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// Z_MallocJump (00011040): a second entry of the zone allocator: a jump to Z_MallocThunk (0x42C10)
+void Z_MallocJump(X86Context& c) {
+    return Jump(c, 0x00042C10);  // 00011040 jmp 0x00042C10
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00011040) { decomp::Z_MallocJump(ctx); }

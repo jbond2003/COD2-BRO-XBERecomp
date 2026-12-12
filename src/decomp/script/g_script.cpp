@@ -96174,3 +96174,45 @@ loc_002B8F1A:
 }  // namespace decomp
 
 DECOMP_FUNC(002B8DC0) { decomp::Info_ParseFieldsToStruct(ctx); }
+
+// ---- a1 round 9 ----
+// Agent 1, round 9: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// WaitTilOutputInst2_CopyArgs (00014B90): a waittill output instance's arguments copied by their count (its count method, 1 or 2): the first, or the first two words
+void WaitTilOutputInst2_CopyArgs(X86Context& c) {
+    Push(c, c.esi);  // 00014B90 push esi
+    c.esi = R32(c.esp + 0x8u);  // 00014B91 mov esi, [esp+0x08]
+    c.eax = R32(c.esi);  // 00014B95 mov eax, [esi]
+    Push(c, c.edi);  // 00014B97 push edi
+    c.edi = c.ecx;  // 00014B98 mov edi, ecx
+    c.ecx = c.esi;  // 00014B9A mov ecx, esi
+    CallAt(c, R32(c.eax + 0x8u), 0x00014B9F);  // 00014B9C call [eax+0x08]
+    if (c.eax == 0x1u) {  // 00014BA2 jnz 0x00014BAF
+        c.ecx = R32(c.edi + 0xCu);  // 00014BA4 mov ecx, [edi+0x0C]
+        c.edi = Pop(c);  // 00014BA7 pop edi
+        W32(c.esi + 0xCu, c.ecx);  // 00014BA8 mov [esi+0x0C], ecx
+        c.esi = Pop(c);  // 00014BAB pop esi
+        return Ret(c, 0x4);  // 00014BAC ret 0x04
+    }
+    c.edx = R32(c.esi);  // 00014BAF mov edx, [esi]
+    c.ecx = c.esi;  // 00014BB1 mov ecx, esi
+    CallAt(c, R32(c.edx + 0x8u), 0x00014BB6);  // 00014BB3 call [edx+0x08]
+    if (c.eax == 0x2u) {  // 00014BB9 jnz 0x00014BC7
+        c.eax = R32(c.edi + 0xCu);  // 00014BBB mov eax, [edi+0x0C]
+        W32(c.esi + 0xCu, c.eax);  // 00014BBE mov [esi+0x0C], eax
+        c.ecx = R32(c.edi + 0x10u);  // 00014BC1 mov ecx, [edi+0x10]
+        W32(c.esi + 0x10u, c.ecx);  // 00014BC4 mov [esi+0x10], ecx
+    }
+    c.edi = Pop(c);  // 00014BC7 pop edi
+    c.esi = Pop(c);  // 00014BC8 pop esi
+    return Ret(c, 0x4);  // 00014BC9 ret 0x04
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(00014B90) { decomp::WaitTilOutputInst2_CopyArgs(ctx); }

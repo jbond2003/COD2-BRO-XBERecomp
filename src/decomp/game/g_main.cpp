@@ -25001,3 +25001,51 @@ DECOMP_FUNC(002697C0) { decomp::Vehicle_FireSpreadProjectile(ctx); }
 DECOMP_FUNC(00269A30) { decomp::Weapon_FireProjectile(ctx); }
 DECOMP_FUNC(00273D70) { decomp::G_vmMain(ctx); }
 DECOMP_FUNC(002C4110) { decomp::G_CreateCodNote(ctx); }
+
+// ---- a1 round 9 ----
+// Agent 1, round 9: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// WaitTilOutputInst2_str_str_CopyArgs (000290D0): a waittill output instance's string arguments copied by their count (its count method, 1 or 2), each with a reference (0x11D600)
+void WaitTilOutputInst2_str_str_CopyArgs(X86Context& c) {
+    Push(c, c.esi);  // 000290D0 push esi
+    c.esi = R32(c.esp + 0x8u);  // 000290D1 mov esi, [esp+0x08]
+    c.eax = R32(c.esi);  // 000290D5 mov eax, [esi]
+    Push(c, c.edi);  // 000290D7 push edi
+    c.edi = c.ecx;  // 000290D8 mov edi, ecx
+    c.ecx = c.esi;  // 000290DA mov ecx, esi
+    CallAt(c, R32(c.eax + 0x8u), 0x000290DF);  // 000290DC call [eax+0x08]
+    if (c.eax == 0x1u) {  // 000290E2 jnz 0x000290F5
+        c.edi = c.edi + 0xCu;  // 000290E4 add edi, 0x0C
+        c.ecx = c.esi + 0xCu;  // 000290E7 lea ecx, [esi+0x0C]
+        Push(c, c.edi);  // 000290EA push edi
+        CallAt(c, 0x0011D600, 0x000290F0);  // 000290EB call 0x0011D600
+        c.edi = Pop(c);  // 000290F0 pop edi
+        c.esi = Pop(c);  // 000290F1 pop esi
+        return Ret(c, 0x4);  // 000290F2 ret 0x04
+    }
+    c.edx = R32(c.esi);  // 000290F5 mov edx, [esi]
+    c.ecx = c.esi;  // 000290F7 mov ecx, esi
+    CallAt(c, R32(c.edx + 0x8u), 0x000290FC);  // 000290F9 call [edx+0x08]
+    if (c.eax == 0x2u) {  // 000290FF jnz 0x00029119
+        c.eax = c.edi + 0xCu;  // 00029101 lea eax, [edi+0x0C]
+        Push(c, c.eax);  // 00029104 push eax
+        c.ecx = c.esi + 0xCu;  // 00029105 lea ecx, [esi+0x0C]
+        CallAt(c, 0x0011D600, 0x0002910D);  // 00029108 call 0x0011D600
+        c.edi = c.edi + 0x10u;  // 0002910D add edi, 0x10
+        c.ecx = c.esi + 0x10u;  // 00029110 lea ecx, [esi+0x10]
+        Push(c, c.edi);  // 00029113 push edi
+        CallAt(c, 0x0011D600, 0x00029119);  // 00029114 call 0x0011D600
+    }
+    c.edi = Pop(c);  // 00029119 pop edi
+    c.esi = Pop(c);  // 0002911A pop esi
+    return Ret(c, 0x4);  // 0002911B ret 0x04
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(000290D0) { decomp::WaitTilOutputInst2_str_str_CopyArgs(ctx); }
