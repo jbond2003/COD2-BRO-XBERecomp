@@ -76,6 +76,7 @@
 #include "a3_r6.h"
 #include "a1_r4.h"
 #include "a3_large.h"
+#include "a3_n10.h"
 #include "a3_n9.h"
 #include "a3_n8.h"
 #include "a3_n7.h"
