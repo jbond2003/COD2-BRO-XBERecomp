@@ -336,7 +336,14 @@ inline int Exec(const Fn& f, const Input& in, const X86Context& live, uint8_t* b
         g_log = true;
         dt::g_stand = true;
         dt::g_testing = f.addr;
-        f.probe(c, base);
+        // a stand-in that ends the run (dt::DTestNoReturn: STANDIN_NORET, dt::g_end_after) ends it here, as the
+        // checker does
+        try {
+            f.probe(c, base);
+        } catch (const X86Resume&) {
+            throw;
+        } catch (...) {
+        }
         g_log = false;
         SaveCalls();
         g_sh->done = 1;

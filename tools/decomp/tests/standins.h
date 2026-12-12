@@ -752,13 +752,12 @@ STANDIN(000939B0, 0)
 STANDIN_D(0011D5E0, 4)
 STANDIN(001E76AA, 0x0C)
 STANDIN_D(002B6DE0, 0x0C)
-STANDIN(003E7FD0, 8)
 STANDIN(003F9994, 0x24)
 STANDIN(003F99E6, 0x18)
 
 // the std::length_error throw of std::list's size check (std_list_IncSize_*): its callees, ending in
-// _CxxThrowException (0x1F2302), which never returns. Their stand-ins return with edx as it was, so the code after
-// the throw (never run in the game) runs on the same list pointer in both runs.
+// _CxxThrowException (0x1F2302), which never returns (its stand-in ends the run, STANDIN_NORET). The string's
+// stand-in returns with edx as it was, so the code up to the throw runs on the same list pointer in both runs.
 #define STANDIN_KEEP_EDX(addr, pop)                                                \
     X86_EXTERN_FUNC(__imp__sub_##addr);                                            \
     X86_FUNC(sub_##addr) {                                                         \
@@ -769,7 +768,7 @@ STANDIN(003F99E6, 0x18)
         ctx.esp += 4 + (pop);                                                      \
     }
 STANDIN_KEEP_EDX(00014CE0, 0x0C)
-STANDIN_KEEP_EDX(001F2302, 8)
+STANDIN_NORET(001F2302)  // _CxxThrowException: the run ends at the throw
 
 // rest_small.h
 STANDIN_D(000CB200, 0)
@@ -1559,13 +1558,12 @@ STANDIN_D(00064640, 0x0)
 STANDIN_D(00064650, 0x0)
 STANDIN_D(0006A6C0, 0x0)
 STANDIN(00075ED0, 0x0)
-STANDIN(00076470, 0x0)
+STANDIN_D(00076470, 0x0)
 STANDIN_D(000B4000, 0x0)
 STANDIN_D(000B4070, 0x0)
 STANDIN_D(000B4190, 0x0)
 STANDIN_D(000BBB90, 0x0)
 STANDIN_D(001F0A40, 0x0)
-STANDIN(003E7620, 0xC)
 // agent 3, batch r9
 STANDIN_D(00299890, 0x0)
 STANDIN_D(0029E930, 0x0)
@@ -1997,8 +1995,8 @@ STANDIN_D(0017C2E0, 0x8)
 STANDIN_D(0017C3B0, 0x8)
 STANDIN_D(0017C610, 0x8)
 STANDIN_D(0017C720, 0x8)
-STANDIN(0017E110, 0x8)
-STANDIN(0017E190, 0x8)
+STANDIN_D(0017E110, 0x8)
+STANDIN_D(0017E190, 0x8)
 STANDIN(0017E460, 0x4)
 STANDIN(0017E570, 0x4)
 STANDIN(0017F750, 0x4)
@@ -2430,3 +2428,40 @@ STANDIN_D(002A4610, 0x0)
 STANDIN_D(0001BF40, 0x8)
 STANDIN_D(00203F60, 0x0)
 STANDIN(0020DA90, 0x0)
+STANDIN_D(00049750, 0x4)
+STANDIN_D(00066A10, 0x0)
+STANDIN(0006A340, 0x0)
+STANDIN_D(0006A560, 0x4)
+STANDIN(0006A5C0, 0x0)
+STANDIN(0006A760, 0x0)
+STANDIN(000728D0, 0x0)
+STANDIN_D(00072B10, 0x0)
+STANDIN(00075AC0, 0xC)
+STANDIN_D(00076360, 0x0)
+STANDIN_D(00078890, 0x0)
+STANDIN(0007AF70, 0x0)
+STANDIN(0007B810, 0x0)
+STANDIN_NORET(00135030)  // never returns
+STANDIN_NORET(00153420)  // never returns
+STANDIN_NORET(00170A90)  // never returns
+STANDIN(00178B00, 0x0)
+STANDIN_D(0017B630, 0x0)
+STANDIN_D(0017B650, 0x0)
+STANDIN_D(0017BBB0, 0x0)
+STANDIN_D(0017C180, 0x0)
+STANDIN_D(0017CBE0, 0xC)
+STANDIN_D(0017CE30, 0x0)  // std_vector_Xlen, which throws: the stand-in returns
+STANDIN_D(0017CEF0, 0xC)
+STANDIN_D(0017D140, 0xC)
+STANDIN_D(0017D390, 0xC)
+STANDIN_D(0017D680, 0xC)
+STANDIN_D(0017DD80, 0x4)
+STANDIN_D(0017EB90, 0x4)
+STANDIN_NORET(0019F0D0)  // never returns
+STANDIN_NORET(001B6600)  // never returns
+STANDIN_NORET(001B8EC0)  // never returns
+STANDIN_NORET(001B9340)  // never returns
+STANDIN(001E7C35, 0x4)
+STANDIN(0045D6E0, 0x0)
+STANDIN(0045E5D0, 0xC)
+STANDIN_NORET(0045EB70)  // never returns

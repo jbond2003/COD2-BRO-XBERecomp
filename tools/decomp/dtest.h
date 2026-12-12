@@ -45,12 +45,17 @@ inline std::vector<uint32_t> g_seq;
 inline uint32_t g_scratch = 0, g_next = 0;
 constexpr uint32_t kScratch = 0x100000;
 inline uint32_t g_soup = 0;
+// when not 0, the stand-in call with this number (counted from 1) ends the run (as STANDIN_NORET does): a loop that
+// ends only when its thread is killed (a script thread waiting in a loop) is cut off there. Cleared by Reset; keep it
+// under 39, where the log wraps round.
+inline uint32_t g_end_after = 0;
 inline void Reset() {
     if (!g_scratch) g_scratch = DTestScratchBase ? DTestScratchBase() : mem::AllocSystem(kScratch, 0x1000);
     g_next = g_scratch + 0x1000;  // the first page is the stand-in log
     W32(g_scratch, g_scratch + 8);
     g_seq.clear();
     g_soup = 0;
+    g_end_after = 0;
 }
 // a block of n bytes, filled with random words (or zero)
 inline uint32_t Buf(uint32_t n, bool zero = false) {
@@ -89,6 +94,7 @@ inline std::set<uint32_t>& StandD() {
     return s;
 }
 inline uint32_t g_stack_top = 0;
+extern "C" [[noreturn]] void DTestNoReturn();
 inline void Log(X86Context& c, uint32_t fn) {
     uint32_t p = R32(g_scratch);
     if (p + 0x80 > g_scratch + 0x1000) p = g_scratch + 8;  // full: wrap round (both runs wrap at the same call)
@@ -147,6 +153,7 @@ inline void Log(X86Context& c, uint32_t fn) {
         g_seen_eax[n] = c.eax, g_seen_xmm0[n] = c.xmm[0].u[0];
     }
     if (x87) c.top = (c.top - 1) & 7, c.st[c.top] = double(int32_t(r)) / 65536.0;
+    if (g_end_after && n + 1 >= g_end_after) DTestNoReturn();
 }
 // STANDIN(00203DE0, 0): the callee, popping its return address and `pop` more bytes (ret N)
 #define STANDIN(addr, pop)                                                         \
@@ -155,6 +162,16 @@ inline void Log(X86Context& c, uint32_t fn) {
         if (!dt::g_stand || dt::g_testing == 0x##addr) return __imp__sub_##addr(ctx, base); \
         dt::Log(ctx, 0x##addr);                                                    \
         ctx.esp += 4 + (pop);                                                      \
+    }
+
+// STANDIN_NORET(addr): a callee that never returns (a script thread's loop, a throw): its call is logged, then the run
+// ends there (tools/decomp/check.cpp catches the end, DTestNoReturn), so the int3 after such a call is never reached
+#define STANDIN_NORET(addr)                                                        \
+    X86_EXTERN_FUNC(__imp__sub_##addr);                                            \
+    X86_FUNC(sub_##addr) {                                                         \
+        if (!dt::g_stand || dt::g_testing == 0x##addr) return __imp__sub_##addr(ctx, base); \
+        dt::Log(ctx, 0x##addr);                                                    \
+        dt::DTestNoReturn();                                                       \
     }
 
 // STANDIN_D(addr, pop): the same for a callee that is already decompiled (caught in the checker's hook)

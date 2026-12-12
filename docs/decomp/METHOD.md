@@ -85,7 +85,13 @@ generator that picks inputs for each branch in turn goes in `dtest.h` beside the
 `tests/standins.h` for a callee still recompiled, `STANDIN_D(ADDR, POP)` for one already decompiled (`POP` is what its
 `ret N` pops). A stand-in logs its registers, stack words and xmm0 in the scratch area, which both runs compare, and
 returns made-up eax, ecx, edx and xmm0 (`dt::g_force_eax` fixes eax, for a callee whose result the function uses as a
-pointer). `tools/decomp/hooked.py ADDR` says which kind a callee needs.
+pointer). `tools/decomp/hooked.py ADDR` says which kind a callee needs. A callee that never returns (a script thread's
+loop, `_CxxThrowException`) gets `STANDIN_NORET(ADDR)`: its call is logged and the run ends there (the checker catches
+the end), so the `int3` the game has after such a call is never reached. `dt::g_end_after = N` in a case ends the run
+at the N-th stand-in call in the same way, so a script thread looping until it is killed can be tested (keep N under
+39, where the log wraps round). Callees the host provides (`src/game` overrides, the D3D calls of `sdk/runtime/xdk`
+at 0x3E0000-0x3FFFFF) cannot be stood in: they run as they are. A decomp that calls a D3D setter whose host side
+caches state (SetRenderTarget, SetPalette) differs between the two runs, as the checker cannot put that state back.
 
 **Generated cases.** For a function whose inputs no one has described, `dt::Soup()` and `dt::SoupFrame(c, live)`
 make them: a 64 KB block whose words are pointers further into it (so a chain of them ends), zeros, small numbers,
