@@ -11255,3 +11255,4 @@ Small (a3 r14, 2026-12-12): 3 functions 0x1E1CF0 BroScr_TurretSetAIMode, 0x1E3C8
 Small (a1 r15, 2026-12-12): 28 functions 0x14DD0-0x578F0 (heap and string tree helpers, unzip internals, cd shader draws), new files only; Z_Malloc and Heap_InitDefaultHeaps skipped in play (second run cannot repeat the allocation; checked by made-up calls).
 Small (a1 r16, 2026-12-12): 14 functions 0x148B0-0x6CC50 (hash map and tree inserts, ragdoll capsule collide, heap allocs, unzip read, ngl project/unproject); small game functions below 0x70000 are done.
 Small (a3 r15, 2026-12-12): 7 functions 0x1E5CE0-0x2DC6F0 (dynamic arrays, vector insert with resume, actor aim/slots, damage feedback, key events, prone check) after Jonathan's OK to switch their stand-ins.
+Fix (a3, 2026-12-12): DynArray_Reserve28 0x1E59F0 gets the X86Resume wrapper its generated code has.
