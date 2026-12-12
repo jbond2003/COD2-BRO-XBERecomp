@@ -117,7 +117,7 @@ DT_SUITE(rest_small) {
         // the script's argument strings: none to five
         Reset();
         g_force_eax = Rand();
-        g_seq = {Rand(), Rand() % 6};
+        g_seq = {0, Rand(), Rand() % 6};  // call 0 is _chkstk (stood in since 07ee71d)
         Frame(c, live, {Rand(), Rand(), Buf(0x20)});
         DT_CASE(c, base, 0011F5D0);
         // three fields by name hash, read into ecx or set from edx
