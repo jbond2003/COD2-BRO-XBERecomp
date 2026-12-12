@@ -43,3 +43,56 @@
 | FE_ShowUnsavedLoadConfirm (the unsaved-load confirm dialog (eax the menu; when its +0x4c is 1 the storage check 0x334b10 instead): MEM_UNSAVED_LOAD_CONFIRM shown (UI_ShowDialog) with MEM_DIALOG_YES (0x13300) and MEM_DIALOG_NO (0x338520) buttons added to the dialog's page, its first item selected and the buttons laid out) | 0x00338610 | ui/fe_main.cpp | not compared in play (opens host files: new handle numbers (0x920DA0, 0x920EAC)); autotest only (loop or indirect call) |
 | ControllerConfigMenu_RestoreSelection (the controller menu ecx opened: its selection restored, the Propgnda movie started once (0x95f91a) as a 640x480 quad, its settings taken from the profile (0x8dce71 .. 0x8dce7c: invert, vibration, sensitivities, layout 0 .. 3) and the labels, sliders and text updated) | 0x00338F50 | ui/fe_options.cpp | not reached in play; autotest only (loop or indirect call) |
 | ProfileSave_OnSaveOpComplete (a save operation (the argument: 1 read, 2 save, 3 delete, 4 format; ret 4) finished for the save object ecx: on failure (Save_GetLastResult, except -13 on a save) the open profile or autosave menu told of it; on success the matching menu's read, save, delete or format success handled) | 0x0033A530 | ui/fe_profile.cpp | play (1 calls, 0 bad); made-up cases (a3_n8); autotest |
+| Actor_GetAccuracyByDistance (accuracy factor for a shot from the distance between the shooter's and target's eyes) | 0x002092A0 | game/actor.cpp | not reached in play; made-up cases (a3_n9); autotest |
+| Actor_HandlePointEvent (reacts to a point event (sound or sight) near an actor) | 0x00214910 | game/actor.cpp | not reached in play; made-up cases (a3_n9); autotest |
+| Sentient_FindVisibleNodeToward (finds a path node that sees a target in the given direction) | 0x00218890 | game/actor.cpp | not reached in play; made-up cases (a3_n9); autotest |
+| Actor_Turret_Think (per-frame think for an actor using a turret) | 0x0021AA80 | game/actor.cpp | not reached in play; made-up cases (a3_n9); autotest |
+| Actor_Cover_Think (per-frame think for an actor in cover) | 0x00220270 | game/actor.cpp | not reached in play; made-up cases (a3_n9); autotest |
+| Actor_Grenade_Think (per-frame think for an actor reacting to a grenade) | 0x00220B10 | game/actor.cpp | not reached in play; autotest only (loop or indirect call) |
+| Voice_RegisterLocalTalkers (registers each local controller with a headset as a voice talker) | 0x00222AA0 | qcommon/qcommon_fs.cpp | not reached in play; autotest only (loop or indirect call) |
+| FE_SetupInGameLiveOptions (fills the in-game Xbox Live options menu items) | 0x00223140 | client/cl.cpp | not reached in play; autotest only (loop or indirect call) |
+| FE_SetupXboxLiveSingle (fills the single player Xbox Live menu items) | 0x00223260 | client/cl.cpp | not reached in play; autotest only (loop or indirect call) |
+| Voice_InitEngine (loads the DSP image and starts the voice chat engine) | 0x00223480 | client/cl.cpp | not reached in play; autotest only (loop or indirect call) |
+| Sys_ListFilteredFiles (lists the files under a directory that match a filter, recursing into subdirectories) | 0x00223800 | qcommon/qcommon_fs.cpp | not reached in play; autotest only (loop or indirect call) |
+| VehiclePhys_AddContacts (adds the wheel and body contacts of a physics vehicle) | 0x00228EE0 | collision/phys.cpp | not reached in play; made-up cases (a3_n9); autotest |
+| G_EntityTagOriginWorldPos (finds an entity's tag_origin bone and gets its world position) | 0x0022D410 | collision/phys.cpp | not reached in play; autotest only (loop or indirect call) |
+| FX_ParseEffectTexture (parses an effect's texture field) | 0x00238570 | effects/fx.cpp | play (100 calls, 0 bad); made-up cases (a3_n9); autotest |
+| Stream_LoadBtr (loads the world map's BTR data, erroring on a second load) | 0x0023A1B0 | renderer/tr_main.cpp | play (1 calls, 0 bad); autotest only (loop or indirect call) |
+| R_ParseTextIcon (parses a text icon definition) | 0x0023FAB0 | renderer/tr_main.cpp | not reached in play; autotest only (loop or indirect call) |
+| Stream_ResolveXmpbSkeletons (resolves the skeletons of streamed XMPB models) | 0x00241D00 | renderer/tr_main.cpp | not reached in play; autotest only (loop or indirect call) |
+| Add_AmmoClips (adds clips of ammo to a weapon, capped at its maximum) | 0x0024CE90 | game/g_main.cpp | not reached in play; made-up cases (a3_n9); autotest |
+| Think_SpawnNewDoorTrigger (spawns the trigger volume for a door from its bounds) | 0x00266D70 | game/g_vehicle.cpp | not reached in play; autotest only (loop or indirect call) |
+| Pickup_Health (gives health from a health pickup and prints the pickup message) | 0x00268770 | game/g_client.cpp | not reached in play; made-up cases (a3_n9); autotest |
+| Vehicle_FireSpreadProjectile (fires a vehicle projectile with a random spread) | 0x002697C0 | game/g_main.cpp | not reached in play; made-up cases (a3_n9); autotest |
+| Weapon_FireProjectile (fires a weapon's projectile entity) | 0x00269A30 | game/g_main.cpp | not reached in play; made-up cases (a3_n9); autotest |
+| G_vmMain (the game module's entry point: dispatches a command to the game) | 0x00273D70 | game/g_main.cpp | not compared in play (skipped as a precaution: runs the game frame, as VM_Call); made-up cases (a3_n9); autotest |
+| CG_DrawActive (draws the active 3D view and the intro screen) | 0x00286BC0 | cgame/cg_main.cpp | not reached in play; autotest only (loop or indirect call) |
+| CG_Init (initialises the client game for a map) | 0x0028B7C0 | cgame/cg_main.cpp | not compared in play (the loading screen follows the clock); autotest only (loop or indirect call) |
+| Stream_FreeZoneMemory (frees a stream zone's memory) | 0x0028F1A0 | qcommon/stream.cpp | not reached in play; autotest only (loop or indirect call) |
+| StreamRequest_Cancel (cancels a pending stream request) | 0x0028F2F0 | qcommon/stream.cpp | not compared in play (skipped as a precaution: cancels a host file read); autotest only (loop or indirect call) |
+| Stream_InitBanks (sets up the stream banks from num_banks) | 0x002909D0 | qcommon/stream.cpp | play (1 calls, 0 bad); autotest only (loop or indirect call) |
+| Stream_ReleaseAnims (releases the animations of a stream) | 0x00290C00 | qcommon/stream.cpp | not reached in play; autotest only (loop or indirect call) |
+| Stream_PollChunkReads (polls the pending chunk reads of the stream) | 0x00291960 | qcommon/stream.cpp | not compared in play (skipped as a precaution: polls host file reads, as Stream_IsChunkReady); autotest only (loop or indirect call) |
+| Stream_QueueLoad (queues a stream load) | 0x002920C0 | qcommon/stream.cpp | not compared in play (skipped as a precaution: queues a host file read); autotest only (loop or indirect call) |
+| Com_InitSmallHeap (sets up the small block heap) | 0x00299AF0 | qcommon/qcommon_fs.cpp | play (1 calls, 0 bad); autotest only (loop or indirect call) |
+| CG_ShellShock_ParseParams (parses the shell shock parameters) | 0x0029E700 | qcommon/common.cpp | not reached in play; autotest only (loop or indirect call) |
+| CL_ShutdownInput (removes the input commands) | 0x002B3580 | client/cl.cpp | not reached in play; made-up cases (a3_n9); autotest |
+| CL_WritePacket (builds and sends the client's command packet) | 0x002B37E0 | client/cl.cpp | not reached in play; autotest only (loop or indirect call) |
+| BG_CanItemBeGrabbed (tells whether a player can pick up an item) | 0x002B68F0 | game/bg_misc.cpp | not reached in play; made-up cases (a3_n9); autotest |
+| Info_ParseFieldsToStruct (parses key/value fields into a struct by its field table) | 0x002B8DC0 | script/g_script.cpp | not reached in play; autotest only (loop or indirect call) |
+| G_CreateCodNote (creates a script note for an animation) | 0x002C4110 | game/g_main.cpp | not reached in play; autotest only (loop or indirect call) |
+| CM_LoadMapFile (loads the collision map file into the hunk) | 0x002C75F0 | collision/cm.cpp | not reached in play; autotest only (loop or indirect call) |
+| Com_ReadHunkUsage (reads hunkusage.dat into com_expectedhunkusage) | 0x002C9FE0 | anim/xanim.cpp | play (1 calls, 0 bad); autotest only (loop or indirect call) |
+| Loc_LoadStringDir_r (loads the localized string files of a directory, recursing) | 0x002CA430 | server/sv.cpp | not reached in play; autotest only (loop or indirect call) |
+| Cmd_Exec_f (runs a cfg file and sets the control style from its name) | 0x002CAE20 | game/actor.cpp | not reached in play; made-up cases (a3_n9); autotest |
+| Loc_LoadStrings (loads all localizedstrings .str files) | 0x002E4800 | server/sv.cpp | not reached in play; autotest only (loop or indirect call) |
+| CL_ApplyFrontEndReturnState (applies the state saved for a return from the front end) | 0x002F0750 | game/bg_pmove.cpp | not compared in play (host handles and the clock differ in the second run); autotest only (loop or indirect call) |
+| VM_Create (creates a game, cgame or ui VM) | 0x002F2B80 | client/cl.cpp | play (1 calls, 0 bad); autotest only (loop or indirect call) |
+| SV_MapRestart (restarts the current map) | 0x002F2F50 | server/sv.cpp | not reached in play; made-up cases (a3_n9); autotest |
+| ChapterMenu_Draw (draws the chapter menu with its title and quote) | 0x0031AF60 | ui/fe_special.cpp | not reached in play; autotest only (loop or indirect call) |
+| BonusVehiclesMenu_UpdateUnlocks (works out which bonus vehicles are unlocked from the mission stats) | 0x0031BC50 | ui/fe_main.cpp | not reached in play; made-up cases (a3_n9); autotest |
+| FE_BonusVehicleLoadImage (loads the image of a bonus vehicle) | 0x0031BF70 | ui/fe_main.cpp | not reached in play; made-up cases (a3_n9); autotest |
+| FE_LoadTheatreBackground (loads the background of a theatre (Africa, Sicily or Europe)) | 0x0031FF30 | ui/ui_menu.cpp | not compared in play (loads a texture file: new host handle numbers); autotest only (loop or indirect call) |
+| ProfileMenu_ShowSaveErrorDialog (shows the save error dialog) | 0x00334CA0 | ui/fe_profile.cpp | not reached in play; made-up cases (a3_n9); autotest |
+| ProfileMenu_OnProfilesRead (handles the end of the profiles read) | 0x0033A2A0 | ui/fe_profile.cpp | play (1 calls, 0 bad); autotest only (loop or indirect call) |
+| UI_ShowDamagedDiscScreen (shows the damaged disc screen) | 0x0033AA20 | ui/fe_profile.cpp | not reached in play; autotest only (loop or indirect call) |
