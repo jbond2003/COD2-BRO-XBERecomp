@@ -8443,7 +8443,7 @@ void nglSetVertexStreams(X86Context& c) {
     Push(c, c.edi);  // 00078799 push edi
     c.edi = R32(c.esp + 0x20u);  // 0007879A mov edi, [esp+0x20]
     c.esi = c.edi;  // 0007879E mov esi, edi
-    c.esi = uint32_t(int32_t(c.esi) * int32_t(R32(c.esp + 0x24u)));  // 000787A0 imul esi, [esp+0x24]
+    c.esi = uint32_t(uint32_t(c.esi) * uint32_t(R32(c.esp + 0x24u)));  // 000787A0 imul esi, [esp+0x24]
     c.ecx = c.ebx;  // 000787A5 mov ecx, ebx
     CallAt(c, 0x00066A10, 0x000787AC);  // 000787A7 call 0x00066A10
     if (c.eax != R32(0x903C88u)) goto loc_000787C4;  // 000787B2 jnz 0x000787C4
@@ -9509,7 +9509,7 @@ void nglAllocTextureMemory(X86Context& c) {
     c.ecx = R32(c.esi + 0x4u);  // 0006A5C6 mov ecx, [esi+0x04]
     if ((((c.ecx >> 8) & 0xFF) & 0x20u) != 0) {  // 0006A5CC jz 0x0006A602
         c.eax = R32(c.esi + 0x14u);  // 0006A5CE mov eax, [esi+0x14]
-        c.eax = uint32_t(int32_t(c.eax) * int32_t(R32(c.esi + 0x10u)));  // 0006A5D1 imul eax, [esi+0x10]
+        c.eax = uint32_t(uint32_t(c.eax) * uint32_t(R32(c.esi + 0x10u)));  // 0006A5D1 imul eax, [esi+0x10]
         c.eax = c.eax << 2u;  // 0006A5D5 shl eax, 0x02
         if ((((c.ecx >> 8) & 0xFF) & 0x4u) != 0) {  // 0006A5DB jz 0x0006A5ED
             Push(c, 0x40u);  // 0006A5DD push 0x40
@@ -9558,8 +9558,8 @@ loc_0006A640:
     c.edi = c.edi;  // 0006A64E mov edi, edi
 loc_0006A650:
     c.ebp = c.ecx;  // 0006A650 mov ebp, ecx
-    c.ebp = uint32_t(int32_t(c.ebp) * int32_t(c.eax));  // 0006A652 imul ebp, eax
-    c.ebp = uint32_t(int32_t(c.ebp) * int32_t(c.edx));  // 0006A655 imul ebp, edx
+    c.ebp = uint32_t(uint32_t(c.ebp) * uint32_t(c.eax));  // 0006A652 imul ebp, eax
+    c.ebp = uint32_t(uint32_t(c.ebp) * uint32_t(c.edx));  // 0006A655 imul ebp, edx
     c.edi = c.edi + c.ebp;  // 0006A658 add edi, ebp
     c.eax = c.eax >> 1u;  // 0006A65A shr eax, 0x01
     c.ecx = c.ecx >> 1u;  // 0006A65C shr ecx, 0x01
@@ -9577,8 +9577,8 @@ loc_0006A674:
     if (int32_t(c.esi) == 0) goto loc_0006A689;  // 0006A676 jbe 0x0006A689
 loc_0006A678:
     c.ebp = c.ecx;  // 0006A678 mov ebp, ecx
-    c.ebp = uint32_t(int32_t(c.ebp) * int32_t(c.eax));  // 0006A67A imul ebp, eax
-    c.ebp = uint32_t(int32_t(c.ebp) * int32_t(c.edx));  // 0006A67D imul ebp, edx
+    c.ebp = uint32_t(uint32_t(c.ebp) * uint32_t(c.eax));  // 0006A67A imul ebp, eax
+    c.ebp = uint32_t(uint32_t(c.ebp) * uint32_t(c.edx));  // 0006A67D imul ebp, edx
     c.edi = c.edi + c.ebp;  // 0006A680 add edi, ebp
     c.eax = c.eax >> 1u;  // 0006A682 shr eax, 0x01
     c.ecx = c.ecx >> 1u;  // 0006A684 shr ecx, 0x01
@@ -9620,7 +9620,7 @@ void nglTextureGetPixel(X86Context& c) {
     c.edi = R32(c.eax + 0x20u);  // 0006A9AB mov edi, [eax+0x20]
     if ((ua & ub) != 0) {  // 0006A9AE jz 0x0006A9C3
         c.eax = R32(c.eax + 0x1Cu);  // 0006A9B0 mov eax, [eax+0x1C]
-        c.eax = uint32_t(int32_t(c.eax) * int32_t(R32(c.esp + 0x10u)));  // 0006A9B3 imul eax, [esp+0x10]
+        c.eax = uint32_t(uint32_t(c.eax) * uint32_t(R32(c.esp + 0x10u)));  // 0006A9B3 imul eax, [esp+0x10]
         c.ecx = R32(c.esp + 0xCu);  // 0006A9B8 mov ecx, [esp+0x0C]
         c.eax = c.eax + c.edi;  // 0006A9BC add eax, edi
         c.eax = R32(c.eax + c.ecx * 4);  // 0006A9BE mov eax, [eax+ecx*4]
@@ -9885,7 +9885,7 @@ loc_00072977:
     Push(c, c.esi);  // 00072986 push esi
     Push(c, c.edi);  // 00072987 push edi
     c.edi = R32(c.eax + 0x14u);  // 00072988 mov edi, [eax+0x14]
-    c.edi = uint32_t(int32_t(c.edi) * int32_t(R32(c.eax + 0x10u)));  // 0007298B imul edi, [eax+0x10]
+    c.edi = uint32_t(uint32_t(c.edi) * uint32_t(R32(c.eax + 0x10u)));  // 0007298B imul edi, [eax+0x10]
     c.esi = 0u;  // 0007298F xor esi, esi
     W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 00072991 movss [esp+0x14], xmm0
     LoadSS(c, 0, R32(c.ecx + 0x38Cu));  // 00072997 movss xmm0, dword ptr [ecx+0x38C]
@@ -10612,7 +10612,7 @@ loc_0007905A:
     if ((c.ecx & 0xFF) == 0) {  // 00079091 jnz 0x000790AE
         c.ecx = uint32_t(R16(c.esi + 0xCu));  // 00079093 movzx ecx, word ptr [esi+0x0C]
         c.edx = uint32_t(R16(c.esi + 0x8u));  // 00079097 movzx edx, word ptr [esi+0x08]
-        c.ecx = uint32_t(int32_t(c.ecx) * int32_t(c.edx));  // 0007909B imul ecx, edx
+        c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(c.edx));  // 0007909B imul ecx, edx
         Push(c, c.ecx);  // 0007909E push ecx
         c.eax = c.eax + c.ebx;  // 0007909F add eax, ebx
         Push(c, c.eax);  // 000790A1 push eax
@@ -10626,7 +10626,7 @@ loc_0007905A:
 loc_000790C0:
     c.eax = uint32_t(R16(c.esi + 0xAu));  // 000790C0 movzx eax, word ptr [esi+0x0A]
     c.ecx = R32(c.ebp + 0x138u);  // 000790C4 mov ecx, [ebp+0x138]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(c.edi));  // 000790CA imul eax, edi
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(c.edi));  // 000790CA imul eax, edi
     c.eax = c.eax + c.ecx;  // 000790CD add eax, ecx
     c.ecx = R32(c.ebp + 0x13Cu);  // 000790CF mov ecx, [ebp+0x13C]
     c.eax = c.eax + c.ebx;  // 000790D5 add eax, ebx
@@ -11085,7 +11085,7 @@ void nglInitFrameScratch(X86Context& c) {
     c.edx = 0u;  // 0005E7B8 xor edx, edx
     Push(c, 0x0u);  // 0005E7BA push 0x00
     Push(c, 0x4u);  // 0005E7BC push 0x04
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(c.esi));  // 0005E7BE imul eax, esi
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(c.esi));  // 0005E7BE imul eax, esi
     { uint64_t n = ((uint64_t)c.edx << 32) | c.eax; uint32_t d = (uint32_t)c.esi; if (!d) x86_trap(c, 0x5E7C1, "divide error"); uint64_t q = n / d; if (q > 0xFFFFFFFFull) x86_trap(c, 0x5E7C1, "divide error"); c.eax = (uint32_t)q; c.edx = (uint32_t)(n % d); }  // 0005E7C1 div esi
     c.edx = 0u;  // 0005E7C3 xor edx, edx
     c.esi = c.eax;  // 0005E7C5 mov esi, eax
@@ -11093,10 +11093,10 @@ void nglInitFrameScratch(X86Context& c) {
     { uint64_t n = ((uint64_t)c.edx << 32) | c.eax; uint32_t d = (uint32_t)c.ecx; if (!d) x86_trap(c, 0x5E7CB, "divide error"); uint64_t q = n / d; if (q > 0xFFFFFFFFull) x86_trap(c, 0x5E7CB, "divide error"); c.eax = (uint32_t)q; c.edx = (uint32_t)(n % d); }  // 0005E7CB div ecx
     c.edx = 0u;  // 0005E7CD xor edx, edx
     W32(0x9025D8u, c.esi);  // 0005E7CF mov [0x009025D8], esi
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(c.ecx));  // 0005E7D5 imul eax, ecx
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(c.ecx));  // 0005E7D5 imul eax, ecx
     { uint64_t n = ((uint64_t)c.edx << 32) | c.eax; uint32_t d = (uint32_t)c.ecx; if (!d) x86_trap(c, 0x5E7D8, "divide error"); uint64_t q = n / d; if (q > 0xFFFFFFFFull) x86_trap(c, 0x5E7D8, "divide error"); c.eax = (uint32_t)q; c.edx = (uint32_t)(n % d); }  // 0005E7D8 div ecx
     W32(0x9025DCu, c.eax);  // 0005E7DA mov [0x009025DC], eax
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(c.esi));  // 0005E7DF imul eax, esi
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(c.esi));  // 0005E7DF imul eax, esi
     W32(0x9025D0u, c.eax);  // 0005E7E2 mov [0x009025D0], eax
     c.eax = c.eax << 2u;  // 0005E7E7 shl eax, 0x02
     Push(c, c.eax);  // 0005E7EA push eax
@@ -11154,13 +11154,13 @@ loc_0005E8A0:
         { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r11(c, 0); ST_a3r11(c, 0) = x87_prec(c, (d + s)); }  // 0005E8AC fadd [0x0083EB2C]
     }
     c.ebx = R32(0x902598u);  // 0005E8B2 mov ebx, [0x00902598]
-    c.edx = uint32_t(int32_t(c.edx) * int32_t(c.ecx));  // 0005E8B8 imul edx, ecx
+    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(c.ecx));  // 0005E8B8 imul edx, ecx
     { ST_a3r11(c, 0) = -ST_a3r11(c, 0); }  // 0005E8BB fchs
     c.edx = c.edx + c.eax;  // 0005E8BD add edx, eax
     FstpF_a3r11(c, c.ebx + c.edx * 4u);  // 0005E8BF fstp [ebx+edx*4]
     c.edx = R32(0x9025D8u);  // 0005E8C2 mov edx, [0x009025D8]
     c.ebx = R32(0x90258Cu);  // 0005E8C8 mov ebx, [0x0090258C]
-    c.edx = uint32_t(int32_t(c.edx) * int32_t(c.ecx));  // 0005E8CE imul edx, ecx
+    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(c.ecx));  // 0005E8CE imul edx, ecx
     c.edx = c.edx + c.eax;  // 0005E8D1 add edx, eax
     W32(c.ebx + c.edx * 4, c.xmm[0].u[0]);  // 0005E8D3 movss [ebx+edx*4], xmm0
     c.edx = R32(0x9025D8u);  // 0005E8D8 mov edx, [0x009025D8]
@@ -11174,7 +11174,7 @@ loc_0005E8A0:
         { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST_a3r11(c, 0); ST_a3r11(c, 0) = x87_prec(c, (d + s)); }  // 0005E8F2 fadd [0x0083EB2C]
     }
     c.ebx = R32(0x902594u);  // 0005E8F8 mov ebx, [0x00902594]
-    c.edx = uint32_t(int32_t(c.edx) * int32_t(c.ecx));  // 0005E8FE imul edx, ecx
+    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(c.ecx));  // 0005E8FE imul edx, ecx
     c.edx = c.edx + c.eax;  // 0005E901 add edx, eax
     FstpF_a3r11(c, c.ebx + c.edx * 4u);  // 0005E903 fstp [ebx+edx*4]
     c.edx = R32(0x9025DCu);  // 0005E906 mov edx, [0x009025DC]
@@ -11188,7 +11188,7 @@ loc_0005E8A0:
     }
     c.edx = R32(0x9025D8u);  // 0005E924 mov edx, [0x009025D8]
     c.ebx = R32(0x902590u);  // 0005E92A mov ebx, [0x00902590]
-    c.edx = uint32_t(int32_t(c.edx) * int32_t(c.ecx));  // 0005E930 imul edx, ecx
+    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(c.ecx));  // 0005E930 imul edx, ecx
     c.edx = c.edx + c.eax;  // 0005E933 add edx, eax
     c.eax = c.eax + 1u;  // 0005E935 inc eax
     c.esi = c.esi + 0x2u;  // 0005E936 add esi, 0x02
@@ -12644,7 +12644,7 @@ void nglBuildTextGlyphs(X86Context& c) {
     c.eax = R32(c.esp + 0x1Cu);  // 00065B63 mov eax, [esp+0x1C]
     c.ecx = R32(c.eax + 0x38u);  // 00065B67 mov ecx, [eax+0x38]
     c.edx = R32(c.eax + 0x28u);  // 00065B6A mov edx, [eax+0x28]
-    c.ecx = uint32_t(int32_t(c.ecx) * int32_t(0x1Cu));  // 00065B6D imul ecx, ecx, 0x1C
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x1Cu));  // 00065B6D imul ecx, ecx, 0x1C
     LoadSS(c, 0, R32(c.esp + 0x30u));  // 00065B70 movss xmm0, dword ptr [esp+0x30]
     c.edx = c.edx - c.ecx;  // 00065B76 sub edx, ecx
     c.ecx = R32(c.edx + 0x398u);  // 00065B78 mov ecx, [edx+0x398]
@@ -12834,7 +12834,7 @@ loc_00065DC0:
     c.ebp = R32(c.esp + 0x2Cu);  // 00065DC0 mov ebp, [esp+0x2C]
     c.ecx = c.ecx - R32(c.ebp + 0x38u);  // 00065DC4 sub ecx, [ebp+0x38]
     c.ebp = R32(c.ebp + 0x28u);  // 00065DC7 mov ebp, [ebp+0x28]
-    c.ecx = uint32_t(int32_t(c.ecx) * int32_t(0x1Cu));  // 00065DCA imul ecx, ecx, 0x1C
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x1Cu));  // 00065DCA imul ecx, ecx, 0x1C
     c.ecx = R32(c.ecx + c.ebp * 1 + 0x18u);  // 00065DCD mov ecx, [ecx+ebp*1+0x18]
     ua = c.ecx;
     W32(c.esp + 0x24u, c.ecx);  // 00065DD3 mov [esp+0x24], ecx
@@ -13702,13 +13702,13 @@ void nglMeshBuilder_AddSection(X86Context& c) {
         W32(c.edx + 0x8u, c.eax);  // 00066FD6 mov [edx+0x08], eax
         c.edx = R32(c.esp + 0x18u);  // 00066FD9 mov edx, [esp+0x18]
         c.eax = R32(0x90295Cu);  // 00066FDD mov eax, [0x0090295C]
-        c.edx = uint32_t(int32_t(c.edx) * int32_t(c.ecx));  // 00066FE2 imul edx, ecx
+        c.edx = uint32_t(uint32_t(c.edx) * uint32_t(c.ecx));  // 00066FE2 imul edx, ecx
         c.eax = c.eax + c.edx;  // 00066FE5 add eax, edx
         W32(0x90295Cu, c.eax);  // 00066FE7 mov [0x0090295C], eax
         goto loc_00067000;  // 00066FEC jmp 0x00067000
     }
     c.eax = R32(c.esp + 0x18u);  // 00066FEE mov eax, [esp+0x18]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(c.ecx));  // 00066FF2 imul eax, ecx
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(c.ecx));  // 00066FF2 imul eax, ecx
     Push(c, 0x0u);  // 00066FF5 push 0x00
     Push(c, c.eax);  // 00066FF7 push eax
     c.ecx = c.ebx + 0x44u;  // 00066FF8 lea ecx, [ebx+0x44]
@@ -14845,7 +14845,7 @@ void nglTextureSetPixel(X86Context& c) {
     c.edi = R32(c.eax + 0x20u);  // 0006A87B mov edi, [eax+0x20]
     if ((ua & ub) != 0) {  // 0006A87E jz 0x0006A897
         c.eax = R32(c.eax + 0x1Cu);  // 0006A880 mov eax, [eax+0x1C]
-        c.eax = uint32_t(int32_t(c.eax) * int32_t(R32(c.esp + 0x10u)));  // 0006A883 imul eax, [esp+0x10]
+        c.eax = uint32_t(uint32_t(c.eax) * uint32_t(R32(c.esp + 0x10u)));  // 0006A883 imul eax, [esp+0x10]
         c.ecx = R32(c.esp + 0x14u);  // 0006A888 mov ecx, [esp+0x14]
         c.edx = R32(c.esp + 0xCu);  // 0006A88C mov edx, [esp+0x0C]
         c.eax = c.eax + c.edi;  // 0006A890 add eax, edi

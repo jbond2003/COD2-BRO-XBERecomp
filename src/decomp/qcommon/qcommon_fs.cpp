@@ -1305,7 +1305,7 @@ void DistanceSquared(X86Context& c) {
 // Rand_NextSeed (00295BE0): the seed at ecx times 0x10DCD plus 1 (in: ECX)
 void Rand_NextSeed(X86Context& c) {
     c.eax = R32(c.ecx);
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x10DCDu));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x10DCDu));
     c.eax = c.eax + 1u;
     W32(c.ecx, c.eax);
     return Ret(c);
@@ -8793,7 +8793,7 @@ void Netchan_Transmit(X86Context& c) {
     c.eax = R32(c.ebx);
     c.ecx = R32(c.ebp + 0x8u);
     c.eax = c.eax ^ 0x1u;
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x93Cu));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x93Cu));
     c.edx = c.edx + c.ecx;
     c.eax = c.eax + 0x928590u;
     W32(c.eax + 0x938u, R32(c.eax + 0x938u) + 1u);
@@ -10075,7 +10075,7 @@ void FS_FreeCounted(X86Context& c) {
 // buffer (0x928590, 0x93C each), its count raised and its size kept (in: EAX, EDX)
 void Net_StoreLoopbackPacket2(X86Context& c) {
     c.eax = c.eax ^ 0x1u;
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x93Cu));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x93Cu));
     c.eax = c.eax + 0x928590u;
     W32(c.eax + 0x938u, R32(c.eax + 0x938u) + 1u);
     Push(c, c.ebx);
@@ -10125,7 +10125,7 @@ using namespace decomp::regs;
 
 // FS_ReadItems (00223020): eax items of the argument's size read from file edx into ecx (FS_Read) (in: EAX)
 void FS_ReadItems(X86Context& c) {
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(R32(c.esp + 0x4u)));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(R32(c.esp + 0x4u)));
     Push(c, c.ecx);
     Push(c, c.eax);
     Push(c, c.edx);
@@ -11258,7 +11258,7 @@ loc_00222A01:
     c.eax = c.eax | c.ecx;  // 00222A06 or eax, ecx
     if (c.eax == 0) goto loc_00222A68;  // 00222A08 jz 0x00222A68
     c.eax = c.ebp;  // 00222A0A mov eax, ebp
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0xFE8u));  // 00222A0C imul eax, eax, 0xFE8
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0xFE8u));  // 00222A0C imul eax, eax, 0xFE8
     c.edx = R32(c.eax + c.ebx * 1 + 0x74u);  // 00222A12 mov edx, [eax+ebx*1+0x74]
     c.edi = c.eax + c.ebx * 1;  // 00222A16 lea edi, [eax+ebx*1]
     c.ecx = 0u;  // 00222A19 xor ecx, ecx
@@ -14224,7 +14224,7 @@ void LiveMgr_SetVoiceEnabled(X86Context& c) {
     c.ecx = c.ebx;  // 00222C36 mov ecx, ebx
     if (c.eax != c.ebp) c.ecx = R32(c.esp + 0x14u);  // 00222C34 cmp eax, ebp; 00222C38 cmovnz ecx, [esp+0x14]
     c.eax = c.ecx;  // 00222C3D mov eax, ecx
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0xFE8u));  // 00222C3F imul eax, eax, 0xFE8
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0xFE8u));  // 00222C3F imul eax, eax, 0xFE8
     Push(c, c.edi);  // 00222C45 push edi
     c.edi = c.eax + c.esi * 1;  // 00222C46 lea edi, [eax+esi*1]
     if ((R32(c.edi + 0x3Cu) & 0x10003u) != 0) goto loc_00222D15;  // 00222C50 jnz 0x00222D15
@@ -14232,7 +14232,7 @@ void LiveMgr_SetVoiceEnabled(X86Context& c) {
         W32(c.edi + 0x64u, c.ebx);  // 00222C5C mov [edi+0x64], ebx
         if (R32(c.esi + 0x4470u) == c.ebp) c.ecx = c.ebx;  // 00222C5F cmp [esi+0x4470], ebp; 00222C65 cmovz ecx, ebx
         c.edx = c.ecx;  // 00222C68 mov edx, ecx
-        c.edx = uint32_t(int32_t(c.edx) * int32_t(0xFE8u));  // 00222C6A imul edx, edx, 0xFE8
+        c.edx = uint32_t(uint32_t(c.edx) * uint32_t(0xFE8u));  // 00222C6A imul edx, edx, 0xFE8
         c.eax = R32(c.edx + c.esi * 1 + 0x6Cu);  // 00222C70 mov eax, [edx+esi*1+0x6C]
         ua = (c.eax & 0xFF); ub = 0x8u;
         c.edx = c.edx + c.esi * 1 + 0x6Cu;  // 00222C76 lea edx, [edx+esi*1+0x6C]
@@ -14264,7 +14264,7 @@ loc_00222CB7:
     W8(c.edi + 0x70u, uint8_t((c.ebx & 0xFF)));  // 00222CB7 mov byte ptr [edi+0x70], bl
     if (R32(c.esi + 0x4470u) == c.ebp) c.ecx = c.ebx;  // 00222CBA cmp [esi+0x4470], ebp; 00222CC0 cmovz ecx, ebx
     c.edx = c.ecx;  // 00222CC3 mov edx, ecx
-    c.edx = uint32_t(int32_t(c.edx) * int32_t(0xFE8u));  // 00222CC5 imul edx, edx, 0xFE8
+    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(0xFE8u));  // 00222CC5 imul edx, edx, 0xFE8
     c.eax = R32(c.edx + c.esi * 1 + 0x6Cu);  // 00222CCB mov eax, [edx+esi*1+0x6C]
     ua = (c.eax & 0xFF); ub = 0x8u;
     c.edx = c.edx + c.esi * 1 + 0x6Cu;  // 00222CD1 lea edx, [edx+esi*1+0x6C]
@@ -14903,7 +14903,7 @@ loc_00222B5C:
         c.ecx = 0u;  // 00222B85 xor ecx, ecx
     }
     c.edx = c.ecx;  // 00222B87 mov edx, ecx
-    c.edx = uint32_t(int32_t(c.edx) * int32_t(0xFE8u));  // 00222B89 imul edx, edx, 0xFE8
+    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(0xFE8u));  // 00222B89 imul edx, edx, 0xFE8
     c.eax = R32(c.edx + c.edi * 1 + 0x6Cu);  // 00222B8F mov eax, [edx+edi*1+0x6C]
     ua = (c.eax & 0xFF); ub = 0x1u;
     c.edx = c.edx + c.edi * 1 + 0x6Cu;  // 00222B95 lea edx, [edx+edi*1+0x6C]

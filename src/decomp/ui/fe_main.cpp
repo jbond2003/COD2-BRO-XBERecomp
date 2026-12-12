@@ -5430,13 +5430,13 @@ loc_00320487:
     c.edx = R32(c.ecx + 0x28u);  // 0032049E mov edx, [ecx+0x28]
     c.eax = 0x41u;  // 003204A1 mov eax, 0x41
     c.eax = c.eax - c.ebp;  // 003204A6 sub eax, ebp
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x1Cu));  // 003204A8 imul eax, eax, 0x1C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x1Cu));  // 003204A8 imul eax, eax, 0x1C
     c.xmm[2].f[0] = float(int32_t(R32(c.eax + c.ebx * 1 + 0x14u)));  // 003204AB cvtsi2ss xmm2, [eax+ebx*1+0x14]
     c.xmm[0].f[0] = float(int32_t(R32(c.eax + c.ebx * 1 + 0xCu)));  // 003204B1 cvtsi2ss xmm0, [eax+ebx*1+0x0C]
     c.eax = c.eax + c.ebx;  // 003204B7 add eax, ebx
     c.eax = 0x21u;  // 003204B9 mov eax, 0x21
     c.eax = c.eax - c.edi;  // 003204BE sub eax, edi
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x1Cu));  // 003204C0 imul eax, eax, 0x1C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x1Cu));  // 003204C0 imul eax, eax, 0x1C
     c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 003204C3 mulss xmm0, xmm1
     c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];  // 003204C7 addss xmm0, xmm2
     c.xmm[2].f[0] = float(int32_t(R32(c.eax + c.edx * 1 + 0xCu)));  // 003204CB cvtsi2ss xmm2, [eax+edx*1+0x0C]
@@ -7473,7 +7473,7 @@ void Profile_StoreMissionStats(X86Context& c) {
     c.esi = 0x8DCE30u;  // 0030C1CE mov esi, 0x8DCE30
     W32(0x8DCF14u, c.edx);  // 0030C1D3 mov [0x008DCF14], edx
     c.eax = R32(c.ecx + 0x11ECu);  // 0030C1D9 mov eax, [ecx+0x11EC]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x3CCu));  // 0030C1DF imul eax, eax, 0x3CC
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x3CCu));  // 0030C1DF imul eax, eax, 0x3CC
     c.edi = c.eax + c.ecx * 1 + 0x2A8u;  // 0030C1E5 lea edi, [eax+ecx*1+0x2A8]
     c.ecx = 0xE9u;  // 0030C1EC mov ecx, 0xE9
     x86_rep_movs(c, kernel::g_base, 4);  // 0030C1F1 rep movsd

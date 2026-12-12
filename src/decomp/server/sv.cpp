@@ -5617,7 +5617,7 @@ void SV_GetClientView(X86Context& c) {
     c.esp = c.esp + 0xCu;
 loc_002A87A9:
     c.ecx = R32(0x927E8Cu);
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0xEC0u));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0xEC0u));
     Push(c, c.esi);
     Push(c, c.edi);
     c.esi = c.eax + c.ecx * 1 + 0x30u;
@@ -6109,7 +6109,7 @@ loc_002B85EB:
     }
     if (int32_t(c.ebp) <= 0) goto loc_002B8658;  // 002B8607 jle 0x002B8658
     c.edx = c.ebp;  // 002B8609 mov edx, ebp
-    c.edx = uint32_t(int32_t(c.edx) * int32_t(0x2Cu));  // 002B860B imul edx, edx, 0x2C
+    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(0x2Cu));  // 002B860B imul edx, edx, 0x2C
     c.eax = R32(c.esp + c.edx * 1 + 0x14u);  // 002B860E mov eax, [esp+edx*1+0x14]
     W32(c.esp + 0x10u, c.eax);  // 002B8612 mov [esp+0x10], eax
     c.ebx = c.esp + 0x40u;  // 002B8616 lea ebx, [esp+0x40]

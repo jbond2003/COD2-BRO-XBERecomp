@@ -1907,7 +1907,7 @@ void CG_AddPlayerWeapon(X86Context& c) {
     Push(c, c.ebx);  // 00288889 push ebx
     Push(c, c.ebp);  // 0028888A push ebp
     CallAt(c, 0x002832B0, 0x00288890);  // 0028888B call 0x002832B0
-    c.ebp = uint32_t(int32_t(c.ebp) * int32_t(0xC4u));  // 00288890 imul ebp, ebp, 0xC4
+    c.ebp = uint32_t(uint32_t(c.ebp) * uint32_t(0xC4u));  // 00288890 imul ebp, ebp, 0xC4
     c.esp = c.esp + 0x4u;  // 00288896 add esp, 0x04
     c.ebp = c.ebp + 0x975FA8u;  // 00288899 add ebp, 0x975FA8
     CallAt(c, 0x00288510, 0x002888A4);  // 0028889F call 0x00288510

@@ -2296,7 +2296,7 @@ loc_002687A9:
     W32(c.edi + 0x350u, c.eax);  // 002687D8 mov [edi+0x350], eax
     if (int32_t(ua) > int32_t(ub)) goto loc_0026884C;  // 002687DE jnle 0x0026884C
     c.ecx = R32(c.ebp + 0x108u);  // 002687E0 mov ecx, [ebp+0x108]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x64u));  // 002687E6 imul eax, eax, 0x64
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x64u));  // 002687E6 imul eax, eax, 0x64
     c.xmm[0].f[0] = float(int32_t(c.ecx));  // 002687E9 cvtsi2ss xmm0, ecx
     c.xmm[1].f[0] = float(int32_t(c.eax));  // 002687ED cvtsi2ss xmm1, eax
     c.xmm[1].f[0] = c.xmm[1].f[0] / c.xmm[0].f[0];  // 002687F1 divss xmm1, xmm0
@@ -2308,7 +2308,7 @@ loc_002687A9:
     if (int32_t(c.ebx) <= int32_t(0x64u)) goto loc_0026880F;  // 00268808 jle 0x0026880F
     c.ebx = 0x64u;  // 0026880A mov ebx, 0x64
 loc_0026880F:
-    c.edx = uint32_t(int32_t(c.edx) * int32_t(0x64u));  // 0026880F imul edx, edx, 0x64
+    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(0x64u));  // 0026880F imul edx, edx, 0x64
     c.xmm[1].f[0] = float(int32_t(c.edx));  // 00268812 cvtsi2ss xmm1, edx
     c.xmm[1].f[0] = c.xmm[1].f[0] / c.xmm[0].f[0];  // 00268816 divss xmm1, xmm0
     c.eax = uint32_t(sse_cvtt(c.xmm[1].f[0]));  // 0026881A cvttss2si eax, xmm1
@@ -2320,7 +2320,7 @@ loc_0026880F:
         c.eax = 0x64u;  // 0026882F mov eax, 0x64
     }
     if (c.ebx == c.eax) goto loc_00268852;  // 00268836 jz 0x00268852
-    c.ecx = uint32_t(int32_t(c.ecx) * int32_t(c.eax));  // 00268838 imul ecx, eax
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(c.eax));  // 00268838 imul ecx, eax
     c.eax = 0x51EB851Fu;  // 0026883B mov eax, 0x51EB851F
     { const int64_t p = int64_t(int32_t(c.eax)) * int32_t(c.ecx); c.eax = uint32_t(p); c.edx = uint32_t(uint64_t(p) >> 32); }  // 00268840 imul ecx
     c.edx = uint32_t(int32_t(c.edx) >> 5u);  // 00268842 sar edx, 0x05
@@ -2396,7 +2396,7 @@ void Drop_Weapon(X86Context& c) {
     if (ua != 0) goto loc_0026875E;  // 0026836E jnz 0x0026875E
     if (R32(c.eax + 0x94u) == 0x4u) goto loc_0026875E;  // 0026837B jz 0x0026875E
     c.ecx = c.ebx;  // 00268381 mov ecx, ebx
-    c.ecx = uint32_t(int32_t(c.ecx) * int32_t(0x34u));  // 00268383 imul ecx, ecx, 0x34
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x34u));  // 00268383 imul ecx, ecx, 0x34
     c.ecx = c.ecx + 0x96BD10u;  // 00268386 add ecx, 0x96BD10
     Push(c, 0x0u);  // 0026838C push 0x00
     Push(c, c.ecx);  // 0026838E push ecx

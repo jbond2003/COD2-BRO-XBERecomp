@@ -3540,7 +3540,7 @@ void CG_HudLerpY(X86Context& c) {
     Push(c, c.esi);
     c.esi = R32(c.eax + 0x50u);
     c.ebx = c.ebx - c.esi;
-    c.ebx = uint32_t(int32_t(c.ebx) * int32_t(c.ecx));
+    c.ebx = uint32_t(uint32_t(c.ebx) * uint32_t(c.ecx));
     c.xmm[1].f[0] = float(int32_t(c.edx));
     c.xmm[2].f[0] = c.xmm[2].f[0] / c.xmm[1].f[0];
     c.xmm[0].f[0] = float(int32_t(c.ebx));
@@ -3587,7 +3587,7 @@ void CG_HudLerpX(X86Context& c) {
     Push(c, c.esi);
     c.esi = R32(c.eax + 0x4Cu);
     c.ebx = c.ebx - c.esi;
-    c.ebx = uint32_t(int32_t(c.ebx) * int32_t(c.ecx));
+    c.ebx = uint32_t(uint32_t(c.ebx) * uint32_t(c.ecx));
     c.xmm[1].f[0] = float(int32_t(c.edx));
     c.xmm[2].f[0] = c.xmm[2].f[0] / c.xmm[1].f[0];
     c.xmm[0].f[0] = float(int32_t(c.ebx));
@@ -7149,7 +7149,7 @@ loc_00289580:
     Push(c, c.eax);  // 002895A1 push eax
     CallAt(c, 0x002832B0, 0x002895A7);  // 002895A2 call 0x002832B0
     c.ebx = R32(c.ebp + 0x80u);  // 002895A7 mov ebx, [ebp+0x80]
-    c.ebx = uint32_t(int32_t(c.ebx) * int32_t(0xC4u));  // 002895AD imul ebx, ebx, 0xC4
+    c.ebx = uint32_t(uint32_t(c.ebx) * uint32_t(0xC4u));  // 002895AD imul ebx, ebx, 0xC4
     c.esp = c.esp + 0x4u;  // 002895B3 add esp, 0x04
     c.ebx = c.ebx + 0x975FA8u;  // 002895B6 add ebx, 0x975FA8
     CallAt(c, 0x00278AE0, 0x002895C1);  // 002895BC call 0x00278AE0
@@ -8154,7 +8154,7 @@ loc_0028B39A:
         W32(0x973A4Cu, c.edx);  // 0028B3F1 mov [0x00973A4C], edx
         goto loc_0028B418;  // 0028B3F7 jmp 0x0028B418
     }
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 0028B3F9 imul eax, eax, 0x7C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x7Cu));  // 0028B3F9 imul eax, eax, 0x7C
     c.eax = c.eax + 0x975B44u;  // 0028B3FC add eax, 0x975B44
     W32(0x973A48u, c.eax);  // 0028B401 mov [0x00973A48], eax
     c.edx = R32(c.ecx + 0x508u);  // 0028B406 mov edx, [ecx+0x508]

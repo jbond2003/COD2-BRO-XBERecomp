@@ -1551,10 +1551,10 @@ void G_UpdateTimeOfDay(X86Context& c) {
     c.eax = c.eax + c.eax * 2;
     c.edx = c.ecx + c.eax * 8;
     c.ecx = R32(0x8DCE5Cu);
-    c.edx = uint32_t(int32_t(c.edx) * int32_t(0x3Cu));
+    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(0x3Cu));
     c.eax = R32(0x8DCE58u);
     c.edx = c.edx + c.ecx;
-    c.edx = uint32_t(int32_t(c.edx) * int32_t(0x3Cu));
+    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(0x3Cu));
     c.edx = c.edx + c.eax;
     c.xmm[0].f[0] = float(int32_t(c.edx));
     c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
@@ -2093,7 +2093,7 @@ loc_002EDC50:
         if (int32_t(c.eax) < int32_t(0x988388u)) goto loc_002EDC50;  // 002EDC5D jl 0x002EDC50
         c.ecx = 0u;  // 002EDC5F xor ecx, ecx
     }
-    c.ecx = uint32_t(int32_t(c.ecx) * int32_t(0x1Cu));  // 002EDC61 imul ecx, ecx, 0x1C
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x1Cu));  // 002EDC61 imul ecx, ecx, 0x1C
     W32(c.ecx + 0x9881C8u, c.ebx);  // 002EDC64 mov [ecx+0x9881C8], ebx
 loc_002EDC6A:
     if (R32(c.ebp + 0x24Cu) != c.ebx) {  // 002EDC70 jz 0x002EDC79
@@ -4882,7 +4882,7 @@ loc_002530B3:
     c.esi = Pop(c);
 loc_0025310E:
     c.edx = R32(0x948898u);
-    c.edx = uint32_t(int32_t(c.edx) * int32_t(0x2Cu));
+    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(0x2Cu));
     c.eax = R32(c.edx + 0x940A10u);
     Push(c, 0x1u);
     Push(c, 0x82DFEBu);
@@ -4891,7 +4891,7 @@ loc_0025310E:
     c.ebx = 0x948898u;
     CallAt(c, 0x00296EC0, 0x00253134);
     c.ecx = R32(0x9482F8u);
-    c.ecx = uint32_t(int32_t(c.ecx) * int32_t(0x2Cu));
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x2Cu));
     c.edx = R32(c.ecx + 0x940A10u);
     Push(c, 0x1u);
     Push(c, 0x82DFEBu);
@@ -4900,7 +4900,7 @@ loc_0025310E:
     c.ebx = 0x9482F8u;
     CallAt(c, 0x00296EC0, 0x0025315A);
     c.eax = R32(0x94B780u);
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x2Cu));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x2Cu));
     c.ecx = R32(c.eax + 0x940A10u);
     Push(c, 0x1u);
     Push(c, 0x82DFEBu);
@@ -4909,7 +4909,7 @@ loc_0025310E:
     c.ebx = 0x94B780u;
     CallAt(c, 0x00296EC0, 0x0025317F);
     c.edx = R32(0x948538u);
-    c.edx = uint32_t(int32_t(c.edx) * int32_t(0x2Cu));
+    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(0x2Cu));
     c.eax = R32(c.edx + 0x940A10u);
     Push(c, 0x1u);
     Push(c, 0x82DFEBu);
@@ -7052,7 +7052,7 @@ void G_AnimHasFlag1(X86Context& c) {
         c.eax = 0u;
     }
     c.edx = R32(c.ecx + 0x4u);
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x38u));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x38u));
     c.eax = c.eax + c.edx;
     Push(c, c.edi);
     c.edi = c.eax;
@@ -7319,7 +7319,7 @@ void G_InitSkillCvars(X86Context& c) {
     Push(c, 0x82DED4u);
     CallAt(c, 0x002A93D0, 0x00254EFA);
     c.ecx = R32(0x947F98u);
-    c.ecx = uint32_t(int32_t(c.ecx) * int32_t(0x2Cu));
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x2Cu));
     c.edx = R32(c.ecx + 0x940A10u);
     Push(c, 0x1u);
     Push(c, c.eax);
@@ -7328,7 +7328,7 @@ void G_InitSkillCvars(X86Context& c) {
     c.ebx = 0x947F98u;
     CallAt(c, 0x00296EC0, 0x00254F1C);
     c.eax = R32(0x94C230u);
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x2Cu));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x2Cu));
     c.ecx = R32(c.eax + 0x940A10u);
     Push(c, 0x1u);
     Push(c, 0x82E098u);
@@ -7337,7 +7337,7 @@ void G_InitSkillCvars(X86Context& c) {
     c.ebx = 0x94C230u;
     CallAt(c, 0x00296EC0, 0x00254F41);
     c.edx = R32(0x948778u);
-    c.edx = uint32_t(int32_t(c.edx) * int32_t(0x2Cu));
+    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(0x2Cu));
     c.eax = R32(c.edx + 0x940A10u);
     Push(c, 0x1u);
     Push(c, 0x82E098u);
@@ -7346,7 +7346,7 @@ void G_InitSkillCvars(X86Context& c) {
     c.ebx = 0x948778u;
     CallAt(c, 0x00296EC0, 0x00254F67);
     c.ecx = R32(0x94A3B8u);
-    c.ecx = uint32_t(int32_t(c.ecx) * int32_t(0x2Cu));
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x2Cu));
     c.edx = R32(c.ecx + 0x940A10u);
     Push(c, 0x1u);
     Push(c, 0x82E058u);
@@ -8023,7 +8023,7 @@ void G_GetAnimNoteOffset(X86Context& c) {
         c.eax = 0u;
     }
     c.ecx = R32(c.ecx + 0x4u);
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x38u));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x38u));
     SetLow16(c.edx, uint32_t(R16(c.eax + c.ecx * 1 + 0x36u)));
     SetLow16(c.edx, (c.edx & 0xFFFF) + uint32_t(R16(c.esp + 0x8u)));
     W16(c.esp + 0x4u, uint16_t((c.edx & 0xFFFF)));
@@ -8050,7 +8050,7 @@ void G_GetAnimNumFrames(X86Context& c) {
         c.eax = 0u;
     }
     c.ecx = R32(c.ecx + 0x4u);
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x38u));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x38u));
     c.eax = uint32_t(R16(c.eax + c.ecx * 1 + 0x20u));
     return Ret(c);
 }
@@ -8073,7 +8073,7 @@ void G_AnimIsEmpty(X86Context& c) {
         c.eax = 0u;
     }
     c.ecx = R32(c.ecx + 0x4u);
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x38u));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x38u));
     c.edx = 0u;
     SetLow8(c.edx, (uint32_t(R16(c.eax + c.ecx * 1 + 0x20u)) == (c.edx & 0xFFFF)) ? 1u : 0u);
     c.eax = c.edx;
@@ -8099,7 +8099,7 @@ void G_AnimIsLoopingOrEmpty(X86Context& c) {
         c.eax = 0u;
     }
     c.edx = R32(c.ecx + 0x4u);
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x38u));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x38u));
     c.eax = c.eax + c.edx;
     if (uint32_t(R16(c.eax + 0x20u)) == 0x0u) goto loc_0024B7F4;
     if ((uint32_t(R8(c.eax + 0x34u)) & 0x3u) != 0) goto loc_0024B7F4;
@@ -8271,7 +8271,7 @@ loc_0024D59B:
     if (c.eax == 0) {
         if (uint32_t(R8(c.ecx)) == 0xDu) {
             CallAt(c, 0x00200300, 0x0024D5AF);
-            c.eax = uint32_t(int32_t(c.eax) * int32_t(0x1Cu));
+            c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x1Cu));
             c.eax = c.eax + 0x9881CCu;
             return Ret(c);
         }
@@ -8396,7 +8396,7 @@ void G_GetAnimName(X86Context& c) {
         c.eax = 0u;
     }
     c.edx = R32(c.ecx + 0x4u);
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x38u));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x38u));
     c.eax = c.eax + c.edx;
     Push(c, c.edi);
     c.edi = c.eax;
@@ -12104,7 +12104,7 @@ void HudElem_MoveOverTime(X86Context& c) {
     LoadSS(c, 0, R32(c.esp + 0x8u));  // 002F5E67 movss xmm0, dword ptr [esp+0x08]
     Push(c, c.esi);  // 002F5E6D push esi
     c.esi = R32(c.eax);  // 002F5E6E mov esi, [eax]
-    c.esi = uint32_t(int32_t(c.esi) * int32_t(0x7Cu));  // 002F5E70 imul esi, esi, 0x7C
+    c.esi = uint32_t(uint32_t(c.esi) * uint32_t(0x7Cu));  // 002F5E70 imul esi, esi, 0x7C
     c.esi = c.esi + 0x94CC88u;  // 002F5E73 add esi, 0x94CC88
     if (c.xmm[1].f[0] >= c.xmm[0].f[0]) {  // 002F5E7C jb 0x002F5E8F
         x87_push(c, double(F(c.esp + 0xCu)));  // 002F5E7E fld [esp+0x0C]
@@ -12144,7 +12144,7 @@ void HudElem_ScaleOverTime(X86Context& c) {
     LoadSS(c, 0, R32(c.esp + 0x8u));  // 002F5EF7 movss xmm0, dword ptr [esp+0x08]
     Push(c, c.esi);  // 002F5EFD push esi
     c.esi = R32(c.eax);  // 002F5EFE mov esi, [eax]
-    c.esi = uint32_t(int32_t(c.esi) * int32_t(0x7Cu));  // 002F5F00 imul esi, esi, 0x7C
+    c.esi = uint32_t(uint32_t(c.esi) * uint32_t(0x7Cu));  // 002F5F00 imul esi, esi, 0x7C
     c.esi = c.esi + 0x94CC88u;  // 002F5F03 add esi, 0x94CC88
     if (c.xmm[1].f[0] >= c.xmm[0].f[0]) {  // 002F5F0C jb 0x002F5F1F
         x87_push(c, double(F(c.esp + 0xCu)));  // 002F5F0E fld [esp+0x0C]
@@ -12186,7 +12186,7 @@ void HudElem_SetValue(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 002F6010 mov eax, [esp+0x04]
     c.eax = R32(c.eax);  // 002F6014 mov eax, [eax]
     c.xmm[0] = X86Xmm{};  // 002F6016 xorps xmm0, xmm0
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 002F6019 imul eax, eax, 0x7C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x7Cu));  // 002F6019 imul eax, eax, 0x7C
     c.ecx = 0u;  // 002F601C xor ecx, ecx
     W32(c.eax + 0x94CCECu, c.xmm[0].u[0]);  // 002F601E movss [eax+0x94CCEC], xmm0
     LoadSS(c, 0, R32(c.esp + 0x8u));  // 002F6026 movss xmm0, dword ptr [esp+0x08]
@@ -15293,7 +15293,7 @@ void G_VehicleSpawnRecord(X86Context& c) {
     c.edi = R32(0x95F694u);
     c.eax = 0u;
 loc_00260354:
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x340u));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x340u));
     c.eax = c.eax + c.edi;
     c.ebx = c.eax;
     c.eax = R32(c.ebx + 0x170u);
@@ -16162,7 +16162,7 @@ inline double& ST_scr_misc_api(X86Context& c, int i) { return c.st[(c.top + i) &
 void HudElem_ClearByRef(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 002FB4E0 mov eax, [esp+0x04]
     c.eax = R32(c.eax);  // 002FB4E4 mov eax, [eax]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 002FB4E6 imul eax, eax, 0x7C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x7Cu));  // 002FB4E6 imul eax, eax, 0x7C
     c.eax = c.eax + 0x94CC88u;  // 002FB4E9 add eax, 0x94CC88
     return Jump(c, 0x002F6080);  // 002FB4EE jmp 0x002F6080
 }
@@ -16304,7 +16304,7 @@ void HudElem_SetTimer5(X86Context& c) {
     { uint32_t ea = (uint32_t)(0x83EB9Cu); double s = (double)kernel::G<float>(ea); double d = ST_scr_misc_api(c, 0); ST_scr_misc_api(c, 0) = x87_prec(c, (d * s)); }  // 002FD7B8 fmul [0x0083EB9C]
     Push(c, c.esi);  // 002FD7BE push esi
     c.esi = R32(c.eax);  // 002FD7BF mov esi, [eax]
-    c.esi = uint32_t(int32_t(c.esi) * int32_t(0x7Cu));  // 002FD7C1 imul esi, esi, 0x7C
+    c.esi = uint32_t(uint32_t(c.esi) * uint32_t(0x7Cu));  // 002FD7C1 imul esi, esi, 0x7C
     c.esp = c.esp - 0x8u;  // 002FD7C4 sub esp, 0x08
     c.esi = c.esi + 0x94CC88u;  // 002FD7C7 add esi, 0x94CC88
     { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST_scr_misc_api(c, 0); x87_pop(c); }  // 002FD7CD fstp [esp]
@@ -17158,7 +17158,7 @@ loc_000145C0:
 // ScrHudElem_Get_04 (00015C70): a script HUD element's (0x94CC88, 0x7C each) word at +4 when in use, else 0
 void ScrHudElem_Get_04(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 00015C70 mov eax, [esp+0x04]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015C74 imul eax, eax, 0x7C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x7Cu));  // 00015C74 imul eax, eax, 0x7C
     c.eax = c.eax + 0x94CC88u;  // 00015C77 add eax, 0x94CC88
     if (c.eax == 0) goto loc_00015C87;  // 00015C7C jz 0x00015C87
     if (R32(c.eax) == 0x0u) goto loc_00015C87;  // 00015C81 jz 0x00015C87
@@ -17172,7 +17172,7 @@ loc_00015C87:
 // ScrHudElem_Get_08 (00015CB0): a script HUD element's word at +8 when in use, else 0
 void ScrHudElem_Get_08(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 00015CB0 mov eax, [esp+0x04]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015CB4 imul eax, eax, 0x7C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x7Cu));  // 00015CB4 imul eax, eax, 0x7C
     c.eax = c.eax + 0x94CC88u;  // 00015CB7 add eax, 0x94CC88
     if (c.eax == 0) goto loc_00015CC7;  // 00015CBC jz 0x00015CC7
     if (R32(c.eax) == 0x0u) goto loc_00015CC7;  // 00015CC1 jz 0x00015CC7
@@ -17186,7 +17186,7 @@ loc_00015CC7:
 // ScrHudElem_Get_14 (00015CF0): a script HUD element's word at +0x14 when in use, else 0
 void ScrHudElem_Get_14(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 00015CF0 mov eax, [esp+0x04]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015CF4 imul eax, eax, 0x7C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x7Cu));  // 00015CF4 imul eax, eax, 0x7C
     c.eax = c.eax + 0x94CC88u;  // 00015CF7 add eax, 0x94CC88
     if (c.eax == 0) goto loc_00015D07;  // 00015CFC jz 0x00015D07
     if (R32(c.eax) == 0x0u) goto loc_00015D07;  // 00015D01 jz 0x00015D07
@@ -17200,7 +17200,7 @@ loc_00015D07:
 // ScrHudElem_Get_18 (00015D30): a script HUD element's word at +0x18 when in use, else 0
 void ScrHudElem_Get_18(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 00015D30 mov eax, [esp+0x04]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015D34 imul eax, eax, 0x7C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x7Cu));  // 00015D34 imul eax, eax, 0x7C
     c.eax = c.eax + 0x94CC88u;  // 00015D37 add eax, 0x94CC88
     if (c.eax == 0) goto loc_00015D47;  // 00015D3C jz 0x00015D47
     if (R32(c.eax) == 0x0u) goto loc_00015D47;  // 00015D41 jz 0x00015D47
@@ -17214,7 +17214,7 @@ loc_00015D47:
 // ScrHudElem_GetFloat_6c (00015D70): a script HUD element's float at +0x6C on the x87 stack when in use, else the constant 0x83EAFC
 void ScrHudElem_GetFloat_6c(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 00015D70 mov eax, [esp+0x04]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015D74 imul eax, eax, 0x7C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x7Cu));  // 00015D74 imul eax, eax, 0x7C
     c.eax = c.eax + 0x94CC88u;  // 00015D77 add eax, 0x94CC88
     if (c.eax == 0) goto loc_00015D87;  // 00015D7C jz 0x00015D87
     if (R32(c.eax) == 0x0u) goto loc_00015D87;  // 00015D81 jz 0x00015D87
@@ -17228,7 +17228,7 @@ loc_00015D87:
 // ScrHudElem_GetFloat_0c (00015DB0): a script HUD element's float at +0xC on the x87 stack when in use, else the constant 0x83EAFC
 void ScrHudElem_GetFloat_0c(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 00015DB0 mov eax, [esp+0x04]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015DB4 imul eax, eax, 0x7C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x7Cu));  // 00015DB4 imul eax, eax, 0x7C
     c.eax = c.eax + 0x94CC88u;  // 00015DB7 add eax, 0x94CC88
     if (c.eax == 0) goto loc_00015DC7;  // 00015DBC jz 0x00015DC7
     if (R32(c.eax) == 0x0u) goto loc_00015DC7;  // 00015DC1 jz 0x00015DC7
@@ -17242,7 +17242,7 @@ loc_00015DC7:
 // ScrHudElem_GetAlpha (00015DF0): a script HUD element's alpha byte (+0x1F) in al when in use, else 0
 void ScrHudElem_GetAlpha(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 00015DF0 mov eax, [esp+0x04]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015DF4 imul eax, eax, 0x7C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x7Cu));  // 00015DF4 imul eax, eax, 0x7C
     c.eax = c.eax + 0x94CC88u;  // 00015DF7 add eax, 0x94CC88
     if (c.eax == 0) goto loc_00015E07;  // 00015DFC jz 0x00015E07
     if (R32(c.eax) == 0x0u) goto loc_00015E07;  // 00015E01 jz 0x00015E07
@@ -17256,7 +17256,7 @@ loc_00015E07:
 // ScrHudElem_SetColorByte0 (00015E10): a script HUD element's colour byte +0x1C set when in use
 void ScrHudElem_SetColorByte0(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 00015E10 mov eax, [esp+0x04]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015E14 imul eax, eax, 0x7C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x7Cu));  // 00015E14 imul eax, eax, 0x7C
     c.eax = c.eax + 0x94CC88u;  // 00015E17 add eax, 0x94CC88
     if (c.eax == 0) goto loc_00015E2A;  // 00015E1C jz 0x00015E2A
     if (R32(c.eax) == 0x0u) goto loc_00015E2A;  // 00015E21 jz 0x00015E2A
@@ -17269,7 +17269,7 @@ loc_00015E2A:
 // ScrHudElem_GetColorByte0 (00015E30): a script HUD element's colour byte +0x1C in al when in use, else 0
 void ScrHudElem_GetColorByte0(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 00015E30 mov eax, [esp+0x04]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015E34 imul eax, eax, 0x7C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x7Cu));  // 00015E34 imul eax, eax, 0x7C
     c.eax = c.eax + 0x94CC88u;  // 00015E37 add eax, 0x94CC88
     if (c.eax == 0) goto loc_00015E47;  // 00015E3C jz 0x00015E47
     if (R32(c.eax) == 0x0u) goto loc_00015E47;  // 00015E41 jz 0x00015E47
@@ -17283,7 +17283,7 @@ loc_00015E47:
 // ScrHudElem_SetColorByte1 (00015E50): a script HUD element's colour byte +0x1D set when in use
 void ScrHudElem_SetColorByte1(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 00015E50 mov eax, [esp+0x04]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015E54 imul eax, eax, 0x7C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x7Cu));  // 00015E54 imul eax, eax, 0x7C
     c.eax = c.eax + 0x94CC88u;  // 00015E57 add eax, 0x94CC88
     if (c.eax == 0) goto loc_00015E6A;  // 00015E5C jz 0x00015E6A
     if (R32(c.eax) == 0x0u) goto loc_00015E6A;  // 00015E61 jz 0x00015E6A
@@ -17296,7 +17296,7 @@ loc_00015E6A:
 // ScrHudElem_GetColorByte1 (00015E70): a script HUD element's colour byte +0x1D in al when in use, else 0
 void ScrHudElem_GetColorByte1(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 00015E70 mov eax, [esp+0x04]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015E74 imul eax, eax, 0x7C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x7Cu));  // 00015E74 imul eax, eax, 0x7C
     c.eax = c.eax + 0x94CC88u;  // 00015E77 add eax, 0x94CC88
     if (c.eax == 0) goto loc_00015E87;  // 00015E7C jz 0x00015E87
     if (R32(c.eax) == 0x0u) goto loc_00015E87;  // 00015E81 jz 0x00015E87
@@ -17310,7 +17310,7 @@ loc_00015E87:
 // ScrHudElem_SetColorByte2 (00015E90): a script HUD element's colour byte +0x1E set when in use
 void ScrHudElem_SetColorByte2(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 00015E90 mov eax, [esp+0x04]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015E94 imul eax, eax, 0x7C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x7Cu));  // 00015E94 imul eax, eax, 0x7C
     c.eax = c.eax + 0x94CC88u;  // 00015E97 add eax, 0x94CC88
     if (c.eax == 0) goto loc_00015EAA;  // 00015E9C jz 0x00015EAA
     if (R32(c.eax) == 0x0u) goto loc_00015EAA;  // 00015EA1 jz 0x00015EAA
@@ -17323,7 +17323,7 @@ loc_00015EAA:
 // ScrHudElem_GetColorByte2 (00015EB0): a script HUD element's colour byte +0x1E in al when in use, else 0
 void ScrHudElem_GetColorByte2(X86Context& c) {
     c.eax = R32(c.esp + 0x4u);  // 00015EB0 mov eax, [esp+0x04]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x7Cu));  // 00015EB4 imul eax, eax, 0x7C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x7Cu));  // 00015EB4 imul eax, eax, 0x7C
     c.eax = c.eax + 0x94CC88u;  // 00015EB7 add eax, 0x94CC88
     if (c.eax == 0) goto loc_00015EC7;  // 00015EBC jz 0x00015EC7
     if (R32(c.eax) == 0x0u) goto loc_00015EC7;  // 00015EC1 jz 0x00015EC7
@@ -18296,13 +18296,13 @@ loc_0024D970:
     if (c.esi != 0) goto loc_0024D970;  // 0024D97D jnz 0x0024D970
     if (c.edi == 0) goto loc_0024D9BD;  // 0024D981 jz 0x0024D9BD
     c.ebx = c.eax;  // 0024D983 mov ebx, eax
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x340u));  // 0024D985 imul eax, eax, 0x340
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x340u));  // 0024D985 imul eax, eax, 0x340
     Push(c, c.eax);  // 0024D98B push eax
     Push(c, 0x10u);  // 0024D98C push 0x10
     CallAt(c, 0x00042C50, 0x0024D993);  // 0024D98E call 0x00042C50
     c.ecx = uint32_t(R16(0x986000u));  // 0024D993 movzx ecx, word ptr [0x00986000]
     c.edx = R32(0x95F694u);  // 0024D99A mov edx, [0x0095F694]
-    c.ecx = uint32_t(int32_t(c.ecx) * int32_t(0x340u));  // 0024D9A0 imul ecx, ecx, 0x340
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x340u));  // 0024D9A0 imul ecx, ecx, 0x340
     c.ebp = c.eax;  // 0024D9A6 mov ebp, eax
     c.eax = c.ecx;  // 0024D9A8 mov eax, ecx
     c.ecx = c.ecx >> 2u;  // 0024D9AA shr ecx, 0x02
@@ -18334,12 +18334,12 @@ loc_0024D9D9:
     W16(0x986000u, uint16_t((c.eax & 0xFFFF)));  // 0024D9F8 mov word ptr [0x00986000], ax
     if (ua != ub) {  // 0024D9FE jz 0x0024DA73
         c.ecx = (c.eax & 0xFFFF);  // 0024DA00 movzx ecx, ax
-        c.ecx = uint32_t(int32_t(c.ecx) * int32_t(0x340u));  // 0024DA03 imul ecx, ecx, 0x340
+        c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x340u));  // 0024DA03 imul ecx, ecx, 0x340
         Push(c, c.ecx);  // 0024DA09 push ecx
         Push(c, 0x10u);  // 0024DA0A push 0x10
         CallAt(c, 0x00042C50, 0x0024DA11);  // 0024DA0C call 0x00042C50
         c.ecx = uint32_t(R16(0x986000u));  // 0024DA11 movzx ecx, word ptr [0x00986000]
-        c.ecx = uint32_t(int32_t(c.ecx) * int32_t(0x340u));  // 0024DA18 imul ecx, ecx, 0x340
+        c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x340u));  // 0024DA18 imul ecx, ecx, 0x340
         c.edx = c.ecx;  // 0024DA1E mov edx, ecx
         c.edi = c.eax;  // 0024DA20 mov edi, eax
         c.ecx = c.ecx >> 2u;  // 0024DA22 shr ecx, 0x02
@@ -18350,12 +18350,12 @@ loc_0024D9D9:
         c.ecx = c.ecx & 0x3u;  // 0024DA31 and ecx, 0x03
         x86_rep_stos(c, kernel::g_base, 1);  // 0024DA34 rep stosb
         c.eax = uint32_t(R16(0x986000u));  // 0024DA36 movzx eax, word ptr [0x00986000]
-        c.eax = uint32_t(int32_t(c.eax) * int32_t(0xE0u));  // 0024DA3D imul eax, eax, 0xE0
+        c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0xE0u));  // 0024DA3D imul eax, eax, 0xE0
         Push(c, c.eax);  // 0024DA43 push eax
         Push(c, 0x10u);  // 0024DA44 push 0x10
         CallAt(c, 0x00042C50, 0x0024DA4B);  // 0024DA46 call 0x00042C50
         c.ecx = uint32_t(R16(0x986000u));  // 0024DA4B movzx ecx, word ptr [0x00986000]
-        c.ecx = uint32_t(int32_t(c.ecx) * int32_t(0xE0u));  // 0024DA52 imul ecx, ecx, 0xE0
+        c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0xE0u));  // 0024DA52 imul ecx, ecx, 0xE0
         c.edx = c.ecx;  // 0024DA58 mov edx, ecx
         c.edi = c.eax;  // 0024DA5A mov edi, eax
         c.ecx = c.ecx >> 2u;  // 0024DA5C shr ecx, 0x02
@@ -24391,7 +24391,7 @@ void Add_AmmoClips(X86Context& c) {
     c.edx = R32(c.edi + 0x9Cu);  // 0024CEBE mov edx, [edi+0x9C]
     Push(c, c.ebp);  // 0024CEC4 push ebp
     c.ebp = R32(c.edi + 0x5A8u);  // 0024CEC5 mov ebp, [edi+0x5A8]
-    c.ebp = uint32_t(int32_t(c.ebp) * int32_t(c.ecx));  // 0024CECB imul ebp, ecx
+    c.ebp = uint32_t(uint32_t(c.ebp) * uint32_t(c.ecx));  // 0024CECB imul ebp, ecx
     if (c.edx == 0x4u) c.ebp = c.ecx;  // 0024CECE cmp edx, 0x04; 0024CED1 cmovz ebp, ecx
     c.ecx = R32(c.edi + 0x598u);  // 0024CED4 mov ecx, [edi+0x598]
     Push(c, c.esi);  // 0024CEDA push esi
@@ -25611,7 +25611,7 @@ loc_00252691:
     c.edx = c.edx >> 4u;  // 002526AF shr edx, 0x04
     c.edx = c.edx + 1u;  // 002526B2 inc edx
     W32(c.esp + 0x18u, c.edx);  // 002526B3 mov [esp+0x18], edx
-    c.edx = uint32_t(int32_t(c.edx) * int32_t(0x32u));  // 002526B7 imul edx, edx, 0x32
+    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(0x32u));  // 002526B7 imul edx, edx, 0x32
     c.ebx = c.ebx - c.edx;  // 002526BA sub ebx, edx
     c.esp = c.esp;  // 002526BC lea esp, [esp]
 loc_002526C0:

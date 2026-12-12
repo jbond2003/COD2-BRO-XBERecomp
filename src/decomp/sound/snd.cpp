@@ -3807,7 +3807,7 @@ void SndSource_AddRef(X86Context& c) {
     // cmp eax, 0xFFFFFFFF
     if (c.eax != 0xFFFFFFFFu) {  // 000C5285 jz 0x000C52AB
         c.edx = R32(0x90A8E0u);  // 000C5287 mov edx, [0x0090A8E0]
-        c.eax = uint32_t(int32_t(c.eax) * int32_t(0xF8u));  // 000C528D imul eax, eax, 0xF8
+        c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0xF8u));  // 000C528D imul eax, eax, 0xF8
         c.eax = c.eax + c.edx;  // 000C5293 add eax, edx
         // test eax, eax
         if (c.eax == 0) {  // 000C5297 jz 0x000C52AB
@@ -3844,7 +3844,7 @@ void SndStream_ReadPacket(X86Context& c) {
     Push(c, c.edi);  // 000C7244 push edi
     c.edi = R32(c.esp + 0x2Cu);  // 000C7245 mov edi, [esp+0x2C]
     c.ecx = c.eax;  // 000C7249 mov ecx, eax
-    c.ecx = uint32_t(int32_t(c.ecx) * int32_t(c.edi));  // 000C724B imul ecx, edi
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(c.edi));  // 000C724B imul ecx, edi
     c.ecx = c.ecx + c.ebx;  // 000C724E add ecx, ebx
     W32(c.esp + 0x10u, c.ecx);  // 000C7250 mov [esp+0x10], ecx
     c.ecx = c.eax;  // 000C7254 mov ecx, eax

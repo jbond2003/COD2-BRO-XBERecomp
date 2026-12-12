@@ -682,7 +682,7 @@ void BG_CanItemBeGrabbed(X86Context& c) {
     c.esp = c.esp + 0x8u;  // 002B6912 add esp, 0x08
 loc_002B6915:
     c.eax = uint32_t(R16(c.ecx + 0x6u));  // 002B6915 movzx eax, word ptr [ecx+0x06]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x34u));  // 002B6919 imul eax, eax, 0x34
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x34u));  // 002B6919 imul eax, eax, 0x34
     c.eax = c.eax + 0x96BD10u;  // 002B691C add eax, 0x96BD10
     c.ecx = R32(c.eax + 0x24u);  // 002B6921 mov ecx, [eax+0x24]
     if (c.ecx > 0x5u) goto loc_002B6A4C;  // 002B6927 jnbe 0x002B6A4C

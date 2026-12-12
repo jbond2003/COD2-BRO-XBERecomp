@@ -3923,7 +3923,7 @@ loc_00314D3E:
 loc_00314D41:
     c.eax = c.eax - 1u;  // 00314D41 dec eax
 loc_00314D42:
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(R32(c.esi + 0x14u)));  // 00314D42 imul eax, [esi+0x14]
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(R32(c.esi + 0x14u)));  // 00314D42 imul eax, [esi+0x14]
     c.edx = int32_t(c.eax) < 0 ? 0xFFFFFFFFu : 0u;  // 00314D46 cdq
     c.eax = c.eax - c.edx;  // 00314D47 sub eax, edx
     c.eax = uint32_t(int32_t(c.eax) >> 1u);  // 00314D49 sar eax, 0x01
@@ -3969,7 +3969,7 @@ loc_00314D90:
     if (((c.ebx & 0xFF) & (c.ecx & 0xFF)) != 0) {  // 00314DB6 jz 0x00314DC5
         c.eax = R32(c.esi + 0x14u);  // 00314DB8 mov eax, [esi+0x14]
         c.ecx = R32(c.esi + 0x10u);  // 00314DBB mov ecx, [esi+0x10]
-        c.eax = uint32_t(int32_t(c.eax) * int32_t(c.edi));  // 00314DBE imul eax, edi
+        c.eax = uint32_t(uint32_t(c.eax) * uint32_t(c.edi));  // 00314DBE imul eax, edi
         c.eax = c.eax + c.ecx;  // 00314DC1 add eax, ecx
         goto loc_00314DED;  // 00314DC3 jmp 0x00314DED
     }
@@ -3978,7 +3978,7 @@ loc_00314D90:
     c.eax = R32(c.esi + 0x14u);  // 00314DCA mov eax, [esi+0x14]
     if ((ua & ub) != 0) {  // 00314DCD jz 0x00314DE0
         c.edx = R32(c.esi + 0x18u);  // 00314DCF mov edx, [esi+0x18]
-        c.eax = uint32_t(int32_t(c.eax) * int32_t(c.edi));  // 00314DD2 imul eax, edi
+        c.eax = uint32_t(uint32_t(c.eax) * uint32_t(c.edi));  // 00314DD2 imul eax, edi
         c.ecx = R32(c.esi + 0x10u);  // 00314DD5 mov ecx, [esi+0x10]
         c.edx = c.edx << 1u;  // 00314DD8 shl edx, 0x01
         c.eax = c.eax - c.edx;  // 00314DDA sub eax, edx
@@ -3986,7 +3986,7 @@ loc_00314D90:
         goto loc_00314DED;  // 00314DDE jmp 0x00314DED
     }
     c.edx = R32(c.esi + 0x10u);  // 00314DE0 mov edx, [esi+0x10]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(c.edi));  // 00314DE3 imul eax, edi
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(c.edi));  // 00314DE3 imul eax, edi
     c.ecx = R32(c.esi + 0x18u);  // 00314DE6 mov ecx, [esi+0x18]
     c.eax = c.eax + c.edx;  // 00314DE9 add eax, edx
     c.eax = c.eax - c.ecx;  // 00314DEB sub eax, ecx

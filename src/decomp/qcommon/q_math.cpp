@@ -1607,7 +1607,7 @@ void Quat_UnpackW1(X86Context& c) {
     W16(c.esi, uint16_t((c.eax & 0xFFFF)));
     c.eax = uint32_t(int32_t(int16_t((c.eax & 0xFFFF))));
     c.ecx = c.eax;
-    c.ecx = uint32_t(int32_t(c.ecx) * int32_t(c.eax));
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(c.eax));
     c.eax = 0x3FFF0001u;
     c.eax = c.eax - c.ecx;
     ua = c.eax;
@@ -1646,15 +1646,15 @@ void Quat_UnpackW3(X86Context& c) {
     c.eax = uint32_t(int32_t(int16_t((c.eax & 0xFFFF))));
     Push(c, c.edi);
     c.edi = c.eax;
-    c.edi = uint32_t(int32_t(c.edi) * int32_t(c.eax));
+    c.edi = uint32_t(uint32_t(c.edi) * uint32_t(c.eax));
     c.edx = uint32_t(int32_t(int16_t((c.edx & 0xFFFF))));
     c.eax = 0x3FFF0001u;
     c.eax = c.eax - c.edi;
     c.ecx = uint32_t(int32_t(int16_t((c.ecx & 0xFFFF))));
     c.edi = c.edx;
-    c.edi = uint32_t(int32_t(c.edi) * int32_t(c.edx));
+    c.edi = uint32_t(uint32_t(c.edi) * uint32_t(c.edx));
     c.edx = c.ecx;
-    c.edx = uint32_t(int32_t(c.edx) * int32_t(c.ecx));
+    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(c.ecx));
     c.eax = c.eax - c.edi;
     c.eax = c.eax - c.edx;
     ua = c.eax;

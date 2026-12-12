@@ -5089,7 +5089,7 @@ loc_002B6A80:
         c.esp = c.esp + 0xCu;
         if (c.eax != 0) goto loc_002B6AFA;
         c.eax = c.ebp;
-        c.eax = uint32_t(int32_t(c.eax) * int32_t(0x34u));
+        c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x34u));
         c.edi = Pop(c);
         c.ebp = Pop(c);
         c.eax = c.eax + 0x96BD10u;

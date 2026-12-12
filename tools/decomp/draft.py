@@ -497,9 +497,9 @@ def draft(addr, nm, plain=False):
                             fl = 'arith' if s.kind == 'imm' else None
                     elif mnem == 'imul':
                         if len(ops) == 3:
-                            v = 'uint32_t(int32_t(%s) * int32_t(%s))' % (Op(ops[1]).read(), Op(ops[2]).read())
+                            v = 'uint32_t(uint32_t(%s) * uint32_t(%s))' % (Op(ops[1]).read(), Op(ops[2]).read())
                         else:
-                            v = 'uint32_t(int32_t(%s) * int32_t(%s))' % (d.read(), s.read())
+                            v = 'uint32_t(uint32_t(%s) * uint32_t(%s))' % (d.read(), s.read())
                         fl = None
                     elif mnem == 'sub' or mnem == 'add':
                         v = '%s %s %s' % (d.read(), ARITH[mnem], s.read())

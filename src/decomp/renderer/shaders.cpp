@@ -2708,7 +2708,7 @@ void cdOcean_StoreWaveSet(X86Context& c) {
     c.esp = c.esp & 0xFFFFFFF0u;  // 0004F373 and esp, 0xFFFFFFF0
     c.esp = c.esp - 0x10u;  // 0004F376 sub esp, 0x10
     LoadSS(c, 1, R32(0x89E6E0u));  // 0004F379 movss xmm1, dword ptr [0x0089E6E0]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0xD0u));  // 0004F381 imul eax, eax, 0xD0
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0xD0u));  // 0004F381 imul eax, eax, 0xD0
     c.xmm[0] = X86Xmm{};  // 0004F387 xorps xmm0, xmm0
     W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 0004F38A movss [esp+0x0C], xmm0
     W32(c.esp + 0x8u, c.xmm[1].u[0]);  // 0004F390 movss [esp+0x08], xmm1
@@ -4302,7 +4302,7 @@ void nglCreateNormalCubeMap(X86Context& c) {
     W32(c.esi + 0x6Cu, c.ecx);  // 0006F10D mov [esi+0x6C], ecx
     c.edx = R32(c.eax + 0x1Cu);  // 0006F110 mov edx, [eax+0x1C]
     c.eax = c.edi;  // 0006F113 mov eax, edi
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(c.edi));  // 0006F115 imul eax, edi
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(c.edi));  // 0006F115 imul eax, edi
     Push(c, c.ebx);  // 0006F118 push ebx
     c.eax = c.eax << 2u;  // 0006F119 shl eax, 0x02
     Push(c, 0x4u);  // 0006F11C push 0x04

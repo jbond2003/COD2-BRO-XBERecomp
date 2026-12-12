@@ -1276,7 +1276,7 @@ void SmallHeap_InitPool(X86Context& c) {
     c.esi = c.ecx;  // 00044630 mov esi, ecx
     c.ecx = R32(c.esp + 0x1Cu);  // 00044632 mov ecx, [esp+0x1C]
     c.edi = c.ebx;  // 00044636 mov edi, ebx
-    c.edi = uint32_t(int32_t(c.edi) * int32_t(c.eax));  // 00044638 imul edi, eax
+    c.edi = uint32_t(uint32_t(c.edi) * uint32_t(c.eax));  // 00044638 imul edi, eax
     c.ebp = 0u;  // 0004463B xor ebp, ebp
     W32(c.esi + 0x4u, c.eax);  // 0004463D mov [esi+0x04], eax
     W32(c.esi + 0x8u, c.eax);  // 00044640 mov [esi+0x08], eax
@@ -7458,7 +7458,7 @@ void File_GetRequestProgress(X86Context& c) {
     // cmp eax, 0xFFFFFFFF
     if (c.eax != 0xFFFFFFFFu) {  // 000C9EB5 jz 0x000C9EE7
         c.ecx = R32(0x920810u);  // 000C9EB7 mov ecx, [0x00920810]
-        c.eax = uint32_t(int32_t(c.eax) * int32_t(0x44u));  // 000C9EBD imul eax, eax, 0x44
+        c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x44u));  // 000C9EBD imul eax, eax, 0x44
         c.eax = c.eax + c.ecx; flags_a = c.eax;  // 000C9EC0 add eax, ecx
         Push(c, c.esi);  // 000C9EC2 push esi
         c.esi = c.eax;  // 000C9EC3 mov esi, eax
@@ -7506,7 +7506,7 @@ void File_AbortRequestsForFile(X86Context& c) {
             // cmp eax, 0xFFFFFFFF
             if (c.eax != 0xFFFFFFFFu) {  // 000CAC53 jz 0x000CAC64
                 c.ecx = R32(0x920810u);  // 000CAC55 mov ecx, [0x00920810]
-                c.eax = uint32_t(int32_t(c.eax) * int32_t(0x44u));  // 000CAC5B imul eax, eax, 0x44
+                c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x44u));  // 000CAC5B imul eax, eax, 0x44
                 c.eax = c.eax + c.ecx;  // 000CAC5E add eax, ecx
                 c.edi = c.eax;  // 000CAC60 mov edi, eax
             } else {
@@ -7901,7 +7901,7 @@ loc_000CB3C0:
 loc_000CB402:
     c.eax = R32(c.edx + 0x1Cu);  // 000CB402 mov eax, [edx+0x1C]
     c.ebx = R32(c.edx);  // 000CB405 mov ebx, [edx]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(c.esi));  // 000CB407 imul eax, esi
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(c.esi));  // 000CB407 imul eax, esi
     c.eax = c.eax + c.ebx;  // 000CB40A add eax, ebx
     c.ebx = c.esi;  // 000CB40C mov ebx, esi
     c.ebx = c.ebx | 0x80000000u;  // 000CB40E or ebx, 0x80000000
@@ -18268,7 +18268,7 @@ void std_vector_string_Ufill(X86Context& c) {
     Push(c, c.edi);  // 0002047B push edi
     CallAt(c, 0x00023480, 0x00020481);  // 0002047C call 0x00023480
     c.eax = c.esi;  // 00020481 mov eax, esi
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x1Cu));  // 00020483 imul eax, eax, 0x1C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x1Cu));  // 00020483 imul eax, eax, 0x1C
     c.esp = c.esp + 0x10u;  // 00020486 add esp, 0x10
     c.eax = c.eax + c.edi;  // 00020489 add eax, edi
     return Ret(c, 0x4);  // 0002048B ret 0x04
@@ -19331,7 +19331,7 @@ loc_0001F43B:
     Push(c, c.ebx);  // 0001F442 push ebx
     Push(c, c.edi);  // 0001F443 push edi
     CallAt(c, 0x00020150, 0x0001F449);  // 0001F444 call 0x00020150
-    c.esi = uint32_t(int32_t(c.esi) * int32_t(0x1Cu));  // 0001F449 imul esi, esi, 0x1C
+    c.esi = uint32_t(uint32_t(c.esi) * uint32_t(0x1Cu));  // 0001F449 imul esi, esi, 0x1C
     c.esi = c.esi + R32(c.edi + 0x4u);  // 0001F44C add esi, [edi+0x04]
     W32(c.ebp, c.esi);  // 0001F44F mov [ebp], esi
     c.esi = Pop(c);  // 0001F452 pop esi
@@ -20452,7 +20452,7 @@ loc_00020257:
         c.esi = c.eax;  // 00020267 mov esi, eax
         c.esi = c.esi + R32(c.ebp + 0x10u);  // 00020269 add esi, [ebp+0x10]
     }
-    c.esi = uint32_t(int32_t(c.esi) * int32_t(0x1Cu));  // 0002026C imul esi, esi, 0x1C
+    c.esi = uint32_t(uint32_t(c.esi) * uint32_t(0x1Cu));  // 0002026C imul esi, esi, 0x1C
     W32(c.ebp - 0x20u, c.esi);  // 0002026F mov [ebp-0x20], esi
     Push(c, c.esi);  // 00020272 push esi
     CallAt(c, 0x00042C10, 0x00020278);  // 00020273 call 0x00042C10
@@ -20517,7 +20517,7 @@ loc_000202EA:
     c.eax = R32(c.ebp - 0x1Cu);  // 00020316 mov eax, [ebp-0x1C]
     c.edx = c.edx + c.eax;  // 00020319 add edx, eax
     W32(c.ebx + 0xCu, c.edx);  // 0002031B mov [ebx+0x0C], edx
-    c.ecx = uint32_t(int32_t(c.ecx) * int32_t(0x1Cu));  // 0002031E imul ecx, ecx, 0x1C
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x1Cu));  // 0002031E imul ecx, ecx, 0x1C
     c.ecx = c.ecx + c.eax;  // 00020321 add ecx, eax
     W32(c.ebx + 0x8u, c.ecx);  // 00020323 mov [ebx+0x08], ecx
     W32(c.ebx + 0x4u, c.eax);  // 00020326 mov [ebx+0x04], eax
@@ -20538,7 +20538,7 @@ loc_00020351:
     ua = c.ecx; ub = c.eax;
     c.ecx = c.edi;  // 00020373 mov ecx, edi
     if (ua < ub) {  // 00020375 jnb 0x00020406
-        c.eax = uint32_t(int32_t(c.eax) * int32_t(0x1Cu));  // 0002037B imul eax, eax, 0x1C
+        c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x1Cu));  // 0002037B imul eax, eax, 0x1C
         W32(c.ebp - 0x18u, c.eax);  // 0002037E mov [ebp-0x18], eax
         c.eax = c.eax + c.esi;  // 00020381 add eax, esi
         c.edx = R32(c.ebp - 0x30u);  // 00020383 mov edx, [ebp-0x30]
@@ -20575,7 +20575,7 @@ loc_00020351:
         c.eax = R32(c.ebp + 0xCu);  // 000203D9 mov eax, [ebp+0x0C]
         goto loc_00020439;  // 000203DC jmp 0x00020439
     }
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x1Cu));  // 00020406 imul eax, eax, 0x1C
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x1Cu));  // 00020406 imul eax, eax, 0x1C
     W32(c.ebp - 0x18u, c.eax);  // 00020409 mov [ebp-0x18], eax
     c.ecx = c.ecx - c.eax;  // 0002040C sub ecx, eax
     W32(c.ebp - 0x24u, c.ecx);  // 0002040E mov [ebp-0x24], ecx

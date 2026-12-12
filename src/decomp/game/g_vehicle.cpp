@@ -2760,7 +2760,7 @@ void TossClientItems(X86Context& c) {
     }
     c.ecx = R32(c.edx + 0xC0u);
     if ((((c.ecx >> 8) & 0xFF) & 0x60u) != 0) goto loc_0026559E;
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x34u));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x34u));
     c.eax = c.eax + 0x96BD10u;
     Push(c, 0x0u);
     Push(c, c.eax);
@@ -7086,7 +7086,7 @@ void Turret_PlayWeaponSound(X86Context& c) {
     if (c.ecx == 0) goto loc_0030601F;  // 00305FC3 jz 0x0030601F
     c.ecx = R32(c.ecx + 0x80u);  // 00305FC5 mov ecx, [ecx+0x80]
     c.edx = R32(c.esp + 0x8u);  // 00305FCB mov edx, [esp+0x08]
-    c.ecx = uint32_t(int32_t(c.ecx) * int32_t(0x34u));  // 00305FCF imul ecx, ecx, 0x34
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x34u));  // 00305FCF imul ecx, ecx, 0x34
     c.ecx = c.ecx + 0x96BD10u;  // 00305FD2 add ecx, 0x96BD10
     ua = c.edx; ub = 0x0u;
     c.edx = c.edx - 0x0u;  // 00305FD8 sub edx, 0x00
@@ -10913,7 +10913,7 @@ loc_0025E7A3:
     CallAt(c, 0x002A0850, 0x0025E851);  // 0025E84C call 0x002A0850
     c.eax = R32(0x8D5A70u);  // 0025E851 mov eax, [0x008D5A70]
     LoadSS(c, 0, R32(c.edi));  // 0025E856 movss xmm0, dword ptr [edi]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x343FDu));  // 0025E85A imul eax, eax, 0x343FD
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x343FDu));  // 0025E85A imul eax, eax, 0x343FD
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EB68u);  // 0025E860 subss xmm0, [0x0083EB68]
     c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBD8u);  // 0025E868 mulss xmm0, [0x0083EBD8]
     c.eax = c.eax + 0x269EC3u;  // 0025E870 add eax, 0x269EC3
@@ -10931,7 +10931,7 @@ loc_0025E7A3:
         { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0025E8A0 fadd [0x0083EB2C]
     }
     LoadSS(c, 1, R32(0x83EB64u));  // 0025E8A6 movss xmm1, dword ptr [0x0083EB64]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x343FDu));  // 0025E8AE imul eax, eax, 0x343FD
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x343FDu));  // 0025E8AE imul eax, eax, 0x343FD
     FstpF(c, c.esp + 0x10u);  // 0025E8B4 fstp [esp+0x10]
     LoadSS(c, 0, R32(c.esp + 0x10u));  // 0025E8B8 movss xmm0, dword ptr [esp+0x10]
     LoadSS(c, 2, R32(0x83EBC8u));  // 0025E8BE movss xmm2, dword ptr [0x0083EBC8]
@@ -11413,7 +11413,7 @@ loc_00264C50:
         CallAt(c, 0x002A27F0, 0x00264F13);  // 00264F0E call 0x002A27F0
         c.eax = R32(c.ebp + 0x8u);  // 00264F13 mov eax, [ebp+0x08]
         c.ecx = uint32_t(R16(c.eax + 0x6u));  // 00264F16 movzx ecx, word ptr [eax+0x06]
-        c.ecx = uint32_t(int32_t(c.ecx) * int32_t(0x34u));  // 00264F1A imul ecx, ecx, 0x34
+        c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x34u));  // 00264F1A imul ecx, ecx, 0x34
         if (R32(c.ecx + 0x96BD34u) == 0x1u) {  // 00264F24 jnz 0x00264F3A
             LoadSS(c, 0, R32(c.esp + 0x18u));  // 00264F26 movss xmm0, dword ptr [esp+0x18]
             c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB64u);  // 00264F2C addss xmm0, [0x0083EB64]
@@ -14774,7 +14774,7 @@ loc_0026D383:
     }
     c.edx = R32(0x98540Cu);  // 0026D3C8 mov edx, [0x0098540C]
     c.ecx = c.edi;  // 0026D3CE mov ecx, edi
-    c.ecx = uint32_t(int32_t(c.ecx) * int32_t(0x3E8u));  // 0026D3D0 imul ecx, ecx, 0x3E8
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x3E8u));  // 0026D3D0 imul ecx, ecx, 0x3E8
     c.ecx = c.ecx + c.edx;  // 0026D3D6 add ecx, edx
     W32(c.ebx + 0x328u, c.ecx);  // 0026D3D8 mov [ebx+0x328], ecx
     W32(c.ebx + 0x32Cu, 0x13u);  // 0026D3DE mov dword ptr [ebx+0x32C], 0x13
