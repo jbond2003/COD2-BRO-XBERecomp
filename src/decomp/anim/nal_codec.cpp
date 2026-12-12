@@ -4432,3 +4432,147 @@ loc_00083A07:
 }  // namespace
 }  // namespace
 DECOMP_FUNC(00083860) { decomp::NAL_Packed16EntropyIKSpin_Dequantize(ctx); }
+
+// ---- a2 round 12 ----
+// agent 2, round 12: drafted by tools/decomp/draft.py and reviewed against the game's listing, written register
+// for register (src/decomp/regs.h); checked with made-up cases (tools/decomp/tests/a2_r12.h), autotest.py and in
+// play where reached.
+namespace decomp {
+namespace {
+
+using namespace decomp::regs;
+
+// NAL_Packed16EntropyFloat3_DecodeChannelBlock (0007EFA0): decodes one block of a packed 16-bit entropy float3 channel: the block's bit reader (0x906820, 0x7CB10) and the deltas added up over the block
+void NAL_Packed16EntropyFloat3_DecodeChannelBlock(X86Context& c) {
+    uint32_t ua = 0;
+    c.esp = c.esp - 0x38u;  // 0007EFA0 sub esp, 0x38
+    Push(c, c.ebx);  // 0007EFA3 push ebx
+    c.ebx = R32(c.esp + 0x40u);  // 0007EFA4 mov ebx, [esp+0x40]
+    Push(c, c.ebp);  // 0007EFA8 push ebp
+    c.ebp = R32(c.esp + 0x4Cu);  // 0007EFA9 mov ebp, [esp+0x4C]
+    Push(c, c.esi);  // 0007EFAD push esi
+    c.esi = R32(c.esp + 0x4Cu);  // 0007EFAE mov esi, [esp+0x4C]
+    c.eax = R32(c.esi);  // 0007EFB2 mov eax, [esi]
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0007EFB4 mov cl, byte ptr [eax]
+    Push(c, c.edi);  // 0007EFB6 push edi
+    c.edi = R32(c.esp + 0x64u);  // 0007EFB7 mov edi, [esp+0x64]
+    c.edx = c.eax;  // 0007EFBB mov edx, eax
+    c.edx = c.edx + 1u;  // 0007EFBD inc edx
+    W32(c.esi, c.edx);  // 0007EFBE mov [esi], edx
+    LoadSS(c, 0, R32(c.edi + 0x4u));  // 0007EFC0 movss xmm0, dword ptr [edi+0x04]
+    W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 0007EFC5 movss [esp+0x10], xmm0
+    LoadSS(c, 0, R32(c.edi + 0x8u));  // 0007EFCB movss xmm0, dword ptr [edi+0x08]
+    c.eax = c.edx;  // 0007EFD0 mov eax, edx
+    c.edx = R32(c.esp + 0x60u);  // 0007EFD2 mov edx, [esp+0x60]
+    Push(c, c.ecx);  // 0007EFD6 push ecx
+    W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 0007EFD7 movss [esp+0x18], xmm0
+    LoadSS(c, 0, R32(c.edx));  // 0007EFDD movss xmm0, dword ptr [edx]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.edi);  // 0007EFE1 mulss xmm0, [edi]
+    W32(c.esp, c.xmm[0].u[0]);  // 0007EFE5 movss [esp], xmm0
+    Push(c, c.ebp);  // 0007EFEA push ebp
+    Push(c, 0x4u);  // 0007EFEB push 0x04
+    W8(c.esp + 0x5Cu, uint8_t((c.ecx & 0xFF)));  // 0007EFED mov byte ptr [esp+0x5C], cl
+    Push(c, 0x906820u);  // 0007EFF1 push 0x906820
+    c.ecx = c.esp + 0x28u;  // 0007EFF6 lea ecx, [esp+0x28]
+    W32(c.esp + 0x28u, c.eax);  // 0007EFFA mov [esp+0x28], eax
+    W8(c.esp + 0x2Cu, uint8_t(0x0u));  // 0007EFFE mov byte ptr [esp+0x2C], 0x00
+    W8(c.esp + 0x2Du, uint8_t(0xFFu));  // 0007F003 mov byte ptr [esp+0x2D], 0xFF
+    W16(c.esp + 0x2Eu, uint16_t(0x0u));  // 0007F008 mov word ptr [esp+0x2E], 0x00
+    W32(c.esp + 0x74u, 0x906820u);  // 0007F00F mov dword ptr [esp+0x74], 0x906820
+    CallAt(c, 0x0007CB10, 0x0007F01C);  // 0007F017 call 0x0007CB10
+    if (c.ebp == 0) goto loc_0007F075;  // 0007F01E jz 0x0007F075
+    c.eax = c.ebp;  // 0007F020 mov eax, ebp
+loc_0007F022:
+    c.ecx = R32(c.esp + 0x64u);  // 0007F022 mov ecx, [esp+0x64]
+    LoadSS(c, 0, R32(c.ecx));  // 0007F026 movss xmm0, dword ptr [ecx]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x10u);  // 0007F02A addss xmm0, [esp+0x10]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x14u);  // 0007F030 mulss xmm0, [esp+0x14]
+    LoadSS(c, 1, R32(0x7C240Cu));  // 0007F036 movss xmm1, dword ptr [0x007C240C]
+    if (c.xmm[1].f[0] > c.xmm[0].f[0]) {  // 0007F041 jbe 0x0007F04A
+        W16(c.ebx, uint16_t(0x8001u));  // 0007F043 mov word ptr [ebx], 0x8001
+        goto loc_0007F061;  // 0007F048 jmp 0x0007F061
+    }
+    if (c.xmm[0].f[0] > F(0x83F258u)) {  // 0007F051 jbe 0x0007F05A
+        W16(c.ebx, uint16_t(0x7FFFu));  // 0007F053 mov word ptr [ebx], 0x7FFF
+        goto loc_0007F061;  // 0007F058 jmp 0x0007F061
+    }
+    c.edx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 0007F05A cvttss2si edx, xmm0
+    W16(c.ebx, uint16_t((c.edx & 0xFFFF)));  // 0007F05E mov word ptr [ebx], dx
+loc_0007F061:
+    c.ecx = R32(c.esp + 0x64u);  // 0007F061 mov ecx, [esp+0x64]
+    c.edx = R32(c.esp + 0x58u);  // 0007F065 mov edx, [esp+0x58]
+    c.ecx = c.ecx + 0x4u;  // 0007F069 add ecx, 0x04
+    c.ebx = c.ebx + c.edx;  // 0007F06C add ebx, edx
+    c.eax = c.eax - 1u;  // 0007F06E dec eax
+    ua = c.eax;
+    W32(c.esp + 0x64u, c.ecx);  // 0007F06F mov [esp+0x64], ecx
+    if (ua != 0) goto loc_0007F022;  // 0007F073 jnz 0x0007F022
+loc_0007F075:
+    c.eax = uint32_t(R8(c.esp + 0x50u));  // 0007F075 movzx eax, byte ptr [esp+0x50]
+    c.ebx = R32(c.esi);  // 0007F07A mov ebx, [esi]
+    c.ebx = c.ebx + c.eax;  // 0007F07C add ebx, eax
+    W32(c.esi, c.ebx);  // 0007F07E mov [esi], ebx
+    c.eax = c.ebx;  // 0007F080 mov eax, ebx
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 0007F082 mov cl, byte ptr [eax]
+    return Jump(c, 0x0007F084);  // 0007F082 runs on into 0007F084
+}
+
+// AnimManager_SkipListClear (00083C60): (ecx list): removes every node of the animation manager's skip list (0x7BED0) and frees its head
+void AnimManager_SkipListClear(X86Context& c) {
+    Push(c, c.esi);  // 00083C60 push esi
+    c.esi = c.ecx;  // 00083C61 mov esi, ecx
+    c.eax = R32(c.esi + 0x8u);  // 00083C63 mov eax, [esi+0x08]
+    if (c.eax == 0) goto loc_00083C98;  // 00083C68 jz 0x00083C98
+    c.eax = R32(c.eax + 0x4u);  // 00083C6A mov eax, [eax+0x04]
+    if (c.eax == 0) goto loc_00083C85;  // 00083C6F jz 0x00083C85
+loc_00083C71:
+    c.eax = R32(c.eax);  // 00083C71 mov eax, [eax]
+    Push(c, c.eax);  // 00083C73 push eax
+    c.ecx = c.esi;  // 00083C74 mov ecx, esi
+    CallAt(c, 0x0007BED0, 0x00083C7B);  // 00083C76 call 0x0007BED0
+    c.ecx = R32(c.esi + 0x8u);  // 00083C7B mov ecx, [esi+0x08]
+    c.eax = R32(c.ecx + 0x4u);  // 00083C7E mov eax, [ecx+0x04]
+    if (c.eax != 0) goto loc_00083C71;  // 00083C83 jnz 0x00083C71
+loc_00083C85:
+    c.edx = R32(c.esi + 0x8u);  // 00083C85 mov edx, [esi+0x08]
+    Push(c, c.edx);  // 00083C88 push edx
+    CallAt(c, 0x000939B0, 0x00083C8E);  // 00083C89 call 0x000939B0
+    c.esp = c.esp + 0x4u;  // 00083C8E add esp, 0x04
+    W32(c.esi + 0x8u, 0x0u);  // 00083C91 mov dword ptr [esi+0x08], 0x00
+loc_00083C98:
+    c.esi = Pop(c);  // 00083C98 pop esi
+    return Ret(c);  // 00083C99 ret
+}
+
+// NalManager_SkipListClearKey8 (00083CA0): (ecx list): removes every node of the NAL manager's skip list (0x7BFF0) and frees its head
+void NalManager_SkipListClearKey8(X86Context& c) {
+    Push(c, c.esi);  // 00083CA0 push esi
+    c.esi = c.ecx;  // 00083CA1 mov esi, ecx
+    c.eax = R32(c.esi + 0x8u);  // 00083CA3 mov eax, [esi+0x08]
+    if (c.eax == 0) goto loc_00083CD8;  // 00083CA8 jz 0x00083CD8
+    c.eax = R32(c.eax + 0x4u);  // 00083CAA mov eax, [eax+0x04]
+    if (c.eax == 0) goto loc_00083CC5;  // 00083CAF jz 0x00083CC5
+loc_00083CB1:
+    c.eax = R32(c.eax);  // 00083CB1 mov eax, [eax]
+    Push(c, c.eax);  // 00083CB3 push eax
+    c.ecx = c.esi;  // 00083CB4 mov ecx, esi
+    CallAt(c, 0x0007BFF0, 0x00083CBB);  // 00083CB6 call 0x0007BFF0
+    c.ecx = R32(c.esi + 0x8u);  // 00083CBB mov ecx, [esi+0x08]
+    c.eax = R32(c.ecx + 0x4u);  // 00083CBE mov eax, [ecx+0x04]
+    if (c.eax != 0) goto loc_00083CB1;  // 00083CC3 jnz 0x00083CB1
+loc_00083CC5:
+    c.edx = R32(c.esi + 0x8u);  // 00083CC5 mov edx, [esi+0x08]
+    Push(c, c.edx);  // 00083CC8 push edx
+    CallAt(c, 0x000939B0, 0x00083CCE);  // 00083CC9 call 0x000939B0
+    c.esp = c.esp + 0x4u;  // 00083CCE add esp, 0x04
+    W32(c.esi + 0x8u, 0x0u);  // 00083CD1 mov dword ptr [esi+0x08], 0x00
+loc_00083CD8:
+    c.esi = Pop(c);  // 00083CD8 pop esi
+    return Ret(c);  // 00083CD9 ret
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(0007EFA0) { decomp::NAL_Packed16EntropyFloat3_DecodeChannelBlock(ctx); }
+DECOMP_FUNC(00083C60) { decomp::AnimManager_SkipListClear(ctx); }
+DECOMP_FUNC(00083CA0) { decomp::NalManager_SkipListClearKey8(ctx); }

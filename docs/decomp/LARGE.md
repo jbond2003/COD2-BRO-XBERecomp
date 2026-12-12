@@ -144,3 +144,114 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x001BC7C0 | BroScr_HangarChainAIThink | 1924 | a script thread with loops over waits and script imports; needs hand cases for each loop |
 | 0x0018B090 | BroScr_BAnimHandle_GetSet | 7853 | a script thread with loops over waits and script imports; needs hand cases for each loop |
 | 0x0018B0F0 | BroScr_BAnimHandle_Lookup | 7853 | a script thread with loops over waits and script imports; needs hand cases for each loop |
+| 0x0008CC40 | NAL_Packed16EntropyIKSpin_Lerp | 425 | animation channel decode: bit reader state and long float math |
+| 0x000A66B0 | FxOp31_Draw | 440 | an effect op's quad draw: push buffer writes for each particle and many float conversions |
+| 0x000A7930 | FxOp53_DrawQuads | 506 | an effect op's quad draw: push buffer writes for each particle and many float conversions |
+| 0x000A8390 | FxOpdd_DrawQuads | 500 | an effect op's quad draw: push buffer writes for each particle and many float conversions |
+| 0x000A8DB0 | FxOpGrid_DrawQuads | 542 | an effect op's quad draw: push buffer writes for each particle and many float conversions |
+| 0x000A98B0 | FxOp1dd_DrawQuads | 536 | an effect op's quad draw: push buffer writes for each particle and many float conversions |
+| 0x000AA380 | FxOp9d5_DrawQuads | 544 | an effect op's quad draw: push buffer writes for each particle and many float conversions |
+| 0x000AAE90 | FxOpd5_DrawQuads | 508 | an effect op's quad draw: push buffer writes for each particle and many float conversions |
+| 0x000AB8F0 | FxOp15b_DrawQuads | 534 | an effect op's quad draw: push buffer writes for each particle and many float conversions |
+| 0x000AC3B0 | FxOp5b_DrawQuads | 498 | an effect op's quad draw: push buffer writes for each particle and many float conversions |
+| 0x000AD140 | PhysBox_ClipSegmentSimd | 417 | physics: long SSE float code over shapes, contacts and bodies; named from its calls and neighbours |
+| 0x000AE970 | PhysShape_SupportSimd | 440 | physics: long SSE float code over shapes, contacts and bodies; named from its calls and neighbours |
+| 0x000B0A00 | Phys_ShapesOverlapGjk | 368 | physics: long SSE float code over shapes, contacts and bodies |
+| 0x000B0F70 | PhysBox_IntersectSegmentInFrame | 416 | physics: long SSE float code over shapes, contacts and bodies |
+| 0x000B1B40 | Gjk_ClosestPoints | 698 | physics: long SSE float code over shapes, contacts and bodies |
+| 0x000B2A90 | Phys_ShapeContact | 370 | physics: long SSE float code over shapes, contacts and bodies |
+| 0x000B68A0 | PhysCollide_ShapePairContacts | 472 | physics: long SSE float code over shapes, contacts and bodies; named from its calls and neighbours |
+| 0x000B8200 | PhysCollide_ShapePairContacts_2 | 421 | physics: long SSE float code over shapes, contacts and bodies; named from its calls and neighbours |
+| 0x000B9A40 | PhysCollide_ShapePairContacts_3 | 387 | physics: long SSE float code over shapes, contacts and bodies; named from its calls and neighbours |
+| 0x000BA2C0 | PhysContacts_AddTriple | 351 | physics: long SSE float code over shapes, contacts and bodies; named from its calls and neighbours |
+| 0x000BAD60 | PhysBodies_LaunchTowardTarget | 326 | physics: long SSE float code over shapes, contacts and bodies |
+| 0x000BB4F0 | PhysBody_IntegrateSimd | 411 | physics: long SSE float code over shapes, contacts and bodies; named from its calls and neighbours |
+| 0x000BCCC0 | PhysContact_SolveImpulses | 445 | physics: long SSE float code over shapes, contacts and bodies; named from its calls and neighbours |
+| 0x000BD380 | PhysWorld_BuildIslands | 842 | physics: long SSE float code over shapes, contacts and bodies |
+| 0x000C0E80 | PhysJoint_BuildEffectiveMass | 382 | physics: long SSE float code over shapes, contacts and bodies; named from its calls and neighbours |
+| 0x0011C1D0 | ScrClass_0080873c_Dtor | 598 | a script class destructor: many member containers torn down |
+| 0x001240A0 | BroScr_AnimHandles_generic_human | 512 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00125290 | BroScr_ThrowGrenadeAtTarget_2 | 391 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00125D30 | BroScr_CheckpointFade | 621 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00126A30 | BroScr_SetupLevelInfo | 1151 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x001288E0 | Bro__treefall_callbacked__treefall | 399 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x001301D0 | BroScr_StrafeImpacts | 429 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00132F40 | BroScr_RespawnerApplyAttribs | 556 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00133950 | BroScr_EngineSmokeTrail | 314 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00135870 | BroScr_PlayerHopSplineMath | 354 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00136C80 | BroScr_FlakFindTargets | 390 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00137780 | BroScr_SetupPlayerWeapons | 387 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00137D60 | BroScr_SetupExploders | 374 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00138BA0 | BroScr_PanzerfaustAmmoBox | 951 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x001398E0 | BroScr_InitWeaponNames | 357 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0013ACA0 | BroScr_TankSpawnerThink | 371 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0013B880 | BroScr_FollowNodeChain | 438 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0013C810 | BroScr_FlakDeathTrigger | 319 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0013E180 | BroScr_SpawnConcreteGibs | 394 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0013F990 | BroScr_SpawnWoodGibsSmall | 475 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x001400C0 | BroScr_PlayerHopOverWall | 810 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00141C00 | BroScr_HalftrackGunnerGrenadeHint | 342 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00142070 | BroScr_SpawnGuyDiedThink | 605 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00142800 | BroScr_InfinitePanzerfaust | 418 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00143020 | BroScr_StukaPlaneCrash | 305 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00143460 | BroScr_P47PlaneCrash | 305 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00143CB0 | BroScr_FlakCrewAnim | 381 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x001441C0 | BroScr_FlakCrewAnims | 996 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x001455E0 | BroScr_SpawnStoneGibs | 361 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00145E80 | BroScr_SpawnWoodGibs | 407 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00148080 | BroScr_VehicleRiderMount | 440 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00148760 | BroScr_FlakvierlingThink | 403 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00148D10 | Bro__load_gmi__main | 395 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00149200 | BroScr_FriendlyChatTriggerThink | 602 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00149B90 | BroScr_DeleteRiders | 311 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0014AAA0 | BroScr_StukaDropBombs | 881 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0014C5A0 | BroScr_SquadManagerSpawnSquad | 352 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0014E020 | BroScr_VehicleCheckBlocker | 519 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0014F000 | BroScr_SetupStackers_2 | 420 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0014F560 | BroScr_SetupStackers | 481 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0014FB70 | BroScr_WallHopTrigger | 317 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00151370 | BroScr_FollowEntUpdate | 553 | a script thread: many script interface calls, key table fields, waits and notifies; named from its calls and neighbours |
+| 0x00151E70 | BroScr_FollowEntInit | 348 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x001529C0 | BroScr_PlaneSpawnWingTurrets | 625 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00153420 | BroScr_TankHullGunnerThink | 769 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x001542B0 | BroScr_VehicleMountRiders | 514 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00154990 | BroScr_SetupSpawnerTriggers | 768 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00155610 | BroScr_PlaneSpawnWingTurrets_50cal | 625 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00155E50 | BroScr_PlaneSpawnWingTurrets_P47 | 637 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00156E70 | BroScr_RespawnerThink | 739 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00158420 | BroScr_FlakGunnerRespawnLoop | 547 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00158D40 | BroScr_SpawnerGroupManager | 431 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x001597A0 | BroScr_RunSpawnerGroupsByGroupname | 387 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00159E40 | BroScr_FlakAutomatedThink | 867 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0015C510 | BroScr_RespawnerThink_2 | 727 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0015D7B0 | BroScr_TreeBurstSetup | 521 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0015DEF0 | Bro__treeburst_gmi__tree_burst_playBurst | 365 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0015E7F0 | BroScr_SetupFlak88s | 564 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0015EED0 | BroScr_TankShellReadyHud_2 | 335 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0015F720 | BroScr_FxCreationSoundThink | 401 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00160110 | BroScr_SpawnerGroupManager_2 | 657 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00160D40 | BroScr_FlakPanzerThink | 2136 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00162960 | BroScr_Flak88Think | 1278 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00163B40 | BroScr_TreadFx | 371 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x001642B0 | BroScr_WindowBreakThink | 347 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00164750 | BroScr_StartLoopingFx | 531 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00165960 | BroScr_SetupTreeBursts | 314 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00168910 | BroScr_AnimReachCore | 359 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00168DF0 | BroScr_AnimSpawnAtReference | 318 | a script thread: many script interface calls, key table fields, waits and notifies; named from its calls and neighbours |
+| 0x00169E50 | BroScr_DroneMain | 702 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0016ACE0 | BroScr_VehicleRidersThink | 1548 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0016D3B0 | BroScr_DroneFollowSpline | 554 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0016DAE0 | BroScr_DroneVehicleRiders | 536 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0016E270 | BroScr_MortarInit | 395 | a script thread: many script interface calls, key table fields, waits and notifies; named from its calls and neighbours |
+| 0x0016E760 | BroScr_MortarThink | 639 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0016F040 | BroScr_StukaBombImpact | 406 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x0016FC30 | BroScr_PlaneDropBomb | 478 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00170A90 | BroScr_MortarGroupShuffledLoop | 370 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00170FB0 | BroScr_MortarLoopNearPlayer | 322 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00171970 | BroScr_DroneDeathThink | 468 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00172A10 | BroScr_RandomMortarsAroundEnt | 350 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00173C50 | BroScr_PathMoverRun | 426 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00174810 | BroScr_SpawnEventDrones | 416 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x001757F0 | BroScr_AnimNotetrackCommands | 1123 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00176720 | BroScr_AnimLoopGuys | 977 | a script thread: many script interface calls, key table fields, waits and notifies |
+| 0x00177450 | BroScr_AnimSingleGuys | 868 | a script thread: many script interface calls, key table fields, waits and notifies |
