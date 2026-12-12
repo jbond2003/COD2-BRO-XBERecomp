@@ -16563,3 +16563,484 @@ DECOMP_FUNC(0029EA80) { decomp::FS_ListFilteredFiles(ctx); }
 DECOMP_FUNC(002A1C50) { decomp::FS_Startup(ctx); }
 DECOMP_FUNC(002D8A90) { decomp::G_ApplySpawnFields(ctx); }
 DECOMP_FUNC(002D9970) { decomp::Scn_AddStaticModel(ctx); }
+
+// ---- a1 round 14 ----
+// Agent 1, round 14: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
+// against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and
+// return addresses as the game. Named by Ghidra where it names them, else from what the code does.
+namespace decomp {
+namespace {
+using namespace regs;
+
+// HashMap_CopyFrom (0017E460): a hash map copied from another (the argument): its bucket vector sized like the other's (resize), its traits copied, the other's list of entries copied in (list copy), then each bucket pointed at this map's node in the place of the other's bucket node, walking both lists in step
+void HashMap_CopyFrom(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ebp);  // 0017E460 push ebp
+    c.ebp = c.esp;  // 0017E461 mov ebp, esp
+    Push(c, 0xFFFFFFFFu);  // 0017E463 push 0xFFFFFFFF
+    Push(c, 0x36F660u);  // 0017E465 push 0x36F660
+    c.eax = R32(c.fs_base);  // 0017E46A mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 0017E470 push eax
+    W32(c.fs_base, c.esp);  // 0017E471 mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 0017E478 sub esp, 0x08
+    Push(c, c.ebx);  // 0017E47B push ebx
+    Push(c, c.esi);  // 0017E47C push esi
+    Push(c, c.edi);  // 0017E47D push edi
+    c.edi = R32(c.ebp + 0x8u);  // 0017E47E mov edi, [ebp+0x08]
+    c.esi = c.ecx;  // 0017E481 mov esi, ecx
+    c.ecx = R32(c.edi + 0x14u);  // 0017E483 mov ecx, [edi+0x14]
+    ua = c.ecx;
+    c.edx = R32(c.esi + 0x8u);  // 0017E488 mov edx, [esi+0x08]
+    W32(c.ebp - 0x10u, c.esp);  // 0017E48B mov [ebp-0x10], esp
+    W32(c.ebp - 0x14u, c.esi);  // 0017E48E mov [ebp-0x14], esi
+    if (ua == 0) {  // 0017E491 jnz 0x0017E497
+        c.eax = 0u;  // 0017E493 xor eax, eax
+        goto loc_0017E49F;  // 0017E495 jmp 0x0017E49F
+    }
+    c.eax = R32(c.edi + 0x18u);  // 0017E497 mov eax, [edi+0x18]
+    c.eax = c.eax - c.ecx;  // 0017E49A sub eax, ecx
+    c.eax = uint32_t(int32_t(c.eax) >> 2u);  // 0017E49C sar eax, 0x02
+loc_0017E49F:
+    Push(c, c.edx);  // 0017E49F push edx
+    c.ecx = c.esi + 0x10u;  // 0017E4A0 lea ecx, [esi+0x10]
+    Push(c, c.eax);  // 0017E4A3 push eax
+    CallAt(c, 0x0017DDD0, 0x0017E4A9);  // 0017E4A4 call 0x0017DDD0
+    c.eax = R32(c.edi + 0x20u);  // 0017E4A9 mov eax, [edi+0x20]
+    W32(c.esi + 0x20u, c.eax);  // 0017E4AC mov [esi+0x20], eax
+    c.ecx = R32(c.edi + 0x24u);  // 0017E4AF mov ecx, [edi+0x24]
+    W32(c.esi + 0x24u, c.ecx);  // 0017E4B2 mov [esi+0x24], ecx
+    c.ebx = c.esi + 0x4u;  // 0017E4B5 lea ebx, [esi+0x04]
+    c.ecx = c.ebx;  // 0017E4B8 mov ecx, ebx
+    CallAt(c, 0x0045F3A0, 0x0017E4BF);  // 0017E4BA call 0x0045F3A0
+    c.eax = R32(c.edi + 0x8u);  // 0017E4BF mov eax, [edi+0x08]
+    c.edx = R32(c.ebp + 0x8u);  // 0017E4C2 mov edx, [ebp+0x08]
+    c.ecx = R32(c.eax);  // 0017E4C5 mov ecx, [eax]
+    Push(c, c.edx);  // 0017E4C7 push edx
+    Push(c, c.eax);  // 0017E4C8 push eax
+    c.eax = R32(c.esi + 0x8u);  // 0017E4C9 mov eax, [esi+0x08]
+    Push(c, c.ecx);  // 0017E4CC push ecx
+    Push(c, c.eax);  // 0017E4CD push eax
+    c.ecx = c.ebx;  // 0017E4CE mov ecx, ebx
+    W32(c.ebp - 0x4u, 0x0u);  // 0017E4D0 mov dword ptr [ebp-0x04], 0x00
+    CallAt(c, 0x0017E210, 0x0017E4DC);  // 0017E4D7 call 0x0017E210
+    SetLow8(c.eax, uint32_t(R8(c.edi)));  // 0017E4DC mov al, byte ptr [edi]
+    c.ecx = R32(c.esi + 0x8u);  // 0017E4DE mov ecx, [esi+0x08]
+    W8(c.esi, uint8_t((c.eax & 0xFF)));  // 0017E4E1 mov byte ptr [esi], al
+    c.edx = R32(c.ecx);  // 0017E4E3 mov edx, [ecx]
+    c.eax = R32(c.edi + 0x8u);  // 0017E4E5 mov eax, [edi+0x08]
+    c.ebx = R32(c.eax);  // 0017E4E8 mov ebx, [eax]
+    W32(c.ebp + 0x8u, c.edx);  // 0017E4EA mov [ebp+0x08], edx
+    c.edx = 0u;  // 0017E4ED xor edx, edx
+loc_0017E4F0:
+    c.ecx = R32(c.esi + 0x14u);  // 0017E4F0 mov ecx, [esi+0x14]
+    if (c.ecx == 0) goto loc_0017E55A;  // 0017E4F5 jz 0x0017E55A
+    c.eax = R32(c.esi + 0x18u);  // 0017E4F7 mov eax, [esi+0x18]
+    c.eax = c.eax - c.ecx;  // 0017E4FA sub eax, ecx
+    c.eax = uint32_t(int32_t(c.eax) >> 2u);  // 0017E4FC sar eax, 0x02
+    if (c.edx >= c.eax) goto loc_0017E55A;  // 0017E501 jnb 0x0017E55A
+    c.eax = R32(c.edi + 0x14u);  // 0017E503 mov eax, [edi+0x14]
+    c.ecx = c.edx * 4;  // 0017E506 lea ecx, [edx*4]
+    c.eax = c.eax + c.ecx;  // 0017E50D add eax, ecx
+    if (c.ebx == R32(c.eax)) {  // 0017E511 jnz 0x0017E520
+        c.eax = R32(c.esi + 0x14u);  // 0017E513 mov eax, [esi+0x14]
+        c.eax = c.eax + c.ecx;  // 0017E516 add eax, ecx
+        c.ecx = R32(c.ebp + 0x8u);  // 0017E518 mov ecx, [ebp+0x08]
+        W32(c.eax, c.ecx);  // 0017E51B mov [eax], ecx
+        c.edx = c.edx + 1u;  // 0017E51D inc edx
+        goto loc_0017E4F0;  // 0017E51E jmp 0x0017E4F0
+    }
+    c.eax = R32(c.ebp + 0x8u);  // 0017E520 mov eax, [ebp+0x08]
+    c.ecx = R32(c.eax);  // 0017E523 mov ecx, [eax]
+    c.ebx = R32(c.ebx);  // 0017E525 mov ebx, [ebx]
+    W32(c.ebp + 0x8u, c.ecx);  // 0017E527 mov [ebp+0x08], ecx
+    goto loc_0017E4F0;  // 0017E52A jmp 0x0017E4F0
+loc_0017E55A:
+    c.ecx = R32(c.ebp - 0xCu);  // 0017E55A mov ecx, [ebp-0x0C]
+    c.edi = Pop(c);  // 0017E55D pop edi
+    c.esi = Pop(c);  // 0017E55E pop esi
+    W32(c.fs_base, c.ecx);  // 0017E55F mov fs:[0x00000000], ecx
+    c.ebx = Pop(c);  // 0017E566 pop ebx
+    c.esp = c.ebp;  // 0017E567 mov esp, ebp
+    c.ebp = Pop(c);  // 0017E569 pop ebp
+    return Ret(c, 0x4);  // 0017E56A ret 0x04
+}
+
+// HashMap_CopyFrom_2 (0017E570): a hash map copied from another (the argument): its bucket vector sized like the other's (resize), its traits copied, the other's list of entries copied in (list copy), then each bucket pointed at this map's node in the place of the other's bucket node, walking both lists in step
+void HashMap_CopyFrom_2(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ebp);  // 0017E570 push ebp
+    c.ebp = c.esp;  // 0017E571 mov ebp, esp
+    Push(c, 0xFFFFFFFFu);  // 0017E573 push 0xFFFFFFFF
+    Push(c, 0x36F670u);  // 0017E575 push 0x36F670
+    c.eax = R32(c.fs_base);  // 0017E57A mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 0017E580 push eax
+    W32(c.fs_base, c.esp);  // 0017E581 mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 0017E588 sub esp, 0x08
+    Push(c, c.ebx);  // 0017E58B push ebx
+    Push(c, c.esi);  // 0017E58C push esi
+    Push(c, c.edi);  // 0017E58D push edi
+    c.edi = R32(c.ebp + 0x8u);  // 0017E58E mov edi, [ebp+0x08]
+    c.esi = c.ecx;  // 0017E591 mov esi, ecx
+    c.ecx = R32(c.edi + 0x14u);  // 0017E593 mov ecx, [edi+0x14]
+    ua = c.ecx;
+    c.edx = R32(c.esi + 0x8u);  // 0017E598 mov edx, [esi+0x08]
+    W32(c.ebp - 0x10u, c.esp);  // 0017E59B mov [ebp-0x10], esp
+    W32(c.ebp - 0x14u, c.esi);  // 0017E59E mov [ebp-0x14], esi
+    if (ua == 0) {  // 0017E5A1 jnz 0x0017E5A7
+        c.eax = 0u;  // 0017E5A3 xor eax, eax
+        goto loc_0017E5AF;  // 0017E5A5 jmp 0x0017E5AF
+    }
+    c.eax = R32(c.edi + 0x18u);  // 0017E5A7 mov eax, [edi+0x18]
+    c.eax = c.eax - c.ecx;  // 0017E5AA sub eax, ecx
+    c.eax = uint32_t(int32_t(c.eax) >> 2u);  // 0017E5AC sar eax, 0x02
+loc_0017E5AF:
+    Push(c, c.edx);  // 0017E5AF push edx
+    c.ecx = c.esi + 0x10u;  // 0017E5B0 lea ecx, [esi+0x10]
+    Push(c, c.eax);  // 0017E5B3 push eax
+    CallAt(c, 0x0078C630, 0x0017E5B9);  // 0017E5B4 call 0x0078C630
+    c.eax = R32(c.edi + 0x20u);  // 0017E5B9 mov eax, [edi+0x20]
+    W32(c.esi + 0x20u, c.eax);  // 0017E5BC mov [esi+0x20], eax
+    c.ecx = R32(c.edi + 0x24u);  // 0017E5BF mov ecx, [edi+0x24]
+    W32(c.esi + 0x24u, c.ecx);  // 0017E5C2 mov [esi+0x24], ecx
+    c.ebx = c.esi + 0x4u;  // 0017E5C5 lea ebx, [esi+0x04]
+    c.ecx = c.ebx;  // 0017E5C8 mov ecx, ebx
+    CallAt(c, 0x0045CA00, 0x0017E5CF);  // 0017E5CA call 0x0045CA00
+    c.eax = R32(c.edi + 0x8u);  // 0017E5CF mov eax, [edi+0x08]
+    c.edx = R32(c.ebp + 0x8u);  // 0017E5D2 mov edx, [ebp+0x08]
+    c.ecx = R32(c.eax);  // 0017E5D5 mov ecx, [eax]
+    Push(c, c.edx);  // 0017E5D7 push edx
+    Push(c, c.eax);  // 0017E5D8 push eax
+    c.eax = R32(c.esi + 0x8u);  // 0017E5D9 mov eax, [esi+0x08]
+    Push(c, c.ecx);  // 0017E5DC push ecx
+    Push(c, c.eax);  // 0017E5DD push eax
+    c.ecx = c.ebx;  // 0017E5DE mov ecx, ebx
+    W32(c.ebp - 0x4u, 0x0u);  // 0017E5E0 mov dword ptr [ebp-0x04], 0x00
+    CallAt(c, 0x0017E2C0, 0x0017E5EC);  // 0017E5E7 call 0x0017E2C0
+    SetLow8(c.eax, uint32_t(R8(c.edi)));  // 0017E5EC mov al, byte ptr [edi]
+    c.ecx = R32(c.esi + 0x8u);  // 0017E5EE mov ecx, [esi+0x08]
+    W8(c.esi, uint8_t((c.eax & 0xFF)));  // 0017E5F1 mov byte ptr [esi], al
+    c.edx = R32(c.ecx);  // 0017E5F3 mov edx, [ecx]
+    c.eax = R32(c.edi + 0x8u);  // 0017E5F5 mov eax, [edi+0x08]
+    c.ebx = R32(c.eax);  // 0017E5F8 mov ebx, [eax]
+    W32(c.ebp + 0x8u, c.edx);  // 0017E5FA mov [ebp+0x08], edx
+    c.edx = 0u;  // 0017E5FD xor edx, edx
+loc_0017E600:
+    c.ecx = R32(c.esi + 0x14u);  // 0017E600 mov ecx, [esi+0x14]
+    if (c.ecx == 0) goto loc_0017E66A;  // 0017E605 jz 0x0017E66A
+    c.eax = R32(c.esi + 0x18u);  // 0017E607 mov eax, [esi+0x18]
+    c.eax = c.eax - c.ecx;  // 0017E60A sub eax, ecx
+    c.eax = uint32_t(int32_t(c.eax) >> 2u);  // 0017E60C sar eax, 0x02
+    if (c.edx >= c.eax) goto loc_0017E66A;  // 0017E611 jnb 0x0017E66A
+    c.eax = R32(c.edi + 0x14u);  // 0017E613 mov eax, [edi+0x14]
+    c.ecx = c.edx * 4;  // 0017E616 lea ecx, [edx*4]
+    c.eax = c.eax + c.ecx;  // 0017E61D add eax, ecx
+    if (c.ebx == R32(c.eax)) {  // 0017E621 jnz 0x0017E630
+        c.eax = R32(c.esi + 0x14u);  // 0017E623 mov eax, [esi+0x14]
+        c.eax = c.eax + c.ecx;  // 0017E626 add eax, ecx
+        c.ecx = R32(c.ebp + 0x8u);  // 0017E628 mov ecx, [ebp+0x08]
+        W32(c.eax, c.ecx);  // 0017E62B mov [eax], ecx
+        c.edx = c.edx + 1u;  // 0017E62D inc edx
+        goto loc_0017E600;  // 0017E62E jmp 0x0017E600
+    }
+    c.eax = R32(c.ebp + 0x8u);  // 0017E630 mov eax, [ebp+0x08]
+    c.ecx = R32(c.eax);  // 0017E633 mov ecx, [eax]
+    c.ebx = R32(c.ebx);  // 0017E635 mov ebx, [ebx]
+    W32(c.ebp + 0x8u, c.ecx);  // 0017E637 mov [ebp+0x08], ecx
+    goto loc_0017E600;  // 0017E63A jmp 0x0017E600
+loc_0017E66A:
+    c.ecx = R32(c.ebp - 0xCu);  // 0017E66A mov ecx, [ebp-0x0C]
+    c.edi = Pop(c);  // 0017E66D pop edi
+    c.esi = Pop(c);  // 0017E66E pop esi
+    W32(c.fs_base, c.ecx);  // 0017E66F mov fs:[0x00000000], ecx
+    c.ebx = Pop(c);  // 0017E676 pop ebx
+    c.esp = c.ebp;  // 0017E677 mov esp, ebp
+    c.ebp = Pop(c);  // 0017E679 pop ebp
+    return Ret(c, 0x4);  // 0017E67A ret 0x04
+}
+
+// HashMap_CopyFrom_3 (0017F750): a hash map copied from another (the argument): its bucket vector sized like the other's (resize), its traits copied, the other's list of entries copied in (list copy), then each bucket pointed at this map's node in the place of the other's bucket node, walking both lists in step
+void HashMap_CopyFrom_3(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ebp);  // 0017F750 push ebp
+    c.ebp = c.esp;  // 0017F751 mov ebp, esp
+    Push(c, 0xFFFFFFFFu);  // 0017F753 push 0xFFFFFFFF
+    Push(c, 0x36F7D0u);  // 0017F755 push 0x36F7D0
+    c.eax = R32(c.fs_base);  // 0017F75A mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 0017F760 push eax
+    W32(c.fs_base, c.esp);  // 0017F761 mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 0017F768 sub esp, 0x08
+    Push(c, c.ebx);  // 0017F76B push ebx
+    Push(c, c.esi);  // 0017F76C push esi
+    Push(c, c.edi);  // 0017F76D push edi
+    c.edi = R32(c.ebp + 0x8u);  // 0017F76E mov edi, [ebp+0x08]
+    c.esi = c.ecx;  // 0017F771 mov esi, ecx
+    c.ecx = R32(c.edi + 0x14u);  // 0017F773 mov ecx, [edi+0x14]
+    ua = c.ecx;
+    c.edx = R32(c.esi + 0x8u);  // 0017F778 mov edx, [esi+0x08]
+    W32(c.ebp - 0x10u, c.esp);  // 0017F77B mov [ebp-0x10], esp
+    W32(c.ebp - 0x14u, c.esi);  // 0017F77E mov [ebp-0x14], esi
+    if (ua == 0) {  // 0017F781 jnz 0x0017F787
+        c.eax = 0u;  // 0017F783 xor eax, eax
+        goto loc_0017F78F;  // 0017F785 jmp 0x0017F78F
+    }
+    c.eax = R32(c.edi + 0x18u);  // 0017F787 mov eax, [edi+0x18]
+    c.eax = c.eax - c.ecx;  // 0017F78A sub eax, ecx
+    c.eax = uint32_t(int32_t(c.eax) >> 2u);  // 0017F78C sar eax, 0x02
+loc_0017F78F:
+    Push(c, c.edx);  // 0017F78F push edx
+    c.ecx = c.esi + 0x10u;  // 0017F790 lea ecx, [esi+0x10]
+    Push(c, c.eax);  // 0017F793 push eax
+    CallAt(c, 0x0017E370, 0x0017F799);  // 0017F794 call 0x0017E370
+    c.eax = R32(c.edi + 0x20u);  // 0017F799 mov eax, [edi+0x20]
+    W32(c.esi + 0x20u, c.eax);  // 0017F79C mov [esi+0x20], eax
+    c.ecx = R32(c.edi + 0x24u);  // 0017F79F mov ecx, [edi+0x24]
+    W32(c.esi + 0x24u, c.ecx);  // 0017F7A2 mov [esi+0x24], ecx
+    c.ebx = c.esi + 0x4u;  // 0017F7A5 lea ebx, [esi+0x04]
+    c.ecx = c.ebx;  // 0017F7A8 mov ecx, ebx
+    CallAt(c, 0x00461490, 0x0017F7AF);  // 0017F7AA call 0x00461490
+    c.eax = R32(c.edi + 0x8u);  // 0017F7AF mov eax, [edi+0x08]
+    c.edx = R32(c.ebp + 0x8u);  // 0017F7B2 mov edx, [ebp+0x08]
+    c.ecx = R32(c.eax);  // 0017F7B5 mov ecx, [eax]
+    Push(c, c.edx);  // 0017F7B7 push edx
+    Push(c, c.eax);  // 0017F7B8 push eax
+    c.eax = R32(c.esi + 0x8u);  // 0017F7B9 mov eax, [esi+0x08]
+    Push(c, c.ecx);  // 0017F7BC push ecx
+    Push(c, c.eax);  // 0017F7BD push eax
+    c.ecx = c.ebx;  // 0017F7BE mov ecx, ebx
+    W32(c.ebp - 0x4u, 0x0u);  // 0017F7C0 mov dword ptr [ebp-0x04], 0x00
+    CallAt(c, 0x0017F4E0, 0x0017F7CC);  // 0017F7C7 call 0x0017F4E0
+    SetLow8(c.eax, uint32_t(R8(c.edi)));  // 0017F7CC mov al, byte ptr [edi]
+    c.ecx = R32(c.esi + 0x8u);  // 0017F7CE mov ecx, [esi+0x08]
+    W8(c.esi, uint8_t((c.eax & 0xFF)));  // 0017F7D1 mov byte ptr [esi], al
+    c.edx = R32(c.ecx);  // 0017F7D3 mov edx, [ecx]
+    c.eax = R32(c.edi + 0x8u);  // 0017F7D5 mov eax, [edi+0x08]
+    c.ebx = R32(c.eax);  // 0017F7D8 mov ebx, [eax]
+    W32(c.ebp + 0x8u, c.edx);  // 0017F7DA mov [ebp+0x08], edx
+    c.edx = 0u;  // 0017F7DD xor edx, edx
+loc_0017F7E0:
+    c.ecx = R32(c.esi + 0x14u);  // 0017F7E0 mov ecx, [esi+0x14]
+    if (c.ecx == 0) goto loc_0017F84A;  // 0017F7E5 jz 0x0017F84A
+    c.eax = R32(c.esi + 0x18u);  // 0017F7E7 mov eax, [esi+0x18]
+    c.eax = c.eax - c.ecx;  // 0017F7EA sub eax, ecx
+    c.eax = uint32_t(int32_t(c.eax) >> 2u);  // 0017F7EC sar eax, 0x02
+    if (c.edx >= c.eax) goto loc_0017F84A;  // 0017F7F1 jnb 0x0017F84A
+    c.eax = R32(c.edi + 0x14u);  // 0017F7F3 mov eax, [edi+0x14]
+    c.ecx = c.edx * 4;  // 0017F7F6 lea ecx, [edx*4]
+    c.eax = c.eax + c.ecx;  // 0017F7FD add eax, ecx
+    if (c.ebx == R32(c.eax)) {  // 0017F801 jnz 0x0017F810
+        c.eax = R32(c.esi + 0x14u);  // 0017F803 mov eax, [esi+0x14]
+        c.eax = c.eax + c.ecx;  // 0017F806 add eax, ecx
+        c.ecx = R32(c.ebp + 0x8u);  // 0017F808 mov ecx, [ebp+0x08]
+        W32(c.eax, c.ecx);  // 0017F80B mov [eax], ecx
+        c.edx = c.edx + 1u;  // 0017F80D inc edx
+        goto loc_0017F7E0;  // 0017F80E jmp 0x0017F7E0
+    }
+    c.eax = R32(c.ebp + 0x8u);  // 0017F810 mov eax, [ebp+0x08]
+    c.ecx = R32(c.eax);  // 0017F813 mov ecx, [eax]
+    c.ebx = R32(c.ebx);  // 0017F815 mov ebx, [ebx]
+    W32(c.ebp + 0x8u, c.ecx);  // 0017F817 mov [ebp+0x08], ecx
+    goto loc_0017F7E0;  // 0017F81A jmp 0x0017F7E0
+loc_0017F84A:
+    c.ecx = R32(c.ebp - 0xCu);  // 0017F84A mov ecx, [ebp-0x0C]
+    c.edi = Pop(c);  // 0017F84D pop edi
+    c.esi = Pop(c);  // 0017F84E pop esi
+    W32(c.fs_base, c.ecx);  // 0017F84F mov fs:[0x00000000], ecx
+    c.ebx = Pop(c);  // 0017F856 pop ebx
+    c.esp = c.ebp;  // 0017F857 mov esp, ebp
+    c.ebp = Pop(c);  // 0017F859 pop ebp
+    return Ret(c, 0x4);  // 0017F85A ret 0x04
+}
+
+// HashMap_CopyFrom_4 (001800F0): a hash map copied from another (the argument): its bucket vector sized like the other's (resize), its traits copied, the other's list of entries copied in (list copy), then each bucket pointed at this map's node in the place of the other's bucket node, walking both lists in step
+void HashMap_CopyFrom_4(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ebp);  // 001800F0 push ebp
+    c.ebp = c.esp;  // 001800F1 mov ebp, esp
+    Push(c, 0xFFFFFFFFu);  // 001800F3 push 0xFFFFFFFF
+    Push(c, 0x36F880u);  // 001800F5 push 0x36F880
+    c.eax = R32(c.fs_base);  // 001800FA mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 00180100 push eax
+    W32(c.fs_base, c.esp);  // 00180101 mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 00180108 sub esp, 0x08
+    Push(c, c.ebx);  // 0018010B push ebx
+    Push(c, c.esi);  // 0018010C push esi
+    Push(c, c.edi);  // 0018010D push edi
+    c.edi = R32(c.ebp + 0x8u);  // 0018010E mov edi, [ebp+0x08]
+    c.esi = c.ecx;  // 00180111 mov esi, ecx
+    c.ecx = R32(c.edi + 0x14u);  // 00180113 mov ecx, [edi+0x14]
+    ua = c.ecx;
+    c.edx = R32(c.esi + 0x8u);  // 00180118 mov edx, [esi+0x08]
+    W32(c.ebp - 0x10u, c.esp);  // 0018011B mov [ebp-0x10], esp
+    W32(c.ebp - 0x14u, c.esi);  // 0018011E mov [ebp-0x14], esi
+    if (ua == 0) {  // 00180121 jnz 0x00180127
+        c.eax = 0u;  // 00180123 xor eax, eax
+        goto loc_0018012F;  // 00180125 jmp 0x0018012F
+    }
+    c.eax = R32(c.edi + 0x18u);  // 00180127 mov eax, [edi+0x18]
+    c.eax = c.eax - c.ecx;  // 0018012A sub eax, ecx
+    c.eax = uint32_t(int32_t(c.eax) >> 2u);  // 0018012C sar eax, 0x02
+loc_0018012F:
+    Push(c, c.edx);  // 0018012F push edx
+    c.ecx = c.esi + 0x10u;  // 00180130 lea ecx, [esi+0x10]
+    Push(c, c.eax);  // 00180133 push eax
+    CallAt(c, 0x0017DDD0, 0x00180139);  // 00180134 call 0x0017DDD0
+    c.eax = R32(c.edi + 0x20u);  // 00180139 mov eax, [edi+0x20]
+    W32(c.esi + 0x20u, c.eax);  // 0018013C mov [esi+0x20], eax
+    c.ecx = R32(c.edi + 0x24u);  // 0018013F mov ecx, [edi+0x24]
+    W32(c.esi + 0x24u, c.ecx);  // 00180142 mov [esi+0x24], ecx
+    c.ebx = c.esi + 0x4u;  // 00180145 lea ebx, [esi+0x04]
+    c.ecx = c.ebx;  // 00180148 mov ecx, ebx
+    CallAt(c, 0x00462260, 0x0018014F);  // 0018014A call 0x00462260
+    c.eax = R32(c.edi + 0x8u);  // 0018014F mov eax, [edi+0x08]
+    c.edx = R32(c.ebp + 0x8u);  // 00180152 mov edx, [ebp+0x08]
+    c.ecx = R32(c.eax);  // 00180155 mov ecx, [eax]
+    Push(c, c.edx);  // 00180157 push edx
+    Push(c, c.eax);  // 00180158 push eax
+    c.eax = R32(c.esi + 0x8u);  // 00180159 mov eax, [esi+0x08]
+    Push(c, c.ecx);  // 0018015C push ecx
+    Push(c, c.eax);  // 0018015D push eax
+    c.ecx = c.ebx;  // 0018015E mov ecx, ebx
+    W32(c.ebp - 0x4u, 0x0u);  // 00180160 mov dword ptr [ebp-0x04], 0x00
+    CallAt(c, 0x0017F860, 0x0018016C);  // 00180167 call 0x0017F860
+    SetLow8(c.eax, uint32_t(R8(c.edi)));  // 0018016C mov al, byte ptr [edi]
+    c.ecx = R32(c.esi + 0x8u);  // 0018016E mov ecx, [esi+0x08]
+    W8(c.esi, uint8_t((c.eax & 0xFF)));  // 00180171 mov byte ptr [esi], al
+    c.edx = R32(c.ecx);  // 00180173 mov edx, [ecx]
+    c.eax = R32(c.edi + 0x8u);  // 00180175 mov eax, [edi+0x08]
+    c.ebx = R32(c.eax);  // 00180178 mov ebx, [eax]
+    W32(c.ebp + 0x8u, c.edx);  // 0018017A mov [ebp+0x08], edx
+    c.edx = 0u;  // 0018017D xor edx, edx
+loc_00180180:
+    c.ecx = R32(c.esi + 0x14u);  // 00180180 mov ecx, [esi+0x14]
+    if (c.ecx == 0) goto loc_001801EA;  // 00180185 jz 0x001801EA
+    c.eax = R32(c.esi + 0x18u);  // 00180187 mov eax, [esi+0x18]
+    c.eax = c.eax - c.ecx;  // 0018018A sub eax, ecx
+    c.eax = uint32_t(int32_t(c.eax) >> 2u);  // 0018018C sar eax, 0x02
+    if (c.edx >= c.eax) goto loc_001801EA;  // 00180191 jnb 0x001801EA
+    c.eax = R32(c.edi + 0x14u);  // 00180193 mov eax, [edi+0x14]
+    c.ecx = c.edx * 4;  // 00180196 lea ecx, [edx*4]
+    c.eax = c.eax + c.ecx;  // 0018019D add eax, ecx
+    if (c.ebx == R32(c.eax)) {  // 001801A1 jnz 0x001801B0
+        c.eax = R32(c.esi + 0x14u);  // 001801A3 mov eax, [esi+0x14]
+        c.eax = c.eax + c.ecx;  // 001801A6 add eax, ecx
+        c.ecx = R32(c.ebp + 0x8u);  // 001801A8 mov ecx, [ebp+0x08]
+        W32(c.eax, c.ecx);  // 001801AB mov [eax], ecx
+        c.edx = c.edx + 1u;  // 001801AD inc edx
+        goto loc_00180180;  // 001801AE jmp 0x00180180
+    }
+    c.eax = R32(c.ebp + 0x8u);  // 001801B0 mov eax, [ebp+0x08]
+    c.ecx = R32(c.eax);  // 001801B3 mov ecx, [eax]
+    c.ebx = R32(c.ebx);  // 001801B5 mov ebx, [ebx]
+    W32(c.ebp + 0x8u, c.ecx);  // 001801B7 mov [ebp+0x08], ecx
+    goto loc_00180180;  // 001801BA jmp 0x00180180
+loc_001801EA:
+    c.ecx = R32(c.ebp - 0xCu);  // 001801EA mov ecx, [ebp-0x0C]
+    c.edi = Pop(c);  // 001801ED pop edi
+    c.esi = Pop(c);  // 001801EE pop esi
+    W32(c.fs_base, c.ecx);  // 001801EF mov fs:[0x00000000], ecx
+    c.ebx = Pop(c);  // 001801F6 pop ebx
+    c.esp = c.ebp;  // 001801F7 mov esp, ebp
+    c.ebp = Pop(c);  // 001801F9 pop ebp
+    return Ret(c, 0x4);  // 001801FA ret 0x04
+}
+
+// HashMap_CopyFrom_5 (00180200): a hash map copied from another (the argument): its bucket vector sized like the other's (resize), its traits copied, the other's list of entries copied in (list copy), then each bucket pointed at this map's node in the place of the other's bucket node, walking both lists in step
+void HashMap_CopyFrom_5(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ebp);  // 00180200 push ebp
+    c.ebp = c.esp;  // 00180201 mov ebp, esp
+    Push(c, 0xFFFFFFFFu);  // 00180203 push 0xFFFFFFFF
+    Push(c, 0x36F890u);  // 00180205 push 0x36F890
+    c.eax = R32(c.fs_base);  // 0018020A mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 00180210 push eax
+    W32(c.fs_base, c.esp);  // 00180211 mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x8u;  // 00180218 sub esp, 0x08
+    Push(c, c.ebx);  // 0018021B push ebx
+    Push(c, c.esi);  // 0018021C push esi
+    Push(c, c.edi);  // 0018021D push edi
+    c.edi = R32(c.ebp + 0x8u);  // 0018021E mov edi, [ebp+0x08]
+    c.esi = c.ecx;  // 00180221 mov esi, ecx
+    c.ecx = R32(c.edi + 0x14u);  // 00180223 mov ecx, [edi+0x14]
+    ua = c.ecx;
+    c.edx = R32(c.esi + 0x8u);  // 00180228 mov edx, [esi+0x08]
+    W32(c.ebp - 0x10u, c.esp);  // 0018022B mov [ebp-0x10], esp
+    W32(c.ebp - 0x14u, c.esi);  // 0018022E mov [ebp-0x14], esi
+    if (ua == 0) {  // 00180231 jnz 0x00180237
+        c.eax = 0u;  // 00180233 xor eax, eax
+        goto loc_0018023F;  // 00180235 jmp 0x0018023F
+    }
+    c.eax = R32(c.edi + 0x18u);  // 00180237 mov eax, [edi+0x18]
+    c.eax = c.eax - c.ecx;  // 0018023A sub eax, ecx
+    c.eax = uint32_t(int32_t(c.eax) >> 2u);  // 0018023C sar eax, 0x02
+loc_0018023F:
+    Push(c, c.edx);  // 0018023F push edx
+    c.ecx = c.esi + 0x10u;  // 00180240 lea ecx, [esi+0x10]
+    Push(c, c.eax);  // 00180243 push eax
+    CallAt(c, 0x0017DDD0, 0x00180249);  // 00180244 call 0x0017DDD0
+    c.eax = R32(c.edi + 0x20u);  // 00180249 mov eax, [edi+0x20]
+    W32(c.esi + 0x20u, c.eax);  // 0018024C mov [esi+0x20], eax
+    c.ecx = R32(c.edi + 0x24u);  // 0018024F mov ecx, [edi+0x24]
+    W32(c.esi + 0x24u, c.ecx);  // 00180252 mov [esi+0x24], ecx
+    c.ebx = c.esi + 0x4u;  // 00180255 lea ebx, [esi+0x04]
+    c.ecx = c.ebx;  // 00180258 mov ecx, ebx
+    CallAt(c, 0x004622E0, 0x0018025F);  // 0018025A call 0x004622E0
+    c.eax = R32(c.edi + 0x8u);  // 0018025F mov eax, [edi+0x08]
+    c.edx = R32(c.ebp + 0x8u);  // 00180262 mov edx, [ebp+0x08]
+    c.ecx = R32(c.eax);  // 00180265 mov ecx, [eax]
+    Push(c, c.edx);  // 00180267 push edx
+    Push(c, c.eax);  // 00180268 push eax
+    c.eax = R32(c.esi + 0x8u);  // 00180269 mov eax, [esi+0x08]
+    Push(c, c.ecx);  // 0018026C push ecx
+    Push(c, c.eax);  // 0018026D push eax
+    c.ecx = c.ebx;  // 0018026E mov ecx, ebx
+    W32(c.ebp - 0x4u, 0x0u);  // 00180270 mov dword ptr [ebp-0x04], 0x00
+    CallAt(c, 0x0017F910, 0x0018027C);  // 00180277 call 0x0017F910
+    SetLow8(c.eax, uint32_t(R8(c.edi)));  // 0018027C mov al, byte ptr [edi]
+    c.ecx = R32(c.esi + 0x8u);  // 0018027E mov ecx, [esi+0x08]
+    W8(c.esi, uint8_t((c.eax & 0xFF)));  // 00180281 mov byte ptr [esi], al
+    c.edx = R32(c.ecx);  // 00180283 mov edx, [ecx]
+    c.eax = R32(c.edi + 0x8u);  // 00180285 mov eax, [edi+0x08]
+    c.ebx = R32(c.eax);  // 00180288 mov ebx, [eax]
+    W32(c.ebp + 0x8u, c.edx);  // 0018028A mov [ebp+0x08], edx
+    c.edx = 0u;  // 0018028D xor edx, edx
+loc_00180290:
+    c.ecx = R32(c.esi + 0x14u);  // 00180290 mov ecx, [esi+0x14]
+    if (c.ecx == 0) goto loc_001802FA;  // 00180295 jz 0x001802FA
+    c.eax = R32(c.esi + 0x18u);  // 00180297 mov eax, [esi+0x18]
+    c.eax = c.eax - c.ecx;  // 0018029A sub eax, ecx
+    c.eax = uint32_t(int32_t(c.eax) >> 2u);  // 0018029C sar eax, 0x02
+    if (c.edx >= c.eax) goto loc_001802FA;  // 001802A1 jnb 0x001802FA
+    c.eax = R32(c.edi + 0x14u);  // 001802A3 mov eax, [edi+0x14]
+    c.ecx = c.edx * 4;  // 001802A6 lea ecx, [edx*4]
+    c.eax = c.eax + c.ecx;  // 001802AD add eax, ecx
+    if (c.ebx == R32(c.eax)) {  // 001802B1 jnz 0x001802C0
+        c.eax = R32(c.esi + 0x14u);  // 001802B3 mov eax, [esi+0x14]
+        c.eax = c.eax + c.ecx;  // 001802B6 add eax, ecx
+        c.ecx = R32(c.ebp + 0x8u);  // 001802B8 mov ecx, [ebp+0x08]
+        W32(c.eax, c.ecx);  // 001802BB mov [eax], ecx
+        c.edx = c.edx + 1u;  // 001802BD inc edx
+        goto loc_00180290;  // 001802BE jmp 0x00180290
+    }
+    c.eax = R32(c.ebp + 0x8u);  // 001802C0 mov eax, [ebp+0x08]
+    c.ecx = R32(c.eax);  // 001802C3 mov ecx, [eax]
+    c.ebx = R32(c.ebx);  // 001802C5 mov ebx, [ebx]
+    W32(c.ebp + 0x8u, c.ecx);  // 001802C7 mov [ebp+0x08], ecx
+    goto loc_00180290;  // 001802CA jmp 0x00180290
+loc_001802FA:
+    c.ecx = R32(c.ebp - 0xCu);  // 001802FA mov ecx, [ebp-0x0C]
+    c.edi = Pop(c);  // 001802FD pop edi
+    c.esi = Pop(c);  // 001802FE pop esi
+    W32(c.fs_base, c.ecx);  // 001802FF mov fs:[0x00000000], ecx
+    c.ebx = Pop(c);  // 00180306 pop ebx
+    c.esp = c.ebp;  // 00180307 mov esp, ebp
+    c.ebp = Pop(c);  // 00180309 pop ebp
+    return Ret(c, 0x4);  // 0018030A ret 0x04
+}
+
+}  // namespace
+}  // namespace
+DECOMP_FUNC(0017E460) { decomp::HashMap_CopyFrom(ctx); }
+DECOMP_FUNC(0017E570) { decomp::HashMap_CopyFrom_2(ctx); }
+DECOMP_FUNC(0017F750) { decomp::HashMap_CopyFrom_3(ctx); }
+DECOMP_FUNC(001800F0) { decomp::HashMap_CopyFrom_4(ctx); }
+DECOMP_FUNC(00180200) { decomp::HashMap_CopyFrom_5(ctx); }
