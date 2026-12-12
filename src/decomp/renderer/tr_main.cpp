@@ -8535,7 +8535,7 @@ loc_00296486:
 loc_00296535:
     c.ecx = R32(c.ebx + 0xCu);  // 00296535 mov ecx, [ebx+0x0C]
     c.edx = R32(c.esi + 0x10u);  // 00296538 mov edx, [esi+0x10]
-    c.ecx = uint32_t(int32_t(c.ecx) * int32_t(0x1Cu));  // 0029653B imul ecx, ecx, 0x1C
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x1Cu));  // 0029653B imul ecx, ecx, 0x1C
     c.esi = R32(c.ecx + c.edx * 1);  // 0029653E mov esi, [ecx+edx*1]
     LoadSS(c, 0, R32(0x83EB20u));  // 00296541 movss xmm0, dword ptr [0x0083EB20]
     c.ebp = R32(c.ebx + 0x10u);  // 00296549 mov ebp, [ebx+0x10]

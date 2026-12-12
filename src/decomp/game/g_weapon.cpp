@@ -1721,12 +1721,12 @@ void Weapon_SpawnClusterGrenades(X86Context& c) {
     goto loc_0025FD70;
 loc_0025FD70:
     c.edx = R32(c.esp + 0xE8u);
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x343FDu));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x343FDu));
     c.edi = R32(c.edx + 0x3Cu);
     c.eax = c.eax + 0x269EC3u;
     W32(0x8D5A70u, c.eax);
     c.eax = c.eax >> 17u;
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x168u));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x168u));
     c.eax = uint32_t(int32_t(c.eax) >> 15u);
     W32(c.esp + c.esi * 1 + 0x68u, c.eax);
     CallAt(c, 0x001EFCC0, 0x0025FD9F);
@@ -1741,12 +1741,12 @@ loc_0025FD70:
     c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));
     W32(c.esp + c.esi * 1 + 0x2Cu, c.eax);
     c.eax = R32(0x8D5A70u);
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x343FDu));
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x343FDu));
     c.eax = c.eax + 0x269EC3u;
     c.edx = c.edx - c.ecx;
     c.edi = c.eax;
     c.edi = c.edi >> 17u;
-    c.edx = uint32_t(int32_t(c.edx) * int32_t(c.edi));
+    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(c.edi));
     c.edx = uint32_t(int32_t(c.edx) >> 15u);
     c.edx = c.edx + c.ecx;
     W32(c.esp + c.esi * 1 + 0xA4u, c.edx);
@@ -2195,11 +2195,11 @@ void Weapon_FireClusterAtTrace(X86Context& c) {
     if (!(c.xmm[0].f[0] > F(c.esp + 0x60u))) goto loc_00265BF1;  // 00265B14 jbe 0x00265BF1
     if ((uint32_t(R8(c.esp + 0x64u)) & 0x4u) != 0) goto loc_00265BF1;  // 00265B1F jnz 0x00265BF1
     c.eax = R32(0x8D5A70u);  // 00265B25 mov eax, [0x008D5A70]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x343FDu));  // 00265B2A imul eax, eax, 0x343FD
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x343FDu));  // 00265B2A imul eax, eax, 0x343FD
     c.eax = c.eax + 0x269EC3u;  // 00265B30 add eax, 0x269EC3
     W32(0x8D5A70u, c.eax);  // 00265B35 mov [0x008D5A70], eax
     c.eax = c.eax >> 17u;  // 00265B3A shr eax, 0x11
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x168u));  // 00265B3D imul eax, eax, 0x168
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x168u));  // 00265B3D imul eax, eax, 0x168
     c.eax = uint32_t(int32_t(c.eax) >> 15u);  // 00265B43 sar eax, 0x0F
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 00265B46 cvtsi2ss xmm0, eax
     c.esi = c.esp + 0x20u;  // 00265B4A lea esi, [esp+0x20]
@@ -3573,7 +3573,7 @@ loc_0026EE88:
     CallAt(c, 0x002A27F0, 0x0026EFE9);  // 0026EFE4 call 0x002A27F0
     c.eax = R32(c.ebp + 0x8u);  // 0026EFE9 mov eax, [ebp+0x08]
     c.ecx = uint32_t(R16(c.eax + 0x6u));  // 0026EFEC movzx ecx, word ptr [eax+0x06]
-    c.ecx = uint32_t(int32_t(c.ecx) * int32_t(0x34u));  // 0026EFF0 imul ecx, ecx, 0x34
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x34u));  // 0026EFF0 imul ecx, ecx, 0x34
     if (R32(c.ecx + 0x96BD34u) == 0x1u) {  // 0026EFFA jnz 0x0026F010
         LoadSS(c, 0, R32(c.esp + 0x18u));  // 0026EFFC movss xmm0, dword ptr [esp+0x18]
         c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB64u);  // 0026F002 addss xmm0, [0x0083EB64]

@@ -4188,7 +4188,7 @@ void Rumble_Start(X86Context& c) {
             return Ret(c);  // 00301D20 ret
         }
         c.ecx = R32(c.esp + 0x10u);  // 00301C9B mov ecx, [esp+0x10]
-        c.esi = uint32_t(int32_t(c.esi) * int32_t(0x7Cu));  // 00301C9F imul esi, esi, 0x7C
+        c.esi = uint32_t(uint32_t(c.esi) * uint32_t(0x7Cu));  // 00301C9F imul esi, esi, 0x7C
         c.eax = R32(c.ecx);  // 00301CA2 mov eax, [ecx]
         c.esi = c.esi + 0x94CC88u;  // 00301CA4 add esi, 0x94CC88
         // cmp eax, edi
@@ -7762,7 +7762,7 @@ void GScr_GetAnimTime(X86Context& c) {
         c.eax = 0u;  // 002FF01A xor eax, eax
     }
     c.edx = R32(c.ecx + 0x4u);  // 002FF01C mov edx, [ecx+0x04]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x38u));  // 002FF01F imul eax, eax, 0x38
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x38u));  // 002FF01F imul eax, eax, 0x38
     c.eax = c.eax + c.edx;  // 002FF022 add eax, edx
     Push(c, c.edi);  // 002FF024 push edi
     c.edi = c.eax;  // 002FF025 mov edi, eax
@@ -8214,7 +8214,7 @@ loc_003186CF:
     c.edx = R32(c.esp + 0x10u);  // 003186E2 mov edx, [esp+0x10]
     c.edi = R32(c.edx + 0x180u);  // 003186E6 mov edi, [edx+0x180]
     c.ecx = c.ecx + 1u;  // 003186EC inc ecx
-    c.ecx = uint32_t(int32_t(c.ecx) * int32_t(c.ebp));  // 003186ED imul ecx, ebp
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(c.ebp));  // 003186ED imul ecx, ebp
     c.ecx = c.ecx + c.edi;  // 003186F0 add ecx, edi
     c.xmm[0].f[0] = float(int32_t(c.ecx));  // 003186F2 cvtsi2ss xmm0, ecx
     c.xmm[1].f[0] = float(int32_t(c.ebp));  // 003186F6 cvtsi2ss xmm1, ebp
@@ -9600,7 +9600,7 @@ void GScr_SetDvarTimer(X86Context& c) {
     LoadSS(c, 0, R32(c.esp + 0x8u));  // 002F5F97 movss xmm0, dword ptr [esp+0x08]
     Push(c, c.esi);  // 002F5F9D push esi
     c.esi = R32(c.eax);  // 002F5F9E mov esi, [eax]
-    c.esi = uint32_t(int32_t(c.esi) * int32_t(0x7Cu));  // 002F5FA0 imul esi, esi, 0x7C
+    c.esi = uint32_t(uint32_t(c.esi) * uint32_t(0x7Cu));  // 002F5FA0 imul esi, esi, 0x7C
     c.esi = c.esi + 0x94CC88u;  // 002F5FA3 add esi, 0x94CC88
     if (c.xmm[1].f[0] >= c.xmm[0].f[0]) {  // 002F5FAC jb 0x002F5FBF
         x87_push(c, double(F(c.esp + 0xCu)));  // 002F5FAE fld [esp+0x0C]
@@ -10125,7 +10125,7 @@ loc_0030027E:
     c.esp = c.esp + 0xCu;  // 003002C2 add esp, 0x0C
 loc_003002C5:
     c.esi = c.ebp;  // 003002C5 mov esi, ebp
-    c.esi = uint32_t(int32_t(c.esi) * int32_t(0x7Cu));  // 003002C7 imul esi, esi, 0x7C
+    c.esi = uint32_t(uint32_t(c.esi) * uint32_t(0x7Cu));  // 003002C7 imul esi, esi, 0x7C
     c.esi = c.esi + 0x975B44u;  // 003002CA add esi, 0x975B44
     CallAt(c, 0x002770F0, 0x003002D5);  // 003002D0 call 0x002770F0
     c.eax = R32(c.esp + 0x10u);  // 003002D5 mov eax, [esp+0x10]
@@ -12274,7 +12274,7 @@ void Client_ViewKick(X86Context& c) {
     c.esi = R32(c.eax * 8 + 0x97A968u);  // 002F9C19 mov esi, [eax*8+0x97A968]
     if (c.esi != 0) {  // 002F9C22 jz 0x002F9CC4
         c.ecx = R32(c.esi + 0x354u);  // 002F9C28 mov ecx, [esi+0x354]
-        c.ecx = uint32_t(int32_t(c.ecx) * int32_t(R32(c.esp + 0xCu)));  // 002F9C2E imul ecx, [esp+0x0C]
+        c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(R32(c.esp + 0xCu)));  // 002F9C2E imul ecx, [esp+0x0C]
         c.ecx = c.ecx + 0x32u;  // 002F9C33 add ecx, 0x32
         c.eax = 0x51EB851Fu;  // 002F9C36 mov eax, 0x51EB851F
         { const int64_t p = int64_t(int32_t(c.eax)) * int32_t(c.ecx); c.eax = uint32_t(p); c.edx = uint32_t(uint64_t(p) >> 32); }  // 002F9C3B imul ecx
@@ -35571,7 +35571,7 @@ void BroScr_SetCombatDelay(X86Context& c) {
         c.ebx = Pop(c);  // 001A0E04 pop ebx
         goto loc_001A0E25;  // 001A0E05 jmp 0x001A0E25
     }
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(0x3E8u));  // 001A0E07 imul eax, eax, 0x3E8
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x3E8u));  // 001A0E07 imul eax, eax, 0x3E8
     c.esi = c.eax;  // 001A0E0D mov esi, eax
     CallAt(c, R32(0x9223C4u), 0x001A0E15);  // 001A0E0F call [0x009223C4]
     c.edi = c.esi + c.eax * 1;  // 001A0E15 lea edi, [esi+eax*1]
@@ -98081,7 +98081,7 @@ void G_SpawnVehicleNode(X86Context& c) {
         c.edi = 0u;  // 002B8A0A xor edi, edi
     }
     c.edx = R32(c.eax + 0x4u);  // 002B8A0C mov edx, [eax+0x04]
-    c.edi = uint32_t(int32_t(c.edi) * int32_t(0x38u));  // 002B8A0F imul edi, edi, 0x38
+    c.edi = uint32_t(uint32_t(c.edi) * uint32_t(0x38u));  // 002B8A0F imul edi, edi, 0x38
     c.edi = c.edi + c.edx;  // 002B8A12 add edi, edx
     W32(c.esp + 0x18u, c.edi);  // 002B8A14 mov [esp+0x18], edi
     CallAt(c, 0x002490C0, 0x002B8A1D);  // 002B8A18 call 0x002490C0
@@ -102565,7 +102565,7 @@ void BroScr_TankStunOnDamage(X86Context& c) {
     c.eax = R32(c.esp + 0x20u);  // 00134AB6 mov eax, [esp+0x20]
     c.ebp = c.eax;  // 00134ABA mov ebp, eax
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 00134ABC cvtsi2ss xmm0, eax
-    c.ebp = uint32_t(int32_t(c.ebp) * int32_t(0x3E8u));  // 00134AC0 imul ebp, ebp, 0x3E8
+    c.ebp = uint32_t(uint32_t(c.ebp) * uint32_t(0x3E8u));  // 00134AC0 imul ebp, ebp, 0x3E8
     W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 00134AC6 movss [esp+0x10], xmm0
     c.ebx = R32(c.esp + 0x10u);  // 00134ACC mov ebx, [esp+0x10]
 loc_00134AD0:
@@ -111213,7 +111213,7 @@ void BroScr_SoundBlendDebug(X86Context& c) {
     CallAt(c, R32(0x922290u), 0x001825B1);  // 001825AB call [0x00922290]
     c.esi = R32(c.esp + 0x64u);  // 001825B1 mov esi, [esp+0x64]
     c.esp = c.esp + 0x20u;  // 001825B5 add esp, 0x20
-    c.esi = uint32_t(int32_t(c.esi) * int32_t(0x3E8u));  // 001825B8 imul esi, esi, 0x3E8
+    c.esi = uint32_t(uint32_t(c.esi) * uint32_t(0x3E8u));  // 001825B8 imul esi, esi, 0x3E8
     W32(c.esp + 0x8u, 0x0u);  // 001825BE mov dword ptr [esp+0x08], 0x00
     CallAt(c, R32(0x9223C4u), 0x001825CC);  // 001825C6 call [0x009223C4]
     c.eax = c.eax + c.esi;  // 001825CC add eax, esi
@@ -112584,7 +112584,7 @@ loc_0019BCE0:
     CallAt(c, R32(0x922B94u), 0x0019BCE8);  // 0019BCE2 call [0x00922B94]
     Push(c, c.esi);  // 0019BCE8 push esi
     CallAt(c, R32(0x922B90u), 0x0019BCEF);  // 0019BCE9 call [0x00922B90]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(c.ebx));  // 0019BCEF imul eax, ebx
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(c.ebx));  // 0019BCEF imul eax, ebx
     Push(c, c.eax);  // 0019BCF2 push eax
     Push(c, c.esi);  // 0019BCF3 push esi
     CallAt(c, R32(0x922C34u), 0x0019BCFA);  // 0019BCF4 call [0x00922C34]
@@ -112599,7 +112599,7 @@ loc_0019BCE0:
     CallAt(c, R32(0x922B94u), 0x0019BD10);  // 0019BD0A call [0x00922B94]
     Push(c, c.esi);  // 0019BD10 push esi
     CallAt(c, R32(0x922B90u), 0x0019BD17);  // 0019BD11 call [0x00922B90]
-    c.eax = uint32_t(int32_t(c.eax) * int32_t(c.ebx));  // 0019BD17 imul eax, ebx
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(c.ebx));  // 0019BD17 imul eax, ebx
     Push(c, c.eax);  // 0019BD1A push eax
     Push(c, c.esi);  // 0019BD1B push esi
     CallAt(c, R32(0x922C34u), 0x0019BD22);  // 0019BD1C call [0x00922C34]
@@ -119026,7 +119026,7 @@ loc_001C2FE4:
     c.eax = R32(c.eax);  // 001C3035 mov eax, [eax]
     c.edx = R32(c.eax + 0x8u);  // 001C3037 mov edx, [eax+0x08]
     c.ecx = R32(c.eax);  // 001C303A mov ecx, [eax]
-    c.edx = uint32_t(int32_t(c.edx) * int32_t(0x34u));  // 001C303C imul edx, edx, 0x34
+    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(0x34u));  // 001C303C imul edx, edx, 0x34
     c.edx = c.edx + c.ecx;  // 001C303F add edx, ecx
     if (c.ebp != c.edx) {  // 001C3043 jz 0x001C306E
         c.esp = c.esp - 0x34u;  // 001C3045 sub esp, 0x34
