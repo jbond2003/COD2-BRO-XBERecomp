@@ -183,6 +183,9 @@ struct DStandReg {
     DStandReg(uint32_t a, uint32_t pop) { DStand()[a] = pop; }
 };
 #define STANDIN_D(addr, pop) static dt::DStandReg dstand_##addr(0x##addr, pop);
+// STANDIN_NORET_D(addr): STANDIN_NORET for a callee that is already decompiled: its call is logged, then the run ends
+constexpr uint32_t kNoReturn = 0xFFFFFFFFu;
+#define STANDIN_NORET_D(addr) static dt::DStandReg dstand_##addr(0x##addr, dt::kNoReturn);
 
 // the function a case tests (a stand-in of it does not stand in for it), and every case's id, for the report
 inline uint32_t g_testing = 0;
@@ -236,6 +239,7 @@ extern "C" bool DTestStandIn(X86Context& ctx, uint32_t addr) {
     auto it = dt::DStand().find(addr);
     if (it == dt::DStand().end()) return false;
     dt::Log(ctx, addr);
+    if (it->second == dt::kNoReturn) dt::DTestNoReturn();
     ctx.esp += 4 + it->second;
     return true;
 }
