@@ -214,6 +214,11 @@ void Report(uint32_t addr, const Stats& s) {
                  s.eax, s.xmm0, s.skipped, s.waited, s.overflow);
 }
 
+// a made-up case's stand-in for a callee that never returns (STANDIN_NORET in tools/decomp/dtest.h) ends the run there:
+// both runs are compared as they stand at that call
+struct DTestEnd {};
+extern "C" [[noreturn]] void DTestNoReturn() { throw DTestEnd{}; }
+
 void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn original, decomp::GuestFn run) {
     if (t_in_check || g_skip.count(addr) || (!g_only.empty() && !g_only.count(addr) && addr < 0xE0000000u)) return run(ctx, base);
     // (ids from 0xE0000000 up are an agent's made-up test cases: DECOMP_CHECK_ONLY never filters them out)
@@ -236,7 +241,10 @@ void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn origin
 
     g_phase = 1;
     ProtectAll();
-    original(ctx, base);
+    try {
+        original(ctx, base);
+    } catch (const DTestEnd&) {
+    }
     const X86Context after_original = ctx;
     for (uint32_t i = 0; i < g_used; i++) {
         Dirty& d = g_dirty[i];
@@ -247,7 +255,10 @@ void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn origin
     }
     ctx = before;
     g_phase = 2;
-    run(ctx, base);
+    try {
+        run(ctx, base);
+    } catch (const DTestEnd&) {
+    }
 
     // compare (other threads are still held)
     char lines[8][160];

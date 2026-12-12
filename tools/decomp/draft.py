@@ -417,6 +417,20 @@ def draft(addr, nm, plain=False):
                     line, kind = 'goto loc_%08X;' % t.value, 'goto'
                     labels.add(t.value)
                     loop |= t.value <= va
+                elif t.kind != 'imm' and re.search(r'switch \(X86_MEM32', CODE.get((addr, va), '')):
+                    # a jump table: the generated code's switch on the table entry, each case a goto to its label
+                    cases = re.findall(r'case (0x[0-9A-F]+)u: goto loc_([0-9A-F]{8});', CODE[(addr, va)])
+                    e = t.read()
+                    body = ['switch (%s) {  // %08X %s' % (e, va, text)]
+                    for cv, lb in cases:
+                        body.append('case %su: goto loc_%s;' % (cv, lb))
+                        labels.add(int(lb, 16))
+                        loop |= int(lb, 16) <= va
+                    body.append('default: return Jump(c, %s);' % e)
+                    body.append('}')
+                    line, kind = '\n'.join(body), 'goto'
+                    emit(kind, line, None, None)
+                    line = None
                 else:
                     icall |= t.kind != 'imm'
                     line = 'return Jump(c, %s);' % ('0x%08X' % t.value if t.kind == 'imm' else t.read())
@@ -652,7 +666,7 @@ def draft(addr, nm, plain=False):
             depth -= 1
         pad = '    ' * depth
         if plain or asm is None or text.startswith('// TODO'):
-            lines.append(pad + text)
+            lines.append(pad + text.replace('\n', '\n' + pad))
         else:
             lines.append('%s%s  // %08X %s' % (pad, text, va, asm))
         if k == 'if':
