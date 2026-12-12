@@ -1800,3 +1800,178 @@ void FE_AspectOptionToggle(X86Context& c) {
 }  // namespace decomp
 
 DECOMP_FUNC(00313900) { decomp::FE_AspectOptionToggle(ctx); }
+
+// ---- a3 round 8 ----
+// Agent 3, round 8: game, client, Live, stream, front end and file functions.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n8.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+inline double& ST_a3r8(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+inline uint32_t LahfOf_a3r8(double a, double b) {
+    const bool un = a != a || b != b;
+    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
+}
+inline bool EvenParity_a3r8(uint32_t v) {
+    v &= 0xFF;
+    v ^= v >> 4;
+    v ^= v >> 2;
+    v ^= v >> 1;
+    return (v & 1) == 0;
+}
+}  // namespace
+
+// LoadingMenu_SetProgress (00313790): the third campaign's loading screen (eax, missions 9 .. 13) told the load progress in the argument (ret 4): at 2.0 (done) the mission's picture (+0xf4 .. +0x104) set to white (0x98b834, once) and the missions shown in full (LoadingMenu_ShowMissions); else the bar grown to the progress (+0x44) and on the loading screen (0x95f8fc state 2) the screen updated twice
+void LoadingMenu_SetProgress(X86Context& c) {
+    double da = 0, db = 0;
+    x87_push(c, double(F(c.esp + 0x4u)));  // 00313790 fld [esp+0x04]
+    Push(c, c.ebx);  // 00313794 push ebx
+    { uint32_t ea = (uint32_t)(0x83ED38u); x87_push(c, kernel::G<double>(ea)); }  // 00313795 fld [0x0083ED38]
+    Push(c, c.edi);  // 0031379B push edi
+    da = ST_a3r8(c, 0); db = ST_a3r8(c, 1); x87_pop(c);  // 0031379C fucomip st0, st1
+    { ST_a3r8(c, 0) = ST_a3r8(c, 0); x87_pop(c); }  // 0031379E fstp st0
+    c.edi = c.eax;  // 003137A0 mov edi, eax
+    SetHigh8(c.eax, LahfOf_a3r8(da, db));  // 003137A2 lahf
+    if (EvenParity_a3r8(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_00313845;  // 003137A6 jp 0x00313845
+    SetLow8(c.ecx, uint32_t(R8(0x98B838u)));  // 003137AC mov cl, byte ptr [0x0098B838]
+    c.eax = 0x1u;  // 003137B2 mov eax, 0x01
+    if (((c.eax & 0xFF) & (c.ecx & 0xFF)) == 0) {  // 003137B9 jnz 0x003137DF
+        c.ecx = R32(0x98B838u);  // 003137BB mov ecx, [0x0098B838]
+        c.ecx = c.ecx | c.eax;  // 003137C1 or ecx, eax
+        SetLow8(c.eax, 0xFFu);  // 003137C3 mov al, 0xFF
+        W32(0x98B838u, c.ecx);  // 003137C5 mov [0x0098B838], ecx
+        W8(0x98B834u, uint8_t((c.eax & 0xFF)));  // 003137CB mov byte ptr [0x0098B834], al
+        W8(0x98B835u, uint8_t((c.eax & 0xFF)));  // 003137D0 mov byte ptr [0x0098B835], al
+        W8(0x98B836u, uint8_t((c.eax & 0xFF)));  // 003137D5 mov byte ptr [0x0098B836], al
+        W8(0x98B837u, uint8_t((c.eax & 0xFF)));  // 003137DA mov byte ptr [0x0098B837], al
+    }
+    c.eax = R32(0x8DCE48u);  // 003137DF mov eax, [0x008DCE48]
+    if (c.eax == 0x9u) {  // 003137E7 jnz 0x003137F1
+        c.ecx = R32(c.edi + 0xF4u);  // 003137E9 mov ecx, [edi+0xF4]
+        goto loc_00313823;  // 003137EF jmp 0x00313823
+    }
+    if (c.eax == 0xAu) {  // 003137F4 jnz 0x003137FE
+        c.ecx = R32(c.edi + 0xF8u);  // 003137F6 mov ecx, [edi+0xF8]
+        goto loc_00313823;  // 003137FC jmp 0x00313823
+    }
+    if (c.eax == 0xBu) {  // 00313801 jnz 0x0031380B
+        c.ecx = R32(c.edi + 0xFCu);  // 00313803 mov ecx, [edi+0xFC]
+        goto loc_00313823;  // 00313809 jmp 0x00313823
+    }
+    if (c.eax == 0xCu) {  // 0031380E jnz 0x00313818
+        c.ecx = R32(c.edi + 0x100u);  // 00313810 mov ecx, [edi+0x100]
+        goto loc_00313823;  // 00313816 jmp 0x00313823
+    }
+    if (int32_t(c.eax) < int32_t(0xDu)) goto loc_0031382F;  // 0031381B jl 0x0031382F
+    c.ecx = R32(c.edi + 0x104u);  // 0031381D mov ecx, [edi+0x104]
+loc_00313823:
+    c.edx = R32(0x98B834u);  // 00313823 mov edx, [0x0098B834]
+    c.eax = R32(c.ecx);  // 00313829 mov eax, [ecx]
+    Push(c, c.edx);  // 0031382B push edx
+    CallAt(c, R32(c.eax + 0x70u), 0x0031382F);  // 0031382C call [eax+0x70]
+loc_0031382F:
+    c.eax = R32(c.edi + 0x40u);  // 0031382F mov eax, [edi+0x40]
+    c.ecx = R32(c.edi + 0x3Cu);  // 00313832 mov ecx, [edi+0x3C]
+    c.eax = c.eax + c.ecx * 1 - 0x1u;  // 00313835 lea eax, [eax+ecx*1-0x01]
+    SetLow8(c.ebx, 0u);  // 00313839 xor bl, bl
+    CallAt(c, 0x00313610, 0x00313840);  // 0031383B call 0x00313610
+    c.edi = Pop(c);  // 00313840 pop edi
+    c.ebx = Pop(c);  // 00313841 pop ebx
+    return Ret(c, 0x4);  // 00313842 ret 0x04
+loc_00313845:
+    c.xmm[0].f[0] = float(int32_t(R32(c.edi + 0x40u)));  // 00313845 cvtsi2ss xmm0, [edi+0x40]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0xCu);  // 0031384A mulss xmm0, [esp+0x0C]
+    c.eax = R32(c.edi + 0x3Cu);  // 00313850 mov eax, [edi+0x3C]
+    c.ecx = R32(c.edi + 0x44u);  // 00313853 mov ecx, [edi+0x44]
+    c.edx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 00313856 cvttss2si edx, xmm0
+    c.eax = c.edx + c.eax * 1 - 0x1u;  // 0031385A lea eax, [edx+eax*1-0x01]
+    if (int32_t(c.eax) <= int32_t(c.ecx)) goto loc_00313882;  // 00313860 jle 0x00313882
+    SetLow8(c.ebx, 0u);  // 00313862 xor bl, bl
+    W32(c.edi + 0x44u, c.eax);  // 00313864 mov [edi+0x44], eax
+    CallAt(c, 0x00313610, 0x0031386C);  // 00313867 call 0x00313610
+    c.ecx = R32(0x95F8FCu);  // 0031386C mov ecx, [0x0095F8FC]
+    if (R32(c.ecx + 0xCu) != 0x2u) goto loc_00313882;  // 00313876 jnz 0x00313882
+    CallAt(c, 0x002F1E60, 0x0031387D);  // 00313878 call 0x002F1E60
+    CallAt(c, 0x002F1E60, 0x00313882);  // 0031387D call 0x002F1E60
+loc_00313882:
+    c.edi = Pop(c);  // 00313882 pop edi
+    c.ebx = Pop(c);  // 00313883 pop ebx
+    return Ret(c, 0x4);  // 00313884 ret 0x04
+}
+
+// ControllerConfigMenu_RestoreSelection (00338F50): the controller menu ecx opened: its selection restored, the Propgnda movie started once (0x95f91a) as a 640x480 quad, its settings taken from the profile (0x8dce71 .. 0x8dce7c: invert, vibration, sensitivities, layout 0 .. 3) and the labels, sliders and text updated
+void ControllerConfigMenu_RestoreSelection(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.esi);  // 00338F50 push esi
+    c.esi = c.ecx;  // 00338F51 mov esi, ecx
+    CallAt(c, 0x00314B20, 0x00338F58);  // 00338F53 call 0x00314B20
+    SetLow8(c.eax, uint32_t(R8(0x95F91Au)));  // 00338F58 mov al, byte ptr [0x0095F91A]
+    if ((c.eax & 0xFF) != 0) goto loc_00338F95;  // 00338F5F jnz 0x00338F95
+    Push(c, 0x82CACCu);  // 00338F61 push 0x82CACC
+    CallAt(c, 0x00332030, 0x00338F6B);  // 00338F66 call 0x00332030
+    c.esp = c.esp + 0x4u;  // 00338F6B add esp, 0x04
+    if ((c.eax & 0xFF) == 0) goto loc_00338F95;  // 00338F70 jz 0x00338F95
+    c.eax = R32(0x95F458u);  // 00338F72 mov eax, [0x0095F458]
+    Push(c, 0x43F00000u);  // 00338F77 push 0x43F00000
+    Push(c, 0x44200000u);  // 00338F7C push 0x44200000
+    Push(c, 0x0u);  // 00338F81 push 0x00
+    Push(c, 0x0u);  // 00338F83 push 0x00
+    Push(c, c.eax);  // 00338F85 push eax
+    CallAt(c, 0x0005DED0, 0x00338F8B);  // 00338F86 call 0x0005DED0
+    c.esp = c.esp + 0x14u;  // 00338F8B add esp, 0x14
+    W8(0x95F91Au, uint8_t(0x1u));  // 00338F8E mov byte ptr [0x0095F91A], 0x01
+loc_00338F95:
+    SetLow8(c.ecx, uint32_t(R8(0x8DCE71u)));  // 00338F95 mov cl, byte ptr [0x008DCE71]
+    W8(c.esi + 0xCCu, uint8_t((c.ecx & 0xFF)));  // 00338F9B mov byte ptr [esi+0xCC], cl
+    SetLow8(c.edx, uint32_t(R8(0x8DCE72u)));  // 00338FA1 mov dl, byte ptr [0x008DCE72]
+    W8(c.esi + 0xCDu, uint8_t((c.edx & 0xFF)));  // 00338FA7 mov byte ptr [esi+0xCD], dl
+    c.eax = R32(0x8DCE74u);  // 00338FAD mov eax, [0x008DCE74]
+    W32(c.esi + 0xB8u, c.eax);  // 00338FB2 mov [esi+0xB8], eax
+    c.ecx = R32(0x8DCE78u);  // 00338FB8 mov ecx, [0x008DCE78]
+    W32(c.esi + 0xBCu, c.ecx);  // 00338FBE mov [esi+0xBC], ecx
+    c.edx = R32(0x8DCE7Cu);  // 00338FC4 mov edx, [0x008DCE7C]
+    W32(c.esi + 0xD4u, c.edx);  // 00338FCA mov [esi+0xD4], edx
+    c.eax = R32(0x8DCE7Cu);  // 00338FD0 mov eax, [0x008DCE7C]
+    if (c.eax == 0x4u) {  // 00338FD8 jnz 0x00338FE1
+        c.eax = 0u;  // 00338FDA xor eax, eax
+        W32(0x8DCE7Cu, c.eax);  // 00338FDC mov [0x008DCE7C], eax
+    }
+    W32(c.esi + 0xC0u, c.eax);  // 00338FE1 mov [esi+0xC0], eax
+    SetLow8(c.eax, uint32_t(R8(c.esi + 0xCCu)));  // 00338FE7 mov al, byte ptr [esi+0xCC]
+    ua = (c.eax & 0xFF);
+    c.eax = 0x82C550u;  // 00338FEF mov eax, 0x82C550
+    if (ua == 0) {  // 00338FF4 jnz 0x00338FFB
+        c.eax = 0x82C540u;  // 00338FF6 mov eax, 0x82C540
+    }
+    c.ecx = R32(c.esi + 0x3Cu);  // 00338FFB mov ecx, [esi+0x3C]
+    c.edx = R32(c.ecx);  // 00338FFE mov edx, [ecx]
+    Push(c, c.eax);  // 00339000 push eax
+    CallAt(c, R32(c.edx + 0x6Cu), 0x00339004);  // 00339001 call [edx+0x6C]
+    CallAt(c, 0x0030E080, 0x00339009);  // 00339004 call 0x0030E080
+    SetLow8(c.eax, uint32_t(R8(c.esi + 0xCDu)));  // 00339009 mov al, byte ptr [esi+0xCD]
+    ua = (c.eax & 0xFF);
+    c.eax = 0x82C550u;  // 00339011 mov eax, 0x82C550
+    if (ua == 0) {  // 00339016 jnz 0x0033901D
+        c.eax = 0x82C540u;  // 00339018 mov eax, 0x82C540
+    }
+    c.ecx = R32(c.esi + 0x40u);  // 0033901D mov ecx, [esi+0x40]
+    c.edx = R32(c.ecx);  // 00339020 mov edx, [ecx]
+    Push(c, c.eax);  // 00339022 push eax
+    CallAt(c, R32(c.edx + 0x6Cu), 0x00339026);  // 00339023 call [edx+0x6C]
+    CallAt(c, 0x0030E080, 0x0033902B);  // 00339026 call 0x0030E080
+    c.eax = c.esi;  // 0033902B mov eax, esi
+    CallAt(c, 0x0031E9D0, 0x00339032);  // 0033902D call 0x0031E9D0
+    c.eax = c.esi;  // 00339032 mov eax, esi
+    CallAt(c, 0x0031E810, 0x00339039);  // 00339034 call 0x0031E810
+    c.eax = c.esi;  // 00339039 mov eax, esi
+    c.esi = Pop(c);  // 0033903B pop esi
+    return Jump(c, 0x00335D60);  // 0033903C jmp 0x00335D60
+}
+}  // namespace decomp
+
+DECOMP_FUNC(00313790) { decomp::LoadingMenu_SetProgress(ctx); }
+DECOMP_FUNC(00338F50) { decomp::ControllerConfigMenu_RestoreSelection(ctx); }

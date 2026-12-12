@@ -6882,3 +6882,95 @@ loc_002F2E3E:
 }  // namespace decomp
 
 DECOMP_FUNC(002F2DB0) { decomp::CL_InitCGame(ctx); }
+
+// ---- a3 round 8 ----
+// Agent 3, round 8: game, client, Live, stream, front end and file functions.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n8.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// SV_CheckAutosave (002CA360): whether the autosave of the map (the mapname cvar, a copy of 127 characters with / made -) exists: save/autosave/%s.svg read (FS_ReadFile, length only) into the buffer edi (128 bytes); the buffer emptied when the name has a character outside letters, digits, _ and - or the file is missing
+void SV_CheckAutosave(X86Context& c) {
+    c.esp = c.esp - 0x80u;  // 002CA360 sub esp, 0x80
+    Push(c, c.esi);  // 002CA366 push esi
+    Push(c, c.edi);  // 002CA367 push edi
+    Push(c, 0x835230u);  // 002CA368 push 0x835230
+    c.edi = c.eax;  // 002CA36D mov edi, eax
+    CallAt(c, 0x00299710, 0x002CA374);  // 002CA36F call 0x00299710
+    c.esp = c.esp + 0x4u;  // 002CA374 add esp, 0x04
+    if (c.eax == 0) {  // 002CA379 jnz 0x002CA381
+        W8(c.esp + 0x8u, uint8_t((c.eax & 0xFF)));  // 002CA37B mov byte ptr [esp+0x08], al
+        goto loc_002CA39C;  // 002CA37F jmp 0x002CA39C
+    }
+    c.eax = R32(c.eax + 0x4u);  // 002CA381 mov eax, [eax+0x04]
+    Push(c, 0x7Fu);  // 002CA384 push 0x7F
+    Push(c, c.eax);  // 002CA386 push eax
+    c.ecx = c.esp + 0x10u;  // 002CA387 lea ecx, [esp+0x10]
+    Push(c, c.ecx);  // 002CA38B push ecx
+    CallAt(c, 0x001EED80, 0x002CA391);  // 002CA38C call 0x001EED80
+    c.esp = c.esp + 0xCu;  // 002CA391 add esp, 0x0C
+    W8(c.esp + 0x87u, uint8_t(0x0u));  // 002CA394 mov byte ptr [esp+0x87], 0x00
+loc_002CA39C:
+    c.eax = c.esp + 0x8u;  // 002CA39C lea eax, [esp+0x08]
+    c.edx = c.eax + 0x1u;  // 002CA3A0 lea edx, [eax+0x01]
+loc_002CA3A3:
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 002CA3A3 mov cl, byte ptr [eax]
+    c.eax = c.eax + 1u;  // 002CA3A5 inc eax
+    if ((c.ecx & 0xFF) != 0) goto loc_002CA3A3;  // 002CA3A8 jnz 0x002CA3A3
+    c.eax = c.eax - c.edx;  // 002CA3AA sub eax, edx
+    c.esi = c.eax;  // 002CA3AC mov esi, eax
+    c.edx = 0u;  // 002CA3AE xor edx, edx
+    if (int32_t(c.esi) <= 0) goto loc_002CA3FE;  // 002CA3B2 jle 0x002CA3FE
+loc_002CA3B4:
+    SetLow8(c.ecx, uint32_t(R8(c.esp + c.edx * 1 + 0x8u)));  // 002CA3B4 mov cl, byte ptr [esp+edx*1+0x08]
+    if ((c.ecx & 0xFF) == 0x2Fu) {  // 002CA3BB jnz 0x002CA3C4
+        W8(c.esp + c.edx * 1 + 0x8u, uint8_t(0x2Du));  // 002CA3BD mov byte ptr [esp+edx*1+0x08], 0x2D
+        goto loc_002CA3F9;  // 002CA3C2 jmp 0x002CA3F9
+    }
+    c.eax = uint32_t(int32_t(int8_t((c.ecx & 0xFF))));  // 002CA3C4 movsx eax, cl
+    if (int32_t(c.eax) >= int32_t(0x61u)) {  // 002CA3CA jl 0x002CA3D1
+        if (int32_t(c.eax) <= int32_t(0x7Au)) goto loc_002CA3EF;  // 002CA3CF jle 0x002CA3EF
+    }
+    if (int32_t(c.eax) >= int32_t(0x41u)) {  // 002CA3D4 jl 0x002CA3DB
+        if (int32_t(c.eax) <= int32_t(0x5Au)) goto loc_002CA3EF;  // 002CA3D9 jle 0x002CA3EF
+    }
+    if (int32_t(c.eax) >= int32_t(0x30u)) {  // 002CA3DE jl 0x002CA3E5
+        if (int32_t(c.eax) <= int32_t(0x39u)) goto loc_002CA3EF;  // 002CA3E3 jle 0x002CA3EF
+    }
+    if (c.eax == 0x5Fu) goto loc_002CA3EF;  // 002CA3E8 jz 0x002CA3EF
+    if (c.eax != 0x2Du) goto loc_002CA3F4;  // 002CA3ED jnz 0x002CA3F4
+loc_002CA3EF:
+    if (c.eax != 0x20u) goto loc_002CA3F9;  // 002CA3F2 jnz 0x002CA3F9
+loc_002CA3F4:
+    if ((c.ecx & 0xFF) != 0x5Cu) goto loc_002CA421;  // 002CA3F7 jnz 0x002CA421
+loc_002CA3F9:
+    c.edx = c.edx + 1u;  // 002CA3F9 inc edx
+    if (int32_t(c.edx) < int32_t(c.esi)) goto loc_002CA3B4;  // 002CA3FC jl 0x002CA3B4
+loc_002CA3FE:
+    c.edx = c.esp + 0x8u;  // 002CA3FE lea edx, [esp+0x08]
+    Push(c, c.edx);  // 002CA402 push edx
+    Push(c, 0x832F48u);  // 002CA403 push 0x832F48
+    c.esi = 0x80u;  // 002CA408 mov esi, 0x80
+    CallAt(c, 0x002A9460, 0x002CA412);  // 002CA40D call 0x002A9460
+    Push(c, 0x0u);  // 002CA412 push 0x00
+    Push(c, c.edi);  // 002CA414 push edi
+    CallAt(c, 0x002A1FD0, 0x002CA41A);  // 002CA415 call 0x002A1FD0
+    c.esp = c.esp + 0x10u;  // 002CA41A add esp, 0x10
+    if (int32_t(c.eax) >= 0) goto loc_002CA424;  // 002CA41F jnl 0x002CA424
+loc_002CA421:
+    W8(c.edi, uint8_t(0x0u));  // 002CA421 mov byte ptr [edi], 0x00
+loc_002CA424:
+    c.edi = Pop(c);  // 002CA424 pop edi
+    c.esi = Pop(c);  // 002CA425 pop esi
+    c.esp = c.esp + 0x80u;  // 002CA426 add esp, 0x80
+    return Ret(c);  // 002CA42C ret
+}
+}  // namespace decomp
+
+DECOMP_FUNC(002CA360) { decomp::SV_CheckAutosave(ctx); }

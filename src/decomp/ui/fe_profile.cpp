@@ -1601,3 +1601,107 @@ loc_0033A527:
 }  // namespace decomp
 
 DECOMP_FUNC(0033A490) { decomp::ProfileSave_OnProfilesRead(ctx); }
+
+// ---- a3 round 8 ----
+// Agent 3, round 8: game, client, Live, stream, front end and file functions.
+// Names are Ghidra's where it has one; the others are named from what the code does (callers, callees, strings,
+// globals). Written instruction for instruction from drafts of tools/decomp/draft.py (each line has the instruction
+// it comes from) and reviewed against the generated listing: registers, pushes, calls with the game's return
+// addresses and branches as the game's. Checked against the original in play where reached and with made-up
+// cases (tools/decomp/tests/a3_n8.h, autotest.py).
+namespace decomp {
+namespace {
+using namespace regs;
+}  // namespace
+
+// ProfileSave_OnSaveOpComplete (0033A530): a save operation (the argument: 1 read, 2 save, 3 delete, 4 format; ret 4) finished for the save object ecx: on failure (Save_GetLastResult, except -13 on a save) the open profile or autosave menu told of it; on success the matching menu's read, save, delete or format success handled
+void ProfileSave_OnSaveOpComplete(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.esi);  // 0033A530 push esi
+    c.esi = c.ecx;  // 0033A531 mov esi, ecx
+    W8(0x8D50DDu, uint8_t(0x1u));  // 0033A533 mov byte ptr [0x008D50DD], 0x01
+    CallAt(c, 0x000D0C40, 0x0033A53F);  // 0033A53A call 0x000D0C40
+    ua = c.eax;
+    c.ecx = R32(c.esp + 0x8u);  // 0033A541 mov ecx, [esp+0x08]
+    if (ua == 0) goto loc_0033A595;  // 0033A545 jz 0x0033A595
+    if (c.eax == 0xFFFFFFF3u) {  // 0033A54A jnz 0x0033A551
+        if (c.ecx == 0x2u) goto loc_0033A595;  // 0033A54F jz 0x0033A595
+    }
+    if (c.ecx == 0x1u) {  // 0033A554 jnz 0x0033A55D
+        W8(c.esi + 0x11E5u, uint8_t(0x0u));  // 0033A556 mov byte ptr [esi+0x11E5], 0x00
+    }
+    c.edx = R32(0x95F8F8u);  // 0033A55D mov edx, [0x0095F8F8]
+    if (c.edx != 0) {  // 0033A565 jz 0x0033A580
+        if (R32(c.edx + 0xCu) != 0xFu) goto loc_0033A622;  // 0033A56B jnz 0x0033A622
+        c.edx = R32(c.edx + 0x4u);  // 0033A571 mov edx, [edx+0x04]
+        c.esi = R32(c.edx + 0x3Cu);  // 0033A574 mov esi, [edx+0x3C]
+        CallAt(c, 0x0033A130, 0x0033A57C);  // 0033A577 call 0x0033A130
+        c.esi = Pop(c);  // 0033A57C pop esi
+        return Ret(c, 0x4);  // 0033A57D ret 0x04
+    }
+    c.edx = R32(0x95F8FCu);  // 0033A580 mov edx, [0x0095F8FC]
+    c.edx = R32(c.edx + 0x4u);  // 0033A586 mov edx, [edx+0x04]
+    c.esi = R32(c.edx + 0x1Cu);  // 0033A589 mov esi, [edx+0x1C]
+    CallAt(c, 0x00333860, 0x0033A591);  // 0033A58C call 0x00333860
+    c.esi = Pop(c);  // 0033A591 pop esi
+    return Ret(c, 0x4);  // 0033A592 ret 0x04
+loc_0033A595:
+    c.eax = c.ecx - 0x1u;  // 0033A595 lea eax, [ecx-0x01]
+    if (c.eax > 0x3u) goto loc_0033A622;  // 0033A59B jnbe 0x0033A622
+    switch (R32(c.eax * 4 + 0x33A628u)) {  // 0033A5A1 jmp [eax*4+0x33A628]
+    case 0x33A5A8u: goto loc_0033A5A8;
+    case 0x33A5B2u: goto loc_0033A5B2;
+    case 0x33A5CEu: goto loc_0033A5CE;
+    case 0x33A605u: goto loc_0033A605;
+    default: return Jump(c, R32(c.eax * 4 + 0x33A628u));
+    }
+loc_0033A5A8:
+    Push(c, c.esi);  // 0033A5A8 push esi
+    CallAt(c, 0x0033A490, 0x0033A5AE);  // 0033A5A9 call 0x0033A490
+    c.esi = Pop(c);  // 0033A5AE pop esi
+    return Ret(c, 0x4);  // 0033A5AF ret 0x04
+loc_0033A5B2:
+    c.eax = R32(0x95F8F8u);  // 0033A5B2 mov eax, [0x0095F8F8]
+    if (c.eax == 0) goto loc_0033A5E0;  // 0033A5B9 jz 0x0033A5E0
+    if (R32(c.eax + 0xCu) != 0xFu) goto loc_0033A622;  // 0033A5BF jnz 0x0033A622
+    c.eax = R32(c.eax + 0x4u);  // 0033A5C1 mov eax, [eax+0x04]
+    c.eax = R32(c.eax + 0x3Cu);  // 0033A5C4 mov eax, [eax+0x3C]
+    SetLow8(c.ecx, uint32_t(R8(c.eax + 0x34u)));  // 0033A5C7 mov cl, byte ptr [eax+0x34]
+    if ((c.ecx & 0xFF) == 0) goto loc_0033A5D7;  // 0033A5CC jz 0x0033A5D7
+loc_0033A5CE:
+    CallAt(c, 0x00339FA0, 0x0033A5D3);  // 0033A5CE call 0x00339FA0
+    c.esi = Pop(c);  // 0033A5D3 pop esi
+    return Ret(c, 0x4);  // 0033A5D4 ret 0x04
+loc_0033A5D7:
+    CallAt(c, 0x00334FE0, 0x0033A5DC);  // 0033A5D7 call 0x00334FE0
+    c.esi = Pop(c);  // 0033A5DC pop esi
+    return Ret(c, 0x4);  // 0033A5DD ret 0x04
+loc_0033A5E0:
+    c.ecx = R32(0x95F8FCu);  // 0033A5E0 mov ecx, [0x0095F8FC]
+    c.edx = R32(c.ecx + 0x4u);  // 0033A5E6 mov edx, [ecx+0x04]
+    c.eax = R32(c.edx + 0x1Cu);  // 0033A5E9 mov eax, [edx+0x1C]
+    SetLow8(c.ecx, uint32_t(R8(c.eax + 0x39u)));  // 0033A5EC mov cl, byte ptr [eax+0x39]
+    if ((c.ecx & 0xFF) != 0) {  // 0033A5F1 jz 0x0033A5FC
+        CallAt(c, 0x00339C70, 0x0033A5F8);  // 0033A5F3 call 0x00339C70
+        c.esi = Pop(c);  // 0033A5F8 pop esi
+        return Ret(c, 0x4);  // 0033A5F9 ret 0x04
+    }
+    CallAt(c, 0x003339F0, 0x0033A601);  // 0033A5FC call 0x003339F0
+    c.esi = Pop(c);  // 0033A601 pop esi
+    return Ret(c, 0x4);  // 0033A602 ret 0x04
+loc_0033A605:
+    c.eax = R32(0x95F8F8u);  // 0033A605 mov eax, [0x0095F8F8]
+    if (c.eax != 0) {  // 0033A60C jz 0x0033A61D
+        if (R32(c.eax + 0xCu) != 0xFu) goto loc_0033A622;  // 0033A612 jnz 0x0033A622
+        CallAt(c, 0x003388F0, 0x0033A619);  // 0033A614 call 0x003388F0
+        c.esi = Pop(c);  // 0033A619 pop esi
+        return Ret(c, 0x4);  // 0033A61A ret 0x04
+    }
+    CallAt(c, 0x00338100, 0x0033A622);  // 0033A61D call 0x00338100
+loc_0033A622:
+    c.esi = Pop(c);  // 0033A622 pop esi
+    return Ret(c, 0x4);  // 0033A623 ret 0x04
+}
+}  // namespace decomp
+
+DECOMP_FUNC(0033A530) { decomp::ProfileSave_OnSaveOpComplete(ctx); }
