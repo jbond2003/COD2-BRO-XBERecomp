@@ -121,3 +121,123 @@
 | SV_FindListEntry (the entry that matches the key, else 0) | 0x002980B0 | server/sv_a3_r16.cpp | autotest bad 0, 9/10 directions |
 | FX_MaxSegmentLength (the longest of its two segment lists' spans) | 0x00298BF0 | effects/fx_a3_r16.cpp | autotest bad 0, 10/14 directions |
 | FX_FlagFirstActive (the first set entry flagged (+0x50 bit 0)) | 0x00299190 | effects/fx_a3_r16.cpp | autotest bad 0, 7/8 directions |
+| FX_FindElemTypeEnd (scans the 0x20-byte element type table at 0x8D5138 for the entry whose first word matches) | 0x002A7F40 | effects/fx_a3_r17.cpp | autotest bad 0, 2/2 directions |
+| FX_FindSlotIndex (the index of the first matching word in the table, else -1) | 0x002A7FC0 | effects/fx_a3_r17.cpp | autotest bad 0, 3/4 directions |
+| Scr_EscapeNewlines (a copy at 0x98ADA0 with newlines written as \n (up to the buffer's size), returned) | 0x002A85C0 | script/g_scr_runtime_a3_r17.cpp | autotest bad 0, 12/12 directions |
+| Com_SplitKeyValue (a key and a value split out of the string) | 0x002A9340 | qcommon/common_a3_r17.cpp | autotest bad 0, 14/14 directions |
+| Com_StripColorCodes (the ^colour codes taken out in place) | 0x002A9490 | qcommon/common_a3_r17.cpp | autotest bad 0, 18/18 directions |
+| Com_PrintableLength (its length without the ^colour codes) | 0x002A94E0 | qcommon/common_a3_r17.cpp | autotest bad 0, 14/14 directions |
+| Com_StrCopyUntil (copied up to the stop character, then ended) | 0x002A9930 | qcommon/common_a3_r17.cpp | autotest bad 0, 6/6 directions |
+| Com_SkipPath (the part after the last slash) | 0x002A9950 | qcommon/common_a3_r17.cpp | autotest bad 0, 6/6 directions |
+| Com_SkipToLineEnd (moved past the line (the parse line count at 0x8D4CA0 +0x80 raised at a newline)) | 0x002A9A30 | qcommon/common_a3_r17.cpp | autotest bad 0, 8/8 directions |
+| G_FindStringIndex (its index in the table at 0x94D4D8, else -1) | 0x002A9F50 | game/actor_a3_r17.cpp | autotest bad 0, 6/6 directions |
+| Cbuf_AppendLine (the text at 0x927F50 appended to the command buffer (0x929C10, size 0x929C14, used 0x929C18) when it fits) | 0x002AAAE0 | qcommon/qcommon_fs_a3_r17.cpp | autotest bad 0, 4/4 directions |
+| CM_PointsCentroid (the average of the points) | 0x002AB150 | collision/cm_a3_r17.cpp | autotest bad 0, 4/4 directions |
+| CM_PointsBounds (the bounds of the points) | 0x002AB1E0 | collision/cm_a3_r17.cpp | autotest bad 0, 16/16 directions |
+| Com_EndConsoleLine (the current console line (0x92F5FC, 64 lines of 0x80) ended with a newline) | 0x002AB890 | client/cl_a3_r17.cpp | autotest bad 0, 3/4 directions |
+| CL_FindBindings (the bindings of a command collected) | 0x002AC6A0 | client/cl_a3_r17.cpp | autotest bad 0, 16/16 directions |
+| SND_FindChannel (the 0x30-byte channel that matches, else 0) | 0x002ADC50 | sound/snd_a3_r17.cpp | autotest bad 0, 4/4 directions |
+| SND_GetChannelName (its name string) | 0x002ADF90 | sound/snd_a3_r17.cpp | autotest bad 0, 8/8 directions |
+| FX_SetElemFraction (its fraction (+8) from the type's duration) | 0x002AE700 | effects/fx_a3_r17.cpp | autotest bad 0, 2/2 directions |
+| Stream_HasFileEntry (true when an entry of the list matches) | 0x002AEB90 | qcommon/stream_a3_r17.cpp | autotest bad 0, 10/10 directions |
+| XAnim_CountLoaded (the loaded animations at 0x8DDA50 counted) | 0x002AEF40 | anim/xanim_a3_r17.cpp | autotest bad 0, 11/12 directions |
+| G_AddToAmmoCounts (the amount added to each used slot's count within 0..max) | 0x002B11E0 | game/g_main_a3_r17.cpp | autotest bad 0, 8/8 directions |
+| BG_PlayersShareTeam (whether the players (0x95F4D8) share the team at +0x718) | 0x002B5270 | game/bg_misc_a3_r17.cpp | autotest bad 0, 8/8 directions |
+| UI_GetPage4C (the front end's current page table (0x95F8F8 +4) word +0x4C) | 0x0030C060 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetPage48 (the current page table's word +0x48) | 0x0030C120 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_NoOp_30C190 (an empty function (ret)) | 0x0030C190 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_NoOp_30C200 (an empty function (ret)) | 0x0030C200 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_NoOp_30C210 (an empty function (ret)) | 0x0030C210 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| FS_GetMaxPathLen (returns 0x400) | 0x0030C390 | qcommon/qcommon_fs_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| FS_ReturnTrue_30C3A0 (returns true) | 0x0030C3A0 | qcommon/qcommon_fs_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| FS_GetSaveSlot (the slot's 0x3CC-byte record when it is used (+0x11E7), else 0) | 0x0030C3B0 | qcommon/qcommon_fs_a3_r17.cpp | autotest bad 0, 2/2 directions |
+| FS_GetSlotWord (the word at +0x11C0) | 0x0030C3D0 | qcommon/qcommon_fs_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| FS_NoOp_30C3E0 (an empty function (ret)) | 0x0030C3E0 | qcommon/qcommon_fs_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| FS_NoOp_30C3F0 (an empty function (ret)) | 0x0030C3F0 | qcommon/qcommon_fs_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| FS_ClearPending (the flag +0x11E4 cleared) | 0x0030C400 | qcommon/qcommon_fs_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| FS_JumpTo30C1A0 (a tail call of 0x30C1A0) | 0x0030C410 | qcommon/qcommon_fs_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| FS_NoOp_30C420 (an empty function (ret)) | 0x0030C420 | qcommon/qcommon_fs_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| FS_ReturnTrue_30C430 (returns true) | 0x0030C430 | qcommon/qcommon_fs_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| FS_ReturnZero_30C440 (returns 0) | 0x0030C440 | qcommon/qcommon_fs_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| FS_ReturnFalse_30C450 (returns false) | 0x0030C450 | qcommon/qcommon_fs_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| FS_ReturnFalse_30C460 (returns false) | 0x0030C460 | qcommon/qcommon_fs_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| FS_ReturnFalse_30C470 (returns false) | 0x0030C470 | qcommon/qcommon_fs_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| FS_ReturnZero_30C4C0 (returns 0) | 0x0030C4C0 | qcommon/qcommon_fs_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_NoOp_30C5B0 (an empty function (ret)) | 0x0030C5B0 | ui/ui_menu_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_RectEquals (whether the rect's six shorts equal the arguments') | 0x0030C630 | ui/ui_menu_a3_r17.cpp | autotest bad 0, 12/12 directions |
+| UI_GetPage44 (the current page table's word +0x44) | 0x0030CC10 | ui/ui_menu_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_SpecialSignal2 (its owner's (+8) +0xC called with 2) | 0x0030CCA0 | ui/fe_special_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetMenu1C (the menu table (0x95F8FC +4) word +0x1C) | 0x0030CE80 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_SetButtonPressed (select (+0x84, +0x52 set) or back (+0x85 set, +0x52 clear)) | 0x0030CE90 | ui/fe_main_a3_r17.cpp | autotest bad 0, 4/4 directions |
+| UI_GetMenu18 (the menu table's word +0x18) | 0x0030CFA0 | ui/fe_menus_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_ReturnTrue_30D010 (returns true) | 0x0030D010 | ui/fe_menus_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_ReturnTrue_30D020 (returns true) | 0x0030D020 | ui/fe_menus_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_ReturnTrue_30D030 (returns true) | 0x0030D030 | ui/fe_menus_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetCurrentPage (the page table's +0x40 when 0x95F8F8 is set, else the menu table's +0x1C) | 0x0030D050 | ui/fe_menus_a3_r17.cpp | autotest bad 0, 2/2 directions |
+| UI_NoOp_30D070 (an empty function (ret)) | 0x0030D070 | ui/fe_menus_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_NoOp_30D080 (an empty function (ret)) | 0x0030D080 | ui/fe_menus_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_NoOp_30D090 (an empty function (ret)) | 0x0030D090 | ui/fe_menus_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_NoOp_30D0A0 (an empty function (ret)) | 0x0030D0A0 | ui/fe_menus_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetPage3C (the current page table's word +0x3C) | 0x0030D1D0 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_SetListButtonPressed (select (+0x95, +0x61 set) or back (+0x96 set, +0x61 clear)) | 0x0030D290 | script/g_script_a3_r17.cpp | autotest bad 0, 4/4 directions |
+| UI_GetPage38 (the current page table's word +0x38) | 0x0030DA60 | ui/fe_profile_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_ProfileSignal0 (its owner's (+8) +0xC called with 0) | 0x0030DA70 | ui/fe_profile_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_NoOp_30DA80 (an empty function (ret)) | 0x0030DA80 | ui/fe_profile_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetPage34 (the current page table's word +0x34) | 0x0030DA90 | ui/fe_profile_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetPage30 (the current page table's word +0x30) | 0x0030DAF0 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetPage2C (the current page table's word +0x2C) | 0x0030DB50 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetPage28 (the current page table's word +0x28) | 0x0030DBB0 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetPage24 (the current page table's word +0x24) | 0x0030DCA0 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_NoOp_30DCB0 (an empty function (ret)) | 0x0030DCB0 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetPage20 (the current page table's word +0x20) | 0x0030DD20 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetMissionPage (the 0x48-byte entry's +0x44 by the mission flag 0x8DCE54) | 0x0030DD30 | ui/fe_main_a3_r17.cpp | autotest bad 0, 4/4 directions |
+| UI_ClearRect (its words cleared) | 0x0030DD60 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetMenu14 (the menu table's word +0x14) | 0x0030DDA0 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetMenu10 (the menu table's word +0x10) | 0x0030DE10 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetMenu0C (the menu table's word +0xC) | 0x0030DE80 | ui/fe_menus_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetMenu08 (the menu table's word +8) | 0x0030DEF0 | ui/fe_menus_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_NoOp_30DF60 (an empty function (ret)) | 0x0030DF60 | ui/fe_menus_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_NoOp_30DF70 (an empty function (ret)) | 0x0030DF70 | ui/fe_menus_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetPage1C (the current page table's word +0x1C) | 0x0030DF90 | ui/fe_menus_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetPage18 (the current page table's word +0x18) | 0x0030E020 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_PageSignal3 (the page (0x95F8F8)'s +0xC called with 3) | 0x0030E030 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetPage14 (the current page table's word +0x14) | 0x0030E350 | ui/fe_options_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetPage10 (the current page table's word +0x10) | 0x0030E3E0 | ui/fe_options_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_PageSignal3b (the page's +0xC called with 3 (a second copy)) | 0x0030E3F0 | ui/fe_options_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetPage0C (the current page table's word +0xC) | 0x0030E460 | ui/fe_options_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_OptionsSignal1 (unless +0x44 is set, +0x3C cleared and the owner's +0xC called with 1) | 0x0030E470 | ui/fe_options_a3_r17.cpp | autotest bad 0, 2/2 directions |
+| UI_GetPage08 (the current page table's word +8) | 0x0030E4A0 | ui/fe_options_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetPage04 (the current page table's word +4) | 0x0030E4B0 | ui/fe_options_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_SetToggleText (the item's text set (+0x6C) to 0x82C550 or 0x82C540 by the value) | 0x0030E5F0 | ui/fe_options_a3_r17.cpp | autotest bad 0, 6/6 directions |
+| UI_GetMenu04 (the menu table's word +4) | 0x0030E620 | ui/fe_options_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_MenuSignal0 (the menu (0x95F8FC)'s +0xC called with 0) | 0x0030E630 | ui/fe_options_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetMenu00 (the menu table's first word) | 0x0030E690 | ui/fe_options_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| Scr_NoOp_30E780 (an empty function (ret)) | 0x0030E780 | script/g_script_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_PickByZero (the pair's first or second word as its +4 is zero) | 0x0030E790 | script/g_script_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetActiveMenu1C (the word +0x1C of the menu at 0x95F900) | 0x0030E7B0 | script/g_script_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_SetFlag45 (+0x45 set) | 0x0030E800 | script/g_script_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| Scr_NoOp_30E810 (an empty function (ret)) | 0x0030E810 | script/g_script_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_ClearRect16 (16 bytes cleared) | 0x0030E820 | script/g_script_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| Scr_NoOp_30E830 (an empty function (ret)) | 0x0030E830 | script/g_script_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_IsFadeDone (1 when its fade (+0x40) is past the bound, else 0) | 0x0030E870 | script/g_script_a3_r17.cpp | autotest bad 0, 2/2 directions |
+| Scr_NoOp_30E890 (an empty function (ret)) | 0x0030E890 | script/g_script_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_ResetFade (+0x45 and +0x40 cleared) | 0x0030E8E0 | script/g_script_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_ResetItem (its fields cleared) | 0x0030E8F0 | script/g_script_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_ClearFocus (0x95F478 and 0x95F47C cleared) | 0x0030E930 | script/g_script_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetPage00 (the current page table's first word) | 0x0030E980 | script/g_script_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| Scr_NoOp_30E990 (an empty function (ret)) | 0x0030E990 | script/g_script_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_SetItemValue (+0x24 + index*4 set) | 0x0030E9B0 | script/g_script_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_GetItemSlot (the address +0x10 + index*4) | 0x0030E9C0 | script/g_script_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_ListCallCurrent (the current entry's +0x28 method called when there is one) | 0x0030EE80 | ui/ui_menu_a3_r17.cpp | autotest bad 0, 2/2 directions |
+| UI_GetListEntry (the entry when in range, else 0) | 0x0030F130 | script/g_script_a3_r17.cpp | autotest bad 0, 4/4 directions |
+| R_WidenString (the string widened to 16-bit characters) | 0x0030F290 | renderer/tr_main_a3_r17.cpp | autotest bad 0, 4/4 directions |
+| UI_NoOp_30F3D0 (an empty function (ret)) | 0x0030F3D0 | ui/ui_menu_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_NoOp_30F3E0 (an empty function (ret)) | 0x0030F3E0 | ui/ui_menu_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| Scr_IsLess (1 when the first is less than the second) | 0x0030F540 | script/g_scr_runtime_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_ScaleListOffsets (each entry's short offset scaled) | 0x0030FA20 | ui/ui_menu_a3_r17.cpp | autotest bad 0, 4/4 directions |
+| UI_ColorForSet (0 when set, else 0xE0FFFF00) | 0x0030FC90 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| CL_ClearPendingCommand (0x95F470 and 0x95F474 cleared) | 0x0030FDB0 | client/cl_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| UI_IsMenuOpen (whether 0x95F916 is set) | 0x0030FDF0 | ui/fe_main_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| Movie_NoOp_30FE90 (an empty function (ret)) | 0x0030FE90 | ui/movie_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| Movie_NoOp_30FEA0 (an empty function (ret)) | 0x0030FEA0 | ui/movie_a3_r17.cpp | autotest bad 0, 0/0 directions |
+| Movie_ReadWordBE (the next big-endian 16-bit word read and the cursor moved) | 0x0030FEE0 | ui/movie_a3_r17.cpp | autotest bad 0, 0/0 directions |
