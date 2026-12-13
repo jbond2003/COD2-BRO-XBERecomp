@@ -11738,6 +11738,126 @@
 | BroScr_InitAimAndIdle ((ent): field 0xccee5c1 set to 0x385d90 and 0xc1165808 (0x1a00c0, with the string 0x826b2c), aim blend times set (0x18c430 with [0x922ea4]), the idle anim played (0x1c5c60), aiming kept at [0x9230ec]/[0x92379c] (0x1c5f20), the vehicle speed updated (0x1b2990, zero vector); when that reports a stop: field 0x764918ae set with the string 0x826ae8 and 0x1d4a40 run with [0x922e84] and 0x922e90) | 0x1D91D0 | script/g_script_a2_r21.cpp | dtest a2_r21_scr (made-up skip lists, fx action lists, entities and stand-in answers), autotest |
 | BroScr_CountNotifyLoop ((ent, a): an int field (0x18ff40) of ent read; then forever: a wait for notify 0x83aa58 on a (0x11e750), the text 0x8235c8 + the int (0x11a7d0, 0x11d8b0) passed with the player ([0x922ee0]+4) to the interface's 0x9221a4) | 0x120F10 | script/g_script_a2_r21.cpp | dtest a2_r21_scr (made-up skip lists, fx action lists, entities and stand-in answers), autotest |
 | BroScr_ToggleTriggersLoop ((ent, a, b): forever: a wait till 0x823694 (0x11e570) on ent, then triggers a and b each given the strings 0x823670 and 0x823648 (0x922548); a wait till 0x823624, then a and b given 0x823608 and 0x8235e8) | 0x121110 | script/g_script_a2_r21.cpp | dtest a2_r21_scr (made-up skip lists, fx action lists, entities and stand-in answers), autotest |
+| Actor_BuildAimTrace (a local trace record built (0x2BD50, the 0x985FDC counter bumped), filled with 0x11D640 vector copies and run through 0x2144F0) | 0x00216390 | game/actor_a3_r19.cpp | autotest bad 0, 38/50 directions |
+| Actor_BuildAimTrace2 (the second form of the aim-trace builder: a local trace record built (0x2BD50, the 0x985FDC counter bumped), filled with 0x11D640 copies and run through 0x2144F0) | 0x00216770 | game/actor_a3_r19.cpp | autotest bad 0, 32/44 directions |
+| Actor_ThinkCombatState (the combat think step: 0x212190 range test, then the cover and target checks (0x2009C0, 0x203050) and the state's handler chosen) | 0x0021EE00 | game/actor_a3_r19.cpp | autotest bad 0, 20/24 directions |
+| Vehicle_UpdateMotionFlags (0x231710 called, the +0x504 speed flags set from +0x424 and +0x42C, and the +0x4C4/+0x4C8 rates scaled) | 0x002341F0 | game/actor_a3_r19.cpp | autotest bad 0, 18/18 directions |
+| DObj_FindFirstOverZero (the first of the slots at +0x24 whose float is above zero; -1 when none) | 0x0023B160 | anim/dobj_a3_r19.cpp | autotest bad 0, 8/8 directions |
+| Stream_FindLoadedEntry (the matching stream entries collected (0x28FF70 or 0x28FB10, else 0x28CCF0) and searched for a name match (0x25100)) | 0x00290200 | qcommon/stream_a3_r19.cpp | autotest bad 0, 6/16 directions |
+| Stream_CollectEntryRefs (the matching stream entries collected (0x28FF70 or 0x28FB10) and each one's +0x18 list given the key (0x231F0)) | 0x00290550 | qcommon/stream_a3_r19.cpp | autotest bad 0, 5/24 directions |
+| SV_SetLoadingState (the 0x95F678 flags cleared, the loading flag set, 0x2FC2A0 called with 0x8DD1D8 and the front end sent message 6) | 0x002C00B0 | server/sv_a3_r19.cpp | dtest a3_n19 bad 0 (made-up front end; autotest cannot reach it) |
+| Com_ErrorToFrontEnd (two 0x29C030 prints, the 0x95F678 flags cleared, 0x2CDBC0 and 0x2FC2A0 run and the front end sent message 6) | 0x002CFBA0 | qcommon/common_a3_r19.cpp | dtest a3_n19 bad 0 (made-up front end; autotest cannot reach it) |
+| G_ComputeWeaponBlend (0x2DF3E0 matrix read and the blend computed for mode 0, 1 or 2) | 0x002E3D40 | game/g_main_a3_r19.cpp | autotest bad 0, 6/6 directions |
+| CL_ShutdownCallbacks (0x2B4910 and 0x2F0750 called, the 0x9284E8 callback called with 0, and 0x92BE80 cleared) | 0x002F0AB0 | client/cl_a3_r19.cpp | autotest bad 0, 2/2 directions |
+| CL_SetPendingCommand (copied into 0x92E84C (or the old one kept), 0x2F2930 called with 0xBF when it is set, then 0x2C1E00) | 0x002F2B20 | client/cl_a3_r19.cpp | autotest bad 0, 10/10 directions |
+| FE_FreeScreenAssets (0x64660 called and the +0x64, +0x5C and +0x60 assets freed; +0x60 cleared) | 0x0030C0D0 | ui/fe_main_a3_r19.cpp | autotest bad 0, 6/6 directions |
+| FE_PopScreen1 (its owner's (+8) method 0xC called with 1) | 0x0030C110 | ui/fe_main_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_ResumeCurrentMenu (the active screen's (0x95F8FC) menu +0x44 cleared and its method 0x40 called; returns 0) | 0x0030CEB0 | ui/fe_main_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_ResumeCurrentMenu2 (the second copy: the active screen's (0x95F8FC) menu +0x44 cleared and its method 0x40 called; returns 0) | 0x0030CEF0 | ui/fe_main_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_IsControllerReady (1 when 0xD1B40 reports the controller absent or not ready, 0 otherwise) | 0x0030CF20 | ui/fe_main_a3_r19.cpp | autotest bad 0, 5/6 directions |
+| FE_ClearScreenFlag52 (0xD0C90 called with 8 and the screen's +0x52 byte cleared; returns 1) | 0x0030CF50 | ui/fe_main_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_MenuSend0 (the menu manager (0x95F8F8) method 0xC called with 0; returns 1) | 0x0030CFF0 | ui/fe_menus_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_MenuSend0b (the second copy: the menu manager (0x95F8F8) method 0xC called with 0; returns 1) | 0x0030D000 | ui/fe_menus_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_MenuBackOrQuit (0x95F91A cleared and the menu manager sent 1 or 2 by the current menu's +0x3C/+0x5C state; returns 1) | 0x0030D240 | script/g_script_a3_r19.cpp | autotest bad 0, 4/4 directions |
+| FE_ResumeScriptMenu (the menu manager's current menu +0x48 cleared and its method 0x40 called; returns 0) | 0x0030D2B0 | script/g_script_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_MenuConfirm (the menu manager sent 0, 1 or 2 by the current menu's +0x4C and +0x5C state; returns 1) | 0x0030D2F0 | ui/fe_main_a3_r19.cpp | autotest bad 0, 6/6 directions |
+| FE_IsControllerReady2 (the second copy: 1 when 0xD1B40 reports the controller absent or not ready, 0 otherwise) | 0x0030D350 | ui/fe_main_a3_r19.cpp | autotest bad 0, 5/6 directions |
+| FE_ClearScreenFlag61 (0xD0C90 called with 8 and the screen's +0x61 byte cleared; returns 1) | 0x0030D380 | ui/fe_main_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_SetPromptText (its +0x40 text item given one of two strings by +0x4C and the +0x22 index) | 0x0030D3A0 | ui/fe_main_a3_r19.cpp | autotest bad 0, 4/4 directions |
+| FE_FreeScreenAssets2 (0x64660 called and the +0x7C, +0x74 and +0x78 assets freed; +0x78 cleared) | 0x0030DC50 | ui/fe_main_a3_r19.cpp | autotest bad 0, 6/6 directions |
+| FE_PopScreen8 (its owner's (+8) method 0xC called with 8) | 0x0030DC90 | ui/fe_main_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_PopScreen1b (its owner's (+8) method 0xC called with 1) | 0x0030DD10 | ui/fe_main_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_ResetItemAlphas (its +0x44 item set to alpha 1 and +0x48, +0x4C to 0; +0x3C cleared) | 0x0030DDB0 | ui/fe_main_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_SetFocusState (+0x38 set, method 0x60 called when 0x93FCD0 is set, and the +0x58 item given its text) | 0x0030DDE0 | ui/fe_main_a3_r19.cpp | autotest bad 0, 2/2 directions |
+| FE_MenuSend3 (the menu manager (0x95F8F8) method 0xC called with 3; returns 1) | 0x0030DF80 | ui/fe_menus_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_CopyItemValue (a value read from its +4 item (method 0x84) and given to the +0x3C item (method 0x90)) | 0x0030DFA0 | ui/fe_menus_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_MenuSend3b (the second copy: the menu manager (0x95F8F8) method 0xC called with 3; returns 1) | 0x0030E010 | ui/fe_main_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_HandleChoice (choice 0 sends the owner 3; another choice is stored at +0x50 and 0x30DFD0 run) | 0x0030E050 | ui/fe_main_a3_r19.cpp | autotest bad 0, 4/4 directions |
+| FE_SetToggleText (the option at index eax given its on or off string by its +0x7C byte and 0x95F5DC) | 0x0030E360 | ui/fe_options_a3_r19.cpp | autotest bad 0, 6/6 directions |
+| FE_OptionsSend3 (the menu manager (0x95F8F8) method 0xC called with 3; returns 1) | 0x0030E3D0 | ui/fe_options_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_OptionsPop (+0x3C cleared and its owner's method 0xC called with 1) | 0x0030E410 | ui/fe_options_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_OptionsSelect (stored at +0x3C; choices 0, 1, 2 send the owner 4, 5, 7) | 0x0030E430 | ui/fe_options_a3_r19.cpp | autotest bad 0, 6/6 directions |
+| FE_OptionsStep11 (by the input, method 0x88 called with 11 or 0 and method 0x10 tail-called) | 0x0030E5B0 | ui/fe_options_a3_r19.cpp | autotest bad 0, 6/6 directions |
+| FE_OptionsStep4 (by the input, method 0x88 called with 4 or 0 and method 0x10 tail-called) | 0x0030E650 | ui/fe_options_a3_r19.cpp | autotest bad 0, 6/6 directions |
+| FE_AddListValue (the current item given the value (method 0x30), it stored at +0x38 and the next item started) | 0x0030E6B0 | ui/fe_options_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| Scr_CallHandler44 (the object's +0x44 handler called when set) | 0x0030E760 | script/g_script_a3_r19.cpp | autotest bad 0, 2/2 directions |
+| Scr_FreeChildren (+0x30 cleared and the +0x10, +0x14 and +0x24 children destroyed; +0x10 and +0x14 cleared) | 0x0030E7C0 | script/g_script_a3_r19.cpp | autotest bad 0, 6/6 directions |
+| Scr_BroadcastToFour (method 0x34 of each called with the argument) | 0x0030E840 | script/g_script_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| Scr_CountLines (the +0x2C and +0x28 children's counts (method 0xC4) added, plus one when the second is positive) | 0x0030E8A0 | script/g_script_a3_r19.cpp | autotest bad 0, 1/2 directions |
+| Scr_MenuAdvance (the menu sent 0 or 1 by the 0x95EE01, 0x8DD1CE and 0x95EE09 flags) | 0x0030E940 | script/g_script_a3_r19.cpp | autotest bad 0, 6/6 directions |
+| Scr_SetSlotString (0x11DD20 into slot +0x38 and +0x34 set) | 0x0030E9A0 | script/g_script_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| Scr_AddString (the string added at the next slot (0x11D600) and its index returned; -1 when full) | 0x0030E9D0 | script/g_script_a3_r19.cpp | autotest bad 0, 2/2 directions |
+| UI_CallItemMethod84 (the item at index +0xC given both arguments through method 0x84 when it exists) | 0x0030EC40 | ui/ui_menu_a3_r19.cpp | autotest bad 0, 4/4 directions |
+| Scr_InitWidget (fields reset, +0x14 from method 0xA4, the parent's method 0x40 called and method tail-called) | 0x0030F0E0 | script/g_script_a3_r19.cpp | autotest bad 0, 2/2 directions |
+| Scr_DestroyChild2C (its +0x2C child destroyed and cleared) | 0x0030F150 | script/g_script_a3_r19.cpp | autotest bad 0, 2/2 directions |
+| Scr_DestroyChild28 (its +0x28 child destroyed and cleared) | 0x0030F170 | script/g_script_a3_r19.cpp | autotest bad 0, 2/2 directions |
+| UI_FreeSlotAsset (the slot's asset freed with 0x659F0 when set) | 0x0030F3C0 | ui/ui_menu_a3_r19.cpp | autotest bad 0, 2/2 directions |
+| FE_StartFade (the fade target and mode stored, +0x90 and +0x88 set from the time and method 0x7C called with the alpha) | 0x0030F6B0 | ui/fe_main_a3_r19.cpp | autotest bad 0, 4/4 directions |
+| Movie_ReadFloat (the next four bytes read as a float into xmm0) | 0x0030FF00 | ui/movie_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| Movie_ReadByte (the next byte read) | 0x0030FF40 | ui/movie_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| Movie_ReadInt (the next four bytes read as an int) | 0x0030FF50 | ui/movie_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| Movie_FindTrack (the index of the matching pointer in its +0xC list of +0x14 entries; -1 when absent) | 0x0030FF80 | ui/movie_a3_r19.cpp | autotest bad 0, 6/6 directions |
+| Movie_FindFrame (the index of the matching pointer among its +8 entries; -1 when absent) | 0x0030FFB0 | ui/movie_a3_r19.cpp | autotest bad 0, 6/6 directions |
+| Movie_BroadcastToTracks (method 4 of each entry called with the argument) | 0x0030FFE0 | ui/movie_a3_r19.cpp | autotest bad 0, 4/4 directions |
+| UI_PanelNop (an empty method) | 0x003100E0 | ui/ui_panel_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| UI_PanelNop2 (an empty method) | 0x003100F0 | ui/ui_panel_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| UI_PanelNop3 (an empty method) | 0x00310100 | ui/ui_panel_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_RoundUpScaled (xmm0 scaled and rounded up to an int when the fraction is above the threshold) | 0x00310180 | ui/fe_main_a3_r19.cpp | autotest bad 0, 3/4 directions |
+| FE_IsDivisible (1 when xmm0 divided by the argument is a whole number) | 0x003101B0 | ui/fe_main_a3_r19.cpp | autotest bad 0, 2/2 directions |
+| UI_LerpCorners (the four +0x40.. corners lerped toward xmm0 by xmm1) | 0x003102A0 | ui/ui_panel_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| UI_LerpCornersClamped (the target taken from the four corner x values and the corners lerped) | 0x00310300 | ui/ui_panel_a3_r19.cpp | autotest bad 0, 8/8 directions |
+| UI_OffsetCorners (the four corners moved) | 0x00310390 | ui/ui_panel_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_LerpRect (the four corners' x and y lerped toward the targets) | 0x00310730 | ui/fe_main_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_DrawPanelQuad (0x5DFB0 called with the panel's +0x40 corners and three arguments) | 0x003107F0 | ui/fe_main_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_CommitCorners (the +0x40.. target corners copied to the current ones) | 0x00310AC0 | ui/fe_main_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_SetCornerAlpha (xmm0 stored at +0x30..+0x3C) | 0x00310B00 | ui/fe_main_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_CopyQuad (four 12-byte corners copied) | 0x00310B20 | ui/fe_main_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| HUD_ResetFade (+0x44 set to -1 and +0x54 to 0) | 0x00310C50 | cgame/cg_hud_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| HUD_SetFade2 (+0x44 set to 2 and +0x54 to 1) | 0x00310C60 | cgame/cg_hud_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| HUD_SetFade1 (+0x44 set to 1 and +0x54 to 1) | 0x00310C80 | cgame/cg_hud_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| HUD_SetFade0 (+0x44 set to 0 and +0x54 to 1) | 0x00310CA0 | cgame/cg_hud_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| HUD_BroadcastToItems (method 0x34 of the ten items at +8 and the +0x30.. items called with the argument) | 0x00310CC0 | cgame/cg_hud_a3_r19.cpp | autotest bad 0, 1/4 directions |
+| HUD_ClearCounters (+8..+0x40 cleared) | 0x00310D30 | cgame/cg_hud_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| UI_BroadcastToSix (method 0x34 of the six items at +0x6C called when +8 is set) | 0x00311010 | ui/ui_menu_a3_r19.cpp | autotest bad 0, 4/4 directions |
+| UI_ClearQueues (+0xE4 and +0xE8 cleared) | 0x00311040 | ui/ui_menu_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| UI_QueuePush (pushed on one of two queues by the flags) | 0x00311050 | ui/ui_menu_a3_r19.cpp | autotest bad 0, 8/8 directions |
+| HUD_IsHandleActive (1 when +0x13D4 is set and +0x13D8 matches) | 0x00311120 | cgame/cg_hud_a3_r19.cpp | autotest bad 0, 4/4 directions |
+| HUD_SetHandle (+0x13D4 and +0x13D8 set) | 0x00311150 | cgame/cg_hud_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| HUD_IsSlotActive (1 when the HUD's +0x13D2 matches) | 0x00311160 | cgame/cg_hud_a3_r19.cpp | autotest bad 0, 4/4 directions |
+| HUD_SetSlot (+0x13D0 and +0x13D2 set) | 0x00311180 | cgame/cg_hud_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| HUD_SetPosition (+0x24 and +0x28 set) | 0x003115F0 | cgame/cg_hud_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| HUD_GetScaleA (the float at 0x83EC80) | 0x003117A0 | cgame/cg_hud_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| HUD_GetScaleB (the float at 0x83EC84) | 0x003117B0 | cgame/cg_hud_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| HUD_GetScaleC (the float at 0x83EC88) | 0x003117C0 | cgame/cg_hud_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| HUD_GetScaleD (the float at 0x83EC30) | 0x003117D0 | cgame/cg_hud_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| HUD_SetChildPosition (its +0x34 child's +0x24 and +0x28 set when it exists) | 0x003117E0 | cgame/cg_hud_a3_r19.cpp | autotest bad 0, 2/2 directions |
+| HUD_DecodeProfile (the characters decoded (minus 0x21) into the fields) | 0x00311B10 | cgame/cg_hud_a3_r19.cpp | autotest bad 0, 4/4 directions |
+| HUD_EncodeProfile (a header copied and the fields encoded (plus 0x21)) | 0x00311D70 | cgame/cg_hud_a3_r19.cpp | autotest bad 0, 4/4 directions |
+| FS_ComputeSaveKey (a key built from 0xD1E10(0x400) and two 0xD1EC0 values) | 0x00312390 | qcommon/qcommon_fs_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FS_EnsureSaveBuffer (+0x11BC allocated from +0x11DC when it is null) | 0x003123E0 | qcommon/qcommon_fs_a3_r19.cpp | autotest bad 0, 2/2 directions |
+| FE_HandleScroll (method 0x5C or 0x58 called by the +0x2A and +0x32 input bytes) | 0x00312530 | qcommon/qcommon_fs_a3_r19.cpp | autotest bad 0, 6/6 directions |
+| FE_PopWhenNoProfile (the owner sent 6 when the 0x95F900 count is under the limit) | 0x00312560 | qcommon/qcommon_fs_a3_r19.cpp | autotest bad 0, 2/2 directions |
+| FE_ShowSaveMessage (0x95EE08 set and 0x2B1EB0 called with 0x82C894; returns 1) | 0x003125B0 | qcommon/qcommon_fs_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_JumpTo30C300 (a jump to 0x30C300) | 0x00312600 | ui/fe_main_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_MenuSend0c (the menu manager (0x95F8F8) method 0xC called with 0; returns 1) | 0x00312610 | ui/fe_main_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_ProfileSelect (the owner sent 1 or the selection handled by the 0x95F900 count and the +0x4C state) | 0x00312790 | ui/fe_main_a3_r19.cpp | autotest bad 0, 10/10 directions |
+| FE_ResumeAfterProfile (0x312690 run, the current menu's +0x48 cleared and its method 0x40 called; returns 0) | 0x00312800 | ui/fe_main_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_JumpTo30C300b (a second jump to 0x30C300) | 0x00312840 | ui/fe_main_a3_r19.cpp | autotest bad 0, 0/0 directions |
+| FE_HandleScroll4 (method 0x5C, 0x58, 0x50 or 0x54 called by the input bytes) | 0x00312960 | ui/fe_main_a3_r19.cpp | autotest bad 0, 10/10 directions |
+| FE_SubmitOrBack (the owner sent 2, or the +0x48 value saved in the menu and the owner sent 0x11) | 0x003129A0 | ui/fe_main_a3_r19.cpp | autotest bad 0, 2/2 directions |
+| UI_SetFocusA (+0x38 set, 0x313240 run, method 0x60 called when 0x93FCD0 is set and +0xA8 given its text) | 0x00313320 | ui/ui_menu_a3_r19.cpp | autotest bad 0, 2/2 directions |
+| UI_SetFocusB (+0x38 set, 0x3134E0 run, method 0x60 called when 0x93FCD0 is set and +0x124 given its text) | 0x003135D0 | ui/ui_menu_a3_r19.cpp | autotest bad 0, 2/2 directions |
+| FE_OptionsSetFocus (+0x38 set, 0x313790 run, method 0x60 called when 0x93FCD0 is set and +0x10C given its text) | 0x00313890 | ui/fe_options_a3_r19.cpp | autotest bad 0, 2/2 directions |
+| FE_OptionsScroll (method 0x5C or 0x58 called by the input bytes and a third flag) | 0x003138D0 | ui/fe_options_a3_r19.cpp | autotest bad 0, 8/8 directions |
+| FE_OptionsScroll2 (method 0x5C or 0x58 called by the input bytes and the +0x22 index) | 0x003139B0 | ui/fe_options_a3_r19.cpp | autotest bad 0, 10/10 directions |
+| UI_StartSignIn (the current menu's +0x94, +0x5C and +0x4C set and the owner sent a message) | 0x00313AB0 | ui/ui_menu_a3_r19.cpp | autotest bad 0, 4/4 directions |
+| UI_HandleSignInChoice (the choice stored at +0x3C and the owner sent a message by a jump table) | 0x00313B10 | ui/ui_menu_a3_r19.cpp | autotest bad 0, 11/13 directions |
+| UI_HandleScroll (method 0x5C or 0x58 called by the input bytes and the +0x22 index) | 0x00313C40 | ui/ui_menu_a3_r19.cpp | autotest bad 0, 12/12 directions |
+| Scr_CallB4Unless58 (method 0xB4 called when +0x58 is clear) | 0x00313D30 | script/g_script_a3_r19.cpp | autotest bad 0, 2/2 directions |
+| Scr_CallB0Unless58 (method 0xB0 called when +0x58 is clear) | 0x00313D50 | script/g_script_a3_r19.cpp | autotest bad 0, 2/2 directions |
+| Scr_CallB4If58 (method 0xB4 called when +0x58 is set and the argument positive) | 0x00313D70 | script/g_script_a3_r19.cpp | autotest bad 0, 4/4 directions |
+| Scr_CallB0If58 (method 0xB0 called when +0x58 is set and the argument positive) | 0x00313D90 | script/g_script_a3_r19.cpp | autotest bad 0, 4/4 directions |
+| UI_SetChildFlag45 (the +0x1C child's +0x45 byte set when it exists) | 0x00313DD0 | ui/fe_menus_a3_r19.cpp | autotest bad 0, 2/2 directions |
 
 ## Log
 
@@ -12289,3 +12409,4 @@ Small (a2 r20, 2026-12-13): 32 functions 0x7C3E0-0xBC4D0 (NAL codec channel deco
 Small (a3 r18, 2026-12-13): 119 functions 0x1FC260-0x2CEA40 (actor/CL live session/UI live menu/phys/G/CG draw/stream/SND/Cmd helpers with calls).
 Small (a1 r35, 2026-12-13): 20 functions 0x1CDF0-0x63B70 (resource manager methods behind jmp thunks: zone, skeleton, mesh, anim, texture, palette managers).
 Small (a2 r21, 2026-12-13): 11 functions 0x83DA0-0x1D91D0 (anim list inserts, fx emitter actions, BroScr mission script helpers).
+Small (a3 r19, 2026-12-13): 120 functions 0x216390-0x313DD0 (actor aim/think, stream lookups, front end menus/options/profile, HUD fades/slots, movie readers, UI corners).
