@@ -36271,6 +36271,7 @@ loc_0021EE2D:
     c.ecx = c.ebp;  // 0021EE61 mov ecx, ebp
     CallAt(c, 0x00203050, 0x0021EE68);  // 0021EE63 call 0x00203050
     if (c.eax != 0) goto loc_0021EE7C;  // 0021EE6A jnz 0x0021EE7C
+    return Jump(c, 0x0021EE6C);  // falls into 0021EE6C, its own entry
 loc_0021EE7C:
     c.edi = 0u;  // 0021EE7C xor edi, edi
     if (int16_t(uint32_t(R16(c.ebp + 0x740u))) <= int16_t((c.edi & 0xFFFF))) goto loc_0021EF4C;  // 0021EE85 jle 0x0021EF4C
