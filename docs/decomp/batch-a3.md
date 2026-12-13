@@ -24,3 +24,18 @@
 | FE_CanCreateProfile (0 when the profiles folder exists, else 1 when 0x31AC60 returns 0) | 0x0031B190 | ui/fe_main_a3_r21.cpp | autotest bad 0, 2/2 directions |
 | UI_IsDefaultName (the name compared with the 10-byte string at 0x82CC0C and handled when it matches) | 0x0031FEC0 | ui/ui_menu_a3_r21.cpp | autotest bad 0, 2/2 directions |
 | FE_ProfileSaveWrite (when the profiles folder exists, ProfileSave_PrepareRequest and the write started; 1 when it succeeded) | 0x0032D1C0 | ui/ui_menu_a3_r21.cpp | autotest bad 0, 2/2 directions |
+| HUD_MeterUpdate (each of its 0x84 slots faded toward shown or hidden and method 0x60 called) | 0x00317C10 | cgame/cg_hud_a3_r22.cpp | dtest a3_n22 bad 0 (made-up objects), 12/12 directions |
+| Scr_MeterUpdate (its three slots faded toward shown or hidden) | 0x003198B0 | script/g_script_a3_r22.cpp | dtest a3_n22 bad 0 (made-up objects), 20/20 directions |
+| FE_ShowSelected (the +0x38 item given its text, +0x40 set and 0x31A490 tail-called) | 0x0031A710 | ui/fe_main_a3_r22.cpp | dtest a3_n22 bad 0 (made-up objects), 0/0 directions |
+| FE_BonusConceptClose (the +0x38 item reset, +0xC0 cleared, FE_BonusConceptFreeImage and the refresh run) | 0x0031B880 | ui/fe_main_a3_r22.cpp | dtest a3_n22 bad 0 (made-up objects), 0/0 directions |
+| FE_BonusConceptOpen (the +0x38 item given its text and moved, +0xC0 set and 0x31B730 tail-called) | 0x0031B8B0 | ui/fe_main_a3_r22.cpp | dtest a3_n22 bad 0 (made-up objects), 0/0 directions |
+| FE_BonusConceptUpdate (0x314BA0, then the open image faded in by the time step (method 0x7C)) | 0x0031BA90 | ui/fe_main_a3_r22.cpp | dtest a3_n22 bad 0 (made-up objects), 12/12 directions |
+| FE_BonusVehicleClose (the +0x38 item reset, +0x88 cleared, FE_BonusVehicleFreeImage and the refresh run) | 0x0031C1B0 | ui/fe_main_a3_r22.cpp | dtest a3_n22 bad 0 (made-up objects), 0/0 directions |
+| FE_BonusVehicleOpen (the +0x38 item given its text and moved, +0x88 set and 0x31BF70 tail-called) | 0x0031C1E0 | ui/fe_main_a3_r22.cpp | dtest a3_n22 bad 0 (made-up objects), 0/0 directions |
+| FE_BonusWeaponClose (the +0x38 item reset, +0xAC cleared, FE_BonusWeaponFreeImage and 0x31CD50 tail-called) | 0x0031CFA0 | ui/fe_main_a3_r22.cpp | dtest a3_n22 bad 0 (made-up objects), 0/0 directions |
+| FE_BonusWeaponOpen (the +0x38 item given its text, +0xAC set and 0x31CD50 tail-called) | 0x0031CFD0 | ui/fe_main_a3_r22.cpp | dtest a3_n22 bad 0 (made-up objects), 0/0 directions |
+| FE_BonusWeaponUpdate (0x314BA0, then the open image faded in by the time step (method 0x7C)) | 0x0031D110 | ui/fe_main_a3_r22.cpp | dtest a3_n22 bad 0 (made-up objects), 12/12 directions |
+| FE_OptionsBuild (its items found by name (0x321650), panels allocated and set up) | 0x00322D30 | ui/fe_main_a3_r22.cpp | dtest a3_n22 bad 0 (made-up objects), 7/12 directions |
+| Scr_JumpTo319CB0 (a jump to 0x319CB0) | 0x00324710 | script/g_script_a3_r22.cpp | dtest a3_n22 bad 0 (made-up objects), 0/0 directions |
+| FE_PauseMenuOpen (the front end's state set to 2, its items set up, sounds resumed and the pause command run) | 0x0032D370 | ui/fe_menus_a3_r22.cpp | dtest a3_n22 bad 0 (made-up objects), 0/0 directions |
+| FE_PauseMenuBuild (the 0x95F470 counters cleared and the pause menu items set up) | 0x0032D450 | ui/fe_menus_a3_r22.cpp | dtest a3_n22 bad 0 (made-up objects), 14/14 directions |
