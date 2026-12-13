@@ -12523,3 +12523,4 @@ Small (a3 r19, 2026-12-13): 120 functions 0x216390-0x313DD0 (actor aim/think, st
 Small (a1 r35-37, 2026-12-13): 5 functions (nglTextureManager_Load, nglFontManager_Release, Mem_EqualBlocks, MemPool_PopFree, EmptyStub_449A0); game functions below 0x70000 used up.
 Small (a3 r20, 2026-12-13): 89 functions 0x313DE0-0x32E4C0 (front end items/menus/bonus/save/profile/pause, HUD item inits, script widgets).
 Small (a2 r22, 2026-12-13): 7 functions 0x726C0-0x1413B0 (ngl gamma ramp, model relocate/load, anim blend; 3 BroScr presets).
+Small (a2 r23, 2026-12-13): 9 functions 0x7E7F0-0x1B12C0 (2 NAL codec helpers, BroScr wait/noclip anim/plane shot down scripts).
