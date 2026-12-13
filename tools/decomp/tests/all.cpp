@@ -106,5 +106,6 @@
 #include "a1_r19.h"
 #include "a1_r20.h"
 #include "a1_r35.h"
+#include "a1_r36.h"
 #include "a2_r16.h"
 #include "a2_r17.h"
