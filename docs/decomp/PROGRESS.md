@@ -10768,6 +10768,84 @@
 | BroScr_GetFriendlyChainNode ((self, node): the friendly chain node the actor should use: the chain's nodes by targetname, the first unclaimed one, else -1) | 0x001AA3B0 | script/g_script_a2_r15.cpp | dtest a2_r15, autotest |
 | BroScr_AnimScript_Turret ((self): the turret anim script: the actor's aim weights and blend set by its turret's state, each frame) | 0x001B9340 | script/g_script_a2_r15.cpp | dtest a2_r15, autotest |
 | BroScr_FriendlyMg42TriggerThink ((trigger): a friendly MG42 trigger thread: waits for the trigger, finds the friendly AI nearest the MG42 node and sends it to man the gun) | 0x001BF200 | script/g_script_a2_r15.cpp | dtest a2_r15, autotest |
+| Phys_SphereShapeContact ((sphere, xform, shape, out): the sphere's centre moved by the 4x4 xform and tested against the shape by its vtable's +0x10; with no overlap the closest point goes to out+0x20 and 0 is returned, else the points are refined by Gjk_ClosestPoints (0xb1b40) up to six times and, when the separation is within the radius (+0x1c) and still shrinking, out's two contact points set and 1 returned) | 0x000B26C0 | collision/phys_a2_r16.cpp | dtest a2_r16_sphere, autotest |
+| PhysRagdoll_InitLaunch (this in ecx: the launch state cleared: the flags at +0x470 and +0x478, the floats +0x474 and +0x484 zero, +0x480 the default ([0x83eb9c])) | 0x000B3010 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysRagdoll_FindBodyIndex ((body), this in ecx: the index of body in the ragdoll's bodies (+0x28, count +0x2c), or -1 (ret 4)) | 0x000B30E0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysRagdoll_LinkBodies ((from, to), this in ecx: a D0 constraint made (PhysWorld_AllocConstraintD0 0xb4b90) between body from (the world's static body when -1, 0xb4030) and body to, kept at +0x88[to] and returned (ret 8)) | 0x000B3170 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysRagdoll_GetBodyField134 ((i), this in ecx: body i's float +0x134 on the x87 stack (ret 4)) | 0x000B32C0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysRagdoll_SetBodyField134 ((i, value), this in ecx: body i's float +0x134 set (ret 8)) | 0x000B32E0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysRagdoll_FindAttachedByOwner ((owner), this in ecx: the attached object (+0x410, count +0x464) whose +0x44 is owner, or 0 (ret 4)) | 0x000B3460 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysRagdoll_SetBodiesFlag1 (this in ecx: bit 0 of +0x144 set on every body (+0x28, count +0x2c) there is) | 0x000B3D00 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysRagdoll_ClearBodiesFlag1 (this in ecx: bit 0 of +0x144 cleared on every body there is) | 0x000B3D30 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysRagdoll_SetBodiesField13C ((value), this in ecx: the float +0x13c of every body there is set (ret 4)) | 0x000B3D60 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysRagdoll_SetBodiesField140 ((value), this in ecx: the float +0x140 of every body there is set (ret 4)) | 0x000B3D90 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| CM_World_SetFloat10 ((value): the physics world's ([0x90a87c]) float +0x10 set) | 0x000B4040 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| CM_World_GetFloat10 (the physics world's float +0x10 on the x87 stack) | 0x000B4060 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| CM_GetTraceStart ((&a, &b, &c): the trace settings' +0x14, +0x18 and +0x1c read out (the words CM_SetTraceStart keeps)) | 0x000B40A0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| CM_GetTraceEnd ((&a, &b, &c): the trace settings' +0x20, +0x24 and +0x28 read out (the words CM_SetTraceEnd keeps)) | 0x000B4100 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| CM_QuadTree_GetFloat2C (the world's float +0x2c on the x87 stack (CM_QuadTree_SetFloat2C's)) | 0x000B4150 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_SetStepHooks ((&hooks): the step's begin and end hooks ([0x90a888], [0x90a88c]) set from the two words at hooks) | 0x000B41B0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetBodyCapacity (the body pool's capacity (world +0x1f4)) | 0x000B41D0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetObject1c0Capacity (the 0x1c0 object pool's capacity (+0x1e0)) | 0x000B41E0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPool30Capacity (constraint pool 30's capacity (+0x208)) | 0x000B41F0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPool50Capacity (constraint pool 50's capacity (+0x234)) | 0x000B4200 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPoolF0Capacity (constraint pool F0's capacity (+0x248)) | 0x000B4210 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPool60Capacity (constraint pool 60's capacity (+0x25c)) | 0x000B4220 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPool10Capacity (pool 10's capacity (+0x270)) | 0x000B4230 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPool1B0Capacity (constraint pool 1B0's capacity (+0x284)) | 0x000B4240 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPoolE0Capacity (constraint pool E0's capacity (+0x298)) | 0x000B4250 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPoolD0Capacity (constraint pool D0's capacity (+0x2ac)) | 0x000B4260 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetBodiesFree (the body pool's free slots (capacity +0x1f4 less used +0x1f8)) | 0x000B4270 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetObjects1c0Free (the 0x1c0 object pool's free slots (+0x1e0 less +0x1e4)) | 0x000B4290 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPool30Free (pool 30's free slots (+0x208 less +0x20c)) | 0x000B42B0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPool50Free (pool 50's free slots (+0x234 less +0x238)) | 0x000B42D0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPoolF0Free (pool F0's free slots (+0x248 less +0x24c)) | 0x000B42F0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPool60Free (pool 60's free slots (+0x25c less +0x260)) | 0x000B4310 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPool10Free (pool 10's free slots (+0x270 less +0x274)) | 0x000B4330 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPool1B0Free (pool 1B0's free slots (+0x284 less +0x288)) | 0x000B4350 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPoolE0Free (pool E0's free slots (+0x298 less +0x29c)) | 0x000B4370 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPoolD0Free (pool D0's free slots (+0x2ac less +0x2b0)) | 0x000B4390 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetBodiesUsed (the bodies in use (+0x1f8)) | 0x000B43B0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetObjects1c0Used (the 0x1c0 objects in use (+0x1e4)) | 0x000B43C0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPool30Used (pool 30's entries in use (+0x20c)) | 0x000B43D0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPool50Used (pool 50's entries in use (+0x238)) | 0x000B43E0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPoolF0Used (pool F0's entries in use (+0x24c)) | 0x000B43F0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPool60Used (pool 60's entries in use (+0x260)) | 0x000B4400 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPool10Used (pool 10's entries in use (+0x274)) | 0x000B4410 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPool1B0Used (pool 1B0's entries in use (+0x288)) | 0x000B4420 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPoolE0Used (pool E0's entries in use (+0x29c)) | 0x000B4430 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_GetPoolD0Used (pool D0's entries in use (+0x2b0)) | 0x000B4440 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_CountBodyLinks (every body's link counts (+0x158 and +0x15c; the static body at world +0x40 too) zeroed, then for each pool 30 contact both bodies' +0x15c raised by the larger of its pair slots' +8, and for each constraint of the other pools both bodies' +0x158 counted up) | 0x000B44E0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_AllocConstraintF0 ((a, b): the next free F0 constraint (pool +0x23c) taken, initialised (PhysConstraintF0_Init 0xb5740) and given bodies a and b; returns it (when the pool is full the game writes a and b through a null pointer)) | 0x000B4810 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_FreeConstraint30 ((c): c given back to pool 30 (PhysConstraintPool30_Free 0xb5c00)) | 0x000B48F0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_FreeConstraint50 ((c): c given back to pool 50 (0xb5c90)) | 0x000B4910 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_FreeConstraintF0 ((c): c given back to pool F0 (0xb5d10)) | 0x000B4930 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_FreeConstraint60 ((c): c given back to pool 60 (0xb5da0)) | 0x000B4950 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_FreeLink10 ((c): c given back to pool 10 (PhysConstraintPool10_Free 0xb5e20)) | 0x000B4970 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_FreeConstraintE0 ((c): c given back to pool E0 (0xb5e80)) | 0x000B4990 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_ResetPool30 (pool 30 emptied (a tail jump to CM_Pool30_Reset 0xb5820)) | 0x000B49D0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_ResetPool50 (pool 50 emptied (0xb5880)) | 0x000B49F0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_ResetPoolF0 (pool F0 emptied (0xb58c0)) | 0x000B4A10 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_ResetPool60 (pool 60 emptied (0xb5900)) | 0x000B4A30 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_ResetPool10 (pool 10 emptied (0xb5940)) | 0x000B4A50 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_ResetPoolE0 (pool E0 emptied (0xb5980)) | 0x000B4A70 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_ResetPoolD0 (pool D0 emptied (0xb59c0)) | 0x000B4A90 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_FreeUnownedObjects1c0 (every 0x1c0 object (+0x1d8, count +0x1e4) whose owner (+0x158) is 0 freed (PhysPool1c0_Free 0xb5ae0); the index stays on the slot a free fills) | 0x000B4AB0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_AllocConstraintD0 ((a, b): a D0 constraint for bodies a and b from pool D0 (PhysConstraintPoolD0_Alloc 0xb61f0); returns it) | 0x000B4B90 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_FreeConstraint1B0 ((c): c given back to pool 1B0 (0xb6250)) | 0x000B4BF0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_ResetAllPools (every constraint pool emptied in turn (30, 50, F0, 60, 10, 1B0, E0, D0), then the body pool (+0x1e8) by a tail jump to CM_Pool170_Reset (0xb57e0)) | 0x000B4C10 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_RemoveFrozenConstraints (every constraint of pools 30, 50, F0, 60, 1B0, E0 and D0 that holds a body with bit 0x20 of +0x144 removed by its pool's free (the index stays on the slot a removal fills), then the 0x1c0 object pool (+0x1d4) emptied by a tail jump to CM_Pool1C0_Reset (0xb57a0)) | 0x000B4CB0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_ResetPool1B0 (pool 1B0 emptied (a tail jump to CM_Pool1B0_Reset 0xb61b0)) | 0x000B4FF0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_RemoveBodyConstraints ((body): every constraint of the world ([0x90a87c]) holding the body (at +0 or +4) removed from its pool: seven pools by their free functions, the pool at +0x264 in place (its last used slot moved into the freed one, or every slot reset when it held one)) | 0x000B5010 | collision/phys_a2_r16.cpp | dtest a2_r16_remove, autotest |
+| PhysWorld_RemoveFrozenConstraintsOf ((body): every constraint of the pools between body and a body with bit 0x20 of +0x144 removed by its pool's free) | 0x000B5330 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysConstraintF0_Init (this in ecx: the body-pair slots +0xa4, +0xac, +0xb4, +0xbc, +0xcc, +0xd4, +0xdc and +0xe4 set to -1 (+0xc4 left); returns this) | 0x000B5740 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysConstraintPool10_Free ((item), this in ecx (the pool: +0 items of 16 bytes, +4 used slots, +8 item to slot, +0x10 count): the item's slot given the last used one, or the pool reset (CM_Pool10_Reset 0xb5940) when it held one (ret 4)) | 0x000B5E20 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysConstraintPoolD0_Alloc ((pool, unused, a, b): the next free D0 constraint taken, its pair slots +0xac, +0xb4 and +0xbc set to -1 and given bodies a and b; returns it (when the pool is full the game writes a and b through a null pointer)) | 0x000B61F0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysConstraint_SetLimits ((lo, hi), this in ecx: the limits +0x80 and +0x84 set and the limit mode (+0xa0) 0 (ret 8)) | 0x000B6390 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysConstraint_SetLimit ((value), this in ecx: the single limit +0x88 set and the limit mode (+0xa0) 1 (ret 4)) | 0x000B63C0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysConstraint_ClearState (this in ecx: bit 0 of +0xa4 cleared and +4 zeroed) | 0x000B63E0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysJoint_SetAngle ((angle), this in ecx: its cosine and sine stored at +0x10 and +0x14 (x87, ret 4)) | 0x000B74D0 | collision/phys_a2_r16.cpp | dtest a2_r16_pools, autotest |
+| PhysWorld_Substep ((dt, keep), this in ecx (the world): begin and end hooks ([0x90a888], [0x90a88c]) round each stage; bodies and 0x1c0 objects predicted (0xbc170, 0xc17a0), the world callback (+0xc) run, islands built (0xbd380) and solved (0xc2220) with the largest island step count added to +8, the objects' 64-byte states restored (from +0x1b0 when keep, else +0x40), the contact buffers swapped, the pair tree emptied and each contact whose pair is gone removed (0xb5c00), the others re-added (0xb60b0) (ret 8)) | 0x000BE390 | collision/phys_a2_r16.cpp | dtest a2_r16_step, autotest |
 
 ## Log
 
@@ -11305,3 +11383,4 @@ Small (a1 r16, 2026-12-12): 14 functions 0x148B0-0x6CC50 (hash map and tree inse
 Small (a3 r15, 2026-12-12): 7 functions 0x1E5CE0-0x2DC6F0 (dynamic arrays, vector insert with resume, actor aim/slots, damage feedback, key events, prone check) after Jonathan's OK to switch their stand-ins.
 Fix (a3, 2026-12-12): DynArray_Reserve28 0x1E59F0 gets the X86Resume wrapper its generated code has.
 Small (a2 r15, 2026-12-12): 48 functions 0x75AC0-0x1BF200 (script threads and triggers, HashMap_Insert copies, list inserts, skip lists, shader cache, IK spin evaluate, pair tree insert), new files only; autotest search BADs on 5 HashMap_Insert copies come from the 0xF0000000 view in the test harness (hand cases clean).
+Small (a2 r16, 2026-12-13): 78 physics functions 0xB26C0-0xBE390 (world step and removal, ragdoll fields, pool counts and wrappers, constraints).
