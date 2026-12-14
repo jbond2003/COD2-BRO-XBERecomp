@@ -122,7 +122,7 @@ DT_SUITE(a1_r49) {
             Keep g7(0x922EFC, 4);
             W32(0x922EFC, soup());
             for (int i = 0; i < 16; i++) g_seq.push_back(Pick({0u, soup()}));
-            for (uint32_t g : {0x921D74u, 0x921D78u}) { const uint32_t o = soup(), v = soup(); W32(v, kStand); W32(o, v); W32(g, Pick({0u, o})); }
+            for (uint32_t g : {0x921D74u, 0x921D78u}) { const uint32_t o = g_soup + 0x3F00 + (g & 4) * 2, v = o + 0x10; W32(v, kStand); W32(o, v); W32(g, Pick({0u, o})); }
             DT_CASE(c, base, 004E8A10);
         }
         {

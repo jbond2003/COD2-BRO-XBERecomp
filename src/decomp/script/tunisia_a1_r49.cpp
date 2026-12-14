@@ -754,7 +754,7 @@ void AeThreadFunctor3_ent_i_f_Invoke_TUNISIA(X86Context& c) {
     return Ret(c);  // 004E9436 ret
 }
 
-// Scr_StartThread_ent_str_f_f_TUNISIA (004E9500): (ent, body, arguments...) a thread functor (vtable ?) made with the interface's new (0x922928) holding the body, ent and the arguments, then started through the script interface's 0x92216C (the same code as Scr_StartThread_ent_str_f_f_PROLOGUE, 0x0045B190, of PROLOGUE)
+// Scr_StartThread_ent_str_f_f_TUNISIA (004E9500): (ent, body, arguments...) a thread functor (vtable 0x7FCED8, built by 0x4E9320) made with the interface's new (0x922928) holding the body, ent and the arguments, then started through the script interface's 0x92216C (the same code as Scr_StartThread_ent_str_f_f_PROLOGUE, 0x0045B190, of PROLOGUE)
 void Scr_StartThread_ent_str_f_f_TUNISIA(X86Context& c) {
     uint32_t ua = 0;
     Push(c, 0xFFFFFFFFu);  // 004E9500 push 0xFFFFFFFF
@@ -841,7 +841,7 @@ loc_004E95C9:
     return Ret(c);  // 004E95E8 ret
 }
 
-// Scr_StartThread_ent_str_f_f_TUNISIA_4E95F0 (004E95F0): (ent, body, arguments...) a thread functor (vtable ?) made with the interface's new (0x922928) holding the body, ent and the arguments, then started through the script interface's 0x92216C (the same code as Scr_StartThread_ent_str_f_f_PROLOGUE, 0x0045B190, of PROLOGUE)
+// Scr_StartThread_ent_str_f_f_TUNISIA_4E95F0 (004E95F0): (ent, body, arguments...) a thread functor (vtable 0x7FCEF0, built by 0x4E9440) made with the interface's new (0x922928) holding the body, ent and the arguments, then started through the script interface's 0x92216C (the same code as Scr_StartThread_ent_str_f_f_PROLOGUE, 0x0045B190, of PROLOGUE)
 void Scr_StartThread_ent_str_f_f_TUNISIA_4E95F0(X86Context& c) {
     uint32_t ua = 0;
     Push(c, 0xFFFFFFFFu);  // 004E95F0 push 0xFFFFFFFF
