@@ -134,3 +134,4 @@
 #include "a1_r51.h"
 #include "a1_r52.h"
 #include "a1_r53.h"
+#include "a1_r54.h"
