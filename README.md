@@ -1,6 +1,14 @@
 # Call of Duty 2: Big Red One - XBE Recomp
 
-## Currently working on my own decompilation project, at 3,800 functions currently.
+## Decompilation progress
+
+I'm also working on my own decompilation of the game's code. As of December 2026, **12,448 functions** are decompiled
+into C++, each checked to behave exactly like the original:
+
+- **Engine:** about 11,700 functions. Every small engine function is done; what remains is mostly large functions.
+- **Mission scripts:** 735 of about 5,300, covering Prologue and Oran so far.
+
+The work is on the `testing` branch, in `src/decomp`.
 
 [![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/2062-call-of-duty-2-big-red-one/)
 
