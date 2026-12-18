@@ -2,11 +2,11 @@
 
 ## Decompilation progress
 
-I'm also working on my own decompilation of the game's code. As of December 2026, **12,448 functions** are decompiled
-into C++, each checked to behave exactly like the original:
+I'm also working on my own decompilation of the game's code. As of 18 December 2026, **13,675 functions** are
+decompiled into C++, each checked to behave exactly like the original:
 
-- **Engine:** about 11,700 functions. Every small engine function is done; what remains is mostly large functions.
-- **Mission scripts:** 735 of about 5,300, covering Prologue and Oran so far.
+- **Engine:** 11,713 functions. Every small engine function is done; what remains is mostly large functions.
+- **Mission scripts:** 1,962 of 8,056, with a part of every one of the 14 missions done.
 
 The work is on the `testing` branch, in `src/decomp`.
 
