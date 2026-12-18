@@ -145,3 +145,4 @@
 #include "a2_r25.h"
 #include "a1_r61.h"
 #include "a1_r62.h"
+#include "a2_r26.h"
