@@ -142,6 +142,8 @@
 #include "a1_r59.h"
 #include "a1_r60.h"
 #include "a2_r24.h"
+#include "a2_r25.h"
 #include "a1_r61.h"
 #include "a1_r62.h"
 #include "a1_r63.h"
+#include "a2_r26.h"
