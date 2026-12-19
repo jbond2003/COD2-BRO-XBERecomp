@@ -154,3 +154,4 @@
 #include "a1_r65.h"
 #include "a1_r66.h"
 #include "a1_r67.h"
+#include "a2_r30.h"
