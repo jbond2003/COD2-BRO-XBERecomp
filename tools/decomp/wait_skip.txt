@@ -1,0 +1,1 @@
+# Mission script functions that reach a script wait: run once in the play check, unchecked (see check_run.sh).

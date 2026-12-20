@@ -6,3 +6,4 @@ tools/decomp/tests/standins.h merge=union
 tools/decomp/tests/all.cpp merge=union
 docs/decomp/LARGE.md merge=union
 docs/decomp/batch-*.md merge=union
+tools/decomp/wait_skip.txt merge=union
