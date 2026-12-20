@@ -171,5 +171,6 @@
 #include "a1_r75.h"
 #include "a1_r76.h"
 #include "a2_r37.h"
+#include "a1_r77.h"
 #include "a2_r38.h"
 #include "a2_r39.h"
