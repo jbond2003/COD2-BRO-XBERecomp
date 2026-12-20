@@ -147,14 +147,23 @@ inline void (*g_check)(X86Context& ctx, uint8_t* base, uint32_t addr, GuestFn or
 
 }  // namespace decomp
 
+// A jump to a C++ catch continuation unwinds to the frame that holds the resume esp and goes on there, as the
+// recompiled functions that set up an exception frame do (X86Resume): every decompiled function does the same, so a
+// resume into its frame is not caught one caller too high. A frame that does not hold the resume esp passes it on.
 // DECOMP_FUNC(0027BD90) { ... }: the decompiled function in place of the recompiled one at that address; the body
 // gets the guest thread as ctx and ends with its return (ReturnCdecl)
 #define DECOMP_FUNC(addr)                                                                               \
     X86_EXTERN_FUNC(__imp__sub_##addr);                                                                 \
     static void decomp_##addr(X86Context& ctx);                                                         \
-    static void decomp_run_##addr(X86Context& ctx, uint8_t*) {                                          \
+    static void decomp_run_##addr(X86Context& ctx, uint8_t* base) {                                     \
         decomp::Entry entry(ctx);                                                                       \
-        decomp_##addr(ctx);                                                                             \
+        const uint32_t x86_frame = ctx.esp;                                                             \
+        try {                                                                                           \
+            decomp_##addr(ctx);                                                                         \
+        } catch (const X86Resume& r) {                                                                  \
+            if (r.esp >= x86_frame) throw;                                                              \
+            x86_resume(ctx, base, r);                                                                   \
+        }                                                                                               \
     }                                                                                                   \
     X86_FUNC(sub_##addr) {                                                                              \
         if (decomp::Off()) return __imp__sub_##addr(ctx, base);                                         \
