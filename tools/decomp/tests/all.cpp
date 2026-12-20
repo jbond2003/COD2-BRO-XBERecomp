@@ -159,3 +159,4 @@
 #include "a2_r31.h"
 #include "a1_r69.h"
 #include "a1_r70.h"
+#include "a2_r32.h"
