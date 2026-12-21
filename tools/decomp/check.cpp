@@ -251,6 +251,10 @@ void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn origin
         if (!d.by_original) continue;
         std::memcpy(d.after_original, g_base + d.page, mem::kPage);
         std::memcpy(g_base + d.page, d.before, mem::kPage);
+        // the second view of physical memory too: a test child has its own copy of each view (Privatize), so putting
+        // back one view would leave the other with the original's writes
+        if (Physical(d.page))
+            std::memcpy(g_base + d.page - mem::kContiguousBase + mem::kWriteCombineBase, d.before, mem::kPage);
         SetPage(d.page, false);
     }
     ctx = before;
