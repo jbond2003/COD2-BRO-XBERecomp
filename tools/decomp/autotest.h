@@ -744,6 +744,31 @@ inline void Privatize() {
     std::memcpy(w, copy.data(), mem::kPhysicalSize);
 }
 
+// a compare child: physical memory one shared copy again, seen through both views as in the game and the
+// hand-written cases. Privatize gave each view its own private copy (so children never write the parent's memory),
+// and then a write through one view is not seen through the other: an input written through one view, put back by the
+// checker from the other, reached the second run changed. The child's copy is made from the contiguous view (both
+// views are equal at the fork: only children write) and mapped shared at both views, so the checker's put-back of a
+// page restores what either view reads, for both runs
+inline void Remirror() {
+    uint8_t* p = mem::Base() + mem::kContiguousBase;
+    uint8_t* w = mem::Base() + mem::kWriteCombineBase;
+    const int fd = memfd_create("at_physical", 0);
+    if (fd < 0 || ftruncate(fd, mem::kPhysicalSize) != 0) {
+        std::fprintf(stderr, "DAUTO physical memory not remirrored\n");
+        _exit(kOther);
+    }
+    for (size_t o = 0; o < mem::kPhysicalSize;) {
+        const ssize_t n = pwrite(fd, p + o, mem::kPhysicalSize - o, off_t(o));
+        if (n <= 0) _exit(kOther);
+        o += size_t(n);
+    }
+    if (mmap(p, mem::kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED ||
+        mmap(w, mem::kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED)
+        _exit(kOther);
+    close(fd);
+}
+
 inline void Compare(const Fn& f, const std::vector<Input>& cases, const X86Context& live, uint8_t* base, uint32_t* st,
                     uint32_t& crashed) {
     std::memset(g_sh->cov, 0, size_t(f.ndirs));
@@ -756,6 +781,7 @@ inline void Compare(const Fn& f, const std::vector<Input>& cases, const X86Conte
         if (pid == 0) {
             signal(SIGALRM, SIG_DFL);
             alarm(10);
+            Remirror();
             X86Context c;
             Apply(cases[k], c, live);
             g_cov = g_sh->cov;
