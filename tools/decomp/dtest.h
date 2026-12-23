@@ -41,6 +41,9 @@ inline void WF(uint32_t a, float v) { W32(a, Bits(v)); }
 // eax results of the case's stand-in calls in turn (the n-th call of either run gets g_seq[n]; after the list,
 // g_force or made-up), for a function that tests one callee's result and then another's. Cleared by Reset.
 inline std::vector<uint32_t> g_seq;
+// time stamp counter values of the case: the original's n-th rdtsc gets g_clock[n] (after the list, the real clock),
+// and the decomp's run is always given what the original's read (check.cpp). Cleared by Reset.
+inline std::vector<uint64_t> g_clock;
 // scratch guest memory, made once (1 MB), handed out in blocks; Reset at the start of each case
 inline uint32_t g_scratch = 0, g_next = 0;
 constexpr uint32_t kScratch = 0x100000;
@@ -54,6 +57,7 @@ inline void Reset() {
     g_next = g_scratch + 0x1000;  // the first page is the stand-in log
     W32(g_scratch, g_scratch + 8);
     g_seq.clear();
+    g_clock.clear();
     g_soup = 0;
     g_end_after = 0;
 }
@@ -234,6 +238,11 @@ inline void Frame(X86Context& c, const X86Context& live, std::initializer_list<u
 
 }  // namespace dt
 
+extern "C" bool DTestClock(size_t n, uint64_t& t) {
+    if (n >= dt::g_clock.size()) return false;
+    t = dt::g_clock[n];
+    return true;
+}
 extern "C" bool DTestStandIn(X86Context& ctx, uint32_t addr) {
     if (!dt::g_stand || addr == dt::g_testing || (!dt::g_stand_decomp && !dt::StandD().count(addr))) return false;
     auto it = dt::DStand().find(addr);

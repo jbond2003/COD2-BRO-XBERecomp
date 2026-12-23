@@ -217,6 +217,15 @@ void Report(uint32_t addr, const Stats& s) {
 // a made-up case's stand-in for a callee that never returns (STANDIN_NORET in tools/decomp/dtest.h) ends the run there:
 // both runs are compared as they stand at that call
 struct DTestEnd {};
+
+// The time stamp counter (rdtsc) during a check. The original's run records each value it reads and the decomp's run is
+// given the same values in the same order, so a function that reads the clock can be compared. A decomp that reads the
+// clock more or fewer times than the original is reported as a difference. Made-up cases may supply the values
+// (DTestClock, dt::g_clock in dtest.h). Outside a check, and on other threads, the clock is the real one.
+// link: -Wl,--wrap=_Z9x86_rdtscv
+std::vector<uint64_t> g_clock;
+size_t g_clock_reads = 0;
+
 extern "C" [[noreturn]] void DTestNoReturn() { throw DTestEnd{}; }
 
 void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn original, decomp::GuestFn run) {
@@ -239,6 +248,8 @@ void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn origin
     g_owner = pthread_self();
     const X86Context before = ctx;
 
+    g_clock.clear();
+    g_clock_reads = 0;
     g_phase = 1;
     ProtectAll();
     try {
@@ -280,6 +291,7 @@ void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn origin
     reg("ebp", after_original.ebp, ctx.ebp);
     reg("esp", after_original.esp, ctx.esp);
     reg("x87 top", after_original.top, ctx.top);
+    if (g_clock_reads != g_clock.size()) note("clock reads orig %zu decomp %zu", g_clock.size(), g_clock_reads);
     if (after_original.top == ctx.top && ctx.top != before.top) {
         for (uint32_t i = ctx.top; i != before.top; i = (i + 1) & 7)
             if (!SameDouble(after_original.st[i], ctx.st[i])) note("x87 st%u orig %a decomp %a", (i - ctx.top) & 7, after_original.st[i], ctx.st[i]);
@@ -428,6 +440,22 @@ bool DTestHook(X86Context& ctx, uint8_t* base, uint32_t addr) {
     return false;
 }
 }  // namespace
+
+// a made-up case's value for the original's n-th clock read (dtest.h); absent in a play harness
+extern "C" bool DTestClock(size_t n, uint64_t& t) __attribute__((weak));
+uint64_t __real__Z9x86_rdtscv() __asm__("__real__Z9x86_rdtscv");
+uint64_t WrapRdtsc() __asm__("__wrap__Z9x86_rdtscv");
+uint64_t WrapRdtsc() {
+    uint64_t t;
+    if (!t_in_check || g_phase == 0) return __real__Z9x86_rdtscv();
+    if (g_phase == 1) {
+        if (!DTestClock || !DTestClock(g_clock.size(), t)) t = __real__Z9x86_rdtscv();
+        g_clock.push_back(t);
+        return t;
+    }
+    const size_t n = g_clock_reads++;
+    return n < g_clock.size() ? g_clock[n] : __real__Z9x86_rdtscv();
+}
 
 // one made-up case: the original and the decomp run from the same state and are compared (always sampled)
 extern "C" void DTestCheck(X86Context& ctx, uint8_t* base, uint32_t id, decomp::GuestFn original, decomp::GuestFn run) {
