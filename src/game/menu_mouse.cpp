@@ -2811,7 +2811,7 @@ X86_FUNC(sub_0030F900) {
 // mission's titles) comes from one place, 0x23F75A, which has just measured it: its width is in that frame, 0x18
 // above where its stack was before the eight arguments. One that begins at the frame's left keeps its distance from
 // the screen's left side on a picture of another shape than 16:9 (src/game/ultrawide.cpp).
-X86_EXTERN_FUNC(__imp__sub_000661C0);
+X86_EXTERN_FUNC(decomp_sub_000661C0);
 X86_FUNC(sub_000661C0) {
     constexpr uint32_t kGameLine = 0x23F75F, kLineWidth = 4 + 0x20 + 0x18;
     if (R32(ctx.esp) == kGameLine && !g_hud_draw && game::WideFactor() != 1 && HudInPlay()) {
@@ -2820,7 +2820,7 @@ X86_FUNC(sub_000661C0) {
         if (std::isfinite(x) && width > 0 && width <= 640)
             kernel::G<float>(ctx.esp + 0xC) = x + game::WideLineShift(x, x + float(width));
     }
-    __imp__sub_000661C0(ctx, base);
+    decomp_sub_000661C0(ctx, base);
 }
 
 // a text widget's draw (ecx widget)

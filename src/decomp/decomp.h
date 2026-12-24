@@ -152,7 +152,7 @@ inline void (*g_check)(X86Context& ctx, uint8_t* base, uint32_t addr, GuestFn or
 // resume into its frame is not caught one caller too high. A frame that does not hold the resume esp passes it on.
 // DECOMP_FUNC(0027BD90) { ... }: the decompiled function in place of the recompiled one at that address; the body
 // gets the guest thread as ctx and ends with its return (ReturnCdecl)
-#define DECOMP_FUNC(addr)                                                                               \
+#define DECOMP_FUNC_AS(name, addr)                                                                               \
     X86_EXTERN_FUNC(__imp__sub_##addr);                                                                 \
     static void decomp_##addr(X86Context& ctx);                                                         \
     static void decomp_run_##addr(X86Context& ctx, uint8_t* base) {                                     \
@@ -165,9 +165,15 @@ inline void (*g_check)(X86Context& ctx, uint8_t* base, uint32_t addr, GuestFn or
             x86_resume(ctx, base, r);                                                                   \
         }                                                                                               \
     }                                                                                                   \
-    X86_FUNC(sub_##addr) {                                                                              \
+    X86_FUNC(name) {                                                                                    \
         if (decomp::Off()) return __imp__sub_##addr(ctx, base);                                         \
         if (decomp::g_check) return decomp::g_check(ctx, base, 0x##addr, __imp__sub_##addr, decomp_run_##addr); \
         decomp_run_##addr(ctx, base);                                                                   \
     }                                                                                                   \
     static void decomp_##addr(X86Context& ctx)
+#define DECOMP_FUNC(addr) DECOMP_FUNC_AS(sub_##addr, addr)
+
+// DECOMP_HOOKED_FUNC(000661C0) { ... }: the same for a function whose address one of the port's own functions sits on
+// (src/game, X86_FUNC(sub_000661C0)): the decomp is decomp_sub_000661C0, which that function declares with
+// X86_EXTERN_FUNC and calls where it called __imp__sub_000661C0
+#define DECOMP_HOOKED_FUNC(addr) DECOMP_FUNC_AS(decomp_sub_##addr, addr)

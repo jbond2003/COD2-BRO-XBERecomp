@@ -11,6 +11,8 @@
    - `Arg`, `ArgF`: the arguments the game passed in
    - `GuestArray`: a few values the game reads through a pointer (it moves esp: read stack arguments with `Arg` before making one)
    - `DECOMP_FUNC(address)`: puts the function in place of the translated one
+     (`DECOMP_HOOKED_FUNC(address)` when one of the port's own functions in `src/game` sits on that address: that
+     function calls `decomp_sub_<address>` where it called the original)
 5. **Check it in the game** with the checker (below): every decompiled function, run side by side with the original
    on the same game state while the game plays. A function the play does not reach, or a branch it does not reach,
    gets a test of its own: both versions run on made-up inputs and their results compared.

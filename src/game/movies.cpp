@@ -25,7 +25,7 @@
 
 X86_EXTERN_FUNC(__imp__sub_000CE210);
 X86_EXTERN_FUNC(__imp__sub_00332230);
-X86_EXTERN_FUNC(__imp__sub_0006AAE0);
+X86_EXTERN_FUNC(decomp_sub_0006AAE0);
 
 namespace {
 constexpr uint32_t kBackBufferTexture = 0x902D50;  // engine texture: +0x1C pitch, +0x20 bits, +0x30 D3D surface
@@ -102,7 +102,7 @@ X86_FUNC(sub_00332230) {
 // () -> the engine texture over the current back buffer, the decode's target with +0x74 set: ours in turn instead for
 // a movie behind a menu, once the GPU is done with it
 X86_FUNC(sub_0006AAE0) {
-    if (!g_menu_decode) return __imp__sub_0006AAE0(ctx, base);
+    if (!g_menu_decode) return decomp_sub_0006AAE0(ctx, base);
     const Picture& p = g_pics[g_turn];
     g_turn ^= 1;
     kernel::CallGuest(ctx, kBlockUntilNotBusy, {p.surface});
