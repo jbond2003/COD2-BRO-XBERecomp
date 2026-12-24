@@ -2,10 +2,10 @@
 
 ## Decompilation progress
 
-I'm also working on my own decompilation of the game's code. As of 22 December 2026, **19,750 functions** are
+I'm also working on my own decompilation of the game's code. As of 24 December 2026, **19,795 functions** are
 decompiled into C++, each checked to behave exactly like the original:
 
-- **Engine:** 11,714 functions. Every small engine function is done; what remains is mostly large functions.
+- **Engine:** 11,759 functions. Every small engine function is done; what remains is mostly large functions.
 - **Mission scripts:** 8,036 of 8,056. All 14 missions are done; the 20 left over are not real functions.
 
 The work is on the `testing` branch, in `src/decomp`.
