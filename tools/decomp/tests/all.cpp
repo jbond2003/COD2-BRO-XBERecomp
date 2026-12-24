@@ -192,3 +192,6 @@
 #include "a2_r48.h"
 #include "a2_r49.h"
 #include "a2_r50.h"
+#include "a2_r51.h"
+// the host functions stood in by STANDIN_HOST (standins.h)
+// link: -Wl,--wrap=sub_003C63CD -Wl,--wrap=sub_003C7636 -Wl,--wrap=sub_003C7687 -Wl,--wrap=sub_003C76DB -Wl,--wrap=sub_003C7753 -Wl,--wrap=sub_003C77CF -Wl,--wrap=sub_003C77EF -Wl,--wrap=sub_003C780B -Wl,--wrap=sub_003C83B5 -Wl,--wrap=sub_003C8435 -Wl,--wrap=sub_003C8A8D -Wl,--wrap=sub_003C8AA9 -Wl,--wrap=sub_003C92BB -Wl,--wrap=sub_003C92DF -Wl,--wrap=sub_003C955D -Wl,--wrap=sub_003E51F0 -Wl,--wrap=sub_003E5720 -Wl,--wrap=sub_003E6720 -Wl,--wrap=sub_003E75E0 -Wl,--wrap=sub_003E80F0 -Wl,--wrap=sub_003E89F0

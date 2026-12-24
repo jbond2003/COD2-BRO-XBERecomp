@@ -747,8 +747,8 @@ STANDIN_D(0006A900, 0)
 STANDIN_D(0006B7E0, 0)
 STANDIN_D(0006EEA0, 0)
 STANDIN_D(00075280, 0)
-STANDIN(00093950, 0)
-STANDIN(000939B0, 0)
+STANDIN_D(00093950, 0)
+STANDIN_D(000939B0, 0)
 STANDIN_D(0011D5E0, 4)
 STANDIN(001E76AA, 0x0C)
 STANDIN_D(002B6DE0, 0x0C)
@@ -1275,7 +1275,7 @@ STANDIN_D(004B2AC0, 4)
 STANDIN(0016E760, 0)
 STANDIN_D(0012A500, 0)
 STANDIN_D(0012BCF0, 0)
-STANDIN(0009D5B0, 0)
+STANDIN_D(0009D5B0, 0)
 STANDIN_D(0009D200, 0)
 STANDIN_D(000760C0, 0)
 STANDIN_D(000760A0, 0)
@@ -2501,7 +2501,7 @@ STANDIN_D(00072B10, 0x0)
 STANDIN_D(00075AC0, 0xC)
 STANDIN_D(00076360, 0x0)
 STANDIN_D(00078890, 0x0)
-STANDIN(0007AF70, 0x0)
+STANDIN_D(0007AF70, 0x0)
 STANDIN_D(0007B810, 0x0)
 STANDIN_NORET_D(00135030)  // never returns
 STANDIN_NORET(00153420)  // never returns
@@ -2528,7 +2528,7 @@ STANDIN_D(0045D6E0, 0x0)
 STANDIN_D(0045E5D0, 0xC)
 STANDIN_NORET_D(0045EB70)  // never returns
 STANDIN_D(00064040, 0x0)
-STANDIN(00064300, 0x0)
+STANDIN_D(00064300, 0x0)
 STANDIN_D(00066760, 0x0)
 STANDIN_D(0007B220, 0x0)
 STANDIN_D(0007B250, 0x0)
@@ -2645,9 +2645,9 @@ STANDIN_D(000569C0, 0x10)
 STANDIN_D(00057620, 0x0)
 STANDIN_D(000C3500, 0x0)
 STANDIN_D(000C35A0, 0x0)
-STANDIN(000C3850, 0x0)
+STANDIN_D(000C3850, 0x0)
 STANDIN_D(000C72F0, 0x0)
-STANDIN(000CBCE0, 0x10)
+STANDIN_D(000CBCE0, 0x10)
 STANDIN_D(000D0C40, 0x0)
 STANDIN(000D35B3, 0x8)
 STANDIN(000D3ED4, 0x8)
@@ -2966,7 +2966,7 @@ STANDIN_D(00066DA0, 0x0)
 STANDIN_D(00067250, 0x0)
 STANDIN_D(00067470, 0x0)
 STANDIN_D(000674B0, 0x0)
-STANDIN(000C3D00, 0x0)
+STANDIN_D(000C3D00, 0x0)
 STANDIN_D(000C5990, 0x0)
 STANDIN_D(000C59B0, 0x0)
 STANDIN_D(000CBC10, 0x0)
@@ -6226,3 +6226,91 @@ STANDIN_D(0073A940, 0x0)
 STANDIN_D(0073AC50, 0x0)
 STANDIN_D(0073B100, 0x0)
 STANDIN_D(0073B170, 0x0)
+STANDIN_D(0001B930, 0x0)
+STANDIN_D(00046CA0, 0x0)
+STANDIN_D(000BFF80, 0x4)
+STANDIN_D(000C37F0, 0x0)
+STANDIN(000C3830, 0x0)
+STANDIN_D(000C3B40, 0x0)
+STANDIN_D(000C58B0, 0x0)
+STANDIN_D(000C6390, 0x0)
+STANDIN_D(000C63A0, 0x0)
+STANDIN_D(000C64D0, 0x0)
+STANDIN_D(000C6710, 0x0)
+STANDIN(000C68D0, 0x0)
+STANDIN_D(000C7020, 0x8)
+STANDIN_D(000C7220, 0x4)
+STANDIN_D(000C7490, 0x0)
+STANDIN_D(000C8250, 0x0)
+STANDIN_D(000C8300, 0x0)
+STANDIN_D(000C8320, 0x0)
+STANDIN_D(000C8380, 0x0)
+STANDIN_D(000C84B0, 0x0)
+STANDIN_D(000C8DE0, 0x0)
+STANDIN(000CA910, 0x0)
+STANDIN_D(000CAED0, 0x0)
+STANDIN_D(000CB0F0, 0x0)
+STANDIN_D(000CB390, 0x0)
+STANDIN_D(000CB510, 0x0)
+STANDIN_D(000CB580, 0x0)
+STANDIN_D(000CF120, 0x0)
+STANDIN(001E763A, 0x10)
+STANDIN_D(001F114F, 0x0)
+STANDIN_D(001F11B0, 0x10)
+STANDIN(003ABF60, 0xC)
+STANDIN(003C6436, 0x10)
+STANDIN(003C643B, 0xC)
+STANDIN(003C845A, 0x8)
+STANDIN(003C8AC9, 0x8)
+STANDIN(003F99FE, 0xC)
+// STANDIN_OUT(addr, pop, i): a STANDIN that also fills the word its i-th stack argument (from 1) points at with
+// dt::g_out, when that is not 0: a callee whose caller goes on with the object it made
+namespace dt {
+inline uint32_t g_out = 0;
+}
+#define STANDIN_OUT(addr, pop, i)                                                  \
+    X86_EXTERN_FUNC(__imp__sub_##addr);                                            \
+    X86_FUNC(sub_##addr) {                                                         \
+        if (!dt::g_stand || dt::g_testing == 0x##addr) return __imp__sub_##addr(ctx, base); \
+        dt::Log(ctx, 0x##addr);                                                    \
+        if (dt::g_out) dt::W32(dt::R32(ctx.esp + 4 * (i)), dt::g_out);             \
+        ctx.esp += 4 + (pop);                                                      \
+    }
+STANDIN_OUT(003C7A83, 0xC, 3)
+// STANDIN_HOST(addr, pop): a stand-in for a callee the host provides (DirectSound and D3D in sdk/runtime/xdk; a
+// STANDIN_D line of such an address does nothing, as no decomp of it runs through the checker): its symbol is
+// taken, so the linker sends every call to __wrap_sub_ADDR instead, with -Wl,--wrap=sub_ADDR for each on the link line
+// (the "// link:" line of all.cpp: build.sh reads it from the test file only, so a smaller test file needs the same line;
+// for autotest.py give them in CXX). Without the flags everything still links, with the host's own functions
+// (dt::HostStoodIn() says so, and a suite that needs these must not run then).
+#define STANDIN_HOST(addr, pop)                                                    \
+    extern "C" __attribute__((weak)) void __real_sub_##addr(X86Context&, uint8_t*); \
+    X86_FUNC(__wrap_sub_##addr) {                                                  \
+        if (!dt::g_stand || dt::g_testing == 0x##addr) return __real_sub_##addr(ctx, base); \
+        dt::Log(ctx, 0x##addr);                                                    \
+        ctx.esp += 4 + (pop);                                                      \
+    }
+STANDIN_HOST(003C63CD, 0x0)
+STANDIN_HOST(003C7636, 0x14)
+STANDIN_HOST(003C7687, 0x8)
+STANDIN_HOST(003C76DB, 0x8)
+STANDIN_HOST(003C7753, 0x10)
+STANDIN_HOST(003C77CF, 0xC)
+STANDIN_HOST(003C77EF, 0x8)
+STANDIN_HOST(003C780B, 0x8)
+STANDIN_HOST(003C83B5, 0x8)
+STANDIN_HOST(003C8435, 0xC)
+STANDIN_HOST(003C8A8D, 0x8)
+STANDIN_HOST(003C8AA9, 0xC)
+STANDIN_HOST(003C92BB, 0x10)
+STANDIN_HOST(003C92DF, 0xC)
+STANDIN_HOST(003C955D, 0xC)
+STANDIN_HOST(003E51F0, 0x4)
+STANDIN_HOST(003E5720, 0x4)
+STANDIN_HOST(003E6720, 0x0)
+STANDIN_HOST(003E75E0, 0xC)
+STANDIN_HOST(003E80F0, 0x4)
+STANDIN_HOST(003E89F0, 0x0)
+namespace dt {
+inline bool HostStoodIn() { return __real_sub_003C955D != nullptr; }
+}
