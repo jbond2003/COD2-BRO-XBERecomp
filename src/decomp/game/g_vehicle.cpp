@@ -8393,7 +8393,7 @@ DECOMP_FUNC(00225BC0) { decomp::Vehicle_GetSpeedFactor(ctx); }
 DECOMP_FUNC(0022EBD0) { decomp::Vehicle_UpdateThenTick(ctx); }
 DECOMP_FUNC(00248A70) { decomp::Vehicle_GetDefTable(ctx); }
 DECOMP_FUNC(00248B50) { decomp::Vehicle_GetHandle950230(ctx); }
-DECOMP_HOOKED_FUNC(00248B60) { decomp::Vehicle_ClearHandles(ctx); }
+DECOMP_FUNC(00248B60) { decomp::Vehicle_ClearHandles(ctx); }
 DECOMP_FUNC(00248C30) { decomp::Vehicle_GetDef95C0B0(ctx); }
 DECOMP_FUNC(00248EC0) { decomp::Vehicle_GetPartPtr(ctx); }
 DECOMP_FUNC(00248F40) { decomp::Vehicle_ClearByte01(ctx); }

@@ -61,9 +61,6 @@ Each mod is a folder of its own in `mods`, beside the exe:
 - `mods\<mod>\weapons\<weapon>.txt` changes a weapon. Write only the settings you change, one a line, such as
   `fireTime 0.1`. They are read each time a mission loads.
 - `mods\<mod>\textures\` holds textures, named as Texture Dumping names them.
-- `mods\<mod>\missions\<mission>.txt` brings weapons of other missions into a mission. `swap thompson mg30cal` gives the
-  player the M1919 wherever the mission gives a Thompson. `weapon mg30cal` only makes it available. The missions are
-  named as their folders in `sp`: `prologue`, `oran`, `gela` and so on. This is read when the game starts.
 
 Load a mission once and `originals\weapons` gets a file for each of its weapons with every setting, to copy from. Mods
 load in the order of their names, and the last one wins. The log in `logs` says which files were read and which lines
@@ -105,6 +102,7 @@ Made from the "World" disc (title ID 41560051, version 1). Other builds are not 
 
 - **Cheats:** press F10, open the Cheats tab and type `brooklyn`. They can break missions.
 - **Console:** the `~` key. Type `help`. Cheat commands need `sv_cheats 1` first.
+  `give mp44` puts a weapon in your hands in any mission, `give all` gives every one, and `give` lists the names.
 - **Every mission unlocked:** name a profile `thereisacow1337`.
 
 </details>

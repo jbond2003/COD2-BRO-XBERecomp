@@ -30,6 +30,7 @@
 
 #include "app/app.h"
 #include "common/cheats.h"
+#include "mission_weapons.h"
 #include "common/console.h"
 #include "common/menu_state.h"
 #include "common/options.h"
@@ -347,15 +348,17 @@ bool Hold(const std::string& line) {
     return true;
 }
 
-bool PlayerInMission() {
+uint32_t Player() {  // his entity, 0 out of a mission
     constexpr uint32_t kEntities = 0x97A968, kEntityCount = 0x540;
-    if (R32(kFrontEnd)) return false;
+    if (R32(kFrontEnd)) return 0;
     for (uint32_t i = 0; i < kEntityCount; i++) {
         uint32_t ent = R32(kEntities + i * 8);
-        if (ent && R32(ent + 0x23C)) return true;
+        if (ent && R32(ent + 0x23C)) return ent;
     }
-    return false;
+    return 0;
 }
+
+bool PlayerInMission() { return Player() != 0; }
 
 void Names() {
     std::vector<std::string> names = {"clear", "cmdlist", "cvarlist", "help"};
@@ -404,6 +407,39 @@ bool Locked(const std::string& first, const std::string& rest) {
     return (var || !later.name.empty()) && ((flags & kCheatVariable) || name.rfind("g_", 0) == 0);
 }
 
+// give all, health, ammo, or a weapon by name. The game's own give hands out whatever the mission has loaded, whatever is
+// asked for, so it is not used
+void Give(X86Context& ctx, const std::string& what) {
+    const std::string word = Lower(what);
+    const mission_weapons::Weapon* weapon = mission_weapons::Find(word);
+    if (!weapon && word != "all" && word != "health" && word != "ammo") {
+        if (!word.empty()) console::Print("    There is no weapon \"" + what + "\".");
+        console::Print("    give all, give health, give ammo, or give and one of these:");
+        for (const auto& [name, title] : mission_weapons::All())
+            console::Print("    " + std::string(name) + std::string(20 - std::min<size_t>(19, std::strlen(name)), ' ') + title);
+        return;
+    }
+    const uint32_t player = Player();
+    if (!player) {
+        Hold("give " + what);
+        return;
+    }
+    constexpr uint32_t kHealth = 0x350, kMostHealth = 0x950CEC;
+    if (int32_t(R32(player + kHealth)) <= 0) return;  // dead
+    if (weapon) {
+        if (!mission_weapons::Give(ctx, player, *weapon)) console::Print("    This mission has no hand held weapons.");
+        return;
+    }
+    if ((word == "health" || word == "all") && int32_t(R32(kMostHealth)) > 0) {
+        kernel::W32(player + kHealth, R32(kMostHealth));
+        kernel::W32(R32(player + 0x23C) + 0x108, R32(kMostHealth));
+    }
+    if (word == "ammo") mission_weapons::FillAmmo(ctx, player);
+    if (word != "all") return;
+    const int count = mission_weapons::GiveAll(ctx, player);
+    console::Print("    " + std::to_string(count) + " weapons. The next weapon key goes through them; give and a name picks one.");
+}
+
 void Run(X86Context& ctx, std::string line);
 
 // a typed line: its commands, apart at each ; outside quotes
@@ -437,6 +473,7 @@ void Run(X86Context& ctx, std::string line) {
                        "    Tab completes a name, Up and Down bring back earlier lines, Page Up and Page Down scroll.\n"
                        "    Cheat commands and variables (god, noclip, notarget, ufo, give, timescale ...) need the\n"
                        "    cheats password, typed here or in the F10 panel.\n"
+                       "    give and a weapon's name puts it in your hands, give all gives every one, give lists them.\n"
                        "    In the menus, a line that needs a mission is held and runs when one starts.\n"
                        "    The port's own settings are variables too: cg_fov, cg_drawFPS, cg_drawHud,\n"
                        "    cg_viewDistance, cg_bodiesStay, com_maxfps, r_gamma, sensitivity ... (cvarlist marks them).");
@@ -482,6 +519,7 @@ void Run(X86Context& ctx, std::string line) {
         console::Print("    Cheats are locked: type sv_cheats 1.");
         return;
     }
+    if (first == "give") return Give(ctx, rest);
     // what the engine would have said about it
     {
         bool command = RegisteredCommand(first);

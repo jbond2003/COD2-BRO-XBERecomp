@@ -2,7 +2,6 @@
 //
 //   mods\<mod>\weapons\<weapon>.txt   lines of a setting and its value ("fireTime 0.1"): only those change
 //   mods\<mod>\textures\              images named as the texture dump names them, as in textures\replacement
-//   mods\<mod>\missions\<mission>.txt  weapons brought into a mission from another (mission_weapons.cpp)
 //   originals\weapons\                every weapon the game has loaded, written here to copy from; never read
 //                                     (not under mods\, whose changes make the textures load again)
 //

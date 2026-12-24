@@ -1,8 +1,5 @@
-// Weapons in missions that do not have them, from the mods folder (mods.cpp):
-//
-//   mods\<mod>\missions\<mission>.txt     the mission's folder in the game's files: prologue, oran, gela ...
-//     weapon mg30cal                      the weapon is there for the mission to use
-//     swap thompson mg30cal               and the player gets it wherever the mission gives a thompson
+// Every hand held weapon in every mission, for the console's give (console.cpp): a mission of the original game has only
+// the weapons it uses.
 //
 // A weapon is four things. In the main pack of each mission that has it (<mission>.cod) are its settings, text (the item
 // .cfgstr: a table "WEAPONFILE:<name>", names, values), its two anim trees, which say what animations the gun and the
@@ -12,21 +9,26 @@
 // weapons.cod. So a second weapons.cod is put into that list (Pak_ParseFli, when the game starts), and the game loads
 // it with the mission, finds things in it and lets it go again by itself. The settings are read here and given to the
 // game's own BG_ParseWeaponFile after the mission's weapons (BG_InitDefaultWeapon), so the mission's own weapons keep
-// their numbers, which saved games hold. The anim trees follow the mission's as its .atrb loads, the other mission's bank
-// is loaded after the mission's, and the weapon is asked for ahead (G_RegisterWeapon), as the mission's scripts do.
+// their numbers, which saved games hold. The anim trees follow the mission's as its .atrb loads.
+// The game readies a weapon's models and animations as it is given.
+// The game has 12 sound banks at a time, too few for one from each mission: the weapons' sounds are put together here
+// into one bank of their own, a file in the console's cache folder made from the player's own game files, which is
+// loaded after the mission's.
 //
 // Packs load into a pool of blocks of 768 KB, 33 unless the game's own setting num_banks says otherwise; it is given
 // as many more as the packs brought in take, and the game's main heap, which the pool is in, as much more room. The
-// sound memory grows by the banks brought in. So the
-// parts of the level have the room they had. Without such a mod nothing here changes.
+// sound memory grows by the bank of the weapons. So the parts of the level have the room they had. It all needs a
+// console with 128 MB of memory (mem::kPhysicalSize).
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cstring>
-#include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <set>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -35,6 +37,7 @@
 #include "cpu/x86_ops.h"
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
+#include "mission_weapons.h"
 #include "mods.h"
 
 using kernel::R32;
@@ -44,32 +47,51 @@ using mods::Text;
 
 X86_EXTERN_FUNC(decomp_sub_0028CBD0);
 X86_EXTERN_FUNC(decomp_sub_00043FB0);
-X86_EXTERN_FUNC(decomp_sub_00248B60);
 X86_EXTERN_FUNC(decomp_sub_000C8320);
 X86_EXTERN_FUNC(decomp_sub_002909D0);
-X86_EXTERN_FUNC(decomp_sub_002ACB00);
 X86_EXTERN_FUNC(decomp_sub_002AEB70);
 X86_EXTERN_FUNC(decomp_sub_002C2AA0);
 X86_EXTERN_FUNC(decomp_sub_002CE8F0);
 
 namespace {
 
-namespace fs = std::filesystem;
-
 constexpr uint32_t kZones = 0x95F638;  // the zone manager: +0x18 the list of packs, +0x34 the mission's, +0x38 those loaded
 constexpr uint32_t kAnimTrees = 0x95F524;  // +4 the mission's anim trees: a count and the place of 12 bytes each {name, nodes}
 constexpr uint32_t kWeaponCount = 0x95F4D4;
-constexpr uint32_t kParseWeapon = 0x2BC7D0, kRelocateTable = 0x55B00, kHashName = 0x292FE0, kRegisterWeapon = 0x24ACC0, kCvarGet = 0x29C2D0,
-                   kAllocPhysical = 0x1E763A;
+constexpr uint32_t kParseWeapon = 0x2BC7D0, kRelocateTable = 0x55B00, kHashName = 0x292FE0, kCvarGet = 0x29C2D0,
+                   kAllocPhysical = 0x1E763A, kFindWeapon = 0x2ACB00;
 constexpr uint32_t kNumBanks = 0x838440;  // "num_banks"
 constexpr uint32_t kBlocks = 33, kMostBlocks = 64, kBlockSize = 0xC0000;
-constexpr uint32_t kMostPack = 6;  // the largest weapons.cod in blocks, for a size not known (a disc image)
 constexpr uint32_t kMainHeap = 0x901AF0, kSecondHeap = 0x901B08;  // start, end, size
 constexpr char kWeaponPrefix[] = "WEAPONFILE:";
 
-// where the script functions that take the player and a weapon's name come back to after looking the name up
-constexpr uint32_t kPlayerLookups[] = {0x2F77B0, 0x2F7F51, 0x2F8062, 0x2F812D, 0x2F81CC,
-                                       0x2F83C1, 0x2FCD47, 0x2FCE0D, 0x2FFC5E, 0x306BEC};
+// the weapons a soldier can carry that have the models and animations of the player's own hands in some mission. The colt
+// and the Panzerfaust have none in any
+constexpr mission_weapons::Weapon kWeapons[] = {
+    {"m1garand", "M1 Garand"},
+    {"m1carbine", "M1A1 Carbine"},
+    {"thompson", "Thompson"},
+    {"bar", "BAR"},
+    {"springfield", "Springfield"},
+    {"mg30cal", "M1919"},
+    {"bazooka", "Bazooka"},
+    {"fraggrenade", "Frag grenades"},
+    {"kar98", "Kar98k"},
+    {"kar98_sniper", "Scoped Kar98k"},
+    {"gewehr43", "Gewehr 43"},
+    {"mp40", "MP40"},
+    {"mp44", "MP44"},
+    {"mg34", "MG34"},
+    {"panzerschreck", "Panzerschreck"},
+    {"stielhandgranate", "Stick grenades"},
+    {"carcano", "Carcano"},
+    {"beretta_smg", "Beretta SMG"},
+    {"breda_lmg", "Breda LMG"},
+    {"mas36", "MAS-36"},
+    {"mas_smg", "MAS SMG"},
+    {"chatellerault", "Chatellerault"},
+    {"binoculars", "Binoculars"},
+};
 
 uint32_t Word(const std::vector<uint8_t>& d, size_t at) {
     uint32_t v = 0;
@@ -158,7 +180,7 @@ const Settings& SettingsOf(const std::string& main_pack) {
         if (!kernel::ReadGameFile(main_pack, item.at, item.size, s.raw) || Word(s.raw, 0) != 0x43464753) continue;
         s.text = s.raw;
         if (!Relocate(s.text)) {
-            LOGE("mission weapons: %s: its weapon settings could not be read", main_pack.c_str());
+            LOGE("weapons: %s: its weapon settings could not be read", main_pack.c_str());
             s.raw.clear(), s.text.clear();
             break;
         }
@@ -198,60 +220,15 @@ int Missing(const Settings& s, uint32_t entry, const std::map<std::string, Item>
     return int(gone.size());
 }
 
-// what the mods ask for in one mission
-struct Wants {
-    std::vector<std::string> weapons;                            // as asked, each once
-    std::vector<std::pair<std::string, std::string>> swaps;      // what the mission gives, what it is instead
-};
-
-std::map<std::string, Wants> ReadWants() {
-    std::map<std::string, Wants> all;
-    for (const fs::path& mod : mods::Mods()) {
-        std::error_code ec;
-        std::vector<fs::path> files;
-        for (fs::directory_iterator it(mod / "missions", ec), end; !ec && it != end; it.increment(ec))
-            if (Lower(mods::Utf8(it->path().extension())) == ".txt") files.push_back(it->path());
-        std::sort(files.begin(), files.end());
-        for (const fs::path& file : files) {
-            Wants& wants = all[Lower(mods::Utf8(file.stem()))];
-            const auto weapon = [&](const std::string& w) {
-                if (std::find(wants.weapons.begin(), wants.weapons.end(), w) == wants.weapons.end()) wants.weapons.push_back(w);
-            };
-            std::ifstream in(file, std::ios::binary);
-            std::string line;
-            for (int number = 1; number < 1000 && std::getline(in, line); number++) {
-                if (number == 1 && line.rfind("\xEF\xBB\xBF", 0) == 0) line.erase(0, 3);  // Notepad's UTF-8 mark
-                line = Lower(mods::Trim(line));
-                if (line.empty() || line[0] == '#' || line.rfind("//", 0) == 0) continue;
-                std::vector<std::string> words;
-                for (size_t a = 0, b; (a = line.find_first_not_of(" \t", a)) != std::string::npos; a = b)
-                    words.push_back(line.substr(a, (b = std::min(line.find_first_of(" \t", a), line.size())) - a));
-                if (words.size() == 2 && words[0] == "weapon") {
-                    weapon(words[1]);
-                } else if (words.size() == 3 && words[0] == "swap") {
-                    weapon(words[2]);
-                    std::erase_if(wants.swaps, [&](const auto& s) { return s.first == words[1]; });  // the later counts
-                    wants.swaps.emplace_back(words[1], words[2]);
-                } else {
-                    LOGR("mission weapons: %s: line %d left out: %.64s", mods::Utf8(file.filename()).c_str(), number,
-                         line.c_str());
-                }
-            }
-        }
-    }
-    return all;
-}
-
-// Every mission of the game's files, from its folders: the main pack is the one with the weapon settings
+// The missions, folder and main pack (they differ for Piano Lupo). Those first are the ones weapons are taken from:
+// between them they have all, in the fewest packs. The Liberator is not here: its player has a bomber's guns
 const std::vector<Mission>& Missions() {
     static const std::vector<Mission> all = [] {
         std::vector<Mission> found;
-        // the game's own names, folder and main pack (they differ for Piano Lupo)
         for (const auto& [folder, main] : std::initializer_list<std::pair<const char*, const char*>>{
-                 {"prologue", "prologue"}, {"oran", "oran"}, {"tunisia", "tunisia"}, {"kasspass", "kasspass"},
-                 {"kassrine", "kassrine"}, {"liberatr", "liberatr"}, {"gela", "gela"}, {"piano", "lupo"},
-                 {"troina", "troina"}, {"omaha", "omaha"}, {"mons", "mons"}, {"eilndrf", "eilndrf"},
-                 {"buchholz", "buchholz"}, {"dragonth", "dragonth"}})
+                 {"gela", "gela"}, {"oran", "oran"}, {"eilndrf", "eilndrf"}, {"mons", "mons"}, {"piano", "lupo"},
+                 {"kasspass", "kasspass"}, {"prologue", "prologue"}, {"tunisia", "tunisia"}, {"kassrine", "kassrine"},
+                 {"troina", "troina"}, {"omaha", "omaha"}, {"buchholz", "buchholz"}, {"dragonth", "dragonth"}})
             found.push_back({folder, std::string("D:\\sp\\") + folder + "\\" + main + ".cod"});
         return found;
     }();
@@ -291,40 +268,24 @@ struct Plan {
     std::vector<std::pair<std::string, const Mission*>> weapons;
     std::set<std::string> packs;  // the other missions' folders
 };
-Plan MakePlan(const std::string& folder, const Wants& wants) {
-    Plan plan;
-    const Mission* here = FindMission(folder);
-    if (!here) {
-        LOGR("mission weapons: there is no mission %s", folder.c_str());
-        return plan;
-    }
-    const Settings& own = SettingsOf(here->pack);
-    for (const std::string& w : wants.weapons) {
-        const auto mine = own.weapons.find(w);
-        if (mine != own.weapons.end() && !Missing(own, mine->second, Items(WeaponPack(folder)))) continue;  // it has it
-        const Source from = FindSource(w);
-        if (!from.mission) {
-            LOGR("mission weapons: %s: no mission has a weapon named %s", folder.c_str(), w.c_str());
-            continue;
-        }
-        if (from.missing)
-            LOGR("mission weapons: %s: %s from %s lacks %d of its models and animations", folder.c_str(), w.c_str(),
-                 from.mission->folder.c_str(), from.missing);
-        if (from.mission == here) continue;
-        plan.weapons.emplace_back(w, from.mission);
-        plan.packs.insert(from.mission->folder);
-    }
-    return plan;
-}
-
-std::map<std::string, Wants> g_wants;  // as the game's list of packs was given them, when it started
-std::map<std::string, Plan> g_plans;
+std::map<std::string, Plan> g_plans;  // made once, when the game starts
 uint32_t g_more_blocks = 0;
 
-void ReadPlans() {
-    if (static bool read = false; !std::exchange(read, true)) {
-        g_wants = ReadWants();
-        for (const auto& [folder, wants] : g_wants) g_plans[folder] = MakePlan(folder, wants);
+void MakePlans() {
+    if (static bool made = false; std::exchange(made, true)) return;
+    for (const Mission& here : Missions()) {
+        Plan& plan = g_plans[here.folder];
+        const Settings& own = SettingsOf(here.pack);
+        const auto items = Items(WeaponPack(here.folder));
+        for (const auto& [name, title] : kWeapons) {
+            const auto mine = own.weapons.find(name);
+            if (mine != own.weapons.end() && !Missing(own, mine->second, items)) continue;  // it has it
+            const Source from = FindSource(name);
+            if (!from.mission) LOGR("weapons: no mission has %s", name);
+            if (!from.mission || from.mission == &here) continue;
+            plan.weapons.emplace_back(name, from.mission);
+            plan.packs.insert(from.mission->folder);
+        }
     }
 }
 
@@ -338,11 +299,7 @@ uint32_t FindPack(const std::string& name) {
     return 0;
 }
 
-struct Swap {
-    uint32_t from, to;  // a name's hash, a weapon's number
-};
-std::vector<Swap> g_swaps;  // of the mission that is on; written while it loads, before its scripts run
-std::vector<uint32_t> g_used;  // the weapons brought in and swapped to, by number
+std::map<std::string, uint32_t> g_numbers;  // the mission's number of each weapon of kWeapons
 
 uint32_t Hash(X86Context& ctx, const std::string& name) {
     const uint32_t text = mem::AllocSystem(uint32_t(name.size()) + 1);
@@ -414,14 +371,14 @@ std::string FolderOf(uint32_t id) {
 // made larger by the blocks the packs brought in take
 X86_FUNC(sub_00043FB0) {
     decomp_sub_00043FB0(ctx, base);
-    ReadPlans();
+    MakePlans();
     uint32_t most = 0;
     for (const auto& [folder, plan] : g_plans) {
         uint32_t blocks = 0;
         for (const std::string& from : plan.packs) {
-            std::error_code ec;
-            const auto size = fs::file_size(kernel::ResolvePath(WeaponPack(from), 0), ec);
-            blocks += ec ? kMostPack : uint32_t(size / kBlockSize) + 1;
+            uint64_t size = 0;
+            for (const auto& [name, item] : Items(WeaponPack(from))) size = std::max(size, item.at + item.size);
+            blocks += uint32_t(size / kBlockSize) + 1;
         }
         most = std::max(most, blocks);
     }
@@ -444,7 +401,7 @@ X86_FUNC(sub_00043FB0) {
     W32(kSecondHeap + 4, at + second);
     ctx = saved;
     g_more_blocks = most;
-    LOGR("mission weapons: %u more blocks for packs, %u KB of the console's memory left", most,
+    LOGR("weapons: %u more blocks for packs, %u KB of the console's memory left", most,
          (mem::kPhysicalSize >> 10) - mem::Query().contiguous_used * 4);
 }
 
@@ -464,7 +421,7 @@ X86_FUNC(sub_002909D0) {
 // Pak_ParseFli: the game's list of packs, read once as it starts
 X86_FUNC(sub_0028CBD0) {
     decomp_sub_0028CBD0(ctx, base);
-    ReadPlans();
+    MakePlans();
     for (const auto& [folder, plan] : g_plans) {
         if (plan.packs.empty()) continue;
         const uint32_t main = FindPack(Lower(FindMission(folder)->pack.substr(3)));
@@ -473,37 +430,17 @@ X86_FUNC(sub_0028CBD0) {
         for (const std::string& from : plan.packs) {
             const uint32_t pack = FindPack(WeaponPack(from).substr(3));
             if (main && pack) needs.push_back(pack);
-            LOGR("mission weapons: %s: weapons.cod of %s %s", folder.c_str(), from.c_str(),
-                 main && pack ? "added" : "is not in the game's list");
+            else LOGE("weapons: %s: weapons.cod of %s is not in the game's list", folder.c_str(), from.c_str());
         }
-        const uint32_t list = main ? mem::AllocSystem(uint32_t(needs.size() * 4)) : 0;
+        // the same place when it is read again, as the check of the decompiled functions does (tools/decomp/check.cpp)
+        static std::map<std::string, std::pair<uint32_t, size_t>> places;
+        auto& [list, room] = places[folder];
+        if (main && room < needs.size()) list = mem::AllocSystem(uint32_t(needs.size() * 4)), room = needs.size();
         if (!list) continue;
         for (size_t i = 0; i < needs.size(); i++) W32(list + uint32_t(i) * 4, needs[i]);
         W32(main + 0x20, list);
         W32(main + 0x1C, uint32_t(needs.size()));
     }
-}
-
-namespace {
-
-// The game loads a weapon's models, animations and pictures only when the mission has asked for it ahead of its use;
-// those brought in and swapped to are asked for here
-void Register(X86Context& ctx) {
-    const X86Context saved = ctx;
-    for (const uint32_t weapon : g_used) {
-        if (weapon > R32(kWeaponCount)) continue;
-        ctx.ecx = weapon;
-        kernel::CallGuest(ctx, kRegisterWeapon, {0});
-    }
-    ctx = saved;
-}
-
-}  // namespace
-
-// the weapons asked for forgotten, as a mission starts
-X86_FUNC(sub_00248B60) {
-    decomp_sub_00248B60(ctx, base);
-    Register(ctx);
 }
 
 // Stream_LoadAtrb (name, data, size, the pack's number): the mission's anim trees. A weapon the player holds has two there
@@ -534,21 +471,23 @@ X86_FUNC(sub_002AEB70) {
             std::memcpy(kernel::HostPtr(list + count++ * 12), kernel::HostPtr(tree), 12);
         }
     }
-    LOGR("mission weapons: %s: %u anim trees brought in", folder.c_str(), count - R32(trees));
+    LOGR("weapons: %s: %u anim trees brought in", folder.c_str(), count - R32(trees));
     W32(trees + 4, list);
     W32(trees, count);
 }
 
 namespace {
 
-// the sound banks brought in: a weapon's sounds are found by name in any bank loaded, the first loaded winning
-struct Bank {
-    std::string from;
-    uint32_t file, bank;
+// The weapons' sounds, one bank (.wbk) made of those of every mission: the shots the player hears of the gun in hand
+// (<gun>_fire_1st and its _ringoff), the reloads (gr_) and the bolts (gf_). The other sounds of a weapon are in the packs
+// always loaded. A bank: "WAVEBK11"; +0x10 the size of its head, +0x14 of the sounds kept in memory, +0x18 the place and
+// +0x1C the size of those read as they play; +0x40 a count and the place of its sounds, 40 bytes each {name, flags,
+// size, samples, group, settings, 0, place, rate, 0}, +0x50 the size and place of their settings, +0x60 of the texts
+struct WeaponBank {
+    std::vector<uint8_t> bytes;
+    uint32_t memory = 0;  // of its head and the sounds kept in memory
 };
-std::vector<Bank> g_banks;
-constexpr uint32_t kFiles = 0x95F6F4, kOpenFile = 0xC9D40, kCloseFile = 0xCAC90, kLoadBank = 0xC6180, kFreeBank = 0xC5CA0,
-                   kBankLoading = 0xC5C20, kSoundRoom = 0x91F650;
+constexpr char kBankFile[] = "Z:\\weapons.wbk";  // the console's cache
 
 // the mission's own bank: name.xbox.wbk, not name.en.xbox.wbk (speech) nor name.xtra.xbox.wbk
 bool IsBank(const std::string& name) {
@@ -556,50 +495,148 @@ bool IsBank(const std::string& name) {
     return dot != std::string::npos && name.compare(dot, std::string::npos, ".xbox.wbk") == 0;
 }
 
-// a bank's bytes kept in memory: its head's and its sounds' (the rest is read as it plays)
-uint32_t BankMemory(const Mission& m) {
-    std::vector<uint8_t> head;
-    for (const auto& [name, item] : Items(m.pack))
-        if (IsBank(name) && kernel::ReadGameFile(m.pack, item.at, 0x20, head)) return Word(head, 0x10) + Word(head, 0x14);
-    return 0;
+bool IsWeaponSound(const std::string& name) {
+    return name.find("_fire_1st") != std::string::npos || name.rfind("gr_", 0) == 0 || name.rfind("gf_", 0) == 0;
 }
 
-void LoadBank(X86Context& ctx, const Mission& m) {
-    static std::map<std::string, uint32_t> names;  // the game keeps the name it opens
-    for (const auto& [name, item] : Items(m.pack)) {
-        if (!IsBank(name)) continue;
-        uint32_t& at = names[m.folder];
-        if (!at && !(at = mem::AllocSystem(uint32_t(m.pack.size()) + 1))) return;
-        std::memcpy(kernel::HostPtr(at), m.pack.c_str(), m.pack.size() + 1);
-        const uint32_t room = R32(kSoundRoom);
-        const uint32_t file = kernel::CallGuest(ctx, kOpenFile, {R32(kFiles), at});
-        if (file == 0xFFFFFFFF) return;
-        const uint32_t bank = kernel::CallGuest(ctx, kLoadBank, {0, file, uint32_t(item.at)});
-        if (bank == 0xFFFFFFFF) {  // (the game has 12 at a time)
-            LOGE("mission weapons: no place for the sounds of %s", m.folder.c_str());
-            kernel::CallGuest(ctx, kCloseFile, {file});
-            return;
+const WeaponBank& SoundsOfWeapons() {
+    static const WeaponBank all = [] {
+        constexpr uint32_t kEntry = 0x28, kEntries = 0x100, kStreamed = 0x200;
+        const auto put = [](std::vector<uint8_t>& d, uint32_t v) {
+            for (int i = 0; i < 4; i++) d.push_back(uint8_t(v >> (i * 8)));
+        };
+        const auto round = [](std::vector<uint8_t>& d, size_t to) { d.resize((d.size() + to - 1) / to * to); };
+        std::vector<uint8_t> entries, settings, texts, kept, streamed;
+        std::set<std::string> there;
+        for (const Mission& m : Missions()) {
+            for (const auto& [item_name, item] : Items(m.pack)) {
+                std::vector<uint8_t> head, sound;
+                if (!IsBank(item_name) || !kernel::ReadGameFile(m.pack, item.at, 0x100, head) ||
+                    std::memcmp(head.data(), "WAVEBK11", 8) != 0 ||
+                    !kernel::ReadGameFile(m.pack, item.at, Word(head, 0x10), head))
+                    continue;
+                const uint32_t list = Word(head, 0x44), texts_at = Word(head, 0x64), settings_at = Word(head, 0x54);
+                std::set<uint32_t> ends = {Word(head, 0x50)};  // a sound's settings go up to the next's
+                for (uint32_t i = 0; i < Word(head, 0x40); i++) ends.insert(Word(head, list + i * kEntry + 20));
+                std::map<std::pair<bool, uint32_t>, uint32_t> placed;  // sounds may share a place
+                for (uint32_t i = 0; i < Word(head, 0x40); i++) {
+                    const uint32_t at = list + i * kEntry, flags = Word(head, at + 4), size = Word(head, at + 8);
+                    const std::string name = TextAt(head, texts_at + Word(head, at));
+                    if (!IsWeaponSound(Lower(name)) || there.count(Lower(name))) continue;
+                    const bool stream = flags & kStreamed;
+                    std::vector<uint8_t>& to = stream ? streamed : kept;
+                    const uint32_t place = Word(head, at + 28);
+                    const auto [known, first] = placed.try_emplace({stream, place}, uint32_t(to.size()));
+                    if (first) {
+                        const uint64_t from = item.at + place + (stream ? 0 : Word(head, 0x10));
+                        if (!kernel::ReadGameFile(m.pack, from, size, sound)) {
+                            placed.erase(known);
+                            continue;
+                        }
+                        to.insert(to.end(), sound.begin(), sound.end());
+                        round(to, stream ? 0x8000 : 16);
+                    }
+                    there.insert(Lower(name));
+                    const auto text = [&](const std::string& t) {
+                        const uint32_t start = uint32_t(texts.size());
+                        texts.insert(texts.end(), t.c_str(), t.c_str() + t.size() + 1);
+                        return start;
+                    };
+                    const uint32_t mine = Word(head, at + 20), end = *ends.upper_bound(mine);
+                    put(entries, text(name));
+                    put(entries, flags);
+                    put(entries, size);
+                    put(entries, Word(head, at + 12));
+                    put(entries, text(TextAt(head, texts_at + Word(head, at + 16))));
+                    put(entries, uint32_t(settings.size()));
+                    put(entries, Word(head, at + 24));
+                    put(entries, known->second);  // (from the start of the file for one read as it plays: below)
+                    put(entries, Word(head, at + 32));
+                    put(entries, Word(head, at + 36));
+                    settings.insert(settings.end(), head.begin() + settings_at + mine, head.begin() + settings_at + end);
+                }
+            }
         }
-        g_banks.push_back({m.folder, file, bank});
-        LOGR("mission weapons: sounds of %s asked for, %u KB of sound memory left before", m.folder.c_str(), room >> 10);
+        WeaponBank bank;
+        const uint32_t count = uint32_t(entries.size() / kEntry);
+        if (!count) return bank;
+        std::vector<uint8_t> d(kEntries);
+        round(entries, 16);
+        const uint32_t settings_at = uint32_t(d.size() + entries.size());
+        const uint32_t settings_size = uint32_t(settings.size()), texts_size = uint32_t(texts.size());
+        round(settings, 16);
+        const uint32_t texts_at = settings_at + uint32_t(settings.size());
+        d.insert(d.end(), entries.begin(), entries.end());
+        d.insert(d.end(), settings.begin(), settings.end());
+        d.insert(d.end(), texts.begin(), texts.end());
+        round(d, 0x1000);
+        round(kept, 0x1000);
+        const uint32_t head_size = uint32_t(d.size()), kept_size = uint32_t(kept.size());
+        d.insert(d.end(), kept.begin(), kept.end());
+        round(d, 0x8000);
+        const uint32_t stream_at = uint32_t(d.size());
+        d.insert(d.end(), streamed.begin(), streamed.end());
+        const auto set = [&](uint32_t at, uint32_t v) { std::memcpy(d.data() + at, &v, 4); };
+        for (uint32_t i = 0; i < count; i++) {
+            const uint32_t at = kEntries + i * kEntry;
+            if (Word(d, at + 4) & kStreamed) set(at + 28, Word(d, at + 28) + stream_at);
+        }
+        std::memcpy(d.data(), "WAVEBK11", 8);
+        set(0x10, head_size);
+        set(0x14, kept_size);
+        set(0x18, stream_at);
+        set(0x1C, uint32_t(streamed.size()));
+        std::memcpy(d.data() + 0x20, "weapons.xbox.wbk", 16);
+        set(0x40, count);
+        set(0x44, kEntries);
+        set(0x50, settings_size);
+        set(0x54, settings_at);
+        set(0x60, texts_size);
+        set(0x64, texts_at);
+        std::ofstream out(kernel::ResolvePath(kBankFile, 0), std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(d.data()), std::streamsize(d.size()));
+        out.close();
+        if (!out) {
+            LOGE("weapons: their sounds could not be written to the cache folder");
+            return bank;
+        }
+        bank.memory = head_size + kept_size;
+        LOGR("weapons: %u sounds put together, %u KB kept in memory", count, bank.memory >> 10);
+        return bank;
+    }();
+    return all;
+}
+
+uint32_t g_file = 0, g_bank = 0;  // the bank loaded, and its file
+std::string g_bank_in;            // the mission it was loaded in
+constexpr uint32_t kFiles = 0x95F6F4, kOpenFile = 0xC9D40, kCloseFile = 0xCAC90, kLoadBank = 0xC6180, kFreeBank = 0xC5CA0,
+                   kBankLoading = 0xC5C20;
+
+void LoadBank(X86Context& ctx) {
+    static const uint32_t name = mem::AllocSystem(sizeof(kBankFile));  // the game keeps the name it opens
+    if (!name || !SoundsOfWeapons().memory) return;
+    std::memcpy(kernel::HostPtr(name), kBankFile, sizeof(kBankFile));
+    const uint32_t file = kernel::CallGuest(ctx, kOpenFile, {R32(kFiles), name});
+    if (file == 0xFFFFFFFF) {
+        LOGE("weapons: the file of their sounds did not open");
         return;
     }
+    const uint32_t bank = kernel::CallGuest(ctx, kLoadBank, {0, file, 0});
+    if (bank == 0xFFFFFFFF) {
+        LOGE("weapons: no place for their sounds");
+        kernel::CallGuest(ctx, kCloseFile, {file});
+        return;
+    }
+    g_file = file, g_bank = bank;
 }
 
 }  // namespace
 
-// SndMem_Init (its place, its size): the sound memory, made larger by the banks brought in
+// SndMem_Init (its place, its size): the sound memory, made larger by the bank of the weapons
 X86_FUNC(sub_000C8320) {
-    ReadPlans();
-    uint32_t more = 0;
-    for (const auto& [folder, plan] : g_plans) {
-        std::set<std::string> from;
-        uint32_t bytes = 0;
-        for (const auto& [weapon, mission] : plan.weapons)
-            if (from.insert(mission->folder).second) bytes += BankMemory(*mission) + 0x1000;
-        more = std::max(more, bytes);
-    }
-    more = (more + 0xFFF) & ~0xFFFu;
+    MakePlans();
+    uint32_t more = SoundsOfWeapons().memory;
+    if (more) more = (more + 0x1FFF) & ~0xFFFu;
     const uint32_t old = R32(ctx.esp + 4), size = R32(ctx.esp + 8);
     if (more) {  // (made just before, nothing in it yet)
         mem::FreeContiguous(mem::VirtualFromPhysical(mem::PhysicalFromVirtual(old)));
@@ -610,7 +647,7 @@ X86_FUNC(sub_000C8320) {
         }
         W32(ctx.esp + 4, at);
         W32(ctx.esp + 8, size + more);
-        LOGR("mission weapons: %u KB more sound memory", more >> 10);
+        LOGR("weapons: %u KB more sound memory", more >> 10);
     }
     decomp_sub_000C8320(ctx, base);
 }
@@ -624,73 +661,133 @@ X86_FUNC(sub_002CE8F0) {
         const uint32_t set = sets + 0xC + i * 0x84;
         if (std::memcmp(kernel::HostPtr(set), kernel::HostPtr(name), 32) == 0) folder = FolderOf(R32(set + 0x20));
     }
-    const auto plan = g_plans.find(folder);
-    std::set<std::string> wanted;
-    if (plan != g_plans.end())
-        for (const auto& [weapon, from] : plan->second.weapons) wanted.insert(from->folder);
+    // the first bank with a sound has it, so the weapons' follows the mission's: a new mission's comes before it again
     const X86Context saved = ctx;
-    if (!folder.empty()) {
-        std::erase_if(g_banks, [&](const Bank& b) {
-            const bool there = kernel::CallGuest(ctx, kBankLoading, {b.bank}) != 0xFFFFFFFF;
-            if (there && wanted.contains(b.from)) return false;
-            if (there) kernel::CallGuest(ctx, kFreeBank, {b.bank});
-            kernel::CallGuest(ctx, kCloseFile, {b.file});
-            return true;
-        });
+    const bool other = !folder.empty() && folder != g_bank_in;
+    if (g_file && other) {
+        if (kernel::CallGuest(ctx, kBankLoading, {g_bank}) != 0xFFFFFFFF) kernel::CallGuest(ctx, kFreeBank, {g_bank});
+        kernel::CallGuest(ctx, kCloseFile, {g_file});
+        g_file = 0;
     }
     ctx = saved;
     decomp_sub_002CE8F0(ctx, base);
+    if (!other) return;
+    g_bank_in = folder;
+    if (!g_plans.count(folder)) return;
     const X86Context after = ctx;
-    for (const std::string& from : wanted)
-        if (std::none_of(g_banks.begin(), g_banks.end(), [&](const Bank& b) { return b.from == from; }))
-            LoadBank(ctx, *FindMission(from));
+    LoadBank(ctx);
     ctx = after;
 }
 
 // BG_InitDefaultWeapon: the mission's weapons read as it loads; those brought in follow them
 X86_FUNC(sub_002C2AA0) {
     decomp_sub_002C2AA0(ctx, base);
-    g_swaps.clear();
-    g_used.clear();
-    const std::string folder = FolderOf(R32(R32(kZones) + 0x34));
-    const auto plan = g_plans.find(folder);
+    g_numbers.clear();
+    const auto plan = g_plans.find(FolderOf(R32(R32(kZones) + 0x34)));
     if (plan == g_plans.end()) return;
+    const Settings& own = SettingsOf(FindMission(plan->first)->pack);
     const X86Context saved = ctx;
-    std::map<std::string, uint32_t> brought;  // the numbers of those brought in
     for (const auto& [weapon, from] : plan->second.weapons) {
+        if (own.weapons.count(weapon)) continue;  // its settings are the same, only its models and animations were missing
         const uint32_t settings = LoadSettings(ctx, *from);
-        const auto& entries = SettingsOf(from->pack).weapons;
         if (!settings) continue;
-        const uint32_t entry = settings + entries.at(weapon), before = R32(kWeaponCount);
+        const uint32_t entry = settings + SettingsOf(from->pack).weapons.at(weapon), before = R32(kWeaponCount);
         kernel::CallGuest(ctx, kParseWeapon, {R32(entry) + uint32_t(sizeof(kWeaponPrefix)) - 1, entry});
-        if (R32(kWeaponCount) == before) continue;
-        brought[weapon] = R32(kWeaponCount);
-        g_used.push_back(R32(kWeaponCount));
-        LOGR("mission weapons: %s: %s from %s is weapon %u", folder.c_str(), weapon.c_str(), from->folder.c_str(),
-             R32(kWeaponCount));
+        if (R32(kWeaponCount) != before) g_numbers[weapon] = R32(kWeaponCount);
     }
-    for (const auto& [name, instead] : g_wants[folder].swaps) {
-        const auto b = brought.find(instead);
-        uint32_t to = b != brought.end() ? b->second : 0;
-        if (!to) {
-            ctx.esi = Hash(ctx, instead);
-            to = kernel::CallGuest(ctx, 0x2ACB00, {}) & 0xFF;
-        }
-        if (to) g_swaps.push_back({Hash(ctx, name), to});
-        if (to) g_used.push_back(to);
-        LOGR("mission weapons: %s: %s for the player's %s%s", folder.c_str(), instead.c_str(), name.c_str(),
-             to ? "" : ": there is no such weapon");
+    for (const auto& [name, title] : kWeapons) {
+        if (g_numbers.count(name)) continue;
+        ctx.esi = Hash(ctx, name);
+        if (const uint32_t own = kernel::CallGuest(ctx, kFindWeapon, {}) & 0xFF) g_numbers[name] = own;
     }
+    ctx = saved;
+    LOGR("weapons: %s: %u, of which %u can be given", plan->first.c_str(), R32(kWeaponCount), uint32_t(g_numbers.size()));
+}
+
+namespace mission_weapons {
+
+namespace {
+
+constexpr uint32_t kDefs = 0x95F4D8, kGiving = 0x986018;
+constexpr uint32_t kGiveWeapon = 0x2B5690, kTakeWeapon = 0x2B5530, kAddAmmo = 0x24E7A0, kSelectWeapon = 0x2CDE20;
+constexpr uint32_t kSlot = 0x9C;  // of a weapon's definition: 1 and 2 the two guns, 3 pistol, 4 and 5 grenades
+constexpr uint32_t kPrimary = 1, kPrimaryB = 2, kGrenade = 4, kSmokeGrenade = 5;
+constexpr uint32_t kInHand = 0x80, kOwned = 0x3F0, kSlots = 0x3F8;  // of the player's state
+
+uint8_t& SlotOf(uint32_t state, uint32_t slot) { return *reinterpret_cast<uint8_t*>(kernel::HostPtr(state + kSlots + slot)); }
+
+void AddAmmo(X86Context& ctx, uint32_t player, uint32_t weapon) {
+    ctx.eax = player;
+    kernel::CallGuest(ctx, kAddAmmo, {weapon, 998, 1});  // (as the game's own give; no more than it holds is kept)
+}
+
+bool Has(uint32_t state, uint32_t weapon) { return R32(state + kOwned + (weapon >> 5) * 4) >> (weapon & 31) & 1; }
+
+void GiveOne(X86Context& ctx, uint32_t player, uint32_t weapon) {
+    const uint32_t state = R32(player + 0x23C);
+    W32(kGiving, 1);  // (as the game's own give)
+    ctx.eax = weapon, ctx.esi = state;
+    kernel::CallGuest(ctx, kGiveWeapon, {});
+    W32(kGiving, 0);
+    AddAmmo(ctx, player, weapon);
+}
+
+std::string Plain(const std::string& s) {  // "M1 Garand" -> "m1garand"
+    std::string out;
+    for (char c : Lower(s))
+        if (std::isalnum(uint8_t(c))) out += c;
+    return out;
+}
+
+}  // namespace
+
+std::span<const Weapon> All() { return kWeapons; }
+
+const Weapon* Find(const std::string& typed) {
+    const std::string word = Plain(typed);
+    for (const Weapon& w : kWeapons)
+        if (!word.empty() && (word == Plain(w.name) || word == Plain(w.title))) return &w;
+    return nullptr;
+}
+
+bool Give(X86Context& ctx, uint32_t player, const Weapon& weapon) {
+    const auto number = g_numbers.find(weapon.name);
+    if (number == g_numbers.end()) return false;
+    const uint32_t n = number->second, state = R32(player + 0x23C), slot = R32(R32(R32(kDefs) + n * 4) + kSlot);
+    const X86Context saved = ctx;
+    const bool has = Has(state, n);
+    uint32_t instead = 0;  // no place left: it takes that of the one in hand
+    if (!has && (slot == kPrimary || slot == kPrimaryB) && SlotOf(state, kPrimary) && SlotOf(state, kPrimaryB)) {
+        instead = R32(state + kInHand);
+        if (instead != SlotOf(state, kPrimaryB)) instead = SlotOf(state, kPrimary);
+    } else if (!has && slot < 7) {
+        instead = SlotOf(state, slot);
+    }
+    if (instead) {
+        ctx.eax = instead, ctx.ecx = state;
+        kernel::CallGuest(ctx, kTakeWeapon, {});
+    }
+    GiveOne(ctx, player, n);
+    if (slot != kGrenade && slot != kSmokeGrenade) {
+        ctx.esi = n;
+        kernel::CallGuest(ctx, kSelectWeapon, {});
+    }
+    ctx = saved;
+    return true;
+}
+
+int GiveAll(X86Context& ctx, uint32_t player) {
+    const X86Context saved = ctx;
+    for (const auto& [name, number] : g_numbers) GiveOne(ctx, player, number);
+    ctx = saved;
+    return int(g_numbers.size());
+}
+
+void FillAmmo(X86Context& ctx, uint32_t player) {
+    const X86Context saved = ctx;
+    for (uint32_t n = 1; n <= R32(kWeaponCount); n++)
+        if (Has(R32(player + 0x23C), n)) AddAmmo(ctx, player, n);
     ctx = saved;
 }
 
-// BG_FindWeaponIndexForHash (esi a weapon name's hash) -> its number. Only what scripts ask for the player is swapped:
-// the soldiers of the mission keep their weapons
-X86_FUNC(sub_002ACB00) {
-    const uint32_t hash = ctx.esi, from = R32(ctx.esp);
-    decomp_sub_002ACB00(ctx, base);
-    if (g_swaps.empty() || std::find(std::begin(kPlayerLookups), std::end(kPlayerLookups), from) == std::end(kPlayerLookups))
-        return;
-    for (const Swap& s : g_swaps)
-        if (s.from == hash) ctx.eax = s.to;
-}
+}  // namespace mission_weapons
