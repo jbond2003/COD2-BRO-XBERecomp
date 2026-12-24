@@ -3007,7 +3007,7 @@ DECOMP_FUNC(002BD4E0) {
 }
 
 // cdecl: the two sizes
-DECOMP_FUNC(000C8320) {
+DECOMP_HOOKED_FUNC(000C8320) {
     ctx.eax = decomp::SndMem_Init(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
@@ -5293,7 +5293,7 @@ loc_002CE95F:
 
 DECOMP_FUNC(002AD9D0) { decomp::Snd_SetReverbPreset(ctx); }
 DECOMP_FUNC(002BDA60) { decomp::SoundManager_Ctor(ctx); }
-DECOMP_FUNC(002CE8F0) { decomp::S_LoadSoundBank(ctx); }
+DECOMP_HOOKED_FUNC(002CE8F0) { decomp::S_LoadSoundBank(ctx); }
 
 // ---- a3 round 10 ----
 // Agent 3, round 10: actor, vehicle, mover, cgame, file system, stream, input and front end functions.

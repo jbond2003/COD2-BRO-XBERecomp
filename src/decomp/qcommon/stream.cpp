@@ -1768,7 +1768,7 @@ void StreamMem_Free(uint32_t entry, uint32_t mem) {
 using decomp::Arg;
 
 // Stream_LoadAtrb: (name, data, size, zone): the anim trees relocated into their manager
-DECOMP_FUNC(002AEB70) {
+DECOMP_HOOKED_FUNC(002AEB70) {
     const uint32_t manager = decomp::title_global<uint32_t>(decomp::kAnimTreeManager);
     decomp::CallAt_qcommon_glue(ctx.esp - 4, decomp::kRelocateAnimTrees, {{&X86Context::eax, manager}, {&X86Context::esi, Arg(ctx, 1)}},
                    {manager});
@@ -7860,7 +7860,7 @@ loc_002921C0:
 
 DECOMP_FUNC(0028F1A0) { decomp::Stream_FreeZoneMemory(ctx); }
 DECOMP_FUNC(0028F2F0) { decomp::StreamRequest_Cancel(ctx); }
-DECOMP_FUNC(002909D0) { decomp::Stream_InitBanks(ctx); }
+DECOMP_HOOKED_FUNC(002909D0) { decomp::Stream_InitBanks(ctx); }
 DECOMP_FUNC(00290C00) { decomp::Stream_ReleaseAnims(ctx); }
 DECOMP_FUNC(00291960) { decomp::Stream_PollChunkReads(ctx); }
 DECOMP_FUNC(002920C0) { decomp::Stream_QueueLoad(ctx); }

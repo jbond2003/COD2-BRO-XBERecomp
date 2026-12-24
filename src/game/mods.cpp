@@ -2,6 +2,7 @@
 //
 //   mods\<mod>\weapons\<weapon>.txt   lines of a setting and its value ("fireTime 0.1"): only those change
 //   mods\<mod>\textures\              images named as the texture dump names them, as in textures\replacement
+//   mods\<mod>\missions\<mission>.txt  weapons brought into a mission from another (mission_weapons.cpp)
 //   originals\weapons\                every weapon the game has loaded, written here to copy from; never read
 //                                     (not under mods\, whose changes make the textures load again)
 //
@@ -35,6 +36,7 @@
 #include "gpu/texturedumper.h"
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
+#include "mods.h"
 
 using kernel::R32;
 using kernel::W32;
@@ -42,15 +44,9 @@ using kernel::W32;
 X86_EXTERN_FUNC(decomp_sub_002BC7D0);
 X86_EXTERN_FUNC(decomp_sub_000249A0);
 
-namespace {
-
 namespace fs = std::filesystem;
 
-constexpr uint32_t kFields = 0x8D2440, kFieldCount = 0x10A, kFieldSize = 12;
-constexpr uint32_t kCvarChains = 0x9472F8, kCvarChainCount = 256, kCvarNext = 0x28;
-constexpr uintmax_t kMostFile = 256 * 1024;  // a weapon's settings are a few KB
-constexpr size_t kMostValue = 1023;
-constexpr int kMostComplaints = 10;  // lines in the log for one file
+namespace mods {
 
 std::string Lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
@@ -88,18 +84,30 @@ std::vector<fs::path> Mods() {
     return mods;
 }
 
-// a weapon's name as a file name; empty for one that cannot be
-std::string FileName(const std::string& weapon) {
-    const bool ok = !weapon.empty() && weapon.find_first_of("/\\:*?\"<>|") == std::string::npos && weapon[0] != '.';
-    return ok ? weapon + ".txt" : "";
-}
-
 // the file of a folder with this name, in any case (Linux tells a.txt from A.txt)
 fs::path FindFile(const fs::path& dir, const std::string& name) {
     std::error_code ec;
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
         if (Lower(Utf8(it->path().filename())) == Lower(name)) return it->path();
     return {};
+}
+
+}  // namespace mods
+
+using namespace mods;
+
+namespace {
+
+constexpr uint32_t kFields = 0x8D2440, kFieldCount = 0x10A, kFieldSize = 12;
+constexpr uint32_t kCvarChains = 0x9472F8, kCvarChainCount = 256, kCvarNext = 0x28;
+constexpr uintmax_t kMostFile = 256 * 1024;  // a weapon's settings are a few KB
+constexpr size_t kMostValue = 1023;
+constexpr int kMostComplaints = 10;  // lines in the log for one file
+
+// a weapon's name as a file name; empty for one that cannot be
+std::string FileName(const std::string& weapon) {
+    const bool ok = !weapon.empty() && weapon.find_first_of("/\\:*?\"<>|") == std::string::npos && weapon[0] != '.';
+    return ok ? weapon + ".txt" : "";
 }
 
 const std::map<std::string, uint32_t>& FieldTypes() {  // by the setting's name in lower case

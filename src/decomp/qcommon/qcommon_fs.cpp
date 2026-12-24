@@ -14807,7 +14807,7 @@ loc_002A3452:
 
 DECOMP_FUNC(00222C20) { decomp::LiveMgr_SetVoiceEnabled(ctx); }
 DECOMP_FUNC(00222DF0) { decomp::LiveMgrBase_Construct(ctx); }
-DECOMP_FUNC(0028CBD0) { decomp::Pak_ParseFli(ctx); }
+DECOMP_HOOKED_FUNC(0028CBD0) { decomp::Pak_ParseFli(ctx); }
 DECOMP_FUNC(00297AF0) { decomp::FS_Read(ctx); }
 DECOMP_FUNC(0029D500) { decomp::Scr_UnlinkEntityWaitList(ctx); }
 DECOMP_FUNC(002A1B30) { decomp::FS_FOpenFileByMode(ctx); }

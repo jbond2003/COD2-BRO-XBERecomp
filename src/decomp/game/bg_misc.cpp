@@ -388,7 +388,7 @@ float BG_GetWeaponSpread(uint32_t weapon, uint32_t ps, int32_t time, uint32_t ad
 }  // namespace
 
 // the hash in esi; the index in eax
-DECOMP_FUNC(002ACB00) {
+DECOMP_HOOKED_FUNC(002ACB00) {
     ctx.eax = decomp::BG_FindWeaponIndexForHash(ctx.esi);
     ctx.ecx = decomp::title_global<uint32_t>(decomp::kLastWeapon);
     if (int32_t(ctx.ecx) >= 0) ctx.edx = decomp::title_global<uint32_t>(decomp::kWeaponDefs);

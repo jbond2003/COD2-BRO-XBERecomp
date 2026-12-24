@@ -684,7 +684,7 @@ void Mem_AlignedFreeCall(X86Context& c) {
 }  // namespace
 
 using namespace decomp;
-DECOMP_FUNC(00043FB0) { Mem_AllocPhysicalPools(ctx); }
+DECOMP_HOOKED_FUNC(00043FB0) { Mem_AllocPhysicalPools(ctx); }
 DECOMP_FUNC(00093A10) { Mem_FindStackTop(ctx); }
 DECOMP_FUNC(00094140) { Mem_AlignedFreeCall(ctx); }
 
