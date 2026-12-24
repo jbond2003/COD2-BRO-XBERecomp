@@ -8,6 +8,9 @@
 #include <utility>
 #include <xmmintrin.h>
 
+// the port's hook inside nglSelectMeshLod (src/game/detail.cpp), called where the game's code has it
+void MeshLodDistance(X86Context& ctx, uint8_t* base);
+
 // ---- from anim_script.cpp ----
 // The AI's animation scripts: the per-script weight tables, the script objects and their teardown, the name hash,
 // the clip channel lookups and the small containers around them, and the animscript event builder and starter.
@@ -14156,6 +14159,7 @@ void nglSelectMeshLod(X86Context& c) {
         LoadSS(c, 0, R32(c.ecx + 0x20u));  // 00068646 movss xmm0, dword ptr [ecx+0x20]
         c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 0006864B mulss xmm0, xmm1
     }
+    MeshLodDistance(c, kernel::g_base);  // 0006864F: the port's hook (config/game.toml)
     c.ecx = R32(c.eax + 0x18u);  // 0006864F mov ecx, [eax+0x18]
     c.ecx = c.ecx - 1u;  // 00068652 dec ecx
     if (int32_t(c.ecx) < 0) goto loc_00068675;  // 00068653 js 0x00068675

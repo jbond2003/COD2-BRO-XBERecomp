@@ -5,6 +5,10 @@
 #include <cmath>
 #include "decomp/regs.h"
 
+// the port's hook inside ControllerConfigMenu_RestoreSelection (src/game/pad_layout.cpp), called where the game's
+// code has it
+bool ControllerChoiceOpen(X86Context& ctx, uint8_t* base);
+
 // ---- from fe_construct.cpp ----
 // The front end's menus built, decompiled: the base menu's and the grid menu's set-up, the screen manager's, and the
 // constructors of the front end's menus (each a menu set up for its owner, its vtable and its own fields cleared),
@@ -1936,7 +1940,8 @@ loc_00338F95:
     c.edx = R32(0x8DCE7Cu);  // 00338FC4 mov edx, [0x008DCE7C]
     W32(c.esi + 0xD4u, c.edx);  // 00338FCA mov [esi+0xD4], edx
     c.eax = R32(0x8DCE7Cu);  // 00338FD0 mov eax, [0x008DCE7C]
-    if (c.eax == 0x4u) {  // 00338FD8 jnz 0x00338FE1
+    // 00338FD5: the port's hook (config/game.toml): true keeps the choice as it is
+    if (!ControllerChoiceOpen(c, kernel::g_base) && c.eax == 0x4u) {  // 00338FD8 jnz 0x00338FE1
         c.eax = 0u;  // 00338FDA xor eax, eax
         W32(0x8DCE7Cu, c.eax);  // 00338FDC mov [0x008DCE7C], eax
     }
