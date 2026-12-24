@@ -647,7 +647,7 @@ DECOMP_FUNC(000147E0) {
     decomp::ReturnCdecl(ctx);
 }
 // the table in ebx
-DECOMP_FUNC(000249A0) {
+DECOMP_HOOKED_FUNC(000249A0) {
     decomp::NameTable_Find(ctx);
 }
 DECOMP_FUNC(00028440) {

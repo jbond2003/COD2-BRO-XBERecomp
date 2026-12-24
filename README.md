@@ -54,6 +54,18 @@ Sun shadows:
 - Developer console with commands, on the tilde key (~).
 - F12 screenshots.
 
+## Mods
+
+Each mod is a folder of its own in `mods`, beside the exe:
+
+- `mods\<mod>\weapons\<weapon>.txt` changes a weapon. Write only the settings you change, one a line, such as
+  `fireTime 0.1`. They are read each time a mission loads.
+- `mods\<mod>\textures\` holds textures, named as Texture Dumping names them.
+
+Load a mission once and `originals\weapons` gets a file for each of its weapons with every setting, to copy from. Mods
+load in the order of their names, and the last one wins. The log in `logs` says which files were read and which lines
+were left out. A model, sound or animation named in a weapon must be one the mission already has.
+
 ## Known issues
 
 - Shaders are loaded in the background. This should eliminate stutters, but may cause a grey flicker or two on some objects.

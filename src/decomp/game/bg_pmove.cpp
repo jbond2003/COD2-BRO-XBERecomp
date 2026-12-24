@@ -6193,7 +6193,7 @@ loc_002D678C:
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002BC7D0) { decomp::BG_ParseWeaponFile(ctx); }
+DECOMP_HOOKED_FUNC(002BC7D0) { decomp::BG_ParseWeaponFile(ctx); }
 DECOMP_FUNC(002D6710) { decomp::BG_PlayerInTrajectoryBox(ctx); }
 
 // ---- from eng_small6.cpp ----
