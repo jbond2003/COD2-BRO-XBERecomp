@@ -37,7 +37,7 @@ inline void Stand(X86Context& c, uint32_t fn, uint32_t pop) {
         r86::Stand(ctx, 0x##addr, pop);                                                                       \
     }
 R86_STAND(001E6D5C, 8)  // XLaunchNewImageA (path, launch data)
-R86_STAND(003E6720, 0)  // D3DDevice_PersistDisplay
+// (D3DDevice_PersistDisplay, 003E6720, is stood in by STANDIN_HOST in standins.h)
 R86_STAND(002984F0, 4)  // Zone_FindByHash (eax the table)
 R86_STAND(002FC540, 0)  // Scr_DestroyThreadContents (edi the thread)
 R86_STAND(002FE100, 0)  // Scr_ResumeThread (eax the thread)
