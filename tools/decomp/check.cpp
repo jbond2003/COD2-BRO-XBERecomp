@@ -207,6 +207,28 @@ bool SameWord(uint32_t a, uint32_t b) {
     return na && nb;
 }
 
+// A made-up case may hold its floats at any address, where a float no longer sits in one word: the same rule (two NaNs
+// are the same whatever their payload, since the order of a * b is the compiler's) for a differing word of a page whose
+// every differing byte lies in a float that is a NaN in both
+bool SameUnaligned(const uint8_t* want, const uint8_t* got, uint32_t o) {
+    uint32_t covered = 0;
+    for (int k = -3; k <= 3; k++) {
+        const int64_t at = int64_t(o) + k;
+        if (k == 0 || at < 0 || at + 4 > int64_t(mem::kPage)) continue;
+        uint32_t a, b;
+        std::memcpy(&a, want + at, 4);
+        std::memcpy(&b, got + at, 4);
+        const bool na = (a & 0x7F800000) == 0x7F800000 && (a & 0x7FFFFF);
+        const bool nb = (b & 0x7F800000) == 0x7F800000 && (b & 0x7FFFFF);
+        if (!na || !nb) continue;
+        for (int i = 0; i < 4; i++)
+            if (k + i >= 0 && k + i < 4) covered |= 1u << (k + i);
+    }
+    for (uint32_t i = 0; i < 4; i++)
+        if (want[o + i] != got[o + i] && !(covered >> i & 1)) return false;
+    return true;
+}
+
 bool SameDouble(double a, double b) { return std::memcmp(&a, &b, 8) == 0 || (std::isnan(a) && std::isnan(b)); }
 
 void Report(uint32_t addr, const Stats& s) {
@@ -307,7 +329,8 @@ void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn origin
             uint32_t a, b;
             std::memcpy(&a, want + o, 4);
             std::memcpy(&b, got + o, 4);
-            if (!SameWord(a, b) && !HostNoise(va, a, b)) note("mem %08X orig %08X decomp %08X", va, a, b);
+            if (!SameWord(a, b) && !HostNoise(va, a, b) && !(addr >= 0xE0000000u && SameUnaligned(want, got, o)))
+                note("mem %08X orig %08X decomp %08X", va, a, b);
         }
     }
     // compared before other threads may write again
