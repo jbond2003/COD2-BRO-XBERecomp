@@ -35,7 +35,8 @@ for f in glob.glob(os.path.join(root, 'generated/game/x86_recomp.*.cpp')):
             funcs.add(cur)
             continue
         if cur is not None and '(ctx, base); cf = ctx.cf' in line:
-            n = line.strip().split('(')[0]
+            # "Hook(ctx, base); cf = ..." or, with on_true, "{ bool hook = Hook(ctx, base); cf = ..."
+            n = line.split('(ctx, base)')[0].split()[-1]
             if n in names:
                 out.setdefault(cur, set()).add('holds the [[hook]] ' + n)
 if len(sys.argv) > 1:

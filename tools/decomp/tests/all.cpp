@@ -195,3 +195,6 @@
 #include "a2_r51.h"
 // the host functions stood in by STANDIN_HOST (standins.h)
 // link: -Wl,--wrap=sub_003C63CD -Wl,--wrap=sub_003C7636 -Wl,--wrap=sub_003C7687 -Wl,--wrap=sub_003C76DB -Wl,--wrap=sub_003C7753 -Wl,--wrap=sub_003C77CF -Wl,--wrap=sub_003C77EF -Wl,--wrap=sub_003C780B -Wl,--wrap=sub_003C83B5 -Wl,--wrap=sub_003C8435 -Wl,--wrap=sub_003C8A8D -Wl,--wrap=sub_003C8AA9 -Wl,--wrap=sub_003C92BB -Wl,--wrap=sub_003C92DF -Wl,--wrap=sub_003C955D -Wl,--wrap=sub_003E51F0 -Wl,--wrap=sub_003E5720 -Wl,--wrap=sub_003E6720 -Wl,--wrap=sub_003E75E0 -Wl,--wrap=sub_003E80F0 -Wl,--wrap=sub_003E89F0
+#include "a1_r86.h"  // its stand-ins for the port's own functions are put in by the linker:
+// link: -Wl,--wrap=sub_001E6D5C -Wl,--wrap=sub_003E6720 -Wl,--wrap=sub_002984F0 -Wl,--wrap=sub_002FC540 -Wl,--wrap=sub_002FE100 -Wl,--wrap=sub_002A70C0 -Wl,--wrap=sub_00201E90 -Wl,--wrap=sub_002CD450
+// link: -Wl,--wrap=__imp__sub_002F1E60 -Wl,--wrap=_ZN4game13WideNextFrameEv -Wl,--wrap=_ZN4game13UpdatePromptsEv -Wl,--wrap=_ZN4game11UpdateHintsER10X86Context -Wl,--wrap=_ZN4game16UpdatePcSettingsER10X86Context -Wl,--wrap=_ZN4game17UpdateGameOptionsER10X86Context -Wl,--wrap=_ZN4game11RunCommandsER10X86Context
