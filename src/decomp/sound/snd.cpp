@@ -2474,12 +2474,12 @@ uint32_t SoundMenu_Draw(uint32_t menu) {
 }
 
 // the sound clock (0x92082c, ms) set from the system time in ms (0x1f12cb), through a 64-bit multiply and divide by
-// 1000 that leave it as it is; eax the time
+// 1000: the multiply signed, the divide not, so a time with its top bit set does not stay as it is; eax the time
 uint32_t Snd_UpdateTime() {
     const uint32_t ms = Call(0x001F12CB, {});
-    const int64_t v = int64_t(int32_t(ms)) * 1000 / 1000;
+    const uint64_t v = uint64_t(int64_t(int32_t(ms)) * 1000) / 1000;
     title_global<uint32_t>(0x0092082C) = uint32_t(v);
-    t_ctx->edx = uint32_t(uint64_t(v) >> 32);
+    t_ctx->edx = uint32_t(v >> 32);
     return uint32_t(v);
 }
 

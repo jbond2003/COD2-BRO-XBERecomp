@@ -205,8 +205,7 @@ int32_t MovieVid_AddBlockDCOnly(uint32_t dst, uint32_t stride, uint32_t coeff, u
 // a block's inverse transform stored into the frame and the block cleared (its 128 bytes; the transform leaves eax,
 // the block, as it is). Returns the block
 uint32_t MovieVid_IdctPutBlock(uint32_t block, uint32_t dst, uint32_t stride, uint64_t mm[4]) {
-    const uint32_t out = block;
-    Call(kIdct, {block});
+    const uint32_t out = CallReg(&X86Context::eax, block, kIdct, {block});  // eax, which the transform does not touch
     for (int i = 0; i < 4; i++) mm[i] = t_ctx->mm[i];
     MovieVid_PutBlock(out, dst, stride, mm);
     mm[0] = 0;
