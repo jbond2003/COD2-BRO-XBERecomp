@@ -645,19 +645,30 @@ def icall_sites(lines, pops_all):
             nxt = next((c for c in code[i + 1:i + 3] if c[0]), None)
             if not t.startswith('call 0x') and nxt:
                 pop = pops_all.get('%X' % nxt[0])  # None: not known
-                n = 0  # what the caller takes off after it, before its next push, call or jump
-                for c in code[i + 1:]:
-                    if c[0] is None or re.match(r'push|call|j|ret|pop', c[1]):
-                        break
-                    m = re.match(r'add esp, 0x([0-9A-Fa-f]+)$', c[1])
-                    if m:
-                        n = int(m.group(1), 16) // 4 if pop == 0 or c is nxt else 0
-                        break
+                m = re.match(r'add esp, 0x([0-9A-Fa-f]+)$', nxt[1])
+                n = int(m.group(1), 16) // 4 if m else 0
+                # arguments that a later add esp takes off, with those of the calls after this one: a C call (no ecx),
+                # the last words pushed
+                if not pop and not n and pushes:
+                    since = 0
+                    for va2, t2 in code[i + 1:i + 300]:
+                        if va2 is None or re.match(r'j|ret|pop|leave|sub esp|lea esp|mov esp|call 0x', t2):
+                            break
+                        since += t2.startswith('push ')
+                        k = re.match(r'call (?!0x)', t2) and next((c for c in code[code.index((va2, t2)) + 1:][:2] if c[0]), None)
+                        if k and pops_all.get('%X' % k[0]):
+                            break
+                        m = re.match(r'add esp, 0x([0-9A-Fa-f]+)$', t2)
+                        if m:
+                            n = int(m.group(1), 16) // 4 - since
+                            n = min(max(n, 0), pushes)
+                            break
+                n = min(n, pushes)  # (more: those of the calls before too)
                 if pop:
                     out[nxt[0]] = pop | pop // 4 << 8 | 3 << 16
                 elif 0 < n <= pushes:
                     out[nxt[0]] = n << 8 | 2 << 16
-                elif pop == 0 and pushes:  # it takes stack arguments and leaves them: cdecl, not a method
+                elif pop == 0 and pushes:  # it takes stack arguments and leaves them: a C call, not a method
                     out[nxt[0]] = pushes << 8 | 2 << 16
                 else:
                     out[nxt[0]] = pushes << 8 | 3 << 16
