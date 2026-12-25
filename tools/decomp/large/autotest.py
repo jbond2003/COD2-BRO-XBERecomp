@@ -4,7 +4,7 @@ functions of 300 and more instructions. What is new against autotest.py, autotes
   - about ten times the runs a second (the memory the children share is mapped from files, so a fork is cheap)
   - up to 640 stand-in results set by call number, and memory a stand-in call writes (dt::Poke)
   - an indirect call's target made a stand-in function that pops what that call site needs (pops.json: the sites whose
-    callee pops, by return address)
+    callee pops, by return address; made by site_pops.py)
   - a fault mended from the value read last, an index made small when no pointer explains the address
   - the inputs a compare depends on found by changing each place a little (Influence), then solved for
   - callees that the runtime or the port defines are stood in by the linker (STANDIN_HOST)
@@ -17,6 +17,9 @@ functions of 300 and more instructions. What is new against autotest.py, autotes
   - a run that faulted but took a new direction is a start for the search, never a case to compare
   AT_END=N in the environment: a run ends at its Nth stand-in call (500), for functions that loop until something changes
   AT_STAND_ALL=1: without --strict, every callee stood in, for a decomp that calls all of them by address
+  AT_REAL=1: the same, but the decompiled callees that the decomp calls directly in C++, past their stand-ins, run as they are
+  in both runs (they are found by comparing the two runs' calls, then the inputs are searched again; the report names them).
+  AT_REAL=all: every decompiled direct callee runs as it is (a caller that counts on a register its callee keeps)
   Not register for register, so replayed without --strict: 0001DE20 002A9140 002B7E40 002B8F50 002CC880 002D60D0
   002E01A0 (these with AT_STAND_ALL=1) and 002820F0 (without it)
   --seeds DIR (start from saved cases), --seed N (another random run), --jobs N (functions at a time)
@@ -53,7 +56,7 @@ its instruction and generated line.
                   (default: only the registers and arguments each callee reads, frame addresses as one marker)
 env: CXX and DTEST_GEN as for dtest_run.sh (the compiler line, the generated objects' folder)
 """
-import glob, json, os, re, struct, subprocess, sys
+import glob, json, os, pickle, re, struct, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.environ.get('AT_ROOT', os.path.dirname(os.path.dirname(os.path.dirname(HERE))))
@@ -251,13 +254,58 @@ def callees(addr, body):
     return sorted(called - {addr}), sorted(every - called - {addr})
 
 
-def pops(body):
-    """what the function's ret pops past its return address"""
+LISTING = {}
+
+
+def listing(a):
+    """[(address or None for a label, text)] of any generated function, all read once and kept in .local/large"""
+    if not LISTING:
+        fs = sorted(glob.glob(GEN + '/x86_recomp.*.cpp'))
+        key = (len(fs), max(os.path.getmtime(f) for f in fs))
+        p = os.path.join(OUT, 'listing.pkl')
+        got = None
+        if os.path.exists(p):
+            try:
+                got = pickle.load(open(p, 'rb'))
+            except Exception:
+                pass
+        if not got or got[0] != key:
+            d = {}
+            for f in fs:
+                cur = None
+                for l in open(f, errors='replace'):
+                    m = re.match(r'X86_FUNC\(__imp__sub_([0-9A-F]{8})\)', l)
+                    if m:
+                        cur = d[int(m.group(1), 16)] = []
+                    elif l[0] == '}':
+                        cur = None
+                    elif cur is not None and (l.startswith('loc_') or INSN_RE.match(l)):
+                        cur.append(l.rstrip())
+            got = (key, d)
+            pickle.dump(got, open(p + '.%d' % os.getpid(), 'wb'))
+            os.replace(p + '.%d' % os.getpid(), p)
+        LISTING.update(got[1])
+    return LISTING.get(a)
+
+
+def tail_jumps(ls):
+    own = {int(m.group(1), 16) for m in (INSN_RE.match(l) for l in ls) if m}
+    out = {int(m.group(1), 16) for m in (re.match(r'\s*// [0-9A-F]{8} j\w+ 0x([0-9A-F]+)$', l) for l in ls) if m}
+    return sorted(out - own)
+
+
+def pops(body, deep=0):
+    """what the function's ret pops past its return address (a function that ends in a jump: what the next one pops)"""
     for l in body[2]:
         m = INSN_RE.match(l)
         if m and m.group(2).startswith('ret'):
             a = m.group(2).split()
             return int(a[1], 16) if len(a) > 1 else 0
+    if deep < 8:
+        for t in tail_jumps(body[2]):
+            p = pops((None, 0, listing(t) or []), deep + 1)
+            if p is not None:
+                return p
     return None
 
 
@@ -358,6 +406,25 @@ def x87_slots(body):
     return out
 
 
+INFO = {}
+
+
+def info_of(a):
+    """callee_info of any function, with what the functions it calls and jumps to read of the registers it passes on"""
+    if a not in INFO:
+        if a in CALLEES:
+            INFO[a] = CALLEES[a]
+        else:
+            INFO[a] = (0, 0, 0)  # met again inside itself: what the rest of it reads
+            ls = listing(a)
+            INFO[a] = callee_info((None, 0, [''] + ls) if ls else None)
+    return INFO[a]
+
+
+def names_of(mask):
+    return {r for i, r in enumerate(R32) if mask >> i & 1} | {'xmm%d' % i for i in range(8) if mask >> (8 + i) & 1}
+
+
 def callee_info(body):
     """the registers live at a callee's entry (bits 0-6 eax..ebp, 8-15 xmm0-7), its stack arguments, and whether it
     returns on the x87 stack, from its generated listing"""
@@ -374,6 +441,9 @@ def callee_info(body):
     if not ins:
         return 0xFF7F, 6, 0
     allr = set(R32) | {'xmm%d' % i for i in range(8)}
+    for x in ins:
+        if x[1] == 'call' and re.match(r'0x[0-9A-F]+$', x[2][0]):
+            x[3].update(names_of(info_of(int(x[2][0], 16))[0]) - {'ebp'})  # (the runtime library's exception prologs read ebp)
     # blocks: from each leader (the entry, each label, each instruction after a jump or ret)
     lead = {0} | {i for i, x in enumerate(ins) if x[0] in labels}
     lead |= {i + 1 for i, x in enumerate(ins) if (x[1].startswith('j') or x[1] == 'ret') and i + 1 < len(ins)}
@@ -398,12 +468,12 @@ def callee_info(body):
             elif tgt is None:
                 succ += list(range(len(starts)))  # a jump table
             else:
-                extra = set(R32)  # a jump into another function: what it reads is not known
+                extra = names_of(info_of(tgt)[0])  # a jump into another function: what that reads
             if mn != 'jmp' and k + 1 < len(starts):
                 succ.append(k + 1)
         elif k + 1 < len(starts):
             succ.append(k + 1)
-        blocks.append((use | extra, de, succ))
+        blocks.append((use | (extra - de), de, succ))
     live = [set() for _ in blocks]
     changed = True
     while changed:
@@ -417,6 +487,7 @@ def callee_info(body):
     reads = live[0]
     # stack arguments: [esp+K] (or [ebp+K] after mov ebp, esp) past the return address; the x87 depth at the rets
     delta, ebp_at, nargs, depth, x87_rets = 0, None, 0, 0, []
+    at_all = {x[0] for x in ins}
     for _, mn, ops, _, _, t in ins:
         if delta is None:
             pass
@@ -430,6 +501,8 @@ def callee_info(body):
             delta += int(ops[1], 0) * (1 if mn == 'sub' else -1)
         elif mn == 'mov' and ops == ['ebp', 'esp']:
             ebp_at = delta
+        if delta is not None and mn == 'jmp' and re.match(r'0x[0-9A-F]+$', ops[0]) and int(ops[0], 16) not in at_all:
+            nargs = max(nargs, info_of(int(ops[0], 16))[1] - delta // 4)
         for reg, base in (('esp', delta), ('ebp', ebp_at)):
             if base is None:
                 continue
@@ -513,6 +586,35 @@ def names():
         return draft.names()
     except Exception:
         return {}
+
+
+def icall_sites(lines, pops_all):
+    """{return address: what the callee of this indirect call pops | its stack arguments << 8 | 1 << 16 when it may read
+    ecx | 1 << 17}. A function behind a pointer has the standard calling convention: no register but ecx, and the
+    stack arguments this site pushed (those it pops itself, or those the caller takes off after the call)"""
+    out, pushes, code = {}, 0, []
+    for l in lines:
+        m = INSN_RE.match(l)
+        code.append((int(m.group(1), 16), m.group(2).strip()) if m else (None, l)) if m or l.startswith('loc_') else None
+    for i, (va, t) in enumerate(code):
+        if va is None:
+            pushes = 0
+        elif t.startswith('push '):
+            pushes += 1
+        elif t.startswith('call '):
+            nxt = next((c for c in code[i + 1:i + 3] if c[0]), None)
+            if not t.startswith('call 0x') and nxt:
+                pop = pops_all.get('%X' % nxt[0], 0)
+                m = re.match(r'add esp, 0x([0-9A-Fa-f]+)$', nxt[1])
+                n = int(m.group(1), 16) // 4 if m else 0
+                if pop:
+                    out[nxt[0]] = pop | pop // 4 << 8 | 3 << 16
+                elif 0 < n <= pushes:
+                    out[nxt[0]] = n << 8 | 2 << 16
+                else:
+                    out[nxt[0]] = pushes << 8 | 3 << 16
+            pushes = 0
+    return out
 
 
 def main():
@@ -637,10 +739,13 @@ def main():
     allslots = sorted({int(x, 16) for a in addrs for x in re.findall(r'// [0-9A-F]{8} call \[0x([0-9A-F]{8})\]', '\n'.join(found[a][2]))})
     slotfn = {sl: bypop[0][i] for i, sl in enumerate(allslots)}
     stubs = {v: 0 for v in slotfn.values()}
-    for p_ in sorted(bypop):
-        for a_ in bypop[p_][len(allslots) if p_ == 0 else 0:][:3]:
-            stubs[a_] = p_
     pops_all = json.load(open(HERE + '/pops.json')) if os.path.exists(HERE + '/pops.json') else {}
+    sites = {a: icall_sites(found[a][2], pops_all) for a in addrs}
+    free = {p_: l[len(allslots) if p_ == 0 else 0:] for p_, l in bypop.items()}
+    for k_ in [0] + sorted({v for d in sites.values() for v in d.values()} - {0}):  # up to three of its own for each kind of site
+        for a_ in free.get(k_ & 0xFF, [])[:3]:
+            stubs[a_] = k_
+            free[k_ & 0xFF].remove(a_)
     src.append('static const struct AtStubs { AtStubs() { ' + ' '.join('at::Stubs()[0x%X] = %d;' % x for x in stubs.items()) + ' } } at_stubs;')
     tables = []
     info = {}
@@ -659,7 +764,7 @@ def main():
                    % (a, a, name, a, a, a, len(dirs), a, a, a, len(consts), stub, a, a)]
         mys = sorted({int(x, 16) for x in re.findall(r'// [0-9A-F]{8} call \[0x([0-9A-F]{8})\]', '\n'.join(found[a][2]))})
         tables[-1:-1] = ['static const uint32_t at_slots_%08X[] = {%s0};' % (a, ''.join('0x%Xu, 0x%Xu, ' % (x, slotfn[x]) for x in mys)),
-                         'static const uint32_t at_pops_%08X[] = {%s0};' % (a, ''.join('0x%Xu, %du, ' % (int(k, 16), v) for k, v in sorted(pops_all.items())))]
+                         'static const uint32_t at_pops_%08X[] = {%s0};' % (a, ''.join('0x%Xu, %du, ' % x for x in sorted(sites[a].items())))]
         with open(os.path.join(OUT, '%08X.dirs' % a), 'w') as fo:
             for k, (va, insn, which, line) in enumerate(dirs):
                 fo.write('%d %s %s | %s | %s:%d\n' % (k, va, insn, which, os.path.relpath(found[a][0], ROOT), line))
@@ -671,12 +776,20 @@ def main():
     target_files = {kinds[a].split('decompiled in ', 1)[1].split(';')[0] for a in addrs if 'decompiled in ' in kinds.get(a, '')}
     ckinds_all = hooked(all_calls)
     for c in all_calls:
-        m_, n_, x_ = CALLEES.get(c) or callee_info(cbodies.get(c))
+        m_, n_, x_ = info_of(c)
         src.append('        dt::Callees()[0x%08X] = {0x%X, %d, %d};' % (c, m_, n_, x_))
         k = ckinds_all.get(c, '')
         if 'decompiled in ' in k and k.split('decompiled in ', 1)[1].split(';')[0] not in target_files:
             src.append('        dt::StandD().insert(0x%08X);  // decompiled in another file: reached through its stand-in' % c)
-    src += ['        dt::Callees()[0x%08X] = {0x%X, %d, %d};' % (c, *v) for c, v in CALLEES.items() if c not in all_calls]
+    # and what those call in turn, for a decompiled callee that runs as it is
+    deeper, level = set(all_calls), list(all_calls)
+    for _ in range(4):
+        level = sorted({int(m.group(1), 16) for c in level for l in listing(c) or [] for m in [re.search(r'// [0-9A-F]{8} (?:call|jmp) 0x([0-9A-F]+)$', l)] if m} - deeper)
+        level = [c for c in level if listing(c)]
+        deeper |= set(level)
+    src += ['        dt::Callees()[0x%08X] = {0x%X, %d, %d};' % (c, *info_of(c)) for c in sorted((deeper | set(CALLEES)) - set(all_calls))]
+    # a stand-in behind a pointer: what the kind of its site passes
+    src += ['        dt::Callees()[0x%08X] = {0x%X, %d, 0};' % (f_, 2 if k_ >> 16 & 1 else 0, min(k_ >> 8 & 0xFF, 16)) for f_, k_ in stubs.items() if k_ >> 17]
     xs = {sl for a in addrs for sl in x87_slots(found[a])}
     src += ['        dt::Callees()[0x%08X] = {0xFF7F, 6, 1};  // [0x%X]: a float on the x87 stack' % (slotfn[sl], sl) for sl in sorted(xs) if sl in slotfn]
     src += ['    }', '} at_callees;']
@@ -745,6 +858,9 @@ def main():
                          cov.group(7), cov.group(8), cov.group(9), cmp_.group(1) if cmp_ else '?'))
         if cov.group(10).strip():
             report.append('    search runs that failed:' + cov.group(10))
+        real = re.search(r'^DREAL %08X (.*)$' % a, text, re.M)
+        if real:
+            report.append('    callees run as they are: ' + real.group(1))
         if hand_line and in_hand:
             report.append('    hand-written cases: ' + hand_line.group(1))
         miss = sorted(int(x) for x in re.findall(r'^DMISS %08X auto (\d+)$' % a, text, re.M))
