@@ -26,16 +26,20 @@
 #include <execinfo.h>
 
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
+#include "common/console.h"
 #include "core/fiber.h"
 #include "decomp/decomp.h"
 #include "kernel/memory.h"
@@ -193,6 +197,23 @@ std::set<uint32_t> g_orig;
 // DECOMP_CHECK_SELF: functions whose original is run against itself (what differs then is the test's doing)
 std::set<uint32_t> g_self;
 thread_local bool t_in_check = false;
+// DECOMP_CHECK_WAIT: nothing is checked until a file "check" is in the run's folder (check_missions.py: the menus at full
+// speed). Lines for the game's console are taken from a file "con" there.
+std::atomic<bool> g_waiting{false};
+
+void WatchFiles() {
+    std::thread([] {
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            if (g_waiting && access("check", F_OK) == 0) g_waiting = false;
+            std::ifstream f("con");
+            if (!f) continue;
+            for (std::string l; std::getline(f, l);) app::console::Submit(l);
+            f.close();
+            std::remove("con");
+        }
+    }).detach();
+}
 
 // Words the host's sound thread and clock change while the two runs happen, never the decomp's doing: the sound
 // clock (ms) and its copy, which advance a millisecond or two between the runs, and the DirectSound packet status
@@ -425,6 +446,7 @@ struct Install {
         g_only = ParseList(std::getenv("DECOMP_CHECK_ONLY"));
         g_orig = ParseList(std::getenv("DECOMP_CHECK_ORIG"));
         g_self = ParseList(std::getenv("DECOMP_CHECK_SELF"));
+        if (std::getenv("DECOMP_CHECK_WAIT")) g_waiting = true, WatchFiles();
         g_dirty.resize(kMaxDirty);
         g_index.assign(kPages, -1);
         g_protected.assign(kPages, 0);
@@ -438,6 +460,7 @@ struct Install {
             if (!g_base) g_base = mem::Base();
             if (DTestHook(ctx, base, addr)) return;
             if (g_orig.count(addr)) return original(ctx, base);
+            if (g_waiting) return run(ctx, base);
             Check(ctx, base, addr, original, g_self.count(addr) ? original : run);
         };
         std::fprintf(stderr, "DCHECK on\n");
