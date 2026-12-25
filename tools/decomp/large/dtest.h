@@ -109,6 +109,16 @@ inline std::set<uint32_t>& StandD() {
 }
 inline uint32_t g_stack_top = 0;
 extern "C" [[noreturn]] void DTestNoReturn();
+extern "C" void DTestEndState(const X86Context& ctx);
+// the run ends here, at a stand-in call
+[[noreturn]] inline void Cut(X86Context& c) {
+    if (g_loose) {  // cut in the middle: what a decomp's registers hold there is its own affair
+        c.eax = c.ecx = c.edx = c.ebx = c.esi = c.edi = c.ebp = 0, c.esp = g_stack_top;
+        for (auto& x : c.xmm) x.u[0] = x.u[1] = x.u[2] = x.u[3] = 0;
+    }
+    DTestEndState(c);
+    DTestNoReturn();
+}
 inline void Log(X86Context& c, uint32_t fn) {
     uint32_t p = R32(g_scratch);
     if (p + 0x80 > g_scratch + g_log_end) p = g_scratch + 8;  // full: wrap round (both runs wrap at the same call)
@@ -203,13 +213,7 @@ inline void Log(X86Context& c, uint32_t fn) {
         std::memcpy(&kernel::G<uint8_t>(to), &k.v, k.size);
     }
     if (x87) c.top = (c.top - 1) & 7, c.st[c.top] = g_ret_seed ? double(F32(c.xmm[0].u[0])) : double(int32_t(r)) / 65536.0;
-    if (g_end_after && n + 1 >= g_end_after) {
-        if (g_loose) {  // cut in the middle: what a decomp's registers hold there is its own affair
-            c.eax = c.ecx = c.edx = c.ebx = c.esi = c.edi = c.ebp = 0, c.esp = g_stack_top;
-            for (auto& x : c.xmm) x.u[0] = x.u[1] = x.u[2] = x.u[3] = 0;
-        }
-        DTestNoReturn();
-    }
+    if (g_end_after && n + 1 >= g_end_after) Cut(c);
 }
 // STANDIN(00203DE0, 0): the callee, popping its return address and `pop` more bytes (ret N)
 #define STANDIN(addr, pop)                                                         \
@@ -227,7 +231,7 @@ inline void Log(X86Context& c, uint32_t fn) {
     X86_FUNC(sub_##addr) {                                                         \
         if (!dt::g_stand || dt::g_testing == 0x##addr) return __imp__sub_##addr(ctx, base); \
         dt::Log(ctx, 0x##addr);                                                    \
-        dt::DTestNoReturn();                                                       \
+        dt::Cut(ctx);                                                              \
     }
 
 // STANDIN_D(addr, pop): the same for a callee that is already decompiled (caught in the checker's hook)
@@ -300,7 +304,7 @@ extern "C" bool DTestStandIn(X86Context& ctx, uint32_t addr) {
     auto it = dt::DStand().find(addr);
     if (it == dt::DStand().end()) return false;
     dt::Log(ctx, addr);
-    if (it->second == dt::kNoReturn) dt::DTestNoReturn();
+    if (it->second == dt::kNoReturn) dt::Cut(ctx);
     ctx.esp += 4 + it->second;
     return true;
 }

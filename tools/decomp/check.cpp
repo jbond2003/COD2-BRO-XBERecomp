@@ -266,6 +266,11 @@ void Report(uint32_t addr, const Stats& s) {
 // a made-up case's stand-in for a callee that never returns (STANDIN_NORET in tools/decomp/dtest.h) ends the run there:
 // both runs are compared as they stand at that call
 struct DTestEnd {};
+// the registers at that call: the end is thrown through the decomp, whose C++ puts esp and others back on the way out
+// (StackDepth, Pushed), which the original's plain code does not
+X86Context g_end_state;
+bool g_end_known = false;
+extern "C" void DTestEndState(const X86Context& ctx) { g_end_state = ctx, g_end_known = true; }
 
 // The time stamp counter (rdtsc) during a check. The original's run records each value it reads and the decomp's run is
 // given the same values in the same order, so a function that reads the clock can be compared. A decomp that reads the
@@ -336,7 +341,9 @@ void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn origin
     try {
         original(ctx, base);
     } catch (const DTestEnd&) {
+        if (g_end_known) ctx = g_end_state;
     }
+    g_end_known = false;
     if (running.cut) return;
     const X86Context after_original = ctx;
     for (uint32_t i = 0; i < g_used; i++) {
@@ -355,7 +362,9 @@ void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn origin
     try {
         run(ctx, base);
     } catch (const DTestEnd&) {
+        if (g_end_known) ctx = g_end_state;
     }
+    g_end_known = false;
     if (running.cut) return;
     g_running = nullptr;
 

@@ -3524,7 +3524,7 @@ uint32_t apsPoolSet_Clear(uint32_t set) {
         for (uint32_t p = begin; p != end; p += 4) {
             const uint32_t pool = at<uint32_t>(p, 0);
             const uint32_t table = at<uint32_t>(pool, 0x1C);
-            const uint32_t allocator = title_global<uint32_t>(0x008BB760);
+            uint32_t allocator = title_global<uint32_t>(0x008BB760);
             if (table != 0) {
                 if (table != pool + 0x24)
                     CallRegs(at<uint32_t>(at<uint32_t>(allocator, 0), 8),
@@ -3535,6 +3535,7 @@ uint32_t apsPoolSet_Clear(uint32_t set) {
                 at<uint32_t>(pool, 0x1C) = 0;
             }
             at<uint32_t>(pool, 0x18) = 0;
+            allocator = title_global<uint32_t>(0x008BB760);  // read again: the first free may have changed it
             CallRegs(at<uint32_t>(at<uint32_t>(allocator, 0), 8),
                      {{&X86Context::eax, at<uint32_t>(allocator, 0)}, {&X86Context::ecx, allocator},
                       {&X86Context::ebx, end}, {&X86Context::ebp, 0}, {&X86Context::esi, pool}, {&X86Context::edi, p}},

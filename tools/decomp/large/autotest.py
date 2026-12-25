@@ -409,6 +409,17 @@ def x87_slots(body):
     return out
 
 
+SITE_POPS = {}
+
+
+def site_pop(ret):
+    """what the callee of the indirect call that returns here pops (pops.json; 0 when not known)"""
+    if not SITE_POPS:
+        p = os.path.join(HERE, 'pops.json')
+        SITE_POPS.update({int(k, 16): v for k, v in json.load(open(p)).items()} if os.path.exists(p) else {0: 0})
+    return SITE_POPS.get(ret, 0)
+
+
 INFO = {}
 
 
@@ -489,36 +500,56 @@ def callee_info(body):
                 live[k], changed = new, True
     reads = live[0]
     # stack arguments: [esp+K] (or [ebp+K] after mov ebp, esp) past the return address; the x87 depth at the rets
-    delta, ebp_at, nargs, depth, x87_rets, popped = 0, None, 0, 0, [], 0
-    at_all = {x[0] for x in ins}
-    came, after = {}, False  # the depth of the stack at each jump's target: what counts after a ret or jmp in the middle
-    for va, mn, ops, _, _, t in ins:
-        if after and va in came:
-            delta = came[va]
-        after = mn in ('ret', 'jmp')
-        if mn.startswith('j') and re.match(r'0x[0-9A-F]+$', ops[0]):
-            came.setdefault(int(ops[0], 16), delta)
-        if delta is None:
-            pass
-        elif mn == 'and' and ops and ops[0] == 'esp':
-            delta = None  # esp aligned: its offsets are no longer known
-        elif mn == 'push':
-            delta += 4
-        elif mn == 'pop':
-            delta -= 4
-        elif mn in ('sub', 'add') and len(ops) == 2 and ops[0] == 'esp' and re.match(r'0x[0-9A-F]+$|\d+$', ops[1]):
-            delta += int(ops[1], 0) * (1 if mn == 'sub' else -1)
-        elif mn == 'mov' and ops == ['ebp', 'esp']:
-            ebp_at = delta
-        if delta is not None and mn == 'jmp' and re.match(r'0x[0-9A-F]+$', ops[0]) and int(ops[0], 16) not in at_all:
-            nargs = max(nargs, info_of(int(ops[0], 16))[1] - delta // 4)
-        for reg, base in (('esp', delta), ('ebp', ebp_at)):
-            if base is None:
-                continue
-            for k in re.findall(r'\[' + reg + r'\+(0x[0-9A-F]+|\d+)\]', t):
-                off = int(k, 0) - base
-                if off >= 4:
-                    nargs = max(nargs, (off - 4) // 4 + 1)
+    at_all, seen, todo, nargs, retn = {x[0]: i for i, x in enumerate(ins)}, set(), [(0, 0, None)], 0, None
+    while todo:
+        i, delta, ebp_at = todo.pop()  # along every path: esp and ebp as offsets from the entry's esp
+        while i < len(ins) and i not in seen:
+            seen.add(i)
+            _, mn, ops, _, _, t = ins[i]
+            for reg, base in (('esp', delta), ('ebp', ebp_at)):
+                if base is None:
+                    continue
+                for k in re.findall(r'\[' + reg + r'(?:\+\w+\*\d)?\+(0x[0-9A-F]+|\d+)\]', t):
+                    off = int(k, 0) - base
+                    if off >= 4:
+                        nargs = max(nargs, (off - 4) // 4 + 1)
+            if mn == 'ret':
+                if ops:
+                    retn = int(ops[0], 0) // 4
+                break
+            if delta is None:
+                pass
+            elif ops and ops[0] == 'esp' and mn in ('and', 'mov', 'lea', 'xchg') and t != 'lea esp, [esp]':
+                delta = ebp_at if t == 'mov esp, ebp' else None  # aligned: its offsets are no longer known
+            elif mn == 'push':
+                delta += 4
+            elif mn == 'pop':
+                delta -= 4
+            elif mn in ('sub', 'add') and len(ops) == 2 and ops[0] == 'esp' and re.match(r'0x[0-9A-F]+$|\d+$', ops[1]):
+                delta += int(ops[1], 0) * (1 if mn == 'sub' else -1)
+            elif mn == 'call' and re.match(r'0x[0-9A-F]+$', ops[0]):
+                delta -= pops((None, 0, listing(int(ops[0], 16)) or [])) or 0
+            elif mn == 'call' and i + 1 < len(ins):
+                delta -= site_pop(ins[i + 1][0])
+            if mn == 'mov' and ops == ['ebp', 'esp']:
+                ebp_at = delta
+            elif mn == 'pop' and ops == ['ebp']:
+                ebp_at = None
+            if mn[0] == 'j':
+                tgt = int(ops[0], 16) if re.match(r'0x[0-9A-F]+$', ops[0]) else None
+                if tgt in at_all:
+                    todo.append((at_all[tgt], delta, ebp_at))
+                elif tgt is None:
+                    todo += [(starts[k], delta, ebp_at) for k in range(len(starts))]
+                elif delta is not None:
+                    nargs = max(nargs, info_of(tgt)[1] - delta // 4)
+                if mn == 'jmp':
+                    break
+            i += 1
+    if retn:  # it takes off its own arguments: that many
+        nargs = retn
+    depth, x87_rets = 0, []
+    for _, mn, ops, _, _, t in ins:
         if re.match(r'f(i?ld|ld[z1]|ldpi|ldl2e|ldlg2|ldln2)$', mn):
             depth += 1
         elif mn in ('fcompp', 'fucompp'):
@@ -527,9 +558,6 @@ def callee_info(body):
             depth -= 1
         if mn == 'ret':
             x87_rets.append(depth)
-            if len(ops) == 1:
-                nargs = max(nargs, int(ops[0], 0) // 4)
-                popped = int(ops[0], 0) // 4
     mask = 0
     for i, r in enumerate(R32):
         if r in reads:
@@ -538,8 +566,7 @@ def callee_info(body):
         if 'xmm%d' % i in reads:
             mask |= 1 << (8 + i)
     x87 = 1 if x87_rets and x87_rets[0] == 1 else 0
-    # a callee that pops its arguments takes just those
-    return mask, min(popped or nargs, 16), x87
+    return mask, min(nargs, 16), x87
 
 
 def hooked(addrs):

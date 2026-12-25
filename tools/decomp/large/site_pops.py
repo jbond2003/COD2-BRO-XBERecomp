@@ -57,6 +57,7 @@ def solve(F, a, memo):
     """{return address: pop} of the indirect calls of function a: esp is entry + a sum of the sites' pops"""
     code = [(va, t) for va, t in F[a] if va]
     at = {va: i for i, (va, t) in enumerate(code)}
+    jumped = {int(m.group(1), 16) for va, t in code for m in [re.match(r'j\w+ 0x([0-9A-Fa-f]+)$', t)] if m}
     tables, last = {}, None
     for va, t in F[a]:
         if va:
@@ -96,7 +97,7 @@ def solve(F, a, memo):
                 sp = lin(bp, {0: 4}) if op == 'leave' else bp
             elif re.match(r'(mov|lea|and|xchg) (\w+, )?esp\b', t) and (ar.startswith('esp') or op == 'xchg'):
                 m = re.match(r'lea esp, \[(esp|ebp)([+-])0x([0-9A-Fa-f]+)\]$', t)
-                if op == 'and':
+                if op == 'and' or t == 'lea esp, [esp]':
                     pass  # an aligned frame comes back through ebp
                 elif m and (m.group(1) == 'esp' or bp):
                     sp = lin(sp if m.group(1) == 'esp' else bp, {0: int(m.group(2) + m.group(3), 16)})
@@ -114,7 +115,10 @@ def solve(F, a, memo):
                     sp = lin(sp, {0: p})
                 elif i + 1 < len(code):
                     r = code[i + 1][0]
-                    ret_of[r] = 1
+                    ret_of[r], k = 0, i - 1  # what this site can have pushed for it
+                    while k >= 0 and not code[k][1].startswith('call'):
+                        ret_of[r] += 4 * code[k][1].startswith('push ')
+                        k -= 1
                     sp = lin(sp, {r: 1})
                 else:
                     break
@@ -159,6 +163,33 @@ def solve(F, a, memo):
         c = e.get(0, 0) + sum(v * known[x] for x, v in e.items() if x and x in known)
         if u and c == 0 and all(v > 0 for _, v in u):
             known.update({x: 0 for x, _ in u})
+    # two or more unknown sites in one sum: each pops at most what was pushed since the call before it
+    low, high = {x: 0 for x in ret_of if x not in known}, {x: v for x, v in ret_of.items() if x not in known}
+    for _ in range(50):
+        old = dict(low), dict(high)
+        for e in eqs:
+            u = [(x, v) for x, v in e.items() if x and x not in known]
+            c = e.get(0, 0) + sum(v * known[x] for x, v in e.items() if x and x in known)
+            for x, v in u:
+                rest = [(w * low[y], w * high[y]) for y, w in u if y != x]
+                a_, b_ = sorted((-(c + sum(min(r) for r in rest)) / v, -(c + sum(max(r) for r in rest)) / v))
+                low[x], high[x] = max(low[x], a_), min(high[x], b_)
+        if any(low[x] > high[x] for x in low):
+            return known, len(ret_of)
+        if old == (low, high):
+            break
+    known.update({x: int(v) for x, v in low.items() if v == high[x] and ret_of[x]})
+    # what is left: what was pushed since the last jump or label, when that fits every sum it is in
+    here = {}
+    for i, (va, t) in enumerate(code[1:]):
+        if va in ret_of:
+            k, here[va] = i - 1, 0
+            while k >= 0 and code[k][1][0] != 'j' and not code[k][1].startswith('call') and code[k + 1][0] not in jumped:
+                here[va] += 4 * code[k][1].startswith('push ')
+                k -= 1
+    left = [e for e in eqs if any(x and x not in known for x in e)]
+    if left and not any(e.get(0, 0) + sum(v * known.get(x, here.get(x, 0)) for x, v in e.items() if x) for e in left):
+        known.update({x: here[x] for e in left for x in e if x and x not in known})
     return known, len(ret_of)
 
 
