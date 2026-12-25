@@ -618,6 +618,23 @@ def icall_sites(lines, pops_all):
                 pop = pops_all.get('%X' % nxt[0], 0)
                 m = re.match(r'add esp, 0x([0-9A-Fa-f]+)$', nxt[1])
                 n = int(m.group(1), 16) // 4 if m else 0
+                # arguments that a later add esp takes off, with those of the calls after this one: a C call (no ecx),
+                # the last words pushed
+                if not pop and not n and pushes:
+                    since = 0
+                    for va2, t2 in code[i + 1:i + 300]:
+                        if va2 is None or re.match(r'j|ret|pop|leave|sub esp|lea esp|mov esp|call 0x', t2):
+                            break
+                        since += t2.startswith('push ')
+                        k = re.match(r'call (?!0x)', t2) and next((c for c in code[code.index((va2, t2)) + 1:][:2] if c[0]), None)
+                        if k and pops_all.get('%X' % k[0]):
+                            break
+                        m = re.match(r'add esp, 0x([0-9A-Fa-f]+)$', t2)
+                        if m:
+                            n = int(m.group(1), 16) // 4 - since
+                            n = min(max(n, 0), pushes)
+                            break
+                n = min(n, pushes)  # (more: those of the calls before too)
                 if pop:
                     out[nxt[0]] = pop | pop // 4 << 8 | 3 << 16
                 elif 0 < n <= pushes:
