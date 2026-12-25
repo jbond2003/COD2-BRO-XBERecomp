@@ -6459,10 +6459,12 @@ void Align16Reg(uint32_t cursor, uint32_t& reg, uint32_t& low) {
     }
 }
 
-// the array at the cursor (aligned to 16) as a pointer from base into the field; the cursor moves past size bytes
-void Place(uint32_t cursor, uint32_t base, uint32_t field, uint32_t size) {
+// the array at the cursor (aligned to 16) as a pointer from base into the field; the cursor moves past count entries of
+// 1 << shift bytes, the count read only once the pointer is written
+void Place(uint32_t cursor, uint32_t base, uint32_t field, uint32_t count, uint32_t shift) {
     Align16(cursor);
     at<uint32_t>(field, 0) = at<uint32_t>(cursor, 0) + base;
+    const uint32_t size = at<uint32_t>(count, 0) << shift;
     at<uint32_t>(cursor, 0) = at<uint32_t>(cursor, 0) + size;
 }
 }  // namespace
@@ -6470,9 +6472,9 @@ void Place(uint32_t cursor, uint32_t base, uint32_t field, uint32_t size) {
 // CM_WorldMesh_Fixup: a mesh's four arrays (+0x30 count of 16-byte entries, +0x38 of 4, +0x40 of 16, +0x48 bytes);
 // ecx ends as the byte count, edx as the cursor's value
 void CM_WorldMesh_Fixup(uint32_t cursor, uint32_t mesh, uint32_t base, uint32_t& ecx, uint32_t& edx) {
-    Place(cursor, base, mesh + 0x34, at<uint32_t>(mesh, 0x30) << 4);
-    Place(cursor, base, mesh + 0x3C, at<uint32_t>(mesh, 0x38) << 2);
-    Place(cursor, base, mesh + 0x44, at<uint32_t>(mesh, 0x40) << 4);
+    Place(cursor, base, mesh + 0x34, mesh + 0x30, 4);
+    Place(cursor, base, mesh + 0x3C, mesh + 0x38, 2);
+    Place(cursor, base, mesh + 0x44, mesh + 0x40, 4);
     Align16(cursor);
     at<uint32_t>(mesh, 0x4C) = at<uint32_t>(cursor, 0) + base;
     ecx = at<uint32_t>(mesh, 0x48);
@@ -6483,15 +6485,15 @@ void CM_WorldMesh_Fixup(uint32_t cursor, uint32_t mesh, uint32_t base, uint32_t&
 // CM_WorldTreeNodes_Fixup: the tree's node indices (+0 count of 2 bytes), leaves (+8 count of 8 bytes) and planes
 // (+0x24 count of 16 bytes), then each leaf's index list (its +0 count of 2 bytes); edx ends as the leaf count
 uint32_t CM_WorldTreeNodes_Fixup(uint32_t cursor, uint32_t tree, uint32_t base) {
-    Place(cursor, base, tree + 0x04, at<uint32_t>(tree, 0x00) << 1);
-    Place(cursor, base, tree + 0x0C, at<uint32_t>(tree, 0x08) << 3);
-    Place(cursor, base, tree + 0x28, at<uint32_t>(tree, 0x24) << 4);
+    Place(cursor, base, tree + 0x04, tree, 1);
+    Place(cursor, base, tree + 0x0C, tree + 0x08, 3);
+    Place(cursor, base, tree + 0x28, tree + 0x24, 4);
     uint32_t i = 0;
     if (at<uint32_t>(tree, 0x08) != 0) {
         do {
             const uint32_t leaf = at<uint32_t>(tree, 0x0C) + i * 8;
             i++;
-            Place(cursor, base, leaf + 4, at<uint32_t>(leaf, 0) << 1);
+            Place(cursor, base, leaf + 4, leaf, 1);
         } while (i < at<uint32_t>(tree, 0x08));
     }
     return i;
