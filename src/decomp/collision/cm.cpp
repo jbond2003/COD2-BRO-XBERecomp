@@ -5351,11 +5351,76 @@ DECOMP_FUNC(002C73A0) {
 }
 
 // the mesh in ecx (thiscall); out and the direction on the stack (the function pops them); out in eax
-DECOMP_FUNC(000ACEB0) {
-    ctx.eax = decomp::CM_TriMesh_Support(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-    ctx.esp += 8;
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void CM_TriMesh_Support(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebp);  // 000ACEB0 push ebp
+    c.ebp = c.esp;  // 000ACEB1 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 000ACEB3 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x18u;  // 000ACEB6 sub esp, 0x18
+    c.eax = R32(c.ebp + 0xCu);  // 000ACEB9 mov eax, [ebp+0x0C]
+    { uint32_t ea = (uint32_t)(c.eax); c.xmm[2] = kernel::G<X86Xmm>(ea); }  // 000ACEBC movaps xmm2, [eax]
+    Push(c, c.esi);  // 000ACEBF push esi
+    c.esi = R32(c.ecx + 0x30u);  // 000ACEC0 mov esi, [ecx+0x30]
+    c.ecx = R32(c.ecx + 0x34u);  // 000ACEC3 mov ecx, [ecx+0x34]
+    { uint32_t ea = (uint32_t)(c.ecx); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 000ACEC6 movaps xmm0, [ecx]
+    { X86Xmm v = c.xmm[2]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a * b; } }  // 000ACEC9 mulps xmm0, xmm2
+    c.xmm[1] = c.xmm[0];  // 000ACECC movaps xmm1, xmm0
+    c.xmm[3] = c.xmm[0];  // 000ACECF movaps xmm3, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[2]; c.xmm[1].u[1] = a.u[2]; c.xmm[1].u[2] = b.u[2]; c.xmm[1].u[3] = b.u[2]; }  // 000ACED2 shufps xmm1, xmm0, 0xAA
+    { X86Xmm a = c.xmm[3], b = c.xmm[0]; c.xmm[3].u[0] = a.u[1]; c.xmm[3].u[1] = a.u[1]; c.xmm[3].u[2] = b.u[1]; c.xmm[3].u[3] = b.u[1]; }  // 000ACED6 shufps xmm3, xmm0, 0x55
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[3].f[0];  // 000ACEDA addss xmm0, xmm3
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 000ACEDE addss xmm0, xmm1
+    c.eax = 0x1u;  // 000ACEE2 mov eax, 0x01
+    c.edx = 0u;  // 000ACEE7 xor edx, edx
+    ua = c.esi; ub = c.eax;
+    { uint32_t ea = (uint32_t)(c.esp + 0xCu); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 000ACEEB movaps [esp+0x0C], xmm0
+    LoadSS(c, 1, R32(c.esp + 0xCu));  // 000ACEF0 movss xmm1, dword ptr [esp+0x0C]
+    Push(c, c.edi);  // 000ACEF6 push edi
+    if (int32_t(ua) <= int32_t(ub)) goto loc_000ACF39;  // 000ACEF7 jle 0x000ACF39
+    c.edi = c.ecx + 0x10u;  // 000ACEF9 lea edi, [ecx+0x10]
+    c.esp = c.esp;  // 000ACEFC lea esp, [esp]
+loc_000ACF00:
+    { uint32_t ea = (uint32_t)(c.edi); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 000ACF00 movaps xmm0, [edi]
+    { X86Xmm v = c.xmm[2]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a * b; } }  // 000ACF03 mulps xmm0, xmm2
+    c.xmm[3] = c.xmm[0];  // 000ACF06 movaps xmm3, xmm0
+    c.xmm[4] = c.xmm[0];  // 000ACF09 movaps xmm4, xmm0
+    { X86Xmm a = c.xmm[3], b = c.xmm[0]; c.xmm[3].u[0] = a.u[2]; c.xmm[3].u[1] = a.u[2]; c.xmm[3].u[2] = b.u[2]; c.xmm[3].u[3] = b.u[2]; }  // 000ACF0C shufps xmm3, xmm0, 0xAA
+    { X86Xmm a = c.xmm[4], b = c.xmm[0]; c.xmm[4].u[0] = a.u[1]; c.xmm[4].u[1] = a.u[1]; c.xmm[4].u[2] = b.u[1]; c.xmm[4].u[3] = b.u[1]; }  // 000ACF10 shufps xmm4, xmm0, 0x55
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[4].f[0];  // 000ACF14 addss xmm0, xmm4
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[3].f[0];  // 000ACF18 addss xmm0, xmm3
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 000ACF1C movaps [esp+0x10], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x10u));  // 000ACF21 movss xmm0, dword ptr [esp+0x10]
+    if (c.xmm[0].f[0] > c.xmm[1].f[0]) {  // 000ACF2A jbe 0x000ACF31
+        c.edx = c.eax;  // 000ACF2C mov edx, eax
+        c.xmm[1] = c.xmm[0];  // 000ACF2E movaps xmm1, xmm0
+    }
+    c.eax = c.eax + 1u;  // 000ACF31 inc eax
+    c.edi = c.edi + 0x10u;  // 000ACF32 add edi, 0x10
+    if (int32_t(c.eax) < int32_t(c.esi)) goto loc_000ACF00;  // 000ACF37 jl 0x000ACF00
+loc_000ACF39:
+    c.eax = R32(c.ebp + 0x8u);  // 000ACF39 mov eax, [ebp+0x08]
+    c.edx = c.edx << 4u;  // 000ACF3C shl edx, 0x04
+    c.edx = c.edx + c.ecx;  // 000ACF3F add edx, ecx
+    c.esi = R32(c.edx);  // 000ACF41 mov esi, [edx]
+    c.ecx = c.eax;  // 000ACF43 mov ecx, eax
+    W32(c.ecx, c.esi);  // 000ACF45 mov [ecx], esi
+    c.esi = R32(c.edx + 0x4u);  // 000ACF47 mov esi, [edx+0x04]
+    W32(c.ecx + 0x4u, c.esi);  // 000ACF4A mov [ecx+0x04], esi
+    c.esi = R32(c.edx + 0x8u);  // 000ACF4D mov esi, [edx+0x08]
+    W32(c.ecx + 0x8u, c.esi);  // 000ACF50 mov [ecx+0x08], esi
+    c.edx = R32(c.edx + 0xCu);  // 000ACF53 mov edx, [edx+0x0C]
+    c.edi = Pop(c);  // 000ACF56 pop edi
+    W32(c.ecx + 0xCu, c.edx);  // 000ACF57 mov [ecx+0x0C], edx
+    c.esi = Pop(c);  // 000ACF5A pop esi
+    c.esp = c.ebp;  // 000ACF5B mov esp, ebp
+    c.ebp = Pop(c);  // 000ACF5D pop ebp
+    return Ret(c, 0x8);  // 000ACF5E ret 0x08
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000ACEB0) { decomp::exact::CM_TriMesh_Support(ctx); }
 
 // the manager in ebx, the tree in edi; the id on the stack (the function pops it)
 DECOMP_FUNC(002D0C60) {

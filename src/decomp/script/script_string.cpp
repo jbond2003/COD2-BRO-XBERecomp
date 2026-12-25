@@ -249,22 +249,6 @@ uint32_t ScriptString_EqualsString(uint32_t a, uint32_t b) {
     return (p & ~0xFFu) | 1;
 }
 
-// a script interface function looked up by name through the host's lookup (0x922e70: the name and four out slots,
-// cdecl), the one of the four slots `slot` asked for (a local cleared first), or the given stand-in when there is no
-// lookup or it finds nothing
-uint32_t ScriptInterface_Lookup(uint32_t name, uint32_t slot, uint32_t fallback) {
-    const uint32_t lookup = title_global<uint32_t>(0x00922E70);
-    if (lookup == 0) return fallback;
-    StackDepth local(4);  // push ecx: the out slot
-    const uint32_t out = t_ctx->esp;
-    at<uint32_t>(out, 0) = 0;
-    uint32_t args[5] = {name, 0, 0, 0, 0};
-    args[1 + slot] = out;
-    Call(lookup, {args[0], args[1], args[2], args[3], args[4]});
-    const uint32_t f = at<uint32_t>(out, 0);
-    return f != 0 ? f : fallback;
-}
-
 // a rep's storage from script memory (0x2fb3d0, 4-aligned): the size plus the header and the terminator rounded to
 // 32 bytes; the block and the room for text (that size less 6) kept in `out`; returns out
 uint32_t ScriptStringRep_AllocBuffer(uint32_t out, uint32_t size) {
@@ -362,28 +346,117 @@ DECOMP_FUNC(0011D820) {
 }
 
 // the name on the stack; cdecl
-DECOMP_FUNC(0011DBA0) {
-    ctx.eax = decomp::ScriptInterface_Lookup(decomp::Arg(ctx, 0), 0, 0x0011DAE0);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// a script interface function looked up by name through the host's lookup (0x922e70: the name and four out slots,
+// cdecl), the one of the four slots `slot` asked for (a local cleared first), or the given stand-in when there is no
+// lookup or it finds nothing
+static void ScriptInterface_Lookup(X86Context& c) {
+    Push(c, c.ecx);  // 0011DBA0 push ecx
+    c.eax = R32(0x922E70u);  // 0011DBA1 mov eax, [0x00922E70]
+    if (c.eax != 0) {  // 0011DBA8 jz 0x0011DBCF
+        c.edx = R32(c.esp + 0x8u);  // 0011DBAA mov edx, [esp+0x08]
+        Push(c, 0x0u);  // 0011DBAE push 0x00
+        Push(c, 0x0u);  // 0011DBB0 push 0x00
+        Push(c, 0x0u);  // 0011DBB2 push 0x00
+        c.ecx = c.esp + 0xCu;  // 0011DBB4 lea ecx, [esp+0x0C]
+        Push(c, c.ecx);  // 0011DBB8 push ecx
+        Push(c, c.edx);  // 0011DBB9 push edx
+        W32(c.esp + 0x14u, 0x0u);  // 0011DBBA mov dword ptr [esp+0x14], 0x00
+        CallAt(c, c.eax, 0x0011DBC4);  // 0011DBC2 call eax
+        c.eax = R32(c.esp + 0x14u);  // 0011DBC4 mov eax, [esp+0x14]
+        c.esp = c.esp + 0x14u;  // 0011DBC8 add esp, 0x14
+        if (c.eax != 0) goto loc_0011DBD4;  // 0011DBCD jnz 0x0011DBD4
+    }
+    c.eax = 0x11DAE0u;  // 0011DBCF mov eax, 0x11DAE0
+loc_0011DBD4:
+    c.ecx = Pop(c);  // 0011DBD4 pop ecx
+    return Ret(c);  // 0011DBD5 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0011DBA0) { decomp::exact::ScriptInterface_Lookup(ctx); }
 
 // the name on the stack; cdecl
-DECOMP_FUNC(0011DBE0) {
-    ctx.eax = decomp::ScriptInterface_Lookup(decomp::Arg(ctx, 0), 1, 0x0011DAF0);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void ScriptInterface_Lookup_0011DBE0(X86Context& c) {
+    Push(c, c.ecx);  // 0011DBE0 push ecx
+    c.eax = R32(0x922E70u);  // 0011DBE1 mov eax, [0x00922E70]
+    if (c.eax != 0) {  // 0011DBE8 jz 0x0011DC0F
+        c.edx = R32(c.esp + 0x8u);  // 0011DBEA mov edx, [esp+0x08]
+        Push(c, 0x0u);  // 0011DBEE push 0x00
+        Push(c, 0x0u);  // 0011DBF0 push 0x00
+        c.ecx = c.esp + 0x8u;  // 0011DBF2 lea ecx, [esp+0x08]
+        Push(c, c.ecx);  // 0011DBF6 push ecx
+        Push(c, 0x0u);  // 0011DBF7 push 0x00
+        Push(c, c.edx);  // 0011DBF9 push edx
+        W32(c.esp + 0x14u, 0x0u);  // 0011DBFA mov dword ptr [esp+0x14], 0x00
+        CallAt(c, c.eax, 0x0011DC04);  // 0011DC02 call eax
+        c.eax = R32(c.esp + 0x14u);  // 0011DC04 mov eax, [esp+0x14]
+        c.esp = c.esp + 0x14u;  // 0011DC08 add esp, 0x14
+        if (c.eax != 0) goto loc_0011DC14;  // 0011DC0D jnz 0x0011DC14
+    }
+    c.eax = 0x11DAF0u;  // 0011DC0F mov eax, 0x11DAF0
+loc_0011DC14:
+    c.ecx = Pop(c);  // 0011DC14 pop ecx
+    return Ret(c);  // 0011DC15 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0011DBE0) { decomp::exact::ScriptInterface_Lookup_0011DBE0(ctx); }
 
 // the name on the stack; cdecl
-DECOMP_FUNC(0011DC20) {
-    ctx.eax = decomp::ScriptInterface_Lookup(decomp::Arg(ctx, 0), 2, 0x0011DB10);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void ScriptInterface_Lookup_0011DC20(X86Context& c) {
+    Push(c, c.ecx);  // 0011DC20 push ecx
+    c.eax = R32(0x922E70u);  // 0011DC21 mov eax, [0x00922E70]
+    if (c.eax != 0) {  // 0011DC28 jz 0x0011DC4F
+        c.edx = R32(c.esp + 0x8u);  // 0011DC2A mov edx, [esp+0x08]
+        Push(c, 0x0u);  // 0011DC2E push 0x00
+        c.ecx = c.esp + 0x4u;  // 0011DC30 lea ecx, [esp+0x04]
+        Push(c, c.ecx);  // 0011DC34 push ecx
+        Push(c, 0x0u);  // 0011DC35 push 0x00
+        Push(c, 0x0u);  // 0011DC37 push 0x00
+        Push(c, c.edx);  // 0011DC39 push edx
+        W32(c.esp + 0x14u, 0x0u);  // 0011DC3A mov dword ptr [esp+0x14], 0x00
+        CallAt(c, c.eax, 0x0011DC44);  // 0011DC42 call eax
+        c.eax = R32(c.esp + 0x14u);  // 0011DC44 mov eax, [esp+0x14]
+        c.esp = c.esp + 0x14u;  // 0011DC48 add esp, 0x14
+        if (c.eax != 0) goto loc_0011DC54;  // 0011DC4D jnz 0x0011DC54
+    }
+    c.eax = 0x11DB10u;  // 0011DC4F mov eax, 0x11DB10
+loc_0011DC54:
+    c.ecx = Pop(c);  // 0011DC54 pop ecx
+    return Ret(c);  // 0011DC55 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0011DC20) { decomp::exact::ScriptInterface_Lookup_0011DC20(ctx); }
 
 // the name on the stack; cdecl
-DECOMP_FUNC(0011DC60) {
-    ctx.eax = decomp::ScriptInterface_Lookup(decomp::Arg(ctx, 0), 3, 0x0011DB00);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void ScriptInterface_Lookup_0011DC60(X86Context& c) {
+    Push(c, c.ecx);  // 0011DC60 push ecx
+    c.eax = R32(0x922E70u);  // 0011DC61 mov eax, [0x00922E70]
+    if (c.eax != 0) {  // 0011DC68 jz 0x0011DC8E
+        c.edx = R32(c.esp + 0x8u);  // 0011DC6A mov edx, [esp+0x08]
+        c.ecx = c.esp;  // 0011DC6E lea ecx, [esp]
+        Push(c, c.ecx);  // 0011DC71 push ecx
+        Push(c, 0x0u);  // 0011DC72 push 0x00
+        Push(c, 0x0u);  // 0011DC74 push 0x00
+        Push(c, 0x0u);  // 0011DC76 push 0x00
+        Push(c, c.edx);  // 0011DC78 push edx
+        W32(c.esp + 0x14u, 0x0u);  // 0011DC79 mov dword ptr [esp+0x14], 0x00
+        CallAt(c, c.eax, 0x0011DC83);  // 0011DC81 call eax
+        c.eax = R32(c.esp + 0x14u);  // 0011DC83 mov eax, [esp+0x14]
+        c.esp = c.esp + 0x14u;  // 0011DC87 add esp, 0x14
+        if (c.eax != 0) goto loc_0011DC93;  // 0011DC8C jnz 0x0011DC93
+    }
+    c.eax = 0x11DB00u;  // 0011DC8E mov eax, 0x11DB00
+loc_0011DC93:
+    c.ecx = Pop(c);  // 0011DC93 pop ecx
+    return Ret(c);  // 0011DC94 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0011DC60) { decomp::exact::ScriptInterface_Lookup_0011DC60(ctx); }
 
 // cdecl: the out pair and the size
 DECOMP_FUNC(0011DCA0) {
