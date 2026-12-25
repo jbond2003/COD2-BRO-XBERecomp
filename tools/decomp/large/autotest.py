@@ -12,6 +12,8 @@ functions of 300 and more instructions. What is new against autotest.py, autotes
   - a stand-in behind a pointer returns a float on the x87 stack where the code after the call takes one from there
   - without --strict (a decomp not written register for register) a stand-in's write into the original's frame goes to
     the same place of the decomp's, by the argument that points at it
+  - a function that the recompiler cut in pieces, because a constant in the code looks like a code address, is joined
+    again by address (pieces.json), so that its branches are measured as a whole
   - a run that faulted but took a new direction is a start for the search, never a case to compare
   AT_END=N in the environment: a run ends at its Nth stand-in call (500), for functions that loop until something changes
   AT_STAND_ALL=1: without --strict, every callee stood in, for a decomp that calls all of them by address
@@ -92,8 +94,58 @@ class Image:
         return None
 
 
+def cut_parts(a):
+    """the functions the recompiler cut in pieces that run on into each other (.. large/pieces.json)"""
+    p = os.path.join(HERE, 'pieces.json')
+    return [int(x, 16) for x in json.load(open(p)).get('%08X' % a, [])] if os.path.exists(p) else []
+
+
 def bodies(addrs):
-    """{addr: (file, first line number, [lines])} of the generated functions"""
+    """{addr: (file, first line number, [lines])} of the generated functions; one that was cut in pieces is joined
+    again by address (a jump into a piece becomes a goto), so that its branches are measured as a whole"""
+    out = bodies1(addrs)
+    for a in addrs:
+        parts = cut_parts(a)
+        if not parts or a not in out:
+            continue
+        sub = bodies1(parts)
+        sub[a] = out[a]
+        first = next(i for i, l in enumerate(out[a][2]) if re.match(r'\t// [0-9A-F]{8} ', l))
+        head, code, labels = out[a][2][:first], {}, set(parts)
+        # an exception frame's try goes round the whole
+        tail = ['\t} catch (const X86Resume& r) {', '\t\tif (r.esp >= x86_frame) throw;', '\t\tx86_resume(ctx, base, r);', '\t}']
+        framed = '\ttry {' in head
+        for q in [a] + parts:
+            va = None
+            ls = sub[q][2][1:-1]
+            if framed:
+                assert ls[-4:] == tail, hex(q)
+                ls = ls[:-4]
+            for l in ls:
+                m = re.match(r'\t// ([0-9A-F]{8}) ', l)
+                if m:
+                    va = int(m.group(1), 16) if int(m.group(1), 16) not in code else None
+                    if va is not None:
+                        code[va] = [l]
+                elif va is not None and not l.startswith('loc_'):
+                    code[va].append(re.sub(r'\{ X86_SAVE_FLAGS\(\); sub_([0-9A-F]{8})\(ctx, base\); return; \}', lambda k: 'goto loc_%s;' % k.group(1)
+                                           if int(k.group(1), 16) in parts else k.group(0), l))
+        text = []
+        for l in sum(code.values(), []):
+            labels |= {int(x, 16) for x in re.findall(r'goto loc_([0-9A-F]{8});', l)}
+        for va in sorted(code):
+            # a label on filler bytes belongs to the next instruction
+            here = [x for x in labels if x <= va]
+            text += ['loc_%08X:;' % x for x in here]
+            labels -= set(here)
+            text += code[va]
+        assert not labels, (hex(a), labels)
+        out[a] = (out[a][0], out[a][1], head + text + (tail if framed else []) + ['}'])
+    return out
+
+
+def bodies1(addrs):
+    """the generated functions as they are"""
     pats = ['X86_FUNC(__imp__sub_%08X) {' % a for a in addrs]
     r = subprocess.run(['grep', '-l', '-F'] + sum([['-e', p] for p in pats], []) + sorted(glob.glob(GEN + '/x86_recomp.*.cpp')),
                        capture_output=True, text=True).stdout.split()
