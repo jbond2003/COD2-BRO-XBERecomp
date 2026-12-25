@@ -1331,8 +1331,9 @@ uint32_t SV_UpdateInfoConfigstrings(uint32_t arg) {
 // a null text when it is not set); errors (Com_Error) for a size below 1 or an index out of range. eax as strncpy
 // leaves it
 uint32_t SV_GetConfigstring(int32_t index, int32_t size, uint32_t buffer) {
-    if (size < 1) Call(kComError, {1, 0x00832D58, uint32_t(size)});
-    if (index < 0 || index >= 0x400) Call(kComError, {1, 0x00832D34, uint32_t(index)});
+    // (were the error to return, the game's code would go on with its eax as the index)
+    if (size < 1) index = int32_t(Call(kComError, {1, 0x00832D58, uint32_t(size)}));
+    if (index < 0 || index >= 0x400) index = int32_t(Call(kComError, {1, 0x00832D34, uint32_t(index)}));
     const uint32_t cs = title_global<uint32_t>(kConfigstrings + uint32_t(index) * 4);
     const uint32_t r = CallScratch(kStrncpy, {}, {buffer, cs ? cs + 6 : 0u, uint32_t(size - 1)});
     at<uint8_t>(buffer, uint32_t(size - 1)) = 0;

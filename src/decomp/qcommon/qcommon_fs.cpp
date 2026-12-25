@@ -5527,7 +5527,8 @@ void PushBackWords(uint32_t array, uint32_t value, uint32_t n, uint32_t alloc, u
         if (c.eax) {
             c.eax = 0;
             for (; c.ecx < at<uint32_t>(array, 8); c.ecx++, c.eax += n * 4) {
-                for (uint32_t w = 0; w < n; w++) at<uint32_t>(fresh + c.eax, w * 4) = at<uint32_t>(at<uint32_t>(array, 0) + c.eax, w * 4);
+                const uint32_t from = at<uint32_t>(array, 0) + c.eax;  // read once a record
+                for (uint32_t w = 0; w < n; w++) at<uint32_t>(fresh + c.eax, w * 4) = at<uint32_t>(from, w * 4);
                 c.edx = at<uint32_t>(array, 8);
             }
         }
@@ -5564,8 +5565,10 @@ void Push52(uint32_t array, uint32_t value, uint32_t entry) {
         }
         c.edx = 0;
         if (at<uint32_t>(array, 8)) {
-            for (uint32_t off = 0; c.edx < at<uint32_t>(array, 8); c.edx++, off += 0x34)
-                for (uint32_t w = 0; w < 0x34; w += 4) at<uint32_t>(fresh + off, w) = at<uint32_t>(at<uint32_t>(array, 0) + off, w);
+            for (uint32_t off = 0; c.edx < at<uint32_t>(array, 8); c.edx++, off += 0x34) {
+                const uint32_t from = at<uint32_t>(array, 0) + off;  // read once a slot
+                for (uint32_t w = 0; w < 0x34; w += 4) at<uint32_t>(fresh + off, w) = at<uint32_t>(from, w);
+            }
             c.ecx = at<uint32_t>(array, 8);
             c.eax = c.edx * 0x34;
         } else {

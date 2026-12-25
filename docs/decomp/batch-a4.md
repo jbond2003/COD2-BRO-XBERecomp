@@ -12,3 +12,8 @@
 | CG_vmMain (corrected: xmm0 after command 19) | 0x28B960 | src/decomp/cgame/cg_main.cpp | autotest: 21 of 21 directions, 80 cases, 0 bad, eax and xmm0 the same |
 | hurt_use (corrected: eax and xmm0 as the original leaves them; called through the entity handler table) | 0x248270 | src/decomp/game/g_main.cpp | autotest: 2 of 2 directions, 44 cases, 0 bad, eax and xmm0 the same |
 | Use_trigger_use (corrected: as hurt_use) | 0x2488D0 | src/decomp/game/g_main.cpp | autotest: 6 of 6 directions, 48 cases, 0 bad, eax and xmm0 the same |
+| PushBackWords (corrected: the old array's pointer is read once a record, not once a word; different only where the new block overlaps the array) | 0x17BE80 0x17BF40 0x1E48F0 | src/decomp/qcommon/qcommon_fs.cpp | autotest, AT_REAL=1: all directions, 0 bad (before: 2 cases of 0x17BE80 without an end) |
+| DynArray_Push52 (corrected: the same) | 0x1E5E30 | src/decomp/qcommon/qcommon_fs.cpp | autotest, AT_REAL=1, seed 2: 8 of 8 directions, 48 cases, 0 bad |
+| FxArray16_Reserve (corrected: the same) | 0x29760 | src/decomp/effects/fx_load.cpp | autotest, AT_REAL=1, seed 2: 10 of 10 directions, 49 cases, 0 bad |
+| SaveSlot_InitAll (corrected: the buffer's pointer is read once for the copy) | 0x32D200 | src/decomp/ui/ui_menu.cpp | autotest, AT_REAL=1, seed 2: 3 of 4 directions, 42 cases, 0 bad |
+| SV_GetConfigstring (corrected: were an error to return, its eax is the index used next) | 0x2B8390 | src/decomp/server/sv.cpp | autotest, AT_REAL=1: 8 of 8 directions, 48 cases, 0 bad (before: 42 of 46 bad with the error stood in) |
