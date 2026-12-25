@@ -488,9 +488,15 @@ def callee_info(body):
                 live[k], changed = new, True
     reads = live[0]
     # stack arguments: [esp+K] (or [ebp+K] after mov ebp, esp) past the return address; the x87 depth at the rets
-    delta, ebp_at, nargs, depth, x87_rets = 0, None, 0, 0, []
+    delta, ebp_at, nargs, depth, x87_rets, popped = 0, None, 0, 0, [], 0
     at_all = {x[0] for x in ins}
-    for _, mn, ops, _, _, t in ins:
+    came, after = {}, False  # the depth of the stack at each jump's target: what counts after a ret or jmp in the middle
+    for va, mn, ops, _, _, t in ins:
+        if after and va in came:
+            delta = came[va]
+        after = mn in ('ret', 'jmp')
+        if mn.startswith('j') and re.match(r'0x[0-9A-F]+$', ops[0]):
+            came.setdefault(int(ops[0], 16), delta)
         if delta is None:
             pass
         elif mn == 'and' and ops and ops[0] == 'esp':
@@ -522,6 +528,7 @@ def callee_info(body):
             x87_rets.append(depth)
             if len(ops) == 1:
                 nargs = max(nargs, int(ops[0], 0) // 4)
+                popped = int(ops[0], 0) // 4
     mask = 0
     for i, r in enumerate(R32):
         if r in reads:
@@ -530,7 +537,8 @@ def callee_info(body):
         if 'xmm%d' % i in reads:
             mask |= 1 << (8 + i)
     x87 = 1 if x87_rets and x87_rets[0] == 1 else 0
-    return mask, min(nargs, 16), x87
+    # a callee that pops its arguments takes just those
+    return mask, min(popped or nargs, 16), x87
 
 
 def hooked(addrs):
