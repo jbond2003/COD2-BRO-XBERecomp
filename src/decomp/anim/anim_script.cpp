@@ -197,7 +197,7 @@ uint32_t AnimScript_LoadNotetracks(uint32_t self, uint32_t arg) {
         const uint32_t block = Call(0x00042C30, {m * 12 + 4});
         if (block != 0) {
             at<uint32_t>(block, 0) = m;
-            for (uint32_t k = 0; k < m; k++)
+            for (uint32_t k = 0; int32_t(m - 1) >= 0 && k < m; k++)  // none for a count of 0 or less
                 CallRegs(kSetRef, {{&X86Context::ecx, block + 4 + k * 0xC}, {&X86Context::esi, block + 4 + k * 0xC},
                                    {&X86Context::ebx, notes}, {&X86Context::ebp, block + 4}, {&X86Context::edi, m - k}},
                          {0});

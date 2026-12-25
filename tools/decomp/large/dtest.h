@@ -86,7 +86,7 @@ inline uint32_t g_log_end = 0x1000;
 // autotest.h: made-up results of a run differ by its seed, and point into its buffers
 inline uint32_t g_ret_seed = 0, g_ret_bufs = 0, g_ret_span = 0;
 // memory a stand-in call writes (what its callee may have changed): value put at addr after the call-th call
-struct Poke { uint32_t call, addr, size; uint64_t v; };
+struct Poke { uint32_t call, addr, size; uint64_t v; int arg = -2; uint32_t off = 0; };
 inline std::vector<Poke> g_poke;
 // the loose log (autotest.h, for decomps not written register for register): of each callee only the registers it
 // reads (bits 0-6 eax ecx edx ebx esi edi ebp, 8-15 xmm0-7) and its stack arguments, no return address or esp, and
@@ -151,6 +151,8 @@ inline void Log(X86Context& c, uint32_t fn) {
     }
     for (uint32_t x : v) W32(p, x), p += 4;
     W32(g_scratch, p);
+    uint32_t arg_in[9] = {0, 0, 0, 0, 0, 0, c.eax, c.ecx, c.edx};  // the arguments, before the results are set
+    for (uint32_t i = 0; i < 6; i++) arg_in[i] = R32(c.esp + 4 + 4 * i);
     const uint32_t r = p * 2654435761u;
     c.eax = r, c.ecx = r ^ 0x1111, c.edx = r ^ 0x2222;
     // in a generated case, an eax the caller may follow: into the soup, zero or small (from the log position, so
@@ -181,10 +183,33 @@ inline void Log(X86Context& c, uint32_t fn) {
         if (g_set_xmm0[n]) c.xmm[0].u[0] = g_ret_xmm0[n];
         g_seen_eax[n] = c.eax, g_seen_xmm0[n] = c.xmm[0].u[0];
     }
-    for (const Poke& k : g_poke)
-        if (k.call == n) std::memcpy(&kernel::G<uint8_t>(k.addr), &k.v, k.size);
+    for (Poke& k : g_poke) {
+        if (k.call != n) continue;
+        // a decomp not written register for register (the loose log) keeps its locals elsewhere: a place in the
+        // original's frame is found again as an offset from the argument that points at it, and one that no argument
+        // points at is left alone (no callee could write it)
+        if (g_loose && k.arg == -2) {  // the first run, the original
+            k.arg = k.addr >= c.esp - 0x10000 && k.addr < g_stack_top ? -3 : -1;
+            const auto it = Callees().find(fn);
+            for (int i = 0; i < 9 && k.arg != -1; i++) {
+                if (it != Callees().end() && (i < 6 ? uint32_t(i) >= it->second.args : !(it->second.regs >> (i - 6) & 1))) continue;
+                const uint32_t x = arg_in[i];
+                if (x >= c.esp - 0x10000 && x < g_stack_top && k.addr >= x && k.addr - x < 0x100 && (k.arg < 0 || k.addr - x < k.off))
+                    k.arg = i, k.off = k.addr - x;
+            }
+        }
+        if (k.arg == -3) continue;
+        const uint32_t to = k.arg >= 0 ? arg_in[k.arg] + k.off : k.addr;
+        std::memcpy(&kernel::G<uint8_t>(to), &k.v, k.size);
+    }
     if (x87) c.top = (c.top - 1) & 7, c.st[c.top] = g_ret_seed ? double(F32(c.xmm[0].u[0])) : double(int32_t(r)) / 65536.0;
-    if (g_end_after && n + 1 >= g_end_after) DTestNoReturn();
+    if (g_end_after && n + 1 >= g_end_after) {
+        if (g_loose) {  // cut in the middle: what a decomp's registers hold there is its own affair
+            c.eax = c.ecx = c.edx = c.ebx = c.esi = c.edi = c.ebp = 0, c.esp = g_stack_top;
+            for (auto& x : c.xmm) x.u[0] = x.u[1] = x.u[2] = x.u[3] = 0;
+        }
+        DTestNoReturn();
+    }
 }
 // STANDIN(00203DE0, 0): the callee, popping its return address and `pop` more bytes (ret N)
 #define STANDIN(addr, pop)                                                         \

@@ -232,7 +232,7 @@ inline void Fill(const Input& in) {
     }
 }
 inline const Fn* g_fn = nullptr;
-inline uint32_t g_end_calls = 500;
+inline uint32_t g_end_calls = std::getenv("AT_END") ? uint32_t(std::atoi(std::getenv("AT_END"))) : 500;  // the run ends at this stand-in call
 inline void Apply(const Input& in, X86Context& c, const X86Context& live) {
     dt::Reset();
     dt::g_log_end = 0x10000;
@@ -391,6 +391,7 @@ struct Entry {
     std::vector<uint8_t> cov;
     std::vector<Cmp> cmp;
     std::vector<Read> rd;
+    bool partial = false;  // the run faulted: a start for the search, never a case to compare
     std::vector<uint32_t> reax, rxmm;
 };
 // a place an input value comes from
@@ -502,6 +503,9 @@ struct Search {
     const X86Context& live;
     uint8_t* base;
     std::vector<Entry> corpus;
+    std::vector<uint8_t> seen;  // directions only faulting runs took so far
+    bool whole = false;         // a run that ended is in the corpus
+    uint32_t npartial = 0;
     std::vector<uint8_t> total;
     std::vector<uint32_t> dict, globals;
     std::map<std::pair<size_t, int>, int> tried;  // (entry, branch) directed rounds
@@ -510,6 +514,7 @@ struct Search {
     int hit = 0;
     double t0;
     Search(const Fn& fn, const X86Context& l, uint8_t* b) : f(fn), live(l), base(b), total(size_t(fn.ndirs), 0) {
+        seen.assign(size_t(fn.ndirs), 0);
         // the body's constants; addresses in the image apart, used rarely: a global's address in a register aliases the
         // global with a made-up object, which the game may never do (a decomp that reads the global once would differ)
         for (int i = 0; i < f.nconsts; i++)
@@ -557,7 +562,7 @@ struct Search {
     // buffer) or an indirect call to unknown code (the slot holding the target becomes a function that only
     // returns) a few times; keeps it when it takes a new direction
     bool Try(Input in) {
-        for (int fix = 0, loose = 0; fix < (corpus.empty() ? 600 : 100); fix++) {
+        for (int fix = 0, loose = 0; fix < (!whole ? 600 : 100); fix++) {
             if (Deadline()) return false;
             execs++;
             const int st = Exec(f, in, live, base);
@@ -566,6 +571,16 @@ struct Search {
             if (st != kFault && st != kICall) { others++; return false; }
             (st == kFault ? faults : icalls)++;
             Entry e = Take(in);
+            if (npartial < 300) {
+                bool fresh = false;
+                for (int d = 0; d < f.ndirs; d++)
+                    if (g_sh->cov[d] && !total[size_t(d)] && !seen[size_t(d)]) fresh = true, seen[size_t(d)] = 1;
+                if (fresh) {
+                    npartial++;
+                    corpus.push_back(e);
+                    corpus.back().partial = true;
+                }
+            }
             std::vector<Ref> refs;
             Ref best{-1, 0, 4};
             if (st == kICall) {
@@ -589,6 +604,46 @@ struct Search {
                 continue;
             }
             const uint32_t ea = g_sh->fault;
+            // a null pointer may come from a lookup that did not match (a handle's place and count): one of the last
+            // compares made to come out the other way, or one of the last words read made small
+            // a word of 16 bits read just before is an index: made small
+            if (!e.rd.empty() && R() % 2) {
+                const Read& d = e.rd[e.rd.size() - 1 - R() % std::min<size_t>(e.rd.size(), 2)];
+                if (d.size == 2 && uint32_t(d.v) > 8 && MemSlot(d.addr)) {
+                    Set(in, d.call ? Ref{6, d.addr, d.size, d.call - 1} : Ref{3, d.addr, d.size}, Val(R() % 9));
+                    continue;
+                }
+            }
+            const bool lookup = ea < 0x4000 && !e.cmp.empty() && !e.rd.empty() && !e.cmp.back().hasf && e.cmp.back().a != e.cmp.back().b &&
+                                (uint32_t(e.rd.back().v) == e.cmp.back().a || uint32_t(e.rd.back().v) == e.cmp.back().b);
+            if (lookup && R() % 8) {
+                const Read& d = e.rd.back();
+                const Cmp& c = e.cmp.back();
+                if (MemSlot(d.addr)) {
+                    Set(in, d.call ? Ref{6, d.addr, d.size, d.call - 1} : Ref{3, d.addr, d.size}, Val(uint32_t(d.v) == c.b ? c.a : c.b));
+                    continue;
+                }
+            }
+            if (ea < 0x4000 && R() % 5 < 3) {
+                if (!e.cmp.empty() && R() % 4) {
+                    const Cmp& c = e.cmp[e.cmp.size() - 1 - (R() % 3 ? 0 : R() % std::min<size_t>(e.cmp.size(), 3))];
+                    if (!c.hasf) {
+                        bool side = R() % 2;
+                        if (R() % 4 && !e.rd.empty()) side = uint32_t(e.rd.back().v) == c.b;  // the word read last
+                        IntRefs(e, side ? c.b : c.a, refs, c);
+                        if (!refs.empty()) {
+                            Set(in, refs[R() % 2 ? 0 : R() % std::min<size_t>(refs.size(), 3)], Val((side ? c.a : c.b) + (R() % 3 ? 0 : R() % 3 - 1)));
+                            continue;
+                        }
+                    }
+                } else if (!e.rd.empty()) {
+                    const Read& d = e.rd[e.rd.size() - 1 - R() % std::min<size_t>(e.rd.size(), 6)];
+                    if (MemSlot(d.addr)) {
+                        Set(in, d.call ? Ref{6, d.addr, d.size, d.call - 1} : Ref{3, d.addr, d.size}, Val(R() % 0x540));
+                        continue;
+                    }
+                }
+            }
             uint32_t bestd = 0xFFFFFFFFu;
             // a small address is near many values: there most often the last one read is the pointer (when is the call
             // number and the place among the reads), else the nearest below
@@ -640,7 +695,8 @@ struct Search {
         return false;
     }
     bool Keep(const Input& in) {
-        bool fresh = corpus.empty();
+        bool fresh = !whole;
+        whole = true;
         for (int d = 0; d < f.ndirs; d++)
             if (g_sh->cov[d] && !total[size_t(d)]) fresh = true, total[size_t(d)] = 1, hit++;
         if (!fresh) return false;
@@ -656,7 +712,7 @@ struct Search {
     int round_no = 0;
     uint32_t max_execs = 4000;
     double max_secs = 40;
-    bool Deadline() const { return execs >= max_execs || Now() - t0 > max_secs || (!corpus.empty() && hit == f.ndirs); }
+    bool Deadline() const { return execs >= max_execs || Now() - t0 > max_secs || (whole && hit == f.ndirs); }
 
     // directed: make the not-taken direction of a branch an entry reached, from its compare operands
     void Directed(size_t ei, int br, int round) {
@@ -874,6 +930,10 @@ struct Search {
     }
 
     void Run() {
+        Loop();
+        corpus.erase(std::remove_if(corpus.begin(), corpus.end(), [](const Entry& e) { return e.partial; }), corpus.end());
+    }
+    void Loop() {
         t0 = Now();
         for (const Input& in : seeds) if (!Deadline()) Try(in);
         for (int i = 0; i < 24 && !Deadline(); i++) Try(Fresh());
@@ -882,7 +942,7 @@ struct Search {
             return;
         }
         while (!Deadline()) {
-            if (corpus.empty()) {
+            if (!whole && (corpus.empty() || R() % 2)) {
                 Try(Fresh());
                 continue;
             }
@@ -893,7 +953,7 @@ struct Search {
                 const int other = f.pair[d];
                 int br;
                 if (other >= 0) {
-                    if (!total[size_t(other)]) continue;
+                    if (!total[size_t(other)] && !seen[size_t(other)]) continue;
                     br = std::min(d, other);
                 } else br = d;  // a switch case: entries that reached the switch
                 for (size_t ei = 0; ei < corpus.size(); ei++) {
@@ -1117,7 +1177,8 @@ inline void RunAll(X86Context& live, uint8_t* base) {
     FilePages();
     dt::Reset();  // the scratch block's place
     dt::g_loose = !std::getenv("AT_STRICT");
-    dt::g_stand_decomp = !dt::g_loose;
+    // AT_STAND_ALL: also with the loose log every callee is stood in (for a decomp that calls them all by address)
+    dt::g_stand_decomp = !dt::g_loose || std::getenv("AT_STAND_ALL");
     const std::vector<uint32_t> only = List(std::getenv("AT_ONLY"));
     const char* corpus_dir = std::getenv("AT_CORPUS");
     const char* replay_dir = std::getenv("AT_REPLAY");
