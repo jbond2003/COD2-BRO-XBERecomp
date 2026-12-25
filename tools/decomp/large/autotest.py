@@ -22,6 +22,7 @@ functions of 300 and more instructions. What is new against autotest.py, autotes
   AT_REAL=1: the same, but the decompiled callees that the decomp calls directly in C++, past their stand-ins, run as they are
   in both runs (they are found by comparing the two runs' calls, then the inputs are searched again; the report names them).
   AT_REAL=all: every decompiled direct callee runs as it is (a caller that counts on a register its callee keeps)
+  AT_QUICK=N: a function's compare ends at its Nth case that differs or does not end (it has not passed by then)
   Not register for register, so replayed without --strict: 0001DE20 002A9140 002B7E40 002B8F50 002CC880 002D60D0
   002E01A0 (these with AT_STAND_ALL=1) and 002820F0 (without it)
   --seeds DIR (start from saved cases), --seed N (another random run), --jobs N (functions at a time)

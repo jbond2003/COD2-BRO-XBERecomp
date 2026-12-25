@@ -1116,14 +1116,18 @@ inline void Compare(const Fn& f, const std::vector<Input>& cases, const X86Conte
                     uint32_t& crashed) {
     std::memset(g_sh->cov, 0, size_t(f.ndirs));
     const uint32_t id = 0xE0000000u | f.addr;
+    // AT_QUICK=N: no more cases once N differed or did not end: the function has not passed, and each such case can take
+    // the whole time limit
+    const char* quick = std::getenv("AT_QUICK");
     for (size_t k = 0; k < cases.size(); k++) {
+        if (quick && st[1] + crashed >= uint32_t(std::atoi(quick))) break;
         ClearShared(f.ndirs, false);
         std::memset(g_sh->stats, 0, sizeof g_sh->stats);
         std::fflush(stderr);
         const pid_t pid = fork();
         if (pid == 0) {
             signal(SIGALRM, SIG_DFL);
-            alarm(10);
+            alarm(quick ? 4 : 10);  // (the search kept only cases that end within 0.7 s)
             Remirror();
             X86Context c;
             Apply(cases[k], c, live);
