@@ -24,16 +24,5 @@ Collected from the agents' docs/decomp/large.md lists.
 | 0x001AF480 | BroScr_Traverse_3 | 303 | a long run of script imports and anim calls through slots and fields |
 | 0x001AF860 | BroScr_Traverse_4 | 303 | a long run of script imports and anim calls through slots and fields |
 | 0x001B12C0 | BroScr_Traverse_7 | 303 | a long run of script imports and anim calls through slots and fields |
-| 0x001C1860 | BroScr_AnimFaceWait | 811 | a script thread with loops over waits and script imports; needs hand cases for each loop |
-| 0x001B4130 | BroScr_HangarChainMoverThink | 915 | a script thread with loops over waits and script imports; needs hand cases for each loop |
-| 0x001A2E70 | BroScr_WeaponClassFor | 1003 | a long run of script imports, anim calls and branches by stance and weapon |
-| 0x001ADA20 | BroScr_HandleNoteTracks | 1049 | a script thread with loops over waits and script imports; needs hand cases for each loop |
-| 0x001CBC70 | BroScr_CoverAttack | 1062 | a script thread with loops over waits and script imports; needs hand cases for each loop |
-| 0x001D3980 | BroScr_FallbackThink | 1096 | a script thread with loops over waits and script imports; needs hand cases for each loop |
-| 0x001CA420 | BroScr_ForceShootThread | 1152 | a script thread with loops over waits and script imports; needs hand cases for each loop |
-| 0x001D8080 | BroScr_AnimScript_Death | 1312 | a script thread with loops over waits and script imports; needs hand cases for each loop |
-| 0x001D99E0 | Bro_run__main | 1329 | a script thread with loops over waits and script imports; needs hand cases for each loop |
-| 0x001DEAB0 | BroScr_MgTurretThink | 1821 | a script thread with loops over waits and script imports; needs hand cases for each loop |
-| 0x001BC7C0 | BroScr_HangarChainAIThink | 1924 | a script thread with loops over waits and script imports; needs hand cases for each loop |
 | 0x00143020 | BroScr_StukaPlaneCrash | 305 | a script thread: many script interface calls, key table fields, waits and notifies |
 | 0x00143460 | BroScr_P47PlaneCrash | 305 | a script thread: many script interface calls, key table fields, waits and notifies |
