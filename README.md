@@ -2,10 +2,10 @@
 
 ## Decompilation progress
 
-I'm also working on my own decompilation of the game's code. As of 25 December 2026, **20,093 functions** are
+I'm also working on my own decompilation of the game's code. As of 25 December 2026, **20,161 functions** are
 decompiled into C++, each tested against the original code:
 
-- **Engine:** 12,057 functions. Every large function found so far is done; 73 small ones are left, besides the ones
+- **Engine:** 12,125 functions: every one found that the game reaches, besides the ones
   this port's own features replace and the Xbox libraries.
 - **Mission scripts:** 8,036 of 8,056. All 14 missions are done; the 20 left over are not real functions.
 

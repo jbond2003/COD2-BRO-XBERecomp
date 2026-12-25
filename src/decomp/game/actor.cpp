@@ -18144,7 +18144,7 @@ loc_00205866:
     LoadSS(c, 1, R32(c.esp));
     fa = c.xmm[0].f[0]; fb = c.xmm[1].f[0];
     W32(c.esp + 0x14u, c.xmm[0].u[0]);
-    if (fa <= fb) {
+    if (!(fa > fb)) {
         LoadSS(c, 1, R32(c.esp + 0x8u));
         c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83F0C4u);
         if (!(c.xmm[1].f[0] > c.xmm[0].f[0])) goto loc_00205905;
@@ -18972,7 +18972,7 @@ void Path_LookaheadMoveDelta(X86Context& c) {
         x87_push(c, double(F(0x83EBA4u)));
         da = ST(c, 0); db = ST(c, 1); x87_pop(c);
         { ST(c, 0) = ST(c, 0); x87_pop(c); }
-        if (da <= db) {
+        if (!(da > db)) {
             LoadSS(c, 0, R32(c.esp + 0xCu));
         }
         c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x8u);

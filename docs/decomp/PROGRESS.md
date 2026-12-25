@@ -21109,3 +21109,5 @@ a2 round 51: 24 functions dropped earlier (sound, renderer, host device, two hoo
 18 large functions the list had missed (a1 round 94), two note loops corrected
 Play check past the first frame (check_slices.py): 3,565 functions compared in the prologue and the menus; 14 differed, 13 of them the same with the original against itself; SV_EntitySightTrace differed in the unused fourth word of three vectors and is written again
 68 small engine functions the game reaches (a1 round 95 and D3DDevice_SetRenderState)
+Play check of the other 13 missions (check_missions.py): 5,229 functions compared in play over all 14 missions, no decomp mistake found; 15 differed: 11 the same with the original against itself, one by the clock, 3 in unused fourth words of vectors. Omaha stopped as it loaded because of the weapons `give` brings in (ammo limits), mended in src/game/mission_weapons.cpp
+Whole made-up suite after the missions: Path_LookaheadMoveDelta (0x212670) and Actor_TurnTowardAnglesClamped (0x2057B0) took the wrong side of one compare each on a NaN, corrected

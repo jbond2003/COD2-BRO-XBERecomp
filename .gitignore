@@ -30,3 +30,4 @@ settings.toml
 
 # a player's own helper script
 /update.bat
+__pycache__/
