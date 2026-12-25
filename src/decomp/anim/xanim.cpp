@@ -2012,7 +2012,8 @@ uint32_t XAnim_BuildNotetracks(uint32_t node) {
         const uint32_t block = Call(0x00042C30, {m * 12 + 4});
         if (block != 0) {
             at<uint32_t>(block, 0) = m;
-            for (uint32_t k = 0; k < m; k++) CallReg(&X86Context::ecx, block + 4 + k * 0xC, 0x0011D5D0, {0});
+            for (uint32_t k = 0; int32_t(m - 1) >= 0 && k < m; k++)  // none for a count of 0 or less
+                CallReg(&X86Context::ecx, block + 4 + k * 0xC, 0x0011D5D0, {0});
             rec = block + 4;
         }
         at<uint32_t>(node, 0x28) = rec;

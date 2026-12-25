@@ -232,7 +232,7 @@ inline void Fill(const Input& in) {
     }
 }
 inline const Fn* g_fn = nullptr;
-inline uint32_t g_end_calls = 500;
+inline uint32_t g_end_calls = std::getenv("AT_END") ? uint32_t(std::atoi(std::getenv("AT_END"))) : 500;  // the run ends at this stand-in call
 inline void Apply(const Input& in, X86Context& c, const X86Context& live) {
     dt::Reset();
     dt::g_log_end = 0x10000;
@@ -1117,7 +1117,8 @@ inline void RunAll(X86Context& live, uint8_t* base) {
     FilePages();
     dt::Reset();  // the scratch block's place
     dt::g_loose = !std::getenv("AT_STRICT");
-    dt::g_stand_decomp = !dt::g_loose;
+    // AT_STAND_ALL: also with the loose log every callee is stood in (for a decomp that calls them all by address)
+    dt::g_stand_decomp = !dt::g_loose || std::getenv("AT_STAND_ALL");
     const std::vector<uint32_t> only = List(std::getenv("AT_ONLY"));
     const char* corpus_dir = std::getenv("AT_CORPUS");
     const char* replay_dir = std::getenv("AT_REPLAY");
