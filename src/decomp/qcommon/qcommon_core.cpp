@@ -4130,10 +4130,52 @@ DECOMP_FUNC(00042830) {
 }
 
 // the block on the stack
-DECOMP_FUNC(00042680) {
-    ctx.eax = decomp::Heap_Free(decomp::Arg(ctx, 0), ctx.esp);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void Heap_FreeHook(X86Context& c) {
+    c.eax = R32(0x8FFABCu);  // 00042680 mov eax, [0x008FFABC]
+    c.edx = R32(c.esp + 0x4u);  // 00042685 mov edx, [esp+0x04]
+    c.eax = 0u - c.eax;  // 00042689 neg eax
+    c.eax = c.eax != 0 ? 0xFFFFFFFFu : 0u;  // 0004268B sbb eax, eax
+    Push(c, c.esi);  // 0004268D push esi
+    c.esi = R32(0x901AE8u);  // 0004268E mov esi, [0x00901AE8]
+    c.eax = c.eax & 0x8FF638u;  // 00042694 and eax, 0x8FF638
+    if (c.esi != c.eax) goto loc_000426E2;  // 0004269B jnz 0x000426E2
+    c.eax = R32(0x8FF630u);  // 0004269D mov eax, [0x008FF630]
+    c.ecx = 0u;  // 000426A2 xor ecx, ecx
+    if (int32_t(c.eax) <= 0) goto loc_000426E2;  // 000426A6 jle 0x000426E2
+    goto loc_000426B0;  // 000426A8 jmp 0x000426B0
+loc_000426B0:
+    c.eax = R32(c.ecx * 8 + 0x8FF5B0u);  // 000426B0 mov eax, [ecx*8+0x8FF5B0]
+    if (c.edx < c.eax) goto loc_000426D2;  // 000426B9 jb 0x000426D2
+    c.esi = R32(c.ecx * 8 + 0x8FF5B4u);  // 000426BB mov esi, [ecx*8+0x8FF5B4]
+    c.esi = c.esi + c.eax;  // 000426C2 add esi, eax
+    if (c.edx >= c.esi) goto loc_000426D2;  // 000426C6 jnb 0x000426D2
+    SetLow8(c.eax, uint32_t(R8(0x901AECu)));  // 000426C8 mov al, byte ptr [0x00901AEC]
+    if ((c.eax & 0xFF) == 0) goto loc_000426D2;  // 000426CF jz 0x000426D2
+    x86_trap(c, 0x426D1, "int3");  // 000426D1 int3
+loc_000426D2:
+    c.eax = R32(0x8FF630u);  // 000426D2 mov eax, [0x008FF630]
+    c.ecx = c.ecx + 1u;  // 000426D7 inc ecx
+    if (int32_t(c.ecx) < int32_t(c.eax)) goto loc_000426B0;  // 000426DA jl 0x000426B0
+    c.esi = R32(0x901AE8u);  // 000426DC mov esi, [0x00901AE8]
+loc_000426E2:
+    if (c.edx != 0) {  // 000426E4 jz 0x00042704
+        c.eax = R32(c.edx - 0x4u);  // 000426E6 mov eax, [edx-0x04]
+        c.ecx = R32(c.esi + 0x488u);  // 000426E9 mov ecx, [esi+0x488]
+        c.eax = c.eax & 0xFFFFFFFCu;  // 000426EF and eax, 0xFFFFFFFC
+        c.ecx = c.ecx - c.eax;  // 000426F2 sub ecx, eax
+        W32(c.esi + 0x488u, c.ecx);  // 000426F4 mov [esi+0x488], ecx
+        c.esi = Pop(c);  // 000426FA pop esi
+        W32(c.esp + 0x4u, c.edx);  // 000426FB mov [esp+0x04], edx
+        return Jump(c, 0x00043260);  // 000426FF jmp 0x00043260
+    }
+    c.esi = Pop(c);  // 00042704 pop esi
+    return Ret(c);  // 00042705 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00042680) { decomp::exact::Heap_FreeHook(ctx); }
 
 // the heap and the block on the stack
 DECOMP_FUNC(00042710) {

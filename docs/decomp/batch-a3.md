@@ -21,3 +21,4 @@ Functions changed so that the test with every callee stood in (`--strict`) shows
 | apsActionAngleToEmitter_Apply_000A21E0 | 0xA21E0 | effects/fx.cpp | register for register (eax and xmm0 were not left as the game leaves them, reached through a pointer); strict: 7/8 directions, 47 cases equal |
 | CM_TriMesh_Support | 0xACEB0 | collision/cm.cpp | register for register (eax and xmm0 were not left as the game leaves them, reached through a pointer); strict: 6/6 directions, 45 cases equal |
 | ExpScale | 0xA1380 | effects/fx.cpp | register for register (differed until its unread arguments were made up (deep)); strict: 4/4 directions, 44 cases equal |
+| Heap_FreeHook | 0x42680 | qcommon/qcommon_core.cpp | register for register (eax, ecx, edx and the return address at its jump into Heap_FreeBlock were not the game's); strict: 13/14 directions, 52 cases equal |
