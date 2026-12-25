@@ -1096,7 +1096,7 @@ uint32_t Key_KeynumToString(int32_t key, uint32_t translate) {
 }
 
 // the bindings listed: each bound key's name made as Key_KeynumToString does (the printing is gone from this build)
-void Key_Bindlist_f() {
+uint32_t Key_Bindlist_f() {
     for (int32_t k = 0; k < 0x100; k++) {
         const uint32_t b = title_global<uint32_t>(kBindings + uint32_t(k) * 8);
         if (b == 0 || at<uint8_t>(b, 0) == 0) continue;
@@ -1107,6 +1107,12 @@ void Key_Bindlist_f() {
         }
         if (KeyTableName(0x008D30B8, k) == 0) KeyHexName(k);
     }
+    // what the last key leaves in eax: its binding when it has none, its record in the names, or its first digit
+    const uint32_t b = title_global<uint32_t>(kBindings + 0xFF * 8);
+    if (b == 0 || at<uint8_t>(b, 0) == 0) return b;
+    for (uint32_t r = 0x008D30B8; title_global<uint32_t>(r) != 0; r += 8)
+        if (title_global<uint32_t>(r + 4) == 0xFF) return r;
+    return 0x0F + 0x57;
 }
 
 // the keys bound to "+activate", "toggle cl_run" and "+speed" named (Key_KeynumToString, translated, 7 characters)
@@ -1248,7 +1254,7 @@ DECOMP_FUNC(002AB980) {
 }
 
 DECOMP_FUNC(002B3370) {
-    decomp::Key_Bindlist_f();
+    ctx.eax = decomp::Key_Bindlist_f();
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1306,7 +1312,9 @@ uint32_t SCR_DrawSmallChar(uint32_t ch) {
     c.xmm[0].u[0] = Bits(w), c.xmm[1].u[0] = Bits(h), c.xmm[2].u[0] = Bits(y);  // as the game's code leaves them
     c.esp = entry - 0x18;
     const uint32_t text = Call(0x002A93D0, {0x0083401C, ch});  // va("%c", ch)
-    const uint32_t r = Call(title_global<uint32_t>(0x00928578), {Bits(x), Bits(y), 5, Bits(h), color, text, Bits(w), 0, 0});
+    const uint32_t r = CallRegs(title_global<uint32_t>(0x00928578),
+                                {{&X86Context::eax, Bits(h)}, {&X86Context::ecx, Bits(y)}, {&X86Context::edx, Bits(x)}},
+                                {Bits(x), Bits(y), 5, Bits(h), color, text, Bits(w), 0, 0});
     c.esp = entry;
     return r;
 }

@@ -2213,6 +2213,8 @@ int32_t CG_vmMain(const X86Context& caller) {
         at<float>(arg(1), 0) = g(0x00972BB0);
         at<float>(arg(1), 4) = g(0x00972BB4);
         at<float>(arg(1), 8) = g(0x00972BB8);
+        t_ctx->xmm[0] = X86Xmm{};
+        t_ctx->xmm[0].f[0] = g(0x00972BB8);
         return 0;
     case 20: call(0x0027CAD0, 1); return 0;          // CG_ClearState(1)
     case 21: call(0x002867A0, arg(1)); return 0;     // CG_ConfigStringModified

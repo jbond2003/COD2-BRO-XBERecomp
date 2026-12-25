@@ -340,6 +340,8 @@ def insn_regs(t):
         op = ops[0] if ops else ''
         uses = {'ecx', 'edi'} | ({'eax'} if op.startswith(('stos', 'scas')) else {'esi'})
         return mn, ops, uses, {'ecx', 'edi'} | ({'esi'} if 'esi' in uses else set())
+    if (mn == 'mov' and len(ops) == 2 and ops[0] == ops[1]) or (mn == 'lea' and len(ops) == 2 and ops[1] == '[%s]' % ops[0]):
+        return mn, ops, set(), set()  # padding (a jump target aligned)
     src, dst = set(), set()
     same = len(ops) == 2 and ops[0] == ops[1] and mn in ('xor', 'sub', 'pxor', 'xorps', 'sbb')
     for k, o in enumerate(ops):
@@ -383,7 +385,8 @@ def insn_regs(t):
 CALLEES = {0x0011DD20: (0x2, 1, 0), 0x00093950: (0, 3, 0), 0x00087DD0: (0x2, 2, 0), 0x001EF5E0: (0, 2, 0),
            0x00022BE0: (0x20, 3, 0), 0x0023DF00: (0, 3, 0), 0x002960A0: (0, 1, 0), 0x001F1443: (0, 2, 0), 0x0005FC90: (0, 1, 0),
            0x0029C2D0: (0, 3, 0), 0x001EEA95: (0, 3, 0), 0x001F0EE6: (0, 3, 0),
-           0x001F2AF6: (0, 3, 0)}
+           0x001F2AF6: (0, 3, 0),
+           0x00293BE0: (0, 3, 0)}  # (test [mem], ebx: a cache line touched, its flags not used)
 
 
 def x87_slots(body):
@@ -462,7 +465,7 @@ def callee_info(body, entry=None):
         if x[1] == 'call' and re.match(r'0x[0-9A-F]+$', x[2][0]):
             x[3].update(names_of(info_of(int(x[2][0], 16))[0]) - {'ebp'})  # (the runtime library's exception prologs read ebp)
     # blocks: from each leader (the entry, each label, each instruction after a jump or ret)
-    lead = {0} | {i for i, x in enumerate(ins) if x[0] in labels}
+    lead = {0} | {i for i, x in enumerate(ins) if x[0] in labels or x[0] == entry}
     lead |= {i + 1 for i, x in enumerate(ins) if (x[1].startswith('j') or x[1] == 'ret') and i + 1 < len(ins)}
     starts = sorted(lead)
     at = {ins[i][0]: k for k, i in enumerate(starts)}
