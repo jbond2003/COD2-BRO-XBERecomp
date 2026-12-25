@@ -2450,33 +2450,73 @@ DECOMP_FUNC(002352C0) {
 }
 namespace decomp {
 
-// RE_DrawQuadPic: a 2D quad with four free corners added to the current scene (when there is one): the quad built in
-// a frame (nglInitQuad 0x5ddb0, the colour 0x0095e6d0 by nglSetQuadColor 0x5deb0), corners 0, 1, 3, 2 from the eight
-// position floats and the eight texture coordinates in that order, the shader as its texture, then nglListAddQuad
-void RE_DrawQuadPic(uint32_t pos, uint32_t uv, uint32_t shader) {
-    if (!title_global<uint32_t>(0x0090259C)) return;
-    GuestArray<uint32_t, 25> frame({});
-    const uint32_t quad = frame.addr();
-    Call(0x0005DDB0, {quad});
-    Call(0x0005DEB0, {quad, title_global<uint32_t>(0x0095E6D0)});
-    const uint32_t corner[4] = {0, 0x14, 0x3C, 0x28};  // the quad's vertices for the corners in the arguments' order
-    for (uint32_t i = 0; i < 4; i++) {
-        at<uint32_t>(quad, corner[i]) = at<uint32_t>(pos, i * 8);
-        at<uint32_t>(quad, corner[i] + 4) = at<uint32_t>(pos, i * 8 + 4);
-        at<uint32_t>(quad, corner[i] + 8) = at<uint32_t>(uv, i * 8);
-        at<uint32_t>(quad, corner[i] + 0xC) = at<uint32_t>(uv, i * 8 + 4);
-    }
-    at<uint32_t>(quad, 0x60) = shader;
-    Call(0x0005E270, {quad});
-}
 }  // namespace
 
 // RE_DrawQuadPic (positions, texture coordinates, shader; cdecl)
-DECOMP_FUNC(00235FF0) {
-    using decomp::Arg;
-    decomp::RE_DrawQuadPic(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// RE_DrawQuadPic: a 2D quad with four free corners added to the current scene (when there is one): the quad built in
+// a frame (nglInitQuad 0x5ddb0, the colour 0x0095e6d0 by nglSetQuadColor 0x5deb0), corners 0, 1, 3, 2 from the eight
+// position floats and the eight texture coordinates in that order, the shader as its texture, then nglListAddQuad
+static void RE_DrawQuadPic(X86Context& c) {
+    c.eax = R32(0x90259Cu);  // 00235FF0 mov eax, [0x0090259C]
+    c.esp = c.esp - 0x64u;  // 00235FF5 sub esp, 0x64
+    if (c.eax != 0) {  // 00235FFA jz 0x002360E5
+        c.eax = c.esp;  // 00236000 lea eax, [esp]
+        Push(c, c.eax);  // 00236003 push eax
+        CallAt(c, 0x0005DDB0, 0x00236009);  // 00236004 call 0x0005DDB0
+        c.ecx = R32(0x95E6D0u);  // 00236009 mov ecx, [0x0095E6D0]
+        Push(c, c.ecx);  // 0023600F push ecx
+        c.edx = c.esp + 0x8u;  // 00236010 lea edx, [esp+0x08]
+        Push(c, c.edx);  // 00236014 push edx
+        CallAt(c, 0x0005DEB0, 0x0023601A);  // 00236015 call 0x0005DEB0
+        c.eax = R32(c.esp + 0x74u);  // 0023601A mov eax, [esp+0x74]
+        LoadSS(c, 0, R32(c.eax));  // 0023601E movss xmm0, dword ptr [eax]
+        W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 00236022 movss [esp+0x0C], xmm0
+        LoadSS(c, 0, R32(c.eax + 0x4u));  // 00236028 movss xmm0, dword ptr [eax+0x04]
+        W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 0023602D movss [esp+0x10], xmm0
+        LoadSS(c, 0, R32(c.eax + 0x8u));  // 00236033 movss xmm0, dword ptr [eax+0x08]
+        W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 00236038 movss [esp+0x20], xmm0
+        LoadSS(c, 0, R32(c.eax + 0xCu));  // 0023603E movss xmm0, dword ptr [eax+0x0C]
+        W32(c.esp + 0x24u, c.xmm[0].u[0]);  // 00236043 movss [esp+0x24], xmm0
+        LoadSS(c, 0, R32(c.eax + 0x10u));  // 00236049 movss xmm0, dword ptr [eax+0x10]
+        W32(c.esp + 0x48u, c.xmm[0].u[0]);  // 0023604E movss [esp+0x48], xmm0
+        LoadSS(c, 0, R32(c.eax + 0x14u));  // 00236054 movss xmm0, dword ptr [eax+0x14]
+        W32(c.esp + 0x4Cu, c.xmm[0].u[0]);  // 00236059 movss [esp+0x4C], xmm0
+        LoadSS(c, 0, R32(c.eax + 0x18u));  // 0023605F movss xmm0, dword ptr [eax+0x18]
+        W32(c.esp + 0x34u, c.xmm[0].u[0]);  // 00236064 movss [esp+0x34], xmm0
+        LoadSS(c, 0, R32(c.eax + 0x1Cu));  // 0023606A movss xmm0, dword ptr [eax+0x1C]
+        c.eax = R32(c.esp + 0x78u);  // 0023606F mov eax, [esp+0x78]
+        W32(c.esp + 0x38u, c.xmm[0].u[0]);  // 00236073 movss [esp+0x38], xmm0
+        LoadSS(c, 0, R32(c.eax));  // 00236079 movss xmm0, dword ptr [eax]
+        W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 0023607D movss [esp+0x14], xmm0
+        LoadSS(c, 0, R32(c.eax + 0x4u));  // 00236083 movss xmm0, dword ptr [eax+0x04]
+        W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 00236088 movss [esp+0x18], xmm0
+        LoadSS(c, 0, R32(c.eax + 0x8u));  // 0023608E movss xmm0, dword ptr [eax+0x08]
+        W32(c.esp + 0x28u, c.xmm[0].u[0]);  // 00236093 movss [esp+0x28], xmm0
+        LoadSS(c, 0, R32(c.eax + 0xCu));  // 00236099 movss xmm0, dword ptr [eax+0x0C]
+        W32(c.esp + 0x2Cu, c.xmm[0].u[0]);  // 0023609E movss [esp+0x2C], xmm0
+        LoadSS(c, 0, R32(c.eax + 0x10u));  // 002360A4 movss xmm0, dword ptr [eax+0x10]
+        W32(c.esp + 0x50u, c.xmm[0].u[0]);  // 002360A9 movss [esp+0x50], xmm0
+        LoadSS(c, 0, R32(c.eax + 0x14u));  // 002360AF movss xmm0, dword ptr [eax+0x14]
+        W32(c.esp + 0x54u, c.xmm[0].u[0]);  // 002360B4 movss [esp+0x54], xmm0
+        LoadSS(c, 0, R32(c.eax + 0x18u));  // 002360BA movss xmm0, dword ptr [eax+0x18]
+        W32(c.esp + 0x3Cu, c.xmm[0].u[0]);  // 002360BF movss [esp+0x3C], xmm0
+        LoadSS(c, 0, R32(c.eax + 0x1Cu));  // 002360C5 movss xmm0, dword ptr [eax+0x1C]
+        c.eax = R32(c.esp + 0x7Cu);  // 002360CA mov eax, [esp+0x7C]
+        c.ecx = c.esp + 0xCu;  // 002360CE lea ecx, [esp+0x0C]
+        Push(c, c.ecx);  // 002360D2 push ecx
+        W32(c.esp + 0x44u, c.xmm[0].u[0]);  // 002360D3 movss [esp+0x44], xmm0
+        W32(c.esp + 0x70u, c.eax);  // 002360D9 mov [esp+0x70], eax
+        CallAt(c, 0x0005E270, 0x002360E2);  // 002360DD call 0x0005E270
+        c.esp = c.esp + 0x10u;  // 002360E2 add esp, 0x10
+    }
+    c.esp = c.esp + 0x64u;  // 002360E5 add esp, 0x64
+    return Ret(c);  // 002360E8 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00235FF0) { decomp::exact::RE_DrawQuadPic(ctx); }
 namespace decomp {
 
 // RE_StretchPicRotate: a 2D picture rotated about its centre added to the current scene (when there is one): the
