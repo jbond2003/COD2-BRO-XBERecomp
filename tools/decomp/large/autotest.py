@@ -334,6 +334,8 @@ def regs_in(text):
 
 def insn_regs(t):
     """the registers an instruction reads and writes (approximately: enough to find a callee's register inputs)"""
+    if re.match(r'lea (\w+), \[\1(\+0x0+)?\]$|mov (\w+), \3$', t):  # filler
+        return 'nop', [], set(), set()
     mn = t.split(' ', 1)[0]
     ops = [o.strip() for o in t.split(' ', 1)[1].split(',')] if ' ' in t else []
     if mn in ('rep', 'repe', 'repne'):
@@ -642,13 +644,21 @@ def icall_sites(lines, pops_all):
         elif t.startswith('call '):
             nxt = next((c for c in code[i + 1:i + 3] if c[0]), None)
             if not t.startswith('call 0x') and nxt:
-                pop = pops_all.get('%X' % nxt[0], 0)
-                m = re.match(r'add esp, 0x([0-9A-Fa-f]+)$', nxt[1])
-                n = int(m.group(1), 16) // 4 if m else 0
+                pop = pops_all.get('%X' % nxt[0])  # None: not known
+                n = 0  # what the caller takes off after it, before its next push, call or jump
+                for c in code[i + 1:]:
+                    if c[0] is None or re.match(r'push|call|j|ret|pop', c[1]):
+                        break
+                    m = re.match(r'add esp, 0x([0-9A-Fa-f]+)$', c[1])
+                    if m:
+                        n = int(m.group(1), 16) // 4 if pop == 0 or c is nxt else 0
+                        break
                 if pop:
                     out[nxt[0]] = pop | pop // 4 << 8 | 3 << 16
                 elif 0 < n <= pushes:
                     out[nxt[0]] = n << 8 | 2 << 16
+                elif pop == 0 and pushes:  # it takes stack arguments and leaves them: cdecl, not a method
+                    out[nxt[0]] = pushes << 8 | 2 << 16
                 else:
                     out[nxt[0]] = pushes << 8 | 3 << 16
             pushes = 0

@@ -2,7 +2,8 @@
 """site_pops.py: pops.json, the bytes the callee of each indirect call removes from the stack (its ret N), worked out from
 the caller's own code: esp is followed over every path from the entry (a direct call pops what its callee's ret says), and
 the one value that makes esp come out right where paths meet and at the ret is the pop. A site it cannot settle (a caller
-that ends with leave, a callee that cleans up unevenly) is left out and pops 0. Entries already there are kept.
+that ends with leave, a callee that cleans up unevenly) is left out and pops 0; one settled as 0 is written when
+something was pushed for it (a cdecl callee). Entries already there are kept.
 A stand-in behind a pointer that pops the wrong count shifts the original's frame: a difference that is the test's own."""
 import glob, json, os, re, sys
 
@@ -197,12 +198,20 @@ def main():
     F = functions()
     path = os.path.join(HERE, 'pops.json')
     old = {int(k, 16): v for k, v in json.load(open(path)).items()}
-    memo, got, sites = {}, {}, 0
+    memo, got, sites, pushed = {}, {}, 0, set()  # pushed: the sites with a push just before them (a 0 there is worth keeping: cdecl)
     for a in F:
         if not any(va and re.match(r'call (?!0x)', t) for va, t in F[a]):
             continue
         r = solve(F, a, memo)
         n = sum(1 for va, t in F[a] if va and re.match(r'call (?!0x)', t))
+        code = [x for x in F[a] if x[0]]
+        for i, (va, t) in enumerate(code[:-1]):
+            if re.match(r'call (?!0x)', t):
+                k = i - 1
+                while k >= 0 and code[k][1][0] != 'j' and not code[k][1].startswith(('call', 'push')):
+                    k -= 1
+                if k >= 0 and code[k][1].startswith('push'):
+                    pushed.add(code[i + 1][0])
         sites += n
         if r:
             got.update(r[0])
@@ -211,7 +220,7 @@ def main():
     print('%d indirect call sites, %d settled, %d that pop something; against the entries already there: %s' % (
         sites, len(got), sum(1 for v in got.values() if v), clash or 'the same'))
     if '--write' in sys.argv:
-        json.dump({'%X' % k: v for k, v in sorted(got.items()) if v}, open(path, 'w'), separators=(',', ':'))
+        json.dump({'%X' % k: v for k, v in sorted(got.items()) if v or k in pushed}, open(path, 'w'), separators=(',', ':'))
 
 
 if __name__ == '__main__':
