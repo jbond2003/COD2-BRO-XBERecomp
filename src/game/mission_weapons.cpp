@@ -679,6 +679,22 @@ X86_FUNC(sub_002CE8F0) {
     ctx = after;
 }
 
+// The game stops when two weapons of one kind of ammo differ in how much of it can be carried, and missions do differ
+// (Omaha): a weapon brought in takes the limits of those before it. {the ammo's name, its limit} in a definition
+void ShareLimits(uint32_t weapon) {
+    constexpr uint32_t kDefinitions = 0x95F4D8, kLimits[][2] = {{0x594, 0x5A4}, {0x5AC, 0x5B4}};
+    const uint32_t defs = R32(kDefinitions), mine = R32(defs + weapon * 4);
+    for (const auto& [name, limit] : kLimits) {
+        const std::string ammo = R32(mine + name) ? Lower(Text(R32(mine + name))) : "";
+        for (uint32_t i = 1; i < weapon && !ammo.empty(); i++) {
+            const uint32_t other = R32(defs + i * 4);
+            if (!R32(other + name) || Lower(Text(R32(other + name))) != ammo) continue;
+            W32(mine + limit, R32(other + limit));
+            break;
+        }
+    }
+}
+
 // BG_InitDefaultWeapon: the mission's weapons read as it loads; those brought in follow them
 X86_FUNC(sub_002C2AA0) {
     decomp_sub_002C2AA0(ctx, base);
@@ -693,7 +709,9 @@ X86_FUNC(sub_002C2AA0) {
         if (!settings) continue;
         const uint32_t entry = settings + SettingsOf(from->pack).weapons.at(weapon), before = R32(kWeaponCount);
         kernel::CallGuest(ctx, kParseWeapon, {R32(entry) + uint32_t(sizeof(kWeaponPrefix)) - 1, entry});
-        if (R32(kWeaponCount) != before) g_numbers[weapon] = R32(kWeaponCount);
+        if (R32(kWeaponCount) == before) continue;
+        g_numbers[weapon] = R32(kWeaponCount);
+        ShareLimits(R32(kWeaponCount));
     }
     for (const auto& [name, title] : kWeapons) {
         if (g_numbers.count(name)) continue;
