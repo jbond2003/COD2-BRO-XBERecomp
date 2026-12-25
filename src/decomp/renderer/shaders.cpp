@@ -1206,12 +1206,15 @@ uint32_t NewDrawNode(uint32_t vtable, uint32_t mesh_node, uint32_t section, uint
 }
 
 // a node put at the head of the current scene's opaque list (+0x304, its count +0x30c) or translucent list (+0x308,
-// its count +0x310). Returns the old head
+// its count +0x310). Returns the old head; eax is left at the scene, as the game leaves it (the callers are reached
+// through a vtable)
 uint32_t PushDrawNode(uint32_t node, uint32_t list, uint32_t count) {
     const uint32_t head = at<uint32_t>(title_global<uint32_t>(kScene), list);
     at<uint32_t>(node, 4) = head;
     at<uint32_t>(title_global<uint32_t>(kScene), list) = node;
-    at<uint32_t>(title_global<uint32_t>(kScene), count) += 1;
+    const uint32_t scene = title_global<uint32_t>(kScene);
+    at<uint32_t>(scene, count) += 1;
+    t_ctx->eax = scene;
     return head;
 }
 uint32_t PushOpaque(uint32_t node) { return PushDrawNode(node, 0x304, 0x30C); }
@@ -1232,7 +1235,9 @@ void SetDepthKey(uint32_t node) {
 // on the opaque list
 void Shader_AddOpaqueByClass(uint32_t flags, uint8_t bit, uint32_t vtable, uint32_t size, uint32_t klass, uint32_t key_bits,
                              uint32_t mesh_node, uint32_t section, uint32_t material) {
-    if (title_global<uint8_t>(flags) & bit) return;
+    const uint8_t off = title_global<uint8_t>(flags);
+    if (bit == 0x80) t_ctx->eax = (t_ctx->eax & ~0xFFu) | off;  // (the sign bit is tested in al)
+    if (off & bit) return;
     const uint32_t node = NewDrawNode(vtable, mesh_node, section, material, size);
     at<uint32_t>(node, 8) = at<uint32_t>(title_global<uint32_t>(klass), 8) | key_bits;
     PushOpaque(node);
@@ -1277,14 +1282,22 @@ bool Section_InView(uint32_t mesh_node, uint32_t section) {
 // bytes, the world's 0x1c (+0x18 cleared)
 void cdWorldBlend_AddToList(uint32_t mesh_node, uint32_t section, uint32_t material) {
     if (title_global<uint8_t>(0x00901E8E) & 0x40) return;
-    if (!Section_InView(mesh_node, section)) return;
+    if (!Section_InView(mesh_node, section)) {
+        t_ctx->eax = 0;
+        return;
+    }
     const uint32_t node = NewDrawNode(0x007B6EA0, mesh_node, section, material);
     at<uint32_t>(node, 8) = at<uint32_t>(title_global<uint32_t>(0x00901F50), 8);
     PushOpaque(node);
 }
 void cdWorld_AddToList(uint32_t mesh_node, uint32_t section, uint32_t material) {
-    if (title_global<uint8_t>(0x00901E8E) & 0x80) return;
-    if (!Section_InView(mesh_node, section)) return;
+    const uint8_t off = title_global<uint8_t>(0x00901E8E);
+    t_ctx->eax = (t_ctx->eax & ~0xFFu) | off;  // (the sign bit is tested in al)
+    if (off & 0x80) return;
+    if (!Section_InView(mesh_node, section)) {
+        t_ctx->eax = 0;
+        return;
+    }
     const uint32_t node = NewDrawNode(0x007B7470, mesh_node, section, material, 0x1C);
     at<uint32_t>(node, 0x18) = 0;
     at<uint32_t>(node, 8) = at<uint32_t>(title_global<uint32_t>(0x00901F68), 8);
@@ -1293,7 +1306,9 @@ void cdWorld_AddToList(uint32_t mesh_node, uint32_t section, uint32_t material) 
 
 // glass: as the blended classes, but nothing while the scene draws into the glass's own target (0x0095f6c8)
 void cdGlass_AddToList(uint32_t mesh_node, uint32_t section, uint32_t material) {
-    if (at<uint32_t>(title_global<uint32_t>(kScene), 0x2F8) == title_global<uint32_t>(0x0095F6C8)) return;
+    const uint32_t scene = title_global<uint32_t>(kScene);
+    t_ctx->eax = scene;
+    if (at<uint32_t>(scene, 0x2F8) == title_global<uint32_t>(0x0095F6C8)) return;
     Shader_AddTranslucent(0x00901E8C, 0x40, 0x007B49BC, mesh_node, section, material);
 }
 
