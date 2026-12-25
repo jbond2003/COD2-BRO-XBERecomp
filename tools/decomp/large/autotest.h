@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -65,7 +66,7 @@ struct Read {
 struct Shared {
     uint8_t cov[kMaxDirs];
     uint32_t ncmp, nrd, ncall, fault, icall, icall_ret, done;
-    uint32_t ret_eax[kMaxRet], ret_xmm0[kMaxRet];
+    uint32_t ret_eax[kMaxRet], ret_xmm0[kMaxRet], ret_fn[kMaxRet];
     uint32_t stats[5];
     Cmp cmp[kMaxCmp];
     Read rd[kMaxRd];
@@ -332,7 +333,7 @@ inline uint8_t* g_base = nullptr;
 inline void SaveCalls() {
     const uint32_t n = std::min<uint32_t>((dt::R32(dt::g_scratch) - dt::g_scratch - 8) / 100, uint32_t(kMaxRet));
     g_sh->ncall = n;
-    for (uint32_t k = 0; k < n; k++) g_sh->ret_eax[k] = dt::g_seen_eax[k], g_sh->ret_xmm0[k] = dt::g_seen_xmm0[k];
+    for (uint32_t k = 0; k < n; k++) g_sh->ret_eax[k] = dt::g_seen_eax[k], g_sh->ret_xmm0[k] = dt::g_seen_xmm0[k], g_sh->ret_fn[k] = dt::R32(dt::g_scratch + 8 + 100 * k);
 }
 inline void OnChildFault(int, siginfo_t* info, void*) {
     const uint8_t* a = static_cast<uint8_t*>(info->si_addr);
@@ -1160,6 +1161,29 @@ inline void Compare(const Fn& f, const std::vector<Input>& cases, const X86Conte
     }
 }
 
+// AT_REAL: the decompiled callees that the original calls and the decomp does not reach through their address: a decomp in
+// plain C++ calls their C++ directly. They are taken off the stand-ins, so that both runs run them. True when any is new.
+inline bool RealCallees(const Fn& f, const std::vector<Input>& cases, const X86Context& live, uint8_t* base, std::string& names) {
+    Fn mine = f;
+    mine.probe = f.run;
+    std::set<uint32_t> out;
+    for (size_t k = 0; k < cases.size() && k < 60; k++) {
+        std::map<uint32_t, int> n;
+        Exec(f, cases[k], live, base);
+        for (uint32_t i = 0; i < g_sh->ncall; i++) n[g_sh->ret_fn[i]]++;
+        Exec(mine, cases[k], live, base);
+        for (uint32_t i = 0; i < g_sh->ncall; i++) n[g_sh->ret_fn[i]]--;
+        for (const auto& [fn, d] : n) if (d > 0 && dt::DStand().count(fn) && !Stubs().count(fn) && dt::g_stand_decomp) out.insert(fn);
+    }
+    for (uint32_t fn : out) {
+        char t[16];
+        std::snprintf(t, sizeof t, " %08X", fn);
+        names += t;
+        dt::DStand().erase(fn);
+    }
+    return !out.empty();
+}
+
 inline std::vector<uint32_t> List(const char* s) {
     std::vector<uint32_t> v;
     while (s && *s) {
@@ -1184,6 +1208,15 @@ inline void RunAll(X86Context& live, uint8_t* base) {
     dt::g_loose = !std::getenv("AT_STRICT");
     // AT_STAND_ALL: also with the loose log every callee is stood in (for a decomp that calls them all by address)
     dt::g_stand_decomp = !dt::g_loose || std::getenv("AT_STAND_ALL");
+    // AT_REAL: every callee is stood in, but for the decompiled ones that a decomp in plain C++ calls directly, past their
+    // stand-ins (RealCallees): both runs run those
+    const bool find_real = std::getenv("AT_REAL") != nullptr;
+    if (find_real) dt::g_stand_decomp = true;
+    if (find_real && std::string(std::getenv("AT_REAL")) == "all") {
+        dt::g_stand_decomp = false;
+        dt::StandD().clear();
+        for (const auto& [fn, k] : Stubs()) dt::StandD().insert(fn);
+    }
     const std::vector<uint32_t> only = List(std::getenv("AT_ONLY"));
     const char* corpus_dir = std::getenv("AT_CORPUS");
     const char* replay_dir = std::getenv("AT_REPLAY");
@@ -1226,7 +1259,12 @@ inline void RunAll(X86Context& live, uint8_t* base) {
             }
             kept = uint32_t(cases.size());
         } else {
-            Search s(f, live, base);
+            std::string real;
+            std::vector<Input> again;
+            std::optional<Search> found;
+            for (int round = 0; round < 6; round++) {
+            Search& s = found.emplace(f, live, base);
+            s.seeds = again;
             if (const char* sd = std::getenv("AT_SEEDS")) {  // earlier corpora to start from
                 char path[512];
                 std::snprintf(path, sizeof path, "%s/%08X.txt", sd, f.addr);
@@ -1241,11 +1279,21 @@ inline void RunAll(X86Context& live, uint8_t* base) {
             if (const char* e = std::getenv("AT_EXECS")) s.max_execs = uint32_t(std::atoi(e));
             if (const char* e = std::getenv("AT_SECS")) s.max_secs = std::atof(e);
             s.Run();
+            if (!find_real) break;
+            again.clear();
+            for (const Entry& e : s.corpus) again.push_back(e.in);
+            Flat(base, true);
+            if (!RealCallees(f, again, live, base, real)) break;
+            }
+            if (!real.empty()) std::fprintf(stderr, "DREAL %08X%s\n", f.addr, real.c_str());
+            Search& s = *found;
+            Flat(base, false);
             for (const Entry& e : s.corpus) cases.push_back(e.in);
             kept = uint32_t(cases.size());
             // variants of the kept inputs for the values (not the paths): each changed a little, kept when it runs
             for (uint32_t k = 0, tries = 0; k < extra && !s.corpus.empty() && tries < extra * 4; tries++) {
-                Input in = s.corpus[R() % s.corpus.size()].in;
+                const Entry& from = s.corpus[R() % s.corpus.size()];
+                Input in = from.in;
                 const Slot v = s.RandomSlot();
                 if (R() % 2) in.xmm[R() % 8] = R() % 2 ? FB(dt::RandF(-1000, 1000)) : FB(dt::OddFloat());
                 else if (v.kind == 0 && R() % 2) in.reg[R() % 7] = v;
@@ -1254,6 +1302,15 @@ inline void RunAll(X86Context& live, uint8_t* base) {
                 if (tries % 2) {
                     in.seed = (uint64_t(R()) << 32) | R();
                     for (auto& m : in.fill) m = uint8_t(R() % 3 ? 4 : 0);
+                    // and a register or argument that happened to point at readable memory (all zeros, or the same in
+                    // every case) points into a buffer
+                    const auto aim = [&](Slot& x) {
+                        if (x.kind || x.v < 0x1000) return;
+                        for (const Read& d : from.rd)
+                            if (d.addr - uint32_t(x.v) < 0x1000) { x = Ptr(R(), 0x100); return; }
+                    };
+                    for (Slot& x : in.reg) aim(x);
+                    for (Slot& x : in.arg) aim(x);
                 }
                 if (Exec(f, in, live, base) == kOk && g_sh->done) cases.push_back(in), k++;
             }
