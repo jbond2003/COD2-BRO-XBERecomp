@@ -930,33 +930,6 @@ uint32_t NAL_ClipSetPlayer_Init(uint32_t self, uint32_t file, uint32_t filter, u
     return self;
 }
 
-// the managers' ForEachPass (NalManagerKey8 0x25230, AnimManager 0x25750): for each pass 1..passes, every item of
-// the manager's (ecx) iterator (its +0x14 virtual; +4 restart, +8 more, +0x10 current, +4 skip, +0xc next) given to
-// the manager's +0x20 virtual with the pass and the context; a result of 0 with notify set calls the manager's
-// +4 virtual. The iterator is deleted at the end. eax as the game leaves it
-uint32_t ForEachPass(uint32_t self, uint32_t notify, uint32_t context, uint32_t passes_slot) {
-    const uint32_t it = Virtual(self, 0x14, {});
-    uint32_t eax = at<uint32_t>(passes_slot, 0);
-    for (uint32_t pass = 1; int32_t(pass) <= int32_t(at<uint32_t>(passes_slot, 0)); pass++) {
-        VirtualEax(it, 0x04, eax, {});
-        eax = Virtual(it, 0x08, {});
-        while ((eax & 0xFF) != 0) {
-            const uint32_t item = VirtualEax(it, 0x10, eax, {});
-            const uint32_t result = VirtualEax(self, 0x20, item, {item, pass, context});
-            if (int32_t(result) <= 0) eax = VirtualEax(it, 0x04, result, {});
-            else eax = Virtual(it, 0x0C, {});
-            if (result == 0 && (notify & 0xFF) != 0) {
-                eax = (eax & ~0xFFu) | (notify & 0xFF);
-                VirtualEax(self, 0x04, eax, {});
-            }
-            eax = Virtual(it, 0x08, {});
-        }
-        eax = at<uint32_t>(passes_slot, 0);
-    }
-    if (it != 0) eax = VirtualEax(it, 0x00, eax, {1});
-    return eax;
-}
-
 // NAL_StreamedAnim_Setup: the anim's (ecx) skeletons (its header +4: +0xc names of 0x20 bytes from +0x50) looked
 // up into its table (+0x38); its clip group (+0x18; its +0 into +0x74) made pointers, each clip typed and set up as
 // NAL_AnimFile_Fixup does and bound (NAL_AnimPlayer_AddBinding) to the anim its factory (+0x20, cdecl: header,
@@ -2203,17 +2176,199 @@ DECOMP_FUNC(0008F0D0) {
     ctx.esp += 4 + 0x0C;
 }
 
-// NalManagerKey8_ForEachPass: this in ecx, notify, the context and the passes popped by the callee
-DECOMP_FUNC(00025230) {
-    ctx.eax = decomp::ForEachPass(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 12);
-    ctx.esp += 4 + 0x0C;
+// the managers' ForEachPass (NalManagerKey8 0x25230, AnimManager 0x25750): this in ecx; notify, the context and the
+// passes popped by the callee. For each pass 1..passes, every item of the manager's iterator (its +0x14 virtual; +4
+// restart, +8 more, +0x10 current, +4 skip, +0xc next) given to the manager's +0x20 virtual with the pass and the
+// context; a result of 0 with notify set calls the manager's +4 virtual. The iterator is deleted at the end.
+// Register for register: the item's words are copied into the frame as the game does
+namespace decomp::exact {
+using namespace regs;
+static void NalManagerKey8_ForEachPass(X86Context& c) {
+    uint32_t ua = 0;
+    c.esp = c.esp - 0x20u;  // 00025230 sub esp, 0x20
+    Push(c, c.ebx);  // 00025233 push ebx
+    Push(c, c.esi);  // 00025234 push esi
+    Push(c, c.edi);  // 00025235 push edi
+    c.edi = c.ecx;  // 00025236 mov edi, ecx
+    c.eax = R32(c.edi);  // 00025238 mov eax, [edi]
+    CallAt(c, R32(c.eax + 0x14u), 0x0002523D);  // 0002523A call [eax+0x14]
+    c.esi = c.eax;  // 0002523D mov esi, eax
+    c.eax = R32(c.esp + 0x38u);  // 0002523F mov eax, [esp+0x38]
+    c.ebx = 0x1u;  // 00025243 mov ebx, 0x01
+    if (int32_t(c.eax) < int32_t(c.ebx)) goto loc_000252F4;  // 0002524A jl 0x000252F4
+    Push(c, c.ebp);  // 00025250 push ebp
+loc_00025251:
+    c.edx = R32(c.esi);  // 00025251 mov edx, [esi]
+    c.ecx = c.esi;  // 00025253 mov ecx, esi
+    CallAt(c, R32(c.edx + 0x4u), 0x00025258);  // 00025255 call [edx+0x04]
+    c.eax = R32(c.esi);  // 00025258 mov eax, [esi]
+    c.ecx = c.esi;  // 0002525A mov ecx, esi
+    CallAt(c, R32(c.eax + 0x8u), 0x0002525F);  // 0002525C call [eax+0x08]
+    if ((c.eax & 0xFF) == 0) goto loc_000252E6;  // 00025261 jz 0x000252E6
+loc_00025267:
+    c.edx = R32(c.esi);  // 00025267 mov edx, [esi]
+    c.ecx = c.esi;  // 00025269 mov ecx, esi
+    CallAt(c, R32(c.edx + 0x10u), 0x0002526E);  // 0002526B call [edx+0x10]
+    c.ecx = R32(c.eax + 0x8u);  // 0002526E mov ecx, [eax+0x08]
+    W32(c.esp + 0x10u, c.ecx);  // 00025271 mov [esp+0x10], ecx
+    c.edx = R32(c.eax + 0xCu);  // 00025275 mov edx, [eax+0x0C]
+    W32(c.esp + 0x14u, c.edx);  // 00025278 mov [esp+0x14], edx
+    c.ecx = R32(c.eax + 0x10u);  // 0002527C mov ecx, [eax+0x10]
+    W32(c.esp + 0x18u, c.ecx);  // 0002527F mov [esp+0x18], ecx
+    c.edx = R32(c.eax + 0x14u);  // 00025283 mov edx, [eax+0x14]
+    W32(c.esp + 0x1Cu, c.edx);  // 00025286 mov [esp+0x1C], edx
+    c.ecx = R32(c.eax + 0x18u);  // 0002528A mov ecx, [eax+0x18]
+    W32(c.esp + 0x20u, c.ecx);  // 0002528D mov [esp+0x20], ecx
+    c.edx = R32(c.eax + 0x1Cu);  // 00025291 mov edx, [eax+0x1C]
+    W32(c.esp + 0x24u, c.edx);  // 00025294 mov [esp+0x24], edx
+    c.ecx = R32(c.eax + 0x20u);  // 00025298 mov ecx, [eax+0x20]
+    W32(c.esp + 0x28u, c.ecx);  // 0002529B mov [esp+0x28], ecx
+    c.ecx = R32(c.esp + 0x38u);  // 0002529F mov ecx, [esp+0x38]
+    c.edx = R32(c.eax + 0x24u);  // 000252A3 mov edx, [eax+0x24]
+    Push(c, c.ecx);  // 000252A6 push ecx
+    Push(c, c.ebx);  // 000252A7 push ebx
+    W32(c.esp + 0x34u, c.edx);  // 000252A8 mov [esp+0x34], edx
+    c.edx = R32(c.edi);  // 000252AC mov edx, [edi]
+    Push(c, c.eax);  // 000252AE push eax
+    c.ecx = c.edi;  // 000252AF mov ecx, edi
+    CallAt(c, R32(c.edx + 0x20u), 0x000252B4);  // 000252B1 call [edx+0x20]
+    c.ebp = c.eax;  // 000252B4 mov ebp, eax
+    ua = c.ebp;
+    c.ecx = c.esi;  // 000252B8 mov ecx, esi
+    if (int32_t(ua) <= 0) {  // 000252BA jnle 0x000252C3
+        c.edx = R32(c.esi);  // 000252BC mov edx, [esi]
+        CallAt(c, R32(c.edx + 0x4u), 0x000252C1);  // 000252BE call [edx+0x04]
+        goto loc_000252C8;  // 000252C1 jmp 0x000252C8
+    }
+    c.eax = R32(c.esi);  // 000252C3 mov eax, [esi]
+    CallAt(c, R32(c.eax + 0xCu), 0x000252C8);  // 000252C5 call [eax+0x0C]
+loc_000252C8:
+    if (c.ebp != 0) goto loc_000252DB;  // 000252CA jnz 0x000252DB
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0x34u)));  // 000252CC mov al, byte ptr [esp+0x34]
+    if ((c.eax & 0xFF) == 0) goto loc_000252DB;  // 000252D2 jz 0x000252DB
+    c.edx = R32(c.edi);  // 000252D4 mov edx, [edi]
+    c.ecx = c.edi;  // 000252D6 mov ecx, edi
+    CallAt(c, R32(c.edx + 0x4u), 0x000252DB);  // 000252D8 call [edx+0x04]
+loc_000252DB:
+    c.eax = R32(c.esi);  // 000252DB mov eax, [esi]
+    c.ecx = c.esi;  // 000252DD mov ecx, esi
+    CallAt(c, R32(c.eax + 0x8u), 0x000252E2);  // 000252DF call [eax+0x08]
+    if ((c.eax & 0xFF) != 0) goto loc_00025267;  // 000252E4 jnz 0x00025267
+loc_000252E6:
+    c.eax = R32(c.esp + 0x3Cu);  // 000252E6 mov eax, [esp+0x3C]
+    c.ebx = c.ebx + 1u;  // 000252EA inc ebx
+    if (int32_t(c.ebx) <= int32_t(c.eax)) goto loc_00025251;  // 000252ED jle 0x00025251
+    c.ebp = Pop(c);  // 000252F3 pop ebp
+loc_000252F4:
+    if (c.esi != 0) {  // 000252F6 jz 0x00025300
+        c.edx = R32(c.esi);  // 000252F8 mov edx, [esi]
+        Push(c, 0x1u);  // 000252FA push 0x01
+        c.ecx = c.esi;  // 000252FC mov ecx, esi
+        CallAt(c, R32(c.edx), 0x00025300);  // 000252FE call [edx]
+    }
+    c.edi = Pop(c);  // 00025300 pop edi
+    c.esi = Pop(c);  // 00025301 pop esi
+    c.ebx = Pop(c);  // 00025302 pop ebx
+    c.esp = c.esp + 0x20u;  // 00025303 add esp, 0x20
+    return Ret(c, 0xC);  // 00025306 ret 0x0C
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00025230) { decomp::exact::NalManagerKey8_ForEachPass(ctx); }
 
 // AnimManager_ForEachPass: this in ecx, notify, the context and the passes popped by the callee
-DECOMP_FUNC(00025750) {
-    ctx.eax = decomp::ForEachPass(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 12);
-    ctx.esp += 4 + 0x0C;
+namespace decomp::exact {
+using namespace regs;
+static void AnimManager_ForEachPass(X86Context& c) {
+    uint32_t ua = 0;
+    c.esp = c.esp - 0x20u;  // 00025750 sub esp, 0x20
+    Push(c, c.ebx);  // 00025753 push ebx
+    Push(c, c.esi);  // 00025754 push esi
+    Push(c, c.edi);  // 00025755 push edi
+    c.edi = c.ecx;  // 00025756 mov edi, ecx
+    c.eax = R32(c.edi);  // 00025758 mov eax, [edi]
+    CallAt(c, R32(c.eax + 0x14u), 0x0002575D);  // 0002575A call [eax+0x14]
+    c.esi = c.eax;  // 0002575D mov esi, eax
+    c.eax = R32(c.esp + 0x38u);  // 0002575F mov eax, [esp+0x38]
+    c.ebx = 0x1u;  // 00025763 mov ebx, 0x01
+    if (int32_t(c.eax) < int32_t(c.ebx)) goto loc_00025814;  // 0002576A jl 0x00025814
+    Push(c, c.ebp);  // 00025770 push ebp
+loc_00025771:
+    c.edx = R32(c.esi);  // 00025771 mov edx, [esi]
+    c.ecx = c.esi;  // 00025773 mov ecx, esi
+    CallAt(c, R32(c.edx + 0x4u), 0x00025778);  // 00025775 call [edx+0x04]
+    c.eax = R32(c.esi);  // 00025778 mov eax, [esi]
+    c.ecx = c.esi;  // 0002577A mov ecx, esi
+    CallAt(c, R32(c.eax + 0x8u), 0x0002577F);  // 0002577C call [eax+0x08]
+    if ((c.eax & 0xFF) == 0) goto loc_00025806;  // 00025781 jz 0x00025806
+loc_00025787:
+    c.edx = R32(c.esi);  // 00025787 mov edx, [esi]
+    c.ecx = c.esi;  // 00025789 mov ecx, esi
+    CallAt(c, R32(c.edx + 0x10u), 0x0002578E);  // 0002578B call [edx+0x10]
+    c.ecx = R32(c.eax + 0x10u);  // 0002578E mov ecx, [eax+0x10]
+    W32(c.esp + 0x10u, c.ecx);  // 00025791 mov [esp+0x10], ecx
+    c.edx = R32(c.eax + 0x14u);  // 00025795 mov edx, [eax+0x14]
+    W32(c.esp + 0x14u, c.edx);  // 00025798 mov [esp+0x14], edx
+    c.ecx = R32(c.eax + 0x18u);  // 0002579C mov ecx, [eax+0x18]
+    W32(c.esp + 0x18u, c.ecx);  // 0002579F mov [esp+0x18], ecx
+    c.edx = R32(c.eax + 0x1Cu);  // 000257A3 mov edx, [eax+0x1C]
+    W32(c.esp + 0x1Cu, c.edx);  // 000257A6 mov [esp+0x1C], edx
+    c.ecx = R32(c.eax + 0x20u);  // 000257AA mov ecx, [eax+0x20]
+    W32(c.esp + 0x20u, c.ecx);  // 000257AD mov [esp+0x20], ecx
+    c.edx = R32(c.eax + 0x24u);  // 000257B1 mov edx, [eax+0x24]
+    W32(c.esp + 0x24u, c.edx);  // 000257B4 mov [esp+0x24], edx
+    c.ecx = R32(c.eax + 0x28u);  // 000257B8 mov ecx, [eax+0x28]
+    W32(c.esp + 0x28u, c.ecx);  // 000257BB mov [esp+0x28], ecx
+    c.ecx = R32(c.esp + 0x38u);  // 000257BF mov ecx, [esp+0x38]
+    c.edx = R32(c.eax + 0x2Cu);  // 000257C3 mov edx, [eax+0x2C]
+    Push(c, c.ecx);  // 000257C6 push ecx
+    Push(c, c.ebx);  // 000257C7 push ebx
+    W32(c.esp + 0x34u, c.edx);  // 000257C8 mov [esp+0x34], edx
+    c.edx = R32(c.edi);  // 000257CC mov edx, [edi]
+    Push(c, c.eax);  // 000257CE push eax
+    c.ecx = c.edi;  // 000257CF mov ecx, edi
+    CallAt(c, R32(c.edx + 0x20u), 0x000257D4);  // 000257D1 call [edx+0x20]
+    c.ebp = c.eax;  // 000257D4 mov ebp, eax
+    ua = c.ebp;
+    c.ecx = c.esi;  // 000257D8 mov ecx, esi
+    if (int32_t(ua) <= 0) {  // 000257DA jnle 0x000257E3
+        c.edx = R32(c.esi);  // 000257DC mov edx, [esi]
+        CallAt(c, R32(c.edx + 0x4u), 0x000257E1);  // 000257DE call [edx+0x04]
+        goto loc_000257E8;  // 000257E1 jmp 0x000257E8
+    }
+    c.eax = R32(c.esi);  // 000257E3 mov eax, [esi]
+    CallAt(c, R32(c.eax + 0xCu), 0x000257E8);  // 000257E5 call [eax+0x0C]
+loc_000257E8:
+    if (c.ebp != 0) goto loc_000257FB;  // 000257EA jnz 0x000257FB
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0x34u)));  // 000257EC mov al, byte ptr [esp+0x34]
+    if ((c.eax & 0xFF) == 0) goto loc_000257FB;  // 000257F2 jz 0x000257FB
+    c.edx = R32(c.edi);  // 000257F4 mov edx, [edi]
+    c.ecx = c.edi;  // 000257F6 mov ecx, edi
+    CallAt(c, R32(c.edx + 0x4u), 0x000257FB);  // 000257F8 call [edx+0x04]
+loc_000257FB:
+    c.eax = R32(c.esi);  // 000257FB mov eax, [esi]
+    c.ecx = c.esi;  // 000257FD mov ecx, esi
+    CallAt(c, R32(c.eax + 0x8u), 0x00025802);  // 000257FF call [eax+0x08]
+    if ((c.eax & 0xFF) != 0) goto loc_00025787;  // 00025804 jnz 0x00025787
+loc_00025806:
+    c.eax = R32(c.esp + 0x3Cu);  // 00025806 mov eax, [esp+0x3C]
+    c.ebx = c.ebx + 1u;  // 0002580A inc ebx
+    if (int32_t(c.ebx) <= int32_t(c.eax)) goto loc_00025771;  // 0002580D jle 0x00025771
+    c.ebp = Pop(c);  // 00025813 pop ebp
+loc_00025814:
+    if (c.esi != 0) {  // 00025816 jz 0x00025820
+        c.edx = R32(c.esi);  // 00025818 mov edx, [esi]
+        Push(c, 0x1u);  // 0002581A push 0x01
+        c.ecx = c.esi;  // 0002581C mov ecx, esi
+        CallAt(c, R32(c.edx), 0x00025820);  // 0002581E call [edx]
+    }
+    c.edi = Pop(c);  // 00025820 pop edi
+    c.esi = Pop(c);  // 00025821 pop esi
+    c.ebx = Pop(c);  // 00025822 pop ebx
+    c.esp = c.esp + 0x20u;  // 00025823 add esp, 0x20
+    return Ret(c, 0xC);  // 00025826 ret 0x0C
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00025750) { decomp::exact::AnimManager_ForEachPass(ctx); }
 
 // this in ecx
 DECOMP_FUNC(0008E480) {
