@@ -1172,68 +1172,6 @@ uint32_t TreeNode(uint32_t tree, uint32_t index) {
     return index * 0x38 + at<uint32_t>(tree, 8);
 }
 
-// AnimTree_SetSyncFlag_r (cdecl: tree, node, flag): the node and its children marked synced (+0x34: 1 with the
-// flag, else 2). A node already marked is reported (0x2938f0, its leaf's depth and name), and from then on the
-// game marks that leaf and walks its children instead. The child count is written to the node's argument slot
-uint32_t AnimTree_SetSyncFlag_r(uint32_t tree, uint32_t index, uint32_t flag, uint32_t slot) {
-    uint32_t node = TreeNode(tree, index);
-    const uint32_t n = at<uint16_t>(node, 0x20);
-    at<uint32_t>(slot, 0) = n;
-    if (n == 0) return at<uint32_t>(tree, 4);
-    if ((at<uint8_t>(node, 0x34) & 3) != 0) {
-        uint32_t depth = 0;
-        do {
-            depth++;
-            node = TreeNode(tree, at<uint16_t>(node, 0x36));
-        } while (at<uint16_t>(node, 0x20) != 0);
-        const uint32_t data = at<uint32_t>(node, 0x24);
-        Call(0x002938F0, {1, 0x008329E0, at<uint32_t>(tree, 0), depth, data != 0 ? data + 0x0C : 0x00832AEC});
-    }
-    at<uint16_t>(node, 0x34) |= uint16_t((flag & 0xFF) == 0 ? 2 : 1);
-    uint32_t eax = n;
-    int32_t j = 0;
-    do {
-        const uint32_t child = at<uint16_t>(node, 0x36) + uint32_t(j);
-        {
-            GuestArray<uint32_t, 3> args({tree, child, flag});
-            AnimTree_SetSyncFlag_r(tree, child, flag, args.addr() + 4);
-        }
-        eax = at<uint32_t>(slot, 0);
-        j++;
-    } while (j < int32_t(eax));
-    return eax;
-}
-
-// AnimTree_MarkSync_r (cdecl: tree, node): the first parent down with a sync mode (+0x34 bits 0-1; 3 reported via
-// 0x2938f0) gets bit 2 and its children the sync flag (mode 1 the flag in the tree argument's low byte, as the game
-// keeps it)
-uint32_t AnimTree_MarkSync_r(uint32_t tree, uint32_t index, uint32_t tree_slot) {
-    uint32_t eax = at<uint32_t>(tree, 4);
-    if (eax == 0) return eax;
-    const uint32_t node = TreeNode(tree, index);
-    const uint32_t n = at<uint16_t>(node, 0x20);
-    if (n == 0) return eax;
-    const uint32_t mode = at<uint8_t>(node, 0x34) & 3;
-    if (mode != 0) {
-        if (mode == 3) Call(0x002938F0, {1, 0x008329A8});
-        at<uint8_t>(node, 0x34) |= 4;
-        at<uint8_t>(tree_slot, 0) = mode == 1 ? 1 : 0;
-        eax = mode == 1 ? 1 : 0;
-        for (uint32_t j = 0; j < n; j++) {
-            const uint32_t child = at<uint16_t>(node, 0x36) + j;
-            const uint32_t flag = at<uint32_t>(tree_slot, 0);
-            GuestArray<uint32_t, 3> args({tree, child, flag});
-            eax = AnimTree_SetSyncFlag_r(tree, child, flag, args.addr() + 4);
-        }
-        return eax;
-    }
-    for (uint32_t j = 0; j < n; j++) {
-        GuestArray<uint32_t, 2> args({tree, at<uint16_t>(node, 0x36) + j});
-        eax = AnimTree_MarkSync_r(tree, at<uint16_t>(node, 0x36) + j, args.addr());
-    }
-    return eax;
-}
-
 // AnimTree_ActivateParents (node in eax; cdecl: weight): up from the node, each parent without an anim (+0x18 of the
 // info) gets one (0x2c3ed0) heading for weight 1 (the root) or 0 with the blend time from the weight; stops at a
 // parent that has one. eax the last anim, or the nodes
@@ -2601,16 +2539,168 @@ DECOMP_FUNC(002CED30) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002AED00) {
-    ctx.eax =
-        decomp::AnimTree_SetSyncFlag_r(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), ctx.esp + 8);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// AnimTree_SetSyncFlag_r (cdecl: tree, node, flag): the node and its children marked synced (+0x34: 1 with the
+// flag, else 2). A node already marked is reported (0x2938f0, its leaf's depth and name), and from then on the
+// game marks that leaf and walks its children instead. The child count is written to the node's argument slot
+static void AnimTree_SetSyncFlag_r(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebp);  // 002AED00 push ebp
+    c.ebp = R32(c.esp + 0x8u);  // 002AED01 mov ebp, [esp+0x08]
+    c.eax = R32(c.ebp + 0x4u);  // 002AED05 mov eax, [ebp+0x04]
+    Push(c, c.esi);  // 002AED08 push esi
+    c.esi = R32(c.esp + 0x10u);  // 002AED09 mov esi, [esp+0x10]
+    if (c.esi >= c.eax) {  // 002AED0F jb 0x002AED13
+        c.esi = 0u;  // 002AED11 xor esi, esi
+    }
+    c.ecx = R32(c.ebp + 0x8u);  // 002AED13 mov ecx, [ebp+0x08]
+    c.esi = uint32_t(uint32_t(c.esi) * uint32_t(0x38u));  // 002AED16 imul esi, esi, 0x38
+    c.edx = uint32_t(R16(c.esi + c.ecx * 1 + 0x20u));  // 002AED19 movzx edx, word ptr [esi+ecx*1+0x20]
+    c.esi = c.esi + c.ecx;  // 002AED1E add esi, ecx
+    ua = c.edx;
+    W32(c.esp + 0x10u, c.edx);  // 002AED22 mov [esp+0x10], edx
+    if (ua == 0) goto loc_002AEDAD;  // 002AED26 jz 0x002AEDAD
+    ua = uint32_t(R8(c.esi + 0x34u)); ub = 0x3u;
+    Push(c, c.edi);  // 002AED30 push edi
+    if ((ua & ub) == 0) goto loc_002AED7A;  // 002AED31 jz 0x002AED7A
+    c.edi = R32(c.ebp + 0x4u);  // 002AED33 mov edi, [ebp+0x04]
+    c.ecx = 0u;  // 002AED36 xor ecx, ecx
+loc_002AED38:
+    c.eax = uint32_t(R16(c.esi + 0x36u));  // 002AED38 movzx eax, word ptr [esi+0x36]
+    c.ecx = c.ecx + 1u;  // 002AED3C inc ecx
+    if (c.eax >= c.edi) {  // 002AED3F jb 0x002AED43
+        c.eax = 0u;  // 002AED41 xor eax, eax
+    }
+    c.esi = R32(c.ebp + 0x8u);  // 002AED43 mov esi, [ebp+0x08]
+    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x38u));  // 002AED46 imul eax, eax, 0x38
+    c.eax = c.eax + c.esi;  // 002AED49 add eax, esi
+    c.esi = c.eax;  // 002AED4B mov esi, eax
+    if (uint32_t(R16(c.esi + 0x20u)) != 0x0u) goto loc_002AED38;  // 002AED52 jnz 0x002AED38
+    c.eax = R32(c.esi + 0x24u);  // 002AED54 mov eax, [esi+0x24]
+    if (c.eax != 0) {  // 002AED59 jz 0x002AED60
+        c.eax = c.eax + 0xCu;  // 002AED5B add eax, 0x0C
+        goto loc_002AED65;  // 002AED5E jmp 0x002AED65
+    }
+    c.eax = 0x832AECu;  // 002AED60 mov eax, 0x832AEC
+loc_002AED65:
+    Push(c, c.eax);  // 002AED65 push eax
+    c.eax = R32(c.ebp);  // 002AED66 mov eax, [ebp]
+    Push(c, c.ecx);  // 002AED69 push ecx
+    Push(c, c.eax);  // 002AED6A push eax
+    Push(c, 0x8329E0u);  // 002AED6B push 0x8329E0
+    Push(c, 0x1u);  // 002AED70 push 0x01
+    CallAt(c, 0x002938F0, 0x002AED77);  // 002AED72 call 0x002938F0
+    c.esp = c.esp + 0x14u;  // 002AED77 add esp, 0x14
+loc_002AED7A:
+    c.ecx = 0u;  // 002AED7A xor ecx, ecx
+    Push(c, c.ebx);  // 002AED7C push ebx
+    c.ebx = R32(c.esp + 0x1Cu);  // 002AED7D mov ebx, [esp+0x1C]
+    SetLow8(c.ecx, ((c.ebx & 0xFF) == 0) ? 1u : 0u);  // 002AED83 setz cl
+    c.edi = 0u;  // 002AED86 xor edi, edi
+    c.ecx = c.ecx + 1u;  // 002AED88 inc ecx
+    W16(c.esi + 0x34u, uint16_t(uint32_t(R16(c.esi + 0x34u)) | (c.ecx & 0xFFFF)));  // 002AED89 or word ptr [esi+0x34], cx
+    if (int32_t(c.edx) <= 0) goto loc_002AEDAB;  // 002AED8F jle 0x002AEDAB
+loc_002AED91:
+    c.edx = uint32_t(R16(c.esi + 0x36u));  // 002AED91 movzx edx, word ptr [esi+0x36]
+    Push(c, c.ebx);  // 002AED95 push ebx
+    c.edx = c.edx + c.edi;  // 002AED96 add edx, edi
+    Push(c, c.edx);  // 002AED98 push edx
+    Push(c, c.ebp);  // 002AED99 push ebp
+    CallAt(c, 0x002AED00, 0x002AED9F);  // 002AED9A call 0x002AED00
+    c.eax = R32(c.esp + 0x24u);  // 002AED9F mov eax, [esp+0x24]
+    c.esp = c.esp + 0xCu;  // 002AEDA3 add esp, 0x0C
+    c.edi = c.edi + 1u;  // 002AEDA6 inc edi
+    if (int32_t(c.edi) < int32_t(c.eax)) goto loc_002AED91;  // 002AEDA9 jl 0x002AED91
+loc_002AEDAB:
+    c.ebx = Pop(c);  // 002AEDAB pop ebx
+    c.edi = Pop(c);  // 002AEDAC pop edi
+loc_002AEDAD:
+    c.esi = Pop(c);  // 002AEDAD pop esi
+    c.ebp = Pop(c);  // 002AEDAE pop ebp
+    return Ret(c);  // 002AEDAF ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002AED00) { decomp::exact::AnimTree_SetSyncFlag_r(ctx); }
 
-DECOMP_FUNC(002B7AD0) {
-    ctx.eax = decomp::AnimTree_MarkSync_r(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// AnimTree_MarkSync_r (cdecl: tree, node): the first parent down with a sync mode (+0x34 bits 0-1; 3 reported via
+// 0x2938f0) gets bit 2 and its children the sync flag (mode 1 the flag in the tree argument's low byte, as the game
+// keeps it)
+static void AnimTree_MarkSync_r(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ebp);  // 002B7AD0 push ebp
+    c.ebp = R32(c.esp + 0x8u);  // 002B7AD1 mov ebp, [esp+0x08]
+    c.eax = R32(c.ebp + 0x4u);  // 002B7AD5 mov eax, [ebp+0x04]
+    if (c.eax == 0) goto loc_002B7B6D;  // 002B7ADA jz 0x002B7B6D
+    Push(c, c.esi);  // 002B7AE0 push esi
+    c.esi = R32(c.esp + 0x10u);  // 002B7AE1 mov esi, [esp+0x10]
+    if (c.esi >= c.eax) {  // 002B7AE7 jb 0x002B7AEB
+        c.esi = 0u;  // 002B7AE9 xor esi, esi
+    }
+    c.ecx = R32(c.ebp + 0x8u);  // 002B7AEB mov ecx, [ebp+0x08]
+    c.esi = uint32_t(uint32_t(c.esi) * uint32_t(0x38u));  // 002B7AEE imul esi, esi, 0x38
+    c.esi = c.esi + c.ecx;  // 002B7AF1 add esi, ecx
+    Push(c, c.ebx);  // 002B7AF3 push ebx
+    c.ebx = uint32_t(R16(c.esi + 0x20u));  // 002B7AF4 movzx ebx, word ptr [esi+0x20]
+    if (c.ebx == 0) goto loc_002B7B6B;  // 002B7AFA jz 0x002B7B6B
+    c.eax = 0u;  // 002B7AFC xor eax, eax
+    SetLow8(c.eax, uint32_t(R8(c.esi + 0x34u)));  // 002B7AFE mov al, byte ptr [esi+0x34]
+    Push(c, c.edi);  // 002B7B01 push edi
+    c.eax = c.eax & 0x3u;  // 002B7B02 and eax, 0x03
+    if (c.eax == 0) goto loc_002B7B4F;  // 002B7B05 jz 0x002B7B4F
+    if (c.eax == 0x3u) {  // 002B7B0A jnz 0x002B7B1B
+        Push(c, 0x8329A8u);  // 002B7B0C push 0x8329A8
+        Push(c, 0x1u);  // 002B7B11 push 0x01
+        CallAt(c, 0x002938F0, 0x002B7B18);  // 002B7B13 call 0x002938F0
+        c.esp = c.esp + 0x8u;  // 002B7B18 add esp, 0x08
+    }
+    W8(c.esi + 0x34u, uint8_t(uint32_t(R8(c.esi + 0x34u)) | 0x4u));  // 002B7B1B or byte ptr [esi+0x34], 0x04
+    SetLow8(c.eax, (c.eax == 0x1u) ? 1u : 0u);  // 002B7B22 setz al
+    c.edi = 0u;  // 002B7B25 xor edi, edi
+    ua = c.ebx;
+    W8(c.esp + 0x14u, uint8_t((c.eax & 0xFF)));  // 002B7B29 mov byte ptr [esp+0x14], al
+    if (int32_t(ua) <= 0) goto loc_002B7B6A;  // 002B7B2D jle 0x002B7B6A
+loc_002B7B30:
+    c.edx = uint32_t(R16(c.esi + 0x36u));  // 002B7B30 movzx edx, word ptr [esi+0x36]
+    c.ecx = R32(c.esp + 0x14u);  // 002B7B34 mov ecx, [esp+0x14]
+    Push(c, c.ecx);  // 002B7B38 push ecx
+    c.edx = c.edx + c.edi;  // 002B7B39 add edx, edi
+    Push(c, c.edx);  // 002B7B3B push edx
+    Push(c, c.ebp);  // 002B7B3C push ebp
+    CallAt(c, 0x002AED00, 0x002B7B42);  // 002B7B3D call 0x002AED00
+    c.esp = c.esp + 0xCu;  // 002B7B42 add esp, 0x0C
+    c.edi = c.edi + 1u;  // 002B7B45 inc edi
+    if (int32_t(c.edi) < int32_t(c.ebx)) goto loc_002B7B30;  // 002B7B48 jl 0x002B7B30
+    c.edi = Pop(c);  // 002B7B4A pop edi
+    c.ebx = Pop(c);  // 002B7B4B pop ebx
+    c.esi = Pop(c);  // 002B7B4C pop esi
+    c.ebp = Pop(c);  // 002B7B4D pop ebp
+    return Ret(c);  // 002B7B4E ret
+loc_002B7B4F:
+    c.edi = 0u;  // 002B7B4F xor edi, edi
+    if (int32_t(c.ebx) <= 0) goto loc_002B7B6A;  // 002B7B53 jle 0x002B7B6A
+loc_002B7B55:
+    c.eax = uint32_t(R16(c.esi + 0x36u));  // 002B7B55 movzx eax, word ptr [esi+0x36]
+    c.eax = c.eax + c.edi;  // 002B7B59 add eax, edi
+    Push(c, c.eax);  // 002B7B5B push eax
+    Push(c, c.ebp);  // 002B7B5C push ebp
+    CallAt(c, 0x002B7AD0, 0x002B7B62);  // 002B7B5D call 0x002B7AD0
+    c.esp = c.esp + 0x8u;  // 002B7B62 add esp, 0x08
+    c.edi = c.edi + 1u;  // 002B7B65 inc edi
+    if (int32_t(c.edi) < int32_t(c.ebx)) goto loc_002B7B55;  // 002B7B68 jl 0x002B7B55
+loc_002B7B6A:
+    c.edi = Pop(c);  // 002B7B6A pop edi
+loc_002B7B6B:
+    c.ebx = Pop(c);  // 002B7B6B pop ebx
+    c.esi = Pop(c);  // 002B7B6C pop esi
+loc_002B7B6D:
+    c.ebp = Pop(c);  // 002B7B6D pop ebp
+    return Ret(c);  // 002B7B6E ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002B7AD0) { decomp::exact::AnimTree_MarkSync_r(ctx); }
 
 // the node in eax
 DECOMP_FUNC(002CF220) {

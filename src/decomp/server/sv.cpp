@@ -2237,19 +2237,6 @@ uint32_t ZMallocCleared(uint32_t size) {
     return block;
 }
 
-// SV_AllocClientFrames: a client's frame records (in esi): count (in eax) frames of 0x180 bytes (+8, the size +4,
-// the current frame +0x14 at the first) and two arrays of count words (+0x10, +0xc), all cleared
-uint32_t SV_AllocClientFrames(X86Context& c, uint32_t frames, uint32_t count) {
-    at<uint32_t>(frames, 4) = count * 0x180;
-    at<uint32_t>(frames, 8) = ZMallocCleared(count * 0x180);
-    at<uint32_t>(frames, 0x10) = ZMallocCleared(count * 4);
-    const uint32_t third = ZMallocCleared(count * 4);
-    (void)c;
-    at<uint32_t>(frames, 0x0C) = third;
-    at<uint32_t>(frames, 0x14) = at<uint32_t>(frames, 8);
-    return at<uint32_t>(frames, 8);
-}
-
 // SV_FreeClientFrames: a client's frame records (in esi) freed when it has any, and its size (+4) cleared
 void SV_FreeClientFrames(X86Context& c, uint32_t frames) {
     c.eax = at<uint32_t>(frames, 4);
@@ -2267,10 +2254,54 @@ void SV_FreeClientFrames(X86Context& c, uint32_t frames) {
 }  // namespace
 
 // the frames in esi, the count in eax
-DECOMP_FUNC(002AF580) {
-    ctx.eax = decomp::SV_AllocClientFrames(ctx, ctx.esi, ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// SV_AllocClientFrames: a client's frame records (in esi): count (in eax) frames of 0x180 bytes (+8, the size +4,
+// the current frame +0x14 at the first) and two arrays of count words (+0x10, +0xc), all cleared
+static void SV_AllocClientFrames(X86Context& c) {
+    Push(c, c.ebx);  // 002AF580 push ebx
+    Push(c, c.ebp);  // 002AF581 push ebp
+    Push(c, c.edi);  // 002AF582 push edi
+    c.ebx = c.eax;  // 002AF583 mov ebx, eax
+    c.edi = c.ebx + c.ebx * 2;  // 002AF585 lea edi, [ebx+ebx*2]
+    c.edi = c.edi << 7u;  // 002AF588 shl edi, 0x07
+    Push(c, c.edi);  // 002AF58B push edi
+    W32(c.esi + 0x4u, c.edi);  // 002AF58C mov [esi+0x04], edi
+    CallAt(c, 0x00042C10, 0x002AF594);  // 002AF58F call 0x00042C10
+    Push(c, c.edi);  // 002AF594 push edi
+    c.ebp = c.eax;  // 002AF595 mov ebp, eax
+    Push(c, 0x0u);  // 002AF597 push 0x00
+    Push(c, c.ebp);  // 002AF599 push ebp
+    CallAt(c, 0x002971A0, 0x002AF59F);  // 002AF59A call 0x002971A0
+    c.edi = c.ebx * 4;  // 002AF59F lea edi, [ebx*4]
+    Push(c, c.edi);  // 002AF5A6 push edi
+    W32(c.esi + 0x8u, c.ebp);  // 002AF5A7 mov [esi+0x08], ebp
+    CallAt(c, 0x00042C10, 0x002AF5AF);  // 002AF5AA call 0x00042C10
+    Push(c, c.edi);  // 002AF5AF push edi
+    c.ebx = c.eax;  // 002AF5B0 mov ebx, eax
+    Push(c, 0x0u);  // 002AF5B2 push 0x00
+    Push(c, c.ebx);  // 002AF5B4 push ebx
+    CallAt(c, 0x002971A0, 0x002AF5BA);  // 002AF5B5 call 0x002971A0
+    Push(c, c.edi);  // 002AF5BA push edi
+    W32(c.esi + 0x10u, c.ebx);  // 002AF5BB mov [esi+0x10], ebx
+    CallAt(c, 0x00042C10, 0x002AF5C3);  // 002AF5BE call 0x00042C10
+    Push(c, c.edi);  // 002AF5C3 push edi
+    c.ebx = c.eax;  // 002AF5C4 mov ebx, eax
+    Push(c, 0x0u);  // 002AF5C6 push 0x00
+    Push(c, c.ebx);  // 002AF5C8 push ebx
+    CallAt(c, 0x002971A0, 0x002AF5CE);  // 002AF5C9 call 0x002971A0
+    c.eax = R32(c.esi + 0x8u);  // 002AF5CE mov eax, [esi+0x08]
+    c.esp = c.esp + 0x30u;  // 002AF5D1 add esp, 0x30
+    c.edi = Pop(c);  // 002AF5D4 pop edi
+    c.ebp = Pop(c);  // 002AF5D5 pop ebp
+    W32(c.esi + 0xCu, c.ebx);  // 002AF5D6 mov [esi+0x0C], ebx
+    W32(c.esi + 0x14u, c.eax);  // 002AF5D9 mov [esi+0x14], eax
+    c.ebx = Pop(c);  // 002AF5DC pop ebx
+    return Ret(c);  // 002AF5DD ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002AF580) { decomp::exact::SV_AllocClientFrames(ctx); }
 
 // the frames in esi
 DECOMP_FUNC(002AF4F0) {

@@ -50,3 +50,6 @@ Functions changed so that the test with every callee stood in (`--strict`) shows
 | CG_SizeUp_f | 0x27BF80 | cgame/cg_main.cpp | register for register (scratch registers at its calls, its frame or the registers it leaves were not the game's; no difference in what it does was found); strict: 0/0 directions, 41 cases equal |
 | CG_CycleOwnedWeapon | 0x27BFB0 | cgame/cg_main.cpp | register for register (scratch registers at its calls, its frame or the registers it leaves were not the game's; no difference in what it does was found); strict: 16/16 directions, 52 cases equal |
 | CG_CycleWeaponSlot | 0x27C060 | cgame/cg_main.cpp | register for register (scratch registers at its calls, its frame or the registers it leaves were not the game's; no difference in what it does was found); strict: 16/16 directions, 53 cases equal |
+| AnimTree_SetSyncFlag_r | 0x2AED00 | anim/xanim.cpp | register for register (after reporting a marked node the game tests edx as its callee left it, the C++ used the saved count); strict: 15/16 directions, 50 cases equal |
+| SV_AllocClientFrames | 0x2AF580 | server/sv.cpp | register for register (other scratch registers at its calls); strict: 0/0 directions, 41 cases equal |
+| AnimTree_MarkSync_r | 0x2B7AD0 | anim/xanim.cpp | register for register (other scratch registers at its calls); strict: 14/18 directions, 51 cases equal |
