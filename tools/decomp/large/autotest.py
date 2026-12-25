@@ -12,6 +12,7 @@ functions of 300 and more instructions. What is new against autotest.py, autotes
   - a stand-in behind a pointer returns a float on the x87 stack where the code after the call takes one from there
   - without --strict (a decomp not written register for register) a stand-in's write into the original's frame goes to
     the same place of the decomp's, by the argument that points at it
+  - a run that faulted but took a new direction is a start for the search, never a case to compare
   AT_END=N in the environment: a run ends at its Nth stand-in call (500), for functions that loop until something changes
   AT_STAND_ALL=1: without --strict, every callee stood in, for a decomp that calls all of them by address
   Not register for register, so replayed without --strict: 0001DE20 002A9140 002B7E40 002B8F50 002CC880 002D60D0
