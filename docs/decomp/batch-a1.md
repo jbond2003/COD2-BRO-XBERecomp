@@ -78,3 +78,4 @@ Six addresses of the round's list of 73 are left out:
 - 0x48000 is a piece of 0x47F30 (the render states' dispatcher, not done yet), which runs on into it; no call reaches it.
 - 0x2938F0 (Com_Error compiled to a breakpoint, called from 209 places) and 0x296760 (a callback) are a lone int3
   followed by padding: the breakpoint never returns, so there is nothing to compare.
+| D3DDevice_SetRenderState ((eax the state, edx its value) one Direct3D render state set: the low ones sent to the graphics chip at once, those below 0x88 kept and marked as changed, the rest by a function each) | 0x00047F30 | renderer/d3d_state.cpp | written by hand as a table, same registers, pushes and return addresses; 106 cases of the branch search (tools/decomp/large) against stood-in callees, all identical; branches reached: 64 of 64 |
