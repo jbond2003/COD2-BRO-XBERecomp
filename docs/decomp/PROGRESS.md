@@ -21039,3 +21039,4 @@ a2 round 51: 24 functions dropped earlier (sound, renderer, host device, two hoo
 54 large functions (a2 rounds 54 to 56)
 19 large functions the list had missed (a2 round 57)
 18 large functions the list had missed (a1 round 94), two note loops corrected
+Play check past the first frame (check_slices.py): 3,565 functions compared in the prologue and the menus; 14 differed, 13 of them the same with the original against itself, SV_EntitySightTrace only in the unused fourth word of three vectors (leftover stack)

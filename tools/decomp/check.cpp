@@ -36,6 +36,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "core/fiber.h"
 #include "decomp/decomp.h"
 #include "kernel/memory.h"
 
@@ -189,6 +190,8 @@ std::unordered_map<uint32_t, Stats> g_stats;
 std::set<uint32_t> g_skip, g_only;
 // DECOMP_CHECK_ORIG: functions that run their original instead of the decomp (to find which of a batch breaks play)
 std::set<uint32_t> g_orig;
+// DECOMP_CHECK_SELF: functions whose original is run against itself (what differs then is the test's doing)
+std::set<uint32_t> g_self;
 thread_local bool t_in_check = false;
 
 // Words the host's sound thread and clock change while the two runs happen, never the decomp's doing: the sound
@@ -250,6 +253,36 @@ size_t g_clock_reads = 0;
 
 extern "C" [[noreturn]] void DTestNoReturn() { throw DTestEnd{}; }
 
+// The check now running, for a switch of host fibers in the middle of it: a script thread that waits, or one that is run
+// on until its next wait. Neither can be run a second time, and the check used to stay open from there on, with nothing
+// checked for the rest of the run. The check is given up at the switch instead: the original's run becomes the only one.
+struct Running {
+    uint32_t addr;
+    std::unique_lock<std::mutex>* one;
+    bool cut = false;
+};
+Running* g_running = nullptr;
+
+void GiveUp() {
+    Running* const r = g_running;
+    if (!t_in_check || !r) return;
+    const bool by_decomp = g_phase.load() == 2;
+    UnprotectAll();
+    g_phase = 0;
+    for (uint32_t i = 0; i < g_used; i++) g_index[g_dirty[i].page >> 12] = -1;
+    {
+        std::lock_guard<std::mutex> lock(g_stats_lock);
+        Stats& s = g_stats[r->addr];
+        by_decomp ? s.bad++ : s.skipped++;
+        if (by_decomp) std::fprintf(stderr, "DCHECK %08X BAD: waits where the original does not\n", r->addr);
+        if (by_decomp || s.skipped == 1) Report(r->addr, s);
+    }
+    r->cut = true;
+    g_running = nullptr;
+    t_in_check = false;
+    r->one->unlock();
+}
+
 void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn original, decomp::GuestFn run) {
     if (t_in_check || g_skip.count(addr) || (!g_only.empty() && !g_only.count(addr) && addr < 0xE0000000u)) return run(ctx, base);
     // (ids from 0xE0000000 up are an agent's made-up test cases: DECOMP_CHECK_ONLY never filters them out)
@@ -260,7 +293,9 @@ void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn origin
     }
     const bool sample = n <= 20 || (n % 50 == 0 && n <= 14000);
     if (!sample) return run(ctx, base);
-    std::lock_guard<std::mutex> one(g_check_lock);
+    std::unique_lock<std::mutex> one(g_check_lock);
+    Running running{addr, &one};
+    g_running = &running;
     t_in_check = true;
     g_checking = addr;
     FindRanges();
@@ -278,6 +313,7 @@ void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn origin
         original(ctx, base);
     } catch (const DTestEnd&) {
     }
+    if (running.cut) return;
     const X86Context after_original = ctx;
     for (uint32_t i = 0; i < g_used; i++) {
         Dirty& d = g_dirty[i];
@@ -296,6 +332,8 @@ void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn origin
         run(ctx, base);
     } catch (const DTestEnd&) {
     }
+    if (running.cut) return;
+    g_running = nullptr;
 
     // compare (other threads are still held)
     char lines[8][160];
@@ -383,6 +421,7 @@ struct Install {
         g_skip = ParseList(std::getenv("DECOMP_CHECK_SKIP"));
         g_only = ParseList(std::getenv("DECOMP_CHECK_ONLY"));
         g_orig = ParseList(std::getenv("DECOMP_CHECK_ORIG"));
+        g_self = ParseList(std::getenv("DECOMP_CHECK_SELF"));
         g_dirty.resize(kMaxDirty);
         g_index.assign(kPages, -1);
         g_protected.assign(kPages, 0);
@@ -396,7 +435,7 @@ struct Install {
             if (!g_base) g_base = mem::Base();
             if (DTestHook(ctx, base, addr)) return;
             if (g_orig.count(addr)) return original(ctx, base);
-            Check(ctx, base, addr, original, run);
+            Check(ctx, base, addr, original, g_self.count(addr) ? original : run);
         };
         std::fprintf(stderr, "DCHECK on\n");
     }
@@ -467,6 +506,28 @@ bool DTestHook(X86Context& ctx, uint8_t* base, uint32_t addr) {
 // a made-up case's value for the original's n-th clock read (dtest.h); absent in a play harness
 extern "C" bool DTestClock(size_t n, uint64_t& t) __attribute__((weak));
 uint64_t __real__Z9x86_rdtscv() __asm__("__real__Z9x86_rdtscv");
+// link: -Wl,--wrap=_ZN5fiber6SwitchEPNS_5FiberE
+void RealSwitch(fiber::Fiber* to) __asm__("__real__ZN5fiber6SwitchEPNS_5FiberE");
+void WrapSwitch(fiber::Fiber* to) __asm__("__wrap__ZN5fiber6SwitchEPNS_5FiberE");
+void WrapSwitch(fiber::Fiber* to) {
+    GiveUp();
+    RealSwitch(to);
+}
+
+// A file read hands its buffer to the operating system, which fails the read on a page the check holds protected instead
+// of raising the fault OnFault answers: the game then took the disc for damaged and the mission never started. The bytes
+// are read aside and copied in, so the copy faults as any write does.
+// link: -Wl,--wrap=fread
+extern "C" size_t __real_fread(void* out, size_t size, size_t count, FILE* f);
+extern "C" size_t __wrap_fread(void* out, size_t size, size_t count, FILE* f) {
+    uint8_t* o = static_cast<uint8_t*>(out);
+    if (!g_base || o < g_base || o >= g_base + 0x100000000ull) return __real_fread(out, size, count, f);
+    std::vector<uint8_t> aside(size * count);
+    const size_t n = __real_fread(aside.data(), size, count, f);
+    if (n) std::memcpy(out, aside.data(), n * size);
+    return n;
+}
+
 uint64_t WrapRdtsc() __asm__("__wrap__Z9x86_rdtscv");
 uint64_t WrapRdtsc() {
     uint64_t t;

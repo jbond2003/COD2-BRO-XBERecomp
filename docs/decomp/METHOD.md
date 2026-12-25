@@ -35,6 +35,12 @@ written are saved and compared, and a check costs well under a millisecond.
 `tools/decomp/check_run.sh EXE RUN_DIR [SECONDS]` plays from the front end into the first mission (walking, turning,
 firing, aiming) and prints one line per function reached, for example
 
+`tools/decomp/check_slices.py EXE` makes the same comparison in parts, so that the mission really plays while it is made:
+a single run with every function checked is too slow to get far. Until 25 December 2026 no check went past the
+mission's first frame of play (a file read into a protected page failed, and a check that met a script wait never
+ended); both are mended in `check.cpp`. A function that differs is run once more with `DECOMP_CHECK_SELF`, the original
+against itself.
+
     DCHECK 00281AD0 ok 200 bad 0 eax 200 xmm0 200 skipped 0 (waited 0, full 0)
 
 `bad` must be 0. `eax` and `xmm0` count calls where those registers differ: that only matters for a function that
