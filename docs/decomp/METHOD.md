@@ -41,6 +41,11 @@ mission's first frame of play (a file read into a protected page failed, and a c
 ended); both are mended in `check.cpp`. A function that differs is run once more with `DECOMP_CHECK_SELF`, the original
 against itself.
 
+`tools/decomp/check_missions.py EXE` does it in the other 13 missions: each is started from Chapter Select, checking
+begins as it loads (`DECOMP_CHECK_WAIT`: nothing is checked until a file `check` is there), and it is played four times,
+a quarter of the functions compared each time. `--only` and `--self` run chosen functions again, the originals against
+themselves.
+
     DCHECK 00281AD0 ok 200 bad 0 eax 200 xmm0 200 skipped 0 (waited 0, full 0)
 
 `bad` must be 0. `eax` and `xmm0` count calls where those registers differ: that only matters for a function that

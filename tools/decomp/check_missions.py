@@ -24,6 +24,11 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 exe = os.path.abspath(o.exe)
 skip = set(re.search(r'DECOMP_CHECK_SKIP=([0-9A-F,]*)', open(HERE + '/check_run.sh').read())[1].split(','))
 skip |= set(re.findall(r'^[0-9A-F]{8}', open(HERE + '/wait_skip.txt').read(), re.M))
+# These differ now and then against themselves too (--self, missions 2 3 4 7 9 12): they draw, and the graphics chip's
+# buffers go on being written by the host, or they read the clock or place a sound bank. 0027CAD0 only by the clock words
+# 0x90A8A4 and 0x90A8A8. Listed apart from the differences that need a look
+KNOWN = set("""00051B10 00075460 002476B0 0027CAD0 00286BC0 00300710 00313240 003134E0 00313790 00335B80 00335BF0
+            00335C60""".split())
 funcs = set()
 for f in glob.glob(ROOT + '/src/**/*.cpp', recursive=True):
     funcs |= set(re.findall(r'^DECOMP_(?:HOOKED_)?FUNC\(([0-9A-F]{8})\)', open(f, errors='replace').read(), re.M))
@@ -102,7 +107,9 @@ with ThreadPoolExecutor(o.jobs) as ex:
         compared |= same
         for a, t in bad:
             diffs.setdefault(a, []).append('m%d %s' % (m, t.strip()))
-print('%d functions, %d compared, %d with differences' % (len(funcs), len(compared | set(diffs)), len(diffs)))
-for a in sorted(diffs):
+known = sorted(set() if o.self else KNOWN & set(diffs))
+print('%d functions, %d compared, %d with differences, and %d that differ against themselves too: %s' % (
+    len(funcs), len(compared | set(diffs)), len(diffs) - len(known), len(known), ' '.join(known)))
+for a in sorted(set(diffs) - set(known)):
     print(a, len(diffs[a]), 'missions', ','.join(sorted({x.split()[0] for x in diffs[a]})), diffs[a][:4])
 open('%s/.local/%s_compared.txt' % (ROOT, o.tag), 'w').write('\n'.join(sorted(compared)))
