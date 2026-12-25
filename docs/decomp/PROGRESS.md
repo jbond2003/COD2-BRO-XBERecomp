@@ -2994,7 +2994,7 @@
 | SV_BoxSightClipToEntity (a box sight trace against one entity) | 0x002E78B0 | server/sv.cpp | checked in play, 100 calls, all identical; 4,000 made-up cases |
 | SV_ClipMoveToEntity (a move clipped against one entity, the closer hit kept) | 0x002E80B0 | server/sv.cpp | checked in play, 300 calls, all identical (its results block sits at the game's own stack address: the trace leaves parts of it unwritten and the game copies them) |
 | SV_SectorSightTrace_r (a sight trace down the sector tree) | 0x002E8350 | server/sv.cpp | checked in play, 50 calls, all identical (recursion and entity checks at the game's own stack addresses) |
-| SV_EntitySightTrace (a sight trace against the entity of a handle, bounds first) | 0x002E75D0 | server/sv.cpp | checked in play, 300 calls, all identical; 4,000 made-up cases |
+| SV_EntitySightTrace (a sight trace against the entity of a handle, bounds first) | 0x002E75D0 | server/sv_sight_trace.cpp | instruction by instruction (drafted by draft.py, reviewed), in place of an earlier version whose vectors' unused fourth word differed; branch search and play check, all identical |
 | SV_EntityVisibleFromPoint (an entity in the PVS of a point) | 0x002CA1A0 | server/sv.cpp | checked in play, 300 calls, all identical; 4,000 made-up cases on the level's entities, 6,000 on a made-up entity (flags, clusters, areas) |
 | MSG_WriteString (a string written into a message) | 0x002B1B60 | qcommon/common.cpp | checked in play, 10 calls; 20,000 made-up cases (null and long strings) |
 | MSG_ReadDeltaUsercmd (a user command read against the one before) | 0x002B1570 | qcommon/common.cpp | checked in play, 300 calls, all identical; 20,000 made-up cases (reads past the end) |
@@ -21039,4 +21039,4 @@ a2 round 51: 24 functions dropped earlier (sound, renderer, host device, two hoo
 54 large functions (a2 rounds 54 to 56)
 19 large functions the list had missed (a2 round 57)
 18 large functions the list had missed (a1 round 94), two note loops corrected
-Play check past the first frame (check_slices.py): 3,565 functions compared in the prologue and the menus; 14 differed, 13 of them the same with the original against itself, SV_EntitySightTrace only in the unused fourth word of three vectors (leftover stack)
+Play check past the first frame (check_slices.py): 3,565 functions compared in the prologue and the menus; 14 differed, 13 of them the same with the original against itself; SV_EntitySightTrace differed in the unused fourth word of three vectors and is written again

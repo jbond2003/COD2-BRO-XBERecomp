@@ -3710,49 +3710,6 @@ uint32_t EntityFromHandle(uint32_t handle) {
     return title_global<uint32_t>(0x0097A968 + slot * 8);
 }
 
-// SV_EntitySightTrace: whether a sight trace (start, mins, end in edi, maxs in ebx) is blocked by the entity of a
-// handle: 0 when the entity's contents (+0x134) miss the mask or its bounds (+0x100 absmin, +0x110 absmax) miss the
-// trace's box (the start and end's packed min plus mins less 0x0082e640, their max plus maxs plus it); else -1 when
-// CM_TransformedSightTrace hits it, 0 when not
-uint32_t SV_EntitySightTrace(uint32_t start, uint32_t mins, uint32_t handle, uint32_t mask, uint32_t capsule,
-                             uint32_t end, uint32_t maxs) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t ent = EntityFromHandle(handle);
-    if (!(at<uint32_t>(ent, 0x134) & mask)) return 0;
-    const uint32_t pad = 0x0082E640;
-    float lo[4], hi[4];
-    for (uint32_t i = 0; i < 4; i++) {
-        const float a = at<float>(start, i * 4), b = at<float>(end, i * 4);
-        float mn = a < b ? a : b;  // minps: the second when unordered or equal
-        float mx = a > b ? a : b;  // maxps
-        mn = mn + at<float>(mins, i * 4);
-        mn = mn - title_global<float>(pad + i * 4);
-        mx = mx + at<float>(maxs, i * 4);
-        mx = mx + title_global<float>(pad + i * 4);
-        lo[i] = mn, hi[i] = mx;
-    }
-    ctx.edx = maxs;
-    ctx.eax = at<uint32_t>(maxs, 8);
-    ctx.ecx = at<uint32_t>(maxs, 0xC);
-    for (uint32_t i = 0; i < 3; i++) {
-        SetXmmLow(0, at<float>(ent, 0x100 + i * 4));
-        if (at<float>(ent, 0x100 + i * 4) > hi[i]) return 0;
-    }
-    for (uint32_t i = 0; i < 3; i++) {
-        SetXmmLow(0, lo[i]);
-        if (lo[i] > at<float>(ent, 0x110 + i * 4)) return 0;
-    }
-    const uint32_t model = ClipHandle(ent);
-    GuestArray<uint32_t, 4> row({});
-    const uint32_t angles = at<uint32_t>(ent, 0xDC) ? ent + 0x150 : row.addr();
-    if (!at<uint32_t>(ent, 0xDC)) IdentityRow(row.addr());
-    const uint32_t hit = CallScratch(kTransformedSightTrace,
-                                     {{&X86Context::eax, ent + 0x140}, {&X86Context::ecx, end},
-                                      {&X86Context::edx, start}},
-                                     {0, start, mins, maxs, model, mask, angles, capsule});
-    return hit ? 0xFFFFFFFFu : 0;
-}
-
 // SV_EntityVisibleFromPoint: whether the entity of a handle can be seen from a point (Q3's PVS test of
 // SV_AddEntitiesVisibleFromPoint): not when it is unlinked (+0xd0) or hidden (+0xd4 bit 1); always when broadcast
 // (+0xd4 bit 0x20), when +0x1a8 is set or when it has no clusters (+0x1b4); else the point's leaf, area, cluster
@@ -3941,14 +3898,6 @@ DECOMP_FUNC(002E8350) {
 
 // start, mins, the entity's handle, the contents mask and the capsule flag on the stack, end in edi, maxs in ebx; the
 // answer in eax
-DECOMP_FUNC(002E75D0) {
-    using decomp::Arg;
-    ctx.eax = decomp::SV_EntitySightTrace(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), ctx.edi,
-                                          ctx.ebx);
-    decomp::ReturnCdecl(ctx);
-}
-
-
 // the point and the entity's handle on the stack; the answer in eax
 DECOMP_FUNC(002CA1A0) {
     ctx.eax = decomp::SV_EntityVisibleFromPoint(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));

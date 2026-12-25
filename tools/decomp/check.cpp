@@ -199,6 +199,9 @@ thread_local bool t_in_check = false;
 // words (0, E_PENDING 0x8000000A, E_ABORT 0x80004004) in the sound system's block.
 bool HostNoise(uint32_t va, uint32_t a, uint32_t b) {
     if (va == 0x0092082Cu || va == 0x0090A8ACu) return a - b + 2u <= 4u;
+    // a D3D texture's header (type 0x000C) with another reference count: the device keeps which texture is bound on the
+    // host's side, so the second run finds it bound already and takes no reference
+    if (va >= 0xB0000000u && a >> 16 == 0xCu && b >> 16 == 0xCu) return true;
     auto status = [](uint32_t v) { return v == 0 || v == 0x8000000Au || v == 0x80004004u; };
     return va >= 0x0090A800u && va < 0x0090B000u && status(a) && status(b);
 }
