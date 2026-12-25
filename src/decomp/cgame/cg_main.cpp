@@ -1980,6 +1980,7 @@ uint32_t CG_TranslateString(uint32_t text, uint32_t context) {
 void CG_RegisterGraphics() {
     const uint32_t entry = t_ctx->esp;
     StackDepth pushes(12);  // ecx (the local), esi, edi
+    title_global<uint32_t>(entry - 4) = t_ctx->ecx;
     Call(0x0023B800, {});
     Call(0x0023B6D0, {});
     Call(0x00094170, {});

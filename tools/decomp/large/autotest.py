@@ -363,6 +363,8 @@ def insn_regs(t):
         src -= regs_in(ops[0])
     if mn == 'cdq':
         src.add('eax'), dst.add('edx')
+    if mn == 'rdtsc':
+        dst.update({'eax', 'edx'})
     if mn == 'lahf' or (mn == 'fnstsw' and ops == ['ax']):
         dst.add('eax')
     if mn == 'sahf':
@@ -380,7 +382,8 @@ def insn_regs(t):
 # register), as read by hand: the registers, the stack arguments, whether they return on the x87 stack
 CALLEES = {0x0011DD20: (0x2, 1, 0), 0x00093950: (0, 3, 0), 0x00087DD0: (0x2, 2, 0), 0x001EF5E0: (0, 2, 0),
            0x00022BE0: (0x20, 3, 0), 0x0023DF00: (0, 3, 0), 0x002960A0: (0, 1, 0), 0x001F1443: (0, 2, 0), 0x0005FC90: (0, 1, 0),
-           0x0029C2D0: (0, 3, 0), 0x001EEA95: (0, 3, 0), 0x001F0EE6: (0, 3, 0)}
+           0x0029C2D0: (0, 3, 0), 0x001EEA95: (0, 3, 0), 0x001F0EE6: (0, 3, 0),
+           0x001F2AF6: (0, 3, 0)}
 
 
 def x87_slots(body):
@@ -431,7 +434,7 @@ def info_of(a):
         else:
             INFO[a] = (0, 0, 0)  # met again inside itself: what the rest of it reads
             ls = listing(a)
-            INFO[a] = callee_info((None, 0, [''] + ls) if ls else None)
+            INFO[a] = callee_info((None, 0, [''] + ls) if ls else None, a)
     return INFO[a]
 
 
@@ -439,7 +442,7 @@ def names_of(mask):
     return {r for i, r in enumerate(R32) if mask >> i & 1} | {'xmm%d' % i for i in range(8) if mask >> (8 + i) & 1}
 
 
-def callee_info(body):
+def callee_info(body, entry=None):
     """the registers live at a callee's entry (bits 0-6 eax..ebp, 8-15 xmm0-7), its stack arguments, and whether it
     returns on the x87 stack, from its generated listing"""
     if body is None:
@@ -498,9 +501,9 @@ def callee_info(body):
             new = (use | (out - de)) & allr
             if new != live[k]:
                 live[k], changed = new, True
-    reads = live[0]
+    reads = live[at.get(entry, 0)]  # (its first instruction may stand below a part it jumps back to)
     # stack arguments: [esp+K] (or [ebp+K] after mov ebp, esp) past the return address; the x87 depth at the rets
-    at_all, seen, todo, nargs, retn = {x[0]: i for i, x in enumerate(ins)}, set(), [(0, 0, None)], 0, None
+    at_all, seen, todo, nargs, retn = {x[0]: i for i, x in enumerate(ins)}, set(), [(starts[at.get(entry, 0)], 0, None)], 0, None
     while todo:
         i, delta, ebp_at = todo.pop()  # along every path: esp and ebp as offsets from the entry's esp
         while i < len(ins) and i not in seen:
