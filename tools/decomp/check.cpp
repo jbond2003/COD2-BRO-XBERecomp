@@ -188,6 +188,7 @@ void OnFault(int sig, siginfo_t* info, void* uc) {
 
 struct Stats {
     uint32_t calls = 0, ok = 0, bad = 0, eax = 0, xmm0 = 0, skipped = 0, waited = 0, overflow = 0;
+    uint32_t scratch[9] = {};  // calls that left another ecx, edx, xmm1 .. xmm7 (low lane)
 };
 std::mutex g_stats_lock;
 std::unordered_map<uint32_t, Stats> g_stats;
@@ -414,6 +415,8 @@ void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn origin
     for (uint32_t i = 0; i < g_used; i++) g_index[g_dirty[i].page >> 12] = -1;
     const bool xmm0 = !SameWord(after_original.xmm[0].u[0], ctx.xmm[0].u[0]);
     const bool eax = after_original.eax != ctx.eax;
+    bool scratch[9] = {after_original.ecx != ctx.ecx, after_original.edx != ctx.edx};
+    for (int i = 1; i < 8; i++) scratch[1 + i] = !SameWord(after_original.xmm[i].u[0], ctx.xmm[i].u[0]);
     t_in_check = false;
 
     std::lock_guard<std::mutex> lock(g_stats_lock);
@@ -430,6 +433,7 @@ void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn origin
         s.ok++;
     if (!skipped && xmm0) s.xmm0++;
     if (!skipped && eax) s.eax++;
+    for (int i = 0; i < 9; i++) if (!skipped && scratch[i]) s.scratch[i]++;
     const uint32_t done = s.ok + s.bad + s.skipped;
     if (!skipped && nlines) {
         for (int i = 0; i < nlines && i < 8; i++) std::fprintf(stderr, "DCHECK %08X BAD call %u: %s\n", addr, n, lines[i]);
@@ -590,13 +594,14 @@ extern "C" void DTestCheck(X86Context& ctx, uint8_t* base, uint32_t id, decomp::
     Check(ctx, base, id, original, run);
 }
 
-// an id's counts so far: ok, bad, eax, xmm0, skipped (autotest.h reads them in the child that ran a case)
-extern "C" bool DTestStats(uint32_t id, uint32_t out[5]) {
+// an id's counts so far: ok, bad, eax, xmm0, skipped, then ecx, edx, xmm1 .. xmm7 (autotest.h reads them in the child that ran a case)
+extern "C" bool DTestStats(uint32_t id, uint32_t out[14]) {
     std::lock_guard<std::mutex> lock(g_stats_lock);
     const auto it = g_stats.find(id);
     if (it == g_stats.end()) return false;
     const Stats& s = it->second;
     out[0] = s.ok, out[1] = s.bad, out[2] = s.eax, out[3] = s.xmm0, out[4] = s.skipped;
+    for (int i = 0; i < 9; i++) out[5 + i] = s.scratch[i];
     return true;
 }
 
@@ -604,6 +609,8 @@ extern "C" bool DTestStats(uint32_t id, uint32_t out[5]) {
 extern "C" void DTestReport(uint32_t id, const char* name) {
     std::lock_guard<std::mutex> lock(g_stats_lock);
     const Stats& s = g_stats[id];
-    std::fprintf(stderr, "DTEST %08X %s ok %u bad %u eax %u xmm0 %u skipped %u\n", id, name, s.ok, s.bad, s.eax, s.xmm0, s.skipped);
+    std::fprintf(stderr, "DTEST %08X %s ok %u bad %u eax %u xmm0 %u skipped %u ecx %u edx %u xmm1 %u xmm2 %u xmm3 %u xmm4 %u xmm5 %u xmm6 %u xmm7 %u\n",
+                 id, name, s.ok, s.bad, s.eax, s.xmm0, s.skipped, s.scratch[0], s.scratch[1], s.scratch[2], s.scratch[3], s.scratch[4],
+                 s.scratch[5], s.scratch[6], s.scratch[7], s.scratch[8]);
 }
 #endif
