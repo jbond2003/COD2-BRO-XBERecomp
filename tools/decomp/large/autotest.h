@@ -513,6 +513,9 @@ struct Search {
     uint32_t execs = 0, faults = 0, hangs = 0, icalls = 0, others = 0, unfixed = 0;
     int hit = 0;
     double t0;
+    // AT_DEEP=1: many fresh inputs mended a few times each, in place of a few mended 600 times: for a function that
+    // loops over a count it is given (a large one faults past the end of its buffer whatever is mended)
+    const bool deep = std::getenv("AT_DEEP") != nullptr;
     Search(const Fn& fn, const X86Context& l, uint8_t* b) : f(fn), live(l), base(b), total(size_t(fn.ndirs), 0) {
         seen.assign(size_t(fn.ndirs), 0);
         // the body's constants; addresses in the image apart, used rarely: a global's address in a register aliases the
@@ -545,6 +548,8 @@ struct Search {
         for (auto& x : in.xmm) x = R() % 3 ? FB(dt::RandF(-1000, 1000)) : FB(dt::OddFloat());
         in.seed = (uint64_t(R()) << 32) | R();
         for (auto& m : in.fill) m = uint8_t(R() % 3 ? 4 : R() % 4);
+        // AT_DEEP: the words above the eight arguments too, for a function that takes up to 16
+        if (deep) for (uint32_t i = 8; i < 16; i++) in.mem[g_esp0 + 4 + 4 * i] = RandomSlot();
         return in;
     }
     // what a run left in g_sh, as an entry
@@ -562,7 +567,7 @@ struct Search {
     // buffer) or an indirect call to unknown code (the slot holding the target becomes a function that only
     // returns) a few times; keeps it when it takes a new direction
     bool Try(Input in) {
-        for (int fix = 0, loose = 0; fix < (!whole ? 600 : 100); fix++) {
+        for (int fix = 0, loose = 0; fix < (!whole ? (deep ? 40 : 600) : 100); fix++) {
             if (Deadline()) return false;
             execs++;
             const int st = Exec(f, in, live, base);
@@ -1245,6 +1250,11 @@ inline void RunAll(X86Context& live, uint8_t* base) {
                 if (R() % 2) in.xmm[R() % 8] = R() % 2 ? FB(dt::RandF(-1000, 1000)) : FB(dt::OddFloat());
                 else if (v.kind == 0 && R() % 2) in.reg[R() % 7] = v;
                 else in.seed = (uint64_t(R()) << 32) | R();
+                // half of them with other bytes in every buffer: one of zeros hides a word read from the wrong place
+                if (tries % 2) {
+                    in.seed = (uint64_t(R()) << 32) | R();
+                    for (auto& m : in.fill) m = uint8_t(R() % 3 ? 4 : 0);
+                }
                 if (Exec(f, in, live, base) == kOk && g_sh->done) cases.push_back(in), k++;
             }
             execs = s.execs;

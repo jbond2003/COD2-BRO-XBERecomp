@@ -17,6 +17,8 @@ functions of 300 and more instructions. What is new against autotest.py, autotes
   - a run that faulted but took a new direction is a start for the search, never a case to compare
   AT_END=N in the environment: a run ends at its Nth stand-in call (500), for functions that loop until something changes
   AT_STAND_ALL=1: without --strict, every callee stood in, for a decomp that calls all of them by address
+  AT_DEEP=1: arguments 9-16 made up too, and many inputs mended a little in place of a few mended long (a function that
+  loops over a count, or takes more than 8 arguments)
   Not register for register, so replayed without --strict: 0001DE20 002A9140 002B7E40 002B8F50 002CC880 002D60D0
   002E01A0 (these with AT_STAND_ALL=1) and 002820F0 (without it)
   --seeds DIR (start from saved cases), --seed N (another random run), --jobs N (functions at a time)
