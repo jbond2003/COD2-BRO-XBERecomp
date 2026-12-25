@@ -409,7 +409,7 @@ void CM_FloodArea_r(uint32_t area_num, uint32_t flood_num) {
     const uint32_t area = at<uint32_t>(cm, 0x3C) + index * 8;
     if (at<uint32_t>(area, 4) == at<uint32_t>(cm, 0x5C)) {
         if (at<uint32_t>(area, 0) == flood_num) return;
-        cm = Call(kBreak, {1, 0x00833D9C});  // the game goes on with the clip map pointer in eax, which it returns
+        cm = CallRegs(kBreak, {{&X86Context::eax, cm}}, {1, 0x00833D9C});  // the game goes on with the clip map pointer in eax, which it returns
     }
     at<uint32_t>(area, 0) = flood_num;
     at<uint32_t>(area, 4) = at<uint32_t>(cm, 0x5C);
@@ -1145,7 +1145,7 @@ void CM_LoadMap(uint32_t name, uint32_t client_load) {
     KeepEsp keep;
     const uint32_t buf = t_ctx->esp - 0x80;
     t_ctx->esp = buf;
-    if (!name || !at<uint8_t>(name, 0)) name = Call(kBreak, {1, 0x00833F64});
+    if (!name || !at<uint8_t>(name, 0)) name = CallRegs(kBreak, {{&X86Context::eax, name}}, {1, 0x00833F64});
     Call(kStrncpyz, {buf, name, 0x7F});
     for (uint32_t i = 0; i < 3; i++) kernel::G<uint32_t>(buf - 0x0C + i * 4) = (i == 0 ? buf : i == 1 ? name : 0x7F);
     t_ctx->esp = buf - 0x0C;
@@ -1289,7 +1289,7 @@ void CM_AdjustAreaPortalState(int32_t area1, int32_t area2, uint32_t open) {
     if (area1 < 0 || area2 < 0) return;
     uint32_t cm = ClipMap();
     const uint32_t a1 = uint32_t(area1), a2 = uint32_t(area2);
-    if (!(a1 < at<uint32_t>(cm, 0x38)) || !(a2 < at<uint32_t>(cm, 0x38))) cm = Call(kBreak, {1, 0x00833D70});
+    if (!(a1 < at<uint32_t>(cm, 0x38)) || !(a2 < at<uint32_t>(cm, 0x38))) cm = CallRegs(kBreak, {{&X86Context::eax, cm}}, {1, 0x00833D70});
     auto portal = [&](uint32_t row, uint32_t col) -> int32_t& {
         uint32_t index = at<uint32_t>(cm, 0x38) * row + col;
         if (!(index < at<uint32_t>(cm, 0x40))) index = 0;

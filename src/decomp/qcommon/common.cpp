@@ -5600,7 +5600,8 @@ void Cmd_ArgsBuffer(uint32_t buffer, uint32_t size) {
 // FS_FreeFile: a file's buffer from FS_ReadFile given back (Z_Free) and the count of loaded files (0x00940a0c) taken
 // down; an error (Com_Error) for a null buffer
 void FS_FreeFile(uint32_t buffer) {
-    if (buffer == 0) Call(kComError, {0, 0x00837F10});  // "FS_FreeFile( NULL )"
+    // "FS_FreeFile( NULL )"; the game goes on with the buffer in eax, which the error returns
+    if (buffer == 0) buffer = CallScratch(kComError, {{&X86Context::eax, buffer}}, {0, 0x00837F10});
     title_global<uint32_t>(0x00940A0C) -= 1;
     CallScratch(0x000428D0, {}, {buffer});
 }
