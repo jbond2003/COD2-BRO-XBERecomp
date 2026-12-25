@@ -1973,8 +1973,10 @@ uint32_t FxArray16_Reserve(uint32_t array, uint32_t capacity) {
         return 0;
     }
     StackDepth push_ebp(4);
-    for (uint32_t i = 0; int32_t(i) < int32_t(count); i++)
-        for (uint32_t k = 0; k < 16; k += 4) at<uint32_t>(p, i * 16 + k) = at<uint32_t>(at<uint32_t>(array, 0), i * 16 + k);
+    for (uint32_t i = 0; int32_t(i) < int32_t(count); i++) {
+        const uint32_t from = at<uint32_t>(array, 0) + i * 16;  // read once an element
+        for (uint32_t k = 0; k < 16; k += 4) at<uint32_t>(p, i * 16 + k) = at<uint32_t>(from, k);
+    }
     if (at<uint32_t>(array, 0) != 0) {
         const uint32_t flag = title_global<uint32_t>(0x00909948);
         const uint32_t alloc = title_global<uint32_t>(0x008BB760);

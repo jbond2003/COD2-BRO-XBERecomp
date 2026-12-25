@@ -264,7 +264,7 @@ def listing(a):
     """[(address or None for a label, text)] of any generated function, all read once and kept in .local/large"""
     if not LISTING:
         fs = sorted(glob.glob(GEN + '/x86_recomp.*.cpp'))
-        key = (len(fs), max(os.path.getmtime(f) for f in fs))
+        key = (2, len(fs), max(os.path.getmtime(f) for f in fs))
         p = os.path.join(OUT, 'listing.pkl')
         got = None
         if os.path.exists(p):
@@ -284,6 +284,9 @@ def listing(a):
                         cur = None
                     elif cur is not None and (l.startswith('loc_') or INSN_RE.match(l)):
                         cur.append(l.rstrip())
+                    elif cur and (k := re.match(r'\t\{ X86_SAVE_FLAGS\(\); sub_([0-9A-F]{8})\(ctx, base\); return; \}', l)) and not re.search(r'// [0-9A-F]{8} j', cur[-1]):
+                        # runs on into the next piece of a function that the recompiler cut: a jump there
+                        cur.append('\t// %s jmp 0x%s' % ((re.search(r'([0-9A-F]{8})', cur[-1]) or k).group(1), k.group(1)))
             got = (key, d)
             pickle.dump(got, open(p + '.%d' % os.getpid(), 'wb'))
             os.replace(p + '.%d' % os.getpid(), p)
@@ -334,12 +337,16 @@ def regs_in(text):
 
 def insn_regs(t):
     """the registers an instruction reads and writes (approximately: enough to find a callee's register inputs)"""
+    if re.match(r'lea (\w+), \[\1(\+0x0+)?\]$|mov (\w+), \3$', t):  # filler
+        return 'nop', [], set(), set()
     mn = t.split(' ', 1)[0]
     ops = [o.strip() for o in t.split(' ', 1)[1].split(',')] if ' ' in t else []
     if mn in ('rep', 'repe', 'repne'):
         op = ops[0] if ops else ''
         uses = {'ecx', 'edi'} | ({'eax'} if op.startswith(('stos', 'scas')) else {'esi'})
         return mn, ops, uses, {'ecx', 'edi'} | ({'esi'} if 'esi' in uses else set())
+    if (mn == 'mov' and len(ops) == 2 and ops[0] == ops[1]) or (mn == 'lea' and len(ops) == 2 and ops[1] == '[%s]' % ops[0]):
+        return mn, ops, set(), set()  # padding (a jump target aligned)
     src, dst = set(), set()
     same = len(ops) == 2 and ops[0] == ops[1] and mn in ('xor', 'sub', 'pxor', 'xorps', 'sbb')
     for k, o in enumerate(ops):
@@ -363,6 +370,8 @@ def insn_regs(t):
         src -= regs_in(ops[0])
     if mn == 'cdq':
         src.add('eax'), dst.add('edx')
+    if mn == 'rdtsc':
+        dst.update({'eax', 'edx'})
     if mn == 'lahf' or (mn == 'fnstsw' and ops == ['ax']):
         dst.add('eax')
     if mn == 'sahf':
@@ -380,7 +389,9 @@ def insn_regs(t):
 # register), as read by hand: the registers, the stack arguments, whether they return on the x87 stack
 CALLEES = {0x0011DD20: (0x2, 1, 0), 0x00093950: (0, 3, 0), 0x00087DD0: (0x2, 2, 0), 0x001EF5E0: (0, 2, 0),
            0x00022BE0: (0x20, 3, 0), 0x0023DF00: (0, 3, 0), 0x002960A0: (0, 1, 0), 0x001F1443: (0, 2, 0), 0x0005FC90: (0, 1, 0),
-           0x0029C2D0: (0, 3, 0), 0x001EEA95: (0, 3, 0), 0x001F0EE6: (0, 3, 0)}
+           0x0029C2D0: (0, 3, 0), 0x001EEA95: (0, 3, 0), 0x001F0EE6: (0, 3, 0),
+           0x001F2AF6: (0, 3, 0),
+           0x00293BE0: (0, 3, 0)}  # (test [mem], ebx: a cache line touched, its flags not used)
 
 
 def x87_slots(body):
@@ -431,15 +442,48 @@ def info_of(a):
         else:
             INFO[a] = (0, 0, 0)  # met again inside itself: what the rest of it reads
             ls = listing(a)
-            INFO[a] = callee_info((None, 0, [''] + ls) if ls else None)
+            INFO[a] = callee_info((None, 0, [''] + ls) if ls else None, a)
     return INFO[a]
+
+
+WRITES = {}
+
+
+def writes_of(a, path=()):
+    """of eax, ecx and edx those a function, or one it calls, may write"""
+    if a in WRITES or a in path:
+        return WRITES.get(a, set())
+    out, ls, cut = set(), listing(a), False
+    if ls is None:
+        return {'eax', 'ecx', 'edx'}
+    for l in ls:
+        m = INSN_RE.match(l)
+        if not m or out >= {'eax', 'ecx', 'edx'}:
+            continue
+        mn, ops, _, dst = insn_regs(m.group(2))
+        t = re.match(r'0x([0-9A-F]+)$', ops[0]) if ops else None
+        if mn == 'call' or (mn[0] == 'j' and t and int(t.group(1), 16) in LISTING and int(t.group(1), 16) != a) or (mn == 'jmp' and not t and '*4' not in l):
+            cut |= bool(t) and int(t.group(1), 16) in path
+            out |= writes_of(int(t.group(1), 16), path + (a,)) if t else {'eax', 'ecx', 'edx'}
+        else:
+            out |= dst & {'eax', 'ecx', 'edx'}
+            if mn in ('cpuid', 'rdtsc', 'popad', 'lodsd', 'lodsb', 'cwde', 'xchg', 'cmpxchg', 'xadd', 'cbw', 'lods'):
+                out |= {'eax', 'ecx', 'edx'}
+    if not cut or not path:
+        WRITES[a] = out
+    return out
+
+
+def keeps_of(a):
+    w = writes_of(a)
+    return sum(1 << i for i, r in enumerate(('eax', 'ecx', 'edx')) if r not in w)
 
 
 def names_of(mask):
     return {r for i, r in enumerate(R32) if mask >> i & 1} | {'xmm%d' % i for i in range(8) if mask >> (8 + i) & 1}
 
 
-def callee_info(body):
+def callee_info(body, entry=None):
     """the registers live at a callee's entry (bits 0-6 eax..ebp, 8-15 xmm0-7), its stack arguments, and whether it
     returns on the x87 stack, from its generated listing"""
     if body is None:
@@ -459,7 +503,7 @@ def callee_info(body):
         if x[1] == 'call' and re.match(r'0x[0-9A-F]+$', x[2][0]):
             x[3].update(names_of(info_of(int(x[2][0], 16))[0]) - {'ebp'})  # (the runtime library's exception prologs read ebp)
     # blocks: from each leader (the entry, each label, each instruction after a jump or ret)
-    lead = {0} | {i for i, x in enumerate(ins) if x[0] in labels}
+    lead = {0} | {i for i, x in enumerate(ins) if x[0] in labels or x[0] == entry}
     lead |= {i + 1 for i, x in enumerate(ins) if (x[1].startswith('j') or x[1] == 'ret') and i + 1 < len(ins)}
     starts = sorted(lead)
     at = {ins[i][0]: k for k, i in enumerate(starts)}
@@ -498,9 +542,9 @@ def callee_info(body):
             new = (use | (out - de)) & allr
             if new != live[k]:
                 live[k], changed = new, True
-    reads = live[0]
+    reads = live[at.get(entry, 0)]  # (its first instruction may stand below a part it jumps back to)
     # stack arguments: [esp+K] (or [ebp+K] after mov ebp, esp) past the return address; the x87 depth at the rets
-    at_all, seen, todo, nargs, retn = {x[0]: i for i, x in enumerate(ins)}, set(), [(0, 0, None)], 0, None
+    at_all, seen, todo, nargs, retn = {x[0]: i for i, x in enumerate(ins)}, set(), [(starts[at.get(entry, 0)], 0, None)], 0, None
     while todo:
         i, delta, ebp_at = todo.pop()  # along every path: esp and ebp as offsets from the entry's esp
         while i < len(ins) and i not in seen:
@@ -642,7 +686,7 @@ def icall_sites(lines, pops_all):
         elif t.startswith('call '):
             nxt = next((c for c in code[i + 1:i + 3] if c[0]), None)
             if not t.startswith('call 0x') and nxt:
-                pop = pops_all.get('%X' % nxt[0], 0)
+                pop = pops_all.get('%X' % nxt[0])  # None: not known
                 m = re.match(r'add esp, 0x([0-9A-Fa-f]+)$', nxt[1])
                 n = int(m.group(1), 16) // 4 if m else 0
                 # arguments that a later add esp takes off, with those of the calls after this one: a C call (no ecx),
@@ -666,6 +710,8 @@ def icall_sites(lines, pops_all):
                     out[nxt[0]] = pop | pop // 4 << 8 | 3 << 16
                 elif 0 < n <= pushes:
                     out[nxt[0]] = n << 8 | 2 << 16
+                elif pop == 0 and pushes:  # it takes stack arguments and leaves them: a C call, not a method
+                    out[nxt[0]] = pushes << 8 | 2 << 16
                 else:
                     out[nxt[0]] = pushes << 8 | 3 << 16
             pushes = 0
@@ -832,7 +878,7 @@ def main():
     ckinds_all = hooked(all_calls)
     for c in all_calls:
         m_, n_, x_ = info_of(c)
-        src.append('        dt::Callees()[0x%08X] = {0x%X, %d, %d};' % (c, m_, n_, x_))
+        src.append('        dt::Callees()[0x%08X] = {0x%X, %d, %d, %d};' % (c, m_, n_, x_, keeps_of(c)))
         k = ckinds_all.get(c, '')
         if 'decompiled in ' in k and k.split('decompiled in ', 1)[1].split(';')[0] not in target_files:
             src.append('        dt::StandD().insert(0x%08X);  // decompiled in another file: reached through its stand-in' % c)
@@ -842,7 +888,7 @@ def main():
         level = sorted({int(m.group(1), 16) for c in level for l in listing(c) or [] for m in [re.search(r'// [0-9A-F]{8} (?:call|jmp) 0x([0-9A-F]+)$', l)] if m} - deeper)
         level = [c for c in level if listing(c)]
         deeper |= set(level)
-    src += ['        dt::Callees()[0x%08X] = {0x%X, %d, %d};' % (c, *info_of(c)) for c in sorted((deeper | set(CALLEES)) - set(all_calls))]
+    src += ['        dt::Callees()[0x%08X] = {0x%X, %d, %d, %d};' % (c, *info_of(c), keeps_of(c)) for c in sorted((deeper | set(CALLEES)) - set(all_calls))]
     # a stand-in behind a pointer: what the kind of its site passes
     src += ['        dt::Callees()[0x%08X] = {0x%X, %d, 0};' % (f_, 2 if k_ >> 16 & 1 else 0, min(k_ >> 8 & 0xFF, 16)) for f_, k_ in stubs.items() if k_ >> 17]
     xs = {sl for a in addrs for sl in x87_slots(found[a])}

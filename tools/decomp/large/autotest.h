@@ -43,7 +43,7 @@
 namespace dispatch {
 X86Func* Find(uint32_t guest);
 }
-extern "C" bool DTestStats(uint32_t id, uint32_t out[5]);
+extern "C" bool DTestStats(uint32_t id, uint32_t out[14]);
 extern "C" uint32_t DTestFlatRanges(const uint32_t** out) __attribute__((weak));
 
 namespace at {
@@ -67,7 +67,7 @@ struct Shared {
     uint8_t cov[kMaxDirs];
     uint32_t ncmp, nrd, ncall, fault, icall, icall_ret, done;
     uint32_t ret_eax[kMaxRet], ret_xmm0[kMaxRet], ret_fn[kMaxRet];
-    uint32_t stats[5];
+    uint32_t stats[14];
     Cmp cmp[kMaxCmp];
     Read rd[kMaxRd];
 };
@@ -1134,11 +1134,11 @@ inline void Compare(const Fn& f, const std::vector<Input>& cases, const X86Conte
             g_cov = g_sh->cov;
             dt::g_stand = true;
             dt::g_testing = f.addr;
-            uint32_t before[5] = {}, after[5] = {};
+            uint32_t before[14] = {}, after[14] = {};
             DTestStats(id, before);  // the hand-written cases' counts, from the parent
             DTestCheck(c, base, id, f.probe, f.run);
             DTestStats(id, after);
-            for (int i = 0; i < 5; i++) g_sh->stats[i] = after[i] - before[i];
+            for (int i = 0; i < 14; i++) g_sh->stats[i] = after[i] - before[i];
             // the stand-in calls of the decomp's run (the log page as it left it), for the report of a bad case
             uint32_t n = 0;
             for (uint32_t p = dt::g_scratch + 8; p + 100 <= dt::R32(dt::g_scratch) && n < uint32_t(kMaxRet); p += 100)
@@ -1154,7 +1154,7 @@ inline void Compare(const Fn& f, const std::vector<Input>& cases, const X86Conte
             std::fprintf(stderr, "DAUTO %08X case %zu crashed (%d): %s\n", f.addr, k, s, Text(cases[k]).c_str());
             continue;
         }
-        for (int i = 0; i < 5; i++) st[i] += g_sh->stats[i];
+        for (int i = 0; i < 14; i++) st[i] += g_sh->stats[i];
         if (g_sh->stats[1]) {
             std::string calls;
             char t[16];
@@ -1341,11 +1341,12 @@ inline void RunAll(X86Context& live, uint8_t* base) {
                 }
             }
         }
-        uint32_t st[5] = {}, crashed = 0;
+        uint32_t st[14] = {}, crashed = 0;
         Flat(base, true);
         Compare(f, cases, live, base, st, crashed);
-        std::fprintf(stderr, "DTEST %08X auto ok %u bad %u eax %u xmm0 %u skipped %u crashed %u\n", f.addr, st[0], st[1],
-                     st[2], st[3], st[4], crashed);
+        std::fprintf(stderr, "DTEST %08X auto ok %u bad %u eax %u xmm0 %u skipped %u crashed %u ecx %u edx %u xmm1 %u xmm2 %u xmm3 %u "
+                     "xmm4 %u xmm5 %u xmm6 %u xmm7 %u\n", f.addr, st[0], st[1], st[2], st[3], st[4], crashed, st[5], st[6], st[7],
+                     st[8], st[9], st[10], st[11], st[12], st[13]);
         std::fprintf(stderr, "DCOVER %08X %s hand %u/%d auto %u/%d cases %zu kept %u execs %u secs %.1f%s\n", f.addr,
                      f.in_hand ? "yes" : "no", Count(f.hand.data(), f.ndirs), f.ndirs, Count(g_sh->cov, f.ndirs),
                      f.ndirs, cases.size(), kept, execs, secs, why);

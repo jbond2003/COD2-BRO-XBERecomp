@@ -1666,7 +1666,8 @@ uint32_t SaveSlot_InitAll(uint32_t list) {
         Depth_fe_misc arg(4);  // the 0x400 left on the stack
         const uint32_t buffer = at<uint32_t>(buffer_slot, 0);
         for (uint32_t k = 0; k < size; k++) title_global<uint8_t>(buffer + k) = 0;
-        for (uint32_t k = 0; k < 0xF3 * 4; k += 4) at<uint32_t>(at<uint32_t>(buffer_slot, 0), k) = at<uint32_t>(slot, k);
+        const uint32_t to = at<uint32_t>(buffer_slot, 0);
+        for (uint32_t k = 0; k < 0xF3 * 4; k += 4) at<uint32_t>(to, k) = at<uint32_t>(slot, k);
         at<uint8_t>(at<uint32_t>(buffer_slot, 0), 0x3CC) = at<uint8_t>(list, 0x11E6);
         kernel::W32(index, kernel::R32(index) + 1);
     }

@@ -9092,23 +9092,34 @@ uint32_t Phys_FindBodyForEntity(uint32_t entity) {
 // (+0x328, think 0xe at +0x32c) and the next use wait seconds from now (+0x384)
 void hurt_use(uint32_t self) {
     const float wait = at<float>(self, 0x38C);
-    at<uint32_t>(self, 0x338) = at<uint32_t>(self, 0x338) != 0 ? 0 : 3;
-    if (wait == g(0x0083EAFC)) return;
+    const uint32_t on = at<uint32_t>(self, 0x338) != 0 ? 0 : 3;
+    X86Context& c = *t_ctx;
+    const float none = g(0x0083EAFC);
+    // as the game's code leaves them: the flags of the compare in ah
+    const uint32_t flags = wait < none ? 0x03 : wait > none ? 0x02 : wait == none ? 0x42 : 0x47;
+    c.eax = on | flags << 8, c.ecx = self, c.xmm[0] = X86Xmm{}, c.xmm[0].f[0] = wait;
+    at<uint32_t>(self, 0x338) = on;
+    if (wait == none) return;
     const int32_t time = title_global<int32_t>(kLevelTime);
     const float ms = wait * g(0x0083EB9C);
     at<uint32_t>(self, 0x328) = uint32_t(time) + 0x32;
     at<uint32_t>(self, 0x32C) = 0x0E;
-    at<float>(self, 0x384) = ms + float(title_global<int32_t>(kLevelTime));
+    c.xmm[0].f[0] = ms + float(title_global<int32_t>(kLevelTime));
+    at<float>(self, 0x384) = c.xmm[0].f[0];
 }
 
 // trigger_use's use: once the level time passes +0x384, the next use wait (+0x38c) ms on, and unless other is a
 // player (+0x23c), the spawnflags' bit 0 flipped
 void Use_trigger_use(uint32_t self, uint32_t other) {
     const float now = float(title_global<int32_t>(kLevelTime));
+    X86Context& c = *t_ctx;
+    c.ecx = self, c.xmm[0].f[0] = now;  // as the game's code leaves them, with eax below
     if (!(now > at<float>(self, 0x384))) return;
     at<float>(self, 0x384) = at<float>(self, 0x38C) + now;
+    c.eax = other;
     if (at<uint32_t>(other, 0x23C) != 0) return;
-    at<uint32_t>(self, 0x2A0) ^= 1;
+    c.eax = at<uint32_t>(self, 0x2A0) ^ 1;
+    at<uint32_t>(self, 0x2A0) = c.eax;
 }
 
 // the anim tree record (12 bytes, its name first) whose name is name (case ignored), in the table at 0x0095f524 -> +4

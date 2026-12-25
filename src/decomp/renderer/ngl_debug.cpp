@@ -97,8 +97,10 @@ uint32_t DebugDraw_AddLine(uint32_t b, uint32_t a, uint32_t color, uint32_t widt
     for (uint32_t i = 0; i < 4; i++) at<uint32_t>(rec, 0x18 + i * 4) = at<uint32_t>(color, i * 4);
     at<uint32_t>(rec, 0x28) = width;
     const uint32_t k = title_global<uint32_t>(0x0092BF74);
+    t_ctx->xmm[0] = X86Xmm{};
     if (fade && life) {
         const float f = float(int32_t(life));
+        t_ctx->xmm[0].f[0] = f;
         at<float>(title_global<uint32_t>(0x0092BF84), k * 4) = g(0x0083EB20) / f;
     } else {
         at<float>(title_global<uint32_t>(0x0092BF84), k * 4) = 0.0f;

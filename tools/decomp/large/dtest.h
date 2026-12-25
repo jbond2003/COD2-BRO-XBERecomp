@@ -94,6 +94,7 @@ inline std::vector<Poke> g_poke;
 // logged as 0x57AC0000; a callee returning on the x87 stack (x87) gets a made-up st0 pushed
 struct CalleeInfo {
     uint32_t regs, args, x87;
+    uint32_t keeps = 0;  // of eax, ecx, edx (bits 0-2) those it and its callees never write: its caller may count on them
 };
 inline std::unordered_map<uint32_t, CalleeInfo>& Callees() {
     static std::unordered_map<uint32_t, CalleeInfo> m;
@@ -163,6 +164,7 @@ inline void Log(X86Context& c, uint32_t fn) {
     W32(g_scratch, p);
     uint32_t arg_in[9] = {0, 0, 0, 0, 0, 0, c.eax, c.ecx, c.edx};  // the arguments, before the results are set
     for (uint32_t i = 0; i < 6; i++) arg_in[i] = R32(c.esp + 4 + 4 * i);
+    const uint32_t kept[3] = {c.eax, c.ecx, c.edx};
     const uint32_t r = p * 2654435761u;
     c.eax = r, c.ecx = r ^ 0x1111, c.edx = r ^ 0x2222;
     // in a generated case, an eax the caller may follow: into the soup, zero or small (from the log position, so
@@ -192,6 +194,11 @@ inline void Log(X86Context& c, uint32_t fn) {
         if (g_set_eax[n]) c.eax = g_ret_eax[n];
         if (g_set_xmm0[n]) c.xmm[0].u[0] = g_ret_xmm0[n];
         g_seen_eax[n] = c.eax, g_seen_xmm0[n] = c.xmm[0].u[0];
+    }
+    if (const auto it = Callees().find(fn); it != Callees().end()) {
+        if (it->second.keeps & 1) c.eax = kept[0];
+        if (it->second.keeps & 2) c.ecx = kept[1];
+        if (it->second.keeps & 4) c.edx = kept[2];
     }
     for (Poke& k : g_poke) {
         if (k.call != n) continue;

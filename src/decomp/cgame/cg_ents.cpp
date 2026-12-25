@@ -754,6 +754,8 @@ void CG_SetNextSnap(uint32_t snap) {
     frame = frame + 1;
     if (frame == 0) frame = 1;
     SetFrameInterpolation(title_global<uint32_t>(kSnap), snap);
+    t_ctx->xmm[0] = X86Xmm{};
+    t_ctx->xmm[0].u[0] = title_global<uint32_t>(0x00972530);
     {
         StackDepth call(4);
         CG_ExecuteNewServerCommands(at<int32_t>(snap, 0x538));
@@ -765,6 +767,7 @@ void CG_SetNextSnap(uint32_t snap) {
         title_global<float>(0x00972AE0) = 0.0f;
         title_global<float>(0x00972ADC) = 0.0f;
         title_global<float>(0x00972AD8) = 0.0f;
+        t_ctx->xmm[0] = X86Xmm{};
     }
     const uint32_t extra = at<uint32_t>(snap, 0xA8);
     if (extra != 0) {
