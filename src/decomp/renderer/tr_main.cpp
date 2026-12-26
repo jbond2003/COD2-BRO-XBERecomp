@@ -1410,12 +1410,6 @@ void R_ClipPortalWinding(X86Context& ctx) {
 }
 }  // namespace
 
-// eax the point count; cdecl (count, points)
-DECOMP_FUNC(00238C50) {
-    decomp::R_ClipPortalWinding(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // ---- from tr_main.cpp ----
 // The renderer front end's small functions (the refexport table GetRefAPI fills at 0x0098f220): the scene and frame
 // lists cleared, the far cull distance, the world map, entities put on the frame's lists, the stubs this build leaves

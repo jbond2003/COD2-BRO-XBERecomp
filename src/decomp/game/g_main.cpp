@@ -9860,12 +9860,6 @@ DECOMP_FUNC(002C9780) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the list in eax (kept)
-DECOMP_FUNC(0024B140) {
-    decomp::G_EntityList_Compact(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // self on the stack
 DECOMP_FUNC(00248270) {
     decomp::hurt_use(decomp::Arg(ctx, 0));

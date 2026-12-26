@@ -8150,12 +8150,6 @@ uint32_t FX_SortEffects_r(int32_t lo, int32_t hi) {
 }
 }  // namespace
 
-// FX_SortEffects_r (lo, hi; cdecl): eax as the game leaves it
-DECOMP_FUNC(00238390) {
-    using decomp::Arg;
-    ctx.eax = decomp::FX_SortEffects_r(int32_t(Arg(ctx, 0)), int32_t(Arg(ctx, 1)));
-    decomp::ReturnCdecl(ctx);
-}
 namespace decomp {
 
 // FX_PlayBoltedEffect: an effect played at an origin (eax), or at an entity's bone: the bolt (the origin then three

@@ -648,3 +648,10 @@
 | SndBank_AddLoadRequest (register for register) | 000C5B90 | sound/snd_a2_x10.cpp | autotest --strict: 5 of 6 directions, 44 cases, 0 bad |
 | SndMem_Compact (register for register) | 000C8180 | sound/snd_a2_x10.cpp | autotest --strict: 24 of 24 directions, 56 cases, 0 bad |
 | UIText_SetScale (register for register) | 003205C0 | ui/fe_main_a2_x10.cpp | autotest --strict: 10 of 10 directions, 47 cases, 0 bad |
+| DObj_GetBoneIndex (register for register) | 0023A440 | anim/dobj_a2_x12.cpp | autotest --strict: 25 of 28 directions, 49 cases, 0 bad |
+| DObj_TraceBoneBoxes (register for register) | 0023A590 | anim/dobj_a2_x12.cpp | autotest --strict: 69 of 82 directions, 59 cases, 0 bad |
+| FX_SortEffects_r (register for register) | 00238390 | effects/fx_a2_x12.cpp | autotest --strict: 27 of 34 directions, 44 cases, 0 bad |
+| Path_AdvanceAlong (register for register) | 001FAC60 | game/actor_a2_x12.cpp | autotest --strict: 18 of 18 directions, 54 cases, 0 bad |
+| Actor_AdvanceMoveHistory (register for register) | 001FB8B0 | game/actor_a2_x12.cpp | autotest --strict: 16 of 16 directions, 49 cases, 0 bad |
+| G_EntityList_Compact (register for register) | 0024B140 | game/g_main_a2_x12.cpp | autotest --strict: 9 of 10 directions, 47 cases, 0 bad |
+| R_ClipPortalWinding (register for register) | 00238C50 | renderer/tr_main_a2_x12.cpp | autotest --strict: 100 of 112 directions, 64 cases, 0 bad |

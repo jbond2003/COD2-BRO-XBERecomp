@@ -1142,12 +1142,6 @@ DECOMP_FUNC(0023D7B0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the object in eax
-DECOMP_FUNC(0023A440) {
-    ctx.eax = decomp::DObj_GetBoneIndex(ctx.eax, decomp::Arg(ctx, 0), ctx.esp + 4);
-    ctx.esp += 4 + 4;
-}
-
 // the source in eax, the destination in ecx
 DECOMP_FUNC(0029C790) {
     decomp::BoneMatrix_Load(ctx.eax, ctx.ecx);
@@ -2291,12 +2285,6 @@ done:
     SetXmm(ctx, 7, x7);
 }
 }  // namespace
-
-// cdecl (obj, start, end, priority, result, radius)
-DECOMP_FUNC(0023A590) {
-    decomp::DObj_TraceBoneBoxes(ctx);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from eng_small5.cpp ----
 // Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,

@@ -5044,18 +5044,6 @@ DECOMP_FUNC(001FFBA0) {
     ctx.esp += 8;
 }
 
-// the actor in ebx
-DECOMP_FUNC(001FB8B0) {
-    ctx.eax = decomp::Actor_AdvanceMoveHistory(ctx.ebx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the path in eax (kept there), the origin in ebx
-DECOMP_FUNC(001FAC60) {
-    decomp::Path_AdvanceAlong(ctx.eax, ctx.ebx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the actor in ebx; eax as the game leaves it
 DECOMP_FUNC(00202F10) {
     ctx.eax = decomp::Actor_FindNearbyActor(ctx.ebx);
