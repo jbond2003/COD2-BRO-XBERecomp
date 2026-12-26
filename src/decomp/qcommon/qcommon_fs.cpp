@@ -1060,10 +1060,36 @@ DECOMP_FUNC(002AE040) {
 }
 
 // ProfileSave_Dtor: the save in ecx
-DECOMP_FUNC(003124F0) {
-    decomp::ProfileSave_Dtor(ctx.esp, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void ProfileSave_Dtor(X86Context& c) {
+    Push(c, c.ebx);  // 003124F0 push ebx
+    Push(c, c.esi);  // 003124F1 push esi
+    c.ebx = c.ecx;  // 003124F2 mov ebx, ecx
+    Push(c, c.edi);  // 003124F4 push edi
+    W32(c.ebx, 0x8287DCu);  // 003124F5 mov dword ptr [ebx], 0x8287DC
+    c.esi = c.ebx + 0x11C0u;  // 003124FB lea esi, [ebx+0x11C0]
+    c.edi = 0x4u;  // 00312501 mov edi, 0x04
+loc_00312506:
+    c.eax = R32(c.esi);  // 00312506 mov eax, [esi]
+    Push(c, c.eax);  // 00312508 push eax
+    CallAt(c, 0x000428D0, 0x0031250E);  // 00312509 call 0x000428D0
+    c.esp = c.esp + 0x4u;  // 0031250E add esp, 0x04
+    c.esi = c.esi + 0x4u;  // 00312511 add esi, 0x04
+    c.edi = c.edi - 1u;  // 00312514 dec edi
+    if (c.edi != 0) goto loc_00312506;  // 00312515 jnz 0x00312506
+    c.ecx = R32(c.ebx + 0x11BCu);  // 00312517 mov ecx, [ebx+0x11BC]
+    Push(c, c.ecx);  // 0031251D push ecx
+    CallAt(c, 0x000428D0, 0x00312523);  // 0031251E call 0x000428D0
+    c.esp = c.esp + 0x4u;  // 00312523 add esp, 0x04
+    c.edi = Pop(c);  // 00312526 pop edi
+    c.esi = Pop(c);  // 00312527 pop esi
+    c.ebx = Pop(c);  // 00312528 pop ebx
+    return Ret(c);  // 00312529 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(003124F0) { decomp::exact::ProfileSave_Dtor(ctx); }
 
 // ---- from net_msg.cpp ----
 // The common engine's messages and addresses (Q3's msg.c and net_chan.c): a string written into a message, a user

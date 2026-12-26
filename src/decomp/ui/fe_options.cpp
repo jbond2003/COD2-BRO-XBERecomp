@@ -337,17 +337,6 @@ uint32_t ControllerConfigMenu_OnDown(uint32_t menu) { return ControllerConfigMen
 uint32_t AdvancedOptionsMenu_OnDown(uint32_t menu) { return MoveWrapping(menu, 0xB4, 0x0B, 0, 0x0030E4C0); }
 uint32_t AdvancedOptionsMenu_OnUp(uint32_t menu) { return MoveWrapping(menu, 0xB0, 0, 0x0B, 0x0030E4C0); }
 
-// the advanced options shown again: the selection restored, a sound flag (0x56720 on the sound object from 0x55e40,
-// with [0x8dcf18] and 14) cleared, the settings read back (AdvancedOptionsMenu_LoadSettings) and shown (0x30e4c0)
-uint32_t AdvancedOptionsMenu_RestoreSelection(uint32_t menu) {
-    Pushed esi(t_ctx->esi);
-    CallRegs(kRestoreSelection, {{kEcx, menu}, {kEsi, menu}}, {});
-    const uint32_t id = title_global<uint32_t>(0x008DCF18);
-    const uint32_t sound = CallRegs(0x00055E40, {{kEax, id}, {kEsi, menu}}, {id, 0x0E});
-    uint32_t eax = CallRegs(0x00056720, {{kEax, sound}, {kEcx, sound}, {kEsi, menu}}, {id, 0x0E});
-    eax = HelperEsi(0x003291A0, menu, eax);
-    return HelperEsi(0x0030E4C0, menu, eax);
-}
 }  // namespace
 #define FE_HANDLER(addr, call)       \
     DECOMP_FUNC(addr) {              \
@@ -362,10 +351,28 @@ FE_HANDLER(000127E0, ControllerConfigMenu_OnDown(ctx.ecx))
 FE_HANDLER(00313BC0, AdvancedOptionsMenu_OnDown(ctx.ecx))
 FE_HANDLER(00313C00, AdvancedOptionsMenu_OnUp(ctx.ecx))
 
-DECOMP_FUNC(00329C50) {
-    ctx.eax = decomp::AdvancedOptionsMenu_RestoreSelection(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// the advanced options shown again: the selection restored, a sound flag (0x56720 on the sound object from 0x55e40,
+// with [0x8dcf18] and 14) cleared, the settings read back (AdvancedOptionsMenu_LoadSettings) and shown (0x30e4c0)
+static void AdvancedOptionsMenu_RestoreSelection(X86Context& c) {
+    Push(c, c.esi);  // 00329C50 push esi
+    c.esi = c.ecx;  // 00329C51 mov esi, ecx
+    CallAt(c, 0x00314B20, 0x00329C58);  // 00329C53 call 0x00314B20
+    c.eax = R32(0x8DCF18u);  // 00329C58 mov eax, [0x008DCF18]
+    Push(c, 0xEu);  // 00329C5D push 0x0E
+    Push(c, c.eax);  // 00329C5F push eax
+    CallAt(c, 0x00055E40, 0x00329C65);  // 00329C60 call 0x00055E40
+    c.ecx = c.eax;  // 00329C65 mov ecx, eax
+    CallAt(c, 0x00056720, 0x00329C6C);  // 00329C67 call 0x00056720
+    CallAt(c, 0x003291A0, 0x00329C71);  // 00329C6C call 0x003291A0
+    CallAt(c, 0x0030E4C0, 0x00329C76);  // 00329C71 call 0x0030E4C0
+    c.esi = Pop(c);  // 00329C76 pop esi
+    return Ret(c);  // 00329C77 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00329C50) { decomp::exact::AdvancedOptionsMenu_RestoreSelection(ctx); }
 
 // ---- from fe_menus.cpp ----
 // The front end's menus (pause, loading, options, bonus, profile, special materials and the rest): their destructors,

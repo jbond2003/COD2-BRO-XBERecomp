@@ -240,12 +240,6 @@ uint32_t MissionSuccessFailMenu_ShowRetryDialog(uint32_t menu) {
     return Layout();
 }
 
-// MissionSuccessFailMenu_OnRetryYes: the reload flag 0x95ee08 and g_reloading set, the "reboot" command run; al 0
-uint32_t MissionSuccessFailMenu_OnRetryYes() {
-    title_global<uint8_t>(0x0095EE08) = 1;
-    Call(kCvarSet, {kReloading, kOne, 1});
-    return CallEax(kExecCommand, kReboot, {}) & ~0xFFu;
-}
 }  // namespace
 }  // namespace
 
@@ -275,10 +269,24 @@ DECOMP_FUNC(00334070) {
     ctx.esp += 4 + 4;
 }
 
-DECOMP_FUNC(0032D340) {
-    ctx.eax = decomp::MissionSuccessFailMenu_OnRetryYes();
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// MissionSuccessFailMenu_OnRetryYes: the reload flag 0x95ee08 and g_reloading set, the "reboot" command run; al 0
+static void MissionSuccessFailMenu_OnRetryYes(X86Context& c) {
+    Push(c, 0x1u);  // 0032D340 push 0x01
+    Push(c, 0x82E058u);  // 0032D342 push 0x82E058
+    Push(c, 0x82C89Cu);  // 0032D347 push 0x82C89C
+    W8(0x95EE08u, uint8_t(0x1u));  // 0032D34C mov byte ptr [0x0095EE08], 0x01
+    CallAt(c, 0x0029C030, 0x0032D358);  // 0032D353 call 0x0029C030
+    c.esp = c.esp + 0xCu;  // 0032D358 add esp, 0x0C
+    c.eax = 0x82C894u;  // 0032D35B mov eax, 0x82C894
+    CallAt(c, 0x002B1EB0, 0x0032D365);  // 0032D360 call 0x002B1EB0
+    SetLow8(c.eax, 0u);  // 0032D365 xor al, al
+    return Ret(c);  // 0032D367 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0032D340) { decomp::exact::MissionSuccessFailMenu_OnRetryYes(ctx); }
 
 // ---- from fe_draw.cpp ----
 // The front end's menus drawn and updated: the menu's items (all, or a scrolling window of them), a panel's pictures

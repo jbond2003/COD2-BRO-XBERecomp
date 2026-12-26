@@ -187,3 +187,33 @@ Functions changed so that the test with every callee stood in (`--strict`) shows
 | SV_ShutdownGameProgs | 0x2AF5E0 | server/sv.cpp | register for register (leaves the original's registers and makes its calls with its words (was equal only beside stand-ins, or left another eax or xmm0)); strict: 2/2 directions, 44 cases equal |
 | PartitionWrapper | 0x74C90 | renderer/ngl.cpp | register for register (leaves the original's registers and makes its calls with its words (was equal only beside stand-ins, or left another eax or xmm0)); strict: 41/42 directions, 250 cases equal |
 | PartitionWrapper_00074E50 | 0x74E50 | renderer/ngl.cpp | register for register (leaves the original's registers and makes its calls with its words (was equal only beside stand-ins, or left another eax or xmm0)); strict: 118/126 directions, 793 cases equal |
+| FE_BonusCESetText | 0x30BF90 | ui/fe_main.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 7/7 directions, 52 cases equal |
+| FE_BonusCEReleaseImage | 0x30C010 | ui/fe_main.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 6/6 directions, 46 cases equal |
+| FE_BonusArtCategoryLabel | 0x30C070 | ui/fe_main.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 0/0 directions, 41 cases equal |
+| FE_BonusMovieLabel | 0x30C130 | ui/fe_main.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 0/0 directions, 41 cases equal |
+| SaveSlot_Init | 0x30C4D0 | ui/ui_menu.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 3/4 directions, 44 cases equal |
+| FE_FormatPlayTime | 0x30CD70 | ui/fe_main.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 8/8 directions, 46 cases equal |
+| UI_DrawPillarboxBars | 0x310E10 | ui/ui_menu.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 0/0 directions, 41 cases equal |
+| HudCompTankIcon_Draw | 0x311330 | cgame/cg_hud.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 2/2 directions, 44 cases equal |
+| HudManager_SetWidescreen | 0x311800 | cgame/cg_hud.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 30/30 directions, 46 cases equal |
+| HudManager_Detach | 0x311AE0 | cgame/cg_hud.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 2/2 directions, 44 cases equal |
+| ProfileSave_Dtor | 0x3124F0 | qcommon/qcommon_fs.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 2/2 directions, 42 cases equal |
+| FE_BonusConceptSetText | 0x312AD0 | ui/fe_main.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 4/4 directions, 46 cases equal |
+| UIQuad_SetVertexAlphaScaled | 0x322D10 | ui/fe_main.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 0/0 directions, 41 cases equal |
+| CreateProfileMenu_Backspace | 0x3258C0 | ui/fe_profile.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 8/8 directions, 48 cases equal |
+| AdvancedOptionsMenu_RestoreSelection | 0x329C50 | ui/fe_options.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 0/0 directions, 41 cases equal |
+| UIScrollBar_Construct | 0x32A0E0 | ui/ui_menu.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 6/12 directions, 42 cases equal |
+| DialogMgr_DestroyContents | 0x32A5C0 | ui/ui_menu.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 20/20 directions, 48 cases equal |
+| UIText_SetTransform | 0x32AF10 | ui/fe_main.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 6/6 directions, 44 cases equal |
+| UIText_GetTextHeight | 0x32BA80 | ui/fe_main.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 0/0 directions, 41 cases equal |
+| UITextBase_SetTransform | 0x32BC00 | ui/fe_main.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 4/4 directions, 44 cases equal |
+| UIWorldPicture_UpdateScreenPos | 0x32C190 | ui/fe_main.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 0/0 directions, 41 cases equal |
+| HudManager_SetLayoutMode | 0x32CE80 | cgame/cg_hud.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 8/8 directions, 52 cases equal |
+| Profile_SetDefaults | 0x32CF50 | ui/fe_main.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 6/6 directions, 48 cases equal |
+| MemDlg_FormatNotEnoughBlocks | 0x32D130 | ui/ui_menu.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 8/8 directions, 49 cases equal |
+| SaveSlot_InitAll | 0x32D200 | ui/ui_menu.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 4/4 directions, 44 cases equal |
+| MissionSuccessFailMenu_OnRetryYes | 0x32D340 | ui/fe_menus.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 0/0 directions, 41 cases equal |
+| UI_PlayTypeSound | 0x32D660 | ui/fe_main.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 2/2 directions, 44 cases equal |
+| CL_TogglePause | 0x32DDE0 | client/cl.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 0/0 directions, 41 cases equal |
+| DialogMgr_Dtor | 0x32DF40 | ui/ui_menu.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 6/6 directions, 45 cases equal |
+| UIOptionItem_PlaySelectSound | 0x32E310 | ui/ui_menu.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 22/24 directions, 61 cases equal |

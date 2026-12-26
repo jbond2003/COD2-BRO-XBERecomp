@@ -288,32 +288,6 @@ uint32_t HudManager_LayoutDefault(uint32_t self) {
                                                {0x40, 1}});
 }
 
-// the HUD manager's layout (this +0x5c) set to mode when it changes: 0 the default layout, 1 everything hidden, 2 the
-// second layout, 3 the third (below); other modes only stored. eax: the
-// mode, or the layout call's answer
-uint32_t HudManager_SetLayoutMode(uint32_t self, uint32_t mode) {
-    if (mode == at<uint32_t>(self, 0x5C)) return mode;
-    at<uint32_t>(self, 0x5C) = mode;
-    switch (mode) {
-    case 0: return HudManager_LayoutDefault(self);
-    case 1: return HudManager_HideAll(self);
-    case 2: return HudManager_Layout2(self);
-    case 3: {
-        // the game's code at 0x003246c0 (reached only by this jump, so not a function of its own): the default layout,
-        // then the components +0x08, +0x0c, +0x30, +0x34 hidden and +0x28, +0x2c, +0x38 shown
-        HudManager_LayoutDefault(self);
-        uint32_t r = 0, i = 0;
-        for (const ShowEntry& e : {ShowEntry{0x08, 0}, {0x0C, 0}, {0x28, 1}, {0x2C, 1}, {0x30, 0}, {0x34, 0}, {0x38, 1}}) {
-            const uint32_t comp = at<uint32_t>(self, e.offset);
-            const uint32_t vtable = at<uint32_t>(comp, 0);  // the game loads it into eax and edx in turn
-            r = ShowCall(comp, vtable, i++ % 2 != 0, r, e.show);
-        }
-        return r;
-    }
-    default: return mode;
-    }
-}
-
 // the weapon name text's style (this +0x0c, its virtual +0x3c): white (four 0xff bytes, four times over), font 7,
 // scale 10, the shader 0x0082dde0 and the vectors (0, 0, 0, 1), (0, 0, 0, 1), (0, 1, 1, 0), all in the game's frame
 // below the return address (esp, at entry) since the call takes their addresses. eax: the call's answer
@@ -363,10 +337,83 @@ DECOMP_FUNC(003116F0) {
 }
 
 // this in ecx, the mode in eax
-DECOMP_FUNC(0032CE80) {
-    ctx.eax = decomp::HudManager_SetLayoutMode(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// the HUD manager's layout (this +0x5c) set to mode when it changes: 0 the default layout, 1 everything hidden, 2 the
+// second layout, 3 the third (below); other modes only stored. eax: the
+// mode, or the layout call's answer
+static void HudManager_SetLayoutMode(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    goto loc_0032CE80;
+loc_003246C0:
+    Push(c, c.esi);  // 003246C0 push esi
+    c.esi = c.eax;  // 003246C1 mov esi, eax
+    CallAt(c, 0x00319D50, 0x003246C8);  // 003246C3 call 0x00319D50
+    c.ecx = R32(c.esi + 0x8u);  // 003246C8 mov ecx, [esi+0x08]
+    c.eax = R32(c.ecx);  // 003246CB mov eax, [ecx]
+    Push(c, 0x0u);  // 003246CD push 0x00
+    CallAt(c, R32(c.eax + 0x14u), 0x003246D2);  // 003246CF call [eax+0x14]
+    c.ecx = R32(c.esi + 0xCu);  // 003246D2 mov ecx, [esi+0x0C]
+    c.edx = R32(c.ecx);  // 003246D5 mov edx, [ecx]
+    Push(c, 0x0u);  // 003246D7 push 0x00
+    CallAt(c, R32(c.edx + 0x14u), 0x003246DC);  // 003246D9 call [edx+0x14]
+    c.ecx = R32(c.esi + 0x28u);  // 003246DC mov ecx, [esi+0x28]
+    c.eax = R32(c.ecx);  // 003246DF mov eax, [ecx]
+    Push(c, 0x1u);  // 003246E1 push 0x01
+    CallAt(c, R32(c.eax + 0x14u), 0x003246E6);  // 003246E3 call [eax+0x14]
+    c.ecx = R32(c.esi + 0x2Cu);  // 003246E6 mov ecx, [esi+0x2C]
+    c.edx = R32(c.ecx);  // 003246E9 mov edx, [ecx]
+    Push(c, 0x1u);  // 003246EB push 0x01
+    CallAt(c, R32(c.edx + 0x14u), 0x003246F0);  // 003246ED call [edx+0x14]
+    c.ecx = R32(c.esi + 0x30u);  // 003246F0 mov ecx, [esi+0x30]
+    c.eax = R32(c.ecx);  // 003246F3 mov eax, [ecx]
+    Push(c, 0x0u);  // 003246F5 push 0x00
+    CallAt(c, R32(c.eax + 0x14u), 0x003246FA);  // 003246F7 call [eax+0x14]
+    c.ecx = R32(c.esi + 0x34u);  // 003246FA mov ecx, [esi+0x34]
+    c.edx = R32(c.ecx);  // 003246FD mov edx, [ecx]
+    Push(c, 0x0u);  // 003246FF push 0x00
+    CallAt(c, R32(c.edx + 0x14u), 0x00324704);  // 00324701 call [edx+0x14]
+    c.ecx = R32(c.esi + 0x38u);  // 00324704 mov ecx, [esi+0x38]
+    c.eax = R32(c.ecx);  // 00324707 mov eax, [ecx]
+    Push(c, 0x1u);  // 00324709 push 0x01
+    CallAt(c, R32(c.eax + 0x14u), 0x0032470E);  // 0032470B call [eax+0x14]
+    c.esi = Pop(c);  // 0032470E pop esi
+    return Ret(c);  // 0032470F ret
+loc_0032CE80:
+    Push(c, c.esi);  // 0032CE80 push esi
+    c.esi = c.ecx;  // 0032CE81 mov esi, ecx
+    if (c.eax == R32(c.esi + 0x5Cu)) goto loc_0032CE9C;  // 0032CE86 jz 0x0032CE9C
+    ua = c.eax; ub = 0x3u;
+    W32(c.esi + 0x5Cu, c.eax);  // 0032CE8B mov [esi+0x5C], eax
+    if (ua > ub) goto loc_0032CE9C;  // 0032CE8E jnbe 0x0032CE9C
+    switch (R32(c.eax * 4 + 0x32CEB4u)) {  // 0032CE90 jmp [eax*4+0x32CEB4]
+    case 0x32CE97u: goto loc_0032CE97;
+    case 0x32CE9Eu: goto loc_0032CE9E;
+    case 0x32CEA5u: goto loc_0032CEA5;
+    case 0x32CEACu: goto loc_0032CEAC;
+    default: return Jump(c, R32(c.eax * 4 + 0x32CEB4u));
+    }
+loc_0032CE97:
+    CallAt(c, 0x00319D50, 0x0032CE9C);  // 0032CE97 call 0x00319D50
+loc_0032CE9C:
+    c.esi = Pop(c);  // 0032CE9C pop esi
+    return Ret(c);  // 0032CE9D ret
+loc_0032CE9E:
+    CallAt(c, 0x00319CB0, 0x0032CEA3);  // 0032CE9E call 0x00319CB0
+    c.esi = Pop(c);  // 0032CEA3 pop esi
+    return Ret(c);  // 0032CEA4 ret
+loc_0032CEA5:
+    CallAt(c, 0x00319C20, 0x0032CEAA);  // 0032CEA5 call 0x00319C20
+    c.esi = Pop(c);  // 0032CEAA pop esi
+    return Ret(c);  // 0032CEAB ret
+loc_0032CEAC:
+    c.eax = c.esi;  // 0032CEAC mov eax, esi
+    c.esi = Pop(c);  // 0032CEAE pop esi
+    goto loc_003246C0;  // 0032CEAF jmp 0x003246C0
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0032CE80) { decomp::exact::HudManager_SetLayoutMode(ctx); }
 
 // this in ecx, one stack argument (unused) that the callee removes; its frame from the entry esp
 DECOMP_FUNC(00318B30) {
@@ -1152,14 +1199,6 @@ uint32_t Element(uint32_t self, uint32_t offset) { return at<uint32_t>(self, off
 // a component shown or hidden (+4)
 void HudComponent_SetVisible(uint32_t self, uint32_t on) { at<uint8_t>(self, 4) = uint8_t(on); }
 
-// the tank icon: its two pictures (+8, +0xc)
-void HudCompTankIcon_Draw(uint32_t self) {
-    Pushed esi(self);
-    if (!Visible(self)) return;
-    Draw(Element(self, 8));
-    Draw(Element(self, 0xC));
-}
-
 // the tank's shells: the loaded picture (+8) while +0x10 is set, else the empty one (+0xc); nothing without +8
 void HudCompTankShells_Draw(uint32_t self) {
     if (!Visible(self) || Element(self, 8) == 0) return;
@@ -1304,15 +1343,6 @@ void HudCompMeter_SetCount(uint32_t self, uint32_t arg) {
         VCall_hud(Element(self, 0xC + uint32_t(i) * 8), 0x34, {word});
         VCall_hud(Element(self, 0x10 + uint32_t(i) * 8), 0x34, {(word & 0xFFFFFF00u) | (on ? 0u : 1u)});
     }
-}
-
-// the attached component (+0x3c) destroyed (its deleting destructor, vtable +0, with 1) and let go, +0x44 cleared
-void HudManager_Detach(uint32_t self) {
-    Pushed esi(self);
-    const uint32_t component = Element(self, 0x3C);
-    at<uint32_t>(self, 0x44) = 0;
-    if (component != 0) VCall_hud(component, 0, {1});
-    at<uint32_t>(self, 0x3C) = 0;
 }
 
 // a picture's x for the screen's aspect (0x3166a0: al wide or not, edx the picture, xmm0 the centre x; only al is read)
@@ -1572,10 +1602,28 @@ DECOMP_FUNC(00011FC0) {
 }
 
 // the component in ecx in each of these
-DECOMP_FUNC(00311330) {
-    decomp::HudCompTankIcon_Draw(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// the tank icon: its two pictures (+8, +0xc)
+static void HudCompTankIcon_Draw(X86Context& c) {
+    Push(c, c.esi);  // 00311330 push esi
+    c.esi = c.ecx;  // 00311331 mov esi, ecx
+    SetLow8(c.eax, uint32_t(R8(c.esi + 0x4u)));  // 00311333 mov al, byte ptr [esi+0x04]
+    if ((c.eax & 0xFF) != 0) {  // 00311338 jz 0x0031134B
+        c.ecx = R32(c.esi + 0x8u);  // 0031133A mov ecx, [esi+0x08]
+        c.eax = R32(c.ecx);  // 0031133D mov eax, [ecx]
+        CallAt(c, R32(c.eax + 0x44u), 0x00311342);  // 0031133F call [eax+0x44]
+        c.ecx = R32(c.esi + 0xCu);  // 00311342 mov ecx, [esi+0x0C]
+        c.edx = R32(c.ecx);  // 00311345 mov edx, [ecx]
+        c.esi = Pop(c);  // 00311347 pop esi
+        return Jump(c, R32(c.edx + 0x44u));  // 00311348 jmp [edx+0x44]
+    }
+    c.esi = Pop(c);  // 0031134B pop esi
+    return Ret(c);  // 0031134C ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00311330) { decomp::exact::HudCompTankIcon_Draw(ctx); }
 
 DECOMP_FUNC(003113A0) {
     decomp::HudCompTankShells_Draw(ctx.ecx);
@@ -1645,10 +1693,26 @@ DECOMP_FUNC(00311090) {
 }
 
 // the manager in ecx, one unused stack argument (ret 4)
-DECOMP_FUNC(00311AE0) {
-    decomp::HudManager_Detach(ctx.ecx);
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+// the attached component (+0x3c) destroyed (its deleting destructor, vtable +0, with 1) and let go, +0x44 cleared
+static void HudManager_Detach(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.esi);  // 00311AE0 push esi
+    c.esi = c.ecx;  // 00311AE1 mov esi, ecx
+    c.ecx = R32(c.esi + 0x3Cu);  // 00311AE3 mov ecx, [esi+0x3C]
+    ua = c.ecx;
+    W32(c.esi + 0x44u, 0x0u);  // 00311AE8 mov dword ptr [esi+0x44], 0x00
+    if (ua != 0) {  // 00311AEF jz 0x00311AF7
+        c.eax = R32(c.ecx);  // 00311AF1 mov eax, [ecx]
+        Push(c, 0x1u);  // 00311AF3 push 0x01
+        CallAt(c, R32(c.eax), 0x00311AF7);  // 00311AF5 call [eax]
+    }
+    W32(c.esi + 0x3Cu, 0x0u);  // 00311AF7 mov dword ptr [esi+0x3C], 0x00
+    c.esi = Pop(c);  // 00311AFE pop esi
+    return Ret(c, 0x4);  // 00311AFF ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00311AE0) { decomp::exact::HudManager_Detach(ctx); }
 
 // the component in ecx; the flag and the centre x on the stack (ret 8); eax as the last call left it
 DECOMP_FUNC(00318750) {
@@ -1878,10 +1942,137 @@ void HudCompAmmo_Update(uint32_t self) {
 }  // namespace
 
 // the manager in esi, the setting on the stack (ret 4)
-DECOMP_FUNC(00311800) {
-    decomp::HudManager_SetWidescreen(ctx.esi, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void HudManager_SetWidescreen(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(c.esi + 0x4u);  // 00311800 mov eax, [esi+0x04]
+    ua = c.eax;
+    Push(c, c.edi);  // 00311805 push edi
+    c.edi = R32(c.esp + 0x8u);  // 00311806 mov edi, [esp+0x08]
+    if (ua != 0) {  // 0031180A jz 0x00311819
+        c.ecx = c.eax;  // 0031180C mov ecx, eax
+        c.eax = R32(c.ecx);  // 0031180E mov eax, [ecx]
+        Push(c, 0x42480000u);  // 00311810 push 0x42480000
+        Push(c, c.edi);  // 00311815 push edi
+        CallAt(c, R32(c.eax + 0x18u), 0x00311819);  // 00311816 call [eax+0x18]
+    }
+    c.eax = R32(c.esi + 0x8u);  // 00311819 mov eax, [esi+0x08]
+    if (c.eax != 0) {  // 0031181E jz 0x0031182D
+        c.ecx = c.eax;  // 00311820 mov ecx, eax
+        c.edx = R32(c.ecx);  // 00311822 mov edx, [ecx]
+        Push(c, 0x42480000u);  // 00311824 push 0x42480000
+        Push(c, c.edi);  // 00311829 push edi
+        CallAt(c, R32(c.edx + 0x18u), 0x0031182D);  // 0031182A call [edx+0x18]
+    }
+    c.eax = R32(c.esi + 0xCu);  // 0031182D mov eax, [esi+0x0C]
+    if (c.eax != 0) {  // 00311832 jz 0x00311841
+        c.ecx = c.eax;  // 00311834 mov ecx, eax
+        c.eax = R32(c.ecx);  // 00311836 mov eax, [ecx]
+        Push(c, 0x44138000u);  // 00311838 push 0x44138000
+        Push(c, c.edi);  // 0031183D push edi
+        CallAt(c, R32(c.eax + 0x18u), 0x00311841);  // 0031183E call [eax+0x18]
+    }
+    c.eax = R32(c.esi + 0x10u);  // 00311841 mov eax, [esi+0x10]
+    if (c.eax != 0) {  // 00311846 jz 0x00311855
+        c.ecx = c.eax;  // 00311848 mov ecx, eax
+        c.edx = R32(c.ecx);  // 0031184A mov edx, [ecx]
+        Push(c, 0x44138000u);  // 0031184C push 0x44138000
+        Push(c, c.edi);  // 00311851 push edi
+        CallAt(c, R32(c.edx + 0x18u), 0x00311855);  // 00311852 call [edx+0x18]
+    }
+    c.eax = R32(c.esi + 0x14u);  // 00311855 mov eax, [esi+0x14]
+    if (c.eax != 0) {  // 0031185A jz 0x00311869
+        c.ecx = c.eax;  // 0031185C mov ecx, eax
+        c.eax = R32(c.ecx);  // 0031185E mov eax, [ecx]
+        Push(c, 0x44138000u);  // 00311860 push 0x44138000
+        Push(c, c.edi);  // 00311865 push edi
+        CallAt(c, R32(c.eax + 0x18u), 0x00311869);  // 00311866 call [eax+0x18]
+    }
+    c.eax = R32(c.esi + 0x18u);  // 00311869 mov eax, [esi+0x18]
+    if (c.eax != 0) {  // 0031186E jz 0x0031187D
+        c.ecx = c.eax;  // 00311870 mov ecx, eax
+        c.edx = R32(c.ecx);  // 00311872 mov edx, [ecx]
+        Push(c, 0x43A00000u);  // 00311874 push 0x43A00000
+        Push(c, c.edi);  // 00311879 push edi
+        CallAt(c, R32(c.edx + 0x18u), 0x0031187D);  // 0031187A call [edx+0x18]
+    }
+    c.eax = R32(c.esi + 0x1Cu);  // 0031187D mov eax, [esi+0x1C]
+    if (c.eax != 0) {  // 00311882 jz 0x00311891
+        c.ecx = c.eax;  // 00311884 mov ecx, eax
+        c.eax = R32(c.ecx);  // 00311886 mov eax, [ecx]
+        Push(c, 0x42480000u);  // 00311888 push 0x42480000
+        Push(c, c.edi);  // 0031188D push edi
+        CallAt(c, R32(c.eax + 0x18u), 0x00311891);  // 0031188E call [eax+0x18]
+    }
+    c.eax = R32(c.esi + 0x20u);  // 00311891 mov eax, [esi+0x20]
+    if (c.eax != 0) {  // 00311896 jz 0x003118A5
+        c.ecx = c.eax;  // 00311898 mov ecx, eax
+        c.edx = R32(c.ecx);  // 0031189A mov edx, [ecx]
+        Push(c, 0x44138000u);  // 0031189C push 0x44138000
+        Push(c, c.edi);  // 003118A1 push edi
+        CallAt(c, R32(c.edx + 0x18u), 0x003118A5);  // 003118A2 call [edx+0x18]
+    }
+    c.eax = R32(c.esi + 0x24u);  // 003118A5 mov eax, [esi+0x24]
+    if (c.eax != 0) {  // 003118AA jz 0x003118B9
+        c.ecx = c.eax;  // 003118AC mov ecx, eax
+        c.eax = R32(c.ecx);  // 003118AE mov eax, [ecx]
+        Push(c, 0x43A00000u);  // 003118B0 push 0x43A00000
+        Push(c, c.edi);  // 003118B5 push edi
+        CallAt(c, R32(c.eax + 0x18u), 0x003118B9);  // 003118B6 call [eax+0x18]
+    }
+    c.eax = R32(c.esi + 0x28u);  // 003118B9 mov eax, [esi+0x28]
+    if (c.eax != 0) {  // 003118BE jz 0x003118CD
+        c.ecx = c.eax;  // 003118C0 mov ecx, eax
+        c.edx = R32(c.ecx);  // 003118C2 mov edx, [ecx]
+        Push(c, 0x44138000u);  // 003118C4 push 0x44138000
+        Push(c, c.edi);  // 003118C9 push edi
+        CallAt(c, R32(c.edx + 0x18u), 0x003118CD);  // 003118CA call [edx+0x18]
+    }
+    c.eax = R32(c.esi + 0x2Cu);  // 003118CD mov eax, [esi+0x2C]
+    if (c.eax != 0) {  // 003118D2 jz 0x003118E1
+        c.ecx = c.eax;  // 003118D4 mov ecx, eax
+        c.eax = R32(c.ecx);  // 003118D6 mov eax, [ecx]
+        Push(c, 0x44138000u);  // 003118D8 push 0x44138000
+        Push(c, c.edi);  // 003118DD push edi
+        CallAt(c, R32(c.eax + 0x18u), 0x003118E1);  // 003118DE call [eax+0x18]
+    }
+    c.eax = R32(c.esi + 0x30u);  // 003118E1 mov eax, [esi+0x30]
+    if (c.eax != 0) {  // 003118E6 jz 0x003118F5
+        c.ecx = c.eax;  // 003118E8 mov ecx, eax
+        c.edx = R32(c.ecx);  // 003118EA mov edx, [ecx]
+        Push(c, 0x44138000u);  // 003118EC push 0x44138000
+        Push(c, c.edi);  // 003118F1 push edi
+        CallAt(c, R32(c.edx + 0x18u), 0x003118F5);  // 003118F2 call [edx+0x18]
+    }
+    c.eax = R32(c.esi + 0x34u);  // 003118F5 mov eax, [esi+0x34]
+    if (c.eax != 0) {  // 003118FA jz 0x00311909
+        c.ecx = c.eax;  // 003118FC mov ecx, eax
+        c.eax = R32(c.ecx);  // 003118FE mov eax, [ecx]
+        Push(c, 0x43A00000u);  // 00311900 push 0x43A00000
+        Push(c, c.edi);  // 00311905 push edi
+        CallAt(c, R32(c.eax + 0x18u), 0x00311909);  // 00311906 call [eax+0x18]
+    }
+    c.eax = R32(c.esi + 0x38u);  // 00311909 mov eax, [esi+0x38]
+    if (c.eax != 0) {  // 0031190E jz 0x0031191D
+        c.ecx = c.eax;  // 00311910 mov ecx, eax
+        c.edx = R32(c.ecx);  // 00311912 mov edx, [ecx]
+        Push(c, 0x42480000u);  // 00311914 push 0x42480000
+        Push(c, c.edi);  // 00311919 push edi
+        CallAt(c, R32(c.edx + 0x18u), 0x0031191D);  // 0031191A call [edx+0x18]
+    }
+    c.eax = R32(c.esi + 0x40u);  // 0031191D mov eax, [esi+0x40]
+    if (c.eax != 0) {  // 00311922 jz 0x00311931
+        c.ecx = c.eax;  // 00311924 mov ecx, eax
+        c.eax = R32(c.ecx);  // 00311926 mov eax, [ecx]
+        Push(c, 0x43A00000u);  // 00311928 push 0x43A00000
+        Push(c, c.edi);  // 0031192D push edi
+        CallAt(c, R32(c.eax + 0x18u), 0x00311931);  // 0031192E call [eax+0x18]
+    }
+    c.edi = Pop(c);  // 00311931 pop edi
+    return Ret(c, 0x4);  // 00311932 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00311800) { decomp::exact::HudManager_SetWidescreen(ctx); }
 
 // the manager in ecx, the frame time on the stack (ret 4)
 DECOMP_FUNC(00319DF0) {

@@ -2615,24 +2615,6 @@ void TailJump(uint32_t fn) {
 }
 }  // namespace
 
-// CL_TogglePause: the pause menu (esi) opened: the pause flag 0x95f919 and cl_paused set, the sounds paused
-// (S_PauseAllChannels, eax the sound state 0x95f4c4) and cl_paused set again; the overlay (the front end's +4, its
-// first object) takes the subtitles setting 0x8dce69 at +0x40 and is shown (+0x88 with 0, 1), then the menu's +0xc
-// with 0
-void CL_TogglePause(uint32_t menu) {
-    title_global<uint8_t>(0x0095F919) = 1;
-    SetPaused();
-    const uint32_t overlay = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(kFrontEnd), 4), 0);
-    CallEax(0x002B6BE0, title_global<uint32_t>(0x0095F4C4), {});
-    SetPaused();
-    at<uint8_t>(overlay, 0x40) = title_global<uint8_t>(0x008DCE69);
-    const uint32_t object = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(kFrontEnd), 4), 0);
-    const uint32_t vt = Vtable(object);
-    CallRegs(at<uint32_t>(vt, 0x88), {{&X86Context::ecx, object}, {&X86Context::edx, vt}}, {0, 1});
-    const uint32_t mvt = Vtable(menu);
-    CallRegs(at<uint32_t>(mvt, 0x0C), {{&X86Context::ecx, menu}, {&X86Context::eax, mvt}}, {0});
-}
-
 // CL_PauseForDialog: a dialog (ecx) opened, the game kept running or not (dl). A dialog of mode (+0xc) below 0 takes
 // the developer setting in bit 0 of its flags (+0x20); a paused dialog that is not of mode 1 sets bit 1 for mode 0 and
 // clears it otherwise. Its +0xc is called with "paused"; then, unless developer is set or a level runs (0x95f8f8) with
@@ -2760,10 +2742,47 @@ void CL_PacketEvent(const uint32_t from[5], uint32_t msg) {
 }  // namespace
 
 // the menu in esi
-DECOMP_FUNC(0032DDE0) {
-    decomp::CL_TogglePause(ctx.esi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// CL_TogglePause: the pause menu (esi) opened: the pause flag 0x95f919 and cl_paused set, the sounds paused
+// (S_PauseAllChannels, eax the sound state 0x95f4c4) and cl_paused set again; the overlay (the front end's +4, its
+// first object) takes the subtitles setting 0x8dce69 at +0x40 and is shown (+0x88 with 0, 1), then the menu's +0xc
+// with 0
+static void CL_TogglePause(X86Context& c) {
+    Push(c, c.edi);  // 0032DDE0 push edi
+    Push(c, 0x1u);  // 0032DDE1 push 0x01
+    Push(c, 0x82E058u);  // 0032DDE3 push 0x82E058
+    Push(c, 0x82CA00u);  // 0032DDE8 push 0x82CA00
+    W8(0x95F919u, uint8_t(0x1u));  // 0032DDED mov byte ptr [0x0095F919], 0x01
+    CallAt(c, 0x0029C030, 0x0032DDF9);  // 0032DDF4 call 0x0029C030
+    c.eax = R32(0x95F8FCu);  // 0032DDF9 mov eax, [0x0095F8FC]
+    c.ecx = R32(c.eax + 0x4u);  // 0032DDFE mov ecx, [eax+0x04]
+    c.eax = R32(0x95F4C4u);  // 0032DE01 mov eax, [0x0095F4C4]
+    c.edi = R32(c.ecx);  // 0032DE06 mov edi, [ecx]
+    c.esp = c.esp + 0xCu;  // 0032DE08 add esp, 0x0C
+    CallAt(c, 0x002B6BE0, 0x0032DE10);  // 0032DE0B call 0x002B6BE0
+    Push(c, 0x1u);  // 0032DE10 push 0x01
+    Push(c, 0x82E058u);  // 0032DE12 push 0x82E058
+    Push(c, 0x82CA00u);  // 0032DE17 push 0x82CA00
+    CallAt(c, 0x0029C030, 0x0032DE21);  // 0032DE1C call 0x0029C030
+    SetLow8(c.edx, uint32_t(R8(0x8DCE69u)));  // 0032DE21 mov dl, byte ptr [0x008DCE69]
+    W8(c.edi + 0x40u, uint8_t((c.edx & 0xFF)));  // 0032DE27 mov byte ptr [edi+0x40], dl
+    c.eax = R32(0x95F8FCu);  // 0032DE2A mov eax, [0x0095F8FC]
+    c.ecx = R32(c.eax + 0x4u);  // 0032DE2F mov ecx, [eax+0x04]
+    c.ecx = R32(c.ecx);  // 0032DE32 mov ecx, [ecx]
+    c.edx = R32(c.ecx);  // 0032DE34 mov edx, [ecx]
+    c.esp = c.esp + 0xCu;  // 0032DE36 add esp, 0x0C
+    Push(c, 0x1u);  // 0032DE39 push 0x01
+    Push(c, 0x0u);  // 0032DE3B push 0x00
+    CallAt(c, R32(c.edx + 0x88u), 0x0032DE43);  // 0032DE3D call [edx+0x88]
+    c.eax = R32(c.esi);  // 0032DE43 mov eax, [esi]
+    Push(c, 0x0u);  // 0032DE45 push 0x00
+    c.ecx = c.esi;  // 0032DE47 mov ecx, esi
+    CallAt(c, R32(c.eax + 0xCu), 0x0032DE4C);  // 0032DE49 call [eax+0x0C]
+    c.edi = Pop(c);  // 0032DE4C pop edi
+    return Ret(c);  // 0032DE4D ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0032DDE0) { decomp::exact::CL_TogglePause(ctx); }
 
 // the dialog in ecx, keep running in dl
 DECOMP_FUNC(0032DEC0) {
