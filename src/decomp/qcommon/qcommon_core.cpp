@@ -4138,61 +4138,6 @@ uint32_t std_map_string_LowerBound(X86Context& ctx, uint32_t map, uint32_t key, 
     }
 }
 
-// std_tree_UpperBound29: the first node of a string-keyed tree (nodes as std_map_string_LowerBound's, the nil flag at
-// +0x29) whose key is greater than key (head's node when there is none); the keys compared the same way, key first.
-// ecx and edx as the game leaves them
-uint32_t std_tree_UpperBound29(X86Context& ctx, uint32_t map, uint32_t key, uint32_t esp0) {
-    const uint32_t head = at<uint32_t>(map, 4);
-    uint32_t node = at<uint32_t>(head, 4);
-    const uint8_t root_nil = at<uint8_t>(node, 0x29);
-    ctx.ecx = (ctx.ecx & ~0xFFu) | root_nil;
-    at<uint32_t>(esp0, -0x0C) = head;
-    at<uint32_t>(esp0, -0x10) = ctx.ebp;
-    if (root_nil != 0) return head;
-    at<uint32_t>(esp0, -0x14) = ctx.ebx;
-    at<uint32_t>(esp0, -0x18) = ctx.esi;
-    const uint32_t ksize = at<uint32_t>(key, 0x14);
-    at<uint32_t>(esp0, -0x1C) = ctx.edi;
-    at<uint32_t>(esp0, -4) = ksize;
-    at<uint32_t>(esp0, -8) = ksize;
-    for (;;) {
-        const uint32_t nsize = at<uint32_t>(node, 0x20);
-        const uint32_t nchars = at<uint32_t>(node, 0x24) >= 0x10 ? at<uint32_t>(node, 0x10) : node + 0x10;
-        ctx.ecx = ksize;
-        ctx.edx = 0x10;
-        int32_t r = 0;
-        if (ksize != 0) {
-            ctx.ecx = ksize >= nsize ? nsize : ksize;
-            const uint32_t kchars = at<uint32_t>(key, 0x18) >= 0x10 ? at<uint32_t>(key, 4) : key + 4;
-            ctx.edx = 0;
-            for (uint32_t i = 0; ctx.ecx != 0;) {
-                const uint8_t a = at<uint8_t>(kchars, i), b = at<uint8_t>(nchars, i);
-                ctx.ecx--, i++;
-                if (a != b) {
-                    r = a < b ? -1 : 1;
-                    break;
-                }
-            }
-            ctx.edx = uint32_t(r);
-        }
-        bool left;
-        if (r != 0) {
-            left = r < 0;
-        } else if (ksize < nsize) {
-            left = true;
-        } else {
-            ctx.edx = ksize != nsize ? 1 : 0;
-            left = false;
-        }
-        if (left) {
-            at<uint32_t>(esp0, -0x0C) = node;
-            node = at<uint32_t>(node, 0);
-        } else {
-            node = at<uint32_t>(node, 8);
-        }
-        if (at<uint8_t>(node, 0x29) != 0) return at<uint32_t>(esp0, -0x0C);
-    }
-}
 namespace {
 
 constexpr uint32_t kZMallocThunk = 0x00042C10;      // a jump to Z_Malloc
@@ -5063,20 +5008,251 @@ DECOMP_FUNC(00020DB0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00021200) {
-    ctx.eax = decomp::std_map_string_LowerBound(ctx, ctx.eax, ctx.ecx, ctx.esp, 0x2D);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void std_map_string_LowerBound(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.esp = c.esp - 0xCu;  // 00021200 sub esp, 0x0C
+    c.eax = R32(c.eax + 0x4u);  // 00021203 mov eax, [eax+0x04]
+    Push(c, c.ebp);  // 00021206 push ebp
+    c.ebp = R32(c.eax + 0x4u);  // 00021207 mov ebp, [eax+0x04]
+    SetLow8(c.edx, uint32_t(R8(c.ebp + 0x2Du)));  // 0002120A mov dl, byte ptr [ebp+0x2D]
+    ua = (c.edx & 0xFF);
+    W32(c.esp + 0x4u, c.eax);  // 0002120F mov [esp+0x04], eax
+    if (ua != 0) goto loc_000212A2;  // 00021213 jnz 0x000212A2
+    c.edx = R32(c.ecx + 0x18u);  // 00021219 mov edx, [ecx+0x18]
+    c.eax = R32(c.ecx + 0x14u);  // 0002121C mov eax, [ecx+0x14]
+    Push(c, c.ebx);  // 0002121F push ebx
+    Push(c, c.esi);  // 00021220 push esi
+    c.ecx = c.ecx + 0x4u;  // 00021221 add ecx, 0x04
+    Push(c, c.edi);  // 00021224 push edi
+    W32(c.esp + 0x18u, c.edx);  // 00021225 mov [esp+0x18], edx
+    W32(c.esp + 0x14u, c.ecx);  // 00021229 mov [esp+0x14], ecx
+    goto loc_00021233;  // 0002122D jmp 0x00021233
+loc_0002122F:
+    c.ecx = R32(c.esp + 0x14u);  // 0002122F mov ecx, [esp+0x14]
+loc_00021233:
+    c.esi = R32(c.esp + 0x18u);  // 00021233 mov esi, [esp+0x18]
+    c.edx = 0x10u;  // 00021237 mov edx, 0x10
+    if (c.esi >= c.edx) {  // 0002123E jb 0x00021244
+        c.edi = R32(c.ecx);  // 00021240 mov edi, [ecx]
+        goto loc_00021246;  // 00021242 jmp 0x00021246
+    }
+    c.edi = c.ecx;  // 00021244 mov edi, ecx
+loc_00021246:
+    c.ebx = R32(c.ebp + 0x20u);  // 00021246 mov ebx, [ebp+0x20]
+    c.ecx = c.ebx;  // 00021249 mov ecx, ebx
+    if (c.ecx < c.ebx) c.ebx = c.ecx;  // 0002124D cmovb ebx, ecx
+    if (c.ebx == 0) goto loc_00021279;  // 00021252 jz 0x00021279
+    c.esi = R32(c.ebp + 0x24u);  // 00021254 mov esi, [ebp+0x24]
+    c.ecx = c.ebx;  // 00021259 mov ecx, ebx
+    if (c.ebx >= c.eax) c.ecx = c.eax;  // 0002125B cmovnb ecx, eax
+    if (c.esi >= c.edx) {  // 00021260 jb 0x00021267
+        c.esi = R32(c.ebp + 0x10u);  // 00021262 mov esi, [ebp+0x10]
+        goto loc_0002126A;  // 00021265 jmp 0x0002126A
+    }
+    c.esi = c.ebp + 0x10u;  // 00021267 lea esi, [ebp+0x10]
+loc_0002126A:
+    c.edx = 0u;  // 0002126A xor edx, edx
+    ua = 0; ub = 0;
+    while (c.ecx != 0) {  // repe cmpsb
+        ua = uint32_t(R8(c.esi++)); ub = uint32_t(R8(c.edi++)); c.ecx--;
+        if (ua != ub) break;
+    }
+    if (ua != ub) {  // 0002126E jz 0x00021275
+        c.edx = ua < ub ? 0xFFFFFFFFu : 1u;  // 00021270 sbb edx, edx; sbb edx, 0xFFFFFFFF
+    }
+    if (c.edx != 0) goto loc_00021286;  // 00021277 jnz 0x00021286
+loc_00021279:
+    if (c.ebx < c.eax) goto loc_00021288;  // 0002127B jb 0x00021288
+    c.edx = 0u;  // 0002127D xor edx, edx
+    SetLow8(c.edx, (c.ebx != c.eax) ? 1u : 0u);  // 00021281 setnz dl
+loc_00021286:
+    if (int32_t(c.edx) >= 0) goto loc_0002128D;  // jnl 0x0002128D
+loc_00021288:
+    c.ebp = R32(c.ebp + 0x8u);  // 00021288 mov ebp, [ebp+0x08]
+    goto loc_00021294;  // 0002128B jmp 0x00021294
+loc_0002128D:
+    W32(c.esp + 0x10u, c.ebp);  // 0002128D mov [esp+0x10], ebp
+    c.ebp = R32(c.ebp);  // 00021291 mov ebp, [ebp]
+loc_00021294:
+    SetLow8(c.ecx, uint32_t(R8(c.ebp + 0x2Du)));  // 00021294 mov cl, byte ptr [ebp+0x2D]
+    if ((c.ecx & 0xFF) == 0) goto loc_0002122F;  // 00021299 jz 0x0002122F
+    c.eax = R32(c.esp + 0x10u);  // 0002129B mov eax, [esp+0x10]
+    c.edi = Pop(c);  // 0002129F pop edi
+    c.esi = Pop(c);  // 000212A0 pop esi
+    c.ebx = Pop(c);  // 000212A1 pop ebx
+loc_000212A2:
+    c.ebp = Pop(c);  // 000212A2 pop ebp
+    c.esp = c.esp + 0xCu;  // 000212A3 add esp, 0x0C
+    return Ret(c);  // 000212A6 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00021200) { decomp::exact::std_map_string_LowerBound(ctx); }
 
-DECOMP_FUNC(00022300) {
-    ctx.eax = decomp::std_map_string_LowerBound(ctx, ctx.eax, ctx.ecx, ctx.esp, 0x29);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void std_map_string_LowerBound_00022300(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.esp = c.esp - 0xCu;  // 00022300 sub esp, 0x0C
+    c.eax = R32(c.eax + 0x4u);  // 00022303 mov eax, [eax+0x04]
+    Push(c, c.ebp);  // 00022306 push ebp
+    c.ebp = R32(c.eax + 0x4u);  // 00022307 mov ebp, [eax+0x04]
+    SetLow8(c.edx, uint32_t(R8(c.ebp + 0x29u)));  // 0002230A mov dl, byte ptr [ebp+0x29]
+    ua = (c.edx & 0xFF);
+    W32(c.esp + 0x4u, c.eax);  // 0002230F mov [esp+0x04], eax
+    if (ua != 0) goto loc_000223A2;  // 00022313 jnz 0x000223A2
+    c.edx = R32(c.ecx + 0x18u);  // 00022319 mov edx, [ecx+0x18]
+    c.eax = R32(c.ecx + 0x14u);  // 0002231C mov eax, [ecx+0x14]
+    Push(c, c.ebx);  // 0002231F push ebx
+    Push(c, c.esi);  // 00022320 push esi
+    c.ecx = c.ecx + 0x4u;  // 00022321 add ecx, 0x04
+    Push(c, c.edi);  // 00022324 push edi
+    W32(c.esp + 0x18u, c.edx);  // 00022325 mov [esp+0x18], edx
+    W32(c.esp + 0x14u, c.ecx);  // 00022329 mov [esp+0x14], ecx
+    goto loc_00022333;  // 0002232D jmp 0x00022333
+loc_0002232F:
+    c.ecx = R32(c.esp + 0x14u);  // 0002232F mov ecx, [esp+0x14]
+loc_00022333:
+    c.esi = R32(c.esp + 0x18u);  // 00022333 mov esi, [esp+0x18]
+    c.edx = 0x10u;  // 00022337 mov edx, 0x10
+    if (c.esi >= c.edx) {  // 0002233E jb 0x00022344
+        c.edi = R32(c.ecx);  // 00022340 mov edi, [ecx]
+        goto loc_00022346;  // 00022342 jmp 0x00022346
+    }
+    c.edi = c.ecx;  // 00022344 mov edi, ecx
+loc_00022346:
+    c.ebx = R32(c.ebp + 0x20u);  // 00022346 mov ebx, [ebp+0x20]
+    c.ecx = c.ebx;  // 00022349 mov ecx, ebx
+    if (c.ecx < c.ebx) c.ebx = c.ecx;  // 0002234D cmovb ebx, ecx
+    if (c.ebx == 0) goto loc_00022379;  // 00022352 jz 0x00022379
+    c.esi = R32(c.ebp + 0x24u);  // 00022354 mov esi, [ebp+0x24]
+    c.ecx = c.ebx;  // 00022359 mov ecx, ebx
+    if (c.ebx >= c.eax) c.ecx = c.eax;  // 0002235B cmovnb ecx, eax
+    if (c.esi >= c.edx) {  // 00022360 jb 0x00022367
+        c.esi = R32(c.ebp + 0x10u);  // 00022362 mov esi, [ebp+0x10]
+        goto loc_0002236A;  // 00022365 jmp 0x0002236A
+    }
+    c.esi = c.ebp + 0x10u;  // 00022367 lea esi, [ebp+0x10]
+loc_0002236A:
+    c.edx = 0u;  // 0002236A xor edx, edx
+    ua = 0; ub = 0;
+    while (c.ecx != 0) {  // repe cmpsb
+        ua = uint32_t(R8(c.esi++)); ub = uint32_t(R8(c.edi++)); c.ecx--;
+        if (ua != ub) break;
+    }
+    if (ua != ub) {  // 0002236E jz 0x00022375
+        c.edx = ua < ub ? 0xFFFFFFFFu : 1u;  // 00022370 sbb edx, edx; sbb edx, 0xFFFFFFFF
+    }
+    if (c.edx != 0) goto loc_00022386;  // 00022377 jnz 0x00022386
+loc_00022379:
+    if (c.ebx < c.eax) goto loc_00022388;  // 0002237B jb 0x00022388
+    c.edx = 0u;  // 0002237D xor edx, edx
+    SetLow8(c.edx, (c.ebx != c.eax) ? 1u : 0u);  // 00022381 setnz dl
+loc_00022386:
+    if (int32_t(c.edx) >= 0) goto loc_0002238D;  // jnl 0x0002238D
+loc_00022388:
+    c.ebp = R32(c.ebp + 0x8u);  // 00022388 mov ebp, [ebp+0x08]
+    goto loc_00022394;  // 0002238B jmp 0x00022394
+loc_0002238D:
+    W32(c.esp + 0x10u, c.ebp);  // 0002238D mov [esp+0x10], ebp
+    c.ebp = R32(c.ebp);  // 00022391 mov ebp, [ebp]
+loc_00022394:
+    SetLow8(c.ecx, uint32_t(R8(c.ebp + 0x29u)));  // 00022394 mov cl, byte ptr [ebp+0x29]
+    if ((c.ecx & 0xFF) == 0) goto loc_0002232F;  // 00022399 jz 0x0002232F
+    c.eax = R32(c.esp + 0x10u);  // 0002239B mov eax, [esp+0x10]
+    c.edi = Pop(c);  // 0002239F pop edi
+    c.esi = Pop(c);  // 000223A0 pop esi
+    c.ebx = Pop(c);  // 000223A1 pop ebx
+loc_000223A2:
+    c.ebp = Pop(c);  // 000223A2 pop ebp
+    c.esp = c.esp + 0xCu;  // 000223A3 add esp, 0x0C
+    return Ret(c);  // 000223A6 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00022300) { decomp::exact::std_map_string_LowerBound_00022300(ctx); }
 // the map in eax, the key on the stack (removed by the function)
-DECOMP_FUNC(000223B0) {
-    ctx.eax = decomp::std_tree_UpperBound29(ctx, ctx.eax, decomp::Arg(ctx, 0), ctx.esp);
-    ctx.esp += 8;
+namespace decomp::exact {
+// std_tree_UpperBound29: the first node of a string-keyed tree (nodes as std_map_string_LowerBound's, the nil flag at
+// +0x29) whose key is greater than key (head's node when there is none); the keys compared the same way, key first.
+// ecx and edx as the game leaves them
+static void std_tree_UpperBound29(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.esp = c.esp - 0xCu;  // 000223B0 sub esp, 0x0C
+    c.eax = R32(c.eax + 0x4u);  // 000223B3 mov eax, [eax+0x04]
+    Push(c, c.ebp);  // 000223B6 push ebp
+    c.ebp = R32(c.eax + 0x4u);  // 000223B7 mov ebp, [eax+0x04]
+    SetLow8(c.ecx, uint32_t(R8(c.ebp + 0x29u)));  // 000223BA mov cl, byte ptr [ebp+0x29]
+    ua = (c.ecx & 0xFF);
+    W32(c.esp + 0x4u, c.eax);  // 000223BF mov [esp+0x04], eax
+    if (ua != 0) goto loc_00022455;  // 000223C3 jnz 0x00022455
+    Push(c, c.ebx);  // 000223C9 push ebx
+    Push(c, c.esi);  // 000223CA push esi
+    c.esi = R32(c.esp + 0x1Cu);  // 000223CB mov esi, [esp+0x1C]
+    c.ecx = R32(c.esi + 0x14u);  // 000223CF mov ecx, [esi+0x14]
+    Push(c, c.edi);  // 000223D2 push edi
+    W32(c.esp + 0x18u, c.ecx);  // 000223D3 mov [esp+0x18], ecx
+    W32(c.esp + 0x14u, c.ecx);  // 000223D7 mov [esp+0x14], ecx
+    goto loc_000223E1;  // 000223DB jmp 0x000223E1
+loc_000223DD:
+    c.ecx = R32(c.esp + 0x14u);  // 000223DD mov ecx, [esp+0x14]
+loc_000223E1:
+    c.edi = R32(c.ebp + 0x24u);  // 000223E1 mov edi, [ebp+0x24]
+    c.eax = R32(c.ebp + 0x20u);  // 000223E4 mov eax, [ebp+0x20]
+    c.edx = 0x10u;  // 000223E7 mov edx, 0x10
+    if (c.edi >= c.edx) {  // 000223EE jb 0x000223F5
+        c.edi = R32(c.ebp + 0x10u);  // 000223F0 mov edi, [ebp+0x10]
+        goto loc_000223F8;  // 000223F3 jmp 0x000223F8
+    }
+    c.edi = c.ebp + 0x10u;  // 000223F5 lea edi, [ebp+0x10]
+loc_000223F8:
+    c.ebx = R32(c.esp + 0x18u);  // 000223F8 mov ebx, [esp+0x18]
+    if (c.ecx < c.ebx) c.ebx = c.ecx;  // 000223FE cmovb ebx, ecx
+    if (c.ebx == 0) goto loc_0002242C;  // 00022403 jz 0x0002242C
+    c.ecx = c.ebx;  // 00022407 mov ecx, ebx
+    if (c.ebx >= c.eax) c.ecx = c.eax;  // 00022409 cmovnb ecx, eax
+    if (R32(c.esi + 0x18u) >= c.edx) {  // 0002240F jb 0x00022416
+        c.esi = R32(c.esi + 0x4u);  // 00022411 mov esi, [esi+0x04]
+        goto loc_00022419;  // 00022414 jmp 0x00022419
+    }
+    c.esi = c.esi + 0x4u;  // 00022416 add esi, 0x04
+loc_00022419:
+    c.edx = 0u;  // 00022419 xor edx, edx
+    ua = 0; ub = 0;
+    while (c.ecx != 0) {  // repe cmpsb
+        ua = uint32_t(R8(c.esi++)); ub = uint32_t(R8(c.edi++)); c.ecx--;
+        if (ua != ub) break;
+    }
+    if (ua != ub) {  // 0002241D jz 0x00022424
+        c.edx = ua < ub ? 0xFFFFFFFFu : 1u;  // 0002241F sbb edx, edx; sbb edx, 0xFFFFFFFF
+    }
+    ua = c.edx;
+    c.esi = R32(c.esp + 0x20u);  // 00022426 mov esi, [esp+0x20]
+    if (ua != 0) goto loc_00022439;  // 0002242A jnz 0x00022439
+loc_0002242C:
+    if (c.ebx < c.eax) goto loc_0002243B;  // 0002242E jb 0x0002243B
+    c.edx = 0u;  // 00022430 xor edx, edx
+    SetLow8(c.edx, (c.ebx != c.eax) ? 1u : 0u);  // 00022434 setnz dl
+loc_00022439:
+    if (int32_t(c.edx) >= 0) goto loc_00022444;  // jnl 0x00022444
+loc_0002243B:
+    W32(c.esp + 0x10u, c.ebp);  // 0002243B mov [esp+0x10], ebp
+    c.ebp = R32(c.ebp);  // 0002243F mov ebp, [ebp]
+    goto loc_00022447;  // 00022442 jmp 0x00022447
+loc_00022444:
+    c.ebp = R32(c.ebp + 0x8u);  // 00022444 mov ebp, [ebp+0x08]
+loc_00022447:
+    SetLow8(c.eax, uint32_t(R8(c.ebp + 0x29u)));  // 00022447 mov al, byte ptr [ebp+0x29]
+    if ((c.eax & 0xFF) == 0) goto loc_000223DD;  // 0002244C jz 0x000223DD
+    c.eax = R32(c.esp + 0x10u);  // 0002244E mov eax, [esp+0x10]
+    c.edi = Pop(c);  // 00022452 pop edi
+    c.esi = Pop(c);  // 00022453 pop esi
+    c.ebx = Pop(c);  // 00022454 pop ebx
+loc_00022455:
+    c.ebp = Pop(c);  // 00022455 pop ebp
+    c.esp = c.esp + 0xCu;  // 00022456 add esp, 0x0C
+    return Ret(c, 0x4);  // 00022459 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000223B0) { decomp::exact::std_tree_UpperBound29(ctx); }
 namespace decomp {
 namespace {
 

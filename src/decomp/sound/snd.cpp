@@ -2906,10 +2906,71 @@ DECOMP_FUNC(000C5560) {
     ctx.eax = decomp::Snd_PopCount64(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
-DECOMP_FUNC(000C8C10) {
-    ctx.eax = decomp::Snd_PopCount64(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void Snd_PopCount64(X86Context& c) {
+    Push(c, c.esi);  // 000C8C10 push esi
+    Push(c, c.edi);  // 000C8C11 push edi
+    c.edx = R32(c.esp + 0xCu);  // 000C8C12 mov edx, [esp+0x0C]
+    c.esi = R32(c.esp + 0x10u);  // 000C8C16 mov esi, [esp+0x10]
+    c.ecx = c.esi;  // 000C8C1A mov ecx, esi
+    c.eax = c.edx;  // 000C8C1C mov eax, edx
+    { uint32_t a = c.eax, b = c.ecx; uint32_t c_ = (uint32_t)(0x1u) & 31; if (c_) { uint32_t r = (uint32_t)((((uint64_t)b << 32) | a) >> c_); c.eax = (uint32_t)(r); } }  // 000C8C1E shrd eax, ecx, 0x01
+    c.esi = c.esi & 0x55555555u;  // 000C8C22 and esi, 0x55555555
+    c.ecx = c.ecx >> 1u;  // 000C8C28 shr ecx, 0x01
+    c.eax = c.eax & 0x55555555u;  // 000C8C2A and eax, 0x55555555
+    c.ecx = c.ecx & 0x55555555u;  // 000C8C2F and ecx, 0x55555555
+    c.edx = c.edx & 0x55555555u;  // 000C8C35 and edx, 0x55555555
+    c.eax = c.eax + c.edx;  // 000C8C3B add eax, edx
+    c.ecx = c.ecx + c.esi + (c.eax < c.edx ? 1u : 0u);  // adc ecx, esi
+    c.edx = c.eax;  // 000C8C3F mov edx, eax
+    c.esi = c.ecx;  // 000C8C41 mov esi, ecx
+    { uint32_t a = c.edx, b = c.esi; uint32_t c_ = (uint32_t)(0x2u) & 31; if (c_) { uint32_t r = (uint32_t)((((uint64_t)b << 32) | a) >> c_); c.edx = (uint32_t)(r); } }  // 000C8C43 shrd edx, esi, 0x02
+    c.esi = c.esi >> 2u;  // 000C8C47 shr esi, 0x02
+    c.eax = c.eax & 0x33333333u;  // 000C8C4A and eax, 0x33333333
+    c.esi = c.esi & 0x33333333u;  // 000C8C4F and esi, 0x33333333
+    c.ecx = c.ecx & 0x33333333u;  // 000C8C55 and ecx, 0x33333333
+    c.edx = c.edx & 0x33333333u;  // 000C8C5B and edx, 0x33333333
+    c.edx = c.edx + c.eax;  // 000C8C61 add edx, eax
+    c.esi = c.esi + c.ecx + (c.edx < c.eax ? 1u : 0u);  // adc esi, ecx
+    c.ecx = c.esi;  // 000C8C65 mov ecx, esi
+    c.eax = c.edx;  // 000C8C67 mov eax, edx
+    { uint32_t a = c.eax, b = c.ecx; uint32_t c_ = (uint32_t)(0x4u) & 31; if (c_) { uint32_t r = (uint32_t)((((uint64_t)b << 32) | a) >> c_); c.eax = (uint32_t)(r); } }  // 000C8C69 shrd eax, ecx, 0x04
+    c.eax = c.eax & 0xF0F0F0Fu;  // 000C8C6D and eax, 0xF0F0F0F
+    c.esi = c.esi & 0xF0F0F0Fu;  // 000C8C72 and esi, 0xF0F0F0F
+    c.ecx = c.ecx >> 4u;  // 000C8C78 shr ecx, 0x04
+    c.edx = c.edx & 0xF0F0F0Fu;  // 000C8C7B and edx, 0xF0F0F0F
+    c.ecx = c.ecx & 0xF0F0F0Fu;  // 000C8C81 and ecx, 0xF0F0F0F
+    c.eax = c.eax + c.edx;  // 000C8C87 add eax, edx
+    c.ecx = c.ecx + c.esi + (c.eax < c.edx ? 1u : 0u);  // adc ecx, esi
+    c.edx = c.eax;  // 000C8C8B mov edx, eax
+    c.esi = c.ecx;  // 000C8C8D mov esi, ecx
+    { uint32_t a = c.edx, b = c.esi; uint32_t c_ = (uint32_t)(0x8u) & 31; if (c_) { uint32_t r = (uint32_t)((((uint64_t)b << 32) | a) >> c_); c.edx = (uint32_t)(r); } }  // 000C8C8F shrd edx, esi, 0x08
+    c.eax = c.eax & 0xFF00FFu;  // 000C8C93 and eax, 0xFF00FF
+    c.esi = c.esi >> 8u;  // 000C8C98 shr esi, 0x08
+    c.esi = c.esi & 0xFF00FFu;  // 000C8C9B and esi, 0xFF00FF
+    c.ecx = c.ecx & 0xFF00FFu;  // 000C8CA1 and ecx, 0xFF00FF
+    c.edx = c.edx & 0xFF00FFu;  // 000C8CA7 and edx, 0xFF00FF
+    c.edx = c.edx + c.eax;  // 000C8CAD add edx, eax
+    c.esi = c.esi + c.ecx + (c.edx < c.eax ? 1u : 0u);  // adc esi, ecx
+    c.edi = c.esi;  // 000C8CB1 mov edi, esi
+    c.eax = c.edx;  // 000C8CB3 mov eax, edx
+    { uint32_t a = c.eax, b = c.edi; uint32_t c_ = (uint32_t)(0x10u) & 31; if (c_) { uint32_t r = (uint32_t)((((uint64_t)b << 32) | a) >> c_); c.eax = (uint32_t)(r); } }  // 000C8CB5 shrd eax, edi, 0x10
+    c.ecx = c.eax;  // 000C8CB9 mov ecx, eax
+    c.edi = c.edi >> 16u;  // 000C8CBB shr edi, 0x10
+    c.eax = c.edi;  // 000C8CBE mov eax, edi
+    c.eax = c.eax & 0xFFFFu;  // 000C8CC0 and eax, 0xFFFF
+    c.esi = c.esi & 0xFFFFu;  // 000C8CC5 and esi, 0xFFFF
+    c.ecx = c.ecx & 0xFFFFu;  // 000C8CCB and ecx, 0xFFFF
+    c.edx = c.edx & 0xFFFFu;  // 000C8CD1 and edx, 0xFFFF
+    c.ecx = c.ecx + c.edx;  // 000C8CD7 add ecx, edx
+    c.eax = c.eax + c.esi + (c.ecx < c.edx ? 1u : 0u);  // adc eax, esi
+    c.edi = Pop(c);  // 000C8CDB pop edi
+    c.eax = c.eax + c.ecx;  // 000C8CDC add eax, ecx
+    c.esi = Pop(c);  // 000C8CDE pop esi
+    return Ret(c);  // 000C8CDF ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000C8C10) { decomp::exact::Snd_PopCount64(ctx); }
 
 // cdecl: the name
 DECOMP_FUNC(000C62E0) {

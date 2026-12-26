@@ -6026,35 +6026,6 @@ uint32_t MSG_ReadLong(uint32_t msg) {
     return value;
 }
 
-// NET_CompareAdr: two network addresses compared: their types' difference, then 0 for loopback (2), for IP (4) and
-// IPX (5) their ports' difference then their 4 (IP, +4) or 10 (IPX, +8) address bytes as memcmp does (-1, 0 or 1);
-// 0 for any other type. ecx and edx as the game leaves them
-int32_t NET_CompareAdr(uint32_t a, uint32_t b) {
-    X86Context& c = *t_ctx;
-    const uint32_t typeA = at<uint32_t>(a, 0), typeB = at<uint32_t>(b, 0);
-    c.ecx = typeB;
-    if (typeA != typeB) return int32_t(typeA - typeB);
-    if (typeA == 2) return 0;
-    uint32_t off, n;
-    if (typeA == 4) off = 4, n = 4;
-    else if (typeA == 5) off = 8, n = 10;
-    else return 0;
-    const uint16_t portA = at<uint16_t>(a, 0x12), portB = at<uint16_t>(b, 0x12);
-    c.ecx = (typeB & 0xFFFF0000u) | portB;
-    if (portA != portB) {
-        if (typeA == 4) c.ecx = portB;
-        else c.edx = portB;
-        return int32_t(portA) - int32_t(portB);
-    }
-    c.ecx = n;
-    for (uint32_t i = 0; i < n; i++) {
-        c.ecx--;
-        const uint8_t x = at<uint8_t>(a, off + i), y = at<uint8_t>(b, off + i);
-        if (x != y) return x < y ? -1 : 1;
-    }
-    return 0;
-}
-
 // FS_ReturnPath: a file name's folder part (up to its last / or \) copied into path, and the number of folders in it
 // written to *depth (one less when the name ends in a slash). Returns the place of the last slash; ecx and edx as the
 // game leaves them
@@ -7231,10 +7202,84 @@ static void MSG_WriteLong(X86Context& c) {
 DECOMP_FUNC(002AA6E0) { decomp::exact::MSG_WriteLong(ctx); }
 
 // a in eax, b in edx
-DECOMP_FUNC(002AA260) {
-    ctx.eax = uint32_t(decomp::NET_CompareAdr(ctx.eax, ctx.edx));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// NET_CompareAdr: two network addresses compared: their types' difference, then 0 for loopback (2), for IP (4) and
+// IPX (5) their ports' difference then their 4 (IP, +4) or 10 (IPX, +8) address bytes as memcmp does (-1, 0 or 1);
+// 0 for any other type. ecx and edx as the game leaves them
+static void NET_CompareAdr(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.ecx = R32(c.edx);  // 002AA260 mov ecx, [edx]
+    Push(c, c.esi);  // 002AA262 push esi
+    c.esi = c.eax;  // 002AA263 mov esi, eax
+    c.eax = R32(c.esi);  // 002AA265 mov eax, [esi]
+    if (c.eax != c.ecx) {  // 002AA269 jz 0x002AA26F
+        c.eax = c.eax - c.ecx;  // 002AA26B sub eax, ecx
+        c.esi = Pop(c);  // 002AA26D pop esi
+        return Ret(c);  // 002AA26E ret
+    }
+    if (c.eax == 0x2u) {  // 002AA272 jnz 0x002AA278
+        c.eax = 0u;  // 002AA274 xor eax, eax
+        c.esi = Pop(c);  // 002AA276 pop esi
+        return Ret(c);  // 002AA277 ret
+    }
+    ua = c.eax; ub = 0x4u;
+    Push(c, c.edi);  // 002AA27B push edi
+    if (ua == ub) {  // 002AA27C jnz 0x002AA2AE
+        SetLow16(c.eax, uint32_t(R16(c.esi + 0x12u)));  // 002AA27E mov ax, word ptr [esi+0x12]
+        SetLow16(c.ecx, uint32_t(R16(c.edx + 0x12u)));  // 002AA282 mov cx, word ptr [edx+0x12]
+        if ((c.eax & 0xFFFF) != (c.ecx & 0xFFFF)) {  // 002AA289 jz 0x002AA296
+            c.ecx = (c.ecx & 0xFFFF);  // 002AA28B movzx ecx, cx
+            c.eax = (c.eax & 0xFFFF);  // 002AA28E movzx eax, ax
+            c.edi = Pop(c);  // 002AA291 pop edi
+            c.eax = c.eax - c.ecx;  // 002AA292 sub eax, ecx
+            c.esi = Pop(c);  // 002AA294 pop esi
+            return Ret(c);  // 002AA295 ret
+        }
+        c.ecx = 0x4u;  // 002AA296 mov ecx, 0x04
+        c.esi = c.esi + c.ecx;  // 002AA29B add esi, ecx
+        c.edi = c.edx + 0x4u;  // 002AA29D lea edi, [edx+0x04]
+        c.eax = 0u;  // 002AA2A0 xor eax, eax
+        do {  // repe cmpsb
+            ua = uint32_t(R8(c.esi++)); ub = uint32_t(R8(c.edi++)); c.ecx--;
+        } while (ua == ub && c.ecx != 0);
+        if (ua == ub) goto loc_002AA2E6;  // 002AA2A4 jz 0x002AA2E6
+        c.eax = ua < ub ? 0xFFFFFFFFu : 1u;  // 002AA2A6 sbb eax, eax; sbb eax, 0xFFFFFFFF
+        c.edi = Pop(c);  // 002AA2A8 pop edi
+        c.esi = Pop(c);  // 002AA2AC pop esi
+        return Ret(c);  // 002AA2AD ret
+    }
+    if (c.eax == 0x5u) {  // 002AA2B1 jnz 0x002AA2E4
+        SetLow16(c.eax, uint32_t(R16(c.esi + 0x12u)));  // 002AA2B3 mov ax, word ptr [esi+0x12]
+        SetLow16(c.ecx, uint32_t(R16(c.edx + 0x12u)));  // 002AA2B7 mov cx, word ptr [edx+0x12]
+        if ((c.eax & 0xFFFF) != (c.ecx & 0xFFFF)) {  // 002AA2BE jz 0x002AA2CB
+            c.edx = (c.ecx & 0xFFFF);  // 002AA2C0 movzx edx, cx
+            c.eax = (c.eax & 0xFFFF);  // 002AA2C3 movzx eax, ax
+            c.edi = Pop(c);  // 002AA2C6 pop edi
+            c.eax = c.eax - c.edx;  // 002AA2C7 sub eax, edx
+            c.esi = Pop(c);  // 002AA2C9 pop esi
+            return Ret(c);  // 002AA2CA ret
+        }
+        c.esi = c.esi + 0x8u;  // 002AA2CB add esi, 0x08
+        c.ecx = 0xAu;  // 002AA2CE mov ecx, 0x0A
+        c.edi = c.edx + 0x8u;  // 002AA2D3 lea edi, [edx+0x08]
+        c.eax = 0u;  // 002AA2D6 xor eax, eax
+        do {  // repe cmpsb
+            ua = uint32_t(R8(c.esi++)); ub = uint32_t(R8(c.edi++)); c.ecx--;
+        } while (ua == ub && c.ecx != 0);
+        if (ua == ub) goto loc_002AA2E6;  // 002AA2DA jz 0x002AA2E6
+        c.eax = ua < ub ? 0xFFFFFFFFu : 1u;  // 002AA2DC sbb eax, eax; sbb eax, 0xFFFFFFFF
+        c.edi = Pop(c);  // 002AA2DE pop edi
+        c.esi = Pop(c);  // 002AA2E2 pop esi
+        return Ret(c);  // 002AA2E3 ret
+    }
+    c.eax = 0u;  // 002AA2E4 xor eax, eax
+loc_002AA2E6:
+    c.edi = Pop(c);  // 002AA2E6 pop edi
+    c.esi = Pop(c);  // 002AA2E7 pop esi
+    return Ret(c);  // 002AA2E8 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002AA260) { decomp::exact::NET_CompareAdr(ctx); }
 // the name in ecx, path and depth on the stack
 DECOMP_FUNC(00295D90) {
     ctx.eax = decomp::FS_ReturnPath(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));

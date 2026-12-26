@@ -7621,69 +7621,7 @@ DECOMP_FUNC(00074E50) { decomp::exact::PartitionWrapper_00074E50(ctx); }
 namespace decomp {
 namespace {
 
-void Vec4(X86Xmm& x, float a, float b, float c, float d) { x.f[0] = a, x.f[1] = b, x.f[2] = c, x.f[3] = d; }
-void Splat(X86Xmm& x, float v) { Vec4(x, v, v, v, v); }
-
-// the light toward a position too close to measure (closer than 0x0083f02c): straight up ({0, 1, 0, 0} by
-// 0x007beb80 times the 1.0 of 0x007beb50); xmm0 and xmm1 as the game's code leaves them
-void UpVector(X86Context& ctx, uint32_t out) {
-    const float one = g(0x007BEB50);
-    Vec4(ctx.xmm[1], one, one, one, one);
-    for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].f[i] = title_global<float>(0x007BEB80 + i * 4) * one;
-    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = ctx.xmm[0].u[i];
-}
 }  // namespace
-
-// a point light (data: its position +0, colour +0x10, near +0x20 and far +0x24 distances) at a position: `out` +0
-// the unit direction from the light (xyzw, by rsqrtss and one Newton step), +0x10 the colour scaled by the falloff
-// 1 - (distance - near) / (far - near) clamped to 0 .. 1. Returns whether the falloff was above 0 (a position at
-// the light: its colour unscaled, the direction up, and false). The registers are left as the game's code leaves them
-bool nglEvalPointLight(X86Context& ctx, uint32_t out, uint32_t data, uint32_t pos) {
-    float diff[4], sq[4];
-    for (uint32_t i = 0; i < 4; i++) {
-        diff[i] = at<float>(pos, i * 4) - at<float>(data, i * 4);
-        sq[i] = diff[i] * diff[i];
-    }
-    float d = sq[0] + sq[1];
-    d = d + sq[2];
-    Vec4(ctx.xmm[2], diff[0], diff[1], diff[2], diff[3]);
-    Splat(ctx.xmm[3], sq[1]);
-    if (g(0x0083F02C) > d) {
-        for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, 0x10 + i * 4) = at<uint32_t>(data, 0x10 + i * 4);
-        UpVector(ctx, out);
-        ctx.ecx = at<uint32_t>(data, 0x1C), ctx.edx = out + 0x10;
-        ctx.eax = out & ~0xFFu;
-        return false;
-    }
-    const float three = g(0x007BEB00), half = g(0x007BEB10);
-    const float r = 1.0f / std::sqrt(d);
-    float rrd = r * r;
-    rrd = rrd * d;
-    const float n = three - rrd;
-    const float nr = n * r;
-    const float inv = nr * half;
-    const float dist = d * inv;
-    float t = dist - at<float>(data, 0x20);
-    const float range = at<float>(data, 0x24) - at<float>(data, 0x20);
-    t = t / range;
-    float v = g(0x0083EB20) - t;
-    bool lit = true;
-    if (0.0f > v) v = 0.0f, lit = false;
-    else if (v > g(0x0083EB20)) v = g(0x0083EB20);
-    float color[4];
-    for (uint32_t i = 0; i < 4; i++) color[i] = at<float>(data, 0x10 + i * 4) * v;
-    for (uint32_t i = 0; i < 4; i++) at<float>(out, 0x10 + i * 4) = color[i];
-    for (uint32_t i = 0; i < 4; i++) at<float>(out, i * 4) = diff[i] * inv;
-    Splat(ctx.xmm[0], inv);
-    Vec4(ctx.xmm[1], inv, three, three, three);
-    Vec4(ctx.xmm[2], diff[0] * inv, diff[1] * inv, diff[2] * inv, diff[3] * inv);
-    Vec4(ctx.xmm[3], color[0], color[1], color[2], color[3]);
-    Vec4(ctx.xmm[4], 0.0f, 0.0f, 0.0f, 0.0f);
-    Vec4(ctx.xmm[5], n, three, three, three);
-    ctx.ecx = out, ctx.edx = out + 0x10;
-    ctx.eax = (pos & ~0xFFu) | (lit ? 1 : 0);
-    return lit;
-}
 
 // a poly builder's current vertex (the builder's +4 points at an object whose +4 is the mesh: vertices of 0x18 bytes
 // at its +0x54 plus +0x44, the builder's +8 the index): x, y, z at +0, +4, +8, the colour at +0x14, u, v at +0xc and
@@ -7708,10 +7646,35 @@ uint32_t nglPolyBuilder_SetVertex(uint32_t builder, float x, float y, float z, u
 
 // nglEvalPointLight (out, data, position; cdecl): al whether lit (eax's other bits the position's, or out's at the
 // light), ecx, edx and xmm0 .. xmm5 as the game's code leaves them
-DECOMP_FUNC(0006FFC0) {
-    decomp::nglEvalPointLight(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// a point light (data: its position +0, colour +0x10, near +0x20 and far +0x24 distances) at a position: `out` +0
+// the unit direction from the light (xyzw, by rsqrtss and one Newton step), +0x10 the colour scaled by the falloff
+// 1 - (distance - near) / (far - near) clamped to 0 .. 1. Returns whether the falloff was above 0 (a position at
+// the light: its colour unscaled, the direction up, and false). The registers are left as the game's code leaves them
+static void nglEvalPointLight(X86Context& c) {
+    Push(c, c.ebp);  // 0006FFC0 push ebp
+    c.ebp = c.esp;  // 0006FFC1 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 0006FFC3 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x1Cu;  // 0006FFC6 sub esp, 0x1C
+    c.ecx = R32(c.ebp + 0xCu);  // 0006FFC9 mov ecx, [ebp+0x0C]
+    c.eax = R32(c.ebp + 0x10u);  // 0006FFCC mov eax, [ebp+0x10]
+    { uint32_t ea = (uint32_t)(c.ecx); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0006FFCF movaps xmm0, [ecx]
+    { uint32_t ea = (uint32_t)(c.eax); c.xmm[2] = kernel::G<X86Xmm>(ea); }  // 0006FFD2 movaps xmm2, [eax]
+    { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a - b; } }  // 0006FFD5 subps xmm2, xmm0
+    c.xmm[0] = c.xmm[2];  // 0006FFD8 movaps xmm0, xmm2
+    { X86Xmm v = c.xmm[2]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a * b; } }  // 0006FFDB mulps xmm0, xmm2
+    c.xmm[1] = c.xmm[0];  // 0006FFDE movaps xmm1, xmm0
+    c.xmm[3] = c.xmm[0];  // 0006FFE1 movaps xmm3, xmm0
+    { X86Xmm a = c.xmm[1], b = c.xmm[0]; c.xmm[1].u[0] = a.u[2]; c.xmm[1].u[1] = a.u[2]; c.xmm[1].u[2] = b.u[2]; c.xmm[1].u[3] = b.u[2]; }  // 0006FFE4 shufps xmm1, xmm0, 0xAA
+    { X86Xmm a = c.xmm[3], b = c.xmm[0]; c.xmm[3].u[0] = a.u[1]; c.xmm[3].u[1] = a.u[1]; c.xmm[3].u[2] = b.u[1]; c.xmm[3].u[3] = b.u[1]; }  // 0006FFE8 shufps xmm3, xmm0, 0x55
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[3].f[0];  // 0006FFEC addss xmm0, xmm3
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0006FFF0 addss xmm0, xmm1
+    LoadSS(c, 1, R32(0x83F02Cu));  // 0006FFF4 movss xmm1, dword ptr [0x0083F02C]
+    { uint32_t ea = (uint32_t)(c.esp + 0xCu); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 0006FFFC movaps [esp+0x0C], xmm0
+    return Jump(c, 0x00070001);  // 0006FFFC runs on into 00070001
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0006FFC0) { decomp::exact::nglEvalPointLight(ctx); }
 
 // nglEvalFirstObjectLight (out, position; cdecl): eax the result
 namespace decomp::exact {

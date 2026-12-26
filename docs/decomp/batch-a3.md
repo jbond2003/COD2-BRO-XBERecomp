@@ -1459,3 +1459,14 @@ Functions changed so that the test with every callee stood in (`--strict`) shows
 | LevelScript_mons1_AnimHandles_oran_halftrack_gunner_6D94E0 | 0x6D94E0 | script/mons1_a1_r67.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 12/12 directions, 54 cases equal |
 | LevelScript_kasserine_pass_AnimHandles_mons1_truck_loaders | 0x6D9550 | script/mons1_a1_r67.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 8/8 directions, 50 cases equal |
 | LevelScript_mons1_AnimHandles_mons1_jeep_passenger_dummies | 0x6D95A0 | script/mons1_a1_r69.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 122/122 directions, 164 cases equal |
+| std_map_string_LowerBound | 0x21200 | qcommon/qcommon_core.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 18/18 directions, 48 cases equal |
+| std_map_string_LowerBound_00022300 | 0x22300 | qcommon/qcommon_core.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 18/18 directions, 53 cases equal |
+| std_tree_UpperBound29 | 0x223B0 | qcommon/qcommon_core.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 18/18 directions, 48 cases equal |
+| nglEvalPointLight | 0x6FFC0 | renderer/ngl.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 6/6 directions, 48 cases equal |
+| Snd_PopCount64 | 0xC8C10 | sound/snd.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 0/0 directions, 41 cases equal |
+| Path_IsPointNearPath | 0x1FCBF0 | game/actor.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 34/34 directions, 70 cases equal |
+| Path_AllowedStancesAtEnd | 0x1FE710 | game/actor.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 31/34 directions, 59 cases equal |
+| R_SortPairsByKey | 0x234FE0 | renderer/tr_main_a3_r21.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 8/8 directions, 45 cases equal |
+| Weapon_BulletTrace_r | 0x26FCB0 | game/g_weapon.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 67/72 directions, 83 cases equal |
+| NET_CompareAdr | 0x2AA260 | qcommon/common.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 14/16 directions, 54 cases equal |
+| CM_AreasConnected | 0x2AAEC0 | collision/cm.cpp | register for register (leaves the original's registers and makes its calls with its words); strict: 8/8 directions, 49 cases equal |

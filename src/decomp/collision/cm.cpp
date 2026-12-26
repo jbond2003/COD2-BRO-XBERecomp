@@ -238,17 +238,6 @@ float CrtSqrt(float x) {
 }
 }  // namespace
 
-// whether two areas are connected (their flood numbers match); 0 for a negative area; the clamped area numbers are
-// left in the registers they came in
-uint32_t CM_AreasConnected(uint32_t& area1, uint32_t& area2) {
-    if (int32_t(area1) < 0 || int32_t(area2) < 0) return 0;
-    const uint32_t cm = ClipMap();
-    if (!(area1 < at<uint32_t>(cm, 0x38))) area1 = 0;
-    if (!(area2 < at<uint32_t>(cm, 0x38))) area2 = 0;
-    const uint32_t areas = at<uint32_t>(cm, 0x3C);
-    return at<uint32_t>(areas, area1 * 8) == at<uint32_t>(areas, area2 * 8) ? 1 : 0;
-}
-
 // Q3's CM_StoreLeafs: a leaf with a cluster becomes the list's last leaf (+0x30); the leaf is added to the list (+0xc)
 // while it holds fewer than its maximum (+4), else the list is marked overflowed (+8)
 void CM_StoreLeafs(uint32_t list, uint32_t leafnum) {
@@ -4069,10 +4058,35 @@ loc_002AAFB6:
 DECOMP_FUNC(002AAF90) { decomp::exact::CM_ClusterPVS(ctx); }
 
 // the areas in edx and ecx
-DECOMP_FUNC(002AAEC0) {
-    ctx.eax = decomp::CM_AreasConnected(ctx.edx, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// whether two areas are connected (their flood numbers match); 0 for a negative area; the clamped area numbers are
+// left in the registers they came in
+static void CM_AreasConnected(X86Context& c) {
+    if (int32_t(c.edx) < 0) goto loc_002AAEEE;  // 002AAEC2 jl 0x002AAEEE
+    if (int32_t(c.ecx) < 0) goto loc_002AAEEE;  // 002AAEC6 jl 0x002AAEEE
+    c.eax = R32(0x95F6B8u);  // 002AAEC8 mov eax, [0x0095F6B8]
+    Push(c, c.esi);  // 002AAECD push esi
+    if (c.edx >= R32(c.eax + 0x38u)) {  // 002AAED1 jb 0x002AAED5
+        c.edx = 0u;  // 002AAED3 xor edx, edx
+    }
+    if (c.ecx >= R32(c.eax + 0x38u)) {  // 002AAED8 jb 0x002AAEDC
+        c.ecx = 0u;  // 002AAEDA xor ecx, ecx
+    }
+    c.esi = R32(c.eax + 0x3Cu);  // 002AAEDC mov esi, [eax+0x3C]
+    c.eax = c.esi;  // 002AAEDF mov eax, esi
+    c.eax = R32(c.eax + c.edx * 8);  // 002AAEE1 mov eax, [eax+edx*8]
+    c.eax = c.eax - R32(c.esi + c.ecx * 8);  // 002AAEE4 sub eax, [esi+ecx*8]
+    c.eax = 0u - c.eax;  // 002AAEE7 neg eax
+    c.eax = c.eax != 0 ? 0xFFFFFFFFu : 0u;  // sbb eax, eax
+    c.eax = c.eax + 1u;  // 002AAEEB inc eax
+    c.esi = Pop(c);  // 002AAEEC pop esi
+    return Ret(c);  // 002AAEED ret
+loc_002AAEEE:
+    c.eax = 0u;  // 002AAEEE xor eax, eax
+    return Ret(c);  // 002AAEF0 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002AAEC0) { decomp::exact::CM_AreasConnected(ctx); }
 
 // the list and the leaf on the stack; returns the list
 namespace decomp::exact {
