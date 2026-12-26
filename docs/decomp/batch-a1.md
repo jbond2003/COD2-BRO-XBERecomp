@@ -731,3 +731,13 @@
 | HashMap_Insert_7 | 0x1805D0 | script/g_scr_runtime_a1_x2.cpp | register for register; strict: 33/50 directions, 53 cases equal |
 | HashMap_Insert_8 | 0x180B30 | script/g_scr_runtime_a1_x2.cpp | register for register; strict: 34/50 directions, 54 cases equal |
 | HashMap_Insert_9 | 0x180D80 | script/g_scr_runtime_a1_x2.cpp | register for register; strict: 36/50 directions, 56 cases equal |
+| NAL_EntropyZeros | 0x8F440 | anim/nal_entropy_a1_x2.cpp | register for register; strict: 4/4 directions, 44 cases equal |
+| NAL_EntropyPrefixMode | 0x8F560 | anim/nal_entropy_a1_x2.cpp | register for register; strict: 34/36 directions, 58 cases equal |
+| NAL_EntropyPrefixMode_0008FD10 | 0x8FD10 | anim/nal_entropy_a1_x2.cpp | register for register; strict: 12/12 directions, 44 cases equal |
+| NAL_EntropyPrefixMode_00090560 | 0x90560 | anim/nal_entropy_a1_x2.cpp | register for register; strict: 20/20 directions, 44 cases equal |
+| NAL_EntropyPrefixMode_00090800 | 0x90800 | anim/nal_entropy_a1_x2.cpp | register for register; strict: 20/20 directions, 44 cases equal |
+| NAL_EntropyPrefixMode_00090B40 | 0x90B40 | anim/nal_entropy_a1_x2.cpp | register for register; strict: 18/20 directions, 46 cases equal |
+| NAL_EntropyPrefixMode_00090FA0 | 0x90FA0 | anim/nal_entropy_a1_x2.cpp | register for register; strict: 25/34 directions, 52 cases equal |
+| NAL_EntropyPrefixMode_000911A0 | 0x911A0 | anim/nal_entropy_a1_x2.cpp | register for register; strict: 20/24 directions, 48 cases equal |
+| NAL_EntropyPrefixMode_00091310 | 0x91310 | anim/nal_entropy_a1_x2.cpp | register for register; strict: 26/28 directions, 53 cases equal |
+| NAL_EntropyPrefixMode_00091CC0 | 0x91CC0 | anim/nal_entropy_a1_x2.cpp | register for register; strict: 18/20 directions, 51 cases equal |
