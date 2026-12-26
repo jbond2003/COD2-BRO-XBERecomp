@@ -196,6 +196,7 @@ struct Input {
     std::map<uint32_t, Slot> mem;
     std::map<uint32_t, uint32_t> reax, rxmm;  // stand-in results by call number
     std::map<std::pair<uint32_t, uint32_t>, Slot> poke;  // memory a stand-in call writes: (call, address) -> value
+    std::map<uint32_t, uint64_t> cpu;  // 0..7 st(i), 8..15 mm(i), 16 the x87 control word, 17 the zero flag at entry, 18 the x87 status word
 };
 inline uint32_t BufAddr(uint32_t k) { return dt::g_scratch + kBufOff + (k % kBufs) * kBufSize; }
 inline uint64_t Resolve(const Slot& s) { return s.kind ? BufAddr(uint32_t(s.v >> 16)) + (uint32_t(s.v) & 0xFFFF) : s.v; }
@@ -212,6 +213,22 @@ inline float BF(uint32_t u) {
     float f;
     std::memcpy(&f, &u, 4);
     return f;
+}
+
+// one of the x87 stack, the MMX registers, the x87 control word and the zero flag at entry set to another value
+inline void ChangeCpu(Input& in) {
+    const uint32_t k = R() % 8;
+    if (k < 3) {
+        const double d = R() % 3 == 0 ? double(int(R() % 9) - 4) : R() % 2 ? double(dt::RandF(-1000, 1000)) : double(dt::OddFloat());
+        uint64_t u;
+        std::memcpy(&u, &d, 8);
+        in.cpu[k == 0 ? 0 : R() % 4] = u;
+    } else if (k < 5) in.cpu[8 + R() % 8] = R() % 2 ? (uint64_t(R()) << 32) | R() : 0x0001000100010001ull * (R() % 512);
+    else if (k < 6) {
+        static const uint32_t words[] = {0x27F, 0x37F, 0x7F, 0x23F, 0xC7F, 0x25F, 0x35F};
+        in.cpu[16] = words[R() % 7];
+        if (R() % 2) in.cpu[18] = R() & 0x47FF;
+    } else in.cpu[17] = R() % 2;
 }
 
 inline void Fill(const Input& in) {
@@ -245,6 +262,13 @@ inline void Apply(const Input& in, X86Context& c, const X86Context& live) {
     uint32_t* regs[7] = {&c.eax, &c.ecx, &c.edx, &c.ebx, &c.esi, &c.edi, &c.ebp};
     for (int i = 0; i < 7; i++) *regs[i] = uint32_t(Resolve(in.reg[i]));
     for (int i = 0; i < 8; i++) c.xmm[i].u[0] = in.xmm[i], c.xmm[i].u[1] = c.xmm[i].u[2] = c.xmm[i].u[3] = 0;
+    for (const auto& [i, v] : in.cpu) {
+        if (i < 8) std::memcpy(&c.st[(c.top + i) & 7], &v, 8);
+        else if (i < 16) c.mm[i - 8] = v;
+        else if (i == 16) c.fcw = uint16_t(v);
+        else if (i == 17) c.zf = uint32_t(v & 1);
+        else if (i == 18) c.fsw = uint16_t(v);
+    }
     c.esp = (live.esp - 0x4000) & ~15u;
     for (int i = 7; i >= 0; i--) c.esp -= 4, dt::W32(c.esp, uint32_t(Resolve(in.arg[i])));
     c.esp -= 4, dt::W32(c.esp, 0x00C0FFEE);
@@ -285,6 +309,7 @@ inline std::string Text(const Input& in) {
         std::snprintf(t, sizeof t, "p%X=%u:%u:%llX:%X ", k.second, x.kind, x.size, (unsigned long long)x.v, k.first), s += t;
     for (const auto& [k, v] : in.reax) std::snprintf(t, sizeof t, "e%X=%X ", k, v), s += t;
     for (const auto& [k, v] : in.rxmm) std::snprintf(t, sizeof t, "q%X=%X ", k, v), s += t;
+    for (const auto& [k, v] : in.cpu) std::snprintf(t, sizeof t, "c%X=%llX ", k, (unsigned long long)v), s += t;
     return s;
 }
 inline bool Parse(const std::string& line, Input& in) {
@@ -314,12 +339,13 @@ inline bool Parse(const std::string& line, Input& in) {
             if (std::sscanf(p + 1, "%llX=%llu:%llu:%llX:%X%n", &i, &kind, &size, &v, &call, &n) < 5) return false;
             n++;
             in.poke[{call, uint32_t(i)}] = Slot{uint8_t(kind), uint8_t(size), v};
-        } else if (c == 'x' || c == 'e' || c == 'q') {
+        } else if (c == 'x' || c == 'e' || c == 'q' || c == 'c') {
             if (std::sscanf(p + 1, "%llX=%llX%n", &i, &v, &n) < 2) return false;
             n++;
             if (c == 'x' && i < 8) in.xmm[i] = uint32_t(v);
             if (c == 'e') in.reax[uint32_t(i)] = uint32_t(v);
             if (c == 'q') in.rxmm[uint32_t(i)] = uint32_t(v);
+            if (c == 'c') in.cpu[uint32_t(i)] = v;
         } else return false;
         p += n;
         while (*p && *p != ' ' && *p != '\n') p++;
@@ -553,6 +579,7 @@ struct Search {
         for (auto& m : in.fill) m = uint8_t(R() % 3 ? 4 : R() % 4);
         // AT_DEEP: the words above the eight arguments too, for a function that takes up to 16
         if (deep) for (uint32_t i = 8; i < 16; i++) in.mem[g_esp0 + 4 + 4 * i] = RandomSlot();
+        for (uint32_t i = R() % 2 ? R() % 6 : 0; i; i--) ChangeCpu(in);
         return in;
     }
     // what a run left in g_sh, as an entry
@@ -905,6 +932,7 @@ struct Search {
                 }
                 continue;
             }
+            if (R() % 16 == 0) ChangeCpu(in);
             if (r < 3) in.reg[R() % 7] = v;
             else if (r < 5) in.arg[R() % 8] = v;
             else if (r < 6) {
@@ -1361,6 +1389,7 @@ inline void RunAll(X86Context& live, uint8_t* base) {
                 if (R() % 2) in.xmm[R() % 8] = R() % 2 ? FB(dt::RandF(-1000, 1000)) : FB(dt::OddFloat());
                 else if (v.kind == 0 && R() % 2) in.reg[R() % 7] = v;
                 else in.seed = (uint64_t(R()) << 32) | R();
+                if (R() % 2) ChangeCpu(in), ChangeCpu(in), ChangeCpu(in);
                 // half of them with other bytes in every buffer: one of zeros hides a word read from the wrong place
                 if (tries % 2) {
                     in.seed = (uint64_t(R()) << 32) | R();

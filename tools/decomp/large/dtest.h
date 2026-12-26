@@ -400,6 +400,11 @@ inline uint32_t Handle() {
     X86_EXTERN_FUNC(__imp__sub_##addr);                                            \
     X86_EXTERN_FUNC(sub_##addr);                                                   \
     static void dt_run_##addr(X86Context& c, uint8_t* b) { sub_##addr(c, b); }
+// a decompiled function whose address the runtime's own host version keeps (sdk/runtime): the decompiled one is run
+#define DT_FN_HOOKED(addr)              \
+    X86_EXTERN_FUNC(__imp__sub_##addr); \
+    X86_EXTERN_FUNC(decomp_sub_##addr); \
+    static void dt_run_##addr(X86Context& c, uint8_t* b) { decomp_sub_##addr(c, b); }
 #define DT_CASE(ctx, base, addr) dt::Case(ctx, base, 0xE0000000u | 0x##addr, __imp__sub_##addr, dt_run_##addr)
 #define DT_REPORT(addr, name) DTestReport(0xE0000000u | 0x##addr, name)
 #define DT_SUITE(name)                                                             \

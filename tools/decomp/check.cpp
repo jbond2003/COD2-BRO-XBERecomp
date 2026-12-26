@@ -400,6 +400,20 @@ void Check(X86Context& ctx, uint8_t* base, uint32_t addr, decomp::GuestFn origin
         for (uint32_t i = ctx.top; i != before.top; i = (i + 1) & 7)
             if (!SameDouble(after_original.st[i], ctx.st[i])) note("x87 st%u orig %a decomp %a", (i - ctx.top) & 7, after_original.st[i], ctx.st[i]);
     }
+    // the made-up cases of the strict way: the MMX registers, the x87 control word and the caller's own values on the x87
+    // stack too (three of them, those not popped)
+    if (Exact() && addr >= 0xE0000000u) {
+        for (uint32_t i = 0; i < 8; i++)
+            if (after_original.mm[i] != ctx.mm[i]) note("mm%u orig %016llX decomp %016llX", i, (unsigned long long)after_original.mm[i], (unsigned long long)ctx.mm[i]);
+        reg("fcw", after_original.fcw, ctx.fcw);
+        if (after_original.top == ctx.top) {
+            const uint32_t popped = (ctx.top - before.top) & 7;
+            for (uint32_t i = popped <= 3 ? popped : 0; i < 3; i++) {
+                const uint32_t k = (before.top + i) & 7;
+                if (!SameDouble(after_original.st[k], ctx.st[k])) note("x87 slot +%u orig %a decomp %a", i, after_original.st[k], ctx.st[k]);
+            }
+        }
+    }
     // G_RunPlayerVehicleThinks, CG_CalcViewValues, SV_BoxSightClipToEntity: written in plain C++, so the functions they
     // call sit elsewhere on the stack; the vectors of three those keep are copied as four words, the fourth whatever
     // the stack held there (922 differences in 12 missions, every one a fourth word)
