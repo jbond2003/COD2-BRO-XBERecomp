@@ -2447,34 +2447,6 @@ void G_KillEntityOutright(uint32_t ent) {
              {ent, world, world, damage, 0, 0, ent + 0x140, dir, 0});
 }
 
-// records the trigger pair (self, other: their numbers +0x224 and +0xc4 words) for this frame, once; with 256 pairs
-// already, notifies the self entity "trigger" (0x0097a818) with other at once (G_NotifyWithEntity, edi self)
-void G_Trigger(uint32_t self, uint32_t other) {
-    X86Context& ctx = *t_ctx;
-    const int32_t count = title_global<int32_t>(kTriggerCount);
-    for (int32_t i = 0; i < count; i++) {
-        const uint32_t pair = kTriggers + uint32_t(i) * 16;
-        if (title_global<uint32_t>(pair) == at<uint32_t>(self, 0x224) && title_global<uint32_t>(pair + 4) == at<uint32_t>(other, 0x224))
-            return;
-    }
-    if (count == 0x100) {
-        Frame local(4);
-        Pushed ebx(ctx.ebx);
-        Pushed ebp(ctx.ebp);
-        Pushed esi(ctx.esi);
-        Pushed edi(ctx.edi);
-        title_global<uint32_t>(local.base()) = at<uint32_t>(other, 0x224);
-        CallReg(&X86Context::edi, self, 0x000265A0, {title_global<uint32_t>(0x0097A818), local.base()});
-        return;
-    }
-    const uint32_t pair = kTriggers + uint32_t(count) * 16;
-    title_global<int32_t>(kTriggerCount) = count + 1;
-    title_global<uint32_t>(pair) = at<uint32_t>(self, 0x224);
-    title_global<uint32_t>(pair + 4) = at<uint32_t>(other, 0x224);
-    title_global<uint32_t>(pair + 8) = at<uint32_t>(self, 0xC4);
-    title_global<uint32_t>(pair + 0x0C) = at<uint32_t>(other, 0xC4);
-}
-
 // the six script-string fields' name hashes (each hash in the word after it, its text at the string + 6); the last
 // in eax
 uint32_t G_UpdateEntityStringHashes(uint32_t ent) {
@@ -2641,10 +2613,73 @@ DECOMP_FUNC(00225B30) {
 }
 
 // self in eax, other on the stack
-DECOMP_FUNC(00250CF0) {
-    decomp::G_Trigger(ctx.eax, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// records the trigger pair (self, other: their numbers +0x224 and +0xc4 words) for this frame, once; with 256 pairs
+// already, notifies the self entity "trigger" (0x0097a818) with other at once (G_NotifyWithEntity, edi self)
+static void G_Trigger(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ecx);  // 00250CF0 push ecx
+    c.ecx = R32(0x98706Cu);  // 00250CF1 mov ecx, [0x0098706C]
+    Push(c, c.ebx);  // 00250CF7 push ebx
+    c.ebx = R32(c.esp + 0xCu);  // 00250CF8 mov ebx, [esp+0x0C]
+    Push(c, c.ebp);  // 00250CFC push ebp
+    Push(c, c.esi);  // 00250CFD push esi
+    Push(c, c.edi);  // 00250CFE push edi
+    c.esi = 0u;  // 00250CFF xor esi, esi
+    ua = c.ecx;
+    c.edi = c.eax;  // 00250D03 mov edi, eax
+    c.eax = 0x98606Cu;  // 00250D05 mov eax, 0x98606C
+    if (int32_t(ua) <= 0) goto loc_00250D29;  // 00250D0A jle 0x00250D29
+    c.ebp = R32(c.edi + 0x224u);  // 00250D0C mov ebp, [edi+0x224]
+loc_00250D12:
+    if (R32(c.eax) == c.ebp) {  // 00250D14 jnz 0x00250D21
+        c.edx = R32(c.ebx + 0x224u);  // 00250D16 mov edx, [ebx+0x224]
+        if (R32(c.eax + 0x4u) == c.edx) goto loc_00250D86;  // 00250D1F jz 0x00250D86
+    }
+    c.esi = c.esi + 1u;  // 00250D21 inc esi
+    c.eax = c.eax + 0x10u;  // 00250D22 add eax, 0x10
+    if (int32_t(c.esi) < int32_t(c.ecx)) goto loc_00250D12;  // 00250D27 jl 0x00250D12
+loc_00250D29:
+    if (c.ecx == 0x100u) {  // 00250D2F jnz 0x00250D52
+        c.edx = R32(0x97A818u);  // 00250D31 mov edx, [0x0097A818]
+        c.eax = R32(c.ebx + 0x224u);  // 00250D37 mov eax, [ebx+0x224]
+        c.ecx = c.esp + 0x10u;  // 00250D3D lea ecx, [esp+0x10]
+        Push(c, c.ecx);  // 00250D41 push ecx
+        Push(c, c.edx);  // 00250D42 push edx
+        W32(c.esp + 0x18u, c.eax);  // 00250D43 mov [esp+0x18], eax
+        CallAt(c, 0x000265A0, 0x00250D4C);  // 00250D47 call 0x000265A0
+        c.edi = Pop(c);  // 00250D4C pop edi
+        c.esi = Pop(c);  // 00250D4D pop esi
+        c.ebp = Pop(c);  // 00250D4E pop ebp
+        c.ebx = Pop(c);  // 00250D4F pop ebx
+        c.ecx = Pop(c);  // 00250D50 pop ecx
+        return Ret(c);  // 00250D51 ret
+    }
+    c.eax = c.ecx;  // 00250D52 mov eax, ecx
+    c.eax = c.eax << 4u;  // 00250D54 shl eax, 0x04
+    c.eax = c.eax + 0x98606Cu;  // 00250D57 add eax, 0x98606C
+    c.ecx = c.ecx + 1u;  // 00250D5C inc ecx
+    W32(0x98706Cu, c.ecx);  // 00250D5D mov [0x0098706C], ecx
+    c.ecx = R32(c.edi + 0x224u);  // 00250D63 mov ecx, [edi+0x224]
+    W32(c.eax, c.ecx);  // 00250D69 mov [eax], ecx
+    c.ecx = R32(c.ebx + 0x224u);  // 00250D6B mov ecx, [ebx+0x224]
+    W32(c.eax + 0x4u, c.ecx);  // 00250D71 mov [eax+0x04], ecx
+    c.edx = R32(c.edi + 0xC4u);  // 00250D74 mov edx, [edi+0xC4]
+    W32(c.eax + 0x8u, c.edx);  // 00250D7A mov [eax+0x08], edx
+    c.ecx = R32(c.ebx + 0xC4u);  // 00250D7D mov ecx, [ebx+0xC4]
+    W32(c.eax + 0xCu, c.ecx);  // 00250D83 mov [eax+0x0C], ecx
+loc_00250D86:
+    c.edi = Pop(c);  // 00250D86 pop edi
+    c.esi = Pop(c);  // 00250D87 pop esi
+    c.ebp = Pop(c);  // 00250D88 pop ebp
+    c.ebx = Pop(c);  // 00250D89 pop ebx
+    c.ecx = Pop(c);  // 00250D8A pop ecx
+    return Ret(c);  // 00250D8B ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00250CF0) { decomp::exact::G_Trigger(ctx); }
 
 // the entity in esi; the last hash in eax
 DECOMP_FUNC(002FB310) {

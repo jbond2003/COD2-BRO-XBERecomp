@@ -6198,15 +6198,6 @@ void Cvar_Update(X86Context& c, uint32_t vm) {
     at<uint32_t>(vm, 0xC) = c.eax;
 }
 
-// Cvar_SetByVmIndex: the vmCvar's cvar set to value (Cvar_Set2 0x0029c030, forced) and the vmCvar updated
-void Cvar_SetByVmIndex(X86Context& c, uint32_t vm, uint32_t value) {
-    const uint32_t cv = at<uint32_t>(vm, 0) * 0x2C;
-    c.ecx = cv;
-    c.edx = at<uint32_t>(cv + 0x00940A10, 0);
-    CallScratch(0x0029C030, {}, {c.edx, value, 1});
-    Cvar_Update(c, vm);
-}
-
 // Cvar_SetValue: a cvar set (Cvar_Set2 0x0029c030, forced) to a number's text: "%i" (0x0082ded4) of its truncation
 // when that is the same number, else "%f" (0x008325b4) of it as a double, through Com_sprintf into a 32-byte frame
 // buffer; xmm0 the value and xmm1 its truncation, as the game leaves them for the calls
@@ -6714,16 +6705,86 @@ DECOMP_FUNC(00296EC0) {
 }
 
 // Cvar_SetByVmIndex: the value text in eax, the vmCvar on the stack
-DECOMP_FUNC(0029FE40) {
-    decomp::Cvar_SetByVmIndex(ctx, decomp::Arg(ctx, 0), ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// Cvar_SetByVmIndex: the vmCvar's cvar set to value (Cvar_Set2 0x0029c030, forced) and the vmCvar updated
+static void Cvar_SetByVmIndex(X86Context& c) {
+    Push(c, c.ebx);  // 0029FE40 push ebx
+    c.ebx = R32(c.esp + 0x8u);  // 0029FE41 mov ebx, [esp+0x08]
+    c.ecx = R32(c.ebx);  // 0029FE45 mov ecx, [ebx]
+    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x2Cu));  // 0029FE47 imul ecx, ecx, 0x2C
+    c.edx = R32(c.ecx + 0x940A10u);  // 0029FE4A mov edx, [ecx+0x940A10]
+    Push(c, 0x1u);  // 0029FE50 push 0x01
+    Push(c, c.eax);  // 0029FE52 push eax
+    Push(c, c.edx);  // 0029FE53 push edx
+    CallAt(c, 0x0029C030, 0x0029FE59);  // 0029FE54 call 0x0029C030
+    c.esp = c.esp + 0xCu;  // 0029FE59 add esp, 0x0C
+    CallAt(c, 0x00296EC0, 0x0029FE61);  // 0029FE5C call 0x00296EC0
+    c.ebx = Pop(c);  // 0029FE61 pop ebx
+    return Ret(c);  // 0029FE62 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0029FE40) { decomp::exact::Cvar_SetByVmIndex(ctx); }
 
 // Cvar_SetValue: the name and the value on the stack
-DECOMP_FUNC(0029FDD0) {
-    decomp::Cvar_SetValue(ctx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// st(i) of the x87 stack
+[[maybe_unused]] static inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
+// bit 1 is always set, sf and af clear)
+[[maybe_unused]] static inline uint32_t LahfOf(double a, double b) {
+    const bool un = a != a || b != b;
+    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
 }
+// the parity flag: set when the low byte of a result has an even number of bits set
+[[maybe_unused]] static inline bool EvenParity(uint32_t v) {
+    v &= 0xFF;
+    v ^= v >> 4;
+    v ^= v >> 2;
+    v ^= v >> 1;
+    return !(v & 1);
+}
+static void Cvar_SetValue(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    float fa = 0, fb = 0;
+    LoadSS(c, 0, R32(c.esp + 0x8u));  // 0029FDD0 movss xmm0, dword ptr [esp+0x08]
+    c.esp = c.esp - 0x20u;  // 0029FDD6 sub esp, 0x20
+    c.ecx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 0029FDD9 cvttss2si ecx, xmm0
+    c.xmm[1].f[0] = float(int32_t(c.ecx));  // 0029FDDD cvtsi2ss xmm1, ecx
+    fa = c.xmm[0].f[0]; fb = c.xmm[1].f[0];
+    Push(c, c.esi);  // 0029FDE4 push esi
+    SetHigh8(c.eax, LahfOf(fa, fb));  // 0029FDE5 lahf
+    ua = ((c.eax >> 8) & 0xFF); ub = 0x44u;
+    Push(c, c.edi);  // 0029FDE9 push edi
+    c.edi = c.esp + 0x8u;  // 0029FDEA lea edi, [esp+0x08]
+    c.esi = 0x20u;  // 0029FDEE mov esi, 0x20
+    if (!EvenParity(ua & ub)) {  // 0029FDF3 jp 0x0029FE05
+        Push(c, c.ecx);  // 0029FDF5 push ecx
+        Push(c, 0x82DED4u);  // 0029FDF6 push 0x82DED4
+        CallAt(c, 0x002A9460, 0x0029FE00);  // 0029FDFB call 0x002A9460
+        c.esp = c.esp + 0x8u;  // 0029FE00 add esp, 0x08
+        goto loc_0029FE1C;  // 0029FE03 jmp 0x0029FE1C
+    }
+    x87_push(c, double(F(c.esp + 0x30u)));  // 0029FE05 fld [esp+0x30]
+    c.esp = c.esp - 0x8u;  // 0029FE09 sub esp, 0x08
+    { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }  // 0029FE0C fstp [esp]
+    Push(c, 0x8325B4u);  // 0029FE0F push 0x8325B4
+    CallAt(c, 0x002A9460, 0x0029FE19);  // 0029FE14 call 0x002A9460
+    c.esp = c.esp + 0xCu;  // 0029FE19 add esp, 0x0C
+loc_0029FE1C:
+    c.ecx = R32(c.esp + 0x2Cu);  // 0029FE1C mov ecx, [esp+0x2C]
+    Push(c, 0x1u);  // 0029FE20 push 0x01
+    c.eax = c.esp + 0xCu;  // 0029FE22 lea eax, [esp+0x0C]
+    Push(c, c.eax);  // 0029FE26 push eax
+    Push(c, c.ecx);  // 0029FE27 push ecx
+    CallAt(c, 0x0029C030, 0x0029FE2D);  // 0029FE28 call 0x0029C030
+    c.esp = c.esp + 0xCu;  // 0029FE2D add esp, 0x0C
+    c.edi = Pop(c);  // 0029FE30 pop edi
+    c.esi = Pop(c);  // 0029FE31 pop esi
+    c.esp = c.esp + 0x20u;  // 0029FE32 add esp, 0x20
+    return Ret(c);  // 0029FE35 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0029FDD0) { decomp::exact::Cvar_SetValue(ctx); }
 
 // Info_RemoveKey: the string in eax, the key in ebx
 DECOMP_FUNC(002A9240) {
@@ -6865,56 +6926,6 @@ void Com_PushEvent(uint32_t event) {
     title_global<uint32_t>(kEventHead) = ctx.eax;
 }
 
-// Com_StartupVariable: every "set name value" console line run as Cvar_Set2 (forced), its cvar then flagged as
-// set by the user (0x80); with a name to match, only that cvar's lines. eax the line count, ecx and edx as the
-// game's compares and calls leave them
-void Com_StartupVariable(uint32_t match) {
-    X86Context& ctx = *t_ctx;
-    for (uint32_t i = 0; int32_t(i) < int32_t(title_global<uint32_t>(kNumConsoleLines)); i++) {
-        CallScratch(kTokenize, {{&X86Context::eax, title_global<uint32_t>(kConsoleLines + i * 4)}}, {0});
-        const uint32_t argc = Argc();
-        const uint32_t cmd = argc == 0 ? kEmpty_qcommon_cmd : Argv(0);
-        // repe cmpsb over the 4 bytes of "set"
-        uint32_t ecx = 4;
-        bool equal = true;
-        for (uint32_t k = 0; ecx != 0;) {
-            const uint8_t a = at<uint8_t>(cmd, k), b = title_global<uint8_t>(kSet + k);
-            ecx--, k++;
-            if (a != b) { equal = false; break; }
-        }
-        ctx.ecx = ecx;
-        if (equal) {
-            const uint32_t name = argc <= 1 ? kEmpty_qcommon_cmd : Argv(1);
-            bool run = true;
-            if (match != 0) {
-                uint32_t edx = ctx.edx;
-                int32_t diff = 0;
-                for (uint32_t k = 0;; k += 2) {
-                    uint8_t a = at<uint8_t>(name, k);
-                    edx = Lo8(edx, a), ecx = Lo8(ecx, a);
-                    if (a != at<uint8_t>(match, k)) { diff = a < at<uint8_t>(match, k) ? -1 : 1; break; }
-                    if (a == 0) break;
-                    a = at<uint8_t>(name, k + 1);
-                    edx = Lo8(edx, a), ecx = Lo8(ecx, a);
-                    if (a != at<uint8_t>(match, k + 1)) { diff = a < at<uint8_t>(match, k + 1) ? -1 : 1; break; }
-                    if (a == 0) break;
-                }
-                ctx.ecx = ecx, ctx.edx = edx;
-                run = diff == 0;
-            }
-            if (run) {
-                const uint32_t value = argc <= 2 ? kEmpty_qcommon_cmd : Argv(2);
-                CallScratch(kCvarSet2, {}, {name, value, 1});
-                const uint32_t var = CallScratch(kCvarGet, {}, {name, kEmpty_qcommon_cmd, 0});
-                ctx.ecx = at<uint32_t>(var, 0x10) | 0x80;
-                at<uint32_t>(var, 0x10) = ctx.ecx;
-            }
-        }
-        ctx.eax = title_global<uint32_t>(kNumConsoleLines);
-    }
-    ctx.eax = title_global<uint32_t>(kNumConsoleLines);
-}
-
 // Cvar_Restart_f: every cvar not flagged 0x450 reset: one the user created (0x80) unlinked and its name, value,
 // latched and reset strings freed (its name cleared), any other set back to its reset value (forced). eax, ecx and
 // edx as the game leaves them
@@ -6960,17 +6971,6 @@ void Cmd_Init() {
     CallScratch(kCmdAddCommand, {}, {0x00833C98, 0x002C0D30});
     CallScratch(kCmdAddCommand, {}, {0x00833C90, 0x002AAAD0});
     CallScratch(kCmdAddCommand, {}, {0x00833C88, 0x002AAC40});
-}
-
-// Cvar_Init: the cvar commands (toggle, set, sets, seta, reset, cvarlist, cvar_restart)
-void Cvar_Init() {
-    CallScratch(kCmdAddCommand, {}, {0x00837A64, 0x0029E4D0});
-    CallScratch(kCmdAddCommand, {}, {kSet, 0x0029E3D0});
-    CallScratch(kCmdAddCommand, {}, {0x00837A5C, 0x0029FD20});
-    CallScratch(kCmdAddCommand, {}, {0x00837A54, 0x0029FCE0});
-    CallScratch(kCmdAddCommand, {}, {0x00837A48, 0x0029E380});
-    CallScratch(kCmdAddCommand, {}, {0x00837A40, 0x0029FCC0});
-    CallScratch(kCmdAddCommand, {}, {kCvarRestart, 0x0029FC30});
 }
 
 // FS_FreeFileList: a file list's names freed, then the list
@@ -7038,10 +7038,98 @@ DECOMP_FUNC(00299800) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(0029E930) {
-    decomp::Com_StartupVariable(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// Com_StartupVariable: every "set name value" console line run as Cvar_Set2 (forced), its cvar then flagged as
+// set by the user (0x80); with a name to match, only that cvar's lines. eax the line count, ecx and edx as the
+// game's compares and calls leave them
+static void Com_StartupVariable(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(0x9403E0u);  // 0029E930 mov eax, [0x009403E0]
+    Push(c, c.ebx);  // 0029E935 push ebx
+    c.ebx = 0u;  // 0029E936 xor ebx, ebx
+    if (int32_t(c.eax) <= 0) goto loc_0029EA12;  // 0029E93A jle 0x0029EA12
+    Push(c, c.ebp);  // 0029E940 push ebp
+    Push(c, c.esi);  // 0029E941 push esi
+    Push(c, c.edi);  // 0029E942 push edi
+    goto loc_0029E950;  // 0029E943 jmp 0x0029E950
+loc_0029E950:
+    c.eax = R32(c.ebx * 4 + 0x93FCF8u);  // 0029E950 mov eax, [ebx*4+0x93FCF8]
+    Push(c, 0x0u);  // 0029E957 push 0x00
+    CallAt(c, 0x002AA8B0, 0x0029E95E);  // 0029E959 call 0x002AA8B0
+    c.ebp = R32(0x934248u);  // 0029E95E mov ebp, [0x00934248]
+    c.esp = c.esp + 0x4u;  // 0029E964 add esp, 0x04
+    ua = c.ebp;
+    c.esi = 0x82DFEBu;  // 0029E969 mov esi, 0x82DFEB
+    if (int32_t(ua) != 0) {  // 0029E96E jbe 0x0029E976
+        c.esi = R32(0x92DF90u);  // 0029E970 mov esi, [0x0092DF90]
+    }
+    c.edi = 0x837D70u;  // 0029E976 mov edi, 0x837D70
+    c.ecx = 0x4u;  // 0029E97B mov ecx, 0x04
+    c.eax = 0u;  // 0029E980 xor eax, eax
+    ua = c.eax;
+    do {  // repe cmpsb
+        ua = uint32_t(R8(c.esi++)) ^ uint32_t(R8(c.edi++)), c.ecx--;
+    } while (ua == 0 && c.ecx != 0);
+    if (ua != 0) goto loc_0029EA01;  // 0029E984 jnz 0x0029EA01
+    ua = c.ebp; ub = 0x1u;
+    c.edi = 0x82DFEBu;  // 0029E989 mov edi, 0x82DFEB
+    if (ua > ub) {  // 0029E98E jbe 0x0029E996
+        c.edi = R32(0x92DF94u);  // 0029E990 mov edi, [0x0092DF94]
+    }
+    c.esi = R32(c.esp + 0x14u);  // 0029E996 mov esi, [esp+0x14]
+    if (c.esi == 0) goto loc_0029E9CD;  // 0029E99C jz 0x0029E9CD
+    c.eax = c.edi;  // 0029E99E mov eax, edi
+loc_0029E9A0:
+    SetLow8(c.edx, uint32_t(R8(c.eax)));  // 0029E9A0 mov dl, byte ptr [eax]
+    SetLow8(c.ecx, (c.edx & 0xFF));  // 0029E9A2 mov cl, dl
+    ub = uint32_t(R8(c.esi));
+    if ((c.edx & 0xFF) != ub) goto loc_0029E9C4;  // 0029E9A6 jnz 0x0029E9C4
+    if ((c.ecx & 0xFF) != 0) {  // 0029E9AA jz 0x0029E9C0
+        SetLow8(c.edx, uint32_t(R8(c.eax + 0x1u)));  // 0029E9AC mov dl, byte ptr [eax+0x01]
+        SetLow8(c.ecx, (c.edx & 0xFF));  // 0029E9AF mov cl, dl
+        ub = uint32_t(R8(c.esi + 0x1u));
+        if ((c.edx & 0xFF) != ub) goto loc_0029E9C4;  // 0029E9B4 jnz 0x0029E9C4
+        c.eax = c.eax + 0x2u;  // 0029E9B6 add eax, 0x02
+        c.esi = c.esi + 0x2u;  // 0029E9B9 add esi, 0x02
+        if ((c.ecx & 0xFF) != 0) goto loc_0029E9A0;  // 0029E9BE jnz 0x0029E9A0
+    }
+    c.eax = 0u;  // 0029E9C0 xor eax, eax
+    goto loc_0029E9C9;  // 0029E9C2 jmp 0x0029E9C9
+loc_0029E9C4:
+    c.eax = (c.edx & 0xFF) < ub ? 0xFFFFFFFFu : 1u;  // sbb eax, eax; sbb eax, 0xFFFFFFFF
+loc_0029E9C9:
+    if (c.eax != 0) goto loc_0029EA01;  // 0029E9CB jnz 0x0029EA01
+loc_0029E9CD:
+    ua = c.ebp; ub = 0x2u;
+    c.eax = 0x82DFEBu;  // 0029E9D0 mov eax, 0x82DFEB
+    if (ua > ub) {  // 0029E9D5 jbe 0x0029E9DC
+        c.eax = R32(0x92DF98u);  // 0029E9D7 mov eax, [0x0092DF98]
+    }
+    Push(c, 0x1u);  // 0029E9DC push 0x01
+    Push(c, c.eax);  // 0029E9DE push eax
+    Push(c, c.edi);  // 0029E9DF push edi
+    CallAt(c, 0x0029C030, 0x0029E9E5);  // 0029E9E0 call 0x0029C030
+    Push(c, 0x0u);  // 0029E9E5 push 0x00
+    Push(c, 0x82DFEBu);  // 0029E9E7 push 0x82DFEB
+    Push(c, c.edi);  // 0029E9EC push edi
+    CallAt(c, 0x0029C2D0, 0x0029E9F2);  // 0029E9ED call 0x0029C2D0
+    c.ecx = R32(c.eax + 0x10u);  // 0029E9F2 mov ecx, [eax+0x10]
+    c.esp = c.esp + 0x18u;  // 0029E9F5 add esp, 0x18
+    c.ecx = c.ecx | 0x80u;  // 0029E9F8 or ecx, 0x80
+    W32(c.eax + 0x10u, c.ecx);  // 0029E9FE mov [eax+0x10], ecx
+loc_0029EA01:
+    c.eax = R32(0x9403E0u);  // 0029EA01 mov eax, [0x009403E0]
+    c.ebx = c.ebx + 1u;  // 0029EA06 inc ebx
+    if (int32_t(c.ebx) < int32_t(c.eax)) goto loc_0029E950;  // 0029EA09 jl 0x0029E950
+    c.edi = Pop(c);  // 0029EA0F pop edi
+    c.esi = Pop(c);  // 0029EA10 pop esi
+    c.ebp = Pop(c);  // 0029EA11 pop ebp
+loc_0029EA12:
+    c.ebx = Pop(c);  // 0029EA12 pop ebx
+    return Ret(c);  // 0029EA13 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0029E930) { decomp::exact::Com_StartupVariable(ctx); }
 
 DECOMP_FUNC(0029FC30) {
     decomp::Cvar_Restart_f();
@@ -7058,10 +7146,35 @@ DECOMP_FUNC(002D1460) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002A23B0) {
-    decomp::Cvar_Init();
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// Cvar_Init: the cvar commands (toggle, set, sets, seta, reset, cvarlist, cvar_restart)
+static void Cvar_Init(X86Context& c) {
+    Push(c, 0x29E4D0u);  // 002A23B0 push 0x29E4D0
+    Push(c, 0x837A64u);  // 002A23B5 push 0x837A64
+    CallAt(c, 0x002BA5C0, 0x002A23BF);  // 002A23BA call 0x002BA5C0
+    Push(c, 0x29E3D0u);  // 002A23BF push 0x29E3D0
+    Push(c, 0x837D70u);  // 002A23C4 push 0x837D70
+    CallAt(c, 0x002BA5C0, 0x002A23CE);  // 002A23C9 call 0x002BA5C0
+    Push(c, 0x29FD20u);  // 002A23CE push 0x29FD20
+    Push(c, 0x837A5Cu);  // 002A23D3 push 0x837A5C
+    CallAt(c, 0x002BA5C0, 0x002A23DD);  // 002A23D8 call 0x002BA5C0
+    Push(c, 0x29FCE0u);  // 002A23DD push 0x29FCE0
+    Push(c, 0x837A54u);  // 002A23E2 push 0x837A54
+    CallAt(c, 0x002BA5C0, 0x002A23EC);  // 002A23E7 call 0x002BA5C0
+    Push(c, 0x29E380u);  // 002A23EC push 0x29E380
+    Push(c, 0x837A48u);  // 002A23F1 push 0x837A48
+    CallAt(c, 0x002BA5C0, 0x002A23FB);  // 002A23F6 call 0x002BA5C0
+    Push(c, 0x29FCC0u);  // 002A23FB push 0x29FCC0
+    Push(c, 0x837A40u);  // 002A2400 push 0x837A40
+    CallAt(c, 0x002BA5C0, 0x002A240A);  // 002A2405 call 0x002BA5C0
+    Push(c, 0x29FC30u);  // 002A240A push 0x29FC30
+    Push(c, 0x837D74u);  // 002A240F push 0x837D74
+    CallAt(c, 0x002BA5C0, 0x002A2419);  // 002A2414 call 0x002BA5C0
+    c.esp = c.esp + 0x38u;  // 002A2419 add esp, 0x38
+    return Ret(c);  // 002A241C ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002A23B0) { decomp::exact::Cvar_Init(ctx); }
 
 DECOMP_FUNC(002979F0) {
     decomp::FS_FreeFileList(decomp::Arg(ctx, 0));
@@ -7188,32 +7301,6 @@ struct Saved {
     explicit Saved(X86Context& c_) : c(c_), ebx(c_.ebx), esi(c_.esi), edi(c_.edi), ebp(c_.ebp) {}
     ~Saved() { c.ebx = ebx, c.esi = esi, c.edi = edi, c.ebp = ebp; }
 };
-
-// the compiler's inline strcmp of eax's text against q's, two bytes a loop, each byte through the low bytes of a and
-// of ecx; eax the result (0, or -1 / 1 by the first differing byte)
-void InlineStrcmp(X86Context& c, uint32_t X86Context::*q, uint32_t X86Context::*a) {
-    for (;;) {
-        uint8_t v = R8_qcommon_cvar(c.eax);
-        Low(c.*a, v);
-        Low(c.ecx, v);
-        if (v != R8_qcommon_cvar(c.*q)) {
-            c.eax = v < R8_qcommon_cvar(c.*q) ? 0xFFFFFFFFu : 1u;
-            return;
-        }
-        if (v == 0) break;
-        v = R8_qcommon_cvar(c.eax + 1);
-        Low(c.*a, v);
-        Low(c.ecx, v);
-        if (v != R8_qcommon_cvar(c.*q + 1)) {
-            c.eax = v < R8_qcommon_cvar(c.*q + 1) ? 0xFFFFFFFFu : 1u;
-            return;
-        }
-        c.eax += 2;
-        c.*q += 2;
-        if (v == 0) break;
-    }
-    c.eax = 0;
-}
 
 // cmd_argv(i) as the game inlines it: "" past the arguments
 uint32_t Argv_qcommon_cvar(uint32_t i) { return i < R(kArgc) ? R(kArgv + i * 4) : kEmpty_qcommon_cvar; }
@@ -7379,25 +7466,6 @@ void Cvar_Get(X86Context& c) {
     c.esp = esp0 + 4;
 }
 
-// Cvar_SetCheatState: every cheat cvar (flag 0x200) whose value is not its reset value set back to it
-void Cvar_SetCheatState(X86Context& c) {
-    Saved saved(c);
-    const uint32_t esp0 = c.esp;
-    c.edi = title_global<uint32_t>(kCvarVars);
-    c.esp = esp0 - 0xC;
-    for (; c.edi != 0; c.edi = R(c.edi + 0x24)) {
-        c.eax = R(c.edi + 0x10);
-        if ((c.eax & 0x200) == 0) continue;
-        c.ebp = R(c.edi + 8);
-        c.esi = R(c.edi + 4);
-        c.eax = c.ebp;
-        InlineStrcmp(c, &X86Context::esi, &X86Context::edx);
-        if (c.eax == 0) continue;
-        c.eax = R(c.edi);
-        Raw_qcommon_cvar(kCvarSet2, {c.eax, c.ebp, 1});
-    }
-    c.esp = esp0 + 4;
-}
 }  // namespace
 
 // the text in ebx
@@ -7406,7 +7474,59 @@ DECOMP_FUNC(00299C80) { decomp::CopyString(ctx); }
 // name, value, flags on the stack
 DECOMP_FUNC(0029C2D0) { decomp::Cvar_Get(ctx); }
 
-DECOMP_FUNC(0029FD60) { decomp::Cvar_SetCheatState(ctx); }
+namespace decomp::exact {
+// Cvar_SetCheatState: every cheat cvar (flag 0x200) whose value is not its reset value set back to it
+static void Cvar_SetCheatState(X86Context& c) {
+    uint32_t ub = 0;
+    Push(c, c.edi);  // 0029FD60 push edi
+    c.edi = R32(0x93FCECu);  // 0029FD61 mov edi, [0x0093FCEC]
+    if (c.edi == 0) goto loc_0029FDC4;  // 0029FD69 jz 0x0029FDC4
+    Push(c, c.ebp);  // 0029FD6B push ebp
+    Push(c, c.esi);  // 0029FD6C push esi
+    c.ecx = c.ecx;  // 0029FD6D lea ecx, [ecx]
+loc_0029FD70:
+    c.eax = R32(c.edi + 0x10u);  // 0029FD70 mov eax, [edi+0x10]
+    if ((((c.eax >> 8) & 0xFF) & 0x2u) == 0) goto loc_0029FDBB;  // 0029FD76 jz 0x0029FDBB
+    c.ebp = R32(c.edi + 0x8u);  // 0029FD78 mov ebp, [edi+0x08]
+    c.esi = R32(c.edi + 0x4u);  // 0029FD7B mov esi, [edi+0x04]
+    c.eax = c.ebp;  // 0029FD7E mov eax, ebp
+loc_0029FD80:
+    SetLow8(c.edx, uint32_t(R8(c.eax)));  // 0029FD80 mov dl, byte ptr [eax]
+    SetLow8(c.ecx, (c.edx & 0xFF));  // 0029FD82 mov cl, dl
+    ub = uint32_t(R8(c.esi));
+    if ((c.edx & 0xFF) != ub) goto loc_0029FDA4;  // 0029FD86 jnz 0x0029FDA4
+    if ((c.ecx & 0xFF) != 0) {  // 0029FD8A jz 0x0029FDA0
+        SetLow8(c.edx, uint32_t(R8(c.eax + 0x1u)));  // 0029FD8C mov dl, byte ptr [eax+0x01]
+        SetLow8(c.ecx, (c.edx & 0xFF));  // 0029FD8F mov cl, dl
+        ub = uint32_t(R8(c.esi + 0x1u));
+        if ((c.edx & 0xFF) != ub) goto loc_0029FDA4;  // 0029FD94 jnz 0x0029FDA4
+        c.eax = c.eax + 0x2u;  // 0029FD96 add eax, 0x02
+        c.esi = c.esi + 0x2u;  // 0029FD99 add esi, 0x02
+        if ((c.ecx & 0xFF) != 0) goto loc_0029FD80;  // 0029FD9E jnz 0x0029FD80
+    }
+    c.eax = 0u;  // 0029FDA0 xor eax, eax
+    goto loc_0029FDA9;  // 0029FDA2 jmp 0x0029FDA9
+loc_0029FDA4:
+    c.eax = (c.edx & 0xFF) < ub ? 0xFFFFFFFFu : 1u;  // sbb eax, eax; sbb eax, 0xFFFFFFFF
+loc_0029FDA9:
+    if (c.eax == 0) goto loc_0029FDBB;  // 0029FDAB jz 0x0029FDBB
+    c.eax = R32(c.edi);  // 0029FDAD mov eax, [edi]
+    Push(c, 0x1u);  // 0029FDAF push 0x01
+    Push(c, c.ebp);  // 0029FDB1 push ebp
+    Push(c, c.eax);  // 0029FDB2 push eax
+    CallAt(c, 0x0029C030, 0x0029FDB8);  // 0029FDB3 call 0x0029C030
+    c.esp = c.esp + 0xCu;  // 0029FDB8 add esp, 0x0C
+loc_0029FDBB:
+    c.edi = R32(c.edi + 0x24u);  // 0029FDBB mov edi, [edi+0x24]
+    if (c.edi != 0) goto loc_0029FD70;  // 0029FDC0 jnz 0x0029FD70
+    c.esi = Pop(c);  // 0029FDC2 pop esi
+    c.ebp = Pop(c);  // 0029FDC3 pop ebp
+loc_0029FDC4:
+    c.edi = Pop(c);  // 0029FDC4 pop edi
+    return Ret(c);  // 0029FDC5 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0029FD60) { decomp::exact::Cvar_SetCheatState(ctx); }
 
 // Cvar_Reset_f: "reset <cvar>" (exactly one argument) sets it back to its reset value (Cvar_Set2 with no value)
 DECOMP_FUNC(0029FCC0) {
@@ -8670,12 +8790,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// Sys_ForceCrash (00293850): 0x12345678 written to address 0, to crash on purpose
-void Sys_ForceCrash(X86Context& c) {
-    W32(0x0u, 0x12345678u);
-    return Ret(c);
-}
-
 // Com_BigFloat (002A97E0): a jump through the float byte order function (_BigFloat, 0x934A58)
 void Com_BigFloat(X86Context& c) {
     return Jump(c, R32(0x934A58u));
@@ -8877,7 +8991,14 @@ loc_002CFB2F:
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00293850) { decomp::Sys_ForceCrash(ctx); }
+namespace decomp::exact {
+// Sys_ForceCrash (00293850): 0x12345678 written to address 0, to crash on purpose
+static void Sys_ForceCrash(X86Context& c) {
+    W32(0x0u, 0x12345678u);  // 00293850 mov dword ptr [0x00000000], 0x12345678
+    return Ret(c);  // 0029385A ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00293850) { decomp::exact::Sys_ForceCrash(ctx); }
 DECOMP_FUNC(002A97E0) { decomp::Com_BigFloat(ctx); }
 DECOMP_FUNC(002CF920) { decomp::Com_LoadMpExe_f(ctx); }
 DECOMP_FUNC(002CFA40) { decomp::Com_Reboot_f(ctx); }

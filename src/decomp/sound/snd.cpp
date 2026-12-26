@@ -719,19 +719,6 @@ uint32_t Snd_SetListenerOrientation(uint32_t forward, uint32_t up) {
     return dirty;
 }
 
-// how many hardware slots' voices (+0xcc) are in a state other than 0 (SndVoice_GetState)
-uint32_t Snd_CountBusyVoices() {
-    StackDepth pushes(12);  // ebx, esi, edi
-    const uint32_t n = Call(0x000C8450, {});
-    uint32_t busy = 0;
-    for (uint32_t i = 0; i < n; i++) {
-        StackDepth arg(4);
-        const uint32_t slot = Call(0x000C8470, {i});
-        if (Call(kVoiceState, {at<uint32_t>(slot, 0xCC)}) != 0) busy++;
-    }
-    return busy;
-}
-
 // a sound menu's (ecx) volume (+0x40) stepped by `step` unless an item is selected (+0x22): clamped to 0..50, or, when
 // in range, its change handler (vtable +0x14) told; the sliders then updated (0x31e3b0). eax as the code leaves it
 uint32_t SoundMenu_Step(uint32_t menu, int32_t step) {
@@ -2612,10 +2599,38 @@ DECOMP_FUNC(000C6640) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00293310) {
-    ctx.eax = decomp::Snd_CountBusyVoices();
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// how many hardware slots' voices (+0xcc) are in a state other than 0 (SndVoice_GetState)
+static void Snd_CountBusyVoices(X86Context& c) {
+    Push(c, c.ebx);  // 00293310 push ebx
+    Push(c, c.esi);  // 00293311 push esi
+    Push(c, c.edi);  // 00293312 push edi
+    CallAt(c, 0x000C8450, 0x00293318);  // 00293313 call 0x000C8450
+    c.edi = c.eax;  // 00293318 mov edi, eax
+    c.ebx = 0u;  // 0029331A xor ebx, ebx
+    c.esi = 0u;  // 0029331C xor esi, esi
+    if (int32_t(c.edi) == 0) goto loc_00293341;  // 00293320 jbe 0x00293341
+loc_00293322:
+    Push(c, c.esi);  // 00293322 push esi
+    CallAt(c, 0x000C8470, 0x00293328);  // 00293323 call 0x000C8470
+    c.eax = R32(c.eax + 0xCCu);  // 00293328 mov eax, [eax+0xCC]
+    Push(c, c.eax);  // 0029332E push eax
+    CallAt(c, 0x000C4400, 0x00293334);  // 0029332F call 0x000C4400
+    c.esp = c.esp + 0x8u;  // 00293334 add esp, 0x08
+    if (c.eax != 0) {  // 00293339 jz 0x0029333C
+        c.ebx = c.ebx + 1u;  // 0029333B inc ebx
+    }
+    c.esi = c.esi + 1u;  // 0029333C inc esi
+    if (c.esi < c.edi) goto loc_00293322;  // 0029333F jb 0x00293322
+loc_00293341:
+    c.edi = Pop(c);  // 00293341 pop edi
+    c.esi = Pop(c);  // 00293342 pop esi
+    c.eax = c.ebx;  // 00293343 mov eax, ebx
+    c.ebx = Pop(c);  // 00293345 pop ebx
+    return Ret(c);  // 00293346 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00293310) { decomp::exact::Snd_CountBusyVoices(ctx); }
 
 // the menu in ecx, one stack argument (unused), ret 4
 DECOMP_FUNC(000129C0) {

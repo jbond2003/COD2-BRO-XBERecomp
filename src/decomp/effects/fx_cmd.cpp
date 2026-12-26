@@ -80,31 +80,6 @@ uint32_t FXCmd_RecordCtor(uint32_t record) {
     return record;
 }
 
-// an effect command queue (esi) constructed: its counts cleared, its 64 records (from +0x920, 0x210 bytes each)
-// constructed (0x23cf0) and its 32 pairs (from +0x8d2c) cleared
-uint32_t FXCmdQueue_Ctor(uint32_t queue) {
-    X86Context& ctx = *t_ctx;
-    StackDepth pushes(12);  // ebx, ebp, edi
-    at<uint32_t>(queue, 0) = 0;
-    at<uint32_t>(queue, 0x804) = 0;
-    at<uint32_t>(queue, 0x910) = 0;
-    for (uint32_t i = 0; i < 0x40; i++) {
-        const uint32_t record = queue + 0x920 + i * 0x210;
-        CallRegs(0x00023CF0, {{&X86Context::ecx, record}, {&X86Context::edi, record}, {&X86Context::ebx, 0x40 - i},
-                              {&X86Context::ebp, 0}},
-                 {});
-    }
-    at<uint32_t>(queue, 0x8D20) = 0;
-    at<uint32_t>(queue, 0x8D28) = 0;
-    for (uint32_t i = 0; i < 0x20; i++) {
-        at<uint32_t>(queue, 0x8D2C + i * 8) = 0;
-        at<uint32_t>(queue, 0x8D30 + i * 8) = 0;
-    }
-    at<uint32_t>(queue, 0x8D24) = 0;
-    ctx.ecx = 0;
-    return queue;
-}
-
 uint32_t FX_CallComponentsById(uint32_t list, uint32_t id, uint32_t slot, uint32_t a, uint32_t b, bool two);
 }  // namespace
 
@@ -129,10 +104,47 @@ DECOMP_FUNC(00023CF0) {
 }
 
 // the queue in esi; the queue in eax
-DECOMP_FUNC(0029FBD0) {
-    ctx.eax = decomp::FXCmdQueue_Ctor(ctx.esi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// an effect command queue (esi) constructed: its counts cleared, its 64 records (from +0x920, 0x210 bytes each)
+// constructed (0x23cf0) and its 32 pairs (from +0x8d2c) cleared
+static void FXCmdQueue_Ctor(X86Context& c) {
+    Push(c, c.ebx);  // 0029FBD0 push ebx
+    Push(c, c.ebp);  // 0029FBD1 push ebp
+    c.ebp = 0u;  // 0029FBD2 xor ebp, ebp
+    W32(c.esi, c.ebp);  // 0029FBD4 mov [esi], ebp
+    Push(c, c.edi);  // 0029FBD6 push edi
+    W32(c.esi + 0x804u, c.ebp);  // 0029FBD7 mov [esi+0x804], ebp
+    W32(c.esi + 0x910u, c.ebp);  // 0029FBDD mov [esi+0x910], ebp
+    c.edi = c.esi + 0x920u;  // 0029FBE3 lea edi, [esi+0x920]
+    c.ebx = 0x40u;  // 0029FBE9 mov ebx, 0x40
+    c.edi = c.edi;  // 0029FBEE mov edi, edi
+loc_0029FBF0:
+    c.ecx = c.edi;  // 0029FBF0 mov ecx, edi
+    CallAt(c, 0x00023CF0, 0x0029FBF7);  // 0029FBF2 call 0x00023CF0
+    c.edi = c.edi + 0x210u;  // 0029FBF7 add edi, 0x210
+    c.ebx = c.ebx - 1u;  // 0029FBFD dec ebx
+    if (c.ebx != 0) goto loc_0029FBF0;  // 0029FBFE jnz 0x0029FBF0
+    W32(c.esi + 0x8D20u, c.ebp);  // 0029FC00 mov [esi+0x8D20], ebp
+    W32(c.esi + 0x8D28u, c.ebp);  // 0029FC06 mov [esi+0x8D28], ebp
+    c.eax = c.esi + 0x8D2Cu;  // 0029FC0C lea eax, [esi+0x8D2C]
+    c.ecx = 0x20u;  // 0029FC12 mov ecx, 0x20
+loc_0029FC17:
+    W32(c.eax, c.ebp);  // 0029FC17 mov [eax], ebp
+    W32(c.eax + 0x4u, c.ebp);  // 0029FC19 mov [eax+0x04], ebp
+    c.eax = c.eax + 0x8u;  // 0029FC1C add eax, 0x08
+    c.ecx = c.ecx - 1u;  // 0029FC1F dec ecx
+    if (c.ecx != 0) goto loc_0029FC17;  // 0029FC20 jnz 0x0029FC17
+    c.edi = Pop(c);  // 0029FC22 pop edi
+    W32(c.esi + 0x8D24u, c.ebp);  // 0029FC23 mov [esi+0x8D24], ebp
+    c.ebp = Pop(c);  // 0029FC29 pop ebp
+    c.eax = c.esi;  // 0029FC2A mov eax, esi
+    c.ebx = Pop(c);  // 0029FC2C pop ebx
+    return Ret(c);  // 0029FC2D ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0029FBD0) { decomp::exact::FXCmdQueue_Ctor(ctx); }
 
 // the command in ebx, the one copied on the stack (ret 4); the command in eax
 namespace decomp::exact {

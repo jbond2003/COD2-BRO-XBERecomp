@@ -3192,41 +3192,6 @@ constexpr uint32_t kStreamSmallHeap = 0x0095F628;    // the small heap a free bl
 constexpr uint32_t kSmallHeapAlloc = 0x00044850;     // SmallHeap_Alloc(ecx; size, flags)
 constexpr uint32_t kHeapInit = 0x00042470;           // Heap_Init(heap, start, end, next)
 
-// Stream_Alloc: size bytes (in ebx) under tag 0x1000 from the default heap (made current for it); when there is no
-// room, the message formatted (on the game's frame) and the heap break; 0 for 0 bytes
-uint32_t Stream_Alloc(X86Context& c, uint32_t size) {
-    if (size == 0) return 0;
-    const uint32_t esp0 = c.esp;
-    c.esp = esp0 - 0x88;  // sub esp, 0x80; push esi; push edi
-    const uint32_t old = CallScratch(kHeapSelectByIndex, {}, {0});
-    const uint32_t block = CallScratch(kHeapMallocTagged, {}, {0x1000, size});
-    CallScratch(kHeapSetCurrent, {}, {old});
-    if (block == 0) {
-        c.eax = esp0 - 0x80;
-        CallScratch(kSprintf, {}, {esp0 - 0x80, kAllocFailedFormat, size});
-        CallScratch(kHeapBreak, {}, {});
-    }
-    c.esp = esp0;
-    return block;
-}
-
-// Stream_AddFreeBlock: a free block (start in eax, size on the stack) of more than 0x2000 bytes made a heap of the
-// memory context (in esi) while it has fewer than 11: its record from the small heap, its region aligned to 32 bytes
-// at the start; 0 back
-void Stream_AddFreeBlock(X86Context& c, uint32_t mc, uint32_t start, uint32_t size) {
-    c.eax = 0;
-    if (size <= 0x2000 || int32_t(at<uint32_t>(mc, 0x8C)) >= 0x0B) return;
-    const uint32_t heap = CallScratch(kSmallHeapAlloc, {{&X86Context::ecx, title_global<uint32_t>(kStreamSmallHeap)}},
-                                      {0x494, 0});
-    c.eax = start + size;
-    CallScratch(kHeapInit, {}, {heap, (start + 0x1F) & ~0x1Fu, start + size, 0});
-    c.eax = at<uint32_t>(mc, 0x8C);
-    if (int32_t(c.eax) < 0x0C) {
-        at<uint32_t>(mc, 0x90 + c.eax * 4) = heap;
-        at<uint32_t>(mc, 0x8C)++;
-    }
-    c.eax = 0;
-}
 }  // namespace
 
 // StreamMem_CountFree: the stream memory's use (edx: the two bit sets +0 and +8, the slot count +0x10) as four floats
@@ -3367,16 +3332,93 @@ void StreamMem_MoveSlots(X86Context& c, uint32_t src, uint32_t dst, uint32_t n, 
 }  // namespace
 
 // the size in ebx
-DECOMP_FUNC(0028BEB0) {
-    ctx.eax = decomp::Stream_Alloc(ctx, ctx.ebx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// Stream_Alloc: size bytes (in ebx) under tag 0x1000 from the default heap (made current for it); when there is no
+// room, the message formatted (on the game's frame) and the heap break; 0 for 0 bytes
+static void Stream_Alloc(X86Context& c) {
+    c.esp = c.esp - 0x80u;  // 0028BEB0 sub esp, 0x80
+    if (c.ebx == 0) {  // 0028BEB8 jnz 0x0028BEC3
+        c.eax = 0u;  // 0028BEBA xor eax, eax
+        c.esp = c.esp + 0x80u;  // 0028BEBC add esp, 0x80
+        return Ret(c);  // 0028BEC2 ret
+    }
+    Push(c, c.esi);  // 0028BEC3 push esi
+    Push(c, c.edi);  // 0028BEC4 push edi
+    Push(c, 0x0u);  // 0028BEC5 push 0x00
+    CallAt(c, 0x00042AC0, 0x0028BECC);  // 0028BEC7 call 0x00042AC0
+    Push(c, c.ebx);  // 0028BECC push ebx
+    Push(c, 0x1000u);  // 0028BECD push 0x1000
+    c.edi = c.eax;  // 0028BED2 mov edi, eax
+    CallAt(c, 0x00042C50, 0x0028BED9);  // 0028BED4 call 0x00042C50
+    Push(c, c.edi);  // 0028BED9 push edi
+    c.esi = c.eax;  // 0028BEDA mov esi, eax
+    CallAt(c, 0x00042CA0, 0x0028BEE1);  // 0028BEDC call 0x00042CA0
+    c.esp = c.esp + 0x10u;  // 0028BEE1 add esp, 0x10
+    if (c.esi == 0) {  // 0028BEE6 jnz 0x0028BF00
+        Push(c, c.ebx);  // 0028BEE8 push ebx
+        c.eax = c.esp + 0xCu;  // 0028BEE9 lea eax, [esp+0x0C]
+        Push(c, 0x83844Cu);  // 0028BEED push 0x83844C
+        Push(c, c.eax);  // 0028BEF2 push eax
+        CallAt(c, 0x001EE901, 0x0028BEF8);  // 0028BEF3 call 0x001EE901
+        c.esp = c.esp + 0xCu;  // 0028BEF8 add esp, 0x0C
+        CallAt(c, 0x00042460, 0x0028BF00);  // 0028BEFB call 0x00042460
+    }
+    c.edi = Pop(c);  // 0028BF00 pop edi
+    c.eax = c.esi;  // 0028BF01 mov eax, esi
+    c.esi = Pop(c);  // 0028BF03 pop esi
+    c.esp = c.esp + 0x80u;  // 0028BF04 add esp, 0x80
+    return Ret(c);  // 0028BF0A ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0028BEB0) { decomp::exact::Stream_Alloc(ctx); }
 
 // the memory context in esi, the block's start in eax, its size on the stack (removed by the function)
-DECOMP_FUNC(0028C1C0) {
-    decomp::Stream_AddFreeBlock(ctx, ctx.esi, ctx.eax, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
+namespace decomp::exact {
+// Stream_AddFreeBlock: a free block (start in eax, size on the stack) of more than 0x2000 bytes made a heap of the
+// memory context (in esi) while it has fewer than 11: its record from the small heap, its region aligned to 32 bytes
+// at the start; 0 back
+static void Stream_AddFreeBlock(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebx);  // 0028C1C0 push ebx
+    Push(c, c.ebp);  // 0028C1C1 push ebp
+    c.ebp = R32(c.esp + 0xCu);  // 0028C1C2 mov ebp, [esp+0x0C]
+    ua = c.ebp; ub = 0x2000u;
+    c.ebx = c.eax;  // 0028C1CC mov ebx, eax
+    if (ua <= ub) goto loc_0028C224;  // 0028C1CE jbe 0x0028C224
+    if (int32_t(R32(c.esi + 0x8Cu)) >= int32_t(0xBu)) goto loc_0028C224;  // 0028C1D7 jnl 0x0028C224
+    c.ecx = R32(0x95F628u);  // 0028C1D9 mov ecx, [0x0095F628]
+    Push(c, c.edi);  // 0028C1DF push edi
+    Push(c, 0x0u);  // 0028C1E0 push 0x00
+    Push(c, 0x494u);  // 0028C1E2 push 0x494
+    CallAt(c, 0x00044850, 0x0028C1EC);  // 0028C1E7 call 0x00044850
+    c.edi = c.eax;  // 0028C1EC mov edi, eax
+    c.eax = c.ebx + c.ebp * 1;  // 0028C1EE lea eax, [ebx+ebp*1]
+    Push(c, 0x0u);  // 0028C1F1 push 0x00
+    Push(c, c.eax);  // 0028C1F3 push eax
+    c.ebx = c.ebx + 0x1Fu;  // 0028C1F4 add ebx, 0x1F
+    c.ebx = c.ebx & 0xFFFFFFE0u;  // 0028C1F7 and ebx, 0xFFFFFFE0
+    Push(c, c.ebx);  // 0028C1FA push ebx
+    Push(c, c.edi);  // 0028C1FB push edi
+    CallAt(c, 0x00042470, 0x0028C201);  // 0028C1FC call 0x00042470
+    c.eax = R32(c.esi + 0x8Cu);  // 0028C201 mov eax, [esi+0x8C]
+    c.esp = c.esp + 0x10u;  // 0028C207 add esp, 0x10
+    if (int32_t(c.eax) < int32_t(0xCu)) {  // 0028C20D jnl 0x0028C21C
+        W32(c.esi + c.eax * 4 + 0x90u, c.edi);  // 0028C20F mov [esi+eax*4+0x90], edi
+        W32(c.esi + 0x8Cu, R32(c.esi + 0x8Cu) + 1u);  // 0028C216 inc [esi+0x8C]
+    }
+    c.edi = Pop(c);  // 0028C21C pop edi
+    c.ebp = Pop(c);  // 0028C21D pop ebp
+    c.eax = 0u;  // 0028C21E xor eax, eax
+    c.ebx = Pop(c);  // 0028C220 pop ebx
+    return Ret(c, 0x4);  // 0028C221 ret 0x04
+loc_0028C224:
+    c.ebp = Pop(c);  // 0028C224 pop ebp
+    c.eax = 0u;  // 0028C225 xor eax, eax
+    c.ebx = Pop(c);  // 0028C227 pop ebx
+    return Ret(c, 0x4);  // 0028C228 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0028C1C0) { decomp::exact::Stream_AddFreeBlock(ctx); }
 
 // the memory in edx; out on the stack, removed by the function
 DECOMP_FUNC(0028D150) {

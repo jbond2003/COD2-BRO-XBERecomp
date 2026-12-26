@@ -2092,23 +2092,6 @@ uint32_t FxShakeRumbleComponent_Stop(uint32_t component) {
     return rumble;
 }
 
-// whether a component's (ecx) owner is gone: its owner (+0x2c) not in use (+0xc), else when it follows its owner
-// (bit 1 of +0x2a) FxComponent_OwnerGone (0x29b0b0); the answer in al, the rest of eax as the game leaves it
-uint32_t FxComponentB_IsOwnerGone(uint32_t component) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t owner = at<uint32_t>(component, 0x2C);
-    const uint8_t used = at<uint8_t>(owner, 0xC);
-    if (used == 0) {
-        ctx.edx = (ctx.edx & ~0xFFu) | used;
-        return (owner & ~0xFFu) | 1;
-    }
-    const uint8_t follows = uint8_t(at<uint8_t>(component, 0x2A) >> 1);
-    ctx.edx = (ctx.edx & ~0xFFu) | follows;
-    if ((follows & 1) == 0) return owner & ~0xFFu;
-    const uint32_t r = CallRegs(0x0029B0B0, {{&X86Context::eax, owner}, {&X86Context::edx, ctx.edx}}, {});
-    return (r & ~0xFFu) | ((r & 0xFF) != 0 ? 1 : 0);
-}
-
 // an item freed back to a memory pool (ecx): its slot (from the base +0x18, size +0x14) pushed on the free list
 // (+0x20, the entries +0x1c of 8 bytes), the use count (+4) down; eax the slot
 uint32_t apsMemoryPool_Free(uint32_t pool, uint32_t item) {
@@ -2356,24 +2339,6 @@ uint32_t FX_IsEffectActive(uint32_t list, uint32_t id) {
     return count & ~0xFFu;
 }
 
-// an effect played along a direction (eax): an axis built from it (0x29a430: edi the direction, esi and ebx the
-// other two rows) and the effect played with it (0x23d5a0: eax the axis, ecx the second argument, the first on
-// the stack)
-uint32_t FX_PlayEffectAlongDir(uint32_t dir, uint32_t effect, uint32_t where) {
-    const uint32_t entry = t_ctx->esp;
-    StackDepth frame(0x30);  // 0x24 of locals, ebx, esi, edi
-    const uint32_t axis = entry - 0x24;
-    title_global<uint32_t>(entry - 0xC) = at<uint32_t>(dir, 0);
-    title_global<uint32_t>(entry - 8) = at<uint32_t>(dir, 4);
-    title_global<uint32_t>(entry - 4) = at<uint32_t>(dir, 8);
-    CallRegs(0x0029A430, {{&X86Context::eax, dir}, {&X86Context::ebx, entry - 0x18}, {&X86Context::esi, axis},
-                          {&X86Context::edi, entry - 0xC}},
-             {});
-    return CallRegs(0x0023D5A0, {{&X86Context::eax, axis}, {&X86Context::ecx, where}, {&X86Context::ebx, entry - 0x18},
-                                 {&X86Context::esi, axis}, {&X86Context::edi, entry - 0xC}},
-                    {effect});
-}
-
 // a system (esi) run ahead by `time` (its age +0x40 set back first) in steps of 0x83066c through 0x94c60; ecx
 // left with the last step's time (the slot it was pushed from), eax, xmm0 and xmm1 as the game leaves them
 void FxSystem_Prewarm(uint32_t system, float time) {
@@ -2463,23 +2428,6 @@ void FxBox_Sphere(uint32_t box, uint32_t out) {
     ctx.eax = out;
     ctx.esp = entry;
     ctx.ebp = ebp;
-}
-
-// whether every component of an effect (ebx: count, then the components) is finished (their table's +0x28); the
-// answer in al, eax's other bits as the game leaves them
-uint32_t FX_EffectComponentsFinished(uint32_t list) {
-    StackDepth pushes(8);  // esi, edi
-    uint32_t eax = at<uint32_t>(list, 0);
-    for (uint32_t i = 0; i < at<uint32_t>(list, 0); i++) {
-        const uint32_t component = at<uint32_t>(list, 4 + i * 4);
-        const uint32_t table = at<uint32_t>(component, 0);
-        const uint32_t r = CallRegs(at<uint32_t>(table, 0x28), {{&X86Context::eax, table}, {&X86Context::ecx, component},
-                                                                {&X86Context::esi, i}, {&X86Context::edi, list + 4 + i * 4}},
-                                    {});
-        if ((r & 0xFF) == 0) return r & ~0xFFu;
-        eax = at<uint32_t>(list, 0);
-    }
-    return (eax & ~0xFFu) | 1;
 }
 
 // a component's (ecx) entity's origin (+0x140, four dwords) into out (eax); with no entity, from address 0x140
@@ -2695,32 +2643,6 @@ uint32_t apsActionRandomSpawn_Count(uint32_t action, uint32_t data, uint32_t dat
     ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
     at<float>(data, 0x80) = left;
     return count;
-}
-
-// a sound component's (esi) destructor: its sound (+0x64, a handle of the table 0x962860) stopped (0x2c3400, edi
-// the sound) while it is still live, the base class's table (0x837624) set and its +4 cleared
-void FxSoundComponent_Dtor(uint32_t component) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t handle = at<uint32_t>(component, 0x64);
-    const uint32_t slot = handle & 0xFFF;
-    at<uint32_t>(component, 0) = 0x00837674;
-    ctx.eax = slot;
-    ctx.ecx = handle;
-    if (slot < 0x200) {
-        StackDepth push_edi(4);
-        ctx.edx = handle >> 12;
-        if (ctx.edx == title_global<uint32_t>(0x00962864 + slot * 8) && title_global<uint32_t>(0x00962860 + slot * 8) != 0) {
-            const uint32_t sound = title_global<uint32_t>(0x00962860 + slot * 8);  // the same lookup again
-            ctx.eax = CallRegs(0x002C3400, {{&X86Context::eax, slot}, {&X86Context::ecx, handle >> 12},
-                                            {&X86Context::edx, title_global<uint32_t>(0x00962864 + slot * 8)},
-                                            {&X86Context::edi, sound}},
-                               {});
-        } else if (ctx.edx == title_global<uint32_t>(0x00962864 + slot * 8)) {
-            ctx.eax = 0;
-        }
-    }
-    at<uint32_t>(component, 0) = 0x00837624;
-    at<uint32_t>(component, 4) = 0;
 }
 
 // the component freed to its pool (0x44910 on 0x95f5cc) when asked (bit 0 of the flags)
@@ -4143,41 +4065,6 @@ uint32_t FxComponent_GetPosition(uint32_t component, uint32_t out) {
     return out;
 }
 
-// the live effects (0x988804) rebuilt from the effect handles (0x988ce8, count 0x988cf0): emptied (0x13970), then
-// every handle with a system (+4) pushed (0x138c0, through a local) and the list sorted (0x238390 over 0..count-1);
-// the redo flag 0x95f6e8 cleared, eax what it was
-uint32_t FX_SortEffects() {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    kernel::W32(entry - 4, ctx.ecx);
-    kernel::W32(entry - 8, ctx.ebx);
-    kernel::W32(entry - 12, ctx.ebp);
-    kernel::W32(entry - 16, ctx.esi);
-    kernel::W32(entry - 20, ctx.edi);
-    {
-        StackDepth pushes(20);  // ecx (the local), ebx, ebp, esi, edi
-        const uint32_t begin = title_global<uint32_t>(0x00988CE8);
-        const uint32_t end = begin + title_global<uint32_t>(0x00988CF0) * 4;
-        CallRegs(0x00013970, {{&X86Context::ebx, 0}, {&X86Context::esi, 0x00988804}, {&X86Context::edi, begin},
-                              {&X86Context::ebp, end}},
-                 {});
-        for (uint32_t p = begin; p != end; p += 4) {
-            const uint32_t handle = at<uint32_t>(p, 0);
-            kernel::W32(entry - 4, handle);
-            if (handle == 0 || at<uint32_t>(handle, 4) == 0) continue;
-            CallRegs(0x000138C0, {{&X86Context::eax, handle}, {&X86Context::ecx, entry - 4}, {&X86Context::ebx, 0},
-                                  {&X86Context::esi, 0x00988804}, {&X86Context::edi, p}, {&X86Context::ebp, end}},
-                     {entry - 4});
-        }
-    }
-    StackDepth local(4);
-    const uint32_t n = title_global<uint32_t>(0x0098880C);
-    if (n != 0) CallRegs(0x00238390, {{&X86Context::eax, n - 1}}, {0, n - 1});
-    const uint32_t redo = title_global<uint32_t>(0x0095F6E8);
-    if (redo != 0) title_global<uint32_t>(0x0095F6E8) = 0;
-    return redo;
-}
-
 // a system's (ecx) sort key (+0x50): the nearest of its emitters' depths (+0xb8, from 0x7c5004) truncated and held
 // to 0..0xffffff in the low bits, its definition's priority (+0x68, made positive) in the top seven, and bit 24 set
 // unless the system has flag 2 of +0x4e
@@ -4630,107 +4517,6 @@ void apsActionRandomFadeInOut_Apply(uint32_t action, uint32_t begin, uint32_t en
         ctx.ecx = c + stride;
     }
     ctx.edx = end;
-}
-
-// a shake/rumble component's (esi) falloff for the player (0x95f534 → +4, its origin +0x140): 1 inside its near
-// distance (+0x44) and when it has no live entity (handle +0xc) or no proper range, falling to 0 at its far
-// distance (+0x48), and 0 beyond (both compared with the squared distance); the result in xmm0
-void FxShakeRumble_GetFalloff(uint32_t component) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp, saved_ebp = ctx.ebp;
-    kernel::W32(entry - 4, saved_ebp);
-    const uint32_t A = (entry - 4) & ~15u;
-    X86Xmm& x0 = ctx.xmm[0];
-    const float one = g(0x0083EB20);
-    auto full = [&] {
-        x0.f[0] = one;
-        x0.u[1] = x0.u[2] = x0.u[3] = 0;
-    };
-    const uint32_t handle = at<uint32_t>(component, 0xC);
-    const uint32_t slot = handle & 0xFFF;
-    ctx.eax = slot;
-    ctx.ecx = handle;
-    if (int32_t(slot) >= 0x540) return full();
-    ctx.edx = title_global<uint32_t>(0x0097A96C + slot * 8);
-    ctx.ecx = handle >> 12;
-    if (handle >> 12 != ctx.edx) return full();
-    ctx.ecx = title_global<uint32_t>(0x0097A968 + slot * 8);
-    if (ctx.ecx == 0) return full();
-    const float near = at<float>(component, 0x44);
-    x0.u[0] = x0.u[1] = x0.u[2] = x0.u[3] = 0;
-    if (!(near > 0.0f)) return full();
-    if (!(at<float>(component, 0x48) > near)) return full();
-    ctx.ebp = entry - 4;
-    ctx.esp = A - 0x10;
-    const uint32_t pos = CallRegs(0x0029AF30, {{&X86Context::eax, A - 0x10}, {&X86Context::ecx, component},
-                                              {&X86Context::edx, ctx.edx}},
-                                  {});
-    ctx.esp = entry;
-    ctx.ebp = saved_ebp;
-    X86Xmm sq;
-    const uint32_t player = at<uint32_t>(title_global<uint32_t>(0x0095F534), 4);
-    for (uint32_t i = 0; i < 4; i++) {
-        float d = at<float>(player, 0x140 + i * 4);
-        d = d - at<float>(pos, i * 4);
-        d = d * d;
-        sq.f[i] = d;
-    }
-    float s = sq.f[0];
-    s = s + sq.f[1];
-    s = s + sq.f[2];
-    sq.f[0] = s;
-    for (uint32_t i = 0; i < 4; i++) at<float>(A - 0x10, i * 4) = sq.f[i];
-    ctx.eax = title_global<uint32_t>(0x0095F534);
-    ctx.ecx = player;
-    if (at<float>(component, 0x44) > s) return full();
-    const float far = at<float>(component, 0x48);
-    if (!(far > s)) return;  // xmm0 as the position call left it (0)
-    s = s - at<float>(component, 0x44);
-    float range = far;
-    range = range - at<float>(component, 0x44);
-    s = s / range;
-    float v = one;
-    v = v - s;
-    x0.f[0] = v;
-    x0.u[1] = x0.u[2] = x0.u[3] = 0;
-}
-
-// an effect played with an axis (eax, three rows) at an origin (ecx): the rows and the origin made a 4x4 matrix in
-// a 16-byte aligned local (each row's first value again in its fourth lane), then 0x23c040(effect, matrix, 0, 0,
-// -1, 0); eax what that leaves
-uint32_t FX_PlayEffectWithAxis(uint32_t effect, uint32_t axis, uint32_t origin) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp, saved_ebp = ctx.ebp;
-    kernel::W32(entry - 4, saved_ebp);
-    const uint32_t A = (entry - 4) & ~15u;
-    const uint32_t matrix = A - 0x40;
-    auto row = [&](uint32_t from, uint32_t to) {
-        const uint32_t a = at<uint32_t>(from, 0), b = at<uint32_t>(from, 4), c = at<uint32_t>(from, 8);
-        kernel::W32(A - 0x44, a);
-        kernel::W32(A - 0x48, c);
-        kernel::W32(A - 0x4C, b);
-        kernel::W32(A - 0x50, a);
-        kernel::W32(to, a);
-        kernel::W32(to + 4, b);
-        kernel::W32(to + 8, c);
-        kernel::W32(to + 12, a);
-    };
-    row(axis, A - 0x40);
-    row(axis + 0xC, A - 0x30);
-    row(axis + 0x18, A - 0x20);
-    row(origin, A - 0x10);
-    for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].u[i] = kernel::R32(A - 0x10 + i * 4);
-    ctx.xmm[1].u[0] = at<uint32_t>(origin, 8);
-    ctx.xmm[1].u[1] = ctx.xmm[1].u[2] = ctx.xmm[1].u[3] = 0;
-    ctx.xmm[2].u[0] = at<uint32_t>(origin, 4);
-    ctx.xmm[2].u[1] = ctx.xmm[2].u[2] = ctx.xmm[2].u[3] = 0;
-    ctx.ebp = entry - 4;
-    ctx.esp = A - 0x50;
-    const uint32_t r = CallRegs(0x0023C040, {{&X86Context::eax, matrix}, {&X86Context::ecx, effect}},
-                                {effect, matrix, 0, 0, 0xFFFFFFFF, 0});
-    ctx.esp = entry;
-    ctx.ebp = saved_ebp;
-    return r;
 }
 
 // every effect on an entity let go: its effect handles (0x988ce8 whose +0x18 is the entity) released (0x29560),
@@ -5388,10 +5174,28 @@ DECOMP_FUNC(0029AE90) {
 }
 
 // the component in ecx; the answer in al
-DECOMP_FUNC(0029D620) {
-    ctx.eax = decomp::FxComponentB_IsOwnerGone(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// whether a component's (ecx) owner is gone: its owner (+0x2c) not in use (+0xc), else when it follows its owner
+// (bit 1 of +0x2a) FxComponent_OwnerGone (0x29b0b0); the answer in al, the rest of eax as the game leaves it
+static void FxComponentB_IsOwnerGone(X86Context& c) {
+    c.eax = R32(c.ecx + 0x2Cu);  // 0029D620 mov eax, [ecx+0x2C]
+    SetLow8(c.edx, uint32_t(R8(c.eax + 0xCu)));  // 0029D623 mov dl, byte ptr [eax+0x0C]
+    if ((c.edx & 0xFF) == 0) {  // 0029D628 jnz 0x0029D62D
+        SetLow8(c.eax, 0x1u);  // 0029D62A mov al, 0x01
+        return Ret(c);  // 0029D62C ret
+    }
+    SetLow8(c.edx, uint32_t(R8(c.ecx + 0x2Au)));  // 0029D62D mov dl, byte ptr [ecx+0x2A]
+    SetLow8(c.edx, (c.edx & 0xFF) >> 1u);  // 0029D630 shr dl, 0x01
+    if (((c.edx & 0xFF) & 0x1u) == 0) {  // 0029D635 jnz 0x0029D63A
+        SetLow8(c.eax, 0u);  // 0029D637 xor al, al
+        return Ret(c);  // 0029D639 ret
+    }
+    CallAt(c, 0x0029B0B0, 0x0029D63F);  // 0029D63A call 0x0029B0B0
+    SetLow8(c.eax, ((c.eax & 0xFF) != 0) ? 1u : 0u);  // 0029D641 setnz al
+    return Ret(c);  // 0029D644 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0029D620) { decomp::exact::FxComponentB_IsOwnerGone(ctx); }
 
 // the pool in ecx, the item on the stack (ret 4)
 DECOMP_FUNC(0009B770) {
@@ -5491,10 +5295,39 @@ DECOMP_FUNC(00299150) {
 }
 
 // the direction in eax, the effect and where on the stack
-DECOMP_FUNC(0023E620) {
-    ctx.eax = decomp::FX_PlayEffectAlongDir(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// an effect played along a direction (eax): an axis built from it (0x29a430: edi the direction, esi and ebx the
+// other two rows) and the effect played with it (0x23d5a0: eax the axis, ecx the second argument, the first on
+// the stack)
+static void FX_PlayEffectAlongDir(X86Context& c) {
+    c.esp = c.esp - 0x24u;  // 0023E620 sub esp, 0x24
+    LoadSS(c, 0, R32(c.eax));  // 0023E623 movss xmm0, dword ptr [eax]
+    Push(c, c.ebx);  // 0023E627 push ebx
+    W32(c.esp + 0x1Cu, c.xmm[0].u[0]);  // 0023E628 movss [esp+0x1C], xmm0
+    LoadSS(c, 0, R32(c.eax + 0x4u));  // 0023E62E movss xmm0, dword ptr [eax+0x04]
+    Push(c, c.esi);  // 0023E633 push esi
+    Push(c, c.edi);  // 0023E634 push edi
+    W32(c.esp + 0x28u, c.xmm[0].u[0]);  // 0023E635 movss [esp+0x28], xmm0
+    LoadSS(c, 0, R32(c.eax + 0x8u));  // 0023E63B movss xmm0, dword ptr [eax+0x08]
+    c.ebx = c.esp + 0x18u;  // 0023E640 lea ebx, [esp+0x18]
+    c.esi = c.esp + 0xCu;  // 0023E644 lea esi, [esp+0x0C]
+    c.edi = c.esp + 0x24u;  // 0023E648 lea edi, [esp+0x24]
+    W32(c.esp + 0x2Cu, c.xmm[0].u[0]);  // 0023E64C movss [esp+0x2C], xmm0
+    CallAt(c, 0x0029A430, 0x0023E657);  // 0023E652 call 0x0029A430
+    c.eax = R32(c.esp + 0x34u);  // 0023E657 mov eax, [esp+0x34]
+    c.ecx = R32(c.esp + 0x38u);  // 0023E65B mov ecx, [esp+0x38]
+    Push(c, c.eax);  // 0023E65F push eax
+    c.eax = c.esi;  // 0023E660 mov eax, esi
+    CallAt(c, 0x0023D5A0, 0x0023E667);  // 0023E662 call 0x0023D5A0
+    c.esp = c.esp + 0x4u;  // 0023E667 add esp, 0x04
+    c.edi = Pop(c);  // 0023E66A pop edi
+    c.esi = Pop(c);  // 0023E66B pop esi
+    c.ebx = Pop(c);  // 0023E66C pop ebx
+    c.esp = c.esp + 0x24u;  // 0023E66D add esp, 0x24
+    return Ret(c);  // 0023E670 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0023E620) { decomp::exact::FX_PlayEffectAlongDir(ctx); }
 
 // the system in esi, the time on the stack (ret 4)
 DECOMP_FUNC(000240B0) {
@@ -5554,10 +5387,41 @@ loc_0009CA1E:
 DECOMP_FUNC(0009C9E0) { decomp::exact::apsElementList_SpawnDeathEffect(ctx); }
 
 // the components in ebx; the answer in al
-DECOMP_FUNC(00293410) {
-    ctx.eax = decomp::FX_EffectComponentsFinished(ctx.ebx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// whether every component of an effect (ebx: count, then the components) is finished (their table's +0x28); the
+// answer in al, eax's other bits as the game leaves them
+static void FX_EffectComponentsFinished(X86Context& c) {
+    uint32_t ua = 0;
+    c.eax = R32(c.ebx);  // 00293410 mov eax, [ebx]
+    Push(c, c.esi);  // 00293412 push esi
+    c.esi = 0u;  // 00293413 xor esi, esi
+    ua = c.eax;
+    Push(c, c.edi);  // 00293417 push edi
+    if (int32_t(ua) == 0) goto loc_00293435;  // 00293418 jbe 0x00293435
+    c.edi = c.ebx + 0x4u;  // 0029341A lea edi, [ebx+0x04]
+    c.ecx = c.ecx;  // 0029341D lea ecx, [ecx]
+loc_00293420:
+    c.ecx = R32(c.edi);  // 00293420 mov ecx, [edi]
+    c.eax = R32(c.ecx);  // 00293422 mov eax, [ecx]
+    CallAt(c, R32(c.eax + 0x28u), 0x00293427);  // 00293424 call [eax+0x28]
+    if ((c.eax & 0xFF) == 0) goto loc_0029343A;  // 00293429 jz 0x0029343A
+    c.eax = R32(c.ebx);  // 0029342B mov eax, [ebx]
+    c.esi = c.esi + 1u;  // 0029342D inc esi
+    c.edi = c.edi + 0x4u;  // 0029342E add edi, 0x04
+    if (c.esi < c.eax) goto loc_00293420;  // 00293433 jb 0x00293420
+loc_00293435:
+    c.edi = Pop(c);  // 00293435 pop edi
+    SetLow8(c.eax, 0x1u);  // 00293436 mov al, 0x01
+    c.esi = Pop(c);  // 00293438 pop esi
+    return Ret(c);  // 00293439 ret
+loc_0029343A:
+    c.edi = Pop(c);  // 0029343A pop edi
+    SetLow8(c.eax, 0u);  // 0029343B xor al, al
+    c.esi = Pop(c);  // 0029343D pop esi
+    return Ret(c);  // 0029343E ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00293410) { decomp::exact::FX_EffectComponentsFinished(ctx); }
 
 // the component in ecx, out in eax
 DECOMP_FUNC(0029AF30) {
@@ -5714,10 +5578,43 @@ DECOMP_FUNC(000A0EC0) {
 }
 
 // the component in esi
-DECOMP_FUNC(0029EE30) {
-    decomp::FxSoundComponent_Dtor(ctx.esi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// a sound component's (esi) destructor: its sound (+0x64, a handle of the table 0x962860) stopped (0x2c3400, edi
+// the sound) while it is still live, the base class's table (0x837624) set and its +4 cleared
+static void FxSoundComponent_Dtor(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.ecx = R32(c.esi + 0x64u);  // 0029EE30 mov ecx, [esi+0x64]
+    c.eax = c.ecx;  // 0029EE33 mov eax, ecx
+    c.eax = c.eax & 0xFFFu;  // 0029EE35 and eax, 0xFFF
+    ua = c.eax; ub = 0x200u;
+    W32(c.esi, 0x837674u);  // 0029EE3F mov dword ptr [esi], 0x837674
+    if (int32_t(ua) >= int32_t(ub)) goto loc_0029EE8E;  // 0029EE45 jnl 0x0029EE8E
+    c.edx = c.ecx;  // 0029EE47 mov edx, ecx
+    Push(c, c.edi);  // 0029EE49 push edi
+    c.edi = R32(c.eax * 8 + 0x962864u);  // 0029EE4A mov edi, [eax*8+0x962864]
+    c.edx = c.edx >> 12u;  // 0029EE51 shr edx, 0x0C
+    if (c.edx != c.edi) goto loc_0029EE8D;  // 0029EE56 jnz 0x0029EE8D
+    c.eax = R32(c.eax * 8 + 0x962860u);  // 0029EE58 mov eax, [eax*8+0x962860]
+    if (c.eax == 0) goto loc_0029EE8D;  // 0029EE61 jz 0x0029EE8D
+    c.eax = c.ecx;  // 0029EE63 mov eax, ecx
+    c.eax = c.eax & 0xFFFu;  // 0029EE65 and eax, 0xFFF
+    c.edi = 0u;  // 0029EE6A xor edi, edi
+    if (int32_t(c.eax) >= int32_t(0x200u)) goto loc_0029EE88;  // 0029EE71 jnl 0x0029EE88
+    c.edx = R32(c.eax * 8 + 0x962864u);  // 0029EE73 mov edx, [eax*8+0x962864]
+    c.ecx = c.ecx >> 12u;  // 0029EE7A shr ecx, 0x0C
+    if (c.ecx != c.edx) goto loc_0029EE88;  // 0029EE7F jnz 0x0029EE88
+    c.edi = R32(c.eax * 8 + 0x962860u);  // 0029EE81 mov edi, [eax*8+0x962860]
+loc_0029EE88:
+    CallAt(c, 0x002C3400, 0x0029EE8D);  // 0029EE88 call 0x002C3400
+loc_0029EE8D:
+    c.edi = Pop(c);  // 0029EE8D pop edi
+loc_0029EE8E:
+    W32(c.esi, 0x837624u);  // 0029EE8E mov dword ptr [esi], 0x837624
+    W32(c.esi + 0x4u, 0x0u);  // 0029EE94 mov dword ptr [esi+0x04], 0x00
+    return Ret(c);  // 0029EE9B ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0029EE30) { decomp::exact::FxSoundComponent_Dtor(ctx); }
 
 // the component in ecx, the flags on the stack (ret 4); the component in eax
 DECOMP_FUNC(00024320) {
@@ -6070,10 +5967,61 @@ static void apsActionTrajectory_Apply(X86Context& c) {
 }  // namespace decomp::exact
 DECOMP_FUNC(000A2AA0) { decomp::exact::apsActionTrajectory_Apply(ctx); }
 
-DECOMP_FUNC(0023C300) {
-    ctx.eax = decomp::FX_SortEffects();
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// the live effects (0x988804) rebuilt from the effect handles (0x988ce8, count 0x988cf0): emptied (0x13970), then
+// every handle with a system (+4) pushed (0x138c0, through a local) and the list sorted (0x238390 over 0..count-1);
+// the redo flag 0x95f6e8 cleared, eax what it was
+static void FX_SortEffects(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ecx);  // 0023C300 push ecx
+    c.eax = R32(0x988CF0u);  // 0023C301 mov eax, [0x00988CF0]
+    Push(c, c.ebx);  // 0023C306 push ebx
+    Push(c, c.ebp);  // 0023C307 push ebp
+    Push(c, c.esi);  // 0023C308 push esi
+    Push(c, c.edi);  // 0023C309 push edi
+    c.edi = R32(0x988CE8u);  // 0023C30A mov edi, [0x00988CE8]
+    c.ebx = 0u;  // 0023C310 xor ebx, ebx
+    c.esi = 0x988804u;  // 0023C312 mov esi, 0x988804
+    c.ebp = c.edi + c.eax * 4;  // 0023C317 lea ebp, [edi+eax*4]
+    CallAt(c, 0x00013970, 0x0023C31F);  // 0023C31A call 0x00013970
+    if (c.edi == c.ebp) goto loc_0023C34A;  // 0023C321 jz 0x0023C34A
+loc_0023C323:
+    c.eax = R32(c.edi);  // 0023C323 mov eax, [edi]
+    ua = c.eax;
+    W32(c.esp + 0x10u, c.eax);  // 0023C327 mov [esp+0x10], eax
+    if (ua == 0) goto loc_0023C343;  // 0023C32B jz 0x0023C343
+    c.ecx = R32(c.eax + 0x4u);  // 0023C32D mov ecx, [eax+0x04]
+    if (c.ecx == 0) goto loc_0023C343;  // 0023C332 jz 0x0023C343
+    c.ecx = c.esp + 0x10u;  // 0023C334 lea ecx, [esp+0x10]
+    Push(c, c.ecx);  // 0023C338 push ecx
+    c.esi = 0x988804u;  // 0023C339 mov esi, 0x988804
+    CallAt(c, 0x000138C0, 0x0023C343);  // 0023C33E call 0x000138C0
+loc_0023C343:
+    c.edi = c.edi + 0x4u;  // 0023C343 add edi, 0x04
+    if (c.edi != c.ebp) goto loc_0023C323;  // 0023C348 jnz 0x0023C323
+loc_0023C34A:
+    c.eax = R32(0x98880Cu);  // 0023C34A mov eax, [0x0098880C]
+    ua = c.eax;
+    c.edi = Pop(c);  // 0023C351 pop edi
+    c.esi = Pop(c);  // 0023C352 pop esi
+    c.ebp = Pop(c);  // 0023C353 pop ebp
+    c.ebx = Pop(c);  // 0023C354 pop ebx
+    if (ua != 0) {  // 0023C355 jz 0x0023C363
+        c.eax = c.eax - 1u;  // 0023C357 dec eax
+        Push(c, c.eax);  // 0023C358 push eax
+        Push(c, 0x0u);  // 0023C359 push 0x00
+        CallAt(c, 0x00238390, 0x0023C360);  // 0023C35B call 0x00238390
+        c.esp = c.esp + 0x8u;  // 0023C360 add esp, 0x08
+    }
+    c.eax = R32(0x95F6E8u);  // 0023C363 mov eax, [0x0095F6E8]
+    if (c.eax != 0) {  // 0023C36A jz 0x0023C376
+        W32(0x95F6E8u, 0x0u);  // 0023C36C mov dword ptr [0x0095F6E8], 0x00
+    }
+    c.ecx = Pop(c);  // 0023C376 pop ecx
+    return Ret(c);  // 0023C377 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0023C300) { decomp::exact::FX_SortEffects(ctx); }
 
 // the system in ecx; the key in eax
 DECOMP_FUNC(00094FC0) {
@@ -6216,16 +6164,135 @@ DECOMP_FUNC(000A10A0) {
 }
 
 // the component in esi; the falloff in xmm0
-DECOMP_FUNC(002A22D0) {
-    decomp::FxShakeRumble_GetFalloff(ctx.esi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// a shake/rumble component's (esi) falloff for the player (0x95f534 → +4, its origin +0x140): 1 inside its near
+// distance (+0x44) and when it has no live entity (handle +0xc) or no proper range, falling to 0 at its far
+// distance (+0x48), and 0 beyond (both compared with the squared distance); the result in xmm0
+static void FxShakeRumble_GetFalloff(X86Context& c) {
+    Push(c, c.ebp);  // 002A22D0 push ebp
+    c.ebp = c.esp;  // 002A22D1 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 002A22D3 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x10u;  // 002A22D6 sub esp, 0x10
+    c.ecx = R32(c.esi + 0xCu);  // 002A22D9 mov ecx, [esi+0x0C]
+    c.eax = c.ecx;  // 002A22DC mov eax, ecx
+    c.eax = c.eax & 0xFFFu;  // 002A22DE and eax, 0xFFF
+    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_002A23A1;  // 002A22E8 jnl 0x002A23A1
+    c.edx = R32(c.eax * 8 + 0x97A96Cu);  // 002A22EE mov edx, [eax*8+0x97A96C]
+    c.ecx = c.ecx >> 12u;  // 002A22F5 shr ecx, 0x0C
+    if (c.ecx != c.edx) goto loc_002A23A1;  // 002A22FA jnz 0x002A23A1
+    c.ecx = R32(c.eax * 8 + 0x97A968u);  // 002A2300 mov ecx, [eax*8+0x97A968]
+    if (c.ecx == 0) goto loc_002A23A1;  // 002A2309 jz 0x002A23A1
+    LoadSS(c, 1, R32(c.esi + 0x44u));  // 002A230F movss xmm1, dword ptr [esi+0x44]
+    c.xmm[0] = X86Xmm{};  // 002A2314 xorps xmm0, xmm0
+    if (!(c.xmm[1].f[0] > c.xmm[0].f[0])) goto loc_002A23A1;  // 002A231A jbe 0x002A23A1
+    LoadSS(c, 1, R32(c.esi + 0x48u));  // 002A2320 movss xmm1, dword ptr [esi+0x48]
+    if (!(c.xmm[1].f[0] > F(c.esi + 0x44u))) goto loc_002A23A1;  // 002A2329 jbe 0x002A23A1
+    c.eax = c.esp;  // 002A232B lea eax, [esp]
+    c.ecx = c.esi;  // 002A232E mov ecx, esi
+    CallAt(c, 0x0029AF30, 0x002A2335);  // 002A2330 call 0x0029AF30
+    { uint32_t ea = (uint32_t)(c.eax); c.xmm[2] = kernel::G<X86Xmm>(ea); }  // 002A2335 movaps xmm2, [eax]
+    c.eax = R32(0x95F534u);  // 002A2338 mov eax, [0x0095F534]
+    c.ecx = R32(c.eax + 0x4u);  // 002A233D mov ecx, [eax+0x04]
+    { uint32_t ea = (uint32_t)(c.ecx + 0x140u); c.xmm[1] = kernel::G<X86Xmm>(ea); }  // 002A2340 movaps xmm1, [ecx+0x140]
+    { X86Xmm v = c.xmm[2]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a - b; } }  // 002A2347 subps xmm1, xmm2
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a * b; } }  // 002A234A mulps xmm1, xmm1
+    c.xmm[2] = c.xmm[1];  // 002A234D movaps xmm2, xmm1
+    c.xmm[3] = c.xmm[1];  // 002A2350 movaps xmm3, xmm1
+    { X86Xmm a = c.xmm[2], b = c.xmm[1]; c.xmm[2].u[0] = a.u[2]; c.xmm[2].u[1] = a.u[2]; c.xmm[2].u[2] = b.u[2]; c.xmm[2].u[3] = b.u[2]; }  // 002A2353 shufps xmm2, xmm1, 0xAA
+    { X86Xmm a = c.xmm[3], b = c.xmm[1]; c.xmm[3].u[0] = a.u[1]; c.xmm[3].u[1] = a.u[1]; c.xmm[3].u[2] = b.u[1]; c.xmm[3].u[3] = b.u[1]; }  // 002A2357 shufps xmm3, xmm1, 0x55
+    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[3].f[0];  // 002A235B addss xmm1, xmm3
+    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[2].f[0];  // 002A235F addss xmm1, xmm2
+    LoadSS(c, 2, R32(c.esi + 0x44u));  // 002A2363 movss xmm2, dword ptr [esi+0x44]
+    { uint32_t ea = (uint32_t)(c.esp); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 002A2368 movaps [esp], xmm1
+    LoadSS(c, 1, R32(c.esp));  // 002A236C movss xmm1, dword ptr [esp]
+    if (c.xmm[2].f[0] > c.xmm[1].f[0]) goto loc_002A23A1;  // 002A2374 jnbe 0x002A23A1
+    LoadSS(c, 2, R32(c.esi + 0x48u));  // 002A2376 movss xmm2, dword ptr [esi+0x48]
+    if (!(c.xmm[2].f[0] > c.xmm[1].f[0])) goto loc_002A23A9;  // 002A237E jbe 0x002A23A9
+    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.esi + 0x44u);  // 002A2380 subss xmm1, [esi+0x44]
+    c.xmm[0] = c.xmm[2];  // 002A2385 movaps xmm0, xmm2
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esi + 0x44u);  // 002A2388 subss xmm0, [esi+0x44]
+    c.xmm[1].f[0] = c.xmm[1].f[0] / c.xmm[0].f[0];  // 002A238D divss xmm1, xmm0
+    LoadSS(c, 0, R32(0x83EB20u));  // 002A2391 movss xmm0, dword ptr [0x0083EB20]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];  // 002A2399 subss xmm0, xmm1
+    c.esp = c.ebp;  // 002A239D mov esp, ebp
+    c.ebp = Pop(c);  // 002A239F pop ebp
+    return Ret(c);  // 002A23A0 ret
+loc_002A23A1:
+    LoadSS(c, 0, R32(0x83EB20u));  // 002A23A1 movss xmm0, dword ptr [0x0083EB20]
+loc_002A23A9:
+    c.esp = c.ebp;  // 002A23A9 mov esp, ebp
+    c.ebp = Pop(c);  // 002A23AB pop ebp
+    return Ret(c);  // 002A23AC ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002A22D0) { decomp::exact::FxShakeRumble_GetFalloff(ctx); }
 
 // the effect on the stack, the axis in eax, the origin in ecx
-DECOMP_FUNC(0023D5A0) {
-    ctx.eax = decomp::FX_PlayEffectWithAxis(decomp::Arg(ctx, 0), ctx.eax, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// an effect played with an axis (eax, three rows) at an origin (ecx): the rows and the origin made a 4x4 matrix in
+// a 16-byte aligned local (each row's first value again in its fourth lane), then 0x23c040(effect, matrix, 0, 0,
+// -1, 0); eax what that leaves
+static void FX_PlayEffectWithAxis(X86Context& c) {
+    Push(c, c.ebp);  // 0023D5A0 push ebp
+    c.ebp = c.esp;  // 0023D5A1 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 0023D5A3 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x50u;  // 0023D5A6 sub esp, 0x50
+    LoadSS(c, 0, R32(c.eax));  // 0023D5A9 movss xmm0, dword ptr [eax]
+    LoadSS(c, 1, R32(c.eax + 0x8u));  // 0023D5AD movss xmm1, dword ptr [eax+0x08]
+    LoadSS(c, 2, R32(c.eax + 0x4u));  // 0023D5B2 movss xmm2, dword ptr [eax+0x04]
+    W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 0023D5B7 movss [esp+0x0C], xmm0
+    W32(c.esp + 0x8u, c.xmm[1].u[0]);  // 0023D5BD movss [esp+0x08], xmm1
+    LoadSS(c, 1, R32(c.eax + 0x14u));  // 0023D5C3 movss xmm1, dword ptr [eax+0x14]
+    W32(c.esp + 0x4u, c.xmm[2].u[0]);  // 0023D5C8 movss [esp+0x04], xmm2
+    LoadSS(c, 2, R32(c.eax + 0x10u));  // 0023D5CE movss xmm2, dword ptr [eax+0x10]
+    W32(c.esp, c.xmm[0].u[0]);  // 0023D5D3 movss [esp], xmm0
+    { uint32_t ea = (uint32_t)(c.esp); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0023D5D8 movaps xmm0, [esp]
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 0023D5DC movaps [esp+0x10], xmm0
+    LoadSS(c, 0, R32(c.eax + 0xCu));  // 0023D5E1 movss xmm0, dword ptr [eax+0x0C]
+    W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 0023D5E6 movss [esp+0x0C], xmm0
+    W32(c.esp + 0x8u, c.xmm[1].u[0]);  // 0023D5EC movss [esp+0x08], xmm1
+    LoadSS(c, 1, R32(c.eax + 0x20u));  // 0023D5F2 movss xmm1, dword ptr [eax+0x20]
+    W32(c.esp + 0x4u, c.xmm[2].u[0]);  // 0023D5F7 movss [esp+0x04], xmm2
+    LoadSS(c, 2, R32(c.eax + 0x1Cu));  // 0023D5FD movss xmm2, dword ptr [eax+0x1C]
+    W32(c.esp, c.xmm[0].u[0]);  // 0023D602 movss [esp], xmm0
+    { uint32_t ea = (uint32_t)(c.esp); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0023D607 movaps xmm0, [esp]
+    { uint32_t ea = (uint32_t)(c.esp + 0x20u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 0023D60B movaps [esp+0x20], xmm0
+    LoadSS(c, 0, R32(c.eax + 0x18u));  // 0023D610 movss xmm0, dword ptr [eax+0x18]
+    W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 0023D615 movss [esp+0x0C], xmm0
+    W32(c.esp + 0x8u, c.xmm[1].u[0]);  // 0023D61B movss [esp+0x08], xmm1
+    LoadSS(c, 1, R32(c.ecx + 0x8u));  // 0023D621 movss xmm1, dword ptr [ecx+0x08]
+    W32(c.esp + 0x4u, c.xmm[2].u[0]);  // 0023D626 movss [esp+0x04], xmm2
+    LoadSS(c, 2, R32(c.ecx + 0x4u));  // 0023D62C movss xmm2, dword ptr [ecx+0x04]
+    W32(c.esp, c.xmm[0].u[0]);  // 0023D631 movss [esp], xmm0
+    { uint32_t ea = (uint32_t)(c.esp); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0023D636 movaps xmm0, [esp]
+    Push(c, 0x0u);  // 0023D63A push 0x00
+    { uint32_t ea = (uint32_t)(c.esp + 0x34u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 0023D63C movaps [esp+0x34], xmm0
+    LoadSS(c, 0, R32(c.ecx));  // 0023D641 movss xmm0, dword ptr [ecx]
+    Push(c, 0xFFFFFFFFu);  // 0023D645 push 0xFFFFFFFF
+    Push(c, c.ecx);  // 0023D647 push ecx
+    c.eax = c.esp;  // 0023D648 mov eax, esp
+    W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 0023D64A movss [esp+0x18], xmm0
+    W32(c.esp + 0x14u, c.xmm[1].u[0]);  // 0023D650 movss [esp+0x14], xmm1
+    W32(c.esp + 0x10u, c.xmm[2].u[0]);  // 0023D656 movss [esp+0x10], xmm2
+    W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 0023D65C movss [esp+0x0C], xmm0
+    { uint32_t ea = (uint32_t)(c.esp + 0xCu); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 0023D662 movaps xmm0, [esp+0x0C]
+    Push(c, c.ecx);  // 0023D667 push ecx
+    c.ecx = R32(c.ebp + 0x8u);  // 0023D668 mov ecx, [ebp+0x08]
+    { uint32_t ea = (uint32_t)(c.esp + 0x50u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 0023D66B movaps [esp+0x50], xmm0
+    W32(c.eax, 0x0u);  // 0023D670 mov dword ptr [eax], 0x00
+    c.eax = c.esp;  // 0023D676 mov eax, esp
+    W32(c.eax, 0x0u);  // 0023D678 mov dword ptr [eax], 0x00
+    c.eax = c.esp + 0x20u;  // 0023D67E lea eax, [esp+0x20]
+    Push(c, c.eax);  // 0023D682 push eax
+    Push(c, c.ecx);  // 0023D683 push ecx
+    CallAt(c, 0x0023C040, 0x0023D689);  // 0023D684 call 0x0023C040
+    c.esp = c.esp + 0x18u;  // 0023D689 add esp, 0x18
+    c.esp = c.ebp;  // 0023D68C mov esp, ebp
+    c.ebp = Pop(c);  // 0023D68E pop ebp
+    return Ret(c);  // 0023D68F ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0023D5A0) { decomp::exact::FX_PlayEffectWithAxis(ctx); }
 
 // the entity on the stack
 DECOMP_FUNC(0023B5C0) {
@@ -9577,11 +9644,6 @@ uint32_t VCall(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> a
     return CallReg(&X86Context::ecx, object, at<uint32_t>(at<uint32_t>(object, 0), slot), args);
 }
 
-// a thiscall function (the object in ecx)
-uint32_t VCallThis(uint32_t object, uint32_t fn, std::initializer_list<uint32_t> args = {}) {
-    return CallReg(&X86Context::ecx, object, fn, args);
-}
-
 // the entity a handle names, or 0 when the handle is stale or out of range
 uint32_t HandleEntity(uint32_t handle) {
     const int32_t index = int32_t(handle & 0xFFF);
@@ -9694,41 +9756,6 @@ void FX_FreeFinishedEffects() {
     title_global<uint32_t>(0x0098871C) -= (last - out) / 4;
 }
 
-// FX_CollectTriggers: an effect's trigger objects gathered into list (a count, then at most 16): the trigger named
-// name looked up (0x2BF80, its result written into the name's own argument slot) in the two trigger tables of
-// 0x95F638 (+0x2c, +0x34, the second only when it finds another), then, with a prefix, in the table table under the
-// name formatted from both (0x837A2C, into the game's 32-byte frame buffer); each found one's object (0x23640,
-// 0x837A34) added
-void FX_CollectTriggers(uint32_t list, uint32_t table, uint32_t prefix, uint32_t name) {
-    X86Context& c = *t_ctx;
-    const uint32_t entry = c.esp;
-    const uint32_t slot = entry + 0xC;  // the name's argument slot
-    const auto lookup = [&](uint32_t tables, uint32_t key) {
-        at<uint8_t>(slot, 0) = 0;
-        const uint32_t set = title_global<uint32_t>(0x0095F5A8);
-        CallReg(&X86Context::edx, tables, 0x0002BF80, {set, slot, key, kernel::R32(slot), 0});
-        return kernel::R32(slot);
-    };
-    const auto add = [&](uint32_t found) {
-        const uint32_t object = CallReg(&X86Context::esi, found, 0x00023640, {0x00837A34});
-        if (object == 0 || at<int32_t>(list, 0) >= 0x10) return;
-        at<uint32_t>(list, 4 + at<uint32_t>(list, 0) * 4) = object;
-        at<uint32_t>(list, 0)++;
-    };
-    c.esp = entry - 0x28;  // the game's frame: 0x20 of locals, ebp and esi pushed
-    const uint32_t first = lookup(at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x2C), name);
-    if (first != 0) add(first);
-    const uint32_t second = lookup(at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x34), name);
-    if (second != 0 && second != first) add(second);
-    if (prefix != 0) {
-        const uint32_t buffer = entry - 0x20;
-        const uint32_t key = CallReg(&X86Context::esi, buffer, 0x000244F0, {0x00837A2C, prefix, name});
-        const uint32_t third = lookup(table, key);
-        if (third != 0) add(third);
-    }
-    c.esp = entry;
-}
-
 // the library allocator's free (0x8BB760 vtable +8) of an array's block, the allocation tag 0x909948 set to 1 and
 // 0x8BB764 to -1 for the call; the array's data and its two 16-bit counts cleared
 void FreeArray(uint32_t array) {
@@ -9762,53 +9789,128 @@ void FxSystem_Destroy(uint32_t system) {
     if (owner != 0) at<uint32_t>(owner, 0xB0)--;
 }
 
+}  // namespace
+
+// the component in esi; eax the component
+namespace decomp::exact {
 // FxSoundComponent_Create: a sound component made in place from the template 0x96D8E8 (vtable 0x837674): the
 // alias, handle, owner, volumes and pitch ranges, an optional offset (0x96D8FC, flag 0x40), the flags 0x10 and 8 from
 // the template, 4 always; its sound looked up by name (0xC5810); the handle's entity (entity 0 when the handle is
 // stale, as the game reads it) given the component's id (+4) in +0x3c8 when it has a notify (+0x3c4) and no id yet;
 // then a first update (0x29D7C0). eax the component
-uint32_t FxSoundComponent_Create(uint32_t self) {
-    const uint32_t t = 0x0096D8E8;  // the template
-    at<uint32_t>(self, 0xC) = 0;
-    at<uint16_t>(self, 0x2A) = 0;
-    at<uint32_t>(self, 0x20) = title_global<uint32_t>(t + 0xC);
-    at<uint32_t>(self, 8) = title_global<uint32_t>(t);
-    at<uint32_t>(self, 0xC) = title_global<uint32_t>(t + 4);
-    at<uint32_t>(self, 0x10) = title_global<uint32_t>(t + 8);
-    at<uint32_t>(self, 0x14) = 0;
-    at<uint32_t>(self, 0x24) = 0;
-    at<uint16_t>(self, 0x28) = 0;
-    at<uint32_t>(self, 4) = 0;
-    at<uint32_t>(self, 0) = 0x00837674;
-    at<uint32_t>(self, 0x64) = 0;
-    for (uint32_t k = 0; k < 5; k++) at<uint32_t>(self, 0x40 + k * 4) = title_global<uint32_t>(t + 0x1C + k * 4);
-    at<uint32_t>(self, 0x54) = title_global<uint32_t>(t + 0x18);
-    at<uint16_t>(self, 0x5C) = 0;
-    at<uint32_t>(self, 0x60) = title_global<uint32_t>(t + 0x44);
-    const uint32_t offset = title_global<uint32_t>(t + 0x14);
-    if (offset != 0) {
-        at<uint8_t>(self, 0x2A) |= 0x40;
-        for (uint32_t k = 0; k < 16; k += 4) at<uint32_t>(self, 0x30 + k) = at<uint32_t>(offset, k);
+static void FxSoundComponent_Create(X86Context& c) {
+    Push(c, c.ebx);  // 0029DF60 push ebx
+    Push(c, c.ebp);  // 0029DF61 push ebp
+    Push(c, c.edi);  // 0029DF62 push edi
+    LoadSS(c, 0, R32(0x96D8F4u));  // 0029DF63 movss xmm0, dword ptr [0x0096D8F4]
+    c.eax = R32(0x96D8F0u);  // 0029DF6B mov eax, [0x0096D8F0]
+    c.ecx = R32(0x96D8ECu);  // 0029DF70 mov ecx, [0x0096D8EC]
+    c.edx = R32(0x96D8E8u);  // 0029DF76 mov edx, [0x0096D8E8]
+    c.ebx = 0u;  // 0029DF7C xor ebx, ebx
+    W32(c.esi + 0xCu, c.ebx);  // 0029DF7E mov [esi+0x0C], ebx
+    W16(c.esi + 0x2Au, uint16_t((c.ebx & 0xFFFF)));  // 0029DF81 mov word ptr [esi+0x2A], bx
+    W32(c.esi + 0x20u, c.xmm[0].u[0]);  // 0029DF85 movss [esi+0x20], xmm0
+    c.xmm[0] = X86Xmm{};  // 0029DF8A xorps xmm0, xmm0
+    W32(c.esi + 0x8u, c.edx);  // 0029DF8D mov [esi+0x08], edx
+    W32(c.esi + 0xCu, c.ecx);  // 0029DF90 mov [esi+0x0C], ecx
+    W32(c.esi + 0x10u, c.eax);  // 0029DF93 mov [esi+0x10], eax
+    W32(c.esi + 0x14u, c.ebx);  // 0029DF96 mov [esi+0x14], ebx
+    W32(c.esi + 0x24u, c.xmm[0].u[0]);  // 0029DF99 movss [esi+0x24], xmm0
+    W16(c.esi + 0x28u, uint16_t((c.ebx & 0xFFFF)));  // 0029DF9E mov word ptr [esi+0x28], bx
+    W32(c.esi + 0x4u, c.ebx);  // 0029DFA2 mov [esi+0x04], ebx
+    W16(c.esi + 0x2Au, uint16_t((c.ebx & 0xFFFF)));  // 0029DFA5 mov word ptr [esi+0x2A], bx
+    W32(c.esi, 0x837674u);  // 0029DFA9 mov dword ptr [esi], 0x837674
+    W32(c.esi + 0x64u, c.ebx);  // 0029DFAF mov [esi+0x64], ebx
+    LoadSS(c, 0, R32(0x96D904u));  // 0029DFB2 movss xmm0, dword ptr [0x0096D904]
+    W32(c.esi + 0x40u, c.xmm[0].u[0]);  // 0029DFBA movss [esi+0x40], xmm0
+    LoadSS(c, 0, R32(0x96D908u));  // 0029DFBF movss xmm0, dword ptr [0x0096D908]
+    W32(c.esi + 0x44u, c.xmm[0].u[0]);  // 0029DFC7 movss [esi+0x44], xmm0
+    LoadSS(c, 0, R32(0x96D90Cu));  // 0029DFCC movss xmm0, dword ptr [0x0096D90C]
+    W32(c.esi + 0x48u, c.xmm[0].u[0]);  // 0029DFD4 movss [esi+0x48], xmm0
+    LoadSS(c, 0, R32(0x96D910u));  // 0029DFD9 movss xmm0, dword ptr [0x0096D910]
+    W32(c.esi + 0x4Cu, c.xmm[0].u[0]);  // 0029DFE1 movss [esi+0x4C], xmm0
+    LoadSS(c, 0, R32(0x96D914u));  // 0029DFE6 movss xmm0, dword ptr [0x0096D914]
+    W32(c.esi + 0x50u, c.xmm[0].u[0]);  // 0029DFEE movss [esi+0x50], xmm0
+    LoadSS(c, 0, R32(0x96D900u));  // 0029DFF3 movss xmm0, dword ptr [0x0096D900]
+    W32(c.esi + 0x54u, c.xmm[0].u[0]);  // 0029DFFB movss [esi+0x54], xmm0
+    W16(c.esi + 0x5Cu, uint16_t((c.ebx & 0xFFFF)));  // 0029E000 mov word ptr [esi+0x5C], bx
+    c.eax = R32(0x96D92Cu);  // 0029E004 mov eax, [0x0096D92C]
+    W32(c.esi + 0x60u, c.eax);  // 0029E009 mov [esi+0x60], eax
+    if (R32(0x96D8FCu) != c.ebx) {  // 0029E012 jz 0x0029E037
+        W8(c.esi + 0x2Au, uint8_t(uint32_t(R8(c.esi + 0x2Au)) | 0x40u));  // 0029E014 or byte ptr [esi+0x2A], 0x40
+        c.edx = R32(0x96D8FCu);  // 0029E018 mov edx, [0x0096D8FC]
+        c.eax = R32(c.edx);  // 0029E01E mov eax, [edx]
+        c.ecx = c.esi + 0x30u;  // 0029E020 lea ecx, [esi+0x30]
+        W32(c.ecx, c.eax);  // 0029E023 mov [ecx], eax
+        c.eax = R32(c.edx + 0x4u);  // 0029E025 mov eax, [edx+0x04]
+        W32(c.ecx + 0x4u, c.eax);  // 0029E028 mov [ecx+0x04], eax
+        c.eax = R32(c.edx + 0x8u);  // 0029E02B mov eax, [edx+0x08]
+        W32(c.ecx + 0x8u, c.eax);  // 0029E02E mov [ecx+0x08], eax
+        c.edx = R32(c.edx + 0xCu);  // 0029E031 mov edx, [edx+0x0C]
+        W32(c.ecx + 0xCu, c.edx);  // 0029E034 mov [ecx+0x0C], edx
     }
-    if (title_global<uint32_t>(t + 0x34) != 0) at<uint8_t>(self, 0x2A) |= 0x10;
-    if (title_global<uint8_t>(t + 0x38) != 0) at<uint8_t>(self, 0x2A) |= 8;
-    at<uint8_t>(self, 0x2A) |= 4;
-    at<uint16_t>(self, 0x5E) = title_global<uint16_t>(t + 0x30);
-    at<uint32_t>(self, 4) = title_global<uint32_t>(t + 0x3C);
-    at<uint32_t>(self, 0x68) = Call(0x000C5810, {title_global<uint32_t>(t + 0x10)});
-    const uint32_t handle = title_global<uint32_t>(t + 4);
-    if (at<uint32_t>(HandleEntity(handle), 0x3C4) != 0 && at<uint32_t>(HandleEntity(handle), 0x3C8) == 0)
-        at<uint32_t>(HandleEntity(handle), 0x3C8) = at<uint32_t>(self, 4);
-    VCallThis(self, 0x0029D7C0, {0});
-    return self;
+    if (R32(0x96D91Cu) != c.ebx) {  // 0029E03D jz 0x0029E043
+        W8(c.esi + 0x2Au, uint8_t(uint32_t(R8(c.esi + 0x2Au)) | 0x10u));  // 0029E03F or byte ptr [esi+0x2A], 0x10
+    }
+    if (uint32_t(R8(0x96D920u)) != (c.ebx & 0xFF)) {  // 0029E049 jz 0x0029E04F
+        W8(c.esi + 0x2Au, uint8_t(uint32_t(R8(c.esi + 0x2Au)) | 0x8u));  // 0029E04B or byte ptr [esi+0x2A], 0x08
+    }
+    W8(c.esi + 0x2Au, uint8_t(uint32_t(R8(c.esi + 0x2Au)) | 0x4u));  // 0029E04F or byte ptr [esi+0x2A], 0x04
+    SetLow16(c.eax, uint32_t(R16(0x96D918u)));  // 0029E053 mov ax, word ptr [0x0096D918]
+    W16(c.esi + 0x5Eu, uint16_t((c.eax & 0xFFFF)));  // 0029E059 mov word ptr [esi+0x5E], ax
+    c.ecx = R32(0x96D924u);  // 0029E05D mov ecx, [0x0096D924]
+    W32(c.esi + 0x4u, c.ecx);  // 0029E063 mov [esi+0x04], ecx
+    c.edx = R32(0x96D8F8u);  // 0029E066 mov edx, [0x0096D8F8]
+    Push(c, c.edx);  // 0029E06C push edx
+    CallAt(c, 0x000C5810, 0x0029E072);  // 0029E06D call 0x000C5810
+    W32(c.esi + 0x68u, c.eax);  // 0029E072 mov [esi+0x68], eax
+    c.ecx = R32(0x96D8ECu);  // 0029E075 mov ecx, [0x0096D8EC]
+    c.eax = c.ecx;  // 0029E07B mov eax, ecx
+    c.eax = c.eax & 0xFFFu;  // 0029E07D and eax, 0xFFF
+    c.esp = c.esp + 0x4u;  // 0029E082 add esp, 0x04
+    c.edx = 0u;  // 0029E085 xor edx, edx
+    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_0029E0A5;  // 0029E08C jnl 0x0029E0A5
+    c.ebp = R32(c.eax * 8 + 0x97A96Cu);  // 0029E08E mov ebp, [eax*8+0x97A96C]
+    c.edi = c.ecx;  // 0029E095 mov edi, ecx
+    c.edi = c.edi >> 12u;  // 0029E097 shr edi, 0x0C
+    if (c.edi != c.ebp) goto loc_0029E0A5;  // 0029E09C jnz 0x0029E0A5
+    c.edx = R32(c.eax * 8 + 0x97A968u);  // 0029E09E mov edx, [eax*8+0x97A968]
+loc_0029E0A5:
+    if (R32(c.edx + 0x3C4u) == c.ebx) goto loc_0029E10A;  // 0029E0AB jz 0x0029E10A
+    c.eax = c.ecx;  // 0029E0AD mov eax, ecx
+    c.eax = c.eax & 0xFFFu;  // 0029E0AF and eax, 0xFFF
+    c.edx = 0u;  // 0029E0B4 xor edx, edx
+    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_0029E0D4;  // 0029E0BB jnl 0x0029E0D4
+    c.ebp = R32(c.eax * 8 + 0x97A96Cu);  // 0029E0BD mov ebp, [eax*8+0x97A96C]
+    c.edi = c.ecx;  // 0029E0C4 mov edi, ecx
+    c.edi = c.edi >> 12u;  // 0029E0C6 shr edi, 0x0C
+    if (c.edi != c.ebp) goto loc_0029E0D4;  // 0029E0CB jnz 0x0029E0D4
+    c.edx = R32(c.eax * 8 + 0x97A968u);  // 0029E0CD mov edx, [eax*8+0x97A968]
+loc_0029E0D4:
+    if (R32(c.edx + 0x3C8u) != c.ebx) goto loc_0029E10A;  // 0029E0DA jnz 0x0029E10A
+    c.edi = R32(c.esi + 0x4u);  // 0029E0DC mov edi, [esi+0x04]
+    c.eax = c.ecx;  // 0029E0DF mov eax, ecx
+    c.eax = c.eax & 0xFFFu;  // 0029E0E1 and eax, 0xFFF
+    c.edx = 0u;  // 0029E0E6 xor edx, edx
+    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_0029E104;  // 0029E0ED jnl 0x0029E104
+    c.ebp = R32(c.eax * 8 + 0x97A96Cu);  // 0029E0EF mov ebp, [eax*8+0x97A96C]
+    c.ecx = c.ecx >> 12u;  // 0029E0F6 shr ecx, 0x0C
+    if (c.ecx != c.ebp) goto loc_0029E104;  // 0029E0FB jnz 0x0029E104
+    c.edx = R32(c.eax * 8 + 0x97A968u);  // 0029E0FD mov edx, [eax*8+0x97A968]
+loc_0029E104:
+    W32(c.edx + 0x3C8u, c.edi);  // 0029E104 mov [edx+0x3C8], edi
+loc_0029E10A:
+    Push(c, c.ebx);  // 0029E10A push ebx
+    c.ecx = c.esi;  // 0029E10B mov ecx, esi
+    CallAt(c, 0x0029D7C0, 0x0029E112);  // 0029E10D call 0x0029D7C0
+    c.edi = Pop(c);  // 0029E112 pop edi
+    c.ebp = Pop(c);  // 0029E113 pop ebp
+    c.eax = c.esi;  // 0029E114 mov eax, esi
+    c.ebx = Pop(c);  // 0029E116 pop ebx
+    return Ret(c);  // 0029E117 ret
 }
-}  // namespace
-
-// the component in esi; eax the component
-DECOMP_FUNC(0029DF60) {
-    ctx.eax = decomp::FxSoundComponent_Create(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
+}  // namespace decomp::exact
+DECOMP_FUNC(0029DF60) { decomp::exact::FxSoundComponent_Create(ctx); }
 
 // the system in ecx
 DECOMP_FUNC(00094AD0) {
@@ -9817,10 +9919,99 @@ DECOMP_FUNC(00094AD0) {
 }
 
 // the list in edi; the table, prefix and name on the stack (ret 0xc)
-DECOMP_FUNC(0029E1C0) {
-    decomp::FX_CollectTriggers(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 0xC;
+namespace decomp::exact {
+// FX_CollectTriggers: an effect's trigger objects gathered into list (a count, then at most 16): the trigger named
+// name looked up (0x2BF80, its result written into the name's own argument slot) in the two trigger tables of
+// 0x95F638 (+0x2c, +0x34, the second only when it finds another), then, with a prefix, in the table table under the
+// name formatted from both (0x837A2C, into the game's 32-byte frame buffer); each found one's object (0x23640,
+// 0x837A34) added
+static void FX_CollectTriggers(X86Context& c) {
+    c.esp = c.esp - 0x20u;  // 0029E1C0 sub esp, 0x20
+    c.edx = R32(0x95F5A8u);  // 0029E1C3 mov edx, [0x0095F5A8]
+    Push(c, c.ebp);  // 0029E1C9 push ebp
+    c.ebp = R32(c.esp + 0x30u);  // 0029E1CA mov ebp, [esp+0x30]
+    Push(c, c.esi);  // 0029E1CE push esi
+    Push(c, 0x0u);  // 0029E1CF push 0x00
+    W8(c.esp + 0x38u, uint8_t(0x0u));  // 0029E1D1 mov byte ptr [esp+0x38], 0x00
+    c.eax = R32(c.esp + 0x38u);  // 0029E1D6 mov eax, [esp+0x38]
+    Push(c, c.eax);  // 0029E1DA push eax
+    c.eax = R32(0x95F638u);  // 0029E1DB mov eax, [0x0095F638]
+    Push(c, c.ebp);  // 0029E1E0 push ebp
+    c.ecx = c.esp + 0x40u;  // 0029E1E1 lea ecx, [esp+0x40]
+    Push(c, c.ecx);  // 0029E1E5 push ecx
+    Push(c, c.edx);  // 0029E1E6 push edx
+    c.edx = R32(c.eax + 0x2Cu);  // 0029E1E7 mov edx, [eax+0x2C]
+    CallAt(c, 0x0002BF80, 0x0029E1EF);  // 0029E1EA call 0x0002BF80
+    c.esi = R32(c.esp + 0x34u);  // 0029E1EF mov esi, [esp+0x34]
+    if (c.esi == 0) goto loc_0029E212;  // 0029E1F5 jz 0x0029E212
+    Push(c, 0x837A34u);  // 0029E1F7 push 0x837A34
+    CallAt(c, 0x00023640, 0x0029E201);  // 0029E1FC call 0x00023640
+    if (c.eax == 0) goto loc_0029E212;  // 0029E203 jz 0x0029E212
+    c.ecx = R32(c.edi);  // 0029E205 mov ecx, [edi]
+    if (int32_t(c.ecx) >= int32_t(0x10u)) goto loc_0029E212;  // 0029E20A jnl 0x0029E212
+    W32(c.edi + c.ecx * 4 + 0x4u, c.eax);  // 0029E20C mov [edi+ecx*4+0x04], eax
+    W32(c.edi, R32(c.edi) + 1u);  // 0029E210 inc [edi]
+loc_0029E212:
+    c.eax = R32(0x95F5A8u);  // 0029E212 mov eax, [0x0095F5A8]
+    Push(c, 0x0u);  // 0029E217 push 0x00
+    W8(c.esp + 0x38u, uint8_t(0x0u));  // 0029E219 mov byte ptr [esp+0x38], 0x00
+    c.ecx = R32(c.esp + 0x38u);  // 0029E21E mov ecx, [esp+0x38]
+    Push(c, c.ecx);  // 0029E222 push ecx
+    c.ecx = R32(0x95F638u);  // 0029E223 mov ecx, [0x0095F638]
+    Push(c, c.ebp);  // 0029E229 push ebp
+    c.edx = c.esp + 0x40u;  // 0029E22A lea edx, [esp+0x40]
+    Push(c, c.edx);  // 0029E22E push edx
+    c.edx = R32(c.ecx + 0x34u);  // 0029E22F mov edx, [ecx+0x34]
+    Push(c, c.eax);  // 0029E232 push eax
+    CallAt(c, 0x0002BF80, 0x0029E238);  // 0029E233 call 0x0002BF80
+    c.eax = R32(c.esp + 0x34u);  // 0029E238 mov eax, [esp+0x34]
+    if (c.eax == 0) goto loc_0029E261;  // 0029E23E jz 0x0029E261
+    if (c.eax == c.esi) goto loc_0029E261;  // 0029E242 jz 0x0029E261
+    Push(c, 0x837A34u);  // 0029E244 push 0x837A34
+    c.esi = c.eax;  // 0029E249 mov esi, eax
+    CallAt(c, 0x00023640, 0x0029E250);  // 0029E24B call 0x00023640
+    if (c.eax == 0) goto loc_0029E261;  // 0029E252 jz 0x0029E261
+    c.ecx = R32(c.edi);  // 0029E254 mov ecx, [edi]
+    if (int32_t(c.ecx) >= int32_t(0x10u)) goto loc_0029E261;  // 0029E259 jnl 0x0029E261
+    W32(c.edi + c.ecx * 4 + 0x4u, c.eax);  // 0029E25B mov [edi+ecx*4+0x04], eax
+    W32(c.edi, R32(c.edi) + 1u);  // 0029E25F inc [edi]
+loc_0029E261:
+    c.eax = R32(c.esp + 0x30u);  // 0029E261 mov eax, [esp+0x30]
+    if (c.eax == 0) goto loc_0029E2C1;  // 0029E267 jz 0x0029E2C1
+    Push(c, c.ebp);  // 0029E269 push ebp
+    Push(c, c.eax);  // 0029E26A push eax
+    Push(c, 0x837A2Cu);  // 0029E26B push 0x837A2C
+    c.esi = c.esp + 0x14u;  // 0029E270 lea esi, [esp+0x14]
+    CallAt(c, 0x000244F0, 0x0029E279);  // 0029E274 call 0x000244F0
+    c.ecx = R32(0x95F5A8u);  // 0029E279 mov ecx, [0x0095F5A8]
+    c.esp = c.esp + 0xCu;  // 0029E27F add esp, 0x0C
+    Push(c, 0x0u);  // 0029E282 push 0x00
+    W8(c.esp + 0x38u, uint8_t(0x0u));  // 0029E284 mov byte ptr [esp+0x38], 0x00
+    c.edx = R32(c.esp + 0x38u);  // 0029E289 mov edx, [esp+0x38]
+    Push(c, c.edx);  // 0029E28D push edx
+    c.edx = R32(c.esp + 0x34u);  // 0029E28E mov edx, [esp+0x34]
+    Push(c, c.eax);  // 0029E292 push eax
+    c.eax = c.esp + 0x40u;  // 0029E293 lea eax, [esp+0x40]
+    Push(c, c.eax);  // 0029E297 push eax
+    Push(c, c.ecx);  // 0029E298 push ecx
+    CallAt(c, 0x0002BF80, 0x0029E29E);  // 0029E299 call 0x0002BF80
+    c.esi = R32(c.esp + 0x34u);  // 0029E29E mov esi, [esp+0x34]
+    if (c.esi == 0) goto loc_0029E2C1;  // 0029E2A4 jz 0x0029E2C1
+    Push(c, 0x837A34u);  // 0029E2A6 push 0x837A34
+    CallAt(c, 0x00023640, 0x0029E2B0);  // 0029E2AB call 0x00023640
+    if (c.eax == 0) goto loc_0029E2C1;  // 0029E2B2 jz 0x0029E2C1
+    c.ecx = R32(c.edi);  // 0029E2B4 mov ecx, [edi]
+    if (int32_t(c.ecx) >= int32_t(0x10u)) goto loc_0029E2C1;  // 0029E2B9 jnl 0x0029E2C1
+    W32(c.edi + c.ecx * 4 + 0x4u, c.eax);  // 0029E2BB mov [edi+ecx*4+0x04], eax
+    W32(c.edi, R32(c.edi) + 1u);  // 0029E2BF inc [edi]
+loc_0029E2C1:
+    c.esi = Pop(c);  // 0029E2C1 pop esi
+    c.ebp = Pop(c);  // 0029E2C2 pop ebp
+    c.esp = c.esp + 0x20u;  // 0029E2C3 add esp, 0x20
+    return Ret(c, 0xC);  // 0029E2C6 ret 0x0C
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0029E1C0) { decomp::exact::FX_CollectTriggers(ctx); }
 
 // the effect in ebx, the time on the stack (ret 4)
 DECOMP_FUNC(0029B8F0) {
@@ -11795,56 +11986,72 @@ namespace decomp {
 namespace {
 constexpr uint32_t kSoundStatus = 0x000C4400;  // a sound's status by its id (cdecl)
 
-// the sound's table entry for a handle, 0 when the handle is stale
-uint32_t HandleEntry(uint32_t handle) {
-    const uint32_t index = handle & 0xFFF;
-    if (int32_t(index) >= 0x200) return 0;
-    if ((handle >> 12) != title_global<uint32_t>(index * 8 + 0x00962864)) return 0;
-    return title_global<uint32_t>(index * 8 + 0x00962860);
-}
-
-// FxSoundComponent_Resume (thiscall: the component): when the sound of its handle (+0x64) is paused (status 3) it is
-// resumed (0xc3ff0 of its id), and with a pause count (+0x60) the effects' pause dropped (0x32f650 of 0)
-uint32_t FxSoundComponent_Resume(uint32_t component, uint32_t eax) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    ctx.esp = entry - 8;  // push esi, edi
-    const uint32_t handle = at<uint32_t>(component, 0x64);
-    if (int32_t(handle & 0xFFF) >= 0x200) {
-        ctx.esp = entry;
-        return handle & 0xFFF;
-    }
-    const uint32_t entry0 = HandleEntry(handle);
-    if (entry0 == 0) {
-        ctx.esp = entry;
-        return (handle >> 12) == title_global<uint32_t>((handle & 0xFFF) * 8 + 0x00962864) ? 0 : handle & 0xFFF;
-    }
-    const uint32_t id = at<uint32_t>(entry0, 0);
-    if (id == 0xFFFFFFFFu) {
-        ctx.esp = entry;
-        return handle & 0xFFF;
-    }
-    eax = Call(kSoundStatus, {id});
-    eax = (eax & ~0xFFu) | (eax == 3 ? 1u : 0u);
-    if (eax & 0xFF) {
-        const uint32_t again = HandleEntry(at<uint32_t>(component, 0x64));
-        const uint32_t id2 = at<uint32_t>(again, 0);
-        eax = at<uint32_t>(component, 0x64) & 0xFFF;
-        if (id2 != 0xFFFFFFFFu) eax = Call(0x000C3FF0, {id2});
-        eax = at<uint32_t>(component, 0x60);
-        if (eax != 0) eax = CallRegs(0x0032F650, {{kEax, eax}}, {0});  // it sets only al on its early way out
-    }
-    ctx.esp = entry;
-    return eax;
-}
 }  // namespace
 }  // namespace
 
 // thiscall: the component in ecx
-DECOMP_FUNC(0029ED60) {
-    ctx.eax = decomp::FxSoundComponent_Resume(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// FxSoundComponent_Resume (thiscall: the component): when the sound of its handle (+0x64) is paused (status 3) it is
+// resumed (0xc3ff0 of its id), and with a pause count (+0x60) the effects' pause dropped (0x32f650 of 0)
+static void FxSoundComponent_Resume(X86Context& c) {
+    Push(c, c.esi);  // 0029ED60 push esi
+    c.esi = c.ecx;  // 0029ED61 mov esi, ecx
+    c.ecx = R32(c.esi + 0x64u);  // 0029ED63 mov ecx, [esi+0x64]
+    c.eax = c.ecx;  // 0029ED66 mov eax, ecx
+    c.eax = c.eax & 0xFFFu;  // 0029ED68 and eax, 0xFFF
+    if (int32_t(c.eax) >= int32_t(0x200u)) goto loc_0029EE25;  // 0029ED72 jnl 0x0029EE25
+    c.edx = c.ecx;  // 0029ED78 mov edx, ecx
+    Push(c, c.edi);  // 0029ED7A push edi
+    c.edi = R32(c.eax * 8 + 0x962864u);  // 0029ED7B mov edi, [eax*8+0x962864]
+    c.edx = c.edx >> 12u;  // 0029ED82 shr edx, 0x0C
+    if (c.edx != c.edi) goto loc_0029EE24;  // 0029ED87 jnz 0x0029EE24
+    c.eax = R32(c.eax * 8 + 0x962860u);  // 0029ED8D mov eax, [eax*8+0x962860]
+    if (c.eax == 0) goto loc_0029EE24;  // 0029ED96 jz 0x0029EE24
+    c.eax = c.ecx;  // 0029ED9C mov eax, ecx
+    c.eax = c.eax & 0xFFFu;  // 0029ED9E and eax, 0xFFF
+    c.edx = 0u;  // 0029EDA3 xor edx, edx
+    if (int32_t(c.eax) >= int32_t(0x200u)) goto loc_0029EDC1;  // 0029EDAA jnl 0x0029EDC1
+    c.edi = R32(c.eax * 8 + 0x962864u);  // 0029EDAC mov edi, [eax*8+0x962864]
+    c.ecx = c.ecx >> 12u;  // 0029EDB3 shr ecx, 0x0C
+    if (c.ecx != c.edi) goto loc_0029EDC1;  // 0029EDB8 jnz 0x0029EDC1
+    c.edx = R32(c.eax * 8 + 0x962860u);  // 0029EDBA mov edx, [eax*8+0x962860]
+loc_0029EDC1:
+    c.edx = R32(c.edx);  // 0029EDC1 mov edx, [edx]
+    if (c.edx == 0xFFFFFFFFu) goto loc_0029EE24;  // 0029EDC6 jz 0x0029EE24
+    Push(c, c.edx);  // 0029EDC8 push edx
+    CallAt(c, 0x000C4400, 0x0029EDCE);  // 0029EDC9 call 0x000C4400
+    c.esp = c.esp + 0x4u;  // 0029EDCE add esp, 0x04
+    SetLow8(c.eax, (c.eax == 0x3u) ? 1u : 0u);  // 0029EDD4 setz al
+    if ((c.eax & 0xFF) == 0) goto loc_0029EE24;  // 0029EDD9 jz 0x0029EE24
+    c.ecx = R32(c.esi + 0x64u);  // 0029EDDB mov ecx, [esi+0x64]
+    c.eax = c.ecx;  // 0029EDDE mov eax, ecx
+    c.eax = c.eax & 0xFFFu;  // 0029EDE0 and eax, 0xFFF
+    c.edx = 0u;  // 0029EDE5 xor edx, edx
+    if (int32_t(c.eax) >= int32_t(0x200u)) goto loc_0029EE03;  // 0029EDEC jnl 0x0029EE03
+    c.edi = R32(c.eax * 8 + 0x962864u);  // 0029EDEE mov edi, [eax*8+0x962864]
+    c.ecx = c.ecx >> 12u;  // 0029EDF5 shr ecx, 0x0C
+    if (c.ecx != c.edi) goto loc_0029EE03;  // 0029EDFA jnz 0x0029EE03
+    c.edx = R32(c.eax * 8 + 0x962860u);  // 0029EDFC mov edx, [eax*8+0x962860]
+loc_0029EE03:
+    c.edx = R32(c.edx);  // 0029EE03 mov edx, [edx]
+    if (c.edx != 0xFFFFFFFFu) {  // 0029EE08 jz 0x0029EE13
+        Push(c, c.edx);  // 0029EE0A push edx
+        CallAt(c, 0x000C3FF0, 0x0029EE10);  // 0029EE0B call 0x000C3FF0
+        c.esp = c.esp + 0x4u;  // 0029EE10 add esp, 0x04
+    }
+    c.eax = R32(c.esi + 0x60u);  // 0029EE13 mov eax, [esi+0x60]
+    if (c.eax == 0) goto loc_0029EE24;  // 0029EE18 jz 0x0029EE24
+    Push(c, 0x0u);  // 0029EE1A push 0x00
+    CallAt(c, 0x0032F650, 0x0029EE21);  // 0029EE1C call 0x0032F650
+    c.esp = c.esp + 0x4u;  // 0029EE21 add esp, 0x04
+loc_0029EE24:
+    c.edi = Pop(c);  // 0029EE24 pop edi
+loc_0029EE25:
+    c.esi = Pop(c);  // 0029EE25 pop esi
+    return Ret(c);  // 0029EE26 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0029ED60) { decomp::exact::FxSoundComponent_Resume(ctx); }
 
 // ---- from a1_r33.cpp ----
 // Agent 1, round 33: small functions from 0x160010 to 0x17A440, more of the first missions' script code: calls

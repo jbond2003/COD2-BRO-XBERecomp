@@ -3164,71 +3164,6 @@ void SV_ClipMoveToEntities_r(uint32_t clip, uint32_t node, float f1, float f2, u
 }
 
 
-// SV_TraceDObjModels: a trace against a model object's models (count the byte +0x2e, their records from +0x38): each
-// model's first level of detail (the first non-zero of +0x24..) traced (0x23d070) into a trace record on the frame
-// (its fraction from the results, the rest cleared as the game clears it, other words never written) with the bone
-// matrices (+0x20, from the byte +0x60's set of 64-byte matrices, 0x30 on; each model's bone count +0x10 of its
-// record moves them on); a hit bone (the answer, not below 0) gives its part's index (+0x14, 12-byte entries, the
-// first when out of range) to the results +0x14. The results then get the record's fraction, hit word and normal;
-// their +0x18 and two bytes +0x1c/+0x1d are cleared first. The answer the hit word (eax)
-uint32_t SV_TraceDObjModels(uint32_t obj, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t results, uint32_t entry) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t S = AlignedFrame(entry) - 0x60;
-    const uint32_t tr = S + 0x20;
-    at<uint32_t>(S, 0x50) = 0;
-    at<uint32_t>(S, 0x54) = 0;
-    uint32_t mats = 0;
-    if (at<uint32_t>(obj, 0x20)) {
-        ctx.edx = uint32_t(at<uint8_t>(obj, 0x60)) << 6;
-        mats = ctx.edx + at<uint32_t>(obj, 0x20) + 0x30;
-    }
-    at<uint32_t>(results, 0x14) = 0;
-    at<uint32_t>(results, 0x18) = 0;
-    at<uint8_t>(results, 0x1C) = 0;
-    at<uint8_t>(results, 0x1D) = 0;
-    at<uint32_t>(S, 0x40) = at<uint32_t>(results, 0);
-    at<uint32_t>(S, 0x44) = 0;
-    at<float>(S, 0x38) = 0.0f;
-    at<float>(S, 0x34) = 0.0f;
-    at<float>(S, 0x30) = 0.0f;
-    at<uint32_t>(S, 0x1C) = 0;
-    ctx.ecx = obj;
-    if (at<uint8_t>(obj, 0x2E)) {
-        at<uint32_t>(S, 0x18) = obj + 0x38;
-        GameEsp game(S);
-        for (int32_t i = 0;;) {
-            const uint32_t model = at<uint32_t>(at<uint32_t>(S, 0x18), 0);
-            uint32_t k = 0;
-            while (!at<uint32_t>(model + 0x24 + k * 4, 0)) k++;
-            const uint32_t lod = at<uint32_t>(model + k * 4, 0x24);
-            const uint32_t rec = at<uint32_t>(lod, 8);
-            uint32_t hit = CallScratch(0x0023D070, {{&X86Context::eax, model}, {&X86Context::ecx, tr},
-                                                    {&X86Context::edx, a1}, {&X86Context::ebx, results},
-                                                    {&X86Context::esi, rec}, {&X86Context::edi, mats}},
-                                       {model, tr, mats, a1, a2, a3});
-            if (int32_t(hit) >= 0) {
-                if (hit >= at<uint32_t>(rec, 0x10)) hit = 0;
-                ctx.ecx = at<uint32_t>(at<uint32_t>(rec, 0x14) + hit * 12, 4);
-                at<uint32_t>(results, 0x14) = ctx.ecx;
-            }
-            mats += at<uint32_t>(rec, 0x10) << 6;
-            at<uint32_t>(S, 0x18) += 4;
-            ctx.ecx = obj;
-            ctx.edx = at<uint8_t>(obj, 0x2E);
-            i++;
-            at<uint32_t>(S, 0x1C) = uint32_t(i);
-            if (!(i < int32_t(ctx.edx))) break;
-        }
-    }
-    at<uint32_t>(results, 0) = at<uint32_t>(S, 0x40);
-    const uint32_t word = at<uint32_t>(S, 0x44);
-    at<uint32_t>(results, 8) = at<uint32_t>(S, 0x30);
-    at<uint32_t>(results, 0xC) = at<uint32_t>(S, 0x34);
-    at<uint32_t>(results, 4) = word;
-    at<uint32_t>(results, 0x10) = at<uint32_t>(S, 0x38);
-    SetXmmLow(0, at<float>(S, 0x38));
-    return word;
-}
 }  // namespace
 
 // the trace, the node, the two fractions, start and end on the stack
@@ -3263,11 +3198,124 @@ DECOMP_FUNC(002E88D0) {
 }
 
 // the model object, three values for the traces and the results on the stack; the answer in eax
-DECOMP_FUNC(0023DA30) {
-    using decomp::Arg;
-    ctx.eax = decomp::SV_TraceDObjModels(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), Arg(ctx, 4), ctx.esp);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// SV_TraceDObjModels: a trace against a model object's models (count the byte +0x2e, their records from +0x38): each
+// model's first level of detail (the first non-zero of +0x24..) traced (0x23d070) into a trace record on the frame
+// (its fraction from the results, the rest cleared as the game clears it, other words never written) with the bone
+// matrices (+0x20, from the byte +0x60's set of 64-byte matrices, 0x30 on; each model's bone count +0x10 of its
+// record moves them on); a hit bone (the answer, not below 0) gives its part's index (+0x14, 12-byte entries, the
+// first when out of range) to the results +0x14. The results then get the record's fraction, hit word and normal;
+// their +0x18 and two bytes +0x1c/+0x1d are cleared first. The answer the hit word (eax)
+static void SV_TraceDObjModels(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebp);  // 0023DA30 push ebp
+    c.ebp = c.esp;  // 0023DA31 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 0023DA33 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x54u;  // 0023DA36 sub esp, 0x54
+    c.ecx = R32(c.ebp + 0x8u);  // 0023DA39 mov ecx, [ebp+0x08]
+    c.eax = R32(c.ecx + 0x20u);  // 0023DA3C mov eax, [ecx+0x20]
+    Push(c, c.ebx);  // 0023DA3F push ebx
+    c.ebx = R32(c.ebp + 0x18u);  // 0023DA40 mov ebx, [ebp+0x18]
+    Push(c, c.esi);  // 0023DA43 push esi
+    c.esi = 0u;  // 0023DA44 xor esi, esi
+    ua = c.eax; ub = c.esi;
+    Push(c, c.edi);  // 0023DA48 push edi
+    W32(c.esp + 0x50u, c.esi);  // 0023DA49 mov [esp+0x50], esi
+    W32(c.esp + 0x54u, c.esi);  // 0023DA4D mov [esp+0x54], esi
+    if (ua == ub) {  // 0023DA51 jnz 0x0023DA57
+        c.edi = 0u;  // 0023DA53 xor edi, edi
+        goto loc_0023DA62;  // 0023DA55 jmp 0x0023DA62
+    }
+    c.edx = uint32_t(R8(c.ecx + 0x60u));  // 0023DA57 movzx edx, byte ptr [ecx+0x60]
+    c.edx = c.edx << 6u;  // 0023DA5B shl edx, 0x06
+    c.edi = c.edx + c.eax * 1 + 0x30u;  // 0023DA5E lea edi, [edx+eax*1+0x30]
+loc_0023DA62:
+    LoadSS(c, 0, R32(c.ebx));  // 0023DA62 movss xmm0, dword ptr [ebx]
+    W32(c.ebx + 0x14u, c.esi);  // 0023DA66 mov [ebx+0x14], esi
+    W32(c.ebx + 0x18u, c.esi);  // 0023DA69 mov [ebx+0x18], esi
+    W8(c.ebx + 0x1Cu, uint8_t(0x0u));  // 0023DA6C mov byte ptr [ebx+0x1C], 0x00
+    W8(c.ebx + 0x1Du, uint8_t(0x0u));  // 0023DA70 mov byte ptr [ebx+0x1D], 0x00
+    SetLow8(c.eax, uint32_t(R8(c.ecx + 0x2Eu)));  // 0023DA74 mov al, byte ptr [ecx+0x2E]
+    ua = (c.eax & 0xFF);
+    W32(c.esp + 0x40u, c.xmm[0].u[0]);  // 0023DA79 movss [esp+0x40], xmm0
+    c.xmm[0] = X86Xmm{};  // 0023DA7F xorps xmm0, xmm0
+    W32(c.esp + 0x44u, c.esi);  // 0023DA82 mov [esp+0x44], esi
+    W32(c.esp + 0x38u, c.xmm[0].u[0]);  // 0023DA86 movss [esp+0x38], xmm0
+    W32(c.esp + 0x34u, c.xmm[0].u[0]);  // 0023DA8C movss [esp+0x34], xmm0
+    W32(c.esp + 0x30u, c.xmm[0].u[0]);  // 0023DA92 movss [esp+0x30], xmm0
+    W32(c.esp + 0x1Cu, c.esi);  // 0023DA98 mov [esp+0x1C], esi
+    if (int8_t(ua) == 0) goto loc_0023DB23;  // 0023DA9C jbe 0x0023DB23
+    c.ecx = c.ecx + 0x38u;  // 0023DAA2 add ecx, 0x38
+    W32(c.esp + 0x18u, c.ecx);  // 0023DAA5 mov [esp+0x18], ecx
+    goto loc_0023DAB0;  // 0023DAA9 jmp 0x0023DAB0
+loc_0023DAAB:
+    c.esi = 0u;  // 0023DAAB xor esi, esi
+    c.ecx = c.ecx;  // 0023DAAD lea ecx, [ecx]
+loc_0023DAB0:
+    c.eax = R32(c.esp + 0x18u);  // 0023DAB0 mov eax, [esp+0x18]
+    c.eax = R32(c.eax);  // 0023DAB4 mov eax, [eax]
+    c.edx = c.eax + 0x24u;  // 0023DAB6 lea edx, [eax+0x24]
+    c.ecx = 0u;  // 0023DAB9 xor ecx, ecx
+    if (R32(c.edx) != c.esi) goto loc_0023DAC8;  // 0023DABD jnz 0x0023DAC8
+loc_0023DAC0:
+    c.edx = c.edx + 0x4u;  // 0023DAC0 add edx, 0x04
+    c.ecx = c.ecx + 1u;  // 0023DAC3 inc ecx
+    if (R32(c.edx) == c.esi) goto loc_0023DAC0;  // 0023DAC6 jz 0x0023DAC0
+loc_0023DAC8:
+    c.ecx = R32(c.eax + c.ecx * 4 + 0x24u);  // 0023DAC8 mov ecx, [eax+ecx*4+0x24]
+    c.esi = R32(c.ecx + 0x8u);  // 0023DACC mov esi, [ecx+0x08]
+    c.edx = R32(c.ebp + 0x14u);  // 0023DACF mov edx, [ebp+0x14]
+    c.ecx = R32(c.ebp + 0x10u);  // 0023DAD2 mov ecx, [ebp+0x10]
+    Push(c, c.edx);  // 0023DAD5 push edx
+    c.edx = R32(c.ebp + 0xCu);  // 0023DAD6 mov edx, [ebp+0x0C]
+    Push(c, c.ecx);  // 0023DAD9 push ecx
+    Push(c, c.edx);  // 0023DADA push edx
+    Push(c, c.edi);  // 0023DADB push edi
+    c.ecx = c.esp + 0x30u;  // 0023DADC lea ecx, [esp+0x30]
+    Push(c, c.ecx);  // 0023DAE0 push ecx
+    Push(c, c.eax);  // 0023DAE1 push eax
+    CallAt(c, 0x0023D070, 0x0023DAE7);  // 0023DAE2 call 0x0023D070
+    c.esp = c.esp + 0x18u;  // 0023DAE7 add esp, 0x18
+    if (int32_t(c.eax) >= 0) {  // 0023DAEC jl 0x0023DB02
+        if (c.eax >= R32(c.esi + 0x10u)) {  // 0023DAF1 jb 0x0023DAF5
+            c.eax = 0u;  // 0023DAF3 xor eax, eax
+        }
+        c.edx = c.eax + c.eax * 2;  // 0023DAF5 lea edx, [eax+eax*2]
+        c.eax = R32(c.esi + 0x14u);  // 0023DAF8 mov eax, [esi+0x14]
+        c.ecx = R32(c.eax + c.edx * 4 + 0x4u);  // 0023DAFB mov ecx, [eax+edx*4+0x04]
+        W32(c.ebx + 0x14u, c.ecx);  // 0023DAFF mov [ebx+0x14], ecx
+    }
+    c.edx = R32(c.esi + 0x10u);  // 0023DB02 mov edx, [esi+0x10]
+    c.ecx = R32(c.ebp + 0x8u);  // 0023DB05 mov ecx, [ebp+0x08]
+    c.eax = R32(c.esp + 0x1Cu);  // 0023DB08 mov eax, [esp+0x1C]
+    c.edx = c.edx << 6u;  // 0023DB0C shl edx, 0x06
+    c.edi = c.edi + c.edx;  // 0023DB0F add edi, edx
+    W32(c.esp + 0x18u, R32(c.esp + 0x18u) + 0x4u);  // 0023DB11 add dword ptr [esp+0x18], 0x04
+    c.edx = uint32_t(R8(c.ecx + 0x2Eu));  // 0023DB16 movzx edx, byte ptr [ecx+0x2E]
+    c.eax = c.eax + 1u;  // 0023DB1A inc eax
+    ua = c.eax; ub = c.edx;
+    W32(c.esp + 0x1Cu, c.eax);  // 0023DB1D mov [esp+0x1C], eax
+    if (int32_t(ua) < int32_t(ub)) goto loc_0023DAAB;  // 0023DB21 jl 0x0023DAAB
+loc_0023DB23:
+    LoadSS(c, 0, R32(c.esp + 0x40u));  // 0023DB23 movss xmm0, dword ptr [esp+0x40]
+    c.eax = R32(c.esp + 0x44u);  // 0023DB29 mov eax, [esp+0x44]
+    W32(c.ebx, c.xmm[0].u[0]);  // 0023DB2D movss [ebx], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x30u));  // 0023DB31 movss xmm0, dword ptr [esp+0x30]
+    W32(c.ebx + 0x8u, c.xmm[0].u[0]);  // 0023DB37 movss [ebx+0x08], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x34u));  // 0023DB3C movss xmm0, dword ptr [esp+0x34]
+    c.edi = Pop(c);  // 0023DB42 pop edi
+    W32(c.ebx + 0xCu, c.xmm[0].u[0]);  // 0023DB43 movss [ebx+0x0C], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x34u));  // 0023DB48 movss xmm0, dword ptr [esp+0x34]
+    c.esi = Pop(c);  // 0023DB4E pop esi
+    W32(c.ebx + 0x4u, c.eax);  // 0023DB4F mov [ebx+0x04], eax
+    W32(c.ebx + 0x10u, c.xmm[0].u[0]);  // 0023DB52 movss [ebx+0x10], xmm0
+    c.ebx = Pop(c);  // 0023DB57 pop ebx
+    c.esp = c.ebp;  // 0023DB58 mov esp, ebp
+    c.ebp = Pop(c);  // 0023DB5A pop ebp
+    return Ret(c);  // 0023DB5B ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0023DA30) { decomp::exact::SV_TraceDObjModels(ctx); }
 
 // the start in eax, the static model in ecx; the trace, the end and the contents mask on the stack
 DECOMP_FUNC(002CC880) {

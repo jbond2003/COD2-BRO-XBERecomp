@@ -6581,45 +6581,6 @@ void EntityList_Remove(X86Context& c) {
     c.esp = esp0 + 4;
 }
 
-// G_ResizeCorpseQueue: the corpse count cvar (0x950c5c) clamped to 1..16; when it is smaller than the queue's
-// size (0x985418), each slot from it to the old size (0x1c bytes from 0x9881c8) that holds an entity has it freed by
-// 0x2be420 (the entity from its handle, 0 for a stale one) and is cleared; the size set
-void G_ResizeCorpseQueue(X86Context& c) {
-    const uint32_t esp0 = c.esp, ebx0 = c.ebx, ebp0 = c.ebp, esi0 = c.esi, edi0 = c.edi;
-    c.ebx = R32_g_misc_lists(0x00950C5C);
-    if (int32_t(c.ebx) < 1) c.ebx = 1;
-    else if (int32_t(c.ebx) > 0x10) c.ebx = 0x10;
-    c.eax = R32_g_misc_lists(0x00985418);
-    if (c.ebx != c.eax) {
-        c.edi = c.ebx;
-        if (int32_t(c.ebx) < int32_t(c.eax)) {
-            c.esp = esp0 - 0x10;
-            c.esi = c.ebx * 0x1C + 0x009881C8;
-            do {
-                c.ecx = R32_g_misc_lists(c.esi);
-                if (c.ecx != 0) {
-                    c.eax = c.ecx & 0xFFF;
-                    c.edx = 0;
-                    if (int32_t(c.eax) < 0x540) {
-                        c.ebp = R32_g_misc_lists(c.eax * 8 + 0x0097A96C);
-                        c.ecx >>= 12;
-                        if (c.ecx == c.ebp) c.edx = R32_g_misc_lists(c.eax * 8 + 0x0097A968);
-                    }
-                    // G_FreeEntity, with the game's return address: the port's Bodies Stay log names the caller
-                    Raw(0x002BE420, {c.edx, 0}, 0x0024FECB);
-                    c.eax = R32_g_misc_lists(0x00985418);
-                    W32_g_misc_lists(c.esi, 0);
-                }
-                c.edi++;
-                c.esi += 0x1C;
-            } while (int32_t(c.edi) < int32_t(c.eax));
-        }
-        W32_g_misc_lists(0x00985418, c.ebx);
-    }
-    c.ebx = ebx0, c.ebp = ebp0, c.esi = esi0, c.edi = edi0;
-    c.esp = esp0 + 4;
-}
-
 // RegisteredObject_Construct (edx the object, 0x198 bytes): registered in the list at 0x9719fc (up to 20), given its
 // vtable (0x832780) and cleared from +4; the flags at 0x986014..16 set to 1, 0, 0. Returns the object
 void RegisteredObject_Construct(X86Context& c) {
@@ -6687,7 +6648,65 @@ loc_002316D8:
 DECOMP_FUNC(00231670) { decomp::exact::Entity_ReleasePhysics(ctx); }
 // the value on the stack (cdecl)
 DECOMP_FUNC(0024CAB0) { decomp::EntityList_Remove(ctx); }
-DECOMP_FUNC(0024FE60) { decomp::G_ResizeCorpseQueue(ctx); }
+namespace decomp::exact {
+// G_ResizeCorpseQueue: the corpse count cvar (0x950c5c) clamped to 1..16; when it is smaller than the queue's
+// size (0x985418), each slot from it to the old size (0x1c bytes from 0x9881c8) that holds an entity has it freed by
+// 0x2be420 (the entity from its handle, 0 for a stale one) and is cleared; the size set
+static void G_ResizeCorpseQueue(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebx);  // 0024FE60 push ebx
+    c.ebx = R32(0x950C5Cu);  // 0024FE61 mov ebx, [0x00950C5C]
+    if (int32_t(c.ebx) < int32_t(0x1u)) {  // 0024FE6A jnl 0x0024FE73
+        c.ebx = 0x1u;  // 0024FE6C mov ebx, 0x01
+        goto loc_0024FE7D;  // 0024FE71 jmp 0x0024FE7D
+    }
+    if (int32_t(c.ebx) <= int32_t(0x10u)) goto loc_0024FE7D;  // 0024FE76 jle 0x0024FE7D
+    c.ebx = 0x10u;  // 0024FE78 mov ebx, 0x10
+loc_0024FE7D:
+    c.eax = R32(0x985418u);  // 0024FE7D mov eax, [0x00985418]
+    ua = c.ebx; ub = c.eax;
+    if (c.ebx == c.eax) goto loc_0024FEEA;  // 0024FE84 jz 0x0024FEEA
+    Push(c, c.edi);  // 0024FE86 push edi
+    c.edi = c.ebx;  // 0024FE87 mov edi, ebx
+    if (int32_t(ua) >= int32_t(ub)) goto loc_0024FEE3;  // 0024FE89 jnl 0x0024FEE3
+    Push(c, c.ebp);  // 0024FE8B push ebp
+    Push(c, c.esi);  // 0024FE8C push esi
+    c.esi = c.ebx;  // 0024FE8D mov esi, ebx
+    c.esi = uint32_t(uint32_t(c.esi) * uint32_t(0x1Cu));  // 0024FE8F imul esi, esi, 0x1C
+    c.esi = c.esi + 0x9881C8u;  // 0024FE92 add esi, 0x9881C8
+loc_0024FE98:
+    c.ecx = R32(c.esi);  // 0024FE98 mov ecx, [esi]
+    if (c.ecx == 0) goto loc_0024FED9;  // 0024FE9C jz 0x0024FED9
+    c.eax = c.ecx;  // 0024FE9E mov eax, ecx
+    c.eax = c.eax & 0xFFFu;  // 0024FEA0 and eax, 0xFFF
+    c.edx = 0u;  // 0024FEA5 xor edx, edx
+    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_0024FEC3;  // 0024FEAC jnl 0x0024FEC3
+    c.ebp = R32(c.eax * 8 + 0x97A96Cu);  // 0024FEAE mov ebp, [eax*8+0x97A96C]
+    c.ecx = c.ecx >> 12u;  // 0024FEB5 shr ecx, 0x0C
+    if (c.ecx != c.ebp) goto loc_0024FEC3;  // 0024FEBA jnz 0x0024FEC3
+    c.edx = R32(c.eax * 8 + 0x97A968u);  // 0024FEBC mov edx, [eax*8+0x97A968]
+loc_0024FEC3:
+    Push(c, 0x0u);  // 0024FEC3 push 0x00
+    Push(c, c.edx);  // 0024FEC5 push edx
+    CallAt(c, 0x002BE420, 0x0024FECB);  // 0024FEC6 call 0x002BE420
+    c.eax = R32(0x985418u);  // 0024FECB mov eax, [0x00985418]
+    c.esp = c.esp + 0x8u;  // 0024FED0 add esp, 0x08
+    W32(c.esi, 0x0u);  // 0024FED3 mov dword ptr [esi], 0x00
+loc_0024FED9:
+    c.edi = c.edi + 1u;  // 0024FED9 inc edi
+    c.esi = c.esi + 0x1Cu;  // 0024FEDA add esi, 0x1C
+    if (int32_t(c.edi) < int32_t(c.eax)) goto loc_0024FE98;  // 0024FEDF jl 0x0024FE98
+    c.esi = Pop(c);  // 0024FEE1 pop esi
+    c.ebp = Pop(c);  // 0024FEE2 pop ebp
+loc_0024FEE3:
+    W32(0x985418u, c.ebx);  // 0024FEE3 mov [0x00985418], ebx
+    c.edi = Pop(c);  // 0024FEE9 pop edi
+loc_0024FEEA:
+    c.ebx = Pop(c);  // 0024FEEA pop ebx
+    return Ret(c);  // 0024FEEB ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0024FE60) { decomp::exact::G_ResizeCorpseQueue(ctx); }
 // edx the object
 DECOMP_FUNC(002B1190) { decomp::RegisteredObject_Construct(ctx); }
 
@@ -6777,13 +6796,6 @@ void G_NotifyWithEntity(uint32_t ent, uint32_t notify, uint32_t number) {
     ctx.esp = entry;
 }
 
-// G_NotifyWithEntity on other's entity (edi) with ent's own number (+0x224) as the argument, in the game's frame
-void G_NotifyWithOwnHandle(uint32_t ent, uint32_t notify) {
-    X86Context& ctx = *t_ctx;
-    Pushed number(at<uint32_t>(ent, 0x224));
-    Call(0x000265A0, {notify, ctx.esp});
-}
-
 // G_EntityRunNotifyCallbacks: each of the block's six {notify, handler} pairs (+8) for the notify runs its handler
 // (0x002f5d60: the value in eax, the handler in esi, the entity in ecx), then the parent block's (+0x38) with no
 // value; whether any ran in al (the rest of eax as the game leaves it)
@@ -6810,10 +6822,22 @@ DECOMP_FUNC(000265A0) {
 }
 
 // the entity in eax, the notified entity in edi, the notify on the stack
-DECOMP_FUNC(0024F570) {
-    decomp::G_NotifyWithOwnHandle(ctx.eax, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// G_NotifyWithEntity on other's entity (edi) with ent's own number (+0x224) as the argument, in the game's frame
+static void G_NotifyWithOwnHandle(X86Context& c) {
+    Push(c, c.ecx);  // 0024F570 push ecx
+    c.ecx = R32(c.eax + 0x224u);  // 0024F571 mov ecx, [eax+0x224]
+    c.eax = R32(c.esp + 0x8u);  // 0024F577 mov eax, [esp+0x08]
+    c.edx = c.esp;  // 0024F57B lea edx, [esp]
+    Push(c, c.edx);  // 0024F57E push edx
+    Push(c, c.eax);  // 0024F57F push eax
+    W32(c.esp + 0x8u, c.ecx);  // 0024F580 mov [esp+0x08], ecx
+    CallAt(c, 0x000265A0, 0x0024F589);  // 0024F584 call 0x000265A0
+    c.ecx = Pop(c);  // 0024F589 pop ecx
+    return Ret(c);  // 0024F58A ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0024F570) { decomp::exact::G_NotifyWithOwnHandle(ctx); }
 
 // the block in ecx, then the entity, the notify and the value on the stack (ret 0xc)
 DECOMP_FUNC(002B6DE0) {
@@ -9785,44 +9809,6 @@ uint32_t G_EntityCallNotifyCallback(uint32_t rec, uint32_t ent, uint32_t esi) {
     return Call(fn, {esi, num, 0, 0, empty, empty});
 }
 
-// G_FloatOnWater: an entity (esi) put on the water's surface: the height of the water at its x, y (0x00044ee0, on
-// the x87 stack) plus its record's float offset (+0x250 +0xf8, a short), the trajectory base and current origin
-// there with no delta. xmm0 0, xmm1 and xmm2 x and y, as the game leaves them; eax the water call's
-uint32_t G_FloatOnWater(uint32_t ent) {
-    X86Context& c = *t_ctx;
-    const uint32_t x = at<uint32_t>(ent, 0x140), y = at<uint32_t>(ent, 0x144);
-    const uint32_t rec = at<uint32_t>(ent, 0x250);
-    const float offset = rec ? float(int32_t(at<int16_t>(rec, 0xF8))) : 0.0f;
-    // the game's frame: the offset, x and y in its locals, then three arguments
-    const uint32_t e = c.esp;
-    c.esp = e - 0x10;
-    at<float>(c.esp, 0) = offset;
-    at<uint32_t>(c.esp, 4) = x;
-    at<uint32_t>(c.esp, 8) = y;
-    const uint32_t eax = Call(0x00044EE0, {0, x, y});
-    c.esp = e;
-    const float z = float(X87(c.st[c.top & 7] + double(offset)));
-    x87_pop(c);
-    c.xmm[0] = X86Xmm{};
-    c.xmm[1] = X86Xmm{};
-    c.xmm[2] = X86Xmm{};
-    c.xmm[1].u[0] = x;
-    c.xmm[2].u[0] = y;
-    at<float>(ent, 0x28) = z;
-    at<uint32_t>(ent, 0x20) = x;
-    at<uint32_t>(ent, 0x24) = y;
-    at<uint32_t>(ent, 0x14) = 0;
-    at<uint32_t>(ent, 0x18) = 0;
-    at<uint32_t>(ent, 0x1C) = 0;
-    at<float>(ent, 0x34) = 0.0f;
-    at<float>(ent, 0x30) = 0.0f;
-    at<float>(ent, 0x2C) = 0.0f;
-    at<uint32_t>(ent, 0x140) = x;
-    at<uint32_t>(ent, 0x144) = y;
-    at<float>(ent, 0x148) = z;
-    return eax;
-}
-
 // G_EntityList_Init: an entity list (eax) cleared: its 0x2a words of bits all set for the 0x540 entities after
 // clearing, each of the 0x540 {entity, generation} slots from +0xa8 to {0, 1}, the count at +0x2aa8 0. ecx and edx
 // end as the game leaves them
@@ -10382,10 +10368,60 @@ DECOMP_FUNC(002F5D60) {
 }
 
 // the entity in esi
-DECOMP_FUNC(0024E690) {
-    ctx.eax = decomp::G_FloatOnWater(ctx.esi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// st(i) of the x87 stack
+[[maybe_unused]] static inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+// fstp dword [a]: st0 stored as a float and popped
+[[maybe_unused]] static inline void FstpF(X86Context& c, uint32_t a) {
+    kernel::G<float>(a) = float(ST(c, 0));
+    x87_pop(c);
 }
+// G_FloatOnWater: an entity (esi) put on the water's surface: the height of the water at its x, y (0x00044ee0, on
+// the x87 stack) plus its record's float offset (+0x250 +0xf8, a short), the trajectory base and current origin
+// there with no delta. xmm0 0, xmm1 and xmm2 x and y, as the game leaves them; eax the water call's
+static void G_FloatOnWater(X86Context& c) {
+    uint32_t ua = 0;
+    c.esp = c.esp - 0x10u;  // 0024E690 sub esp, 0x10
+    LoadSS(c, 0, R32(c.esi + 0x140u));  // 0024E693 movss xmm0, dword ptr [esi+0x140]
+    c.eax = R32(c.esi + 0x250u);  // 0024E69B mov eax, [esi+0x250]
+    ua = c.eax;
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 0024E6A3 movss [esp+0x04], xmm0
+    LoadSS(c, 0, R32(c.esi + 0x144u));  // 0024E6A9 movss xmm0, dword ptr [esi+0x144]
+    W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 0024E6B1 movss [esp+0x08], xmm0
+    c.xmm[0] = X86Xmm{};  // 0024E6B7 xorps xmm0, xmm0
+    W32(c.esp, c.xmm[0].u[0]);  // 0024E6BA movss [esp], xmm0
+    if (ua != 0) {  // 0024E6BF jz 0x0024E6D1
+        c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.eax + 0xF8u)))));  // 0024E6C1 movsx eax, word ptr [eax+0xF8]
+        c.xmm[0].f[0] = float(int32_t(c.eax));  // 0024E6C8 cvtsi2ss xmm0, eax
+        W32(c.esp, c.xmm[0].u[0]);  // 0024E6CC movss [esp], xmm0
+    }
+    c.ecx = R32(c.esp + 0x8u);  // 0024E6D1 mov ecx, [esp+0x08]
+    c.edx = R32(c.esp + 0x4u);  // 0024E6D5 mov edx, [esp+0x04]
+    Push(c, c.ecx);  // 0024E6D9 push ecx
+    Push(c, c.edx);  // 0024E6DA push edx
+    Push(c, 0x0u);  // 0024E6DB push 0x00
+    CallAt(c, 0x00044EE0, 0x0024E6E2);  // 0024E6DD call 0x00044EE0
+    { uint32_t ea = (uint32_t)(c.esp + 0xCu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0024E6E2 fadd [esp+0x0C]
+    c.xmm[0] = X86Xmm{};  // 0024E6E6 xorps xmm0, xmm0
+    LoadSS(c, 1, R32(c.esp + 0x10u));  // 0024E6E9 movss xmm1, dword ptr [esp+0x10]
+    LoadSS(c, 2, R32(c.esp + 0x14u));  // 0024E6EF movss xmm2, dword ptr [esp+0x14]
+    { uint32_t ea = (uint32_t)(c.esi + 0x28u); kernel::G<float>(ea) = (float)ST(c, 0); }  // 0024E6F5 fst [esi+0x28]
+    W32(c.esi + 0x20u, c.xmm[1].u[0]);  // 0024E6F8 movss [esi+0x20], xmm1
+    W32(c.esi + 0x24u, c.xmm[2].u[0]);  // 0024E6FD movss [esi+0x24], xmm2
+    W32(c.esi + 0x14u, 0x0u);  // 0024E702 mov dword ptr [esi+0x14], 0x00
+    W32(c.esi + 0x18u, 0x0u);  // 0024E709 mov dword ptr [esi+0x18], 0x00
+    W32(c.esi + 0x1Cu, 0x0u);  // 0024E710 mov dword ptr [esi+0x1C], 0x00
+    W32(c.esi + 0x34u, c.xmm[0].u[0]);  // 0024E717 movss [esi+0x34], xmm0
+    W32(c.esi + 0x30u, c.xmm[0].u[0]);  // 0024E71C movss [esi+0x30], xmm0
+    W32(c.esi + 0x2Cu, c.xmm[0].u[0]);  // 0024E721 movss [esi+0x2C], xmm0
+    W32(c.esi + 0x140u, c.xmm[1].u[0]);  // 0024E726 movss [esi+0x140], xmm1
+    W32(c.esi + 0x144u, c.xmm[2].u[0]);  // 0024E72E movss [esi+0x144], xmm2
+    FstpF(c, c.esi + 0x148u);  // 0024E736 fstp [esi+0x148]
+    c.esp = c.esp + 0x1Cu;  // 0024E73C add esp, 0x1C
+    return Ret(c);  // 0024E73F ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0024E690) { decomp::exact::G_FloatOnWater(ctx); }
 
 // the list in eax (kept)
 DECOMP_FUNC(00028040) {
