@@ -249,16 +249,6 @@ uint32_t ScriptString_EqualsString(uint32_t a, uint32_t b) {
     return (p & ~0xFFu) | 1;
 }
 
-// a rep's storage from script memory (0x2fb3d0, 4-aligned): the size plus the header and the terminator rounded to
-// 32 bytes; the block and the room for text (that size less 6) kept in `out`; returns out
-uint32_t ScriptStringRep_AllocBuffer(uint32_t out, uint32_t size) {
-    StackDepth pushes(4);  // esi
-    const uint32_t bytes = (size + 0x26) & ~0x1Fu;
-    const uint32_t block = Call(0x002FB3D0, {bytes, 4});
-    at<uint32_t>(out, 0) = block;
-    at<uint32_t>(out, 4) = bytes - 6;
-    return out;
-}
 }  // namespace
 
 // the character on the stack; cdecl
@@ -459,10 +449,28 @@ loc_0011DC93:
 DECOMP_FUNC(0011DC60) { decomp::exact::ScriptInterface_Lookup_0011DC60(ctx); }
 
 // cdecl: the out pair and the size
-DECOMP_FUNC(0011DCA0) {
-    ctx.eax = decomp::ScriptStringRep_AllocBuffer(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// a rep's storage from script memory (0x2fb3d0, 4-aligned): the size plus the header and the terminator rounded to
+// 32 bytes; the block and the room for text (that size less 6) kept in `out`; returns out
+static void ScriptStringRep_AllocBuffer(X86Context& c) {
+    Push(c, c.esi);  // 0011DCA0 push esi
+    c.esi = R32(c.esp + 0xCu);  // 0011DCA1 mov esi, [esp+0x0C]
+    c.esi = c.esi + 0x26u;  // 0011DCA5 add esi, 0x26
+    c.esi = c.esi & 0xFFFFFFE0u;  // 0011DCA8 and esi, 0xFFFFFFE0
+    Push(c, 0x4u);  // 0011DCAB push 0x04
+    Push(c, c.esi);  // 0011DCAD push esi
+    CallAt(c, 0x002FB3D0, 0x0011DCB3);  // 0011DCAE call 0x002FB3D0
+    c.ecx = R32(c.esp + 0x10u);  // 0011DCB3 mov ecx, [esp+0x10]
+    c.esi = c.esi + 0xFFFFFFFAu;  // 0011DCB7 add esi, 0xFFFFFFFA
+    c.esp = c.esp + 0x8u;  // 0011DCBA add esp, 0x08
+    W32(c.ecx, c.eax);  // 0011DCBD mov [ecx], eax
+    W32(c.ecx + 0x4u, c.esi);  // 0011DCBF mov [ecx+0x04], esi
+    c.eax = c.ecx;  // 0011DCC2 mov eax, ecx
+    c.esi = Pop(c);  // 0011DCC4 pop esi
+    return Ret(c);  // 0011DCC5 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0011DCA0) { decomp::exact::ScriptStringRep_AllocBuffer(ctx); }
 
 // ---- from a1_r28.cpp ----
 // Agent 1, round 28: small functions from 0x103780 to 0x11FFF0: the spectrum analysis helpers the sound code calls

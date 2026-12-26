@@ -3874,29 +3874,6 @@ void VehPath_GetFlagBlend(uint32_t seg) {
     if (copy) c.xmm[0].u[0] = copied;
 }
 
-// Vehicle_InitWheelTags: the vehicle's eight wheel bones (+0..+0x1c) found by the names at 0x008db414 in its model
-// (the entity +0x440, its model +0x22c); for each found one the model's matrix of that wheel's number (0x00237cd0,
-// 12 words then 4 more) kept as a 4x4 at +0x220 + wheel * 0x40, the game's copy shifting its rows by one word
-void Vehicle_InitWheelTags(uint32_t veh) {
-    for (uint32_t i = 0; i < 8; i++) {
-        const uint32_t model = at<uint32_t>(at<uint32_t>(veh, 0x440), 0x22C);
-        at<uint32_t>(veh, i * 4) = Call(0x0023A340, {model, title_global<uint32_t>(0x008DB414 + i * 4)});
-    }
-    for (uint32_t i = 0; i < 8; i++) {
-        if (int32_t(at<uint32_t>(veh, i * 4)) < 0) continue;
-        const uint32_t m = Call(0x00237CD0, {at<uint32_t>(at<uint32_t>(veh, 0x440), 0x22C), i});
-        uint32_t w[9];
-        for (uint32_t k = 0; k < 9; k++) w[k] = at<uint32_t>(m, k * 4);
-        const uint32_t out = veh + 0x220 + i * 0x40;
-        const uint32_t rows[12] = {w[0], w[1], w[2], w[3], w[3], w[4], w[5], w[6], w[6], w[7], w[8], w[0]};
-        for (uint32_t k = 0; k < 12; k++) at<uint32_t>(out, k * 4) = rows[k];
-        for (uint32_t k = 0; k < 4; k++) {
-            t_ctx->xmm[0].u[k] = at<uint32_t>(m, 0x24 + k * 4);  // xmm0 as the game's copy leaves it
-            at<uint32_t>(out, 0x30 + k * 4) = t_ctx->xmm[0].u[k];
-        }
-    }
-}
-
 // Turret_UpdateTargetAngles: a turret's angles (+0x90 pitch and yaw, +0x98 the pitch offset first added in) turned
 // toward the target angles at most by its speeds a frame (the frame time 0x008ddaa0): with usespeed the weapon def's
 // pitch and yaw speeds (+0x828, +0x82c; the pitch speed scaled by 0x0083ec9c past the pitch 0x0083eed0, else both by
@@ -4231,11 +4208,100 @@ DECOMP_FUNC(00247D50) {
 }
 
 // the vehicle on the stack (ret 4)
-DECOMP_FUNC(00226720) {
-    decomp::Vehicle_InitWheelTags(decomp::Arg(ctx, 0));
-    ctx.eax = 8;
-    ctx.esp += 8;
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// Vehicle_InitWheelTags: the vehicle's eight wheel bones (+0..+0x1c) found by the names at 0x008db414 in its model
+// (the entity +0x440, its model +0x22c); for each found one the model's matrix of that wheel's number (0x00237cd0,
+// 12 words then 4 more) kept as a 4x4 at +0x220 + wheel * 0x40, the game's copy shifting its rows by one word
+static void Vehicle_InitWheelTags(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebp);  // 00226720 push ebp
+    c.ebp = c.esp;  // 00226721 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 00226723 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x54u;  // 00226726 sub esp, 0x54
+    Push(c, c.ebx);  // 00226729 push ebx
+    Push(c, c.esi);  // 0022672A push esi
+    Push(c, c.edi);  // 0022672B push edi
+    c.edi = R32(c.ebp + 0x8u);  // 0022672C mov edi, [ebp+0x08]
+    c.ebx = 0x8DB414u;  // 0022672F mov ebx, 0x8DB414
+    c.esi = c.edi;  // 00226734 mov esi, edi
+    c.ebx = c.ebx - c.edi;  // 00226736 sub ebx, edi
+    W32(c.esp + 0x14u, 0x8u);  // 00226738 mov dword ptr [esp+0x14], 0x08
+loc_00226740:
+    c.eax = R32(c.edi + 0x440u);  // 00226740 mov eax, [edi+0x440]
+    c.ecx = R32(c.ebx + c.esi * 1);  // 00226746 mov ecx, [ebx+esi*1]
+    c.eax = R32(c.eax + 0x22Cu);  // 00226749 mov eax, [eax+0x22C]
+    Push(c, c.ecx);  // 0022674F push ecx
+    Push(c, c.eax);  // 00226750 push eax
+    CallAt(c, 0x0023A340, 0x00226756);  // 00226751 call 0x0023A340
+    W32(c.esi, c.eax);  // 00226756 mov [esi], eax
+    c.eax = R32(c.esp + 0x14u);  // 00226758 mov eax, [esp+0x14]
+    c.esi = c.esi + 0x4u;  // 0022675C add esi, 0x04
+    c.eax = c.eax - 1u;  // 0022675F dec eax
+    ua = c.eax;
+    W32(c.esp + 0x14u, c.eax);  // 00226760 mov [esp+0x14], eax
+    if (ua != 0) goto loc_00226740;  // 00226764 jnz 0x00226740
+    c.eax = 0u;  // 00226766 xor eax, eax
+    W32(c.esp + 0x14u, c.eax);  // 00226768 mov [esp+0x14], eax
+    c.ebx = c.edi + 0x240u;  // 0022676C lea ebx, [edi+0x240]
+loc_00226772:
+    if (int32_t(R32(c.edi + c.eax * 4)) >= int32_t(0x0u)) {  // 00226776 jl 0x00226813
+        c.edx = R32(c.edi + 0x440u);  // 0022677C mov edx, [edi+0x440]
+        Push(c, c.eax);  // 00226782 push eax
+        c.eax = R32(c.edx + 0x22Cu);  // 00226783 mov eax, [edx+0x22C]
+        Push(c, c.eax);  // 00226789 push eax
+        CallAt(c, 0x00237CD0, 0x0022678F);  // 0022678A call 0x00237CD0
+        c.esi = c.eax;  // 0022678F mov esi, eax
+        c.ecx = 0x9u;  // 00226791 mov ecx, 0x09
+        c.edi = c.esp + 0x3Cu;  // 00226796 lea edi, [esp+0x3C]
+        x86_rep_movs(c, kernel::g_base, 4);  // 0022679A rep movsd
+        c.ecx = R32(c.esp + 0x3Cu);  // 0022679C mov ecx, [esp+0x3C]
+        c.edx = R32(c.esp + 0x40u);  // 002267A0 mov edx, [esp+0x40]
+        c.edi = R32(c.ebp + 0x8u);  // 002267A4 mov edi, [ebp+0x08]
+        W32(c.esp + 0x18u, c.ecx);  // 002267A7 mov [esp+0x18], ecx
+        c.ecx = R32(c.esp + 0x44u);  // 002267AB mov ecx, [esp+0x44]
+        W32(c.esp + 0x1Cu, c.edx);  // 002267AF mov [esp+0x1C], edx
+        c.edx = R32(c.esp + 0x48u);  // 002267B3 mov edx, [esp+0x48]
+        W32(c.esp + 0x20u, c.ecx);  // 002267B7 mov [esp+0x20], ecx
+        c.ecx = R32(c.esp + 0x4Cu);  // 002267BB mov ecx, [esp+0x4C]
+        W32(c.esp + 0x24u, c.edx);  // 002267BF mov [esp+0x24], edx
+        c.edx = R32(c.esp + 0x50u);  // 002267C3 mov edx, [esp+0x50]
+        W32(c.esp + 0x28u, c.ecx);  // 002267C7 mov [esp+0x28], ecx
+        c.ecx = R32(c.esp + 0x54u);  // 002267CB mov ecx, [esp+0x54]
+        W32(c.esp + 0x2Cu, c.edx);  // 002267CF mov [esp+0x2C], edx
+        c.edx = R32(c.esp + 0x58u);  // 002267D3 mov edx, [esp+0x58]
+        W32(c.esp + 0x30u, c.ecx);  // 002267D7 mov [esp+0x30], ecx
+        c.ecx = R32(c.esp + 0x5Cu);  // 002267DB mov ecx, [esp+0x5C]
+        W32(c.esp + 0x34u, c.edx);  // 002267DF mov [esp+0x34], edx
+        c.edx = c.esp + 0x18u;  // 002267E3 lea edx, [esp+0x18]
+        { uint32_t ea = (uint32_t)(c.edx); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 002267E7 movups xmm0, [edx]
+        { uint32_t ea = (uint32_t)(c.ebx + 0xFFFFFFE0u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 002267EA movups [ebx-0x20], xmm0
+        W32(c.esp + 0x38u, c.ecx);  // 002267EE mov [esp+0x38], ecx
+        c.ecx = c.esp + 0x24u;  // 002267F2 lea ecx, [esp+0x24]
+        { uint32_t ea = (uint32_t)(c.ecx); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 002267F6 movups xmm0, [ecx]
+        { uint32_t ea = (uint32_t)(c.ebx + 0xFFFFFFF0u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 002267F9 movups [ebx-0x10], xmm0
+        c.edx = c.esp + 0x30u;  // 002267FD lea edx, [esp+0x30]
+        { uint32_t ea = (uint32_t)(c.edx); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 00226801 movups xmm0, [edx]
+        { uint32_t ea = (uint32_t)(c.ebx); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 00226804 movups [ebx], xmm0
+        { uint32_t ea = (uint32_t)(c.eax + 0x24u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 00226807 movups xmm0, [eax+0x24]
+        c.eax = R32(c.esp + 0x14u);  // 0022680B mov eax, [esp+0x14]
+        { uint32_t ea = (uint32_t)(c.ebx + 0x10u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 0022680F movups [ebx+0x10], xmm0
+    }
+    c.eax = c.eax + 1u;  // 00226813 inc eax
+    c.ebx = c.ebx + 0x40u;  // 00226814 add ebx, 0x40
+    ua = c.eax; ub = 0x8u;
+    W32(c.esp + 0x14u, c.eax);  // 0022681A mov [esp+0x14], eax
+    if (int32_t(ua) < int32_t(ub)) goto loc_00226772;  // 0022681E jl 0x00226772
+    c.edi = Pop(c);  // 00226824 pop edi
+    c.esi = Pop(c);  // 00226825 pop esi
+    c.ebx = Pop(c);  // 00226826 pop ebx
+    c.esp = c.ebp;  // 00226827 mov esp, ebp
+    c.ebp = Pop(c);  // 00226829 pop ebp
+    return Ret(c, 0x4);  // 0022682A ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00226720) { decomp::exact::Vehicle_InitWheelTags(ctx); }
 // the entity and the target angles on the stack, usespeed in edx
 DECOMP_FUNC(0024E300) {
     ctx.eax = decomp::Turret_UpdateTargetAngles(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.edx != 0, ctx.esp + 4);

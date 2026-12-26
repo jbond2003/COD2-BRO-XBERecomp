@@ -143,35 +143,6 @@ uint32_t AnimTree_Leftmost(uint32_t node) {
     return node;
 }
 
-// a map node (esi) with links (eax, ecx, edx), a value copied from value (0x00022900) and its colour; the node in eax
-uint32_t AnimMapNode_Construct(uint32_t node, uint32_t left, uint32_t parent, uint32_t right, uint32_t value, uint8_t colour) {
-    at<uint32_t>(node, 0) = left;
-    at<uint32_t>(node, 4) = parent;
-    at<uint32_t>(node, 8) = right;
-    CallRegs(0x00022900, {{&X86Context::eax, value}, {&X86Context::edi, node + 0xC}, {&X86Context::esi, node}}, {});
-    at<uint8_t>(node, 0x64) = colour;
-    at<uint8_t>(node, 0x65) = 0;
-    return node;
-}
-
-// a string-keyed map node (esi) with links (eax, ecx, edx), the key copied from key with its +0x1c, and its colour;
-// the node in eax
-uint32_t AnimNameNode_Construct(uint32_t node, uint32_t left, uint32_t parent, uint32_t right, uint32_t key, uint8_t colour) {
-    at<uint32_t>(node, 4) = parent;
-    at<uint32_t>(node, 0) = left;
-    at<uint32_t>(node, 8) = right;
-    const uint32_t str = node + 0xC;
-    at<uint32_t>(str, 0x18) = 0x0F;
-    at<uint32_t>(str, 0x14) = 0;
-    at<uint8_t>(str, 4) = 0;
-    CallRegs(0x00014CE0, {{&X86Context::ecx, str}, {&X86Context::edi, str}, {&X86Context::esi, node}, {&X86Context::ebp, key}},
-             {key, 0, 0xFFFFFFFFu});
-    at<uint32_t>(str, 0x1C) = at<uint32_t>(key, 0x1C);
-    at<uint8_t>(node, 0x2C) = colour;
-    at<uint8_t>(node, 0x2D) = 0;
-    return node;
-}
-
 // the next node of a tree iterator (edx): the left-most below the right child, else up past the parents it is the
 // right child of; nothing for the nil node. eax as the walk leaves it (the nil node reached, or the new node)
 uint32_t AnimTreeIter_Next(uint32_t it) {
@@ -196,20 +167,6 @@ uint32_t AnimTreeIter_Next(uint32_t it) {
     return parent;
 }
 
-// a map value (edi) copied from another (eax): its three short strings (+0, +0x1c, +0x38) and +0x54; dst in eax
-uint32_t AnimMapValue_Copy(uint32_t dst, uint32_t src) {
-    for (uint32_t k = 0; k < 3; k++) {
-        const uint32_t str = dst + k * 0x1C;
-        at<uint32_t>(str, 0x18) = 0x0F;
-        at<uint32_t>(str, 0x14) = 0;
-        at<uint8_t>(str, 4) = 0;
-        CallRegs(0x00014CE0, {{&X86Context::ecx, str}, {&X86Context::ebx, 0}, {&X86Context::edi, dst},
-                              {&X86Context::esi, k == 0 ? src : dst + 0x1C}, {&X86Context::ebp, src + 0x1C}},
-                 {src + k * 0x1C, 0, 0xFFFFFFFFu});
-    }
-    at<uint32_t>(dst + 0x1C, 0x38) = at<uint32_t>(src + 0x1C, 0x38);
-    return dst;
-}
 }  // namespace
 
 // this in ecx, the flags popped by the callee
@@ -245,17 +202,60 @@ DECOMP_FUNC(00022860) {
 }
 
 // the node in esi, links in eax, ecx, edx; the value and colour popped by the callee
-DECOMP_FUNC(00022880) {
-    ctx.eax = decomp::AnimMapNode_Construct(ctx.esi, ctx.eax, ctx.ecx, ctx.edx, decomp::Arg(ctx, 0), uint8_t(decomp::Arg(ctx, 1)));
-    ctx.esp += 12;
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// a map node (esi) with links (eax, ecx, edx), a value copied from value (0x00022900) and its colour; the node in eax
+static void AnimMapNode_Construct(X86Context& c) {
+    Push(c, c.edi);  // 00022880 push edi
+    W32(c.esi, c.eax);  // 00022881 mov [esi], eax
+    c.eax = R32(c.esp + 0x8u);  // 00022883 mov eax, [esp+0x08]
+    c.edi = c.esi + 0xCu;  // 00022887 lea edi, [esi+0x0C]
+    W32(c.esi + 0x4u, c.ecx);  // 0002288A mov [esi+0x04], ecx
+    W32(c.esi + 0x8u, c.edx);  // 0002288D mov [esi+0x08], edx
+    CallAt(c, 0x00022900, 0x00022895);  // 00022890 call 0x00022900
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0xCu)));  // 00022895 mov al, byte ptr [esp+0x0C]
+    W8(c.esi + 0x64u, uint8_t((c.eax & 0xFF)));  // 00022899 mov byte ptr [esi+0x64], al
+    W8(c.esi + 0x65u, uint8_t(0x0u));  // 0002289C mov byte ptr [esi+0x65], 0x00
+    c.eax = c.esi;  // 000228A0 mov eax, esi
+    c.edi = Pop(c);  // 000228A2 pop edi
+    return Ret(c, 0x8);  // 000228A3 ret 0x08
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00022880) { decomp::exact::AnimMapNode_Construct(ctx); }
 
 // the node in esi, links in eax, ecx, edx; the key and colour popped by the callee
-DECOMP_FUNC(000228B0) {
-    ctx.eax = decomp::AnimNameNode_Construct(ctx.esi, ctx.eax, ctx.ecx, ctx.edx, decomp::Arg(ctx, 0), uint8_t(decomp::Arg(ctx, 1)));
-    ctx.ecx = (ctx.ecx & ~0xFFu) | uint8_t(decomp::Arg(ctx, 1));
-    ctx.esp += 12;
+namespace decomp::exact {
+// a string-keyed map node (esi) with links (eax, ecx, edx), the key copied from key with its +0x1c, and its colour;
+// the node in eax
+static void AnimNameNode_Construct(X86Context& c) {
+    Push(c, c.ebp);  // 000228B0 push ebp
+    c.ebp = R32(c.esp + 0x8u);  // 000228B1 mov ebp, [esp+0x08]
+    Push(c, c.edi);  // 000228B5 push edi
+    Push(c, 0xFFFFFFFFu);  // 000228B6 push 0xFFFFFFFF
+    W32(c.esi + 0x4u, c.ecx);  // 000228B8 mov [esi+0x04], ecx
+    c.edi = c.esi + 0xCu;  // 000228BB lea edi, [esi+0x0C]
+    W32(c.esi, c.eax);  // 000228BE mov [esi], eax
+    W32(c.esi + 0x8u, c.edx);  // 000228C0 mov [esi+0x08], edx
+    Push(c, 0x0u);  // 000228C3 push 0x00
+    W32(c.edi + 0x18u, 0xFu);  // 000228C5 mov dword ptr [edi+0x18], 0x0F
+    W32(c.edi + 0x14u, 0x0u);  // 000228CC mov dword ptr [edi+0x14], 0x00
+    Push(c, c.ebp);  // 000228D3 push ebp
+    c.ecx = c.edi;  // 000228D4 mov ecx, edi
+    W8(c.edi + 0x4u, uint8_t(0x0u));  // 000228D6 mov byte ptr [edi+0x04], 0x00
+    CallAt(c, 0x00014CE0, 0x000228DF);  // 000228DA call 0x00014CE0
+    c.eax = R32(c.ebp + 0x1Cu);  // 000228DF mov eax, [ebp+0x1C]
+    SetLow8(c.ecx, uint32_t(R8(c.esp + 0x10u)));  // 000228E2 mov cl, byte ptr [esp+0x10]
+    W32(c.edi + 0x1Cu, c.eax);  // 000228E6 mov [edi+0x1C], eax
+    c.edi = Pop(c);  // 000228E9 pop edi
+    W8(c.esi + 0x2Cu, uint8_t((c.ecx & 0xFF)));  // 000228EA mov byte ptr [esi+0x2C], cl
+    W8(c.esi + 0x2Du, uint8_t(0x0u));  // 000228ED mov byte ptr [esi+0x2D], 0x00
+    c.eax = c.esi;  // 000228F1 mov eax, esi
+    c.ebp = Pop(c);  // 000228F3 pop ebp
+    return Ret(c, 0x8);  // 000228F4 ret 0x08
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000228B0) { decomp::exact::AnimNameNode_Construct(ctx); }
 
 // the iterator in edx
 DECOMP_FUNC(00022970) {
@@ -264,10 +264,51 @@ DECOMP_FUNC(00022970) {
 }
 
 // dst in edi, src in eax; dst in eax
-DECOMP_FUNC(00022900) {
-    ctx.eax = decomp::AnimMapValue_Copy(ctx.edi, ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// a map value (edi) copied from another (eax): its three short strings (+0, +0x1c, +0x38) and +0x54; dst in eax
+static void AnimMapValue_Copy(X86Context& c) {
+    Push(c, c.ebx);  // 00022900 push ebx
+    Push(c, c.ebp);  // 00022901 push ebp
+    Push(c, c.esi);  // 00022902 push esi
+    c.ebx = 0u;  // 00022903 xor ebx, ebx
+    Push(c, 0xFFFFFFFFu);  // 00022905 push 0xFFFFFFFF
+    c.esi = c.eax;  // 00022907 mov esi, eax
+    Push(c, c.ebx);  // 00022909 push ebx
+    W32(c.edi + 0x18u, 0xFu);  // 0002290A mov dword ptr [edi+0x18], 0x0F
+    W32(c.edi + 0x14u, c.ebx);  // 00022911 mov [edi+0x14], ebx
+    Push(c, c.esi);  // 00022914 push esi
+    c.ecx = c.edi;  // 00022915 mov ecx, edi
+    W8(c.edi + 0x4u, uint8_t((c.ebx & 0xFF)));  // 00022917 mov byte ptr [edi+0x04], bl
+    CallAt(c, 0x00014CE0, 0x0002291F);  // 0002291A call 0x00014CE0
+    Push(c, 0xFFFFFFFFu);  // 0002291F push 0xFFFFFFFF
+    c.ebp = c.esi + 0x1Cu;  // 00022921 lea ebp, [esi+0x1C]
+    c.esi = c.edi + 0x1Cu;  // 00022924 lea esi, [edi+0x1C]
+    Push(c, c.ebx);  // 00022927 push ebx
+    W32(c.esi + 0x18u, 0xFu);  // 00022928 mov dword ptr [esi+0x18], 0x0F
+    W32(c.esi + 0x14u, c.ebx);  // 0002292F mov [esi+0x14], ebx
+    Push(c, c.ebp);  // 00022932 push ebp
+    c.ecx = c.esi;  // 00022933 mov ecx, esi
+    W8(c.esi + 0x4u, uint8_t((c.ebx & 0xFF)));  // 00022935 mov byte ptr [esi+0x04], bl
+    CallAt(c, 0x00014CE0, 0x0002293D);  // 00022938 call 0x00014CE0
+    Push(c, 0xFFFFFFFFu);  // 0002293D push 0xFFFFFFFF
+    c.ecx = c.esi + 0x1Cu;  // 0002293F lea ecx, [esi+0x1C]
+    Push(c, c.ebx);  // 00022942 push ebx
+    c.eax = c.ebp + 0x1Cu;  // 00022943 lea eax, [ebp+0x1C]
+    W32(c.ecx + 0x18u, 0xFu);  // 00022946 mov dword ptr [ecx+0x18], 0x0F
+    W32(c.ecx + 0x14u, c.ebx);  // 0002294D mov [ecx+0x14], ebx
+    Push(c, c.eax);  // 00022950 push eax
+    W8(c.ecx + 0x4u, uint8_t((c.ebx & 0xFF)));  // 00022951 mov byte ptr [ecx+0x04], bl
+    CallAt(c, 0x00014CE0, 0x00022959);  // 00022954 call 0x00014CE0
+    c.ecx = R32(c.ebp + 0x38u);  // 00022959 mov ecx, [ebp+0x38]
+    W32(c.esi + 0x38u, c.ecx);  // 0002295C mov [esi+0x38], ecx
+    c.esi = Pop(c);  // 0002295F pop esi
+    c.ebp = Pop(c);  // 00022960 pop ebp
+    c.eax = c.edi;  // 00022961 mov eax, edi
+    c.ebx = Pop(c);  // 00022963 pop ebx
+    return Ret(c);  // 00022964 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00022900) { decomp::exact::AnimMapValue_Copy(ctx); }
 
 // ---- from core_regs.cpp ----
 // Small common-engine helpers written register for register: the random range's shared tail, bit set iterators and
@@ -2106,16 +2147,30 @@ MANAGER_DELETING_DTOR(00024EB0, 0)           // ResourceManager (no vtable of it
 
 // HeapAllocator_DeletingDtor: the allocator in ecx, the flags on the stack (removed by the function); its block freed
 // between its vtable and its base's, then the delete
-DECOMP_FUNC(00024400) {
-    const uint32_t self = ctx.ecx, flags = Arg(ctx, 0), entry = ctx.esp;
-    decomp::at<uint32_t>(self, 0) = 0x008376C4;
-    const uint32_t block = decomp::at<uint32_t>(self, 4);
-    decomp::CallAt_managers(entry - 4, decomp::kZFree, {{&X86Context::eax, block}}, {block});
-    ctx.eax = (ctx.eax & ~0xFFu) | (flags & 0xFFu);
-    decomp::at<uint32_t>(self, 0) = 0x0083760C;
-    decomp::DeleteIf_managers(entry, self, flags, decomp::kZFree);
-    ctx.esp += 8;
+namespace decomp::exact {
+static void CallAt_managers(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 00024400 push esi
+    c.esi = c.ecx;  // 00024401 mov esi, ecx
+    c.eax = R32(c.esi + 0x4u);  // 00024403 mov eax, [esi+0x04]
+    Push(c, c.eax);  // 00024406 push eax
+    W32(c.esi, 0x8376C4u);  // 00024407 mov dword ptr [esi], 0x8376C4
+    CallAt(c, 0x000428D0, 0x00024412);  // 0002440D call 0x000428D0
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0xCu)));  // 00024412 mov al, byte ptr [esp+0x0C]
+    c.esp = c.esp + 0x4u;  // 00024416 add esp, 0x04
+    ua = (c.eax & 0xFF); ub = 0x1u;
+    W32(c.esi, 0x83760Cu);  // 0002441B mov dword ptr [esi], 0x83760C
+    if ((ua & ub) != 0) {  // 00024421 jz 0x0002442C
+        Push(c, c.esi);  // 00024423 push esi
+        CallAt(c, 0x000428D0, 0x00024429);  // 00024424 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00024429 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0002442C mov eax, esi
+    c.esi = Pop(c);  // 0002442E pop esi
+    return Ret(c, 0x4);  // 0002442F ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00024400) { decomp::exact::CallAt_managers(ctx); }
 
 // ProfileSave_DeletingDtor: the save in ecx, the flags on the stack (removed by the function)
 DECOMP_FUNC(00013840) {
@@ -2247,17 +2302,6 @@ uint32_t Insert8(uint32_t value, uint32_t list, uint32_t where) {
     c.ecx = at<uint32_t>(node, 4);
     at<uint32_t>(c.ecx, 0) = node;
     return c.eax;
-}
-
-// std_vector_Tidy4: a vector's storage (+4) given back to Z_Free and its three pointers (+4 first, +8 last, +0xc end)
-// cleared
-uint32_t VectorTidy(uint32_t vec) {
-    uint32_t eax = at<uint32_t>(vec, 4);
-    if (eax != 0) eax = CallS(kZFree, {eax}, {{kEax, eax}});
-    at<uint32_t>(vec, 4) = 0;
-    at<uint32_t>(vec, 8) = 0;
-    at<uint32_t>(vec, 0xC) = 0;
-    return eax;
 }
 
 // a std::string at s (text or its buffer +0, size +0x10, capacity +0x14) freed when it had a buffer of its own
@@ -2407,10 +2451,26 @@ DECOMP_FUNC(00015760) {
 }
 
 // std_vector_Tidy4: the vector in ecx
-DECOMP_FUNC(00028AD0) {
-    ctx.eax = decomp::VectorTidy(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// std_vector_Tidy4: a vector's storage (+4) given back to Z_Free and its three pointers (+4 first, +8 last, +0xc end)
+// cleared
+static void VectorTidy(X86Context& c) {
+    Push(c, c.esi);  // 00028AD0 push esi
+    c.esi = c.ecx;  // 00028AD1 mov esi, ecx
+    c.eax = R32(c.esi + 0x4u);  // 00028AD3 mov eax, [esi+0x04]
+    if (c.eax != 0) {  // 00028AD8 jz 0x00028AE3
+        Push(c, c.eax);  // 00028ADA push eax
+        CallAt(c, 0x000428D0, 0x00028AE0);  // 00028ADB call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00028AE0 add esp, 0x04
+    }
+    W32(c.esi + 0x4u, 0x0u);  // 00028AE3 mov dword ptr [esi+0x04], 0x00
+    W32(c.esi + 0x8u, 0x0u);  // 00028AEA mov dword ptr [esi+0x08], 0x00
+    W32(c.esi + 0xCu, 0x0u);  // 00028AF1 mov dword ptr [esi+0x0C], 0x00
+    c.esi = Pop(c);  // 00028AF8 pop esi
+    return Ret(c);  // 00028AF9 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00028AD0) { decomp::exact::VectorTidy(ctx); }
 
 // std_map_string_DestroyValue: the node in esi
 DECOMP_FUNC(0001F810) {
@@ -3103,19 +3163,6 @@ void std_list_Clear(X86Context& c, uint32_t list) {
     } while (c.eax != c.ecx);
 }
 
-// std_string_DestroyRange: each std::string (0x1c bytes) in [first, last) freed when it had a buffer of its own
-// (capacity +0x18 at least 16) and made empty (capacity 15, size +0x14 0, text +4 "")
-void std_string_DestroyRange(X86Context& c, uint32_t first, uint32_t last) {
-    for (uint32_t s = first; s != last; s += 0x1C) {
-        if (at<uint32_t>(s, 0x18) >= 0x10) {
-            c.eax = at<uint32_t>(s, 4);
-            CallScratch(kZFree, {}, {c.eax});
-        }
-        at<uint32_t>(s, 0x18) = 0x0F;
-        at<uint32_t>(s, 0x14) = 0;
-        at<uint8_t>(s, 4) = 0;
-    }
-}
 }  // namespace
 }  // namespace
 
@@ -3126,16 +3173,68 @@ DECOMP_FUNC(00015810) {
 }
 
 // std_list_Clear_2: the same, the list in ecx
-DECOMP_FUNC(00028B00) {
-    decomp::std_list_Clear(ctx, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void std_list_Clear(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 00028B00 push esi
+    c.esi = c.ecx;  // 00028B01 mov esi, ecx
+    c.ecx = R32(c.esi + 0x4u);  // 00028B03 mov ecx, [esi+0x04]
+    c.eax = R32(c.ecx);  // 00028B06 mov eax, [ecx]
+    W32(c.ecx, c.ecx);  // 00028B08 mov [ecx], ecx
+    c.ecx = R32(c.esi + 0x4u);  // 00028B0A mov ecx, [esi+0x04]
+    W32(c.ecx + 0x4u, c.ecx);  // 00028B0D mov [ecx+0x04], ecx
+    ua = c.eax; ub = R32(c.esi + 0x4u);
+    W32(c.esi + 0x8u, 0x0u);  // 00028B13 mov dword ptr [esi+0x08], 0x00
+    if (ua == ub) goto loc_00028B35;  // 00028B1A jz 0x00028B35
+    Push(c, c.edi);  // 00028B1C push edi
+    c.ecx = c.ecx;  // 00028B1D lea ecx, [ecx]
+loc_00028B20:
+    c.edi = R32(c.eax);  // 00028B20 mov edi, [eax]
+    Push(c, c.eax);  // 00028B22 push eax
+    CallAt(c, 0x000428D0, 0x00028B28);  // 00028B23 call 0x000428D0
+    c.ecx = R32(c.esi + 0x4u);  // 00028B28 mov ecx, [esi+0x04]
+    c.esp = c.esp + 0x4u;  // 00028B2B add esp, 0x04
+    ua = c.edi; ub = c.ecx;
+    c.eax = c.edi;  // 00028B30 mov eax, edi
+    if (ua != ub) goto loc_00028B20;  // 00028B32 jnz 0x00028B20
+    c.edi = Pop(c);  // 00028B34 pop edi
+loc_00028B35:
+    c.esi = Pop(c);  // 00028B35 pop esi
+    return Ret(c);  // 00028B36 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00028B00) { decomp::exact::std_list_Clear(ctx); }
 
 // the first string in eax, the end in edi
-DECOMP_FUNC(00023510) {
-    decomp::std_string_DestroyRange(ctx, ctx.eax, ctx.edi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// std_string_DestroyRange: each std::string (0x1c bytes) in [first, last) freed when it had a buffer of its own
+// (capacity +0x18 at least 16) and made empty (capacity 15, size +0x14 0, text +4 "")
+static void std_string_DestroyRange(X86Context& c) {
+    Push(c, c.esi);  // 00023510 push esi
+    c.esi = c.eax;  // 00023511 mov esi, eax
+    if (c.esi == c.edi) goto loc_00023547;  // 00023515 jz 0x00023547
+    Push(c, c.ebx);  // 00023517 push ebx
+    c.ebx = 0u;  // 00023518 xor ebx, ebx
+    c.ebx = c.ebx;  // 0002351A lea ebx, [ebx]
+loc_00023520:
+    if (R32(c.esi + 0x18u) >= 0x10u) {  // 00023524 jb 0x00023532
+        c.eax = R32(c.esi + 0x4u);  // 00023526 mov eax, [esi+0x04]
+        Push(c, c.eax);  // 00023529 push eax
+        CallAt(c, 0x000428D0, 0x0002352F);  // 0002352A call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 0002352F add esp, 0x04
+    }
+    W32(c.esi + 0x18u, 0xFu);  // 00023532 mov dword ptr [esi+0x18], 0x0F
+    W32(c.esi + 0x14u, c.ebx);  // 00023539 mov [esi+0x14], ebx
+    W8(c.esi + 0x4u, uint8_t((c.ebx & 0xFF)));  // 0002353C mov byte ptr [esi+0x04], bl
+    c.esi = c.esi + 0x1Cu;  // 0002353F add esi, 0x1C
+    if (c.esi != c.edi) goto loc_00023520;  // 00023544 jnz 0x00023520
+    c.ebx = Pop(c);  // 00023546 pop ebx
+loc_00023547:
+    c.esi = Pop(c);  // 00023547 pop esi
+    return Ret(c);  // 00023548 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00023510) { decomp::exact::std_string_DestroyRange(ctx); }
 
 // ---- from qcommon_core.cpp ----
 // The common engine's memory: the zone heaps (aligned allocations, frees, the current heap, its fallbacks and the level
@@ -4190,10 +4289,40 @@ DECOMP_FUNC(00042E30) {
 }
 
 // the heap and the block on the stack
-DECOMP_FUNC(00042870) {
-    ctx.eax = decomp::Heap_FreeFromOwner(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void Heap_FreeFromOwner(X86Context& c) {
+    c.edx = R32(c.esp + 0x8u);  // 00042870 mov edx, [esp+0x08]
+    c.ecx = R32(c.esp + 0x4u);  // 00042874 mov ecx, [esp+0x04]
+    Push(c, c.esi);  // 00042878 push esi
+    c.esi = R32(0x8FFABCu);  // 00042879 mov esi, [0x008FFABC]
+loc_00042880:
+    if (c.edx >= R32(c.ecx + 0x474u)) {  // 00042886 jb 0x00042890
+        if (c.edx < R32(c.ecx + 0x478u)) goto loc_000428AD;  // 0004288E jb 0x000428AD
+    }
+    c.ecx = R32(c.ecx + 0x490u);  // 00042890 mov ecx, [ecx+0x490]
+    if (c.ecx != 0) {  // 00042898 jz 0x000428A9
+        c.eax = c.esi;  // 0004289A mov eax, esi
+        c.eax = 0u - c.eax;  // 0004289C neg eax
+        c.eax = c.eax != 0 ? 0xFFFFFFFFu : 0u;  // 0004289E sbb eax, eax
+        c.eax = c.eax & 0x8FF638u;  // 000428A0 and eax, 0x8FF638
+        if (c.ecx != c.eax) goto loc_00042880;  // 000428A7 jnz 0x00042880
+    }
+    SetLow8(c.eax, 0u);  // 000428A9 xor al, al
+    c.esi = Pop(c);  // 000428AB pop esi
+    return Ret(c);  // 000428AC ret
+loc_000428AD:
+    c.esi = R32(0x901AE8u);  // 000428AD mov esi, [0x00901AE8]
+    Push(c, c.edx);  // 000428B3 push edx
+    W32(0x901AE8u, c.ecx);  // 000428B4 mov [0x00901AE8], ecx
+    CallAt(c, 0x00042680, 0x000428BF);  // 000428BA call 0x00042680
+    c.esp = c.esp + 0x4u;  // 000428BF add esp, 0x04
+    W32(0x901AE8u, c.esi);  // 000428C2 mov [0x00901AE8], esi
+    SetLow8(c.eax, 0x1u);  // 000428C8 mov al, 0x01
+    c.esi = Pop(c);  // 000428CA pop esi
+    return Ret(c);  // 000428CB ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00042870) { decomp::exact::Heap_FreeFromOwner(ctx); }
 
 // the alignment and the size on the stack
 DECOMP_FUNC(00042AF0) {
@@ -4235,10 +4364,41 @@ DECOMP_FUNC(000CB580) {
 }
 
 // File_GetRecord: the handle in esi
-DECOMP_FUNC(000C9320) {
-    ctx.eax = decomp::File_GetRecord(int32_t(ctx.esi));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void File_GetRecord(X86Context& c) {
+    Push(c, c.esi);  // 000C9320 push esi
+    Push(c, 0x9207E8u);  // 000C9321 push 0x9207E8
+    CallAt(c, 0x000CB440, 0x000C932B);  // 000C9326 call 0x000CB440
+    c.esp = c.esp + 0x8u;  // 000C932B add esp, 0x08
+    if (c.eax == 0xFFFFFFFFu) goto loc_000C9352;  // 000C9331 jz 0x000C9352
+    c.ecx = R32(0x920820u);  // 000C9333 mov ecx, [0x00920820]
+    c.eax = c.eax + c.eax * 8;  // 000C9339 lea eax, [eax+eax*8]
+    c.eax = c.ecx + c.eax * 4;  // 000C933C lea eax, [ecx+eax*4]
+    if (c.eax == 0) goto loc_000C9352;  // 000C9341 jz 0x000C9352
+    if (R32(c.eax + 0x20u) == 0x1u) {  // 000C9347 jnz 0x000C934E
+        c.eax = R32(c.eax + 0x8u);  // 000C9349 mov eax, [eax+0x08]
+        goto loc_000C9355;  // 000C934C jmp 0x000C9355
+    }
+    c.eax = c.esi;  // 000C934E mov eax, esi
+    goto loc_000C9355;  // 000C9350 jmp 0x000C9355
+loc_000C9352:
+    c.eax = c.eax | 0xFFFFFFFFu;  // 000C9352 or eax, 0xFFFFFFFF
+loc_000C9355:
+    Push(c, c.eax);  // 000C9355 push eax
+    Push(c, 0x9207E8u);  // 000C9356 push 0x9207E8
+    CallAt(c, 0x000CB440, 0x000C9360);  // 000C935B call 0x000CB440
+    c.esp = c.esp + 0x8u;  // 000C9360 add esp, 0x08
+    if (c.eax != 0xFFFFFFFFu) {  // 000C9366 jz 0x000C9374
+        c.edx = c.eax + c.eax * 8;  // 000C9368 lea edx, [eax+eax*8]
+        c.eax = R32(0x920820u);  // 000C936B mov eax, [0x00920820]
+        c.eax = c.eax + c.edx * 4;  // 000C9370 lea eax, [eax+edx*4]
+        return Ret(c);  // 000C9373 ret
+    }
+    c.eax = 0u;  // 000C9374 xor eax, eax
+    return Ret(c);  // 000C9376 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000C9320) { decomp::exact::File_GetRecord(ctx); }
 
 // the handle on the stack
 DECOMP_FUNC(000C9390) {
@@ -4496,10 +4656,30 @@ DECOMP_FUNC(00013940) {
 }
 
 // FixedStr64_Printf: the 0x40-byte string in esi; the format and its arguments on the stack
-DECOMP_FUNC(00029680) {
-    decomp::FixedStr_Printf(ctx.esp, ctx.esi, 0x3F);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void FixedStr_Printf(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 00029680 mov ecx, [esp+0x04]
+    c.eax = c.esp + 0x8u;  // 00029684 lea eax, [esp+0x08]
+    Push(c, c.eax);  // 00029688 push eax
+    Push(c, c.ecx);  // 00029689 push ecx
+    Push(c, c.esi);  // 0002968A push esi
+    W8(c.esi + 0x3Fu, uint8_t(0x0u));  // 0002968B mov byte ptr [esi+0x3F], 0x00
+    W8(c.esi, uint8_t(0x0u));  // 0002968F mov byte ptr [esi], 0x00
+    CallAt(c, 0x001EEA95, 0x00029697);  // 00029692 call 0x001EEA95
+    c.eax = c.esi;  // 00029697 mov eax, esi
+    c.esp = c.esp + 0xCu;  // 00029699 add esp, 0x0C
+    c.edx = c.eax + 0x1u;  // 0002969C lea edx, [eax+0x01]
+loc_000296A0:
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 000296A0 mov cl, byte ptr [eax]
+    c.eax = c.eax + 1u;  // 000296A2 inc eax
+    if ((c.ecx & 0xFF) != 0) goto loc_000296A0;  // 000296A5 jnz 0x000296A0
+    c.eax = c.eax - c.edx;  // 000296A7 sub eax, edx
+    W8(c.esi + 0x3Fu, uint8_t((c.eax & 0xFF)));  // 000296A9 mov byte ptr [esi+0x3F], al
+    c.eax = c.esi;  // 000296AC mov eax, esi
+    return Ret(c);  // 000296AE ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00029680) { decomp::exact::FixedStr_Printf(ctx); }
 
 // ---- from qcommon_math.cpp ----
 // The common engine's maths helpers: two bounding spheres merged, a 3x4 rotation matrix from an axis and the sine
@@ -4754,12 +4934,116 @@ DECOMP_FUNC(0002A230) {
 }
 
 // Mat34_FromAxisSinCos: out, the axis, the sine and the cosine on the stack
-DECOMP_FUNC(000B8ED0) {
-    float axis[4];
-    for (uint32_t i = 0; i < 4; i++) axis[i] = decomp::at<float>(Arg(ctx, 1), i * 4);
-    decomp::Mat34_FromAxisSinCos(ctx, Arg(ctx, 0), axis, decomp::ArgF(ctx, 2), decomp::ArgF(ctx, 3));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void Mat34_FromAxisSinCos(X86Context& c) {
+    Push(c, c.ebp);  // 000B8ED0 push ebp
+    c.ebp = c.esp;  // 000B8ED1 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 000B8ED3 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x90u;  // 000B8ED6 sub esp, 0x90
+    LoadSS(c, 4, R32(c.ebp + 0x14u));  // 000B8EDC movss xmm4, dword ptr [ebp+0x14]
+    LoadSS(c, 1, R32(0x83EB20u));  // 000B8EE1 movss xmm1, dword ptr [0x0083EB20]
+    c.eax = R32(c.ebp + 0xCu);  // 000B8EE9 mov eax, [ebp+0x0C]
+    { uint32_t ea = (uint32_t)(c.eax); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 000B8EEC movaps xmm0, [eax]
+    c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[4].f[0];  // 000B8EEF subss xmm1, xmm4
+    c.xmm[2] = c.xmm[0];  // 000B8EF3 movaps xmm2, xmm0
+    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];  // 000B8EF6 mulss xmm2, xmm0
+    c.eax = R32(c.ebp + 0x8u);  // 000B8EFA mov eax, [ebp+0x08]
+    c.ecx = c.eax + 0x10u;  // 000B8EFD lea ecx, [eax+0x10]
+    { X86Xmm a = c.xmm[1], b = c.xmm[1]; c.xmm[1].u[0] = a.u[0]; c.xmm[1].u[1] = a.u[0]; c.xmm[1].u[2] = b.u[0]; c.xmm[1].u[3] = b.u[0]; }  // 000B8F00 shufps xmm1, xmm1, 0x00
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 000B8F04 mulps xmm2, xmm1
+    { uint32_t ea = (uint32_t)(c.esp); kernel::G<X86Xmm>(ea) = c.xmm[2]; }  // 000B8F07 movaps [esp], xmm2
+    c.xmm[2] = c.xmm[0];  // 000B8F0B movaps xmm2, xmm0
+    { X86Xmm a = c.xmm[2], b = c.xmm[0]; c.xmm[2].u[0] = a.u[1]; c.xmm[2].u[1] = a.u[1]; c.xmm[2].u[2] = b.u[1]; c.xmm[2].u[3] = b.u[1]; }  // 000B8F0E shufps xmm2, xmm0, 0x55
+    c.xmm[3] = c.xmm[2];  // 000B8F12 movaps xmm3, xmm2
+    c.xmm[2] = c.xmm[0];  // 000B8F15 movaps xmm2, xmm0
+    { X86Xmm v = c.xmm[3]; for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 000B8F18 mulps xmm2, xmm3
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 000B8F1B mulps xmm2, xmm1
+    { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<X86Xmm>(ea) = c.xmm[2]; }  // 000B8F1E movaps [esp+0x10], xmm2
+    c.xmm[2] = c.xmm[0];  // 000B8F23 movaps xmm2, xmm0
+    { X86Xmm a = c.xmm[2], b = c.xmm[0]; c.xmm[2].u[0] = a.u[2]; c.xmm[2].u[1] = a.u[2]; c.xmm[2].u[2] = b.u[2]; c.xmm[2].u[3] = b.u[2]; }  // 000B8F26 shufps xmm2, xmm0, 0xAA
+    c.xmm[3] = c.xmm[2];  // 000B8F2A movaps xmm3, xmm2
+    c.xmm[2] = c.xmm[0];  // 000B8F2D movaps xmm2, xmm0
+    { X86Xmm v = c.xmm[3]; for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 000B8F30 mulps xmm2, xmm3
+    c.xmm[3] = c.xmm[2];  // 000B8F33 movaps xmm3, xmm2
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[3].f[i], b = v.f[i]; (void)a; c.xmm[3].f[i] = a * b; } }  // 000B8F36 mulps xmm3, xmm1
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[2].f[i], b = v.f[i]; (void)a; c.xmm[2].f[i] = a * b; } }  // 000B8F39 mulps xmm2, xmm1
+    { uint32_t ea = (uint32_t)(c.esp + 0x50u); kernel::G<X86Xmm>(ea) = c.xmm[3]; }  // 000B8F3C movaps [esp+0x50], xmm3
+    c.xmm[3] = c.xmm[0];  // 000B8F41 movaps xmm3, xmm0
+    { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[3].f[i], b = v.f[i]; (void)a; c.xmm[3].f[i] = a * b; } }  // 000B8F44 mulps xmm3, xmm0
+    c.xmm[5] = c.xmm[3];  // 000B8F47 movaps xmm5, xmm3
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[5].f[i], b = v.f[i]; (void)a; c.xmm[5].f[i] = a * b; } }  // 000B8F4A mulps xmm5, xmm1
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[3].f[i], b = v.f[i]; (void)a; c.xmm[3].f[i] = a * b; } }  // 000B8F4D mulps xmm3, xmm1
+    LoadSS(c, 1, R32(c.ebp + 0x10u));  // 000B8F50 movss xmm1, dword ptr [ebp+0x10]
+    { uint32_t ea = (uint32_t)(c.esp + 0x40u); kernel::G<X86Xmm>(ea) = c.xmm[2]; }  // 000B8F55 movaps [esp+0x40], xmm2
+    { X86Xmm a = c.xmm[1], b = c.xmm[1]; c.xmm[1].u[0] = a.u[0]; c.xmm[1].u[1] = a.u[0]; c.xmm[1].u[2] = b.u[0]; c.xmm[1].u[3] = b.u[0]; }  // 000B8F5A shufps xmm1, xmm1, 0x00
+    { X86Xmm v = c.xmm[1]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a * b; } }  // 000B8F5E mulps xmm0, xmm1
+    { uint32_t ea = (uint32_t)(c.esp + 0x30u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 000B8F61 movaps [esp+0x30], xmm0
+    LoadSS(c, 1, R32(c.esp + 0x34u));  // 000B8F66 movss xmm1, dword ptr [esp+0x34]
+    { uint32_t ea = (uint32_t)(c.esp + 0x70u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 000B8F6C movaps [esp+0x70], xmm0
+    { uint32_t ea = (uint32_t)(c.esp + 0x80u); kernel::G<X86Xmm>(ea) = c.xmm[3]; }  // 000B8F71 movaps [esp+0x80], xmm3
+    LoadSS(c, 3, R32(c.esp + 0x50u));  // 000B8F79 movss xmm3, dword ptr [esp+0x50]
+    { uint32_t ea = (uint32_t)(c.esp + 0x20u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 000B8F7F movaps [esp+0x20], xmm0
+    LoadSS(c, 0, R32(c.esp));  // 000B8F84 movss xmm0, dword ptr [esp]
+    { uint32_t ea = (uint32_t)(c.esp + 0x60u); kernel::G<X86Xmm>(ea) = c.xmm[5]; }  // 000B8F89 movaps [esp+0x60], xmm5
+    LoadSS(c, 5, R32(c.esp + 0x78u));  // 000B8F8E movss xmm5, dword ptr [esp+0x78]
+    c.xmm[2] = c.xmm[3];  // 000B8F94 movaps xmm2, xmm3
+    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[1].f[0];  // 000B8F97 subss xmm2, xmm1
+    W32(c.esp + 0x8u, c.xmm[2].u[0]);  // 000B8F9B movss [esp+0x08], xmm2
+    LoadSS(c, 2, R32(c.esp + 0x10u));  // 000B8FA1 movss xmm2, dword ptr [esp+0x10]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[4].f[0];  // 000B8FA7 addss xmm0, xmm4
+    W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 000B8FAB movss [esp+0x0C], xmm0
+    W32(c.esp, c.xmm[0].u[0]);  // 000B8FB1 movss [esp], xmm0
+    c.xmm[6] = c.xmm[5];  // 000B8FB6 movaps xmm6, xmm5
+    c.xmm[6].f[0] = c.xmm[6].f[0] + c.xmm[2].f[0];  // 000B8FB9 addss xmm6, xmm2
+    W32(c.esp + 0x4u, c.xmm[6].u[0]);  // 000B8FBD movss [esp+0x04], xmm6
+    { uint32_t ea = (uint32_t)(c.esp); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 000B8FC3 movaps xmm0, [esp]
+    c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[5].f[0];  // 000B8FC7 subss xmm2, xmm5
+    LoadSS(c, 5, R32(c.esp + 0x20u));  // 000B8FCB movss xmm5, dword ptr [esp+0x20]
+    { uint32_t ea = (uint32_t)(c.eax); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 000B8FD1 movups [eax], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x44u));  // 000B8FD4 movss xmm0, dword ptr [esp+0x44]
+    c.xmm[6] = c.xmm[5];  // 000B8FDA movaps xmm6, xmm5
+    c.xmm[6].f[0] = c.xmm[6].f[0] + c.xmm[0].f[0];  // 000B8FDD addss xmm6, xmm0
+    W32(c.esp + 0x8u, c.xmm[6].u[0]);  // 000B8FE1 movss [esp+0x08], xmm6
+    LoadSS(c, 6, R32(c.esp + 0x64u));  // 000B8FE7 movss xmm6, dword ptr [esp+0x64]
+    W32(c.esp + 0xCu, c.xmm[2].u[0]);  // 000B8FED movss [esp+0x0C], xmm2
+    c.xmm[6].f[0] = c.xmm[6].f[0] + c.xmm[4].f[0];  // 000B8FF3 addss xmm6, xmm4
+    W32(c.esp + 0x4u, c.xmm[6].u[0]);  // 000B8FF7 movss [esp+0x04], xmm6
+    W32(c.esp, c.xmm[2].u[0]);  // 000B8FFD movss [esp], xmm2
+    { uint32_t ea = (uint32_t)(c.esp); c.xmm[2] = kernel::G<X86Xmm>(ea); }  // 000B9002 movaps xmm2, [esp]
+    { uint32_t ea = (uint32_t)(c.esp); kernel::G<X86Xmm>(ea) = c.xmm[2]; }  // 000B9006 movaps [esp], xmm2
+    c.edx = R32(c.esp);  // 000B900A mov edx, [esp]
+    W32(c.ecx, c.edx);  // 000B900D mov [ecx], edx
+    c.edx = R32(c.esp + 0x4u);  // 000B900F mov edx, [esp+0x04]
+    W32(c.ecx + 0x4u, c.edx);  // 000B9013 mov [ecx+0x04], edx
+    c.edx = R32(c.esp + 0x8u);  // 000B9016 mov edx, [esp+0x08]
+    W32(c.ecx + 0x8u, c.edx);  // 000B901A mov [ecx+0x08], edx
+    c.edx = R32(c.esp + 0xCu);  // 000B901D mov edx, [esp+0x0C]
+    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[3].f[0];  // 000B9021 addss xmm1, xmm3
+    W32(c.ecx + 0xCu, c.edx);  // 000B9025 mov [ecx+0x0C], edx
+    W32(c.esp + 0xCu, c.xmm[1].u[0]);  // 000B9028 movss [esp+0x0C], xmm1
+    LoadSS(c, 2, R32(c.esp + 0x88u));  // 000B902E movss xmm2, dword ptr [esp+0x88]
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[5].f[0];  // 000B9037 subss xmm0, xmm5
+    c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[4].f[0];  // 000B903B addss xmm2, xmm4
+    W32(c.esp + 0x8u, c.xmm[2].u[0]);  // 000B903F movss [esp+0x08], xmm2
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 000B9045 movss [esp+0x04], xmm0
+    W32(c.esp, c.xmm[1].u[0]);  // 000B904B movss [esp], xmm1
+    { uint32_t ea = (uint32_t)(c.esp); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 000B9050 movaps xmm0, [esp]
+    { uint32_t ea = (uint32_t)(c.esp); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 000B9054 movaps [esp], xmm0
+    c.ecx = R32(c.esp);  // 000B9058 mov ecx, [esp]
+    c.edx = R32(c.esp + 0x4u);  // 000B905B mov edx, [esp+0x04]
+    c.eax = c.eax + 0x20u;  // 000B905F add eax, 0x20
+    W32(c.eax, c.ecx);  // 000B9062 mov [eax], ecx
+    c.ecx = R32(c.esp + 0x8u);  // 000B9064 mov ecx, [esp+0x08]
+    W32(c.eax + 0x4u, c.edx);  // 000B9068 mov [eax+0x04], edx
+    c.edx = R32(c.esp + 0xCu);  // 000B906B mov edx, [esp+0x0C]
+    W32(c.eax + 0x8u, c.ecx);  // 000B906F mov [eax+0x08], ecx
+    W32(c.eax + 0xCu, c.edx);  // 000B9072 mov [eax+0x0C], edx
+    c.esp = c.ebp;  // 000B9075 mov esp, ebp
+    c.ebp = Pop(c);  // 000B9077 pop ebp
+    return Ret(c);  // 000B9078 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000B8ED0) { decomp::exact::Mat34_FromAxisSinCos(ctx); }
 
 // Mat34_FromRotationVector: out, the vector and the scale on the stack
 DECOMP_FUNC(000B9080) {

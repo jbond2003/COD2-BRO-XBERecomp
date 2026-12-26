@@ -2278,6 +2278,10 @@ DECOMP_FUNC(00025230) { decomp::exact::NalManagerKey8_ForEachPass(ctx); }
 // AnimManager_ForEachPass: this in ecx, notify, the context and the passes popped by the callee
 namespace decomp::exact {
 using namespace regs;
+}  // namespace decomp::exact
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
 static void AnimManager_ForEachPass(X86Context& c) {
     uint32_t ua = 0;
     c.esp = c.esp - 0x20u;  // 00025750 sub esp, 0x20

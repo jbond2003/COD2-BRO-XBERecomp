@@ -1297,18 +1297,6 @@ uint32_t SV_GameRestartFrame(uint32_t arg) {
     return r;
 }
 
-// SV_ShutdownGameProgs: with a game module, VM_Call(gvm, 1, 0), its record cleared (Com_Memset 0x8c bytes) and
-// 0x0095f514 and gvm set to 0; eax as the game leaves it (the caller's eax when there is none)
-uint32_t SV_ShutdownGameProgs(uint32_t eax) {
-    if (!title_global<uint32_t>(kGvm)) return eax;
-    CallReg(&X86Context::edx, title_global<uint32_t>(kGvm), kVmCall, {1, 0});
-    // the clear's arguments are pushed above the VM_Call's, which the game removes together after
-    const uint32_t r = CallScratch(0x002971A0, {}, {title_global<uint32_t>(kGvm), 0, 0x8C, 1, 0});
-    title_global<uint32_t>(0x0095F514) = 0;
-    title_global<uint32_t>(kGvm) = 0;
-    return r;
-}
-
 // SV_UpdateInfoConfigstrings: 0x002ab560(1), then the server info (Cvar_InfoString 0x00299630 of the cvars with flag
 // 4) into configstring 0 and the system info (Cvar_InfoString_Big 0x002995f0, flag 8) into configstring 1
 // (SV_SetConfigstring 0x002bfd80) when 0x009403ec (cvar_modifiedFlags) has those flags, each flag cleared after;
@@ -2104,10 +2092,30 @@ DECOMP_FUNC(002A86E0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002AF5E0) {
-    ctx.eax = decomp::SV_ShutdownGameProgs(ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// SV_ShutdownGameProgs: with a game module, VM_Call(gvm, 1, 0), its record cleared (Com_Memset 0x8c bytes) and
+// 0x0095f514 and gvm set to 0; eax as the game leaves it (the caller's eax when there is none)
+static void SV_ShutdownGameProgs(X86Context& c) {
+    c.edx = R32(0x95F50Cu);  // 002AF5E0 mov edx, [0x0095F50C]
+    if (c.edx != 0) {  // 002AF5E8 jz 0x002AF61C
+        Push(c, 0x0u);  // 002AF5EA push 0x00
+        Push(c, 0x1u);  // 002AF5EC push 0x01
+        CallAt(c, 0x002A84E0, 0x002AF5F3);  // 002AF5EE call 0x002A84E0
+        c.eax = R32(0x95F50Cu);  // 002AF5F3 mov eax, [0x0095F50C]
+        Push(c, 0x8Cu);  // 002AF5F8 push 0x8C
+        Push(c, 0x0u);  // 002AF5FD push 0x00
+        Push(c, c.eax);  // 002AF5FF push eax
+        CallAt(c, 0x002971A0, 0x002AF605);  // 002AF600 call 0x002971A0
+        c.esp = c.esp + 0x14u;  // 002AF605 add esp, 0x14
+        W32(0x95F514u, 0x0u);  // 002AF608 mov dword ptr [0x0095F514], 0x00
+        W32(0x95F50Cu, 0x0u);  // 002AF612 mov dword ptr [0x0095F50C], 0x00
+    }
+    return Ret(c);  // 002AF61C ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002AF5E0) { decomp::exact::SV_ShutdownGameProgs(ctx); }
 
 // the argument on the stack
 DECOMP_FUNC(002C4E50) {
@@ -2238,19 +2246,6 @@ uint32_t ZMallocCleared(uint32_t size) {
     return block;
 }
 
-// SV_FreeClientFrames: a client's frame records (in esi) freed when it has any, and its size (+4) cleared
-void SV_FreeClientFrames(X86Context& c, uint32_t frames) {
-    c.eax = at<uint32_t>(frames, 4);
-    if (c.eax == 0) return;
-    c.eax = at<uint32_t>(frames, 8);
-    CallScratch(kZFree, {}, {c.eax});
-    c.ecx = at<uint32_t>(frames, 0x10);
-    CallScratch(kZFree, {}, {c.ecx});
-    c.edx = at<uint32_t>(frames, 0x0C);
-    CallScratch(kZFree, {}, {c.edx});
-    at<uint32_t>(frames, 4) = 0;  // the game's inline memset of the word
-    c.eax = 0, c.ecx = 0, c.edx = frames + 8;
-}
 }  // namespace
 }  // namespace
 
@@ -2305,10 +2300,62 @@ static void SV_AllocClientFrames(X86Context& c) {
 DECOMP_FUNC(002AF580) { decomp::exact::SV_AllocClientFrames(ctx); }
 
 // the frames in esi
-DECOMP_FUNC(002AF4F0) {
-    decomp::SV_FreeClientFrames(ctx, ctx.esi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// SV_FreeClientFrames: a client's frame records (in esi) freed when it has any, and its size (+4) cleared
+static void SV_FreeClientFrames(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ebp);  // 002AF4F0 push ebp
+    c.ebp = c.esp;  // 002AF4F1 mov ebp, esp
+    c.esp = c.esp - 0xCu;  // 002AF4F3 sub esp, 0x0C
+    c.eax = R32(c.esi + 0x4u);  // 002AF4F6 mov eax, [esi+0x04]
+    ua = c.eax;
+    Push(c, c.edi);  // 002AF4FB push edi
+    c.edi = c.esi + 0x4u;  // 002AF4FC lea edi, [esi+0x04]
+    if (ua != 0) {  // 002AF4FF jz 0x002AF56C
+        c.eax = R32(c.esi + 0x8u);  // 002AF501 mov eax, [esi+0x08]
+        Push(c, c.ebx);  // 002AF504 push ebx
+        Push(c, c.eax);  // 002AF505 push eax
+        CallAt(c, 0x000428D0, 0x002AF50B);  // 002AF506 call 0x000428D0
+        c.ecx = R32(c.esi + 0x10u);  // 002AF50B mov ecx, [esi+0x10]
+        Push(c, c.ecx);  // 002AF50E push ecx
+        CallAt(c, 0x000428D0, 0x002AF514);  // 002AF50F call 0x000428D0
+        c.edx = R32(c.esi + 0xCu);  // 002AF514 mov edx, [esi+0x0C]
+        Push(c, c.edx);  // 002AF517 push edx
+        CallAt(c, 0x000428D0, 0x002AF51D);  // 002AF518 call 0x000428D0
+        c.esp = c.esp + 0xCu;  // 002AF51D add esp, 0x0C
+        W32(c.ebp - 0x4u, 0x4u);  // 002AF520 mov dword ptr [ebp-0x04], 0x04
+        W32(c.ebp - 0x8u, 0x0u);  // 002AF527 mov dword ptr [ebp-0x08], 0x00
+        W32(c.ebp - 0xCu, c.edi);  // 002AF52E mov [ebp-0x0C], edi
+        c.edx = R32(c.ebp - 0xCu);  // 002AF531 mov edx, [ebp-0x0C]
+        c.eax = R32(c.ebp - 0x8u);  // 002AF534 mov eax, [ebp-0x08]
+        SetHigh8(c.eax, (c.eax & 0xFF));  // 002AF537 mov ah, al
+        c.ebx = c.eax;  // 002AF539 mov ebx, eax
+        c.ebx = c.ebx & 0xFFFFu;  // 002AF53B and ebx, 0xFFFF
+        c.eax = c.eax << 16u;  // 002AF541 shl eax, 0x10
+        c.eax = c.eax + c.ebx;  // 002AF544 add eax, ebx
+        c.ecx = R32(c.ebp - 0x4u);  // 002AF546 mov ecx, [ebp-0x04]
+        if (int32_t(c.ecx) >= int32_t(0x4u)) {  // 002AF54C jl 0x002AF556
+            W32(c.edx, c.eax);  // 002AF54E mov [edx], eax
+            c.edx = c.edx + 0x4u;  // 002AF550 add edx, 0x04
+            c.ecx = c.ecx - 0x4u;  // 002AF553 sub ecx, 0x04
+        }
+        if (int32_t(c.ecx) >= int32_t(0x2u)) {  // 002AF559 jl 0x002AF564
+            W16(c.edx, uint16_t((c.eax & 0xFFFF)));  // 002AF55B mov word ptr [edx], ax
+            c.edx = c.edx + 0x2u;  // 002AF55E add edx, 0x02
+            c.ecx = c.ecx - 0x2u;  // 002AF561 sub ecx, 0x02
+        }
+        if (c.ecx != 0x0u) {  // 002AF567 jz 0x002AF56B
+            W8(c.edx, uint8_t((c.eax & 0xFF)));  // 002AF569 mov byte ptr [edx], al
+        }
+        c.ebx = Pop(c);  // 002AF56B pop ebx
+    }
+    c.edi = Pop(c);  // 002AF56C pop edi
+    c.esp = c.ebp;  // 002AF56D mov esp, ebp
+    c.ebp = Pop(c);  // 002AF56F pop ebp
+    return Ret(c);  // 002AF570 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002AF4F0) { decomp::exact::SV_FreeClientFrames(ctx); }
 
 // the sector in edi; the mins and maxs on the stack
 DECOMP_FUNC(002B1F70) {

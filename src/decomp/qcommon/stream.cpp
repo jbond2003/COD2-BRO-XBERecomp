@@ -764,26 +764,6 @@ void Manager_DeletingDtor(uint32_t entry, uint32_t self, uint32_t vtable, uint32
     DeleteIf(entry, self, flags, kZFree);
 }
 
-// a zone manager's destructor that hands ngl its leftover manager (the setter's argument in eax): its vtable before
-// and after the call, then the aligned delete. ecx and edx as they were unless the delete ran
-void ZoneNglManager_Destruct(uint32_t entry, uint32_t self, uint32_t flags, uint32_t vtable, uint32_t setter,
-                             uint32_t vtable_after) {
-    X86Context& ctx = *t_ctx;
-    at<uint32_t>(self, 0) = vtable;
-    CallAt_managers(entry - 4, setter, {{&X86Context::eax, at<uint32_t>(self, 4)}}, {at<uint32_t>(self, 4)});
-    at<uint32_t>(self, 0) = vtable_after;
-    ctx.eax = Lo8(ctx.eax, uint8_t(flags));
-    DeleteIf(entry, self, flags, kMemAlignedFree);
-}
-
-// a zone manager's destructor that makes its leftover manager the current one: the global, the vtable, the aligned
-// delete
-void ZoneCurrentManager_Destruct(uint32_t entry, uint32_t self, uint32_t flags, uint32_t global, uint32_t vtable) {
-    t_ctx->eax = at<uint32_t>(self, 4);
-    title_global<uint32_t>(global) = t_ctx->eax;
-    at<uint32_t>(self, 0) = vtable;
-    DeleteIf(entry, self, flags, kMemAlignedFree);
-}
 }  // namespace
 
 // ZoneGraph_Init: the zone graph registered, its 0x63 slots cleared, its vtable, its two -1/0 pairs at +0x1c4, its
@@ -875,15 +855,30 @@ MANAGER_DELETING_DTOR(00025880, 0x00838308)  // ZoneGraphBase
 
 // ZoneGraph_DeletingDtor: the graph in ecx, the flags on the stack (removed by the function); its vtable, its console
 // command removed, the base's vtable, then as a manager
-DECOMP_FUNC(000251C0) {
-    const uint32_t self = ctx.ecx, flags = Arg(ctx, 0), entry = ctx.esp;
-    decomp::at<uint32_t>(self, 0) = decomp::kZoneGraphVtable;
-    decomp::CallAt_managers(entry - 4, decomp::kCmdRemoveCommand, {}, {decomp::kZoneGraphName});
-    decomp::at<uint32_t>(self, 0) = decomp::kZoneGraphBaseVtable;
-    decomp::CallAt_managers(entry - 4, decomp::kResourceManagerDestruct, {{&X86Context::ecx, self}}, {});
-    decomp::DeleteIf(entry, self, flags, decomp::kZFree);
-    ctx.esp += 8;
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void CallAt_managers(X86Context& c) {
+    Push(c, c.esi);  // 000251C0 push esi
+    c.esi = c.ecx;  // 000251C1 mov esi, ecx
+    Push(c, 0x838320u);  // 000251C3 push 0x838320
+    W32(c.esi, 0x838214u);  // 000251C8 mov dword ptr [esi], 0x838214
+    CallAt(c, 0x002B1DC0, 0x000251D3);  // 000251CE call 0x002B1DC0
+    c.esp = c.esp + 0x4u;  // 000251D3 add esp, 0x04
+    c.ecx = c.esi;  // 000251D6 mov ecx, esi
+    W32(c.esi, 0x838308u);  // 000251D8 mov dword ptr [esi], 0x838308
+    CallAt(c, 0x0028D7D0, 0x000251E3);  // 000251DE call 0x0028D7D0
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 000251E8 jz 0x000251F3
+        Push(c, c.esi);  // 000251EA push esi
+        CallAt(c, 0x000428D0, 0x000251F0);  // 000251EB call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 000251F0 add esp, 0x04
+    }
+    c.eax = c.esi;  // 000251F3 mov eax, esi
+    c.esi = Pop(c);  // 000251F5 pop esi
+    return Ret(c, 0x4);  // 000251F6 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000251C0) { decomp::exact::CallAt_managers(ctx); }
 
 // ZoneManagers_Destruct: the managers in esi
 DECOMP_FUNC(0028EB90) {
@@ -892,46 +887,186 @@ DECOMP_FUNC(0028EB90) {
 }
 
 // ZoneManagers_DeletingDtor: the managers in ecx, the flags on the stack (removed by the function)
-DECOMP_FUNC(000251A0) {
-    const uint32_t self = ctx.ecx, flags = Arg(ctx, 0), entry = ctx.esp;
-    decomp::ZoneManagers_Destruct(entry - 8, self);
-    decomp::DeleteIf(entry, self, flags, decomp::kZFree);
-    ctx.esp += 8;
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void ZoneManagers_Destruct(X86Context& c) {
+    Push(c, c.esi);  // 000251A0 push esi
+    c.esi = c.ecx;  // 000251A1 mov esi, ecx
+    CallAt(c, 0x0028EB90, 0x000251A8);  // 000251A3 call 0x0028EB90
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 000251AD jz 0x000251B8
+        Push(c, c.esi);  // 000251AF push esi
+        CallAt(c, 0x000428D0, 0x000251B5);  // 000251B0 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 000251B5 add esp, 0x04
+    }
+    c.eax = c.esi;  // 000251B8 mov eax, esi
+    c.esi = Pop(c);  // 000251BA pop esi
+    return Ret(c, 0x4);  // 000251BB ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000251A0) { decomp::exact::ZoneManagers_Destruct(ctx); }
 
 // the zone texture, mesh file and mesh managers' deleting destructors: the manager in ecx, the flags on the stack
 // (removed by the function)
-DECOMP_FUNC(000258D0) {
-    decomp::ZoneNglManager_Destruct(ctx.esp, ctx.ecx, Arg(ctx, 0), 0x0083813C, decomp::kNglSetTextureManager, 0x008381CC);
-    ctx.esp += 8;
+namespace decomp::exact {
+// a zone manager's destructor that hands ngl its leftover manager (the setter's argument in eax): its vtable before
+// and after the call, then the aligned delete. ecx and edx as they were unless the delete ran
+static void ZoneNglManager_Destruct(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 000258D0 push esi
+    c.esi = c.ecx;  // 000258D1 mov esi, ecx
+    c.eax = R32(c.esi + 0x4u);  // 000258D3 mov eax, [esi+0x04]
+    Push(c, c.eax);  // 000258D6 push eax
+    W32(c.esi, 0x83813Cu);  // 000258D7 mov dword ptr [esi], 0x83813C
+    CallAt(c, 0x000633B0, 0x000258E2);  // 000258DD call 0x000633B0
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0xCu)));  // 000258E2 mov al, byte ptr [esp+0x0C]
+    c.esp = c.esp + 0x4u;  // 000258E6 add esp, 0x04
+    ua = (c.eax & 0xFF); ub = 0x1u;
+    W32(c.esi, 0x8381CCu);  // 000258EB mov dword ptr [esi], 0x8381CC
+    if ((ua & ub) != 0) {  // 000258F1 jz 0x000258FC
+        Push(c, c.esi);  // 000258F3 push esi
+        CallAt(c, 0x000939B0, 0x000258F9);  // 000258F4 call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 000258F9 add esp, 0x04
+    }
+    c.eax = c.esi;  // 000258FC mov eax, esi
+    c.esi = Pop(c);  // 000258FE pop esi
+    return Ret(c, 0x4);  // 000258FF ret 0x04
 }
-DECOMP_FUNC(00025930) {
-    decomp::ZoneNglManager_Destruct(ctx.esp, ctx.ecx, Arg(ctx, 0), 0x00838184, decomp::kNglSetMeshFileManager, 0x00838270);
-    ctx.esp += 8;
+}  // namespace decomp::exact
+DECOMP_FUNC(000258D0) { decomp::exact::ZoneNglManager_Destruct(ctx); }
+namespace decomp::exact {
+static void ZoneNglManager_Destruct_00025930(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 00025930 push esi
+    c.esi = c.ecx;  // 00025931 mov esi, ecx
+    c.eax = R32(c.esi + 0x4u);  // 00025933 mov eax, [esi+0x04]
+    Push(c, c.eax);  // 00025936 push eax
+    W32(c.esi, 0x838184u);  // 00025937 mov dword ptr [esi], 0x838184
+    CallAt(c, 0x000673C0, 0x00025942);  // 0002593D call 0x000673C0
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0xCu)));  // 00025942 mov al, byte ptr [esp+0x0C]
+    c.esp = c.esp + 0x4u;  // 00025946 add esp, 0x04
+    ua = (c.eax & 0xFF); ub = 0x1u;
+    W32(c.esi, 0x838270u);  // 0002594B mov dword ptr [esi], 0x838270
+    if ((ua & ub) != 0) {  // 00025951 jz 0x0002595C
+        Push(c, c.esi);  // 00025953 push esi
+        CallAt(c, 0x000939B0, 0x00025959);  // 00025954 call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 00025959 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0002595C mov eax, esi
+    c.esi = Pop(c);  // 0002595E pop esi
+    return Ret(c, 0x4);  // 0002595F ret 0x04
 }
-DECOMP_FUNC(00025990) {
-    decomp::ZoneNglManager_Destruct(ctx.esp, ctx.ecx, Arg(ctx, 0), 0x008382B8, decomp::kNglSetMeshManager, 0x00838228);
-    ctx.esp += 8;
+}  // namespace decomp::exact
+DECOMP_FUNC(00025930) { decomp::exact::ZoneNglManager_Destruct_00025930(ctx); }
+namespace decomp::exact {
+static void ZoneNglManager_Destruct_00025990(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 00025990 push esi
+    c.esi = c.ecx;  // 00025991 mov esi, ecx
+    c.eax = R32(c.esi + 0x4u);  // 00025993 mov eax, [esi+0x04]
+    Push(c, c.eax);  // 00025996 push eax
+    W32(c.esi, 0x8382B8u);  // 00025997 mov dword ptr [esi], 0x8382B8
+    CallAt(c, 0x000673E0, 0x000259A2);  // 0002599D call 0x000673E0
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0xCu)));  // 000259A2 mov al, byte ptr [esp+0x0C]
+    c.esp = c.esp + 0x4u;  // 000259A6 add esp, 0x04
+    ua = (c.eax & 0xFF); ub = 0x1u;
+    W32(c.esi, 0x838228u);  // 000259AB mov dword ptr [esi], 0x838228
+    if ((ua & ub) != 0) {  // 000259B1 jz 0x000259BC
+        Push(c, c.esi);  // 000259B3 push esi
+        CallAt(c, 0x000939B0, 0x000259B9);  // 000259B4 call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 000259B9 add esp, 0x04
+    }
+    c.eax = c.esi;  // 000259BC mov eax, esi
+    c.esi = Pop(c);  // 000259BE pop esi
+    return Ret(c, 0x4);  // 000259BF ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00025990) { decomp::exact::ZoneNglManager_Destruct_00025990(ctx); }
 
 // the zone clip, clip set, anim and skeleton managers' deleting destructors: the manager in ecx, the flags on the
 // stack (removed by the function)
-DECOMP_FUNC(000259F0) {
-    decomp::ZoneCurrentManager_Destruct(ctx.esp, ctx.ecx, Arg(ctx, 0), decomp::kCurrentClipManager, 0x00838160);
-    ctx.esp += 8;
+namespace decomp::exact {
+// a zone manager's destructor that makes its leftover manager the current one: the global, the vtable, the aligned
+// delete
+static void ZoneCurrentManager_Destruct(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 000259F0 push esi
+    c.esi = c.ecx;  // 000259F1 mov esi, ecx
+    c.eax = R32(c.esi + 0x4u);  // 000259F3 mov eax, [esi+0x04]
+    W32(0x909830u, c.eax);  // 000259F6 mov [0x00909830], eax
+    ua = uint32_t(R8(c.esp + 0x8u)); ub = 0x1u;
+    W32(c.esi, 0x838160u);  // 00025A00 mov dword ptr [esi], 0x838160
+    if ((ua & ub) != 0) {  // 00025A06 jz 0x00025A11
+        Push(c, c.esi);  // 00025A08 push esi
+        CallAt(c, 0x000939B0, 0x00025A0E);  // 00025A09 call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 00025A0E add esp, 0x04
+    }
+    c.eax = c.esi;  // 00025A11 mov eax, esi
+    c.esi = Pop(c);  // 00025A13 pop esi
+    return Ret(c, 0x4);  // 00025A14 ret 0x04
 }
-DECOMP_FUNC(00025A40) {
-    decomp::ZoneCurrentManager_Destruct(ctx.esp, ctx.ecx, Arg(ctx, 0), decomp::kCurrentClipSetManager, 0x008380F4);
-    ctx.esp += 8;
+}  // namespace decomp::exact
+DECOMP_FUNC(000259F0) { decomp::exact::ZoneCurrentManager_Destruct(ctx); }
+namespace decomp::exact {
+static void ZoneCurrentManager_Destruct_00025A40(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 00025A40 push esi
+    c.esi = c.ecx;  // 00025A41 mov esi, ecx
+    c.eax = R32(c.esi + 0x4u);  // 00025A43 mov eax, [esi+0x04]
+    W32(0x909828u, c.eax);  // 00025A46 mov [0x00909828], eax
+    ua = uint32_t(R8(c.esp + 0x8u)); ub = 0x1u;
+    W32(c.esi, 0x8380F4u);  // 00025A50 mov dword ptr [esi], 0x8380F4
+    if ((ua & ub) != 0) {  // 00025A56 jz 0x00025A61
+        Push(c, c.esi);  // 00025A58 push esi
+        CallAt(c, 0x000939B0, 0x00025A5E);  // 00025A59 call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 00025A5E add esp, 0x04
+    }
+    c.eax = c.esi;  // 00025A61 mov eax, esi
+    c.esi = Pop(c);  // 00025A63 pop esi
+    return Ret(c, 0x4);  // 00025A64 ret 0x04
 }
-DECOMP_FUNC(00025A90) {
-    decomp::ZoneCurrentManager_Destruct(ctx.esp, ctx.ecx, Arg(ctx, 0), decomp::kCurrentAnimManager, 0x008381F0);
-    ctx.esp += 8;
+}  // namespace decomp::exact
+DECOMP_FUNC(00025A40) { decomp::exact::ZoneCurrentManager_Destruct_00025A40(ctx); }
+namespace decomp::exact {
+static void ZoneCurrentManager_Destruct_00025A90(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 00025A90 push esi
+    c.esi = c.ecx;  // 00025A91 mov esi, ecx
+    c.eax = R32(c.esi + 0x4u);  // 00025A93 mov eax, [esi+0x04]
+    W32(0x90982Cu, c.eax);  // 00025A96 mov [0x0090982C], eax
+    ua = uint32_t(R8(c.esp + 0x8u)); ub = 0x1u;
+    W32(c.esi, 0x8381F0u);  // 00025AA0 mov dword ptr [esi], 0x8381F0
+    if ((ua & ub) != 0) {  // 00025AA6 jz 0x00025AB1
+        Push(c, c.esi);  // 00025AA8 push esi
+        CallAt(c, 0x000939B0, 0x00025AAE);  // 00025AA9 call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 00025AAE add esp, 0x04
+    }
+    c.eax = c.esi;  // 00025AB1 mov eax, esi
+    c.esi = Pop(c);  // 00025AB3 pop esi
+    return Ret(c, 0x4);  // 00025AB4 ret 0x04
 }
-DECOMP_FUNC(00025AE0) {
-    decomp::ZoneCurrentManager_Destruct(ctx.esp, ctx.ecx, Arg(ctx, 0), decomp::kCurrentSkelManager, 0x00838294);
-    ctx.esp += 8;
+}  // namespace decomp::exact
+DECOMP_FUNC(00025A90) { decomp::exact::ZoneCurrentManager_Destruct_00025A90(ctx); }
+namespace decomp::exact {
+static void ZoneCurrentManager_Destruct_00025AE0(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 00025AE0 push esi
+    c.esi = c.ecx;  // 00025AE1 mov esi, ecx
+    c.eax = R32(c.esi + 0x4u);  // 00025AE3 mov eax, [esi+0x04]
+    W32(0x909838u, c.eax);  // 00025AE6 mov [0x00909838], eax
+    ua = uint32_t(R8(c.esp + 0x8u)); ub = 0x1u;
+    W32(c.esi, 0x838294u);  // 00025AF0 mov dword ptr [esi], 0x838294
+    if ((ua & ub) != 0) {  // 00025AF6 jz 0x00025B01
+        Push(c, c.esi);  // 00025AF8 push esi
+        CallAt(c, 0x000939B0, 0x00025AFE);  // 00025AF9 call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 00025AFE add esp, 0x04
+    }
+    c.eax = c.esi;  // 00025B01 mov eax, esi
+    c.esi = Pop(c);  // 00025B03 pop esi
+    return Ret(c, 0x4);  // 00025B04 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00025AE0) { decomp::exact::ZoneCurrentManager_Destruct_00025AE0(ctx); }
 
 // MemStream_Init: the stream in ecx, the data and its size on the stack (removed by the function); position 0, not
 // owning its data. eax the stream, ecx 0, edx the size
@@ -4750,10 +4885,45 @@ DECOMP_FUNC(00025060) {
     decomp::ReturnCdecl(ctx);
 }
 // ZoneMapA8_Lookup
-DECOMP_FUNC(000250B0) {
-    ctx.eax = decomp::ZoneMap_Lookup(ctx, ctx.edi, 0xA8, 0xB0, 0xB4, ctx.ecx, ctx.eax, ctx.esp - 4);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void ZoneMap_Lookup(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.ecx);  // 000250B0 push ecx
+    ua = c.ecx;
+    Push(c, c.esi);  // 000250B3 push esi
+    W32(c.esp + 0x4u, c.ecx);  // 000250B4 mov [esp+0x04], ecx
+    c.esi = c.edi + 0xA8u;  // 000250B8 lea esi, [edi+0xA8]
+    if (ua != 0) goto loc_000250CD;  // 000250BE jnz 0x000250CD
+    if (c.eax == 0) goto loc_000250CD;  // 000250C2 jz 0x000250CD
+    CallAt(c, 0x0001D830, 0x000250C9);  // 000250C4 call 0x0001D830
+    W32(c.esp + 0x4u, c.eax);  // 000250C9 mov [esp+0x04], eax
+loc_000250CD:
+    c.eax = c.esp + 0x4u;  // 000250CD lea eax, [esp+0x04]
+    Push(c, c.eax);  // 000250D1 push eax
+    Push(c, c.esi);  // 000250D2 push esi
+    CallAt(c, 0x000231F0, 0x000250D8);  // 000250D3 call 0x000231F0
+    ua = c.eax;
+    c.esi = Pop(c);  // 000250DA pop esi
+    if (ua != 0) {  // 000250DB jz 0x000250E4
+        c.eax = R32(c.eax);  // 000250DD mov eax, [eax]
+        if (c.eax != 0xFFFFFFFFu) goto loc_000250E8;  // 000250E2 jnz 0x000250E8
+    }
+    c.eax = 0u;  // 000250E4 xor eax, eax
+    c.ecx = Pop(c);  // 000250E6 pop ecx
+    return Ret(c);  // 000250E7 ret
+loc_000250E8:
+    if (c.eax >= R32(c.edi + 0xB0u)) {  // 000250EE jb 0x000250F2
+        c.eax = 0u;  // 000250F0 xor eax, eax
+    }
+    c.ecx = R32(c.edi + 0xB4u);  // 000250F2 mov ecx, [edi+0xB4]
+    c.eax = c.ecx + c.eax * 8 + 0x4u;  // 000250F8 lea eax, [ecx+eax*8+0x04]
+    c.ecx = Pop(c);  // 000250FC pop ecx
+    return Ret(c);  // 000250FD ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000250B0) { decomp::exact::ZoneMap_Lookup(ctx); }
 // ZoneSkelMap_Lookup
 DECOMP_FUNC(00025100) {
     ctx.eax = decomp::ZoneMap_Lookup(ctx, ctx.edi, 0xB8, 0xC0, 0xC4, ctx.ecx, ctx.eax, ctx.esp - 4);

@@ -1606,26 +1606,6 @@ CullResult R_CullPointAndRadius(uint32_t point, float radius) {
     return r;
 }
 
-// a point in the entity's space (the matrix at 0x0095e568: its origin, then three axes) put in the world, then culled
-// as R_CullPointAndRadius. `local` the world point's three floats (the game's stack); xmm0 and xmm1 as the last
-// sums leave them when no plane is tested
-CullResult R_CullLocalPointAndRadius(uint32_t point, float radius, uint32_t local, float& last_sum, float& last_product) {
-    const float x = at<float>(point, 0), y = at<float>(point, 4), z = at<float>(point, 8);
-    float out[3];
-    for (uint32_t i = 0; i < 3; i++) {
-        float s = x * g(0x0095E574 + i * 4);
-        float t = g(0x0095E58C + i * 4) * z;
-        s = s + t;
-        t = g(0x0095E580 + i * 4) * y;
-        s = s + t;
-        s = s + g(0x0095E568 + i * 4);
-        out[i] = s;
-        last_sum = s, last_product = t;
-    }
-    for (uint32_t i = 0; i < 3; i++) at<float>(local, i * 4) = out[i];
-    return R_CullPointAndRadius(local, radius);
-}
-
 // an entity's level of detail distance: its distance from the view origin (0x0095e3a0) scaled by the LOD scale and
 // bias (0x0095e4d0, 0x0095e4cc), divided by the entity's own scale (+0x38) unless that is 0; x87 at the game's
 // precision, the distance through the C library's square root. `flags` the ah lahf leaves from the scale's compare,
@@ -2191,16 +2171,51 @@ DECOMP_FUNC(00235890) {
 }
 
 // R_CullLocalPointAndRadius (eax the point, xmm2 the radius): the world point on the game's stack, ecx its address
-DECOMP_FUNC(00235910) {
-    const uint32_t local = ctx.esp - 0xC;
-    float sum = 0, product = 0;
-    const decomp::CullResult r = decomp::R_CullLocalPointAndRadius(ctx.eax, ctx.xmm[2].f[0], local, sum, product);
-    decomp::SetXmm_tr_main(ctx, 0, decomp::Bits(sum));
-    decomp::SetXmm_tr_main(ctx, 1, decomp::Bits(product));
-    ctx.ecx = local;
-    SetCullRegs(ctx, r);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// a point in the entity's space (the matrix at 0x0095e568: its origin, then three axes) put in the world, then culled
+// as R_CullPointAndRadius. `local` the world point's three floats (the game's stack); xmm0 and xmm1 as the last
+// sums leave them when no plane is tested
+static void R_CullLocalPointAndRadius(X86Context& c) {
+    c.esp = c.esp - 0xCu;  // 00235910 sub esp, 0x0C
+    LoadSS(c, 0, R32(c.eax));  // 00235913 movss xmm0, dword ptr [eax]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x95E574u);  // 00235917 mulss xmm0, [0x0095E574]
+    LoadSS(c, 1, R32(0x95E58Cu));  // 0023591F movss xmm1, dword ptr [0x0095E58C]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x8u);  // 00235927 mulss xmm1, [eax+0x08]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0023592C addss xmm0, xmm1
+    LoadSS(c, 1, R32(0x95E580u));  // 00235930 movss xmm1, dword ptr [0x0095E580]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x4u);  // 00235938 mulss xmm1, [eax+0x04]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0023593D addss xmm0, xmm1
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x95E568u);  // 00235941 addss xmm0, [0x0095E568]
+    LoadSS(c, 1, R32(0x95E590u));  // 00235949 movss xmm1, dword ptr [0x0095E590]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x8u);  // 00235951 mulss xmm1, [eax+0x08]
+    W32(c.esp, c.xmm[0].u[0]);  // 00235956 movss [esp], xmm0
+    LoadSS(c, 0, R32(c.eax));  // 0023595B movss xmm0, dword ptr [eax]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x95E578u);  // 0023595F mulss xmm0, [0x0095E578]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 00235967 addss xmm0, xmm1
+    LoadSS(c, 1, R32(0x95E584u));  // 0023596B movss xmm1, dword ptr [0x0095E584]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x4u);  // 00235973 mulss xmm1, [eax+0x04]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 00235978 addss xmm0, xmm1
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x95E56Cu);  // 0023597C addss xmm0, [0x0095E56C]
+    LoadSS(c, 1, R32(0x95E594u));  // 00235984 movss xmm1, dword ptr [0x0095E594]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x8u);  // 0023598C mulss xmm1, [eax+0x08]
+    W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 00235991 movss [esp+0x04], xmm0
+    LoadSS(c, 0, R32(c.eax));  // 00235997 movss xmm0, dword ptr [eax]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x95E57Cu);  // 0023599B mulss xmm0, [0x0095E57C]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 002359A3 addss xmm0, xmm1
+    LoadSS(c, 1, R32(0x95E588u));  // 002359A7 movss xmm1, dword ptr [0x0095E588]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x4u);  // 002359AF mulss xmm1, [eax+0x04]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 002359B4 addss xmm0, xmm1
+    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x95E570u);  // 002359B8 addss xmm0, [0x0095E570]
+    c.ecx = c.esp;  // 002359C0 lea ecx, [esp]
+    W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 002359C3 movss [esp+0x08], xmm0
+    CallAt(c, 0x00235890, 0x002359CE);  // 002359C9 call 0x00235890
+    c.esp = c.esp + 0xCu;  // 002359CE add esp, 0x0C
+    return Ret(c);  // 002359D1 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00235910) { decomp::exact::R_CullLocalPointAndRadius(ctx); }
 
 // R_EntityLodDistance (esi the entity): xmm0 the distance, ah the flags of the scale's compare
 DECOMP_FUNC(00238750) {
@@ -4405,17 +4420,6 @@ void R_SetPlaneSignbits(uint32_t plane) {
     for (uint32_t i = 0; i < 3; i++) at<uint8_t>(plane, 0x10 + i) = uint8_t((at<int32_t>(plane, i * 4) <= 0 ? 0 : 12) + i * 4);
 }
 
-// R_BoxBehindPlane (unused): whether a box's (ecx) corner the plane (eax) chooses is behind it (z + y, then x, in
-// the game's order)
-uint32_t R_BoxBehindPlane(uint32_t plane, uint32_t box) {
-    float d = at<float>(box + at<uint8_t>(plane, 0x12), 0) * at<float>(plane, 8);
-    const float y = at<float>(box + at<uint8_t>(plane, 0x11), 0) * at<float>(plane, 4);
-    d = d + y;
-    const float x = at<float>(box + at<uint8_t>(plane, 0x10), 0) * at<float>(plane, 0);
-    d = d + x;
-    return at<float>(plane, 0xC) > d ? 1 : 0;
-}
-
 // R_MarkCluster (unused): a cluster's bit (eax) set in the view's two marks (+0x20 of the given view: +0 and +0x10)
 // unless it is negative or already in its mask at +0x20; 1 when set
 uint32_t R_MarkCluster(uint32_t cluster, uint32_t view) {
@@ -4561,10 +4565,31 @@ DECOMP_FUNC(00235EC0) {
 }
 
 // R_BoxBehindPlane (eax the plane, ecx the box): eax the answer
-DECOMP_FUNC(00235F10) {
-    ctx.eax = decomp::R_BoxBehindPlane(ctx.eax, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// R_BoxBehindPlane (unused): whether a box's (ecx) corner the plane (eax) chooses is behind it (z + y, then x, in
+// the game's order)
+static void R_BoxBehindPlane(X86Context& c) {
+    c.edx = uint32_t(R8(c.eax + 0x12u));  // 00235F10 movzx edx, byte ptr [eax+0x12]
+    LoadSS(c, 0, R32(c.edx + c.ecx * 1));  // 00235F14 movss xmm0, dword ptr [edx+ecx*1]
+    c.edx = uint32_t(R8(c.eax + 0x11u));  // 00235F19 movzx edx, byte ptr [eax+0x11]
+    LoadSS(c, 1, R32(c.edx + c.ecx * 1));  // 00235F1D movss xmm1, dword ptr [edx+ecx*1]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax + 0x4u);  // 00235F22 mulss xmm1, [eax+0x04]
+    c.edx = uint32_t(R8(c.eax + 0x10u));  // 00235F27 movzx edx, byte ptr [eax+0x10]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0x8u);  // 00235F2B mulss xmm0, [eax+0x08]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 00235F30 addss xmm0, xmm1
+    LoadSS(c, 1, R32(c.edx + c.ecx * 1));  // 00235F34 movss xmm1, dword ptr [edx+ecx*1]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.eax);  // 00235F39 mulss xmm1, [eax]
+    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 00235F3D addss xmm0, xmm1
+    LoadSS(c, 1, R32(c.eax + 0xCu));  // 00235F41 movss xmm1, dword ptr [eax+0x0C]
+    if (c.xmm[1].f[0] > c.xmm[0].f[0]) {  // 00235F49 jbe 0x00235F51
+        c.eax = 0x1u;  // 00235F4B mov eax, 0x01
+        return Ret(c);  // 00235F50 ret
+    }
+    c.eax = 0u;  // 00235F51 xor eax, eax
+    return Ret(c);  // 00235F53 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00235F10) { decomp::exact::R_BoxBehindPlane(ctx); }
 
 // R_MarkCluster (eax the cluster; view; cdecl): eax 1 when marked
 DECOMP_FUNC(00236410) {

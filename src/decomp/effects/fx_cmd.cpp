@@ -105,29 +105,6 @@ uint32_t FXCmdQueue_Ctor(uint32_t queue) {
     return queue;
 }
 
-// a spawn command (ebx) copied from another: its body and placement word for word, its name (+0x1fc) through the
-// script string copy (0x11d600), then its ids
-uint32_t FxSpawnCmd_Copy(uint32_t to, uint32_t from) {
-    X86Context& ctx = *t_ctx;
-    StackDepth pushes(12);  // ebp, esi, edi
-    for (uint32_t i = 0; i < 0x6F * 4; i += 4) at<uint32_t>(to, i) = at<uint32_t>(from, i);
-    for (uint32_t i = 0; i < 0xC * 4; i += 4) at<uint32_t>(to, 0x1C0 + i) = at<uint32_t>(from, 0x1C0 + i);
-    at<uint32_t>(to, 0x1F0) = at<uint32_t>(from, 0x1F0);
-    at<uint32_t>(to, 0x1F4) = at<uint32_t>(from, 0x1F4);
-    at<uint32_t>(to, 0x1F8) = at<uint32_t>(from, 0x1F8);
-    CallRegs(0x0011D600, {{&X86Context::eax, from + 0x1FC}, {&X86Context::ecx, to + 0x1FC},
-                          {&X86Context::edx, at<uint32_t>(from, 0x1F8)}, {&X86Context::esi, from + 0x1F0},
-                          {&X86Context::edi, to + 0x1F0}, {&X86Context::ebp, from}},
-             {from + 0x1FC});
-    at<uint32_t>(to, 0x200) = at<uint32_t>(from, 0x200);
-    at<uint32_t>(to, 0x204) = at<uint32_t>(from, 0x204);
-    at<uint32_t>(to, 0x208) = at<uint32_t>(from, 0x208);
-    at<uint16_t>(to, 0x20C) = at<uint16_t>(from, 0x20C);
-    at<uint16_t>(to, 0x20E) = at<uint16_t>(from, 0x20E);
-    ctx.ecx = (at<uint32_t>(from, 0x200) & 0xFFFF0000u) | at<uint16_t>(from, 0x20C);
-    ctx.edx = (at<uint32_t>(from, 0x204) & 0xFFFF0000u) | at<uint16_t>(from, 0x20E);
-    return to;
-}
 uint32_t FX_CallComponentsById(uint32_t list, uint32_t id, uint32_t slot, uint32_t a, uint32_t b, bool two);
 }  // namespace
 
@@ -158,10 +135,52 @@ DECOMP_FUNC(0029FBD0) {
 }
 
 // the command in ebx, the one copied on the stack (ret 4); the command in eax
-DECOMP_FUNC(00024520) {
-    ctx.eax = decomp::FxSpawnCmd_Copy(ctx.ebx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// a spawn command (ebx) copied from another: its body and placement word for word, its name (+0x1fc) through the
+// script string copy (0x11d600), then its ids
+static void FxSpawnCmd_Copy(X86Context& c) {
+    Push(c, c.ebp);  // 00024520 push ebp
+    c.ebp = R32(c.esp + 0x8u);  // 00024521 mov ebp, [esp+0x08]
+    Push(c, c.esi);  // 00024525 push esi
+    Push(c, c.edi);  // 00024526 push edi
+    c.ecx = 0x6Fu;  // 00024527 mov ecx, 0x6F
+    c.esi = c.ebp;  // 0002452C mov esi, ebp
+    c.edi = c.ebx;  // 0002452E mov edi, ebx
+    x86_rep_movs(c, kernel::g_base, 4);  // 00024530 rep movsd
+    c.esi = c.ebp + 0x1C0u;  // 00024532 lea esi, [ebp+0x1C0]
+    c.edi = c.ebx + 0x1C0u;  // 00024538 lea edi, [ebx+0x1C0]
+    c.ecx = 0xCu;  // 0002453E mov ecx, 0x0C
+    x86_rep_movs(c, kernel::g_base, 4);  // 00024543 rep movsd
+    c.eax = R32(c.ebp + 0x1F0u);  // 00024545 mov eax, [ebp+0x1F0]
+    W32(c.ebx + 0x1F0u, c.eax);  // 0002454B mov [ebx+0x1F0], eax
+    c.ecx = R32(c.ebp + 0x1F4u);  // 00024551 mov ecx, [ebp+0x1F4]
+    W32(c.ebx + 0x1F4u, c.ecx);  // 00024557 mov [ebx+0x1F4], ecx
+    c.edx = R32(c.ebp + 0x1F8u);  // 0002455D mov edx, [ebp+0x1F8]
+    c.eax = c.ebp + 0x1FCu;  // 00024563 lea eax, [ebp+0x1FC]
+    Push(c, c.eax);  // 00024569 push eax
+    c.ecx = c.ebx + 0x1FCu;  // 0002456A lea ecx, [ebx+0x1FC]
+    W32(c.ebx + 0x1F8u, c.edx);  // 00024570 mov [ebx+0x1F8], edx
+    CallAt(c, 0x0011D600, 0x0002457B);  // 00024576 call 0x0011D600
+    c.ecx = R32(c.ebp + 0x200u);  // 0002457B mov ecx, [ebp+0x200]
+    W32(c.ebx + 0x200u, c.ecx);  // 00024581 mov [ebx+0x200], ecx
+    c.edx = R32(c.ebp + 0x204u);  // 00024587 mov edx, [ebp+0x204]
+    W32(c.ebx + 0x204u, c.edx);  // 0002458D mov [ebx+0x204], edx
+    c.eax = R32(c.ebp + 0x208u);  // 00024593 mov eax, [ebp+0x208]
+    W32(c.ebx + 0x208u, c.eax);  // 00024599 mov [ebx+0x208], eax
+    SetLow16(c.ecx, uint32_t(R16(c.ebp + 0x20Cu)));  // 0002459F mov cx, word ptr [ebp+0x20C]
+    c.edi = Pop(c);  // 000245A6 pop edi
+    W16(c.ebx + 0x20Cu, uint16_t((c.ecx & 0xFFFF)));  // 000245A7 mov word ptr [ebx+0x20C], cx
+    SetLow16(c.edx, uint32_t(R16(c.ebp + 0x20Eu)));  // 000245AE mov dx, word ptr [ebp+0x20E]
+    c.esi = Pop(c);  // 000245B5 pop esi
+    W16(c.ebx + 0x20Eu, uint16_t((c.edx & 0xFFFF)));  // 000245B6 mov word ptr [ebx+0x20E], dx
+    c.eax = c.ebx;  // 000245BD mov eax, ebx
+    c.ebp = Pop(c);  // 000245BF pop ebp
+    return Ret(c, 0x4);  // 000245C0 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00024520) { decomp::exact::FxSpawnCmd_Copy(ctx); }
 
 // the list, the id and two values on the stack (ret 0x10): each matching effect's components' +8
 DECOMP_FUNC(00296B80) {

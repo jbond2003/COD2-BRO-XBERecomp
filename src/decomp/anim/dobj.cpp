@@ -2753,10 +2753,55 @@ DECOMP_FUNC(002D7E30) {
 }
 
 // the tree info in esi
-DECOMP_FUNC(002AF200) {
-    ctx.eax = decomp::AnimTree_Free(ctx.esi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void AnimTree_Free(X86Context& c) {
+    c.ecx = R32(0x8DDA40u);  // 002AF200 mov ecx, [0x008DDA40]
+    c.eax = R32(c.ecx);  // 002AF206 mov eax, [ecx]
+    if (c.eax == 0) goto loc_002AF244;  // 002AF20A jz 0x002AF244
+    c.esp = c.esp;  // 002AF20C lea esp, [esp]
+loc_002AF210:
+    if (c.ecx != c.esi) {  // 002AF212 jz 0x002AF21E
+        c.ecx = c.eax;  // 002AF214 mov ecx, eax
+        c.eax = R32(c.eax);  // 002AF216 mov eax, [eax]
+        if (c.eax != 0) goto loc_002AF210;  // 002AF21A jnz 0x002AF210
+        goto loc_002AF244;  // 002AF21C jmp 0x002AF244
+    }
+    c.eax = R32(c.esi);  // 002AF21E mov eax, [esi]
+    if (c.eax == 0) goto loc_002AF244;  // 002AF222 jz 0x002AF244
+    c.ecx = R32(c.esi + 0x4u);  // 002AF224 mov ecx, [esi+0x04]
+    W32(c.eax + 0x4u, c.ecx);  // 002AF227 mov [eax+0x04], ecx
+    c.eax = R32(c.esi);  // 002AF22A mov eax, [esi]
+    c.edx = R32(c.esi + 0x4u);  // 002AF22C mov edx, [esi+0x04]
+    W32(c.edx, c.eax);  // 002AF22F mov [edx], eax
+    W32(c.esi, 0x0u);  // 002AF231 mov dword ptr [esi], 0x00
+    W32(c.esi + 0x4u, 0x0u);  // 002AF237 mov dword ptr [esi+0x04], 0x00
+    W32(0x8DDA3Cu, R32(0x8DDA3Cu) - 1u);  // 002AF23E dec [0x008DDA3C]
+loc_002AF244:
+    c.eax = R32(c.esi + 0x10u);  // 002AF244 mov eax, [esi+0x10]
+    if (c.eax == 0xFFFFFFFFu) goto loc_002AF26F;  // 002AF24A jz 0x002AF26F
+    if (int32_t(c.eax) < 0) goto loc_002AF261;  // 002AF24E jl 0x002AF261
+    if (int32_t(c.eax) >= int32_t(0x63u)) goto loc_002AF261;  // 002AF253 jnl 0x002AF261
+    c.ecx = R32(0x95F638u);  // 002AF255 mov ecx, [0x0095F638]
+    c.eax = R32(c.ecx + c.eax * 4 + 0x38u);  // 002AF25B mov eax, [ecx+eax*4+0x38]
+    goto loc_002AF263;  // 002AF25F jmp 0x002AF263
+loc_002AF261:
+    c.eax = 0u;  // 002AF261 xor eax, eax
+loc_002AF263:
+    Push(c, c.esi);  // 002AF263 push esi
+    c.ecx = c.eax;  // 002AF264 mov ecx, eax
+    CallAt(c, 0x0028BFC0, 0x002AF26B);  // 002AF266 call 0x0028BFC0
+    if ((c.eax & 0xFF) != 0) goto loc_002AF276;  // 002AF26D jnz 0x002AF276
+loc_002AF26F:
+    Push(c, c.esi);  // 002AF26F push esi
+    CallAt(c, 0x000428D0, 0x002AF275);  // 002AF270 call 0x000428D0
+    c.ecx = Pop(c);  // 002AF275 pop ecx
+loc_002AF276:
+    return Ret(c);  // 002AF276 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002AF200) { decomp::exact::AnimTree_Free(ctx); }
 
 DECOMP_FUNC(002B7C60) {
     ctx.eax = decomp::AnimTree_CheckNotes_r(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 8);

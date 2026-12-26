@@ -48,25 +48,6 @@ void ParamList_Init(uint32_t list) {
     t_ctx->ecx = 0;
 }
 
-// a parameter set (ecx) destroyed: its table 0x8376b8, +0x45c and +0x258 cleared, its list (+8) emptied, given
-// back its own table (0x8376c0) and emptied again; eax the list
-uint32_t ParamSet_Destruct(uint32_t set) {
-    const uint32_t list = set + 8;
-    {
-        StackDepth pushes(8);  // esi, edi
-        at<uint32_t>(set, 0) = 0x008376B8;
-        at<uint32_t>(set, 0x45C) = 0;
-        {
-            StackDepth call(4);
-            ParamList_Clear(list);
-        }
-        at<uint8_t>(set, 0x258) = 0;
-        at<uint32_t>(list, 0) = 0x008376C0;
-    }
-    ParamList_Clear(list);
-    return list;
-}
-
 // a parameter choice (edi: its values +0, its parameter list +4) for the parameter named by the word in bx: the
 // list's entry (+0x20, count word +0x1e) with that name, and the value the choice picks in it (+8 of the entry,
 // the choice's word for it); 0 when the name or the choice is missing
@@ -107,10 +88,29 @@ DECOMP_FUNC(000237B0) {
 }
 
 // the set in ecx
-DECOMP_FUNC(00023870) {
-    ctx.eax = decomp::ParamSet_Destruct(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// a parameter set (ecx) destroyed: its table 0x8376b8, +0x45c and +0x258 cleared, its list (+8) emptied, given
+// back its own table (0x8376c0) and emptied again; eax the list
+static void ParamSet_Destruct(X86Context& c) {
+    Push(c, c.esi);  // 00023870 push esi
+    c.esi = c.ecx;  // 00023871 mov esi, ecx
+    Push(c, c.edi);  // 00023873 push edi
+    c.edi = c.esi + 0x8u;  // 00023874 lea edi, [esi+0x08]
+    c.eax = c.edi;  // 00023877 mov eax, edi
+    W32(c.esi, 0x8376B8u);  // 00023879 mov dword ptr [esi], 0x8376B8
+    W32(c.esi + 0x45Cu, 0x0u);  // 0002387F mov dword ptr [esi+0x45C], 0x00
+    CallAt(c, 0x000237B0, 0x0002388E);  // 00023889 call 0x000237B0
+    W8(c.esi + 0x258u, uint8_t(0x0u));  // 0002388E mov byte ptr [esi+0x258], 0x00
+    W32(c.edi, 0x8376C0u);  // 00023895 mov dword ptr [edi], 0x8376C0
+    c.eax = c.edi;  // 0002389B mov eax, edi
+    c.edi = Pop(c);  // 0002389D pop edi
+    c.esi = Pop(c);  // 0002389E pop esi
+    return Jump(c, 0x000237B0);  // 0002389F jmp 0x000237B0
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00023870) { decomp::exact::ParamSet_Destruct(ctx); }
 
 // the list in eax, left there
 DECOMP_FUNC(00023690) {
@@ -155,29 +155,6 @@ void ParamList_Add(uint32_t list, uint32_t node, uint32_t flag) {
     at<uint8_t>(list + at<uint16_t>(node, 2), 0x108) = at<uint8_t>(list, 4);
     at<uint32_t>(list + at<uint32_t>(list, 4) * 4, 8) = node;
     at<uint32_t>(list, 4) = at<uint32_t>(list, 4) + 1;
-}
-
-// a parameter list (ecx) destroyed (its table 0x8376c0, emptied) and freed when the flag's bit 0 is set; returns it
-uint32_t ParamList_Delete(uint32_t list, uint32_t flags) {
-    StackDepth pushes(4);  // esi
-    at<uint32_t>(list, 0) = 0x008376C0;
-    CallEax(kListClear, list, {});
-    if (flags & 1) Call(kZFree, {list});
-    return list;
-}
-
-// a parameter set (ecx) destroyed as ParamSet_Destruct does and freed when the flag's bit 0 is set; returns it
-uint32_t ParamSet_Delete(uint32_t set, uint32_t flags) {
-    StackDepth pushes(8);  // esi, edi
-    const uint32_t list = set + 8;
-    at<uint32_t>(set, 0) = 0x008376B8;
-    at<uint32_t>(set, 0x45C) = 0;
-    CallEax(kListClear, list, {});
-    at<uint8_t>(set, 0x258) = 0;
-    at<uint32_t>(list, 0) = 0x008376C0;
-    CallEax(kListClear, list, {});
-    if (flags & 1) Call(kZFree, {set});
-    return set;
 }
 
 // a node list's (ecx: the nodes +0, their count a short +4) nodes gathered into a choice (eax): every node (up to 64,
@@ -590,16 +567,56 @@ DECOMP_FUNC(00023710) {
 }
 
 // thiscall: the list in ecx, the flags (ret 4)
-DECOMP_FUNC(00023840) {
-    ctx.eax = decomp::ParamList_Delete(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// a parameter list (ecx) destroyed (its table 0x8376c0, emptied) and freed when the flag's bit 0 is set; returns it
+static void ParamList_Delete(X86Context& c) {
+    Push(c, c.esi);  // 00023840 push esi
+    c.esi = c.ecx;  // 00023841 mov esi, ecx
+    c.eax = c.esi;  // 00023843 mov eax, esi
+    W32(c.esi, 0x8376C0u);  // 00023845 mov dword ptr [esi], 0x8376C0
+    CallAt(c, 0x000237B0, 0x00023850);  // 0002384B call 0x000237B0
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 00023855 jz 0x00023860
+        Push(c, c.esi);  // 00023857 push esi
+        CallAt(c, 0x000428D0, 0x0002385D);  // 00023858 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 0002385D add esp, 0x04
+    }
+    c.eax = c.esi;  // 00023860 mov eax, esi
+    c.esi = Pop(c);  // 00023862 pop esi
+    return Ret(c, 0x4);  // 00023863 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00023840) { decomp::exact::ParamList_Delete(ctx); }
 
 // thiscall: the set in ecx, the flags (ret 4)
-DECOMP_FUNC(000238B0) {
-    ctx.eax = decomp::ParamSet_Delete(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+// a parameter set (ecx) destroyed as ParamSet_Destruct does and freed when the flag's bit 0 is set; returns it
+static void ParamSet_Delete(X86Context& c) {
+    Push(c, c.esi);  // 000238B0 push esi
+    c.esi = c.ecx;  // 000238B1 mov esi, ecx
+    Push(c, c.edi);  // 000238B3 push edi
+    c.edi = c.esi + 0x8u;  // 000238B4 lea edi, [esi+0x08]
+    c.eax = c.edi;  // 000238B7 mov eax, edi
+    W32(c.esi, 0x8376B8u);  // 000238B9 mov dword ptr [esi], 0x8376B8
+    W32(c.esi + 0x45Cu, 0x0u);  // 000238BF mov dword ptr [esi+0x45C], 0x00
+    CallAt(c, 0x000237B0, 0x000238CE);  // 000238C9 call 0x000237B0
+    W8(c.esi + 0x258u, uint8_t(0x0u));  // 000238CE mov byte ptr [esi+0x258], 0x00
+    c.eax = c.edi;  // 000238D5 mov eax, edi
+    W32(c.edi, 0x8376C0u);  // 000238D7 mov dword ptr [edi], 0x8376C0
+    CallAt(c, 0x000237B0, 0x000238E2);  // 000238DD call 0x000237B0
+    if ((uint32_t(R8(c.esp + 0xCu)) & 0x1u) != 0) {  // 000238E7 jz 0x000238F2
+        Push(c, c.esi);  // 000238E9 push esi
+        CallAt(c, 0x000428D0, 0x000238EF);  // 000238EA call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 000238EF add esp, 0x04
+    }
+    c.edi = Pop(c);  // 000238F2 pop edi
+    c.eax = c.esi;  // 000238F3 mov eax, esi
+    c.esi = Pop(c);  // 000238F5 pop esi
+    return Ret(c, 0x4);  // 000238F6 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000238B0) { decomp::exact::ParamSet_Delete(ctx); }
 
 // the node list in ecx, the choice in eax (left there)
 DECOMP_FUNC(00296E50) {

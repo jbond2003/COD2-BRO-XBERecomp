@@ -18,25 +18,6 @@
 // code is rebuilt from the game's own code.
 namespace decomp {
 
-// the strings (0x1c bytes) from first (eax) up to last (edi) each assigned from source (ebx); eax as the last
-// assignment leaves it
-uint32_t AnimStrings_FillFrom(uint32_t first, uint32_t last, uint32_t source) {
-    uint32_t eax = first;
-    for (uint32_t s = first; s != last; s += 0x1C)
-        eax = CallRegs(0x00014CE0, {{&X86Context::ecx, s}, {&X86Context::esi, s}}, {source, 0, 0xFFFFFFFFu});
-    return eax;
-}
-
-// copies the strings (0x1c bytes) of [first (ebx), last (eax)) backward to end at dest (ecx); the new start in eax
-uint32_t AnimStrings_CopyBackward(uint32_t first, uint32_t last, uint32_t dest) {
-    while (first != last) {
-        last -= 0x1C;
-        dest -= 0x1C;
-        CallRegs(0x00014CE0, {{&X86Context::ecx, dest}, {&X86Context::esi, last}, {&X86Context::edi, dest}}, {last, 0, 0xFFFFFFFFu});
-    }
-    return dest;
-}
-
 // fixes up the stored offsets a loader (the argument: +0 the owner with its bit set at +0x54, +4 the block with
 // its first bit +0x24 and count +0x28, +0xc the cursor) reaches: the cursor 4-aligned, then for each of the
 // block's bits that is set the cursor follows its stored offset; eax ends at the block
@@ -58,16 +39,59 @@ uint32_t AnimLoader_SkipOffsets(uint32_t loader) {
 }  // namespace
 
 // first in eax, last in edi, the source in ebx
-DECOMP_FUNC(000232D0) {
-    ctx.eax = decomp::AnimStrings_FillFrom(ctx.eax, ctx.edi, ctx.ebx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// the strings (0x1c bytes) from first (eax) up to last (edi) each assigned from source (ebx); eax as the last
+// assignment leaves it
+static void AnimStrings_FillFrom(X86Context& c) {
+    Push(c, c.esi);  // 000232D0 push esi
+    c.esi = c.eax;  // 000232D1 mov esi, eax
+    if (c.esi == c.edi) goto loc_000232EA;  // 000232D5 jz 0x000232EA
+loc_000232D7:
+    Push(c, 0xFFFFFFFFu);  // 000232D7 push 0xFFFFFFFF
+    Push(c, 0x0u);  // 000232D9 push 0x00
+    Push(c, c.ebx);  // 000232DB push ebx
+    c.ecx = c.esi;  // 000232DC mov ecx, esi
+    CallAt(c, 0x00014CE0, 0x000232E3);  // 000232DE call 0x00014CE0
+    c.esi = c.esi + 0x1Cu;  // 000232E3 add esi, 0x1C
+    if (c.esi != c.edi) goto loc_000232D7;  // 000232E8 jnz 0x000232D7
+loc_000232EA:
+    c.esi = Pop(c);  // 000232EA pop esi
+    return Ret(c);  // 000232EB ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000232D0) { decomp::exact::AnimStrings_FillFrom(ctx); }
 
 // first in ebx, last in eax, the destination's end in ecx; the new start in eax
-DECOMP_FUNC(000232F0) {
-    ctx.eax = decomp::AnimStrings_CopyBackward(ctx.ebx, ctx.eax, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// copies the strings (0x1c bytes) of [first (ebx), last (eax)) backward to end at dest (ecx); the new start in eax
+static void AnimStrings_CopyBackward(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.esi);  // 000232F0 push esi
+    c.esi = c.eax;  // 000232F1 mov esi, eax
+    ua = c.ebx; ub = c.esi;
+    Push(c, c.edi);  // 000232F5 push edi
+    c.edi = c.ecx;  // 000232F6 mov edi, ecx
+    if (ua == ub) goto loc_00023316;  // 000232F8 jz 0x00023316
+    c.ebx = c.ebx;  // 000232FA lea ebx, [ebx]
+loc_00023300:
+    Push(c, 0xFFFFFFFFu);  // 00023300 push 0xFFFFFFFF
+    Push(c, 0x0u);  // 00023302 push 0x00
+    c.esi = c.esi - 0x1Cu;  // 00023304 sub esi, 0x1C
+    c.edi = c.edi - 0x1Cu;  // 00023307 sub edi, 0x1C
+    Push(c, c.esi);  // 0002330A push esi
+    c.ecx = c.edi;  // 0002330B mov ecx, edi
+    CallAt(c, 0x00014CE0, 0x00023312);  // 0002330D call 0x00014CE0
+    if (c.esi != c.ebx) goto loc_00023300;  // 00023314 jnz 0x00023300
+loc_00023316:
+    c.eax = c.edi;  // 00023316 mov eax, edi
+    c.edi = Pop(c);  // 00023318 pop edi
+    c.esi = Pop(c);  // 00023319 pop esi
+    return Ret(c);  // 0002331A ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000232F0) { decomp::exact::AnimStrings_CopyBackward(ctx); }
 
 // the loader and three more arguments popped by the callee
 DECOMP_FUNC(00022A00) {

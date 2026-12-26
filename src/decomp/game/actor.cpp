@@ -230,12 +230,6 @@ uint32_t Actor_EventNoticeSentient(uint32_t actor, uint32_t sentient) {
     return CallRegs(0x00200050, {{&X86Context::ecx, sentient}, {&X86Context::esi, actor}}, {});
 }
 
-// clears the enemy's (the sentient's +0x3c) last-known time in the actor's record of it
-void Actor_ForgetEnemyLastKnownTime(uint32_t actor) {
-    const uint32_t enemy = at<uint32_t>(at<uint32_t>(actor, 4), 0x3C);
-    at<uint32_t>(SentientRecord(actor, enemy), 0x18) = 0;
-}
-
 // the animscripted state's Finish: unless the next state is 10, frees the script's memory (+0x3d4 of the actor's
 // first word, Z_Free); eax as the game leaves it
 uint32_t Actor_AnimScripted_Finish(uint32_t actor, uint32_t next, uint32_t eax) {
@@ -627,14 +621,6 @@ uint32_t ActorMove_AddTouchEnt(uint32_t ent, uint32_t eax) {
     at<uint32_t>(move, 0x8C + uint32_t(count) * 4) = ent;
     at<uint32_t>(move, 0x88) += 1;
     return move;
-}
-
-// the bad place (32 of 0x28 bytes from 0x0098a574) with the name (a string compare), -1 for none
-uint32_t BadPlace_FindByName(uint32_t name) {
-    for (uint32_t i = 0; i < 0x20; i++) {
-        if (Call(0x0011D820, {0x0098A574 + i * 0x28, name}) & 0xFF) return i;
-    }
-    return 0xFFFFFFFFu;
 }
 
 // the handle (a word at ptr) names a path node
@@ -4404,10 +4390,27 @@ DECOMP_FUNC(00202B60) {
 }
 
 // the actor in esi
-DECOMP_FUNC(001FA680) {
-    decomp::Actor_ForgetEnemyLastKnownTime(ctx.esi);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// clears the enemy's (the sentient's +0x3c) last-known time in the actor's record of it
+static void Actor_ForgetEnemyLastKnownTime(X86Context& c) {
+    c.eax = R32(c.esi + 0x4u);  // 001FA680 mov eax, [esi+0x04]
+    c.ecx = R32(c.eax + 0x3Cu);  // 001FA683 mov ecx, [eax+0x3C]
+    c.ecx = c.ecx - R32(0x985378u);  // 001FA686 sub ecx, [0x00985378]
+    c.eax = 0x2AAAAAABu;  // 001FA68C mov eax, 0x2AAAAAAB
+    { const int64_t p = int64_t(int32_t(c.eax)) * int32_t(c.ecx); c.eax = uint32_t(p); c.edx = uint32_t(uint64_t(p) >> 32); }  // 001FA691 imul ecx
+    c.edx = uint32_t(int32_t(c.edx) >> 4u);  // 001FA693 sar edx, 0x04
+    c.eax = c.edx;  // 001FA696 mov eax, edx
+    c.eax = c.eax >> 31u;  // 001FA698 shr eax, 0x1F
+    c.eax = c.eax + c.edx;  // 001FA69B add eax, edx
+    c.ecx = c.eax + c.eax * 4;  // 001FA69D lea ecx, [eax+eax*4]
+    c.ecx = c.ecx << 4u;  // 001FA6A0 shl ecx, 0x04
+    W32(c.ecx + c.esi * 1 + 0x868u, 0x0u);  // 001FA6A3 mov dword ptr [ecx+esi*1+0x868], 0x00
+    return Ret(c);  // 001FA6AE ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FA680) { decomp::exact::Actor_ForgetEnemyLastKnownTime(ctx); }
 
 // the actor in ecx, the next state in edx
 DECOMP_FUNC(001FD320) {
@@ -4498,10 +4501,30 @@ DECOMP_FUNC(001FD260) {
 }
 
 // the attacker sentient in eax, the actor in ecx
-DECOMP_FUNC(001FB3F0) {
-    decomp::Actor_WasAttackedBy(ctx.eax, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void Actor_WasAttackedBy(X86Context& c) {
+    c.edx = R32(c.ecx);  // 001FB3F0 mov edx, [ecx]
+    if (c.edx != 0) {  // 001FB3F4 jz 0x001FB402
+        if ((R32(c.edx + 0x2A4u) & 0x10000000u) != 0) goto loc_001FB434;  // 001FB400 jnz 0x001FB434
+    }
+    W32(c.ecx + 0x12A4u, c.eax);  // 001FB402 mov [ecx+0x12A4], eax
+    c.eax = c.eax - R32(0x985378u);  // 001FB408 sub eax, [0x00985378]
+    c.edx = c.eax;  // 001FB40E mov edx, eax
+    c.eax = 0x2AAAAAABu;  // 001FB410 mov eax, 0x2AAAAAAB
+    { const int64_t p = int64_t(int32_t(c.eax)) * int32_t(c.edx); c.eax = uint32_t(p); c.edx = uint32_t(uint64_t(p) >> 32); }  // 001FB415 imul edx
+    c.edx = uint32_t(int32_t(c.edx) >> 4u);  // 001FB417 sar edx, 0x04
+    c.eax = c.edx;  // 001FB41A mov eax, edx
+    c.eax = c.eax >> 31u;  // 001FB41C shr eax, 0x1F
+    c.eax = c.eax + c.edx;  // 001FB41F add eax, edx
+    c.edx = R32(0x98540Cu);  // 001FB421 mov edx, [0x0098540C]
+    c.eax = c.eax + c.eax * 4;  // 001FB427 lea eax, [eax+eax*4]
+    c.eax = c.eax << 4u;  // 001FB42A shl eax, 0x04
+    W32(c.eax + c.ecx * 1 + 0x864u, c.edx);  // 001FB42D mov [eax+ecx*1+0x864], edx
+loc_001FB434:
+    return Ret(c);  // 001FB434 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FB3F0) { decomp::exact::Actor_WasAttackedBy(ctx); }
 
 // the handle pointer in eax, the block table in edx; the node in eax
 DECOMP_FUNC(000145D0) {
@@ -4634,10 +4657,35 @@ DECOMP_FUNC(001FE370) {
 }
 
 // the name in ebx
-DECOMP_FUNC(001FB4E0) {
-    ctx.eax = decomp::BadPlace_FindByName(ctx.ebx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// the bad place (32 of 0x28 bytes from 0x0098a574) with the name (a string compare), -1 for none
+static void BadPlace_FindByName(X86Context& c) {
+    Push(c, c.esi);  // 001FB4E0 push esi
+    Push(c, c.edi);  // 001FB4E1 push edi
+    c.edi = 0u;  // 001FB4E2 xor edi, edi
+    c.esi = 0x98A574u;  // 001FB4E4 mov esi, 0x98A574
+    c.esp = c.esp;  // 001FB4E9 lea esp, [esp]
+loc_001FB4F0:
+    Push(c, c.ebx);  // 001FB4F0 push ebx
+    Push(c, c.esi);  // 001FB4F1 push esi
+    CallAt(c, 0x0011D820, 0x001FB4F7);  // 001FB4F2 call 0x0011D820
+    c.esp = c.esp + 0x8u;  // 001FB4F7 add esp, 0x08
+    if ((c.eax & 0xFF) == 0) {  // 001FB4FC jnz 0x001FB510
+        c.esi = c.esi + 0x28u;  // 001FB4FE add esi, 0x28
+        c.edi = c.edi + 1u;  // 001FB501 inc edi
+        if (int32_t(c.esi) < int32_t(0x98AA74u)) goto loc_001FB4F0;  // 001FB508 jl 0x001FB4F0
+        c.edi = Pop(c);  // 001FB50A pop edi
+        c.eax = c.eax | 0xFFFFFFFFu;  // 001FB50B or eax, 0xFFFFFFFF
+        c.esi = Pop(c);  // 001FB50E pop esi
+        return Ret(c);  // 001FB50F ret
+    }
+    c.eax = c.edi;  // 001FB510 mov eax, edi
+    c.edi = Pop(c);  // 001FB512 pop edi
+    c.esi = Pop(c);  // 001FB513 pop esi
+    return Ret(c);  // 001FB514 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(001FB4E0) { decomp::exact::BadPlace_FindByName(ctx); }
 
 // the handle pointer in eax
 DECOMP_FUNC(00014480) {

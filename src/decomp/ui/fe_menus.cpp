@@ -710,13 +710,25 @@ DECOMP_FUNC(000133B0) {
     ctx.esp += 4 + 4;
 }
 
-DECOMP_FUNC(0002BD30) {
-    const uint32_t menu = ctx.ecx;
-    decomp::InGameLiveOptionsMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void InGameLiveOptionsMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 0002BD30 push esi
+    c.esi = c.ecx;  // 0002BD31 mov esi, ecx
+    c.eax = c.esi;  // 0002BD33 mov eax, esi
+    CallAt(c, 0x00223E10, 0x0002BD3A);  // 0002BD35 call 0x00223E10
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0002BD3F jz 0x0002BD4A
+        Push(c, c.esi);  // 0002BD41 push esi
+        CallAt(c, 0x000428D0, 0x0002BD47);  // 0002BD42 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 0002BD47 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0002BD4A mov eax, esi
+    c.esi = Pop(c);  // 0002BD4C pop esi
+    return Ret(c, 0x4);  // 0002BD4D ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0002BD30) { decomp::exact::InGameLiveOptionsMenu_Dtor(ctx); }
 
 // ---- from fe_screens.cpp ----
 // The front end's screens shown again (their selection restored): the generic UIMenu one, the mission loading

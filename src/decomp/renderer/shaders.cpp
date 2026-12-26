@@ -1803,10 +1803,31 @@ DECOMP_FUNC(00055400) {  // cdSkyVertexIter_Clone
     ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B7A88, 0x007B7A6C);
     decomp::ReturnCdecl(ctx);
 }
-DECOMP_FUNC(0006E920) {  // nglDebugMeshVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00011040, 0x007BE7C0, 0x007BE7D8);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void VertexIter_Clone(X86Context& c) {
+    Push(c, c.esi);  // 0006E920 push esi
+    Push(c, 0xCu);  // 0006E921 push 0x0C
+    c.esi = c.ecx;  // 0006E923 mov esi, ecx
+    CallAt(c, 0x00011040, 0x0006E92A);  // 0006E925 call 0x00011040
+    c.esp = c.esp + 0x4u;  // 0006E92A add esp, 0x04
+    if (c.eax != 0) {  // 0006E92F jz 0x0006E94B
+        W32(c.eax, 0x7BE7C0u);  // 0006E931 mov dword ptr [eax], 0x7BE7C0
+        c.ecx = R32(c.esi + 0x4u);  // 0006E937 mov ecx, [esi+0x04]
+        W32(c.eax + 0x4u, c.ecx);  // 0006E93A mov [eax+0x04], ecx
+        c.edx = R32(c.esi + 0x8u);  // 0006E93D mov edx, [esi+0x08]
+        W32(c.eax + 0x8u, c.edx);  // 0006E940 mov [eax+0x08], edx
+        W32(c.eax, 0x7BE7D8u);  // 0006E943 mov dword ptr [eax], 0x7BE7D8
+        c.esi = Pop(c);  // 0006E949 pop esi
+        return Ret(c);  // 0006E94A ret
+    }
+    c.eax = 0u;  // 0006E94B xor eax, eax
+    c.esi = Pop(c);  // 0006E94D pop esi
+    return Ret(c);  // 0006E94E ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0006E920) { decomp::exact::VertexIter_Clone(ctx); }
 DECOMP_FUNC(00047EA0) {  // cdGunSight_NewVertexIter
     ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B4430);
     ctx.esp += 4 + 4;

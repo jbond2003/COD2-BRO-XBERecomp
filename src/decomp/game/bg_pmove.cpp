@@ -3966,10 +3966,19 @@ DECOMP_FUNC(002EC2E0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002AD580) {
-    decomp::PM_SetProneMeleeFlag();
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void PM_SetProneMeleeFlag(X86Context& c) {
+    c.eax = R32(0x92EFF4u);  // 002AD580 mov eax, [0x0092EFF4]
+    c.eax = R32(c.eax);  // 002AD585 mov eax, [eax]
+    if ((uint32_t(R8(c.eax + 0x2Cu)) & 0x1u) != 0) {  // 002AD58B jz 0x002AD594
+        W32(c.eax + 0x2Cu, R32(c.eax + 0x2Cu) | 0x400u);  // 002AD58D or dword ptr [eax+0x2C], 0x400
+    }
+    return Ret(c);  // 002AD594 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(002AD580) { decomp::exact::PM_SetProneMeleeFlag(ctx); }
 
 // the weapon in eax, the player state in edi, the slot in esi
 DECOMP_FUNC(002B54C0) {

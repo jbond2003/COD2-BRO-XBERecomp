@@ -197,24 +197,6 @@ uint32_t FxEffect_AddEntry(uint32_t effect, uint32_t array, uint32_t resize, uin
     return n;
 }
 
-// a systems block (ecx: +4) given back to the allocator (its table +8) and the current pool (0x909908) cleared;
-// eax what the free leaves, or 0
-uint32_t FxSystems_FreeBlock(uint32_t systems) {
-    StackDepth push_esi(4);
-    const uint32_t block = at<uint32_t>(systems, 4);
-    uint32_t r = block;
-    if (block != 0) {
-        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-        r = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, block}, {&X86Context::ecx, alloc},
-                                                                  {&X86Context::edx, at<uint32_t>(alloc, 0)},
-                                                                  {&X86Context::esi, systems}},
-                     {block});
-        at<uint32_t>(systems, 4) = 0;
-    }
-    title_global<uint32_t>(0x00909908) = 0;
-    return r;
-}
-
 // an op's draw: the op (ecx) kept in a local whose address is passed on in ecx to the op kind's draw; ecx what that
 // local holds afterwards, eax what the draw leaves
 uint32_t FxOp_Draw(uint32_t op, uint32_t draw) {
@@ -236,13 +218,6 @@ uint32_t FxOp_InitShaders(uint32_t vertex, uint32_t decl, uint32_t vertex_src, u
     StackDepth left(12);
     const uint32_t p = title_global<uint32_t>(pixel_src);
     return CallRegs(0x00076210, {{&X86Context::eax, r}, {&X86Context::ecx, p}}, {pixel, p});
-}
-
-// an action (ecx) destroyed (0x9c470) and, with flag 1, freed (0x11050); eax the action
-void FxAction_DeletingDtor(uint32_t action, uint32_t flags) {
-    StackDepth push_esi(4);
-    CallRegs(0x0009C470, {{&X86Context::ecx, action}, {&X86Context::esi, action}}, {});
-    if (flags & 1) CallRegs(0x00011050, {{&X86Context::esi, action}}, {action});
 }
 
 // the 0x31 op (ecx, table 0x7c6724) set up from a source's two words (+0 to +0x10, +4 to +0xc); eax the op, ecx and
@@ -399,24 +374,6 @@ uint32_t FxActionList_CollectFormat(uint32_t list, uint32_t format) {
                        {bits});
     }
     return eax;
-}
-
-// a log (+0 its line count, at most 8; +4 its lines, 0x104 bytes each: a code then the text) given a line: the code
-// and the text formatted (0x1eea95) from the format and the arguments after it; eax what the format leaves, or the
-// line count when the log is full
-uint32_t apsLog_Printf(uint32_t log, uint32_t code, uint32_t format, uint32_t args) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t n = at<uint32_t>(log, 0);
-    ctx.ecx = log;
-    if (int32_t(n) >= 8) return n;
-    at<uint32_t>(log, 0) = n + 1;
-    const uint32_t off = n * 0x104;
-    at<uint32_t>(at<uint32_t>(log, 4) + off, 0) = code;
-    const uint32_t buffer = at<uint32_t>(log, 4) + off + 4;
-    StackDepth push_esi(4);
-    return CallRegs(0x001EEA95, {{&X86Context::eax, off}, {&X86Context::ecx, at<uint32_t>(log, 4)},
-                                 {&X86Context::edx, buffer}, {&X86Context::esi, code}},
-                    {buffer, format, args});
 }
 
 // `count` random values (0x99290) into `out`, the i-th between the range's (ecx) +4 + i*4 and the next value; eax
@@ -722,35 +679,6 @@ void FxSegmentOp_Init(uint32_t op, uint32_t a, uint32_t b) {
     ctx.edx = op + 0x10;
 }
 
-// an effect pool (ecx: systems +0, count +4, its pool set +8) released: the set's tags cleared (0x9ba60), each
-// system's stub called (0x97190), the systems given back to the allocator (its table +8), the set released (0x9bee0)
-// and the global system pool (0x909f64) cleared; eax what the last call leaves
-uint32_t FxEffectPool_Release(uint32_t pool) {
-    StackDepth pushes(12);  // ebx, ebp, esi
-    const uint32_t set = pool + 8;
-    CallRegs(0x0009BA60, {{&X86Context::ecx, set}, {&X86Context::ebp, set}, {&X86Context::esi, pool}}, {});
-    const uint32_t systems = at<uint32_t>(pool, 0);
-    uint32_t n = at<uint32_t>(pool, 4);
-    if (int32_t(n) > 0) {
-        StackDepth push_edi(4);
-        uint32_t s = systems;
-        for (; n != 0; n--, s += 0xD0)
-            CallRegs(0x00097190, {{&X86Context::ecx, s}, {&X86Context::ebx, systems}, {&X86Context::ebp, set},
-                                  {&X86Context::esi, n}, {&X86Context::edi, s}},
-                     {});
-    }
-    const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-    CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, at<uint32_t>(alloc, 0)}, {&X86Context::ecx, alloc},
-                                                      {&X86Context::ebx, systems}, {&X86Context::ebp, set},
-                                                      {&X86Context::esi, n}},
-             {systems});
-    const uint32_t r = CallRegs(0x0009BEE0, {{&X86Context::ecx, set}, {&X86Context::ebx, systems},
-                                             {&X86Context::ebp, set}, {&X86Context::esi, n}},
-                                {});
-    title_global<uint32_t>(0x00909F64) = 0;
-    return r;
-}
-
 // an effect's (ecx) name (+0x6c, 0x40 bytes) copied from a string and the rest zeroed; a name of 0x40 bytes or more
 // is cut off unterminated
 void FxEffect_SetName(uint32_t effect, uint32_t name) {
@@ -910,42 +838,6 @@ void FxOp1d5_Init(uint32_t op, uint32_t src) {
     at<uint16_t>(op, 0x34) = last;
     at<uint32_t>(op, 4) = 0x1D5;
     ctx.eax = op;
-}
-
-// an emitter set (ecx: block +4, its words +8, +0xa) destroyed: its emitters freed (0x9f3c0), the global system pool
-// (0x909f64) released (0x9f660) and given back to the allocator (its table +8, with the pointer as it then is), the
-// block given back with the allocator's flag (0x909948) off around it, and 0x909f60 cleared; eax what the last
-// free leaves
-uint32_t FxEmitters_Destroy(uint32_t set) {
-    StackDepth pushes(8);  // esi, edi
-    uint32_t eax = CallRegs(0x0009F3C0, {{&X86Context::ecx, set}, {&X86Context::esi, set}}, {});
-    const uint32_t pool = title_global<uint32_t>(0x00909F64);
-    if (pool != 0) {
-        CallRegs(0x0009F660, {{&X86Context::ecx, pool}, {&X86Context::esi, set}, {&X86Context::edi, 0}}, {});
-        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-        const uint32_t now = title_global<uint32_t>(0x00909F64);
-        eax = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, at<uint32_t>(alloc, 0)},
-                                                                {&X86Context::ecx, alloc}, {&X86Context::edx, now},
-                                                                {&X86Context::esi, set}, {&X86Context::edi, 0}},
-                       {now});
-    }
-    if (at<uint32_t>(set, 4) != 0) {
-        StackDepth push_ebx(4);
-        const uint32_t flag = title_global<uint32_t>(0x00909948);
-        title_global<uint32_t>(0x00909948) = 0;
-        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-        eax = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8),
-                       {{&X86Context::eax, at<uint32_t>(alloc, 0)}, {&X86Context::ecx, alloc},
-                        {&X86Context::edx, at<uint32_t>(set, 4)}, {&X86Context::ebx, flag}, {&X86Context::esi, set},
-                        {&X86Context::edi, 0}},
-                       {at<uint32_t>(set, 4)});
-        title_global<uint32_t>(0x00909948) = flag;
-        at<uint32_t>(set, 4) = 0;
-        at<uint16_t>(set, 8) = 0;
-        at<uint16_t>(set, 0xA) = 0;
-    }
-    title_global<uint32_t>(0x00909F60) = 0;
-    return eax;
 }
 
 // an effect's (ecx) emitter entry (its table +0x58, 0x2c bytes each) set: eight words from `name`, then three
@@ -1300,80 +1192,6 @@ uint32_t FxPools_SetSlotTag(uint32_t set, uint32_t address, uint32_t tag) {
     return 0;
 }
 
-// an emitter set (ecx) set up for `count` emitters: made the current one (0x909f60), its count (+0) and its pointer
-// vector (+4) reserved (0x9f4c0); the global system pool (0x2c bytes of the allocator, 0x909f64) made: its pool
-// (+8) set up (0x9b6e0), `count` systems (0x9f1d0, aligned 16; +0, count +4) and their slots (0x9b9d0); eax the set
-void FxEmitters_Init(uint32_t set, uint32_t count) {
-    StackDepth pushes(16);  // ebx, ebp, esi, edi
-    title_global<uint32_t>(0x00909F60) = set;
-    at<uint32_t>(set, 4) = 0;
-    at<uint16_t>(set, 8) = 0;
-    at<uint16_t>(set, 0xA) = 0;
-    at<uint32_t>(set, 0) = count;
-    CallRegs(0x0009F4C0, {{&X86Context::ecx, set + 4}, {&X86Context::ebx, count}, {&X86Context::ebp, 0},
-                          {&X86Context::edi, set}},
-             {count});
-    const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-    const uint32_t pool = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 4),
-                                   {{&X86Context::eax, at<uint32_t>(alloc, 0)}, {&X86Context::ecx, alloc},
-                                    {&X86Context::ebx, count}, {&X86Context::ebp, 0}, {&X86Context::edi, set}},
-                                   {0x2C, 4});
-    if (pool == 0) return;
-    const uint32_t slots = pool + 8;
-    title_global<uint32_t>(0x00909F64) = pool;
-    CallRegs(0x0009B6E0, {{&X86Context::eax, pool}, {&X86Context::ecx, slots}, {&X86Context::ebx, count},
-                          {&X86Context::ebp, slots}, {&X86Context::esi, pool}, {&X86Context::edi, set}},
-             {0});
-    at<uint32_t>(pool, 4) = count;
-    const uint32_t systems = CallRegs(0x0009F1D0, {{&X86Context::ebx, count}, {&X86Context::ebp, slots},
-                                                   {&X86Context::esi, pool}, {&X86Context::edi, set}},
-                                      {count, 0x10});
-    at<uint32_t>(pool, 0) = systems;
-    CallRegs(0x0009B9D0, {{&X86Context::eax, systems}, {&X86Context::ecx, slots}, {&X86Context::ebx, count},
-                          {&X86Context::ebp, slots}, {&X86Context::esi, pool}, {&X86Context::edi, set}},
-             {count, 0xD0, systems});
-}
-
-// a pointer vector (ecx: data +0, words +4, +6) emptied: each object deleted (its table +0xc with 0) and given back
-// to the allocator (its table +8), +8 cleared, the data given back with the allocator's flag (0x909948) off around
-// it; eax 0
-void apsPtrVector_DeleteAll(uint32_t vec) {
-    X86Context& ctx = *t_ctx;
-    StackDepth pushes(16);  // ebx, ebp, esi, edi
-    const uint32_t begin = at<uint32_t>(vec, 0);
-    const uint32_t end = begin + uint32_t(int32_t(at<int16_t>(vec, 6))) * 4;
-    for (uint32_t p = begin; p != end; p += 4) {
-        const uint32_t obj = at<uint32_t>(p, 0);
-        if (obj == 0) continue;
-        const uint32_t table = at<uint32_t>(obj, 0);
-        CallRegs(at<uint32_t>(table, 0xC), {{&X86Context::ecx, obj}, {&X86Context::edx, table}, {&X86Context::ebx, vec},
-                                           {&X86Context::ebp, end}, {&X86Context::esi, obj}, {&X86Context::edi, p}},
-                 {0});
-        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-        CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, at<uint32_t>(alloc, 0)},
-                                                          {&X86Context::ecx, alloc}, {&X86Context::ebx, vec},
-                                                          {&X86Context::ebp, end}, {&X86Context::esi, obj},
-                                                          {&X86Context::edi, p}},
-                 {obj});
-    }
-    ctx.ecx = at<uint32_t>(vec, 0);
-    at<uint32_t>(vec, 8) = 0;
-    ctx.eax = 0;
-    if (ctx.ecx == 0) return;
-    const uint32_t flag = title_global<uint32_t>(0x00909948);
-    const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-    title_global<uint32_t>(0x00909948) = 0;
-    CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, at<uint32_t>(vec, 0)}, {&X86Context::ecx, alloc},
-                                                      {&X86Context::edx, at<uint32_t>(alloc, 0)},
-                                                      {&X86Context::ebx, vec}, {&X86Context::esi, flag}},
-             {at<uint32_t>(vec, 0)});
-    title_global<uint32_t>(0x00909948) = flag;
-    at<uint32_t>(vec, 0) = 0;
-    at<uint16_t>(vec, 4) = 0;
-    at<uint16_t>(vec, 6) = 0;
-    ctx.eax = 0;
-}
-
 // whether a point lies inside a sphere domain (ecx: centre +0x10, radius +0x1c): the centre less the point (the point
 // with its first value again as the fourth, both through 16-byte aligned locals) squared and summed against the
 // radius squared; with `axis` 1 or 2, a point whose centre-to-point difference along y or z is above 0 is outside.
@@ -1450,42 +1268,6 @@ uint32_t FxEmitterTable_New(uint32_t count) {
     ctx.ecx = e;
     ctx.edx = end;
     return p;
-}
-
-// an emitter set's (ecx: emitters +4, count word +0xa) emitters freed, from the first to the end as it was at the
-// start: each one stopped (0x971a0 with 0), given back to the global system pool's (0x909f64) slots (0x9b770), its
-// index (+0xac) set to -1, the last emitter moved into its index when more than one is left (with that index), and
-// the count lowered; eax the end
-uint32_t FxEmitters_FreeAll(uint32_t set) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    StackDepth pushes(12);  // ecx (the local), ebp, edi
-    const uint32_t begin = at<uint32_t>(set, 4);
-    const uint32_t end = begin + uint32_t(int32_t(at<int16_t>(set, 0xA))) * 4;
-    kernel::W32(entry - 4, end);
-    if (begin == end) return end;
-    StackDepth pushes2(8);  // ebx, esi
-    for (uint32_t p = begin; p != end; p += 4) {
-        const uint32_t e = at<uint32_t>(p, 0);
-        const uint32_t index = uint32_t(int32_t(at<int16_t>(e, 0xAC)));
-        CallRegs(0x000971A0, {{&X86Context::ecx, e}, {&X86Context::ebx, index}, {&X86Context::ebp, p},
-                              {&X86Context::esi, e}, {&X86Context::edi, set}},
-                 {0});
-        CallRegs(0x0009B770, {{&X86Context::ecx, title_global<uint32_t>(0x00909F64) + 8}, {&X86Context::ebx, index},
-                              {&X86Context::ebp, p}, {&X86Context::esi, e}, {&X86Context::edi, set}},
-                 {e});
-        at<uint16_t>(e, 0xAC) = 0xFFFF;
-        if (at<int16_t>(set, 0xA) > 1) {
-            const uint32_t n = uint32_t(int32_t(at<int16_t>(set, 0xA)));
-            ctx.edx = at<uint32_t>(at<uint32_t>(set, 4) + n * 4, uint32_t(-4));
-            at<uint32_t>(at<uint32_t>(set, 4), index * 4) = ctx.edx;
-            ctx.ecx = at<uint32_t>(at<uint32_t>(set, 4), index * 4);
-            at<uint16_t>(ctx.ecx, 0xAC) = uint16_t(index);
-        }
-        const uint16_t c = at<uint16_t>(set, 0xA);
-        if (c != 0) at<uint16_t>(set, 0xA) = uint16_t(c - 1);
-    }
-    return end;
 }
 
 // a stage table of `count` stages (0x3c bytes each) from the allocator (its table +4, the allocator's flag 0x909948
@@ -1716,51 +1498,6 @@ void FxLog_Init(uint32_t log) {
     }
     at<uint32_t>(log, 4) = lines;
     ctx.eax = log;
-}
-
-// an action's (ecx) pointer vector (+0xc, count word +0x12) compacted: its non-null entries pushed (0x9f570) onto a
-// local vector, the vector emptied (0x9c620 with 0), the kept entries pushed back and the local's data given back to
-// the allocator (its table +8, the allocator's flag 0x909948 off around it); eax what the last call leaves
-uint32_t FxAction_Compact(uint32_t action) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    const uint32_t temp = entry - 8;
-    StackDepth frame(8 + 16);  // the local vector, ebx, ebp, esi, edi
-    const uint32_t vec = action + 0xC;
-    const uint32_t begin = at<uint32_t>(action, 0xC);
-    const uint32_t end = begin + uint32_t(int32_t(at<int16_t>(action, 0x12))) * 4;
-    uint32_t data = 0, eax = ctx.eax;
-    kernel::W32(temp, 0);
-    kernel::W32(temp + 4, 0);
-    for (uint32_t p = begin; p != end; p += 4) {
-        if (at<uint32_t>(p, 0) == 0) continue;
-        eax = CallRegs(0x0009F570, {{&X86Context::ecx, temp}, {&X86Context::ebx, data}, {&X86Context::ebp, end},
-                                    {&X86Context::esi, p}, {&X86Context::edi, vec}},
-                       {p});
-        data = kernel::R32(temp);
-    }
-    eax = CallRegs(0x0009C620, {{&X86Context::ecx, vec}, {&X86Context::ebx, data}, {&X86Context::ebp, end},
-                                {&X86Context::esi, end}, {&X86Context::edi, vec}},
-                   {0});
-    const uint32_t kept = uint32_t(int32_t(int16_t(kernel::R32(temp + 4) >> 16)));
-    const uint32_t kend = data + kept * 4;
-    for (uint32_t p = data; p != kend; p += 4) {
-        if (at<uint32_t>(p, 0) == 0) continue;
-        eax = CallRegs(0x0009F570, {{&X86Context::ecx, vec}, {&X86Context::edx, kept}, {&X86Context::ebx, data},
-                                    {&X86Context::ebp, kend}, {&X86Context::esi, p}, {&X86Context::edi, vec}},
-                       {p});
-    }
-    if (data == 0) return eax;
-    const uint32_t flag = title_global<uint32_t>(0x00909948);
-    const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-    title_global<uint32_t>(0x00909948) = 0;
-    eax = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, at<uint32_t>(alloc, 0)},
-                                                            {&X86Context::ecx, alloc}, {&X86Context::ebx, data},
-                                                            {&X86Context::ebp, kend}, {&X86Context::esi, flag},
-                                                            {&X86Context::edi, vec}},
-                   {data});
-    title_global<uint32_t>(0x00909948) = flag;
-    return eax;
 }
 
 // a pointer vector (ecx: data +0, capacity and count words +4, +6) given room for `capacity`: a new block from the
@@ -2042,53 +1779,6 @@ void FxEffect_ViewDepth(uint32_t effect) {
     ctx.ecx = at<uint32_t>(view, 0x188);
     ctx.edx = at<uint32_t>(view, 0x18C);
     x87_push(ctx, double(sum.f[2]));
-}
-
-// an action (ecx) destroyed: its table set to the base one (0x7c6220), each object of its pointer vector (+0xc,
-// count word +0x12) destroyed (its table +0 with 0) and given back to the allocator (its table +8); the vector's data
-// (+0xc) and then the data at +4 given back with the allocator's flag (0x909948) off around each, their words
-// cleared. eax the last free's result, or the vector's end
-uint32_t FxAction_Destroy(uint32_t action) {
-    const uint32_t entry = t_ctx->esp;
-    StackDepth pushes(20);  // ecx (the local), ebx, ebp, esi, edi
-    const uint32_t begin = at<uint32_t>(action, 0xC);
-    at<uint32_t>(action, 0) = 0x007C6220;
-    const uint32_t end = begin + uint32_t(int32_t(at<int16_t>(action, 0x12))) * 4;
-    kernel::W32(entry - 4, end);
-    uint32_t eax = end;
-    for (uint32_t p = begin; p != end; p += 4) {
-        const uint32_t obj = at<uint32_t>(p, 0);
-        if (obj == 0) continue;
-        const uint32_t table = at<uint32_t>(obj, 0);
-        CallRegs(at<uint32_t>(table, 0), {{&X86Context::eax, eax}, {&X86Context::ecx, obj}, {&X86Context::edx, table},
-                                         {&X86Context::ebx, p}, {&X86Context::ebp, 0}, {&X86Context::esi, action},
-                                         {&X86Context::edi, obj}},
-                 {0});
-        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-        CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, at<uint32_t>(alloc, 0)},
-                                                          {&X86Context::ecx, alloc}, {&X86Context::ebx, p},
-                                                          {&X86Context::ebp, 0}, {&X86Context::esi, action},
-                                                          {&X86Context::edi, obj}},
-                 {obj});
-        eax = kernel::R32(entry - 4);
-    }
-    for (uint32_t off : {0xCu, 0x4u}) {
-        if (at<uint32_t>(action, off) == 0) continue;
-        const uint32_t flag = title_global<uint32_t>(0x00909948);
-        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-        title_global<uint32_t>(0x00909948) = 0;
-        const uint32_t data = at<uint32_t>(action, off);
-        eax = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 8), {{&X86Context::eax, data}, {&X86Context::ecx, alloc},
-                                                                 {&X86Context::edx, at<uint32_t>(alloc, 0)},
-                                                                 {&X86Context::ebx, end}, {&X86Context::ebp, 0},
-                                                                 {&X86Context::esi, action}, {&X86Context::edi, flag}},
-                       {data});
-        title_global<uint32_t>(0x00909948) = flag;
-        at<uint32_t>(action, off) = 0;
-        at<uint16_t>(action, off + 4) = 0;
-        at<uint16_t>(action, off + 6) = 0;
-    }
-    return eax;
 }
 
 // the lights of a light set (cdecl `set`) that touch a sphere (x, y, z, radius) linked into the set's list (+0x20,
@@ -3913,17 +3603,6 @@ uint32_t FxDomain_Create(uint32_t name, uint32_t id, uint32_t params) {
 void FxNop_97190() {}
 void FxNop_9B960() {}
 
-// the effect pools (0x909f08) cleared: a tail jump to 0x9bff0 with the pools in ecx
-uint32_t FxPools_Clear() { return CallReg(&X86Context::ecx, title_global<uint32_t>(0x00909F08), 0x0009BFF0, {}); }
-
-// an effect op's draw (ecx) passed on as a pointer to a local holding it (the op kind's own draw `fn`). eax as `fn`
-// leaves it
-uint32_t FxOp_DrawThroughLocal(uint32_t op, uint32_t fn) {
-    StackDepth local(4);  // push ecx
-    const uint32_t slot = t_ctx->esp;
-    at<uint32_t>(slot, 0) = op;
-    return CallReg(&X86Context::ecx, slot, fn, {});
-}
 namespace {
 
 struct FxActionKind {
@@ -4339,10 +4018,28 @@ DECOMP_FUNC(00096BD0) {
 }
 
 // the systems in ecx
-DECOMP_FUNC(0009D0E0) {
-    ctx.eax = decomp::FxSystems_FreeBlock(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// a systems block (ecx: +4) given back to the allocator (its table +8) and the current pool (0x909908) cleared;
+// eax what the free leaves, or 0
+static void FxSystems_FreeBlock(X86Context& c) {
+    Push(c, c.esi);  // 0009D0E0 push esi
+    c.esi = c.ecx;  // 0009D0E1 mov esi, ecx
+    c.eax = R32(c.esi + 0x4u);  // 0009D0E3 mov eax, [esi+0x04]
+    if (c.eax != 0) {  // 0009D0E8 jz 0x0009D0FD
+        c.ecx = R32(0x8BB760u);  // 0009D0EA mov ecx, [0x008BB760]
+        c.edx = R32(c.ecx);  // 0009D0F0 mov edx, [ecx]
+        Push(c, c.eax);  // 0009D0F2 push eax
+        CallAt(c, R32(c.edx + 0x8u), 0x0009D0F6);  // 0009D0F3 call [edx+0x08]
+        W32(c.esi + 0x4u, 0x0u);  // 0009D0F6 mov dword ptr [esi+0x04], 0x00
+    }
+    W32(0x909908u, 0x0u);  // 0009D0FD mov dword ptr [0x00909908], 0x00
+    c.esi = Pop(c);  // 0009D107 pop esi
+    return Ret(c);  // 0009D108 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0009D0E0) { decomp::exact::FxSystems_FreeBlock(ctx); }
 
 // the null query: eax 0 (ret 0xc)
 DECOMP_FUNC(00094150) {
@@ -4388,16 +4085,30 @@ DECOMP_FUNC(000A8DA0) {
 }
 
 // an op in ecx drawn (FxOp1dd_Draw)
-DECOMP_FUNC(000A98A0) {
-    ctx.eax = decomp::FxOp_Draw(ctx.ecx, 0x000A98B0);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void FxOp_Draw(X86Context& c) {
+    Push(c, c.ecx);  // 000A98A0 push ecx
+    W32(c.esp, c.ecx);  // 000A98A1 mov [esp], ecx
+    c.ecx = c.esp;  // 000A98A4 lea ecx, [esp]
+    CallAt(c, 0x000A98B0, 0x000A98AC);  // 000A98A7 call 0x000A98B0
+    c.ecx = Pop(c);  // 000A98AC pop ecx
+    return Ret(c);  // 000A98AD ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000A98A0) { decomp::exact::FxOp_Draw(ctx); }
 
 // an op in ecx drawn (FxOp9d5_Draw)
-DECOMP_FUNC(000AA370) {
-    ctx.eax = decomp::FxOp_Draw(ctx.ecx, 0x000AA380);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void FxOp_Draw_000AA370(X86Context& c) {
+    Push(c, c.ecx);  // 000AA370 push ecx
+    W32(c.esp, c.ecx);  // 000AA371 mov [esp], ecx
+    c.ecx = c.esp;  // 000AA374 lea ecx, [esp]
+    CallAt(c, 0x000AA380, 0x000AA37C);  // 000AA377 call 0x000AA380
+    c.ecx = Pop(c);  // 000AA37C pop ecx
+    return Ret(c);  // 000AA37D ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000AA370) { decomp::exact::FxOp_Draw_000AA370(ctx); }
 
 // an op in ecx drawn (FxOp15b_Draw)
 DECOMP_FUNC(000AB8E0) {
@@ -4460,18 +4171,41 @@ DECOMP_FUNC(0009ECE0) {
 }
 
 // the FxOp53 shaders made
-DECOMP_FUNC(0009EED0) {
-    ctx.eax = decomp::FxOp_InitShaders(0x0090A00C, 0x008BBFE0, 0x008BD274, 0x0090A014, 0x008BD368);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void FxOp_InitShaders(X86Context& c) {
+    c.eax = R32(0x8BD274u);  // 0009EED0 mov eax, [0x008BD274]
+    Push(c, c.eax);  // 0009EED5 push eax
+    Push(c, 0x8BBFE0u);  // 0009EED6 push 0x8BBFE0
+    Push(c, 0x90A00Cu);  // 0009EEDB push 0x90A00C
+    CallAt(c, 0x000761F0, 0x0009EEE5);  // 0009EEE0 call 0x000761F0
+    c.ecx = R32(0x8BD368u);  // 0009EEE5 mov ecx, [0x008BD368]
+    Push(c, c.ecx);  // 0009EEEB push ecx
+    Push(c, 0x90A014u);  // 0009EEEC push 0x90A014
+    CallAt(c, 0x00076210, 0x0009EEF6);  // 0009EEF1 call 0x00076210
+    c.esp = c.esp + 0x14u;  // 0009EEF6 add esp, 0x14
+    return Ret(c);  // 0009EEF9 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0009EED0) { decomp::exact::FxOp_InitShaders(ctx); }
 
 // the action in ecx, the flags on the stack (ret 4); eax the action
-DECOMP_FUNC(000A4D10) {
-    const uint32_t action = ctx.ecx;
-    decomp::FxAction_DeletingDtor(action, decomp::Arg(ctx, 0));
-    ctx.eax = action;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+// an action (ecx) destroyed (0x9c470) and, with flag 1, freed (0x11050); eax the action
+static void FxAction_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 000A4D10 push esi
+    c.esi = c.ecx;  // 000A4D11 mov esi, ecx
+    CallAt(c, 0x0009C470, 0x000A4D18);  // 000A4D13 call 0x0009C470
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 000A4D1D jz 0x000A4D28
+        Push(c, c.esi);  // 000A4D1F push esi
+        CallAt(c, 0x00011050, 0x000A4D25);  // 000A4D20 call 0x00011050
+        c.esp = c.esp + 0x4u;  // 000A4D25 add esp, 0x04
+    }
+    c.eax = c.esi;  // 000A4D28 mov eax, esi
+    c.esi = Pop(c);  // 000A4D2A pop esi
+    return Ret(c, 0x4);  // 000A4D2B ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000A4D10) { decomp::exact::FxAction_DeletingDtor(ctx); }
 
 // the op in ecx, the source on the stack (ret 4)
 DECOMP_FUNC(0009CCD0) {
@@ -4510,10 +4244,30 @@ DECOMP_FUNC(0009EA80) {
 }
 
 // the FxOp5b op in ecx, the source on the stack (ret 4)
-DECOMP_FUNC(0009EBC0) {
-    decomp::FxOp_InitKind(ctx.ecx, decomp::Arg(ctx, 0), 0x0009EF00, 0x007C7FA0, 0x5B, 0x85B);
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void FxOp_InitKind(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.esi);  // 0009EBC0 push esi
+    Push(c, c.edi);  // 0009EBC1 push edi
+    c.edi = R32(c.esp + 0xCu);  // 0009EBC2 mov edi, [esp+0x0C]
+    Push(c, c.edi);  // 0009EBC6 push edi
+    c.esi = c.ecx;  // 0009EBC7 mov esi, ecx
+    CallAt(c, 0x0009EF00, 0x0009EBCE);  // 0009EBC9 call 0x0009EF00
+    W32(c.esi, 0x7C7FA0u);  // 0009EBCE mov dword ptr [esi], 0x7C7FA0
+    c.ecx = R32(c.edi + 0x24u);  // 0009EBD4 mov ecx, [edi+0x24]
+    ua = c.ecx;
+    c.eax = 0x5Bu;  // 0009EBD9 mov eax, 0x5B
+    if (ua != 0) {  // 0009EBDE jz 0x0009EBE5
+        c.eax = 0x85Bu;  // 0009EBE0 mov eax, 0x85B
+    }
+    W32(c.esi + 0x4u, c.eax);  // 0009EBE5 mov [esi+0x04], eax
+    c.edi = Pop(c);  // 0009EBE8 pop edi
+    c.eax = c.esi;  // 0009EBE9 mov eax, esi
+    c.esi = Pop(c);  // 0009EBEB pop esi
+    return Ret(c, 0x4);  // 0009EBEC ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0009EBC0) { decomp::exact::FxOp_InitKind(ctx); }
 
 // the vector op in ecx, the vector and the float on the stack (ret 8)
 DECOMP_FUNC(000A4ED0) {
@@ -4581,10 +4335,38 @@ DECOMP_FUNC(0009C9B0) {
 }
 
 // the log, the code, the format and its arguments on the stack
-DECOMP_FUNC(0009D000) {
-    ctx.eax = decomp::apsLog_Printf(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), ctx.esp + 0x10);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// a log (+0 its line count, at most 8; +4 its lines, 0x104 bytes each: a code then the text) given a line: the code
+// and the text formatted (0x1eea95) from the format and the arguments after it; eax what the format leaves, or the
+// line count when the log is full
+static void apsLog_Printf(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 0009D000 mov ecx, [esp+0x04]
+    c.eax = R32(c.ecx);  // 0009D004 mov eax, [ecx]
+    if (int32_t(c.eax) < int32_t(0x8u)) {  // 0009D009 jnl 0x0009D03C
+        c.edx = c.eax + 0x1u;  // 0009D00B lea edx, [eax+0x01]
+        c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0x104u));  // 0009D00E imul eax, eax, 0x104
+        W32(c.ecx, c.edx);  // 0009D014 mov [ecx], edx
+        c.edx = R32(c.ecx + 0x4u);  // 0009D016 mov edx, [ecx+0x04]
+        Push(c, c.esi);  // 0009D019 push esi
+        c.esi = R32(c.esp + 0xCu);  // 0009D01A mov esi, [esp+0x0C]
+        W32(c.eax + c.edx * 1, c.esi);  // 0009D01E mov [eax+edx*1], esi
+        c.ecx = R32(c.ecx + 0x4u);  // 0009D021 mov ecx, [ecx+0x04]
+        c.edx = c.esp + 0x14u;  // 0009D024 lea edx, [esp+0x14]
+        Push(c, c.edx);  // 0009D028 push edx
+        c.edx = R32(c.esp + 0x14u);  // 0009D029 mov edx, [esp+0x14]
+        Push(c, c.edx);  // 0009D02D push edx
+        c.edx = c.ecx + c.eax * 1 + 0x4u;  // 0009D02E lea edx, [ecx+eax*1+0x04]
+        Push(c, c.edx);  // 0009D032 push edx
+        CallAt(c, 0x001EEA95, 0x0009D038);  // 0009D033 call 0x001EEA95
+        c.esp = c.esp + 0xCu;  // 0009D038 add esp, 0x0C
+        c.esi = Pop(c);  // 0009D03B pop esi
+    }
+    return Ret(c);  // 0009D03C ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0009D000) { decomp::exact::apsLog_Printf(ctx); }
 
 // the range in ecx, the count and the output on the stack (ret 8)
 DECOMP_FUNC(00099250) {
@@ -4679,10 +4461,46 @@ DECOMP_FUNC(000A52F0) {
 }
 
 // the pool in ecx
-DECOMP_FUNC(0009F660) {
-    ctx.eax = decomp::FxEffectPool_Release(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// an effect pool (ecx: systems +0, count +4, its pool set +8) released: the set's tags cleared (0x9ba60), each
+// system's stub called (0x97190), the systems given back to the allocator (its table +8), the set released (0x9bee0)
+// and the global system pool (0x909f64) cleared; eax what the last call leaves
+static void FxEffectPool_Release(X86Context& c) {
+    Push(c, c.ebx);  // 0009F660 push ebx
+    Push(c, c.ebp);  // 0009F661 push ebp
+    Push(c, c.esi);  // 0009F662 push esi
+    c.esi = c.ecx;  // 0009F663 mov esi, ecx
+    c.ebp = c.esi + 0x8u;  // 0009F665 lea ebp, [esi+0x08]
+    c.ecx = c.ebp;  // 0009F668 mov ecx, ebp
+    CallAt(c, 0x0009BA60, 0x0009F66F);  // 0009F66A call 0x0009BA60
+    c.ebx = R32(c.esi);  // 0009F66F mov ebx, [esi]
+    c.esi = R32(c.esi + 0x4u);  // 0009F671 mov esi, [esi+0x04]
+    if (int32_t(c.esi) <= 0) goto loc_0009F691;  // 0009F676 jle 0x0009F691
+    Push(c, c.edi);  // 0009F678 push edi
+    c.edi = c.ebx;  // 0009F679 mov edi, ebx
+    goto loc_0009F680;  // 0009F67B jmp 0x0009F680
+loc_0009F680:
+    c.ecx = c.edi;  // 0009F680 mov ecx, edi
+    CallAt(c, 0x00097190, 0x0009F687);  // 0009F682 call 0x00097190
+    c.edi = c.edi + 0xD0u;  // 0009F687 add edi, 0xD0
+    c.esi = c.esi - 1u;  // 0009F68D dec esi
+    if (c.esi != 0) goto loc_0009F680;  // 0009F68E jnz 0x0009F680
+    c.edi = Pop(c);  // 0009F690 pop edi
+loc_0009F691:
+    c.ecx = R32(0x8BB760u);  // 0009F691 mov ecx, [0x008BB760]
+    c.eax = R32(c.ecx);  // 0009F697 mov eax, [ecx]
+    Push(c, c.ebx);  // 0009F699 push ebx
+    CallAt(c, R32(c.eax + 0x8u), 0x0009F69D);  // 0009F69A call [eax+0x08]
+    c.ecx = c.ebp;  // 0009F69D mov ecx, ebp
+    CallAt(c, 0x0009BEE0, 0x0009F6A4);  // 0009F69F call 0x0009BEE0
+    c.esi = Pop(c);  // 0009F6A4 pop esi
+    c.ebp = Pop(c);  // 0009F6A5 pop ebp
+    W32(0x909F64u, 0x0u);  // 0009F6A6 mov dword ptr [0x00909F64], 0x00
+    c.ebx = Pop(c);  // 0009F6B0 pop ebx
+    return Ret(c);  // 0009F6B1 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0009F660) { decomp::exact::FxEffectPool_Release(ctx); }
 
 // the effect in ecx, the name on the stack (ret 4)
 DECOMP_FUNC(00096370) {
@@ -4716,10 +4534,48 @@ DECOMP_FUNC(0009E1C0) {
 }
 
 // the emitter set in ecx
-DECOMP_FUNC(0009F450) {
-    ctx.eax = decomp::FxEmitters_Destroy(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// an emitter set (ecx: block +4, its words +8, +0xa) destroyed: its emitters freed (0x9f3c0), the global system pool
+// (0x909f64) released (0x9f660) and given back to the allocator (its table +8, with the pointer as it then is), the
+// block given back with the allocator's flag (0x909948) off around it, and 0x909f60 cleared; eax what the last
+// free leaves
+static void FxEmitters_Destroy(X86Context& c) {
+    Push(c, c.esi);  // 0009F450 push esi
+    Push(c, c.edi);  // 0009F451 push edi
+    c.esi = c.ecx;  // 0009F452 mov esi, ecx
+    CallAt(c, 0x0009F3C0, 0x0009F459);  // 0009F454 call 0x0009F3C0
+    c.ecx = R32(0x909F64u);  // 0009F459 mov ecx, [0x00909F64]
+    c.edi = 0u;  // 0009F45F xor edi, edi
+    if (c.ecx != c.edi) {  // 0009F463 jz 0x0009F47C
+        CallAt(c, 0x0009F660, 0x0009F46A);  // 0009F465 call 0x0009F660
+        c.ecx = R32(0x8BB760u);  // 0009F46A mov ecx, [0x008BB760]
+        c.edx = R32(0x909F64u);  // 0009F470 mov edx, [0x00909F64]
+        c.eax = R32(c.ecx);  // 0009F476 mov eax, [ecx]
+        Push(c, c.edx);  // 0009F478 push edx
+        CallAt(c, R32(c.eax + 0x8u), 0x0009F47C);  // 0009F479 call [eax+0x08]
+    }
+    if (R32(c.esi + 0x4u) != c.edi) {  // 0009F47F jz 0x0009F4AF
+        c.ecx = R32(0x8BB760u);  // 0009F481 mov ecx, [0x008BB760]
+        Push(c, c.ebx);  // 0009F487 push ebx
+        c.ebx = R32(0x909948u);  // 0009F488 mov ebx, [0x00909948]
+        W32(0x909948u, c.edi);  // 0009F48E mov [0x00909948], edi
+        c.edx = R32(c.esi + 0x4u);  // 0009F494 mov edx, [esi+0x04]
+        c.eax = R32(c.ecx);  // 0009F497 mov eax, [ecx]
+        Push(c, c.edx);  // 0009F499 push edx
+        CallAt(c, R32(c.eax + 0x8u), 0x0009F49D);  // 0009F49A call [eax+0x08]
+        W32(0x909948u, c.ebx);  // 0009F49D mov [0x00909948], ebx
+        W32(c.esi + 0x4u, c.edi);  // 0009F4A3 mov [esi+0x04], edi
+        W16(c.esi + 0x8u, uint16_t((c.edi & 0xFFFF)));  // 0009F4A6 mov word ptr [esi+0x08], di
+        W16(c.esi + 0xAu, uint16_t((c.edi & 0xFFFF)));  // 0009F4AA mov word ptr [esi+0x0A], di
+        c.ebx = Pop(c);  // 0009F4AE pop ebx
+    }
+    W32(0x909F60u, c.edi);  // 0009F4AF mov [0x00909F60], edi
+    c.edi = Pop(c);  // 0009F4B5 pop edi
+    c.esi = Pop(c);  // 0009F4B6 pop esi
+    return Ret(c);  // 0009F4B7 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0009F450) { decomp::exact::FxEmitters_Destroy(ctx); }
 
 // the effect in ecx; the index, the name and three values on the stack (ret 0x14)
 DECOMP_FUNC(00096500) {
@@ -4802,18 +4658,119 @@ DECOMP_FUNC(0009BCE0) {
 }
 
 // the set in ecx, the count on the stack (ret 4); eax the set
-DECOMP_FUNC(0009F250) {
-    const uint32_t set = ctx.ecx;
-    decomp::FxEmitters_Init(set, decomp::Arg(ctx, 0));
-    ctx.eax = set;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+// an emitter set (ecx) set up for `count` emitters: made the current one (0x909f60), its count (+0) and its pointer
+// vector (+4) reserved (0x9f4c0); the global system pool (0x2c bytes of the allocator, 0x909f64) made: its pool
+// (+8) set up (0x9b6e0), `count` systems (0x9f1d0, aligned 16; +0, count +4) and their slots (0x9b9d0); eax the set
+static void FxEmitters_Init(X86Context& c) {
+    Push(c, c.ebx);  // 0009F250 push ebx
+    c.ebx = R32(c.esp + 0x8u);  // 0009F251 mov ebx, [esp+0x08]
+    Push(c, c.ebp);  // 0009F255 push ebp
+    Push(c, c.esi);  // 0009F256 push esi
+    Push(c, c.edi);  // 0009F257 push edi
+    c.edi = c.ecx;  // 0009F258 mov edi, ecx
+    W32(0x909F60u, c.edi);  // 0009F25A mov [0x00909F60], edi
+    c.ecx = c.edi + 0x4u;  // 0009F260 lea ecx, [edi+0x04]
+    c.ebp = 0u;  // 0009F263 xor ebp, ebp
+    W32(c.ecx, c.ebp);  // 0009F265 mov [ecx], ebp
+    W16(c.ecx + 0x4u, uint16_t((c.ebp & 0xFFFF)));  // 0009F267 mov word ptr [ecx+0x04], bp
+    W16(c.ecx + 0x6u, uint16_t((c.ebp & 0xFFFF)));  // 0009F26B mov word ptr [ecx+0x06], bp
+    Push(c, c.ebx);  // 0009F26F push ebx
+    W32(c.edi, c.ebx);  // 0009F270 mov [edi], ebx
+    CallAt(c, 0x0009F4C0, 0x0009F277);  // 0009F272 call 0x0009F4C0
+    c.ecx = R32(0x8BB760u);  // 0009F277 mov ecx, [0x008BB760]
+    c.eax = R32(c.ecx);  // 0009F27D mov eax, [ecx]
+    Push(c, 0x4u);  // 0009F27F push 0x04
+    Push(c, 0x2Cu);  // 0009F281 push 0x2C
+    CallAt(c, R32(c.eax + 0x4u), 0x0009F286);  // 0009F283 call [eax+0x04]
+    c.esi = c.eax;  // 0009F286 mov esi, eax
+    if (c.esi != c.ebp) {  // 0009F28A jz 0x0009F2BC
+        c.ebp = c.esi + 0x8u;  // 0009F28C lea ebp, [esi+0x08]
+        Push(c, 0x0u);  // 0009F28F push 0x00
+        c.ecx = c.ebp;  // 0009F291 mov ecx, ebp
+        W32(0x909F64u, c.esi);  // 0009F293 mov [0x00909F64], esi
+        CallAt(c, 0x0009B6E0, 0x0009F29E);  // 0009F299 call 0x0009B6E0
+        Push(c, 0x10u);  // 0009F29E push 0x10
+        Push(c, c.ebx);  // 0009F2A0 push ebx
+        W32(c.esi + 0x4u, c.ebx);  // 0009F2A1 mov [esi+0x04], ebx
+        CallAt(c, 0x0009F1D0, 0x0009F2A9);  // 0009F2A4 call 0x0009F1D0
+        c.esp = c.esp + 0x8u;  // 0009F2A9 add esp, 0x08
+        Push(c, c.eax);  // 0009F2AC push eax
+        Push(c, 0xD0u);  // 0009F2AD push 0xD0
+        Push(c, c.ebx);  // 0009F2B2 push ebx
+        c.ecx = c.ebp;  // 0009F2B3 mov ecx, ebp
+        W32(c.esi, c.eax);  // 0009F2B5 mov [esi], eax
+        CallAt(c, 0x0009B9D0, 0x0009F2BC);  // 0009F2B7 call 0x0009B9D0
+    }
+    c.eax = c.edi;  // 0009F2BC mov eax, edi
+    c.edi = Pop(c);  // 0009F2BE pop edi
+    c.esi = Pop(c);  // 0009F2BF pop esi
+    c.ebp = Pop(c);  // 0009F2C0 pop ebp
+    c.ebx = Pop(c);  // 0009F2C1 pop ebx
+    return Ret(c, 0x4);  // 0009F2C2 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0009F250) { decomp::exact::FxEmitters_Init(ctx); }
 
 // the vector in ecx
-DECOMP_FUNC(0009CA90) {
-    decomp::apsPtrVector_DeleteAll(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// a pointer vector (ecx: data +0, words +4, +6) emptied: each object deleted (its table +0xc with 0) and given back
+// to the allocator (its table +8), +8 cleared, the data given back with the allocator's flag (0x909948) off around
+// it; eax 0
+static void apsPtrVector_DeleteAll(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ebx);  // 0009CA90 push ebx
+    Push(c, c.ebp);  // 0009CA91 push ebp
+    c.ebx = c.ecx;  // 0009CA92 mov ebx, ecx
+    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.ebx + 0x6u)))));  // 0009CA94 movsx eax, word ptr [ebx+0x06]
+    Push(c, c.esi);  // 0009CA98 push esi
+    Push(c, c.edi);  // 0009CA99 push edi
+    c.edi = R32(c.ebx);  // 0009CA9A mov edi, [ebx]
+    c.ebp = c.edi + c.eax * 4;  // 0009CA9C lea ebp, [edi+eax*4]
+    if (c.edi == c.ebp) goto loc_0009CAC5;  // 0009CAA1 jz 0x0009CAC5
+loc_0009CAA3:
+    c.esi = R32(c.edi);  // 0009CAA3 mov esi, [edi]
+    if (c.esi != 0) {  // 0009CAA7 jz 0x0009CABE
+        c.edx = R32(c.esi);  // 0009CAA9 mov edx, [esi]
+        Push(c, 0x0u);  // 0009CAAB push 0x00
+        c.ecx = c.esi;  // 0009CAAD mov ecx, esi
+        CallAt(c, R32(c.edx + 0xCu), 0x0009CAB2);  // 0009CAAF call [edx+0x0C]
+        c.ecx = R32(0x8BB760u);  // 0009CAB2 mov ecx, [0x008BB760]
+        c.eax = R32(c.ecx);  // 0009CAB8 mov eax, [ecx]
+        Push(c, c.esi);  // 0009CABA push esi
+        CallAt(c, R32(c.eax + 0x8u), 0x0009CABE);  // 0009CABB call [eax+0x08]
+    }
+    c.edi = c.edi + 0x4u;  // 0009CABE add edi, 0x04
+    if (c.edi != c.ebp) goto loc_0009CAA3;  // 0009CAC3 jnz 0x0009CAA3
+loc_0009CAC5:
+    c.ecx = R32(c.ebx);  // 0009CAC5 mov ecx, [ebx]
+    c.eax = 0u;  // 0009CAC7 xor eax, eax
+    ua = c.ecx; ub = c.eax;
+    W32(c.ebx + 0x8u, c.eax);  // 0009CACB mov [ebx+0x08], eax
+    if (ua != ub) {  // 0009CACE jz 0x0009CAFB
+        c.esi = R32(0x909948u);  // 0009CAD0 mov esi, [0x00909948]
+        c.ecx = R32(0x8BB760u);  // 0009CAD6 mov ecx, [0x008BB760]
+        W32(0x909948u, c.eax);  // 0009CADC mov [0x00909948], eax
+        c.eax = R32(c.ebx);  // 0009CAE1 mov eax, [ebx]
+        c.edx = R32(c.ecx);  // 0009CAE3 mov edx, [ecx]
+        Push(c, c.eax);  // 0009CAE5 push eax
+        CallAt(c, R32(c.edx + 0x8u), 0x0009CAE9);  // 0009CAE6 call [edx+0x08]
+        c.eax = 0u;  // 0009CAE9 xor eax, eax
+        W32(0x909948u, c.esi);  // 0009CAEB mov [0x00909948], esi
+        W32(c.ebx, c.eax);  // 0009CAF1 mov [ebx], eax
+        W16(c.ebx + 0x4u, uint16_t((c.eax & 0xFFFF)));  // 0009CAF3 mov word ptr [ebx+0x04], ax
+        W16(c.ebx + 0x6u, uint16_t((c.eax & 0xFFFF)));  // 0009CAF7 mov word ptr [ebx+0x06], ax
+    }
+    c.edi = Pop(c);  // 0009CAFB pop edi
+    c.esi = Pop(c);  // 0009CAFC pop esi
+    c.ebp = Pop(c);  // 0009CAFD pop ebp
+    c.ebx = Pop(c);  // 0009CAFE pop ebx
+    return Ret(c);  // 0009CAFF ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0009CA90) { decomp::exact::apsPtrVector_DeleteAll(ctx); }
 
 // the domain in ecx; an unused value and the point on the stack (ret 8)
 DECOMP_FUNC(000A4F20) {
@@ -4844,10 +4801,67 @@ DECOMP_FUNC(00096D70) {
 }
 
 // the set in ecx
-DECOMP_FUNC(0009F3C0) {
-    ctx.eax = decomp::FxEmitters_FreeAll(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// an emitter set's (ecx: emitters +4, count word +0xa) emitters freed, from the first to the end as it was at the
+// start: each one stopped (0x971a0 with 0), given back to the global system pool's (0x909f64) slots (0x9b770), its
+// index (+0xac) set to -1, the last emitter moved into its index when more than one is left (with that index), and
+// the count lowered; eax the end
+static void FxEmitters_FreeAll(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ecx);  // 0009F3C0 push ecx
+    Push(c, c.ebp);  // 0009F3C1 push ebp
+    Push(c, c.edi);  // 0009F3C2 push edi
+    c.edi = c.ecx;  // 0009F3C3 mov edi, ecx
+    c.ebp = R32(c.edi + 0x4u);  // 0009F3C5 mov ebp, [edi+0x04]
+    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.edi + 0xAu)))));  // 0009F3C8 movsx eax, word ptr [edi+0x0A]
+    c.ecx = c.ebp;  // 0009F3CC mov ecx, ebp
+    c.eax = c.ecx + c.eax * 4;  // 0009F3CE lea eax, [ecx+eax*4]
+    ua = c.ebp; ub = c.eax;
+    W32(c.esp + 0x8u, c.eax);  // 0009F3D3 mov [esp+0x08], eax
+    if (ua == ub) goto loc_0009F44C;  // 0009F3D7 jz 0x0009F44C
+    Push(c, c.ebx);  // 0009F3D9 push ebx
+    Push(c, c.esi);  // 0009F3DA push esi
+    goto loc_0009F3E0;  // 0009F3DB jmp 0x0009F3E0
+loc_0009F3E0:
+    c.esi = R32(c.ebp);  // 0009F3E0 mov esi, [ebp]
+    c.ebx = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0xACu)))));  // 0009F3E3 movsx ebx, word ptr [esi+0xAC]
+    Push(c, 0x0u);  // 0009F3EA push 0x00
+    c.ecx = c.esi;  // 0009F3EC mov ecx, esi
+    CallAt(c, 0x000971A0, 0x0009F3F3);  // 0009F3EE call 0x000971A0
+    c.ecx = R32(0x909F64u);  // 0009F3F3 mov ecx, [0x00909F64]
+    Push(c, c.esi);  // 0009F3F9 push esi
+    c.ecx = c.ecx + 0x8u;  // 0009F3FA add ecx, 0x08
+    CallAt(c, 0x0009B770, 0x0009F402);  // 0009F3FD call 0x0009B770
+    W16(c.esi + 0xACu, uint16_t(0xFFFFu));  // 0009F402 mov word ptr [esi+0xAC], 0xFFFF
+    if (int16_t(uint32_t(R16(c.edi + 0xAu))) > int16_t(0x1u)) {  // 0009F410 jle 0x0009F42F
+        c.edx = uint32_t(int32_t(int16_t(uint32_t(R16(c.edi + 0xAu)))));  // 0009F412 movsx edx, word ptr [edi+0x0A]
+        c.eax = R32(c.edi + 0x4u);  // 0009F416 mov eax, [edi+0x04]
+        c.edx = R32(c.eax + c.edx * 4 - 0x4u);  // 0009F419 mov edx, [eax+edx*4-0x04]
+        c.ecx = c.eax;  // 0009F41D mov ecx, eax
+        W32(c.ecx + c.ebx * 4, c.edx);  // 0009F41F mov [ecx+ebx*4], edx
+        c.eax = R32(c.edi + 0x4u);  // 0009F422 mov eax, [edi+0x04]
+        c.ecx = R32(c.eax + c.ebx * 4);  // 0009F425 mov ecx, [eax+ebx*4]
+        W16(c.ecx + 0xACu, uint16_t((c.ebx & 0xFFFF)));  // 0009F428 mov word ptr [ecx+0xAC], bx
+    }
+    c.eax = 0u;  // 0009F42F xor eax, eax
+    SetLow16(c.eax, uint32_t(R16(c.edi + 0xAu)));  // 0009F431 mov ax, word ptr [edi+0x0A]
+    if ((c.eax & 0xFFFF) != 0) {  // 0009F438 jz 0x0009F43F
+        c.eax = c.eax - 1u;  // 0009F43A dec eax
+        W16(c.edi + 0xAu, uint16_t((c.eax & 0xFFFF)));  // 0009F43B mov word ptr [edi+0x0A], ax
+    }
+    c.eax = R32(c.esp + 0x10u);  // 0009F43F mov eax, [esp+0x10]
+    c.ebp = c.ebp + 0x4u;  // 0009F443 add ebp, 0x04
+    if (c.ebp != c.eax) goto loc_0009F3E0;  // 0009F448 jnz 0x0009F3E0
+    c.esi = Pop(c);  // 0009F44A pop esi
+    c.ebx = Pop(c);  // 0009F44B pop ebx
+loc_0009F44C:
+    c.edi = Pop(c);  // 0009F44C pop edi
+    c.ebp = Pop(c);  // 0009F44D pop ebp
+    c.ecx = Pop(c);  // 0009F44E pop ecx
+    return Ret(c);  // 0009F44F ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0009F3C0) { decomp::exact::FxEmitters_FreeAll(ctx); }
 
 // the count on the stack (ret 4)
 DECOMP_FUNC(00096CD0) {
@@ -4891,10 +4905,76 @@ DECOMP_FUNC(0009D040) {
 }
 
 // the action in ecx
-DECOMP_FUNC(0009C3C0) {
-    ctx.eax = decomp::FxAction_Compact(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// an action's (ecx) pointer vector (+0xc, count word +0x12) compacted: its non-null entries pushed (0x9f570) onto a
+// local vector, the vector emptied (0x9c620 with 0), the kept entries pushed back and the local's data given back to
+// the allocator (its table +8, the allocator's flag 0x909948 off around it); eax what the last call leaves
+static void FxAction_Compact(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.esp = c.esp - 0x8u;  // 0009C3C0 sub esp, 0x08
+    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.ecx + 0x12u)))));  // 0009C3C3 movsx eax, word ptr [ecx+0x12]
+    Push(c, c.ebx);  // 0009C3C7 push ebx
+    Push(c, c.ebp);  // 0009C3C8 push ebp
+    Push(c, c.esi);  // 0009C3C9 push esi
+    c.esi = R32(c.ecx + 0xCu);  // 0009C3CA mov esi, [ecx+0x0C]
+    Push(c, c.edi);  // 0009C3CD push edi
+    c.edi = c.ecx + 0xCu;  // 0009C3CE lea edi, [ecx+0x0C]
+    c.ebx = 0u;  // 0009C3D1 xor ebx, ebx
+    c.ecx = c.esi;  // 0009C3D3 mov ecx, esi
+    c.ebp = c.ecx + c.eax * 4;  // 0009C3D5 lea ebp, [ecx+eax*4]
+    ua = c.esi; ub = c.ebp;
+    W32(c.esp + 0x10u, c.ebx);  // 0009C3DA mov [esp+0x10], ebx
+    W16(c.esp + 0x14u, uint16_t((c.ebx & 0xFFFF)));  // 0009C3DE mov word ptr [esp+0x14], bx
+    W16(c.esp + 0x16u, uint16_t((c.ebx & 0xFFFF)));  // 0009C3E3 mov word ptr [esp+0x16], bx
+    if (ua == ub) goto loc_0009C40A;  // 0009C3E8 jz 0x0009C40A
+    c.ebx = c.ebx;  // 0009C3EA lea ebx, [ebx]
+loc_0009C3F0:
+    if (R32(c.esi) != 0x0u) {  // 0009C3F3 jz 0x0009C403
+        Push(c, c.esi);  // 0009C3F5 push esi
+        c.ecx = c.esp + 0x14u;  // 0009C3F6 lea ecx, [esp+0x14]
+        CallAt(c, 0x0009F570, 0x0009C3FF);  // 0009C3FA call 0x0009F570
+        c.ebx = R32(c.esp + 0x10u);  // 0009C3FF mov ebx, [esp+0x10]
+    }
+    c.esi = c.esi + 0x4u;  // 0009C403 add esi, 0x04
+    if (c.esi != c.ebp) goto loc_0009C3F0;  // 0009C408 jnz 0x0009C3F0
+loc_0009C40A:
+    Push(c, 0x0u);  // 0009C40A push 0x00
+    c.ecx = c.edi;  // 0009C40C mov ecx, edi
+    CallAt(c, 0x0009C620, 0x0009C413);  // 0009C40E call 0x0009C620
+    c.edx = uint32_t(int32_t(int16_t(uint32_t(R16(c.esp + 0x16u)))));  // 0009C413 movsx edx, word ptr [esp+0x16]
+    c.ebp = c.ebx + c.edx * 4;  // 0009C418 lea ebp, [ebx+edx*4]
+    ua = c.ebx; ub = c.ebp;
+    c.esi = c.ebx;  // 0009C41D mov esi, ebx
+    if (ua == ub) goto loc_0009C435;  // 0009C41F jz 0x0009C435
+loc_0009C421:
+    if (R32(c.esi) != 0x0u) {  // 0009C424 jz 0x0009C42E
+        Push(c, c.esi);  // 0009C426 push esi
+        c.ecx = c.edi;  // 0009C427 mov ecx, edi
+        CallAt(c, 0x0009F570, 0x0009C42E);  // 0009C429 call 0x0009F570
+    }
+    c.esi = c.esi + 0x4u;  // 0009C42E add esi, 0x04
+    if (c.esi != c.ebp) goto loc_0009C421;  // 0009C433 jnz 0x0009C421
+loc_0009C435:
+    if (c.ebx != 0) {  // 0009C437 jz 0x0009C45B
+        c.esi = R32(0x909948u);  // 0009C439 mov esi, [0x00909948]
+        c.ecx = R32(0x8BB760u);  // 0009C43F mov ecx, [0x008BB760]
+        W32(0x909948u, 0x0u);  // 0009C445 mov dword ptr [0x00909948], 0x00
+        c.eax = R32(c.ecx);  // 0009C44F mov eax, [ecx]
+        Push(c, c.ebx);  // 0009C451 push ebx
+        CallAt(c, R32(c.eax + 0x8u), 0x0009C455);  // 0009C452 call [eax+0x08]
+        W32(0x909948u, c.esi);  // 0009C455 mov [0x00909948], esi
+    }
+    c.edi = Pop(c);  // 0009C45B pop edi
+    c.esi = Pop(c);  // 0009C45C pop esi
+    c.ebp = Pop(c);  // 0009C45D pop ebp
+    c.ebx = Pop(c);  // 0009C45E pop ebx
+    c.esp = c.esp + 0x8u;  // 0009C45F add esp, 0x08
+    return Ret(c);  // 0009C462 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0009C3C0) { decomp::exact::FxAction_Compact(ctx); }
 
 // the vector in ecx, the capacity on the stack (ret 4)
 DECOMP_FUNC(0009F4C0) {
@@ -4936,10 +5016,79 @@ DECOMP_FUNC(0009CF00) {
 }
 
 // the action in ecx
-DECOMP_FUNC(0009C470) {
-    ctx.eax = decomp::FxAction_Destroy(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// an action (ecx) destroyed: its table set to the base one (0x7c6220), each object of its pointer vector (+0xc,
+// count word +0x12) destroyed (its table +0 with 0) and given back to the allocator (its table +8); the vector's data
+// (+0xc) and then the data at +4 given back with the allocator's flag (0x909948) off around each, their words
+// cleared. eax the last free's result, or the vector's end
+static void FxAction_Destroy(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    Push(c, c.ecx);  // 0009C470 push ecx
+    Push(c, c.ebx);  // 0009C471 push ebx
+    Push(c, c.ebp);  // 0009C472 push ebp
+    Push(c, c.esi);  // 0009C473 push esi
+    c.esi = c.ecx;  // 0009C474 mov esi, ecx
+    c.ebx = R32(c.esi + 0xCu);  // 0009C476 mov ebx, [esi+0x0C]
+    W32(c.esi, 0x7C6220u);  // 0009C479 mov dword ptr [esi], 0x7C6220
+    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0x12u)))));  // 0009C47F movsx eax, word ptr [esi+0x12]
+    c.ecx = c.ebx;  // 0009C483 mov ecx, ebx
+    c.eax = c.ecx + c.eax * 4;  // 0009C485 lea eax, [ecx+eax*4]
+    c.ebp = 0u;  // 0009C488 xor ebp, ebp
+    ua = c.ebx; ub = c.eax;
+    Push(c, c.edi);  // 0009C48C push edi
+    W32(c.esp + 0x10u, c.eax);  // 0009C48D mov [esp+0x10], eax
+    if (ua == ub) goto loc_0009C4B7;  // 0009C491 jz 0x0009C4B7
+loc_0009C493:
+    c.edi = R32(c.ebx);  // 0009C493 mov edi, [ebx]
+    if (c.edi != c.ebp) {  // 0009C497 jz 0x0009C4B0
+        c.edx = R32(c.edi);  // 0009C499 mov edx, [edi]
+        Push(c, c.ebp);  // 0009C49B push ebp
+        c.ecx = c.edi;  // 0009C49C mov ecx, edi
+        CallAt(c, R32(c.edx), 0x0009C4A0);  // 0009C49E call [edx]
+        c.ecx = R32(0x8BB760u);  // 0009C4A0 mov ecx, [0x008BB760]
+        c.eax = R32(c.ecx);  // 0009C4A6 mov eax, [ecx]
+        Push(c, c.edi);  // 0009C4A8 push edi
+        CallAt(c, R32(c.eax + 0x8u), 0x0009C4AC);  // 0009C4A9 call [eax+0x08]
+        c.eax = R32(c.esp + 0x10u);  // 0009C4AC mov eax, [esp+0x10]
+    }
+    c.ebx = c.ebx + 0x4u;  // 0009C4B0 add ebx, 0x04
+    if (c.ebx != c.eax) goto loc_0009C493;  // 0009C4B5 jnz 0x0009C493
+loc_0009C4B7:
+    if (R32(c.esi + 0xCu) != c.ebp) {  // 0009C4BA jz 0x0009C4E8
+        c.edi = R32(0x909948u);  // 0009C4BC mov edi, [0x00909948]
+        c.ecx = R32(0x8BB760u);  // 0009C4C2 mov ecx, [0x008BB760]
+        W32(0x909948u, c.ebp);  // 0009C4C8 mov [0x00909948], ebp
+        c.eax = R32(c.esi + 0xCu);  // 0009C4CE mov eax, [esi+0x0C]
+        c.edx = R32(c.ecx);  // 0009C4D1 mov edx, [ecx]
+        Push(c, c.eax);  // 0009C4D3 push eax
+        CallAt(c, R32(c.edx + 0x8u), 0x0009C4D7);  // 0009C4D4 call [edx+0x08]
+        W32(0x909948u, c.edi);  // 0009C4D7 mov [0x00909948], edi
+        W32(c.esi + 0xCu, c.ebp);  // 0009C4DD mov [esi+0x0C], ebp
+        W16(c.esi + 0x10u, uint16_t((c.ebp & 0xFFFF)));  // 0009C4E0 mov word ptr [esi+0x10], bp
+        W16(c.esi + 0x12u, uint16_t((c.ebp & 0xFFFF)));  // 0009C4E4 mov word ptr [esi+0x12], bp
+    }
+    if (R32(c.esi + 0x4u) != c.ebp) {  // 0009C4EB jz 0x0009C519
+        c.edi = R32(0x909948u);  // 0009C4ED mov edi, [0x00909948]
+        c.ecx = R32(0x8BB760u);  // 0009C4F3 mov ecx, [0x008BB760]
+        W32(0x909948u, c.ebp);  // 0009C4F9 mov [0x00909948], ebp
+        c.eax = R32(c.esi + 0x4u);  // 0009C4FF mov eax, [esi+0x04]
+        c.edx = R32(c.ecx);  // 0009C502 mov edx, [ecx]
+        Push(c, c.eax);  // 0009C504 push eax
+        CallAt(c, R32(c.edx + 0x8u), 0x0009C508);  // 0009C505 call [edx+0x08]
+        W32(0x909948u, c.edi);  // 0009C508 mov [0x00909948], edi
+        W32(c.esi + 0x4u, c.ebp);  // 0009C50E mov [esi+0x04], ebp
+        W16(c.esi + 0x8u, uint16_t((c.ebp & 0xFFFF)));  // 0009C511 mov word ptr [esi+0x08], bp
+        W16(c.esi + 0xAu, uint16_t((c.ebp & 0xFFFF)));  // 0009C515 mov word ptr [esi+0x0A], bp
+    }
+    c.edi = Pop(c);  // 0009C519 pop edi
+    c.esi = Pop(c);  // 0009C51A pop esi
+    c.ebp = Pop(c);  // 0009C51B pop ebp
+    c.ebx = Pop(c);  // 0009C51C pop ebx
+    c.ecx = Pop(c);  // 0009C51D pop ecx
+    return Ret(c);  // 0009C51E ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0009C470) { decomp::exact::FxAction_Destroy(ctx); }
 
 // cdecl: the light set and the sphere
 DECOMP_FUNC(0009D840) {
@@ -5160,17 +5309,32 @@ DECOMP_FUNC(0009B960) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(0009C180) {
-    ctx.eax = decomp::FxPools_Clear();
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// the effect pools (0x909f08) cleared: a tail jump to 0x9bff0 with the pools in ecx
+static void FxPools_Clear(X86Context& c) {
+    c.ecx = R32(0x909F08u);  // 0009C180 mov ecx, [0x00909F08]
+    return Jump(c, 0x0009BFF0);  // 0009C186 jmp 0x0009BFF0
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0009C180) { decomp::exact::FxPools_Clear(ctx); }
 
 
 // thiscall: the op in ecx
-DECOMP_FUNC(000A7920) {
-    ctx.eax = decomp::FxOp_DrawThroughLocal(ctx.ecx, 0x000A7930);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// an effect op's draw (ecx) passed on as a pointer to a local holding it (the op kind's own draw `fn`). eax as `fn`
+// leaves it
+static void FxOp_DrawThroughLocal(X86Context& c) {
+    Push(c, c.ecx);  // 000A7920 push ecx
+    W32(c.esp, c.ecx);  // 000A7921 mov [esp], ecx
+    c.ecx = c.esp;  // 000A7924 lea ecx, [esp]
+    CallAt(c, 0x000A7930, 0x000A792C);  // 000A7927 call 0x000A7930
+    c.ecx = Pop(c);  // 000A792C pop ecx
+    return Ret(c);  // 000A792D ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000A7920) { decomp::exact::FxOp_DrawThroughLocal(ctx); }
 
 // cdecl: the name, then the id pointer
 DECOMP_FUNC(00097CD0) {
