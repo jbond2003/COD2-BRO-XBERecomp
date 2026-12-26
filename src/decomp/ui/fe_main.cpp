@@ -1077,22 +1077,6 @@ uint32_t UIPicture_Init(uint32_t picture, uint32_t name) {
     return picture;
 }
 
-// a world picture made (the picture in ecx, its name in eax): a picture (UIPicture_Init), then its vtable 0x828df8
-// and its world position (+0x40) the constant at 0x922eb8 and then (0, 0, 0). Returns the picture
-uint32_t UIWorldPicture_Construct(uint32_t picture, uint32_t name) {
-    UIPicture_Init(picture, name);
-    const uint32_t c = title_global<uint32_t>(0x00922EB8);
-    at<uint32_t>(picture, 0) = kWorldPictureVtable;
-    at<uint32_t>(picture, 0x40) = c;
-    at<uint32_t>(picture, 0x44) = c;
-    at<uint32_t>(picture, 0x48) = c;
-    t_ctx->xmm[0] = {};
-    at<float>(picture, 0x40) = 0.0f;
-    at<float>(picture, 0x44) = 0.0f;
-    at<float>(picture, 0x48) = 0.0f;
-    return picture;
-}
-
 // a world picture placed on screen: its world position (+0x40: x, y, z) projected (nglProjectPointCopy, from a copy
 // (x, y, z, x) into it, both in the game's 16-aligned frame) and the screen x and y set through vtable +0x8c. eax
 // the set's
@@ -1179,23 +1163,6 @@ uint32_t UIPicture_ScaleXForAspect(uint32_t picture, bool wide, float centre) {
     return eax;
 }
 
-// every vertex of every quad of a picture given a colour's red, green and blue (the colour on the stack) with the
-// vertex's own alpha; the green byte is left in the colour's own argument slot, as the game's code does. eax the
-// quad count, or 0
-uint32_t UIPicture_SetColorRGB(uint32_t picture, uint32_t color, uint32_t color_slot) {
-    if (!at<uint32_t>(picture, 0x28)) return 0;
-    const uint32_t r = (color >> 16) & 0xFF, gr = (color >> 8) & 0xFF, b = color & 0xFF;
-    at<uint32_t>(color_slot, 0) = gr;
-    for (uint32_t i = 0; i < at<uint32_t>(picture, 0x28); i++) {
-        const uint32_t quad = at<uint32_t>(at<uint32_t>(picture, 0x20), i * 4);
-        for (uint32_t v = 0; v < 4; v++) {
-            const uint32_t alpha = at<uint8_t>(quad, 0x50 + v * 0x14 + 3);
-            Call(kSetQuadVertexColor, {quad + 0x40, v, (((alpha << 8 | r) << 8) | gr) << 8 | b});
-        }
-    }
-    return at<uint32_t>(picture, 0x28);
-}
-
 // every vertex of every quad of a picture given an alpha (times 255 (0x83eb8c) at the game's precision, truncated by
 // _ftol) over its own colour. eax the quad count
 uint32_t UIPicture_SetAlpha(uint32_t picture, float alpha) {
@@ -1244,12 +1211,6 @@ DECOMP_FUNC(00012480) {
 DECOMP_FUNC(00011700) {
     ctx.eax = decomp::UITextBase_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
-}
-
-// the text in esi
-DECOMP_FUNC(00320790) {
-    ctx.eax = decomp::UIText_Dtor(ctx.esi);
-    decomp::ReturnCdecl(ctx);
 }
 
 DECOMP_FUNC(00012460) {
@@ -1452,12 +1413,6 @@ DECOMP_FUNC(00317050) {
     ctx.esp += 4 + 4;
 }
 
-// the picture in ecx, the name in eax
-DECOMP_FUNC(00321830) {
-    ctx.eax = decomp::UIWorldPicture_Construct(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the picture in ecx
 DECOMP_FUNC(0032C190) {
     ctx.eax = decomp::UIWorldPicture_UpdateScreenPos(ctx.ecx);
@@ -1474,12 +1429,6 @@ DECOMP_FUNC(00315E70) {
 DECOMP_FUNC(003166A0) {
     ctx.eax = decomp::UIPicture_ScaleXForAspect(ctx.edx, (ctx.eax & 0xFF) != 0, ctx.xmm[0].f[0]);
     decomp::ReturnCdecl(ctx);
-}
-
-// the picture in ecx, the colour on the stack (ret 4)
-DECOMP_FUNC(00321940) {
-    ctx.eax = decomp::UIPicture_SetColorRGB(ctx.ecx, decomp::Arg(ctx, 0), ctx.esp + 4);
-    ctx.esp += 4 + 4;
 }
 
 // the picture in ecx, the alpha on the stack (ret 4)
@@ -3429,41 +3378,6 @@ uint32_t UIText_Construct(uint32_t ecx, uint32_t edx) {
 }
 namespace {
 
-// a bonus screen's item texts (esi the menu; the item is its +0x22): its title "%d"-style text (the item number and
-// name, the names at names) into the text +0x3c, its description into the text +0x44 (its +0x140 method: width 300,
-// no limit), and its count line into the text +0x40: the name and the item's number read from the bonus stats
-// (0x312e30 of 0x95f924 into the frame), picked by the game's jump table (cases up to max; 0 past it). The text is
-// printed into the game's 0x68-byte frame, at its esp (sprintf)
-uint32_t BonusItemSetText(uint32_t menu, uint32_t names, uint32_t title, uint32_t description, uint32_t max, uint32_t table,
-                          std::initializer_list<std::pair<uint32_t, uint32_t>> cases) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    const uint32_t buffer = entry - 0x68, stats = entry - 0x48;
-    ctx.esp = buffer;
-    auto item = [&] { return uint32_t(int32_t(at<int16_t>(menu, 0x22))); };
-    uint32_t i = item();
-    Call(kSprintf, {buffer, title, i + 1, at<uint32_t>(menu, i * 4 + names)});
-    uint32_t object = at<uint32_t>(menu, 0x3C), vtable = at<uint32_t>(object, 0);
-    CallRegs(at<uint32_t>(vtable, 0x6C), {{kEax, vtable}, {kEcx, object}, {kEdx, buffer}, {kEsi, menu}}, {buffer});
-    i = item();
-    Call(kSprintf, {buffer, description, i + 1, at<uint32_t>(menu, i * 4 + names)});
-    object = at<uint32_t>(menu, 0x44), vtable = at<uint32_t>(object, 0);
-    CallRegs(at<uint32_t>(vtable, 0x140), {{kEax, vtable}, {kEcx, object}, {kEdx, buffer}, {kEsi, menu}}, {buffer, 0x12C, 0xBF800000});
-    CallRegs(0x00312E30, {{kEax, stats}, {kEsi, menu}}, {0x0095F924, stats});
-    i = item();
-    uint32_t value = 0;
-    if (i <= max) {
-        const uint32_t target = at<uint32_t>(table, i * 4);
-        for (const auto& [address, field] : cases)
-            if (address == target) value = kernel::R32(stats + field);
-    }
-    Call(kSprintf, {buffer, 0x0082BB5C, at<uint32_t>(menu, i * 4 + names), value});
-    object = at<uint32_t>(menu, 0x40), vtable = at<uint32_t>(object, 0);
-    const uint32_t eax = CallRegs(at<uint32_t>(vtable, 0x6C), {{kEax, vtable}, {kEcx, object}, {kEdx, buffer}, {kEsi, menu}}, {buffer});
-    ctx.esp = entry;
-    return eax;
-}
-
 // FE_BonusCharacterSetText (esi the menu): the character's three texts, each the item number printed into the game's
 // 0x20-byte frame: its name (0x82b7b4) into the text +0x68, its two descriptions (0x82b7a0, 0x82b78c) into the texts
 // +0x6c and +0x70 by their +0x140 method (width 300, no limit)
@@ -3643,23 +3557,6 @@ DECOMP_FUNC(0030DBC0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the menu in esi: the vehicle's names at +0x70, the stats' six counts by the jump table 0x31bf50
-DECOMP_FUNC(0031BE80) {
-    ctx.eax = decomp::BonusItemSetText(ctx.esi, 0x70, 0x0082B3E0, 0x0082B3C8, 5, 0x0031BF50,
-                                       {{0x0031BF02, 0x28}, {0x0031BF08, 0x2C}, {0x0031BF0E, 0x38}, {0x0031BF14, 0x34},
-                                        {0x0031BF1A, 0x30}, {0x0031BF20, 0x3C}});
-    decomp::ReturnCdecl(ctx);
-}
-
-// the menu in esi: the weapon's names at +0x84, the stats' ten counts by the jump table 0x31cd24
-DECOMP_FUNC(0031CC30) {
-    ctx.eax = decomp::BonusItemSetText(ctx.esi, 0x84, 0x0082B564, 0x0082B54C, 9, 0x0031CD24,
-                                       {{0x0031CCB8, 0x00}, {0x0031CCBE, 0x04}, {0x0031CCC4, 0x08}, {0x0031CCCA, 0x0C},
-                                        {0x0031CCD0, 0x10}, {0x0031CCD6, 0x14}, {0x0031CCDC, 0x18}, {0x0031CCE2, 0x1C},
-                                        {0x0031CCE8, 0x20}, {0x0031CCEE, 0x24}});
-    decomp::ReturnCdecl(ctx);
-}
-
 // thiscall: the text in ecx; the source (ret 4)
 DECOMP_FUNC(003159C0) {
     ctx.eax = decomp::UITextBase_CopyFrom(ctx.ecx, decomp::Arg(ctx, 0));
@@ -3742,61 +3639,6 @@ uint32_t SpecialConceptMenu_StepPage(uint32_t menu, uint32_t dir) {
     return page;
 }
 
-// the bonus characters' labels: the profile's mission totals summed (Profile_SumMissionStats into the frame), the
-// seven characters enabled up to the number seen (+0x40 of the totals), their names set, a locked text on each one
-// that refuses selection, the locks noted (0x31d6b0, edi the menu); the help offset (+0x3c) and flag (+0x40) reset
-uint32_t FE_BonusCharacterLabel(uint32_t menu) {
-    X86Context& c = *t_ctx;
-    static constexpr uint32_t kNames[7] = {0x0082B9A8, 0x0082B994, 0x0082B980, 0x0082B96C,
-                                           0x0082B958, 0x0082B944, 0x0082B930};
-    uint32_t eax;
-    {
-        StackDepth frame(0x48);
-        const uint32_t totals = c.esp;
-        Pushed ebx(c.ebx);
-        Pushed esi(c.esi);
-        Pushed edi(c.edi);
-        CallRegs(0x00312E30, {{kEax, totals}, {kEdi, menu}}, {0x0095F924, totals});
-        const int32_t seen = at<int32_t>(totals, 0x40);
-        for (int32_t i = 0; i < 7; i++) {
-            const uint32_t item = at<uint32_t>(at<uint32_t>(menu, 4), uint32_t(i) * 4);
-            CallRegs(Slot(item, 0x20),
-                     {{kEcx, item}, {kEax, item}, {kEdx, Vtable(item)}, {kEsi, uint32_t(i + 1)}, {kEdi, menu},
-                      {kEbx, uint32_t(seen)}},
-                     {seen < i + 1 ? 1u : 0u});
-        }
-        for (uint32_t i = 0; i < 7; i++) {
-            const uint32_t items = at<uint32_t>(menu, 4), item = at<uint32_t>(items, i * 4);
-            CallRegs(Slot(item, 0x30),
-                     {{kEcx, item}, {kEax, items}, {kEdx, Vtable(item)}, {kEsi, uint32_t(i + 1)}, {kEdi, menu},
-                      {kEbx, uint32_t(seen)}},
-                     {kNames[i]});
-        }
-        for (uint32_t i = 0; i < 7; i++) {
-            uint32_t items = at<uint32_t>(menu, 4), item = at<uint32_t>(items, i * 4);
-            eax = CallRegs(Slot(item, 0x24),
-                           {{kEcx, item}, {kEax, items}, {kEdx, Vtable(item)}, {kEsi, i * 4}, {kEdi, menu},
-                            {kEbx, uint32_t(seen)}},
-                           {});
-            if ((eax & 0xFF) == 1) {
-                items = at<uint32_t>(menu, 4), item = at<uint32_t>(items, i * 4);
-                eax = CallRegs(Slot(item, 0x30),
-                               {{kEcx, item}, {kEax, items}, {kEdx, Vtable(item)}, {kEsi, i * 4}, {kEdi, menu},
-                                {kEbx, uint32_t(seen)}},
-                               {0x0082BB8C});
-            }
-        }
-        eax = CallRegs(0x0031D6B0, {{kEax, eax}, {kEsi, 0x1C}, {kEdi, menu}, {kEbx, uint32_t(seen)}}, {});
-    }
-    // movss through xmm0, which the game's code leaves holding the value
-    X86Xmm& x0 = c.xmm[0];
-    x0.u[0] = title_global<uint32_t>(0x0083EB20);
-    x0.u[1] = x0.u[2] = x0.u[3] = 0;
-    at<uint32_t>(menu, 0x3C) = x0.u[0];
-    at<uint8_t>(menu, 0x40) = 0;
-    return eax;
-}
-
 // a text set on an element (its vtable +0x6c), the vtable in edx and eax the text (as the game's code loads them)
 uint32_t SetTextEdx(uint32_t o, uint32_t text, uint32_t menu) {
     return CallRegs(Slot(o, 0x6C), {{kEcx, o}, {kEax, text}, {kEdx, Vtable(o)}, {kEsi, menu}}, {text});
@@ -3876,12 +3718,6 @@ uint32_t FE_BonusCESetText(uint32_t menu) {
 // the menu in ecx, the direction in eax
 DECOMP_FUNC(0031A390) {
     ctx.eax = decomp::SpecialConceptMenu_StepPage(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the menu in eax
-DECOMP_FUNC(0031D880) {
-    ctx.eax = decomp::FE_BonusCharacterLabel(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 

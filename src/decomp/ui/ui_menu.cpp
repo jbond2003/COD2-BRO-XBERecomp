@@ -1013,12 +1013,6 @@ DECOMP_FUNC(0031F6E0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the manager in ecx; the button and the pad on the stack (ret 8)
-DECOMP_FUNC(0031F770) {
-    decomp::DialogMgr_OnButtonUp(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 4 + 8;
-}
-
 // the manager in ecx; the time on the stack (ret 4)
 DECOMP_FUNC(00331C50) {
     ctx.eax = decomp::DialogMgr_Update(ctx.ecx, decomp::Arg(ctx, 0));
@@ -2380,23 +2374,6 @@ uint32_t UI_DialogAddButton(uint32_t mgr, uint32_t text, uint32_t callback) {
     return eax;
 }
 
-// a font of the UI's font names (0x95f7e8, 32 bytes a name; the index in edi) loaded into a font table (+4, 4 bytes
-// a font): the name hashed into a fixed string in the game's frame (0x20 below the return address), its texture
-// looked up (nglFindTexture), then hashed again and the font found with a reference (nglFindFontAddRef); the calls
-// at the game's depth. eax the font
-uint32_t UIFontTable_AcquireFont(uint32_t index, uint32_t table) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t name = 0x0095F7E8 + index * 32;
-    const uint32_t entry = ctx.esp, fixed = entry - 0x20;
-    ctx.esp = entry - 0x24;
-    CallReg(&X86Context::ecx, fixed, kFixedString, {name});
-    Call(kFindTexture, {fixed});
-    CallReg(&X86Context::ecx, fixed, kFixedString, {name});
-    const uint32_t font = Call(kFindFontAddRef, {fixed});
-    ctx.esp = entry;
-    at<uint32_t>(table, index * 4 + 4) = font;
-    return font;
-}
 }  // namespace
 
 DECOMP_FUNC(0032EAB0) {
@@ -2573,12 +2550,6 @@ DECOMP_FUNC(00011BA0) {
 DECOMP_FUNC(00012320) {
     ctx.eax = decomp::UI_DialogAddButton(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     ctx.esp += 4 + 8;
-}
-
-// the index in edi, the table on the stack (ret 4)
-DECOMP_FUNC(00320120) {
-    ctx.eax = decomp::UIFontTable_AcquireFont(ctx.edi, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
 }
 
 // ---- from ui_small.cpp ----

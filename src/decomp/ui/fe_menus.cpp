@@ -399,20 +399,6 @@ uint32_t LoadMaubeugeMenu_Draw(uint32_t menu) {
     return eax;
 }
 
-// the pause menu: its objects +0x38 and +0x3c, the panel, the items
-uint32_t PauseMenu_Draw(uint32_t menu) {
-    uint32_t eax;
-    {
-        Depth depth(8);
-        eax = at<uint32_t>(menu, 0x38);
-        if (eax) eax = Method_fe_draw(eax, 0x3C);
-        if (const uint32_t object = at<uint32_t>(menu, 0x3C)) eax = MethodEdx(object, 0x3C, object);
-        else eax = 0;
-        if (const uint32_t panel = at<uint32_t>(menu, 0x34)) eax = CallPanelDraw(panel);
-    }
-    return UIMenu_Draw(menu, eax);
-}
-
 }  // namespace
 
 DECOMP_FUNC(0031E100) {
@@ -432,11 +418,6 @@ DECOMP_FUNC(0031E320) {
 
 DECOMP_FUNC(0031E000) {
     ctx.eax = decomp::LoadMaubeugeMenu_Draw(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0031F440) {
-    ctx.eax = decomp::PauseMenu_Draw(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -751,16 +732,6 @@ constexpr MissionRange kAfrica[] = {{1, 0, 0x0C}, {2, 0x0D, 0x1D}, {3, 0x1E, 0x2
 constexpr MissionRange kLoading[] = {{9, 0, 0x0A}, {0x0A, 0x0B, 0x1A}, {0x0B, 0x1B, 0x20}, {0x0C, 0x21, 0x26},
                                      {0x0D, 0x27, 0x29}};
 
-// Sicily's (LoadSicilyMenu_ClearElements, text +0xa8, its missions shown by 0x313120)
-uint32_t LoadSicilyMenu_RestoreSelection(uint32_t menu) {
-    return LoadMenu_RestoreSelection(menu, 0x0030DE20, 0xA8, kSicily, false, 0x00313120);
-}
-
-// Africa's (LoadAfricaMenu_ClearElements, text +0x124, shown by 0x313360)
-uint32_t LoadAfricaMenu_RestoreSelection(uint32_t menu) {
-    return LoadMenu_RestoreSelection(menu, 0x0030DE90, 0x124, kAfrica, true, 0x00313360);
-}
-
 // the last campaign's (LoadingMenu_ClearElements, text +0x10c, shown by 0x313610)
 uint32_t LoadingMenu_RestoreSelection(uint32_t menu) {
     return LoadMenu_RestoreSelection(menu, 0x0030DF00, 0x10C, kLoading, true, 0x00313610);
@@ -776,32 +747,6 @@ uint32_t FE_GetStoredBests(uint32_t out) {
     v[17] = 0;
     for (uint32_t k = 0; k < 18; k++) at<uint32_t>(out, k * 4) = v[k];
     return out;
-}
-
-// the bonus characters' locks (+0x60, one byte each of seven): a character past the number seen (the bests' 17th
-// value, FE_GetStoredBests into the frame) that refuses selection (its +0x24) is locked. eax the last call's, else the
-// frame's address
-uint32_t FE_BonusCharacterLocks(uint32_t menu) {
-    X86Context& c = *t_ctx;
-    StackDepth frame(0x48);
-    const uint32_t bests = c.esp;
-    Pushed ebp(c.ebp);
-    Pushed esi(c.esi);
-    uint32_t eax = CallRegs(0x00312D60, {{kEax, bests}, {kEdi, menu}}, {});
-    const int32_t seen = at<int32_t>(bests, 0x40);
-    for (int32_t i = 0; i < 7; i++) {
-        uint8_t locked = 0;
-        if (seen <= i) {
-            const uint32_t items = at<uint32_t>(menu, 4), item = at<uint32_t>(items, uint32_t(i) * 4);
-            eax = CallRegs(Slot(item, 0x24),
-                           {{kEcx, item}, {kEax, items}, {kEdx, Vtable(item)}, {kEsi, uint32_t(i)}, {kEdi, menu},
-                            {&X86Context::ebp, uint32_t(seen)}},
-                           {});
-            locked = (eax & 0xFF) == 0;
-        }
-        at<uint8_t>(menu, 0x60 + uint32_t(i)) = locked;
-    }
-    return eax;
 }
 
 // a loading screen's elements hidden (alpha 0 through +0x7c, ebx the menu): its mission pictures from +0x48, its
@@ -851,16 +796,6 @@ DECOMP_FUNC(0031E050) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(0031E160) {
-    ctx.eax = decomp::LoadSicilyMenu_RestoreSelection(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0031E270) {
-    ctx.eax = decomp::LoadAfricaMenu_RestoreSelection(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(0031E380) {
     ctx.eax = decomp::LoadingMenu_RestoreSelection(ctx.ecx);
     decomp::ReturnCdecl(ctx);
@@ -869,12 +804,6 @@ DECOMP_FUNC(0031E380) {
 // out in eax
 DECOMP_FUNC(00312D60) {
     ctx.eax = decomp::FE_GetStoredBests(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the menu in edi
-DECOMP_FUNC(0031D6B0) {
-    ctx.eax = decomp::FE_BonusCharacterLocks(ctx.edi);
     decomp::ReturnCdecl(ctx);
 }
 

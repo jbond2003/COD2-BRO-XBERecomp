@@ -194,61 +194,7 @@ uint32_t DrawMovieFrame(uint32_t eax) {
     return CallRegs(kListAddQuad, {{&X86Context::ecx, quad}, {&X86Context::eax, eax}}, {quad});
 }
 
-// the advanced options: the texts +0x98, +0x9c (from row 10 on) and +0xa0, the panel, the items
-uint32_t AdvancedOptionsMenu_Draw(uint32_t menu) {
-    uint32_t eax;
-    {
-        Depth depth(8);
-        eax = at<uint32_t>(menu, 0x98);
-        if (eax) eax = Method_fe_draw(eax, 0x3C);
-        if (at<int16_t>(menu, 0x22) >= 10) {
-            eax = at<uint32_t>(menu, 0x9C);
-            if (eax) eax = MethodEdx(eax, 0x3C, eax);
-        }
-        eax = at<uint32_t>(menu, 0xA0);
-        if (eax) eax = Method_fe_draw(eax, 0x3C);
-        if (const uint32_t panel = at<uint32_t>(menu, 0x34)) eax = CallPanelDraw(panel);
-    }
-    return UIMenu_Draw(menu, eax);
-}
-
-// the options screens: the panel, the help bar +0x38 (back above the given row, else the options help) drawn (when
-// there is one, for the gameplay menu), the items, then the background movie's frame
-uint32_t OptionsScreen_Draw(uint32_t menu, int16_t row, bool check_bar, uint32_t eax) {
-    {
-        Depth depth(8);
-        if (const uint32_t panel = at<uint32_t>(menu, 0x34)) eax = CallPanelDraw(panel);
-        const uint32_t bar = at<uint32_t>(menu, 0x38);
-        if (at<int16_t>(menu, 0x22) < row) eax = Method_fe_draw(bar, 0x6C, {kHelpBack});
-        else eax = MethodEdx(bar, 0x6C, eax, {kHelpOptions});
-        eax = at<uint32_t>(menu, 0x38);
-        if (eax || !check_bar) eax = Method_fe_draw(eax, 0x3C);
-        eax = CallMenuDraw(menu, eax);
-    }
-    return DrawMovieFrame(eax);
-}
 }  // namespace
-
-DECOMP_FUNC(0031F3E0) {
-    ctx.eax = decomp::AdvancedOptionsMenu_Draw(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// ScreenMenu_Draw (back above row 1), ControllerConfigMenu_Draw (row 5), GameplayMenu_Draw (row 5, the bar checked)
-DECOMP_FUNC(0031E790) {
-    ctx.eax = decomp::OptionsScreen_Draw(ctx.ecx, 1, false, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0031EB90) {
-    ctx.eax = decomp::OptionsScreen_Draw(ctx.ecx, 5, false, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0031EC10) {
-    ctx.eax = decomp::OptionsScreen_Draw(ctx.ecx, 5, true, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from fe_input.cpp ----
 // The front end's menus answering the pad: up, down, left, right, A and back on the bonus, special, gameplay,

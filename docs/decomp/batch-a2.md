@@ -226,3 +226,26 @@
 | UIRoot_Dtor (register for register) | 0030F470 | ui/ui_menu_a2_x2.cpp | autotest --strict: 12 of 12 directions, 44 cases, 0 bad |
 | Panel_Draw (register for register) | 00310010 | ui/ui_panel_a2_x2.cpp | autotest --strict: 13 of 14 directions, 47 cases, 0 bad |
 | NAL_IK_BuildChainMatrices (register for register) | 00093250 | anim/nal_pose_a2_x1.cpp | autotest --strict: no branches, 41 cases with real floats, output buffers and the matrices the stand-in setter leaves, 0 bad; a planted swap of the last stores found in 41 of 41 |
+| build_tree (register for register) | 0005C310 | qcommon/zlib_a2_x1.cpp | autotest --strict: 21 of 22 directions, 52 cases, 0 bad |
+| SoundMenu_UpdateSliders (register for register) | 0031E3B0 | sound/snd_a2_x4.cpp | autotest --strict: 21 of 22 directions, 50 cases, 0 bad |
+| SoundMenu_Draw (register for register) | 0031E710 | sound/snd_a2_x4.cpp | autotest --strict: 8 of 8 directions, 47 cases, 0 bad |
+| BonusVehiclesMenu_RestoreSelection (register for register) | 0031C830 | ui/fe_bonus_a2_x4.cpp | autotest --strict: 0 of 0 directions, 41 cases, 0 bad |
+| BonusWeaponsMenu_RestoreSelection (register for register) | 0031D570 | ui/fe_bonus_a2_x4.cpp | autotest --strict: 0 of 0 directions, 41 cases, 0 bad |
+| BonusCharactersMenu_Draw (register for register) | 0031D820 | ui/fe_bonus_a2_x4.cpp | autotest --strict: 10 of 10 directions, 44 cases, 0 bad |
+| BonusCharactersMenu_RestoreSelection (register for register) | 0031D980 | ui/fe_bonus_a2_x4.cpp | autotest --strict: 2 of 2 directions, 44 cases, 0 bad |
+| BonusItemSetText (register for register) | 0031BE80 | ui/fe_main_a2_x4.cpp | autotest --strict: 8 of 8 directions, 54 cases, 0 bad |
+| BonusItemSetText_0031CC30 (register for register) | 0031CC30 | ui/fe_main_a2_x4.cpp | autotest --strict: 12 of 12 directions, 62 cases, 0 bad |
+| FE_BonusCharacterLabel (register for register) | 0031D880 | ui/fe_main_a2_x4.cpp | autotest --strict: 8 of 8 directions, 44 cases, 0 bad |
+| UIText_Dtor (register for register) | 00320790 | ui/fe_main_a2_x4.cpp | autotest --strict: 4 of 4 directions, 44 cases, 0 bad |
+| UIWorldPicture_Construct (register for register) | 00321830 | ui/fe_main_a2_x4.cpp | autotest --strict: 0 of 0 directions, 41 cases, 0 bad |
+| UIPicture_SetColorRGB (register for register) | 00321940 | ui/fe_main_a2_x4.cpp | autotest --strict: 6 of 6 directions, 44 cases, 0 bad |
+| FE_BonusCharacterLocks (register for register) | 0031D6B0 | ui/fe_menus_a2_x4.cpp | autotest --strict: 6 of 6 directions, 44 cases, 0 bad |
+| LoadSicilyMenu_RestoreSelection (register for register) | 0031E160 | ui/fe_menus_a2_x4.cpp | autotest --strict: 8 of 8 directions, 48 cases, 0 bad |
+| LoadAfricaMenu_RestoreSelection (register for register) | 0031E270 | ui/fe_menus_a2_x4.cpp | autotest --strict: 12 of 12 directions, 52 cases, 0 bad |
+| PauseMenu_Draw (register for register) | 0031F440 | ui/fe_menus_a2_x4.cpp | autotest --strict: 6 of 6 directions, 46 cases, 0 bad |
+| OptionsScreen_Draw (register for register) | 0031E790 | ui/fe_options_a2_x4.cpp | autotest --strict: 8 of 8 directions, 49 cases, 0 bad |
+| OptionsScreen_Draw_0031EB90 (register for register) | 0031EB90 | ui/fe_options_a2_x4.cpp | autotest --strict: 8 of 8 directions, 49 cases, 0 bad |
+| OptionsScreen_Draw_0031EC10 (register for register) | 0031EC10 | ui/fe_options_a2_x4.cpp | autotest --strict: 10 of 10 directions, 51 cases, 0 bad |
+| AdvancedOptionsMenu_Draw (register for register) | 0031F3E0 | ui/fe_options_a2_x4.cpp | autotest --strict: 10 of 10 directions, 47 cases, 0 bad |
+| DialogMgr_OnButtonUp (register for register) | 0031F770 | ui/ui_menu_a2_x4.cpp | autotest --strict: 10 of 10 directions, 51 cases, 0 bad |
+| UIFontTable_AcquireFont (register for register) | 00320120 | ui/ui_menu_a2_x4.cpp | autotest --strict: 0 of 0 directions, 41 cases, 0 bad |
