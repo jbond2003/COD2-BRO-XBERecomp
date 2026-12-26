@@ -556,17 +556,6 @@ namespace {
 // bit +0x24 of the group) marks: each runs decode(channel A cursor) and stream A moves 12 bytes for every channel;
 // the count (+0x28) read again each time. The channels gone through
 template <typename Decode>
-uint32_t ForMarkedChannels(uint32_t context, Decode decode) {
-    int32_t i = 0;
-    for (; i < int32_t(at<uint32_t>(at<uint32_t>(context, 4), 0x28)); i++) {
-        const int32_t bit = int32_t(at<uint32_t>(at<uint32_t>(context, 4), 0x24) + uint32_t(i));
-        const int32_t word = (bit + ((bit >> 31) & 31)) >> 5;  // the division by 32 rounding to zero
-        if (at<uint32_t>(at<uint32_t>(at<uint32_t>(context, 0), 0x54), uint32_t(word) * 4) & (1u << (bit & 31))) decode();
-        at<uint32_t>(at<uint32_t>(context, 8), 0) += 0x0C;
-    }
-    return uint32_t(i);
-}
-
 // a stream cursor in its slot aligned up to 4; the aligned cursor
 uint32_t Align4(uint32_t slot) {
     at<uint32_t>(slot, 0) = (at<uint32_t>(slot, 0) + 3) & ~3u;
@@ -574,54 +563,6 @@ uint32_t Align4(uint32_t slot) {
 }
 }  // namespace
 
-// NAL_Packed8EntropyFloat4_DecodeBlock: a block of the packed 8-bit entropy coded float4 channels of the context
-// (first argument {anim, group, &stream A, &stream B}): stream B aligned to 4 is the block's base and moves 4, stream
-// A aligned to 4 (its cursor before that kept); each marked channel decoded (0x00080590: the output (*second
-// argument), the third to fifth arguments, the old A cursor, the base, the A and B cursors) and the output moved 4.
-// The game's esp at the return address
-uint32_t NAL_Packed8EntropyFloat4_DecodeBlock(uint32_t esp) {
-    const uint32_t context = at<uint32_t>(esp, 4), out = at<uint32_t>(esp, 8);
-    const uint32_t b = at<uint32_t>(context, 0x0C), a = at<uint32_t>(context, 0x08);
-    const uint32_t base = Align4(b);
-    const uint32_t old_a = at<uint32_t>(a, 0);
-    at<uint32_t>(b, 0) = base + 4;
-    Align4(a);
-    const uint32_t saved = t_ctx->esp;
-    t_ctx->esp = esp - 0x1C;
-    ForMarkedChannels(context, [&] {
-        Call(0x00080590, {at<uint32_t>(out, 0), at<uint32_t>(esp, 0x0C), at<uint32_t>(esp, 0x10), at<uint32_t>(esp, 0x14), old_a,
-                          base, at<uint32_t>(a, 0), at<uint32_t>(b, 0)});
-        at<uint32_t>(out, 0) += 4;
-    });
-    t_ctx->esp = saved;
-    return at<uint32_t>(context, 4);
-}
-
-// NAL_Packed16EntropyFloat3_DecodeFrames: the same for packed 16-bit entropy coded float3 channels, seven arguments:
-// the outputs *second (aligned to 2, moved 6 a channel) and *third (aligned to 4, moved 0x30), the fourth to seventh
-// passed on (0x0007ecd0); the second argument's slot keeps the base and the third's counts the channels
-uint32_t NAL_Packed16EntropyFloat3_DecodeFrames(uint32_t esp) {
-    const uint32_t context = at<uint32_t>(esp, 4), out = at<uint32_t>(esp, 8), frames = at<uint32_t>(esp, 0x0C);
-    const uint32_t b = at<uint32_t>(context, 0x0C), a = at<uint32_t>(context, 0x08);
-    Align4(frames);
-    at<uint32_t>(out, 0) = (at<uint32_t>(out, 0) + 1) & ~1u;
-    const uint32_t base = Align4(b);
-    const uint32_t old_a = at<uint32_t>(a, 0);
-    at<uint32_t>(esp, 8) = base;
-    at<uint32_t>(b, 0) = base + 4;
-    Align4(a);
-    at<uint32_t>(esp, 0x0C) = 0;  // the channel counter
-    const uint32_t saved = t_ctx->esp;
-    t_ctx->esp = esp - 0x18;
-    at<uint32_t>(esp, 0x0C) = ForMarkedChannels(context, [&] {
-        Call(0x0007ECD0, {at<uint32_t>(frames, 0), at<uint32_t>(out, 0), at<uint32_t>(esp, 0x10), at<uint32_t>(esp, 0x14),
-                          at<uint32_t>(esp, 0x18), at<uint32_t>(esp, 0x1C), old_a, at<uint32_t>(esp, 8), at<uint32_t>(a, 0), at<uint32_t>(b, 0)});
-        at<uint32_t>(frames, 0) += 0x30;
-        at<uint32_t>(out, 0) += 6;
-    });
-    t_ctx->esp = saved;
-    return at<uint32_t>(context, 4);
-}
 namespace {
 // the stack pointer set for the calls in a scope (the game's own depth, words it left there for a later call)
 struct EspScope {
@@ -692,18 +633,6 @@ uint32_t NAL_Trajectory_AccumulateRoot(uint32_t esp, uint32_t eax) {
 DECOMP_FUNC(0008D3F0) {
     ctx.eax = decomp::NAL_Trajectory_AccumulateRoot(ctx.esp, ctx.eax);
     decomp::ReturnCdecl(ctx);
-}
-
-// five arguments popped by the callee
-DECOMP_FUNC(000804C0) {
-    ctx.eax = decomp::NAL_Packed8EntropyFloat4_DecodeBlock(ctx.esp);
-    ctx.esp += 0x18;
-}
-
-// seven arguments popped by the callee
-DECOMP_FUNC(0007EBD0) {
-    ctx.eax = decomp::NAL_Packed16EntropyFloat3_DecodeFrames(ctx.esp);
-    ctx.esp += 0x20;
 }
 
 // type tag of the position+orientation class

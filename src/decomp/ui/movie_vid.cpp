@@ -742,22 +742,6 @@ DECOMP_FUNC(000D02C0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// MovieVid_IdctAddBlock (count, block, frame, stride; cdecl): eax the last row; DC only, ecx the stride and edx dc,
-// otherwise ecx the block and edx the stride
-DECOMP_FUNC(000D0330) {
-    using decomp::Arg;
-    uint64_t mm[4];
-    LoadMm(ctx, mm);
-    const uint32_t block = Arg(ctx, 1), dst = Arg(ctx, 2), stride = Arg(ctx, 3);
-    int32_t dc = 0;
-    const bool dc_only = decomp::MovieVid_IdctAddBlock(Arg(ctx, 0), block, dst, stride, mm, dc);
-    ctx.eax = dst + 7 * stride;
-    if (dc_only) ctx.ecx = stride, ctx.edx = uint32_t(dc);
-    else ctx.ecx = block, ctx.edx = stride;
-    StoreMm(ctx, mm);
-    decomp::ReturnCdecl(ctx);
-}
-
 // MovieVid_ReadCodedBlockPattern (ecx the decoder): eax the value, ecx the count of missing bits, edx the length
 DECOMP_FUNC(000CEB80) {
     const uint32_t d = ctx.ecx;

@@ -854,12 +854,6 @@ DECOMP_FUNC(0028A510) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the cent in esi (ebx and edi are handed on to CG_EntityPreEvent)
-DECOMP_FUNC(0028A9E0) {
-    decomp::CG_CheckEntityPreEvents(ctx.esi, ctx.ebx, ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the flags in eax, the old flags in edx, the old player state's events in ecx, the new one's in edi
 DECOMP_FUNC(0028A440) {
     decomp::CG_CheckPlayerstateEvents(ctx.eax, ctx.edx, ctx.ecx, ctx.edi);
