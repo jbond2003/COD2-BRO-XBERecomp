@@ -17,3 +17,4 @@
 | FxArray16_Reserve (corrected: the same) | 0x29760 | src/decomp/effects/fx_load.cpp | autotest, AT_REAL=1, seed 2: 10 of 10 directions, 49 cases, 0 bad |
 | SaveSlot_InitAll (corrected: the buffer's pointer is read once for the copy) | 0x32D200 | src/decomp/ui/ui_menu.cpp | autotest, AT_REAL=1, seed 2: 3 of 4 directions, 42 cases, 0 bad |
 | SV_GetConfigstring (corrected: were an error to return, its eax is the index used next) | 0x2B8390 | src/decomp/server/sv.cpp | autotest, AT_REAL=1: 8 of 8 directions, 48 cases, 0 bad (before: 42 of 46 bad with the error stood in) |
+| cd*VertexIter_Clone (23), cd*_NewVertexIter (19), cd*_InitPixelShaders (9), cd*_InitVertexShaders (6) (exact to the register now: calls with the return addresses, every register as the original leaves it) | 0x47EA0 0x47ED0 .. 0x6E920, 0x1F0F0 0x1F1A0 0x29710 | src/decomp/renderer/shaders.cpp, ngl.cpp | autotest --strict: 57 functions, 76 of 76 directions, 0 bad, every register the same |

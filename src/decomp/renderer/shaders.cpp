@@ -1345,42 +1345,85 @@ void cdDebug_AddToList(uint32_t mesh_node, uint32_t section, uint32_t material) 
     nglListAddNode(node);
 }
 
-// a vertex iterator (12 bytes: its vtable, the mesh, a position) copied into new memory (`alloc`, the game's
-// operator new, one push deeper): first its base class's vtable, then its own. Returns the copy, 0 when out of memory
-uint32_t VertexIter_Clone(uint32_t iter, uint32_t alloc, uint32_t base_vtable, uint32_t vtable) {
-    uint32_t copy;
-    {
-        StackDepth push_esi(4);
-        copy = Call(alloc, {0xC});
+// The four families below are written to the register: `self` is the function's own address, from which the return
+// addresses of its calls follow.
+
+// a vertex iterator (12 bytes: its vtable, the mesh, a position; ecx) copied into new memory (`alloc`, the game's
+// operator new): first its base class's vtable, then its own. eax the copy, 0 when out of memory
+void VertexIter_Clone(X86Context& c, uint32_t self, uint32_t alloc, uint32_t base_vtable, uint32_t vtable) {
+    Push(c, c.esi);
+    Push(c, 0xC);
+    c.esi = c.ecx;
+    CallAt(c, alloc, self + 0xA);
+    c.esp += 4;
+    if (c.eax != 0) {
+        W32(c.eax, base_vtable);
+        W32(c.eax + 4, c.ecx = R32(c.esi + 4));
+        W32(c.eax + 8, c.edx = R32(c.esi + 8));
+        W32(c.eax, vtable);
     }
-    if (!copy) return 0;
-    at<uint32_t>(copy, 0) = base_vtable;
-    at<uint32_t>(copy, 4) = at<uint32_t>(iter, 4);
-    at<uint32_t>(copy, 8) = at<uint32_t>(iter, 8);
-    at<uint32_t>(copy, 0) = vtable;
-    return copy;
+    c.esi = Pop(c);
+    Ret(c);
 }
 
-// a shader class's new vertex iterator over a mesh: an iterator (vtable, mesh, 0) built in the game's frame
-// and copied by its vtable's +4 (Clone, ecx the iterator), the copy stored at `out`. Returns `out`. The position
+// a shader class's new vertex iterator over a mesh (ecx): an iterator (vtable, mesh, 0) built on the stack and copied
+// by its vtable's +4 (Clone, ecx the iterator), the copy stored at the argument, which eax returns. The position
 // material's vertex writer has the two swapped (vtable, 0, mesh): `mesh_at` 8
-uint32_t Shader_NewVertexIter(uint32_t out, uint32_t mesh, uint32_t vtable, uint32_t mesh_at = 4) {
-    const uint32_t iter = t_ctx->esp - 0xC;  // the game's sub esp, 0xc
-    at<uint32_t>(iter, mesh_at) = mesh;
-    at<uint32_t>(iter, 12 - mesh_at) = 0;
-    at<uint32_t>(iter, 0) = vtable;
-    StackDepth frame(0xC);
-    at<uint32_t>(out, 0) = CallRegs(title_global<uint32_t>(vtable + 4), {{&X86Context::ecx, iter}}, {});
-    return out;
+void Shader_NewVertexIter(X86Context& c, uint32_t self, uint32_t vtable, uint32_t mesh_at = 4) {
+    c.esp -= 0xC;
+    W32(c.esp + mesh_at, c.ecx);
+    c.ecx = c.esp;
+    W32(c.esp + 12 - mesh_at, 0);
+    W32(c.esp, vtable);
+    CallAt(c, R32(vtable + 4), self + 0x1F);
+    c.ecx = R32(c.esp + 0x10);
+    W32(c.ecx, c.eax);
+    c.eax = c.ecx;
+    c.esp += 0xC;
+    Ret(c, 4);
 }
 
-// a class's shaders made from its programs: `count` pixel shaders (4 bytes each), or vertex shaders (8 bytes each,
-// with the vertex declaration)
-void Shader_InitPixelShaders(uint32_t shaders, uint32_t programs, uint32_t count) {
-    for (uint32_t i = 0; i < count; i++) nglPixelShader_Init(shaders + i * 4, at<uint32_t>(programs, i * 4));
+// a class's shaders made from its programs (cdecl): `count` pixel shaders (4 bytes each), or vertex shaders (8 bytes
+// each, with the vertex declaration, the argument)
+void Shader_InitPixelShaders(X86Context& c, uint32_t self, uint32_t shaders, uint32_t programs, uint32_t count) {
+    Push(c, c.esi);
+    Push(c, c.edi);
+    c.esi = 0;
+    c.edi = count;
+    do {
+        Push(c, c.eax = R32(c.esi + programs));
+        Push(c, c.ecx = c.esi + shaders);
+        CallAt(c, 0x00076210, self + 0x23);  // nglPixelShader_Init
+        c.esp += 8;
+        c.esi += 4;
+    } while (--c.edi != 0);
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    Ret(c);
 }
-void Shader_InitVertexShaders(uint32_t shaders, uint32_t programs, uint32_t count, uint32_t declaration) {
-    for (uint32_t i = 0; i < count; i++) nglVertexShader_Init(shaders + i * 8, declaration, at<uint32_t>(programs, i * 4));
+void Shader_InitVertexShaders(X86Context& c, uint32_t self, uint32_t shaders, uint32_t programs, uint32_t count) {
+    Push(c, c.ebx);
+    Push(c, c.ebp);
+    c.ebp = R32(c.esp + 0xC);
+    Push(c, c.esi);
+    Push(c, c.edi);
+    c.esi = programs;
+    c.edi = shaders;
+    c.ebx = count;
+    do {
+        Push(c, c.eax = R32(c.esi));
+        Push(c, c.ebp);
+        Push(c, c.edi);
+        CallAt(c, 0x000761F0, self + 0x21);  // nglVertexShader_Init
+        c.esp += 0xC;
+        c.esi += 4;
+        c.edi += 8;
+    } while (--c.ebx != 0);
+    c.edi = Pop(c);
+    c.esi = Pop(c);
+    c.ebp = Pop(c);
+    c.ebx = Pop(c);
+    Ret(c);
 }
 }  // namespace
 
@@ -1724,244 +1767,168 @@ DECOMP_FUNC(00055330) {  // cdSky_AddToList
     ctx.esp += 4 + 0xC;
 }
 DECOMP_FUNC(00047ED0) {  // cdGunSightVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B444C, 0x007B4430);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x00047ED0, 0x00042C10, 0x007B444C, 0x007B4430);
 }
 DECOMP_FUNC(00048630) {  // cdGunVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B4724, 0x007B4708);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x00048630, 0x00042C10, 0x007B4724, 0x007B4708);
 }
 DECOMP_FUNC(00049220) {  // cdGlassVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B49F4, 0x007B49D8);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x00049220, 0x00042C10, 0x007B49F4, 0x007B49D8);
 }
 DECOMP_FUNC(0004A990) {  // cdSimpleAlphaVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B4CDC, 0x007B4CC0);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x0004A990, 0x00042C10, 0x007B4CDC, 0x007B4CC0);
 }
 DECOMP_FUNC(0004B110) {  // cdPropellerVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B4FB8, 0x007B4F9C);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x0004B110, 0x00042C10, 0x007B4FB8, 0x007B4F9C);
 }
 DECOMP_FUNC(0004B8D0) {  // cdDecalVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B5284, 0x007B5268);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x0004B8D0, 0x00042C10, 0x007B5284, 0x007B5268);
 }
 DECOMP_FUNC(0004C010) {  // cdCharVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B554C, 0x007B5530);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x0004C010, 0x00042C10, 0x007B554C, 0x007B5530);
 }
 DECOMP_FUNC(0004C780) {  // cdPrelitVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B5828, 0x007B580C);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x0004C780, 0x00042C10, 0x007B5828, 0x007B580C);
 }
 DECOMP_FUNC(0004D110) {  // cdAirplaneMetalVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B5AFC, 0x007B5AE0);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x0004D110, 0x00042C10, 0x007B5AFC, 0x007B5AE0);
 }
 DECOMP_FUNC(0004D910) {  // cdSimpleUVAnimVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B5DDC, 0x007B5DC0);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x0004D910, 0x00042C10, 0x007B5DDC, 0x007B5DC0);
 }
 DECOMP_FUNC(0004E000) {  // cdSimplePrelitVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B60BC, 0x007B60A0);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x0004E000, 0x00042C10, 0x007B60BC, 0x007B60A0);
 }
 DECOMP_FUNC(0004E760) {  // cdSimpleVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B6398, 0x007B637C);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x0004E760, 0x00042C10, 0x007B6398, 0x007B637C);
 }
 DECOMP_FUNC(0004EBB0) {  // cdRiverVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B66C0, 0x007B66A4);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x0004EBB0, 0x00042C10, 0x007B66C0, 0x007B66A4);
 }
 DECOMP_FUNC(00050D80) {  // cdOceanVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B6960, 0x007B6944);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x00050D80, 0x00042C10, 0x007B6960, 0x007B6944);
 }
 DECOMP_FUNC(000515A0) {  // cdWaterVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B6C34, 0x007B6C18);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x000515A0, 0x00042C10, 0x007B6C34, 0x007B6C18);
 }
 DECOMP_FUNC(000527E0) {  // cdWorldBlendVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B6F0C, 0x007B6EF0);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x000527E0, 0x00042C10, 0x007B6F0C, 0x007B6EF0);
 }
 DECOMP_FUNC(00052ED0) {  // cdWorldVertexLitVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B7200, 0x007B71E4);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x00052ED0, 0x00042C10, 0x007B7200, 0x007B71E4);
 }
 DECOMP_FUNC(00054050) {  // cdWorldVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B74D4, 0x007B74B8);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x00054050, 0x00042C10, 0x007B74D4, 0x007B74B8);
 }
 DECOMP_FUNC(00054730) {  // cdBackgroundVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B77AC, 0x007B7790);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x00054730, 0x00042C10, 0x007B77AC, 0x007B7790);
 }
 DECOMP_FUNC(00055400) {  // cdSkyVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x007B7A88, 0x007B7A6C);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x00055400, 0x00042C10, 0x007B7A88, 0x007B7A6C);
 }
 DECOMP_FUNC(0006E920) {  // nglDebugMeshVertexIter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00011040, 0x007BE7C0, 0x007BE7D8);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x0006E920, 0x00011040, 0x007BE7C0, 0x007BE7D8);
 }
 DECOMP_FUNC(00047EA0) {  // cdGunSight_NewVertexIter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B4430);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x00047EA0, 0x007B4430);
 }
 DECOMP_FUNC(00048600) {  // cdGun_NewVertexIter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B4708);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x00048600, 0x007B4708);
 }
 DECOMP_FUNC(000491F0) {  // cdGlass_NewVertexIter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B49D8);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x000491F0, 0x007B49D8);
 }
 DECOMP_FUNC(0004A960) {  // cdSimpleAlpha_NewVertexIter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B4CC0);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x0004A960, 0x007B4CC0);
 }
 DECOMP_FUNC(0004B0E0) {  // cdPropeller_NewVertexIter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B4F9C);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x0004B0E0, 0x007B4F9C);
 }
 DECOMP_FUNC(0004B8A0) {  // cdDecal_NewVertexIter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B5268);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x0004B8A0, 0x007B5268);
 }
 DECOMP_FUNC(0004BFE0) {  // cdChar_NewVertexIter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B5530);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x0004BFE0, 0x007B5530);
 }
 DECOMP_FUNC(0004C750) {  // cdPrelit_NewVertexIter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B580C);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x0004C750, 0x007B580C);
 }
 DECOMP_FUNC(0004D0E0) {  // cdAirplaneMetal_NewVertexIter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B5AE0);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x0004D0E0, 0x007B5AE0);
 }
 DECOMP_FUNC(0004D8E0) {  // cdSimpleUVAnim_NewVertexIter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B5DC0);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x0004D8E0, 0x007B5DC0);
 }
 DECOMP_FUNC(0004DFD0) {  // cdSimplePrelit_NewVertexIter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B60A0);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x0004DFD0, 0x007B60A0);
 }
 DECOMP_FUNC(0004E730) {  // cdSimple_NewVertexIter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B637C);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x0004E730, 0x007B637C);
 }
 DECOMP_FUNC(0004EB80) {  // cdRiver_NewVertexIter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B66A4);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x0004EB80, 0x007B66A4);
 }
 DECOMP_FUNC(00051570) {  // cdWater_NewVertexIter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B6C18);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x00051570, 0x007B6C18);
 }
 DECOMP_FUNC(000527B0) {  // cdWorldBlend_NewVertexIter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B6EF0);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x000527B0, 0x007B6EF0);
 }
 DECOMP_FUNC(00052EA0) {  // cdWorldVertexLit_NewVertexIter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B71E4);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x00052EA0, 0x007B71E4);
 }
 DECOMP_FUNC(00054020) {  // cdWorld_NewVertexIter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B74B8);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x00054020, 0x007B74B8);
 }
 DECOMP_FUNC(00054700) {  // cdBackground_NewVertexIter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x007B7790);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x00054700, 0x007B7790);
 }
 
-// the classes' shader tables filled from their program tables (cdecl; the vertex ones take the declaration);
-// eax and ecx (and edx) as the last nglPixelShader_Init or nglVertexShader_Init leaves them
+// the classes' shader tables filled from their program tables
 DECOMP_FUNC(00049060) {  // cdGlass_InitVertexShaders
-    const uint32_t declaration = decomp::Arg(ctx, 0);
-    decomp::Shader_InitVertexShaders(0x00901FD8, 0x0089A6DC, 4, declaration);
-    ctx.eax = 0x00901FF0, ctx.ecx = decomp::title_global<uint32_t>(0x0089A6E8), ctx.edx = declaration;
-    decomp::ReturnCdecl(ctx);
+    decomp::Shader_InitVertexShaders(ctx, 0x00049060, 0x00901FD8, 0x0089A6DC, 4);
 }
 DECOMP_FUNC(000490A0) {  // cdGlass_InitPixelShaders
-    decomp::Shader_InitPixelShaders(0x00901FD0, 0x0089A8D0, 2);
-    ctx.eax = decomp::title_global<uint32_t>(0x0089A8D4), ctx.ecx = 0x00901FD4;
-    decomp::ReturnCdecl(ctx);
+    decomp::Shader_InitPixelShaders(ctx, 0x000490A0, 0x00901FD0, 0x0089A8D0, 2);
 }
 DECOMP_FUNC(0004A8A0) {  // cdSimpleAlpha_InitVertexShaders
-    const uint32_t declaration = decomp::Arg(ctx, 0);
-    decomp::Shader_InitVertexShaders(0x00902000, 0x0089ABDC, 2, declaration);
-    ctx.eax = 0x00902008, ctx.ecx = decomp::title_global<uint32_t>(0x0089ABE0), ctx.edx = declaration;
-    decomp::ReturnCdecl(ctx);
+    decomp::Shader_InitVertexShaders(ctx, 0x0004A8A0, 0x00902000, 0x0089ABDC, 2);
 }
 DECOMP_FUNC(0004A8E0) {  // cdSimpleAlpha_InitPixelShaders
-    decomp::Shader_InitPixelShaders(0x00902010, 0x0089ADC8, 2);
-    ctx.eax = decomp::title_global<uint32_t>(0x0089ADCC), ctx.ecx = 0x00902014;
-    decomp::ReturnCdecl(ctx);
+    decomp::Shader_InitPixelShaders(ctx, 0x0004A8E0, 0x00902010, 0x0089ADC8, 2);
 }
 DECOMP_FUNC(0004A910) {  // cdSimpleAlpha_InitPixelShaders2
-    decomp::Shader_InitPixelShaders(0x00902018, 0x0089AFB0, 2);
-    ctx.eax = decomp::title_global<uint32_t>(0x0089AFB4), ctx.ecx = 0x0090201C;
-    decomp::ReturnCdecl(ctx);
+    decomp::Shader_InitPixelShaders(ctx, 0x0004A910, 0x00902018, 0x0089AFB0, 2);
 }
 DECOMP_FUNC(0004E7C0) {  // cdRiver_InitPixelShaders
-    decomp::Shader_InitPixelShaders(0x009020C8, 0x0089D8F8, 8);
-    ctx.eax = decomp::title_global<uint32_t>(0x0089D914), ctx.ecx = 0x009020E4;
-    decomp::ReturnCdecl(ctx);
+    decomp::Shader_InitPixelShaders(ctx, 0x0004E7C0, 0x009020C8, 0x0089D8F8, 8);
 }
 DECOMP_FUNC(000508E0) {  // cdOcean_InitPixelShaders
-    decomp::Shader_InitPixelShaders(0x009020F4, 0x0089E588, 8);
-    ctx.eax = decomp::title_global<uint32_t>(0x0089E5A4), ctx.ecx = 0x00902110;
-    decomp::ReturnCdecl(ctx);
+    decomp::Shader_InitPixelShaders(ctx, 0x000508E0, 0x009020F4, 0x0089E588, 8);
 }
 DECOMP_FUNC(00052600) {  // cdWorldBlend_InitVertexShaders
-    const uint32_t declaration = decomp::Arg(ctx, 0);
-    decomp::Shader_InitVertexShaders(0x009021B4, 0x0089EC3C, 2, declaration);
-    ctx.eax = 0x009021BC, ctx.ecx = decomp::title_global<uint32_t>(0x0089EC40), ctx.edx = declaration;
-    decomp::ReturnCdecl(ctx);
+    decomp::Shader_InitVertexShaders(ctx, 0x00052600, 0x009021B4, 0x0089EC3C, 2);
 }
 DECOMP_FUNC(00052640) {  // cdWorldBlend_InitVertexShaders2
-    const uint32_t declaration = decomp::Arg(ctx, 0);
-    decomp::Shader_InitVertexShaders(0x009021C4, 0x0089F084, 2, declaration);
-    ctx.eax = 0x009021CC, ctx.ecx = decomp::title_global<uint32_t>(0x0089F088), ctx.edx = declaration;
-    decomp::ReturnCdecl(ctx);
+    decomp::Shader_InitVertexShaders(ctx, 0x00052640, 0x009021C4, 0x0089F084, 2);
 }
 DECOMP_FUNC(00052680) {  // cdWorldBlend_InitPixelShaders
-    decomp::Shader_InitPixelShaders(0x009021D4, 0x0089F450, 4);
-    ctx.eax = decomp::title_global<uint32_t>(0x0089F45C), ctx.ecx = 0x009021E0;
-    decomp::ReturnCdecl(ctx);
+    decomp::Shader_InitPixelShaders(ctx, 0x00052680, 0x009021D4, 0x0089F450, 4);
 }
 DECOMP_FUNC(000526B0) {  // cdWorldBlend_InitPixelShaders2
-    decomp::Shader_InitPixelShaders(0x009021E4, 0x0089F640, 2);
-    ctx.eax = decomp::title_global<uint32_t>(0x0089F644), ctx.ecx = 0x009021E8;
-    decomp::ReturnCdecl(ctx);
+    decomp::Shader_InitPixelShaders(ctx, 0x000526B0, 0x009021E4, 0x0089F640, 2);
 }
 DECOMP_FUNC(00053F20) {  // cdWorld_InitVertexShaders
-    const uint32_t declaration = decomp::Arg(ctx, 0);
-    decomp::Shader_InitVertexShaders(0x00902208, 0x0089FC4C, 2, declaration);
-    ctx.eax = 0x00902210, ctx.ecx = decomp::title_global<uint32_t>(0x0089FC50), ctx.edx = declaration;
-    decomp::ReturnCdecl(ctx);
+    decomp::Shader_InitVertexShaders(ctx, 0x00053F20, 0x00902208, 0x0089FC4C, 2);
 }
 DECOMP_FUNC(00053F60) {  // cdWorld_InitVertexShaders2
-    const uint32_t declaration = decomp::Arg(ctx, 0);
-    decomp::Shader_InitVertexShaders(0x0090221C, 0x008A0094, 2, declaration);
-    ctx.eax = 0x00902224, ctx.ecx = decomp::title_global<uint32_t>(0x008A0098), ctx.edx = declaration;
-    decomp::ReturnCdecl(ctx);
+    decomp::Shader_InitVertexShaders(ctx, 0x00053F60, 0x0090221C, 0x008A0094, 2);
 }
 DECOMP_FUNC(00053FA0) {  // cdWorld_InitPixelShaders
-    decomp::Shader_InitPixelShaders(0x0090222C, 0x008A0460, 4);
-    ctx.eax = decomp::title_global<uint32_t>(0x008A046C), ctx.ecx = 0x00902238;
-    decomp::ReturnCdecl(ctx);
+    decomp::Shader_InitPixelShaders(ctx, 0x00053FA0, 0x0090222C, 0x008A0460, 4);
 }
 DECOMP_FUNC(00053FD0) {  // cdWorld_InitPixelShaders2
-    decomp::Shader_InitPixelShaders(0x0090223C, 0x008A0650, 2);
-    ctx.eax = decomp::title_global<uint32_t>(0x008A0654), ctx.ecx = 0x00902240;
-    decomp::ReturnCdecl(ctx);
+    decomp::Shader_InitPixelShaders(ctx, 0x00053FD0, 0x0090223C, 0x008A0650, 2);
 }
 namespace decomp {
 

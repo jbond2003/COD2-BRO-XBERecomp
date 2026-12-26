@@ -7222,8 +7222,8 @@ uint32_t PushDrawNode(uint32_t node, uint32_t list, uint32_t count);
 uint32_t PushOpaque(uint32_t node);
 uint32_t PushTranslucent(uint32_t node);
 void nglListAddNode(uint32_t node);
-uint32_t VertexIter_Clone(uint32_t iter, uint32_t alloc, uint32_t base_vtable, uint32_t vtable);
-uint32_t Shader_NewVertexIter(uint32_t out, uint32_t mesh, uint32_t vtable, uint32_t mesh_at = 4);
+void VertexIter_Clone(X86Context& c, uint32_t self, uint32_t alloc, uint32_t base_vtable, uint32_t vtable);
+void Shader_NewVertexIter(X86Context& c, uint32_t self, uint32_t vtable, uint32_t mesh_at = 4);
 }  // namespace
 DECOMP_FUNC(00069B00) {  // nglEmpty_GetName
     ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007BDF78);
@@ -7238,18 +7238,15 @@ DECOMP_FUNC(00046CD0) {
 
 // the vertex iterators' copies: ecx the iterator; eax the copy (0 when out of memory)
 DECOMP_FUNC(0001F1A0) {  // nglVertexWriter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x00832790, 0x0083273C);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x0001F1A0, 0x00042C10, 0x00832790, 0x0083273C);
 }
 DECOMP_FUNC(00029710) {  // nglPolyVertexWriter_Clone
-    ctx.eax = decomp::VertexIter_Clone(ctx.ecx, 0x00042C10, 0x0083BE58, 0x0083BE3C);
-    decomp::ReturnCdecl(ctx);
+    decomp::VertexIter_Clone(ctx, 0x00029710, 0x00042C10, 0x0083BE58, 0x0083BE3C);
 }
 
 // the classes' new vertex iterators: ecx the mesh, the iterator pointer's address on the stack (ret 4); eax that address
 DECOMP_FUNC(0001F0F0) {  // nglPosMaterial_CreateVertexWriter
-    ctx.eax = decomp::Shader_NewVertexIter(decomp::Arg(ctx, 0), ctx.ecx, 0x0083273C, 8);
-    ctx.esp += 4 + 4;
+    decomp::Shader_NewVertexIter(ctx, 0x0001F0F0, 0x0083273C, 8);
 }
 
 // ---- from stream.cpp ----
