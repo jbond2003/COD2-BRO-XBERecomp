@@ -73,22 +73,6 @@ struct BonusLayout {
     uint32_t alpha, none, words, bytes, words2;  // words2: a second word table (0 for none)
 };
 
-uint32_t BonusMenu_Construct(uint32_t self, uint32_t owner, const BonusLayout& l) {
-    MenuInit(self, owner, l.count);
-    at<uint32_t>(self, 0) = l.vtable;
-    at<uint8_t>(self, 0x33) = 5;
-    Zero32(self, l.zero32);
-    at<float>(self, l.alpha) = g(0x0083EB20);
-    Zero8(self, l.zero8);
-    at<uint32_t>(self, l.none) = 0xFFFFFFFF;
-    for (int32_t i = 0; i < l.count; i++) {
-        at<uint32_t>(self, l.words + uint32_t(i) * 4) = 0;
-        at<uint8_t>(self, l.bytes + uint32_t(i)) = 0;
-        if (l.words2) at<uint32_t>(self, l.words2 + uint32_t(i) * 4) = 0;
-    }
-    SetXmm0(g(0x0083EB20));
-    return self;
-}
 }  // namespace
 namespace {
 
@@ -98,19 +82,6 @@ const decomp::BonusLayout kBonusVehicles{0x00829AB8, 6, {0x34, 0x38, 0x3C, 0x44,
 const decomp::BonusLayout kBonusWeapons{0x00828868, 10, {0x34, 0x38, 0x3C, 0x44, 0x40, 0xB4, 0xB8}, {0x4C, 0xAC}, 0x48, 0xB0, 0x50, 0x78, 0x84};
 const decomp::BonusLayout kBonusMaterials{0x0082A708, 6, {0x34, 0x38, 0x68, 0x6C, 0x70, 0x74, 0x80, 0x84, 0x78, 0x7C, 0x8C, 0x90}, {0x3C, 0x44}, 0x40, 0x88, 0x48, 0x60, 0};
 }  // namespace
-#define MENU_CTOR(addr, call)                 \
-    DECOMP_FUNC(addr) {                       \
-        const uint32_t self = ctx.ecx;        \
-        const uint32_t owner = ctx.eax;       \
-        ctx.eax = (call);                     \
-        (void)self, (void)owner;              \
-        decomp::ReturnCdecl(ctx);             \
-    }
-MENU_CTOR(00330AB0, decomp::BonusMenu_Construct(self, owner, kBonusConcepts))
-MENU_CTOR(00330D60, decomp::BonusMenu_Construct(self, owner, kBonusCharacters))
-MENU_CTOR(00330BB0, decomp::BonusMenu_Construct(self, owner, kBonusVehicles))
-MENU_CTOR(00330C40, decomp::BonusMenu_Construct(self, owner, kBonusWeapons))
-MENU_CTOR(00330DE0, decomp::BonusMenu_Construct(self, owner, kBonusMaterials))
 
 // ---- from fe_dialogs.cpp ----
 // The front end's message dialogs, decompiled: the save, load, format and delete messages of the profile and
@@ -282,22 +253,6 @@ uint32_t SetHelpOffset(uint32_t menu, uint32_t x, uint32_t eax) {
     return MethodEdx_fe_input(at<uint32_t>(menu, 0x38), 0x70, eax, {x, 0});
 }
 
-// back out of the screen: the game's jmp to the screen manager's (+8) close (vtable +0x0c) with the argument slot
-// rewritten to 8, run at the caller's own depth
-uint32_t CloseScreen(uint32_t menu, uint32_t eax, bool vtable_in_eax) {
-    X86Context& c = *t_ctx;
-    const uint32_t mgr = at<uint32_t>(menu, 8);
-    const uint32_t vtable = at<uint32_t>(mgr, 0);
-    if (vtable_in_eax) eax = vtable;
-    const uint32_t return_slot = kernel::R32(c.esp);  // the call below puts its own return address there
-    kernel::W32(c.esp + 4, 8);
-    c.esp += 8;
-    eax = CallRegs(at<uint32_t>(vtable, 0x0C), {{kEcx, mgr}, {kEax, eax}, {&X86Context::edx, vtable}}, {8});
-    c.esp -= 8;
-    kernel::W32(c.esp, return_slot);
-    return eax;
-}
-
 // the item before or after (vtable +0xb0 / +0xb4); when the selection moved, the picture loaded by load (eax the menu)
 uint32_t MoveThenLoad(uint32_t menu, uint32_t slot, uint32_t load) {
     Pushed esi(t_ctx->esi);
@@ -305,46 +260,6 @@ uint32_t MoveThenLoad(uint32_t menu, uint32_t slot, uint32_t load) {
     const int32_t old = Selected(menu);
     uint32_t eax = Method_fe_input(menu, slot);
     if (Selected(menu) != old) eax = Helper(load, menu);
-    return eax;
-}
-
-// the bonus vehicles or weapons stepped left (dir 2) or right (dir 1) unless a picture is shown (the flag): the item's
-// value stepped, its category label and the picture refreshed
-uint32_t BonusVehiclesMenu_Step(uint32_t menu, uint32_t dir, uint32_t eax) {
-    Pushed esi(t_ctx->esi);
-    eax = WithAl(eax, at<uint8_t>(menu, 0x88));
-    if (eax & 0xFF) return eax;
-    Pushed edi(t_ctx->edi);
-    eax = CallRegs(0x0031BC50, {{kEax, menu}, {kEsi, menu}, {kEdi, dir}}, {});
-    eax = CallRegs(0x0031C0E0, {{kEax, eax}, {kEsi, menu}, {kEdi, dir}}, {menu});
-    return CallRegs(0x0031BF70, {{kEax, menu}, {kEsi, menu}, {kEdi, dir}}, {});  // FE_BonusVehicleLoadImage
-}
-
-// the weapons' three helpers after a change: the value stepped (0x31c870, edi the direction or 0), the category
-// labels (0x31ceb0, edi the menu) and the picture (FE_BonusWeaponLoadImage)
-uint32_t BonusWeaponsMenu_Refresh(uint32_t menu, uint32_t dir) {
-    uint32_t eax = CallRegs(0x0031C870, {{kEax, menu}, {kEsi, menu}, {kEdi, dir}}, {});
-    eax = CallRegs(0x0031CEB0, {{kEax, eax}, {kEsi, menu}, {kEdi, menu}}, {});
-    return CallRegs(0x0031CD50, {{kEax, menu}, {kEsi, menu}, {kEdi, menu}}, {});
-}
-
-uint32_t BonusWeaponsMenu_Step(uint32_t menu, uint32_t dir, uint32_t eax) {
-    Pushed esi(t_ctx->esi);
-    eax = WithAl(eax, at<uint8_t>(menu, 0xAC));
-    if (eax & 0xFF) return eax;
-    Pushed edi(t_ctx->edi);
-    return BonusWeaponsMenu_Refresh(menu, dir);
-}
-
-// the weapons list moved up or down unless a picture is shown; a change refreshes it (direction 0)
-uint32_t BonusWeaponsMenu_Move(uint32_t menu, uint32_t slot, uint32_t eax) {
-    Pushed esi(t_ctx->esi);
-    eax = WithAl(eax, at<uint8_t>(menu, 0xAC));
-    if (eax & 0xFF) return eax;
-    Pushed edi(t_ctx->edi);
-    const int32_t old = Selected(menu);
-    eax = Method_fe_input(menu, slot);
-    if (Selected(menu) != old) eax = BonusWeaponsMenu_Refresh(menu, 0);
     return eax;
 }
 
@@ -358,248 +273,9 @@ uint32_t BonusMenu_ShowPicture(uint32_t menu, uint32_t flag, bool offset, uint32
     return Helper(load, menu);
 }
 
-// B on a bonus screen: with a picture shown, the help bar's text back (its offset back to 0 when offset), the flag
-// cleared, the picture dropped by release (the menu in esi) and loaded again by load; else the screen closed
-uint32_t BonusMenu_Back(uint32_t menu, uint32_t flag, bool offset, uint32_t (*release)(uint32_t), uint32_t load,
-                        uint32_t eax) {
-    {
-        Pushed esi(t_ctx->esi);
-        eax = WithAl(eax, at<uint8_t>(menu, flag));
-        if (eax & 0xFF) {
-            eax = SetHelp(menu, kHelpBack);
-            if (offset) SetHelpOffset(menu, 0, eax);
-            at<uint8_t>(menu, flag) = 0;
-            release(menu);
-            return Helper(load, menu);
-        }
-    }
-    return CloseScreen(menu, eax, offset);
-}
-
 }  // namespace
 
-// the bonus vehicles' picture dropped (texture +0x94 cleared, file +0x8c, buffer +0x90)
-uint32_t FE_BonusVehicleReleaseImage(uint32_t menu) {
-    Pushed edi(t_ctx->edi);
-    return ReleaseImage(menu, 0x94, 0x8C, 0x90, true);
-}
-
-// the bonus concepts' picture dropped (texture +0xcc cleared, file +0xc4, buffer +0xc8)
-uint32_t FE_BonusConceptReleaseImage(uint32_t menu) {
-    Pushed edi(t_ctx->edi);
-    return ReleaseImage(menu, 0xCC, 0xC4, 0xC8, true);
-}
-
-// the bonus weapons' picture dropped (texture +0xb8 cleared, file +0xb0, buffer +0xb4)
-uint32_t FE_BonusWeaponReleaseImage(uint32_t menu) {
-    Pushed edi(t_ctx->edi);
-    return ReleaseImage(menu, 0xB8, 0xB0, 0xB4, true);
-}
-uint32_t FE_BonusMainReleaseImage(uint32_t menu);
-
-// the bonus materials' list moved, the picture loaded again (FE_BonusMainLoadImage) when it changed
-uint32_t BonusMaterialsMenu_OnUp(uint32_t menu) { return MoveThenLoad(menu, 0xB0, 0x0031D9D0); }
-uint32_t BonusMaterialsMenu_OnDown(uint32_t menu) { return MoveThenLoad(menu, 0xB4, 0x0031D9D0); }
-
-// the materials' second row (+0x22 == 1) pages back through the movies (+0x7c), refreshed and loaded again
-uint32_t BonusMaterialsMenu_OnLeft(uint32_t menu, uint32_t eax) {
-    Pushed esi(t_ctx->esi);
-    if (at<int16_t>(menu, 0x22) != 1) return eax;
-    eax = at<uint32_t>(menu, 0x7C);
-    if (int32_t(eax) <= 0) return eax;
-    at<uint32_t>(menu, 0x7C) = eax - 1;
-    Method_fe_input(menu, 0x10);
-    return Helper(0x0031D9D0, menu);
-}
-
-// ... and forward, below the count (+0x78): the pages looked at counted, +0x61 whether more are left to see
-uint32_t BonusMaterialsMenu_OnRight(uint32_t menu, uint32_t eax) {
-    Pushed esi(t_ctx->esi);
-    if (at<int16_t>(menu, 0x22) != 1) return eax;
-    eax = at<uint32_t>(menu, 0x7C) + 1;
-    if (int32_t(eax) >= int32_t(at<uint32_t>(menu, 0x78))) return eax;
-    at<uint32_t>(menu, 0x7C) = eax;
-    Method_fe_input(menu, 0x10);
-    Helper(0x0031D9D0, menu);
-    uint32_t seen = title_global<uint32_t>(kMaterialsSeen);
-    eax = at<uint32_t>(menu, 0x7C);
-    if (Wrap(seen - 1) < int32_t(eax)) {
-        seen = eax + 1;
-        title_global<uint32_t>(kMaterialsSeen) = seen;
-    }
-    const uint8_t more = seen != at<uint32_t>(menu, 0x78);
-    at<uint8_t>(menu, 0x61) = more;
-    return WithAl(eax, more);
-}
-
-// leaving the bonus materials: their picture dropped
-uint32_t BonusMaterialsMenu_OnLeave(uint32_t menu) {
-    Pushed esi(t_ctx->esi);
-    return FE_BonusMainReleaseImage(menu);
-}
-
-// the bonus characters' list moved, the picture loaded again (FE_BonusCharacterLoadImage) when it changed; moving down
-// counts the characters looked at and marks the seen ones (0x31d6b0, edi the menu)
-uint32_t BonusCharactersMenu_OnUp(uint32_t menu) { return MoveThenLoad(menu, 0xB0, 0x0031D5B0); }
-
-uint32_t BonusCharactersMenu_OnDown(uint32_t menu) {
-    Pushed esi(t_ctx->esi);
-    Pushed edi(t_ctx->edi);
-    const int32_t old = Selected(menu);
-    uint32_t eax = Method_fe_input(menu, 0xB4);
-    eax = uint32_t(Selected(menu));
-    if (int32_t(eax) == old) return eax;
-    const uint32_t seen = title_global<uint32_t>(kCharactersSeen);
-    eax += 1;
-    if (int32_t(seen) < int32_t(eax)) title_global<uint32_t>(kCharactersSeen) = eax;
-    eax = CallRegs(0x0031D6B0, {{kEax, eax}, {kEcx, seen}, {kEsi, uint32_t(old)}, {kEdi, menu}}, {});
-    return CallRegs(0x0031D5B0, {{kEax, menu}, {kEsi, uint32_t(old)}, {kEdi, menu}}, {});
-}
-
-// leaving the bonus characters: their picture dropped (texture +0x7c kept, file +0x74, buffer +0x78), the first item
-// selected
-uint32_t BonusCharactersMenu_OnLeave(uint32_t menu) {
-    Pushed esi(t_ctx->esi);
-    const uint32_t eax = ReleaseImage(menu, 0x7C, 0x74, 0x78, false);
-    (void)eax;
-    return Method_fe_input(menu, 0x88, {0, 1});
-}
-
-// the bonus vehicles stepped left (2) or right (1)
-uint32_t BonusVehiclesMenu_OnLeft(uint32_t menu, uint32_t eax) { return BonusVehiclesMenu_Step(menu, 2, eax); }
-uint32_t BonusVehiclesMenu_OnRight(uint32_t menu, uint32_t eax) { return BonusVehiclesMenu_Step(menu, 1, eax); }
-
-// A: the vehicle's picture shown (flag +0x88, FE_BonusVehicleLoadImage)
-uint32_t BonusVehiclesMenu_OnA(uint32_t menu) { return BonusMenu_ShowPicture(menu, 0x88, true, 0x0031BF70); }
-
-// B: the picture closed (FE_BonusVehicleReleaseImage, then loaded again) or the screen left
-uint32_t BonusVehiclesMenu_OnBack(uint32_t menu, uint32_t eax) {
-    return BonusMenu_Back(menu, 0x88, true, FE_BonusVehicleReleaseImage, 0x0031BF70, eax);
-}
-
-// leaving the bonus vehicles: the background fade (0x95f478, vtable +0x88) back to 1, the front end's help bar back
-// to its text, the picture dropped, the first item selected and an open picture closed
-uint32_t BonusVehiclesMenu_OnLeave(uint32_t menu) {
-    Pushed esi(t_ctx->esi);
-    uint32_t eax = Method_fe_input(title_global<uint32_t>(0x0095F478), 0x88, {0x3F800000});
-    eax = MethodEdx_fe_input(at<uint32_t>(title_global<uint32_t>(0x0095F8F8), 0x1C), 0x6C, eax, {0x0082CAA4});
-    FE_BonusVehicleReleaseImage(menu);
-    eax = Method_fe_input(menu, 0x88, {0, 1});
-    eax = WithAl(eax, at<uint8_t>(menu, 0x88));
-    if (!(eax & 0xFF)) return eax;
-    MethodEdx_fe_input(at<uint32_t>(menu, 0x38), 0x6C, eax, {kHelpBack});
-    Method_fe_input(at<uint32_t>(menu, 0x38), 0x70, {0, 0});
-    at<uint8_t>(menu, 0x88) = 0;
-    FE_BonusVehicleReleaseImage(menu);
-    return Helper(0x0031BF70, menu);
-}
-
-uint32_t BonusWeaponsMenu_OnLeft(uint32_t menu, uint32_t eax) { return BonusWeaponsMenu_Step(menu, 2, eax); }
-uint32_t BonusWeaponsMenu_OnRight(uint32_t menu, uint32_t eax) { return BonusWeaponsMenu_Step(menu, 1, eax); }
-uint32_t BonusWeaponsMenu_OnUp(uint32_t menu, uint32_t eax) { return BonusWeaponsMenu_Move(menu, 0xB0, eax); }
-uint32_t BonusWeaponsMenu_OnDown(uint32_t menu, uint32_t eax) { return BonusWeaponsMenu_Move(menu, 0xB4, eax); }
-
-// A: the weapon's picture shown (flag +0xac, FE_BonusWeaponLoadImage)
-uint32_t BonusWeaponsMenu_OnA(uint32_t menu) { return BonusMenu_ShowPicture(menu, 0xAC, false, 0x0031CD50); }
-
-// B: the picture closed or the screen left
-uint32_t BonusWeaponsMenu_OnBack(uint32_t menu, uint32_t eax) {
-    return BonusMenu_Back(menu, 0xAC, false, FE_BonusWeaponReleaseImage, 0x0031CD50, eax);
-}
-
-// leaving the bonus weapons: the picture dropped, the first item selected, an open picture closed
-uint32_t BonusWeaponsMenu_OnLeave(uint32_t menu) {
-    Pushed esi(t_ctx->esi);
-    FE_BonusWeaponReleaseImage(menu);
-    uint32_t eax = Method_fe_input(menu, 0x88, {0, 1});
-    eax = WithAl(eax, at<uint8_t>(menu, 0xAC));
-    if (!(eax & 0xFF)) return eax;
-    MethodEdx_fe_input(at<uint32_t>(menu, 0x38), 0x6C, eax, {kHelpBack});
-    at<uint8_t>(menu, 0xAC) = 0;
-    FE_BonusWeaponReleaseImage(menu);
-    return Helper(0x0031CD50, menu);
-}
-
-// the bonus concepts stepped right unless a picture is shown: the category's page counts (0x3129e0, eax 1), the
-// labels (0x312b40) and the picture (FE_BonusConceptLoadImage)
-uint32_t BonusConceptsMenu_OnRight(uint32_t menu, uint32_t eax) {
-    Pushed esi(t_ctx->esi);
-    eax = WithAl(eax, at<uint8_t>(menu, 0xC0));
-    if (eax & 0xFF) return eax;
-    eax = CallRegs(0x003129E0, {{kEax, 1}, {kEcx, menu}, {kEsi, menu}}, {menu});
-    CallRegs(0x00312B40, {{kEax, eax}, {kEsi, menu}}, {menu});
-    return Helper(0x0031B730, menu);
-}
-
-// ... left: the selected category's page (+0x8c, 13 of them) back by one, not below 1
-uint32_t BonusConceptsMenu_OnLeft(uint32_t menu, uint32_t eax) {
-    Pushed esi(t_ctx->esi);
-    eax = WithAl(eax, at<uint8_t>(menu, 0xC0));
-    if (eax & 0xFF) return eax;
-    uint32_t edx = 0;
-    for (int32_t i = 0; i < 13; i++) {
-        edx = uint32_t(Selected(menu));
-        if (i == int32_t(edx)) {
-            edx = at<uint32_t>(menu, 0x8C + i * 4);
-            if (int32_t(edx) > 1) at<uint32_t>(menu, 0x8C + i * 4) = --edx;
-        }
-    }
-    CallRegs(0x00312B40, {{kEax, menu + 0xC0}, {kEcx, 13}, {&X86Context::edx, edx}, {kEsi, menu}}, {menu});
-    return Helper(0x0031B730, menu);
-}
-
-// A: the concept's picture shown (flag +0xc0, FE_BonusConceptLoadImage)
-uint32_t BonusConceptsMenu_OnA(uint32_t menu) { return BonusMenu_ShowPicture(menu, 0xC0, true, 0x0031B730); }
-
-// B: the picture closed or the screen left
-uint32_t BonusConceptsMenu_OnBack(uint32_t menu, uint32_t eax) {
-    return BonusMenu_Back(menu, 0xC0, true, FE_BonusConceptReleaseImage, 0x0031B730, eax);
-}
-
-// leaving the bonus concepts: the picture dropped, the first item selected, an open picture closed
-uint32_t BonusConceptsMenu_OnLeave(uint32_t menu) {
-    Pushed esi(t_ctx->esi);
-    FE_BonusConceptReleaseImage(menu);
-    uint32_t eax = Method_fe_input(menu, 0x88, {0, 1});
-    eax = WithAl(eax, at<uint8_t>(menu, 0xC0));
-    if (!(eax & 0xFF)) return eax;
-    MethodEdx_fe_input(at<uint32_t>(menu, 0x38), 0x6C, eax, {kHelpBack});
-    Method_fe_input(at<uint32_t>(menu, 0x38), 0x70, {0, 0});
-    at<uint8_t>(menu, 0xC0) = 0;
-    FE_BonusConceptReleaseImage(menu);
-    return Helper(0x0031B730, menu);
-}
 }  // namespace
-#define FE_HANDLER(addr, call)       \
-    DECOMP_FUNC(addr) {              \
-        ctx.eax = decomp::call;      \
-        ctx.esp += 4 + 4;            \
-    }
-FE_HANDLER(0031DCE0, BonusMaterialsMenu_OnUp(ctx.ecx))
-FE_HANDLER(0031DCB0, BonusMaterialsMenu_OnDown(ctx.ecx))
-FE_HANDLER(0031DD60, BonusMaterialsMenu_OnLeft(ctx.ecx, ctx.eax))
-FE_HANDLER(0031DD10, BonusMaterialsMenu_OnRight(ctx.ecx, ctx.eax))
-FE_HANDLER(00312D50, BonusMaterialsMenu_OnLeave(ctx.ecx))
-FE_HANDLER(0031D730, BonusCharactersMenu_OnUp(ctx.ecx))
-FE_HANDLER(0031D6F0, BonusCharactersMenu_OnDown(ctx.ecx))
-FE_HANDLER(00312CF0, BonusCharactersMenu_OnLeave(ctx.ecx))
-FE_HANDLER(0031C290, BonusVehiclesMenu_OnLeft(ctx.ecx, ctx.eax))
-FE_HANDLER(0031C260, BonusVehiclesMenu_OnRight(ctx.ecx, ctx.eax))
-FE_HANDLER(000131C0, BonusVehiclesMenu_OnA(ctx.ecx))
-FE_HANDLER(00013170, BonusVehiclesMenu_OnBack(ctx.ecx, ctx.eax))
-FE_HANDLER(0031C7B0, BonusVehiclesMenu_OnLeave(ctx.ecx))
-FE_HANDLER(0031D060, BonusWeaponsMenu_OnLeft(ctx.ecx, ctx.eax))
-FE_HANDLER(0031D030, BonusWeaponsMenu_OnRight(ctx.ecx, ctx.eax))
-FE_HANDLER(0031D0D0, BonusWeaponsMenu_OnUp(ctx.ecx, ctx.eax))
-FE_HANDLER(0031D090, BonusWeaponsMenu_OnDown(ctx.ecx, ctx.eax))
-FE_HANDLER(00013120, BonusWeaponsMenu_OnA(ctx.ecx))
-FE_HANDLER(000130D0, BonusWeaponsMenu_OnBack(ctx.ecx, ctx.eax))
-FE_HANDLER(0031D520, BonusWeaponsMenu_OnLeave(ctx.ecx))
-FE_HANDLER(0031B960, BonusConceptsMenu_OnLeft(ctx.ecx, ctx.eax))
-FE_HANDLER(0031B930, BonusConceptsMenu_OnRight(ctx.ecx, ctx.eax))
-FE_HANDLER(00013250, BonusConceptsMenu_OnA(ctx.ecx))
-FE_HANDLER(00013200, BonusConceptsMenu_OnBack(ctx.ecx, ctx.eax))
-FE_HANDLER(0031BBC0, BonusConceptsMenu_OnLeave(ctx.ecx))
 
 namespace decomp {
 namespace {
@@ -607,65 +283,9 @@ namespace {
 constexpr uint32_t kConceptsSeen = 0x008DCED8;  // the concept pages looked at, one word per level (13)
 constexpr uint32_t kVehiclesSeen = 0x008DCEB8;  // the vehicle pages looked at, one word per category (6)
 
-// the bonus concepts moved up or down unless a picture is shown (+0xc0); a newly selected level starts at page 1
-// (+0x8c, one word per level), the pages looked at kept as the largest seen, the labels (0x312b40) and the picture
-// (FE_BonusConceptLoadImage) refreshed
-uint32_t BonusConceptsMenu_Move(uint32_t menu, uint32_t slot, uint32_t eax) {
-    Pushed esi(t_ctx->esi);
-    eax = WithAl(eax, at<uint8_t>(menu, 0xC0));
-    if (eax & 0xFF) return eax;
-    Pushed edi(t_ctx->edi);
-    const int32_t old = Selected(menu);
-    Method_fe_input(menu, slot);
-    const int32_t now = Selected(menu);
-    if (now == old) return uint32_t(now);
-    if (at<uint32_t>(menu, 0x8C + uint32_t(now) * 4) == 0) at<uint32_t>(menu, 0x8C + uint32_t(now) * 4) = 1;
-    uint32_t pages = 0;
-    for (uint32_t i = 0; i < 13; i++) {
-        pages = at<uint32_t>(menu, 0x8C + i * 4);
-        if (int32_t(title_global<uint32_t>(kConceptsSeen + i * 4)) < int32_t(pages))
-            title_global<uint32_t>(kConceptsSeen + i * 4) = pages;
-    }
-    CallRegs(0x00312B40,
-             {{kEax, kConceptsSeen + 13 * 4}, {kEcx, pages}, {&X86Context::edx, menu + 0x8C + 13 * 4}, {kEsi, menu},
-              {kEdi, uint32_t(old)}},
-             {menu});
-    return CallRegs(0x0031B730, {{kEax, menu}, {kEsi, menu}, {kEdi, uint32_t(old)}}, {});
-}
-
-// the bonus vehicles moved up or down unless a picture is shown (+0x88); a newly selected category starts at page 1
-// (+0x70, one word per category), the pages looked at kept as the largest seen (the game's order of the six words:
-// +0x70, +0x74, +0x80, +0x7c, +0x78, +0x84), the labels (0x31c0e0) and the picture (FE_BonusVehicleLoadImage)
-uint32_t BonusVehiclesMenu_Move(uint32_t menu, uint32_t slot, uint32_t eax) {
-    Pushed esi(t_ctx->esi);
-    eax = WithAl(eax, at<uint8_t>(menu, 0x88));
-    if (eax & 0xFF) return eax;
-    int32_t old, now;
-    {
-        Pushed edi(t_ctx->edi);
-        old = Selected(menu);
-        Method_fe_input(menu, slot);
-        now = Selected(menu);
-    }
-    if (now == old) return uint32_t(now);
-    const uint32_t count = at<uint32_t>(menu, 0x70 + uint32_t(now) * 4);
-    if (count == 0) at<uint32_t>(menu, 0x70 + uint32_t(now) * 4) = 1;
-    static constexpr uint32_t kOrder[6] = {0x70, 0x74, 0x80, 0x7C, 0x78, 0x84};
-    for (uint32_t i = 0; i < 6; i++) {
-        eax = at<uint32_t>(menu, kOrder[i]);
-        if (int32_t(title_global<uint32_t>(kVehiclesSeen + i * 4)) < int32_t(eax))
-            title_global<uint32_t>(kVehiclesSeen + i * 4) = eax;
-    }
-    CallRegs(0x0031C0E0, {{kEax, eax}, {kEcx, count}, {kEsi, menu}}, {menu});
-    return CallRegs(0x0031BF70, {{kEax, menu}, {kEsi, menu}}, {});
-}
 }  // namespace
 }  // namespace
 
-FE_HANDLER(0031B9B0, BonusConceptsMenu_Move(ctx.ecx, 0xB4, ctx.eax))
-FE_HANDLER(0031BA20, BonusConceptsMenu_Move(ctx.ecx, 0xB0, ctx.eax))
-FE_HANDLER(0031C2C0, BonusVehiclesMenu_Move(ctx.ecx, 0xB4, ctx.eax))
-FE_HANDLER(0031C380, BonusVehiclesMenu_Move(ctx.ecx, 0xB0, ctx.eax))
 
 // ---- from fe_menus.cpp ----
 // The front end's menus (pause, loading, options, bonus, profile, special materials and the rest): their destructors,

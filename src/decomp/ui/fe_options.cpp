@@ -39,82 +39,8 @@ void MenuInit(uint32_t self, uint32_t owner, int32_t count) { UIMenu_Init(self, 
 void SetXmm0(float v) { t_ctx->xmm[0].f[0] = v, t_ctx->xmm[0].u[1] = t_ctx->xmm[0].u[2] = t_ctx->xmm[0].u[3] = 0; }
 }  // namespace
 
-// AdvancedOptionsMenu_Construct (12 items, vtable 0x0082a388; flags 0x180)
-uint32_t AdvancedOptionsMenu_Construct(uint32_t self, uint32_t owner) {
-    MenuInit(self, owner, 12);
-    at<uint32_t>(self, 0) = 0x0082A388;
-    at<uint32_t>(self, 0xB4) = 0;
-    at<uint16_t>(self, 0x2A) |= 0x180;
-    at<uint8_t>(self, 0x33) = 0;
-    at<uint32_t>(self, 0x34) = 0;
-    at<float>(self, 0xB8) = 0.0f;
-    at<uint32_t>(self, 0xB0) = 0xFFFFFFFF;
-    SetXmm0(0.0f);
-    return self;
-}
-
-// ScreenMenu_Construct (3 items, vtable 0x00828b88; flag 0x40)
-uint32_t ScreenMenu_Construct(uint32_t self, uint32_t owner) {
-    MenuInit(self, owner, 3);
-    at<uint32_t>(self, 0) = 0x00828B88;
-    at<uint32_t>(self, 0x4C) = 0;
-    at<uint8_t>(self, 0x2A) |= 0x40;
-    at<uint8_t>(self, 0x33) = 5;
-    Zero32(self, {0x34, 0x38});
-    at<float>(self, 0x54) = 0.0f;
-    at<uint32_t>(self, 0x58) = 0xFFFFFFFF;
-    at<uint8_t>(self, 0x50) = 1;
-    SetXmm0(0.0f);
-    return self;
-}
-
-// GameplayMenu_Construct (7 items, vtable 0x00828930)
-uint32_t GameplayMenu_Construct(uint32_t self, uint32_t owner) {
-    MenuInit(self, owner, 7);
-    at<uint32_t>(self, 0) = 0x00828930;
-    at<uint32_t>(self, 0x78) = 0;
-    at<uint8_t>(self, 0x7D) = 1;
-    at<uint8_t>(self, 0x7E) = 1;
-    Zero32(self, {0x34, 0x38});
-    Zero8(self, {0x7C, 0x7F, 0x80});
-    at<uint8_t>(self, 0x33) = 5;
-    at<float>(self, 0x84) = 0.0f;
-    at<uint32_t>(self, 0x88) = 0xFFFFFFFF;
-    SetXmm0(0.0f);
-    return self;
-}
-
-// ControllerConfigMenu_Construct (7 items, vtable 0x00829c48; flags 0x180; +0xb8 and +0xbc 25)
-uint32_t ControllerConfigMenu_Construct(uint32_t self, uint32_t owner) {
-    MenuInit(self, owner, 7);
-    at<uint32_t>(self, 0) = 0x00829C48;
-    at<uint32_t>(self, 0xC4) = 0;
-    at<uint16_t>(self, 0x2A) |= 0x180;
-    at<uint32_t>(self, 0xB8) = 0x19;
-    at<uint32_t>(self, 0xBC) = 0x19;
-    Zero32(self, {0x34, 0x38, 0xC0, 0xD4});
-    at<uint8_t>(self, 0xCC) = 0;
-    at<uint8_t>(self, 0x33) = 5;
-    at<float>(self, 0xC8) = 0.0f;
-    at<uint32_t>(self, 0xD0) = 0xFFFFFFFF;
-    at<uint8_t>(self, 0xCD) = 1;
-    SetXmm0(0.0f);
-    return self;
-}
 }  // namespace
-#define MENU_CTOR(addr, call)                 \
-    DECOMP_FUNC(addr) {                       \
-        const uint32_t self = ctx.ecx;        \
-        const uint32_t owner = ctx.eax;       \
-        ctx.eax = (call);                     \
-        (void)self, (void)owner;              \
-        decomp::ReturnCdecl(ctx);             \
-    }
 
-MENU_CTOR(003315E0, decomp::AdvancedOptionsMenu_Construct(self, owner))
-MENU_CTOR(00330FD0, decomp::ScreenMenu_Construct(self, owner))
-MENU_CTOR(00331150, decomp::GameplayMenu_Construct(self, owner))
-MENU_CTOR(003310D0, decomp::ControllerConfigMenu_Construct(self, owner))
 
 // ---- from fe_draw.cpp ----
 // The front end's menus drawn and updated: the menu's items (all, or a scrolling window of them), a panel's pictures
@@ -255,43 +181,10 @@ uint32_t MoveWrapping(uint32_t menu, uint32_t slot, int32_t from, uint32_t to, u
     return eax;
 }
 
-// the gameplay screen moved up or down, its option texts refreshed (0x30e390, the menu in ebx)
-uint32_t GameplayMenu_Move(uint32_t menu, uint32_t slot) {
-    Pushed ebx(t_ctx->ebx);
-    const uint32_t eax = Method_fe_input(menu, slot);
-    return CallRegs(0x0030E390, {{kEbx, menu}, {kEax, eax}}, {});
-}
-
-// the controller screen moved up or down, its label colors refreshed (ControllerConfigMenu_UpdateLabelColors)
-uint32_t ControllerConfigMenu_Move(uint32_t menu, uint32_t slot) {
-    Pushed esi(t_ctx->esi);
-    const uint32_t eax = Method_fe_input(menu, slot);
-    return HelperEsi(0x0030E080, menu, eax);
-}
 }  // namespace
 
-uint32_t GameplayMenu_OnUp(uint32_t menu) { return GameplayMenu_Move(menu, 0xB0); }
-uint32_t GameplayMenu_OnDown(uint32_t menu) { return GameplayMenu_Move(menu, 0xB4); }
-uint32_t ControllerConfigMenu_OnUp(uint32_t menu) { return ControllerConfigMenu_Move(menu, 0xB0); }
-uint32_t ControllerConfigMenu_OnDown(uint32_t menu) { return ControllerConfigMenu_Move(menu, 0xB4); }
-
-// the advanced options wrap between their first and twelfth items, then their values are shown (0x30e4c0, esi)
-uint32_t AdvancedOptionsMenu_OnDown(uint32_t menu) { return MoveWrapping(menu, 0xB4, 0x0B, 0, 0x0030E4C0); }
-uint32_t AdvancedOptionsMenu_OnUp(uint32_t menu) { return MoveWrapping(menu, 0xB0, 0, 0x0B, 0x0030E4C0); }
-
 }  // namespace
-#define FE_HANDLER(addr, call)       \
-    DECOMP_FUNC(addr) {              \
-        ctx.eax = decomp::call;      \
-        ctx.esp += 4 + 4;            \
-    }
 
-FE_HANDLER(000126B0, GameplayMenu_OnUp(ctx.ecx))
-FE_HANDLER(000126D0, GameplayMenu_OnDown(ctx.ecx))
-FE_HANDLER(000127C0, ControllerConfigMenu_OnUp(ctx.ecx))
-FE_HANDLER(000127E0, ControllerConfigMenu_OnDown(ctx.ecx))
-FE_HANDLER(00313BC0, AdvancedOptionsMenu_OnDown(ctx.ecx))
-FE_HANDLER(00313C00, AdvancedOptionsMenu_OnUp(ctx.ecx))
 
 namespace decomp::exact {
 using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,

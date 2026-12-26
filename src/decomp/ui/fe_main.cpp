@@ -2323,12 +2323,6 @@ uint32_t ReleaseImage(uint32_t menu, uint32_t texture, uint32_t file, uint32_t b
     return eax;
 }
 }  // namespace
-uint32_t FE_BonusVehicleReleaseImage(uint32_t menu);
-uint32_t FE_BonusConceptReleaseImage(uint32_t menu);
-uint32_t FE_BonusWeaponReleaseImage(uint32_t menu);
-
-// the bonus materials' picture dropped (texture +0x90 left as it is, file +0x88, buffer +0x8c)
-uint32_t FE_BonusMainReleaseImage(uint32_t menu) { return ReleaseImage(menu, 0x90, 0x88, 0x8C, false); }
 }  // namespace
 
 namespace decomp::exact {

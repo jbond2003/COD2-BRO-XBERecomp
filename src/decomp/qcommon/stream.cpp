@@ -626,7 +626,6 @@ using decomp::Arg;
         decomp::Manager_DeletingDtor(ctx.esp, ctx.ecx, vtable, Arg(ctx, 0));       \
         ctx.esp += 8;                                                              \
     }
-MANAGER_DELETING_DTOR(00025880, 0x00838308)  // ZoneGraphBase
 
 // ZoneGraph_DeletingDtor: the graph in ecx, the flags on the stack (removed by the function); its vtable, its console
 // command removed, the base's vtable, then as a manager

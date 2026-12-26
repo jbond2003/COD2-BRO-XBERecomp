@@ -36,55 +36,7 @@ void MenuInit(uint32_t self, uint32_t owner, int32_t count) { UIMenu_Init(self, 
 void SetXmm0(float v) { t_ctx->xmm[0].f[0] = v, t_ctx->xmm[0].u[1] = t_ctx->xmm[0].u[2] = t_ctx->xmm[0].u[3] = 0; }
 }  // namespace
 
-// CreateProfileMenu_Construct (a grid of 40 keys, vtable 0x0082a068; flag 0x80)
-uint32_t CreateProfileMenu_Construct(uint32_t self, uint32_t owner) {
-    at<uint8_t>(self, 0x2A) |= 0x80;
-    Zero32(self, {0x3C, 0x38, 0x1AC, 0x194});
-    Zero8(self, {0x198, 0x1A8, 0x1B0, 0x34});
-    at<uint32_t>(self, 0) = 0x0082A068;
-    at<uint8_t>(self, 0x33) = 8;
-    return self;
-}
-
-// AutosaveMenu_Construct and ProfileMenu_Construct: 4 slots, each slot's +0 flag (12 bytes apart) set
-uint32_t AutosaveMenu_Construct(uint32_t self, uint32_t owner) {
-    MenuInit(self, owner, 4);
-    at<uint32_t>(self, 0) = 0x0082A130;
-    at<uint8_t>(self, 0x33) = 0;
-    Zero32(self, {0x3C, 0x40, 0x44});
-    at<uint32_t>(self, 0x48) = 1;
-    Zero8(self, {0x84, 0x85, 0x50, 0x51, 0x52, 0x37, 0x34, 0x38, 0x39});
-    for (uint32_t i = 0; i < 4; i++) at<uint8_t>(self, 0x5C + i * 0x0C) = 1;
-    return self;
-}
-
-uint32_t ProfileMenu_Construct(uint32_t self, uint32_t owner) {
-    MenuInit(self, owner, 4);
-    at<uint32_t>(self, 0) = 0x00828ED0;
-    at<uint8_t>(self, 0x33) = 5;
-    Zero32(self, {0x3C, 0x40, 0x44, 0x48});
-    at<uint32_t>(self, 0x4C) = 1;
-    Zero8(self, {0x95, 0x96, 0x97});
-    at<float>(self, 0x98) = 0.0f;
-    at<uint8_t>(self, 0x54) = 0;
-    for (uint32_t i = 0; i < 4; i++) at<uint8_t>(self, 0x6C + i * 0x0C) = 1;
-    at<uint32_t>(self, 0x5C) = 0;
-    Zero8(self, {0x60, 0x34, 0x61, 0x35, 0x94, 0x37, 0x38, 0x39});
-    SetXmm0(0.0f);
-    return self;
-}
 }  // namespace
-#define MENU_CTOR(addr, call)                 \
-    DECOMP_FUNC(addr) {                       \
-        const uint32_t self = ctx.ecx;        \
-        const uint32_t owner = ctx.eax;       \
-        ctx.eax = (call);                     \
-        (void)self, (void)owner;              \
-        decomp::ReturnCdecl(ctx);             \
-    }
-MENU_CTOR(00335570, decomp::CreateProfileMenu_Construct(self, owner))
-MENU_CTOR(00330730, decomp::AutosaveMenu_Construct(self, owner))
-MENU_CTOR(003308F0, decomp::ProfileMenu_Construct(self, owner))
 
 // ---- from fe_dialogs.cpp ----
 // The front end's message dialogs, decompiled: the save, load, format and delete messages of the profile and
@@ -275,161 +227,13 @@ int32_t Selected(uint32_t menu) { return at<int16_t>(menu, 0x22); }
 // the keyboard's item at an index of the item list (+4)
 uint32_t Item(uint32_t menu, uint32_t index) { return at<uint32_t>(at<uint32_t>(menu, 4), index * 4); }
 
-// whether the keyboard's item at a byte offset of the item list can be selected (its vtable +0x24, the list in eax)
-uint32_t ItemSelectable(uint32_t menu, uint32_t off) {
-    const uint32_t items = at<uint32_t>(menu, 4);
-    const uint32_t item = at<uint32_t>(items, off);
-    const uint32_t vtable = at<uint32_t>(item, 0);
-    return CallRegs(at<uint32_t>(vtable, 0x24), {{kEcx, item}, {&X86Context::edx, vtable}, {kEax, items}}, {});
-}
-
-// the selected item's neighbour link (+8 up, +0xa down, +0xc left, +0xe right) set; eax the selection, as the game's
-// movsx leaves it
-uint32_t Link(uint32_t menu, uint32_t field, uint16_t to) {
-    const int32_t sel = Selected(menu);
-    at<uint16_t>(Item(menu, uint32_t(sel)), field) = to;
-    return uint32_t(sel);
-}
-
-// the grid move (ecx the menu), then the refresh (vtable +0x10, the vtable in edx, eax the selection) when the
-// selection changed; eax as the last call leaves it
-uint32_t GridMove(uint32_t menu, uint32_t move, int32_t old, uint32_t eax) {
-    eax = CallRegs(move, {{kEcx, menu}, {kEax, eax}}, {});
-    eax = uint32_t(Selected(menu));
-    if (int32_t(eax) != old) eax = MethodEdx(menu, 0x10, eax);
-    return eax;
-}
-
 // The profile name keyboard (CreateProfileMenu): letters and digits in a grid, the space bar (0x1b), the last row
 // (0x1c-0x23), the backspace (0x24), the case key (0x25), the done key (0x27). Before each grid move a key whose
 // neighbour is not selectable gets another neighbour; after it the links are put back.
 
-// up: from the case key the backspace's place is taken by the letters (0x13) when 0x24 can be selected
-uint32_t CreateProfileMenu_MoveUp(uint32_t menu, uint32_t eax) {
-    Pushed esi(t_ctx->esi);
-    eax = (eax & 0xFFFF0000u) | at<uint16_t>(menu, 0x22);
-    Pushed edi(t_ctx->edi);
-    const int32_t old = Selected(menu);
-    if (old == 0x25) {
-        eax = ItemSelectable(menu, 0x90);
-        if (eax & 0xFF) eax = Link(menu, 0x08, 0x13);
-    }
-    eax = GridMove(menu, 0x00314A00, old, eax);
-    if (Selected(menu) == 0x25) {
-        eax = at<uint32_t>(menu, 4);
-        at<uint16_t>(at<uint32_t>(eax, 0x94), 0x08) = 0x24;
-    }
-    return eax;
-}
-
-// down: the last row goes to the case key (0x25) or, when that and the done key (0x27) can be chosen, to the done
-// key; the space bar to 0x23
-uint32_t CreateProfileMenu_MoveDown(uint32_t menu, uint32_t eax) {
-    Pushed esi(t_ctx->esi);
-    const uint16_t ax = at<uint16_t>(menu, 0x22);
-    eax = (eax & 0xFFFF0000u) | ax;
-    Pushed edi(t_ctx->edi);
-    const int32_t old = int16_t(ax);
-    if (old >= 0x1C && old <= 0x23) {
-        eax = ItemSelectable(menu, 0x98);
-        if (eax & 0xFF) {
-            Link(menu, 0x0A, 0x25);
-            eax = ItemSelectable(menu, 0x94);
-            if (eax & 0xFF) eax = Link(menu, 0x0A, 0x27);
-        }
-    }
-    if (Selected(menu) == 0x1B) {
-        eax = ItemSelectable(menu, 0x9C);
-        if (eax & 0xFF) eax = Link(menu, 0x0A, 0x23);
-    }
-    eax = GridMove(menu, 0x00314990, old, eax);
-    const int16_t now = at<int16_t>(menu, 0x22);
-    eax = (eax & 0xFFFF0000u) | uint16_t(now);
-    if (now >= 0x1C && now <= 0x23) eax = Link(menu, 0x0A, 0x26);
-    if (Selected(menu) == 0x1B) {
-        eax = at<uint32_t>(menu, 4);
-        at<uint16_t>(at<uint32_t>(eax, 0x6C), 0x0A) = 0x27;
-    }
-    return eax;
-}
-
-// left: the done key goes to the case key (0x25), or to the backspace (0x24) when that can be chosen; from the
-// backspace nothing moves when the space bar (0x1b) cannot be chosen; the case key goes to 0x23
-uint32_t CreateProfileMenu_MoveLeft(uint32_t menu, uint32_t eax) {
-    Pushed ebx(t_ctx->ebx);
-    Pushed esi(t_ctx->esi);
-    const uint16_t ax = at<uint16_t>(menu, 0x22);
-    eax = (eax & 0xFFFF0000u) | ax;
-    const int32_t old = int16_t(ax);
-    if (old == 0x27) {
-        eax = ItemSelectable(menu, 0x8C);
-        if (eax & 0xFF) {
-            Link(menu, 0x0C, 0x25);
-            eax = ItemSelectable(menu, 0x94);
-            if (eax & 0xFF) eax = Link(menu, 0x0C, 0x24);
-        }
-    }
-    if (Selected(menu) == 0x24) {
-        eax = ItemSelectable(menu, 0x6C);
-        if (eax & 0xFF) return eax;
-    }
-    if (Selected(menu) == 0x25) {
-        eax = ItemSelectable(menu, 0x9C);
-        if (eax & 0xFF) eax = Link(menu, 0x0C, 0x23);
-    }
-    GridMove(menu, 0x00314920, old, eax);
-    eax = 0x27;
-    if (at<uint16_t>(menu, 0x22) == 0x27) {
-        at<uint16_t>(at<uint32_t>(at<uint32_t>(menu, 4), 0x9C), 0x0C) = 0x23;
-    }
-    if (Selected(menu) == 0x25) {
-        at<uint16_t>(at<uint32_t>(at<uint32_t>(menu, 4), 0x94), 0x0C) = 0x27;
-    }
-    return eax;
-}
-
-// right: the backspace goes to the done key (0x27) when 0x13 can be chosen, the space bar to the letters (0x13) when
-// 0x24 can be chosen; nothing moves from the done key when the case key cannot be chosen
-uint32_t CreateProfileMenu_MoveRight(uint32_t menu, uint32_t eax) {
-    Pushed esi(t_ctx->esi);
-    const uint16_t ax = at<uint16_t>(menu, 0x22);
-    eax = (eax & 0xFFFF0000u) | ax;
-    Pushed edi(t_ctx->edi);
-    const int32_t old = int16_t(ax);
-    if (old == 0x24) {
-        eax = ItemSelectable(menu, 0x4C);
-        if (eax & 0xFF) eax = Link(menu, 0x0E, 0x27);
-    }
-    if (Selected(menu) == 0x1B) {
-        eax = ItemSelectable(menu, 0x90);
-        if (eax & 0xFF) eax = Link(menu, 0x0E, 0x13);
-    }
-    if (Selected(menu) == 0x27) {
-        eax = ItemSelectable(menu, 0x94);
-        if (eax & 0xFF) return eax;
-    }
-    GridMove(menu, 0x003148B0, old, eax);
-    eax = 0x24;
-    if (at<uint16_t>(menu, 0x22) == 0x24) {
-        at<uint16_t>(at<uint32_t>(at<uint32_t>(menu, 4), 0x90), 0x0E) = 0x13;
-    }
-    if (Selected(menu) == 0x1B) {
-        at<uint16_t>(at<uint32_t>(at<uint32_t>(menu, 4), 0x6C), 0x0E) = 0x24;
-    }
-    return eax;
-}
 }  // namespace
 }  // namespace
-#define FE_KEYBOARD(addr, call)  \
-    DECOMP_FUNC(addr) {          \
-        ctx.eax = decomp::call;  \
-        decomp::ReturnCdecl(ctx); \
-    }
 
-FE_KEYBOARD(0031B580, CreateProfileMenu_MoveUp(ctx.ecx, ctx.eax))
-FE_KEYBOARD(0031B4B0, CreateProfileMenu_MoveDown(ctx.ecx, ctx.eax))
-FE_KEYBOARD(0031B3D0, CreateProfileMenu_MoveLeft(ctx.ecx, ctx.eax))
-FE_KEYBOARD(0031B310, CreateProfileMenu_MoveRight(ctx.ecx, ctx.eax))
 
 // ---- from fe_menus.cpp ----
 // The front end's menus (pause, loading, options, bonus, profile, special materials and the rest): their destructors,

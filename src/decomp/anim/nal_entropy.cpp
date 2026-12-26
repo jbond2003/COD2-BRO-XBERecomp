@@ -233,17 +233,6 @@ DECOMP_FUNC(00093090) {
         ctx.eax = decomp::NAL_EntropyRawBits(ctx.esp, width, run);            \
         decomp::ReturnCdecl(ctx);                                             \
     }
-NAL_ENTROPY_RAW(0008FAF0, 2, 6)    // NAL_EntropyMode05
-NAL_ENTROPY_RAW(00090300, 4, 4)    // NAL_EntropyMode0C
-NAL_ENTROPY_RAW(00091E30, 5, 5)    // NAL_EntropyMode2F
-NAL_ENTROPY_RAW(00092390, 6, 6)    // NAL_EntropyMode33
-NAL_ENTROPY_RAW(000927A0, 7, 7)    // NAL_EntropyMode36
-NAL_ENTROPY_RAW(000928C0, 8, 8)    // NAL_EntropyMode37
-NAL_ENTROPY_RAW(000929E0, 9, 8)    // NAL_EntropyMode38
-NAL_ENTROPY_RAW(00092B00, 10, 8)   // NAL_EntropyMode39
-NAL_ENTROPY_RAW(00092C20, 11, 8)   // NAL_EntropyMode3A
-NAL_ENTROPY_RAW(00092D40, 16, 8)   // NAL_EntropyMode3B
-NAL_ENTROPY_RAW(00092E60, 24, 8)   // NAL_EntropyMode3C
 
 DECOMP_FUNC(00092660) {  // NAL_EntropyMode35: three bits c >= 3 c - 5; c = 2 then -3/+3; else five more bits, -35..-4 / +4..+35
     ctx.eax = decomp::NAL_EntropyPrefixMode(ctx.esp, 8, 0x10, false, [](uint32_t b) -> decomp::Code {
@@ -255,4 +244,3 @@ DECOMP_FUNC(00092660) {  // NAL_EntropyMode35: three bits c >= 3 c - 5; c = 2 th
     });
     decomp::ReturnCdecl(ctx);
 }
-

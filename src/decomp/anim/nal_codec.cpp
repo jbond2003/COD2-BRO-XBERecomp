@@ -1087,25 +1087,13 @@ DECOMP_FUNC(00081F30) { decomp::exact::Call(ctx); }
         ctx.eax = decomp::NAL_SkipCachedFrame(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), align, step); \
         ctx.esp += 4 + 8;                                                                          \
     }
-NAL_SKIP_CACHED(00082080, 1, 3)        // NAL_Packed8Quat_SkipCachedFrame
-NAL_SKIP_CACHED(0007F4C0, 2, 6)        // NAL_Packed16 Float3 SkipCachedFrame
-NAL_SKIP_CACHED(00081930, 2, 8)        // NAL_Packed16Quat_SkipCachedFrame
-NAL_SKIP_CACHED(00083C00, 2, 0x1A)     // NAL_Packed16EntropyIKSpin_SkipCachedFrame
-NAL_SKIP_CACHED(0007D1F0, 4, 4)        // NAL_EntropyFloat1_SkipCachedFrame
-NAL_SKIP_CACHED(0007DB00, 4, 0x0C)     // NAL_Float3_SkipCachedFrame
-NAL_SKIP_CACHED(0007F940, 4, 0x10)     // NAL_Float4_SkipCachedFrame
-NAL_SKIP_CACHED(00081F50, 0x10, 0x10)  // NAL_Packed16_SkipCachedFrame
-NAL_SKIP_CACHED(000832F0, 0x10, 0x20)  // NAL_PosOri_SkipCachedFrame
+
 #define NAL_SKIP_BLOCK(addr, cursor_align, stream_align, size, step)                                              \
     DECOMP_FUNC(addr) {                                                                                           \
         ctx.eax = decomp::NAL_SkipBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3), \
                                         cursor_align, stream_align, size, step);                                  \
         ctx.esp += 4 + 0x10;                                                                                      \
     }
-NAL_SKIP_BLOCK(0007D940, 4, 4, 0x0C, 0x0C)        // NAL_Float3_SkipBlock
-NAL_SKIP_BLOCK(0007F760, 4, 4, 0x10, 0x10)        // NAL_Float4_SkipBlock
-NAL_SKIP_BLOCK(00081B10, 0x10, 4, 0x10, 0x10)     // NAL_Quat_SkipBlock
-NAL_SKIP_BLOCK(00082500, 0x10, 0x10, 0x20, 0x20)  // NAL_PositionOrientation_SkipBlock
 
 // NAL_Float3_BeginBlock / NAL_Quat_BeginBlock (stdcall: context, &readers, &stream, frames)
 
@@ -1365,9 +1353,7 @@ DECOMP_FUNC(000820E0) { decomp::exact::NAL_QuatStream_SkipBlock(ctx); }
                                           decomp::Arg(ctx, 4), data_align, stream_align, size, ctx.esp + 8);       \
         ctx.esp += 4 + 0x14;                                                                                      \
     }
-NAL_DECODE_BLOCK(0007D880, 4, 4, 0x0C)        // NAL_Float3_DecodeBlock
-NAL_DECODE_BLOCK(00081A50, 0x10, 4, 0x10)     // NAL_Quat_DecodeBlock
-NAL_DECODE_BLOCK(00082450, 0x10, 0x10, 0x20)  // NAL_PositionOrientation_DecodeBlock
+
 #define NAL_DECODE_FRAMES(addr, dst_align, size)                                                                  \
     DECOMP_FUNC(addr) {                                                                                           \
         ctx.eax = decomp::NAL_DecodeFrames(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 5), \
@@ -1389,12 +1375,6 @@ DECOMP_FUNC(0007DF70) {
                                                   a_step, counter);                                               \
         ctx.esp += 4 + 0x14;                                                                                      \
     }
-NAL_ENTROPY_DECODE_BLOCK(0007E480, 1, 0x0007E550, 3, 0x0C, ctx.esp - 8)        // NAL_Packed8EntropyFloat3_DecodeBlock
-NAL_ENTROPY_DECODE_BLOCK(0007DD80, 4, 0x0007DE50, 0x0C, 4, ctx.esp + 8)        // NAL_EntropyFloat3_DecodeBlock
-NAL_ENTROPY_DECODE_BLOCK(0007EED0, 2, 0x0007EFA0, 6, 0x0C, ctx.esp + 8)        // NAL_Packed16EntropyFloat3_DecodeBlock
-NAL_ENTROPY_DECODE_BLOCK(0007FBE0, 4, 0x0007FCB0, 0x10, 4, ctx.esp + 8)        // NAL_EntropyFloat4_DecodeBlock
-NAL_ENTROPY_DECODE_BLOCK(000811C0, 2, 0x00081290, 8, 0x0C, ctx.esp + 8)        // NAL_Packed16EntropyFloat4_DecodeBlock
-NAL_ENTROPY_DECODE_BLOCK(000853B0, 0x10, 0x00085480, 0x20, 8, ctx.esp + 8)     // NAL_EntropyPosOri_DecodeBlock
 
 // NAL_EntropyTrajPosOri_SkipBlock (stdcall: context, &cursor, &stream, -); the index a local 8 below the return
 // address

@@ -46,45 +46,7 @@ uint32_t LiveMenu_Construct(uint32_t self, uint32_t owner, uint32_t vtable, uint
     return self;
 }
 
-// LoadMaubeugeMenu_Construct (no items, vtable 0x008295a0): +0x33, +0x34, +0x38, +0x3c and +0x40 cleared
-uint32_t LoadMaubeugeMenu_Construct(uint32_t self, uint32_t owner) {
-    MenuInit(self, owner, 0);
-    at<uint8_t>(self, 0x33) = 0;
-    at<uint32_t>(self, 0x34) = 0;
-    at<uint8_t>(self, 0x38) = 0;
-    Zero32(self, {0x3C, 0x40});
-    at<uint32_t>(self, 0) = 0x008295A0;
-    return self;
-}
-
-// MissionSuccessFailMenu_Construct (3 items, vtable 0x00828d18): its backdrop quad (+0x60) set up over the whole
-// 640x480 screen, alpha 300 and black
-uint32_t MissionSuccessFailMenu_Construct(uint32_t self, uint32_t owner) {
-    MenuInit(self, owner, 3);
-    const uint32_t quad = self + 0x60;
-    at<uint32_t>(self, 0) = 0x00828D18;
-    at<uint8_t>(self, 0x33) = 0;
-    Zero32(self, {0x34, 0x38, 0x58, 0x3C});
-    Zero8(self, {0x5C, 0x54, 0x5D});
-    at<uint8_t>(self, 0x55) = 1;
-    Call(0x0005DDB0, {quad});
-    Call(0x0005DED0, {quad, 0, 0, 0x44200000, 0x43F00000});
-    Call(0x0005DF20, {quad, 0x43960000});
-    Call(0x0005DEB0, {quad, 0xFF000000});
-    return self;
-}
 }  // namespace
-#define MENU_CTOR(addr, call)                 \
-    DECOMP_FUNC(addr) {                       \
-        const uint32_t self = ctx.ecx;        \
-        const uint32_t owner = ctx.eax;       \
-        ctx.eax = (call);                     \
-        (void)self, (void)owner;              \
-        decomp::ReturnCdecl(ctx);             \
-    }
-MENU_CTOR(00223E80, decomp::LiveMenu_Construct(self, owner, 0x0083C8E0, 9, false))
-MENU_CTOR(00330E80, decomp::LoadMaubeugeMenu_Construct(self, owner))
-MENU_CTOR(00330820, decomp::MissionSuccessFailMenu_Construct(self, owner))
 
 // ---- from fe_dialogs.cpp ----
 // The front end's message dialogs, decompiled: the save, load, format and delete messages of the profile and
@@ -386,17 +348,7 @@ uint32_t MoveWrapping(uint32_t menu, uint32_t slot, int32_t from, uint32_t to, u
 }
 }  // namespace
 
-// the pause menu wraps between its first and fifth items
-uint32_t PauseMenu_OnDown(uint32_t menu) { return MoveWrapping(menu, 0xB4, 4, 0); }
-uint32_t PauseMenu_OnUp(uint32_t menu) { return MoveWrapping(menu, 0xB0, 0, 4); }
 }  // namespace
-#define FE_HANDLER(addr, call)       \
-    DECOMP_FUNC(addr) {              \
-        ctx.eax = decomp::call;      \
-        ctx.esp += 4 + 4;            \
-    }
-FE_HANDLER(00313C80, PauseMenu_OnDown(ctx.ecx))
-FE_HANDLER(00313CB0, PauseMenu_OnUp(ctx.ecx))
 
 // ---- from fe_menus.cpp ----
 // The front end's menus (pause, loading, options, bonus, profile, special materials and the rest): their destructors,

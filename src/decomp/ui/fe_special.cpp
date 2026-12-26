@@ -34,58 +34,7 @@ void MenuInit(uint32_t self, uint32_t owner, int32_t count) { UIMenu_Init(self, 
 void SetXmm0(float v) { t_ctx->xmm[0].f[0] = v, t_ctx->xmm[0].u[1] = t_ctx->xmm[0].u[2] = t_ctx->xmm[0].u[3] = 0; }
 }  // namespace
 uint32_t LiveMenu_Construct(uint32_t self, uint32_t owner, uint32_t vtable, uint8_t mode, bool flag);
-uint32_t MainMenu_Construct(uint32_t self, uint32_t owner, uint32_t vtable);
-
-// SpecialMaterialsMenu_Construct (5 items, vtable 0x00828ac0)
-uint32_t SpecialMaterialsMenu_Construct(uint32_t self, uint32_t owner) {
-    MenuInit(self, owner, 5);
-    Zero32(self, {0x34, 0x38, 0x4C, 0x50, 0x54, 0x58, 0x40, 0x44, 0x48, 0x60, 0x64});
-    at<uint32_t>(self, 0) = 0x00828AC0;
-    at<uint8_t>(self, 0x33) = 5;
-    at<uint32_t>(self, 0x5C) = 0xFFFFFFFF;
-    return self;
-}
-
-// ChapterMenu_Construct (a grid of 14, vtable 0x008299f0; flag 0x80; three floats from 0x0083066c, 0x0083ec64,
-// 0x00830f60)
-uint32_t ChapterMenu_Construct(uint32_t self, uint32_t owner) {
-    at<uint8_t>(self, 0x2A) |= 0x80;
-    at<float>(self, 0x19C) = g(0x0083066C);
-    at<float>(self, 0x1A0) = g(0x0083EC64);
-    Zero32(self, {0x38, 0x34, 0x18C, 0x190, 0x194, 0x1AC, 0x1B4});
-    Zero8(self, {0x1A8, 0x1B0});
-    at<uint32_t>(self, 0) = 0x008299F0;
-    at<uint8_t>(self, 0x33) = 5;
-    at<float>(self, 0x1A4) = g(0x00830F60);
-    SetXmm0(g(0x00830F60));
-    return self;
-}
-
-// SpecialConceptMenu_Construct (6 items, vtable 0x00829ed8)
-uint32_t SpecialConceptMenu_Construct(uint32_t self, uint32_t owner) {
-    MenuInit(self, owner, 6);
-    Zero32(self, {0x34, 0x38, 0x3C, 0x128, 0x12C, 0x48, 0x4C});
-    at<uint8_t>(self, 0x40) = 0;
-    at<uint32_t>(self, 0) = 0x00829ED8;
-    at<uint8_t>(self, 0x33) = 5;
-    at<uint32_t>(self, 0x44) = 0xFFFFFFFF;
-    Zero32(self, {0x130, 0x134, 0x138, 0x13C, 0x140, 0x144});
-    return self;
-}
 }  // namespace
-#define MENU_CTOR(addr, call)                 \
-    DECOMP_FUNC(addr) {                       \
-        const uint32_t self = ctx.ecx;        \
-        const uint32_t owner = ctx.eax;       \
-        ctx.eax = (call);                     \
-        (void)self, (void)owner;              \
-        decomp::ReturnCdecl(ctx);             \
-    }
-MENU_CTOR(00223ED0, decomp::LiveMenu_Construct(self, owner, 0x0083C7E0, 5, true))
-MENU_CTOR(00331210, decomp::MainMenu_Construct(self, owner, 0x00829410))
-MENU_CTOR(003305E0, decomp::SpecialMaterialsMenu_Construct(self, owner))
-MENU_CTOR(00333380, decomp::ChapterMenu_Construct(self, owner))
-MENU_CTOR(00330560, decomp::SpecialConceptMenu_Construct(self, owner))
 
 // ---- from fe_draw.cpp ----
 // The front end's menus drawn and updated: the menu's items (all, or a scrolling window of them), a panel's pictures
@@ -221,17 +170,6 @@ uint32_t MoveThenLoad(uint32_t menu, uint32_t slot, uint32_t load) {
     return eax;
 }
 
-// the special materials' third row (+0x22 == 2) pages its picture (+0x48, 0 to 2), loaded again and refreshed
-uint32_t SpecialMaterialsMenu_Page(uint32_t menu, int32_t step, uint32_t eax) {
-    Pushed esi(t_ctx->esi);
-    if (at<int16_t>(menu, 0x22) != 2) return eax;
-    eax = at<uint32_t>(menu, 0x48);
-    if (step > 0 ? int32_t(eax) >= 2 : int32_t(eax) <= 0) return eax;
-    at<uint32_t>(menu, 0x48) = eax + uint32_t(step);
-    Helper(0x0031A900, menu);  // FE_BonusCEMainLoadImage
-    return Method_fe_input(menu, 0x10);
-}
-
 // A on a bonus item: the help bar shows the picture's text (moved 200 to the right when offset), the picture flag set,
 // the picture loaded by load
 uint32_t BonusMenu_ShowPicture(uint32_t menu, uint32_t flag, bool offset, uint32_t load) {
@@ -243,89 +181,7 @@ uint32_t BonusMenu_ShowPicture(uint32_t menu, uint32_t flag, bool offset, uint32
 }
 }  // namespace
 
-// the special materials' list moved, the main picture loaded again (FE_BonusCEMainLoadImage) when it changed
-uint32_t SpecialMaterialsMenu_OnUp(uint32_t menu) { return MoveThenLoad(menu, 0xB0, 0x0031A900); }
-uint32_t SpecialMaterialsMenu_OnDown(uint32_t menu) { return MoveThenLoad(menu, 0xB4, 0x0031A900); }
-uint32_t SpecialMaterialsMenu_OnLeft(uint32_t menu, uint32_t eax) { return SpecialMaterialsMenu_Page(menu, -1, eax); }
-uint32_t SpecialMaterialsMenu_OnRight(uint32_t menu, uint32_t eax) { return SpecialMaterialsMenu_Page(menu, 1, eax); }
-
-// leaving the special materials: their picture dropped (texture +0x64 kept, file +0x5c, buffer +0x60)
-uint32_t SpecialMaterialsMenu_OnLeave(uint32_t menu) {
-    Pushed esi(t_ctx->esi);
-    return ReleaseImage(menu, 0x64, 0x5C, 0x60, false);
-}
-
-// the special concept art moved up or down unless a picture is shown; a newly selected category starts at page 1
-// (+0x130, one per category), the picture loaded (FE_BonusCELoadImage)
-uint32_t SpecialConceptMenu_Move(uint32_t menu, uint32_t slot, uint32_t eax) {
-    Pushed esi(t_ctx->esi);
-    eax = WithAl(eax, at<uint8_t>(menu, 0x40));
-    if (eax & 0xFF) return eax;
-    {
-        Pushed edi(t_ctx->edi);
-        const int32_t old = Selected(menu);
-        Method_fe_input(menu, slot);
-        eax = uint32_t(Selected(menu));
-        if (int32_t(eax) == old) return eax;
-    }
-    const uint32_t page = menu + 0x130 + eax * 4;
-    if (at<uint32_t>(page, 0) == 0) at<uint32_t>(page, 0) = 1;
-    return Helper(0x0031A490, menu);
-}
-
-uint32_t SpecialConceptMenu_OnUp(uint32_t menu, uint32_t eax) { return SpecialConceptMenu_Move(menu, 0xB0, eax); }
-uint32_t SpecialConceptMenu_OnDown(uint32_t menu, uint32_t eax) { return SpecialConceptMenu_Move(menu, 0xB4, eax); }
-
-// right: the category's page forward (0x31a390, eax 1, ecx the menu), the picture loaded
-uint32_t SpecialConceptMenu_OnRight(uint32_t menu, uint32_t eax) {
-    Pushed esi(t_ctx->esi);
-    eax = WithAl(eax, at<uint8_t>(menu, 0x40));
-    if (eax & 0xFF) return eax;
-    CallRegs(0x0031A390, {{kEax, 1}, {kEcx, menu}, {kEsi, menu}}, {});
-    return Helper(0x0031A490, menu);
-}
-
-// left: the category's page back by one, not below 1 (refreshed when it moved), the picture loaded
-uint32_t SpecialConceptMenu_OnLeft(uint32_t menu, uint32_t eax) {
-    Pushed esi(t_ctx->esi);
-    eax = WithAl(eax, at<uint8_t>(menu, 0x40));
-    if (eax & 0xFF) return eax;
-    const uint32_t page = menu + 0x130 + uint32_t(Selected(menu)) * 4;
-    if (int32_t(at<uint32_t>(page, 0)) > 1) {
-        at<uint32_t>(page, 0) -= 1;
-        MethodEdx_fe_input(menu, 0x10, page);
-    }
-    return Helper(0x0031A490, menu);
-}
-
-// A: the picture shown (flag +0x40, FE_BonusCELoadImage)
-uint32_t SpecialConceptMenu_OnA(uint32_t menu) { return BonusMenu_ShowPicture(menu, 0x40, false, 0x0031A490); }
-
-// leaving the special concept art: the picture dropped (texture +0x4c cleared, file +0x44, buffer +0x48), the first
-// item selected
-uint32_t SpecialConceptMenu_OnLeave(uint32_t menu) {
-    Pushed esi(t_ctx->esi);
-    ReleaseImage(menu, 0x4C, 0x44, 0x48, true);
-    return Method_fe_input(menu, 0x88, {0, 1});
-}
-
 }  // namespace
-#define FE_HANDLER(addr, call)       \
-    DECOMP_FUNC(addr) {              \
-        ctx.eax = decomp::call;      \
-        ctx.esp += 4 + 4;            \
-    }
-FE_HANDLER(0031AAB0, SpecialMaterialsMenu_OnUp(ctx.ecx))
-FE_HANDLER(0031AA80, SpecialMaterialsMenu_OnDown(ctx.ecx))
-FE_HANDLER(0031AA50, SpecialMaterialsMenu_OnLeft(ctx.ecx, ctx.eax))
-FE_HANDLER(0031AA20, SpecialMaterialsMenu_OnRight(ctx.ecx, ctx.eax))
-FE_HANDLER(00312340, SpecialMaterialsMenu_OnLeave(ctx.ecx))
-FE_HANDLER(0031A800, SpecialConceptMenu_OnUp(ctx.ecx, ctx.eax))
-FE_HANDLER(0031A7B0, SpecialConceptMenu_OnDown(ctx.ecx, ctx.eax))
-FE_HANDLER(0031A770, SpecialConceptMenu_OnLeft(ctx.ecx, ctx.eax))
-FE_HANDLER(0031A750, SpecialConceptMenu_OnRight(ctx.ecx, ctx.eax))
-FE_HANDLER(00013630, SpecialConceptMenu_OnA(ctx.ecx))
-FE_HANDLER(003122E0, SpecialConceptMenu_OnLeave(ctx.ecx))
 
 // ---- from fe_menus.cpp ----
 // The front end's menus (pause, loading, options, bonus, profile, special materials and the rest): their destructors,

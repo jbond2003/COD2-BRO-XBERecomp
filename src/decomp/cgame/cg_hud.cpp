@@ -194,32 +194,9 @@ namespace {
 constexpr uint32_t kZFree = 0x000428D0;          // Z_Free(pointer)
 constexpr uint32_t kHudComponentVtable = 0x008286FC;
 
-// the object freed when bit 0 of the flags is set; the object back in eax
-uint32_t DeleteIfFlagged(uint32_t self, uint32_t flags) {
-    if (flags & 1) Call(kZFree, {self});
-    return self;
-}
-
-// a component deleted: its vtable, its children, the base vtable, the object freed by the flags
-uint32_t HudComp_DeletingDtor(uint32_t self, uint32_t flags, uint32_t vtable, std::initializer_list<uint32_t> children) {
-    at<uint32_t>(self, 0) = vtable;
-    at<uint32_t>(self, 0) = kHudComponentVtable;
-    return DeleteIfFlagged(self, flags);
-}
-
 }  // namespace
 }  // namespace
-#define HUD_DELETING_DTOR(addr, vtable, ...)                                                                \
-    DECOMP_FUNC(addr) {                                                                                     \
-        ctx.eax = decomp::HudComp_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), vtable, {__VA_ARGS__});       \
-        ctx.esp += 4 + 4;                                                                                   \
-    }
 
-HUD_DELETING_DTOR(00011FD0, 0x008290A8, 0x14)              // HudCompHealth
-HUD_DELETING_DTOR(00012010, 0x00828DDC, 0x0C, 0x10)        // HudCompAmmo
-HUD_DELETING_DTOR(00012050, 0x008287E4, 0x10, 0x08, 0x0C)  // HudCompGrenades
-HUD_DELETING_DTOR(000120A0, 0x00829D28, 0x08, 0x0C)        // HudCompWeaponName
-HUD_DELETING_DTOR(000120E0, 0x00829D0C, 0x218)             // HudCompHint
 
 // ---- from cg_setup.cpp ----
 // The client game's leftovers, decompiled: the ammo HUD set up from its panel, the bomber map drawn, the effects

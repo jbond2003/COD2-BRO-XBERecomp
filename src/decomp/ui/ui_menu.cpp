@@ -346,26 +346,7 @@ void MenuInit(uint32_t self, uint32_t owner, int32_t count) { UIMenu_Init(self, 
 
 void SetXmm0(float v) { t_ctx->xmm[0].f[0] = v, t_ctx->xmm[0].u[1] = t_ctx->xmm[0].u[2] = t_ctx->xmm[0].u[3] = 0; }
 }  // namespace
-uint32_t ScreenMenu_Construct(uint32_t self, uint32_t owner);
-uint32_t CreateProfileMenu_Construct(uint32_t self, uint32_t owner);
 uint32_t LiveMenu_Construct(uint32_t self, uint32_t owner, uint32_t vtable, uint8_t mode, bool flag);
-
-// the single-player and main menus (5 items): vtable 0x00829410 or 0x00829b80
-uint32_t MainMenu_Construct(uint32_t self, uint32_t owner, uint32_t vtable) {
-    MenuInit(self, owner, 5);
-    Zero32(self, {0x34, 0x38, 0x3C, 0x48});
-    at<uint8_t>(self, 0x44) = 0;
-    at<uint32_t>(self, 0) = vtable;
-    at<uint8_t>(self, 0x33) = 5;
-    at<float>(self, 0x40) = 0.0f;
-    SetXmm0(0.0f);
-    return self;
-}
-uint32_t SpecialMaterialsMenu_Construct(uint32_t self, uint32_t owner);
-uint32_t GameplayMenu_Construct(uint32_t self, uint32_t owner);
-uint32_t ChapterMenu_Construct(uint32_t self, uint32_t owner);
-uint32_t ControllerConfigMenu_Construct(uint32_t self, uint32_t owner);
-uint32_t SpecialConceptMenu_Construct(uint32_t self, uint32_t owner);
 
 // the bonus menus with a picture per item: count items, an alpha of 1 (0x0083eb20) at its offset, a cleared word
 // table and byte table of count entries, -1 at the selection; per menu the offsets differ
@@ -376,9 +357,6 @@ struct BonusLayout {
     std::initializer_list<uint32_t> zero8;
     uint32_t alpha, none, words, bytes, words2;  // words2: a second word table (0 for none)
 };
-uint32_t BonusMenu_Construct(uint32_t self, uint32_t owner, const BonusLayout& l);
-uint32_t ProfileMenu_Construct(uint32_t self, uint32_t owner);
-
 // UIDialog_Construct (3 items, no size, vtable 0x00829d48): two cleared string slots (+0x4c, +0x50, through
 // 0x0011d5d0), three empty menu items of type 8 made for it, each item's +0x5c method given 0.6; flag 0x40, +0x54 -1
 uint32_t UIDialog_Construct(uint32_t self, uint32_t owner) {
