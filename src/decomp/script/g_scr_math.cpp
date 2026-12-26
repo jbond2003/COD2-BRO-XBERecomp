@@ -262,11 +262,6 @@ void Scr_Acos(float x) {
     x87_push(*t_ctx, double(x));
     Call(kCrtAcos, {});
 }
-void Scr_Asin(float x) {
-    x87_push(*t_ctx, double(x));
-    Call(kCrtAsin, {});
-}
-
 // a script float as an int, truncated; the script's undefined float becomes its undefined int
 int32_t Scr_FloatToInt(uint32_t out, float value) {
     int32_t v;
@@ -479,10 +474,16 @@ DECOMP_FUNC(000139E0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(000139F0) {
-    decomp::Scr_Asin(decomp::ArgF(ctx, 0));
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void Scr_Asin(X86Context& c) {
+    x87_push(c, double(F(c.esp + 0x4u)));  // 000139F0 fld [esp+0x04]
+    CallAt(c, 0x001F1D6C, 0x000139F9);  // 000139F4 call 0x001F1D6C
+    return Ret(c);  // 000139F9 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000139F0) { decomp::exact::Scr_Asin(ctx); }
 
 // out in ecx, the value on the stack (the function pops it); the answer in eax
 DECOMP_FUNC(0011A750) {

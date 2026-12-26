@@ -2433,10 +2433,49 @@ DECOMP_FUNC(00015540) {
 }
 
 // std_list_BuyHeadZ: a 0x10-byte head
-DECOMP_FUNC(000215E0) {
-    ctx.eax = decomp::BuyHead(0x10);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void BuyHead(X86Context& c) {
+    Push(c, c.ebp);  // 000215E0 push ebp
+    c.ebp = c.esp;  // 000215E1 mov ebp, esp
+    Push(c, 0xFFFFFFFFu);  // 000215E3 push 0xFFFFFFFF
+    Push(c, 0x372550u);  // 000215E5 push 0x372550
+    c.eax = R32(c.fs_base);  // 000215EA mov eax, fs:[0x00000000]
+    Push(c, c.eax);  // 000215F0 push eax
+    W32(c.fs_base, c.esp);  // 000215F1 mov fs:[0x00000000], esp
+    c.esp = c.esp - 0x1Cu;  // 000215F8 sub esp, 0x1C
+    Push(c, c.ebx);  // 000215FB push ebx
+    Push(c, c.esi);  // 000215FC push esi
+    Push(c, c.edi);  // 000215FD push edi
+    W32(c.ebp - 0x10u, c.esp);  // 000215FE mov [ebp-0x10], esp
+    Push(c, 0x10u);  // 00021601 push 0x10
+    CallAt(c, 0x00042C10, 0x00021608);  // 00021603 call 0x00042C10
+    c.esp = c.esp + 0x4u;  // 00021608 add esp, 0x04
+    W32(c.ebp - 0x14u, c.eax);  // 0002160B mov [ebp-0x14], eax
+    W32(c.ebp - 0x4u, 0x0u);  // 0002160E mov dword ptr [ebp-0x04], 0x00
+    W32(c.ebp - 0x18u, c.eax);  // 00021615 mov [ebp-0x18], eax
+    W32(c.ebp - 0x1Cu, c.eax);  // 00021618 mov [ebp-0x1C], eax
+    if (c.eax != 0) {  // 0002161D jz 0x00021621
+        W32(c.eax, c.eax);  // 0002161F mov [eax], eax
+    }
+    W32(c.ebp - 0x20u, 0x1u);  // 00021621 mov dword ptr [ebp-0x20], 0x01
+    c.ecx = c.eax + 0x4u;  // 00021628 lea ecx, [eax+0x04]
+    W32(c.ebp - 0x24u, c.ecx);  // 0002162B mov [ebp-0x24], ecx
+    W32(c.ebp - 0x28u, c.ecx);  // 0002162E mov [ebp-0x28], ecx
+    if (c.ecx != 0) {  // 00021633 jz 0x00021637
+        W32(c.ecx, c.eax);  // 00021635 mov [ecx], eax
+    }
+    W32(c.ebp - 0x4u, 0xFFFFFFFFu);  // 00021637 mov dword ptr [ebp-0x04], 0xFFFFFFFF
+    c.ecx = R32(c.ebp - 0xCu);  // 0002163E mov ecx, [ebp-0x0C]
+    W32(c.fs_base, c.ecx);  // 00021641 mov fs:[0x00000000], ecx
+    c.edi = Pop(c);  // 00021648 pop edi
+    c.esi = Pop(c);  // 00021649 pop esi
+    c.ebx = Pop(c);  // 0002164A pop ebx
+    c.esp = c.ebp;  // 0002164B mov esp, ebp
+    c.ebp = Pop(c);  // 0002164D pop ebp
+    return Ret(c);  // 0002164E ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000215E0) { decomp::exact::BuyHead(ctx); }
 
 // std_list_BuyNode8: the value's pointer in ecx; next and prev on the stack (removed by the function)
 DECOMP_FUNC(00015850) {
@@ -2946,52 +2985,6 @@ void DynArray_PushBack(X86Context& c, uint32_t array, uint32_t value_ptr) {
     at<uint32_t>(array, 8)++;
 }
 
-// a pointer vector (data +0, capacity +4, count +8, signed) given new data of a capacity from Mem_AlignedAlloc, its
-// pointers copied over and the old data freed
-void PtrVector_Grow(X86Context& c, uint32_t vec, uint32_t capacity) {
-    const uint32_t data = CallScratch(kMemAlignedAlloc, {}, {capacity * 4, 4, 0});
-    c.eax = 0;
-    for (int32_t i = 0; i < int32_t(at<uint32_t>(vec, 8)); i++) {
-        c.edx = at<uint32_t>(at<uint32_t>(vec, 0), uint32_t(i) * 4);
-        at<uint32_t>(data, uint32_t(i) * 4) = c.edx;
-        c.eax = uint32_t(i + 1);
-    }
-    c.ecx = at<uint32_t>(vec, 8);
-    c.eax = at<uint32_t>(vec, 0);
-    if (c.eax != 0) {
-        CallScratch(kMemAlignedFree, {}, {c.eax});
-        at<uint32_t>(vec, 0) = 0;
-    }
-    at<uint32_t>(vec, 0) = data;
-    at<uint32_t>(vec, 4) = capacity;
-}
-
-// PtrVector_PushBack: a pointer added at the end (read through a pointer); a full vector grown by 1 while it holds
-// up to 3, else by 4
-void PtrVector_PushBack(X86Context& c, uint32_t vec, uint32_t value_ptr) {
-    const int32_t count = int32_t(at<uint32_t>(vec, 8));
-    if (count >= int32_t(at<uint32_t>(vec, 4))) PtrVector_Grow(c, vec, uint32_t(count > 3 ? count + 4 : count + 1));
-    c.eax = at<uint32_t>(vec, 8);
-    c.edx = at<uint32_t>(value_ptr, 0);
-    c.ecx = at<uint32_t>(vec, 0);
-    at<uint32_t>(c.ecx, c.eax * 4) = c.edx;
-    at<uint32_t>(vec, 8)++;
-}
-
-// PtrVector_Resize_qcommon_containers: the count set to n, the vector grown to exactly n past its capacity (ecx: the old count when it
-// fits, else as it was)
-void PtrVector_Resize_qcommon_containers(X86Context& c, uint32_t vec, uint32_t n) {
-    if (int32_t(n) <= int32_t(at<uint32_t>(vec, 4))) {
-        c.eax = at<uint32_t>(vec, 8);
-        at<uint32_t>(vec, 8) = n;
-        c.ecx = c.eax;
-        return;
-    }
-    const uint32_t ecx = c.ecx;
-    PtrVector_Grow(c, vec, n);
-    at<uint32_t>(vec, 8) = n;
-    c.ecx = ecx;
-}
 }  // namespace
 }  // namespace
 
@@ -3002,16 +2995,109 @@ DECOMP_FUNC(00015B50) {
 }
 
 // the vector in esi, the value's pointer on the stack (removed by the function)
-DECOMP_FUNC(000138C0) {
-    decomp::PtrVector_PushBack(ctx, ctx.esi, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
+namespace decomp::exact {
+// PtrVector_PushBack: a pointer added at the end (read through a pointer); a full vector grown by 1 while it holds
+// up to 3, else by 4
+static void PtrVector_PushBack(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.eax = R32(c.esi + 0x8u);  // 000138C0 mov eax, [esi+0x08]
+    if (int32_t(c.eax) < int32_t(R32(c.esi + 0x4u))) goto loc_00013920;  // 000138C6 jl 0x00013920
+    ua = c.eax; ub = 0x3u;
+    Push(c, c.ebx);  // 000138CB push ebx
+    Push(c, c.edi);  // 000138CC push edi
+    c.ebx = c.eax + 0x4u;  // 000138CD lea ebx, [eax+0x04]
+    if (int32_t(ua) <= int32_t(ub)) {  // 000138D0 jnle 0x000138D5
+        c.ebx = c.eax + 0x1u;  // 000138D2 lea ebx, [eax+0x01]
+    }
+    Push(c, 0x0u);  // 000138D5 push 0x00
+    c.eax = c.ebx * 4;  // 000138D7 lea eax, [ebx*4]
+    Push(c, 0x4u);  // 000138DE push 0x04
+    Push(c, c.eax);  // 000138E0 push eax
+    CallAt(c, 0x00093950, 0x000138E6);  // 000138E1 call 0x00093950
+    c.ecx = R32(c.esi + 0x8u);  // 000138E6 mov ecx, [esi+0x08]
+    c.edi = c.eax;  // 000138E9 mov edi, eax
+    c.esp = c.esp + 0xCu;  // 000138EB add esp, 0x0C
+    c.eax = 0u;  // 000138EE xor eax, eax
+    if (int32_t(c.ecx) <= 0) goto loc_00013904;  // 000138F2 jle 0x00013904
+loc_000138F4:
+    c.ecx = R32(c.esi);  // 000138F4 mov ecx, [esi]
+    c.edx = R32(c.ecx + c.eax * 4);  // 000138F6 mov edx, [ecx+eax*4]
+    W32(c.edi + c.eax * 4, c.edx);  // 000138F9 mov [edi+eax*4], edx
+    c.ecx = R32(c.esi + 0x8u);  // 000138FC mov ecx, [esi+0x08]
+    c.eax = c.eax + 1u;  // 000138FF inc eax
+    if (int32_t(c.eax) < int32_t(c.ecx)) goto loc_000138F4;  // 00013902 jl 0x000138F4
+loc_00013904:
+    c.eax = R32(c.esi);  // 00013904 mov eax, [esi]
+    if (c.eax != 0) {  // 00013908 jz 0x00013919
+        Push(c, c.eax);  // 0001390A push eax
+        CallAt(c, 0x000939B0, 0x00013910);  // 0001390B call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 00013910 add esp, 0x04
+        W32(c.esi, 0x0u);  // 00013913 mov dword ptr [esi], 0x00
+    }
+    W32(c.esi, c.edi);  // 00013919 mov [esi], edi
+    c.edi = Pop(c);  // 0001391B pop edi
+    W32(c.esi + 0x4u, c.ebx);  // 0001391C mov [esi+0x04], ebx
+    c.ebx = Pop(c);  // 0001391F pop ebx
+loc_00013920:
+    c.eax = R32(c.esi + 0x8u);  // 00013920 mov eax, [esi+0x08]
+    c.edx = R32(c.esp + 0x4u);  // 00013923 mov edx, [esp+0x04]
+    c.edx = R32(c.edx);  // 00013927 mov edx, [edx]
+    c.ecx = R32(c.esi);  // 00013929 mov ecx, [esi]
+    W32(c.ecx + c.eax * 4, c.edx);  // 0001392B mov [ecx+eax*4], edx
+    W32(c.esi + 0x8u, R32(c.esi + 0x8u) + 1u);  // 0001392E inc [esi+0x08]
+    return Ret(c, 0x4);  // 00013931 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000138C0) { decomp::exact::PtrVector_PushBack(ctx); }
 
 // the vector in esi, the count in ebx
-DECOMP_FUNC(00013970) {
-    decomp::PtrVector_Resize_qcommon_containers(ctx, ctx.esi, ctx.ebx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// PtrVector_Resize_qcommon_containers: the count set to n, the vector grown to exactly n past its capacity (ecx: the old count when it
+// fits, else as it was)
+static void PtrVector_Resize_qcommon_containers(X86Context& c) {
+    Push(c, c.ecx);  // 00013970 push ecx
+    if (int32_t(c.ebx) <= int32_t(R32(c.esi + 0x4u))) {  // 00013974 jnle 0x00013981
+        c.eax = R32(c.esi + 0x8u);  // 00013976 mov eax, [esi+0x08]
+        W32(c.esp, c.eax);  // 00013979 mov [esp], eax
+        W32(c.esi + 0x8u, c.ebx);  // 0001397C mov [esi+0x08], ebx
+        c.ecx = Pop(c);  // 0001397F pop ecx
+        return Ret(c);  // 00013980 ret
+    }
+    Push(c, c.edi);  // 00013981 push edi
+    Push(c, 0x0u);  // 00013982 push 0x00
+    c.ecx = c.ebx * 4;  // 00013984 lea ecx, [ebx*4]
+    Push(c, 0x4u);  // 0001398B push 0x04
+    Push(c, c.ecx);  // 0001398D push ecx
+    CallAt(c, 0x00093950, 0x00013993);  // 0001398E call 0x00093950
+    c.ecx = R32(c.esi + 0x8u);  // 00013993 mov ecx, [esi+0x08]
+    c.edi = c.eax;  // 00013996 mov edi, eax
+    c.esp = c.esp + 0xCu;  // 00013998 add esp, 0x0C
+    c.eax = 0u;  // 0001399B xor eax, eax
+    if (int32_t(c.ecx) <= 0) goto loc_000139B1;  // 0001399F jle 0x000139B1
+loc_000139A1:
+    c.edx = R32(c.esi);  // 000139A1 mov edx, [esi]
+    c.ecx = R32(c.edx + c.eax * 4);  // 000139A3 mov ecx, [edx+eax*4]
+    W32(c.edi + c.eax * 4, c.ecx);  // 000139A6 mov [edi+eax*4], ecx
+    c.ecx = R32(c.esi + 0x8u);  // 000139A9 mov ecx, [esi+0x08]
+    c.eax = c.eax + 1u;  // 000139AC inc eax
+    if (int32_t(c.eax) < int32_t(c.ecx)) goto loc_000139A1;  // 000139AF jl 0x000139A1
+loc_000139B1:
+    c.eax = R32(c.esi);  // 000139B1 mov eax, [esi]
+    if (c.eax != 0) {  // 000139B5 jz 0x000139C6
+        Push(c, c.eax);  // 000139B7 push eax
+        CallAt(c, 0x000939B0, 0x000139BD);  // 000139B8 call 0x000939B0
+        c.esp = c.esp + 0x4u;  // 000139BD add esp, 0x04
+        W32(c.esi, 0x0u);  // 000139C0 mov dword ptr [esi], 0x00
+    }
+    W32(c.esi, c.edi);  // 000139C6 mov [esi], edi
+    W32(c.esi + 0x4u, c.ebx);  // 000139C8 mov [esi+0x04], ebx
+    c.edi = Pop(c);  // 000139CB pop edi
+    W32(c.esi + 0x8u, c.ebx);  // 000139CC mov [esi+0x08], ebx
+    c.ecx = Pop(c);  // 000139CF pop ecx
+    return Ret(c);  // 000139D0 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00013970) { decomp::exact::PtrVector_Resize_qcommon_containers(ctx); }
 #define TREE_ROTATE(addr, fn, nil)                       \
     DECOMP_FUNC(addr) {                                  \
         decomp::fn(ctx, ctx.ecx, decomp::Arg(ctx, 0), nil); \
@@ -3589,34 +3675,6 @@ void Str_AppendBounded(X86Context& c, uint32_t buf, uint32_t len, int32_t max, u
     }
     at<uint8_t>(end, 0) = 0;
     c.eax = end;
-}
-
-// AnglesToForward: the forward vector of angles (pitch, yaw), each angle times the degrees-to-radians constant
-// (0x0083edd8) through the sine and cosine (0x000110f0: the angle on the stack, its results written through eax and
-// ecx; frame pointer, so at the game's esp, its results in the game's frame locals): out = (cos pitch * cos yaw,
-// cos pitch * sin yaw, 0 - sin pitch) in the game's order. eax, ecx, edx as the second call leaves them, xmm0 and
-// xmm1 as the game leaves them
-void AnglesToForward(X86Context& c, uint32_t angles, uint32_t out, uint32_t esp0) {
-    const uint32_t entry = c.esp;
-    const uint32_t s0 = esp0 - 0x14;  // the argument slot; the results at s0 + 4 .. s0 + 0x10
-    kernel::W32(s0, c.ecx);           // push ecx
-    c.esp = esp0 - 0x10;
-    const float yaw = at<float>(angles, 4) * g(0x0083EDD8);
-    c.xmm[0].f[0] = yaw, c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
-    CallScratch(0x000110F0, {{&X86Context::ecx, s0 + 8}, {&X86Context::eax, s0 + 0x0C}}, {Bits(yaw)});
-    const float pitch = at<float>(angles, 0) * g(0x0083EDD8);
-    c.xmm[0].f[0] = pitch, c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
-    CallScratch(0x000110F0, {{&X86Context::ecx, s0 + 4}, {&X86Context::eax, s0 + 0x10}}, {Bits(pitch)});
-    c.esp = entry;
-    const float a = at<float>(s0, 4);
-    const float x1 = a * at<float>(s0, 8);
-    const float x0 = a * at<float>(s0, 0x0C);
-    at<float>(out, 4) = x0;
-    const float z = 0.0f - at<float>(s0, 0x10);
-    at<float>(out, 0) = x1;
-    at<float>(out, 8) = z;
-    c.xmm[0].f[0] = z, c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
-    c.xmm[1].f[0] = x1, c.xmm[1].u[1] = c.xmm[1].u[2] = c.xmm[1].u[3] = 0;
 }
 
 // IntHashMap_Find / UintHashMap_Find: the iterator of a key in a hash map (map in esi: +0x08 the end node, +0x14
@@ -4438,10 +4496,41 @@ DECOMP_FUNC(00044330) {
 }
 
 // the angles in edi, out in esi
-DECOMP_FUNC(00013C60) {
-    decomp::AnglesToForward(ctx, ctx.edi, ctx.esi, ctx.esp);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// AnglesToForward: the forward vector of angles (pitch, yaw), each angle times the degrees-to-radians constant
+// (0x0083edd8) through the sine and cosine (0x000110f0: the angle on the stack, its results written through eax and
+// ecx; frame pointer, so at the game's esp, its results in the game's frame locals): out = (cos pitch * cos yaw,
+// cos pitch * sin yaw, 0 - sin pitch) in the game's order. eax, ecx, edx as the second call leaves them, xmm0 and
+// xmm1 as the game leaves them
+static void AnglesToForward(X86Context& c) {
+    LoadSS(c, 0, R32(c.edi + 0x4u));  // 00013C60 movss xmm0, dword ptr [edi+0x04]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EDD8u);  // 00013C65 mulss xmm0, [0x0083EDD8]
+    c.esp = c.esp - 0x10u;  // 00013C6D sub esp, 0x10
+    Push(c, c.ecx);  // 00013C70 push ecx
+    c.ecx = c.esp + 0x8u;  // 00013C71 lea ecx, [esp+0x08]
+    c.eax = c.esp + 0xCu;  // 00013C75 lea eax, [esp+0x0C]
+    W32(c.esp, c.xmm[0].u[0]);  // 00013C79 movss [esp], xmm0
+    CallAt(c, 0x000110F0, 0x00013C83);  // 00013C7E call 0x000110F0
+    LoadSS(c, 0, R32(c.edi));  // 00013C83 movss xmm0, dword ptr [edi]
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EDD8u);  // 00013C87 mulss xmm0, [0x0083EDD8]
+    c.ecx = c.esp + 0x4u;  // 00013C8F lea ecx, [esp+0x04]
+    c.eax = c.esp + 0x10u;  // 00013C93 lea eax, [esp+0x10]
+    W32(c.esp, c.xmm[0].u[0]);  // 00013C97 movss [esp], xmm0
+    CallAt(c, 0x000110F0, 0x00013CA1);  // 00013C9C call 0x000110F0
+    LoadSS(c, 0, R32(c.esp + 0x4u));  // 00013CA1 movss xmm0, dword ptr [esp+0x04]
+    c.xmm[1] = c.xmm[0];  // 00013CA7 movaps xmm1, xmm0
+    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0xCu);  // 00013CAA mulss xmm0, [esp+0x0C]
+    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x8u);  // 00013CB0 mulss xmm1, [esp+0x08]
+    W32(c.esi + 0x4u, c.xmm[0].u[0]);  // 00013CB6 movss [esi+0x04], xmm0
+    c.xmm[0] = X86Xmm{};  // 00013CBB xorps xmm0, xmm0
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0x10u);  // 00013CBE subss xmm0, [esp+0x10]
+    W32(c.esi, c.xmm[1].u[0]);  // 00013CC4 movss [esi], xmm1
+    W32(c.esi + 0x8u, c.xmm[0].u[0]);  // 00013CC8 movss [esi+0x08], xmm0
+    c.esp = c.esp + 0x14u;  // 00013CCD add esp, 0x14
+    return Ret(c);  // 00013CD0 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00013C60) { decomp::exact::AnglesToForward(ctx); }
 
 // the bit in ecx
 DECOMP_FUNC(000C9250) {
@@ -4618,42 +4707,40 @@ DECOMP_FUNC(00043020) {
 namespace decomp {
 namespace {
 
-// CallScratch with its arguments pushed from esp, the game's own stack position at that call
-uint32_t CallAt_qcommon_glue(uint32_t esp, uint32_t fn, std::initializer_list<RegArg> regs, std::initializer_list<uint32_t> args) {
-    X86Context& c = *t_ctx;
-    const uint32_t saved = c.esp;
-    c.esp = esp;
-    const uint32_t r = CallScratch(fn, regs, args);
-    c.esp = saved;
-    return r;
-}
 constexpr uint32_t kVsprintf = 0x001EEA95;            // the C library's vsprintf
 
-uint32_t Lo8(uint32_t reg, uint8_t b) { return (reg & ~0xFFu) | b; }
-
-// a fixed string's printf: its length byte and first byte cleared, vsprintf into it, its length kept in its last
-// byte. eax the string, ecx's low byte 0 as the length loop leaves it, edx the string + 1
-void FixedStr_Printf(uint32_t entry, uint32_t dest, uint32_t length_at) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t format = kernel::R32(entry + 4);
-    at<uint8_t>(dest, length_at) = 0;
-    at<uint8_t>(dest, 0) = 0;
-    CallAt_qcommon_glue(entry, kVsprintf, {{&X86Context::eax, entry + 8}, {&X86Context::ecx, format}}, {dest, format, entry + 8});
-    uint32_t end = dest;
-    while (at<uint8_t>(end, 0) != 0) end++;
-    at<uint8_t>(dest, length_at) = uint8_t(end - dest);
-    ctx.eax = dest, ctx.ecx = Lo8(ctx.ecx, 0), ctx.edx = dest + 1;
-}
 }  // namespace
 }  // namespace
 
 using decomp::Arg;
 
 // ShortString_Printf: the 0x80-byte string in esi; the format and its arguments on the stack
-DECOMP_FUNC(00013940) {
-    decomp::FixedStr_Printf(ctx.esp, ctx.esi, 0x7F);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// a fixed string's printf: its length byte and first byte cleared, vsprintf into it, its length kept in its last
+// byte. eax the string, ecx's low byte 0 as the length loop leaves it, edx the string + 1
+static void FixedStr_Printf_00013940(X86Context& c) {
+    c.ecx = R32(c.esp + 0x4u);  // 00013940 mov ecx, [esp+0x04]
+    c.eax = c.esp + 0x8u;  // 00013944 lea eax, [esp+0x08]
+    Push(c, c.eax);  // 00013948 push eax
+    Push(c, c.ecx);  // 00013949 push ecx
+    Push(c, c.esi);  // 0001394A push esi
+    W8(c.esi + 0x7Fu, uint8_t(0x0u));  // 0001394B mov byte ptr [esi+0x7F], 0x00
+    W8(c.esi, uint8_t(0x0u));  // 0001394F mov byte ptr [esi], 0x00
+    CallAt(c, 0x001EEA95, 0x00013957);  // 00013952 call 0x001EEA95
+    c.eax = c.esi;  // 00013957 mov eax, esi
+    c.esp = c.esp + 0xCu;  // 00013959 add esp, 0x0C
+    c.edx = c.eax + 0x1u;  // 0001395C lea edx, [eax+0x01]
+loc_00013960:
+    SetLow8(c.ecx, uint32_t(R8(c.eax)));  // 00013960 mov cl, byte ptr [eax]
+    c.eax = c.eax + 1u;  // 00013962 inc eax
+    if ((c.ecx & 0xFF) != 0) goto loc_00013960;  // 00013965 jnz 0x00013960
+    c.eax = c.eax - c.edx;  // 00013967 sub eax, edx
+    W8(c.esi + 0x7Fu, uint8_t((c.eax & 0xFF)));  // 00013969 mov byte ptr [esi+0x7F], al
+    c.eax = c.esi;  // 0001396C mov eax, esi
+    return Ret(c);  // 0001396E ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00013940) { decomp::exact::FixedStr_Printf_00013940(ctx); }
 
 // FixedStr64_Printf: the 0x40-byte string in esi; the format and its arguments on the stack
 namespace decomp::exact {

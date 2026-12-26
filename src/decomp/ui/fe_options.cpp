@@ -453,13 +453,23 @@ DECOMP_FUNC(00012C00) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00012710) {
-    const uint32_t menu = ctx.ecx;
-    decomp::GameplayMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void GameplayMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 00012710 push esi
+    c.esi = c.ecx;  // 00012711 mov esi, ecx
+    c.eax = c.esi;  // 00012713 mov eax, esi
+    CallAt(c, 0x00012640, 0x0001271A);  // 00012715 call 0x00012640
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0001271F jz 0x0001272A
+        Push(c, c.esi);  // 00012721 push esi
+        CallAt(c, 0x000428D0, 0x00012727);  // 00012722 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00012727 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0001272A mov eax, esi
+    c.esi = Pop(c);  // 0001272C pop esi
+    return Ret(c, 0x4);  // 0001272D ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00012710) { decomp::exact::GameplayMenu_Dtor(ctx); }
 
 DECOMP_FUNC(00012800) {
     const uint32_t menu = ctx.ecx;
@@ -469,21 +479,41 @@ DECOMP_FUNC(00012800) {
     ctx.esp += 4 + 4;
 }
 
-DECOMP_FUNC(00012930) {
-    const uint32_t menu = ctx.ecx;
-    decomp::ScreenMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void ScreenMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 00012930 push esi
+    c.esi = c.ecx;  // 00012931 mov esi, ecx
+    c.eax = c.esi;  // 00012933 mov eax, esi
+    CallAt(c, 0x00012820, 0x0001293A);  // 00012935 call 0x00012820
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0001293F jz 0x0001294A
+        Push(c, c.esi);  // 00012941 push esi
+        CallAt(c, 0x000428D0, 0x00012947);  // 00012942 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00012947 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0001294A mov eax, esi
+    c.esi = Pop(c);  // 0001294C pop esi
+    return Ret(c, 0x4);  // 0001294D ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00012930) { decomp::exact::ScreenMenu_Dtor(ctx); }
 
-DECOMP_FUNC(00012B60) {
-    const uint32_t menu = ctx.ecx;
-    decomp::OptionsMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void OptionsMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 00012B60 push esi
+    c.esi = c.ecx;  // 00012B61 mov esi, ecx
+    c.eax = c.esi;  // 00012B63 mov eax, esi
+    CallAt(c, 0x00012A80, 0x00012B6A);  // 00012B65 call 0x00012A80
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 00012B6F jz 0x00012B7A
+        Push(c, c.esi);  // 00012B71 push esi
+        CallAt(c, 0x000428D0, 0x00012B77);  // 00012B72 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00012B77 add esp, 0x04
+    }
+    c.eax = c.esi;  // 00012B7A mov eax, esi
+    c.esi = Pop(c);  // 00012B7C pop esi
+    return Ret(c, 0x4);  // 00012B7D ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00012B60) { decomp::exact::OptionsMenu_Dtor(ctx); }
 
 DECOMP_FUNC(00012C80) {
     const uint32_t menu = ctx.ecx;

@@ -4806,11 +4806,44 @@ DECOMP_FUNC(001FD990) {
 }
 
 // the node in esi, returned in eax
-DECOMP_FUNC(0002BD50) {
-    decomp::PathNode_Construct(ctx.esi);
-    ctx.eax = ctx.esi;
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void PathNode_Construct(X86Context& c) {
+    Push(c, c.edi);  // 0002BD50 push edi
+    c.edi = 0u;  // 0002BD51 xor edi, edi
+    Push(c, c.edi);  // 0002BD53 push edi
+    c.ecx = c.esi + 0x8u;  // 0002BD54 lea ecx, [esi+0x08]
+    W32(c.esi, c.edi);  // 0002BD57 mov [esi], edi
+    W16(c.esi + 0x4u, uint16_t((c.edi & 0xFFFF)));  // 0002BD59 mov word ptr [esi+0x04], di
+    CallAt(c, 0x0011D5D0, 0x0002BD62);  // 0002BD5D call 0x0011D5D0
+    Push(c, c.edi);  // 0002BD62 push edi
+    c.ecx = c.esi + 0xCu;  // 0002BD63 lea ecx, [esi+0x0C]
+    CallAt(c, 0x0011D5D0, 0x0002BD6B);  // 0002BD66 call 0x0011D5D0
+    Push(c, c.edi);  // 0002BD6B push edi
+    c.ecx = c.esi + 0x10u;  // 0002BD6C lea ecx, [esi+0x10]
+    CallAt(c, 0x0011D5D0, 0x0002BD74);  // 0002BD6F call 0x0011D5D0
+    Push(c, c.edi);  // 0002BD74 push edi
+    c.ecx = c.esi + 0x14u;  // 0002BD75 lea ecx, [esi+0x14]
+    CallAt(c, 0x0011D5D0, 0x0002BD7D);  // 0002BD78 call 0x0011D5D0
+    c.xmm[0] = X86Xmm{};  // 0002BD7D xorps xmm0, xmm0
+    W32(c.esi + 0x18u, c.edi);  // 0002BD80 mov [esi+0x18], edi
+    W32(c.esi + 0x28u, c.xmm[0].u[0]);  // 0002BD83 movss [esi+0x28], xmm0
+    W32(c.esi + 0x2Cu, c.xmm[0].u[0]);  // 0002BD88 movss [esi+0x2C], xmm0
+    W16(c.esi + 0x30u, uint16_t((c.edi & 0xFFFF)));  // 0002BD8D mov word ptr [esi+0x30], di
+    W16(c.esi + 0x32u, uint16_t((c.edi & 0xFFFF)));  // 0002BD91 mov word ptr [esi+0x32], di
+    W16(c.esi + 0x34u, uint16_t((c.edi & 0xFFFF)));  // 0002BD95 mov word ptr [esi+0x34], di
+    W16(c.esi + 0x36u, uint16_t((c.edi & 0xFFFF)));  // 0002BD99 mov word ptr [esi+0x36], di
+    W16(c.esi + 0x38u, uint16_t((c.edi & 0xFFFF)));  // 0002BD9D mov word ptr [esi+0x38], di
+    W16(c.esi + 0x3Au, uint16_t((c.edi & 0xFFFF)));  // 0002BDA1 mov word ptr [esi+0x3A], di
+    W32(c.esi + 0x3Cu, c.edi);  // 0002BDA5 mov [esi+0x3C], edi
+    W32(c.esi + 0x24u, c.xmm[0].u[0]);  // 0002BDA8 movss [esi+0x24], xmm0
+    W32(c.esi + 0x20u, c.xmm[0].u[0]);  // 0002BDAD movss [esi+0x20], xmm0
+    W32(c.esi + 0x1Cu, c.xmm[0].u[0]);  // 0002BDB2 movss [esi+0x1C], xmm0
+    c.eax = c.esi;  // 0002BDB7 mov eax, esi
+    c.edi = Pop(c);  // 0002BDB9 pop edi
+    return Ret(c);  // 0002BDBA ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0002BD50) { decomp::exact::PathNode_Construct(ctx); }
 
 DECOMP_FUNC(00205A70) {
     ctx.eax = decomp::G_ExpireBadPlaces(ctx.eax);

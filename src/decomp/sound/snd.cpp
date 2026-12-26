@@ -389,14 +389,6 @@ uint32_t Snd_SetListenerOrigin(uint32_t origin) {
     return z;
 }
 
-// the sound menu (ecx) destroyed (0x12950 with eax), given back to the heap (0x428d0) when `flags` bit 0 is set
-uint32_t SoundMenu_DeletingDtor(uint32_t menu, uint32_t flags) {
-    StackDepth push_esi(4);
-    CallRegs(0x00012950, {{&X86Context::eax, menu}, {&X86Context::ecx, menu}, {&X86Context::esi, menu}}, {});
-    if (flags & 1) CallRegs(0x000428D0, {{&X86Context::esi, menu}}, {menu});
-    return menu;
-}
-
 // the sound bank manager (ecx) destroyed (0x2b6d60), given back to the heap (0x428d0) when `flags` bit 0 is set
 uint32_t SoundBankManager_DeletingDtor(uint32_t manager, uint32_t flags) {
     StackDepth push_esi(4);
@@ -861,35 +853,6 @@ uint32_t SndBank_GetSoundEntry(uint32_t id) {
     const uint32_t bank = at<uint32_t>(req, 0x18);
     if (index > at<uint32_t>(bank, 0x40)) return 0;
     return at<uint32_t>(bank, 0x44) + index * 40;
-}
-
-// a sound menu (eax) destroyed: its bank list (+0x34: its two buffers +0xc and +0, then itself) freed, its slider
-// object (+0x38) destroyed (vtable +0, flag 1), then the menu base (vtable 0x82a628, 0x32ea00)
-uint32_t SoundMenu_Dtor(uint32_t menu) {
-    StackDepth pushes(8);  // esi, edi
-    const uint32_t list = at<uint32_t>(menu, 0x34);
-    at<uint32_t>(menu, 0) = 0x00829FA0;
-    if (list != 0) {
-        CallRegs(0x00316620, {{&X86Context::eax, list}, {&X86Context::esi, menu}, {&X86Context::edi, list}}, {});
-        if (at<uint32_t>(list, 0xC) != 0) {
-            Call(0x000939B0, {at<uint32_t>(list, 0xC)});
-            at<uint32_t>(list, 0xC) = 0;
-        }
-        if (at<uint32_t>(list, 0) != 0) {
-            Call(0x000939B0, {at<uint32_t>(list, 0)});
-            at<uint32_t>(list, 0) = 0;
-        }
-        Call(0x000428D0, {list});
-    }
-    const uint32_t sliders = at<uint32_t>(menu, 0x38);
-    if (sliders != 0) {
-        const uint32_t vtbl = at<uint32_t>(sliders, 0);
-        CallRegs(at<uint32_t>(vtbl, 0),
-                 {{&X86Context::eax, vtbl}, {&X86Context::ecx, sliders}, {&X86Context::esi, menu}, {&X86Context::edi, list}},
-                 {1});
-    }
-    at<uint32_t>(menu, 0) = 0x0082A628;
-    return CallRegs(0x0032EA00, {{&X86Context::esi, menu}, {&X86Context::edi, list}}, {});
 }
 
 // a voice (by handle) whose sound is loaded resumed: its pause count (+0xd2) lowered, and on the last resume the voice
@@ -2663,10 +2626,24 @@ DECOMP_FUNC(000C65C0) {
 }
 
 // the menu in ecx, the flags on the stack (ret 4)
-DECOMP_FUNC(00012A60) {
-    ctx.eax = decomp::SoundMenu_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+// the sound menu (ecx) destroyed (0x12950 with eax), given back to the heap (0x428d0) when `flags` bit 0 is set
+static void SoundMenu_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 00012A60 push esi
+    c.esi = c.ecx;  // 00012A61 mov esi, ecx
+    c.eax = c.esi;  // 00012A63 mov eax, esi
+    CallAt(c, 0x00012950, 0x00012A6A);  // 00012A65 call 0x00012950
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 00012A6F jz 0x00012A7A
+        Push(c, c.esi);  // 00012A71 push esi
+        CallAt(c, 0x000428D0, 0x00012A77);  // 00012A72 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00012A77 add esp, 0x04
+    }
+    c.eax = c.esi;  // 00012A7A mov eax, esi
+    c.esi = Pop(c);  // 00012A7C pop esi
+    return Ret(c, 0x4);  // 00012A7D ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00012A60) { decomp::exact::SoundMenu_DeletingDtor(ctx); }
 
 // the manager in ecx, the flags on the stack (ret 4)
 DECOMP_FUNC(0001C320) {
@@ -2981,10 +2958,52 @@ DECOMP_FUNC(000C58B0) {
 }
 
 // the menu in eax
-DECOMP_FUNC(00012950) {
-    ctx.eax = decomp::SoundMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// a sound menu (eax) destroyed: its bank list (+0x34: its two buffers +0xc and +0, then itself) freed, its slider
+// object (+0x38) destroyed (vtable +0, flag 1), then the menu base (vtable 0x82a628, 0x32ea00)
+static void SoundMenu_Dtor(X86Context& c) {
+    uint32_t ua = 0;
+    Push(c, c.esi);  // 00012950 push esi
+    c.esi = c.eax;  // 00012951 mov esi, eax
+    Push(c, c.edi);  // 00012953 push edi
+    c.edi = R32(c.esi + 0x34u);  // 00012954 mov edi, [esi+0x34]
+    ua = c.edi;
+    W32(c.esi, 0x829FA0u);  // 00012959 mov dword ptr [esi], 0x829FA0
+    if (ua != 0) {  // 0001295F jz 0x0001299D
+        c.eax = c.edi;  // 00012961 mov eax, edi
+        CallAt(c, 0x00316620, 0x00012968);  // 00012963 call 0x00316620
+        c.eax = R32(c.edi + 0xCu);  // 00012968 mov eax, [edi+0x0C]
+        if (c.eax != 0) {  // 0001296D jz 0x0001297F
+            Push(c, c.eax);  // 0001296F push eax
+            CallAt(c, 0x000939B0, 0x00012975);  // 00012970 call 0x000939B0
+            c.esp = c.esp + 0x4u;  // 00012975 add esp, 0x04
+            W32(c.edi + 0xCu, 0x0u);  // 00012978 mov dword ptr [edi+0x0C], 0x00
+        }
+        c.eax = R32(c.edi);  // 0001297F mov eax, [edi]
+        if (c.eax != 0) {  // 00012983 jz 0x00012994
+            Push(c, c.eax);  // 00012985 push eax
+            CallAt(c, 0x000939B0, 0x0001298B);  // 00012986 call 0x000939B0
+            c.esp = c.esp + 0x4u;  // 0001298B add esp, 0x04
+            W32(c.edi, 0x0u);  // 0001298E mov dword ptr [edi], 0x00
+        }
+        Push(c, c.edi);  // 00012994 push edi
+        CallAt(c, 0x000428D0, 0x0001299A);  // 00012995 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 0001299A add esp, 0x04
+    }
+    c.ecx = R32(c.esi + 0x38u);  // 0001299D mov ecx, [esi+0x38]
+    if (c.ecx != 0) {  // 000129A2 jz 0x000129AA
+        c.eax = R32(c.ecx);  // 000129A4 mov eax, [ecx]
+        Push(c, 0x1u);  // 000129A6 push 0x01
+        CallAt(c, R32(c.eax), 0x000129AA);  // 000129A8 call [eax]
+    }
+    W32(c.esi, 0x82A628u);  // 000129AA mov dword ptr [esi], 0x82A628
+    CallAt(c, 0x0032EA00, 0x000129B5);  // 000129B0 call 0x0032EA00
+    c.edi = Pop(c);  // 000129B5 pop edi
+    c.esi = Pop(c);  // 000129B6 pop esi
+    return Ret(c);  // 000129B7 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00012950) { decomp::exact::SoundMenu_Dtor(ctx); }
 
 // cdecl: the voice handle
 DECOMP_FUNC(000C4220) {

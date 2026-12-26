@@ -1596,10 +1596,14 @@ uint32_t HudCompGrenades_Setup(uint32_t self, uint32_t panel) {
 }  // namespace
 
 // the component in ecx, the flag on the stack (ret 4)
-DECOMP_FUNC(00011FC0) {
-    decomp::HudComponent_SetVisible(ctx.ecx, decomp::Arg(ctx, 0) & 0xFF);
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void HudComponent_SetVisible(X86Context& c) {
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0x4u)));  // 00011FC0 mov al, byte ptr [esp+0x04]
+    W8(c.ecx + 0x4u, uint8_t((c.eax & 0xFF)));  // 00011FC4 mov byte ptr [ecx+0x04], al
+    return Ret(c, 0x4);  // 00011FC7 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00011FC0) { decomp::exact::HudComponent_SetVisible(ctx); }
 
 // the component in ecx in each of these
 namespace decomp::exact {

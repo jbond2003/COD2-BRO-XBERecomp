@@ -1481,30 +1481,77 @@ DECOMP_FUNC(0004B880) {  // cdDecal_GetName
     ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B524C);
     ctx.esp += 4 + 4;
 }
-DECOMP_FUNC(0004BFA0) {  // cdChar_GetName
-    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x008329A0);
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void Shader_GetName(X86Context& c) {
+    Push(c, c.esi);  // 0004BFA0 push esi
+    c.esi = R32(c.esp + 0x8u);  // 0004BFA1 mov esi, [esp+0x08]
+    Push(c, 0x8329A0u);  // 0004BFA5 push 0x8329A0
+    c.ecx = c.esi;  // 0004BFAA mov ecx, esi
+    CallAt(c, 0x00011060, 0x0004BFB1);  // 0004BFAC call 0x00011060
+    c.eax = c.esi;  // 0004BFB1 mov eax, esi
+    c.esi = Pop(c);  // 0004BFB3 pop esi
+    return Ret(c, 0x4);  // 0004BFB4 ret 0x04
 }
-DECOMP_FUNC(0004C6C0) {  // cdPrelit_GetName
-    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B57EC);
-    ctx.esp += 4 + 4;
+}  // namespace decomp::exact
+DECOMP_FUNC(0004BFA0) { decomp::exact::Shader_GetName(ctx); }
+namespace decomp::exact {
+static void Shader_GetName_0004C6C0(X86Context& c) {
+    Push(c, c.esi);  // 0004C6C0 push esi
+    c.esi = R32(c.esp + 0x8u);  // 0004C6C1 mov esi, [esp+0x08]
+    Push(c, 0x7B57ECu);  // 0004C6C5 push 0x7B57EC
+    c.ecx = c.esi;  // 0004C6CA mov ecx, esi
+    CallAt(c, 0x00011060, 0x0004C6D1);  // 0004C6CC call 0x00011060
+    c.eax = c.esi;  // 0004C6D1 mov eax, esi
+    c.esi = Pop(c);  // 0004C6D3 pop esi
+    return Ret(c, 0x4);  // 0004C6D4 ret 0x04
 }
-DECOMP_FUNC(0004D090) {  // cdAirplaneMetal_GetName
-    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B5ABC);
-    ctx.esp += 4 + 4;
+}  // namespace decomp::exact
+DECOMP_FUNC(0004C6C0) { decomp::exact::Shader_GetName_0004C6C0(ctx); }
+namespace decomp::exact {
+static void Shader_GetName_0004D090(X86Context& c) {
+    Push(c, c.esi);  // 0004D090 push esi
+    c.esi = R32(c.esp + 0x8u);  // 0004D091 mov esi, [esp+0x08]
+    Push(c, 0x7B5ABCu);  // 0004D095 push 0x7B5ABC
+    c.ecx = c.esi;  // 0004D09A mov ecx, esi
+    CallAt(c, 0x00011060, 0x0004D0A1);  // 0004D09C call 0x00011060
+    c.eax = c.esi;  // 0004D0A1 mov eax, esi
+    c.esi = Pop(c);  // 0004D0A3 pop esi
+    return Ret(c, 0x4);  // 0004D0A4 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0004D090) { decomp::exact::Shader_GetName_0004D090(ctx); }
 DECOMP_FUNC(0004D8C0) {  // cdSimpleUVAnim_GetName
     ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B5D9C);
     ctx.esp += 4 + 4;
 }
-DECOMP_FUNC(0004DF90) {  // cdSimplePrelit_GetName
-    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B607C);
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void Shader_GetName_0004DF90(X86Context& c) {
+    Push(c, c.esi);  // 0004DF90 push esi
+    c.esi = R32(c.esp + 0x8u);  // 0004DF91 mov esi, [esp+0x08]
+    Push(c, 0x7B607Cu);  // 0004DF95 push 0x7B607C
+    c.ecx = c.esi;  // 0004DF9A mov ecx, esi
+    CallAt(c, 0x00011060, 0x0004DFA1);  // 0004DF9C call 0x00011060
+    c.eax = c.esi;  // 0004DFA1 mov eax, esi
+    c.esi = Pop(c);  // 0004DFA3 pop esi
+    return Ret(c, 0x4);  // 0004DFA4 ret 0x04
 }
-DECOMP_FUNC(0004E6F0) {  // cdSimple_GetName
-    ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B635C);
-    ctx.esp += 4 + 4;
+}  // namespace decomp::exact
+DECOMP_FUNC(0004DF90) { decomp::exact::Shader_GetName_0004DF90(ctx); }
+namespace decomp::exact {
+static void Shader_GetName_0004E6F0(X86Context& c) {
+    Push(c, c.esi);  // 0004E6F0 push esi
+    c.esi = R32(c.esp + 0x8u);  // 0004E6F1 mov esi, [esp+0x08]
+    Push(c, 0x7B635Cu);  // 0004E6F5 push 0x7B635C
+    c.ecx = c.esi;  // 0004E6FA mov ecx, esi
+    CallAt(c, 0x00011060, 0x0004E701);  // 0004E6FC call 0x00011060
+    c.eax = c.esi;  // 0004E701 mov eax, esi
+    c.esi = Pop(c);  // 0004E703 pop esi
+    return Ret(c, 0x4);  // 0004E704 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0004E6F0) { decomp::exact::Shader_GetName_0004E6F0(ctx); }
 DECOMP_FUNC(0004EA10) {  // cdOcean_GetName
     ctx.eax = decomp::Shader_GetName(decomp::Arg(ctx, 0), 0x007B665C);
     ctx.esp += 4 + 4;
@@ -1671,30 +1718,227 @@ DECOMP_FUNC(0004BBC0) {  // cdChar_AddToList
     decomp::Shader_AddOpaqueByClass(0x00901E8C, 0x04, 0x007B54F0, 0x18, 0x00901F08, 0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     ctx.esp += 4 + 0xC;
 }
-DECOMP_FUNC(0004C300) {  // cdPrelit_AddToList
-    decomp::Shader_AddOpaqueByClass(0x00901E8D, 0x20, 0x007B57C0, 0x18, 0x00901F10, 0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 0xC;
+namespace decomp::exact {
+static void Shader_AddOpaqueByClass(X86Context& c) {
+    uint32_t ua = 0;
+    if ((uint32_t(R8(0x901E8Du)) & 0x20u) != 0) goto loc_0004C370;  // 0004C307 jnz 0x0004C370
+    c.eax = R32(0x9025A8u);  // 0004C309 mov eax, [0x009025A8]
+    c.eax = c.eax + 0xFu;  // 0004C30E add eax, 0x0F
+    c.eax = c.eax & 0xFFFFFFF0u;  // 0004C311 and eax, 0xFFFFFFF0
+    ua = c.eax;
+    c.ecx = c.eax + 0x18u;  // 0004C314 lea ecx, [eax+0x18]
+    W32(0x9025A8u, c.ecx);  // 0004C317 mov [0x009025A8], ecx
+    if (ua != 0) {  // 0004C31D jz 0x0004C33C
+        c.edx = R32(c.esp + 0x4u);  // 0004C31F mov edx, [esp+0x04]
+        c.ecx = R32(c.esp + 0x8u);  // 0004C323 mov ecx, [esp+0x08]
+        W32(c.eax + 0xCu, c.edx);  // 0004C327 mov [eax+0x0C], edx
+        c.edx = R32(c.esp + 0xCu);  // 0004C32A mov edx, [esp+0x0C]
+        W32(c.eax + 0x10u, c.ecx);  // 0004C32E mov [eax+0x10], ecx
+        W32(c.eax, 0x7B57C0u);  // 0004C331 mov dword ptr [eax], 0x7B57C0
+        W32(c.eax + 0x14u, c.edx);  // 0004C337 mov [eax+0x14], edx
+        goto loc_0004C33E;  // 0004C33A jmp 0x0004C33E
+    }
+    c.eax = 0u;  // 0004C33C xor eax, eax
+loc_0004C33E:
+    c.ecx = R32(0x901F10u);  // 0004C33E mov ecx, [0x00901F10]
+    c.edx = R32(c.ecx + 0x8u);  // 0004C344 mov edx, [ecx+0x08]
+    W32(c.eax + 0x8u, c.edx);  // 0004C347 mov [eax+0x08], edx
+    c.ecx = R32(0x90259Cu);  // 0004C34A mov ecx, [0x0090259C]
+    c.edx = R32(c.ecx + 0x304u);  // 0004C350 mov edx, [ecx+0x304]
+    W32(c.eax + 0x4u, c.edx);  // 0004C356 mov [eax+0x04], edx
+    c.ecx = R32(0x90259Cu);  // 0004C359 mov ecx, [0x0090259C]
+    W32(c.ecx + 0x304u, c.eax);  // 0004C35F mov [ecx+0x304], eax
+    c.eax = R32(0x90259Cu);  // 0004C365 mov eax, [0x0090259C]
+    W32(c.eax + 0x30Cu, R32(c.eax + 0x30Cu) + 1u);  // 0004C36A inc [eax+0x30C]
+loc_0004C370:
+    return Ret(c, 0xC);  // 0004C370 ret 0x0C
 }
-DECOMP_FUNC(0004CA70) {  // cdAirplaneMetal_AddToList
-    decomp::Shader_AddOpaqueByClass(0x00901E8C, 0x01, 0x007B5A90, 0x18, 0x00901F18, 0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 0xC;
+}  // namespace decomp::exact
+DECOMP_FUNC(0004C300) { decomp::exact::Shader_AddOpaqueByClass(ctx); }
+namespace decomp::exact {
+static void Shader_AddOpaqueByClass_0004CA70(X86Context& c) {
+    uint32_t ua = 0;
+    if ((uint32_t(R8(0x901E8Cu)) & 0x1u) != 0) goto loc_0004CAE0;  // 0004CA77 jnz 0x0004CAE0
+    c.eax = R32(0x9025A8u);  // 0004CA79 mov eax, [0x009025A8]
+    c.eax = c.eax + 0xFu;  // 0004CA7E add eax, 0x0F
+    c.eax = c.eax & 0xFFFFFFF0u;  // 0004CA81 and eax, 0xFFFFFFF0
+    ua = c.eax;
+    c.ecx = c.eax + 0x18u;  // 0004CA84 lea ecx, [eax+0x18]
+    W32(0x9025A8u, c.ecx);  // 0004CA87 mov [0x009025A8], ecx
+    if (ua != 0) {  // 0004CA8D jz 0x0004CAAC
+        c.edx = R32(c.esp + 0x4u);  // 0004CA8F mov edx, [esp+0x04]
+        c.ecx = R32(c.esp + 0x8u);  // 0004CA93 mov ecx, [esp+0x08]
+        W32(c.eax + 0xCu, c.edx);  // 0004CA97 mov [eax+0x0C], edx
+        c.edx = R32(c.esp + 0xCu);  // 0004CA9A mov edx, [esp+0x0C]
+        W32(c.eax + 0x10u, c.ecx);  // 0004CA9E mov [eax+0x10], ecx
+        W32(c.eax, 0x7B5A90u);  // 0004CAA1 mov dword ptr [eax], 0x7B5A90
+        W32(c.eax + 0x14u, c.edx);  // 0004CAA7 mov [eax+0x14], edx
+        goto loc_0004CAAE;  // 0004CAAA jmp 0x0004CAAE
+    }
+    c.eax = 0u;  // 0004CAAC xor eax, eax
+loc_0004CAAE:
+    c.ecx = R32(0x901F18u);  // 0004CAAE mov ecx, [0x00901F18]
+    c.edx = R32(c.ecx + 0x8u);  // 0004CAB4 mov edx, [ecx+0x08]
+    W32(c.eax + 0x8u, c.edx);  // 0004CAB7 mov [eax+0x08], edx
+    c.ecx = R32(0x90259Cu);  // 0004CABA mov ecx, [0x0090259C]
+    c.edx = R32(c.ecx + 0x304u);  // 0004CAC0 mov edx, [ecx+0x304]
+    W32(c.eax + 0x4u, c.edx);  // 0004CAC6 mov [eax+0x04], edx
+    c.ecx = R32(0x90259Cu);  // 0004CAC9 mov ecx, [0x0090259C]
+    W32(c.ecx + 0x304u, c.eax);  // 0004CACF mov [ecx+0x304], eax
+    c.eax = R32(0x90259Cu);  // 0004CAD5 mov eax, [0x0090259C]
+    W32(c.eax + 0x30Cu, R32(c.eax + 0x30Cu) + 1u);  // 0004CADA inc [eax+0x30C]
+loc_0004CAE0:
+    return Ret(c, 0xC);  // 0004CAE0 ret 0x0C
 }
-DECOMP_FUNC(0004D4A0) {  // cdSimpleUVAnim_AddToList
-    decomp::Shader_AddOpaqueByClass(0x00901E8E, 0x08, 0x007B5D70, 0x60, 0x00901F20, 0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 0xC;
+}  // namespace decomp::exact
+DECOMP_FUNC(0004CA70) { decomp::exact::Shader_AddOpaqueByClass_0004CA70(ctx); }
+namespace decomp::exact {
+static void Shader_AddOpaqueByClass_0004D4A0(X86Context& c) {
+    uint32_t ua = 0;
+    if ((uint32_t(R8(0x901E8Eu)) & 0x8u) != 0) goto loc_0004D510;  // 0004D4A7 jnz 0x0004D510
+    c.eax = R32(0x9025A8u);  // 0004D4A9 mov eax, [0x009025A8]
+    c.eax = c.eax + 0xFu;  // 0004D4AE add eax, 0x0F
+    c.eax = c.eax & 0xFFFFFFF0u;  // 0004D4B1 and eax, 0xFFFFFFF0
+    ua = c.eax;
+    c.ecx = c.eax + 0x60u;  // 0004D4B4 lea ecx, [eax+0x60]
+    W32(0x9025A8u, c.ecx);  // 0004D4B7 mov [0x009025A8], ecx
+    if (ua != 0) {  // 0004D4BD jz 0x0004D4DC
+        c.edx = R32(c.esp + 0x4u);  // 0004D4BF mov edx, [esp+0x04]
+        c.ecx = R32(c.esp + 0x8u);  // 0004D4C3 mov ecx, [esp+0x08]
+        W32(c.eax + 0xCu, c.edx);  // 0004D4C7 mov [eax+0x0C], edx
+        c.edx = R32(c.esp + 0xCu);  // 0004D4CA mov edx, [esp+0x0C]
+        W32(c.eax + 0x10u, c.ecx);  // 0004D4CE mov [eax+0x10], ecx
+        W32(c.eax, 0x7B5D70u);  // 0004D4D1 mov dword ptr [eax], 0x7B5D70
+        W32(c.eax + 0x14u, c.edx);  // 0004D4D7 mov [eax+0x14], edx
+        goto loc_0004D4DE;  // 0004D4DA jmp 0x0004D4DE
+    }
+    c.eax = 0u;  // 0004D4DC xor eax, eax
+loc_0004D4DE:
+    c.ecx = R32(0x901F20u);  // 0004D4DE mov ecx, [0x00901F20]
+    c.edx = R32(c.ecx + 0x8u);  // 0004D4E4 mov edx, [ecx+0x08]
+    W32(c.eax + 0x8u, c.edx);  // 0004D4E7 mov [eax+0x08], edx
+    c.ecx = R32(0x90259Cu);  // 0004D4EA mov ecx, [0x0090259C]
+    c.edx = R32(c.ecx + 0x304u);  // 0004D4F0 mov edx, [ecx+0x304]
+    W32(c.eax + 0x4u, c.edx);  // 0004D4F6 mov [eax+0x04], edx
+    c.ecx = R32(0x90259Cu);  // 0004D4F9 mov ecx, [0x0090259C]
+    W32(c.ecx + 0x304u, c.eax);  // 0004D4FF mov [ecx+0x304], eax
+    c.eax = R32(0x90259Cu);  // 0004D505 mov eax, [0x0090259C]
+    W32(c.eax + 0x30Cu, R32(c.eax + 0x30Cu) + 1u);  // 0004D50A inc [eax+0x30C]
+loc_0004D510:
+    return Ret(c, 0xC);  // 0004D510 ret 0x0C
 }
-DECOMP_FUNC(0004DC20) {  // cdSimplePrelit_AddToList
-    decomp::Shader_AddOpaqueByClass(0x00901E8E, 0x04, 0x007B6050, 0x18, 0x00901F28, 0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 0xC;
+}  // namespace decomp::exact
+DECOMP_FUNC(0004D4A0) { decomp::exact::Shader_AddOpaqueByClass_0004D4A0(ctx); }
+namespace decomp::exact {
+static void Shader_AddOpaqueByClass_0004DC20(X86Context& c) {
+    uint32_t ua = 0;
+    if ((uint32_t(R8(0x901E8Eu)) & 0x4u) != 0) goto loc_0004DC90;  // 0004DC27 jnz 0x0004DC90
+    c.eax = R32(0x9025A8u);  // 0004DC29 mov eax, [0x009025A8]
+    c.eax = c.eax + 0xFu;  // 0004DC2E add eax, 0x0F
+    c.eax = c.eax & 0xFFFFFFF0u;  // 0004DC31 and eax, 0xFFFFFFF0
+    ua = c.eax;
+    c.ecx = c.eax + 0x18u;  // 0004DC34 lea ecx, [eax+0x18]
+    W32(0x9025A8u, c.ecx);  // 0004DC37 mov [0x009025A8], ecx
+    if (ua != 0) {  // 0004DC3D jz 0x0004DC5C
+        c.edx = R32(c.esp + 0x4u);  // 0004DC3F mov edx, [esp+0x04]
+        c.ecx = R32(c.esp + 0x8u);  // 0004DC43 mov ecx, [esp+0x08]
+        W32(c.eax + 0xCu, c.edx);  // 0004DC47 mov [eax+0x0C], edx
+        c.edx = R32(c.esp + 0xCu);  // 0004DC4A mov edx, [esp+0x0C]
+        W32(c.eax + 0x10u, c.ecx);  // 0004DC4E mov [eax+0x10], ecx
+        W32(c.eax, 0x7B6050u);  // 0004DC51 mov dword ptr [eax], 0x7B6050
+        W32(c.eax + 0x14u, c.edx);  // 0004DC57 mov [eax+0x14], edx
+        goto loc_0004DC5E;  // 0004DC5A jmp 0x0004DC5E
+    }
+    c.eax = 0u;  // 0004DC5C xor eax, eax
+loc_0004DC5E:
+    c.ecx = R32(0x901F28u);  // 0004DC5E mov ecx, [0x00901F28]
+    c.edx = R32(c.ecx + 0x8u);  // 0004DC64 mov edx, [ecx+0x08]
+    W32(c.eax + 0x8u, c.edx);  // 0004DC67 mov [eax+0x08], edx
+    c.ecx = R32(0x90259Cu);  // 0004DC6A mov ecx, [0x0090259C]
+    c.edx = R32(c.ecx + 0x304u);  // 0004DC70 mov edx, [ecx+0x304]
+    W32(c.eax + 0x4u, c.edx);  // 0004DC76 mov [eax+0x04], edx
+    c.ecx = R32(0x90259Cu);  // 0004DC79 mov ecx, [0x0090259C]
+    W32(c.ecx + 0x304u, c.eax);  // 0004DC7F mov [ecx+0x304], eax
+    c.eax = R32(0x90259Cu);  // 0004DC85 mov eax, [0x0090259C]
+    W32(c.eax + 0x30Cu, R32(c.eax + 0x30Cu) + 1u);  // 0004DC8A inc [eax+0x30C]
+loc_0004DC90:
+    return Ret(c, 0xC);  // 0004DC90 ret 0x0C
 }
-DECOMP_FUNC(0004E310) {  // cdSimple_AddToList
-    decomp::Shader_AddOpaqueByClass(0x00901E8D, 0x80, 0x007B6330, 0x18, 0x00901F30, 0, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 0xC;
+}  // namespace decomp::exact
+DECOMP_FUNC(0004DC20) { decomp::exact::Shader_AddOpaqueByClass_0004DC20(ctx); }
+namespace decomp::exact {
+static void Shader_AddOpaqueByClass_0004E310(X86Context& c) {
+    uint32_t ua = 0;
+    SetLow8(c.eax, uint32_t(R8(0x901E8Du)));  // 0004E310 mov al, byte ptr [0x00901E8D]
+    if (int8_t((c.eax & 0xFF)) < 0) goto loc_0004E380;  // 0004E317 js 0x0004E380
+    c.eax = R32(0x9025A8u);  // 0004E319 mov eax, [0x009025A8]
+    c.eax = c.eax + 0xFu;  // 0004E31E add eax, 0x0F
+    c.eax = c.eax & 0xFFFFFFF0u;  // 0004E321 and eax, 0xFFFFFFF0
+    ua = c.eax;
+    c.ecx = c.eax + 0x18u;  // 0004E324 lea ecx, [eax+0x18]
+    W32(0x9025A8u, c.ecx);  // 0004E327 mov [0x009025A8], ecx
+    if (ua != 0) {  // 0004E32D jz 0x0004E34C
+        c.edx = R32(c.esp + 0x4u);  // 0004E32F mov edx, [esp+0x04]
+        c.ecx = R32(c.esp + 0x8u);  // 0004E333 mov ecx, [esp+0x08]
+        W32(c.eax + 0xCu, c.edx);  // 0004E337 mov [eax+0x0C], edx
+        c.edx = R32(c.esp + 0xCu);  // 0004E33A mov edx, [esp+0x0C]
+        W32(c.eax + 0x10u, c.ecx);  // 0004E33E mov [eax+0x10], ecx
+        W32(c.eax, 0x7B6330u);  // 0004E341 mov dword ptr [eax], 0x7B6330
+        W32(c.eax + 0x14u, c.edx);  // 0004E347 mov [eax+0x14], edx
+        goto loc_0004E34E;  // 0004E34A jmp 0x0004E34E
+    }
+    c.eax = 0u;  // 0004E34C xor eax, eax
+loc_0004E34E:
+    c.ecx = R32(0x901F30u);  // 0004E34E mov ecx, [0x00901F30]
+    c.edx = R32(c.ecx + 0x8u);  // 0004E354 mov edx, [ecx+0x08]
+    W32(c.eax + 0x8u, c.edx);  // 0004E357 mov [eax+0x08], edx
+    c.ecx = R32(0x90259Cu);  // 0004E35A mov ecx, [0x0090259C]
+    c.edx = R32(c.ecx + 0x304u);  // 0004E360 mov edx, [ecx+0x304]
+    W32(c.eax + 0x4u, c.edx);  // 0004E366 mov [eax+0x04], edx
+    c.ecx = R32(0x90259Cu);  // 0004E369 mov ecx, [0x0090259C]
+    W32(c.ecx + 0x304u, c.eax);  // 0004E36F mov [ecx+0x304], eax
+    c.eax = R32(0x90259Cu);  // 0004E375 mov eax, [0x0090259C]
+    W32(c.eax + 0x30Cu, R32(c.eax + 0x30Cu) + 1u);  // 0004E37A inc [eax+0x30C]
+loc_0004E380:
+    return Ret(c, 0xC);  // 0004E380 ret 0x0C
 }
-DECOMP_FUNC(0004E810) {  // cdRiver_AddToList
-    decomp::Shader_AddOpaqueWater(0x00901E8D, 0x10, 0x007B661C, 0xFFFFFFFE, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 0xC;
+}  // namespace decomp::exact
+DECOMP_FUNC(0004E310) { decomp::exact::Shader_AddOpaqueByClass_0004E310(ctx); }
+namespace decomp::exact {
+static void Shader_AddOpaqueWater(X86Context& c) {
+    uint32_t ua = 0;
+    if ((uint32_t(R8(0x901E8Du)) & 0x10u) != 0) goto loc_0004E87B;  // 0004E817 jnz 0x0004E87B
+    c.eax = R32(0x9025A8u);  // 0004E819 mov eax, [0x009025A8]
+    c.eax = c.eax + 0xFu;  // 0004E81E add eax, 0x0F
+    c.eax = c.eax & 0xFFFFFFF0u;  // 0004E821 and eax, 0xFFFFFFF0
+    ua = c.eax;
+    c.ecx = c.eax + 0x18u;  // 0004E824 lea ecx, [eax+0x18]
+    W32(0x9025A8u, c.ecx);  // 0004E827 mov [0x009025A8], ecx
+    if (ua != 0) {  // 0004E82D jz 0x0004E84C
+        c.edx = R32(c.esp + 0x4u);  // 0004E82F mov edx, [esp+0x04]
+        c.ecx = R32(c.esp + 0x8u);  // 0004E833 mov ecx, [esp+0x08]
+        W32(c.eax + 0xCu, c.edx);  // 0004E837 mov [eax+0x0C], edx
+        c.edx = R32(c.esp + 0xCu);  // 0004E83A mov edx, [esp+0x0C]
+        W32(c.eax + 0x10u, c.ecx);  // 0004E83E mov [eax+0x10], ecx
+        W32(c.eax + 0x14u, c.edx);  // 0004E841 mov [eax+0x14], edx
+        W32(c.eax, 0x7B661Cu);  // 0004E844 mov dword ptr [eax], 0x7B661C
+        goto loc_0004E84E;  // 0004E84A jmp 0x0004E84E
+    }
+    c.eax = 0u;  // 0004E84C xor eax, eax
+loc_0004E84E:
+    W32(c.eax + 0x8u, 0xFFFFFFFEu);  // 0004E84E mov dword ptr [eax+0x08], 0xFFFFFFFE
+    c.ecx = R32(0x90259Cu);  // 0004E855 mov ecx, [0x0090259C]
+    c.edx = R32(c.ecx + 0x304u);  // 0004E85B mov edx, [ecx+0x304]
+    W32(c.eax + 0x4u, c.edx);  // 0004E861 mov [eax+0x04], edx
+    c.ecx = R32(0x90259Cu);  // 0004E864 mov ecx, [0x0090259C]
+    W32(c.ecx + 0x304u, c.eax);  // 0004E86A mov [ecx+0x304], eax
+    c.eax = R32(0x90259Cu);  // 0004E870 mov eax, [0x0090259C]
+    W32(c.eax + 0x30Cu, R32(c.eax + 0x30Cu) + 1u);  // 0004E875 inc [eax+0x30C]
+loc_0004E87B:
+    return Ret(c, 0xC);  // 0004E87B ret 0x0C
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0004E810) { decomp::exact::Shader_AddOpaqueWater(ctx); }
 DECOMP_FUNC(0004EEF0) {  // cdOcean_AddToList
     decomp::Shader_AddOpaqueWater(0x00901E8D, 0x04, 0x007B6600, 0xFFFFFFFE, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     ctx.esp += 4 + 0xC;
@@ -1930,11 +2174,29 @@ DECOMP_FUNC(0004A910) {  // cdSimpleAlpha_InitPixelShaders2
     ctx.eax = decomp::title_global<uint32_t>(0x0089AFB4), ctx.ecx = 0x0090201C;
     decomp::ReturnCdecl(ctx);
 }
-DECOMP_FUNC(0004E7C0) {  // cdRiver_InitPixelShaders
-    decomp::Shader_InitPixelShaders(0x009020C8, 0x0089D8F8, 8);
-    ctx.eax = decomp::title_global<uint32_t>(0x0089D914), ctx.ecx = 0x009020E4;
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+static void Shader_InitPixelShaders(X86Context& c) {
+    Push(c, c.esi);  // 0004E7C0 push esi
+    Push(c, c.edi);  // 0004E7C1 push edi
+    c.esi = 0u;  // 0004E7C2 xor esi, esi
+    c.edi = 0x8u;  // 0004E7C4 mov edi, 0x08
+    c.esp = c.esp;  // 0004E7C9 lea esp, [esp]
+loc_0004E7D0:
+    c.eax = R32(c.esi + 0x89D8F8u);  // 0004E7D0 mov eax, [esi+0x89D8F8]
+    Push(c, c.eax);  // 0004E7D6 push eax
+    c.ecx = c.esi + 0x9020C8u;  // 0004E7D7 lea ecx, [esi+0x9020C8]
+    Push(c, c.ecx);  // 0004E7DD push ecx
+    CallAt(c, 0x00076210, 0x0004E7E3);  // 0004E7DE call 0x00076210
+    c.esp = c.esp + 0x8u;  // 0004E7E3 add esp, 0x08
+    c.esi = c.esi + 0x4u;  // 0004E7E6 add esi, 0x04
+    c.edi = c.edi - 1u;  // 0004E7E9 dec edi
+    if (c.edi != 0) goto loc_0004E7D0;  // 0004E7EA jnz 0x0004E7D0
+    c.edi = Pop(c);  // 0004E7EC pop edi
+    c.esi = Pop(c);  // 0004E7ED pop esi
+    return Ret(c);  // 0004E7EE ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0004E7C0) { decomp::exact::Shader_InitPixelShaders(ctx); }
 DECOMP_FUNC(000508E0) {  // cdOcean_InitPixelShaders
     decomp::Shader_InitPixelShaders(0x009020F4, 0x0089E588, 8);
     ctx.eax = decomp::title_global<uint32_t>(0x0089E5A4), ctx.ecx = 0x00902110;

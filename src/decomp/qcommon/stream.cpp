@@ -2590,53 +2590,6 @@ uint32_t Stream_FindInSearchZones(X86Context& ctx, uint32_t esp0, uint32_t busy,
     return 0;
 }
 
-// ZoneStringMap_Lookup: a name (the string at key) looked up in the string maps (+8: count, then 8-byte entries of
-// name and index; 0x000249a0) of the zones to search from zone (0x0028fb10, into the frame's list); the first found
-// gives *out = the record's table (+0x14) at its index (index 0 when out of range +0x10), and *zone_out (when not 0)
-// the zone it was found in; else *out = 0. Returns out; ecx and edx as the game leaves them
-uint32_t ZoneStringMap_Lookup(X86Context& ctx, uint32_t zone, uint32_t esp0) {
-    const uint32_t zones = at<uint32_t>(esp0, 4), out = at<uint32_t>(esp0, 8), zone_out = at<uint32_t>(esp0, 0x14);
-    if (zone == 0xFFFFFFFFu) {
-        at<uint32_t>(out, 0) = 0;
-        return out;
-    }
-    const uint32_t list = esp0 - 0x84;
-    at<uint32_t>(esp0, -0x88) = ctx.ebx;
-    at<uint32_t>(esp0, -0x8C) = ctx.ebp;
-    at<uint32_t>(esp0, -0x90) = ctx.esi;
-    at<uint32_t>(esp0, -0x94) = ctx.edi;
-    at<uint32_t>(list, 0) = 0;
-    const uint32_t esp = ctx.esp;
-    ctx.esp = esp0 - 0x94;
-    CallScratch(0x0028FB10, {{&X86Context::esi, list}, {&X86Context::ebp, 0}}, {});
-    kernel::W32(esp0 - 0x98, 0x0002BFB4);
-    for (int32_t i = 0; i < at<int32_t>(list, 0); i++) {
-        const uint32_t id = at<uint32_t>(list, 4 + uint32_t(i) * 4);
-        if (id == 0xFFFFFFFFu) continue;
-        const uint32_t rec = at<uint32_t>(zones + id * 4, 4);
-        if (rec == 0) continue;
-        const uint32_t found = CallScratch(0x000249A0, {{&X86Context::eax, zones}, {&X86Context::ecx, esp0 + 0x0C},
-                                                        {&X86Context::ebx, rec + 8},
-                                                        {&X86Context::esi, rec}, {&X86Context::edi, id},
-                                                        {&X86Context::ebp, uint32_t(i)}}, {esp0 + 0x0C});
-        kernel::W32(esp0 - 0x9C, 0x0002BFE8);
-        if (found != 0) {
-            ctx.esp = esp;
-            ctx.ecx = zone_out;
-            uint32_t index = at<uint32_t>(found, 0);
-            if (zone_out != 0) at<uint32_t>(zone_out, 0) = id;
-            if (!(index < at<uint32_t>(rec, 0x10))) index = 0;
-            ctx.edx = at<uint32_t>(rec, 0x14);
-            ctx.ecx = at<uint32_t>(ctx.edx + index * 4, 0);
-            at<uint32_t>(out, 0) = ctx.ecx;
-            return out;
-        }
-    }
-    ctx.esp = esp;
-    at<uint32_t>(out, 0) = 0;
-    return out;
-}
-
 // the zone the active memory context names (0x0095f638: its stack count +0x374, entries +0x378, the top one with the
 // index clamped at 0), or -1 when the stack is empty. edx the clamp's mask, as the game leaves it (unchanged when
 // the stack is empty)
@@ -3030,10 +2983,77 @@ DECOMP_FUNC(00290350) {
 }
 // the zone in edx; the zones, out, the key (by its slot), one more word and the zone out on the stack (removed by
 // the function)
-DECOMP_FUNC(0002BF80) {
-    ctx.eax = decomp::ZoneStringMap_Lookup(ctx, ctx.edx, ctx.esp);
-    ctx.esp += 0x18;
+namespace decomp::exact {
+// ZoneStringMap_Lookup: a name (the string at key) looked up in the string maps (+8: count, then 8-byte entries of
+// name and index; 0x000249a0) of the zones to search from zone (0x0028fb10, into the frame's list); the first found
+// gives *out = the record's table (+0x14) at its index (index 0 when out of range +0x10), and *zone_out (when not 0)
+// the zone it was found in; else *out = 0. Returns out; ecx and edx as the game leaves them
+static void ZoneStringMap_Lookup(X86Context& c) {
+    uint32_t ua = 0;
+    c.esp = c.esp - 0x84u;  // 0002BF80 sub esp, 0x84
+    if (c.edx == 0xFFFFFFFFu) {  // 0002BF89 jnz 0x0002BFA1
+        c.eax = R32(c.esp + 0x8Cu);  // 0002BF8B mov eax, [esp+0x8C]
+        W32(c.eax, 0x0u);  // 0002BF92 mov dword ptr [eax], 0x00
+        c.esp = c.esp + 0x84u;  // 0002BF98 add esp, 0x84
+        return Ret(c, 0x14);  // 0002BF9E ret 0x14
+    }
+    Push(c, c.ebx);  // 0002BFA1 push ebx
+    Push(c, c.ebp);  // 0002BFA2 push ebp
+    Push(c, c.esi);  // 0002BFA3 push esi
+    c.ebp = 0u;  // 0002BFA4 xor ebp, ebp
+    Push(c, c.edi);  // 0002BFA6 push edi
+    c.esi = c.esp + 0x10u;  // 0002BFA7 lea esi, [esp+0x10]
+    W32(c.esp + 0x10u, c.ebp);  // 0002BFAB mov [esp+0x10], ebp
+    CallAt(c, 0x0028FB10, 0x0002BFB4);  // 0002BFAF call 0x0028FB10
+    if (int32_t(R32(c.esp + 0x10u)) <= int32_t(c.ebp)) goto loc_0002BFF5;  // 0002BFB8 jle 0x0002BFF5
+    c.ebx = c.ebx;  // 0002BFBA lea ebx, [ebx]
+loc_0002BFC0:
+    c.edi = R32(c.esp + c.ebp * 4 + 0x14u);  // 0002BFC0 mov edi, [esp+ebp*4+0x14]
+    if (c.edi == 0xFFFFFFFFu) goto loc_0002BFEC;  // 0002BFC7 jz 0x0002BFEC
+    c.eax = R32(c.esp + 0x98u);  // 0002BFC9 mov eax, [esp+0x98]
+    c.esi = R32(c.eax + c.edi * 4 + 0x4u);  // 0002BFD0 mov esi, [eax+edi*4+0x04]
+    if (c.esi == 0) goto loc_0002BFEC;  // 0002BFD6 jz 0x0002BFEC
+    c.ecx = c.esp + 0xA0u;  // 0002BFD8 lea ecx, [esp+0xA0]
+    Push(c, c.ecx);  // 0002BFDF push ecx
+    c.ebx = c.esi + 0x8u;  // 0002BFE0 lea ebx, [esi+0x08]
+    CallAt(c, 0x000249A0, 0x0002BFE8);  // 0002BFE3 call 0x000249A0
+    if (c.eax != 0) goto loc_0002C00F;  // 0002BFEA jnz 0x0002C00F
+loc_0002BFEC:
+    c.eax = R32(c.esp + 0x10u);  // 0002BFEC mov eax, [esp+0x10]
+    c.ebp = c.ebp + 1u;  // 0002BFF0 inc ebp
+    if (int32_t(c.ebp) < int32_t(c.eax)) goto loc_0002BFC0;  // 0002BFF3 jl 0x0002BFC0
+loc_0002BFF5:
+    c.eax = R32(c.esp + 0x9Cu);  // 0002BFF5 mov eax, [esp+0x9C]
+    c.edi = Pop(c);  // 0002BFFC pop edi
+    c.esi = Pop(c);  // 0002BFFD pop esi
+    c.ebp = Pop(c);  // 0002BFFE pop ebp
+    W32(c.eax, 0x0u);  // 0002BFFF mov dword ptr [eax], 0x00
+    c.ebx = Pop(c);  // 0002C005 pop ebx
+    c.esp = c.esp + 0x84u;  // 0002C006 add esp, 0x84
+    return Ret(c, 0x14);  // 0002C00C ret 0x14
+loc_0002C00F:
+    c.ecx = R32(c.esp + 0xA8u);  // 0002C00F mov ecx, [esp+0xA8]
+    ua = c.ecx;
+    c.eax = R32(c.eax);  // 0002C018 mov eax, [eax]
+    if (ua != 0) {  // 0002C01A jz 0x0002C01E
+        W32(c.ecx, c.edi);  // 0002C01C mov [ecx], edi
+    }
+    if (c.eax >= R32(c.esi + 0x10u)) {  // 0002C021 jb 0x0002C025
+        c.eax = 0u;  // 0002C023 xor eax, eax
+    }
+    c.edx = R32(c.esi + 0x14u);  // 0002C025 mov edx, [esi+0x14]
+    c.ecx = R32(c.edx + c.eax * 4);  // 0002C028 mov ecx, [edx+eax*4]
+    c.eax = R32(c.esp + 0x9Cu);  // 0002C02B mov eax, [esp+0x9C]
+    c.edi = Pop(c);  // 0002C032 pop edi
+    c.esi = Pop(c);  // 0002C033 pop esi
+    c.ebp = Pop(c);  // 0002C034 pop ebp
+    W32(c.eax, c.ecx);  // 0002C035 mov [eax], ecx
+    c.ebx = Pop(c);  // 0002C037 pop ebx
+    c.esp = c.esp + 0x84u;  // 0002C038 add esp, 0x84
+    return Ret(c, 0x14);  // 0002C03E ret 0x14
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0002BF80) { decomp::exact::ZoneStringMap_Lookup(ctx); }
 
 // Stream_AddSkelToZone: the asset in esi, the pak on the stack (removed by the function)
 DECOMP_FUNC(0028E690) {

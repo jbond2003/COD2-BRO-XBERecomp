@@ -465,37 +465,79 @@ DECOMP_FUNC(00012620) {
     ctx.esp += 4 + 4;
 }
 
-DECOMP_FUNC(00012F60) {
-    const uint32_t menu = ctx.ecx;
-    decomp::DifficultyMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void DifficultyMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 00012F60 push esi
+    c.esi = c.ecx;  // 00012F61 mov esi, ecx
+    c.eax = c.esi;  // 00012F63 mov eax, esi
+    CallAt(c, 0x00012EA0, 0x00012F6A);  // 00012F65 call 0x00012EA0
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 00012F6F jz 0x00012F7A
+        Push(c, c.esi);  // 00012F71 push esi
+        CallAt(c, 0x000428D0, 0x00012F77);  // 00012F72 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00012F77 add esp, 0x04
+    }
+    c.eax = c.esi;  // 00012F7A mov eax, esi
+    c.esi = Pop(c);  // 00012F7C pop esi
+    return Ret(c, 0x4);  // 00012F7D ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00012F60) { decomp::exact::DifficultyMenu_Dtor(ctx); }
 
-DECOMP_FUNC(000134C0) {
-    const uint32_t menu = ctx.ecx;
-    decomp::ChapterMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void ChapterMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 000134C0 push esi
+    c.esi = c.ecx;  // 000134C1 mov esi, ecx
+    c.eax = c.esi;  // 000134C3 mov eax, esi
+    CallAt(c, 0x00013460, 0x000134CA);  // 000134C5 call 0x00013460
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 000134CF jz 0x000134DA
+        Push(c, c.esi);  // 000134D1 push esi
+        CallAt(c, 0x000428D0, 0x000134D7);  // 000134D2 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 000134D7 add esp, 0x04
+    }
+    c.eax = c.esi;  // 000134DA mov eax, esi
+    c.esi = Pop(c);  // 000134DC pop esi
+    return Ret(c, 0x4);  // 000134DD ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(000134C0) { decomp::exact::ChapterMenu_Dtor(ctx); }
 
-DECOMP_FUNC(00013560) {
-    const uint32_t menu = ctx.ecx;
-    decomp::SpecialMaterialsMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void SpecialMaterialsMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 00013560 push esi
+    c.esi = c.ecx;  // 00013561 mov esi, ecx
+    c.eax = c.esi;  // 00013563 mov eax, esi
+    CallAt(c, 0x000134E0, 0x0001356A);  // 00013565 call 0x000134E0
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0001356F jz 0x0001357A
+        Push(c, c.esi);  // 00013571 push esi
+        CallAt(c, 0x000428D0, 0x00013577);  // 00013572 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00013577 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0001357A mov eax, esi
+    c.esi = Pop(c);  // 0001357C pop esi
+    return Ret(c, 0x4);  // 0001357D ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00013560) { decomp::exact::SpecialMaterialsMenu_Dtor(ctx); }
 
-DECOMP_FUNC(00013650) {
-    const uint32_t menu = ctx.ecx;
-    decomp::SpecialConceptMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void SpecialConceptMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 00013650 push esi
+    c.esi = c.ecx;  // 00013651 mov esi, ecx
+    c.eax = c.esi;  // 00013653 mov eax, esi
+    CallAt(c, 0x00013580, 0x0001365A);  // 00013655 call 0x00013580
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0001365F jz 0x0001366A
+        Push(c, c.esi);  // 00013661 push esi
+        CallAt(c, 0x000428D0, 0x00013667);  // 00013662 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00013667 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0001366A mov eax, esi
+    c.esi = Pop(c);  // 0001366C pop esi
+    return Ret(c, 0x4);  // 0001366D ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00013650) { decomp::exact::SpecialConceptMenu_Dtor(ctx); }
 
 // ---- from fe_options.cpp ----
 // The front end's options and profile screens, decompiled: the options and gameplay screens' selection restored (with

@@ -6787,29 +6787,6 @@ uint32_t Argc() { return title_global<uint32_t>(kCmdArgc); }
 uint32_t Lo8(uint32_t reg, uint8_t b) { return (reg & ~0xFFu) | b; }
 }  // namespace
 
-// FixedStr_BaseName: the base name of a 0x80-byte fixed string (its length in its last byte) into another one (the
-// extension stripped when strip is set), through Path_BaseName and FixedStr_Copy into a stem in the game's frame;
-// returns dest. ecx as the copy leaves it, edx's low byte the copied length
-uint32_t FixedStr_BaseName(uint32_t src, uint32_t dest, uint32_t strip, uint32_t entry) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t frame = entry - 0x88;  // copied length at +0, stem length at +4, the stem at +8
-    at<uint8_t>(frame, 0x87) = 0;
-    at<uint8_t>(frame, 0x08) = 0;
-    {
-        GameEsp esp(frame);
-        CallScratch(kPathBaseName, {}, {frame + 8, frame + 4, src, at<uint8_t>(src, 0x7F), strip});
-    }
-    const uint8_t length = at<uint8_t>(frame, 4);
-    at<uint8_t>(frame, 0x87) = length;
-    {
-        GameEsp esp(frame - 0x14);
-        CallScratch(kFixedStrCopy, {}, {dest, frame, 0x7F, frame + 8, length});
-    }
-    ctx.edx = Lo8(ctx.edx, at<uint8_t>(frame, 0));
-    at<uint8_t>(dest, 0x7F) = uint8_t(ctx.edx);
-    return dest;
-}
-
 // Com_ParseCommandLine: the command line split into console lines at each '+' or newline (each made a 0 and the
 // next line starting after it), at most 0x20 lines. eax, ecx and edx as the game's loop leaves them
 void Com_ParseCommandLine(uint32_t line) {
@@ -7005,10 +6982,44 @@ void FS_FreeFileList(uint32_t list) {
 }  // namespace
 
 // the source in eax, the destination in esi, the strip flag on the stack (removed on return)
-DECOMP_FUNC(0001F040) {
-    ctx.eax = decomp::FixedStr_BaseName(ctx.eax, ctx.esi, decomp::Arg(ctx, 0), ctx.esp);
-    ctx.esp += 8;
+namespace decomp::exact {
+// FixedStr_BaseName: the base name of a 0x80-byte fixed string (its length in its last byte) into another one (the
+// extension stripped when strip is set), through Path_BaseName and FixedStr_Copy into a stem in the game's frame;
+// returns dest. ecx as the copy leaves it, edx's low byte the copied length
+static void FixedStr_BaseName(X86Context& c) {
+    c.esp = c.esp - 0x88u;  // 0001F040 sub esp, 0x88
+    c.edx = uint32_t(R8(c.eax + 0x7Fu));  // 0001F046 movzx edx, byte ptr [eax+0x7F]
+    SetLow8(c.ecx, 0u);  // 0001F04A xor cl, cl
+    W8(c.esp + 0x87u, uint8_t((c.ecx & 0xFF)));  // 0001F04C mov byte ptr [esp+0x87], cl
+    W8(c.esp + 0x8u, uint8_t((c.ecx & 0xFF)));  // 0001F053 mov byte ptr [esp+0x08], cl
+    c.ecx = R32(c.esp + 0x8Cu);  // 0001F057 mov ecx, [esp+0x8C]
+    Push(c, c.ecx);  // 0001F05E push ecx
+    Push(c, c.edx);  // 0001F05F push edx
+    Push(c, c.eax);  // 0001F060 push eax
+    c.eax = c.esp + 0x10u;  // 0001F061 lea eax, [esp+0x10]
+    Push(c, c.eax);  // 0001F065 push eax
+    c.ecx = c.esp + 0x18u;  // 0001F066 lea ecx, [esp+0x18]
+    Push(c, c.ecx);  // 0001F06A push ecx
+    CallAt(c, 0x00044500, 0x0001F070);  // 0001F06B call 0x00044500
+    SetLow8(c.eax, uint32_t(R8(c.esp + 0x18u)));  // 0001F070 mov al, byte ptr [esp+0x18]
+    c.edx = (c.eax & 0xFF);  // 0001F074 movzx edx, al
+    Push(c, c.edx);  // 0001F077 push edx
+    W8(c.esp + 0x9Fu, uint8_t((c.eax & 0xFF)));  // 0001F078 mov byte ptr [esp+0x9F], al
+    c.eax = c.esp + 0x20u;  // 0001F07F lea eax, [esp+0x20]
+    Push(c, c.eax);  // 0001F083 push eax
+    Push(c, 0x7Fu);  // 0001F084 push 0x7F
+    c.ecx = c.esp + 0x20u;  // 0001F086 lea ecx, [esp+0x20]
+    Push(c, c.ecx);  // 0001F08A push ecx
+    Push(c, c.esi);  // 0001F08B push esi
+    CallAt(c, 0x00044370, 0x0001F091);  // 0001F08C call 0x00044370
+    SetLow8(c.edx, uint32_t(R8(c.esp + 0x28u)));  // 0001F091 mov dl, byte ptr [esp+0x28]
+    W8(c.esi + 0x7Fu, uint8_t((c.edx & 0xFF)));  // 0001F095 mov byte ptr [esi+0x7F], dl
+    c.eax = c.esi;  // 0001F098 mov eax, esi
+    c.esp = c.esp + 0xB0u;  // 0001F09A add esp, 0xB0
+    return Ret(c, 0x4);  // 0001F0A0 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(0001F040) { decomp::exact::FixedStr_BaseName(ctx); }
 
 // the command line in eax
 DECOMP_FUNC(002938A0) {

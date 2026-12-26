@@ -2339,12 +2339,6 @@ uint32_t UIMenu_Dtor(uint32_t menu) {
     return UIMenu_FreeItems(menu);
 }
 
-uint32_t UIMenu_DeletingDtor(uint32_t menu, uint32_t flags) {
-    UIMenu_Dtor(menu);
-    if (flags & 1) Call(kFree, {menu});
-    return menu;
-}
-
 // a dialog: its two strings (+0x50, +0x4c) released, then a menu's destruction
 uint32_t UIDialog_DeletingDtor(uint32_t dialog, uint32_t flags) {
     at<uint32_t>(dialog, 0) = 0x00829D48;
@@ -2450,12 +2444,6 @@ uint32_t MainMenu_Dtor(uint32_t menu) {
     if (const uint32_t panel = at<uint32_t>(menu, 0x38)) Panel_Delete(panel);
     if (const uint32_t child = at<uint32_t>(menu, 0x34)) Delete(child);
     return UIMenu_Dtor(menu);
-}
-
-uint32_t MainMenu_DeletingDtor(uint32_t menu, uint32_t flags) {
-    MainMenu_Dtor(menu);
-    if (flags & 1) Call(kFree, {menu});
-    return menu;
 }
 
 // the UI root: its six screen managers deleted (+0x28, +0x2c, +0x30, +0x20, +0x24, +0x34); eax the last delete's, else
@@ -2728,10 +2716,23 @@ DECOMP_FUNC(0032EAB0) {
 }
 
 // the deleting destructors: the object in ecx, the flags on the stack (ret 4); they return the object
-DECOMP_FUNC(00013690) {
-    ctx.eax = decomp::UIMenu_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void UIMenu_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 00013690 push esi
+    c.esi = c.ecx;  // 00013691 mov esi, ecx
+    W32(c.esi, 0x82A628u);  // 00013693 mov dword ptr [esi], 0x82A628
+    CallAt(c, 0x0032EA00, 0x0001369E);  // 00013699 call 0x0032EA00
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 000136A3 jz 0x000136AE
+        Push(c, c.esi);  // 000136A5 push esi
+        CallAt(c, 0x000428D0, 0x000136AB);  // 000136A6 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 000136AB add esp, 0x04
+    }
+    c.eax = c.esi;  // 000136AE mov eax, esi
+    c.esi = Pop(c);  // 000136B0 pop esi
+    return Ret(c, 0x4);  // 000136B1 ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00013690) { decomp::exact::UIMenu_DeletingDtor(ctx); }
 
 DECOMP_FUNC(000122E0) {
     ctx.eax = decomp::UIDialog_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
@@ -2797,10 +2798,23 @@ DECOMP_FUNC(00012520) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00012590) {
-    ctx.eax = decomp::MainMenu_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void MainMenu_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 00012590 push esi
+    c.esi = c.ecx;  // 00012591 mov esi, ecx
+    c.eax = c.esi;  // 00012593 mov eax, esi
+    CallAt(c, 0x00012520, 0x0001259A);  // 00012595 call 0x00012520
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0001259F jz 0x000125AA
+        Push(c, c.esi);  // 000125A1 push esi
+        CallAt(c, 0x000428D0, 0x000125A7);  // 000125A2 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 000125A7 add esp, 0x04
+    }
+    c.eax = c.esi;  // 000125AA mov eax, esi
+    c.esi = Pop(c);  // 000125AC pop esi
+    return Ret(c, 0x4);  // 000125AD ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00012590) { decomp::exact::MainMenu_DeletingDtor(ctx); }
 
 DECOMP_FUNC(0030F470) {
     ctx.eax = decomp::UIRoot_Dtor(ctx.ecx, ctx.eax);
@@ -3038,10 +3052,38 @@ DECOMP_FUNC(00011BA0) {
 }
 
 // the manager in eax, the text and the callback on the stack (ret 8)
-DECOMP_FUNC(00012320) {
-    ctx.eax = decomp::UI_DialogAddButton(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 4 + 8;
+namespace decomp::exact {
+static void UI_DialogAddButton(X86Context& c) {
+    uint32_t ua = 0;
+    c.edx = R32(c.eax + 0xCu);  // 00012320 mov edx, [eax+0x0C]
+    c.ecx = 0u;  // 00012323 xor ecx, ecx
+    ua = c.edx;
+    c.edx = R32(c.eax + 0x4u);  // 00012327 mov edx, [eax+0x04]
+    SetLow8(c.ecx, (ua != 0) ? 1u : 0u);  // 0001232A setnz cl
+    Push(c, c.esi);  // 0001232D push esi
+    c.esi = R32(c.edx + c.ecx * 4);  // 0001232E mov esi, [edx+ecx*4]
+    c.eax = R32(c.esi + 0x34u);  // 00012331 mov eax, [esi+0x34]
+    c.ecx = R32(c.esi + 0x4u);  // 00012334 mov ecx, [esi+0x04]
+    c.ecx = R32(c.ecx + c.eax * 4);  // 00012337 mov ecx, [ecx+eax*4]
+    c.eax = R32(c.esp + 0x8u);  // 0001233A mov eax, [esp+0x08]
+    c.edx = R32(c.ecx);  // 0001233E mov edx, [ecx]
+    Push(c, c.eax);  // 00012340 push eax
+    CallAt(c, R32(c.edx + 0x30u), 0x00012344);  // 00012341 call [edx+0x30]
+    c.ecx = R32(c.esi + 0x34u);  // 00012344 mov ecx, [esi+0x34]
+    c.edx = R32(c.esp + 0xCu);  // 00012347 mov edx, [esp+0x0C]
+    W32(c.esi + c.ecx * 4 + 0x38u, c.edx);  // 0001234B mov [esi+ecx*4+0x38], edx
+    c.eax = R32(c.esi + 0x34u);  // 0001234F mov eax, [esi+0x34]
+    c.ecx = R32(c.esi + 0x4u);  // 00012352 mov ecx, [esi+0x04]
+    c.ecx = R32(c.ecx + c.eax * 4);  // 00012355 mov ecx, [ecx+eax*4]
+    c.edx = R32(c.ecx);  // 00012358 mov edx, [ecx]
+    Push(c, 0x0u);  // 0001235A push 0x00
+    CallAt(c, R32(c.edx + 0x20u), 0x0001235F);  // 0001235C call [edx+0x20]
+    W32(c.esi + 0x34u, R32(c.esi + 0x34u) + 1u);  // 0001235F inc [esi+0x34]
+    c.esi = Pop(c);  // 00012362 pop esi
+    return Ret(c, 0x8);  // 00012363 ret 0x08
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00012320) { decomp::exact::UI_DialogAddButton(ctx); }
 
 // the index in edi, the table on the stack (ret 4)
 DECOMP_FUNC(00320120) {

@@ -777,12 +777,6 @@ uint32_t UIText_Dtor(uint32_t text) {
     return UITextBase_Dtor(text);
 }
 
-uint32_t UIText_DeletingDtor(uint32_t text, uint32_t flags) {
-    UIText_Dtor(text);
-    if (flags & 1) Call(kFree, {text});
-    return text;
-}
-
 // UIPicture's destructor (the picture in edi): the first quad's texture (+0xa0) released, every quad freed and the
 // vector cut to 0, its block (+0x2c) freed, its name (+0x3c) released, the vector's storage freed; eax that free's, or 0
 uint32_t UIPicture_Dtor(uint32_t picture) {
@@ -1257,10 +1251,22 @@ DECOMP_FUNC(00320790) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00012460) {
-    ctx.eax = decomp::UIText_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+static void UIText_DeletingDtor(X86Context& c) {
+    Push(c, c.esi);  // 00012460 push esi
+    c.esi = c.ecx;  // 00012461 mov esi, ecx
+    CallAt(c, 0x00320790, 0x00012468);  // 00012463 call 0x00320790
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0001246D jz 0x00012478
+        Push(c, c.esi);  // 0001246F push esi
+        CallAt(c, 0x000428D0, 0x00012475);  // 00012470 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00012475 add esp, 0x04
+    }
+    c.eax = c.esi;  // 00012478 mov eax, esi
+    c.esi = Pop(c);  // 0001247A pop esi
+    return Ret(c, 0x4);  // 0001247B ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00012460) { decomp::exact::UIText_DeletingDtor(ctx); }
 
 // the picture in edi
 DECOMP_FUNC(00316EC0) {

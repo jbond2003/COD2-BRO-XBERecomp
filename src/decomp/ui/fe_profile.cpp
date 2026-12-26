@@ -801,13 +801,25 @@ DECOMP_FUNC(00330980) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00013310) {
-    const uint32_t menu = ctx.ecx;
-    decomp::ProfileMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void ProfileMenu_Dtor(X86Context& c) {
+    Push(c, c.esi);  // 00013310 push esi
+    c.esi = c.ecx;  // 00013311 mov esi, ecx
+    c.eax = c.esi;  // 00013313 mov eax, esi
+    CallAt(c, 0x00013290, 0x0001331A);  // 00013315 call 0x00013290
+    if ((uint32_t(R8(c.esp + 0x8u)) & 0x1u) != 0) {  // 0001331F jz 0x0001332A
+        Push(c, c.esi);  // 00013321 push esi
+        CallAt(c, 0x000428D0, 0x00013327);  // 00013322 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 00013327 add esp, 0x04
+    }
+    c.eax = c.esi;  // 0001332A mov eax, esi
+    c.esi = Pop(c);  // 0001332C pop esi
+    return Ret(c, 0x4);  // 0001332D ret 0x04
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00013310) { decomp::exact::ProfileMenu_Dtor(ctx); }
 
 DECOMP_FUNC(00013440) {
     const uint32_t menu = ctx.ecx;
