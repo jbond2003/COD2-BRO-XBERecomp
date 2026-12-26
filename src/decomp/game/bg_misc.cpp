@@ -44,49 +44,10 @@ float Lerp(float a, float b, float frac) {
 }
 }  // namespace
 
-// the index of the weapon whose hash (+4) is hash, among bg_weaponDefs[0..last]; when none is, the loop counter
-// with its low byte cleared (the game's al = 0)
-uint32_t BG_FindWeaponIndexForHash(uint32_t hash) {
-    const int32_t last = title_global<int32_t>(kLastWeapon);
-    int32_t i = 0;
-    if (last >= 0) {
-        for (; i <= last; i++) {
-            if (at<uint32_t>(WeaponDef(i), 4) == hash) return uint32_t(i);
-        }
-    }
-    return uint32_t(i) & ~0xFFu;
-}
-
-// the player's ammo in the weapon's clip; whether it is empty; amount taken from it (returns the clip's address)
-int32_t PM_GetClipAmmo(uint32_t weapon) { return title_global<int32_t>(ClipAmmoAddr(weapon)); }
-bool PM_ClipIsEmpty(uint32_t weapon) { return PM_GetClipAmmo(weapon) == 0; }
 uint32_t PM_WeaponUseAmmo(uint32_t weapon, int32_t amount) {
     const uint32_t clip = ClipAmmoAddr(weapon);
     title_global<uint32_t>(clip) = title_global<uint32_t>(clip) - uint32_t(amount);
     return clip;
-}
-
-// counts the pm_time (+0x30) down by pml.msec; when it runs out, clears it and the time flags of pm_flags (+0x2c)
-void PM_DropTimers() {
-    const uint32_t ps = Ps();
-    const int32_t time = at<int32_t>(ps, 0x30);
-    if (time == 0) return;
-    const int32_t msec = title_global<int32_t>(kPmlMsec);
-    if (msec >= time) {
-        at<uint32_t>(ps, 0x2C) &= 0xFFFBDCFFu;
-        at<uint32_t>(Ps(), 0x30) = 0;
-    } else {
-        at<int32_t>(ps, 0x30) = Wrap(uint32_t(time) - uint32_t(msec));
-    }
-}
-
-// queues a predictable event and its parameter (low bytes) in the player state's ring of 4 (+0xc8 events, +0xd8
-// parameters, +0xc4 the sequence); event 0 does nothing
-void BG_AddPredictableEventToPlayerstate(uint32_t ps, uint32_t event, uint32_t parm) {
-    if (event == 0) return;
-    at<uint32_t>(ps, 0xC8 + (at<uint32_t>(ps, 0xC4) & 3) * 4) = uint8_t(event);
-    at<uint32_t>(ps, 0xD8 + (at<uint32_t>(ps, 0xC4) & 3) * 4) = uint8_t(parm);
-    at<uint32_t>(ps, 0xC4) = at<uint32_t>(ps, 0xC4) + 1;
 }
 
 // the same for pm's player, with parameter 0
@@ -387,45 +348,11 @@ float BG_GetWeaponSpread(uint32_t weapon, uint32_t ps, int32_t time, uint32_t ad
 }
 }  // namespace
 
-// the hash in esi; the index in eax
-DECOMP_FUNC(002ACB00) {
-    ctx.eax = decomp::BG_FindWeaponIndexForHash(ctx.esi);
-    ctx.ecx = decomp::title_global<uint32_t>(decomp::kLastWeapon);
-    if (int32_t(ctx.ecx) >= 0) ctx.edx = decomp::title_global<uint32_t>(decomp::kWeaponDefs);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the weapon in ecx; the answers in eax
-DECOMP_FUNC(002BC610) {
-    ctx.eax = uint32_t(decomp::PM_GetClipAmmo(ctx.ecx));
-    ctx.ecx = decomp::Pm();
-    ctx.edx = decomp::Ps();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002BC5E0) {
-    ctx.eax = decomp::PM_ClipIsEmpty(ctx.ecx) ? 1 : 0;
-    ctx.ecx = ctx.eax;
-    ctx.edx = decomp::Ps();
-    decomp::ReturnCdecl(ctx);
-}
-
 // the weapon in ecx, the amount on the stack; the clip's address in eax
 DECOMP_FUNC(002BC630) {
     ctx.eax = decomp::PM_WeaponUseAmmo(ctx.ecx, int32_t(decomp::Arg(ctx, 0)));
     ctx.ecx = decomp::Arg(ctx, 0);
     ctx.edx = decomp::Ps();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002AD5A0) {
-    decomp::PM_DropTimers();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the player state in eax (kept), the event in ecx, the parameter on the stack
-DECOMP_FUNC(002AD700) {
-    decomp::BG_AddPredictableEventToPlayerstate(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 

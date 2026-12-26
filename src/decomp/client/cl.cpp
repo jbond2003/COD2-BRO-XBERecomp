@@ -67,35 +67,6 @@ void Live_ReturnZero_220FB0(X86Context& c) {
     return Ret(c, 0x4);
 }
 
-// Live_ReturnFalse_220FC0 (00220FC0): returns false in al (ret 8)
-void Live_ReturnFalse_220FC0(X86Context& c) {
-    SetLow8(c.eax, 0u);
-    return Ret(c, 0x8);
-}
-
-// Live_ReturnZero_2210E0 (002210E0): returns 0 (ret 8)
-void Live_ReturnZero_2210E0(X86Context& c) {
-    c.eax = 0u;
-    return Ret(c, 0x8);
-}
-
-// Live_ReturnZero_2210F0 (002210F0): returns 0 (ret 0x10)
-void Live_ReturnZero_2210F0(X86Context& c) {
-    c.eax = 0u;
-    return Ret(c, 0x10);
-}
-
-// Live_Stub_221200 (00221200): does nothing
-void Live_Stub_221200(X86Context& c) {
-    return Ret(c);
-}
-
-// Live_Callback_223130 (00223130): calls 0x2931C0 and returns 1 (ret 4)
-void Live_Callback_223130(X86Context& c) {
-    CallAt(c, 0x002931C0, 0x00223135);
-    c.eax = 0x1u;
-    return Ret(c, 0x4);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(00220D30) { decomp::Live_ReturnTrue_220D30(ctx); }
@@ -106,12 +77,6 @@ DECOMP_FUNC(00220F80) { decomp::Live_Stub_220F80(ctx); }
 DECOMP_FUNC(00220F90) { decomp::Live_Stub_220F90(ctx); }
 DECOMP_FUNC(00220FA0) { decomp::Live_ReturnZero_220FA0(ctx); }
 DECOMP_FUNC(00220FB0) { decomp::Live_ReturnZero_220FB0(ctx); }
-DECOMP_FUNC(00220FC0) { decomp::Live_ReturnFalse_220FC0(ctx); }
-DECOMP_FUNC(002210E0) { decomp::Live_ReturnZero_2210E0(ctx); }
-DECOMP_FUNC(002210F0) { decomp::Live_ReturnZero_2210F0(ctx); }
-DECOMP_FUNC(00221200) { decomp::Live_Stub_221200(ctx); }
-DECOMP_FUNC(00223130) { decomp::Live_Callback_223130(ctx); }
-
 // ---- from anim_script.cpp ----
 // The AI's animation scripts: the per-script weight tables, the script objects and their teardown, the name hash,
 // the clip channel lookups and the small containers around them, and the animscript event builder and starter.
@@ -167,20 +132,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// CL_GetConfigStringText (0027AB20): (index in EAX; called from 0x0032fd80): cl.configstrings[index]'s text (+6),
-// null outside 0-0x3ff or for an unset string.
-void CL_GetConfigStringText(X86Context& c) {
-    if (int32_t(c.eax) < 0) goto loc_0027AB3A;
-    if (int32_t(c.eax) >= int32_t(0x400u)) goto loc_0027AB3A;
-    c.eax = R32(c.eax * 4 + 0x9606B8u);
-    if (c.eax == 0) goto loc_0027AB3A;
-    c.eax = c.eax + 0x6u;
-    return Ret(c);
-loc_0027AB3A:
-    c.eax = 0u;
-    return Ret(c);
-}
-
 // SCR_RedrawFrontBuffer (00293720): the front buffer redrawn as a 640x480 quad (an empty frame first, then one
 // with clear flags 0xf3).
 void SCR_RedrawFrontBuffer(X86Context& c) {
@@ -218,7 +169,6 @@ void SCR_RedrawFrontBuffer(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(0027AB20) { decomp::CL_GetConfigStringText(ctx); }
 DECOMP_FUNC(00293720) { decomp::SCR_RedrawFrontBuffer(ctx); }
 
 // ---- from cl.cpp ----
@@ -847,16 +797,6 @@ uint32_t CL_ForwardToServer_f(uint32_t eax) {
     return r;
 }
 
-// every key's binding cleared; eax the last binding word seen
-uint32_t Key_Unbindall_f() {
-    uint32_t eax = 0;
-    for (uint32_t k = 0; k < 0x100; k++) {
-        eax = title_global<uint32_t>(kBindings + k * 8);
-        if (eax != 0) eax = ClearBinding(k);
-    }
-    return eax;
-}
-
 // "unbind key": the named key's (Key_StringToKeynum, edi) binding cleared; nothing without exactly one argument.
 // eax as the code leaves it (the caller's with the wrong argument count)
 uint32_t Key_Unbind_f(uint32_t eax) {
@@ -953,77 +893,6 @@ void Key_ClearStates() {
     }
 }
 
-// the user command made for this frame into `out` (ebx): the view angles moved (CL_AdjustAngles), and unless the
-// client is paused (0x934a5c cvar), the buttons (0x2abc30), the key moves (0x2b3f40), the analog moves (0x2b39e0) and
-// the joystick moves (0x2b3e60) gathered, the view pitch and yaw compensations (cvars at 0x92f54c and 0x93ef60) added
-// to the view (0x961798, 0x96179c) and the cvars set back to "0", and the pitch kept within 90 degrees of its value at
-// the start; then the command finished (0x2abb30, edx). The calls pass their registers on as the code does; eax `out`
-uint32_t CL_CreateCmd(uint32_t out) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t esi = ctx.esi, edi = ctx.edi;
-    const float old_pitch = title_global<float>(0x00961798);
-    GuestArray<uint32_t, 11> cmd({});
-    const uint32_t c = cmd.addr();
-    kernel::CallGuest(ctx, 0x002B4170, {});
-    for (uint32_t i = 0; i < 11; i++) at<uint32_t>(c, i * 4) = 0;
-    ctx.edi = c + 0x2C;  // past the zeroed command, as rep stosd leaves it
-    ctx.eax = title_global<uint32_t>(0x00934A5C);
-    ctx.ecx = at<uint32_t>(ctx.eax, 0x20);
-    if (ctx.ecx == 0) {
-        ctx.eax = c;
-        ctx.esi = kernel::CallGuest(ctx, 0x002ABC30, {});
-        kernel::CallGuest(ctx, 0x002B3F40, {});
-        ctx.edi = ctx.esi;
-        kernel::CallGuest(ctx, 0x002B39E0, {});
-        ctx.ecx = ctx.esi;
-        kernel::CallGuest(ctx, 0x002B3E60, {});
-        const float zero = g(0x0083EAFC);
-        ctx.ecx = title_global<uint32_t>(0x0092F54C);
-        const float pc = at<float>(ctx.ecx, 0x1C);
-        if (pc != zero) {
-            const float p = title_global<float>(0x00961798) + pc;
-            title_global<float>(0x00961798) = p;
-            kernel::CallGuest(ctx, 0x0029C030, {0x00835158, 0x0082E098, 1});
-        }
-        ctx.ecx = title_global<uint32_t>(0x0093EF60);
-        const float yc = at<float>(ctx.ecx, 0x1C);
-        if (yc != zero) {
-            const float y = yc + title_global<float>(0x0096179C);
-            title_global<float>(0x0096179C) = y;
-            kernel::CallGuest(ctx, 0x0029C030, {0x00835140, 0x0082E098, 1});
-        }
-        const float p = title_global<float>(0x00961798);
-        const float limit = g(0x0083EB64);
-        const float up = p - old_pitch;
-        if (up > limit) title_global<float>(0x00961798) = old_pitch + limit;
-        else {
-            const float down = old_pitch - p;
-            if (down > limit) title_global<float>(0x00961798) = old_pitch - limit;
-        }
-    }
-    ctx.edx = c;
-    kernel::CallGuest(ctx, 0x002ABB30, {});
-    for (uint32_t i = 0; i < 11; i++) at<uint32_t>(out, i * 4) = at<uint32_t>(c, i * 4);
-    ctx.esi = esi, ctx.edi = edi;
-    return out;
-}
-
-// the frame's user command made while connected (0x92bdf0 state 2): the frame time (0x947710 less the last 0x92e94c,
-// at most 100) kept in 0x92f130, the command counter (0x9622ac) moved on and the command (CL_CreateCmd) stored in
-// its slot of the 64 (0x9617ac, 0x2c bytes)
-void CL_CreateNewCommands() {
-    if (title_global<uint32_t>(0x0092BDF0) != 2) return;
-    const uint32_t now = title_global<uint32_t>(0x00947710);
-    const uint32_t msec = now - title_global<uint32_t>(0x0092E94C);
-    title_global<uint32_t>(0x0092F130) = msec > 100 ? 100 : msec;
-    const uint32_t n = title_global<uint32_t>(0x009622AC) + 1;
-    title_global<uint32_t>(0x009622AC) = n;
-    title_global<uint32_t>(0x0092E94C) = now;
-    GuestArray<uint32_t, 11> cmd({});
-    CallReg(&X86Context::ebx, cmd.addr(), 0x002C7A90, {});
-    const uint32_t slot = (n & 0x3F) * 0x2C + 0x009617AC;
-    for (uint32_t i = 0; i < 11; i++) at<uint32_t>(slot, i * 4) = at<uint32_t>(cmd.addr(), i * 4);
-}
 namespace {
 // a key's name table (0x8d30b8 names, 0x8d3518 the translated ones: name, key) searched for `key`: the name or 0
 uint32_t KeyTableName(uint32_t table, int32_t key) {
@@ -1190,11 +1059,6 @@ DECOMP_FUNC(002B32B0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002C1D60) {
-    ctx.eax = decomp::Key_Unbindall_f();
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002C1DB0) {
     ctx.eax = decomp::Key_Unbind_f(ctx.eax);
     decomp::ReturnCdecl(ctx);
@@ -1227,17 +1091,6 @@ DECOMP_FUNC(0027FA50) {
 
 DECOMP_FUNC(002D57C0) {
     decomp::Key_ClearStates();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the output in ebx
-DECOMP_FUNC(002C7A90) {
-    ctx.eax = decomp::CL_CreateCmd(ctx.ebx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002CD450) {
-    decomp::CL_CreateNewCommands();
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1336,18 +1189,6 @@ uint32_t SCR_DrawLoadingIcon() {
     return r;
 }
 
-// CL_CharEventFiltered (the character in eax): the console key's characters (` and ~) dropped; others go to the
-// console field (0x92e830, CL_CharEvent with the character in ebx) while the console is open (0x92bdf4 bit 0) or
-// no front end is up (0x92bdf0); eax the call's, else as the tests leave it
-uint32_t CL_CharEventFiltered(uint32_t ch) {
-    if (ch == 0x60 || ch == 0x7E) return ch;
-    if ((title_global<uint8_t>(0x0092BDF4) & 1) == 0) {
-        const uint32_t fe = title_global<uint32_t>(0x0092BDF0);
-        if (fe != 0) return fe;
-    }
-    return CallRegs(0x002C77D0, {{&X86Context::eax, 0x0092E830}, {&X86Context::ebx, ch}}, {});
-}
-
 // an unsigned screen coordinate as the game's code converts it: fild, plus 2^32 when the sign bit is set
 float UnsignedToFloat(uint32_t addr) {
     const int32_t v = title_global<int32_t>(addr);
@@ -1388,12 +1229,6 @@ DECOMP_FUNC(002B2C60) {
 
 DECOMP_FUNC(00292E60) {
     ctx.eax = decomp::SCR_DrawLoadingIcon();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the character in eax
-DECOMP_FUNC(002CD090) {
-    ctx.eax = decomp::CL_CharEventFiltered(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1570,14 +1405,6 @@ void CopyWords(uint32_t dst, uint32_t src, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) at<uint32_t>(dst, i * 4) = at<uint32_t>(src, i * 4);
 }
 
-// the scale of the anim weight commands: [0x0092be90] (the frame msec) over the timescale cvar (0x0093fce4) times
-// [0x0083ec1c]
-float AnimWeightStep(float timescale) {
-    float t = float(title_global<int32_t>(0x0092BE90));
-    t = t / timescale;
-    return t * g(0x0083EC1C);
-}
-
 // an xmm register as a movss load from memory leaves it: the value, the upper lanes zero
 void SetLow(X86Context& ctx, int r, float v) {
     ctx.xmm[r].u[0] = Bits(v);
@@ -1747,49 +1574,6 @@ uint32_t IN_InitCvars() {
     return r;
 }
 
-// CL_DecAnimWeight_f: the anim weight cvar (0x00929b0c) lowered by a frame's step, not below 0 (a timescale of 0
-// counts as 1)
-uint32_t CL_DecAnimWeight_f() {
-    float ts = at<float>(title_global<uint32_t>(0x0093FCE4), 0x1C);
-    if (ts == 0.0f) ts = g(0x0083EB20);
-    const float w = at<float>(title_global<uint32_t>(0x00929B0C), 0x1C);
-    float v = w - AnimWeightStep(ts);
-    if (0.0f > v) v = 0.0f;
-    return Call(kCvarSetValue, {0x0083441C, Bits(v)});
-}
-
-// CL_IncAnimWeight_f: the anim weight cvar raised by a frame's step, not above 1 (a timescale equal to
-// [0x0083eafc] counts as 1)
-uint32_t CL_IncAnimWeight_f() {
-    const float ts = at<float>(title_global<uint32_t>(0x0093FCE4), 0x1C);
-    const float w = at<float>(title_global<uint32_t>(0x00929B0C), 0x1C);
-    const float one = g(0x0083EB20);
-    const float scale = ts == g(0x0083EAFC) ? one : ts;
-    float v = AnimWeightStep(scale) + w;
-    if (v > one) v = one;
-    return Call(kCvarSetValue, {0x0083441C, Bits(v)});
-}
-
-// CL_StopAllRumble (the client's rumble state in eax): both motors of the active pad (0x008dcf18, unless -1) set to
-// 0, and each of the two rumble lists (+8 and +0x18, a head and its end sentinel) freed through 0x000248f0; its
-// last argument is the caller's ecx with the low byte cleared (a stack word the game's code writes only a byte of)
-uint32_t CL_StopAllRumble(uint32_t state, uint32_t ecx) {
-    const uint32_t flag = ecx & 0xFFFFFF00u;
-    uint32_t eax = 0;
-    for (uint32_t i = 0; i < 2; i++) {
-        const uint32_t list = state + 8 + i * 0x10;
-        const uint32_t pad = title_global<uint32_t>(0x008DCF18);
-        if (pad != 0xFFFFFFFFu) {
-            const uint32_t sys = Call(0x00055E40, {});  // IN_PadCreate
-            CallReg(&X86Context::ecx, sys, 0x00056A30, {pad, i, 0});  // IN_SetRumbleMotor
-        }
-        uint32_t head = at<uint32_t>(list, 0), first = head != 0 ? at<uint32_t>(head, 0) : 0;
-        const uint32_t end = list + 4;
-        if (head == end) head = 0, first = 0;
-        eax = CallEax(0x000248F0, head, {head, first, end, 0, flag});  // eax: the head, as the game's code leaves it
-    }
-    return eax;
-}
 }  // namespace
 
 using decomp::Arg;
@@ -1863,22 +1647,6 @@ DECOMP_FUNC(002BE180) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002CCF40) {
-    ctx.eax = decomp::CL_DecAnimWeight_f();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002CCFB0) {
-    ctx.eax = decomp::CL_IncAnimWeight_f();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the rumble state in eax
-DECOMP_FUNC(00298D30) {
-    ctx.eax = decomp::CL_StopAllRumble(ctx.eax, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // ---- from cl_pad.cpp ----
 // The game pads: XInput opened on each of the four ports, polled once a frame into a pad block (0x58 bytes from
 // 0x00902400: the buttons word +0x00, the eight analog buttons +0x02, the sticks +0x0a, the previous buttons +0x12,
@@ -1918,23 +1686,6 @@ bool IsDigital(uint32_t b) { return b < 4 || b > 11; }
 // an analog button counts as held past 0x1e (the triggers, 6 and 7, past 0x80)
 bool AnalogHeld(uint32_t k, uint8_t v) { return v > ((k == 6 || k == 7) ? 0x80 : 0x1E); }
 
-// zeroes a port's feedback block (rep stosd 0x11 and a stosw)
-void ClearFeedback(uint32_t fb) {
-    for (uint32_t i = 0; i < 0x46; i += 2) at<uint16_t>(fb, i) = 0;
-}
-
-// the held analog buttons read from a fresh XInput state, and the buttons word as the previous one
-void ReadHeld(uint32_t p, uint32_t state) {
-    at<uint16_t>(p, 0x12) = at<uint16_t>(state, 4);
-    for (uint32_t k = 0; k < 8; k++) at<uint8_t>(p, 0x14 + k) = AnalogHeld(k, at<uint8_t>(state, 6 + k));
-}
-
-// a port opened (polling parameters {3, 8, 8, 0} on the stack), its capabilities and first state read
-uint32_t OpenPort(uint32_t port) {
-    GuestArray<uint8_t, 4> params({3, 8, 8, 0});
-    const uint32_t h = Call(kXInputOpen, {kGamepadType, port, 0, params.addr()});
-    return h;
-}
 }  // namespace
 
 // IN_PadConsumePressed and IN_PadConsumeReleased: the edge (pressed edges at +0x1c, released at +0x26) of a button
@@ -2000,13 +1751,6 @@ uint32_t IN_PadGetStick(uint32_t pad, uint32_t stick, uint32_t x, uint32_t y) {
     return uint32_t(v);
 }
 
-// IN_PadConsumeAllPressed: every button's pressed edge of the pad taken
-uint32_t IN_PadConsumeAllPressed(uint32_t pad) {
-    uint32_t r = 0;
-    for (uint32_t b = 0; b <= 15; b++) r = IN_PadConsumeEdge(pad, b, 0x1C);
-    return r;
-}
-
 // IN_JoyApplyThreshold: a stick value (-128..127) past the dead zone (the cvar at 0x00929c30, truncated) scaled to
 // [0x0083ebe8] (from the dead zone's edge to 0x80), with its sign; 0 inside the dead zone
 uint32_t IN_JoyApplyThreshold(X86Context& ctx, int32_t v) {
@@ -2023,79 +1767,11 @@ uint32_t IN_JoyApplyThreshold(X86Context& ctx, int32_t v) {
     return uint32_t(sse_cvtt(f)) * uint32_t(sign);
 }
 
-// IN_PadInit (this: the pad system): XInput's devices started, every port's blocks cleared and the gamepads
-// present opened, their capabilities, first state and feedback set, the held buttons read; the system back
-uint32_t IN_PadInit(uint32_t self) {
-    Call(kXInitDevices, {0, 0});
-    const uint32_t devices = Call(kXGetDevices, {kGamepadType});
-    for (uint32_t i = 0; i < 4; i++) {
-        const uint32_t state = kStates + i * 0x16, p = Pad(i), fb = kFeedback + i * 0x46;
-        for (uint32_t k = 0; k < 0x14; k += 4) at<uint32_t>(state, k) = 0;
-        at<uint16_t>(state, 0x14) = 0;
-        for (uint32_t k = 0; k < 0x58; k += 4) at<uint32_t>(p, k) = 0;
-        ClearFeedback(fb);
-        if ((devices & (1u << i)) == 0) continue;
-        const uint32_t h = OpenPort(i);
-        at<uint32_t>(p, 0x4C) = h;
-        Call(kXInputGetCapabilities, {h, p + 0x30});
-        Call(kXInputGetState, {at<uint32_t>(p, 0x4C), state});
-        Call(kXInputSetState, {at<uint32_t>(p, 0x4C), fb});
-        ReadHeld(p, state);
-    }
-    return self;
-}
-
-// IN_PadCheckDeviceChanges: the ports XInput reports removed are closed, the ones inserted opened (their feedback
-// cleared, capabilities and state read, held buttons set); a new pad on port 0 handed to 0x001fa100
-uint32_t IN_PadCheckDeviceChanges() {
-    GuestArray<uint32_t, 2> changes({0, 0});  // removals, insertions
-    Call(kXGetDeviceChanges, {kGamepadType, changes.addr() + 4, changes.addr()});
-    const uint32_t removals = at<uint32_t>(changes.addr(), 0), insertions = at<uint32_t>(changes.addr(), 4);
-    uint32_t eax = 0;  // what the game's code leaves in eax
-    for (uint32_t i = 0; i < 4; i++) {
-        const uint32_t bit = 1u << i, p = Pad(i);
-        const uint32_t removed = (removals & bit) != 0;
-        eax = removed;
-        at<uint32_t>(p, 0x54) = removed;
-        if (removed) {
-            eax = at<uint32_t>(p, 0x4C);
-            if (eax != 0) eax = Call(kXInputClose, {eax});
-            at<uint32_t>(p, 0x4C) = 0;
-        }
-        const uint32_t inserted = (insertions & bit) != 0;
-        at<uint32_t>(p, 0x50) = inserted;
-        if (!inserted) continue;
-        ClearFeedback(kFeedback + i * 0x46);
-        const uint32_t h = OpenPort(i);
-        eax = h;
-        at<uint32_t>(p, 0x4C) = h;
-        if (h == 0) continue;
-        Call(kXInputGetCapabilities, {h, p + 0x30});
-        const uint32_t state = kStates + i * 0x16;
-        Call(kXInputGetState, {at<uint32_t>(p, 0x4C), state});
-        ReadHeld(p, state);
-        eax = 8;
-        if (i == 0) eax = Call(0x001FA100, {title_global<uint32_t>(kPads + 0x4C)});
-    }
-    return eax;
-}
-
-// IN_PadCreate: the pad system made (0x18 bytes from 0x00042c10) and started on first use
-uint32_t IN_PadCreate() {
-    uint32_t sys = title_global<uint32_t>(kPadSystem);
-    if (sys != 0) return sys;
-    const uint32_t mem = Call(0x00042C10, {0x18});
-    sys = mem != 0 ? IN_PadInit(mem) : 0;
-    title_global<uint32_t>(kPadSystem) = sys;
-    return sys;
-}
-
 // IN_PadUpdate: device changes, then each open port's state polled into its block; unless the playback object
 // (0x0095f6fc, when 0x0095f538 is clear and its +0x44cb is set) supplies the port (its method +0x18 says so, and
 // the pads count as blocked), the pressed and released edges of the buttons word; the analog buttons' held, pressed
 // and released bytes (the edges only while not blocked)
 uint32_t IN_PadUpdate() {
-    IN_PadCheckDeviceChanges();
     uint32_t eax = 0;
     for (uint32_t i = 0; i < 4; i++) {
         const uint32_t p = Pad(i), state = kStates + i * 0x16;
@@ -2149,7 +1825,6 @@ uint32_t IN_SetRumbleMotor(uint32_t pad, uint32_t motor, float level) {
     const uint16_t now = at<uint16_t>(slot, 0);
     eax = (eax & 0xFFFF0000u) | now;
     if (now == at<uint16_t>(slot, 2)) return eax;
-    ClearFeedback(fb);
     const uint16_t t0 = at<uint16_t>(kRumble, pad * 8 + 2), t1 = at<uint16_t>(kRumble, pad * 8 + 6);
     eax = t1;
     const uint32_t h = at<uint32_t>(kPads, pad * 0x58 + 0x4C);
@@ -2159,47 +1834,14 @@ uint32_t IN_SetRumbleMotor(uint32_t pad, uint32_t motor, float level) {
     return eax;
 }
 
-// IN_PadStopAllRumble: every port's feedback not pending is cleared and sent (stopping its motors)
-uint32_t IN_PadStopAllRumble(uint32_t eax) {
-    for (uint32_t i = 0; i < 4; i++) {
-        const uint32_t fb = kFeedback + i * 0x46;
-        if (at<uint32_t>(fb, 0) != 0) continue;
-        ClearFeedback(fb);
-        eax = at<uint32_t>(kPads, i * 0x58 + 0x4C);
-        if (eax != 0) eax = Call(kXInputSetState, {eax, fb});
-    }
-    return eax;
-}
 }  // namespace
 
 using decomp::Arg;
 using decomp::ArgF;
 
-// the pad in edi
-DECOMP_FUNC(00011B80) {
-    ctx.eax = decomp::IN_PadConsumeAllPressed(ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the stick value in esi
 DECOMP_FUNC(0001EC70) {
     ctx.eax = decomp::IN_JoyApplyThreshold(ctx, int32_t(ctx.esi));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00055BC0) {
-    ctx.eax = decomp::IN_PadCheckDeviceChanges();
-    decomp::ReturnCdecl(ctx);
-}
-
-// this in ecx
-DECOMP_FUNC(00055D10) {
-    ctx.eax = decomp::IN_PadInit(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00055E40) {
-    ctx.eax = decomp::IN_PadCreate();
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2223,12 +1865,6 @@ DECOMP_FUNC(00056100) {
 // IN_PadConsumeReleased, stdcall (pad, button)
 DECOMP_FUNC(000562D0) {
     ctx.eax = decomp::IN_PadConsumeEdge(Arg(ctx, 0), Arg(ctx, 1), 0x26);
-    ctx.esp += 4 + 8;
-}
-
-// IN_PadReturnFalse, stdcall (pad, button): al cleared
-DECOMP_FUNC(00056570) {
-    ctx.eax &= 0xFFFFFF00u;
     ctx.esp += 4 + 8;
 }
 
@@ -2256,11 +1892,6 @@ DECOMP_FUNC(00056A30) {
     ctx.esp += 4 + 0xC;
 }
 
-DECOMP_FUNC(00056AE0) {
-    ctx.eax = decomp::IN_PadStopAllRumble(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // ---- from cl_parse.cpp ----
 // The client's server message parse and its configstrings, decompiled: a server message's commands read in turn,
 // the configstrings refreshed after a game state, one configstring changed by a "cs" command, and the system info
@@ -2278,16 +1909,6 @@ constexpr uint32_t kConfigstrings = 0x009606B8;  // the configstrings' script st
 constexpr uint32_t kCgameRunning = 0x0093F7F8;   // the client game is loaded
 constexpr uint32_t kArgv1 = 0x0092DF94;          // its first argument
 constexpr uint32_t kArgv2 = 0x0092DF98;          // its second
-
-// a configstring's text: its script string's characters (+6), or none
-uint32_t ConfigstringText(uint32_t index) {
-    const uint32_t s = title_global<uint32_t>(kConfigstrings + index * 4);
-    return s != 0 ? s + 6 : 0;
-}
-
-uint32_t InfoValueForKey(uint32_t info, uint32_t key) {
-    return CallRegs(kInfoValueForKey, {{&X86Context::ecx, info}, {&X86Context::edi, key}}, {});
-}
 
 // the client game told of something (VM_Call on cgvm 0x93F7F8, in edx); it passes on the caller's stack words
 // past its arguments, so it is called at the game's depth with the game's pushes in place
@@ -2307,18 +1928,6 @@ struct Pushes {
     ~Pushes() { t_ctx->esp = saved; }
 };
 }  // namespace
-
-// CL_SystemInfoChanged (inlined at the end of both callers, 0x2CCE00): the system info (configstring 1) read
-// again: 0x9617A4 from its first key (0x8340DC); without its second (0x8340D0) 0x29FD60 runs; four more keys are
-// looked up and their values left unused (eax the last one's)
-uint32_t CL_SystemInfoChanged() {
-    const uint32_t info = ConfigstringText(1);
-    title_global<int32_t>(0x009617A4) = int32_t(Call(kAtoi, {InfoValueForKey(info, 0x008340DC)}));
-    if (Call(kAtoi, {InfoValueForKey(info, 0x008340D0)}) == 0) Call(0x0029FD60, {});
-    uint32_t value = 0;
-    for (uint32_t key : {0x008340C8u, 0x008340BCu, 0x008340A8u, 0x00834090u}) value = InfoValueForKey(info, key);
-    return value;
-}
 
 // CL_ParseServerMessage: the reliable acknowledge read (0x92F5F8, not below the reliable sequence 0x92F5F4 less
 // 64), then the message's commands until svc_EOF (8): 1 nothing, 5 a server command (its sequence, then its text
@@ -2379,29 +1988,8 @@ void CL_RefreshConfigstrings(uint32_t old) {
             if (title_global<uint32_t>(kCgameRunning) != 0) CgameCall(0x15, i);
         }
     }
-    CL_SystemInfoChanged();
 }
 
-// CL_ConfigstringModified: the "cs" command: configstring argv(1) (an error unless 0..1023) set to argv(2) when it
-// differs (0x11DD20); the system info read again when it was configstring 1. eax as the game leaves it: 0 when
-// unchanged, else the setter's
-uint32_t CL_ConfigstringModified() {
-    const uint32_t argc = title_global<uint32_t>(kArgc);
-    const int32_t index = int32_t(Call(kAtoi, {argc > 1 ? title_global<uint32_t>(kArgv1) : kEmpty}));
-    if (index < 0 || index >= 0x400) Call(kComError, {1, 0x008352EC});
-    const uint32_t text = title_global<uint32_t>(kArgc) > 2 ? title_global<uint32_t>(kArgv2) : kEmpty;
-    // the inlined strcmp against the old text (from address 0 when there is none)
-    uint32_t a = ConfigstringText(uint32_t(index)), b = text;
-    for (;;) {
-        const uint8_t ca = kernel::G<uint8_t>(a), cb = kernel::G<uint8_t>(b);
-        if (ca != cb) break;
-        if (ca == 0) return 0;
-        a++, b++;
-    }
-    const uint32_t result = CallReg(&X86Context::ecx, kConfigstrings + uint32_t(index) * 4, 0x0011DD20, {text});
-    if (index != 1) return result;
-    return CL_SystemInfoChanged();
-}
 }  // namespace
 
 // the message in eax
@@ -2412,11 +2000,6 @@ DECOMP_FUNC(002D54C0) {
 
 DECOMP_FUNC(002D55D0) {
     decomp::CL_RefreshConfigstrings(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002CD690) {
-    ctx.eax = decomp::CL_ConfigstringModified();
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2568,33 +2151,6 @@ void CL_PauseForDialog(uint32_t dialog, uint8_t keep_running) {
     SetPaused();
 }
 
-// SCR_UpdateLoadingDots: the loading screen (esi): every 11th call (+0x40 counts) the next of its three dots (+0x3c,
-// pictures +0x44..+0x4c) is shown (+0x7c with 1.0) and the others hidden (+0x7c with 0); then, in front end state 5
-// (+0xc), the screen is redrawn (the game's jmp to SCR_UpdateScreen). eax, ecx and edx as the game leaves them
-void SCR_UpdateLoadingDots(uint32_t screen) {
-    X86Context& c = *t_ctx;
-    const int32_t ticks = at<int32_t>(screen, 0x40) + 1;
-    at<int32_t>(screen, 0x40) = ticks;
-    c.ecx = uint32_t(ticks);
-    if (ticks > 10) {
-        const int32_t dot = at<int32_t>(screen, 0x3C) + 1;
-        at<int32_t>(screen, 0x40) = 0;
-        at<int32_t>(screen, 0x3C) = dot;
-        if (dot > 2) at<int32_t>(screen, 0x3C) = 0;
-        for (uint32_t i = 0; i < 3; i++) {
-            const uint32_t pic = at<uint32_t>(screen, 0x44 + i * 4);
-            const uint32_t vt = Vtable(pic);
-            CallLeave(at<uint32_t>(vt, 0x7C), {{&X86Context::ecx, pic}, {i == 1 ? &X86Context::edx : &X86Context::eax, vt}},
-                      {0});
-        }
-        const uint32_t pic = at<uint32_t>(screen, 0x44 + at<uint32_t>(screen, 0x3C) * 4);
-        const uint32_t vt = Vtable(pic);
-        CallLeave(at<uint32_t>(vt, 0x7C), {{&X86Context::ecx, pic}, {&X86Context::edx, vt}}, {0x3F800000});
-    }
-    c.eax = title_global<uint32_t>(kFrontEnd);
-    if (at<int32_t>(c.eax, 0x0C) == 5) TailJump(0x002F1E60);
-}
-
 
 // CL_GetServerCommand: server command n (its text 0x931608 + (n & 63) * 0x80, the last run 0x931604) tokenized
 // (Cmd_TokenizeString, eax the text, 0); "cs" changes a configstring (tokenized again with 3 around
@@ -2617,30 +2173,6 @@ uint32_t CL_GetServerCommand(uint32_t n) {
         CallEax(0x002AABB0, 0x008352A4, {});
     }
     return 1;
-}
-
-// CL_ParseSnapshot: a snapshot read from the message (eax) into a zeroed 0x550-byte frame: valid (+0) 1, the delta
-// byte (+4, 0xff past the end), the message's long (+8, MSG_ReadLong), the command number 0x9315fc (+0xc), the player
-// state copied from the client's (0x95f534 +4, its +0x23c; 0x520 bytes at +0x20) and the server time 0x931600
-// (+0x548); it becomes the current snapshot (0x960160) and its copy (0x9622d0). eax the command number less the
-// previous snapshot's plus one
-uint32_t CL_ParseSnapshot(uint32_t msg) {
-    uint32_t frame[0x154] = {};
-    frame[0x548 / 4] = title_global<uint32_t>(0x00931600);
-    frame[2] = CallEax(0x002AA5B0, msg, {});
-    frame[3] = title_global<uint32_t>(0x009315FC);
-    const uint32_t read = at<uint32_t>(msg, 0x10);
-    uint8_t delta = at<uint8_t>(at<uint32_t>(msg, 4), read);
-    at<uint32_t>(msg, 0x10) = read + 1;
-    if (int32_t(read + 1) > at<int32_t>(msg, 0x0C)) delta = 0xFF;
-    frame[1] = delta;
-    frame[0] = 1;
-    const uint32_t ps = at<uint32_t>(at<uint32_t>(title_global<uint32_t>(0x0095F534), 4), 0x23C);
-    for (uint32_t i = 0; i < 0x148; i++) frame[8 + i] = at<uint32_t>(ps, i * 4);
-    const uint32_t result = frame[3] - (title_global<uint32_t>(0x0096016C) + 1);
-    for (uint32_t i = 0; i < 0x154; i++) title_global<uint32_t>(0x00960160 + i * 4) = frame[i];
-    for (uint32_t i = 0; i < 0x154; i++) title_global<uint32_t>(0x009622D0 + i * 4) = frame[i];
-    return result;
 }
 
 // CL_PacketEvent: a packet from an address (five words by value) with its message: the last packet time
@@ -2683,21 +2215,9 @@ DECOMP_FUNC(0032DEC0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the screen in esi
-DECOMP_FUNC(0033AC10) {
-    decomp::SCR_UpdateLoadingDots(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the command number in eax
 DECOMP_FUNC(002D59F0) {
     ctx.eax = decomp::CL_GetServerCommand(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the message in eax
-DECOMP_FUNC(002CCE80) {
-    ctx.eax = decomp::CL_ParseSnapshot(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -3505,48 +3025,6 @@ void Pad_GetOtherField50(X86Context& c) {
     return Ret(c);
 }
 
-// Rumble_Clear (00221050): a rumble record (ecx) cleared: two vectors, its flag byte, mode 2 and its two counters
-// (in: ECX)
-void Rumble_Clear(X86Context& c) {
-    c.eax = 0u;
-    c.edx = c.ecx + 0x4u;
-    W32(c.edx, c.eax);
-    W32(c.edx + 0x4u, c.eax);
-    W32(c.edx + 0x8u, c.eax);
-    c.edx = c.ecx + 0x10u;
-    W32(c.edx, c.eax);
-    W32(c.edx + 0x4u, c.eax);
-    W32(c.edx + 0x8u, c.eax);
-    W32(c.edx + 0xCu, c.eax);
-    W32(c.edx + 0x10u, c.eax);
-    W32(c.edx + 0x14u, c.eax);
-    W32(c.edx + 0x18u, c.eax);
-    W32(c.edx + 0x1Cu, c.eax);
-    W8(c.ecx + 0x30u, uint8_t((c.eax & 0xFF)));
-    W32(c.ecx + 0x34u, 0x2u);
-    W32(c.ecx + 0x3Cu, c.eax);
-    W32(c.ecx + 0x38u, c.eax);
-    return Ret(c);
-}
-
-// Pad_GetState (00221150): the pad record (eax, 0 when only one pad +0x4470 is in use) inside the pad list
-// (ecx+0x30, 0xFE8 bytes each) (in: ECX)
-void Pad_GetState(X86Context& c) {
-    if (R32(c.ecx + 0x4470u) == 0x1u) {
-        c.eax = 0u;
-    }
-    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0xFE8u));
-    c.eax = c.eax + c.ecx * 1 + 0x30u;
-    return Ret(c);
-}
-
-// Live_Call2931C0Ret1 (002226B0): 0x2931C0 run, then 1 returned
-void Live_Call2931C0Ret1(X86Context& c) {
-    CallAt(c, 0x002931C0, 0x002226B5);
-    c.eax = 0x1u;
-    return Ret(c);
-}
-
 // LiveTask_Destruct (00224910): the object's vtable (ecx) set to 0x83C788's, then on into the base destructor
 // 0x2248B0 (in: ECX)
 void LiveTask_Destruct(X86Context& c) {
@@ -3558,9 +3036,6 @@ void LiveTask_Destruct(X86Context& c) {
 }  // namespace
 DECOMP_FUNC(00220D00) { decomp::Pad_GetActiveField20(ctx); }
 DECOMP_FUNC(00220D40) { decomp::Pad_GetOtherField50(ctx); }
-DECOMP_FUNC(00221050) { decomp::Rumble_Clear(ctx); }
-DECOMP_FUNC(00221150) { decomp::Pad_GetState(ctx); }
-DECOMP_FUNC(002226B0) { decomp::Live_Call2931C0Ret1(ctx); }
 DECOMP_FUNC(00224910) { decomp::LiveTask_Destruct(ctx); }
 
 // ---- from sv_cm_small3.cpp ----
@@ -3674,59 +3149,6 @@ void CL_ActivateMoveUpUp_f(X86Context& c) {
     return Ret(c);
 }
 
-// CL_ActivateMoveUpDown_f (002CD4D0): /0x002bb8c0 +/-activatemoveup, 0x002bb890/0x002bb870 +/-activatemelee,
-// 0x002bb840/0x002bb820 +/-activatereload, 0x002abe70/0x002abe60 +/-analogsticklean).
-void CL_ActivateMoveUpDown_f(X86Context& c) {
-    c.eax = R32(0x9605FCu);
-    if (c.eax != 0) goto loc_002CD4EA;
-    if ((R32(0x960240u) & 0x106000u) != 0) goto loc_002CD4EA;
-    return Jump(c, 0x002C7DE0);
-loc_002CD4EA:
-    Push(c, c.esi);
-    c.esi = 0x9340B0u;
-    CallAt(c, 0x002ABFE0, 0x002CD4F5);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// IN_GrenadeAttackUp (002CD500): "-grenadeattack": its key up; with cvar 0x00927de8 also key 0x00934020 up, else
-// with 0x0093efe8 cl_altFireButtonDown 0.
-void IN_GrenadeAttackUp(X86Context& c) {
-    Push(c, c.esi);
-    c.esi = 0x934038u;
-    CallAt(c, 0x002ABF50, 0x002CD50B);
-    c.eax = R32(0x927DE8u);
-    c.ecx = R32(c.eax + 0x20u);
-    if (c.ecx != 0) {
-        c.esi = 0x934020u;
-        CallAt(c, 0x002ABF50, 0x002CD521);
-        c.esi = Pop(c);
-        return Ret(c);
-    }
-    c.ecx = R32(0x93EFE8u);
-    c.eax = R32(c.ecx + 0x20u);
-    if (c.eax != 0) {
-        Push(c, 0x0u);
-        Push(c, 0x835190u);
-        CallAt(c, 0x0029FDD0, 0x002CD53C);
-        c.esp = c.esp + 0x8u;
-    }
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// CL_UpdateLoadingProgress (002F2B00): (progress 0..1 on the stack): the pak load-progress callback (+0x35c of
-// 0x0095f638) SV_SpawnServer installs - S_UpdateChannels on the sound system 0x0095f4c4, then the loading screen's
-// SetProgress (0x0033ac80).
-void CL_UpdateLoadingProgress(X86Context& c) {
-    c.eax = R32(0x95F4C4u);
-    Push(c, c.eax);
-    CallAt(c, 0x002C8C20, 0x002F2B0B);
-    c.ecx = R32(c.esp + 0x4u);
-    Push(c, c.ecx);
-    CallAt(c, 0x0033AC80, 0x002F2B15);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002ABE60) { decomp::CL_AnalogStickLeanUp_f(ctx); }
@@ -3737,10 +3159,6 @@ DECOMP_FUNC(002BB840) { decomp::CL_ActivateReloadDown_f(ctx); }
 DECOMP_FUNC(002BB870) { decomp::CL_ActivateMeleeUp_f(ctx); }
 DECOMP_FUNC(002BB890) { decomp::CL_ActivateMeleeDown_f(ctx); }
 DECOMP_FUNC(002BB8C0) { decomp::CL_ActivateMoveUpUp_f(ctx); }
-DECOMP_FUNC(002CD4D0) { decomp::CL_ActivateMoveUpDown_f(ctx); }
-DECOMP_FUNC(002CD500) { decomp::IN_GrenadeAttackUp(ctx); }
-DECOMP_FUNC(002F2B00) { decomp::CL_UpdateLoadingProgress(ctx); }
-
 // ---- from a1_r26.cpp ----
 // Agent 1, round 26: small front end functions (0x30BE60-0x338960): menu and dialog callbacks, save and profile
 // storage checks, bonus image loaders, UI text, picture and HUD element methods, pause screen unpausing and the
@@ -3968,74 +3386,9 @@ loc_002AFD34:
     return Ret(c);
 }
 
-// CL_InitRef (002F10D0): Q3's CL_InitRef: the renderer's import table (0x22 words of client functions) passed to
-// GetRefAPI (0x247980, version 14); an error when that fails, the 0x28 words of exports kept at 0x9284E8, and
-// cl_paused set to 0x82E098
-void CL_InitRef(X86Context& c) {
-    c.esp = c.esp - 0x88u;
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edi = 0u;
-    c.eax = c.esp + 0x8u;
-    c.edx = 0xEu;
-    W32(c.esp + 0x34u, 0x2BA5C0u);
-    W32(c.esp + 0x38u, 0x2B1DC0u);
-    W32(c.esp + 0x3Cu, 0x2AAAC0u);
-    W32(c.esp + 0x40u, 0x2AAAA0u);
-    W32(c.esp + 0x44u, 0x2C63A0u);
-    W32(c.esp + 0x8u, 0x2AB760u);
-    W32(c.esp + 0xCu, 0x2938F0u);
-    W32(c.esp + 0x10u, 0x2B3250u);
-    W32(c.esp + 0x14u, c.edi);
-    W32(c.esp + 0x18u, c.edi);
-    W32(c.esp + 0x1Cu, c.edi);
-    W32(c.esp + 0x20u, c.edi);
-    W32(c.esp + 0x24u, c.edi);
-    W32(c.esp + 0x54u, 0x2A1FD0u);
-    W32(c.esp + 0x58u, 0x297A30u);
-    W32(c.esp + 0x60u, 0x2979F0u);
-    W32(c.esp + 0x5Cu, 0x2A1FB0u);
-    W32(c.esp + 0x68u, 0x29D4A0u);
-    W32(c.esp + 0x6Cu, 0x2A1B30u);
-    W32(c.esp + 0x70u, 0x297D70u);
-    W32(c.esp + 0x74u, 0x297AF0u);
-    W32(c.esp + 0x78u, 0x297A60u);
-    W32(c.esp + 0x7Cu, 0x2AAC90u);
-    W32(c.esp + 0x28u, 0x29C2D0u);
-    W32(c.esp + 0x2Cu, 0x299710u);
-    W32(c.esp + 0x30u, 0x29E6E0u);
-    W32(c.esp + 0x48u, 0x29C4F0u);
-    W32(c.esp + 0x4Cu, 0x29E700u);
-    W32(c.esp + 0x80u, 0x2AB710u);
-    W32(c.esp + 0x84u, 0x27F8E0u);
-    W32(c.esp + 0x88u, 0x2AB470u);
-    W32(c.esp + 0x8Cu, 0x2BB7C0u);
-    CallAt(c, 0x00247980, 0x002F11E0);
-    if (c.eax == c.edi) {
-        Push(c, 0x834438u);
-        Push(c, c.edi);
-        CallAt(c, 0x002938F0, 0x002F11EF);
-        c.esp = c.esp + 0x8u;
-    }
-    Push(c, 0x1u);
-    c.esi = c.eax;
-    Push(c, 0x82E098u);
-    c.ecx = 0x28u;
-    c.edi = 0x9284E8u;
-    Push(c, 0x82CA00u);
-    x86_rep_movs(c, kernel::g_base, 4);
-    CallAt(c, 0x0029C030, 0x002F1211);
-    c.esp = c.esp + 0xCu;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.esp = c.esp + 0x88u;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002AFCB0) { decomp::CL_SceneFX_f(ctx); }
-DECOMP_FUNC(002F10D0) { decomp::CL_InitRef(ctx); }
-
 // ---- from a3_r11.cpp ----
 // Empty functions (ret only) that nothing in the game refers to, in 0x220000-0x2F3FFF (batch r11),
 // decompiled from drafts of tools/decomp/draft.py.
@@ -4083,56 +3436,6 @@ void Live_EmptyUnused_220F30(X86Context& c) {
 
 // Live_EmptyUnused_220F60 (00220F60)
 void Live_EmptyUnused_220F60(X86Context& c) {
-    return Ret(c);
-}
-
-// Pad_EmptyUnused_221170 (00221170)
-void Pad_EmptyUnused_221170(X86Context& c) {
-    return Ret(c);
-}
-
-// Pad_EmptyUnused_221180 (00221180)
-void Pad_EmptyUnused_221180(X86Context& c) {
-    return Ret(c);
-}
-
-// Live_EmptyUnused_2211A0 (002211A0)
-void Live_EmptyUnused_2211A0(X86Context& c) {
-    return Ret(c);
-}
-
-// Live_EmptyUnused_2211C0 (002211C0)
-void Live_EmptyUnused_2211C0(X86Context& c) {
-    return Ret(c);
-}
-
-// Live_EmptyUnused_2211D0 (002211D0)
-void Live_EmptyUnused_2211D0(X86Context& c) {
-    return Ret(c);
-}
-
-// Live_EmptyUnused_2211F0 (002211F0)
-void Live_EmptyUnused_2211F0(X86Context& c) {
-    return Ret(c);
-}
-
-// Live_EmptyUnused_221210 (00221210)
-void Live_EmptyUnused_221210(X86Context& c) {
-    return Ret(c);
-}
-
-// Live_EmptyUnused_221220 (00221220)
-void Live_EmptyUnused_221220(X86Context& c) {
-    return Ret(c);
-}
-
-// Live_EmptyUnused_221280 (00221280)
-void Live_EmptyUnused_221280(X86Context& c) {
-    return Ret(c);
-}
-
-// Live_EmptyUnused_222140 (00222140)
-void Live_EmptyUnused_222140(X86Context& c) {
     return Ret(c);
 }
 
@@ -4189,16 +3492,6 @@ DECOMP_FUNC(00220DB0) { decomp::Live_EmptyUnused_220DB0(ctx); }
 DECOMP_FUNC(00220F20) { decomp::Live_EmptyUnused_220F20(ctx); }
 DECOMP_FUNC(00220F30) { decomp::Live_EmptyUnused_220F30(ctx); }
 DECOMP_FUNC(00220F60) { decomp::Live_EmptyUnused_220F60(ctx); }
-DECOMP_FUNC(00221170) { decomp::Pad_EmptyUnused_221170(ctx); }
-DECOMP_FUNC(00221180) { decomp::Pad_EmptyUnused_221180(ctx); }
-DECOMP_FUNC(002211A0) { decomp::Live_EmptyUnused_2211A0(ctx); }
-DECOMP_FUNC(002211C0) { decomp::Live_EmptyUnused_2211C0(ctx); }
-DECOMP_FUNC(002211D0) { decomp::Live_EmptyUnused_2211D0(ctx); }
-DECOMP_FUNC(002211F0) { decomp::Live_EmptyUnused_2211F0(ctx); }
-DECOMP_FUNC(00221210) { decomp::Live_EmptyUnused_221210(ctx); }
-DECOMP_FUNC(00221220) { decomp::Live_EmptyUnused_221220(ctx); }
-DECOMP_FUNC(00221280) { decomp::Live_EmptyUnused_221280(ctx); }
-DECOMP_FUNC(00222140) { decomp::Live_EmptyUnused_222140(ctx); }
 DECOMP_FUNC(002AB3A0) { decomp::CL_EmptyUnused_2AB3A0(ctx); }
 DECOMP_FUNC(002AB3D0) { decomp::CL_EmptyUnused_2AB3D0(ctx); }
 DECOMP_FUNC(002AB3E0) { decomp::CL_EmptyUnused_2AB3E0(ctx); }
@@ -4225,114 +3518,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// SCR_InitLoadingSpinner (002982D0): the four loading spinner images (0x1080-byte DDS copies from 0x8D5B38 on,
-// aligned allocations) loaded as spinner_a..d into the 8 icon frames a a a b c d c b
-void SCR_InitLoadingSpinner(X86Context& c) {
-    c.esp = c.esp - 0x28u;
-    Push(c, c.ebx);
-    Push(c, c.ebp);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    Push(c, 0x30000u);
-    Push(c, 0x80u);
-    Push(c, 0x1080u);
-    CallAt(c, 0x00093950, 0x002982EB);
-    Push(c, 0x30000u);
-    c.ebx = c.eax;
-    Push(c, 0x80u);
-    c.ecx = 0x420u;
-    c.esi = 0x8D5B38u;
-    c.edi = c.ebx;
-    Push(c, 0x1080u);
-    x86_rep_movs(c, kernel::g_base, 4);
-    CallAt(c, 0x00093950, 0x0029830F);
-    Push(c, 0x30000u);
-    c.ebp = c.eax;
-    Push(c, 0x80u);
-    c.ecx = 0x420u;
-    c.esi = 0x8D6BB8u;
-    c.edi = c.ebp;
-    Push(c, 0x1080u);
-    x86_rep_movs(c, kernel::g_base, 4);
-    CallAt(c, 0x00093950, 0x00298333);
-    Push(c, 0x30000u);
-    c.edi = c.eax;
-    Push(c, 0x80u);
-    c.ecx = 0x420u;
-    c.esi = 0x8D7C38u;
-    Push(c, 0x1080u);
-    W32(c.esp + 0x40u, c.eax);
-    x86_rep_movs(c, kernel::g_base, 4);
-    CallAt(c, 0x00093950, 0x00298359);
-    c.edi = c.eax;
-    c.esp = c.esp + 0x30u;
-    c.ecx = 0x420u;
-    c.esi = 0x8D8CB8u;
-    x86_rep_movs(c, kernel::g_base, 4);
-    Push(c, 0x8377A4u);
-    c.ecx = c.esp + 0x1Cu;
-    W32(c.esp + 0x18u, c.eax);
-    CallAt(c, 0x00011060, 0x0029837C);
-    Push(c, 0x1080u);
-    Push(c, c.ebx);
-    c.eax = c.esp + 0x20u;
-    Push(c, 0x0u);
-    Push(c, c.eax);
-    CallAt(c, 0x000635A0, 0x0029838E);
-    c.esp = c.esp + 0x10u;
-    Push(c, 0x837798u);
-    c.ecx = c.esp + 0x1Cu;
-    W32(0x95F5E4u, c.eax);
-    W32(0x95F5E8u, c.eax);
-    W32(0x95F5ECu, c.eax);
-    CallAt(c, 0x00011060, 0x002983AE);
-    Push(c, 0x1080u);
-    Push(c, c.ebp);
-    c.ecx = c.esp + 0x20u;
-    Push(c, 0x0u);
-    Push(c, c.ecx);
-    CallAt(c, 0x000635A0, 0x002983C0);
-    c.esp = c.esp + 0x10u;
-    Push(c, 0x83778Cu);
-    c.ecx = c.esp + 0x1Cu;
-    W32(0x95F5F0u, c.eax);
-    CallAt(c, 0x00011060, 0x002983D6);
-    c.edx = R32(c.esp + 0x10u);
-    Push(c, 0x1080u);
-    Push(c, c.edx);
-    c.eax = c.esp + 0x20u;
-    Push(c, 0x0u);
-    Push(c, c.eax);
-    CallAt(c, 0x000635A0, 0x002983EC);
-    c.esp = c.esp + 0x10u;
-    Push(c, 0x837780u);
-    c.ecx = c.esp + 0x1Cu;
-    W32(0x95F5F4u, c.eax);
-    CallAt(c, 0x00011060, 0x00298402);
-    Push(c, 0x1080u);
-    c.ecx = R32(c.esp + 0x18u);
-    Push(c, c.ecx);
-    c.edx = c.esp + 0x20u;
-    Push(c, 0x0u);
-    Push(c, c.edx);
-    CallAt(c, 0x000635A0, 0x00298418);
-    c.ecx = R32(0x95F5F0u);
-    c.esp = c.esp + 0x10u;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    W32(0x95F5F8u, c.eax);
-    c.eax = R32(0x95F5F4u);
-    c.ebp = Pop(c);
-    W32(0x95F5FCu, c.eax);
-    W32(0x95F600u, c.ecx);
-    c.ebx = Pop(c);
-    c.esp = c.esp + 0x28u;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002982D0) { decomp::SCR_InitLoadingSpinner(ctx); }
-
 // ---- from a3_r13.cpp ----
 // AI path and sight, spawn, vehicle, math, file and console functions (batch r13),
 // decompiled from drafts of tools/decomp/draft.py.
@@ -4349,191 +3536,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// Live_SetPlayerStateFlag (00221920): a state flag (ebx) set or cleared (the byte argument) in a local player's word
-// (+0x6C of the player ecx, player 0 when +0x4470 is 1) of the session (esi); when it changed, sent to the online
-// service (0xD3EE3 with the session handle +0x14 and +0x4410/+0x4414), and for flag 0x10 the matching notification
-// (0xD4ACA, 3, set or not) (ret 4) (in: ESI, EAX, EBX)
-void Live_SetPlayerStateFlag(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    if (R32(c.esi + 0x4470u) == 0x1u) {
-        c.ecx = 0u;
-    }
-    SetLow8(c.eax, uint32_t(R8(c.esp + 0x4u)));
-    ua = (c.eax & 0xFF);
-    Push(c, c.edi);
-    if (ua != 0) {
-        c.eax = c.ecx;
-        c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0xFE8u));
-        c.edx = c.eax + c.esi * 1 + 0x6Cu;
-        c.eax = R32(c.edx);
-        c.edi = c.eax;
-        c.edi = c.edi & c.ebx;
-        if (c.edi == c.ebx) goto loc_002219D0;
-        Push(c, 0x0u);
-        c.eax = c.eax | c.ebx;
-        Push(c, 0x0u);
-        W32(c.edx, c.eax);
-        c.edx = R32(c.esi + 0x4414u);
-        Push(c, c.edx);
-        c.edx = R32(c.esi + 0x4410u);
-        Push(c, c.edx);
-        Push(c, c.eax);
-        c.eax = R32(c.esi + 0x14u);
-        Push(c, c.ecx);
-        Push(c, c.eax);
-        CallAt(c, 0x000D3EE3, 0x0022196F);
-        if (((c.ebx & 0xFF) & 0x10u) == 0) goto loc_002219D0;
-        c.ecx = R32(c.esi + 0x14u);
-        Push(c, 0x1u);
-        Push(c, 0x3u);
-        Push(c, c.ecx);
-        CallAt(c, 0x000D4ACA, 0x00221981);
-        c.edi = Pop(c);
-        return Ret(c, 0x4);
-    }
-    c.edx = c.ecx;
-    c.edx = uint32_t(uint32_t(c.edx) * uint32_t(0xFE8u));
-    c.edi = R32(c.edx + c.esi * 1 + 0x6Cu);
-    ua = c.ebx; ub = c.edi;
-    c.edx = c.edx + c.esi * 1 + 0x6Cu;
-    if ((ua & ub) == 0) goto loc_002219D0;
-    Push(c, 0x0u);
-    c.eax = c.ebx;
-    c.eax = ~c.eax;
-    c.eax = c.eax & c.edi;
-    Push(c, 0x0u);
-    W32(c.edx, c.eax);
-    c.edx = R32(c.esi + 0x4414u);
-    Push(c, c.edx);
-    c.edx = R32(c.esi + 0x4410u);
-    Push(c, c.edx);
-    Push(c, c.eax);
-    c.eax = R32(c.esi + 0x14u);
-    Push(c, c.ecx);
-    Push(c, c.eax);
-    CallAt(c, 0x000D3EE3, 0x002219BE);
-    if (((c.ebx & 0xFF) & 0x10u) == 0) goto loc_002219D0;
-    c.ecx = R32(c.esi + 0x14u);
-    Push(c, 0x0u);
-    Push(c, 0x3u);
-    Push(c, c.ecx);
-    CallAt(c, 0x000D4ACA, 0x002219D0);
-loc_002219D0:
-    c.edi = Pop(c);
-    return Ret(c, 0x4);
-}
-
-// Console_Key (002F2930): Q3's Console_Key, cut down: ctrl-L (L with a modifier, 0x934750) adds "clear" to the
-// command buffer; enter (0x0D, 0xBF) adds the edit line as a command (a backslash put in front unless the client is
-// in state 2, a leading slash or backslash dropped), clears the field and updates the screen when disconnected
-// (0x2F1E60); tab, 0xA3, 0xA4, 0xCD and 0xCE do nothing, nor 0xA5 and 0xA6 with a modifier; other keys go to the
-// edit field (0x2C78D0) (in: EAX)
-void Console_Key(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.esp = c.esp - 0x100u;
-    if (c.eax == 0x6Cu) {
-        if ((uint32_t(R8(0x934750u)) & 0x3u) == 0) goto loc_002F29B1;
-        c.eax = 0x83457Cu;
-        CallAt(c, 0x002AABB0, 0x002F294E);
-        c.esp = c.esp + 0x100u;
-        return Ret(c);
-    }
-    if (c.eax == 0xDu) goto loc_002F29C6;
-    if (c.eax == 0xBFu) goto loc_002F29C6;
-    if (c.eax == 0x9u) goto loc_002F2AC6;
-    if (c.eax == 0xA4u) goto loc_002F2AC6;
-    if (c.eax == 0xA3u) goto loc_002F2AC6;
-    if (c.eax == 0xCEu) goto loc_002F2AC6;
-    if (c.eax == 0xCDu) goto loc_002F2AC6;
-    if (c.eax != 0xA5u) {
-        if (c.eax != 0xA6u) goto loc_002F29B1;
-    }
-    if ((uint32_t(R8(0x934750u)) & 0x3u) != 0) goto loc_002F2AC6;
-loc_002F29B1:
-    Push(c, c.eax);
-    c.eax = 0x92E830u;
-    CallAt(c, 0x002C78D0, 0x002F29BC);
-    c.esp = c.esp + 0x4u;
-    c.esp = c.esp + 0x100u;
-    return Ret(c);
-loc_002F29C6:
-    c.eax = R32(0x92BDF0u);
-    Push(c, c.esi);
-    ua = c.eax; ub = 0x2u;
-    SetLow8(c.eax, uint32_t(R8(0x92E84Cu)));
-    Push(c, c.edi);
-    c.esi = 0x100u;
-    if (ua == ub) goto loc_002F2A2B;
-    if ((c.eax & 0xFF) == 0x5Cu) goto loc_002F2A7A;
-    if ((c.eax & 0xFF) == 0x2Fu) goto loc_002F2A2B;
-    Push(c, 0xFFu);
-    c.eax = c.esp + 0xCu;
-    Push(c, 0x92E84Cu);
-    Push(c, c.eax);
-    CallAt(c, 0x001EED80, 0x002F29FC);
-    c.ecx = c.esp + 0x14u;
-    Push(c, c.ecx);
-    Push(c, 0x834578u);
-    c.edi = 0x92E84Cu;
-    W8(c.esp + 0x11Bu, uint8_t(0x0u));
-    CallAt(c, 0x002A9460, 0x002F2A18);
-    c.eax = R32(0x92E830u);
-    c.esp = c.esp + 0x14u;
-    c.eax = c.eax + 1u;
-    W32(0x92E830u, c.eax);
-    SetLow8(c.eax, uint32_t(R8(0x92E84Cu)));
-loc_002F2A2B:
-    if ((c.eax & 0xFF) == 0x5Cu) goto loc_002F2A7A;
-    if ((c.eax & 0xFF) == 0x2Fu) goto loc_002F2A7A;
-    Push(c, 0x4u);
-    Push(c, 0x82AC38u);
-    Push(c, 0x92E84Cu);
-    CallAt(c, 0x001F1486, 0x002F2A44);
-    c.esp = c.esp + 0xCu;
-    if (c.eax == 0) goto loc_002F2A6A;
-    Push(c, 0x4u);
-    Push(c, 0x834570u);
-    Push(c, 0x92E84Cu);
-    CallAt(c, 0x001F1486, 0x002F2A5C);
-    c.esp = c.esp + 0xCu;
-    if (c.eax == 0) goto loc_002F2A6A;
-    c.eax = 0x92E84Cu;
-    goto loc_002F2A7F;
-loc_002F2A6A:
-    SetLow8(c.eax, uint32_t(R8(0x92E84Cu)));
-    if ((c.eax & 0xFF) == 0) goto loc_002F2AC4;
-    c.eax = 0x92E84Cu;
-    goto loc_002F2A7F;
-loc_002F2A7A:
-    c.eax = 0x92E84Du;
-loc_002F2A7F:
-    CallAt(c, 0x002AABB0, 0x002F2A84);
-    c.eax = 0x82D288u;
-    CallAt(c, 0x002AABB0, 0x002F2A8E);
-    c.eax = 0u;
-    c.ecx = 0x40u;
-    c.edi = 0x92E84Cu;
-    x86_rep_stos(c, kernel::g_base, 4);
-    W32(0x92E830u, c.eax);
-    W32(0x92E834u, c.eax);
-    c.eax = R32(0x92BDF0u);
-    ua = c.eax;
-    W32(0x92E838u, c.esi);
-    W32(0x92E848u, 0x1u);
-    if (ua != 0) goto loc_002F2AC4;
-    CallAt(c, 0x002F1E60, 0x002F2AC4);
-loc_002F2AC4:
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-loc_002F2AC6:
-    c.esp = c.esp + 0x100u;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00221920) { decomp::Live_SetPlayerStateFlag(ctx); }
-DECOMP_FUNC(002F2930) { decomp::Console_Key(ctx); }
-
 // ---- from a3_r14.cpp ----
 // Renderer, stream, file system, effects, sound bank and client functions with loops (batch r14),
 // decompiled from drafts of tools/decomp/draft.py.
@@ -4660,46 +3664,6 @@ loc_002C78C9:
     return Ret(c);
 }
 
-// CL_ClearState (002CD020): Q3's CL_ClearState: every sound and channel stopped, every set config string emptied, cl
-// and clc cleared
-void CL_ClearState(X86Context& c) {
-    Push(c, c.ecx);
-    Push(c, c.ebx);
-    c.ebx = R32(0x95F4C4u);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    CallAt(c, 0x002C8D60, 0x002CD02F);
-    c.eax = R32(0x95F4C4u);
-    Push(c, c.eax);
-    CallAt(c, 0x002C8C20, 0x002CD03A);
-    c.esi = 0x9606B8u;
-loc_002CD040:
-    if (R32(c.esi) != 0x0u) {
-        Push(c, 0x0u);
-        c.ecx = c.esp + 0x10u;
-        CallAt(c, 0x0011D5D0, 0x002CD050);
-        Push(c, c.eax);
-        c.ecx = c.esi;
-        CallAt(c, 0x0011D600, 0x002CD058);
-        c.ecx = c.esp + 0xCu;
-        CallAt(c, 0x0011D640, 0x002CD061);
-    }
-    c.esi = c.esi + 0x4u;
-    if (int32_t(c.esi) < int32_t(0x9616B8u)) goto loc_002CD040;
-    c.eax = 0u;
-    c.ecx = 0x9B0u;
-    c.edi = 0x960160u;
-    x86_rep_stos(c, kernel::g_base, 4);
-    c.ecx = 0x1212u;
-    c.edi = 0x92F5F0u;
-    x86_rep_stos(c, kernel::g_base, 4);
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-    c.ecx = Pop(c);
-    return Ret(c);
-}
-
 // CL_StartHunkUsers (002F0A50): Q3's CL_StartHunkUsers while the client runs: cl_xmodelcheck, the renderer once
 // (cls.rendererStarted) and the front-end zone once (0x92BE88)
 void CL_StartHunkUsers(X86Context& c) {
@@ -4782,7 +3746,6 @@ loc_002F0AAC:
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002C77D0) { decomp::Field_CharEvent(ctx); }
-DECOMP_FUNC(002CD020) { decomp::CL_ClearState(ctx); }
 DECOMP_FUNC(002F0A50) { decomp::CL_StartHunkUsers(ctx); }
 
 // ---- from a3_r7.cpp ----
@@ -4801,67 +3764,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// Live_LaunchMultiplayer (00222820): the session record (0x8DD130, 0x27 words) cleared and filled from the argument
-// (0x55 bytes), marked set (0x8DD1CE), the player's address (+0x34 of the player record) copied in twice, converted
-// (0x1E7911) and the command load_mp_exe run (ret 4) (in: ECX)
-void Live_LaunchMultiplayer(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, c.ebp);
-    Push(c, c.esi);
-    c.esi = R32(c.esp + 0xCu);
-    c.ebp = c.ecx;
-    Push(c, c.edi);
-    c.eax = 0u;
-    c.ecx = 0x27u;
-    c.edi = 0x8DD130u;
-    x86_rep_stos(c, kernel::g_base, 4);
-    W8(0x8DD1CEu, uint8_t(0x1u));
-    c.ecx = 0x15u;
-    c.edi = 0x8DD130u;
-    x86_rep_movs(c, kernel::g_base, 4);
-    { int32_t d = c.df ? -2 : 2; kernel::G<uint16_t>(c.edi) = kernel::G<uint16_t>(c.esi); c.esi += d; c.edi += d; }
-    ua = R32(c.ebp + 0x4470u); ub = 0x1u;
-    c.eax = R32(c.ebp + 0x44D0u);
-    if (ua == ub) {
-        c.eax = 0u;
-    }
-    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0xFE8u));
-    c.eax = c.eax + c.ebp * 1 + 0x34u;
-    c.ecx = R32(c.eax);
-    W32(0x8DD188u, c.ecx);
-    c.edx = R32(c.eax + 0x4u);
-    W32(0x8DD18Cu, c.edx);
-    c.eax = R32(c.eax + 0x8u);
-    Push(c, 0x8DD194u);
-    W32(0x8DD190u, c.eax);
-    CallAt(c, 0x001E7911, 0x0022288A);
-    ua = R32(c.ebp + 0x4470u); ub = 0x1u;
-    c.eax = R32(c.ebp + 0x44D0u);
-    if (ua == ub) {
-        c.eax = 0u;
-    }
-    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0xFE8u));
-    c.ecx = c.eax + c.ebp * 1 + 0x34u;
-    c.eax = R32(0x8DCF18u);
-    c.edx = c.eax + c.eax * 2;
-    c.eax = c.edx * 4 + 0x8DD19Cu;
-    c.edx = R32(c.ecx);
-    W32(c.eax, c.edx);
-    c.edx = R32(c.ecx + 0x4u);
-    W32(c.eax + 0x4u, c.edx);
-    c.ecx = R32(c.ecx + 0x8u);
-    W32(c.eax + 0x8u, c.ecx);
-    c.eax = 0x82C51Cu;
-    CallAt(c, 0x002B1EB0, 0x002228CE);
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    return Ret(c, 0x4);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00222820) { decomp::Live_LaunchMultiplayer(ctx); }
-
 // ---- from eng_small6.cpp ----
 // Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -4978,54 +3882,6 @@ void CL_CopyGameState28_2AC680(X86Context& c) {
 // CL_ReturnOne_2AC7D0 (002AC7D0): returns 1
 void CL_ReturnOne_2AC7D0(X86Context& c) {
     c.eax = 0x1u;
-    return Ret(c);
-}
-
-// CL_GetTable928368 (002ACB70): the word at 0x928368 + eax*4 (in: EAX)
-void CL_GetTable928368(X86Context& c) {
-    c.eax = R32(c.eax * 4 + 0x928368u);
-    return Ret(c);
-}
-
-// CL_GetTable935128 (002ACB80): the word at 0x935128 + eax*4 (in: EAX)
-void CL_GetTable935128(X86Context& c) {
-    c.eax = R32(c.eax * 4 + 0x935128u);
-    return Ret(c);
-}
-
-// CL_GetTable935338 (002ACBA0): the word at 0x935338 + eax*4 (in: EAX)
-void CL_GetTable935338(X86Context& c) {
-    c.eax = R32(c.eax * 4 + 0x935338u);
-    return Ret(c);
-}
-
-// CL_GetGlobal929B14 (002ACBB0): the word at 0x929B14
-void CL_GetGlobal929B14(X86Context& c) {
-    c.eax = R32(0x929B14u);
-    return Ret(c);
-}
-
-// CL_GetGlobal92F5EC (002ACBD0): the word at 0x92F5EC
-void CL_GetGlobal92F5EC(X86Context& c) {
-    c.eax = R32(0x92F5ECu);
-    return Ret(c);
-}
-
-// CL_GetGlobal95F4D4 (002ACBE0): the word at 0x95F4D4
-void CL_GetGlobal95F4D4(X86Context& c) {
-    c.eax = R32(0x95F4D4u);
-    return Ret(c);
-}
-
-// CL_GetFirstWord_2ACBF0 (002ACBF0): the word at eax (in: EAX)
-void CL_GetFirstWord_2ACBF0(X86Context& c) {
-    c.eax = R32(c.eax);
-    return Ret(c);
-}
-
-// CL_GetTable8D237C (002AD420): the word at 0x8D237C + eax*4 (in: EAX)
-void CL_GetTable8D237C(X86Context& c) {
-    c.eax = R32(c.eax * 4 + 0x8D237Cu);
     return Ret(c);
 }
 
@@ -5158,103 +4014,6 @@ void CL_RefreshConfigstringsFor(X86Context& c) {
     return Ret(c);
 }
 
-// CL_DrawActiveFrame (002F1D70): CG_DrawActiveFrame with the argument, 0x9606B0 and 0x92BE94
-void CL_DrawActiveFrame(X86Context& c) {
-    c.eax = R32(0x92BE94u);
-    c.ecx = R32(0x9606B0u);
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 0x8u);
-    Push(c, 0x0u);
-    Push(c, 0x0u);
-    CallAt(c, 0x0028B340, 0x002F1D89);
-    c.esp = c.esp + 0xCu;
-    return Ret(c);
-}
-
-// CL_MapLoading (002F2890): the map loading state set: cvars set, the client state cleared, the server name copied
-// and the screen updated (the run-on part follows)
-void CL_MapLoading(X86Context& c) {
-    Push(c, c.ebx);
-    Push(c, 0x1u);
-    Push(c, 0x82DFEBu);
-    c.ebx = 0u;
-    Push(c, 0x8344C8u);
-    W8(0x95F916u, uint8_t(0x1u));
-    W32(0x92BDF4u, c.ebx);
-    CallAt(c, 0x0029C030, 0x002F28B1);
-    c.eax = R32(0x947704u);
-    c.esp = c.esp + 0xCu;
-    if (c.eax == c.ebx) goto loc_002F28E1;
-    if (R32(c.eax + 0x20u) == c.ebx) goto loc_002F28E1;
-    Push(c, 0x1u);
-    Push(c, 0x82E058u);
-    Push(c, 0x835238u);
-    CallAt(c, 0x0029C030, 0x002F28D3);
-    c.esp = c.esp + 0xCu;
-    CallAt(c, 0x002CD020, 0x002F28DB);
-    W32(0x92BDF0u, c.ebx);
-loc_002F28E1:
-    Push(c, 0x7Fu);
-    Push(c, 0x8344BCu);
-    Push(c, 0x92BE00u);
-    CallAt(c, 0x001EED80, 0x002F28F2);
-    c.esp = c.esp + 0xCu;
-    W8(0x92BE7Fu, uint8_t((c.ebx & 0xFF)));
-    W32(0x92BDF0u, 0x1u);
-    CallAt(c, 0x002F1E60, 0x002F290A);
-    c.ebx = R32(0x95F4C4u);
-    CallAt(c, 0x002C8D60, 0x002F2915);
-    c.eax = R32(0x95F4C4u);
-    Push(c, c.eax);
-    CallAt(c, 0x002C8C20, 0x002F2920);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
-
-// CL_FinishLoading (002F2AD0): the hunk users started (CL_StartHunkUsers), the cvar 0x835238 set to 0x82E098, the
-// screen updated (SCR_UpdateScreen) and the cvar 0x82CA00 set
-void CL_FinishLoading(X86Context& c) {
-    CallAt(c, 0x002F0A50, 0x002F2AD5);
-    Push(c, 0x1u);
-    Push(c, 0x82E098u);
-    Push(c, 0x835238u);
-    CallAt(c, 0x0029C030, 0x002F2AE6);
-    CallAt(c, 0x002F1E60, 0x002F2AEB);
-    Push(c, 0x1u);
-    Push(c, 0x82E058u);
-    Push(c, 0x82CA00u);
-    CallAt(c, 0x0029C030, 0x002F2AFC);
-    c.esp = c.esp + 0x18u;
-    return Ret(c);
-}
-
-// CL_ConnectFromInfo (002F2CE0): a server info record (esi): its name copied (0x1EED80), the record cleared
-// (Com_Memset), 0x95F514 cleared and the connect started (0x2F2B80) (in: ESI)
-void CL_ConnectFromInfo(X86Context& c) {
-    c.esp = c.esp - 0x80u;
-    Push(c, c.edi);
-    c.edi = R32(c.esi);
-    Push(c, 0x7Fu);
-    c.eax = c.esi + 0x4u;
-    Push(c, c.eax);
-    c.ecx = c.esp + 0xCu;
-    Push(c, c.ecx);
-    CallAt(c, 0x001EED80, 0x002F2CF9);
-    Push(c, 0x8Cu);
-    Push(c, 0x0u);
-    Push(c, c.esi);
-    W8(c.esp + 0x9Bu, uint8_t(0x0u));
-    CallAt(c, 0x002971A0, 0x002F2D0E);
-    c.edx = c.esp + 0x1Cu;
-    Push(c, c.edi);
-    Push(c, c.edx);
-    W32(0x95F514u, 0x0u);
-    CallAt(c, 0x002F2B80, 0x002F2D23);
-    c.esp = c.esp + 0x20u;
-    c.edi = Pop(c);
-    c.esp = c.esp + 0x80u;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002AB350) { decomp::CL_SetGlobal92BDF4(ctx); }
@@ -5271,25 +4030,12 @@ DECOMP_FUNC(002AC490) { decomp::CL_SetGlobal961770(ctx); }
 DECOMP_FUNC(002AC620) { decomp::CL_GetGlobal9622AC(ctx); }
 DECOMP_FUNC(002AC680) { decomp::CL_CopyGameState28_2AC680(ctx); }
 DECOMP_FUNC(002AC7D0) { decomp::CL_ReturnOne_2AC7D0(ctx); }
-DECOMP_FUNC(002ACB70) { decomp::CL_GetTable928368(ctx); }
-DECOMP_FUNC(002ACB80) { decomp::CL_GetTable935128(ctx); }
-DECOMP_FUNC(002ACBA0) { decomp::CL_GetTable935338(ctx); }
-DECOMP_FUNC(002ACBB0) { decomp::CL_GetGlobal929B14(ctx); }
-DECOMP_FUNC(002ACBD0) { decomp::CL_GetGlobal92F5EC(ctx); }
-DECOMP_FUNC(002ACBE0) { decomp::CL_GetGlobal95F4D4(ctx); }
-DECOMP_FUNC(002ACBF0) { decomp::CL_GetFirstWord_2ACBF0(ctx); }
-DECOMP_FUNC(002AD420) { decomp::CL_GetTable8D237C(ctx); }
 DECOMP_FUNC(002B2700) { decomp::FreeWinding(ctx); }
 DECOMP_FUNC(002D5780) { decomp::CL_Disconnected(ctx); }
 DECOMP_FUNC(002D5870) { decomp::CL_SendCommands(ctx); }
 DECOMP_FUNC(002D5AA0) { decomp::CL_CopyPlayerState(ctx); }
 DECOMP_FUNC(002D5AD0) { decomp::CL_ApplyPredictedState(ctx); }
 DECOMP_FUNC(002D8830) { decomp::CL_RefreshConfigstringsFor(ctx); }
-DECOMP_FUNC(002F1D70) { decomp::CL_DrawActiveFrame(ctx); }
-DECOMP_FUNC(002F2890) { decomp::CL_MapLoading(ctx); }
-DECOMP_FUNC(002F2AD0) { decomp::CL_FinishLoading(ctx); }
-DECOMP_FUNC(002F2CE0) { decomp::CL_ConnectFromInfo(ctx); }
-
 // ---- from g_small6.cpp ----
 // Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -5316,406 +4062,6 @@ void Live_ReturnFalse_220F40(X86Context& c) {
 void Live_ReturnFalse_220F50(X86Context& c) {
     SetLow8(c.eax, 0u);
     return Ret(c);
-}
-
-// Live_CopyNetAddress (00221010): a network address record copied from eax to ecx: the three words at +4, the byte
-// at +0x30, the words at +0x34..+0x3C and the 32 words at +0x10 (in: EAX, ECX)
-void Live_CopyNetAddress(X86Context& c) {
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edx = c.eax + 0x4u;
-    c.edi = R32(c.edx);
-    c.esi = c.ecx + 0x4u;
-    W32(c.esi, c.edi);
-    c.edi = R32(c.edx + 0x4u);
-    W32(c.esi + 0x4u, c.edi);
-    c.edx = R32(c.edx + 0x8u);
-    W32(c.esi + 0x8u, c.edx);
-    SetLow8(c.edx, uint32_t(R8(c.eax + 0x30u)));
-    W8(c.ecx + 0x30u, uint8_t((c.edx & 0xFF)));
-    c.edx = R32(c.eax + 0x34u);
-    W32(c.ecx + 0x34u, c.edx);
-    c.edx = R32(c.eax + 0x38u);
-    W32(c.ecx + 0x38u, c.edx);
-    c.edx = R32(c.eax + 0x3Cu);
-    W32(c.ecx + 0x3Cu, c.edx);
-    c.edi = c.ecx + 0x10u;
-    c.esi = c.eax + 0x10u;
-    c.ecx = 0x8u;
-    x86_rep_movs(c, kernel::g_base, 4);
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// Live_StartPlayerQuery (00221090): a player's (eax, or 0 in a one-player session) query started (0x379FFE) with its
-// buffers in the session (edi) and its busy flag set (in: EAX, EDI)
-void Live_StartPlayerQuery(X86Context& c) {
-    Push(c, c.esi);
-    c.esi = c.eax;
-    if (R32(c.edi + 0x4470u) == 0x1u) {
-        c.esi = 0u;
-    }
-    c.eax = c.esi;
-    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0xFE8u));
-    c.eax = c.eax + c.edi;
-    c.ecx = c.eax + 0x74u;
-    Push(c, c.ecx);
-    c.eax = c.eax + 0x78u;
-    Push(c, c.eax);
-    c.edx = c.esi + c.esi * 2 + 0x1110u;
-    c.eax = c.edi + c.edx * 4;
-    Push(c, c.eax);
-    Push(c, 0x0u);
-    Push(c, 0xFAu);
-    Push(c, c.esi);
-    CallAt(c, 0x00379FFE, 0x002210C8);
-    c.ecx = c.esi + c.esi * 2;
-    W8(c.edi + c.ecx * 4 + 0x443Cu, uint8_t(0x1u));
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// Live_ReturnZero_2211B0 (002211B0): returns 0
-void Live_ReturnZero_2211B0(X86Context& c) {
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// Live_ReturnMinusOne (002211E0): returns -1 (in: EAX)
-void Live_ReturnMinusOne(X86Context& c) {
-    c.eax = c.eax | 0xFFFFFFFFu;
-    return Ret(c);
-}
-
-// Live_ReturnZero_221250 (00221250): returns 0
-void Live_ReturnZero_221250(X86Context& c) {
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// Live_GetDrivePrefix (00221260): returns the drive prefix "d:" (0x83CAD8)
-void Live_GetDrivePrefix(X86Context& c) {
-    c.eax = 0x83CAD8u;
-    return Ret(c);
-}
-
-// Live_GetEmptyString_221270 (00221270): returns the empty string (0x82DFEB)
-void Live_GetEmptyString_221270(X86Context& c) {
-    c.eax = 0x82DFEBu;
-    return Ret(c);
-}
-
-// Live_ReleaseBuffer (00221370): a buffer (ecx+0x60) freed: one item (0x3E7440) or eax of them (0x3E7490) (in: ECX,
-// EAX)
-void Live_ReleaseBuffer(X86Context& c) {
-    c.ecx = c.ecx + 0x60u;
-    if (c.eax == 0x1u) {
-        return Jump(c, 0x003E7440);
-    }
-    c.eax = c.eax << 2u;
-    Push(c, c.eax);
-    CallAt(c, 0x003E7490, 0x00221386);
-    return Ret(c);
-}
-
-// Live_SendVectorEvent (00221390): when the session (ecx) has a handle (+0x4434) a three-float vector and two
-// arguments passed to it (0xE0781) (ret 0xC) (in: ECX)
-void Live_SendVectorEvent(X86Context& c) {
-    uint32_t ua = 0;
-    c.eax = R32(c.ecx + 0x4434u);
-    ua = c.eax;
-    Push(c, c.esi);
-    if (ua != 0) {
-        c.ecx = R32(c.esp + 0x10u);
-        c.edx = R32(c.esp + 0xCu);
-        Push(c, c.ecx);
-        c.ecx = R32(c.esp + 0xCu);
-        c.esi = R32(c.ecx);
-        Push(c, c.edx);
-        c.esp = c.esp - 0xCu;
-        c.edx = c.esp;
-        W32(c.edx, c.esi);
-        c.esi = R32(c.ecx + 0x4u);
-        c.ecx = R32(c.ecx + 0x8u);
-        W32(c.edx + 0x4u, c.esi);
-        Push(c, c.eax);
-        W32(c.edx + 0x8u, c.ecx);
-        CallAt(c, 0x000E0781, 0x002213C4);
-    }
-    c.esi = Pop(c);
-    return Ret(c, 0xC);
-}
-
-// Live_ReadSessionInfo (002216E0): a 0x81-word record (edx) cleared; when the argument's kind is 2 it is read
-// (0x379EC6) and checked (0x221450): true when that gives 0 (ret 4) (in: EDX)
-void Live_ReadSessionInfo(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, c.edi);
-    c.eax = 0u;
-    c.ecx = 0x81u;
-    c.edi = c.edx;
-    x86_rep_stos(c, kernel::g_base, 4);
-    c.eax = R32(c.esp + 0x8u);
-    ua = R32(c.eax + 0x4u); ub = 0x2u;
-    c.edi = Pop(c);
-    if (ua != ub) goto loc_0022170B;
-    Push(c, c.edx);
-    CallAt(c, 0x00379EC6, 0x002216FD);
-    CallAt(c, 0x00221450, 0x00221702);
-    if (c.eax != 0) goto loc_0022170B;
-    SetLow8(c.eax, 0x1u);
-    return Ret(c, 0x4);
-loc_0022170B:
-    SetLow8(c.eax, 0u);
-    return Ret(c, 0x4);
-}
-
-// Live_UpdatePlayerState (00221710): the player's (0 in a one-player session) state at +0x64 set to 0 or 2 by its
-// flag (+0x70) when it was 1 and no busy bits are set, then the session updated (0x2214B0) (in: ECX)
-void Live_UpdatePlayerState(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, c.ebx);
-    c.ebx = c.ecx;
-    c.edx = R32(c.ebx + 0x4470u);
-    c.ecx = 0x1u;
-    if (c.edx == c.ecx) {
-        c.eax = 0u;
-    }
-    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0xFE8u));
-    c.edx = R32(c.eax + c.ebx * 1 + 0x3Cu);
-    ua = c.edx; ub = 0x10003u;
-    c.eax = c.eax + c.ebx * 1 + 0x30u;
-    if ((ua & ub) == 0) {
-        if (R32(c.eax + 0x34u) == c.ecx) {
-            SetLow8(c.edx, uint32_t(R8(c.eax + 0x40u)));
-            c.ecx = 0u;
-            SetLow8(c.ecx, ((c.edx & 0xFF) != 0) ? 1u : 0u);
-            c.ecx = c.ecx - 1u;
-            c.ecx = c.ecx & 0x2u;
-        }
-        W32(c.eax + 0x34u, c.ecx);
-    }
-    CallAt(c, 0x002214B0, 0x00221755);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
-
-// Live_TogglePlayerFlags (002218D0): the player's (eax, 0 in a one-player session) flag bits edx toggled at +0x6C
-// and sent to the service (0xD3EE3) (in: EAX, ESI, EDX)
-void Live_TogglePlayerFlags(X86Context& c) {
-    Push(c, c.edi);
-    c.edi = c.eax;
-    if (R32(c.esi + 0x4470u) == 0x1u) {
-        c.edi = 0u;
-    }
-    c.eax = c.edi;
-    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0xFE8u));
-    c.ecx = c.eax + c.esi * 1 + 0x6Cu;
-    c.eax = R32(c.ecx);
-    if ((c.edx & c.eax) != 0) {
-        c.edx = ~c.edx;
-        c.edx = c.edx & c.eax;
-        W32(c.ecx, c.edx);
-        goto loc_002218FC;
-    }
-    c.eax = c.eax | c.edx;
-    W32(c.ecx, c.eax);
-loc_002218FC:
-    c.edx = R32(c.esi + 0x4414u);
-    c.eax = R32(c.esi + 0x4410u);
-    c.ecx = R32(c.ecx);
-    Push(c, 0x0u);
-    Push(c, 0x0u);
-    Push(c, c.edx);
-    c.edx = R32(c.esi + 0x14u);
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    Push(c, c.edi);
-    Push(c, c.edx);
-    CallAt(c, 0x000D3EE3, 0x0022191B);
-    c.edi = Pop(c);
-    return Ret(c);
-}
-
-// Live_TogglePlayerReady (00221D50): the player's (eax, 0 in a one-player session) ready bit (bit 0 at +0x6C)
-// toggled and sent to the service (0xD3EE3) (in: EAX, EDX)
-void Live_TogglePlayerReady(X86Context& c) {
-    Push(c, c.esi);
-    c.esi = c.eax;
-    c.eax = R32(c.edx + 0x4470u);
-    if (c.eax != 0x1u) goto loc_00221D64;
-    c.esi = 0u;
-    // (cmp eax, eax; jnz 0x221D64: a jump to the next instruction, never taken)
-loc_00221D64:
-    c.eax = c.esi;
-    c.eax = uint32_t(uint32_t(c.eax) * uint32_t(0xFE8u));
-    c.ecx = c.eax + c.edx * 1 + 0x6Cu;
-    c.eax = R32(c.ecx);
-    if (((c.eax & 0xFF) & 0x1u) != 0) {
-        c.eax = c.eax & 0xFFFFFFFEu;
-        goto loc_00221D7E;
-    }
-    c.eax = c.eax | 0x1u;
-loc_00221D7E:
-    Push(c, 0x0u);
-    W32(c.ecx, c.eax);
-    c.eax = R32(c.edx + 0x4414u);
-    c.ecx = R32(c.ecx);
-    Push(c, 0x0u);
-    Push(c, c.eax);
-    c.eax = R32(c.edx + 0x4410u);
-    c.edx = R32(c.edx + 0x14u);
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    Push(c, c.esi);
-    Push(c, c.edx);
-    CallAt(c, 0x000D3EE3, 0x00221D9F);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// Live_SetPresence (00221E60): the presence value esi sent (0xD4D25) in a 0x18-byte record and kept at +0x4430 of
-// the session (edi) (in: EDI, ESI)
-void Live_SetPresence(X86Context& c) {
-    c.esp = c.esp - 0x18u;
-    c.eax = 0u;
-    c.ecx = 0u;
-    c.edx = 0u;
-    W32(c.esp + 0x8u, c.eax);
-    c.eax = c.esp;
-    W32(c.esp + 0xCu, c.ecx);
-    c.ecx = R32(0x7CFF9Cu);
-    Push(c, c.eax);
-    W32(c.esp + 0x18u, c.edx);
-    W32(c.esp + 0x14u, c.edx);
-    c.edx = R32(c.edi + 0x14u);
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    W32(c.esp + 0xCu, 0x18u);
-    W32(c.esp + 0x10u, c.esi);
-    CallAt(c, 0x000D4D25, 0x00221E99);
-    W32(c.edi + 0x4430u, c.esi);
-    c.esp = c.esp + 0x18u;
-    return Ret(c);
-}
-
-// Live_GetPrivilegeBits (00222040): the service's flags read (0xD35AE): 0x20000 when that bit is set, else the
-// 0x10000 bit (in: ECX)
-void Live_GetPrivilegeBits(X86Context& c) {
-    Push(c, c.ecx);
-    if (R32(c.ecx + 0x4470u) == 0x1u) {
-        c.eax = 0u;
-    }
-    c.edx = c.esp;
-    Push(c, c.edx);
-    Push(c, 0x0u);
-    Push(c, c.eax);
-    c.eax = R32(c.ecx + 0x14u);
-    Push(c, c.eax);
-    CallAt(c, 0x000D35AE, 0x0022205C);
-    c.eax = R32(c.esp);
-    if ((c.eax & 0x20000u) != 0) {
-        c.eax = 0x20000u;
-        c.ecx = Pop(c);
-        return Ret(c);
-    }
-    c.eax = c.eax & 0x10000u;
-    c.ecx = Pop(c);
-    return Ret(c);
-}
-
-// Live_SendIfSignedIn (00222080): when signed in (+0x442C bit 0) and online (+0x44CB) the session's +0x28 sent
-// (0xD35A4) (in: EAX, ECX)
-void Live_SendIfSignedIn(X86Context& c) {
-    if ((uint32_t(R8(c.eax + 0x442Cu)) & 0x1u) == 0) goto loc_002220A0;
-    SetLow8(c.ecx, uint32_t(R8(c.eax + 0x44CBu)));
-    if ((c.ecx & 0xFF) == 0) goto loc_002220A0;
-    c.ecx = R32(c.eax + 0x28u);
-    c.edx = R32(c.eax + 0x14u);
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    CallAt(c, 0x000D35A4, 0x002220A0);
-loc_002220A0:
-    return Ret(c);
-}
-
-// Live_SendArgIfSignedIn (002220B0): when signed in (+0x442C bit 0) and online (+0x44CB) the argument sent (0xD35A4)
-// (ret 4) (in: EAX, ECX)
-void Live_SendArgIfSignedIn(X86Context& c) {
-    if ((uint32_t(R8(c.eax + 0x442Cu)) & 0x1u) == 0) goto loc_002220D1;
-    SetLow8(c.ecx, uint32_t(R8(c.eax + 0x44CBu)));
-    if ((c.ecx & 0xFF) == 0) goto loc_002220D1;
-    c.ecx = R32(c.esp + 0x4u);
-    c.edx = R32(c.eax + 0x14u);
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    CallAt(c, 0x000D35A4, 0x002220D1);
-loc_002220D1:
-    return Ret(c, 0x4);
-}
-
-// Live_GetEmptyString_222190 (00222190): returns the empty string (0x82DFEB)
-void Live_GetEmptyString_222190(X86Context& c) {
-    c.eax = 0x82DFEBu;
-    return Ret(c);
-}
-
-// Live_GetEmptyString_2221A0 (002221A0): returns the empty string (0x82DFEB)
-void Live_GetEmptyString_2221A0(X86Context& c) {
-    c.eax = 0x82DFEBu;
-    return Ret(c);
-}
-
-// Live_GoOnline (002226C0): the session (0x95F6FC) marked online and told so (0xD35B8); returns true
-void Live_GoOnline(X86Context& c) {
-    c.eax = R32(0x95F6FCu);
-    W8(c.eax + 0x44CBu, uint8_t(0x1u));
-    c.ecx = R32(0x95F6FCu);
-    c.edx = R32(c.ecx + 0x14u);
-    Push(c, 0x0u);
-    Push(c, c.edx);
-    CallAt(c, 0x000D35B8, 0x002226DD);
-    SetLow8(c.eax, 0x1u);
-    return Ret(c);
-}
-
-// Live_ToggleReadyOnce (002227C0): once (0x8DD1CD) the player's ready bit toggled (Live_TogglePlayerReady) and the
-// flag at 0x8DD120 cleared (in: EAX, ECX)
-void Live_ToggleReadyOnce(X86Context& c) {
-    SetLow8(c.eax, uint32_t(R8(0x8DD1CDu)));
-    if ((c.eax & 0xFF) == 0) {
-        c.eax = R32(c.ecx + 0x44D0u);
-        c.edx = c.ecx;
-        CallAt(c, 0x00221D50, 0x002227D6);
-        W8(0x8DD1CDu, uint8_t(0x1u));
-    }
-    W8(0x8DD120u, uint8_t(0x0u));
-    return Ret(c);
-}
-
-// Live_SendVectorToSession (00222990): the three-float vector at the argument's +4 passed with the session's
-// presence (+0x4430) to 0x2217D0; its byte result returned (ret 4)
-void Live_SendVectorToSession(X86Context& c) {
-    c.edx = R32(c.esp + 0x4u);
-    c.ecx = R32(0x95F6FCu);
-    c.eax = R32(c.ecx + 0x4430u);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edx = c.edx + 0x4u;
-    c.edi = R32(c.edx);
-    c.esp = c.esp - 0xCu;
-    c.esi = c.esp;
-    W32(c.esi, c.edi);
-    c.edi = R32(c.edx + 0x4u);
-    c.edx = R32(c.edx + 0x8u);
-    W32(c.esi + 0x4u, c.edi);
-    W32(c.esi + 0x8u, c.edx);
-    CallAt(c, 0x002217D0, 0x002229BF);
-    c.edi = Pop(c);
-    c.eax = (c.eax & 0xFF);
-    c.esi = Pop(c);
-    return Ret(c, 0x4);
 }
 
 // Live_RefreshSessionTwice (00223AE0): while the flag at 0x95F538 is set the session's value (+0x44D0) sent and
@@ -5819,28 +4165,6 @@ void Live_CreateStreamReader2(X86Context& c) {
 }  // namespace
 DECOMP_FUNC(00220F40) { decomp::Live_ReturnFalse_220F40(ctx); }
 DECOMP_FUNC(00220F50) { decomp::Live_ReturnFalse_220F50(ctx); }
-DECOMP_FUNC(00221010) { decomp::Live_CopyNetAddress(ctx); }
-DECOMP_FUNC(00221090) { decomp::Live_StartPlayerQuery(ctx); }
-DECOMP_FUNC(002211B0) { decomp::Live_ReturnZero_2211B0(ctx); }
-DECOMP_FUNC(002211E0) { decomp::Live_ReturnMinusOne(ctx); }
-DECOMP_FUNC(00221250) { decomp::Live_ReturnZero_221250(ctx); }
-DECOMP_FUNC(00221260) { decomp::Live_GetDrivePrefix(ctx); }
-DECOMP_FUNC(00221270) { decomp::Live_GetEmptyString_221270(ctx); }
-DECOMP_FUNC(00221370) { decomp::Live_ReleaseBuffer(ctx); }
-DECOMP_FUNC(00221390) { decomp::Live_SendVectorEvent(ctx); }
-DECOMP_FUNC(002216E0) { decomp::Live_ReadSessionInfo(ctx); }
-DECOMP_FUNC(00221710) { decomp::Live_UpdatePlayerState(ctx); }
-DECOMP_FUNC(002218D0) { decomp::Live_TogglePlayerFlags(ctx); }
-DECOMP_FUNC(00221D50) { decomp::Live_TogglePlayerReady(ctx); }
-DECOMP_FUNC(00221E60) { decomp::Live_SetPresence(ctx); }
-DECOMP_FUNC(00222040) { decomp::Live_GetPrivilegeBits(ctx); }
-DECOMP_FUNC(00222080) { decomp::Live_SendIfSignedIn(ctx); }
-DECOMP_FUNC(002220B0) { decomp::Live_SendArgIfSignedIn(ctx); }
-DECOMP_FUNC(00222190) { decomp::Live_GetEmptyString_222190(ctx); }
-DECOMP_FUNC(002221A0) { decomp::Live_GetEmptyString_2221A0(ctx); }
-DECOMP_FUNC(002226C0) { decomp::Live_GoOnline(ctx); }
-DECOMP_FUNC(002227C0) { decomp::Live_ToggleReadyOnce(ctx); }
-DECOMP_FUNC(00222990) { decomp::Live_SendVectorToSession(ctx); }
 DECOMP_FUNC(00223AE0) { decomp::Live_RefreshSessionTwice(ctx); }
 DECOMP_FUNC(00224490) { decomp::Live_CreateStreamReader(ctx); }
 DECOMP_FUNC(00224B10) { decomp::Live_CreateStreamReader2(ctx); }

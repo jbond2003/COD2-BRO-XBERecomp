@@ -21,68 +21,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// Player_RecordEyeHistory (00207C60): the player's eye position written into its ring of recent positions (one per
-// frame)
-void Player_RecordEyeHistory(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.eax = R32(0x98540Cu);
-    c.edx = R32(0x95F424u);
-    c.ecx = c.eax;
-    c.ecx = c.ecx - c.edx;
-    c.edx = R32(0x94D584u);
-    c.esp = c.esp - 0xCu;
-    if (int32_t(c.ecx) <= int32_t(c.edx)) goto loc_00207D32;
-    c.edx = R32(0x95F428u);
-    c.edx = c.edx + 1u;
-    c.edx = c.edx & 0x80000001u;
-    ua = c.edx;
-    W32(0x95F424u, c.eax);
-    if (int32_t(ua) < 0) {
-        c.edx = c.edx - 1u;
-        c.edx = c.edx | 0xFFFFFFFEu;
-        c.edx = c.edx + 1u;
-    }
-    c.eax = R32(c.esp + 0x10u);
-    W32(0x95F428u, c.edx);
-    c.ecx = R32(c.eax + 0x7Cu);
-    c.eax = c.ecx;
-    c.eax = c.eax & 0xFFFu;
-    c.edx = 0u;
-    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_00207CCD;
-    Push(c, c.esi);
-    c.esi = R32(c.eax * 8 + 0x97A96Cu);
-    c.ecx = c.ecx >> 12u;
-    ua = c.ecx; ub = c.esi;
-    c.esi = Pop(c);
-    if (ua != ub) goto loc_00207CCD;
-    c.edx = R32(c.eax * 8 + 0x97A968u);
-loc_00207CCD:
-    c.eax = R32(c.edx + 0x244u);
-    c.ecx = c.esp;
-    CallAt(c, 0x002066E0, 0x00207CDB);
-    c.eax = R32(0x95F428u);
-    LoadSS(c, 0, R32(c.esp));
-    c.ecx = c.eax + c.eax * 2;
-    W32(c.ecx * 4 + 0x95F42Cu, c.xmm[0].u[0]);
-    c.eax = R32(0x95F428u);
-    LoadSS(c, 0, R32(c.esp + 0x4u));
-    c.ecx = R32(0x98540Cu);
-    c.edx = c.eax + c.eax * 2;
-    W32(c.edx * 4 + 0x95F430u, c.xmm[0].u[0]);
-    c.eax = R32(0x95F428u);
-    LoadSS(c, 0, R32(c.esp + 0x8u));
-    c.eax = c.eax + c.eax * 2;
-    W32(c.eax * 4 + 0x95F434u, c.xmm[0].u[0]);
-    c.edx = R32(0x95F428u);
-    W32(c.edx * 4 + 0x95F444u, c.ecx);
-loc_00207D32:
-    c.esp = c.esp + 0xCu;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00207C60) { decomp::Player_RecordEyeHistory(ctx); }
-
 // ---- from cg_com_small3.cpp ----
 // Small client game, view, rumble, cvar, string and common helpers, decompiled from drafts of tools/decomp/draft.py and checked against the original with made-up cases
 // (tools/decomp/tests/cg_com_small3.h).
@@ -724,78 +664,9 @@ loc_002539FE:
     return Ret(c);
 }
 
-// G_ClientStopUsingTurret (0025B3F0): the player leaves a turret: event, teleport back, view angles, relink and
-// notify (in: EAX)
-void G_ClientStopUsingTurret(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, c.ebx);
-    Push(c, c.ebp);
-    Push(c, c.esi);
-    c.esi = c.eax;
-    c.ecx = R32(c.esi + 0x1A0u);
-    c.ebp = R32(c.esi + 0x24Cu);
-    c.eax = c.ecx;
-    Push(c, c.edi);
-    c.eax = c.eax & 0xFFFu;
-    c.ebx = 0u;
-    c.edi = 0u;
-    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_0025B429;
-    c.edx = R32(c.eax * 8 + 0x97A96Cu);
-    c.ecx = c.ecx >> 12u;
-    if (c.ecx != c.edx) goto loc_0025B429;
-    c.edi = R32(c.eax * 8 + 0x97A968u);
-loc_0025B429:
-    W8(c.esi + 0x1u, uint8_t((c.ebx & 0xFF)));
-    SetLow8(c.eax, uint32_t(R8(c.ebp + 0x51u)));
-    if ((c.eax & 0xFF) == 0xFFu) goto loc_0025B45D;
-    ua = (c.eax & 0xFF); ub = 0x2u;
-    Push(c, c.ebx);
-    if (ua == ub) {
-        Push(c, 0x90u);
-        goto loc_0025B44F;
-    }
-    if ((c.eax & 0xFF) == 0x1u) {
-        Push(c, 0x8Fu);
-        goto loc_0025B44F;
-    }
-    Push(c, 0x8Eu);
-loc_0025B44F:
-    c.eax = c.edi;
-    CallAt(c, 0x002A80B0, 0x0025B456);
-    c.esp = c.esp + 0x8u;
-    W8(c.ebp + 0x51u, uint8_t(0xFFu));
-loc_0025B45D:
-    c.ecx = c.ebp + 0x58u;
-    c.eax = c.edi;
-    CallAt(c, 0x0024EEC0, 0x0025B467);
-    c.eax = c.edi + 0x150u;
-    c.edx = c.edi;
-    CallAt(c, 0x0024EBF0, 0x0025B474);
-    CallAt(c, 0x002D7FE0, 0x0025B479);
-    c.eax = R32(c.edi + 0x23Cu);
-    W32(c.eax + 0xC0u, R32(c.eax + 0xC0u) & 0xFFFF9FFFu);
-    c.eax = R32(c.edi + 0x23Cu);
-    W32(c.eax + 0x464u, c.ebx);
-    c.ecx = R32(c.edi + 0x23Cu);
-    W32(c.ecx + 0x468u, c.ebx);
-    W8(c.edi + 0x297u, uint8_t((c.ebx & 0xFF)));
-    W8(c.esi + 0x297u, uint8_t((c.ebx & 0xFF)));
-    W32(c.esi + 0x1A0u, c.ebx);
-    W8(c.ebp + 0x3u, uint8_t(uint32_t(R8(c.ebp + 0x3u)) & 0xF7u));
-    c.edx = R32(0x97A864u);
-    Push(c, c.edx);
-    CallAt(c, 0x002B75C0, 0x0025B4C3);
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002538F0) { decomp::Player_Touch(ctx); }
-DECOMP_FUNC(0025B3F0) { decomp::G_ClientStopUsingTurret(ctx); }
-
 // ---- from g_small5.cpp ----
 // Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -1632,82 +1503,7 @@ private:
 };
 }  // namespace
 
-// Player_GetViewOrigin: a player's eye position into out (edi): the origin (+0x140) raised by the client's view
-// height (+0xac), moved by the lean (0x002d9cc0: the client's lean +0x4c in xmm1, its yaw +0xa0, 16 and 20 on the
-// stack, the point at esi), then the client's view offset (+0x5c8). eax, ecx, edx end as the client
-void Player_GetViewOrigin(uint32_t ent, uint32_t out) {
-    X86Context& c = *t_ctx;
-    at<uint32_t>(out, 0) = at<uint32_t>(ent, 0x140);
-    at<uint32_t>(out, 4) = at<uint32_t>(ent, 0x144);
-    at<uint32_t>(out, 8) = at<uint32_t>(ent, 0x148);
-    uint32_t client = at<uint32_t>(ent, 0x23C);
-    at<float>(out, 8) = at<float>(client, 0xAC) + at<float>(out, 8);
-    // the point in the game's locals (below its sub esp, 0x0c), the call made at its esp (ebx and esi pushed)
-    const uint32_t e = c.esp;
-    const uint32_t v = e - 0xC;
-    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(v, i) = at<uint32_t>(out, i);
-    c.xmm[0] = X86Xmm{};
-    c.xmm[0].u[0] = at<uint32_t>(out, 8);
-    c.xmm[1] = X86Xmm{};
-    c.xmm[1].u[0] = at<uint32_t>(client, 0x4C);
-    at<uint32_t>(e - 0x10, 0) = c.ebx;
-    at<uint32_t>(e - 0x14, 0) = c.esi;
-    c.esp = e - 0x14;
-    CallReg(&X86Context::esi, v, 0x002D9CC0, {at<uint32_t>(client, 0xA0), 0x41800000, 0x41A00000});
-    c.esp = e;
-    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(out, i) = at<uint32_t>(v, i);
-    client = at<uint32_t>(ent, 0x23C);
-    at<float>(out, 0) = at<float>(client, 0x5C8) + at<float>(out, 0);
-    client = at<uint32_t>(ent, 0x23C);
-    at<float>(out, 4) = at<float>(client, 0x5CC) + at<float>(out, 4);
-    client = at<uint32_t>(ent, 0x23C);
-    const float z = at<float>(client, 0x5D0) + at<float>(out, 8);
-    c.xmm[0] = X86Xmm{};
-    c.xmm[0].f[0] = z;
-    at<float>(out, 8) = z;
-    c.eax = c.ecx = c.edx = client;
-}
-
-// Player_GetViewOriginAndAxis: a player's view (out: the axis from the client's view angles +0x5c0, +0x5c4 and
-// +0xa4 through AnglesToAxis 0x002a2af0, then the eye position from Player_GetViewOrigin at +0x24); the game's
-// aligned frame keeps the angles where the eye position then goes. xmm0 the position's z, eax, ecx, edx the client
-void Player_GetViewOriginAndAxis(uint32_t ent, uint32_t out) {
-    X86Context& c = *t_ctx;
-    AlignedFrame frame(0x14);
-    const uint32_t a = frame.base();
-    const uint32_t client = at<uint32_t>(ent, 0x23C);
-    at<uint32_t>(a - 0x8, 0) = at<uint32_t>(client, 0xA4);
-    at<uint32_t>(a - 0x10, 0) = at<uint32_t>(client, 0x5C0);
-    at<uint32_t>(a - 0xC, 0) = at<uint32_t>(client, 0x5C4);
-    at<uint32_t>(a - 0x18, 0) = c.ebx;
-    at<uint32_t>(a - 0x1C, 0) = c.esi;
-    at<uint32_t>(a - 0x20, 0) = c.edi;
-    c.esp = a - 0x20;
-    c.xmm[0] = X86Xmm{};
-    c.xmm[0].u[0] = at<uint32_t>(client, 0x5C4);
-    CallRegs(0x002A2AF0, {{&X86Context::eax, client}, {&X86Context::esi, out + 0x18}, {&X86Context::edi, out + 0xC},
-                          {&X86Context::ecx, a - 0x10}}, {a - 0x10, out});
-    CallRegs(0x00259090, {{&X86Context::esi, out + 0x18}, {&X86Context::edi, a - 0x10}}, {ent});
-    at<uint32_t>(out, 0x24) = at<uint32_t>(a - 0x10, 0);
-    at<uint32_t>(out, 0x28) = at<uint32_t>(a - 0xC, 0);
-    at<uint32_t>(out, 0x2C) = at<uint32_t>(a - 0x8, 0);
-    c.xmm[0] = X86Xmm{};
-    c.xmm[0].u[0] = at<uint32_t>(a - 0x8, 0);
-    c.eax = c.ecx = c.edx = at<uint32_t>(ent, 0x23C);
-}
 }  // namespace
-
-// the entity on the stack, out in edi
-DECOMP_FUNC(00259090) {
-    decomp::Player_GetViewOrigin(decomp::Arg(ctx, 0), ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the entity and out on the stack
-DECOMP_FUNC(0025B780) {
-    decomp::Player_GetViewOriginAndAxis(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from a3_r13.cpp ----
 // AI path and sight, spawn, vehicle, math, file and console functions (batch r13),

@@ -1853,49 +1853,6 @@ void UIMenu_SetActive(X86Context& c) {
     c.esp += 0xC;
 }
 
-// HudManager_UpdateFade: when +0x60 is above 0x83eb34 and there is a component at +0x3c, its vtable +0x3c (a tail jump)
-void HudManager_UpdateFade(X86Context& c) {
-    LoadSS_fe_small(c, 0, c.ecx + 0x60);
-    if (Above(c.xmm[0].f[0], RF(0x0083EB34))) {
-        c.eax = R32_fe_small(c.ecx + 0x3C);
-        if (c.eax != 0) {
-            c.ecx = c.eax;
-            c.eax = R32_fe_small(c.ecx);
-            Jump_fe_small(c, R32_fe_small(c.eax + 0x3C));
-            return;
-        }
-    }
-    c.esp += 4;
-}
-
-// InGameScreens_UpdateCurrent: the current screen (+0xc, an index into +4)'s vtable +0x28 by a tail jump, when >= 0
-void InGameScreens_UpdateCurrent(X86Context& c) {
-    c.eax = R32_fe_small(c.ecx + 0xC);
-    if (int32_t(c.eax) >= 0) {
-        c.ecx = R32_fe_small(c.ecx + 4);
-        c.ecx = R32_fe_small(c.ecx + c.eax * 4);
-        c.edx = R32_fe_small(c.ecx);
-        Jump_fe_small(c, R32_fe_small(c.edx + 0x28));
-        return;
-    }
-    c.esp += 4;
-}
-
-// a menu's direction input (?, dir): when bit 7 of +0x2a is set and dir is 4, 8, 0x10 or 0x20, the direction is kept
-// (+0x32) and the repeat delay +0x1c set from 0x83066c (ret 8)
-void Menu_SetDirection(X86Context& c) {
-    c.eax = uint32_t(R8_fe_small(c.ecx + 0x2A)) >> 7;
-    if ((c.eax & 1) != 0) {
-        c.eax = R32_fe_small(c.esp + 8);
-        if (c.eax == 4 || c.eax == 8 || c.eax == 0x10 || c.eax == 0x20) {
-            LoadSS_fe_small(c, 0, 0x0083066C);
-            W8_fe_small(c.ecx + 0x32, uint8_t(c.eax));
-            W32_fe_small(c.ecx + 0x1C, c.xmm[0].u[0]);
-        }
-    }
-    c.esp += 0xC;
-}
-
 // the same, with the time 0x8ddaa8 stored at off first
 void Menu_SetDirectionTimed(X86Context& c, uint32_t off) {
     LoadSS_fe_small(c, 0, 0x008DDAA8);
@@ -1921,49 +1878,6 @@ void GameplayMenu_SetDirection(X86Context& c) {
         return;
     }
     c.esp += 0xC;
-}
-
-// a word (a1) with its top byte replaced by a2's low byte, stored to a0 (the word built in a1's slot; ret 0xc)
-void PackWordTopByte(X86Context& c) {
-    c.eax = R32_fe_small(c.esp + 8);
-    SetLow8_fe_small(c.ecx, R8_fe_small(c.esp + 0xC));
-    W32_fe_small(c.esp + 8, c.eax);
-    c.eax = R32_fe_small(c.esp + 4);
-    W8_fe_small(c.esp + 0xB, uint8_t(c.ecx));
-    c.edx = R32_fe_small(c.esp + 8);
-    W32_fe_small(c.eax, c.edx);
-    c.esp += 0x10;
-}
-
-// UI_SetFont (font; esi the text): with a font object (+0x30) whose +0xc is not negative, its vtable +0x10 gets the
-// font, +0x4e is set and the text (+0x2c) gets it too when its kind (+0xc) is 7; else +0x4e is cleared and the text
-// gets it by a tail jump
-void UI_SetFont(X86Context& c) {
-    c.ecx = R32_fe_small(c.esi + 0x30);
-    if (c.ecx != 0) {
-        c.eax = R32_fe_small(c.ecx + 0xC);
-        if (int32_t(c.eax) >= 0) {
-            c.eax = R32_fe_small(c.ecx);
-            Push_fe_small(c, c.edi);
-            c.edi = R32_fe_small(c.esp + 8);
-            Push_fe_small(c, c.edi);
-            CallAt_fe_small(c, R32_fe_small(c.eax + 0x10), 0x00315539);
-            c.ecx = R32_fe_small(c.esi + 0x2C);
-            W8_fe_small(c.esi + 0x4E, 1);
-            if (R32_fe_small(c.ecx + 0xC) == 7) {
-                c.edx = R32_fe_small(c.ecx);
-                Push_fe_small(c, c.edi);
-                CallAt_fe_small(c, R32_fe_small(c.edx + 0x10), 0x0031554C);
-            }
-            c.edi = Pop_fe_small(c);
-            c.esp += 8;
-            return;
-        }
-    }
-    c.ecx = R32_fe_small(c.esi + 0x2C);
-    W8_fe_small(c.esi + 0x4E, 0);
-    c.eax = R32_fe_small(c.ecx);
-    Jump_fe_small(c, R32_fe_small(c.eax + 0x10));
 }
 
 // a HUD component's parts (the offsets in turn) shown or hidden by 0x3166a0 (edx the part, al on, xmm0 the time from
@@ -2103,11 +2017,6 @@ DECOMP_FUNC(0030CFB0) { FE_ClearSplitTimes(ctx); }
 DECOMP_FUNC(0030E770) { Nop(ctx); }
 DECOMP_FUNC(0030F090) { UIMenuItem_SetByteAndRefresh(ctx, 0x16, 0x0030F09F); }
 DECOMP_FUNC(0030F0B0) { UIMenu_SetActive(ctx); }
-DECOMP_FUNC(00311AB0) { HudManager_UpdateFade(ctx); }
-DECOMP_FUNC(00313D10) { InGameScreens_UpdateCurrent(ctx); }
-DECOMP_FUNC(00314AE0) { Menu_SetDirection(ctx); }
-DECOMP_FUNC(00315310) { PackWordTopByte(ctx); }
-DECOMP_FUNC(00315520) { UI_SetFont(ctx); }
 DECOMP_FUNC(003184A0) { HudComp_ShowParts(ctx, {0x08, 0x0C}, {0x003184BB, 0x003184C5}); }
 DECOMP_FUNC(00318590) {
     HudComp_ShowParts(ctx, {0x08, 0x0C, 0x10, 0x14, 0x18}, {0x003185AB, 0x003185B5, 0x003185BF, 0x003185C9, 0x003185D3});
@@ -2146,16 +2055,6 @@ void ArgsToGlobals(X86Context& c, std::initializer_list<uint32_t> dsts) {
     Ret(c);
 }
 
-// UseList_CompareScore (a, b): their scores' (+4) difference, truncated to an integer
-void UseList_CompareScore(X86Context& c) {
-    c.eax = R32(c.esp + 4);
-    LoadSS(c, 0, R32(c.eax + 4));
-    c.ecx = R32(c.esp + 8);
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.ecx + 4);
-    c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));
-    Ret(c);
-}
-
 // G_EndGame: command 5 sent with its text (0x2938f0)
 void G_EndGame(X86Context& c) {
     Push(c, 0x0083B39C);
@@ -2169,7 +2068,6 @@ void G_EndGame(X86Context& c) {
 // GScr_SetFogColor (r, g, b), GScr_SetFogDistances (start, end)
 DECOMP_FUNC(00236A20) { decomp::ArgsToGlobals(ctx, {0x008DB10C, 0x008DB110, 0x008DB114}); }
 DECOMP_FUNC(00236A70) { decomp::ArgsToGlobals(ctx, {0x0095F698, 0x008DB104}); }
-DECOMP_FUNC(00248AA0) { decomp::UseList_CompareScore(ctx); }
 DECOMP_FUNC(0024ACB0) { decomp::G_EndGame(ctx); }
 
 // ---- from g_loop_small4.cpp ----
@@ -2420,9 +2318,6 @@ uint32_t Scr_GetEntObjectOrEmpty(uint32_t entity) {
     return object != 0 ? object : 0x00922E94;
 }
 
-// a spawn function that frees the entity (G_FreeEntity, 0x002be420)
-uint32_t SP_FreeEntity(uint32_t ent) { return Call(0x002BE420, {ent, 0}); }
-
 // kills the entity through its die callback (+0x344, table 0x008da88c): health + 1 damage from the world entity, at
 // its origin (+0x140), direction {0, 0, 1}, its health then -1; the direction in the game's frame
 void G_KillEntityOutright(uint32_t ent) {
@@ -2486,34 +2381,6 @@ uint32_t G_UpdateEntityStringHashes(uint32_t ent) {
         at<uint32_t>(ent, field + 4) = hash;
     }
     return hash;
-}
-
-// clears references to the entity: the actors' (0x00985380, 0x84 bytes each up to 0x2940: +8 and +0xc, and +0x4c
-// against its +0x244), the 32 clients' of 0x00985384 (+0x7c8 / +0x7cc while +0x1360 is not negative), 0x00985370's
-// +0x5f4, the vehicles' (Vehicle_ClearEntityRefs) and the 32 entity numbers at 0x00985e30
-void G_ClearEntityReferences(uint32_t ent) {
-    if (title_global<uint32_t>(0x00985380) != 0) {
-        for (uint32_t off = 0; off < 0x2940; off += 0x84) {
-            if (at<uint32_t>(title_global<uint32_t>(0x00985380), off + 8) == ent)
-                at<uint32_t>(title_global<uint32_t>(0x00985380), off + 8) = 0;
-            if (at<uint32_t>(title_global<uint32_t>(0x00985380), off + 0x0C) == ent)
-                at<uint32_t>(title_global<uint32_t>(0x00985380), off + 0x0C) = 0;
-            if (at<uint32_t>(title_global<uint32_t>(0x00985380), off + 0x4C) == at<uint32_t>(ent, 0x244))
-                at<uint32_t>(title_global<uint32_t>(0x00985380), off + 0x4C) = 0;
-        }
-    }
-    for (uint32_t slot = 0x00985384; slot < 0x00985404; slot += 4) {
-        const uint32_t client = title_global<uint32_t>(slot);
-        if (client == 0 || at<int32_t>(client, 0x1360) < 0 || at<uint32_t>(client, 0x7CC) != ent) continue;
-        at<uint32_t>(client, 0x7C8) = 0;
-        at<uint32_t>(client, 0x7CC) = 0;
-    }
-    const uint32_t p = title_global<uint32_t>(0x00985370);
-    if (p != 0 && at<uint32_t>(p, 0x5F4) == ent) at<uint32_t>(p, 0x5F4) = 0;
-    CallReg(&X86Context::edx, ent, 0x0024BC00, {});
-    for (uint32_t i = 0; i < 0x20; i++) {
-        if (title_global<uint32_t>(0x00985E30 + i * 4) == at<uint32_t>(ent, 0x224)) title_global<uint32_t>(0x00985E30 + i * 4) = 0;
-    }
 }
 
 // the level script module entry for a level name (_stricmp against each level's name), 0 when none
@@ -2613,27 +2480,6 @@ DECOMP_FUNC(0011C170) {
     decomp::ReturnCdecl(ctx);
 }
 
-// SP_corona, SP_misc_model, SP_light and SP_info_null: the entity on the stack, freed
-DECOMP_FUNC(0024FDD0) {
-    ctx.eax = decomp::SP_FreeEntity(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0024FDE0) {
-    ctx.eax = decomp::SP_FreeEntity(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0024FDF0) {
-    ctx.eax = decomp::SP_FreeEntity(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0024FE00) {
-    ctx.eax = decomp::SP_FreeEntity(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the entity in ecx
 DECOMP_FUNC(00225B30) {
     decomp::G_KillEntityOutright(ctx.ecx);
@@ -2649,12 +2495,6 @@ DECOMP_FUNC(00250CF0) {
 // the entity in esi; the last hash in eax
 DECOMP_FUNC(002FB310) {
     ctx.eax = decomp::G_UpdateEntityStringHashes(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the entity in edx
-DECOMP_FUNC(002B7780) {
-    decomp::G_ClearEntityReferences(ctx.edx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -10230,31 +10070,6 @@ void ScrField_GetIndexOrDefault(X86Context& c) {
     W32_scr_builtins(c.eax, c.ecx);
 }
 
-// ScrString_FromConfigName (out string, name): the out string (0x11eb50, ecx the string) made from the entry 0x2984f0
-// finds by name in the table at 0x95f5d8: its +0x08 text, or +0x0c when that is empty, or none. Returns the string
-void ScrString_FromConfigName(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    const uint32_t esi0 = c.esi;
-    W32_scr_builtins(esp0 - 4, c.esi);
-    c.esp = esp0 - 4;
-    c.eax = R32_scr_builtins(esp0 + 8);
-    const uint32_t name = c.eax;
-    c.eax = R32_scr_builtins(0x0095F5D8);
-    c.esi = 0;
-    Raw(0x002984F0, {name}, 0x002FD752);
-    if (c.eax != 0) {
-        c.esi = R32_scr_builtins(c.eax + 8);
-        if (c.esi == 0) c.esi = R32_scr_builtins(c.eax + 0x0C);
-    }
-    const uint32_t text = c.esi;
-    c.esi = R32_scr_builtins(esp0 + 4);
-    c.ecx = c.esi;
-    Raw(0x0011EB50, {text}, 0x002FD76C);
-    c.eax = c.esi;
-    c.esi = esi0;
-    c.esp = esp0;
-}
-
 // the level's name map (0x95f4e0 +0x350): the node 0x14e40 finds for the key (the argument's address in ecx, the
 // result's slot in eax), made by 0x14ed0 when there is none. Returns the node
 uint32_t NameMapNode(X86Context& c, uint32_t s, uint32_t esp0, uint32_t ret1, uint32_t ret2, bool* made = nullptr) {
@@ -10313,10 +10128,6 @@ DECOMP_FUNC(002FAF10) {
 }
 DECOMP_FUNC(002FB600) {
     decomp::ScrField_GetIndexOrDefault(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002FD740) {
-    decomp::ScrString_FromConfigName(ctx);
     decomp::ReturnCdecl(ctx);
 }
 DECOMP_FUNC(00300090) {
@@ -16325,18 +16136,6 @@ void ScrField_GetGameType(X86Context& c) {
     Raw_scr_regs(kScrStringSetText, {text}, 0x002F52C6);
 }
 
-// ScrList_Call (value): 0x29b620 with the list 0x95f5b4 in esi
-void ScrList_Call(X86Context& c) {
-    const uint32_t esp0 = c.esp, esi0 = c.esi;
-    c.eax = R32_scr_regs(esp0 + 4);
-    W32_scr_regs(esp0 - 4, c.esi);
-    c.esi = R32_scr_regs(0x0095F5B4);
-    c.esp = esp0 - 4;
-    Raw_scr_regs(0x0029B620, {c.eax}, 0x002FF3D1);
-    c.esi = esi0;
-    c.esp = esp0;
-}
-
 // Level_ScrCall (value in eax): 0x2cd750 (1) with the level (0x95f4e0) in ebx
 void Level_ScrCall(X86Context& c) {
     const uint32_t esp0 = c.esp, ebx0 = c.ebx;
@@ -16419,10 +16218,6 @@ DECOMP_FUNC(002FB1C0) {
 }
 DECOMP_FUNC(002F52B0) {
     decomp::ScrField_GetGameType(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002FF3C0) {
-    decomp::ScrList_Call(ctx);
     decomp::ReturnCdecl(ctx);
 }
 DECOMP_FUNC(00300140) {
@@ -16873,25 +16668,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// GScr_ClearEntFlag4000000 (002B74C0): clears flag 0x4000000 of the handle's entity's +0x2a4.
-void GScr_ClearEntFlag4000000(X86Context& c) {
-    c.ecx = R32(c.esp + 0x4u);
-    c.eax = c.ecx;
-    c.eax = c.eax & 0xFFFu;
-    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_002B74F5;
-    c.edx = R32(c.eax * 8 + 0x97A96Cu);
-    c.ecx = c.ecx >> 12u;
-    if (c.ecx != c.edx) goto loc_002B74F5;
-    c.eax = R32(c.eax * 8 + 0x97A968u);
-    if (c.eax == 0) goto loc_002B74F5;
-    W32(c.eax + 0x2A4u, R32(c.eax + 0x2A4u) & 0xFBFFFFFFu);
-loc_002B74F5:
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002B74C0) { decomp::GScr_ClearEntFlag4000000(ctx); }
-
 // ---- from tiny.cpp ----
 // Tiny functions the game calls from many places: empty functions, constant results (type ids, the effect actions'
 // four-character ids), this returned, single stores, and thunks that jump to another function
@@ -25282,20 +25060,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// Res_DestructWithCommand_2B89D0 (002B89D0): the command 0x833520 removed (Cmd_RemoveCommand) and the resource (esi)
-// destructed (ResourceManager_Destruct) (in: ESI)
-void Res_DestructWithCommand_2B89D0(X86Context& c) {
-    Push(c, 0x833520u);
-    W32(c.esi, 0x832788u);
-    CallAt(c, 0x002B1DC0, 0x002B89E0);
-    c.esp = c.esp + 0x4u;
-    c.ecx = c.esi;
-    return Jump(c, 0x0028D7D0);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002B89D0) { decomp::Res_DestructWithCommand_2B89D0(ctx); }
-
 // ---- from scr_misc_api.cpp ----
 // Game script interface functions (agent 1, round 24): weapons by name, level changes, client names, queued
 // script events and waits on entities, objectives, noclip, players' ammo and teleport, shakes and rumbles, hud

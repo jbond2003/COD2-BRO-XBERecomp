@@ -259,16 +259,6 @@ uint32_t Actor_ClearPath(uint32_t actor) {
     return 0;
 }
 
-// an event: Actor_WasAttackedBy and the attacker's position, unless the actor's entity has flag 0x10000000
-uint32_t Actor_EventAttacked(uint32_t actor, uint32_t attacker) {
-    X86Context& ctx = *t_ctx;
-    Pushed esi(ctx.esi);
-    const uint32_t ent = at<uint32_t>(actor, 0);
-    if (ent != 0 && (at<uint32_t>(ent, 0x2A4) & 0x10000000)) return ent;
-    CallRegs(0x001FB3F0, {{&X86Context::eax, attacker}, {&X86Context::ecx, actor}, {&X86Context::esi, actor}}, {});
-    return CallRegs(0x00200050, {{&X86Context::ecx, attacker}, {&X86Context::esi, actor}}, {});
-}
-
 // one of the four suppression slots (+0x12a8, 0x18 bytes) is set and its +0x14 is 0
 bool Actor_HasPendingSentientSlot(uint32_t actor) {
     for (uint32_t i = 0; i < 4; i++) {
@@ -349,17 +339,6 @@ uint32_t Actor_Cover_Finish(uint32_t actor, uint32_t next) {
     at<uint32_t>(actor, 0x1368) = title_global<uint32_t>(kLevelTime);
     if (next == 9) return 0;
     return ReleaseClaimedNode(actor);
-}
-
-// the anim custom state's Start: the path cleared, +0x26c = 1; 0
-uint32_t Actor_AnimCustom_Start(uint32_t actor) {
-    X86Context& ctx = *t_ctx;
-    Pushed ebx(ctx.ebx);
-    Pushed esi(ctx.esi);
-    Pushed edi(ctx.edi);
-    ClearPath(actor);
-    at<uint8_t>(actor, 0x26C) = 1;
-    return 0;
 }
 
 // the anim scripted state's Start: the path cleared, the sentient's +0x5a cleared, +0x26c = 1; 0
@@ -724,43 +703,6 @@ uint32_t Actor_DefaultTouch(uint32_t actor, uint32_t other) {
     return ClearPath(actor);
 }
 
-// the cover state's NodeClaimRevoked: the claimed node released; a cover actor (top state 1) is set to cover again; 1
-uint32_t Actor_Cover_NodeClaimRevoked(uint32_t actor) {
-    ReleaseClaimedNode(actor);
-    if (at<uint32_t>(actor, 0xA4 + at<uint32_t>(actor, 0xBC) * 4) == 1) {
-        QueueTransition(actor, 1, 1);
-        at<uint32_t>(actor, 0xA4 + at<uint32_t>(actor, 0xBC) * 4) = 1;
-    }
-    return 1;
-}
-
-// the exposed state's NodeClaimRevoked: the claimed node released, the path cleared; an exposed actor (bottom state
-// 2) in substate 0xd3 (+0x28) starts to reacquire (mode 1); 1
-uint32_t Actor_Exposed_NodeClaimRevoked(uint32_t actor) {
-    ReleaseClaimedNode(actor);
-    ClearPath(actor);
-    if (at<uint32_t>(actor, 0xA4) == 2 && at<uint32_t>(actor, 0x28) == 0xD3) {
-        CallRegs(0x00201380, {{&X86Context::eax, 1}, {&X86Context::ebx, at<uint32_t>(actor, 0) + 0x140},
-                              {&X86Context::esi, actor}, {&X86Context::edi, actor}, {&X86Context::ebp, 0}}, {});
-    }
-    return 1;
-}
-
-// the cover state's Pain: an allied actor hurt by other than an ally marks its claimed node (+0x48) unusable for its
-// team for 5 s; eax as the game leaves it
-uint32_t Actor_Cover_Pain(uint32_t actor, uint32_t attacker) {
-    const uint32_t sentient = at<uint32_t>(actor, 4);
-    if (at<uint32_t>(sentient, 4) != 1) return sentient;
-    const uint32_t by = at<uint32_t>(attacker, 0x244);
-    if (by != 0 && at<uint32_t>(by, 4) == 1) return sentient;
-    if (!PathNode_HandleIsValid(sentient + 0x48)) return 0;
-    const uint32_t until = title_global<uint32_t>(kLevelTime) + 0x1388;
-    const uint32_t s = at<uint32_t>(actor, 4);
-    const uint32_t node = PathNode_FromHandleInTable(s + 0x48, title_global<uint32_t>(kPathNodeBlocks));
-    at<uint32_t>(node, at<uint32_t>(s, 4) * 4 + 0x14) = until;
-    return node;
-}
-
 // the sentient's claimed node (+0x48) becomes the handle (its low word): the old node is unclaimed (0x002ba1c0),
 // the new one claimed (0x002ba360); eax as the game leaves it
 uint32_t Sentient_SetClaimedNode(uint32_t sentient, uint32_t handle, uint32_t eax) {
@@ -806,15 +748,6 @@ uint32_t Sentient_ClaimGoalNode(uint32_t sentient, uint32_t eax) {
     const uint32_t handle = at<uint16_t>(goal, 0);
     t_ctx->ecx = handle;
     return Call(kSetClaimedNode, {sentient, handle});
-}
-
-// whether the actor's cover at the node still holds against the threat (0x002038b0, which may change the node
-// argument); +0x820 = the node argument when it does, else 0; 1
-uint32_t Actor_UpdateCoverValidity(uint32_t actor, uint32_t threat, uint32_t node_arg) {
-    const uint32_t ok = CallRegs(0x002038B0, {{&X86Context::eax, title_global<uint32_t>(node_arg)}, {&X86Context::edx, actor}},
-                                 {threat, node_arg});
-    at<uint32_t>(actor, 0x820) = ok != 0 ? title_global<uint32_t>(node_arg) : 0;
-    return 1;
 }
 
 // the point the path looks ahead to: origin + the path's direction (+0x39c) times the lookahead distance (+0x3b0),
@@ -890,68 +823,6 @@ uint32_t Actor_AnimStationary(uint32_t actor, uint32_t script) {
     return eax;
 }
 
-// the orientation from a direction (vectoangles, 0x002a0850): out +4 = the pitch, out +8 and +0xc = the yaw plus the
-// offset, each through a 16-bit angle (ANGLE2SHORT and back); xmm0..xmm3 and eax, ecx as the game leaves them
-void Actor_SetOrientFromDir(uint32_t out, uint32_t dir, float offset) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    ctx.esp -= 0x10;
-    const uint32_t angles = entry - 0x0C;
-    CallRegs(0x002A0850, {{&X86Context::edi, angles}, {&X86Context::esi, dir}}, {});
-    ctx.esp = entry;
-    const float k = g(0x0083EBD8);
-    float yaw = at<float>(angles, 4) + offset;
-    const float pitch_scaled = at<float>(angles, 0) * k;
-    yaw = yaw * k;
-    const uint32_t pitch_short = uint32_t(sse_cvtt(pitch_scaled)) & 0xFFFF;
-    const float c = g(0x0083EBD4);
-    const uint32_t yaw_short = uint32_t(sse_cvtt(yaw)) & 0xFFFF;
-    float pitch_out = float(int32_t(pitch_short));
-    float yaw_out = float(int32_t(yaw_short));
-    yaw_out = yaw_out * c;
-    pitch_out = pitch_out * c;
-    at<float>(out, 4) = pitch_out;
-    at<float>(out, 8) = yaw_out;
-    at<float>(out, 0x0C) = yaw_out;
-    SetXmmScalar(0, Bits(yaw_out));
-    SetXmmScalar(1, Bits(k));
-    SetXmmScalar(2, Bits(c));
-    ctx.xmm[3].f[0] = pitch_out;
-    ctx.eax = pitch_short;
-    ctx.ecx = yaw_short;
-}
-
-// the desired angles (+0x100 pitch, +0x104 yaw) through 16-bit angles, then the turn toward them (0x002a2af0: the
-// angles {pitch, yaw, 0}, +0x108; esi +0x120, edi +0x114); eax as the game leaves it
-uint32_t Actor_SetDesiredAngles(uint32_t actor, float pitch, float yaw) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    const float k = g(0x0083EBD8);
-    const float c = g(0x0083EBD4);
-    const float p_scaled = pitch * k;
-    float p = float(int32_t(uint32_t(sse_cvtt(p_scaled)) & 0xFFFF));
-    p = p * c;
-    at<float>(actor, 0x100) = p;
-    const float y_scaled = yaw * k;
-    float y = float(int32_t(uint32_t(sse_cvtt(y_scaled)) & 0xFFFF));
-    y = y * c;
-    at<float>(actor, 0x104) = y;
-    ctx.esp -= 0x0C;
-    const uint32_t angles = ctx.esp;
-    title_global<float>(angles) = p;
-    title_global<float>(angles + 4) = y;
-    title_global<float>(angles + 8) = 0.0f;
-    ctx.esp -= 8;  // esi, edi
-    X86Xmm& x0 = ctx.xmm[0];
-    x0.u[0] = 0, x0.u[1] = 0, x0.u[2] = 0, x0.u[3] = 0;
-    SetXmmScalar(1, Bits(k));
-    SetXmmScalar(2, Bits(c));
-    const uint32_t eax = CallRegs(0x002A2AF0, {{&X86Context::eax, angles}, {&X86Context::esi, actor + 0x120},
-                                               {&X86Context::edi, actor + 0x114}}, {angles, actor + 0x108});
-    ctx.esp = entry;
-    return eax;
-}
-
 // the actor's defaults: the ranges and times its fields start with, states 5 in slot 0 and on the stack; xmm0 zeroed
 void Actor_InitDefaults(uint32_t actor) {
     at<uint32_t>(actor, 0x828) = title_global<uint32_t>(0x0083EB94);
@@ -996,28 +867,6 @@ void PathNode_Construct(uint32_t node) {
     at<float>(node, 0x1C) = 0.0f;
     X86Xmm& x = ctx.xmm[0];
     x.u[0] = 0, x.u[1] = 0, x.u[2] = 0, x.u[3] = 0;
-}
-
-// the bad places (32 of 0x28 bytes from 0x0098a570: +4 expiry time, +8 kind byte, +9 team byte, +0xc the area)
-// whose time has come: an area kind (1) is taken out of the path nodes (0x002d0db0), the kind cleared and the name
-// (+4, a script string) released (0x0011d660); eax as the game's loop leaves it
-uint32_t G_ExpireBadPlaces(uint32_t eax) {
-    X86Context& ctx = *t_ctx;
-    Pushed esi(ctx.esi);
-    Pushed edi(ctx.edi);
-    for (uint32_t p = 0x0098A579; p < 0x0098A579 + 0x20 * 0x28; p += 0x28) {
-        const uint8_t kind = title_global<uint8_t>(p - 1);
-        eax = (eax & ~0xFFu) | kind;
-        if (kind == 0) continue;
-        eax = title_global<uint32_t>(kLevelTime);
-        if (int32_t(eax) < title_global<int32_t>(p - 9)) continue;
-        eax = uint32_t(kind) - 1;
-        if (kind == 1)
-            eax = Call(0x002D0DB0, {title_global<uint32_t>(kPathNodeBlocks), p + 3, title_global<uint8_t>(p), 0xFFFFFFFFu});
-        title_global<uint8_t>(p - 1) = 0;
-        eax = CallRegs(0x0011D660, {{&X86Context::eax, eax}, {&X86Context::ecx, p - 5}}, {});
-    }
-    return eax;
 }
 
 // the walk script (+0x254): script within 200 ms of +0x798 (when set), else g_animScript_walk (0x00987be8); mode 1
@@ -1168,23 +1017,6 @@ bool Actor_IsEventWorthNoticing(uint32_t ent, uint32_t actor) {
     const int32_t seen = at<int32_t>(record, 0x18);
     if (seen <= 0) return true;
     return Wrap(time - uint32_t(seen)) >= 0x7D0;
-}
-
-// the exposed state's reacquire: in mode 1 with the enemy's record (+0x86c) still in the future the actor goes to
-// cover (set transition 1); then substate 0xca with its times; eax as the game leaves it
-uint32_t Actor_Exposed_StartReacquire(uint32_t actor, uint32_t mode) {
-    if (mode == 1) {
-        const uint32_t enemy = at<uint32_t>(at<uint32_t>(actor, 4), 0x3C);
-        if (at<int32_t>(SentientRecord(actor, enemy), 0x1C) > int32_t(title_global<uint32_t>(kLevelTime))) {
-            QueueTransition(actor, 1, 1);
-            at<uint32_t>(actor, 0xA4 + at<uint32_t>(actor, 0xBC) * 4) = 1;
-        }
-    }
-    at<uint32_t>(actor, 0x28) = 0xCA;
-    const uint32_t eax = title_global<uint32_t>(kLevelTime) + 1;
-    at<uint32_t>(actor, 0x2C) = eax;
-    at<uint32_t>(actor, 0x34) = title_global<uint32_t>(kLevelTime) + 0x1F5;
-    return eax;
 }
 
 // the path is longer than the distance: a partial path (+0x386), or the distances left (+0x3b8, +0x3b0, the last
@@ -1544,18 +1376,6 @@ bool Actor_GrenadeTargetClear(uint32_t weapon, uint32_t point, uint32_t actor) {
     return true;
 }
 
-// the path crosses the bad place: some link between two of its points (from the end) is in it
-bool Path_CrossesBadPlace(uint32_t path, uint32_t badplace) {
-    const uint32_t blocks = title_global<uint32_t>(kPathNodeBlocks);
-    for (int32_t i = int32_t(at<int16_t>(path, 0x380)) - 2; i >= 0; i--) {
-        const uint32_t from = path + uint32_t(i) * 0x1C + 0x18, to = from + 0x1C;
-        const uint16_t a = at<uint16_t>(from, 0), b = at<uint16_t>(to, 0);
-        if (a == 0 || a == 0xFFFF || b == 0 || b == 0xFFFF) continue;
-        if (PathNode_IsLinkInBadPlace(to, blocks, from, badplace) & 0xFF) return true;
-    }
-    return false;
-}
-
 // one node can see the other: the bit of the pair in the visibility table (+0x28) of the lower block (by the
 // nodes' handles, block in the high 7 bits from 1)
 bool PathNode_CanSee(uint32_t table, uint32_t handle, uint32_t other) {
@@ -1593,46 +1413,7 @@ uint32_t Actor_EventLearnFromActor(uint32_t actor, uint32_t sentient, uint32_t e
     return dst;
 }
 namespace {
-// an angle plus a delta, through a 16-bit angle and back
-float AngleStep(float angle, float delta, float k, float c) {
-    float v = angle + delta;
-    v = v * k;
-    float r = float(int32_t(uint32_t(sse_cvtt(v)) & 0xFFFF));
-    r = r * c;
-    return r;
-}
 }  // namespace
-
-// turns the actor by the deltas (xmm4 yaw, xmm5 pitch): its orientation pairs (+0x130/+0x138, +0x144/+0x14c), its
-// entity's angles (+0x154, the others 0) and the desired angles (Actor_SetDesiredAngles); eax as the game leaves it
-uint32_t Actor_RotateOrient(uint32_t actor) {
-    X86Context& ctx = *t_ctx;
-    const float dyaw = ctx.xmm[4].f[0], dpitch = ctx.xmm[5].f[0];
-    const float k = g(0x0083EBD8), c = g(0x0083EBD4);
-    const float y1 = AngleStep(at<float>(actor, 0x138), dyaw, k, c);
-    const float p1 = AngleStep(at<float>(actor, 0x130), dpitch, k, c);
-    at<float>(actor, 0x134) = y1;
-    at<float>(actor, 0x138) = y1;
-    at<float>(actor, 0x130) = p1;
-    const float y2 = AngleStep(at<float>(actor, 0x14C), dyaw, k, c);
-    const float p2 = AngleStep(at<float>(actor, 0x144), dpitch, k, c);
-    at<float>(actor, 0x148) = y2;
-    at<float>(actor, 0x14C) = y2;
-    at<float>(actor, 0x144) = p2;
-    const uint32_t ent = at<uint32_t>(actor, 0);
-    const float y3 = AngleStep(at<float>(ent, 0x154), dyaw, k, c);
-    at<float>(ent, 0x150) = 0.0f;
-    at<float>(ent, 0x154) = y3;
-    at<float>(ent, 0x158) = 0.0f;
-    const float yaw = at<float>(actor, 0x104) + dyaw;
-    const float pitch = at<float>(actor, 0x100) + dpitch;
-    SetXmmScalar(0, Bits(pitch));
-    X86Xmm& x1 = ctx.xmm[1];
-    x1.u[0] = 0, x1.u[1] = 0, x1.u[2] = 0, x1.u[3] = 0;
-    SetXmmScalar(2, Bits(k));
-    SetXmmScalar(3, Bits(c));
-    return CallRegs(0x002053B0, {{&X86Context::eax, actor}, {&X86Context::ecx, ent}}, {Bits(yaw)});
-}
 
 // the move's velocity (vel) against a plane's normal into out: on a walkable floor (normal z at least 0x0083ed28)
 // a horizontal move is turned along the slope, else the velocity is clipped by the normal (the overbounce on the
@@ -1915,148 +1696,7 @@ uint32_t Path_DropPassedPoints(uint32_t path, uint32_t count) {
     return flags;
 }
 namespace {
-// the 2D distance between two points through the game's 0x00297800 (eax and ecx the points), as it leaves it on the
-// x87 stack (a float)
-double Vec2Distance(uint32_t a, uint32_t b) {
-    X86Context& ctx = *t_ctx;
-    CallRegs(0x00297800, {{&X86Context::eax, a}, {&X86Context::ecx, b}}, {});
-    const double d = X87_ST(0);
-    x87_pop(ctx);
-    return d;
-}
 }  // namespace
-
-// trims the path's end at the goal (a point, radius r in the xy plane, half height h along z; the height's stack
-// slot is the game's scratch): 0 when the path's end (+0x3cc) is outside the goal; otherwise the last segment from
-// the end back that leaves the goal is found, the fraction t where it enters the goal (the circle crossing, or the
-// height crossing when that is later), and the points before it dropped (0x1fed20). A segment entered at its very
-// end (t at least 0.995) or at the corner before the lookahead (+0x386) is dropped whole; otherwise point 0 moves to
-// t along the segment, its length (+0x14) and the start (+0x390) follow, the lookahead distance (+0x3b8) shrinks by
-// what was cut, and a two-point path whose start reaches the end in 2D becomes the end alone; 1 when kept
-uint32_t Path_TrimAtGoal(uint32_t path, uint32_t goal, float radius, uint32_t height_slot) {
-    const float r2 = radius * radius;
-    const int16_t points = at<int16_t>(path, 0x380);
-    if (points == 0) return 1;
-    {
-        const float dy = at<float>(goal, 4) - at<float>(path, 0x3D0);
-        const float dx = at<float>(goal, 0) - at<float>(path, 0x3CC);
-        const float dz = at<float>(goal, 8) - at<float>(path, 0x3D4);
-        const float yy = dy * dy;
-        const float xx = dx * dx;
-        if (yy + xx > r2) return 0;
-        const float h = at<float>(height_slot, 0);
-        if (dz * dz > h * h) return 0;
-    }
-    const float h = at<float>(height_slot, 0);
-    const float h2 = h * h;
-    const float zero = 0.0f;
-    int32_t i = int32_t(points) - 2;
-    float ex, ey, ez, q;
-    for (;; i--) {
-        if (i < 0) return 1;
-        const uint32_t pt = path + uint32_t(i) * 0x1C;
-        ex = at<float>(goal, 0) - at<float>(pt, 0);
-        ey = at<float>(goal, 4) - at<float>(pt, 4);
-        ez = at<float>(goal, 8) - at<float>(pt, 8);
-        const float yy = ey * ey;
-        const float xx = ex * ex;
-        q = (yy + xx) - r2;
-        if (!(zero >= q)) break;  // a NaN too
-        if (!(h2 >= ez * ez)) break;
-    }
-    const uint32_t pt = path + uint32_t(i) * 0x1C;
-    float& slot = at<float>(height_slot, 0);
-    float t;
-    if (q > zero) {
-        const float eps = g(0x0083EEF4);
-        const float y = at<float>(pt, 0x10) * ey;
-        const float x = at<float>(pt, 0x0C) * ex;
-        const float proj = y + x;
-        const float disc = proj * proj - q;
-        slot = disc;
-        if (zero > disc && disc > eps) slot = zero;
-        const float s = float(X87(std::sqrt(double(slot))));
-        const float inv = g(0x0083EB20) / at<float>(pt, 0x14);
-        t = ((zero - proj) - s) * inv;
-        slot = t;
-        if (eps > t) {
-            t = (s - proj) * inv;
-            slot = t;
-        }
-    } else {
-        slot = zero;
-        t = zero;
-    }
-    float over = 0.0f;
-    bool crosses = false;
-    if (ez > h) {
-        over = ez - h;
-        crosses = true;
-    } else if (zero - h > ez) {
-        over = ez + h;
-        crosses = true;
-    }
-    if (crosses) {
-        const float f = over / (at<float>(pt, 0x24) - at<float>(pt, 8));
-        if (f > t) {
-            slot = f;
-            t = f;
-        }
-    }
-    if (g(0x0083EB88) >= t) {
-        Path_DropPassedPoints(path, uint32_t(i));
-        return 1;
-    }
-    if (at<int16_t>(path, 0x388) == i) {
-        const float b = at<float>(path, 0x3B8) - at<float>(pt, 0x14) * t;
-        at<float>(path, 0x3B8) = b;
-        if (zero > b) at<float>(path, 0x3B8) = zero;
-    }
-    if (t >= g(0x0083EEF0) || int32_t(at<int16_t>(path, 0x386)) - 1 == i) {
-        Path_DropPassedPoints(path, uint32_t(i + 1));
-        return 1;
-    }
-    Path_DropPassedPoints(path, uint32_t(i));
-    const int16_t left = at<int16_t>(path, 0x380);
-    at<uint16_t>(path, 0x18) = 0;
-    if (left <= 1) return 1;
-    const float f = slot;
-    const float ddx = at<float>(path, 0x1C) - at<float>(path, 0);
-    const float ddy = at<float>(path, 0x20) - at<float>(path, 4);
-    const float ddz = at<float>(path, 0x24) - at<float>(path, 8);
-    const float nx = f * ddx + at<float>(path, 0);
-    at<float>(path, 0) = nx;
-    const float ny = f * ddy + at<float>(path, 4);
-    const float nz = f * ddz + at<float>(path, 8);
-    at<float>(path, 4) = ny;
-    slot = nz;
-    at<float>(path, 8) = nz;
-    const double len = Vec2Distance(path + 0x1C, path);
-    const float cut = float(X87(double(at<float>(path, 0x14)) - len));
-    at<float>(path, 0x390) = nx;
-    at<float>(path, 0x14) = float(len);
-    at<float>(path, 0x394) = ny;
-    at<float>(path, 0x398) = slot;
-    at<uint32_t>(path, 0x3BC) &= ~4u;
-    at<uint32_t>(path, 0x3D8) = 0;
-    if (at<int16_t>(path, 0x388) == 0) {
-        const float b = at<float>(path, 0x3B8) - cut;
-        at<float>(path, 0x3B8) = b;
-        if (zero > b) at<float>(path, 0x3B8) = zero;
-    }
-    if (left == 2) {
-        const double d = Vec2Distance(path + 0x3CC, path);
-        at<float>(path, 0x3C8) = float(d);
-        if (d == double(g(0x0083EAFC))) {
-            at<float>(path, 0x3D4) = slot;
-            at<uint16_t>(path, 0x380) = 1;
-            at<uint16_t>(path, 0x384) = 0;
-            at<uint16_t>(path, 0x388) = 0;
-            at<float>(path, 0x3B8) = 0.0f;
-        }
-    }
-    return 1;
-}
 
 // the sentient's goal node (+0x50) becomes the handle (its low word): a goal that was the claimed node is released
 // first (unless the actor is in cover, 1, or state 6); the new node's radius (+0x54, at least 0x0083100c, unless 0)
@@ -2118,30 +1758,6 @@ uint32_t ForLinkedNodes(uint32_t node, uint32_t eax, Fn fn) {
     return eax;
 }
 }  // namespace
-
-// a node claim lets go: +4 and +8 cleared; the linked nodes' claim counts (+0x26) drop, a node at 0 losing its time
-uint32_t Sentient_ClearNodeClaim(uint32_t node, uint32_t eax) {
-    at<uint32_t>(node, 4) = 0;
-    at<uint32_t>(node, 8) = 0;
-    return ForLinkedNodes(node, eax, [](uint32_t o) {
-        at<uint16_t>(o, 0x26) = uint16_t(at<uint16_t>(o, 0x26) - 1);
-        if (at<uint16_t>(o, 0x26) == 0) at<uint32_t>(o, 8) = 0;
-    });
-}
-
-// a timed node claim: +8 = level time + 5 s; the linked nodes' claim counts (+0x26) drop, a node at 0 taking this
-// node's claim (+4, +8)
-uint32_t Sentient_ClaimNodeTimed(uint32_t node) {
-    const uint32_t until = title_global<uint32_t>(kLevelTime) + 0x1388;
-    at<uint32_t>(node, 8) = until;
-    return ForLinkedNodes(node, until, [node](uint32_t o) {
-        at<uint16_t>(o, 0x26) = uint16_t(at<uint16_t>(o, 0x26) - 1);
-        if (at<uint16_t>(o, 0x26) == 0) {
-            at<uint32_t>(o, 4) = at<uint32_t>(node, 4);
-            at<uint32_t>(o, 8) = at<uint32_t>(node, 8);
-        }
-    });
-}
 
 // a node claimed for good by the sentient (+4, +8 = 0x7fffffff); the linked nodes' claim counts (+0x26) grow, their
 // claims cleared to no one for good
@@ -4056,55 +3672,6 @@ bool Path_StaysLevelAhead(uint32_t path, uint32_t p, uint32_t dir) {
     return true;
 }
 
-// the entity (an actor's or not) is put on a free path node (+4 is 0) near the node given: a free linked node
-// (int16 count +0x62, 12-byte links from +0x64, the handle in each link's first word) of the node, else the walk
-// goes on from its first linked node, at most 8 steps in all (counted at 0x0095f70c, which the caller zeroes). The
-// entity's origins (+0x20, +0x140) become the node's (+0x44) and its +0x14 and +0x2c vectors 0; an actor's +0x2a0
-// and +0x2c4 vectors are zeroed, its path cleared and +0x7df set to 0; its sentient's +0x5a byte cleared. 1 when
-// placed; eax (only al is the answer) as the game leaves it
-uint32_t Actor_MoveToFreeNodeNear(uint32_t ent, uint32_t node) {
-    const uint32_t blocks = title_global<uint32_t>(kPathNodeBlocks);
-    auto resolve = [&](uint32_t link) {
-        const uint16_t h = at<uint16_t>(link, 0);
-        if (h == 0 || h == 0xFFFF) return 0u;
-        const uint32_t block = at<uint32_t>(blocks, uint32_t(uint16_t((h >> 9) - 1)) * 4 + 8);
-        if (block == 0) return 0u;
-        return ((h & 0x1FFu) << 7) + at<uint32_t>(block, 0x10);
-    };
-    if (title_global<int32_t>(0x0095F70C) > 8) return node & 0xFFFFFF00u;
-    uint32_t found = 0;
-    for (;;) {
-        title_global<int32_t>(0x0095F70C) += 1;
-        const int32_t n = at<int16_t>(node, 0x62);
-        for (int32_t i = 0; i < n && found == 0; i++) {
-            const uint32_t nb = resolve(at<uint32_t>(node, 0x64) + uint32_t(i) * 0x0C);
-            if (nb != 0 && at<uint32_t>(nb, 4) == 0) found = nb;
-        }
-        if (found != 0) break;
-        uint32_t next = 0;
-        for (int32_t i = 0; i < n && next == 0; i++) next = resolve(at<uint32_t>(node, 0x64) + uint32_t(i) * 0x0C);
-        if (next == 0) return node & 0xFFFFFF00u;
-        node = next;
-        if (title_global<int32_t>(0x0095F70C) > 8) return node & 0xFFFFFF00u;
-    }
-    const uint32_t o[3] = {at<uint32_t>(found, 0x44), at<uint32_t>(found, 0x48), at<uint32_t>(found, 0x4C)};
-    for (uint32_t i = 0; i < 3; i++) at<uint32_t>(ent, 0x20 + i * 4) = o[i];
-    for (uint32_t i = 0; i < 3; i++) at<uint32_t>(ent, 0x14 + i * 4) = 0;
-    for (uint32_t i = 0; i < 3; i++) at<uint32_t>(ent, 0x2C + i * 4) = 0;
-    for (uint32_t i = 0; i < 3; i++) at<uint32_t>(ent, 0x140 + i * 4) = o[i];
-    SetXmmScalar(0, 0);
-    for (uint32_t i = 0; i < 3; i++) SetXmmScalar(1 + i, o[i]);
-    const uint32_t actor = at<uint32_t>(ent, 0x240);
-    if (actor != 0) {
-        for (uint32_t i = 0; i < 3; i++) at<uint32_t>(actor, 0x2A0 + i * 4) = 0;
-        for (uint32_t i = 0; i < 3; i++) at<uint32_t>(actor, 0x2C4 + i * 4) = 0;
-        ClearPath(actor);
-        at<uint8_t>(at<uint32_t>(ent, 0x240), 0x7DF) = 0;
-    }
-    const uint32_t s = at<uint32_t>(ent, 0x244);
-    if (s != 0) at<uint8_t>(s, 0x5A) = 0;
-    return (s & 0xFFFFFF00u) | 1;
-}
 namespace {
 // a vector to unit length unless its length (by __CIsqrt, as a float) is 0x0083eafc; eax as the game's lahf leaves it
 uint32_t NormalizeBySqrt(float& x, float& y, float& z, float sum) {
@@ -4345,18 +3912,7 @@ DECOMP_FUNC(002000E0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// Actor_Turret_Touch, Actor_Noncombat_Touch and Actor_Lmg_Touch: the actor in ecx, the toucher in edx
-DECOMP_FUNC(00202A10) {
-    ctx.eax = decomp::Actor_StateTouch(ctx.ecx, ctx.edx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(00202A30) {
-    ctx.eax = decomp::Actor_StateTouch(ctx.ecx, ctx.edx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00202A50) {
     ctx.eax = decomp::Actor_StateTouch(ctx.ecx, ctx.edx, ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
@@ -4421,12 +3977,6 @@ DECOMP_FUNC(001FFDB0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the actor in eax, the attacker sentient in edi
-DECOMP_FUNC(00202BA0) {
-    ctx.eax = decomp::Actor_EventAttacked(ctx.eax, ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the actor in eax
 DECOMP_FUNC(001FA7C0) {
     ctx.eax = decomp::Actor_HasPendingSentientSlot(ctx.eax) ? 1 : 0;
@@ -4468,12 +4018,6 @@ DECOMP_FUNC(002014F0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the actor in ecx; 0 in eax
-DECOMP_FUNC(00201990) {
-    ctx.eax = decomp::Actor_AnimCustom_Start(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002019D0) {
     ctx.eax = decomp::Actor_AnimScripted_Start(ctx.ecx);
     decomp::ReturnCdecl(ctx);
@@ -4506,17 +4050,6 @@ DECOMP_FUNC(001FB3F0) {
 // the handle pointer in eax, the block table in edx; the node in eax
 DECOMP_FUNC(000145D0) {
     ctx.eax = decomp::PathNode_FromHandleInTable(ctx.eax, ctx.edx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// PathNode_FromHandle and PathNode_FromHandle2 (identical bodies): the handle pointer in eax, g_pathNodeBlocks
-DECOMP_FUNC(002B9F90) {
-    ctx.eax = decomp::PathNode_FromHandleInTable(ctx.eax, decomp::title_global<uint32_t>(decomp::kPathNodeBlocks));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002BA010) {
-    ctx.eax = decomp::PathNode_FromHandleInTable(ctx.eax, decomp::title_global<uint32_t>(decomp::kPathNodeBlocks));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -4679,23 +4212,6 @@ DECOMP_FUNC(00201280) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the actor in ecx
-DECOMP_FUNC(00201430) {
-    ctx.eax = decomp::Actor_Cover_NodeClaimRevoked(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00202AE0) {
-    ctx.eax = decomp::Actor_Exposed_NodeClaimRevoked(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the actor in ecx, the attacker in edx, five stack arguments unused (ret 0x14)
-DECOMP_FUNC(002014A0) {
-    ctx.eax = decomp::Actor_Cover_Pain(ctx.ecx, ctx.edx);
-    ctx.esp += 4 + 0x14;
-}
-
 // the sentient and the handle on the stack (ret 8)
 DECOMP_FUNC(00200960) {
     ctx.eax = decomp::Sentient_SetClaimedNode(Arg(ctx, 0), Arg(ctx, 1), ctx.eax);
@@ -4712,12 +4228,6 @@ DECOMP_FUNC(002009C0) {
 DECOMP_FUNC(002B1240) {
     ctx.eax = decomp::PathNode_IsAvailableFor(ctx.ebx, Arg(ctx, 0)) ? 1 : 0;
     decomp::ReturnCdecl(ctx);
-}
-
-// the actor in esi, the threat in ecx, the node on the stack (ret 4)
-DECOMP_FUNC(00204610) {
-    ctx.eax = decomp::Actor_UpdateCoverValidity(ctx.esi, ctx.ecx, ctx.esp + 4);
-    ctx.esp += 8;
 }
 
 // the path in ecx, out in edx, the origin in esi
@@ -4738,18 +4248,6 @@ DECOMP_FUNC(00203DE0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the out angles in ebx, the direction in esi, the offset on the stack (ret 4)
-DECOMP_FUNC(00204850) {
-    decomp::Actor_SetOrientFromDir(ctx.ebx, ctx.esi, decomp::ArgF(ctx, 0));
-    ctx.esp += 8;
-}
-
-// the actor in eax, the pitch in xmm0, the yaw on the stack (ret 4)
-DECOMP_FUNC(002053B0) {
-    ctx.eax = decomp::Actor_SetDesiredAngles(ctx.eax, ctx.xmm[0].f[0], decomp::ArgF(ctx, 0));
-    ctx.esp += 8;
-}
-
 // the actor in eax (kept there); ecx ends 0
 DECOMP_FUNC(001FD990) {
     decomp::Actor_InitDefaults(ctx.eax);
@@ -4761,11 +4259,6 @@ DECOMP_FUNC(001FD990) {
 DECOMP_FUNC(0002BD50) {
     decomp::PathNode_Construct(ctx.esi);
     ctx.eax = ctx.esi;
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00205A70) {
-    ctx.eax = decomp::G_ExpireBadPlaces(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -4809,12 +4302,6 @@ DECOMP_FUNC(001FD5A0) {
 DECOMP_FUNC(001FE110) {
     ctx.eax = decomp::Actor_IsEventWorthNoticing(ctx.eax, Arg(ctx, 0)) ? 1 : 0;
     ctx.esp += 8;
-}
-
-// the mode in eax, the actor in esi
-DECOMP_FUNC(00201380) {
-    ctx.eax = decomp::Actor_Exposed_StartReacquire(ctx.esi, ctx.eax);
-    decomp::ReturnCdecl(ctx);
 }
 
 // the path in ecx, the distance in xmm1
@@ -4912,12 +4399,6 @@ DECOMP_FUNC(001FF030) {
     ctx.esp += 8;
 }
 
-// the path in eax, the bad place on the stack (ret 4)
-DECOMP_FUNC(00200E20) {
-    ctx.eax = decomp::Path_CrossesBadPlace(ctx.eax, Arg(ctx, 0)) ? 1 : 0;
-    ctx.esp += 8;
-}
-
 // the block table in eax, the handle pointer in ecx, the other on the stack (ret 4)
 DECOMP_FUNC(002B0D10) {
     ctx.eax = decomp::PathNode_CanSee(ctx.eax, ctx.ecx, Arg(ctx, 0)) ? 1 : 0;
@@ -4927,12 +4408,6 @@ DECOMP_FUNC(002B0D10) {
 // the actor in ecx, the other sentient in eax
 DECOMP_FUNC(00202BD0) {
     ctx.eax = decomp::Actor_EventLearnFromActor(ctx.ecx, ctx.eax, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the actor in eax, the yaw delta in xmm4, the pitch delta in xmm5
-DECOMP_FUNC(00205930) {
-    ctx.eax = decomp::Actor_RotateOrient(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -4985,28 +4460,10 @@ DECOMP_FUNC(001FED20) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the path in eax, the goal in edx, its radius in xmm4, the half height on the stack (ret 4)
-DECOMP_FUNC(00200E90) {
-    ctx.eax = decomp::Path_TrimAtGoal(ctx.eax, ctx.edx, ctx.xmm[4].f[0], ctx.esp + 4);
-    ctx.esp += 8;
-}
-
 // the sentient in ebx, the handle on the stack (ret 4; its low word is cleared when a claim is released)
 DECOMP_FUNC(00200A00) {
     ctx.eax = decomp::Sentient_SetGoalNode(ctx.ebx, ctx.esp + 4, ctx.eax);
     ctx.esp += 8;
-}
-
-// the node in edx
-DECOMP_FUNC(002BA2A0) {
-    ctx.eax = decomp::Sentient_ClearNodeClaim(ctx.edx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the node in edx
-DECOMP_FUNC(002BA1C0) {
-    ctx.eax = decomp::Sentient_ClaimNodeTimed(ctx.edx);
-    decomp::ReturnCdecl(ctx);
 }
 
 // the node in ecx, the sentient in eax
@@ -5288,12 +4745,6 @@ DECOMP_FUNC(001FC540) {
     ctx.esp += 8;
 }
 
-// the entity and the node on the stack; the answer in al
-DECOMP_FUNC(00202CE0) {
-    ctx.eax = decomp::Actor_MoveToFreeNodeNear(Arg(ctx, 0), Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the target in ebx, the shooter in esi, out in edi
 DECOMP_FUNC(001FF730) {
     decomp::AI_SpreadDirection(ctx.ebx, ctx.esi, ctx.edi);
@@ -5321,16 +4772,6 @@ uint32_t PathNode(uint16_t handle) {
     const uint32_t block = at<uint32_t>(title_global<uint32_t>(kPathNodeBlocks), uint32_t(uint16_t((handle >> 9) - 1)) * 4 + 8);
     if (block == 0) return 0;
     return ((uint32_t(handle) & 0x1FF) << 7) + at<uint32_t>(block, 0x10);
-}
-
-// the actor's path (+0x3c0) trimmed against its entity's origin (0x1fee70) and emptied: no points (+0x380, +0x382
-// words), +0x7c4 cleared
-void ClearPath_actor_ai(uint32_t actor) {
-    CallRegs(0x001FEE70, {{&X86Context::ebx, at<uint32_t>(actor, 0) + 0x140}, {&X86Context::esi, actor + 0x3C0},
-             {&X86Context::edi, actor}}, {});
-    at<uint16_t>(actor, 0x740) = 0;
-    at<uint16_t>(actor, 0x742) = 0;
-    at<uint32_t>(actor, 0x7C4) = 0;
 }
 
 constexpr uint32_t kPathSearchId = 0x00985FDC;  // the id of the latest path search (each node it reaches keeps it, +0x68)
@@ -5500,53 +4941,6 @@ void Actor_SetAnglesThroughShort(uint32_t out, float a, float b) {
     SetXmmScalar(2, Bits(b * g(0x0083EBD8)));
 }
 
-// the actor's path (+0x3c0, 0xf7 words) cleared, its lookahead (+0x3b4) back to the default, +0x38c of the path and
-// +0x7c4 of the actor 0
-void Actor_ResetPath(uint32_t actor) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t path = actor + 0x3C0;
-    for (uint32_t i = 0; i < 0xF7 * 4; i += 4) at<uint32_t>(path, i) = 0;
-    at<uint32_t>(path, 0x3B4) = title_global<uint32_t>(0x0083EBC8);
-    at<uint32_t>(path, 0x38C) = 0;
-    at<uint32_t>(actor, 0x7C4) = 0;
-    SetXmmScalar(0, title_global<uint32_t>(0x0083EBC8));
-    ctx.eax = 0, ctx.ecx = 0, ctx.edx = path;
-}
-
-// the index of the entity's slot (by the entity's +0x224) in the 16 slots of 0x1c bytes at 0x9881c8, 0 when none;
-// the slot (or the end) in end
-uint32_t Actor_FindSlotIndex(uint32_t ent, uint32_t& end) {
-    const uint32_t key = at<uint32_t>(ent, 0x224);
-    uint32_t index = 0;
-    for (end = 0x009881C8; end < 0x00988388; end += 0x1C, index++)
-        if (title_global<uint32_t>(end) == key) return index;
-    return 0;
-}
-
-
-// releases the claim of the actor's sentient on its node: Sentient_SetClaimedNode (0x200a00, the sentient in ebx)
-// to the null handle, from the game's pushed slot (the actor in ecx with its low word cleared); its eax
-uint32_t Actor_ReleaseNodeClaim(uint32_t actor) {
-    Pushed slot(actor);
-    title_global<uint16_t>(slot.addr()) = 0;
-    const uint32_t value = title_global<uint32_t>(slot.addr());
-    Pushed ebx(t_ctx->ebx);
-    return CallRegs(0x00200A00, {{&X86Context::eax, value}, {&X86Context::ebx, at<uint32_t>(actor, 4)}}, {value});
-}
-
-// a new node (0x20 bytes, built by 0x2028a0 from a and b) appended to the list (a count, its sentinel at +8, the last
-// node at +0xc): node {next = the sentinel, prev = the old last}; the node in eax
-uint32_t List_AppendNew(uint32_t list, uint32_t a, uint32_t b, uint32_t& old_last) {
-    uint32_t node = Call(0x00042C10, {0x20});
-    if (node != 0) node = CallRegs(0x002028A0, {{&X86Context::ecx, b}, {&X86Context::edi, node}}, {a});
-    at<uint32_t>(node, 0) = list + 8;
-    old_last = at<uint32_t>(list, 0x0C);
-    at<uint32_t>(node, 4) = old_last;
-    at<uint32_t>(old_last, 0) = node;
-    at<uint32_t>(list, 0x0C) = node;
-    at<uint32_t>(list, 0) += 1;
-    return node;
-}
 
 // the actor's path is dropped unless it still ends at the sentient's goal (0x200e90: the goal +0xc, its radius +0x18
 // in xmm4, height 80); 0 when dropped, else what the check gave
@@ -5559,51 +4953,9 @@ uint32_t Actor_TrimPathAtGoal(uint32_t actor) {
                                 {&X86Context::esi, actor + 0x3C0}}, {0x42A00000});
     if (r != 0) return r;
     Pushed ebx(ctx.ebx);
-    ClearPath_actor_ai(actor);
     return 0;
 }
 
-// every actor with a path whose path crosses the bad place of its sentient's team (0x200e20) has it dropped
-void BadPlace_ClearCrossingPaths() {
-    X86Context& ctx = *t_ctx;
-    Pushed ebp(ctx.ebp), esi(ctx.esi), edi(ctx.edi);
-    uint32_t actor = CallReg(&X86Context::esi, 0xFFFFFFFF, 0x001FC0C0, {});
-    if (actor == 0) return;
-    Pushed ebx(ctx.ebx);
-    while (actor != 0) {
-        if (at<int16_t>(actor, 0x740) > 0) {
-            const uint32_t team = at<uint32_t>(at<uint32_t>(actor, 4), 4);
-            if (CallRegs(0x00200E20, {{&X86Context::eax, actor + 0x3C0}, {&X86Context::esi, actor + 0x3C0}, {&X86Context::edi, actor}},
-                         {team}) != 0) {
-                ClearPath_actor_ai(actor);
-            }
-        }
-        actor = CallRegs(0x001FC060, {{&X86Context::eax, actor}, {&X86Context::esi, 0xFFFFFFFF}, {&X86Context::edi, actor}}, {});
-    }
-}
-
-
-// every corpse slot in use (the first word of the 0x1c-byte slots at 0x9881c8, as many as 0x985418 counts) has its
-// entity freed (0x2be420, the entity of the handle or 0 when stale); eax the count as last read
-uint32_t Actor_FreeAllCorpses() {
-    X86Context& ctx = *t_ctx;
-    Pushed esi(ctx.esi);
-    uint32_t count = title_global<uint32_t>(0x00985418);
-    if (int32_t(count) <= 0) return count;
-    Pushed ebx(ctx.ebx), edi(ctx.edi);
-    for (int32_t i = 0; i < int32_t(count); i++) {
-        const uint32_t handle = title_global<uint32_t>(0x009881C8 + uint32_t(i) * 0x1C);
-        if (handle != 0) {
-            const uint32_t index = handle & 0xFFF;
-            uint32_t ent = 0;
-            if (int32_t(index) < 0x540 && (handle >> 12) == title_global<uint32_t>(0x0097A96C + index * 8))
-                ent = title_global<uint32_t>(0x0097A968 + index * 8);
-            CallRet(0x00203226, 0x002BE420, {ent, 0});  // the game's return address: bodies.cpp's BodyFreed logs it
-        }
-        count = title_global<uint32_t>(0x00985418);
-    }
-    return count;
-}
 
 // the sentient's nearest path node (+0x4a), found again once a frame (+0x4c the time) from its entity's origin: the
 // node tree's search (0x2b0820) from the old node, the origin in the game's frame; with 0x986014 set the node is
@@ -6057,63 +5409,9 @@ DECOMP_FUNC(001FFD50) {
     ctx.esp += 8;
 }
 
-// the actor in esi
-DECOMP_FUNC(001FFDE0) {
-    decomp::Actor_ResetPath(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the entity in ecx; the index in eax, the slot in ecx
-DECOMP_FUNC(00200300) {
-    uint32_t end = 0;
-    ctx.edx = decomp::at<uint32_t>(ctx.ecx, 0x224);
-    ctx.eax = decomp::Actor_FindSlotIndex(ctx.ecx, end);
-    ctx.ecx = end;
-    decomp::ReturnCdecl(ctx);
-}
-
-// the entity in eax: its slot's first word cleared (slot 0 when none)
-DECOMP_FUNC(00200330) {
-    uint32_t end = 0;
-    ctx.edx = decomp::at<uint32_t>(ctx.eax, 0x224);
-    const uint32_t index = decomp::Actor_FindSlotIndex(ctx.eax, end);
-    ctx.eax = end;
-    ctx.ecx = index * 0x1C;
-    decomp::title_global<uint32_t>(0x009881C8 + ctx.ecx) = 0;
-    decomp::ReturnCdecl(ctx);
-}
-
-// the actor in ecx (ecx ends as the game's slot pops it)
-DECOMP_FUNC(00201E70) {
-    const uint32_t actor = ctx.ecx;
-    ctx.eax = decomp::Actor_ReleaseNodeClaim(actor);
-    ctx.ecx = actor & 0xFFFF0000u;
-    decomp::ReturnCdecl(ctx);
-}
-
-// the list in esi, a and b on the stack (the function pops them); the node in eax
-DECOMP_FUNC(00203240) {
-    uint32_t old_last = 0;
-    ctx.eax = decomp::List_AppendNew(ctx.esi, Arg(ctx, 0), Arg(ctx, 1), old_last);
-    ctx.ecx = old_last;
-    ctx.edx = ctx.esi + 8;
-    ctx.esp += 12;
-}
-
 // the actor in edi
 DECOMP_FUNC(00201CF0) {
     ctx.eax = decomp::Actor_TrimPathAtGoal(ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00201E00) {
-    decomp::BadPlace_ClearCrossingPaths();
-    ctx.eax = 0;
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002031E0) {
-    ctx.eax = decomp::Actor_FreeAllCorpses();
     decomp::ReturnCdecl(ctx);
 }
 
@@ -6273,153 +5571,6 @@ void SP_info_grenade_hint(X86Context& c) {
     CallAt(c, 0x002BE420, 0x00202AD4);
     c.esp = c.esp + 0x8u;
     c.esi = Pop(c);
-    return Ret(c);
-}
-
-// Sentient_TakeNodeClaim (002048C0): EAX other sentient, EBX sentient: claims the other's node (+0x48).
-void Sentient_TakeNodeClaim(X86Context& c) {
-    uint32_t ua = 0;
-    SetLow16(c.eax, uint32_t(R16(c.eax + 0x48u)));
-    if ((c.eax & 0xFFFF) == 0) goto loc_0020492F;
-    if ((c.eax & 0xFFFF) == 0xFFFFu) goto loc_0020492F;
-    c.edx = R32(0x95F4F4u);
-    c.ecx = 0u;
-    SetLow16(c.ecx, (c.eax & 0xFFFF));
-    SetLow16(c.ecx, (c.ecx & 0xFFFF) >> 9u);
-    c.ecx = c.ecx - 1u;
-    c.ecx = (c.ecx & 0xFFFF);
-    c.ecx = R32(c.edx + c.ecx * 4 + 0x8u);
-    if (c.ecx == 0) goto loc_0020492F;
-    c.edx = R32(c.ecx + 0x10u);
-    c.eax = c.eax & 0x1FFu;
-    c.eax = c.eax << 7u;
-    c.eax = c.eax + c.edx;
-    ua = c.eax;
-    Push(c, c.esi);
-    c.esi = c.eax;
-    if (ua != 0) {
-        Push(c, c.edi);
-        c.edi = c.ebx + 0x48u;
-        c.eax = c.edi;
-        CallAt(c, 0x00014480, 0x00204907);
-        if ((c.eax & 0xFF) != 0) {
-            c.eax = c.edi;
-            CallAt(c, 0x002BA010, 0x00204912);
-            c.edx = c.eax;
-            CallAt(c, 0x002BA2A0, 0x00204919);
-        }
-        c.eax = c.ebx;
-        CallAt(c, 0x002CABF0, 0x00204920);
-        SetLow16(c.eax, uint32_t(R16(c.esi)));
-        W16(c.edi, uint16_t((c.eax & 0xFFFF)));
-        SetLow16(c.ecx, uint32_t(R16(c.esi)));
-        W16(c.ebx + 0x50u, uint16_t((c.ecx & 0xFFFF)));
-        c.edi = Pop(c);
-    }
-    c.esi = Pop(c);
-loc_0020492F:
-    return Ret(c);
-}
-
-// Actor_Grenade_CoverAttack (00204F80): (actor in EAX): grenade state: cower without an enemy, else the cover
-// attack anim.
-void Actor_Grenade_CoverAttack(X86Context& c) {
-    uint32_t ua = 0;
-    c.ecx = R32(c.eax + 0x4u);
-    c.edx = R32(c.ecx + 0x3Cu);
-    if (c.edx == 0) {
-        W32(c.eax + 0x28u, 0x25Au);
-        c.edx = R32(0x98540Cu);
-        c.edx = c.edx + 1u;
-        W32(c.eax + 0x2Cu, c.edx);
-        c.ecx = R32(0x98540Cu);
-        Push(c, c.esi);
-        c.ecx = c.ecx + 0x1F5u;
-        c.esi = 0x987BC8u;
-        W32(c.eax + 0x34u, c.ecx);
-        W32(c.eax + 0x12Cu, 0x1u);
-        CallAt(c, 0x00203DE0, 0x00204FBF);
-        c.esi = Pop(c);
-        return Ret(c);
-    }
-    c.ecx = R32(c.eax + 0x280u);
-    ua = c.ecx;
-    c.edx = R32(c.eax + 0x820u);
-    W32(c.eax + 0x12Cu, 0x3u);
-    W32(c.eax + 0x254u, c.edx);
-    if (ua != 0) {
-        W32(c.eax + 0x27Cu, c.ecx);
-        W8(c.eax + 0x285u, uint8_t(0x1u));
-        return Ret(c);
-    }
-    W32(c.eax + 0x27Cu, 0x4u);
-    W8(c.eax + 0x285u, uint8_t(0x1u));
-    return Ret(c);
-}
-
-// Sentient_GetLaggedEyeOrigin (00207C00): EAX sentient, ECX out, ESI out time: a player's eye one frame back, else
-// the eye now.
-void Sentient_GetLaggedEyeOrigin(X86Context& c) {
-    c.edx = R32(c.eax);
-    Push(c, c.edi);
-    c.edi = R32(c.edx + 0x23Cu);
-    if (c.edi != 0) {
-        c.edx = R32(0x95F428u);
-        c.edx = c.edx - 1u;
-        if (int32_t(c.edx) < 0) {
-            c.edx = 0x1u;
-        }
-        c.eax = c.edx + c.edx * 2;
-        c.eax = c.eax << 2u;
-        c.edi = R32(c.eax + 0x95F42Cu);
-        W32(c.ecx, c.edi);
-        c.edi = R32(c.eax + 0x95F430u);
-        W32(c.ecx + 0x4u, c.edi);
-        c.eax = R32(c.eax + 0x95F434u);
-        W32(c.ecx + 0x8u, c.eax);
-        c.ecx = R32(c.edx * 4 + 0x95F444u);
-        W32(c.esi, c.ecx);
-        c.edi = Pop(c);
-        return Ret(c);
-    }
-    CallAt(c, 0x002066E0, 0x00207C4B);
-    c.edx = R32(0x98540Cu);
-    W32(c.esi, c.edx);
-    c.edi = Pop(c);
-    return Ret(c);
-}
-
-// Actor_Grenade_Grab (002091E0): ESI actor: grabs a grenade (attach / detach the model, the grenade stops, owner
-// set).
-void Actor_Grenade_Grab(X86Context& c) {
-    c.eax = R32(c.esi + 0x1310u);
-    c.ecx = uint32_t(R8(c.eax + 0x3u));
-    c.edx = R32(0x95F4D8u);
-    c.eax = R32(c.edx + c.ecx * 4);
-    c.ecx = R32(c.esi);
-    Push(c, c.edi);
-    c.edi = R32(c.eax + 0x57Cu);
-    Push(c, 0x831E14u);
-    Push(c, c.edi);
-    Push(c, c.ecx);
-    CallAt(c, 0x002E9230, 0x00209208);
-    Push(c, 0x0u);
-    Push(c, 0x831E14u);
-    Push(c, c.edi);
-    c.edi = R32(c.esi);
-    c.ecx = c.ecx | 0xFFFFFFFFu;
-    CallAt(c, 0x002E9370, 0x0020921A);
-    c.edx = R32(c.esi + 0x1310u);
-    W32(c.esi + 0x12Cu, 0x3u);
-    W32(c.edx + 0x14u, 0x0u);
-    c.eax = R32(c.esi + 0x1310u);
-    W32(c.eax + 0xD4u, R32(c.eax + 0xD4u) | 0x1u);
-    c.eax = R32(c.esi);
-    c.eax = R32(c.eax + 0x224u);
-    c.ecx = R32(c.esi + 0x1310u);
-    c.esp = c.esp + 0x18u;
-    W32(c.ecx + 0x2B0u, c.eax);
-    c.edi = Pop(c);
     return Ret(c);
 }
 
@@ -6821,39 +5972,6 @@ void Actor_Grenade_Start(X86Context& c) {
     return Ret(c);
 }
 
-// multi_trigger (00249A40): (activator in EAX, trigger in ESI): fires a multiple trigger: stores the activator
-// (+0x378); unless waiting or blocked (+0x32c 0x1c, +0x328 set) schedules the next think: after wait (+0x384) +
-// random spread (+0x388) ...
-void multi_trigger(X86Context& c) {
-    W32(c.esi + 0x378u, c.eax);
-    if (R32(c.esi + 0x32Cu) == 0x1Cu) goto loc_00249ADC;
-    c.eax = R32(c.esi + 0x328u);
-    if (c.eax != 0) goto loc_00249ADC;
-    LoadSS(c, 0, R32(c.esi + 0x384u));
-    if (c.xmm[0].f[0] > F(0x83EAFCu)) {
-        W32(c.esi + 0x32Cu, 0x12u);
-        CallAt(c, 0x001EFCC0, 0x00249A7D);
-        c.edx = R32(0x98540Cu);
-        c.xmm[0].f[0] = float(int32_t(c.eax));
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ECF8u);
-        c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EB20u);
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esi + 0x388u);
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esi + 0x384u);
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EC74u);
-        c.ecx = uint32_t(sse_cvtt(c.xmm[0].f[0]));
-        c.edx = c.edx - c.ecx;
-        W32(c.esi + 0x328u, c.edx);
-        return Ret(c);
-    }
-    W32(c.esi + 0x338u, 0x0u);
-    c.eax = R32(0x98540Cu);
-    c.eax = c.eax + 1u;
-    W32(c.esi + 0x328u, c.eax);
-    W32(c.esi + 0x32Cu, 0xCu);
-loc_00249ADC:
-    return Ret(c);
-}
-
 // SP_info_player_start (0024F000): Q3's SP_info_player_start - renamed info_player_deathmatch, think 5 in 200 ms.
 void SP_info_player_start(X86Context& c) {
     Push(c, c.esi);
@@ -6879,98 +5997,6 @@ loc_0024F025:
     CallAt(c, 0x002FB310, 0x0024F04F);
     c.edi = Pop(c);
     c.esi = Pop(c);
-    return Ret(c);
-}
-
-// SP_trigger_mount (002591E0): spawn for trigger_mount.
-void SP_trigger_mount(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, c.ebx);
-    Push(c, c.edi);
-    c.edi = R32(c.esp + 0xCu);
-    c.ebx = c.edi;
-    W32(c.edi + 0x338u, 0xAu);
-    CallAt(c, 0x00255150, 0x002591F7);
-    ua = uint32_t(R8(c.edi + 0x2A0u)); ub = 0x1u;
-    c.eax = R32(c.edi + 0x134u);
-    if ((ua & ub) != 0) {
-        c.eax = c.eax | 0x400000u;
-        W32(c.edi + 0x134u, c.eax);
-        CallAt(c, 0x002D7FE0, 0x00259216);
-        c.edi = Pop(c);
-        c.ebx = Pop(c);
-        return Ret(c);
-    }
-    c.eax = c.eax | 0x1000000u;
-    W32(c.edi + 0x134u, c.eax);
-    CallAt(c, 0x002D7FE0, 0x00259229);
-    c.edi = Pop(c);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
-
-// SP_trigger_lookat (00259230): spawn for trigger_lookat.
-void SP_trigger_lookat(X86Context& c) {
-    Push(c, c.edi);
-    c.edi = R32(c.esp + 0x8u);
-    c.eax = c.edi;
-    CallAt(c, 0x002D87A0, 0x0025923C);
-    c.eax = R32(c.edi + 0x10u);
-    c.eax = c.eax | 0x2u;
-    W32(c.edi + 0x134u, 0x20000000u);
-    W32(c.edi + 0xD4u, 0x1u);
-    W32(c.edi + 0x10u, c.eax);
-    CallAt(c, 0x002D7FE0, 0x0025925E);
-    c.edi = Pop(c);
-    return Ret(c);
-}
-
-// SP_trigger_once (002593B0): spawn for trigger_once.
-void SP_trigger_once(X86Context& c) {
-    LoadSS(c, 0, R32(0x83EB34u));
-    Push(c, c.ebx);
-    Push(c, c.edi);
-    c.edi = R32(c.esp + 0xCu);
-    c.eax = 0x9u;
-    c.ebx = c.edi;
-    W32(c.edi + 0x384u, c.xmm[0].u[0]);
-    W32(c.edi + 0x338u, c.eax);
-    W32(c.edi + 0x33Cu, c.eax);
-    CallAt(c, 0x00255150, 0x002593DE);
-    c.eax = c.edi;
-    CallAt(c, 0x002482F0, 0x002593E5);
-    CallAt(c, 0x002D7FE0, 0x002593EA);
-    c.edi = Pop(c);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
-
-// SP_trigger_friendlychain (002594E0): spawn for trigger_friendlychain.
-void SP_trigger_friendlychain(X86Context& c) {
-    uint32_t ua = 0;
-    Push(c, c.ebx);
-    Push(c, c.edi);
-    c.edi = R32(c.esp + 0xCu);
-    c.eax = R32(c.edi + 0x26Cu);
-    ua = c.eax;
-    W32(c.edi + 0x338u, 0x5u);
-    if (ua == 0) goto loc_00259508;
-    if (c.eax == 0) goto loc_00259508;
-    c.eax = c.eax + 0x6u;
-    if (c.eax == 0) goto loc_00259508;
-    if (uint32_t(R8(c.eax)) != 0x0u) goto loc_00259515;
-loc_00259508:
-    Push(c, 0x839CC0u);
-    CallAt(c, 0x00248AF0, 0x00259512);
-    c.esp = c.esp + 0x4u;
-loc_00259515:
-    c.ebx = c.edi;
-    CallAt(c, 0x00255150, 0x0025951C);
-    c.eax = c.edi;
-    CallAt(c, 0x002482F0, 0x00259523);
-    CallAt(c, 0x002D7FE0, 0x00259528);
-    c.edi = Pop(c);
-    c.ebx = Pop(c);
     return Ret(c);
 }
 
@@ -7021,10 +6047,6 @@ loc_0026C513:
 }  // namespace
 
 DECOMP_FUNC(00202A70) { decomp::SP_info_grenade_hint(ctx); }
-DECOMP_FUNC(002048C0) { decomp::Sentient_TakeNodeClaim(ctx); }
-DECOMP_FUNC(00204F80) { decomp::Actor_Grenade_CoverAttack(ctx); }
-DECOMP_FUNC(00207C00) { decomp::Sentient_GetLaggedEyeOrigin(ctx); }
-DECOMP_FUNC(002091E0) { decomp::Actor_Grenade_Grab(ctx); }
 DECOMP_FUNC(0020C820) { decomp::Path_Route(ctx); }
 DECOMP_FUNC(0020EAF0) { decomp::Actor_CanShootEnemy(ctx); }
 DECOMP_FUNC(0020F7A0) { decomp::Actor_Grenade_Finish(ctx); }
@@ -7036,12 +6058,7 @@ DECOMP_FUNC(00218E50) { decomp::Path_RouteNearPoint(ctx); }
 DECOMP_FUNC(00219100) { decomp::Path_RouteAwayFromGrenade(ctx); }
 DECOMP_FUNC(002198A0) { decomp::Actor_AnimMove(ctx); }
 DECOMP_FUNC(002207A0) { decomp::Actor_Grenade_Start(ctx); }
-DECOMP_FUNC(00249A40) { decomp::multi_trigger(ctx); }
 DECOMP_FUNC(0024F000) { decomp::SP_info_player_start(ctx); }
-DECOMP_FUNC(002591E0) { decomp::SP_trigger_mount(ctx); }
-DECOMP_FUNC(00259230) { decomp::SP_trigger_lookat(ctx); }
-DECOMP_FUNC(002593B0) { decomp::SP_trigger_once(ctx); }
-DECOMP_FUNC(002594E0) { decomp::SP_trigger_friendlychain(ctx); }
 DECOMP_FUNC(0026C4D0) { decomp::Actor_CanUseTurret(ctx); }
 
 // ---- from ai_live_small4.cpp ----
@@ -7132,557 +6149,6 @@ void AnimRef_Init(X86Context& c) {
     c.eax = c.edi;
     c.esp = c.esp + 0x108u;
     return Ret(c, 0x4);
-}
-
-// Path_GetNegotiationNodeInfo (00204E10): a negotiation node's script name hashed (no case) and inserted in the name
-// map (in: EAX)
-void Path_GetNegotiationNodeInfo(X86Context& c) {
-    uint32_t ua = 0;
-    c.ecx = uint32_t(int32_t(int16_t(uint32_t(R16(c.eax + 0x386u)))));
-    c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x1Cu));
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0x8u);
-    c.eax = c.ecx + c.eax * 1 + 0x18u;
-    SetLow16(c.eax, uint32_t(R16(c.eax)));
-    ua = (c.eax & 0xFFFF);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    if (ua != 0) {
-        if ((c.eax & 0xFFFF) != 0xFFFFu) goto loc_00204E37;
-    }
-    c.esi = 0u;
-    goto loc_00204E65;
-loc_00204E37:
-    c.edx = 0u;
-    SetLow16(c.edx, (c.eax & 0xFFFF));
-    SetLow16(c.edx, (c.edx & 0xFFFF) >> 9u);
-    c.edx = c.edx - 1u;
-    c.ecx = (c.edx & 0xFFFF);
-    c.edx = R32(0x95F4F4u);
-    c.ecx = R32(c.edx + c.ecx * 4 + 0x8u);
-    if (c.ecx == 0) {
-        c.esi = 0u;
-        goto loc_00204E65;
-    }
-    c.edx = R32(c.ecx + 0x10u);
-    c.eax = c.eax & 0x1FFu;
-    c.eax = c.eax << 7u;
-    c.eax = c.eax + c.edx;
-    c.esi = c.eax;
-loc_00204E65:
-    c.eax = R32(c.esi + 0x40u);
-    W32(c.ebp + 0x8u, c.eax);
-    W32(c.ebp + 0xCu, 0x0u);
-    c.eax = R32(c.esi + 0x3Cu);
-    if (c.eax == 0) goto loc_00204EA9;
-    c.edi = c.eax + 0x6u;
-    if (c.edi == 0) goto loc_00204EA9;
-    Push(c, c.ebx);
-    Push(c, c.edi);
-    CallAt(c, 0x002F5470, 0x00204E87);
-    c.ebx = c.eax;
-    Push(c, c.edi);
-    Push(c, c.ebx);
-    CallAt(c, 0x00300B30, 0x00204E90);
-    c.edx = R32(c.esp + 0x24u);
-    c.esp = c.esp + 0xCu;
-    c.eax = c.ebx;
-    c.ebx = Pop(c);
-    W16(c.ebp + 0x4u, uint16_t((c.eax & 0xFFFF)));
-    c.ecx = R32(c.esi + 0x50u);
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    W32(c.edx, c.ecx);
-    c.ebp = Pop(c);
-    return Ret(c, 0x8);
-loc_00204EA9:
-    c.edx = R32(c.esp + 0x14u);
-    c.eax = 0u;
-    W16(c.ebp + 0x4u, uint16_t((c.eax & 0xFFFF)));
-    c.ecx = R32(c.esi + 0x50u);
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    W32(c.edx, c.ecx);
-    c.ebp = Pop(c);
-    return Ret(c, 0x8);
-}
-
-// Actor_ReleaseTurret (00205C00): the actor leaves its turret: script notifies, the turret entity unlinked and linked
-// back at its tag offset
-void Actor_ReleaseTurret(X86Context& c) {
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0x8u);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edi = R32(c.ebp + 0x136Cu);
-    W8(c.edi + 0x297u, uint8_t(0x0u));
-    W32(c.edi + 0x1A0u, 0x0u);
-    c.eax = R32(0x97A864u);
-    Push(c, c.eax);
-    c.esi = c.edi;
-    CallAt(c, 0x002B75C0, 0x00205C2B);
-    c.ecx = R32(0x97A864u);
-    c.esi = R32(c.ebp);
-    Push(c, c.ecx);
-    CallAt(c, 0x002B75C0, 0x00205C3A);
-    c.ebp = R32(c.ebp);
-    c.eax = R32(c.ebp + 0x3CCu);
-    if (c.eax == 0) goto loc_00205CA0;
-    if (R32(c.eax) != c.edi) goto loc_00205CA0;
-    c.esi = R32(c.edi + 0x3CCu);
-    if (c.esi == 0) {
-        c.eax = c.ebp;
-        CallAt(c, 0x002B7900, 0x00205C5C);
-        c.edi = R32(c.edi + 0x24Cu);
-        W8(c.edi + 0x3u, uint8_t(uint32_t(R8(c.edi + 0x3u)) & 0xFDu));
-        c.edi = Pop(c);
-        c.esi = Pop(c);
-        c.ebp = Pop(c);
-        return Ret(c);
-    }
-    c.eax = R32(c.esi + 0x8u);
-    if (c.eax != 0) {
-        Push(c, c.eax);
-        CallAt(c, 0x002F6320, 0x00205C77);
-        c.esp = c.esp + 0x4u;
-        goto loc_00205C81;
-    }
-    c.eax = 0x82DFEBu;
-loc_00205C81:
-    c.esi = R32(c.esi);
-    Push(c, 0x0u);
-    Push(c, c.eax);
-    Push(c, c.ebp);
-    c.eax = c.esi;
-    CallAt(c, 0x002DF740, 0x00205C8E);
-    c.esp = c.esp + 0xCu;
-    if (c.eax == 0) goto loc_00205CA0;
-    Push(c, 0x0u);
-    Push(c, c.ebp);
-    CallAt(c, 0x002E3F10, 0x00205C9D);
-    c.esp = c.esp + 0x8u;
-loc_00205CA0:
-    c.edi = R32(c.edi + 0x24Cu);
-    W8(c.edi + 0x3u, uint8_t(uint32_t(R8(c.edi + 0x3u)) & 0xFDu));
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    return Ret(c);
-}
-
-// Actor_Turret_Pain (00205F40): pain while on a turret: the actor leaves it when it is using one (in: EDX, ECX)
-void Actor_Turret_Pain(X86Context& c) {
-    uint32_t ua = 0;
-    c.esp = c.esp - 0x14u;
-    Push(c, c.ebp);
-    Push(c, c.esi);
-    c.ebp = c.edx;
-    Push(c, c.edi);
-    c.edi = R32(c.ebp + 0x244u);
-    ua = c.edi;
-    c.esi = c.ecx;
-    if (ua == 0) goto loc_00205FC5;
-    Push(c, c.ebx);
-    c.ebx = R32(c.esi + 0x4u);
-    if (R32(c.ebx + 0x30u) == 0x1u) goto loc_00205FC4;
-    CallAt(c, 0x001FE0C0, 0x00205F63);
-    if (c.eax == 0) goto loc_00205FC4;
-    c.ecx = R32(c.edi + 0x4u);
-    c.eax = 0u;
-    W32(c.esp + 0x10u, c.eax);
-    W32(c.esp + 0x1Cu, c.eax);
-    W32(c.esp + 0x20u, c.eax);
-    c.eax = R32(c.ebx + 0x4u);
-    W32(c.esp + 0x14u, 0x2u);
-    W32(c.esp + 0x18u, 0x1u);
-    if (c.ecx != R32(c.esp + c.eax * 4 + 0x10u)) goto loc_00205FC4;
-    c.edx = R32(c.esi + 0x136Cu);
-    c.ecx = R32(c.edx + 0x24Cu);
-    SetLow16(c.eax, uint32_t(R16(c.ecx + 0x2u)));
-    if (((c.eax & 0xFF) & 0x10u) != 0) {
-        CallAt(c, 0x00205EF0, 0x00205FAA);
-        c.ebx = Pop(c);
-        c.edi = Pop(c);
-        c.esi = Pop(c);
-        c.ebp = Pop(c);
-        c.esp = c.esp + 0x14u;
-        return Ret(c, 0x14);
-    }
-    c.eax = c.eax | 0x10u;
-    W16(c.ecx + 0x2u, uint16_t((c.eax & 0xFFFF)));
-    c.eax = R32(c.ebp + 0x244u);
-    W32(c.ecx + 0x4Cu, c.eax);
-loc_00205FC4:
-    c.ebx = Pop(c);
-loc_00205FC5:
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    c.esp = c.esp + 0x14u;
-    return Ret(c, 0x14);
-}
-
-// Actor_GetMuzzleInfo (00206080): the actor's weapon muzzle tag ("tag_flash") looked up in its DObj and its world
-// matrix read (in: EDI)
-void Actor_GetMuzzleInfo(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.eax = R32(c.edi + 0x1CCu);
-    c.ecx = R32(0x98540Cu);
-    c.esp = c.esp - 0x40u;
-    ua = c.eax; ub = c.ecx;
-    Push(c, c.ebx);
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0x4Cu);
-    if (ua != ub) {
-        if ((uint32_t(R8(0x98EBACu)) & 0x1u) == 0) {
-            c.eax = R32(0x98EBACu);
-            c.eax = c.eax | 0x1u;
-            c.edx = 0x8389C0u;
-            W32(0x98EBACu, c.eax);
-            CallAt(c, 0x00292FE0, 0x002060BD);
-            W32(0x98EBA8u, c.eax);
-        }
-        c.ebx = R32(c.edi);
-        c.eax = R32(c.ebx + 0x22Cu);
-        if (c.eax == 0) goto loc_002061A0;
-        Push(c, c.esi);
-        c.esi = R32(0x98EBA8u);
-        CallAt(c, 0x0023AEA0, 0x002060DE);
-        ua = c.eax;
-        c.esi = Pop(c);
-        if (int32_t(ua) < 0) goto loc_002061A0;
-        c.ecx = c.esp + 0x8u;
-        Push(c, c.ecx);
-        Push(c, c.eax);
-        Push(c, c.ebx);
-        CallAt(c, 0x002E3780, 0x002060F3);
-        c.edx = R32(0x98540Cu);
-        LoadSS(c, 0, R32(c.esp + 0x44u));
-        W32(c.edi + 0x1D0u, c.xmm[0].u[0]);
-        LoadSS(c, 0, R32(c.esp + 0x48u));
-        W32(c.edi + 0x1D4u, c.xmm[0].u[0]);
-        LoadSS(c, 0, R32(c.esp + 0x4Cu));
-        W32(c.edi + 0x1D8u, c.xmm[0].u[0]);
-        LoadSS(c, 0, R32(c.esp + 0x14u));
-        W32(c.edi + 0x1DCu, c.xmm[0].u[0]);
-        LoadSS(c, 0, R32(c.esp + 0x18u));
-        W32(c.edi + 0x1E0u, c.xmm[0].u[0]);
-        LoadSS(c, 0, R32(c.esp + 0x1Cu));
-        c.esp = c.esp + 0xCu;
-        W32(c.edi + 0x1CCu, c.edx);
-        W32(c.edi + 0x1E4u, c.xmm[0].u[0]);
-    }
-    c.eax = R32(c.edi + 0x1D0u);
-    W32(c.ebp, c.eax);
-    c.ecx = R32(c.edi + 0x1D4u);
-    c.eax = R32(c.esp + 0x50u);
-    ua = c.eax;
-    W32(c.ebp + 0x4u, c.ecx);
-    c.edx = R32(c.edi + 0x1D8u);
-    W32(c.ebp + 0x8u, c.edx);
-    if (ua != 0) {
-        c.ecx = R32(c.edi + 0x1DCu);
-        W32(c.eax, c.ecx);
-        c.edx = R32(c.edi + 0x1E0u);
-        W32(c.eax + 0x4u, c.edx);
-        c.ecx = R32(c.edi + 0x1E4u);
-        W32(c.eax + 0x8u, c.ecx);
-    }
-    c.ebp = Pop(c);
-    c.eax = 0x1u;
-    c.ebx = Pop(c);
-    c.esp = c.esp + 0x40u;
-    return Ret(c, 0x8);
-loc_002061A0:
-    c.ebp = Pop(c);
-    c.eax = 0u;
-    c.ebx = Pop(c);
-    c.esp = c.esp + 0x40u;
-    return Ret(c, 0x8);
-}
-
-// Actor_RefreshEyeOrigin (002061B0): the actor's eye tag world position and its 2D look direction, refreshed once a
-// frame (in: EDI)
-void Actor_RefreshEyeOrigin(X86Context& c) {
-    uint32_t ua = 0;
-    c.eax = R32(0x98540Cu);
-    c.ecx = R32(c.edi + 0x1B0u);
-    c.esp = c.esp - 0x40u;
-    if (c.ecx == c.eax) goto loc_002062F9;
-    Push(c, c.ebx);
-    c.ebx = R32(c.edi);
-    W32(c.edi + 0x1B0u, c.eax);
-    c.eax = R32(c.ebx + 0x22Cu);
-    ua = c.eax;
-    c.ecx = 0x1u;
-    if (ua == 0) goto loc_002061EA;
-    if ((uint32_t(R8(c.eax + 0x9Cu)) & (c.ecx & 0xFF)) != 0) goto loc_002061EA;
-    SetLow8(c.eax, (c.ecx & 0xFF));
-    goto loc_002061EC;
-loc_002061EA:
-    SetLow8(c.eax, 0u);
-loc_002061EC:
-    Push(c, c.esi);
-    c.esi = (c.eax & 0xFF);
-    if ((uint32_t(R8(0x98EBB4u)) & (c.ecx & 0xFF)) == 0) {
-        c.eax = R32(0x98EBB4u);
-        c.eax = c.eax | c.ecx;
-        c.edx = 0x83D3E8u;
-        W32(0x98EBB4u, c.eax);
-        CallAt(c, 0x00292FE0, 0x0020620E);
-        W32(0x98EBB0u, c.eax);
-    }
-    if (c.esi == 0) goto loc_002062A1;
-    c.eax = R32(c.ebx + 0x22Cu);
-    if (c.eax == 0) goto loc_002062A1;
-    c.esi = R32(0x98EBB0u);
-    CallAt(c, 0x0023AEA0, 0x00206230);
-    if (int32_t(c.eax) < 0) goto loc_002062A1;
-    c.ecx = c.esp + 0x8u;
-    Push(c, c.ecx);
-    Push(c, c.eax);
-    Push(c, c.ebx);
-    CallAt(c, 0x002E3780, 0x00206240);
-    LoadSS(c, 0, R32(c.esp + 0x44u));
-    W32(c.edi + 0x1B4u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x48u));
-    W32(c.edi + 0x1B8u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x4Cu));
-    W32(c.edi + 0x1BCu, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x24u));
-    c.esi = c.edi + 0x1C0u;
-    W32(c.esi, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x28u));
-    c.esp = c.esp + 0xCu;
-    W32(c.edi + 0x1C4u, c.xmm[0].u[0]);
-    CallAt(c, 0x00297700, 0x00206290);
-    c.xmm[0] = X86Xmm{};
-    c.esi = Pop(c);
-    W32(c.edi + 0x1C8u, c.xmm[0].u[0]);
-    c.ebx = Pop(c);
-    c.esp = c.esp + 0x40u;
-    return Ret(c);
-loc_002062A1:
-    c.eax = R32(c.edi);
-    c.edx = R32(c.eax + 0x140u);
-    W32(c.edi + 0x1B4u, c.edx);
-    c.ecx = R32(c.eax + 0x144u);
-    c.edx = R32(c.edi + 0x108u);
-    W32(c.edi + 0x1B8u, c.ecx);
-    LoadSS(c, 0, R32(c.eax + 0x148u));
-    c.eax = R32(c.edi + 0x10Cu);
-    c.ecx = R32(c.edi + 0x110u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x830C1Cu);
-    c.esi = Pop(c);
-    W32(c.edi + 0x1BCu, c.xmm[0].u[0]);
-    W32(c.edi + 0x1C0u, c.edx);
-    W32(c.edi + 0x1C4u, c.eax);
-    W32(c.edi + 0x1C8u, c.ecx);
-    c.ebx = Pop(c);
-loc_002062F9:
-    c.esp = c.esp + 0x40u;
-    return Ret(c);
-}
-
-// Sentient_EyeOrigin (002066E0): a sentient's eye position: the actor's refreshed eye tag, or the player's view
-// origin plus lean (in: ECX, EAX)
-void Sentient_EyeOrigin(X86Context& c) {
-    uint32_t ua = 0;
-    Push(c, c.esi);
-    c.esi = c.ecx;
-    c.ecx = R32(c.eax);
-    c.edx = R32(c.ecx + 0x22Cu);
-    ua = c.edx;
-    Push(c, c.edi);
-    if (ua == 0) goto loc_002066FD;
-    if ((uint32_t(R8(c.edx + 0x9Cu)) & 0x1u) != 0) goto loc_002066FD;
-    SetLow8(c.edx, 0x1u);
-    goto loc_002066FF;
-loc_002066FD:
-    SetLow8(c.edx, 0u);
-loc_002066FF:
-    c.edi = R32(c.ecx + 0x240u);
-    if (c.edi == 0) goto loc_0020672F;
-    if ((c.edx & 0xFF) == 0) goto loc_0020672F;
-    CallAt(c, 0x002061B0, 0x00206712);
-    c.eax = R32(c.edi + 0x1B4u);
-    W32(c.esi, c.eax);
-    c.ecx = R32(c.edi + 0x1B8u);
-    W32(c.esi + 0x4u, c.ecx);
-    c.edx = R32(c.edi + 0x1BCu);
-    c.edi = Pop(c);
-    W32(c.esi + 0x8u, c.edx);
-    c.esi = Pop(c);
-    return Ret(c);
-loc_0020672F:
-    c.ecx = R32(c.ecx + 0x140u);
-    W32(c.esi, c.ecx);
-    c.edx = R32(c.eax);
-    c.ecx = R32(c.edx + 0x144u);
-    W32(c.esi + 0x4u, c.ecx);
-    c.edx = R32(c.eax);
-    LoadSS(c, 0, R32(c.edx + 0x148u));
-    W32(c.esi + 0x8u, c.xmm[0].u[0]);
-    c.ecx = R32(c.eax);
-    c.ecx = R32(c.ecx + 0x23Cu);
-    if (c.ecx != 0) {
-        LoadSS(c, 1, R32(c.ecx + 0xACu));
-        c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[0].f[0];
-        W32(c.esi + 0x8u, c.xmm[1].u[0]);
-        c.eax = R32(c.eax);
-        c.eax = R32(c.eax + 0x23Cu);
-        c.edx = R32(c.eax + 0xA0u);
-        LoadSS(c, 1, R32(c.eax + 0x4Cu));
-        Push(c, 0x41A00000u);
-        Push(c, 0x41800000u);
-        Push(c, c.edx);
-        CallAt(c, 0x002D9CC0, 0x00206791);
-        c.esp = c.esp + 0xCu;
-        c.edi = Pop(c);
-        c.esi = Pop(c);
-        return Ret(c);
-    }
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x830C1Cu);
-    c.edi = Pop(c);
-    W32(c.esi + 0x8u, c.xmm[0].u[0]);
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// Actor_GetWeaponFireOrigin (002076E0): where the actor's shots start: the muzzle, or the eye when the muzzle is not
-// known (in: EAX, ESI)
-void Actor_GetWeaponFireOrigin(X86Context& c) {
-    Push(c, c.ebx);
-    Push(c, c.ebp);
-    Push(c, c.edi);
-    c.edi = c.eax;
-    c.eax = R32(c.edi + 0x108u);
-    W32(c.esi, c.eax);
-    c.ecx = R32(c.edi + 0x10Cu);
-    W32(c.esi + 0x4u, c.ecx);
-    c.edx = R32(c.edi + 0x110u);
-    W32(c.esi + 0x8u, c.edx);
-    c.eax = R32(c.edi + 0x114u);
-    W32(c.esi + 0xCu, c.eax);
-    c.ecx = R32(c.edi + 0x118u);
-    W32(c.esi + 0x10u, c.ecx);
-    c.edx = R32(c.edi + 0x11Cu);
-    W32(c.esi + 0x14u, c.edx);
-    c.eax = R32(c.edi + 0x120u);
-    W32(c.esi + 0x18u, c.eax);
-    c.ecx = R32(c.edi + 0x124u);
-    c.ebp = c.esi + 0x30u;
-    W32(c.esi + 0x1Cu, c.ecx);
-    c.edx = R32(c.edi + 0x128u);
-    Push(c, c.ebp);
-    c.ebx = c.esi + 0x24u;
-    Push(c, c.ebx);
-    W32(c.esi + 0x20u, c.edx);
-    CallAt(c, 0x00206080, 0x00207742);
-    if (c.eax == 0) {
-        CallAt(c, 0x002061B0, 0x0020774B);
-        c.eax = R32(c.edi + 0x1B4u);
-        W32(c.ebx, c.eax);
-        c.ecx = R32(c.edi + 0x1B8u);
-        W32(c.ebx + 0x4u, c.ecx);
-        c.edx = R32(c.edi + 0x1BCu);
-        W32(c.ebx + 0x8u, c.edx);
-        c.eax = R32(c.esi);
-        c.ecx = R32(c.esi + 0x4u);
-        c.edx = R32(c.esi + 0x8u);
-        W32(c.ebp, c.eax);
-        W32(c.esi + 0x34u, c.ecx);
-        W32(c.esi + 0x38u, c.edx);
-    }
-    c.edi = Pop(c);
-    c.ebp = Pop(c);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
-
-// Actor_Grenade_AttachToTag (00209070): the grenade the actor holds attached to its hand tag, placed at the tag's
-// world matrix (in: EDI)
-void Actor_Grenade_AttachToTag(X86Context& c) {
-    uint32_t ua = 0;
-    c.eax = R32(c.edi + 0x1310u);
-    c.ecx = uint32_t(R8(c.eax + 0x3u));
-    c.edx = R32(0x95F4D8u);
-    c.eax = R32(c.edx + c.ecx * 4);
-    c.ecx = R32(c.eax + 0x57Cu);
-    c.edx = R32(c.edi);
-    c.esp = c.esp - 0x40u;
-    Push(c, 0x831E14u);
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    CallAt(c, 0x002E9230, 0x0020909A);
-    SetLow8(c.ecx, uint32_t(R8(0x98EEE4u)));
-    c.eax = 0x1u;
-    c.esp = c.esp + 0xCu;
-    if (((c.eax & 0xFF) & (c.ecx & 0xFF)) == 0) {
-        c.ecx = R32(0x98EEE4u);
-        c.ecx = c.ecx | c.eax;
-        c.edx = 0x831E14u;
-        W32(0x98EEE4u, c.ecx);
-        CallAt(c, 0x00292FE0, 0x002090C4);
-        W32(0x98EEE0u, c.eax);
-    }
-    Push(c, c.ebx);
-    c.ebx = R32(c.edi);
-    c.eax = R32(c.ebx + 0x22Cu);
-    if (c.eax == 0) goto loc_002090F6;
-    Push(c, c.esi);
-    c.esi = R32(0x98EEE0u);
-    CallAt(c, 0x0023AEA0, 0x002090E2);
-    ua = c.eax;
-    c.esi = Pop(c);
-    if (int32_t(ua) < 0) goto loc_002090F6;
-    c.ecx = c.esp + 0x4u;
-    Push(c, c.ecx);
-    Push(c, c.eax);
-    Push(c, c.ebx);
-    CallAt(c, 0x002E3780, 0x002090F3);
-    c.esp = c.esp + 0xCu;
-loc_002090F6:
-    c.edx = R32(c.edi + 0x1310u);
-    LoadSS(c, 0, R32(c.esp + 0x34u));
-    W32(c.edx + 0x140u, c.xmm[0].u[0]);
-    c.eax = R32(c.edi + 0x1310u);
-    LoadSS(c, 1, R32(c.esp + 0x38u));
-    LoadSS(c, 2, R32(c.esp + 0x3Cu));
-    W32(c.eax + 0x144u, c.xmm[1].u[0]);
-    c.ecx = R32(c.edi + 0x1310u);
-    W32(c.ecx + 0x148u, c.xmm[2].u[0]);
-    c.edx = R32(c.edi + 0x1310u);
-    W32(c.edx + 0x20u, c.xmm[0].u[0]);
-    c.eax = R32(c.edi + 0x1310u);
-    c.xmm[0] = X86Xmm{};
-    W32(c.eax + 0x24u, c.xmm[1].u[0]);
-    c.ecx = R32(c.edi + 0x1310u);
-    W32(c.ecx + 0x28u, c.xmm[2].u[0]);
-    c.edx = R32(c.edi + 0x1310u);
-    W32(c.edx + 0x34u, c.xmm[0].u[0]);
-    c.eax = R32(c.edi + 0x1310u);
-    W32(c.eax + 0x30u, c.xmm[0].u[0]);
-    c.ecx = R32(c.edi + 0x1310u);
-    W32(c.ecx + 0x2Cu, c.xmm[0].u[0]);
-    c.edx = R32(c.edi + 0x1310u);
-    c.eax = R32(0x98540Cu);
-    W32(c.edx + 0x18u, c.eax);
-    c.ecx = R32(c.edi + 0x1310u);
-    W32(c.ecx + 0x14u, 0x5u);
-    c.eax = R32(c.edi + 0x1310u);
-    W32(c.eax + 0xD4u, R32(c.eax + 0xD4u) & 0xFFFFFFFEu);
-    c.edx = R32(c.edi + 0x1310u);
-    W32(c.edx + 0x378u, 0x0u);
-    c.eax = R32(c.edi + 0x1310u);
-    W32(c.eax + 0x2C8u, c.xmm[0].u[0]);
-    c.ecx = R32(c.edi + 0x1310u);
-    W32(c.ecx + 0x2C4u, c.xmm[0].u[0]);
-    c.edx = R32(c.edi + 0x1310u);
-    W32(c.edx + 0x2C0u, c.xmm[0].u[0]);
-    c.ebx = Pop(c);
-    c.esp = c.esp + 0x40u;
-    return Ret(c);
 }
 
 // Path_RouteBetween (0020C8B0): a path between two points: the nearest path node to each, then the A* search between
@@ -9308,14 +7774,6 @@ void LiveMgr_Construct(X86Context& c) {
 }  // namespace
 
 DECOMP_FUNC(002028A0) { decomp::AnimRef_Init(ctx); }
-DECOMP_FUNC(00204E10) { decomp::Path_GetNegotiationNodeInfo(ctx); }
-DECOMP_FUNC(00205C00) { decomp::Actor_ReleaseTurret(ctx); }
-DECOMP_FUNC(00205F40) { decomp::Actor_Turret_Pain(ctx); }
-DECOMP_FUNC(00206080) { decomp::Actor_GetMuzzleInfo(ctx); }
-DECOMP_FUNC(002061B0) { decomp::Actor_RefreshEyeOrigin(ctx); }
-DECOMP_FUNC(002066E0) { decomp::Sentient_EyeOrigin(ctx); }
-DECOMP_FUNC(002076E0) { decomp::Actor_GetWeaponFireOrigin(ctx); }
-DECOMP_FUNC(00209070) { decomp::Actor_Grenade_AttachToTag(ctx); }
 DECOMP_FUNC(0020C8B0) { decomp::Path_RouteBetween(ctx); }
 DECOMP_FUNC(00210C00) { decomp::Sentient_SetGoalEntity(ctx); }
 DECOMP_FUNC(00211460) { decomp::ActorMove_Air(ctx); }
@@ -9361,57 +7819,6 @@ using namespace decomp::regs;
 
 constexpr uint32_t kHandles = 0x0097A968;   // {entity, serial} for each of the 0x540 handles
 constexpr uint32_t kBadPlaces = 0x0098A574; // the bad places, 0x28 bytes each
-
-// Actor_Grenade_Recover / Actor_Grenade_Cower (eax actor): the stationary anim (esi the anim's record), the actor's
-// +0x12c set to 1, then 0x203de0
-void Actor_GrenadeAnim(X86Context& c, uint32_t anim, uint32_t ret) {
-    Push(c, c.esi);
-    c.esi = anim;
-    W32(c.eax + 0x12C, 1);
-    CallAt(c, 0x00203DE0, ret);
-    c.esi = Pop(c);
-    Ret(c);
-}
-
-// Actor_ThinkLinked (entity): +0x328 the next level time; on into 0x2e6490 when the entity has its +0x3cc
-void Actor_ThinkLinked(X86Context& c) {
-    c.eax = R32(0x0098540C);
-    c.ecx = c.eax + 1;
-    c.eax = R32(c.esp + 4);
-    W32(c.eax + 0x328, c.ecx);
-    c.ecx = R32(c.eax + 0x3CC);
-    if (c.ecx != 0) return Jump(c, 0x002E6490);
-    Ret(c);
-}
-
-// Actor_CopyEyeDirection / Actor_GetEyePosition (eax actor, esi out): the eye refreshed (0x2061b0), then the
-// three words at `off` copied out
-void Actor_CopyEye(X86Context& c, uint32_t off, uint32_t ret) {
-    Push(c, c.edi);
-    c.edi = c.eax;
-    CallAt(c, 0x002061B0, ret);
-    c.eax = R32(c.edi + off);
-    W32(c.esi, c.eax);
-    c.ecx = R32(c.edi + off + 4);
-    W32(c.esi + 4, c.ecx);
-    c.edx = R32(c.edi + off + 8);
-    W32(c.esi + 8, c.edx);
-    c.edi = Pop(c);
-    Ret(c);
-}
-
-// Sentient_EyeOrigin_2 (eax sentient, esi out): Sentient_EyeOrigin (0x2066e0) into a stack copy, then copied out
-void Sentient_EyeOrigin_2(X86Context& c) {
-    c.esp -= 0x0C;
-    c.ecx = c.esp;
-    CallAt(c, 0x002066E0, 0x00207D4B);
-    for (uint32_t i = 0; i < 3; i++) {
-        LoadSS(c, 0, R32(c.esp + i * 4));
-        W32(c.esi + i * 4, c.xmm[0].u[0]);
-    }
-    c.esp += 0x0C;
-    Ret(c);
-}
 
 // Actor_CanSeePointIgnoringEnt (eax actor, ecx entity, point; ret 4): Actor_CanSeePoint (0x20eb50) with the
 // point, the actor's cone (+0x828) and range (+0x82c) and the entity's number (+0x224)
@@ -9503,88 +7910,6 @@ void Actor_UpdateAnimScriptThenMovement(X86Context& c) {
     Jump(c, 0x0021EA60);
 }
 
-// the bad place of index eax freed: its nodes released (0x2d0db0) while it is of type 1, its type cleared, then on
-// into 0x11d660 with its name (ecx)
-void BadPlace_FreeAt(X86Context& c, uint32_t ret) {
-    if (int32_t(c.eax) < 0) return Ret(c);
-    Push(c, c.esi);
-    c.esi = (c.eax * 5) << 3;
-    c.eax = R8(c.esi + kBadPlaces + 4);
-    c.eax -= 1;
-    if (c.eax == 0) {
-        c.eax = R8(c.esi + kBadPlaces + 5);
-        c.edx = R32(0x0095F4F4);
-        Push(c, 0xFFFFFFFFu);
-        Push(c, c.eax);
-        c.ecx = c.esi + kBadPlaces + 8;
-        Push(c, c.ecx);
-        Push(c, c.edx);
-        CallAt(c, 0x002D0DB0, ret);
-    }
-    W8(c.esi + kBadPlaces + 4, 0);
-    c.ecx = c.esi + kBadPlaces;
-    c.esi = Pop(c);
-    Jump(c, 0x0011D660);
-}
-
-// BadPlace_Delete (ebx name): the bad place of that name (0x1fb4e0) freed
-void BadPlace_Delete(X86Context& c) {
-    CallAt(c, 0x001FB4E0, 0x00205AD5);
-    BadPlace_FreeAt(c, 0x00205B07);
-}
-
-// the entity of the turret's owner handle (+0x1a0), 0 when stale
-uint32_t TurretOwner(X86Context& c, uint32_t turret, uint32_t X86Context::* reg, uint32_t X86Context::* save) {
-    c.*reg = R32(turret + 0x1A0);
-    c.eax = c.*reg & 0xFFF;
-    uint32_t ent = 0;
-    if (int32_t(c.eax) < 0x540) {
-        Push(c, c.*save);
-        c.*save = R32(c.eax * 8 + kHandles + 4);
-        c.*reg >>= 12;
-        const bool same = c.*reg == c.*save;
-        c.*save = Pop(c);
-        if (same) ent = R32(c.eax * 8 + kHandles);
-    }
-    return ent;
-}
-
-// Actor_LeaveTurret (esi actor): the turret (+0x136c) released (0x205c00) when the actor is its user, the pointer
-// cleared
-void Actor_LeaveTurret(X86Context& c) {
-    c.eax = R32(c.esi + 0x136C);
-    if (c.eax != 0) {
-        c.edx = 0;
-        c.edx = TurretOwner(c, c.eax, &X86Context::ecx, &X86Context::ebx);
-        if (c.edx == R32(c.esi)) {
-            Push(c, c.esi);
-            CallAt(c, 0x00205C00, 0x00205F31);
-            c.esp += 4;
-        }
-    }
-    W32(c.esi + 0x136C, 0);
-    Ret(c);
-}
-
-// Actor_Turret_Finish (ecx actor): the turret released when the actor is its user
-void Actor_Turret_Finish(X86Context& c) {
-    c.eax = R32(c.ecx + 0x136C);
-    if (c.eax == 0) return Ret(c);
-    const uint32_t turret = c.eax;
-    c.edx = R32(turret + 0x1A0);
-    c.eax = c.edx;
-    Push(c, c.esi);
-    c.esi = TurretOwner(c, turret, &X86Context::edx, &X86Context::edi);
-    const bool user = c.esi == R32(c.ecx);
-    c.esi = Pop(c);
-    if (user) {
-        Push(c, c.ecx);
-        CallAt(c, 0x00205C00, 0x00206013);
-        c.ecx = Pop(c);
-    }
-    Ret(c);
-}
-
 // Actor_TrimPathFromEye (esi actor): the enemy's eye (Sentient_EyeOrigin 0x2066e0) into a stack copy, then
 // Path_TrimToVisiblePoint (0x20c6d0: eax actor, ecx path +0x3c0, xmm4 the range +0x82c) with +0x7a8, the enemy
 // entity's number and the eye
@@ -9629,22 +7954,6 @@ void ActorMove_Fly(X86Context& c) {
     CallAt(c, 0x0020AE40, 0x0020ED00);
     c.ecx = Pop(c);
     Ret(c);
-}
-
-// LiveMgr_PadInput (ecx manager, pad, input; ret 8): on into 0x2220e0 when the Live UI is up (+8) and the pad is
-// its pad (+0x44d0) or it takes any (-1); al 0 otherwise
-void LiveMgr_PadInput(X86Context& c) {
-    c.eax = R32(c.ecx + 8);
-    if (c.eax != 0) {
-        c.eax = R32(c.ecx + 0x44D0);
-        c.edx = R32(c.esp + 4);
-        if (c.edx == c.eax || c.eax == 0xFFFFFFFFu) {
-            W32(c.esp + 4, c.edx);
-            return Jump(c, 0x002220E0);
-        }
-    }
-    c.eax &= 0xFFFFFF00u;
-    Ret(c, 8);
 }
 
 // Sentient_Free (eax sentient): its claims (0x2b7780, edx the entity) and node (0x200b50) let go, the entity's
@@ -9814,12 +8123,6 @@ void VehiclePhys_ApplyDriveInputsAll(X86Context& c) {
 }  // namespace
 }  // namespace
 
-DECOMP_FUNC(00204320) { decomp::Actor_GrenadeAnim(ctx, 0x00987BD8, 0x00204335); }
-DECOMP_FUNC(00204340) { decomp::Actor_GrenadeAnim(ctx, 0x00987BC8, 0x00204355); }
-DECOMP_FUNC(00206300) { decomp::Actor_ThinkLinked(ctx); }
-DECOMP_FUNC(00206550) { decomp::Actor_CopyEye(ctx, 0x1C0, 0x00206558); }
-DECOMP_FUNC(00206580) { decomp::Actor_CopyEye(ctx, 0x1B4, 0x00206588); }
-DECOMP_FUNC(00207D40) { decomp::Sentient_EyeOrigin_2(ctx); }
 DECOMP_FUNC(0020EC50) { decomp::Actor_CanSeePointIgnoringEnt(ctx); }
 DECOMP_FUNC(0020EC80) { decomp::Actor_CanSeePointDefault(ctx); }
 DECOMP_FUNC(00213830) { decomp::Actor_UpdateVisibilityIfStaleCall(ctx); }
@@ -9827,13 +8130,8 @@ DECOMP_FUNC(00214030) { decomp::Actor_EventGrenade(ctx); }
 DECOMP_FUNC(00214BA0) { decomp::Sentient_SendPointEventAtSelf(ctx); }
 DECOMP_FUNC(0021E7B0) { decomp::Actor_Exposed_Resume(ctx); }
 DECOMP_FUNC(0021EBA0) { decomp::Actor_UpdateAnimScriptThenMovement(ctx); }
-DECOMP_FUNC(00205760) { decomp::BadPlace_FreeAt(ctx, 0x00205792); }
-DECOMP_FUNC(00205AD0) { decomp::BadPlace_Delete(ctx); }
-DECOMP_FUNC(00205EF0) { decomp::Actor_LeaveTurret(ctx); }
-DECOMP_FUNC(00205FD0) { decomp::Actor_Turret_Finish(ctx); }
 DECOMP_FUNC(0020D110) { decomp::Actor_TrimPathFromEye(ctx); }
 DECOMP_FUNC(0020ECB0) { decomp::ActorMove_Fly(ctx); }
-DECOMP_FUNC(002227F0) { decomp::LiveMgr_PadInput(ctx); }
 DECOMP_FUNC(002029D0) { decomp::Sentient_Free(ctx); }
 DECOMP_FUNC(0020F810) { decomp::Actor_Grenade_Suspend(ctx); }
 DECOMP_FUNC(0021AA50) { decomp::Actor_UpdateSightAndSelectEnemy(ctx); }
@@ -9868,57 +8166,6 @@ using namespace decomp::regs;
 void Actor_IsFlag1000Set(X86Context& c) {
     c.eax = R32(c.eax + 0x2A4u);
     c.eax = c.eax & 0x1000u;
-    return Ret(c);
-}
-
-// Actor_GetProneBlend (002AD770): the actor's blend into or out of prone at a time, from its prone timers (in: ESI,
-// ECX)
-void Actor_GetProneBlend(X86Context& c) {
-    uint32_t ua = 0;
-    c.edx = R32(c.esi + 0x4u);
-    if (c.edx != 0) {
-        c.eax = R32(c.esi + 0x8u);
-        ua = c.eax;
-        if (c.eax != 0) {
-            Push(c, c.ebx);
-            if (int32_t(ua) < 0) {
-                c.ebx = c.edx;
-                c.ebx = c.ebx - c.eax;
-                if (int32_t(c.ebx) < int32_t(c.ecx)) {
-                    c.xmm[0] = X86Xmm{};
-                    W32(c.esi + 0x4u, 0x0u);
-                    c.ebx = Pop(c);
-                    return Ret(c);
-                }
-                c.ecx = c.ecx - c.edx;
-                c.eax = 0u - c.eax;
-                c.xmm[1].f[0] = float(int32_t(c.eax));
-                c.xmm[0].f[0] = float(int32_t(c.ecx));
-                c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[1].f[0];
-                LoadSS(c, 1, R32(0x83EB20u));
-                c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[0].f[0];
-                c.xmm[0] = c.xmm[1];
-                c.ebx = Pop(c);
-                return Ret(c);
-            }
-            c.ebx = c.eax + c.edx * 1;
-            if (int32_t(c.ebx) < int32_t(c.ecx)) {
-                LoadSS(c, 0, R32(0x83EB20u));
-                W32(c.esi + 0x8u, 0x0u);
-                c.ebx = Pop(c);
-                return Ret(c);
-            }
-            c.ecx = c.ecx - c.edx;
-            c.xmm[0].f[0] = float(int32_t(c.ecx));
-            c.xmm[1].f[0] = float(int32_t(c.eax));
-            c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[1].f[0];
-            c.ebx = Pop(c);
-            return Ret(c);
-        }
-        LoadSS(c, 0, R32(0x83EB20u));
-        return Ret(c);
-    }
-    c.xmm[0] = X86Xmm{};
     return Ret(c);
 }
 
@@ -10033,206 +8280,11 @@ loc_002B0D06:
     return Ret(c, 0x4);
 }
 
-// Path_RecordDisconnectedLink (002B9740): a disconnected link between two path nodes recorded and disabled both ways
-// (in: EAX, EDI)
-void Path_RecordDisconnectedLink(X86Context& c) {
-    Push(c, c.ebx);
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0xCu);
-    Push(c, c.esi);
-    c.esi = c.eax;
-    c.eax = R32(c.esi + 0x194u);
-    c.edx = R32(c.eax + 0x10u);
-    Push(c, c.edi);
-    SetLow16(c.edi, uint32_t(R16(c.edx + 0x6u)));
-    if ((c.edi & 0xFFFF) == 0) {
-        Push(c, 0x8339ACu);
-        Push(c, 0x1u);
-        CallAt(c, 0x002938F0, 0x002B9768);
-        c.esp = c.esp + 0x8u;
-    }
-    c.eax = R32(c.esi + 0x194u);
-    c.ebx = R32(c.eax + 0x10u);
-    c.edx = (c.edi & 0xFFFF);
-    SetLow16(c.eax, uint32_t(R16(c.ebx + c.edx * 8 + 0x6u)));
-    c.edx = c.ebx + c.edx * 8;
-    W16(c.ebx + 0x6u, uint16_t((c.eax & 0xFFFF)));
-    c.ebx = R32(c.esi + 0x194u);
-    c.ebx = R32(c.ebx + 0x10u);
-    c.eax = uint32_t(R16(c.edx + 0x6u));
-    W16(c.ebx + c.eax * 8 + 0x4u, uint16_t(0x0u));
-    c.eax = R32(c.esp + 0x18u);
-    SetLow16(c.ebx, uint32_t(R16(c.eax)));
-    W16(c.edx, uint16_t((c.ebx & 0xFFFF)));
-    SetLow16(c.ebx, uint32_t(R16(c.ecx)));
-    W16(c.edx + 0x2u, uint16_t((c.ebx & 0xFFFF)));
-    SetLow16(c.ebx, uint32_t(R16(c.ebp + 0x410u)));
-    if ((c.ebx & 0xFFFF) == 0) {
-        W16(c.ebp + 0x410u, uint16_t((c.edi & 0xFFFF)));
-        W16(c.edx + 0x6u, uint16_t((c.edi & 0xFFFF)));
-        W16(c.edx + 0x4u, uint16_t((c.edi & 0xFFFF)));
-        CallAt(c, 0x002B0C10, 0x002B97C8);
-        c.edi = Pop(c);
-        c.esi = Pop(c);
-        c.ebp = Pop(c);
-        c.ebx = Pop(c);
-        return Ret(c, 0x8);
-    }
-    W16(c.edx + 0x4u, uint16_t((c.ebx & 0xFFFF)));
-    c.ebx = uint32_t(R16(c.ebp + 0x410u));
-    c.ebp = R32(c.esi + 0x194u);
-    c.ebp = R32(c.ebp + 0x10u);
-    SetLow16(c.ebx, uint32_t(R16(c.ebp + c.ebx * 8 + 0x6u)));
-    W16(c.edx + 0x6u, uint16_t((c.ebx & 0xFFFF)));
-    c.ebp = R32(c.esi + 0x194u);
-    c.ebp = R32(c.ebp + 0x10u);
-    c.ebx = (c.ebx & 0xFFFF);
-    W16(c.ebp + c.ebx * 8 + 0x4u, uint16_t((c.edi & 0xFFFF)));
-    c.esi = R32(c.esi + 0x194u);
-    c.edx = uint32_t(R16(c.edx + 0x4u));
-    c.esi = R32(c.esi + 0x10u);
-    W16(c.esi + c.edx * 8 + 0x6u, uint16_t((c.edi & 0xFFFF)));
-    CallAt(c, 0x002B0C10, 0x002B9814);
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    c.ebx = Pop(c);
-    return Ret(c, 0x8);
-}
-
-// Actor_SetStanceLimitsFromNode (002BA050): the actor's allowed stances taken from its path node's spawn flags (in:
-// EAX, EDX, EBX)
-void Actor_SetStanceLimitsFromNode(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    SetLow16(c.eax, uint32_t(R16(c.eax + 0x18u)));
-    if ((c.eax & 0xFFFF) == 0) goto loc_002BA0C3;
-    if ((c.eax & 0xFFFF) == 0xFFFFu) goto loc_002BA0C3;
-    c.ecx = 0u;
-    SetLow16(c.ecx, (c.eax & 0xFFFF));
-    SetLow16(c.ecx, (c.ecx & 0xFFFF) >> 9u);
-    Push(c, c.esi);
-    c.esi = R32(0x95F4F4u);
-    c.ecx = c.ecx - 1u;
-    c.ecx = (c.ecx & 0xFFFF);
-    c.ecx = R32(c.esi + c.ecx * 4 + 0x8u);
-    if (c.ecx == 0) goto loc_002BA0C2;
-    c.esi = R32(c.ecx + 0x10u);
-    c.eax = c.eax & 0x1FFu;
-    c.eax = c.eax << 7u;
-    c.eax = c.eax + c.esi;
-    if (c.eax == 0) goto loc_002BA0C2;
-    if ((uint32_t(R8(c.eax + 0x2Cu)) & 0x10u) != 0) {
-        W8(c.edx + 0x46u, uint8_t(uint32_t(R8(c.edx + 0x46u)) | 0x1u));
-        goto loc_002BA09A;
-    }
-    W8(c.edx + 0x46u, uint8_t(uint32_t(R8(c.edx + 0x46u)) & 0xFEu));
-loc_002BA09A:
-    if ((uint32_t(R8(c.eax + 0x2Cu)) & 0x8u) != 0) {
-        W8(c.edx + 0x46u, uint8_t(uint32_t(R8(c.edx + 0x46u)) | 0x2u));
-        goto loc_002BA0AA;
-    }
-    W8(c.edx + 0x46u, uint8_t(uint32_t(R8(c.edx + 0x46u)) & 0xFDu));
-loc_002BA0AA:
-    Push(c, c.ebx);
-    SetLow8(c.ebx, uint32_t(R8(c.eax + 0x2Cu)));
-    c.ecx = 0x4u;
-    ua = (c.ecx & 0xFF); ub = (c.ebx & 0xFF);
-    c.ebx = Pop(c);
-    if ((ua & ub) != 0) {
-        W16(c.edx + 0x46u, uint16_t(uint32_t(R16(c.edx + 0x46u)) | (c.ecx & 0xFFFF)));
-        c.esi = Pop(c);
-        return Ret(c);
-    }
-    W8(c.edx + 0x46u, uint8_t(uint32_t(R8(c.edx + 0x46u)) & 0xFBu));
-loc_002BA0C2:
-    c.esi = Pop(c);
-loc_002BA0C3:
-    return Ret(c);
-}
-
-// PathNode_RevokeClaim (002BA0D0): a path node's claim taken from the sentient that holds it (in: ESI)
-void PathNode_RevokeClaim(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.eax = R32(c.esi + 0x4u);
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0x8u);
-    Push(c, c.edi);
-    c.edi = 0u;
-    if (c.eax == c.edi) goto loc_002BA0E7;
-    if (R32(c.eax + 0x4u) != c.ebp) goto loc_002BA0E7;
-    W32(c.esi + 0x4u, c.edi);
-loc_002BA0E7:
-    c.eax = R32(0x98540Cu);
-    c.eax = c.eax + 0x1388u;
-    W32(c.esi + c.ebp * 4 + 0x8u, c.eax);
-    if (uint32_t(R16(c.esi + 0x26u)) != (c.edi & 0xFFFF)) goto loc_002BA1B0;
-    W32(c.esi + 0x8u, c.edi);
-    SetLow16(c.eax, uint32_t(R16(c.esi + 0x58u)));
-    if ((c.eax & 0xFFFF) == (c.edi & 0xFFFF)) goto loc_002BA1B0;
-    if ((c.eax & 0xFFFF) == 0xFFFFu) goto loc_002BA1B0;
-    ua = (c.eax & 0xFFFF); ub = (c.edi & 0xFFFF);
-    c.edx = R32(0x95F4F4u);
-    if (ua != ub) {
-        if ((c.eax & 0xFFFF) != 0xFFFFu) goto loc_002BA12E;
-    }
-    c.eax = 0u;
-    goto loc_002BA156;
-loc_002BA12E:
-    c.ecx = 0u;
-    SetLow16(c.ecx, (c.eax & 0xFFFF));
-    SetLow16(c.ecx, (c.ecx & 0xFFFF) >> 9u);
-    c.ecx = c.ecx - 1u;
-    c.ecx = (c.ecx & 0xFFFF);
-    c.ecx = R32(c.edx + c.ecx * 4 + 0x8u);
-    if (c.ecx == c.edi) {
-        c.eax = 0u;
-        goto loc_002BA156;
-    }
-    c.eax = c.eax & 0x1FFu;
-    Push(c, c.ebx);
-    c.ebx = R32(c.ecx + 0x10u);
-    c.eax = c.eax << 7u;
-    c.eax = c.eax + c.ebx;
-    c.ebx = Pop(c);
-loc_002BA156:
-    if (uint32_t(R16(c.eax + 0x26u)) != (c.edi & 0xFFFF)) goto loc_002BA177;
-    if (int32_t(R32(c.eax + 0x8u)) >= int32_t(0x7FFFFFFFu)) goto loc_002BA177;
-    c.ecx = R32(c.eax + 0x4u);
-    if (c.ecx == c.edi) goto loc_002BA174;
-    if (R32(c.ecx + 0x4u) != c.ebp) goto loc_002BA174;
-    W32(c.eax + 0x4u, c.edi);
-loc_002BA174:
-    W32(c.eax + 0x8u, c.edi);
-loc_002BA177:
-    SetLow16(c.ecx, uint32_t(R16(c.esi + 0x5Au)));
-    ua = (c.ecx & 0xFFFF); ub = (c.edi & 0xFFFF);
-    c.eax = c.esi + 0x5Au;
-    if (ua == ub) goto loc_002BA1B0;
-    if ((c.ecx & 0xFFFF) == 0xFFFFu) goto loc_002BA1B0;
-    CallAt(c, 0x000145D0, 0x002BA18F);
-    if (uint32_t(R16(c.eax + 0x26u)) != (c.edi & 0xFFFF)) goto loc_002BA1B0;
-    if (int32_t(R32(c.eax + 0x8u)) >= int32_t(0x7FFFFFFFu)) goto loc_002BA1B0;
-    c.ecx = R32(c.eax + 0x4u);
-    if (c.ecx == c.edi) goto loc_002BA1AD;
-    if (R32(c.ecx + 0x4u) != c.ebp) goto loc_002BA1AD;
-    W32(c.eax + 0x4u, c.edi);
-loc_002BA1AD:
-    W32(c.eax + 0x8u, c.edi);
-loc_002BA1B0:
-    c.edi = Pop(c);
-    c.ebp = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002AA0C0) { decomp::Actor_IsFlag1000Set(ctx); }
-DECOMP_FUNC(002AD770) { decomp::Actor_GetProneBlend(ctx); }
 DECOMP_FUNC(002B0C10) { decomp::PathNode_DisableLink(ctx); }
 DECOMP_FUNC(002B0C70) { decomp::PathNode_CanSee_2(ctx); }
-DECOMP_FUNC(002B9740) { decomp::Path_RecordDisconnectedLink(ctx); }
-DECOMP_FUNC(002BA050) { decomp::Actor_SetStanceLimitsFromNode(ctx); }
-DECOMP_FUNC(002BA0D0) { decomp::PathNode_RevokeClaim(ctx); }
-
 // ---- from eng_small5.cpp ----
 // Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -10308,102 +8360,11 @@ void PathNode_CanSeeOrSame(X86Context& c) {
     return Ret(c, 0x4);
 }
 
-// Path_ReleaseNode (002B9820): the node's use count (ecx+2) lowered; at zero its six bytes swapped into the free
-// slot (+0x24) of the list +0x64, which is raised (in: ECX, EAX)
-void Path_ReleaseNode(X86Context& c) {
-    W8(c.ecx + 0x2u, uint8_t(uint32_t(R8(c.ecx + 0x2u)) - 1u));
-    if (uint32_t(R8(c.ecx + 0x2u)) == 0) {
-        Push(c, c.ebx);
-        Push(c, c.ebp);
-        c.ebp = R32(c.eax + 0x64u);
-        c.edx = c.ecx;
-        Push(c, c.esi);
-        c.esi = R32(c.edx);
-        Push(c, c.edi);
-        c.edi = R32(c.edx + 0x4u);
-        c.ebx = R32(c.edx + 0x8u);
-        c.edx = uint32_t(int32_t(int16_t(uint32_t(R16(c.eax + 0x24u)))));
-        c.edx = c.edx + c.edx * 2;
-        c.edx = c.ebp + c.edx * 4;
-        c.ebp = R32(c.edx);
-        W32(c.ecx, c.ebp);
-        c.ebp = R32(c.edx + 0x4u);
-        W32(c.ecx + 0x4u, c.ebp);
-        c.edx = R32(c.edx + 0x8u);
-        W32(c.ecx + 0x8u, c.edx);
-        c.ecx = uint32_t(int32_t(int16_t(uint32_t(R16(c.eax + 0x24u)))));
-        c.edx = R32(c.eax + 0x64u);
-        c.ecx = c.ecx + c.ecx * 2;
-        c.ecx = c.edx + c.ecx * 4;
-        W32(c.ecx, c.esi);
-        W32(c.ecx + 0x4u, c.edi);
-        c.edi = Pop(c);
-        c.esi = Pop(c);
-        W32(c.ecx + 0x8u, c.ebx);
-        W16(c.eax + 0x24u, uint16_t(uint32_t(R16(c.eax + 0x24u)) + 1u));
-        c.ebp = Pop(c);
-        c.ebx = Pop(c);
-    }
-    return Ret(c);
-}
-
-// PathNode_GetData (002B9F50): the 128-byte record of node reference eax (9-bit offset into its group of 0x95F4F4),
-// 0 for none (in: EAX)
-void PathNode_GetData(X86Context& c) {
-    SetLow16(c.eax, uint32_t(R16(c.eax)));
-    if ((c.eax & 0xFFFF) == 0) goto loc_002B9F79;
-    if ((c.eax & 0xFFFF) == 0xFFFFu) goto loc_002B9F79;
-    c.edx = R32(0x95F4F4u);
-    c.ecx = 0u;
-    SetLow16(c.ecx, (c.eax & 0xFFFF));
-    SetLow16(c.ecx, (c.ecx & 0xFFFF) >> 9u);
-    c.ecx = c.ecx - 1u;
-    c.ecx = (c.ecx & 0xFFFF);
-    c.ecx = R32(c.edx + c.ecx * 4 + 0x8u);
-    if (c.ecx != 0) goto loc_002B9F7C;
-loc_002B9F79:
-    c.eax = 0u;
-    return Ret(c);
-loc_002B9F7C:
-    c.edx = R32(c.ecx + 0x10u);
-    c.eax = c.eax & 0x1FFu;
-    c.eax = c.eax << 7u;
-    c.eax = c.eax + c.edx;
-    return Ret(c);
-}
-
-// PathNode_GetData2 (002B9FD0): the same (a second copy) (in: EAX)
-void PathNode_GetData2(X86Context& c) {
-    SetLow16(c.eax, uint32_t(R16(c.eax)));
-    if ((c.eax & 0xFFFF) == 0) goto loc_002B9FF9;
-    if ((c.eax & 0xFFFF) == 0xFFFFu) goto loc_002B9FF9;
-    c.edx = R32(0x95F4F4u);
-    c.ecx = 0u;
-    SetLow16(c.ecx, (c.eax & 0xFFFF));
-    SetLow16(c.ecx, (c.ecx & 0xFFFF) >> 9u);
-    c.ecx = c.ecx - 1u;
-    c.ecx = (c.ecx & 0xFFFF);
-    c.ecx = R32(c.edx + c.ecx * 4 + 0x8u);
-    if (c.ecx != 0) goto loc_002B9FFC;
-loc_002B9FF9:
-    c.eax = 0u;
-    return Ret(c);
-loc_002B9FFC:
-    c.edx = R32(c.ecx + 0x10u);
-    c.eax = c.eax & 0x1FFu;
-    c.eax = c.eax << 7u;
-    c.eax = c.eax + c.edx;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002B0B00) { decomp::Path_NodeIndexPair(ctx); }
 DECOMP_FUNC(002B0B50) { decomp::Path_NodeIndexPairArgs(ctx); }
 DECOMP_FUNC(002B0DB0) { decomp::PathNode_CanSeeOrSame(ctx); }
-DECOMP_FUNC(002B9820) { decomp::Path_ReleaseNode(ctx); }
-DECOMP_FUNC(002B9F50) { decomp::PathNode_GetData(ctx); }
-DECOMP_FUNC(002B9FD0) { decomp::PathNode_GetData2(ctx); }
-
 // ---- from g_loop_small4.cpp ----
 // Small actor, ragdoll, renderer, game entity, path node, localisation and module helpers with loops or calls through tables in 0x200000-0x2F3FFF, decompiled from drafts of tools/decomp/draft.py.
 // Checked against the original with made-up cases (tools/decomp/tests/g_loop_small4.h) and in play.
@@ -10418,354 +8379,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-
-// Actor_Pain (00204930): the actor's pain: the attacker remembered, the yaw to it, and the pain state pushed through
-// its state table
-void Actor_Pain(X86Context& c) {
-    c.eax = R32(c.esp + 0x4u);
-    Push(c, c.ebx);
-    c.ebx = R32(c.esp + 0xCu);
-    W32(c.eax + 0x374u, c.ebx);
-    c.ecx = R32(c.ebx + 0x224u);
-    Push(c, c.esi);
-    c.esi = R32(c.eax + 0x240u);
-    c.eax = c.ecx;
-    c.eax = c.eax & 0xFFFu;
-    if (int32_t(c.eax) >= int32_t(0x540u)) goto loc_00204984;
-    c.edx = R32(c.eax * 8 + 0x97A96Cu);
-    c.ecx = c.ecx >> 12u;
-    if (c.ecx != c.edx) goto loc_00204984;
-    c.eax = R32(c.eax * 8 + 0x97A968u);
-    if (c.eax == 0) goto loc_00204984;
-    c.eax = R32(c.ebx + 0x244u);
-    if (c.eax == 0) goto loc_00204984;
-    c.ecx = c.esi;
-    CallAt(c, 0x001FB3F0, 0x00204984);
-loc_00204984:
-    c.eax = R32(c.esi + 0x4u);
-    if (R32(c.eax + 0x34u) != 0x1u) {
-        c.ecx = R32(c.esp + 0x14u);
-        Push(c, c.ebp);
-        c.ebp = R32(c.esp + 0x20u);
-        Push(c, c.edi);
-        c.edi = R32(c.esp + 0x28u);
-        W32(c.esi + 0x22Cu, c.ecx);
-        c.ecx = c.edi;
-        W32(c.esi + 0x228u, c.ebp);
-        CallAt(c, 0x002A1830, 0x002049B2);
-        c.edx = R32(c.esp + 0x14u);
-        c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.edx + 0x154u);
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBD8u);
-        c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));
-        c.eax = c.eax & 0xFFFFu;
-        c.xmm[0].f[0] = float(int32_t(c.eax));
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBD4u);
-        if (c.xmm[0].f[0] > F(0x83EB60u)) {
-            c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EBCCu);
-        }
-        c.ecx = uint32_t(sse_cvtt(c.xmm[0].f[0]));
-        W32(c.esi + 0x230u, c.ecx);
-        c.edx = R32(c.edi);
-        W32(c.esi + 0x234u, c.edx);
-        c.eax = R32(c.edi + 0x4u);
-        W32(c.esi + 0x238u, c.eax);
-        c.ecx = R32(c.edi + 0x8u);
-        c.eax = R32(c.esi + 0x20u);
-        W32(c.esi + 0x23Cu, c.ecx);
-        c.ecx = R32(c.esp + 0x2Cu);
-        c.edx = R32(c.ecx * 4 + 0x95C0B0u);
-        Push(c, c.ecx);
-        c.ecx = R32(c.esp + 0x24u);
-        Push(c, c.edi);
-        W32(c.esi + 0x240u, c.edx);
-        c.edx = R32(c.esp + 0x24u);
-        c.eax = R32(c.esi + c.eax * 4 + 0x8u);
-        Push(c, c.ebp);
-        Push(c, c.ecx);
-        Push(c, c.edx);
-        c.eax = c.eax + c.eax * 8;
-        c.edx = c.ebx;
-        c.ecx = c.esi;
-        CallAt(c, R32(c.eax * 4 + 0x830C44u), 0x00204A43);
-        c.edi = 0x8u;
-        CallAt(c, 0x00202770, 0x00204A4D);
-        c.edi = Pop(c);
-        c.ebp = Pop(c);
-    }
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
-
-// BadPlace_Alloc (00205B20): a bad place by name: an existing one of that name freed, a free slot found and its name
-// assigned (in: ECX, EAX)
-void BadPlace_Alloc(X86Context& c) {
-    uint32_t ua = 0;
-    Push(c, c.ebx);
-    Push(c, c.esi);
-    c.ebx = c.ecx;
-    c.esi = c.eax;
-    c.eax = R32(c.ebx);
-    ua = c.eax;
-    Push(c, c.edi);
-    if (ua == 0) goto loc_00205B37;
-    c.eax = c.eax + 0x6u;
-    if (c.eax == 0) goto loc_00205B37;
-    if (uint32_t(R8(c.eax)) != 0x0u) goto loc_00205B41;
-loc_00205B37:
-    CallAt(c, 0x001FB4E0, 0x00205B3C);
-    CallAt(c, 0x00205760, 0x00205B41);
-loc_00205B41:
-    ua = c.esi;
-    c.eax = R32(0x98540Cu);
-    c.edi = c.eax + c.esi * 1;
-    if (int32_t(ua) <= 0) {
-        c.eax = R32(c.ebx);
-        if (c.eax == 0) goto loc_00205B8F;
-        c.eax = c.eax + 0x6u;
-        if (c.eax == 0) goto loc_00205B8F;
-        if (uint32_t(R8(c.eax)) == 0x0u) goto loc_00205B8F;
-        c.edi = 0x7FFFFFFFu;
-    }
-    c.ecx = 0u;
-    c.eax = 0x98A578u;
-    c.esp = c.esp;
-loc_00205B70:
-    if (uint32_t(R8(c.eax)) == 0x0u) goto loc_00205B95;
-    c.eax = c.eax + 0x28u;
-    c.ecx = c.ecx + 1u;
-    if (int32_t(c.eax) < int32_t(0x98AA78u)) goto loc_00205B70;
-    Push(c, 0x20u);
-    Push(c, 0x83D354u);
-    CallAt(c, 0x002A93D0, 0x00205B8C);
-    c.esp = c.esp + 0x8u;
-loc_00205B8F:
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.eax = 0u;
-    c.ebx = Pop(c);
-    return Ret(c);
-loc_00205B95:
-    c.esi = c.ecx + c.ecx * 4;
-    c.esi = c.esi << 3u;
-    Push(c, c.ebx);
-    c.ecx = c.esi + 0x98A574u;
-    CallAt(c, 0x0011D600, 0x00205BA7);
-    c.eax = c.esi + 0x98A570u;
-    W32(c.eax, c.edi);
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
-
-// Actor_UpdateAnimScript (00205DD0): the actor's anim script run for the frame through its state's function; state
-// transitions merged, anims advanced (in: ESI)
-void Actor_UpdateAnimScript(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.eax = R32(c.esi + 0x27Cu);
-    ua = R32(c.esi + 0x278u); ub = c.eax;
-    Push(c, c.ebx);
-    Push(c, c.edi);
-    if (ua == ub) goto loc_00205DFB;
-    ua = c.eax; ub = 0x1u;
-    W32(c.esi + 0x278u, c.eax);
-    if (ua != ub) goto loc_00205DFB;
-    c.eax = c.esi;
-    CallAt(c, 0x001FBC50, 0x00205DF2);
-    c.eax = R32(c.esi);
-    W32(c.eax + 0x2A4u, R32(c.eax + 0x2A4u) & 0xFFFFFFF3u);
-loc_00205DFB:
-    SetLow8(c.eax, uint32_t(R8(c.esi + 0x285u)));
-    W8(c.esi + 0x284u, uint8_t((c.eax & 0xFF)));
-    SetLow8(c.eax, uint32_t(R8(c.esi + 0x26Cu)));
-    c.ebx = 0u;
-    if ((c.eax & 0xFF) == (c.ebx & 0xFF)) {
-        c.ecx = R32(c.esi + 0x250u);
-        if (c.ecx == R32(c.esi + 0x254u)) goto loc_00205EC9;
-    }
-    c.eax = R32(c.esi);
-    W8(c.esi + 0x26Cu, uint8_t((c.ebx & 0xFF)));
-    W32(c.esi + 0x140u, c.ebx);
-    W32(c.esi + 0x1324u, c.ebx);
-    W32(c.esi + 0x280u, c.ebx);
-    W32(c.eax + 0x2A4u, R32(c.eax + 0x2A4u) & 0xFFFEFFFFu);
-    c.edx = R32(c.esi + 0xBCu);
-    if (R32(c.esi + c.edx * 4 + 0xA4u) == 0x9u) {
-        c.eax = R32(c.esi + 0xA0u);
-        W32(c.esi + c.eax * 8 + 0x38u, 0x3u);
-        c.ecx = R32(c.esi + 0xA0u);
-        W32(c.esi + c.ecx * 8 + 0x3Cu, c.ebx);
-        c.ecx = R32(c.esi + 0xA0u);
-        c.ecx = c.ecx + 1u;
-        c.eax = c.esi;
-        W32(c.esi + 0xA0u, c.ecx);
-        CallAt(c, 0x001FD860, 0x00205E85);
-        W32(c.esi + 0xBCu, R32(c.esi + 0xBCu) - 1u);
-    }
-    c.edi = c.esi;
-    CallAt(c, 0x00202C40, 0x00205E92);
-    c.eax = R32(c.esi + 0x254u);
-    W32(c.esi + 0x250u, c.eax);
-    if (R32(c.eax + 0x8u) != c.ebx) {
-        c.edx = R32(c.esi);
-        Push(c, c.ecx);
-        c.ecx = R32(c.edx + 0x224u);
-        c.eax = c.esp;
-        W32(c.eax, c.ecx);
-        c.edx = R32(c.esi + 0x254u);
-        CallAt(c, R32(c.edx + 0x8u), 0x00205EB9);
-        c.esp = c.esp + 0x4u;
-        W32(c.esi + 0x24Cu, c.eax);
-    }
-    c.edi = R32(c.esi);
-    CallAt(c, 0x0025B4D0, 0x00205EC9);
-loc_00205EC9:
-    c.eax = R32(c.esi + 0x254u);
-    c.ecx = R32(c.esi + 0x27Cu);
-    c.edi = Pop(c);
-    W32(c.esi + 0x254u, c.ebx);
-    W32(c.esi + 0x27Cu, c.ebx);
-    W32(c.esi + 0x270u, c.eax);
-    W32(c.esi + 0x274u, c.ecx);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
-
-// Actor_MeleeAttack (0020FD20): the actor's melee: the fire origin and the eye, the direction to the target and the
-// melee trace (in: EAX, EBX)
-void Actor_MeleeAttack(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.esp = c.esp - 0x4Cu;
-    Push(c, c.ebp);
-    Push(c, c.edi);
-    c.edi = c.eax;
-    c.eax = R32(0x98540Cu);
-    ua = R32(c.edi + 0xE8u); ub = c.eax;
-    c.ebp = R32(c.edi);
-    if (ua == ub) goto loc_0020FE15;
-    c.ecx = R32(0x95F4D8u);
-    Push(c, c.ebx);
-    Push(c, c.esi);
-    c.esi = R32(0x95F4D4u);
-    W32(c.edi + 0xE8u, c.eax);
-    c.eax = 0u;
-    if (int32_t(c.esi) < 0) goto loc_0020FD6D;
-    c.edx = R32(c.edi + 0xF0u);
-    c.ebx = c.ebx;
-loc_0020FD60:
-    c.ebx = R32(c.ecx + c.eax * 4);
-    if (c.edx == R32(c.ebx + 0x4u)) goto loc_0020FD6F;
-    c.eax = c.eax + 1u;
-    if (int32_t(c.eax) <= int32_t(c.esi)) goto loc_0020FD60;
-loc_0020FD6D:
-    SetLow8(c.eax, 0u);
-loc_0020FD6F:
-    c.ebx = (c.eax & 0xFF);
-    c.eax = R32(c.ecx + c.ebx * 4);
-    W32(c.esp + 0x58u, c.eax);
-    c.esi = c.esp + 0x1Cu;
-    c.eax = c.edi;
-    CallAt(c, 0x002076E0, 0x0020FD84);
-    CallAt(c, 0x002061B0, 0x0020FD89);
-    LoadSS(c, 0, R32(c.edi + 0x1B4u));
-    c.ecx = R32(c.edi + 0x4u);
-    c.eax = R32(c.ecx + 0x3Cu);
-    ua = c.eax;
-    W32(c.esp + 0x40u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.edi + 0x1B8u));
-    W32(c.esp + 0x44u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.edi + 0x1BCu));
-    W32(c.esp + 0x48u, c.xmm[0].u[0]);
-    if (ua != 0) {
-        c.ecx = c.esp + 0x10u;
-        CallAt(c, 0x002066E0, 0x0020FDC6);
-        LoadSS(c, 0, R32(c.esp + 0x10u));
-        c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0x40u);
-        W32(c.esp + 0x1Cu, c.xmm[0].u[0]);
-        LoadSS(c, 0, R32(c.esp + 0x14u));
-        c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0x44u);
-        W32(c.esp + 0x20u, c.xmm[0].u[0]);
-        LoadSS(c, 0, R32(c.esp + 0x18u));
-        c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0x48u);
-        W32(c.esp + 0x24u, c.xmm[0].u[0]);
-        CallAt(c, 0x00297770, 0x0020FE01);
-    }
-    W8(c.ebp + 0x3u, uint8_t((c.ebx & 0xFF)));
-    c.edx = R32(c.edi);
-    Push(c, c.edx);
-    c.eax = c.esp + 0x20u;
-    CallAt(c, 0x00265C10, 0x0020FE10);
-    c.esp = c.esp + 0x4u;
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-loc_0020FE15:
-    c.edi = Pop(c);
-    c.ebp = Pop(c);
-    c.esp = c.esp + 0x4Cu;
-    return Ret(c);
-}
-
-// Path_StartAwayFromGrenadeInsidePlanes (00218EE0): the A* search away from a grenade inside the boundary planes,
-// from each start node in turn (in: EAX, EDX, ECX, EDI)
-void Path_StartAwayFromGrenadeInsidePlanes(X86Context& c) {
-    uint32_t ua = 0;
-    c.esp = c.esp - 0x28u;
-    LoadSS(c, 0, R32(0x83EB34u));
-    W32(c.esp + 0x14u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax));
-    W32(c.esp, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0x4u));
-    W32(c.esp + 0x4u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x3Cu));
-    c.xmm[1] = c.xmm[0];
-    c.eax = 0u;
-    ua = c.edx;
-    Push(c, c.esi);
-    c.esi = R32(c.esp + 0x38u);
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    W32(c.esp + 0x1Cu, 0x0u);
-    W32(c.esp + 0xCu, c.xmm[0].u[0]);
-    W32(c.esp + 0x10u, c.xmm[1].u[0]);
-    W32(c.esp + 0x20u, c.edx);
-    W32(c.esp + 0x24u, c.ecx);
-    W32(c.esp + 0x28u, c.edi);
-    if (int32_t(ua) <= 0) goto loc_00218F64;
-    c.ecx = c.ecx;
-loc_00218F40:
-    LoadSS(c, 0, R32(c.ecx + c.eax * 8 + 0x4u));
-    LoadSS(c, 1, R32(c.ecx + c.eax * 8));
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esi + 0x48u);
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esi + 0x44u);
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    if (c.xmm[0].f[0] > F(c.edi + c.eax * 4)) goto loc_00218F91;
-    c.eax = c.eax + 1u;
-    if (int32_t(c.eax) < int32_t(c.edx)) goto loc_00218F40;
-loc_00218F64:
-    c.ecx = R32(c.esp + 0x44u);
-    c.edx = R32(c.esp + 0x3Cu);
-    c.eax = c.esp + 0x4u;
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 0x38u);
-    Push(c, c.ecx);
-    c.ecx = R32(c.esp + 0x38u);
-    Push(c, 0x0u);
-    Push(c, 0x0u);
-    Push(c, c.esi);
-    Push(c, c.edx);
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    CallAt(c, 0x00217A30, 0x00218F87);
-    c.esp = c.esp + 0x20u;
-    c.esi = Pop(c);
-    c.esp = c.esp + 0x28u;
-    return Ret(c, 0x18);
-loc_00218F91:
-    c.eax = 0u;
-    c.esi = Pop(c);
-    c.esp = c.esp + 0x28u;
-    return Ret(c, 0x18);
-}
 
 // Path_RouteBetweenInsidePlanes (00219180): the A* search between two nodes inside the boundary planes, from each
 // start node in turn (in: EDX, EDI, ECX, ESI)
@@ -10921,66 +8534,6 @@ loc_0021AF13:
     c.edi = Pop(c);
     c.eax = 0u;
     c.esi = Pop(c);
-    return Ret(c);
-}
-
-// Actor_Exposed_ReacquirePathTrim (0021F920): exposed state: combat when it can, else the path trimmed from the eye
-// and walked or run (in: EDI)
-void Actor_Exposed_ReacquirePathTrim(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.eax = c.edi;
-    CallAt(c, 0x0021E7C0, 0x0021F927);
-    if ((c.eax & 0xFF) != 0) goto loc_0021F9C9;
-    Push(c, c.esi);
-    c.esi = c.edi;
-    CallAt(c, 0x0020D110, 0x0021F937);
-    if (c.eax != 0) goto loc_0021F9C8;
-    if (int16_t(uint32_t(R16(c.edi + 0x740u))) <= int16_t((c.eax & 0xFFFF))) goto loc_0021F9AE;
-    Push(c, c.eax);
-    c.eax = c.edi;
-    W32(c.edi + 0x12Cu, 0x4u);
-    CallAt(c, 0x00214C80, 0x0021F95A);
-    ua = c.eax; ub = 0x0u;
-    c.eax = c.eax - 0x0u;
-    if (ua == ub) goto loc_0021F9A0;
-    c.eax = c.eax - 1u;
-    if (c.eax == 0) goto loc_0021F992;
-    c.eax = c.eax - 1u;
-    if (c.eax != 0) goto loc_0021F971;
-    Push(c, 0x987BB8u);
-    c.eax = c.edi;
-    CallAt(c, 0x00201A80, 0x0021F971);
-loc_0021F971:
-    W32(c.edi + 0x28u, 0xD3u);
-    c.eax = R32(0x98540Cu);
-    c.eax = c.eax + 1u;
-    W32(c.edi + 0x2Cu, c.eax);
-    c.ecx = R32(0x98540Cu);
-    c.ecx = c.ecx + 0x1F5u;
-    W32(c.edi + 0x34u, c.ecx);
-    c.esi = Pop(c);
-    return Ret(c);
-loc_0021F992:
-    c.esi = 0x987BB8u;
-    c.eax = c.edi;
-    CallAt(c, 0x00203DE0, 0x0021F99E);
-    goto loc_0021F971;
-loc_0021F9A0:
-    Push(c, 0x987BB8u);
-    c.eax = c.edi;
-    CallAt(c, 0x00201A10, 0x0021F9AC);
-    goto loc_0021F971;
-loc_0021F9AE:
-    W32(c.edi + 0x28u, R32(c.edi + 0x28u) + 1u);
-    c.edx = R32(0x98540Cu);
-    c.edx = c.edx + 1u;
-    W32(c.edi + 0x2Cu, c.edx);
-    c.eax = R32(0x98540Cu);
-    c.eax = c.eax + 0x1F5u;
-    W32(c.edi + 0x34u, c.eax);
-loc_0021F9C8:
-    c.esi = Pop(c);
-loc_0021F9C9:
     return Ret(c);
 }
 
@@ -11540,34 +9093,6 @@ loc_002C5FED:
     return Ret(c);
 }
 
-// PathNode_ResolveAllAnimScripts (002C5FF0): every path node's anim script names resolved (in: EDI)
-void PathNode_ResolveAllAnimScripts(X86Context& c) {
-    c.eax = R32(c.edi + 0x194u);
-    if (c.eax == 0) goto loc_002C6029;
-    c.ecx = R32(c.eax + 0xCu);
-    Push(c, c.esi);
-    c.esi = 0u;
-    if (int32_t(c.ecx) <= 0) goto loc_002C6028;
-    Push(c, c.ebx);
-    c.ebx = c.edi + 0x8u;
-loc_002C6008:
-    if (R32(c.ebx) != 0x0u) {
-        c.ecx = c.esi;
-        c.eax = c.edi;
-        CallAt(c, 0x002C0950, 0x002C6016);
-    }
-    c.eax = R32(c.edi + 0x194u);
-    c.ecx = R32(c.eax + 0xCu);
-    c.esi = c.esi + 1u;
-    c.ebx = c.ebx + 0x4u;
-    if (int32_t(c.esi) < int32_t(c.ecx)) goto loc_002C6008;
-    c.ebx = Pop(c);
-loc_002C6028:
-    c.esi = Pop(c);
-loc_002C6029:
-    return Ret(c);
-}
-
 // Path_DisconnectAllEntities (002E9120): the paths through every entity cut
 void Path_DisconnectAllEntities(X86Context& c) {
     Push(c, c.esi);
@@ -11597,14 +9122,8 @@ loc_002E9161:
 }  // namespace
 }  // namespace
 
-DECOMP_FUNC(00204930) { decomp::Actor_Pain(ctx); }
-DECOMP_FUNC(00205B20) { decomp::BadPlace_Alloc(ctx); }
-DECOMP_FUNC(00205DD0) { decomp::Actor_UpdateAnimScript(ctx); }
-DECOMP_FUNC(0020FD20) { decomp::Actor_MeleeAttack(ctx); }
-DECOMP_FUNC(00218EE0) { decomp::Path_StartAwayFromGrenadeInsidePlanes(ctx); }
 DECOMP_FUNC(00219180) { decomp::Path_RouteBetweenInsidePlanes(ctx); }
 DECOMP_FUNC(0021AE00) { decomp::Actor_Grenade_Flee(ctx); }
-DECOMP_FUNC(0021F920) { decomp::Actor_Exposed_ReacquirePathTrim(ctx); }
 DECOMP_FUNC(002B0600) { decomp::PathNode_ReleaseClaimsBy(ctx); }
 DECOMP_FUNC(002B0760) { decomp::PathNode_First(ctx); }
 DECOMP_FUNC(002B07E0) { decomp::PathNode_FindSortedIndex(ctx); }
@@ -11616,7 +9135,6 @@ DECOMP_FUNC(002B99F0) { decomp::PathNode_ParseAllScriptKeys(ctx); }
 DECOMP_FUNC(002C08C0) { decomp::PathNode_FindLinkTo(ctx); }
 DECOMP_FUNC(002C0950) { decomp::PathNode_ResolveAnimScripts(ctx); }
 DECOMP_FUNC(002C5EF0) { decomp::Path_ConnectPathsForEntity(ctx); }
-DECOMP_FUNC(002C5FF0) { decomp::PathNode_ResolveAllAnimScripts(ctx); }
 DECOMP_FUNC(002E9120) { decomp::Path_DisconnectAllEntities(ctx); }
 
 // ---- from g_mid_small4.cpp ----
@@ -11633,243 +9151,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-
-// Actor_Free (00206360): an actor freed: its claims, path, anims, turret and sentient released and its slot cleared
-// (in: EAX)
-void Actor_Free(X86Context& c) {
-    Push(c, c.ebx);
-    Push(c, c.esi);
-    c.esi = c.eax;
-    c.ebx = R32(c.esi);
-    Push(c, c.edi);
-    CallAt(c, 0x00205EF0, 0x0020636C);
-    c.edi = c.esi;
-    CallAt(c, 0x00202C40, 0x00206373);
-    c.eax = R32(c.esi + 0x1310u);
-    c.edi = 0u;
-    if (c.eax == c.edi) goto loc_002063A0;
-    if (R32(c.eax + 0x378u) != c.ebx) goto loc_002063A0;
-    if ((uint32_t(R8(c.eax + 0xD4u)) & 0x1u) == 0) goto loc_002063A0;
-    Push(c, c.edi);
-    Push(c, c.eax);
-    CallAt(c, 0x002BE420, 0x00206397);
-    c.esp = c.esp + 0x8u;
-    W32(c.esi + 0x1310u, c.edi);
-loc_002063A0:
-    c.edx = R32(c.ebx + 0x224u);
-    c.ecx = 0x985384u;
-    Push(c, c.ebp);
-    c.esp = c.esp;
-loc_002063B0:
-    c.eax = R32(c.ecx);
-    if (c.eax == c.edi) goto loc_002063FC;
-    if (int32_t(R32(c.eax + 0x1360u)) < int32_t(c.edi)) goto loc_002063FC;
-    if (R32(c.eax + 0x74Cu) == c.edx) {
-        W32(c.eax + 0x74Cu, c.edi);
-    }
-    if (R32(c.eax + 0x39Cu) == c.edx) {
-        W32(c.eax + 0x39Cu, c.edi);
-    }
-    if (R32(c.eax + 0x1390u) == c.ebx) {
-        W32(c.eax + 0x1390u, c.edi);
-    }
-    if (R32(c.eax + 0x7C8u) != c.esi) goto loc_002063FC;
-    W32(c.eax + 0x7C8u, c.edi);
-    W32(c.eax + 0x7CCu, c.edi);
-loc_002063FC:
-    c.ecx = c.ecx + 0x4u;
-    if (int32_t(c.ecx) < int32_t(0x985404u)) goto loc_002063B0;
-    c.eax = R32(c.esi + 0x4u);
-    Push(c, c.eax);
-    CallAt(c, 0x00200B50, 0x00206410);
-    W32(c.ebx + 0x240u, c.edi);
-    c.ebp = R32(c.esi + 0x4u);
-    c.edx = R32(c.ebp);
-    CallAt(c, 0x002B7780, 0x00206421);
-    Push(c, c.ebp);
-    CallAt(c, 0x00200B50, 0x00206427);
-    c.ecx = R32(c.ebp);
-    c.esp = c.esp + 0x8u;
-    W32(c.ecx + 0x244u, c.edi);
-    c.ebx = 0x82FDC4u;
-loc_00206438:
-    if (R32(c.ebx) == 0x10u) {
-        c.edi = R32(c.ebx - 0x4u);
-        c.ecx = R32(c.edi + c.ebp * 1);
-        c.edi = c.edi + c.ebp;
-        if (c.ecx != 0) {
-            CallAt(c, 0x0011D5B0, 0x0020644E);
-            W32(c.edi, 0x0u);
-        }
-        c.edi = 0u;
-    }
-    c.eax = R32(c.ebx + 0x8u);
-    c.ebx = c.ebx + 0x8u;
-    if (c.eax != c.edi) goto loc_00206438;
-    c.eax = R32(0x95F420u);
-    c.eax = c.eax - 1u;
-    W32(c.ebp + 0x5Cu, c.eax);
-    W32(0x95F420u, c.eax);
-    W32(c.esi + 0x4u, c.edi);
-    c.ebx = 0x82FB74u;
-    c.ebp = Pop(c);
-loc_00206477:
-    if (R32(c.ebx) == 0x10u) {
-        c.edi = R32(c.ebx - 0x4u);
-        c.ecx = R32(c.edi + c.esi * 1);
-        c.edi = c.edi + c.esi;
-        if (c.ecx != 0) {
-            CallAt(c, 0x0011D5B0, 0x0020648D);
-            W32(c.edi, 0x0u);
-        }
-        c.edi = 0u;
-    }
-    c.eax = R32(c.ebx + 0x8u);
-    c.ebx = c.ebx + 0x8u;
-    if (c.eax != c.edi) goto loc_00206477;
-    c.ecx = c.esi + 0x138Cu;
-    CallAt(c, 0x0011D640, 0x002064AA);
-    c.ecx = c.esi + 0x1388u;
-    CallAt(c, 0x0011D640, 0x002064B5);
-    c.ecx = c.esi + 0x1384u;
-    CallAt(c, 0x0011D640, 0x002064C0);
-    c.ecx = c.esi + 0x1320u;
-    CallAt(c, 0x0011D640, 0x002064CB);
-    c.ecx = c.esi + 0xF8u;
-    CallAt(c, 0x0011D640, 0x002064D6);
-    c.ecx = c.esi + 0xECu;
-    CallAt(c, 0x0011D640, 0x002064E1);
-    c.ecx = c.esi + 0xC8u;
-    CallAt(c, 0x0011D640, 0x002064EC);
-    c.eax = R32(0x95F44Cu);
-    c.edx = uint32_t(int32_t(int16_t(uint32_t(R16(c.esi + 0x1382u)))));
-    c.ecx = R32(0x95F638u);
-    c.eax = c.eax - 1u;
-    W32(c.esi + 0x1360u, c.eax);
-    W32(0x95F44Cu, c.eax);
-    W32(c.edx * 4 + 0x985384u, c.edi);
-    c.eax = R32(c.esi);
-    c.eax = R32(c.eax + 0x220u);
-    if (c.eax == 0xFFFFFFFFu) {
-        c.eax = R32(c.ecx + 0x34u);
-        if (c.eax == 0xFFFFFFFFu) goto loc_00206543;
-    }
-    if (int32_t(c.eax) < int32_t(c.edi)) goto loc_00206535;
-    if (int32_t(c.eax) >= int32_t(0x63u)) goto loc_00206535;
-    c.eax = R32(c.ecx + c.eax * 4 + 0x38u);
-    goto loc_00206537;
-loc_00206535:
-    c.eax = 0u;
-loc_00206537:
-    Push(c, c.esi);
-    c.ecx = c.eax;
-    CallAt(c, 0x0028BFC0, 0x0020653F);
-    if ((c.eax & 0xFF) != 0) goto loc_0020654C;
-loc_00206543:
-    Push(c, c.esi);
-    CallAt(c, 0x000428D0, 0x00206549);
-    c.esp = c.esp + 0x4u;
-loc_0020654C:
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
-
-// Sentient_CachedNearestNode (002095C0): the sentient's nearest path node, found again only when it has moved or the
-// cache is old (in: EDI, EAX)
-void Sentient_CachedNearestNode(X86Context& c) {
-    uint32_t ua = 0;
-    SetLow8(c.eax, uint32_t(R8(c.edi + 0x5Au)));
-    c.esp = c.esp - 0x210u;
-    ua = (c.eax & 0xFF);
-    Push(c, c.ebx);
-    c.ebx = R32(c.esp + 0x224u);
-    Push(c, c.esi);
-    if (ua == 0) goto loc_002095F6;
-    c.esi = c.edi + 0x58u;
-    c.eax = c.esi;
-    CallAt(c, 0x00014480, 0x002095E0);
-    if ((c.eax & 0xFF) == 0) goto loc_002095F6;
-    c.eax = c.esi;
-    CallAt(c, 0x002B9F90, 0x002095EB);
-    if (uint32_t(R16(c.eax + 0x24u)) != 0x0u) goto loc_002096AA;
-loc_002095F6:
-    c.eax = R32(c.edi);
-    LoadSS(c, 0, R32(c.eax + 0x140u));
-    c.ecx = R32(c.esp + 0x230u);
-    ua = c.ecx;
-    W32(c.esp + 0xCu, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0x144u));
-    W32(c.esp + 0x10u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.eax + 0x148u));
-    W32(c.esp + 0x14u, c.xmm[0].u[0]);
-    c.eax = 0xFFFFFFFEu;
-    if (ua != 0) {
-        c.eax = 0xFFFEFFFEu;
-    }
-    c.edx = R32(c.esp + 0x224u);
-    c.ecx = c.esp + 0x8u;
-    Push(c, c.ecx);
-    c.ecx = R32(c.esp + 0x224u);
-    Push(c, c.edx);
-    c.edx = R32(c.esp + 0x224u);
-    Push(c, c.ecx);
-    c.ecx = R32(c.esp + 0x238u);
-    Push(c, c.edx);
-    Push(c, c.ecx);
-    c.edx = c.esp + 0x2Cu;
-    Push(c, c.edx);
-    c.ecx = 0x40u;
-    c.esi = c.esp + 0x24u;
-    W32(0x8DB4A0u, c.ebx);
-    CallAt(c, 0x002EA820, 0x00209675);
-    c.esp = c.esp + 0x18u;
-    ua = c.eax;
-    W32(0x8DB4A0u, c.ebx);
-    SetLow8(c.ecx, 0x1u);
-    if (ua != 0) {
-        SetLow16(c.eax, uint32_t(R16(c.eax)));
-        W16(c.edi + 0x58u, uint16_t((c.eax & 0xFFFF)));
-        W8(c.edi + 0x5Bu, uint8_t(0x0u));
-        goto loc_002096A7;
-    }
-    c.eax = R32(c.esp + 0x8u);
-    if (c.eax != 0) {
-        c.edx = R32(c.esp + 0x18u);
-        SetLow16(c.eax, uint32_t(R16(c.edx)));
-        W16(c.edi + 0x58u, uint16_t((c.eax & 0xFFFF)));
-    }
-    W8(c.edi + 0x5Bu, uint8_t((c.ecx & 0xFF)));
-loc_002096A7:
-    W8(c.edi + 0x5Au, uint8_t((c.ecx & 0xFF)));
-loc_002096AA:
-    SetLow16(c.eax, uint32_t(R16(c.edi + 0x58u)));
-    ua = (c.eax & 0xFFFF);
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-    if (ua == 0) goto loc_002096D6;
-    if ((c.eax & 0xFFFF) == 0xFFFFu) goto loc_002096D6;
-    c.edx = R32(0x95F4F4u);
-    c.ecx = 0u;
-    SetLow16(c.ecx, (c.eax & 0xFFFF));
-    SetLow16(c.ecx, (c.ecx & 0xFFFF) >> 9u);
-    c.ecx = c.ecx - 1u;
-    c.ecx = (c.ecx & 0xFFFF);
-    c.ecx = R32(c.edx + c.ecx * 4 + 0x8u);
-    if (c.ecx != 0) goto loc_002096E1;
-loc_002096D6:
-    c.eax = 0u;
-    c.esp = c.esp + 0x210u;
-    return Ret(c, 0x18);
-loc_002096E1:
-    c.edx = R32(c.ecx + 0x10u);
-    c.eax = c.eax & 0x1FFu;
-    c.eax = c.eax << 7u;
-    c.eax = c.eax + c.edx;
-    c.esp = c.esp + 0x210u;
-    return Ret(c, 0x18);
-}
 
 // Actor_CanSeePointFromBounds (00209FC0): whether the actor sees a point from the corners of its bounds (in: EAX,
 // EBX)
@@ -12199,143 +9480,6 @@ loc_00210BE4:
     c.ebx = Pop(c);
     c.esp = c.esp + 0x18u;
     return Ret(c);
-}
-
-// Actor_CheckGrenadeThrow (002117C0): whether the actor throws a grenade at its enemy now
-void Actor_CheckGrenadeThrow(X86Context& c) {
-    c.esp = c.esp - 0x18u;
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0x20u);
-    c.eax = R32(c.ebp + 0x4u);
-    c.ecx = R32(c.eax + 0x3Cu);
-    if (c.ecx == 0) goto loc_002117F0;
-    c.xmm[0] = X86Xmm{};
-    if (c.xmm[0].f[0] >= F(0x94D450u)) goto loc_002117F0;
-    c.eax = R32(c.ebp + 0x1310u);
-    if (c.eax == 0) goto loc_00211802;
-    c.eax = R32(c.esp + 0x38u);
-    if (c.eax != 0) goto loc_00211802;
-loc_002117F0:
-    c.ecx = c.esp + 0x2Cu;
-    CallAt(c, 0x0011D640, 0x002117F9);
-    c.eax = 0u;
-    c.ebp = Pop(c);
-    c.esp = c.esp + 0x18u;
-    return Ret(c, 0x1C);
-loc_00211802:
-    c.eax = R32(c.ecx);
-    LoadSS(c, 0, R32(c.eax + 0x140u));
-    LoadSS(c, 1, R32(c.eax + 0x144u));
-    LoadSS(c, 2, R32(c.eax + 0x148u));
-    Push(c, c.ebx);
-    c.eax = c.esp + 0x14u;
-    CallAt(c, 0x001FDFD0, 0x00211826);
-    LoadSS(c, 3, R32(c.esp + 0x14u));
-    c.ecx = R32(c.ebp + 0x131Cu);
-    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[0].f[0];
-    LoadSS(c, 0, R32(c.esp + 0x18u));
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-    W32(c.esp + 0xCu, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x1Cu));
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];
-    Push(c, c.ebp);
-    c.ebx = c.esp + 0xCu;
-    W32(c.esp + 0xCu, c.xmm[3].u[0]);
-    W32(c.esp + 0x14u, c.xmm[0].u[0]);
-    CallAt(c, 0x001FF030, 0x00211866);
-    if (c.eax == 0) {
-        c.ecx = c.esp + 0x30u;
-        CallAt(c, 0x0011D640, 0x00211873);
-        c.ebx = Pop(c);
-        c.eax = 0u;
-        c.ebp = Pop(c);
-        c.esp = c.esp + 0x18u;
-        return Ret(c, 0x1C);
-    }
-    c.edx = R32(c.esp + 0x28u);
-    c.ebx = R32(c.esp + 0x2Cu);
-    Push(c, c.esi);
-    c.esi = R32(c.esp + 0x38u);
-    Push(c, c.edi);
-    c.ecx = c.esp + 0x1Cu;
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    c.edi = c.esp + 0x18u;
-    CallAt(c, 0x001FF110, 0x0021189A);
-    c.eax = c.esp + 0x38u;
-    Push(c, 0x984B90u);
-    Push(c, c.eax);
-    CallAt(c, 0x0011D820, 0x002118A9);
-    c.esp = c.esp + 0x8u;
-    if ((c.eax & 0xFF) != 0) {
-        c.ecx = R32(c.esp + 0x40u);
-        Push(c, c.ebp);
-        c.edx = c.esp + 0x20u;
-        c.eax = c.esi;
-        CallAt(c, 0x0020FB40, 0x002118C0);
-        goto loc_002118EC;
-    }
-    c.ecx = c.esp + 0x38u;
-    Push(c, 0x984B94u);
-    Push(c, c.ecx);
-    CallAt(c, 0x0011D820, 0x002118D1);
-    c.esp = c.esp + 0x8u;
-    if ((c.eax & 0xFF) == 0) goto loc_0021191C;
-    c.edx = R32(c.esp + 0x40u);
-    Push(c, c.ebp);
-    c.esi = 0u;
-loc_002118DF:
-    c.eax = R32(c.esp + 0x40u);
-    c.ecx = c.esp + 0x20u;
-    CallAt(c, 0x0020FC20, 0x002118EC);
-loc_002118EC:
-    c.esi = c.eax;
-    if (c.esi != 0) goto loc_00211907;
-loc_002118F2:
-    c.eax = R32(c.esp + 0x40u);
-    c.esi = R32(c.esp + 0x3Cu);
-    Push(c, c.eax);
-    Push(c, c.ebp);
-    c.edi = c.esp + 0x24u;
-    CallAt(c, 0x0020F860, 0x00211905);
-    c.esi = c.eax;
-loc_00211907:
-    c.ecx = c.esp + 0x38u;
-    CallAt(c, 0x0011D640, 0x00211910);
-    c.edi = Pop(c);
-    c.eax = c.esi;
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-    c.ebp = Pop(c);
-    c.esp = c.esp + 0x18u;
-    return Ret(c, 0x1C);
-loc_0021191C:
-    c.edx = c.esp + 0x38u;
-    Push(c, 0x984B88u);
-    Push(c, c.edx);
-    CallAt(c, 0x0011D820, 0x0021192B);
-    c.esp = c.esp + 0x8u;
-    if ((c.eax & 0xFF) != 0) {
-        c.edx = R32(c.esp + 0x40u);
-        Push(c, c.ebp);
-        c.esi = 0x1u;
-        goto loc_002118DF;
-    }
-    c.eax = R32(c.esp + 0x38u);
-    if (c.eax != 0) {
-        c.eax = c.eax + 0x6u;
-        Push(c, c.eax);
-        Push(c, 0x83D068u);
-        CallAt(c, 0x002A93D0, 0x00211954);
-        c.esp = c.esp + 0x8u;
-        goto loc_002118F2;
-    }
-    c.eax = 0u;
-    Push(c, c.eax);
-    Push(c, 0x83D068u);
-    CallAt(c, 0x002A93D0, 0x00211966);
-    c.esp = c.esp + 0x8u;
-    goto loc_002118F2;
 }
 
 // Actor_BecomeCorpse (002133A0): the dead actor turned into a corpse entity (in: EAX)
@@ -13137,136 +10281,6 @@ loc_0021A16A:
     return Ret(c, 0x14);
 }
 
-// Actor_Grenade_TakeCover (0021AC70): grenade reaction: run to cover from the grenade (in: ECX, EDI, EAX)
-void Actor_Grenade_TakeCover(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, c.ecx);
-    Push(c, c.ebx);
-    c.ebx = 0u;
-    ua = uint32_t(R16(c.edi + 0x740u)); ub = (c.ebx & 0xFFFF);
-    Push(c, c.esi);
-    if (int16_t(ua) > int16_t(ub)) goto loc_0021AD6D;
-    c.edx = R32(c.edi + 0x4u);
-    SetLow16(c.eax, uint32_t(R16(c.edx + 0x48u)));
-    if ((c.eax & 0xFFFF) != (c.ebx & 0xFFFF)) {
-        if ((c.eax & 0xFFFF) != 0xFFFFu) goto loc_0021AC98;
-    }
-    c.eax = 0u;
-    goto loc_0021ACC4;
-loc_0021AC98:
-    c.esi = R32(0x95F4F4u);
-    c.ecx = 0u;
-    SetLow16(c.ecx, (c.eax & 0xFFFF));
-    SetLow16(c.ecx, (c.ecx & 0xFFFF) >> 9u);
-    c.ecx = c.ecx - 1u;
-    c.ecx = (c.ecx & 0xFFFF);
-    c.ecx = R32(c.esi + c.ecx * 4 + 0x8u);
-    if (c.ecx == c.ebx) {
-        c.eax = 0u;
-        goto loc_0021ACC4;
-    }
-    c.esi = R32(c.ecx + 0x10u);
-    c.eax = c.eax & 0x1FFu;
-    c.eax = c.eax << 7u;
-    c.eax = c.eax + c.esi;
-loc_0021ACC4:
-    c.edx = R32(c.edx + 0x3Cu);
-    c.ecx = c.esp + 0x8u;
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    c.edx = c.edi;
-    CallAt(c, 0x002038B0, 0x0021ACD4);
-    if (c.eax != 0) {
-        c.eax = R32(c.esp + 0x8u);
-        W32(c.edi + 0x820u, c.eax);
-        goto loc_0021ACEA;
-    }
-    W32(c.edi + 0x820u, c.ebx);
-loc_0021ACEA:
-    if (R32(c.edi + 0x820u) == c.ebx) goto loc_0021AD32;
-    c.ecx = R32(c.edi);
-    c.ecx = c.ecx + 0x140u;
-    c.edx = c.edi;
-    CallAt(c, 0x0020C9C0, 0x0021AD01);
-    if (c.eax == 0) goto loc_0021AD32;
-    W32(c.edi + 0x28u, 0x25Cu);
-    c.ecx = R32(0x98540Cu);
-    c.ecx = c.ecx + 1u;
-    W32(c.edi + 0x2Cu, c.ecx);
-    c.edx = R32(0x98540Cu);
-    c.edx = c.edx + 0x1F5u;
-    c.eax = c.edi;
-    W32(c.edi + 0x34u, c.edx);
-    CallAt(c, 0x00204F80, 0x0021AD2C);
-    c.esi = Pop(c);
-    c.eax = 0u;
-    c.ebx = Pop(c);
-    c.ecx = Pop(c);
-    return Ret(c);
-loc_0021AD32:
-    W32(c.edi + 0x28u, 0x25Au);
-    c.eax = R32(0x98540Cu);
-    c.eax = c.eax + 1u;
-    W32(c.edi + 0x2Cu, c.eax);
-    c.ecx = R32(0x98540Cu);
-    c.ecx = c.ecx + 0x1F5u;
-    c.esi = 0x987BC8u;
-    c.eax = c.edi;
-    W32(c.edi + 0x34u, c.ecx);
-    W32(c.edi + 0x12Cu, 0x1u);
-    CallAt(c, 0x00203DE0, 0x0021AD67);
-    c.esi = Pop(c);
-    c.eax = 0u;
-    c.ebx = Pop(c);
-    c.ecx = Pop(c);
-    return Ret(c);
-loc_0021AD6D:
-    Push(c, c.ebx);
-    c.eax = c.edi;
-    W32(c.edi + 0x12Cu, 0x4u);
-    W8(c.edi + 0x7DFu, uint8_t((c.ebx & 0xFF)));
-    W32(c.edi + 0x7C0u, c.ebx);
-    CallAt(c, 0x00214C80, 0x0021AD8B);
-    ua = c.eax; ub = c.ebx;
-    c.eax = c.eax - c.ebx;
-    if (ua == ub) goto loc_0021ADEE;
-    c.eax = c.eax - 1u;
-    if (c.eax == 0) goto loc_0021ADE0;
-    c.eax = c.eax - 1u;
-    if (c.eax != 0) goto loc_0021ADA1;
-    Push(c, 0x987BB8u);
-    c.eax = c.edi;
-    CallAt(c, 0x00201A80, 0x0021ADA1);
-loc_0021ADA1:
-    if (R32(c.edi + 0x1390u) == c.ebx) {
-        if (R32(c.edi + 0x7C8u) == c.ebx) goto loc_0021ADDA;
-    }
-    c.ebx = R32(c.edi);
-    c.esi = c.edi + 0x3C0u;
-    c.ebx = c.ebx + 0x140u;
-    CallAt(c, 0x001FEE70, 0x0021ADC4);
-    c.eax = 0u;
-    W16(c.esi + 0x380u, uint16_t((c.eax & 0xFFFF)));
-    W16(c.esi + 0x382u, uint16_t((c.eax & 0xFFFF)));
-    W32(c.edi + 0x7C4u, c.eax);
-loc_0021ADDA:
-    c.esi = Pop(c);
-    c.eax = 0u;
-    c.ebx = Pop(c);
-    c.ecx = Pop(c);
-    return Ret(c);
-loc_0021ADE0:
-    c.esi = 0x987BB8u;
-    c.eax = c.edi;
-    CallAt(c, 0x00203DE0, 0x0021ADEC);
-    goto loc_0021ADA1;
-loc_0021ADEE:
-    Push(c, 0x987BB8u);
-    c.eax = c.edi;
-    CallAt(c, 0x00201A10, 0x0021ADFA);
-    goto loc_0021ADA1;
-}
-
 // Actor_Exposed_MoveToGoalStart (0021B220): exposed state: start moving to the goal (in: EDI, EAX)
 void Actor_Exposed_MoveToGoalStart(X86Context& c) {
     uint32_t ua = 0, ub = 0;
@@ -13789,153 +10803,6 @@ loc_0021C807:
     return Ret(c);
 }
 
-// Actor_Grenade_ClaimBestCover (0021C810): the best cover node from a grenade claimed
-void Actor_Grenade_ClaimBestCover(X86Context& c) {
-    uint32_t ua = 0;
-    Push(c, c.ebx);
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0xCu);
-    c.eax = R32(c.ebp + 0x818u);
-    ua = c.eax;
-    Push(c, c.esi);
-    Push(c, c.edi);
-    if (ua == 0) goto loc_0021C995;
-loc_0021C826:
-    c.esi = R32(c.ebp + 0x818u);
-    c.esi = c.esi - 1u;
-    c.eax = c.esi;
-    W32(c.ebp + 0x818u, c.esi);
-    c.esi = R32(c.ebp + c.eax * 4 + 0x7F0u);
-    Push(c, c.ebp);
-    c.eax = c.esi;
-    CallAt(c, 0x0021B390, 0x0021C844);
-    if (c.eax != 0) goto loc_0021C99E;
-    c.ebx = R32(c.ebp + 0x4u);
-    SetLow16(c.eax, uint32_t(R16(c.esi)));
-    if ((c.eax & 0xFFFF) != uint32_t(R16(c.ebx + 0x48u))) goto loc_0021C95F;
-    if (uint32_t(R16(c.ebx + 0x48u)) == 0x0u) goto loc_0021C95F;
-    SetLow16(c.eax, uint32_t(R16(c.ebx + 0x48u)));
-    ua = (c.eax & 0xFFFF);
-    c.edi = R32(0x95F4F4u);
-    if (ua == 0) goto loc_0021C8E4;
-    if ((c.eax & 0xFFFF) == 0xFFFFu) goto loc_0021C8E4;
-    c.ecx = 0u;
-    SetLow16(c.ecx, (c.eax & 0xFFFF));
-    SetLow16(c.ecx, (c.ecx & 0xFFFF) >> 9u);
-    c.ecx = c.ecx - 1u;
-    c.ecx = (c.ecx & 0xFFFF);
-    c.ecx = R32(c.edi + c.ecx * 4 + 0x8u);
-    if (c.ecx == 0) goto loc_0021C8E4;
-    c.edx = R32(c.ecx + 0x10u);
-    c.eax = c.eax & 0x1FFu;
-    c.eax = c.eax << 7u;
-    c.eax = c.eax + c.edx;
-    ua = c.eax;
-    W32(c.esp + 0x14u, c.eax);
-    if (ua == 0) goto loc_0021C8E4;
-    SetLow16(c.eax, uint32_t(R16(c.ebx + 0x48u)));
-    if ((c.eax & 0xFFFF) != 0) {
-        if ((c.eax & 0xFFFF) != 0xFFFFu) goto loc_0021C8B7;
-    }
-    c.eax = 0u;
-    goto loc_0021C8DD;
-loc_0021C8B7:
-    c.edx = 0u;
-    SetLow16(c.edx, (c.eax & 0xFFFF));
-    SetLow16(c.edx, (c.edx & 0xFFFF) >> 9u);
-    c.edx = c.edx - 1u;
-    c.ecx = (c.edx & 0xFFFF);
-    c.ecx = R32(c.edi + c.ecx * 4 + 0x8u);
-    if (c.ecx == 0) {
-        c.eax = 0u;
-        goto loc_0021C8DD;
-    }
-    c.edx = R32(c.ecx + 0x10u);
-    c.eax = c.eax & 0x1FFu;
-    c.eax = c.eax << 7u;
-    c.eax = c.eax + c.edx;
-loc_0021C8DD:
-    c.edx = c.eax;
-    CallAt(c, 0x002BA1C0, 0x0021C8E4);
-loc_0021C8E4:
-    W16(c.ebx + 0x48u, uint16_t(0x0u));
-    SetLow16(c.eax, uint32_t(R16(c.ebx + 0x48u)));
-    if ((c.eax & 0xFFFF) == 0) goto loc_0021C95F;
-    if ((c.eax & 0xFFFF) == 0xFFFFu) goto loc_0021C95F;
-    c.ecx = 0u;
-    SetLow16(c.ecx, (c.eax & 0xFFFF));
-    SetLow16(c.ecx, (c.ecx & 0xFFFF) >> 9u);
-    c.ecx = c.ecx - 1u;
-    c.ecx = (c.ecx & 0xFFFF);
-    c.ecx = R32(c.edi + c.ecx * 4 + 0x8u);
-    if (c.ecx == 0) goto loc_0021C95F;
-    c.edx = R32(c.ecx + 0x10u);
-    c.eax = c.eax & 0x1FFu;
-    c.eax = c.eax << 7u;
-    c.eax = c.eax + c.edx;
-    ua = c.eax;
-    W32(c.esp + 0x14u, c.eax);
-    if (ua == 0) goto loc_0021C95F;
-    SetLow16(c.eax, uint32_t(R16(c.ebx + 0x48u)));
-    if ((c.eax & 0xFFFF) != 0) {
-        if ((c.eax & 0xFFFF) != 0xFFFFu) goto loc_0021C934;
-    }
-    c.ecx = 0u;
-    goto loc_0021C958;
-loc_0021C934:
-    c.edx = 0u;
-    SetLow16(c.edx, (c.eax & 0xFFFF));
-    SetLow16(c.edx, (c.edx & 0xFFFF) >> 9u);
-    c.edx = c.edx - 1u;
-    c.ecx = (c.edx & 0xFFFF);
-    c.ecx = R32(c.edi + c.ecx * 4 + 0x8u);
-    if (c.ecx == 0) goto loc_0021C958;
-    c.edx = R32(c.ecx + 0x10u);
-    c.eax = c.eax & 0x1FFu;
-    c.eax = c.eax << 7u;
-    c.eax = c.eax + c.edx;
-    c.ecx = c.eax;
-loc_0021C958:
-    c.eax = c.ebx;
-    CallAt(c, 0x002BA360, 0x0021C95F);
-loc_0021C95F:
-    c.eax = R32(c.ebp + 0x4u);
-    if (R32(c.esi + 0x4u) != c.eax) {
-        c.edx = R32(c.eax + 0x4u);
-        c.ecx = R32(0x98540Cu);
-        if (int32_t(c.ecx) <= int32_t(R32(c.esi + c.edx * 4 + 0x8u))) goto loc_0021C987;
-        if (int32_t(c.ecx) <= int32_t(R32(c.esi + 0x8u))) goto loc_0021C987;
-    }
-    c.eax = R32(c.eax + 0x4u);
-    Push(c, c.eax);
-    CallAt(c, 0x002BA0D0, 0x0021C984);
-    c.esp = c.esp + 0x4u;
-loc_0021C987:
-    c.eax = R32(c.ebp + 0x818u);
-    if (c.eax != 0) goto loc_0021C826;
-loc_0021C995:
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    c.eax = 0u;
-    c.ebx = Pop(c);
-    return Ret(c, 0x4);
-loc_0021C99E:
-    c.edx = R32(c.ebp + 0x4u);
-    c.ecx = 0u;
-    SetLow16(c.ecx, uint32_t(R16(c.esi)));
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    CallAt(c, 0x00200960, 0x0021C9AD);
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    W32(c.ebp + 0x818u, 0x0u);
-    c.ebp = Pop(c);
-    c.eax = 0x1u;
-    c.ebx = Pop(c);
-    return Ret(c, 0x4);
-}
-
 // Actor_FindNearbyCoverNode (0021C9D0): a cover node near the actor (in: ECX, EAX)
 void Actor_FindNearbyCoverNode(X86Context& c) {
     uint32_t ua = 0, ub = 0;
@@ -14038,107 +10905,6 @@ loc_0021CA38:
     CallAt(c, 0x002BA0D0, 0x0021CB26);
     c.esp = c.esp + 0x4u;
 loc_0021CB29:
-    c.esi = Pop(c);
-    c.eax = 0u;
-    c.ebx = Pop(c);
-    c.ecx = Pop(c);
-    return Ret(c);
-}
-
-// Actor_Cover_FindBetterCover (0021D590): a better cover node than the actor's (in: ECX, EAX)
-void Actor_Cover_FindBetterCover(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    Push(c, c.ecx);
-    Push(c, c.ebx);
-    c.ebx = c.eax;
-    c.ecx = R32(c.ebx + 0x4u);
-    SetLow16(c.eax, uint32_t(R16(c.ecx + 0x48u)));
-    ua = (c.eax & 0xFFFF);
-    Push(c, c.esi);
-    if (ua == 0) goto loc_0021D6CD;
-    if ((c.eax & 0xFFFF) == 0xFFFFu) goto loc_0021D6CD;
-    c.esi = R32(0x95F4F4u);
-    c.edx = 0u;
-    SetLow16(c.edx, (c.eax & 0xFFFF));
-    SetLow16(c.edx, (c.edx & 0xFFFF) >> 9u);
-    c.edx = c.edx - 1u;
-    c.edx = (c.edx & 0xFFFF);
-    c.edx = R32(c.esi + c.edx * 4 + 0x8u);
-    if (c.edx == 0) goto loc_0021D6CD;
-    c.esi = R32(c.edx + 0x10u);
-    c.eax = c.eax & 0x1FFu;
-    c.eax = c.eax << 7u;
-    c.eax = c.eax + c.esi;
-    ua = c.eax;
-    W32(c.esp + 0x8u, c.eax);
-    if (ua == 0) goto loc_0021D6CD;
-    c.eax = R32(c.ebx + 0x8u);
-    if (R32(c.ebx + 0xA4u) != c.eax) goto loc_0021D6CD;
-    if (c.eax != 0x1u) goto loc_0021D6CD;
-    c.eax = R32(c.ecx + 0x3Cu);
-    if (c.eax == 0) goto loc_0021D6CD;
-    c.eax = R32(c.ecx + 0x18u);
-    Push(c, c.edi);
-    SetLow16(c.edi, uint32_t(R16(c.ecx + 0x48u)));
-    Push(c, 0x201640u);
-    Push(c, 0x201F60u);
-    Push(c, 0x42A00000u);
-    Push(c, c.eax);
-    c.ecx = c.ecx + 0xCu;
-    Push(c, c.ecx);
-    c.eax = 0x1FFCu;
-    CallAt(c, 0x001FFE10, 0x0021D62E);
-    c.eax = R32(c.ebx + 0x818u);
-    if (c.eax == 0) goto loc_0021D65C;
-    c.eax = 0u;
-    c.ecx = c.ebx;
-    CallAt(c, 0x0021C9D0, 0x0021D641);
-    if (c.eax != 0) goto loc_0021D65C;
-loc_0021D645:
-    c.eax = R32(c.ebx + 0x818u);
-    if (c.eax == 0) goto loc_0021D65C;
-    c.eax = 0u;
-    c.ecx = c.ebx;
-    CallAt(c, 0x0021C9D0, 0x0021D658);
-    if (c.eax == 0) goto loc_0021D645;
-loc_0021D65C:
-    c.esi = R32(c.ebx + 0x4u);
-    ua = uint32_t(R16(c.esi + 0x48u)); ub = (c.edi & 0xFFFF);
-    c.eax = c.esi + 0x48u;
-    c.edi = Pop(c);
-    if (ua == ub) goto loc_0021D6A7;
-    Push(c, 0x1u);
-    Push(c, 0x0u);
-    Push(c, 0x0u);
-    CallAt(c, 0x002BA010, 0x0021D674);
-    Push(c, c.eax);
-    CallAt(c, 0x00219E60, 0x0021D67A);
-    if (c.eax == 0) goto loc_0021D69E;
-    W32(c.ebx + 0x28u, 0x64u);
-    c.ecx = R32(0x98540Cu);
-    c.ecx = c.ecx + 1u;
-    W32(c.ebx + 0x2Cu, c.ecx);
-    c.edx = R32(0x98540Cu);
-    c.edx = c.edx + 0x1F5u;
-    W32(c.ebx + 0x34u, c.edx);
-loc_0021D69E:
-    c.esi = Pop(c);
-    c.eax = 0x1u;
-    c.ebx = Pop(c);
-    c.ecx = Pop(c);
-    return Ret(c);
-loc_0021D6A7:
-    CallAt(c, 0x002BA010, 0x0021D6AC);
-    c.ecx = R32(c.esi + 0x3Cu);
-    Push(c, c.eax);
-    c.esi = c.ebx;
-    CallAt(c, 0x00204610, 0x0021D6B7);
-    c.eax = R32(c.ebx + 0x820u);
-    if (c.eax != 0) goto loc_0021D69E;
-    c.esi = 0x2u;
-    c.eax = c.ebx;
-    CallAt(c, 0x00200110, 0x0021D6CD);
-loc_0021D6CD:
     c.esi = Pop(c);
     c.eax = 0u;
     c.ebx = Pop(c);
@@ -15058,427 +11824,6 @@ loc_002B927E:
     return Ret(c, 0x10);
 }
 
-// PathNodeTree_ScanAvailableInDepthRange (002B9290): the available path nodes of the tree in a depth range (in: EAX)
-void PathNodeTree_ScanAvailableInDepthRange(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.esp = c.esp - 0x10u;
-    c.ecx = R32(c.esp + 0x14u);
-    c.ecx = R32(c.ecx + 0x194u);
-    c.edx = R32(c.ecx + 0x8u);
-    Push(c, c.ebp);
-    Push(c, c.esi);
-    c.esi = 0u;
-    ua = c.eax; ub = c.edx;
-    W32(c.esp + 0x8u, c.esi);
-    c.ebp = 0x7FFFFFFFu;
-    W32(c.esp + 0xCu, c.eax);
-    W32(c.esp + 0x14u, c.edx);
-    if (int32_t(ua) >= int32_t(ub)) goto loc_002B9374;
-    c.ecx = R32(c.ecx + 0x14u);
-    c.eax = c.ecx + c.eax * 2;
-    Push(c, c.ebx);
-    W32(c.esp + 0x14u, c.eax);
-    Push(c, c.edi);
-    c.esp = c.esp;
-loc_002B92D0:
-    SetLow16(c.eax, uint32_t(R16(c.eax)));
-    c.esi = R32(c.esp + 0x24u);
-    c.ecx = 0u;
-    SetLow16(c.ecx, (c.eax & 0xFFFF));
-    SetLow16(c.ecx, (c.ecx & 0xFFFF) >> 9u);
-    c.ecx = c.ecx - 1u;
-    c.ecx = (c.ecx & 0xFFFF);
-    c.ecx = R32(c.esi + c.ecx * 4 + 0x8u);
-    if (c.ecx == 0) goto loc_002B934A;
-    c.edi = R32(c.ecx + 0x10u);
-    c.ecx = R32(c.esp + 0x30u);
-    c.eax = c.eax & 0x1FFu;
-    c.eax = c.eax << 7u;
-    c.eax = c.eax + c.edi;
-    c.ebx = c.eax;
-    SetLow16(c.eax, uint32_t(R16(c.ebx + 0x5Cu)));
-    if ((c.eax & 0xFFFF) != uint32_t(R16(c.ecx + 0x5Cu))) goto loc_002B9366;
-    c.edi = uint32_t(int32_t(int16_t(uint32_t(R16(c.ebx + 0x5Eu)))));
-    c.esi = R32(c.esp + 0x28u);
-    if (int32_t(c.edi) < int32_t(c.esi)) {
-        c.esi = c.esi - c.edi;
-        goto loc_002B9325;
-    }
-    c.eax = R32(c.esp + 0x2Cu);
-    if (int32_t(c.edi) <= int32_t(c.eax)) goto loc_002B934A;
-    c.esi = c.edi;
-    c.esi = c.esi - c.eax;
-loc_002B9325:
-    if (int32_t(c.esi) > int32_t(c.ebp)) goto loc_002B934A;
-    c.edx = R32(c.esp + 0x34u);
-    Push(c, c.edx);
-    CallAt(c, 0x002B1240, 0x002B9333);
-    c.esp = c.esp + 0x4u;
-    if (c.eax != 0) {
-        ua = R32(c.esp + 0x2Cu); ub = c.edi;
-        c.ebp = c.esi;
-        W32(c.esp + 0x10u, c.ebx);
-        if (int32_t(ua) < int32_t(ub)) goto loc_002B9366;
-    }
-    c.edx = R32(c.esp + 0x1Cu);
-loc_002B934A:
-    c.ecx = R32(c.esp + 0x14u);
-    c.eax = R32(c.esp + 0x18u);
-    c.ecx = c.ecx + 1u;
-    c.eax = c.eax + 0x2u;
-    ua = c.ecx; ub = c.edx;
-    W32(c.esp + 0x14u, c.ecx);
-    W32(c.esp + 0x18u, c.eax);
-    if (int32_t(ua) < int32_t(ub)) goto loc_002B92D0;
-loc_002B9366:
-    c.eax = R32(c.esp + 0x10u);
-    c.edi = Pop(c);
-    c.ebx = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    c.esp = c.esp + 0x10u;
-    return Ret(c, 0x14);
-loc_002B9374:
-    c.eax = c.esi;
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    c.esp = c.esp + 0x10u;
-    return Ret(c, 0x14);
-}
-
-// PathNodeTree_FindAvailableAncestor (002B9380): the nearest available ancestor of a path node in the tree (in: EAX,
-// EDX, EDI)
-void PathNodeTree_FindAvailableAncestor(X86Context& c) {
-    uint32_t ua = 0;
-    Push(c, c.ebx);
-    c.ebx = c.eax;
-    ua = c.ebx;
-    Push(c, c.ebp);
-    c.ebp = R32(c.esp + 0xCu);
-    if (ua == 0) goto loc_002B945E;
-    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.ebx + 0x5Eu)))));
-    if (int32_t(c.eax) <= int32_t(c.edx)) goto loc_002B93F7;
-    c.ecx = R32(0x95F4F4u);
-    c.edi = c.edi;
-loc_002B93A0:
-    SetLow16(c.eax, uint32_t(R16(c.ebx + 0x60u)));
-    if ((c.eax & 0xFFFF) == 0) goto loc_002B945E;
-    if ((c.eax & 0xFFFF) == 0xFFFFu) goto loc_002B945E;
-    SetLow16(c.ebx, (c.eax & 0xFFFF));
-    if ((c.ebx & 0xFFFF) != 0) {
-        if ((c.ebx & 0xFFFF) != 0xFFFFu) goto loc_002B93CA;
-    }
-    c.ebx = 0u;
-    goto loc_002B93EF;
-loc_002B93CA:
-    c.eax = 0u;
-    SetLow16(c.eax, (c.ebx & 0xFFFF));
-    SetLow16(c.eax, (c.eax & 0xFFFF) >> 9u);
-    c.eax = c.eax - 1u;
-    c.eax = (c.eax & 0xFFFF);
-    c.eax = R32(c.ecx + c.eax * 4 + 0x8u);
-    if (c.eax == 0) {
-        c.ebx = 0u;
-        goto loc_002B93EF;
-    }
-    c.ebx = c.ebx & 0x1FFu;
-    c.ebx = c.ebx << 7u;
-    c.ebx = c.ebx + R32(c.eax + 0x10u);
-loc_002B93EF:
-    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.ebx + 0x5Eu)))));
-    if (int32_t(c.eax) > int32_t(c.edx)) goto loc_002B93A0;
-loc_002B93F7:
-    c.ecx = uint32_t(int32_t(int16_t(uint32_t(R16(c.ebx + 0x5Eu)))));
-    if (int32_t(c.ecx) < int32_t(c.edi)) goto loc_002B945E;
-loc_002B9400:
-    Push(c, c.ebp);
-    CallAt(c, 0x002B1240, 0x002B9406);
-    c.esp = c.esp + 0x4u;
-    if (c.eax != 0) goto loc_002B9465;
-    SetLow16(c.eax, uint32_t(R16(c.ebx + 0x60u)));
-    if ((c.eax & 0xFFFF) == 0) goto loc_002B945E;
-    if ((c.eax & 0xFFFF) == 0xFFFFu) goto loc_002B945E;
-    SetLow16(c.ebx, (c.eax & 0xFFFF));
-    if ((c.ebx & 0xFFFF) != 0) {
-        if ((c.ebx & 0xFFFF) != 0xFFFFu) goto loc_002B942F;
-    }
-    c.ebx = 0u;
-    goto loc_002B9456;
-loc_002B942F:
-    c.edx = 0u;
-    SetLow16(c.edx, (c.ebx & 0xFFFF));
-    SetLow16(c.edx, (c.edx & 0xFFFF) >> 9u);
-    c.edx = c.edx - 1u;
-    c.eax = (c.edx & 0xFFFF);
-    c.eax = R32(c.esi + c.eax * 4 + 0x8u);
-    if (c.eax == 0) {
-        c.ebx = 0u;
-        goto loc_002B9456;
-    }
-    c.ecx = R32(c.eax + 0x10u);
-    c.ebx = c.ebx & 0x1FFu;
-    c.ebx = c.ebx << 7u;
-    c.ebx = c.ebx + c.ecx;
-loc_002B9456:
-    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.ebx + 0x5Eu)))));
-    if (int32_t(c.eax) >= int32_t(c.edi)) goto loc_002B9400;
-loc_002B945E:
-    c.ebp = Pop(c);
-    c.eax = 0u;
-    c.ebx = Pop(c);
-    return Ret(c, 0x4);
-loc_002B9465:
-    c.ebp = Pop(c);
-    c.eax = c.ebx;
-    c.ebx = Pop(c);
-    return Ret(c, 0x4);
-}
-
-// PathNodeTree_PickAvailableDescendant_r (002B9530): an available descendant of a path node in the tree (in: ECX)
-void PathNodeTree_PickAvailableDescendant_r(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.esp = c.esp - 0x20u;
-    Push(c, c.ebp);
-    Push(c, c.esi);
-    c.esi = R32(c.esp + 0x34u);
-    Push(c, c.edi);
-    c.edi = c.ecx;
-    c.edx = R32(c.edi + 0x194u);
-    c.eax = R32(c.edx + 0x14u);
-    c.eax = uint32_t(R16(c.eax + c.esi * 2));
-    c.ecx = 0u;
-    SetLow16(c.ecx, (c.eax & 0xFFFF));
-    SetLow16(c.ecx, (c.ecx & 0xFFFF) >> 9u);
-    c.ebp = 0u;
-    W32(c.esp + 0x18u, c.edi);
-    W32(c.esp + 0x24u, c.eax);
-    c.ecx = c.ecx - 1u;
-    c.ecx = (c.ecx & 0xFFFF);
-    c.ecx = R32(c.edi + c.ecx * 4 + 0x8u);
-    if (c.ecx == c.ebp) {
-        c.edi = Pop(c);
-        c.esi = Pop(c);
-        c.eax = 0u;
-        c.ebp = Pop(c);
-        c.esp = c.esp + 0x20u;
-        return Ret(c, 0x10);
-    }
-    c.eax = c.eax & 0x1FFu;
-    c.eax = c.eax << 7u;
-    Push(c, c.ebx);
-    c.ebx = R32(c.ecx + 0x10u);
-    SetLow16(c.ecx, uint32_t(R16(c.eax + c.ebx * 1 + 0x5Cu)));
-    c.eax = c.eax + c.ebx;
-    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.eax + 0x5Eu)))));
-    c.ebx = R32(c.esp + 0x38u);
-    c.eax = c.eax + 1u;
-    ua = c.ebx; ub = c.eax;
-    W16(c.esp + 0x24u, uint16_t((c.ecx & 0xFFFF)));
-    W32(c.esp + 0x14u, c.ebx);
-    if (int32_t(ua) >= int32_t(ub)) {
-        W32(c.esp + 0x14u, c.eax);
-    }
-    c.edx = R32(c.edx + 0x8u);
-    c.esi = c.esi + 1u;
-    ua = c.esi; ub = c.edx;
-    W32(c.esp + 0x18u, c.ebp);
-    W32(c.esp + 0x3Cu, c.ebp);
-    W32(c.esp + 0x2Cu, c.edx);
-    W32(c.esp + 0x10u, c.esi);
-    if (int32_t(ua) >= int32_t(ub)) goto loc_002B96AB;
-    c.esp = c.esp;
-loc_002B95C0:
-    c.edx = R32(c.edi + 0x194u);
-    c.eax = R32(c.edx + 0x14u);
-    c.eax = uint32_t(R16(c.eax + c.esi * 2));
-    W16(c.esp + 0x20u, uint16_t((c.eax & 0xFFFF)));
-    SetLow16(c.eax, (c.eax & 0xFFFF) >> 9u);
-    c.eax = c.eax - 1u;
-    c.ecx = (c.eax & 0xFFFF);
-    c.eax = R32(c.edi + c.ecx * 4 + 0x8u);
-    if (c.eax == 0) goto loc_002B969A;
-    c.ebp = R32(c.esp + 0x20u);
-    c.ecx = R32(c.eax + 0x10u);
-    SetLow16(c.edx, uint32_t(R16(c.esp + 0x24u)));
-    c.ebp = c.ebp & 0x1FFu;
-    c.ebp = c.ebp << 7u;
-    c.ebp = c.ebp + c.ecx;
-    if (uint32_t(R16(c.ebp + 0x5Cu)) != (c.edx & 0xFFFF)) goto loc_002B96AB;
-    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.ebp + 0x5Eu)))));
-    if (int32_t(c.eax) > int32_t(R32(c.esp + 0x14u))) goto loc_002B96AB;
-    SetLow16(c.ecx, uint32_t(R16(c.esp + 0x28u)));
-    if ((c.ecx & 0xFFFF) != uint32_t(R16(c.ebp + 0x60u))) goto loc_002B969A;
-    if (int32_t(c.eax) >= int32_t(c.ebx)) goto loc_002B9656;
-    c.edx = R32(c.esp + 0x40u);
-    c.eax = R32(c.esp + 0x34u);
-    Push(c, c.edx);
-    Push(c, c.esi);
-    Push(c, c.ebx);
-    Push(c, c.eax);
-    c.ecx = c.edi;
-    CallAt(c, 0x002B9530, 0x002B9637);
-    if (c.eax == 0) goto loc_002B9656;
-    c.ebx = c.esp + 0x18u;
-    c.edi = c.esp + 0x3Cu;
-    c.esi = c.eax;
-    CallAt(c, 0x002A9D70, 0x002B964A);
-    c.edi = R32(c.esp + 0x1Cu);
-    c.esi = R32(c.esp + 0x10u);
-    c.ebx = R32(c.esp + 0x38u);
-loc_002B9656:
-    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.ebp + 0x5Eu)))));
-    if (c.eax != c.ebx) {
-        c.ecx = R32(c.esp + 0x3Cu);
-        if (c.ecx != 0) goto loc_002B969A;
-        if (int32_t(c.eax) < int32_t(R32(c.esp + 0x34u))) goto loc_002B969A;
-    }
-    c.ecx = R32(c.esp + 0x40u);
-    Push(c, c.ecx);
-    c.ebx = c.ebp;
-    CallAt(c, 0x002B1240, 0x002B9678);
-    c.esp = c.esp + 0x4u;
-    if (c.eax != 0) {
-        c.ebx = c.esp + 0x18u;
-        c.edi = c.esp + 0x3Cu;
-        c.esi = c.ebp;
-        CallAt(c, 0x002A9D70, 0x002B968E);
-        c.edi = R32(c.esp + 0x1Cu);
-        c.esi = R32(c.esp + 0x10u);
-    }
-    c.ebx = R32(c.esp + 0x38u);
-loc_002B969A:
-    c.eax = R32(c.esp + 0x2Cu);
-    c.esi = c.esi + 1u;
-    ua = c.esi; ub = c.eax;
-    W32(c.esp + 0x10u, c.esi);
-    if (int32_t(ua) < int32_t(ub)) goto loc_002B95C0;
-loc_002B96AB:
-    c.eax = R32(c.esp + 0x3Cu);
-    c.ebx = Pop(c);
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    c.esp = c.esp + 0x20u;
-    return Ret(c, 0x10);
-}
-
-// Path_ResetLinkList2048 (002B9870): the list of 2048 disconnected links reset (in: ECX)
-void Path_ResetLinkList2048(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.eax = R32(c.ecx + 0x194u);
-    Push(c, c.edi);
-    c.edi = 0u;
-    if (c.eax == c.edi) goto loc_002B99DF;
-    Push(c, c.ebx);
-    c.eax = 0u;
-    Push(c, c.esi);
-loc_002B9885:
-    ua = c.eax; ub = c.edi;
-    c.edx = R32(c.ecx + 0x194u);
-    c.edx = R32(c.edx + 0x10u);
-    W16(c.edx + c.eax * 8 + 0x2u, uint16_t((c.edi & 0xFFFF)));
-    c.edx = R32(c.ecx + 0x194u);
-    c.edx = R32(c.edx + 0x10u);
-    W16(c.edx + c.eax * 8, uint16_t((c.edi & 0xFFFF)));
-    c.edx = c.eax - 0x1u;
-    if (ua == ub) {
-        c.edx = 0x7FFu;
-    }
-    ua = c.eax; ub = 0x7FFu;
-    c.esi = R32(c.ecx + 0x194u);
-    c.esi = R32(c.esi + 0x10u);
-    W16(c.esi + c.eax * 8 + 0x4u, uint16_t((c.edx & 0xFFFF)));
-    if (ua != ub) {
-        c.edx = c.eax + 0x1u;
-        goto loc_002B98C8;
-    }
-    c.edx = 0u;
-loc_002B98C8:
-    c.esi = R32(c.ecx + 0x194u);
-    c.esi = R32(c.esi + 0x10u);
-    W16(c.esi + c.eax * 8 + 0x6u, uint16_t((c.edx & 0xFFFF)));
-    c.edx = R32(c.ecx + 0x194u);
-    c.edx = R32(c.edx + 0x10u);
-    W16(c.edx + c.eax * 8 + 0xAu, uint16_t((c.edi & 0xFFFF)));
-    c.edx = R32(c.ecx + 0x194u);
-    c.edx = R32(c.edx + 0x10u);
-    W16(c.edx + c.eax * 8 + 0x8u, uint16_t((c.edi & 0xFFFF)));
-    c.edx = c.eax + 0x1u;
-    ua = c.edx; ub = c.edi;
-    c.esi = c.eax;
-    if (ua == ub) {
-        c.esi = 0x7FFu;
-    }
-    ua = c.edx; ub = 0x7FFu;
-    c.ebx = R32(c.ecx + 0x194u);
-    c.ebx = R32(c.ebx + 0x10u);
-    W16(c.ebx + c.eax * 8 + 0xCu, uint16_t((c.esi & 0xFFFF)));
-    if (ua != ub) {
-        c.esi = c.eax + 0x2u;
-        goto loc_002B991D;
-    }
-    c.esi = 0u;
-loc_002B991D:
-    c.ebx = R32(c.ecx + 0x194u);
-    c.ebx = R32(c.ebx + 0x10u);
-    W16(c.ebx + c.eax * 8 + 0xEu, uint16_t((c.esi & 0xFFFF)));
-    c.esi = R32(c.ecx + 0x194u);
-    c.esi = R32(c.esi + 0x10u);
-    W16(c.esi + c.eax * 8 + 0x12u, uint16_t((c.edi & 0xFFFF)));
-    c.ebx = R32(c.ecx + 0x194u);
-    c.ebx = R32(c.ebx + 0x10u);
-    c.esi = c.eax + 0x2u;
-    ua = c.esi; ub = c.edi;
-    W16(c.ebx + c.esi * 8, uint16_t((c.edi & 0xFFFF)));
-    if (ua == ub) {
-        c.edx = 0x7FFu;
-    }
-    ua = c.esi; ub = 0x7FFu;
-    c.ebx = R32(c.ecx + 0x194u);
-    c.ebx = R32(c.ebx + 0x10u);
-    W16(c.ebx + c.eax * 8 + 0x14u, uint16_t((c.edx & 0xFFFF)));
-    if (ua != ub) {
-        c.edx = c.eax + 0x3u;
-        goto loc_002B996F;
-    }
-    c.edx = 0u;
-loc_002B996F:
-    c.ebx = R32(c.ecx + 0x194u);
-    c.ebx = R32(c.ebx + 0x10u);
-    W16(c.ebx + c.eax * 8 + 0x16u, uint16_t((c.edx & 0xFFFF)));
-    c.edx = R32(c.ecx + 0x194u);
-    c.edx = R32(c.edx + 0x10u);
-    W16(c.edx + c.eax * 8 + 0x1Au, uint16_t((c.edi & 0xFFFF)));
-    c.ebx = R32(c.ecx + 0x194u);
-    c.ebx = R32(c.ebx + 0x10u);
-    c.edx = c.eax + 0x3u;
-    ua = c.edx; ub = c.edi;
-    W16(c.ebx + c.edx * 8, uint16_t((c.edi & 0xFFFF)));
-    if (ua == ub) {
-        c.esi = 0x7FFu;
-    }
-    ua = c.edx; ub = 0x7FFu;
-    c.ebx = R32(c.ecx + 0x194u);
-    c.ebx = R32(c.ebx + 0x10u);
-    W16(c.ebx + c.eax * 8 + 0x1Cu, uint16_t((c.esi & 0xFFFF)));
-    if (ua != ub) {
-        c.edx = c.eax + 0x4u;
-        goto loc_002B99C1;
-    }
-    c.edx = 0u;
-loc_002B99C1:
-    c.esi = R32(c.ecx + 0x194u);
-    c.esi = R32(c.esi + 0x10u);
-    W16(c.esi + c.eax * 8 + 0x1Eu, uint16_t((c.edx & 0xFFFF)));
-    c.eax = c.eax + 0x4u;
-    if (int32_t(c.eax) < int32_t(0x800u)) goto loc_002B9885;
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-loc_002B99DF:
-    c.edi = Pop(c);
-    return Ret(c);
-}
-
 // Path_RelocateNodeBlock (002C09E0): a block of path nodes moved and its pointers fixed
 void Path_RelocateNodeBlock(X86Context& c) {
     uint32_t ua = 0;
@@ -15637,138 +11982,24 @@ loc_002C0B43:
     return Ret(c, 0x8);
 }
 
-// Checkpoint_Init (002CDCA0): the checkpoint data set up (in: ESI)
-void Checkpoint_Init(X86Context& c) {
-    c.esp = c.esp - 0x8u;
-    Push(c, c.ebx);
-    Push(c, c.ebp);
-    Push(c, c.edi);
-    c.edi = c.esi + 0x8u;
-    c.ebp = 0x6u;
-    c.ebx = 0u;
-loc_002CDCB0:
-    Push(c, c.ebx);
-    c.ecx = c.edi;
-    CallAt(c, 0x0011D5D0, 0x002CDCB8);
-    c.edi = c.edi + 0x4u;
-    c.ebp = c.ebp - 1u;
-    if (c.ebp != 0) goto loc_002CDCB0;
-    SetLow8(c.eax, uint32_t(R8(c.esp + 0xFu)));
-    W8(c.esi + 0x350u, uint8_t((c.eax & 0xFF)));
-    CallAt(c, 0x000215E0, 0x002CDCCD);
-    c.ecx = c.eax;
-    c.edx = c.esp + 0x10u;
-    W32(c.esi + 0x358u, c.eax);
-    Push(c, c.edx);
-    c.eax = c.esi + 0x360u;
-    W32(c.esp + 0x14u, c.ecx);
-    Push(c, c.eax);
-    c.ecx = 0x9u;
-    W32(c.esi + 0x35Cu, c.ebx);
-    CallAt(c, 0x00015650, 0x002CDCF5);
-    c.eax = 0x1u;
-    W32(c.esi + 0x370u, c.eax);
-    W32(c.esi + 0x374u, c.eax);
-    c.edi = c.esi + 0x394u;
-    c.ebp = 0x10u;
-loc_002CDD11:
-    Push(c, c.ebx);
-    c.ecx = c.edi;
-    CallAt(c, 0x0011D5D0, 0x002CDD19);
-    c.xmm[0] = X86Xmm{};
-    W32(c.edi + 0x4u, c.xmm[0].u[0]);
-    W32(c.edi + 0x8u, c.xmm[0].u[0]);
-    W32(c.edi + 0xCu, c.xmm[0].u[0]);
-    W32(c.edi + 0x10u, c.xmm[0].u[0]);
-    W32(c.edi + 0x14u, c.xmm[0].u[0]);
-    W32(c.edi + 0x18u, c.xmm[0].u[0]);
-    c.edi = c.edi + 0x1Cu;
-    c.ebp = c.ebp - 1u;
-    if (c.ebp != 0) goto loc_002CDD11;
-    Push(c, c.ebx);
-    c.ecx = c.esi + 0x558u;
-    CallAt(c, 0x0011D5D0, 0x002CDD4C);
-    Push(c, c.ebx);
-    c.ecx = c.esi + 0x55Cu;
-    CallAt(c, 0x0011D5D0, 0x002CDD58);
-    SetLow8(c.ecx, uint32_t(R8(c.esp + 0xFu)));
-    W32(c.esi + 0x560u, c.ebx);
-    W32(c.esi + 0x564u, c.ebx);
-    W32(c.esi + 0x568u, c.ebx);
-    W8(c.esi + 0x56Cu, uint8_t((c.ecx & 0xFF)));
-    CallAt(c, 0x000215E0, 0x002CDD79);
-    c.edx = c.eax;
-    W32(c.esi + 0x574u, c.eax);
-    c.eax = c.esp + 0x10u;
-    Push(c, c.eax);
-    c.ecx = c.esi + 0x57Cu;
-    Push(c, c.ecx);
-    c.ecx = 0x9u;
-    W32(c.esi + 0x578u, c.ebx);
-    W32(c.esp + 0x18u, c.edx);
-    CallAt(c, 0x00015650, 0x002CDDA1);
-    c.xmm[0] = X86Xmm{};
-    c.eax = 0x1u;
-    Push(c, c.eax);
-    W32(c.esi + 0x58Cu, c.eax);
-    W32(c.esi + 0x590u, c.eax);
-    Push(c, 0x82E098u);
-    Push(c, 0x8353B8u);
-    W8(c.esi + 0x390u, uint8_t((c.ebx & 0xFF)));
-    W8(c.esi, uint8_t((c.ebx & 0xFF)));
-    W32(c.esi + 0x554u, c.ebx);
-    W32(c.esi + 0x34Cu, c.xmm[0].u[0]);
-    W32(c.esi + 0x594u, c.ebx);
-    CallAt(c, 0x0029C030, 0x002CDDE1);
-    W32(c.esi + 0x4u, c.ebx);
-    c.edx = 0u;
-    c.eax = c.esi + 0x20u;
-    W32(c.eax, c.edx);
-    W32(c.eax + 0x4u, c.edx);
-    W32(c.eax + 0x8u, c.edx);
-    W32(c.eax + 0xCu, c.edx);
-    W32(c.eax + 0x10u, c.edx);
-    W32(c.eax + 0x14u, c.edx);
-    c.esp = c.esp + 0xCu;
-    c.ecx = 0u;
-    c.edx = c.esi + 0x38u;
-    W32(c.edx, c.ecx);
-    W32(c.edx + 0x4u, c.ecx);
-    W32(c.edx + 0x8u, c.ecx);
-    W32(c.edx + 0xCu, c.ecx);
-    c.edi = Pop(c);
-    W32(c.edx + 0x10u, c.ecx);
-    c.ebp = Pop(c);
-    W32(c.edx + 0x14u, c.ecx);
-    c.eax = c.esi;
-    c.ebx = Pop(c);
-    c.esp = c.esp + 0x8u;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 
-DECOMP_FUNC(00206360) { decomp::Actor_Free(ctx); }
-DECOMP_FUNC(002095C0) { decomp::Sentient_CachedNearestNode(ctx); }
 DECOMP_FUNC(00209FC0) { decomp::Actor_CanSeePointFromBounds(ctx); }
 DECOMP_FUNC(0020E5A0) { decomp::Actor_DropToFloor(ctx); }
 DECOMP_FUNC(00210AC0) { decomp::Sentient_UpdateGoalEntity(ctx); }
-DECOMP_FUNC(002117C0) { decomp::Actor_CheckGrenadeThrow(ctx); }
 DECOMP_FUNC(002133A0) { decomp::Actor_BecomeCorpse(ctx); }
 DECOMP_FUNC(002135D0) { decomp::Actor_UpdateSight(ctx); }
 DECOMP_FUNC(002185C0) { decomp::Actor_SelectEnemy(ctx); }
 DECOMP_FUNC(002196D0) { decomp::Actor_FaceNearestEnemyRoute(ctx); }
 DECOMP_FUNC(00219E60) { decomp::Actor_FindPathToNode(ctx); }
 DECOMP_FUNC(0021A030) { decomp::Actor_FindPath(ctx); }
-DECOMP_FUNC(0021AC70) { decomp::Actor_Grenade_TakeCover(ctx); }
 DECOMP_FUNC(0021B220) { decomp::Actor_Exposed_MoveToGoalStart(ctx); }
 DECOMP_FUNC(0021B6D0) { decomp::Actor_AnimScripted_Think(ctx); }
 DECOMP_FUNC(0021BAE0) { decomp::Actor_UpdateBlockingPairs(ctx); }
 DECOMP_FUNC(0021BC00) { decomp::Actor_ChooseIdleOrient(ctx); }
 DECOMP_FUNC(0021C700) { decomp::Actor_Exposed_CheckMoveToGoal(ctx); }
-DECOMP_FUNC(0021C810) { decomp::Actor_Grenade_ClaimBestCover(ctx); }
 DECOMP_FUNC(0021C9D0) { decomp::Actor_FindNearbyCoverNode(ctx); }
-DECOMP_FUNC(0021D590) { decomp::Actor_Cover_FindBetterCover(ctx); }
 DECOMP_FUNC(0021DFC0) { decomp::Actor_FinishSpawnAll(ctx); }
 DECOMP_FUNC(0021EBB0) { decomp::Actor_Pain_Think(ctx); }
 DECOMP_FUNC(0021F010) { decomp::Actor_Negotiation_Think(ctx); }
@@ -15778,13 +12009,7 @@ DECOMP_FUNC(00265900) { decomp::Actor_EnterProne(ctx); }
 DECOMP_FUNC(002A9E00) { decomp::PathNode_ListInCylinder_r(ctx); }
 DECOMP_FUNC(002B0670) { decomp::PathNode_Next(ctx); }
 DECOMP_FUNC(002B9190) { decomp::PathNodeTree_ScanUnclaimedInDepthRange(ctx); }
-DECOMP_FUNC(002B9290) { decomp::PathNodeTree_ScanAvailableInDepthRange(ctx); }
-DECOMP_FUNC(002B9380) { decomp::PathNodeTree_FindAvailableAncestor(ctx); }
-DECOMP_FUNC(002B9530) { decomp::PathNodeTree_PickAvailableDescendant_r(ctx); }
-DECOMP_FUNC(002B9870) { decomp::Path_ResetLinkList2048(ctx); }
 DECOMP_FUNC(002C09E0) { decomp::Path_RelocateNodeBlock(ctx); }
-DECOMP_FUNC(002CDCA0) { decomp::Checkpoint_Init(ctx); }
-
 // ---- from g_small4.cpp ----
 // Small ragdoll, memory pool, game entity, trigger, turret and command helpers in 0x225000-0x26FFFF, decompiled from drafts of tools/decomp/draft.py.
 // Checked against the original with made-up cases (tools/decomp/tests/g_small4.h) and in play.
@@ -15886,117 +12111,6 @@ void Actor_Exposed_FinishUnless9(X86Context& c) {
         return Jump(c, 0x00201300);
     }
     return Ret(c);
-}
-
-// Actor_ShotAtEvent (00204360): events 0x10 and 0x11 (edx) passed on as Actor_ShotAt with quiet set or clear; others
-// ignored (ret 0x10) (in: EDX)
-void Actor_ShotAtEvent(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    ua = c.edx; ub = 0x10u;
-    c.edx = c.edx - 0x10u;
-    Push(c, c.edi);
-    c.edi = R32(c.esp + 0x8u);
-    if (ua != ub) {
-        c.edx = c.edx - 1u;
-        if (c.edx != 0) goto loc_00204381;
-        Push(c, 0x1u);
-        Push(c, c.esi);
-        CallAt(c, 0x00203780, 0x00204375);
-        c.edi = Pop(c);
-        return Ret(c, 0x10);
-    }
-    Push(c, 0x0u);
-    Push(c, c.esi);
-    CallAt(c, 0x00203780, 0x00204381);
-loc_00204381:
-    c.edi = Pop(c);
-    return Ret(c, 0x10);
-}
-
-// BadPlace_OnPathEvent (00205130): a type-1 record (ecx) linked into the world tree (0x2D0DB0); then bad place
-// crossing paths cleared when esi is positive (in: ECX, ESI)
-void BadPlace_OnPathEvent(X86Context& c) {
-    c.eax = uint32_t(R8(c.ecx + 0x8u));
-    c.eax = c.eax - 1u;
-    if (c.eax == 0) {
-        c.eax = uint32_t(R8(c.ecx + 0x9u));
-        Push(c, c.esi);
-        Push(c, c.eax);
-        c.ecx = c.ecx + 0xCu;
-        Push(c, c.ecx);
-        c.ecx = R32(0x95F4F4u);
-        Push(c, c.ecx);
-        CallAt(c, 0x002D0DB0, 0x0020514D);
-    }
-    if (int32_t(c.esi) > 0) {
-        return Jump(c, 0x00201E00);
-    }
-    return Ret(c);
-}
-
-// Actor_GetRootAnimDelta (00205A60): the actor's DObj (+0x22C of the entity's first word) root animation delta
-// (DObj_GetRootAnimDelta) (in: EAX)
-void Actor_GetRootAnimDelta(X86Context& c) {
-    c.ecx = R32(c.eax);
-    c.eax = R32(c.ecx + 0x22Cu);
-    return Jump(c, 0x002D7E30);
-}
-
-// Actor_AdvanceAnimTime (00205BC0): the actor's DObj animation tree advanced by the frame time (level time 0x8DDA9C
-// in ms times 0.001) (in: EAX)
-void Actor_AdvanceAnimTime(X86Context& c) {
-    c.eax = R32(c.eax);
-    c.eax = R32(c.eax + 0x22Cu);
-    if (c.eax != 0) {
-        c.xmm[0].f[0] = float(int32_t(R32(0x8DDA9Cu)));
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB4Cu);
-        Push(c, c.esi);
-        Push(c, 0x0u);
-        Push(c, c.ecx);
-        W32(c.esp, c.xmm[0].u[0]);
-        Push(c, c.eax);
-        c.esi = 0u;
-        CallAt(c, 0x002D7F20, 0x00205BED);
-        c.esp = c.esp + 0xCu;
-        c.esi = Pop(c);
-    }
-    return Ret(c);
-}
-
-// Actor_ForgetEntity (00206330): an entity (edi) dropped from the actor's turret (leaving it) and its +0x1310 slot
-// (in: EAX, EDI)
-void Actor_ForgetEntity(X86Context& c) {
-    Push(c, c.esi);
-    c.esi = c.eax;
-    if (R32(c.esi + 0x136Cu) == c.edi) {
-        CallAt(c, 0x00205EF0, 0x00206340);
-    }
-    if (R32(c.esi + 0x1310u) == c.edi) {
-        W32(c.esi + 0x1310u, 0x0u);
-    }
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// Actor_PushBlockedAndUpdate (00209260): the counter at +0xDC raised and the entity's update (0x206DC0) run on its
-// +0x3C object (in: EAX)
-void Actor_PushBlockedAndUpdate(X86Context& c) {
-    W32(c.eax + 0xDCu, R32(c.eax + 0xDCu) + 1u);
-    c.eax = R32(c.eax + 0x4u);
-    Push(c, c.edi);
-    c.edi = R32(c.eax + 0x3Cu);
-    CallAt(c, 0x00206DC0, 0x00209272);
-    c.edi = Pop(c);
-    return Ret(c);
-}
-
-// Actor_ClearBlockedAndUpdate (00209280): the counter at +0xDC cleared and the entity's other update (0x2072D0) run
-// on its +0x3C object (in: EAX)
-void Actor_ClearBlockedAndUpdate(X86Context& c) {
-    W32(c.eax + 0xDCu, 0x0u);
-    c.eax = R32(c.eax + 0x4u);
-    c.eax = R32(c.eax + 0x3Cu);
-    return Jump(c, 0x002072D0);
 }
 
 // Actor_DetachGrenade (0020C970): the actor's held grenade (+0x1310), when the actor owns it, attached to its tag
@@ -16146,13 +12260,6 @@ void Actor_UpdateAnimBlend(X86Context& c) {
 }  // namespace
 DECOMP_FUNC(002029C0) { decomp::Actor_EntNodeClaimRevoked(ctx); }
 DECOMP_FUNC(00202B50) { decomp::Actor_Exposed_FinishUnless9(ctx); }
-DECOMP_FUNC(00204360) { decomp::Actor_ShotAtEvent(ctx); }
-DECOMP_FUNC(00205130) { decomp::BadPlace_OnPathEvent(ctx); }
-DECOMP_FUNC(00205A60) { decomp::Actor_GetRootAnimDelta(ctx); }
-DECOMP_FUNC(00205BC0) { decomp::Actor_AdvanceAnimTime(ctx); }
-DECOMP_FUNC(00206330) { decomp::Actor_ForgetEntity(ctx); }
-DECOMP_FUNC(00209260) { decomp::Actor_PushBlockedAndUpdate(ctx); }
-DECOMP_FUNC(00209280) { decomp::Actor_ClearBlockedAndUpdate(ctx); }
 DECOMP_FUNC(0020C970) { decomp::Actor_DetachGrenade(ctx); }
 DECOMP_FUNC(00210CE0) { decomp::Actor_TrySetTurret(ctx); }
 DECOMP_FUNC(00211170) { decomp::Actor_PathTo82C(ctx); }
@@ -18061,107 +14168,6 @@ inline bool EvenParity_a3_r13(uint32_t v) {
     return !(v & 1);
 }
 
-// Actor_TurnTowardAnglesClamped (002057B0): the actor's (esi) desired yaw and pitch turned toward the target angles
-// (+0x140, or +0x12C when that is clear), each difference wrapped to [-180, 180] (fmod) and clamped to 0.8 of the
-// turn limit argument, then set through 0x2053B0 (in: ESI)
-void Actor_TurnTowardAnglesClamped(X86Context& c) {
-    uint32_t ua = 0;
-    float fa = 0, fb = 0;
-    double da = 0, db = 0;
-    c.ecx = R32(c.esi + 0x140u);
-    c.eax = c.esi + 0x140u;
-    c.esp = c.esp - 0x10u;
-    ua = c.ecx;
-    Push(c, c.edi);
-    c.edi = c.eax;
-    if (ua == 0) {
-        c.edi = c.esi + 0x12Cu;
-    }
-    c.ecx = R32(c.edi + 0x4u);
-    c.eax = R32(c.esi + 0x100u);
-    W32(c.esp + 0x4u, c.ecx);
-    x87_push(c, double(F(c.esp + 0x4u)));
-    W32(c.esp + 0x8u, c.eax);
-    { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }
-    { uint32_t ea = (uint32_t)(0x83ED40u); x87_push(c, kernel::G<double>(ea)); }
-    CallAt(c, 0x0033ACDA, 0x002057F0);
-    FstpF(c, c.esp + 0x8u);
-    x87_push(c, double(F(c.esp + 0x8u)));
-    FstpF(c, c.esp + 0x4u);
-    x87_push(c, double(F(0x83EB60u)));
-    LoadSS(c, 0, R32(c.esp + 0x4u));
-    x87_push(c, double(F(c.esp + 0x4u)));
-    da = ST(c, 0); db = ST(c, 1); x87_pop(c);
-    { ST(c, 0) = ST(c, 0); x87_pop(c); }
-    if (da > db) {
-        c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EBCCu);
-    }
-    LoadSS(c, 1, R32(0x83EBD0u));
-    if (c.xmm[1].f[0] > c.xmm[0].f[0]) {
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EBCCu);
-    }
-    c.xmm[1].f[0] = float(int32_t(R32(c.esp + 0x18u)));
-    c.xmm[2] = c.xmm[1];
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(0x83EBC0u);
-    fa = c.xmm[0].f[0]; fb = c.xmm[2].f[0];
-    W32(c.esp + 0xCu, c.xmm[1].u[0]);
-    W32(c.esp + 0x4u, c.xmm[2].u[0]);
-    if (fa > fb) {
-        c.xmm[0] = c.xmm[2];
-        goto loc_00205866;
-    }
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83F0C4u);
-    if (!(c.xmm[1].f[0] > c.xmm[0].f[0])) goto loc_00205866;
-    c.xmm[0] = c.xmm[1];
-loc_00205866:
-    c.eax = R32(c.edi + 0x8u);
-    c.edx = R32(c.esi + 0x104u);
-    LoadSS(c, 1, R32(c.esi + 0x100u));
-    W32(c.esp + 0x18u, c.eax);
-    x87_push(c, double(F(c.esp + 0x18u)));
-    W32(c.esp + 0x8u, c.edx);
-    { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }
-    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[0].f[0];
-    { uint32_t ea = (uint32_t)(0x83ED40u); x87_push(c, kernel::G<double>(ea)); }
-    W32(c.esp + 0x10u, c.xmm[1].u[0]);
-    CallAt(c, 0x0033ACDA, 0x0020589C);
-    FstpF(c, c.esp + 0x18u);
-    x87_push(c, double(F(c.esp + 0x18u)));
-    c.edi = Pop(c);
-    FstpF(c, c.esp + 0x14u);
-    x87_push(c, double(F(0x83EB60u)));
-    LoadSS(c, 0, R32(c.esp + 0x14u));
-    x87_push(c, double(F(c.esp + 0x14u)));
-    da = ST(c, 0); db = ST(c, 1); x87_pop(c);
-    { ST(c, 0) = ST(c, 0); x87_pop(c); }
-    if (da > db) {
-        c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EBCCu);
-    }
-    LoadSS(c, 1, R32(0x83EBD0u));
-    if (c.xmm[1].f[0] > c.xmm[0].f[0]) {
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EBCCu);
-    }
-    LoadSS(c, 1, R32(c.esp));
-    fa = c.xmm[0].f[0]; fb = c.xmm[1].f[0];
-    W32(c.esp + 0x14u, c.xmm[0].u[0]);
-    if (!(fa > fb)) {
-        LoadSS(c, 1, R32(c.esp + 0x8u));
-        c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83F0C4u);
-        if (!(c.xmm[1].f[0] > c.xmm[0].f[0])) goto loc_00205905;
-    }
-    W32(c.esp + 0x14u, c.xmm[1].u[0]);
-loc_00205905:
-    x87_push(c, double(F(c.esp + 0x14u)));
-    LoadSS(c, 0, R32(c.esp + 0xCu));
-    { uint32_t ea = (uint32_t)(c.esi + 0x104u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }
-    FstpF(c, c.esp + 0x14u);
-    c.ecx = R32(c.esp + 0x14u);
-    c.esp = c.esp + 0x10u;
-    W32(c.esp + 0x4u, c.ecx);
-    c.eax = c.esi;
-    return Jump(c, 0x002053B0);
-}
-
 // Actor_SightTraceToPoint (0020A140): a sight trace from one point (ecx) to another (eax), mask 0x200C061, ignoring
 // the actor's entity: none past the sight range (0x985FD0, squared); clear when the fraction is 1 or the hit is the
 // target (in: EAX, ECX)
@@ -19504,7 +15510,6 @@ loc_0021D546:
 }  // namespace
 }  // namespace
 
-DECOMP_FUNC(002057B0) { decomp::Actor_TurnTowardAnglesClamped(ctx); }
 DECOMP_FUNC(0020A140) { decomp::Actor_SightTraceToPoint(ctx); }
 DECOMP_FUNC(0020A5D0) { decomp::Actor_PathTracePassed(ctx); }
 DECOMP_FUNC(0020C6D0) { decomp::Path_TrimToVisiblePoint(ctx); }
@@ -19551,57 +15556,8 @@ inline bool EvenParity_a3_r15(uint32_t v) {
     return !(v & 1);
 }
 
-// Path_InitAfterLoad (002C0B80): the path data (esi) relocated after its load (0x2B9870) with the path loading flags
-// set; 0 when g_connectpaths is set or the node table (+0x194) is missing or not version 9; else each of its entries
-// rebased onto its data (+0x18 pointers, +0x1C base), 1 (in: ESI, EDI)
-void Path_InitAfterLoad(X86Context& c) {
-    c.ecx = c.esi;
-    CallAt(c, 0x002B9870, 0x002C0B87);
-    Push(c, 0x0u);
-    Push(c, 0x82E098u);
-    Push(c, 0x833A4Cu);
-    W8(0x986015u, uint8_t(0x0u));
-    W8(0x986014u, uint8_t(0x1u));
-    W8(0x986016u, uint8_t(0x0u));
-    CallAt(c, 0x0029C2D0, 0x002C0BAD);
-    LoadSS(c, 0, R32(c.eax + 0x1Cu));
-    c.esp = c.esp + 0xCu;
-    SetHigh8(c.eax, LahfOf_a3_r15(c.xmm[0].f[0], F(0x83EAFCu)));
-    if (EvenParity_a3_r15(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_002C0BD1;
-    c.ecx = R32(c.esi + 0x194u);
-    if (c.ecx == 0) goto loc_002C0BD1;
-    if (R32(c.ecx) == 0x9u) goto loc_002C0BD4;
-loc_002C0BD1:
-    SetLow8(c.eax, 0u);
-    return Ret(c);
-loc_002C0BD4:
-    c.edx = R32(c.ecx + 0xCu);
-    c.eax = 0u;
-    if (int32_t(c.edx) <= 0) goto loc_002C0C05;
-    Push(c, c.edi);
-    c.edi = c.edi;
-loc_002C0BE0:
-    c.ecx = R32(c.esi + 0x194u);
-    c.edx = R32(c.ecx + 0x18u);
-    c.ecx = R32(c.ecx + 0x1Cu);
-    c.edi = R32(c.edx + c.eax * 4);
-    c.edx = c.edx + c.eax * 4;
-    c.edi = c.edi + c.ecx;
-    W32(c.edx, c.edi);
-    c.edx = R32(c.esi + 0x194u);
-    c.ecx = R32(c.edx + 0xCu);
-    c.eax = c.eax + 1u;
-    if (int32_t(c.eax) < int32_t(c.ecx)) goto loc_002C0BE0;
-    c.edi = Pop(c);
-loc_002C0C05:
-    W8(0x986014u, uint8_t(0x0u));
-    SetLow8(c.eax, 0x1u);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002C0B80) { decomp::Path_InitAfterLoad(ctx); }
-
 // ---- from a3_r7.cpp ----
 // Small actor, game and online helpers in 0x200000-0x22FFFF (batch r7),
 // decompiled from drafts of tools/decomp/draft.py.
@@ -19638,67 +15594,6 @@ inline bool EvenParity_a3_r7(uint32_t v) {
     v ^= v >> 2;
     v ^= v >> 1;
     return !(v & 1);
-}
-
-// Actor_TurnToMoveHistory (002052C0): an actor (ecx) with a path, in state 1 (with bit 0 of +0x77C set, only once
-// +0x770 reaches 60) or 7, turned (Actor_SetOrientFromDir) towards its summed move history (Actor_SumMoveHistory)
-// when that is not zero, in state 7 only when it is more than about 25 degrees from the yaw at ebx+0xC (cosine 0.9)
-// (in: ECX, EAX)
-void Actor_TurnToMoveHistory(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.esp = c.esp - 0x14u;
-    ua = uint32_t(R16(c.ecx + 0x740u)); ub = 0x0u;
-    Push(c, c.ebx);
-    c.ebx = c.eax;
-    if (int16_t(ua) <= int16_t(ub)) goto loc_0020539D;
-    Push(c, c.esi);
-    c.esi = R32(c.ecx + 0x278u);
-    if (c.esi != 0x1u) {
-        if (c.esi != 0x7u) goto loc_0020539C;
-        if (c.esi != 0x1u) goto loc_0020530C;
-    }
-    if ((uint32_t(R8(c.ecx + 0x77Cu)) & 0x1u) == 0) goto loc_0020530C;
-    LoadSS(c, 0, R32(0x83EB3Cu));
-    if (c.xmm[0].f[0] > F(c.ecx + 0x770u)) goto loc_0020539C;
-loc_0020530C:
-    c.eax = c.esp + 0x10u;
-    CallAt(c, 0x001FBAF0, 0x00205315);
-    LoadSS(c, 1, R32(c.esp + 0x10u));
-    c.xmm[0] = X86Xmm{};
-    SetHigh8(c.eax, LahfOf_a3_r7(c.xmm[1].f[0], c.xmm[0].f[0]));
-    if (!EvenParity_a3_r7(((c.eax >> 8) & 0xFF) & 0x44u)) {
-        LoadSS(c, 1, R32(c.esp + 0x14u));
-        SetHigh8(c.eax, LahfOf_a3_r7(c.xmm[1].f[0], c.xmm[0].f[0]));
-        if (!EvenParity_a3_r7(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_0020539C;
-    }
-    if (c.esi == 0x7u) {
-        c.esi = c.esp + 0x10u;
-        CallAt(c, 0x00297700, 0x00205344);
-        LoadSS(c, 0, R32(c.ebx + 0xCu));
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EDD8u);
-        W32(c.esp + 0x8u, c.xmm[0].u[0]);
-        c.eax = R32(c.esp + 0x8u);
-        Push(c, c.eax);
-        c.ecx = c.esp + 0x10u;
-        c.eax = c.esp + 0xCu;
-        CallAt(c, 0x000110F0, 0x00205369);
-        LoadSS(c, 0, R32(c.esp + 0xCu));
-        LoadSS(c, 1, R32(c.esp + 0x10u));
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x18u);
-        c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x14u);
-        c.esp = c.esp + 0x4u;
-        c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];
-        if (c.xmm[0].f[0] >= F(0x83EC18u)) goto loc_0020539C;
-    }
-    Push(c, 0x0u);
-    c.esi = c.esp + 0x14u;
-    CallAt(c, 0x00204850, 0x0020539C);
-loc_0020539C:
-    c.esi = Pop(c);
-loc_0020539D:
-    c.ebx = Pop(c);
-    c.esp = c.esp + 0x14u;
-    return Ret(c);
 }
 
 // Actor_CheckGoalRadius (0020D030): whether an entity (edx) has left an actor's (ecx) goal (+0x1350, squared radius
@@ -20071,7 +15966,6 @@ loc_0021D2EF:
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002052C0) { decomp::Actor_TurnToMoveHistory(ctx); }
 DECOMP_FUNC(0020D030) { decomp::Actor_CheckGoalRadius(ctx); }
 DECOMP_FUNC(0020FB40) { decomp::Actor_GrenadeLobVelocity(ctx); }
 DECOMP_FUNC(00211CB0) { decomp::Actor_RollChanceByEnemyDistance(ctx); }
@@ -20138,31 +16032,11 @@ loc_002C6131:
     return Ret(c);
 }
 
-// Path_FinishLoad (002CABC0): the path nodes' script keys and anim scripts resolved and, when 0x95BF0C is set, the
-// link list reset; the flags at 0x986015 and 0x986016 set (in: EAX)
-void Path_FinishLoad(X86Context& c) {
-    Push(c, c.edi);
-    c.edi = c.eax;
-    CallAt(c, 0x002B99F0, 0x002CABC8);
-    CallAt(c, 0x002C5FF0, 0x002CABCD);
-    c.eax = R32(0x95BF0Cu);
-    if (c.eax != 0) {
-        c.ecx = c.edi;
-        CallAt(c, 0x002B9870, 0x002CABDD);
-    }
-    SetLow8(c.eax, 0x1u);
-    W8(0x986015u, uint8_t((c.eax & 0xFF)));
-    W8(0x986016u, uint8_t((c.eax & 0xFF)));
-    c.edi = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002AA0D0) { decomp::BadPlace_ClearAll(ctx); }
 DECOMP_FUNC(002B1140) { decomp::Path_ResetFlags(ctx); }
 DECOMP_FUNC(002C6110) { decomp::Actor_RevokeOtherNodeClaim(ctx); }
-DECOMP_FUNC(002CABC0) { decomp::Path_FinishLoad(ctx); }
-
 // ---- from g_small6.cpp ----
 // Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -20214,84 +16088,6 @@ void Actor_RecordSentientPositionThunk2(X86Context& c) {
 // Actor_RecordSentientPositionThunk3 (00202B90): a jump to Actor_RecordSentientPosition (0x200050)
 void Actor_RecordSentientPositionThunk3(X86Context& c) {
     return Jump(c, 0x00200050);
-}
-
-// BadPlace_AddFromArgs (00205D80): a bad place made (BadPlace_Alloc) with its kind and team from the arguments and
-// seven words copied in from esi; linked into the world tree (0x2D0DB0) when the kind is 1; then on to
-// BadPlace_ClearCrossingPaths (in: EBX)
-void BadPlace_AddFromArgs(X86Context& c) {
-    uint32_t ua = 0;
-    Push(c, c.ebx);
-    SetLow8(c.ebx, uint32_t(R8(c.esp + 0xCu)));
-    CallAt(c, 0x00205B20, 0x00205D8A);
-    if (c.eax != 0) {
-        SetLow8(c.ecx, uint32_t(R8(c.esp + 0x8u)));
-        Push(c, c.esi);
-        c.esi = R32(c.esp + 0x14u);
-        Push(c, c.edi);
-        W8(c.eax + 0x9u, uint8_t((c.ecx & 0xFF)));
-        c.edx = c.eax + 0xCu;
-        W8(c.eax + 0x8u, uint8_t((c.ebx & 0xFF)));
-        c.ecx = 0x7u;
-        c.edi = c.edx;
-        c.eax = (c.ebx & 0xFF);
-        c.eax = c.eax - 1u;
-        ua = c.eax;
-        x86_rep_movs(c, kernel::g_base, 4);
-        c.edi = Pop(c);
-        c.esi = Pop(c);
-        if (ua == 0) {
-            c.eax = uint32_t(R8(c.esp + 0x8u));
-            c.ecx = R32(0x95F4F4u);
-            Push(c, 0x1u);
-            Push(c, c.eax);
-            Push(c, c.edx);
-            Push(c, c.ecx);
-            CallAt(c, 0x002D0DB0, 0x00205DC7);
-        }
-        c.ebx = Pop(c);
-        return Jump(c, 0x00201E00);
-    }
-    c.ebx = Pop(c);
-    return Ret(c);
-}
-
-// BadPlace_AddRecord (00206020): a type-1 bad place made (BadPlace_Alloc) from the seven words at edx and the team
-// argument, linked into the world tree (0x2D0DB0) and crossing paths cleared (in: EBX, EDX)
-void BadPlace_AddRecord(X86Context& c) {
-    c.esp = c.esp - 0x1Cu;
-    Push(c, c.ebx);
-    SetLow8(c.ebx, uint32_t(R8(c.esp + 0x28u)));
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.esi = c.edx;
-    c.ecx = 0x7u;
-    c.edi = c.esp + 0xCu;
-    x86_rep_movs(c, kernel::g_base, 4);
-    c.ecx = R32(c.esp + 0x2Cu);
-    CallAt(c, 0x00205B20, 0x00206040);
-    if (c.eax != 0) {
-        c.edx = R32(0x95F4F4u);
-        W8(c.eax + 0x9u, uint8_t((c.ebx & 0xFF)));
-        W8(c.eax + 0x8u, uint8_t(0x1u));
-        c.eax = c.eax + 0xCu;
-        c.edi = c.eax;
-        c.ecx = 0x7u;
-        c.esi = c.esp + 0xCu;
-        x86_rep_movs(c, kernel::g_base, 4);
-        Push(c, 0x1u);
-        c.ecx = (c.ebx & 0xFF);
-        Push(c, c.ecx);
-        Push(c, c.eax);
-        Push(c, c.edx);
-        CallAt(c, 0x002D0DB0, 0x0020606E);
-        CallAt(c, 0x00201E00, 0x00206073);
-    }
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebx = Pop(c);
-    c.esp = c.esp + 0x1Cu;
-    return Ret(c);
 }
 
 // Actor_PopEcxReturn (0020F800): a pop of ecx and return (the shared tail of a caller's frame)
@@ -20448,8 +16244,6 @@ DECOMP_FUNC(00200060) { decomp::Actor_SentientIndexPart(ctx); }
 DECOMP_FUNC(00201410) { decomp::Actor_RecordSentientPositionThunk1(ctx); }
 DECOMP_FUNC(00201420) { decomp::Actor_RecordSentientPositionThunk2(ctx); }
 DECOMP_FUNC(00202B90) { decomp::Actor_RecordSentientPositionThunk3(ctx); }
-DECOMP_FUNC(00205D80) { decomp::BadPlace_AddFromArgs(ctx); }
-DECOMP_FUNC(00206020) { decomp::BadPlace_AddRecord(ctx); }
 DECOMP_FUNC(0020F800) { decomp::Actor_PopEcxReturn(ctx); }
 DECOMP_FUNC(002120F0) { decomp::Actor_GetLookAheadOrSight(ctx); }
 DECOMP_FUNC(0021DA00) { decomp::Actor_EnemyLastKnownCheckPart(ctx); }

@@ -73,16 +73,6 @@ uint32_t FxPools_ReleaseGlobal(uint32_t block) {
     return CallRegs(0x0009BC50, {{&X86Context::eax, block}, {&X86Context::ecx, pools}}, {block});
 }
 
-// a parameter block's (ecx) slot (its array +0xc) set; eax the array, ecx the value, edx the index
-void FxParamBlock_SetSlot(uint32_t block, uint32_t index, uint32_t value) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t array = at<uint32_t>(block, 0xC);
-    at<uint32_t>(array, index * 4) = value;
-    ctx.eax = array;
-    ctx.ecx = value;
-    ctx.edx = index;
-}
-
 // a system's (ecx) parameter (its table +0x5c, 12 bytes each, the value at +8) set to a float; eax the index
 // times 3, ecx the table, xmm0 the value
 void FxSystem_SetParamFloat(uint32_t system, uint32_t index, uint32_t value) {
@@ -103,28 +93,11 @@ uint32_t FxVertexFormat_Add(uint32_t format, uint32_t bits) {
     return CallRegs(0x000A07F0, {{&X86Context::eax, bits}, {&X86Context::ecx, format}, {&X86Context::edx, v}}, {});
 }
 
-// an element list (ecx) emptied: data, capacity and count words, and +8; eax the list, ecx 0
-void FxElementList_Init(uint32_t list) {
-    X86Context& ctx = *t_ctx;
-    at<uint32_t>(list, 0) = 0;
-    at<uint16_t>(list, 4) = 0;
-    at<uint16_t>(list, 6) = 0;
-    at<uint32_t>(list, 8) = 0;
-    ctx.eax = list;
-    ctx.ecx = 0;
-}
-
 // a vertex format (ecx) with no bits, its layout worked out (0xa07f0); eax the format
 void FxVertexFormat_Init(uint32_t format) {
     StackDepth push_esi(4);
     at<uint32_t>(format, 0) = 0;
     CallRegs(0x000A07F0, {{&X86Context::ecx, format}, {&X86Context::esi, format}}, {});
-}
-
-// the simple shader's name: the string `out` given the text at 0x7c6718 (0x11060); eax `out`
-void FxSimpleShader_GetName(uint32_t out) {
-    StackDepth push_esi(4);
-    CallRegs(0x00011060, {{&X86Context::ecx, out}, {&X86Context::esi, out}}, {0x007C6718});
 }
 
 // an effect's (ecx) matrix (+0, 16 values) copied from `matrix`; ecx 0
@@ -245,33 +218,6 @@ void FxAction_DeletingDtor(uint32_t action, uint32_t flags) {
     if (flags & 1) CallRegs(0x00011050, {{&X86Context::esi, action}}, {action});
 }
 
-// the 0x31 op (ecx, table 0x7c6724) set up from a source's two words (+0 to +0x10, +4 to +0xc); eax the op, ecx and
-// edx the words
-void FxOp31_Init(uint32_t op, uint32_t src) {
-    X86Context& ctx = *t_ctx;
-    at<uint32_t>(op, 4) = 0;
-    at<uint32_t>(op, 8) = 0;
-    at<uint32_t>(op, 0) = 0x007C6724;
-    ctx.edx = at<uint32_t>(src, 4);
-    at<uint32_t>(op, 0xC) = ctx.edx;
-    ctx.ecx = at<uint32_t>(src, 0);
-    at<uint32_t>(op, 0x10) = ctx.ecx;
-    at<uint32_t>(op, 4) = 0x31;
-    ctx.eax = op;
-}
-
-// a quad op (ecx) set up by its base (0x9ef00 or the grid's 0x9ed10) from a source, then given its table and its
-// kind (+4): `kind`, or `kind_alt` when the source's +0x24 is set; eax the op, ecx the source's +0x24
-void FxOp_InitKind(uint32_t op, uint32_t src, uint32_t base, uint32_t table, uint32_t kind, uint32_t kind_alt) {
-    X86Context& ctx = *t_ctx;
-    StackDepth pushes(8);  // esi, edi
-    CallRegs(base, {{&X86Context::ecx, op}, {&X86Context::esi, op}, {&X86Context::edi, src}}, {src});
-    at<uint32_t>(op, 0) = table;
-    ctx.ecx = at<uint32_t>(src, 0x24);
-    at<uint32_t>(op, 4) = ctx.ecx != 0 ? kind_alt : kind;
-    ctx.eax = op;
-}
-
 // a vector op (ecx) given its table and a vector (three lanes to +0x10, the 16 bytes copied through the stack below
 // esp first) and a float (+0x1c); eax the op, ecx the vector, edx the copy, xmm0 the float
 void FxVectorOp_Init(uint32_t op, uint32_t vec, uint32_t value, uint32_t table) {
@@ -364,43 +310,6 @@ uint32_t FxEffectStage_CollectFormat(uint32_t stage) {
     return CallRegs(0x000A0860, {{&X86Context::eax, eax}, {&X86Context::ecx, format}, {&X86Context::esi, stage}}, {0x600});
 }
 
-// an op's (ecx) instance data (+0x70, +0x74, +0x78) set from three values, or all cleared when any is 0
-void FxOp_SetInstances(uint32_t op, uint32_t a, uint32_t b, uint32_t c) {
-    X86Context& ctx = *t_ctx;
-    if (a != 0) {
-        ctx.edx = b;
-        if (b != 0) {
-            ctx.eax = c;
-            if (c != 0) {
-                at<uint32_t>(op, 0x74) = a;
-                at<uint32_t>(op, 0x70) = b;
-                at<uint32_t>(op, 0x78) = c;
-                return;
-            }
-        }
-    }
-    at<uint32_t>(op, 0x74) = 0;
-    at<uint32_t>(op, 0x70) = 0;
-    at<uint32_t>(op, 0x78) = 0;
-}
-
-// an action list's (ecx: actions +0, count word +6) vertex formats (each action's +0x18) added to `format`
-// (0xa0860); eax what the last add leaves, or the count
-uint32_t FxActionList_CollectFormat(uint32_t list, uint32_t format) {
-    StackDepth pushes(8);  // esi, edi
-    uint32_t eax = uint32_t(int32_t(at<int16_t>(list, 6)));
-    const uint32_t begin = at<uint32_t>(list, 0), end = begin + eax * 4;
-    if (begin == end) return eax;
-    StackDepth push_ebx(4);
-    for (uint32_t p = begin; p != end; p += 4) {
-        const uint32_t bits = at<uint32_t>(at<uint32_t>(p, 0), 0x18);
-        eax = CallRegs(0x000A0860, {{&X86Context::eax, eax}, {&X86Context::ecx, format}, {&X86Context::edx, bits},
-                                    {&X86Context::ebx, format}, {&X86Context::esi, p}, {&X86Context::edi, end}},
-                       {bits});
-    }
-    return eax;
-}
-
 // a log (+0 its line count, at most 8; +4 its lines, 0x104 bytes each: a code then the text) given a line: the code
 // and the text formatted (0x1eea95) from the format and the arguments after it; eax what the format leaves, or the
 // line count when the log is full
@@ -489,55 +398,6 @@ uint32_t FxPools_Destroy(uint32_t set) {
     }
     title_global<uint32_t>(0x00909F08) = 0;
     return eax;
-}
-
-// an object's bounds (+0x60, four lanes) scaled by 0x83eaf4 into `out`, its fourth lane 1 (through a 16-byte aligned
-// local); eax and ecx `out`, edx the 1's bits, xmm0 1, xmm1 the scaled lanes
-void FxVec3_ScaledHalfExtent(uint32_t out, uint32_t src) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    kernel::W32(entry - 4, ctx.ebp);
-    const uint32_t L = ((entry - 4) & ~15u) - 0x10;
-    const float k = g(0x0083EAF4);
-    for (uint32_t i = 0; i < 4; i++) {
-        float v = at<float>(src, 0x60 + i * 4);
-        v = v * k;
-        ctx.xmm[1].f[i] = v;
-        kernel::W32(L + i * 4, std::bit_cast<uint32_t>(v));
-    }
-    const uint32_t one = std::bit_cast<uint32_t>(g(0x0083EB20));
-    ctx.xmm[0].u[0] = one;
-    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
-    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(out, i) = kernel::R32(L + i);
-    kernel::W32(L + 0xC, one);
-    at<uint32_t>(out, 0xC) = one;
-    ctx.eax = ctx.ecx = out;
-    ctx.edx = one;
-}
-
-// a node added to the scene (0x90259c): with the op's (ecx) +8 negative, to the list +0x304 (count +0x30c) with
-// that negated as its +8; else to the list +0x308 (count +0x310) with the depth as its +8
-void FxNode_AddToScene(uint32_t op, uint32_t node, uint32_t depth) {
-    X86Context& ctx = *t_ctx;
-    const int32_t key = int32_t(at<uint32_t>(op, 8));
-    if (key < 0) {
-        at<uint32_t>(node, 8) = 0u - uint32_t(key);
-        ctx.edx = at<uint32_t>(title_global<uint32_t>(0x0090259C), 0x304);
-        at<uint32_t>(node, 4) = ctx.edx;
-        at<uint32_t>(title_global<uint32_t>(0x0090259C), 0x304) = node;
-        at<uint32_t>(title_global<uint32_t>(0x0090259C), 0x30C) += 1;
-        ctx.eax = title_global<uint32_t>(0x0090259C);
-        ctx.ecx = node;
-        return;
-    }
-    ctx.xmm[0].u[0] = depth;
-    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
-    at<uint32_t>(node, 8) = depth;
-    ctx.edx = at<uint32_t>(title_global<uint32_t>(0x0090259C), 0x308);
-    at<uint32_t>(node, 4) = ctx.edx;
-    at<uint32_t>(title_global<uint32_t>(0x0090259C), 0x308) = node;
-    at<uint32_t>(title_global<uint32_t>(0x0090259C), 0x310) += 1;
-    ctx.eax = ctx.ecx = title_global<uint32_t>(0x0090259C);
 }
 
 // a vertex format's (ecx: bits +0) layout: each of its 0x1a parts present gets its offset (byte +8 + part, the sizes
@@ -812,106 +672,6 @@ void FxSystem_InitBounds(uint32_t system) {
     ctx.eax = system;
 }
 
-// a shader constant (0x3e7440 on `base` + 0x60 with four values in a 16-byte aligned local) set from x, y, 0, 0
-uint32_t FxShader_SetConstant(uint32_t base, float x, float y) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp, saved_ebp = ctx.ebp;
-    kernel::W32(entry - 4, saved_ebp);
-    const uint32_t L = ((entry - 4) & ~15u) - 0x10;
-    kernel::W32(L, std::bit_cast<uint32_t>(x));
-    kernel::W32(L + 4, std::bit_cast<uint32_t>(y));
-    kernel::W32(L + 8, 0);
-    kernel::W32(L + 0xC, 0);
-    ctx.ebp = entry - 4;
-    ctx.esp = L;
-    const uint32_t r = CallRegs(0x003E7440, {{&X86Context::ecx, base + 0x60}, {&X86Context::edx, L}}, {});
-    ctx.esp = entry;
-    ctx.ebp = saved_ebp;
-    return r;
-}
-
-void SetLane0(X86Xmm& x, float v) {
-    x.f[0] = v;
-    x.u[1] = x.u[2] = x.u[3] = 0;
-}
-
-// a fade constant: with s = ((1 - far alpha) - (1 - near alpha)) / (far - near, or 1 when that is 0), the constant
-// (s, (1 - near alpha) - s * near, 0, 0)
-uint32_t FxShader_SetFadeConstant(uint32_t base, float near, float far, float near_alpha, float far_alpha) {
-    X86Context& ctx = *t_ctx;
-    const float one = g(0x0083EB20);
-    float span = far;
-    span = span - near;
-    SetLane0(ctx.xmm[3], 0.0f);
-    SetLane0(ctx.xmm[4], one);
-    SetLane0(ctx.xmm[5], near);
-    float a = one;
-    a = a - near_alpha;
-    float b = one;
-    b = b - far_alpha;
-    if (span == 0.0f) span = one;
-    SetLane0(ctx.xmm[2], span);
-    b = b - a;
-    b = b / span;
-    const float s = b;
-    b = b * near;
-    a = a - b;
-    SetLane0(ctx.xmm[0], a);
-    SetLane0(ctx.xmm[1], b);
-    return FxShader_SetConstant(base, s, a);
-}
-
-// a depth range constant: near and far scaled by 0x83f2a0, s = 1 / (far - near, or 1 when that is 0), the constant
-// (s, 0 - s * near, 0, 0)
-uint32_t FxShader_SetDepthRangeConstant(uint32_t base, float near, float far) {
-    X86Context& ctx = *t_ctx;
-    const float k = g(0x0083F2A0);
-    float n = near;
-    n = n * k;
-    float f = far;
-    f = f * k;
-    f = f - n;
-    SetLane0(ctx.xmm[2], 0.0f);
-    if (f == 0.0f) f = g(0x0083EB20);
-    float s = g(0x0083EB20);
-    s = s / f;
-    SetLane0(ctx.xmm[3], s);
-    float m = s;
-    m = m * n;
-    float o = 0.0f;
-    o = o - m;
-    SetLane0(ctx.xmm[0], m);
-    SetLane0(ctx.xmm[1], o);
-    return FxShader_SetConstant(base, s, o);
-}
-
-// the 0x1d5 op (ecx, table 0x7c70a0) set up from a source: its +0x24 lanes to +0x10, two words (+0, +4) to +0x20,
-// and seven half-words (+8 to +0x20, every 4 bytes) to +0x28; eax the op
-void FxOp1d5_Init(uint32_t op, uint32_t src) {
-    X86Context& ctx = *t_ctx;
-    kernel::W32(ctx.esp - 4, ctx.ebp);
-    at<uint32_t>(op, 0) = 0x007C70A0;
-    at<uint32_t>(op, 4) = 0;
-    at<uint32_t>(op, 8) = 0;
-    for (uint32_t i = 0; i < 4; i++) {
-        ctx.xmm[0].u[i] = at<uint32_t>(src, 0x24 + i * 4);
-        at<uint32_t>(op, 0x10 + i * 4) = ctx.xmm[0].u[i];
-    }
-    at<uint32_t>(op, 0x20) = at<uint32_t>(src, 0);
-    ctx.edx = at<uint32_t>(src, 4);
-    at<uint32_t>(op, 0x24) = ctx.edx;
-    for (uint32_t i = 0; i < 6; i++) {
-        const uint16_t w = at<uint16_t>(src, 8 + i * 4);
-        ctx.edx = (ctx.edx & 0xFFFF0000u) | w;
-        at<uint16_t>(op, 0x28 + i * 2) = w;
-    }
-    const uint16_t last = at<uint16_t>(src, 0x20);
-    ctx.ecx = (src & 0xFFFF0000u) | last;
-    at<uint16_t>(op, 0x34) = last;
-    at<uint32_t>(op, 4) = 0x1D5;
-    ctx.eax = op;
-}
-
 // an emitter set (ecx: block +4, its words +8, +0xa) destroyed: its emitters freed (0x9f3c0), the global system pool
 // (0x909f64) released (0x9f660) and given back to the allocator (its table +8, with the pointer as it then is), the
 // block given back with the allocator's flag (0x909948) off around it, and 0x909f60 cleared; eax what the last
@@ -962,37 +722,6 @@ void FxEffect_SetEmitterEntry(uint32_t effect, uint32_t index, uint32_t name, ui
     at<uint32_t>(ctx.eax + off, 0x28) = c;
     ctx.ecx = c;
     ctx.edx = b;
-}
-
-// an action (ecx, table 0x7c6220) set up: its two lists (+4, +0xc) filled (0x9c5a0) with `a` and `b` zeros (a local
-// float 0, the slot of `a` cleared in between), +0x14 and +0x18 from `c` and `d`, and the first list's first two
-// values 0x83ef2c and 0x7c5000; eax the action
-void FxAction_Init(uint32_t action, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    StackDepth pushes(12);  // ecx (the local), esi, edi
-    const uint32_t local = entry - 4;
-    ctx.xmm[0].u[0] = ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
-    at<uint32_t>(action, 0) = 0x007C6220;
-    kernel::W32(local, 0);
-    CallRegs(0x0009C5A0, {{&X86Context::eax, local}, {&X86Context::ecx, action + 4}, {&X86Context::esi, action},
-                          {&X86Context::edi, action + 4}},
-             {a, local});
-    kernel::W32(entry + 4, 0);
-    CallRegs(0x0009C5A0, {{&X86Context::eax, b}, {&X86Context::ecx, action + 0xC}, {&X86Context::edx, local},
-                          {&X86Context::esi, action}, {&X86Context::edi, action + 4}},
-             {b, local});
-    at<uint32_t>(action, 0x14) = c;
-    at<uint32_t>(action, 0x18) = d;
-    const uint32_t list = at<uint32_t>(action, 4);
-    at<uint32_t>(list, 0) = title_global<uint32_t>(0x0083EF2C);
-    const uint32_t big = title_global<uint32_t>(0x007C5000);
-    at<uint32_t>(at<uint32_t>(action, 4), 4) = big;
-    ctx.xmm[0].u[0] = big;
-    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
-    ctx.ecx = at<uint32_t>(action, 4);
-    ctx.edx = d;
-    ctx.eax = action;
 }
 
 // a point on a line domain (ecx: start +0x10, direction +0x20): the start plus the direction times a random number
@@ -1159,37 +888,6 @@ uint32_t FxEffect_ComputeStageSizes(uint32_t effect) {
     }
     at<uint32_t>(effect, 0x64) = total;
     return eax;
-}
-
-// a pointer array (ecx: data +0, capacity and count words +4, +6) made with `count` copies of a value: the data from
-// the allocator (its table +4, the allocator's flag 0x909948 off around it); both words 0 when out of memory; eax
-// the array
-void FxPtrArray_InitFill(uint32_t array, uint32_t count, uint32_t value) {
-    X86Context& ctx = *t_ctx;
-    StackDepth pushes(12);  // ebx, esi, edi
-    const uint32_t flag = title_global<uint32_t>(0x00909948);
-    const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-    title_global<uint32_t>(0x00909948) = 0;
-    const uint32_t p = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 4),
-                                {{&X86Context::eax, at<uint32_t>(alloc, 0)}, {&X86Context::ecx, alloc},
-                                 {&X86Context::edx, count * 4}, {&X86Context::ebx, flag}, {&X86Context::esi, array},
-                                 {&X86Context::edi, count}},
-                                {count * 4, 4});
-    title_global<uint32_t>(0x00909948) = flag;
-    at<uint32_t>(array, 0) = p;
-    if (p == 0) {
-        at<uint16_t>(array, 6) = 0;
-        at<uint16_t>(array, 4) = 0;
-        return;
-    }
-    at<uint16_t>(array, 6) = uint16_t(count);
-    at<uint16_t>(array, 4) = uint16_t(count);
-    if (int16_t(count) <= 0) return;
-    ctx.ecx = value;
-    for (int32_t i = 0; i < int32_t(at<int16_t>(array, 6)); i++) {
-        at<uint32_t>(at<uint32_t>(array, 0), uint32_t(i) * 4) = at<uint32_t>(value, 0);
-        ctx.edx = uint32_t(int32_t(at<int16_t>(array, 6)));
-    }
 }
 
 // an effect (ecx) set up: +0x40 the lanes of 0x7c50e0 (through locals) with 1 last, its stage and emitter arrays
@@ -1695,29 +1393,6 @@ uint32_t FX_InitParticleLibrary() {
     return r;
 }
 
-// a log (ecx) set up as the current one (0x909908): no lines (+0), its eight lines (0x104 bytes each, 0x820 bytes of
-// the allocator, +4) each with code 0 and empty text; eax the log
-void FxLog_Init(uint32_t log) {
-    X86Context& ctx = *t_ctx;
-    StackDepth pushes(8);  // ebx, esi
-    title_global<uint32_t>(0x00909908) = log;
-    at<uint32_t>(log, 0) = 0;
-    const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-    const uint32_t lines = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 4),
-                                    {{&X86Context::eax, at<uint32_t>(alloc, 0)}, {&X86Context::ecx, alloc},
-                                     {&X86Context::ebx, 0}, {&X86Context::esi, log}},
-                                    {0x820, 4});
-    for (uint32_t k = 0; k < 8; k++) {
-        const uint32_t e = lines + k * 0x104;
-        ctx.ecx = e;
-        if (e == 0) continue;
-        at<uint32_t>(e, 0) = 0;
-        at<uint8_t>(e, 4) = 0;
-    }
-    at<uint32_t>(log, 4) = lines;
-    ctx.eax = log;
-}
-
 // an action's (ecx) pointer vector (+0xc, count word +0x12) compacted: its non-null entries pushed (0x9f570) onto a
 // local vector, the vector emptied (0x9c620 with 0), the kept entries pushed back and the local's data given back to
 // the allocator (its table +8, the allocator's flag 0x909948 off around it); eax what the last call leaves
@@ -1997,51 +1672,6 @@ uint32_t FxArray16_Reserve(uint32_t array, uint32_t capacity) {
     return 1;
 }
 
-// an effect's (ecx) view depth, on the x87 stack: its position (+0x50) through the view matrix (0x90259c, rows
-// +0x150 to +0x180, through 16-byte aligned locals), the third lane; eax the view's +0x180, ecx and edx its +0x188
-// and +0x18c, xmm0 to xmm3 as the code leaves them
-void FxEffect_ViewDepth(uint32_t effect) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    kernel::W32(entry - 4, ctx.ebp);
-    const uint32_t L = ((entry - 4) & ~15u) - 0x50;
-    const uint32_t view = title_global<uint32_t>(0x0090259C);
-    for (uint32_t i = 0; i < 16; i += 4) {
-        kernel::W32(L + i, at<uint32_t>(effect, 0x50 + i));
-        kernel::W32(L + 0x10 + i, at<uint32_t>(view, 0x150 + i));
-        kernel::W32(L + 0x30 + i, at<uint32_t>(view, 0x160 + i));
-        kernel::W32(L + 0x40 + i, at<uint32_t>(view, 0x170 + i));
-        kernel::W32(L + 0x20 + i, at<uint32_t>(view, 0x180 + i));
-    }
-    auto lane = [&](uint32_t base, uint32_t i) { return std::bit_cast<float>(kernel::R32(L + base + i * 4)); };
-    const float px = lane(0, 0), py = lane(0, 1), pz = lane(0, 2);
-    X86Xmm sum, b, c;
-    for (uint32_t i = 0; i < 4; i++) {
-        float a = lane(0x10, i);
-        a = a * px;
-        float s = lane(0x20, i);
-        s = s + a;
-        float y = lane(0x30, i);
-        y = y * py;
-        float z = lane(0x40, i);
-        z = z * pz;
-        s = s + y;
-        s = s + z;
-        sum.f[i] = s;
-        b.f[i] = y;
-        c.f[i] = z;
-    }
-    for (uint32_t i = 0; i < 4; i++) kernel::W32(L + 0x40 + i * 4, sum.u[i]);
-    ctx.xmm[0] = c;
-    ctx.xmm[1] = sum;
-    for (uint32_t i = 0; i < 4; i++) ctx.xmm[2].f[i] = pz;
-    ctx.xmm[3] = b;
-    ctx.eax = view + 0x180;
-    ctx.ecx = at<uint32_t>(view, 0x188);
-    ctx.edx = at<uint32_t>(view, 0x18C);
-    x87_push(ctx, double(sum.f[2]));
-}
-
 // an action (ecx) destroyed: its table set to the base one (0x7c6220), each object of its pointer vector (+0xc,
 // count word +0x12) destroyed (its table +0 with 0) and given back to the allocator (its table +8); the vector's data
 // (+0xc) and then the data at +4 given back with the allocator's flag (0x909948) off around each, their words
@@ -2087,119 +1717,6 @@ uint32_t FxAction_Destroy(uint32_t action) {
         at<uint16_t>(action, off + 6) = 0;
     }
     return eax;
-}
-
-// the lights of a light set (cdecl `set`) that touch a sphere (x, y, z, radius) linked into the set's list (+0x20,
-// the set itself ending it): the set's ring is walked through the link at index (int8)[0x8bb993]-1; a light of kind
-// (+0x28) 1 is always linked, one of kind 0 (its point +0x2c: centre +0, radius +0x24) when its distance squared to
-// the sphere's centre (through a 16-byte aligned local) is not above the sum of the radii squared. eax the set,
-// xmm0 to xmm4 as the code leaves them
-uint32_t FxLightSet_SelectObjectLights(uint32_t set, uint32_t sphere) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    kernel::W32(entry - 4, ctx.ebp);
-    const uint32_t A = (entry - 4) & ~15u, L = A - 0x10;
-    StackDepth frame(entry - (A - 0x20));
-    const int32_t link = int32_t(int8_t(title_global<uint8_t>(0x008BB993))) - 1;
-    at<uint32_t>(set, 0x20) = set;
-    uint32_t node = at<uint32_t>(set + uint32_t(link) * 4, 0);
-    kernel::W32(L + 0, at<uint32_t>(sphere, 0));
-    kernel::W32(L + 4, at<uint32_t>(sphere, 4));
-    kernel::W32(L + 8, at<uint32_t>(sphere, 8));
-    ctx.xmm[0].u[0] = at<uint32_t>(sphere, 8);
-    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
-    if (node == set) return set;
-    for (uint32_t i = 0; i < 4; i++) ctx.xmm[2].u[i] = kernel::R32(L + i * 4);
-    while (node != set) {
-        const uint32_t kind = at<uint32_t>(node, 0x28);
-        bool keep = kind == 1;
-        if (kind == 0) {
-            const uint32_t light = at<uint32_t>(node, 0x2C);
-            float r = at<float>(light, 0x24);
-            r = r + at<float>(sphere, 0xC);
-            X86Xmm d;
-            for (uint32_t i = 0; i < 4; i++) {
-                float v = at<float>(light, i * 4);
-                v = v - ctx.xmm[2].f[i];
-                d.f[i] = v;
-            }
-            for (uint32_t i = 0; i < 4; i++) {
-                float v = d.f[i];
-                v = v * v;
-                d.f[i] = v;
-            }
-            for (uint32_t i = 0; i < 4; i++) ctx.xmm[3].f[i] = d.f[2];
-            for (uint32_t i = 0; i < 4; i++) ctx.xmm[4].f[i] = d.f[1];
-            float s = d.f[0];
-            s = s + d.f[1];
-            s = s + d.f[2];
-            d.f[0] = s;
-            for (uint32_t i = 0; i < 4; i++) kernel::W32(L + i * 4, d.u[i]);
-            float r2 = r;
-            r2 = r2 * r;
-            ctx.xmm[1].f[0] = r;
-            ctx.xmm[0].f[0] = r2;
-            for (uint32_t i = 1; i < 4; i++) ctx.xmm[0].u[i] = ctx.xmm[1].u[i] = 0;
-            keep = r2 >= s;
-        }
-        if (keep) {
-            at<uint32_t>(node, 0x20) = at<uint32_t>(set, 0x20);
-            at<uint32_t>(set, 0x20) = node;
-        }
-        node = at<uint32_t>(node + uint32_t(link) * 4, 0);
-    }
-    return set;
-}
-
-// the particle buffers set up for `quads` quads (0x909f34): two vertex buffers (12-byte objects of the allocator, +0
-// cleared, at 0x909f20; 0x66850 with quads*96 bytes and 0x208; their data +0 at 0x909f18), and an index buffer (a
-// 4-byte object, 0x909f28) of quads*12 bytes (0x7a3a0) filled from its start (0x7a400 with 0) with 0, 1, 2, 2, 1, 3
-// for each quad, +4 a quad. ecx the index buffer, eax past the last index
-uint32_t FxParticleBuffers_Init(uint32_t quads) {
-    X86Context& ctx = *t_ctx;
-    StackDepth pushes(12);  // ebx, esi, edi
-    const uint32_t bytes = quads * 96;
-    title_global<uint32_t>(0x00909F34) = quads;
-    for (uint32_t i = 0; i < 8; i += 4) {
-        const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-        uint32_t obj = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 4), {{&X86Context::eax, at<uint32_t>(alloc, 0)},
-                                                                         {&X86Context::ecx, alloc},
-                                                                         {&X86Context::ebx, bytes},
-                                                                         {&X86Context::esi, i},
-                                                                         {&X86Context::edi, quads}},
-                                {0xC, 4});
-        if (obj != 0) at<uint32_t>(obj, 0) = 0;
-        title_global<uint32_t>(0x00909F20 + i) = obj;
-        CallRegs(0x00066850, {{&X86Context::eax, obj}, {&X86Context::ecx, obj}, {&X86Context::ebx, bytes},
-                              {&X86Context::esi, i}, {&X86Context::edi, quads}},
-                 {bytes, 0x208});
-        title_global<uint32_t>(0x00909F18 + i) = at<uint32_t>(title_global<uint32_t>(0x00909F20 + i), 0);
-    }
-    const uint32_t alloc = title_global<uint32_t>(0x008BB760);
-    const uint32_t ib = CallRegs(at<uint32_t>(at<uint32_t>(alloc, 0), 4), {{&X86Context::eax, at<uint32_t>(alloc, 0)},
-                                                                          {&X86Context::ecx, alloc},
-                                                                          {&X86Context::ebx, bytes},
-                                                                          {&X86Context::esi, 8},
-                                                                          {&X86Context::edi, quads}},
-                                 {4, 4});
-    if (ib != 0) at<uint32_t>(ib, 0) = 0;
-    const uint32_t size = quads * 12;
-    title_global<uint32_t>(0x00909F28) = ib;
-    CallRegs(0x0007A3A0, {{&X86Context::eax, ib}, {&X86Context::ecx, ib}, {&X86Context::ebx, bytes},
-                          {&X86Context::esi, size}, {&X86Context::edi, quads}},
-             {size});
-    uint32_t p = CallRegs(0x0007A400, {{&X86Context::ecx, title_global<uint32_t>(0x00909F28)},
-                                       {&X86Context::ebx, bytes}, {&X86Context::esi, size},
-                                       {&X86Context::edi, quads}},
-                          {0, size});
-    uint32_t v = 0;
-    for (int32_t n = int32_t(quads); n > 0; n--, v += 4) {
-        static const uint16_t order[6] = {0, 1, 2, 2, 1, 3};
-        for (uint32_t k = 0; k < 6; k++, p += 2) at<uint16_t>(p, 0) = uint16_t(v + order[k]);
-        ctx.edx = v + 3;
-    }
-    ctx.ecx = title_global<uint32_t>(0x00909F28);
-    return p;
 }
 
 // an effect file read from a stream (eax, ecx: set up in a local by 0x554b0, closed by 0x554e0) by FX_LoadEffectFile
@@ -2902,79 +2419,6 @@ uint32_t FxPool_GetStats(uint32_t pool, uint32_t stats) {
     return last;
 }
 
-// a node's (`node`) object lights: the light set's (`set`) lights touching the sphere (x, y, z, radius) selected
-// (FxLightSet_SelectObjectLights), and for each of the first four in its list (+0x20, ending at the set or 0) a light
-// made for the sphere's centre (0x70120, the centre through a 16-byte aligned local) and its direction (0x9e0c0 with
-// `axis`) put in `out` with its signs flipped (0x7c6bf0), the light's colour (+0x10, +0x14, +0x18) in the columns of
-// `lights` (+0, +0x10, +0x20 at the light's index); the slots left zeroed, and the set's ambient (+0x60) to
-// `lights` +0x30. eax the ambient's third value
-uint32_t FxNode_ComputeObjectLights(uint32_t out, uint32_t lights, uint32_t axis, uint32_t set, uint32_t sphere) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp, saved_ebp = ctx.ebp;
-    kernel::W32(entry - 4, saved_ebp);
-    const uint32_t A = (entry - 4) & ~15u, E = A - 0x60, V = E + 0x20;
-    kernel::W32(A - 0x58, ctx.ebx);
-    kernel::W32(A - 0x5C, ctx.esi);
-    kernel::W32(A - 0x60, ctx.edi);
-    ctx.ebp = entry - 4;
-    ctx.esp = E;
-    CallRegs(0x0009D840, {{&X86Context::esi, sphere}, {&X86Context::edi, set}}, {set, sphere});
-    kernel::W32(V, at<uint32_t>(sphere, 0));
-    kernel::W32(V + 4, at<uint32_t>(sphere, 4));
-    kernel::W32(V + 8, at<uint32_t>(sphere, 8));
-    uint32_t node = at<uint32_t>(set, 0x20);
-    kernel::W32(E + 0x18, node);
-    uint32_t n = 0;
-    if (node != 0) {
-        kernel::W32(E + 0x1C, out);
-        uint32_t column = lights + 0x20;
-        uint32_t esi = sphere;
-        while (node != set) {
-            const uint32_t light = CallRegs(0x00070120, {{&X86Context::eax, E + 0x40}, {&X86Context::edx, V},
-                                                         {&X86Context::ebx, n}, {&X86Context::esi, esi},
-                                                         {&X86Context::edi, column}},
-                                            {E + 0x40, node, V});
-            esi = light;
-            const uint32_t dir = CallRegs(0x0009E0C0, {{&X86Context::eax, light}, {&X86Context::ecx, axis}, {&X86Context::edx, E + 0x30},
-                                                       {&X86Context::ebx, n}, {&X86Context::esi, light},
-                                                       {&X86Context::edi, column}},
-                                          {E + 0x30, axis, light});
-            const X86Xmm d = PsLoad(dir);
-            const X86Xmm flipped = PsXor(PsLoad(0x007C6BF0), d);
-            const uint32_t o = kernel::R32(E + 0x1C);
-            for (uint32_t i = 0; i < 4; i++) kernel::W32(o + i * 4, flipped.u[i]);
-            ctx.xmm[0] = d;
-            ctx.xmm[1] = flipped;
-            at<uint32_t>(column, uint32_t(-0x20)) = at<uint32_t>(light, 0x10);
-            at<uint32_t>(column, uint32_t(-0x10)) = at<uint32_t>(light, 0x14);
-            at<uint32_t>(column, 0) = at<uint32_t>(light, 0x18);
-            n++;
-            column += 4;
-            kernel::W32(E + 0x1C, o + 16);
-            if (n == 4) break;
-            node = at<uint32_t>(kernel::R32(E + 0x18), 0x20);
-            kernel::W32(E + 0x18, node);
-            if (node == 0) break;
-        }
-    }
-    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(V + i, 0);
-    for (uint32_t i = 0; i < 4; i++) ctx.xmm[0].u[i] = 0;
-    if (int32_t(n) < 4) {
-        for (uint32_t k = n; k < 4; k++) {
-            for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(out + k * 16, i) = kernel::R32(V + i);
-            at<uint32_t>(lights, k * 4) = 0;
-            at<uint32_t>(lights, 0x10 + k * 4) = 0;
-            at<uint32_t>(lights, 0x20 + k * 4) = 0;
-        }
-        ctx.xmm[1] = SsScalar(0);
-        ctx.xmm[2] = SsScalar(0);
-    }
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(lights, 0x30 + i) = at<uint32_t>(set, 0x60 + i);
-    ctx.esp = entry;
-    ctx.ebp = saved_ebp;
-    return at<uint32_t>(set, 0x68);
-}
-
 // a draw node (`node`) set up for an op (ecx): its texture (+0x70 `a`, +0x74 `b`, +0x78 `c`'s +4; all 0 unless all
 // three are set), its sphere (+0x50 from `sphere`), its matrix (+0x10, from `matrix` or the identity 0x1c140), its
 // colour (+0x60: the op's +0x20, times 0x9e420 of `scale` for an op of kind (+0x34) 3), and its flags (+0x7c) given 2
@@ -3059,124 +2503,6 @@ uint32_t FxOp_SetupNode(uint32_t op, uint32_t node, uint32_t a, uint32_t b, uint
     return r;
 }
 
-// the 0x31 and 0x1d5 ops' AddToList: when the sphere (copied to a 16-byte aligned local) is in view (0x29200), a node
-// (0x90 bytes from the frame's buffer 0x9025a8, aligned 16; table `table`, +0x7c 0, +0x80 the op) given its texture
-// (0x9cc50 with `a1`, `a0` and `a2`'s +4), sphere (+0x50), matrix (+0x10, or the identity 0x1c140), its flags as
-// FxOp_SetupNode does (8 when the sphere's far edge, the view depth 0x9cf00 plus the radius on the x87 stack, lies
-// beyond the scene's limit), and put at the head of a scene list (0x90259c `list`, its count `list`+8). The 0x31 op
-// (`own_depth`) needs a buffer (+0xc), keeps `a5` (or 0x902e40) at +0x84 and the depth (a float, also in a local) at
-// +8; the 0x1d5 op gets the colour (+0x60) of FxOp_SetupNode from its +0x10, times 0x9e420 of `a5` for an op of kind
-// (+0x24) 3, and -1 at +8. 1; 0 out of view, 2 without a buffer or node
-static uint32_t FxOp_AddToSceneList(uint32_t op, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t sphere,
-                                    uint32_t matrix, uint32_t a5, uint32_t table, uint32_t list, bool own_depth) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp, saved_ebp = ctx.ebp;
-    kernel::W32(entry - 4, saved_ebp);
-    const uint32_t A = (entry - 4) & ~15u, E = A - 0x20, L = A - 0x10;
-    kernel::W32(A - 0x18, ctx.ebx);
-    kernel::W32(A - 0x1C, ctx.esi);
-    kernel::W32(A - 0x20, ctx.edi);
-    ctx.ebp = entry - 4;
-    ctx.esp = E;
-    auto leave = [&](uint32_t r) {
-        ctx.esp = entry;
-        ctx.ebp = saved_ebp;
-        return r;
-    };
-    if (own_depth) {
-        kernel::W32(E + 0xC, op);
-        if (at<uint32_t>(op, 0xC) == 0) return leave(2);
-    }
-    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(L + i, at<uint32_t>(sphere, i));
-    if (!own_depth) kernel::W32(E + 0xC, op);
-    const uint32_t radius = at<uint32_t>(sphere, 0xC);
-    const uint32_t seen = CallRegs(0x00029200, {{&X86Context::eax, radius}, {&X86Context::ecx, L},
-                                                {&X86Context::edx, radius}, {&X86Context::esi, sphere},
-                                                {&X86Context::edi, op}},
-                                   {L, radius});
-    if ((seen & 0xFF) == 0) return leave(0);
-    const uint32_t node = (title_global<uint32_t>(0x009025A8) + 0xF) & ~0xFu;
-    title_global<uint32_t>(0x009025A8) = node + 0x90;
-    if (node == 0) return leave(2);
-    at<uint32_t>(node, 0x7C) = 0;
-    at<uint32_t>(node, 0) = table;
-    at<uint32_t>(node, 0x80) = op;
-    CallRegs(0x0009CC50, {{&X86Context::eax, a1}, {&X86Context::ecx, node}, {&X86Context::edx, a0},
-                          {&X86Context::ebx, node}, {&X86Context::esi, sphere}, {&X86Context::edi, op}},
-             {a1, a0, at<uint32_t>(a2, 4)});
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(node, 0x50 + i) = at<uint32_t>(sphere, i);
-    uint32_t esi = 0;
-    if (matrix != 0) {
-        for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(node, 0x10 + i) = at<uint32_t>(matrix, i);
-        esi = matrix + 0x40;
-    } else {
-        CallRegs(0x0001C140, {{&X86Context::eax, at<uint32_t>(sphere, 0xC)}, {&X86Context::ecx, node + 0x10},
-                              {&X86Context::edx, at<uint32_t>(sphere, 8)}, {&X86Context::ebx, node},
-                              {&X86Context::esi, 0}, {&X86Context::edi, op}},
-                 {node + 0x10});
-    }
-    if (own_depth) {
-        at<uint32_t>(node, 0x84) = a5 != 0 ? a5 : title_global<uint32_t>(0x00902E40);
-    } else if (a5 != 0 && at<uint32_t>(op, 0x24) == 3) {
-        const uint32_t r = CallRegs(0x0009E420, {{&X86Context::eax, a5}, {&X86Context::edx, L},
-                                                 {&X86Context::ebx, node}, {&X86Context::esi, esi},
-                                                 {&X86Context::edi, op}},
-                                    {L, a5});
-        const X86Xmm colour = PsLoad(op + 0x10);
-        const X86Xmm v = PsMul(PsLoad(r), colour);
-        for (uint32_t i = 0; i < 4; i++) kernel::W32(L + i * 4, v.u[i]);
-        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(node, 0x60 + i) = kernel::R32(L + i);
-        ctx.xmm[0] = colour;
-        ctx.xmm[1] = v;
-    } else {
-        for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(node, 0x60 + i) = at<uint32_t>(op, 0x10 + i);
-    }
-    uint32_t flags = 0;
-    if (at<uint32_t>(op, 4) & 0x800) {
-        flags = 2;
-    } else {
-        const uint32_t t = at<uint32_t>(op, 0);
-        if (CallRegs(at<uint32_t>(t, 0x10), {{&X86Context::eax, at<uint32_t>(op, 4)}, {&X86Context::ecx, op},
-                                             {&X86Context::edx, t}, {&X86Context::ebx, node}, {&X86Context::esi, 0},
-                                             {&X86Context::edi, op}},
-                     {}) != 0)
-            flags = 1;
-    }
-    CallRegs(0x0009CF00, {{&X86Context::ecx, node}, {&X86Context::ebx, node}, {&X86Context::esi, flags},
-                          {&X86Context::edi, op}},
-             {});
-    const float depth = float(X87_ST(0));
-    if (own_depth) kernel::W32(E + 0xC, std::bit_cast<uint32_t>(depth));
-    X87_ST(0) = X87(X87_ST(0) + double(at<float>(sphere, 0xC)));
-    const double far = X87_ST(0);
-    const double limit = double(at<float>(title_global<uint32_t>(0x0090259C), 0x388));
-    x87_pop(ctx);
-    if (far > limit) flags |= 8;
-    if (own_depth) {
-        ctx.xmm[0] = SsScalar(std::bit_cast<uint32_t>(depth));
-        at<float>(node, 8) = depth;
-    } else {
-        at<uint32_t>(node, 8) = 0xFFFFFFFF;
-    }
-    at<uint32_t>(node, 0x7C) = at<uint32_t>(node, 0x7C) | flags;
-    const uint32_t scene = title_global<uint32_t>(0x0090259C);
-    at<uint32_t>(node, 4) = at<uint32_t>(scene, list);
-    at<uint32_t>(title_global<uint32_t>(0x0090259C), list) = node;
-    const uint32_t s2 = title_global<uint32_t>(0x0090259C);
-    at<uint32_t>(s2, list + 8) = at<uint32_t>(s2, list + 8) + 1;
-    return leave(1);
-}
-
-uint32_t FxOp31_AddToList(uint32_t op, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t sphere, uint32_t matrix,
-                          uint32_t a5) {
-    return FxOp_AddToSceneList(op, a0, a1, a2, sphere, matrix, a5, 0x007C6740, 0x308, true);
-}
-
-uint32_t FxOp1d5_AddToList(uint32_t op, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t sphere, uint32_t matrix,
-                           uint32_t a5) {
-    return FxOp_AddToSceneList(op, a0, a1, a2, sphere, matrix, a5, 0x007C70BC, 0x304, false);
-}
-
 // the "Shmp" renderer (0x40 bytes of the allocator, aligned 16, set up by 0x9e1c0) from a parameter block
 // (`params` +0: ten 16-byte rows): a description in locals (the rows' second values, then four 1s) filled by 0x991a0
 // with the tenth row passed by value; the locals the compiler used for the copies keep the last row's values. eax
@@ -3219,122 +2545,6 @@ static X86Xmm PsShuffle(const X86Xmm& a, uint32_t i0, uint32_t i1, uint32_t i2, 
     X86Xmm r;
     r.u[0] = a.u[i0], r.u[1] = a.u[i1], r.u[2] = a.u[i2], r.u[3] = a.u[i3];
     return r;
-}
-
-// the billboard axes from the view direction (0x90259c +0x260): `forward` that direction, `right` its x and y swapped
-// and signed (0x7c6de0) made unit length, scaled by 0x909984, `up` their cross product made unit length (unit
-// lengths by rsqrtss and one Newton step, 0x7c6bf0, 0x7c6c30, 0x7c6c40; 0x7c6c70 for a zero length), all through
-// 16-byte aligned locals. eax and edx the up axis' fourth and third values, xmm0 to xmm7 as the code leaves them
-uint32_t FxCamera_BillboardAxes(uint32_t forward, uint32_t right, uint32_t up) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    kernel::W32(entry - 4, ctx.ebp);
-    const uint32_t A = (entry - 4) & ~15u, V = A - 0x20, T = A - 0x10;
-    kernel::W32(A - 0x28, ctx.ebx);
-    kernel::W32(A - 0x2C, ctx.esi);
-    kernel::W32(A - 0x30, ctx.edi);
-    const uint32_t dir = title_global<uint32_t>(0x0090259C) + 0x260;
-    uint32_t d[4];
-    for (uint32_t i = 0; i < 4; i++) d[i] = at<uint32_t>(dir, i * 4);
-    X86Xmm x0 = PsLoad(0x007C6DE0), x6 = SsScalar(0), x5 = PsLoad(0x007C6C30), x7 = ctx.xmm[7];
-    for (uint32_t i = 0; i < 4; i++) kernel::W32(V + i * 4, d[i]);
-    X86Xmm x2 = PsLoad(V);
-    X86Xmm x1 = PsMul(PsShuffle(x2, 1, 0, 2, 3), x0);
-    x0 = PsMul(x1, x1);
-    X86Xmm x3 = PsSplat(x0, 2), x4 = PsSplat(x0, 1);
-    float s = x0.f[0];
-    s = s + x4.f[0];
-    x4 = PsLoad(0x007C6BF0);
-    s = s + x3.f[0];
-    x0.f[0] = s;
-    for (uint32_t i = 0; i < 4; i++) kernel::W32(T + i * 4, x0.u[i]);
-    x3 = SsScalar(kernel::R32(T));
-    uint32_t src = 0x007C6C70;
-    if (!(x3.f[0] == 0.0f)) {
-        x3 = PsAndn(x4, x0);
-        for (uint32_t i = 0; i < 4; i++) kernel::W32(T + i * 4, x3.u[i]);
-        float root = std::sqrt(x3.f[0]);
-        float rs = 1.0f / root;
-        x0.f[0] = rs;
-        kernel::W32(T, x0.u[0]);
-        x0 = PsLoad(T);
-        x7 = x0;
-        float e = x7.f[0];
-        e = e * x0.f[0];
-        e = e * x3.f[0];
-        x7.f[0] = e;
-        x3 = x5;
-        float n = x3.f[0];
-        n = n - e;
-        n = n * x0.f[0];
-        n = n * g(0x007C6C40);
-        x3.f[0] = n;
-        for (uint32_t i = 0; i < 4; i++) kernel::W32(T + i * 4, x3.u[i]);
-        src = T;
-    }
-    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(V + i, kernel::R32(src + i));
-    x0 = PsLoad(V);
-    x3 = PsSplat(x0, 0);
-    x1 = PsMul(x1, x3);
-    x3 = PsShuffle(x2, 1, 2, 0, 3);
-    x0 = PsMul(PsShuffle(x1, 1, 2, 0, 3), x2);
-    x2 = PsMul(x1, x3);
-    x2 = PsSub(x2, x0);
-    x2 = PsShuffle(x2, 1, 2, 0, 3);
-    x0 = PsMul(x2, x2);
-    x3 = PsSplat(x0, 2);
-    x7 = PsSplat(x0, 1);
-    s = x0.f[0];
-    s = s + x7.f[0];
-    s = s + x3.f[0];
-    x0.f[0] = s;
-    for (uint32_t i = 0; i < 4; i++) kernel::W32(T + i * 4, x0.u[i]);
-    x3 = SsScalar(kernel::R32(T));
-    src = 0x007C6C70;
-    if (!(x3.f[0] == 0.0f)) {
-        x4 = PsAndn(x4, x0);
-        x0 = x4;
-        for (uint32_t i = 0; i < 4; i++) kernel::W32(T + i * 4, x0.u[i]);
-        float root = std::sqrt(x0.f[0]);
-        float rs = 1.0f / root;
-        x3.f[0] = rs;
-        kernel::W32(T, x3.u[0]);
-        x3 = PsLoad(T);
-        x4 = x3;
-        float e = x4.f[0];
-        e = e * x3.f[0];
-        e = e * x0.f[0];
-        x4.f[0] = e;
-        float n = x5.f[0];
-        n = n - e;
-        n = n * x3.f[0];
-        n = n * g(0x007C6C40);
-        x5.f[0] = n;
-        for (uint32_t i = 0; i < 4; i++) kernel::W32(T + i * 4, x5.u[i]);
-        src = T;
-    }
-    for (uint32_t i = 0; i < 16; i += 4) kernel::W32(V + i, kernel::R32(src + i));
-    x0 = PsLoad(V);
-    x3 = PsSplat(x0, 0);
-    for (uint32_t i = 0; i < 4; i++) at<uint32_t>(forward, i * 4) = d[i];
-    x0 = PsSplat(SsScalar(title_global<uint32_t>(0x00909984)), 0);
-    x1 = PsMul(x1, x0);
-    for (uint32_t i = 0; i < 4; i++) kernel::W32(V + i * 4, x1.u[i]);
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(right, i) = kernel::R32(V + i);
-    x2 = PsMul(x2, x3);
-    for (uint32_t i = 0; i < 4; i++) kernel::W32(T + i * 4, x2.u[i]);
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(up, i) = kernel::R32(T + i);
-    ctx.xmm[0] = x0;
-    ctx.xmm[1] = x1;
-    ctx.xmm[2] = x2;
-    ctx.xmm[3] = x3;
-    ctx.xmm[4] = x4;
-    ctx.xmm[5] = x5;
-    ctx.xmm[6] = x6;
-    ctx.xmm[7] = x7;
-    ctx.ecx = up;
-    ctx.edx = kernel::R32(T + 8);
-    return kernel::R32(T + 0xC);
 }
 
 // a renderer made from its four-character id (`id` +0, when given and not 0) or its name (`name`, compared byte by
@@ -3528,160 +2738,6 @@ void FxDiscDomain_Init(uint32_t domain, uint32_t centre, uint32_t normal, uint32
 }
 void FxCircleDomain_Init(uint32_t domain, uint32_t centre, uint32_t normal, uint32_t radius) {
     FxPlaneDomain_Init(domain, centre, normal, radius, 0x007C93C0);
-}
-
-// an axis frame from a direction (`dir`, 16-byte aligned): `forward` the direction made unit length, `right` the
-// cross product with a helper axis (the forward's lanes turned (y, z, x) when its |z| is above 0x83f148, else
-// 0x7c6cb0 times 0x7c6c80) made unit length and scaled by 0x909984, `up` their cross product made unit length (unit
-// lengths by rsqrtss and one Newton step, 0x7c6bf0, 0x7c6c30, 0x7c6c40; 0x7c6c70 for a length squared equal to
-// 0x83eafc), all through 16-byte aligned locals. eax `up`, xmm0 to xmm7 as the code leaves them
-uint32_t FxAxis_Frame(uint32_t dir, uint32_t forward, uint32_t right, uint32_t up) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    kernel::W32(entry - 4, ctx.ebp);
-    const uint32_t A = (entry - 4) & ~15u, P = A - 0x30, Q = A - 0x20, T = A - 0x10;
-    const float zero = g(0x0083EAFC);
-    X86Xmm x0, x1, x3, x4, x7 = ctx.xmm[7];
-    X86Xmm x2 = PsLoad(dir), x5 = PsLoad(0x007C6BF0), x6 = PsLoad(0x007C6C30);
-    auto store = [](uint32_t a, const X86Xmm& v) {
-        for (uint32_t i = 0; i < 4; i++) kernel::W32(a + i * 4, v.u[i]);
-    };
-    auto copy = [](uint32_t to, uint32_t from) {
-        for (uint32_t i = 0; i < 16; i += 4) kernel::W32(to + i, kernel::R32(from + i));
-    };
-    // the forward axis
-    x0 = FxDomain_LengthSq(x2, x1, x3);
-    store(T, x0);
-    x1 = SsScalar(kernel::R32(T));
-    uint32_t src = 0x007C6C70;
-    if (!(x1.f[0] == zero)) {
-        x1 = PsAndn(x5, x0);
-        store(T, x1);
-        float root = std::sqrt(x1.f[0]);
-        float rs = 1.0f / root;
-        x0.f[0] = rs;
-        kernel::W32(T, x0.u[0]);
-        x0 = PsLoad(T);
-        x3 = x0;
-        float e = x3.f[0];
-        e = e * x0.f[0];
-        e = e * x1.f[0];
-        x3.f[0] = e;
-        x1 = x6;
-        float n = x1.f[0];
-        n = n - e;
-        n = n * x0.f[0];
-        n = n * g(0x007C6C40);
-        x1.f[0] = n;
-        store(T, x1);
-        src = T;
-    }
-    copy(P, src);
-    x0 = PsLoad(P);
-    x1 = PsSplat(x0, 0);
-    x2 = PsMul(x2, x1);
-    // the helper axis
-    x0 = PsSplat(x2, 2);
-    x1 = PsAndn(x5, x0);
-    store(T, x1);
-    x0 = SsScalar(kernel::R32(T));
-    store(Q, x2);
-    if (x0.f[0] > g(0x0083F148)) {
-        x0 = PsShuffle(x2, 1, 2, 0, 0);
-    } else {
-        x1 = PsSplat(PsLoad(0x007C6C80), 0);
-        x0 = PsMul(PsLoad(0x007C6CB0), x1);
-    }
-    // the right axis
-    x3 = PsShuffle(x2, 1, 2, 0, 3);
-    x4 = PsMul(x3, x0);
-    x1 = PsShuffle(x0, 1, 2, 0, 3);
-    x0 = PsMul(x2, x1);
-    x1 = PsSub(x0, x4);
-    x1 = PsShuffle(x1, 1, 2, 0, 3);
-    x0 = FxDomain_LengthSq(x1, x4, x7);
-    store(T, x0);
-    x4 = SsScalar(kernel::R32(T));
-    src = 0x007C6C70;
-    if (!(x4.f[0] == zero)) {
-        x4 = PsAndn(x5, x0);
-        store(T, x4);
-        float root = std::sqrt(x4.f[0]);
-        float rs = 1.0f / root;
-        x0.f[0] = rs;
-        kernel::W32(T, x0.u[0]);
-        x0 = PsLoad(T);
-        x7 = x0;
-        float e = x7.f[0];
-        e = e * x0.f[0];
-        e = e * x4.f[0];
-        x7.f[0] = e;
-        x4 = x6;
-        float n = x4.f[0];
-        n = n - e;
-        n = n * x0.f[0];
-        n = n * g(0x007C6C40);
-        x4.f[0] = n;
-        store(T, x4);
-        src = T;
-    }
-    copy(P, src);
-    x0 = PsLoad(P);
-    x4 = PsSplat(x0, 0);
-    x1 = PsMul(x1, x4);
-    // the up axis
-    x0 = PsMul(PsShuffle(x1, 1, 2, 0, 3), x2);
-    x2 = PsMul(x1, x3);
-    x2 = PsSub(x2, x0);
-    x2 = PsShuffle(x2, 1, 2, 0, 3);
-    x0 = FxDomain_LengthSq(x2, x3, x4);
-    store(T, x0);
-    x3 = SsScalar(kernel::R32(T));
-    src = 0x007C6C70;
-    if (!(x3.f[0] == zero)) {
-        x5 = PsAndn(x5, x0);
-        x0 = x5;
-        store(T, x0);
-        float root = std::sqrt(x0.f[0]);
-        float rs = 1.0f / root;
-        x3.f[0] = rs;
-        kernel::W32(T, x3.u[0]);
-        x3 = PsLoad(T);
-        x4 = x3;
-        float e = x4.f[0];
-        e = e * x3.f[0];
-        e = e * x0.f[0];
-        x4.f[0] = e;
-        float n = x6.f[0];
-        n = n - e;
-        n = n * x3.f[0];
-        n = n * g(0x007C6C40);
-        x6.f[0] = n;
-        store(T, x6);
-        src = T;
-    }
-    copy(P, src);
-    x0 = PsLoad(P);
-    x3 = PsSplat(x0, 0);
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(forward, i) = kernel::R32(Q + i);
-    x0 = PsSplat(SsScalar(title_global<uint32_t>(0x00909984)), 0);
-    x1 = PsMul(x1, x0);
-    store(P, x1);
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(right, i) = kernel::R32(P + i);
-    x2 = PsMul(x2, x3);
-    store(T, x2);
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(up, i) = kernel::R32(T + i);
-    ctx.xmm[0] = x0;
-    ctx.xmm[1] = x1;
-    ctx.xmm[2] = x2;
-    ctx.xmm[3] = x3;
-    ctx.xmm[4] = x4;
-    ctx.xmm[5] = x5;
-    ctx.xmm[6] = x6;
-    ctx.xmm[7] = x7;
-    ctx.ecx = kernel::R32(T + 8);
-    ctx.edx = kernel::R32(T + 0xC);
-    return up;
 }
 
 // the quad op renderers (0x40 bytes of the allocator, aligned 16, set up by `ctor`) and the grid op renderers (0x50
@@ -4254,12 +3310,6 @@ DECOMP_FUNC(0009BEA0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the block in ecx, the index and the value on the stack (ret 8)
-DECOMP_FUNC(0009C350) {
-    decomp::FxParamBlock_SetSlot(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 4 + 8;
-}
-
 // the system in ecx, the index and the value on the stack (ret 8)
 DECOMP_FUNC(00094920) {
     decomp::FxSystem_SetParamFloat(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
@@ -4272,26 +3322,12 @@ DECOMP_FUNC(000A0860) {
     ctx.esp += 4 + 4;
 }
 
-// the list in ecx
-DECOMP_FUNC(0009CA70) {
-    decomp::FxElementList_Init(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the format in ecx; eax the format
 DECOMP_FUNC(000A0840) {
     const uint32_t format = ctx.ecx;
     decomp::FxVertexFormat_Init(format);
     ctx.eax = format;
     decomp::ReturnCdecl(ctx);
-}
-
-// the string on the stack (ret 4); eax the string
-DECOMP_FUNC(0009CED0) {
-    const uint32_t out = decomp::Arg(ctx, 0);
-    decomp::FxSimpleShader_GetName(out);
-    ctx.eax = out;
-    ctx.esp += 4 + 4;
 }
 
 // the effect in ecx, the matrix on the stack (ret 4)
@@ -4373,12 +3409,6 @@ DECOMP_FUNC(0009B6B0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(0009D5A0) {
-    ctx.eax = decomp::Arg(ctx, 0);
-    decomp::title_global<uint32_t>(0x008BB990) = ctx.eax;
-    decomp::ReturnCdecl(ctx);
-}
-
 // the op in ecx drawn through its kind's draw (FxOpGrid_Draw)
 DECOMP_FUNC(000A8DA0) {
     ctx.eax = decomp::FxOp_Draw(ctx.ecx, 0x000A8DB0);
@@ -4400,42 +3430,6 @@ DECOMP_FUNC(000AA370) {
 // an op in ecx drawn (FxOp15b_Draw)
 DECOMP_FUNC(000AB8E0) {
     ctx.eax = decomp::FxOp_Draw(ctx.ecx, 0x000AB8F0);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the FxOp31 shaders made
-DECOMP_FUNC(0009CCA0) {
-    ctx.eax = decomp::FxOp_InitShaders(0x00909F7C, 0x008BBC90, 0x008BBEB4, 0x00909F84, 0x008BBFA8);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the FxOp1d5 shaders made
-DECOMP_FUNC(0009E190) {
-    ctx.eax = decomp::FxOp_InitShaders(0x00909F8C, 0x008BBFE0, 0x008BC1C4, 0x00909F94, 0x008BC2B8);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the FxOpdd shaders made
-DECOMP_FUNC(0009E500) {
-    ctx.eax = decomp::FxOp_InitShaders(0x00909FA0, 0x008BBFE0, 0x008BC3D4, 0x00909F9C, 0x008BC4C8);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the FxOp1dd shaders made
-DECOMP_FUNC(0009E690) {
-    ctx.eax = decomp::FxOp_InitShaders(0x00909FB0, 0x008BBFE0, 0x008BC614, 0x00909FAC, 0x008BC708);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the FxOp9d5 shaders made
-DECOMP_FUNC(0009E7D0) {
-    ctx.eax = decomp::FxOp_InitShaders(0x00909FBC, 0x008BBFE0, 0x008BC854, 0x00909FC4, 0x008BC948);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the FxOpd5 shaders made
-DECOMP_FUNC(0009E910) {
-    ctx.eax = decomp::FxOp_InitShaders(0x00909FD0, 0x008BBFE0, 0x008BCA64, 0x00909FCC, 0x008BCB58);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -4471,45 +3465,13 @@ DECOMP_FUNC(000A4D10) {
     ctx.esp += 4 + 4;
 }
 
-// the op in ecx, the source on the stack (ret 4)
-DECOMP_FUNC(0009CCD0) {
-    decomp::FxOp31_Init(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
-// the FxOpdd op in ecx, the source on the stack (ret 4)
-DECOMP_FUNC(0009E530) {
-    decomp::FxOp_InitKind(ctx.ecx, decomp::Arg(ctx, 0), 0x0009EF00, 0x007C7320, 0xDD, 0x8DD);
-    ctx.esp += 4 + 4;
-}
-
-// the FxOp1dd op in ecx, the source on the stack (ret 4)
-DECOMP_FUNC(0009E6C0) {
-    decomp::FxOp_InitKind(ctx.ecx, decomp::Arg(ctx, 0), 0x0009ED10, 0x007C75A0, 0x1DD, 0x9DD);
-    ctx.esp += 4 + 4;
-}
-
-// the FxOp9d5 op in ecx, the source on the stack (ret 4)
-DECOMP_FUNC(0009E800) {
-    decomp::FxOp_InitKind(ctx.ecx, decomp::Arg(ctx, 0), 0x0009ED10, 0x007C7820, 0x1D5, 0x9D5);
-    ctx.esp += 4 + 4;
-}
-
-// the FxOpd5 op in ecx, the source on the stack (ret 4)
-DECOMP_FUNC(0009E940) {
-    decomp::FxOp_InitKind(ctx.ecx, decomp::Arg(ctx, 0), 0x0009EF00, 0x007C7AA0, 0xD5, 0x8D5);
-    ctx.esp += 4 + 4;
-}
-
 // the FxOp15b op in ecx, the source on the stack (ret 4)
 DECOMP_FUNC(0009EA80) {
-    decomp::FxOp_InitKind(ctx.ecx, decomp::Arg(ctx, 0), 0x0009ED10, 0x007C7D20, 0x15B, 0x95B);
     ctx.esp += 4 + 4;
 }
 
 // the FxOp5b op in ecx, the source on the stack (ret 4)
 DECOMP_FUNC(0009EBC0) {
-    decomp::FxOp_InitKind(ctx.ecx, decomp::Arg(ctx, 0), 0x0009EF00, 0x007C7FA0, 0x5B, 0x85B);
     ctx.esp += 4 + 4;
 }
 
@@ -4566,18 +3528,6 @@ DECOMP_FUNC(000963C0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the op in ecx, three values on the stack (ret 0xc)
-DECOMP_FUNC(0009CC50) {
-    decomp::FxOp_SetInstances(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 0xC;
-}
-
-// the list in ecx, the format on the stack (ret 4)
-DECOMP_FUNC(0009C9B0) {
-    ctx.eax = decomp::FxActionList_CollectFormat(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
 // the log, the code, the format and its arguments on the stack
 DECOMP_FUNC(0009D000) {
     ctx.eax = decomp::apsLog_Printf(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), ctx.esp + 0x10);
@@ -4600,18 +3550,6 @@ DECOMP_FUNC(000967C0) {
 DECOMP_FUNC(0009C120) {
     ctx.eax = decomp::FxPools_Destroy(ctx.ecx);
     decomp::ReturnCdecl(ctx);
-}
-
-// the output and the object on the stack
-DECOMP_FUNC(0009E420) {
-    decomp::FxVec3_ScaledHalfExtent(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the op in ecx, the node and the depth on the stack (ret 8)
-DECOMP_FUNC(0009E490) {
-    decomp::FxNode_AddToScene(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 4 + 8;
 }
 
 // the format in ecx
@@ -4694,25 +3632,6 @@ DECOMP_FUNC(00097500) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the base, the near and far distances and their alphas on the stack
-DECOMP_FUNC(0009DB30) {
-    ctx.eax = decomp::FxShader_SetFadeConstant(decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2),
-                                               decomp::ArgF(ctx, 3), decomp::ArgF(ctx, 4));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the base, the near and far depths on the stack
-DECOMP_FUNC(0009DBB0) {
-    ctx.eax = decomp::FxShader_SetDepthRangeConstant(decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the op in ecx, the source on the stack (ret 4)
-DECOMP_FUNC(0009E1C0) {
-    decomp::FxOp1d5_Init(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
 // the emitter set in ecx
 DECOMP_FUNC(0009F450) {
     ctx.eax = decomp::FxEmitters_Destroy(ctx.ecx);
@@ -4724,12 +3643,6 @@ DECOMP_FUNC(00096500) {
     decomp::FxEffect_SetEmitterEntry(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                                      decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
     ctx.esp += 4 + 0x14;
-}
-
-// the action in ecx, four values on the stack (ret 0x10)
-DECOMP_FUNC(0009C520) {
-    decomp::FxAction_Init(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
-    ctx.esp += 4 + 0x10;
 }
 
 // the domain in ecx; an unused value and the output on the stack (ret 8)
@@ -4760,14 +3673,6 @@ DECOMP_FUNC(0009B710) {
 DECOMP_FUNC(00096630) {
     ctx.eax = decomp::FxEffect_ComputeStageSizes(ctx.ecx);
     decomp::ReturnCdecl(ctx);
-}
-
-// the array in ecx, the count and the value on the stack (ret 8); eax the array
-DECOMP_FUNC(0009C5A0) {
-    const uint32_t array = ctx.ecx;
-    decomp::FxPtrArray_InitFill(array, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.eax = array;
-    ctx.esp += 4 + 8;
 }
 
 // the effect in ecx, the name on the stack (ret 4); eax the effect
@@ -4882,12 +3787,6 @@ DECOMP_FUNC(0009C070) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the log in ecx
-DECOMP_FUNC(0009D040) {
-    decomp::FxLog_Init(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the action in ecx
 DECOMP_FUNC(0009C3C0) {
     ctx.eax = decomp::FxAction_Compact(ctx.ecx);
@@ -4927,27 +3826,9 @@ DECOMP_FUNC(00029760) {
     ctx.esp += 4 + 4;
 }
 
-// the effect in ecx; the depth on the x87 stack
-DECOMP_FUNC(0009CF00) {
-    decomp::FxEffect_ViewDepth(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the action in ecx
 DECOMP_FUNC(0009C470) {
     ctx.eax = decomp::FxAction_Destroy(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// cdecl: the light set and the sphere
-DECOMP_FUNC(0009D840) {
-    ctx.eax = decomp::FxLightSet_SelectObjectLights(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// cdecl: the quad count
-DECOMP_FUNC(0009D110) {
-    ctx.eax = decomp::FxParticleBuffers_Init(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -5029,13 +3910,6 @@ DECOMP_FUNC(0009B830) {
     ctx.esp += 4 + 4;
 }
 
-// cdecl: the output, the lights, the axis, the light set and the sphere
-DECOMP_FUNC(0009DC30) {
-    ctx.eax = decomp::FxNode_ComputeObjectLights(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                                 decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the op in ecx; seven arguments on the stack (ret 0x1c); the depth left on the x87 stack
 DECOMP_FUNC(0009EF90) {
     ctx.eax = decomp::FxOp_SetupNode(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
@@ -5044,29 +3918,9 @@ DECOMP_FUNC(0009EF90) {
     ctx.esp += 4 + 0x1C;
 }
 
-// the op in ecx; six arguments, the fourth the sphere, on the stack (ret 0x18)
-DECOMP_FUNC(0009CD30) {
-    ctx.eax = decomp::FxOp31_AddToList(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                       decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5));
-    ctx.esp += 4 + 0x18;
-}
-
-// the op in ecx; six arguments, the fourth the sphere, on the stack (ret 0x18)
-DECOMP_FUNC(0009E240) {
-    ctx.eax = decomp::FxOp1d5_AddToList(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                        decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5));
-    ctx.esp += 4 + 0x18;
-}
-
 // cdecl: the parameter block
 DECOMP_FUNC(00098650) {
     ctx.eax = decomp::FxRenderer_NewShrimp(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// cdecl: the forward, right and up outputs
-DECOMP_FUNC(0009D900) {
-    ctx.eax = decomp::FxCamera_BillboardAxes(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -5086,12 +3940,6 @@ DECOMP_FUNC(000A5A80) {
 DECOMP_FUNC(000A5F20) {
     decomp::FxCircleDomain_Init(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     ctx.esp += 4 + 0xC;
-}
-
-// cdecl: the direction and the forward, right and up outputs
-DECOMP_FUNC(0009DDB0) {
-    ctx.eax = decomp::FxAxis_Frame(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
-    decomp::ReturnCdecl(ctx);
 }
 
 // cdecl: the parameter block (FxRenderer_NewOp53)

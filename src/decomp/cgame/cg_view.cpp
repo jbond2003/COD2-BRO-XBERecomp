@@ -137,168 +137,10 @@ void CameraShake_ComputeOffset(X86Context& c) {
     c.esp = esp0 + 8;
 }
 
-// CameraShake_Evaluate (ecx the shakes, the view matrix on the stack): unless paused (0x94c7a4), each of the 5 shakes
-// (+0xc, 0x40 apart) that is active (+0x3c) advances its phase (+4) by its rate (+8) times the frame time (0x8ddaa0),
-// and when its type (+0, in the table at 0x8d5138, 0x20 per type) is timed (+4 > 0) its time left (+0x30), going off
-// at 0; while still active its offset (CameraShake_ComputeOffset, the table's mode +2, from 0x82e680) becomes a
-// rotation (as a quaternion) that multiplies the view's rotation, and the first 0x30 bytes of the view become the
-// result's (its translation row kept). Returns the view in eax; pops its argument.
-void CameraShake_Evaluate(X86Context& c) {
-    const uint32_t esp0 = c.esp, ebx0 = c.ebx, esi0 = c.esi, edi0 = c.edi;
-    const uint32_t view = R(esp0 + 4);
-    const uint32_t b = (((esp0 - 4) & ~15u) - 0x84) - 0xC;  // the game's esp: aligned locals, then 3 pushes
-    c.esp = b;
-    c.eax = R(0x0094C7A4);
-    if (c.eax == 0) {
-        auto& x = c.xmm;
-        Ld(c, 2, F_cg_camshake(0x008DDAA0));
-        c.ebx = c.ecx + 0xC;
-        kernel::G<float>(b + 0x1C) = x[2].f[0];
-        uint32_t left = 5;
-        do {
-            c.eax = R(c.ebx + 0x3C);
-            if (c.eax != 0) {
-                c.eax = R(c.ebx);
-                for (c.ecx = 0x008D5138;; c.ecx += 0x20) {
-                    c.edx = uint32_t(int32_t(kernel::G<int16_t>(c.ecx)));
-                    if (c.edx == c.eax) break;
-                }
-                // the phase
-                Ld(c, 0, F_cg_camshake(c.ebx + 8));
-                x[1].u[0] = x[1].u[1] = x[1].u[2] = x[1].u[3] = 0;
-                if (!UcomissLahf(c, x[0].f[0], x[1].f[0])) {
-                    x[0].f[0] = x[0].f[0] * x[2].f[0];
-                    x[0].f[0] = x[0].f[0] + F_cg_camshake(c.ebx + 4);
-                    kernel::G<float>(c.ebx + 4) = x[0].f[0];
-                }
-                // the time left of a timed shake
-                Ld(c, 0, F_cg_camshake(c.ecx + 4));
-                if (x[0].f[0] > x[1].f[0]) {
-                    Ld(c, 0, F_cg_camshake(c.ebx + 0x30));
-                    x[0].f[0] = x[0].f[0] - x[2].f[0];
-                    const bool below = x[1].f[0] < x[0].f[0] || std::isnan(x[0].f[0]);
-                    kernel::G<float>(c.ebx + 0x30) = x[0].f[0];
-                    if (!below) kernel::W32(c.ebx + 0x3C, 0);
-                }
-                c.eax = R(c.ebx + 0x3C);
-                if (c.eax != 0) {
-                    // the offset, as a rotation
-                    const uint32_t angles = b + 0x40;
-                    c.eax = R(0x0082E680);
-                    c.edx = R(0x0082E684);
-                    kernel::W32(angles, c.eax);
-                    c.eax = R(0x0082E688);
-                    kernel::W32(angles + 8, c.eax);
-                    c.eax = angles;
-                    c.esp = b - 4;
-                    kernel::W32(c.esp, angles);
-                    c.eax = uint32_t(int32_t(kernel::G<int16_t>(c.ecx + 2)));
-                    kernel::W32(angles + 4, c.edx);
-                    c.edx = R(0x0082E68C);
-                    c.esi = c.ebx;
-                    kernel::W32(angles + 0xC, c.edx);
-                    c.esp = b;
-                    Raw(0x002C3710, {angles});
-                    const uint32_t p = b + 0x30, q = b + 0x20;
-                    c.edx = angles;
-                    c.ecx = p;
-                    Raw(kAnglesToQuat, {});
-                    c.edi = view;
-                    c.ecx = q;
-                    c.edx = 0;
-                    c.eax = c.edi;
-                    Raw(kMatrixToQuat, {q});
-                    // the view's rotation times the shake's, as the game orders each product
-                    Ld(c, 6, F_cg_camshake(p + 0xC));
-                    Ld(c, 3, F_cg_camshake(q));
-                    Ld(c, 4, F_cg_camshake(p + 8));
-                    Ld(c, 5, F_cg_camshake(p + 4));
-                    Ld(c, 7, F_cg_camshake(q + 4));
-                    x[0] = x[3];
-                    x[0].f[0] = x[0].f[0] * F_cg_camshake(p);
-                    x[1] = x[6];
-                    x[1].f[0] = x[1].f[0] * F_cg_camshake(q + 0xC);
-                    x[1].f[0] = x[1].f[0] - x[0].f[0];
-                    Ld(c, 0, F_cg_camshake(q + 8));
-                    x[2] = x[4];
-                    x[2].f[0] = x[2].f[0] * x[0].f[0];
-                    x[1].f[0] = x[1].f[0] + x[2].f[0];
-                    x[2] = x[5];
-                    x[2].f[0] = x[2].f[0] * x[7].f[0];
-                    x[1].f[0] = x[1].f[0] + x[2].f[0];
-                    x[2] = x[4];
-                    x[2].f[0] = x[2].f[0] * x[7].f[0];
-                    x[7] = x[6];
-                    x[7].f[0] = x[7].f[0] * x[3].f[0];
-                    Ld(c, 3, F_cg_camshake(p));
-                    x[3].f[0] = x[3].f[0] * F_cg_camshake(q + 0xC);
-                    x[2].f[0] = x[2].f[0] + x[7].f[0];
-                    x[2].f[0] = x[2].f[0] + x[3].f[0];
-                    x[3] = x[0];
-                    x[3].f[0] = x[3].f[0] * x[5].f[0];
-                    x[2].f[0] = x[2].f[0] - x[3].f[0];
-                    Ld(c, 3, F_cg_camshake(q + 4));
-                    x[3].f[0] = x[3].f[0] * x[6].f[0];
-                    x[6] = x[0];
-                    x[6].f[0] = x[6].f[0] * F_cg_camshake(p);
-                    x[0].f[0] = x[0].f[0] * F_cg_camshake(p + 0xC);
-                    x[3].f[0] = x[3].f[0] + x[6].f[0];
-                    x[6] = x[5];
-                    x[6].f[0] = x[6].f[0] * F_cg_camshake(q + 0xC);
-                    x[3].f[0] = x[3].f[0] + x[6].f[0];
-                    Ld(c, 6, F_cg_camshake(q));
-                    x[7] = x[4];
-                    x[4].f[0] = x[4].f[0] * F_cg_camshake(q + 0xC);
-                    x[5].f[0] = x[5].f[0] * x[6].f[0];
-                    x[0].f[0] = x[0].f[0] + x[5].f[0];
-                    x[0].f[0] = x[0].f[0] + x[4].f[0];
-                    Ld(c, 4, F_cg_camshake(q + 4));
-                    x[4].f[0] = x[4].f[0] * F_cg_camshake(p);
-                    c.edx = q;
-                    x[7].f[0] = x[7].f[0] * x[6].f[0];
-                    x[3].f[0] = x[3].f[0] - x[7].f[0];
-                    x[0].f[0] = x[0].f[0] - x[4].f[0];
-                    const uint32_t m = b + 0x50;
-                    c.ecx = m;
-                    kernel::G<float>(q + 0xC) = x[1].f[0];
-                    kernel::G<float>(q) = x[2].f[0];
-                    kernel::G<float>(q + 4) = x[3].f[0];
-                    kernel::G<float>(q + 8) = x[0].f[0];
-                    c.edx = 0;
-                    Raw(kQuatToMatrix, {q});
-                    // the new rotation rows over the view's, its translation row kept
-                    c.eax = c.edi + 0x30;
-                    c.ecx = R(c.eax);
-                    c.edx = R(c.eax + 4);
-                    Ld(c, 2, F_cg_camshake(b + 0x1C));
-                    kernel::W32(m + 0x30, c.ecx);
-                    c.ecx = R(c.eax + 8);
-                    kernel::W32(m + 0x34, c.edx);
-                    c.edx = R(c.eax + 0xC);
-                    kernel::W32(m + 0x38, c.ecx);
-                    c.esi = m;
-                    kernel::W32(m + 0x3C, c.edx);
-                    for (uint32_t i = 0; i < 0x40; i += 4) kernel::W32(c.edi + i, R(c.esi + i));
-                    c.edi += 0x40;
-                    c.esi += 0x40;
-                    c.ecx = 0;
-                }
-            }
-            c.ebx += 0x40;
-            c.eax = --left;
-        } while (left != 0);
-    }
-    c.eax = view;
-    c.ebx = ebx0, c.esi = esi0, c.edi = edi0;
-    c.esp = esp0 + 8;
-}
 }  // namespace
 
 // the mode in eax, the shake in esi, the offset on the stack (popped)
 DECOMP_FUNC(002C3710) { decomp::CameraShake_ComputeOffset(ctx); }
-
-// the shakes in ecx, the view matrix on the stack (popped)
-DECOMP_FUNC(002C9270) { decomp::CameraShake_Evaluate(ctx); }
 
 // ---- from cg_shake.cpp ----
 // The camera shake's noise, decompiled: a shake channel's value at the current time, a sum of octaves of 1D
@@ -559,9 +401,6 @@ uint32_t WeaponDef() {
     return at<uint32_t>(title_global<uint32_t>(0x0095F4D8), title_global<uint32_t>(0x009725D0) * 4);
 }
 
-// whether the weapon has aim down the sights (+0x6dc)
-bool HasAds() { return at<uint32_t>(WeaponDef(), 0x6DC) != 0; }
-
 // how far the speed (0x00973a84) is above threshold, 0 to 1 at the top speed (0x009725a0); false when it is not
 // above (or the player state 0x009725d4 is 5)
 bool GunSwayFraction(float threshold, float& f) {
@@ -577,104 +416,6 @@ bool GunSwayFraction(float threshold, float& f) {
     return true;
 }
 
-// a gun offset (3 floats at current) moved towards target at the weapon's rate (+rate, or +rate_still when
-// 0x009725fc is 0x00972970) plus the cvar extra, by the frame time; at least a small step towards it, never past it
-void ApproachGunOffset(uint32_t current, const float* target, uint32_t rate, uint32_t rate_still, uint32_t extra) {
-    for (uint32_t i = 0; i < 3; i++) {
-        float& cur = title_global<float>(current + i * 4);
-        if (cur == target[i]) continue;
-        const uint32_t weapon = title_global<uint32_t>(0x00972ACC);
-        const float diff = target[i] - cur;
-        const float frametime = float(title_global<int32_t>(0x00972534));
-        const bool still = g(0x009725FC) == float(title_global<int32_t>(0x00972970));
-        float step = at<float>(weapon, still ? rate_still : rate) + g(extra);
-        step = step * diff;
-        step = step * frametime;
-        step = step * g(0x0083EB4C);
-        if (target[i] > cur) {
-            const float least = frametime * g(0x0083EBB0);
-            if (least > step) step = least;
-            const float moved = cur + step;
-            cur = moved;
-            if (moved > target[i]) cur = target[i];
-        } else {
-            const float most = frametime * g(0x0083EBAC);
-            if (step > most) step = most;
-            const float moved = cur + step;
-            cur = moved;
-            if (target[i] > moved) cur = target[i];
-        }
-    }
-}
-
-// a gun offset (3 floats at current) added to out: all of it unzoomed, scaled down to none at half zoom
-void AddGunOffset(uint32_t out, uint32_t current) {
-    const float zoom = g(0x009725D8);
-    if (zoom == 0.0f) {
-        for (uint32_t i = 0; i < 3; i++) at<float>(out, i * 4) = at<float>(out, i * 4) + g(current + i * 4);
-    } else if (g(0x0083EB24) > zoom) {
-        const float twice = zoom * g(0x0083EBA8);
-        const float s = g(0x0083EB20) - twice;
-        for (uint32_t i = 0; i < 3; i++) {
-            const float scaled = g(current + i * 4) * s;
-            at<float>(out, i * 4) = scaled + at<float>(out, i * 4);
-        }
-    }
-}
-
-// one axis of the weapon lag spring (angle, velocity, at most max either way) over dt seconds: pushed back by push,
-// damped by damp and by friction, its velocity at most limit; true when it had settled (and was zeroed)
-bool WeaponLagAxis(float& angle, float& velocity, float max, float dt, float push, float damp, float limit,
-                   float friction) {
-    if (g(0x0083EC24) > std::fabs(angle) && g(0x0083EB20) > std::fabs(velocity)) {
-        angle = 0.0f;
-        velocity = 0.0f;
-        return true;
-    }
-    float v = velocity;
-    const float moved = v * dt;
-    float a = moved + angle;
-    angle = a;
-    if (a > max) {
-        angle = max;
-        a = max;
-        if (v > 0.0f) v = 0.0f;
-    } else {
-        const float least = 0.0f - max;
-        if (least > a) {
-            angle = least;
-            a = least;
-            if (0.0f > v) v = 0.0f;
-        }
-    }
-    if (a > 0.0f) {
-        const float p = dt * push;
-        v = v - p;
-    } else if (0.0f > a) {
-        const float p = dt * push;
-        v = p + v;
-    }
-    float d = v * dt;
-    d = d * damp;
-    v = v - d;
-    const float f = dt * friction;
-    if (v > 0.0f) {
-        v = v - f;
-        velocity = v;
-        if (0.0f > v) velocity = v = 0.0f;
-    } else {
-        v = f + v;
-        velocity = v;
-        if (v > 0.0f) velocity = v = 0.0f;
-    }
-    if (v > limit) {
-        velocity = limit;
-    } else {
-        const float least = 0.0f - limit;
-        if (least > v) velocity = least;
-    }
-    return false;
-}
 }  // namespace
 
 void CG_ShellShockScreenParams(int32_t elapsed, uint32_t params, int32_t duration);
@@ -994,63 +735,6 @@ void CG_OffsetFirstPersonView() {
     title_global<float>(0x00972BB8) = floor > z ? floor : z;
 }
 
-// the view axis (0x00972bc0, 3 rows) tilted by the shell shock's tilt (0x00973a5c sideways, 0x00973a60 up): a frame
-// built from the direction (1, x, y) and the up axis, turned into the view's axis
-void CG_TiltViewAxis() {
-    const float kx = g(0x00973A5C);
-    const float ky = g(0x00973A60);
-    if (kx == 0.0f && ky == 0.0f) return;
-    const float one = g(0x0083EB20);
-    const float zero = 0.0f;
-    // a: the tilted forward, made unit length
-    float a0 = one, a1 = kx, a2 = ky;
-    const float yy = ky * ky;
-    const float xx = kx * kx;
-    const float sum = yy + xx;
-    float length = CrtSqrt(sum + one);
-    if (!(length == g(0x0083EAFC))) {
-        const float inverse = one / length;
-        a0 = inverse;
-        a1 = inverse * kx;
-        a2 = inverse * ky;
-    }
-    // b: a crossed with up (0, 0, 1), with its products by zero kept (they matter for infinities), made unit length
-    const float a2z = a2 * zero;
-    float b0 = a2z - a1;
-    float b1 = a0 - a2z;
-    const float a1z = a1 * zero;
-    const float a0z = a0 * zero;
-    float b2 = a1z - a0z;
-    const float b22 = b2 * b2;
-    const float b11 = b1 * b1;
-    const float b00 = b0 * b0;
-    const float s2 = b22 + b11;
-    length = CrtSqrt(s2 + b00);
-    if (!(length == g(0x0083EAFC))) {
-        const float inverse = one / length;
-        b1 = b1 * inverse;
-        b0 = b0 * inverse;
-        b2 = b2 * inverse;
-    }
-    // c: b crossed with a
-    const auto minus = [](float p, float q) { return p - q; };
-    const float c0 = minus(b2 * a1, b1 * a2);
-    const float c1 = minus(b0 * a2, b2 * a0);
-    const float c2 = minus(b1 * a0, b0 * a1);
-    float m[9];
-    std::memcpy(m, kernel::HostPtr(0x00972BC0), sizeof m);
-    const float rows[3][3] = {{a0, a1, a2}, {b0, b1, b2}, {c0, c1, c2}};
-    for (int r = 0; r < 3; r++) {
-        for (int k = 0; k < 3; k++) {
-            const float p2 = m[6 + k] * rows[r][2];
-            const float p1 = m[3 + k] * rows[r][1];
-            const float p0 = m[k] * rows[r][0];
-            const float s = p2 + p1;
-            title_global<float>(0x00972BC0 + (r * 3 + k) * 4) = s + p0;
-        }
-    }
-}
-
 // a camera shake's strength now at the view (+0x1c) and over time (+0x20): it fades with the time since it started
 // (+0x00) over its duration (+0x08) and with the distance from its origin (+0x10) over its radius (+0x0c); false
 // when it has not started or has ended
@@ -1190,34 +874,6 @@ void CG_StartShakeCamera(uint32_t origin, float scale, int32_t duration, float r
 }
 
 
-// the gun's turn as the player moves: a target from the speed over the stance's threshold (weapon +0x56c standing,
-// +0x570 crouched, +0x574 prone, plus a cvar) times the stance's weights and the cvars, less while zoomed; the
-// current turn (0x00972ac0) follows it, and is added to out
-void CG_CalcGunRotOffset(uint32_t out) {
-    const uint32_t flags = title_global<uint32_t>(0x0097257C);
-    const uint32_t weapon = title_global<uint32_t>(0x00972ACC);
-    const bool prone = flags & 1, crouched = flags & 2;
-    const float threshold = at<float>(weapon, prone ? 0x574 : crouched ? 0x570 : 0x56C) + g(0x0094C088);
-    float target[3] = {0.0f, 0.0f, 0.0f};
-    float f;
-    if (GunSwayFraction(threshold, f)) {
-        const uint32_t weights = prone ? 0x53C : crouched ? 0x518 : 0x4F4;
-        static constexpr uint32_t kCvars[3] = {0x0094B8A8, 0x0094ACD0, 0x009497D0};
-        for (uint32_t i = 0; i < 3; i++) {
-            const float w = at<float>(weapon, weights + i * 4) * f;
-            const float c = g(kCvars[i]) * f;
-            target[i] = c + w;
-        }
-    }
-    const float zoom = g(0x009725D8);
-    if (!(zoom == 0.0f)) {
-        const float s = g(0x0083EB20) - zoom;
-        for (float& t : target) t = s * t;
-    }
-    ApproachGunOffset(0x00972AC0, target, 0x560, 0x564, 0x00948930);
-    AddGunOffset(out, 0x00972AC0);
-}
-
 // the same for the gun's place (0x00972ab4): thresholds +0x550 to +0x55c (also prone-crouched, flag 0x10000), and a
 // fixed offset of the stance (+0x500 or +0x524, plus cvars) for two of the stances
 void CG_CalcGunMoveOffset(uint32_t out) {
@@ -1250,8 +906,6 @@ void CG_CalcGunMoveOffset(uint32_t out) {
             target[i] = g(kCvars[i]) + o;
         }
     }
-    ApproachGunOffset(0x00972AB4, target, 0x548, 0x54C, 0x0094A2A0);
-    AddGunOffset(out, 0x00972AB4);
 }
 
 // CG_CalcGunMoveOffset on its own, kept at 0x00972a98 and added to origin
@@ -1263,282 +917,6 @@ void CG_AddGunMoveOffset(uint32_t origin) {
         title_global<float>(0x00972A98 + i * 4) = o;
         at<float>(origin, i * 4) = at<float>(origin, i * 4) + o;
     }
-}
-
-// the gun kick's springs (angles 0x00972f94, velocities 0x00972f88) stepped in pieces of at most 5 ms of the frame:
-// pushed back towards 0 (harder while zoomed in with an aim weapon), slowed when moving back, stopped at 0 when they
-// cross it and held to the kick's largest angle
-void CG_UpdateGunKick() {
-    int32_t left = title_global<int32_t>(0x00972534);
-    if (left <= 0) return;
-    do {
-        const int32_t ms = left > 5 ? 5 : left;
-        const float dt = float(ms) * g(0x0083EB4C);
-        for (uint32_t i = 0; i < 3; i++) {
-            float& angle = title_global<float>(0x00972F94 + i * 4);
-            float& velocity = title_global<float>(0x00972F88 + i * 4);
-            if (!(angle == 0.0f)) {
-                const float k = angle > 0.0f ? g(0x0083EB34) : g(0x0083EB20);
-                float push;
-                if (title_global<uint32_t>(0x009725D0)) {
-                    const uint32_t weapon = title_global<uint32_t>(0x00972ACC);
-                    push = at<float>(weapon, g(0x009725D8) > g(0x0083EB24) ? 0x7AC : 0x7F4) * k;
-                } else {
-                    push = k * g(0x0083ED18);
-                }
-                push = push * dt;
-                velocity = push + velocity;
-            } else if (velocity == 0.0f) {
-                continue;
-            }
-            float d = velocity * dt;
-            if (0.0f > angle * d) d = d * g(0x0083ED14);
-            const float old = angle;
-            const float moved = old + d;
-            if (!(old * moved >= 0.0f)) {  // crossed 0
-                angle = 0.0f;
-                velocity = 0.0f;
-                continue;
-            }
-            angle = moved;
-            if (!(moved == 0.0f)) {
-                if (!(std::fabs(moved) > g(0x0083EB98))) continue;
-                angle = moved > 0.0f ? g(0x0083EB98) : g(0x0083ED10);
-            }
-            velocity = 0.0f;
-        }
-        left -= 5;
-    } while (left > 0);
-}
-
-// with an aim weapon, how far the gun's origin is from the view's (0x00972bb0) times the zoom, kept at 0x00972fa8
-void CG_StoreGunOffsetFromView(uint32_t origin) {
-    if (!HasAds()) {
-        for (uint32_t i = 0; i < 3; i++) title_global<float>(0x00972FA8 + i * 4) = 0.0f;
-        return;
-    }
-    const float zoom = g(0x009725D8);
-    for (uint32_t i = 0; i < 3; i++) {
-        float v = 0.0f;
-        if (!(zoom == 0.0f)) {
-            v = at<float>(origin, i * 4) - g(0x00972BB0 + i * 4);
-            v = v * zoom;
-        }
-        title_global<float>(0x00972FA8 + i * 4) = v;
-    }
-}
-
-// with an aim weapon, the weapon's lag spring (angles 0x00972fb4, velocities 0x00972fc0, pitch and yaw) stepped in
-// pieces of at most 5 ms, its constants blended between hip (+0x7d4..) and zoomed (+0x78c..) by the zoom; the
-// spring's angles are added to angles
-void CG_UpdateWeaponLag(uint32_t angles) {
-    if (!HasAds()) return;
-    const float zoom = g(0x009725D8);
-    const uint32_t weapon = title_global<uint32_t>(0x00972ACC);
-    const auto blend = [&](uint32_t zoomed, uint32_t hip) {
-        const float d = at<float>(weapon, zoomed) - at<float>(weapon, hip);
-        const float z = d * zoom;
-        return z + at<float>(weapon, hip);
-    };
-    const float push = blend(0x78C, 0x7D4);
-    const float limit = blend(0x790, 0x7D8);
-    const float damp = blend(0x794, 0x7DC);
-    const float friction = blend(0x798, 0x7E0);
-    int32_t left = title_global<int32_t>(0x00972534);
-    while (left > 0) {
-        int32_t ms;
-        if (left > 5) {
-            ms = 5;
-            left -= 5;
-        } else {
-            ms = left;
-            left = 0;
-        }
-        const float dt = float(ms) * g(0x0083EB4C);
-        const bool settled0 = WeaponLagAxis(title_global<float>(0x00972FB4), title_global<float>(0x00972FC0),
-                                            at<float>(weapon, 0x690), dt, push, damp, limit, friction);
-        const bool settled1 = WeaponLagAxis(title_global<float>(0x00972FB8), title_global<float>(0x00972FC4),
-                                            at<float>(weapon, 0x694), dt, push, damp, limit, friction);
-        if (settled0 && settled1) break;
-    }
-    at<float>(angles, 0) = at<float>(angles, 0) + g(0x00972FB4);
-    at<float>(angles, 4) = g(0x00972FB8) + at<float>(angles, 4);
-    at<float>(angles, 8) = g(0x00972FBC) + at<float>(angles, 8);
-}
-
-// with an aim weapon, the gun's pitch while aiming (weapon +0x770 times the zoom; 0x00972a70 the last zoom, and
-// 0x00972a74 whether it was zooming in, set again at each end of the zoom), plus CG_CalcGunRotOffset; kept at
-// 0x00972aa4 and added to angles
-void CG_AddAdsGunOffset(uint32_t angles) {
-    GuestArray<float, 3> offset({0.0f, 0.0f, 0.0f});
-    if (HasAds()) {
-        const float zoom = g(0x009725D8);
-        if (!(zoom == g(0x0083EB20)) && !(zoom == 0.0f)) {
-            const float last = g(0x00972A70);
-            uint32_t in;
-            if (zoom == last)
-                in = title_global<uint32_t>(0x00972A74);
-            else
-                in = zoom >= last ? 1 : 0;
-            if (last == g(0x0083EB20) || last == 0.0f) {
-                title_global<uint32_t>(0x00972A74) = in;
-                title_global<float>(0x00972A78) = 0.0f;
-            }
-        }
-        title_global<float>(0x00972A70) = zoom;
-        at<float>(offset.addr(), 0) = at<float>(title_global<uint32_t>(0x00972ACC), 0x770) * zoom;
-    }
-    CG_CalcGunRotOffset(offset.addr());
-    for (uint32_t i = 0; i < 3; i++) {
-        const float o = at<float>(offset.addr(), i * 4);
-        title_global<float>(0x00972AA4 + i * 4) = o;
-        at<float>(angles, i * 4) = at<float>(angles, i * 4) + o;
-    }
-}
-
-// the weapon's idle sway: three sine waves of the time added to angles, their size the weapon's (+0x684, or blended
-// to +0x680 by the zoom with an aim weapon) times the stance's scale (0x00972ab0, moving towards +0x688 crouched,
-// +0x68c prone, else 1)
-void CG_AddWeaponIdleSway(uint32_t angles) {
-    const uint32_t weapon = title_global<uint32_t>(0x00972ACC);
-    float size;
-    if (HasAds()) {
-        const float d = at<float>(weapon, 0x680) - at<float>(weapon, 0x684);
-        const float z = d * g(0x009725D8);
-        size = z + at<float>(weapon, 0x684);
-    } else {
-        size = at<float>(weapon, 0x684);
-        if (size == g(0x0083EAFC)) size = g(0x0083EE48);
-    }
-    const uint8_t flags = title_global<uint8_t>(0x0097257C);
-    const float target = flags & 1 ? at<float>(weapon, 0x68C) : flags & 2 ? at<float>(weapon, 0x688) : g(0x0083EB20);
-    const float scale = g(0x00972AB0);
-    if (!(target == scale)) {
-        const float step = float(title_global<int32_t>(0x00972534)) * g(0x0083EE44);
-        if (target > scale) {
-            const float moved = step + scale;
-            title_global<float>(0x00972AB0) = moved;
-            if (moved > target) title_global<float>(0x00972AB0) = target;
-        } else {
-            const float moved = scale - step;
-            title_global<float>(0x00972AB0) = moved;
-            if (target > moved) title_global<float>(0x00972AB0) = target;
-        }
-    }
-    // x87: sin(time * speed) * scale * size * amount, added to each angle (roll, yaw, pitch)
-    const double amplitude = X87(double(g(0x00972AB0)) * double(size));
-    const double now = double(title_global<int32_t>(0x0097253C));
-    static constexpr uint32_t kWaves[3][3] = {{8, 0x0083EE44, 0x0083ED7C}, {4, 0x0083EE40, 0x0083EB94},
-                                              {0, 0x0083EB4C, 0x0083EB94}};
-    for (const auto& wave : kWaves) {
-        double v = X87(now * double(g(wave[1])));
-        v = std::sin(v);
-        v = X87(v * amplitude);
-        v = X87(v * double(g(wave[2])));
-        v = X87(v + double(at<float>(angles, wave[0])));
-        at<float>(angles, wave[0]) = float(v);
-    }
-}
-
-// the view weapon's sway: the view's turn since the last frame (0x00972c00 the angles then), at most the weapon's
-// limit, gives the lag (0x00972c24, 0x00972c28) and sway angles (0x00972c10, 0x00972c14) the weapon follows at its
-// rate; the weapon's values are blended to the zoomed ones by the zoom and scaled up for a while after a weapon change
-void CG_CalcWeaponSway() {
-    const uint32_t def = WeaponDef();
-    const float zoom = g(0x009725D8);
-    const float one = g(0x0083EB20);
-    const int32_t left = Wrap(title_global<uint32_t>(0x00973A50) - title_global<uint32_t>(0x0097253C) +
-                              title_global<uint32_t>(0x00973A4C));
-    float ease = 0.0f;
-    if (left > 0) {
-        const int32_t total = at<int32_t>(title_global<uint32_t>(0x00973A48), 0);
-        float f = one;
-        if (left < total) f = float(left) / float(total);
-        const float twice = f * g(0x0083EBA8);
-        ease = g(0x0083EC9C) - twice;
-        ease = ease * f;
-        ease = ease * f;
-    }
-    float scale = at<float>(def, 0x6B0) - one;
-    scale = scale * ease;
-    scale = scale + one;
-    // limit, rate, sway pitch, sway yaw, lag yaw, lag pitch; zoomed values 0x1c further
-    float p[6];
-    if (at<uint32_t>(def, 0x6DC)) {
-        if (zoom > g(0x0083EAFC) && at<uint32_t>(def, 0x638)) return;
-        for (uint32_t k = 0; k < 6; k++) {
-            const float lo = at<float>(def, 0x698 + k * 4);
-            const float d = at<float>(def, 0x6B4 + k * 4) - lo;
-            const float z = d * zoom;
-            p[k] = z + lo;
-        }
-    } else {
-        for (uint32_t k = 0; k < 6; k++) p[k] = at<float>(def, 0x698 + k * 4);
-    }
-    for (uint32_t k = 2; k < 6; k++) p[k] = p[k] * scale;
-    GuestArray<float, 3> delta({});
-    CallRegs(kAnglesSubtract, {{&X86Context::esi, 0x00972C00}, {&X86Context::edi, 0x00972BF0}}, {delta.addr()});
-    const float least = 0.0f - p[0];
-    const auto clamp = [&](float d) {
-        if (least > d) return least;
-        if (d > p[0]) return p[0];
-        return d;
-    };
-    const float pitch = clamp(at<float>(delta.addr(), 0));
-    const float yaw = clamp(at<float>(delta.addr(), 4));
-    const float dt = float(title_global<int32_t>(0x00972534)) * g(0x0083EB4C);
-    // value follows target by dt * rate of the way, unless it is close or that would overshoot: then it is there
-    const auto follow = [&](float target, float value) {
-        const float diff = target - value;
-        float step = dt * diff;
-        step = step * p[1];
-        if (std::fabs(diff) > g(0x0083EB88) && !(std::fabs(step) > std::fabs(diff))) return value + step;
-        return target;
-    };
-    title_global<float>(0x00972C24) = follow(yaw * p[4], g(0x00972C24));
-    title_global<float>(0x00972C28) = follow(pitch * p[5], g(0x00972C28));
-    const float half_turn = g(0x0083EB60);
-    float sway_pitch = pitch * p[2];
-    float sway_yaw = yaw * p[3];
-    const float last_pitch = g(0x00972C10);
-    while (sway_pitch - last_pitch > half_turn) sway_pitch = sway_pitch - g(0x0083EBCC);
-    const float last_yaw = g(0x00972C14);
-    while (sway_yaw - last_yaw > half_turn) sway_yaw = sway_yaw - g(0x0083EBCC);
-    sway_pitch = follow(sway_pitch, last_pitch);
-    sway_yaw = follow(sway_yaw, last_yaw);
-    // stored as 16-bit angles, -180 to 180
-    const auto quantize = [&](float a) {
-        const int32_t short_angle = sse_cvtt(a * g(0x0083EBD8)) & 0xFFFF;
-        float q = float(short_angle) * g(0x0083EBD4);
-        if (q > half_turn) q = q - g(0x0083EBCC);
-        return q;
-    };
-    title_global<float>(0x00972C10) = quantize(sway_pitch);
-    title_global<float>(0x00972C14) = quantize(sway_yaw);
-    for (uint32_t i = 0; i < 3; i++) title_global<float>(0x00972C00 + i * 4) = g(0x00972BF0 + i * 4);
-}
-
-// the shell shock's sound undone: the sound mix reset, the default reverb (I3DL2 "generic") back, and its two
-// looping sounds (0x00973a68, 0x00973a6c) stopped
-void CG_StopShellShockSound() {
-    Call(0x000C53B0, {});
-    GuestArray<uint32_t, 12> reverb({uint32_t(-1000), uint32_t(-100), Bits(0.0f), title_global<uint32_t>(0x0083EC58),
-                                     title_global<uint32_t>(0x0083EC54), uint32_t(-2602),
-                                     title_global<uint32_t>(0x0083EC38), 200, title_global<uint32_t>(0x0083EC34),
-                                     title_global<uint32_t>(0x0083EB90), title_global<uint32_t>(0x0083EB90),
-                                     title_global<uint32_t>(0x0083EC28)});
-    Call(0x000C72F0, {reverb.addr()});
-    if (title_global<uint32_t>(0x00973A54)) title_global<uint32_t>(0x00973A54) = 0;
-    // as the game has it: with no second sound the first one is stopped again
-    uint32_t sound = 0;
-    const uint32_t first = title_global<uint32_t>(0x00973A68);
-    if (first) sound = SoundObject(first);
-    if (sound) CallRegs(0x002C3400, {{&X86Context::edi, sound}, {&X86Context::esi, sound}}, {});
-    const uint32_t second = title_global<uint32_t>(0x00973A6C);
-    title_global<uint32_t>(0x00973A68) = 0;
-    if (second) sound = SoundObject(second);
-    if (sound) CallRegs(0x002C3400, {{&X86Context::edi, sound}, {&X86Context::esi, sound}}, {});
-    title_global<uint32_t>(0x00973A6C) = 0;
 }
 
 // the view's origin (0x00972bb0) moved distance along its forward axis (0x00972bc0), and the view's pitch made the
@@ -1790,58 +1168,6 @@ void CG_Tracer(uint32_t start, uint32_t end, float width) {
     Call(title_global<uint32_t>(0x00928518), {title_global<uint32_t>(0x00975C4C), 4, verts.addr()});
 }
 
-// Quake III's CG_DrawSkyBoxPortal: with a sky portal (configstring 0x009606e0, after its 6-character prefix: x y z
-// and a number), when the cvar 0x009493e4 is on, the scene drawn from the portal's origin at the view's field of view;
-// otherwise with the portal flag off; the view's refdef (0x00972b90) is kept around it
-void CG_DrawSkyBoxPortal(uint32_t entry_esp) {
-    X86Context& ctx = *t_ctx;
-    // the game's own frame on the guest stack: the renderer keeps pointers into it, so its calls are made from there
-    const uint32_t frame = ((entry_esp - 4) & ~15u) - 0x80;
-    const uint32_t saved_esp = ctx.esp;
-    ctx.esp = frame;
-    const uint32_t cursor = frame + 0x0C;
-    const uint32_t string = title_global<uint32_t>(0x009606E0);
-    title_global<uint32_t>(cursor) = string ? string + 6 : 0;
-    const uint32_t text = title_global<uint32_t>(cursor);
-    if (!text || !title_global<uint8_t>(text)) {
-        ctx.esp = saved_esp;
-        return;
-    }
-    uint8_t refdef[0x60];
-    std::memcpy(refdef, kernel::HostPtr(0x00972B90), sizeof refdef);
-    uint32_t flags;
-    if (title_global<uint32_t>(0x009493E4)) {
-        const auto token = [&] {
-            const uint32_t t = CallReg(&X86Context::ecx, cursor, 0x002B9080, {});  // COM_Parse
-            if (!t || !title_global<uint8_t>(t)) Call(0x00277630, {0x008389CC});      // CG_Error
-            return t;
-        };
-        for (uint32_t i = 0; i < 3; i++) {
-            Call(0x001EF056, {token()});  // atof, the answer on the x87 stack
-            title_global<float>(0x00972BB0 + i * 4) = float(X87_ST(0));
-            x87_pop(ctx);
-        }
-        Call(0x001EEB81, {token()});  // atoi, its answer unused
-        Call(0x0027A7B0, {});         // CG_GetViewFov, the answer in xmm0
-        const float fov_x = t_ctx->xmm[0].f[0];
-        const double width = double(title_global<int32_t>(0x00972B98));
-        const double t = std::tan(X87(double(fov_x) * double(g(0x0083ECF0))));
-        const float x = float(X87(width / t));
-        const float y = float(title_global<int32_t>(0x00972B9C));
-        const float fov_y = Atan2X87(y, x) * g(0x0083EFBC);
-        title_global<float>(0x00972BA0) = fov_x;
-        title_global<float>(0x00972BA4) = fov_y;
-        flags = title_global<uint32_t>(0x00972BE8) | 0x18;
-    } else {
-        flags = (title_global<uint32_t>(0x00972BE8) & ~0x10u) | 0x08;
-    }
-    title_global<uint32_t>(0x00972BE8) = flags;
-    title_global<uint32_t>(0x00972BE4) = title_global<uint32_t>(0x0097253C);
-    Call(title_global<uint32_t>(0x00928524), {0x00972B90});  // the renderer's RenderScene
-    std::memcpy(kernel::HostPtr(0x00972B90), refdef, sizeof refdef);
-    ctx.esp = saved_esp;
-}
-
 // Quake III's CG_CalcViewValues, as this game has it: the refdef (0x00972b90) cleared, then the cube map view, or the
 // view of a scripted camera (0x00935538: its matrix through the renderer's helpers), or the player's: the bob cycle and
 // speed, the vehicle's turn, the predicted origin and angles with the prediction error decaying, then the third person,
@@ -2087,11 +1413,6 @@ DECOMP_FUNC(00281AD0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00278FA0) {
-    decomp::CG_TiltViewAxis();
-    decomp::ReturnCdecl(ctx);
-}
-
 // the shake in eax; the answer in eax
 DECOMP_FUNC(0027D2F0) {
     ctx.eax = decomp::CG_CalcCameraShakeSlot(ctx.eax) ? 1 : 0;
@@ -2105,7 +1426,6 @@ DECOMP_FUNC(0027FC40) {
 
 // the output in esi
 DECOMP_FUNC(00275040) {
-    decomp::CG_CalcGunRotOffset(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2117,45 +1437,6 @@ DECOMP_FUNC(00275380) {
 // the origin in edi
 DECOMP_FUNC(00276A30) {
     decomp::CG_AddGunMoveOffset(ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00276DD0) {
-    decomp::CG_UpdateGunKick();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the origin in ecx
-DECOMP_FUNC(00278350) {
-    decomp::CG_StoreGunOffsetFromView(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the angles in esi
-DECOMP_FUNC(00278400) {
-    decomp::CG_UpdateWeaponLag(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the angles in edi
-DECOMP_FUNC(00278790) {
-    decomp::CG_AddAdsGunOffset(ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the angles in edx
-DECOMP_FUNC(002788B0) {
-    decomp::CG_AddWeaponIdleSway(ctx.edx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0027A2B0) {
-    decomp::CG_CalcWeaponSway();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0027B860) {
-    decomp::CG_StopShellShockSound();
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2186,12 +1467,6 @@ DECOMP_FUNC(0027D850) {
     decomp::ReturnCdecl(ctx);
 }
 
-// its frame from the entry esp
-DECOMP_FUNC(0027AFD0) {
-    decomp::CG_DrawSkyBoxPortal(ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the answer in eax
 DECOMP_FUNC(002880A0) {
     ctx.eax = decomp::CG_CalcViewValues();
@@ -2213,131 +1488,9 @@ DECOMP_FUNC(00013CE0) {
 namespace decomp {
 namespace {
 
-// a call into recompiled code from the game's esp, every register as the game has it and left as the callee leaves
-// it
-void Raw_qcommon_perp(uint32_t fn) {
-    X86Context& c = *t_ctx;
-    const uint32_t esp = c.esp;
-    c.esp -= 4;
-    kernel::W32(c.esp, 0xFFFFFFF0u);  // calls return through the host stack
-    {
-        X86GuestFp guest_fp(c);
-        x86_icall(c, kernel::g_base, fn);
-    }
-    c.esp = esp;
-}
-
-float F_qcommon_perp(uint32_t a) { return kernel::G<float>(a); }
 }  // namespace
 
-// PerpendicularVector (src in eax, dst in esi): the axis of src's smallest absolute coordinate (the first of equal
-// ones; compared on the x87 stack) projected onto the plane normal to src (tempvec - src * (src . tempvec) /
-// (src . src)), then normalized (left as is when its length is 0). eax comes back with the last lahf's flags in ah.
-void PerpendicularVector(X86Context& c) {
-    X86Context& ctx = c;
-    auto& x = c.xmm;
-    const uint32_t esp0 = c.esp;
-    const uint32_t l = esp0 - 0x20;  // the game's locals
-    c.esp = l;
-    const uint32_t src = c.eax, dst = c.esi;
-    // the smallest coordinate
-    c.edx = kernel::R32(src);
-    Ld(c, 1, g(0x0083EB20));
-    c.ecx = 0;
-    float minelem = x[1].f[0];
-    if (double(g(0x0083EB20)) > std::fabs(double(F_qcommon_perp(src)))) {
-        c.ecx = c.edx;
-        c.ecx = 0;
-        minelem = std::fabs(F_qcommon_perp(src));
-    }
-    c.edx = kernel::R32(src + 4);
-    if (double(minelem) > std::fabs(double(F_qcommon_perp(src + 4)))) {
-        c.ecx = 1;
-        minelem = std::fabs(F_qcommon_perp(src + 4));
-    }
-    c.edx = kernel::R32(src + 8);
-    if (double(minelem) > std::fabs(double(F_qcommon_perp(src + 8)))) c.ecx = 2;
-    // the axis projected onto the plane
-    const uint32_t temp = l + 0x14;
-    Ld(c, 3, F_qcommon_perp(src + 4));
-    x[0].u[0] = x[0].u[1] = x[0].u[2] = x[0].u[3] = 0;
-    Ld(c, 2, F_qcommon_perp(src + 8));
-    kernel::W32(temp + 8, 0);
-    kernel::W32(temp + 4, 0);
-    kernel::W32(temp, 0);
-    Ld(c, 0, F_qcommon_perp(src));
-    x[0].f[0] = x[0].f[0] * x[0].f[0];
-    x[4] = x[3];
-    x[4].f[0] = x[4].f[0] * x[3].f[0];
-    x[0].f[0] = x[0].f[0] + x[4].f[0];
-    Ld(c, 4, F_qcommon_perp(src + 8));
-    x[3] = x[2];
-    x[3].f[0] = x[3].f[0] * x[2].f[0];
-    x[0].f[0] = x[0].f[0] + x[3].f[0];
-    Ld(c, 3, F_qcommon_perp(src + 4));
-    kernel::G<float>(temp + c.ecx * 4) = x[1].f[0];
-    Ld(c, 5, F_qcommon_perp(temp + 4));
-    Ld(c, 6, F_qcommon_perp(temp + 8));
-    Ld(c, 7, F_qcommon_perp(temp));
-    x[1].f[0] = x[1].f[0] / x[0].f[0];
-    Ld(c, 0, F_qcommon_perp(src + 4));
-    x[0].f[0] = x[0].f[0] * x[5].f[0];
-    x[2].f[0] = x[2].f[0] * x[6].f[0];
-    x[0].f[0] = x[0].f[0] + x[2].f[0];
-    Ld(c, 2, F_qcommon_perp(src));
-    x[2].f[0] = x[2].f[0] * x[7].f[0];
-    x[0].f[0] = x[0].f[0] + x[2].f[0];
-    Ld(c, 2, F_qcommon_perp(src));
-    x[0].f[0] = x[0].f[0] * x[1].f[0];
-    x[2].f[0] = x[2].f[0] * x[1].f[0];
-    x[4].f[0] = x[4].f[0] * x[1].f[0];
-    x[3].f[0] = x[3].f[0] * x[1].f[0];
-    x[2].f[0] = x[2].f[0] * x[0].f[0];
-    x[4].f[0] = x[4].f[0] * x[0].f[0];
-    x[3].f[0] = x[3].f[0] * x[0].f[0];
-    x[7].f[0] = x[7].f[0] - x[2].f[0];
-    x[6].f[0] = x[6].f[0] - x[4].f[0];
-    x[5].f[0] = x[5].f[0] - x[3].f[0];
-    x[0] = x[7];
-    x[0].f[0] = x[0].f[0] * x[7].f[0];
-    x[1] = x[6];
-    x[1].f[0] = x[1].f[0] * x[6].f[0];
-    x[0].f[0] = x[0].f[0] + x[1].f[0];
-    x[1] = x[5];
-    x[1].f[0] = x[1].f[0] * x[5].f[0];
-    x[0].f[0] = x[0].f[0] + x[1].f[0];
-    const float d0 = x[7].f[0], d1 = x[5].f[0], d2 = x[6].f[0];
-    kernel::G<float>(dst) = d0;
-    kernel::G<float>(dst + 4) = d1;
-    kernel::G<float>(dst + 8) = d2;
-    // normalized
-    x87_push(ctx, double(x[0].f[0]));
-    Raw_qcommon_perp(0x0033ACF4);  // __CIsqrt
-    const float len = float(X87_ST(0));
-    x87_pop(ctx);
-    const double zero = g(0x0083EAFC);
-    const bool u = std::isnan(len) || std::isnan(zero);
-    const uint32_t zf = u || len == zero, cf = u || len < zero;
-    c.eax = (c.eax & 0xFFFF00FFu) | ((zf << 6 | uint32_t(u) << 2 | 2u | cf) << 8);
-    if (!(zf && !u)) {
-        Ld(c, 0, g(0x0083EB20));
-        x[0].f[0] = x[0].f[0] / len;
-        Ld(c, 1, d0);
-        x[1].f[0] = x[1].f[0] * x[0].f[0];
-        kernel::G<float>(dst) = x[1].f[0];
-        Ld(c, 1, d1);
-        x[1].f[0] = x[1].f[0] * x[0].f[0];
-        kernel::G<float>(dst + 4) = x[1].f[0];
-        Ld(c, 1, d2);
-        x[1].f[0] = x[1].f[0] * x[0].f[0];
-        kernel::G<float>(dst + 8) = x[1].f[0];
-    }
-    c.esp = esp0 + 4;
-}
 }  // namespace
-
-// src in eax, dst in esi
-DECOMP_FUNC(0029A230) { decomp::PerpendicularVector(ctx); }
 
 // ---- a3 round 4 ----
 // Agent 3, round 4: game functions of 0x1E0000 and above: the view weapon model.

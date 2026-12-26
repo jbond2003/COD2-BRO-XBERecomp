@@ -180,34 +180,6 @@ uint32_t ParamSet_Delete(uint32_t set, uint32_t flags) {
     return set;
 }
 
-// a node list's (ecx: the nodes +0, their count a short +4) nodes gathered into a choice (eax): every node (up to 64,
-// count +0, from +4), and those of the highest priority (a short at the node's +0xa; up to 64 at +0x108, their count
-// +0x104, the priority +0x208)
-void ParamNode_CollectChoices(uint32_t nodes, uint32_t out) {
-    const uint32_t n = at<uint16_t>(nodes, 4);
-    const uint32_t arr = at<uint32_t>(nodes, 0);
-    for (uint32_t i = 0; i < n; i++) {
-        const int32_t pri = at<int16_t>(at<uint32_t>(arr + i * 4, 0), 0xA);
-        const int32_t best = at<int32_t>(out, 0x208);
-        if (pri >= best) {
-            if (pri > best) {
-                at<int32_t>(out, 0x208) = pri;
-                at<uint32_t>(out, 0x104) = 0;
-            }
-            const int32_t k = at<int32_t>(out, 0x104);
-            if (k < 0x40) {
-                at<uint32_t>(out + uint32_t(k) * 4, 0x108) = at<uint32_t>(arr + i * 4, 0);
-                at<uint32_t>(out, 0x104) = at<uint32_t>(out, 0x104) + 1;
-            }
-        }
-        const int32_t c = at<int32_t>(out, 0);
-        if (c < 0x40) {
-            at<uint32_t>(out + uint32_t(c) * 4, 4) = at<uint32_t>(arr + i * 4, 0);
-            at<uint32_t>(out, 0) = at<uint32_t>(out, 0) + 1;
-        }
-    }
-}
-
 // a parameter (by id, the definition's +0x20 list of +0x1e entries) added to a set (edx) with its own node from the
 // set's storage (4-aligned at +0x259 plus the fill +0x45c, which grows by `size`): its two type bytes (the
 // definition's +0x30 tables +4 and +8 by id), the id, and the value (`copy`); an unknown id marks the set full
@@ -334,77 +306,6 @@ uint32_t ParamSet_CompareValue(uint32_t list, uint32_t id, uint32_t value) {
     default:
         Call(0x00042460, {});
         return 0;
-    }
-}
-
-// whether a parameter's value (eax: the set's list, edx: the id) meets a value (ecx: its address) by the node's type
-// (0x299498/0x299484) and its comparison (the subtype; integers 0x2994a4, floats 0x2994c8): equal, less, greater and
-// so on, a plain equality, or strings equal (strcmp, or stricmp 0x1f1443 for subtype 9). eax as the code leaves it,
-// the answer in al
-uint32_t ParamSet_TestCondition(uint32_t list, uint32_t id, uint32_t value) {
-    X86Context& ctx = *t_ctx;
-    StackDepth pushes(4);  // esi
-    const uint32_t node = NodeOf(list, id);
-    const uint32_t sub = at<uint8_t>(node, 1);
-    const uint32_t type = at<uint8_t>(node, 0);
-    auto al = [](uint32_t eax, bool b) { return (eax & ~0xFFu) | (b ? 1u : 0u); };
-    uint32_t target = 0x0029947B;
-    if (type <= 0xB) target = title_global<uint32_t>(0x00299484 + uint32_t(title_global<uint8_t>(0x00299498 + type)) * 4);
-    switch (target) {
-    case 0x0029933B: {
-        if (sub > 8) return al(node, false);
-        const uint32_t op = title_global<uint32_t>(0x002994A4 + sub * 4);
-        const int32_t r = at<int32_t>(node, 4), v = at<int32_t>(value, 0);
-        switch (op) {
-        case 0x0029934B: return al(uint32_t(r), r == v);
-        case 0x00299355: return al(node, r < v);
-        case 0x0029935F: return al(uint32_t(r), r > v);
-        case 0x00299369: return al(node, r <= v);
-        case 0x00299373: return al(uint32_t(r), r >= v);
-        case 0x0029937D: return al(node, r != v);
-        default: return al(node, false);
-        }
-    }
-    case 0x00299387: {
-        if (sub > 8) return al(node, false);
-        const uint32_t op = title_global<uint32_t>(0x002994C8 + sub * 4);
-        const float r = at<float>(node, 4), v = at<float>(value, 0);
-        switch (op) {
-        case 0x00299397: {
-            SetXmm0(r);
-            const uint32_t ah = LahfUcomiss(r, v);
-            return al((node & ~0xFF00u) | (ah << 8), ah == 0x42);
-        }
-        case 0x002993AD: SetXmm0(v); return al(node, v > r);
-        case 0x002993BF: SetXmm0(r); return al(node, r > v);
-        case 0x002993D1: SetXmm0(v); return al(node, v >= r);
-        case 0x002993E3: SetXmm0(r); return al(node, r >= v);
-        case 0x002993F5: {
-            SetXmm0(r);
-            const uint32_t ah = LahfUcomiss(r, v);
-            return al((node & ~0xFF00u) | (ah << 8), ah != 0x42);
-        }
-        default: return al(node, false);
-        }
-    }
-    case 0x00299407:
-        if (sub != 0) return al(node, false);
-        return al(node, at<uint32_t>(node, 4) == at<uint32_t>(value, 0));
-    case 0x00299417: {
-        const uint32_t text = node + 4;
-        if (sub == 0) {
-            const int32_t r = InlineStrcmp(text, at<uint32_t>(value, 0));
-            return al(uint32_t(r), r == 0);
-        }
-        if (sub != 9) return al(text, false);
-        const uint32_t r = 0u - Call(0x001F1443, {text, at<uint32_t>(value, 0)});
-        return al(r, r == 0);
-    }
-    default: {
-        const uint32_t eax = Call(0x00042460, {});
-        (void)ctx;
-        return al(eax, false);
-    }
     }
 }
 
@@ -601,12 +502,6 @@ DECOMP_FUNC(000238B0) {
     ctx.esp += 4 + 4;
 }
 
-// the node list in ecx, the choice in eax (left there)
-DECOMP_FUNC(00296E50) {
-    decomp::ParamNode_CollectChoices(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the set in edx; the id, the text and the flag (ret 12)
 DECOMP_FUNC(00024630) {
     ctx.eax = decomp::ParamSet_AddString(ctx.edx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
@@ -622,12 +517,6 @@ DECOMP_FUNC(00024730) {
 // the set's list in eax, the id in edx, the value's address in ecx; cdecl
 DECOMP_FUNC(002994F0) {
     ctx.eax = decomp::ParamSet_CompareValue(ctx.eax, ctx.edx, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the set's list in eax, the id in edx, the value's address in ecx; cdecl
-DECOMP_FUNC(00299310) {
-    ctx.eax = decomp::ParamSet_TestCondition(ctx.eax, ctx.edx, ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -739,25 +628,5 @@ namespace {
 
 using namespace decomp::regs;
 
-// Res_Construct_296DF0 (00296DF0): a resource (edx) registered in the list at 0x9719F8 when it has room (20), its
-// vtable set to 0x837728 and its 0x63 words cleared; returned (in: EDX)
-void Res_Construct_296DF0(X86Context& c) {
-    W32(c.edx, 0x838220u);
-    c.eax = R32(0x9719F8u);
-    if (int32_t(c.eax) < int32_t(0x14u)) {
-        W32(c.eax * 4 + 0x9719FCu, c.edx);
-        W32(0x9719F8u, R32(0x9719F8u) + 1u);
-    }
-    Push(c, c.edi);
-    c.eax = 0u;
-    c.edi = c.edx + 0x4u;
-    c.ecx = 0x63u;
-    W32(c.edx, 0x837728u);
-    x86_rep_stos(c, kernel::g_base, 4);
-    c.eax = c.edx;
-    c.edi = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00296DF0) { decomp::Res_Construct_296DF0(ctx); }

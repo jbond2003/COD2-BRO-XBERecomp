@@ -302,15 +302,6 @@ uint16_t CM_BoxTreeStack_Push(uint16_t a, uint16_t b, uint16_t c) {
     return depth;
 }
 
-// the transpose of a 3x3 held in 16-byte rows: out row i = {row0[i], row1[i], row2[i]} (copied as bits)
-void Mat34_Transpose3(uint32_t out, uint32_t rows) {
-    for (uint32_t i = 0; i < 3; i++) {
-        at<uint32_t>(out, i * 16 + 0) = at<uint32_t>(rows, i * 4);
-        at<uint32_t>(out, i * 16 + 4) = at<uint32_t>(rows, 0x10 + i * 4);
-        at<uint32_t>(out, i * 16 + 8) = at<uint32_t>(rows, 0x20 + i * 4);
-    }
-}
-
 // a vector turned by the rows of a 3x3 (16-byte rows), in place: v = {row0 . v, row1 . v, row2 . v}, each dot product
 // summed x, y, z; returns the last component (left in xmm0)
 float Mat34_RotateVector(uint32_t v, uint32_t rows) {
@@ -345,16 +336,6 @@ int32_t CM_PointLeafnum_r(uint32_t num, uint32_t point) {
         node = 0.0f > d ? at<uint32_t>(node, 0x0C) : at<uint32_t>(node, 8);
     }
     return Wrap(node - nodes) >> 4;
-}
-
-// CM_TestBoxInBrush on each brush of a model ({count, brushes of 0x40 bytes}) until the trace work (+0x13c) starts
-// solid
-void CM_TestInBrushes(uint32_t model, uint32_t work) {
-    if (!model) return;
-    for (int32_t i = 0; i < at<int32_t>(model, 0); i++) {
-        CallReg(&X86Context::ecx, work, kTestBoxInBrush, {at<uint32_t>(model, 4) + uint32_t(i) * 0x40});
-        if (at<uint8_t>(work, 0x13C)) return;
-    }
 }
 
 // the sight version: the first brush of the model in the trace's content mask (+0xf8) the box trace hits; its result
@@ -509,36 +490,6 @@ void Vec4Normalize(uint32_t v, uint32_t out) {
     x87_push(ctx, double(length));
     ctx.ebp = kernel::R32(entry - 4);
     ctx.esp = entry;
-}
-
-// the world quad trees (record 0x0095f4fc: count +0xc, trees from +0x10) whose bounds (+0x40 mins, +0x50 maxs) meet
-// the box: both candidate lists cleared (triangles +0x1004, brushes +0x804), the clip map's checkcount (+0x60) bumped,
-// and each such tree walked (0x002c6840); returns the tree count (the clip map when there are none), as the game leaves
-// it in eax
-uint32_t CM_GatherBoxCandidates(uint32_t mins, uint32_t triangles, uint32_t brushes, uint32_t maxs) {
-    at<uint32_t>(triangles, 0x1004) = 0;
-    const uint32_t cm = ClipMap();
-    at<uint32_t>(brushes, 0x804) = 0;
-    at<uint32_t>(cm, 0x60) = at<uint32_t>(cm, 0x60) + 1;
-    uint32_t trees = title_global<uint32_t>(0x0095F4FC);
-    uint32_t result = cm;
-    for (int32_t i = 0; i < at<int32_t>(trees, 0x0C); i++) {
-        const uint32_t tree = at<uint32_t>(trees, 0x10 + uint32_t(i) * 4);
-        uint32_t mask = 0;
-        for (uint32_t k = 0; k < 3; k++) {
-            const float below = at<float>(tree, 0x40 + k * 4) - at<float>(maxs, k * 4);
-            const float above = at<float>(mins, k * 4) - at<float>(tree, 0x50 + k * 4);
-            const float gap = below > above ? below : above;
-            if (gap < at<float>(0x0082E3C0, k * 4)) mask |= 1u << k;
-        }
-        if (mask == 7) {
-            Call(kGatherTree, {tree, uint32_t(i), at<uint32_t>(tree, 4), tree + 0x10, at<uint32_t>(tree, 0x20), mins,
-                               maxs, triangles, brushes});
-            trees = title_global<uint32_t>(0x0095F4FC);
-        }
-        result = at<uint32_t>(trees, 0x0C);
-    }
-    return result;
 }
 
 // CM_GatherQuadTreeCandidates_r: the box (mins, maxs) gathered from a quad tree's node (a word: above 0 its first
@@ -755,39 +706,6 @@ void CM_TestInWorldTrees(uint32_t work) {
     }
 }
 
-// whether a point (16-byte aligned) is outside a brush's bounds (+0x10 center, +0x20 half size; per axis the larger of
-// center - half - p and p - center - half not below 0x0082e680) or behind every side plane (+0x30 count, +0x34 sides
-// {normal, dist}, the dot product summed x, y, z): 1; 0 at the first side with p . normal - dist at or above 0. The
-// game leaves the answer in al over what eax held (the point, or the side index)
-uint32_t CM_BrushPointTest(uint32_t brush, uint32_t point) {
-    uint32_t mask = 0;
-    for (uint32_t k = 0; k < 3; k++) {
-        const float c = at<float>(brush, 0x10 + k * 4), h = at<float>(brush, 0x20 + k * 4), p = at<float>(point, k * 4);
-        const float top = c + h;
-        const float low = c - h;
-        const float below = low - p;
-        const float above = p - top;
-        const float gap = below > above ? below : above;
-        if (gap < at<float>(0x0082E680, k * 4)) mask |= 1u << k;
-    }
-    if (mask != 7) return (point & ~0xFFu) | 1;
-    const uint32_t count = at<uint32_t>(brush, 0x30);
-    if (!count) return 1;
-    const uint32_t sides = at<uint32_t>(brush, 0x34);
-    uint32_t i = 0;
-    for (; i < count; i++) {
-        const uint32_t side = sides + i * 16;
-        const float dx = at<float>(point, 0) * at<float>(side, 0);
-        const float dy = at<float>(point, 4) * at<float>(side, 4);
-        const float dz = at<float>(point, 8) * at<float>(side, 8);
-        const float dxy = dx + dy;
-        const float dot = dxy + dz;
-        const float d = dot - at<float>(side, 0x0C);
-        if (d >= 0.0f) return i & ~0xFFu;
-    }
-    return (i & ~0xFFu) | 1;
-}
-
 // CM_PointContents (0x002cc480) of a point moved into a model's frame: the point less the origin, turned by the
 // angles' axes (0x002a2af0; x = p . forward, y = 0 - p . right, z = p . up) unless the model is the temporary box
 // (+0x48 0x1ff) or every angle is 0; the point and the axes at their places in the game's frame, which the callees
@@ -830,80 +748,6 @@ uint32_t CM_TransformedPointContents(uint32_t origin, uint32_t angles, uint32_t 
     return CallRegs(kPointContents, {{&X86Context::eax, local}, {&X86Context::ecx, model}}, {});
 }
 
-// Q3's CM_TempBoxModel: the temporary box model (0x0095f504) gets the bounds (+0x10 mins, +0x20 maxs; their w lanes
-// are what the game's frame held at those slots, never set) and the box or capsule mark (+0x48 0x1ff, 0x1fe with the
-// capsule flag); its brush (+4) the center (+0x10), the half size (+0x20, all four lanes), the contents (+8) and the
-// half size's length (+0x1c, by rsqrtss and one Newton step; a zero or NaN square copied as is). Returns the model
-uint32_t CM_TempBoxModel(uint32_t maxs, uint32_t capsule, uint32_t mins, uint32_t contents, uint32_t& brush) {
-    const uint32_t top = (t_ctx->esp - 4) & ~15u;
-    const float lo[4] = {at<float>(mins, 0), at<float>(mins, 4), at<float>(mins, 8), kernel::G<float>(top - 4)};
-    const float hi[4] = {at<float>(maxs, 0), at<float>(maxs, 4), at<float>(maxs, 8), kernel::G<float>(top - 0x14)};
-    const uint32_t box = title_global<uint32_t>(0x0095F504);
-    for (uint32_t k = 0; k < 4; k++) at<float>(box, 0x10 + k * 4) = lo[k];
-    for (uint32_t k = 0; k < 4; k++) at<float>(box, 0x20 + k * 4) = hi[k];
-    brush = at<uint32_t>(box, 4);
-    const float half = g(0x0083EB24);
-    float center[4];
-    for (uint32_t k = 0; k < 4; k++) {
-        const float sum = lo[k] + hi[k];
-        center[k] = sum * half;
-    }
-    for (uint32_t k = 0; k < 3; k++) at<float>(brush, 0x10 + k * 4) = center[k];
-    for (uint32_t k = 0; k < 4; k++) at<float>(brush, 0x20 + k * 4) = hi[k] - center[k];
-    const float x = at<float>(brush, 0x20), y = at<float>(brush, 0x24), z = at<float>(brush, 0x28);
-    const float xx = x * x, yy = y * y, zz = z * z;
-    const float xy = xx + yy;
-    const float sq = xy + zz;
-    float length = sq;
-    if (!(sq == g(0x0082E680) || sq != sq)) {
-        // the game's sqrt by rsqrtss and one Newton step; the recompiled rsqrtss is exact, and so is this one
-        const float r = 1.0f / std::sqrt(sq);
-        const float a = sq * r;
-        const float b = a * r;
-        float c = g(0x0082E660) - b;
-        c = c * a;
-        length = c * g(0x0082E670);
-    }
-    at<uint32_t>(brush, 8) = contents;
-    at<float>(brush, 0x1C) = length;
-    at<uint32_t>(box, 0x48) = capsule ? 0x1FEu : 0x1FFu;
-    return box;
-}
-
-// the cell of a 2D quad tree holding a point: from the root (+0x10 center, 16 bytes; +0x20 half size) down the child
-// indexes (+4, words; above 0 a node whose children are at index + 0..3, + 2 for x and + 1 for y at or past the
-// center), each step halving the size (every lane) and moving the center by it towards the point (the sign of point -
-// center, every lane); the cell's center and half size out; returns the leaf (+0xc less 8 times its last index)
-uint32_t CM_QuadTreeLeaf(uint32_t tree, uint32_t point, uint32_t center, uint32_t size_out, uint32_t& last) {
-    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(center, k * 4) = at<uint32_t>(tree, 0x10 + k * 4);
-    const float half = g(0x0083EB24);
-    float size[4];
-    for (uint32_t k = 0; k < 4; k++) size[k] = at<float>(tree, 0x20);
-    uint32_t children = at<uint32_t>(tree, 4);
-    int32_t index = 0;
-    if (at<int16_t>(children, 0) > 0) {
-        do {
-            const int32_t child = at<int16_t>(children, uint32_t(index) * 2);
-            for (uint32_t k = 0; k < 4; k++) size[k] = size[k] * half;
-            index = child;
-            if (at<float>(point, 0) >= at<float>(center, 0))
-                index = child + 2;
-            if (at<float>(point, 4) >= at<float>(center, 4))
-                index++;
-            for (uint32_t k = 0; k < 4; k++) {
-                const float d = at<float>(point, k * 4) - at<float>(center, k * 4);
-                const uint32_t sign = std::bit_cast<uint32_t>(d) & at<uint32_t>(0x007CC960, k * 4);
-                const float step = std::bit_cast<float>(sign ^ std::bit_cast<uint32_t>(size[k]));
-                at<float>(center, k * 4) = at<float>(center, k * 4) + step;
-            }
-            children = at<uint32_t>(tree, 4);
-        } while (at<int16_t>(children, uint32_t(index) * 2) > 0);
-    }
-    at<float>(size_out, 0) = size[0];
-    last = uint32_t(int32_t(at<int16_t>(at<uint32_t>(tree, 4), uint32_t(index) * 2))) << 3;
-    return at<uint32_t>(tree, 0x0C) - last;
-}
-
 // a slab test of the segment b -> c against the box a (low) .. d (high): per axis the fractions where it enters (from
 // 0) and leaves (from 1) the slab, the low planes entering at a - b less 0x0083ec68; 0 as soon as the entry is not
 // before the exit, else 1
@@ -939,56 +783,6 @@ uint32_t CM_SegmentOverlapsBox(uint32_t b, uint32_t c, uint32_t a, uint32_t d) {
         if (!side(e0, e0, e1, delta)) return 0;
     }
     return 1;
-}
-
-// Moller-Trumbore: the segment from origin along dir (unnormalized) against the triangle a, b, c: a determinant whose
-// size (x87) is below 0x0083ed50 misses; the fraction t in [0, max], the barycentrics u, v at or above 0 with u + v at
-// most 1; a hit stores t. The game leaves the answer in al over the direction's address
-uint32_t CM_RayHitsTriangle(uint32_t a, uint32_t c, uint32_t origin, uint32_t dir, uint32_t b, float max_fraction,
-                            uint32_t fraction) {
-    const uint32_t miss = dir & ~0xFFu;
-    float e1[3], e2[3], nd[3], w[3];
-    for (uint32_t k = 0; k < 3; k++) {
-        nd[k] = std::bit_cast<float>(at<uint32_t>(0x0082E0B0, k * 4) ^ at<uint32_t>(dir, k * 4));
-        e2[k] = at<float>(b, k * 4) - at<float>(a, k * 4);
-        e1[k] = at<float>(c, k * 4) - at<float>(a, k * 4);
-    }
-    // n = e1 x e2, each lane a product less a product as the packed code has them
-    const float n0a = e1[1] * e2[2], n0b = e1[2] * e2[1];
-    const float n1a = e1[2] * e2[0], n1b = e1[0] * e2[2];
-    const float n2a = e1[0] * e2[1], n2b = e1[1] * e2[0];
-    const float n[3] = {n0a - n0b, n1a - n1b, n2a - n2b};
-    const float dx = n[0] * nd[0], dy = n[1] * nd[1], dz = n[2] * nd[2];
-    const float dxy = dx + dy;
-    const float det = dxy + dz;
-    if (double(g(0x0083ED50)) > std::fabs(double(det))) return miss;
-    for (uint32_t k = 0; k < 3; k++) w[k] = at<float>(origin, k * 4) - at<float>(a, k * 4);
-    const float tx = n[0] * w[0], ty = n[1] * w[1], tz = n[2] * w[2];
-    const float txy = tx + ty;
-    const float tnum = txy + tz;
-    const float t = tnum / det;
-    if (0.0f > t) return miss;
-    if (t > max_fraction) return miss;
-    // q = w x nd
-    const float q0a = w[1] * nd[2], q0b = w[2] * nd[1];
-    const float q1a = w[2] * nd[0], q1b = w[0] * nd[2];
-    const float q2a = w[0] * nd[1], q2b = w[1] * nd[0];
-    const float q[3] = {q0a - q0b, q1a - q1b, q2a - q2b};
-    const float vx = q[0] * e2[0], vy = q[1] * e2[1], vz = q[2] * e2[2];
-    const float vxy = vx + vy;
-    const float vnum = vxy + vz;
-    const float vneg = std::bit_cast<float>(at<uint32_t>(0x0082E620, 0) ^ std::bit_cast<uint32_t>(vnum));
-    const float v = vneg / det;
-    if (0.0f > v) return miss;
-    const float ux = q[0] * e1[0], uy = q[1] * e1[1], uz = q[2] * e1[2];
-    const float uxy = ux + uy;
-    const float unum = uxy + uz;
-    const float u = unum / det;
-    if (!(u >= 0.0f)) return miss;
-    const float sum = v + u;
-    if (!(g(0x0083EB20) >= sum)) return miss;
-    at<float>(fraction, 0) = t;
-    return miss | 1;
 }
 
 // the sight test of a trace against a sphere (CM_TraceThroughSphere's quadratic): radius the trace's (+0x164) plus the
@@ -1267,45 +1061,6 @@ uint32_t CM_BoxLeafnums(uint32_t maxs, uint32_t mins, uint32_t cache, uint32_t l
     return count;
 }
 
-// Q3's CM_FloodAreaConnections (no function of its own in the game: the tail of CM_AdjustAreaPortalState): a new
-// floodvalid (+0x5c), then every area not flooded in this pass floods the next flood number
-void CM_FloodAreaConnections() {
-    const uint32_t cm = ClipMap();
-    at<uint32_t>(cm, 0x5C) = at<uint32_t>(cm, 0x5C) + 1;
-    uint32_t flood = 0;
-    for (uint32_t i = 0; i < at<uint32_t>(cm, 0x38); i++) {
-        const uint32_t index = i < at<uint32_t>(cm, 0x38) ? i : 0;
-        if (at<uint32_t>(at<uint32_t>(cm, 0x3C), index * 8 + 4) == at<uint32_t>(cm, 0x5C)) continue;
-        flood++;
-        CM_FloodArea_r(i, flood);
-    }
-}
-
-// Q3's CM_AdjustAreaPortalState: a portal between two areas opened or closed (both directions of the counts at +0x44,
-// numAreas per row, out of range entries reading entry 0), then the areas flooded again; a negative area does
-// nothing, an area out of range is __break 1 (the game goes on with its answer in place of the clip map), closing
-// below 0 too
-void CM_AdjustAreaPortalState(int32_t area1, int32_t area2, uint32_t open) {
-    if (area1 < 0 || area2 < 0) return;
-    uint32_t cm = ClipMap();
-    const uint32_t a1 = uint32_t(area1), a2 = uint32_t(area2);
-    if (!(a1 < at<uint32_t>(cm, 0x38)) || !(a2 < at<uint32_t>(cm, 0x38))) cm = CallRegs(kBreak, {{&X86Context::eax, cm}}, {1, 0x00833D70});
-    auto portal = [&](uint32_t row, uint32_t col) -> int32_t& {
-        uint32_t index = at<uint32_t>(cm, 0x38) * row + col;
-        if (!(index < at<uint32_t>(cm, 0x40))) index = 0;
-        return at<int32_t>(at<uint32_t>(cm, 0x44), index * 4);
-    };
-    if (open) {
-        portal(a1, a2)++;
-        portal(a2, a1)++;
-    } else if (portal(a2, a1) != 0) {
-        portal(a1, a2)--;
-        portal(a2, a1)--;
-        if (portal(a2, a1) < 0) Call(kBreak, {1, 0x00833D3C});
-    }
-    CM_FloodAreaConnections();
-}
-
 // Q3's CM_BoxLeafnums_r on packed SSE: down from node num, each node's plane {normal, dist} against the box (list +0x10
 // mins, +0x20 maxs; per axis the maxs where the normal is at or above 0 for the far corner, at or below 0 for the
 // near one), the positive distance past the plane kept in *min_distance when smaller; both sides recursed into the
@@ -1408,76 +1163,6 @@ uint32_t CM_LoadWorldTree(uint32_t manager, uint32_t tree, uint32_t id) {
     for (uint32_t i = 0; i < at<uint32_t>(tree, 0x38); i++) fix(at<uint32_t>(tree, 0x3C) + i * 0x40, 0x008325EC);
     for (uint32_t i = 0; i < at<uint32_t>(tree, 0x30); i++) fix(at<uint32_t>(tree, 0x34) + i * 0x50, 0x00832680);
     return at<uint32_t>(tree, 0x30);
-}
-
-// ClosestPointOnTriangle (Ericson's Voronoi region walk, on packed SSE): out gets the point of the triangle a, b, c
-// nearest to p, all four lanes. With ab = b - a, ca = a - c, ap = p - a, bp = p - b, bc = c - b and every dot product
-// summed x + y, then + z: vertex a, b or c (copied), else edge ab, bc or ca where the edge's normal in the plane
-// (ca * |ab|^2 - ab * (ca.ab), ab * |bc|^2 - bc * (ab.bc), -ab * |ca|^2 + ca * (ca.ab)) puts p outside it and the
-// projection's fraction is within [0, 1] (a + ab * t, b + bc * t, c + ca * t), else p itself. eax is out
-uint32_t ClosestPointOnTriangle(uint32_t out, uint32_t va, uint32_t vb, uint32_t vc, uint32_t vp) {
-    float A[4], B[4], C[4], P[4];
-    for (uint32_t k = 0; k < 4; k++) {
-        A[k] = at<float>(va, k * 4), B[k] = at<float>(vb, k * 4);
-        C[k] = at<float>(vc, k * 4), P[k] = at<float>(vp, k * 4);
-    }
-    auto dot = [](const float u[4], const float v[4]) {
-        float m[3];
-        for (uint32_t k = 0; k < 3; k++) m[k] = u[k] * v[k];
-        const float xy = m[0] + m[1];
-        return xy + m[2];
-    };
-    auto copy = [&](uint32_t v) {
-        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(out, k * 4) = at<uint32_t>(v, k * 4);
-        return out;
-    };
-    // base + dir * t, the four lanes stored together
-    auto along = [&](const float base[4], const float dir[4], float t) {
-        float r[4];
-        for (uint32_t k = 0; k < 4; k++) {
-            const float s = dir[k] * t;
-            r[k] = base[k] + s;
-        }
-        for (uint32_t k = 0; k < 4; k++) at<float>(out, k * 4) = r[k];
-        return out;
-    };
-    float ap[4], ab[4], ca[4];
-    for (uint32_t k = 0; k < 4; k++) ap[k] = P[k] - A[k], ab[k] = B[k] - A[k], ca[k] = A[k] - C[k];
-    const float d_ab = dot(ap, ab);
-    const float d_ca = dot(ap, ca);
-    if (d_ca >= 0.0f && 0.0f >= d_ab) return copy(va);
-    const float caca = dot(ca, ca);
-    const float d_c = caca + d_ca;  // (p - c).(a - c)
-    const float abab = dot(ab, ab);
-    float bp[4], bc[4];
-    for (uint32_t k = 0; k < 4; k++) bp[k] = P[k] - B[k], bc[k] = C[k] - B[k];
-    const float d_bc = dot(bp, bc);
-    if (d_ab >= abab && 0.0f >= d_bc) return copy(vb);
-    const float bcbc = dot(bc, bc);
-    if (d_bc >= bcbc && 0.0f >= d_c) return copy(vc);
-    const float e = dot(ca, ab);
-    float n[4];
-    for (uint32_t k = 0; k < 4; k++) {
-        const float s = e * ab[k];
-        const float t = ca[k] * abab;
-        n[k] = t - s;
-    }
-    if (dot(ap, n) >= 0.0f && d_ab >= 0.0f && abab >= d_ab) return along(A, ab, d_ab / abab);
-    const float f = dot(ab, bc);
-    for (uint32_t k = 0; k < 4; k++) {
-        const float s = bc[k] * f;
-        const float t = ab[k] * bcbc;
-        n[k] = t - s;
-    }
-    if (dot(bp, n) >= 0.0f && d_bc >= 0.0f && bcbc >= d_bc) return along(B, bc, d_bc / bcbc);
-    for (uint32_t k = 0; k < 4; k++) {
-        const float neg = std::bit_cast<float>(at<uint32_t>(kSignMask, k * 4) ^ Bits(ab[k]));  // -ab
-        const float s = neg * caca;
-        const float t = e * ca[k];
-        n[k] = s + t;
-    }
-    if (dot(ap, n) >= 0.0f && d_c >= 0.0f && caca >= d_c) return along(C, ca, d_c / caca);
-    return copy(vp);
 }
 
 // CM_SphereTriangleContact: the contact of a sphere (center, radius) with a triangle v0 v1 v2 of plane `plane`, on
@@ -1885,59 +1570,6 @@ int32_t CM_FilterBoxCandidates(uint32_t out_brushes, uint32_t in_brushes, uint32
     return ntris;
 }
 
-// Q3's CM_TestBoxInBrush: the brush's bounds (+0x10 center, +0x20 half size) against the trace's (+0x20 maxs, +0x30
-// mins) within the margins at 0x0082e3c0; then each side plane (+0x34, count +0x30, {normal, dist}): for a capsule
-// (+0x160) the start (+0) moved by the capsule offset (+0x140) away from the plane, against dist plus the radius
-// (+0x164); for a box the box's corner rows (+0x60, chosen by the normal's negative signs) and the start; any side
-// in front ends it. Inside all: startsolid, allsolid, fraction 0 and the brush's contents (+8 into +0x128)
-void CM_TestBoxInBrush(uint32_t tw, uint32_t brush) {
-    for (uint32_t k = 0; k < 3; k++) {
-        const float c = at<float>(brush, 0x10 + k * 4), h = at<float>(brush, 0x20 + k * 4);
-        const float top = c + h;
-        const float above = at<float>(tw, 0x20 + k * 4) - top;
-        const float bottom = c - h;
-        const float below = bottom - at<float>(tw, 0x30 + k * 4);
-        const float gap = below > above ? below : above;
-        if (!(gap < g(0x0082E3C0 + k * 4))) return;
-    }
-    auto dot3 = [](const float a[3], uint32_t n) {
-        float m[3];
-        for (uint32_t k = 0; k < 3; k++) m[k] = a[k] * at<float>(n, k * 4);
-        const float xy = m[0] + m[1];
-        return xy + m[2];
-    };
-    const uint32_t count = at<uint32_t>(brush, 0x30), sides = at<uint32_t>(brush, 0x34);
-    for (uint32_t i = 0; i < count; i++) {
-        const uint32_t side = sides + i * 16;
-        float v[3];
-        if (at<uint32_t>(tw, 0x160)) {
-            const float r = at<float>(side, 12) + at<float>(tw, 0x164);
-            float off[3];
-            for (uint32_t k = 0; k < 3; k++) off[k] = at<float>(tw, 0x140 + k * 4);
-            const bool facing = dot3(off, side) > 0.0f;
-            for (uint32_t k = 0; k < 3; k++)
-                v[k] = facing ? at<float>(tw, k * 4) - off[k] : at<float>(tw, k * 4) + off[k];
-            const float d = dot3(v, side);
-            if (d - r > 0.0f) return;
-        } else {
-            uint32_t index = 0;
-            if (0.0f > at<float>(side, 0)) index = 1;
-            if (0.0f > at<float>(side, 4)) index |= 2;
-            if (0.0f > at<float>(side, 8)) index |= 4;
-            float corner[3];
-            for (uint32_t k = 0; k < 3; k++) corner[k] = at<float>(tw + 0x60 + index * 16, k * 4);
-            const float dist = at<float>(side, 12) - dot3(corner, side);
-            for (uint32_t k = 0; k < 3; k++) v[k] = at<float>(tw, k * 4);
-            const float d = dot3(v, side);
-            if (d - dist > 0.0f) return;
-        }
-    }
-    at<uint8_t>(tw, 0x13C) = 1;
-    at<uint8_t>(tw, 0x13D) = 1;
-    at<float>(tw, 0x120) = 0.0f;
-    at<uint32_t>(tw, 0x128) = at<uint32_t>(brush, 8);
-}
-
 // CM_PushPointOutOfBrush: the shallowest way out of a brush for a sphere: per axis (half size + radius) less
 // |point - center| on the x87 (compared unrounded with 0x0083eafc, kept as a float), per side plane -((point . n -
 // dist) - radius); any depth below 0 is outside (0). Else out is the point pushed by depth + the skin 0x008fef1c
@@ -2304,60 +1936,6 @@ void CM_TraceCapsuleThroughCapsule(uint32_t tw) {
     sphere(st, bottom, et);
 }
 
-// Q3's CM_TestCapsuleInCapsule against the temporary box model's capsule (its middle, radius min(x, z) of the half
-// size, end spheres hz = half z - radius above and below): each of the trace's end spheres (start +/- the capsule
-// offset +0x140) against each of the box's within the summed radius (+0x164 plus its own), then, when the start's
-// height is within the summed half heights (+0x168 + hz - +0x164), the flat distance of the upper sphere's center
-// to the box's axis. Each overlap sets startsolid, allsolid and fraction 0
-void CM_TestCapsuleInCapsule(uint32_t tw) {
-    const uint32_t box = title_global<uint32_t>(0x0095F504);
-    float st[3], sb[3], mid[3];
-    for (uint32_t k = 0; k < 3; k++) {
-        const float off = at<float>(tw, 0x140 + k * 4);
-        st[k] = at<float>(tw, k * 4) + off;
-        sb[k] = at<float>(tw, k * 4) - off;
-        const float sum = at<float>(box, 0x10 + k * 4) + at<float>(box, 0x20 + k * 4);
-        mid[k] = sum * g(0x0083EB24);
-    }
-    const float ex = at<float>(box, 0x20) - mid[0];
-    const float ez = at<float>(box, 0x28) - mid[2];
-    const float r = ex > ez ? ez : ex;
-    const float hz = ez - r;
-    const float big = at<float>(tw, 0x164) + r;
-    const float r2 = big * big;
-    auto dist2 = [](const float a[3], const float b[3]) {
-        float m[3];
-        for (uint32_t k = 0; k < 3; k++) {
-            const float d = a[k] - b[k];
-            m[k] = d * d;
-        }
-        const float xy = m[0] + m[1];
-        return xy + m[2];
-    };
-    auto hit = [&](float d2) {
-        if (r2 > d2) {
-            at<uint8_t>(tw, 0x13C) = 1;
-            at<uint8_t>(tw, 0x13D) = 1;
-            at<float>(tw, 0x120) = 0.0f;
-        }
-    };
-    float top[3] = {mid[0], mid[1], 0.0f}, bottom[3] = {mid[0], mid[1], 0.0f};
-    top[2] = mid[2] + hz;
-    bottom[2] = mid[2] - hz;
-    hit(dist2(top, st));
-    hit(dist2(top, sb));
-    hit(dist2(bottom, st));
-    hit(dist2(bottom, sb));
-    const float h = at<float>(tw, 0x168) + hz;
-    const float hc = h - at<float>(tw, 0x164);
-    const float dz = at<float>(tw, 8) - mid[2];
-    if (!(hc >= dz)) return;
-    const float low = 0.0f - hc;
-    if (!(dz >= low)) return;
-    const float flat_st[3] = {st[0], st[1], 0.0f}, flat_top[3] = {top[0], top[1], 0.0f};
-    hit(dist2(flat_st, flat_top));
-}
-
 // Phys_MoveAttachedPoint: the push (+0x110) cleared; the point's world position is its owner's (+0x124) frame (rows
 // +0x40, +0x50, +0x60, origin +0x70) times its local point (+0x90). When that is further than half the length (+0x120
 // times 0x0083eb24) from its position (+0x100), the segment scaled by (half + len) / len (x87) goes through
@@ -2468,76 +2046,6 @@ int32_t CM_CapsuleBlocksSight(uint32_t tw) {
     if (!(bottom_z > at<float>(et, 8))) return 0;
     if (at<float>(st, 8) < bottom_z || bottom_z != bottom_z || at<float>(st, 8) != at<float>(st, 8)) return 0;
     return sphere(bottom, st) ? 0 : -1;
-}
-
-// Q3's CM_PointContents: with a model, the contents (+8) of every brush (count +0, 0x40-byte brushes from +4) that
-// CM_BrushPointTest (0x002cb420) accepts, the point's w lane the game's never-set slot; without, each world quad tree
-// (count +0xc of 0x0095f4fc, trees from +0x10) whose bounds (+0x40 mins, +0x50 maxs) hold the packed point {x, y, z, x}:
-// the leaf's objects (index below +0x30: 0x50-byte records at +0x34, else 0x40-byte brushes at +0x3c) whose vtable
-// slot 8 says 9, inside their bounds and in front of no side, add their contents. The leaf's half size is written
-// over the packed point in the game's frame (+0x7c over +0x80), and the game reads the point back from there
-uint32_t CM_PointContents(uint32_t point, uint32_t model) {
-    KeepEsp keep;
-    const uint32_t sp = ((t_ctx->esp - 4) & ~15u) - 0xB0;
-    t_ctx->esp = sp;
-    uint32_t contents = 0;
-    if (model) {
-        const uint32_t p = sp + 0x30;
-        for (uint32_t k = 0; k < 3; k++) at<uint32_t>(p, k * 4) = at<uint32_t>(point, k * 4);
-        const int32_t count = at<int32_t>(model, 0);
-        uint32_t brush = at<uint32_t>(model, 4);
-        for (int32_t i = 0; i < count; i++, brush += 0x40)
-            if (CallRegs(0x002CB420, {{&X86Context::ecx, brush}}, {p}) & 0xFF) contents |= at<uint32_t>(brush, 8);
-        return contents;
-    }
-    const uint32_t packed = sp + 0x80, center = sp + 0xA0, size = sp + 0x7C;
-    for (uint32_t k = 0; k < 3; k++) at<uint32_t>(sp + 0x20, k * 4) = at<uint32_t>(point, k * 4);
-    at<uint32_t>(sp + 0x2C, 0) = at<uint32_t>(point, 0);
-    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(packed, k * 4) = at<uint32_t>(sp + 0x20, k * 4);
-    auto mx = [](float a, float b) { return a > b ? a : b; };
-    for (int32_t i = 0; i < at<int32_t>(title_global<uint32_t>(0x0095F4FC), 0x0C); i++) {
-        const uint32_t tree = at<uint32_t>(title_global<uint32_t>(0x0095F4FC), 0x10 + uint32_t(i) * 4);
-        bool in = true;
-        for (uint32_t k = 0; k < 3; k++) {
-            const float pk = at<float>(packed, k * 4);
-            const float above = pk - at<float>(tree, 0x50 + k * 4);
-            const float below = at<float>(tree, 0x40 + k * 4) - pk;
-            if (!(mx(below, above) < g(0x0082E680 + k * 4))) in = false;
-        }
-        if (!in) continue;
-        const uint32_t leaf = CallRegs(kQuadTreeLeaf, {{&X86Context::ecx, tree}}, {packed, center, size});
-        const int32_t n = at<int32_t>(leaf, 0);
-        for (int32_t j = 0; j < n; j++) {
-            const uint32_t index = at<uint16_t>(at<uint32_t>(leaf, 4), uint32_t(j) * 2);
-            const int32_t records = at<int32_t>(tree, 0x30);
-            const uint32_t obj = int32_t(index) < records ? at<uint32_t>(tree, 0x34) + index * 0x50
-                                                          : at<uint32_t>(tree, 0x3C) + (index - uint32_t(records)) * 0x40;
-            if (CallRegs(at<uint32_t>(at<uint32_t>(obj, 0), 0x20), {{&X86Context::ecx, obj}}, {}) != 9) continue;
-            bool inside = true;
-            for (uint32_t k = 0; k < 3; k++) {
-                const float c = at<float>(obj, 0x10 + k * 4), h = at<float>(obj, 0x20 + k * 4);
-                const float lo = c - h;
-                const float hi = c + h;
-                const float pk = at<float>(packed, k * 4);
-                const float below = lo - pk;
-                const float above = pk - hi;
-                if (!(mx(below, above) < g(0x0082E680 + k * 4))) inside = false;
-            }
-            if (!inside) continue;
-            const int32_t nsides = at<int32_t>(obj, 0x30);
-            int32_t s = 0;
-            for (; s < nsides; s++) {
-                const uint32_t side = at<uint32_t>(obj, 0x34) + uint32_t(s) * 16;
-                float m[3];
-                for (uint32_t k = 0; k < 3; k++) m[k] = at<float>(packed, k * 4) * at<float>(side, k * 4);
-                const float xy = m[0] + m[1];
-                const float d = xy + m[2];
-                if (d > at<float>(side, 12)) break;
-            }
-            if (s == nsides) contents |= at<uint32_t>(obj, 8);
-        }
-    }
-    return contents;
 }
 
 // CM_CandidateCapsuleTrace: CM_BoxTrace's setup for an always-capsule trace over gathered candidate lists, without
@@ -2732,7 +2240,6 @@ uint32_t CM_TransformedBoxTrace(uint32_t origin, uint32_t maxs, uint32_t results
              {trace, lstart, lend, lmins, model, mask, capsule});
     const float fraction = at<float>(trace, 0x20);
     if (turned && at<float>(results, 0x20) > fraction) {
-        Mat34_Transpose3(block, axis);
         const uint32_t normal = f + 0x10;
         for (uint32_t k = 0; k < 4; k++) at<uint32_t>(normal, k * 4) = at<uint32_t>(trace, 0x10 + k * 4);
         Mat34_RotateVector(normal, block);
@@ -2747,102 +2254,6 @@ uint32_t CM_TransformedBoxTrace(uint32_t origin, uint32_t maxs, uint32_t results
     }
     for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(results, i) = at<uint32_t>(trace, i);
     return end;
-}
-
-// CM_ClipSegmentToBrush: Q3's clip of a segment against a brush without a work block: the six box faces (mins
-// with normal 0x0083eb34, then maxs with 0x0083eb20, center +0x10 and half size +0x20) and the side planes (+0x34,
-// count +0x30), enter and leave fractions with the epsilon 0x0083ec68, leave starting at *fraction. A miss is 0;
-// else 1 with *fraction = enter after a facing plane, 0 when the start is inside, untouched otherwise. The answer is
-// in al; the rest of eax is the game's (a frame address in the box pass, the side index after, the fraction
-// pointer when inside)
-uint32_t CM_ClipSegmentToBrush(uint32_t start, uint32_t end, uint32_t brush, uint32_t fraction) {
-    const uint32_t sp = ((t_ctx->esp - 4) & ~15u) - 0x60;
-    const float eps = g(0x0083EC68);
-    float enter = 0.0f, leave = at<float>(fraction, 0);
-    bool hit = false, inside = true;
-    for (uint32_t pass = 0; pass < 2; pass++) {
-        const float n = pass ? g(0x0083EB20) : g(0x0083EB34);
-        float bound[3];
-        for (uint32_t k = 0; k < 3; k++) {
-            const float c = at<float>(brush, 0x10 + k * 4), h = at<float>(brush, 0x20 + k * 4);
-            bound[k] = pass ? c + h : c - h;
-        }
-        for (uint32_t k = 0; k < 3; k++) {
-            const uint32_t miss = (sp + 0x40 + k * 4) & ~0xFFu;
-            const float a = at<float>(end, k * 4) - bound[k];
-            const float b = at<float>(start, k * 4) - bound[k];
-            const float ds = b * n;
-            const float de = a * n;
-            if (ds > 0.0f) {
-                const float diff = ds - de;
-                if (de > 0.0f) {
-                    if (0.0f >= diff || de >= eps) return miss;
-                    inside = false;
-                }
-                const float num = ds - eps;
-                const float lim = diff * enter;
-                if (num > lim) {
-                    enter = num / diff;
-                    if (enter >= leave) return miss;
-                    hit = true;
-                    at<float>(sp + 0x50 + k * 4, 0) = n;
-                } else if (!hit) {
-                    hit = true;
-                    at<float>(sp + 0x50 + k * 4, 0) = n;
-                }
-            } else if (de > 0.0f) {
-                const float diff = ds - de;
-                const float lim = diff * leave;
-                inside = false;
-                if (ds > lim) {
-                    leave = ds / diff;
-                    if (enter >= leave) return miss;
-                }
-            }
-        }
-    }
-    const uint32_t count = at<uint32_t>(brush, 0x30), sides = at<uint32_t>(brush, 0x34);
-    auto dist = [&](uint32_t p, uint32_t side) {
-        float m[3];
-        for (uint32_t k = 0; k < 3; k++) m[k] = at<float>(p, k * 4) * at<float>(side, k * 4);
-        const float xy = m[0] + m[1];
-        const float d = xy + m[2];
-        return d - at<float>(side, 12);
-    };
-    for (uint32_t j = 0; j < count; j++) {
-        const uint32_t side = sides + j * 16, miss = j & ~0xFFu;
-        const float ds = dist(start, side);
-        const float de = dist(end, side);
-        if (ds > 0.0f) {
-            const float diff = ds - de;
-            if (de > 0.0f) {
-                if (0.0f >= diff || de >= eps) return miss;
-                inside = false;
-            }
-            const float num = ds - eps;
-            const float lim = diff * enter;
-            if (num > lim) {
-                enter = num / diff;
-                if (enter >= leave) return miss;
-            }
-            hit = true;
-        } else if (de > 0.0f) {
-            const float diff = ds - de;
-            const float lim = diff * leave;
-            inside = false;
-            if (ds > lim) {
-                leave = ds / diff;
-                if (enter >= leave) return miss;
-            }
-        }
-    }
-    if (hit) {
-        at<float>(fraction, 0) = enter;
-    } else if (inside) {
-        at<float>(fraction, 0) = 0.0f;
-        return (fraction & ~0xFFu) | 1;
-    }
-    return (count & ~0xFFu) | 1;
 }
 
 // G_PushAwayFromEntities: an actor (esi; its origin through its first pointer, the entity handle at +0x7c of it,
@@ -3836,199 +3247,6 @@ uint32_t CM_CapsuleTraceCandidates(uint32_t tw, uint32_t triangles, uint32_t bru
     return nt > 0 ? ((uint32_t(nt) & ~0xFFu) | hit) : 0u;
 }
 
-// CM_TraceCapsuleThroughBrush: Q3's trace through a brush for the capsule trace (work ecx): the six box faces
-// (center +0x10, half size +0x20; normal 0x0083eb34 on mins, then 0x0083eb20 on maxs) less the work's extents
-// (+0x150), then the side planes (+0x34, count +0x30) pushed out by the radius (+0x164) with the capsule's offset
-// (+0x140) toward or away from each; enter and leave fractions with the epsilon 0x0083ec68, leave from the work's
-// fraction (+0x120). A facing plane sets the fraction and plane (+0x110, else 0x0082e110); otherwise the start is
-// solid (+0x13d), and all solid at fraction 0 when inside every plane. eax as the game leaves it
-uint32_t CM_TraceCapsuleThroughBrush(uint32_t tw, uint32_t brush) {
-    uint32_t plane[4];
-    for (uint32_t k = 0; k < 4; k++) plane[k] = title_global<uint32_t>(0x0082E110 + k * 4);
-    const float eps = g(0x0083EC68);
-    float enter = 0.0f, leave = at<float>(tw, 0x120);
-    bool hit = false, inside = true;
-    float st[4], en[4], off[4];
-    for (uint32_t k = 0; k < 4; k++)
-        st[k] = at<float>(tw, k * 4), en[k] = at<float>(tw, 0x10 + k * 4), off[k] = at<float>(tw, 0x140 + k * 4);
-    // one plane: start and end distances; false on a miss
-    auto clip = [&](float ds, float de, auto&& facing) {
-        if (ds > 0.0f) {
-            const float diff = ds - de;
-            if (de > 0.0f) {
-                if (0.0f >= diff || de >= eps) return false;
-                inside = false;
-            }
-            const float num = ds - eps;
-            const float lim = diff * enter;
-            if (num > lim) {
-                enter = num / diff;
-                if (enter >= leave) return false;
-                hit = true;
-                facing();
-            } else if (!hit) {
-                hit = true;
-                facing();
-            }
-        } else if (de > 0.0f) {
-            const float diff = ds - de;
-            const float lim = diff * leave;
-            inside = false;
-            if (ds > lim) {
-                const float l = ds / diff;
-                leave = l;
-                if (enter >= l) return false;
-            }
-        }
-        return true;
-    };
-    for (uint32_t pass = 0; pass < 2; pass++) {
-        const float n = pass ? g(0x0083EB20) : g(0x0083EB34);
-        for (uint32_t k = 0; k < 3; k++) {
-            const float c = at<float>(brush, 0x10 + k * 4), h = at<float>(brush, 0x20 + k * 4);
-            const float bound = pass ? c + h : c - h;
-            const float a = st[k] - bound;
-            const float b = en[k] - bound;
-            const float an = a * n;
-            const float ds = an - at<float>(tw, 0x150 + k * 4);
-            const float bn = b * n;
-            const float de = bn - at<float>(tw, 0x150 + k * 4);
-            if (!clip(ds, de, [&] { plane[k] = std::bit_cast<uint32_t>(n); })) return k * 4;
-        }
-    }
-    const uint32_t count = at<uint32_t>(brush, 0x30), sides = at<uint32_t>(brush, 0x34);
-    auto dot3 = [](const float* x, const float* y) {
-        float m[3];
-        for (uint32_t k = 0; k < 3; k++) m[k] = x[k] * y[k];
-        const float xy = m[0] + m[1];
-        return xy + m[2];
-    };
-    for (uint32_t j = 0; j < count; j++) {
-        const uint32_t side = sides + j * 16;
-        float N[4], s2[4], e2[4];
-        for (uint32_t k = 0; k < 4; k++) N[k] = at<float>(side, k * 4);
-        const float dist = N[3] + at<float>(tw, 0x164);
-        const bool toward = dot3(N, off) > 0.0f;
-        for (uint32_t k = 0; k < 4; k++) {
-            s2[k] = toward ? st[k] - off[k] : st[k] + off[k];
-            e2[k] = toward ? en[k] - off[k] : en[k] + off[k];
-        }
-        const float ds = dot3(s2, N) - dist;
-        const float de = dot3(e2, N) - dist;
-        if (!clip(ds, de, [&] {
-                for (uint32_t k = 0; k < 4; k++) plane[k] = at<uint32_t>(side, k * 4);
-            }))
-            return side;
-    }
-    if (hit) {
-        at<float>(tw, 0x120) = enter;
-        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(tw, 0x110 + k * 4) = plane[k];
-        return plane[3];
-    }
-    at<uint8_t>(tw, 0x13D) = 1;
-    if (inside) {
-        at<uint8_t>(tw, 0x13C) = 1;
-        at<float>(tw, 0x120) = 0.0f;
-    }
-    return ((count ? sides + count * 16 : brush) & ~0xFFu) | 1;
-}
-
-// CM_TraceBoxThroughBrush: Q3's trace through a brush for box traces (work eax): the six box faces (center +0x10,
-// half size +0x20; normal 0x0083eb34 on mins, then 0x0083eb20 on maxs) less the work's extents (+0x50), then the
-// side planes (+0x34, count +0x30) moved by the box corner (+0x60, picked by the normal's signs); enter and leave
-// fractions with the epsilon 0x0083ec68, leave from the work's fraction (+0x120). A facing plane sets the fraction
-// and plane (+0x110, else 0x0082e110); otherwise the start is solid (+0x13d), and all solid at fraction 0 when
-// inside every plane. al 0 on a miss, else 1; the rest of eax the game's
-uint32_t CM_TraceBoxThroughBrush(uint32_t tw, uint32_t brush) {
-    uint32_t plane[4];
-    for (uint32_t k = 0; k < 4; k++) plane[k] = title_global<uint32_t>(0x0082E110 + k * 4);
-    const float eps = g(0x0083EC68);
-    float enter = 0.0f, leave = at<float>(tw, 0x120);
-    bool hit = false, inside = true;
-    float st[4], en[4];
-    for (uint32_t k = 0; k < 4; k++) st[k] = at<float>(tw, k * 4), en[k] = at<float>(tw, 0x10 + k * 4);
-    auto clip = [&](float ds, float de, auto&& facing) {
-        if (ds > 0.0f) {
-            const float diff = ds - de;
-            if (de > 0.0f) {
-                if (0.0f >= diff || de >= eps) return false;
-                inside = false;
-            }
-            const float num = ds - eps;
-            const float lim = diff * enter;
-            if (num > lim) {
-                enter = num / diff;
-                if (enter >= leave) return false;
-                hit = true;
-                facing();
-            } else if (!hit) {
-                hit = true;
-                facing();
-            }
-        } else if (de > 0.0f) {
-            const float diff = ds - de;
-            const float lim = diff * leave;
-            inside = false;
-            if (ds > lim) {
-                leave = ds / diff;
-                if (enter >= leave) return false;
-            }
-        }
-        return true;
-    };
-    for (uint32_t pass = 0; pass < 2; pass++) {
-        const float n = pass ? g(0x0083EB20) : g(0x0083EB34);
-        for (uint32_t k = 0; k < 3; k++) {
-            const float c = at<float>(brush, 0x10 + k * 4), h = at<float>(brush, 0x20 + k * 4);
-            const float bound = pass ? c + h : c - h;
-            const float a = st[k] - bound;
-            const float b = en[k] - bound;
-            const float an = a * n;
-            const float ds = an - at<float>(tw, 0x50 + k * 4);
-            const float bn = b * n;
-            const float de = bn - at<float>(tw, 0x50 + k * 4);
-            if (!clip(ds, de, [&] { plane[k] = std::bit_cast<uint32_t>(n); }))
-                return pass ? at<uint32_t>(brush, 0x1C) & ~0xFFu : (brush + 0x10) & ~0xFFu;
-        }
-    }
-    const uint32_t count = at<uint32_t>(brush, 0x30), sides = at<uint32_t>(brush, 0x34);
-    auto dot3 = [](const float* x, const float* y) {
-        float m[3];
-        for (uint32_t k = 0; k < 3; k++) m[k] = x[k] * y[k];
-        const float xy = m[0] + m[1];
-        return xy + m[2];
-    };
-    for (uint32_t j = 0; j < count; j++) {
-        const uint32_t side = sides + j * 16;
-        float N[4];
-        for (uint32_t k = 0; k < 4; k++) N[k] = at<float>(side, k * 4);
-        uint32_t index = 0;
-        if (0.0f > N[0]) index = 1;
-        if (0.0f > N[1]) index |= 2;
-        if (0.0f > N[2]) index |= 4;
-        const uint32_t corner = tw + 0x60 + index * 16;
-        const float cv[3] = {at<float>(corner, 0), at<float>(corner, 4), at<float>(corner, 8)};
-        const float dist = N[3] - dot3(cv, N);
-        const float ds = dot3(st, N) - dist;
-        const float de = dot3(en, N) - dist;
-        if (!clip(ds, de, [&] {
-                for (uint32_t k = 0; k < 4; k++) plane[k] = at<uint32_t>(side, k * 4);
-            }))
-            return ((index + 6) * 16) & ~0xFFu;
-    }
-    if (hit) {
-        at<float>(tw, 0x120) = enter;
-        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(tw, 0x110 + k * 4) = plane[k];
-        return (plane[1] & ~0xFFu) | 1;
-    }
-    at<uint8_t>(tw, 0x13D) = 1;
-    if (inside) {
-        at<uint8_t>(tw, 0x13C) = 1;
-        at<float>(tw, 0x120) = 0.0f;
-    }
-    return (count & ~0xFFu) | 1;
-}
-
 // CM_CapsuleSphereHitsTriangle: the moving lower sphere of a capsule trace against one triangle (corners ecx, a3,
 // a4; plane a5) from the start (edx) along the direction a1 to the end a0, radius a2; the hit point goes to a0 and
 // a start inside to *a6. A short move (squared below 0x0083effc), or a start within the radius in front, asks
@@ -4281,72 +3499,6 @@ void WindingPlane(uint32_t w, uint32_t normal, uint32_t dist) {
     at<float>(dist, 0) = d + dy;
 }
 
-// CopyWinding: a copy of a winding (numpoints, points) from the game's malloc (0x42c10), counted in the active
-// windings (0x00927b28) and their peak (0x00929b00)
-uint32_t CopyWinding(uint32_t w) {
-    const int32_t active = title_global<int32_t>(0x00927B28) + 1;
-    title_global<int32_t>(0x00927B28) = active;
-    if (active > title_global<int32_t>(0x00929B00)) title_global<int32_t>(0x00929B00) = active;
-    const uint32_t size = at<uint32_t>(w, 0) * 12 + 4;
-    const uint32_t copy = Call(0x00042C10, {size});
-    Call(0x002971A0, {copy, 0, size});                              // memset
-    Call(0x00293AB0, {copy, w, at<uint32_t>(w, 0) * 12 + 4});      // memcpy
-    return copy;
-}
-
-// CM_BrushArray_Free: a brush array's (count, 0x40-byte brushes) brushes destroyed (each one's virtual destructor,
-// slot +0x24, not freeing) and its block freed; count and block cleared
-void CM_BrushArray_Free(uint32_t array) {
-    if (at<uint32_t>(array, 4) != 0) {
-        for (uint32_t i = 0; i < at<uint32_t>(array, 0); i++) {
-            const uint32_t brush = at<uint32_t>(array, 4) + i * 0x40;
-            CallReg(&X86Context::ecx, brush, at<uint32_t>(at<uint32_t>(brush, 0), 0x24), {0});
-        }
-        CrtFree(at<uint32_t>(array, 4));
-    }
-    at<uint32_t>(array, 4) = 0;
-    at<uint32_t>(array, 0) = 0;
-}
-
-// CM_BrushArray_Alloc: a brush array (eax) freed, then given count new brushes (0x40 bytes each, aligned 16, from
-// 0x93950): each constructed in place (base vtable 0x0083263c, then 0x008325ec; +0x10 the vector 0x0082e290 with w 0,
-// +4/+8/+0xc -1, +0x30/+0x34 0), skipping a null address as the game's placement new does; the count stored when the
-// block was got
-void CM_BrushArray_Alloc(uint32_t array, uint32_t count) {
-    CM_BrushArray_Free(array);
-    if (count == 0) return;
-    at<uint32_t>(array, 4) = Call(0x00093950, {count << 6, 0x10, 0});
-    for (uint32_t i = 0; i < count; i++) {
-        const uint32_t brush = at<uint32_t>(array, 4) + i * 0x40;
-        if (brush == 0) continue;
-        at<uint32_t>(brush, 0) = 0x0083263C;
-        for (uint32_t k = 0; k < 3; k++) at<uint32_t>(brush, 0x10 + k * 4) = title_global<uint32_t>(0x0082E290 + k * 4);
-        at<float>(brush, 0x1C) = 0.0f;
-        at<uint32_t>(brush, 4) = 0xFFFFFFFFu;
-        at<uint32_t>(brush, 8) = 0xFFFFFFFFu;
-        at<uint32_t>(brush, 0x0C) = 0xFFFFFFFFu;
-        at<uint32_t>(brush, 0) = 0x008325EC;
-        at<uint32_t>(brush, 0x30) = 0;
-        at<uint32_t>(brush, 0x34) = 0;
-    }
-    if (at<uint32_t>(array, 4) != 0) at<uint32_t>(array, 0) = count;
-}
-
-// CM_InitBoxHull: the temporary box hull: its brush array set to one brush (0x1fa90), its three vectors (+0x10, +0x20,
-// +0x30) the constant at 0x0082e290, +0x40 / +0x44 zero, +0x48 0
-uint32_t CM_InitBoxHull(uint32_t hull) {
-    at<uint32_t>(hull, 0) = 0;
-    at<uint32_t>(hull, 4) = 0;
-    CM_BrushArray_Alloc(hull, 1);
-    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(hull, 0x30 + k * 4) = title_global<uint32_t>(0x0082E290 + k * 4);
-    at<float>(hull, 0x40) = 0.0f;
-    at<float>(hull, 0x44) = 0.0f;
-    at<uint32_t>(hull, 0x48) = 0;
-    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(hull, 0x10 + k * 4) = title_global<uint32_t>(0x0082E290 + k * 4);
-    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(hull, 0x20 + k * 4) = title_global<uint32_t>(0x0082E290 + k * 4);
-    return hull;
-}
-
 // CM_WorldTreeManager_Construct: the world tree manager (vtable 0x00832734, first its base's 0x00838220) registered in
 // the list of up to 20 (0x009719f8 count, 0x009719fc the list), its box hull (+0x190) made and made the current one
 // (0x0095f504), the rest (+4 .. +0x190) zeroed
@@ -4358,7 +3510,6 @@ uint32_t CM_WorldTreeManager_Construct(uint32_t manager) {
         title_global<int32_t>(0x009719F8) += 1;  // read again: a negative count's slot can be the count itself
     }
     at<uint32_t>(manager, 0) = 0x00832734;
-    CM_InitBoxHull(manager + 0x190);
     for (uint32_t i = 0; i < 0x63; i++) at<uint32_t>(manager, 4 + i * 4) = 0;
     title_global<uint32_t>(0x0095F504) = manager + 0x190;
     return manager;
@@ -4406,71 +3557,8 @@ uint32_t CM_Brush_DeletingDtor(uint32_t brush, uint32_t flags) {
     return DeleteIf_cm(brush, flags);
 }
 
-// AtExit_FreeWorldTrees: the world trees' block (0x00960034, count 0x00960030) freed at exit
-void AtExit_FreeWorldTrees() { FreeCountedBlock(0x00960030, 0x00960034); }
 namespace {
-// four 4-vectors stored at a global
-void StoreVec4x4(uint32_t to, const float (&v)[4][4]) {
-    for (uint32_t r = 0; r < 4; r++)
-        for (uint32_t k = 0; k < 4; k++) title_global<float>(to + r * 16 + k * 4) = v[r][k];
-}
 }  // namespace
-
-// the static constant matrices of 0x0083eb34 (a), 1 and 0
-void StaticInit_Vec4x4_95ff30() {
-    const float a = g(0x0083EB34), one = g(0x0083EB20);
-    StoreVec4x4(0x0095FF30, {{a, a, 0.0f, a}, {a, one, 0.0f, a}, {one, a, 0.0f, one}, {one, one, 0.0f, one}});
-}
-void StaticInit_Vec4x4_963870() {
-    const float a = g(0x0083EB34);
-    StoreVec4x4(0x00963870, {{a, a, 0.0f, a}, {a, 0.0f, 0.0f, a}, {0.0f, a, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f}});
-}
-void StaticInit_Vec4x4_960120() {
-    const float one = g(0x0083EB20);
-    StoreVec4x4(0x00960120, {{0.0f, 0.0f, 0.0f, 0.0f}, {0.0f, one, 0.0f, 0.0f}, {one, 0.0f, 0.0f, one}, {one, one, 0.0f, one}});
-}
-
-// the second CM_BoxLeafnums_r (reached through a pointer): the same walk without the nearest plane distance. Each
-// node's plane against the box (list +0x10 mins, +0x20 maxs, the far corner per axis where the normal is at or above
-// 0x0082e680, the near one where at or below); both sides recurse into the first child and go on with the second,
-// else the side the box is on (side 0, only with NaN, reads the plane pointer as the game does); a leaf goes to the
-// list's store callback (+0x34) with the node number as given
-void CM_BoxLeafnums_r_2(uint32_t list, uint32_t num) {
-    uint32_t cm = ClipMap();
-    const uint32_t nodes = at<uint32_t>(cm, 0x0C);
-    while (true) {
-        const uint32_t index = num < at<uint32_t>(cm, 8) ? num : 0;
-        const uint32_t node = at<uint32_t>(cm, 0x0C) + index * 16;
-        if (at<uint16_t>(node, 0) != 0xFFFF) {
-            Call(at<uint32_t>(list, 0x34), {list, num});
-            return;
-        }
-        const uint32_t plane = at<uint32_t>(node, 4);
-        float prod_far[3], prod_near[3];
-        for (uint32_t k = 0; k < 3; k++) {
-            const float p = at<float>(plane, k * 4), zero = at<float>(0x0082E680, k * 4);
-            const float far = zero <= p ? at<float>(list, 0x20 + k * 4) : at<float>(list, 0x10 + k * 4);
-            const float near = p <= zero ? at<float>(list, 0x20 + k * 4) : at<float>(list, 0x10 + k * 4);
-            prod_far[k] = far * p;
-            prod_near[k] = near * p;
-        }
-        float far_sum = prod_far[0] + prod_far[1];
-        far_sum = far_sum + prod_far[2];
-        float near_sum = prod_near[0] + prod_near[1];
-        near_sum = near_sum + prod_near[2];
-        const float dist = at<float>(plane, 0x0C);
-        uint32_t side = 0;
-        if (far_sum >= dist) side = 1;
-        if (dist > near_sum) side |= 2;
-        if (side == 3) {
-            CM_BoxLeafnums_r_2(list, uint32_t(Wrap(at<uint32_t>(node, 8) - nodes) >> 4));
-            num = uint32_t(Wrap(at<uint32_t>(node, 0x0C) - nodes) >> 4);
-            cm = ClipMap();
-        } else {
-            num = uint32_t(Wrap(at<uint32_t>(node, 4 + side * 4) - nodes) >> 4);
-        }
-    }
-}
 
 // CM_RayHitsWorldMeshes: the nearest mesh triangle the segment start -> start + delta crosses facing it. The fraction
 // starts at 1 (0x0083eb20); each world tree whose bounds meet the segment's bounds has only the cell at the segment's
@@ -5023,95 +4111,6 @@ uint32_t CM_SightTraceThroughWorld(uint32_t work, uint32_t start, uint32_t end, 
     return CallRegs(0x002E1740, {{&X86Context::edi, work}, {&X86Context::eax, 0}}, {});
 }
 
-// BaseWindingForPlane: a huge square winding (4 points) on the plane (normal, dist): the major axis of the normal
-// (largest |component| above 0x0083ec00; none stops the game) picks vup (z up, or x for a z-major normal), made
-// perpendicular to the normal and normalized (zero when its length equals 0x0083eafc), vright = vup x normal, both
-// scaled by 0x0083ec04; the corners org -/+ vright +/- vup. A new winding from the game's malloc, counted as CopyWinding
-uint32_t BaseWindingForPlane(uint32_t normal, float dist) {
-    const float n0 = at<float>(normal, 0), n1 = at<float>(normal, 4), n2 = at<float>(normal, 8);
-    int32_t axis = -1;
-    float max = g(0x0083EC00);
-    if (std::fabs(n0) > max) {
-        max = std::fabs(n0);
-        axis = 0;
-    }
-    if (std::fabs(n1) > max) {
-        max = std::fabs(n1);
-        axis = 1;
-    }
-    if (std::fabs(n2) > max)
-        axis = 2;
-    else if (axis == -1)
-        Call(kBreak, {1, 0x00833EAC});  // "BaseWindingForPlane: no axis found"
-    float u0 = 0.0f, u1 = 0.0f, u2 = 0.0f;
-    if (axis == 0 || axis == 1) u2 = g(0x0083EB20);
-    if (axis == 2) u0 = g(0x0083EB20);
-    // vup -= normal * (vup . normal)
-    float v = n2 * u2;
-    const float v0 = n0 * u0;
-    v = v + v0;
-    const float v1 = n1 * u1;
-    v = v + v1;
-    const float minus_v = 0.0f - v;
-    float w0 = minus_v * n0;
-    w0 = w0 + u0;
-    float w1 = n1 * minus_v;
-    w1 = w1 + u1;
-    float w2 = n2 * minus_v;
-    w2 = w2 + u2;
-    float sum = w2 * w2;
-    const float sq1 = w1 * w1;
-    sum = sum + sq1;
-    const float sq0 = w0 * w0;
-    sum = sum + sq0;
-    const float length = CrtSqrt(sum);
-    float up0 = 0.0f, up1 = 0.0f, up2 = 0.0f;
-    if (length != g(0x0083EAFC)) {
-        const float inv = g(0x0083EB20) / length;
-        up0 = inv * w0;
-        up1 = inv * w1;
-        up2 = inv * w2;
-    }
-    const float org0 = n0 * dist, org1 = n1 * dist, org2 = n2 * dist;
-    float r0 = n2 * up1;
-    const float r0b = n1 * up2;
-    r0 = r0 - r0b;
-    float r1 = n0 * up2;
-    const float r1b = n2 * up0;
-    r1 = r1 - r1b;
-    float r2 = n1 * up0;
-    const float r2b = n0 * up1;
-    r2 = r2 - r2b;
-    const float scale = g(0x0083EC04);
-    up0 = up0 * scale;
-    up1 = up1 * scale;
-    up2 = up2 * scale;
-    r0 = r0 * scale;
-    r1 = r1 * scale;
-    r2 = r2 * scale;
-    const int32_t active = title_global<int32_t>(0x00927B28) + 1;
-    title_global<int32_t>(0x00927B28) = active;
-    if (active > title_global<int32_t>(0x00929B00)) title_global<int32_t>(0x00929B00) = active;
-    const uint32_t w = Call(0x00042C10, {0x34});
-    Call(0x002971A0, {w, 0, 0x34});  // memset
-    const float a0 = org0 - r0, b0 = r0 + org0;
-    const float a1 = org1 - r1, b1 = r1 + org1;
-    const float a2 = org2 - r2, b2 = r2 + org2;
-    at<float>(w, 0x04) = a0 + up0;
-    at<float>(w, 0x08) = a1 + up1;
-    at<float>(w, 0x0C) = a2 + up2;
-    at<float>(w, 0x10) = b0 + up0;
-    at<float>(w, 0x14) = b1 + up1;
-    at<float>(w, 0x18) = b2 + up2;
-    at<float>(w, 0x1C) = b0 - up0;
-    at<float>(w, 0x20) = b1 - up1;
-    at<float>(w, 0x24) = b2 - up2;
-    at<float>(w, 0x28) = a0 - up0;
-    at<float>(w, 0x2C) = a1 - up1;
-    at<float>(w, 0x30) = a2 - up2;
-    at<uint32_t>(w, 0) = 4;
-    return w;
-}
 }  // namespace
 
 // the leaf in eax
@@ -5155,15 +4154,6 @@ DECOMP_FUNC(0001BEF0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the output in eax, the rows in ecx
-DECOMP_FUNC(002BA8E0) {
-    decomp::Mat34_Transpose3(ctx.eax, ctx.ecx);
-    ctx.eax += 0x38;
-    ctx.ecx += 0x2C;
-    ctx.edx = 0;
-    decomp::ReturnCdecl(ctx);
-}
-
 // the vector in eax (returned), the rows in ecx
 DECOMP_FUNC(002C7220) {
     ctx.edx = kernel::R32(ctx.eax + 0x0C);
@@ -5176,12 +4166,6 @@ DECOMP_FUNC(002C7220) {
 // the node in eax, the point in edx
 DECOMP_FUNC(002C1060) {
     ctx.eax = uint32_t(decomp::CM_PointLeafnum_r(ctx.eax, ctx.edx));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the model in esi, the trace work in ecx
-DECOMP_FUNC(002CB560) {
-    decomp::CM_TestInBrushes(ctx.esi, ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -5220,22 +4204,10 @@ DECOMP_FUNC(002A3240) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the maxs in edi; the mins and the two lists on the stack
-DECOMP_FUNC(002CB0F0) {
-    ctx.eax = decomp::CM_GatherBoxCandidates(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the trace work in esi, left in ecx
 DECOMP_FUNC(002D4250) {
     decomp::CM_TestCapsuleInTempBox(ctx.esi);
     ctx.ecx = ctx.esi;
-    decomp::ReturnCdecl(ctx);
-}
-
-// the brush in ecx, the point on the stack
-DECOMP_FUNC(002CB420) {
-    ctx.eax = decomp::CM_BrushPointTest(ctx.ecx, decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -5245,35 +4217,9 @@ DECOMP_FUNC(002DB500) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the maxs in eax, the capsule flag in edx; the mins and the contents on the stack
-DECOMP_FUNC(002CCC50) {
-    uint32_t brush = 0;
-    const uint32_t capsule = ctx.edx;
-    ctx.eax = decomp::CM_TempBoxModel(ctx.eax, capsule, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), brush);
-    ctx.ecx = brush;
-    ctx.edx = capsule ? 0x1FEu : 0x1FFu;
-    decomp::ReturnCdecl(ctx);
-}
-
-// the tree in ecx; the point, the center out and the half size out on the stack, which it pops
-DECOMP_FUNC(000B15C0) {
-    uint32_t last = 0;
-    ctx.eax = decomp::CM_QuadTreeLeaf(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), last);
-    ctx.edx = last;
-    decomp::ReturnCdecl(ctx);
-    ctx.esp += 12;
-}
-
 // b in eax, c in edx, a in ecx; d on the stack
 DECOMP_FUNC(002C0D80) {
     ctx.eax = decomp::CM_SegmentOverlapsBox(ctx.eax, ctx.edx, ctx.ecx, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// a in eax, c in ecx; the origin, the direction, b, the most fraction and the fraction out on the stack
-DECOMP_FUNC(002CAF70) {
-    ctx.eax = decomp::CM_RayHitsTriangle(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                         decomp::ArgF(ctx, 3), decomp::Arg(ctx, 4));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -5338,12 +4284,6 @@ DECOMP_FUNC(002D5320) {
     decomp::ReturnCdecl(ctx);
 }
 
-// area1 in edx, area2 in edi; the open flag on the stack
-DECOMP_FUNC(002BAB30) {
-    decomp::CM_AdjustAreaPortalState(int32_t(ctx.edx), int32_t(ctx.edi), decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the list, the node and the nearest plane distance on the stack
 DECOMP_FUNC(002C73A0) {
     decomp::CM_BoxLeafnums_r(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
@@ -5398,12 +4338,6 @@ DECOMP_FUNC(002C6630) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the trace work in ecx (kept); the brush on the stack
-DECOMP_FUNC(002CB1A0) {
-    decomp::CM_TestBoxInBrush(ctx.ecx, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the brush in eax, the point in esi, the radius in xmm2; out on the stack; the answer in al
 DECOMP_FUNC(002C6400) {
     ctx.eax = decomp::CM_PushPointOutOfBrush(ctx.eax, ctx.esi, ctx.xmm[2].f[0], decomp::Arg(ctx, 0));
@@ -5436,12 +4370,6 @@ DECOMP_FUNC(002DAB20) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the trace work in eax
-DECOMP_FUNC(002CB5A0) {
-    decomp::CM_TestCapsuleInCapsule(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the object in eax
 DECOMP_FUNC(0002A340) {
     decomp::Phys_MoveAttachedPoint(ctx.eax);
@@ -5451,12 +4379,6 @@ DECOMP_FUNC(0002A340) {
 // the trace work in eax; -1 when blocked
 DECOMP_FUNC(002DA1D0) {
     ctx.eax = uint32_t(decomp::CM_CapsuleBlocksSight(ctx.eax));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the point in eax, the model in ecx (or none); the contents in eax
-DECOMP_FUNC(002CC480) {
-    ctx.eax = decomp::CM_PointContents(ctx.eax, ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -5474,13 +4396,6 @@ DECOMP_FUNC(002E6DC0) {
     ctx.eax = decomp::CM_TransformedSightTrace(ctx.eax, ctx.ecx, decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                                                decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5),
                                                decomp::Arg(ctx, 6), decomp::Arg(ctx, 7));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the start, end, brush and fraction (in and out) on the stack; the answer in al
-DECOMP_FUNC(002CC0E0) {
-    ctx.eax = decomp::CM_ClipSegmentToBrush(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                            decomp::Arg(ctx, 3));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -5543,18 +4458,6 @@ DECOMP_FUNC(002E1150) {
     decomp::ReturnCdecl(ctx);
 }
 
-// ecx trace work, the brush on the stack
-DECOMP_FUNC(002CB890) {
-    ctx.eax = decomp::CM_TraceCapsuleThroughBrush(ctx.ecx, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// eax trace work, the brush on the stack; the answer in al
-DECOMP_FUNC(002CBCA0) {
-    ctx.eax = decomp::CM_TraceBoxThroughBrush(ctx.eax, decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
 // ecx first corner, edx start; end (hit, in and out), direction, radius, the other corners, plane and the start-solid
 // flag on the stack; the answer in al
 DECOMP_FUNC(002DAE30) {
@@ -5577,21 +4480,8 @@ DECOMP_FUNC(002B2340) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the winding in ebx; the copy in eax
-DECOMP_FUNC(002BB370) {
-    ctx.eax = decomp::CopyWinding(ctx.ebx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the array in esi
 DECOMP_FUNC(0001FDA0) {
-    decomp::CM_BrushArray_Free(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the hull in esi; it is returned in eax
-DECOMP_FUNC(002CAB00) {
-    ctx.eax = decomp::CM_InitBoxHull(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -5621,32 +4511,6 @@ DECOMP_FUNC(0001C0C0) {
 DECOMP_FUNC(0001C100) {
     ctx.eax = decomp::CM_Brush_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 8;
-}
-
-DECOMP_FUNC(00379920) {
-    decomp::AtExit_FreeWorldTrees();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00376480) {
-    decomp::StaticInit_Vec4x4_95ff30();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00376530) {
-    decomp::StaticInit_Vec4x4_963870();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(003765D0) {
-    decomp::StaticInit_Vec4x4_960120();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the list and the node number on the stack
-DECOMP_FUNC(002CC750) {
-    decomp::CM_BoxLeafnums_r_2(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
 }
 
 // the origin in eax, maxs in ecx; results, start, end, mins, model, mask, angles and capsule flag on the stack
@@ -5721,23 +4585,9 @@ DECOMP_FUNC(002E4940) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the normal in eax, the distance on the stack; the winding in eax
-DECOMP_FUNC(002BB3D0) {
-    ctx.eax = decomp::BaseWindingForPlane(ctx.eax, decomp::ArgF(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the array in eax, the count on the stack (ret 4)
 DECOMP_FUNC(0001FA90) {
-    decomp::CM_BrushArray_Alloc(ctx.eax, decomp::Arg(ctx, 0));
     ctx.esp += 8;
-}
-
-// out, a, b, c, p on the stack; out in eax
-DECOMP_FUNC(000B0190) {
-    ctx.eax = decomp::ClosestPointOnTriangle(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                             decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
-    decomp::ReturnCdecl(ctx);
 }
 
 // the normal out in eax, the plane in edx, the point out in esi; center, radius, v0, v1, v2 on the stack; al the answer
@@ -8310,17 +7160,6 @@ uint32_t Raw(uint32_t fn, std::initializer_list<uint32_t> args) {
     return c.eax;
 }
 
-float F_cm_winding(uint32_t a) { return kernel::G<float>(a); }
-
-// Com_Error(ERR_DROP, format, a float as a double), the double pushed the way fld/fstp does
-void ErrorWithFloat(uint32_t format, float v) {
-    X86Context& c = *t_ctx;
-    c.esp -= 8;
-    kernel::G<double>(c.esp) = double(v);
-    Raw(kComError, {1, format});
-    c.esp += 8;
-}
-
 // sqrt through the game's C library of a float loaded on the x87 stack, the result stored as a float
 float Sqrt(float v) {
     X86Context& ctx = *t_ctx;
@@ -8332,179 +7171,7 @@ float Sqrt(float v) {
 }
 }  // namespace
 
-// CheckWinding (the winding in eax): an error (Com_Error, ERR_DROP) for fewer than 3 points, an area under 1, a
-// coordinate out of range, a point off the winding's plane, an edge shorter than ON_EPSILON or a point outside an
-// edge's plane. eax, ecx, edx and xmm0 to xmm6 are left as the game leaves them (each step below is the game's
-// instruction on the register named, a load clearing the upper lanes, arithmetic keeping them).
-void CheckWinding(X86Context& c) {
-    const uint32_t esp0 = c.esp, ebx0 = c.ebx, esi0 = c.esi, edi0 = c.edi;
-    auto& x = c.xmm;
-    const auto Ld = [&](int r, float v) { x[r].u[1] = x[r].u[2] = x[r].u[3] = 0, x[r].f[0] = v; };
-    // the game's frame: ebp pushed, esp aligned to 8, 0x3c bytes of locals, ebx, esi, edi pushed
-    const uint32_t base = (((esp0 - 4) & ~7u) - 0x3C) - 0xC;
-    c.esp = base;
-    const uint32_t w = c.eax;
-    c.esi = w;
-    c.eax = kernel::R32(w);
-    if (int32_t(c.eax) < 3) Raw(kComError, {1, 0x00833E44, c.eax});  // "CheckWinding: %i points"
-    c.edi = w;
-    Raw(kWindingArea, {});
-    const float area = x[0].f[0];
-    Ld(1, g(0x0083EB20));
-    if (x[1].f[0] > area) ErrorWithFloat(0x00833E2C, area);  // "CheckWinding: %f area"
-    const uint32_t normal = base + 0x24, dist_at = base + 0x18;
-    c.edi = normal;
-    Raw(kWindingPlane, {dist_at});
-    const float n0 = F_cm_winding(normal), n1 = F_cm_winding(normal + 4), n2 = F_cm_winding(normal + 8), dist = F_cm_winding(dist_at);
-    c.eax = kernel::R32(w);
-    uint32_t i = 0;
-    if (int32_t(c.eax) > 0) {
-        c.edi = w + 4;
-        do {
-            // the point's coordinates in range
-            for (c.eax = 0; int32_t(c.eax) < 3; c.eax++) {
-                const float v = F_cm_winding(c.edi + c.eax * 4);
-                Ld(0, v);
-                bool bad = v > g(0x0083EC04);
-                if (!bad) {
-                    Ld(0, g(0x0083EC00));
-                    bad = x[0].f[0] > v;
-                }
-                if (bad) ErrorWithFloat(0x00833E10, v);  // "CheckFace: BOGUS_RANGE: %f"
-            }
-            // on the plane
-            const float p0 = F_cm_winding(c.edi), p1 = F_cm_winding(c.edi + 4), p2 = F_cm_winding(c.edi + 8);
-            c.ebx = i;
-            c.ecx = kernel::R32(w);
-            Ld(0, p2);
-            x[0].f[0] = x[0].f[0] * n2;
-            Ld(1, p1);
-            x[1].f[0] = x[1].f[0] * n1;
-            c.ebx++;
-            c.eax = c.ebx == c.ecx ? 1 : 0;
-            x[0].f[0] = x[0].f[0] + x[1].f[0];
-            Ld(1, n0);
-            x[1].f[0] = x[1].f[0] * p0;
-            x[0].f[0] = x[0].f[0] + x[1].f[0];
-            x[0].f[0] = x[0].f[0] - dist;
-            Ld(1, g(0x0083EBFC));
-            c.eax--;
-            c.eax &= c.ebx;
-            if (x[1].f[0] > x[0].f[0] || x[0].f[0] > g(0x0083EBF8))
-                Raw(kComError, {1, 0x00833DF0});  // "CheckWinding: point off plane"
-            // the edge to the next point and its length (compared on the x87 stack)
-            c.ecx = c.eax * 3;
-            const uint32_t next = w + c.ecx * 4 + 4;
-            Ld(2, F_cm_winding(next + 8));
-            x[2].f[0] = x[2].f[0] - p2;
-            Ld(1, F_cm_winding(next + 4));
-            x[1].f[0] = x[1].f[0] - p1;
-            Ld(0, F_cm_winding(next));
-            x[0].f[0] = x[0].f[0] - p0;
-            c.eax = next;
-            const float d0 = x[0].f[0], d1 = x[1].f[0], d2 = x[2].f[0];
-            x[3] = x[2];
-            x[3].f[0] = x[3].f[0] * x[2].f[0];
-            x[2] = x[1];
-            x[2].f[0] = x[2].f[0] * x[1].f[0];
-            x[1] = x[0];
-            x[3].f[0] = x[3].f[0] + x[2].f[0];
-            x[1].f[0] = x[1].f[0] * x[0].f[0];
-            x[3].f[0] = x[3].f[0] + x[1].f[0];
-            if (g(0x0083EBF8) > Sqrt(x[3].f[0])) Raw(kComError, {1, 0x00833DD0});  // "CheckWinding: degenerate edge"
-            // the edge's plane: the edge crossed with the normal, normalized
-            Ld(4, d2);
-            Ld(2, d1);
-            Ld(5, n2);
-            Ld(6, n1);
-            Ld(3, d0);
-            x[1] = x[2];
-            x[1].f[0] = x[1].f[0] * x[5].f[0];
-            x[0] = x[4];
-            x[0].f[0] = x[0].f[0] * x[6].f[0];
-            x[0].f[0] = x[0].f[0] - x[1].f[0];
-            x[1] = x[3];
-            x[1].f[0] = x[1].f[0] * x[5].f[0];
-            Ld(5, n0);
-            x[3].f[0] = x[3].f[0] * x[6].f[0];
-            x[2].f[0] = x[2].f[0] * x[5].f[0];
-            x[2].f[0] = x[2].f[0] - x[3].f[0];
-            x[3] = x[2];
-            x[3].f[0] = x[3].f[0] * x[2].f[0];
-            x[4].f[0] = x[4].f[0] * x[5].f[0];
-            x[1].f[0] = x[1].f[0] - x[4].f[0];
-            const float e2 = x[2].f[0];
-            x[2] = x[1];
-            x[2].f[0] = x[2].f[0] * x[1].f[0];
-            const float e1 = x[1].f[0];
-            x[1] = x[0];
-            x[3].f[0] = x[3].f[0] + x[2].f[0];
-            x[1].f[0] = x[1].f[0] * x[0].f[0];
-            x[3].f[0] = x[3].f[0] + x[1].f[0];
-            const float e0 = x[0].f[0];
-            const float len = Sqrt(x[3].f[0]);
-            const double zero = g(0x0083EAFC);
-            const bool unordered = std::isnan(len) || std::isnan(zero);
-            const uint32_t zf = unordered || len == zero, cf = unordered || len < zero;
-            c.eax = (c.eax & 0xFFFF00FFu) | ((zf << 6 | uint32_t(unordered) << 2 | 2u | cf) << 8);  // lahf
-            if (!(zf && !unordered)) {
-                Ld(0, g(0x0083EB20));
-                x[0].f[0] = x[0].f[0] / len;
-                x[3] = x[0];
-                x[3].f[0] = x[3].f[0] * e0;
-                x[2] = x[0];
-                x[2].f[0] = x[2].f[0] * e1;
-                x[0].f[0] = x[0].f[0] * e2;
-            } else {
-                x[0].u[0] = x[0].u[1] = x[0].u[2] = x[0].u[3] = 0;
-                x[2] = x[0];
-                x[3] = x[0];
-            }
-            // the edge's distance, ON_EPSILON out
-            Ld(1, p2);
-            Ld(4, p1);
-            c.ecx = kernel::R32(w);
-            x[4].f[0] = x[4].f[0] * x[2].f[0];
-            x[1].f[0] = x[1].f[0] * x[0].f[0];
-            x[1].f[0] = x[1].f[0] + x[4].f[0];
-            x[4] = x[3];
-            x[4].f[0] = x[4].f[0] * p0;
-            x[1].f[0] = x[1].f[0] + x[4].f[0];
-            x[1].f[0] = x[1].f[0] + g(0x0083EBF8);
-            c.eax = 0;
-            x[4] = x[1];
-            // every other point inside the edge's plane
-            if (int32_t(c.ecx) > 0) {
-                c.ecx = w + 8;
-                do {
-                    if (c.eax != i) {
-                        Ld(1, F_cm_winding(c.ecx + 4));
-                        Ld(5, F_cm_winding(c.ecx - 4));
-                        x[5].f[0] = x[5].f[0] * x[3].f[0];
-                        x[1].f[0] = x[1].f[0] * x[0].f[0];
-                        x[1].f[0] = x[1].f[0] + x[5].f[0];
-                        x[5] = x[2];
-                        x[5].f[0] = x[5].f[0] * F_cm_winding(c.ecx);
-                        x[1].f[0] = x[1].f[0] + x[5].f[0];
-                        if (x[1].f[0] > x[4].f[0]) Raw(kComError, {1, 0x00833DB4});  // "CheckWinding: non-convex"
-                    }
-                    c.edx = kernel::R32(w);
-                    c.eax++;
-                    c.ecx += 0xC;
-                } while (int32_t(c.eax) < int32_t(c.edx));
-            }
-            c.eax = kernel::R32(w);
-            c.edi += 0xC;
-            i = c.ebx;
-        } while (int32_t(c.ebx) < int32_t(c.eax));
-    }
-    c.ebx = ebx0, c.esi = esi0, c.edi = edi0;
-    c.esp = esp0 + 4;
-}
 }  // namespace
-
-// the winding in eax
-DECOMP_FUNC(002BAC30) { decomp::CheckWinding(ctx); }
 
 // ---- from eng_small5.cpp ----
 // Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
@@ -9421,54 +8088,9 @@ loc_002AB2CE:
     return Ret(c);
 }
 
-// Cbuf_ExecuteText (002C63A0): Q3's Cbuf_ExecuteText: when 0 the text run now (its length set and 0x2C6140 called,
-// else Cbuf_Execute), 1 inserted (0x2AAB40), 2 appended (Cbuf_AddText), else "Cbuf_ExecuteText: bad exec_when" (in:
-// ECX)
-void Cbuf_ExecuteText(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.eax = R32(c.esp + 0x4u);
-    ua = c.eax; ub = 0x0u;
-    c.eax = c.eax - 0x0u;
-    if (ua != ub) {
-        c.eax = c.eax - 1u;
-        if (c.eax != 0) {
-            c.eax = c.eax - 1u;
-            if (c.eax != 0) {
-                W32(c.esp + 0x8u, 0x833CF4u);
-                W32(c.esp + 0x4u, 0x0u);
-                return Jump(c, 0x002938F0);
-            }
-            c.eax = R32(c.esp + 0x8u);
-            return Jump(c, 0x002AABB0);
-        }
-        c.eax = R32(c.esp + 0x8u);
-        return Jump(c, 0x002AAB40);
-    }
-    Push(c, c.ebx);
-    c.ebx = R32(c.esp + 0xCu);
-    if (c.ebx == 0) goto loc_002C63FA;
-    c.eax = c.ebx;
-    c.edx = c.eax + 0x1u;
-loc_002C63E4:
-    SetLow8(c.ecx, uint32_t(R8(c.eax)));
-    c.eax = c.eax + 1u;
-    if ((c.ecx & 0xFF) != 0) goto loc_002C63E4;
-    ua = c.eax; ub = c.edx;
-    c.eax = c.eax - c.edx;
-    W32(c.esp + 0x8u, c.eax);
-    if (ua == ub) goto loc_002C63FA;
-    CallAt(c, 0x002C6140, 0x002C63F8);
-    c.ebx = Pop(c);
-    return Ret(c);
-loc_002C63FA:
-    c.ebx = Pop(c);
-    return Jump(c, 0x002C62B0);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002AB290) { decomp::Winding_Print(ctx); }
-DECOMP_FUNC(002C63A0) { decomp::Cbuf_ExecuteText(ctx); }
-
 // ---- from eng_small6.cpp ----
 // Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -9512,33 +8134,11 @@ void CM_PointLeafnumFromRoot(X86Context& c) {
     return Jump(c, 0x002C1060);
 }
 
-// CM_QuadTreeTraceLeafs (002CC3C0): the leaf list at 0x960030 cleared, its buffer set to 0x9638C0 and filled
-// (CM_QuadTreeTraceLeafs_r); returned (in: EAX)
-void CM_QuadTreeTraceLeafs(X86Context& c) {
-    W32(0x960030u, 0x0u);
-    W32(0x960034u, 0x9638C0u);
-    c.ecx = R32(c.eax + 0x20u);
-    Push(c, c.ecx);
-    c.ecx = R32(c.esp + 0xCu);
-    c.edx = c.eax + 0x10u;
-    Push(c, c.edx);
-    c.edx = R32(c.esp + 0xCu);
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    Push(c, 0x0u);
-    Push(c, c.eax);
-    CallAt(c, 0x002C6BF0, 0x002CC3EE);
-    c.esp = c.esp + 0x18u;
-    c.eax = 0x960030u;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002AFB70) { decomp::CM_ResDestruct(ctx); }
 DECOMP_FUNC(002B2820) { decomp::CM_FreeHunk(ctx); }
 DECOMP_FUNC(002C7540) { decomp::CM_PointLeafnumFromRoot(ctx); }
-DECOMP_FUNC(002CC3C0) { decomp::CM_QuadTreeTraceLeafs(ctx); }
-
 // ---- a1 round 3 ----
 // Agent 1, round 3: small functions of this module, drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes and

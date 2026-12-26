@@ -2149,84 +2149,6 @@ loc_002343E3:
     return Ret(c, 0x4);
 }
 
-// PhysBody_Clear (002492F0): the physics body's script strings cleared and its fields reset (in: EDI)
-void PhysBody_Clear(X86Context& c) {
-    c.xmm[0] = X86Xmm{};
-    Push(c, c.esi);
-    c.esi = c.edi + 0x38u;
-    c.ecx = c.esi;
-    W16(c.edi, uint16_t(0xFFFFu));
-    W16(c.edi + 0x2u, uint16_t(0x0u));
-    W32(c.edi + 0x4u, c.xmm[0].u[0]);
-    W32(c.edi + 0x8u, c.xmm[0].u[0]);
-    W32(c.edi + 0xCu, c.xmm[0].u[0]);
-    W32(c.edi + 0x10u, c.xmm[0].u[0]);
-    W32(c.edi + 0x1Cu, c.xmm[0].u[0]);
-    W32(c.edi + 0x18u, c.xmm[0].u[0]);
-    W32(c.edi + 0x14u, c.xmm[0].u[0]);
-    W32(c.edi + 0x28u, c.xmm[0].u[0]);
-    W32(c.edi + 0x24u, c.xmm[0].u[0]);
-    W32(c.edi + 0x20u, c.xmm[0].u[0]);
-    W32(c.edi + 0x34u, c.xmm[0].u[0]);
-    W32(c.edi + 0x30u, c.xmm[0].u[0]);
-    W32(c.edi + 0x2Cu, c.xmm[0].u[0]);
-    CallAt(c, 0x0011D660, 0x0024934A);
-    c.ecx = c.esi + 0x4u;
-    CallAt(c, 0x0011D660, 0x00249352);
-    c.edx = R32(c.esi + 0x3Cu);
-    LoadSS(c, 0, R32(0x83EB34u));
-    W32(c.esi + 0x8u, c.xmm[0].u[0]);
-    W32(c.esi + 0xCu, c.xmm[0].u[0]);
-    c.xmm[0] = X86Xmm{};
-    c.edx = c.edx & 0xCFFFFFFFu;
-    W32(c.esi + 0x3Cu, c.edx);
-    W32(c.esi + 0x1Cu, c.xmm[0].u[0]);
-    W32(c.esi + 0x18u, c.xmm[0].u[0]);
-    W32(c.esi + 0x14u, c.xmm[0].u[0]);
-    W32(c.esi + 0x28u, c.xmm[0].u[0]);
-    W32(c.esi + 0x24u, c.xmm[0].u[0]);
-    W32(c.esi + 0x20u, c.xmm[0].u[0]);
-    LoadSS(c, 1, R32(0x8DB094u));
-    W32(c.esi + 0x2Cu, c.xmm[1].u[0]);
-    LoadSS(c, 1, R32(0x8DB098u));
-    c.eax = c.edx;
-    W32(c.esi + 0x30u, c.xmm[1].u[0]);
-    LoadSS(c, 1, R32(0x8DB09Cu));
-    c.eax = c.eax | 0xFFFFFFFu;
-    W32(c.esi + 0x34u, c.xmm[1].u[0]);
-    W32(c.esi + 0x38u, c.xmm[0].u[0]);
-    W32(c.esi + 0x3Cu, c.eax);
-    c.esi = c.edi + 0x78u;
-    c.ecx = c.esi;
-    CallAt(c, 0x0011D660, 0x002493D1);
-    c.ecx = c.esi + 0x4u;
-    CallAt(c, 0x0011D660, 0x002493D9);
-    c.edx = R32(c.esi + 0x3Cu);
-    LoadSS(c, 0, R32(0x83EB34u));
-    W32(c.esi + 0x8u, c.xmm[0].u[0]);
-    W32(c.esi + 0xCu, c.xmm[0].u[0]);
-    c.xmm[0] = X86Xmm{};
-    c.edx = c.edx & 0xCFFFFFFFu;
-    W32(c.esi + 0x3Cu, c.edx);
-    W32(c.esi + 0x1Cu, c.xmm[0].u[0]);
-    W32(c.esi + 0x18u, c.xmm[0].u[0]);
-    W32(c.esi + 0x14u, c.xmm[0].u[0]);
-    W32(c.esi + 0x28u, c.xmm[0].u[0]);
-    W32(c.esi + 0x24u, c.xmm[0].u[0]);
-    W32(c.esi + 0x20u, c.xmm[0].u[0]);
-    LoadSS(c, 1, R32(0x8DB094u));
-    W32(c.esi + 0x2Cu, c.xmm[1].u[0]);
-    LoadSS(c, 1, R32(0x8DB098u));
-    c.eax = c.edx;
-    W32(c.esi + 0x30u, c.xmm[1].u[0]);
-    LoadSS(c, 1, R32(0x8DB09Cu));
-    c.eax = c.eax | 0xFFFFFFFu;
-    W32(c.esi + 0x34u, c.xmm[1].u[0]);
-    W32(c.esi + 0x38u, c.xmm[0].u[0]);
-    W32(c.esi + 0x3Cu, c.eax);
-    c.esi = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 
@@ -2236,8 +2158,6 @@ DECOMP_FUNC(002256B0) { decomp::Ragdoll_SetJointDamping(ctx); }
 DECOMP_FUNC(00226220) { decomp::Ragdoll_CacheBip01Bones(ctx); }
 DECOMP_FUNC(002301F0) { decomp::Ragdoll_Update(ctx); }
 DECOMP_FUNC(00234380) { decomp::Ragdoll_StartPhysics(ctx); }
-DECOMP_FUNC(002492F0) { decomp::PhysBody_Clear(ctx); }
-
 // ---- from g_small5.cpp ----
 // Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
 // decompiled from drafts of tools/decomp/draft.py.

@@ -16,52 +16,8 @@
 namespace decomp {
 namespace {
 
-// DObj_GetAnimRootTransform (cdecl: the 8-float out, the model): out set to the identity rotation (0, 0, 0, 1) and no
-// move, its last float the word the game's frame never wrote (its copy reads one word past its locals); then when
-// the model has an animation tree (+0x20) whose first used part's (+0x38, slots from +0x24) model (+8, +0x38) and
-// the tree's own (+0x68) are both of the root type 0x903fdc, the tree's root transform copied (0x86d30, the tree in ecx). eax as the
-// game's code leaves it
-uint32_t DObj_GetAnimRootTransform(uint32_t out, uint32_t obj) {
-    const uint32_t entry = t_ctx->esp;
-    const uint32_t frame = ((entry - 4) & 0xFFFFFFF0u) - 0x24;  // the game's aligned frame
-    const uint32_t unwritten = kernel::R32(frame + 0x20);
-    at<float>(out, 0) = 0.0f;
-    at<float>(out, 4) = 0.0f;
-    at<float>(out, 8) = 0.0f;
-    at<float>(out, 0x0C) = g(0x0083EB20);
-    at<float>(out, 0x10) = 0.0f;
-    at<float>(out, 0x14) = 0.0f;
-    at<float>(out, 0x18) = 0.0f;
-    at<uint32_t>(out, 0x1C) = unwritten;
-    uint32_t eax = at<uint32_t>(obj, 0x20);
-    if (eax == 0) return eax;
-    const uint32_t parts = at<uint32_t>(obj, 0x38);
-    uint32_t i = 0;
-    while (at<uint32_t>(parts, 0x24 + i * 4) == 0) i++;
-    eax = at<uint32_t>(at<uint32_t>(at<uint32_t>(parts, 0x24 + i * 4), 8), 0x38);
-    if (eax == 0) return eax;
-    const uint32_t root = title_global<uint32_t>(0x00903FDC);
-    if (at<uint32_t>(eax, 0) != root) return eax;
-    eax = at<uint32_t>(obj, 0x68);
-    if (eax == 0) return eax;
-    const uint32_t tree = at<uint32_t>(eax, 0);
-    if (tree == 0 || at<uint32_t>(tree, 0) != root) return eax;
-    // the game's pushes (ebx, esi, edi) below its aligned frame
-    t_ctx->esp = frame - 12;
-    const uint32_t r = CallRegs(0x00086D30, {{&X86Context::ecx, tree}, {&X86Context::edx, out}}, {eax, out});
-    t_ctx->esp = entry;
-    return r;
-}
 }  // namespace
 }  // namespace
-
-// cdecl: the out and the model; xmm0 left 0 and xmm1 the identity rotation, as the game's code leaves them
-DECOMP_FUNC(002B7BA0) {
-    ctx.eax = decomp::DObj_GetAnimRootTransform(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = 0, ctx.xmm[1].u[i] = 0;
-    ctx.xmm[1].f[3] = decomp::g(0x0083EB20);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from dobj.cpp ----
 // The drawn objects (DObj) and their models (XModel).
@@ -445,24 +401,6 @@ uint32_t XModel_Free(uint32_t obj) {
     return context.Leave(eax);
 }
 
-// XModel_FreeAnimStates (object in ebx): its anim states (+0x68 on, count +0x2e) released and their slots emptied,
-// in its memory context. eax as the game leaves it
-uint32_t XModel_FreeAnimStates(uint32_t obj, uint32_t eax) {
-    const InContext context(at<uint32_t>(obj, 0x34));
-    if (context.id != 0xFFFFFFFF) eax = context.pushed;
-    const uint8_t n = at<uint8_t>(obj, 0x2E);
-    eax = (eax & ~0xFFu) | n;
-    for (int32_t i = 0; i < int32_t(at<uint8_t>(obj, 0x2E)); i++) {
-        const uint32_t state = at<uint32_t>(obj + uint32_t(i) * 4, 0x68);
-        if (state != 0) {
-            ReleaseAnimState(state);
-            at<uint32_t>(obj + uint32_t(i) * 4, 0x68) = 0;
-        }
-        eax = at<uint8_t>(obj, 0x2E);
-    }
-    return context.Leave(eax);
-}
-
 // DObj_GetTransformedBounds (axis in eax; cdecl: object, &mins, &maxs): the bounds, from 0x82eed0 / 0x83ef2c, of
 // each model's box (+0x38 on, count +0x2e; the box at the model's start) turned by the axis, in the game's aligned
 // frame. eax maxs
@@ -511,46 +449,6 @@ uint32_t DObj_GetBoneIndex(uint32_t obj, uint32_t name, uint32_t slot) {
         at<uint32_t>(slot, 0) = models;
     }
     return 0xFFFFFFFF;
-}
-
-// BoneMatrix_Load (source in eax, destination in ecx): the four rows of a bone matrix (x y z, 16 bytes apart) into
-// four 16-byte rows {x, y, z, x}. The game leaves the last row in xmm0, its z and y in xmm1 and xmm2, its z in eax,
-// its x in edx and the last row's address in ecx
-void BoneMatrix_Load(uint32_t src, uint32_t dst) {
-    for (uint32_t r = 0; r < 4; r++) {
-        const uint32_t x = at<uint32_t>(src, r * 0x10);
-        const uint32_t y = at<uint32_t>(src, r * 0x10 + 4);
-        const uint32_t z = at<uint32_t>(src, r * 0x10 + 8);
-        at<uint32_t>(dst, r * 0x10) = x;
-        at<uint32_t>(dst, r * 0x10 + 4) = y;
-        at<uint32_t>(dst, r * 0x10 + 8) = z;
-        at<uint32_t>(dst, r * 0x10 + 12) = x;
-    }
-    auto& c = *t_ctx;
-    for (uint32_t k = 0; k < 4; k++) c.xmm[0].u[k] = at<uint32_t>(dst, 0x30 + k * 4);
-    c.xmm[1].u[0] = at<uint32_t>(src, 0x38);
-    c.xmm[2].u[0] = at<uint32_t>(src, 0x34);
-    for (uint32_t k = 1; k < 4; k++) c.xmm[1].u[k] = c.xmm[2].u[k] = 0;
-    c.eax = at<uint32_t>(src, 0x38);
-    c.edx = at<uint32_t>(src, 0x30);
-    c.ecx = dst + 0x30;
-}
-
-// BoneMatrix_Store (destination in eax, source in ecx): x y z of four 16-byte rows into a bone matrix, the fourth
-// dwords left. The game leaves the last row's z in xmm0 and edx, its w in ecx, {z, z, k, k} in xmm2 and k (16 bytes
-// at 0x82ecb0) in xmm1
-void BoneMatrix_Store(uint32_t dst, uint32_t src) {
-    for (uint32_t r = 0; r < 4; r++)
-        for (uint32_t k = 0; k < 3; k++) at<uint32_t>(dst, r * 0x10 + k * 4) = at<uint32_t>(src, r * 0x10 + k * 4);
-    auto& c = *t_ctx;
-    const uint32_t z = at<uint32_t>(src, 0x38);
-    for (uint32_t k = 0; k < 4; k++) c.xmm[1].u[k] = title_global<uint32_t>(0x0082ECB0 + k * 4);
-    c.xmm[2].u[0] = c.xmm[2].u[1] = z;
-    c.xmm[2].u[2] = c.xmm[2].u[3] = c.xmm[1].u[0];
-    c.xmm[0].u[0] = z;
-    c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
-    c.edx = z;
-    c.ecx = at<uint32_t>(src, 0x3C);
 }
 
 // DObj_CreateSkeleton (cdecl: object, its slot written): the bone matrices (+0x20: a 0x30-byte header cleared, then
@@ -615,10 +513,8 @@ void XModel_TransformBones(uint32_t model, uint32_t bones, uint32_t parent) {
     const int32_t n = int32_t(at<uint32_t>(at<uint32_t>(at<uint32_t>(model + k * 4, 0x24), 8), 0x10));
     GuestArray<uint32_t, 48> rows({});
     const uint32_t p = rows.addr(), b = p + 0x40, out = p + 0x80;
-    BoneMatrix_Load(parent, p);
     for (int32_t i = 0; i < n; i++) {
         const uint32_t bone = bones + uint32_t(i) * 0x40;
-        BoneMatrix_Load(bone, b);
         for (uint32_t r = 0; r < 4; r++) {
             const float x = at<float>(b, r * 0x10);
             const float y = at<float>(b, r * 0x10 + 4);
@@ -638,7 +534,6 @@ void XModel_TransformBones(uint32_t model, uint32_t bones, uint32_t parent) {
                 at<float>(out, r * 0x10 + l * 4) = v;
             }
         }
-        BoneMatrix_Store(bone, out);
         // the registers the game leaves: eax the bone, xmm3 the last row, xmm4 its x, xmm5 and xmm6 the third row's
         // z and y terms
         auto& c = *t_ctx;
@@ -757,12 +652,9 @@ uint32_t XModel_CalcBoneChildren(uint32_t model, uint32_t matrices, int32_t pare
         const uint32_t pose = at<uint32_t>(parts, 4) + j * 0x30;
         if (p < 0) {
             PoseAlone(pose, frame + 0x140);
-            BoneMatrix_Store(dst, frame + 0x140);
             continue;
         }
-        BoneMatrix_Load(matrices + uint32_t(p) * 0x40, frame + 0x100);
         PoseUnderParent(frame + 0x100, pose, frame + 0xC0);
-        BoneMatrix_Store(dst, frame + 0xC0);
         Call(0x0023DB60, {model, matrices, uint32_t(b)});
     }
     return uint32_t(count);
@@ -785,13 +677,10 @@ uint32_t XModel_CalcSkeleton(uint32_t model, uint32_t matrices, uint32_t attach,
         const uint32_t pose = at<uint32_t>(parts, 4) + j * 0x30;
         if (p < 0 && attach == 0) {
             PoseAlone(pose, frame + 0x1A0);
-            BoneMatrix_Store(dst, frame + 0x1A0);
             continue;
         }
         const uint32_t pr = p >= 0 ? frame + 0x1E0 : frame + 0x220, out = p >= 0 ? frame + 0x120 : frame + 0x160;
-        BoneMatrix_Load(p >= 0 ? matrices + uint32_t(p) * 0x40 : attach, pr);
         PoseUnderParent(pr, pose, out);
-        BoneMatrix_Store(dst, out);
     }
     return uint32_t(count);
 }
@@ -1113,22 +1002,6 @@ uint32_t DObj_Create(uint32_t tree0, uint32_t flags, uint32_t infos, uint32_t es
     return eax;
 }
 
-// DObj_DebugDrawAnimTrees: an object's (edi) anim trees printed to the console: with its first slot set, the print
-// (0x2ab560) started, then each set tree (the object's +0, as many as the byte +0x2e) dumped (0x2c4310) with a line count
-// kept in the game's own frame
-void DObj_DebugDrawAnimTrees(uint32_t obj, uint32_t entry_esp) {
-    if (at<uint32_t>(obj, 0) == 0) return;
-    X86Context& ctx = *t_ctx;
-    const uint32_t count = entry_esp - 4;  // the game's one local
-    ctx.esp = entry_esp - 8;
-    Call(0x002AB560, {0});
-    at<uint32_t>(count, 0) = 0;
-    for (uint32_t i = 0; i < at<uint8_t>(obj, 0x2E); i++) {
-        const uint32_t tree = at<uint32_t>(obj, i * 4);
-        if (tree != 0) Call(0x002C4310, {tree, 0, 0, count});
-    }
-    ctx.esp = entry_esp;
-}
 }  // namespace
 
 // the object in edi, the level in esi
@@ -1215,12 +1088,6 @@ DECOMP_FUNC(0023CEA0) {
     ctx.esp += 4 + 4;
 }
 
-// the object in ebx
-DECOMP_FUNC(002BE7C0) {
-    ctx.eax = decomp::XModel_FreeAnimStates(ctx.ebx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the axis in eax
 DECOMP_FUNC(0023D7B0) {
     ctx.eax = decomp::DObj_GetTransformedBounds(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
@@ -1232,18 +1099,6 @@ DECOMP_FUNC(0023D7B0) {
 DECOMP_FUNC(0023A440) {
     ctx.eax = decomp::DObj_GetBoneIndex(ctx.eax, decomp::Arg(ctx, 0), ctx.esp + 4);
     ctx.esp += 4 + 4;
-}
-
-// the source in eax, the destination in ecx
-DECOMP_FUNC(0029C790) {
-    decomp::BoneMatrix_Load(ctx.eax, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the destination in eax (returned), the source in ecx
-DECOMP_FUNC(0029C9E0) {
-    decomp::BoneMatrix_Store(ctx.eax, ctx.ecx);
-    decomp::ReturnCdecl(ctx);
 }
 
 DECOMP_FUNC(00240C00) {
@@ -1288,12 +1143,6 @@ DECOMP_FUNC(00245FF0) {
 DECOMP_FUNC(002D7310) {
     using decomp::Arg;
     ctx.eax = decomp::XModel_CalcBoneChildrenOrtho(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the object in edi
-DECOMP_FUNC(002C9B30) {
-    decomp::DObj_DebugDrawAnimTrees(ctx.edi, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2409,32 +2258,9 @@ void DObj_GetBoneBasePoseForEnt(X86Context& c) {
     return Ret(c);
 }
 
-// AnimTree_IsActive (002B7B70): 1 when the node's parents are active and it has an active leaf, else 0 (in: EAX,
-// EDI)
-void AnimTree_IsActive(X86Context& c) {
-    Push(c, c.esi);
-    c.esi = c.eax;
-    c.ecx = c.edi;
-    CallAt(c, 0x002AEEF0, 0x002B7B7A);
-    if ((c.eax & 0xFF) == 0) goto loc_002B7B93;
-    Push(c, c.edi);
-    Push(c, c.esi);
-    CallAt(c, 0x002AEE60, 0x002B7B85);
-    c.esp = c.esp + 0x8u;
-    if ((c.eax & 0xFF) == 0) goto loc_002B7B93;
-    c.eax = 0x1u;
-    c.esi = Pop(c);
-    return Ret(c);
-loc_002B7B93:
-    c.eax = 0u;
-    c.esi = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002AE940) { decomp::DObj_GetBoneBasePoseForEnt(ctx); }
-DECOMP_FUNC(002B7B70) { decomp::AnimTree_IsActive(ctx); }
-
 // ---- from g_small5.cpp ----
 // Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -2758,11 +2584,6 @@ DECOMP_FUNC(002AF200) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002B7C60) {
-    ctx.eax = decomp::AnimTree_CheckNotes_r(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 8);
-    decomp::ReturnCdecl(ctx);
-}
-
 // ---- from eng_small6.cpp ----
 // Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -2778,35 +2599,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-
-// AnimTree_ClearGoalWeightAt (002C9B00): the time (the argument, 0 when below 0x83EB4C) passed to
-// AnimTree_ClearGoalWeight_r with edx and ecx
-void AnimTree_ClearGoalWeightAt(X86Context& c) {
-    LoadSS(c, 0, R32(0x83EB4Cu));
-    if (c.xmm[0].f[0] > F(c.esp + 0x4u)) {
-        c.xmm[0] = X86Xmm{};
-        W32(c.esp + 0x4u, c.xmm[0].u[0]);
-    }
-    c.eax = R32(c.esp + 0x4u);
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    CallAt(c, 0x002C3E60, 0x002C9B24);
-    c.esp = c.esp + 0xCu;
-    return Ret(c);
-}
-
-// DObj_DebugDrawIfModel (002CA180): the model's (eax +0x22C) animation trees drawn (DObj_DebugDrawAnimTrees) when it
-// has one (in: EAX)
-void DObj_DebugDrawIfModel(X86Context& c) {
-    Push(c, c.edi);
-    c.edi = R32(c.eax + 0x22Cu);
-    if (c.edi != 0) {
-        CallAt(c, 0x002C9B30, 0x002CA190);
-    }
-    c.edi = Pop(c);
-    return Ret(c);
-}
 
 // DObj_EnsureSkeleton_2CF8A0 (002CF8A0): true when the entity's model has a skeleton; else one allocated and made
 // (DObj_CreateSkeleton, line 0x2C7) and false (in: EAX)
@@ -2935,8 +2727,6 @@ void AnimTree_AdvanceTimeMs(X86Context& c) {
 }
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002C9B00) { decomp::AnimTree_ClearGoalWeightAt(ctx); }
-DECOMP_FUNC(002CA180) { decomp::DObj_DebugDrawIfModel(ctx); }
 DECOMP_FUNC(002CF8A0) { decomp::DObj_EnsureSkeleton_2CF8A0(ctx); }
 DECOMP_FUNC(002CF8E0) { decomp::DObj_EnsureSkeleton_2CF8E0(ctx); }
 DECOMP_FUNC(002D5970) { decomp::DObj_EnsureSkeleton_2D5970(ctx); }

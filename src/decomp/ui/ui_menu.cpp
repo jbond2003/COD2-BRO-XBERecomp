@@ -309,38 +309,12 @@ void UI_MatchButtonToken(uint32_t token, uint32_t text, uint32_t value_out, uint
     c.edx = value_out;
 }
 
-// UIRoot_InitChapterTable: the chapter table (eax, 14 rows of 0x48 bytes) cleared, then each chapter's start values
-// set. ecx 1, edx 2
-void UIRoot_InitChapterTable(uint32_t table) {
-    for (uint32_t o = 0; o < 14 * 0x48; o += 4) at<uint32_t>(table, o) = 0;
-    static constexpr struct {
-        uint16_t offset;
-        uint8_t value;
-    } kStart[] = {
-        {0xB8, 3},  {0x148, 3}, {0x48, 2},  {0x4C, 2},  {0x54, 1},  {0x58, 2},  {0x5C, 1},  {0x60, 1},  {0x64, 2},
-        {0x70, 2},  {0x74, 2},  {0x78, 1},  {0x88, 4},  {0x8C, 2},  {0xBC, 1},  {0xC4, 1},  {0xD4, 2},  {0xD8, 1},
-        {0xEC, 1},  {0xF0, 1},  {0xF4, 1},  {0x100, 6}, {0x11C, 2}, {0x164, 2}, {0x174, 1}, {0x194, 4}, {0x1AC, 2},
-        {0x1B0, 1}, {0x1B4, 1}, {0x1B8, 1}, {0x1D0, 1}, {0x1D8, 1}, {0x1DC, 2}, {0x1E8, 2}, {0x1F4, 2}, {0x1FC, 1},
-        {0x20C, 1}, {0x220, 1}, {0x23C, 2}, {0x248, 1}, {0x24C, 1}, {0x264, 1}, {0x268, 1}, {0x284, 2}, {0x29C, 1},
-        {0x2A8, 1}, {0x2B0, 1}, {0x2C0, 1}, {0x2C8, 1}, {0x2CC, 2}, {0x2FC, 1}, {0x310, 1}, {0x314, 2}, {0x31C, 1},
-        {0x338, 1}, {0x35C, 2}, {0x3A0, 1}, {0x3A4, 2}, {0x3CC, 1}, {0x3E4, 1}, {0x3EC, 2},
-    };
-    for (const auto& s : kStart) at<uint32_t>(table, s.offset) = s.value;
-    t_ctx->ecx = 1;
-    t_ctx->edx = 2;
-}
 }  // namespace
 }  // namespace
 
 // the token in eax, the text in ecx, then the value's pointer, the value and the length's pointer on the stack
 DECOMP_FUNC(0030F9B0) {
     decomp::UI_MatchButtonToken(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the table in eax
-DECOMP_FUNC(00312F60) {
-    decomp::UIRoot_InitChapterTable(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -401,20 +375,6 @@ uint32_t UIGridMenu_Init(uint32_t self, int32_t count, uint32_t owner, uint32_t 
     return self;
 }
 
-// UIScreenMgr_Init: a screen manager (vtable 0x0082a5f8) with room for count screens, its +0x08, no screen active
-// (+0x0c -1); its +0x18 method adds the screens, then each screen's +0x1c method runs
-uint32_t UIScreenMgr_Init(uint32_t self, uint32_t count, uint32_t arg) {
-    at<uint32_t>(self, 0x10) = count;
-    at<uint32_t>(self, 0) = 0x0082A5F8;
-    at<uint32_t>(self, 4) = Call(kAlloc16, {count << 2});
-    at<uint32_t>(self, 0x14) = 0;
-    at<uint32_t>(self, 8) = arg;
-    at<uint32_t>(self, 0xC) = 0xFFFFFFFF;
-    at<uint8_t>(self, 0x1A) = 0;
-    Method(self, 0x18);
-    for (int32_t i = 0; i < at<int32_t>(self, 0x14); i++) Method(at<uint32_t>(at<uint32_t>(self, 4), uint32_t(i) * 4), 0x1C);
-    return self;
-}
 namespace {
 
 // the usual front-end menu: count items, 320 by 240, word 8, no flags
@@ -485,7 +445,6 @@ uint32_t UIDialog_Construct(uint32_t self, uint32_t owner) {
 // DialogMgr_Construct: a screen manager of 2 (vtable 0x0082881c, +0x1a on) with its cleared 0x48-byte state (+0x1c)
 // and two dialogs added
 uint32_t DialogMgr_Construct(uint32_t self) {
-    UIScreenMgr_Init(self, 2, 0);
     at<uint32_t>(self, 0) = 0x0082881C;
     at<uint8_t>(self, 0x1A) = 1;
     const uint32_t state = Call(kAlloc, {0x48});
@@ -699,100 +658,8 @@ namespace decomp {
 namespace {
 constexpr uint32_t kQuadDepth = 0x0005DF20;  // a quad's depth (quad, depth; cdecl)
 
-// a screen added to the manager's table at its count (read after it was built), and the count up by one
-void AddScreen(uint32_t self, uint32_t screen) {
-    at<uint32_t>(at<uint32_t>(self, 4), at<uint32_t>(self, 0x14) * 4) = screen;
-    at<uint32_t>(self, 0x14) += 1;
-}
-
-// a screen allocated and built by its constructor (this in ecx, the owner in eax), or none if the allocation failed
-uint32_t NewScreen(uint32_t self, uint32_t size, uint32_t (*construct)(uint32_t, uint32_t)) {
-    const uint32_t screen = Call(kAlloc, {size});
-    return screen != 0 ? construct(screen, self) : 0;
-}
-uint32_t NewScreenAt(uint32_t self, uint32_t size, uint32_t fn) {
-    const uint32_t screen = Call(kAlloc, {size});
-    return screen != 0 ? CallRegs(fn, {{&X86Context::ecx, screen}, {&X86Context::eax, self}}, {}) : 0;
-}
 }  // namespace
 
-// FrontEndMenu_Construct: the front end's screen manager (vtable 0x0082905c, room for 21 screens) and its screens: a
-// blank menu (vtable 0x008297f0), the two main menus, an options menu (0x00829348), the gameplay, controller, screen,
-// sound, bonus, profile and chapter menus, a grid menu (0x00828c50), the special and live menus, each added in turn;
-// two full-screen quads (the left and right halves of 640 by 480) at depth 300, its fields cleared, its +0x18 method
-// run, then each screen's +0x1c method
-uint32_t FrontEndMenu_Construct(uint32_t self) {
-    UIScreenMgr_Init(self, 0x15, 0);
-    at<uint32_t>(self, 0) = 0x0082905C;
-
-    uint32_t screen = Call(kAlloc, {0x44});
-    if (screen != 0) {
-        MenuInit(screen, self, 0);
-        SetXmm0(0.0f);
-        at<uint8_t>(screen, 0x2A) |= 0x40;
-        at<uint32_t>(screen, 0) = 0x008297F0;
-        at<uint8_t>(screen, 0x33) = 0;
-        at<float>(screen, 0x38) = 0.0f;
-        at<uint8_t>(screen, 0x3C) = 0;
-        Zero32(screen, {0x40, 0x34});
-    }
-    AddScreen(self, screen);
-    AddScreen(self, NewScreen(self, 0x4C, [](uint32_t s, uint32_t o) { return MainMenu_Construct(s, o, 0x00829B80); }));
-    AddScreen(self, NewScreen(self, 0x4C, [](uint32_t s, uint32_t o) { return MainMenu_Construct(s, o, 0x00829410); }));
-
-    screen = Call(kAlloc, {0x40});
-    if (screen != 0) {
-        MenuInit(screen, self, 3);
-        at<uint8_t>(screen, 0x2A) |= 0x80;
-        at<uint32_t>(screen, 0) = 0x00829348;
-        at<uint8_t>(screen, 0x33) = 7;
-        Zero32(screen, {0x34, 0x38, 0x3C});
-    }
-    AddScreen(self, screen);
-    AddScreen(self, NewScreen(self, 0x8C, GameplayMenu_Construct));
-    AddScreen(self, NewScreen(self, 0xD8, ControllerConfigMenu_Construct));
-    AddScreen(self, NewScreen(self, 0x5C, ScreenMenu_Construct));
-    AddScreen(self, NewScreenAt(self, 0x44, 0x00330F80));  // SoundMenu_Construct
-    AddScreen(self, NewScreen(self, 0x108, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusMaterials); }));
-    AddScreen(self, NewScreen(self, 0xF4, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusCharacters); }));
-    AddScreen(self, NewScreen(self, 0x194, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusWeapons); }));
-    AddScreen(self, NewScreen(self, 0x1D4, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusVehicles); }));
-    AddScreen(self, NewScreen(self, 0x20C, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusConcepts); }));
-
-    screen = Call(kAlloc, {0x54});
-    if (screen != 0) {
-        UIGridMenu_Init(screen, 3, self, 0);
-        at<uint32_t>(screen, 0) = 0x00828C50;
-        at<uint8_t>(screen, 0x33) = 0;
-        Zero32(screen, {0x34, 0x38});
-        at<uint32_t>(screen, 0x48) = 0xFFFFFFFF;
-        at<uint32_t>(screen, 0x50) = 1;
-    }
-    AddScreen(self, screen);
-    AddScreen(self, NewScreen(self, 0x1B4, CreateProfileMenu_Construct));
-    AddScreen(self, NewScreen(self, 0x9C, ProfileMenu_Construct));
-    AddScreen(self, NewScreenAt(self, 0x44, 0x003308A0));
-    AddScreen(self, NewScreen(self, 0x1B8, ChapterMenu_Construct));
-    AddScreen(self, NewScreen(self, 0xDC, SpecialMaterialsMenu_Construct));
-    AddScreen(self, NewScreen(self, 0x148, SpecialConceptMenu_Construct));
-    AddScreen(self, NewScreen(self, 0x4C, [](uint32_t s, uint32_t o) { return LiveMenu_Construct(s, o, 0x0083C7E0, 5, true); }));
-
-    const uint32_t left = self + 0x20, right = self + 0x84;
-    Call(kQuadInit, {left});
-    Call(kQuadInit, {right});
-    Call(kQuadRect, {left, 0, 0, 0x44200000, 0x43A00000});
-    Call(kQuadRect, {right, 0, 0x43A00000, 0x44200000, 0x43F00000});
-    at<uint8_t>(self, 0xE8) = 0;
-    at<uint8_t>(self, 0xF5) = 1;
-    at<uint8_t>(self, 0xF4) = 0;
-    Zero32(self, {0xF0, 0xEC, 0x1C});
-    at<uint32_t>(self, 0x0C) = 0xFFFFFFFF;
-    Method(self, 0x18);
-    for (int32_t i = 0; i < at<int32_t>(self, 0x14); i++) Method(at<uint32_t>(at<uint32_t>(self, 4), uint32_t(i) * 4), 0x1C);
-    Call(kQuadDepth, {left, 0x43960000});
-    Call(kQuadDepth, {right, 0x43960000});
-    return self;
-}
 }  // namespace
 
 // this in esi, the item count in edi; owner and flags on the stack (ret 8)
@@ -801,11 +668,6 @@ DECOMP_FUNC(00331DC0) {
     ctx.esp += 4 + 8;
 }
 
-// this in esi, the count in eax; one stack argument (ret 4)
-DECOMP_FUNC(003147D0) {
-    ctx.eax = decomp::UIScreenMgr_Init(ctx.esi, ctx.eax, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
 #define MENU_CTOR(addr, call)                 \
     DECOMP_FUNC(addr) {                       \
         const uint32_t self = ctx.ecx;        \
@@ -833,12 +695,6 @@ DECOMP_FUNC(00331E90) {
 DECOMP_FUNC(0032A0E0) {
     ctx.eax = decomp::UIScrollBar_Construct(ctx.edi);
     decomp::ReturnCdecl(ctx);
-}
-
-// the manager on the stack (ret 4)
-DECOMP_FUNC(00336AD0) {
-    ctx.eax = decomp::FrontEndMenu_Construct(decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
 }
 
 // ---- from fe_dialogs.cpp ----
@@ -1056,40 +912,6 @@ struct Depth {
 }  // namespace
 uint32_t UIMenu_Draw(uint32_t menu, uint32_t eax);
 
-// a menu's update (the time on the stack): when its timer runs (flag bit 7, +0x32 not 0xff) the time is taken off it,
-// and once it is used up (0 or less) the menu's timer method (+0xc0) runs and the timer starts again (0x83ebf8, or
-// 0x83edd0 with flag bit 8); then every item updated (+0x10, the time). xmm0 and eax as the game's code leaves them
-uint32_t UIMenu_Update(uint32_t menu, uint32_t time, uint32_t eax) {
-    X86Context& ctx = *t_ctx;
-    Depth depth(8);
-    eax = uint32_t(at<uint8_t>(menu, 0x2A)) >> 7;
-    if ((eax & 1) && at<uint8_t>(menu, 0x32) != 0xFF) {
-        const float left = at<float>(menu, 0x1C) - std::bit_cast<float>(time);
-        ctx.xmm[0] = {};
-        ctx.xmm[0].f[0] = left;
-        ctx.xmm[1] = {};
-        at<float>(menu, 0x1C) = left;
-        if (left <= 0.0f) {
-            MethodEdx(menu, 0xC0, eax);
-            ctx.xmm[0] = {};
-            ctx.xmm[0].u[0] = title_global<uint32_t>(0x0083EBF8);
-            eax = uint32_t(at<uint16_t>(menu, 0x2A)) >> 8;
-            at<uint32_t>(menu, 0x1C) = title_global<uint32_t>(0x0083EBF8);
-            if (eax & 1) {
-                ctx.xmm[0].u[0] = title_global<uint32_t>(0x0083EDD0);
-                at<uint32_t>(menu, 0x1C) = title_global<uint32_t>(0x0083EDD0);
-            }
-        }
-    }
-    if (at<int16_t>(menu, 0x26) <= 0) return eax;
-    Depth more(4);
-    for (int32_t i = 0; i < at<int16_t>(menu, 0x26); i++) {
-        MethodEdx(at<uint32_t>(at<uint32_t>(menu, 4), uint32_t(i) * 4), 0x10, eax, {time});
-        eax = uint32_t(int32_t(at<int16_t>(menu, 0x26)));
-    }
-    return eax;
-}
-
 // the dialog drawn: its three buttons' layer (+0x58: 3 while a dialog is up at 0x95f8f8, else 4), then, when the
 // dialog manager's dialog (+0x1c) is shown (its alpha +0x40 at least 0x83eafc), its items. xmm0 that alpha
 uint32_t UIDialog_Draw(uint32_t dialog) {
@@ -1108,18 +930,6 @@ uint32_t UIDialog_Draw(uint32_t dialog) {
     return UIMenu_Draw(dialog, manager);
 }
 }  // namespace
-
-// the menu in ecx
-DECOMP_FUNC(00314C30) {
-    ctx.eax = decomp::UIMenu_Draw(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the menu in ecx, the time on the stack (ret 4)
-DECOMP_FUNC(00314BA0) {
-    ctx.eax = decomp::UIMenu_Update(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax);
-    ctx.esp += 4 + 4;
-}
 
 // the draws: the menu (or dialog) in ecx
 DECOMP_FUNC(0031F690) {
@@ -1256,7 +1066,6 @@ struct DrawStates {
     }
     ~DrawStates() { t_ctx->esp = saved; }
 };
-void SetDrawStates() { DrawStates states; }
 
 // the game's stack depth for the life of the scope (the calls made meanwhile run as deep as the game's own)
 struct Depth_fe_items {
@@ -1327,44 +1136,6 @@ void UIMenuItem_UpdateColor(uint32_t item) {
     VCall(element, 0x90, {first});
 }
 
-// DialogMgr_DrawBackground: a dialog's backdrop: over a game (0x95F8F8) its frame (+0x30) has +0x18 = -1 and only
-// its own picture (+0x10, alpha 1; +0x14 hidden) is drawn; else the picture hidden and either the two wide pictures
-// (+0x1c, +0x20; with +0x45) or the normal one (+0x14) shown and drawn; then the border (+0x18) and, while the top
-// screen of the dialog manager has items (+0x34), the title text (+0x24)
-void DialogMgr_DrawBackground(uint32_t dialog) {
-    Depth_fe_items pushed(t_ctx->esp - 4);  // under its push of ecx
-    SetDrawStates();
-    const uint32_t frame = at<uint32_t>(dialog, 0x30);
-    const uint32_t one = Bits(g(0x0083EB20));
-    if (title_global<uint32_t>(kInGame) != 0) {
-        at<uint32_t>(frame, 0x18) = 0xFFFFFFFF;
-        if (at<uint32_t>(dialog, 0x10) != 0) VCall(at<uint32_t>(dialog, 0x10), 0x7C, {0x3F800000});
-        if (at<uint32_t>(dialog, 0x14) != 0) VCall(at<uint32_t>(dialog, 0x14), 0x7C, {0});
-        VCall(at<uint32_t>(dialog, 0x10), 0x44);
-    } else {
-        at<uint32_t>(frame, 0x18) = 0;
-        const bool wide = at<uint8_t>(dialog, 0x45) != 0;
-        if (at<uint32_t>(dialog, 0x10) != 0) VCall(at<uint32_t>(dialog, 0x10), 0x7C, {0});
-        if (at<uint32_t>(dialog, 0x14) != 0) VCall(at<uint32_t>(dialog, 0x14), 0x7C, {wide ? 0u : one});
-        if (at<uint32_t>(dialog, 0x1C) != 0) VCall(at<uint32_t>(dialog, 0x1C), 0x7C, {wide ? one : 0u});
-        if (at<uint32_t>(dialog, 0x20) != 0) VCall(at<uint32_t>(dialog, 0x20), 0x7C, {wide ? one : 0u});
-        if (at<uint8_t>(dialog, 0x45) != 0) {
-            VCall(at<uint32_t>(dialog, 0x1C), 0x44);
-            VCall(at<uint32_t>(dialog, 0x20), 0x44);
-        } else {
-            VCall(at<uint32_t>(dialog, 0x14), 0x44);
-        }
-    }
-    VCall(at<uint32_t>(dialog, 0x18), 0x44);
-    Call(kFlush, {});
-    const uint32_t mgr = title_global<uint32_t>(kDialogMgr);
-    const uint32_t top = at<uint32_t>(at<uint32_t>(mgr, 4), at<uint32_t>(mgr, 0xC) != 0 ? 4 : 0);
-    if (at<int32_t>(top, 0x34) <= 0) return;
-    SetDrawStates();
-    VCall(at<uint32_t>(dialog, 0x24), 0x3C);
-    Call(kFlush, {});
-}
-
 // DialogMgr_Draw: the selected button (+4 by +0xc, none below 0) drawn (+0x28), then the dialog (+0x1c, the inlined
 // 0x314340): its backdrop; a normal dialog (+0x44 bit 2 clear) its body text (+0x2c) and its title (+0x28) when that
 // has a string; a scrolling one, clipped to 180,140..460,340, its title placed at 320 and the scroll (+0x3c) plus
@@ -1389,7 +1160,6 @@ void DialogMgr_Draw(uint32_t mgr) {
     Depth_fe_items frame(entry - 0xC);
     CallReg(&X86Context::esi, dialog, 0x003141C0, {});
     if (!((at<uint8_t>(dialog, 0x44) >> 2) & 1)) {
-        SetDrawStates();
         VCall(at<uint32_t>(dialog, 0x2C), 0x3C);
         if (HasText(at<uint32_t>(dialog, 0x28), tmp)) VCall(at<uint32_t>(dialog, 0x28), 0x3C);
         Call(kFlush, {});
@@ -1423,12 +1193,6 @@ void DialogMgr_Draw(uint32_t mgr) {
 // the item in ecx
 DECOMP_FUNC(0031FD80) {
     decomp::UIMenuItem_UpdateColor(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the dialog in esi
-DECOMP_FUNC(003141C0) {
-    decomp::DialogMgr_DrawBackground(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1801,48 +1565,6 @@ uint32_t TailJump(uint32_t fn, std::initializer_list<RegArg> regs) {
     return eax;
 }
 
-// the selection put back: the fallback (+0x24) when there is none; a selection whose item takes it is selected again
-// (+0x88 with the index, 0), else the menu's +0x34; +0x32 reset; then by the flags (+0x2a) bit 0 the menu's +0x8c with
-// the index, or bit 6 a jmp to its +0x1c. eax the last call's, or the caller's with the selection in ax
-uint32_t UIMenu_RestoreSelection(uint32_t menu, uint32_t eax) {
-    uint8_t flags;
-    {
-        Pushed esi(t_ctx->esi);
-        if (at<uint16_t>(menu, 0x22) == 0xFFFF) {
-            eax = (eax & 0xFFFF0000u) | at<uint16_t>(menu, 0x24);
-            at<uint16_t>(menu, 0x22) = uint16_t(eax);
-        }
-        eax = (eax & 0xFFFF0000u) | at<uint16_t>(menu, 0x22);
-        bool refused = true;
-        if (uint16_t(eax) != 0xFFFF) {
-            const uint32_t items = at<uint32_t>(menu, 4);
-            const uint32_t item = at<uint32_t>(items, uint32_t(int32_t(int16_t(eax))) * 4);
-            const uint32_t ivt = Vtable(item);
-            eax = CallRegs(at<uint32_t>(ivt, 0x24), {{kEcx, item}, {kEax, ivt}, {kEdx, items}, {kEsi, menu}}, {});
-            refused = (eax & 0xFF) != 0;
-        }
-        if (!refused) {
-            const uint32_t selected = uint32_t(int32_t(at<int16_t>(menu, 0x22)));
-            const uint32_t vt = Vtable(menu);
-            eax = CallRegs(at<uint32_t>(vt, 0x88), {{kEcx, menu}, {kEax, selected}, {kEdx, vt}, {kEsi, menu}},
-                           {selected, 0});
-        } else {
-            const uint32_t vt = Vtable(menu);
-            eax = CallRegs(at<uint32_t>(vt, 0x34), {{kEcx, menu}, {kEax, eax}, {kEdx, vt}, {kEsi, menu}}, {});
-        }
-        flags = at<uint8_t>(menu, 0x2A);
-        at<uint8_t>(menu, 0x32) = 0xFF;
-        if (flags & 1) {
-            const uint32_t selected = uint32_t(int32_t(at<int16_t>(menu, 0x22)));
-            const uint32_t vt = Vtable(menu);
-            return CallRegs(at<uint32_t>(vt, 0x8C), {{kEcx, menu}, {kEax, vt}, {kEsi, menu}}, {selected});
-        }
-        if (!((flags >> 6) & 1)) return eax;
-    }
-    const uint32_t vt = Vtable(menu);
-    return TailJump(at<uint32_t>(vt, 0x1C), {{kEcx, menu}, {kEax, vt}, {kEdx, uint32_t(flags >> 6)}});
-}
-
 // a chapter picture of a loading screen: its field, the chapter from which it is shown, whether the game's code reads
 // the chapter into eax before it and whether it calls through eax (else edx) holding the vtable
 struct ChapterPicture {
@@ -1903,24 +1625,6 @@ constexpr ChapterPicture kAfricaPictures[] = {{0x10C, 1, false, false}, {0x110, 
                                               {0x11C, 5, true, false}};
 }  // namespace
 }  // namespace
-
-DECOMP_FUNC(00314B20) {
-    ctx.eax = decomp::UIMenu_RestoreSelection(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the loading screens' missions shown: the first in eax, the color flag in bl, the menu in edi
-DECOMP_FUNC(00313120) {
-    ctx.eax = decomp::LoadMenu_ShowMissions(ctx.edi, int32_t(ctx.eax), uint8_t(ctx.ebx), 0x0098B810,
-                                            decomp::kSicilyPictures);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00313360) {
-    ctx.eax = decomp::LoadMenu_ShowMissions(ctx.edi, int32_t(ctx.eax), uint8_t(ctx.ebx), 0x0098B820,
-                                            decomp::kAfricaPictures);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from ui_menu.cpp ----
 // The front end's menus, dialogs and screen managers: their destructors, updates and small helpers, decompiled.
@@ -1989,25 +1693,8 @@ uint32_t Panel_FreeElements(uint32_t panel) {
     return CallRegs(kPtrVectorResize, {{&X86Context::esi, panel + 0xC}, {&X86Context::ebx, 0}}, {});
 }
 
-// a panel's elements deleted and both vectors' storage freed (+0xc, then +0); eax the last free's, or 0
-uint32_t Panel_Clear(uint32_t panel) {
-    Panel_FreeElements(panel);
-    uint32_t eax = at<uint32_t>(panel, 0xC);
-    if (eax) {
-        Call(kAlignedFree, {eax});
-        at<uint32_t>(panel, 0xC) = 0;
-    }
-    eax = at<uint32_t>(panel, 0);
-    if (eax) {
-        eax = Call(kAlignedFree, {eax});
-        at<uint32_t>(panel, 0) = 0;
-    }
-    return eax;
-}
-
 // a menu's panel (when it has one) cleared and freed, as the menus' destructors do it inline
 uint32_t Panel_Delete(uint32_t panel) {
-    Panel_Clear(panel);
     return Call(kFree, {panel});
 }
 
@@ -2038,16 +1725,6 @@ uint32_t UIMenu_DeletingDtor(uint32_t menu, uint32_t flags) {
     UIMenu_Dtor(menu);
     if (flags & 1) Call(kFree, {menu});
     return menu;
-}
-
-// a dialog: its two strings (+0x50, +0x4c) released, then a menu's destruction
-uint32_t UIDialog_DeletingDtor(uint32_t dialog, uint32_t flags) {
-    at<uint32_t>(dialog, 0) = 0x00829D48;
-    CallReg(&X86Context::ecx, dialog + 0x50, kStringRelease, {});
-    CallReg(&X86Context::ecx, dialog + 0x4C, kStringRelease, {});
-    UIMenu_Dtor(dialog);
-    if (flags & 1) Call(kFree, {dialog});
-    return dialog;
 }
 
 // a menu item: its sub-element (+0x10) deleted when it owns it (+0x17)
@@ -2098,57 +1775,7 @@ uint32_t UIScreenMgr_Dtor(uint32_t mgr) {
     return Call(kFree, {at<uint32_t>(mgr, 4)});
 }
 
-uint32_t UIScreenMgr_DeletingDtor(uint32_t mgr, uint32_t flags) {
-    UIScreenMgr_Dtor(mgr);
-    if (flags & 1) Call(kFree, {mgr});
-    return mgr;
-}
-
-// the in-game screens: a screen manager with its own vtable
-uint32_t InGameScreens_DeletingDtor(uint32_t mgr, uint32_t flags) {
-    at<uint32_t>(mgr, 0) = 0x008286CC;
-    UIScreenMgr_Dtor(mgr);
-    if (flags & 1) Call(kFree, {mgr});
-    return mgr;
-}
-
-// the root menu: its panel (+0x34) and its child (+0x38) deleted, then a menu's destruction; the menu in eax
-uint32_t UIRootMenu_Dtor(uint32_t menu) {
-    at<uint32_t>(menu, 0) = 0x00829280;
-    if (const uint32_t panel = at<uint32_t>(menu, 0x34)) Panel_Delete(panel);
-    if (const uint32_t child = at<uint32_t>(menu, 0x38)) Delete(child);
-    return UIMenu_Dtor(menu);
-}
-
-uint32_t UIRootMenu_DeletingDtor(uint32_t menu, uint32_t flags) {
-    UIRootMenu_Dtor(menu);
-    if (flags & 1) Call(kFree, {menu});
-    return menu;
-}
-
-// the title menu: its panel (+0x34) deleted, then a menu's destruction; the menu in eax
-uint32_t TitleMenu_Dtor(uint32_t menu) {
-    at<uint32_t>(menu, 0) = 0x008297F0;
-    if (const uint32_t panel = at<uint32_t>(menu, 0x34)) Panel_Delete(panel);
-    return UIMenu_Dtor(menu);
-}
-
-uint32_t TitleMenu_DeletingDtor(uint32_t menu, uint32_t flags) {
-    TitleMenu_Dtor(menu);
-    if (flags & 1) Call(kFree, {menu});
-    return menu;
-}
-
-// the main menu: its panel (+0x38) and its child (+0x34) deleted, then a menu's destruction; the menu in eax
-uint32_t MainMenu_Dtor(uint32_t menu) {
-    at<uint32_t>(menu, 0) = 0x00829B80;
-    if (const uint32_t panel = at<uint32_t>(menu, 0x38)) Panel_Delete(panel);
-    if (const uint32_t child = at<uint32_t>(menu, 0x34)) Delete(child);
-    return UIMenu_Dtor(menu);
-}
-
 uint32_t MainMenu_DeletingDtor(uint32_t menu, uint32_t flags) {
-    MainMenu_Dtor(menu);
     if (flags & 1) Call(kFree, {menu});
     return menu;
 }
@@ -2195,21 +1822,6 @@ uint32_t DialogMgr_DeletingDtor(uint32_t mgr, uint32_t flags, uint32_t eax) {
     DialogMgr_Dtor(mgr, eax);
     if (flags & 1) Call(kFree, {mgr});
     return mgr;
-}
-
-// the dialog manager's current dialog (+4, the second while +0xc is set): its default button (+0x22) set and its
-// layout marked dirty (+0x5a); the manager in eax; returns the dialog
-uint32_t UI_DialogSetDefaultButton(uint32_t mgr, uint16_t button) {
-    const uint32_t dialog = at<uint32_t>(at<uint32_t>(mgr, 4), at<uint32_t>(mgr, 0xC) != 0 ? 4 : 0);
-    at<uint16_t>(dialog, 0x22) = button;
-    at<uint8_t>(dialog, 0x5A) = 1;
-    return dialog;
-}
-
-// the current dialog's buttons laid out (Dialog_LayoutButtons: the flag in al, the dialog in edi); the manager in eax
-uint32_t UI_DialogLayoutButtons(uint32_t mgr, uint8_t flag) {
-    const uint32_t dialog = at<uint32_t>(at<uint32_t>(mgr, 4), at<uint32_t>(mgr, 0xC) != 0 ? 4 : 0);
-    return CallRegs(kLayoutButtons, {{&X86Context::eax, (mgr & ~0xFFu) | flag}, {&X86Context::edi, dialog}}, {});
 }
 
 // a menu's selected item (+0x22) accepted: when the item does not take it itself (its vtable +0x24 returns 0), the
@@ -2264,30 +1876,6 @@ uint32_t UIScreenMgr_Update(uint32_t mgr, uint32_t arg) {
             eax = VCallEax(screen, 0x30, arg, {arg});
     }
     return VCallEax(mgr, 0x14, eax);
-}
-
-// the manager's layout (vtable +0x18), then each screen's (+0x1c); eax the count
-uint32_t UIScreenMgr_LayoutAll(uint32_t mgr) {
-    VCallEax(mgr, 0x18, at<uint32_t>(mgr, 0));
-    for (int32_t i = 0; i < at<int32_t>(mgr, 0x14); i++)
-        VCallEax(at<uint32_t>(at<uint32_t>(mgr, 4), uint32_t(i) * 4), 0x1C, uint32_t(at<int32_t>(mgr, 0x14)));
-    return uint32_t(at<int32_t>(mgr, 0x14));
-}
-
-// the stick's UI directions (bits 4 to 32) read into the manager's held bits (+0x18, a short); eax the last read's,
-// or the last bit's mask
-uint32_t UIScreenMgr_ReadStickDirections(uint32_t mgr) {
-    uint32_t eax = 0;
-    for (uint32_t bit = 4; bit <= 0x20; bit <<= 1) {
-        eax = Call(kStickHeld, {bit});
-        if (eax & 0xFF) {
-            at<uint16_t>(mgr, 0x18) |= uint16_t(bit);
-        } else {
-            eax = ~bit;
-            at<uint16_t>(mgr, 0x18) &= uint16_t(eax);
-        }
-    }
-    return eax;
 }
 
 // a font table's entry for a name (eax) set to a font (esi): the font (+4, 4 bytes an entry) and whether it is
@@ -2428,11 +2016,6 @@ DECOMP_FUNC(00013690) {
     ctx.esp += 4 + 4;
 }
 
-DECOMP_FUNC(000122E0) {
-    ctx.eax = decomp::UIDialog_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
 DECOMP_FUNC(00011E70) {
     ctx.eax = decomp::UIMenuItem_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
@@ -2447,49 +2030,6 @@ DECOMP_FUNC(0032E5E0) {
 DECOMP_FUNC(000136C0) {
     ctx.eax = decomp::UIOptionItem_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
-}
-
-DECOMP_FUNC(00314790) {
-    ctx.eax = decomp::UIScreenMgr_Dtor(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00011F90) {
-    ctx.eax = decomp::UIScreenMgr_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
-DECOMP_FUNC(000122B0) {
-    ctx.eax = decomp::InGameScreens_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
-// the menu in eax
-DECOMP_FUNC(00012140) {
-    ctx.eax = decomp::UIRootMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(000121B0) {
-    ctx.eax = decomp::UIRootMenu_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
-// the menu in eax
-DECOMP_FUNC(00012220) {
-    ctx.eax = decomp::TitleMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00012290) {
-    ctx.eax = decomp::TitleMenu_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
-// the menu in eax
-DECOMP_FUNC(00012520) {
-    ctx.eax = decomp::MainMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
 }
 
 DECOMP_FUNC(00012590) {
@@ -2523,18 +2063,6 @@ DECOMP_FUNC(000137A0) {
     ctx.esp += 4 + 4;
 }
 
-// the manager in eax, the button on the stack (ret 4)
-DECOMP_FUNC(00012370) {
-    ctx.eax = decomp::UI_DialogSetDefaultButton(ctx.eax, uint16_t(decomp::Arg(ctx, 0)));
-    ctx.esp += 4 + 4;
-}
-
-// the manager in eax, the flag on the stack (ret 4)
-DECOMP_FUNC(00012390) {
-    ctx.eax = decomp::UI_DialogLayoutButtons(ctx.eax, uint8_t(decomp::Arg(ctx, 0)));
-    ctx.esp += 4 + 4;
-}
-
 // the menu in ecx, one unused stack argument (ret 4)
 DECOMP_FUNC(0030EF20) {
     ctx.eax = decomp::UIMenu_OnAccept(ctx.ecx, ctx.eax);
@@ -2558,25 +2086,9 @@ DECOMP_FUNC(0030EFD0) {
     ctx.esp += 4 + 4;
 }
 
-// the manager in ecx, the argument on the stack (ret 4)
-DECOMP_FUNC(0030EEA0) {
-    ctx.eax = decomp::UIScreenMgr_Update(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
 DECOMP_FUNC(00313CE0) {
     ctx.eax = decomp::UIScreenMgr_Update(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
-}
-
-DECOMP_FUNC(0030EED0) {
-    ctx.eax = decomp::UIScreenMgr_LayoutAll(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00314750) {
-    ctx.eax = decomp::UIScreenMgr_ReadStickDirections(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
 }
 
 // the table in edi, the name in eax, the font in esi

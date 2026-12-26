@@ -167,12 +167,6 @@ DECOMP_FUNC(00335730) {
     decomp::ReturnCdecl(ctx);
 }
 
-// its select method (vtable entry): the menu in ecx, the item on the stack (ret 4)
-DECOMP_FUNC(00012FF0) {
-    ctx.eax = decomp::CallRegs(0x00335730, {{&X86Context::ecx, ctx.ecx}, {&X86Context::eax, decomp::Arg(ctx, 0)}}, {});
-    ctx.esp += 4 + 4;
-}
-
 // ---- from fe_draw.cpp ----
 // The front end's menus drawn and updated: the menu's items (all, or a scrolling window of them), a panel's pictures
 // and texts, the dialog, the background movie's frame and each screen's own draw (the loading screens, pause, the
@@ -818,9 +812,6 @@ uint32_t FrontEndMenu_Dtor(uint32_t menu, uint32_t vtable, uint32_t panel_offset
 }
 }  // namespace
 
-// panel +0x34, child +0x38
-uint32_t BonusMaterialsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0082A708, 0x34, false, {{0x38, false}}); }
-
 // panel +0x34 (cleared), child +0x38 (cleared), child +0x44 (cleared)
 uint32_t BonusWeaponsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828868, 0x34, true, {{0x38, true}, {0x44, true}}); }
 
@@ -833,11 +824,6 @@ uint32_t BonusVehiclesMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 
 // panel +0x34, child +0x38, child +0x6C, child +0x70
 uint32_t BonusCharactersMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00829728, 0x34, false, {{0x38, false}, {0x6C, false}, {0x70, false}}); }
 }  // namespace
-
-DECOMP_FUNC(00012F80) {
-    ctx.eax = decomp::BonusMaterialsMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 DECOMP_FUNC(00013050) {
     ctx.eax = decomp::BonusWeaponsMenu_Dtor(ctx.eax);
@@ -861,7 +847,6 @@ DECOMP_FUNC(00330CD0) {
 
 DECOMP_FUNC(00013020) {
     const uint32_t menu = ctx.ecx;
-    decomp::BonusMaterialsMenu_Dtor(menu);
     if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
     ctx.eax = menu;
     ctx.esp += 4 + 4;

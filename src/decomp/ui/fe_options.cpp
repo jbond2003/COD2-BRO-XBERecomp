@@ -405,58 +405,10 @@ uint32_t FrontEndMenu_Dtor(uint32_t menu, uint32_t vtable, uint32_t panel_offset
 }
 }  // namespace
 
-// panel +0x34, child +0x38
-uint32_t GameplayMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828930, 0x34, false, {{0x38, false}}); }
-
-// panel +0x34, child +0x38
-uint32_t ControllerConfigMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00829C48, 0x34, false, {{0x38, false}}); }
-
-// panel +0x34, child +0x38
-uint32_t ScreenMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828B88, 0x34, false, {{0x38, false}}); }
-
-// panel +0x34, child +0x38
-uint32_t OptionsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00829348, 0x34, false, {{0x38, false}}); }
-
-// panel +0x34
-uint32_t AdvancedOptionsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0082A388, 0x34, false, {}); }
 }  // namespace
-
-DECOMP_FUNC(00012640) {
-    ctx.eax = decomp::GameplayMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00012730) {
-    ctx.eax = decomp::ControllerConfigMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00012820) {
-    ctx.eax = decomp::ScreenMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00012A80) {
-    ctx.eax = decomp::OptionsMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00012C00) {
-    ctx.eax = decomp::AdvancedOptionsMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 DECOMP_FUNC(00012710) {
     const uint32_t menu = ctx.ecx;
-    decomp::GameplayMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
-}
-
-DECOMP_FUNC(00012800) {
-    const uint32_t menu = ctx.ecx;
-    decomp::ControllerConfigMenu_Dtor(menu);
     if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
     ctx.eax = menu;
     ctx.esp += 4 + 4;
@@ -464,7 +416,6 @@ DECOMP_FUNC(00012800) {
 
 DECOMP_FUNC(00012930) {
     const uint32_t menu = ctx.ecx;
-    decomp::ScreenMenu_Dtor(menu);
     if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
     ctx.eax = menu;
     ctx.esp += 4 + 4;
@@ -472,15 +423,6 @@ DECOMP_FUNC(00012930) {
 
 DECOMP_FUNC(00012B60) {
     const uint32_t menu = ctx.ecx;
-    decomp::OptionsMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
-}
-
-DECOMP_FUNC(00012C80) {
-    const uint32_t menu = ctx.ecx;
-    decomp::AdvancedOptionsMenu_Dtor(menu);
     if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
     ctx.eax = menu;
     ctx.esp += 4 + 4;
@@ -516,55 +458,6 @@ uint32_t Method_fe_options(uint32_t object, uint32_t slot, std::initializer_list
     return CallRegs(at<uint32_t>(vtable, slot), {{kEcx, object}, {vt_reg, vtable}}, args);
 }
 
-// the background movie ("Propgnda") opened once, full screen (0x95f91a its flag); eax as the game's code leaves it
-uint32_t OpenBackgroundMovie(uint32_t eax) {
-    eax = WithAl(eax, title_global<uint8_t>(0x0095F91A));
-    if (eax & 0xFF) return eax;
-    eax = Call(kMovieOpen, {0x0082CACC});
-    if ((eax & 0xFF) == 0) return eax;
-    eax = title_global<uint32_t>(0x0095F458);
-    eax = Call(kSetQuadRect, {eax, 0, 0, 0x44200000, 0x43F00000});
-    title_global<uint8_t>(0x0095F91A) = 1;
-    return eax;
-}
-
-// an option's on or off text shown (the label's +0x6c), the vtable in edx and the text in eax
-uint32_t ShowOnOff(uint32_t label, uint8_t on) {
-    const uint32_t text = on ? kOn : kOff;
-    const uint32_t vtable = at<uint32_t>(label, 0);
-    return CallRegs(at<uint32_t>(vtable, 0x6C), {{kEcx, label}, {kEdx, vtable}, {kEax, text}}, {text});
-}
-
-// OptionsMenu_RestoreSelection: the selection restored, the remembered row (+0x3c) selected again (+0x88), the
-// background movie opened
-uint32_t OptionsMenu_RestoreSelection(uint32_t menu) {
-    uint32_t eax;
-    {
-        Depth_fe_options d(4);  // push esi
-        CallRegs(kRestoreSelection, {{kEcx, menu}, {kEsi, menu}}, {});
-        eax = Method_fe_options(menu, 0x88, {at<uint32_t>(menu, 0x3C), 1}, kEax);
-    }
-    return OpenBackgroundMovie(eax);
-}
-
-// GameplayMenu_RestoreSelection: the selection restored, the background movie opened, the five gameplay switches
-// copied from the settings (+0x7c..+0x80) and shown on or off (the first one only in language 0), the labels coloured
-uint32_t GameplayMenu_RestoreSelection(uint32_t menu) {
-    Depth_fe_options d(12);  // push ebx, esi, edi
-    uint32_t eax = CallRegs(kRestoreSelection, {{kEcx, menu}, {kEbx, menu}}, {});
-    OpenBackgroundMovie(eax);
-    at<uint8_t>(menu, 0x7C) = title_global<uint8_t>(0x008DCE68);
-    at<uint8_t>(menu, 0x7E) = title_global<uint8_t>(0x008DCE6A);
-    at<uint8_t>(menu, 0x7D) = title_global<uint8_t>(0x008DCE69);
-    at<uint8_t>(menu, 0x7F) = title_global<uint32_t>(0x008DCE6C) != 0;
-    at<uint8_t>(menu, 0x80) = title_global<uint8_t>(0x008DCE70);
-    for (uint32_t i = 0; i < 5; i++) {
-        if (title_global<uint32_t>(0x0095F5DC) != 0 && i == 0) continue;
-        ShowOnOff(at<uint32_t>(menu, 0x3C + i * 4), at<uint8_t>(menu, 0x7C + i));
-    }
-    return CallRegs(0x0030E390, {{kEbx, menu}}, {});
-}
-
 // AdvancedOptionsMenu_ResumeGame: the advanced settings applied (0x331340), the pause flag 0x95f919 cleared, the
 // bindings rebuilt (0x2b6ba0 with the table 0x95f4c4 in eax), the config written, the subtitle setting taken from
 // the profile
@@ -581,17 +474,6 @@ uint32_t AdvancedOptionsMenu_ResumeGame(uint32_t menu) {
 }
 }  // namespace
 }  // namespace
-
-// the menu in ecx
-DECOMP_FUNC(00339110) {
-    ctx.eax = decomp::OptionsMenu_RestoreSelection(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00339050) {
-    ctx.eax = decomp::GameplayMenu_RestoreSelection(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
 
 // the menu in ecx, one stack argument not read (ret 4)
 DECOMP_FUNC(00331590) {
@@ -681,56 +563,8 @@ uint32_t SetTextEdx(uint32_t o, uint32_t text, uint32_t menu) {
     return CallRegs(Slot(o, 0x6C), {{kEcx, o}, {kEax, text}, {kEdx, Vtable(o)}, {kEsi, menu}}, {text});
 }
 
-// the first items' value (their +0x84 into a word on the stack) shown on labels (+0x90): item 0, 1 and 4 onto the
-// controller screen's labels +0x3c, +0x40 and +0x44 (the menu in esi)
-uint32_t ControllerConfigMenu_UpdateLabelColors(uint32_t menu) {
-    X86Context& c = *t_ctx;
-    Pushed slot(c.ecx);
-    static constexpr uint32_t kPairs[3][2] = {{0, 0x3C}, {1, 0x40}, {4, 0x44}};
-    uint32_t eax = 0;
-    for (const auto& p : kPairs) {
-        const uint32_t item = at<uint32_t>(at<uint32_t>(menu, 4), p[0] * 4);
-        eax = CallRegs(Slot(item, 0x84), {{kEcx, item}, {kEax, c.esp}, {kEdx, Vtable(item)}, {kEsi, menu}}, {c.esp});
-        const uint32_t value = at<uint32_t>(eax, 0), label = at<uint32_t>(menu, p[1]);
-        eax = CallRegs(Slot(label, 0x90), {{kEcx, label}, {kEax, value}, {kEdx, Vtable(label)}, {kEsi, menu}},
-                       {value});
-    }
-    return eax;
-}
-
-// a controller option's on or off text (0x82c550 on, 0x82c540 off) by its flag, on its label, then the labels'
-// colors (the menu in eax)
-uint32_t ControllerConfigMenu_UpdateOptionText(uint32_t menu, uint32_t flag, uint32_t label) {
-    Pushed esi(t_ctx->esi);
-    const uint32_t text = at<uint8_t>(menu, flag) ? 0x0082C550u : 0x0082C540u;
-    const uint32_t eax = SetTextEdx(at<uint32_t>(menu, label), text, menu);
-    return CallRegs(0x0030E080, {{kEax, eax}, {kEsi, menu}}, {});
-}
 }  // namespace
 }  // namespace
-
-DECOMP_FUNC(00313610) {
-    ctx.eax = decomp::LoadMenu_ShowMissions(ctx.edi, int32_t(ctx.eax), uint8_t(ctx.ebx), 0x0098B830,
-                                            decomp::kLoadingPictures);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the menu in esi
-DECOMP_FUNC(0030E080) {
-    ctx.eax = decomp::ControllerConfigMenu_UpdateLabelColors(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the vibration (+0xcd on +0x40) and invert aim (+0xcc on +0x3c) texts: the menu in eax
-DECOMP_FUNC(0030E2F0) {
-    ctx.eax = decomp::ControllerConfigMenu_UpdateOptionText(ctx.eax, 0xCD, 0x40);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0030E320) {
-    ctx.eax = decomp::ControllerConfigMenu_UpdateOptionText(ctx.eax, 0xCC, 0x3C);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from a1_r26.cpp ----
 // Agent 1, round 26: small front end functions (0x30BE60-0x338960): menu and dialog callbacks, save and profile

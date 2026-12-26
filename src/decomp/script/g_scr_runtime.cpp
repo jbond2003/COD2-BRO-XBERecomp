@@ -47,183 +47,7 @@ constexpr uint32_t kEventDone = 0x001FDDA0;  // the event (edi) marked failed (+
 constexpr uint32_t kMapHas = 0x00013DF0;     // a hash map (edx) holds the key (by address; ret 4): al
 }  // namespace
 
-// AnimScript_StartEvent: the anim script event (eax; +8 the entity's handle, +0xc the anim, +0x14 the parameter
-// definition) started. With no entity behind the handle the event is done (failed) at once. The entity's anim map
-// (+0x230) must hold the name hash 0x98bcfc (0x83ce88), else nothing happens; when it also holds 0x98bd04
-// (0x832b28) or 0x98bd00 (0x83ce54) the event is done and rebuilt (AnimScript_BuildEvent). Then a parameter set
-// (0x8376b8) on the stack gets the anim as parameter 2 and is resolved; for each choice, its parameter 1 (an anim
-// name) found in the map gives a waiter (0x20 bytes, 0x2028a0) for the entity named by its parameter 0 (import
-// +0x84, field 0x98a4d4), appended to the list at 0x8feba8. The three name hashes are made once (bits of 0x98bd08).
-// The frame is the game's own (0x6fc bytes, esi, edi, ebx, ebp saved), every call is made at the game's esp with its
-// return address and the registers the game's code has there
-void AnimScript_StartEvent(uint32_t event) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp, esi0 = ctx.esi, edi0 = ctx.edi, ebx0 = ctx.ebx, ebp0 = ctx.ebp;
-    kernel::W32(entry - 0x700, esi0);
-    kernel::W32(entry - 0x704, edi0);
-    auto restore = [&]() {
-        ctx.esp = entry;
-        ctx.esi = esi0, ctx.edi = edi0, ctx.ebx = ebx0, ctx.ebp = ebp0;
-    };
-    ctx.edi = event;
-    const uint32_t handle = at<uint32_t>(event, 8), slot = handle & 0xFFF;
-    ctx.ecx = handle;
-    ctx.eax = slot;
-    uint32_t ent = 0;
-    if (slot < 0x540) {
-        ctx.edx = title_global<uint32_t>(0x0097A96C + slot * 8);
-        ctx.ecx = handle >> 12;
-        if (ctx.ecx == ctx.edx) {
-            ent = title_global<uint32_t>(0x0097A968 + slot * 8);
-            ctx.eax = ent;
-            ctx.esi = 0;
-        }
-    }
-    if (ent == 0) {
-        CallAt_anim_script(entry - 0x704, 0x002032BB, kEventDone, {});
-        return restore();
-    }
-    kernel::W32(entry - 0x708, ebx0);
-    kernel::W32(entry - 0x70C, ebp0);
-    const uint32_t frame = entry - 0x70C, key = entry - 0x6FC, index = key, cursor = entry - 0x6F8;
-    const uint32_t str = entry - 0x6F4, map_slot = entry - 0x6F0, name = entry - 0x6EC;
-    const uint32_t out = entry - 0x66C, set = entry - 0x460;
-    uint32_t made = title_global<uint32_t>(0x0098BD08);
-    ctx.ebx = made;
-    const uint32_t map = at<uint32_t>(ent, 0x230);
-    ctx.ebp = map;
-    kernel::W32(map_slot, map);
-    // the name hashes, made once
-    auto once = [&](uint32_t bit, uint32_t text, uint32_t global, uint32_t ret) {
-        if (made & bit) return;
-        made |= bit;
-        ctx.ebx = made;
-        ctx.edx = text;
-        title_global<uint32_t>(0x0098BD08) = made;
-        title_global<uint32_t>(global) = CallAt_anim_script(frame, ret, kHash, {});
-    };
-    once(1, 0x00832B28, 0x0098BD04, 0x002032EE);
-    once(2, 0x0083CE54, 0x0098BD00, 0x0020330B);
-    once(4, 0x0083CE88, 0x0098BCFC, 0x00203328);
-    if (map == 0) {
-        return restore();
-    }
-    // the map holds the hash (stored in the key slot)
-    auto has = [&](uint32_t global, uint32_t ret) {
-        kernel::W32(key, title_global<uint32_t>(global));
-        return uint8_t(CallAt_anim_script(frame, ret, kMapHas, {key}, {{&X86Context::edx, map}})) != 0;
-    };
-    ctx.eax = title_global<uint32_t>(0x0098BCFC);
-    ctx.ecx = key;
-    if (!has(0x0098BCFC, 0x0020334A)) {
-        return restore();
-    }
-    ctx.eax = key;
-    bool again = has(0x0098BD04, 0x00203368);
-    if (!again) {
-        ctx.ecx = title_global<uint32_t>(0x0098BD00);
-        again = has(0x0098BD00, 0x00203382);
-    }
-    if (again) {
-        CallAt_anim_script(frame, 0x0020338B, kEventDone, {});
-        CallAt_anim_script(frame, 0x00203391, 0x00200450, {event});  // AnimScript_BuildEvent
-    }
-    // the parameter set: the anim as parameter 2, resolved into two choice lists
-    at<uint32_t>(set, 4) = at<uint32_t>(event, 0x14);
-    at<uint32_t>(out, 0) = 0;      // list 0 count
-    at<uint32_t>(out, 0x104) = 0;  // list 1 count
-    at<uint32_t>(out, 0x208) = 0;  // the best priority
-    at<uint32_t>(set, 0) = 0x008376B8;
-    CallAt_anim_script(frame, 0x002033C7, 0x00023690, {}, {{&X86Context::eax, set + 8}});  // ParamList_Init
-    const uint32_t anim = at<uint32_t>(event, 0x0C);
-    at<uint8_t>(set, 0x258) = 0;
-    at<uint32_t>(set, 0x45C) = 0;
-    CallAt_anim_script(frame, 0x002033E6, 0x001EED80, {name, anim, 0x7F}, {{&X86Context::ecx, anim}, {&X86Context::edx, name}});
-    at<uint8_t>(name, 0x7F) = 0;
-    CallAt_anim_script(frame, 0x00203406, 0x00024630, {2, name, 1}, {{&X86Context::eax, name}, {&X86Context::edx, set}});
-    const uint32_t vtable = at<uint32_t>(set, 0);
-    CallAt_anim_script(frame, 0x0020341F, at<uint32_t>(vtable, 4), {out}, {{&X86Context::ecx, set}, {&X86Context::edx, vtable}});
-    kernel::W32(index, 0);
-    if (at<int32_t>(out, 0) <= 0) {
-        return restore();
-    }
-    ctx.eax = out + 0x108;
-    kernel::W32(cursor, out + 0x108);  // list 1
-    do {
-        const uint32_t choice = at<uint32_t>(kernel::R32(cursor), 0);
-        ctx.ecx = kernel::R32(cursor);
-        ctx.edi = choice;
-        ctx.ebx = 1;
-        const uint32_t p = CallAt_anim_script(frame, 0x00203450, kGetValue, {});
-        const uint32_t anim_name = p ? at<uint32_t>(p, 0) : 0;
-        ctx.ebp = anim_name;
-        ctx.edx = anim_name;
-        const uint32_t hash = CallAt_anim_script(frame, 0x00203461, kHash, {});
-        // the map's entries (+0x10, up to the end at +0x14), each tested only while it has a next one
-        const uint32_t end = kernel::R32(map_slot) + 0x14;
-        uint32_t node = at<uint32_t>(kernel::R32(map_slot), 0x10);
-        uint32_t next = node ? at<uint32_t>(node, 0) : 0;
-        ctx.esi = end;
-        bool found = false;
-        if (node != end && next != 0) {
-            for (;;) {
-                if (at<uint32_t>(node, 8) == hash) {
-                    found = true;
-                    break;
-                }
-                node = next;
-                next = at<uint32_t>(next, 0);
-                if (next == 0) break;
-            }
-        }
-        ctx.ecx = next;
-        ctx.edx = node;
-        if (found) {
-            ctx.ebx = 0;
-            const uint32_t q = CallAt_anim_script(frame, 0x0020349E, kGetValue, {});
-            const uint32_t target = q ? at<uint32_t>(q, 0) : 0;
-            CallAt_anim_script(frame, 0x002034B2, kStrCtor, {target}, {{&X86Context::eax, target}, {&X86Context::ecx, str}});
-            const uint32_t field = title_global<uint32_t>(0x0098A4D4);
-            const uint32_t who = CallAt_anim_script(frame, 0x002034D0, Import(0x84), {str, field, 0, 0, 0},
-                                        {{&X86Context::eax, str},
-                                         {&X86Context::ecx, title_global<uint32_t>(0x0095F49C)},
-                                         {&X86Context::edx, field}});
-            ctx.esi = who;
-            CallAt_anim_script(frame, 0x002034DE, kStrRelease, {}, {{&X86Context::ecx, str}});
-            uint32_t waiter = CallAt_anim_script(frame, 0x002034E5, 0x00042C10, {0x20});
-            if (waiter != 0) {
-                waiter = CallAt_anim_script(frame, 0x002034F6, 0x002028A0, {who},
-                                {{&X86Context::ecx, anim_name}, {&X86Context::edi, waiter}});
-            }
-            at<uint32_t>(waiter, 0) = 0x008FEBA8;
-            const uint32_t tail = title_global<uint32_t>(0x008FEBAC);
-            at<uint32_t>(waiter, 4) = tail;
-            at<uint32_t>(tail, 0) = waiter;
-            title_global<uint32_t>(0x008FEBAC) = waiter;
-            title_global<uint32_t>(0x008FEBA0) = title_global<uint32_t>(0x008FEBA0) + 1;
-            ctx.eax = waiter;
-            ctx.ecx = tail;
-            ctx.edx = tail;
-        }
-        const uint32_t i = kernel::R32(index) + 1;
-        const uint32_t c = kernel::R32(cursor) + 4;
-        const uint32_t count = at<uint32_t>(out, 0);
-        kernel::W32(index, i);
-        kernel::W32(cursor, c);
-        ctx.eax = i;
-        ctx.edx = c;
-        ctx.ecx = count;
-        if (int32_t(i) >= int32_t(count)) break;
-    } while (true);
-    restore();
-}
 }  // namespace
-
-// the event in eax
-DECOMP_FUNC(00203280) {
-    decomp::AnimScript_StartEvent(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from cg_com_small3.cpp ----
 // Small client game, view, rumble, cvar, string and common helpers, decompiled from drafts of tools/decomp/draft.py and checked against the original with made-up cases
@@ -240,40 +64,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// Scr_LinkEntityWaitList (002980F0): (list in EAX, entity in ECX): a new entity wait list for the entity, appended
-// to the global list; returns it.
-void Scr_LinkEntityWaitList(X86Context& c) {
-    W32(c.eax, 0x0u);
-    W32(c.eax + 0x4u, 0x0u);
-    c.edx = R32(c.ecx + 0x224u);
-    W32(c.eax + 0x8u, c.edx);
-    W32(c.eax + 0x14u, 0x0u);
-    W32(c.eax + 0xCu, 0x0u);
-    c.ecx = c.eax + 0x14u;
-    W32(c.eax + 0x10u, c.ecx);
-    c.edx = c.eax + 0x10u;
-    W32(c.eax + 0x18u, c.edx);
-    W32(c.eax + 0x24u, 0x0u);
-    W32(c.eax + 0x1Cu, 0x0u);
-    c.ecx = c.eax + 0x24u;
-    W32(c.eax + 0x20u, c.ecx);
-    c.edx = c.eax + 0x20u;
-    W32(c.eax + 0x28u, c.edx);
-    W32(c.eax, 0x8DDA90u);
-    c.ecx = R32(0x8DDA94u);
-    W32(c.eax + 0x4u, c.ecx);
-    c.edx = R32(0x8DDA94u);
-    W32(c.edx, c.eax);
-    c.ecx = R32(0x8DDA88u);
-    c.ecx = c.ecx + 1u;
-    W32(0x8DDA94u, c.eax);
-    W32(0x8DDA88u, c.ecx);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002980F0) { decomp::Scr_LinkEntityWaitList(ctx); }
-
 // ---- from eng_small.cpp ----
 // Small engine functions: the renderer's (ngl) materials, textures, fonts, vertex buffers and render lists, the
 // animation library's (NAL) small methods, memory pools, and other helpers of the engine below the game.
@@ -492,24 +284,10 @@ loc_002B6C7D:
     return Ret(c, 0x4);
 }
 
-// Scr_FreeTempString (002B80D0): the script string at 0x965CE8 released when it is set and not empty
-void Scr_FreeTempString(X86Context& c) {
-    c.eax = R32(0x965CE8u);
-    if (c.eax == 0) goto loc_002B80ED;
-    c.eax = c.eax + 0x6u;
-    if (c.eax == 0) goto loc_002B80ED;
-    if (uint32_t(R8(c.eax)) == 0x0u) goto loc_002B80ED;
-    c.ecx = 0x965CE8u;
-    return Jump(c, 0x0011D660);
-loc_002B80ED:
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002B6C20) { decomp::Scr_GetEntityByHandle(ctx); }
 DECOMP_FUNC(002B6C50) { decomp::Scr_GetEntityByHandle2(ctx); }
-DECOMP_FUNC(002B80D0) { decomp::Scr_FreeTempString(ctx); }
-
 // ---- from g_loop_small4.cpp ----
 // Small actor, ragdoll, renderer, game entity, path node, localisation and module helpers with loops or calls through tables in 0x200000-0x2F3FFF, decompiled from drafts of tools/decomp/draft.py.
 // Checked against the original with made-up cases (tools/decomp/tests/g_loop_small4.h) and in play.
@@ -715,19 +493,6 @@ uint32_t Method(uint32_t fn, uint32_t self, std::initializer_list<uint32_t> args
     return CallReg(&X86Context::ecx, self, fn, args);
 }
 
-// a notify record (0x14 bytes: {next, prev, notify, entity number, value}) from its heap, or 0
-uint32_t NewNotify(uint32_t notify, uint32_t number, uint32_t value) {
-    const uint32_t record = Method(kHeapAlloc, title_global<uint32_t>(kNotifyPool), {0x14, 0});
-    if (record != 0) {
-        at<uint32_t>(record, 0) = 0;
-        at<uint32_t>(record, 4) = 0;
-        at<uint32_t>(record, 8) = notify;
-        at<uint32_t>(record, 0x0C) = number;
-        at<uint32_t>(record, 0x10) = value;
-    }
-    return record;
-}
-
 // a record at the end of the queued notifies (a 0 record is linked as the game does); returns the new count
 uint32_t LinkNotify(uint32_t record) {
     at<uint32_t>(record, 0) = kNotifyList;
@@ -755,32 +520,6 @@ uint32_t HandleThread(uint32_t handle) {
     return title_global<uint32_t>(kThreadSlots + slot * 8);
 }
 }  // namespace
-
-// *out = the key hash of name; returns out
-uint32_t Scr_HashName(uint32_t out, uint32_t name) {
-    const uint32_t hash = Hash(name);
-    at<uint32_t>(out, 0) = hash;
-    return out;
-}
-
-// *out = the key hash of a script string's text ({rep}, its text at rep + 6; a null rep hashes no name); returns out
-uint32_t Scr_HashScriptString(uint32_t out, uint32_t string) {
-    const uint32_t rep = at<uint32_t>(string, 0);
-    const uint32_t hash = Hash(rep != 0 ? rep + 6 : 0);
-    at<uint32_t>(out, 0) = hash;
-    return out;
-}
-
-// count pointers of script memory (4-aligned), each zeroed
-uint32_t Scr_AllocPtrArray(uint32_t count) {
-    const uint32_t size = count << 2;
-    const uint32_t array = Call(0x002FB3D0, {size, 4});
-    const uint32_t end = array + size;
-    for (uint32_t p = array; p != end; p += 4) {
-        if (p != 0) at<uint32_t>(p, 0) = 0;
-    }
-    return array;
-}
 
 // whether a script thread is running: in al, eax's upper bits those of the running thread
 uint32_t Scr_InThread() {
@@ -831,35 +570,6 @@ uint32_t Scr_Free(uint32_t block) {
     return Method(0x00042E30, title_global<uint32_t>(kLargeHeap), {block});
 }
 
-// queues a notify {next, prev, a1 at +0xc, a2 at +8, a value {kind, 0, 0, a3}} at the end of the list, no handler
-// run; returns the new count (a failed allocation leaves a 0 as the game does)
-uint32_t Scr_QueueNotifyValue(uint32_t kind, uint32_t a1, uint32_t a2, uint32_t a3) {
-    uint32_t record = Method(kHeapAlloc, title_global<uint32_t>(kNotifyPool), {0x14, 0});
-    if (record != 0) {
-        uint32_t value = Method(kHeapAlloc, title_global<uint32_t>(kValuePool), {0x10, 0});
-        if (value != 0) {
-            at<uint32_t>(value, 4) = 0;
-            at<uint32_t>(value, 8) = 0;
-            at<uint32_t>(value, 0) = kind;
-            at<uint32_t>(value, 0x0C) = a3;
-        }
-        at<uint32_t>(record, 0) = 0;
-        at<uint32_t>(record, 4) = 0;
-        at<uint32_t>(record, 8) = a2;
-        at<uint32_t>(record, 0x0C) = a1;
-        at<uint32_t>(record, 0x10) = value;
-    }
-    return LinkNotify(record);
-}
-
-// Scr_Notify: queues the notify for the entity (its number +0x224, no value) and runs its script object's handlers.
-// eax the handlers' result, or the record (0 when its allocation failed) without them
-uint32_t Scr_Notify(uint32_t ent, uint32_t notify) {
-    const uint32_t record = NewNotify(notify, at<uint32_t>(ent, 0x224), 0);
-    LinkNotify(record);
-    return RunHandlers(ent, notify, 0, record);
-}
-
 // sends the entity's pending sound-done notify (+0x3c4, Scr_Notify) and makes notify the pending one (+0x3c8 cleared)
 void G_SetSoundDoneNotify(uint32_t ent, uint32_t notify) {
     X86Context& ctx = *t_ctx;
@@ -874,54 +584,6 @@ void G_SetSoundDoneNotify(uint32_t ent, uint32_t notify) {
     at<uint32_t>(ent, 0x3C4) = notify;
 }
 
-// Scr_Notify by entity handle: the record keeps the handle; the handlers run when the handle names a live entity.
-// eax as the game leaves it: the slot, the entity or the handlers' result
-uint32_t Scr_QueueNotify(uint32_t handle, uint32_t notify) {
-    const uint32_t record = Method(kHeapAlloc, title_global<uint32_t>(kNotifyPool), {0x14, 0});
-    if (record != 0) {
-        at<uint32_t>(record, 0) = 0;
-        at<uint32_t>(record, 4) = 0;
-        at<uint32_t>(record, 8) = notify;
-        at<uint32_t>(record, 0x0C) = handle;
-        at<uint32_t>(record, 0x10) = 0;
-    }
-    at<uint32_t>(record, 0) = kNotifyList;
-    const uint32_t last = title_global<uint32_t>(kNotifyList + 4);
-    at<uint32_t>(record, 4) = last;
-    at<uint32_t>(last, 0) = record;
-    title_global<uint32_t>(kNotifyList + 4) = record;
-    title_global<uint32_t>(kNotifyCount) += 1;
-    const uint32_t slot = handle & 0xFFF;
-    if (int32_t(slot) >= 0x540 || (handle >> 12) != title_global<uint32_t>(kHandleSlots + 4 + slot * 8)) return slot;
-    const uint32_t ent = title_global<uint32_t>(kHandleSlots + slot * 8);
-    if (ent == 0) return ent;
-    return RunHandlers(ent, notify, 0, ent);
-}
-
-// the running thread's handle (+0x14), given one from the handle pool (0x000147e0, eax the pool, ebx the slot it
-// fills) on first use; 0 when no thread runs. The pool call gets the game's frame.
-uint32_t Scr_GetCurrentThreadHandle() {
-    X86Context& ctx = *t_ctx;
-    const uint32_t thread = title_global<uint32_t>(kCurrentThread);
-    if (thread == 0) return 0;
-    if (at<uint32_t>(thread, 0x14) == 0) {
-        const uint32_t entry = ctx.esp;
-        ctx.esp -= 4;
-        title_global<uint32_t>(ctx.esp) = ctx.ecx;
-        const uint32_t slot = ctx.esp;
-        ctx.esp -= 4;
-        title_global<uint32_t>(ctx.esp) = ctx.esi;
-        ctx.esp -= 4;
-        title_global<uint32_t>(ctx.esp) = ctx.ebx;
-        const uint32_t handle = at<uint32_t>(CallRegs(0x000147E0, {{&X86Context::eax, 0x008DD208}, {&X86Context::ebx, slot}}, {}), 0);
-        ctx.esp = entry;
-        const uint32_t index = handle & 0xFF;
-        title_global<uint32_t>(kThreadSlots + index * 8) = thread;
-        at<uint32_t>(thread, 0x14) = handle;
-    }
-    return at<uint32_t>(thread, 0x14);
-}
-
 // the team mask of a team name (the script strings at 0x00984cd0, 0x00984cd4, 0x00984cd8 -> 2, 4, 8); anything else
 // goes to the game's break (0x00042460) and gives 0
 uint32_t Scr_TeamFromString(uint32_t name) {
@@ -932,32 +594,6 @@ uint32_t Scr_TeamFromString(uint32_t name) {
     return 0;
 }
 }  // namespace
-
-// out and the name on the stack; out in eax
-DECOMP_FUNC(0011D890) {
-    ctx.eax = decomp::Scr_HashName(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// out and the script string on the stack; out in eax
-DECOMP_FUNC(0011D8B0) {
-    ctx.eax = decomp::Scr_HashScriptString(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// Scr_EndOnString: the name's hash in place of the name (the second argument), then the game's jump to Scr_EndOn
-DECOMP_FUNC(0011D930) {
-    const uint32_t hash = decomp::Call(decomp::title_global<uint32_t>(decomp::kHashKeyNoCase), {decomp::Arg(ctx, 1)});
-    decomp::title_global<uint32_t>(ctx.esp + 8) = hash;
-    ctx.eax = hash;
-    x86_icall(ctx, mem::Base(), decomp::title_global<uint32_t>(decomp::kEndOn));
-}
-
-// the count and one more word on the stack (the function pops both); the array in eax
-DECOMP_FUNC(0011F660) {
-    ctx.eax = decomp::Scr_AllocPtrArray(decomp::Arg(ctx, 0));
-    ctx.esp += 12;
-}
 
 DECOMP_FUNC(002F62B0) {
     ctx.eax = decomp::Scr_InThread();
@@ -990,46 +626,15 @@ DECOMP_FUNC(002F5E10) {
     decomp::ReturnCdecl(ctx);
 }
 
-// Scr_QueueNotifyCallback26: a1, a2 and the value on the stack (kind 0x008317d8)
-DECOMP_FUNC(002FBD70) {
-    using decomp::Arg;
-    ctx.eax = decomp::Scr_QueueNotifyValue(0x008317D8, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
-    decomp::ReturnCdecl(ctx);
-}
-
-// Scr_QueueNotifyCallback29: the same with kind 0x008317ec
-DECOMP_FUNC(002FBC40) {
-    using decomp::Arg;
-    ctx.eax = decomp::Scr_QueueNotifyValue(0x008317EC, Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002FDBF0) {
-    ctx.eax = decomp::Scr_GetCurrentThreadHandle();
-    decomp::ReturnCdecl(ctx);
-}
-
 // the name (a script string) in esi; the mask in eax
 DECOMP_FUNC(002F5250) {
     ctx.eax = decomp::Scr_TeamFromString(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
 
-// the entity in esi, the notify on the stack (the function pops it)
-DECOMP_FUNC(002B75C0) {
-    ctx.eax = decomp::Scr_Notify(ctx.esi, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
-
 // the entity in eax, the new notify in ebx
 DECOMP_FUNC(002BE3E0) {
     decomp::G_SetSoundDoneNotify(ctx.eax, ctx.ebx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the handle and the notify on the stack
-DECOMP_FUNC(002FBE00) {
-    ctx.eax = decomp::Scr_QueueNotify(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2009,11 +1614,6 @@ void W32_scr_builtins(uint32_t a, uint32_t v) { kernel::W32(a, v); }
 float RF(uint32_t a) { return kernel::G<float>(a); }
 void WF(uint32_t a, float v) { kernel::G<float>(a) = v; }
 
-// movss xmm, m32 (the upper lanes cleared); xorps xmm, xmm; movaps
-void LoadSS_scr_builtins(X86Context& c, int x, uint32_t va) {
-    c.xmm[x].u[0] = R32_scr_builtins(va);
-    c.xmm[x].u[1] = c.xmm[x].u[2] = c.xmm[x].u[3] = 0;
-}
 void Zero(X86Context& c, int x) { c.xmm[x].u[0] = c.xmm[x].u[1] = c.xmm[x].u[2] = c.xmm[x].u[3] = 0; }
 
 constexpr uint32_t kEntityHandles = 0x0097A968;  // {entity, serial} pairs by handle & 0xfff (0x540 of them)
@@ -2031,22 +1631,11 @@ uint32_t EntityOfHandle(X86Context& c, uint32_t handle) {
     return c.eax;
 }
 
-// a tail call (the game's jmp): the callee runs on the caller's return address, as the game's does
-void Tail(uint32_t fn) {
-    X86Context& c = *t_ctx;
-    const uint32_t esp = c.esp;
-    {
-        X86GuestFp guest_fp(c);
-        x86_icall(c, kernel::g_base, fn);
-    }
-    c.esp = esp;
-}
 }  // namespace
 
 // ScrWait_TickTime (ecx the wait; one argument, popped): the time left (+0x14) less the frame time (0x8ddaa0); at or
 // below 0 the wait is done (+0x0c set) and 2 is returned, else 0
 void ScrWait_TickTime(X86Context& c) {
-    LoadSS_scr_builtins(c, 0, c.ecx + 0x14);
     c.xmm[0].f[0] = c.xmm[0].f[0] - RF(0x008DDAA0);
     Zero(c, 1);
     const float v = c.xmm[0].f[0];
@@ -2093,39 +1682,6 @@ void ScrWait_Construct(X86Context& c) {
     if (R32_scr_builtins(w + 0x20) == 0) W32_scr_builtins(w + 0x28, R32_scr_builtins(w + 0x28) | 4);
     if (R32_scr_builtins(w + 0x24) == 0) W32_scr_builtins(w + 0x28, R32_scr_builtins(w + 0x28) | 8);
     c.esp = esp0 + 4 + 0x18;
-}
-
-// ScrField_SetScaleSquared (object, -, the value's address): the value, raised to 0 and then to 0x83100c when below
-// them, in +0x18 and its square in +0x1c
-void ScrField_SetScaleSquared(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    c.eax = R32_scr_builtins(esp0 + 0x0C);
-    Zero(c, 0);
-    if (!(0.0f > RF(c.eax))) LoadSS_scr_builtins(c, 0, c.eax);
-    LoadSS_scr_builtins(c, 1, 0x0083100C);
-    if (c.xmm[1].f[0] > c.xmm[0].f[0]) c.xmm[0] = c.xmm[1];
-    c.eax = R32_scr_builtins(esp0 + 4);
-    c.xmm[1] = c.xmm[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    WF(c.eax + 0x18, c.xmm[0].f[0]);
-    WF(c.eax + 0x1C, c.xmm[1].f[0]);
-}
-
-// ScrField_SetFraction (object, offset, the value's address): the value clamped to 0..0x83eb20 (1) at object+offset
-void ScrField_SetFraction(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    c.edx = R32_scr_builtins(esp0 + 0x0C);
-    LoadSS_scr_builtins(c, 0, c.edx);
-    LoadSS_scr_builtins(c, 1, 0x0083EB20);
-    c.eax = R32_scr_builtins(esp0 + 4);
-    c.ecx = R32_scr_builtins(esp0 + 8);
-    if (c.xmm[0].f[0] > c.xmm[1].f[0]) {
-        c.xmm[0] = c.xmm[1];
-    } else {
-        Zero(c, 1);
-        if (0.0f > c.xmm[0].f[0]) c.xmm[0] = c.xmm[1];
-    }
-    WF(c.eax + c.ecx, c.xmm[0].f[0]);
 }
 
 // Scr_EntitySetFlag400 (handle): the entity's flags (+0x2a4) get 0x400, when the handle is live
@@ -2182,79 +1738,6 @@ void ScrField_SetTextFromEntity(X86Context& c) {
     const uint32_t text = c.ecx;
     c.ecx = R32_scr_builtins(esp0 + 0x0C);
     Raw_scr_builtins(0x0011DD20, {text}, 0x002FB012);
-}
-
-// Scr_GetCvarValue (name): the cvar's +0x20 (0x299710 finds it), or 0 when there is none
-void Scr_GetCvarValue(X86Context& c) {
-    Raw_scr_builtins(0x00299710, {R32_scr_builtins(c.esp + 4)}, 0x002FDA9A);
-    if (c.eax != 0) c.eax = R32_scr_builtins(c.eax + 0x20);
-}
-
-// ScrObject_GetId (esi the out triple, edi the object): the triple cleared and its third word the object's id
-// (+0x14), which a first call gets from the id pool at 0x8dd208 (0x147e0), the object recorded in that id's slot
-void ScrObject_GetId(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    W32_scr_builtins(esp0 - 4, c.ecx);
-    c.esp = esp0 - 4;
-    c.eax = 0;
-    W32_scr_builtins(c.esi, 0);
-    W32_scr_builtins(c.esi + 4, 0);
-    W32_scr_builtins(c.esi + 8, 0);
-    if (R32_scr_builtins(c.edi + 0x14) == 0) {
-        const uint32_t ebx0 = c.ebx;
-        W32_scr_builtins(esp0 - 8, c.ebx);
-        c.esp = esp0 - 8;
-        c.ebx = esp0 - 4;
-        c.eax = 0x008DD208;
-        Raw_scr_builtins(0x000147E0, {}, 0x002FDF5F);
-        c.ecx = R32_scr_builtins(c.eax);
-        c.eax = c.ecx & 0xFF;
-        c.ebx = ebx0;
-        c.esp = esp0 - 4;
-        if (int32_t(c.eax) < 0x100) W32_scr_builtins(c.eax * 8 + 0x008DD228, c.edi);
-        W32_scr_builtins(c.edi + 0x14, c.ecx);
-    }
-    c.eax = R32_scr_builtins(c.edi + 0x14);
-    W32_scr_builtins(c.esi + 8, c.eax);
-    c.eax = c.esi;
-    c.ecx = R32_scr_builtins(esp0 - 4);
-    c.esp = esp0;
-}
-
-// ScrVar_Free (eax the owner, ecx the variable): the variable unlinked, its owner's count (+0x10 for a variable
-// with bit 11 of +0x10 set, +0 otherwise) one less, 0x2fc540 run, and the variable freed into the pool at 0x95f488;
-// the owner forgets it as its +0x854
-void ScrVar_Free(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    const uint32_t edi0 = c.edi;
-    W32_scr_builtins(esp0 - 4, c.edi);
-    c.esp = esp0 - 4;
-    c.edi = c.ecx;
-    if (c.edi != 0) {
-        if (R32_scr_builtins(c.eax + 0x854) == c.edi) W32_scr_builtins(c.eax + 0x854, 0);
-        c.ecx = R32_scr_builtins(c.edi + 0x10);
-        c.edx = R32_scr_builtins(c.edi);
-        c.ecx >>= 11;
-        const bool bit = (c.ecx & 1) != 0;
-        c.ecx = R32_scr_builtins(c.edi + 4);
-        W32_scr_builtins(c.edx + 4, c.ecx);
-        c.ecx = R32_scr_builtins(c.edi);
-        c.edx = R32_scr_builtins(c.edi + 4);
-        W32_scr_builtins(c.edx, c.ecx);
-        if (bit) {
-            W32_scr_builtins(c.eax + 0x10, R32_scr_builtins(c.eax + 0x10) - 1);
-            Raw_scr_builtins(0x002FC540, {}, 0x002FDFCB);
-            c.ecx = R32_scr_builtins(0x0095F488);
-            Raw_scr_builtins(0x00044910, {c.edi}, 0x002FDFD7);
-        } else {
-            W32_scr_builtins(c.eax, R32_scr_builtins(c.eax) - 1);
-            Raw_scr_builtins(0x002FC540, {}, 0x002FDFE0);
-            c.ecx = R32_scr_builtins(0x0095F488);
-            Raw_scr_builtins(0x00044910, {c.edi}, 0x002FDFEC);
-        }
-    }
-    c.edi = edi0;
-    c.esp = esp0;
 }
 
 // ScrText_Read (eax the source {first block, length}, ecx the destination): the text copied out of its chain of
@@ -2393,7 +1876,6 @@ void Scr_EntitySetActorTime(X86Context& c) {
     W32_scr_builtins(esp0 - 4, c.edi);
     c.edi = R32_scr_builtins(ent + 0x240);
     if (c.edi != 0) {
-        LoadSS_scr_builtins(c, 0, esp0 + 8);
         c.xmm[0].f[0] = c.xmm[0].f[0] * RF(0x0083EB9C);
         c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));
         c.esp = esp0 - 4;
@@ -2417,7 +1899,6 @@ void Scr_EntityModelCall(X86Context& c) {
     c.edx = R32_scr_builtins(ent + 0x22C);
     if (c.edx == 0) return;
     c.eax = R32_scr_builtins(c.esp + 8);
-    Tail(0x00014610);
 }
 
 // Scr_EntityAddNotify (handle, name): a live handle's entity gets a notify of that name (a 0x20-byte node from the
@@ -2508,7 +1989,6 @@ void Scr_EntityDropToTeam(X86Context& c) {
         } else if (c.eax != c.ecx) {
             c.edi = edi0;
             W32_scr_builtins(esp0 + 4, 0x00831E60);
-            Tail(0x002A93D0);
             return;
         }
     }
@@ -2521,9 +2001,6 @@ void Scr_EntityDropToTeam(X86Context& c) {
 void Scr_EntitySetOrigin(X86Context& c) {
     const uint32_t esp0 = c.esp;
     c.eax = R32_scr_builtins(esp0 + 0x0C);
-    LoadSS_scr_builtins(c, 0, c.eax);
-    LoadSS_scr_builtins(c, 1, c.eax + 4);
-    LoadSS_scr_builtins(c, 2, c.eax + 8);
     Zero(c, 3);
     c.ecx = 0;
     const uint32_t edi0 = c.edi;
@@ -2550,33 +2027,6 @@ void Scr_EntitySetOrigin(X86Context& c) {
         c.esp = esp0;
     }
     c.edi = edi0;
-}
-
-// Scr_EntityPrintModel (handle): for a live handle's entity, a message (0x2a93d0, format 0x8320b8) with its model
-// name (+0x25c's text, or none); an entity with flag 0x1000 (+0x2a4) has 0x2c5ef0 run instead (esi 0x95f4f4)
-void Scr_EntityPrintModel(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    const uint32_t ent = EntityOfHandle(c, R32_scr_builtins(esp0 + 4));
-    if (ent == 0) return;
-    c.ecx = R32_scr_builtins(ent + 0x2A4);
-    if ((c.ecx & 0x1000) != 0) {
-        const uint32_t esi0 = c.esi;
-        W32_scr_builtins(esp0 - 4, c.esi);
-        c.esp = esp0 - 4;
-        c.esi = R32_scr_builtins(0x0095F4F4);
-        Raw_scr_builtins(0x002C5EF0, {}, 0x002FF18F);
-        c.esi = esi0;
-        c.esp = esp0;
-        return;
-    }
-    c.eax = R32_scr_builtins(ent + 0x25C);
-    if (c.eax != 0) {
-        c.eax += 6;
-        Raw_scr_builtins(0x002A93D0, {0x008320B8, c.eax}, 0x002FF16E);
-    } else {
-        c.eax = 0;
-        Raw_scr_builtins(0x002A93D0, {0x008320B8, c.eax}, 0x002FF17F);
-    }
 }
 
 // Scr_SetCvar (name, value): the value copied into a 1 KB frame buffer with '"' turned into '\'' (the copy is not
@@ -2640,91 +2090,6 @@ void Scr_ClearObjective(X86Context& c) {
     c.esp = esp0;
 }
 
-// ScrNotify_ClearList (list; popped): each node of the list (+0x24, its head +0x28, count +0x20) unlinked; a node
-// whose handle (+0x0c) is still a live entity goes on to that entity's free list (its +0x230 block, made from the
-// pool at 0x95f570 by 0x2980f0 when it has none), any other has its object (+0x10) released (vtable +0, 1) and is
-// freed into the pool at 0x95f56c
-void ScrNotify_ClearList(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    const uint32_t ebx0 = c.ebx, ebp0 = c.ebp, esi0 = c.esi, edi0 = c.edi;
-    W32_scr_builtins(esp0 - 0x14, c.ebx);
-    W32_scr_builtins(esp0 - 0x18, c.ebp);
-    c.ebp = R32_scr_builtins(esp0 + 4);
-    W32_scr_builtins(esp0 - 0x1C, c.esi);
-    c.esp = esp0 - 0x1C;
-    c.esi = R32_scr_builtins(c.ebp + 0x24);
-    W32_scr_builtins(esp0 - 0x10, c.esi);
-    c.ebx = c.esi != 0 ? R32_scr_builtins(c.esi) : 0;
-    c.eax = c.ebp + 0x28;
-    if (c.esi != c.eax && c.ebx != 0) {
-        const uint32_t s = esp0 - 0x20;
-        W32_scr_builtins(s, c.edi);
-        c.esp = s;
-        bool first = true;
-        do {
-            if (!first) c.esi = R32_scr_builtins(s + 0x10);
-            first = false;
-            c.eax = c.ebx;
-            if (c.ebx != 0) {
-                W32_scr_builtins(s + 0x10, c.ebx);
-                c.ebx = R32_scr_builtins(c.ebx);
-            }
-            c.ecx = R32_scr_builtins(c.esi);
-            c.edx = R32_scr_builtins(c.esi + 4);
-            W32_scr_builtins(c.ecx + 4, c.edx);
-            c.ecx = R32_scr_builtins(c.esi);
-            W32_scr_builtins(s + 0x1C, c.eax);
-            c.eax = R32_scr_builtins(c.esi + 4);
-            W32_scr_builtins(c.eax, c.ecx);
-            W32_scr_builtins(c.ebp + 0x20, R32_scr_builtins(c.ebp + 0x20) - 1);
-            c.ecx = R32_scr_builtins(c.esi + 0x0C);
-            c.eax = c.ecx & 0xFFF;
-            bool live = false;
-            if (int32_t(c.eax) < 0x540) {
-                c.edx = R32_scr_builtins(c.eax * 8 + kEntityHandles + 4);
-                c.ecx >>= 12;
-                if (c.ecx == c.edx) {
-                    c.edi = R32_scr_builtins(c.eax * 8 + kEntityHandles);
-                    live = c.edi != 0;
-                }
-            }
-            if (live) {
-                c.eax = R32_scr_builtins(c.edi + 0x230);
-                if (c.eax == 0) {
-                    c.ecx = R32_scr_builtins(0x0095F570);
-                    Raw_scr_builtins(0x00044850, {0x2C, 0}, 0x002FE08A);
-                    if (c.eax != 0) {
-                        c.ecx = c.edi;
-                        Raw_scr_builtins(0x002980F0, {}, 0x002FE095);
-                    } else {
-                        c.eax = 0;
-                    }
-                    W32_scr_builtins(c.edi + 0x230, c.eax);
-                }
-                c.eax = R32_scr_builtins(c.edi + 0x230) + 0x0C;
-                c.edx = c.eax + 8;
-                W32_scr_builtins(c.esi, c.edx);
-                c.ecx = R32_scr_builtins(c.eax + 0x0C);
-                W32_scr_builtins(c.esi + 4, c.ecx);
-                W32_scr_builtins(c.ecx, c.esi);
-                c.ecx = R32_scr_builtins(c.eax) + 1;
-                W32_scr_builtins(c.eax + 0x0C, c.esi);
-                W32_scr_builtins(c.eax, c.ecx);
-            } else {
-                c.ecx = R32_scr_builtins(c.esi + 0x10);
-                if (c.ecx != 0) {
-                    c.eax = R32_scr_builtins(c.ecx);
-                    Raw_scr_builtins(R32_scr_builtins(c.eax), {1}, 0x002FE0CC);
-                }
-                c.ecx = R32_scr_builtins(0x0095F56C);
-                W32_scr_builtins(c.esi + 0x10, 0);
-                Raw_scr_builtins(0x00044910, {c.esi}, 0x002FE0DF);
-            }
-        } while (c.ebx != 0);
-    }
-    c.edi = edi0, c.esi = esi0, c.ebp = ebp0, c.ebx = ebx0;
-    c.esp = esp0 + 8;
-}
 }  // namespace
 
 DECOMP_FUNC(002F6400) {
@@ -2732,14 +2097,6 @@ DECOMP_FUNC(002F6400) {
 }
 DECOMP_FUNC(002F6350) {
     decomp::ScrWait_Construct(ctx);
-}
-DECOMP_FUNC(002F4CA0) {
-    decomp::ScrField_SetScaleSquared(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002F4E60) {
-    decomp::ScrField_SetFraction(ctx);
-    decomp::ReturnCdecl(ctx);
 }
 DECOMP_FUNC(002FA730) {
     decomp::Scr_EntitySetFlag400(ctx);
@@ -2755,18 +2112,6 @@ DECOMP_FUNC(002FAE30) {
 }
 DECOMP_FUNC(002FAFF0) {
     decomp::ScrField_SetTextFromEntity(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002FDA90) {
-    decomp::Scr_GetCvarValue(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002FDF40) {
-    decomp::ScrObject_GetId(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002FDF90) {
-    decomp::ScrVar_Free(ctx);
     decomp::ReturnCdecl(ctx);
 }
 DECOMP_FUNC(002F6600) {
@@ -2800,10 +2145,6 @@ DECOMP_FUNC(00302A00) {
     decomp::Scr_EntitySetOrigin(ctx);
     decomp::ReturnCdecl(ctx);
 }
-DECOMP_FUNC(002FF120) {
-    decomp::Scr_EntityPrintModel(ctx);
-    decomp::ReturnCdecl(ctx);
-}
 DECOMP_FUNC(002FF950) {
     decomp::Scr_SetCvar(ctx);
     decomp::ReturnCdecl(ctx);
@@ -2812,10 +2153,6 @@ DECOMP_FUNC(003005A0) {
     decomp::Scr_ClearObjective(ctx);
     decomp::ReturnCdecl(ctx);
 }
-DECOMP_FUNC(002FDFF0) {
-    decomp::ScrNotify_ClearList(ctx);
-}
-
 // ---- from scr_eh_small.cpp ----
 // Small script functions with C++ exception frames: script strings got through the script imports, call records,
 // key tables and key array maps, entity script fields and spawns. Each keeps the game's SEH frame (fs:[0]).
@@ -3146,71 +2483,11 @@ void Scr_GetWeaponModelHash(X86Context& c) {
     c.esp = esp0 + 4;
 }
 
-// Scr_LevelNameIndexLookup (name string): the name's text looked up in the level's name map (its +0x18, the map at
-// +8; the key passed through the argument slot), and the table entry (+0x14) at the index found, at index 0 when it
-// is out of range; 0 when there is no map or the name is not in it
-void Scr_LevelNameIndexLookup(X86Context& c) {
-    const uint32_t esp0 = c.esp, ebx0 = c.ebx, esi0 = c.esi;
-    c.eax = R32_scr_entity(R32_scr_entity(esp0 + 4));
-    c.eax = c.eax != 0 ? c.eax + 6 : 0;
-    c.ecx = R32_scr_entity(0x0095F638);
-    c.esi = R32_scr_entity(c.ecx + 0x18);
-    if (c.esi == 0) {
-        c.eax = 0;
-    } else {
-        c.edx = esp0 + 4;
-        c.ebx = c.esi + 8;
-        W32_scr_entity(esp0 + 4, c.eax);
-        c.esp = esp0 - 8;
-        Raw_scr_entity(0x000249A0, {c.edx});  // the map's find (ebx the map; the key's address, ret 4)
-        c.ebx = ebx0;
-        if (c.eax == 0) {
-            c.eax = 0;
-        } else {
-            c.eax = R32_scr_entity(c.eax);
-            if (c.eax >= R32_scr_entity(c.esi + 0x10)) c.eax = 0;
-            c.ecx = R32_scr_entity(c.esi + 0x14);
-            c.eax = R32_scr_entity(c.ecx + c.eax * 4);
-        }
-    }
-    c.ebx = ebx0, c.esi = esi0;
-    c.esp = esp0 + 4;
-}
-
-// Scr_GetCvarString (string, cvar name): the string set to the cvar's text (its first 127 characters, through a buffer
-// on the stack), or to "" when there is no such cvar
-void Scr_GetCvarString(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    const uint32_t buf = esp0 - 0x80;
-    c.eax = R32_scr_entity(esp0 + 8);
-    c.esp = buf;
-    Raw_scr_entity(0x00299710, {c.eax});  // Cvar_FindVar
-    if (c.eax == 0) {
-        c.ecx = R32_scr_entity(esp0 + 4);
-        kernel::G<uint8_t>(buf) = uint8_t(c.eax);
-        c.eax = buf;
-        Raw_scr_entity(0x0011DD20, {c.eax});  // ScriptString_SetText (ecx the string; ret 4)
-    } else {
-        c.ecx = R32_scr_entity(c.eax + 4);
-        c.edx = buf;
-        Raw_scr_entity(0x001EED80, {c.edx, c.ecx, 0x7F});  // strncpy
-        c.ecx = R32_scr_entity(esp0 + 4);
-        c.eax = buf;
-        kernel::G<uint8_t>(buf + 0x7F) = 0;
-        Raw_scr_entity(0x0011DD20, {c.eax});
-    }
-    c.esp = esp0 + 4;
-}
 }  // namespace
 // the name on the stack (cdecl)
 DECOMP_FUNC(002FB480) { decomp::Scr_NotifyLoaded(ctx); }
 // the weapon index on the stack (cdecl)
 DECOMP_FUNC(002FBB30) { decomp::Scr_GetWeaponModelHash(ctx); }
-// the name string on the stack (cdecl)
-DECOMP_FUNC(002FD840) { decomp::Scr_LevelNameIndexLookup(ctx); }
-// the string and the cvar name on the stack (cdecl)
-DECOMP_FUNC(002FDAB0) { decomp::Scr_GetCvarString(ctx); }
-
 // ---- from scr_handles.cpp ----
 // Script builtins and helpers that work on an entity by its handle (the low 12 bits index the handle table 0x97a968,
 // {entity, serial} for 0x540 entities, the bits above must match the serial): an actor part check, a byte of the
@@ -3575,7 +2852,6 @@ uint32_t Raw_scr_regs(uint32_t fn, std::initializer_list<uint32_t> args, uint32_
 uint32_t R32_scr_regs(uint32_t a) { return kernel::R32(a); }
 void W32_scr_regs(uint32_t a, uint32_t v) { kernel::W32(a, v); }
 uint8_t R8_scr_regs(uint32_t a) { return kernel::G<uint8_t>(a); }
-void W8_scr_regs(uint32_t a, uint8_t v) { kernel::G<uint8_t>(a) = v; }
 uint16_t R16_scr_regs(uint32_t a) { return kernel::G<uint16_t>(a); }
 uint32_t SetLow(uint32_t reg, uint8_t b) { return (reg & ~0xFFu) | b; }
 constexpr uint32_t kScrStringSet = 0x0011D600;   // a script string set from a text holder (ecx the string; popped)
@@ -3595,96 +2871,6 @@ uint32_t EntityOfHandle_scr_regs(X86Context& c) {
     return c.eax;
 }
 
-// ScrField_GetTeam (entity, _, string): the team's (+4, 1 to 4) name string (0x984cd0 on) set into the script string
-void ScrField_GetTeam(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    c.eax = R32_scr_regs(R32_scr_regs(esp0 + 4) + 4);
-    c.eax--;
-    if (c.eax > 3) return;
-    // the game's jump table (0x2f4d30) picks the case
-    switch (R32_scr_regs(0x002F4D30 + c.eax * 4)) {
-    case 0x002F4CF4: c.ecx = R32_scr_regs(esp0 + 0x0C); Raw_scr_regs(kScrStringSet, {0x00984CD0}, 0x002F4D02); break;
-    case 0x002F4D03: c.ecx = R32_scr_regs(esp0 + 0x0C); Raw_scr_regs(kScrStringSet, {0x00984CD4}, 0x002F4D11); break;
-    case 0x002F4D12: c.ecx = R32_scr_regs(esp0 + 0x0C); Raw_scr_regs(kScrStringSet, {0x00984CD8}, 0x002F4D20); break;
-    default: c.ecx = R32_scr_regs(esp0 + 0x0C); Raw_scr_regs(kScrStringSet, {0x00984CDC}, 0x002F4D2F); break;
-    }
-}
-
-// ScrField_GetClassName (entity, _, string): the entity class's (+0x28) name (0x8d3948 table) as the string
-void ScrField_GetClassName(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    c.eax = R32_scr_regs(esp0 + 4);
-    c.ecx = R32_scr_regs(c.eax + 0x28);
-    c.edx = R32_scr_regs(c.ecx * 4 + 0x008D3948);
-    c.ecx = R32_scr_regs(esp0 + 0x0C);
-    Raw_scr_regs(kScrStringSetText, {c.edx}, 0x002F4D68);
-}
-
-// ScrField_GetStateName (entity, _, string): a state (+0x2c0) from 1 to 22 by its name (0x8d4d08, 16-byte entries),
-// another nonzero one as 0x831f70; none leaves the string alone
-void ScrField_GetStateName(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    c.eax = R32_scr_regs(R32_scr_regs(esp0 + 4) + 0x2C0);
-    if (c.eax == 0) return;
-    if (int32_t(c.eax) > 0 && int32_t(c.eax) < 0x17) {
-        c.ecx = R32_scr_regs(esp0 + 0x0C);
-        c.eax <<= 4;
-        c.eax = R32_scr_regs(c.eax + 0x008D4D08);
-        Raw_scr_regs(kScrStringSetText, {c.eax}, 0x002F4DB8);
-        return;
-    }
-    c.ecx = R32_scr_regs(esp0 + 0x0C);
-    c.eax = 0x00831F70;
-    Raw_scr_regs(kScrStringSetText, {c.eax}, 0x002F4DC8);
-}
-
-// NameSlot_Add (name, value): the first free slot of 0x927170 (52 of {hash, value}) given the name's lower-case
-// rotate-left-5 xor hash and the value; none free ends in the debug break (0x42460, a tail jump)
-void NameSlot_Add(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    const uint32_t esi0 = c.esi;
-    W32_scr_regs(esp0 - 4, c.esi);
-    c.esi = 0x00927170;
-    c.eax = 0;
-    while (R32_scr_regs(c.esi) != 0) {
-        c.eax++;
-        c.esi += 8;
-        if (int32_t(c.eax) >= 0x34) {
-            c.esi = esi0;
-            Tail(0x00042460);
-            return;
-        }
-    }
-    c.edx = R32_scr_regs(esp0 + 4);
-    c.ecx = 0;
-    if (c.edx != 0) {
-        c.eax = SetLow(c.eax, R8_scr_regs(c.edx));
-        if (c.eax & 0xFF) {
-            W32_scr_regs(esp0 - 8, c.edi);
-            const uint32_t edi0 = c.edi;
-            do {
-                uint8_t al = uint8_t(c.eax);
-                if (int8_t(al) >= 0x41 && int8_t(al) <= 0x5A) al = uint8_t(al + 0x20);
-                c.eax = SetLow(c.eax, al);
-                c.edi = c.ecx;
-                c.edi >>= 27;
-                c.ecx <<= 5;
-                c.edi |= c.ecx;
-                c.eax = uint32_t(int32_t(int8_t(al)));
-                c.edi ^= c.eax;
-                c.eax = SetLow(c.eax, R8_scr_regs(c.edx + 1));
-                c.edx++;
-                c.ecx = c.edi;
-            } while (c.eax & 0xFF);
-            c.edi = edi0;
-        }
-    }
-    W32_scr_regs(c.esi, c.ecx);
-    c.ecx = R32_scr_regs(esp0 + 8);
-    W32_scr_regs(c.esi + 4, c.ecx);
-    c.esi = esi0;
-}
-
 // Scr_IsActorAlive (handle): 1 when the handle's entity has an actor (+0x22c) without the dead flag (+0x9c bit 0)
 void Scr_IsActorAlive(X86Context& c) {
     c.ecx = R32_scr_regs(c.esp + 4);
@@ -3701,7 +2887,6 @@ void Scr_IsActorAlive(X86Context& c) {
 void Scr_EntityByHandleTail(X86Context& c) {
     c.ecx = R32_scr_regs(c.esp + 4);
     if (EntityOfHandle_scr_regs(c) == 0) return;
-    Tail(0x002B7900);
 }
 
 // ScrField_SetName (entity, _, value holder): the script string at off set from the holder, and its name index
@@ -3727,376 +2912,6 @@ void ScrField_SetNameAt(X86Context& c, uint32_t off, uint32_t ret1, uint32_t ret
     W32_scr_regs(c.edi + off + 4, c.eax);
     c.edi = edi0, c.esi = esi0;
     c.esp = esp0;
-}
-
-// Scr_NotifyLevel (name): the level object's (0x8ddaa2c: list +0x28, set +0x2c) notify of the name (0x2f6670)
-void Scr_NotifyLevel(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    c.eax = R32_scr_regs(0x008DDA2C);
-    c.ecx = c.eax + 0x2C;
-    const uint32_t set = c.ecx;
-    c.ecx = R32_scr_regs(c.eax + 0x28);
-    c.eax = R32_scr_regs(esp0 + 4);
-    Raw_scr_regs(0x002F6670, {set}, 0x002FBEB5);
-}
-
-// Scr_EntityNotify (handle, name, arg): the handle's entity's script object (+0x230) notified (0x29acb0); the name
-// is copied over the handle's argument slot and passed by address. al 0 when there is no object
-void Scr_EntityNotify(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    c.ecx = R32_scr_regs(esp0 + 4);
-    c.eax = c.ecx;
-    if (EntityOfHandle_scr_regs(c) != 0) {
-        c.eax = R32_scr_regs(c.eax + 0x230);
-        if (c.eax != 0) {
-            c.ecx = R32_scr_regs(esp0 + 8);
-            c.edx = R32_scr_regs(esp0 + 0x0C);
-            W32_scr_regs(esp0 + 4, c.ecx);
-            const uint32_t arg = c.edx;
-            c.ecx = esp0 + 4;
-            c.edx = c.eax;
-            Raw_scr_regs(0x0029ACB0, {c.ecx, arg}, 0x002FBF0E);
-            return;
-        }
-    }
-    c.eax = SetLow(c.eax, 0);
-}
-
-// Scr_VehicleCall (handle, a, b): the handle's entity's vehicle (+0x234) passed (edx) to 0x2b6e50 with a and b; al 0
-// when there is none
-void Scr_VehicleCall(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    c.ecx = R32_scr_regs(esp0 + 4);
-    c.eax = c.ecx;
-    if (EntityOfHandle_scr_regs(c) != 0) {
-        c.eax = R32_scr_regs(c.eax + 0x234);
-        if (c.eax != 0) {
-            c.ecx = R32_scr_regs(esp0 + 0x0C);
-            c.edx = R32_scr_regs(esp0 + 8);
-            const uint32_t a = c.edx;
-            c.edx = c.eax;
-            Raw_scr_regs(0x002B6E50, {a, c.ecx}, 0x002FDB66);
-            return;
-        }
-    }
-    c.eax = SetLow(c.eax, 0);
-}
-
-// ScrWaitAny_Check (ecx the wait, the notify; ret 4): a wait on up to four names (+0x18 on) of the entity (+0x14):
-// each not yet seen (bit in +0x28) that the notify (+0x10 bit 7) matches (0x13df0) is either the end (no "all" flag
-// +0x2c: done) or marked; all four seen is done too. Done: +0x0c set, the wait's result (+0x10) returned; a gone
-// entity: +0x0c set, 3
-void ScrWaitAny_Check(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    W32_scr_regs(esp0 - 4, c.ecx);
-    W32_scr_regs(esp0 - 8, c.ebp);
-    c.ebp = c.ecx;
-    c.ecx = R32_scr_regs(c.ebp + 0x14);
-    c.eax = c.ecx;
-    if (EntityOfHandle_scr_regs(c) == 0) {
-        W8_scr_regs(c.ebp + 0x0C, 1);
-        c.eax = 3;
-        c.ebp = R32_scr_regs(esp0 - 8);
-        c.ecx = R32_scr_regs(esp0 - 4);
-        c.esp = esp0 + 8;
-        return;
-    }
-    const uint32_t s = esp0 - 0x14;
-    c.ecx = R32_scr_regs(esp0 + 4);
-    c.edx = R32_scr_regs(c.ecx + 0x10);
-    W32_scr_regs(esp0 - 0x0C, c.ebx);
-    c.edx >>= 7;
-    W32_scr_regs(esp0 - 0x10, c.esi);
-    W32_scr_regs(s, c.edi);
-    c.esp = s;
-    bool done = false;
-    if (c.edx & 1) {
-        c.eax = R32_scr_regs(c.eax + 0x230);
-        W32_scr_regs(s + 0x10, c.eax);
-        if (c.eax != 0) {
-            c.ecx = 0;
-            W32_scr_regs(s + 0x18, c.ecx);
-            c.ebx = c.ebp + 0x18;
-            for (;;) {
-                if (R32_scr_regs(c.ebx) != 0) {
-                    c.edi = R32_scr_regs(c.ebp + 0x28);
-                    c.esi = 1u << (c.ecx & 31);
-                    if (!(c.esi & c.edi)) {
-                        c.edx = c.eax;
-                        Raw_scr_regs(0x00013DF0, {c.ebx}, 0x002FC0BB);
-                        if (c.eax & 0xFF) {
-                            c.eax = SetLow(c.eax, R8_scr_regs(c.ebp + 0x2C));
-                            if (!(c.eax & 0xFF)) {
-                                done = true;
-                                break;
-                            }
-                            c.edi |= c.esi;
-                            W32_scr_regs(c.ebp + 0x28, c.edi);
-                            W32_scr_regs(c.ebx, 0);
-                        }
-                    }
-                }
-                c.ecx = R32_scr_regs(s + 0x18);
-                c.ecx++;
-                c.ebx += 4;
-                W32_scr_regs(s + 0x18, c.ecx);
-                if (int32_t(c.ecx) >= 4) break;
-                c.eax = R32_scr_regs(s + 0x10);
-            }
-            if (!done) {
-                c.eax = R32_scr_regs(c.ebp + 0x28);
-                c.eax &= 0x0F;
-                done = (c.eax & 0xFF) == 0x0F;
-            }
-        }
-    }
-    c.edi = R32_scr_regs(s);
-    c.esi = R32_scr_regs(s + 4);
-    c.ebx = R32_scr_regs(s + 8);
-    if (done) {
-        c.eax = R32_scr_regs(c.ebp + 0x10);
-        W8_scr_regs(c.ebp + 0x0C, 1);
-    } else {
-        c.eax = 0;
-    }
-    c.ebp = R32_scr_regs(esp0 - 8);
-    c.ecx = R32_scr_regs(esp0 - 4);
-    c.esp = esp0 + 8;
-}
-
-// ScrWaitOne_Check (ecx the wait, the notify; ret 4): a wait on one name (+0x18) of the entity (+0x14): the notify
-// (+0x10 bit 7) matching it (0x13df0, the name copied over the argument) ends the wait (+0x0c set, its result +0x10);
-// a gone entity: +0x0c set, 3
-void ScrWaitOne_Check(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    const uint32_t esi0 = c.esi;
-    W32_scr_regs(esp0 - 4, c.esi);
-    c.esi = c.ecx;
-    c.ecx = R32_scr_regs(c.esi + 0x14);
-    c.eax = c.ecx;
-    if (EntityOfHandle_scr_regs(c) == 0) {
-        W8_scr_regs(c.esi + 0x0C, 1);
-        c.eax = 3;
-        c.esi = esi0;
-        c.esp = esp0 + 8;
-        return;
-    }
-    c.ecx = R32_scr_regs(esp0 + 4);
-    c.edx = R32_scr_regs(c.ecx + 0x10);
-    c.edx >>= 7;
-    if (c.edx & 1) {
-        c.eax = R32_scr_regs(c.eax + 0x230);
-        if (c.eax != 0) {
-            c.ecx = R32_scr_regs(c.esi + 0x18);
-            c.edx = esp0 + 4;
-            const uint32_t arg = c.edx;
-            c.edx = c.eax;
-            W32_scr_regs(esp0 + 4, c.ecx);
-            c.esp = esp0 - 4;
-            Raw_scr_regs(0x00013DF0, {arg}, 0x002FC216);
-            c.esp = esp0;
-            if (c.eax & 0xFF) {
-                c.eax = R32_scr_regs(c.esi + 0x10);
-                W8_scr_regs(c.esi + 0x0C, 1);
-                c.esi = esi0;
-                c.esp = esp0 + 8;
-                return;
-            }
-        }
-    }
-    c.eax = 0;
-    c.esi = esi0;
-    c.esp = esp0 + 8;
-}
-
-// ScrWait_Destruct (esi the wait): vtable 0x831800; a wait still listed (+0x1c) is unlinked from its entity's
-// script object's list (count +0x1c) when the entity is still there, and its node given back to the pool 0x95f498;
-// then the base vtable 0x8317e4
-void ScrWait_Destruct(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    c.edx = R32_scr_regs(c.esi + 0x1C);
-    W32_scr_regs(c.esi, 0x00831800);
-    if (c.edx != 0) {
-        c.ecx = R32_scr_regs(c.esi + 0x14);
-        c.eax = c.ecx & 0xFFF;
-        if (int32_t(c.eax) < 0x540) {
-            const uint32_t edi0 = c.edi;
-            W32_scr_regs(esp0 - 4, c.edi);
-            c.edi = R32_scr_regs(c.eax * 8 + kEntityHandles + 4);
-            c.ecx >>= 12;
-            if (c.ecx == c.edi) {
-                c.eax = R32_scr_regs(c.eax * 8 + kEntityHandles);
-                if (c.eax != 0) {
-                    c.eax = R32_scr_regs(c.eax + 0x230);
-                    if (c.eax != 0) {
-                        c.ecx = R32_scr_regs(c.edx);
-                        c.edi = R32_scr_regs(c.edx + 4);
-                        W32_scr_regs(c.ecx + 4, c.edi);
-                        c.ecx = R32_scr_regs(c.edx + 4);
-                        c.edx = R32_scr_regs(c.edx);
-                        W32_scr_regs(c.ecx, c.edx);
-                        W32_scr_regs(c.eax + 0x1C, R32_scr_regs(c.eax + 0x1C) - 1);
-                    }
-                }
-            }
-            c.edi = edi0;
-        }
-        c.eax = R32_scr_regs(c.esi + 0x1C);
-        c.ecx = R32_scr_regs(0x0095F498);
-        Raw_scr_regs(kPoolFree, {c.eax}, 0x002FC294);
-    }
-    W32_scr_regs(c.esi, 0x008317E4);
-}
-
-// ScrObject_HasWait (edx the script object, esi the wait's owner): a listed wait (+0x1c list, head +0x20) of kind 3
-// (+0x0c) for the owner (+0x14). Returns al
-void ScrObject_HasWait(X86Context& c) {
-    c.eax = R32_scr_regs(c.edx + 0x1C);
-    c.ecx = c.eax != 0 ? R32_scr_regs(c.eax) : 0;
-    c.edx += 0x20;
-    if (c.eax != c.edx && c.ecx != 0) {
-        c.edx = 3;
-        do {
-            if (R32_scr_regs(c.eax + 0x0C) == c.edx && R32_scr_regs(c.eax + 0x14) == c.esi) {
-                c.eax = SetLow(c.eax, 1);
-                return;
-            }
-            c.eax = c.ecx;
-            c.ecx = R32_scr_regs(c.ecx);
-        } while (c.ecx != 0);
-    }
-    c.eax = SetLow(c.eax, 0);
-}
-
-// ScrObject_RunWaits (esi the script object): with its entity (+0x08) there and not frozen (+0x10 bit 6), each
-// listed wait (+0x1c, head +0x20) checked through its virtual (+4): 2 or 3 mark the object's flags (+0x10: 3 sets 8
-// and 0x40; both set 4 and clear 0x10); a finished wait (+0x0c) is unlinked (count +0x18) and deleted. A gone or
-// frozen entity sets 0x40 and 8, and 4 unless bit 0 is set
-void ScrObject_RunWaits(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    c.ecx = R32_scr_regs(c.esi + 8);
-    c.eax = c.ecx;
-    c.esp = esp0 - 8;
-    bool gone = EntityOfHandle_scr_regs(c) == 0;
-    if (!gone) {
-        c.eax = R32_scr_regs(c.esi + 0x10);
-        c.eax >>= 6;
-        gone = c.eax & 1;
-    }
-    if (gone) {
-        c.edx = R32_scr_regs(c.esi + 0x10);
-        c.edx |= 0x40;
-        c.ecx = c.edx;
-        c.ecx |= 8;
-        c.eax = SetLow(c.eax, uint8_t(c.ecx));
-        W32_scr_regs(c.esi + 0x10, c.edx);
-        W32_scr_regs(c.esi + 0x10, c.ecx);
-        if (!(c.eax & 1)) {
-            c.eax = c.ecx;
-            c.eax |= 4;
-            W32_scr_regs(c.esi + 0x10, c.eax);
-        }
-        c.esp = esp0;
-        return;
-    }
-    const uint32_t ebx0 = c.ebx, ebp0 = c.ebp;
-    W32_scr_regs(esp0 - 0x0C, c.ebx);
-    W32_scr_regs(esp0 - 0x10, c.ebp);
-    c.ebp = R32_scr_regs(c.esi + 0x1C);
-    c.ebx = c.ebp != 0 ? R32_scr_regs(c.ebp) : 0;
-    c.ecx = c.esi + 0x20;
-    if (c.ebp != c.ecx && c.ebx != 0) {
-        const uint32_t edi0 = c.edi;
-        W32_scr_regs(esp0 - 0x14, c.edi);
-        c.esp = esp0 - 0x14;
-        do {
-            c.eax = c.ebp;
-            c.ecx = c.ebx;
-            if (c.ebx != 0) {
-                c.ebp = c.ebx;
-                c.ebx = R32_scr_regs(c.ebx);
-            }
-            c.edx = R32_scr_regs(c.eax - 4);
-            c.edi = c.eax - 4;
-            W32_scr_regs(esp0 - 4, c.ecx);
-            c.ecx = c.edi;
-            Raw_scr_regs(R32_scr_regs(c.edx + 4), {c.esi}, 0x002FC4BF);
-            c.eax -= 2;
-            bool both = c.eax == 0;
-            if (!both) {
-                c.eax--;
-                if (c.eax == 0) {
-                    c.ecx = R32_scr_regs(c.esi + 0x10);
-                    c.ecx |= 8;
-                    c.eax = c.ecx;
-                    c.eax |= 0x40;
-                    W32_scr_regs(c.esi + 0x10, c.ecx);
-                    W32_scr_regs(c.esi + 0x10, c.eax);
-                    both = true;
-                }
-            }
-            if (both) {
-                c.ecx = R32_scr_regs(c.esi + 0x10);
-                c.ecx |= 4;
-                c.eax = c.ecx;
-                c.eax &= 0xFFFFFFEFu;
-                W32_scr_regs(c.esi + 0x10, c.ecx);
-                W32_scr_regs(c.esi + 0x10, c.eax);
-            }
-            c.eax = SetLow(c.eax, R8_scr_regs(c.edi + 0x0C));
-            if (c.eax & 0xFF) {
-                c.eax = R32_scr_regs(c.edi + 4);
-                c.ecx = R32_scr_regs(c.edi + 8);
-                W32_scr_regs(c.eax + 4, c.ecx);
-                c.edx = R32_scr_regs(c.edi + 8);
-                c.eax = R32_scr_regs(c.edi + 4);
-                W32_scr_regs(c.edx, c.eax);
-                W32_scr_regs(c.esi + 0x18, R32_scr_regs(c.esi + 0x18) - 1);
-                c.edx = R32_scr_regs(c.edi);
-                c.ecx = c.edi;
-                Raw_scr_regs(R32_scr_regs(c.edx), {1}, 0x002FC50C);
-            }
-        } while (c.ebx != 0);
-        c.edi = edi0;
-    }
-    c.ebp = ebp0, c.ebx = ebx0;
-    c.esp = esp0;
-}
-
-// ScrString_GetFieldIndex (string, _, out): a string id's (+0x48: block in the top 7 bits, entry in the low 9) entry
-// in the string table (0x95f4f4 blocks +8, entries +0x10, 128 bytes each); the id written out when it has one, else 0
-void ScrString_GetFieldIndex(X86Context& c) {
-    const uint32_t esp0 = c.esp;
-    const uint32_t esi0 = c.esi;
-    c.edx = R32_scr_regs(esp0 + 4);
-    const uint16_t ax = R16_scr_regs(c.edx + 0x48);
-    c.eax = (c.eax & 0xFFFF0000u) | ax;
-    W32_scr_regs(esp0 - 4, c.esi);
-    bool ok = false;
-    if (ax != 0 && ax != 0xFFFF) {
-        c.esi = R32_scr_regs(0x0095F4F4);
-        c.ecx = uint16_t(ax >> 9);
-        c.ecx--;
-        c.ecx &= 0xFFFF;
-        c.ecx = R32_scr_regs(c.esi + c.ecx * 4 + 8);
-        if (c.ecx != 0) {
-            c.esi = R32_scr_regs(c.ecx + 0x10);
-            c.eax &= 0x1FF;
-            c.eax <<= 7;
-            c.eax += c.esi;
-            W32_scr_regs(esp0 + 4, c.eax);
-            ok = c.eax != 0;
-        }
-    }
-    if (ok) {
-        c.edx = R16_scr_regs(c.edx + 0x48);
-        c.eax = R32_scr_regs(esp0 + 0x0C);
-        W32_scr_regs(c.eax, c.edx);
-    } else {
-        c.ecx = R32_scr_regs(esp0 + 0x0C);
-        W32_scr_regs(c.ecx, 0);
-    }
-    c.esi = esi0;
 }
 
 // Scr_PlayLevelSound (alias): the text "0x832338" with the alias appended in a frame string; with a sound list
@@ -4179,7 +2994,6 @@ void ScrWait_Construct3(X86Context& c) {
     c.edi = 0;
     W32_scr_regs(c.ebp + 4, 0);
     W32_scr_regs(c.ebp + 8, 0);
-    W8_scr_regs(c.ebp + 0x0C, 0);
     W32_scr_regs(c.ebp + 0x10, c.eax);
     W32_scr_regs(c.ebp, 0x00831800);
     W32_scr_regs(c.ebp + 0x14, c.ecx);
@@ -4239,81 +3053,6 @@ void ScrWait_Construct3(X86Context& c) {
     c.eax = c.ebp;
     c.ebp = ebp0;
     c.esp = esp0 + 0x0C;
-}
-
-// ScrThread_Create (_, _, _, a, b, keep): a script thread object (0x34 bytes from the pool 0x95f488: {a, b} at +8,
-// flags +0x10 bit 0, an empty wait list +0x1c..+0x24) put on a thread list (vtable/list head, count); with keep, a
-// handle from the handle table 0x8dd208 written over keep's argument and the thread put in its slot. Returns the
-// thread's handle (+0x14)
-void ScrThread_Create(X86Context& c, bool level) {
-    const uint32_t esp0 = c.esp;
-    const uint32_t ebx0 = c.ebx, esi0 = c.esi;
-    c.ecx = R32_scr_regs(0x0095F488);
-    W32_scr_regs(esp0 - 4, c.ebx);
-    W32_scr_regs(esp0 - 8, c.esi);
-    c.ebx = 0;
-    c.esp = esp0 - 8;
-    Raw_scr_regs(kPoolAlloc, {0x34, 0}, level ? 0x002FDC52 : 0x002FDD12);
-    if (c.eax != 0) {
-        c.ecx = R32_scr_regs(esp0 + 0x10);
-        c.edx = R32_scr_regs(esp0 + 0x14);
-        W32_scr_regs(c.eax, 0);
-        W32_scr_regs(c.eax + 4, 0);
-        W32_scr_regs(c.eax + 8, c.ecx);
-        W32_scr_regs(c.eax + 0x0C, c.edx);
-        W32_scr_regs(c.eax + 0x10, 0);
-        W32_scr_regs(c.eax + 0x14, 0);
-        c.ecx = c.eax + 0x20;
-        W32_scr_regs(c.eax + 0x1C, c.ecx);
-        W32_scr_regs(c.ecx, 0);
-        W32_scr_regs(c.eax + 0x18, 0);
-        c.edx = c.eax + 0x1C;
-        W32_scr_regs(c.eax + 0x24, c.edx);
-        W32_scr_regs(c.eax + 0x2C, 0);
-        W32_scr_regs(c.eax + 0x30, 0);
-        W32_scr_regs(c.eax + 0x10, R32_scr_regs(c.eax + 0x10) | 1);
-        c.esi = c.eax;
-    } else {
-        c.esi = 0;
-    }
-    if (level) {
-        W32_scr_regs(c.esi, 0x008DD1F0);
-        c.eax = R32_scr_regs(0x008DD1F4);
-        W32_scr_regs(c.esi + 4, c.eax);
-        W32_scr_regs(c.eax, c.esi);
-        c.edx = R32_scr_regs(0x008DD1E8);
-        c.eax = SetLow(c.eax, R8_scr_regs(esp0 + 0x18));
-        c.edx++;
-        W32_scr_regs(0x008DD1F4, c.esi);
-        W32_scr_regs(0x008DD1E8, c.edx);
-        W32_scr_regs(0x008DDA30, c.esi);
-        c.ecx = R32_scr_regs(c.esi + 0x10);
-        c.ecx |= 0x800;
-        W32_scr_regs(c.esi + 0x10, c.ecx);
-    } else {
-        W32_scr_regs(c.esi, 0x008DD1E0);
-        c.eax = R32_scr_regs(0x008DD1E4);
-        W32_scr_regs(c.esi + 4, c.eax);
-        c.ecx = c.eax;
-        c.eax = SetLow(c.eax, R8_scr_regs(esp0 + 0x18));
-        W32_scr_regs(c.ecx, c.esi);
-        c.ecx = R32_scr_regs(0x008DD1D8);
-        c.ecx++;
-        W32_scr_regs(0x008DD1E4, c.esi);
-        W32_scr_regs(0x008DD1D8, c.ecx);
-    }
-    if ((c.eax & 0xFF) != (c.ebx & 0xFF)) {
-        c.ebx = esp0 + 0x18;
-        c.eax = 0x008DD208;
-        Raw_scr_regs(0x000147E0, {}, level ? 0x002FDCDB : 0x002FDD8B);
-        c.ecx = R32_scr_regs(c.eax);
-        c.eax = c.ecx & 0xFF;
-        if (int32_t(c.eax) < 0x100) W32_scr_regs(c.eax * 8 + 0x008DD228, c.esi);
-        W32_scr_regs(c.esi + 0x14, c.ecx);
-    }
-    c.eax = R32_scr_regs(c.esi + 0x14);
-    c.esi = esi0, c.ebx = ebx0;
-    c.esp = esp0;
 }
 
 // the anim player of an entity: a turret-like entity (type 0xb) takes its owner's (+0x240 -> +0) player, made
@@ -4393,66 +3132,12 @@ void Scr_PlayAnim(X86Context& c) {
 }  // namespace
 }  // namespace
 
-DECOMP_FUNC(002F4CE0) {
-    decomp::ScrField_GetTeam(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002F4D50) {
-    decomp::ScrField_GetClassName(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002F4D90) {
-    decomp::ScrField_GetStateName(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002F4F90) {
-    decomp::NameSlot_Add(ctx);
-    decomp::ReturnCdecl(ctx);
-}
 DECOMP_FUNC(002F94C0) {
     decomp::Scr_IsActorAlive(ctx);
     decomp::ReturnCdecl(ctx);
 }
 DECOMP_FUNC(002FABF0) {
     decomp::Scr_EntityByHandleTail(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002FBEA0) {
-    decomp::Scr_NotifyLevel(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002FBEC0) {
-    decomp::Scr_EntityNotify(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002FDB20) {
-    decomp::Scr_VehicleCall(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-// the wait in ecx
-DECOMP_FUNC(002FC030) {
-    decomp::ScrWaitAny_Check(ctx);
-}
-DECOMP_FUNC(002FC1B0) {
-    decomp::ScrWaitOne_Check(ctx);
-}
-// the wait in esi
-DECOMP_FUNC(002FC230) {
-    decomp::ScrWait_Destruct(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-// the object in edx, the owner in esi
-DECOMP_FUNC(002FC3C0) {
-    decomp::ScrObject_HasWait(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-// the object in esi
-DECOMP_FUNC(002FC440) {
-    decomp::ScrObject_RunWaits(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002FD3C0) {
-    decomp::ScrString_GetFieldIndex(ctx);
     decomp::ReturnCdecl(ctx);
 }
 DECOMP_FUNC(002FB060) {
@@ -4470,14 +3155,6 @@ DECOMP_FUNC(002FAF40) {
 // the kind in eax, the name in edx
 DECOMP_FUNC(002FFA60) {
     decomp::ScrWait_Construct3(ctx);
-}
-DECOMP_FUNC(002FDC40) {
-    decomp::ScrThread_Create(ctx, true);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(002FDD00) {
-    decomp::ScrThread_Create(ctx, false);
-    decomp::ReturnCdecl(ctx);
 }
 DECOMP_FUNC(003016F0) {
     decomp::Scr_PlayAnimBlend(ctx);
@@ -4789,21 +3466,6 @@ uint32_t ScriptString_Clear(uint32_t self) {
     return rep;
 }
 
-// a rep made from a text of `length` with room for `capacity` (or the length when 0): script memory rounded as
-// above, set up by ScriptStringRep_Init with the room as its short; 0 when memory runs out
-uint32_t ScriptStringRep_Create(uint32_t text, uint32_t length, uint32_t capacity) {
-    StackDepth push_edi(4);
-    const uint32_t room = capacity != 0 ? capacity + 1 : length + 1;
-    uint32_t bytes;
-    uint32_t block;
-    {
-        StackDepth push_esi(4);
-        bytes = (room + 0x26) & ~0x1Fu;
-        block = Call(0x002FB3D0, {bytes, 4});
-    }
-    if (block == 0) return 0;
-    return CallReg(&X86Context::ecx, block, 0x0011D540, {bytes - 6, length, text});
-}
 }  // namespace
 
 // thiscall: the rep in ecx
@@ -4830,12 +3492,6 @@ DECOMP_FUNC(0011D660) {
     decomp::ReturnCdecl(ctx);
 }
 
-// cdecl: the text, its length and the room
-DECOMP_FUNC(0011DCD0) {
-    ctx.eax = decomp::ScriptStringRep_Create(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    decomp::ReturnCdecl(ctx);
-}
-
 // ---- from script_string_ops.cpp ----
 // Script string operations (set, append, substring, concatenation, trims) and the script key tables (a count +0, a
 // capacity +4 and pairs of key and value at +8, each value let go through a destructor the script engine names).
@@ -4859,38 +3515,9 @@ constexpr uint32_t kNop = 0x0011DB00;         // a destructor that does nothing 
 constexpr uint32_t kKeyDestructor = 0x00922E70;  // the script engine's query for a key's handlers (a function pointer)
 constexpr uint32_t kKeyFromName = 0x009229E4;    // the script engine's key for a name (a function pointer)
 
-// a call into recompiled code from the game's esp: every register as the game has it and left as the callee leaves
-// it; the arguments pushed are taken off again (cdecl and callee-popped alike)
-uint32_t Raw_script_string_ops(uint32_t fn, std::initializer_list<uint32_t> args) {
-    X86Context& c = *t_ctx;
-    const uint32_t esp = c.esp;
-    for (const uint32_t* p = args.end(); p != args.begin();) {
-        c.esp -= 4;
-        kernel::W32(c.esp, *--p);
-    }
-    c.esp -= 4;
-    kernel::W32(c.esp, 0xFFFFFFF0u);  // calls return through the host stack
-    {
-        X86GuestFp guest_fp(c);
-        x86_icall(c, kernel::g_base, fn);
-    }
-    c.esp = esp;
-    return c.eax;
-}
-
 uint32_t R32_script_string_ops(uint32_t a) { return kernel::R32(a); }
-void W32_script_string_ops(uint32_t a, uint32_t v) { kernel::W32(a, v); }
-uint16_t R16_script_string_ops(uint32_t a) { return kernel::G<uint16_t>(a); }
 uint8_t B(uint32_t a) { return kernel::G<uint8_t>(a); }
 void Low(uint32_t& r, uint8_t v) { r = (r & 0xFFFFFF00u) | v; }
-
-// a rep's count of owners (a short) taken and dropped; dropped to 0 or below, the rep is freed (eax, ecx, edx as the
-// free leaves them)
-void Inc16(uint32_t a) { kernel::G<uint16_t>(a) = uint16_t(R16_script_string_ops(a) + 1); }
-void DropRep(uint32_t rep) {
-    kernel::G<uint16_t>(rep + 4) = uint16_t(R16_script_string_ops(rep + 4) - 1);
-    if (int16_t(R16_script_string_ops(rep + 4)) <= 0) Raw_script_string_ops(kScrFree, {rep});
-}
 
 // the SEH frame the C++ helpers open (push -1; push the scope table; push fs:[0]; fs:[0] = esp), and its close
 struct SehFrame {
@@ -4899,685 +3526,24 @@ struct SehFrame {
         X86Context& c = *t_ctx;
         old = R32_script_string_ops(c.fs_base);
         link = esp0 - 0xC;
-        W32_script_string_ops(esp0 - 4, 0xFFFFFFFFu);
-        W32_script_string_ops(esp0 - 8, scope_table);
-        W32_script_string_ops(link, old);
-        W32_script_string_ops(c.fs_base, link);
     }
     // the close: ecx the old link, as the game reloads it
     void Close() {
         X86Context& c = *t_ctx;
         c.ecx = R32_script_string_ops(link);
-        W32_script_string_ops(c.fs_base, c.ecx);
     }
 };
 }  // namespace
 
-// ScriptString_SetText (ecx the string; text): a rep owned by this string alone is written over when the text fits in
-// it; otherwise a new rep of the text (a shared one let go first, an alone one after). Returns the string
-void ScriptString_SetText(X86Context& c) {
-    const uint32_t esp0 = c.esp, ebx0 = c.ebx, esi0 = c.esi, edi0 = c.edi;
-    const uint32_t self = c.ecx, text = R32_script_string_ops(esp0 + 4);
-    c.edi = self;
-    c.ecx = R32_script_string_ops(self);
-    bool create = true;
-    if (c.ecx != 0) {
-        if (R16_script_string_ops(c.ecx + 4) == 1) {
-            create = false;
-            c.esp = esp0 - 0xC;
-            c.esi = text;
-            c.eax = 0;
-            if (c.esi != 0 && B(c.esi) != 0) {
-                c.edx = c.esi;
-                do {
-                    Low(c.ebx, B(c.edx + 1));
-                    c.edx++, c.eax++;
-                } while ((c.ebx & 0xFF) != 0);
-            }
-            c.ebx = R16_script_string_ops(c.ecx);
-            c.edx = c.eax + 1;
-            if (c.edx < c.ebx) {
-                // written over in place
-                c.eax = c.ecx + 6;
-                kernel::G<uint16_t>(c.ecx + 2) = 0;
-                Low(c.ecx, B(c.esi));
-                c.edx = c.esi;
-                kernel::G<uint8_t>(c.eax) = uint8_t(c.ecx);
-                while ((c.ecx & 0xFF) != 0) {
-                    c.ecx = R32_script_string_ops(c.edi);
-                    c.eax++, c.edx++;
-                    kernel::G<uint16_t>(c.ecx + 2) = uint16_t(R16_script_string_ops(c.ecx + 2) + 1);
-                    Low(c.ecx, B(c.edx));
-                    kernel::G<uint8_t>(c.eax) = uint8_t(c.ecx);
-                }
-            } else {
-                c.esi = Raw_script_string_ops(kRepCreate, {c.esi, c.eax, c.eax});
-                c.eax = R32_script_string_ops(c.edi);
-                DropRep(c.eax);
-                W32_script_string_ops(c.edi, c.esi);
-            }
-        } else {
-            c.esp = esp0 - 8;
-            DropRep(c.ecx);
-        }
-    }
-    if (create) {
-        c.esp = esp0 - 8;
-        c.edx = R32_script_string_ops(esp0 + 4);
-        c.ecx = 0;
-        if (c.edx != 0 && B(c.edx) != 0) {
-            c.eax = c.edx;
-            do {
-                Low(c.ebx, B(c.eax + 1));
-                c.eax++, c.ecx++;
-            } while ((c.ebx & 0xFF) != 0);
-        }
-        W32_script_string_ops(c.edi, Raw_script_string_ops(kRepCreate, {c.edx, c.ecx, 0}));
-    }
-    c.eax = c.edi;
-    c.ebx = ebx0, c.esi = esi0, c.edi = edi0;
-    c.esp = esp0 + 8;
-}
-
-// ScriptString_AppendN (ecx the string; text, length): nothing for no text or no length; a string without a rep gets a
-// new one; a rep with room, owned alone, has the text appended; otherwise a new rep of both (the old one let go)
-void ScriptString_AppendN(X86Context& c) {
-    const uint32_t esp0 = c.esp, ebx0 = c.ebx, ebp0 = c.ebp, esi0 = c.esi, edi0 = c.edi;
-    c.eax = R32_script_string_ops(esp0 + 4);
-    c.esi = c.ecx;
-    if (c.eax != 0) {
-        c.edi = R32_script_string_ops(esp0 + 8);
-        if (c.edi != 0) {
-            c.ecx = R32_script_string_ops(c.esi);
-            if (c.ecx == 0) {
-                c.esp = esp0 - 8;
-                W32_script_string_ops(c.esi, Raw_script_string_ops(kRepCreate, {c.eax, c.edi, c.ecx}));
-            } else {
-                c.esp = esp0 - 0x10;
-                c.eax = R16_script_string_ops(c.ecx + 2);
-                c.ebp = R16_script_string_ops(c.ecx);
-                c.edx = c.eax + c.edi;
-                c.ebx = c.edx + 1;
-                if (c.ebx >= c.ebp) {
-                    c.ebx = Raw_script_string_ops(kRepCreate, {c.ecx + 6, c.eax, c.edx});
-                    c.ecx = c.ebx;
-                    c.eax = R32_script_string_ops(esp0 + 4);
-                    Raw_script_string_ops(kRepAppend, {c.eax, c.edi});
-                    c.eax = R32_script_string_ops(c.esi);
-                    DropRep(c.eax);
-                    W32_script_string_ops(c.esi, c.ebx);
-                } else if (R16_script_string_ops(c.ecx + 4) == 1) {
-                    c.edx = R32_script_string_ops(esp0 + 4);
-                    Raw_script_string_ops(kRepAppend, {c.edx, c.edi});
-                } else {
-                    c.ebx = Raw_script_string_ops(kRepCreate, {c.ecx + 6, c.eax, c.edx});
-                    c.ecx = c.ebx;
-                    c.eax = R32_script_string_ops(esp0 + 4);
-                    Raw_script_string_ops(kRepAppend, {c.eax, c.edi});
-                    c.ecx = R32_script_string_ops(c.esi);
-                    Raw_script_string_ops(kRepRelease, {});
-                    W32_script_string_ops(c.esi, c.ebx);
-                }
-            }
-        }
-    }
-    c.ebx = ebx0, c.ebp = ebp0, c.esi = esi0, c.edi = edi0;
-    c.esp = esp0 + 0xC;
-}
-
-// ScriptString_Substr (ecx the string; out, start, count): a new string of count characters from start (clamped to
-// the text) made in out, or none when the string is empty, start is past its end or count is 0; the character after
-// the piece is cut to 0 while it is copied and kept meanwhile in the start argument's slot. Returns out
-void ScriptString_Substr(X86Context& c) {
-    const uint32_t esp0 = c.esp, ebx0 = c.ebx, ebp0 = c.ebp, esi0 = c.esi, edi0 = c.edi;
-    const uint32_t out = R32_script_string_ops(esp0 + 4), self = c.ecx;
-    c.esi = c.ecx;
-    c.ecx = R32_script_string_ops(c.esi);
-    bool none = true;
-    if (c.ecx != 0) {
-        c.edx = R16_script_string_ops(c.ecx + 2);
-        c.eax = R32_script_string_ops(esp0 + 8);
-        if (c.eax < c.edx) {
-            c.edi = R32_script_string_ops(esp0 + 0xC);
-            if (c.edi != 0) {
-                none = false;
-                c.ebx = c.eax + c.edi;
-                if (c.ebx > c.edx) {
-                    c.edx -= c.eax;
-                    c.edi = c.edx;
-                }
-                c.ebp = c.eax + c.edi;
-                Low(c.edx, B(c.ecx + c.ebp + 6));
-                kernel::G<uint8_t>(c.ecx + c.ebp + 6) = 0;
-                c.ecx = R32_script_string_ops(c.esi);
-                c.esi = (c.edi + 0x27) & 0xFFFFFFE0u;
-                kernel::G<uint8_t>(esp0 + 8) = uint8_t(c.edx);
-                c.ebx = c.ecx + c.eax + 6;
-                c.esp = esp0 - 0x18;
-                Raw_script_string_ops(kScrAlloc, {c.esi, 4});
-                c.esi += 0xFFFFFFFAu;
-                if (c.eax != 0) {
-                    c.ecx = c.eax;
-                    Raw_script_string_ops(kRepInit, {c.esi, c.edi, c.ebx});
-                } else {
-                    c.eax = 0;
-                }
-                c.edx = self;  // from the game's local
-                c.ecx = R32_script_string_ops(c.edx);
-                Low(c.edx, B(esp0 + 8));
-                kernel::G<uint8_t>(c.ecx + c.ebp + 6) = uint8_t(c.edx);
-                c.ecx = out;
-                W32_script_string_ops(c.ecx, c.eax);
-                c.eax = c.ecx;
-            }
-        }
-    }
-    if (none) {
-        c.eax = out;
-        W32_script_string_ops(c.eax, 0);
-    }
-    c.ebx = ebx0, c.ebp = ebp0, c.esi = esi0, c.edi = edi0;
-    c.esp = esp0 + 0x10;
-}
-
-// ScriptString_Concat (out, a, b): out made a string of a's text followed by b's; when one is empty out shares the
-// other's rep (or has none). Returns out
-uint32_t ScriptString_Concat(X86Context& c) {
-    const uint32_t esp0 = c.esp, esi0 = c.esi;
-    const uint32_t out = R32_script_string_ops(esp0 + 4), a = R32_script_string_ops(esp0 + 8), b = R32_script_string_ops(esp0 + 0xC);
-    c.esi = b;
-    c.eax = R32_script_string_ops(c.esi);
-    W32_script_string_ops(esp0 - 4, 0);
-    bool b_empty = c.eax == 0;
-    if (!b_empty) {
-        c.edx = R16_script_string_ops(c.eax + 2);
-        b_empty = c.edx == 0;
-    }
-    if (b_empty) {
-        c.eax = out;
-        W32_script_string_ops(c.eax, 0);
-        c.ecx = R32_script_string_ops(a);
-        if (c.ecx != 0) {
-            W32_script_string_ops(c.eax, c.ecx);
-            Inc16(c.ecx + 4);
-        }
-    } else {
-        c.ecx = R32_script_string_ops(a);
-        bool a_empty = c.ecx == 0;
-        if (!a_empty) {
-            c.eax = R16_script_string_ops(c.ecx + 2);
-            a_empty = c.eax == 0;
-        }
-        if (a_empty) {
-            c.eax = out;
-            W32_script_string_ops(c.eax, 0);
-            c.ecx = R32_script_string_ops(c.esi);
-            if (c.ecx != 0) {
-                W32_script_string_ops(c.eax, c.ecx);
-                Inc16(c.ecx + 4);
-            }
-        } else {
-            c.edx += c.eax;
-            c.esp = esp0 - 8;
-            c.ecx = Raw_script_string_ops(kRepCreate, {c.ecx + 6, c.eax, c.edx});
-            c.eax = R32_script_string_ops(c.esi);
-            c.edx = c.eax != 0 ? R16_script_string_ops(c.eax + 2) : 0;
-            Raw_script_string_ops(kRepAppend, {c.eax != 0 ? c.eax + 6 : 0, c.edx});
-            c.eax = out;
-            W32_script_string_ops(c.eax, c.ecx);
-        }
-    }
-    c.ecx = R32_script_string_ops(esp0 - 4);  // the game's local, popped into ecx
-    c.esi = esi0;
-    c.esp = esp0 + 4;
-    return c.eax;
-}
-
-// ScriptString_FromText (ecx the string; text): the string given a new rep of the text (none for a null text, an
-// empty one for ""), whatever it held before not let go. Returns the string
-void ScriptString_FromText(X86Context& c) {
-    const uint32_t esp0 = c.esp, ebx0 = c.ebx, esi0 = c.esi;
-    c.edx = R32_script_string_ops(esp0 + 4);
-    c.esi = c.ecx;
-    c.ecx = 0;
-    if (c.edx != 0) {
-        if (B(c.edx) != 0) {
-            c.eax = c.edx;
-            do {
-                Low(c.ebx, B(c.eax + 1));
-                c.eax++, c.ecx++;
-            } while ((c.ebx & 0xFF) != 0);
-        }
-        c.ebx = ebx0;
-    }
-    c.esp = esp0 - 4;
-    W32_script_string_ops(c.esi, Raw_script_string_ops(kRepCreate, {c.edx, c.ecx, 0}));
-    c.eax = c.esi;
-    c.esi = esi0;
-    c.esp = esp0 + 8;
-}
-
-// ScriptString_AppendText (ecx the string; text): the text appended through ScriptString_AppendN with its length.
-// Returns the string
-void ScriptString_AppendText(X86Context& c) {
-    const uint32_t esp0 = c.esp, ebx0 = c.ebx, esi0 = c.esi;
-    c.edx = R32_script_string_ops(esp0 + 4);
-    c.esi = c.ecx;
-    c.ecx = 0;
-    if (c.edx != 0) {
-        if (B(c.edx) != 0) {
-            c.eax = c.edx;
-            do {
-                Low(c.ebx, B(c.eax + 1));
-                c.eax++, c.ecx++;
-            } while ((c.ebx & 0xFF) != 0);
-        }
-        c.ebx = ebx0;
-    }
-    c.esp = esp0 - 4;
-    const uint32_t length = c.ecx;
-    c.ecx = c.esi;
-    Raw_script_string_ops(0x0011E1C0, {c.edx, length});
-    c.eax = c.esi;
-    c.esi = esi0;
-    c.esp = esp0 + 8;
-}
-
-// ScriptString_ConcatText (out, a, text): out made a string of a's text followed by the C text; with no text out
-// shares a's rep; with a empty out gets a new rep of the text. Returns out
-void ScriptString_ConcatText(X86Context& c) {
-    const uint32_t esp0 = c.esp, ebx0 = c.ebx, esi0 = c.esi, edi0 = c.edi;
-    SehFrame seh(esp0, 0x0036AFED);
-    c.edi = R32_script_string_ops(esp0 + 0xC);
-    W32_script_string_ops(esp0 - 0x10, 0);
-    if (c.edi == 0) {
-        c.eax = R32_script_string_ops(esp0 + 4);
-        c.ecx = R32_script_string_ops(esp0 + 8);
-        W32_script_string_ops(c.eax, c.edi);
-        c.ecx = R32_script_string_ops(c.ecx);
-        if (c.ecx != 0) {
-            W32_script_string_ops(c.eax, c.ecx);
-            Inc16(c.ecx + 4);
-        }
-    } else {
-        c.edx = R32_script_string_ops(R32_script_string_ops(esp0 + 8));
-        bool a_empty = c.edx == 0;
-        if (!a_empty) {
-            c.ecx = R16_script_string_ops(c.edx + 2);
-            a_empty = c.ecx == 0;
-        }
-        if (a_empty) {
-            c.esi = R32_script_string_ops(esp0 + 4);
-            c.esp = esp0 - 0x18;
-            c.ecx = c.esi;
-            Raw_script_string_ops(0x0011EB50, {c.edi});
-            c.eax = c.esi;
-        } else {
-            c.esp = esp0 - 0x1C;
-            Low(c.ebx, B(c.edi));
-            c.esi = 0;
-            c.eax = c.edi;
-            if ((c.ebx & 0xFF) != 0) {
-                do {
-                    Low(c.ebx, B(c.eax + 1));
-                    c.eax++, c.esi++;
-                } while ((c.ebx & 0xFF) != 0);
-            }
-            c.eax = c.ecx + c.esi + 1;
-            c.edx += 6;
-            c.ecx = Raw_script_string_ops(kRepCreate, {c.edx, c.ecx, c.eax});
-            Raw_script_string_ops(kRepAppend, {c.edi, c.esi});
-            c.esi = R32_script_string_ops(esp0 + 4);
-            W32_script_string_ops(c.esi, 0);
-            c.ebx = ebx0;
-            if (c.ecx != 0) {
-                W32_script_string_ops(c.esi, c.ecx);
-                Inc16(c.ecx + 4);
-            }
-            W32_script_string_ops(esp0 - 0x10, 1);
-            if (c.ecx != 0) {
-                c.esp = esp0 - 0x18;
-                DropRep(c.ecx);
-            }
-            c.eax = c.esi;
-        }
-    }
-    seh.Close();
-    c.ebx = ebx0, c.esi = esi0, c.edi = edi0;
-    c.esp = esp0 + 4;
-}
 namespace {
 
-// the piece (start, count) of the string (edi) made into the argument slot and put in place of the string's rep
-void ReplaceWithPiece(X86Context& c, uint32_t esp0, uint32_t start, uint32_t count, SehFrame& seh) {
-    c.esp = esp0 - 0x18;
-    c.ecx = c.edi;
-    Raw_script_string_ops(0x0011E290, {esp0 + 4, start, count});  // ScriptString_Substr (eax is esp0 + 4 at the left trim's call)
-    c.esi = R32_script_string_ops(esp0 + 4);
-    c.eax = R32_script_string_ops(c.edi);
-    W32_script_string_ops(esp0 - 4, 0);
-    W32_script_string_ops(c.edi, c.esi);
-    if (c.esi != 0) Inc16(c.esi + 4);
-    if (c.eax != 0) DropRep(c.eax);
-    W32_script_string_ops(esp0 - 4, 0xFFFFFFFFu);
-    if (c.esi != 0) DropRep(c.esi);
-    seh.Close();
-    c.eax = c.edi;
-}
 }  // namespace
 
-// ScriptString_TrimLeft (ecx the string; characters): the leading characters found in the set cut off. Returns the
-// string
-void ScriptString_TrimLeft(X86Context& c) {
-    const uint32_t esp0 = c.esp, ebx0 = c.ebx, esi0 = c.esi, edi0 = c.edi;
-    SehFrame seh(esp0, 0x0036AFB8);
-    c.ebx = R32_script_string_ops(esp0 + 4);
-    c.edi = c.ecx;
-    c.esi = 0;
-    c.esp = esp0 - 0x18;
-    for (;;) {
-        c.eax = R32_script_string_ops(c.edi);
-        if (c.eax == 0) break;
-        c.ecx = R16_script_string_ops(c.eax + 2);
-        if (c.esi >= c.ecx) break;
-        c.edx = uint32_t(int32_t(int8_t(B(c.eax + c.esi + 6))));
-        Raw_script_string_ops(kStrchr, {c.ebx, c.edx});
-        if (c.eax == 0) break;
-        c.esi++;
-    }
-    c.eax = R32_script_string_ops(c.edi);
-    if (c.eax != 0) c.eax = R16_script_string_ops(c.eax + 2);
-    const uint32_t count = c.eax;
-    c.eax = esp0 + 4;
-    ReplaceWithPiece(c, esp0, c.esi, count, seh);
-    c.ebx = ebx0, c.esi = esi0, c.edi = edi0;
-    c.esp = esp0 + 8;
-}
-
-// ScriptString_TrimRight (ecx the string; characters): the trailing characters found in the set cut off. Returns the
-// string
-void ScriptString_TrimRight(X86Context& c) {
-    const uint32_t esp0 = c.esp, ebx0 = c.ebx, esi0 = c.esi, edi0 = c.edi;
-    SehFrame seh(esp0, 0x0036AFCA);
-    c.edi = c.ecx;
-    c.esp = esp0 - 0x18;
-    c.eax = R32_script_string_ops(c.edi);
-    if (c.eax == 0) {
-        c.esi = 0;
-    } else {
-        c.esi = R16_script_string_ops(c.eax + 2);
-        if (c.esi != 0) {
-            c.ebx = R32_script_string_ops(esp0 + 4);
-            do {
-                c.eax = R32_script_string_ops(c.edi);
-                c.eax = c.eax != 0 ? c.eax + 6 : 0;
-                c.eax = uint32_t(int32_t(int8_t(B(c.eax + c.esi - 1))));
-                Raw_script_string_ops(kStrchr, {c.ebx, c.eax});
-                if (c.eax == 0) break;
-                c.esi--;
-            } while (c.esi != 0);
-        }
-    }
-    ReplaceWithPiece(c, esp0, 0, c.esi, seh);
-    c.ebx = ebx0, c.esi = esi0, c.edi = edi0;
-    c.esp = esp0 + 8;
-}
 namespace {
 
-// the destructor the script engine names for a key (its query called with the key, three zeros and the slot `slot`
-// for the answer, cleared first), or the do-nothing one; eax the destructor
-void KeyDestructor(X86Context& c, uint32_t key, uint32_t slot) {
-    c.eax = R32_script_string_ops(kKeyDestructor);
-    if (c.eax != 0) {
-        c.esp -= 0x14;
-        const uint32_t esp = c.esp;
-        W32_script_string_ops(esp, key), W32_script_string_ops(esp + 4, 0), W32_script_string_ops(esp + 8, 0), W32_script_string_ops(esp + 0xC, 0), W32_script_string_ops(esp + 0x10, slot);
-        W32_script_string_ops(slot, 0);
-        Raw_script_string_ops(c.eax, {});
-        c.eax = R32_script_string_ops(slot);
-        c.esp += 0x14;
-        if (c.eax != 0) return;
-    }
-    c.eax = kNop;
-}
 }  // namespace
 
-// KeyTable_Clear (ecx the table): every value let go through its key's destructor, the pairs freed (the count kept)
-void KeyTable_Clear(X86Context& c) {
-    const uint32_t esp0 = c.esp, esi0 = c.esi, edi0 = c.edi;
-    W32_script_string_ops(esp0 - 4, c.ecx);  // the slot for the destructor (push ecx), popped into ecx at the end
-    c.esi = c.ecx;
-    c.eax = R32_script_string_ops(c.esi);
-    c.edi = 0;
-    c.esp = esp0 - 0xC;
-    if (c.eax != 0) {
-        do {
-            if (R32_script_string_ops(kKeyDestructor) != 0) {
-                c.edx = R32_script_string_ops(c.esi + 8);
-                c.ecx = R32_script_string_ops(c.edx + c.edi * 8);
-            }
-            KeyDestructor(c, R32_script_string_ops(R32_script_string_ops(c.esi + 8) + c.edi * 8), esp0 - 4);
-            c.edx = R32_script_string_ops(c.esi + 8);
-            c.ecx = R32_script_string_ops(c.edx + c.edi * 8 + 4);
-            Raw_script_string_ops(c.eax, {c.ecx});
-            c.eax = R32_script_string_ops(c.esi);
-            c.edi++;
-        } while (c.edi < c.eax);
-    }
-    c.edx = R32_script_string_ops(c.esi + 8);
-    Raw_script_string_ops(kScrFree, {c.edx});
-    W32_script_string_ops(c.esi + 8, 0);
-    c.ecx = R32_script_string_ops(esp0 - 4);
-    c.esi = esi0, c.edi = edi0;
-    c.esp = esp0 + 4;
-}
-
-// KeyTable_Remove (ecx the table; key): the key's pair, when there is one, has its value let go through the key's
-// destructor and the last pair moved into its place
-void KeyTable_Remove(X86Context& c) {
-    const uint32_t esp0 = c.esp, esi0 = c.esi, edi0 = c.edi;
-    c.esi = c.ecx;
-    c.eax = R32_script_string_ops(c.esi);
-    c.edi = 0;
-    if (c.eax != 0) {
-        c.ecx = R32_script_string_ops(c.esi + 8);
-        c.edx = R32_script_string_ops(esp0 + 4);
-        c.eax = c.ecx;
-        const uint32_t ebx0 = c.ebx;
-        bool found = false;
-        for (;;) {
-            if (R32_script_string_ops(c.eax) == c.edx) {
-                found = true;
-                break;
-            }
-            c.ebx = R32_script_string_ops(c.esi);
-            c.edi++;
-            c.eax += 8;
-            if (c.edi >= c.ebx) break;
-        }
-        if (found) {
-            c.esp = esp0 - 0xC;
-            const uint32_t key = R32_script_string_ops(c.ecx + c.edi * 8);
-            if (R32_script_string_ops(kKeyDestructor) != 0) c.ecx = key, c.edx = esp0 + 4;
-            KeyDestructor(c, key, esp0 + 4);
-            c.edx = R32_script_string_ops(c.esi + 8);
-            c.ecx = R32_script_string_ops(c.edx + c.edi * 8 + 4);
-            Raw_script_string_ops(c.eax, {c.ecx});
-            c.ecx = R32_script_string_ops(c.esi) - 1;
-            W32_script_string_ops(c.esi, c.ecx);
-            if (c.edi < c.ecx) {
-                c.eax = R32_script_string_ops(c.esi + 8);
-                c.edx = R32_script_string_ops(c.eax + c.ecx * 8);
-                W32_script_string_ops(c.eax + c.edi * 8, c.edx);
-                c.eax = R32_script_string_ops(c.esi + 8);
-                c.ecx = R32_script_string_ops(c.esi);
-                c.edx = R32_script_string_ops(c.eax + c.ecx * 8 + 4);
-                W32_script_string_ops(c.eax + c.edi * 8 + 4, c.edx);
-            }
-        }
-        c.ebx = ebx0;
-    }
-    c.esi = esi0, c.edi = edi0;
-    c.esp = esp0 + 8;
-}
-
-// KeyTable_Set (ecx the table; key, value): the key's value replaced (the old one let go through its destructor), or
-// a new pair added at the end, the pairs grown by 8 when full. The script engine's own table (0x922e94) may not be
-// changed: it throws. Returns the value's slot
-void KeyTable_Set(X86Context& c) {
-    const uint32_t esp0 = c.esp, ebx0 = c.ebx, ebp0 = c.ebp, esi0 = c.esi, edi0 = c.edi;
-    c.esi = c.ecx;
-    if (c.esi == 0x00922E94) {
-        c.esp = esp0 - 4;
-        Raw_script_string_ops(R32_script_string_ops(0x0092219C), {});
-        Low(c.eax, B(esp0 + 8));
-        c.ecx = esp0 + 8;
-        kernel::G<uint8_t>(esp0 + 8) = uint8_t(c.eax);
-        Raw_script_string_ops(0x001F2302, {c.ecx, 0x0088AC80});
-    }
-    c.ecx = R32_script_string_ops(c.esi);
-    c.ebx = R32_script_string_ops(esp0 + 4);
-    c.edi = 0;
-    c.esp = esp0 - 0x10;
-    bool found = false;
-    if (c.ecx != 0) {
-        c.edx = R32_script_string_ops(c.esi + 8);
-        c.eax = c.edx;
-        for (;;) {
-            if (R32_script_string_ops(c.eax) == c.ebx) {
-                found = true;
-                break;
-            }
-            c.ebp = R32_script_string_ops(c.esi);
-            c.edi++;
-            c.eax += 8;
-            if (c.edi >= c.ebp) break;
-        }
-    }
-    if (found) {
-        const uint32_t key = R32_script_string_ops(c.edx + c.edi * 8);
-        if (R32_script_string_ops(kKeyDestructor) != 0) c.edx = key, c.ecx = esp0 + 4;
-        KeyDestructor(c, key, esp0 + 4);
-        c.ecx = R32_script_string_ops(c.esi + 8);
-        c.edx = R32_script_string_ops(c.ecx + c.edi * 8 + 4);
-        Raw_script_string_ops(c.eax, {c.edx});
-        c.eax = R32_script_string_ops(c.esi + 8);
-        c.ecx = R32_script_string_ops(esp0 + 8);
-        W32_script_string_ops(c.eax + c.edi * 8 + 4, c.ecx);
-        c.edx = R32_script_string_ops(c.esi + 8);
-        c.eax = c.edx + c.edi * 8 + 4;
-    } else {
-        c.eax = R32_script_string_ops(c.esi + 4);
-        if (c.ecx == c.eax) {
-            c.edi = R32_script_string_ops(c.esi + 8);
-            c.eax += 8;
-            W32_script_string_ops(c.esi + 4, c.eax);
-            c.eax <<= 3;
-            Raw_script_string_ops(kScrAlloc, {c.eax, 4});
-            c.ecx = R32_script_string_ops(c.esi);
-            W32_script_string_ops(c.esi + 8, c.eax);
-            c.eax = 0;
-            if (c.ecx != 0) {
-                do {
-                    c.edx = R32_script_string_ops(c.edi + c.eax * 8);
-                    c.ecx = R32_script_string_ops(c.esi + 8);
-                    W32_script_string_ops(c.ecx + c.eax * 8, c.edx);
-                    c.edx = R32_script_string_ops(c.edi + c.eax * 8 + 4);
-                    W32_script_string_ops(c.ecx + c.eax * 8 + 4, c.edx);
-                    c.ecx = R32_script_string_ops(c.esi);
-                    c.eax++;
-                } while (c.eax < c.ecx);
-            }
-            Raw_script_string_ops(kScrFree, {c.edi});
-        }
-        c.eax = R32_script_string_ops(c.esi);
-        c.ecx = R32_script_string_ops(c.esi + 8);
-        W32_script_string_ops(c.ecx + c.eax * 8, c.ebx);
-        c.edx = R32_script_string_ops(c.esi);
-        c.eax = R32_script_string_ops(c.esi + 8);
-        c.ecx = R32_script_string_ops(esp0 + 8);
-        W32_script_string_ops(c.eax + c.edx * 8 + 4, c.ecx);
-        c.ecx = R32_script_string_ops(c.esi);
-        c.edx = R32_script_string_ops(c.esi + 8);
-        c.eax = c.edx + c.ecx * 8 + 4;
-        c.ecx++;
-        W32_script_string_ops(c.esi, c.ecx);
-    }
-    c.ebx = ebx0, c.ebp = ebp0, c.esi = esi0, c.edi = edi0;
-    c.esp = esp0 + 0xC;
-}
-
-// KeyTable_FromList (pairs, count): a new table, each name of the list made a key by the script engine and its value
-// set through the key's converter when the engine names one. Returns the table
-void KeyTable_FromList(X86Context& c) {
-    const uint32_t esp0 = c.esp, ebx0 = c.ebx, ebp0 = c.ebp, esi0 = c.esi, edi0 = c.edi;
-    c.esp = esp0 - 0x10;
-    Raw_script_string_ops(kScrAlloc, {0xC, 4});
-    c.edi = 0;
-    if (c.eax != 0) {
-        W32_script_string_ops(c.eax, 0), W32_script_string_ops(c.eax + 4, 0), W32_script_string_ops(c.eax + 8, 0);
-    }
-    W32_script_string_ops(esp0 - 0xC, c.eax);
-    if (int32_t(R32_script_string_ops(esp0 + 8)) > 0) {
-        c.ebp = R32_script_string_ops(esp0 + 4);
-        c.esp = esp0 - 0x1C;
-        do {
-            c.eax = R32_script_string_ops(c.ebp + c.edi * 8);
-            c.ebx = R32_script_string_ops(c.ebp + c.edi * 8 + 4);
-            c.esp = esp0 - 0x20;
-            W32_script_string_ops(c.esp, c.eax);
-            Raw_script_string_ops(R32_script_string_ops(kKeyFromName), {});
-            c.esi = c.eax;
-            c.eax = 0;
-            c.ecx = esp0 - 4;
-            c.edx = esp0 - 8;
-            c.esp = esp0 - 0x34;
-            W32_script_string_ops(c.esp, c.esi), W32_script_string_ops(c.esp + 4, c.edx), W32_script_string_ops(c.esp + 8, 0), W32_script_string_ops(c.esp + 0xC, 0), W32_script_string_ops(c.esp + 0x10, c.ecx);
-            W32_script_string_ops(esp0 - 8, 0), W32_script_string_ops(esp0 - 4, 0);
-            Raw_script_string_ops(R32_script_string_ops(kKeyDestructor), {});
-            c.eax = R32_script_string_ops(esp0 - 8);
-            c.esp = esp0 - 0x1C;
-            if (c.eax != 0) {
-                Raw_script_string_ops(c.eax, {c.ebx});
-                c.ecx = R32_script_string_ops(esp0 - 0xC);
-                Raw_script_string_ops(0x0011EA10, {c.esi, c.eax});
-            }
-            c.eax = R32_script_string_ops(esp0 + 8);
-            c.edi++;
-        } while (int32_t(c.edi) < int32_t(c.eax));
-    }
-    c.eax = R32_script_string_ops(esp0 - 0xC);
-    c.ebx = ebx0, c.ebp = ebp0, c.esi = esi0, c.edi = edi0;
-    c.esp = esp0 + 4;
-}
 }  // namespace
-
-// ecx the string, the text on the stack (ret 4)
-DECOMP_FUNC(0011DD20) { decomp::ScriptString_SetText(ctx); }
-// ecx the string; text and length on the stack (ret 8)
-DECOMP_FUNC(0011E1C0) { decomp::ScriptString_AppendN(ctx); }
-// ecx the string; out, start and count on the stack (ret 0xc)
-DECOMP_FUNC(0011E290) { decomp::ScriptString_Substr(ctx); }
-// out, a and b on the stack (cdecl)
-DECOMP_FUNC(0011E340) { decomp::ScriptString_Concat(ctx); }
-// ecx the string, the text on the stack (ret 4)
-DECOMP_FUNC(0011EB50) { decomp::ScriptString_FromText(ctx); }
-// ecx the string, the text on the stack (ret 4)
-DECOMP_FUNC(0011EBC0) { decomp::ScriptString_AppendText(ctx); }
-// out, a and the text on the stack (cdecl)
-DECOMP_FUNC(0011EEC0) { decomp::ScriptString_ConcatText(ctx); }
-// ecx the string, the set of characters on the stack (ret 4)
-DECOMP_FUNC(0011ED20) { decomp::ScriptString_TrimLeft(ctx); }
-// ecx the string, the set of characters on the stack (ret 4)
-DECOMP_FUNC(0011EDF0) { decomp::ScriptString_TrimRight(ctx); }
-// ecx the table
-DECOMP_FUNC(0011E910) { decomp::KeyTable_Clear(ctx); }
-// ecx the table, the key on the stack (ret 4)
-DECOMP_FUNC(0011E980) { decomp::KeyTable_Remove(ctx); }
-// ecx the table; key and value on the stack (ret 8)
-DECOMP_FUNC(0011EA10) { decomp::KeyTable_Set(ctx); }
-// the pairs and their count on the stack (cdecl)
-DECOMP_FUNC(0011F060) { decomp::KeyTable_FromList(ctx); }
 
 // ---- from sys_small.cpp ----
 // Small system functions: collision pools and trace settings, physics resets, the sound system, the file system and
@@ -9938,20 +7904,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// VM_EmptyUnused_2A85A0 (002A85A0)
-void VM_EmptyUnused_2A85A0(X86Context& c) {
-    return Ret(c);
-}
-
-// VM_EmptyUnused_2A85B0 (002A85B0)
-void VM_EmptyUnused_2A85B0(X86Context& c) {
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(002A85A0) { decomp::VM_EmptyUnused_2A85A0(ctx); }
-DECOMP_FUNC(002A85B0) { decomp::VM_EmptyUnused_2A85B0(ctx); }
-
 // ---- from a3_r16.cpp ----
 // agent 3, batch r16: vehicle spawn, stream, file system, sound, script and server reload functions,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -10145,25 +8099,6 @@ void Scr_NotifyPlayer_837570(X86Context& c) {
     return Ret(c);
 }
 
-// Scr_ClearStringSets_CA9C0 (002CA9C0): Scr_ClearStringSets of 0x95FE70 from 0
-void Scr_ClearStringSets_CA9C0(X86Context& c) {
-    Push(c, c.ebx);
-    Push(c, 0x0u);
-    c.ebx = 0x95FE70u;
-    CallAt(c, 0x002C5AC0, 0x002CA9CD);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
-
-// Scr_ClearStringSets_CA9D0 (002CA9D0): Scr_ClearStringSets of 0x95FE70 from 0
-void Scr_ClearStringSets_CA9D0(X86Context& c) {
-    Push(c, c.ebx);
-    Push(c, 0x0u);
-    c.ebx = 0x95FE70u;
-    CallAt(c, 0x002C5AC0, 0x002CA9DD);
-    c.ebx = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002AEA60) { decomp::Scr_ReadStringTable(ctx); }
@@ -10171,9 +8106,6 @@ DECOMP_FUNC(002BD9C0) { decomp::Scr_NotifyEntityOfSound(ctx); }
 DECOMP_FUNC(002BE290) { decomp::Scr_LinkWaitNode(ctx); }
 DECOMP_FUNC(002C3690) { decomp::Scr_NotifyPlayer_837560(ctx); }
 DECOMP_FUNC(002C36B0) { decomp::Scr_NotifyPlayer_837570(ctx); }
-DECOMP_FUNC(002CA9C0) { decomp::Scr_ClearStringSets_CA9C0(ctx); }
-DECOMP_FUNC(002CA9D0) { decomp::Scr_ClearStringSets_CA9D0(ctx); }
-
 // ---- from g_small6.cpp ----
 // Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
 // decompiled from drafts of tools/decomp/draft.py.

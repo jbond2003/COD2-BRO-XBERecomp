@@ -131,12 +131,6 @@ DECOMP_FUNC(00235FE0) {
     decomp::CallAt(ctx, 0x00064EC0, 0x00235FE5);
     decomp::Jump(ctx, 0x00234CF0);
 }
-// ResourceManager_ClearSlot (ecx manager, slot; ret 4): the slot's entry (+4) cleared
-DECOMP_FUNC(002368B0) {
-    ctx.eax = decomp::R32(ctx.esp + 4);
-    decomp::W32(ctx.ecx + ctx.eax * 4 + 4, 0);
-    decomp::Ret(ctx, 4);
-}
 DECOMP_FUNC(00243FB0) { decomp::RE_RegisterModel(ctx); }
 
 // ---- from g_loop_small4.cpp ----
@@ -314,14 +308,8 @@ namespace {
 
 using namespace decomp::regs;
 
-// RE_EmptyStub_236550 (00236550): an empty renderer function (ret 4)
-void RE_EmptyStub_236550(X86Context& c) {
-    return Ret(c, 0x4);
-}
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00236550) { decomp::RE_EmptyStub_236550(ctx); }
-
 // ---- from g_small5.cpp ----
 // Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,
 // decompiled from drafts of tools/decomp/draft.py.
@@ -547,163 +535,6 @@ void R_TransformPointByMatrix(X86Context& c) {
     return Ret(c);
 }
 
-// R_GetSlot38 (00236460): the word in slot ecx (+0x38) of the table at edx, stored at eax (in: ECX, EDX, EAX)
-void R_GetSlot38(X86Context& c) {
-    c.ecx = R32(c.edx + c.ecx * 4 + 0x38u);
-    W32(c.eax, c.ecx);
-    return Ret(c);
-}
-
-// R_HasList20 (00236480): 1 when +0x20 of ecx is set, else 0 (in: ECX)
-void R_HasList20(X86Context& c) {
-    c.edx = R32(c.ecx + 0x20u);
-    c.eax = 0u;
-    SetLow8(c.eax, (c.edx != 0) ? 1u : 0u);
-    return Ret(c);
-}
-
-// R_HasList20B (00236490): 1 when +0x20 of ecx is set, else 0 (a second copy) (in: ECX)
-void R_HasList20B(X86Context& c) {
-    c.edx = R32(c.ecx + 0x20u);
-    c.eax = 0u;
-    SetLow8(c.eax, (c.edx != 0) ? 1u : 0u);
-    return Ret(c);
-}
-
-// R_GetRecordOffset (002364A0): the byte at +0x2F times 64, plus 0x30 (in: EAX)
-void R_GetRecordOffset(X86Context& c) {
-    c.eax = uint32_t(R8(c.eax + 0x2Fu));
-    c.eax = c.eax << 6u;
-    c.eax = c.eax + 0x30u;
-    return Ret(c);
-}
-
-// R_GetMappedRecord (002364B0): the 64-byte record of mapped index edx (byte +0x60) in the list at +0x20; 0 when
-// there is no list (in: ECX, EDX)
-void R_GetMappedRecord(X86Context& c) {
-    c.eax = R32(c.ecx + 0x20u);
-    if (c.eax == 0) {
-        return Ret(c);
-    }
-    c.ecx = uint32_t(R8(c.ecx + c.edx * 1 + 0x60u));
-    c.ecx = c.ecx << 6u;
-    c.eax = c.ecx + c.eax * 1 + 0x30u;
-    return Ret(c);
-}
-
-// R_AddToList32 (002367F0): edx added to the list of up to 32 words at +0x14 (count +0x10) unless it is full (in:
-// EAX, EDX)
-void R_AddToList32(X86Context& c) {
-    c.ecx = R32(c.eax + 0x10u);
-    if (int32_t(c.ecx) < int32_t(0x20u)) {
-        W32(c.eax + c.ecx * 4 + 0x14u, c.edx);
-        W32(c.eax + 0x10u, R32(c.eax + 0x10u) + 1u);
-    }
-    return Ret(c);
-}
-
-// R_SetAmbientBlue (00236860): the ambient colour set to 0, 0, 1.0
-void R_SetAmbientBlue(X86Context& c) {
-    Push(c, 0x3F800000u);
-    Push(c, 0x0u);
-    Push(c, 0x0u);
-    CallAt(c, 0x0006F8D0, 0x0023686E);
-    c.esp = c.esp + 0xCu;
-    return Ret(c);
-}
-
-// R_GetLightSet (00236880): slot eax (+4) of the table at ecx; 0 for -1; when the slot is empty the ambient colour
-// is set to 0, 0, 1.0 (and 0 returned) (in: EAX, ECX)
-void R_GetLightSet(X86Context& c) {
-    if (c.eax == 0xFFFFFFFFu) {
-        c.eax = 0u;
-        return Ret(c);
-    }
-    Push(c, c.esi);
-    c.esi = R32(c.ecx + c.eax * 4 + 0x4u);
-    if (c.esi == 0) {
-        Push(c, 0x3F800000u);
-        Push(c, c.esi);
-        Push(c, c.esi);
-        CallAt(c, 0x0006F8D0, 0x0023689D);
-        c.esp = c.esp + 0xCu;
-    }
-    c.eax = c.esi;
-    c.esi = Pop(c);
-    return Ret(c);
-}
-
-// R_RelocateLightSet (002368C0): the four offsets (+0, +8, +0x10, +0x18) of the block at eax made pointers, and the
-// block stored in slot (second argument) of the table (first argument) (ret 8) (in: EAX)
-void R_RelocateLightSet(X86Context& c) {
-    c.edx = R32(c.eax);
-    c.ecx = R32(c.eax + 0x8u);
-    c.edx = c.edx + c.eax;
-    c.ecx = c.ecx + c.eax;
-    W32(c.eax, c.edx);
-    c.edx = R32(c.eax + 0x10u);
-    W32(c.eax + 0x8u, c.ecx);
-    c.ecx = R32(c.eax + 0x18u);
-    c.edx = c.edx + c.eax;
-    c.ecx = c.ecx + c.eax;
-    W32(c.eax + 0x10u, c.edx);
-    c.edx = R32(c.esp + 0x8u);
-    W32(c.eax + 0x18u, c.ecx);
-    c.ecx = R32(c.esp + 0x4u);
-    W32(c.ecx + c.edx * 4 + 0x4u, c.eax);
-    return Ret(c, 0x8);
-}
-
-// R_GetFogStart (002368F0): the fog start (0x95F69C) and its scale (0x8DB108) into eax and ecx (in: EAX, ECX)
-void R_GetFogStart(X86Context& c) {
-    LoadSS(c, 0, R32(0x95F69Cu));
-    W32(c.eax, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(0x8DB108u));
-    W32(c.ecx, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// R_GetFogEnd (00236910): the fog end (0x95F698) and the far value (0x8DB104) into eax and ecx (in: EAX, ECX)
-void R_GetFogEnd(X86Context& c) {
-    LoadSS(c, 0, R32(0x95F698u));
-    W32(c.eax, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(0x8DB104u));
-    W32(c.ecx, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
-// R_GetFogColorBytes (00236930): the fog colour (0x8DB10C, 0x8DB110, 0x8DB114) times 255, truncated, into ecx and
-// the two pointer arguments (in: ECX)
-void R_GetFogColorBytes(X86Context& c) {
-    LoadSS(c, 0, R32(0x83EB8Cu));
-    LoadSS(c, 1, R32(0x8DB10Cu));
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    c.eax = uint32_t(sse_cvtt(c.xmm[1].f[0]));
-    LoadSS(c, 1, R32(0x8DB110u));
-    W32(c.ecx, c.eax);
-    c.eax = R32(c.esp + 0x4u);
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    c.edx = uint32_t(sse_cvtt(c.xmm[1].f[0]));
-    LoadSS(c, 1, R32(0x8DB114u));
-    W32(c.eax, c.edx);
-    c.edx = R32(c.esp + 0x8u);
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
-    c.ecx = uint32_t(sse_cvtt(c.xmm[1].f[0]));
-    W32(c.edx, c.ecx);
-    return Ret(c);
-}
-
-// R_GetFogColor (00236980): the fog colour (0x8DB10C, 0x8DB110, 0x8DB114) into eax, ecx and edx (in: EAX, ECX, EDX)
-void R_GetFogColor(X86Context& c) {
-    LoadSS(c, 0, R32(0x8DB10Cu));
-    W32(c.eax, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(0x8DB110u));
-    W32(c.ecx, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(0x8DB114u));
-    W32(c.edx, c.xmm[0].u[0]);
-    return Ret(c);
-}
-
 // R_GetFogMode (002369B0): the word at 0x8DB100 stored at ecx (in: ECX)
 void R_GetFogMode(X86Context& c) {
     c.eax = R32(0x8DB100u);
@@ -873,19 +704,6 @@ DECOMP_FUNC(00235A90) { decomp::R_StampCurrentFrame(ctx); }
 DECOMP_FUNC(00236270) { decomp::R_GetLightRecord(ctx); }
 DECOMP_FUNC(00236280) { decomp::R_InverseTransformPoint(ctx); }
 DECOMP_FUNC(00236320) { decomp::R_TransformPointByMatrix(ctx); }
-DECOMP_FUNC(00236460) { decomp::R_GetSlot38(ctx); }
-DECOMP_FUNC(00236480) { decomp::R_HasList20(ctx); }
-DECOMP_FUNC(00236490) { decomp::R_HasList20B(ctx); }
-DECOMP_FUNC(002364A0) { decomp::R_GetRecordOffset(ctx); }
-DECOMP_FUNC(002364B0) { decomp::R_GetMappedRecord(ctx); }
-DECOMP_FUNC(002367F0) { decomp::R_AddToList32(ctx); }
-DECOMP_FUNC(00236860) { decomp::R_SetAmbientBlue(ctx); }
-DECOMP_FUNC(00236880) { decomp::R_GetLightSet(ctx); }
-DECOMP_FUNC(002368C0) { decomp::R_RelocateLightSet(ctx); }
-DECOMP_FUNC(002368F0) { decomp::R_GetFogStart(ctx); }
-DECOMP_FUNC(00236910) { decomp::R_GetFogEnd(ctx); }
-DECOMP_FUNC(00236930) { decomp::R_GetFogColorBytes(ctx); }
-DECOMP_FUNC(00236980) { decomp::R_GetFogColor(ctx); }
 DECOMP_FUNC(002369B0) { decomp::R_GetFogMode(ctx); }
 DECOMP_FUNC(00236A50) { decomp::R_SetFogStart(ctx); }
 DECOMP_FUNC(00236E10) { decomp::R_LinkFreeNode(ctx); }
@@ -1931,33 +1749,6 @@ void GLimp_Init() {
     title_global<uint32_t>(0x0095E7DC) = 0;
 }
 
-// the fog pass queued: a scene pushed (nglPushScene 0x62fc0) with no clearing (0x5e430, 0x5e4b0, 0x5e490 each 0), the
-// fog's draw R_DrawFogPass (0x45850) put on it as a custom node with the sort key (1, 0.0) kept in the game's frame,
-// and the scene popped (0x5e730). Returns its eax
-uint32_t R_AddFogPass() {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    const uint32_t key = entry - 8;
-    at<uint32_t>(key, 0) = 1;
-    at<float>(key, 4) = 0.0f;
-    SetXmm_tr_main(ctx, 0, 0);
-    ctx.esp = key;
-    Call(0x00062FC0, {0});
-    ctx.esp -= 4;
-    Call(0x0005E430, {0});
-    ctx.esp -= 4;
-    Call(0x0005E4B0, {0});
-    ctx.esp -= 4;
-    Call(0x0005E490, {0});
-    ctx.esp -= 4;
-    ctx.eax = key;
-    Call(0x00062A10, {0x00045850, 0, key});
-    ctx.esp -= 0xC;
-    const uint32_t eax = Call(0x0005E730, {});
-    ctx.esp = entry;
-    return eax;
-}
-
 // a portal's winding (+0x18 its points, 16 bytes each, +0x1c their count) against `count` planes (0x14 bytes each:
 // the normal and its distance at +0xc): culled (1) when every point lies on or behind one plane, else 0
 struct PortalCull {
@@ -2353,12 +2144,6 @@ DECOMP_FUNC(00235AD0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// R_AddFogPass: eax as nglPopScene leaves it
-DECOMP_FUNC(00045EF0) {
-    ctx.eax = decomp::R_AddFogPass();
-    decomp::ReturnCdecl(ctx);
-}
-
 // R_CullPortal (eax the portal, ecx the plane count, edx the planes): eax 1 when culled, else 0; ecx and edx as the
 // loops leave them; xmm0 and xmm1 the last point's dot product and last product
 DECOMP_FUNC(00235E30) {
@@ -2745,7 +2530,6 @@ uint32_t R_LayoutTextWithIcons(uint32_t out, uint32_t rgb, uint32_t args, X86Con
     at<uint32_t>(count, 0) -= i;
     return at<uint32_t>(args, 4);
 }
-uint32_t nglGetTextExtent(uint32_t a, uint32_t eax_in);
 namespace {
 
 // a call made the way the game's code makes it: the arguments pushed below `esp` (the game's stack depth before its
@@ -2875,7 +2659,6 @@ uint32_t RE_DrawTextExt(uint32_t entry) {
     auto measure = [&](uint32_t esp, uint32_t ret, uint32_t str, uint32_t eax_in) {
         const uint32_t s = size();
         GameCall call(esp, ret, {font, str, width, height, s, s});
-        nglGetTextExtent(call.addr(), eax_in ? eax_in : s);
     };
     // nglListAddText at the line's top: y less the measured height (kept at hf_slot)
     auto draw = [&](uint32_t esp, uint32_t ret, uint32_t str, uint32_t hf_slot) {
@@ -2970,12 +2753,6 @@ DECOMP_FUNC(0023BF30) {
 DECOMP_FUNC(0028F740) {
     ctx.eax = decomp::R_DrawTextWithShadow(ctx.eax, ctx.esp + 4);
     decomp::ReturnCdecl(ctx);
-}
-
-// RE_ParseButtonToken (ebx out; button text, text, next, button; ret 0x10): al true when found
-DECOMP_FUNC(00296350) {
-    ctx.eax = decomp::RE_ParseButtonToken(ctx.eax, ctx.ebx, ctx.esp + 4);
-    ctx.esp += 4 + 0x10;
 }
 
 // R_LayoutTextWithIcons (eax out, ebx the colour or 0; text, count, next; cdecl): eax whether an icon stopped it
@@ -4745,195 +4522,6 @@ void R_EmptyUnused_236260(X86Context& c) {
     return Ret(c);
 }
 
-// R_EmptyUnused_2363D0 (002363D0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_2363D0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_2364D0 (002364D0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_2364D0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_2364E0 (002364E0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_2364E0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_2364F0 (002364F0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_2364F0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236520 (00236520): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236520(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236530 (00236530): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236530(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236540 (00236540): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236540(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_2366D0 (002366D0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_2366D0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_2366E0 (002366E0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_2366E0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_2366F0 (002366F0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_2366F0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236700 (00236700): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236700(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236710 (00236710): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236710(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236720 (00236720): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236720(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236730 (00236730): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236730(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236740 (00236740): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236740(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236750 (00236750): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236750(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236760 (00236760): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236760(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236770 (00236770): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236770(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236780 (00236780): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236780(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236790 (00236790): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236790(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_2367A0 (002367A0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_2367A0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_2367B0 (002367B0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_2367B0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_2367C0 (002367C0): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_2367C0(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236820 (00236820): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236820(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236830 (00236830): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236830(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236840 (00236840): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236840(X86Context& c) {
-    return Ret(c);
-}
-
-// R_EmptyUnused_236850 (00236850): an empty function (ret only); nothing in the game's code or data refers to it (no
-// caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
-// address
-void R_EmptyUnused_236850(X86Context& c) {
-    return Ret(c);
-}
-
 // R_EmptyUnused_237CC0 (00237CC0): an empty function (ret only); nothing in the game's code or data refers to it (no
 // caller, no table entry), so its role cannot be told: named by its module (from the functions around it) and
 // address
@@ -5040,33 +4628,6 @@ DECOMP_FUNC(00235FC0) { decomp::R_EmptyUnused_235FC0(ctx); }
 DECOMP_FUNC(00236210) { decomp::R_EmptyUnused_236210(ctx); }
 DECOMP_FUNC(00236220) { decomp::R_EmptyUnused_236220(ctx); }
 DECOMP_FUNC(00236260) { decomp::R_EmptyUnused_236260(ctx); }
-DECOMP_FUNC(002363D0) { decomp::R_EmptyUnused_2363D0(ctx); }
-DECOMP_FUNC(002364D0) { decomp::R_EmptyUnused_2364D0(ctx); }
-DECOMP_FUNC(002364E0) { decomp::R_EmptyUnused_2364E0(ctx); }
-DECOMP_FUNC(002364F0) { decomp::R_EmptyUnused_2364F0(ctx); }
-DECOMP_FUNC(00236520) { decomp::R_EmptyUnused_236520(ctx); }
-DECOMP_FUNC(00236530) { decomp::R_EmptyUnused_236530(ctx); }
-DECOMP_FUNC(00236540) { decomp::R_EmptyUnused_236540(ctx); }
-DECOMP_FUNC(002366D0) { decomp::R_EmptyUnused_2366D0(ctx); }
-DECOMP_FUNC(002366E0) { decomp::R_EmptyUnused_2366E0(ctx); }
-DECOMP_FUNC(002366F0) { decomp::R_EmptyUnused_2366F0(ctx); }
-DECOMP_FUNC(00236700) { decomp::R_EmptyUnused_236700(ctx); }
-DECOMP_FUNC(00236710) { decomp::R_EmptyUnused_236710(ctx); }
-DECOMP_FUNC(00236720) { decomp::R_EmptyUnused_236720(ctx); }
-DECOMP_FUNC(00236730) { decomp::R_EmptyUnused_236730(ctx); }
-DECOMP_FUNC(00236740) { decomp::R_EmptyUnused_236740(ctx); }
-DECOMP_FUNC(00236750) { decomp::R_EmptyUnused_236750(ctx); }
-DECOMP_FUNC(00236760) { decomp::R_EmptyUnused_236760(ctx); }
-DECOMP_FUNC(00236770) { decomp::R_EmptyUnused_236770(ctx); }
-DECOMP_FUNC(00236780) { decomp::R_EmptyUnused_236780(ctx); }
-DECOMP_FUNC(00236790) { decomp::R_EmptyUnused_236790(ctx); }
-DECOMP_FUNC(002367A0) { decomp::R_EmptyUnused_2367A0(ctx); }
-DECOMP_FUNC(002367B0) { decomp::R_EmptyUnused_2367B0(ctx); }
-DECOMP_FUNC(002367C0) { decomp::R_EmptyUnused_2367C0(ctx); }
-DECOMP_FUNC(00236820) { decomp::R_EmptyUnused_236820(ctx); }
-DECOMP_FUNC(00236830) { decomp::R_EmptyUnused_236830(ctx); }
-DECOMP_FUNC(00236840) { decomp::R_EmptyUnused_236840(ctx); }
-DECOMP_FUNC(00236850) { decomp::R_EmptyUnused_236850(ctx); }
 DECOMP_FUNC(00237CC0) { decomp::R_EmptyUnused_237CC0(ctx); }
 DECOMP_FUNC(0023A1A0) { decomp::R_EmptyUnused_23A1A0(ctx); }
 DECOMP_FUNC(00247B10) { decomp::R_EmptyUnused_247B10(ctx); }
@@ -5769,102 +5330,6 @@ void R_GetFirstWord_2363C0(X86Context& c) {
     return Ret(c);
 }
 
-// R_NoMoreSurfaces_GetName (002363E0): returns the name "NoMoreSurfaces" (0x83C570)
-void R_NoMoreSurfaces_GetName(X86Context& c) {
-    c.eax = 0x83C570u;
-    return Ret(c);
-}
-
-// R_ReturnZero_2363F0 (002363F0): returns 0
-void R_ReturnZero_2363F0(X86Context& c) {
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// R_ReturnZero_236400 (00236400): returns 0
-void R_ReturnZero_236400(X86Context& c) {
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// R_ReturnOne_236450 (00236450): returns 1
-void R_ReturnOne_236450(X86Context& c) {
-    c.eax = 0x1u;
-    return Ret(c);
-}
-
-// R_GetByte2E (00236470): the byte at eax+0x2E (in: EAX)
-void R_GetByte2E(X86Context& c) {
-    c.eax = uint32_t(R8(c.eax + 0x2Eu));
-    return Ret(c);
-}
-
-// R_GetShort06 (002365A0): the signed short at eax+6 (in: EAX)
-void R_GetShort06(X86Context& c) {
-    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.eax + 0x6u)))));
-    return Ret(c);
-}
-
-// R_GetField18 (002365B0): the word at eax+0x18 (in: EAX)
-void R_GetField18(X86Context& c) {
-    c.eax = R32(c.eax + 0x18u);
-    return Ret(c);
-}
-
-// R_GetField24 (002365C0): the word at eax+0x24 (in: EAX)
-void R_GetField24(X86Context& c) {
-    c.eax = R32(c.eax + 0x24u);
-    return Ret(c);
-}
-
-// R_GetField20 (002365D0): the word at eax+0x20 (in: EAX)
-void R_GetField20(X86Context& c) {
-    c.eax = R32(c.eax + 0x20u);
-    return Ret(c);
-}
-
-// R_GetByte00 (00236650): the byte at eax (in: EAX)
-void R_GetByte00(X86Context& c) {
-    c.eax = uint32_t(R8(c.eax));
-    return Ret(c);
-}
-
-// R_GetShort04 (00236660): the signed short at eax+4 (in: EAX)
-void R_GetShort04(X86Context& c) {
-    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.eax + 0x4u)))));
-    return Ret(c);
-}
-
-// R_GetShort02 (00236670): the signed short at eax+2 (in: EAX)
-void R_GetShort02(X86Context& c) {
-    c.eax = uint32_t(int32_t(int16_t(uint32_t(R16(c.eax + 0x2u)))));
-    return Ret(c);
-}
-
-// R_NoSurfaces_GetName (00236680): returns the name "NoSurfaces" (0x83C5CC)
-void R_NoSurfaces_GetName(X86Context& c) {
-    c.eax = 0x83C5CCu;
-    return Ret(c);
-}
-
-// R_ReturnZero_2366A0 (002366A0): returns 0
-void R_ReturnZero_2366A0(X86Context& c) {
-    c.eax = 0u;
-    return Ret(c);
-}
-
-// R_SetGlobal95F6A8 (002366B0): eax stored at 0x95F6A8 (in: EAX)
-void R_SetGlobal95F6A8(X86Context& c) {
-    W32(0x95F6A8u, c.eax);
-    return Ret(c);
-}
-
-// R_SetXModelCheckCvar (002366C0): the cl_xmodelcheck cvar pointer (0x8DB11C) set from eax (in: EAX)
-void R_SetXModelCheckCvar(X86Context& c) {
-    W32(0x8DB11Cu, c.eax);
-    return Ret(c);
-}
-
 // R_SetWorldFogEnabled (00236A90): the world fog switch (0x8DB100) set from eax (in: EAX)
 void R_SetWorldFogEnabled(X86Context& c) {
     W32(0x8DB100u, c.eax);
@@ -5934,11 +5399,6 @@ void R_ReturnZero_2488C0(X86Context& c) {
     return Ret(c);
 }
 
-// R_ClearFirstWord_248B80 (00248B80): the word at eax cleared (in: EAX)
-void R_ClearFirstWord_248B80(X86Context& c) {
-    W32(c.eax, 0x0u);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(00234C80) { decomp::R_SetGlobal8DB1A8(ctx); }
@@ -5949,22 +5409,6 @@ DECOMP_FUNC(00235AB0) { decomp::R_ClearRecord18(ctx); }
 DECOMP_FUNC(00236250) { decomp::R_ClearField108(ctx); }
 DECOMP_FUNC(002363B0) { decomp::R_GetByte2F(ctx); }
 DECOMP_FUNC(002363C0) { decomp::R_GetFirstWord_2363C0(ctx); }
-DECOMP_FUNC(002363E0) { decomp::R_NoMoreSurfaces_GetName(ctx); }
-DECOMP_FUNC(002363F0) { decomp::R_ReturnZero_2363F0(ctx); }
-DECOMP_FUNC(00236400) { decomp::R_ReturnZero_236400(ctx); }
-DECOMP_FUNC(00236450) { decomp::R_ReturnOne_236450(ctx); }
-DECOMP_FUNC(00236470) { decomp::R_GetByte2E(ctx); }
-DECOMP_FUNC(002365A0) { decomp::R_GetShort06(ctx); }
-DECOMP_FUNC(002365B0) { decomp::R_GetField18(ctx); }
-DECOMP_FUNC(002365C0) { decomp::R_GetField24(ctx); }
-DECOMP_FUNC(002365D0) { decomp::R_GetField20(ctx); }
-DECOMP_FUNC(00236650) { decomp::R_GetByte00(ctx); }
-DECOMP_FUNC(00236660) { decomp::R_GetShort04(ctx); }
-DECOMP_FUNC(00236670) { decomp::R_GetShort02(ctx); }
-DECOMP_FUNC(00236680) { decomp::R_NoSurfaces_GetName(ctx); }
-DECOMP_FUNC(002366A0) { decomp::R_ReturnZero_2366A0(ctx); }
-DECOMP_FUNC(002366B0) { decomp::R_SetGlobal95F6A8(ctx); }
-DECOMP_FUNC(002366C0) { decomp::R_SetXModelCheckCvar(ctx); }
 DECOMP_FUNC(00236A90) { decomp::R_SetWorldFogEnabled(ctx); }
 DECOMP_FUNC(0023F0C0) { decomp::RE_BeginRegistration(ctx); }
 DECOMP_FUNC(00247C70) { decomp::R_ClearGlobal94D4D8(ctx); }
@@ -5972,8 +5416,6 @@ DECOMP_FUNC(002483A0) { decomp::R_SetGlobal8DB08C(ctx); }
 DECOMP_FUNC(00248450) { decomp::R_ReturnZeroShort(ctx); }
 DECOMP_FUNC(00248610) { decomp::R_ReturnZero_248610(ctx); }
 DECOMP_FUNC(002488C0) { decomp::R_ReturnZero_2488C0(ctx); }
-DECOMP_FUNC(00248B80) { decomp::R_ClearFirstWord_248B80(ctx); }
-
 // ---- from qcom_small6.cpp ----
 // Small memory context, stream, common, math and cvar helpers in 0x28C000-0x29FFFF,
 // decompiled from drafts of tools/decomp/draft.py.

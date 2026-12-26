@@ -11,17 +11,6 @@
 // left out: this port's ultrawide HUD (src/game/ultrawide.cpp) places these texts where the game draws them.
 namespace decomp {
 
-// a HUD component's colour (the manager's components from +8, the component's SetColor, virtual +0x70) from the
-// four colours green, green-yellow (0x7d blue), cyan and blue by index; an index out of 0..3 takes blue. eax: as the
-// component's SetColor leaves it (the component, 0, without one)
-uint32_t HudManager_SetComponentColor(uint32_t manager, uint32_t component, int32_t color) {
-    static constexpr uint32_t kColors[4] = {0xFF00FF00, 0xFF7DFF00, 0xFFFFFF00, 0xFFFF0000};  // RGBA bytes
-    const uint32_t comp = at<uint32_t>(manager, 0x08 + component * 4);
-    if (comp == 0) return 0;
-    const uint32_t rgba = color >= 0 && color <= 3 ? kColors[color] : kColors[3];
-    return CallReg(&X86Context::ecx, comp, at<uint32_t>(at<uint32_t>(comp, 0), 0x70), {rgba});
-}
-
 // the tank shells count's frame: while shown (+4) with an element (+8), the "tankshells" ammo (the game's ammo lookup,
 // the interface 0x0095f49c +0x84, for the player 0x0095f8c8, by a script string made of 0x0082dd9c) and, when there
 // is one, its count (+0x798) into +0x10
@@ -41,173 +30,6 @@ static X86Xmm SsLoad(uint32_t va) {
     X86Xmm r;
     r.u[0] = title_global<uint32_t>(va), r.u[1] = r.u[2] = r.u[3] = 0;
     return r;
-}
-
-// the compass marker's pulse (this: +0x10 its scale, +0x14 its phase, +0x18 on) from its start time (xmm2): the pulse
-// count (0x0094bd2c) and length in ms (0x0094ac44) give the step; while cg.time (0x0097253c) is within the length after
-// a start above -1 (0x0083eb34), the time since the start is reduced step by step, the phase is the rest over the
-// step, the scale rises to 1 (0x0083eb20) by twice (0x0083eba8) the phase up to a half (0x0083eb24) and falls after it,
-// and a phase past the first step is halved. eax: the steps taken (or the count); edx: the length; xmm0..xmm3 as the
-// game's code leaves them
-void HudCompCompass_UpdateMarkerPulse(uint32_t self) {
-    X86Context& ctx = *t_ctx;
-    X86Xmm &x0 = ctx.xmm[0], &x1 = ctx.xmm[1], &x2 = ctx.xmm[2], &x3 = ctx.xmm[3];
-    at<uint8_t>(self, 0x18) = 0;
-    const int32_t count = title_global<int32_t>(0x0094BD2C);
-    ctx.eax = uint32_t(count);
-    if (count <= 0) return;
-    const int32_t length = title_global<int32_t>(0x0094AC44);
-    ctx.edx = uint32_t(length);
-    if (length <= 0) return;
-    x0 = SsLoad(0x0083EB34);
-    const float start = x2.f[0];
-    if (x0.f[0] >= start) return;
-    x0.f[0] = float(title_global<int32_t>(0x0097253C));
-    x1.f[0] = float(length);
-    x3 = x1;
-    x3.f[0] = x3.f[0] + start;
-    if (x0.f[0] >= x3.f[0]) return;
-    x3.f[0] = float(count);
-    x1.f[0] = x1.f[0] / x3.f[0];
-    x0.f[0] = x0.f[0] - start;
-    uint32_t steps = 0;
-    while (x0.f[0] > x1.f[0]) {
-        x0.f[0] = x0.f[0] - x1.f[0];
-        steps++;
-    }
-    x0.f[0] = x0.f[0] / x1.f[0];
-    x1 = SsLoad(0x0083EB24);
-    x2 = x0;
-    if (x0.f[0] > x1.f[0]) {
-        x3 = SsLoad(0x0083EB20);
-        x2.f[0] = x2.f[0] - x1.f[0];
-        x2.f[0] = x2.f[0] * g(0x0083EBA8);
-        x3.f[0] = x3.f[0] - x2.f[0];
-        at<float>(self, 0x10) = x3.f[0];
-    } else {
-        x2.f[0] = x2.f[0] * g(0x0083EBA8);
-        at<float>(self, 0x10) = x2.f[0];
-    }
-    at<float>(self, 0x14) = x0.f[0];
-    if (steps != 0) {
-        x0.f[0] = x0.f[0] * x1.f[0];
-        at<float>(self, 0x14) = x0.f[0];
-    }
-    at<uint8_t>(self, 0x18) = 1;
-    ctx.eax = steps;
-}
-
-// a method of the compass's frame (+0x10) that answers on the x87 stack (+0x9c its centre x, +0xa0 its centre y)
-static double FrameCentre(uint32_t compass, uint32_t slot) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t frame = at<uint32_t>(compass, 0x10);
-    CallReg(&X86Context::ecx, frame, at<uint32_t>(at<uint32_t>(frame, 0), slot), {});
-    const double v = X87_ST(0);
-    x87_pop(ctx);
-    return v;
-}
-
-// a compass marker (+0 x, +4 y, +8 alpha, +0xc shown) placed for a distance and an angle in degrees: the distance
-// clamped between the far (0x00949080) and near (0x00947cd0) cvars gives the alpha (1 at near to 0x009486f0 at
-// far), clamped between near and the inner cvar (0x00949620) the radius (0x0094ab20 to 1, times 0x0094bc08 and
-// 0x0083f020); the marker sits about the frame's centre along the angle, x scaled by 0.75 (0x0083eb58) in
-// widescreen (0x00948f64), a scale the game keeps in the angle's argument slot (angle_slot, when there is one).
-// With pulse set, the pulse is updated from its start time. The cvars are read as truncated integers
-void HudCompCompass_PlaceMarker(uint32_t compass, uint32_t marker, float distance, float angle, float pulse_start,
-                                uint8_t pulse, uint32_t angle_slot) {
-    X86Context& ctx = *t_ctx;
-    const int32_t far_limit = sse_cvtt(g(0x00949080));
-    const int32_t near_limit = sse_cvtt(g(0x00947CD0));
-    const int32_t inner_limit = sse_cvtt(g(0x00949620));
-    const int32_t inner_scale = sse_cvtt(g(0x0094AB20));
-    const int32_t far_alpha = sse_cvtt(g(0x009486F0));
-    float clamped = distance;
-    if (distance > float(far_limit))
-        clamped = float(far_limit);
-    else if (float(near_limit) > distance)
-        clamped = float(near_limit);
-    const float one = g(0x0083EB20);
-    const float alpha_range = float(Wrap(uint32_t(far_limit) - uint32_t(near_limit)));
-    float alpha = 0.0f;
-    if (!(alpha_range == 0.0f)) {
-        alpha = clamped - float(near_limit);
-        alpha = alpha / alpha_range;
-        alpha = alpha * (float(far_alpha) - one);
-        alpha = alpha + one;
-    }
-    float near_clamped = distance;
-    if (distance > float(near_limit))
-        near_clamped = float(near_limit);
-    else if (float(inner_limit) > distance)
-        near_clamped = float(inner_limit);
-    const float radius_range = float(Wrap(uint32_t(near_limit) - uint32_t(inner_limit)));
-    float radius = 0.0f;
-    if (!(radius_range == 0.0f)) {
-        const float inner = float(inner_scale);
-        radius = near_clamped - float(inner_limit);
-        radius = radius / radius_range;
-        radius = radius * (one - inner);
-        radius = radius + inner;
-        radius = radius * g(0x0094BC08);
-        radius = radius * g(0x0083F020);
-    }
-    float radians = angle * g(0x0083ED00);
-    radians = radians * g(0x0083ECFC);
-    GuestArray<float, 2> sc({0.0f, 0.0f});
-    CallRegs(0x000110F0, {{&X86Context::eax, sc.addr()}, {&X86Context::ecx, sc.addr() + 4}}, {Bits(radians)});
-    const float sine = at<float>(sc.addr(), 0), cosine = at<float>(sc.addr(), 4);
-    const float scale = title_global<uint32_t>(0x00948F64) != 0 ? g(0x0083EB58) : one;
-    if (angle_slot) kernel::G<float>(angle_slot) = scale;
-    const double cx = FrameCentre(compass, 0x9C);
-    at<float>(marker, 0) = float(X87(cx - X87(X87(double(scale) * double(sine)) * double(radius))));
-    const double cy = FrameCentre(compass, 0xA0);
-    at<float>(marker, 8) = alpha;
-    at<uint8_t>(marker, 0xC) = 1;
-    at<float>(marker, 4) = float(X87(cy - X87(double(cosine) * double(radius))));
-    if (pulse != 0) {
-        ctx.xmm[2].f[0] = pulse_start;
-        HudCompCompass_UpdateMarkerPulse(marker);
-    }
-}
-
-// the compass's objective markers (this +0x1210, 0x1c bytes each): each active objective (0x009730c8, 16 of 0x98
-// bytes: state 4, a position not all zero) but the one hidden (+0x13d0 on, +0x13d2 its index) is placed by its yaw
-// from the view origin (0x00972bb0) less the compass's reference yaw (this +0x38 with 0x00948db4 set, else the
-// view's 0x00972bf4), in 1/65536 turns, and its flat distance (through __CIsqrt), pulsing from its start time
-// (+0x10); +0x19 set when it lies above (height past 0x0094aa00), +0x1a when below (under 0x00948660)
-void HudCompCompass_UpdateObjectives(uint32_t compass) {
-    X86Context& ctx = *t_ctx;
-    for (int32_t i = 0; i < 16; i++) {
-        const uint32_t objective = 0x009730C8 + uint32_t(i) * 0x98;
-        const uint32_t marker = compass + 0x1210 + uint32_t(i) * 0x1C;
-        at<uint8_t>(marker, 0xC) = 0;
-        if (at<int32_t>(objective, 0) != 4) continue;
-        if (at<int16_t>(compass, 0x13D0) != 0 && int32_t(at<int16_t>(compass, 0x13D2)) == i) continue;
-        if (at<float>(objective, 4) == 0.0f && at<float>(objective, 8) == 0.0f && at<float>(objective, 0xC) == 0.0f) continue;
-        GuestArray<float, 3> delta({at<float>(objective, 4) - g(0x00972BB0), at<float>(objective, 8) - g(0x00972BB4), 0.0f});
-        const float height = at<float>(objective, 0xC) - g(0x00972BB8);
-        const float reference = title_global<uint32_t>(0x00948DB4) != 0 ? at<float>(compass, 0x38) : g(0x00972BF4);
-        CallReg(&X86Context::ecx, delta.addr(), 0x002A1830, {});
-        float yaw = ctx.xmm[0].f[0] - reference;
-        yaw = yaw * g(0x0083EBD8);
-        const uint32_t turns = uint32_t(sse_cvtt(yaw)) & 0xFFFF;
-        const float angle = float(X87(double(float(int32_t(turns))) * double(g(0x0083EBD4))));
-        const double dx = double(at<float>(delta.addr(), 0)), dy = double(at<float>(delta.addr(), 4));
-        double sum = X87(X87(dy * dy) + X87(dx * dx));
-        sum = X87(sum + X87(double(g(0x0083EAFC)) * double(g(0x0083EAFC))));
-        x87_push(ctx, double(float(sum)));
-        Call(0x0033ACF4, {});
-        const float distance = float(X87_ST(0));
-        x87_pop(ctx);
-        const float pulse_start = float(at<int32_t>(objective, 0x10));
-        HudCompCompass_PlaceMarker(compass, marker, distance, angle, pulse_start, 1, 0);
-        at<uint8_t>(marker, 0x19) = 0;
-        at<uint8_t>(marker, 0x1A) = 0;
-        if (height > g(0x0094AA00))
-            at<uint8_t>(marker, 0x19) = 1;
-        else if (g(0x00948660) > height)
-            at<uint8_t>(marker, 0x1A) = 1;
-    }
 }
 
 // the stance icon (this: +0x04 shown, +0x0c its three pictures 8 bytes apart, +0x24 the stance, +0x28 the time it
@@ -274,20 +96,6 @@ uint32_t HudManager_Layout2(uint32_t self) {
                                                {0x20, 1}, {0x28, 0}, {0x2C, 0}, {0x30, 0}, {0x34, 0}, {0x38, 0}});
 }
 
-// every component hidden (the compass' flag cleared)
-uint32_t HudManager_HideAll(uint32_t self) {
-    return HudManager_ShowComponents(self, 0, {{0x04, 0}, {0x08, 0}, {0x0C, 0}, {0x10, 0}, {0x14, 0}, {0x18, 0}, {0x1C, 0},
-                                               {0x20, 0}, {0x28, 0}, {0x2C, 0}, {0x30, 0}, {0x34, 0}, {0x38, 0}, {0x40, 0}});
-}
-
-// the default layout: the compass (its flag cleared) and +0x08 ... +0x18, +0x30, +0x34 shown, the rest hidden, +0x40
-// hidden and shown again
-uint32_t HudManager_LayoutDefault(uint32_t self) {
-    return HudManager_ShowComponents(self, 0, {{0x04, 1}, {0x08, 1}, {0x0C, 1}, {0x10, 1}, {0x14, 1}, {0x18, 1}, {0x1C, 0},
-                                               {0x20, 0}, {0x28, 0}, {0x2C, 0}, {0x30, 1}, {0x34, 1}, {0x38, 0}, {0x40, 0},
-                                               {0x40, 1}});
-}
-
 // the HUD manager's layout (this +0x5c) set to mode when it changes: 0 the default layout, 1 everything hidden, 2 the
 // second layout, 3 the third (below); other modes only stored. eax: the
 // mode, or the layout call's answer
@@ -295,13 +103,10 @@ uint32_t HudManager_SetLayoutMode(uint32_t self, uint32_t mode) {
     if (mode == at<uint32_t>(self, 0x5C)) return mode;
     at<uint32_t>(self, 0x5C) = mode;
     switch (mode) {
-    case 0: return HudManager_LayoutDefault(self);
-    case 1: return HudManager_HideAll(self);
     case 2: return HudManager_Layout2(self);
     case 3: {
         // the game's code at 0x003246c0 (reached only by this jump, so not a function of its own): the default layout,
         // then the components +0x08, +0x0c, +0x30, +0x34 hidden and +0x28, +0x2c, +0x38 shown
-        HudManager_LayoutDefault(self);
         uint32_t r = 0, i = 0;
         for (const ShowEntry& e : {ShowEntry{0x08, 0}, {0x0C, 0}, {0x28, 1}, {0x2C, 1}, {0x30, 0}, {0x34, 0}, {0x38, 1}}) {
             const uint32_t comp = at<uint32_t>(self, e.offset);
@@ -338,12 +143,6 @@ uint32_t HudCompWeaponName_Setup(uint32_t self, uint32_t esp) {
 }
 }  // namespace
 
-// the manager in esi, the component in edx, the colour index in edi
-DECOMP_FUNC(00317AC0) {
-    ctx.eax = decomp::HudManager_SetComponentColor(ctx.esi, ctx.edx, int32_t(ctx.edi));
-    decomp::ReturnCdecl(ctx);
-}
-
 // thiscall: the component in ecx, one unused stack argument (ret 4)
 DECOMP_FUNC(00318780) {
     decomp::HudCompTankShells_Update(ctx.ecx);
@@ -352,7 +151,6 @@ DECOMP_FUNC(00318780) {
 
 // this in ecx, the start time in xmm2
 DECOMP_FUNC(003111A0) {
-    decomp::HudCompCompass_UpdateMarkerPulse(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -380,40 +178,11 @@ DECOMP_FUNC(00319C20) {
     decomp::ReturnCdecl(ctx);
 }
 
-// this in esi
-DECOMP_FUNC(00319CB0) {
-    ctx.eax = decomp::HudManager_HideAll(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// this in esi
-DECOMP_FUNC(00319D50) {
-    ctx.eax = decomp::HudManager_LayoutDefault(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
 namespace decomp {
 namespace {
 
 constexpr uint32_t kZFree = 0x000428D0;          // Z_Free(pointer)
 constexpr uint32_t kHudComponentVtable = 0x008286FC;
-
-// a child's deleting destructor (its vtable slot 0) with flag 1, when there is a child; the game loads the vtable
-// into eax or edx in turn
-void DeleteChild(uint32_t child, bool vtable_in_edx) {
-    if (child == 0) return;
-    const uint32_t vtable = at<uint32_t>(child, 0);
-    CallRegs(at<uint32_t>(vtable, 0),
-             {{&X86Context::ecx, child}, {vtable_in_edx ? &X86Context::edx : &X86Context::eax, vtable}}, {1});
-}
-
-// the children at the given offsets deleted in order, the vtable in eax, edx, eax, ...
-void DeleteChildren(uint32_t self, std::initializer_list<uint32_t> offsets) {
-    bool in_edx = false;
-    for (const uint32_t off : offsets) {
-        DeleteChild(at<uint32_t>(self, off), in_edx);
-        in_edx = !in_edx;
-    }
-}
 
 // the object freed when bit 0 of the flags is set; the object back in eax
 uint32_t DeleteIfFlagged(uint32_t self, uint32_t flags) {
@@ -424,36 +193,10 @@ uint32_t DeleteIfFlagged(uint32_t self, uint32_t flags) {
 // a component deleted: its vtable, its children, the base vtable, the object freed by the flags
 uint32_t HudComp_DeletingDtor(uint32_t self, uint32_t flags, uint32_t vtable, std::initializer_list<uint32_t> children) {
     at<uint32_t>(self, 0) = vtable;
-    DeleteChildren(self, children);
     at<uint32_t>(self, 0) = kHudComponentVtable;
     return DeleteIfFlagged(self, flags);
 }
 
-// HudCompCompass_Dtor (and HudCompGrenadeCook_Dtor below; eax not kept by either, their one caller sets it): the
-// compass's eight pictures deleted (+0x14, +0x18, +0x2c, +0x30, +0x20, +0x24, +0x28, +0x1c)
-void HudCompCompass_Dtor(uint32_t self) {
-    at<uint32_t>(self, 0) = 0x0082884C;
-    DeleteChildren(self, {0x14, 0x18, 0x2C, 0x30, 0x20, 0x24, 0x28, 0x1C});
-    at<uint32_t>(self, 0) = kHudComponentVtable;
-}
-
-// HudCompGrenadeCook_Dtor: the six pictures at +0x08.. (the vtable always in eax) and the text at +0x20 deleted
-void HudCompGrenadeCook_Dtor(uint32_t self) {
-    at<uint32_t>(self, 0) = 0x0082A5BC;
-    for (uint32_t i = 0; i < 6; i++) DeleteChild(at<uint32_t>(self, 0x08 + i * 4), false);
-    DeleteChild(at<uint32_t>(self, 0x20), true);
-    at<uint32_t>(self, 0) = kHudComponentVtable;
-}
-
-// HudManager_Dtor: the manager's fifteen components deleted (+0x04 to +0x38, then +0x40, +0x3c) and its three
-// arrays (+0x48, +0x4c, +0x50) freed (eax not kept: no caller reads it)
-void HudManager_Dtor(uint32_t self) {
-    at<uint32_t>(self, 0) = 0x0082A5D8;
-    DeleteChildren(self, {0x04, 0x08, 0x0C, 0x10, 0x14, 0x18, 0x1C, 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x40, 0x3C});
-    Call(kZFree, {at<uint32_t>(self, 0x48)});
-    Call(kZFree, {at<uint32_t>(self, 0x4C)});
-    Call(kZFree, {at<uint32_t>(self, 0x50)});
-}
 }  // namespace
 }  // namespace
 #define HUD_DELETING_DTOR(addr, vtable, ...)                                                                \
@@ -467,65 +210,6 @@ HUD_DELETING_DTOR(00012010, 0x00828DDC, 0x0C, 0x10)        // HudCompAmmo
 HUD_DELETING_DTOR(00012050, 0x008287E4, 0x10, 0x08, 0x0C)  // HudCompGrenades
 HUD_DELETING_DTOR(000120A0, 0x00829D28, 0x08, 0x0C)        // HudCompWeaponName
 HUD_DELETING_DTOR(000120E0, 0x00829D0C, 0x218)             // HudCompHint
-
-// HudCompTankShells: no children
-DECOMP_FUNC(00012400) {
-    ctx.eax = decomp::HudComp_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), 0x008286FC, {});
-    ctx.esp += 4 + 4;
-}
-
-// HudManager: HudManager_Dtor, then freed by the flags
-DECOMP_FUNC(000123B0) {
-    decomp::HudManager_Dtor(ctx.ecx);
-    ctx.eax = decomp::DeleteIfFlagged(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
-// HudCompGrenadeCook: its destructor (this in edi), then freed by the flags
-DECOMP_FUNC(00012420) {
-    decomp::HudCompGrenadeCook_Dtor(ctx.ecx);
-    ctx.eax = decomp::DeleteIfFlagged(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
-// HudCompCompass: its destructor (this in esi), then freed by the flags
-DECOMP_FUNC(00012440) {
-    decomp::HudCompCompass_Dtor(ctx.ecx);
-    ctx.eax = decomp::DeleteIfFlagged(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
-// this in esi
-DECOMP_FUNC(00318380) {
-    decomp::HudCompCompass_Dtor(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// this in edi
-DECOMP_FUNC(00318F30) {
-    decomp::HudCompGrenadeCook_Dtor(ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// this in ecx
-DECOMP_FUNC(00319F20) {
-    decomp::HudManager_Dtor(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the compass in ebx, the marker in esi, the distance in xmm0; the angle, pulse start and pulse flag on the stack
-// (ret 0x0c)
-DECOMP_FUNC(00337810) {
-    decomp::HudCompCompass_PlaceMarker(ctx.ebx, ctx.esi, ctx.xmm[0].f[0], decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1),
-                                       uint8_t(decomp::Arg(ctx, 2)), ctx.esp + 4);
-    ctx.esp += 4 + 0x0C;
-}
-
-// the compass in eax
-DECOMP_FUNC(003379B0) {
-    decomp::HudCompCompass_UpdateObjectives(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from cg_setup.cpp ----
 // The client game's leftovers, decompiled: the ammo HUD set up from its panel, the bomber map drawn, the effects
@@ -1274,21 +958,6 @@ void HudCompCompass_Draw(uint32_t self) {
     CallRegs(0x00311270, {{&X86Context::eax, self}, {&X86Context::ebx, self}, {&X86Context::edi, self}}, {});
 }
 
-// the compass's update: unless only the objectives show (+0x3c), the needle (0x3180a0, esi), the actors' markers
-// (0x339830, eax), the firing enemies' (0x337b70, the compass on the stack; while 0x94d7d4 == 1) and the tanks'
-// (0x339450, eax); then the objectives' (0x3379b0, eax)
-void HudCompCompass_Update(uint32_t self) {
-    Pushed esi(self);
-    if (!Visible(self)) return;
-    if (!at<uint8_t>(self, 0x3C)) {
-        CallRegs(0x003180A0, {{&X86Context::esi, self}}, {});
-        CallRegs(0x00339830, {{&X86Context::eax, self}, {&X86Context::esi, self}}, {});
-        if (title_global<int32_t>(0x0094D7D4) == 1) CallRegs(0x00337B70, {{&X86Context::esi, self}}, {self});
-        CallRegs(0x00339450, {{&X86Context::eax, self}, {&X86Context::esi, self}}, {});
-    }
-    CallRegs(0x003379B0, {{&X86Context::eax, self}, {&X86Context::esi, self}}, {});
-}
-
 // a meter of 12 pips (pairs of on and off pictures from +0xc): the first `count` on (vtable +0x34 with 1 on the first,
 // 0 on the second), the rest off. The game stores each flag byte into the count's own argument word (arg) and passes
 // the whole word, so the upper bytes are the count's.
@@ -1326,17 +995,6 @@ uint32_t ScaleXForAspect(uint32_t wide_byte, uint32_t picture, float center_x) {
 uint32_t HudCompTankShells_SetWidescreen(uint32_t self, uint32_t wide, float center_x) {
     X86Context& ctx = *t_ctx;
     Pushed push_ebx(ctx.ebx), push_esi(self);
-    ctx.xmm[3].u[0] = Bits(center_x), ctx.xmm[3].u[1] = 0, ctx.xmm[3].u[2] = 0, ctx.xmm[3].u[3] = 0;
-    ScaleXForAspect(wide & 0xFF, Element(self, 8), center_x);
-    return ScaleXForAspect(wide & 0xFF, Element(self, 0xC), center_x);
-}
-
-// an icon with a count for a wide screen or not: both pictures (+8, +0xc) about the centre x, when it has +0xc
-uint32_t HudCompIconCount_SetWidescreen(uint32_t self, uint32_t wide, float center_x) {
-    X86Context& ctx = *t_ctx;
-    Pushed push_esi(self);
-    if (Element(self, 0xC) == 0) return 0;
-    Pushed push_ebx(ctx.ebx);
     ctx.xmm[3].u[0] = Bits(center_x), ctx.xmm[3].u[1] = 0, ctx.xmm[3].u[2] = 0, ctx.xmm[3].u[3] = 0;
     ScaleXForAspect(wide & 0xFF, Element(self, 8), center_x);
     return ScaleXForAspect(wide & 0xFF, Element(self, 0xC), center_x);
@@ -1527,21 +1185,6 @@ void HudCompIconCount_Draw(uint32_t self) {
     }
 }
 
-// HudCompMeter's constructor: visible, its vtable 0x8299b8, no panel (+8), the 12 pip pairs (+0xc..) empty,
-// +0xe4, +0xe8 and the float +0xec zero
-void HudCompMeter_Ctor(uint32_t self) {
-    at<uint8_t>(self, 4) = 1;
-    at<uint32_t>(self, 0) = 0x008299B8;
-    at<uint32_t>(self, 8) = 0;
-    for (uint32_t i = 0; i < 12; i++) {
-        at<uint32_t>(self, 0xC + i * 8) = 0;
-        at<uint32_t>(self, 0x10 + i * 8) = 0;
-    }
-    at<uint32_t>(self, 0xE4) = 0;
-    at<uint32_t>(self, 0xE8) = 0;
-    at<float>(self, 0xEC) = 0.0f;
-}
-
 // a panel's picture by name (0x321650: eax the panel, the name on the stack)
 uint32_t FindPicture(uint32_t panel, uint32_t name) { return CallEax(0x00321650, panel, {name}); }
 
@@ -1632,12 +1275,6 @@ DECOMP_FUNC(00318040) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the compass in ecx, the frame time on the stack unused (ret 4)
-DECOMP_FUNC(00339C30) {
-    decomp::HudCompCompass_Update(ctx.ecx);
-    ctx.esp += 4 + 4;
-}
-
 // the meter in eax, the count on the stack (ret 4)
 DECOMP_FUNC(00311090) {
     decomp::HudCompMeter_SetCount(ctx.eax, ctx.esp + 4);
@@ -1654,18 +1291,6 @@ DECOMP_FUNC(00311AE0) {
 DECOMP_FUNC(00318750) {
     ctx.eax = decomp::HudCompTankShells_SetWidescreen(ctx.ecx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
     ctx.esp += 4 + 8;
-}
-
-DECOMP_FUNC(00317550) {
-    ctx.eax = decomp::HudCompIconCount_SetWidescreen(ctx.ecx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
-    ctx.esp += 4 + 8;
-}
-
-// the meter in eax, which it returns; xmm0 left zero
-DECOMP_FUNC(00317BD0) {
-    decomp::HudCompMeter_Ctor(ctx.eax);
-    ctx.xmm[0].u[0] = 0, ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
-    decomp::ReturnCdecl(ctx);
 }
 
 // the component in ecx, the panel on the stack (ret 4); eax the last element found
