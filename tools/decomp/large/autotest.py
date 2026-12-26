@@ -810,6 +810,11 @@ def main():
     cbodies = bodies(all_calls)
     ckinds = hooked(calls)
     sdk = sdk_overrides(calls)
+    # the functions themselves that the runtime computes on the host: their decompiled bodies are decomp_sub_X
+    own = {int(x, 16) for x in re.findall(r'DECOMP_HOOKED_FUNC\(([0-9A-F]{8})\)', subprocess.run(
+        ['grep', '-rhoE', r'^DECOMP_HOOKED_FUNC\([0-9A-F]{8}\)', os.path.join(ROOT, 'src/decomp')], capture_output=True, text=True).stdout)}
+    crt = set(re.findall(r'^CRT_MATH\((\w+)', open(os.path.join(ROOT, 'sdk/runtime/xdk/crt_math.cpp')).read(), re.M))
+    own &= {int(v, 16) for n, v in re.findall(r'#define SYM_(\w+) ([0-9A-F]{8})', open(os.path.join(GEN, 'image_symbols.h')).read()) if n in crt}
     host = host_symbols()
     stub = ret_stub()
 
@@ -849,7 +854,7 @@ def main():
             notes.append('callee %08X: no ret found, stand-in pops 0' % c)
             p = 0
         src.append('STANDIN%s(%08X, 0x%X)' % ('_D' if 'decompiled' in k else '', c, p))
-    src += ['DT_FN(%08X)' % a for a in addrs if a not in have_fn]
+    src += ['DT_FN%s(%08X)' % ('_HOOKED' if a in own else '', a) for a in addrs if a not in have_fn]
     src += ['', '#pragma push_macro("X86_MEM8")', '#pragma push_macro("X86_MEM16")', '#pragma push_macro("X86_MEM32")',
             '#pragma push_macro("X86_MEM64")', '#pragma push_macro("X86_MEMF32")', '#pragma push_macro("X86_MEMF64")',
             '#undef X86_MEM8', '#undef X86_MEM16', '#undef X86_MEM32', '#undef X86_MEM64', '#undef X86_MEMF32', '#undef X86_MEMF64',
