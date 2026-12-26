@@ -847,6 +847,13 @@ def main():
         for a_ in free.get(k_ & 0xFF, [])[:3]:
             stubs[a_] = k_
             free[k_ & 0xFF].remove(a_)
+    if os.environ.get('AT_CODE_STUBS'):  # functions whose address a tested function loads and may call through a register or a slot
+        cand = sorted({int(x, 16) for a in addrs for x in re.findall(r'// [0-9A-F]{8} mov \w+, 0x([0-9A-F]+)$', '\n'.join(found[a][2]), re.M)} - direct)
+        kk = hooked(cand) if cand else {}
+        for c, b in bodies(cand).items() if cand else ():
+            if c not in own_std and c not in host and c not in prov:
+                src.append('STANDIN%s(%08X, 0x%X)' % ('_D' if 'decompiled' in kk.get(c, '') else '', c, pops(b) or 0))
+            stubs[c] = pops(b) or 0
     src.append('static const struct AtStubs { AtStubs() { ' + ' '.join('at::Stubs()[0x%X] = %d;' % x for x in stubs.items()) + ' } } at_stubs;')
     tables = []
     info = {}
