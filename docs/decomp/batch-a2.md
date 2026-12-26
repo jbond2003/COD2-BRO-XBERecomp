@@ -225,3 +225,4 @@
 | UIFontTable_SetByName (register for register) | 0030F380 | ui/ui_menu_a2_x2.cpp | autotest --strict: 2 of 2 directions, 44 cases, 0 bad |
 | UIRoot_Dtor (register for register) | 0030F470 | ui/ui_menu_a2_x2.cpp | autotest --strict: 12 of 12 directions, 44 cases, 0 bad |
 | Panel_Draw (register for register) | 00310010 | ui/ui_panel_a2_x2.cpp | autotest --strict: 13 of 14 directions, 47 cases, 0 bad |
+| NAL_IK_BuildChainMatrices (register for register) | 00093250 | anim/nal_pose_a2_x1.cpp | autotest --strict: no branches, 41 cases with real floats, output buffers and the matrices the stand-in setter leaves, 0 bad; a planted swap of the last stores found in 41 of 41 |
