@@ -5374,6 +5374,14 @@ uint32_t SetKeyEnabled(uint32_t ent, uint32_t key, uint32_t enabled) {
     }
     return count;
 }
+// an entity that stays where it is: its position trajectory stopped at its current origin (+0x140)
+void StayInPlace(uint32_t ent) {
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(ent, 0x20 + i) = at<uint32_t>(ent, 0x140 + i);
+    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(ent, 0x14 + i) = 0;
+    at<float>(ent, 0x34) = 0.0f;
+    at<float>(ent, 0x30) = 0.0f;
+    at<float>(ent, 0x2C) = 0.0f;
+}
 
 // the game's aligned frame (push ebp; mov ebp, esp; and esp, -16; sub esp, size; push ebx; push esi), built where the
 // game builds it so the stack the game's callees see is the same: base() is the aligned base, the locals below it
@@ -5465,6 +5473,8 @@ uint32_t G_RegisterWeapon(uint32_t weapon, uint32_t precache) {
     if (precache != 0) title_global<uint32_t>(0x00986004) = 1;
     return precache;
 }
+// info_notnull and info_notnull_big: the entity stays where it is
+void SP_info_notnull(uint32_t ent) { StayInPlace(ent); }
 
 
 // an entity's anim tree (+0x254); an actor's (type 0xb) is its actor's entity's (+0x240 -> +0), made the first time.

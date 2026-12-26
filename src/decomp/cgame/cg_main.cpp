@@ -3336,6 +3336,14 @@ void SetXmm(uint32_t reg, float lane0) {
     ctx.xmm[reg].u[2] = 0;
     ctx.xmm[reg].u[3] = 0;
 }
+// the white fade colour (1, 1, 1, alpha 0x94b5d8 times `fraction`) into 0x98ad68
+void FillFadeColor(float one, float fraction) {
+    const float alpha = fraction * g(0x0094B5D8);
+    title_global<float>(kFadeColor + 8) = one;
+    title_global<float>(kFadeColor + 4) = one;
+    title_global<float>(kFadeColor) = one;
+    title_global<float>(kFadeColor + 0xC) = alpha;
+}
 
 // the fraction left of the last 100 ms (`left` ms of them): left / 100 (0x83eb94) under 100, else 1 (in `one`'s
 // register, as the game moves it)
@@ -3362,6 +3370,7 @@ uint32_t CG_FadeColor(uint32_t start, uint32_t total) {
     const uint32_t left = total - t;
     ctx.ecx = left;
     const float fraction = LastTenthFraction(Wrap(left), one, 1);
+    FillFadeColor(one, fraction);
     SetXmm(0, fraction * g(0x0094B5D8));
     return kFadeColor;
 }
@@ -4187,10 +4196,12 @@ double CG_BobCycleVertical(float cycle, float speed, float cap);
 
 void CG_StepOffset();
 
+void CG_StopShellShockSound();
 // the shell shock's sounds (ebx params): the looping sound 0x00973a68 started when its volume is not 0 and faded out
 // with the effect's end, the second one 0x00973a6c set up once and played when the effect has run out
 void CG_UpdateShellShockSound(uint32_t params, int32_t elapsed, int32_t duration) {
     if (!at<uint32_t>(params, 0x14)) {
+        CG_StopShellShockSound();
         return;
     }
     const int32_t fade_in = at<int32_t>(params, 0x1C);
@@ -5195,6 +5206,15 @@ void SetViewSize(int32_t delta) {
 // "sizedown" / "sizeup": cg_viewsize 10 smaller or bigger
 void CG_SizeDown_f() { SetViewSize(-10); }
 void CG_SizeUp_f() { SetViewSize(10); }
+// a rectangle of one colour in 640x480 HUD units, scaled to the screen by 0x009758b8 / 0x009758bc
+void CG_FillRect(uint32_t color, float x, float y, float w, float h) {
+    const uint32_t set_color = title_global<uint32_t>(kSetColor);
+    Call(set_color, {color});
+    const float sx = g(0x009758B8), sy = g(0x009758BC);
+    Call(title_global<uint32_t>(kStretchPic), {Bits(x * sx), Bits(y * sy), Bits(w * sx), Bits(h * sy), 0, 0, 0,
+                                               Bits(1.0f), title_global<uint32_t>(0x00975C3C)});  // white
+    Call(set_color, {0});
+}
 
 
 // whether the player has the weapon: its bit in the weapon bits 0x972940 (the index's sign kept in the word index)

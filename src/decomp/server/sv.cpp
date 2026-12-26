@@ -1692,6 +1692,7 @@ namespace decomp {
 namespace {
 constexpr uint32_t kSvState = 0x00964CD4;        // sv.state (2: the game)
 constexpr uint32_t kClient = 0x00927E8C;         // the client (its state +0: 1 connected)
+uint8_t B(uint32_t a) { return kernel::G<uint8_t>(a); }
 
 }  // namespace
 

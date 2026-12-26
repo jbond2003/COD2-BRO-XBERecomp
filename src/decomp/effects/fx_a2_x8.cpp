@@ -303,4 +303,3 @@ loc_000A2E35:
 }  // namespace
 }  // namespace decomp::exact
 
-DECOMP_FUNC(000A2AA0) { decomp::exact::apsActionTrajectory_Apply(ctx); }

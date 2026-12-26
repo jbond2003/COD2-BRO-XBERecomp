@@ -300,33 +300,6 @@ uint32_t XModel_FirstParts(uint32_t model) {
     return at<uint32_t>(at<uint32_t>(model + XModel_FirstLod(model) * 4, 0x24), 8);
 }
 
-// XModel_CalcBoneChildren (cdecl: model, matrices, parent): every bone after the parent (the first level's parts' +8
-// skeleton: count +0x10, 12-byte entries from +0x14 with the parent at +8) whose parent it is gets its matrix (0x40
-// bytes each) from its base pose (0x30 bytes each from the parts' +4, count +0) under the parent's matrix
-// (PoseUnderParent through BoneMatrix_Load and BoneMatrix_Store), then its own children the same way; with parent -1
-// the root bones take their pose alone. Returns the bone count. esp the function's entry esp
-uint32_t XModel_CalcBoneChildren(uint32_t model, uint32_t matrices, int32_t parent, uint32_t esp) {
-    // the game's frame (16-aligned), where its rows are kept
-    const uint32_t frame = ((esp - 4) & ~0xFu) - 0x180;
-    GameEsp ge(frame);
-    const uint32_t parts = XModel_FirstParts(model);
-    const int32_t count = at<int32_t>(parts, 0x10);
-    for (int32_t b = parent + 1; b < count; b++) {
-        const uint32_t dst = matrices + uint32_t(b) * 0x40;
-        const uint32_t i = uint32_t(b) < at<uint32_t>(parts, 0x10) ? uint32_t(b) : 0;
-        const int32_t p = at<int32_t>(at<uint32_t>(parts, 0x14), i * 12 + 8);
-        if (p != parent) continue;
-        const uint32_t j = uint32_t(b) < at<uint32_t>(parts, 0) ? uint32_t(b) : 0;
-        const uint32_t pose = at<uint32_t>(parts, 4) + j * 0x30;
-        if (p < 0) {
-            PoseAlone(pose, frame + 0x140);
-            continue;
-        }
-        PoseUnderParent(frame + 0x100, pose, frame + 0xC0);
-        Call(0x0023DB60, {model, matrices, uint32_t(b)});
-    }
-    return uint32_t(count);
-}
 // XModel_CalcBoneChildrenOrtho (cdecl: model, matrices, parent): XModel_CalcBoneChildren for a skeleton whose
 // matrices are full 4x4 (all four lanes): each bone after the parent whose parent it is (the first level's parts'
 // +0x14 entries, parent at +8) has its matrix multiplied under the parent's, rows (p0 * x + p1 * y) + p2 * z and the

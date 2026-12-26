@@ -1568,6 +1568,16 @@ uint32_t NewDrawNode(uint32_t vtable, uint32_t mesh_node, uint32_t section, uint
     }
     return node;
 }
+// a node put at the head of the current scene's opaque list (+0x304, its count +0x30c) or translucent list (+0x308,
+// its count +0x310). Returns the old head
+uint32_t PushDrawNode(uint32_t node, uint32_t list, uint32_t count) {
+    const uint32_t head = at<uint32_t>(title_global<uint32_t>(kScene), list);
+    at<uint32_t>(node, 4) = head;
+    at<uint32_t>(title_global<uint32_t>(kScene), list) = node;
+    at<uint32_t>(title_global<uint32_t>(kScene), count) += 1;
+    return head;
+}
+uint32_t PushOpaque(uint32_t node) { return PushDrawNode(node, 0x304, 0x30C); }
 
 // a shader class's draw: unless the class is switched off (bit of a switch byte), a node of its vtable for the mesh
 // node, section and material, sorted by the class's number (its class object's +8, with the top bit set for decals)
@@ -1638,17 +1648,6 @@ void cdGlass_AddToList(uint32_t mesh_node, uint32_t section, uint32_t material) 
     Shader_AddTranslucent(0x00901E8C, 0x40, 0x007B49BC, mesh_node, section, material);
 }
 
-// the position-color-UV class: a material blended (its blend mode +0x20 other than 0 and 1) sorted by depth on the
-// translucent list, an opaque one by the class's number
-void ShaderPCUV_AddToList(uint32_t mesh_node, uint32_t section, uint32_t material) {
-    const uint32_t node = NewDrawNode(0x007B4154, mesh_node, section, material);
-    const uint32_t blend = at<uint32_t>(material, 0x20);
-    if (blend != 0 && blend != 1) {
-        SetDepthKey(node);
-        return;
-    }
-    at<uint32_t>(node, 8) = at<uint32_t>(title_global<uint32_t>(0x00901ECC), 8);
-}
 // the debug class: its nodes placed by nglListAddNode
 void cdDebug_AddToList(uint32_t mesh_node, uint32_t section, uint32_t material) {
     if (title_global<uint8_t>(0x00901E8C) & 0x08) return;
@@ -1984,11 +1983,6 @@ loc_0004E87B:
 DECOMP_FUNC(0004E810) { decomp::exact::Shader_AddOpaqueWater(ctx); }
 // the classes' shader tables filled from their program tables (cdecl; the vertex ones take the declaration);
 // eax and ecx (and edx) as the last nglPixelShader_Init or nglVertexShader_Init leaves them
-DECOMP_FUNC(00049060) {  // cdGlass_InitVertexShaders
-    const uint32_t declaration = decomp::Arg(ctx, 0);
-    ctx.eax = 0x00901FF0, ctx.ecx = decomp::title_global<uint32_t>(0x0089A6E8), ctx.edx = declaration;
-    decomp::ReturnCdecl(ctx);
-}
 namespace decomp::exact {
 static void VertexIter_Clone(X86Context& c) {
     Push(c, c.esi);  // 0006E920 push esi

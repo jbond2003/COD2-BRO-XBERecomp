@@ -354,87 +354,6 @@ uint32_t CM_TriMesh_Support(uint32_t mesh, uint32_t out, uint32_t dir) {
 }
 
 
-// CM_TransformedBoxTrace: CM_BoxTrace against a model placed at origin with angles. The box centered (offset (mins +
-// maxs) * 0x0083eb24, local mins and maxs), start and end made local to the origin; a model other than the temporary
-// box (+0x48 not 0x1ff) with any angle not 0 turns them by its axes (AngleVectors, rows forward, -right, up;
-// 0x002c7220) and the capsule's offset (max z - radius) with them, else the offset is straight up. The capsule block
-// (offset, flag, radius the smaller of max x and max z, max z) and the trace (its fraction from the results) in the
-// game's own frame for CM_BoxTrace; a turned trace that hit nearer than the results' fraction has its plane's normal
-// turned back (the axes transposed, 0x002ba8e0). The end position start + (end - start) * fraction and the trace's
-// 0x40 bytes copied out; eax the end's address as the game leaves it
-uint32_t CM_TransformedBoxTrace(uint32_t origin, uint32_t maxs, uint32_t results, uint32_t start, uint32_t end,
-                                uint32_t mins, uint32_t model, uint32_t mask, uint32_t angles, uint32_t capsule,
-                                uint32_t entry_esp) {
-    KeepEsp keep;
-    const uint32_t f = ((entry_esp - 4) & ~15u) - 0x140;  // the game's frame, after its three pushes
-    const uint32_t lstart = f + 0x10, lend = f + 0x40, block = f + 0x80, axis = f + 0xB0, trace = f + 0xE0,
-                   lmins = f + 0x120, lmaxs = f + 0x130;
-    at<uint32_t>(f, 0x110) = 0;
-    at<uint32_t>(f, 0x114) = 0;
-    for (uint32_t k = 0; k < 4; k++) {
-        const float sum = at<float>(mins, k * 4) + at<float>(maxs, k * 4);
-        const float offs = sum * g(0x0083EB24);
-        at<float>(lmins, k * 4) = at<float>(mins, k * 4) - offs;
-        at<float>(lmaxs, k * 4) = at<float>(maxs, k * 4) - offs;
-        const float s1 = at<float>(start, k * 4) + offs;
-        at<float>(lstart, k * 4) = s1 - at<float>(origin, k * 4);
-        const float e1 = at<float>(end, k * 4) + offs;
-        at<float>(lend, k * 4) = e1 - at<float>(origin, k * 4);
-    }
-    for (uint32_t k = 0; k < 4; k++) at<uint32_t>(f, 0x30 + k * 4) = at<uint32_t>(origin, k * 4);
-    bool turned = false;
-    if (model && at<uint32_t>(model, 0x48) != 0x1FF)
-        for (uint32_t k = 0; k < 3; k++)
-            if (!(at<float>(angles, k * 4) == 0.0f)) turned = true;
-    at<uint32_t>(f, 0x2C) = turned ? 1 : 0;
-    at<uint32_t>(block, 0x20) = capsule;
-    const float mx = at<float>(lmaxs, 0), mz = at<float>(lmaxs, 8);
-    const float r = mx > mz ? mz : mx;
-    at<float>(block, 0x28) = mz;
-    const float z = mz - r;
-    at<float>(block, 0x24) = r;
-    at<float>(f, 0x58) = z;
-    t_ctx->esp = f;
-    if (turned) {
-        const uint32_t fwd = f + 0x5C, right = f + 0x68, up = f + 0x74;
-        CallRegs(kAngleVectors, {{&X86Context::edi, right}, {&X86Context::esi, up}}, {angles, fwd});
-        for (uint32_t k = 0; k < 3; k++) {
-            at<float>(axis, k * 4) = at<float>(fwd, k * 4);
-            at<float>(axis, 0x10 + k * 4) = 0.0f - at<float>(right, k * 4);
-            at<float>(axis, 0x20 + k * 4) = at<float>(up, k * 4);
-        }
-        Mat34_RotateVector(lstart, axis);
-        Mat34_RotateVector(lend, axis);
-        const float a = at<float>(axis, 0x18) * z;
-        at<float>(block, 0) = at<float>(axis, 8) * z;
-        at<float>(block, 4) = 0.0f - a;
-        at<float>(block, 8) = at<float>(axis, 0x28) * z;
-    } else {
-        at<float>(block, 0) = 0.0f;
-        at<float>(block, 4) = 0.0f;
-        at<float>(block, 8) = z;
-    }
-    const float before = at<float>(results, 0x20);
-    at<float>(trace, 0x20) = before;
-    CallRegs(0x002E5030, {{&X86Context::eax, block}, {&X86Context::ecx, lmaxs}},
-             {trace, lstart, lend, lmins, model, mask, capsule});
-    const float fraction = at<float>(trace, 0x20);
-    if (turned && at<float>(results, 0x20) > fraction) {
-        const uint32_t normal = f + 0x10;
-        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(normal, k * 4) = at<uint32_t>(trace, 0x10 + k * 4);
-        Mat34_RotateVector(normal, block);
-        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(trace, 0x10 + k * 4) = at<uint32_t>(normal, k * 4);
-    }
-    for (uint32_t k = 0; k < 4; k++) {
-        const float s = at<float>(start, k * 4);
-        at<float>(f, 0x40 + k * 4) = s;
-        const float d = at<float>(end, k * 4) - s;
-        const float m = fraction * d;
-        at<float>(trace, k * 4) = s + m;
-    }
-    for (uint32_t i = 0; i < 0x40; i += 4) at<uint32_t>(results, i) = at<uint32_t>(trace, i);
-    return end;
-}
 
 // CM_RayTraceCandidates: a ray (start on the stack, end in eax) through gathered triangles and brushes: the
 // 0x170-byte trace work in the game's frame (cleared, extents from 0x0082e290, the clip mask, the box around both
@@ -5129,11 +5048,30 @@ constexpr uint32_t kHalf = 0x0083EB24;             // 0.5
 constexpr uint32_t kOne = 0x0083EB20;              // 1
 
 X86Xmm Load(uint32_t va) { return kernel::G<X86Xmm>(va); }
+void Store(uint32_t va, const X86Xmm& v) { kernel::G<X86Xmm>(va) = v; }
 
 // the registers the game has at one of its recursive calls
 struct Regs {
     uint32_t eax, ecx, edx, ebx, esi, edi;
 };
+// one recursive call, made as the game makes it from its esp `esp`: the six arguments pushed below it, then the
+// game's return address `ret`, with the game's registers and ebp (xmm registers set by the caller beforehand). eax,
+// ecx, edx and the xmm registers come back as the callee leaves them; ebx, esi, edi and ebp as given (the callee
+// restores them).
+void Child(uint32_t esp, uint32_t ret, uint32_t tree, uint32_t node, uint32_t start, uint32_t end, uint32_t center,
+           uint32_t half, const Regs& r, uint32_t ebp) {
+    X86Context& c = *t_ctx;
+    c.esp = esp;
+    for (uint32_t v : {half, center, end, start, node, tree}) {
+        c.esp -= 4;
+        kernel::W32(c.esp, v);
+    }
+    c.esp -= 4;
+    kernel::W32(c.esp, ret);
+    c.eax = r.eax, c.ecx = r.ecx, c.edx = r.edx, c.ebx = r.ebx, c.esi = r.esi, c.edi = r.edi, c.ebp = ebp;
+    X86GuestFp guest_fp(c);
+    x86_icall(c, kernel::g_base, kQuadTreeTraceLeafs_r);
+}
 
 }  // namespace
 

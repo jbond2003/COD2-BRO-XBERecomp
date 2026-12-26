@@ -47,6 +47,26 @@ constexpr uint32_t kToLower = 0x001EED48;  // the C library's tolower
 constexpr uint32_t kStrncpy = 0x001EED80;
 constexpr uint32_t kStrlwr = 0x001FA3B2;
 }  // namespace
+// SoundBankTable_Init: the sound bank table's count cleared and its 0x10 banks of 0x84 bytes reset: eight words 0,
+// the bank id -1, then six slots each of two words 0 and two -1. ecx as the last bank's loop leaves it, edx 0
+void SoundBankTable_Init(uint32_t table) {
+    X86Context& ctx = *t_ctx;
+    at<uint32_t>(table, 0) = 0;
+    uint32_t bank = table + 4;
+    for (int b = 0; b < 0x10; b++, bank += 0x84) {
+        for (uint32_t o = 0; o < 0x20; o += 4) at<uint32_t>(bank, o) = 0;
+        at<uint32_t>(bank, 0x20) = 0xFFFFFFFFu;
+        for (uint32_t k = 0; k < 6; k++) {
+            const uint32_t slot = bank + 0x3C + k * 4;
+            at<uint32_t>(slot, uint32_t(-0x18)) = 0;
+            at<uint32_t>(slot, 0) = 0;
+            at<uint32_t>(slot, 0x18) = 0xFFFFFFFFu;
+            at<uint32_t>(slot, 0x30) = 0xFFFFFFFFu;
+        }
+    }
+    ctx.ecx = bank - 0x84 + 0x3C + 6 * 4;
+    ctx.edx = 0;
+}
 
 }  // namespace
 
@@ -1826,6 +1846,7 @@ using decomp::Arg;
 
 // SoundBankTable_Init: the table in eax
 DECOMP_FUNC(0001ED50) {
+    decomp::SoundBankTable_Init(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 #define MANAGER_DELETING_DTOR(addr, vtable)                                        \

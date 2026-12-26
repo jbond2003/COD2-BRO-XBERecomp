@@ -1346,6 +1346,11 @@ uint32_t R32_scr_builtins(uint32_t a) { return kernel::R32(a); }
 void W32_scr_builtins(uint32_t a, uint32_t v) { kernel::W32(a, v); }
 float RF(uint32_t a) { return kernel::G<float>(a); }
 void WF(uint32_t a, float v) { kernel::G<float>(a) = v; }
+// movss xmm, m32 (the upper lanes cleared); xorps xmm, xmm; movaps
+void LoadSS_scr_builtins(X86Context& c, int x, uint32_t va) {
+    c.xmm[x].u[0] = R32_scr_builtins(va);
+    c.xmm[x].u[1] = c.xmm[x].u[2] = c.xmm[x].u[3] = 0;
+}
 
 void Zero(X86Context& c, int x) { c.xmm[x].u[0] = c.xmm[x].u[1] = c.xmm[x].u[2] = c.xmm[x].u[3] = 0; }
 
@@ -1363,12 +1368,23 @@ uint32_t EntityOfHandle(X86Context& c, uint32_t handle) {
     c.eax = R32_scr_builtins(c.eax * 8 + kEntityHandles);
     return c.eax;
 }
+// a tail call (the game's jmp): the callee runs on the caller's return address, as the game's does
+void Tail(uint32_t fn) {
+    X86Context& c = *t_ctx;
+    const uint32_t esp = c.esp;
+    {
+        X86GuestFp guest_fp(c);
+        x86_icall(c, kernel::g_base, fn);
+    }
+    c.esp = esp;
+}
 
 }  // namespace
 
 // ScrWait_TickTime (ecx the wait; one argument, popped): the time left (+0x14) less the frame time (0x8ddaa0); at or
 // below 0 the wait is done (+0x0c set) and 2 is returned, else 0
 void ScrWait_TickTime(X86Context& c) {
+    LoadSS_scr_builtins(c, 0, c.ecx + 0x14);
     c.xmm[0].f[0] = c.xmm[0].f[0] - RF(0x008DDAA0);
     Zero(c, 1);
     const float v = c.xmm[0].f[0];
@@ -1631,6 +1647,7 @@ void Scr_EntityDropToTeam(X86Context& c) {
         } else if (c.eax != c.ecx) {
             c.edi = edi0;
             W32_scr_builtins(esp0 + 4, 0x00831E60);
+            Tail(0x002A93D0);
             return;
         }
     }
@@ -1643,6 +1660,9 @@ void Scr_EntityDropToTeam(X86Context& c) {
 void Scr_EntitySetOrigin(X86Context& c) {
     const uint32_t esp0 = c.esp;
     c.eax = R32_scr_builtins(esp0 + 0x0C);
+    LoadSS_scr_builtins(c, 0, c.eax);
+    LoadSS_scr_builtins(c, 1, c.eax + 4);
+    LoadSS_scr_builtins(c, 2, c.eax + 8);
     Zero(c, 3);
     c.ecx = 0;
     const uint32_t edi0 = c.edi;

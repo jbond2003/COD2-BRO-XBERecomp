@@ -72,8 +72,68 @@ V4 Mulps(const V4& a, const V4& b) {
     }
     return r;
 }
+V4 Xorps(const V4& a, const V4& b) {
+    V4 r;
+    for (int i = 0; i < 4; i++) r.u[i] = a.u[i] ^ b.u[i];
+    return r;
+}
+// the rotation rows of a unit quaternion (16-byte aligned: x, y, z, w) into m +0, +0x10, +0x20, the shared SSE
+// steps of 0x1C890 and 0x1CBE0; xmm0..xmm7 as the game leaves them
+void QuatRows(uint32_t m, uint32_t quat) {
+    V4 x0 = V4::Load(quat);
+    V4 x5 = V4::Load(0x0082E6B0);
+    V4 x1 = Addps(x0, x0);
+    V4 x2 = Shufps(x1, x1, 0xFF);
+    V4 x3 = x2;
+    x2 = Mulps(x0, x3);
+    x3 = Xorps(V4::Load(0x0082E0B0), x2);
+    V4 x4 = Shufps(x2, x2, 0xFF);
+    x4 = Subps(x4, x5);
+    V4 x6 = Shufps(x0, x0, 0x00);
+    V4 x7 = Mulps(x1, x6);
+    x5 = Shufps(x4, x3, 0x20);
+    x5 = Shufps(x5, x2, 0x58);
+    x5 = Addps(x5, x7);
+    const V4 row0tmp = x5;
+    x5 = Shufps(x2, x4, 0x02);
+    x6 = Shufps(x5, x3, 0x08);
+    x3 = Shufps(x3, x2, 0x01);
+    x2 = Shufps(x0, x0, 0xAA);
+    x5 = Shufps(x0, x0, 0x55);
+    x0 = row0tmp;
+    x7 = x1;
+    x1 = Mulps(x1, x2);
+    x2 = x0;
+    x3 = Shufps(x3, x4, 0x08);
+    x3 = Addps(x3, x1);
+    x1 = V4::Load(0x0082E6A0);
+    x2 = Shufps(x2, x1, 0x0A);
+    x0 = Shufps(x0, x2, 0x84);
+    x0.Store(m);
+    x7 = Mulps(x7, x5);
+    x6 = Addps(x6, x7);
+    x0 = Shufps(x6, x1, 0x0A);
+    x6 = Shufps(x6, x0, 0x84);
+    x6.Store(m + 0x10);
+    x0 = Shufps(x3, x1, 0x0A);
+    x3 = Shufps(x3, x0, 0x84);
+    x3.Store(m + 0x20);
+    x0.ToReg(0), x1.ToReg(1), x2.ToReg(2), x3.ToReg(3), x4.ToReg(4), x5.ToReg(5), x6.ToReg(6), x7.ToReg(7);
+}
 
 }  // namespace
+// a unit quaternion (the argument, 16-byte aligned: x, y, z, w) as the rows of a 3x4 matrix (ecx; rows 16 bytes,
+// the fourth column 0 and +0x3c 1), in the game's SSE steps
+void AnimQuat_ToMatrix(uint32_t m, uint32_t quat) {
+    at<float>(m, 0x1C) = 0.0f;
+    at<float>(m, 0x0C) = 0.0f;
+    at<float>(m, 0x38) = 0.0f;
+    at<float>(m, 0x34) = 0.0f;
+    at<float>(m, 0x30) = 0.0f;
+    at<float>(m, 0x2C) = 0.0f;
+    at<float>(m, 0x3C) = g(0x0083EB20);
+    QuatRows(m, quat);
+}
 
 // a rotation (quaternion at src) and translation (src+0x10, 3 floats) as a 3x4 matrix (out, the fourth column 0
 // and +0x3c 1)
@@ -82,9 +142,31 @@ void AnimQuatPos_ToMatrix(uint32_t out, uint32_t src) {
     at<float>(out, 0x0C) = 0.0f;
     at<float>(out, 0x2C) = 0.0f;
     at<float>(out, 0x3C) = g(0x0083EB20);
+    QuatRows(out, src);
     at<uint32_t>(out, 0x30) = at<uint32_t>(src, 0x10);
     at<uint32_t>(out, 0x34) = at<uint32_t>(src, 0x14);
     at<uint32_t>(out, 0x38) = at<uint32_t>(src, 0x18);
+}
+// the point (second argument, 4 floats) through the matrix (third argument: rows at +0, +0x10, +0x20, the
+// translation at +0x30) into out (first argument, 3 floats); xmm0..xmm3 as the game leaves them
+void AnimMatrix_TransformPoint(uint32_t out, uint32_t point, uint32_t m) {
+    V4 x0 = V4::Load(point);
+    V4 x2 = V4::Load(m);
+    V4 x3 = V4::Load(m + 0x10);
+    V4 x1 = Shufps(x0, x0, 0x00);
+    x2 = Mulps(x2, x1);
+    x1 = Addps(V4::Load(m + 0x30), x2);
+    x2 = Shufps(x0, x0, 0x55);
+    x3 = Mulps(x3, x2);
+    x2 = Shufps(x0, x0, 0xAA);
+    x0 = Mulps(V4::Load(m + 0x20), x2);
+    x1 = Addps(x1, x3);
+    x1 = Addps(x1, x0);
+    at<uint32_t>(out, 0) = x1.u[0];
+    at<uint32_t>(out, 4) = x1.u[1];
+    at<uint32_t>(out, 8) = x1.u[2];
+    Scalar(x1.f(2)).ToReg(0);
+    x1.ToReg(1), x2.ToReg(2), x3.ToReg(3);
 }
 
 
@@ -252,6 +334,7 @@ void Quat_Slerp(uint32_t out, uint32_t qa, uint32_t qb, float t) {
 
 // the matrix in ecx, the quaternion popped by the callee
 DECOMP_FUNC(0001C890) {
+    decomp::AnimQuat_ToMatrix(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.eax = ctx.ecx;
     ctx.ecx = decomp::at<uint32_t>(ctx.eax, 0x2C);
     ctx.edx = ctx.eax + 0x20;
@@ -260,6 +343,7 @@ DECOMP_FUNC(0001C890) {
 
 // out, the point and the matrix on the stack; out in eax
 DECOMP_FUNC(0001C9F0) {
+    decomp::AnimMatrix_TransformPoint(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     ctx.eax = decomp::Arg(ctx, 0);
     decomp::ReturnCdecl(ctx);
 }

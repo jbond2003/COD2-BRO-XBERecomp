@@ -552,6 +552,11 @@ using namespace decomp::regs;
 
 // st(i) of the x87 stack
 inline double& ST_eng_small6(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+// fstp dword [a]: st0 stored as a float and popped
+inline void FstpF_eng_small6(X86Context& c, uint32_t a) {
+    kernel::G<float>(a) = float(ST_eng_small6(c, 0));
+    x87_pop(c);
+}
 
 // Vec3_NormalizeX87 (002AE1E0): the vector at eax divided by its length (x87 sqrt, 1.0 over it in SSE) (in: EAX)
 void Vec3_NormalizeX87(X86Context& c) {
@@ -573,6 +578,7 @@ void Vec3_NormalizeX87(X86Context& c) {
     { ST_eng_small6(c, 3) = ST_eng_small6(c, 0); x87_pop(c); }
     { ST_eng_small6(c, 0) = ST_eng_small6(c, 0); x87_pop(c); }
     { ST_eng_small6(c, 0) = ST_eng_small6(c, 0); x87_pop(c); }
+    FstpF_eng_small6(c, c.esp);
     c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esp);
     c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
     W32(c.eax, c.xmm[1].u[0]);
@@ -600,6 +606,7 @@ void Vec2_NormalizeX87(X86Context& c) {
     { ST_eng_small6(c, 0) = x87_prec(c, std::sqrt(ST_eng_small6(c, 0))); }
     { ST_eng_small6(c, 2) = ST_eng_small6(c, 0); x87_pop(c); }
     { ST_eng_small6(c, 0) = ST_eng_small6(c, 0); x87_pop(c); }
+    FstpF_eng_small6(c, c.esp);
     c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esp);
     c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];
     c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0x4u);

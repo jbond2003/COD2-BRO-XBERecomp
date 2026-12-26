@@ -1107,10 +1107,6 @@ NAL_SKIP_BLOCK(00081B10, 0x10, 4, 0x10, 0x10)     // NAL_Quat_SkipBlock
 NAL_SKIP_BLOCK(00082500, 0x10, 0x10, 0x20, 0x20)  // NAL_PositionOrientation_SkipBlock
 
 // NAL_Float3_BeginBlock / NAL_Quat_BeginBlock (stdcall: context, &readers, &stream, frames)
-DECOMP_FUNC(0007D730) {
-    ctx.eax = decomp::NAL_BeginBlock(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3), 0x0C);
-    ctx.esp += 4 + 0x10;
-}
 
 namespace decomp {
 namespace {

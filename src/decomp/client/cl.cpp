@@ -1245,23 +1245,6 @@ struct Pushes {
 };
 }  // namespace
 
-// CL_RefreshConfigstrings: after a game state, each configstring (1024) that is empty or differs from the old one
-// (old, an array of script strings beside it) set from it (0x11D600), the client game told of each one changed (0x15)
-// and of the refresh first (0x16, with 0x92F094); then the system info read again
-void CL_RefreshConfigstrings(uint32_t old) {
-    if (title_global<uint32_t>(kCgameRunning) != 0) CgameCall(0x16, title_global<uint32_t>(0x0092F094));
-    {
-        const X86Context& c = *t_ctx;
-        Pushes frame{c.ebx, c.esi, c.edi};
-        for (uint32_t i = 0; i < 0x400; i++) {
-            const uint32_t slot = kConfigstrings + i * 4;
-            const uint32_t old_slot = old + i * 4;
-            if (title_global<uint32_t>(slot) != 0 && (Call(0x0011D820, {slot, old_slot}) & 0xFF) != 0) continue;
-            CallReg(&X86Context::ecx, slot, 0x0011D600, {old_slot});
-            if (title_global<uint32_t>(kCgameRunning) != 0) CgameCall(0x15, i);
-        }
-    }
-}
 }  // namespace
 
 // ---- from cl_rumble.cpp ----

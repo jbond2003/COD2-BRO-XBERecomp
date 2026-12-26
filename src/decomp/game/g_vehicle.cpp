@@ -2993,6 +2993,11 @@ constexpr uint32_t k08 = 0x0083EBC0, k01 = 0x0083EBF8;  // the speed factor 0.8 
 constexpr uint32_t kCrtSqrt = 0x0033ACF4;  // __CIsqrt: its argument and result on the x87 stack
 constexpr uint32_t kVecToYaw = 0x002A1830;  // vectoyaw(ecx vec) -> xmm0
 constexpr uint32_t kSinCos = 0x000110F0;    // SinCos(eax sin, ecx cos, radians)
+// movss xmm, m32: the value in the low lane, the others cleared
+void Load(X86Context& c, int r, float v) {
+    c.xmm[r] = {};
+    c.xmm[r].f[0] = v;
+}
 
 }  // namespace
 
@@ -3866,6 +3871,7 @@ constexpr uint32_t kArray48GetOrFirst = 0x0001EDB0;   // Array48_GetOrFirst(ecx 
 constexpr uint32_t kCalcBoneChildren = 0x002D7310;    // XModel_CalcBoneChildrenOrtho(model, matrices, parent)
 constexpr uint32_t kOne = 0x0083EB20;                 // 1.0f
 constexpr uint32_t kDefaultOrigin = 0x0082E290;       // the origin (4 dwords) used when none is given
+void Store(uint32_t a, const X86Xmm& v) { kernel::G<X86Xmm>(a) = v; }
 
 // v through three rows, each product row first: px = r0 * v.x, py = r1 * v.y, pz = r2 * v.z
 struct Combo {

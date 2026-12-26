@@ -71,6 +71,7 @@ DECOMP_FUNC(00023290) { decomp::exact::AnimFill32(ctx); }
 // branches are the game's (ifs and loops where it jumps).
 namespace decomp {
 namespace {
+void Vec4(X86Xmm& x, float a, float b, float c, float d) { x.f[0] = a, x.f[1] = b, x.f[2] = c, x.f[3] = d; }
 using namespace regs;
 
 // MovieScreen_DeletingDtor: a front-end screen that may play a movie, destroyed: vtable 0x82905c, the movie stopped (0x316320) when one plays (0x95f454) and the flag 0x95f91a cleared, the child at +0x1c deleted, the base destructor (0x314790), and the memory freed (0x428d0) when bit 0 of the argument is set (ret 4)
@@ -3443,6 +3444,8 @@ void nglSetQuadBlend(uint32_t quad, uint32_t mode, uint32_t param) {
     at<uint32_t>(quad, 0x58) = mode;
     at<uint32_t>(quad, 0x5C) = param;
 }
+// a shader's program: a pixel shader is its program; a vertex shader its program and its declaration
+void nglPixelShader_Init(uint32_t shader, uint32_t program) { at<uint32_t>(shader, 0) = program; }
 
 
 // a sphere (its center, three floats, and radius) against the current scene's six frustum planes (+0x270, 16 bytes
@@ -7225,6 +7228,14 @@ namespace {
 struct Lanes {
     float v[4];
 };
+Lanes Load(uint32_t p) {
+    Lanes r;
+    for (uint32_t i = 0; i < 4; i++) r.v[i] = at<float>(p, i * 4);
+    return r;
+}
+void Store(uint32_t p, const Lanes& a) {
+    for (uint32_t i = 0; i < 4; i++) at<float>(p, i * 4) = a.v[i];
+}
 
 }  // namespace
 
@@ -9342,6 +9353,17 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
+using V = X86Xmm;
+// shufps a, b, imm
+V Shuf_ngl_skinning(const V& a, const V& b, uint32_t imm) {
+    V r;
+    r.u[0] = a.u[imm & 3];
+    r.u[1] = a.u[imm >> 2 & 3];
+    r.u[2] = b.u[imm >> 4 & 3];
+    r.u[3] = b.u[imm >> 6 & 3];
+    return r;
+}
+V Lane(const V& v, uint32_t i) { return Shuf_ngl_skinning(v, v, i * 0x55); }
 
 constexpr uint32_t kStrncmp = 0x001EEAF0;              // CRT strncmp (cdecl)
 constexpr uint32_t kShaderCacheFind = 0x00093F10;      // ShaderCache_Find (thiscall, the 32-byte name)

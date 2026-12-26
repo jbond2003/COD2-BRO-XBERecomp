@@ -731,55 +731,6 @@ void PM_BeginAdsChange(uint32_t state, uint32_t other, uint32_t time, uint32_t a
 }
 
 
-// a weapon change from the current weapon to another (in range, owned unless none), not while already dropping,
-// nor from an aimed (flag 0x20, or ps +0x88 above 0x0083ed50) class 3 weapon: delay cleared, state 2 (dropping),
-// rechamber count cleared, move flag 0x400 when prone; from a held weapon still owned and not rechambering: to its
-// alternate (def +0x718) event 0x9f, legs 0xf, the alternate's time +0x610 and its slot taken over; else, unless
-// an empty weapon of def +0x6ec, event 0x9e and legs 9, and the drop time +0x608
-void PM_BeginWeaponChange(int32_t from, int32_t to) {
-    if (to < 0 || to > title_global<int32_t>(0x0095F4D4)) return;
-    const uint32_t pm = Pm();
-    if (to != 0 && !Owns(at<uint32_t>(pm, 0), uint32_t(to))) return;
-    uint32_t ps = at<uint32_t>(pm, 0);
-    if (at<uint32_t>(ps, 0x84) == 2) return;
-    if (at<int32_t>(title_global<uint32_t>(kWeaponDef), 0x98) == 3) {
-        if (at<uint8_t>(ps, 0x2C) & 0x20) return;
-        if (at<float>(ps, 0x88) > g(0x0083ED50)) return;
-    }
-    at<uint32_t>(ps, 0x38) = 0;
-    bool plain = from == 0;
-    if (!plain) {
-        ps = at<uint32_t>(pm, 0);
-        if (!CallReg(&X86Context::edx, uint32_t(from), 0x002A9890, {ps + 0x3F0}) || at<int32_t>(ps, 0x3C) > 0)
-            plain = true;
-    }
-    if (plain) {
-        at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = 0;
-        at<uint32_t>(at<uint32_t>(pm, 0), 0x84) = 2;
-        at<uint32_t>(at<uint32_t>(pm, 0), 0x3C) = 0;
-        return;
-    }
-    const uint32_t def = at<uint32_t>(title_global<uint32_t>(kWeaponDefs), uint32_t(from) * 4);
-    const bool alternate = to != 0 && to == at<int32_t>(def, 0x718);
-    const bool shown = !(at<uint32_t>(def, 0x6EC) && at<int32_t>(ps, 0x280 + at<uint32_t>(def, 0x5A0) * 4) == 0);
-    at<uint32_t>(ps, 0x3C) = 0;
-    if (alternate) {
-        AddEvent(at<uint32_t>(pm, 0), 0x9F);
-        CallReg(&X86Context::ecx, 0x0F, kStartLegsAnim, {});
-    } else if (shown) {
-        AddEvent(at<uint32_t>(pm, 0), 0x9E);
-        CallReg(&X86Context::ecx, 0x09, kStartLegsAnim, {});
-    }
-    at<uint32_t>(at<uint32_t>(pm, 0), 0x84) = 2;
-    if (!alternate) {
-        at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = at<uint32_t>(def, 0x608);
-        return;
-    }
-    at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = at<uint32_t>(def, 0x610);
-    const uint32_t now = at<uint32_t>(pm, 0);
-    const uint32_t slot = CallReg(&X86Context::edi, now, 0x002B5400, {uint32_t(from), 1});
-    if (slot) PM_SetSlotWeapon(uint32_t(to), now, slot);
-}
 // the weapon change's end (state 2): the weapon asked (pm +0xa) when owned, allowed (no 0x10 in ps +0x2c, no
 // 0x100000 in ps +0xc0 without 0x400000) and in range, else none; the def set; the same weapon goes back to ready;
 // from none a raise (state 1, def +0x60c long, ps +0x4f0 0x0083eb8c, torso 0xa); else the old one kept in ps +0x94
@@ -987,104 +938,6 @@ void PM_UpdateLean(uint32_t cmd, uint32_t ps, uint32_t trace_fn) {
     }
 }
 
-// the weapon for a command (Q3 PM_Weapon), not while ps +0x2c 0x800: none for a dead player; nothing while ps +0xc0
-// 0x6000; in a scripted view (0x100000) the ADS fraction and back to ready, the torso to idle; else the ADS fraction,
-// the bar's full mark, a cooked grenade's fuse (def +0x94 1 with +0x6e4: event 0xb7 when lit, counting down by msec
-// to the throw (ammo used, event 0xc6, PM_CheckWeaponEmptied), the fire time kept with the button held); then the
-// state machine: button flag, ADS transition, weapon change, reload, melee, rechamber, full spread while moving on a
-// ladder or prone or in states 0xa and 0xb, and the first of reload end, weapon timers, change end, grenade throw,
-// three state pieces (0x002b4b30, 0x002b4ab0, 0x002b4a30), fire release, the check 0x002d5ba0 (not with
-// 0x0095bf9c) and the fire itself
-void PM_Weapon() {
-    const uint32_t pm = Pm();
-    uint32_t ps = at<uint32_t>(pm, 0);
-    if (at<uint32_t>(ps, 0x2C) & 0x800) return;
-    const bool no_fire = title_global<uint32_t>(0x0095BF9C) != 0;
-    if (at<int32_t>(ps, 0x24) >= 4) {
-        at<uint32_t>(ps, 0x80) = 0;
-        return;
-    }
-    const uint32_t view = at<uint32_t>(ps, 0xC0);
-    if (view & 0x6000) return;
-    if (view & 0x106000) {
-        if (at<uint32_t>(at<uint32_t>(pm, 0), 0x84) != 0) CallReg(&X86Context::ecx, 0, kStartLegsAnim, {});
-        at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = 0;
-        at<uint32_t>(at<uint32_t>(pm, 0), 0x38) = 0;
-        at<uint32_t>(at<uint32_t>(pm, 0), 0x84) = 0;
-        if (at<uint8_t>(pm, 0x0A) == 0) return;
-        const uint32_t p = at<uint32_t>(pm, 0);
-        const uint32_t anim = IdleLegsAnim(p);
-        if ((at<uint32_t>(p, 0x4EC) & 0xFFFFFDFFu) == anim) return;
-        CallReg(&X86Context::ecx, anim, kStartLegsAnim, {});
-        return;
-    }
-    {
-        const uint32_t bar = at<uint32_t>(title_global<uint32_t>(0x0095F8F0), 0x34);
-        if (bar) {
-            at<float>(bar, 0x24) = g(0x0083EB34);
-            at<float>(bar, 0x28) = g(0x0083EB34);
-        }
-    }
-    uint32_t def = title_global<uint32_t>(kWeaponDef);
-    if (at<uint32_t>(def, 0x94) == 1) {
-        const int32_t shift = title_global<int32_t>(0x008FEF44);
-        ps = at<uint32_t>(pm, 0);
-        if (at<uint32_t>(def, 0x6E4) && at<int32_t>(ps, 0x3C) >= at<int32_t>(def, 0x618)) {
-            at<uint32_t>(ps, 0x3C) = at<uint32_t>(ps, 0x3C) - 10;
-            CookBar(at<uint32_t>(pm, 0), title_global<uint32_t>(kWeaponDef), shift);
-            AddEvent(at<uint32_t>(pm, 0), 0xB7);
-            def = title_global<uint32_t>(kWeaponDef);
-        }
-        ps = at<uint32_t>(pm, 0);
-        const int32_t left = at<int32_t>(ps, 0x3C);
-        if (left > 0) {
-            if (at<uint32_t>(def, 0x6E4) && left < at<int32_t>(def, 0x618)) {
-                at<uint32_t>(ps, 0x3C) = uint32_t(left) - title_global<uint32_t>(kPmlMsec);
-                CookBar(at<uint32_t>(pm, 0), title_global<uint32_t>(kWeaponDef), shift);
-                def = title_global<uint32_t>(kWeaponDef);
-            }
-            ps = at<uint32_t>(pm, 0);
-            if (at<int32_t>(ps, 0x3C) <= 0) {
-                CallReg(&X86Context::ecx, at<uint32_t>(ps, 0x80), 0x002BC630, {1});
-                AddEvent(at<uint32_t>(pm, 0), 0xC6);
-                at<uint32_t>(at<uint32_t>(pm, 0), 0x38) = 0;
-                at<uint32_t>(at<uint32_t>(pm, 0), 0x34) = 0x640;
-                PM_CheckWeaponEmptied();
-                return;
-            }
-            if ((at<uint8_t>(pm, 0x08) & 1) && at<uint32_t>(def, 0x9C) != 4) {
-                const uint32_t msec = title_global<uint32_t>(kPmlMsec);
-                if (Wrap(at<uint32_t>(ps, 0x38) - msec) <= 0) at<uint32_t>(ps, 0x38) = msec + 1;
-            }
-        }
-    }
-    const uint32_t held = Call(0x002C24D0, {});
-    Call(0x002C25E0, {});
-    Call(0x002C2380, {});
-    Call(0x002F0530, {});
-    Call(0x002DB680, {held});
-    if (Call(0x002C28F0, {held})) return;
-    const uint32_t now = Pm();
-    ps = at<uint32_t>(now, 0);
-    const uint32_t flags = at<uint32_t>(ps, 0x2C);
-    const bool moving = at<uint8_t>(now, 0x18) != 0 || at<uint8_t>(now, 0x19) != 0;
-    const uint32_t state = at<uint32_t>(ps, 0x84);
-    if (((flags & 1) && moving) || ((flags & 0x10000) && moving) || state == 0x0A || state == 0x0B)
-        at<uint32_t>(ps, 0x4F0) = title_global<uint32_t>(0x0083EB8C);
-    if (held == 0 && (at<uint32_t>(ps, 0x34) != 0 || at<uint32_t>(ps, 0x38) != 0)) return;
-    if (Call(0x002EE6A0, {held})) return;
-    if (Call(0x002C20E0, {})) return;
-    if (Call(0x002BBE40, {})) return;
-    if (Call(0x002F0AE0, {})) return;
-    if (Call(0x002B4B30, {})) return;
-    if (Call(0x002B4AB0, {})) return;
-    if (Call(0x002B4A30, {})) return;
-    if (at<uint32_t>(at<uint32_t>(Pm(), 0), 0x80) == 0) return;
-    if (Call(0x002F0EF0, {held})) return;
-    if (no_fire) return;
-    if (Call(0x002D5BA0, {})) return;
-    Call(0x002F0D40, {held});
-}
 // a bounce off the plane (Q3 PM_ClipVelocity's backoff): the dot product scaled by 0x0083f1bc when below 0, else
 // by 0x0083f1b8
 static float OverClip(float dot) {
@@ -2290,6 +2143,11 @@ constexpr uint32_t kDebugLine = 0x002B2F20;       // DebugDraw_AddLine(eax b; a,
 constexpr uint32_t kCheckProneTurn = 0x002E2E40;  // PM_CheckProneTurn(eax ps, xmm0 yaw; trace) -> eax
 constexpr uint32_t kCheckProneValid = 0x002DC6F0;  // BG_CheckProneValid(eax 0; 9 arguments) -> eax
 constexpr uint32_t kStickyAim = 0x002DB7D0;       // the sticky aim (ecx ps; cmd, old cmd), src/game/aim_assist.cpp
+// movss xmm, m32: the value in the low lane, the others cleared
+void Load(X86Context& c, int r, float v) {
+    c.xmm[r] = {};
+    c.xmm[r].f[0] = v;
+}
 
 // fld a; fld b; (fxch st1;) fcomip st0, st1; fstp st0: the pair compared, left in the x87 registers as the game
 // leaves them; st0 is b, or a after the exchange

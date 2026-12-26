@@ -372,6 +372,49 @@ bool GunSwayFraction(float threshold, float& f) {
         f = g(0x0083EB20);
     return true;
 }
+// a gun offset (3 floats at current) moved towards target at the weapon's rate (+rate, or +rate_still when
+// 0x009725fc is 0x00972970) plus the cvar extra, by the frame time; at least a small step towards it, never past it
+void ApproachGunOffset(uint32_t current, const float* target, uint32_t rate, uint32_t rate_still, uint32_t extra) {
+    for (uint32_t i = 0; i < 3; i++) {
+        float& cur = title_global<float>(current + i * 4);
+        if (cur == target[i]) continue;
+        const uint32_t weapon = title_global<uint32_t>(0x00972ACC);
+        const float diff = target[i] - cur;
+        const float frametime = float(title_global<int32_t>(0x00972534));
+        const bool still = g(0x009725FC) == float(title_global<int32_t>(0x00972970));
+        float step = at<float>(weapon, still ? rate_still : rate) + g(extra);
+        step = step * diff;
+        step = step * frametime;
+        step = step * g(0x0083EB4C);
+        if (target[i] > cur) {
+            const float least = frametime * g(0x0083EBB0);
+            if (least > step) step = least;
+            const float moved = cur + step;
+            cur = moved;
+            if (moved > target[i]) cur = target[i];
+        } else {
+            const float most = frametime * g(0x0083EBAC);
+            if (step > most) step = most;
+            const float moved = cur + step;
+            cur = moved;
+            if (target[i] > moved) cur = target[i];
+        }
+    }
+}
+// a gun offset (3 floats at current) added to out: all of it unzoomed, scaled down to none at half zoom
+void AddGunOffset(uint32_t out, uint32_t current) {
+    const float zoom = g(0x009725D8);
+    if (zoom == 0.0f) {
+        for (uint32_t i = 0; i < 3; i++) at<float>(out, i * 4) = at<float>(out, i * 4) + g(current + i * 4);
+    } else if (g(0x0083EB24) > zoom) {
+        const float twice = zoom * g(0x0083EBA8);
+        const float s = g(0x0083EB20) - twice;
+        for (uint32_t i = 0; i < 3; i++) {
+            const float scaled = g(current + i * 4) * s;
+            at<float>(out, i * 4) = scaled + at<float>(out, i * 4);
+        }
+    }
+}
 
 }  // namespace
 
@@ -607,6 +650,30 @@ void CG_CalcGunMoveOffset(uint32_t out) {
             target[i] = g(kCvars[i]) + o;
         }
     }
+    ApproachGunOffset(0x00972AB4, target, 0x548, 0x54C, 0x0094A2A0);
+    AddGunOffset(out, 0x00972AB4);
+}
+// the shell shock's sound undone: the sound mix reset, the default reverb (I3DL2 "generic") back, and its two
+// looping sounds (0x00973a68, 0x00973a6c) stopped
+void CG_StopShellShockSound() {
+    Call(0x000C53B0, {});
+    GuestArray<uint32_t, 12> reverb({uint32_t(-1000), uint32_t(-100), Bits(0.0f), title_global<uint32_t>(0x0083EC58),
+                                     title_global<uint32_t>(0x0083EC54), uint32_t(-2602),
+                                     title_global<uint32_t>(0x0083EC38), 200, title_global<uint32_t>(0x0083EC34),
+                                     title_global<uint32_t>(0x0083EB90), title_global<uint32_t>(0x0083EB90),
+                                     title_global<uint32_t>(0x0083EC28)});
+    Call(0x000C72F0, {reverb.addr()});
+    if (title_global<uint32_t>(0x00973A54)) title_global<uint32_t>(0x00973A54) = 0;
+    // as the game has it: with no second sound the first one is stopped again
+    uint32_t sound = 0;
+    const uint32_t first = title_global<uint32_t>(0x00973A68);
+    if (first) sound = SoundObject(first);
+    if (sound) CallRegs(0x002C3400, {{&X86Context::edi, sound}, {&X86Context::esi, sound}}, {});
+    const uint32_t second = title_global<uint32_t>(0x00973A6C);
+    title_global<uint32_t>(0x00973A68) = 0;
+    if (second) sound = SoundObject(second);
+    if (sound) CallRegs(0x002C3400, {{&X86Context::edi, sound}, {&X86Context::esi, sound}}, {});
+    title_global<uint32_t>(0x00973A6C) = 0;
 }
 
 // in a vehicle (0x009729bc its angles), its turn since the last frame (its axis then at 0x008fef7c, by columns)

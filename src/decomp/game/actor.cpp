@@ -51,6 +51,16 @@ uint32_t SentientRecord(uint32_t actor, uint32_t sentient) {
     const int32_t index = int32_t(sentient - title_global<uint32_t>(kSentients)) / 0x60;
     return actor + uint32_t(index) * 0x50 + 0x850;
 }
+// the path trimmed against the actor's entity origin and emptied (+0x380 and +0x382 words of the path at +0x3c0),
+// +0x7c4 cleared; what the trim left in eax
+uint32_t ClearPath(uint32_t actor) {
+    const uint32_t eax = CallRegs(kPathTrim, {{&X86Context::ebx, at<uint32_t>(actor, 0) + 0x140}, {&X86Context::esi, actor + 0x3C0},
+                         {&X86Context::edi, actor}}, {});
+    at<uint16_t>(actor, 0x740) = 0;
+    at<uint16_t>(actor, 0x742) = 0;
+    at<uint32_t>(actor, 0x7C4) = 0;
+    return eax;
+}
 
 // the entity of a handle (index in the low 12 bits, the slot's use count above), 0 when stale
 uint32_t HandleEnt(uint32_t handle) {
@@ -159,6 +169,7 @@ uint32_t Actor_ClearPath(uint32_t actor) {
     X86Context& ctx = *t_ctx;
     Pushed ebx(ctx.ebx);
     Pushed esi(ctx.esi);
+    ClearPath(actor);
     return 0;
 }
 

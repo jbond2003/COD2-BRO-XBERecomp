@@ -221,6 +221,8 @@ uint32_t Raw(uint32_t fn, std::initializer_list<uint32_t> args, uint32_t ret) {
 
 uint32_t R32_cmd_buf(uint32_t a) { return kernel::R32(a); }
 void W32_cmd_buf(uint32_t a, uint32_t v) { kernel::W32(a, v); }
+uint8_t R8_cmd_buf(uint32_t a) { return kernel::G<uint8_t>(a); }
+void W8_cmd_buf(uint32_t a, uint8_t v) { kernel::G<uint8_t>(a) = v; }
 
 constexpr uint32_t kChkStk = 0x001F0FB0;   // _chkstk
 constexpr uint32_t kMemmove = 0x001EF0C0;  // memmove(dst, src, n)
@@ -245,6 +247,49 @@ uint32_t LineFrame(X86Context& c, uint32_t probe_ret) {
     c.esp = low - 16;
     return low;
 }
+// pop edi; pop esi; pop ebp; pop ebx; mov esp, ebp; pop ebp; ret
+void LineFrameEnd(X86Context& c) {
+    c.edi = R32_cmd_buf(c.esp);
+    c.esi = R32_cmd_buf(c.esp + 4);
+    const uint32_t frame = R32_cmd_buf(c.esp + 8);
+    c.ebx = R32_cmd_buf(c.esp + 12);
+    c.ebp = R32_cmd_buf(frame);
+    c.esp = frame + 8;
+}
+// the next line of a command buffer (text at ebp, edx bytes): up to the first ';' outside quotes or line end (at
+// most 0xfff bytes), copied into buf as a C string; the rest moved to the buffer's start, its size written to
+// `cursize`. ebx counts the quotes from the value it has (the scan's register)
+void TakeLine(X86Context& c, uint32_t buf, uint32_t cursize, uint32_t memmove_ret, bool server) {
+    c.eax = 0;
+    if (int32_t(c.edx) > 0) {
+        do {
+            const uint8_t ch = R8_cmd_buf(c.eax + c.ebp);
+            c.ecx = (c.ecx & 0xFFFFFF00u) | ch;
+            if (ch == 0x22) c.ebx++;
+            if ((c.ebx & 1) == 0 && ch == 0x3B) break;
+            if (ch == 0x0A || ch == 0x0D) break;
+            c.eax++;
+        } while (int32_t(c.eax) < int32_t(c.edx));
+    }
+    if (int32_t(c.eax) >= 0xFFF) c.eax = 0xFFF;
+    // mov ecx, eax; mov ebx, ecx; rep movsd; rep movsb
+    c.ebx = c.eax;
+    for (uint32_t i = 0; i < c.eax; i++) W8_cmd_buf(buf + i, R8_cmd_buf(c.ebp + i));
+    c.esi = c.ebp + c.eax;
+    c.edi = buf + c.eax;
+    c.ecx = 0;
+    if (!server) c.ebx = 0;
+    W8_cmd_buf(buf + c.eax, 0);
+    if (c.eax == c.edx) {
+        W32_cmd_buf(cursize, 0);
+        return;
+    }
+    c.eax++;
+    c.edx -= c.eax;
+    c.eax += c.ebp;
+    W32_cmd_buf(cursize, c.edx);
+    Raw(kMemmove, {c.ebp, c.eax, c.edx}, memmove_ret);
+}
 
 }  // namespace
 
@@ -259,11 +304,13 @@ void Cbuf_Execute(X86Context& c) {
         c.edx = R32_cmd_buf(0x00929C18);
         while (c.edx != 0) {
             c.ebp = R32_cmd_buf(0x00929C10);
+            TakeLine(c, buf, 0x00929C18, 0x002BA809, false);
             c.eax = buf;
             Raw(0x002B1EB0, {}, 0x002BA815);
             c.edx = R32_cmd_buf(0x00929C18);
         }
     }
+    LineFrameEnd(c);
 }
 
 }  // namespace

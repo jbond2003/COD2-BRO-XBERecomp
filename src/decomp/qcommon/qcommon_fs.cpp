@@ -1130,12 +1130,24 @@ uint32_t Com_DirName(uint32_t path) {
     if (cut != 0) at<uint8_t>(cut, 0) = 0;
     return kBuffer;
 }
+// AngleNormalize180Quantized: an angle (xmm0) cut to a short (360 / 65536 steps, 0x0083ebd8 and 0x0083ebd4) and put in
+// (-180, 180]; eax the short, as the game leaves it
+void AngleNormalize180Quantized() {
+    X86Context& c = *t_ctx;
+    float a = c.xmm[0].f[0] * g(0x0083EBD8);
+    c.eax = uint32_t(sse_cvtt(a)) & 0xFFFF;
+    a = float(int32_t(c.eax));
+    a = a * g(0x0083EBD4);
+    if (a > g(0x0083EB60)) a = a - g(0x0083EBCC);
+    c.xmm[0].f[0] = a;
+}
 
 
 // AngleDeltaQuantized: xmm0 minus the angle on the stack, quantized and normalized as above
 void AngleDeltaQuantized(float b) {
     X86Context& c = *t_ctx;
     c.xmm[0].f[0] = c.xmm[0].f[0] - b;
+    AngleNormalize180Quantized();
 }
 
 }  // namespace

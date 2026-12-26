@@ -456,82 +456,6 @@ constexpr uint32_t kQuadDepth = 0x0005DF20;  // a quad's depth (quad, depth; cde
 
 }  // namespace
 
-// FrontEndMenu_Construct: the front end's screen manager (vtable 0x0082905c, room for 21 screens) and its screens: a
-// blank menu (vtable 0x008297f0), the two main menus, an options menu (0x00829348), the gameplay, controller, screen,
-// sound, bonus, profile and chapter menus, a grid menu (0x00828c50), the special and live menus, each added in turn;
-// two full-screen quads (the left and right halves of 640 by 480) at depth 300, its fields cleared, its +0x18 method
-// run, then each screen's +0x1c method
-uint32_t FrontEndMenu_Construct(uint32_t self) {
-    UIScreenMgr_Init(self, 0x15, 0);
-    at<uint32_t>(self, 0) = 0x0082905C;
-
-    uint32_t screen = Call(kAlloc, {0x44});
-    if (screen != 0) {
-        MenuInit(screen, self, 0);
-        SetXmm0(0.0f);
-        at<uint8_t>(screen, 0x2A) |= 0x40;
-        at<uint32_t>(screen, 0) = 0x008297F0;
-        at<uint8_t>(screen, 0x33) = 0;
-        at<float>(screen, 0x38) = 0.0f;
-        at<uint8_t>(screen, 0x3C) = 0;
-        Zero32(screen, {0x40, 0x34});
-    }
-    AddScreen(self, screen);
-    AddScreen(self, NewScreen(self, 0x4C, [](uint32_t s, uint32_t o) { return MainMenu_Construct(s, o, 0x00829B80); }));
-    AddScreen(self, NewScreen(self, 0x4C, [](uint32_t s, uint32_t o) { return MainMenu_Construct(s, o, 0x00829410); }));
-
-    screen = Call(kAlloc, {0x40});
-    if (screen != 0) {
-        MenuInit(screen, self, 3);
-        at<uint8_t>(screen, 0x2A) |= 0x80;
-        at<uint32_t>(screen, 0) = 0x00829348;
-        at<uint8_t>(screen, 0x33) = 7;
-        Zero32(screen, {0x34, 0x38, 0x3C});
-    }
-    AddScreen(self, screen);
-    AddScreen(self, NewScreen(self, 0x8C, GameplayMenu_Construct));
-    AddScreen(self, NewScreen(self, 0xD8, ControllerConfigMenu_Construct));
-    AddScreen(self, NewScreen(self, 0x5C, ScreenMenu_Construct));
-    AddScreen(self, NewScreenAt(self, 0x44, 0x00330F80));  // SoundMenu_Construct
-    AddScreen(self, NewScreen(self, 0x108, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusMaterials); }));
-    AddScreen(self, NewScreen(self, 0xF4, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusCharacters); }));
-    AddScreen(self, NewScreen(self, 0x194, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusWeapons); }));
-    AddScreen(self, NewScreen(self, 0x1D4, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusVehicles); }));
-    AddScreen(self, NewScreen(self, 0x20C, [](uint32_t s, uint32_t o) { return BonusMenu_Construct(s, o, kBonusConcepts); }));
-
-    screen = Call(kAlloc, {0x54});
-    if (screen != 0) {
-        at<uint32_t>(screen, 0) = 0x00828C50;
-        at<uint8_t>(screen, 0x33) = 0;
-        Zero32(screen, {0x34, 0x38});
-        at<uint32_t>(screen, 0x48) = 0xFFFFFFFF;
-        at<uint32_t>(screen, 0x50) = 1;
-    }
-    AddScreen(self, screen);
-    AddScreen(self, NewScreen(self, 0x1B4, CreateProfileMenu_Construct));
-    AddScreen(self, NewScreen(self, 0x9C, ProfileMenu_Construct));
-    AddScreen(self, NewScreenAt(self, 0x44, 0x003308A0));
-    AddScreen(self, NewScreen(self, 0x1B8, ChapterMenu_Construct));
-    AddScreen(self, NewScreen(self, 0xDC, SpecialMaterialsMenu_Construct));
-    AddScreen(self, NewScreen(self, 0x148, SpecialConceptMenu_Construct));
-    AddScreen(self, NewScreen(self, 0x4C, [](uint32_t s, uint32_t o) { return LiveMenu_Construct(s, o, 0x0083C7E0, 5, true); }));
-
-    const uint32_t left = self + 0x20, right = self + 0x84;
-    Call(kQuadInit, {left});
-    Call(kQuadInit, {right});
-    Call(kQuadRect, {left, 0, 0, 0x44200000, 0x43A00000});
-    Call(kQuadRect, {right, 0, 0x43A00000, 0x44200000, 0x43F00000});
-    at<uint8_t>(self, 0xE8) = 0;
-    at<uint8_t>(self, 0xF5) = 1;
-    at<uint8_t>(self, 0xF4) = 0;
-    Zero32(self, {0xF0, 0xEC, 0x1C});
-    at<uint32_t>(self, 0x0C) = 0xFFFFFFFF;
-    Method(self, 0x18);
-    for (int32_t i = 0; i < at<int32_t>(self, 0x14); i++) Method(at<uint32_t>(at<uint32_t>(self, 4), uint32_t(i) * 4), 0x1C);
-    Call(kQuadDepth, {left, 0x43960000});
-    Call(kQuadDepth, {right, 0x43960000});
-    return self;
-}
 }  // namespace
 
 #define MENU_CTOR(addr, call)                 \
@@ -1999,8 +1923,20 @@ uint32_t LiveChannel(uint32_t handle) {
 }
 }  // namespace
 
+// a panel's elements deleted: its pictures (a vector at +0, count +8) and texts (a vector at +0xc, count +0x14), each
+// vector then cut to 0; the panel in eax; eax the last resize's
+uint32_t Panel_FreeElements(uint32_t panel) {
+    for (int32_t i = 0; i < at<int32_t>(panel, 8); i++)
+        if (const uint32_t picture = at<uint32_t>(at<uint32_t>(panel, 0), uint32_t(i) * 4)) Delete(picture);
+    CallRegs(kPtrVectorResize, {{&X86Context::esi, panel}, {&X86Context::ebx, 0}}, {});
+    for (int32_t i = 0; i < at<int32_t>(panel, 0x14); i++)
+        if (const uint32_t text = at<uint32_t>(at<uint32_t>(panel, 0xC), uint32_t(i) * 4)) Delete(text);
+    return CallRegs(kPtrVectorResize, {{&X86Context::esi, panel + 0xC}, {&X86Context::ebx, 0}}, {});
+}
+
 // a panel's elements deleted and both vectors' storage freed (+0xc, then +0); eax the last free's, or 0
 uint32_t Panel_Clear(uint32_t panel) {
+    Panel_FreeElements(panel);
     uint32_t eax = at<uint32_t>(panel, 0xC);
     if (eax) {
         Call(kAlignedFree, {eax});
@@ -2015,6 +1951,7 @@ uint32_t Panel_Clear(uint32_t panel) {
 }
 // a menu's panel (when it has one) cleared and freed, as the menus' destructors do it inline
 uint32_t Panel_Delete(uint32_t panel) {
+    Panel_Clear(panel);
     return Call(kFree, {panel});
 }
 

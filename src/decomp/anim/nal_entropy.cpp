@@ -245,14 +245,6 @@ NAL_ENTROPY_RAW(00092C20, 11, 8)   // NAL_EntropyMode3A
 NAL_ENTROPY_RAW(00092D40, 16, 8)   // NAL_EntropyMode3B
 NAL_ENTROPY_RAW(00092E60, 24, 8)   // NAL_EntropyMode3C
 
-DECOMP_FUNC(00092280) {  // NAL_EntropyMode32: two bits c != 0 c - 2; else five more bits, -17..-2 / +2..+17
-    ctx.eax = decomp::NAL_EntropyPrefixMode(ctx.esp, 7, 0x10, true, [](uint32_t b) -> decomp::Code {
-        if ((b & 3) != 0) return {int32_t(b & 3) - 2, 0, 2};
-        const int32_t t = int32_t(b) >> 2;
-        return {(t & 0x10) ? t - 14 : t - 17, 0, 7};
-    });
-    decomp::ReturnCdecl(ctx);
-}
 DECOMP_FUNC(00092660) {  // NAL_EntropyMode35: three bits c >= 3 c - 5; c = 2 then -3/+3; else five more bits, -35..-4 / +4..+35
     ctx.eax = decomp::NAL_EntropyPrefixMode(ctx.esp, 8, 0x10, false, [](uint32_t b) -> decomp::Code {
         const int32_t c = int32_t(b & 7);
