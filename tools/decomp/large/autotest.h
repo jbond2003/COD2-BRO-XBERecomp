@@ -38,6 +38,8 @@
 #include <string>
 #include <vector>
 
+#include <fcntl.h>
+
 #include "dtest.h"
 
 namespace dispatch {
@@ -1051,23 +1053,74 @@ inline void Privatize() {
 // checker from the other, reached the second run changed. The child's copy is made from the contiguous view (both
 // views are equal at the fork: only children write) and mapped shared at both views, so the checker's put-back of a
 // page restores what either view reads, for both runs
+struct Physical {
+    int fd = -1;
+    uint8_t* shared = nullptr;    // the copy, as the parent sees it
+    uint8_t* touched = nullptr;   // a byte a page: the last child had it mapped; [pages]: 1 when the child got as far as saying so
+};
+constexpr size_t kPhysicalPages = mem::kPhysicalSize / mem::kPage;
+inline Physical& Phys() {
+    static Physical p;
+    return p;
+}
+// before a compare child starts: the shared copy holds the parent's bytes. It is made once a function; after that the pages the last
+// child touched are compared and put back, or every page when it ended early (a new copy of the 128 MB for each case took most
+// of the time)
+inline void FreshPhysical() {
+    const uint8_t* p = mem::Base() + mem::kContiguousBase;
+    Physical& m = Phys();
+    if (m.fd < 0) {
+        m.fd = memfd_create("at_physical", 0);
+        if (m.fd < 0 || ftruncate(m.fd, mem::kPhysicalSize) != 0) {
+            std::fprintf(stderr, "DAUTO physical memory not remirrored\n");
+            _exit(kOther);
+        }
+        for (size_t o = 0; o < mem::kPhysicalSize;) {
+            const ssize_t n = pwrite(m.fd, p + o, mem::kPhysicalSize - o, off_t(o));
+            if (n <= 0) _exit(kOther);
+            o += size_t(n);
+        }
+        void* a = mmap(nullptr, mem::kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED, m.fd, 0);
+        void* b = mmap(nullptr, kPhysicalPages + 1, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+        if (a == MAP_FAILED || b == MAP_FAILED) _exit(kOther);
+        m.shared = static_cast<uint8_t*>(a), m.touched = static_cast<uint8_t*>(b);
+        return;
+    }
+    const bool all = !m.touched[kPhysicalPages];
+    for (size_t i = 0, o = 0; i < kPhysicalPages; i++, o += mem::kPage)
+        if ((all || m.touched[i]) && std::memcmp(m.shared + o, p + o, mem::kPage) != 0) std::memcpy(m.shared + o, p + o, mem::kPage);
+    std::memset(m.touched, 0, kPhysicalPages + 1);
+}
+// after the last case: true when every page holds the parent's bytes once more, so no case saw what an earlier one left
+inline bool PhysicalClean() {
+    if (Phys().fd < 0) return true;
+    FreshPhysical();
+    return std::memcmp(Phys().shared, mem::Base() + mem::kContiguousBase, mem::kPhysicalSize) == 0;
+}
 inline void Remirror() {
     uint8_t* p = mem::Base() + mem::kContiguousBase;
     uint8_t* w = mem::Base() + mem::kWriteCombineBase;
-    const int fd = memfd_create("at_physical", 0);
-    if (fd < 0 || ftruncate(fd, mem::kPhysicalSize) != 0) {
-        std::fprintf(stderr, "DAUTO physical memory not remirrored\n");
-        _exit(kOther);
-    }
-    for (size_t o = 0; o < mem::kPhysicalSize;) {
-        const ssize_t n = pwrite(fd, p + o, mem::kPhysicalSize - o, off_t(o));
-        if (n <= 0) _exit(kOther);
-        o += size_t(n);
-    }
+    const int fd = Phys().fd;
     if (mmap(p, mem::kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED ||
         mmap(w, mem::kPhysicalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED)
         _exit(kOther);
-    close(fd);
+}
+// at the end of a compare child: the pages of either view it had mapped (read or written) since Remirror; bits 63 and 62: present, or moved away
+inline void Touched() {
+    const int fd = open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return;
+    static uint64_t e[kPhysicalPages];
+    for (uint32_t view : {mem::kContiguousBase, mem::kWriteCombineBase}) {
+        const uint64_t at = uint64_t(uintptr_t(mem::Base() + view)) / 4096 * 8;
+        size_t got = 0;
+        while (got < sizeof e) {
+            const ssize_t n = pread(fd, reinterpret_cast<uint8_t*>(e) + got, sizeof e - got, off_t(at + got));
+            if (n <= 0) return;
+            got += size_t(n);
+        }
+        for (size_t i = 0; i < kPhysicalPages; i++) if (e[i] >> 62) Phys().touched[i] = 1;
+    }
+    Phys().touched[kPhysicalPages] = 1;
 }
 
 // a fork copies the page table of anonymous memory, not that of a private file mapping no one wrote to: the big ones
@@ -1124,6 +1177,7 @@ inline void Compare(const Fn& f, const std::vector<Input>& cases, const X86Conte
         ClearShared(f.ndirs, false);
         std::memset(g_sh->stats, 0, sizeof g_sh->stats);
         std::fflush(stderr);
+        FreshPhysical();
         const pid_t pid = fork();
         if (pid == 0) {
             signal(SIGALRM, SIG_DFL);
@@ -1144,6 +1198,7 @@ inline void Compare(const Fn& f, const std::vector<Input>& cases, const X86Conte
             for (uint32_t p = dt::g_scratch + 8; p + 100 <= dt::R32(dt::g_scratch) && n < uint32_t(kMaxRet); p += 100)
                 g_sh->ret_eax[n++] = dt::R32(p);
             g_sh->ncall = n;
+            Touched();
             g_sh->done = 1;
             std::fflush(stderr);
             _exit(0);
@@ -1162,6 +1217,10 @@ inline void Compare(const Fn& f, const std::vector<Input>& cases, const X86Conte
             std::fprintf(stderr, "DAUTO %08X case %zu: %s(stand-in calls of the decomp:%s)\n", f.addr, k,
                          Text(cases[k]).c_str(), calls.c_str());
         }
+    }
+    if (!PhysicalClean()) {
+        crashed++;
+        std::fprintf(stderr, "DAUTO %08X crashed: a case may have seen what an earlier one left in physical memory\n", f.addr);
     }
 }
 
