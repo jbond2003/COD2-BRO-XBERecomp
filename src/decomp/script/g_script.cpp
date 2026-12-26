@@ -21350,27 +21350,6 @@ namespace decomp {
 namespace {
 using namespace regs;
 
-// st(i) of the x87 stack
-inline double& ST_a1_r32(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
-// fstp dword [a]: st0 stored as a float and popped
-inline void FstpF_a1_r32(X86Context& c, uint32_t a) {
-    kernel::G<float>(a) = float(ST_a1_r32(c, 0));
-    x87_pop(c);
-}
-// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
-// bit 1 is always set, sf and af clear)
-inline uint32_t LahfOf_a1_r32(double a, double b) {
-    const bool un = a != a || b != b;
-    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
-}
-// the parity flag: set when the low byte of a result has an even number of bits set
-inline bool EvenParity_a1_r32(uint32_t v) {
-    v &= 0xFF;
-    v ^= v >> 4;
-    v ^= v >> 2;
-    v ^= v >> 1;
-    return !(v & 1);
-}
 }  // namespace
 
 // Mission_CallPickTeamParams2 (00141840): forwards its arguments to Mission_PickTeamParams2 (0x1372B0) with the undefined float
@@ -22860,27 +22839,6 @@ namespace decomp {
 namespace {
 using namespace regs;
 
-// st(i) of the x87 stack
-inline double& ST_a1_r33(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
-// fstp dword [a]: st0 stored as a float and popped
-inline void FstpF_a1_r33(X86Context& c, uint32_t a) {
-    kernel::G<float>(a) = float(ST_a1_r33(c, 0));
-    x87_pop(c);
-}
-// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
-// bit 1 is always set, sf and af clear)
-inline uint32_t LahfOf_a1_r33(double a, double b) {
-    const bool un = a != a || b != b;
-    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
-}
-// the parity flag: set when the low byte of a result has an even number of bits set
-inline bool EvenParity_a1_r33(uint32_t v) {
-    v &= 0xFF;
-    v ^= v >> 4;
-    v ^= v >> 2;
-    v ^= v >> 1;
-    return !(v & 1);
-}
 }  // namespace
 
 // Mission_Call15C390_Level (00160010): calls 0x15C390 with the argument and the level value 0x922E88
@@ -96189,21 +96147,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-
-// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
-// bit 1 is always set, sf and af clear)
-inline uint32_t LahfOf_a2_r12(double a, double b) {
-    const bool un = a != a || b != b;
-    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
-}
-// the parity flag: set when the low byte of a result has an even number of bits set
-inline bool EvenParity_a2_r12(uint32_t v) {
-    v &= 0xFF;
-    v ^= v >> 4;
-    v ^= v >> 2;
-    v ^= v >> 1;
-    return !(v & 1);
-}
 
 // BroScr_WaitTillNotifyCount (00121AC0): (count): waits for the level notify 0x92B8C65F the given number of times (Scr_WaitTill)
 void BroScr_WaitTillNotifyCount(X86Context& c) {

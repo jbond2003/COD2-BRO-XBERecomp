@@ -20292,14 +20292,6 @@ namespace {
 
 using namespace decomp::regs;
 
-// st(i) of the x87 stack
-inline double& ST_a2_r12(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
-// fstp dword [a]: st0 stored as a float and popped
-inline void FstpF_a2_r12(X86Context& c, uint32_t a) {
-    kernel::G<float>(a) = float(ST_a2_r12(c, 0));
-    x87_pop(c);
-}
-
 // PhysJoint_BuildConstraintFrames (000B7F10): builds a joint's constraint frames: the body axes rotated into world space (PhysBody_RotateVector, 0xB73D0) and the rotation between them (Mat34_RotationBetweenVectors, 0xB9180)
 void PhysJoint_BuildConstraintFrames(X86Context& c) {
     uint32_t ua = 0, ub = 0;

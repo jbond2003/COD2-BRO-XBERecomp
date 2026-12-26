@@ -4566,8 +4566,6 @@ constexpr uint32_t kLocMissing = 0x008379B4;    // what an entry with no text gi
 
 // the name in esi
 namespace decomp::exact {
-}  // namespace decomp::exact
-namespace decomp::exact {
 static void Loc_GetString(X86Context& c) {
     uint32_t ua = 0;
     ua = c.esi;
@@ -11227,21 +11225,6 @@ namespace decomp {
 namespace {
 
 using namespace decomp::regs;
-
-// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
-// bit 1 is always set, sf and af clear)
-inline uint32_t LahfOf_a3_r12(double a, double b) {
-    const bool un = a != a || b != b;
-    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
-}
-// the parity flag: set when the low byte of a result has an even number of bits set
-inline bool EvenParity_a3_r12(uint32_t v) {
-    v &= 0xFF;
-    v ^= v >> 4;
-    v ^= v >> 2;
-    v ^= v >> 1;
-    return !(v & 1);
-}
 
 // Com_GetRealEvent (00299890): the next event (into ebx) from the journal file (com_journal 2) or the system
 // (Sys_GetEvent, written to the journal when com_journal is 1); ebx returned (in: EBX)

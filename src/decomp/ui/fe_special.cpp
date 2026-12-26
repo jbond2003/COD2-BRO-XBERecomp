@@ -16,11 +16,6 @@ namespace decomp {
 namespace {
 constexpr uint32_t kAlloc16 = 0x00042C30;      // the same, 16-byte aligned (size)
 
-// a virtual method with this in ecx and no arguments; its answer in eax
-uint32_t Method(uint32_t self, uint32_t slot) {
-    return CallReg(&X86Context::ecx, self, at<uint32_t>(at<uint32_t>(self, 0), slot), {});
-}
-
 // zeros in count bytes at offsets of the object
 void Zero32(uint32_t self, std::initializer_list<uint32_t> offsets) {
     for (uint32_t o : offsets) at<uint32_t>(self, o) = 0;
@@ -119,16 +114,6 @@ constexpr uint32_t kNoMovie = 0x0095F916;       // the background movie off
 constexpr uint32_t kMovie = 0x0095F454;         // the background movie
 constexpr uint32_t kMovieQuad = 0x0095F458;     // the quad it is drawn on
 
-// a method of a UI object by its vtable slot (thiscall), the vtable in eax (or in edx, eax then as given)
-uint32_t Method_fe_draw(uint32_t object, uint32_t slot, std::initializer_list<uint32_t> args = {}) {
-    const uint32_t vtable = at<uint32_t>(object, 0);
-    return CallRegs(at<uint32_t>(vtable, slot), {{&X86Context::ecx, object}, {&X86Context::eax, vtable}}, args);
-}
-uint32_t MethodEdx(uint32_t object, uint32_t slot, uint32_t eax, std::initializer_list<uint32_t> args = {}) {
-    const uint32_t vtable = at<uint32_t>(object, 0);
-    return CallRegs(at<uint32_t>(vtable, slot), {{&X86Context::ecx, object}, {&X86Context::eax, eax}, {&X86Context::edx, vtable}}, args);
-}
-
 // the game's stack depth for the calls made in a scope (the registers its code pushed)
 struct Depth {
     uint32_t entry;
@@ -140,11 +125,6 @@ uint32_t UIMenu_Draw(uint32_t menu, uint32_t eax);
 uint32_t Panel_Draw(uint32_t panel);
 namespace {
 
-// Panel_Draw and UIMenu_Draw as the game's code calls them (a call: its return address below the caller's esp)
-uint32_t CallPanelDraw(uint32_t panel) {
-    Depth ret(4);
-    return Panel_Draw(panel);
-}
 }  // namespace
 uint32_t DrawMovieFrame(uint32_t eax);
 uint32_t LiveMenu_Draw(uint32_t menu, uint32_t eax);

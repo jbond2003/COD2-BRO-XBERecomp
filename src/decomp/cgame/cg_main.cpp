@@ -62,14 +62,6 @@ constexpr uint32_t kError = 0x00277630;               // CG_Error(format, ...)
 constexpr uint32_t kEntityEvent = 0x00289790;         // CG_EntityEvent(eax event, ecx cent, ebx 1 for the player's)
 constexpr uint32_t kEntityPreEvent = 0x0028A5E0;      // CG_EntityPreEvent(eax event, ecx cent)
 
-// how far to start in the queue: from the handled count, not past the sequence and at most 4 back
-int32_t EventStart(uint32_t cent, uint32_t handled) {
-    const int32_t sequence = at<int32_t>(cent, 0xB0);
-    if (Wrap(uint32_t(sequence) - at<uint32_t>(cent, handled)) < 0) at<int32_t>(cent, handled) = 0;
-    if (Wrap(uint32_t(sequence) - at<uint32_t>(cent, handled)) > 4)
-        at<int32_t>(cent, handled) = Wrap(uint32_t(sequence) - 4);
-    return at<int32_t>(cent, handled);
-}
 }  // namespace
 void CG_CheckEvents(uint32_t cent, uint32_t edi);
 void CG_CheckEntityPreEvents(uint32_t cent, uint32_t ebx, uint32_t edi);
@@ -185,15 +177,6 @@ struct StackDepth {
     explicit StackDepth(uint32_t bytes) : saved(t_ctx->esp) { t_ctx->esp -= bytes; }
     ~StackDepth() { t_ctx->esp = saved; }
 };
-
-// the player's cent of a snapshot's player state (its client handle +0x8c), 0 when the handle is stale or out of range
-uint32_t SnapshotPlayerCent(uint32_t snap) {
-    const uint32_t handle = at<uint32_t>(snap, 0x8C);
-    const int32_t index = int32_t(handle & 0xFFF);
-    if (index >= 0x540) return 0;
-    if ((handle >> 12) != title_global<uint32_t>(kEntities + 4 + uint32_t(index) * 8)) return 0;
-    return title_global<uint32_t>(kEntities + uint32_t(index) * 8);
-}
 
 // the frame of a game function that aligns its stack (push ebp; mov ebp, esp; and esp, ~15; sub esp, locals; then
 // pushes): the pushed registers written where the game has them, esp at the frame's bottom for the calls made from
@@ -4721,8 +4704,6 @@ DECOMP_FUNC(0027AD70) { decomp::exact::CG_ParseConfigStringFloat9(ctx); }
 
 // the index in eax
 namespace decomp::exact {
-}  // namespace decomp::exact
-namespace decomp::exact {
 static void CG_PrecacheConfigStringAsset(X86Context& c) {
     if (int32_t(c.eax) < 0) goto loc_0027AD5B;  // 0027AD42 jl 0x0027AD5B
     if (int32_t(c.eax) >= int32_t(0x400u)) goto loc_0027AD5B;  // 0027AD49 jnl 0x0027AD5B
@@ -6104,16 +6085,6 @@ constexpr uint32_t kCrtSqrt = 0x0033ACF4;  // the C library's __CIsqrt: its argu
 constexpr uint32_t kSinCos = 0x000110F0;       // SinCos(eax sin, ecx cos, radians)
 constexpr uint32_t kAngleVectors = 0x002A2AF0;  // AngleVectors(angles, forward, edi right, esi up)
 
-// the same for a value on the x87 stack (at the game's precision), the answer as the game's code has it there
-double CrtSqrtX87(double x) {
-    X86Context& ctx = *t_ctx;
-    x87_push(ctx, x);
-    Call(kCrtSqrt, {});
-    const double result = X87_ST(0);
-    x87_pop(ctx);
-    return result;
-}
-
 // a sound handle's object (the sound table 0x00962860: 0x200 slots of {object, serial}); 0 when it is not live
 uint32_t SoundObject(uint32_t handle) {
     const uint32_t slot = handle & 0xFFF;
@@ -6121,59 +6092,6 @@ uint32_t SoundObject(uint32_t handle) {
     return title_global<uint32_t>(0x00962860 + slot * 8);
 }
 
-// atan(x) for x from 0 to 1 as the game's inlined atan2 takes it: a series below 0.5, else from asin of
-// sqrt((1 - x) / 2), through the C library's square root; quarter: whether to take it from pi/2
-float AtanSeries(float x, bool quarter) {
-    if (g(0x0083EB24) > x) {
-        const float x2 = x * x;
-        const float x3 = x2 * x;
-        const float t0 = x3 * g(0x0083EE9C);
-        const float x5 = x3 * x2;
-        const float t1 = x5 * g(0x0083EE98);
-        const float x7 = x5 * x2;
-        const float t2 = x7 * g(0x0083EE94);
-        float r = t1 + t2;
-        r = t0 + r;
-        r = r + x;
-        return quarter ? g(0x0083ED0C) - r : r;
-    }
-    float h = float(X87(X87(double(g(0x0083EB20)) - double(x)) * double(g(0x0083EB24))));
-    h = std::fabs(h);
-    const float z = float(CrtSqrtX87(double(h)));
-    const float z2 = z * z;
-    const float z3 = z2 * z;
-    const float twice = z * g(0x0083EBA8);
-    const float t0 = z3 * g(0x0083EE90);
-    const float z5 = z3 * z2;
-    const float t1 = z5 * g(0x0083ED2C);
-    const float z7 = z5 * z2;
-    float r = z7 * g(0x0083EE8C);
-    r = r - t1;
-    r = r - t0;
-    r = r - twice;
-    r = r + g(0x0083EE88);
-    return quarter ? g(0x0083ED0C) - r : r;
-}
-
-// atan2(y, x) in the game's inlined series with the C library's square roots (CG_OffsetViewForward,
-// CG_OffsetThirdPersonView): 0 when |x| + |y| is 0
-float Atan2Crt(float y, float x) {
-    const float across = std::fabs(x);
-    const float up = std::fabs(y);
-    if (title_global<double>(0x0083ED20) == X87(double(across) + double(up))) return 0.0f;
-    const double xx = X87(double(x) * double(x));
-    const double yy = X87(double(y) * double(y));
-    const float r = float(CrtSqrtX87(X87(xx + yy)));
-    const float inverse = float(X87(double(g(0x0083EB20)) / double(r)));
-    float angle;
-    if (up > across)
-        angle = AtanSeries(inverse * across, true);
-    else
-        angle = AtanSeries(inverse * up, false);
-    if (0.0f > x) angle = g(0x0083ED00) - angle;
-    if (0.0f > y) angle = 0.0f - angle;
-    return angle;
-}
 }  // namespace
 void CG_OffsetThirdPersonView();;
 
@@ -8388,8 +8306,6 @@ DECOMP_FUNC(0027C170) { decomp::exact::CG_WeaponSlot_f(ctx); }
 
 // forward in eax, need_ammo in ebx; eax 1 when a weapon was selected
 namespace decomp::exact {
-}  // namespace decomp::exact
-namespace decomp::exact {
 static void CG_CycleWeaponSlot(X86Context& c) {
     uint32_t ua = 0;
     ua = c.eax;
@@ -8501,8 +8417,6 @@ DECOMP_FUNC(00301D30) {
 }
 
 // forward in eax; need ammo on the stack
-namespace decomp::exact {
-}  // namespace decomp::exact
 namespace decomp::exact {
 static void CG_CycleOwnedWeapon(X86Context& c) {
     uint32_t ua = 0;

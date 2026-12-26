@@ -99,11 +99,6 @@ namespace {
 constexpr uint32_t kFree = 0x000428D0;      // the game's operator delete (cdecl)
 constexpr uint32_t kBaseDtor = 0x0028D7D0;  // the base class destructor (ecx this)
 
-// the end of a deleting destructor: frees this when bit 0 of flags is set; this in eax
-uint32_t DeleteIf(uint32_t self, uint32_t flags) {
-    if (flags & 1) Call(kFree, {self});
-    return self;
-}
 }  // namespace
 uint32_t AnimScriptNode_DeletingDtor(uint32_t self, uint32_t vtable, uint32_t flags);
 
@@ -11354,13 +11349,6 @@ namespace decomp {
 namespace {
 using namespace regs;
 
-// st(i) of the x87 stack
-inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
-// fstp dword [a]: st0 stored as a float and popped
-inline void FstpF(X86Context& c, uint32_t a) {
-    kernel::G<float>(a) = float(ST(c, 0));
-    x87_pop(c);
-}
 // lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
 // bit 1 is always set, sf and af clear)
 inline uint32_t LahfOf_a1_r30(double a, double b) {
@@ -16585,27 +16573,6 @@ namespace decomp {
 namespace {
 using namespace regs;
 
-// st(i) of the x87 stack
-inline double& ST_a1_r31(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
-// fstp dword [a]: st0 stored as a float and popped
-inline void FstpF_a1_r31(X86Context& c, uint32_t a) {
-    kernel::G<float>(a) = float(ST_a1_r31(c, 0));
-    x87_pop(c);
-}
-// lahf after ucomiss a, b (or fucomip with st0 a, st(i) b): ah from the compare's flags (zf 0x40, pf 4, cf 1;
-// bit 1 is always set, sf and af clear)
-inline uint32_t LahfOf_a1_r31(double a, double b) {
-    const bool un = a != a || b != b;
-    return ((un || a == b) ? 0x40u : 0u) | (un ? 0x4u : 0u) | 0x2u | ((un || a < b) ? 0x1u : 0u);
-}
-// the parity flag: set when the low byte of a result has an even number of bits set
-inline bool EvenParity_a1_r31(uint32_t v) {
-    v &= 0xFF;
-    v ^= v >> 4;
-    v ^= v >> 2;
-    v ^= v >> 1;
-    return !(v & 1);
-}
 }  // namespace
 
 // ScrField_Default_EF6522F9 (0012E160): adds key 0xEF6522F9 to the entity's script table (0x11DB20; the level table 0x922E94 when it has none) with the undefined handle when missing

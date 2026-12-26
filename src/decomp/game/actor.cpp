@@ -2884,8 +2884,6 @@ DECOMP_FUNC(001FA680) { decomp::exact::Actor_ForgetEnemyLastKnownTime(ctx); }
 
 // the actor in ecx, the next state in edx
 namespace decomp::exact {
-}  // namespace decomp::exact
-namespace decomp::exact {
 static void Actor_AnimScripted_Finish(X86Context& c) {
     uint32_t ua = 0, ub = 0;
     ua = c.edx; ub = 0xAu;

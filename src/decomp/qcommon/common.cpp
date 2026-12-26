@@ -7571,8 +7571,6 @@ DECOMP_FUNC(002A9460) {
 }
 
 namespace decomp::exact {
-}  // namespace decomp::exact
-namespace decomp::exact {
 static void Cmd_Wait_f(X86Context& c) {
     if (R32(0x934248u) == 0x2u) {  // 002AAC47 jnz 0x002AAC5D
         c.eax = R32(0x92DF94u);  // 002AAC49 mov eax, [0x0092DF94]
@@ -8397,8 +8395,6 @@ struct Saved {
     ~Saved() { c.ebx = ebx, c.esi = esi, c.edi = edi, c.ebp = ebp; }
 };
 
-// cmd_argv(i) as the game inlines it: "" past the arguments
-uint32_t Argv_qcommon_cvar(uint32_t i) { return i < R(kArgc) ? R(kArgv + i * 4) : kEmpty_qcommon_cvar; }
 }  // namespace
 
 // CopyString: a text (ebx) copied into a zeroed zone block of its length; the copy in eax

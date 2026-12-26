@@ -688,28 +688,6 @@ constexpr uint32_t kHeapFreeBlock = 0x00043260;
 
 uint32_t& CurrentHeap() { return title_global<uint32_t>(kCurrentHeap); }
 
-// the default heap when it is set up, else 0 (the game's neg, sbb, and)
-uint32_t DefaultHeap() { return title_global<uint32_t>(kDefaultInUse) != 0 ? kHeaps : 0; }
-
-// a block's size from the word before it (its low two bits are flags)
-uint32_t BlockSize(uint32_t block) { return at<uint32_t>(block, uint32_t(-4)) & ~3u; }
-
-// a jump to fn at the game's esp (esp0, where the return address is): fn gets the overridden function's own
-// arguments in place, as the game's tail jump gives them (and may change them there); callee-saved registers kept
-uint32_t TailJump(uint32_t fn, uint32_t esp0) {
-    X86Context& c = *t_ctx;
-    const uint32_t saved[4] = {c.ebx, c.esi, c.edi, c.ebp};
-    const uint32_t ret = kernel::R32(esp0);  // the caller's return address, kept
-    c.esp = esp0;
-    kernel::W32(c.esp, 0xFFFFFFF0u);  // calls return through the host stack
-    {
-        X86GuestFp guest_fp(c);
-        x86_icall(c, kernel::g_base, fn);
-    }
-    c.ebx = saved[0], c.esi = saved[1], c.edi = saved[2], c.ebp = saved[3], c.esp = esp0;
-    kernel::W32(esp0, ret);
-    return c.eax;
-}
 }  // namespace
 uint32_t Heap_Free(uint32_t block, uint32_t tail_esp = 0);
 void Heap_FreeIn(uint32_t heap, uint32_t block);

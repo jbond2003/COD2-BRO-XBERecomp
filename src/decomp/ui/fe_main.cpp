@@ -656,10 +656,6 @@ namespace decomp {
 namespace {
 constexpr uint32_t kAlloc16 = 0x00042C30;      // the same, 16-byte aligned (size)
 
-// a virtual method with this in ecx and no arguments; its answer in eax
-uint32_t Method(uint32_t self, uint32_t slot) {
-    return CallReg(&X86Context::ecx, self, at<uint32_t>(at<uint32_t>(self, 0), slot), {});
-}
 }  // namespace
 uint32_t UIMenu_Init(uint32_t self, int32_t count, uint32_t owner, uint32_t width, uint32_t height, uint16_t word,
                      uint32_t flags);
@@ -7219,15 +7215,6 @@ namespace decomp {
 namespace {
 constexpr uint32_t kStopChannel = 0x002C3400;      // S_StopChannel (edi the channel)
 
-// an object's deleting destructor (vtable slot 0) with flags 1: destroyed and freed
-uint32_t Delete(uint32_t object) { return VCall(object, 0, {1}); }
-
-// the sound table's channel of a handle (0x962860: {channel, generation} per slot), 0 when the handle is stale
-uint32_t LiveChannel(uint32_t handle) {
-    const uint32_t slot = handle & 0xFFF;
-    if (slot >= 0x200 || (handle >> 12) != title_global<uint32_t>(0x00962864 + slot * 8)) return 0;
-    return title_global<uint32_t>(0x00962860 + slot * 8);
-}
 }  // namespace
 uint32_t UIMenu_FreeItems(uint32_t menu);
 }  // namespace

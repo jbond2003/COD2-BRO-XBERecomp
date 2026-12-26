@@ -17,11 +17,6 @@ namespace decomp {
 namespace {
 constexpr uint32_t kAlloc16 = 0x00042C30;      // the same, 16-byte aligned (size)
 
-// a virtual method with this in ecx and no arguments; its answer in eax
-uint32_t Method(uint32_t self, uint32_t slot) {
-    return CallReg(&X86Context::ecx, self, at<uint32_t>(at<uint32_t>(self, 0), slot), {});
-}
-
 // zeros in count bytes at offsets of the object
 void Zero32(uint32_t self, std::initializer_list<uint32_t> offsets) {
     for (uint32_t o : offsets) at<uint32_t>(self, o) = 0;
@@ -330,12 +325,6 @@ struct Depth {
     ~Depth() { t_ctx->esp = entry; }
 };
 
-// an object's draw (+0x3c) when there is one
-void DrawIf(uint32_t object, bool edx) {
-    if (!object) return;
-    if (edx) MethodEdx(object, 0x3C, object);
-    else Method_fe_draw(object, 0x3C);
-}
 }  // namespace
 
 // a menu's items drawn (+0xc). All of them, those hidden (+0x24) skipped when flag bit 6 is set; with a scrolling

@@ -2167,8 +2167,6 @@ DECOMP_FUNC(0004BBC0) {  // cdChar_AddToList
     ctx.esp += 4 + 0xC;
 }
 namespace decomp::exact {
-}  // namespace decomp::exact
-namespace decomp::exact {
 static void Shader_AddOpaqueByClass(X86Context& c) {
     uint32_t ua = 0;
     if ((uint32_t(R8(0x901E8Du)) & 0x20u) != 0) goto loc_0004C370;  // 0004C307 jnz 0x0004C370
@@ -2205,8 +2203,6 @@ loc_0004C370:
 }
 }  // namespace decomp::exact
 DECOMP_FUNC(0004C300) { decomp::exact::Shader_AddOpaqueByClass(ctx); }
-namespace decomp::exact {
-}  // namespace decomp::exact
 namespace decomp::exact {
 static void Shader_AddOpaqueByClass_0004CA70(X86Context& c) {
     uint32_t ua = 0;
@@ -2245,8 +2241,6 @@ loc_0004CAE0:
 }  // namespace decomp::exact
 DECOMP_FUNC(0004CA70) { decomp::exact::Shader_AddOpaqueByClass_0004CA70(ctx); }
 namespace decomp::exact {
-}  // namespace decomp::exact
-namespace decomp::exact {
 static void Shader_AddOpaqueByClass_0004D4A0(X86Context& c) {
     uint32_t ua = 0;
     if ((uint32_t(R8(0x901E8Eu)) & 0x8u) != 0) goto loc_0004D510;  // 0004D4A7 jnz 0x0004D510
@@ -2283,8 +2277,6 @@ loc_0004D510:
 }
 }  // namespace decomp::exact
 DECOMP_FUNC(0004D4A0) { decomp::exact::Shader_AddOpaqueByClass_0004D4A0(ctx); }
-namespace decomp::exact {
-}  // namespace decomp::exact
 namespace decomp::exact {
 static void Shader_AddOpaqueByClass_0004DC20(X86Context& c) {
     uint32_t ua = 0;
@@ -2360,8 +2352,6 @@ loc_0004E380:
 }
 }  // namespace decomp::exact
 DECOMP_FUNC(0004E310) { decomp::exact::Shader_AddOpaqueByClass_0004E310(ctx); }
-namespace decomp::exact {
-}  // namespace decomp::exact
 namespace decomp::exact {
 static void Shader_AddOpaqueWater(X86Context& c) {
     uint32_t ua = 0;

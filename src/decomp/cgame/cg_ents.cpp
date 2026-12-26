@@ -2352,8 +2352,6 @@ DECOMP_FUNC(002887F0) {
 
 // the weapon in eax, the player's own in ecx, the cent in esi
 namespace decomp::exact {
-}  // namespace decomp::exact
-namespace decomp::exact {
 static void CG_PlayWeaponFireSound(X86Context& c) {
     uint32_t ua = 0;
     ua = c.ecx;

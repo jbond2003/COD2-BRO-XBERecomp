@@ -2387,13 +2387,6 @@ constexpr uint32_t kZMallocThunk = 0x00042C10;
 constexpr uint32_t kZFree = 0x000428D0;
 constexpr uint32_t kComMemset = 0x002971A0;
 
-// a block of size bytes from the zone heaps, cleared
-uint32_t ZMallocCleared(uint32_t size) {
-    const uint32_t block = CallScratch(kZMallocThunk, {}, {size});
-    CallScratch(kComMemset, {}, {block, 0, size});
-    return block;
-}
-
 }  // namespace
 }  // namespace
 

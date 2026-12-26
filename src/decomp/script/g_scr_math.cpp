@@ -31,16 +31,6 @@ void SinCos(float radians, uint32_t sine, uint32_t cosine) {
     CallRegs(kSinCos, {{&X86Context::eax, sine}, {&X86Context::ecx, cosine}}, {Bits(radians)});
 }
 
-// a square root through the game's C library, as the game's own code takes it
-double CrtSqrt(double x) {
-    X86Context& ctx = *t_ctx;
-    x87_push(ctx, x);
-    Call(kCrtSqrt, {});
-    const double result = X87_ST(0);
-    x87_pop(ctx);
-    return result;
-}
-
 // (x * x + y * y) + z * z on the x87
 double LengthSquared(uint32_t v) {
     const double x = at<float>(v, 0), y = at<float>(v, 4), z = at<float>(v, 8);
