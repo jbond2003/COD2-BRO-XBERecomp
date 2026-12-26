@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -116,7 +117,7 @@ loc_002E46B4:
     LoadSS(c, 1, R32(c.ebp + 0xCu));  // 002E46C0 movss xmm1, dword ptr [ebp+0x0C]
     LoadSS(c, 0, R32(c.ebp + 0x10u));  // 002E46C5 movss xmm0, dword ptr [ebp+0x10]
     if (c.xmm[1].f[0] > c.xmm[0].f[0]) {  // 002E46CD jbe 0x002E46DC
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB20u);  // 002E46CF addss xmm0, [0x0083EB20]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB20u));  // 002E46CF addss xmm0, [0x0083EB20]
         W32(c.ebp + 0x10u, c.xmm[0].u[0]);  // 002E46D7 movss [ebp+0x10], xmm0
     }
     c.ecx = R32(c.esi + 0x60u);  // 002E46DC mov ecx, [esi+0x60]

@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -448,10 +449,10 @@ loc_006DCD60:
     c.eax = R32(c.eax + 0x8u);  // 006DCDF3 mov eax, [eax+0x08]
     W32(c.esp + 0x4Cu, c.ecx);  // 006DCDF6 mov [esp+0x4C], ecx
     x87_push(c, double(F(c.esp + 0x4Cu)));  // 006DCDFA fld [esp+0x4C]
-    { uint32_t ea = (uint32_t)(c.esp + 0x30u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 006DCDFE fadd [esp+0x30]
+    { uint32_t ea = (uint32_t)(c.esp + 0x30u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 006DCDFE fadd [esp+0x30]
     W32(c.esp + 0x50u, c.edx);  // 006DCE02 mov [esp+0x50], edx
     LoadSS(c, 0, R32(c.esp + 0x50u));  // 006DCE06 movss xmm0, dword ptr [esp+0x50]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x34u);  // 006DCE0C addss xmm0, [esp+0x34]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x34u));  // 006DCE0C addss xmm0, [esp+0x34]
     W32(c.esp + 0x54u, c.eax);  // 006DCE12 mov [esp+0x54], eax
     FstpF(c, c.esp + 0x58u);  // 006DCE16 fstp [esp+0x58]
     LoadSS(c, 1, R32(c.esp + 0x54u));  // 006DCE1A movss xmm1, dword ptr [esp+0x54]
@@ -891,15 +892,15 @@ void BroLvl_mons1_WaitNotify_6E60F0(X86Context& c) {
     LoadSS(c, 1, R32(c.esp + 0x60u));  // 006E610C movss xmm1, dword ptr [esp+0x60]
     c.eax = c.eax + 1u;  // 006E6112 inc eax
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 006E6113 cvtsi2ss xmm0, eax
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 006E6117 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 006E6117 mulss xmm1, xmm0
     W32(c.esp, c.xmm[1].u[0]);  // 006E611B movss [esp], xmm1
     LoadSS(c, 1, R32(c.esp + 0x5Cu));  // 006E6120 movss xmm1, dword ptr [esp+0x5C]
     Push(c, c.esi);  // 006E6126 push esi
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 006E6127 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 006E6127 mulss xmm1, xmm0
     W32(c.esp + 0x8u, c.xmm[1].u[0]);  // 006E612B movss [esp+0x08], xmm1
     LoadSS(c, 1, R32(c.esp + 0x5Cu));  // 006E6131 movss xmm1, dword ptr [esp+0x5C]
     Push(c, c.edi);  // 006E6137 push edi
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 006E6138 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 006E6138 mulss xmm1, xmm0
     Push(c, 0x83AB88u);  // 006E613C push 0x83AB88
     c.ecx = c.esp + 0x70u;  // 006E6141 lea ecx, [esp+0x70]
     W32(c.esp + 0x14u, c.xmm[1].u[0]);  // 006E6145 movss [esp+0x14], xmm1
@@ -933,9 +934,9 @@ void BroLvl_mons1_WaitNotify_6E60F0(X86Context& c) {
     LoadSS(c, 0, R32(c.esp + 0x64u));  // 006E61AC movss xmm0, dword ptr [esp+0x64]
     LoadSS(c, 1, R32(c.esp + 0x60u));  // 006E61B2 movss xmm1, dword ptr [esp+0x60]
     LoadSS(c, 2, R32(c.esp + 0x18u));  // 006E61B8 movss xmm2, dword ptr [esp+0x18]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x10u);  // 006E61BE addss xmm0, [esp+0x10]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x14u);  // 006E61C4 addss xmm1, [esp+0x14]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x5Cu);  // 006E61CA addss xmm2, [esp+0x5C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x10u));  // 006E61BE addss xmm0, [esp+0x10]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x14u));  // 006E61C4 addss xmm1, [esp+0x14]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x5Cu));  // 006E61CA addss xmm2, [esp+0x5C]
     Push(c, 0x0u);  // 006E61D0 push 0x00
     Push(c, 0x0u);  // 006E61D2 push 0x00
     Push(c, 0x3F000000u);  // 006E61D4 push 0x3F000000

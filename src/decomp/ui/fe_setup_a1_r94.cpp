@@ -1,6 +1,7 @@
 // ui / fe_setup, agent 1 round 94: the bonus materials menu
 // Drafted by tools/decomp/draft.py from the game's listing (each line keeps the instruction it comes
 // from): the same registers, pushes, frames and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -231,28 +232,28 @@ loc_003276D2:
     c.edx = R32(c.edi);  // 003276FD mov edx, [edi]
     c.ecx = c.edi;  // 003276FF mov ecx, edi
     CallAt(c, R32(c.edx + 0xB0u), 0x00327707);  // 00327701 call [edx+0xB0]
-    { uint32_t ea = (uint32_t)(0x83EB90u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 00327707 fadd [0x0083EB90]
+    { uint32_t ea = (uint32_t)(0x83EB90u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00327707 fadd [0x0083EB90]
     CallAt(c, 0x001F0BF4, 0x00327712);  // 0032770D call 0x001F0BF4
     W32(c.esp + 0x8u, c.eax);  // 00327712 mov [esp+0x08], eax
     { uint32_t ea = (uint32_t)(c.esp + 0x8u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 00327716 fild [esp+0x08]
     W32(c.esi + 0xF8u, c.eax);  // 0032771A mov [esi+0xF8], eax
-    { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00327720 fmul [0x0083ECB0]
+    { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 00327720 fmul [0x0083ECB0]
     CallAt(c, 0x001F0BF4, 0x0032772B);  // 00327726 call 0x001F0BF4
     W32(c.esi + 0xFCu, c.eax);  // 0032772B mov [esi+0xFC], eax
     c.eax = R32(c.edi);  // 00327731 mov eax, [edi]
     c.ecx = c.edi;  // 00327733 mov ecx, edi
     CallAt(c, R32(c.eax + 0x9Cu), 0x0032773B);  // 00327735 call [eax+0x9C]
     { uint32_t ea = (uint32_t)(c.esi + 0xF8u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0032773B fild [esi+0xF8]
-    { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00327741 fmul [0x0083ECB0]
-    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, (d - s)); x87_pop(c); }  // 00327747 fsubp st1, st0
+    { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 00327741 fmul [0x0083ECB0]
+    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Sub(d, s)); x87_pop(c); }  // 00327747 fsubp st1, st0
     CallAt(c, 0x001F0BF4, 0x0032774E);  // 00327749 call 0x001F0BF4
     W32(c.esi + 0x100u, c.eax);  // 0032774E mov [esi+0x100], eax
     c.edx = R32(c.edi);  // 00327754 mov edx, [edi]
     c.ecx = c.edi;  // 00327756 mov ecx, edi
     CallAt(c, R32(c.edx + 0xA0u), 0x0032775E);  // 00327758 call [edx+0xA0]
     { uint32_t ea = (uint32_t)(c.esi + 0xFCu); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0032775E fild [esi+0xFC]
-    { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00327764 fmul [0x0083ECB0]
-    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, (d - s)); x87_pop(c); }  // 0032776A fsubp st1, st0
+    { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 00327764 fmul [0x0083ECB0]
+    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Sub(d, s)); x87_pop(c); }  // 0032776A fsubp st1, st0
     CallAt(c, 0x001F0BF4, 0x00327771);  // 0032776C call 0x001F0BF4
     W32(c.esi + 0x104u, c.eax);  // 00327771 mov [esi+0x104], eax
     c.eax = R32(c.edi);  // 00327777 mov eax, [edi]

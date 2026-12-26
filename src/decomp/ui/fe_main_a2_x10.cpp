@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -74,7 +75,7 @@ loc_00320642:
     c.ebp = uint32_t(int32_t(int16_t(uint32_t(R16(c.edi + c.edx * 4 + 0x2u)))));  // 00320645 movsx ebp, word ptr [edi+edx*4+0x02]
     c.edi = c.edi + c.edx * 4 + 0x2u;  // 0032064A lea edi, [edi+edx*4+0x02]
     c.xmm[1].f[0] = float(int32_t(c.ebp));  // 0032064E cvtsi2ss xmm1, ebp
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00320652 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00320652 mulss xmm1, xmm0
     c.ebp = uint32_t(sse_cvtt(c.xmm[1].f[0]));  // 00320656 cvttss2si ebp, xmm1
     W16(c.edi, uint16_t((c.ebp & 0xFFFF)));  // 0032065A mov word ptr [edi], bp
     c.edi = R32(c.eax + 0x1Cu);  // 0032065D mov edi, [eax+0x1C]

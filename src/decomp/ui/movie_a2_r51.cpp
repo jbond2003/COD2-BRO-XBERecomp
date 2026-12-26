@@ -4,6 +4,7 @@
 // keeps the instruction it comes from): the same registers, pushes and return addresses as the game.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -157,7 +158,7 @@ loc_000CBEC6:
     { x87_push(c, 0.301029995663981195214); }  // 000CBEC9 fldlg2
     { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 000CBECB fxch st1
     { double v = ST(c, 1) * std::log2(ST(c, 0)); x87_pop(c); ST(c, 0) = v; }  // 000CBECD fyl2x
-    { uint32_t ea = (uint32_t)(0x83ECC8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 000CBECF fmul [0x0083ECC8]
+    { uint32_t ea = (uint32_t)(0x83ECC8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 000CBECF fmul [0x0083ECC8]
     CallAt(c, 0x001F0BF4, 0x000CBEDA);  // 000CBED5 call 0x001F0BF4
     Push(c, c.eax);  // 000CBEDA push eax
     c.eax = R32(0x920850u);  // 000CBEDB mov eax, [0x00920850]

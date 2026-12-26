@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -120,8 +121,8 @@ loc_0046BCD0:
     CallAt(c, 0x0011E4F0, 0x0046BCF0);  // 0046BCEB call 0x0011E4F0
     c.eax = R32(0x921D04u);  // 0046BCF0 mov eax, [0x00921D04]
     c.xmm[0].f[0] = float(int32_t(R32(c.eax + 0x990u)));  // 0046BCF5 cvtsi2ss xmm0, [eax+0x990]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ECA0u);  // 0046BCFD mulss xmm0, [0x0083ECA0]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB20u);  // 0046BD05 addss xmm0, [0x0083EB20]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83ECA0u));  // 0046BCFD mulss xmm0, [0x0083ECA0]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB20u));  // 0046BD05 addss xmm0, [0x0083EB20]
     c.ecx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 0046BD0D cvttss2si ecx, xmm0
     W32(c.eax + 0x9CCu, c.ecx);  // 0046BD11 mov [eax+0x9CC], ecx
     c.ecx = R32(0x921D04u);  // 0046BD17 mov ecx, [0x00921D04]
@@ -236,7 +237,7 @@ void BroLvl_oran_EndOn_GetCvarInt_g_player_maxhealth(X86Context& c) {
     W32(c.esp + 0x20u, c.eax);  // 0046D190 mov [esp+0x20], eax
     LoadSS(c, 0, R32(c.esp + 0x20u));  // 0046D194 movss xmm0, dword ptr [esp+0x20]
     W32(c.esp + 0x1Cu, c.ecx);  // 0046D19A mov [esp+0x1C], ecx
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x1Cu);  // 0046D19E mulss xmm0, [esp+0x1C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x1Cu));  // 0046D19E mulss xmm0, [esp+0x1C]
     W32(c.esp + 0x1Cu, c.xmm[0].u[0]);  // 0046D1A4 movss [esp+0x1C], xmm0
     c.edi = R32(c.esp + 0x1Cu);  // 0046D1AA mov edi, [esp+0x1C]
     c.esp = c.esp + 0xCu;  // 0046D1AE add esp, 0x0C
@@ -258,12 +259,12 @@ loc_0046D1D7:
     if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 0046D1E6 jnp 0x0046D220
         W32(c.esp + 0x14u, c.edi);  // 0046D1E8 mov [esp+0x14], edi
         LoadSS(c, 0, R32(c.esp + 0x14u));  // 0046D1EC movss xmm0, dword ptr [esp+0x14]
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBF8u);  // 0046D1F2 mulss xmm0, [0x0083EBF8]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EBF8u));  // 0046D1F2 mulss xmm0, [0x0083EBF8]
         Push(c, c.esi);  // 0046D1FA push esi
         W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 0046D1FB movss [esp+0x0C], xmm0
         CallAt(c, R32(0x922B90u), 0x0046D207);  // 0046D201 call [0x00922B90]
         c.xmm[0].f[0] = float(int32_t(c.eax));  // 0046D207 cvtsi2ss xmm0, eax
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0xCu);  // 0046D20B addss xmm0, [esp+0x0C]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0xCu));  // 0046D20B addss xmm0, [esp+0x0C]
         c.edx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 0046D211 cvttss2si edx, xmm0
         Push(c, c.edx);  // 0046D215 push edx
         Push(c, c.esi);  // 0046D216 push esi

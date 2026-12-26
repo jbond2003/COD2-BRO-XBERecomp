@@ -2,6 +2,7 @@
 // dashboard's memory screen, drafted by tools/decomp/draft.py and reviewed line by line against the
 // game's listing (each line keeps the instruction it comes from): the same registers, pushes and return addresses as the
 // game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -28,7 +29,7 @@ loc_0032D8C0:
     c.ecx = R32(0x9600F4u);  // 0032D8C0 mov ecx, [0x009600F4]
     LoadSS(c, 2, R32(0x8D208Cu));  // 0032D8C6 movss xmm2, dword ptr [0x008D208C]
     c.eax = c.ecx;  // 0032D8CE mov eax, ecx
-    c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[0].f[0];  // 0032D8D0 addss xmm2, xmm0
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], c.xmm[0].f[0]);  // 0032D8D0 addss xmm2, xmm0
     c.xmm[0] = c.xmm[2];  // 0032D8D4 movaps xmm0, xmm2
     c.eax = c.eax & 0xFFFu;  // 0032D8D7 and eax, 0xFFF
     ua = c.eax; ub = 0x200u;
@@ -58,7 +59,7 @@ loc_0032D931:
     if (ua == ub) goto loc_0032D96F;  // 0032D948 jz 0x0032D96F
     LoadSS(c, 0, R32(c.esi + 0x1Cu));  // 0032D94A movss xmm0, dword ptr [esi+0x1C]
     Push(c, c.ecx);  // 0032D94F push ecx
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 0032D950 mulss xmm0, xmm1
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0032D950 mulss xmm0, xmm1
     W32(c.esp, c.xmm[0].u[0]);  // 0032D954 movss [esp], xmm0
     Push(c, 0x0u);  // 0032D959 push 0x00
     Push(c, c.eax);  // 0032D95B push eax

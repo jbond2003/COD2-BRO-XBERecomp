@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -581,8 +582,8 @@ loc_0031174B:
         c.eax = c.eax - c.edx;  // 00311767 sub eax, edx
         c.eax = c.eax + 0x3E8u;  // 00311769 add eax, 0x3E8
         c.xmm[0].f[0] = float(int32_t(c.eax));  // 0031176E cvtsi2ss xmm0, eax
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB4Cu);  // 00311772 mulss xmm0, [0x0083EB4C]
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBC0u);  // 0031177A mulss xmm0, [0x0083EBC0]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB4Cu));  // 00311772 mulss xmm0, [0x0083EB4C]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EBC0u));  // 0031177A mulss xmm0, [0x0083EBC0]
         Push(c, c.ecx);  // 00311782 push ecx
         W32(c.esp, c.xmm[0].u[0]);  // 00311783 movss [esp], xmm0
         CallAt(c, R32(c.edi + 0x78u), 0x0031178B);  // 00311788 call [edi+0x78]

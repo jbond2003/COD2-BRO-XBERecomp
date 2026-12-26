@@ -3,6 +3,7 @@
 // the game. How each was checked is in its row of the batch table.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -30,7 +31,7 @@ void FxEffect_StartParticles(X86Context& c) {
 loc_002A4EE7:
     LoadSS(c, 0, R32(0x8FEF64u));  // 002A4EE7 movss xmm0, dword ptr [0x008FEF64]
     c.xmm[1] = c.xmm[0];  // 002A4EEF movaps xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 002A4EF2 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 002A4EF2 mulss xmm1, xmm0
     LoadSS(c, 0, R32(c.ebp + 0x14u));  // 002A4EF6 movss xmm0, dword ptr [ebp+0x14]
     if (!(c.xmm[0].f[0] > c.xmm[1].f[0])) goto loc_002A4F12;  // 002A4EFE jbe 0x002A4F12
     c.eax = R32(c.ebp + 0x10u);  // 002A4F00 mov eax, [ebp+0x10]

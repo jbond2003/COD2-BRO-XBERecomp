@@ -690,7 +690,7 @@ loc_0057CB70:
     if (int32_t(c.edi) <= int32_t(c.esi)) goto loc_0057CB70;  // 0057CB92 jle 0x0057CB70
     Push(c, 0x3F000000u);  // 0057CB94 push 0x3F000000
     CallAt(c, R32(0x922230u), 0x0057CB9F);  // 0057CB99 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EC24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0057CB9F fadd [0x0083EC24]
+    { uint32_t ea = (uint32_t)(0x83EC24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0057CB9F fadd [0x0083EC24]
     FstpF(c, c.esp);  // 0057CBA5 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x0057CBAD);  // 0057CBA8 call 0x0011E4F0
     Push(c, 0x5u);  // 0057CBAD push 0x05

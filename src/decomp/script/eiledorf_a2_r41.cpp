@@ -219,8 +219,8 @@ void BroLvl_eilendorf_SetupEventTriggers1(X86Context& c) {
     LoadSS(c, 0, R32(c.esp + 0x3Cu));  // 0074054C movss xmm0, dword ptr [esp+0x3C]
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x7F8040u);  // 00740552 subss xmm0, [0x007F8040]
     Push(c, c.eax);  // 0074055A push eax
-    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[2].f[0];  // 0074055B addss xmm1, xmm2
-    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[2].f[0];  // 0074055F addss xmm3, xmm2
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], c.xmm[2].f[0]);  // 0074055B addss xmm1, xmm2
+    c.xmm[3].f[0] = AddSS(c.xmm[3].f[0], c.xmm[2].f[0]);  // 0074055F addss xmm3, xmm2
     Push(c, c.esi);  // 00740563 push esi
     W32(c.esp + 0x48u, c.xmm[3].u[0]);  // 00740564 movss [esp+0x48], xmm3
     W32(c.esp + 0x4Cu, c.xmm[1].u[0]);  // 0074056A movss [esp+0x4C], xmm1

@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -176,7 +177,7 @@ void BroLvl_buchholz_WaitOnObject_761990(X86Context& c) {
     W32(c.fs_base, c.esp);  // 0076199E mov fs:[0x00000000], esp
     c.esp = c.esp - 0x3Cu;  // 007619A5 sub esp, 0x3C
     LoadSS(c, 0, R32(c.esp + 0x58u));  // 007619A8 movss xmm0, dword ptr [esp+0x58]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EEACu);  // 007619AE addss xmm0, [0x0083EEAC]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EEACu));  // 007619AE addss xmm0, [0x0083EEAC]
     LoadSS(c, 1, R32(c.esp + 0x54u));  // 007619B6 movss xmm1, dword ptr [esp+0x54]
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EB9Cu);  // 007619BC subss xmm0, [0x0083EB9C]
     LoadSS(c, 2, R32(c.esp + 0x50u));  // 007619C4 movss xmm2, dword ptr [esp+0x50]

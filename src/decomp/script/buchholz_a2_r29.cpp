@@ -803,15 +803,15 @@ void BroLvl_buchholz_SpawnOriginForward(X86Context& c) {
     LoadSS(c, 0, R32(0x83EB3Cu));  // 007617D1 movss xmm0, dword ptr [0x0083EB3C]
     LoadSS(c, 1, R32(c.esp + 0x28u));  // 007617D9 movss xmm1, dword ptr [esp+0x28]
     c.edx = R32(0x92208Cu);  // 007617DF mov edx, [0x0092208C]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 007617E5 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 007617E5 mulss xmm1, xmm0
     W32(c.esp + 0xCu, c.xmm[1].u[0]);  // 007617E9 movss [esp+0x0C], xmm1
     LoadSS(c, 1, R32(c.esp + 0x24u));  // 007617EF movss xmm1, dword ptr [esp+0x24]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 007617F5 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 007617F5 mulss xmm1, xmm0
     W32(c.esp + 0x10u, c.xmm[1].u[0]);  // 007617F9 movss [esp+0x10], xmm1
     LoadSS(c, 1, R32(c.esp + 0x20u));  // 007617FF movss xmm1, dword ptr [esp+0x20]
     Push(c, c.edx);  // 00761805 push edx
     c.eax = c.esp + 0x3Cu;  // 00761806 lea eax, [esp+0x3C]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0076180A mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0076180A mulss xmm1, xmm0
     Push(c, c.eax);  // 0076180E push eax
     W32(c.esp + 0x54u, 0x0u);  // 0076180F mov dword ptr [esp+0x54], 0x00
     W32(c.esp + 0x34u, c.xmm[1].u[0]);  // 00761817 movss [esp+0x34], xmm1
@@ -821,15 +821,15 @@ void BroLvl_buchholz_SpawnOriginForward(X86Context& c) {
     c.eax = R32(c.eax + 0x8u);  // 00761828 mov eax, [eax+0x08]
     W32(c.esp + 0x28u, c.ecx);  // 0076182B mov [esp+0x28], ecx
     LoadSS(c, 2, R32(c.esp + 0x28u));  // 0076182F movss xmm2, dword ptr [esp+0x28]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x34u);  // 00761835 addss xmm2, [esp+0x34]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x34u));  // 00761835 addss xmm2, [esp+0x34]
     W32(c.esp + 0x2Cu, c.edx);  // 0076183B mov [esp+0x2C], edx
     LoadSS(c, 1, R32(c.esp + 0x2Cu));  // 0076183F movss xmm1, dword ptr [esp+0x2C]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x18u);  // 00761845 addss xmm1, [esp+0x18]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x18u));  // 00761845 addss xmm1, [esp+0x18]
     Push(c, 0x0u);  // 0076184B push 0x00
     c.ecx = c.esp + 0x20u;  // 0076184D lea ecx, [esp+0x20]
     W32(c.esp + 0x34u, c.eax);  // 00761851 mov [esp+0x34], eax
     LoadSS(c, 0, R32(c.esp + 0x34u));  // 00761855 movss xmm0, dword ptr [esp+0x34]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x18u);  // 0076185B addss xmm0, [esp+0x18]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x18u));  // 0076185B addss xmm0, [esp+0x18]
     Push(c, c.ecx);  // 00761861 push ecx
     c.edx = c.esp + 0x14u;  // 00761862 lea edx, [esp+0x14]
     Push(c, c.edx);  // 00761866 push edx

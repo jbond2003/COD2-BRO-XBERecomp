@@ -593,7 +593,7 @@ void BroLvl_buchholz_TurretTagRandom(X86Context& c) {
         c.eax = c.esp + 0x10u;  // 0076F1EC lea eax, [esp+0x10]
         W32(c.esp + 0x1Cu, c.edx);  // 0076F1F0 mov [esp+0x1C], edx
         LoadSS(c, 0, R32(c.esp + 0x1Cu));  // 0076F1F4 movss xmm0, dword ptr [esp+0x1C]
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EC30u);  // 0076F1FA addss xmm0, [0x0083EC30]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EC30u));  // 0076F1FA addss xmm0, [0x0083EC30]
         Push(c, c.eax);  // 0076F202 push eax
         c.ecx = c.esp + 0x18u;  // 0076F203 lea ecx, [esp+0x18]
         Push(c, c.ecx);  // 0076F207 push ecx
@@ -856,16 +856,16 @@ loc_0076F44C:
     c.edx = R32(c.esp + 0x44u);  // 0076F5D4 mov edx, [esp+0x44]
     W32(c.esp + 0x54u, c.eax);  // 0076F5D8 mov [esp+0x54], eax
     LoadSS(c, 1, R32(c.esp + 0x54u));  // 0076F5DC movss xmm1, dword ptr [esp+0x54]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x60u);  // 0076F5E2 mulss xmm1, [esp+0x60]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.esp + 0x60u));  // 0076F5E2 mulss xmm1, [esp+0x60]
     W32(c.esp + 0x58u, c.ecx);  // 0076F5E8 mov [esp+0x58], ecx
     LoadSS(c, 0, R32(c.esp + 0x58u));  // 0076F5EC movss xmm0, dword ptr [esp+0x58]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x64u);  // 0076F5F2 mulss xmm0, [esp+0x64]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0076F5F8 addss xmm0, xmm1
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x64u));  // 0076F5F2 mulss xmm0, [esp+0x64]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0076F5F8 addss xmm0, xmm1
     W32(c.esp + 0x50u, c.edx);  // 0076F5FC mov [esp+0x50], edx
     LoadSS(c, 1, R32(c.esp + 0x50u));  // 0076F600 movss xmm1, dword ptr [esp+0x50]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x5Cu);  // 0076F606 mulss xmm1, [esp+0x5C]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.esp + 0x5Cu));  // 0076F606 mulss xmm1, [esp+0x5C]
     c.esp = c.esp + 0x30u;  // 0076F60C add esp, 0x30
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0076F60F addss xmm0, xmm1
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0076F60F addss xmm0, xmm1
     if (!(c.xmm[0].f[0] > F(0x83EC18u))) goto loc_0076F62A;  // 0076F61A jbe 0x0076F62A
 loc_0076F61C:
     c.eax = R32(c.esp + 0x60u);  // 0076F61C mov eax, [esp+0x60]

@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -763,7 +764,7 @@ void BroLvl_mons1_TruckPassengers5To9(X86Context& c) {
     LoadSS(c, 3, R32(c.esp + 0x74u));  // 006F00CF movss xmm3, dword ptr [esp+0x74]
     W32(c.esp + 0x78u, c.edx);  // 006F00D5 mov [esp+0x78], edx
     LoadSS(c, 0, R32(c.esp + 0x78u));  // 006F00D9 movss xmm0, dword ptr [esp+0x78]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];  // 006F00DF addss xmm0, xmm2
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 006F00DF addss xmm0, xmm2
     W32(c.esp + 0x54u, c.xmm[0].u[0]);  // 006F00E3 movss [esp+0x54], xmm0
     c.edx = R32(c.esp + 0x54u);  // 006F00E9 mov edx, [esp+0x54]
     W32(c.esp + 0x7Cu, c.eax);  // 006F00ED mov [esp+0x7C], eax
@@ -870,22 +871,22 @@ void BroLvl_mons1_TruckPassengers5To9(X86Context& c) {
     LoadSS(c, 3, R32(0x83ECCCu));  // 006F02C4 movss xmm3, dword ptr [0x0083ECCC]
     W32(c.esp + 0x8Cu, c.eax);  // 006F02CC mov [esp+0x8C], eax
     LoadSS(c, 0, R32(c.esp + 0x8Cu));  // 006F02D3 movss xmm0, dword ptr [esp+0x8C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[3].f[0];  // 006F02DC mulss xmm0, xmm3
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x44u);  // 006F02E0 addss xmm0, [esp+0x44]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[3].f[0]);  // 006F02DC mulss xmm0, xmm3
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x44u));  // 006F02E0 addss xmm0, [esp+0x44]
     W32(c.esp + 0x90u, c.ecx);  // 006F02E6 mov [esp+0x90], ecx
     LoadSS(c, 2, R32(c.esp + 0x90u));  // 006F02ED movss xmm2, dword ptr [esp+0x90]
     W32(c.esp + 0x94u, c.edx);  // 006F02F6 mov [esp+0x94], edx
     LoadSS(c, 1, R32(c.esp + 0x94u));  // 006F02FD movss xmm1, dword ptr [esp+0x94]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[3].f[0];  // 006F0306 mulss xmm1, xmm3
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[3].f[0];  // 006F030A mulss xmm2, xmm3
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[3].f[0]);  // 006F0306 mulss xmm1, xmm3
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[3].f[0]);  // 006F030A mulss xmm2, xmm3
     LoadSS(c, 3, R32(c.esp + 0x4Cu));  // 006F030E movss xmm3, dword ptr [esp+0x4C]
-    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[1].f[0];  // 006F0314 addss xmm3, xmm1
+    c.xmm[3].f[0] = AddSS(c.xmm[3].f[0], c.xmm[1].f[0]);  // 006F0314 addss xmm3, xmm1
     LoadSS(c, 1, R32(c.esp + 0x48u));  // 006F0318 movss xmm1, dword ptr [esp+0x48]
     W32(c.esp + 0x8Cu, c.xmm[0].u[0]);  // 006F031E movss [esp+0x8C], xmm0
     c.ebp = R32(c.esp + 0x8Cu);  // 006F0327 mov ebp, [esp+0x8C]
     W32(c.esp + 0x94u, c.xmm[3].u[0]);  // 006F032E movss [esp+0x94], xmm3
     c.eax = R32(c.esp + 0x94u);  // 006F0337 mov eax, [esp+0x94]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[2].f[0];  // 006F033E addss xmm1, xmm2
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], c.xmm[2].f[0]);  // 006F033E addss xmm1, xmm2
     W32(c.esp + 0x90u, c.xmm[1].u[0]);  // 006F0342 movss [esp+0x90], xmm1
     c.ebx = R32(c.esp + 0x90u);  // 006F034B mov ebx, [esp+0x90]
     W32(c.esp + 0x4Cu, c.eax);  // 006F0352 mov [esp+0x4C], eax
@@ -919,18 +920,18 @@ void BroLvl_mons1_TruckPassengers5To9(X86Context& c) {
     LoadSS(c, 2, R32(c.esp + 0xA4u));  // 006F040A movss xmm2, dword ptr [esp+0xA4]
     W32(c.esp + 0xA8u, c.edx);  // 006F0413 mov [esp+0xA8], edx
     LoadSS(c, 1, R32(c.esp + 0xA8u));  // 006F041A movss xmm1, dword ptr [esp+0xA8]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[3].f[0];  // 006F0423 mulss xmm1, xmm3
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[3].f[0];  // 006F0427 mulss xmm0, xmm3
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x58u);  // 006F042B addss xmm0, [esp+0x58]
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[3].f[0];  // 006F0431 mulss xmm2, xmm3
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[3].f[0]);  // 006F0423 mulss xmm1, xmm3
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[3].f[0]);  // 006F0427 mulss xmm0, xmm3
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x58u));  // 006F042B addss xmm0, [esp+0x58]
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[3].f[0]);  // 006F0431 mulss xmm2, xmm3
     LoadSS(c, 3, R32(c.esp + 0x60u));  // 006F0435 movss xmm3, dword ptr [esp+0x60]
-    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[1].f[0];  // 006F043B addss xmm3, xmm1
+    c.xmm[3].f[0] = AddSS(c.xmm[3].f[0], c.xmm[1].f[0]);  // 006F043B addss xmm3, xmm1
     LoadSS(c, 1, R32(c.esp + 0x5Cu));  // 006F043F movss xmm1, dword ptr [esp+0x5C]
     W32(c.esp + 0x88u, c.xmm[0].u[0]);  // 006F0445 movss [esp+0x88], xmm0
     c.eax = R32(c.esp + 0x88u);  // 006F044E mov eax, [esp+0x88]
     W32(c.esp + 0x58u, c.eax);  // 006F0455 mov [esp+0x58], eax
     c.esp = c.esp + 0x1Cu;  // 006F0459 add esp, 0x1C
-    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[2].f[0];  // 006F045C addss xmm1, xmm2
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], c.xmm[2].f[0]);  // 006F045C addss xmm1, xmm2
     W32(c.esp + 0x70u, c.xmm[1].u[0]);  // 006F0460 movss [esp+0x70], xmm1
     c.ecx = R32(c.esp + 0x70u);  // 006F0466 mov ecx, [esp+0x70]
     c.eax = c.esp;  // 006F046A mov eax, esp
@@ -2555,7 +2556,7 @@ loc_0070701A:
     Push(c, c.edx);  // 00707035 push edx
     W32(c.esp + 0x3Cu, c.eax);  // 00707036 mov [esp+0x3C], eax
     CallAt(c, R32(0x922268u), 0x00707040);  // 0070703A call [0x00922268]
-    { uint32_t ea = (uint32_t)(0x81C378u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00707040 fmul [0x0081C378]
+    { uint32_t ea = (uint32_t)(0x81C378u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00707040 fmul [0x0081C378]
     LoadSS(c, 0, R32(0x83EBF8u));  // 00707046 movss xmm0, dword ptr [0x0083EBF8]
     c.esp = c.esp + 0x8u;  // 0070704E add esp, 0x08
     FstpF(c, c.esp + 0x10u);  // 00707051 fstp [esp+0x10]

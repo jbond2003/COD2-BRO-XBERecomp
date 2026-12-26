@@ -1,6 +1,7 @@
 // agent 2, round 20: NAL codec channel decoders and anim list iterators, drafted by tools/decomp/draft.py and
 // reviewed against the game's listing, register for register (src/decomp/regs.h); checked with made-up cases
 // (tools/decomp/tests/a2_r20.h) and autotest.py.
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -645,8 +646,8 @@ loc_0007D52D:
             c.eax = R32(c.esp + 0x14u);  // 0007D572 mov eax, [esp+0x14]
             c.eax = R32(c.eax);  // 0007D576 mov eax, [eax]
             c.xmm[0].f[0] = float(int32_t(c.edx));  // 0007D578 cvtsi2ss xmm0, edx
-            c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.eax + 0x4u);  // 0007D57C mulss xmm0, [eax+0x04]
-            c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.eax);  // 0007D581 addss xmm0, [eax]
+            c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.eax + 0x4u));  // 0007D57C mulss xmm0, [eax+0x04]
+            c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.eax));  // 0007D581 addss xmm0, [eax]
             c.eax = R32(c.esp + 0x18u);  // 0007D585 mov eax, [esp+0x18]
             W32(c.edi + c.eax * 1, c.xmm[0].u[0]);  // 0007D589 movss [edi+eax*1], xmm0
             goto loc_0007D5BF;  // 0007D58E jmp 0x0007D5BF

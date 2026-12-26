@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -155,15 +156,15 @@ loc_0077A170:
     LoadSS(c, 1, R32(c.esp + 0x70u));  // 0077A1FE movss xmm1, dword ptr [esp+0x70]
     LoadSS(c, 2, R32(c.esp + 0x6Cu));  // 0077A204 movss xmm2, dword ptr [esp+0x6C]
     W32(c.esp + 0x24u, c.ecx);  // 0077A20A mov [esp+0x24], ecx
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x24u);  // 0077A20E addss xmm2, [esp+0x24]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x24u));  // 0077A20E addss xmm2, [esp+0x24]
     W32(c.esp + 0x28u, c.edx);  // 0077A214 mov [esp+0x28], edx
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x28u);  // 0077A218 addss xmm1, [esp+0x28]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x28u));  // 0077A218 addss xmm1, [esp+0x28]
     Push(c, 0x0u);  // 0077A21E push 0x00
     c.ecx = c.esp + 0x34u;  // 0077A220 lea ecx, [esp+0x34]
     Push(c, c.ecx);  // 0077A224 push ecx
     c.edx = c.esp + 0x24u;  // 0077A225 lea edx, [esp+0x24]
     W32(c.esp + 0x34u, c.eax);  // 0077A229 mov [esp+0x34], eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x34u);  // 0077A22D addss xmm0, [esp+0x34]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x34u));  // 0077A22D addss xmm0, [esp+0x34]
     Push(c, c.edx);  // 0077A233 push edx
     W32(c.esp + 0x3Cu, c.xmm[2].u[0]);  // 0077A234 movss [esp+0x3C], xmm2
     W32(c.esp + 0x40u, c.xmm[1].u[0]);  // 0077A23A movss [esp+0x40], xmm1

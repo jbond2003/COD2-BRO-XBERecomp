@@ -1774,7 +1774,7 @@ loc_0051426E:
     CallAt(c, 0x004FBD70, 0x00514281);  // 0051427C call 0x004FBD70
     Push(c, 0x40000000u);  // 00514281 push 0x40000000
     CallAt(c, R32(0x922230u), 0x0051428C);  // 00514286 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0051428C fadd [0x0083EB20]
+    { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0051428C fadd [0x0083EB20]
     c.esp = c.esp + 0x8u;  // 00514292 add esp, 0x08
     FstpF(c, c.esp);  // 00514295 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x0051429D);  // 00514298 call 0x0011E4F0

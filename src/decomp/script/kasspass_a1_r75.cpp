@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -695,7 +696,7 @@ void BroLvl_kasserine_pass_WaitNotify_4F4FC0(X86Context& c) {
     W32(c.esp + 0x24u, c.edx);  // 004F501B mov [esp+0x24], edx
     x87_push(c, double(F(c.esp + 0x24u)));  // 004F501F fld [esp+0x24]
     Push(c, 0x4EF7D0u);  // 004F5023 push 0x4EF7D0
-    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 004F5028 fadd st0, st1
+    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 004F5028 fadd st0, st1
     Push(c, 0x0u);  // 004F502A push 0x00
     Push(c, 0x0u);  // 004F502C push 0x00
     FstpF(c, c.esp + 0x30u);  // 004F502E fstp [esp+0x30]

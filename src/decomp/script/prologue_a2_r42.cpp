@@ -2094,7 +2094,7 @@ loc_00447A76:
     c.edx = R32(c.esp + 0x70u);  // 00447A86 mov edx, [esp+0x70]
     Push(c, c.edx);  // 00447A8A push edx
     CallAt(c, R32(0x922230u), 0x00447A91);  // 00447A8B call [0x00922230]
-    { uint32_t ea = (uint32_t)(c.esp + 0x34u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 00447A91 fadd [esp+0x34]
+    { uint32_t ea = (uint32_t)(c.esp + 0x34u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00447A91 fadd [esp+0x34]
     FstpF(c, c.esp + 0x3Cu);  // 00447A95 fstp [esp+0x3C]
     c.eax = R32(c.esp + 0x3Cu);  // 00447A99 mov eax, [esp+0x3C]
     Push(c, c.eax);  // 00447A9D push eax

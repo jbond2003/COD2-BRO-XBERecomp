@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -348,7 +349,7 @@ void BroLvl_troina_DenleyShot(X86Context& c) {
     LoadSS(c, 1, R32(c.esp + 0x28u));  // 00667BEE movss xmm1, dword ptr [esp+0x28]
     W32(c.esp + 0x2Cu, c.eax);  // 00667BF4 mov [esp+0x2C], eax
     LoadSS(c, 0, R32(c.esp + 0x2Cu));  // 00667BF8 movss xmm0, dword ptr [esp+0x2C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83F09Cu);  // 00667BFE addss xmm0, [0x0083F09C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83F09Cu));  // 00667BFE addss xmm0, [0x0083F09C]
     W32(c.esp + 0x24u, c.xmm[2].u[0]);  // 00667C06 movss [esp+0x24], xmm2
     c.edx = R32(c.esp + 0x24u);  // 00667C0C mov edx, [esp+0x24]
     c.ecx = c.esp;  // 00667C10 mov ecx, esp
@@ -458,7 +459,7 @@ void BroLvl_troina_DenleyShot(X86Context& c) {
     Push(c, c.ecx);  // 00667DB3 push ecx
     Push(c, c.ecx);  // 00667DB4 push ecx
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 00667DB5 cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB90u);  // 00667DB9 addss xmm0, [0x0083EB90]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB90u));  // 00667DB9 addss xmm0, [0x0083EB90]
     W32(c.esp, c.xmm[0].u[0]);  // 00667DC1 movss [esp], xmm0
     Push(c, c.edi);  // 00667DC6 push edi
     CallAt(c, R32(0x922558u), 0x00667DCD);  // 00667DC7 call [0x00922558]
@@ -1058,7 +1059,7 @@ loc_00675920:
     W32(c.esp + 0x30u, c.ecx);  // 00675992 mov [esp+0x30], ecx
     c.ecx = R32(c.esp + 0x98u);  // 00675996 mov ecx, [esp+0x98]
     W32(c.esp + 0x1Cu, c.edx);  // 0067599D mov [esp+0x1C], edx
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x1Cu);  // 006759A1 mulss xmm0, [esp+0x1C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x1Cu));  // 006759A1 mulss xmm0, [esp+0x1C]
     c.eax = c.esi - 0x1u;  // 006759A7 lea eax, [esi-0x01]
     c.esp = c.esp + 0x8u;  // 006759AA add esp, 0x08
     ua = c.eax; ub = c.ecx;

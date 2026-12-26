@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -737,7 +738,7 @@ loc_0042BB84:
     W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 0042BCA9 movss [esp+0x20], xmm0
     CallAt(c, R32(0x922230u), 0x0042BCB5);  // 0042BCAF call [0x00922230]
     c.eax = R32(c.esp + 0x1Cu);  // 0042BCB5 mov eax, [esp+0x1C]
-    { uint32_t ea = (uint32_t)(0x83EBA0u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0042BCB9 fadd [0x0083EBA0]
+    { uint32_t ea = (uint32_t)(0x83EBA0u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0042BCB9 fadd [0x0083EBA0]
     c.esp = c.esp + 0x4u;  // 0042BCBF add esp, 0x04
     ua = c.ebx; ub = c.eax;
     FstpF(c, c.esp + 0x74u);  // 0042BCC4 fstp [esp+0x74]
@@ -809,7 +810,7 @@ loc_0042BD2D:
     W8(c.esp + 0xD0u, uint8_t(0x4u));  // 0042BDB3 mov byte ptr [esp+0xD0], 0x04
     W32(c.esp + 0x94u, c.xmm[0].u[0]);  // 0042BDBB movss [esp+0x94], xmm0
     CallAt(c, R32(0x922230u), 0x0042BDCA);  // 0042BDC4 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EF38u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0042BDCA fadd [0x0083EF38]
+    { uint32_t ea = (uint32_t)(0x83EF38u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0042BDCA fadd [0x0083EF38]
     c.eax = c.esi - 0x1u;  // 0042BDD0 lea eax, [esi-0x01]
     c.esp = c.esp + 0x4u;  // 0042BDD3 add esp, 0x04
     ua = c.eax; ub = c.ebx;

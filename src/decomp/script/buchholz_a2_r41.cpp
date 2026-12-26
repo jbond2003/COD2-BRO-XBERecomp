@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -402,7 +403,7 @@ void BroLvl_buchholz_IsAI_IsAlive_gas_man(X86Context& c) {
     LoadSS(c, 2, R32(c.esp + 0x1Cu));  // 0076E796 movss xmm2, dword ptr [esp+0x1C]
     W32(c.esp + 0x20u, c.ecx);  // 0076E79C mov [esp+0x20], ecx
     LoadSS(c, 0, R32(c.esp + 0x20u));  // 0076E7A0 movss xmm0, dword ptr [esp+0x20]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB64u);  // 0076E7A6 addss xmm0, [0x0083EB64]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB64u));  // 0076E7A6 addss xmm0, [0x0083EB64]
     Push(c, c.ecx);  // 0076E7AE push ecx
     W32(c.esp + 0x28u, c.edx);  // 0076E7AF mov [esp+0x28], edx
     LoadSS(c, 1, R32(c.esp + 0x28u));  // 0076E7B3 movss xmm1, dword ptr [esp+0x28]
@@ -460,7 +461,7 @@ void BroLvl_buchholz_IsAI_IsAlive_gas_man(X86Context& c) {
     W32(c.esp + 0x34u, c.edi);  // 0076E881 mov [esp+0x34], edi
     CallAt(c, 0x0011D640, 0x0076E88A);  // 0076E885 call 0x0011D640
     LoadSS(c, 2, R32(c.esp + 0x20u));  // 0076E88A movss xmm2, dword ptr [esp+0x20]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(0x820DE8u);  // 0076E890 addss xmm2, [0x00820DE8]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(0x820DE8u));  // 0076E890 addss xmm2, [0x00820DE8]
     LoadSS(c, 1, R32(c.esp + 0x24u));  // 0076E898 movss xmm1, dword ptr [esp+0x24]
     LoadSS(c, 0, R32(c.esp + 0x28u));  // 0076E89E movss xmm0, dword ptr [esp+0x28]
     c.xmm[1].f[0] = c.xmm[1].f[0] - F(0x820DE4u);  // 0076E8A4 subss xmm1, [0x00820DE4]

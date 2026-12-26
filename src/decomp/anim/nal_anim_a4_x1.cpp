@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -1782,7 +1783,7 @@ void NAL_AnimTrack_Sample(X86Context& c) {
     c.ecx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 00088211 cvttss2si ecx, xmm0
     c.eax = c.eax - c.ecx;  // 00088215 sub eax, ecx
     c.xmm[1].f[0] = float(int32_t(c.eax));  // 00088217 cvtsi2ss xmm1, eax
-    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[0].f[0];  // 0008821B addss xmm1, xmm0
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0008821B addss xmm1, xmm0
     W32(c.esp + 0x6Cu, c.xmm[1].u[0]);  // 0008821F movss [esp+0x6C], xmm1
 loc_00088225:
     LoadSS(c, 0, R32(c.esp + 0x70u));  // 00088225 movss xmm0, dword ptr [esp+0x70]
@@ -1801,7 +1802,7 @@ loc_00088225:
     c.ecx = c.ecx - c.ebp;  // 00088256 sub ecx, ebp
     c.xmm[1].f[0] = float(int32_t(c.ecx));  // 00088258 cvtsi2ss xmm1, ecx
     c.eax = c.eax - c.ecx;  // 0008825C sub eax, ecx
-    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[0].f[0];  // 0008825E addss xmm1, xmm0
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0008825E addss xmm1, xmm0
     W32(c.esp + 0x70u, c.xmm[1].u[0]);  // 00088262 movss [esp+0x70], xmm1
     W32(c.esp + 0x20u, c.eax);  // 00088268 mov [esp+0x20], eax
     goto loc_000882B8;  // 0008826C jmp 0x000882B8
@@ -1853,7 +1854,7 @@ loc_000882E7:
     c.ecx = R32(c.esi + 0x44u);  // 00088301 mov ecx, [esi+0x44]
     if (ua != 0) {  // 00088304 jz 0x0008831A
         c.xmm[0].f[0] = float(int32_t(c.ecx));  // 00088306 cvtsi2ss xmm0, ecx
-        c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 0008830A mulss xmm0, xmm1
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0008830A mulss xmm0, xmm1
         c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 0008830E cvttss2si eax, xmm0
         if (int32_t(c.eax) < int32_t(c.ecx)) goto loc_00088331;  // 00088314 jl 0x00088331
         c.eax = 0u;  // 00088316 xor eax, eax
@@ -1861,7 +1862,7 @@ loc_000882E7:
     }
     c.edx = c.ecx - 0x1u;  // 0008831A lea edx, [ecx-0x01]
     c.xmm[0].f[0] = float(int32_t(c.edx));  // 0008831D cvtsi2ss xmm0, edx
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 00088321 mulss xmm0, xmm1
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 00088321 mulss xmm0, xmm1
     c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 00088325 cvttss2si eax, xmm0
     if (int32_t(c.eax) < int32_t(c.ecx)) goto loc_00088331;  // 0008832B jl 0x00088331
     c.eax = R32(c.esi + 0x44u);  // 0008832D mov eax, [esi+0x44]
@@ -1882,7 +1883,7 @@ loc_0008834C:
     c.eax = R32(c.esi + 0x44u);  // 0008834E mov eax, [esi+0x44]
     if (ua != 0) {  // 00088351 jz 0x0008836A
         c.xmm[0].f[0] = float(int32_t(c.eax));  // 00088353 cvtsi2ss xmm0, eax
-        c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 00088357 mulss xmm0, xmm1
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 00088357 mulss xmm0, xmm1
         c.ebx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 0008835B cvttss2si ebx, xmm0
         c.ebp = c.ebx + 0x1u;  // 0008835F lea ebp, [ebx+0x01]
         if (int32_t(c.ebp) < int32_t(c.eax)) goto loc_0008838E;  // 00088364 jl 0x0008838E
@@ -1891,7 +1892,7 @@ loc_0008834C:
     }
     c.ecx = c.eax - 0x1u;  // 0008836A lea ecx, [eax-0x01]
     c.xmm[0].f[0] = float(int32_t(c.ecx));  // 0008836D cvtsi2ss xmm0, ecx
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 00088371 mulss xmm0, xmm1
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 00088371 mulss xmm0, xmm1
     c.ebx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 00088375 cvttss2si ebx, xmm0
     if (int32_t(c.ebx) >= int32_t(c.eax)) {  // 0008837B jl 0x00088381
         c.ebx = R32(c.esi + 0x44u);  // 0008837D mov ebx, [esi+0x44]
@@ -1992,7 +1993,7 @@ loc_00088488:
     c.ecx = R32(c.esi + 0x44u);  // 00088497 mov ecx, [esi+0x44]
     if ((ua & ub) != 0) {  // 0008849A jz 0x000884B2
         c.xmm[0].f[0] = float(int32_t(c.ecx));  // 0008849C cvtsi2ss xmm0, ecx
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x6Cu);  // 000884A0 mulss xmm0, [esp+0x6C]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x6Cu));  // 000884A0 mulss xmm0, [esp+0x6C]
         c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 000884A6 cvttss2si eax, xmm0
         if (int32_t(c.eax) < int32_t(c.ecx)) goto loc_000884CB;  // 000884AC jl 0x000884CB
         c.eax = 0u;  // 000884AE xor eax, eax
@@ -2000,7 +2001,7 @@ loc_00088488:
     }
     c.edx = c.ecx - 0x1u;  // 000884B2 lea edx, [ecx-0x01]
     c.xmm[0].f[0] = float(int32_t(c.edx));  // 000884B5 cvtsi2ss xmm0, edx
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x6Cu);  // 000884B9 mulss xmm0, [esp+0x6C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x6Cu));  // 000884B9 mulss xmm0, [esp+0x6C]
     c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 000884BF cvttss2si eax, xmm0
     if (int32_t(c.eax) < int32_t(c.ecx)) goto loc_000884CB;  // 000884C5 jl 0x000884CB
     c.eax = R32(c.esi + 0x44u);  // 000884C7 mov eax, [esi+0x44]
@@ -2021,7 +2022,7 @@ loc_000884E7:
     c.eax = R32(c.esi + 0x44u);  // 000884E9 mov eax, [esi+0x44]
     if ((ua & ub) != 0) {  // 000884EC jz 0x00088510
         c.xmm[0].f[0] = float(int32_t(c.eax));  // 000884EE cvtsi2ss xmm0, eax
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x6Cu);  // 000884F2 mulss xmm0, [esp+0x6C]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x6Cu));  // 000884F2 mulss xmm0, [esp+0x6C]
         c.ebx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 000884F8 cvttss2si ebx, xmm0
         if (int32_t(c.ebx) >= int32_t(c.eax)) {  // 000884FE jl 0x00088502
             c.ebx = 0u;  // 00088500 xor ebx, ebx
@@ -2034,7 +2035,7 @@ loc_000884E7:
     }
     c.ecx = c.eax - 0x1u;  // 00088510 lea ecx, [eax-0x01]
     c.xmm[0].f[0] = float(int32_t(c.ecx));  // 00088513 cvtsi2ss xmm0, ecx
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x6Cu);  // 00088517 mulss xmm0, [esp+0x6C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x6Cu));  // 00088517 mulss xmm0, [esp+0x6C]
     c.ebx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 0008851D cvttss2si ebx, xmm0
     if (int32_t(c.ebx) >= int32_t(c.eax)) {  // 00088523 jl 0x00088529
         c.ebx = R32(c.esi + 0x44u);  // 00088525 mov ebx, [esi+0x44]

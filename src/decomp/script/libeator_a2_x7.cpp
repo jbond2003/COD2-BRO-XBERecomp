@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -241,7 +242,7 @@ loc_00598F40:
     c.edx = 0x3u;  // 00598F61 mov edx, 0x03
     c.edx = c.edx - c.esi;  // 00598F66 sub edx, esi
     W32(c.esp + 0x1Cu, c.edx);  // 00598F68 mov [esp+0x1C], edx
-    { uint32_t ea = (uint32_t)(c.esp + 0x1Cu); double s = (double)(int32_t)kernel::G<uint32_t>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00598F6C fimul [esp+0x1C]
+    { uint32_t ea = (uint32_t)(c.esp + 0x1Cu); double s = (double)(int32_t)kernel::G<uint32_t>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s)); }  // 00598F6C fimul [esp+0x1C]
     c.esp = c.esp + 0x4u;  // 00598F70 add esp, 0x04
     FstpF(c, c.esp);  // 00598F73 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x00598F7B);  // 00598F76 call 0x0011E4F0

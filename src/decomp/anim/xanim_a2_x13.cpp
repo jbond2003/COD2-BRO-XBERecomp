@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -178,12 +179,12 @@ loc_002AF130:
     if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 002AF196 jnp 0x002AF1C8
         LoadSS(c, 0, R32(c.esp + 0x1Cu));  // 002AF198 movss xmm0, dword ptr [esp+0x1C]
         c.xmm[1] = c.xmm[0];  // 002AF19E movaps xmm1, xmm0
-        c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x24u);  // 002AF1A1 addss xmm1, [esp+0x24]
+        c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x24u));  // 002AF1A1 addss xmm1, [esp+0x24]
         W32(c.esp + 0x24u, c.xmm[1].u[0]);  // 002AF1A7 movss [esp+0x24], xmm1
         LoadSS(c, 1, R32(c.esi + 0x28u));  // 002AF1AD movss xmm1, dword ptr [esi+0x28]
-        c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x14u);  // 002AF1B2 mulss xmm1, [esp+0x14]
-        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 002AF1B8 mulss xmm1, xmm0
-        c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x10u);  // 002AF1BC addss xmm1, [esp+0x10]
+        c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.esp + 0x14u));  // 002AF1B2 mulss xmm1, [esp+0x14]
+        c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 002AF1B8 mulss xmm1, xmm0
+        c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x10u));  // 002AF1BC addss xmm1, [esp+0x10]
         W32(c.esp + 0x10u, c.xmm[1].u[0]);  // 002AF1C2 movss [esp+0x10], xmm1
     }
     c.xmm[0] = X86Xmm{};  // 002AF1C8 xorps xmm0, xmm0

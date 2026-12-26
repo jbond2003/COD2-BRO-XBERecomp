@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -268,7 +269,7 @@ loc_0007CD76:
     c.xmm[0].f[0] = float(int32_t(c.esi));  // 0007CD9C cvtsi2ss xmm0, esi
     c.esi = R32(c.esp + 0x14u);  // 0007CDA0 mov esi, [esp+0x14]
     W8(c.ebx + 0x4u, uint8_t((c.ecx & 0xFF)));  // 0007CDA4 mov byte ptr [ebx+0x04], cl
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 0007CDA7 mulss xmm0, xmm1
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0007CDA7 mulss xmm0, xmm1
     W32(c.esi, c.xmm[0].u[0]);  // 0007CDAB movss [esi], xmm0
     if (ua == ub) {  // 0007CDAF jnz 0x0007CDC0
         SetLow8(c.eax, uint32_t(R8(c.ebx + 0x5u)));  // 0007CDB1 mov al, byte ptr [ebx+0x05]
@@ -284,7 +285,7 @@ loc_0007CD76:
     c.xmm[0].f[0] = float(int32_t(R32(c.ebx + 0xCu)));  // 0007CDC4 cvtsi2ss xmm0, [ebx+0x0C]
     c.eax = R32(c.esp + 0x1Cu);  // 0007CDC9 mov eax, [esp+0x1C]
     c.esi = c.esi + c.edi;  // 0007CDCD add esi, edi
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 0007CDCF mulss xmm0, xmm1
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0007CDCF mulss xmm0, xmm1
     W32(c.esi, c.xmm[0].u[0]);  // 0007CDD3 movss [esi], xmm0
     c.esi = c.esi + c.edi;  // 0007CDD7 add esi, edi
     ua = c.eax; ub = 0x2u;
@@ -303,7 +304,7 @@ loc_0007CDE8:
     c.xmm[0].f[0] = float(int32_t(R32(c.ebx + 0xCu)));  // 0007CE03 cvtsi2ss xmm0, [ebx+0x0C]
     c.esi = R32(c.esp + 0x14u);  // 0007CE08 mov esi, [esp+0x14]
     c.ebp = R32(c.esp + 0x18u);  // 0007CE0C mov ebp, [esp+0x18]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 0007CE10 mulss xmm0, xmm1
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0007CE10 mulss xmm0, xmm1
     W32(c.esi, c.xmm[0].u[0]);  // 0007CE14 movss [esi], xmm0
     SetLow8(c.edx, uint32_t(R8(c.ebx + 0x5u)));  // 0007CE18 mov dl, byte ptr [ebx+0x05]
     c.esi = c.esi + c.ebp;  // 0007CE1B add esi, ebp
@@ -340,7 +341,7 @@ loc_0007CE66:
     c.eax = c.eax - c.edx;  // 0007CE69 sub eax, edx
     c.eax = c.eax + R32(c.esi);  // 0007CE6B add eax, [esi]
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 0007CE6D cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x20u);  // 0007CE71 mulss xmm0, [esp+0x20]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x20u));  // 0007CE71 mulss xmm0, [esp+0x20]
     W32(c.esi, c.xmm[0].u[0]);  // 0007CE77 movss [esi], xmm0
     c.esi = c.esi + c.edi;  // 0007CE7B add esi, edi
     c.ebp = c.ebp - 1u;  // 0007CE7D dec ebp
@@ -440,7 +441,7 @@ void NAL_EntropyFloat3_DecodeChannelBlock(X86Context& c) {
     c.eax = c.edi;  // 0007DE70 mov eax, edi
     c.edi = R32(c.esp + 0x58u);  // 0007DE72 mov edi, [esp+0x58]
     LoadSS(c, 0, R32(c.edi));  // 0007DE76 movss xmm0, dword ptr [edi]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ebp);  // 0007DE7A mulss xmm0, [ebp]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.ebp));  // 0007DE7A mulss xmm0, [ebp]
     Push(c, c.ecx);  // 0007DE7F push ecx
     W32(c.esp, c.xmm[0].u[0]);  // 0007DE80 movss [esp], xmm0
     Push(c, c.ebx);  // 0007DE85 push ebx
@@ -465,7 +466,7 @@ void NAL_EntropyFloat3_DecodeChannelBlock(X86Context& c) {
     Push(c, c.ecx);  // 0007DEC0 push ecx
     W32(c.esi, c.ecx);  // 0007DEC1 mov [esi], ecx
     LoadSS(c, 0, R32(c.edi));  // 0007DEC3 movss xmm0, dword ptr [edi]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ebp);  // 0007DEC7 mulss xmm0, [ebp]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.ebp));  // 0007DEC7 mulss xmm0, [ebp]
     c.eax = c.ecx;  // 0007DECC mov eax, ecx
     c.ecx = R32(c.esp + 0x48u);  // 0007DECE mov ecx, [esp+0x48]
     W32(c.esp, c.xmm[0].u[0]);  // 0007DED2 movss [esp], xmm0
@@ -492,7 +493,7 @@ void NAL_EntropyFloat3_DecodeChannelBlock(X86Context& c) {
     Push(c, c.ecx);  // 0007DF17 push ecx
     W32(c.esi, c.ecx);  // 0007DF18 mov [esi], ecx
     LoadSS(c, 0, R32(c.edi));  // 0007DF1A movss xmm0, dword ptr [edi]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ebp);  // 0007DF1E mulss xmm0, [ebp]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.ebp));  // 0007DF1E mulss xmm0, [ebp]
     W32(c.esp, c.xmm[0].u[0]);  // 0007DF23 movss [esp], xmm0
     W8(c.esp + 0x4Cu, uint8_t((c.eax & 0xFF)));  // 0007DF28 mov byte ptr [esp+0x4C], al
     c.eax = c.ecx;  // 0007DF2C mov eax, ecx

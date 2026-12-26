@@ -410,7 +410,7 @@ loc_004F58F0:
     if (c.eax != 0) goto loc_004F58F0;  // 004F5914 jnz 0x004F58F0
     Push(c, 0x40400000u);  // 004F5916 push 0x40400000
     CallAt(c, R32(0x922230u), 0x004F5921);  // 004F591B call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 004F5921 fadd [0x0083EB20]
+    { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004F5921 fadd [0x0083EB20]
     FstpF(c, c.esp);  // 004F5927 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x004F592F);  // 004F592A call 0x0011E4F0
     W32(c.esp + 0x4u, c.esp);  // 004F592F mov [esp+0x04], esp
@@ -824,7 +824,7 @@ void BroLvl_kasserine_pass_P38Rockets_RunOn_50E3F0(X86Context& c) {
     Push(c, c.esi);  // 0050E423 push esi
     W32(c.eax, c.xmm[0].u[0]);  // 0050E424 movss [eax], xmm0
     CallAt(c, R32(0x922B38u), 0x0050E42E);  // 0050E428 call [0x00922B38]
-    { uint32_t ea = (uint32_t)(0x83EB90u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0050E42E fadd [0x0083EB90]
+    { uint32_t ea = (uint32_t)(0x83EB90u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0050E42E fadd [0x0083EB90]
     c.edx = R32(c.esp + 0x28u);  // 0050E434 mov edx, [esp+0x28]
     c.esp = c.esp + 0x4u;  // 0050E438 add esp, 0x04
     FstpF(c, c.esp + 0x3Cu);  // 0050E43B fstp [esp+0x3C]

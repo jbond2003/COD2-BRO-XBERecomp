@@ -1079,7 +1079,7 @@ void BroLvl_oran_BrushShieldTouchA(X86Context& c) {
         W32(c.esp + 0x30u, c.xmm[0].u[0]);  // 0046B5CE movss [esp+0x30], xmm0
         W32(c.esp + 0x28u, c.edx);  // 0046B5D4 mov [esp+0x28], edx
         LoadSS(c, 0, R32(c.esp + 0x28u));  // 0046B5D8 movss xmm0, dword ptr [esp+0x28]
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EC28u);  // 0046B5DE addss xmm0, [0x0083EC28]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EC28u));  // 0046B5DE addss xmm0, [0x0083EC28]
         Push(c, c.eax);  // 0046B5E6 push eax
         Push(c, c.esi);  // 0046B5E7 push esi
         W32(c.esp + 0x3Cu, c.xmm[0].u[0]);  // 0046B5E8 movss [esp+0x3C], xmm0
@@ -4449,7 +4449,7 @@ loc_00480760:
     CallAt(c, R32(0x922230u), 0x0048076B);  // 00480765 call [0x00922230]
     x87_push(c, double(F(c.esp + 0x14u)));  // 0048076B fld [esp+0x14]
     c.eax = R32(c.esp + 0x24u);  // 0048076F mov eax, [esp+0x24]
-    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 00480773 fadd st0, st1
+    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 00480773 fadd st0, st1
     c.esp = c.esp + 0x4u;  // 00480775 add esp, 0x04
     ua = c.esi; ub = c.eax;
     FstpF(c, c.esp + 0x14u);  // 0048077A fstp [esp+0x14]
@@ -4531,7 +4531,7 @@ loc_00480760:
     CallAt(c, R32(0x922230u), 0x0048076B);  // 00480765 call [0x00922230]
     x87_push(c, double(F(c.esp + 0x14u)));  // 0048076B fld [esp+0x14]
     c.eax = R32(c.esp + 0x24u);  // 0048076F mov eax, [esp+0x24]
-    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 00480773 fadd st0, st1
+    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 00480773 fadd st0, st1
     c.esp = c.esp + 0x4u;  // 00480775 add esp, 0x04
     ua = c.esi; ub = c.eax;
     FstpF(c, c.esp + 0x14u);  // 0048077A fstp [esp+0x14]

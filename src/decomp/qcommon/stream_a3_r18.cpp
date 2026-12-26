@@ -5,6 +5,7 @@
 //
 // Written register for register (src/decomp/regs.h) from drafts of tools/decomp/draft.py, each reviewed against its
 // listing in generated/game. Checked with autotest.py's made-up cases and the play check.
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -20,10 +21,10 @@ void Stream_CallLerp(X86Context& c) {
         LoadSS(c, 0, R32(0x8D9D3Cu));  // 0028BCFA movss xmm0, dword ptr [0x008D9D3C]
         LoadSS(c, 2, R32(0x83EB20u));  // 0028BD02 movss xmm2, dword ptr [0x0083EB20]
         c.xmm[1] = c.xmm[0];  // 0028BD0A movaps xmm1, xmm0
-        c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x4u);  // 0028BD0D mulss xmm1, [esp+0x04]
+        c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.esp + 0x4u));  // 0028BD0D mulss xmm1, [esp+0x04]
         c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[0].f[0];  // 0028BD13 subss xmm2, xmm0
         Push(c, c.ecx);  // 0028BD17 push ecx
-        c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[2].f[0];  // 0028BD18 addss xmm1, xmm2
+        c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], c.xmm[2].f[0]);  // 0028BD18 addss xmm1, xmm2
         W32(c.esp, c.xmm[1].u[0]);  // 0028BD1C movss [esp], xmm1
         CallAt(c, c.eax, 0x0028BD23);  // 0028BD21 call eax
         c.ecx = Pop(c);  // 0028BD23 pop ecx

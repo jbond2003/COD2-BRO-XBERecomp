@@ -5,6 +5,7 @@
 //
 // Written register for register (src/decomp/regs.h) from drafts of tools/decomp/draft.py, each reviewed against its
 // listing in generated/game. Checked with autotest.py's made-up cases and the play check.
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -87,7 +88,7 @@ void FE_BonusConceptUpdate(X86Context& c) {
     if ((c.eax & 0xFF) != 0) {  // 0031BAA5 jz 0x0031BAE0
         LoadSS(c, 0, R32(c.esp + 0x14u));  // 0031BAA7 movss xmm0, dword ptr [esp+0x14]
         { uint32_t ea = (uint32_t)(0x83EB10u); x87_push(c, kernel::G<double>(ea)); }  // 0031BAAD fld [0x0083EB10]
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esi + 0x40u);  // 0031BAB3 addss xmm0, [esi+0x40]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esi + 0x40u));  // 0031BAB3 addss xmm0, [esi+0x40]
         W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 0031BAB8 movss [esp+0x14], xmm0
         x87_push(c, double(F(c.esp + 0x14u)));  // 0031BABE fld [esp+0x14]
         W32(c.esi + 0x40u, c.xmm[0].u[0]);  // 0031BAC2 movss [esi+0x40], xmm0
@@ -222,7 +223,7 @@ void FE_BonusWeaponUpdate(X86Context& c) {
     if ((c.eax & 0xFF) != 0) {  // 0031D125 jz 0x0031D160
         LoadSS(c, 0, R32(c.esp + 0x14u));  // 0031D127 movss xmm0, dword ptr [esp+0x14]
         { uint32_t ea = (uint32_t)(0x83EB10u); x87_push(c, kernel::G<double>(ea)); }  // 0031D12D fld [0x0083EB10]
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esi + 0x48u);  // 0031D133 addss xmm0, [esi+0x48]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esi + 0x48u));  // 0031D133 addss xmm0, [esi+0x48]
         W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 0031D138 movss [esp+0x14], xmm0
         x87_push(c, double(F(c.esp + 0x14u)));  // 0031D13E fld [esp+0x14]
         W32(c.esi + 0x48u, c.xmm[0].u[0]);  // 0031D142 movss [esi+0x48], xmm0
@@ -551,7 +552,7 @@ loc_00323095:
     CallAt(c, R32(c.edx + 0x8Cu), 0x003230F0);  // 003230EA call [edx+0x8C]
     c.ecx = R32(c.edi + 0x3Cu);  // 003230F0 mov ecx, [edi+0x3C]
     LoadSS(c, 0, R32(c.edi + 0x5Cu));  // 003230F3 movss xmm0, dword ptr [edi+0x5C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.edi + 0x50u);  // 003230F8 addss xmm0, [edi+0x50]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.edi + 0x50u));  // 003230F8 addss xmm0, [edi+0x50]
     c.eax = R32(c.edi + 0x58u);  // 003230FD mov eax, [edi+0x58]
     c.edx = R32(c.ecx);  // 00323100 mov edx, [ecx]
     Push(c, c.ecx);  // 00323102 push ecx

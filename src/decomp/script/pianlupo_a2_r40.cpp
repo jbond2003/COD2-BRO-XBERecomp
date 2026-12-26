@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -800,7 +801,7 @@ loc_0061959A:
     CallAt(c, R32(0x922230u), 0x006195A5);  // 0061959F call [0x00922230]
     c.eax = R32(c.esp + 0x14u);  // 006195A5 mov eax, [esp+0x14]
     W32(c.esp + 0x20u, c.eax);  // 006195A9 mov [esp+0x20], eax
-    { uint32_t ea = (uint32_t)(c.esp + 0x20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 006195AD fadd [esp+0x20]
+    { uint32_t ea = (uint32_t)(c.esp + 0x20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 006195AD fadd [esp+0x20]
     Push(c, 0x10u);  // 006195B1 push 0x10
     FstpF(c, c.esp + 0x28u);  // 006195B3 fstp [esp+0x28]
     CallAt(c, R32(0x922928u), 0x006195BD);  // 006195B7 call [0x00922928]
@@ -836,8 +837,8 @@ loc_006195DF:
     FstpF(c, c.esp + 0x28u);  // 00619611 fstp [esp+0x28]
     LoadSS(c, 0, R32(c.esp + 0x28u));  // 00619615 movss xmm0, dword ptr [esp+0x28]
     W32(c.esp + 0x34u, c.ebp);  // 0061961B mov [esp+0x34], ebp
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x34u);  // 0061961F addss xmm0, [esp+0x34]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB9Cu);  // 00619625 mulss xmm0, [0x0083EB9C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x34u));  // 0061961F addss xmm0, [esp+0x34]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB9Cu));  // 00619625 mulss xmm0, [0x0083EB9C]
     c.esp = c.esp + 0xCu;  // 0061962D add esp, 0x0C
     c.edi = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 00619630 cvttss2si edi, xmm0
     CallAt(c, R32(0x9223C4u), 0x0061963A);  // 00619634 call [0x009223C4]
@@ -858,7 +859,7 @@ loc_00619642:
     c.ecx = c.ebx;  // 0061966C mov ecx, ebx
     c.ecx = c.ecx - c.eax;  // 0061966E sub ecx, eax
     c.xmm[0].f[0] = float(int32_t(c.ecx));  // 00619670 cvtsi2ss xmm0, ecx
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB4Cu);  // 00619674 mulss xmm0, [0x0083EB4C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB4Cu));  // 00619674 mulss xmm0, [0x0083EB4C]
     Push(c, 0x10u);  // 0061967C push 0x10
     W32(c.esp + 0x30u, c.xmm[0].u[0]);  // 0061967E movss [esp+0x30], xmm0
     CallAt(c, R32(0x922928u), 0x0061968A);  // 00619684 call [0x00922928]
@@ -954,7 +955,7 @@ void BroLvl_pianlupo_GetOrigin_Distance_water(X86Context& c) {
         CallAt(c, R32(0x922268u), 0x0061A4B5);  // 0061A4AF call [0x00922268]
         FstpF(c, c.esp + 0x24u);  // 0061A4B5 fstp [esp+0x24]
         LoadSS(c, 0, R32(c.esp + 0x24u));  // 0061A4B9 movss xmm0, dword ptr [esp+0x24]
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ED50u);  // 0061A4BF mulss xmm0, [0x0083ED50]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83ED50u));  // 0061A4BF mulss xmm0, [0x0083ED50]
         c.esp = c.esp + 0x18u;  // 0061A4C7 add esp, 0x18
         SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], F(0x922EACu)));  // 0061A4D1 lahf
         ua = ((c.eax >> 8) & 0xFF); ub = 0x44u;

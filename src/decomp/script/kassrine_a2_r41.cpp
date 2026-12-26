@@ -513,7 +513,7 @@ loc_0053BD1E:
     CallAt(c, R32(0x922230u), 0x0053BD29);  // 0053BD23 call [0x00922230]
     c.ecx = R32(c.esp + 0x14u);  // 0053BD29 mov ecx, [esp+0x14]
     W32(c.esp + 0x28u, c.ecx);  // 0053BD2D mov [esp+0x28], ecx
-    { uint32_t ea = (uint32_t)(c.esp + 0x28u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0053BD31 fadd [esp+0x28]
+    { uint32_t ea = (uint32_t)(c.esp + 0x28u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0053BD31 fadd [esp+0x28]
     Push(c, 0x10u);  // 0053BD35 push 0x10
     FstpF(c, c.esp + 0x30u);  // 0053BD37 fstp [esp+0x30]
     CallAt(c, R32(0x922928u), 0x0053BD41);  // 0053BD3B call [0x00922928]
@@ -550,8 +550,8 @@ loc_0053BD63:
     FstpF(c, c.esp + 0x30u);  // 0053BD99 fstp [esp+0x30]
     LoadSS(c, 0, R32(c.esp + 0x30u));  // 0053BD9D movss xmm0, dword ptr [esp+0x30]
     W32(c.esp + 0x3Cu, c.ecx);  // 0053BDA3 mov [esp+0x3C], ecx
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x3Cu);  // 0053BDA7 addss xmm0, [esp+0x3C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB9Cu);  // 0053BDAD mulss xmm0, [0x0083EB9C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x3Cu));  // 0053BDA7 addss xmm0, [esp+0x3C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB9Cu));  // 0053BDAD mulss xmm0, [0x0083EB9C]
     c.esp = c.esp + 0xCu;  // 0053BDB5 add esp, 0x0C
     c.edi = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 0053BDB8 cvttss2si edi, xmm0
     CallAt(c, R32(0x9223C4u), 0x0053BDC2);  // 0053BDBC call [0x009223C4]
@@ -572,7 +572,7 @@ loc_0053BDCA:
     c.ecx = c.ebx;  // 0053BDF4 mov ecx, ebx
     c.ecx = c.ecx - c.eax;  // 0053BDF6 sub ecx, eax
     c.xmm[0].f[0] = float(int32_t(c.ecx));  // 0053BDF8 cvtsi2ss xmm0, ecx
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB4Cu);  // 0053BDFC mulss xmm0, [0x0083EB4C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB4Cu));  // 0053BDFC mulss xmm0, [0x0083EB4C]
     Push(c, 0x10u);  // 0053BE04 push 0x10
     W32(c.esp + 0x38u, c.xmm[0].u[0]);  // 0053BE06 movss [esp+0x38], xmm0
     CallAt(c, R32(0x922928u), 0x0053BE12);  // 0053BE0C call [0x00922928]

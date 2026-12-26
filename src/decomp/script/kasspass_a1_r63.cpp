@@ -1524,7 +1524,7 @@ void BroLvl_kasspass_CallSlot922414(X86Context& c) {
     W32(c.fs_base, c.esp);  // 004F2C1E mov fs:[0x00000000], esp
     c.esp = c.esp - 0x30u;  // 004F2C25 sub esp, 0x30
     LoadSS(c, 0, R32(c.esp + 0x4Cu));  // 004F2C28 movss xmm0, dword ptr [esp+0x4C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EEACu);  // 004F2C2E addss xmm0, [0x0083EEAC]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EEACu));  // 004F2C2E addss xmm0, [0x0083EEAC]
     LoadSS(c, 1, R32(c.esp + 0x44u));  // 004F2C36 movss xmm1, dword ptr [esp+0x44]
     LoadSS(c, 2, R32(c.esp + 0x48u));  // 004F2C3C movss xmm2, dword ptr [esp+0x48]
     Push(c, c.esi);  // 004F2C42 push esi

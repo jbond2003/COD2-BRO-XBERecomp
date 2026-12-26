@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -78,10 +79,10 @@ loc_0076089A:
         Push(c, c.esi);  // 007608AB push esi
         CallAt(c, R32(0x922B38u), 0x007608B2);  // 007608AC call [0x00922B38]
         c.eax = R32(c.esp + 0x2Cu);  // 007608B2 mov eax, [esp+0x2C]
-        { uint32_t ea = (uint32_t)(0x8206BCu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 007608B6 fmul [0x008206BC]
+        { uint32_t ea = (uint32_t)(0x8206BCu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 007608B6 fmul [0x008206BC]
         W32(c.esp + 0xCu, c.eax);  // 007608BC mov [esp+0x0C], eax
         c.esp = c.esp + 0x4u;  // 007608C0 add esp, 0x04
-        { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 007608C3 fmul [esp+0x08]
+        { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 007608C3 fmul [esp+0x08]
         FstpF(c, c.esp + 0x4u);  // 007608C7 fstp [esp+0x04]
         goto loc_007608D5;  // 007608CB jmp 0x007608D5
     }
@@ -94,7 +95,7 @@ loc_007608D5:
     CallAt(c, R32(0x922B20u), 0x007608E1);  // 007608DB call [0x00922B20]
     c.ecx = R32(c.eax);  // 007608E1 mov ecx, [eax]
     LoadSS(c, 0, R32(c.esp + 0xCu));  // 007608E3 movss xmm0, dword ptr [esp+0x0C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB24u);  // 007608E9 mulss xmm0, [0x0083EB24]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB24u));  // 007608E9 mulss xmm0, [0x0083EB24]
     c.esp = c.esp + 0x8u;  // 007608F1 add esp, 0x08
     W32(c.esp + 0xCu, c.ecx);  // 007608F4 mov [esp+0x0C], ecx
     c.edx = R32(c.eax + 0x4u);  // 007608F8 mov edx, [eax+0x04]

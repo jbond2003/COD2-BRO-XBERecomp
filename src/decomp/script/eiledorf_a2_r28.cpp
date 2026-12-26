@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -708,7 +709,7 @@ void BroLvl_eilendorf_CemeteryGates(X86Context& c) {
     LoadSS(c, 1, R32(c.esp + 0x1Cu));  // 0073F18B movss xmm1, dword ptr [esp+0x1C]
     W32(c.esp + 0x20u, c.edx);  // 0073F191 mov [esp+0x20], edx
     LoadSS(c, 0, R32(c.esp + 0x20u));  // 0073F195 movss xmm0, dword ptr [esp+0x20]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x7E5C14u);  // 0073F19B addss xmm0, [0x007E5C14]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x7E5C14u));  // 0073F19B addss xmm0, [0x007E5C14]
     W32(c.esp + 0x18u, c.xmm[2].u[0]);  // 0073F1A3 movss [esp+0x18], xmm2
     c.ecx = R32(c.esp + 0x18u);  // 0073F1A9 mov ecx, [esp+0x18]
     c.eax = c.esp;  // 0073F1AD mov eax, esp
@@ -752,7 +753,7 @@ void BroLvl_eilendorf_CemeteryGates(X86Context& c) {
     LoadSS(c, 1, R32(c.esp + 0x1Cu));  // 0073F236 movss xmm1, dword ptr [esp+0x1C]
     W32(c.esp + 0x20u, c.eax);  // 0073F23C mov [esp+0x20], eax
     LoadSS(c, 0, R32(c.esp + 0x20u));  // 0073F240 movss xmm0, dword ptr [esp+0x20]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x7E5C14u);  // 0073F246 addss xmm0, [0x007E5C14]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x7E5C14u));  // 0073F246 addss xmm0, [0x007E5C14]
     W32(c.esp + 0x18u, c.xmm[2].u[0]);  // 0073F24E movss [esp+0x18], xmm2
     c.edx = R32(c.esp + 0x18u);  // 0073F254 mov edx, [esp+0x18]
     c.ecx = c.esp;  // 0073F258 mov ecx, esp
@@ -799,7 +800,7 @@ void BroLvl_eilendorf_CemeteryGates(X86Context& c) {
     W32(c.esp + 0x28u, c.xmm[0].u[0]);  // 0073F2F1 movss [esp+0x28], xmm0
     W32(c.esp + 0x20u, c.edx);  // 0073F2F7 mov [esp+0x20], edx
     LoadSS(c, 0, R32(c.esp + 0x20u));  // 0073F2FB movss xmm0, dword ptr [esp+0x20]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EC64u);  // 0073F301 addss xmm0, [0x0083EC64]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EC64u));  // 0073F301 addss xmm0, [0x0083EC64]
     c.edx = R32(c.esp + 0x28u);  // 0073F309 mov edx, [esp+0x28]
     c.eax = c.esp;  // 0073F30D mov eax, esp
     W32(c.eax, c.ecx);  // 0073F30F mov [eax], ecx

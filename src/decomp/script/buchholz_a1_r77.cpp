@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -159,7 +160,7 @@ void BroLvl_buchholz_WaitNotify_764FA0(X86Context& c) {
         c.eax = R32(c.esp + 0x24u);  // 00764FF8 mov eax, [esp+0x24]
         W32(c.esp + 0x8u, c.ecx);  // 00764FFC mov [esp+0x08], ecx
         Push(c, 0x0u);  // 00765000 push 0x00
-        { uint32_t ea = (uint32_t)(c.esp + 0xCu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00765002 fmul [esp+0x0C]
+        { uint32_t ea = (uint32_t)(c.esp + 0xCu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00765002 fmul [esp+0x0C]
         Push(c, 0x0u);  // 00765006 push 0x00
         Push(c, c.eax);  // 00765008 push eax
         FstpF(c, c.esp + 0x14u);  // 00765009 fstp [esp+0x14]

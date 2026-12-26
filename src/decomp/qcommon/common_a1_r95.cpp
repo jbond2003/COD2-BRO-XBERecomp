@@ -1,6 +1,7 @@
 // qcommon / common, agent 1 round 95: a file read whole, the clock, the events, the weapon's words, two kernel jumps
 // Drafted by tools/decomp/draft.py from the game's listing (each line keeps the instruction it comes
 // from): the same registers, pushes, frames and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -545,8 +546,8 @@ loc_002B1CE9:
     c.esi = Pop(c);  // 002B1D2D pop esi
     { ST(c, 0) = -ST(c, 0); }  // 002B1D2E fchs
     c.ebp = Pop(c);  // 002B1D30 pop ebp
-    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, (d + s)); x87_pop(c); }  // 002B1D31 faddp st1, st0
-    { uint32_t ea = (uint32_t)(0x83ED64u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 002B1D33 fmul [0x0083ED64]
+    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Add(d, s)); x87_pop(c); }  // 002B1D31 faddp st1, st0
+    { uint32_t ea = (uint32_t)(0x83ED64u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002B1D33 fmul [0x0083ED64]
     c.esp = c.esp + 0xCu;  // 002B1D39 add esp, 0x0C
     return Jump(c, 0x001F0BF4);  // 002B1D3C jmp 0x001F0BF4
 }

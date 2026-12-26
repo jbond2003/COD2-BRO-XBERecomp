@@ -4,6 +4,7 @@
 //
 // Written register for register (src/decomp/regs.h) from drafts of tools/decomp/draft.py, each reviewed against its
 // listing in generated/game. Checked with autotest.py's made-up cases and the play check.
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -82,7 +83,7 @@ void R_CallImport74(X86Context& c) {
 // R_CallScaledImport (00235D00): (eax; the value) the import at 0x95E6B4 called with the value scaled by 0x8DB12C
 void R_CallScaledImport(X86Context& c) {
     LoadSS(c, 0, R32(0x8DB12Cu));  // 00235D00 movss xmm0, dword ptr [0x008DB12C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x4u);  // 00235D08 mulss xmm0, [esp+0x04]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x4u));  // 00235D08 mulss xmm0, [esp+0x04]
     Push(c, c.ecx);  // 00235D0E push ecx
     W32(c.esp, c.xmm[0].u[0]);  // 00235D0F movss [esp], xmm0
     Push(c, c.eax);  // 00235D14 push eax

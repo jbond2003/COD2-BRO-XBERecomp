@@ -1,6 +1,7 @@
 // collision / cm, agent 1 round 94: windings clipped
 // Drafted by tools/decomp/draft.py from the game's listing (each line keeps the instruction it comes
 // from): the same registers, pushes, frames and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -45,13 +46,13 @@ void ClipWindingEpsilon(X86Context& c) {
 loc_002C16C0:
     c.ecx = R32(c.esp + 0x254u);  // 002C16C0 mov ecx, [esp+0x254]
     LoadSS(c, 0, R32(c.edx + 0x4u));  // 002C16C7 movss xmm0, dword ptr [edx+0x04]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ecx + 0x8u);  // 002C16CC mulss xmm0, [ecx+0x08]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.ecx + 0x8u));  // 002C16CC mulss xmm0, [ecx+0x08]
     LoadSS(c, 2, R32(c.edx - 0x4u));  // 002C16D1 movss xmm2, dword ptr [edx-0x04]
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.ecx);  // 002C16D6 mulss xmm2, [ecx]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];  // 002C16DA addss xmm0, xmm2
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], F(c.ecx));  // 002C16D6 mulss xmm2, [ecx]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 002C16DA addss xmm0, xmm2
     LoadSS(c, 2, R32(c.edx));  // 002C16DE movss xmm2, dword ptr [edx]
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.ecx + 0x4u);  // 002C16E2 mulss xmm2, [ecx+0x04]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];  // 002C16E7 addss xmm0, xmm2
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], F(c.ecx + 0x4u));  // 002C16E2 mulss xmm2, [ecx+0x04]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 002C16E7 addss xmm0, xmm2
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0x258u);  // 002C16EB subss xmm0, [esp+0x258]
     fa = c.xmm[0].f[0]; fb = c.xmm[1].f[0];
     W32(0x98BC48u, c.xmm[0].u[0]);  // 002C16F7 movss [0x0098BC48], xmm0
@@ -289,8 +290,8 @@ loc_002C19C0:
     LoadSS(c, 1, R32(c.ebx + c.edx * 1));  // 002C19F7 movss xmm1, dword ptr [ebx+edx*1]
     c.eax = c.eax + c.ecx;  // 002C19FC add eax, ecx
     c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.eax + c.edx * 1);  // 002C19FE subss xmm1, [eax+edx*1]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 002C1A03 mulss xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.eax + c.edx * 1);  // 002C1A07 addss xmm1, [eax+edx*1]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 002C1A03 mulss xmm1, xmm0
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.eax + c.edx * 1));  // 002C1A07 addss xmm1, [eax+edx*1]
 loc_002C1A0C:
     c.eax = R32(c.esp + 0x20u);  // 002C1A0C mov eax, [esp+0x20]
     W32(c.edx + c.ebp * 1, c.xmm[1].u[0]);  // 002C1A10 movss [edx+ebp*1], xmm1

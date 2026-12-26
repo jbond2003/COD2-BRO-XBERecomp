@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -145,7 +146,7 @@ loc_00333501:
     c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x3Cu));  // 00333518 imul ecx, ecx, 0x3C
     c.ecx = c.ecx + c.edx;  // 0033351B add ecx, edx
     c.xmm[1].f[0] = float(int32_t(c.ecx));  // 0033351D cvtsi2ss xmm1, ecx
-    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[0].f[0];  // 00333521 addss xmm1, xmm0
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00333521 addss xmm1, xmm0
     c.xmm[0] = c.xmm[1];  // 00333525 movaps xmm0, xmm1
 loc_00333528:
     Push(c, 0x8DCE64u);  // 00333528 push 0x8DCE64
@@ -579,7 +580,7 @@ loc_00334BC2:
     c.ecx = uint32_t(uint32_t(c.ecx) * uint32_t(0x3Cu));  // 00334BD9 imul ecx, ecx, 0x3C
     c.ecx = c.ecx + c.edx;  // 00334BDC add ecx, edx
     c.xmm[1].f[0] = float(int32_t(c.ecx));  // 00334BDE cvtsi2ss xmm1, ecx
-    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[0].f[0];  // 00334BE2 addss xmm1, xmm0
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00334BE2 addss xmm1, xmm0
     c.xmm[0] = c.xmm[1];  // 00334BE6 movaps xmm0, xmm1
 loc_00334BE9:
     Push(c, 0x8DCE64u);  // 00334BE9 push 0x8DCE64

@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -26,7 +27,7 @@ void BroLvl_tunisia_GetVierlingTargets(X86Context& c) {
     CallAt(c, R32(0x922188u), 0x004B5CD1);  // 004B5CCB call [0x00922188]
     Push(c, 0x40000000u);  // 004B5CD1 push 0x40000000
     CallAt(c, R32(0x922230u), 0x004B5CDC);  // 004B5CD6 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EC9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 004B5CDC fadd [0x0083EC9C]
+    { uint32_t ea = (uint32_t)(0x83EC9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004B5CDC fadd [0x0083EC9C]
     c.esp = c.esp + 0x8u;  // 004B5CE2 add esp, 0x08
     FstpF(c, c.esp);  // 004B5CE5 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x004B5CED);  // 004B5CE8 call 0x0011E4F0
@@ -41,7 +42,7 @@ void BroLvl_tunisia_GetVierlingTargets(X86Context& c) {
     CallAt(c, 0x00136900, 0x004B5D0B);  // 004B5D06 call 0x00136900
     Push(c, 0x3F000000u);  // 004B5D0B push 0x3F000000
     CallAt(c, R32(0x922230u), 0x004B5D16);  // 004B5D10 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EBF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 004B5D16 fadd [0x0083EBF8]
+    { uint32_t ea = (uint32_t)(0x83EBF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004B5D16 fadd [0x0083EBF8]
     c.esp = c.esp + 0x8u;  // 004B5D1C add esp, 0x08
     FstpF(c, c.esp);  // 004B5D1F fstp [esp]
     CallAt(c, 0x0011E4F0, 0x004B5D27);  // 004B5D22 call 0x0011E4F0
@@ -56,7 +57,7 @@ void BroLvl_tunisia_GetVierlingTargets(X86Context& c) {
     CallAt(c, 0x00136900, 0x004B5D45);  // 004B5D40 call 0x00136900
     Push(c, 0x3F000000u);  // 004B5D45 push 0x3F000000
     CallAt(c, R32(0x922230u), 0x004B5D50);  // 004B5D4A call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 004B5D50 fadd [0x0083EB24]
+    { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004B5D50 fadd [0x0083EB24]
     c.esp = c.esp + 0x8u;  // 004B5D56 add esp, 0x08
     FstpF(c, c.esp);  // 004B5D59 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x004B5D61);  // 004B5D5C call 0x0011E4F0
@@ -121,7 +122,7 @@ void BroLvl_tunisia_GetVierlingFakeTargets(X86Context& c) {
     CallAt(c, 0x00136900, 0x004B5E26);  // 004B5E21 call 0x00136900
     Push(c, 0x40A00000u);  // 004B5E26 push 0x40A00000
     CallAt(c, R32(0x922230u), 0x004B5E31);  // 004B5E2B call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EBF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 004B5E31 fadd [0x0083EBF8]
+    { uint32_t ea = (uint32_t)(0x83EBF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004B5E31 fadd [0x0083EBF8]
     c.esp = c.esp + 0x8u;  // 004B5E37 add esp, 0x08
     FstpF(c, c.esp);  // 004B5E3A fstp [esp]
     CallAt(c, 0x0011E4F0, 0x004B5E42);  // 004B5E3D call 0x0011E4F0
@@ -136,7 +137,7 @@ void BroLvl_tunisia_GetVierlingFakeTargets(X86Context& c) {
     CallAt(c, 0x00136900, 0x004B5E60);  // 004B5E5B call 0x00136900
     Push(c, 0x40A00000u);  // 004B5E60 push 0x40A00000
     CallAt(c, R32(0x922230u), 0x004B5E6B);  // 004B5E65 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EBF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 004B5E6B fadd [0x0083EBF8]
+    { uint32_t ea = (uint32_t)(0x83EBF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004B5E6B fadd [0x0083EBF8]
     c.esp = c.esp + 0x8u;  // 004B5E71 add esp, 0x08
     FstpF(c, c.esp);  // 004B5E74 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x004B5E7C);  // 004B5E77 call 0x0011E4F0
@@ -151,7 +152,7 @@ void BroLvl_tunisia_GetVierlingFakeTargets(X86Context& c) {
     CallAt(c, 0x00136900, 0x004B5E9A);  // 004B5E95 call 0x00136900
     Push(c, 0x40000000u);  // 004B5E9A push 0x40000000
     CallAt(c, R32(0x922230u), 0x004B5EA5);  // 004B5E9F call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EC9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 004B5EA5 fadd [0x0083EC9C]
+    { uint32_t ea = (uint32_t)(0x83EC9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004B5EA5 fadd [0x0083EC9C]
     c.esp = c.esp + 0x8u;  // 004B5EAB add esp, 0x08
     FstpF(c, c.esp);  // 004B5EAE fstp [esp]
     CallAt(c, 0x0011E4F0, 0x004B5EB6);  // 004B5EB1 call 0x0011E4F0

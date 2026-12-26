@@ -696,7 +696,7 @@ void BroLvl_kasspass_RandomFloat_Wait(X86Context& c) {
 loc_004F77C0:
     Push(c, 0x3ECCCCCDu);  // 004F77C0 push 0x3ECCCCCD
     CallAt(c, R32(0x922230u), 0x004F77CB);  // 004F77C5 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EBF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 004F77CB fadd [0x0083EBF8]
+    { uint32_t ea = (uint32_t)(0x83EBF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004F77CB fadd [0x0083EBF8]
     FstpF(c, c.esp);  // 004F77D1 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x004F77D9);  // 004F77D4 call 0x0011E4F0
     c.esp = c.esp + 0x4u;  // 004F77D9 add esp, 0x04

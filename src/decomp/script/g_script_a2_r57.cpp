@@ -3,6 +3,7 @@
 // the game. How each was checked is in its row of the batch table.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1194,7 +1195,7 @@ loc_001E1A89:
     if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 001E1A98 jnp 0x001E1ABA
         Push(c, c.esi);  // 001E1A9A push esi
         CallAt(c, R32(0x922DF0u), 0x001E1AA1);  // 001E1A9B call [0x00922DF0]
-        { uint32_t ea = (uint32_t)(0x83EF08u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 001E1AA1 fsub [0x0083EF08]
+        { uint32_t ea = (uint32_t)(0x83EF08u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 001E1AA1 fsub [0x0083EF08]
         FstpF(c, c.esp + 0x4Cu);  // 001E1AA7 fstp [esp+0x4C]
         c.eax = R32(c.esp + 0x4Cu);  // 001E1AAB mov eax, [esp+0x4C]
         Push(c, c.eax);  // 001E1AAF push eax

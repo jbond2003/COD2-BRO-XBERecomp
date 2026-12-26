@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -27,9 +28,9 @@ inline bool EvenParity(uint32_t v) {
     return !(v & 1);
 }
 
-inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] * b.f[i]; }
+inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = MulSS(a.f[i], b.f[i]); }
 
-inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] + b.f[i]; }
+inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = AddSS(a.f[i], b.f[i]); }
 
 inline void SubPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] - b.f[i]; }
 
@@ -71,12 +72,12 @@ void Weapon_MeleeTrace(X86Context& c) {
     LoadSS(c, 5, R32(c.esi + 0x8u));  // 00265C3A movss xmm5, dword ptr [esi+0x08]
     c.ecx = 0u;  // 00265C3F xor ecx, ecx
     ua = c.eax; ub = c.ecx;
-    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[0].f[0];  // 00265C43 mulss xmm3, xmm0
-    c.xmm[3].f[0] = c.xmm[3].f[0] + F(c.esi + 0x24u);  // 00265C47 addss xmm3, [esi+0x24]
-    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[0].f[0];  // 00265C4C mulss xmm4, xmm0
-    c.xmm[4].f[0] = c.xmm[4].f[0] + F(c.esi + 0x28u);  // 00265C50 addss xmm4, [esi+0x28]
-    c.xmm[5].f[0] = c.xmm[5].f[0] * c.xmm[0].f[0];  // 00265C55 mulss xmm5, xmm0
-    c.xmm[5].f[0] = c.xmm[5].f[0] + F(c.esi + 0x2Cu);  // 00265C59 addss xmm5, [esi+0x2C]
+    c.xmm[3].f[0] = MulSS(c.xmm[3].f[0], c.xmm[0].f[0]);  // 00265C43 mulss xmm3, xmm0
+    c.xmm[3].f[0] = AddSS(c.xmm[3].f[0], F(c.esi + 0x24u));  // 00265C47 addss xmm3, [esi+0x24]
+    c.xmm[4].f[0] = MulSS(c.xmm[4].f[0], c.xmm[0].f[0]);  // 00265C4C mulss xmm4, xmm0
+    c.xmm[4].f[0] = AddSS(c.xmm[4].f[0], F(c.esi + 0x28u));  // 00265C50 addss xmm4, [esi+0x28]
+    c.xmm[5].f[0] = MulSS(c.xmm[5].f[0], c.xmm[0].f[0]);  // 00265C55 mulss xmm5, xmm0
+    c.xmm[5].f[0] = AddSS(c.xmm[5].f[0], F(c.esi + 0x2Cu));  // 00265C59 addss xmm5, [esi+0x2C]
     Push(c, c.edi);  // 00265C5E push edi
     W32(c.esp + 0x80u, c.ecx);  // 00265C5F mov [esp+0x80], ecx
     W32(c.esp + 0x84u, c.ecx);  // 00265C66 mov [esp+0x84], ecx
@@ -158,19 +159,19 @@ void Weapon_MeleeTrace(X86Context& c) {
     LoadSS(c, 0, R32(0x83EF1Cu));  // 00265DB2 movss xmm0, dword ptr [0x0083EF1C]
     M128(c.esp + 0xB0u) = c.xmm[1];  // 00265DBA movaps [esp+0xB0], xmm1
     LoadSS(c, 1, R32(c.esi));  // 00265DC2 movss xmm1, dword ptr [esi]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00265DC6 mulss xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esi + 0x24u);  // 00265DCA addss xmm1, [esi+0x24]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00265DC6 mulss xmm1, xmm0
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esi + 0x24u));  // 00265DCA addss xmm1, [esi+0x24]
     W32(c.esp + 0x30u, c.xmm[1].u[0]);  // 00265DCF movss [esp+0x30], xmm1
     LoadSS(c, 1, R32(c.esi + 0x4u));  // 00265DD5 movss xmm1, dword ptr [esi+0x04]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00265DDA mulss xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esi + 0x28u);  // 00265DDE addss xmm1, [esi+0x28]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00265DDA mulss xmm1, xmm0
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esi + 0x28u));  // 00265DDE addss xmm1, [esi+0x28]
     W32(c.esp + 0x34u, c.xmm[1].u[0]);  // 00265DE3 movss [esp+0x34], xmm1
     LoadSS(c, 1, R32(c.esi + 0x8u));  // 00265DE9 movss xmm1, dword ptr [esi+0x08]
     Push(c, 0x200C000u);  // 00265DEE push 0x200C000
     c.eax = c.esp + 0xC4u;  // 00265DF3 lea eax, [esp+0xC4]
     Push(c, 0x80u);  // 00265DFA push 0x80
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00265DFF mulss xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esi + 0x2Cu);  // 00265E03 addss xmm1, [esi+0x2C]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00265DFF mulss xmm1, xmm0
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esi + 0x2Cu));  // 00265E03 addss xmm1, [esi+0x2C]
     Push(c, c.eax);  // 00265E08 push eax
     c.eax = c.esp + 0xBCu;  // 00265E09 lea eax, [esp+0xBC]
     c.ecx = c.esp + 0xACu;  // 00265E10 lea ecx, [esp+0xAC]
@@ -215,11 +216,11 @@ loc_00265E50:
     c.xmm[1] = c.xmm[0];  // 00265EC9 movaps xmm1, xmm0
     ShufPs(c.xmm[1], c.xmm[0], 0xAAu);  // 00265ECC shufps xmm1, xmm0, 0xAA
     ShufPs(c.xmm[7], c.xmm[0], 0x55u);  // 00265ED0 shufps xmm7, xmm0, 0x55
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[7].f[0];  // 00265ED4 addss xmm0, xmm7
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 00265ED8 addss xmm0, xmm1
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[7].f[0]);  // 00265ED4 addss xmm0, xmm7
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 00265ED8 addss xmm0, xmm1
     M128(c.esp + 0x10u) = c.xmm[0];  // 00265EDC movaps [esp+0x10], xmm0
     c.xmm[0] = c.xmm[2];  // 00265EE1 movaps xmm0, xmm2
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];  // 00265EE4 mulss xmm0, xmm2
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 00265EE4 mulss xmm0, xmm2
     if (c.xmm[0].f[0] > F(c.esp + 0x10u)) goto loc_00266069;  // 00265EED jnbe 0x00266069
 loc_00265EF3:
     c.edi = R32(c.esp + 0x90u);  // 00265EF3 mov edi, [esp+0x90]
@@ -363,12 +364,12 @@ loc_00266134:
 loc_00266170:
     LoadSS(c, 0, R32(c.edx - 0x4u));  // 00266170 movss xmm0, dword ptr [edx-0x04]
     LoadSS(c, 5, R32(c.edx - 0x8u));  // 00266175 movss xmm5, dword ptr [edx-0x08]
-    c.xmm[5].f[0] = c.xmm[5].f[0] * c.xmm[3].f[0];  // 0026617A mulss xmm5, xmm3
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[4].f[0];  // 0026617E mulss xmm0, xmm4
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[5].f[0];  // 00266182 addss xmm0, xmm5
+    c.xmm[5].f[0] = MulSS(c.xmm[5].f[0], c.xmm[3].f[0]);  // 0026617A mulss xmm5, xmm3
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[4].f[0]);  // 0026617E mulss xmm0, xmm4
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[5].f[0]);  // 00266182 addss xmm0, xmm5
     c.xmm[5] = c.xmm[2];  // 00266186 movaps xmm5, xmm2
-    c.xmm[5].f[0] = c.xmm[5].f[0] * F(c.edx);  // 00266189 mulss xmm5, [edx]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[5].f[0];  // 0026618D addss xmm0, xmm5
+    c.xmm[5].f[0] = MulSS(c.xmm[5].f[0], F(c.edx));  // 00266189 mulss xmm5, [edx]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[5].f[0]);  // 0026618D addss xmm0, xmm5
     if (c.xmm[0].f[0] > c.xmm[1].f[0]) {  // 00266194 jbe 0x002661A1
         c.eax = R32(c.esp + 0x2Cu);  // 00266196 mov eax, [esp+0x2C]
         c.xmm[1] = c.xmm[0];  // 0026619A movaps xmm1, xmm0

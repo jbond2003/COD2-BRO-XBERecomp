@@ -1090,7 +1090,7 @@ loc_0042B3FE:
     }
     LoadSS(c, 1, R32(c.esp + 0x48u));  // 0042B4EE movss xmm1, dword ptr [esp+0x48]
     LoadSS(c, 2, R32(c.esp + 0x44u));  // 0042B4F4 movss xmm2, dword ptr [esp+0x44]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(0x83EC84u);  // 0042B4FA addss xmm1, [0x0083EC84]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(0x83EC84u));  // 0042B4FA addss xmm1, [0x0083EC84]
     LoadSS(c, 0, R32(c.esp + 0x4Cu));  // 0042B502 movss xmm0, dword ptr [esp+0x4C]
     W32(c.esp + 0x5Cu, c.xmm[2].u[0]);  // 0042B508 movss [esp+0x5C], xmm2
     c.edx = R32(c.esp + 0x5Cu);  // 0042B50E mov edx, [esp+0x5C]

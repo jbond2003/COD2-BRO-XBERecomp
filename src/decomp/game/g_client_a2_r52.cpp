@@ -3,6 +3,7 @@
 // the game. How each was checked is in its row of the batch table.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -433,13 +434,13 @@ void Pickup_Weapon(X86Context& c) {
         c.ecx = R32(0x95F4D8u);  // 0026892B mov ecx, [0x0095F4D8]
         c.esi = c.esi - 1u;  // 00268931 dec esi
         c.xmm[1].f[0] = float(int32_t(c.eax));  // 00268932 cvtsi2ss xmm1, eax
-        c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83EBE0u);  // 00268936 mulss xmm1, [0x0083EBE0]
-        c.xmm[1].f[0] = c.xmm[1].f[0] + F(0x83EB20u);  // 0026893E addss xmm1, [0x0083EB20]
+        c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(0x83EBE0u));  // 00268936 mulss xmm1, [0x0083EBE0]
+        c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(0x83EB20u));  // 0026893E addss xmm1, [0x0083EB20]
         c.xmm[0].f[0] = float(int32_t(c.esi));  // 00268946 cvtsi2ss xmm0, esi
-        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0026894A mulss xmm1, xmm0
+        c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0026894A mulss xmm1, xmm0
         LoadSS(c, 0, R32(0x83EB24u));  // 0026894E movss xmm0, dword ptr [0x0083EB24]
-        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00268956 mulss xmm1, xmm0
-        c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[0].f[0];  // 0026895A addss xmm1, xmm0
+        c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00268956 mulss xmm1, xmm0
+        c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0026895A addss xmm1, xmm0
         c.edx = uint32_t(sse_cvtt(c.xmm[1].f[0]));  // 0026895E cvttss2si edx, xmm1
         c.edx = c.edx + 1u;  // 00268962 inc edx
         W32(c.ebx + 0x370u, c.edx);  // 00268963 mov [ebx+0x370], edx

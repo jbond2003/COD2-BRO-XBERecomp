@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -36,7 +37,7 @@ inline bool EvenParity(uint32_t v) {
     return !(v & 1);
 }
 
-inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] + b.f[i]; }
+inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = AddSS(a.f[i], b.f[i]); }
 
 inline void ShufPs(X86Xmm& r, X86Xmm b, uint32_t k) {
     const X86Xmm a = r;
@@ -401,7 +402,7 @@ loc_0032BE8D:
         goto loc_0032BEC3;  // 0032BEB6 jmp 0x0032BEC3
     }
     if (c.esi != 0x20u) goto loc_0032BEC3;  // 0032BEBB jnz 0x0032BEC3
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x48u);  // 0032BEBD addss xmm1, [esp+0x48]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x48u));  // 0032BEBD addss xmm1, [esp+0x48]
 loc_0032BEC3:
     ua = c.edi; ub = 0x40u;
     LoadSS(c, 0, R32(c.esp + 0x34u));  // 0032BEC6 movss xmm0, dword ptr [esp+0x34]
@@ -410,7 +411,7 @@ loc_0032BEC3:
         goto loc_0032BEE4;  // 0032BED4 jmp 0x0032BEE4
     }
     if (c.edi != 0x80u) goto loc_0032BEE4;  // 0032BEDC jnz 0x0032BEE4
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x4Cu);  // 0032BEDE addss xmm0, [esp+0x4C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x4Cu));  // 0032BEDE addss xmm0, [esp+0x4C]
 loc_0032BEE4:
     c.eax = R32(c.ebp + 0x10u);  // 0032BEE4 mov eax, [ebp+0x10]
     c.xmm[2] = X86Xmm{};  // 0032BEE7 xorps xmm2, xmm2
@@ -420,7 +421,7 @@ loc_0032BEE4:
     c.xmm[2] = M128(c.eax + 0x30u);  // 0032BEFC movaps xmm2, [eax+0x30]
     c.xmm[1].u[0] = c.xmm[1].u[0];  // 0032BF00 movss xmm1, xmm1
     ShufPs(c.xmm[1], c.xmm[1], 0x00u);  // 0032BF04 shufps xmm1, xmm1, 0x00
-    c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[1].f[0];  // 0032BF08 addss xmm2, xmm1
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], c.xmm[1].f[0]);  // 0032BF08 addss xmm2, xmm1
     c.xmm[1] = M128(c.eax + 0x30u);  // 0032BF0C movaps xmm1, [eax+0x30]
     c.xmm[0].u[0] = c.xmm[0].u[0];  // 0032BF10 movss xmm0, xmm0
     ShufPs(c.xmm[0], c.xmm[0], 0x00u);  // 0032BF14 shufps xmm0, xmm0, 0x00
@@ -514,7 +515,7 @@ loc_0032C01F:
     c.ecx = c.esi;  // 0032C022 mov ecx, esi
     CallAt(c, R32(c.edx + 0xE4u), 0x0032C02A);  // 0032C024 call [edx+0xE4]
     LoadSS(c, 0, R32(c.esp + 0x48u));  // 0032C02A movss xmm0, dword ptr [esp+0x48]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EBA8u);  // 0032C030 mulss xmm0, [0x0083EBA8]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EBA8u));  // 0032C030 mulss xmm0, [0x0083EBA8]
     c.eax = R32(c.esi);  // 0032C038 mov eax, [esi]
     c.ecx = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 0032C03A cvttss2si ecx, xmm0
     Push(c, c.ecx);  // 0032C03E push ecx

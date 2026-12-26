@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -470,7 +471,7 @@ void NAL_ClipSetPlayer_Update(X86Context& c) {
     W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 0008EEAA movss [esp+0x10], xmm0
     LoadSS(c, 0, R32(c.edi + 0x14u));  // 0008EEB0 movss xmm0, dword ptr [edi+0x14]
     W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 0008EEB5 movss [esp+0x08], xmm0
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x1Cu);  // 0008EEBB addss xmm0, [esp+0x1C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x1Cu));  // 0008EEBB addss xmm0, [esp+0x1C]
     W32(c.edi + 0x14u, c.xmm[0].u[0]);  // 0008EEC1 movss [edi+0x14], xmm0
     c.eax = R32(c.edx + 0x8u);  // 0008EEC6 mov eax, [edx+0x08]
     LoadSS(c, 2, R32(c.eax + 0x38u));  // 0008EEC9 movss xmm2, dword ptr [eax+0x38]
@@ -489,12 +490,12 @@ loc_0008EEE0:
     c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[0].f[0];  // 0008EEFB subss xmm1, xmm0
     W32(c.esp + 0x28u, c.xmm[1].u[0]);  // 0008EEFF movss [esp+0x28], xmm1
     LoadSS(c, 1, R32(c.edi + 0x10u));  // 0008EF05 movss xmm1, dword ptr [edi+0x10]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[0].f[0];  // 0008EF0A addss xmm1, xmm0
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0008EF0A addss xmm1, xmm0
     W32(c.edi + 0x10u, c.xmm[1].u[0]);  // 0008EF0E movss [edi+0x10], xmm1
     c.xmm[0] = c.xmm[3];  // 0008EF13 movaps xmm0, xmm3
     c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[2].f[0];  // 0008EF16 divss xmm0, xmm2
     c.xmm[1] = c.xmm[0];  // 0008EF1A movaps xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.edi + 0x14u);  // 0008EF1D mulss xmm1, [edi+0x14]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.edi + 0x14u));  // 0008EF1D mulss xmm1, [edi+0x14]
     fa = c.xmm[1].f[0]; fb = c.xmm[3].f[0];
     W32(c.esp + 0x20u, c.xmm[3].u[0]);  // 0008EF25 movss [esp+0x20], xmm3
     if (!(fa > fb)) {  // 0008EF2B jnbe 0x0008EF33
@@ -503,7 +504,7 @@ loc_0008EEE0:
     c.esi = R32(c.edi + 0x8u);  // 0008EF33 mov esi, [edi+0x08]
     if (c.esi == 0) goto loc_0008EF8F;  // 0008EF38 jz 0x0008EF8F
     c.ebx = R32(c.esp + 0x20u);  // 0008EF3A mov ebx, [esp+0x20]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[4].f[0];  // 0008EF3E mulss xmm0, xmm4
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[4].f[0]);  // 0008EF3E mulss xmm0, xmm4
     W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 0008EF42 movss [esp+0x18], xmm0
     c.ebp = R32(c.esp + 0x18u);  // 0008EF48 mov ebp, [esp+0x18]
     // 0008EF4C lea esp, [esp] (filler)
@@ -593,12 +594,12 @@ loc_0008F04A:
     LoadSS(c, 0, R32(c.edi + 0x10u));  // 0008F04A movss xmm0, dword ptr [edi+0x10]
     c.esi = R32(c.edi + 0x8u);  // 0008F04F mov esi, [edi+0x08]
     ua = c.esi;
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x28u);  // 0008F054 addss xmm0, [esp+0x28]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x28u));  // 0008F054 addss xmm0, [esp+0x28]
     W32(c.edi + 0x10u, c.xmm[0].u[0]);  // 0008F05A movss [edi+0x10], xmm0
     if (ua == 0) goto loc_0008F0C1;  // 0008F05F jz 0x0008F0C1
     c.xmm[3].f[0] = c.xmm[3].f[0] / c.xmm[2].f[0];  // 0008F061 divss xmm3, xmm2
     W32(c.esp + 0x28u, c.xmm[3].u[0]);  // 0008F065 movss [esp+0x28], xmm3
-    c.xmm[3].f[0] = c.xmm[3].f[0] * F(c.esp + 0x14u);  // 0008F06B mulss xmm3, [esp+0x14]
+    c.xmm[3].f[0] = MulSS(c.xmm[3].f[0], F(c.esp + 0x14u));  // 0008F06B mulss xmm3, [esp+0x14]
     W32(c.esp + 0x18u, c.xmm[3].u[0]);  // 0008F071 movss [esp+0x18], xmm3
     c.ebx = R32(c.esp + 0x18u);  // 0008F077 mov ebx, [esp+0x18]
     goto loc_0008F080;  // 0008F07B jmp 0x0008F080
@@ -615,7 +616,7 @@ loc_0008F080:
     c.edx = R32(c.esp + 0x1Cu);  // 0008F094 mov edx, [esp+0x1C]
     c.ecx = R32(c.esi);  // 0008F098 mov ecx, [esi]
     LoadSS(c, 0, R32(c.esp + 0x28u));  // 0008F09A movss xmm0, dword ptr [esp+0x28]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.edi + 0x14u);  // 0008F0A0 mulss xmm0, [edi+0x14]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.edi + 0x14u));  // 0008F0A0 mulss xmm0, [edi+0x14]
     c.eax = R32(c.ecx);  // 0008F0A5 mov eax, [ecx]
     Push(c, c.edx);  // 0008F0A7 push edx
     c.edx = R32(c.edi + 0x10u);  // 0008F0A8 mov edx, [edi+0x10]

@@ -4,6 +4,7 @@
 //
 // Written register for register (src/decomp/regs.h) from drafts of tools/decomp/draft.py, each reviewed against its
 // listing in generated/game. Checked with autotest.py's made-up cases and the play check.
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -73,7 +74,7 @@ void FE_BonusMenuUpdate(X86Context& c) {
     if ((c.eax & 0xFF) != 0) {  // 0031D775 jz 0x0031D7B0
         LoadSS(c, 0, R32(c.esp + 0x14u));  // 0031D777 movss xmm0, dword ptr [esp+0x14]
         { uint32_t ea = (uint32_t)(0x83EB10u); x87_push(c, kernel::G<double>(ea)); }  // 0031D77D fld [0x0083EB10]
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esi + 0x3Cu);  // 0031D783 addss xmm0, [esi+0x3C]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esi + 0x3Cu));  // 0031D783 addss xmm0, [esi+0x3C]
         W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 0031D788 movss [esp+0x14], xmm0
         x87_push(c, double(F(c.esp + 0x14u)));  // 0031D78E fld [esp+0x14]
         W32(c.esi + 0x3Cu, c.xmm[0].u[0]);  // 0031D792 movss [esi+0x3C], xmm0

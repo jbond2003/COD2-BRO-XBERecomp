@@ -826,7 +826,7 @@ void BroLvl_gela_GetNode_ScrWait_NotifyName_targetname(X86Context& c) {
     CallAt(c, 0x0011E750, 0x005D29C0);  // 005D29BB call 0x0011E750
     Push(c, 0x3FF33333u);  // 005D29C0 push 0x3FF33333
     CallAt(c, R32(0x922230u), 0x005D29CB);  // 005D29C5 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83F1D4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005D29CB fadd [0x0083F1D4]
+    { uint32_t ea = (uint32_t)(0x83F1D4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005D29CB fadd [0x0083F1D4]
     c.esp = c.esp + 0x8u;  // 005D29D1 add esp, 0x08
     FstpF(c, c.esp);  // 005D29D4 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005D29DC);  // 005D29D7 call 0x0011E4F0
@@ -1140,7 +1140,7 @@ void BroLvl_gela_GetAI_RandomFloat_axis(X86Context& c) {
 loc_005DC580:
     Push(c, 0x3E99999Au);  // 005DC580 push 0x3E99999A
     CallAt(c, R32(0x922230u), 0x005DC58B);  // 005DC585 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EC44u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005DC58B fadd [0x0083EC44]
+    { uint32_t ea = (uint32_t)(0x83EC44u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005DC58B fadd [0x0083EC44]
     FstpF(c, c.esp);  // 005DC591 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005DC599);  // 005DC594 call 0x0011E4F0
     c.eax = R32(c.esp + 0x20u);  // 005DC599 mov eax, [esp+0x20]
@@ -1244,7 +1244,7 @@ void BroLvl_gela_GetAI_RandomFloat_axis_5DD1C0(X86Context& c) {
 loc_005DD250:
     Push(c, 0x3E99999Au);  // 005DD250 push 0x3E99999A
     CallAt(c, R32(0x922230u), 0x005DD25B);  // 005DD255 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EC44u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005DD25B fadd [0x0083EC44]
+    { uint32_t ea = (uint32_t)(0x83EC44u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005DD25B fadd [0x0083EC44]
     FstpF(c, c.esp);  // 005DD261 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005DD269);  // 005DD264 call 0x0011E4F0
     c.eax = R32(c.esp + 0x20u);  // 005DD269 mov eax, [esp+0x20]

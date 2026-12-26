@@ -5,6 +5,7 @@
 //
 // Written register for register (src/decomp/regs.h) from drafts of tools/decomp/draft.py, each reviewed against its
 // listing in generated/game. Checked with autotest.py's made-up cases and the play check.
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -87,7 +88,7 @@ loc_0030FA30:
     c.esi = uint32_t(int32_t(int16_t(uint32_t(R16(c.ecx + c.eax * 4 + 0x2u)))));  // 0030FA33 movsx esi, word ptr [ecx+eax*4+0x02]
     c.ecx = c.ecx + c.eax * 4 + 0x2u;  // 0030FA38 lea ecx, [ecx+eax*4+0x02]
     c.xmm[1].f[0] = float(int32_t(c.esi));  // 0030FA3C cvtsi2ss xmm1, esi
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0030FA40 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0030FA40 mulss xmm1, xmm0
     c.esi = uint32_t(sse_cvtt(c.xmm[1].f[0]));  // 0030FA44 cvttss2si esi, xmm1
     W16(c.ecx, uint16_t((c.esi & 0xFFFF)));  // 0030FA48 mov word ptr [ecx], si
     c.ecx = R32(c.edx + 0x1Cu);  // 0030FA4B mov ecx, [edx+0x1C]

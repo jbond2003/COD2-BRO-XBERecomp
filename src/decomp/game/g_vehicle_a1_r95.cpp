@@ -1,6 +1,7 @@
 // game / g_vehicle, agent 1 round 95: a vehicle type read
 // Drafted by tools/decomp/draft.py from the game's listing (each line keeps the instruction it comes
 // from): the same registers, pushes, frames and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -78,17 +79,17 @@ loc_0024DFD7:
     if (c.eax != 0) {  // 0024E007 jz 0x0024E12B
         LoadSS(c, 1, R32(c.esi + 0x48u));  // 0024E00D movss xmm1, dword ptr [esi+0x48]
         LoadSS(c, 0, R32(0x83EE64u));  // 0024E012 movss xmm0, dword ptr [0x0083EE64]
-        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0024E01A mulss xmm1, xmm0
+        c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0024E01A mulss xmm1, xmm0
         W32(c.esi + 0x48u, c.xmm[1].u[0]);  // 0024E01E movss [esi+0x48], xmm1
         LoadSS(c, 1, R32(c.esi + 0x60u));  // 0024E023 movss xmm1, dword ptr [esi+0x60]
-        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0024E028 mulss xmm1, xmm0
+        c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0024E028 mulss xmm1, xmm0
         W32(c.esi + 0x60u, c.xmm[1].u[0]);  // 0024E02C movss [esi+0x60], xmm1
         LoadSS(c, 1, R32(c.esi + 0x44u));  // 0024E031 movss xmm1, dword ptr [esi+0x44]
-        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0024E036 mulss xmm1, xmm0
+        c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0024E036 mulss xmm1, xmm0
         W32(c.esi + 0x44u, c.xmm[1].u[0]);  // 0024E03A movss [esi+0x44], xmm1
         LoadSS(c, 1, R32(c.esi + 0x194u));  // 0024E03F movss xmm1, dword ptr [esi+0x194]
         c.eax = 0u;  // 0024E047 xor eax, eax
-        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0024E049 mulss xmm1, xmm0
+        c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0024E049 mulss xmm1, xmm0
         W32(c.esi + 0x194u, c.xmm[1].u[0]);  // 0024E04D movss [esi+0x194], xmm1
         W32(c.esi + 0x18Cu, c.eax);  // 0024E055 mov [esi+0x18C], eax
         W16(c.esi + 0x190u, uint16_t((c.eax & 0xFFFF)));  // 0024E05B mov word ptr [esi+0x190], ax

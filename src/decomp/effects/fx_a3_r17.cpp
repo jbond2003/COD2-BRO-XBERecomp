@@ -4,6 +4,7 @@
 //
 // Written register for register (src/decomp/regs.h) from drafts of tools/decomp/draft.py, each reviewed against its
 // listing in generated/game. Checked with autotest.py's made-up cases and the play check.
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -51,7 +52,7 @@ loc_002AE708:
         goto loc_002AE708;  // 002AE712 jmp 0x002AE708
     }
     LoadSS(c, 0, R32(c.ecx + 0x4u));  // 002AE714 movss xmm0, dword ptr [ecx+0x04]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x8u);  // 002AE719 mulss xmm0, [esp+0x08]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x8u));  // 002AE719 mulss xmm0, [esp+0x08]
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.ecx + 0x4u);  // 002AE71F subss xmm0, [ecx+0x04]
     c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.eax + 0x4u);  // 002AE724 divss xmm0, [eax+0x04]
     W32(c.ecx + 0x8u, c.xmm[0].u[0]);  // 002AE729 movss [ecx+0x08], xmm0

@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1495,7 +1496,7 @@ loc_006F2334:
     Push(c, 0x0u);  // 006F235E push 0x00
     W32(c.esp + 0x48u, c.eax);  // 006F2360 mov [esp+0x48], eax
     LoadSS(c, 0, R32(c.esp + 0x48u));  // 006F2364 movss xmm0, dword ptr [esp+0x48]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EEACu);  // 006F236A addss xmm0, [0x0083EEAC]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EEACu));  // 006F236A addss xmm0, [0x0083EEAC]
     W32(c.esp + 0x44u, c.edx);  // 006F2372 mov [esp+0x44], edx
     LoadSS(c, 1, R32(c.esp + 0x44u));  // 006F2376 movss xmm1, dword ptr [esp+0x44]
     W32(c.esp + 0x34u, c.ecx);  // 006F237C mov [esp+0x34], ecx
@@ -1516,7 +1517,7 @@ loc_006F2334:
     if (!EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_006F245E;  // 006F23C1 jnp 0x006F245E
     W32(c.esp + 0x18u, c.ebx);  // 006F23C7 mov [esp+0x18], ebx
     LoadSS(c, 0, R32(c.esp + 0x18u));  // 006F23CB movss xmm0, dword ptr [esp+0x18]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB9Cu);  // 006F23D1 mulss xmm0, [0x0083EB9C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB9Cu));  // 006F23D1 mulss xmm0, [0x0083EB9C]
     W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 006F23D9 movss [esp+0x10], xmm0
     CallAt(c, R32(0x9223C4u), 0x006F23E5);  // 006F23DF call [0x009223C4]
     c.ecx = R32(c.esp + 0x14u);  // 006F23E5 mov ecx, [esp+0x14]

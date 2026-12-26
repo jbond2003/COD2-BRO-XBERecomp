@@ -2,6 +2,7 @@
 // instruction, as a mission script function already decompiled (only the addresses differ: the section's own
 // callees, globals, keys and return addresses), generated from that function's body with every address moved
 // to the copy's own and checked against the copy's listing line by line.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -96,7 +97,7 @@ loc_0056E838:
     W32(c.esp + 0x2Cu, c.eax);  // 0056E85F mov [esp+0x2C], eax
     W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 0056E863 movss [esp+0x0C], xmm0
     LoadSS(c, 0, R32(c.esp + 0x2Cu));  // 0056E869 movss xmm0, dword ptr [esp+0x2C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EC84u);  // 0056E86F mulss xmm0, [0x0083EC84]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EC84u));  // 0056E86F mulss xmm0, [0x0083EC84]
     c.eax = c.esp;  // 0056E877 mov eax, esp
     W32(c.esp + 0x2Cu, c.xmm[0].u[0]);  // 0056E879 movss [esp+0x2C], xmm0
     W32(c.eax, c.edi);  // 0056E87F mov [eax], edi

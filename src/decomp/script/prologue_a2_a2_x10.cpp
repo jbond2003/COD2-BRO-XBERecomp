@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -371,7 +372,7 @@ loc_0042ACDD:
 loc_0042AD14:
     Push(c, 0x40400000u);  // 0042AD14 push 0x40400000
     CallAt(c, R32(0x922230u), 0x0042AD1F);  // 0042AD19 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0042AD1F fadd [0x0083EB20]
+    { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0042AD1F fadd [0x0083EB20]
     FstpF(c, c.esp);  // 0042AD25 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x0042AD2D);  // 0042AD28 call 0x0011E4F0
     c.edx = R32(c.esp + 0x18u);  // 0042AD2D mov edx, [esp+0x18]

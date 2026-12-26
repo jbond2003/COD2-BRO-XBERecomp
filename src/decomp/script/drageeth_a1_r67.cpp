@@ -2,6 +2,7 @@
 // instruction, as a mission script function already decompiled (only the addresses differ: the section's own
 // callees, globals, keys and return addresses), generated from that function's body with every address moved
 // to the copy's own and checked against the copy's listing line by line.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -971,13 +972,13 @@ loc_00793F11:
     W32(c.esp + 0x2Cu, c.edx);  // 00793F29 mov [esp+0x2C], edx
     c.edx = R32(c.eax + 0x8u);  // 00793F2D mov edx, [eax+0x08]
     LoadSS(c, 2, R32(c.esp + 0x2Cu));  // 00793F30 movss xmm2, dword ptr [esp+0x2C]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x94u);  // 00793F36 addss xmm2, [esp+0x94]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x94u));  // 00793F36 addss xmm2, [esp+0x94]
     W32(c.esp + 0x30u, c.ecx);  // 00793F3F mov [esp+0x30], ecx
     LoadSS(c, 1, R32(c.esp + 0x30u));  // 00793F43 movss xmm1, dword ptr [esp+0x30]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x98u);  // 00793F49 addss xmm1, [esp+0x98]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x98u));  // 00793F49 addss xmm1, [esp+0x98]
     W32(c.esp + 0x34u, c.edx);  // 00793F52 mov [esp+0x34], edx
     LoadSS(c, 0, R32(c.esp + 0x34u));  // 00793F56 movss xmm0, dword ptr [esp+0x34]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x9Cu);  // 00793F5C addss xmm0, [esp+0x9C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x9Cu));  // 00793F5C addss xmm0, [esp+0x9C]
     W32(c.esp + 0x94u, c.xmm[2].u[0]);  // 00793F65 movss [esp+0x94], xmm2
     c.eax = R32(c.esp + 0x94u);  // 00793F6E mov eax, [esp+0x94]
     W32(c.esp + 0x98u, c.xmm[1].u[0]);  // 00793F75 movss [esp+0x98], xmm1

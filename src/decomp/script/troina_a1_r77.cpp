@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -64,12 +65,12 @@ void BroLvl_troina_WaitNotify_6644D0(X86Context& c) {
     Push(c, 0x3E19999Au);  // 00664588 push 0x3E19999A
     W32(c.esp + 0x20u, c.ecx);  // 0066458D mov [esp+0x20], ecx
     LoadSS(c, 2, R32(c.esp + 0x20u));  // 00664591 movss xmm2, dword ptr [esp+0x20]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(0x83EB3Cu);  // 00664597 addss xmm2, [0x0083EB3C]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(0x83EB3Cu));  // 00664597 addss xmm2, [0x0083EB3C]
     Push(c, 0x3ECCCCCDu);  // 0066459F push 0x3ECCCCCD
     c.ecx = c.esp + 0x30u;  // 006645A4 lea ecx, [esp+0x30]
     W32(c.esp + 0x2Cu, c.eax);  // 006645A8 mov [esp+0x2C], eax
     LoadSS(c, 0, R32(c.esp + 0x2Cu));  // 006645AC movss xmm0, dword ptr [esp+0x2C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EC84u);  // 006645B2 addss xmm0, [0x0083EC84]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EC84u));  // 006645B2 addss xmm0, [0x0083EC84]
     Push(c, c.ecx);  // 006645BA push ecx
     W32(c.esp + 0x2Cu, c.edx);  // 006645BB mov [esp+0x2C], edx
     LoadSS(c, 1, R32(c.esp + 0x2Cu));  // 006645BF movss xmm1, dword ptr [esp+0x2C]

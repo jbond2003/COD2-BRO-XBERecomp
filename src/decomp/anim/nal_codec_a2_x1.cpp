@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -143,7 +144,7 @@ void NAL_Packed16EntropyIKSpin_DecodeChannel(X86Context& c) {
     Push(c, c.esi);  // 0008D521 push esi
     c.esi = R32(c.esp + 0x30u);  // 0008D522 mov esi, [esp+0x30]
     LoadSS(c, 0, R32(c.esi + 0x10u));  // 0008D526 movss xmm0, dword ptr [esi+0x10]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ebx);  // 0008D52B mulss xmm0, [ebx]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.ebx));  // 0008D52B mulss xmm0, [ebx]
     Push(c, c.edi);  // 0008D52F push edi
     c.edi = R32(c.esp + 0x1Cu);  // 0008D530 mov edi, [esp+0x1C]
     Push(c, c.edi);  // 0008D534 push edi
@@ -161,7 +162,7 @@ void NAL_Packed16EntropyIKSpin_DecodeChannel(X86Context& c) {
         c.eax = R32(c.esi + 0x4u);  // 0008D558 mov eax, [esi+0x04]
         c.ecx = R32(c.esi + 0x8u);  // 0008D55B mov ecx, [esi+0x08]
         LoadSS(c, 0, R32(c.ebx));  // 0008D55E movss xmm0, dword ptr [ebx]
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esi);  // 0008D562 mulss xmm0, [esi]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esi));  // 0008D562 mulss xmm0, [esi]
         c.edx = R32(c.esp + 0x28u);  // 0008D566 mov edx, [esp+0x28]
         Push(c, c.edi);  // 0008D56A push edi
         Push(c, c.eax);  // 0008D56B push eax
@@ -179,7 +180,7 @@ void NAL_Packed16EntropyIKSpin_DecodeChannel(X86Context& c) {
         c.ecx = R32(c.esi + 0x4u);  // 0008D58C mov ecx, [esi+0x04]
         c.edx = R32(c.esi + 0x8u);  // 0008D58F mov edx, [esi+0x08]
         LoadSS(c, 0, R32(c.ebx));  // 0008D592 movss xmm0, dword ptr [ebx]
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esi);  // 0008D596 mulss xmm0, [esi]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esi));  // 0008D596 mulss xmm0, [esi]
         c.eax = R32(c.esp + 0x28u);  // 0008D59A mov eax, [esp+0x28]
         Push(c, c.edi);  // 0008D59E push edi
         Push(c, c.ecx);  // 0008D59F push ecx
@@ -197,7 +198,7 @@ void NAL_Packed16EntropyIKSpin_DecodeChannel(X86Context& c) {
         c.edx = R32(c.esi + 0x4u);  // 0008D5C0 mov edx, [esi+0x04]
         c.eax = R32(c.esi + 0x8u);  // 0008D5C3 mov eax, [esi+0x08]
         LoadSS(c, 0, R32(c.ebx));  // 0008D5C6 movss xmm0, dword ptr [ebx]
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esi);  // 0008D5CA mulss xmm0, [esi]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esi));  // 0008D5CA mulss xmm0, [esi]
         Push(c, c.edi);  // 0008D5CE push edi
         Push(c, c.edx);  // 0008D5CF push edx
         c.edx = R32(c.esp + 0x20u);  // 0008D5D0 mov edx, [esp+0x20]
@@ -213,7 +214,7 @@ void NAL_Packed16EntropyIKSpin_DecodeChannel(X86Context& c) {
         c.ecx = c.ecx + 0xA0u;  // 0008D5E9 add ecx, 0xA0
         CallAt(c, 0x0008D6B0, 0x0008D5F4);  // 0008D5EF call 0x0008D6B0
         LoadSS(c, 0, R32(c.esi + 0xCu));  // 0008D5F4 movss xmm0, dword ptr [esi+0x0C]
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ebx);  // 0008D5F9 mulss xmm0, [ebx]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.ebx));  // 0008D5F9 mulss xmm0, [ebx]
         c.eax = R32(c.esp + 0x28u);  // 0008D5FD mov eax, [esp+0x28]
         Push(c, c.edi);  // 0008D601 push edi
         Push(c, 0x38C910A4u);  // 0008D602 push 0x38C910A4
@@ -241,7 +242,7 @@ void NAL_Packed16EntropyIKSpin_DecodeChannel(X86Context& c) {
     Push(c, c.eax);  // 0008D63D push eax
     CallAt(c, 0x00086280, 0x0008D643);  // 0008D63E call 0x00086280
     LoadSS(c, 0, R32(c.esi + 0x10u));  // 0008D643 movss xmm0, dword ptr [esi+0x10]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ebx);  // 0008D648 mulss xmm0, [ebx]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.ebx));  // 0008D648 mulss xmm0, [ebx]
     c.edx = R32(c.esp + 0x18u);  // 0008D64C mov edx, [esp+0x18]
     Push(c, c.edi);  // 0008D650 push edi
     Push(c, c.ecx);  // 0008D651 push ecx
@@ -255,7 +256,7 @@ void NAL_Packed16EntropyIKSpin_DecodeChannel(X86Context& c) {
     c.ecx = c.ecx + 0x40u;  // 0008D665 add ecx, 0x40
     CallAt(c, 0x00086280, 0x0008D66D);  // 0008D668 call 0x00086280
     LoadSS(c, 0, R32(c.esi + 0xCu));  // 0008D66D movss xmm0, dword ptr [esi+0x0C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.ebx);  // 0008D672 mulss xmm0, [ebx]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.ebx));  // 0008D672 mulss xmm0, [ebx]
     c.eax = R32(c.esp + 0x28u);  // 0008D676 mov eax, [esp+0x28]
     Push(c, c.edi);  // 0008D67A push edi
     Push(c, 0x38C910A4u);  // 0008D67B push 0x38C910A4
@@ -302,8 +303,8 @@ void NAL_EntropyReader_DecodeShorts(X86Context& c) {
     c.eax = R32(c.esp + 0xCu);  // 0008D6EE mov eax, [esp+0x0C]
 loc_0008D6F2:
     LoadSS(c, 0, R32(c.edi));  // 0008D6F2 movss xmm0, dword ptr [edi]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0008D6F6 addss xmm0, xmm1
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];  // 0008D6FA mulss xmm0, xmm2
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0008D6F6 addss xmm0, xmm1
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 0008D6FA mulss xmm0, xmm2
     if (c.xmm[3].f[0] > c.xmm[0].f[0]) {  // 0008D701 jbe 0x0008D70A
         W16(c.eax, uint16_t(0x8001u));  // 0008D703 mov word ptr [eax], 0x8001
         goto loc_0008D71D;  // 0008D708 jmp 0x0008D71D

@@ -2,6 +2,7 @@
 // interval, the time left in the frame) and the frame's begin, all reading the time stamp counter, drafted by tools/decomp/draft.py and reviewed line by line against the
 // game's listing (each line keeps the instruction it comes from): the same registers, pushes and return addresses as the
 // game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -24,9 +25,9 @@ void nglGetFrameTimeLeft(X86Context& c) {
     { uint32_t ea = (uint32_t)(0x902884u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0005E695 fild [0x00902884]
     c.esp = c.esp - 0xCu;  // 0005E69B sub esp, 0x0C
     if (int32_t(c.eax) < 0) {  // 0005E6A0 jnl 0x0005E6A8
-        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0005E6A2 fadd [0x0083EB2C]
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0005E6A2 fadd [0x0083EB2C]
     }
-    { uint32_t ea = (uint32_t)(0x83ED64u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 0005E6A8 fmul [0x0083ED64]
+    { uint32_t ea = (uint32_t)(0x83ED64u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0005E6A8 fmul [0x0083ED64]
     FstpF(c, c.esp + 0x4u);  // 0005E6AE fstp [esp+0x04]
     CallAt(c, 0x00064560, 0x0005E6B7);  // 0005E6B2 call 0x00064560
     ua = (c.eax & 0xFF);
@@ -39,10 +40,10 @@ void nglGetFrameTimeLeft(X86Context& c) {
     ua = c.ecx;
     W32(c.esp, c.xmm[0].u[0]);  // 0005E6D9 movss [esp], xmm0
     if (int32_t(ua) < 0) {  // 0005E6DE jnl 0x0005E6E6
-        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0005E6E0 fadd [0x0083EB2C]
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0005E6E0 fadd [0x0083EB2C]
     }
-    { uint32_t ea = (uint32_t)(c.esp); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 0005E6E6 fmul [esp]
-    { uint32_t ea = (uint32_t)(c.esp + 0x4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0005E6E9 fadd [esp+0x04]
+    { uint32_t ea = (uint32_t)(c.esp); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0005E6E6 fmul [esp]
+    { uint32_t ea = (uint32_t)(c.esp + 0x4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0005E6E9 fadd [esp+0x04]
     FstpF(c, c.esp + 0x8u);  // 0005E6ED fstp [esp+0x08]
     { uint64_t t = x86_rdtsc(); c.eax = (uint32_t)t; c.edx = (uint32_t)(t >> 32); }  // 0005E6F1 rdtsc
     W32(c.esp, c.eax);  // 0005E6F3 mov [esp], eax
@@ -55,10 +56,10 @@ void nglGetFrameTimeLeft(X86Context& c) {
     W32(c.esp + 0x4u, c.eax);  // 0005E707 mov [esp+0x04], eax
     { uint32_t ea = (uint32_t)(c.esp + 0x4u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0005E70B fild [esp+0x04]
     if (int32_t(ua) < 0) {  // 0005E70F jnl 0x0005E717
-        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0005E711 fadd [0x0083EB2C]
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0005E711 fadd [0x0083EB2C]
     }
-    { uint32_t ea = (uint32_t)(0x83ED64u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 0005E717 fmul [0x0083ED64]
-    { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (s - d)); }  // 0005E71D fsubr [esp+0x08]
+    { uint32_t ea = (uint32_t)(0x83ED64u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0005E717 fmul [0x0083ED64]
+    { uint32_t ea = (uint32_t)(c.esp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87SubR(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0005E71D fsubr [esp+0x08]
     c.esp = c.esp + 0xCu;  // 0005E721 add esp, 0x0C
     return Ret(c);  // 0005E724 ret
 }

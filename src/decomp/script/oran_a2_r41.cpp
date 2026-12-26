@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -1063,7 +1064,7 @@ void BroLvl_oran_Event2TowerPanzerGuy(X86Context& c) {
     c.edx = R32(c.esp + 0x4Cu);  // 0047F626 mov edx, [esp+0x4C]
     W32(c.esp + 0x50u, c.eax);  // 0047F62A mov [esp+0x50], eax
     LoadSS(c, 2, R32(c.esp + 0x50u));  // 0047F62E movss xmm2, dword ptr [esp+0x50]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(0x83EB64u);  // 0047F634 addss xmm2, [0x0083EB64]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(0x83EB64u));  // 0047F634 addss xmm2, [0x0083EB64]
     W32(c.esp + 0x54u, c.ecx);  // 0047F63C mov [esp+0x54], ecx
     LoadSS(c, 1, R32(c.esp + 0x54u));  // 0047F640 movss xmm1, dword ptr [esp+0x54]
     c.esp = c.esp + 0x28u;  // 0047F646 add esp, 0x28

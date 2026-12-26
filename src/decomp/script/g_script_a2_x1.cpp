@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -323,16 +324,16 @@ loc_001E2EBF:
     c.edx = R32(c.esp + 0x38u);  // 001E31B8 mov edx, [esp+0x38]
     W32(c.esp + 0x3Cu, c.eax);  // 001E31BC mov [esp+0x3C], eax
     LoadSS(c, 1, R32(c.esp + 0x3Cu));  // 001E31C0 movss xmm1, dword ptr [esp+0x3C]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001E31C6 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 001E31C6 mulss xmm1, xmm0
     W32(c.esp + 0x3Cu, c.xmm[1].u[0]);  // 001E31CA movss [esp+0x3C], xmm1
     W32(c.esp + 0x40u, c.ecx);  // 001E31D0 mov [esp+0x40], ecx
     LoadSS(c, 1, R32(c.esp + 0x40u));  // 001E31D4 movss xmm1, dword ptr [esp+0x40]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001E31DA mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 001E31DA mulss xmm1, xmm0
     W32(c.esp + 0x44u, c.edx);  // 001E31DE mov [esp+0x44], edx
     W32(c.esp + 0x40u, c.xmm[1].u[0]);  // 001E31E2 movss [esp+0x40], xmm1
     LoadSS(c, 1, R32(c.esp + 0x44u));  // 001E31E8 movss xmm1, dword ptr [esp+0x44]
     c.esp = c.esp + 0x10u;  // 001E31EE add esp, 0x10
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 001E31F1 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 001E31F1 mulss xmm1, xmm0
     Push(c, 0x0u);  // 001E31F5 push 0x00
     c.ecx = c.esp + 0x18u;  // 001E31F7 lea ecx, [esp+0x18]
     W32(c.esp + 0x38u, c.xmm[1].u[0]);  // 001E31FB movss [esp+0x38], xmm1
@@ -380,14 +381,14 @@ loc_001E3260:
     c.eax = R32(c.eax + 0x8u);  // 001E3298 mov eax, [eax+0x08]
     W32(c.esp + 0x2Cu, c.ecx);  // 001E329B mov [esp+0x2C], ecx
     LoadSS(c, 2, R32(c.esp + 0x2Cu));  // 001E329F movss xmm2, dword ptr [esp+0x2C]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x38u);  // 001E32A5 addss xmm2, [esp+0x38]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x38u));  // 001E32A5 addss xmm2, [esp+0x38]
     c.esp = c.esp + 0xCu;  // 001E32AB add esp, 0x0C
     W32(c.esp + 0x24u, c.edx);  // 001E32AE mov [esp+0x24], edx
     LoadSS(c, 1, R32(c.esp + 0x24u));  // 001E32B2 movss xmm1, dword ptr [esp+0x24]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x30u);  // 001E32B8 addss xmm1, [esp+0x30]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x30u));  // 001E32B8 addss xmm1, [esp+0x30]
     W32(c.esp + 0x28u, c.eax);  // 001E32BE mov [esp+0x28], eax
     LoadSS(c, 0, R32(c.esp + 0x28u));  // 001E32C2 movss xmm0, dword ptr [esp+0x28]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x34u);  // 001E32C8 addss xmm0, [esp+0x34]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x34u));  // 001E32C8 addss xmm0, [esp+0x34]
     Push(c, 0x839E8Cu);  // 001E32CE push 0x839E8C
     c.ecx = c.esp + 0x20u;  // 001E32D3 lea ecx, [esp+0x20]
     W32(c.esp + 0x48u, c.xmm[2].u[0]);  // 001E32D7 movss [esp+0x48], xmm2

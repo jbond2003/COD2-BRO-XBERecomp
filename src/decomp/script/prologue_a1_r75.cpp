@@ -65,7 +65,7 @@ loc_0041E662:
 loc_0041E676:
     Push(c, 0x40133333u);  // 0041E676 push 0x40133333
     CallAt(c, R32(0x922230u), 0x0041E681);  // 0041E67B call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x7F39B4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0041E681 fadd [0x007F39B4]
+    { uint32_t ea = (uint32_t)(0x7F39B4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0041E681 fadd [0x007F39B4]
     FstpF(c, c.esp);  // 0041E687 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x0041E68F);  // 0041E68A call 0x0011E4F0
     c.esp = c.esp + 0x4u;  // 0041E68F add esp, 0x04

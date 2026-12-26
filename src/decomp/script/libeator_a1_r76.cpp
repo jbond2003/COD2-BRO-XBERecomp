@@ -130,7 +130,7 @@ loc_00567F80:
     c.eax = R32(c.eax + 0x8u);  // 00567F9C mov eax, [eax+0x08]
     W32(c.esp + 0x20u, c.ecx);  // 00567F9F mov [esp+0x20], ecx
     LoadSS(c, 2, R32(c.esp + 0x20u));  // 00567FA3 movss xmm2, dword ptr [esp+0x20]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(0x83EBA8u);  // 00567FA9 addss xmm2, [0x0083EBA8]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(0x83EBA8u));  // 00567FA9 addss xmm2, [0x0083EBA8]
     Push(c, c.ecx);  // 00567FB1 push ecx
     W32(c.esp + 0x28u, c.edx);  // 00567FB2 mov [esp+0x28], edx
     LoadSS(c, 1, R32(c.esp + 0x28u));  // 00567FB6 movss xmm1, dword ptr [esp+0x28]

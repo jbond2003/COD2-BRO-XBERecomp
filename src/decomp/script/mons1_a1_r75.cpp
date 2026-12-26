@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -31,7 +32,7 @@ void BroLvl_mons1_WaitLoop_6D34E0(X86Context& c) {
     c.eax = R32(0x921FDCu);  // 006D34E3 mov eax, [0x00921FDC]
     LoadSS(c, 0, R32(c.eax + 0x8ACu));  // 006D34E8 movss xmm0, dword ptr [eax+0x8AC]
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.eax + 0x9B0u);  // 006D34F0 subss xmm0, [eax+0x9B0]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EDC8u);  // 006D34F8 mulss xmm0, [0x0083EDC8]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EDC8u));  // 006D34F8 mulss xmm0, [0x0083EDC8]
     Push(c, c.esi);  // 006D3500 push esi
     c.esi = R32(c.eax + 0x8ACu);  // 006D3501 mov esi, [eax+0x8AC]
     W32(c.esp + 0x4u, c.esi);  // 006D3507 mov [esp+0x04], esi
@@ -54,7 +55,7 @@ loc_006D354A:
     SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], F(0x83EAFCu)));  // 006D3555 lahf
     if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 006D3559 jnp 0x006D35AE
         x87_push(c, double(F(c.esp + 0x4u)));  // 006D355B fld [esp+0x04]
-        { uint32_t ea = (uint32_t)(c.esp + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 006D355F fsub [esp+0x10]
+        { uint32_t ea = (uint32_t)(c.esp + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 006D355F fsub [esp+0x10]
         FstpF(c, c.esp + 0x14u);  // 006D3563 fstp [esp+0x14]
         c.esi = R32(c.esp + 0x14u);  // 006D3567 mov esi, [esp+0x14]
         Push(c, c.esi);  // 006D356B push esi
@@ -111,7 +112,7 @@ loc_006D354A:
     SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], F(0x83EAFCu)));  // 006D3555 lahf
     if (EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) {  // 006D3559 jnp 0x006D35AE
         x87_push(c, double(F(c.esp + 0x4u)));  // 006D355B fld [esp+0x04]
-        { uint32_t ea = (uint32_t)(c.esp + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 006D355F fsub [esp+0x10]
+        { uint32_t ea = (uint32_t)(c.esp + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Sub(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 006D355F fsub [esp+0x10]
         FstpF(c, c.esp + 0x14u);  // 006D3563 fstp [esp+0x14]
         c.esi = R32(c.esp + 0x14u);  // 006D3567 mov esi, [esp+0x14]
         Push(c, c.esi);  // 006D356B push esi

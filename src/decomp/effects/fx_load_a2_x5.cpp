@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -14,7 +15,7 @@ using namespace decomp::regs;
 // st(i) of the x87 stack
 inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
 
-inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] * b.f[i]; }
+inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = MulSS(a.f[i], b.f[i]); }
 
 inline X86Xmm& M128(uint32_t a) { return kernel::G<X86Xmm>(a); }
 
@@ -520,7 +521,7 @@ loc_0009F0A4:
     c.edx = R32(c.ebp + 0x18u);  // 0009F0BF mov edx, [ebp+0x18]
     LoadSS(c, 0, R32(c.edx + 0xCu));  // 0009F0C2 movss xmm0, dword ptr [edx+0x0C]
     c.eax = R32(0x90259Cu);  // 0009F0C7 mov eax, [0x0090259C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x1Cu);  // 0009F0CC addss xmm0, [esp+0x1C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x1Cu));  // 0009F0CC addss xmm0, [esp+0x1C]
     if (!(c.xmm[0].f[0] > F(c.eax + 0x388u))) goto loc_0009F0DE;  // 0009F0D9 jbe 0x0009F0DE
     c.esi = c.esi | 0x8u;  // 0009F0DB or esi, 0x08
 loc_0009F0DE:

@@ -1,6 +1,7 @@
 // server / sv: SV_EntitySightTrace, instruction by instruction, drafted by tools/decomp/draft.py. An earlier version was
 // not written register for register: the fourth word of its vectors, which the game never sets and copies on, then
 // differed in play.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -51,7 +52,7 @@ loc_002E7602:
     c.ecx = R32(c.edx + 0x4u);  // 002E764A mov ecx, [edx+0x04]
     W32(c.esp + 0x10u, c.eax);  // 002E764D mov [esp+0x10], eax
     c.eax = R32(c.edx + 0x8u);  // 002E7651 mov eax, [edx+0x08]
-    { X86Xmm v = c.xmm[2]; for (int i = 0; i < 4; i++) { float a = c.xmm[0].f[i], b = v.f[i]; (void)a; c.xmm[0].f[i] = a + b; } }  // 002E7654 addps xmm0, xmm2
+    AddPS(c.xmm[0], c.xmm[2]);  // 002E7654 addps xmm0, xmm2
     { uint32_t ea = (uint32_t)(0x82E640u); c.xmm[2] = kernel::G<X86Xmm>(ea); }  // 002E7657 movaps xmm2, [0x0082E640]
     W32(c.esp + 0x14u, c.ecx);  // 002E765E mov [esp+0x14], ecx
     c.ecx = R32(c.edx + 0xCu);  // 002E7662 mov ecx, [edx+0x0C]
@@ -60,9 +61,9 @@ loc_002E7602:
     W32(c.esp + 0x18u, c.eax);  // 002E766D mov [esp+0x18], eax
     W32(c.esp + 0x1Cu, c.ecx);  // 002E7671 mov [esp+0x1C], ecx
     { uint32_t ea = (uint32_t)(c.esp + 0x10u); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 002E7675 movaps xmm0, [esp+0x10]
-    { X86Xmm v = c.xmm[0]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a + b; } }  // 002E767A addps xmm1, xmm0
+    AddPS(c.xmm[1], c.xmm[0]);  // 002E767A addps xmm1, xmm0
     LoadSS(c, 0, R32(c.esi + 0x100u));  // 002E767D movss xmm0, dword ptr [esi+0x100]
-    { X86Xmm v = c.xmm[2]; for (int i = 0; i < 4; i++) { float a = c.xmm[1].f[i], b = v.f[i]; (void)a; c.xmm[1].f[i] = a + b; } }  // 002E7685 addps xmm1, xmm2
+    AddPS(c.xmm[1], c.xmm[2]);  // 002E7685 addps xmm1, xmm2
     { uint32_t ea = (uint32_t)(c.esp + 0x10u); kernel::G<X86Xmm>(ea) = c.xmm[1]; }  // 002E7688 movaps [esp+0x10], xmm1
     if (c.xmm[0].f[0] > F(c.esp + 0x10u)) goto loc_002E7766;  // 002E7692 jnbe 0x002E7766
     LoadSS(c, 0, R32(c.esi + 0x104u));  // 002E7698 movss xmm0, dword ptr [esi+0x104]

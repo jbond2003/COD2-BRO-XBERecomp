@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -209,7 +210,7 @@ loc_006B8592:
     SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], F(0x83EAFCu)));  // 006B859D lahf
     if (!EvenParity(((c.eax >> 8) & 0xFF) & 0x44u)) goto loc_006B89CD;  // 006B85A1 jnp 0x006B89CD
     LoadSS(c, 0, R32(c.esp + 0x38u));  // 006B85A7 movss xmm0, dword ptr [esp+0x38]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83F028u);  // 006B85AD mulss xmm0, [0x0083F028]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83F028u));  // 006B85AD mulss xmm0, [0x0083F028]
     c.ecx = R32(0x922EC0u);  // 006B85B5 mov ecx, [0x00922EC0]
     c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 006B85BB cvttss2si eax, xmm0
     ua = c.eax; ub = c.ecx;
@@ -379,9 +380,9 @@ loc_006B882D:
     LoadSS(c, 1, R32(c.eax + 0x4u));  // 006B8882 movss xmm1, dword ptr [eax+0x04]
     LoadSS(c, 2, R32(c.eax));  // 006B8887 movss xmm2, dword ptr [eax]
     c.ebp = R32(c.esp + 0x16Cu);  // 006B888B mov ebp, [esp+0x16C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x48u);  // 006B8892 addss xmm0, [esp+0x48]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x44u);  // 006B8898 addss xmm1, [esp+0x44]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x40u);  // 006B889E addss xmm2, [esp+0x40]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x48u));  // 006B8892 addss xmm0, [esp+0x48]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x44u));  // 006B8898 addss xmm1, [esp+0x44]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x40u));  // 006B889E addss xmm2, [esp+0x40]
     Push(c, c.ebp);  // 006B88A4 push ebp
     W32(c.esp + 0x78u, c.xmm[2].u[0]);  // 006B88A5 movss [esp+0x78], xmm2
     W32(c.esp + 0x7Cu, c.xmm[1].u[0]);  // 006B88AB movss [esp+0x7C], xmm1

@@ -329,7 +329,7 @@ void BroLvl_kasserine_pass_PanzerIVFakeFire(X86Context& c) {
     W32(c.esp + 0x3Cu, c.xmm[0].u[0]);  // 004EBE85 movss [esp+0x3C], xmm0
     W32(c.esp + 0x28u, c.eax);  // 004EBE8B mov [esp+0x28], eax
     LoadSS(c, 0, R32(c.esp + 0x28u));  // 004EBE8F movss xmm0, dword ptr [esp+0x28]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB98u);  // 004EBE95 addss xmm0, [0x0083EB98]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB98u));  // 004EBE95 addss xmm0, [0x0083EB98]
     c.ecx = c.esp + 0x38u;  // 004EBE9D lea ecx, [esp+0x38]
     Push(c, 0x43960000u);  // 004EBEA1 push 0x43960000
     Push(c, c.ecx);  // 004EBEA6 push ecx
@@ -1016,7 +1016,7 @@ void BroLvl_kasspass_TurnToPosition(X86Context& c) {
     c.eax = R32(c.esp + 0x48u);  // 004F1343 mov eax, [esp+0x48]
     W32(c.esp + 0x48u, c.eax);  // 004F1347 mov [esp+0x48], eax
     LoadSS(c, 0, R32(c.esp + 0x48u));  // 004F134B movss xmm0, dword ptr [esp+0x48]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ED04u);  // 004F1351 mulss xmm0, [0x0083ED04]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83ED04u));  // 004F1351 mulss xmm0, [0x0083ED04]
     W32(c.esp + 0x48u, c.xmm[0].u[0]);  // 004F1359 movss [esp+0x48], xmm0
     LoadSS(c, 0, R32(0x83EBF8u));  // 004F135F movss xmm0, dword ptr [0x0083EBF8]
     c.edx = R32(c.esp + 0x48u);  // 004F1367 mov edx, [esp+0x48]
@@ -1029,14 +1029,14 @@ void BroLvl_kasspass_TurnToPosition(X86Context& c) {
     W32(c.esp + 0x4u, c.ecx);  // 004F1386 mov [esp+0x04], ecx
     LoadSS(c, 0, R32(c.esp + 0x4u));  // 004F138A movss xmm0, dword ptr [esp+0x04]
     W32(c.esp + 0xCu, c.edx);  // 004F1390 mov [esp+0x0C], edx
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0xCu);  // 004F1394 mulss xmm0, [esp+0x0C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0xCu));  // 004F1394 mulss xmm0, [esp+0x0C]
     Push(c, c.ecx);  // 004F139A push ecx
     W32(c.esp + 0xCu, c.eax);  // 004F139B mov [esp+0x0C], eax
     W32(c.esp, c.xmm[0].u[0]);  // 004F139F movss [esp], xmm0
     CallAt(c, R32(0x922244u), 0x004F13AA);  // 004F13A4 call [0x00922244]
     c.esi = R32(c.esp + 0x48u);  // 004F13AA mov esi, [esp+0x48]
     LoadSS(c, 0, R32(0x922EB8u));  // 004F13AE movss xmm0, dword ptr [0x00922EB8]
-    { uint32_t ea = (uint32_t)(c.esp + 0xCu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 004F13B6 fmul [esp+0x0C]
+    { uint32_t ea = (uint32_t)(c.esp + 0xCu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004F13B6 fmul [esp+0x0C]
     c.ecx = c.esp + 0x2Cu;  // 004F13BA lea ecx, [esp+0x2C]
     Push(c, c.esi);  // 004F13BE push esi
     FstpF(c, c.esp + 0x14u);  // 004F13BF fstp [esp+0x14]
@@ -1068,12 +1068,12 @@ void BroLvl_kasspass_TurnToPosition(X86Context& c) {
     W32(c.esp + 0x48u, c.edx);  // 004F142E mov [esp+0x48], edx
     W32(c.esp + 0x20u, c.eax);  // 004F1432 mov [esp+0x20], eax
     LoadSS(c, 0, R32(c.esp + 0x20u));  // 004F1436 movss xmm0, dword ptr [esp+0x20]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x48u);  // 004F143C mulss xmm0, [esp+0x48]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x48u));  // 004F143C mulss xmm0, [esp+0x48]
     W32(c.esp + 0x30u, c.xmm[0].u[0]);  // 004F1442 movss [esp+0x30], xmm0
     LoadSS(c, 0, R32(c.esp + 0x4Cu));  // 004F1448 movss xmm0, dword ptr [esp+0x4C]
     c.edx = R32(c.esp + 0x30u);  // 004F144E mov edx, [esp+0x30]
     W32(c.esp + 0x1Cu, c.eax);  // 004F1452 mov [esp+0x1C], eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x1Cu);  // 004F1456 mulss xmm0, [esp+0x1C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x1Cu));  // 004F1456 mulss xmm0, [esp+0x1C]
     W32(c.esp + 0x34u, c.xmm[0].u[0]);  // 004F145C movss [esp+0x34], xmm0
     c.xmm[0] = X86Xmm{};  // 004F1462 xorps xmm0, xmm0
     c.eax = R32(c.esp + 0x34u);  // 004F1465 mov eax, [esp+0x34]
@@ -1093,10 +1093,10 @@ void BroLvl_kasspass_TurnToPosition(X86Context& c) {
     W32(c.esp + 0x38u, c.ecx);  // 004F1497 mov [esp+0x38], ecx
     W32(c.esp + 0x3Cu, c.edx);  // 004F149B mov [esp+0x3C], edx
     LoadSS(c, 0, R32(c.esp + 0x38u));  // 004F149F movss xmm0, dword ptr [esp+0x38]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x44u);  // 004F14A5 addss xmm0, [esp+0x44]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x44u));  // 004F14A5 addss xmm0, [esp+0x44]
     W32(c.esp + 0x50u, c.xmm[0].u[0]);  // 004F14AB movss [esp+0x50], xmm0
     LoadSS(c, 0, R32(c.esp + 0x3Cu));  // 004F14B1 movss xmm0, dword ptr [esp+0x3C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x48u);  // 004F14B7 addss xmm0, [esp+0x48]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x48u));  // 004F14B7 addss xmm0, [esp+0x48]
     c.ecx = R32(c.esp + 0x50u);  // 004F14BD mov ecx, [esp+0x50]
     Push(c, 0x0u);  // 004F14C1 push 0x00
     W32(c.esp + 0x58u, c.xmm[0].u[0]);  // 004F14C3 movss [esp+0x58], xmm0
@@ -1104,7 +1104,7 @@ void BroLvl_kasspass_TurnToPosition(X86Context& c) {
     Push(c, 0x0u);  // 004F14CD push 0x00
     W32(c.esp + 0x48u, c.eax);  // 004F14CF mov [esp+0x48], eax
     LoadSS(c, 0, R32(c.esp + 0x48u));  // 004F14D3 movss xmm0, dword ptr [esp+0x48]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x54u);  // 004F14D9 addss xmm0, [esp+0x54]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x54u));  // 004F14D9 addss xmm0, [esp+0x54]
     W32(c.esp + 0x34u, c.ecx);  // 004F14DF mov [esp+0x34], ecx
     Push(c, 0x3DCCCCCDu);  // 004F14E3 push 0x3DCCCCCD
     c.ecx = c.esp + 0x38u;  // 004F14E8 lea ecx, [esp+0x38]

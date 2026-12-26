@@ -893,7 +893,7 @@ def main():
     src.append('static const struct AtStubs { AtStubs() { ' + ' '.join('at::Stubs()[0x%X] = %d;' % x for x in stubs.items()) + ' } } at_stubs;')
     tables = []
     info = {}
-    if os.environ.get('AT_CPU_NAN'):
+    if os.environ.get('AT_CPU_NAN', '1') != '0':
         src.append('#include "decomp/fpu.h"')
     for a in addrs:
         lines, dirs, pair, sw, consts = probe(a, found[a], img)
@@ -901,7 +901,7 @@ def main():
             print('%08X: %d directions, more than autotest.h keeps (kMaxDirs)' % (a, len(dirs)))
             return 1
         info[a] = dirs
-        if os.environ.get('AT_CPU_NAN'):
+        if os.environ.get('AT_CPU_NAN', '1') != '0':
             lines = [cpu_nan(l) for l in lines]
         src += lines + ['']
         name = nm.get(a, '-')

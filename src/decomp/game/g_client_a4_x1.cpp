@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -60,10 +61,10 @@ void Player_Touch(X86Context& c) {
         c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.edi + 0x140u);  // 0025398D subss xmm0, [edi+0x140]
         c.eax = c.eax + 0x5B0u;  // 00253995 add eax, 0x5B0
         c.xmm[2] = c.xmm[1];  // 0025399A movaps xmm2, xmm1
-        c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 0025399D mulss xmm2, xmm1
+        c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[1].f[0]);  // 0025399D mulss xmm2, xmm1
         c.xmm[1] = c.xmm[0];  // 002539A1 movaps xmm1, xmm0
-        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 002539A4 mulss xmm1, xmm0
-        c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[1].f[0];  // 002539A8 addss xmm2, xmm1
+        c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 002539A4 mulss xmm1, xmm0
+        c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], c.xmm[1].f[0]);  // 002539A8 addss xmm2, xmm1
         if (c.xmm[2].f[0] >= F(0x83EB94u)) goto loc_002539FD;  // 002539B3 jnb 0x002539FD
         c.eax = R32(c.ebp + 0x244u);  // 002539B5 mov eax, [ebp+0x244]
         c.ebx = R32(c.edi + 0x244u);  // 002539BB mov ebx, [edi+0x244]

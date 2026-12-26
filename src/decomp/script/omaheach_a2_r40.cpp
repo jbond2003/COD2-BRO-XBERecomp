@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -537,7 +538,7 @@ loc_006961A0:
     W32(c.esp + 0x50u, c.xmm[0].u[0]);  // 00696213 movss [esp+0x50], xmm0
     W32(c.esp + 0x24u, c.eax);  // 00696219 mov [esp+0x24], eax
     LoadSS(c, 0, R32(c.esp + 0x24u));  // 0069621D movss xmm0, dword ptr [esp+0x24]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x7E5BF4u);  // 00696223 addss xmm0, [0x007E5BF4]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x7E5BF4u));  // 00696223 addss xmm0, [0x007E5BF4]
     c.ecx = c.esp + 0xA0u;  // 0069622B lea ecx, [esp+0xA0]
     Push(c, c.esi);  // 00696232 push esi
     Push(c, c.ecx);  // 00696233 push ecx
@@ -571,7 +572,7 @@ loc_006961A0:
     W32(c.esp + 0x90u, c.xmm[0].u[0]);  // 006962A2 movss [esp+0x90], xmm0
     W32(c.esp + 0x4Cu, c.eax);  // 006962AB mov [esp+0x4C], eax
     LoadSS(c, 0, R32(c.esp + 0x4Cu));  // 006962AF movss xmm0, dword ptr [esp+0x4C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x7E5BF4u);  // 006962B5 addss xmm0, [0x007E5BF4]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x7E5BF4u));  // 006962B5 addss xmm0, [0x007E5BF4]
     c.ecx = c.esp + 0xB0u;  // 006962BD lea ecx, [esp+0xB0]
     Push(c, c.esi);  // 006962C4 push esi
     Push(c, c.ecx);  // 006962C5 push ecx
@@ -606,7 +607,7 @@ loc_006961A0:
     W32(c.esp + 0x60u, c.xmm[0].u[0]);  // 0069633D movss [esp+0x60], xmm0
     W32(c.esp + 0x34u, c.eax);  // 00696343 mov [esp+0x34], eax
     LoadSS(c, 0, R32(c.esp + 0x34u));  // 00696347 movss xmm0, dword ptr [esp+0x34]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x7E5BF4u);  // 0069634D addss xmm0, [0x007E5BF4]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x7E5BF4u));  // 0069634D addss xmm0, [0x007E5BF4]
     c.ecx = c.esp + 0xBCu;  // 00696355 lea ecx, [esp+0xBC]
     Push(c, c.esi);  // 0069635C push esi
     Push(c, c.ecx);  // 0069635D push ecx
@@ -755,7 +756,7 @@ loc_00696DD0:
     Push(c, c.ecx);  // 00696E1F push ecx
     W32(c.esp + 0x50u, c.edx);  // 00696E20 mov [esp+0x50], edx
     CallAt(c, R32(0x922268u), 0x00696E2A);  // 00696E24 call [0x00922268]
-    { uint32_t ea = (uint32_t)(c.esp + 0x24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 00696E2A fadd [esp+0x24]
+    { uint32_t ea = (uint32_t)(c.esp + 0x24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00696E2A fadd [esp+0x24]
     Push(c, c.esi);  // 00696E2E push esi
     FstpF(c, c.esp + 0x28u);  // 00696E2F fstp [esp+0x28]
     CallAt(c, R32(0x922B38u), 0x00696E39);  // 00696E33 call [0x00922B38]
@@ -811,7 +812,7 @@ loc_00696E94:
     Push(c, c.esi);  // 00696EF3 push esi
     CallAt(c, R32(0x922B38u), 0x00696EFA);  // 00696EF4 call [0x00922B38]
     c.edx = R32(c.esp + 0x34u);  // 00696EFA mov edx, [esp+0x34]
-    { uint32_t ea = (uint32_t)(0x83EB88u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00696EFE fmul [0x0083EB88]
+    { uint32_t ea = (uint32_t)(0x83EB88u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00696EFE fmul [0x0083EB88]
     c.esp = c.esp + 0x14u;  // 00696F04 add esp, 0x14
     FstpF(c, c.esp + 0x10u);  // 00696F07 fstp [esp+0x10]
     c.eax = R32(c.esp + 0x10u);  // 00696F0B mov eax, [esp+0x10]
@@ -1161,7 +1162,7 @@ void BroLvl_omaha_beach_First88MortarShell(X86Context& c) {
     c.eax = R32(c.eax + 0x8u);  // 00698B4E mov eax, [eax+0x08]
     W32(c.esp + 0x50u, c.eax);  // 00698B51 mov [esp+0x50], eax
     LoadSS(c, 0, R32(c.esp + 0x50u));  // 00698B55 movss xmm0, dword ptr [esp+0x50]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83ECDCu);  // 00698B5B addss xmm0, [0x0083ECDC]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83ECDCu));  // 00698B5B addss xmm0, [0x0083ECDC]
     W32(c.esp + 0x48u, c.ecx);  // 00698B63 mov [esp+0x48], ecx
     W32(c.esp + 0x4Cu, c.edx);  // 00698B67 mov [esp+0x4C], edx
     LoadSS(c, 1, R32(c.esp + 0x4Cu));  // 00698B6B movss xmm1, dword ptr [esp+0x4C]
@@ -1182,31 +1183,31 @@ void BroLvl_omaha_beach_First88MortarShell(X86Context& c) {
     c.xmm[4].f[0] = c.xmm[4].f[0] - F(c.esp + 0x44u);  // 00698BB7 subss xmm4, [esp+0x44]
     FstpF(c, c.esp + 0x34u);  // 00698BBD fstp [esp+0x34]
     LoadSS(c, 2, R32(c.esp + 0x34u));  // 00698BC1 movss xmm2, dword ptr [esp+0x34]
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(0x83F07Cu);  // 00698BC7 mulss xmm2, [0x0083F07C]
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], F(0x83F07Cu));  // 00698BC7 mulss xmm2, [0x0083F07C]
     W32(c.esp + 0x34u, c.xmm[2].u[0]);  // 00698BCF movss [esp+0x34], xmm2
     c.esi = R32(c.esp + 0x34u);  // 00698BD5 mov esi, [esp+0x34]
     W32(c.esp + 0x34u, c.esi);  // 00698BD9 mov [esp+0x34], esi
     LoadSS(c, 0, R32(c.esp + 0x34u));  // 00698BDD movss xmm0, dword ptr [esp+0x34]
     W32(c.esp + 0x30u, c.esi);  // 00698BE3 mov [esp+0x30], esi
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x30u);  // 00698BE7 mulss xmm0, [esp+0x30]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x30u));  // 00698BE7 mulss xmm0, [esp+0x30]
     W32(c.esp + 0x34u, c.xmm[0].u[0]);  // 00698BED movss [esp+0x34], xmm0
     c.eax = R32(c.esp + 0x34u);  // 00698BF3 mov eax, [esp+0x34]
     c.xmm[0].f[0] = float(int32_t(c.ebx));  // 00698BF7 cvtsi2ss xmm0, ebx
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB58u);  // 00698BFB mulss xmm0, [0x0083EB58]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB58u));  // 00698BFB mulss xmm0, [0x0083EB58]
     W32(c.esp + 0x30u, c.xmm[0].u[0]);  // 00698C03 movss [esp+0x30], xmm0
     c.ecx = R32(c.esp + 0x30u);  // 00698C09 mov ecx, [esp+0x30]
     LoadSS(c, 0, R32(0x83EB20u));  // 00698C0D movss xmm0, dword ptr [0x0083EB20]
     W32(c.esp + 0x34u, c.eax);  // 00698C15 mov [esp+0x34], eax
     LoadSS(c, 5, R32(c.esp + 0x34u));  // 00698C19 movss xmm5, dword ptr [esp+0x34]
     W32(c.esp + 0x30u, c.ecx);  // 00698C1F mov [esp+0x30], ecx
-    c.xmm[5].f[0] = c.xmm[5].f[0] * F(c.esp + 0x30u);  // 00698C23 mulss xmm5, [esp+0x30]
+    c.xmm[5].f[0] = MulSS(c.xmm[5].f[0], F(c.esp + 0x30u));  // 00698C23 mulss xmm5, [esp+0x30]
     c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[2].f[0];  // 00698C29 divss xmm0, xmm2
     c.esp = c.esp + 0x24u;  // 00698C2D add esp, 0x24
     c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[5].f[0];  // 00698C30 subss xmm1, xmm5
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00698C34 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00698C34 mulss xmm1, xmm0
     c.xmm[2] = c.xmm[0];  // 00698C38 movaps xmm2, xmm0
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[3].f[0];  // 00698C3B mulss xmm2, xmm3
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[4].f[0];  // 00698C3F mulss xmm0, xmm4
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[3].f[0]);  // 00698C3B mulss xmm2, xmm3
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[4].f[0]);  // 00698C3F mulss xmm0, xmm4
     Push(c, 0x831E28u);  // 00698C43 push 0x831E28
     c.ecx = c.esp + 0x14u;  // 00698C48 lea ecx, [esp+0x14]
     W32(c.esp + 0x3Cu, c.xmm[0].u[0]);  // 00698C4C movss [esp+0x3C], xmm0
@@ -1265,18 +1266,18 @@ void BroLvl_omaha_beach_First88MortarShell(X86Context& c) {
     CallAt(c, 0x0011D640, 0x00698D32);  // 00698D2D call 0x0011D640
     LoadSS(c, 0, R32(0x83EC24u));  // 00698D32 movss xmm0, dword ptr [0x0083EC24]
     LoadSS(c, 1, R32(c.esp + 0x38u));  // 00698D3A movss xmm1, dword ptr [esp+0x38]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00698D40 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00698D40 mulss xmm1, xmm0
     Push(c, 0x0u);  // 00698D44 push 0x00
     W32(c.esp + 0x54u, c.xmm[1].u[0]);  // 00698D46 movss [esp+0x54], xmm1
     LoadSS(c, 1, R32(c.esp + 0x40u));  // 00698D4C movss xmm1, dword ptr [esp+0x40]
     Push(c, 0x0u);  // 00698D52 push 0x00
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00698D54 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00698D54 mulss xmm1, xmm0
     Push(c, c.esi);  // 00698D58 push esi
     c.edx = c.esp + 0x5Cu;  // 00698D59 lea edx, [esp+0x5C]
     W32(c.esp + 0x60u, c.xmm[1].u[0]);  // 00698D5D movss [esp+0x60], xmm1
     LoadSS(c, 1, R32(c.esp + 0x4Cu));  // 00698D63 movss xmm1, dword ptr [esp+0x4C]
     Push(c, c.edx);  // 00698D69 push edx
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00698D6A mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00698D6A mulss xmm1, xmm0
     Push(c, c.edi);  // 00698D6E push edi
     W32(c.esp + 0x6Cu, c.xmm[1].u[0]);  // 00698D6F movss [esp+0x6C], xmm1
     CallAt(c, R32(0x9227B8u), 0x00698D7B);  // 00698D75 call [0x009227B8]
@@ -1591,7 +1592,7 @@ void BroLvl_omaha_beach_WarehouseCam(X86Context& c) {
     c.ecx = c.esp + 0x38u;  // 0069AF40 lea ecx, [esp+0x38]
     W32(c.esp + 0x34u, c.eax);  // 0069AF44 mov [esp+0x34], eax
     LoadSS(c, 0, R32(c.esp + 0x34u));  // 0069AF48 movss xmm0, dword ptr [esp+0x34]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EEACu);  // 0069AF4E addss xmm0, [0x0083EEAC]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EEACu));  // 0069AF4E addss xmm0, [0x0083EEAC]
     Push(c, c.ecx);  // 0069AF56 push ecx
     W32(c.esp + 0x34u, c.edx);  // 0069AF57 mov [esp+0x34], edx
     LoadSS(c, 1, R32(c.esp + 0x34u));  // 0069AF5B movss xmm1, dword ptr [esp+0x34]

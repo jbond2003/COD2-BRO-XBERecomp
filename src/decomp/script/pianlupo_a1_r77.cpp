@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -395,7 +396,7 @@ void BroLvl_piano_lupo_HanomagDeath_WaitTill_60F0A0(X86Context& c) {
     Push(c, 0x43C80000u);  // 0060F175 push 0x43C80000
     W32(c.esp + 0x24u, c.eax);  // 0060F17A mov [esp+0x24], eax
     LoadSS(c, 0, R32(c.esp + 0x24u));  // 0060F17E movss xmm0, dword ptr [esp+0x24]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x7E5BF0u);  // 0060F184 addss xmm0, [0x007E5BF0]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x7E5BF0u));  // 0060F184 addss xmm0, [0x007E5BF0]
     c.ecx = c.esp + 0x28u;  // 0060F18C lea ecx, [esp+0x28]
     W32(c.esp + 0x20u, c.edx);  // 0060F190 mov [esp+0x20], edx
     LoadSS(c, 1, R32(c.esp + 0x20u));  // 0060F194 movss xmm1, dword ptr [esp+0x20]

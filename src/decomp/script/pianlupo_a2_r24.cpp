@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -244,9 +245,9 @@ void BroLvl_pianlupo_PlaneFallWithFireTrail(X86Context& c) {
     W32(c.esp + 0x24u, c.ecx);  // 00606916 mov [esp+0x24], ecx
     LoadSS(c, 0, R32(c.esp + 0x24u));  // 0060691A movss xmm0, dword ptr [esp+0x24]
     Push(c, c.edx);  // 00606920 push edx
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[2].f[0];  // 00606921 mulss xmm0, xmm2
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[2].f[0];  // 00606925 mulss xmm1, xmm2
-    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[2].f[0];  // 00606929 mulss xmm3, xmm2
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 00606921 mulss xmm0, xmm2
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[2].f[0]);  // 00606925 mulss xmm1, xmm2
+    c.xmm[3].f[0] = MulSS(c.xmm[3].f[0], c.xmm[2].f[0]);  // 00606929 mulss xmm3, xmm2
     Push(c, c.esi);  // 0060692D push esi
     W32(c.esp + 0x30u, c.xmm[3].u[0]);  // 0060692E movss [esp+0x30], xmm3
     W32(c.esp + 0x34u, c.xmm[1].u[0]);  // 00606934 movss [esp+0x34], xmm1
@@ -777,18 +778,18 @@ void BroLvl_pianlupo_Vec3SquareComponents(X86Context& c) {
     c.eax = R32(c.esp + 0x10u);  // 00608573 mov eax, [esp+0x10]
     LoadSS(c, 0, R32(c.eax));  // 00608577 movss xmm0, dword ptr [eax]
     c.xmm[1] = c.xmm[0];  // 0060857B movaps xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0060857E mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0060857E mulss xmm1, xmm0
     LoadSS(c, 0, R32(c.eax + 0x4u));  // 00608582 movss xmm0, dword ptr [eax+0x04]
     W32(c.esp, c.xmm[1].u[0]);  // 00608587 movss [esp], xmm1
     c.ecx = R32(c.esp);  // 0060858C mov ecx, [esp]
     c.xmm[1] = c.xmm[0];  // 0060858F movaps xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00608592 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00608592 mulss xmm1, xmm0
     LoadSS(c, 0, R32(c.eax + 0x8u));  // 00608596 movss xmm0, dword ptr [eax+0x08]
     W32(c.esp + 0x4u, c.xmm[1].u[0]);  // 0060859B movss [esp+0x04], xmm1
     c.edx = R32(c.esp + 0x4u);  // 006085A1 mov edx, [esp+0x04]
     c.xmm[1] = c.xmm[0];  // 006085A5 movaps xmm1, xmm0
     W32(c.eax, c.ecx);  // 006085A8 mov [eax], ecx
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 006085AA mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 006085AA mulss xmm1, xmm0
     W32(c.esp + 0x8u, c.xmm[1].u[0]);  // 006085AE movss [esp+0x08], xmm1
     c.ecx = R32(c.esp + 0x8u);  // 006085B4 mov ecx, [esp+0x08]
     W32(c.eax + 0x4u, c.edx);  // 006085B8 mov [eax+0x04], edx
@@ -1916,7 +1917,7 @@ void Bro_pianlupo__event4_wall_up(X86Context& c) {
     W32(c.esp + 0x30u, c.xmm[0].u[0]);  // 0060D5EC movss [esp+0x30], xmm0
     W32(c.esp + 0x28u, c.eax);  // 0060D5F2 mov [esp+0x28], eax
     LoadSS(c, 0, R32(c.esp + 0x28u));  // 0060D5F6 movss xmm0, dword ptr [esp+0x28]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x7F65B4u);  // 0060D5FC addss xmm0, [0x007F65B4]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x7F65B4u));  // 0060D5FC addss xmm0, [0x007F65B4]
     Push(c, c.ecx);  // 0060D604 push ecx
     Push(c, c.esi);  // 0060D605 push esi
     W32(c.esp + 0x3Cu, c.xmm[0].u[0]);  // 0060D606 movss [esp+0x3C], xmm0
@@ -1973,7 +1974,7 @@ void BroLvl_pianlupo_OrchardTrees(X86Context& c) {
     c.eax = c.esp + 0x3Cu;  // 0060D7EA lea eax, [esp+0x3C]
     W32(c.esp + 0x38u, c.edx);  // 0060D7EE mov [esp+0x38], edx
     LoadSS(c, 0, R32(c.esp + 0x38u));  // 0060D7F2 movss xmm0, dword ptr [esp+0x38]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EC0Cu);  // 0060D7F8 addss xmm0, [0x0083EC0C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EC0Cu));  // 0060D7F8 addss xmm0, [0x0083EC0C]
     Push(c, c.eax);  // 0060D800 push eax
     W32(c.esp + 0x38u, c.ecx);  // 0060D801 mov [esp+0x38], ecx
     LoadSS(c, 1, R32(c.esp + 0x38u));  // 0060D805 movss xmm1, dword ptr [esp+0x38]
@@ -2297,7 +2298,7 @@ void Bro_pianlupo__event6_tree_fall(X86Context& c) {
     W32(c.esp + 0x30u, c.xmm[0].u[0]);  // 006108A0 movss [esp+0x30], xmm0
     W32(c.esp + 0x28u, c.edx);  // 006108A6 mov [esp+0x28], edx
     LoadSS(c, 0, R32(c.esp + 0x28u));  // 006108AA movss xmm0, dword ptr [esp+0x28]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x7F7684u);  // 006108B0 addss xmm0, [0x007F7684]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x7F7684u));  // 006108B0 addss xmm0, [0x007F7684]
     Push(c, c.eax);  // 006108B8 push eax
     Push(c, c.esi);  // 006108B9 push esi
     W32(c.esp + 0x3Cu, c.xmm[0].u[0]);  // 006108BA movss [esp+0x3C], xmm0
@@ -2417,7 +2418,7 @@ void BroLvl_pianlupo_LocationalTraceSurface(X86Context& c) {
     W32(c.fs_base, c.esp);  // 0061167E mov fs:[0x00000000], esp
     c.esp = c.esp - 0x30u;  // 00611685 sub esp, 0x30
     LoadSS(c, 0, R32(c.esp + 0x4Cu));  // 00611688 movss xmm0, dword ptr [esp+0x4C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EEACu);  // 0061168E addss xmm0, [0x0083EEAC]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EEACu));  // 0061168E addss xmm0, [0x0083EEAC]
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(0x83EB9Cu);  // 00611696 subss xmm0, [0x0083EB9C]
     LoadSS(c, 1, R32(c.esp + 0x44u));  // 0061169E movss xmm1, dword ptr [esp+0x44]
     Push(c, c.esi);  // 006116A4 push esi
@@ -6006,14 +6007,14 @@ void BroLvl_pianlupo_StukaFlybys(X86Context& c) {
     c.ecx = R32(c.esp + 0x30u);  // 00633B42 mov ecx, [esp+0x30]
     W32(c.esp + 0x34u, c.ecx);  // 00633B46 mov [esp+0x34], ecx
     LoadSS(c, 0, R32(c.esp + 0x34u));  // 00633B4A movss xmm0, dword ptr [esp+0x34]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EE64u);  // 00633B50 mulss xmm0, [0x0083EE64]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EE64u));  // 00633B50 mulss xmm0, [0x0083EE64]
     W32(c.esp + 0x34u, c.xmm[0].u[0]);  // 00633B58 movss [esp+0x34], xmm0
     c.edx = R32(c.esp + 0x34u);  // 00633B5E mov edx, [esp+0x34]
     LoadSS(c, 0, R32(c.ebx + c.ebp * 4));  // 00633B62 movss xmm0, dword ptr [ebx+ebp*4]
     c.eax = c.ebx + c.ebp * 4;  // 00633B67 lea eax, [ebx+ebp*4]
     W32(c.esp + 0x34u, c.edx);  // 00633B6A mov [esp+0x34], edx
     LoadSS(c, 1, R32(c.esp + 0x34u));  // 00633B6E movss xmm1, dword ptr [esp+0x34]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00633B74 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00633B74 mulss xmm1, xmm0
     Push(c, c.edi);  // 00633B78 push edi
     W32(c.esp + 0x30u, c.xmm[1].u[0]);  // 00633B79 movss [esp+0x30], xmm1
     CallAt(c, 0x0011DB20, 0x00633B84);  // 00633B7F call 0x0011DB20

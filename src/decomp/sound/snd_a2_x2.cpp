@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -123,17 +124,17 @@ loc_002CE472:
     Push(c, 0x0u);  // 002CE4C8 push 0x00
     Push(c, c.edx);  // 002CE4CA push edx
     CallAt(c, 0x000C59B0, 0x002CE4D0);  // 002CE4CB call 0x000C59B0
-    { uint32_t ea = (uint32_t)(c.esi + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 002CE4D0 fmul [esi+0x08]
+    { uint32_t ea = (uint32_t)(c.esi + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002CE4D0 fmul [esi+0x08]
     c.esp = c.esp + 0xCu;  // 002CE4D3 add esp, 0x0C
     c.eax = c.edi;  // 002CE4D6 mov eax, edi
-    { uint32_t ea = (uint32_t)(c.esi + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 002CE4D8 fmul [esi+0x10]
+    { uint32_t ea = (uint32_t)(c.esi + 0x10u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 002CE4D8 fmul [esi+0x10]
     FstpF(c, c.esp + 0xCu);  // 002CE4DB fstp [esp+0x0C]
     CallAt(c, 0x00013890, 0x002CE4E4);  // 002CE4DF call 0x00013890
     c.esi = c.eax;  // 002CE4E4 mov esi, eax
     c.eax = R32(c.esi);  // 002CE4E6 mov eax, [esi]
     if (c.eax == 0xFFFFFFFFu) goto loc_002CE514;  // 002CE4EB jz 0x002CE514
     LoadSS(c, 0, R32(c.esi + 0x1Cu));  // 002CE4ED movss xmm0, dword ptr [esi+0x1C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0xCu);  // 002CE4F2 mulss xmm0, [esp+0x0C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0xCu));  // 002CE4F2 mulss xmm0, [esp+0x0C]
     Push(c, c.ecx);  // 002CE4F8 push ecx
     W32(c.esp, c.xmm[0].u[0]);  // 002CE4F9 movss [esp], xmm0
     Push(c, 0x0u);  // 002CE4FE push 0x00

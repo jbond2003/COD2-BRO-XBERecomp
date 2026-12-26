@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -615,7 +616,7 @@ loc_004C3C30:
     CallAt(c, 0x0011E6D0, 0x004C3C5A);  // 004C3C55 call 0x0011E6D0
     Push(c, 0x40000000u);  // 004C3C5A push 0x40000000
     CallAt(c, R32(0x922230u), 0x004C3C65);  // 004C3C5F call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EC9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 004C3C65 fadd [0x0083EC9C]
+    { uint32_t ea = (uint32_t)(0x83EC9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004C3C65 fadd [0x0083EC9C]
     c.esp = c.esp + 0x14u;  // 004C3C6B add esp, 0x14
     FstpF(c, c.esp);  // 004C3C6E fstp [esp]
     CallAt(c, 0x0011E4F0, 0x004C3C76);  // 004C3C71 call 0x0011E4F0
@@ -982,7 +983,7 @@ loc_004C5C39:
         LoadSS(c, 0, R32(0x83EB20u));  // 004C5C97 movss xmm0, dword ptr [0x0083EB20]
         c.xmm[1].f[0] = float(int32_t(R32(c.esp + 0x18u)));  // 004C5C9F cvtsi2ss xmm1, [esp+0x18]
         c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.eax);  // 004C5CA5 subss xmm0, [eax]
-        c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 004C5CA9 mulss xmm0, xmm1
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 004C5CA9 mulss xmm0, xmm1
         c.xmm[1].f[0] = float(int32_t(c.ebx));  // 004C5CAD cvtsi2ss xmm1, ebx
         c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[0].f[0];  // 004C5CB1 subss xmm1, xmm0
         c.edx = uint32_t(sse_cvtt(c.xmm[1].f[0]));  // 004C5CB5 cvttss2si edx, xmm1

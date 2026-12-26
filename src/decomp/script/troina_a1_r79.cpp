@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -241,7 +242,7 @@ loc_00670429:
     CallAt(c, R32(0x922B90u), 0x0067045F);  // 00670459 call [0x00922B90]
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 0067045F cvtsi2ss xmm0, eax
     c.eax = R32(0x921F4Cu);  // 00670463 mov eax, [0x00921F4C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ED74u);  // 00670468 mulss xmm0, [0x0083ED74]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83ED74u));  // 00670468 mulss xmm0, [0x0083ED74]
     c.esp = c.esp + 0xCu;  // 00670470 add esp, 0x0C
     ua = c.eax;
     W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 00670475 movss [esp+0x04], xmm0

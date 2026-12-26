@@ -723,7 +723,7 @@ loc_00490865:
     { ST(c, 0) = std::fabs(ST(c, 0)); }  // 004908D0 fabs
     W32(c.esp + 0x28u, c.eax);  // 004908D2 mov [esp+0x28], eax
     x87_push(c, double(F(c.esp + 0x28u)));  // 004908D6 fld [esp+0x28]
-    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 004908DA fmul st0, st1
+    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s)); }  // 004908DA fmul st0, st1
     Push(c, 0x0u);  // 004908DC push 0x00
     Push(c, 0x0u);  // 004908DE push 0x00
     FstpF(c, c.esp + 0x30u);  // 004908E0 fstp [esp+0x30]
@@ -818,7 +818,7 @@ loc_004909F4:
         { ST(c, 0) = std::fabs(ST(c, 0)); }  // 00490A17 fabs
         W32(c.esp + 0x28u, c.eax);  // 00490A19 mov [esp+0x28], eax
         x87_push(c, double(F(c.esp + 0x28u)));  // 00490A1D fld [esp+0x28]
-        { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00490A21 fmul st0, st1
+        { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s)); }  // 00490A21 fmul st0, st1
         Push(c, 0x0u);  // 00490A23 push 0x00
         Push(c, 0x0u);  // 00490A25 push 0x00
         FstpF(c, c.esp + 0x30u);  // 00490A27 fstp [esp+0x30]

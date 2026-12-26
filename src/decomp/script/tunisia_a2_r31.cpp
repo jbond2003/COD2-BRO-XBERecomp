@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -413,7 +414,7 @@ void BroLvl_tunisia_GetOrigin_Distance(X86Context& c) {
     FstpF(c, c.esp + 0x98u);  // 004C6B2B fstp [esp+0x98]
     if (ua == ub) {  // 004C6B32 jnz 0x004C6B4E
         LoadSS(c, 0, R32(c.esp + 0x9Cu));  // 004C6B34 movss xmm0, dword ptr [esp+0x9C]
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x7FE770u);  // 004C6B3D mulss xmm0, [0x007FE770]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x7FE770u));  // 004C6B3D mulss xmm0, [0x007FE770]
         W32(c.esp + 0x9Cu, c.xmm[0].u[0]);  // 004C6B45 movss [esp+0x9C], xmm0
     }
     c.eax = R32(c.esp + 0x9Cu);  // 004C6B4E mov eax, [esp+0x9C]

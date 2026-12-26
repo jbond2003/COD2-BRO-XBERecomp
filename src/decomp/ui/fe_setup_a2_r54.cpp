@@ -3,6 +3,7 @@
 // the game. How each was checked is in its row of the batch table.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -420,16 +421,16 @@ loc_00326DB0:
     c.ecx = c.edi;  // 00326E38 mov ecx, edi
     CallAt(c, R32(c.edx + 0x9Cu), 0x00326E40);  // 00326E3A call [edx+0x9C]
     { uint32_t ea = (uint32_t)(c.esi + 0x184u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 00326E40 fild [esi+0x184]
-    { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00326E46 fmul [0x0083ECB0]
-    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, (d - s)); x87_pop(c); }  // 00326E4C fsubp st1, st0
+    { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 00326E46 fmul [0x0083ECB0]
+    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Sub(d, s)); x87_pop(c); }  // 00326E4C fsubp st1, st0
     CallAt(c, 0x001F0BF4, 0x00326E53);  // 00326E4E call 0x001F0BF4
     W32(c.esi + 0x18Cu, c.eax);  // 00326E53 mov [esi+0x18C], eax
     c.eax = R32(c.edi);  // 00326E59 mov eax, [edi]
     c.ecx = c.edi;  // 00326E5B mov ecx, edi
     CallAt(c, R32(c.eax + 0xA0u), 0x00326E63);  // 00326E5D call [eax+0xA0]
     { uint32_t ea = (uint32_t)(c.esi + 0x188u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 00326E63 fild [esi+0x188]
-    { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00326E69 fmul [0x0083ECB0]
-    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, (d - s)); x87_pop(c); }  // 00326E6F fsubp st1, st0
+    { uint32_t ea = (uint32_t)(0x83ECB0u); double s = kernel::G<double>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint64_t>(ea)))); }  // 00326E69 fmul [0x0083ECB0]
+    { double s = ST(c, 0); double d = ST(c, 1); ST(c, 1) = x87_prec(c, X87Sub(d, s)); x87_pop(c); }  // 00326E6F fsubp st1, st0
     CallAt(c, 0x001F0BF4, 0x00326E76);  // 00326E71 call 0x001F0BF4
     W32(c.esi + 0x190u, c.eax);  // 00326E76 mov [esi+0x190], eax
     c.edx = R32(c.edi);  // 00326E7C mov edx, [edi]

@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -20,9 +21,9 @@ inline void FstpF(X86Context& c, uint32_t a) {
     x87_pop(c);
 }
 
-inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] * b.f[i]; }
+inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = MulSS(a.f[i], b.f[i]); }
 
-inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] + b.f[i]; }
+inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = AddSS(a.f[i], b.f[i]); }
 
 inline void SubPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] - b.f[i]; }
 
@@ -124,8 +125,8 @@ void cdSimpleAlpha_PulseColor(X86Context& c) {
     c.ebp = c.esp;  // 00049CD1 mov ebp, esp
     c.esp = c.esp & 0xFFFFFFF0u;  // 00049CD3 and esp, 0xFFFFFFF0
     c.esp = c.esp - 0x10u;  // 00049CD6 sub esp, 0x10
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.ebp + 0x18u);  // 00049CD9 mulss xmm1, [ebp+0x18]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83EDACu);  // 00049CDE mulss xmm1, [0x0083EDAC]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.ebp + 0x18u));  // 00049CD9 mulss xmm1, [ebp+0x18]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(0x83EDACu));  // 00049CDE mulss xmm1, [0x0083EDAC]
     c.xmm[0] = M128(0x7B4A10u);  // 00049CE6 movaps xmm0, [0x007B4A10]
     c.xmm[3] = M128(0x898220u);  // 00049CED movaps xmm3, [0x00898220]
     c.xmm[5] = M128(0x7B4BB0u);  // 00049CF4 movaps xmm5, [0x007B4BB0]
@@ -176,11 +177,11 @@ void cdSimpleAlpha_PulseColor(X86Context& c) {
     M128(c.esp) = c.xmm[4];  // 00049DA5 movaps [esp], xmm4
     LoadSS(c, 1, R32(c.esp));  // 00049DA9 movss xmm1, dword ptr [esp]
     c.xmm[4] = X86Xmm{};  // 00049DAE xorps xmm4, xmm4
-    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[3].f[0];  // 00049DB1 addss xmm1, xmm3
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83EB24u);  // 00049DB5 mulss xmm1, [0x0083EB24]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], c.xmm[3].f[0]);  // 00049DB1 addss xmm1, xmm3
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(0x83EB24u));  // 00049DB5 mulss xmm1, [0x0083EB24]
     c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[2].f[0];  // 00049DBD subss xmm0, xmm2
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 00049DC1 mulss xmm0, xmm1
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];  // 00049DC5 addss xmm0, xmm2
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 00049DC1 mulss xmm0, xmm1
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 00049DC5 addss xmm0, xmm2
     if (c.xmm[4].f[0] > c.xmm[0].f[0]) {  // 00049DCC jbe 0x00049DD3
         c.xmm[0] = c.xmm[4];  // 00049DCE movaps xmm0, xmm4
         goto loc_00049DDB;  // 00049DD1 jmp 0x00049DDB
@@ -200,8 +201,8 @@ loc_00049DDB:
     c.xmm[2] = c.xmm[0];  // 00049DFC movaps xmm2, xmm0
     LoadSS(c, 0, R32(c.ebp + 0x14u));  // 00049DFF movss xmm0, dword ptr [ebp+0x14]
     c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[6].f[0];  // 00049E04 subss xmm0, xmm6
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 00049E08 mulss xmm0, xmm1
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[6].f[0];  // 00049E0C addss xmm0, xmm6
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 00049E08 mulss xmm0, xmm1
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[6].f[0]);  // 00049E0C addss xmm0, xmm6
     if (c.xmm[4].f[0] > c.xmm[0].f[0]) {  // 00049E13 jbe 0x00049E1A
         c.xmm[0] = c.xmm[4];  // 00049E15 movaps xmm0, xmm4
         goto loc_00049E22;  // 00049E18 jmp 0x00049E22

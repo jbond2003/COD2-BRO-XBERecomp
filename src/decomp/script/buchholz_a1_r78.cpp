@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -36,15 +37,15 @@ void BroLvl_buchholz_WaitTill_764C30(X86Context& c) {
     c.eax = R32(c.esp + 0x70u);  // 00764C48 mov eax, [esp+0x70]
     c.eax = c.eax + 1u;  // 00764C4C inc eax
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 00764C4D cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x6Cu);  // 00764C51 mulss xmm0, [esp+0x6C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x6Cu));  // 00764C51 mulss xmm0, [esp+0x6C]
     W32(c.esp, c.xmm[0].u[0]);  // 00764C57 movss [esp], xmm0
     Push(c, c.esi);  // 00764C5C push esi
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 00764C5D cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x6Cu);  // 00764C61 mulss xmm0, [esp+0x6C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x6Cu));  // 00764C61 mulss xmm0, [esp+0x6C]
     W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 00764C67 movss [esp+0x08], xmm0
     Push(c, c.edi);  // 00764C6D push edi
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 00764C6E cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x6Cu);  // 00764C72 mulss xmm0, [esp+0x6C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x6Cu));  // 00764C72 mulss xmm0, [esp+0x6C]
     Push(c, 0x83AB88u);  // 00764C78 push 0x83AB88
     c.ecx = c.esp + 0x7Cu;  // 00764C7D lea ecx, [esp+0x7C]
     W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 00764C81 movss [esp+0x20], xmm0
@@ -78,9 +79,9 @@ void BroLvl_buchholz_WaitTill_764C30(X86Context& c) {
     LoadSS(c, 0, R32(c.esp + 0x70u));  // 00764CEB movss xmm0, dword ptr [esp+0x70]
     LoadSS(c, 1, R32(c.esp + 0x6Cu));  // 00764CF1 movss xmm1, dword ptr [esp+0x6C]
     LoadSS(c, 2, R32(c.esp + 0x24u));  // 00764CF7 movss xmm2, dword ptr [esp+0x24]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x10u);  // 00764CFD addss xmm0, [esp+0x10]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x14u);  // 00764D03 addss xmm1, [esp+0x14]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x68u);  // 00764D09 addss xmm2, [esp+0x68]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x10u));  // 00764CFD addss xmm0, [esp+0x10]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x14u));  // 00764D03 addss xmm1, [esp+0x14]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x68u));  // 00764D09 addss xmm2, [esp+0x68]
     Push(c, 0x0u);  // 00764D0F push 0x00
     Push(c, 0x0u);  // 00764D11 push 0x00
     Push(c, 0x3F000000u);  // 00764D13 push 0x3F000000
@@ -622,15 +623,15 @@ loc_0077A170:
     LoadSS(c, 1, R32(c.esp + 0x70u));  // 0077A1FE movss xmm1, dword ptr [esp+0x70]
     LoadSS(c, 2, R32(c.esp + 0x6Cu));  // 0077A204 movss xmm2, dword ptr [esp+0x6C]
     W32(c.esp + 0x24u, c.ecx);  // 0077A20A mov [esp+0x24], ecx
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x24u);  // 0077A20E addss xmm2, [esp+0x24]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x24u));  // 0077A20E addss xmm2, [esp+0x24]
     W32(c.esp + 0x28u, c.edx);  // 0077A214 mov [esp+0x28], edx
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x28u);  // 0077A218 addss xmm1, [esp+0x28]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x28u));  // 0077A218 addss xmm1, [esp+0x28]
     Push(c, 0x0u);  // 0077A21E push 0x00
     c.ecx = c.esp + 0x34u;  // 0077A220 lea ecx, [esp+0x34]
     Push(c, c.ecx);  // 0077A224 push ecx
     c.edx = c.esp + 0x24u;  // 0077A225 lea edx, [esp+0x24]
     W32(c.esp + 0x34u, c.eax);  // 0077A229 mov [esp+0x34], eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x34u);  // 0077A22D addss xmm0, [esp+0x34]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x34u));  // 0077A22D addss xmm0, [esp+0x34]
     Push(c, c.edx);  // 0077A233 push edx
     W32(c.esp + 0x3Cu, c.xmm[2].u[0]);  // 0077A234 movss [esp+0x3C], xmm2
     W32(c.esp + 0x40u, c.xmm[1].u[0]);  // 0077A23A movss [esp+0x40], xmm1

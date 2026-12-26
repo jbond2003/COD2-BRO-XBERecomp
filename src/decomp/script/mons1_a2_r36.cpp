@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -293,11 +294,11 @@ void BroLvl_mons1_EndOn_QueueNotify_6DB580(X86Context& c) {
     if (EvenParity(ua & ub)) {  // 006DB5D8 jnp 0x006DB610
         W32(c.esp + 0x28u, c.ecx);  // 006DB5DA mov [esp+0x28], ecx
         LoadSS(c, 0, R32(c.esp + 0x28u));  // 006DB5DE movss xmm0, dword ptr [esp+0x28]
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB9Cu);  // 006DB5E4 mulss xmm0, [0x0083EB9C]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB9Cu));  // 006DB5E4 mulss xmm0, [0x0083EB9C]
         W32(c.esp + 0x28u, c.xmm[0].u[0]);  // 006DB5EC movss [esp+0x28], xmm0
         CallAt(c, R32(0x9223C4u), 0x006DB5F8);  // 006DB5F2 call [0x009223C4]
         c.xmm[0].f[0] = float(int32_t(c.eax));  // 006DB5F8 cvtsi2ss xmm0, eax
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x28u);  // 006DB5FC addss xmm0, [esp+0x28]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x28u));  // 006DB5FC addss xmm0, [esp+0x28]
         W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 006DB602 movss [esp+0x0C], xmm0
         LoadSS(c, 0, R32(0x922EACu));  // 006DB608 movss xmm0, dword ptr [0x00922EAC]
     }
@@ -564,7 +565,7 @@ loc_006EB465:
     Push(c, c.edx);  // 006EB4C2 push edx
     W32(c.esp + 0x10u, c.ecx);  // 006EB4C3 mov [esp+0x10], ecx
     LoadSS(c, 0, R32(c.esp + 0x10u));  // 006EB4C7 movss xmm0, dword ptr [esp+0x10]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB98u);  // 006EB4CD mulss xmm0, [0x0083EB98]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB98u));  // 006EB4CD mulss xmm0, [0x0083EB98]
     Push(c, c.ecx);  // 006EB4D5 push ecx
     W32(c.esp, c.xmm[0].u[0]);  // 006EB4D6 movss [esp], xmm0
     Push(c, c.esi);  // 006EB4DB push esi

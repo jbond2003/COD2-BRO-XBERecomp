@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -134,7 +135,7 @@ loc_006E9560:
         c.edx = R32(c.edi);  // 006E961F mov edx, [edi]
         W32(c.esp + 0x28u, c.edx);  // 006E9621 mov [esp+0x28], edx
         x87_push(c, double(F(c.esp + 0x28u)));  // 006E9625 fld [esp+0x28]
-        { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 006E9629 fadd st0, st1
+        { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 006E9629 fadd st0, st1
         FstpF(c, c.esp + 0x2Cu);  // 006E962B fstp [esp+0x2C]
         c.eax = R32(c.esp + 0x2Cu);  // 006E962F mov eax, [esp+0x2C]
         Push(c, c.eax);  // 006E9633 push eax
@@ -184,7 +185,7 @@ loc_006E9560:
     c.eax = R32(c.edi);  // 006E96CB mov eax, [edi]
     W32(c.esp + 0x24u, c.eax);  // 006E96CD mov [esp+0x24], eax
     x87_push(c, double(F(c.esp + 0x24u)));  // 006E96D1 fld [esp+0x24]
-    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 006E96D5 fadd st0, st1
+    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 006E96D5 fadd st0, st1
     FstpF(c, c.esp + 0x34u);  // 006E96D7 fstp [esp+0x34]
     c.ecx = R32(c.esp + 0x34u);  // 006E96DB mov ecx, [esp+0x34]
     Push(c, c.ecx);  // 006E96DF push ecx

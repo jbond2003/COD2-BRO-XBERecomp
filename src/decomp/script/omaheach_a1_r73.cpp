@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -130,7 +131,7 @@ loc_00696970:
     CallAt(c, 0x0011D640, 0x006969A8);  // 006969A3 call 0x0011D640
     Push(c, 0x3F000000u);  // 006969A8 push 0x3F000000
     CallAt(c, R32(0x922230u), 0x006969B3);  // 006969AD call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83ECA0u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 006969B3 fadd [0x0083ECA0]
+    { uint32_t ea = (uint32_t)(0x83ECA0u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 006969B3 fadd [0x0083ECA0]
     FstpF(c, c.esp);  // 006969B9 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x006969C1);  // 006969BC call 0x0011E4F0
     c.esp = c.esp + 0x4u;  // 006969C1 add esp, 0x04

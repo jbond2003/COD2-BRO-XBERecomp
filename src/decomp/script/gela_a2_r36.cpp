@@ -834,7 +834,7 @@ loc_005C0C2E:
 loc_005C0C3A:
     Push(c, 0x3F800000u);  // 005C0C3A push 0x3F800000
     CallAt(c, R32(0x922230u), 0x005C0C45);  // 005C0C3F call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x805AF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005C0C45 fadd [0x00805AF8]
+    { uint32_t ea = (uint32_t)(0x805AF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005C0C45 fadd [0x00805AF8]
     FstpF(c, c.esp);  // 005C0C4B fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005C0C53);  // 005C0C4E call 0x0011E4F0
     c.esp = c.esp + 0x4u;  // 005C0C53 add esp, 0x04

@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -11,9 +12,9 @@ namespace {
 
 using namespace decomp::regs;
 
-inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] * b.f[i]; }
+inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = MulSS(a.f[i], b.f[i]); }
 
-inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] + b.f[i]; }
+inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = AddSS(a.f[i], b.f[i]); }
 
 inline void SubPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] - b.f[i]; }
 
@@ -83,9 +84,9 @@ void AnimTransform_Multiply(X86Context& c) {
     LoadSS(c, 0, R32(c.eax));  // 0001CB80 movss xmm0, dword ptr [eax]
     LoadSS(c, 1, R32(c.eax + 0x4u));  // 0001CB84 movss xmm1, dword ptr [eax+0x04]
     LoadSS(c, 2, R32(c.eax + 0x8u));  // 0001CB89 movss xmm2, dword ptr [eax+0x08]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esi + 0x10u);  // 0001CB8E addss xmm0, [esi+0x10]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esi + 0x14u);  // 0001CB93 addss xmm1, [esi+0x14]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esi + 0x18u);  // 0001CB98 addss xmm2, [esi+0x18]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esi + 0x10u));  // 0001CB8E addss xmm0, [esi+0x10]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esi + 0x14u));  // 0001CB93 addss xmm1, [esi+0x14]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esi + 0x18u));  // 0001CB98 addss xmm2, [esi+0x18]
     c.eax = R32(c.ebp + 0x8u);  // 0001CB9D mov eax, [ebp+0x08]
     c.edx = R32(c.esp + 0x2Cu);  // 0001CBA0 mov edx, [esp+0x2C]
     c.ecx = c.eax;  // 0001CBA4 mov ecx, eax

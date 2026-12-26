@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -435,10 +436,10 @@ loc_0069C410:
         c.eax = R32(c.eax + 0x8u);  // 0069C4D8 mov eax, [eax+0x08]
         W32(c.esp + 0x3Cu, c.ecx);  // 0069C4DB mov [esp+0x3C], ecx
         LoadSS(c, 2, R32(c.esp + 0x3Cu));  // 0069C4DF movss xmm2, dword ptr [esp+0x3C]
-        c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x6Cu);  // 0069C4E5 addss xmm2, [esp+0x6C]
+        c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x6Cu));  // 0069C4E5 addss xmm2, [esp+0x6C]
         W32(c.esp + 0x40u, c.edx);  // 0069C4EB mov [esp+0x40], edx
         LoadSS(c, 0, R32(c.esp + 0x40u));  // 0069C4EF movss xmm0, dword ptr [esp+0x40]
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x30u);  // 0069C4F5 addss xmm0, [esp+0x30]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x30u));  // 0069C4F5 addss xmm0, [esp+0x30]
         c.esp = c.esp + 0x10u;  // 0069C4FB add esp, 0x10
         W32(c.esp + 0x34u, c.eax);  // 0069C4FE mov [esp+0x34], eax
         LoadSS(c, 1, R32(c.esp + 0x34u));  // 0069C502 movss xmm1, dword ptr [esp+0x34]
@@ -484,13 +485,13 @@ loc_0069C410:
     W32(c.esp + 0x50u, c.edx);  // 0069C5A6 mov [esp+0x50], edx
     c.edx = R32(c.eax + 0x8u);  // 0069C5AA mov edx, [eax+0x08]
     LoadSS(c, 2, R32(c.esp + 0x50u));  // 0069C5AD movss xmm2, dword ptr [esp+0x50]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x74u);  // 0069C5B3 addss xmm2, [esp+0x74]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x74u));  // 0069C5B3 addss xmm2, [esp+0x74]
     W32(c.esp + 0x54u, c.ecx);  // 0069C5B9 mov [esp+0x54], ecx
     LoadSS(c, 1, R32(c.esp + 0x54u));  // 0069C5BD movss xmm1, dword ptr [esp+0x54]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x30u);  // 0069C5C3 addss xmm1, [esp+0x30]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x30u));  // 0069C5C3 addss xmm1, [esp+0x30]
     W32(c.esp + 0x58u, c.edx);  // 0069C5C9 mov [esp+0x58], edx
     LoadSS(c, 0, R32(c.esp + 0x58u));  // 0069C5CD movss xmm0, dword ptr [esp+0x58]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EE38u);  // 0069C5D3 addss xmm0, [0x0083EE38]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EE38u));  // 0069C5D3 addss xmm0, [0x0083EE38]
     c.esp = c.esp + 0xCu;  // 0069C5DB add esp, 0x0C
     W32(c.esp + 0x50u, c.xmm[2].u[0]);  // 0069C5DE movss [esp+0x50], xmm2
     c.ecx = R32(c.esp + 0x50u);  // 0069C5E4 mov ecx, [esp+0x50]

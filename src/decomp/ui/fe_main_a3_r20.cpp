@@ -7,6 +7,7 @@
 //
 // Written register for register (src/decomp/regs.h) from drafts of tools/decomp/draft.py, each reviewed against its
 // listing in generated/game. Checked with autotest.py's made-up cases and the play check.
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -70,14 +71,14 @@ void FE_ImageItemDestroy(X86Context& c) {
 // FE_PulseUpdate (00315DA0): (eax the pulse, xmm0 the time step) +4 advanced and +8 set to a sine of it over +0xC
 void FE_PulseUpdate(X86Context& c) {
     Push(c, c.ecx);  // 00315DA0 push ecx
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.eax + 0x4u);  // 00315DA1 addss xmm0, [eax+0x04]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.eax + 0x4u));  // 00315DA1 addss xmm0, [eax+0x04]
     W32(c.esp, c.xmm[0].u[0]);  // 00315DA6 movss [esp], xmm0
     x87_push(c, double(F(c.esp)));  // 00315DAB fld [esp]
     W32(c.eax + 0x4u, c.xmm[0].u[0]);  // 00315DAE movss [eax+0x04], xmm0
-    { uint32_t ea = (uint32_t)(c.eax + 0xCu); double s = (double)kernel::G<float>(ea); double d = ST_a3_r20(c, 0); ST_a3_r20(c, 0) = x87_prec(c, (d / s)); }  // 00315DB3 fdiv [eax+0x0C]
-    { uint32_t ea = (uint32_t)(0x83EDACu); double s = (double)kernel::G<float>(ea); double d = ST_a3_r20(c, 0); ST_a3_r20(c, 0) = x87_prec(c, (d * s)); }  // 00315DB6 fmul [0x0083EDAC]
+    { uint32_t ea = (uint32_t)(c.eax + 0xCu); double s = (double)kernel::G<float>(ea); double d = ST_a3_r20(c, 0); ST_a3_r20(c, 0) = x87_prec(c, X87Div(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00315DB3 fdiv [eax+0x0C]
+    { uint32_t ea = (uint32_t)(0x83EDACu); double s = (double)kernel::G<float>(ea); double d = ST_a3_r20(c, 0); ST_a3_r20(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00315DB6 fmul [0x0083EDAC]
     { ST_a3_r20(c, 0) = std::sin(ST_a3_r20(c, 0)); c.fsw &= ~0x400; }  // 00315DBC fsin
-    { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST_a3_r20(c, 0); ST_a3_r20(c, 0) = x87_prec(c, (d * s)); }  // 00315DBE fmul [0x0083EB24]
+    { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST_a3_r20(c, 0); ST_a3_r20(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00315DBE fmul [0x0083EB24]
     FstpF_a3_r20(c, c.eax + 0x8u);  // 00315DC4 fstp [eax+0x08]
     c.ecx = Pop(c);  // 00315DC7 pop ecx
     return Ret(c);  // 00315DC8 ret
@@ -493,7 +494,7 @@ void FE_BonusVehicleUpdate(X86Context& c) {
     if ((c.eax & 0xFF) != 0) {  // 0031C455 jz 0x0031C490
         LoadSS(c, 0, R32(c.esp + 0x14u));  // 0031C457 movss xmm0, dword ptr [esp+0x14]
         { uint32_t ea = (uint32_t)(0x83EB10u); x87_push(c, kernel::G<double>(ea)); }  // 0031C45D fld [0x0083EB10]
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esi + 0x48u);  // 0031C463 addss xmm0, [esi+0x48]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esi + 0x48u));  // 0031C463 addss xmm0, [esi+0x48]
         W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 0031C468 movss [esp+0x14], xmm0
         x87_push(c, double(F(c.esp + 0x14u)));  // 0031C46E fld [esp+0x14]
         W32(c.esi + 0x48u, c.xmm[0].u[0]);  // 0031C472 movss [esi+0x48], xmm0

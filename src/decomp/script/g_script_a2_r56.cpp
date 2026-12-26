@@ -5681,7 +5681,7 @@ loc_001D42FB:
     c.eax = R32(c.esp + 0x48u);  // 001D4308 mov eax, [esp+0x48]
     if (c.eax == 0) goto loc_001D4621;  // 001D430E jz 0x001D4621
     c.xmm[0].f[0] = float(int32_t(R32(c.esp + 0x4Cu)));  // 001D4314 cvtsi2ss xmm0, [esp+0x4C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EC44u);  // 001D431A mulss xmm0, [0x0083EC44]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EC44u));  // 001D431A mulss xmm0, [0x0083EC44]
     Push(c, 0x826914u);  // 001D4322 push 0x826914
     c.ecx = c.esp + 0x14u;  // 001D4327 lea ecx, [esp+0x14]
     W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 001D432B movss [esp+0x18], xmm0
@@ -7522,7 +7522,7 @@ loc_001D852C:
     W32(c.esp + 0x20u, c.eax);  // 001D855C mov [esp+0x20], eax
     LoadSS(c, 0, R32(c.esp + 0x20u));  // 001D8560 movss xmm0, dword ptr [esp+0x20]
     W32(c.esp + 0x28u, c.eax);  // 001D8566 mov [esp+0x28], eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x28u);  // 001D856A mulss xmm0, [esp+0x28]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x28u));  // 001D856A mulss xmm0, [esp+0x28]
     c.esp = c.esp + 0x8u;  // 001D8570 add esp, 0x08
     goto loc_001D857D;  // 001D8573 jmp 0x001D857D
 loc_001D8575:

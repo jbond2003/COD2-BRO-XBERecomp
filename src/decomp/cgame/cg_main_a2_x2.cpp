@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -97,7 +98,7 @@ loc_002CDE8E:
 void HudElem_SetShaderTimer(X86Context& c) {
     x87_push(c, double(F(c.esp + 0xCu)));  // 00301D30 fld [esp+0x0C]
     Push(c, c.ebx);  // 00301D34 push ebx
-    { uint32_t ea = (uint32_t)(0x83EB9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00301D35 fmul [0x0083EB9C]
+    { uint32_t ea = (uint32_t)(0x83EB9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00301D35 fmul [0x0083EB9C]
     Push(c, c.esi);  // 00301D3B push esi
     c.esi = c.eax;  // 00301D3C mov esi, eax
     c.esi = uint32_t(uint32_t(c.esi) * uint32_t(0x7Cu));  // 00301D3E imul esi, esi, 0x7C
@@ -108,7 +109,7 @@ void HudElem_SetShaderTimer(X86Context& c) {
     CallAt(c, 0x001EF3FD, 0x00301D53);  // 00301D4E call 0x001EF3FD
     CallAt(c, 0x001F0BF4, 0x00301D58);  // 00301D53 call 0x001F0BF4
     x87_push(c, double(F(c.esp + 0x24u)));  // 00301D58 fld [esp+0x24]
-    { uint32_t ea = (uint32_t)(0x83EB9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00301D5C fmul [0x0083EB9C]
+    { uint32_t ea = (uint32_t)(0x83EB9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00301D5C fmul [0x0083EB9C]
     c.edi = c.eax;  // 00301D62 mov edi, eax
     { uint32_t ea = (uint32_t)(c.esp); kernel::G<double>(ea) = ST(c, 0); x87_pop(c); }  // 00301D64 fstp [esp]
     CallAt(c, 0x001EF3FD, 0x00301D6C);  // 00301D67 call 0x001EF3FD

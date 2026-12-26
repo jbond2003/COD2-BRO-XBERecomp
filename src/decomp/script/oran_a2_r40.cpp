@@ -157,7 +157,7 @@ loc_0046DB7C:
     c.eax = R32(c.eax + 0x8u);  // 0046DD19 mov eax, [eax+0x08]
     W32(c.esp + 0x3Cu, c.ecx);  // 0046DD1C mov [esp+0x3C], ecx
     LoadSS(c, 2, R32(c.esp + 0x3Cu));  // 0046DD20 movss xmm2, dword ptr [esp+0x3C]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(0x83EF08u);  // 0046DD26 addss xmm2, [0x0083EF08]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(0x83EF08u));  // 0046DD26 addss xmm2, [0x0083EF08]
     W32(c.esp + 0x40u, c.edx);  // 0046DD2E mov [esp+0x40], edx
     LoadSS(c, 1, R32(c.esp + 0x40u));  // 0046DD32 movss xmm1, dword ptr [esp+0x40]
     W32(c.esp + 0x44u, c.eax);  // 0046DD38 mov [esp+0x44], eax

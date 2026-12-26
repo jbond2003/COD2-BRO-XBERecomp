@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -400,7 +401,7 @@ loc_00610DE7:
     LoadSS(c, 1, R32(c.esp + 0x40u));  // 00610EA4 movss xmm1, dword ptr [esp+0x40]
     W32(c.esp + 0x44u, c.eax);  // 00610EAA mov [esp+0x44], eax
     LoadSS(c, 0, R32(c.esp + 0x44u));  // 00610EAE movss xmm0, dword ptr [esp+0x44]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x7E5BF0u);  // 00610EB4 addss xmm0, [0x007E5BF0]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x7E5BF0u));  // 00610EB4 addss xmm0, [0x007E5BF0]
     c.esp = c.esp - 0xCu;  // 00610EBC sub esp, 0x0C
     W32(c.esp + 0x48u, c.xmm[2].u[0]);  // 00610EBF movss [esp+0x48], xmm2
     c.eax = R32(c.esp + 0x48u);  // 00610EC5 mov eax, [esp+0x48]
@@ -1038,7 +1039,7 @@ void BroLvl_piano_lupo__event5_bazooka_guy_WaitNotify_61FB50(X86Context& c) {
     LoadSS(c, 1, R32(c.esp + 0x38u));  // 0061FD1C movss xmm1, dword ptr [esp+0x38]
     W32(c.esp + 0x3Cu, c.edx);  // 0061FD22 mov [esp+0x3C], edx
     LoadSS(c, 0, R32(c.esp + 0x3Cu));  // 0061FD26 movss xmm0, dword ptr [esp+0x3C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x7E5BF0u);  // 0061FD2C addss xmm0, [0x007E5BF0]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x7E5BF0u));  // 0061FD2C addss xmm0, [0x007E5BF0]
     c.esp = c.esp - 0xCu;  // 0061FD34 sub esp, 0x0C
     W32(c.esp + 0x40u, c.xmm[2].u[0]);  // 0061FD37 movss [esp+0x40], xmm2
     c.edx = R32(c.esp + 0x40u);  // 0061FD3D mov edx, [esp+0x40]
@@ -1682,7 +1683,7 @@ loc_0062CAD2:
     Push(c, c.ecx);  // 0062CB69 push ecx
     W32(c.esp + 0xA4u, c.edx);  // 0062CB6A mov [esp+0xA4], edx
     CallAt(c, R32(0x922268u), 0x0062CB77);  // 0062CB71 call [0x00922268]
-    { uint32_t ea = (uint32_t)(0x7FA478u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 0062CB77 fmul [0x007FA478]
+    { uint32_t ea = (uint32_t)(0x7FA478u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0062CB77 fmul [0x007FA478]
     c.edx = c.esp + 0xD8u;  // 0062CB7D lea edx, [esp+0xD8]
     Push(c, c.ebp);  // 0062CB84 push ebp
     Push(c, c.edx);  // 0062CB85 push edx

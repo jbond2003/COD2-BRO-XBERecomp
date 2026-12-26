@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -20,9 +21,9 @@ inline void FstpF(X86Context& c, uint32_t a) {
     x87_pop(c);
 }
 
-inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] * b.f[i]; }
+inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = MulSS(a.f[i], b.f[i]); }
 
-inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] + b.f[i]; }
+inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = AddSS(a.f[i], b.f[i]); }
 
 inline void SubPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] - b.f[i]; }
 
@@ -352,14 +353,14 @@ void Sphere_Merge(X86Context& c) {
     c.xmm[3] = c.xmm[0];  // 0002A24B movaps xmm3, xmm0
     ShufPs(c.xmm[3], c.xmm[0], 0x55u);  // 0002A24E shufps xmm3, xmm0, 0x55
     ShufPs(c.xmm[2], c.xmm[0], 0xAAu);  // 0002A252 shufps xmm2, xmm0, 0xAA
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[3].f[0];  // 0002A256 addss xmm0, xmm3
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];  // 0002A25A addss xmm0, xmm2
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[3].f[0]);  // 0002A256 addss xmm0, xmm3
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 0002A25A addss xmm0, xmm2
     LoadSS(c, 2, R32(c.ebp + 0x8u));  // 0002A25E movss xmm2, dword ptr [ebp+0x08]
     M128(c.esp + 0x1Cu) = c.xmm[0];  // 0002A263 movaps [esp+0x1C], xmm0
     c.xmm[0] = c.xmm[2];  // 0002A268 movaps xmm0, xmm2
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.edx);  // 0002A26B subss xmm0, [edx]
     c.xmm[3] = c.xmm[0];  // 0002A26F movaps xmm3, xmm0
-    c.xmm[3].f[0] = c.xmm[3].f[0] * c.xmm[0].f[0];  // 0002A272 mulss xmm3, xmm0
+    c.xmm[3].f[0] = MulSS(c.xmm[3].f[0], c.xmm[0].f[0]);  // 0002A272 mulss xmm3, xmm0
     fa = c.xmm[3].f[0]; fb = F(c.esp + 0x1Cu);
     Push(c, c.esi);  // 0002A27B push esi
     W32(c.esp + 0xCu, c.xmm[0].u[0]);  // 0002A27C movss [esp+0x0C], xmm0
@@ -382,14 +383,14 @@ void Sphere_Merge(X86Context& c) {
     x87_push(c, double(F(c.esp + 0x20u)));  // 0002A2AC fld [esp+0x20]
     { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 0002A2B0 fsqrt
     { double v = ST(c, 0); x87_push(c, v); }  // 0002A2B2 fld st0
-    { uint32_t ea = (uint32_t)(c.edx); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0002A2B4 fadd [edx]
-    { uint32_t ea = (uint32_t)(c.ebp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0002A2B6 fadd [ebp+0x08]
-    { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 0002A2B9 fmul [0x0083EB24]
+    { uint32_t ea = (uint32_t)(c.edx); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0002A2B4 fadd [edx]
+    { uint32_t ea = (uint32_t)(c.ebp + 0x8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0002A2B6 fadd [ebp+0x08]
+    { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0002A2B9 fmul [0x0083EB24]
     FstpF(c, c.edx);  // 0002A2BF fstp [edx]
     c.edx = c.ecx;  // 0002A2C1 mov edx, ecx
     x87_push(c, double(F(c.esp + 0xCu)));  // 0002A2C3 fld [esp+0x0C]
     c.esi = R32(c.edx);  // 0002A2C7 mov esi, [edx]
-    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d / s)); }  // 0002A2C9 fdiv st0, st1
+    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Div(d, s)); }  // 0002A2C9 fdiv st0, st1
     W32(c.esp + 0x10u, c.esi);  // 0002A2CB mov [esp+0x10], esi
     c.esi = R32(c.edx + 0x4u);  // 0002A2CF mov esi, [edx+0x04]
     W32(c.esp + 0x14u, c.esi);  // 0002A2D2 mov [esp+0x14], esi

@@ -1,6 +1,7 @@
 // game / actor, agent 1 round 86: the cached route to an actor's goal node, whose search is timed, drafted by tools/decomp/draft.py and reviewed line by line against the
 // game's listing (each line keeps the instruction it comes from): the same registers, pushes and return addresses as the
 // game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -64,18 +65,18 @@ loc_0020D180:
     c.xmm[3].f[0] = c.xmm[3].f[0] - F(c.eax + 0x148u);  // 0020D208 subss xmm3, [eax+0x148]
     c.ecx = c.eax + 0x140u;  // 0020D210 lea ecx, [eax+0x140]
     c.xmm[4] = c.xmm[2];  // 0020D216 movaps xmm4, xmm2
-    c.xmm[4].f[0] = c.xmm[4].f[0] * c.xmm[2].f[0];  // 0020D219 mulss xmm4, xmm2
+    c.xmm[4].f[0] = MulSS(c.xmm[4].f[0], c.xmm[2].f[0]);  // 0020D219 mulss xmm4, xmm2
     c.xmm[2] = c.xmm[1];  // 0020D21D movaps xmm2, xmm1
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 0020D220 mulss xmm2, xmm1
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[1].f[0]);  // 0020D220 mulss xmm2, xmm1
     c.xmm[1] = c.xmm[0];  // 0020D224 movaps xmm1, xmm0
-    c.xmm[4].f[0] = c.xmm[4].f[0] + c.xmm[2].f[0];  // 0020D227 addss xmm4, xmm2
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0020D22B mulss xmm1, xmm0
+    c.xmm[4].f[0] = AddSS(c.xmm[4].f[0], c.xmm[2].f[0]);  // 0020D227 addss xmm4, xmm2
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0020D22B mulss xmm1, xmm0
     fa = c.xmm[1].f[0]; fb = c.xmm[4].f[0];
     W32(c.esp + 0x1Cu, c.ecx);  // 0020D232 mov [esp+0x1C], ecx
     if (!(fa >= fb)) goto loc_0020D25A;  // 0020D236 jb 0x0020D25A
     LoadSS(c, 1, R32(0x83EB6Cu));  // 0020D238 movss xmm1, dword ptr [0x0083EB6C]
     c.xmm[0] = c.xmm[3];  // 0020D240 movaps xmm0, xmm3
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[3].f[0];  // 0020D243 mulss xmm0, xmm3
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[3].f[0]);  // 0020D243 mulss xmm0, xmm3
     if (!(c.xmm[1].f[0] >= c.xmm[0].f[0])) goto loc_0020D25A;  // 0020D24A jb 0x0020D25A
 loc_0020D24C:
     c.eax = 0x1u;  // 0020D24C mov eax, 0x01
@@ -193,9 +194,9 @@ loc_0020D2D9:
         W32(c.esp + 0x18u, c.ecx);  // 0020D3A4 mov [esp+0x18], ecx
         { uint32_t ea = (uint32_t)(c.esp + 0x18u); x87_push(c, (double)(int32_t)kernel::G<uint32_t>(ea)); }  // 0020D3A8 fild [esp+0x18]
         if (int32_t(ua) < 0) {  // 0020D3AC jnl 0x0020D3B4
-            { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0020D3AE fadd [0x0083EB2C]
+            { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0020D3AE fadd [0x0083EB2C]
         }
-        { uint32_t ea = (uint32_t)(0x83ED64u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 0020D3B4 fmul [0x0083ED64]
+        { uint32_t ea = (uint32_t)(0x83ED64u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0020D3B4 fmul [0x0083ED64]
         x87_push(c, double(F(0x83EC44u)));  // 0020D3BA fld [0x0083EC44]
         { double t = ST(c, 0); ST(c, 0) = ST(c, 1); ST(c, 1) = t; }  // 0020D3C0 fxch st1
         da = ST(c, 0); db = ST(c, 1); x87_pop(c);  // 0020D3C2 fcomip st0, st1

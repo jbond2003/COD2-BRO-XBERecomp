@@ -1,6 +1,7 @@
 // renderer / ngl_debug, agent 1 round 88: the debug lines' draw and the debug meshes
 // Drafted by tools/decomp/draft.py and reviewed against the game's listing (each line keeps the instruction it comes
 // from): the same registers, pushes, frames and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -16,9 +17,9 @@ inline void FstpF(X86Context& c, uint32_t a) {
     x87_pop(c);
 }
 // packed SSE: a op= b lane by lane, and shufps (the low two lanes picked from a, the high two from b)
-inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] + b.f[i]; }
+inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = AddSS(a.f[i], b.f[i]); }
 inline void SubPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] - b.f[i]; }
-inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] * b.f[i]; }
+inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = MulSS(a.f[i], b.f[i]); }
 inline void ShufPs(X86Xmm& r, X86Xmm b, uint32_t k) {
     const X86Xmm a = r;
     r.u[0] = a.u[k & 3], r.u[1] = a.u[(k >> 2) & 3], r.u[2] = b.u[(k >> 4) & 3], r.u[3] = b.u[(k >> 6) & 3];
@@ -579,7 +580,7 @@ void nglInitDebugMeshes(X86Context& c) {
     W32(c.esp + 0x74u, c.xmm[0].u[0]);  // 0006DB7B movss [esp+0x74], xmm0
     LoadSS(c, 0, R32(0x83EB24u));  // 0006DB81 movss xmm0, dword ptr [0x0083EB24]
     Push(c, 0x0u);  // 0006DB89 push 0x00
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0006DB8B mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0006DB8B mulss xmm1, xmm0
     c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];  // 0006DB8F subss xmm0, xmm1
     Push(c, 0x1u);  // 0006DB93 push 0x01
     Push(c, 0x80000u);  // 0006DB95 push 0x80000
@@ -682,7 +683,7 @@ void nglInitDebugMeshes(X86Context& c) {
     LoadSS(c, 1, R32(c.esp + 0x68u));  // 0006DD5F movss xmm1, dword ptr [esp+0x68]
     LoadSS(c, 0, R32(0x83EB20u));  // 0006DD65 movss xmm0, dword ptr [0x0083EB20]
     c.xmm[2] = c.xmm[1];  // 0006DD6D movaps xmm2, xmm1
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(0x83EBA8u);  // 0006DD70 mulss xmm2, [0x0083EBA8]
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], F(0x83EBA8u));  // 0006DD70 mulss xmm2, [0x0083EBA8]
     c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[2].f[0];  // 0006DD78 subss xmm0, xmm2
     LoadSS(c, 2, R32(c.esp + 0x7Cu));  // 0006DD7C movss xmm2, dword ptr [esp+0x7C]
     W32(c.esp + 0x78u, c.xmm[0].u[0]);  // 0006DD82 movss [esp+0x78], xmm0

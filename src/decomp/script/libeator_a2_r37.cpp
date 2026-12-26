@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -137,16 +138,16 @@ void BroLvl_libeator_GetOrigin_MoveTo(X86Context& c) {
     W32(c.esp + 0x1Cu, c.ecx);  // 0056E57A mov [esp+0x1C], ecx
     c.ecx = R32(c.esp + 0x14u);  // 0056E57E mov ecx, [esp+0x14]
     LoadSS(c, 2, R32(c.esp + 0x1Cu));  // 0056E582 movss xmm2, dword ptr [esp+0x1C]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x28u);  // 0056E588 addss xmm2, [esp+0x28]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x28u));  // 0056E588 addss xmm2, [esp+0x28]
     Push(c, 0x0u);  // 0056E58E push 0x00
     W32(c.esp + 0x24u, c.edx);  // 0056E590 mov [esp+0x24], edx
     LoadSS(c, 1, R32(c.esp + 0x24u));  // 0056E594 movss xmm1, dword ptr [esp+0x24]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x14u);  // 0056E59A addss xmm1, [esp+0x14]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x14u));  // 0056E59A addss xmm1, [esp+0x14]
     Push(c, c.ecx);  // 0056E5A0 push ecx
     c.edx = c.esp + 0x3Cu;  // 0056E5A1 lea edx, [esp+0x3C]
     W32(c.esp + 0x2Cu, c.eax);  // 0056E5A5 mov [esp+0x2C], eax
     LoadSS(c, 0, R32(c.esp + 0x2Cu));  // 0056E5A9 movss xmm0, dword ptr [esp+0x2C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x38u);  // 0056E5AF addss xmm0, [esp+0x38]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x38u));  // 0056E5AF addss xmm0, [esp+0x38]
     Push(c, c.edx);  // 0056E5B5 push edx
     Push(c, c.esi);  // 0056E5B6 push esi
     W32(c.esp + 0x44u, c.xmm[2].u[0]);  // 0056E5B7 movss [esp+0x44], xmm2

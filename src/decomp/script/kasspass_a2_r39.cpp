@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -108,7 +109,7 @@ loc_004ED8D5:
     c.ecx = c.esp + 0x34u;  // 004ED99E lea ecx, [esp+0x34]
     W32(c.esp + 0x30u, c.eax);  // 004ED9A2 mov [esp+0x30], eax
     LoadSS(c, 0, R32(c.esp + 0x30u));  // 004ED9A6 movss xmm0, dword ptr [esp+0x30]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB5Cu);  // 004ED9AC addss xmm0, [0x0083EB5C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB5Cu));  // 004ED9AC addss xmm0, [0x0083EB5C]
     Push(c, c.ecx);  // 004ED9B4 push ecx
     c.edx = c.esp + 0x20u;  // 004ED9B5 lea edx, [esp+0x20]
     Push(c, c.edx);  // 004ED9B9 push edx
@@ -1502,7 +1503,7 @@ loc_005099FD:
     CallAt(c, 0x004F95E0, 0x00509A52);  // 00509A4D call 0x004F95E0
     Push(c, 0x40800000u);  // 00509A52 push 0x40800000
     CallAt(c, R32(0x922230u), 0x00509A5D);  // 00509A57 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EC9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 00509A5D fadd [0x0083EC9C]
+    { uint32_t ea = (uint32_t)(0x83EC9Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00509A5D fadd [0x0083EC9C]
     c.esp = c.esp + 0x1Cu;  // 00509A63 add esp, 0x1C
     FstpF(c, c.esp);  // 00509A66 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x00509A6E);  // 00509A69 call 0x0011E4F0
@@ -1715,7 +1716,7 @@ loc_0050CE62:
     W32(c.esp + 0x38u, c.xmm[0].u[0]);  // 0050CF63 movss [esp+0x38], xmm0
     W32(c.esp + 0x30u, c.edx);  // 0050CF69 mov [esp+0x30], edx
     LoadSS(c, 0, R32(c.esp + 0x30u));  // 0050CF6D movss xmm0, dword ptr [esp+0x30]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB98u);  // 0050CF73 addss xmm0, [0x0083EB98]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB98u));  // 0050CF73 addss xmm0, [0x0083EB98]
     c.eax = c.esp + 0x34u;  // 0050CF7B lea eax, [esp+0x34]
     Push(c, 0x43FA0000u);  // 0050CF7F push 0x43FA0000
     Push(c, c.eax);  // 0050CF84 push eax

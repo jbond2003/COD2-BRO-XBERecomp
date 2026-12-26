@@ -4,6 +4,7 @@
 //
 // Written register for register (src/decomp/regs.h) from drafts of tools/decomp/draft.py, each reviewed against its
 // listing in generated/game. Checked with made-up cases (tools/decomp/tests/a3_n15.h) and autotest.py.
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -39,7 +40,7 @@ void P_DamageFeedback(X86Context& c) {
     }
     LoadSS(c, 1, R32(0x83EB8Cu));  // 00253B78 movss xmm1, dword ptr [0x0083EB8C]
     c.xmm[0].f[0] = float(int32_t(c.ebp));  // 00253B80 cvtsi2ss xmm0, ebp
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.ebx + 0x4F0u);  // 00253B84 addss xmm0, [ebx+0x4F0]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.ebx + 0x4F0u));  // 00253B84 addss xmm0, [ebx+0x4F0]
     fa = c.xmm[0].f[0]; fb = c.xmm[1].f[0];
     W32(c.ebx + 0x4F0u, c.xmm[0].u[0]);  // 00253B8F movss [ebx+0x4F0], xmm0
     if (fa > fb) {  // 00253B97 jbe 0x00253BA1
@@ -59,10 +60,10 @@ void P_DamageFeedback(X86Context& c) {
     LoadSS(c, 0, R32(0x83EFF0u));  // 00253BD2 movss xmm0, dword ptr [0x0083EFF0]
     LoadSS(c, 1, R32(c.esp + 0x10u));  // 00253BDA movss xmm1, dword ptr [esp+0x10]
     c.esi = R32(c.esp + 0x20u);  // 00253BE0 mov esi, [esp+0x20]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00253BE4 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00253BE4 mulss xmm1, xmm0
     c.eax = uint32_t(sse_cvtt(c.xmm[1].f[0]));  // 00253BE8 cvttss2si eax, xmm1
     LoadSS(c, 1, R32(c.esp + 0x14u));  // 00253BEC movss xmm1, dword ptr [esp+0x14]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00253BF2 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00253BF2 mulss xmm1, xmm0
     c.ecx = uint32_t(sse_cvtt(c.xmm[1].f[0]));  // 00253BF6 cvttss2si ecx, xmm1
     W32(c.ebx + 0xF0u, c.ecx);  // 00253BFA mov [ebx+0xF0], ecx
     c.edi = Pop(c);  // 00253C00 pop edi
@@ -75,7 +76,7 @@ loc_00253C01:
     c.xmm[0].f[0] = float(int32_t(R32(c.ebx + 0x100u)));  // 00253C23 cvtsi2ss xmm0, [ebx+0x100]
     c.xmm[1].f[0] = float(int32_t(R32(c.ebx + 0x108u)));  // 00253C2B cvtsi2ss xmm1, [ebx+0x108]
     c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[1].f[0];  // 00253C33 divss xmm0, xmm1
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EB90u);  // 00253C37 mulss xmm0, [0x0083EB90]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EB90u));  // 00253C37 mulss xmm0, [0x0083EB90]
     c.eax = uint32_t(sse_cvtt(c.xmm[0].f[0]));  // 00253C3F cvttss2si eax, xmm0
     if (int32_t(c.eax) < 0) {  // 00253C45 jnl 0x00253C4B
         c.eax = 0u;  // 00253C47 xor eax, eax

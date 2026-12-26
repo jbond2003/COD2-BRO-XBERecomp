@@ -1,6 +1,7 @@
 // collision / cm, agent 1 round 95: a debug draw callback
 // Drafted by tools/decomp/draft.py from the game's listing (each line keeps the instruction it comes
 // from): the same registers, pushes, frames and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -9,9 +10,9 @@ namespace {
 using namespace regs;
 
 // packed SSE: a op= b lane by lane, and shufps (the low two lanes picked from a, the high two from b)
-inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] + b.f[i]; }
+inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = AddSS(a.f[i], b.f[i]); }
 inline void SubPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] - b.f[i]; }
-inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] * b.f[i]; }
+inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = MulSS(a.f[i], b.f[i]); }
 inline void ShufPs(X86Xmm& r, X86Xmm b, uint32_t k) {
     const X86Xmm a = r;
     r.u[0] = a.u[k & 3], r.u[1] = a.u[(k >> 2) & 3], r.u[2] = b.u[(k >> 4) & 3], r.u[3] = b.u[(k >> 6) & 3];
@@ -106,21 +107,21 @@ loc_002D079A:
     c.ecx = c.ecx & 0xFFu;  // 002D07A6 and ecx, 0xFF
     c.xmm[0].f[0] = float(int32_t(c.ecx));  // 002D07AC cvtsi2ss xmm0, ecx
     c.ecx = R32(c.ebx + 0x20u);  // 002D07B0 mov ecx, [ebx+0x20]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 002D07B3 mulss xmm0, xmm1
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 002D07B3 mulss xmm0, xmm1
     W32(c.esp + 0x5Cu, c.xmm[0].u[0]);  // 002D07B7 movss [esp+0x5C], xmm0
     c.edx = c.ebx;  // 002D07BD mov edx, ebx
     c.edx = uint32_t(int32_t(c.edx) >> 4u);  // 002D07BF sar edx, 0x04
     c.edx = c.edx & 0xFFu;  // 002D07C2 and edx, 0xFF
     c.xmm[0].f[0] = float(int32_t(c.edx));  // 002D07C8 cvtsi2ss xmm0, edx
     c.edx = R32(c.ebx + 0x24u);  // 002D07CC mov edx, [ebx+0x24]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 002D07CF mulss xmm0, xmm1
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 002D07CF mulss xmm0, xmm1
     W32(c.esp + 0x50u, c.xmm[0].u[0]);  // 002D07D3 movss [esp+0x50], xmm0
     c.eax = c.ebx;  // 002D07D9 mov eax, ebx
     c.eax = uint32_t(int32_t(c.eax) >> 8u);  // 002D07DB sar eax, 0x08
     c.eax = c.eax & 0xFFu;  // 002D07DE and eax, 0xFF
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 002D07E3 cvtsi2ss xmm0, eax
     c.eax = R32(c.ebx + 0x28u);  // 002D07E7 mov eax, [ebx+0x28]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 002D07EA mulss xmm0, xmm1
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 002D07EA mulss xmm0, xmm1
     c.xmm[1] = M128(c.ebx + 0x20u);  // 002D07EE movaps xmm1, [ebx+0x20]
     W32(c.esp + 0x54u, c.xmm[0].u[0]);  // 002D07F2 movss [esp+0x54], xmm0
     c.xmm[0] = M128(c.ebx + 0x10u);  // 002D07F8 movaps xmm0, [ebx+0x10]
@@ -154,12 +155,12 @@ loc_002D079A:
     ShufPs(c.xmm[1], c.xmm[0], 0xAAu);  // 002D0881 shufps xmm1, xmm0, 0xAA
     c.xmm[2] = c.xmm[0];  // 002D0885 movaps xmm2, xmm0
     ShufPs(c.xmm[2], c.xmm[0], 0x55u);  // 002D0888 shufps xmm2, xmm0, 0x55
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[2].f[0];  // 002D088C addss xmm0, xmm2
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 002D0890 addss xmm0, xmm1
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[2].f[0]);  // 002D088C addss xmm0, xmm2
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 002D0890 addss xmm0, xmm1
     M128(c.esp + 0xF0u) = c.xmm[0];  // 002D0894 movaps [esp+0xF0], xmm0
     LoadSS(c, 0, R32(0x8FEF10u));  // 002D089C movss xmm0, dword ptr [0x008FEF10]
     c.xmm[1] = c.xmm[0];  // 002D08A4 movaps xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 002D08A7 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 002D08A7 mulss xmm1, xmm0
     LoadSS(c, 0, R32(c.esp + 0xF0u));  // 002D08AB movss xmm0, dword ptr [esp+0xF0]
     fa = c.xmm[0].f[0]; fb = c.xmm[1].f[0];
     W32(c.esp + 0x44u, c.ebx);  // 002D08B7 mov [esp+0x44], ebx

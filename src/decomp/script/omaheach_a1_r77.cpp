@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -686,7 +687,7 @@ void BroLvl_omaha_beach_GunCrewEjecterLoaderPasser_Wait_6C1450(X86Context& c) {
         CallAt(c, R32(0x922268u), 0x006C14D4);  // 006C14CE call [0x00922268]
         FstpF(c, c.esp + 0x6Cu);  // 006C14D4 fstp [esp+0x6C]
         LoadSS(c, 0, R32(c.esp + 0x6Cu));  // 006C14D8 movss xmm0, dword ptr [esp+0x6C]
-        c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83ED50u);  // 006C14DE mulss xmm0, [0x0083ED50]
+        c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83ED50u));  // 006C14DE mulss xmm0, [0x0083ED50]
         c.esp = c.esp + 0x18u;  // 006C14E6 add esp, 0x18
         SetHigh8(c.eax, LahfOf(c.xmm[0].f[0], F(0x922EACu)));  // 006C14F0 lahf
         ua = ((c.eax >> 8) & 0xFF); ub = 0x44u;

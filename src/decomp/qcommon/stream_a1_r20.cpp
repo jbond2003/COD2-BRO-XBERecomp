@@ -1,6 +1,7 @@
 // qcommon / stream, agent 1 round 20: the stream reader's typed reads (with the big-endian swap) and the float scale, drafted by tools/decomp/draft.py and reviewed line by line against the
 // game's listing (each line keeps the instruction it comes from): the same registers, pushes and return addresses
 // as the game. Named from their callees and data.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -289,7 +290,7 @@ inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
 // Stream_ScaleToU16 (00055BB0): (a float) the float times 65535 (0x83EEEC) truncated (_ftol, jumped to)
 void Stream_ScaleToU16(X86Context& c) {
     x87_push(c, double(F(c.esp + 0x4u)));  // 00055BB0 fld [esp+0x04]
-    { uint32_t ea = (uint32_t)(0x83EEECu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00055BB4 fmul [0x0083EEEC]
+    { uint32_t ea = (uint32_t)(0x83EEECu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00055BB4 fmul [0x0083EEEC]
     return Jump(c, 0x001F0BF4);  // 00055BBA jmp 0x001F0BF4
 }
 

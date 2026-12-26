@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -280,7 +281,7 @@ loc_005C1509:
     CallAt(c, 0x0011D640, 0x005C1568);  // 005C1563 call 0x0011D640
     Push(c, 0x3F800000u);  // 005C1568 push 0x3F800000
     CallAt(c, R32(0x922230u), 0x005C1573);  // 005C156D call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x808880u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005C1573 fadd [0x00808880]
+    { uint32_t ea = (uint32_t)(0x808880u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005C1573 fadd [0x00808880]
     FstpF(c, c.esp);  // 005C1579 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005C1581);  // 005C157C call 0x0011E4F0
     c.esp = c.esp + 0x4u;  // 005C1581 add esp, 0x04
@@ -302,7 +303,7 @@ loc_005C1509:
     CallAt(c, 0x0011D640, 0x005C15C6);  // 005C15C1 call 0x0011D640
     Push(c, 0x40000000u);  // 005C15C6 push 0x40000000
     CallAt(c, R32(0x922230u), 0x005C15D1);  // 005C15CB call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x805AF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005C15D1 fadd [0x00805AF8]
+    { uint32_t ea = (uint32_t)(0x805AF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005C15D1 fadd [0x00805AF8]
     FstpF(c, c.esp);  // 005C15D7 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005C15DF);  // 005C15DA call 0x0011E4F0
     c.esp = c.esp + 0x4u;  // 005C15DF add esp, 0x04
@@ -324,7 +325,7 @@ loc_005C1509:
     CallAt(c, 0x0011D640, 0x005C1624);  // 005C161F call 0x0011D640
     Push(c, 0x3F800000u);  // 005C1624 push 0x3F800000
     CallAt(c, R32(0x922230u), 0x005C162F);  // 005C1629 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x808880u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005C162F fadd [0x00808880]
+    { uint32_t ea = (uint32_t)(0x808880u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005C162F fadd [0x00808880]
     FstpF(c, c.esp);  // 005C1635 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005C163D);  // 005C1638 call 0x0011E4F0
     c.esp = c.esp + 0x4u;  // 005C163D add esp, 0x04
@@ -346,7 +347,7 @@ loc_005C1509:
     CallAt(c, 0x0011D640, 0x005C1682);  // 005C167D call 0x0011D640
     Push(c, 0x40000000u);  // 005C1682 push 0x40000000
     CallAt(c, R32(0x922230u), 0x005C168D);  // 005C1687 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x805AF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005C168D fadd [0x00805AF8]
+    { uint32_t ea = (uint32_t)(0x805AF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005C168D fadd [0x00805AF8]
     FstpF(c, c.esp);  // 005C1693 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005C169B);  // 005C1696 call 0x0011E4F0
     c.esp = c.esp + 0x4u;  // 005C169B add esp, 0x04
@@ -368,7 +369,7 @@ loc_005C1509:
     CallAt(c, 0x0011D640, 0x005C16E0);  // 005C16DB call 0x0011D640
     Push(c, 0x40000000u);  // 005C16E0 push 0x40000000
     CallAt(c, R32(0x922230u), 0x005C16EB);  // 005C16E5 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x805AF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005C16EB fadd [0x00805AF8]
+    { uint32_t ea = (uint32_t)(0x805AF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005C16EB fadd [0x00805AF8]
     FstpF(c, c.esp);  // 005C16F1 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005C16F9);  // 005C16F4 call 0x0011E4F0
     c.esp = c.esp + 0x4u;  // 005C16F9 add esp, 0x04
@@ -390,7 +391,7 @@ loc_005C1509:
     CallAt(c, 0x0011D640, 0x005C173E);  // 005C1739 call 0x0011D640
     Push(c, 0x40000000u);  // 005C173E push 0x40000000
     CallAt(c, R32(0x922230u), 0x005C1749);  // 005C1743 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x805AF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005C1749 fadd [0x00805AF8]
+    { uint32_t ea = (uint32_t)(0x805AF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005C1749 fadd [0x00805AF8]
     FstpF(c, c.esp);  // 005C174F fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005C1757);  // 005C1752 call 0x0011E4F0
     c.esp = c.esp + 0x4u;  // 005C1757 add esp, 0x04
@@ -412,7 +413,7 @@ loc_005C1509:
     CallAt(c, 0x0011D640, 0x005C179C);  // 005C1797 call 0x0011D640
     Push(c, 0x40000000u);  // 005C179C push 0x40000000
     CallAt(c, R32(0x922230u), 0x005C17A7);  // 005C17A1 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x805AF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005C17A7 fadd [0x00805AF8]
+    { uint32_t ea = (uint32_t)(0x805AF8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005C17A7 fadd [0x00805AF8]
     FstpF(c, c.esp);  // 005C17AD fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005C17B5);  // 005C17B0 call 0x0011E4F0
     c.esp = c.esp + 0x4u;  // 005C17B5 add esp, 0x04
@@ -1204,7 +1205,7 @@ loc_005D1A3C:
     CallAt(c, 0x0011D640, 0x005D1A8F);  // 005D1A8A call 0x0011D640
     Push(c, 0x4039999Au);  // 005D1A8F push 0x4039999A
     CallAt(c, R32(0x922230u), 0x005D1A9A);  // 005D1A94 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EBA8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005D1A9A fadd [0x0083EBA8]
+    { uint32_t ea = (uint32_t)(0x83EBA8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005D1A9A fadd [0x0083EBA8]
     FstpF(c, c.esp);  // 005D1AA0 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005D1AA8);  // 005D1AA3 call 0x0011E4F0
     c.esp = c.esp + 0x4u;  // 005D1AA8 add esp, 0x04
@@ -1238,7 +1239,7 @@ loc_005D1A3C:
     CallAt(c, R32(0x9227A8u), 0x005D1B21);  // 005D1B1B call [0x009227A8]
     Push(c, 0x40BCCCCDu);  // 005D1B21 push 0x40BCCCCD
     CallAt(c, R32(0x922230u), 0x005D1B2C);  // 005D1B26 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EE38u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005D1B2C fadd [0x0083EE38]
+    { uint32_t ea = (uint32_t)(0x83EE38u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005D1B2C fadd [0x0083EE38]
     c.esp = c.esp + 0x14u;  // 005D1B32 add esp, 0x14
     FstpF(c, c.esp);  // 005D1B35 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005D1B3D);  // 005D1B38 call 0x0011E4F0
@@ -3555,7 +3556,7 @@ loc_005E0E24:
     if ((c.ebx & 0xFF) != 0) {  // 005E0ED4 jz 0x005E0EF2
         Push(c, 0x411E6666u);  // 005E0ED6 push 0x411E6666
         CallAt(c, R32(0x922230u), 0x005E0EE1);  // 005E0EDB call [0x00922230]
-        { uint32_t ea = (uint32_t)(0x83ECE8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005E0EE1 fadd [0x0083ECE8]
+        { uint32_t ea = (uint32_t)(0x83ECE8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005E0EE1 fadd [0x0083ECE8]
         FstpF(c, c.esp);  // 005E0EE7 fstp [esp]
         CallAt(c, 0x0011E4F0, 0x005E0EEF);  // 005E0EEA call 0x0011E4F0
         c.esp = c.esp + 0x4u;  // 005E0EEF add esp, 0x04
@@ -3576,7 +3577,7 @@ loc_005E0E24:
     if ((c.ebx & 0xFF) == 0) goto loc_005E0F76;  // 005E0F28 jz 0x005E0F76
     Push(c, 0x3FA66666u);  // 005E0F2A push 0x3FA66666
     CallAt(c, R32(0x922230u), 0x005E0F35);  // 005E0F2F call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EB98u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005E0F35 fadd [0x0083EB98]
+    { uint32_t ea = (uint32_t)(0x83EB98u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005E0F35 fadd [0x0083EB98]
     FstpF(c, c.esp);  // 005E0F3B fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005E0F43);  // 005E0F3E call 0x0011E4F0
     c.eax = R32(0x921EBCu);  // 005E0F43 mov eax, [0x00921EBC]
@@ -4089,7 +4090,7 @@ loc_005E1BBB:
     CallAt(c, R32(0x922568u), 0x005E1C8F);  // 005E1C89 call [0x00922568]
     Push(c, 0x40533333u);  // 005E1C8F push 0x40533333
     CallAt(c, R32(0x922230u), 0x005E1C9A);  // 005E1C94 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x80C890u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005E1C9A fadd [0x0080C890]
+    { uint32_t ea = (uint32_t)(0x80C890u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005E1C9A fadd [0x0080C890]
     c.esp = c.esp + 0x18u;  // 005E1CA0 add esp, 0x18
     FstpF(c, c.esp);  // 005E1CA3 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005E1CAB);  // 005E1CA6 call 0x0011E4F0

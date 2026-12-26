@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -359,9 +360,9 @@ loc_00541890:
             W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 005418B4 movss [esp+0x14], xmm0
             c.edx = R32(c.esp + 0x14u);  // 005418BA mov edx, [esp+0x14]
             c.xmm[0].f[0] = float(int32_t(c.edi));  // 005418BE cvtsi2ss xmm0, edi
-            c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x7C90B8u);  // 005418C2 mulss xmm0, [0x007C90B8]
+            c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x7C90B8u));  // 005418C2 mulss xmm0, [0x007C90B8]
             W32(c.esp + 0x18u, c.edx);  // 005418CA mov [esp+0x18], edx
-            c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x18u);  // 005418CE mulss xmm0, [esp+0x18]
+            c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x18u));  // 005418CE mulss xmm0, [esp+0x18]
             c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[0].f[0];  // 005418D4 subss xmm1, xmm0
             W32(c.esp + 0x24u, c.xmm[1].u[0]);  // 005418D8 movss [esp+0x24], xmm1
             c.ebp = R32(c.esp + 0x24u);  // 005418DE mov ebp, [esp+0x24]
@@ -428,7 +429,7 @@ loc_00541989:
     if (int32_t(c.edi) < int32_t(0x5u)) goto loc_00541948;  // 005419A0 jl 0x00541948
     Push(c, 0x41080000u);  // 005419A2 push 0x41080000
     CallAt(c, R32(0x922230u), 0x005419AD);  // 005419A7 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83F1F8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005419AD fadd [0x0083F1F8]
+    { uint32_t ea = (uint32_t)(0x83F1F8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005419AD fadd [0x0083F1F8]
     FstpF(c, c.esp);  // 005419B3 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005419BB);  // 005419B6 call 0x0011E4F0
     c.eax = R32(c.esp + 0x14u);  // 005419BB mov eax, [esp+0x14]

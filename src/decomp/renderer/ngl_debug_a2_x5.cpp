@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -11,9 +12,9 @@ namespace {
 
 using namespace decomp::regs;
 
-inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] * b.f[i]; }
+inline void MulPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = MulSS(a.f[i], b.f[i]); }
 
-inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = a.f[i] + b.f[i]; }
+inline void AddPs(X86Xmm& a, X86Xmm b) { for (int i = 0; i < 4; i++) a.f[i] = AddSS(a.f[i], b.f[i]); }
 
 inline void ShufPs(X86Xmm& r, X86Xmm b, uint32_t k) {
     const X86Xmm a = r;
@@ -491,7 +492,7 @@ loc_0006C2F0:
     c.ecx = c.ecx + 1u;  // 0006CB62 inc ecx
     c.ebx = c.ebx - 1u;  // 0006CB63 dec ebx
     ua = c.ebx;
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[0].f[0];  // 0006CB64 mulss xmm2, xmm0
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[0].f[0]);  // 0006CB64 mulss xmm2, xmm0
     W32(c.esi + 0x8u, c.ecx);  // 0006CB68 mov [esi+0x08], ecx
     W32(c.esp + 0xCu, c.xmm[2].u[0]);  // 0006CB6B movss [esp+0x0C], xmm2
     if (ua != 0) goto loc_0006C2F0;  // 0006CB71 jnz 0x0006C2F0

@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -190,7 +191,7 @@ void BroLvl_oran_EndOn_Vehicle_ClearTurretTarget(X86Context& c) {
     CallAt(c, 0x0011E570, 0x0046C265);  // 0046C260 call 0x0011E570
     Push(c, 0x3F800000u);  // 0046C265 push 0x3F800000
     CallAt(c, R32(0x922230u), 0x0046C270);  // 0046C26A call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EC24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0046C270 fadd [0x0083EC24]
+    { uint32_t ea = (uint32_t)(0x83EC24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0046C270 fadd [0x0083EC24]
     c.esp = c.esp + 0x8u;  // 0046C276 add esp, 0x08
     FstpF(c, c.esp);  // 0046C279 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x0046C281);  // 0046C27C call 0x0011E4F0
@@ -228,16 +229,16 @@ void BroLvl_oran_EndOn_Vehicle_ClearTurretTarget(X86Context& c) {
     c.edx = R32(c.esp + 0x3Cu);  // 0046C308 mov edx, [esp+0x3C]
     W32(c.esp + 0x28u, c.eax);  // 0046C30C mov [esp+0x28], eax
     LoadSS(c, 1, R32(c.esp + 0x28u));  // 0046C310 movss xmm1, dword ptr [esp+0x28]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0046C316 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0046C316 mulss xmm1, xmm0
     W32(c.esp + 0x34u, c.xmm[1].u[0]);  // 0046C31A movss [esp+0x34], xmm1
     c.eax = R32(c.esp + 0x34u);  // 0046C320 mov eax, [esp+0x34]
     W32(c.esp + 0x2Cu, c.ecx);  // 0046C324 mov [esp+0x2C], ecx
     LoadSS(c, 1, R32(c.esp + 0x2Cu));  // 0046C328 movss xmm1, dword ptr [esp+0x2C]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0046C32E mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0046C32E mulss xmm1, xmm0
     W32(c.esp + 0x38u, c.xmm[1].u[0]);  // 0046C332 movss [esp+0x38], xmm1
     W32(c.esp + 0x30u, c.edx);  // 0046C338 mov [esp+0x30], edx
     LoadSS(c, 1, R32(c.esp + 0x30u));  // 0046C33C movss xmm1, dword ptr [esp+0x30]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0046C342 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0046C342 mulss xmm1, xmm0
     W32(c.esp + 0x3Cu, c.xmm[1].u[0]);  // 0046C346 movss [esp+0x3C], xmm1
     c.ecx = R32(c.esp + 0x38u);  // 0046C34C mov ecx, [esp+0x38]
     c.edx = R32(c.esp + 0x3Cu);  // 0046C350 mov edx, [esp+0x3C]
@@ -267,7 +268,7 @@ void BroLvl_oran_EndOn_Vehicle_ClearTurretTarget(X86Context& c) {
     CallAt(c, R32(0x922230u), 0x0046C3B5);  // 0046C3AF call [0x00922230]
     W32(c.esp + 0x40u, c.edi);  // 0046C3B5 mov [esp+0x40], edi
     x87_push(c, double(F(c.esp + 0x40u)));  // 0046C3B9 fld [esp+0x40]
-    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0046C3BD fadd st0, st1
+    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 0046C3BD fadd st0, st1
     FstpF(c, c.esp);  // 0046C3BF fstp [esp]
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 0046C3C2 fstp st0
     CallAt(c, 0x0011E4F0, 0x0046C3C9);  // 0046C3C4 call 0x0011E4F0

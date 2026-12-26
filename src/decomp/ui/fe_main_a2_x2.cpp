@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -28,13 +29,13 @@ void UIText_ScrollBy(X86Context& c) {
     LoadSS(c, 2, R32(c.esp + 0x8u));  // 0030F751 movss xmm2, dword ptr [esp+0x08]
     c.xmm[0].f[0] = float(int32_t(R32(c.esi + 0x78u)));  // 0030F757 cvtsi2ss xmm0, [esi+0x78]
     c.eax = R32(c.esi + 0x84u);  // 0030F75C mov eax, [esi+0x84]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esi + 0x6Cu);  // 0030F762 mulss xmm0, [esi+0x6C]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[3].f[0];  // 0030F767 addss xmm2, xmm3
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esi + 0x6Cu));  // 0030F762 mulss xmm0, [esi+0x6C]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], c.xmm[3].f[0]);  // 0030F767 addss xmm2, xmm3
     W32(c.esi + 0x90u, c.xmm[2].u[0]);  // 0030F76B movss [esi+0x90], xmm2
     if (ua != 0) {  // 0030F773 jz 0x0030F782
         c.edx = c.eax + c.eax * 1;  // 0030F775 lea edx, [eax+eax*1]
         c.xmm[1].f[0] = float(int32_t(c.edx));  // 0030F778 cvtsi2ss xmm1, edx
-        c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0030F77C addss xmm0, xmm1
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0030F77C addss xmm0, xmm1
         goto loc_0030F792;  // 0030F780 jmp 0x0030F792
     }
     c.xmm[1].f[0] = float(int32_t(c.eax));  // 0030F782 cvtsi2ss xmm1, eax
@@ -68,14 +69,14 @@ loc_0030F792:
     c.xmm[0] = c.xmm[2];  // 0030F7E8 movaps xmm0, xmm2
     c.xmm[0].f[0] = c.xmm[0].f[0] / F(c.esi + 0x6Cu);  // 0030F7EB divss xmm0, [esi+0x6C]
     c.xmm[3] = c.xmm[0];  // 0030F7F0 movaps xmm3, xmm0
-    c.xmm[3].f[0] = c.xmm[3].f[0] * F(c.esi + 0x90u);  // 0030F7F3 mulss xmm3, [esi+0x90]
+    c.xmm[3].f[0] = MulSS(c.xmm[3].f[0], F(c.esi + 0x90u));  // 0030F7F3 mulss xmm3, [esi+0x90]
     c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[3].f[0];  // 0030F7FB subss xmm1, xmm3
     c.eax = uint32_t(sse_cvtt(c.xmm[1].f[0]));  // 0030F7FF cvttss2si eax, xmm1
     c.xmm[1].f[0] = float(int32_t(R32(c.esi + 0x84u)));  // 0030F803 cvtsi2ss xmm1, [esi+0x84]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0030F80B mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0030F80B mulss xmm1, xmm0
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 0030F80F cvtsi2ss xmm0, eax
-    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[0].f[0];  // 0030F813 addss xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[2].f[0];  // 0030F817 addss xmm1, xmm2
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0030F813 addss xmm1, xmm0
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], c.xmm[2].f[0]);  // 0030F817 addss xmm1, xmm2
     c.ecx = uint32_t(sse_cvtt(c.xmm[1].f[0]));  // 0030F81B cvttss2si ecx, xmm1
     W32(c.esi + 0x88u, c.eax);  // 0030F81F mov [esi+0x88], eax
     W32(c.esi + 0x8Cu, c.ecx);  // 0030F825 mov [esi+0x8C], ecx
@@ -146,11 +147,11 @@ void UIQuad_Translate(X86Context& c) {
     // 0031040C lea esp, [esp] (filler)
 loc_00310410:
     LoadSS(c, 0, R32(c.edi + 0x4u));  // 00310410 movss xmm0, dword ptr [edi+0x04]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x14u);  // 00310415 addss xmm0, [esp+0x14]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x14u));  // 00310415 addss xmm0, [esp+0x14]
     c.esp = c.esp - 0x8u;  // 0031041B sub esp, 0x08
     W32(c.esp + 0x4u, c.xmm[0].u[0]);  // 0031041E movss [esp+0x04], xmm0
     LoadSS(c, 0, R32(c.edi));  // 00310424 movss xmm0, dword ptr [edi]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x18u);  // 00310428 addss xmm0, [esp+0x18]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x18u));  // 00310428 addss xmm0, [esp+0x18]
     W32(c.esp, c.xmm[0].u[0]);  // 0031042E movss [esp], xmm0
     Push(c, c.esi);  // 00310433 push esi
     Push(c, c.ebx);  // 00310434 push ebx

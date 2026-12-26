@@ -272,15 +272,15 @@ void BroLvl_troina_WaitTill_66E3D0(X86Context& c) {
     c.eax = R32(c.esp + 0x70u);  // 0066E3E8 mov eax, [esp+0x70]
     c.eax = c.eax + 1u;  // 0066E3EC inc eax
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 0066E3ED cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x6Cu);  // 0066E3F1 mulss xmm0, [esp+0x6C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x6Cu));  // 0066E3F1 mulss xmm0, [esp+0x6C]
     W32(c.esp, c.xmm[0].u[0]);  // 0066E3F7 movss [esp], xmm0
     Push(c, c.esi);  // 0066E3FC push esi
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 0066E3FD cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x6Cu);  // 0066E401 mulss xmm0, [esp+0x6C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x6Cu));  // 0066E401 mulss xmm0, [esp+0x6C]
     W32(c.esp + 0x8u, c.xmm[0].u[0]);  // 0066E407 movss [esp+0x08], xmm0
     Push(c, c.edi);  // 0066E40D push edi
     c.xmm[0].f[0] = float(int32_t(c.eax));  // 0066E40E cvtsi2ss xmm0, eax
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x6Cu);  // 0066E412 mulss xmm0, [esp+0x6C]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x6Cu));  // 0066E412 mulss xmm0, [esp+0x6C]
     Push(c, 0x83AB88u);  // 0066E418 push 0x83AB88
     c.ecx = c.esp + 0x7Cu;  // 0066E41D lea ecx, [esp+0x7C]
     W32(c.esp + 0x20u, c.xmm[0].u[0]);  // 0066E421 movss [esp+0x20], xmm0
@@ -314,9 +314,9 @@ void BroLvl_troina_WaitTill_66E3D0(X86Context& c) {
     LoadSS(c, 0, R32(c.esp + 0x70u));  // 0066E48B movss xmm0, dword ptr [esp+0x70]
     LoadSS(c, 1, R32(c.esp + 0x6Cu));  // 0066E491 movss xmm1, dword ptr [esp+0x6C]
     LoadSS(c, 2, R32(c.esp + 0x24u));  // 0066E497 movss xmm2, dword ptr [esp+0x24]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x10u);  // 0066E49D addss xmm0, [esp+0x10]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(c.esp + 0x14u);  // 0066E4A3 addss xmm1, [esp+0x14]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(c.esp + 0x68u);  // 0066E4A9 addss xmm2, [esp+0x68]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x10u));  // 0066E49D addss xmm0, [esp+0x10]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(c.esp + 0x14u));  // 0066E4A3 addss xmm1, [esp+0x14]
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(c.esp + 0x68u));  // 0066E4A9 addss xmm2, [esp+0x68]
     Push(c, 0x0u);  // 0066E4AF push 0x00
     Push(c, 0x0u);  // 0066E4B1 push 0x00
     Push(c, 0x3F000000u);  // 0066E4B3 push 0x3F000000

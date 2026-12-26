@@ -179,7 +179,7 @@ void BroLvl_prologue_Event4TigerThroughWall_Wait_41DCF0(X86Context& c) {
     CallAt(c, 0x0011D640, 0x0041DDBB);  // 0041DDB6 call 0x0011D640
     Push(c, 0x3F800000u);  // 0041DDBB push 0x3F800000
     CallAt(c, R32(0x922230u), 0x0041DDC6);  // 0041DDC0 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EC8Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0041DDC6 fadd [0x0083EC8C]
+    { uint32_t ea = (uint32_t)(0x83EC8Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0041DDC6 fadd [0x0083EC8C]
     FstpF(c, c.esp);  // 0041DDCC fstp [esp]
     CallAt(c, 0x0011E4F0, 0x0041DDD4);  // 0041DDCF call 0x0011E4F0
     c.esp = c.esp + 0x4u;  // 0041DDD4 add esp, 0x04
@@ -1116,7 +1116,7 @@ loc_00447D21:
     Push(c, c.edx);  // 00447D6F push edx
     CallAt(c, R32(0x922230u), 0x00447D76);  // 00447D70 call [0x00922230]
     x87_push(c, double(F(c.esp + 0x68u)));  // 00447D76 fld [esp+0x68]
-    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 00447D7A fadd st0, st1
+    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 00447D7A fadd st0, st1
     c.esp = c.esp + 0x10u;  // 00447D7C add esp, 0x10
     FstpF(c, c.esp);  // 00447D7F fstp [esp]
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00447D82 fstp st0
@@ -1218,7 +1218,7 @@ loc_00447E8F:
     Push(c, c.ecx);  // 00447EB4 push ecx
     CallAt(c, R32(0x922230u), 0x00447EBB);  // 00447EB5 call [0x00922230]
     x87_push(c, double(F(c.esp + 0x50u)));  // 00447EBB fld [esp+0x50]
-    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 00447EBF fadd st0, st1
+    { double s = ST(c, 1); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s)); }  // 00447EBF fadd st0, st1
     c.esp = c.esp + 0x10u;  // 00447EC1 add esp, 0x10
     FstpF(c, c.esp);  // 00447EC4 fstp [esp]
     { ST(c, 0) = ST(c, 0); x87_pop(c); }  // 00447EC7 fstp st0

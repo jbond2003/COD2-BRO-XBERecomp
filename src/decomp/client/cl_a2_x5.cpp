@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -95,7 +96,7 @@ void IN_SetRumbleMotor(X86Context& c) {
     uint32_t ua = 0;
     c.ecx = R32(c.esp + 0x8u);  // 00056A30 mov ecx, [esp+0x08]
     x87_push(c, double(F(c.esp + 0xCu)));  // 00056A34 fld [esp+0x0C]
-    { uint32_t ea = (uint32_t)(0x83EEECu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d * s)); }  // 00056A38 fmul [0x0083EEEC]
+    { uint32_t ea = (uint32_t)(0x83EEECu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Mul(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00056A38 fmul [0x0083EEEC]
     c.eax = 0u;  // 00056A3E xor eax, eax
     SetLow8(c.eax, (c.ecx != 0x1u) ? 1u : 0u);  // 00056A43 setnz al
     Push(c, c.ebx);  // 00056A46 push ebx

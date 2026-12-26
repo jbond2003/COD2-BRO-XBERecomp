@@ -2,6 +2,7 @@
 // instruction, as a mission script function already decompiled (only the addresses differ: the section's own
 // callees, globals, keys and return addresses), generated from that function's body with every address moved
 // to the copy's own and checked against the copy's listing line by line.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -402,18 +403,18 @@ void BroLvl_omaheach_Vec3SquareComponents(X86Context& c) {
     c.eax = R32(c.esp + 0x10u);  // 00692EE3 mov eax, [esp+0x10]
     LoadSS(c, 0, R32(c.eax));  // 00692EE7 movss xmm0, dword ptr [eax]
     c.xmm[1] = c.xmm[0];  // 00692EEB movaps xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00692EEE mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00692EEE mulss xmm1, xmm0
     LoadSS(c, 0, R32(c.eax + 0x4u));  // 00692EF2 movss xmm0, dword ptr [eax+0x04]
     W32(c.esp, c.xmm[1].u[0]);  // 00692EF7 movss [esp], xmm1
     c.ecx = R32(c.esp);  // 00692EFC mov ecx, [esp]
     c.xmm[1] = c.xmm[0];  // 00692EFF movaps xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00692F02 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00692F02 mulss xmm1, xmm0
     LoadSS(c, 0, R32(c.eax + 0x8u));  // 00692F06 movss xmm0, dword ptr [eax+0x08]
     W32(c.esp + 0x4u, c.xmm[1].u[0]);  // 00692F0B movss [esp+0x04], xmm1
     c.edx = R32(c.esp + 0x4u);  // 00692F11 mov edx, [esp+0x04]
     c.xmm[1] = c.xmm[0];  // 00692F15 movaps xmm1, xmm0
     W32(c.eax, c.ecx);  // 00692F18 mov [eax], ecx
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00692F1A mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00692F1A mulss xmm1, xmm0
     W32(c.esp + 0x8u, c.xmm[1].u[0]);  // 00692F1E movss [esp+0x08], xmm1
     c.ecx = R32(c.esp + 0x8u);  // 00692F24 mov ecx, [esp+0x08]
     W32(c.eax + 0x4u, c.edx);  // 00692F28 mov [eax+0x04], edx

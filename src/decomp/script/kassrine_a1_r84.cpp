@@ -7706,7 +7706,7 @@ loc_0055CCE4:
         CallAt(c, 0x0011E4F0, 0x0055CD35);  // 0055CD30 call 0x0011E4F0
         W32(c.esp + 0x94u, c.esi);  // 0055CD35 mov [esp+0x94], esi
         LoadSS(c, 0, R32(c.esp + 0x94u));  // 0055CD3C movss xmm0, dword ptr [esp+0x94]
-        c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83ECA0u);  // 0055CD45 addss xmm0, [0x0083ECA0]
+        c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83ECA0u));  // 0055CD45 addss xmm0, [0x0083ECA0]
         c.esp = c.esp + 0x4u;  // 0055CD4D add esp, 0x04
         goto loc_0055CBCF;  // 0055CD50 jmp 0x0055CBCF
     }
@@ -9578,12 +9578,12 @@ loc_00562560:
     LoadSS(c, 2, R32(c.esp + 0x2Cu));  // 00562785 movss xmm2, dword ptr [esp+0x2C]
     W32(c.esp + 0x30u, c.ecx);  // 0056278B mov [esp+0x30], ecx
     LoadSS(c, 1, R32(c.esp + 0x30u));  // 0056278F movss xmm1, dword ptr [esp+0x30]
-    c.xmm[1].f[0] = c.xmm[1].f[0] + F(0x7E5BF0u);  // 00562795 addss xmm1, [0x007E5BF0]
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], F(0x7E5BF0u));  // 00562795 addss xmm1, [0x007E5BF0]
     Push(c, 0x0u);  // 0056279D push 0x00
     c.eax = c.esp + 0x3Cu;  // 0056279F lea eax, [esp+0x3C]
     W32(c.esp + 0x38u, c.edx);  // 005627A3 mov [esp+0x38], edx
     LoadSS(c, 0, R32(c.esp + 0x38u));  // 005627A7 movss xmm0, dword ptr [esp+0x38]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB3Cu);  // 005627AD addss xmm0, [0x0083EB3C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB3Cu));  // 005627AD addss xmm0, [0x0083EB3C]
     Push(c, c.eax);  // 005627B5 push eax
     c.ecx = c.esp + 0x24u;  // 005627B6 lea ecx, [esp+0x24]
     Push(c, c.ecx);  // 005627BA push ecx
@@ -9617,7 +9617,7 @@ loc_00562560:
     c.ecx = c.esp + 0x3Cu;  // 00562833 lea ecx, [esp+0x3C]
     W32(c.esp + 0x38u, c.eax);  // 00562837 mov [esp+0x38], eax
     LoadSS(c, 0, R32(c.esp + 0x38u));  // 0056283B movss xmm0, dword ptr [esp+0x38]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB3Cu);  // 00562841 addss xmm0, [0x0083EB3C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB3Cu));  // 00562841 addss xmm0, [0x0083EB3C]
     Push(c, c.ecx);  // 00562849 push ecx
     c.edx = c.esp + 0x24u;  // 0056284A lea edx, [esp+0x24]
     Push(c, c.edx);  // 0056284E push edx

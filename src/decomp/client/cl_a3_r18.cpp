@@ -5,6 +5,7 @@
 //
 // Written register for register (src/decomp/regs.h) from drafts of tools/decomp/draft.py, each reviewed against its
 // listing in generated/game. Checked with autotest.py's made-up cases and the play check.
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -191,22 +192,22 @@ void CL_DrawStretchPic(X86Context& c) {
     Push(c, c.eax);  // 002B2B6A push eax
     Push(c, c.ecx);  // 002B2B6B push ecx
     c.xmm[2] = c.xmm[0];  // 002B2B6C movaps xmm2, xmm0
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(0x83ED78u);  // 002B2B6F mulss xmm2, [0x0083ED78]
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], F(0x83ED78u));  // 002B2B6F mulss xmm2, [0x0083ED78]
     W32(c.esp, c.xmm[2].u[0]);  // 002B2B77 movss [esp], xmm2
     Push(c, c.ecx);  // 002B2B7C push ecx
     Push(c, c.edx);  // 002B2B7D push edx
     c.xmm[2] = c.xmm[1];  // 002B2B7E movaps xmm2, xmm1
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(0x83ED74u);  // 002B2B81 mulss xmm2, [0x0083ED74]
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], F(0x83ED74u));  // 002B2B81 mulss xmm2, [0x0083ED74]
     Push(c, c.ecx);  // 002B2B89 push ecx
     W32(c.esp, c.xmm[2].u[0]);  // 002B2B8A movss [esp], xmm2
     c.xmm[2].f[0] = float(int32_t(R32(c.esp + 0x20u)));  // 002B2B8F cvtsi2ss xmm2, [esp+0x20]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(0x83EBB8u);  // 002B2B95 addss xmm2, [0x0083EBB8]
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 002B2B9D mulss xmm2, xmm1
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(0x83EBB8u));  // 002B2B95 addss xmm2, [0x0083EBB8]
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[1].f[0]);  // 002B2B9D mulss xmm2, xmm1
     c.xmm[1].f[0] = float(int32_t(R32(c.esp + 0x1Cu)));  // 002B2BA1 cvtsi2ss xmm1, [esp+0x1C]
     Push(c, 0x5u);  // 002B2BA7 push 0x05
     c.esp = c.esp - 0x8u;  // 002B2BA9 sub esp, 0x08
     W32(c.esp + 0x4u, c.xmm[2].u[0]);  // 002B2BAC movss [esp+0x04], xmm2
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 002B2BB2 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 002B2BB2 mulss xmm1, xmm0
     W32(c.esp, c.xmm[1].u[0]);  // 002B2BB6 movss [esp], xmm1
     CallAt(c, R32(0x928580u), 0x002B2BC1);  // 002B2BBB call [0x00928580]
     c.esp = c.esp + 0x24u;  // 002B2BC1 add esp, 0x24
@@ -225,22 +226,22 @@ void CL_DrawStretchPic2(X86Context& c) {
     Push(c, 0x0u);  // 002B2BFA push 0x00
     Push(c, c.ecx);  // 002B2BFC push ecx
     c.xmm[2] = c.xmm[0];  // 002B2BFD movaps xmm2, xmm0
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(0x83ED78u);  // 002B2C00 mulss xmm2, [0x0083ED78]
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], F(0x83ED78u));  // 002B2C00 mulss xmm2, [0x0083ED78]
     W32(c.esp, c.xmm[2].u[0]);  // 002B2C08 movss [esp], xmm2
     Push(c, c.eax);  // 002B2C0D push eax
     Push(c, c.ecx);  // 002B2C0E push ecx
     c.xmm[2] = c.xmm[1];  // 002B2C0F movaps xmm2, xmm1
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(0x83ED74u);  // 002B2C12 mulss xmm2, [0x0083ED74]
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], F(0x83ED74u));  // 002B2C12 mulss xmm2, [0x0083ED74]
     Push(c, c.ecx);  // 002B2C1A push ecx
     W32(c.esp, c.xmm[2].u[0]);  // 002B2C1B movss [esp], xmm2
     c.xmm[2].f[0] = float(int32_t(R32(c.esp + 0x20u)));  // 002B2C20 cvtsi2ss xmm2, [esp+0x20]
-    c.xmm[2].f[0] = c.xmm[2].f[0] + F(0x83EBB8u);  // 002B2C26 addss xmm2, [0x0083EBB8]
-    c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 002B2C2E mulss xmm2, xmm1
+    c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], F(0x83EBB8u));  // 002B2C26 addss xmm2, [0x0083EBB8]
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[1].f[0]);  // 002B2C2E mulss xmm2, xmm1
     c.xmm[1].f[0] = float(int32_t(R32(c.esp + 0x1Cu)));  // 002B2C32 cvtsi2ss xmm1, [esp+0x1C]
     Push(c, 0x5u);  // 002B2C38 push 0x05
     c.esp = c.esp - 0x8u;  // 002B2C3A sub esp, 0x08
     W32(c.esp + 0x4u, c.xmm[2].u[0]);  // 002B2C3D movss [esp+0x04], xmm2
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 002B2C43 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 002B2C43 mulss xmm1, xmm0
     W32(c.esp, c.xmm[1].u[0]);  // 002B2C47 movss [esp], xmm1
     CallAt(c, R32(0x928578u), 0x002B2C52);  // 002B2C4C call [0x00928578]
     c.esp = c.esp + 0x24u;  // 002B2C52 add esp, 0x24
@@ -250,9 +251,9 @@ void CL_DrawStretchPic2(X86Context& c) {
 // CL_DrawScreenRect (002B2D30): a rectangle drawn scaled to the screen
 void CL_DrawScreenRect(X86Context& c) {
     c.xmm[1].f[0] = float(int32_t(R32(0x92BF40u)));  // 002B2D30 cvtsi2ss xmm1, [0x0092BF40]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83EC10u);  // 002B2D38 mulss xmm1, [0x0083EC10]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(0x83EC10u));  // 002B2D38 mulss xmm1, [0x0083EC10]
     c.xmm[0].f[0] = float(int32_t(R32(0x92BF3Cu)));  // 002B2D40 cvtsi2ss xmm0, [0x0092BF3C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EC14u);  // 002B2D48 mulss xmm0, [0x0083EC14]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EC14u));  // 002B2D48 mulss xmm0, [0x0083EC14]
     Push(c, c.eax);  // 002B2D50 push eax
     Push(c, 0x3F800000u);  // 002B2D51 push 0x3F800000
     Push(c, 0x3F800000u);  // 002B2D56 push 0x3F800000
@@ -260,12 +261,12 @@ void CL_DrawScreenRect(X86Context& c) {
     Push(c, 0x0u);  // 002B2D5D push 0x00
     c.esp = c.esp - 0x10u;  // 002B2D5F sub esp, 0x10
     c.xmm[2] = c.xmm[1];  // 002B2D62 movaps xmm2, xmm1
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.esp + 0x34u);  // 002B2D65 mulss xmm2, [esp+0x34]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x2Cu);  // 002B2D6B mulss xmm1, [esp+0x2C]
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], F(c.esp + 0x34u));  // 002B2D65 mulss xmm2, [esp+0x34]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.esp + 0x2Cu));  // 002B2D6B mulss xmm1, [esp+0x2C]
     W32(c.esp + 0xCu, c.xmm[2].u[0]);  // 002B2D71 movss [esp+0x0C], xmm2
     c.xmm[2] = c.xmm[0];  // 002B2D77 movaps xmm2, xmm0
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.esp + 0x30u);  // 002B2D7A mulss xmm2, [esp+0x30]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x28u);  // 002B2D80 mulss xmm0, [esp+0x28]
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], F(c.esp + 0x30u));  // 002B2D7A mulss xmm2, [esp+0x30]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x28u));  // 002B2D80 mulss xmm0, [esp+0x28]
     W32(c.esp + 0x8u, c.xmm[2].u[0]);  // 002B2D86 movss [esp+0x08], xmm2
     W32(c.esp + 0x4u, c.xmm[1].u[0]);  // 002B2D8C movss [esp+0x04], xmm1
     W32(c.esp, c.xmm[0].u[0]);  // 002B2D92 movss [esp], xmm0
@@ -280,9 +281,9 @@ void CL_DrawScreenRectColor(X86Context& c) {
     CallAt(c, R32(0x92852Cu), 0x002B2DB7);  // 002B2DB1 call [0x0092852C]
     c.ecx = R32(0x92BF58u);  // 002B2DB7 mov ecx, [0x0092BF58]
     c.xmm[1].f[0] = float(int32_t(R32(0x92BF40u)));  // 002B2DBD cvtsi2ss xmm1, [0x0092BF40]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83EC10u);  // 002B2DC5 mulss xmm1, [0x0083EC10]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(0x83EC10u));  // 002B2DC5 mulss xmm1, [0x0083EC10]
     c.xmm[0].f[0] = float(int32_t(R32(0x92BF3Cu)));  // 002B2DCD cvtsi2ss xmm0, [0x0092BF3C]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EC14u);  // 002B2DD5 mulss xmm0, [0x0083EC14]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EC14u));  // 002B2DD5 mulss xmm0, [0x0083EC14]
     c.esp = c.esp + 0x4u;  // 002B2DDD add esp, 0x04
     Push(c, c.ecx);  // 002B2DE0 push ecx
     Push(c, 0x0u);  // 002B2DE1 push 0x00
@@ -291,12 +292,12 @@ void CL_DrawScreenRectColor(X86Context& c) {
     Push(c, 0x0u);  // 002B2DE7 push 0x00
     c.esp = c.esp - 0x10u;  // 002B2DE9 sub esp, 0x10
     c.xmm[2] = c.xmm[1];  // 002B2DEC movaps xmm2, xmm1
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.esp + 0x34u);  // 002B2DEF mulss xmm2, [esp+0x34]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x2Cu);  // 002B2DF5 mulss xmm1, [esp+0x2C]
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], F(c.esp + 0x34u));  // 002B2DEF mulss xmm2, [esp+0x34]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.esp + 0x2Cu));  // 002B2DF5 mulss xmm1, [esp+0x2C]
     W32(c.esp + 0xCu, c.xmm[2].u[0]);  // 002B2DFB movss [esp+0x0C], xmm2
     c.xmm[2] = c.xmm[0];  // 002B2E01 movaps xmm2, xmm0
-    c.xmm[2].f[0] = c.xmm[2].f[0] * F(c.esp + 0x30u);  // 002B2E04 mulss xmm2, [esp+0x30]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0x28u);  // 002B2E0A mulss xmm0, [esp+0x28]
+    c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], F(c.esp + 0x30u));  // 002B2E04 mulss xmm2, [esp+0x30]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0x28u));  // 002B2E0A mulss xmm0, [esp+0x28]
     W32(c.esp + 0x8u, c.xmm[2].u[0]);  // 002B2E10 movss [esp+0x08], xmm2
     W32(c.esp + 0x4u, c.xmm[1].u[0]);  // 002B2E16 movss [esp+0x04], xmm1
     W32(c.esp, c.xmm[0].u[0]);  // 002B2E1C movss [esp], xmm0

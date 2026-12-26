@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -92,7 +93,7 @@ void nglMatrixOrthoOffCenter(X86Context& c) {
     c.eax = R32(c.ebp + 0x8u);  // 0005EEC8 mov eax, [ebp+0x08]
     c.xmm[2] = c.xmm[5];  // 0005EECB movaps xmm2, xmm5
     c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[1].f[0];  // 0005EECE subss xmm2, xmm1
-    c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[5].f[0];  // 0005EED2 addss xmm1, xmm5
+    c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], c.xmm[5].f[0]);  // 0005EED2 addss xmm1, xmm5
     c.xmm[1].f[0] = c.xmm[1].f[0] / c.xmm[2].f[0];  // 0005EED6 divss xmm1, xmm2
     c.xmm[4] = c.xmm[6];  // 0005EEDA movaps xmm4, xmm6
     c.xmm[4].f[0] = c.xmm[4].f[0] - c.xmm[3].f[0];  // 0005EEDD subss xmm4, xmm3
@@ -101,7 +102,7 @@ void nglMatrixOrthoOffCenter(X86Context& c) {
     c.xmm[5] = c.xmm[0];  // 0005EEED movaps xmm5, xmm0
     c.xmm[5].f[0] = c.xmm[5].f[0] - c.xmm[1].f[0];  // 0005EEF0 subss xmm5, xmm1
     W32(c.esp + 0x4u, c.xmm[5].u[0]);  // 0005EEF4 movss [esp+0x04], xmm5
-    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[6].f[0];  // 0005EEFA addss xmm3, xmm6
+    c.xmm[3].f[0] = AddSS(c.xmm[3].f[0], c.xmm[6].f[0]);  // 0005EEFA addss xmm3, xmm6
     c.xmm[3].f[0] = c.xmm[3].f[0] / c.xmm[4].f[0];  // 0005EEFE divss xmm3, xmm4
     c.xmm[1] = c.xmm[0];  // 0005EF02 movaps xmm1, xmm0
     c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[3].f[0];  // 0005EF05 subss xmm1, xmm3

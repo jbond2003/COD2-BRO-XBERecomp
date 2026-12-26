@@ -653,7 +653,7 @@ loc_005C1E27:
     CallAt(c, 0x0011E570, 0x005C1E3D);  // 005C1E38 call 0x0011E570
     Push(c, 0x40533333u);  // 005C1E3D push 0x40533333
     CallAt(c, R32(0x922230u), 0x005C1E48);  // 005C1E42 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x7FE9ECu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005C1E48 fadd [0x007FE9EC]
+    { uint32_t ea = (uint32_t)(0x7FE9ECu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005C1E48 fadd [0x007FE9EC]
     c.esp = c.esp + 0x8u;  // 005C1E4E add esp, 0x08
     FstpF(c, c.esp);  // 005C1E51 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005C1E59);  // 005C1E54 call 0x0011E4F0

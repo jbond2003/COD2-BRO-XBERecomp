@@ -1,6 +1,7 @@
 // qcommon / qcommon_core, agent 1 round 95: containers of the C++ library and two navigation and friend helpers
 // Drafted by tools/decomp/draft.py from the game's listing (each line keeps the instruction it comes
 // from): the same registers, pushes, frames and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -407,17 +408,17 @@ void NavNode_PointOutside(X86Context& c) {
     LoadSS(c, 0, R32(c.edi + 0x4Cu));  // 0002BE70 movss xmm0, dword ptr [edi+0x4C]
     c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.eax + 0xCu);  // 0002BE75 subss xmm0, [eax+0x0C]
     c.xmm[1] = c.xmm[0];  // 0002BE7A movaps xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0002BE7D mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0002BE7D mulss xmm1, xmm0
     if (!(c.xmm[1].f[0] > F(c.eax + 0x10u))) {  // 0002BE85 jnbe 0x0002BEB3
         LoadSS(c, 1, R32(c.edi + 0x48u));  // 0002BE87 movss xmm1, dword ptr [edi+0x48]
         c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.eax + 0x8u);  // 0002BE8C subss xmm1, [eax+0x08]
         LoadSS(c, 0, R32(c.edi + 0x44u));  // 0002BE91 movss xmm0, dword ptr [edi+0x44]
         c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.eax + 0x4u);  // 0002BE96 subss xmm0, [eax+0x04]
         c.xmm[2] = c.xmm[1];  // 0002BE9B movaps xmm2, xmm1
-        c.xmm[2].f[0] = c.xmm[2].f[0] * c.xmm[1].f[0];  // 0002BE9E mulss xmm2, xmm1
+        c.xmm[2].f[0] = MulSS(c.xmm[2].f[0], c.xmm[1].f[0]);  // 0002BE9E mulss xmm2, xmm1
         c.xmm[1] = c.xmm[0];  // 0002BEA2 movaps xmm1, xmm0
-        c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0002BEA5 mulss xmm1, xmm0
-        c.xmm[2].f[0] = c.xmm[2].f[0] + c.xmm[1].f[0];  // 0002BEA9 addss xmm2, xmm1
+        c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0002BEA5 mulss xmm1, xmm0
+        c.xmm[2].f[0] = AddSS(c.xmm[2].f[0], c.xmm[1].f[0]);  // 0002BEA9 addss xmm2, xmm1
         if (!(c.xmm[2].f[0] > F(c.eax + 0xCu))) goto loc_0002BEB6;  // 0002BEB1 jbe 0x0002BEB6
     }
     SetLow8(c.eax, 0x1u);  // 0002BEB3 mov al, 0x01
@@ -433,9 +434,9 @@ loc_0002BEB6:
 loc_0002BED0:
     LoadSS(c, 0, R32(c.eax + 0x4u));  // 0002BED0 movss xmm0, dword ptr [eax+0x04]
     LoadSS(c, 1, R32(c.eax));  // 0002BED5 movss xmm1, dword ptr [eax]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.edi + 0x48u);  // 0002BED9 mulss xmm0, [edi+0x48]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.edi + 0x44u);  // 0002BEDE mulss xmm1, [edi+0x44]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + c.xmm[1].f[0];  // 0002BEE3 addss xmm0, xmm1
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.edi + 0x48u));  // 0002BED9 mulss xmm0, [edi+0x48]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.edi + 0x44u));  // 0002BEDE mulss xmm1, [edi+0x44]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 0002BEE3 addss xmm0, xmm1
     if (c.xmm[0].f[0] > F(c.edx)) goto loc_0002BEFB;  // 0002BEEA jnbe 0x0002BEFB
     c.ecx = c.ecx + 1u;  // 0002BEEC inc ecx
     c.eax = c.eax + 0x8u;  // 0002BEED add eax, 0x08

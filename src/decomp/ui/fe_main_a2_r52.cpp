@@ -3,6 +3,7 @@
 // the game. How each was checked is in its row of the batch table.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -89,7 +90,7 @@ loc_00320874:
     c.eax = R32(c.esp + 0x34u);  // 0032088F mov eax, [esp+0x34]
     c.esp = c.esp + 0x18u;  // 00320893 add esp, 0x18
     if (int32_t(c.eax) < 0) {  // 00320898 jnl 0x003208A0
-        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0032089A fadd [0x0083EB2C]
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0032089A fadd [0x0083EB2C]
     }
     FstpF(c, c.esp + 0x20u);  // 003208A0 fstp [esp+0x20]
     LoadSS(c, 0, R32(c.esp + 0x20u));  // 003208A4 movss xmm0, dword ptr [esp+0x20]
@@ -97,7 +98,7 @@ loc_00320874:
 loc_003208AC:
     c.xmm[0] = X86Xmm{};  // 003208AC xorps xmm0, xmm0
 loc_003208AF:
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x10u);  // 003208AF addss xmm0, [esp+0x10]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x10u));  // 003208AF addss xmm0, [esp+0x10]
     c.ecx = c.esp + 0x24u;  // 003208B5 lea ecx, [esp+0x24]
     W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 003208B9 movss [esp+0x10], xmm0
     CallAt(c, 0x0011D640, 0x003208C4);  // 003208BF call 0x0011D640
@@ -199,7 +200,7 @@ loc_003209AC:
         c.eax = R32(c.esp + 0x54u);  // 003209D0 mov eax, [esp+0x54]
         c.esp = c.esp + 0x18u;  // 003209D4 add esp, 0x18
         if (int32_t(c.eax) < 0) {  // 003209D9 jnl 0x003209E1
-            { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 003209DB fadd [0x0083EB2C]
+            { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 003209DB fadd [0x0083EB2C]
         }
         FstpF(c, c.esp + 0x20u);  // 003209E1 fstp [esp+0x20]
         LoadSS(c, 0, R32(c.esp + 0x20u));  // 003209E5 movss xmm0, dword ptr [esp+0x20]
@@ -210,7 +211,7 @@ loc_003209F0:
     c.eax = R32(c.esp + 0x58u);  // 003209F0 mov eax, [esp+0x58]
     c.ecx = R32(c.eax + 0x18u);  // 003209F4 mov ecx, [eax+0x18]
     c.edi = R32(c.esp + 0x14u);  // 003209F7 mov edi, [esp+0x14]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x10u);  // 003209FB addss xmm0, [esp+0x10]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x10u));  // 003209FB addss xmm0, [esp+0x10]
     c.ebx = R32(c.esp + 0x58u);  // 00320A01 mov ebx, [esp+0x58]
     W16(c.ecx + c.edi * 8 + 0x4u, uint16_t((c.esi & 0xFFFF)));  // 00320A05 mov word ptr [ecx+edi*8+0x04], si
     c.eax = R32(c.eax + 0x18u);  // 00320A0A mov eax, [eax+0x18]
@@ -274,7 +275,7 @@ loc_00320A83:
     c.eax = R32(c.esp + 0x58u);  // 00320A9E mov eax, [esp+0x58]
     c.esp = c.esp + 0x18u;  // 00320AA2 add esp, 0x18
     if (int32_t(c.eax) < 0) {  // 00320AA7 jnl 0x00320AAF
-        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 00320AA9 fadd [0x0083EB2C]
+        { uint32_t ea = (uint32_t)(0x83EB2Cu); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 00320AA9 fadd [0x0083EB2C]
     }
     FstpF(c, c.esp + 0x20u);  // 00320AAF fstp [esp+0x20]
     LoadSS(c, 0, R32(c.esp + 0x20u));  // 00320AB3 movss xmm0, dword ptr [esp+0x20]
@@ -282,7 +283,7 @@ loc_00320A83:
 loc_00320ABB:
     c.xmm[0] = X86Xmm{};  // 00320ABB xorps xmm0, xmm0
 loc_00320ABE:
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x10u);  // 00320ABE addss xmm0, [esp+0x10]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x10u));  // 00320ABE addss xmm0, [esp+0x10]
     c.ecx = c.esp + 0x44u;  // 00320AC4 lea ecx, [esp+0x44]
     W32(c.ebx + 0x10u, c.xmm[0].u[0]);  // 00320AC8 movss [ebx+0x10], xmm0
     CallAt(c, 0x0011D640, 0x00320AD2);  // 00320ACD call 0x0011D640

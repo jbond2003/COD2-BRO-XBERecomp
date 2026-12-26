@@ -1,6 +1,7 @@
 // agent 2, round 22: renderer gamma ramp, model relocation and loading, anim channel blending, drafted by
 // tools/decomp/draft.py and reviewed against the game's listing, register for register (src/decomp/regs.h); checked
 // with made-up cases (tools/decomp/tests/a2_r22.h) and autotest.py.
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -65,7 +66,7 @@ void nglGamma_BuildRamp(X86Context& c) {
     c.xmm[4].f[0] = c.xmm[4].f[0] / c.xmm[3].f[0];  // 00072746 divss xmm4, xmm3
     c.xmm[3] = c.xmm[1];  // 0007274A movaps xmm3, xmm1
     c.xmm[3].f[0] = c.xmm[3].f[0] - c.xmm[4].f[0];  // 0007274D subss xmm3, xmm4
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[3].f[0];  // 00072751 mulss xmm0, xmm3
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[3].f[0]);  // 00072751 mulss xmm0, xmm3
     W32(c.esp + 0x10u, c.xmm[0].u[0]);  // 00072755 movss [esp+0x10], xmm0
 loc_0007275B:
     LoadSS(c, 3, R32(c.ecx + 0x3C8u));  // 0007275B movss xmm3, dword ptr [ecx+0x3C8]
@@ -82,7 +83,7 @@ loc_0007275B:
     c.xmm[4].f[0] = c.xmm[4].f[0] / c.xmm[3].f[0];  // 00072798 divss xmm4, xmm3
     c.xmm[3] = c.xmm[1];  // 0007279C movaps xmm3, xmm1
     c.xmm[3].f[0] = c.xmm[3].f[0] - c.xmm[4].f[0];  // 0007279F subss xmm3, xmm4
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[3].f[0];  // 000727A3 mulss xmm0, xmm3
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[3].f[0]);  // 000727A3 mulss xmm0, xmm3
     W32(c.esp + 0x14u, c.xmm[0].u[0]);  // 000727A7 movss [esp+0x14], xmm0
 loc_000727AD:
     LoadSS(c, 3, R32(c.ecx + 0x3C4u));  // 000727AD movss xmm3, dword ptr [ecx+0x3C4]
@@ -98,7 +99,7 @@ loc_000727AD:
     LoadSS(c, 2, R32(c.ecx + 0x3C4u));  // 000727E2 movss xmm2, dword ptr [ecx+0x3C4]
     c.xmm[2].f[0] = c.xmm[2].f[0] / c.xmm[3].f[0];  // 000727EA divss xmm2, xmm3
     c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[2].f[0];  // 000727EE subss xmm1, xmm2
-    c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 000727F2 mulss xmm0, xmm1
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], c.xmm[1].f[0]);  // 000727F2 mulss xmm0, xmm1
     W32(c.esp + 0x18u, c.xmm[0].u[0]);  // 000727F6 movss [esp+0x18], xmm0
 loc_000727FC:
     c.esi = 0u;  // 000727FC xor esi, esi
@@ -129,7 +130,7 @@ loc_00072820:
     c.xmm[1].f[0] = c.xmm[1].f[0] - c.xmm[0].f[0];  // 00072855 subss xmm1, xmm0
     c.xmm[1].f[0] = c.xmm[1].f[0] / c.xmm[2].f[0];  // 00072859 divss xmm1, xmm2
 loc_0007285D:
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(0x83EB8Cu);  // 0007285D mulss xmm1, [0x0083EB8C]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(0x83EB8Cu));  // 0007285D mulss xmm1, [0x0083EB8C]
     W32(c.esp + 0x20u, c.xmm[1].u[0]);  // 00072865 movss [esp+0x20], xmm1
     x87_push(c, double(F(c.esp + 0x20u)));  // 0007286B fld [esp+0x20]
     { ST_a2r22(c, 0) = x87_round(c, ST_a2r22(c, 0)); }  // 0007286F frndint

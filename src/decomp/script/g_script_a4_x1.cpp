@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -17,13 +18,13 @@ using namespace decomp::regs;
 void R_SetFogColor(X86Context& c) {
     LoadSS(c, 0, R32(0x83EB30u));  // 00238350 movss xmm0, dword ptr [0x0083EB30]
     c.xmm[1].f[0] = float(int32_t(R32(c.esp + 0x4u)));  // 00238358 cvtsi2ss xmm1, [esp+0x04]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 0023835E mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 0023835E mulss xmm1, xmm0
     W32(0x8DB10Cu, c.xmm[1].u[0]);  // 00238362 movss [0x008DB10C], xmm1
     c.xmm[1].f[0] = float(int32_t(R32(c.esp + 0x8u)));  // 0023836A cvtsi2ss xmm1, [esp+0x08]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00238370 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00238370 mulss xmm1, xmm0
     W32(0x8DB110u, c.xmm[1].u[0]);  // 00238374 movss [0x008DB110], xmm1
     c.xmm[1].f[0] = float(int32_t(R32(c.esp + 0xCu)));  // 0023837C cvtsi2ss xmm1, [esp+0x0C]
-    c.xmm[1].f[0] = c.xmm[1].f[0] * c.xmm[0].f[0];  // 00238382 mulss xmm1, xmm0
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00238382 mulss xmm1, xmm0
     W32(0x8DB114u, c.xmm[1].u[0]);  // 00238386 movss [0x008DB114], xmm1
     return Ret(c);  // 0023838E ret
 }

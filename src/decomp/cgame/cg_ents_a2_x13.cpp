@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -35,7 +36,7 @@ void CG_GetEntityEyePosition(X86Context& c) {
         W32(c.edi + 0x8u, c.xmm[0].u[0]);  // 00286123 movss [edi+0x08], xmm0
         c.ecx = R32(0x971AA8u);  // 00286128 mov ecx, [0x00971AA8]
         LoadSS(c, 1, R32(c.ecx + 0xBCu));  // 0028612E movss xmm1, dword ptr [ecx+0xBC]
-        c.xmm[1].f[0] = c.xmm[1].f[0] + c.xmm[0].f[0];  // 00286136 addss xmm1, xmm0
+        c.xmm[1].f[0] = AddSS(c.xmm[1].f[0], c.xmm[0].f[0]);  // 00286136 addss xmm1, xmm0
         W32(c.edi + 0x8u, c.xmm[1].u[0]);  // 0028613A movss [edi+0x08], xmm1
         c.edx = R32(0x972BF4u);  // 0028613F mov edx, [0x00972BF4]
         c.eax = R32(0x971AA8u);  // 00286145 mov eax, [0x00971AA8]
@@ -113,7 +114,7 @@ loc_00286219:
     if ((ua & ub) != 0) goto loc_0028626E;  // 00286264 jnz 0x0028626E
     c.xmm[0].f[0] = float(int32_t(R32(0x9341C4u)));  // 00286266 cvtsi2ss xmm0, [0x009341C4]
 loc_0028626E:
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(c.esp + 0x8u);  // 0028626E addss xmm0, [esp+0x08]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(c.esp + 0x8u));  // 0028626E addss xmm0, [esp+0x08]
     W32(c.edi + 0x8u, c.xmm[0].u[0]);  // 00286274 movss [edi+0x08], xmm0
 loc_00286279:
     c.ebx = Pop(c);  // 00286279 pop ebx

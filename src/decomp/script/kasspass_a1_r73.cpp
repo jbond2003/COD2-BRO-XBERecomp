@@ -209,7 +209,7 @@ void BroLvl_kasserine_pass_WaitLoop_4F1248(X86Context& c) {
 loc_004F1250:
     Push(c, 0x3F000000u);  // 004F1250 push 0x3F000000
     CallAt(c, R32(0x922230u), 0x004F125B);  // 004F1255 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 004F125B fadd [0x0083EB24]
+    { uint32_t ea = (uint32_t)(0x83EB24u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004F125B fadd [0x0083EB24]
     FstpF(c, c.esp);  // 004F1261 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x004F1269);  // 004F1264 call 0x0011E4F0
     Push(c, 0x43800000u);  // 004F1269 push 0x43800000
@@ -220,14 +220,14 @@ loc_004F1250:
     Push(c, 0xC3800000u);  // 004F1282 push 0xC3800000
     CallAt(c, R32(0x922238u), 0x004F128D);  // 004F1287 call [0x00922238]
     x87_push(c, double(F(c.esp + 0x40u)));  // 004F128D fld [esp+0x40]
-    { uint32_t ea = (uint32_t)(c.esp + 0x28u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 004F1291 fadd [esp+0x28]
+    { uint32_t ea = (uint32_t)(c.esp + 0x28u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004F1291 fadd [esp+0x28]
     Push(c, 0x0u);  // 004F1295 push 0x00
     Push(c, 0x0u);  // 004F1297 push 0x00
     Push(c, 0x3E800000u);  // 004F1299 push 0x3E800000
     FstpF(c, c.esp + 0x40u);  // 004F129E fstp [esp+0x40]
     c.ecx = R32(c.esp + 0x40u);  // 004F12A2 mov ecx, [esp+0x40]
     c.eax = c.esp + 0x28u;  // 004F12A6 lea eax, [esp+0x28]
-    { uint32_t ea = (uint32_t)(c.esp + 0x38u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 004F12AA fadd [esp+0x38]
+    { uint32_t ea = (uint32_t)(c.esp + 0x38u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 004F12AA fadd [esp+0x38]
     Push(c, c.eax);  // 004F12AE push eax
     Push(c, c.esi);  // 004F12AF push esi
     FstpF(c, c.esp + 0x4Cu);  // 004F12B0 fstp [esp+0x4C]
@@ -552,7 +552,7 @@ void BroLvl_kasserine_pass_Wait_50D8E0(X86Context& c) {
     CallAt(c, 0x0011E4F0, 0x0050D907);  // 0050D902 call 0x0011E4F0
     Push(c, 0x40000000u);  // 0050D907 push 0x40000000
     CallAt(c, R32(0x922230u), 0x0050D912);  // 0050D90C call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EBA8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 0050D912 fadd [0x0083EBA8]
+    { uint32_t ea = (uint32_t)(0x83EBA8u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 0050D912 fadd [0x0083EBA8]
     c.esp = c.esp + 0x4u;  // 0050D918 add esp, 0x04
     FstpF(c, c.esp);  // 0050D91B fstp [esp]
     CallAt(c, 0x0011E4F0, 0x0050D923);  // 0050D91E call 0x0011E4F0

@@ -2,6 +2,7 @@
 // the same shape elsewhere are generated from these), drafted by tools/decomp/draft.py and reviewed line by line
 // against the game's listing (each line keeps the instruction it comes from): the same registers, pushes, SEH frames
 // and return addresses as the game.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -920,7 +921,7 @@ void BroLvl_gela_WaitLoop_5DC57A(X86Context& c) {
 loc_005DC580:
     Push(c, 0x3E99999Au);  // 005DC580 push 0x3E99999A
     CallAt(c, R32(0x922230u), 0x005DC58B);  // 005DC585 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EC44u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005DC58B fadd [0x0083EC44]
+    { uint32_t ea = (uint32_t)(0x83EC44u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005DC58B fadd [0x0083EC44]
     FstpF(c, c.esp);  // 005DC591 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005DC599);  // 005DC594 call 0x0011E4F0
     c.eax = R32(c.esp + 0x20u);  // 005DC599 mov eax, [esp+0x20]
@@ -1474,7 +1475,7 @@ void BroLvl_gela_WaitLoop_5DD24A(X86Context& c) {
 loc_005DD250:
     Push(c, 0x3E99999Au);  // 005DD250 push 0x3E99999A
     CallAt(c, R32(0x922230u), 0x005DD25B);  // 005DD255 call [0x00922230]
-    { uint32_t ea = (uint32_t)(0x83EC44u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d + s)); }  // 005DD25B fadd [0x0083EC44]
+    { uint32_t ea = (uint32_t)(0x83EC44u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, X87Add(d, s, IsSNaN(kernel::G<uint32_t>(ea)))); }  // 005DD25B fadd [0x0083EC44]
     FstpF(c, c.esp);  // 005DD261 fstp [esp]
     CallAt(c, 0x0011E4F0, 0x005DD269);  // 005DD264 call 0x0011E4F0
     c.eax = R32(c.esp + 0x20u);  // 005DD269 mov eax, [esp+0x20]

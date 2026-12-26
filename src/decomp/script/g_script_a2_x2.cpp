@@ -3,6 +3,7 @@
 // code is rebuilt from the game's own code.
 #include <cmath>
 
+#include "decomp/fpu.h"
 #include "decomp/regs.h"
 #include "decomp/decomp.h"
 
@@ -78,14 +79,14 @@ loc_002D7113:
     return Ret(c);  // 002D7182 ret
 loc_002D7183:
     LoadSS(c, 0, R32(c.esi + 0x4u));  // 002D7183 movss xmm0, dword ptr [esi+0x04]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EDD8u);  // 002D7188 mulss xmm0, [0x0083EDD8]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EDD8u));  // 002D7188 mulss xmm0, [0x0083EDD8]
     Push(c, c.ecx);  // 002D7190 push ecx
     c.ecx = c.esp + 0x8u;  // 002D7191 lea ecx, [esp+0x08]
     c.eax = c.esp + 0xCu;  // 002D7195 lea eax, [esp+0x0C]
     W32(c.esp, c.xmm[0].u[0]);  // 002D7199 movss [esp], xmm0
     CallAt(c, 0x000110F0, 0x002D71A3);  // 002D719E call 0x000110F0
     LoadSS(c, 0, R32(c.esi));  // 002D71A3 movss xmm0, dword ptr [esi]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(0x83EDD8u);  // 002D71A7 mulss xmm0, [0x0083EDD8]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(0x83EDD8u));  // 002D71A7 mulss xmm0, [0x0083EDD8]
     c.ecx = c.esp + 0x4u;  // 002D71AF lea ecx, [esp+0x04]
     c.eax = c.esp + 0x10u;  // 002D71B3 lea eax, [esp+0x10]
     W32(c.esp, c.xmm[0].u[0]);  // 002D71B7 movss [esp], xmm0
@@ -93,8 +94,8 @@ loc_002D7183:
     LoadSS(c, 0, R32(c.esp + 0x4u));  // 002D71C1 movss xmm0, dword ptr [esp+0x04]
     c.xmm[3] = X86Xmm{};  // 002D71C7 xorps xmm3, xmm3
     c.xmm[1] = c.xmm[0];  // 002D71CA movaps xmm1, xmm0
-    c.xmm[1].f[0] = c.xmm[1].f[0] * F(c.esp + 0x8u);  // 002D71CD mulss xmm1, [esp+0x08]
-    c.xmm[0].f[0] = c.xmm[0].f[0] * F(c.esp + 0xCu);  // 002D71D3 mulss xmm0, [esp+0x0C]
+    c.xmm[1].f[0] = MulSS(c.xmm[1].f[0], F(c.esp + 0x8u));  // 002D71CD mulss xmm1, [esp+0x08]
+    c.xmm[0].f[0] = MulSS(c.xmm[0].f[0], F(c.esp + 0xCu));  // 002D71D3 mulss xmm0, [esp+0x0C]
     W32(c.edi, c.xmm[1].u[0]);  // 002D71D9 movss [edi], xmm1
     W32(c.edi + 0x4u, c.xmm[0].u[0]);  // 002D71DD movss [edi+0x04], xmm0
     c.xmm[2] = c.xmm[3];  // 002D71E2 movaps xmm2, xmm3

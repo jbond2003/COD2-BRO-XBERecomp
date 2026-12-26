@@ -3,6 +3,7 @@
 // drafted by tools/decomp/draft.py and reviewed line by line against the game's listing (each line keeps the
 // instruction it comes from): the same registers, pushes, SEH frames and return addresses as the game. The script
 // interface's slots (0x922xxx) are named by the engine function the running game holds in each.
+#include "decomp/fpu.h"
 #include "decomp/decomp.h"
 #include "decomp/regs.h"
 
@@ -608,7 +609,7 @@ void BroLvl_prologue_GetOrigin_Spawn_script_origin(X86Context& c) {
     c.esp = c.esp + 0x8u;  // 0042F0E5 add esp, 0x08
     W32(c.esp + 0x10u, c.edx);  // 0042F0E8 mov [esp+0x10], edx
     LoadSS(c, 0, R32(c.esp + 0x10u));  // 0042F0EC movss xmm0, dword ptr [esp+0x10]
-    c.xmm[0].f[0] = c.xmm[0].f[0] + F(0x83EB3Cu);  // 0042F0F2 addss xmm0, [0x0083EB3C]
+    c.xmm[0].f[0] = AddSS(c.xmm[0].f[0], F(0x83EB3Cu));  // 0042F0F2 addss xmm0, [0x0083EB3C]
     Push(c, 0x83AB88u);  // 0042F0FA push 0x83AB88
     c.ecx = c.esp + 0x8u;  // 0042F0FF lea ecx, [esp+0x08]
     W32(c.esp + 0x18u, c.xmm[2].u[0]);  // 0042F103 movss [esp+0x18], xmm2
