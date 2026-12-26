@@ -92,22 +92,6 @@ uint32_t AnimWeights_DeletingDtor(uint32_t self, uint32_t flags) {
     return DeleteIf(self, flags);
 }
 
-// the command handler's deleting destructor: removes its console command (0x00833520) first; this in eax
-uint32_t AnimScriptCmd_DeletingDtor(uint32_t self, uint32_t flags) {
-    at<uint32_t>(self, 0) = 0x00832788;
-    CallRegs(0x002B1DC0, {{&X86Context::esi, self}}, {0x00833520});
-    CallRegs(kBaseDtor, {{&X86Context::ecx, self}, {&X86Context::esi, self}}, {});
-    return DeleteIf(self, flags);
-}
-
-// the manager's deleting destructor: empties its list at +0x190 (0x0001fda0) first; this in eax
-uint32_t AnimScriptManager_DeletingDtor(uint32_t self, uint32_t flags) {
-    at<uint32_t>(self, 0) = 0x00832734;
-    CallRegs(0x0001FDA0, {{&X86Context::esi, self + 0x190}, {&X86Context::edi, self}}, {});
-    CallRegs(kBaseDtor, {{&X86Context::ecx, self}, {&X86Context::esi, self + 0x190}, {&X86Context::edi, self}}, {});
-    return DeleteIf(self, flags);
-}
-
 // the entry (0x50 bytes) of the table (ecx: count, entries) whose +0x48 is key (edi), or 0
 uint32_t AnimScript_FindEntry(uint32_t table, uint32_t key) {
     const uint32_t count = at<uint32_t>(table, 0);
@@ -150,18 +134,6 @@ uint32_t AnimScriptObject_Construct(uint32_t self) {
 // this in ecx, the flags popped by the callee
 DECOMP_FUNC(0001CE00) {
     ctx.eax = decomp::AnimWeights_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
-
-// this in ecx, the flags popped by the callee
-DECOMP_FUNC(0001D8F0) {
-    ctx.eax = decomp::AnimScriptCmd_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
-
-// this in ecx, the flags popped by the callee
-DECOMP_FUNC(0001D8B0) {
-    ctx.eax = decomp::AnimScriptManager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 8;
 }
 
@@ -1478,140 +1450,6 @@ uint32_t ClosestPointOnTriangle(uint32_t out, uint32_t va, uint32_t vb, uint32_t
     }
     if (dot(ap, n) >= 0.0f && d_c >= 0.0f && caca >= d_c) return along(C, ca, d_c / caca);
     return copy(vp);
-}
-
-// CM_SphereTriangleContact: the contact of a sphere (center, radius) with a triangle v0 v1 v2 of plane `plane`, on
-// packed SSE. With d0, d1, d2 the corners less the center (four lanes) and every dot product summed x + y, then + z:
-// none (al 0) when the center's distance to the plane, dist = d0.plane, is above 0 or below -radius. Else the point
-// of the triangle nearest the center, relative to it, goes to `normal`: a corner (di.di at most both other di.dj), an
-// edge (the two corners' weights from the 2x2 Gram determinants, (u d_i + w d_j) / (u + w) by the reciprocal of
-// 0x0083eb20) or, when inside, the face: then `point` is center + dist * plane and `normal` the plane (al 1). An edge
-// or corner contact needs its squared length above 0x0083ed50 and at most radius squared: `point` is center plus it
-// and `normal` it over minus its length (an x87 square root), al 1; else al 0. Returns al
-uint8_t CM_SphereTriangleContact(uint32_t normal, uint32_t plane, uint32_t point, uint32_t center, float radius,
-                                 uint32_t v0, uint32_t v1, uint32_t v2) {
-    auto load = [](uint32_t v, float out[4]) {
-        for (uint32_t k = 0; k < 4; k++) out[k] = at<float>(v, k * 4);
-    };
-    auto dot = [](const float u[4], const float v[4]) {
-        float m[3];
-        for (uint32_t k = 0; k < 3; k++) m[k] = u[k] * v[k];
-        const float xy = m[0] + m[1];
-        return xy + m[2];
-    };
-    float c[4], n[4], d0[4], d1[4], d2[4];
-    load(center, c);
-    load(plane, n);
-    load(v0, d0);
-    for (uint32_t k = 0; k < 4; k++) d0[k] = d0[k] - c[k];
-    const float dist = dot(d0, n);
-    if (dist > 0.0f) return 0;
-    const float below = 0.0f - radius;
-    if (below > dist) return 0;
-    load(v1, d1);
-    load(v2, d2);
-    for (uint32_t k = 0; k < 4; k++) d1[k] = d1[k] - c[k], d2[k] = d2[k] - c[k];
-    const float a00 = dot(d0, d0), a01 = dot(d0, d1), a02 = dot(d0, d2);
-    float len2;
-    auto store = [&](const float v[4]) {
-        for (uint32_t k = 0; k < 4; k++) at<float>(normal, k * 4) = v[k];
-    };
-    // (s * du) + (t * dv), stored, then its squared length read back
-    auto edge = [&](float s, const float du[4], float t, const float dv[4]) {
-        float r[4];
-        for (uint32_t k = 0; k < 4; k++) {
-            const float a = s * du[k];
-            const float b = t * dv[k];
-            r[k] = a + b;
-        }
-        store(r);
-        float back[4];
-        load(normal, back);
-        return dot(back, back);
-    };
-    // the plane contact: the face holds the center's projection
-    auto face = [&] {
-        float pn[4], cc[4], p[4];
-        load(plane, pn);
-        load(center, cc);
-        for (uint32_t k = 0; k < 4; k++) {
-            const float s = dist * pn[k];
-            p[k] = cc[k] + s;
-        }
-        for (uint32_t k = 0; k < 4; k++) at<float>(point, k * 4) = p[k];
-        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(normal, k * 4) = at<uint32_t>(plane, k * 4);
-        return uint8_t(1);
-    };
-    if (a01 >= a00 && a02 >= a00) {
-        store(d0);
-        len2 = a00;
-    } else {
-        const float a11 = dot(d1, d1), a12 = dot(d1, d2);
-        if (a01 >= a11 && a12 >= a11) {
-            store(d1);
-            len2 = a11;
-        } else {
-            const float a22 = dot(d2, d2);
-            if (a02 >= a22 && a12 >= a22) {
-                store(d2);
-                len2 = a22;
-            } else {
-                const float one = g(0x0083EB20);
-                bool done = false;
-                if (a11 >= a01 && a00 >= a01) {  // edge d0 d1
-                    const float u = a00 - a01, w = a11 - a01;
-                    const float e0 = a12 * u;
-                    const float e1 = a02 * w;
-                    const float e = e0 + e1;
-                    const float p0 = a11 * a00;
-                    const float p1 = a01 * a01;
-                    if (e >= p0 - p1) {
-                        const float inv = one / (u + w);
-                        len2 = edge(inv * w, d0, inv * u, d1);
-                        done = true;
-                    }
-                }
-                if (!done && a22 >= a02 && a00 >= a02) {  // edge d0 d2
-                    const float u = a00 - a02, w = a22 - a02;
-                    const float e0 = a12 * u;
-                    const float e1 = a01 * w;
-                    const float e = e0 + e1;
-                    const float p0 = a22 * a00;
-                    const float p1 = a02 * a02;
-                    if (e >= p0 - p1) {
-                        const float inv = one / (u + w);
-                        len2 = edge(inv * w, d0, inv * u, d2);
-                        done = true;
-                    }
-                }
-                if (!done) {  // edge d1 d2, else the face
-                    if (!(a22 >= a12 && a11 >= a12)) return face();
-                    const float u = a22 - a12, w = a11 - a12;
-                    const float p0 = a11 * a22;
-                    const float e0 = a01 * u;
-                    const float e1 = a02 * w;
-                    const float e = e1 + e0;
-                    const float p1 = a12 * a12;
-                    if (!(e >= p0 - p1)) return face();
-                    const float inv = one / (w + u);
-                    len2 = edge(inv * u, d1, inv * w, d2);
-                }
-            }
-        }
-    }
-    if (!(len2 > g(0x0083ED50))) return 0;
-    const float r2 = radius * radius;
-    if (!(r2 >= len2)) return 0;
-    const double root = X87(std::sqrt(double(len2)));
-    float v[4], cc[4], p[4];
-    load(normal, v);
-    load(center, cc);
-    for (uint32_t k = 0; k < 4; k++) p[k] = cc[k] + v[k];
-    for (uint32_t k = 0; k < 4; k++) at<float>(point, k * 4) = p[k];
-    const float neg = float(-root);
-    load(normal, v);
-    for (uint32_t k = 0; k < 4; k++) at<float>(normal, k * 4) = v[k] / neg;
-    return 1;
 }
 
 // CM_SphereTouchesTriangle: 0 when the plane distance of the sphere's center is further than the radius (an x87
@@ -2984,90 +2822,6 @@ uint32_t CM_PushSphereOutOfListedObjects(uint32_t center, uint32_t out, float ra
     return (oend & ~0xFFu) | pushed;
 }
 
-// CM_PushCapsuleOutOfListedObjects (no caller in the game): three spheres up a capsule at the origin (z + radius, z +
-// radius + 0x0083f09c, z + 0x0083eda0 - radius) each pushed out of, in turn, the listed entities' brush models (count
-// +0, handles from +0x30; a live entity (0x0097a968 slots, the handle's high bits its serial) with brushes at +0xdc:
-// the point turned into its frame (G_GetEntityMatrix 0x002de120), pushed out of each brush (0x002c6400) and turned
-// back), the listed brushes (+0x800, count +0x804) and the listed triangles (+0x1000 {mesh, triangle}, count +0x1004:
-// its plane from mesh +0x44, its corners from the packed indexes at +0x3c into +0x34; 0x002d1f30); the origin is
-// written back after each sphere. al: anything pushed (eax 0 above it). The vectors in the game's own aligned frame
-uint32_t CM_PushCapsuleOutOfListedObjects(uint32_t origin, float radius, uint32_t triangles, uint32_t brushes,
-                                          uint32_t entities, uint32_t entry_esp) {
-    KeepEsp keep;
-    const uint32_t f = ((entry_esp - 4) & ~15u) - 0x100;  // the game's frame, after its three pushes
-    const uint32_t point = f + 0x10, plane = f + 0x40, v0 = f + 0x50, v1 = f + 0x60, v2 = f + 0x70, local = f + 0x80,
-                   matrix = f + 0x90;
-    t_ctx->esp = f;
-    float offs[3];
-    offs[1] = radius + g(0x0083F09C);
-    offs[0] = radius;
-    offs[2] = g(0x0083EDA0) - radius;
-    uint8_t pushed = 0;
-    auto brush = [&](uint32_t b, uint32_t p) {
-        t_ctx->xmm[2].f[0] = radius;
-        pushed |= uint8_t(CallRegs(0x002C6400, {{&X86Context::eax, b}, {&X86Context::esi, p}}, {p}));
-    };
-    for (uint32_t s = 0; s < 3; s++) {
-        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(point, k * 4) = at<uint32_t>(origin, k * 4);
-        at<float>(point, 8) = offs[s] + at<float>(point, 8);
-        uint32_t handles = entities + 0x30;
-        for (int32_t e = 0; e < at<int32_t>(entities, 0); e++, handles += 4) {
-            const uint32_t handle = at<uint32_t>(handles, 0);
-            const uint32_t slot = handle & 0xFFF;
-            if (!(int32_t(slot) < 0x540)) continue;
-            if ((handle >> 12) != title_global<uint32_t>(0x0097A96C + slot * 8)) continue;
-            const uint32_t ent = title_global<uint32_t>(0x0097A968 + slot * 8);
-            if (!ent || !at<uint32_t>(ent, 0xDC)) continue;
-            Call(0x002DE120, {ent, matrix});
-            float r[4][4];
-            for (uint32_t i = 0; i < 4; i++)
-                for (uint32_t k = 0; k < 4; k++) r[i][k] = at<float>(matrix, i * 16 + k * 4);
-            float d[4];
-            for (uint32_t k = 0; k < 4; k++) d[k] = at<float>(point, k * 4) - r[3][k];
-            for (uint32_t k = 0; k < 4; k++) {
-                const uint32_t row = k < 3 ? k : 2;
-                const float x = r[row][0] * d[0];
-                const float y = r[row][1] * d[1];
-                const float z = r[row][2] * d[2];
-                const float xy = x + y;
-                at<float>(local, k * 4) = xy + z;
-            }
-            const uint32_t list = at<uint32_t>(ent, 0xDC);
-            for (uint32_t j = 0; j < at<uint32_t>(list, 0); j++) brush(at<uint32_t>(list, 4) + j * 0x40, local);
-            float q[4];
-            for (uint32_t k = 0; k < 4; k++) q[k] = at<float>(local, k * 4);
-            for (uint32_t k = 0; k < 4; k++) {
-                const float x = r[0][k] * q[0];
-                const float a = r[3][k] + x;
-                const float y = r[1][k] * q[1];
-                const float b = a + y;
-                const float z = r[2][k] * q[2];
-                at<float>(point, k * 4) = b + z;
-            }
-        }
-        const int32_t nbrushes = at<int32_t>(brushes, 0x804);
-        for (int32_t i = 0; i < nbrushes; i++) brush(at<uint32_t>(at<uint32_t>(brushes, 0x800), uint32_t(i) * 4), point);
-        const int32_t ntriangles = at<int32_t>(triangles, 0x1004);
-        uint32_t entry = at<uint32_t>(triangles, 0x1000);
-        for (int32_t i = ntriangles; i > 0; i--, entry += 8) {
-            const uint32_t mesh = at<uint32_t>(entry, 0), tri = at<uint32_t>(entry, 4);
-            const uint32_t tplane = at<uint32_t>(mesh, 0x44) + tri * 16;
-            for (uint32_t k = 0; k < 4; k++) at<uint32_t>(plane, k * 4) = at<uint32_t>(tplane, k * 4);
-            const uint32_t packed = at<uint32_t>(at<uint32_t>(mesh, 0x3C), tri * 4);
-            const uint32_t verts = at<uint32_t>(mesh, 0x34);
-            const uint32_t corner[3] = {v0, v1, v2};
-            for (uint32_t c = 0; c < 3; c++)
-                for (uint32_t k = 0; k < 4; k++)
-                    at<uint32_t>(corner[c], k * 4) = at<uint32_t>(verts + ((packed >> (c * 6)) & 0x3F) * 16, k * 4);
-            pushed |= uint8_t(CallRegs(0x002D1F30, {{&X86Context::eax, point}, {&X86Context::ecx, point}},
-                                       {std::bit_cast<uint32_t>(radius), v0, v1, v2, plane}));
-        }
-        for (uint32_t k = 0; k < 4; k++) at<uint32_t>(origin, k * 4) = at<uint32_t>(point, k * 4);
-        at<float>(origin, 8) = at<float>(origin, 8) - offs[s];
-    }
-    return pushed;
-}
-
 // CM_RayTraceCandidates: a ray (start on the stack, end in eax) through gathered triangles and brushes: the
 // 0x170-byte trace work in the game's frame (cleared, extents from 0x0082e290, the clip mask, the box around both
 // ends widened by 0x0082e290), the nearest hit from 0x002d37f0's caller 0x002d3360 (point, plane, surface flags and
@@ -4372,39 +4126,8 @@ void FreeCountedBlock(uint32_t count_at, uint32_t block_at) {
 }
 }  // namespace
 
-// CM_TriMesh_Dtor: a triangle mesh's four arrays (pointer at +0x4c, +0x44, +0x3c, +0x34, count before each) freed and
-// cleared, its vtable set back to 0x0083270c
-void CM_TriMesh_Dtor(uint32_t mesh) {
-    at<uint32_t>(mesh, 0) = 0x0083270C;
-    for (uint32_t off = 0x4C; off >= 0x34; off -= 8) FreeCountedBlock(mesh + off - 4, mesh + off);
-}
 namespace {
-// the deleting destructors: the object destroyed, then freed (Z_Free, 0x428d0) when flags bit 0 is set; the object
-// returned
-uint32_t DeleteIf_cm(uint32_t object, uint32_t flags) {
-    if (flags & 1) Call(0x000428D0, {object});
-    return object;
-}
 }  // namespace
-
-uint32_t CM_TriMesh_DeletingDtor(uint32_t mesh, uint32_t flags) {
-    CM_TriMesh_Dtor(mesh);
-    return DeleteIf_cm(mesh, flags);
-}
-
-// a mesh (vtable 0x00832680) is a triangle mesh
-uint32_t CM_Mesh_DeletingDtor(uint32_t mesh, uint32_t flags) {
-    at<uint32_t>(mesh, 0) = 0x00832680;
-    CM_TriMesh_Dtor(mesh);
-    return DeleteIf_cm(mesh, flags);
-}
-
-// a brush (vtable 0x008325ec): its one array (+0x34, count +0x30)
-uint32_t CM_Brush_DeletingDtor(uint32_t brush, uint32_t flags) {
-    at<uint32_t>(brush, 0) = 0x008325EC;
-    FreeCountedBlock(brush + 0x30, brush + 0x34);
-    return DeleteIf_cm(brush, flags);
-}
 
 // AtExit_FreeWorldTrees: the world trees' block (0x00960034, count 0x00960030) freed at exit
 void AtExit_FreeWorldTrees() { FreeCountedBlock(0x00960030, 0x00960034); }
@@ -5226,13 +4949,6 @@ DECOMP_FUNC(002CB0F0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the trace work in esi, left in ecx
-DECOMP_FUNC(002D4250) {
-    decomp::CM_TestCapsuleInTempBox(ctx.esi);
-    ctx.ecx = ctx.esi;
-    decomp::ReturnCdecl(ctx);
-}
-
 // the brush in ecx, the point on the stack
 DECOMP_FUNC(002CB420) {
     ctx.eax = decomp::CM_BrushPointTest(ctx.ecx, decomp::Arg(ctx, 0));
@@ -5496,13 +5212,6 @@ DECOMP_FUNC(002299A0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// eax end; the triangles, brushes, results, start and clip mask on the stack
-DECOMP_FUNC(002D4A60) {
-    ctx.eax = decomp::CM_RayTraceCandidates(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                            decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
-    decomp::ReturnCdecl(ctx);
-}
-
 // esi the vector; the angle in xmm0
 DECOMP_FUNC(002A11F0) {
     ctx.xmm[0].f[0] = decomp::Vec3_PitchDegrees(ctx.esi);
@@ -5526,14 +5235,6 @@ DECOMP_FUNC(002DA4D0) {
 DECOMP_FUNC(002D1F30) {
     ctx.eax = decomp::CM_PushSphereOutOfTriangle(ctx.eax, ctx.ecx, decomp::ArgF(ctx, 0), decomp::Arg(ctx, 1),
                                                  decomp::Arg(ctx, 2), decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
-    decomp::ReturnCdecl(ctx);
-}
-
-// ecx trace work; triangles, brushes, start, end, point, flags and contents on the stack; the answer in al
-DECOMP_FUNC(002D3360) {
-    ctx.eax = decomp::CM_RayHitCandidates(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                          decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), decomp::Arg(ctx, 5),
-                                          decomp::Arg(ctx, 6));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -5583,12 +5284,6 @@ DECOMP_FUNC(002BB370) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the array in esi
-DECOMP_FUNC(0001FDA0) {
-    decomp::CM_BrushArray_Free(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the hull in esi; it is returned in eax
 DECOMP_FUNC(002CAB00) {
     ctx.eax = decomp::CM_InitBoxHull(ctx.esi);
@@ -5599,28 +5294,6 @@ DECOMP_FUNC(002CAB00) {
 DECOMP_FUNC(002D0D60) {
     ctx.eax = decomp::CM_WorldTreeManager_Construct(ctx.ebx);
     decomp::ReturnCdecl(ctx);
-}
-
-// thiscall (ecx)
-DECOMP_FUNC(0001BDC0) {
-    decomp::CM_TriMesh_Dtor(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// thiscall (ecx; flags), ret 4; the object in eax
-DECOMP_FUNC(0001BEC0) {
-    ctx.eax = decomp::CM_TriMesh_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
-
-DECOMP_FUNC(0001C0C0) {
-    ctx.eax = decomp::CM_Mesh_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
-
-DECOMP_FUNC(0001C100) {
-    ctx.eax = decomp::CM_Brush_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
 }
 
 DECOMP_FUNC(00379920) {
@@ -5673,32 +5346,11 @@ DECOMP_FUNC(002E4C00) {
     decomp::ReturnCdecl(ctx);
 }
 
-// center, radius, points, normals and count on the stack
-DECOMP_FUNC(002D9DB0) {
-    ctx.eax = decomp::CM_SphereWorldMeshContacts(decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1), decomp::Arg(ctx, 2),
-                                                 decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// start, delta, plane out and fraction (in/out) on the stack; the answer in al
-DECOMP_FUNC(002D27C0) {
-    ctx.eax = decomp::CM_RayHitsWorldMeshes(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                            decomp::Arg(ctx, 3), ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
 // tree, its index, node, center, half size, mins, maxs, triangle and brush lists on the stack
 DECOMP_FUNC(002C6840) {
     using decomp::Arg;
     ctx.eax = decomp::CM_GatherQuadTreeCandidates_r(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2), Arg(ctx, 3), decomp::ArgF(ctx, 4),
                                                     Arg(ctx, 5), Arg(ctx, 6), Arg(ctx, 7), Arg(ctx, 8), ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// origin, radius, triangles, brushes, entities on the stack; the answer in al
-DECOMP_FUNC(00259990) {
-    ctx.eax = decomp::CM_PushCapsuleOutOfListedObjects(decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1), decomp::Arg(ctx, 2),
-                                                       decomp::Arg(ctx, 3), decomp::Arg(ctx, 4), ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -5709,42 +5361,16 @@ DECOMP_FUNC(002D2F90) {
     decomp::ReturnCdecl(ctx);
 }
 
-// start in edi, end in esi; the answer in eax
-DECOMP_FUNC(002DA080) {
-    ctx.eax = decomp::CM_SightTraceRay(ctx.edi, ctx.esi, ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the work in eax; start and end on the stack; the answer in eax
-DECOMP_FUNC(002E4940) {
-    ctx.eax = decomp::CM_SightTraceThroughWorld(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the normal in eax, the distance on the stack; the winding in eax
 DECOMP_FUNC(002BB3D0) {
     ctx.eax = decomp::BaseWindingForPlane(ctx.eax, decomp::ArgF(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
-// the array in eax, the count on the stack (ret 4)
-DECOMP_FUNC(0001FA90) {
-    decomp::CM_BrushArray_Alloc(ctx.eax, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
-
 // out, a, b, c, p on the stack; out in eax
 DECOMP_FUNC(000B0190) {
     ctx.eax = decomp::ClosestPointOnTriangle(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                                              decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the normal out in eax, the plane in edx, the point out in esi; center, radius, v0, v1, v2 on the stack; al the answer
-DECOMP_FUNC(0001D340) {
-    const uint8_t r = decomp::CM_SphereTriangleContact(ctx.eax, ctx.edx, ctx.esi, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1),
-                                                       decomp::Arg(ctx, 2), decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
-    ctx.eax = (ctx.eax & 0xFFFFFF00u) | r;
     decomp::ReturnCdecl(ctx);
 }
 

@@ -2082,12 +2082,6 @@ uint32_t UIOptionItem_Dtor(uint32_t item, uint32_t arg_slot) {
     return eax;
 }
 
-uint32_t UIOptionItem_DeletingDtor(uint32_t item, uint32_t flags) {
-    UIOptionItem_Dtor(item, 0);
-    if (flags & 1) Call(kFree, {item});
-    return item;
-}
-
 // a screen manager: its screens deleted (all but slot 0x10) and their array freed
 uint32_t UIScreenMgr_Dtor(uint32_t mgr) {
     at<uint32_t>(mgr, 0) = kScreenMgrVtable;
@@ -2162,12 +2156,6 @@ uint32_t UIRoot_Dtor(uint32_t root, uint32_t eax) {
     return eax;
 }
 
-uint32_t UIRoot_DeletingDtor(uint32_t root, uint32_t flags, uint32_t eax) {
-    UIRoot_Dtor(root, eax);
-    if (flags & 1) Call(kFree, {root});
-    return root;
-}
-
 // the dialog manager's contents (the manager's data in edi): its six pictures and texts (+0x28, +0x2c, +0, +4, +8,
 // +0xc) deleted, its panel (+0x30) deleted, then +0x24; eax the last call's, else the caller's
 uint32_t DialogMgr_DestroyContents(uint32_t data, uint32_t eax) {
@@ -2189,12 +2177,6 @@ uint32_t DialogMgr_Dtor(uint32_t mgr, uint32_t eax) {
     for (uint32_t i = 0; i < 2; i++)
         if (const uint32_t dialog = at<uint32_t>(at<uint32_t>(mgr, 4), i * 4)) Delete(dialog);
     return UIScreenMgr_Dtor(mgr);
-}
-
-uint32_t DialogMgr_DeletingDtor(uint32_t mgr, uint32_t flags, uint32_t eax) {
-    DialogMgr_Dtor(mgr, eax);
-    if (flags & 1) Call(kFree, {mgr});
-    return mgr;
 }
 
 // the dialog manager's current dialog (+4, the second while +0xc is set): its default button (+0x22) set and its
@@ -2444,11 +2426,6 @@ DECOMP_FUNC(0032E5E0) {
     ctx.esp += 4 + 4;
 }
 
-DECOMP_FUNC(000136C0) {
-    ctx.eax = decomp::UIOptionItem_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
 DECOMP_FUNC(00314790) {
     ctx.eax = decomp::UIScreenMgr_Dtor(ctx.ecx);
     decomp::ReturnCdecl(ctx);
@@ -2497,16 +2474,6 @@ DECOMP_FUNC(00012590) {
     ctx.esp += 4 + 4;
 }
 
-DECOMP_FUNC(0030F470) {
-    ctx.eax = decomp::UIRoot_Dtor(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00013670) {
-    ctx.eax = decomp::UIRoot_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax);
-    ctx.esp += 4 + 4;
-}
-
 // the manager's data in edi
 DECOMP_FUNC(0032A5C0) {
     ctx.eax = decomp::DialogMgr_DestroyContents(ctx.edi, ctx.eax);
@@ -2516,11 +2483,6 @@ DECOMP_FUNC(0032A5C0) {
 DECOMP_FUNC(0032DF40) {
     ctx.eax = decomp::DialogMgr_Dtor(ctx.ecx, ctx.eax);
     decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(000137A0) {
-    ctx.eax = decomp::DialogMgr_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax);
-    ctx.esp += 4 + 4;
 }
 
 // the manager in eax, the button on the stack (ret 4)
@@ -2535,27 +2497,9 @@ DECOMP_FUNC(00012390) {
     ctx.esp += 4 + 4;
 }
 
-// the menu in ecx, one unused stack argument (ret 4)
-DECOMP_FUNC(0030EF20) {
-    ctx.eax = decomp::UIMenu_OnAccept(ctx.ecx, ctx.eax);
-    ctx.esp += 4 + 4;
-}
-
 DECOMP_FUNC(0030EF50) {
     ctx.eax = decomp::UIMenu_SelectFirst(ctx.ecx, ctx.eax);
     decomp::ReturnCdecl(ctx);
-}
-
-// the menu in ecx, two stack arguments (ret 8)
-DECOMP_FUNC(0030EF90) {
-    ctx.eax = decomp::UIMenu_SetItemsLayer(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.eax);
-    ctx.esp += 4 + 8;
-}
-
-// the menu in ecx, the scale on the stack (ret 4)
-DECOMP_FUNC(0030EFD0) {
-    ctx.eax = decomp::UIMenu_SetItemsScale(ctx.ecx, decomp::Arg(ctx, 0), ctx.eax);
-    ctx.esp += 4 + 4;
 }
 
 // the manager in ecx, the argument on the stack (ret 4)
@@ -2576,12 +2520,6 @@ DECOMP_FUNC(0030EED0) {
 
 DECOMP_FUNC(00314750) {
     ctx.eax = decomp::UIScreenMgr_ReadStickDirections(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the table in edi, the name in eax, the font in esi
-DECOMP_FUNC(0030F380) {
-    ctx.eax = decomp::UIFontTable_SetByName(ctx.edi, ctx.eax, ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
 

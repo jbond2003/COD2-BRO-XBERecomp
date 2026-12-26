@@ -1723,12 +1723,6 @@ DECOMP_FUNC(002A9570) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the path in eax
-DECOMP_FUNC(002A8AE0) {
-    ctx.eax = decomp::Com_DirName(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // out in eax, in in ecx
 DECOMP_FUNC(00294190) {
     decomp::AxisCopy(ctx.ecx, ctx.eax);
@@ -2644,8 +2638,6 @@ void Cvar_Toggle_f(X86Context& c) {
     c.esp = esp0 + 4;
 }
 }  // namespace
-
-DECOMP_FUNC(0029E4D0) { decomp::Cvar_Toggle_f(ctx); }
 
 // ---- from qcommon_fs.cpp ----
 // The common engine's byte order helpers (the Xbox's little-endian "no swap" ones), the double-byte character sets'
@@ -4006,18 +3998,6 @@ DECOMP_FUNC(0028BDB0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the keyword in edi, the cursor's address in esi
-DECOMP_FUNC(002A89F0) {
-    ctx.eax = decomp::Loc_MatchKeyword(ctx, ctx.edi, ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the name in eax
-DECOMP_FUNC(002A8A80) {
-    ctx.eax = decomp::Loc_StripFileExtension(ctx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the list in esi
 DECOMP_FUNC(0028CCF0) {
     decomp::Pak_CollectLoadedZoneIds(ctx, ctx.esi);
@@ -4034,18 +4014,6 @@ DECOMP_FUNC(0028F5C0) {
 DECOMP_FUNC(0028BC50) {
     decomp::Pak_PushZoneIds_r(ctx, ctx.ecx, Arg(ctx, 0));
     ctx.esp += 8;
-}
-
-// out in esi, the yaw on the stack (the game leaves it in radians there)
-DECOMP_FUNC(002A4520) {
-    decomp::YawToAxis(ctx, ctx.esi, ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the angles in ecx, out in ebx
-DECOMP_FUNC(002DB350) {
-    decomp::AnglesToAxisVec4(ctx, ctx.ecx, ctx.ebx, ctx.esp);
-    decomp::ReturnCdecl(ctx);
 }
 
 // the vector in esi, out on the stack
@@ -4143,12 +4111,6 @@ DECOMP_FUNC(0024C1D0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// x and y on the stack
-DECOMP_FUNC(002A32E0) {
-    decomp::RandomPointInUnitCircle(ctx, ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
 // a in esi, b in eax, c in ecx, the plane in edi
 DECOMP_FUNC(00299D50) {
     ctx.eax = decomp::PlaneFromPoints(ctx, ctx.esi, ctx.eax, ctx.ecx, ctx.edi, ctx.esp);
@@ -4160,11 +4122,6 @@ DECOMP_FUNC(00293D20) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the line in eax
-DECOMP_FUNC(002A8960) {
-    decomp::Loc_StripLineComment(ctx, ctx.eax, ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
 // the message in edi
 DECOMP_FUNC(002AA480) {
     ctx.eax = decomp::MSG_ReadStringLine(ctx, ctx.edi, ctx.esp);
@@ -5156,12 +5113,6 @@ DECOMP_FUNC(00297840) {
     decomp::ReturnCdecl(ctx);
 }
 
-// Plane_PitchAlongYaw: the normal in eax, the yaw on the stack; the answer in xmm0
-DECOMP_FUNC(002A4440) {
-    decomp::Plane_PitchAlongYaw(ctx, ctx.eax, ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
 // Quat_ToMat44: out in ecx, the translation in edx (or 0), the quaternion on the stack (removed by the function)
 DECOMP_FUNC(002BDC80) {
     decomp::Quat_ToMat44(ctx, ctx.ecx, ctx.edx, Arg(ctx, 0));
@@ -5196,11 +5147,6 @@ DECOMP_FUNC(002A0850) {
 // vectoangles_2: the vector in esi, the angles out in edi
 DECOMP_FUNC(002A0210) {
     decomp::VecToAngles2(ctx, ctx.esi, ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002A7DA0) {
-    decomp::Noise_Init();
     decomp::ReturnCdecl(ctx);
 }
 
@@ -5430,26 +5376,6 @@ void LoadFloat(uint32_t va) {
     c.xmm[0].u[1] = c.xmm[0].u[2] = c.xmm[0].u[3] = 0;
 }
 
-// DynArray_Alloc12_FillUndefined: count 12-byte slots, each {undefined, undefined, 0}
-uint32_t Alloc12Fill(uint32_t count, uint32_t entry) {
-    X86Context& c = *t_ctx;
-    const uint32_t size = count * 12;
-    uint32_t p;
-    {
-        GameEsp game(entry - 4);
-        p = CallScratch(kScrAlloc, {}, {size, 4});
-    }
-    c.edx = p + size;
-    for (c.ecx = p; c.ecx != c.edx; c.ecx += 12) {
-        if (c.ecx) {
-            at<uint32_t>(c.ecx, 0) = title_global<uint32_t>(kUndefWord);
-            at<uint32_t>(c.ecx, 4) = title_global<uint32_t>(kUndefWord);
-            at<uint32_t>(c.ecx, 8) = 0;
-        }
-    }
-    return p;
-}
-
 // DynArray_Alloc24_FillUndefined_2: count 24-byte slots, each three undefined words, two undefined floats and an
 // undefined word
 uint32_t Alloc24Fill2(uint32_t count, uint32_t entry) {
@@ -5473,35 +5399,6 @@ uint32_t Alloc24Fill2(uint32_t count, uint32_t entry) {
             at<uint32_t>(slot, 0xC) = c.xmm[0].u[0];
             at<uint32_t>(slot, 0x10) = c.xmm[0].u[0];
             at<uint32_t>(slot, 0x14) = title_global<uint32_t>(kUndefWord);
-        }
-    }
-    return p;
-}
-
-// DynArray_Alloc52_FillUndefined: count 52-byte slots, each an undefined word, two zeros, an undefined word, three
-// undefined floats and six of the second undefined float
-uint32_t Alloc52Fill(uint32_t count, uint32_t entry) {
-    X86Context& c = *t_ctx;
-    const uint32_t size = count * 0x34;
-    uint32_t p;
-    {
-        GameEsp game(entry - 4);
-        p = CallScratch(kScrAlloc, {}, {size, 4});
-    }
-    c.edx = p + size;
-    if (p == c.edx) return p;
-    for (c.ecx = p + 0x24;; c.ecx += 0x34) {
-        const uint32_t slot = c.ecx - 0x24;
-        if (slot == c.edx) break;
-        if (slot) {
-            at<uint32_t>(slot, 0) = title_global<uint32_t>(kUndefWord);
-            at<uint32_t>(slot, 4) = 0;
-            at<uint32_t>(slot, 8) = 0;
-            at<uint32_t>(slot, 0xC) = title_global<uint32_t>(kUndefWord2);
-            LoadFloat(kUndefFloat);
-            for (uint32_t o = 0x10; o < 0x1C; o += 4) at<uint32_t>(slot, o) = c.xmm[0].u[0];
-            LoadFloat(kUndefFloat2);
-            for (uint32_t o = 0x1C; o < 0x34; o += 4) at<uint32_t>(slot, o) = c.xmm[0].u[0];
         }
     }
     return p;
@@ -5548,46 +5445,6 @@ void PushBackWords(uint32_t array, uint32_t value, uint32_t n, uint32_t alloc, u
     c.ecx = local;
 }
 
-// DynArray_Push52: a 52-byte slot copied in at the end; eax the new count, ecx as PushBackWords
-void Push52(uint32_t array, uint32_t value, uint32_t entry) {
-    X86Context& c = *t_ctx;
-    uint32_t local = array;
-    if (at<uint32_t>(array, 8) >= at<uint32_t>(array, 4)) {
-        const uint32_t count = at<uint32_t>(array, 8);
-        const uint32_t cap = count + 4;
-        local = cap;
-        uint32_t fresh;
-        {
-            GameEsp game(entry - 0x14);
-            fresh = CallScratch(0x001E5920, {{&X86Context::eax, count + 1}, {&X86Context::ecx, array}, {&X86Context::ebx, array},
-                                             {&X86Context::esi, cap}}, {cap, count + 1});
-        }
-        c.edx = 0;
-        if (at<uint32_t>(array, 8)) {
-            for (uint32_t off = 0; c.edx < at<uint32_t>(array, 8); c.edx++, off += 0x34)
-                for (uint32_t w = 0; w < 0x34; w += 4) at<uint32_t>(fresh + off, w) = at<uint32_t>(at<uint32_t>(array, 0) + off, w);
-            c.ecx = at<uint32_t>(array, 8);
-            c.eax = c.edx * 0x34;
-        } else {
-            c.eax = 0;
-        }
-        const uint32_t old = at<uint32_t>(array, 0);
-        if (old) {
-            GameEsp game(entry - 0x14);
-            CallScratch(kScrFree, {{&X86Context::eax, old}, {&X86Context::ebx, array}, {&X86Context::esi, cap},
-                                   {&X86Context::ebp, fresh}}, {old});
-        }
-        at<uint32_t>(array, 0) = fresh;
-        at<uint32_t>(array, 4) = cap;
-    }
-    const uint32_t slot = at<uint32_t>(array, 8) * 0x34 + at<uint32_t>(array, 0);
-    for (uint32_t w = 0; w < 0x34; w += 4) at<uint32_t>(slot, w) = at<uint32_t>(value, w);
-    c.eax = at<uint32_t>(array, 8) + 1;
-    at<uint32_t>(array, 8) = c.eax;
-    c.ecx = local;
-}
-
-
 // NameMap_Insert: a value put in the global name map (0x95fe00, std::map of 32-character names) under a name: the
 // name cut to 31 characters into a fixed string on the frame, copied into the pair (value, name) beside it (its
 // length written over the caller's value argument, as the game does), and the pair inserted (0x148b0)
@@ -5615,26 +5472,9 @@ uint32_t NameMap_Insert(uint32_t value, uint32_t name, uint32_t entry) {
                        {len, pair});
 }
 }  // namespace
-// the filled allocations: the count and an unused word on the stack (stdcall)
-DECOMP_FUNC(001E4520) {
-    ctx.eax = decomp::Alloc12Fill(decomp::Arg(ctx, 0), ctx.esp);
-    ctx.esp += 12;
-}
-
 DECOMP_FUNC(001E4570) {
     ctx.eax = decomp::Alloc24Fill2(decomp::Arg(ctx, 0), ctx.esp);
     ctx.esp += 12;
-}
-
-DECOMP_FUNC(001E5920) {
-    ctx.eax = decomp::Alloc52Fill(decomp::Arg(ctx, 0), ctx.esp);
-    ctx.esp += 12;
-}
-
-// the pushes: the array in ecx, the slot's value on the stack (the function pops it)
-DECOMP_FUNC(001E47E0) {
-    decomp::PushBackWords(ctx.ecx, decomp::Arg(ctx, 0), 3, 0x001E4520, ctx.esp);
-    ctx.esp += 8;
 }
 
 DECOMP_FUNC(0017BE80) {
@@ -5647,10 +5487,6 @@ DECOMP_FUNC(001E48F0) {
     ctx.esp += 8;
 }
 
-DECOMP_FUNC(001E5E30) {
-    decomp::Push52(ctx.ecx, decomp::Arg(ctx, 0), ctx.esp);
-    ctx.esp += 8;
-}
 // the value and the name on the stack; the answer in eax
 DECOMP_FUNC(00300B30) {
     ctx.eax = decomp::NameMap_Insert(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp);

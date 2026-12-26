@@ -2461,19 +2461,6 @@ uint32_t AnimTree_GetRootDeltaBetween(uint32_t entry, uint32_t index, uint32_t f
 }
 }  // namespace
 
-// AnimTree_CheckLeafNotes: xmm0 1 (the notes checks it reads are gone from this build)
-// the tree entry in ecx, the anim in eax, dir in edi, pos in esi, the time on the stack
-DECOMP_FUNC(002E6650) {
-    ctx.eax = decomp::AnimTree_GetRootDelta(ctx.ecx, ctx.eax, decomp::Arg(ctx, 0), ctx.edi, ctx.esi, ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the same, the two times on the stack
-DECOMP_FUNC(002E6710) {
-    ctx.eax = decomp::AnimTree_GetRootDeltaBetween(ctx.ecx, ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.edi, ctx.esi, ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002AF080) {
     if (decomp::title_global<uint32_t>(0x0095F51C) != 0) {
         ctx.ecx = decomp::at<uint32_t>(ctx.eax, 4);
@@ -2636,12 +2623,6 @@ DECOMP_FUNC(002D7D40) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the node in eax, the goal in xmm5
-DECOMP_FUNC(002D7DB0) {
-    ctx.eax = decomp::AnimTree_SetKnob(ctx.eax, ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the node in eax
 DECOMP_FUNC(002C3ED0) {
     ctx.eax = decomp::AnimTree_AllocInfo(ctx.eax, decomp::Arg(ctx, 0));
@@ -2753,12 +2734,6 @@ DECOMP_FUNC(002C3BD0) {
 // the node in eax
 DECOMP_FUNC(002E4570) {
     ctx.eax = decomp::AnimTree_SampleRoot(ctx.eax, ctx.esp, false);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the node in eax
-DECOMP_FUNC(002E4650) {
-    ctx.eax = decomp::AnimTree_SampleRoot(ctx.eax, ctx.esp, true);
     decomp::ReturnCdecl(ctx);
 }
 

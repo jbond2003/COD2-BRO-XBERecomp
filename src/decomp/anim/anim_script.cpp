@@ -17,19 +17,6 @@ constexpr uint32_t kAlloc = 0x00093950;     // an aligned allocation (size, alig
 constexpr uint32_t kSetRef = 0x0011D5D0;    // a script reference set to the argument (ecx the slot; ret 4)
 }  // namespace
 
-// AnimWeights_Construct: the weights (esi) for the anim tree (eax): its count (+0x7c) of zeroed floats, allocated
-// 4-aligned at +8; this in eax
-uint32_t AnimWeights_Construct(uint32_t self, uint32_t tree) {
-    at<uint32_t>(self, 4) = tree;
-    at<uint32_t>(self, 0) = 0x00832758;
-    const uint32_t weights =
-        CallRegs(kAlloc, {{&X86Context::esi, self}}, {at<uint32_t>(tree, 0x7C) << 2, 4, 0});
-    at<uint32_t>(self, 8) = weights;
-    const uint32_t bytes = at<uint32_t>(at<uint32_t>(self, 4), 0x7C) << 2;
-    for (uint32_t i = 0; i < bytes; i++) at<uint8_t>(weights, i) = 0;
-    return self;
-}
-
 // AnimWeights_SetAll: every weight of the weights (ecx) to value (xmm0); eax ends at the count
 uint32_t AnimWeights_SetAll(uint32_t self, float value) {
     uint32_t i = 0;
@@ -441,12 +428,6 @@ void AnimScript_BuildEvent(uint32_t event) {
     restore();
 }
 }  // namespace
-
-// the weights in esi, the tree in eax; this in eax
-DECOMP_FUNC(0001CD80) {
-    ctx.eax = decomp::AnimWeights_Construct(ctx.esi, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 // the weights in ecx, the value in xmm0
 DECOMP_FUNC(0001CDC0) {

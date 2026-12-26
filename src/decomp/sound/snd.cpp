@@ -261,12 +261,6 @@ DECOMP_FUNC(00013890) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the command in eax, the entity (ret 4)
-DECOMP_FUNC(002EC280) {
-    ctx.eax = decomp::FXCmd_Type2AtOrigin(ctx.eax, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
 // ---- from snd.cpp ----
 // The sound system: the voice table (0x90a8e0, 0xf8 bytes a voice, found by handle through 0x90a8b4), the hardware
 // slots (0x911548, 0xe0 bytes each, their count 0x8bed00), the sound banks, the listener and the master volume, and the
@@ -404,14 +398,6 @@ uint32_t SoundMenu_DeletingDtor(uint32_t menu, uint32_t flags) {
     CallRegs(0x00012950, {{&X86Context::eax, menu}, {&X86Context::ecx, menu}, {&X86Context::esi, menu}}, {});
     if (flags & 1) CallRegs(0x000428D0, {{&X86Context::esi, menu}}, {menu});
     return menu;
-}
-
-// the sound bank manager (ecx) destroyed (0x2b6d60), given back to the heap (0x428d0) when `flags` bit 0 is set
-uint32_t SoundBankManager_DeletingDtor(uint32_t manager, uint32_t flags) {
-    StackDepth push_esi(4);
-    CallRegs(0x002B6D60, {{&X86Context::ecx, manager}, {&X86Context::esi, manager}}, {manager});
-    if (flags & 1) CallRegs(0x000428D0, {{&X86Context::esi, manager}}, {manager});
-    return manager;
 }
 
 // the master group's volume (+8), 0 without the group; on the x87 stack (through a local), ecx its bits, eax the group
@@ -2910,12 +2896,6 @@ DECOMP_FUNC(00012A60) {
     ctx.esp += 4 + 4;
 }
 
-// the manager in ecx, the flags on the stack (ret 4)
-DECOMP_FUNC(0001C320) {
-    ctx.eax = decomp::SoundBankManager_DeletingDtor(ctx.ecx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
 // the volume on the x87 stack
 DECOMP_FUNC(000C64D0) {
     decomp::Snd_GetMasterGroupVolume();
@@ -3248,18 +3228,6 @@ DECOMP_FUNC(002C8ED0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the manager in edi
-DECOMP_FUNC(002CE9C0) {
-    ctx.eax = decomp::S_WaitForWaveBanks(ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the handle pair in eax
-DECOMP_FUNC(002CE6A0) {
-    ctx.eax = decomp::S_StopCrossfadeChannels(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // x in xmm0, y in xmm1; the angle in xmm0
 DECOMP_FUNC(000C8090) {
     decomp::Snd_ApproxAngle2D();
@@ -3421,12 +3389,6 @@ DECOMP_FUNC(000C35A0) {
 DECOMP_FUNC(000C8DE0) {
     ctx.eax = decomp::SndBank_Relocate(ctx.esp);
     decomp::ReturnCdecl(ctx);
-}
-
-// the track in eax, the alias name in edx; stdcall: the fade time
-DECOMP_FUNC(002CE370) {
-    ctx.eax = decomp::S_AmbientPlay(ctx.eax, ctx.edx, decomp::ArgF(ctx, 0));
-    ctx.esp += 4 + 4;
 }
 
 // the crossfade in eax; stdcall: the frame time

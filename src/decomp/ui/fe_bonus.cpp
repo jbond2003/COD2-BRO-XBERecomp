@@ -839,11 +839,6 @@ DECOMP_FUNC(00012F80) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00013050) {
-    ctx.eax = decomp::BonusWeaponsMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(00330A40) {
     ctx.eax = decomp::BonusConceptsMenu_Dtor(ctx.eax);
     decomp::ReturnCdecl(ctx);
@@ -857,14 +852,6 @@ DECOMP_FUNC(00330B30) {
 DECOMP_FUNC(00330CD0) {
     ctx.eax = decomp::BonusCharactersMenu_Dtor(ctx.eax);
     decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00013020) {
-    const uint32_t menu = ctx.ecx;
-    decomp::BonusMaterialsMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
 }
 
 DECOMP_FUNC(00013150) {

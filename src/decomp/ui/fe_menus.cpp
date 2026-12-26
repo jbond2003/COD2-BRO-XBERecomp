@@ -190,31 +190,6 @@ uint32_t PauseMenu_ShowQuitDialog() {
     return ShowYesNoDialog(0x0082C8C8, 0x0032DD00, 0x0030E6A0);  // "MEM_QUIT_WARNING"
 }
 
-// the in-game Live questions: "a friend's game joined?" and "boot to the dashboard?", with the in-game YES and NO;
-// the dialog contents (+0x1c) marked in-game (+0x45). The dashboard one then clears the Live state's 0x44cb flag
-// (0x95f6fc); eax that state
-uint32_t InGameLiveDialog(uint32_t title, uint32_t yes, uint32_t no) {
-    ShowDialog(title);
-    AddButton(0x0082C9D8, yes);  // "INGAME_DIALOG_YES"
-    AddButton(0x0082C9C4, no);   // "INGAME_DIALOG_NO"
-    if (const uint32_t contents = at<uint32_t>(Mgr(), 0x1C)) at<uint8_t>(contents, 0x45) = 1;
-    SetDefaultButton();
-    return Layout();
-}
-
-uint32_t InGameLiveOptionsMenu_ShowConfirmDialog() {
-    Frame frame({t_ctx->esi, t_ctx->edi});
-    return InGameLiveDialog(0x0083C9A4, 0x0002BD10, 0x00024220);  // "MEM_CONFIRM_FRIEND_JOIN"
-}
-
-uint32_t InGameLiveOptionsMenu_ShowDashboardDialog() {
-    Frame frame({t_ctx->esi, t_ctx->edi});
-    InGameLiveDialog(0x0083C9BC, 0x002226C0, 0x00223A20);  // "MEM_BOOT_DASH"
-    const uint32_t live = title_global<uint32_t>(0x0095F6FC);
-    at<uint8_t>(live, 0x44CB) = 0;
-    return live;
-}
-
 // MissionSuccessFailMenu_ShowRetryDialog: the mission end screen's question. In the reload mode (0x8dd1cf) "quit?"
 // with YES reloading; else, when the menu (on the stack) has no checkpoint (+0x58), "save and quit?" with YES
 // reloading the checkpoint and NO reloading; else "quit?" with YES reloading. YES the default
@@ -256,16 +231,6 @@ DECOMP_FUNC(00336490) {
 
 DECOMP_FUNC(00336580) {
     ctx.eax = decomp::PauseMenu_ShowQuitDialog();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00224060) {
-    ctx.eax = decomp::InGameLiveOptionsMenu_ShowConfirmDialog();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00224160) {
-    ctx.eax = decomp::InGameLiveOptionsMenu_ShowDashboardDialog();
     decomp::ReturnCdecl(ctx);
 }
 
@@ -448,17 +413,6 @@ uint32_t PauseMenu_Draw(uint32_t menu) {
     return UIMenu_Draw(menu, eax);
 }
 
-// the Live menus: the panel, the object +0x38, the background movie's frame, the items
-uint32_t LiveMenu_Draw(uint32_t menu, uint32_t eax) {
-    {
-        Depth depth(8);
-        if (const uint32_t panel = at<uint32_t>(menu, 0x34)) eax = CallPanelDraw(panel);
-        eax = at<uint32_t>(menu, 0x38);
-        if (eax) eax = Method_fe_draw(eax, 0x3C);
-        eax = DrawMovieFrame(eax);
-    }
-    return UIMenu_Draw(menu, eax);
-}
 }  // namespace
 
 DECOMP_FUNC(0031E100) {
@@ -483,12 +437,6 @@ DECOMP_FUNC(0031E000) {
 
 DECOMP_FUNC(0031F440) {
     ctx.eax = decomp::PauseMenu_Draw(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// InGameLiveOptionsMenu_Draw, XboxLiveMenu_Draw
-DECOMP_FUNC(002226E0) {
-    ctx.eax = decomp::LiveMenu_Draw(ctx.ecx, ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -620,9 +568,6 @@ uint32_t LoadSicilyMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0
 // panel +0x34
 uint32_t LoadMaubeugeMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x008295A0, 0x34, false, {}); }
 
-// panel +0x34, child +0x38, child +0x3C
-uint32_t MissionSuccessFailMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828D18, 0x34, false, {{0x38, false}, {0x3C, false}}); }
-
 // panel +0x34, child +0x38
 uint32_t InGameLiveOptionsMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0083C8E0, 0x34, false, {{0x38, false}}); }
 }  // namespace
@@ -649,16 +594,6 @@ DECOMP_FUNC(00012DA0) {
 
 DECOMP_FUNC(00012E20) {
     ctx.eax = decomp::LoadMaubeugeMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00013330) {
-    ctx.eax = decomp::MissionSuccessFailMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00223E10) {
-    ctx.eax = decomp::InGameLiveOptionsMenu_Dtor(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -697,14 +632,6 @@ DECOMP_FUNC(00012E00) {
 DECOMP_FUNC(00012E80) {
     const uint32_t menu = ctx.ecx;
     decomp::LoadMaubeugeMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
-}
-
-DECOMP_FUNC(000133B0) {
-    const uint32_t menu = ctx.ecx;
-    decomp::MissionSuccessFailMenu_Dtor(menu);
     if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
     ctx.eax = menu;
     ctx.esp += 4 + 4;

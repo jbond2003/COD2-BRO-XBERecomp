@@ -1287,31 +1287,6 @@ int32_t HudElem_GetTimerValue(uint32_t elem) {
     return value >= 0 ? value : 0;
 }
 
-// the timer as text, "m:ss" or "h:mm:ss"
-uint32_t HudElem_FormatTimer(uint32_t elem) {
-    const int32_t seconds = HudElem_GetTimerValue(elem) / 1000;
-    const int32_t hours = seconds / 3600;
-    const int32_t rest = seconds - hours * 3600;
-    const int32_t minutes = rest / 60;
-    const int32_t secs = rest - minutes * 60;
-    if (hours) return Call(kVa, {0x00839968, uint32_t(hours), uint32_t(minutes), uint32_t(secs)});  // "%i:%02i:%02i"
-    return Call(kVa, {0x00839960, uint32_t(minutes), uint32_t(secs)});                           // "%i:%02i"
-}
-
-// the timer as text with tenths, "m:ss.t" or "h:mm:ss.t"
-uint32_t HudElem_FormatTenthsTimer(uint32_t elem) {
-    const int32_t total = HudElem_GetTimerValue(elem) / 100;
-    const int32_t hours = total / 36000;
-    const int32_t rest = total - hours * 36000;
-    const int32_t minutes = rest / 600;
-    const int32_t rest2 = rest - minutes * 600;
-    const int32_t secs = rest2 / 10;
-    const int32_t tenths = rest2 - secs * 10;
-    if (hours)
-        return Call(kVa, {0x00839950, uint32_t(hours), uint32_t(minutes), uint32_t(secs), uint32_t(tenths)});  // "%i:%02i:%02i.%i"
-    return Call(kVa, {0x00839944, uint32_t(minutes), uint32_t(secs), uint32_t(tenths)});  // "%i:%02i.%i"
-}
-
 // HUD element types: 1 label, 2 value, 4-7 timers are text; 3 a material, 8 and 9 clocks have a size
 bool HudElemIsText(int32_t type) { return type == 1 || type == 2 || (type >= 4 && type <= 7); }
 bool HudElemIsSized(int32_t type) { return type == 3 || type == 8 || type == 9; }
@@ -1666,16 +1641,6 @@ DECOMP_FUNC(00275D00) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002778E0) {
-    ctx.eax = decomp::HudElem_FormatTimer(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00277850) {
-    ctx.eax = decomp::HudElem_FormatTenthsTimer(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the element in eax, its layout in esi; the size in xmm0
 DECOMP_FUNC(00279750) {
     ctx.xmm[0].f[0] = decomp::HudElem_GetWidth(ctx.eax, ctx.esi);
@@ -1757,13 +1722,6 @@ uint32_t TailJump(uint32_t entry, uint32_t fn, std::initializer_list<RegArg> reg
     return r;
 }
 }  // namespace
-
-// "+scores" released: the scores (0x973a78) hidden, the time noted (0x973a7c)
-void CG_ScoresUp_f() {
-    if (title_global<uint32_t>(0x00973A78) == 0) return;
-    title_global<uint32_t>(0x00973A78) = 0;
-    title_global<uint32_t>(0x00973A7C) = title_global<uint32_t>(kTime);
-}
 
 // "+scores" pressed: the scores shown, with the time, when the cvar 0x835390 is 0 or 0x93fcd8's +0x20 is set
 void CG_ScoresDown_f() {
@@ -2065,34 +2023,6 @@ void CG_ClearState(uint32_t flag) {
     title_global<int32_t>(0x00972AF4) = -1;
     title_global<int32_t>(0x00972AEC) = -1;
     title_global<uint32_t>(0x00972C40) = 1;
-}
-
-// the save game: for each client (1..0x95f4d4, records of 0xc4 bytes from 0x9760ec) its byte at +4 and dword at +0,
-// then 0x972f00 (0x60 bytes) and 0x97300c (0x90 bytes), through the save writer (0x2a84e0: edx the interface
-// 0x95f50c; 0x14, data, size)
-void CG_WriteSaveState() {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    constexpr uint32_t kSaveWrite = 0x002A84E0;
-    title_global<uint32_t>(entry - 4) = ctx.edi;
-    StackDepth push_edi(4);
-    if (title_global<int32_t>(0x0095F4D4) >= 1) {
-        title_global<uint32_t>(entry - 8) = ctx.esi;
-        StackDepth push_esi(4);
-        uint32_t record = 0x009760EC;
-        for (uint32_t i = 1; int32_t(i) <= title_global<int32_t>(0x0095F4D4); i++, record += 0xC4) {
-            CallRegs(kSaveWrite, {{&X86Context::eax, record + 4}, {&X86Context::edx, title_global<uint32_t>(0x0095F50C)},
-                                  {&X86Context::esi, record}, {&X86Context::edi, i}},
-                     {0x14, record + 4, 1});
-            StackDepth first_arguments(12);  // both calls' arguments are popped together
-            CallRegs(kSaveWrite, {{&X86Context::edx, title_global<uint32_t>(0x0095F50C)}, {&X86Context::esi, record},
-                                  {&X86Context::edi, i}},
-                     {0x14, record, 4});
-        }
-    }
-    CallReg(&X86Context::edx, title_global<uint32_t>(0x0095F50C), kSaveWrite, {0x14, 0x00972F00, 0x60});
-    StackDepth first_arguments(12);
-    CallReg(&X86Context::edx, title_global<uint32_t>(0x0095F50C), kSaveWrite, {0x14, 0x0097300C, 0x90});
 }
 
 // the save game copied to hunk memory (0x42c20: size, name, file, line): for each client whether its entity (+0x40
@@ -2513,24 +2443,6 @@ uint32_t CG_FadeColor(uint32_t start, uint32_t total) {
     return kFadeColor;
 }
 
-// CG_DrawWhiteStringFont5 / 4 (eax and three stack words: x, y, alpha): white text (colour 1, 1, 1, alpha in the
-// frame) at scale 1/3 (0x3eaaaaab), y moved by 0x83ebb8 - 0x83eba8, font 5 (size 8, style 0) or 4 (size 16, style 3)
-uint32_t CG_DrawWhiteString(uint32_t text, uint32_t x, float y, uint32_t alpha, uint32_t font, uint32_t size,
-                            uint32_t style) {
-    X86Context& ctx = *t_ctx;
-    StackDepth frame(0x10);
-    const uint32_t color = ctx.esp;
-    const float one = g(0x0083EB20);
-    at<float>(color, 0) = one;
-    at<float>(color, 4) = one;
-    at<float>(color, 8) = one;
-    at<uint32_t>(color, 0xC) = alpha;
-    const float moved = y + g(0x0083EBB8);
-    const float top = moved - g(0x0083EBA8);
-    SetXmm(0, top);
-    return Call(title_global<uint32_t>(kDrawText), {x, Bits(top), font, 0x3EAAAAAB, color, text, size, 0, style});
-}
-
 // CG_UpdateWhiteFlashColor (and its copy): while a flash (0x973a78 on, started at 0x973a7c) is in its first 100 ms,
 // the white fade colour 0x98ad68 with the alpha falling over them. eax as the game leaves it
 void CG_UpdateWhiteFlashColor() {
@@ -2703,57 +2615,6 @@ uint32_t CG_DrawProgressBar(uint32_t args) {
     SetXmmFull(0, near_inset);
     SetXmmFull(1, bar_x);
     return CallEax(0x00277BD0, L + 0x10, {Bits(bar_x), Bits(bar_y), Bits(bar_w), Bits(bar_h)});
-}
-
-// CG_DrawTextScaled (eax: style 3 when set; ecx: the colour, or white in the frame; edx: 0 to scale to the screen;
-// xmm1: the size; the stack: x, y, text, max chars, font... as the renderer's text draw takes them): y moved down by
-// size x 0x83ebc0, scale size x 0x83ebbc; unscaled (edx 0) x, y, the fourth word and the scale divided by the screen
-// scale (0x9758b8, 0x9758bc) in place. The adjusted words are written back over the caller's arguments, as the game
-// does
-uint32_t CG_DrawTextScaled(uint32_t style, uint32_t color, uint32_t keep_scale) {
-    X86Context& ctx = *t_ctx;
-    StackDepth frame(0x14);
-    const uint32_t L = ctx.esp;
-    const uint32_t A = L + 0x18;  // the stack arguments
-    const X86Xmm size = ctx.xmm[1];
-    const float one = g(0x0083EB20);
-    X86Xmm x2 = size, x1 = size, x3;
-    const float drop = std::bit_cast<float>(size.u[0]) * g(0x0083EBC0);
-    const float scale = std::bit_cast<float>(size.u[0]) * g(0x0083EBBC);
-    const float y = drop + at<float>(A, 4);
-    x2.u[0] = Bits(y);
-    x1.u[0] = Bits(scale);
-    x3 = x1;
-    at<float>(L, 4) = one;
-    at<float>(L, 8) = one;
-    at<float>(L, 0xC) = one;
-    at<float>(L, 0x10) = one;
-    at<float>(A, 4) = y;
-    at<float>(L, 0) = scale;
-    SetXmmFull(0, one);
-    if (keep_scale == 0) {
-        const float inv_x = one / g(0x009758B8);
-        const float inv_y = one / g(0x009758BC);
-        const float new_x = inv_x * at<float>(A, 0);
-        const float new_w = inv_x * at<float>(A, 0xC);
-        at<float>(A, 0) = new_x;
-        const float new_y = inv_y * y;
-        const float new_scale = inv_y * scale;
-        at<float>(A, 4) = new_y;
-        at<float>(A, 0xC) = new_w;
-        at<float>(L, 0) = new_scale;
-        SetXmmFull(0, new_scale);
-        SetXmmFull(1, new_w);
-        SetXmmFull(4, new_y);
-    } else {
-        ctx.xmm[1] = x1;
-    }
-    ctx.xmm[2] = x2;
-    ctx.xmm[3] = x3;
-    if (color == 0) color = L + 4;
-    return Call(title_global<uint32_t>(kDrawText),
-                {at<uint32_t>(A, 0), at<uint32_t>(A, 4), 5, at<uint32_t>(L, 0), color, at<uint32_t>(A, 8),
-                 at<uint32_t>(A, 0xC), at<uint32_t>(A, 0x10), style != 0 ? 3u : 0u});
 }
 
 // CG_ShellShock_f ([name] duration): with a name (3 words, 0x92df98) its parameters loaded first (CG_ShellShock_
@@ -2992,11 +2853,6 @@ uint32_t CG_DrawStatusLabel() {
 }  // namespace
 }  // namespace
 
-DECOMP_FUNC(002766A0) {
-    decomp::CG_ScoresUp_f();
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(0027AF70) {
     decomp::CG_ScoresDown_f();
     decomp::ReturnCdecl(ctx);
@@ -3093,11 +2949,6 @@ DECOMP_FUNC(0027CAD0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00276B10) {
-    decomp::CG_WriteSaveState();
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(00278CB0) {
     decomp::CG_CopySaveState();
     decomp::ReturnCdecl(ctx);
@@ -3158,19 +3009,6 @@ DECOMP_FUNC(00275E50) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the text in eax; x, y, alpha; cdecl
-DECOMP_FUNC(00275F40) {
-    ctx.eax = decomp::CG_DrawWhiteString(ctx.eax, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1), decomp::Arg(ctx, 2), 5,
-                                         0x41000000, 0);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00275FF0) {
-    ctx.eax = decomp::CG_DrawWhiteString(ctx.eax, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1), decomp::Arg(ctx, 2), 4,
-                                         0x41800000, 3);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002764C0) {
     decomp::CG_UpdateWhiteFlashColor();
     decomp::ReturnCdecl(ctx);
@@ -3210,12 +3048,6 @@ DECOMP_FUNC(002780A0) {
 // x, y, w, h, fraction; cdecl
 DECOMP_FUNC(0027ABE0) {
     ctx.eax = decomp::CG_DrawProgressBar(ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
-// eax style, ecx colour, edx keep scale, xmm1 size, five stack words; cdecl
-DECOMP_FUNC(00276060) {
-    ctx.eax = decomp::CG_DrawTextScaled(ctx.eax, ctx.ecx, ctx.edx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -4258,17 +4090,6 @@ void CG_UpdateShellShockSound(uint32_t params, int32_t elapsed, int32_t duration
 void CG_OffsetThirdPersonView();
 }  // namespace
 
-// the cycle and speed on the stack, the cap in xmm1; the answer on the x87 stack
-DECOMP_FUNC(00276D50) {
-    x87_push(ctx, decomp::CG_BobCycleLateral(decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), ctx.xmm[1].f[0]));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00276D00) {
-    x87_push(ctx, decomp::CG_BobCycleVertical(decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), ctx.xmm[1].f[0]));
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(00278E50) {
     decomp::CG_StepOffset();
     decomp::ReturnCdecl(ctx);
@@ -4819,16 +4640,6 @@ uint32_t CG_GetHudElemText(int32_t index) {
         if (string != 0) text = string + 6;
     }
     return CallEax(kTranslateString, text, {0x00838CFC});
-}
-
-// every weapon in use (bg_lastWeaponIndex 0x95f4d4 of them, 0xc4 bytes each from 0x97606c, +0x84 set) must have its
-// view model's anim tree (+0): a Com_Error (ERR_DROP) otherwise
-void CG_SaveViewModelAnimTrees() {
-    const int32_t count = title_global<int32_t>(0x0095F4D4);
-    if (count < 1) return;
-    uint32_t model = 0x0097606C;
-    for (int32_t i = count; i != 0; i--, model += 0xC4)
-        if (at<uint8_t>(model, 0x84) && at<uint32_t>(model, 0) == 0) Call(kComError, {1, 0x008387F8});
 }
 
 // CG_DrawRotatedPic (xmm0: the angle in degrees): the rectangle x, y, w, h (640x480 units, scaled to the screen by
@@ -5470,11 +5281,6 @@ DECOMP_FUNC(0027CC80) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00276B90) {
-    decomp::CG_SaveViewModelAnimTrees();
-    decomp::ReturnCdecl(ctx);
-}
-
 // x, y, w, h and the material on the stack, the angle in xmm0; eax as the renderer's quad left it
 DECOMP_FUNC(0027CF40) {
     ctx.eax = decomp::CG_DrawRotatedPic(decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1), decomp::ArgF(ctx, 2),
@@ -5564,12 +5370,6 @@ DECOMP_FUNC(00298C50) {
     ctx.esp += 4 + 4;
 }
 
-// the weapon in esi; eax 1 when selected
-DECOMP_FUNC(002CDE20) {
-    ctx.eax = decomp::CG_SelectWeapon(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the anim tree in ecx; the answer in al
 DECOMP_FUNC(00276BD0) {
     ctx.eax = decomp::CG_ViewWeaponAnimsInactive(ctx.ecx, ctx.eax, ctx.ecx, ctx.edx, ctx.xmm[1]);
@@ -5596,14 +5396,6 @@ DECOMP_FUNC(00285DA0) {
 // the index in eax; kind and seconds on the stack
 DECOMP_FUNC(002FB500) {
     decomp::HudElem_SetTimerKind(ctx.eax, int32_t(decomp::Arg(ctx, 0)), decomp::ArgF(ctx, 1), ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the index in eax; kind, name, seconds, fade, width and height on the stack
-DECOMP_FUNC(00301D30) {
-    using decomp::Arg;
-    decomp::HudElem_SetShaderTimer(ctx.eax, int32_t(Arg(ctx, 0)), Arg(ctx, 1), decomp::ArgF(ctx, 2), decomp::ArgF(ctx, 3),
-                                   Arg(ctx, 4), Arg(ctx, 5));
     decomp::ReturnCdecl(ctx);
 }
 

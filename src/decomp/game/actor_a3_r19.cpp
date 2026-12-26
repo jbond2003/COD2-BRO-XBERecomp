@@ -93,7 +93,7 @@ loc_00216430:
     W32(c.esp + 0x14u, c.ebx);  // 0021645E mov [esp+0x14], ebx
     if (int16_t(ua) <= int16_t(ub)) goto loc_00216683;  // 00216462 jle 0x00216683
     W32(c.esp + 0x10u, c.ebx);  // 00216468 mov [esp+0x10], ebx
-    c.esp = c.esp;  // 0021646C lea esp, [esp]
+    // 0021646C lea esp, [esp] (filler)
 loc_00216470:
     c.edx = R32(c.ecx + 0x64u);  // 00216470 mov edx, [ecx+0x64]
     c.eax = R32(c.esp + 0x10u);  // 00216473 mov eax, [esp+0x10]
@@ -352,7 +352,7 @@ void Actor_BuildAimTrace2(X86Context& c) {
     W32(c.edx + 0x70u, c.ecx);  // 002167FE mov [edx+0x70], ecx
     W32(c.edx + 0x78u, c.xmm[0].u[0]);  // 00216801 movss [edx+0x78], xmm0
     W32(c.esp + 0x80u, c.eax);  // 00216806 mov [esp+0x80], eax
-    c.ecx = c.ecx;  // 0021680D lea ecx, [ecx]
+    // 0021680D lea ecx, [ecx] (filler)
 loc_00216810:
     c.ecx = R32(c.esp + 0xB4u);  // 00216810 mov ecx, [esp+0xB4]
     ua = c.eax; ub = R32(c.ecx);
@@ -583,19 +583,25 @@ void Actor_ThinkCombatState(X86Context& c) {
     Push(c, c.edi);  // 0021EE2E push edi
     c.edi = R32(c.ebp + 0x4u);  // 0021EE2F mov edi, [ebp+0x04]
     CallAt(c, 0x002009C0, 0x0021EE37);  // 0021EE32 call 0x002009C0
-    if (int16_t(uint32_t(R16(c.ebp + 0x740u))) > int16_t(0x0u)) return Jump(c, 0x0021EE6C);  // 0021EE3F jnle 0x0021EE6C
+    if (int16_t(uint32_t(R16(c.ebp + 0x740u))) > int16_t(0x0u)) goto loc_0021EE6C;  // 0021EE3F jnle 0x0021EE6C
     SetLow8(c.ebx, uint32_t(R8(c.ebp + 0x7DEu)));  // 0021EE41 mov bl, byte ptr [ebp+0x7DE]
     if ((c.ebx & 0xFF) == 0) {  // 0021EE49 jnz 0x0021EE5C
         c.eax = 0u;  // 0021EE4B xor eax, eax
         c.ecx = c.ebp;  // 0021EE4D mov ecx, ebp
         CallAt(c, 0x00203050, 0x0021EE54);  // 0021EE4F call 0x00203050
-        if (c.eax == 0) return Jump(c, 0x0021EE6C);  // 0021EE56 jz 0x0021EE6C
+        if (c.eax == 0) goto loc_0021EE6C;  // 0021EE56 jz 0x0021EE6C
         if ((c.ebx & 0xFF) == 0) goto loc_0021EE7C;  // 0021EE5A jz 0x0021EE7C
     }
     c.eax = 0x1u;  // 0021EE5C mov eax, 0x01
     c.ecx = c.ebp;  // 0021EE61 mov ecx, ebp
     CallAt(c, 0x00203050, 0x0021EE68);  // 0021EE63 call 0x00203050
-    if (c.eax == 0) return Jump(c, 0x0021EE6C);  // 0021EE6A jnz 0x0021EE7C (falls through into 0x21EE6C, a separate entry)
+    if (c.eax != 0) goto loc_0021EE7C;  // 0021EE6A jnz 0x0021EE7C
+loc_0021EE6C:
+    Push(c, 0x1u);  // 0021EE6C push 0x01
+    Push(c, 0x1u);  // 0021EE6E push 0x01
+    Push(c, 0x41C80000u);  // 0021EE70 push 0x41C80000
+    c.eax = c.ebp;  // 0021EE75 mov eax, ebp
+    CallAt(c, 0x0021A180, 0x0021EE7C);  // 0021EE77 call 0x0021A180
 loc_0021EE7C:
     c.edi = 0u;  // 0021EE7C xor edi, edi
     if (int16_t(uint32_t(R16(c.ebp + 0x740u))) <= int16_t((c.edi & 0xFFFF))) goto loc_0021EF4C;  // 0021EE85 jle 0x0021EF4C

@@ -1345,16 +1345,6 @@ DECOMP_FUNC(00011AC0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(0030FB60) {
-    ctx.eax = decomp::UITextBase_SetAlign(ctx.ecx, decomp::Arg(ctx, 0), 0xC0, 0x40, 0x80);
-    ctx.esp += 4 + 4;
-}
-
-DECOMP_FUNC(0030FBA0) {
-    ctx.eax = decomp::UITextBase_SetAlign(ctx.ecx, decomp::Arg(ctx, 0), 0x30, 0x10, 0x20);
-    ctx.esp += 4 + 4;
-}
-
 // ecx the element, the alignment (a short) on the stack (ret 4)
 DECOMP_FUNC(0030FC20) {
     ctx.eax = decomp::UIElement_SetAlign(ctx.ecx, uint16_t(decomp::Arg(ctx, 0)), ctx.eax);
@@ -1379,42 +1369,6 @@ DECOMP_FUNC(0032BA80) {
 DECOMP_FUNC(00310110) {
     ctx.eax = decomp::UIPicture_SetRect(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3));
     ctx.esp += 4 + 0x10;
-}
-
-// the quad in eax, dx and dy on the stack (ret 8)
-DECOMP_FUNC(00310400) {
-    ctx.eax = decomp::UIQuad_Translate(ctx.eax, decomp::ArgF(ctx, 0), decomp::ArgF(ctx, 1));
-    ctx.esp += 4 + 8;
-}
-
-// the quad in eax: its vertices back at its own corner positions (+0)
-DECOMP_FUNC(00310450) {
-    ctx.eax = decomp::UIQuad_SetFromVectors(ctx.eax, ctx.eax, decomp::kSetQuadVertexPos);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the quad in eax, the corner positions in ecx
-DECOMP_FUNC(00310480) {
-    ctx.eax = decomp::UIQuad_SetFromVectors(ctx.eax, ctx.ecx, decomp::kSetQuadVertexPos);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the xs in eax, the quad and the ys on the stack (ret 8)
-DECOMP_FUNC(003104B0) {
-    ctx.eax = decomp::UIQuad_SetFromArrays(decomp::Arg(ctx, 0), ctx.eax, decomp::Arg(ctx, 1), decomp::kSetQuadVertexPos);
-    ctx.esp += 4 + 8;
-}
-
-// the quad in eax, the corner uvs in ecx
-DECOMP_FUNC(003104F0) {
-    ctx.eax = decomp::UIQuad_SetFromVectors(ctx.eax, ctx.ecx, decomp::kSetQuadVertexUV);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the us in eax, the vs in ecx, the quad on the stack (ret 4)
-DECOMP_FUNC(00310520) {
-    ctx.eax = decomp::UIQuad_SetFromArrays(decomp::Arg(ctx, 0), ctx.eax, ctx.ecx, decomp::kSetQuadVertexUV);
-    ctx.esp += 4 + 4;
 }
 
 // ecx the quad, eax the vertex, the color on the stack (ret 4)
@@ -1770,12 +1724,6 @@ uint32_t UIText_SetTransform(uint32_t text, uint32_t m, float alpha) {
 }
 }  // namespace
 }  // namespace
-
-// thiscall: the text in ecx, the delta on the stack (ret 4)
-DECOMP_FUNC(0030F730) {
-    ctx.eax = decomp::UIText_ScrollBy(ctx.ecx, decomp::ArgF(ctx, 0), ctx.eax);
-    ctx.esp += 4 + 4;
-}
 
 // thiscall: the text in ecx; x, y and the string (by value) on the stack (ret 0xc)
 DECOMP_FUNC(0030FA60) {

@@ -577,7 +577,12 @@ loc_00323095:
     c.xmm[0] = X86Xmm{};  // 00323137 xorps xmm0, xmm0
     W32(c.edi + 0x44u, 0xFFFFFFFFu);  // 0032313A mov dword ptr [edi+0x44], 0xFFFFFFFF
     W32(c.edi + 0x54u, c.xmm[0].u[0]);  // 00323141 movss [edi+0x54], xmm0
-    return Jump(c, 0x00323146);  // 00323141 runs on into 00323146
+    c.edi = Pop(c);  // 00323146 pop edi
+    c.esi = Pop(c);  // 00323147 pop esi
+    c.ebp = Pop(c);  // 00323148 pop ebp
+    c.ebx = Pop(c);  // 00323149 pop ebx
+    c.esp = c.esp + 0x88u;  // 0032314A add esp, 0x88
+    return Ret(c, 0x4);  // 00323150 ret 0x04
 }
 
 }  // namespace

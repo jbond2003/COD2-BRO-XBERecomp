@@ -3982,12 +3982,6 @@ DECOMP_FUNC(002B4CB0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the player state in eax, the yaw in xmm0, the trace argument on the stack
-DECOMP_FUNC(002E2E40) {
-    ctx.eax = decomp::PM_CheckProneTurn(ctx.eax, ctx.xmm[0].f[0], decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the pmove in esi, PmoveSingle's argument on the stack; edi kept on the stack as the game does, so that PmoveSingle
 // runs at the game's stack depth (code below it keeps pointers into its frame)
 DECOMP_FUNC(002F1C80) {
@@ -4015,11 +4009,6 @@ DECOMP_FUNC(002C2B40) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002CDFF0) {
-    decomp::PM_ReduceWalkSpeed();
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002EBAF0) {
     decomp::PM_FoliageSounds();
     decomp::ReturnCdecl(ctx);
@@ -4037,11 +4026,6 @@ DECOMP_FUNC(002C25E0) {
 
 DECOMP_FUNC(002C28F0) {
     ctx.eax = decomp::PM_UpdateWeaponRechamber(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002EE940) {
-    decomp::PM_BeginWeaponReload();
     decomp::ReturnCdecl(ctx);
 }
 

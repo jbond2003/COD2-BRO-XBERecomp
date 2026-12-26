@@ -2414,38 +2414,8 @@ private:
 };
 }  // namespace
 
-// the entity's script object (0x0011db20 of its first word), or the empty key table 0x00922e94 when it has none
-uint32_t Scr_GetEntObjectOrEmpty(uint32_t entity) {
-    const uint32_t object = Call(0x0011DB20, {at<uint32_t>(entity, 0)});
-    return object != 0 ? object : 0x00922E94;
-}
-
 // a spawn function that frees the entity (G_FreeEntity, 0x002be420)
 uint32_t SP_FreeEntity(uint32_t ent) { return Call(0x002BE420, {ent, 0}); }
-
-// kills the entity through its die callback (+0x344, table 0x008da88c): health + 1 damage from the world entity, at
-// its origin (+0x140), direction {0, 0, 1}, its health then -1; the direction in the game's frame
-void G_KillEntityOutright(uint32_t ent) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t die = at<uint32_t>(ent, 0x344);
-    if (die == 0) return;
-    Frame frame(0x0C);
-    const uint32_t dir = frame.base();
-    Pushed esi(ctx.esi);
-    Pushed edi(ctx.edi);
-    const uint32_t health = at<uint32_t>(ent, 0x350);
-    const uint32_t damage = health + 1;
-    at<uint32_t>(ent, 0x350) = health - damage;
-    const uint32_t world = at<uint32_t>(title_global<uint32_t>(0x0095F534), 4);
-    title_global<float>(dir) = 0.0f;
-    title_global<float>(dir + 4) = 0.0f;
-    title_global<float>(dir + 8) = g(0x0083EB20);
-    SetXmm(0, title_global<uint32_t>(0x0083EB20));
-    CallRegs(title_global<uint32_t>(0x008DA88C + die * 4),
-             {{&X86Context::eax, world}, {&X86Context::ecx, ent}, {&X86Context::edx, damage}, {&X86Context::esi, die},
-              {&X86Context::edi, ent + 0x140}},
-             {ent, world, world, damage, 0, 0, ent + 0x140, dir, 0});
-}
 
 // records the trigger pair (self, other: their numbers +0x224 and +0xc4 words) for this frame, once; with 256 pairs
 // already, notifies the self entity "trigger" (0x0097a818) with other at once (G_NotifyWithEntity, edi self)
@@ -2607,12 +2577,6 @@ uint32_t G_GetEntityMatrix(uint32_t ent, uint32_t out) {
 }
 }  // namespace
 
-// the entity in ecx; the object in eax
-DECOMP_FUNC(0011C170) {
-    ctx.eax = decomp::Scr_GetEntObjectOrEmpty(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // SP_corona, SP_misc_model, SP_light and SP_info_null: the entity on the stack, freed
 DECOMP_FUNC(0024FDD0) {
     ctx.eax = decomp::SP_FreeEntity(decomp::Arg(ctx, 0));
@@ -2631,12 +2595,6 @@ DECOMP_FUNC(0024FDF0) {
 
 DECOMP_FUNC(0024FE00) {
     ctx.eax = decomp::SP_FreeEntity(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the entity in ecx
-DECOMP_FUNC(00225B30) {
-    decomp::G_KillEntityOutright(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2661,12 +2619,6 @@ DECOMP_FUNC(002B7780) {
 // the name in esi; the module in eax
 DECOMP_FUNC(002F54C0) {
     ctx.eax = decomp::G_FindLevelScriptModule(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the angles in esi, the move direction in edi
-DECOMP_FUNC(002D70A0) {
-    decomp::G_SetMovedir(ctx.esi, ctx.edi);
     decomp::ReturnCdecl(ctx);
 }
 

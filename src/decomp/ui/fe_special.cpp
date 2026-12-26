@@ -147,13 +147,7 @@ uint32_t CallPanelDraw(uint32_t panel) {
 }
 }  // namespace
 uint32_t DrawMovieFrame(uint32_t eax);
-uint32_t LiveMenu_Draw(uint32_t menu, uint32_t eax);
 }  // namespace
-
-DECOMP_FUNC(00222750) {
-    ctx.eax = decomp::LiveMenu_Draw(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from fe_input.cpp ----
 // The front end's menus answering the pad: up, down, left, right, A and back on the bonus, special, gameplay,
@@ -438,21 +432,6 @@ DECOMP_FUNC(000125B0) {
 
 DECOMP_FUNC(00012EA0) {
     ctx.eax = decomp::DifficultyMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00013460) {
-    ctx.eax = decomp::ChapterMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(000134E0) {
-    ctx.eax = decomp::SpecialMaterialsMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00013580) {
-    ctx.eax = decomp::SpecialConceptMenu_Dtor(ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 

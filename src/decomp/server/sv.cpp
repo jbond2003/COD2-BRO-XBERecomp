@@ -2091,18 +2091,6 @@ DECOMP_FUNC(002CF830) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the time on the stack
-DECOMP_FUNC(002F2E40) {
-    ctx.eax = decomp::SV_RunGameFrame(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the argument in ecx
-DECOMP_FUNC(002A86E0) {
-    ctx.eax = decomp::SV_GameRestartFrame(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002AF5E0) {
     ctx.eax = decomp::SV_ShutdownGameProgs(ctx.eax);
     decomp::ReturnCdecl(ctx);
@@ -3867,12 +3855,6 @@ DECOMP_FUNC(00299F00) {
 DECOMP_FUNC(002E8270) {
     ctx.eax = decomp::SV_ClipToEntity(ctx.esi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
                                       ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the entity's record in eax, the clip in edi; the answer in eax
-DECOMP_FUNC(002E7770) {
-    ctx.eax = decomp::SV_SightClipToEntity(ctx.eax, ctx.edi, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
 

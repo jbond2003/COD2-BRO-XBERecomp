@@ -1301,12 +1301,6 @@ void CG_DamageFeedback(uint32_t yaw, uint32_t pitch, uint32_t entry_esp) {
 }
 }  // namespace
 
-// the record in edx; the answer in eax
-DECOMP_FUNC(0001C210) {
-    ctx.eax = decomp::RefEntity_Clear(ctx.edx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the cent in esi; the answer in eax
 DECOMP_FUNC(002BE200) {
     ctx.eax = decomp::CG_GetEntityRefEntity(ctx.esi);

@@ -779,22 +779,9 @@ uint32_t FrontEndMenu_Dtor(uint32_t menu, uint32_t vtable, uint32_t panel_offset
 // panel +0x3C, child +0x40
 uint32_t ProfileMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x00828ED0, 0x3C, false, {{0x40, false}}); }
 
-// panel +0x3C, child +0x40
-uint32_t AutosaveMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0082A130, 0x3C, false, {{0x40, false}}); }
-
 // panel +0x38, child +0x3C
 uint32_t CreateProfileMenu_Dtor(uint32_t menu) { return FrontEndMenu_Dtor(menu, 0x0082A068, 0x38, false, {{0x3C, false}}); }
 }  // namespace
-
-DECOMP_FUNC(00013290) {
-    ctx.eax = decomp::ProfileMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(000133D0) {
-    ctx.eax = decomp::AutosaveMenu_Dtor(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
 
 DECOMP_FUNC(00330980) {
     ctx.eax = decomp::CreateProfileMenu_Dtor(ctx.eax);
@@ -804,22 +791,6 @@ DECOMP_FUNC(00330980) {
 DECOMP_FUNC(00013310) {
     const uint32_t menu = ctx.ecx;
     decomp::ProfileMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
-}
-
-DECOMP_FUNC(00013440) {
-    const uint32_t menu = ctx.ecx;
-    decomp::AutosaveMenu_Dtor(menu);
-    if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
-    ctx.eax = menu;
-    ctx.esp += 4 + 4;
-}
-
-DECOMP_FUNC(00013820) {
-    const uint32_t menu = ctx.ecx;
-    decomp::CreateProfileMenu_Dtor(menu);
     if (decomp::Arg(ctx, 0) & 1) decomp::Call(0x000428D0, {menu});
     ctx.eax = menu;
     ctx.esp += 4 + 4;

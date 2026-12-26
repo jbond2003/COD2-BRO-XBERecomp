@@ -536,18 +536,6 @@ float Clamp01(float x) {
     return x;
 }
 
-// a cvar's seconds as milliseconds, rounded
-int32_t Ms(uint32_t value) {
-    const float ms = g(value) * g(0x0083EB9C);
-    return sse_cvtt(ms + g(0x0083EB24));
-}
-
-// the same, at least 1 ms
-int32_t MsAtLeast1(uint32_t value) {
-    const int32_t ms = Ms(value);
-    return ms < 1 ? 1 : ms;
-}
-
 // AngleVectors of the view's angles (0x00972bf0): forward, right, up, 3 floats each from addr
 void ViewVectors(uint32_t addr) {
     CallRegs(kAngleVectors, {{&X86Context::edi, addr + 12}, {&X86Context::esi, addr + 24}}, {0x00972BF0, addr});
@@ -679,37 +667,6 @@ bool WeaponLagAxis(float& angle, float& velocity, float max, float dt, float pus
 
 void CG_ShellShockScreenParams(int32_t elapsed, uint32_t params, int32_t duration);
 void CG_OffsetThirdPersonView();
-
-// the shell shock parameters from the shellshock cvars (their values read straight from the cvars' value fields):
-// times in ms, the blends kept from 0 to 1, the sound alias name (14 characters at most)
-void CG_ReadShellShockCvars(uint32_t out) {
-    at<int32_t>(out, 0x0C) = MsAtLeast1(0x0094A580);
-    at<int32_t>(out, 0x10) = MsAtLeast1(0x0094AFA8);
-    at<int32_t>(out, 0x00) = MsAtLeast1(0x009480C0);
-    const float least = g(0x0083EB4C);
-    const float rate = g(0x0094A610);
-    at<float>(out, 0x04) = least / (least > rate ? least : rate);
-    at<float>(out, 0x08) = g(0x0094B6F8);
-    at<int32_t>(out, 0x14) = title_global<int32_t>(0x00949114) != 0;
-    at<int32_t>(out, 0x18) = MsAtLeast1(0x009484B0);
-    at<int32_t>(out, 0x1C) = MsAtLeast1(0x0094C680);
-    at<int32_t>(out, 0x60) = MsAtLeast1(0x0094B038);
-    at<int32_t>(out, 0x64) = Ms(0x0094AE80);
-    Call(0x001EED80, {out + 0x24, 0x0094C2D0, 0x0F});  // strncpy
-    at<uint8_t>(out, 0x33) = 0;
-    at<float>(out, 0x20) = Clamp01(g(0x00948D20));
-    at<int32_t>(out, 0x5C) = Ms(0x009498F0);
-    static constexpr uint32_t kBlends[][2] = {{0x34, 0x00948420}, {0x38, 0x0094B398}, {0x44, 0x00947BB0},
-                                              {0x48, 0x00947C40}, {0x40, 0x0094BED8}, {0x3C, 0x0094A850},
-                                              {0x4C, 0x0094A730}, {0x50, 0x0094B0C8}, {0x54, 0x00948270},
-                                              {0x58, 0x00948150}};
-    for (const auto& blend : kBlends) at<float>(out, blend[0]) = Clamp01(g(blend[1]));
-    at<int32_t>(out, 0x68) = title_global<int32_t>(0x0094C35C) != 0;
-    at<int32_t>(out, 0x6C) = MsAtLeast1(0x00948B70);
-    at<float>(out, 0x74) = g(0x0094B4B8);
-    at<float>(out, 0x78) = g(0x00947B20);
-    at<float>(out, 0x70) = g(0x0094C710);
-}
 
 // shell shock's view kick (0x00973a5c sideways, 0x00973a60 up): a smooth random wander through the kick table
 // (0x0082f4a0, 2 floats a step; Catmull-Rom between steps) at params +0x04 steps a ms and params +0x08 strength,
@@ -1252,17 +1209,6 @@ void CG_CalcGunMoveOffset(uint32_t out) {
     }
     ApproachGunOffset(0x00972AB4, target, 0x548, 0x54C, 0x0094A2A0);
     AddGunOffset(out, 0x00972AB4);
-}
-
-// CG_CalcGunMoveOffset on its own, kept at 0x00972a98 and added to origin
-void CG_AddGunMoveOffset(uint32_t origin) {
-    GuestArray<float, 3> offset({0.0f, 0.0f, 0.0f});
-    CG_CalcGunMoveOffset(offset.addr());
-    for (uint32_t i = 0; i < 3; i++) {
-        const float o = at<float>(offset.addr(), i * 4);
-        title_global<float>(0x00972A98 + i * 4) = o;
-        at<float>(origin, i * 4) = at<float>(origin, i * 4) + o;
-    }
 }
 
 // the gun kick's springs (angles 0x00972f94, velocities 0x00972f88) stepped in pieces of at most 5 ms of the frame:
@@ -2046,18 +1992,6 @@ DECOMP_FUNC(0027FE10) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the parameters' address in esi
-DECOMP_FUNC(002770F0) {
-    decomp::CG_ReadShellShockCvars(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the duration in eax, the parameters in edx, the time since the start in edi
-DECOMP_FUNC(00276F70) {
-    decomp::CG_ShellShockViewKick(int32_t(ctx.eax), ctx.edx, int32_t(ctx.edi));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the start in eax, the duration in esi, the parameters on the stack
 DECOMP_FUNC(0027E540) {
     decomp::CG_UpdateShellShock(int32_t(ctx.eax), int32_t(ctx.esi), decomp::Arg(ctx, 0));
@@ -2103,20 +2037,8 @@ DECOMP_FUNC(0027FC40) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the output in esi
-DECOMP_FUNC(00275040) {
-    decomp::CG_CalcGunRotOffset(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(00275380) {
     decomp::CG_CalcGunMoveOffset(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the origin in edi
-DECOMP_FUNC(00276A30) {
-    decomp::CG_AddGunMoveOffset(ctx.edi);
     decomp::ReturnCdecl(ctx);
 }
 
