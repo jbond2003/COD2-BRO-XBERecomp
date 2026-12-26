@@ -124,7 +124,7 @@
 | build_bl_tree (register for register) | 0005C510 | qcommon/zlib_a2_x1.cpp | autotest --strict: 4 of 4 directions, 45 cases, 0 bad |
 | _tr_stored_block (register for register) | 0005C580 | qcommon/zlib_a2_x1.cpp | autotest --strict: 2 of 2 directions, 44 cases, 0 bad |
 | _tr_align (register for register) | 0005C620 | qcommon/zlib_a2_x1.cpp | autotest --strict: 10 of 10 directions, 49 cases, 0 bad |
-| _tr_flush_block (register for register) | 0005C820 | qcommon/zlib_a2_x1.cpp | autotest --strict: 16 of 18 directions, 51 cases, 0 bad |
+| _tr_flush_block (register for register) | 0005C820 | qcommon/zlib_a2_x1.cpp | autotest --strict: 18 of 18 directions, 53 cases, 0 bad |
 | inflate_codes_new (register for register) | 0005CA10 | qcommon/zlib_a2_x1.cpp | autotest --strict: 2 of 2 directions, 44 cases, 0 bad |
 | inflate_codes_free (register for register) | 0005D170 | qcommon/zlib_a2_x1.cpp | autotest --strict: 0 of 0 directions, 41 cases, 0 bad |
 | inflate_trees_bits (register for register) | 0005D680 | qcommon/zlib_a2_x1.cpp | autotest --strict: 8 of 8 directions, 50 cases, 0 bad |
