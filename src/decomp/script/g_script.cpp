@@ -107762,7 +107762,6 @@ loc_0015FF78:
 
 }  // namespace
 }  // namespace
-DECOMP_FUNC(00120030) { decomp::BroScr_FlagWhilePlayerLooksAway(ctx); }
 DECOMP_FUNC(001205B0) { decomp::BroScr_KillWhenHealthLow(ctx); }
 DECOMP_FUNC(00120860) { decomp::BroScr_WaitFiveSeconds(ctx); }
 DECOMP_FUNC(00120E70) { decomp::BroScr_StartFxOnTrigger(ctx); }
@@ -107816,8 +107815,6 @@ DECOMP_FUNC(0013F820) { decomp::BroScr_WaitDamageDirection(ctx); }
 DECOMP_FUNC(00143B40) { decomp::BroScr_FlakWaitStartTrigger(ctx); }
 DECOMP_FUNC(00145080) { decomp::BroScr_VehicleInit_Sherman(ctx); }
 DECOMP_FUNC(00147CF0) { decomp::BroScr_VehicleRiderAttach(ctx); }
-DECOMP_FUNC(0014A910) { decomp::BroScr_PathPosDebugStub(ctx); }
-DECOMP_FUNC(0014A9C0) { decomp::BroScr_CurrentPathPosDebugStub(ctx); }
 DECOMP_FUNC(0014BAC0) { decomp::BroScr_FlakGunnerAnimSetup(ctx); }
 DECOMP_FUNC(0014BDF0) { decomp::BroScr_FlakGunnerFireAnim(ctx); }
 DECOMP_FUNC(0014CE80) { decomp::BroScr_DeleteArraysOnVehicleRemoved(ctx); }

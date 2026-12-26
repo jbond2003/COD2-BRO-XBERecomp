@@ -16526,5 +16526,4 @@ loc_0011FF60:
 }  // namespace
 }  // namespace
 DECOMP_FUNC(0011F240) { decomp::Scr_GetNodeArrayNoKey(ctx); }
-DECOMP_FUNC(0011FDF0) { decomp::Scr_NotifyLoop100ms(ctx); }
 DECOMP_FUNC(0011FEB0) { decomp::Scr_NotifyLoop60ms(ctx); }

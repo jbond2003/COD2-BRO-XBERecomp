@@ -8004,7 +8004,6 @@ DECOMP_FUNC(00136C80) { decomp::BroScr_FlakFindTargets(ctx); }
 DECOMP_FUNC(0013C810) { decomp::BroScr_FlakDeathTrigger(ctx); }
 DECOMP_FUNC(00143CB0) { decomp::BroScr_FlakCrewAnim(ctx); }
 DECOMP_FUNC(001441C0) { decomp::BroScr_FlakCrewAnims(ctx); }
-DECOMP_FUNC(00148760) { decomp::BroScr_FlakvierlingThink(ctx); }
 DECOMP_FUNC(00158420) { decomp::BroScr_FlakGunnerRespawnLoop(ctx); }
 DECOMP_FUNC(00159E40) { decomp::BroScr_FlakAutomatedThink(ctx); }
 DECOMP_FUNC(0015E7F0) { decomp::BroScr_SetupFlak88s(ctx); }

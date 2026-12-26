@@ -371,5 +371,4 @@ loc_00598F40:
 }  // namespace
 }  // namespace decomp::exact
 
-DECOMP_FUNC(00598E80) { decomp::exact::BroLvl_liberator_WaitLoop_598E80(ctx); }
 DECOMP_FUNC(00598F3A) { decomp::exact::BroLvl_libeator_Wait_RandomFloat_Flak_Hit(ctx); }

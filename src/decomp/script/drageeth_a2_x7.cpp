@@ -134,5 +134,4 @@ loc_007A3CEA:
 }  // namespace
 }  // namespace decomp::exact
 
-DECOMP_FUNC(007A3C30) { decomp::exact::BroLvl_drageeth_WaitLoop_7A3C30(ctx); }
 DECOMP_FUNC(007A3C8D) { decomp::exact::BroLvl_drageeth_RandomIntRange_DynArray_Resize(ctx); }

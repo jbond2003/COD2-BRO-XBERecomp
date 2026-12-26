@@ -4610,29 +4610,10 @@ DECOMP_FUNC(000244F0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the set in edx; the slot in eax
-DECOMP_FUNC(002A7F70) {
-    ctx.eax = decomp::CameraShake_AllocSlot(ctx.edx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the description in esi; the description in eax
 DECOMP_FUNC(000146A0) {
     ctx.eax = decomp::ShakeRumbleDesc_Init(ctx.esi);
     decomp::ReturnCdecl(ctx);
-}
-
-// the action in ecx; begin, end, the data, two unused and the time on the stack (ret 0x18)
-DECOMP_FUNC(000A1580) {
-    decomp::apsActionAngularDrag_Apply(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                       decomp::ArgF(ctx, 5));
-    ctx.esp += 4 + 0x18;
-}
-
-DECOMP_FUNC(000A1B60) {
-    decomp::apsActionPositionMove_Apply(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                        decomp::ArgF(ctx, 5));
-    ctx.esp += 4 + 0x18;
 }
 
 // the effect on the stack, the position in esi
@@ -4774,12 +4755,6 @@ DECOMP_FUNC(0023C300) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the system in ecx; the key in eax
-DECOMP_FUNC(00094FC0) {
-    ctx.eax = decomp::FxSystem_UpdateSortKey(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the pool in ecx, the owner on the stack (ret 4); the slot in eax
 DECOMP_FUNC(0009BA90) {
     ctx.eax = decomp::apsMemoryPool_Alloc(ctx.ecx, decomp::Arg(ctx, 0));
@@ -4806,18 +4781,6 @@ DECOMP_FUNC(000A1400) {
 DECOMP_FUNC(000A1850) {
     ctx.eax = decomp::apsActionSpawnOnDeath_Apply(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1),
                                                   decomp::Arg(ctx, 2), decomp::ArgF(ctx, 5));
-    ctx.esp += 4 + 0x18;
-}
-
-// begin, end, the data, two unused and the time on the stack (ret 0x18)
-DECOMP_FUNC(000A0970) {
-    ctx.eax = decomp::apsActionLife_Apply(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 0x18;
-}
-
-// the action in ecx; begin, end, the data, two unused and the time on the stack (ret 0x18)
-DECOMP_FUNC(000A10A0) {
-    decomp::apsActionRandomFadeInOut_Apply(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     ctx.esp += 4 + 0x18;
 }
 

@@ -2216,13 +2216,6 @@ DECOMP_FUNC(002C3120) {
     ctx.esp += 4 + 0x28;
 }
 
-// cdecl: the owner, the file, the offset, the callback
-DECOMP_FUNC(000C5B90) {
-    ctx.eax = decomp::SndBank_AddLoadRequest(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                             decomp::Arg(ctx, 3));
-    decomp::ReturnCdecl(ctx);
-}
-
 // cdecl: the value's low and high halves (three copies of the same code)
 DECOMP_FUNC(000C39A0) {
     ctx.eax = decomp::Snd_PopCount64(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
@@ -2252,12 +2245,6 @@ DECOMP_FUNC(002C8ED0) {
 // x in xmm0, y in xmm1; the angle in xmm0
 DECOMP_FUNC(000C8090) {
     decomp::Snd_ApproxAngle2D();
-    decomp::ReturnCdecl(ctx);
-}
-
-// cdecl: where the low and high figures go (each may be 0)
-DECOMP_FUNC(000C8180) {
-    ctx.eax = decomp::SndMem_Compact(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
 

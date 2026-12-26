@@ -9091,7 +9091,6 @@ DECOMP_FUNC(0031CD50) { decomp::FE_BonusWeaponLoadImage(ctx); }
 DECOMP_FUNC(0031D5B0) { decomp::FE_BonusCharacterLoadImage(ctx); }
 DECOMP_FUNC(0031D9D0) { decomp::FE_BonusMainLoadImage(ctx); }
 DECOMP_FUNC(00320510) { decomp::UIText_MoveLinesBy(ctx); }
-DECOMP_FUNC(003205C0) { decomp::UIText_SetScale(ctx); }
 DECOMP_FUNC(0032D800) { decomp::FE_SetDifficulty(ctx); }
 DECOMP_FUNC(00333060) { decomp::SpecialMaterialsMenu_PlayMovie(ctx); }
 DECOMP_FUNC(003348F0) { decomp::ProfileDlg_ShowDeleteWarning(ctx); }

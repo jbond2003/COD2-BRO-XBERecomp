@@ -387,5 +387,3 @@ loc_0042AD14:
 
 }  // namespace
 }  // namespace decomp::exact
-
-DECOMP_FUNC(0042A820) { decomp::exact::BroLvl_prologue_EndOn_DynArray_Reserve12_PROLOGUE_event2_ceiling_dust(ctx); }

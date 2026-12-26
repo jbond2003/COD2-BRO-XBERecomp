@@ -1074,11 +1074,6 @@ void DObj_DebugDrawAnimTrees(uint32_t obj, uint32_t entry_esp) {
 }
 }  // namespace
 
-DECOMP_FUNC(0001D0F0) {
-    decomp::DObj_SetLod(ctx.edi, ctx.esi, ctx.eax, ctx.ecx, ctx.edx);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(0023B1E0) {
     ctx.eax = decomp::XModel_GetBoneCount(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
@@ -1104,12 +1099,6 @@ DECOMP_FUNC(0023A560) {
 
 DECOMP_FUNC(00240F00) {
     ctx.eax = decomp::DObj_CalcBasePose(decomp::Arg(ctx, 0), ctx.esp + 4, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the level in eax, the object in edx
-DECOMP_FUNC(00029490) {
-    ctx.eax = decomp::DObj_SetMinLod(ctx.edx, ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
