@@ -592,3 +592,26 @@
 | LoadingScreen_Draw_0031E320 (register for register) | 0031E320 | ui/fe_menus_a2_x6.cpp | autotest --strict: 6 of 6 directions, 44 cases, 0 bad |
 | LoadingMenu_RestoreSelection (register for register) | 0031E380 | ui/fe_menus_a2_x6.cpp | autotest --strict: 12 of 12 directions, 52 cases, 0 bad |
 | Stream_LoadAtrb (register for register, hooked by src/game/mission_weapons.cpp) | 002AEB70 | qcommon/stream_a2_x6.cpp | autotest --strict: no branches, 41 cases, 0 bad |
+| NAL_Packed16EntropyFloat3_DecodeFrames (register for register) | 0007EBD0 | anim/nal_codec_a2_x8.cpp | autotest --strict: 6 of 6 directions, 46 cases, 0 bad |
+| NAL_Packed8EntropyFloat4_DecodeBlock (register for register) | 000804C0 | anim/nal_codec_a2_x8.cpp | autotest --strict: 6 of 6 directions, 46 cases, 0 bad |
+| CG_CheckEntityPreEvents (register for register) | 0028A9E0 | cgame/cg_ents_a2_x8.cpp | autotest --strict: 15 of 16 directions, 52 cases, 0 bad |
+| CL_GetServerCommand (register for register) | 002D59F0 | client/cl_a2_x7.cpp | autotest --strict: 4 of 8 directions, 44 cases, 0 bad |
+| CM_Mesh_IntersectRay (register for register) | 000ADF20 | collision/cm_a2_x8.cpp | autotest --strict: 19 of 20 directions, 53 cases, 0 bad |
+| LinearScale_000A1330 (register for register) | 000A1330 | effects/fx_a2_x5.cpp | autotest --strict: 4 of 4 directions, 45 cases, 0 bad |
+| apsActionUVFrame_Apply (register for register) | 000A16B0 | effects/fx_a2_x5.cpp | autotest --strict: 8 of 8 directions, 47 cases, 0 bad |
+| apsActionTrajectory_Apply (register for register) | 000A2AA0 | effects/fx_a2_x8.cpp | autotest --strict: 15 of 22 directions, 44 cases, 0 bad |
+| PM_SetMovementDir (register for register) | 002CE160 | game/bg_pmove_a2_x7.cpp | autotest --strict: 23 of 24 directions, 59 cases, 0 bad |
+| Stream_RelocateAnimTrees (register for register) | 002AEAB0 | qcommon/stream_a2_x6.cpp | autotest --strict: 1 of 8 directions, 42 cases, 0 bad |
+| BroLvl_liberator_WaitExactLoop_7649D0_BUCHHOLZ (register for register) | 007649D0 | script/buchholz_a2_x7.cpp | autotest --strict: 0 of 0 directions, 41 cases, 0 bad |
+| BroLvl_buchholz_WaitTillLoop_77A680 (register for register) | 0077A680 | script/buchholz_a2_x7.cpp | autotest --strict: 4 of 4 directions, 43 cases, 0 bad |
+| BroLvl_drageeth_WaitLoop_7A3C30 (register for register) | 007A3C30 | script/drageeth_a2_x7.cpp | autotest --strict: 3 of 4 directions, 42 cases, 0 bad |
+| BroLvl_drageeth_RandomIntRange_DynArray_Resize (register for register) | 007A3C8D | script/drageeth_a2_x7.cpp | autotest --strict: 4 of 4 directions, 42 cases, 0 bad |
+| BroLvl_gela_BroScr_AnimLoopAtNodeArrayCall_GELA_WaitLoop_5D0C80 (register for register) | 005D0C80 | script/gela_a2_x7.cpp | autotest --strict: 7 of 8 directions, 45 cases, 0 bad |
+| BroLvl_gela_BroScr_AnimLoopAtNodeArrayCall_GELA_WaitLoop_5D4F70 (register for register) | 005D4F70 | script/gela_a2_x7.cpp | autotest --strict: 7 of 8 directions, 44 cases, 0 bad |
+| BroLvl_liberator_WaitLoop_598E80 (register for register) | 00598E80 | script/libeator_a2_x7.cpp | autotest --strict: 14 of 18 directions, 45 cases, 0 bad |
+| BroLvl_libeator_Wait_RandomFloat_Flak_Hit (register for register) | 00598F3A | script/libeator_a2_x7.cpp | autotest --strict: 10 of 10 directions, 44 cases, 0 bad |
+| BroLvl_prologue_EndOn_DynArray_Reserve12_PROLOGUE_event2_ceiling_dust (register for register) | 0042A820 | script/prologue_a2_x6.cpp | autotest --strict: 30 of 34 directions, 47 cases, 0 bad |
+| BroLvl_tunisia_PlaySound_RandomFloatRange_mf_88_dust_kick (register for register) | 004DC625 | script/tunisia_a2_x6.cpp | autotest --strict: 4 of 4 directions, 43 cases, 0 bad |
+| Snd_SetVoiceVolumeScale (register for register) | 000C5390 | sound/snd_a2_x5.cpp | autotest --strict: 0 of 0 directions, 41 cases, 0 bad |
+| S_ClearVoiceAttenuation (register for register) | 000C53B0 | sound/snd_a2_x5.cpp | autotest --strict: 0 of 0 directions, 41 cases, 0 bad |
+| LoadMm (register for register) | 000D0330 | ui/movie_vid_a2_x9.cpp | autotest --strict: 4 of 4 directions, 46 cases, 0 bad |
