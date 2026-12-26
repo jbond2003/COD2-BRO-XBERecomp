@@ -1677,12 +1677,6 @@ void Weapon_MeleeTrace(uint32_t entry) {
 }
 }  // namespace
 
-// the attacker on the stack, the melee in eax
-DECOMP_FUNC(00265C10) {
-    decomp::Weapon_MeleeTrace(ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
 // ---- from g_mid_small4.cpp ----
 // Mid-sized actor, game entity, vehicle, weapon, path node and localisation functions with drafts complete in 0x200000-0x2F3FFF, decompiled from drafts of tools/decomp/draft.py.
 // Checked against the original with made-up cases (tools/decomp/tests/g_mid_small4.h) and in play.

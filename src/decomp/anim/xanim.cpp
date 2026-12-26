@@ -1638,12 +1638,6 @@ DECOMP_FUNC(00249AE0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the tree info, node
-DECOMP_FUNC(002AEE60) {
-    ctx.eax = decomp::AnimTree_HasActiveLeaf_r(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002AEFE0) {
     ctx.eax = decomp::AnimTree_SetTime_r(decomp::Arg(ctx, 0), ctx.eax);
     decomp::ReturnCdecl(ctx);
@@ -1724,11 +1718,6 @@ DECOMP_FUNC(002D7D40) {
 
 DECOMP_FUNC(002C48C0) {
     ctx.eax = decomp::AnimTree_FreeInactive_r(decomp::Arg(ctx, 0), ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002AF0A0) {
-    ctx.eax = decomp::AnimTree_GetAvgFrequency_r(decomp::Arg(ctx, 0), ctx.esp + 4);
     decomp::ReturnCdecl(ctx);
 }
 

@@ -7292,7 +7292,6 @@ DECOMP_FUNC(001C51A0) { decomp::BroScr_GrenadeThrowTriggers(ctx); }
 DECOMP_FUNC(001B7E70) { decomp::BroScr_InitActorAnimFields(ctx); }
 DECOMP_FUNC(001BC150) { decomp::BroScr_AddActorToHangarChain(ctx); }
 DECOMP_FUNC(001B84A0) { decomp::BroScr_TurnToEnemy(ctx); }
-DECOMP_FUNC(001D6A10) { decomp::Bro_cover_crouch__cover_crouch(ctx); }
 DECOMP_FUNC(001B99C0) { decomp::BroScr_TurnToEnemy_2(ctx); }
 DECOMP_FUNC(001CD420) { decomp::BroScr_ProneShootLoop(ctx); }
 DECOMP_FUNC(001CE710) { decomp::BroScr_ProneShootLoop_2(ctx); }

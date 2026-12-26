@@ -11247,7 +11247,6 @@ DECOMP_FUNC(001D2A80) { decomp::BroScr_CornerCrouchRun2AlertLeft(ctx); }
 DECOMP_FUNC(001B3990) { decomp::BroScr_HangarChainUpdateLoop(ctx); }
 DECOMP_FUNC(001D1960) { decomp::BroScr_CornerRun2AlertLeft(ctx); }
 DECOMP_FUNC(001CF8B0) { decomp::BroScr_CornerRun2AlertRight(ctx); }
-DECOMP_FUNC(001DC0C0) { decomp::Bro_cover_stand__cover_stand(ctx); }
 DECOMP_FUNC(001D10D0) { decomp::BroScr_CornerBCrouchRun2AlertRight(ctx); }
 DECOMP_FUNC(001DE080) { decomp::Bro_combat__RangedCombat(ctx); }
 DECOMP_FUNC(001A9BF0) { decomp::BroScr_Exploder(ctx); }

@@ -3369,23 +3369,12 @@ DECOMP_FUNC(000A07F0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the range in ecx, the count and the value on the stack (ret 8); one lane
-DECOMP_FUNC(000992E0) {
-    ctx.eax = decomp::FxRange_WithinN(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 1, 4);
-    ctx.esp += 4 + 8;
-}
-
 // the vector range in ecx, the count and the value on the stack (ret 8); three lanes
 DECOMP_FUNC(00099C90) {
     ctx.eax = decomp::FxRange_WithinN(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 3, 0xC);
     ctx.esp += 4 + 8;
 }
 
-// the constant in ecx, the count and the value on the stack (ret 8); one lane
-DECOMP_FUNC(00099560) {
-    ctx.eax = decomp::FxConst_WithinN(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), 1);
-    ctx.esp += 4 + 8;
-}
 
 // the constant vector in ecx, the count and the value on the stack (ret 8); three lanes
 DECOMP_FUNC(00099640) {

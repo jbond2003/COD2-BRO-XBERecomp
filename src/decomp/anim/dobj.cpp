@@ -880,11 +880,6 @@ void DObj_DebugDrawAnimTrees(uint32_t obj, uint32_t entry_esp) {
 }
 }  // namespace
 
-DECOMP_FUNC(0001D0F0) {
-    decomp::DObj_SetLod(ctx.edi, ctx.esi, ctx.eax, ctx.ecx, ctx.edx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the parts in edx, the name in ebx
 DECOMP_FUNC(000291D0) {
     ctx.eax = decomp::XModelParts_FindBoneByName(ctx.edx, ctx.ebx);
@@ -894,12 +889,6 @@ DECOMP_FUNC(000291D0) {
 // the object in ecx, the flags in edi
 DECOMP_FUNC(0023A560) {
     ctx.eax = decomp::DObj_AnyModelHasFlags(ctx.ecx, ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the level in eax, the object in edx
-DECOMP_FUNC(00029490) {
-    ctx.eax = decomp::DObj_SetMinLod(ctx.edx, ctx.eax);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -931,11 +920,6 @@ DECOMP_FUNC(002BE7C0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the object in eax
-DECOMP_FUNC(0023A440) {
-    ctx.eax = decomp::DObj_GetBoneIndex(ctx.eax, decomp::Arg(ctx, 0), ctx.esp + 4);
-    ctx.esp += 4 + 4;
-}
 
 // the source in eax, the destination in ecx
 DECOMP_FUNC(0029C790) {
@@ -2067,12 +2051,6 @@ done:
     SetXmm(ctx, 7, x7);
 }
 }  // namespace
-
-// cdecl (obj, start, end, priority, result, radius)
-DECOMP_FUNC(0023A590) {
-    decomp::DObj_TraceBoneBoxes(ctx);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from eng_small5.cpp ----
 // Small engine helpers (messages, parsing, keys, client, script, animation and text) in 0x2A0000-0x2F3FFF,

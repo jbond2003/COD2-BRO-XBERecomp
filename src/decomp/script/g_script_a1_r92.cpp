@@ -12339,9 +12339,6 @@ DECOMP_FUNC(0016E270) { decomp::BroScr_ReplaceRiderAtTag(ctx); }
 DECOMP_FUNC(0016E760) { decomp::BroScr_MortarThink(ctx); }
 DECOMP_FUNC(0016F040) { decomp::BroScr_StukaBombImpact(ctx); }
 DECOMP_FUNC(0016FC30) { decomp::BroScr_PlaneDropBomb(ctx); }
-DECOMP_FUNC(00170A90) { decomp::BroScr_MortarGroupShuffledLoop(ctx); }
-DECOMP_FUNC(00170FB0) { decomp::BroScr_MortarLoopNearPlayer(ctx); }
 DECOMP_FUNC(00171970) { decomp::BroScr_DroneDeathThink(ctx); }
-DECOMP_FUNC(00172A10) { decomp::BroScr_RandomMortarsAroundEnt(ctx); }
 DECOMP_FUNC(00173C50) { decomp::BroScr_PathMoverRun(ctx); }
 DECOMP_FUNC(00174810) { decomp::BroScr_SpawnEventDrones(ctx); }

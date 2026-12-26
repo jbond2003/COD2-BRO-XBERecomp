@@ -614,12 +614,6 @@ DECOMP_FUNC(0027C4F0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// out in edi; the entity's handle and the tag's name on the stack; 1 in eax
-DECOMP_FUNC(002860F0) {
-    ctx.eax = decomp::CG_GetEntityEyePosition(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the end in eax, the start in ecx; the weapon on the stack
 DECOMP_FUNC(0027A000) {
     decomp::CG_SpawnTracer(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0));

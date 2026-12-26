@@ -2420,9 +2420,6 @@ DECOMP_FUNC(002F6600) {
     decomp::ScrText_Read(ctx);
     decomp::ReturnCdecl(ctx);
 }
-DECOMP_FUNC(002F6670) {
-    decomp::ScrText_Write(ctx);
-}
 DECOMP_FUNC(002F8F50) {
     decomp::Scr_EntitySetActorTime(ctx);
     decomp::ReturnCdecl(ctx);
@@ -2433,10 +2430,6 @@ DECOMP_FUNC(002F9510) {
 }
 DECOMP_FUNC(002F9550) {
     decomp::Scr_EntityModelCall(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(003007B0) {
-    decomp::Scr_EntityAddNotify(ctx);
     decomp::ReturnCdecl(ctx);
 }
 DECOMP_FUNC(00302640) {
@@ -2453,10 +2446,6 @@ DECOMP_FUNC(002FF120) {
 }
 DECOMP_FUNC(002FF950) {
     decomp::Scr_SetCvar(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(003005A0) {
-    decomp::Scr_ClearObjective(ctx);
     decomp::ReturnCdecl(ctx);
 }
 DECOMP_FUNC(002FDFF0) {
@@ -3924,10 +3913,6 @@ DECOMP_FUNC(002FD3C0) {
     decomp::ScrString_GetFieldIndex(ctx);
     decomp::ReturnCdecl(ctx);
 }
-// the kind in eax, the name in edx
-DECOMP_FUNC(002FFA60) {
-    decomp::ScrWait_Construct3(ctx);
-}
 DECOMP_FUNC(002FDC40) {
     decomp::ScrThread_Create(ctx, true);
     decomp::ReturnCdecl(ctx);
@@ -3936,15 +3921,6 @@ DECOMP_FUNC(002FDD00) {
     decomp::ScrThread_Create(ctx, false);
     decomp::ReturnCdecl(ctx);
 }
-DECOMP_FUNC(003016F0) {
-    decomp::Scr_PlayAnimBlend(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-DECOMP_FUNC(00301910) {
-    decomp::Scr_PlayAnim(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // ---- from scr_small2.cpp ----
 // Small script functions, second batch: key tables, entity fields read by the script natives, script arrays, actor
 // alertness threads and script call records.
@@ -15943,5 +15919,4 @@ loc_0011FF60:
 }  // namespace
 }  // namespace
 DECOMP_FUNC(0011F240) { decomp::Scr_GetNodeArrayNoKey(ctx); }
-DECOMP_FUNC(0011FDF0) { decomp::Scr_NotifyLoop100ms(ctx); }
 DECOMP_FUNC(0011FEB0) { decomp::Scr_NotifyLoop60ms(ctx); }

@@ -3142,12 +3142,6 @@ DECOMP_FUNC(002BA1C0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the node in ecx, the sentient in eax
-DECOMP_FUNC(002BA360) {
-    ctx.eax = decomp::Sentient_ClaimNodeIndefinitely(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the path in edx, the origin in ecx
 DECOMP_FUNC(001FCEF0) {
     ctx.eax = decomp::Path_ShrinkLookahead(ctx.edx, ctx.ecx, ctx.eax);
@@ -3164,18 +3158,6 @@ DECOMP_FUNC(001FDE90) {
 DECOMP_FUNC(001FFBA0) {
     ctx.eax = decomp::Actor_RecordMoveHistoryBlended(ctx.eax, decomp::ArgF(ctx, 0));
     ctx.esp += 8;
-}
-
-// the actor in ebx
-DECOMP_FUNC(001FB8B0) {
-    ctx.eax = decomp::Actor_AdvanceMoveHistory(ctx.ebx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the path in eax (kept there), the origin in ebx
-DECOMP_FUNC(001FAC60) {
-    decomp::Path_AdvanceAlong(ctx.eax, ctx.ebx);
-    decomp::ReturnCdecl(ctx);
 }
 
 // the path in esi, the origin in ebx
@@ -3529,7 +3511,6 @@ int32_t Actor_LethalDamageExcess(uint32_t actor, int32_t damage) {
     at<uint32_t>(actor, 0xD0) = 1;
     return int32_t(uint32_t(damage) - uint32_t(health) + 1);
 }
-
 
 
 // Path_FindPath: the A* search from the start node to the goal node (*goal) over the path nodes' links, into the path.

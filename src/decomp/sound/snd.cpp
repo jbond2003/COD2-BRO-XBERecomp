@@ -1897,13 +1897,6 @@ DECOMP_FUNC(002C3120) {
     ctx.esp += 4 + 0x28;
 }
 
-// cdecl: the owner, the file, the offset, the callback
-DECOMP_FUNC(000C5B90) {
-    ctx.eax = decomp::SndBank_AddLoadRequest(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                             decomp::Arg(ctx, 3));
-    decomp::ReturnCdecl(ctx);
-}
-
 // cdecl: the value's low and high halves (three copies of the same code)
 DECOMP_FUNC(000C39A0) {
     ctx.eax = decomp::Snd_PopCount64(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
@@ -1930,12 +1923,6 @@ DECOMP_FUNC(000C8090) {
     decomp::ReturnCdecl(ctx);
 }
 
-// cdecl: where the low and high figures go (each may be 0)
-DECOMP_FUNC(000C8180) {
-    ctx.eax = decomp::SndMem_Compact(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
 // cdecl: the address
 DECOMP_FUNC(000C8380) {
     ctx.eax = decomp::SndMem_Free(decomp::Arg(ctx, 0));
@@ -1946,12 +1933,6 @@ DECOMP_FUNC(000C8380) {
 DECOMP_FUNC(000C5CA0) {
     ctx.eax = decomp::SndBank_Free(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
-}
-
-// the manager in eax; stdcall: the set's key (ret 4)
-DECOMP_FUNC(002BDBD0) {
-    ctx.eax = decomp::SndBankList_IsLoaded(ctx.eax, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
 }
 
 // the channels in eax; stdcall: the handle's address, the name, two more (ret 0x10)

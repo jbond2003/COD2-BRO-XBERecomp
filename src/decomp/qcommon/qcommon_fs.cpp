@@ -3763,13 +3763,6 @@ DECOMP_FUNC(00297840) {
     decomp::ReturnCdecl(ctx);
 }
 
-// Mat44_ToQuatTranslation: the matrix in eax, the translation out in edx (or 0), the quaternion on the stack (removed
-// by the function); the answer in eax
-DECOMP_FUNC(002AE350) {
-    ctx.eax = decomp::Mat44_ToQuatTranslation(ctx, ctx.eax, ctx.edx, ctx.esp + 4);
-    ctx.esp += 8;
-}
-
 // vectoangles: the vector in esi, the angles out in edi
 DECOMP_FUNC(002A0850) {
     decomp::VecToAngles(ctx, ctx.esi, ctx.edi);

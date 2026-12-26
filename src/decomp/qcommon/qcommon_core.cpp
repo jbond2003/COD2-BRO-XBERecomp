@@ -568,10 +568,6 @@ DECOMP_HOOKED_FUNC(000249A0) {
 DECOMP_FUNC(00028440) {
     decomp::PoolObject_DeletingDtor(ctx);
 }
-// the vector in edi
-DECOMP_FUNC(00028470) {
-    decomp::PtrVector_Resize(ctx);
-}
 // the vector in edx, the size in ecx
 DECOMP_FUNC(00028A50) {
     decomp::std_vector_Resize(ctx);
@@ -3379,12 +3375,6 @@ DECOMP_FUNC(00026050) {
 // the block in eax
 DECOMP_FUNC(000261D0) {
     decomp::BlockTail80_Clear(ctx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the value's address in edx, dest and the count on the stack
-DECOMP_FUNC(0001B810) {
-    ctx.eax = decomp::std_UninitializedFillN4_2(ctx, ctx.edx, ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
 

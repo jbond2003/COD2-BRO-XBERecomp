@@ -1455,12 +1455,6 @@ done:
 }
 }  // namespace
 
-// the player and the list on the stack
-DECOMP_FUNC(00264060) {
-    decomp::Player_GetUseList(ctx);
-    decomp::ReturnCdecl(ctx);
-}
-
 // ---- from g_utils.cpp ----
 // The server game's entity helpers: entity handles, setting an entity's origin and angles, trigger contents and the
 // triggers' use and think functions, finding entities in lists, the entity's events, the client list of 0x00960074,

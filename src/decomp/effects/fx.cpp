@@ -3957,12 +3957,6 @@ DECOMP_FUNC(00293410) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the component in ecx, out in eax
-DECOMP_FUNC(0029AF30) {
-    decomp::FxComponent_GetEntityOrigin(ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the count and the alignment on the stack; the table in eax
 DECOMP_FUNC(0009C210) {
     ctx.eax = decomp::apsMemoryPool_AllocSlots(int32_t(decomp::Arg(ctx, 0)), decomp::Arg(ctx, 1));
@@ -4005,24 +3999,6 @@ DECOMP_FUNC(000244F0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the set in edx; the slot in eax
-DECOMP_FUNC(002A7F70) {
-    ctx.eax = decomp::CameraShake_AllocSlot(ctx.edx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the action in ecx; begin, end, the data, two unused and the time on the stack (ret 0x18)
-DECOMP_FUNC(000A1580) {
-    decomp::apsActionAngularDrag_Apply(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                       decomp::ArgF(ctx, 5));
-    ctx.esp += 4 + 0x18;
-}
-
-DECOMP_FUNC(000A1B60) {
-    decomp::apsActionPositionMove_Apply(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                        decomp::ArgF(ctx, 5));
-    ctx.esp += 4 + 0x18;
-}
 
 // the rumble in edx, the id on the stack (ret 4), the scale in xmm0
 DECOMP_FUNC(00298BA0) {
@@ -4128,20 +4104,8 @@ DECOMP_FUNC(00097200) {
     ctx.esp += 4 + 0xC;
 }
 
-// the component in edx, out in eax
-DECOMP_FUNC(0029B0F0) {
-    ctx.eax = decomp::FxComponent_GetPosition(ctx.edx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(0023C300) {
     ctx.eax = decomp::FX_SortEffects();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the system in ecx; the key in eax
-DECOMP_FUNC(00094FC0) {
-    ctx.eax = decomp::FxSystem_UpdateSortKey(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -4165,18 +4129,6 @@ DECOMP_FUNC(000A1400) {
 DECOMP_FUNC(000A1850) {
     ctx.eax = decomp::apsActionSpawnOnDeath_Apply(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1),
                                                   decomp::Arg(ctx, 2), decomp::ArgF(ctx, 5));
-    ctx.esp += 4 + 0x18;
-}
-
-// begin, end, the data, two unused and the time on the stack (ret 0x18)
-DECOMP_FUNC(000A0970) {
-    ctx.eax = decomp::apsActionLife_Apply(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
-    ctx.esp += 4 + 0x18;
-}
-
-// the action in ecx; begin, end, the data, two unused and the time on the stack (ret 0x18)
-DECOMP_FUNC(000A10A0) {
-    decomp::apsActionRandomFadeInOut_Apply(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     ctx.esp += 4 + 0x18;
 }
 
@@ -5365,12 +5317,6 @@ DECOMP_FUNC(000A4AC0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the list on the stack
-DECOMP_FUNC(00298F50) {
-    ctx.eax = decomp::ParamChoiceList_PickRandom(decomp::Arg(ctx, 0), ctx.esp - 0x8C);
-    decomp::ReturnCdecl(ctx);
-}
-
 // ---- from fx_spawn.cpp ----
 // The particle system's effect spawning, decompiled: an effect made and placed (by a matrix or at a point), a
 // particle group set up with its buffer, the timed spawn action that starts an effect at each particle whose timer
@@ -5655,13 +5601,6 @@ DECOMP_FUNC(0029DF60) {
 DECOMP_FUNC(0029E1C0) {
     decomp::FX_CollectTriggers(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     ctx.esp += 4 + 0xC;
-}
-
-// ret 0x10
-DECOMP_FUNC(0029B680) {
-    ctx.eax = decomp::FX_LimitSoundComponents(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                                              int32_t(decomp::Arg(ctx, 3)));
-    ctx.esp += 4 + 0x10;
 }
 
 // ---- from g_loop_small4.cpp ----
@@ -7149,12 +7088,6 @@ uint32_t FX_SortEffects_r(int32_t lo, int32_t hi) {
 }
 }  // namespace
 
-// FX_SortEffects_r (lo, hi; cdecl): eax as the game leaves it
-DECOMP_FUNC(00238390) {
-    using decomp::Arg;
-    ctx.eax = decomp::FX_SortEffects_r(int32_t(Arg(ctx, 0)), int32_t(Arg(ctx, 1)));
-    decomp::ReturnCdecl(ctx);
-}
 namespace decomp {
 
 }  // namespace

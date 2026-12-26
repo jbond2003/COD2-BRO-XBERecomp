@@ -13514,6 +13514,4 @@ DECOMP_FUNC(001CBC70) { decomp::BroScr_CoverAttack(ctx); }
 DECOMP_FUNC(001D3980) { decomp::BroScr_FallbackThink(ctx); }
 DECOMP_FUNC(001CA420) { decomp::BroScr_ForceShootThread(ctx); }
 DECOMP_FUNC(001D8080) { decomp::BroScr_AnimScript_Death(ctx); }
-DECOMP_FUNC(001D99E0) { decomp::Bro_run__main(ctx); }
-DECOMP_FUNC(001DEAB0) { decomp::BroScr_MgTurretThink(ctx); }
 DECOMP_FUNC(001BC7C0) { decomp::BroScr_HangarChainAIThink(ctx); }
