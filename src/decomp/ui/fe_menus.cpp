@@ -859,18 +859,6 @@ uint32_t LoadingMenu_RestoreSelection(uint32_t menu) {
     return LoadMenu_RestoreSelection(menu, 0x0030DF00, 0x10C, kLoading, true, 0x00313610);
 }
 
-// the stored bests (0x8dce90..0x8dced0) copied into out in the game's order, an 18th 0; eax out
-uint32_t FE_GetStoredBests(uint32_t out) {
-    static constexpr uint32_t kFrom[17] = {0x008DCE90, 0x008DCE94, 0x008DCE98, 0x008DCE9C, 0x008DCEA0, 0x008DCEA4,
-                                           0x008DCEA8, 0x008DCEAC, 0x008DCEB0, 0x008DCEB4, 0x008DCEB8, 0x008DCEBC,
-                                           0x008DCEC8, 0x008DCEC4, 0x008DCEC0, 0x008DCECC, 0x008DCED0};
-    uint32_t v[18];
-    for (uint32_t k = 0; k < 17; k++) v[k] = title_global<uint32_t>(kFrom[k]);
-    v[17] = 0;
-    for (uint32_t k = 0; k < 18; k++) at<uint32_t>(out, k * 4) = v[k];
-    return out;
-}
-
 // the bonus characters' locks (+0x60, one byte each of seven): a character past the number seen (the bests' 17th
 // value, FE_GetStoredBests into the frame) that refuses selection (its +0x24) is locked. eax the last call's, else the
 // frame's address
@@ -960,10 +948,58 @@ DECOMP_FUNC(0031E380) {
 }
 
 // out in eax
-DECOMP_FUNC(00312D60) {
-    ctx.eax = decomp::FE_GetStoredBests(ctx.eax);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// the stored bests (0x8dce90..0x8dced0) copied into out in the game's order, an 18th 0; eax out
+static void FE_GetStoredBests(X86Context& c) {
+    c.esp = c.esp - 0x48u;  // 00312D60 sub esp, 0x48
+    Push(c, c.esi);  // 00312D63 push esi
+    Push(c, c.edi);  // 00312D64 push edi
+    c.ecx = R32(0x8DCE90u);  // 00312D65 mov ecx, [0x008DCE90]
+    c.edx = R32(0x8DCE94u);  // 00312D6B mov edx, [0x008DCE94]
+    W32(c.esp + 0x8u, c.ecx);  // 00312D71 mov [esp+0x08], ecx
+    c.ecx = R32(0x8DCE98u);  // 00312D75 mov ecx, [0x008DCE98]
+    W32(c.esp + 0x10u, c.ecx);  // 00312D7B mov [esp+0x10], ecx
+    c.ecx = R32(0x8DCEA0u);  // 00312D7F mov ecx, [0x008DCEA0]
+    W32(c.esp + 0xCu, c.edx);  // 00312D85 mov [esp+0x0C], edx
+    c.edx = R32(0x8DCE9Cu);  // 00312D89 mov edx, [0x008DCE9C]
+    W32(c.esp + 0x18u, c.ecx);  // 00312D8F mov [esp+0x18], ecx
+    c.ecx = R32(0x8DCEA8u);  // 00312D93 mov ecx, [0x008DCEA8]
+    W32(c.esp + 0x14u, c.edx);  // 00312D99 mov [esp+0x14], edx
+    c.edx = R32(0x8DCEA4u);  // 00312D9D mov edx, [0x008DCEA4]
+    W32(c.esp + 0x20u, c.ecx);  // 00312DA3 mov [esp+0x20], ecx
+    c.ecx = R32(0x8DCEB0u);  // 00312DA7 mov ecx, [0x008DCEB0]
+    W32(c.esp + 0x1Cu, c.edx);  // 00312DAD mov [esp+0x1C], edx
+    c.edx = R32(0x8DCEACu);  // 00312DB1 mov edx, [0x008DCEAC]
+    W32(c.esp + 0x28u, c.ecx);  // 00312DB7 mov [esp+0x28], ecx
+    c.ecx = R32(0x8DCEB8u);  // 00312DBB mov ecx, [0x008DCEB8]
+    W32(c.esp + 0x24u, c.edx);  // 00312DC1 mov [esp+0x24], edx
+    c.edx = R32(0x8DCEB4u);  // 00312DC5 mov edx, [0x008DCEB4]
+    W32(c.esp + 0x30u, c.ecx);  // 00312DCB mov [esp+0x30], ecx
+    c.ecx = R32(0x8DCEC0u);  // 00312DCF mov ecx, [0x008DCEC0]
+    W32(c.esp + 0x2Cu, c.edx);  // 00312DD5 mov [esp+0x2C], edx
+    c.edx = R32(0x8DCEBCu);  // 00312DD9 mov edx, [0x008DCEBC]
+    W32(c.esp + 0x40u, c.ecx);  // 00312DDF mov [esp+0x40], ecx
+    c.ecx = R32(0x8DCEC8u);  // 00312DE3 mov ecx, [0x008DCEC8]
+    W32(c.esp + 0x34u, c.edx);  // 00312DE9 mov [esp+0x34], edx
+    c.edx = R32(0x8DCEC4u);  // 00312DED mov edx, [0x008DCEC4]
+    W32(c.esp + 0x38u, c.ecx);  // 00312DF3 mov [esp+0x38], ecx
+    c.ecx = R32(0x8DCED0u);  // 00312DF7 mov ecx, [0x008DCED0]
+    W32(c.esp + 0x3Cu, c.edx);  // 00312DFD mov [esp+0x3C], edx
+    c.edx = R32(0x8DCECCu);  // 00312E01 mov edx, [0x008DCECC]
+    W32(c.esp + 0x48u, c.ecx);  // 00312E07 mov [esp+0x48], ecx
+    c.ecx = 0x12u;  // 00312E0B mov ecx, 0x12
+    c.esi = c.esp + 0x8u;  // 00312E10 lea esi, [esp+0x08]
+    c.edi = c.eax;  // 00312E14 mov edi, eax
+    W32(c.esp + 0x4Cu, 0x0u);  // 00312E16 mov dword ptr [esp+0x4C], 0x00
+    W32(c.esp + 0x44u, c.edx);  // 00312E1E mov [esp+0x44], edx
+    x86_rep_movs(c, kernel::g_base, 4);  // 00312E22 rep movsd
+    c.edi = Pop(c);  // 00312E24 pop edi
+    c.esi = Pop(c);  // 00312E25 pop esi
+    c.esp = c.esp + 0x48u;  // 00312E26 add esp, 0x48
+    return Ret(c);  // 00312E29 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00312D60) { decomp::exact::FE_GetStoredBests(ctx); }
 
 // the menu in edi
 DECOMP_FUNC(0031D6B0) {

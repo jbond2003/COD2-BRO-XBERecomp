@@ -615,407 +615,6 @@ loc_006D68B7:
     return Ret(c);  // 006D69D6 ret
 }
 
-// LevelScript_mons1_AnimHandles_mons1_worldanims (006D7A10): no calls: works on its arguments and the words they point to
-void LevelScript_mons1_AnimHandles_mons1_worldanims(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    if (c.ecx > 0x14E9BCDBu) goto loc_006D7ABF;  // 006D7A16 jnbe 0x006D7ABF
-    if (c.ecx == 0x14E9BCDBu) goto loc_006D7AA4;  // 006D7A1C jz 0x006D7AA4
-    c.ecx = c.ecx + 0xEB16432Cu;  // 006D7A22 add ecx, 0xEB16432C
-    if (c.ecx > 0x6u) goto loc_006D7B2D;  // 006D7A2B jnbe 0x006D7B2D
-    switch (R32(c.ecx * 4 + 0x6D7B4Cu)) {  // 006D7A31 jmp [ecx*4+0x6D7B4C]
-    case 0x6D7A89u: goto loc_006D7A89;
-    case 0x6D7B2Du: goto loc_006D7B2D;
-    case 0x6D7A38u: goto loc_006D7A38;
-    case 0x6D7A53u: goto loc_006D7A53;
-    case 0x6D7A6Eu: goto loc_006D7A6E;
-    default: return Jump(c, R32(c.ecx * 4 + 0x6D7B4Cu));
-    }
-loc_006D7A38:
-    if (c.eax != 0) {  // 006D7A3A jz 0x006D7A4A
-        c.ecx = R32(0x8CB744u);  // 006D7A3C mov ecx, [0x008CB744]
-        W32(c.eax, c.ecx);  // 006D7A42 mov [eax], ecx
-        c.eax = R32(0x8CB744u);  // 006D7A44 mov eax, [0x008CB744]
-        return Ret(c);  // 006D7A49 ret
-    }
-    W32(0x8CB744u, c.edx);  // 006D7A4A mov [0x008CB744], edx
-    c.eax = c.edx;  // 006D7A50 mov eax, edx
-    return Ret(c);  // 006D7A52 ret
-loc_006D7A53:
-    if (c.eax != 0) {  // 006D7A55 jz 0x006D7A65
-        c.edx = R32(0x8CB750u);  // 006D7A57 mov edx, [0x008CB750]
-        W32(c.eax, c.edx);  // 006D7A5D mov [eax], edx
-        c.eax = R32(0x8CB750u);  // 006D7A5F mov eax, [0x008CB750]
-        return Ret(c);  // 006D7A64 ret
-    }
-    W32(0x8CB750u, c.edx);  // 006D7A65 mov [0x008CB750], edx
-    c.eax = c.edx;  // 006D7A6B mov eax, edx
-    return Ret(c);  // 006D7A6D ret
-loc_006D7A6E:
-    if (c.eax != 0) {  // 006D7A70 jz 0x006D7A80
-        c.ecx = R32(0x8CB75Cu);  // 006D7A72 mov ecx, [0x008CB75C]
-        W32(c.eax, c.ecx);  // 006D7A78 mov [eax], ecx
-        c.eax = R32(0x8CB75Cu);  // 006D7A7A mov eax, [0x008CB75C]
-        return Ret(c);  // 006D7A7F ret
-    }
-    W32(0x8CB75Cu, c.edx);  // 006D7A80 mov [0x008CB75C], edx
-    c.eax = c.edx;  // 006D7A86 mov eax, edx
-    return Ret(c);  // 006D7A88 ret
-loc_006D7A89:
-    if (c.eax != 0) {  // 006D7A8B jz 0x006D7A9B
-        c.edx = R32(0x8CB774u);  // 006D7A8D mov edx, [0x008CB774]
-        W32(c.eax, c.edx);  // 006D7A93 mov [eax], edx
-        c.eax = R32(0x8CB774u);  // 006D7A95 mov eax, [0x008CB774]
-        return Ret(c);  // 006D7A9A ret
-    }
-    W32(0x8CB774u, c.edx);  // 006D7A9B mov [0x008CB774], edx
-    c.eax = c.edx;  // 006D7AA1 mov eax, edx
-    return Ret(c);  // 006D7AA3 ret
-loc_006D7AA4:
-    if (c.eax != 0) {  // 006D7AA6 jz 0x006D7AB6
-        c.ecx = R32(0x8CB768u);  // 006D7AA8 mov ecx, [0x008CB768]
-        W32(c.eax, c.ecx);  // 006D7AAE mov [eax], ecx
-        c.eax = R32(0x8CB768u);  // 006D7AB0 mov eax, [0x008CB768]
-        return Ret(c);  // 006D7AB5 ret
-    }
-    W32(0x8CB768u, c.edx);  // 006D7AB6 mov [0x008CB768], edx
-    c.eax = c.edx;  // 006D7ABC mov eax, edx
-    return Ret(c);  // 006D7ABE ret
-loc_006D7ABF:
-    if (c.ecx <= 0x14E9BCDFu) {  // 006D7AC5 jnbe 0x006D7B25
-        if (c.ecx != 0x14E9BCDFu) {  // 006D7AC7 jz 0x006D7B0A
-            ua = c.ecx; ub = 0x14E9BCDDu;
-            c.ecx = c.ecx - 0x14E9BCDDu;  // 006D7AC9 sub ecx, 0x14E9BCDD
-            if (ua != ub) {  // 006D7ACF jz 0x006D7AEF
-                c.ecx = c.ecx - 1u;  // 006D7AD1 dec ecx
-                if (c.ecx != 0) goto loc_006D7B2D;  // 006D7AD2 jnz 0x006D7B2D
-                if (c.eax != 0) {  // 006D7AD6 jz 0x006D7AE6
-                    c.edx = R32(0x8CB72Cu);  // 006D7AD8 mov edx, [0x008CB72C]
-                    W32(c.eax, c.edx);  // 006D7ADE mov [eax], edx
-                    c.eax = R32(0x8CB72Cu);  // 006D7AE0 mov eax, [0x008CB72C]
-                    return Ret(c);  // 006D7AE5 ret
-                }
-                W32(0x8CB72Cu, c.edx);  // 006D7AE6 mov [0x008CB72C], edx
-                c.eax = c.edx;  // 006D7AEC mov eax, edx
-                return Ret(c);  // 006D7AEE ret
-            }
-            if (c.eax != 0) {  // 006D7AF1 jz 0x006D7B01
-                c.ecx = R32(0x8CB720u);  // 006D7AF3 mov ecx, [0x008CB720]
-                W32(c.eax, c.ecx);  // 006D7AF9 mov [eax], ecx
-                c.eax = R32(0x8CB720u);  // 006D7AFB mov eax, [0x008CB720]
-                return Ret(c);  // 006D7B00 ret
-            }
-            W32(0x8CB720u, c.edx);  // 006D7B01 mov [0x008CB720], edx
-            c.eax = c.edx;  // 006D7B07 mov eax, edx
-            return Ret(c);  // 006D7B09 ret
-        }
-        if (c.eax != 0) {  // 006D7B0C jz 0x006D7B1C
-            c.edx = R32(0x8CB738u);  // 006D7B0E mov edx, [0x008CB738]
-            W32(c.eax, c.edx);  // 006D7B14 mov [eax], edx
-            c.eax = R32(0x8CB738u);  // 006D7B16 mov eax, [0x008CB738]
-            return Ret(c);  // 006D7B1B ret
-        }
-        W32(0x8CB738u, c.edx);  // 006D7B1C mov [0x008CB738], edx
-        c.eax = c.edx;  // 006D7B22 mov eax, edx
-        return Ret(c);  // 006D7B24 ret
-    }
-    if (c.ecx == 0x48520893u) goto loc_006D7B30;  // 006D7B2B jz 0x006D7B30
-loc_006D7B2D:
-    c.eax = 0u;  // 006D7B2D xor eax, eax
-    return Ret(c);  // 006D7B2F ret
-loc_006D7B30:
-    if (c.eax != 0) {  // 006D7B32 jz 0x006D7B42
-        c.ecx = R32(0x8CB714u);  // 006D7B34 mov ecx, [0x008CB714]
-        W32(c.eax, c.ecx);  // 006D7B3A mov [eax], ecx
-        c.eax = R32(0x8CB714u);  // 006D7B3C mov eax, [0x008CB714]
-        return Ret(c);  // 006D7B41 ret
-    }
-    W32(0x8CB714u, c.edx);  // 006D7B42 mov [0x008CB714], edx
-    c.eax = c.edx;  // 006D7B48 mov eax, edx
-    return Ret(c);  // 006D7B4A ret
-}
-
-// LevelScript_mons1_AnimHandles_mons1_jeep_gunner_dummies (006D7D60): no calls: works on its arguments and the words they point to
-void LevelScript_mons1_AnimHandles_mons1_jeep_gunner_dummies(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    if (c.ecx <= 0x7430EBF8u) {  // 006D7D66 jnbe 0x006D7F4E
-        if (c.ecx != 0x7430EBF8u) {  // 006D7D6C jz 0x006D7F33
-            if (c.ecx <= 0x3E302F1Cu) {  // 006D7D78 jnbe 0x006D7E7F
-                if (c.ecx != 0x3E302F1Cu) {  // 006D7D7E jz 0x006D7E64
-                    if (c.ecx <= 0x200B231Cu) {  // 006D7D8A jnbe 0x006D7E1A
-                        if (c.ecx != 0x200B231Cu) {  // 006D7D90 jz 0x006D7DFF
-                            if (c.ecx != 0x2618256u) {  // 006D7D98 jz 0x006D7DE4
-                                if (c.ecx != 0x163A17E1u) {  // 006D7DA0 jz 0x006D7DC9
-                                    if (c.ecx != 0x200B2302u) goto loc_006D80AF;  // 006D7DA8 jnz 0x006D80AF
-                                    if (c.eax != 0) {  // 006D7DB0 jz 0x006D7DC0
-                                        c.ecx = R32(0x8CB918u);  // 006D7DB2 mov ecx, [0x008CB918]
-                                        W32(c.eax, c.ecx);  // 006D7DB8 mov [eax], ecx
-                                        c.eax = R32(0x8CB918u);  // 006D7DBA mov eax, [0x008CB918]
-                                        return Ret(c);  // 006D7DBF ret
-                                    }
-                                    W32(0x8CB918u, c.edx);  // 006D7DC0 mov [0x008CB918], edx
-                                    c.eax = c.edx;  // 006D7DC6 mov eax, edx
-                                    return Ret(c);  // 006D7DC8 ret
-                                }
-                                if (c.eax != 0) {  // 006D7DCB jz 0x006D7DDB
-                                    c.edx = R32(0x8CB8D0u);  // 006D7DCD mov edx, [0x008CB8D0]
-                                    W32(c.eax, c.edx);  // 006D7DD3 mov [eax], edx
-                                    c.eax = R32(0x8CB8D0u);  // 006D7DD5 mov eax, [0x008CB8D0]
-                                    return Ret(c);  // 006D7DDA ret
-                                }
-                                W32(0x8CB8D0u, c.edx);  // 006D7DDB mov [0x008CB8D0], edx
-                                c.eax = c.edx;  // 006D7DE1 mov eax, edx
-                                return Ret(c);  // 006D7DE3 ret
-                            }
-                            if (c.eax != 0) {  // 006D7DE6 jz 0x006D7DF6
-                                c.ecx = R32(0x8CB888u);  // 006D7DE8 mov ecx, [0x008CB888]
-                                W32(c.eax, c.ecx);  // 006D7DEE mov [eax], ecx
-                                c.eax = R32(0x8CB888u);  // 006D7DF0 mov eax, [0x008CB888]
-                                return Ret(c);  // 006D7DF5 ret
-                            }
-                            W32(0x8CB888u, c.edx);  // 006D7DF6 mov [0x008CB888], edx
-                            c.eax = c.edx;  // 006D7DFC mov eax, edx
-                            return Ret(c);  // 006D7DFE ret
-                        }
-                        if (c.eax != 0) {  // 006D7E01 jz 0x006D7E11
-                            c.edx = R32(0x8CB924u);  // 006D7E03 mov edx, [0x008CB924]
-                            W32(c.eax, c.edx);  // 006D7E09 mov [eax], edx
-                            c.eax = R32(0x8CB924u);  // 006D7E0B mov eax, [0x008CB924]
-                            return Ret(c);  // 006D7E10 ret
-                        }
-                        W32(0x8CB924u, c.edx);  // 006D7E11 mov [0x008CB924], edx
-                        c.eax = c.edx;  // 006D7E17 mov eax, edx
-                        return Ret(c);  // 006D7E19 ret
-                    }
-                    if (c.ecx != 0x20636EAFu) {  // 006D7E20 jz 0x006D7E49
-                        if (c.ecx != 0x2A3A17E1u) goto loc_006D80AF;  // 006D7E28 jnz 0x006D80AF
-                        if (c.eax != 0) {  // 006D7E30 jz 0x006D7E40
-                            c.ecx = R32(0x8CB900u);  // 006D7E32 mov ecx, [0x008CB900]
-                            W32(c.eax, c.ecx);  // 006D7E38 mov [eax], ecx
-                            c.eax = R32(0x8CB900u);  // 006D7E3A mov eax, [0x008CB900]
-                            return Ret(c);  // 006D7E3F ret
-                        }
-                        W32(0x8CB900u, c.edx);  // 006D7E40 mov [0x008CB900], edx
-                        c.eax = c.edx;  // 006D7E46 mov eax, edx
-                        return Ret(c);  // 006D7E48 ret
-                    }
-                    if (c.eax != 0) {  // 006D7E4B jz 0x006D7E5B
-                        c.edx = R32(0x8CB90Cu);  // 006D7E4D mov edx, [0x008CB90C]
-                        W32(c.eax, c.edx);  // 006D7E53 mov [eax], edx
-                        c.eax = R32(0x8CB90Cu);  // 006D7E55 mov eax, [0x008CB90C]
-                        return Ret(c);  // 006D7E5A ret
-                    }
-                    W32(0x8CB90Cu, c.edx);  // 006D7E5B mov [0x008CB90C], edx
-                    c.eax = c.edx;  // 006D7E61 mov eax, edx
-                    return Ret(c);  // 006D7E63 ret
-                }
-                if (c.eax != 0) {  // 006D7E66 jz 0x006D7E76
-                    c.ecx = R32(0x8CB8B8u);  // 006D7E68 mov ecx, [0x008CB8B8]
-                    W32(c.eax, c.ecx);  // 006D7E6E mov [eax], ecx
-                    c.eax = R32(0x8CB8B8u);  // 006D7E70 mov eax, [0x008CB8B8]
-                    return Ret(c);  // 006D7E75 ret
-                }
-                W32(0x8CB8B8u, c.edx);  // 006D7E76 mov [0x008CB8B8], edx
-                c.eax = c.edx;  // 006D7E7C mov eax, edx
-                return Ret(c);  // 006D7E7E ret
-            }
-            if (c.ecx <= 0x66022405u) {  // 006D7E85 jnbe 0x006D7EEE
-                if (c.ecx != 0x66022405u) {  // 006D7E87 jz 0x006D7ED3
-                    if (c.ecx != 0x3E30571Cu) {  // 006D7E8F jz 0x006D7EB8
-                        if (c.ecx != 0x4C3051D4u) goto loc_006D80AF;  // 006D7E97 jnz 0x006D80AF
-                        if (c.eax != 0) {  // 006D7E9F jz 0x006D7EAF
-                            c.edx = R32(0x8CB894u);  // 006D7EA1 mov edx, [0x008CB894]
-                            W32(c.eax, c.edx);  // 006D7EA7 mov [eax], edx
-                            c.eax = R32(0x8CB894u);  // 006D7EA9 mov eax, [0x008CB894]
-                            return Ret(c);  // 006D7EAE ret
-                        }
-                        W32(0x8CB894u, c.edx);  // 006D7EAF mov [0x008CB894], edx
-                        c.eax = c.edx;  // 006D7EB5 mov eax, edx
-                        return Ret(c);  // 006D7EB7 ret
-                    }
-                    if (c.eax != 0) {  // 006D7EBA jz 0x006D7ECA
-                        c.ecx = R32(0x8CB8E8u);  // 006D7EBC mov ecx, [0x008CB8E8]
-                        W32(c.eax, c.ecx);  // 006D7EC2 mov [eax], ecx
-                        c.eax = R32(0x8CB8E8u);  // 006D7EC4 mov eax, [0x008CB8E8]
-                        return Ret(c);  // 006D7EC9 ret
-                    }
-                    W32(0x8CB8E8u, c.edx);  // 006D7ECA mov [0x008CB8E8], edx
-                    c.eax = c.edx;  // 006D7ED0 mov eax, edx
-                    return Ret(c);  // 006D7ED2 ret
-                }
-                if (c.eax != 0) {  // 006D7ED5 jz 0x006D7EE5
-                    c.edx = R32(0x8CB828u);  // 006D7ED7 mov edx, [0x008CB828]
-                    W32(c.eax, c.edx);  // 006D7EDD mov [eax], edx
-                    c.eax = R32(0x8CB828u);  // 006D7EDF mov eax, [0x008CB828]
-                    return Ret(c);  // 006D7EE4 ret
-                }
-                W32(0x8CB828u, c.edx);  // 006D7EE5 mov [0x008CB828], edx
-                c.eax = c.edx;  // 006D7EEB mov eax, edx
-                return Ret(c);  // 006D7EED ret
-            }
-            ua = c.ecx; ub = 0x66022406u;
-            c.ecx = c.ecx - 0x66022406u;  // 006D7EEE sub ecx, 0x66022406
-            if (ua != ub) {  // 006D7EF4 jz 0x006D7F18
-                c.ecx = c.ecx - 1u;  // 006D7EF6 dec ecx
-                if (c.ecx != 0) goto loc_006D80AF;  // 006D7EF7 jnz 0x006D80AF
-                if (c.eax != 0) {  // 006D7EFF jz 0x006D7F0F
-                    c.ecx = R32(0x8CB840u);  // 006D7F01 mov ecx, [0x008CB840]
-                    W32(c.eax, c.ecx);  // 006D7F07 mov [eax], ecx
-                    c.eax = R32(0x8CB840u);  // 006D7F09 mov eax, [0x008CB840]
-                    return Ret(c);  // 006D7F0E ret
-                }
-                W32(0x8CB840u, c.edx);  // 006D7F0F mov [0x008CB840], edx
-                c.eax = c.edx;  // 006D7F15 mov eax, edx
-                return Ret(c);  // 006D7F17 ret
-            }
-            if (c.eax != 0) {  // 006D7F1A jz 0x006D7F2A
-                c.edx = R32(0x8CB834u);  // 006D7F1C mov edx, [0x008CB834]
-                W32(c.eax, c.edx);  // 006D7F22 mov [eax], edx
-                c.eax = R32(0x8CB834u);  // 006D7F24 mov eax, [0x008CB834]
-                return Ret(c);  // 006D7F29 ret
-            }
-            W32(0x8CB834u, c.edx);  // 006D7F2A mov [0x008CB834], edx
-            c.eax = c.edx;  // 006D7F30 mov eax, edx
-            return Ret(c);  // 006D7F32 ret
-        }
-        if (c.eax != 0) {  // 006D7F35 jz 0x006D7F45
-            c.ecx = R32(0x8CB870u);  // 006D7F37 mov ecx, [0x008CB870]
-            W32(c.eax, c.ecx);  // 006D7F3D mov [eax], ecx
-            c.eax = R32(0x8CB870u);  // 006D7F3F mov eax, [0x008CB870]
-            return Ret(c);  // 006D7F44 ret
-        }
-        W32(0x8CB870u, c.edx);  // 006D7F45 mov [0x008CB870], edx
-        c.eax = c.edx;  // 006D7F4B mov eax, edx
-        return Ret(c);  // 006D7F4D ret
-    }
-    if (c.ecx <= 0xC09F09C9u) {  // 006D7F54 jnbe 0x006D8034
-        if (c.ecx != 0xC09F09C9u) {  // 006D7F5A jz 0x006D8019
-            if (c.ecx <= 0x948F8C16u) {  // 006D7F66 jnbe 0x006D7FCF
-                if (c.ecx != 0x948F8C16u) {  // 006D7F68 jz 0x006D7FB4
-                    if (c.ecx != 0x91F180B9u) {  // 006D7F70 jz 0x006D7F99
-                        if (c.ecx != 0x948F8C08u) goto loc_006D80AF;  // 006D7F78 jnz 0x006D80AF
-                        if (c.eax != 0) {  // 006D7F80 jz 0x006D7F90
-                            c.edx = R32(0x8CB8ACu);  // 006D7F82 mov edx, [0x008CB8AC]
-                            W32(c.eax, c.edx);  // 006D7F88 mov [eax], edx
-                            c.eax = R32(0x8CB8ACu);  // 006D7F8A mov eax, [0x008CB8AC]
-                            return Ret(c);  // 006D7F8F ret
-                        }
-                        W32(0x8CB8ACu, c.edx);  // 006D7F90 mov [0x008CB8AC], edx
-                        c.eax = c.edx;  // 006D7F96 mov eax, edx
-                        return Ret(c);  // 006D7F98 ret
-                    }
-                    if (c.eax != 0) {  // 006D7F9B jz 0x006D7FAB
-                        c.ecx = R32(0x8CB84Cu);  // 006D7F9D mov ecx, [0x008CB84C]
-                        W32(c.eax, c.ecx);  // 006D7FA3 mov [eax], ecx
-                        c.eax = R32(0x8CB84Cu);  // 006D7FA5 mov eax, [0x008CB84C]
-                        return Ret(c);  // 006D7FAA ret
-                    }
-                    W32(0x8CB84Cu, c.edx);  // 006D7FAB mov [0x008CB84C], edx
-                    c.eax = c.edx;  // 006D7FB1 mov eax, edx
-                    return Ret(c);  // 006D7FB3 ret
-                }
-                if (c.eax != 0) {  // 006D7FB6 jz 0x006D7FC6
-                    c.edx = R32(0x8CB8DCu);  // 006D7FB8 mov edx, [0x008CB8DC]
-                    W32(c.eax, c.edx);  // 006D7FBE mov [eax], edx
-                    c.eax = R32(0x8CB8DCu);  // 006D7FC0 mov eax, [0x008CB8DC]
-                    return Ret(c);  // 006D7FC5 ret
-                }
-                W32(0x8CB8DCu, c.edx);  // 006D7FC6 mov [0x008CB8DC], edx
-                c.eax = c.edx;  // 006D7FCC mov eax, edx
-                return Ret(c);  // 006D7FCE ret
-            }
-            if (c.ecx != 0xA93D9EF3u) {  // 006D7FD5 jz 0x006D7FFE
-                if (c.ecx != 0xC05D7A2Cu) goto loc_006D80AF;  // 006D7FDD jnz 0x006D80AF
-                if (c.eax != 0) {  // 006D7FE5 jz 0x006D7FF5
-                    c.ecx = R32(0x8CB864u);  // 006D7FE7 mov ecx, [0x008CB864]
-                    W32(c.eax, c.ecx);  // 006D7FED mov [eax], ecx
-                    c.eax = R32(0x8CB864u);  // 006D7FEF mov eax, [0x008CB864]
-                    return Ret(c);  // 006D7FF4 ret
-                }
-                W32(0x8CB864u, c.edx);  // 006D7FF5 mov [0x008CB864], edx
-                c.eax = c.edx;  // 006D7FFB mov eax, edx
-                return Ret(c);  // 006D7FFD ret
-            }
-            if (c.eax != 0) {  // 006D8000 jz 0x006D8010
-                c.edx = R32(0x8CB930u);  // 006D8002 mov edx, [0x008CB930]
-                W32(c.eax, c.edx);  // 006D8008 mov [eax], edx
-                c.eax = R32(0x8CB930u);  // 006D800A mov eax, [0x008CB930]
-                return Ret(c);  // 006D800F ret
-            }
-            W32(0x8CB930u, c.edx);  // 006D8010 mov [0x008CB930], edx
-            c.eax = c.edx;  // 006D8016 mov eax, edx
-            return Ret(c);  // 006D8018 ret
-        }
-        if (c.eax != 0) {  // 006D801B jz 0x006D802B
-            c.ecx = R32(0x8CB8A0u);  // 006D801D mov ecx, [0x008CB8A0]
-            W32(c.eax, c.ecx);  // 006D8023 mov [eax], ecx
-            c.eax = R32(0x8CB8A0u);  // 006D8025 mov eax, [0x008CB8A0]
-            return Ret(c);  // 006D802A ret
-        }
-        W32(0x8CB8A0u, c.edx);  // 006D802B mov [0x008CB8A0], edx
-        c.eax = c.edx;  // 006D8031 mov eax, edx
-        return Ret(c);  // 006D8033 ret
-    }
-    if (c.ecx <= 0xC605F893u) {  // 006D803A jnbe 0x006D809F
-        if (c.ecx != 0xC605F893u) {  // 006D803C jz 0x006D8084
-            if (c.ecx != 0xC6009863u) {  // 006D8044 jz 0x006D8069
-                if (c.ecx != 0xC602EB09u) goto loc_006D80AF;  // 006D804C jnz 0x006D80AF
-                if (c.eax != 0) {  // 006D8050 jz 0x006D8060
-                    c.edx = R32(0x8CB858u);  // 006D8052 mov edx, [0x008CB858]
-                    W32(c.eax, c.edx);  // 006D8058 mov [eax], edx
-                    c.eax = R32(0x8CB858u);  // 006D805A mov eax, [0x008CB858]
-                    return Ret(c);  // 006D805F ret
-                }
-                W32(0x8CB858u, c.edx);  // 006D8060 mov [0x008CB858], edx
-                c.eax = c.edx;  // 006D8066 mov eax, edx
-                return Ret(c);  // 006D8068 ret
-            }
-            if (c.eax != 0) {  // 006D806B jz 0x006D807B
-                c.ecx = R32(0x8CB87Cu);  // 006D806D mov ecx, [0x008CB87C]
-                W32(c.eax, c.ecx);  // 006D8073 mov [eax], ecx
-                c.eax = R32(0x8CB87Cu);  // 006D8075 mov eax, [0x008CB87C]
-                return Ret(c);  // 006D807A ret
-            }
-            W32(0x8CB87Cu, c.edx);  // 006D807B mov [0x008CB87C], edx
-            c.eax = c.edx;  // 006D8081 mov eax, edx
-            return Ret(c);  // 006D8083 ret
-        }
-        if (c.eax != 0) {  // 006D8086 jz 0x006D8096
-            c.edx = R32(0x8CB8C4u);  // 006D8088 mov edx, [0x008CB8C4]
-            W32(c.eax, c.edx);  // 006D808E mov [eax], edx
-            c.eax = R32(0x8CB8C4u);  // 006D8090 mov eax, [0x008CB8C4]
-            return Ret(c);  // 006D8095 ret
-        }
-        W32(0x8CB8C4u, c.edx);  // 006D8096 mov [0x008CB8C4], edx
-        c.eax = c.edx;  // 006D809C mov eax, edx
-        return Ret(c);  // 006D809E ret
-    }
-    if (c.ecx == 0xC60AF893u) goto loc_006D80CD;  // 006D80A5 jz 0x006D80CD
-    if (c.ecx == 0xDF3DBDCBu) goto loc_006D80B2;  // 006D80AD jz 0x006D80B2
-loc_006D80AF:
-    c.eax = 0u;  // 006D80AF xor eax, eax
-    return Ret(c);  // 006D80B1 ret
-loc_006D80B2:
-    if (c.eax != 0) {  // 006D80B4 jz 0x006D80C4
-        c.ecx = R32(0x8CB81Cu);  // 006D80B6 mov ecx, [0x008CB81C]
-        W32(c.eax, c.ecx);  // 006D80BC mov [eax], ecx
-        c.eax = R32(0x8CB81Cu);  // 006D80BE mov eax, [0x008CB81C]
-        return Ret(c);  // 006D80C3 ret
-    }
-    W32(0x8CB81Cu, c.edx);  // 006D80C4 mov [0x008CB81C], edx
-    c.eax = c.edx;  // 006D80CA mov eax, edx
-    return Ret(c);  // 006D80CC ret
-loc_006D80CD:
-    if (c.eax != 0) {  // 006D80CF jz 0x006D80DF
-        c.edx = R32(0x8CB8F4u);  // 006D80D1 mov edx, [0x008CB8F4]
-        W32(c.eax, c.edx);  // 006D80D7 mov [eax], edx
-        c.eax = R32(0x8CB8F4u);  // 006D80D9 mov eax, [0x008CB8F4]
-        return Ret(c);  // 006D80DE ret
-    }
-    W32(0x8CB8F4u, c.edx);  // 006D80DF mov [0x008CB8F4], edx
-    c.eax = c.edx;  // 006D80E5 mov eax, edx
-    return Ret(c);  // 006D80E7 ret
-}
-
 // LevelScript_mons1_AnimHandle_GetSet (006D9CD0): calls BroScr_AnimHandle_GetSet, a tail jump to LevelScript_mons1_AnimHandles_generic_human, a tail jump to LevelScript_mons1_AnimHandles_mons1_drones, a tail jump to BroLvl_mons1_StaticByKey, a tail jump to LevelScript_mons1_AnimHandles_mons1_flak88, a tail jump to LevelScript_mons1_AnimHandles_mons1_jeep_passenger_dummies, a tail jump to LevelScript_mons1_AnimHandles_mons1_millers, a tail jump to LevelScript_mons1_AnimHandles_drone_ai, a tail jump to LevelScript_mons1_AnimHandles_gmctruck, a tail jump to LevelScript_mons1_AnimHandles_sdkfz222, a tail jump to LevelScript_mons1_AnimHandles_mons1_jeep_gunner_dummies, a tail jump to LevelScript_mons1_AnimHandles_mons1_vehicle, a tail jump to LevelScript_mons1_AnimHandles_mons1_jeep_drivergunner_dummies, a tail jump to LevelScript_mons1_AnimHandles_mons1_worldanims, a tail jump to LevelScript_mons1_AnimHandles_willyjeep, a tail jump to LevelScript_mons1_AnimHandles_mons1_kubel_dummies
 void LevelScript_mons1_AnimHandle_GetSet(X86Context& c) {
     Push(c, c.ebx);  // 006D9CD0 push ebx
@@ -12933,8 +12532,413 @@ DECOMP_FUNC(006D37E0) { decomp::BroLvl_mons1_PlayKfzTree3Impact(ctx); }
 DECOMP_FUNC(006D4270) { decomp::BroLvl_mons1_ClearJeep1FakeFlag400(ctx); }
 DECOMP_FUNC(006D5600) { decomp::BroLvl_mons1_MoveBarnDoorLeft(ctx); }
 DECOMP_FUNC(006D6840) { decomp::BroLvl_mons1_CheckpointRailWeapons(ctx); }
-DECOMP_FUNC(006D7A10) { decomp::LevelScript_mons1_AnimHandles_mons1_worldanims(ctx); }
-DECOMP_FUNC(006D7D60) { decomp::LevelScript_mons1_AnimHandles_mons1_jeep_gunner_dummies(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// LevelScript_mons1_AnimHandles_mons1_worldanims (006D7A10): no calls: works on its arguments and the words they point to
+static void LevelScript_mons1_AnimHandles_mons1_worldanims(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    if (c.ecx > 0x14E9BCDBu) goto loc_006D7ABF;  // 006D7A16 jnbe 0x006D7ABF
+    if (c.ecx == 0x14E9BCDBu) goto loc_006D7AA4;  // 006D7A1C jz 0x006D7AA4
+    c.ecx = c.ecx + 0xEB16432Cu;  // 006D7A22 add ecx, 0xEB16432C
+    if (c.ecx > 0x6u) goto loc_006D7B2D;  // 006D7A2B jnbe 0x006D7B2D
+    switch (R32(c.ecx * 4 + 0x6D7B4Cu)) {  // 006D7A31 jmp [ecx*4+0x6D7B4C]
+    case 0x6D7A89u: goto loc_006D7A89;
+    case 0x6D7B2Du: goto loc_006D7B2D;
+    case 0x6D7A38u: goto loc_006D7A38;
+    case 0x6D7A53u: goto loc_006D7A53;
+    case 0x6D7A6Eu: goto loc_006D7A6E;
+    default: return Jump(c, R32(c.ecx * 4 + 0x6D7B4Cu));
+    }
+loc_006D7A38:
+    if (c.eax != 0) {  // 006D7A3A jz 0x006D7A4A
+        c.ecx = R32(0x8CB744u);  // 006D7A3C mov ecx, [0x008CB744]
+        W32(c.eax, c.ecx);  // 006D7A42 mov [eax], ecx
+        c.eax = R32(0x8CB744u);  // 006D7A44 mov eax, [0x008CB744]
+        return Ret(c);  // 006D7A49 ret
+    }
+    W32(0x8CB744u, c.edx);  // 006D7A4A mov [0x008CB744], edx
+    c.eax = c.edx;  // 006D7A50 mov eax, edx
+    return Ret(c);  // 006D7A52 ret
+loc_006D7A53:
+    if (c.eax != 0) {  // 006D7A55 jz 0x006D7A65
+        c.edx = R32(0x8CB750u);  // 006D7A57 mov edx, [0x008CB750]
+        W32(c.eax, c.edx);  // 006D7A5D mov [eax], edx
+        c.eax = R32(0x8CB750u);  // 006D7A5F mov eax, [0x008CB750]
+        return Ret(c);  // 006D7A64 ret
+    }
+    W32(0x8CB750u, c.edx);  // 006D7A65 mov [0x008CB750], edx
+    c.eax = c.edx;  // 006D7A6B mov eax, edx
+    return Ret(c);  // 006D7A6D ret
+loc_006D7A6E:
+    if (c.eax != 0) {  // 006D7A70 jz 0x006D7A80
+        c.ecx = R32(0x8CB75Cu);  // 006D7A72 mov ecx, [0x008CB75C]
+        W32(c.eax, c.ecx);  // 006D7A78 mov [eax], ecx
+        c.eax = R32(0x8CB75Cu);  // 006D7A7A mov eax, [0x008CB75C]
+        return Ret(c);  // 006D7A7F ret
+    }
+    W32(0x8CB75Cu, c.edx);  // 006D7A80 mov [0x008CB75C], edx
+    c.eax = c.edx;  // 006D7A86 mov eax, edx
+    return Ret(c);  // 006D7A88 ret
+loc_006D7A89:
+    if (c.eax != 0) {  // 006D7A8B jz 0x006D7A9B
+        c.edx = R32(0x8CB774u);  // 006D7A8D mov edx, [0x008CB774]
+        W32(c.eax, c.edx);  // 006D7A93 mov [eax], edx
+        c.eax = R32(0x8CB774u);  // 006D7A95 mov eax, [0x008CB774]
+        return Ret(c);  // 006D7A9A ret
+    }
+    W32(0x8CB774u, c.edx);  // 006D7A9B mov [0x008CB774], edx
+    c.eax = c.edx;  // 006D7AA1 mov eax, edx
+    return Ret(c);  // 006D7AA3 ret
+loc_006D7AA4:
+    if (c.eax != 0) {  // 006D7AA6 jz 0x006D7AB6
+        c.ecx = R32(0x8CB768u);  // 006D7AA8 mov ecx, [0x008CB768]
+        W32(c.eax, c.ecx);  // 006D7AAE mov [eax], ecx
+        c.eax = R32(0x8CB768u);  // 006D7AB0 mov eax, [0x008CB768]
+        return Ret(c);  // 006D7AB5 ret
+    }
+    W32(0x8CB768u, c.edx);  // 006D7AB6 mov [0x008CB768], edx
+    c.eax = c.edx;  // 006D7ABC mov eax, edx
+    return Ret(c);  // 006D7ABE ret
+loc_006D7ABF:
+    if (c.ecx <= 0x14E9BCDFu) {  // 006D7AC5 jnbe 0x006D7B25
+        if (c.ecx != 0x14E9BCDFu) {  // 006D7AC7 jz 0x006D7B0A
+            ua = c.ecx; ub = 0x14E9BCDDu;
+            c.ecx = c.ecx - 0x14E9BCDDu;  // 006D7AC9 sub ecx, 0x14E9BCDD
+            if (ua != ub) {  // 006D7ACF jz 0x006D7AEF
+                c.ecx = c.ecx - 1u;  // 006D7AD1 dec ecx
+                if (c.ecx != 0) goto loc_006D7B2D;  // 006D7AD2 jnz 0x006D7B2D
+                if (c.eax != 0) {  // 006D7AD6 jz 0x006D7AE6
+                    c.edx = R32(0x8CB72Cu);  // 006D7AD8 mov edx, [0x008CB72C]
+                    W32(c.eax, c.edx);  // 006D7ADE mov [eax], edx
+                    c.eax = R32(0x8CB72Cu);  // 006D7AE0 mov eax, [0x008CB72C]
+                    return Ret(c);  // 006D7AE5 ret
+                }
+                W32(0x8CB72Cu, c.edx);  // 006D7AE6 mov [0x008CB72C], edx
+                c.eax = c.edx;  // 006D7AEC mov eax, edx
+                return Ret(c);  // 006D7AEE ret
+            }
+            if (c.eax != 0) {  // 006D7AF1 jz 0x006D7B01
+                c.ecx = R32(0x8CB720u);  // 006D7AF3 mov ecx, [0x008CB720]
+                W32(c.eax, c.ecx);  // 006D7AF9 mov [eax], ecx
+                c.eax = R32(0x8CB720u);  // 006D7AFB mov eax, [0x008CB720]
+                return Ret(c);  // 006D7B00 ret
+            }
+            W32(0x8CB720u, c.edx);  // 006D7B01 mov [0x008CB720], edx
+            c.eax = c.edx;  // 006D7B07 mov eax, edx
+            return Ret(c);  // 006D7B09 ret
+        }
+        if (c.eax != 0) {  // 006D7B0C jz 0x006D7B1C
+            c.edx = R32(0x8CB738u);  // 006D7B0E mov edx, [0x008CB738]
+            W32(c.eax, c.edx);  // 006D7B14 mov [eax], edx
+            c.eax = R32(0x8CB738u);  // 006D7B16 mov eax, [0x008CB738]
+            return Ret(c);  // 006D7B1B ret
+        }
+        W32(0x8CB738u, c.edx);  // 006D7B1C mov [0x008CB738], edx
+        c.eax = c.edx;  // 006D7B22 mov eax, edx
+        return Ret(c);  // 006D7B24 ret
+    }
+    if (c.ecx == 0x48520893u) goto loc_006D7B30;  // 006D7B2B jz 0x006D7B30
+loc_006D7B2D:
+    c.eax = 0u;  // 006D7B2D xor eax, eax
+    return Ret(c);  // 006D7B2F ret
+loc_006D7B30:
+    if (c.eax != 0) {  // 006D7B32 jz 0x006D7B42
+        c.ecx = R32(0x8CB714u);  // 006D7B34 mov ecx, [0x008CB714]
+        W32(c.eax, c.ecx);  // 006D7B3A mov [eax], ecx
+        c.eax = R32(0x8CB714u);  // 006D7B3C mov eax, [0x008CB714]
+        return Ret(c);  // 006D7B41 ret
+    }
+    W32(0x8CB714u, c.edx);  // 006D7B42 mov [0x008CB714], edx
+    c.eax = c.edx;  // 006D7B48 mov eax, edx
+    return Ret(c);  // 006D7B4A ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(006D7A10) { decomp::exact::LevelScript_mons1_AnimHandles_mons1_worldanims(ctx); }
+namespace decomp::exact {
+// LevelScript_mons1_AnimHandles_mons1_jeep_gunner_dummies (006D7D60): no calls: works on its arguments and the words they point to
+static void LevelScript_mons1_AnimHandles_mons1_jeep_gunner_dummies(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    if (c.ecx <= 0x7430EBF8u) {  // 006D7D66 jnbe 0x006D7F4E
+        if (c.ecx != 0x7430EBF8u) {  // 006D7D6C jz 0x006D7F33
+            if (c.ecx <= 0x3E302F1Cu) {  // 006D7D78 jnbe 0x006D7E7F
+                if (c.ecx != 0x3E302F1Cu) {  // 006D7D7E jz 0x006D7E64
+                    if (c.ecx <= 0x200B231Cu) {  // 006D7D8A jnbe 0x006D7E1A
+                        if (c.ecx != 0x200B231Cu) {  // 006D7D90 jz 0x006D7DFF
+                            if (c.ecx != 0x2618256u) {  // 006D7D98 jz 0x006D7DE4
+                                if (c.ecx != 0x163A17E1u) {  // 006D7DA0 jz 0x006D7DC9
+                                    if (c.ecx != 0x200B2302u) goto loc_006D80AF;  // 006D7DA8 jnz 0x006D80AF
+                                    if (c.eax != 0) {  // 006D7DB0 jz 0x006D7DC0
+                                        c.ecx = R32(0x8CB918u);  // 006D7DB2 mov ecx, [0x008CB918]
+                                        W32(c.eax, c.ecx);  // 006D7DB8 mov [eax], ecx
+                                        c.eax = R32(0x8CB918u);  // 006D7DBA mov eax, [0x008CB918]
+                                        return Ret(c);  // 006D7DBF ret
+                                    }
+                                    W32(0x8CB918u, c.edx);  // 006D7DC0 mov [0x008CB918], edx
+                                    c.eax = c.edx;  // 006D7DC6 mov eax, edx
+                                    return Ret(c);  // 006D7DC8 ret
+                                }
+                                if (c.eax != 0) {  // 006D7DCB jz 0x006D7DDB
+                                    c.edx = R32(0x8CB8D0u);  // 006D7DCD mov edx, [0x008CB8D0]
+                                    W32(c.eax, c.edx);  // 006D7DD3 mov [eax], edx
+                                    c.eax = R32(0x8CB8D0u);  // 006D7DD5 mov eax, [0x008CB8D0]
+                                    return Ret(c);  // 006D7DDA ret
+                                }
+                                W32(0x8CB8D0u, c.edx);  // 006D7DDB mov [0x008CB8D0], edx
+                                c.eax = c.edx;  // 006D7DE1 mov eax, edx
+                                return Ret(c);  // 006D7DE3 ret
+                            }
+                            if (c.eax != 0) {  // 006D7DE6 jz 0x006D7DF6
+                                c.ecx = R32(0x8CB888u);  // 006D7DE8 mov ecx, [0x008CB888]
+                                W32(c.eax, c.ecx);  // 006D7DEE mov [eax], ecx
+                                c.eax = R32(0x8CB888u);  // 006D7DF0 mov eax, [0x008CB888]
+                                return Ret(c);  // 006D7DF5 ret
+                            }
+                            W32(0x8CB888u, c.edx);  // 006D7DF6 mov [0x008CB888], edx
+                            c.eax = c.edx;  // 006D7DFC mov eax, edx
+                            return Ret(c);  // 006D7DFE ret
+                        }
+                        if (c.eax != 0) {  // 006D7E01 jz 0x006D7E11
+                            c.edx = R32(0x8CB924u);  // 006D7E03 mov edx, [0x008CB924]
+                            W32(c.eax, c.edx);  // 006D7E09 mov [eax], edx
+                            c.eax = R32(0x8CB924u);  // 006D7E0B mov eax, [0x008CB924]
+                            return Ret(c);  // 006D7E10 ret
+                        }
+                        W32(0x8CB924u, c.edx);  // 006D7E11 mov [0x008CB924], edx
+                        c.eax = c.edx;  // 006D7E17 mov eax, edx
+                        return Ret(c);  // 006D7E19 ret
+                    }
+                    if (c.ecx != 0x20636EAFu) {  // 006D7E20 jz 0x006D7E49
+                        if (c.ecx != 0x2A3A17E1u) goto loc_006D80AF;  // 006D7E28 jnz 0x006D80AF
+                        if (c.eax != 0) {  // 006D7E30 jz 0x006D7E40
+                            c.ecx = R32(0x8CB900u);  // 006D7E32 mov ecx, [0x008CB900]
+                            W32(c.eax, c.ecx);  // 006D7E38 mov [eax], ecx
+                            c.eax = R32(0x8CB900u);  // 006D7E3A mov eax, [0x008CB900]
+                            return Ret(c);  // 006D7E3F ret
+                        }
+                        W32(0x8CB900u, c.edx);  // 006D7E40 mov [0x008CB900], edx
+                        c.eax = c.edx;  // 006D7E46 mov eax, edx
+                        return Ret(c);  // 006D7E48 ret
+                    }
+                    if (c.eax != 0) {  // 006D7E4B jz 0x006D7E5B
+                        c.edx = R32(0x8CB90Cu);  // 006D7E4D mov edx, [0x008CB90C]
+                        W32(c.eax, c.edx);  // 006D7E53 mov [eax], edx
+                        c.eax = R32(0x8CB90Cu);  // 006D7E55 mov eax, [0x008CB90C]
+                        return Ret(c);  // 006D7E5A ret
+                    }
+                    W32(0x8CB90Cu, c.edx);  // 006D7E5B mov [0x008CB90C], edx
+                    c.eax = c.edx;  // 006D7E61 mov eax, edx
+                    return Ret(c);  // 006D7E63 ret
+                }
+                if (c.eax != 0) {  // 006D7E66 jz 0x006D7E76
+                    c.ecx = R32(0x8CB8B8u);  // 006D7E68 mov ecx, [0x008CB8B8]
+                    W32(c.eax, c.ecx);  // 006D7E6E mov [eax], ecx
+                    c.eax = R32(0x8CB8B8u);  // 006D7E70 mov eax, [0x008CB8B8]
+                    return Ret(c);  // 006D7E75 ret
+                }
+                W32(0x8CB8B8u, c.edx);  // 006D7E76 mov [0x008CB8B8], edx
+                c.eax = c.edx;  // 006D7E7C mov eax, edx
+                return Ret(c);  // 006D7E7E ret
+            }
+            if (c.ecx <= 0x66022405u) {  // 006D7E85 jnbe 0x006D7EEE
+                if (c.ecx != 0x66022405u) {  // 006D7E87 jz 0x006D7ED3
+                    if (c.ecx != 0x3E30571Cu) {  // 006D7E8F jz 0x006D7EB8
+                        if (c.ecx != 0x4C3051D4u) goto loc_006D80AF;  // 006D7E97 jnz 0x006D80AF
+                        if (c.eax != 0) {  // 006D7E9F jz 0x006D7EAF
+                            c.edx = R32(0x8CB894u);  // 006D7EA1 mov edx, [0x008CB894]
+                            W32(c.eax, c.edx);  // 006D7EA7 mov [eax], edx
+                            c.eax = R32(0x8CB894u);  // 006D7EA9 mov eax, [0x008CB894]
+                            return Ret(c);  // 006D7EAE ret
+                        }
+                        W32(0x8CB894u, c.edx);  // 006D7EAF mov [0x008CB894], edx
+                        c.eax = c.edx;  // 006D7EB5 mov eax, edx
+                        return Ret(c);  // 006D7EB7 ret
+                    }
+                    if (c.eax != 0) {  // 006D7EBA jz 0x006D7ECA
+                        c.ecx = R32(0x8CB8E8u);  // 006D7EBC mov ecx, [0x008CB8E8]
+                        W32(c.eax, c.ecx);  // 006D7EC2 mov [eax], ecx
+                        c.eax = R32(0x8CB8E8u);  // 006D7EC4 mov eax, [0x008CB8E8]
+                        return Ret(c);  // 006D7EC9 ret
+                    }
+                    W32(0x8CB8E8u, c.edx);  // 006D7ECA mov [0x008CB8E8], edx
+                    c.eax = c.edx;  // 006D7ED0 mov eax, edx
+                    return Ret(c);  // 006D7ED2 ret
+                }
+                if (c.eax != 0) {  // 006D7ED5 jz 0x006D7EE5
+                    c.edx = R32(0x8CB828u);  // 006D7ED7 mov edx, [0x008CB828]
+                    W32(c.eax, c.edx);  // 006D7EDD mov [eax], edx
+                    c.eax = R32(0x8CB828u);  // 006D7EDF mov eax, [0x008CB828]
+                    return Ret(c);  // 006D7EE4 ret
+                }
+                W32(0x8CB828u, c.edx);  // 006D7EE5 mov [0x008CB828], edx
+                c.eax = c.edx;  // 006D7EEB mov eax, edx
+                return Ret(c);  // 006D7EED ret
+            }
+            ua = c.ecx; ub = 0x66022406u;
+            c.ecx = c.ecx - 0x66022406u;  // 006D7EEE sub ecx, 0x66022406
+            if (ua != ub) {  // 006D7EF4 jz 0x006D7F18
+                c.ecx = c.ecx - 1u;  // 006D7EF6 dec ecx
+                if (c.ecx != 0) goto loc_006D80AF;  // 006D7EF7 jnz 0x006D80AF
+                if (c.eax != 0) {  // 006D7EFF jz 0x006D7F0F
+                    c.ecx = R32(0x8CB840u);  // 006D7F01 mov ecx, [0x008CB840]
+                    W32(c.eax, c.ecx);  // 006D7F07 mov [eax], ecx
+                    c.eax = R32(0x8CB840u);  // 006D7F09 mov eax, [0x008CB840]
+                    return Ret(c);  // 006D7F0E ret
+                }
+                W32(0x8CB840u, c.edx);  // 006D7F0F mov [0x008CB840], edx
+                c.eax = c.edx;  // 006D7F15 mov eax, edx
+                return Ret(c);  // 006D7F17 ret
+            }
+            if (c.eax != 0) {  // 006D7F1A jz 0x006D7F2A
+                c.edx = R32(0x8CB834u);  // 006D7F1C mov edx, [0x008CB834]
+                W32(c.eax, c.edx);  // 006D7F22 mov [eax], edx
+                c.eax = R32(0x8CB834u);  // 006D7F24 mov eax, [0x008CB834]
+                return Ret(c);  // 006D7F29 ret
+            }
+            W32(0x8CB834u, c.edx);  // 006D7F2A mov [0x008CB834], edx
+            c.eax = c.edx;  // 006D7F30 mov eax, edx
+            return Ret(c);  // 006D7F32 ret
+        }
+        if (c.eax != 0) {  // 006D7F35 jz 0x006D7F45
+            c.ecx = R32(0x8CB870u);  // 006D7F37 mov ecx, [0x008CB870]
+            W32(c.eax, c.ecx);  // 006D7F3D mov [eax], ecx
+            c.eax = R32(0x8CB870u);  // 006D7F3F mov eax, [0x008CB870]
+            return Ret(c);  // 006D7F44 ret
+        }
+        W32(0x8CB870u, c.edx);  // 006D7F45 mov [0x008CB870], edx
+        c.eax = c.edx;  // 006D7F4B mov eax, edx
+        return Ret(c);  // 006D7F4D ret
+    }
+    if (c.ecx <= 0xC09F09C9u) {  // 006D7F54 jnbe 0x006D8034
+        if (c.ecx != 0xC09F09C9u) {  // 006D7F5A jz 0x006D8019
+            if (c.ecx <= 0x948F8C16u) {  // 006D7F66 jnbe 0x006D7FCF
+                if (c.ecx != 0x948F8C16u) {  // 006D7F68 jz 0x006D7FB4
+                    if (c.ecx != 0x91F180B9u) {  // 006D7F70 jz 0x006D7F99
+                        if (c.ecx != 0x948F8C08u) goto loc_006D80AF;  // 006D7F78 jnz 0x006D80AF
+                        if (c.eax != 0) {  // 006D7F80 jz 0x006D7F90
+                            c.edx = R32(0x8CB8ACu);  // 006D7F82 mov edx, [0x008CB8AC]
+                            W32(c.eax, c.edx);  // 006D7F88 mov [eax], edx
+                            c.eax = R32(0x8CB8ACu);  // 006D7F8A mov eax, [0x008CB8AC]
+                            return Ret(c);  // 006D7F8F ret
+                        }
+                        W32(0x8CB8ACu, c.edx);  // 006D7F90 mov [0x008CB8AC], edx
+                        c.eax = c.edx;  // 006D7F96 mov eax, edx
+                        return Ret(c);  // 006D7F98 ret
+                    }
+                    if (c.eax != 0) {  // 006D7F9B jz 0x006D7FAB
+                        c.ecx = R32(0x8CB84Cu);  // 006D7F9D mov ecx, [0x008CB84C]
+                        W32(c.eax, c.ecx);  // 006D7FA3 mov [eax], ecx
+                        c.eax = R32(0x8CB84Cu);  // 006D7FA5 mov eax, [0x008CB84C]
+                        return Ret(c);  // 006D7FAA ret
+                    }
+                    W32(0x8CB84Cu, c.edx);  // 006D7FAB mov [0x008CB84C], edx
+                    c.eax = c.edx;  // 006D7FB1 mov eax, edx
+                    return Ret(c);  // 006D7FB3 ret
+                }
+                if (c.eax != 0) {  // 006D7FB6 jz 0x006D7FC6
+                    c.edx = R32(0x8CB8DCu);  // 006D7FB8 mov edx, [0x008CB8DC]
+                    W32(c.eax, c.edx);  // 006D7FBE mov [eax], edx
+                    c.eax = R32(0x8CB8DCu);  // 006D7FC0 mov eax, [0x008CB8DC]
+                    return Ret(c);  // 006D7FC5 ret
+                }
+                W32(0x8CB8DCu, c.edx);  // 006D7FC6 mov [0x008CB8DC], edx
+                c.eax = c.edx;  // 006D7FCC mov eax, edx
+                return Ret(c);  // 006D7FCE ret
+            }
+            if (c.ecx != 0xA93D9EF3u) {  // 006D7FD5 jz 0x006D7FFE
+                if (c.ecx != 0xC05D7A2Cu) goto loc_006D80AF;  // 006D7FDD jnz 0x006D80AF
+                if (c.eax != 0) {  // 006D7FE5 jz 0x006D7FF5
+                    c.ecx = R32(0x8CB864u);  // 006D7FE7 mov ecx, [0x008CB864]
+                    W32(c.eax, c.ecx);  // 006D7FED mov [eax], ecx
+                    c.eax = R32(0x8CB864u);  // 006D7FEF mov eax, [0x008CB864]
+                    return Ret(c);  // 006D7FF4 ret
+                }
+                W32(0x8CB864u, c.edx);  // 006D7FF5 mov [0x008CB864], edx
+                c.eax = c.edx;  // 006D7FFB mov eax, edx
+                return Ret(c);  // 006D7FFD ret
+            }
+            if (c.eax != 0) {  // 006D8000 jz 0x006D8010
+                c.edx = R32(0x8CB930u);  // 006D8002 mov edx, [0x008CB930]
+                W32(c.eax, c.edx);  // 006D8008 mov [eax], edx
+                c.eax = R32(0x8CB930u);  // 006D800A mov eax, [0x008CB930]
+                return Ret(c);  // 006D800F ret
+            }
+            W32(0x8CB930u, c.edx);  // 006D8010 mov [0x008CB930], edx
+            c.eax = c.edx;  // 006D8016 mov eax, edx
+            return Ret(c);  // 006D8018 ret
+        }
+        if (c.eax != 0) {  // 006D801B jz 0x006D802B
+            c.ecx = R32(0x8CB8A0u);  // 006D801D mov ecx, [0x008CB8A0]
+            W32(c.eax, c.ecx);  // 006D8023 mov [eax], ecx
+            c.eax = R32(0x8CB8A0u);  // 006D8025 mov eax, [0x008CB8A0]
+            return Ret(c);  // 006D802A ret
+        }
+        W32(0x8CB8A0u, c.edx);  // 006D802B mov [0x008CB8A0], edx
+        c.eax = c.edx;  // 006D8031 mov eax, edx
+        return Ret(c);  // 006D8033 ret
+    }
+    if (c.ecx <= 0xC605F893u) {  // 006D803A jnbe 0x006D809F
+        if (c.ecx != 0xC605F893u) {  // 006D803C jz 0x006D8084
+            if (c.ecx != 0xC6009863u) {  // 006D8044 jz 0x006D8069
+                if (c.ecx != 0xC602EB09u) goto loc_006D80AF;  // 006D804C jnz 0x006D80AF
+                if (c.eax != 0) {  // 006D8050 jz 0x006D8060
+                    c.edx = R32(0x8CB858u);  // 006D8052 mov edx, [0x008CB858]
+                    W32(c.eax, c.edx);  // 006D8058 mov [eax], edx
+                    c.eax = R32(0x8CB858u);  // 006D805A mov eax, [0x008CB858]
+                    return Ret(c);  // 006D805F ret
+                }
+                W32(0x8CB858u, c.edx);  // 006D8060 mov [0x008CB858], edx
+                c.eax = c.edx;  // 006D8066 mov eax, edx
+                return Ret(c);  // 006D8068 ret
+            }
+            if (c.eax != 0) {  // 006D806B jz 0x006D807B
+                c.ecx = R32(0x8CB87Cu);  // 006D806D mov ecx, [0x008CB87C]
+                W32(c.eax, c.ecx);  // 006D8073 mov [eax], ecx
+                c.eax = R32(0x8CB87Cu);  // 006D8075 mov eax, [0x008CB87C]
+                return Ret(c);  // 006D807A ret
+            }
+            W32(0x8CB87Cu, c.edx);  // 006D807B mov [0x008CB87C], edx
+            c.eax = c.edx;  // 006D8081 mov eax, edx
+            return Ret(c);  // 006D8083 ret
+        }
+        if (c.eax != 0) {  // 006D8086 jz 0x006D8096
+            c.edx = R32(0x8CB8C4u);  // 006D8088 mov edx, [0x008CB8C4]
+            W32(c.eax, c.edx);  // 006D808E mov [eax], edx
+            c.eax = R32(0x8CB8C4u);  // 006D8090 mov eax, [0x008CB8C4]
+            return Ret(c);  // 006D8095 ret
+        }
+        W32(0x8CB8C4u, c.edx);  // 006D8096 mov [0x008CB8C4], edx
+        c.eax = c.edx;  // 006D809C mov eax, edx
+        return Ret(c);  // 006D809E ret
+    }
+    if (c.ecx == 0xC60AF893u) goto loc_006D80CD;  // 006D80A5 jz 0x006D80CD
+    if (c.ecx == 0xDF3DBDCBu) goto loc_006D80B2;  // 006D80AD jz 0x006D80B2
+loc_006D80AF:
+    c.eax = 0u;  // 006D80AF xor eax, eax
+    return Ret(c);  // 006D80B1 ret
+loc_006D80B2:
+    if (c.eax != 0) {  // 006D80B4 jz 0x006D80C4
+        c.ecx = R32(0x8CB81Cu);  // 006D80B6 mov ecx, [0x008CB81C]
+        W32(c.eax, c.ecx);  // 006D80BC mov [eax], ecx
+        c.eax = R32(0x8CB81Cu);  // 006D80BE mov eax, [0x008CB81C]
+        return Ret(c);  // 006D80C3 ret
+    }
+    W32(0x8CB81Cu, c.edx);  // 006D80C4 mov [0x008CB81C], edx
+    c.eax = c.edx;  // 006D80CA mov eax, edx
+    return Ret(c);  // 006D80CC ret
+loc_006D80CD:
+    if (c.eax != 0) {  // 006D80CF jz 0x006D80DF
+        c.edx = R32(0x8CB8F4u);  // 006D80D1 mov edx, [0x008CB8F4]
+        W32(c.eax, c.edx);  // 006D80D7 mov [eax], edx
+        c.eax = R32(0x8CB8F4u);  // 006D80D9 mov eax, [0x008CB8F4]
+        return Ret(c);  // 006D80DE ret
+    }
+    W32(0x8CB8F4u, c.edx);  // 006D80DF mov [0x008CB8F4], edx
+    c.eax = c.edx;  // 006D80E5 mov eax, edx
+    return Ret(c);  // 006D80E7 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(006D7D60) { decomp::exact::LevelScript_mons1_AnimHandles_mons1_jeep_gunner_dummies(ctx); }
 DECOMP_FUNC(006D9CD0) { decomp::LevelScript_mons1_AnimHandle_GetSet(ctx); }
 DECOMP_FUNC(006D9EA0) { decomp::LevelScript_mons1_AnimHandle_Lookup(ctx); }
 DECOMP_FUNC(006DA050) { decomp::BroLvl_mons1_IsLevelAnimTreeName(ctx); }

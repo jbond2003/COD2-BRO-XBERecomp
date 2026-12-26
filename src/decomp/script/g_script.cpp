@@ -1744,48 +1744,6 @@ void NameMap_InsertGlobal(X86Context& c) {
     Jump_fe_small(c, 0x002D5AD0);
 }
 
-// HudElem_SetShaderTimer (a0..a4): 0x302fb0 with (0, a1, a2, a3, a4), ecx a0
-void HudElem_SetShaderTimer(X86Context& c) {
-    c.eax = R32_fe_small(c.esp + 0x14);
-    c.ecx = R32_fe_small(c.esp + 0x10);
-    c.edx = R32_fe_small(c.esp + 0x0C);
-    Push_fe_small(c, c.eax);
-    c.eax = R32_fe_small(c.esp + 0x0C);
-    Push_fe_small(c, c.ecx);
-    c.ecx = R32_fe_small(c.esp + 0x0C);
-    Push_fe_small(c, c.edx);
-    Push_fe_small(c, c.eax);
-    Push_fe_small(c, 0);
-    CallAt_fe_small(c, 0x00302FB0, 0x003039FF);
-    c.esp += 0x14;
-    c.esp += 4;
-}
-
-// HudElem_SetText (a0..a3): 0x268e60 with (a0, s, s, a2, a3, a1, 0, 0x17), s the string table's (+8 of 0x95f534),
-// with 0x98600c holding 0x986010 for the call
-void HudElem_SetTextFromTable(X86Context& c) {
-    c.eax = R32_fe_small(0x00986010);
-    c.ecx = R32_fe_small(0x0095F534);
-    c.edx = R32_fe_small(c.esp + 8);
-    Push_fe_small(c, 0x17);
-    Push_fe_small(c, 0);
-    Push_fe_small(c, c.edx);
-    c.edx = R32_fe_small(c.esp + 0x18);
-    W32_fe_small(0x0098600C, c.eax);
-    c.eax = R32_fe_small(c.ecx + 8);
-    c.ecx = R32_fe_small(c.esp + 0x1C);
-    Push_fe_small(c, c.ecx);
-    Push_fe_small(c, c.edx);
-    Push_fe_small(c, c.eax);
-    Push_fe_small(c, c.eax);
-    c.eax = R32_fe_small(c.esp + 0x20);
-    Push_fe_small(c, c.eax);
-    CallAt_fe_small(c, 0x00268E60, 0x00307002);
-    c.esp += 0x20;
-    W32_fe_small(0x0098600C, 0);
-    c.esp += 4;
-}
-
 // the two texts of a split play time (esi +0x40, +0x44) set to the empty string 0x82dfeb (their vtable +0x78)
 void FE_ClearSplitTimes(X86Context& c) {
     c.ecx = R32_fe_small(c.esi + 0x40);
@@ -1878,16 +1836,6 @@ void Menu_SetDirectionTimed(X86Context& c, uint32_t off) {
             W8_fe_small(c.ecx + 0x32, uint8_t(c.eax));
             W32_fe_small(c.ecx + 0x1C, c.xmm[0].u[0]);
         }
-    }
-    c.esp += 0xC;
-}
-
-// GameplayMenu's: only when it has a list (+0x38)
-void GameplayMenu_SetDirection(X86Context& c) {
-    c.eax = R32_fe_small(c.ecx + 0x38);
-    if (c.eax != 0) {
-        Menu_SetDirectionTimed(c, 0x40);
-        return;
     }
     c.esp += 0xC;
 }
@@ -1986,35 +1934,6 @@ void HudCompTankHealth_SetVisible(X86Context& c) {
     c.esi = Pop_fe_small(c);
     c.ebx = Pop_fe_small(c);
     c.esp += 0xC;
-}
-
-// HudCompTankShells_Setup (menu): its three elements found by name (0x321650, eax the menu) into +8, +0xc, +0x10,
-// and +0x14 the second's vtable +0xb0 (on the x87 stack, stored as a float) (ret 4)
-void HudCompTankShells_Setup(X86Context& c) {
-    Push_fe_small(c, c.esi);
-    Push_fe_small(c, c.edi);
-    c.edi = R32_fe_small(c.esp + 0xC);
-    Push_fe_small(c, 0x0082DDCC);
-    c.eax = c.edi;
-    c.esi = c.ecx;
-    CallAt_fe_small(c, 0x00321650, 0x003242F4);
-    W32_fe_small(c.esi + 8, c.eax);
-    Push_fe_small(c, 0x0082DDBC);
-    c.eax = c.edi;
-    CallAt_fe_small(c, 0x00321650, 0x00324303);
-    W32_fe_small(c.esi + 0xC, c.eax);
-    Push_fe_small(c, 0x0082DDB4);
-    c.eax = c.edi;
-    CallAt_fe_small(c, 0x00321650, 0x00324312);
-    c.ecx = R32_fe_small(c.esi + 0xC);
-    W32_fe_small(c.esi + 0x10, c.eax);
-    c.eax = R32_fe_small(c.ecx);
-    CallAt_fe_small(c, R32_fe_small(c.eax + 0xB0), 0x00324320);
-    kernel::G<float>(c.esi + 0x14) = float(c.st[c.top]);
-    x87_pop(c);
-    c.edi = Pop_fe_small(c);
-    c.esi = Pop_fe_small(c);
-    c.esp += 8;
 }
 
 // PauseMenu_Select (i): when the HUD's fade (+0x40 of 0x95f900's +0x1c) is at least 0x83eafc and i is below the
@@ -2133,8 +2052,51 @@ DECOMP_FUNC(00012F10) { decomp::exact::DifficultyMenu_Call(ctx); }
 DECOMP_FUNC(000148A0) { HandleTable_CopyC(ctx); }
 DECOMP_FUNC(00014B70) { HandleTable_CopyString(ctx); }
 DECOMP_FUNC(00301640) { NameMap_InsertGlobal(ctx); }
-DECOMP_FUNC(003039E0) { HudElem_SetShaderTimer(ctx); }
-DECOMP_FUNC(00306FD0) { HudElem_SetTextFromTable(ctx); }
+namespace decomp::exact {
+static void HudElem_SetShaderTimer(X86Context& c) {
+    c.eax = R32(c.esp + 0x14u);  // 003039E0 mov eax, [esp+0x14]
+    c.ecx = R32(c.esp + 0x10u);  // 003039E4 mov ecx, [esp+0x10]
+    c.edx = R32(c.esp + 0xCu);  // 003039E8 mov edx, [esp+0x0C]
+    Push(c, c.eax);  // 003039EC push eax
+    c.eax = R32(c.esp + 0xCu);  // 003039ED mov eax, [esp+0x0C]
+    Push(c, c.ecx);  // 003039F1 push ecx
+    c.ecx = R32(c.esp + 0xCu);  // 003039F2 mov ecx, [esp+0x0C]
+    Push(c, c.edx);  // 003039F6 push edx
+    Push(c, c.eax);  // 003039F7 push eax
+    Push(c, 0x0u);  // 003039F8 push 0x00
+    CallAt(c, 0x00302FB0, 0x003039FF);  // 003039FA call 0x00302FB0
+    c.esp = c.esp + 0x14u;  // 003039FF add esp, 0x14
+    return Ret(c);  // 00303A02 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(003039E0) { decomp::exact::HudElem_SetShaderTimer(ctx); }
+namespace decomp::exact {
+// HudElem_SetText (a0..a3): 0x268e60 with (a0, s, s, a2, a3, a1, 0, 0x17), s the string table's (+8 of 0x95f534),
+// with 0x98600c holding 0x986010 for the call
+static void HudElem_SetTextFromTable(X86Context& c) {
+    c.eax = R32(0x986010u);  // 00306FD0 mov eax, [0x00986010]
+    c.ecx = R32(0x95F534u);  // 00306FD5 mov ecx, [0x0095F534]
+    c.edx = R32(c.esp + 0x8u);  // 00306FDB mov edx, [esp+0x08]
+    Push(c, 0x17u);  // 00306FDF push 0x17
+    Push(c, 0x0u);  // 00306FE1 push 0x00
+    Push(c, c.edx);  // 00306FE3 push edx
+    c.edx = R32(c.esp + 0x18u);  // 00306FE4 mov edx, [esp+0x18]
+    W32(0x98600Cu, c.eax);  // 00306FE8 mov [0x0098600C], eax
+    c.eax = R32(c.ecx + 0x8u);  // 00306FED mov eax, [ecx+0x08]
+    c.ecx = R32(c.esp + 0x1Cu);  // 00306FF0 mov ecx, [esp+0x1C]
+    Push(c, c.ecx);  // 00306FF4 push ecx
+    Push(c, c.edx);  // 00306FF5 push edx
+    Push(c, c.eax);  // 00306FF6 push eax
+    Push(c, c.eax);  // 00306FF7 push eax
+    c.eax = R32(c.esp + 0x20u);  // 00306FF8 mov eax, [esp+0x20]
+    Push(c, c.eax);  // 00306FFC push eax
+    CallAt(c, 0x00268E60, 0x00307002);  // 00306FFD call 0x00268E60
+    c.esp = c.esp + 0x20u;  // 00307002 add esp, 0x20
+    W32(0x98600Cu, 0x0u);  // 00307005 mov dword ptr [0x0098600C], 0x00
+    return Ret(c);  // 0030700F ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00306FD0) { decomp::exact::HudElem_SetTextFromTable(ctx); }
 DECOMP_FUNC(0030CFB0) { FE_ClearSplitTimes(ctx); }
 DECOMP_FUNC(0030E770) { Nop(ctx); }
 DECOMP_FUNC(0030F090) { UIMenuItem_SetByteAndRefresh(ctx, 0x16, 0x0030F09F); }
@@ -2151,9 +2113,90 @@ DECOMP_FUNC(00318590) {
 DECOMP_FUNC(00318810) { HudComp_ShowParts(ctx, {0x0C, 0x08}, {0x0031882B, 0x00318835}); }
 DECOMP_FUNC(00318AE0) { HudCompTankHealth_SetVisible(ctx); }
 DECOMP_FUNC(0031ED00) { Menu_SetDirectionTimed(ctx, 0x40); }
-DECOMP_FUNC(0031EDC0) { GameplayMenu_SetDirection(ctx); }
-DECOMP_FUNC(0031F8B0) { Menu_SetDirectionTimed(ctx, 0x38); }
-DECOMP_FUNC(003242E0) { HudCompTankShells_Setup(ctx); }
+namespace decomp::exact {
+// GameplayMenu's: only when it has a list (+0x38)
+static void GameplayMenu_SetDirection(X86Context& c) {
+    c.eax = R32(c.ecx + 0x38u);  // 0031EDC0 mov eax, [ecx+0x38]
+    if (c.eax == 0) goto loc_0031EE08;  // 0031EDC5 jz 0x0031EE08
+    LoadSS(c, 0, R32(0x8DDAA8u));  // 0031EDC7 movss xmm0, dword ptr [0x008DDAA8]
+    c.eax = 0u;  // 0031EDCF xor eax, eax
+    SetLow8(c.eax, uint32_t(R8(c.ecx + 0x2Au)));  // 0031EDD1 mov al, byte ptr [ecx+0x2A]
+    W32(c.ecx + 0x40u, c.xmm[0].u[0]);  // 0031EDD4 movss [ecx+0x40], xmm0
+    c.eax = c.eax >> 7u;  // 0031EDD9 shr eax, 0x07
+    if (((c.eax & 0xFF) & 0x1u) == 0) goto loc_0031EE08;  // 0031EDDE jz 0x0031EE08
+    c.eax = R32(c.esp + 0x8u);  // 0031EDE0 mov eax, [esp+0x08]
+    if (c.eax == 0x4u) goto loc_0031EDF8;  // 0031EDE7 jz 0x0031EDF8
+    if (c.eax == 0x8u) goto loc_0031EDF8;  // 0031EDEC jz 0x0031EDF8
+    if (c.eax == 0x10u) goto loc_0031EDF8;  // 0031EDF1 jz 0x0031EDF8
+    if (c.eax != 0x20u) goto loc_0031EE08;  // 0031EDF6 jnz 0x0031EE08
+loc_0031EDF8:
+    LoadSS(c, 0, R32(0x83066Cu));  // 0031EDF8 movss xmm0, dword ptr [0x0083066C]
+    W8(c.ecx + 0x32u, uint8_t((c.eax & 0xFF)));  // 0031EE00 mov byte ptr [ecx+0x32], al
+    W32(c.ecx + 0x1Cu, c.xmm[0].u[0]);  // 0031EE03 movss [ecx+0x1C], xmm0
+loc_0031EE08:
+    return Ret(c, 0x8);  // 0031EE08 ret 0x08
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0031EDC0) { decomp::exact::GameplayMenu_SetDirection(ctx); }
+namespace decomp::exact {
+static void Menu_SetDirectionTimed(X86Context& c) {
+    LoadSS(c, 0, R32(0x8DDAA8u));  // 0031F8B0 movss xmm0, dword ptr [0x008DDAA8]
+    c.eax = 0u;  // 0031F8B8 xor eax, eax
+    SetLow8(c.eax, uint32_t(R8(c.ecx + 0x2Au)));  // 0031F8BA mov al, byte ptr [ecx+0x2A]
+    W32(c.ecx + 0x38u, c.xmm[0].u[0]);  // 0031F8BD movss [ecx+0x38], xmm0
+    c.eax = c.eax >> 7u;  // 0031F8C2 shr eax, 0x07
+    if (((c.eax & 0xFF) & 0x1u) == 0) goto loc_0031F8F1;  // 0031F8C7 jz 0x0031F8F1
+    c.eax = R32(c.esp + 0x8u);  // 0031F8C9 mov eax, [esp+0x08]
+    if (c.eax == 0x4u) goto loc_0031F8E1;  // 0031F8D0 jz 0x0031F8E1
+    if (c.eax == 0x8u) goto loc_0031F8E1;  // 0031F8D5 jz 0x0031F8E1
+    if (c.eax == 0x10u) goto loc_0031F8E1;  // 0031F8DA jz 0x0031F8E1
+    if (c.eax != 0x20u) goto loc_0031F8F1;  // 0031F8DF jnz 0x0031F8F1
+loc_0031F8E1:
+    LoadSS(c, 0, R32(0x83066Cu));  // 0031F8E1 movss xmm0, dword ptr [0x0083066C]
+    W8(c.ecx + 0x32u, uint8_t((c.eax & 0xFF)));  // 0031F8E9 mov byte ptr [ecx+0x32], al
+    W32(c.ecx + 0x1Cu, c.xmm[0].u[0]);  // 0031F8EC movss [ecx+0x1C], xmm0
+loc_0031F8F1:
+    return Ret(c, 0x8);  // 0031F8F1 ret 0x08
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(0031F8B0) { decomp::exact::Menu_SetDirectionTimed(ctx); }
+namespace decomp::exact {
+// st(i) of the x87 stack
+[[maybe_unused]] static inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+// fstp dword [a]: st0 stored as a float and popped
+[[maybe_unused]] static inline void FstpF(X86Context& c, uint32_t a) {
+    kernel::G<float>(a) = float(ST(c, 0));
+    x87_pop(c);
+}
+// HudCompTankShells_Setup (menu): its three elements found by name (0x321650, eax the menu) into +8, +0xc, +0x10,
+// and +0x14 the second's vtable +0xb0 (on the x87 stack, stored as a float) (ret 4)
+static void HudCompTankShells_Setup(X86Context& c) {
+    Push(c, c.esi);  // 003242E0 push esi
+    Push(c, c.edi);  // 003242E1 push edi
+    c.edi = R32(c.esp + 0xCu);  // 003242E2 mov edi, [esp+0x0C]
+    Push(c, 0x82DDCCu);  // 003242E6 push 0x82DDCC
+    c.eax = c.edi;  // 003242EB mov eax, edi
+    c.esi = c.ecx;  // 003242ED mov esi, ecx
+    CallAt(c, 0x00321650, 0x003242F4);  // 003242EF call 0x00321650
+    W32(c.esi + 0x8u, c.eax);  // 003242F4 mov [esi+0x08], eax
+    Push(c, 0x82DDBCu);  // 003242F7 push 0x82DDBC
+    c.eax = c.edi;  // 003242FC mov eax, edi
+    CallAt(c, 0x00321650, 0x00324303);  // 003242FE call 0x00321650
+    W32(c.esi + 0xCu, c.eax);  // 00324303 mov [esi+0x0C], eax
+    Push(c, 0x82DDB4u);  // 00324306 push 0x82DDB4
+    c.eax = c.edi;  // 0032430B mov eax, edi
+    CallAt(c, 0x00321650, 0x00324312);  // 0032430D call 0x00321650
+    c.ecx = R32(c.esi + 0xCu);  // 00324312 mov ecx, [esi+0x0C]
+    W32(c.esi + 0x10u, c.eax);  // 00324315 mov [esi+0x10], eax
+    c.eax = R32(c.ecx);  // 00324318 mov eax, [ecx]
+    CallAt(c, R32(c.eax + 0xB0u), 0x00324320);  // 0032431A call [eax+0xB0]
+    FstpF(c, c.esi + 0x14u);  // 00324320 fstp [esi+0x14]
+    c.edi = Pop(c);  // 00324323 pop edi
+    c.esi = Pop(c);  // 00324324 pop esi
+    return Ret(c, 0x4);  // 00324325 ret 0x04
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(003242E0) { decomp::exact::HudCompTankShells_Setup(ctx); }
 DECOMP_FUNC(00329FA0) { PauseMenu_Select(ctx); }
 
 // ---- from g_ents_small.cpp ----
@@ -16668,16 +16711,6 @@ void BroScr_ShakeCamera(X86Context& c) {
     Raw_scr_small(0x0027FE10, {c.ecx, radius}, 0x0030234F);
 }
 
-// BroScr_SetImports: the script code's functions put in the game import table's slots +0x654 ... +0x680
-void BroScr_SetImports(X86Context& c) {
-    static const uint32_t fns[12] = {0x00302EE0, 0x00303A70, 0x00303A40, 0x00303A10, 0x00302E60, 0x00302D60,
-                                     0x003039E0, 0x003039B0, 0x00303980, 0x00302C90, 0x003026C0, 0x00302640};
-    uint32_t X86Context::* const regs[3] = {&X86Context::eax, &X86Context::ecx, &X86Context::edx};
-    for (uint32_t i = 0; i < 12; i++) {
-        c.*regs[i % 3] = R32_scr_small(kImport);
-        W32_scr_small(c.*regs[i % 3] + 0x654 + i * 4, fns[i]);
-    }
-}
 }  // namespace
 DECOMP_FUNC(002F6130) {
     decomp::Obj_ZoneIdle(ctx);
@@ -16687,10 +16720,37 @@ DECOMP_FUNC(00302320) {
     decomp::BroScr_ShakeCamera(ctx);
     decomp::ReturnCdecl(ctx);
 }
-DECOMP_FUNC(00303BB0) {
-    decomp::BroScr_SetImports(ctx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+// BroScr_SetImports: the script code's functions put in the game import table's slots +0x654 ... +0x680
+static void BroScr_SetImports(X86Context& c) {
+    c.eax = R32(0x95F49Cu);  // 00303BB0 mov eax, [0x0095F49C]
+    W32(c.eax + 0x654u, 0x302EE0u);  // 00303BB5 mov dword ptr [eax+0x654], 0x302EE0
+    c.ecx = R32(0x95F49Cu);  // 00303BBF mov ecx, [0x0095F49C]
+    W32(c.ecx + 0x658u, 0x303A70u);  // 00303BC5 mov dword ptr [ecx+0x658], 0x303A70
+    c.edx = R32(0x95F49Cu);  // 00303BCF mov edx, [0x0095F49C]
+    W32(c.edx + 0x65Cu, 0x303A40u);  // 00303BD5 mov dword ptr [edx+0x65C], 0x303A40
+    c.eax = R32(0x95F49Cu);  // 00303BDF mov eax, [0x0095F49C]
+    W32(c.eax + 0x660u, 0x303A10u);  // 00303BE4 mov dword ptr [eax+0x660], 0x303A10
+    c.ecx = R32(0x95F49Cu);  // 00303BEE mov ecx, [0x0095F49C]
+    W32(c.ecx + 0x664u, 0x302E60u);  // 00303BF4 mov dword ptr [ecx+0x664], 0x302E60
+    c.edx = R32(0x95F49Cu);  // 00303BFE mov edx, [0x0095F49C]
+    W32(c.edx + 0x668u, 0x302D60u);  // 00303C04 mov dword ptr [edx+0x668], 0x302D60
+    c.eax = R32(0x95F49Cu);  // 00303C0E mov eax, [0x0095F49C]
+    W32(c.eax + 0x66Cu, 0x3039E0u);  // 00303C13 mov dword ptr [eax+0x66C], 0x3039E0
+    c.ecx = R32(0x95F49Cu);  // 00303C1D mov ecx, [0x0095F49C]
+    W32(c.ecx + 0x670u, 0x3039B0u);  // 00303C23 mov dword ptr [ecx+0x670], 0x3039B0
+    c.edx = R32(0x95F49Cu);  // 00303C2D mov edx, [0x0095F49C]
+    W32(c.edx + 0x674u, 0x303980u);  // 00303C33 mov dword ptr [edx+0x674], 0x303980
+    c.eax = R32(0x95F49Cu);  // 00303C3D mov eax, [0x0095F49C]
+    W32(c.eax + 0x678u, 0x302C90u);  // 00303C42 mov dword ptr [eax+0x678], 0x302C90
+    c.ecx = R32(0x95F49Cu);  // 00303C4C mov ecx, [0x0095F49C]
+    W32(c.ecx + 0x67Cu, 0x3026C0u);  // 00303C52 mov dword ptr [ecx+0x67C], 0x3026C0
+    c.edx = R32(0x95F49Cu);  // 00303C5C mov edx, [0x0095F49C]
+    W32(c.edx + 0x680u, 0x302640u);  // 00303C62 mov dword ptr [edx+0x680], 0x302640
+    return Ret(c);  // 00303C6C ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(00303BB0) { decomp::exact::BroScr_SetImports(ctx); }
 
 // ---- from scr_small2.cpp ----
 // Small script functions, second batch: key tables, entity fields read by the script natives, script arrays, actor

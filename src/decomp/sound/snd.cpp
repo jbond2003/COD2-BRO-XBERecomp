@@ -4812,84 +4812,86 @@ namespace {
 
 using namespace decomp::regs;
 
+}  // namespace
+}  // namespace
+namespace decomp::exact {
 // S_SetListenerFromViewEntity (002DDD70): the sound listener placed at the view entity's (0x95F534) origin with the
 // axes of its angles (AnglesToAxis, 0xC65C0, 0xC6640)
-void S_SetListenerFromViewEntity(X86Context& c) {
-    Push(c, c.ebp);
-    c.ebp = c.esp;
-    c.esp = c.esp & 0xFFFFFFF0u;
-    c.esp = c.esp - 0x88u;
-    c.eax = R32(0x95F534u);
-    c.eax = R32(c.eax + 0x4u);
-    c.ecx = c.eax + 0x140u;
-    c.edx = R32(c.ecx);
-    W32(c.esp + 0x48u, c.edx);
-    c.edx = R32(c.ecx + 0x4u);
-    W32(c.esp + 0x4Cu, c.edx);
-    c.edx = R32(c.ecx + 0x8u);
-    c.ecx = R32(c.ecx + 0xCu);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    W32(c.esp + 0x58u, c.edx);
-    c.edx = c.esp + 0x6Cu;
-    Push(c, c.edx);
-    c.eax = c.eax + 0x150u;
-    Push(c, c.eax);
-    c.esi = c.esp + 0x8Cu;
-    c.edi = c.esp + 0x18u;
-    W32(c.esp + 0x64u, c.ecx);
-    CallAt(c, 0x002A2AF0, 0x002DDDC2);
-    c.xmm[0] = X86Xmm{};
-    c.xmm[1] = c.xmm[0];
-    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.esp + 0x18u);
-    W32(c.esp + 0x80u, c.xmm[1].u[0]);
-    c.xmm[1] = c.xmm[0];
-    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0x20u);
-    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.esp + 0x1Cu);
-    W32(c.esp + 0x88u, c.xmm[0].u[0]);
-    W32(c.esp + 0x84u, c.xmm[1].u[0]);
-    c.eax = c.esp + 0x80u;
-    { uint32_t ea = (uint32_t)(c.eax); c.xmm[0] = kernel::G<X86Xmm>(ea); }
-    { uint32_t ea = (uint32_t)(c.esp + 0x38u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }
-    c.ecx = c.esi;
-    { uint32_t ea = (uint32_t)(c.ecx); c.xmm[0] = kernel::G<X86Xmm>(ea); }
-    { uint32_t ea = (uint32_t)(c.esp + 0x18u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }
-    LoadSS(c, 0, R32(c.esp + 0x58u));
-    W32(c.esp + 0x2Cu, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x5Cu));
-    W32(c.esp + 0x30u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x60u));
-    W32(c.esp + 0x34u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x38u));
-    W32(c.esp + 0x4Cu, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x3Cu));
-    W32(c.esp + 0x50u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x40u));
-    W32(c.esp + 0x54u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x18u));
-    W32(c.esp + 0x38u, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x1Cu));
-    c.edx = c.esp + 0x2Cu;
-    W32(c.esp + 0x3Cu, c.xmm[0].u[0]);
-    LoadSS(c, 0, R32(c.esp + 0x20u));
-    Push(c, c.edx);
-    W32(c.esp + 0x44u, c.xmm[0].u[0]);
-    CallAt(c, 0x000C65C0, 0x002DDE87);
-    c.eax = c.esp + 0x3Cu;
-    Push(c, c.eax);
-    c.ecx = c.esp + 0x54u;
-    Push(c, c.ecx);
-    CallAt(c, 0x000C6640, 0x002DDE96);
-    c.esp = c.esp + 0x14u;
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.esp = c.ebp;
-    c.ebp = Pop(c);
-    return Ret(c);
+static void S_SetListenerFromViewEntity(X86Context& c) {
+    Push(c, c.ebp);  // 002DDD70 push ebp
+    c.ebp = c.esp;  // 002DDD71 mov ebp, esp
+    c.esp = c.esp & 0xFFFFFFF0u;  // 002DDD73 and esp, 0xFFFFFFF0
+    c.esp = c.esp - 0x88u;  // 002DDD76 sub esp, 0x88
+    c.eax = R32(0x95F534u);  // 002DDD7C mov eax, [0x0095F534]
+    c.eax = R32(c.eax + 0x4u);  // 002DDD81 mov eax, [eax+0x04]
+    c.ecx = c.eax + 0x140u;  // 002DDD84 lea ecx, [eax+0x140]
+    c.edx = R32(c.ecx);  // 002DDD8A mov edx, [ecx]
+    W32(c.esp + 0x48u, c.edx);  // 002DDD8C mov [esp+0x48], edx
+    c.edx = R32(c.ecx + 0x4u);  // 002DDD90 mov edx, [ecx+0x04]
+    W32(c.esp + 0x4Cu, c.edx);  // 002DDD93 mov [esp+0x4C], edx
+    c.edx = R32(c.ecx + 0x8u);  // 002DDD97 mov edx, [ecx+0x08]
+    c.ecx = R32(c.ecx + 0xCu);  // 002DDD9A mov ecx, [ecx+0x0C]
+    Push(c, c.esi);  // 002DDD9D push esi
+    Push(c, c.edi);  // 002DDD9E push edi
+    W32(c.esp + 0x58u, c.edx);  // 002DDD9F mov [esp+0x58], edx
+    c.edx = c.esp + 0x6Cu;  // 002DDDA3 lea edx, [esp+0x6C]
+    Push(c, c.edx);  // 002DDDA7 push edx
+    c.eax = c.eax + 0x150u;  // 002DDDA8 add eax, 0x150
+    Push(c, c.eax);  // 002DDDAD push eax
+    c.esi = c.esp + 0x8Cu;  // 002DDDAE lea esi, [esp+0x8C]
+    c.edi = c.esp + 0x18u;  // 002DDDB5 lea edi, [esp+0x18]
+    W32(c.esp + 0x64u, c.ecx);  // 002DDDB9 mov [esp+0x64], ecx
+    CallAt(c, 0x002A2AF0, 0x002DDDC2);  // 002DDDBD call 0x002A2AF0
+    c.xmm[0] = X86Xmm{};  // 002DDDC2 xorps xmm0, xmm0
+    c.xmm[1] = c.xmm[0];  // 002DDDC5 movaps xmm1, xmm0
+    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.esp + 0x18u);  // 002DDDC8 subss xmm1, [esp+0x18]
+    W32(c.esp + 0x80u, c.xmm[1].u[0]);  // 002DDDCE movss [esp+0x80], xmm1
+    c.xmm[1] = c.xmm[0];  // 002DDDD7 movaps xmm1, xmm0
+    c.xmm[0].f[0] = c.xmm[0].f[0] - F(c.esp + 0x20u);  // 002DDDDA subss xmm0, [esp+0x20]
+    c.xmm[1].f[0] = c.xmm[1].f[0] - F(c.esp + 0x1Cu);  // 002DDDE0 subss xmm1, [esp+0x1C]
+    W32(c.esp + 0x88u, c.xmm[0].u[0]);  // 002DDDE6 movss [esp+0x88], xmm0
+    W32(c.esp + 0x84u, c.xmm[1].u[0]);  // 002DDDEF movss [esp+0x84], xmm1
+    c.eax = c.esp + 0x80u;  // 002DDDF8 lea eax, [esp+0x80]
+    { uint32_t ea = (uint32_t)(c.eax); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 002DDDFF movups xmm0, [eax]
+    { uint32_t ea = (uint32_t)(c.esp + 0x38u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 002DDE02 movaps [esp+0x38], xmm0
+    c.ecx = c.esi;  // 002DDE07 mov ecx, esi
+    { uint32_t ea = (uint32_t)(c.ecx); c.xmm[0] = kernel::G<X86Xmm>(ea); }  // 002DDE09 movups xmm0, [ecx]
+    { uint32_t ea = (uint32_t)(c.esp + 0x18u); kernel::G<X86Xmm>(ea) = c.xmm[0]; }  // 002DDE0C movaps [esp+0x18], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x58u));  // 002DDE11 movss xmm0, dword ptr [esp+0x58]
+    W32(c.esp + 0x2Cu, c.xmm[0].u[0]);  // 002DDE17 movss [esp+0x2C], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x5Cu));  // 002DDE1D movss xmm0, dword ptr [esp+0x5C]
+    W32(c.esp + 0x30u, c.xmm[0].u[0]);  // 002DDE23 movss [esp+0x30], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x60u));  // 002DDE29 movss xmm0, dword ptr [esp+0x60]
+    W32(c.esp + 0x34u, c.xmm[0].u[0]);  // 002DDE2F movss [esp+0x34], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x38u));  // 002DDE35 movss xmm0, dword ptr [esp+0x38]
+    W32(c.esp + 0x4Cu, c.xmm[0].u[0]);  // 002DDE3B movss [esp+0x4C], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x3Cu));  // 002DDE41 movss xmm0, dword ptr [esp+0x3C]
+    W32(c.esp + 0x50u, c.xmm[0].u[0]);  // 002DDE47 movss [esp+0x50], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x40u));  // 002DDE4D movss xmm0, dword ptr [esp+0x40]
+    W32(c.esp + 0x54u, c.xmm[0].u[0]);  // 002DDE53 movss [esp+0x54], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x18u));  // 002DDE59 movss xmm0, dword ptr [esp+0x18]
+    W32(c.esp + 0x38u, c.xmm[0].u[0]);  // 002DDE5F movss [esp+0x38], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x1Cu));  // 002DDE65 movss xmm0, dword ptr [esp+0x1C]
+    c.edx = c.esp + 0x2Cu;  // 002DDE6B lea edx, [esp+0x2C]
+    W32(c.esp + 0x3Cu, c.xmm[0].u[0]);  // 002DDE6F movss [esp+0x3C], xmm0
+    LoadSS(c, 0, R32(c.esp + 0x20u));  // 002DDE75 movss xmm0, dword ptr [esp+0x20]
+    Push(c, c.edx);  // 002DDE7B push edx
+    W32(c.esp + 0x44u, c.xmm[0].u[0]);  // 002DDE7C movss [esp+0x44], xmm0
+    CallAt(c, 0x000C65C0, 0x002DDE87);  // 002DDE82 call 0x000C65C0
+    c.eax = c.esp + 0x3Cu;  // 002DDE87 lea eax, [esp+0x3C]
+    Push(c, c.eax);  // 002DDE8B push eax
+    c.ecx = c.esp + 0x54u;  // 002DDE8C lea ecx, [esp+0x54]
+    Push(c, c.ecx);  // 002DDE90 push ecx
+    CallAt(c, 0x000C6640, 0x002DDE96);  // 002DDE91 call 0x000C6640
+    c.esp = c.esp + 0x14u;  // 002DDE96 add esp, 0x14
+    c.edi = Pop(c);  // 002DDE99 pop edi
+    c.esi = Pop(c);  // 002DDE9A pop esi
+    c.esp = c.ebp;  // 002DDE9B mov esp, ebp
+    c.ebp = Pop(c);  // 002DDE9D pop ebp
+    return Ret(c);  // 002DDE9E ret
 }
-}  // namespace
-}  // namespace
-DECOMP_FUNC(002DDD70) { decomp::S_SetListenerFromViewEntity(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(002DDD70) { decomp::exact::S_SetListenerFromViewEntity(ctx); }
 
 // ---- from a3_r16.cpp ----
 // agent 3, batch r16: vehicle spawn, stream, file system, sound, script and server reload functions,
@@ -5417,25 +5419,6 @@ void Snd_InitVoiceRecord(X86Context& c) {
     return Ret(c);
 }
 
-// SoundBank_Construct (002C36D0): a sound bank resource (esi) registered, its two flags cleared, its vtable set to
-// 0x8327A8 and its table set up (SoundBankTable_Init); returned (in: ESI)
-void SoundBank_Construct(X86Context& c) {
-    W32(c.esi, 0x838220u);
-    c.eax = R32(0x9719F8u);
-    if (int32_t(c.eax) < int32_t(0x14u)) {
-        W32(c.eax * 4 + 0x9719FCu, c.esi);
-        W32(0x9719F8u, R32(0x9719F8u) + 1u);
-    }
-    SetLow8(c.eax, 0u);
-    W8(c.esi + 0x4u, uint8_t((c.eax & 0xFF)));
-    W8(c.esi + 0x5u, uint8_t((c.eax & 0xFF)));
-    c.eax = c.esi + 0x8u;
-    W32(c.esi, 0x8327A8u);
-    CallAt(c, 0x0001ED50, 0x002C3703);
-    c.eax = c.esi;
-    return Ret(c);
-}
-
 // S_StopChannelByHandle (002C8E10): the channel of a sound handle (the argument, serial checked against 0x962860)
 // stopped (S_StopChannel) (ret 4)
 void S_StopChannelByHandle(X86Context& c) {
@@ -5531,7 +5514,27 @@ DECOMP_FUNC(002BD2F0) { decomp::Snd_InitParams(ctx); }
 DECOMP_FUNC(002BD460) { decomp::SndVoice_SetVelocityHandle(ctx); }
 DECOMP_FUNC(002BD4A0) { decomp::SndVoice_SetOriginHandle(ctx); }
 DECOMP_FUNC(002BDA00) { decomp::Snd_InitVoiceRecord(ctx); }
-DECOMP_FUNC(002C36D0) { decomp::SoundBank_Construct(ctx); }
+namespace decomp::exact {
+// SoundBank_Construct (002C36D0): a sound bank resource (esi) registered, its two flags cleared, its vtable set to
+// 0x8327A8 and its table set up (SoundBankTable_Init); returned (in: ESI)
+static void SoundBank_Construct(X86Context& c) {
+    W32(c.esi, 0x838220u);  // 002C36D0 mov dword ptr [esi], 0x838220
+    c.eax = R32(0x9719F8u);  // 002C36D6 mov eax, [0x009719F8]
+    if (int32_t(c.eax) < int32_t(0x14u)) {  // 002C36DE jnl 0x002C36ED
+        W32(c.eax * 4 + 0x9719FCu, c.esi);  // 002C36E0 mov [eax*4+0x9719FC], esi
+        W32(0x9719F8u, R32(0x9719F8u) + 1u);  // 002C36E7 inc [0x009719F8]
+    }
+    SetLow8(c.eax, 0u);  // 002C36ED xor al, al
+    W8(c.esi + 0x4u, uint8_t((c.eax & 0xFF)));  // 002C36EF mov byte ptr [esi+0x04], al
+    W8(c.esi + 0x5u, uint8_t((c.eax & 0xFF)));  // 002C36F2 mov byte ptr [esi+0x05], al
+    c.eax = c.esi + 0x8u;  // 002C36F5 lea eax, [esi+0x08]
+    W32(c.esi, 0x8327A8u);  // 002C36F8 mov dword ptr [esi], 0x8327A8
+    CallAt(c, 0x0001ED50, 0x002C3703);  // 002C36FE call 0x0001ED50
+    c.eax = c.esi;  // 002C3703 mov eax, esi
+    return Ret(c);  // 002C3705 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002C36D0) { decomp::exact::SoundBank_Construct(ctx); }
 DECOMP_FUNC(002C8E10) { decomp::S_StopChannelByHandle(ctx); }
 DECOMP_FUNC(002C8E60) { decomp::S_StopChannelThunk(ctx); }
 DECOMP_FUNC(002C8E70) { decomp::S_PlaySoundByHash(ctx); }

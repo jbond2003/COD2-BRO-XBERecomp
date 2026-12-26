@@ -325,10 +325,62 @@ DECOMP_FUNC(00318780) {
 }
 
 // this in ecx, the start time in xmm2
-DECOMP_FUNC(003111A0) {
-    decomp::HudCompCompass_UpdateMarkerPulse(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+static void HudCompCompass_UpdateMarkerPulse(X86Context& c) {
+    uint32_t ua = 0;
+    float fa = 0, fb = 0;
+    W8(c.ecx + 0x18u, uint8_t(0x0u));  // 003111A0 mov byte ptr [ecx+0x18], 0x00
+    c.eax = R32(0x94BD2Cu);  // 003111A4 mov eax, [0x0094BD2C]
+    if (int32_t(c.eax) <= 0) goto loc_00311260;  // 003111AB jle 0x00311260
+    c.edx = R32(0x94AC44u);  // 003111B1 mov edx, [0x0094AC44]
+    if (int32_t(c.edx) <= 0) goto loc_00311260;  // 003111B9 jle 0x00311260
+    LoadSS(c, 0, R32(0x83EB34u));  // 003111BF movss xmm0, dword ptr [0x0083EB34]
+    if (c.xmm[0].f[0] >= c.xmm[2].f[0]) goto loc_00311260;  // 003111CA jnb 0x00311260
+    c.xmm[0].f[0] = float(int32_t(R32(0x97253Cu)));  // 003111D0 cvtsi2ss xmm0, [0x0097253C]
+    c.xmm[1].f[0] = float(int32_t(c.edx));  // 003111D8 cvtsi2ss xmm1, edx
+    c.xmm[3] = c.xmm[1];  // 003111DC movaps xmm3, xmm1
+    c.xmm[3].f[0] = c.xmm[3].f[0] + c.xmm[2].f[0];  // 003111DF addss xmm3, xmm2
+    if (c.xmm[0].f[0] >= c.xmm[3].f[0]) goto loc_00311260;  // 003111E6 jnb 0x00311260
+    c.xmm[3].f[0] = float(int32_t(c.eax));  // 003111E8 cvtsi2ss xmm3, eax
+    c.xmm[1].f[0] = c.xmm[1].f[0] / c.xmm[3].f[0];  // 003111EC divss xmm1, xmm3
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[2].f[0];  // 003111F0 subss xmm0, xmm2
+    c.eax = 0u;  // 003111F4 xor eax, eax
+    if (!(c.xmm[0].f[0] > c.xmm[1].f[0])) goto loc_0031120A;  // 003111F9 jbe 0x0031120A
+    goto loc_00311200;  // 003111FB jmp 0x00311200
+loc_00311200:
+    c.xmm[0].f[0] = c.xmm[0].f[0] - c.xmm[1].f[0];  // 00311200 subss xmm0, xmm1
+    c.eax = c.eax + 1u;  // 00311204 inc eax
+    if (c.xmm[0].f[0] > c.xmm[1].f[0]) goto loc_00311200;  // 00311208 jnbe 0x00311200
+loc_0031120A:
+    c.xmm[0].f[0] = c.xmm[0].f[0] / c.xmm[1].f[0];  // 0031120A divss xmm0, xmm1
+    LoadSS(c, 1, R32(0x83EB24u));  // 0031120E movss xmm1, dword ptr [0x0083EB24]
+    fa = c.xmm[0].f[0]; fb = c.xmm[1].f[0];
+    c.xmm[2] = c.xmm[0];  // 00311219 movaps xmm2, xmm0
+    if (fa > fb) {  // 0031121C jbe 0x0031123D
+        LoadSS(c, 3, R32(0x83EB20u));  // 0031121E movss xmm3, dword ptr [0x0083EB20]
+        c.xmm[2].f[0] = c.xmm[2].f[0] - c.xmm[1].f[0];  // 00311226 subss xmm2, xmm1
+        c.xmm[2].f[0] = c.xmm[2].f[0] * F(0x83EBA8u);  // 0031122A mulss xmm2, [0x0083EBA8]
+        c.xmm[3].f[0] = c.xmm[3].f[0] - c.xmm[2].f[0];  // 00311232 subss xmm3, xmm2
+        W32(c.ecx + 0x10u, c.xmm[3].u[0]);  // 00311236 movss [ecx+0x10], xmm3
+        goto loc_0031124A;  // 0031123B jmp 0x0031124A
+    }
+    c.xmm[2].f[0] = c.xmm[2].f[0] * F(0x83EBA8u);  // 0031123D mulss xmm2, [0x0083EBA8]
+    W32(c.ecx + 0x10u, c.xmm[2].u[0]);  // 00311245 movss [ecx+0x10], xmm2
+loc_0031124A:
+    ua = c.eax;
+    W32(c.ecx + 0x14u, c.xmm[0].u[0]);  // 0031124C movss [ecx+0x14], xmm0
+    if (ua != 0) {  // 00311251 jz 0x0031125C
+        c.xmm[0].f[0] = c.xmm[0].f[0] * c.xmm[1].f[0];  // 00311253 mulss xmm0, xmm1
+        W32(c.ecx + 0x14u, c.xmm[0].u[0]);  // 00311257 movss [ecx+0x14], xmm0
+    }
+    W8(c.ecx + 0x18u, uint8_t(0x1u));  // 0031125C mov byte ptr [ecx+0x18], 0x01
+loc_00311260:
+    return Ret(c);  // 00311260 ret
 }
+}  // namespace decomp::exact
+DECOMP_FUNC(003111A0) { decomp::exact::HudCompCompass_UpdateMarkerPulse(ctx); }
 
 // this in ecx, one stack argument (unused) that the callee removes
 DECOMP_FUNC(003116F0) {

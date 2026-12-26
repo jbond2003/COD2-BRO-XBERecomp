@@ -1427,66 +1427,68 @@ namespace {
 
 using namespace decomp::regs;
 
+}  // namespace
+}  // namespace
+namespace decomp::exact {
 // DebugDraw_Shutdown (002B2E80): the debug draw queues' six arrays freed (Z_Free) and their state block (0x92BF60,
 // 11 words) cleared
-void DebugDraw_Shutdown(X86Context& c) {
+static void DebugDraw_Shutdown(X86Context& c) {
     uint32_t ua = 0, ub = 0;
-    c.eax = R32(0x92BF78u);
-    Push(c, c.esi);
-    c.esi = 0u;
-    if (c.eax != c.esi) {
-        Push(c, c.eax);
-        CallAt(c, 0x000428D0, 0x002B2E92);
-        c.esp = c.esp + 0x4u;
-        W32(0x92BF78u, c.esi);
+    c.eax = R32(0x92BF78u);  // 002B2E80 mov eax, [0x0092BF78]
+    Push(c, c.esi);  // 002B2E85 push esi
+    c.esi = 0u;  // 002B2E86 xor esi, esi
+    if (c.eax != c.esi) {  // 002B2E8A jz 0x002B2E9B
+        Push(c, c.eax);  // 002B2E8C push eax
+        CallAt(c, 0x000428D0, 0x002B2E92);  // 002B2E8D call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 002B2E92 add esp, 0x04
+        W32(0x92BF78u, c.esi);  // 002B2E95 mov [0x0092BF78], esi
     }
-    c.eax = R32(0x92BF7Cu);
-    if (c.eax != c.esi) {
-        Push(c, c.eax);
-        CallAt(c, 0x000428D0, 0x002B2EAA);
-        c.esp = c.esp + 0x4u;
-        W32(0x92BF7Cu, c.esi);
+    c.eax = R32(0x92BF7Cu);  // 002B2E9B mov eax, [0x0092BF7C]
+    if (c.eax != c.esi) {  // 002B2EA2 jz 0x002B2EB3
+        Push(c, c.eax);  // 002B2EA4 push eax
+        CallAt(c, 0x000428D0, 0x002B2EAA);  // 002B2EA5 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 002B2EAA add esp, 0x04
+        W32(0x92BF7Cu, c.esi);  // 002B2EAD mov [0x0092BF7C], esi
     }
-    c.eax = R32(0x92BF80u);
-    if (c.eax != c.esi) {
-        Push(c, c.eax);
-        CallAt(c, 0x000428D0, 0x002B2EC2);
-        c.esp = c.esp + 0x4u;
-        W32(0x92BF80u, c.esi);
+    c.eax = R32(0x92BF80u);  // 002B2EB3 mov eax, [0x0092BF80]
+    if (c.eax != c.esi) {  // 002B2EBA jz 0x002B2ECB
+        Push(c, c.eax);  // 002B2EBC push eax
+        CallAt(c, 0x000428D0, 0x002B2EC2);  // 002B2EBD call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 002B2EC2 add esp, 0x04
+        W32(0x92BF80u, c.esi);  // 002B2EC5 mov [0x0092BF80], esi
     }
-    c.eax = R32(0x92BF84u);
-    if (c.eax != c.esi) {
-        Push(c, c.eax);
-        CallAt(c, 0x000428D0, 0x002B2EDA);
-        c.esp = c.esp + 0x4u;
-        W32(0x92BF84u, c.esi);
+    c.eax = R32(0x92BF84u);  // 002B2ECB mov eax, [0x0092BF84]
+    if (c.eax != c.esi) {  // 002B2ED2 jz 0x002B2EE3
+        Push(c, c.eax);  // 002B2ED4 push eax
+        CallAt(c, 0x000428D0, 0x002B2EDA);  // 002B2ED5 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 002B2EDA add esp, 0x04
+        W32(0x92BF84u, c.esi);  // 002B2EDD mov [0x0092BF84], esi
     }
-    c.eax = R32(0x92BF68u);
-    if (c.eax != c.esi) {
-        Push(c, c.eax);
-        CallAt(c, 0x000428D0, 0x002B2EF2);
-        c.esp = c.esp + 0x4u;
-        W32(0x92BF68u, c.esi);
+    c.eax = R32(0x92BF68u);  // 002B2EE3 mov eax, [0x0092BF68]
+    if (c.eax != c.esi) {  // 002B2EEA jz 0x002B2EFB
+        Push(c, c.eax);  // 002B2EEC push eax
+        CallAt(c, 0x000428D0, 0x002B2EF2);  // 002B2EED call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 002B2EF2 add esp, 0x04
+        W32(0x92BF68u, c.esi);  // 002B2EF5 mov [0x0092BF68], esi
     }
-    c.eax = R32(0x92BF6Cu);
+    c.eax = R32(0x92BF6Cu);  // 002B2EFB mov eax, [0x0092BF6C]
     ua = c.eax; ub = c.esi;
-    c.esi = Pop(c);
-    if (ua != ub) {
-        Push(c, c.eax);
-        CallAt(c, 0x000428D0, 0x002B2F0B);
-        c.esp = c.esp + 0x4u;
+    c.esi = Pop(c);  // 002B2F02 pop esi
+    if (ua != ub) {  // 002B2F03 jz 0x002B2F0E
+        Push(c, c.eax);  // 002B2F05 push eax
+        CallAt(c, 0x000428D0, 0x002B2F0B);  // 002B2F06 call 0x000428D0
+        c.esp = c.esp + 0x4u;  // 002B2F0B add esp, 0x04
     }
-    Push(c, c.edi);
-    c.ecx = 0xBu;
-    c.eax = 0u;
-    c.edi = 0x92BF60u;
-    x86_rep_stos(c, kernel::g_base, 4);
-    c.edi = Pop(c);
-    return Ret(c);
+    Push(c, c.edi);  // 002B2F0E push edi
+    c.ecx = 0xBu;  // 002B2F0F mov ecx, 0x0B
+    c.eax = 0u;  // 002B2F14 xor eax, eax
+    c.edi = 0x92BF60u;  // 002B2F16 mov edi, 0x92BF60
+    x86_rep_stos(c, kernel::g_base, 4);  // 002B2F1B rep stosd
+    c.edi = Pop(c);  // 002B2F1D pop edi
+    return Ret(c);  // 002B2F1E ret
 }
-}  // namespace
-}  // namespace
-DECOMP_FUNC(002B2E80) { decomp::DebugDraw_Shutdown(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(002B2E80) { decomp::exact::DebugDraw_Shutdown(ctx); }
 
 // ---- from a3_r11.cpp ----
 // Empty functions (ret only) that nothing in the game refers to, in 0x220000-0x2F3FFF (batch r11),
@@ -1508,13 +1510,15 @@ namespace {
 
 using namespace decomp::regs;
 
+}  // namespace
+}  // namespace
+namespace decomp::exact {
 // SCR_EmptyUnused_2AB4F0 (002AB4F0)
-void SCR_EmptyUnused_2AB4F0(X86Context& c) {
-    return Ret(c);
+static void SCR_EmptyUnused_2AB4F0(X86Context& c) {
+    return Ret(c);  // 002AB4F0 ret
 }
-}  // namespace
-}  // namespace
-DECOMP_FUNC(002AB4F0) { decomp::SCR_EmptyUnused_2AB4F0(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(002AB4F0) { decomp::exact::SCR_EmptyUnused_2AB4F0(ctx); }
 
 // ---- from a3_r13.cpp ----
 // AI path and sight, spawn, vehicle, math, file and console functions (batch r13),
@@ -1662,32 +1666,35 @@ namespace {
 
 using namespace decomp::regs;
 
+}  // namespace
+}  // namespace
+namespace decomp::exact {
 // Netchan_ProcessThunk (002B2E40): a jump to Netchan_Process
-void Netchan_ProcessThunk(X86Context& c) {
-    return Jump(c, 0x002B13B0);
+static void Netchan_ProcessThunk(X86Context& c) {
+    return Jump(c, 0x002B13B0);  // 002B2E40 jmp 0x002B13B0
 }
-
+}  // namespace decomp::exact
+DECOMP_FUNC(002B2E40) { decomp::exact::Netchan_ProcessThunk(ctx); }
+namespace decomp::exact {
 // Netchan_SendByte3 (002B2E50): the byte 3 appended to the message (eax) and the message sent (Netchan_Transmit) on
 // the argument's channel (in: EAX)
-void Netchan_SendByte3(X86Context& c) {
-    c.ecx = R32(c.eax + 0x4u);
-    c.edx = R32(c.eax + 0xCu);
-    W8(c.ecx + c.edx * 1, uint8_t(0x3u));
-    c.ecx = R32(c.eax + 0xCu);
-    c.ecx = c.ecx + 1u;
-    W32(c.eax + 0xCu, c.ecx);
-    c.eax = R32(c.eax + 0x4u);
-    Push(c, c.eax);
-    c.eax = R32(c.esp + 0x8u);
-    Push(c, c.ecx);
-    CallAt(c, 0x002B1480, 0x002B2E6F);
-    c.esp = c.esp + 0x8u;
-    return Ret(c);
+static void Netchan_SendByte3(X86Context& c) {
+    c.ecx = R32(c.eax + 0x4u);  // 002B2E50 mov ecx, [eax+0x04]
+    c.edx = R32(c.eax + 0xCu);  // 002B2E53 mov edx, [eax+0x0C]
+    W8(c.ecx + c.edx * 1, uint8_t(0x3u));  // 002B2E56 mov byte ptr [ecx+edx*1], 0x03
+    c.ecx = R32(c.eax + 0xCu);  // 002B2E5A mov ecx, [eax+0x0C]
+    c.ecx = c.ecx + 1u;  // 002B2E5D inc ecx
+    W32(c.eax + 0xCu, c.ecx);  // 002B2E5E mov [eax+0x0C], ecx
+    c.eax = R32(c.eax + 0x4u);  // 002B2E61 mov eax, [eax+0x04]
+    Push(c, c.eax);  // 002B2E64 push eax
+    c.eax = R32(c.esp + 0x8u);  // 002B2E65 mov eax, [esp+0x08]
+    Push(c, c.ecx);  // 002B2E69 push ecx
+    CallAt(c, 0x002B1480, 0x002B2E6F);  // 002B2E6A call 0x002B1480
+    c.esp = c.esp + 0x8u;  // 002B2E6F add esp, 0x08
+    return Ret(c);  // 002B2E72 ret
 }
-}  // namespace
-}  // namespace
-DECOMP_FUNC(002B2E40) { decomp::Netchan_ProcessThunk(ctx); }
-DECOMP_FUNC(002B2E50) { decomp::Netchan_SendByte3(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(002B2E50) { decomp::exact::Netchan_SendByte3(ctx); }
 
 // ---- a3 round 1 ----
 // Agent 3, round 1: small functions of 0x1E0000 and above: the at-exit frees of the debug draw buffers.

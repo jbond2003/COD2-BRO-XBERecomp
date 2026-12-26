@@ -56,58 +56,6 @@ void BroLvl_mons1_Nop_6D6BE0(X86Context& c) {
     return Ret(c);  // 006D6BE0 ret
 }
 
-// BroLvl_mons1_StaticByKey (006D80F0): (ecx key, eax out*, edx value) for the keys 0x3D02BA6A, 0x39402D4E, 0x8EE36DB4 and 0xCE6510D4 (the words at 0x8CB954, 0x8CB948, 0x8CB960, 0x8CB93C): with out, *out and the result set to the word; without, the word set to value and value returned; other keys 0 (the same code as BroLvl_oran_StaticByKey, 0x00468580, of ORAN)
-void BroLvl_mons1_StaticByKey(X86Context& c) {
-    if (c.ecx <= 0x6E82942Fu) {  // 006D80F6 jnbe 0x006D815B
-        if (c.ecx != 0x6E82942Fu) {  // 006D80F8 jz 0x006D8140
-            if (c.ecx != 0x41980071u) {  // 006D8100 jz 0x006D8125
-                if (c.ecx != 0x6B7414A2u) goto loc_006D8163;  // 006D8108 jnz 0x006D8163
-                if (c.eax != 0) {  // 006D810C jz 0x006D811C
-                    c.ecx = R32(0x8CB954u);  // 006D810E mov ecx, [0x008CB954]
-                    W32(c.eax, c.ecx);  // 006D8114 mov [eax], ecx
-                    c.eax = R32(0x8CB954u);  // 006D8116 mov eax, [0x008CB954]
-                    return Ret(c);  // 006D811B ret
-                }
-                W32(0x8CB954u, c.edx);  // 006D811C mov [0x008CB954], edx
-                c.eax = c.edx;  // 006D8122 mov eax, edx
-                return Ret(c);  // 006D8124 ret
-            }
-            if (c.eax != 0) {  // 006D8127 jz 0x006D8137
-                c.edx = R32(0x8CB948u);  // 006D8129 mov edx, [0x008CB948]
-                W32(c.eax, c.edx);  // 006D812F mov [eax], edx
-                c.eax = R32(0x8CB948u);  // 006D8131 mov eax, [0x008CB948]
-                return Ret(c);  // 006D8136 ret
-            }
-            W32(0x8CB948u, c.edx);  // 006D8137 mov [0x008CB948], edx
-            c.eax = c.edx;  // 006D813D mov eax, edx
-            return Ret(c);  // 006D813F ret
-        }
-        if (c.eax != 0) {  // 006D8142 jz 0x006D8152
-            c.ecx = R32(0x8CB960u);  // 006D8144 mov ecx, [0x008CB960]
-            W32(c.eax, c.ecx);  // 006D814A mov [eax], ecx
-            c.eax = R32(0x8CB960u);  // 006D814C mov eax, [0x008CB960]
-            return Ret(c);  // 006D8151 ret
-        }
-        W32(0x8CB960u, c.edx);  // 006D8152 mov [0x008CB960], edx
-        c.eax = c.edx;  // 006D8158 mov eax, edx
-        return Ret(c);  // 006D815A ret
-    }
-    if (c.ecx == 0x9A0CC000u) goto loc_006D8166;  // 006D8161 jz 0x006D8166
-loc_006D8163:
-    c.eax = 0u;  // 006D8163 xor eax, eax
-    return Ret(c);  // 006D8165 ret
-loc_006D8166:
-    if (c.eax != 0) {  // 006D8168 jz 0x006D8178
-        c.edx = R32(0x8CB93Cu);  // 006D816A mov edx, [0x008CB93C]
-        W32(c.eax, c.edx);  // 006D8170 mov [eax], edx
-        c.eax = R32(0x8CB93Cu);  // 006D8172 mov eax, [0x008CB93C]
-        return Ret(c);  // 006D8177 ret
-    }
-    W32(0x8CB93Cu, c.edx);  // 006D8178 mov [0x008CB93C], edx
-    c.eax = c.edx;  // 006D817E mov eax, edx
-    return Ret(c);  // 006D8180 ret
-}
-
 // BroLvl_mons1_LevelApi_Empty74 (006D9CC0): the level callback at +0x74: a tail jump to BroScr_EmptyFunc_77 (0x124AA0) (the same code as BroLvl_prologue_LevelApi_Empty74, 0x0041B7F0, of PROLOGUE)
 void BroLvl_mons1_LevelApi_Empty74(X86Context& c) {
     return Jump(c, 0x00124AA0);  // 006D9CC0 jmp 0x00124AA0
@@ -4166,7 +4114,62 @@ DECOMP_FUNC(006D2F40) { decomp::BroLvl_mons1_Nop_6D2F40(ctx); }
 DECOMP_FUNC(006D2F50) { decomp::BroLvl_mons1_Unwind_ReleaseString8_6D2F50(ctx); }
 DECOMP_FUNC(006D6BD0) { decomp::BroLvl_mons1_EntDelete(ctx); }
 DECOMP_FUNC(006D6BE0) { decomp::BroLvl_mons1_Nop_6D6BE0(ctx); }
-DECOMP_FUNC(006D80F0) { decomp::BroLvl_mons1_StaticByKey(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// BroLvl_mons1_StaticByKey (006D80F0): (ecx key, eax out*, edx value) for the keys 0x3D02BA6A, 0x39402D4E, 0x8EE36DB4 and 0xCE6510D4 (the words at 0x8CB954, 0x8CB948, 0x8CB960, 0x8CB93C): with out, *out and the result set to the word; without, the word set to value and value returned; other keys 0 (the same code as BroLvl_oran_StaticByKey, 0x00468580, of ORAN)
+static void BroLvl_mons1_StaticByKey(X86Context& c) {
+    if (c.ecx <= 0x6E82942Fu) {  // 006D80F6 jnbe 0x006D815B
+        if (c.ecx != 0x6E82942Fu) {  // 006D80F8 jz 0x006D8140
+            if (c.ecx != 0x41980071u) {  // 006D8100 jz 0x006D8125
+                if (c.ecx != 0x6B7414A2u) goto loc_006D8163;  // 006D8108 jnz 0x006D8163
+                if (c.eax != 0) {  // 006D810C jz 0x006D811C
+                    c.ecx = R32(0x8CB954u);  // 006D810E mov ecx, [0x008CB954]
+                    W32(c.eax, c.ecx);  // 006D8114 mov [eax], ecx
+                    c.eax = R32(0x8CB954u);  // 006D8116 mov eax, [0x008CB954]
+                    return Ret(c);  // 006D811B ret
+                }
+                W32(0x8CB954u, c.edx);  // 006D811C mov [0x008CB954], edx
+                c.eax = c.edx;  // 006D8122 mov eax, edx
+                return Ret(c);  // 006D8124 ret
+            }
+            if (c.eax != 0) {  // 006D8127 jz 0x006D8137
+                c.edx = R32(0x8CB948u);  // 006D8129 mov edx, [0x008CB948]
+                W32(c.eax, c.edx);  // 006D812F mov [eax], edx
+                c.eax = R32(0x8CB948u);  // 006D8131 mov eax, [0x008CB948]
+                return Ret(c);  // 006D8136 ret
+            }
+            W32(0x8CB948u, c.edx);  // 006D8137 mov [0x008CB948], edx
+            c.eax = c.edx;  // 006D813D mov eax, edx
+            return Ret(c);  // 006D813F ret
+        }
+        if (c.eax != 0) {  // 006D8142 jz 0x006D8152
+            c.ecx = R32(0x8CB960u);  // 006D8144 mov ecx, [0x008CB960]
+            W32(c.eax, c.ecx);  // 006D814A mov [eax], ecx
+            c.eax = R32(0x8CB960u);  // 006D814C mov eax, [0x008CB960]
+            return Ret(c);  // 006D8151 ret
+        }
+        W32(0x8CB960u, c.edx);  // 006D8152 mov [0x008CB960], edx
+        c.eax = c.edx;  // 006D8158 mov eax, edx
+        return Ret(c);  // 006D815A ret
+    }
+    if (c.ecx == 0x9A0CC000u) goto loc_006D8166;  // 006D8161 jz 0x006D8166
+loc_006D8163:
+    c.eax = 0u;  // 006D8163 xor eax, eax
+    return Ret(c);  // 006D8165 ret
+loc_006D8166:
+    if (c.eax != 0) {  // 006D8168 jz 0x006D8178
+        c.edx = R32(0x8CB93Cu);  // 006D816A mov edx, [0x008CB93C]
+        W32(c.eax, c.edx);  // 006D8170 mov [eax], edx
+        c.eax = R32(0x8CB93Cu);  // 006D8172 mov eax, [0x008CB93C]
+        return Ret(c);  // 006D8177 ret
+    }
+    W32(0x8CB93Cu, c.edx);  // 006D8178 mov [0x008CB93C], edx
+    c.eax = c.edx;  // 006D817E mov eax, edx
+    return Ret(c);  // 006D8180 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(006D80F0) { decomp::exact::BroLvl_mons1_StaticByKey(ctx); }
 DECOMP_FUNC(006D9CC0) { decomp::BroLvl_mons1_LevelApi_Empty74(ctx); }
 DECOMP_FUNC(006D9E80) { decomp::BroLvl_mons1_LevelApi_Empty74_6D9E80(ctx); }
 DECOMP_FUNC(006D9E90) { decomp::BroLvl_mons1_LevelApi_BothTrue(ctx); }

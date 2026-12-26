@@ -736,291 +736,6 @@ void BroLvl_kasserine_Call9228C8AtPos(X86Context& c) {
     return Ret(c);  // 00536C6A ret
 }
 
-// LevelScript_kasserine_AnimHandles_kasserine_drones (00536CA0): (key in ecx, out* in eax, value in edx) the kasserine_drones anim handle table
-void LevelScript_kasserine_AnimHandles_kasserine_drones(X86Context& c) {
-    if (c.eax <= 0x80A8D7E4u) {  // 00536CA5 jnbe 0x00536E17
-        if (c.eax != 0x80A8D7E4u) {  // 00536CAB jz 0x00536DFC
-            if (c.eax <= 0x189124F2u) {  // 00536CB6 jnbe 0x00536D6C
-                if (c.eax != 0x189124F2u) {  // 00536CBC jz 0x00536D52
-                    if (c.eax <= 0x154F2EB1u) {  // 00536CC7 jnbe 0x00536D2C
-                        if (c.eax != 0x154F2EB1u) {  // 00536CC9 jz 0x00536D12
-                            if (c.eax != 0x38B194u) {  // 00536CD0 jz 0x00536CF7
-                                if (c.eax != 0xD360D04u) goto loc_00536EE3;  // 00536CD7 jnz 0x00536EE3
-                                if (c.ecx != 0) {  // 00536CDF jz 0x00536CEE
-                                    c.eax = R32(0x8C8D54u);  // 00536CE1 mov eax, [0x008C8D54]
-                                    W32(c.ecx, c.eax);  // 00536CE6 mov [ecx], eax
-                                    c.eax = R32(0x8C8D54u);  // 00536CE8 mov eax, [0x008C8D54]
-                                    return Ret(c);  // 00536CED ret
-                                }
-                                W32(0x8C8D54u, c.edx);  // 00536CEE mov [0x008C8D54], edx
-                                c.eax = c.edx;  // 00536CF4 mov eax, edx
-                                return Ret(c);  // 00536CF6 ret
-                            }
-                            if (c.ecx != 0) {  // 00536CF9 jz 0x00536D09
-                                c.edx = R32(0x8C8DFCu);  // 00536CFB mov edx, [0x008C8DFC]
-                                W32(c.ecx, c.edx);  // 00536D01 mov [ecx], edx
-                                c.eax = R32(0x8C8DFCu);  // 00536D03 mov eax, [0x008C8DFC]
-                                return Ret(c);  // 00536D08 ret
-                            }
-                            W32(0x8C8DFCu, c.edx);  // 00536D09 mov [0x008C8DFC], edx
-                            c.eax = c.edx;  // 00536D0F mov eax, edx
-                            return Ret(c);  // 00536D11 ret
-                        }
-                        if (c.ecx != 0) {  // 00536D14 jz 0x00536D23
-                            c.eax = R32(0x8C8DB4u);  // 00536D16 mov eax, [0x008C8DB4]
-                            W32(c.ecx, c.eax);  // 00536D1B mov [ecx], eax
-                            c.eax = R32(0x8C8DB4u);  // 00536D1D mov eax, [0x008C8DB4]
-                            return Ret(c);  // 00536D22 ret
-                        }
-                        W32(0x8C8DB4u, c.edx);  // 00536D23 mov [0x008C8DB4], edx
-                        c.eax = c.edx;  // 00536D29 mov eax, edx
-                        return Ret(c);  // 00536D2B ret
-                    }
-                    if (c.eax != 0x154F2EB2u) goto loc_00536EE3;  // 00536D31 jnz 0x00536EE3
-                    if (c.ecx != 0) {  // 00536D39 jz 0x00536D49
-                        c.edx = R32(0x8C8DC0u);  // 00536D3B mov edx, [0x008C8DC0]
-                        W32(c.ecx, c.edx);  // 00536D41 mov [ecx], edx
-                        c.eax = R32(0x8C8DC0u);  // 00536D43 mov eax, [0x008C8DC0]
-                        return Ret(c);  // 00536D48 ret
-                    }
-                    W32(0x8C8DC0u, c.edx);  // 00536D49 mov [0x008C8DC0], edx
-                    c.eax = c.edx;  // 00536D4F mov eax, edx
-                    return Ret(c);  // 00536D51 ret
-                }
-                if (c.ecx != 0) {  // 00536D54 jz 0x00536D63
-                    c.eax = R32(0x8C8DE4u);  // 00536D56 mov eax, [0x008C8DE4]
-                    W32(c.ecx, c.eax);  // 00536D5B mov [ecx], eax
-                    c.eax = R32(0x8C8DE4u);  // 00536D5D mov eax, [0x008C8DE4]
-                    return Ret(c);  // 00536D62 ret
-                }
-                W32(0x8C8DE4u, c.edx);  // 00536D63 mov [0x008C8DE4], edx
-                c.eax = c.edx;  // 00536D69 mov eax, edx
-                return Ret(c);  // 00536D6B ret
-            }
-            if (c.eax <= 0x6E82942Fu) {  // 00536D71 jnbe 0x00536DD7
-                if (c.eax != 0x6E82942Fu) {  // 00536D73 jz 0x00536DBC
-                    if (c.eax != 0x314DB5C1u) {  // 00536D7A jz 0x00536DA2
-                        if (c.eax != 0x55D696E2u) goto loc_00536EE3;  // 00536D81 jnz 0x00536EE3
-                        if (c.ecx != 0) {  // 00536D89 jz 0x00536D99
-                            c.edx = R32(0x8C8D3Cu);  // 00536D8B mov edx, [0x008C8D3C]
-                            W32(c.ecx, c.edx);  // 00536D91 mov [ecx], edx
-                            c.eax = R32(0x8C8D3Cu);  // 00536D93 mov eax, [0x008C8D3C]
-                            return Ret(c);  // 00536D98 ret
-                        }
-                        W32(0x8C8D3Cu, c.edx);  // 00536D99 mov [0x008C8D3C], edx
-                        c.eax = c.edx;  // 00536D9F mov eax, edx
-                        return Ret(c);  // 00536DA1 ret
-                    }
-                    if (c.ecx != 0) {  // 00536DA4 jz 0x00536DB3
-                        c.eax = R32(0x8C8D90u);  // 00536DA6 mov eax, [0x008C8D90]
-                        W32(c.ecx, c.eax);  // 00536DAB mov [ecx], eax
-                        c.eax = R32(0x8C8D90u);  // 00536DAD mov eax, [0x008C8D90]
-                        return Ret(c);  // 00536DB2 ret
-                    }
-                    W32(0x8C8D90u, c.edx);  // 00536DB3 mov [0x008C8D90], edx
-                    c.eax = c.edx;  // 00536DB9 mov eax, edx
-                    return Ret(c);  // 00536DBB ret
-                }
-                if (c.ecx != 0) {  // 00536DBE jz 0x00536DCE
-                    c.edx = R32(0x8C8D48u);  // 00536DC0 mov edx, [0x008C8D48]
-                    W32(c.ecx, c.edx);  // 00536DC6 mov [ecx], edx
-                    c.eax = R32(0x8C8D48u);  // 00536DC8 mov eax, [0x008C8D48]
-                    return Ret(c);  // 00536DCD ret
-                }
-                W32(0x8C8D48u, c.edx);  // 00536DCE mov [0x008C8D48], edx
-                c.eax = c.edx;  // 00536DD4 mov eax, edx
-                return Ret(c);  // 00536DD6 ret
-            }
-            if (c.eax != 0x7DE0D586u) goto loc_00536EE3;  // 00536DDC jnz 0x00536EE3
-            if (c.ecx != 0) {  // 00536DE4 jz 0x00536DF3
-                c.eax = R32(0x8C8DF0u);  // 00536DE6 mov eax, [0x008C8DF0]
-                W32(c.ecx, c.eax);  // 00536DEB mov [ecx], eax
-                c.eax = R32(0x8C8DF0u);  // 00536DED mov eax, [0x008C8DF0]
-                return Ret(c);  // 00536DF2 ret
-            }
-            W32(0x8C8DF0u, c.edx);  // 00536DF3 mov [0x008C8DF0], edx
-            c.eax = c.edx;  // 00536DF9 mov eax, edx
-            return Ret(c);  // 00536DFB ret
-        }
-        if (c.ecx != 0) {  // 00536DFE jz 0x00536E0E
-            c.edx = R32(0x8C8DA8u);  // 00536E00 mov edx, [0x008C8DA8]
-            W32(c.ecx, c.edx);  // 00536E06 mov [ecx], edx
-            c.eax = R32(0x8C8DA8u);  // 00536E08 mov eax, [0x008C8DA8]
-            return Ret(c);  // 00536E0D ret
-        }
-        W32(0x8C8DA8u, c.edx);  // 00536E0E mov [0x008C8DA8], edx
-        c.eax = c.edx;  // 00536E14 mov eax, edx
-        return Ret(c);  // 00536E16 ret
-    }
-    if (c.eax <= 0xA251A028u) {  // 00536E1C jnbe 0x00536ECE
-        if (c.eax != 0xA251A028u) {  // 00536E22 jz 0x00536EB4
-            if (c.eax <= 0x9191DA3Au) {  // 00536E2D jnbe 0x00536E92
-                if (c.eax != 0x9191DA3Au) {  // 00536E2F jz 0x00536E78
-                    if (c.eax != 0x88F4655Fu) {  // 00536E36 jz 0x00536E5D
-                        if (c.eax != 0x8D360D04u) goto loc_00536EE3;  // 00536E3D jnz 0x00536EE3
-                        if (c.ecx != 0) {  // 00536E45 jz 0x00536E54
-                            c.eax = R32(0x8C8D78u);  // 00536E47 mov eax, [0x008C8D78]
-                            W32(c.ecx, c.eax);  // 00536E4C mov [ecx], eax
-                            c.eax = R32(0x8C8D78u);  // 00536E4E mov eax, [0x008C8D78]
-                            return Ret(c);  // 00536E53 ret
-                        }
-                        W32(0x8C8D78u, c.edx);  // 00536E54 mov [0x008C8D78], edx
-                        c.eax = c.edx;  // 00536E5A mov eax, edx
-                        return Ret(c);  // 00536E5C ret
-                    }
-                    if (c.ecx != 0) {  // 00536E5F jz 0x00536E6F
-                        c.edx = R32(0x8C8D30u);  // 00536E61 mov edx, [0x008C8D30]
-                        W32(c.ecx, c.edx);  // 00536E67 mov [ecx], edx
-                        c.eax = R32(0x8C8D30u);  // 00536E69 mov eax, [0x008C8D30]
-                        return Ret(c);  // 00536E6E ret
-                    }
-                    W32(0x8C8D30u, c.edx);  // 00536E6F mov [0x008C8D30], edx
-                    c.eax = c.edx;  // 00536E75 mov eax, edx
-                    return Ret(c);  // 00536E77 ret
-                }
-                if (c.ecx != 0) {  // 00536E7A jz 0x00536E89
-                    c.eax = R32(0x8C8D6Cu);  // 00536E7C mov eax, [0x008C8D6C]
-                    W32(c.ecx, c.eax);  // 00536E81 mov [ecx], eax
-                    c.eax = R32(0x8C8D6Cu);  // 00536E83 mov eax, [0x008C8D6C]
-                    return Ret(c);  // 00536E88 ret
-                }
-                W32(0x8C8D6Cu, c.edx);  // 00536E89 mov [0x008C8D6C], edx
-                c.eax = c.edx;  // 00536E8F mov eax, edx
-                return Ret(c);  // 00536E91 ret
-            }
-            if (c.eax != 0xA251A010u) goto loc_00536EE3;  // 00536E97 jnz 0x00536EE3
-            if (c.ecx != 0) {  // 00536E9B jz 0x00536EAB
-                c.edx = R32(0x8C8D9Cu);  // 00536E9D mov edx, [0x008C8D9C]
-                W32(c.ecx, c.edx);  // 00536EA3 mov [ecx], edx
-                c.eax = R32(0x8C8D9Cu);  // 00536EA5 mov eax, [0x008C8D9C]
-                return Ret(c);  // 00536EAA ret
-            }
-            W32(0x8C8D9Cu, c.edx);  // 00536EAB mov [0x008C8D9C], edx
-            c.eax = c.edx;  // 00536EB1 mov eax, edx
-            return Ret(c);  // 00536EB3 ret
-        }
-        if (c.ecx != 0) {  // 00536EB6 jz 0x00536EC5
-            c.eax = R32(0x8C8D84u);  // 00536EB8 mov eax, [0x008C8D84]
-            W32(c.ecx, c.eax);  // 00536EBD mov [ecx], eax
-            c.eax = R32(0x8C8D84u);  // 00536EBF mov eax, [0x008C8D84]
-            return Ret(c);  // 00536EC4 ret
-        }
-        W32(0x8C8D84u, c.edx);  // 00536EC5 mov [0x008C8D84], edx
-        c.eax = c.edx;  // 00536ECB mov eax, edx
-        return Ret(c);  // 00536ECD ret
-    }
-    if (c.eax == 0xA251A038u) goto loc_00536F1B;  // 00536ED3 jz 0x00536F1B
-    if (c.eax == 0xF2951618u) goto loc_00536F01;  // 00536EDA jz 0x00536F01
-    if (c.eax == 0xF295161Bu) goto loc_00536EE6;  // 00536EE1 jz 0x00536EE6
-loc_00536EE3:
-    c.eax = 0u;  // 00536EE3 xor eax, eax
-    return Ret(c);  // 00536EE5 ret
-loc_00536EE6:
-    if (c.ecx != 0) {  // 00536EE8 jz 0x00536EF8
-        c.edx = R32(0x8C8DCCu);  // 00536EEA mov edx, [0x008C8DCC]
-        W32(c.ecx, c.edx);  // 00536EF0 mov [ecx], edx
-        c.eax = R32(0x8C8DCCu);  // 00536EF2 mov eax, [0x008C8DCC]
-        return Ret(c);  // 00536EF7 ret
-    }
-    W32(0x8C8DCCu, c.edx);  // 00536EF8 mov [0x008C8DCC], edx
-    c.eax = c.edx;  // 00536EFE mov eax, edx
-    return Ret(c);  // 00536F00 ret
-loc_00536F01:
-    if (c.ecx != 0) {  // 00536F03 jz 0x00536F12
-        c.eax = R32(0x8C8DD8u);  // 00536F05 mov eax, [0x008C8DD8]
-        W32(c.ecx, c.eax);  // 00536F0A mov [ecx], eax
-        c.eax = R32(0x8C8DD8u);  // 00536F0C mov eax, [0x008C8DD8]
-        return Ret(c);  // 00536F11 ret
-    }
-    W32(0x8C8DD8u, c.edx);  // 00536F12 mov [0x008C8DD8], edx
-    c.eax = c.edx;  // 00536F18 mov eax, edx
-    return Ret(c);  // 00536F1A ret
-loc_00536F1B:
-    if (c.ecx != 0) {  // 00536F1D jz 0x00536F2D
-        c.edx = R32(0x8C8D60u);  // 00536F1F mov edx, [0x008C8D60]
-        W32(c.ecx, c.edx);  // 00536F25 mov [ecx], edx
-        c.eax = R32(0x8C8D60u);  // 00536F27 mov eax, [0x008C8D60]
-        return Ret(c);  // 00536F2C ret
-    }
-    W32(0x8C8D60u, c.edx);  // 00536F2D mov [0x008C8D60], edx
-    c.eax = c.edx;  // 00536F33 mov eax, edx
-    return Ret(c);  // 00536F35 ret
-}
-
-// LevelScript_kasserine_AnimHandles_kass_m3a1_driver (00536F40): (key in ecx, out* in eax, value in edx) the kass_m3a1_driver anim handle table
-void LevelScript_kasserine_AnimHandles_kass_m3a1_driver(X86Context& c) {
-    if (c.ecx <= 0x7CD31C15u) {  // 00536F46 jnbe 0x00536FD2
-        if (c.ecx != 0x7CD31C15u) {  // 00536F4C jz 0x00536FB7
-            if (c.ecx != 0x502B16BEu) {  // 00536F54 jz 0x00536F9C
-                if (c.ecx != 0x505BD938u) {  // 00536F5C jz 0x00536F81
-                    if (c.ecx != 0x51F3EFCDu) goto loc_00536FE2;  // 00536F64 jnz 0x00536FE2
-                    if (c.eax != 0) {  // 00536F68 jz 0x00536F78
-                        c.ecx = R32(0x8C8E14u);  // 00536F6A mov ecx, [0x008C8E14]
-                        W32(c.eax, c.ecx);  // 00536F70 mov [eax], ecx
-                        c.eax = R32(0x8C8E14u);  // 00536F72 mov eax, [0x008C8E14]
-                        return Ret(c);  // 00536F77 ret
-                    }
-                    W32(0x8C8E14u, c.edx);  // 00536F78 mov [0x008C8E14], edx
-                    c.eax = c.edx;  // 00536F7E mov eax, edx
-                    return Ret(c);  // 00536F80 ret
-                }
-                if (c.eax != 0) {  // 00536F83 jz 0x00536F93
-                    c.edx = R32(0x8C8E20u);  // 00536F85 mov edx, [0x008C8E20]
-                    W32(c.eax, c.edx);  // 00536F8B mov [eax], edx
-                    c.eax = R32(0x8C8E20u);  // 00536F8D mov eax, [0x008C8E20]
-                    return Ret(c);  // 00536F92 ret
-                }
-                W32(0x8C8E20u, c.edx);  // 00536F93 mov [0x008C8E20], edx
-                c.eax = c.edx;  // 00536F99 mov eax, edx
-                return Ret(c);  // 00536F9B ret
-            }
-            if (c.eax != 0) {  // 00536F9E jz 0x00536FAE
-                c.ecx = R32(0x8C8E2Cu);  // 00536FA0 mov ecx, [0x008C8E2C]
-                W32(c.eax, c.ecx);  // 00536FA6 mov [eax], ecx
-                c.eax = R32(0x8C8E2Cu);  // 00536FA8 mov eax, [0x008C8E2C]
-                return Ret(c);  // 00536FAD ret
-            }
-            W32(0x8C8E2Cu, c.edx);  // 00536FAE mov [0x008C8E2C], edx
-            c.eax = c.edx;  // 00536FB4 mov eax, edx
-            return Ret(c);  // 00536FB6 ret
-        }
-        if (c.eax != 0) {  // 00536FB9 jz 0x00536FC9
-            c.edx = R32(0x8C8E08u);  // 00536FBB mov edx, [0x008C8E08]
-            W32(c.eax, c.edx);  // 00536FC1 mov [eax], edx
-            c.eax = R32(0x8C8E08u);  // 00536FC3 mov eax, [0x008C8E08]
-            return Ret(c);  // 00536FC8 ret
-        }
-        W32(0x8C8E08u, c.edx);  // 00536FC9 mov [0x008C8E08], edx
-        c.eax = c.edx;  // 00536FCF mov eax, edx
-        return Ret(c);  // 00536FD1 ret
-    }
-    if (c.ecx == 0x8B5E9AC1u) goto loc_00537000;  // 00536FD8 jz 0x00537000
-    if (c.ecx == 0xAC5AF40Eu) goto loc_00536FE5;  // 00536FE0 jz 0x00536FE5
-loc_00536FE2:
-    c.eax = 0u;  // 00536FE2 xor eax, eax
-    return Ret(c);  // 00536FE4 ret
-loc_00536FE5:
-    if (c.eax != 0) {  // 00536FE7 jz 0x00536FF7
-        c.ecx = R32(0x8C8E38u);  // 00536FE9 mov ecx, [0x008C8E38]
-        W32(c.eax, c.ecx);  // 00536FEF mov [eax], ecx
-        c.eax = R32(0x8C8E38u);  // 00536FF1 mov eax, [0x008C8E38]
-        return Ret(c);  // 00536FF6 ret
-    }
-    W32(0x8C8E38u, c.edx);  // 00536FF7 mov [0x008C8E38], edx
-    c.eax = c.edx;  // 00536FFD mov eax, edx
-    return Ret(c);  // 00536FFF ret
-loc_00537000:
-    if (c.eax != 0) {  // 00537002 jz 0x00537012
-        c.edx = R32(0x8C8E44u);  // 00537004 mov edx, [0x008C8E44]
-        W32(c.eax, c.edx);  // 0053700A mov [eax], edx
-        c.eax = R32(0x8C8E44u);  // 0053700C mov eax, [0x008C8E44]
-        return Ret(c);  // 00537011 ret
-    }
-    W32(0x8C8E44u, c.edx);  // 00537012 mov [0x008C8E44], edx
-    c.eax = c.edx;  // 00537018 mov eax, edx
-    return Ret(c);  // 0053701A ret
-}
-
 // LevelScript_kasserine_AnimHandle_GetSet (00537450): (key, name, ...) the kasserine anim handle lookup: the dispatcher first, then the anim table picked by key; calls Scr_Dispatch18B090, LevelScript_kasserine_AnimHandles_kass_gmctruck_driver, LevelScript_kasserine_AnimHandles_kasserine_drones, LevelScript_kasserine_AnimHandles_kass_m3a1_driver, LevelScript_kasserine_AnimHandles_generic_human
 void LevelScript_kasserine_AnimHandle_GetSet(X86Context& c) {
     Push(c, c.ebx);  // 00537450 push ebx
@@ -5477,8 +5192,297 @@ DECOMP_FUNC(00532520) { decomp::BroLvl_kasserine_SpawnDroneModel(ctx); }
 DECOMP_FUNC(00533740) { decomp::Bro_kasserine__switch_bg_track(ctx); }
 DECOMP_FUNC(00535C50) { decomp::BroLvl_kasserine_FriendlyChainNode(ctx); }
 DECOMP_FUNC(00536C30) { decomp::BroLvl_kasserine_Call9228C8AtPos(ctx); }
-DECOMP_FUNC(00536CA0) { decomp::LevelScript_kasserine_AnimHandles_kasserine_drones(ctx); }
-DECOMP_FUNC(00536F40) { decomp::LevelScript_kasserine_AnimHandles_kass_m3a1_driver(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
+// LevelScript_kasserine_AnimHandles_kasserine_drones (00536CA0): (key in ecx, out* in eax, value in edx) the kasserine_drones anim handle table
+static void LevelScript_kasserine_AnimHandles_kasserine_drones(X86Context& c) {
+    if (c.eax <= 0x80A8D7E4u) {  // 00536CA5 jnbe 0x00536E17
+        if (c.eax != 0x80A8D7E4u) {  // 00536CAB jz 0x00536DFC
+            if (c.eax <= 0x189124F2u) {  // 00536CB6 jnbe 0x00536D6C
+                if (c.eax != 0x189124F2u) {  // 00536CBC jz 0x00536D52
+                    if (c.eax <= 0x154F2EB1u) {  // 00536CC7 jnbe 0x00536D2C
+                        if (c.eax != 0x154F2EB1u) {  // 00536CC9 jz 0x00536D12
+                            if (c.eax != 0x38B194u) {  // 00536CD0 jz 0x00536CF7
+                                if (c.eax != 0xD360D04u) goto loc_00536EE3;  // 00536CD7 jnz 0x00536EE3
+                                if (c.ecx != 0) {  // 00536CDF jz 0x00536CEE
+                                    c.eax = R32(0x8C8D54u);  // 00536CE1 mov eax, [0x008C8D54]
+                                    W32(c.ecx, c.eax);  // 00536CE6 mov [ecx], eax
+                                    c.eax = R32(0x8C8D54u);  // 00536CE8 mov eax, [0x008C8D54]
+                                    return Ret(c);  // 00536CED ret
+                                }
+                                W32(0x8C8D54u, c.edx);  // 00536CEE mov [0x008C8D54], edx
+                                c.eax = c.edx;  // 00536CF4 mov eax, edx
+                                return Ret(c);  // 00536CF6 ret
+                            }
+                            if (c.ecx != 0) {  // 00536CF9 jz 0x00536D09
+                                c.edx = R32(0x8C8DFCu);  // 00536CFB mov edx, [0x008C8DFC]
+                                W32(c.ecx, c.edx);  // 00536D01 mov [ecx], edx
+                                c.eax = R32(0x8C8DFCu);  // 00536D03 mov eax, [0x008C8DFC]
+                                return Ret(c);  // 00536D08 ret
+                            }
+                            W32(0x8C8DFCu, c.edx);  // 00536D09 mov [0x008C8DFC], edx
+                            c.eax = c.edx;  // 00536D0F mov eax, edx
+                            return Ret(c);  // 00536D11 ret
+                        }
+                        if (c.ecx != 0) {  // 00536D14 jz 0x00536D23
+                            c.eax = R32(0x8C8DB4u);  // 00536D16 mov eax, [0x008C8DB4]
+                            W32(c.ecx, c.eax);  // 00536D1B mov [ecx], eax
+                            c.eax = R32(0x8C8DB4u);  // 00536D1D mov eax, [0x008C8DB4]
+                            return Ret(c);  // 00536D22 ret
+                        }
+                        W32(0x8C8DB4u, c.edx);  // 00536D23 mov [0x008C8DB4], edx
+                        c.eax = c.edx;  // 00536D29 mov eax, edx
+                        return Ret(c);  // 00536D2B ret
+                    }
+                    if (c.eax != 0x154F2EB2u) goto loc_00536EE3;  // 00536D31 jnz 0x00536EE3
+                    if (c.ecx != 0) {  // 00536D39 jz 0x00536D49
+                        c.edx = R32(0x8C8DC0u);  // 00536D3B mov edx, [0x008C8DC0]
+                        W32(c.ecx, c.edx);  // 00536D41 mov [ecx], edx
+                        c.eax = R32(0x8C8DC0u);  // 00536D43 mov eax, [0x008C8DC0]
+                        return Ret(c);  // 00536D48 ret
+                    }
+                    W32(0x8C8DC0u, c.edx);  // 00536D49 mov [0x008C8DC0], edx
+                    c.eax = c.edx;  // 00536D4F mov eax, edx
+                    return Ret(c);  // 00536D51 ret
+                }
+                if (c.ecx != 0) {  // 00536D54 jz 0x00536D63
+                    c.eax = R32(0x8C8DE4u);  // 00536D56 mov eax, [0x008C8DE4]
+                    W32(c.ecx, c.eax);  // 00536D5B mov [ecx], eax
+                    c.eax = R32(0x8C8DE4u);  // 00536D5D mov eax, [0x008C8DE4]
+                    return Ret(c);  // 00536D62 ret
+                }
+                W32(0x8C8DE4u, c.edx);  // 00536D63 mov [0x008C8DE4], edx
+                c.eax = c.edx;  // 00536D69 mov eax, edx
+                return Ret(c);  // 00536D6B ret
+            }
+            if (c.eax <= 0x6E82942Fu) {  // 00536D71 jnbe 0x00536DD7
+                if (c.eax != 0x6E82942Fu) {  // 00536D73 jz 0x00536DBC
+                    if (c.eax != 0x314DB5C1u) {  // 00536D7A jz 0x00536DA2
+                        if (c.eax != 0x55D696E2u) goto loc_00536EE3;  // 00536D81 jnz 0x00536EE3
+                        if (c.ecx != 0) {  // 00536D89 jz 0x00536D99
+                            c.edx = R32(0x8C8D3Cu);  // 00536D8B mov edx, [0x008C8D3C]
+                            W32(c.ecx, c.edx);  // 00536D91 mov [ecx], edx
+                            c.eax = R32(0x8C8D3Cu);  // 00536D93 mov eax, [0x008C8D3C]
+                            return Ret(c);  // 00536D98 ret
+                        }
+                        W32(0x8C8D3Cu, c.edx);  // 00536D99 mov [0x008C8D3C], edx
+                        c.eax = c.edx;  // 00536D9F mov eax, edx
+                        return Ret(c);  // 00536DA1 ret
+                    }
+                    if (c.ecx != 0) {  // 00536DA4 jz 0x00536DB3
+                        c.eax = R32(0x8C8D90u);  // 00536DA6 mov eax, [0x008C8D90]
+                        W32(c.ecx, c.eax);  // 00536DAB mov [ecx], eax
+                        c.eax = R32(0x8C8D90u);  // 00536DAD mov eax, [0x008C8D90]
+                        return Ret(c);  // 00536DB2 ret
+                    }
+                    W32(0x8C8D90u, c.edx);  // 00536DB3 mov [0x008C8D90], edx
+                    c.eax = c.edx;  // 00536DB9 mov eax, edx
+                    return Ret(c);  // 00536DBB ret
+                }
+                if (c.ecx != 0) {  // 00536DBE jz 0x00536DCE
+                    c.edx = R32(0x8C8D48u);  // 00536DC0 mov edx, [0x008C8D48]
+                    W32(c.ecx, c.edx);  // 00536DC6 mov [ecx], edx
+                    c.eax = R32(0x8C8D48u);  // 00536DC8 mov eax, [0x008C8D48]
+                    return Ret(c);  // 00536DCD ret
+                }
+                W32(0x8C8D48u, c.edx);  // 00536DCE mov [0x008C8D48], edx
+                c.eax = c.edx;  // 00536DD4 mov eax, edx
+                return Ret(c);  // 00536DD6 ret
+            }
+            if (c.eax != 0x7DE0D586u) goto loc_00536EE3;  // 00536DDC jnz 0x00536EE3
+            if (c.ecx != 0) {  // 00536DE4 jz 0x00536DF3
+                c.eax = R32(0x8C8DF0u);  // 00536DE6 mov eax, [0x008C8DF0]
+                W32(c.ecx, c.eax);  // 00536DEB mov [ecx], eax
+                c.eax = R32(0x8C8DF0u);  // 00536DED mov eax, [0x008C8DF0]
+                return Ret(c);  // 00536DF2 ret
+            }
+            W32(0x8C8DF0u, c.edx);  // 00536DF3 mov [0x008C8DF0], edx
+            c.eax = c.edx;  // 00536DF9 mov eax, edx
+            return Ret(c);  // 00536DFB ret
+        }
+        if (c.ecx != 0) {  // 00536DFE jz 0x00536E0E
+            c.edx = R32(0x8C8DA8u);  // 00536E00 mov edx, [0x008C8DA8]
+            W32(c.ecx, c.edx);  // 00536E06 mov [ecx], edx
+            c.eax = R32(0x8C8DA8u);  // 00536E08 mov eax, [0x008C8DA8]
+            return Ret(c);  // 00536E0D ret
+        }
+        W32(0x8C8DA8u, c.edx);  // 00536E0E mov [0x008C8DA8], edx
+        c.eax = c.edx;  // 00536E14 mov eax, edx
+        return Ret(c);  // 00536E16 ret
+    }
+    if (c.eax <= 0xA251A028u) {  // 00536E1C jnbe 0x00536ECE
+        if (c.eax != 0xA251A028u) {  // 00536E22 jz 0x00536EB4
+            if (c.eax <= 0x9191DA3Au) {  // 00536E2D jnbe 0x00536E92
+                if (c.eax != 0x9191DA3Au) {  // 00536E2F jz 0x00536E78
+                    if (c.eax != 0x88F4655Fu) {  // 00536E36 jz 0x00536E5D
+                        if (c.eax != 0x8D360D04u) goto loc_00536EE3;  // 00536E3D jnz 0x00536EE3
+                        if (c.ecx != 0) {  // 00536E45 jz 0x00536E54
+                            c.eax = R32(0x8C8D78u);  // 00536E47 mov eax, [0x008C8D78]
+                            W32(c.ecx, c.eax);  // 00536E4C mov [ecx], eax
+                            c.eax = R32(0x8C8D78u);  // 00536E4E mov eax, [0x008C8D78]
+                            return Ret(c);  // 00536E53 ret
+                        }
+                        W32(0x8C8D78u, c.edx);  // 00536E54 mov [0x008C8D78], edx
+                        c.eax = c.edx;  // 00536E5A mov eax, edx
+                        return Ret(c);  // 00536E5C ret
+                    }
+                    if (c.ecx != 0) {  // 00536E5F jz 0x00536E6F
+                        c.edx = R32(0x8C8D30u);  // 00536E61 mov edx, [0x008C8D30]
+                        W32(c.ecx, c.edx);  // 00536E67 mov [ecx], edx
+                        c.eax = R32(0x8C8D30u);  // 00536E69 mov eax, [0x008C8D30]
+                        return Ret(c);  // 00536E6E ret
+                    }
+                    W32(0x8C8D30u, c.edx);  // 00536E6F mov [0x008C8D30], edx
+                    c.eax = c.edx;  // 00536E75 mov eax, edx
+                    return Ret(c);  // 00536E77 ret
+                }
+                if (c.ecx != 0) {  // 00536E7A jz 0x00536E89
+                    c.eax = R32(0x8C8D6Cu);  // 00536E7C mov eax, [0x008C8D6C]
+                    W32(c.ecx, c.eax);  // 00536E81 mov [ecx], eax
+                    c.eax = R32(0x8C8D6Cu);  // 00536E83 mov eax, [0x008C8D6C]
+                    return Ret(c);  // 00536E88 ret
+                }
+                W32(0x8C8D6Cu, c.edx);  // 00536E89 mov [0x008C8D6C], edx
+                c.eax = c.edx;  // 00536E8F mov eax, edx
+                return Ret(c);  // 00536E91 ret
+            }
+            if (c.eax != 0xA251A010u) goto loc_00536EE3;  // 00536E97 jnz 0x00536EE3
+            if (c.ecx != 0) {  // 00536E9B jz 0x00536EAB
+                c.edx = R32(0x8C8D9Cu);  // 00536E9D mov edx, [0x008C8D9C]
+                W32(c.ecx, c.edx);  // 00536EA3 mov [ecx], edx
+                c.eax = R32(0x8C8D9Cu);  // 00536EA5 mov eax, [0x008C8D9C]
+                return Ret(c);  // 00536EAA ret
+            }
+            W32(0x8C8D9Cu, c.edx);  // 00536EAB mov [0x008C8D9C], edx
+            c.eax = c.edx;  // 00536EB1 mov eax, edx
+            return Ret(c);  // 00536EB3 ret
+        }
+        if (c.ecx != 0) {  // 00536EB6 jz 0x00536EC5
+            c.eax = R32(0x8C8D84u);  // 00536EB8 mov eax, [0x008C8D84]
+            W32(c.ecx, c.eax);  // 00536EBD mov [ecx], eax
+            c.eax = R32(0x8C8D84u);  // 00536EBF mov eax, [0x008C8D84]
+            return Ret(c);  // 00536EC4 ret
+        }
+        W32(0x8C8D84u, c.edx);  // 00536EC5 mov [0x008C8D84], edx
+        c.eax = c.edx;  // 00536ECB mov eax, edx
+        return Ret(c);  // 00536ECD ret
+    }
+    if (c.eax == 0xA251A038u) goto loc_00536F1B;  // 00536ED3 jz 0x00536F1B
+    if (c.eax == 0xF2951618u) goto loc_00536F01;  // 00536EDA jz 0x00536F01
+    if (c.eax == 0xF295161Bu) goto loc_00536EE6;  // 00536EE1 jz 0x00536EE6
+loc_00536EE3:
+    c.eax = 0u;  // 00536EE3 xor eax, eax
+    return Ret(c);  // 00536EE5 ret
+loc_00536EE6:
+    if (c.ecx != 0) {  // 00536EE8 jz 0x00536EF8
+        c.edx = R32(0x8C8DCCu);  // 00536EEA mov edx, [0x008C8DCC]
+        W32(c.ecx, c.edx);  // 00536EF0 mov [ecx], edx
+        c.eax = R32(0x8C8DCCu);  // 00536EF2 mov eax, [0x008C8DCC]
+        return Ret(c);  // 00536EF7 ret
+    }
+    W32(0x8C8DCCu, c.edx);  // 00536EF8 mov [0x008C8DCC], edx
+    c.eax = c.edx;  // 00536EFE mov eax, edx
+    return Ret(c);  // 00536F00 ret
+loc_00536F01:
+    if (c.ecx != 0) {  // 00536F03 jz 0x00536F12
+        c.eax = R32(0x8C8DD8u);  // 00536F05 mov eax, [0x008C8DD8]
+        W32(c.ecx, c.eax);  // 00536F0A mov [ecx], eax
+        c.eax = R32(0x8C8DD8u);  // 00536F0C mov eax, [0x008C8DD8]
+        return Ret(c);  // 00536F11 ret
+    }
+    W32(0x8C8DD8u, c.edx);  // 00536F12 mov [0x008C8DD8], edx
+    c.eax = c.edx;  // 00536F18 mov eax, edx
+    return Ret(c);  // 00536F1A ret
+loc_00536F1B:
+    if (c.ecx != 0) {  // 00536F1D jz 0x00536F2D
+        c.edx = R32(0x8C8D60u);  // 00536F1F mov edx, [0x008C8D60]
+        W32(c.ecx, c.edx);  // 00536F25 mov [ecx], edx
+        c.eax = R32(0x8C8D60u);  // 00536F27 mov eax, [0x008C8D60]
+        return Ret(c);  // 00536F2C ret
+    }
+    W32(0x8C8D60u, c.edx);  // 00536F2D mov [0x008C8D60], edx
+    c.eax = c.edx;  // 00536F33 mov eax, edx
+    return Ret(c);  // 00536F35 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00536CA0) { decomp::exact::LevelScript_kasserine_AnimHandles_kasserine_drones(ctx); }
+namespace decomp::exact {
+// LevelScript_kasserine_AnimHandles_kass_m3a1_driver (00536F40): (key in ecx, out* in eax, value in edx) the kass_m3a1_driver anim handle table
+static void LevelScript_kasserine_AnimHandles_kass_m3a1_driver(X86Context& c) {
+    if (c.ecx <= 0x7CD31C15u) {  // 00536F46 jnbe 0x00536FD2
+        if (c.ecx != 0x7CD31C15u) {  // 00536F4C jz 0x00536FB7
+            if (c.ecx != 0x502B16BEu) {  // 00536F54 jz 0x00536F9C
+                if (c.ecx != 0x505BD938u) {  // 00536F5C jz 0x00536F81
+                    if (c.ecx != 0x51F3EFCDu) goto loc_00536FE2;  // 00536F64 jnz 0x00536FE2
+                    if (c.eax != 0) {  // 00536F68 jz 0x00536F78
+                        c.ecx = R32(0x8C8E14u);  // 00536F6A mov ecx, [0x008C8E14]
+                        W32(c.eax, c.ecx);  // 00536F70 mov [eax], ecx
+                        c.eax = R32(0x8C8E14u);  // 00536F72 mov eax, [0x008C8E14]
+                        return Ret(c);  // 00536F77 ret
+                    }
+                    W32(0x8C8E14u, c.edx);  // 00536F78 mov [0x008C8E14], edx
+                    c.eax = c.edx;  // 00536F7E mov eax, edx
+                    return Ret(c);  // 00536F80 ret
+                }
+                if (c.eax != 0) {  // 00536F83 jz 0x00536F93
+                    c.edx = R32(0x8C8E20u);  // 00536F85 mov edx, [0x008C8E20]
+                    W32(c.eax, c.edx);  // 00536F8B mov [eax], edx
+                    c.eax = R32(0x8C8E20u);  // 00536F8D mov eax, [0x008C8E20]
+                    return Ret(c);  // 00536F92 ret
+                }
+                W32(0x8C8E20u, c.edx);  // 00536F93 mov [0x008C8E20], edx
+                c.eax = c.edx;  // 00536F99 mov eax, edx
+                return Ret(c);  // 00536F9B ret
+            }
+            if (c.eax != 0) {  // 00536F9E jz 0x00536FAE
+                c.ecx = R32(0x8C8E2Cu);  // 00536FA0 mov ecx, [0x008C8E2C]
+                W32(c.eax, c.ecx);  // 00536FA6 mov [eax], ecx
+                c.eax = R32(0x8C8E2Cu);  // 00536FA8 mov eax, [0x008C8E2C]
+                return Ret(c);  // 00536FAD ret
+            }
+            W32(0x8C8E2Cu, c.edx);  // 00536FAE mov [0x008C8E2C], edx
+            c.eax = c.edx;  // 00536FB4 mov eax, edx
+            return Ret(c);  // 00536FB6 ret
+        }
+        if (c.eax != 0) {  // 00536FB9 jz 0x00536FC9
+            c.edx = R32(0x8C8E08u);  // 00536FBB mov edx, [0x008C8E08]
+            W32(c.eax, c.edx);  // 00536FC1 mov [eax], edx
+            c.eax = R32(0x8C8E08u);  // 00536FC3 mov eax, [0x008C8E08]
+            return Ret(c);  // 00536FC8 ret
+        }
+        W32(0x8C8E08u, c.edx);  // 00536FC9 mov [0x008C8E08], edx
+        c.eax = c.edx;  // 00536FCF mov eax, edx
+        return Ret(c);  // 00536FD1 ret
+    }
+    if (c.ecx == 0x8B5E9AC1u) goto loc_00537000;  // 00536FD8 jz 0x00537000
+    if (c.ecx == 0xAC5AF40Eu) goto loc_00536FE5;  // 00536FE0 jz 0x00536FE5
+loc_00536FE2:
+    c.eax = 0u;  // 00536FE2 xor eax, eax
+    return Ret(c);  // 00536FE4 ret
+loc_00536FE5:
+    if (c.eax != 0) {  // 00536FE7 jz 0x00536FF7
+        c.ecx = R32(0x8C8E38u);  // 00536FE9 mov ecx, [0x008C8E38]
+        W32(c.eax, c.ecx);  // 00536FEF mov [eax], ecx
+        c.eax = R32(0x8C8E38u);  // 00536FF1 mov eax, [0x008C8E38]
+        return Ret(c);  // 00536FF6 ret
+    }
+    W32(0x8C8E38u, c.edx);  // 00536FF7 mov [0x008C8E38], edx
+    c.eax = c.edx;  // 00536FFD mov eax, edx
+    return Ret(c);  // 00536FFF ret
+loc_00537000:
+    if (c.eax != 0) {  // 00537002 jz 0x00537012
+        c.edx = R32(0x8C8E44u);  // 00537004 mov edx, [0x008C8E44]
+        W32(c.eax, c.edx);  // 0053700A mov [eax], edx
+        c.eax = R32(0x8C8E44u);  // 0053700C mov eax, [0x008C8E44]
+        return Ret(c);  // 00537011 ret
+    }
+    W32(0x8C8E44u, c.edx);  // 00537012 mov [0x008C8E44], edx
+    c.eax = c.edx;  // 00537018 mov eax, edx
+    return Ret(c);  // 0053701A ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(00536F40) { decomp::exact::LevelScript_kasserine_AnimHandles_kass_m3a1_driver(ctx); }
 DECOMP_FUNC(00537450) { decomp::LevelScript_kasserine_AnimHandle_GetSet(ctx); }
 DECOMP_FUNC(005374F0) { decomp::LevelScript_kasserine_AnimHandle_GetSet_Lookup(ctx); }
 DECOMP_FUNC(00537940) { decomp::BroLvl_kasserine_ObjectivesDone(ctx); }

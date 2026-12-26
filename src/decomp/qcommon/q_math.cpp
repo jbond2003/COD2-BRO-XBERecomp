@@ -1491,15 +1491,6 @@ void Vec4_NormalizeX87(X86Context& c) {
     return Ret(c);
 }
 
-// Math_OneMinusSqrtOneMinus (002AFD60): 1 - sqrt(1 - x) of the argument on the x87 stack
-void Math_OneMinusSqrtOneMinus(X86Context& c) {
-    x87_push(c, double(F(0x83EB20u)));
-    { uint32_t ea = (uint32_t)(c.esp + 0x4u); double s = (double)kernel::G<float>(ea); double d = ST_eng_small6(c, 0); ST_eng_small6(c, 0) = x87_prec(c, (d - s)); }
-    { ST_eng_small6(c, 0) = x87_prec(c, std::sqrt(ST_eng_small6(c, 0))); }
-    { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST_eng_small6(c, 0); ST_eng_small6(c, 0) = x87_prec(c, (s - d)); }
-    return Ret(c);
-}
-
 // Vec3_ProjectPlaneScaled (002BCD10): the vector at the argument less the normal (eax) times their dot product
 // scaled (by the second argument, multiplied when negative and divided otherwise), into edx (in: EAX, EDX)
 void Vec3_ProjectPlaneScaled(X86Context& c) {
@@ -1578,7 +1569,19 @@ DECOMP_FUNC(002AE1E0) { decomp::Vec3_NormalizeX87(ctx); }
 DECOMP_FUNC(002AE240) { decomp::Vec2_NormalizeX87(ctx); }
 DECOMP_FUNC(002AE320) { decomp::Vec4_LengthX87(ctx); }
 DECOMP_FUNC(002AE5A0) { decomp::Vec4_NormalizeX87(ctx); }
-DECOMP_FUNC(002AFD60) { decomp::Math_OneMinusSqrtOneMinus(ctx); }
+namespace decomp::exact {
+// st(i) of the x87 stack
+[[maybe_unused]] static inline double& ST(X86Context& c, int i) { return c.st[(c.top + i) & 7]; }
+// Math_OneMinusSqrtOneMinus (002AFD60): 1 - sqrt(1 - x) of the argument on the x87 stack
+static void Math_OneMinusSqrtOneMinus(X86Context& c) {
+    x87_push(c, double(F(0x83EB20u)));  // 002AFD60 fld [0x0083EB20]
+    { uint32_t ea = (uint32_t)(c.esp + 0x4u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (d - s)); }  // 002AFD66 fsub [esp+0x04]
+    { ST(c, 0) = x87_prec(c, std::sqrt(ST(c, 0))); }  // 002AFD6A fsqrt
+    { uint32_t ea = (uint32_t)(0x83EB20u); double s = (double)kernel::G<float>(ea); double d = ST(c, 0); ST(c, 0) = x87_prec(c, (s - d)); }  // 002AFD6C fsubr [0x0083EB20]
+    return Ret(c);  // 002AFD72 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002AFD60) { decomp::exact::Math_OneMinusSqrtOneMinus(ctx); }
 DECOMP_FUNC(002BCD10) { decomp::Vec3_ProjectPlaneScaled(ctx); }
 DECOMP_FUNC(002BD320) { decomp::Vec3_PlaneFromPoints(ctx); }
 

@@ -82,15 +82,19 @@ namespace {
 
 using namespace decomp::regs;
 
+}  // namespace
+}  // namespace
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
 // R_GetWorldField58 (002AB320): +0x58 of 0x95F6B8
-void R_GetWorldField58(X86Context& c) {
-    c.eax = R32(0x95F6B8u);
-    c.eax = R32(c.eax + 0x58u);
-    return Ret(c);
+static void R_GetWorldField58(X86Context& c) {
+    c.eax = R32(0x95F6B8u);  // 002AB320 mov eax, [0x0095F6B8]
+    c.eax = R32(c.eax + 0x58u);  // 002AB325 mov eax, [eax+0x58]
+    return Ret(c);  // 002AB328 ret
 }
-}  // namespace
-}  // namespace
-DECOMP_FUNC(002AB320) { decomp::R_GetWorldField58(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(002AB320) { decomp::exact::R_GetWorldField58(ctx); }
 
 // ---- from g_ents_small.cpp ----
 // Small game entity and renderer command helpers: trigger touch and use callbacks passed on, damage forwarded to an
@@ -8297,23 +8301,25 @@ namespace {
 
 using namespace decomp::regs;
 
+}  // namespace
+}  // namespace
+namespace decomp::exact {
 // R_RegisterModelFromZone (002D8780): a model registered (R_RegisterModel) from the argument with the zone (0x95F638
 // +0x34) and 0x95F6AC into esi; returned (in: ESI)
-void R_RegisterModelFromZone(X86Context& c) {
-    c.eax = R32(0x95F638u);
-    c.ecx = R32(c.eax + 0x34u);
-    c.edx = R32(0x95F6ACu);
-    c.eax = R32(c.esp + 0x4u);
-    Push(c, c.ecx);
-    Push(c, c.esi);
-    Push(c, c.edx);
-    CallAt(c, 0x00241F40, 0x002D879A);
-    c.eax = c.esi;
-    return Ret(c);
+static void R_RegisterModelFromZone(X86Context& c) {
+    c.eax = R32(0x95F638u);  // 002D8780 mov eax, [0x0095F638]
+    c.ecx = R32(c.eax + 0x34u);  // 002D8785 mov ecx, [eax+0x34]
+    c.edx = R32(0x95F6ACu);  // 002D8788 mov edx, [0x0095F6AC]
+    c.eax = R32(c.esp + 0x4u);  // 002D878E mov eax, [esp+0x04]
+    Push(c, c.ecx);  // 002D8792 push ecx
+    Push(c, c.esi);  // 002D8793 push esi
+    Push(c, c.edx);  // 002D8794 push edx
+    CallAt(c, 0x00241F40, 0x002D879A);  // 002D8795 call 0x00241F40
+    c.eax = c.esi;  // 002D879A mov eax, esi
+    return Ret(c);  // 002D879C ret
 }
-}  // namespace
-}  // namespace
-DECOMP_FUNC(002D8780) { decomp::R_RegisterModelFromZone(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(002D8780) { decomp::exact::R_RegisterModelFromZone(ctx); }
 
 // ---- from g_small6.cpp ----
 // Small actor, physics, vehicle, renderer, effects and game entity helpers in 0x200000-0x26FFFF,

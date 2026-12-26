@@ -30,8 +30,15 @@ loc_002ADC54:
     return Ret(c);  // 002ADC6E ret
 }
 
+}  // namespace
+}  // namespace decomp
+
+DECOMP_FUNC(002ADC50) { decomp::SND_FindChannel(ctx); }
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
 // SND_GetChannelName (002ADF90): (eax the channel kind) its name string
-void SND_GetChannelName(X86Context& c) {
+static void SND_GetChannelName(X86Context& c) {
     if (c.eax > 0x5u) goto loc_002ADFC0;  // 002ADF93 jnbe 0x002ADFC0
     switch (R32(c.eax * 4 + 0x2ADFC8u)) {  // 002ADF95 jmp [eax*4+0x2ADFC8]
     case 0x2ADF9Cu: goto loc_002ADF9C;
@@ -64,9 +71,5 @@ loc_002ADFC0:
     c.eax = 0x83757Cu;  // 002ADFC0 mov eax, 0x83757C
     return Ret(c);  // 002ADFC5 ret
 }
-
-}  // namespace
-}  // namespace decomp
-
-DECOMP_FUNC(002ADC50) { decomp::SND_FindChannel(ctx); }
-DECOMP_FUNC(002ADF90) { decomp::SND_GetChannelName(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(002ADF90) { decomp::exact::SND_GetChannelName(ctx); }

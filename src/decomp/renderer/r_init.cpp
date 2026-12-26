@@ -164,48 +164,52 @@ namespace {
 
 using namespace decomp::regs;
 
+}  // namespace
+}  // namespace
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
 // SceneFX_Init (002C03E0): the scene effects resource (esi) registered, cleared and given its vtable (0x832634), its
 // shutdown added (0x988780) and its commands added (Cmd_AddCommand) (in: ESI)
-void SceneFX_Init(X86Context& c) {
-    W32(c.esi, 0x838220u);
-    c.eax = R32(0x9719F8u);
-    if (int32_t(c.eax) < int32_t(0x14u)) {
-        W32(c.eax * 4 + 0x9719FCu, c.esi);
-        W32(0x9719F8u, R32(0x9719F8u) + 1u);
+static void SceneFX_Init(X86Context& c) {
+    W32(c.esi, 0x838220u);  // 002C03E0 mov dword ptr [esi], 0x838220
+    c.eax = R32(0x9719F8u);  // 002C03E6 mov eax, [0x009719F8]
+    if (int32_t(c.eax) < int32_t(0x14u)) {  // 002C03EE jnl 0x002C03FD
+        W32(c.eax * 4 + 0x9719FCu, c.esi);  // 002C03F0 mov [eax*4+0x9719FC], esi
+        W32(0x9719F8u, R32(0x9719F8u) + 1u);  // 002C03F7 inc [0x009719F8]
     }
-    c.xmm[0] = X86Xmm{};
-    c.eax = 0u;
-    W32(c.esi, 0x832634u);
-    W32(c.esi + 0x190u, c.eax);
-    W32(c.esi + 0x194u, c.eax);
-    W32(c.esi + 0x198u, c.eax);
-    W32(c.esi + 0x19Cu, c.eax);
-    W32(c.esi + 0x1A0u, c.xmm[0].u[0]);
-    W8(c.esi + 0x1A4u, uint8_t((c.eax & 0xFF)));
-    c.eax = R32(0x988780u);
-    if (int32_t(c.eax) < int32_t(0x20u)) {
-        W32(c.eax * 4 + 0x988784u, 0x1B9A0u);
-        W32(0x988780u, R32(0x988780u) + 1u);
+    c.xmm[0] = X86Xmm{};  // 002C03FD xorps xmm0, xmm0
+    c.eax = 0u;  // 002C0400 xor eax, eax
+    W32(c.esi, 0x832634u);  // 002C0402 mov dword ptr [esi], 0x832634
+    W32(c.esi + 0x190u, c.eax);  // 002C0408 mov [esi+0x190], eax
+    W32(c.esi + 0x194u, c.eax);  // 002C040E mov [esi+0x194], eax
+    W32(c.esi + 0x198u, c.eax);  // 002C0414 mov [esi+0x198], eax
+    W32(c.esi + 0x19Cu, c.eax);  // 002C041A mov [esi+0x19C], eax
+    W32(c.esi + 0x1A0u, c.xmm[0].u[0]);  // 002C0420 movss [esi+0x1A0], xmm0
+    W8(c.esi + 0x1A4u, uint8_t((c.eax & 0xFF)));  // 002C0428 mov byte ptr [esi+0x1A4], al
+    c.eax = R32(0x988780u);  // 002C042E mov eax, [0x00988780]
+    if (int32_t(c.eax) < int32_t(0x20u)) {  // 002C0436 jnl 0x002C0449
+        W32(c.eax * 4 + 0x988784u, 0x1B9A0u);  // 002C0438 mov dword ptr [eax*4+0x988784], 0x1B9A0
+        W32(0x988780u, R32(0x988780u) + 1u);  // 002C0443 inc [0x00988780]
     }
-    Push(c, c.edi);
-    Push(c, 0x2AFCB0u);
-    Push(c, 0x833680u);
-    CallAt(c, 0x002BA5C0, 0x002C0459);
-    Push(c, 0x2AFC90u);
-    Push(c, 0x833674u);
-    CallAt(c, 0x002BA5C0, 0x002C0468);
-    c.eax = 0u;
-    c.edi = c.esi + 0x4u;
-    c.ecx = 0x63u;
-    c.esp = c.esp + 0x10u;
-    x86_rep_stos(c, kernel::g_base, 4);
-    c.eax = c.esi;
-    c.edi = Pop(c);
-    return Ret(c);
+    Push(c, c.edi);  // 002C0449 push edi
+    Push(c, 0x2AFCB0u);  // 002C044A push 0x2AFCB0
+    Push(c, 0x833680u);  // 002C044F push 0x833680
+    CallAt(c, 0x002BA5C0, 0x002C0459);  // 002C0454 call 0x002BA5C0
+    Push(c, 0x2AFC90u);  // 002C0459 push 0x2AFC90
+    Push(c, 0x833674u);  // 002C045E push 0x833674
+    CallAt(c, 0x002BA5C0, 0x002C0468);  // 002C0463 call 0x002BA5C0
+    c.eax = 0u;  // 002C0468 xor eax, eax
+    c.edi = c.esi + 0x4u;  // 002C046A lea edi, [esi+0x04]
+    c.ecx = 0x63u;  // 002C046D mov ecx, 0x63
+    c.esp = c.esp + 0x10u;  // 002C0472 add esp, 0x10
+    x86_rep_stos(c, kernel::g_base, 4);  // 002C0475 rep stosd
+    c.eax = c.esi;  // 002C0477 mov eax, esi
+    c.edi = Pop(c);  // 002C0479 pop edi
+    return Ret(c);  // 002C047A ret
 }
-}  // namespace
-}  // namespace
-DECOMP_FUNC(002C03E0) { decomp::SceneFX_Init(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(002C03E0) { decomp::exact::SceneFX_Init(ctx); }
 
 // ---- a3 round 3 ----
 // Agent 3, round 3: game functions of 0x1E0000 and above: the zone simple instances.

@@ -9,8 +9,14 @@ namespace decomp {
 namespace {
 using namespace regs;
 
+}  // namespace
+}  // namespace decomp
+
+namespace decomp::exact {
+using regs::R32, regs::W32, regs::R16, regs::W16, regs::R8, regs::W8, regs::F, regs::Push, regs::Pop, regs::CallAt, regs::Jump, regs::Ret,
+    regs::LoadSS, regs::SetLow8, regs::SetHigh8, regs::SetLow16;
 // LevelScript_mons1_AnimHandles_generic_human (006D82E0): the animation handle for a hash (a search tree of compares)
-void LevelScript_mons1_AnimHandles_generic_human(X86Context& c) {
+static void LevelScript_mons1_AnimHandles_generic_human(X86Context& c) {
     uint32_t ua = 0, ub = 0;
     if (c.eax <= 0x83E2EB2Fu) {  // 006D82E5 jnbe 0x006D8983
         if (c.eax != 0x83E2EB2Fu) {  // 006D82EB jz 0x006D8968
@@ -1041,8 +1047,5 @@ loc_006D8FBB:
     c.eax = c.edx;  // 006D8FD3 mov eax, edx
     return Ret(c);  // 006D8FD5 ret
 }
-
-}  // namespace
-}  // namespace decomp
-
-DECOMP_FUNC(006D82E0) { decomp::LevelScript_mons1_AnimHandles_generic_human(ctx); }
+}  // namespace decomp::exact
+DECOMP_FUNC(006D82E0) { decomp::exact::LevelScript_mons1_AnimHandles_generic_human(ctx); }

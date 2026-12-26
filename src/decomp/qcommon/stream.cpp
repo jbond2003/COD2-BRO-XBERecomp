@@ -6131,123 +6131,6 @@ loc_0028F540:
     return Ret(c);
 }
 
-// SoundBank_AddPart (002C3500): a sound bank part (index) set for the bank with a hashed name (eax) in the table
-// (0x84 bytes each, count +8): data at +0x3C + index * 4; a new bank (fewer than 16) is made with that name and zone
-// and every other field 0 or -1 (ret 0x10) (in: EAX)
-void SoundBank_AddPart(X86Context& c) {
-    uint32_t ua = 0, ub = 0;
-    c.esp = c.esp - 0x8Cu;
-    Push(c, c.ebx);
-    Push(c, c.ebp);
-    Push(c, c.esi);
-    Push(c, c.edi);
-    c.edi = R32(c.esp + 0xA0u);
-    c.ecx = R32(c.edi + 0x8u);
-    c.esi = 0u;
-    c.ebx = 0u;
-    ua = c.ecx; ub = c.esi;
-    W32(c.esp + 0x14u, c.ecx);
-    if (int32_t(ua) <= int32_t(ub)) goto loc_002C358B;
-    c.ecx = c.edi + 0xCu;
-    c.edi = c.edi - c.eax;
-    W32(c.esp + 0x10u, c.ecx);
-    c.edi = c.edi + 0xCu;
-    c.esp = c.esp;
-loc_002C3530:
-    c.edx = 0u;
-    c.ecx = c.eax;
-loc_002C3534:
-    c.ebp = R32(c.edi + c.ecx * 1);
-    if (c.ebp == R32(c.ecx)) {
-        c.edx = c.edx + 1u;
-        c.ecx = c.ecx + 0x4u;
-        if (int32_t(c.edx) < int32_t(0x8u)) goto loc_002C3534;
-        c.edx = R32(c.esp + 0xACu);
-        c.eax = R32(c.esp + 0x10u);
-        c.ecx = R32(c.esp + 0xA4u);
-        c.edi = Pop(c);
-        c.esi = Pop(c);
-        c.ebp = Pop(c);
-        W32(c.eax + c.ecx * 4 + 0x3Cu, c.edx);
-        c.ebx = Pop(c);
-        c.esp = c.esp + 0x8Cu;
-        return Ret(c, 0x10);
-    }
-    c.ebp = R32(c.esp + 0x10u);
-    c.ecx = R32(c.esp + 0x14u);
-    c.ebx = c.ebx + 1u;
-    c.ebp = c.ebp + 0x84u;
-    c.edi = c.edi + 0x84u;
-    ua = c.ebx; ub = c.ecx;
-    W32(c.esp + 0x10u, c.ebp);
-    if (int32_t(ua) < int32_t(ub)) goto loc_002C3530;
-    c.edi = R32(c.esp + 0xA0u);
-loc_002C358B:
-    c.edx = R32(c.eax);
-    c.ecx = c.ecx | 0xFFFFFFFFu;
-    W32(c.esp + 0x6Cu, c.ecx);
-    W32(c.esp + 0x84u, c.ecx);
-    W32(c.esp + 0x70u, c.ecx);
-    W32(c.esp + 0x88u, c.ecx);
-    W32(c.esp + 0x74u, c.ecx);
-    W32(c.esp + 0x8Cu, c.ecx);
-    W32(c.esp + 0x78u, c.ecx);
-    W32(c.esp + 0x90u, c.ecx);
-    W32(c.esp + 0x7Cu, c.ecx);
-    W32(c.esp + 0x94u, c.ecx);
-    W32(c.esp + 0x80u, c.ecx);
-    W32(c.esp + 0x98u, c.ecx);
-    c.ecx = R32(c.eax + 0x4u);
-    W32(c.esp + 0x18u, c.edx);
-    c.edx = R32(c.eax + 0x8u);
-    W32(c.esp + 0x1Cu, c.ecx);
-    c.ecx = R32(c.eax + 0xCu);
-    W32(c.esp + 0x20u, c.edx);
-    c.edx = R32(c.eax + 0x10u);
-    W32(c.esp + 0x24u, c.ecx);
-    c.ecx = R32(c.eax + 0x14u);
-    W32(c.esp + 0x28u, c.edx);
-    c.edx = R32(c.eax + 0x18u);
-    c.eax = R32(c.eax + 0x1Cu);
-    W32(c.esp + 0x2Cu, c.ecx);
-    c.ecx = R32(c.esp + 0xA8u);
-    W32(c.esp + 0x38u, c.ecx);
-    c.ecx = R32(c.edi + 0x8u);
-    ua = c.ecx; ub = 0x10u;
-    W32(c.esp + 0x30u, c.edx);
-    c.edx = R32(c.esp + 0xA4u);
-    W32(c.esp + 0x34u, c.eax);
-    c.eax = R32(c.esp + 0xACu);
-    W32(c.esp + 0x3Cu, c.esi);
-    W32(c.esp + 0x54u, c.esi);
-    W32(c.esp + 0x40u, c.esi);
-    W32(c.esp + 0x58u, c.esi);
-    W32(c.esp + 0x44u, c.esi);
-    W32(c.esp + 0x5Cu, c.esi);
-    W32(c.esp + 0x48u, c.esi);
-    W32(c.esp + 0x60u, c.esi);
-    W32(c.esp + 0x4Cu, c.esi);
-    W32(c.esp + 0x64u, c.esi);
-    W32(c.esp + 0x50u, c.esi);
-    W32(c.esp + 0x68u, c.esi);
-    W32(c.esp + c.edx * 4 + 0x54u, c.eax);
-    if (int32_t(ua) < int32_t(ub)) {
-        c.edx = c.ecx;
-        c.edx = uint32_t(uint32_t(c.edx) * uint32_t(0x84u));
-        c.ecx = c.ecx + 1u;
-        W32(c.edi + 0x8u, c.ecx);
-        c.eax = c.edx + c.edi * 1 + 0xCu;
-        c.ecx = c.esp + 0x18u;
-        CallAt(c, 0x0001F740, 0x002C3678);
-    }
-    c.edi = Pop(c);
-    c.esi = Pop(c);
-    c.ebp = Pop(c);
-    c.ebx = Pop(c);
-    c.esp = c.esp + 0x8Cu;
-    return Ret(c, 0x10);
-}
-
 // CodNote_FreeForZone (002C4020): every note of the list 0x8DDA50 (sentinel 0x8DDA54) of the zone (ebx, at +0x24)
 // freed (CodNote_Free), the next one read first; the last node is not checked (in: EBX)
 void CodNote_FreeForZone(X86Context& c) {
@@ -6446,7 +6329,125 @@ loc_002EE666:
 }  // namespace
 DECOMP_FUNC(0028C050) { decomp::Stream_RemoveFreeBlocks(ctx); }
 DECOMP_FUNC(0028F4B0) { decomp::Stream_InitSmallHeaps(ctx); }
-DECOMP_FUNC(002C3500) { decomp::SoundBank_AddPart(ctx); }
+namespace decomp::exact {
+// SoundBank_AddPart (002C3500): a sound bank part (index) set for the bank with a hashed name (eax) in the table
+// (0x84 bytes each, count +8): data at +0x3C + index * 4; a new bank (fewer than 16) is made with that name and zone
+// and every other field 0 or -1 (ret 0x10) (in: EAX)
+static void SoundBank_AddPart(X86Context& c) {
+    uint32_t ua = 0, ub = 0;
+    c.esp = c.esp - 0x8Cu;  // 002C3500 sub esp, 0x8C
+    Push(c, c.ebx);  // 002C3506 push ebx
+    Push(c, c.ebp);  // 002C3507 push ebp
+    Push(c, c.esi);  // 002C3508 push esi
+    Push(c, c.edi);  // 002C3509 push edi
+    c.edi = R32(c.esp + 0xA0u);  // 002C350A mov edi, [esp+0xA0]
+    c.ecx = R32(c.edi + 0x8u);  // 002C3511 mov ecx, [edi+0x08]
+    c.esi = 0u;  // 002C3514 xor esi, esi
+    c.ebx = 0u;  // 002C3516 xor ebx, ebx
+    ua = c.ecx; ub = c.esi;
+    W32(c.esp + 0x14u, c.ecx);  // 002C351A mov [esp+0x14], ecx
+    if (int32_t(ua) <= int32_t(ub)) goto loc_002C358B;  // 002C351E jle 0x002C358B
+    c.ecx = c.edi + 0xCu;  // 002C3520 lea ecx, [edi+0x0C]
+    c.edi = c.edi - c.eax;  // 002C3523 sub edi, eax
+    W32(c.esp + 0x10u, c.ecx);  // 002C3525 mov [esp+0x10], ecx
+    c.edi = c.edi + 0xCu;  // 002C3529 add edi, 0x0C
+    c.esp = c.esp;  // 002C352C lea esp, [esp]
+loc_002C3530:
+    c.edx = 0u;  // 002C3530 xor edx, edx
+    c.ecx = c.eax;  // 002C3532 mov ecx, eax
+loc_002C3534:
+    c.ebp = R32(c.edi + c.ecx * 1);  // 002C3534 mov ebp, [edi+ecx*1]
+    if (c.ebp == R32(c.ecx)) {  // 002C3539 jnz 0x002C3567
+        c.edx = c.edx + 1u;  // 002C353B inc edx
+        c.ecx = c.ecx + 0x4u;  // 002C353C add ecx, 0x04
+        if (int32_t(c.edx) < int32_t(0x8u)) goto loc_002C3534;  // 002C3542 jl 0x002C3534
+        c.edx = R32(c.esp + 0xACu);  // 002C3544 mov edx, [esp+0xAC]
+        c.eax = R32(c.esp + 0x10u);  // 002C354B mov eax, [esp+0x10]
+        c.ecx = R32(c.esp + 0xA4u);  // 002C354F mov ecx, [esp+0xA4]
+        c.edi = Pop(c);  // 002C3556 pop edi
+        c.esi = Pop(c);  // 002C3557 pop esi
+        c.ebp = Pop(c);  // 002C3558 pop ebp
+        W32(c.eax + c.ecx * 4 + 0x3Cu, c.edx);  // 002C3559 mov [eax+ecx*4+0x3C], edx
+        c.ebx = Pop(c);  // 002C355D pop ebx
+        c.esp = c.esp + 0x8Cu;  // 002C355E add esp, 0x8C
+        return Ret(c, 0x10);  // 002C3564 ret 0x10
+    }
+    c.ebp = R32(c.esp + 0x10u);  // 002C3567 mov ebp, [esp+0x10]
+    c.ecx = R32(c.esp + 0x14u);  // 002C356B mov ecx, [esp+0x14]
+    c.ebx = c.ebx + 1u;  // 002C356F inc ebx
+    c.ebp = c.ebp + 0x84u;  // 002C3570 add ebp, 0x84
+    c.edi = c.edi + 0x84u;  // 002C3576 add edi, 0x84
+    ua = c.ebx; ub = c.ecx;
+    W32(c.esp + 0x10u, c.ebp);  // 002C357E mov [esp+0x10], ebp
+    if (int32_t(ua) < int32_t(ub)) goto loc_002C3530;  // 002C3582 jl 0x002C3530
+    c.edi = R32(c.esp + 0xA0u);  // 002C3584 mov edi, [esp+0xA0]
+loc_002C358B:
+    c.edx = R32(c.eax);  // 002C358B mov edx, [eax]
+    c.ecx = c.ecx | 0xFFFFFFFFu;  // 002C358D or ecx, 0xFFFFFFFF
+    W32(c.esp + 0x6Cu, c.ecx);  // 002C3590 mov [esp+0x6C], ecx
+    W32(c.esp + 0x84u, c.ecx);  // 002C3594 mov [esp+0x84], ecx
+    W32(c.esp + 0x70u, c.ecx);  // 002C359B mov [esp+0x70], ecx
+    W32(c.esp + 0x88u, c.ecx);  // 002C359F mov [esp+0x88], ecx
+    W32(c.esp + 0x74u, c.ecx);  // 002C35A6 mov [esp+0x74], ecx
+    W32(c.esp + 0x8Cu, c.ecx);  // 002C35AA mov [esp+0x8C], ecx
+    W32(c.esp + 0x78u, c.ecx);  // 002C35B1 mov [esp+0x78], ecx
+    W32(c.esp + 0x90u, c.ecx);  // 002C35B5 mov [esp+0x90], ecx
+    W32(c.esp + 0x7Cu, c.ecx);  // 002C35BC mov [esp+0x7C], ecx
+    W32(c.esp + 0x94u, c.ecx);  // 002C35C0 mov [esp+0x94], ecx
+    W32(c.esp + 0x80u, c.ecx);  // 002C35C7 mov [esp+0x80], ecx
+    W32(c.esp + 0x98u, c.ecx);  // 002C35CE mov [esp+0x98], ecx
+    c.ecx = R32(c.eax + 0x4u);  // 002C35D5 mov ecx, [eax+0x04]
+    W32(c.esp + 0x18u, c.edx);  // 002C35D8 mov [esp+0x18], edx
+    c.edx = R32(c.eax + 0x8u);  // 002C35DC mov edx, [eax+0x08]
+    W32(c.esp + 0x1Cu, c.ecx);  // 002C35DF mov [esp+0x1C], ecx
+    c.ecx = R32(c.eax + 0xCu);  // 002C35E3 mov ecx, [eax+0x0C]
+    W32(c.esp + 0x20u, c.edx);  // 002C35E6 mov [esp+0x20], edx
+    c.edx = R32(c.eax + 0x10u);  // 002C35EA mov edx, [eax+0x10]
+    W32(c.esp + 0x24u, c.ecx);  // 002C35ED mov [esp+0x24], ecx
+    c.ecx = R32(c.eax + 0x14u);  // 002C35F1 mov ecx, [eax+0x14]
+    W32(c.esp + 0x28u, c.edx);  // 002C35F4 mov [esp+0x28], edx
+    c.edx = R32(c.eax + 0x18u);  // 002C35F8 mov edx, [eax+0x18]
+    c.eax = R32(c.eax + 0x1Cu);  // 002C35FB mov eax, [eax+0x1C]
+    W32(c.esp + 0x2Cu, c.ecx);  // 002C35FE mov [esp+0x2C], ecx
+    c.ecx = R32(c.esp + 0xA8u);  // 002C3602 mov ecx, [esp+0xA8]
+    W32(c.esp + 0x38u, c.ecx);  // 002C3609 mov [esp+0x38], ecx
+    c.ecx = R32(c.edi + 0x8u);  // 002C360D mov ecx, [edi+0x08]
+    ua = c.ecx; ub = 0x10u;
+    W32(c.esp + 0x30u, c.edx);  // 002C3613 mov [esp+0x30], edx
+    c.edx = R32(c.esp + 0xA4u);  // 002C3617 mov edx, [esp+0xA4]
+    W32(c.esp + 0x34u, c.eax);  // 002C361E mov [esp+0x34], eax
+    c.eax = R32(c.esp + 0xACu);  // 002C3622 mov eax, [esp+0xAC]
+    W32(c.esp + 0x3Cu, c.esi);  // 002C3629 mov [esp+0x3C], esi
+    W32(c.esp + 0x54u, c.esi);  // 002C362D mov [esp+0x54], esi
+    W32(c.esp + 0x40u, c.esi);  // 002C3631 mov [esp+0x40], esi
+    W32(c.esp + 0x58u, c.esi);  // 002C3635 mov [esp+0x58], esi
+    W32(c.esp + 0x44u, c.esi);  // 002C3639 mov [esp+0x44], esi
+    W32(c.esp + 0x5Cu, c.esi);  // 002C363D mov [esp+0x5C], esi
+    W32(c.esp + 0x48u, c.esi);  // 002C3641 mov [esp+0x48], esi
+    W32(c.esp + 0x60u, c.esi);  // 002C3645 mov [esp+0x60], esi
+    W32(c.esp + 0x4Cu, c.esi);  // 002C3649 mov [esp+0x4C], esi
+    W32(c.esp + 0x64u, c.esi);  // 002C364D mov [esp+0x64], esi
+    W32(c.esp + 0x50u, c.esi);  // 002C3651 mov [esp+0x50], esi
+    W32(c.esp + 0x68u, c.esi);  // 002C3655 mov [esp+0x68], esi
+    W32(c.esp + c.edx * 4 + 0x54u, c.eax);  // 002C3659 mov [esp+edx*4+0x54], eax
+    if (int32_t(ua) < int32_t(ub)) {  // 002C365D jnl 0x002C3678
+        c.edx = c.ecx;  // 002C365F mov edx, ecx
+        c.edx = uint32_t(uint32_t(c.edx) * uint32_t(0x84u));  // 002C3661 imul edx, edx, 0x84
+        c.ecx = c.ecx + 1u;  // 002C3667 inc ecx
+        W32(c.edi + 0x8u, c.ecx);  // 002C3668 mov [edi+0x08], ecx
+        c.eax = c.edx + c.edi * 1 + 0xCu;  // 002C366B lea eax, [edx+edi*1+0x0C]
+        c.ecx = c.esp + 0x18u;  // 002C366F lea ecx, [esp+0x18]
+        CallAt(c, 0x0001F740, 0x002C3678);  // 002C3673 call 0x0001F740
+    }
+    c.edi = Pop(c);  // 002C3678 pop edi
+    c.esi = Pop(c);  // 002C3679 pop esi
+    c.ebp = Pop(c);  // 002C367A pop ebp
+    c.ebx = Pop(c);  // 002C367B pop ebx
+    c.esp = c.esp + 0x8Cu;  // 002C367C add esp, 0x8C
+    return Ret(c, 0x10);  // 002C3682 ret 0x10
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002C3500) { decomp::exact::SoundBank_AddPart(ctx); }
 DECOMP_FUNC(002C4020) { decomp::CodNote_FreeForZone(ctx); }
 DECOMP_FUNC(002C5C60) { decomp::ResourceManager_RemoveZone(ctx); }
 DECOMP_FUNC(002EE600) { decomp::Scn_LoadZoneData(ctx); }
@@ -6656,35 +6657,37 @@ void Zone_FindAssetByNameThunk(X86Context& c) {
     return Jump(c, 0x00298490);
 }
 
-// Zone_FindHashValue (002C02A0): the value of a zone entry by its hash (Zone_FindByHash): its +8, or +0xC when that
-// is 0; 0 when missing
-void Zone_FindHashValue(X86Context& c) {
-    Push(c, c.esi);
-    Push(c, c.eax);
-    c.eax = R32(0x95F5D8u);
-    c.esi = 0u;
-    CallAt(c, 0x002984F0, 0x002C02AE);
-    if (c.eax != 0) {
-        c.ecx = R32(c.eax + 0x8u);
-        if (c.ecx == 0) {
-            c.eax = R32(c.eax + 0xCu);
-            c.esi = Pop(c);
-            return Ret(c);
-        }
-        c.eax = c.ecx;
-        c.esi = Pop(c);
-        return Ret(c);
-    }
-    c.eax = c.esi;
-    c.esi = Pop(c);
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002AEB20) { decomp::Res_Destruct_2AEB20(ctx); }
 DECOMP_FUNC(002AEB30) { decomp::Res_Construct_2AEB30(ctx); }
 DECOMP_FUNC(002B8980) { decomp::Zone_FindAssetByNameThunk(ctx); }
-DECOMP_FUNC(002C02A0) { decomp::Zone_FindHashValue(ctx); }
+namespace decomp::exact {
+// Zone_FindHashValue (002C02A0): the value of a zone entry by its hash (Zone_FindByHash): its +8, or +0xC when that
+// is 0; 0 when missing
+static void Zone_FindHashValue(X86Context& c) {
+    Push(c, c.esi);  // 002C02A0 push esi
+    Push(c, c.eax);  // 002C02A1 push eax
+    c.eax = R32(0x95F5D8u);  // 002C02A2 mov eax, [0x0095F5D8]
+    c.esi = 0u;  // 002C02A7 xor esi, esi
+    CallAt(c, 0x002984F0, 0x002C02AE);  // 002C02A9 call 0x002984F0
+    if (c.eax != 0) {  // 002C02B0 jz 0x002C02C2
+        c.ecx = R32(c.eax + 0x8u);  // 002C02B2 mov ecx, [eax+0x08]
+        if (c.ecx == 0) {  // 002C02B7 jnz 0x002C02BE
+            c.eax = R32(c.eax + 0xCu);  // 002C02B9 mov eax, [eax+0x0C]
+            c.esi = Pop(c);  // 002C02BC pop esi
+            return Ret(c);  // 002C02BD ret
+        }
+        c.eax = c.ecx;  // 002C02BE mov eax, ecx
+        c.esi = Pop(c);  // 002C02C0 pop esi
+        return Ret(c);  // 002C02C1 ret
+    }
+    c.eax = c.esi;  // 002C02C2 mov eax, esi
+    c.esi = Pop(c);  // 002C02C4 pop esi
+    return Ret(c);  // 002C02C5 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002C02A0) { decomp::exact::Zone_FindHashValue(ctx); }
 
 // ---- from qcom_small6.cpp ----
 // Small memory context, stream, common, math and cvar helpers in 0x28C000-0x29FFFF,

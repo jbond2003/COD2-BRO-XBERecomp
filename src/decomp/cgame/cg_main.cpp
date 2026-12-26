@@ -9996,38 +9996,6 @@ void CG_SetEntityByteEE(X86Context& c) {
     return Ret(c);
 }
 
-// CG_StampEntityTime_2BFCF0 (002BFCF0): the client entity's (CG_GetEntityRefEntity) +0xFC set to the time (0x985414)
-void CG_StampEntityTime_2BFCF0(X86Context& c) {
-    CallAt(c, 0x002BE200, 0x002BFCF5);
-    c.ecx = R32(0x985414u);
-    W32(c.eax + 0xFCu, c.ecx);
-    return Ret(c);
-}
-
-// CG_VMDrawFrame (002BFF00): the client game VM called (VM_Call 0) with the time (Com_Milliseconds), edx, ecx and
-// 0x964CD0, and the client's +0x164 cleared
-void CG_VMDrawFrame(X86Context& c) {
-    c.eax = R32(0x964CD0u);
-    Push(c, c.eax);
-    Push(c, c.ecx);
-    Push(c, c.edx);
-    CallAt(c, 0x0029C6B0, 0x002BFF0D);
-    c.edx = R32(0x95F50Cu);
-    Push(c, c.eax);
-    Push(c, 0x0u);
-    CallAt(c, 0x002A84E0, 0x002BFF1B);
-    c.ecx = R32(0x927E8Cu);
-    c.esp = c.esp + 0x14u;
-    W32(c.ecx + 0x164u, 0x0u);
-    return Ret(c);
-}
-
-// CG_GetEntityLerp (002C3920): the client entity's (CG_GetEntityRefEntity) +0x80
-void CG_GetEntityLerp(X86Context& c) {
-    CallAt(c, 0x002BE200, 0x002C3925);
-    c.eax = c.eax + 0x80u;
-    return Ret(c);
-}
 }  // namespace
 }  // namespace
 DECOMP_FUNC(002A8730) { decomp::CG_VMCallIfActive(ctx); }
@@ -10040,9 +10008,45 @@ DECOMP_FUNC(002ACB30) { decomp::CG_GetWeaponSlotName(ctx); }
 DECOMP_FUNC(002B8670) { decomp::CG_VMConsoleCommand(ctx); }
 DECOMP_FUNC(002BE270) { decomp::CG_StampEntityTime_2BE270(ctx); }
 DECOMP_FUNC(002BE590) { decomp::CG_SetEntityByteEE(ctx); }
-DECOMP_FUNC(002BFCF0) { decomp::CG_StampEntityTime_2BFCF0(ctx); }
-DECOMP_FUNC(002BFF00) { decomp::CG_VMDrawFrame(ctx); }
-DECOMP_FUNC(002C3920) { decomp::CG_GetEntityLerp(ctx); }
+namespace decomp::exact {
+// CG_StampEntityTime_2BFCF0 (002BFCF0): the client entity's (CG_GetEntityRefEntity) +0xFC set to the time (0x985414)
+static void CG_StampEntityTime_2BFCF0(X86Context& c) {
+    CallAt(c, 0x002BE200, 0x002BFCF5);  // 002BFCF0 call 0x002BE200
+    c.ecx = R32(0x985414u);  // 002BFCF5 mov ecx, [0x00985414]
+    W32(c.eax + 0xFCu, c.ecx);  // 002BFCFB mov [eax+0xFC], ecx
+    return Ret(c);  // 002BFD01 ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002BFCF0) { decomp::exact::CG_StampEntityTime_2BFCF0(ctx); }
+namespace decomp::exact {
+// CG_VMDrawFrame (002BFF00): the client game VM called (VM_Call 0) with the time (Com_Milliseconds), edx, ecx and
+// 0x964CD0, and the client's +0x164 cleared
+static void CG_VMDrawFrame(X86Context& c) {
+    c.eax = R32(0x964CD0u);  // 002BFF00 mov eax, [0x00964CD0]
+    Push(c, c.eax);  // 002BFF05 push eax
+    Push(c, c.ecx);  // 002BFF06 push ecx
+    Push(c, c.edx);  // 002BFF07 push edx
+    CallAt(c, 0x0029C6B0, 0x002BFF0D);  // 002BFF08 call 0x0029C6B0
+    c.edx = R32(0x95F50Cu);  // 002BFF0D mov edx, [0x0095F50C]
+    Push(c, c.eax);  // 002BFF13 push eax
+    Push(c, 0x0u);  // 002BFF14 push 0x00
+    CallAt(c, 0x002A84E0, 0x002BFF1B);  // 002BFF16 call 0x002A84E0
+    c.ecx = R32(0x927E8Cu);  // 002BFF1B mov ecx, [0x00927E8C]
+    c.esp = c.esp + 0x14u;  // 002BFF21 add esp, 0x14
+    W32(c.ecx + 0x164u, 0x0u);  // 002BFF24 mov dword ptr [ecx+0x164], 0x00
+    return Ret(c);  // 002BFF2E ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002BFF00) { decomp::exact::CG_VMDrawFrame(ctx); }
+namespace decomp::exact {
+// CG_GetEntityLerp (002C3920): the client entity's (CG_GetEntityRefEntity) +0x80
+static void CG_GetEntityLerp(X86Context& c) {
+    CallAt(c, 0x002BE200, 0x002C3925);  // 002C3920 call 0x002BE200
+    c.eax = c.eax + 0x80u;  // 002C3925 add eax, 0x80
+    return Ret(c);  // 002C392A ret
+}
+}  // namespace decomp::exact
+DECOMP_FUNC(002C3920) { decomp::exact::CG_GetEntityLerp(ctx); }
 
 // ---- from scr_misc_api.cpp ----
 // Game script interface functions (agent 1, round 24): weapons by name, level changes, client names, queued
