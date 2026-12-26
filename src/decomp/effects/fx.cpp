@@ -2506,18 +2506,6 @@ void FxShakeRumbleComponent_DeletingDtor(uint32_t component, uint32_t flags) {
         CallRegs(0x00044910, {{&X86Context::ecx, title_global<uint32_t>(0x0095F5CC)}, {&X86Context::edi, 0}}, {component});
 }
 
-// an entity's (eax) sound notification ended: its notify handle (+0x3c4) released (0x2b75c0) and cleared with +0x3c8
-void Entity_EndSoundNotify(uint32_t entity) {
-    StackDepth push_esi(4);
-    if (entity == 0) return;
-    const uint32_t notify = at<uint32_t>(entity, 0x3C4);
-    t_ctx->eax = notify;
-    if (notify == 0) return;
-    t_ctx->eax = CallRegs(0x002B75C0, {{&X86Context::eax, notify}, {&X86Context::esi, entity}}, {notify});  // pops it
-    at<uint32_t>(entity, 0x3C4) = 0;
-    at<uint32_t>(entity, 0x3C8) = 0;
-}
-
 // a DObj handle (at eax) resolved through the table 0x981418 (0x540 entries); 0 when stale
 uint32_t DObjHandle_Resolve(uint32_t at_handle) {
     const uint32_t handle = at<uint32_t>(at_handle, 0);
@@ -2856,38 +2844,6 @@ uint32_t FX_PruneComponents(uint32_t list) {
     return count;
 }
 
-// every effect in a list (esi: count +0, from +4) with the id (+0x4c) freed: its components destroyed (0x296d10)
-// and its memory back to the small heap 0x95f5bc (0x44910), replaced by the last one; eax the count
-uint32_t FX_FreeEffectsById(uint32_t list, uint32_t id) {
-    X86Context& ctx = *t_ctx;
-    StackDepth push_ebp(4);
-    uint32_t count = at<uint32_t>(list, 0);
-    if (count == 0) return 0;
-    StackDepth pushes(8);  // ebx, edi
-    for (uint32_t i = 0; i < count; i++) {
-        const uint32_t slot = list + 4 + i * 4;
-        const uint32_t effect = at<uint32_t>(slot, 0);
-        if (at<uint32_t>(effect, 0x4C) == id) {
-            if (effect != 0) {
-                CallRegs(0x00296D10, {{&X86Context::eax, id}, {&X86Context::ebx, effect}, {&X86Context::ebp, i},
-                                      {&X86Context::edi, slot}},
-                         {effect});
-                CallRegs(0x00044910, {{&X86Context::ecx, title_global<uint32_t>(0x0095F5BC)},
-                                      {&X86Context::ebx, effect}, {&X86Context::ebp, i}, {&X86Context::edi, slot}},
-                         {effect});
-            }
-            const uint32_t n = at<uint32_t>(list, 0);
-            ctx.ecx = n;
-            ctx.edx = at<uint32_t>(list, n * 4);
-            at<uint32_t>(slot, 0) = ctx.edx;
-            if (n != 0) at<uint32_t>(list, 0) = n - 1;
-            i--;
-        }
-        count = at<uint32_t>(list, 0);
-    }
-    return count;
-}
-
 // an element added to a list (ecx): by 0x9cb60, or 0x9f570 when the element has +0x14; an element whose type
 // (its table's +4) is 'SpDe' becomes the list's +8 (by the second way only when +8 is empty). The element is
 // passed by the address of the argument.
@@ -3116,21 +3072,6 @@ uint32_t ShakeRumbleRecord_Init(uint32_t record, uint32_t args, float fade) {
     return record;
 }
 
-// a parameter choice's (eax) flags: bits 1, 2, 4, 8 and 0x10 for parameters 0xd, 0xe, 0x12, 0x16 and 0x20 whose
-// value (0x24940) is there and not 0
-uint32_t ParamChoice_GetFlags(uint32_t choice) {
-    StackDepth pushes(12);  // ebx, esi, edi
-    const uint16_t names[5] = {0xD, 0xE, 0x12, 0x16, 0x20};
-    uint32_t flags = 0;
-    for (uint32_t i = 0; i < 5; i++) {
-        const uint32_t value = CallRegs(0x00024940, {{&X86Context::ebx, names[i]}, {&X86Context::esi, flags},
-                                                     {&X86Context::edi, choice}},
-                                        {});
-        if (value != 0 && at<uint32_t>(value, 0) != 0) flags |= 1u << i;
-    }
-    return flags;
-}
-
 // a view (ecx) reset: three rows of 0x7c4c00, 0x7c4c10 and 0x7c4bf0 scaled by 0x7c4bd0, then 0 and 0x83eb20
 uint32_t FxView_Reset(uint32_t view) {
     X86Context& ctx = *t_ctx;
@@ -3199,39 +3140,6 @@ uint32_t FX_UpdateFadingComponents(uint32_t list, uint32_t arg) {
         count = at<uint32_t>(list, 0x804);
     }
     return count;
-}
-
-// a sound component's (ecx) parent set (+0x14): when its sound (handle +0x64) is live, the sound's parent (+0x28)
-// set too and its voice (+0) moved to the parent's position (+0x30, 0xc4690)
-uint32_t FxSoundComponent_SetParent(uint32_t component, uint32_t parent) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    kernel::W32(entry - 0x10, ctx.esi);
-    StackDepth frame(0x10);
-    at<uint32_t>(component, 0x14) = parent;
-    const uint32_t handle = at<uint32_t>(component, 0x64);
-    const uint32_t slot = handle & 0xFFF;
-    ctx.ecx = handle;
-    if (int32_t(slot) >= 0x200) return slot;
-    kernel::W32(entry - 0x14, ctx.edi);
-    StackDepth push_edi(4);
-    ctx.edx = handle >> 12;
-    if (handle >> 12 != title_global<uint32_t>(0x00962864 + slot * 8)) return slot;
-    if (title_global<uint32_t>(0x00962860 + slot * 8) == 0) return 0;
-    uint32_t sound = 0;
-    if (handle >> 12 == title_global<uint32_t>(0x00962864 + slot * 8)) sound = title_global<uint32_t>(0x00962860 + slot * 8);
-    ctx.ecx = handle >> 12;
-    at<uint32_t>(sound, 0x28) = parent;
-    const uint32_t voice = at<uint32_t>(sound, 0);
-    ctx.edx = voice;
-    if (voice == 0xFFFFFFFF) return slot;
-    const uint32_t position = entry - 0xC;
-    at<uint32_t>(position, 0) = at<uint32_t>(parent, 0x30);
-    at<uint32_t>(position, 4) = at<uint32_t>(parent, 0x34);
-    at<uint32_t>(position, 8) = at<uint32_t>(parent, 0x38);
-    ctx.xmm[0].u[0] = at<uint32_t>(parent, 0x38);
-    ctx.xmm[0].u[1] = ctx.xmm[0].u[2] = ctx.xmm[0].u[3] = 0;
-    return CallRegs(0x000C4690, {{&X86Context::eax, position}, {&X86Context::esi, parent}}, {voice, position});
 }
 
 // an emitter's (ecx) matrix (16 floats at +0x10) set from the argument, its old origin (+0x40) moved to +0x50, or
@@ -4612,59 +4520,6 @@ uint32_t FxEmitterDef_Finish(uint32_t def, uint32_t data, uint32_t emitter, uint
 }
 
 
-// DObj_GetOwnerPlacement: an entity's (eax) placement for its effects: with a pose (+0x88) its origin (+0x60) into
-// origin (ecx) and an axis from its angles (+0x70) into axis (ebx): forward and up from AngleVectors (0x2a2af0: the
-// angles and forward on the stack, right in edi, up in esi), the second row the right vector negated (0 - each);
-// without one the refdef's origin and axis (0x972fd8, 0x972fe4)
-void DObj_GetOwnerPlacement(uint32_t ent, uint32_t origin, uint32_t axis) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t pose = at<uint32_t>(ent, 0x88);
-    if (pose == 0) {
-        for (uint32_t i = 0; i < 3; i++) at<uint32_t>(origin, i * 4) = title_global<uint32_t>(0x00972FD8 + i * 4);
-        for (uint32_t i = 0; i < 9; i++) at<uint32_t>(axis, i * 4) = title_global<uint32_t>(0x00972FE4 + i * 4);
-        ctx.xmm[0].u[0] = title_global<uint32_t>(0x00973004), ctx.xmm[0].u[1] = 0, ctx.xmm[0].u[2] = 0, ctx.xmm[0].u[3] = 0;
-        return;
-    }
-    at<uint32_t>(origin, 0) = at<uint32_t>(pose, 0x60);
-    at<uint32_t>(origin, 4) = at<uint32_t>(pose, 0x64);
-    at<uint32_t>(origin, 8) = at<uint32_t>(pose, 0x68);
-    GuestArray<float, 3> right({});
-    ctx.eax = CallRegs(0x002A2AF0, {{&X86Context::esi, axis + 0x18}, {&X86Context::edi, right.addr()}, {&X86Context::ecx, origin},
-                                    {&X86Context::eax, pose + 0x70}},
-                       {pose + 0x70, axis});
-    const float r0 = at<float>(right.addr(), 0), r1 = at<float>(right.addr(), 4), r2 = at<float>(right.addr(), 8);
-    at<float>(axis, 0x0C) = 0.0f - r0;
-    at<float>(axis, 0x10) = 0.0f - r1;
-    at<float>(axis, 0x14) = 0.0f - r2;
-    for (int i = 0; i < 4; i++) ctx.xmm[0].u[i] = 0, ctx.xmm[1].u[i] = 0;
-    ctx.xmm[0].u[0] = Bits(0.0f - r2);
-    ctx.xmm[1].u[0] = Bits(0.0f - r1);
-}
-
-// ZoneAliasList_NextVariant: the next variant of a name among the 99 zones of a list (eax, +4 on): the first zone
-// whose hash table (0x231f0 with the zone's +8 and the key's address) finds the key gives an index (0 past +0x10) into
-// its entries (+0x14); an entry with variants (+0 the count, +4 the values) gives its only value, or the next in turn
-// (+8, wrapping), its value; 0 with none
-uint32_t ZoneAliasList_NextVariant(uint32_t list, uint32_t key_addr) {
-    for (uint32_t i = 0; i < 0x63; i++) {
-        const uint32_t zone = at<uint32_t>(list, 4 + i * 4);
-        if (zone == 0) continue;
-        const uint32_t found = Call(0x000231F0, {zone + 8, key_addr});
-        if (found == 0) continue;
-        uint32_t index = at<uint32_t>(found, 0);
-        if (index >= at<uint32_t>(zone, 0x10)) index = 0;
-        const uint32_t entry = at<uint32_t>(at<uint32_t>(zone, 0x14), index * 4);
-        if (entry == 0) continue;
-        const uint32_t count = at<uint32_t>(entry, 0);
-        if (count == 0) return 0;
-        if (count == 1) return at<uint32_t>(at<uint32_t>(entry, 4), 0);
-        uint32_t next = (at<uint32_t>(entry, 8) + 1) % count;
-        at<uint32_t>(entry, 8) = next;
-        if (next >= count) next = 0;
-        return at<uint32_t>(at<uint32_t>(entry, 4), next * 4);
-    }
-    return 0;
-}
 }  // namespace
 
 // the system in ecx
@@ -4950,12 +4805,6 @@ DECOMP_FUNC(000243A0) {
     ctx.esp += 4 + 4;
 }
 
-// the entity in eax
-DECOMP_FUNC(0029B7F0) {
-    decomp::Entity_EndSoundNotify(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the handle's address in eax; the DObj in eax
 DECOMP_FUNC(000244C0) {
     ctx.eax = decomp::DObjHandle_Resolve(ctx.eax);
@@ -5035,12 +4884,6 @@ DECOMP_FUNC(00296C90) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the list in esi, the id on the stack (ret 4)
-DECOMP_FUNC(0029B620) {
-    ctx.eax = decomp::FX_FreeEffectsById(ctx.esi, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
 // the list in ecx, the element on the stack (ret 4)
 DECOMP_FUNC(0009CB00) {
     ctx.eax = decomp::apsElementList_Add(ctx.ecx, decomp::Arg(ctx, 0), ctx.esp + 4);
@@ -5083,12 +4926,6 @@ DECOMP_FUNC(00024110) {
     ctx.esp += 4 + 0x1C;
 }
 
-// the choice in eax; the flags in eax
-DECOMP_FUNC(002990D0) {
-    ctx.eax = decomp::ParamChoice_GetFlags(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the view in ecx
 DECOMP_FUNC(00094750) {
     ctx.eax = decomp::FxView_Reset(ctx.ecx);
@@ -5098,12 +4935,6 @@ DECOMP_FUNC(00094750) {
 // the list in edi, the argument on the stack (ret 4)
 DECOMP_FUNC(00296C00) {
     ctx.eax = decomp::FX_UpdateFadingComponents(ctx.edi, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
-}
-
-// the component in ecx, the parent on the stack (ret 4)
-DECOMP_FUNC(0029B010) {
-    ctx.eax = decomp::FxSoundComponent_SetParent(ctx.ecx, decomp::Arg(ctx, 0));
     ctx.esp += 4 + 4;
 }
 
@@ -5311,17 +5142,6 @@ DECOMP_FUNC(0009C730) {
     ctx.esp += 4 + 8;
 }
 
-// the entity in eax, the origin in ecx, the axis in ebx
-DECOMP_FUNC(00284A80) {
-    decomp::DObj_GetOwnerPlacement(ctx.eax, ctx.ecx, ctx.ebx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the list in eax; the key on the stack, its slot's address passed on (ret 4)
-DECOMP_FUNC(00299280) {
-    ctx.eax = decomp::ZoneAliasList_NextVariant(ctx.eax, ctx.esp + 4);
-    ctx.esp += 4 + 4;
-}
 namespace decomp {
 
 // FxEmitter_AddParticle: a particle (its size the emitter's stride +0x88) copied into the emitter's buffer (+0xbc) at
@@ -6438,55 +6258,6 @@ uint32_t ParamChoiceList_PickRandom(uint32_t list, uint32_t frame) {
 }
 
 
-// FX_AxesFromForward: two axes at right angles to a unit forward vector (edi): right (esi) is (f2, -f0, f1) with its
-// part along forward taken out (r - (f . r) f), then normalized unless its length (__CIsqrt, as a float) is
-// 0x83eafc exactly; up (ebx) is right x forward. Every value read from memory where the game reads it
-void FX_AxesFromForward(uint32_t f, uint32_t r, uint32_t up) {
-    X86Context& ctx = *t_ctx;
-    at<float>(r, 4) = 0.0f - at<float>(f, 0);
-    at<uint32_t>(r, 8) = at<uint32_t>(f, 4);
-    at<uint32_t>(r, 0) = at<uint32_t>(f, 8);
-    float d = at<float>(f, 0) * at<float>(r, 0);
-    float t = at<float>(f, 8) * at<float>(r, 8);
-    d = d + t;
-    t = at<float>(r, 4) * at<float>(f, 4);
-    d = d + t;
-    const float neg = 0.0f - d;
-    t = at<float>(f, 0) * neg;
-    at<float>(r, 0) = t + at<float>(r, 0);
-    t = at<float>(f, 4) * neg;
-    at<float>(r, 4) = t + at<float>(r, 4);
-    t = at<float>(f, 8) * neg;
-    const float r2 = t + at<float>(r, 8);
-    const float r0 = at<float>(r, 0), r1 = at<float>(r, 4);
-    at<float>(r, 8) = r2;
-    float sq = r2 * r2;
-    t = r0 * r0;
-    sq = sq + t;
-    t = r1 * r1;
-    sq = sq + t;
-    x87_push(ctx, double(sq));
-    Call(0x0033ACF4, {});  // __CIsqrt
-    const float len = float(X87_ST(0));
-    x87_pop(ctx);
-    if (!(len == g(0x0083EAFC))) {
-        const float inv = g(0x0083EB20) / len;
-        at<float>(r, 0) = at<float>(r, 0) * inv;
-        at<float>(r, 4) = at<float>(r, 4) * inv;
-        at<float>(r, 8) = at<float>(r, 8) * inv;
-    }
-    float a = at<float>(r, 4) * at<float>(f, 8);
-    float b = at<float>(r, 8) * at<float>(f, 4);
-    at<float>(up, 0) = a - b;
-    a = at<float>(r, 8) * at<float>(f, 0);
-    b = at<float>(f, 8) * at<float>(r, 0);
-    at<float>(up, 4) = a - b;
-    a = at<float>(f, 4) * at<float>(r, 0);
-    b = at<float>(r, 4) * at<float>(f, 0);
-    at<float>(up, 8) = a - b;
-}
-
-
 }  // namespace
 }  // namespace
 
@@ -6511,12 +6282,6 @@ DECOMP_FUNC(000A4AC0) {
 // the list on the stack
 DECOMP_FUNC(00298F50) {
     ctx.eax = decomp::ParamChoiceList_PickRandom(decomp::Arg(ctx, 0), ctx.esp - 0x8C);
-    decomp::ReturnCdecl(ctx);
-}
-
-// forward in edi, right in esi, up in ebx
-DECOMP_FUNC(0029A430) {
-    decomp::FX_AxesFromForward(ctx.edi, ctx.esi, ctx.ebx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -6573,52 +6338,6 @@ uint32_t apsGroup_Create(uint32_t group, uint32_t capacity, uint32_t renderer, u
     at<float>(group, 0xB8) = 0.0f;
     return 1;
 }
-
-// ShakeRumble_Start (ecx the shake description: two channels of 0x20 bytes from +4, each {start, strength, hold,
-// fade out, fade in, the sound name}): the manager's next id taken (its first word, counted on); each channel with a
-// strength above 0x83eafc gets a record from the small heap (0x95f5c8, 0x30 bytes) set up by ShakeRumbleRecord_Init
-// (0x24110: the record in esi, the fade out in xmm1, the name copied into its by-value slot by ScriptString_Copy
-// 0x11d5e0), appended to the channel's list (the manager's +0x10 / +0x20: end node, count at -0xc). The id written to
-// out and out answered. The calls run at the game's stack depth: the name's slot is the one the game pushes
-uint32_t ShakeRumble_Start(uint32_t desc, uint32_t manager, uint32_t out, float falloff) {
-    X86Context& c = *t_ctx;
-    const uint32_t entry = c.esp;
-    const uint32_t id = at<uint32_t>(manager, 0);
-    at<uint32_t>(manager, 0) = id + 1;
-    kernel::W32(entry + 4, 2);  // the game counts the channels down in the manager's argument slot
-    for (uint32_t channel = 0; channel < 2; channel++) {
-        const uint32_t ch = desc + 0x14 + channel * 0x20;  // the game's edi: the channel's fade in
-        const uint32_t list = manager + 0x10 + channel * 0x10;
-        if (!(at<float>(ch, -0x0C) > g(0x0083EAFC))) {
-            kernel::W32(entry + 4, 1 - channel);
-            continue;
-        }
-        c.esp = entry - 20;  // push ecx, ebx, ebp, esi, edi
-        const uint32_t record = CallRegs(0x00044850, {{kEcx, title_global<uint32_t>(0x0095F5C8)}}, {0x30, 0});
-        if (record != 0) {
-            c.esp = entry - 24;  // the name's by-value slot
-            const uint32_t name = c.esp;
-            CallRegs(0x0011D5E0, {{kEcx, name}}, {ch + 4});
-            c.xmm[1].f[0] = at<float>(ch, -4);
-            c.xmm[1].u[1] = c.xmm[1].u[2] = c.xmm[1].u[3] = 0;
-            CallRegs(0x00024110, {{kEcx, Bits(falloff)}, {&X86Context::esi, record}},
-                     {id, at<uint32_t>(ch, -0x10), Bits(falloff), at<uint32_t>(ch, -0x0C), at<uint32_t>(ch, -8),
-                      at<uint32_t>(ch, 0)});
-        }
-        c.esp = entry;
-        at<uint32_t>(record, 0) = list - 4;
-        const uint32_t last = at<uint32_t>(list, 0);
-        at<uint32_t>(record, 4) = last;
-        at<uint32_t>(last, 0) = record;
-        at<uint32_t>(list, 0) = record;
-        at<uint32_t>(list, -0x0C) += 1;
-        kernel::W32(entry + 4, 1 - channel);
-    }
-    c.esp = entry;
-    at<uint32_t>(out, 0) = id;
-    return out;
-}
-
 
 // the game's stack depth below the entry esp for the life of the scope (its pushes), so the calls run on the same
 // stack addresses as in the game
@@ -6685,12 +6404,6 @@ DECOMP_FUNC(00097A10) {
     ctx.esp += 4 + 0x10;
 }
 
-// the description in ecx; the manager, the id's out and the falloff (ret 0xc)
-DECOMP_FUNC(0029B1F0) {
-    ctx.eax = decomp::ShakeRumble_Start(ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::ArgF(ctx, 2));
-    ctx.esp += 4 + 0x0C;
-}
-
 // the vector in ecx, the size (ret 4)
 DECOMP_FUNC(0009C620) {
     ctx.eax = decomp::apsPtrVector_Resize(ctx.ecx, decomp::Arg(ctx, 0));
@@ -6737,34 +6450,6 @@ void RemoveComponent(uint32_t list, uint32_t index) {
     if (at<uint32_t>(list, 0) != 0) at<uint32_t>(list, 0)--;
 }
 }  // namespace
-
-// FX_UpdateEffect: an effect's components updated with the time (nothing while +0x50 bit 1 is set; the list pruned
-// first by 0x296C90 when bit 0 is). A finished component (+0x18) has its entity's notify (+0x3c4) sent and cleared
-// (Scr_Notify 0x2B75C0, the entity in esi) and is removed; a slot whose component was removed by the update itself
-// is done again
-void FX_UpdateEffect(uint32_t fx, uint32_t time) {
-    if ((at<uint32_t>(fx, 0x50) >> 1) & 1) return;
-    if (at<uint8_t>(fx, 0x50) & 1) CallReg(&X86Context::esi, fx, 0x00296C90, {});
-    uint32_t count = at<uint32_t>(fx, 0);
-    for (uint32_t i = 0; i < count; i++) {
-        const uint32_t slot = fx + 4 + i * 4;
-        VCall(kernel::R32(slot), 4, {time});
-        if (int32_t(count) > at<int32_t>(fx, 0)) {
-            i--, count--;
-            continue;
-        }
-        const uint32_t component = kernel::R32(slot);
-        if ((VCall(component, 0x18) & 0xFF) == 0) continue;
-        const uint32_t entity = HandleEntity(at<uint32_t>(component, 0xC));
-        if (entity != 0 && at<uint32_t>(entity, 0x3C4) != 0) {
-            CallReg(&X86Context::esi, entity, 0x002B75C0, {at<uint32_t>(entity, 0x3C4)});
-            at<uint32_t>(entity, 0x3C4) = 0;
-            at<uint32_t>(entity, 0x3C8) = 0;
-        }
-        RemoveComponent(fx, i);
-        i--, count--;
-    }
-}
 
 // FX_LimitSoundComponents: among the lists (a count, then component lists) the playing sound components (+0x2a bit
 // 2) of one alias (+4) on one entity are counted; at the limit or over it the one of highest priority (+0x28, the
@@ -6884,12 +6569,6 @@ DECOMP_FUNC(0029DF60) {
 DECOMP_FUNC(0029E1C0) {
     decomp::FX_CollectTriggers(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2));
     ctx.esp += 4 + 0xC;
-}
-
-// the effect in ebx, the time on the stack (ret 4)
-DECOMP_FUNC(0029B8F0) {
-    decomp::FX_UpdateEffect(ctx.ebx, decomp::Arg(ctx, 0));
-    ctx.esp += 4 + 4;
 }
 
 // ret 0x10

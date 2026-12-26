@@ -98,19 +98,6 @@ void PM_AddEvent(uint32_t event) {
     at<uint32_t>(ps, 0xC4) = at<uint32_t>(ps, 0xC4) + 1;
 }
 
-// adds an entity number to pm's touch list (+0x7c count, +0x80 numbers, 32 at most) unless it is 0 or already there
-void PM_AddTouchEnt(uint32_t entity) {
-    if (entity == 0) return;
-    const uint32_t pm = Pm();
-    const int32_t count = at<int32_t>(pm, 0x7C);
-    if (count == 0x20) return;
-    for (int32_t i = 0; i < count; i++) {
-        if (at<uint32_t>(pm, 0x80 + uint32_t(i) * 4) == entity) return;
-    }
-    at<uint32_t>(pm, 0x80 + uint32_t(count) * 4) = entity;
-    at<uint32_t>(pm, 0x7C) = at<uint32_t>(pm, 0x7C) + 1;
-}
-
 // the legs animation (+0x4ec, its toggle bit 0x200 flipped each time) unless the player is dead (+0x24 from 4) or
 // pm +0xa is clear; anim 0 above the +0x88 limit becomes 0x17; in mode 5 (0x00960020 -> +0x94) it is stored as is
 void PM_StartLegsAnim(uint32_t anim) {
@@ -123,61 +110,6 @@ void PM_StartLegsAnim(uint32_t anim) {
     }
     if (anim == 0 && at<float>(ps, 0x88) > g(0x0083EC18)) anim = 0x17;
     at<uint32_t>(ps, 0x4EC) = (~at<uint32_t>(ps, 0x4EC) & 0x200) | anim;
-}
-
-// the player state into its entity state: origin, angles, the lean (+0x78 as a signed byte), the newest predictable
-// event's parameter, and every external event since the last call (+0xe8 up to +0xc4) that is not only predicted;
-// the predictable-only list is searched up to its first value <= 0, and an event is added only when that value is
-// below 0
-void BG_PlayerStateToEntityState(uint32_t es, uint32_t ps) {
-    at<uint8_t>(es, 0x00) = 1;
-    at<uint32_t>(es, 0x14) = 1;
-    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(es, 0x20 + i) = at<uint32_t>(ps, i);
-    at<uint32_t>(es, 0x38) = 1;
-    for (uint32_t i = 0; i < 12; i += 4) at<uint32_t>(es, 0x44 + i) = at<uint32_t>(ps, 0x9C + i);
-    const int32_t lean = at<int32_t>(ps, 0x78);
-    float leanf = float(lean);
-    if (lean > 0x80) leanf = leanf - g(0x0083ECF4);
-    at<float>(es, 0x94) = leanf;
-    at<uint32_t>(es, 0x10) = at<uint32_t>(ps, 0xC0);
-
-    // the newest predictable event's parameter (at most 4 behind)
-    const uint32_t seen = at<uint32_t>(ps, 0xFC), sequence = at<uint32_t>(ps, 0xC4);
-    if (int32_t(seen - sequence) < 0) {
-        if (Wrap(sequence - seen) > 4) at<uint32_t>(ps, 0xFC) = sequence - 4;
-        at<uint8_t>(es, 0x04) = at<uint8_t>(ps, 0xD8 + (at<uint32_t>(ps, 0xFC) & 3) * 4);
-        at<uint32_t>(ps, 0xFC) = at<uint32_t>(ps, 0xFC) + 1;
-    } else {
-        at<uint8_t>(es, 0x04) = 0;
-    }
-
-    // the external events
-    uint32_t seq = at<uint32_t>(ps, 0xE8);
-    if (seq != at<uint32_t>(ps, 0xC4)) {
-        const uint32_t list = title_global<uint32_t>(kPredictableOnly);
-        do {
-            const uint32_t slot = seq & 3;
-            const uint8_t event = at<uint8_t>(ps, 0xC8 + slot * 4);
-            uint32_t i = 0;
-            if (at<int32_t>(list, 0) > 0) {
-                int32_t v = at<int32_t>(list, 0);
-                while (v != int32_t(event)) {
-                    v = at<int32_t>(list, (i + 1) * 4);
-                    i++;
-                    if (v <= 0) break;
-                }
-            }
-            if (at<int32_t>(list, i * 4) < 0) {
-                at<uint8_t>(es, 0xB4 + (at<uint32_t>(es, 0xB0) & 3)) = at<uint8_t>(ps, 0xC8 + slot * 4);
-                at<uint8_t>(es, 0xB8 + (at<uint32_t>(es, 0xB0) & 3)) = at<uint8_t>(ps, 0xD8 + slot * 4);
-                at<uint32_t>(es, 0xB0) = at<uint32_t>(es, 0xB0) + 1;
-            }
-            seq++;
-        } while (seq != at<uint32_t>(ps, 0xC4));
-    }
-    at<uint32_t>(ps, 0xE8) = at<uint32_t>(ps, 0xC4);
-    at<uint8_t>(es, 0x03) = at<uint8_t>(ps, 0x80);
-    at<uint32_t>(es, 0x0C) = at<uint32_t>(ps, 0x60);
 }
 
 // the move scale of a usercmd: speed (+0x50) * the largest of |forward|, |right|, |up| / (127 * |move|) on the x87,
@@ -436,22 +368,9 @@ DECOMP_FUNC(002B63F0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002BCDA0) {
-    decomp::PM_AddTouchEnt(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the animation in ecx
 DECOMP_FUNC(002AC7E0) {
     decomp::PM_StartLegsAnim(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the entity state in eax (kept), the player state in ecx
-DECOMP_FUNC(002BCF90) {
-    const uint32_t ps = ctx.ecx;
-    decomp::BG_PlayerStateToEntityState(ctx.eax, ps);
-    ctx.ecx = decomp::at<uint32_t>(ps, 0x60);
     decomp::ReturnCdecl(ctx);
 }
 

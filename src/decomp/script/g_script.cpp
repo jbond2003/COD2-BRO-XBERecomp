@@ -2486,19 +2486,6 @@ void G_ClearEntityReferences(uint32_t ent) {
     }
 }
 
-// the level script module entry for a level name (_stricmp against each level's name), 0 when none
-uint32_t G_FindLevelScriptModule(uint32_t name) {
-    static constexpr uint32_t kModules[15][2] = {
-        {0x008325D0, 0x004588D0}, {0x0082BC60, 0x004AF780}, {0x0082BC58, 0x004E8F30}, {0x0082BC48, 0x0052B580},
-        {0x0082BC3C, 0x00564950}, {0x0082CC0C, 0x005B3DC0}, {0x0082BC34, 0x00601E40}, {0x0082BC28, 0x0065F680},
-        {0x0082BC20, 0x00690340}, {0x0082BCC0, 0x006D04E0}, {0x0082BCB8, 0x00739560}, {0x0082BCAC, 0x0075E7C0},
-        {0x0082BCA0, 0x0078A010}, {0x0082BC90, 0x007A8AE0}, {0, 0}};
-    for (uint32_t i = 0; kModules[i][0] != 0; i++) {
-        if (Call(kStricmp, {name, kModules[i][0]}) == 0) return kModules[i][1];
-    }
-    return 0;
-}
-
 // the move direction of the angles: straight up (0x008feefc) and down (0x008feee4) angles give their fixed
 // directions, others the forward vector of pitch and yaw (cos p cos y, cos p sin y, -sin p); the angles then cleared.
 // The sines and cosines land in the game's own stack places.
@@ -2613,12 +2600,6 @@ DECOMP_FUNC(002FB310) {
 // the entity in edx
 DECOMP_FUNC(002B7780) {
     decomp::G_ClearEntityReferences(ctx.edx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the name in esi; the module in eax
-DECOMP_FUNC(002F54C0) {
-    ctx.eax = decomp::G_FindLevelScriptModule(ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
 

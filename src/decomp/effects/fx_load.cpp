@@ -1832,32 +1832,6 @@ uint32_t FxParticleBuffers_Init(uint32_t quads) {
     return p;
 }
 
-// an effect file read from a stream (eax, ecx: set up in a local by 0x554b0, closed by 0x554e0) by FX_LoadEffectFile
-// (with ebx and `name`); when that gives an effect, a slot is made for `name` (0x28eeb0, into a local) in the table
-// of `owner` at +0x5c+ebx*4 (0x25150) and the effect stored in it. eax as the close leaves it
-uint32_t FX_LoadEffectFromStream(uint32_t owner, uint32_t name) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    const uint32_t eax = ctx.eax, ecx = ctx.ecx, ebx = ctx.ebx;
-    StackDepth frame(0x3C);  // 0x34 of locals, esi, edi
-    const uint32_t stream = entry - 0x34, key = entry - 0x20;
-    CallRegs(0x000554B0, {{&X86Context::ecx, stream}, {&X86Context::edi, name}}, {ecx, eax});
-    const uint32_t effect = CallRegs(0x0023E6C0, {{&X86Context::eax, stream}, {&X86Context::edi, name}}, {name, ebx});
-    uint32_t eax_left = 0;
-    if (effect != 0) {
-        CallRegs(0x0028EEB0, {{&X86Context::eax, name}, {&X86Context::esi, effect}, {&X86Context::edi, key}}, {});
-        const uint32_t slot = CallRegs(0x00025150, {{&X86Context::eax, entry - 0x1C},
-                                                     {&X86Context::ecx, kernel::R32(key)},
-                                                     {&X86Context::edx, owner}, {&X86Context::esi, effect},
-                                                     {&X86Context::edi, at<uint32_t>(owner + ebx * 4, 0x5C)}},
-                                       {});
-        at<uint32_t>(slot, 0) = effect;
-        eax_left = slot;
-    }
-    return CallRegs(0x000554E0, {{&X86Context::eax, eax_left}, {&X86Context::ecx, stream}, {&X86Context::esi, effect}},
-                    {});
-}
-
 // whether an effect definition's (ecx) stages can be reused for another's (`other`): each of its stages' sizes
 // (+0x1c times +0, its stages +0x50 of 0x3c bytes, count word +0x56) put in a stack array (the stack probe 0x1f0fb0),
 // and each stage of `other` given the smallest unused one not below its own size (below 0x40000000; the frame's
@@ -4320,12 +4294,6 @@ DECOMP_FUNC(0009D840) {
 DECOMP_FUNC(0009D110) {
     ctx.eax = decomp::FxParticleBuffers_Init(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
-}
-
-// the stream in eax and ecx, the index in ebx; the owner and the name on the stack (ret 8)
-DECOMP_FUNC(00291140) {
-    ctx.eax = decomp::FX_LoadEffectFromStream(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    ctx.esp += 4 + 8;
 }
 
 // the definition in ecx, the other on the stack (ret 4)

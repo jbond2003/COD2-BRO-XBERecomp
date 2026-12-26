@@ -3425,25 +3425,6 @@ void HashMap_FindKey(X86Context& ctx, uint32_t map, uint32_t key_addr, uint32_t 
     at<uint32_t>(out, 0) = ctx.ecx;
 }
 
-// BitMask64_IndexOfBit: the index of a bit among the bits set in a 64-bit mask (the set bits below it counted),
-// -1 when the bit is not in the mask
-uint32_t BitMask64_IndexOfBit(X86Context& ctx, uint32_t mask, uint32_t lo, uint32_t hi) {
-    const uint32_t m_lo = at<uint32_t>(mask, 0);
-    const uint32_t m_hi = at<uint32_t>(mask, 4);
-    if ((m_lo & lo) != lo || (m_hi & hi) != hi) {
-        ctx.ecx = m_hi & hi;
-        ctx.edx = lo;
-        return 0xFFFFFFFFu;
-    }
-    // _allmul: the bit times 2 (the registers as the game has them at each call)
-    const uint32_t twice_lo = CallScratch(0x001F1170, {{&X86Context::eax, m_lo & lo}, {&X86Context::ecx, m_hi & hi},
-                                                       {&X86Context::edx, lo}}, {lo, hi, 2, 0});
-    const uint64_t below = ((uint64_t(ctx.edx) << 32) | twice_lo) - 1;
-    const uint32_t b_lo = uint32_t(below) & m_lo, b_hi = uint32_t(below >> 32) & m_hi;
-    const uint32_t count = CallScratch(0x000C5560, {{&X86Context::eax, b_lo}, {&X86Context::edx, b_hi}}, {b_lo, b_hi});
-    return count - 1;
-}
-
 // FixedStr_Copy: at most max of n bytes of a string copied into a fixed string (words, then the bytes left), its
 // length stored and a terminator written; returns the terminator's address
 uint32_t FixedStr_Copy(X86Context& ctx, uint32_t dest, uint32_t len_out, int32_t n, uint32_t src, int32_t max,
@@ -4115,12 +4096,6 @@ DECOMP_FUNC(00014E40) {
 // UintHashMap_Find: the same with unsigned keys
 DECOMP_FUNC(000289C0) {
     decomp::HashMap_FindKey<false>(ctx, ctx.esi, ctx.ecx, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the mask in eax, the bit's low and high words on the stack
-DECOMP_FUNC(000C56B0) {
-    ctx.eax = decomp::BitMask64_IndexOfBit(ctx, ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
 

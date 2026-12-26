@@ -374,52 +374,7 @@ uint32_t CallMenuDraw(uint32_t menu, uint32_t eax) {
 }  // namespace
 uint32_t DrawMovieFrame(uint32_t eax);
 
-// a chapter loading screen drawn: the title's alpha 0 (+0x7c), the panel, the items, the chapter text (+0x3c), then
-// the mission texts' text drawn once per mission (+0x44 on +0x4c) and the current chapter's once per chapter
-uint32_t LoadingScreen_Draw(uint32_t menu, uint32_t title, uint32_t chapter, uint32_t missions, uint32_t chapter_text, uint32_t chapters) {
-    Depth depth(8);
-    uint32_t eax = Method_fe_draw(at<uint32_t>(menu, title), 0x7C, {0});
-    if (const uint32_t panel = at<uint32_t>(menu, 0x34)) eax = CallPanelDraw(panel);
-    eax = CallMenuDraw(menu, eax);
-    eax = MethodEdx(at<uint32_t>(menu, chapter), 0x3C, eax);
-    for (uint32_t i = 0; i < missions; i++) eax = Method_fe_draw(at<uint32_t>(menu, 0x4C), 0x44);
-    for (uint32_t i = 0; i < chapters; i++) eax = MethodEdx(at<uint32_t>(menu, chapter_text), 0x44, eax);
-    return eax;
-}
-
-// the Maubeuge loading screen: the title's alpha 0 (+0x50), the panel, the items, the chapter text (+0x58), its three
-// texts (+0x44..+0x4c)
-uint32_t LoadMaubeugeMenu_Draw(uint32_t menu) {
-    Depth depth(8);
-    uint32_t eax = Method_fe_draw(at<uint32_t>(menu, 0x50), 0x7C, {0});
-    if (const uint32_t panel = at<uint32_t>(menu, 0x34)) eax = CallPanelDraw(panel);
-    eax = CallMenuDraw(menu, eax);
-    eax = MethodEdx(at<uint32_t>(menu, 0x58), 0x3C, eax);
-    for (uint32_t i = 0; i < 3; i++) eax = Method_fe_draw(at<uint32_t>(menu, 0x44 + i * 4), 0x44);
-    return eax;
-}
-
 }  // namespace
-
-DECOMP_FUNC(0031E100) {
-    ctx.eax = decomp::LoadingScreen_Draw(ctx.ecx, 0x94, 0xA8, 0x13, 0x9C, 3);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0031E210) {
-    ctx.eax = decomp::LoadingScreen_Draw(ctx.ecx, 0x108, 0x124, 0x30, 0x110, 5);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0031E320) {
-    ctx.eax = decomp::LoadingScreen_Draw(ctx.ecx, 0xF0, 0x10C, 0x2A, 0xF8, 5);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0031E000) {
-    ctx.eax = decomp::LoadMaubeugeMenu_Draw(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from fe_input.cpp ----
 // The front end's menus answering the pad: up, down, left, right, A and back on the bonus, special, gameplay,
@@ -658,85 +613,6 @@ struct StackDepth {
 uint32_t Vtable(uint32_t object) { return at<uint32_t>(object, 0); }
 uint32_t Slot(uint32_t object, uint32_t slot) { return at<uint32_t>(Vtable(object), slot); }
 
-// the selection restored through the game's own call (ecx the menu, the given register the menu too)
-uint32_t RestoreSelection(uint32_t menu, uint32_t X86Context::*reg) {
-    return CallRegs(kRestoreSelection, {{kEcx, menu}, {reg, menu}}, {});
-}
-
-// Maubeuge's loading screen shown again: the selection restored, its flag (+0x38) cleared, the mission text set, the
-// first picture (+0x44) shown and the next two (+0x48, +0x4c) hidden, the mission (+0x3c) 0
-uint32_t LoadMaubeugeMenu_RestoreSelection(uint32_t menu) {
-    Pushed esi(t_ctx->esi);
-    uint32_t eax = RestoreSelection(menu, kEsi);
-    at<uint8_t>(menu, 0x38) = 0;
-    uint32_t o = at<uint32_t>(menu, 0x58);
-    eax = CallRegs(Slot(o, 0x6C), {{kEcx, o}, {kEax, Vtable(o)}, {kEsi, menu}}, {kMissionText});
-    o = at<uint32_t>(menu, 0x44);
-    eax = CallRegs(Slot(o, 0x7C), {{kEcx, o}, {kEax, eax}, {kEdx, Vtable(o)}, {kEsi, menu}}, {0x3F800000});  // 1.0f
-    o = at<uint32_t>(menu, 0x48);
-    eax = CallRegs(Slot(o, 0x7C), {{kEcx, o}, {kEax, Vtable(o)}, {kEsi, menu}}, {0});
-    o = at<uint32_t>(menu, 0x4C);
-    eax = CallRegs(Slot(o, 0x7C), {{kEcx, o}, {kEax, eax}, {kEdx, Vtable(o)}, {kEsi, menu}}, {0});
-    at<uint32_t>(menu, 0x3C) = 0;
-    return eax;
-}
-
-// a loading screen's missions for the chapter reached: the first (+0x3c) and the count (+0x40); when the first is 1 or
-// more, the missions before it shown (show: eax the first - 1, bl 1, edi the menu). The last entry matches its
-// chapter and every later one when or_later
-struct MissionRange {
-    uint32_t chapter, first, last;
-};
-template <size_t N>
-uint32_t LoadMenu_SetMissionRange(uint32_t menu, const MissionRange (&ranges)[N], bool or_later, uint32_t show) {
-    Pushed edi(t_ctx->edi);
-    const int32_t chapter = title_global<int32_t>(kChapter);
-    uint32_t eax = 0;
-    for (size_t i = 0; i < N; i++) {
-        const bool last = i + 1 == N;
-        if (last && or_later ? chapter >= int32_t(ranges[i].chapter) : chapter == int32_t(ranges[i].chapter)) {
-            at<uint32_t>(menu, 0x3C) = ranges[i].first;
-            eax = ranges[i].last;
-            break;
-        }
-    }
-    const uint32_t first = at<uint32_t>(menu, 0x3C);
-    eax = eax - first + 1;
-    at<uint32_t>(menu, 0x40) = eax;
-    if (int32_t(first) < 1) return eax;
-    Pushed ebx(t_ctx->ebx);
-    const uint32_t bl = (t_ctx->ebx & ~0xFFu) | 1;
-    return CallRegs(show, {{kEax, first - 1}, {kEcx, first}, {kEbx, bl}, {kEdi, menu}}, {});
-}
-
-// a loading screen with a mission list shown again: the selection restored, its flag (+0x38), count and first mission
-// cleared, its elements hidden (clear, ebx the menu), the mission text (on text) set, then the chapter's missions
-template <size_t N>
-uint32_t LoadMenu_RestoreSelection(uint32_t menu, uint32_t clear, uint32_t text, const MissionRange (&ranges)[N],
-                                   bool or_later, uint32_t show) {
-    {
-        Pushed ebx(t_ctx->ebx);
-        RestoreSelection(menu, kEbx);
-        at<uint8_t>(menu, 0x38) = 0;
-        at<uint32_t>(menu, 0x40) = 0;
-        at<uint32_t>(menu, 0x3C) = 0;
-        CallRegs(clear, {{kEax, 0}, {kEbx, menu}}, {});
-        const uint32_t o = at<uint32_t>(menu, text);
-        CallRegs(Slot(o, 0x6C), {{kEcx, o}, {kEax, Vtable(o)}, {kEbx, menu}}, {kMissionText});
-    }
-    return LoadMenu_SetMissionRange(menu, ranges, or_later, show);
-}
-
-constexpr MissionRange kSicily[] = {{6, 0, 5}, {7, 6, 0x0B}, {8, 0x0C, 0x12}};
-constexpr MissionRange kAfrica[] = {{1, 0, 0x0C}, {2, 0x0D, 0x1D}, {3, 0x1E, 0x22}, {4, 0x23, 0x26}, {5, 0x27, 0x2F}};
-constexpr MissionRange kLoading[] = {{9, 0, 0x0A}, {0x0A, 0x0B, 0x1A}, {0x0B, 0x1B, 0x20}, {0x0C, 0x21, 0x26},
-                                     {0x0D, 0x27, 0x29}};
-
-// the last campaign's (LoadingMenu_ClearElements, text +0x10c, shown by 0x313610)
-uint32_t LoadingMenu_RestoreSelection(uint32_t menu) {
-    return LoadMenu_RestoreSelection(menu, 0x0030DF00, 0x10C, kLoading, true, 0x00313610);
-}
-
 // the stored bests (0x8dce90..0x8dced0) copied into out in the game's order, an 18th 0; eax out
 uint32_t FE_GetStoredBests(uint32_t out) {
     static constexpr uint32_t kFrom[17] = {0x008DCE90, 0x008DCE94, 0x008DCE98, 0x008DCE9C, 0x008DCEA0, 0x008DCEA4,
@@ -789,17 +665,6 @@ uint32_t MissionSuccessFailMenu_SetFailedText(uint32_t menu) {
 }
 }  // namespace
 }  // namespace
-
-// the loading screens shown again: the menu in ecx
-DECOMP_FUNC(0031E050) {
-    ctx.eax = decomp::LoadMaubeugeMenu_RestoreSelection(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(0031E380) {
-    ctx.eax = decomp::LoadingMenu_RestoreSelection(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
 
 // out in eax
 DECOMP_FUNC(00312D60) {

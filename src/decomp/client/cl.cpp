@@ -877,29 +877,6 @@ uint32_t SCR_UpdateLoadingSubtitle(uint32_t slot) {
     return CallEax(0x0032F650, 0, {0x00926E30});
 }
 
-// every key's down state (0x934258, 8 bytes a key) cleared and the down count (0x92eff0) counted back to 0; a held key
-// bound to a "+command" (except ` and ~, and escape while the console is open: 0x9617a8 and 0x92bdf4 bit 0) gets its
-// "-command key 0" (Com_sprintf "-%s %i %i\n" into a 0x400 buffer, esi size, edi buffer) added to the command buffer
-void Key_ClearStates() {
-    title_global<uint32_t>(0x0092EFF0) = 0;
-    GuestArray<uint32_t, 0x100> buf({});
-    for (uint32_t k = 0; k < 0x100; k++) {
-        const uint32_t down = 0x00934258 + k * 8;
-        if (title_global<uint8_t>(down) & 3) {
-            const int32_t n = title_global<int32_t>(0x0092EFF0) - 1;
-            title_global<uint32_t>(down) = 0;
-            title_global<int32_t>(0x0092EFF0) = n < 0 ? 0 : n;
-            const bool console_escape = title_global<uint32_t>(0x009617A8) != 0 && (title_global<uint8_t>(0x0092BDF4) & 1) && k == 0x1B;
-            const uint32_t b = title_global<uint32_t>(kBindings + k * 8);
-            if (k != 0x60 && k != 0x7E && !console_escape && b != 0 && at<uint8_t>(b, 0) == '+') {
-                CallRegs(0x002A9460, {{&X86Context::esi, 0x400}, {&X86Context::edi, buf.addr()}}, {0x008344E8, b + 1, k, 0});
-                CallEax(0x002AABB0, buf.addr(), {});
-            }
-        }
-        title_global<uint32_t>(down) = 0;
-    }
-}
-
 // the user command made for this frame into `out` (ebx): the view angles moved (CL_AdjustAngles), and unless the
 // client is paused (0x934a5c cvar), the buttons (0x2abc30), the key moves (0x2b3f40), the analog moves (0x2b39e0) and
 // the joystick moves (0x2b3e60) gathered, the view pitch and yaw compensations (cvars at 0x92f54c and 0x93ef60) added
@@ -1062,27 +1039,6 @@ uint32_t Key_Bindlist_f() {
     return 0x0F + 0x57;
 }
 
-// the keys bound to "+activate", "toggle cl_run" and "+speed" named (Key_KeynumToString, translated, 7 characters)
-// into the menu's (ebx) three empty name strings (+0x48, +0x4c, +0x50), the first key found for each; +0x54 set to 1
-void Key_GetKeyNameForCommand(uint32_t menu) {
-    StackDepth pushes(12);  // ebp, esi, edi
-    for (uint32_t k = 0; k < 0x100; k++) {
-        const uint32_t b = title_global<uint32_t>(kBindings + k * 8);
-        static constexpr uint32_t kCommands[3] = {0x0082DFC0, 0x0082DFB0, 0x0082DFA8};
-        for (uint32_t i = 0; i < 3; i++) {
-            const uint32_t dst = at<uint32_t>(menu, 0x48 + i * 4);
-            if (at<uint8_t>(dst, 0) != 0 || b == 0 || Call(0x000441C0, {b, kCommands[i], 0x1869F}) != 0) continue;
-            const uint32_t name = CallRegs(0x002AB980, {{&X86Context::eax, k}, {&X86Context::edi, 1}, {&X86Context::esi, b},
-                                                        {&X86Context::ebp, k}}, {});
-            const uint32_t out = at<uint32_t>(menu, 0x48 + i * 4);
-            Call(0x001EED80, {out, name, 7});
-            at<uint8_t>(out, 7) = 0;
-            break;
-        }
-    }
-    at<uint8_t>(menu, 0x54) = 1;
-}
-
 // the pad's moves added to the command (ecx): the speed button (+4 bit 0x10) set by the run mode cvar (0x929c04: 2
 // always, 1 never, else when cl_run 0x934c70 equals the speed key 0x933fd0); the frame scale (msec 0x92be90, times
 // the run scale 0x93e6b4 while running, times 0.001); the side move (+0x15, from 0x961750) and up move (+0x16,
@@ -1160,11 +1116,6 @@ DECOMP_FUNC(00331F70) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002D57C0) {
-    decomp::Key_ClearStates();
-    decomp::ReturnCdecl(ctx);
-}
-
 // the output in ebx
 DECOMP_FUNC(002C7A90) {
     ctx.eax = decomp::CL_CreateCmd(ctx.ebx);
@@ -1190,12 +1141,6 @@ DECOMP_FUNC(002AB980) {
 
 DECOMP_FUNC(002B3370) {
     ctx.eax = decomp::Key_Bindlist_f();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the menu in ebx
-DECOMP_FUNC(00319B40) {
-    decomp::Key_GetKeyNameForCommand(ctx.ebx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1254,23 +1199,6 @@ uint32_t SCR_DrawSmallChar(uint32_t ch) {
     return r;
 }
 
-// SCR_DrawLoadingIcon: the loading icon's quad at its rectangle (0x8fef54..60: x0, y0, x1, y1 stored as x1 first),
-// the current frame's texture (0x95f5e4 by the frame 0x95f604), blend mode 2, drawn
-uint32_t SCR_DrawLoadingIcon() {
-    X86Context& c = *t_ctx;
-    const uint32_t entry = c.esp;
-    const uint32_t quad = entry - 0x64;
-    c.esp = quad;
-    Call(kQuadInit, {quad});
-    Call(kQuadRect, {quad, title_global<uint32_t>(0x008FEF60), title_global<uint32_t>(0x008FEF58), title_global<uint32_t>(0x008FEF5C),
-                     title_global<uint32_t>(0x008FEF54)});
-    Call(kQuadTexture, {quad, title_global<uint32_t>(0x0095F5E4 + title_global<uint32_t>(0x0095F604) * 4)});
-    Call(kQuadBlend, {quad, 2, 0});
-    const uint32_t r = Call(kQuadDraw, {quad});
-    c.esp = entry;
-    return r;
-}
-
 // CL_CharEventFiltered (the character in eax): the console key's characters (` and ~) dropped; others go to the
 // console field (0x92e830, CL_CharEvent with the character in ebx) while the console is open (0x92bdf4 bit 0) or
 // no front end is up (0x92bdf0); eax the call's, else as the tests leave it
@@ -1318,11 +1246,6 @@ void Subtitle_Draw() {
 // the character in ecx; x and y on the stack
 DECOMP_FUNC(002B2C60) {
     ctx.eax = decomp::SCR_DrawSmallChar(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00292E60) {
-    ctx.eax = decomp::SCR_DrawLoadingIcon();
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1640,25 +1563,6 @@ uint32_t CL_GetUserCmd(int32_t num, uint32_t out) {
     return 1;
 }
 
-// CL_RefGetFont: the font of the language (0x0030f2b0 on "..." 0x0082d248) from the table at 0x0095f8d4; none for 7
-// and 8
-uint32_t CL_RefGetFont() {
-    const uint32_t i = CallEax(0x0030F2B0, 0x0082D248, {0});
-    if (i == 7 || i == 8) return 0;
-    return title_global<uint32_t>(0x0095F8D4 + i * 4);
-}
-
-// CL_InitRenderer: the renderer started (the import at 0x009284ec on 0x0092beb8) and its two fonts registered
-// (0x0023ec30 with the name in edx) into 0x0092bf58 and 0x0092bf5c; 0x0092e848 set
-uint32_t CL_InitRenderer() {
-    Call(title_global<uint32_t>(0x009284EC), {0x0092BEB8});
-    title_global<uint32_t>(0x0092BF58) = CallReg(&X86Context::edx, 0x00834470, 0x0023EC30, {});
-    const uint32_t font = CallReg(&X86Context::edx, 0x00834468, 0x0023EC30, {});
-    title_global<uint32_t>(0x0092BF5C) = font;
-    title_global<uint32_t>(0x0092E848) = 1;
-    return font;
-}
-
 // CL_ShutdownCGame: the cgame-running flag (8 in 0x0092bdf4) cleared; a running cgame VM told to shut down
 // (command 1), its 0x8c bytes cleared, 0x0095f514 and the VM pointer zeroed. eax as the game's code leaves it
 uint32_t CL_ShutdownCGame(uint32_t eax) {
@@ -1669,17 +1573,6 @@ uint32_t CL_ShutdownCGame(uint32_t eax) {
     title_global<uint32_t>(0x0095F514) = 0;
     title_global<uint32_t>(kCgvm) = 0;
     return eax;
-}
-
-// IN_InitCvars: the input cvars registered
-uint32_t IN_InitCvars() {
-    title_global<uint32_t>(0x00927C34) = Call(kCvarGet, {0x0083282C, 0x0082E098, 0x21});
-    title_global<uint32_t>(0x009284DC) = Call(kCvarGet, {0x00832820, 0x0082E058, 0x21});
-    title_global<uint32_t>(0x00929B54) = Call(kCvarGet, {0x00832808, 0x00832818, 1});
-    title_global<uint32_t>(0x00929B18) = Call(kCvarGet, {0x008327F4, 0x0082E098, 0x100});
-    const uint32_t r = Call(kCvarGet, {0x008327E0, 0x008327F0, 1});
-    title_global<uint32_t>(0x00929C30) = r;
-    return r;
 }
 
 // CL_DecAnimWeight_f: the anim weight cvar (0x00929b0c) lowered by a frame's step, not below 0 (a timescale of 0
@@ -1778,23 +1671,8 @@ DECOMP_FUNC(002AC630) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002BB7C0) {
-    ctx.eax = decomp::CL_RefGetFont();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002D5650) {
-    ctx.eax = decomp::CL_InitRenderer();
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002B4910) {
     ctx.eax = decomp::CL_ShutdownCGame(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002BE180) {
-    ctx.eax = decomp::IN_InitCvars();
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2025,49 +1903,6 @@ uint32_t IN_PadCreate() {
     return sys;
 }
 
-// IN_PadUpdate: device changes, then each open port's state polled into its block; unless the playback object
-// (0x0095f6fc, when 0x0095f538 is clear and its +0x44cb is set) supplies the port (its method +0x18 says so, and
-// the pads count as blocked), the pressed and released edges of the buttons word; the analog buttons' held, pressed
-// and released bytes (the edges only while not blocked)
-uint32_t IN_PadUpdate() {
-    IN_PadCheckDeviceChanges();
-    uint32_t eax = 0;
-    for (uint32_t i = 0; i < 4; i++) {
-        const uint32_t p = Pad(i), state = kStates + i * 0x16;
-        eax = at<uint32_t>(p, 0x4C);
-        if (eax == 0) continue;
-        Call(kXInputGetState, {eax, state});
-        for (uint32_t k = 0; k < 0x10; k += 4) at<uint32_t>(p, k) = at<uint32_t>(state, 4 + k);
-        at<uint16_t>(p, 0x10) = at<uint16_t>(state, 0x14);
-        bool supplied = false;
-        const uint32_t obj = title_global<uint32_t>(0x0095F6FC);
-        if (title_global<uint8_t>(0x0095F538) == 0 && obj != 0 && at<uint8_t>(obj, 0x44CB) != 0) {
-            const uint32_t r = CallReg(&X86Context::ecx, obj, at<uint32_t>(at<uint32_t>(obj, 0), 0x18), {i, state});
-            supplied = (r & 0xFF) != 0;
-        }
-        if (supplied) {
-            title_global<uint8_t>(kBlocked) = 1;
-        } else {
-            const uint32_t cur = at<uint16_t>(p, 0), prev = at<uint16_t>(p, 0x12);
-            title_global<uint8_t>(kBlocked) = 0;
-            at<uint16_t>(p, 0x1C) = uint16_t(cur & ~prev);
-            at<uint16_t>(p, 0x26) = uint16_t(~cur & prev);
-        }
-        at<uint16_t>(p, 0x12) = at<uint16_t>(p, 0);
-        for (uint32_t k = 0; k < 8; k++) {
-            const bool held = AnalogHeld(k, at<uint8_t>(p, 2 + k));
-            if (title_global<uint8_t>(kBlocked) == 0) {
-                const bool was = at<uint8_t>(p, 0x14 + k) != 0;
-                at<uint8_t>(p, 0x1E + k) = !was && held;
-                at<uint8_t>(p, 0x28 + k) = was && !held;
-            }
-            at<uint8_t>(p, 0x14 + k) = held;
-        }
-        eax = 8;
-    }
-    return eax;
-}
-
 // IN_PadStopAllRumble: every port's feedback not pending is cleared and sent (stopping its motors)
 uint32_t IN_PadStopAllRumble(uint32_t eax) {
     for (uint32_t i = 0; i < 4; i++) {
@@ -2109,11 +1944,6 @@ DECOMP_FUNC(00055D10) {
 
 DECOMP_FUNC(00055E40) {
     ctx.eax = decomp::IN_PadCreate();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00055E70) {
-    ctx.eax = decomp::IN_PadUpdate();
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2192,12 +2022,6 @@ uint32_t InfoValueForKey(uint32_t info, uint32_t key) {
     return CallRegs(kInfoValueForKey, {{&X86Context::ecx, info}, {&X86Context::edi, key}}, {});
 }
 
-// the client game told of something (VM_Call on cgvm 0x93F7F8, in edx); it passes on the caller's stack words
-// past its arguments, so it is called at the game's depth with the game's pushes in place
-uint32_t CgameCall(uint32_t command, uint32_t arg) {
-    return CallReg(&X86Context::edx, title_global<uint32_t>(kCgameRunning), kVmCall, {command, arg});
-}
-
 // the game's pushes for the life of the scope (the calls made meanwhile run as deep as the game's own)
 struct Pushes {
     uint32_t saved;
@@ -2223,68 +2047,6 @@ uint32_t CL_SystemInfoChanged() {
     return value;
 }
 
-// CL_ParseServerMessage: the reliable acknowledge read (0x92F5F8, not below the reliable sequence 0x92F5F4 less
-// 64), then the message's commands until svc_EOF (8): 1 nothing, 5 a server command (its sequence, then its text
-// kept in the 64-slot ring 0x931608 when newer than 0x931600), 7 a snapshot; anything else is an error. A read past
-// the message's end reads as -1 (0xff for the command byte)
-void CL_ParseServerMessage(uint32_t msg) {
-    const int32_t ack = int32_t(CallEax(kMsgReadLong, msg, {}));
-    const int32_t sequence = title_global<int32_t>(0x0092F5F4);
-    title_global<int32_t>(0x0092F5F8) = ack < sequence - 0x40 ? sequence : ack;
-    for (;;) {
-        if (at<int32_t>(msg, 0x10) > at<int32_t>(msg, 0xC)) Call(kComError, {1, 0x00834058});
-        const uint32_t data = at<uint32_t>(msg, 4);
-        int32_t count = at<int32_t>(msg, 0x10);
-        uint8_t command = kernel::G<uint8_t>(data + uint32_t(count));
-        count++;
-        at<int32_t>(msg, 0x10) = count;
-        if (count > at<int32_t>(msg, 0xC)) command = 0xFF;
-        if (command == 8) return;
-        if (command == 1) continue;
-        if (command == 7) {
-            CallEax(kParseSnapshot, msg, {});
-            continue;
-        }
-        if (command != 5) {
-            Call(kComError, {1, 0x00834020, command});
-            continue;
-        }
-        // the server command's sequence: a long read in place, -1 past the end
-        uint32_t value = 0;
-        for (uint32_t i = 0; i < 4; i++) {
-            value |= uint32_t(kernel::G<uint8_t>(data + uint32_t(count))) << (i * 8);
-            count++;
-            at<int32_t>(msg, 0x10) = count;
-        }
-        const int32_t command_sequence = count > at<int32_t>(msg, 0xC) ? -1 : int32_t(value);
-        const uint32_t text = CallReg(&X86Context::edi, msg, kMsgReadString, {});
-        if (title_global<int32_t>(0x00931600) >= command_sequence) continue;
-        title_global<int32_t>(0x00931600) = command_sequence;
-        const uint32_t slot = 0x00931608 + (uint32_t(command_sequence) & 0x3F) * 0x80;
-        Call(kStrncpy, {slot, text, 0x7F});
-        kernel::G<uint8_t>(slot + 0x7F) = 0;
-    }
-}
-
-// CL_RefreshConfigstrings: after a game state, each configstring (1024) that is empty or differs from the old one
-// (old, an array of script strings beside it) set from it (0x11D600), the client game told of each one changed (0x15)
-// and of the refresh first (0x16, with 0x92F094); then the system info read again
-void CL_RefreshConfigstrings(uint32_t old) {
-    if (title_global<uint32_t>(kCgameRunning) != 0) CgameCall(0x16, title_global<uint32_t>(0x0092F094));
-    {
-        const X86Context& c = *t_ctx;
-        Pushes frame{c.ebx, c.esi, c.edi};
-        for (uint32_t i = 0; i < 0x400; i++) {
-            const uint32_t slot = kConfigstrings + i * 4;
-            const uint32_t old_slot = old + i * 4;
-            if (title_global<uint32_t>(slot) != 0 && (Call(0x0011D820, {slot, old_slot}) & 0xFF) != 0) continue;
-            CallReg(&X86Context::ecx, slot, 0x0011D600, {old_slot});
-            if (title_global<uint32_t>(kCgameRunning) != 0) CgameCall(0x15, i);
-        }
-    }
-    CL_SystemInfoChanged();
-}
-
 // CL_ConfigstringModified: the "cs" command: configstring argv(1) (an error unless 0..1023) set to argv(2) when it
 // differs (0x11DD20); the system info read again when it was configstring 1. eax as the game leaves it: 0 when
 // unchanged, else the setter's
@@ -2306,17 +2068,6 @@ uint32_t CL_ConfigstringModified() {
     return CL_SystemInfoChanged();
 }
 }  // namespace
-
-// the message in eax
-DECOMP_FUNC(002D54C0) {
-    decomp::CL_ParseServerMessage(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002D55D0) {
-    decomp::CL_RefreshConfigstrings(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
 
 DECOMP_FUNC(002CD690) {
     ctx.eax = decomp::CL_ConfigstringModified();
@@ -2503,32 +2254,6 @@ uint32_t CL_ParseSnapshot(uint32_t msg) {
     return result;
 }
 
-// CL_PacketEvent: a packet from an address (five words by value) with its message: the last packet time
-// (0x92f5f0) set from the real time (0x92be98); not connected (0x92bdf0) it is dropped. From another address than
-// the server's (the netchan's remote address 0x933610; NET_CompareAdr 0x2aa260, eax and edx the two) it is named
-// (NET_AdrToString 0x2aa2f0, the address by value) and dropped; one the netchan (0x933608, Netchan_Process with the
-// message in ebx) accepts gives the server message sequence (0x9315fc, the message data's first word), the packet
-// time again and is parsed (CL_ParseServerMessage, eax)
-void CL_PacketEvent(const uint32_t from[5], uint32_t msg) {
-    title_global<uint32_t>(0x0092F5F0) = title_global<uint32_t>(0x0092BE98);
-    if (title_global<uint32_t>(0x0092BDF0) == 0) return;
-    uint32_t differ;
-    {
-        GuestArray<uint32_t, 5> remote({title_global<uint32_t>(0x00933610), title_global<uint32_t>(0x00933614),
-                                        title_global<uint32_t>(0x00933618), title_global<uint32_t>(0x0093361C),
-                                        title_global<uint32_t>(0x00933620)});
-        GuestArray<uint32_t, 5> source({from[0], from[1], from[2], from[3], from[4]});
-        differ = CallRegs(0x002AA260, {{&X86Context::eax, source.addr()}, {&X86Context::edx, remote.addr()}}, {});
-    }
-    if (differ != 0) {
-        Call(0x002AA2F0, {from[0], from[1], from[2], from[3], from[4]});
-        return;
-    }
-    if (CallRegs(0x002B13B0, {{&X86Context::eax, 0x00933608}, {&X86Context::ebx, msg}}, {}) == 0) return;
-    title_global<uint32_t>(0x009315FC) = at<uint32_t>(at<uint32_t>(msg, 4), 0);
-    title_global<uint32_t>(0x0092F5F0) = title_global<uint32_t>(0x0092BE98);
-    CallEax(0x002D54C0, msg, {});
-}
 }  // namespace
 
 // the menu in esi
@@ -2558,14 +2283,6 @@ DECOMP_FUNC(002D59F0) {
 // the message in eax
 DECOMP_FUNC(002CCE80) {
     ctx.eax = decomp::CL_ParseSnapshot(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the address (five words) and the message on the stack
-DECOMP_FUNC(002D5690) {
-    const uint32_t from[5] = {decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3),
-                              decomp::Arg(ctx, 4)};
-    decomp::CL_PacketEvent(from, decomp::Arg(ctx, 5));
     decomp::ReturnCdecl(ctx);
 }
 

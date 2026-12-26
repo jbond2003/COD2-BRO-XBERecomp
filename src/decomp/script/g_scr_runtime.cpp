@@ -799,15 +799,6 @@ bool Scr_EntityHandleIsValid(uint32_t handle) {
     return title_global<uint32_t>(kHandleSlots + slot * 8) != 0;
 }
 
-// flags the live thread a handle names (+0x10) to end: 8, 0x40 and 4
-void Scr_TerminateThread(uint32_t handle) {
-    const uint32_t thread = HandleThread(handle);
-    if (thread == 0) return;
-    at<uint32_t>(thread, 0x10) |= 0x08;
-    at<uint32_t>(thread, 0x10) |= 0x40;
-    at<uint32_t>(thread, 0x10) |= 0x04;
-}
-
 // script memory: the small-block heap for sizes up to its largest block size (its last of +0x24 sizes, words at
 // +0x28), else (or when it is full) the large heap with the alignment; an int3 when that fails too
 uint32_t Scr_Alloc(uint32_t size, uint32_t align) {
@@ -822,13 +813,6 @@ uint32_t Scr_Alloc(uint32_t size, uint32_t align) {
     const uint32_t block = Method(0x00042DE0, title_global<uint32_t>(kLargeHeap), {size, align});
     if (block == 0) x86_trap(*t_ctx, 0x002FB413, "int3");
     return block;
-}
-
-// frees script memory to the heap that owns it (the small-block heap's Owns, 0x00044960)
-uint32_t Scr_Free(uint32_t block) {
-    if (Method(0x00044960, title_global<uint32_t>(kSmallHeap), {block}) & 0xFF)
-        return Method(0x00044910, title_global<uint32_t>(kSmallHeap), {block});
-    return Method(0x00042E30, title_global<uint32_t>(kLargeHeap), {block});
 }
 
 // queues a notify {next, prev, a1 at +0xc, a2 at +8, a value {kind, 0, 0, a3}} at the end of the list, no handler
@@ -858,20 +842,6 @@ uint32_t Scr_Notify(uint32_t ent, uint32_t notify) {
     const uint32_t record = NewNotify(notify, at<uint32_t>(ent, 0x224), 0);
     LinkNotify(record);
     return RunHandlers(ent, notify, 0, record);
-}
-
-// sends the entity's pending sound-done notify (+0x3c4, Scr_Notify) and makes notify the pending one (+0x3c8 cleared)
-void G_SetSoundDoneNotify(uint32_t ent, uint32_t notify) {
-    X86Context& ctx = *t_ctx;
-    Pushed esi(ctx.esi);
-    Pushed edi(ctx.edi);
-    if (ent != 0 && at<uint32_t>(ent, 0x3C4) != 0) {
-        CallReg(&X86Context::esi, ent, 0x002B75C0, {at<uint32_t>(ent, 0x3C4)});
-        at<uint32_t>(ent, 0x3C4) = 0;
-        at<uint32_t>(ent, 0x3C8) = 0;
-    }
-    at<uint32_t>(ent, 0x3C8) = 0;
-    at<uint32_t>(ent, 0x3C4) = notify;
 }
 
 // Scr_Notify by entity handle: the record keeps the handle; the handlers run when the handle names a live entity.
@@ -974,19 +944,9 @@ DECOMP_FUNC(002FAE90) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(002F6220) {
-    decomp::Scr_TerminateThread(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the size and alignment on the stack; the block in eax
 DECOMP_FUNC(002FB3D0) {
     ctx.eax = decomp::Scr_Alloc(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002F5E10) {
-    ctx.eax = decomp::Scr_Free(decomp::Arg(ctx, 0));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1009,22 +969,10 @@ DECOMP_FUNC(002FDBF0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the name (a script string) in esi; the mask in eax
-DECOMP_FUNC(002F5250) {
-    ctx.eax = decomp::Scr_TeamFromString(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the entity in esi, the notify on the stack (the function pops it)
 DECOMP_FUNC(002B75C0) {
     ctx.eax = decomp::Scr_Notify(ctx.esi, decomp::Arg(ctx, 0));
     ctx.esp += 8;
-}
-
-// the entity in eax, the new notify in ebx
-DECOMP_FUNC(002BE3E0) {
-    decomp::G_SetSoundDoneNotify(ctx.eax, ctx.ebx);
-    decomp::ReturnCdecl(ctx);
 }
 
 // the handle and the notify on the stack

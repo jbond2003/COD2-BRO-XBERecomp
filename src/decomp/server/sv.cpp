@@ -973,64 +973,7 @@ uint32_t CallScratch(uint32_t fn, std::initializer_list<RegArg> regs, std::initi
 }
 }  // namespace
 
-// SV_AddServerCommand: a reliable command's text put into a client's command buffer (buffer: its size +4, base +8,
-// the slots' text pointers +0xc and lengths +0x10, the write cursor +0x14) for slot: the cursor goes back to the
-// base when the text would run past the end; when the bytes there are not all free (0), the first run of len + 1
-// free bytes (at the base or after a 0) is searched from the base, an overflow error (Com_Error 1, 0x00832d10) when
-// none is found (and for a buffer of size 0); the text is copied with each '%' made '.', then a 0, and the cursor
-// moved past it. ecx comes back as the length (the game keeps it in the slot it saved ecx in), edx the text pointers
-void SV_AddServerCommand(uint32_t buffer, uint32_t slot, uint32_t text) {
-    X86Context& ctx = *t_ctx;
-    if (!at<uint32_t>(buffer, 4)) CallScratch(0x002938F0, {}, {1, 0x00832D10});
-    uint32_t len = 0;
-    while (at<uint8_t>(text + len, 0)) len++;
-    const uint32_t base = at<uint32_t>(buffer, 8);
-    if (int32_t(len - base + at<uint32_t>(buffer, 0x14) + 1) >= int32_t(at<uint32_t>(buffer, 4)))
-        at<uint32_t>(buffer, 0x14) = base;
-    if (len) {
-        uint32_t p = at<uint32_t>(buffer, 0x14), left = len;
-        while (left && !at<uint8_t>(p, 0)) left--, p++;
-        if (left && int32_t(at<uint32_t>(buffer, 4)) > 0) {
-            int32_t i = 0;
-            uint32_t q = base;
-            do {
-                if (!at<uint8_t>(q, 0) && (i == 0 || !at<uint8_t>(q - 1, 0))) {
-                    const int32_t last = int32_t(at<uint32_t>(buffer, 4)) - 1;
-                    uint32_t run = 0;
-                    while (i < last && int32_t(run) < int32_t(len + 1) && !at<uint8_t>(q + run, 0)) {
-                        i++, run++;
-                        if (!(i < int32_t(at<uint32_t>(buffer, 4)) - 1)) break;
-                    }
-                    if (run == len + 1) {
-                        at<uint32_t>(buffer, 0x14) = q;
-                        break;
-                    }
-                    if (i == last) CallScratch(0x002938F0, {}, {1, 0x00832D10});
-                    q = at<uint32_t>(buffer, 8) + uint32_t(i);
-                }
-                i++, q++;
-            } while (i < int32_t(at<uint32_t>(buffer, 4)));
-        }
-    }
-    at<uint32_t>(at<uint32_t>(buffer, 0xC) + slot * 4, 0) = at<uint32_t>(buffer, 0x14);
-    at<uint32_t>(at<uint32_t>(buffer, 0x10) + slot * 4, 0) = len;
-    for (uint32_t i = 0; i < len; i++) {
-        const uint32_t dst = at<uint32_t>(at<uint32_t>(buffer, 0xC) + slot * 4, 0) + i;
-        const uint8_t c = at<uint8_t>(text + i, 0);
-        at<uint8_t>(dst, 0) = c;
-        if (c == '%') at<uint8_t>(dst, 0) = '.';
-    }
-    at<uint8_t>(at<uint32_t>(at<uint32_t>(buffer, 0xC) + slot * 4, 0) + len, 0) = 0;
-    at<uint32_t>(buffer, 0x14) = at<uint32_t>(buffer, 0x14) + len + 1;
-    ctx.eax = buffer, ctx.ecx = len, ctx.edx = at<uint32_t>(buffer, 0xC);
-}
 }  // namespace
-
-// the buffer in eax; the slot and the text on the stack
-DECOMP_FUNC(002AF3D0) {
-    decomp::SV_AddServerCommand(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
 
 // ---- from qcom_small5.cpp ----
 // Small memory context, stream, common, math and cvar helpers in 0x28C000-0x29FFFF,
@@ -1264,16 +1207,6 @@ static uint32_t SetSkill(uint32_t health, uint32_t skill) {
     return r;
 }
 
-// SV_ClipHandleForEntity: the entity's clip model (+0xdc), else the temporary box model of its bounds (+0xe0
-// mins, +0xf0 maxs, contents +0x134; a capsule when +0xd4 has 0x200)
-uint32_t SV_ClipHandleForEntity(uint32_t ent) {
-    const uint32_t model = at<uint32_t>(ent, 0xDC);
-    if (model) return model;
-    const uint32_t capsule = (at<uint32_t>(ent, 0xD4) & 0x200) ? 1u : 0u;
-    return CallRegs(0x002CCC50, {{&X86Context::eax, ent + 0xF0}, {&X86Context::edx, capsule}},
-                    {ent + 0xE0, at<uint32_t>(ent, 0x134)});
-}
-
 // SV_RunGameFrame: the game module's frame (G_RunFrame 0x00274660) run for time with the in-game-call flag set; eax
 // as G_RunFrame leaves it
 uint32_t SV_RunGameFrame(uint32_t time) {
@@ -1471,25 +1404,6 @@ uint32_t SV_ClearAcknowledgedCommands(uint32_t client) {
     return texts;
 }
 
-// SV_WriteSnapshotToClient: the snapshot written to the message (data +4, its write count +0xc): the byte 7, the
-// game module's restart state (VM_Call(gvm, 0x13), 4 bytes, low first) and the byte at 0x00927e88. eax the last
-// byte's place, as the game leaves it
-uint32_t SV_WriteSnapshotToClient(uint32_t msg) {
-    auto put = [&](uint8_t b) {
-        const uint32_t n = at<uint32_t>(msg, 0x0C);
-        at<uint8_t>(at<uint32_t>(msg, 4), n) = b;
-        at<uint32_t>(msg, 0x0C) = n + 1;
-        return n;
-    };
-    put(7);
-    const uint32_t state = CallReg(&X86Context::edx, title_global<uint32_t>(kGvm), kVmCall, {0x13});
-    put(uint8_t(state));
-    put(uint8_t(state >> 8));
-    put(uint8_t(state >> 16));
-    put(uint8_t(state >> 24));
-    return put(title_global<uint8_t>(0x00927E88));
-}
-
 // SV_SetBrushModel: an entity's brush model by its index (+6, a word): none for 0, the world's (0x0095f504) for
 // 0x1fe and 0x1ff, else the index looked up in the model handle +0x220 (or the level's, 0x0095f638 +0x34, for -1)
 // by 0x002afb10 (the table 0x0095f500 in ebx); its bounds (CM_ModelBounds 0x002b2790) become the entity's mins
@@ -1561,42 +1475,6 @@ uint32_t SV_UnlinkEntity(uint32_t ent) {
         sector = at<uint32_t>(sector, 0x18);
     } while (sector);
     return 0;
-}
-
-// SV_LinkStaticModelToSector: a static model linked into the world sector that holds it (its list +0x14, the
-// model's next +0xdc), walking down from the root sector (0x00935664) while the model's bounds (mins +0xa0, maxs
-// +0xac) lie on one side of a sector's split (axis +0, distance +0xc): every sector passed gets the model's contents
-// (+0x68 then +0x40) or'ed into its own (+4), and the world's bounds in x and y (0x0095f6b8 +0x64 mins, +0x70 maxs)
-// are cut down to the side taken. Then 0x002b1f70 (the sector in edi) gets those mins and maxs. eax as it leaves it
-uint32_t SV_LinkStaticModelToSector(uint32_t model) {
-    constexpr uint32_t kEmpty = 0x0093568C;
-    const uint32_t world = title_global<uint32_t>(0x0095F6B8);
-    const uint32_t contents = at<uint32_t>(at<uint32_t>(model, 0x68), 0x40);
-    // maxs x, y then mins x, y, as the game's frame holds them
-    GuestArray<float, 4> box({at<float>(world, 0x70), at<float>(world, 0x74), at<float>(world, 0x64),
-                              at<float>(world, 0x68)});
-    const uint32_t maxs = box.addr(), mins = box.addr() + 8;
-    uint32_t sector = 0x00935664;
-    for (;;) {
-        at<uint32_t>(sector, 4) |= contents;
-        const float dist = at<float>(sector, 0x0C);
-        const uint32_t axis = at<uint32_t>(sector, 0);
-        uint32_t next;
-        if (at<float>(model, 0xA0 + axis * 4) > dist) {
-            at<float>(mins, axis * 4) = dist;
-            next = at<uint32_t>(sector, 0x1C);
-        } else if (dist > at<float>(model, 0xAC + axis * 4)) {
-            at<float>(maxs, axis * 4) = dist;
-            next = at<uint32_t>(sector, 0x20);
-        } else {
-            break;
-        }
-        if (next == kEmpty) break;
-        sector = next;
-    }
-    at<uint32_t>(model, 0xDC) = at<uint32_t>(sector, 0x14);
-    at<uint32_t>(sector, 0x14) = model;
-    return CallReg(&X86Context::edi, sector, 0x002B1F70, {mins, maxs});
 }
 
 // SV_UpdateServerCommandsToClient: the reliable commands the client has not acknowledged (+0x1c) up to its last
@@ -1816,89 +1694,6 @@ uint32_t SV_PointContents(uint32_t p, uint32_t passEntityNum, uint32_t contentma
     return contents & contentmask;
 }
 
-// SV_LinkToSector: an entity linked into the world sector that holds its box (mins, maxs), walking down from the
-// root sector (0x00935664) while the box lies on one side of a sector's split (axis +0, distance +0xc): every
-// sector passed gets the entity's contents (+0x64) or'ed into its own (+8), and the world's bounds in x and y
-// (0x0095f6b8 +0x64 mins, +0x70 maxs) are cut down to the side taken. When the entity is already in that sector
-// (+0xdc) and its linked contents (+0x134) hold no bits beyond the new ones, only the contents and the box's x and y
-// (+0x138 mins, +0x140 maxs) are kept; in another sector it is unlinked (SV_UnlinkEntity 0x002aacb0) and the walk
-// starts over; else it goes first in the sector's list (+0x10, the entity's next +0xe0), the contents and box are
-// kept and 0x002b1f70 (the sector in edi) gets the cut-down bounds. The frame is the game's (0x10 bytes of bounds,
-// maxs then mins, then the saved ebx, ebp, edi). eax as the game leaves it
-uint32_t SV_LinkToSector(uint32_t ent, uint32_t mins, uint32_t maxs) {
-    constexpr uint32_t kEmpty = 0x0093568C;
-    X86Context& c = *t_ctx;
-    struct EspGuard {
-        uint32_t esp = t_ctx->esp;
-        ~EspGuard() { t_ctx->esp = esp; }
-    } keep;
-    const uint32_t entry = c.esp;
-    const uint32_t box_maxs = entry - 0x10, box_mins = entry - 8;
-    kernel::W32(entry - 0x14, c.ebx);
-    kernel::W32(entry - 0x18, c.ebp);
-    kernel::W32(entry - 0x1C, c.edi);
-    c.esp = entry - 0x1C;
-    const uint32_t contents = at<uint32_t>(ent, 0x64);
-    auto keep_box = [&]() {
-        at<uint32_t>(ent, 0x134) = contents;
-        at<uint32_t>(ent, 0x138) = at<uint32_t>(mins, 0);
-        at<uint32_t>(ent, 0x13C) = at<uint32_t>(mins, 4);
-        at<uint32_t>(ent, 0x140) = at<uint32_t>(maxs, 0);
-        at<uint32_t>(ent, 0x144) = at<uint32_t>(maxs, 4);
-    };
-    for (;;) {
-        const uint32_t world = title_global<uint32_t>(0x0095F6B8);
-        at<float>(box_mins, 0) = at<float>(world, 0x64);
-        at<float>(box_mins, 4) = at<float>(world, 0x68);
-        at<float>(box_maxs, 0) = at<float>(world, 0x70);
-        at<float>(box_maxs, 4) = at<float>(world, 0x74);
-        uint32_t sector = 0x00935664;
-        for (;;) {
-            at<uint32_t>(sector, 8) |= contents;
-            const float dist = at<float>(sector, 0x0C);
-            for (int i = 1; i < 4; i++) c.xmm[0].u[i] = 0;
-            c.xmm[0].f[0] = dist;
-            const uint32_t axis = at<uint32_t>(sector, 0);
-            uint32_t next;
-            if (at<float>(mins, axis * 4) > dist) {
-                at<float>(box_mins, axis * 4) = dist;
-                next = at<uint32_t>(sector, 0x1C);
-            } else if (dist > at<float>(maxs, axis * 4)) {
-                at<float>(box_maxs, axis * 4) = dist;
-                next = at<uint32_t>(sector, 0x20);
-            } else {
-                if (sector == at<uint32_t>(ent, 0xDC) && !(~contents & at<uint32_t>(ent, 0x134))) {
-                    keep_box();
-                    c.ecx = at<uint32_t>(maxs, 4);
-                    return at<uint32_t>(maxs, 0);
-                }
-                break;
-            }
-            if (next == kEmpty) break;
-            sector = next;
-        }
-        const uint32_t current = at<uint32_t>(ent, 0xDC);
-        if (current) {
-            if (sector == current && !(~contents & at<uint32_t>(ent, 0x134))) {
-                keep_box();
-                return CallRegs(0x002B1F70, {{&X86Context::edi, sector}, {&X86Context::ebx, contents},
-                                             {&X86Context::ebp, mins}},
-                                {box_mins, box_maxs});
-            }
-            CallRegs(0x002AACB0, {{&X86Context::eax, ent}, {&X86Context::edi, sector}, {&X86Context::ebx, contents},
-                                  {&X86Context::ebp, mins}},
-                     {});
-            continue;
-        }
-        at<uint32_t>(ent, 0xDC) = sector;
-        at<uint32_t>(ent, 0xE0) = at<uint32_t>(sector, 0x10);
-        at<uint32_t>(sector, 0x10) = ent;
-        keep_box();
-        return CallRegs(0x002B1F70, {{&X86Context::edi, sector}, {&X86Context::ebx, contents}, {&X86Context::ebp, mins}},
-                        {box_mins, box_maxs});
-    }
-}
-
 // SegmentMissesBounds: whether the segment from start (esi) to end misses the box [mins (eax), maxs (edi)]: each
 // axis clips the entry and exit fractions, first against mins with its distances times 0x0083eb34, then against maxs
 // (times 1); true as soon as both ends lie outside one plane or the entry passes the exit. The exit fraction starts
@@ -2085,12 +1880,6 @@ DECOMP_FUNC(002C5200) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the entity in ecx
-DECOMP_FUNC(002CF830) {
-    ctx.eax = decomp::SV_ClipHandleForEntity(ctx.ecx);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002AF5E0) {
     ctx.eax = decomp::SV_ShutdownGameProgs(ctx.eax);
     decomp::ReturnCdecl(ctx);
@@ -2145,12 +1934,6 @@ DECOMP_FUNC(002A8610) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the message in esi
-DECOMP_FUNC(002AF350) {
-    ctx.eax = decomp::SV_WriteSnapshotToClient(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the entity in eax
 DECOMP_FUNC(002D87A0) {
     ctx.eax = decomp::SV_SetBrushModel(ctx.eax);
@@ -2160,12 +1943,6 @@ DECOMP_FUNC(002D87A0) {
 // the entity in eax
 DECOMP_FUNC(002AACB0) {
     ctx.eax = decomp::SV_UnlinkEntity(ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the static model in ecx
-DECOMP_FUNC(002BA910) {
-    ctx.eax = decomp::SV_LinkStaticModelToSector(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2197,12 +1974,6 @@ DECOMP_FUNC(002C72E0) {
 DECOMP_FUNC(002E01A0) {
     using decomp::Arg;
     ctx.eax = decomp::SV_PointContents(Arg(ctx, 0), Arg(ctx, 1), Arg(ctx, 2));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the entity in esi, its mins and maxs on the stack
-DECOMP_FUNC(002BA9D0) {
-    ctx.eax = decomp::SV_LinkToSector(ctx.esi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -3140,14 +2911,6 @@ uint32_t SV_TraceDObjModels(uint32_t obj, uint32_t a1, uint32_t a2, uint32_t a3,
 }
 }  // namespace
 
-// the trace, the node, the two fractions, start and end on the stack
-DECOMP_FUNC(002D5130) {
-    using decomp::Arg;
-    decomp::SV_TraceStaticModels_r(Arg(ctx, 0), Arg(ctx, 1), decomp::ArgF(ctx, 2), decomp::ArgF(ctx, 3), Arg(ctx, 4),
-                                   Arg(ctx, 5), ctx.esp);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the start in eax; the results, the end and the contents mask on the stack
 DECOMP_FUNC(002DB3E0) {
     using decomp::Arg;
@@ -3452,37 +3215,7 @@ void IdentityRow(uint32_t out) {
     for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(out, i) = title_global<uint32_t>(kIdentityRow + i);
 }
 
-// |x| through the x87 (fabs) and stored back as a float
-float AbsX87(float x) { return float(std::fabs(double(x))); }
 }  // namespace
-
-// RadiusFromBounds: the length of the box's farthest corner: on each axis the larger of |mins| and |maxs| (maxs's
-// when they are equal or not numbers), the squares summed z, y, x in single precision, its root through the C
-// library's square root, stored as a float; the answer on the x87 stack
-float RadiusFromBounds(uint32_t maxs, uint32_t mins) {
-    float corner[3];
-    for (uint32_t i = 0; i < 3; i++) {
-        const float a = AbsX87(at<float>(mins, i * 4));
-        const float b = AbsX87(at<float>(maxs, i * 4));
-        corner[i] = a > b ? a : b;
-    }
-    float sum = corner[2] * corner[2];
-    const float y2 = corner[1] * corner[1];
-    sum = sum + y2;
-    const float x2 = corner[0] * corner[0];
-    sum = sum + x2;
-    SetXmmLow(0, x2);
-    SetXmmLow(1, corner[1]);
-    SetXmmLow(2, corner[0]);
-    SetXmmLow(3, sum);
-    X86Context& ctx = *t_ctx;
-    x87_push(ctx, double(sum));
-    // the game's ecx and edx then: the two z words read last
-    CallScratch(kCrtSqrt, {{&X86Context::ecx, at<uint32_t>(mins, 8)}, {&X86Context::edx, at<uint32_t>(maxs, 8)}}, {});
-    const float root = float(ctx.st[ctx.top & 7]);
-    x87_pop(ctx);
-    return root;
-}
 
 // SV_ClipToEntity: whether a box trace from the identity row through the entity (its clip model or a box of its
 // bounds, its origin +0x140 and angles +0x150) starts in it: CM_TransformedBoxTrace with the results' fraction 1 and
@@ -3844,12 +3577,6 @@ void SV_AddEntitiesVisibleFromPoint(uint32_t leaf, uint32_t client, uint32_t ent
     ctx.eax = end, ctx.ecx = end;
 }
 }  // namespace
-
-// maxs in eax, mins in ecx; the radius on the x87 stack
-DECOMP_FUNC(00299F00) {
-    x87_push(ctx, double(decomp::RadiusFromBounds(ctx.eax, ctx.ecx)));
-    decomp::ReturnCdecl(ctx);
-}
 
 // the entity in esi; mins, maxs and the capsule flag on the stack; the answer in eax
 DECOMP_FUNC(002E8270) {

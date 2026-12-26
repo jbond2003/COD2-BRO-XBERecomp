@@ -28,11 +28,6 @@ constexpr uint32_t kHeapAllocAligned = 0x00042C50;    // (alignment, size)
 constexpr uint32_t kEntityEvent = 0x00289790;         // CG_EntityEvent(eax event, ecx cent, ebx 1 for the player's)
 constexpr uint32_t kEntityPreEvent = 0x0028A5E0;      // CG_EntityPreEvent(eax event, ecx cent)
 
-void EvaluateTrajectory(int32_t time, uint32_t trajectory, uint32_t result) {
-    CallRegs(kEvaluateTrajectory,
-             {{&X86Context::eax, uint32_t(time)}, {&X86Context::edi, trajectory}, {&X86Context::ecx, result}}, {});
-}
-
 void AddRefEntityToScene(uint32_t ref) { CallReg(&X86Context::esi, ref, kAddRefEntityToScene, {0xFFFFFFFFu}); }
 
 void CopyVec3(uint32_t to, uint32_t from) {
@@ -117,87 +112,6 @@ void CG_SetLightingOrigin(uint32_t cent, uint32_t re) {
     }
 }
 
-// Q3's CG_CalcEntityLerpPositions: the origin (+0x60) from the position trajectory (+0x14; type 1: the interpolated
-// origin +0x140), moved with its mover from the snapshot's time to now (not for the player); the angles (+0x70) from
-// the angle trajectory (+0x38; type 1: between the previous +0x44 and next +0x50 angles by cg.frameInterpolation,
-// the short way round)
-void CG_CalcEntityLerpPositions(uint32_t cent) {
-    if (at<int32_t>(cent, 0x14) == 1) {
-        CopyVec3(cent + 0x60, cent + 0x140);
-    } else {
-        EvaluateTrajectory(title_global<int32_t>(kTime), cent + 0x14, cent + 0x60);
-        if (cent != at<uint32_t>(title_global<uint32_t>(kPredictedPlayer), 4)) {
-            const int32_t now = title_global<int32_t>(kTime);
-            const int32_t snap_time = at<int32_t>(title_global<uint32_t>(kSnap), 4);
-            CallReg(&X86Context::esi, cent + 0x60, 0x0027FAC0,
-                    {cent + 0x60, at<uint32_t>(cent, 0x0C), uint32_t(snap_time), uint32_t(now), 0});
-        }
-    }
-    if (at<int32_t>(cent, 0x38) != 1) {
-        EvaluateTrajectory(title_global<int32_t>(kTime), cent + 0x38, cent + 0x70);
-        return;
-    }
-    const float half_turn = g(0x0083EB60), turn = g(0x0083EBCC), minus_half_turn = g(0x0083EBD0);
-    const float f = g(kFrameInterpolation);
-    for (uint32_t i = 0; i < 3; i++) {
-        float next = at<float>(cent, 0x50 + i * 4);
-        const float prev = at<float>(cent, 0x44 + i * 4);
-        if (next - prev > half_turn) next = next - turn;
-        if (minus_half_turn > next - prev) next = next + turn;
-        float a = next - prev;
-        a = a * f;
-        at<float>(cent, 0x70 + i * 4) = a + prev;
-    }
-}
-
-// the world matrix (4 x 3: axis then origin) of a tag (its name's hash) of the cent's DObj: the tag's matrix in the
-// model (0x0027fa50, which builds the skeleton when needed) times the cent's placement (axis from its angles +0x70,
-// origin +0x60); 0 (and out untouched) when the DObj has no such tag
-uint32_t CG_DObjGetWorldTagMatrix(uint32_t tag, uint32_t obj, uint32_t cent, uint32_t out) {
-    const uint32_t bone = CallRegs(0x0027FA50, {{&X86Context::eax, tag}, {&X86Context::edi, obj}}, {});
-    if (bone == 0) return 0;
-    GuestArray<float, 15> m({});  // axis 0-8, origin 9-11; the right vector before its negation 12-14
-    const uint32_t right = m.addr() + 0x30;
-    CallRegs(kAngleVectors, {{&X86Context::edi, right}, {&X86Context::esi, m.addr() + 0x18}}, {cent + 0x70, m.addr()});
-    for (uint32_t i = 0; i < 3; i++) at<float>(m.addr(), 0x0C + i * 4) = 0.0f - at<float>(right, i * 4);
-    CopyVec3(m.addr() + 0x24, cent + 0x60);
-    CallRegs(0x00295060, {{&X86Context::ecx, bone}, {&X86Context::eax, m.addr()}, {&X86Context::edx, out}}, {});
-    return 1;
-}
-
-// an entity's weapon flash timer (+0x41c, ms) counted down by the frame's time while it runs, with the weapon's
-// flash sound (weapon def +8) kept playing at "tag_flash" (its hash kept at 0x0098f1c4 once made): kind 0x0b while
-// the timer is still on, 0x0c on its last frame. The tag's place is looked up (the player's view model or the
-// cent's DObj, else its trajectory) as the game does, though nothing reads it.
-void CG_UpdateFlashSound(uint32_t cent) {
-    const uint32_t weapon_info = 0x00975FA8 + at<uint8_t>(cent, 0x03) * 0xC4;
-    uint32_t hash;
-    if (!(title_global<uint8_t>(0x0098F1C8) & 1)) {
-        const uint32_t made = title_global<uint32_t>(0x0098F1C8) | 1;
-        title_global<uint32_t>(0x0098F1C8) = made;
-        hash = CallRegs(0x00292FE0, {{&X86Context::eax, 1}, {&X86Context::ecx, made}, {&X86Context::edx, 0x008389C0}},
-                        {});  // Com_HashKey("tag_flash")
-        title_global<uint32_t>(0x0098F1C4) = hash;
-    } else {
-        hash = title_global<uint32_t>(0x0098F1C4);
-    }
-    if (at<int32_t>(cent, 0x41C) <= 0) return;
-    at<uint32_t>(cent, 0x41C) = at<uint32_t>(cent, 0x41C) - title_global<uint32_t>(0x00972534);
-    GuestArray<float, 20> place({});  // the tag's matrix (16 floats room), the trajectory's position after it
-    uint32_t found = 0;
-    if (at<uint32_t>(cent, 0x224) == at<uint32_t>(title_global<uint32_t>(kSnap), 0x8C)) {
-        const uint32_t view_model = at<uint32_t>(weapon_info, 0);
-        if (view_model != 0)
-            found = CallRegs(0x0027F920, {{&X86Context::eax, hash}, {&X86Context::edi, view_model}}, {place.addr()});
-    } else if (at<uint32_t>(cent, 0x22C) != 0) {
-        found = CallRegs(0x00284D00, {{&X86Context::eax, hash}, {&X86Context::ecx, at<uint32_t>(cent, 0x22C)}},
-                         {cent, place.addr()});  // CG_DObjGetWorldTagMatrix
-    }
-    if (found == 0) EvaluateTrajectory(title_global<int32_t>(kTime), cent + 0x14, place.addr() + 0x40);
-    const uint32_t def = title_global<uint32_t>(title_global<uint32_t>(0x0095F4D8) + at<uint8_t>(cent, 0x03) * 4);
-    const uint32_t kind = at<int32_t>(cent, 0x41C) > 0 ? 0x0B : 0x0C;
-    CallRegs(0x002A62D0, {{&X86Context::eax, cent}, {&X86Context::esi, cent}}, {at<uint32_t>(def, 0x08), kind});
-}
 namespace {
 
 // the refEntity (+0x80 of the render record) of a model entity: origin and lighting origin at the entity's origin,
@@ -229,36 +143,6 @@ void AddModel(uint32_t cent, uint32_t re, uint32_t obj) {
 // The per-type adds of a model entity: nothing for a hidden entity (flag 0x80) or one without a DObj (+0x22c). Each
 // keeps a value in its stack argument's slot as the game does (slot: that address, 0 for none).
 
-// a vehicle: lit from above its origin, flag 0x10 instead while it has flag 0x100000 but not 0x400
-void CG_Vehicle(uint32_t cent, uint32_t slot) {
-    if (int8_t(at<uint8_t>(cent, 0x10)) < 0) return;
-    const uint32_t obj = at<uint32_t>(cent, 0x22C);
-    if (obj == 0) return;
-    const uint32_t re = ModelRefEntity(cent);
-    if (slot != 0) at<uint32_t>(slot, 0) = re + 0x14;
-    RaisedLightingOrigin(cent, re);
-    AddModel(cent, re, obj);
-    const uint32_t flags = at<uint32_t>(cent, 0x10);
-    if ((flags & 0x100000) && !(flags & 0x400)) at<uint32_t>(re, 0x04) = 0x10;
-    AddRefEntityToScene(re);
-}
-
-// a script mover (flag 0x40), drawn without a DObj too when its +0xac is 0xffffff; lit by CG_SetLightingOrigin unless
-// so
-void CG_ScriptMover(uint32_t cent, uint32_t slot) {
-    if (int8_t(at<uint8_t>(cent, 0x10)) < 0) return;
-    const uint32_t obj = at<uint32_t>(cent, 0x22C);
-    if (slot != 0) at<uint32_t>(slot, 0) = obj;
-    if (at<uint32_t>(cent, 0xAC) != 0xFFFFFF && obj == 0) return;
-    const uint32_t re = ModelRefEntity(cent);
-    at<uint32_t>(re, 0x04) = 0x40;
-    at<uint32_t>(re, 0x00) = 1;
-    at<uint32_t>(re, 0x58) = cent;
-    at<uint32_t>(re, 0x54) = obj;
-    if (at<uint32_t>(cent, 0xAC) != 0xFFFFFF) CG_SetLightingOrigin(cent, re);
-    AddRefEntityToScene(re);
-}
-
 // a mover (flag 0x40), drawn without a DObj too when its +0xac is 0xffffff
 void CG_Mover(uint32_t cent, uint32_t slot) {
     if (int8_t(at<uint8_t>(cent, 0x10)) < 0) return;
@@ -268,55 +152,6 @@ void CG_Mover(uint32_t cent, uint32_t slot) {
     if (slot != 0) at<uint32_t>(slot, 0) = re + 0x14;
     at<uint32_t>(re, 0x04) = 0x40;
     AddModel(cent, re, obj);
-    AddRefEntityToScene(re);
-}
-
-// a missile: its weapon (+3; one past bg_lastWeaponIndex 0x0095f4d4 is made 0) gives the refEntity's flags (weapon
-// info 0x00975fa8 + weapon * 0xc4, +0xb4) | 0x40
-void CG_Missile(uint32_t cent, uint32_t slot) {
-    if (int8_t(at<uint8_t>(cent, 0x10)) < 0) return;
-    if (int32_t(at<uint8_t>(cent, 0x03)) > title_global<int32_t>(0x0095F4D4)) at<uint8_t>(cent, 0x03) = 0;
-    const uint32_t weapon = 0x00975FA8 + at<uint8_t>(cent, 0x03) * 0xC4;
-    const uint32_t obj = at<uint32_t>(cent, 0x22C);
-    if (obj == 0) return;
-    const uint32_t re = CG_GetEntityRefEntity(cent) + 0x80;
-    CopyVec3(re + 0x3C, cent + 0x60);
-    CopyVec3(re + 0x48, cent + 0x60);
-    at<uint32_t>(re, 0x04) = at<uint32_t>(weapon, 0xB4) | 0x40;
-    if (slot != 0) at<uint32_t>(slot, 0) = re + 0x14;
-    EntityAxis(cent, re);
-    AddModel(cent, re, obj);
-    AddRefEntityToScene(re);
-}
-
-// a mounted gun: lit from above its origin
-void CG_MG42(uint32_t cent, uint32_t slot) {
-    if (int8_t(at<uint8_t>(cent, 0x10)) < 0) return;
-    const uint32_t obj = at<uint32_t>(cent, 0x22C);
-    if (obj == 0) return;
-    const uint32_t re = CG_GetEntityRefEntity(cent) + 0x80;
-    CopyVec3(re + 0x3C, cent + 0x60);
-    const float z = at<float>(re, 0x44) + g(0x0083EEAC);
-    CopyVec3(re + 0x48, cent + 0x60);
-    at<uint32_t>(re, 0x08) = at<uint32_t>(re, 0x3C);
-    at<uint32_t>(re, 0x0C) = at<uint32_t>(re, 0x40);
-    at<float>(re, 0x10) = z;
-    at<uint32_t>(re, 0x04) = 0x80;
-    if (slot != 0) at<uint32_t>(slot, 0) = re + 0x14;
-    EntityAxis(cent, re);
-    AddModel(cent, re, obj);
-    AddRefEntityToScene(re);
-}
-
-// any other model entity, lit by CG_SetLightingOrigin
-void CG_General(uint32_t cent, uint32_t slot) {
-    if (int8_t(at<uint8_t>(cent, 0x10)) < 0) return;
-    const uint32_t obj = at<uint32_t>(cent, 0x22C);
-    if (obj == 0) return;
-    const uint32_t re = ModelRefEntity(cent);
-    if (slot != 0) at<uint32_t>(slot, 0) = re + 0x14;
-    AddModel(cent, re, obj);
-    CG_SetLightingOrigin(cent, re);
     AddRefEntityToScene(re);
 }
 
@@ -332,30 +167,6 @@ void CG_Actor(uint32_t cent, uint32_t slot) {
     if (at<uint32_t>(cent, 0x10) & 0x100) at<uint32_t>(re, 0x04) |= 0x20;
     AddRefEntityToScene(re);
     CallReg(&X86Context::esi, cent, 0x00288510, {});  // CG_UpdateFlashSound
-}
-
-// an item (+6, below 0x88; item info 0x0096bd10 + item * 0x34): registered on first sight (0x00949a98 + item * 8
-// still 0) instead of drawn; the refEntity's +0x38 is 1 for an item of kind 1 (+0x24), else 0
-void CG_Item(uint32_t cent) {
-    if (at<uint16_t>(cent, 0x06) >= 0x88) Call(kError, {0x00839A20, at<uint16_t>(cent, 0x06)});
-    if (int8_t(at<uint8_t>(cent, 0x10)) < 0) return;
-    const uint32_t item = at<uint16_t>(cent, 0x06);
-    const uint32_t info = 0x0096BD10 + item * 0x34;
-    if (title_global<uint8_t>(0x00949A98 + item * 8) == 0) {
-        Call(0x00285D50, {at<uint16_t>(cent, 0x06)});  // CG_RegisterItemVisuals
-        return;
-    }
-    const uint32_t obj = at<uint32_t>(cent, 0x22C);
-    if (obj == 0) return;
-    const uint32_t re = CG_GetEntityRefEntity(cent) + 0x80;
-    at<float>(re, 0x38) = 0.0f;
-    const bool kind1 = at<int32_t>(info, 0x24) == 1;
-    CallEax(kAnglesToAxis, cent + 0x70, {re + 0x14});
-    if (kind1) at<uint32_t>(re, 0x38) = title_global<uint32_t>(0x0083EB20);  // 1.0
-    CopyVec3(re + 0x3C, cent + 0x60);
-    CopyVec3(re + 0x48, cent + 0x60);
-    AddModel(cent, re, obj);
-    AddRefEntityToScene(re);
 }
 
 // a portal surface (type 5; reached only from CG_AddCEntity, which jumps to it): origin +0x60, the origin seen through
@@ -562,35 +373,6 @@ void CG_CheckPlayerstateEvents(uint32_t flags, uint32_t old_flags, uint32_t ops,
     } while (i != at<uint32_t>(ps, 0));
 }
 
-// Q3's CG_AddLocalEntities: each active local entity (the list at 0x0095f748) that has ended (+0xc) goes back on the
-// free list (0x0094c9d8); the others are added by kind (+8): 0 a model (refEntity +0x3c), 1 culled by distance, 2 a
-// tracer
-void CG_AddLocalEntities() {
-    title_global<float>(0x00972F70) = 0.0f;
-    constexpr uint32_t kActive = 0x0095F748;
-    uint32_t le = title_global<uint32_t>(kActive);
-    if (le == kActive) return;
-    uint32_t next;
-    do {
-        next = at<uint32_t>(le, 0);
-        if (title_global<int32_t>(kTime) >= at<int32_t>(le, 0x0C)) {
-            if (next == 0) Call(kError, {0x00839910});
-            at<uint32_t>(at<uint32_t>(le, 0), 4) = at<uint32_t>(le, 4);
-            at<uint32_t>(at<uint32_t>(le, 4), 0) = at<uint32_t>(le, 0);
-            at<uint32_t>(le, 4) = title_global<uint32_t>(0x0094C9D8);
-            title_global<uint32_t>(0x0094C9D8) = le;
-        } else {
-            const int32_t kind = at<int16_t>(le, 8);
-            switch (kind) {
-                case 0: AddRefEntityToScene(le + 0x3C); break;
-                case 1: CallRegs(0x00279530, {{&X86Context::edi, le}, {&X86Context::eax, 0}}, {}); break;
-                case 2: CallEax(0x0027EF60, le, {}); break;  // CG_AddTracerLocalEntity
-                default: Call(kError, {0x00839900, uint32_t(kind)}); break;
-            }
-        }
-        le = next;
-    } while (next != kActive);
-}
 void CG_BuildSolidList();
 void CG_ExecuteNewServerCommands(int32_t latest);
 namespace {
@@ -646,13 +428,6 @@ float LerpAngle(float to, float from, float f) {
     a = a - from;
     a = a * f;
     return a + from;
-}
-
-// a float field between two snapshots by f
-float LerpField(uint32_t next, uint32_t snap, uint32_t off, float f) {
-    float v = at<float>(next, off) - at<float>(snap, off);
-    v = v * f;
-    return v + at<float>(snap, off);
 }
 
 // a solid entity's cent from its handle in cg_solidEntities, 0 when the handle is stale or out of range
@@ -778,26 +553,6 @@ uint32_t CG_ReadNextSnapshot() {
     return dest;
 }
 
-// Q3's CG_PointContents: the world's contents at the point, with those of every solid brush-model entity (model
-// 0xffffff, its clip model +0xdc, placed at +0x60/+0x70) but the one numbered pass, masked
-uint32_t CG_PointContents(uint32_t point, int32_t pass, uint32_t mask) {
-    StackDepth frame_depth(12);  // ebp, esi, edi
-    uint32_t contents = CallRegs(0x002CC480, {{&X86Context::eax, point}, {&X86Context::ecx, 0}}, {});
-    StackDepth push_ebx(4);
-    for (int32_t i = 0; i < title_global<int32_t>(0x0094AF98); i++) {
-        const uint32_t cent = SolidEntityCent(uint32_t(i));
-        if (cent == 0 || at<int32_t>(cent, 0x224) == pass || at<uint32_t>(cent, 0xAC) != 0x00FFFFFF) continue;
-        const uint32_t model = at<uint32_t>(cent, 0xDC);
-        if (model == 0) continue;
-        contents |= CallRegs(0x002DB500,  // CM_TransformedPointContents(point; eax origin, edx angles, ebx model)
-                             {{&X86Context::eax, cent + 0x60}, {&X86Context::edx, cent + 0x70},
-                              {&X86Context::ebx, model}, {&X86Context::ecx, uint32_t(pass)},
-                              {&X86Context::esi, uint32_t(i)}, {&X86Context::edi, contents}, {&X86Context::ebp, point}},
-                             {point});
-    }
-    return contents & mask;
-}
-
 // where an entity's eyes are (into out): the player's from the snapshot (origin +0x10, plus the view height +0xbc,
 // leaned by +0x5c); another's at its DObj's tag (named by tag, its hash kept at 0x98ebd4 once made) when it has one,
 // else its origin (+0x20) raised by the stance height (prone 0x929b6c, crouched 0x9354b4, standing 0x9341c4) when
@@ -849,68 +604,6 @@ uint32_t CG_GetEntityEyePosition(uint32_t out, uint32_t handle, uint32_t tag_nam
     const uint32_t height = (flags & 0x40) ? 0x00929B6C : (flags & 0x20) ? 0x009354B4 : 0x009341C4;
     at<float>(out, 8) = float(title_global<int32_t>(height)) + z;
     return 1;
-}
-
-// the whiz of a bullet passing the view: the view's nearest point on the line from start to end (at least 64 along it
-// and no more than 64 past its end), within 140 of the view, plays "WhizBySound" at the shooter (its handle the
-// argument)
-void CG_BulletWhizBy(uint32_t end, uint32_t start) {
-    const uint32_t entry = t_ctx->esp;
-    StackDepth frame_depth(0x10);
-    const float dz = at<float>(end, 8) - at<float>(start, 8);
-    const float dy = at<float>(end, 4) - at<float>(start, 4);
-    const float dx = at<float>(end, 0) - at<float>(start, 0);
-    float sq = dz * dz;
-    const float yy = dy * dy;
-    sq = sq + yy;
-    const float xx = dx * dx;
-    sq = sq + xx;
-    const float length = CrtSqrt(double(sq));
-    float nx = 0.0f, ny = 0.0f, nz = 0.0f;
-    if (!(double(length) == double(g(0x0083EAFC)))) {  // 0; a NaN length divides too
-        const float inv = g(0x0083EB20) / length;
-        nx = inv * dx;
-        ny = inv * dy;
-        nz = inv * dz;
-    }
-    const float view_x = g(0x00972BB0);
-    float vy = g(0x00972BB4) - at<float>(start, 4);
-    float along = nz * dz;
-    const float along_y = ny * dy;
-    along = along + along_y;
-    const float along_x = nx * dx;
-    along = along + along_x;
-    float t = g(0x00972BB8) - at<float>(start, 8);
-    float vx = view_x - at<float>(start, 0);
-    t = t * nz;
-    vy = vy * ny;
-    vx = vx * nx;
-    t = t + vy;
-    t = t + vx;
-    if (g(0x00830C1C) > t) return;  // 64
-    const float past = t - g(0x0083F1F4);  // -64
-    if (past > along) return;
-    float ez = t * nz;
-    ez = ez + at<float>(start, 8);
-    ez = ez - g(0x00972BB8);
-    float dist = ez * ez;
-    float ey = t * ny;
-    ey = ey + at<float>(start, 4);
-    ey = ey - g(0x00972BB4);
-    float ex = t * nx;
-    ex = ex + at<float>(start, 0);
-    const float eyy = ey * ey;
-    dist = dist + eyy;
-    ex = ex - view_x;
-    const float exx = ex * ex;
-    dist = dist + exx;
-    if (double(CrtSqrt(double(dist))) > double(g(0x0083EDCC))) return;  // 140
-    uint32_t shooter;
-    {
-        StackDepth args(0x10);  // the sound's arguments are pushed first
-        shooter = CallEax(0x00013860, entry + 4, {});  // the cent of the handle in the argument
-    }
-    CallReg(&X86Context::ecx, shooter, 0x002A6990, {0x00838720, 0, 0xFFFFFFFF, 0});  // CG_PlaySoundAlias
 }
 
 // a tracer local entity (type 2) for a shot from start (ecx) to end (eax): it starts a random 0..32 ms from now at
@@ -975,49 +668,6 @@ void CG_SpawnTracer(uint32_t end, uint32_t start, uint32_t weapon) {
     at<float>(le, 0x30) = g(0x0094A330) * dz;
 }
 
-// Q3's CG_InterpolatePlayerState: cg.predictedPlayerState (0x972550) from the next snapshot's player state, with the
-// weapon's def (0x972acc); with grab_angles the latest user command's view angles applied (PM_UpdateViewAngles, with
-// CG_Trace); then, while the next snapshot is later than the current one, the bob cycle (wrapping at 256), +0x500,
-// the origin, velocity, the delta angles (+0x47c..) and, unless grabbed, the view angles (+0xac..) lerped between them
-// by how far cg.time is between their server times
-void CG_InterpolatePlayerState(uint32_t grab_angles) {
-    const uint32_t entry = t_ctx->esp;
-    const uint32_t snap = title_global<uint32_t>(kSnap), next = title_global<uint32_t>(0x00971AAC);
-    constexpr uint32_t ps = 0x00972550;
-    for (uint32_t i = 0; i < 0x148; i++) title_global<uint32_t>(ps + i * 4) = at<uint32_t>(next, 0x10 + i * 4);
-    title_global<uint32_t>(0x00972ACC) =
-        title_global<uint32_t>(title_global<uint32_t>(0x0095F4D8) + title_global<uint32_t>(0x009725D0) * 4);
-    if (grab_angles != 0) {
-        StackDepth frame_depth(0x3C);  // locals, ebx, ebp, esi, edi
-        const uint32_t cmd = entry - 0x2C;  // the game's local: left as it was when there is no such command
-        CallRegs(0x002AC630, {{&X86Context::eax, title_global<uint32_t>(0x009622AC)}, {&X86Context::edx, cmd}},
-                 {});  // trap_GetUserCmd(eax number, edx out)
-        CallRegs(0x002E5530,  // PM_UpdateViewAngles(eax ps; cmd, cmd, the trace)
-                 {{&X86Context::eax, ps}, {&X86Context::ecx, cmd}, {&X86Context::edx, cmd}, {&X86Context::ebx, snap},
-                  {&X86Context::ebp, next}, {&X86Context::esi, grab_angles}, {&X86Context::edi, ps + 0x520}},
-                 {cmd, cmd, 0x00286C60});
-    }
-    const int32_t snap_time = at<int32_t>(snap, 4);
-    if (at<int32_t>(next, 4) <= snap_time) return;
-    const int32_t span = Wrap(at<uint32_t>(next, 4) - uint32_t(snap_time));
-    const int32_t into = Wrap(title_global<uint32_t>(kTime) - uint32_t(snap_time));
-    const float f = float(into) / float(span);
-    int32_t to_bob = at<int32_t>(next, 0x38);
-    if (to_bob < at<int32_t>(snap, 0x38)) to_bob += 0x100;
-    const int32_t bob = at<int32_t>(snap, 0x38);
-    const float bob_step = float(Wrap(uint32_t(to_bob) - uint32_t(bob))) * f;
-    title_global<int32_t>(0x00972578) = Wrap(uint32_t(sse_cvtt(bob_step)) + uint32_t(bob));
-    title_global<float>(0x00972A40) = LerpField(next, snap, 0x500, f);
-    for (uint32_t k = 0; k < 3; k++) {
-        title_global<float>(ps + k * 4) = LerpField(next, snap, 0x10 + k * 4, f);  // origin
-        if (grab_angles == 0)
-            title_global<float>(0x009725EC + k * 4) =
-                LerpAngle(at<float>(next, 0xAC + k * 4), at<float>(snap, 0xAC + k * 4), f);  // view angles
-        title_global<float>(0x00972560 + k * 4) = LerpField(next, snap, 0x20 + k * 4, f);  // velocity
-        title_global<float>(0x009729BC + k * 4) =
-            LerpAngle(at<float>(next, 0x47C + k * 4), at<float>(snap, 0x47C + k * 4), f);
-    }
-}
 namespace {
 // a kick value between two of the weapon's numbers (cg.weapon +lo and +lo+4), by the game's rand: lo + (hi - lo) *
 // (rand * 1/32767)
@@ -1059,58 +709,6 @@ void CG_KickWeapon() {
     }
     title_global<float>(0x00972FC0) = title_global<float>(0x00972FC0) + gun_pitch;
     title_global<float>(0x00972FC4) = title_global<float>(0x00972FC4) + gun_yaw;
-}
-
-// CG_SetViewHandsModel: every client (1 .. 0x0095f4d4) whose hands model name (0x009760d4, 0xc4 bytes apart) is not
-// name gets it set (0x283120, CG_SetClientHandsModel)
-void CG_SetViewHandsModel(uint32_t name) {
-    uint32_t model = 0x009760D4;
-    for (int32_t client = 1; client <= title_global<int32_t>(0x0095F4D4); client++, model += 0xC4) {
-        uint32_t i = 0;
-        while (at<uint8_t>(model, i) == at<uint8_t>(name, i) && at<uint8_t>(model, i) != 0) i++;
-        if (at<uint8_t>(model, i) != at<uint8_t>(name, i)) Call(0x00283120, {uint32_t(client), name});
-    }
-}
-
-// CG_CalcLinkedViewOrigin: with the player linked (cg.predictedPlayerState pm_flags 0x00972610 & 0x6000) to a live
-// entity (handle 0x009729b8) and 0x009729b4 set, the view origin (0x00972bf0) is that entity's trajectory now (its
-// +0x38) moved by its +0x90/+0x94, and the third person origin (0x00972bb0) its "tag_player" bone's origin, z less the
-// view height (0x009725fc). A model without the bone stops the game (__break); the game then reads its unwritten
-// frame, so that path is not followed here past the break
-void CG_CalcLinkedViewOrigin(uint32_t entry_esp) {
-    if ((title_global<uint32_t>(0x00972610) & 0x6000) == 0) return;
-    const uint32_t handle = title_global<uint32_t>(0x009729B8);
-    const uint32_t slot = handle & 0xFFF;
-    if (slot >= 0x540) return;
-    if ((handle >> 12) != title_global<uint32_t>(0x0097A96C + slot * 8)) return;
-    if (title_global<uint32_t>(0x0097A968 + slot * 8) == 0) return;
-    if (title_global<uint32_t>(0x009729B4) == 0) return;
-    X86Context& ctx = *t_ctx;
-    const uint32_t frame = entry_esp - 0x40;  // the game's 0x40-byte frame: the bone's matrix
-    ctx.esp = frame - 4;
-    uint32_t cent = CallEax(0x00013860, 0x009729B8, {});
-    EvaluateTrajectory(title_global<int32_t>(kTime), cent + 0x38, 0x00972BF0);
-    cent = CallEax(0x00013860, 0x009729B8, {});
-    if ((title_global<uint8_t>(0x0098EBE0) & 1) == 0) {
-        title_global<uint32_t>(0x0098EBE0) |= 1;
-        title_global<uint32_t>(0x0098EBDC) = CallReg(&X86Context::edx, 0x00838A54, 0x00292FE0, {});
-    }
-    const uint32_t obj = at<uint32_t>(cent, 0x22C);
-    int32_t bone = -1;
-    if (obj != 0)
-        bone = int32_t(CallRegs(0x0023AEA0, {{&X86Context::eax, obj}, {&X86Context::esi, title_global<uint32_t>(0x0098EBDC)}}, {}));
-    if (bone >= 0)
-        Call(0x002E3780, {cent, uint32_t(bone), frame});
-    else
-        Call(0x002938F0, {1, 0x00838A04});
-    const float x = title_global<float>(0x00972BF0) + at<float>(cent, 0x90);
-    const float y = title_global<float>(0x00972BF4) + at<float>(cent, 0x94);
-    title_global<float>(0x00972BF4) = y;
-    title_global<uint32_t>(0x00972BB0) = at<uint32_t>(frame, 0x30);
-    title_global<float>(0x00972BF0) = x;
-    title_global<uint32_t>(0x00972BB4) = at<uint32_t>(frame, 0x34);
-    title_global<float>(0x00972BB8) = at<float>(frame, 0x38) - title_global<float>(0x009725FC);
-    ctx.esp = entry_esp;
 }
 
 // CG_DamageFeedback: the view's reaction to the player being hit. The kick (damage * 0x0094b938 clamped to
@@ -1223,31 +821,9 @@ void CG_DamageFeedback(uint32_t yaw, uint32_t pitch, uint32_t entry_esp) {
 }
 }  // namespace
 
-// the cent in esi; the answer in eax
-DECOMP_FUNC(002BE200) {
-    ctx.eax = decomp::CG_GetEntityRefEntity(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the cent in eax, the refEntity in edi
 DECOMP_FUNC(0027BC90) {
     decomp::CG_SetLightingOrigin(ctx.eax, ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002821E0) {
-    decomp::CG_CalcEntityLerpPositions(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the per-type adds: the cent on the stack, whose slot the game reuses
-DECOMP_FUNC(00284BF0) {
-    decomp::CG_Vehicle(decomp::Arg(ctx, 0), ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00284DB0) {
-    decomp::CG_ScriptMover(decomp::Arg(ctx, 0), ctx.esp + 4);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1256,29 +832,8 @@ DECOMP_FUNC(00284EC0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00284FA0) {
-    decomp::CG_Missile(decomp::Arg(ctx, 0), ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002850A0) {
-    decomp::CG_MG42(decomp::Arg(ctx, 0), ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00285190) {
-    decomp::CG_General(decomp::Arg(ctx, 0), ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(00289170) {
     decomp::CG_Actor(decomp::Arg(ctx, 0), ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the cent in edi
-DECOMP_FUNC(00285E70) {
-    decomp::CG_Item(ctx.edi);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1311,23 +866,6 @@ DECOMP_FUNC(0028A440) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00282040) {
-    decomp::CG_AddLocalEntities();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the tag's hash in eax, the DObj in ecx; the cent and out on the stack; the answer in eax
-DECOMP_FUNC(00284D00) {
-    ctx.eax = decomp::CG_DObjGetWorldTagMatrix(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the cent in esi
-DECOMP_FUNC(00288510) {
-    decomp::CG_UpdateFlashSound(ctx.esi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the snapshot in eax
 DECOMP_FUNC(0028AAA0) {
     decomp::CG_SetNextSnap(ctx.eax);
@@ -1345,21 +883,9 @@ DECOMP_FUNC(0027C4F0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// point, pass entity and mask on the stack; the contents in eax
-DECOMP_FUNC(00281FA0) {
-    ctx.eax = decomp::CG_PointContents(decomp::Arg(ctx, 0), int32_t(decomp::Arg(ctx, 1)), decomp::Arg(ctx, 2));
-    decomp::ReturnCdecl(ctx);
-}
-
 // out in edi; the entity's handle and the tag's name on the stack; 1 in eax
 DECOMP_FUNC(002860F0) {
     ctx.eax = decomp::CG_GetEntityEyePosition(ctx.edi, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the end in eax, the start in esi; the shooter's handle on the stack
-DECOMP_FUNC(00288620) {
-    decomp::CG_BulletWhizBy(ctx.eax, ctx.esi);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1369,25 +895,8 @@ DECOMP_FUNC(0027A000) {
     decomp::ReturnCdecl(ctx);
 }
 
-// grab_angles on the stack
-DECOMP_FUNC(00287D60) {
-    decomp::CG_InterpolatePlayerState(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002766D0) {
     decomp::CG_KickWeapon();
-    decomp::ReturnCdecl(ctx);
-}
-
-// the name in ebx
-DECOMP_FUNC(00285E00) {
-    decomp::CG_SetViewHandsModel(ctx.ebx);
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00286340) {
-    decomp::CG_CalcLinkedViewOrigin(ctx.esp);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1407,22 +916,6 @@ namespace {
 constexpr uint32_t kWeaponDefs = 0x0095F4D8;  // bg_weaponDefs
 constexpr uint32_t kPlayWeaponSound = 0x002A62D0;  // (eax cent; sound, kind)
 }  // namespace
-
-// a weapon's empty click (weapon def +8, kind 4 for event 0xa6, else 3) for a cent that has its info (+0x23c), below
-// type 0x11, with a weapon (+3); a weapon past bg_lastWeaponIndex is an error (the game jumps to CG_Error with its
-// own argument slot holding the message: slot)
-void CG_FireWeaponEmpty(uint32_t cent, int32_t event, uint32_t slot) {
-    if (at<uint32_t>(cent, 0x23C) == 0 || at<uint8_t>(cent, 0) >= 0x11) return;
-    const uint32_t weapon = at<uint8_t>(cent, 3);
-    if (weapon == 0) return;
-    if (int32_t(weapon) > title_global<int32_t>(0x0095F4D4)) {
-        at<uint32_t>(slot, 0) = 0x00838764;
-        Call(0x00277630, {0x00838764});  // CG_Error
-        return;
-    }
-    const uint32_t sounds = at<uint32_t>(title_global<uint32_t>(title_global<uint32_t>(kWeaponDefs) + weapon * 4), 8);
-    CallEax(kPlayWeaponSound, cent, {sounds, event == 0xA6 ? 4u : 3u});
-}
 
 // a weapon's fire sound (kind 1 for the player's own, else 2) and the FX command type 9 kind 2, on the cent
 void CG_PlayWeaponFireSound(uint32_t weapon, uint32_t own, uint32_t cent) {
@@ -1480,12 +973,6 @@ void CG_BulletTracerAndWhizBy(uint32_t tag, uint32_t shooter, uint32_t end, uint
         CallRegs(0x00288620, {{&X86Context::eax, end}, {&X86Context::esi, eye}}, {shooter});  // CG_BulletWhizBy
 }
 }  // namespace
-
-// the cent in eax, the event on the stack
-DECOMP_FUNC(002887F0) {
-    decomp::CG_FireWeaponEmpty(ctx.eax, int32_t(decomp::Arg(ctx, 0)), ctx.esp + 4);
-    decomp::ReturnCdecl(ctx);
-}
 
 // the weapon in eax, the player's own in ecx, the cent in esi
 DECOMP_FUNC(00288DC0) {

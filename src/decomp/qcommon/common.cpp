@@ -4369,12 +4369,6 @@ DECOMP_FUNC(000443E0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the format, then its arguments, on the stack
-DECOMP_FUNC(002A93D0) {
-    ctx.eax = decomp::va(decomp::Arg(ctx, 0), ctx.esp + 8);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the sine's address in eax, the cosine's in ecx, the angle on the stack
 DECOMP_FUNC(000110F0) {
     decomp::FastSinCos(ctx.eax, ctx.ecx, decomp::ArgF(ctx, 0));
@@ -5141,12 +5135,6 @@ int32_t Q_stricmp(uint32_t s1, uint32_t s2) {
     return Q_stricmpn(s1, s2, 99999);
 }
 
-// Q_strlwr: a string made lower case in place (the C library's tolower); returns it
-uint32_t Q_strlwr(uint32_t s) {
-    for (uint32_t p = s; at<uint8_t>(p, 0) != 0; p++) at<uint8_t>(p, 0) = uint8_t(ToLower(at<int8_t>(p, 0)));
-    return s;
-}
-
 // SkipWhitespace: past the white space (characters up to 0x20, signed) at data, counting the new lines into the parse
 // session (0x008d4ca0, +0x80) and setting *hasNewLines; 0 at the end of the text. ecx the last character read and edx
 // the session, as the game leaves them
@@ -5288,40 +5276,6 @@ void Q_strcat(uint32_t dest, int32_t size, uint32_t src) {
     const uint32_t left = uint32_t(size - len);
     CallScratch(kStrncpy, {}, {dest + uint32_t(len), src, left - 1});
     at<uint8_t>(dest + uint32_t(len), left - 1) = 0;
-}
-
-// COM_DefaultExtension: extension added to path (a buffer of maxSize bytes) unless its last part has a dot: path
-// copied (0x7f characters) into a buffer in the game's frame, then Com_sprintf "%s%s" back into path. ecx's low byte
-// and edx as the game leaves them when it adds nothing, else eax, ecx and edx as Com_sprintf leaves them
-void COM_DefaultExtension(uint32_t path, uint32_t maxSize, uint32_t extension) {
-    X86Context& c = *t_ctx;
-    const uint32_t len = StrLen(path);
-    c.edx = path + 1;
-    uint32_t p = path + len - 1;
-    uint8_t ch = at<uint8_t>(p, 0);
-    c.ecx = (c.ecx & ~0xFFu) | ch;
-    c.eax = p;
-    if (ch != 0x2F) {
-        for (;;) {
-            if (p == path) break;
-            if (ch == 0x2E) return;
-            ch = at<uint8_t>(p, uint32_t(-1));
-            p--;
-            c.ecx = (c.ecx & ~0xFFu) | ch;
-            c.eax = p;
-            if (ch == 0x2F) break;
-        }
-    }
-    const uint32_t esp0 = c.esp;
-    const uint32_t buffer = esp0 - 0x80;
-    c.esp = esp0 - 0x88;
-    CallScratch(kStrncpy, {}, {buffer, path, 0x7F});
-    c.esp = esp0 - 0x94;
-    at<uint8_t>(buffer, 0x7F) = 0;
-    CallScratch(0x002A9460, {{&X86Context::edi, path}, {&X86Context::esi, maxSize}, {&X86Context::ecx, extension},
-                             {&X86Context::edx, buffer}},
-                {0x0082D800, buffer, extension});
-    c.esp = esp0;
 }
 
 // Cmd_ArgsFrom: the command's arguments from arg on, joined by spaces into a static buffer (0x00927b30) and returned;
@@ -5546,18 +5500,6 @@ int32_t FS_FilenameCompare(uint32_t s1, uint32_t s2) {
     }
 }
 
-// Cvar_FindVar: the cvar of a name, by its hash's chain (0x009472f8, each cvar's next in the chain at +0x28), names
-// compared by Q_stricmpn without case; 0 when there is none. ecx and edx as the last call leaves them
-uint32_t Cvar_FindVar(uint32_t name) {
-    const uint32_t hash = CallScratch(0x00296F60, {{&X86Context::eax, name}}, {});  // generateHashValue
-    for (uint32_t var = title_global<uint32_t>(0x009472F8 + hash * 4); var != 0; var = at<uint32_t>(var, 0x28)) {
-        const uint32_t varName = at<uint32_t>(var, 0);
-        if (name == 0 || varName == 0) continue;
-        if (CallScratch(0x000441C0, {}, {name, varName, 99999}) == 0) return var;  // Q_stricmpn
-    }
-    return 0;
-}
-
 // Cbuf_InsertText: text put in front of the command buffer (data 0x00935328, maxsize 0x0093532c, cursize
 // 0x00935330), followed by a new line; nothing when it does not fit. Returns, with ecx and edx, what the game leaves
 uint32_t Cbuf_InsertText(uint32_t text) {
@@ -5647,32 +5589,6 @@ uint32_t MSG_ReadString(uint32_t msg) {
     c.edx = kBuffer + 1;
     return kBuffer;
 }
-
-// Cvar_InfoString: the cvars (list at 0x0093fcec, linked through +0x24) with any of bit in their flags (+0x10) put
-// into an info string (Info_SetValueForKey 0x002aff40: the buffer on the stack, the name +0 in ecx, the value +4 in
-// eax), a static buffer at 0x0093f818 emptied first and returned
-uint32_t Cvar_InfoString(uint32_t bit) {
-    constexpr uint32_t kInfo = 0x0093F818;
-    title_global<uint8_t>(kInfo) = 0;
-    for (uint32_t var = title_global<uint32_t>(0x0093FCEC); var; var = at<uint32_t>(var, 0x24)) {
-        if (at<uint32_t>(var, 0x10) & bit)
-            CallRegs(0x002AFF40, {{&X86Context::eax, at<uint32_t>(var, 4)}, {&X86Context::ecx, at<uint32_t>(var, 0)}},
-                     {kInfo});
-    }
-    return kInfo;
-}
-
-// Cvar_InfoString_Big: the same into the big info string at 0x0093fd78 (Info_SetValueForKey_Big 0x002afdb0: the
-// name in eax, the buffer and the value on the stack)
-uint32_t Cvar_InfoString_Big(uint32_t bit) {
-    constexpr uint32_t kInfo = 0x0093FD78;
-    title_global<uint8_t>(kInfo) = 0;
-    for (uint32_t var = title_global<uint32_t>(0x0093FCEC); var; var = at<uint32_t>(var, 0x24)) {
-        if (at<uint32_t>(var, 0x10) & bit) CallEax(0x002AFDB0, at<uint32_t>(var, 0), {kInfo, at<uint32_t>(var, 4)});
-    }
-    return kInfo;
-}
-
 
 // Com_ModifyMsec: a frame's msec made from the real one: com_fixedtime's value (0x0093fcc0) when set, else scaled by
 // com_timescale's (0x0093fce4, a float at +0x1c; unchanged at 0.0) and truncated; at least 1 while the scale is not
@@ -6182,37 +6098,6 @@ void Cvar_SetValue(X86Context& c, uint32_t name, float value) {
     CallScratch(0x0029C030, {}, {name, buf.addr(), 1});
 }
 
-// Info_RemoveKey and Info_RemoveKey_Big: the key and its value taken out of an info string ("\key\value..."; the rest
-// moved down over them): an error (Com_Error, the format err) for a string of 1024 or more characters; nothing for a
-// key holding a backslash, or a key not found. The keys are compared as the game's inline strcmp does
-void Info_RemoveKey(uint32_t s, uint32_t key, uint32_t err) {
-    if (StrLen(s) >= 0x400) CallScratch(0x002938F0, {}, {1, err});
-    if (CallScratch(0x001EF5E0, {}, {key, 0x5C}) != 0) return;
-    std::string pkey;
-    for (;;) {
-        const uint32_t start = s;
-        if (at<uint8_t>(s, 0) == '\\') s++;
-        pkey.clear();
-        for (uint8_t ch = at<uint8_t>(s, 0); ch != '\\'; ch = at<uint8_t>(++s, 0)) {
-            if (ch == 0) return;
-            pkey += char(ch);
-        }
-        s++;
-        while (at<uint8_t>(s, 0) != '\\' && at<uint8_t>(s, 0) != 0) s++;
-        uint32_t i = 0;
-        while (at<uint8_t>(key, i) == uint8_t(pkey.c_str()[i]) && at<uint8_t>(key, i) != 0) i++;
-        if (at<uint8_t>(key, i) == uint8_t(pkey.c_str()[i])) {
-            uint8_t ch;
-            uint32_t d = start;
-            do {
-                ch = at<uint8_t>(s++, 0);
-                at<uint8_t>(d++, 0) = ch;
-            } while (ch != 0);
-            return;
-        }
-        if (at<uint8_t>(s, 0) == 0) return;
-    }
-}
 namespace {
 
 constexpr uint32_t kCmdFunctions = 0x00929B04;      // cmd_functions: the commands' list (next +0, name +4, function +8)
@@ -6230,45 +6115,6 @@ uint32_t StrCmp(uint32_t a, uint32_t b) {
         if (x != y) return x < y ? 0xFFFFFFFFu : 1u;
         if (x == 0) return 0;
     }
-}
-
-// a copy of a string in memory from the zone heaps (cleared first), CopyString_qcommon's code as the game inlines it
-uint32_t CopyString_qcommon(uint32_t s) {
-    const uint32_t size = StrLen(s) + 1;
-    const uint32_t copy = CallScratch(kZMalloc, {}, {size});
-    Com_Memset(copy, 0, size);
-    for (uint32_t i = 0;; i++) {
-        const uint8_t b = at<uint8_t>(s, i);
-        at<uint8_t>(copy, i) = b;
-        if (b == 0) break;
-    }
-    t_ctx->ecx = copy - s;
-    return copy;
-}
-
-// a command record added at the head of a list (12 bytes, cleared) with a copy of its name and its function; unless
-// a command of that name is in the list already (0 back then, else the function)
-uint32_t Cmd_AddToList(uint32_t list, uint32_t name, uint32_t function) {
-    for (uint32_t cmd = title_global<uint32_t>(list); cmd != 0; cmd = at<uint32_t>(cmd, 0)) {
-        if (StrCmp(name, at<uint32_t>(cmd, 4)) == 0) return 0;
-    }
-    const uint32_t cmd = CallScratch(kZMalloc, {}, {12});
-    Com_Memset(cmd, 0, 12);
-    const uint32_t copy = CopyString_qcommon(name);
-    at<uint32_t>(cmd, 4) = copy;
-    at<uint32_t>(cmd, 8) = function;
-    at<uint32_t>(cmd, 0) = title_global<uint32_t>(list);
-    title_global<uint32_t>(list) = cmd;
-    return function;
-}
-
-// Cmd_AddCommand: a console command added to cmd_functions
-uint32_t Cmd_AddCommand(uint32_t name, uint32_t function) { return Cmd_AddToList(kCmdFunctions, name, function); }
-
-// Cmd_AddServerCommand: a server command: a console command of that name (which forwards it) and the server's own
-uint32_t Cmd_AddServerCommand(uint32_t name, uint32_t function) {
-    Cmd_AddCommand(name, kServerCmdStub);
-    return Cmd_AddToList(kServerCommands, name, function);
 }
 
 // Cmd_RemoveCommand: the console command of a name taken out of cmd_functions and freed with its name
@@ -6330,18 +6176,6 @@ uint32_t FS_AddFileToList(uint32_t name, uint32_t list, uint32_t count, uint32_t
 }
 }  // namespace
 
-// the name and the function on the stack
-DECOMP_FUNC(002BA5C0) {
-    ctx.eax = decomp::Cmd_AddCommand(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the name and the function on the stack
-DECOMP_FUNC(002BA680) {
-    ctx.eax = decomp::Cmd_AddServerCommand(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the name on the stack
 DECOMP_FUNC(002B1DC0) {
     ctx.eax = decomp::Cmd_RemoveCommand(decomp::Arg(ctx, 0), ctx.eax);
@@ -6375,12 +6209,6 @@ DECOMP_FUNC(000441C0) {
 // s1 in ecx, s2 in eax
 DECOMP_FUNC(002B00F0) {
     ctx.eax = uint32_t(decomp::Q_stricmp(ctx.ecx, ctx.eax));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the string in edi
-DECOMP_FUNC(002A9540) {
-    ctx.eax = decomp::Q_strlwr(ctx.edi);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -6430,12 +6258,6 @@ DECOMP_FUNC(002B0050) {
 // size in eax, dest in edx, src on the stack
 DECOMP_FUNC(002B00A0) {
     decomp::Q_strcat(ctx.edx, int32_t(ctx.eax), decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// path in eax, maxSize and extension on the stack
-DECOMP_FUNC(002A98B0) {
-    decomp::COM_DefaultExtension(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -6494,12 +6316,6 @@ DECOMP_FUNC(00297D10) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the name on the stack
-DECOMP_FUNC(00299710) {
-    ctx.eax = decomp::Cvar_FindVar(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the text in eax
 DECOMP_FUNC(002AAB40) {
     ctx.eax = decomp::Cbuf_InsertText(ctx.eax);
@@ -6531,18 +6347,6 @@ DECOMP_FUNC(002AA4F0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the flag in edi
-DECOMP_FUNC(00299630) {
-    ctx.eax = decomp::Cvar_InfoString(ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
-// the flag in edi
-DECOMP_FUNC(002995F0) {
-    ctx.eax = decomp::Cvar_InfoString_Big(ctx.edi);
-    decomp::ReturnCdecl(ctx);
-}
-
 // the msec in ecx
 DECOMP_FUNC(002937A0) {
     ctx.eax = decomp::Com_ModifyMsec(int32_t(ctx.ecx));
@@ -6552,16 +6356,6 @@ DECOMP_FUNC(002937A0) {
 // the name on the stack
 DECOMP_FUNC(002A9CF0) {
     ctx.eax = decomp::Com_BeginParseSession(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
-// Com_sprintf: vsnprintf (0x001efce2) of the format on the stack and the arguments after it into the buffer in edi of
-// the size in esi, then the buffer's last byte made 0; returns what vsnprintf returns, ecx and edx as it leaves them.
-// The call goes at the game's own esp: vsnprintf gets the address of the arguments in this function's frame
-DECOMP_FUNC(002A9460) {
-    const uint32_t r = decomp::CallScratch(0x001EFCE2, {}, {ctx.edi, ctx.esi, decomp::Arg(ctx, 0), ctx.esp + 8});
-    decomp::at<uint8_t>(ctx.edi + ctx.esi, uint32_t(-1)) = 0;
-    ctx.eax = r;
     decomp::ReturnCdecl(ctx);
 }
 
@@ -6613,18 +6407,6 @@ DECOMP_FUNC(0029FE40) {
 // Cvar_SetValue: the name and the value on the stack
 DECOMP_FUNC(0029FDD0) {
     decomp::Cvar_SetValue(ctx, decomp::Arg(ctx, 0), decomp::ArgF(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// Info_RemoveKey: the string in eax, the key in ebx
-DECOMP_FUNC(002A9240) {
-    decomp::Info_RemoveKey(ctx.eax, ctx.ebx, 0x008337E0);
-    decomp::ReturnCdecl(ctx);
-}
-
-// Info_RemoveKey_Big: the string in ecx, the key in ebx
-DECOMP_FUNC(002A9140) {
-    decomp::Info_RemoveKey(ctx.ecx, ctx.ebx, 0x008337B4);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -6867,15 +6649,6 @@ namespace {
 constexpr uint32_t kCmdAddCommand = 0x002BA5C0;  // Cmd_AddCommand(name, function)
 }  // namespace
 
-// Cmd_Init: the command system's own commands (cmdlist, exec, vstr, echo, wait)
-void Cmd_Init() {
-    CallScratch(kCmdAddCommand, {}, {0x00833CA8, 0x002AA870});
-    CallScratch(kCmdAddCommand, {}, {0x00833CA0, 0x002CAE20});
-    CallScratch(kCmdAddCommand, {}, {0x00833C98, 0x002C0D30});
-    CallScratch(kCmdAddCommand, {}, {0x00833C90, 0x002AAAD0});
-    CallScratch(kCmdAddCommand, {}, {0x00833C88, 0x002AAC40});
-}
-
 // Cvar_Init: the cvar commands (toggle, set, sets, seta, reset, cvarlist, cvar_restart)
 void Cvar_Init() {
     CallScratch(kCmdAddCommand, {}, {0x00837A64, 0x0029E4D0});
@@ -6925,11 +6698,6 @@ DECOMP_FUNC(0029E930) {
 
 DECOMP_FUNC(002C0D30) {
     decomp::Cmd_Vstr_f();
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(002D1460) {
-    decomp::Cmd_Init();
     decomp::ReturnCdecl(ctx);
 }
 

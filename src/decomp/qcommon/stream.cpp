@@ -1783,15 +1783,6 @@ DECOMP_FUNC(002CABA0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// Stream_LoadCg: (name, data, size, zone): the world's collision tree loaded for the zone
-DECOMP_FUNC(002D0D40) {
-    decomp::CallAt_qcommon_glue(ctx.esp - 8, decomp::kLoadWorldTree,
-                   {{&X86Context::eax, Arg(ctx, 3)}, {&X86Context::ebx, decomp::title_global<uint32_t>(decomp::kWorldTreeManager)},
-                    {&X86Context::edi, Arg(ctx, 1)}},
-                   {Arg(ctx, 3)});
-    decomp::ReturnCdecl(ctx);
-}
-
 // StreamMem_Free: the stream memory in eax
 DECOMP_FUNC(0028EF40) {
     decomp::StreamMem_Free(ctx.esp, ctx.eax);
@@ -3007,33 +2998,6 @@ void StreamMem_GetBlock(X86Context& c, uint32_t mem, uint32_t out, uint32_t n_sl
     c.eax = out;
 }
 
-// Stream_GetLoadHandler: the loader of a stream file type: the type's name (eax) hashed into a key on the frame
-// (0x11060, ecx the key), whose hash picks the loader by the game's compare tree; 0 for none. ecx and edx as the
-// hash leaves them
-uint32_t Stream_GetLoadHandler(X86Context& c, uint32_t name, uint32_t entry) {
-    static const uint32_t kLoaders[][2] = {
-        {0x00000D42, 0x0028EE50}, {0x00000CE2, 0x0028EE20}, {0x00000C07, 0x002D0D40}, {0x00018665, 0x002911C0},
-        {0x000186F2, 0x0023A1B0}, {0x000194E6, 0x0028FC60}, {0x000195E9, 0x0028E030}, {0x00019C07, 0x002CABA0},
-        {0x00019CF3, 0x00290E50}, {0x00019DE7, 0x00299250}, {0x0001A8AC, 0x00290E10}, {0x0001C00E, 0x002EE680},
-        {0x0001C267, 0x002B7010}, {0x0001C2E2, 0x0028EE00}, {0x0001E422, 0x00291920}, {0x0001EDC2, 0x00290730},
-        {0x00312AE2, 0x0028D120}, {0x00315E22, 0x002AEB70}, {0x0037CEE8, 0x002906F0}, {0x003CCEE8, 0x00290DF0},
-        {0x003DBA62, 0x00291300}, {0x06172A73, 0x0028EE80}, {0x0673C1D0, 0x00290E30}, {0x06F24544, 0x0028D0E0},
-        {0x07098805, 0x0028BEA0}, {0x073134CC, 0x003393F0}, {0xC05242F2, 0x00298570}, {0xF61019EC, 0x00290920},
-        {0xF611354D, 0x00290760}, {0xF6171A08, 0x00290920}, {0xF61820CC, 0x002907F0},
-    };
-    const uint32_t key = entry - 0x20;
-    uint32_t hash;
-    {
-        const uint32_t esp = c.esp;
-        c.esp = entry - 0x20;
-        hash = at<uint32_t>(CallScratch(0x00011060, {{&X86Context::ecx, key}}, {name}), 0);
-        c.esp = esp;
-    }
-    for (const auto& l : kLoaders)
-        if (l[0] == hash) return l[1];
-    return 0;
-}
-
 // StreamMem_MoveSlots: slots moved from one stream memory's bit sets (edx: +0, +8) to another's (dst; its slot count
 // +0x10): with n -1 all of them, else only the n-th counted; first the slots set in both sets (both bits moved), and
 // when none of those was the one, the slots set in only one (that bit moved). The flag of a move, then each slot's
@@ -3111,12 +3075,6 @@ DECOMP_FUNC(0028D150) {
 DECOMP_FUNC(0028D390) {
     decomp::StreamMem_GetBlock(ctx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), ctx.esp + 12, ctx.edi);
     ctx.esp += 4 + 12;
-}
-
-// the type's name in eax; the loader in eax
-DECOMP_FUNC(00292420) {
-    ctx.eax = decomp::Stream_GetLoadHandler(ctx, ctx.eax, ctx.esp);
-    decomp::ReturnCdecl(ctx);
 }
 
 // the source in edx; the destination and n on the stack, removed by the function
@@ -3220,76 +3178,6 @@ void Stream_SetZoneDistancesFromMask(uint32_t set, uint32_t entry) {
                     {at<uint32_t>(zone, 0x24), Bits(d), 0});
         ctx.ecx = Bits(d);
         ctx.eax = at<uint32_t>(set, 0x10);
-    }
-}
-
-// Stream_SetViewPosition: the view's cell (-1: nothing done) and position (copied to +0x1b0) given to the pak: each
-// zone graph node from the first (+0x1cc, linked by +0x3c) gets its visible cell (+0x44) from its cell list (+0x20,
-// count +0x1c; 0x00024da0 with the position in ebx) and each of its portals (+0x38, count +0x34) its open flag
-// (0x00024df0); when anything changed (or the graph changed: +0x1c8 against +0x1d0, or force) the zone distances are
-// worked out again (Stream_UpdateZoneDistances 0x0028fdb0). The game keeps its changed flag in the low byte of the
-// pak argument's slot, as here. eax, ecx and edx as the game leaves them
-void Stream_SetViewPosition(uint32_t pak, uint32_t cell, uint32_t pos, uint32_t entry) {
-    X86Context& c = *t_ctx;
-    c.ecx = cell;
-    if (cell == 0xFFFFFFFFu) return;
-    for (uint32_t i = 0; i < 16; i += 4) at<uint32_t>(pak + 0x1B0, i) = at<uint32_t>(pos, i);
-    c.edx = at<uint32_t>(pos, 0xC);
-    c.eax = at<uint32_t>(pak, 0x1D0);
-    const uint32_t dirty = entry + 4;  // the low byte of the pak argument's slot
-    at<uint8_t>(dirty, 0) = at<uint32_t>(pak, 0x1C8) != c.eax ? 1 : 0;
-    uint32_t idx = at<uint32_t>(pak, 0x1CC);
-    at<uint32_t>(pak, 0x1C4) = cell;
-    at<uint32_t>(pak, 0x1C8) = c.eax;
-    at<uint32_t>(entry, uint32_t(-8)) = idx;
-    {
-        GameEsp esp(entry - 0x18);
-        while (idx != 0xFFFFFFFFu) {
-            const uint32_t node = at<uint32_t>(pak + idx * 4, 4);
-            const uint32_t old = at<uint32_t>(node, 0x44);
-            at<uint32_t>(entry, uint32_t(-4)) = old;
-            c.eax = cell < at<uint32_t>(node, 0x1C) ? cell : 0;
-            c.ecx = at<uint32_t>(node, 0x20);
-            c.edx = at<uint32_t>(c.ecx + c.eax * 4, 0);
-            at<uint32_t>(node, 0x44) = CallScratch(0x00024DA0,
-                                                   {{&X86Context::ebx, pos}, {&X86Context::esi, node},
-                                                    {&X86Context::edi, idx}},
-                                                   {c.edx});
-            c.eax = at<uint32_t>(node, 0x34);
-            if (c.eax) {
-                uint32_t n = 0;
-                do {
-                    c.eax = n < at<uint32_t>(node, 0x34) ? n : 0;
-                    c.ecx = at<uint32_t>(node, 0x38);
-                    c.edx = pos;
-                    const uint32_t item = at<uint32_t>(c.ecx + c.eax * 4, 0);
-                    const uint8_t open = uint8_t(CallScratch(0x00024DF0,
-                                                             {{&X86Context::ebx, n}, {&X86Context::esi, node},
-                                                              {&X86Context::edi, item}},
-                                                             {pos}));
-                    const uint8_t was = at<uint32_t>(item, 0) != 0 ? 1 : 0;
-                    c.ecx = (c.ecx & ~0xFFu) | was;
-                    c.edx = open;
-                    at<uint32_t>(item, 0) = open;
-                    if (open != was) at<uint8_t>(dirty, 0) = 1;
-                    c.eax = at<uint32_t>(node, 0x34);
-                    n++;
-                } while (n < at<uint32_t>(node, 0x34));
-            }
-            c.eax = old;
-            if (old != at<uint32_t>(node, 0x44)) at<uint8_t>(dirty, 0) = 1;
-            c.ecx = at<uint32_t>(pak + idx * 4, 4);
-            c.eax = at<uint32_t>(c.ecx, 0x3C);
-            at<uint32_t>(entry, uint32_t(-8)) = c.eax;
-            idx = c.eax;
-            cell = at<uint32_t>(entry, 8);
-        }
-    }
-    c.eax = (c.eax & ~0xFFu) | at<uint8_t>(dirty, 0);
-    if (!(c.eax & 0xFF)) c.eax = (c.eax & ~0xFFu) | at<uint8_t>(entry, 0x10);
-    if (c.eax & 0xFF) {
-        GameEsp esp(entry - 0xC);
-        CallScratch(0x0028FDB0, {}, {pak});
     }
 }
 
@@ -3433,12 +3321,6 @@ DECOMP_FUNC(00290620) {
     ctx.esp += 4 + 0x14;
 }
 
-// the pak, the cell, the position and the force flag (a byte) on the stack, removed on return
-DECOMP_FUNC(002914F0) {
-    decomp::Stream_SetViewPosition(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), ctx.esp);
-    ctx.esp += 4 + 0x10;
-}
-
 // the manager in eax, the list on the stack (removed by the function)
 DECOMP_FUNC(0028FF70) {
     decomp::MemContext_ListActive(ctx.eax, decomp::Arg(ctx, 0), ctx.esp);
@@ -3541,17 +3423,6 @@ void Stream_LoadXmb(uint32_t data, uint32_t slot) {
     at<uint32_t>(manager, 4 + slot * 4) = data;
 }
 
-// Stream_LoadXmpb: a skinned model's table (+0x18) relocated, its skeletons resolved (Stream_ResolveXmpbSkeletons),
-// the model put in its manager's slot
-void Stream_LoadXmpb(uint32_t data, uint32_t slot) {
-    const uint32_t manager = title_global<uint32_t>(0x0095F6B0);
-    const uint32_t table = Reloc(data, 0x18);
-    CallScratch(kRelocateTable, {{&X86Context::ecx, table}, {&X86Context::ebx, table}, {&X86Context::esi, data},
-                                 {&X86Context::edi, manager}}, {data});
-    CallScratch(0x00241D00, {{&X86Context::ebx, slot}, {&X86Context::esi, data}, {&X86Context::edi, manager}},
-                {data, slot});
-    at<uint32_t>(manager, 4 + slot * 4) = data;
-}
 }  // namespace
 
 // the loaders' arguments on the stack: the zone, the file's data, its size and its slot
@@ -3606,35 +3477,10 @@ DECOMP_FUNC(00290730) {
     decomp::ReturnCdecl(ctx);
 }
 
-// Stream_LoadZpth: the zone's path file handed to the level (0x2c6030: the file in eax, the size in ebx)
-DECOMP_FUNC(00290DF0) {
-    using decomp::Arg;
-    decomp::CallScratch(0x002C6030, {{&X86Context::eax, Arg(ctx, 0)}, {&X86Context::ebx, Arg(ctx, 1)}},
-                        {decomp::title_global<uint32_t>(0x0095F4F4)});
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00291300) {
-    decomp::Stream_LoadXmpb(decomp::Arg(ctx, 1), decomp::Arg(ctx, 3));
-    decomp::ReturnCdecl(ctx);
-}
-
-// Stream_LoadZbb: the zone's bounding boxes parsed (Stream_ParseZbb, removing its arguments)
-DECOMP_FUNC(00291920) {
-    using decomp::Arg;
-    ctx.eax = decomp::CallScratch(0x00291610, {{&X86Context::eax, Arg(ctx, 3)}, {&X86Context::ecx, Arg(ctx, 1)}, {&X86Context::edx, decomp::title_global<uint32_t>(0x0095F640)}}, {decomp::title_global<uint32_t>(0x0095F640), Arg(ctx, 1), Arg(ctx, 3)});
-    decomp::ReturnCdecl(ctx);
-}
-
 // Stream_LoadCfgstr and Stream_LoadDlg: config strings and dialogs, a pointer table at +0x18, put in their managers'
 // slots
 DECOMP_FUNC(00298570) {
     decomp::Stream_LoadTabled(0x0095F5D4, decomp::Arg(ctx, 1), decomp::Arg(ctx, 3));
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00299250) {
-    decomp::Stream_LoadTabled(0x0095F5AC, decomp::Arg(ctx, 1), decomp::Arg(ctx, 3));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -3970,31 +3816,6 @@ uint32_t Stream_RegisterFont(uint32_t manager, uint32_t data, uint32_t slot, uin
     return i;
 }
 
-// Stream_RelocateAnimTrees: an anim tree file (esi): its table (+8) relocated, the file kept at +4 of the given
-// record, and every tree's (12 bytes from +4: count +4, nodes +8) nodes (0x38 bytes) given clear +0x24 and +0x28
-void Stream_RelocateAnimTrees(uint32_t file, uint32_t rec) {
-    X86Context& ctx = *t_ctx;
-    const uint32_t table = at<uint32_t>(file, 8) + file;
-    at<uint32_t>(file, 8) = table;
-    CallScratch(kRelocateTable, {{&X86Context::ecx, table}, {&X86Context::edx, table}}, {file});
-    ctx.eax = rec;
-    at<uint32_t>(rec, 4) = file;
-    ctx.ecx = at<uint32_t>(file, 0);
-    for (uint32_t i = 0; i < ctx.ecx; i++) {
-        const uint32_t tree = at<uint32_t>(file, 4) + i * 12;
-        ctx.edx = tree;
-        ctx.eax = at<uint32_t>(tree, 4);
-        ctx.ecx = 0;
-        for (; ctx.ecx < ctx.eax; ctx.ecx++) {
-            const uint32_t node = ctx.ecx * 0x38 + at<uint32_t>(tree, 8);
-            at<uint32_t>(node, 0x28) = 0;
-            at<uint32_t>(node, 0x24) = 0;
-            ctx.eax = at<uint32_t>(tree, 4);
-        }
-        ctx.ecx = at<uint32_t>(file, 0);
-    }
-}
-
 // Stream_UnrelocateZone: a zone's records (count +0xc, 0x18 bytes from +8) turned back into offsets from the zone:
 // each record's entries (count the word +0xe, 0x14 bytes from +0x14; their second pointer kept 0 when 0) and its two
 // pointers +0x10 and +0x14, then the records' own pointer. eax and ecx the count of records
@@ -4236,12 +4057,6 @@ DECOMP_FUNC(0028FBE0) {
     ctx.esp += 16;
 }
 
-// the file in esi, the record on the stack (the function pops it)
-DECOMP_FUNC(002AEAB0) {
-    decomp::Stream_RelocateAnimTrees(ctx.esi, decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
-
 // the zone in esi
 DECOMP_FUNC(00024B90) {
     decomp::Stream_UnrelocateZone(ctx.esi);
@@ -4446,97 +4261,6 @@ uint32_t Stream_ReleaseTextures(uint32_t manager, uint32_t id) {
     return eax;
 }
 
-// Stream_ReleaseZoneResources(record): in the zone's memory context, its mesh files, fonts, textures, animations,
-// skeletons and effects released and its asset list dropped; the context left again (a tail call). eax, ecx and edx
-// as that leaves them
-void Stream_ReleaseZoneResources(uint32_t rec) {
-    const uint32_t context = title_global<uint32_t>(kMemContext), zone = at<uint32_t>(rec, 0x74);
-    CallS(kMemContextPush, {}, {{kEsi, context}, {kEdi, zone}});
-    // each release through the game's dispatch, with the registers the game sets (esi and edi still the context and
-    // the zone id)
-    auto release = [&](uint32_t fn, std::initializer_list<uint32_t> args, std::initializer_list<RegArg> regs) {
-        X86Context& c = *t_ctx;
-        const uint32_t esi = c.esi, edi = c.edi;
-        c.esi = context, c.edi = zone;
-        CallS(fn, args, regs);
-        c.esi = esi, c.edi = edi;
-    };
-    auto manager = [] { return title_global<uint32_t>(kZoneManager_stream_unload); };
-    auto id = [&] { return at<uint32_t>(rec, 0x74); };
-    release(kReleaseMeshFiles, {manager(), id()}, {{kEax, id()}, {kEcx, manager()}});
-    release(kReleaseFonts, {}, {{kEcx, id()}, {kEax, manager()}});
-    release(kReleaseTextures, {manager()}, {{kEdx, manager()}, {kEax, id()}});
-    release(kReleaseAnims, {manager(), id()}, {{kEax, id()}, {kEcx, manager()}});
-    release(kReleaseSkeletons, {manager()}, {{kEdx, manager()}, {kEax, id()}});
-    release(kReleaseEffects, {}, {{kEcx, id()}, {kEax, manager()}});
-    const uint32_t last = id(), m = manager();
-    at<uint32_t>(m, last * 4 + 0x5C) = 0;
-    CallS(kMemContextPop, {}, {{kEax, last}, {kEcx, m}, {kEdx, title_global<uint32_t>(kMemContext)}, {kEbx, rec}});
-}
-
-// Stream_UnloadNotifyManagers(record): in the zone's memory context, each unload listener told (its second virtual,
-// with the zone id), the zone's scripts and code notes freed, the context left again. Returns what the pop leaves
-uint32_t Stream_UnloadNotifyManagers(uint32_t rec) {
-    CallS(kMemContextPush, {}, {{kEsi, title_global<uint32_t>(kMemContext)}, {kEdi, at<uint32_t>(rec, 0x74)}});
-    const uint32_t id = at<uint32_t>(rec, 0x74);
-    const uint32_t end = kUnloadListeners + 4 + title_global<uint32_t>(kUnloadListeners) * 4;
-    for (uint32_t p = kUnloadListeners + 4; p != end; p += 4) {
-        const uint32_t listener = title_global<uint32_t>(p);
-        CallS(at<uint32_t>(at<uint32_t>(listener, 0), 4), {id}, {{kEcx, listener}});
-    }
-    CallS(kZoneScriptsFree, {at<uint32_t>(rec, 0x74)});
-    const uint32_t id2 = at<uint32_t>(rec, 0x74);
-    CallS(kCodNoteFreeForZone, {}, {{kEbx, id2}});
-    return CallS(kMemContextPop, {}, {{kEdx, title_global<uint32_t>(kMemContext)}, {kEbx, id2}});
-}
-
-// Stream_BeginZoneUnload(system, index): the zone at that index of the system (+0x38 its records) becomes the one
-// unloading (+0x20 the index, +0x10 set, +0x354 its zone info, looked up once and kept), a kind 6 zone taken off the
-// system's count (+0x578); its read cancelled if one is running, unload step 4 and request state 2 set, its cell
-// meshes released. Returns what that leaves in eax
-uint32_t Stream_BeginZoneUnload(uint32_t system, uint32_t index) {
-    at<uint32_t>(system, 0x20) = index;
-    at<uint32_t>(system, 0x10) = 1;
-    const uint32_t rec = at<uint32_t>(system, index * 4 + 0x38);
-    if (at<uint32_t>(rec, 0x78) == 0)
-        at<uint32_t>(rec, 0x78) = CallS(kZoneInfo, {at<uint32_t>(rec, 0x74)},
-                                        {{kEax, at<uint32_t>(rec, 0x74)}, {kEcx, title_global<uint32_t>(kMemContext)}});
-    at<uint32_t>(system, 0x354) = at<uint32_t>(rec, 0x78);
-    if (at<uint32_t>(rec, 0x48) == 6) at<uint32_t>(system, 0x578) -= 1;
-    if (at<uint32_t>(rec, 0xDC) == 1) CallS(kRequestCancel, {rec});
-    const uint32_t id = at<uint32_t>(rec, 0x74), cells = title_global<uint32_t>(kCellSystem);
-    at<uint32_t>(rec, 0xE0) = 4;
-    at<uint32_t>(rec, 0xDC) = 2;
-    return CallS(kReleaseCellMeshes, {cells, id}, {{kEcx, id}, {kEdx, cells}});
-}
-
-// Stream_UpdateUnload(record): the zone's next unload step: 4 the managers told (then 5), 5 its resources released
-// (then 6), 6 its memory freed and its zone info released. eax as the step leaves it (another step: the step less 6)
-uint32_t Stream_UpdateUnload(uint32_t rec) {
-    switch (at<uint32_t>(rec, 0xE0)) {
-    case 4: {
-        const uint32_t r = CallS(kNotifyManagers, {rec});
-        at<uint32_t>(rec, 0xE0) = 5;
-        return r;
-    }
-    case 5: {
-        const uint32_t r = CallS(kReleaseZoneResources, {}, {{kEbx, rec}});
-        at<uint32_t>(rec, 0xE0) = 6;
-        return r;
-    }
-    case 6:
-        CallS(kFreeZoneMemory, {rec}, {{kEbx, rec}});
-        if (at<uint32_t>(rec, 0x78) == 0)
-            at<uint32_t>(rec, 0x78) = CallS(kZoneInfo, {at<uint32_t>(rec, 0x74)},
-                                            {{kEax, at<uint32_t>(rec, 0x74)}, {kEcx, title_global<uint32_t>(kMemContext)}});
-        {
-            const uint32_t handle = at<uint32_t>(at<uint32_t>(rec, 0x78), 4);
-            return CallS(kZoneInfoRelease, {handle}, {{kEcx, at<uint32_t>(rec, 0x78)}, {kEdx, handle}});
-        }
-    default:
-        return at<uint32_t>(rec, 0xE0) - 6;
-    }
-}
 }  // namespace
 
 // Stream_ReleaseFonts: the manager in eax, the zone id in ecx
@@ -4567,30 +4291,6 @@ DECOMP_FUNC(0028CE60) {
 DECOMP_FUNC(0028CF40) {
     ctx.eax = decomp::Stream_ReleaseTextures(decomp::Arg(ctx, 0), ctx.eax);
     ctx.esp += 8;
-}
-
-// Stream_ReleaseZoneResources: the zone record in ebx
-DECOMP_FUNC(00290E70) {
-    decomp::Stream_ReleaseZoneResources(ctx.ebx);
-    decomp::ReturnCdecl(ctx);
-}
-
-// Stream_UnloadNotifyManagers(record): stdcall; eax what the context pop leaves
-DECOMP_FUNC(00290F00) {
-    ctx.eax = decomp::Stream_UnloadNotifyManagers(decomp::Arg(ctx, 0));
-    ctx.esp += 8;
-}
-
-// Stream_BeginZoneUnload: the system in edi, the zone's index in eax
-DECOMP_FUNC(00291280) {
-    ctx.eax = decomp::Stream_BeginZoneUnload(ctx.edi, ctx.eax);
-    decomp::ReturnCdecl(ctx);
-}
-
-// Stream_UpdateUnload: the zone record in eax
-DECOMP_FUNC(00290F70) {
-    ctx.eax = decomp::Stream_UpdateUnload(ctx.eax);
-    decomp::ReturnCdecl(ctx);
 }
 
 // ---- from stream_zonemaps.cpp ----

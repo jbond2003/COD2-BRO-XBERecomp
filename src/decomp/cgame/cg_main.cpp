@@ -168,18 +168,6 @@ void CG_ExecuteNewServerCommands(int32_t latest) {
     }
 }
 
-// an item's models (cg_items 0x949a98, 8 bytes each: registered, world model) registered once; a weapon's (type +0x24
-// 1) weapon too
-void CG_RegisterItemVisuals(int32_t item_num) {
-    const uint32_t info = 0x00949A98 + uint32_t(item_num) * 8;
-    if (at<uint8_t>(info, 0) != 0) return;
-    const uint32_t item = uint32_t(item_num) * 0x34 + 0x0096BD10;  // bg_itemlist
-    at<uint32_t>(info, 0) = 0;
-    at<uint32_t>(info, 4) = CallReg(&X86Context::edx, at<uint32_t>(item, 0x14), 0x0023EC30, {});  // R_RegisterModel
-    if (at<uint32_t>(item, 0x24) == 1) Call(0x002832B0, {at<uint32_t>(item, 0x28)});              // CG_RegisterWeapon
-    at<uint8_t>(info, 0) = 1;
-}
-
 // an effect transform: the quaternion and origin blocks (16 bytes each) and the scale
 uint32_t FxTransform_Init(uint32_t out, uint32_t quat, uint32_t origin, uint32_t scale) {
     for (uint32_t i = 0; i < 4; i++) at<uint32_t>(out, i * 4) = at<uint32_t>(quat, i * 4);
@@ -343,88 +331,6 @@ void CG_ProcessSnapshots() {
     }
 }
 
-// Q3's CG_ClipMoveToEntities: the trace tr clipped against every solid entity but skip: brush models (0xffffff) by
-// their clip model at their lerped origin and angles, the others as boxes made from their packed size (+0xac:
-// half-width, depth + 1, height + 32) that collide with the mask by type (1 0x2000000, 11 0x4000, 13 0x4000000, others
-// 1; flag 0x10 a capsule); a nearer or all-solid hit takes the entity's trace (with its number at +0x30), a start
-// inside one marks +0x3d; it stops once tr is all solid. The local trace and boxes live in the game's own frame, since
-// the box trace leaves some of the local trace as it was.
-void CG_ClipMoveToEntities(uint32_t start, uint32_t mins, uint32_t maxs, uint32_t end, int32_t skip, uint32_t mask,
-                           uint32_t capsule, uint32_t tr) {
-    const X86Context& c = *t_ctx;
-    const AlignedFrame f(0x94, {c.ebx, c.esi, c.edi});
-    const uint32_t local = f.at(0x60), origin = f.at(0x20), angles = f.at(0x30), box_mins = f.at(0x40),
-                   box_maxs = f.at(0x50);
-    kernel::W32(f.at(0x90), 0);
-    kernel::W32(f.at(0x94), 0);
-    kernel::W32(f.at(0x18), 0);
-    if (title_global<int32_t>(0x0094AF98) <= 0) return;
-    int32_t i = 0;
-    for (;;) {
-        const uint32_t cent = SolidEntityCent(uint32_t(i));
-        uint32_t model = 0;
-        bool clip = cent != 0 && at<int32_t>(cent, 0x224) != skip;
-        if (clip && at<uint32_t>(cent, 0xAC) == 0x00FFFFFF) {
-            model = at<uint32_t>(cent, 0xDC);
-            const uint32_t time = title_global<uint32_t>(0x00972544);  // cg.physicsTime
-            CallRegsFrom(0x002869EC, kEvaluateTrajectory,
-                         {{&X86Context::eax, time}, {&X86Context::edi, cent + 0x38}, {&X86Context::ecx, angles},
-                          {&X86Context::esi, model}, {&X86Context::ebx, cent}, {&X86Context::edx, uint32_t(i)}},
-                         {});
-            CallRegsFrom(0x002869FD, kEvaluateTrajectory,
-                         {{&X86Context::eax, title_global<uint32_t>(0x00972544)}, {&X86Context::edi, cent + 0x14},
-                          {&X86Context::ecx, origin}, {&X86Context::esi, model}, {&X86Context::ebx, cent},
-                          {&X86Context::edx, uint32_t(i)}},
-                         {});
-        } else if (clip) {
-            const uint32_t packed = at<uint32_t>(cent, 0xAC);
-            const float half = float(int32_t(packed & 0xFF));
-            const float neg_half = 0.0f - half;
-            kernel::W32(f.at(0x1C), packed);
-            at<float>(box_mins, 4) = neg_half;
-            at<float>(box_mins, 0) = neg_half;
-            at<float>(box_maxs, 4) = half;
-            at<float>(box_maxs, 0) = half;
-            const float depth = float(int32_t(((packed >> 8) & 0xFF) - 1));
-            at<float>(box_mins, 8) = 0.0f - depth;
-            at<float>(box_maxs, 8) = float(int32_t(((packed >> 16) & 0xFF) - 0x20));
-            const uint32_t type = at<uint8_t>(cent, 0);
-            const uint32_t contents = type == 1 ? 0x2000000 : type == 11 ? 0x4000 : type == 13 ? 0x4000000 : 1;
-            if (mask & contents) {
-                const uint32_t round = (at<uint8_t>(cent, 0x10) & 0x10) ? 1 : 0;
-                // CM_TempBoxModel(eax maxs, edx capsule; mins, contents)
-                model = CallRegsFrom(0x00286ABE, 0x002CCC50,
-                                     {{&X86Context::eax, box_maxs}, {&X86Context::edx, round},
-                                      {&X86Context::ebx, cent}, {&X86Context::edi, mask}},
-                                     {box_mins, contents});
-                for (uint32_t k = 0; k < 3; k++) at<uint32_t>(origin, k * 4) = at<uint32_t>(cent, 0x60 + k * 4);
-                for (uint32_t k = 0; k < 3; k++) at<float>(angles, k * 4) = 0.0f;
-            } else {
-                clip = false;
-            }
-        }
-        if (clip) {
-            at<float>(local, 0x20) = g(0x0083EB20);  // 1
-            // CM_TransformedBoxTrace(eax origin, ecx maxs; trace, start, end, mins, model, mask, angles, capsule)
-            CallRegsFrom(0x00286B50, 0x002E70C0,
-                         {{&X86Context::eax, origin}, {&X86Context::ecx, maxs}, {&X86Context::ebx, cent},
-                          {&X86Context::esi, model}, {&X86Context::edi, mask}},
-                         {local, start, end, mins, model, mask, angles, capsule ? 1u : 0u});
-            if (at<uint8_t>(local, 0x3C) != 0 || at<float>(tr, 0x20) > at<float>(local, 0x20)) {
-                at<uint32_t>(local, 0x30) = at<uint32_t>(cent, 0x224);
-                for (uint32_t k = 0; k < 16; k++) at<uint32_t>(tr, k * 4) = at<uint32_t>(local, k * 4);
-            } else if (at<uint8_t>(local, 0x3D) != 0) {
-                at<uint8_t>(tr, 0x3D) = 1;
-            }
-            if (at<uint8_t>(tr, 0x3C) != 0) return;
-            i = kernel::R32(f.at(0x18));
-        }
-        i = i + 1;
-        kernel::W32(f.at(0x18), uint32_t(i));
-        if (i >= title_global<int32_t>(0x0094AF98)) return;
-    }
-}
-
 // the world trace from start to end with the box, its entity the player's when it hits (fraction not 1), then the
 // solid entities clipped in (capsule as given) into result; ebx and edi are what the game holds in them, ret and
 // ret2 the game's return addresses of its two calls
@@ -454,12 +360,6 @@ void TraceFrom(uint32_t result, uint32_t start, uint32_t mins, uint32_t maxs, ui
 void CG_Trace(uint32_t result, uint32_t start, uint32_t mins, uint32_t maxs, uint32_t end, uint32_t skip,
               uint32_t mask) {
     TraceFrom(result, start, mins, maxs, end, skip, mask, 1, end, mins, 0x00286C97, 0x00286CE0);
-}
-
-// CG_Trace with the entity boxes square (the mask and end come in registers)
-void CG_TracePoint(uint32_t mask, uint32_t end, uint32_t result, uint32_t start, uint32_t mins, uint32_t maxs,
-                   uint32_t skip) {
-    TraceFrom(result, start, mins, maxs, end, skip, mask, 0, maxs, end, 0x00286D37, 0x00286D7F);
 }
 
 // an item picked up (ecx): cg.itemPickup (0x972ecc) and its times (0x972ed0, blend 0x972ed4) at cg.time; for a weapon
@@ -683,11 +583,6 @@ DECOMP_FUNC(002884E0) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00285D50) {
-    decomp::CG_RegisterItemVisuals(int32_t(decomp::Arg(ctx, 0)));
-    decomp::ReturnCdecl(ctx);
-}
-
 // stdcall: out on the stack, the quaternion in edx, the origin in ecx, the scale on the stack; out back in eax
 DECOMP_FUNC(0001C360) {
     ctx.eax = decomp::FxTransform_Init(decomp::Arg(ctx, 0), ctx.edx, ctx.ecx, decomp::Arg(ctx, 1));
@@ -700,25 +595,10 @@ DECOMP_FUNC(0028B220) {
     decomp::ReturnCdecl(ctx);
 }
 
-// start, mins, maxs, end, skip, mask, capsule and the trace on the stack
-DECOMP_FUNC(00286950) {
-    decomp::CG_ClipMoveToEntities(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3),
-                                  int32_t(decomp::Arg(ctx, 4)), decomp::Arg(ctx, 5), decomp::Arg(ctx, 6),
-                                  decomp::Arg(ctx, 7));
-    decomp::ReturnCdecl(ctx);
-}
-
 // result, start, mins, maxs, end, skip and mask on the stack
 DECOMP_FUNC(00286C60) {
     decomp::CG_Trace(decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2), decomp::Arg(ctx, 3),
                      decomp::Arg(ctx, 4), decomp::Arg(ctx, 5), decomp::Arg(ctx, 6));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the mask in eax, the end in ecx; result, start, mins, maxs and skip on the stack
-DECOMP_FUNC(00286D00) {
-    decomp::CG_TracePoint(ctx.eax, ctx.ecx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1), decomp::Arg(ctx, 2),
-                          decomp::Arg(ctx, 3), decomp::Arg(ctx, 4));
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1468,41 +1348,6 @@ void CG_DrawHudElemClock(uint32_t elem, uint32_t layout) {
     Call(set_color, {0});
 }
 
-// one script HUD element on screen: its layout (CG_DrawHudElemText), then the label and the value text, its material
-// or its clock; an element at sort -777 ([0x0083ebb4]) also turns the loading icon while the game is not paused
-void CG_DrawHudElem(uint32_t elem) {
-    GuestArray<uint8_t, 0x2040> frame({});  // the layout (0x40 bytes), then the text buffer (0x2000)
-    const uint32_t layout = frame.addr(), buffer = frame.addr() + 0x40;
-    CG_DrawHudElemText(layout, elem, buffer, 0x2000);
-    const auto aligned_text = [&](uint32_t text) {  // CG_DrawHudElemAlignedText(eax layout, text, elem)
-        CallRegs(kAlignedText, {{&X86Context::eax, layout}, {&X86Context::esi, elem}, {&X86Context::ebx, elem}},
-                 {text, elem});
-    };
-    const uint32_t label = at<uint32_t>(layout, 0x10);
-    if (at<char>(label, 0)) {
-        aligned_text(label);
-        at<float>(layout, 0x00) = at<float>(layout, 0x00) + at<float>(layout, 0x14);
-    }
-    switch (at<int32_t>(elem, 0)) {
-    case 1:
-    case 2:
-    case 4:
-    case 5:
-    case 6:
-    case 7:
-        if (at<char>(at<uint32_t>(layout, 0x18), 0)) aligned_text(at<uint32_t>(layout, 0x18));
-        break;
-    case 3:  // CG_DrawHudElemMaterial(esi elem, ebx layout)
-        CallRegs(kDrawMaterial, {{&X86Context::esi, elem}, {&X86Context::ebx, layout}}, {});
-        break;
-    case 8:
-    case 9: CG_DrawHudElemClock(elem, layout); break;
-    default: break;
-    }
-    const uint32_t paused = Call(kCvarGet, {0x0082CA00, 0x0082E098, 0});  // "cl_paused", "0"
-    if (at<float>(elem, 0x6C) == g(0x0083EBB4) && !at<uint32_t>(paused, 0x20)) Call(kLoadingIcon, {0});
-}
-
 void CG_FillRect(uint32_t color, float x, float y, float w, float h);  // cgame.cpp
 
 // a bar filled to fraction (flags: 4 vertical, 1 filled from the far end, 2 centred; 0x10 a background in back_color,
@@ -1640,12 +1485,6 @@ DECOMP_FUNC(002796A0) {
 // the layout in eax, the element in ebx; the label buffer and its size on the stack
 DECOMP_FUNC(0027F460) {
     decomp::CG_DrawHudElemText(ctx.eax, ctx.ebx, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the element in ecx
-DECOMP_FUNC(002820F0) {
-    decomp::CG_DrawHudElem(ctx.ecx);
     decomp::ReturnCdecl(ctx);
 }
 
@@ -1840,35 +1679,6 @@ void CG_Fade_f() {
     if (Wrap(uint32_t(duration) + time) <= int32_t(time)) title_global<float>(0x009730BC) = target;
 }
 
-// the items named in config string 8 (a hex digit per four items, item 1 first) registered once each: the world model
-// (cg_items 0x949a98) and, for a weapon, the weapon. The string is copied to the game's local first.
-void CG_RegisterItems() {
-    const uint32_t entry = t_ctx->esp;
-    const uint32_t local = entry - 0x104;
-    for (uint32_t from = ConfigStringAt(kConfigStrings + 8 * 4), to = local;; from++, to++) {
-        const uint8_t c = at<uint8_t>(from, 0);
-        at<uint8_t>(to, 0) = c;
-        if (c == 0) break;
-    }
-    StackDepth frame_depth(0x110);  // local, ebx, esi, edi
-    for (uint32_t i = 1, item = 0x0096BD10 + 0x34; item + 0x24 < 0x0096D8D4; i++, item += 0x34) {
-        int32_t digit = int8_t(at<uint8_t>(local, i >> 2));
-        digit = digit <= 0x39 ? digit - 0x30 : digit - 0x57;
-        if (!(digit & (1 << (i & 3)))) continue;
-        const uint32_t info = 0x00949A98 + i * 8;
-        if (at<uint8_t>(info, 0) != 0) continue;
-        at<uint32_t>(info, 0) = 0;
-        at<uint32_t>(info, 4) = CallRegs(0x0023EC30,  // R_RegisterModel(edx name)
-                                         {{&X86Context::edx, at<uint32_t>(item, 0x14)}, {&X86Context::ebx, i},
-                                          {&X86Context::esi, item + 0x24}, {&X86Context::edi, info}},
-                                         {});
-        if (at<uint32_t>(item, 0x24) == 1)
-            CallRegs(0x002832B0, {{&X86Context::ebx, i}, {&X86Context::esi, item + 0x24}, {&X86Context::edi, info}},
-                     {at<uint32_t>(item, 0x28)});  // CG_RegisterWeapon
-        at<uint8_t>(info, 0) = 1;
-    }
-}
-
 // the hashes of the server commands' names (0x94c500, 21 of them)
 void CG_InitServerCommandHashes() {
     static constexpr uint32_t names[21] = {0x00838C58, 0x00838C50, 0x00838C4C, 0x008352E8, 0x00838C44, 0x008325C0,
@@ -2035,53 +1845,6 @@ void CG_CopySaveState() {
     for (uint32_t i = 0; i < 0x90; i += 4) at<uint32_t>(q, i) = title_global<uint32_t>(0x0097300C + i);
 }
 
-// a config string changed (index in eax): the parts of the client game that read it updated
-void CG_ConfigStringModified(int32_t index) {
-    const uint32_t entry = t_ctx->esp;
-    StackDepth frame(0x94);  // 0x90 of locals, esi
-    const uint32_t text = index >= 0 && index < 0x400 ? ConfigStringAt(kConfigStrings + uint32_t(index) * 4) : 0;
-    const uint32_t i = uint32_t(index);
-    const auto call = [&](uint32_t fn, uint32_t eax) { CallRegs(fn, {{&X86Context::eax, eax}, {&X86Context::esi, i}}, {}); };
-    if (index == 8) return call(0x00286290, text);  // CG_RegisterItems
-    if (index == 3) return call(0x0027AF30, text);  // CG_ParseInfoValueT
-    if (index == 0) return call(0x0027ADA0, text);  // CG_ParseServerinfo
-    if (index == 9) return call(0x0027AD70, text);  // CG_ParseConfigStringFloat9
-    if (index >= 0x20 && index < 0xA0) {
-        const uint32_t local = entry - 0x90;
-        const uint32_t r = CallRegs(0x00243FB0,
-                                    {{&X86Context::eax, text},
-                                     {&X86Context::ecx, at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x34)},
-                                     {&X86Context::edx, local}, {&X86Context::esi, i}},
-                                    {local, text, at<uint32_t>(title_global<uint32_t>(0x0095F638), 0x34), 7});
-        title_global<uint32_t>(0x009758C4 + i * 4) = at<uint32_t>(r, 0);
-        return;
-    }
-    if (index >= 0xE0 && index < 0x130) return;
-    if (index >= 0x230 && index < 0x232) {
-        if (at<uint8_t>(text, 0) == 0) return;
-        const uint32_t r = CallRegs(0x0027C8F0, {{&X86Context::eax, text}, {&X86Context::esi, i}}, {});
-        if (r == 0) return;
-        CallRegs(0x002770F0, {{&X86Context::eax, r}, {&X86Context::esi, 0x00975B44 + (i - 0x230) * 0x7C}}, {});
-        return;
-    }
-    if (index >= 0x10 && index < 0x20) return call(0x0027ADE0, i);
-    if (index >= 0x272 && index < 0x273) return;
-    if (index >= 0x2D3 && index < 0x3D3) return call(0x0027AD40, i);  // CG_PrecacheConfigStringAsset
-    if (index == 0xB) return call(0x0027ABB0, text);                  // CG_ParseConfigStringFloat11
-    if (index != 0xC) return;
-    // config string 12 copied to the local at entry-0x80 and read as four numbers (dropped)
-    const uint32_t buffer = entry - 0x80;
-    for (uint32_t from = ConfigStringAt(kConfigStrings + 12 * 4), to = buffer;; from++, to++) {
-        const uint8_t c = at<uint8_t>(from, 0);
-        at<uint8_t>(to, 0) = c;
-        if (c == 0) break;
-    }
-    CallRegs(0x001F07E1,
-             {{&X86Context::eax, entry - 0x88}, {&X86Context::ecx, entry - 0x8C}, {&X86Context::edx, buffer},
-              {&X86Context::esi, i}},
-             {buffer, 0x00838C64, entry - 0x8C, entry - 0x88, entry - 0x84, entry - 0x90});  // sscanf
-}
-
 // vmMain: the client game's entry from the engine, a command and up to six arguments
 int32_t CG_vmMain(const X86Context& caller) {
     uint32_t args[7];
@@ -2142,111 +1905,6 @@ int32_t CG_vmMain(const X86Context& caller) {
         Call(0x00277630, {0x00838DBC, cmd});  // CG_Error: "vmMain: unknown command %i"
         return -1;
     }
-}
-
-// a server command (its words in the command buffer): "cs" a config string changed, game and bold game messages,
-// "print", "snd_fade", "scr_fade", "cp", "object_update"/"object_complete", the dead and victory screens,
-// "clientLevelShot", "saveshot", "mu_play"/"mu_stop"; others but "ls" and the popups reported as unknown. Its result
-// is the eax of a function it jumps to in place of returning, else none
-std::optional<uint32_t> CG_ServerCommand() {
-    X86Context& ctx = *t_ctx;
-    const uint32_t entry = ctx.esp;
-    constexpr uint32_t kArgv = 0x002794B0, kAtoi = 0x001EEB81, kGameMessage = 0x002D03C0;
-    const auto hash = [](uint32_t slot) { return title_global<uint32_t>(slot); };
-    std::optional<StackDepth> push_ecx(std::in_place, 4);
-    ArgvToBuffer(0);
-    if (title_global<uint8_t>(0x0098B958) == 0) return std::nullopt;
-    std::optional<StackDepth> push_edi(std::in_place, 4);
-    const uint32_t h = CallReg(&X86Context::edx, 0x0098B958, 0x00292FE0, {});  // Com_HashKey
-    if (h == hash(0x0094C50C)) {  // "cs": CG_ConfigStringModified(atoi(argv 1))
-        push_edi.reset();
-        push_ecx.reset();
-        ArgvToBuffer(1);
-        int32_t index;
-        {
-            StackDepth strncpy_arguments(12);
-            index = int32_t(Call(kAtoi, {0x0098B958}));
-        }
-        return TailJump(entry, 0x002867A0, {{&X86Context::eax, uint32_t(index)}});
-    }
-    if (h == hash(0x0094C518)) {  // "gmb"
-        Call(kGameMessage, {CallEax(kArgv, 1, {}), 0x00838BA4, 0});
-        return std::nullopt;
-    }
-    if (h == hash(0x0094C510)) {  // "print"
-        const uint32_t text = Call(kGameMessage, {CallEax(kArgv, 1, {}), 0x00838B94, 0});
-        StackDepth first_arguments(12);
-        Call(kPrintf, {0x008325CC, text});
-        return std::nullopt;
-    }
-    if (h == hash(0x0094C53C)) {  // "snd_fade"
-        const float v = Atof(CallEax(kArgv, 1, {}));
-        title_global<float>(entry - 4) = v;
-        StackDepth atof_argument(4);
-        Call(0x000C5390, {Bits(v)});
-        return std::nullopt;
-    }
-    StackDepth push_esi(4);
-    if (h == hash(0x0094C540)) {  // "scr_fade": CG_SetFade(eax argv 3, ecx argv 2, argv 1 * 255)
-        const int32_t a3 = int32_t(Call(kAtoi, {CallEax(kArgv, 3, {})}));
-        StackDepth a3_argument(4);
-        const int32_t a2 = int32_t(CallRegs(kAtoi, {{&X86Context::esi, uint32_t(a3)}}, {CallEax(kArgv, 2, {})}));
-        StackDepth a2_argument(4);
-        const uint32_t a1 = CallRegs(kArgv, {{&X86Context::eax, 1}, {&X86Context::esi, uint32_t(a3)}, {&X86Context::edi, uint32_t(a2)}}, {});
-        CallRegs(kAtof, {{&X86Context::esi, uint32_t(a3)}, {&X86Context::edi, uint32_t(a2)}}, {a1});
-        StackDepth a1_argument(4);
-        X87_ST(0) = X87(X87_ST(0) * double(g(0x0083EB8C)));
-        const uint32_t alpha = CallRegs(0x001F0BF4, {{&X86Context::esi, uint32_t(a3)}, {&X86Context::edi, uint32_t(a2)}}, {});  // _ftol
-        CallRegs(0x002765B0, {{&X86Context::eax, uint32_t(a3)}, {&X86Context::ecx, uint32_t(a2)}, {&X86Context::esi, uint32_t(a3)},
-                              {&X86Context::edi, uint32_t(a2)}},
-                 {alpha});
-        return std::nullopt;
-    }
-    if (h == hash(0x0094C508)) {  // "cp": a centre print
-        CallRegs(0x002800A0, {{&X86Context::eax, 0}}, {CallEax(kArgv, 1, {}), 0x43B40000, 8});
-        return std::nullopt;
-    }
-    if (h == hash(0x0094C514)) {  // "gm"
-        Call(kGameMessage, {CallEax(kArgv, 1, {}), 0x00838B84, 0});
-        return std::nullopt;
-    }
-    if (h == hash(0x0094C51C) || h == hash(0x0094C520)) {  // "object_update", "object_complete"
-        const uint32_t text = Call(kGameMessage, {CallEax(kArgv, 1, {}), 0x00838B84, 0});
-        CallReg(&X86Context::esi, text, 0x002775F0, {});
-        return std::nullopt;
-    }
-    if (h == hash(0x0094C524) || h == hash(0x0094C528)) {  // "opendeadscreen", "openvictoryscreen"
-        return TailJump(entry, 0x000C53B0, {});
-    }
-    if (h == hash(0x0094C52C)) {  // "clientLevelShot"
-        title_global<uint32_t>(0x00971A88) = 1;
-        return std::nullopt;
-    }
-    if (h == hash(0x0094C530)) {  // "saveshot": "screenshotHigh savegame <name>"
-        const uint32_t text = Call(0x002A93D0, {0x00838B68, CallEax(kArgv, 1, {})});  // va
-        uint32_t length = 0;
-        if (text != 0) {
-            while (at<uint8_t>(text, length) != 0) length++;
-            title_global<uint32_t>(entry - 4) = length;
-        }
-        if (text == 0 || length == 0) return TailJump(entry, 0x002C62B0, {});
-        StackDepth push_ebx(4);
-        CallRegs(0x002C6140, {{&X86Context::eax, text}, {&X86Context::ebx, text}, {&X86Context::ecx, length},
-                              {&X86Context::esi, text + 1}},
-                 {});
-        return std::nullopt;
-    }
-    if (h == hash(0x0094C534)) {  // "mu_play" (the callee pops its argument)
-        const uint32_t music = title_global<uint32_t>(0x0095F4CC);
-        const uint32_t name = CallRegs(kArgv, {{&X86Context::eax, 1}, {&X86Context::esi, music}}, {});
-        CallRegs(0x002CE520, {{&X86Context::eax, music}, {&X86Context::esi, music}}, {name});
-        return std::nullopt;
-    }
-    if (h == hash(0x0094C538))  // "mu_stop", then reported as unknown unless its hash is also one of the three below
-        CallReg(&X86Context::esi, title_global<uint32_t>(0x0095F4CC), 0x002C8BC0, {});
-    if (h != hash(0x0094C548) && h != hash(0x0094C54C) && h != hash(0x0094C550))
-        Call(kPrintf, {0x00838B44, 0x0098B958});
-    return std::nullopt;
 }
 
 namespace {
@@ -2746,11 +2404,6 @@ DECOMP_FUNC(00279E50) {
     decomp::ReturnCdecl(ctx);
 }
 
-DECOMP_FUNC(00286290) {
-    decomp::CG_RegisterItems();
-    decomp::ReturnCdecl(ctx);
-}
-
 DECOMP_FUNC(002774A0) {
     decomp::CG_InitServerCommandHashes();
     decomp::ReturnCdecl(ctx);
@@ -2778,21 +2431,9 @@ DECOMP_FUNC(00278CB0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the index in eax
-DECOMP_FUNC(002867A0) {
-    decomp::CG_ConfigStringModified(int32_t(ctx.eax));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the command and its arguments on the stack; the result in eax
 DECOMP_FUNC(0028B960) {
     ctx.eax = uint32_t(decomp::CG_vmMain(ctx));
-    decomp::ReturnCdecl(ctx);
-}
-
-// the result in eax only when it jumps to another function in place of returning
-DECOMP_FUNC(00287AB0) {
-    if (const auto r = decomp::CG_ServerCommand()) ctx.eax = *r;
     decomp::ReturnCdecl(ctx);
 }
 
@@ -2891,37 +2532,6 @@ namespace {
 constexpr uint32_t kSetColor = 0x0092852C;        // the renderer's SetColor (a function pointer)
 }  // namespace
 
-// CG_DrawViewDirIcon: while the HUD flags (0x97257C) have 0x1000000 and not 0x2000000, the view direction icon
-// (shader 0x975C48) drawn at the view direction's screen position (CG_ProjectViewDirToScreen 0x27FF20) scaled by
-// 0x9725D8 and the icon's size (0x9758B8 by 0x9758BC, times 0x83EC84), placed from the screen's centre (0x972B98,
-// 0x972B9C less the size, by 0x83EB24) and its corner (0x972B90, 0x972B94)
-void CG_DrawViewDirIcon() {
-    const uint32_t flags = title_global<uint32_t>(0x0097257C);
-    const float scale = g(0x009725D8);
-    if (!(flags & 0x1000000) || (flags & 0x2000000)) return;
-    GuestArray<float, 2> pos({0.0f, 0.0f});  // y, x
-    CallRegs(0x0027FF20, {{&X86Context::esi, pos.addr()}, {&X86Context::edi, pos.addr() + 4}}, {});
-    const float size_x = g(0x009758B8), size_y = g(0x009758BC);
-    float x = at<float>(pos.addr(), 4) * scale;
-    x = x * size_x;
-    float y = at<float>(pos.addr(), 0) * scale;
-    y = y * size_y;
-    const float w = size_x * g(0x0083EC84);
-    const float h = size_y * g(0x0083EC84);
-    Call(title_global<uint32_t>(kSetColor), {0});
-    const float half = g(0x0083EB24);
-    float sy = float(title_global<int32_t>(0x00972B9C)) - h;
-    sy = sy * half;
-    sy = sy + float(title_global<int32_t>(0x00972B94));
-    sy = sy + y;
-    float sx = float(title_global<int32_t>(0x00972B98)) - w;
-    sx = sx * half;
-    sx = sx + float(title_global<int32_t>(0x00972B90));
-    sx = sx + x;
-    Call(title_global<uint32_t>(kDrawStretchPic), {Bits(sx), Bits(sy), Bits(w), Bits(h), 0, 0, 0x3F800000,
-                                                   0x3F800000, title_global<uint32_t>(0x00975C48)});
-}
-
 // Rumble_Stop: in each of the rumble's two lists (+8 and +0x18: the first node, the list's own end node at +4, the
 // count before), the first node of that id (+8) unlinked and counted out, its alias (+0x28) released (0x11D640) and
 // the node freed to the pool 0x95F5C8 (0x44910); a node whose next is 0 is the end and is not looked at
@@ -2946,11 +2556,6 @@ void Rumble_Stop(uint32_t rumble, uint32_t id) {
     }
 }
 }  // namespace
-
-DECOMP_FUNC(002824F0) {
-    decomp::CG_DrawViewDirIcon();
-    decomp::ReturnCdecl(ctx);
-}
 
 // the rumble in eax, the id on the stack (ret 4); eax 0 after
 DECOMP_FUNC(00298CA0) {
@@ -4564,29 +4169,6 @@ uint32_t CG_ViewWeaponAnimsFinished(uint32_t tree, uint32_t weapon, uint32_t& ec
     return (eax & ~0xFFu) | 1;
 }
 
-// the weapon def of what the player holds: in a vehicle or turret (weapon state 0x6000) the def of the entity
-// (handle 0x009729b8 into the entity table 0x0097a968, 0x540 of them) and its weapon byte +3; on a turret
-// (0x100000) the turret's entity (0x0095f534 +4 +0x1a0, a handle); else the weapon 0x009725d0. 0 without an entity
-uint32_t CG_GetCurrentWeaponDef() {
-    const uint32_t flags = title_global<uint32_t>(0x00972610);
-    uint32_t ent;
-    if (flags & 0x6000) {
-        const uint32_t handle = title_global<uint32_t>(0x009729B8);
-        const uint32_t index = handle & 0xFFF;
-        if (int32_t(index) >= 0x540) return 0;
-        if ((handle >> 12) != title_global<uint32_t>(0x0097A96C + index * 8)) return 0;
-        ent = title_global<uint32_t>(0x0097A968 + index * 8);
-    } else if (flags & 0x100000) {
-        const uint32_t turret = at<uint32_t>(title_global<uint32_t>(0x0095F534), 4);
-        if (turret == 0) return 0;
-        ent = CallEax(0x00013860, turret + 0x1A0, {});  // G_EntHandleToEnt
-    } else {
-        return at<uint32_t>(title_global<uint32_t>(kWeaponDefs), title_global<uint32_t>(0x009725D0) * 4);
-    }
-    if (ent == 0) return 0;
-    return at<uint32_t>(title_global<uint32_t>(kWeaponDefs), uint32_t(at<uint8_t>(ent, 3)) * 4);
-}
-
 // how far the ADS overlay shows (into *out): the ADS fraction (0x009725d8) past the weapon's (0x00972acc) overlay
 // start, over its length (+0x62c zoomed in 0x00972a74, else +0x630); 1 when that is over 0.01. Only for a weapon
 // with an overlay (+0x634 text or +0x638 material) and while aiming
@@ -4639,19 +4221,6 @@ void HudElem_ClearAll() {
     for (uint32_t i = 0; i < 16; i++)
         if (at<uint32_t>(kHudElems, i * 0x7C) != 0) at<uint32_t>(kHudElems, i * 0x7C) = 0;
     std::memset(&title_global<uint8_t>(kHudElems), 0, 16 * 0x7C);
-}
-
-// the client HUD elements in use, sorted (qsort by 0x00275ab0, on the stack as the game's) and drawn in that order.
-// eax: as the last call left it (each draw gets the one before's)
-uint32_t CG_DrawHudElems() {
-    GuestArray<uint32_t, 16> elems({});
-    uint32_t n = 0;
-    for (uint32_t elem = kHudElems; elem < kHudElems + 16 * 0x7C; elem += 0x7C)
-        if (at<uint32_t>(elem, 0) != 0) at<uint32_t>(elems.addr(), n++ * 4) = elem;
-    uint32_t eax = Call(0x001EF880, {elems.addr(), n, 4, 0x00275AB0});
-    for (uint32_t i = 0; i < n; i++)
-        eax = CallRegs(0x002820F0, {{&X86Context::eax, eax}, {&X86Context::ecx, at<uint32_t>(elems.addr(), i * 4)}}, {});
-    return eax;
 }
 
 // whether the rumble with that id plays on either motor: the two lists of the rumble system (rumble +8 + 16 * motor,
@@ -5079,12 +4648,6 @@ DECOMP_FUNC(00276C70) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the def in eax
-DECOMP_FUNC(002BC750) {
-    ctx.eax = decomp::CG_GetCurrentWeaponDef();
-    decomp::ReturnCdecl(ctx);
-}
-
 // the fraction's float in ecx; the answer in eax
 DECOMP_FUNC(002765F0) {
     ctx.eax = decomp::CG_GetAdsOverlayFraction(ctx.ecx);
@@ -5115,11 +4678,6 @@ DECOMP_FUNC(002F6160) {
 DECOMP_FUNC(0024AD30) {
     decomp::HudElem_ClearAll();
     ctx.eax = 0, ctx.ecx = 0;
-    decomp::ReturnCdecl(ctx);
-}
-
-DECOMP_FUNC(00284B90) {
-    ctx.eax = decomp::CG_DrawHudElems();
     decomp::ReturnCdecl(ctx);
 }
 

@@ -8973,19 +8973,6 @@ void Use_trigger_use(uint32_t self, uint32_t other) {
     at<uint32_t>(self, 0x2A0) = c.eax;
 }
 
-// the anim tree record (12 bytes, its name first) whose name is name (case ignored), in the table at 0x0095f524 -> +4
-// ({count, records}; record 0 skipped); 0 when none is or name is 0
-uint32_t G_FindAnimTreeByName(uint32_t name) {
-    if (name == 0) return 0;
-    const uint32_t table = at<uint32_t>(title_global<uint32_t>(0x0095F524), 4);
-    for (uint32_t i = 1; i < at<uint32_t>(table, 0); i++) {
-        const uint32_t index = i < at<uint32_t>(table, 0) ? i : 0;
-        const uint32_t record = at<uint32_t>(table, 4) + index * 12;
-        if (Call(kStricmp, {at<uint32_t>(record, 0), name}) == 0) return record;
-    }
-    return 0;
-}
-
 // a bullet's end point with random spread: out = start (+0x24) + forward * range + right * x + up * y, where (x, y)
 // lies at a random angle and a random fraction of range * tan(spread degrees) from the centre (range 0x0083ee50 for
 // weapon class 5, else 0x00830bd8). The game keeps the tangent, then the angle, then its cosine in spread's argument
@@ -9499,20 +9486,6 @@ uint32_t G_EntityAddNotifyCallback(uint32_t block, uint32_t key, uint32_t value)
     }
 }
 
-// G_EntityCallNotifyCallback: the script's notify call (0x0095f49c +0x880) for an entity (its number +0x224) with
-// the callback record's words (+0, +0, +8, +0xc), or with 0, 0 and the empty value 0x00922eb8 twice when there is
-// no record; esi is passed first, as the game has it
-uint32_t G_EntityCallNotifyCallback(uint32_t rec, uint32_t ent, uint32_t esi) {
-    const uint32_t fn = at<uint32_t>(title_global<uint32_t>(0x0095F49C), 0x880);
-    const uint32_t num = at<uint32_t>(ent, 0x224);
-    if (rec) {
-        const uint32_t r0 = at<uint32_t>(rec, 0);
-        return Call(fn, {esi, num, r0, r0, at<uint32_t>(rec, 8), at<uint32_t>(rec, 0xC)});
-    }
-    const uint32_t empty = title_global<uint32_t>(0x00922EB8);
-    return Call(fn, {esi, num, 0, 0, empty, empty});
-}
-
 // G_FloatOnWater: an entity (esi) put on the water's surface: the height of the water at its x, y (0x00044ee0, on
 // the x87 stack) plus its record's float offset (+0x250 +0xf8, a short), the trajectory base and current origin
 // there with no delta. xmm0 0, xmm1 and xmm2 x and y, as the game leaves them; eax the water call's
@@ -9905,12 +9878,6 @@ DECOMP_FUNC(002488D0) {
     decomp::ReturnCdecl(ctx);
 }
 
-// the name on the stack; the record in eax
-DECOMP_FUNC(002F5790) {
-    ctx.eax = decomp::G_FindAnimTreeByName(decomp::Arg(ctx, 0));
-    decomp::ReturnCdecl(ctx);
-}
-
 // the fire record in edi, the end point in esi, the spread on the stack
 DECOMP_FUNC(00253CB0) {
     decomp::Bullet_RandomSpread(ctx.edi, ctx.esi, decomp::ArgF(ctx, 0), ctx.esp + 4);
@@ -10015,12 +9982,6 @@ DECOMP_FUNC(002B6E50) {
 DECOMP_FUNC(002B6EA0) {
     ctx.eax = decomp::G_EntityAddNotifyCallback(ctx.eax, decomp::Arg(ctx, 0), decomp::Arg(ctx, 1));
     ctx.esp += 12;
-}
-
-// the record in eax, the entity in ecx, esi passed on
-DECOMP_FUNC(002F5D60) {
-    ctx.eax = decomp::G_EntityCallNotifyCallback(ctx.eax, ctx.ecx, ctx.esi);
-    decomp::ReturnCdecl(ctx);
 }
 
 // the entity in esi
